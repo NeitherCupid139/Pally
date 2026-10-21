@@ -1,0 +1,46 @@
+# 依赖与构建产物
+node_modules/
+dist/
+build/
+target/
+target-*/
+*.log
+.pnpm-store/
+
+# 前端缓存
+.vite/
+.turbo/
+.next/
+.cache/
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# 本地环境与密钥（不得入库）
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.mobileprovision
+*.jks
+*.keystore
+
+# 构建与快照产物
+*.tar.gz
+*.zip
+*.ipa
+*.apk
+*.app/
+*.dmg
+*.wasm.map
+
+# 临时
+tmp/
+.tmp/
+.mimosa/
