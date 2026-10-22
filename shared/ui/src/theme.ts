@@ -65,10 +65,10 @@ export const fadeBottom: ViewStyle = {
 
 /** 状态点（Chat 的 STATUS 表）。 */
 export const STATUS = {
-  idle: { label: "Idle", color: "rgba(0,0,0,0.25)" },
-  working: { label: "Working", color: "#2F6BEA" },
-  "needs-you": { label: "Needs you", color: "#D9640F" },
-  done: { label: "Up to date", color: "#22A355" },
+  idle: { label: "空闲", color: "rgba(0,0,0,0.25)" },
+  working: { label: "工作中", color: "#2F6BEA" },
+  "needs-you": { label: "需要你", color: "#D9640F" },
+  done: { label: "已是最新", color: "#22A355" },
 } as const
 
 /** ui.tsx 的 TONES 表（含 `--dot`）。 */

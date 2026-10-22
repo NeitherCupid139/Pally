@@ -10,6 +10,7 @@ import { Input, Scroll, Text, View, signal } from "nsh"
 import type { Bot, Message } from "../data"
 import { MAX_PINS, USER } from "../data"
 import { cn, useIsDesktop } from "../lib"
+import { BarButton } from "../nativeui"
 import Avatar from "./Avatar"
 import { Icon } from "./Icon"
 import { GlassButton } from "./ui"
@@ -19,30 +20,30 @@ export function preview(m?: Message): string {
   if (!m) return ""
   switch (m.kind) {
     case "user":
-      return `You: ${m.text || m.attachment || ""}`
+      return `你：${m.text || m.attachment || ""}`
     case "bot":
     case "system":
       return m.text
     case "computer":
-      return m.status === "control" ? "Waiting for you to sign in" : m.task
+      return m.status === "control" ? "等你去登录" : m.task
     case "progress":
       return m.title
     case "approval":
-      return m.status === "pending" ? `Needs your OK: ${m.title}` : m.title
+      return m.status === "pending" ? `等你确认：${m.title}` : m.title
     case "permission":
-      return m.status === "pending" ? "Asking for access to your apps" : "Apps connected"
+      return m.status === "pending" ? "在申请应用访问权限" : "应用已连接"
     case "report":
       return m.title
     case "hotels":
       return m.status === "choosing"
-        ? `Needs your pick: ${m.options.length} hotels in ${m.city}`
-        : `Booked ${m.options.find((o) => o.id === m.picked)?.name ?? "your hotel"}`
+        ? `等你挑：${m.city} 的 ${m.options.length} 家酒店`
+        : `已预订 ${m.options.find((o) => o.id === m.picked)?.name ?? "酒店"}`
     case "ride":
-      return m.status === "choosing" ? "Needs your OK: airport pickup" : `Ride scheduled · ${m.when}`
+      return m.status === "choosing" ? "等你确认：机场接机" : `行程已预约 · ${m.when}`
     case "pr":
-      return m.status === "open" ? `Needs your OK: merge PR #${m.number}` : `Merged #${m.number} ${m.title}`
+      return m.status === "open" ? `等你确认：合并 PR #${m.number}` : `已合并 #${m.number} ${m.title}`
     case "deploy":
-      return m.live ? `${m.worker} is live on Cloudflare` : `Deploying ${m.worker}…`
+      return m.live ? `${m.worker} 已在 Cloudflare 上线` : `正在部署 ${m.worker}…`
   }
 }
 
@@ -112,13 +113,13 @@ function BotMenu({
       >
         <Icon name={bot.pinned ? "pinOff" : "pin"} size={18} color="rgba(0,0,0,0.55)" />
         <Text style={{ fontSize: 15 }}>
-          {bot.pinned ? "Unpin" : canPin ? "Pin to top" : `Pins are full (${MAX_PINS})`}
+          {bot.pinned ? "取消置顶" : canPin ? "置顶" : `置顶位已满（${MAX_PINS}）`}
         </Text>
       </View>
 
       <View onPress={onUnread} accessibilityRole="button" style={item}>
         <Icon name="dot" size={18} color="rgba(0,0,0,0.55)" />
-        <Text style={{ fontSize: 15 }}>{bot.unread ? "Mark as read" : "Mark as unread"}</Text>
+        <Text style={{ fontSize: 15 }}>{bot.unread ? "标为已读" : "标为未读"}</Text>
       </View>
 
       <View style={{ marginHorizontal: 12, marginVertical: 4, height: 1, backgroundColor: "rgba(0,0,0,0.06)" }} />
@@ -130,7 +131,7 @@ function BotMenu({
       >
         <Icon name="trash" size={18} color="#E5372B" />
         <Text style={{ fontSize: 15, color: "#E5372B" }}>
-          {confirm() ? "Tap again to delete" : "Delete bot"}
+          {confirm() ? "再点一次确认删除" : "删除 bot"}
         </Text>
       </View>
 
@@ -204,20 +205,7 @@ function Bubble({ bot, bubble }: { bot: Bot; bubble: string }) {
   )
 }
 
-export default function Sidebar({
-  bots,
-  activeId,
-  typing,
-  visible,
-  home,
-  onHome,
-  onSelect,
-  onNew,
-  onSettings,
-  onTogglePin,
-  onToggleUnread,
-  onDelete,
-}: {
+export default function Sidebar(props: {
   bots: Bot[]
   activeId: string
   typing: Record<string, boolean>
@@ -231,6 +219,9 @@ export default function Sidebar({
   onToggleUnread: (id: string) => void
   onDelete: (id: string) => void
 }) {
+  // NSH：解构 props 会把响应式 getter 变成快照（组件体只跑一次），
+  // 动态值一律经 `props.` 读（见 COMPAT C-28）。
+  const bots = () => props.bots
   const q = signal("")
   const menuId = signal<string | null>(null)
   const desktop = useIsDesktop()
@@ -243,22 +234,22 @@ export default function Sidebar({
       preview(b.messages.at(-1)).toLowerCase().includes(s)
     )
   }
-  const pins = () => (searching() ? [] : bots.filter((b) => b.pinned))
+  const pins = () => (searching() ? [] : bots().filter((b) => b.pinned))
   const list = () =>
-    searching() ? bots.filter(matches) : bots.filter((b) => !b.pinned)
-  const needs = () => bots.filter((b) => b.status === "needs-you").length
-  const working = () => bots.filter((b) => b.status === "working").length
-  const pinCount = () => bots.filter((b) => b.pinned).length
-  const menuBot = () => bots.find((b) => b.id === menuId()) ?? undefined
+    searching() ? bots().filter(matches) : bots().filter((b) => !b.pinned)
+  const needs = () => bots().filter((b) => b.status === "needs-you").length
+  const working = () => bots().filter((b) => b.status === "working").length
+  const pinCount = () => bots().filter((b) => b.pinned).length
+  const menuBot = () => bots().find((b) => b.id === menuId()) ?? undefined
 
   const bubbleFor = (b: Bot): string | null => {
-    if (typing[b.id]) return "typing"
+    if (props.typing[b.id]) return "typing"
     if (b.unread || b.status === "needs-you") return preview(b.messages.at(-1))
     return null
   }
   const anyBubble = () => pins().some((b) => bubbleFor(b))
 
-  if (!visible) return null
+  if (!props.visible) return null
 
   return (
     <View
@@ -272,13 +263,14 @@ export default function Sidebar({
       }}
     >
       {/* 桌面顶行（Home/New）：系统标题栏已隐藏（App.tsx），原生红绿灯
-          居中在本行 60pt 里、落在左侧空白处；本行是窗口拖拽区
-          （差异见 COMPAT.md C-23/C-24） */}
+          居中在本行里、落在左侧空白处。**高度必须与 App.tsx 报给
+          `setTitleBar` 的一致**（52pt）：nsh 按那个值居中红绿灯，行高与它
+          不同则按钮与红绿灯错位。本行是窗口拖拽区（COMPAT C-23/C-24）。 */}
       {desktop && (
         <View
           desktop={{ windowDrag: true }}
           style={{
-            height: 60,
+            height: 52,
             flexShrink: 0,
             flexDirection: "row",
             alignItems: "center",
@@ -289,9 +281,15 @@ export default function Sidebar({
         >
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <View style={{ position: "relative" }}>
-              <GlassButton label="Home" onClick={onHome} size={36} pressed={home}>
-                <Icon name="home" size={18} strokeWidth={home ? 2.2 : 1.9} color="#141414" />
-              </GlassButton>
+              <BarButton
+                icon="home"
+                label="主页"
+                onClick={props.onHome}
+                size={36}
+                on={props.home}
+              >
+                <Icon name="home" size={18} strokeWidth={props.home ? 2.2 : 1.9} color="#141414" />
+              </BarButton>
               {needs() > 0 && (
                 <View
                   style={{
@@ -315,9 +313,9 @@ export default function Sidebar({
                 </View>
               )}
             </View>
-            <GlassButton label="New bot" onClick={onNew} size={36}>
+            <BarButton icon="plus" label="新建 bot" onClick={props.onNew} size={36}>
               <Icon name="plus" size={19} strokeWidth={2} color="#141414" />
-            </GlassButton>
+            </BarButton>
           </View>
         </View>
       )}
@@ -335,15 +333,15 @@ export default function Sidebar({
           >
             <View>
               <Text style={{ fontSize: 34, fontWeight: "600", lineHeight: 38, letterSpacing: -0.68 }}>
-                Bots
+                Bot
               </Text>
               <Text style={{ marginTop: 2, fontSize: 14.5, color: "rgba(0,0,0,0.45)" }}>
-                {needs() ? `${needs()} need${needs() === 1 ? "s" : ""} you` : "All caught up"}
-                {working() ? ` · ${working()} working` : ""}
+                {needs() ? `${needs()} 个在等你` : "一切妥当"}
+                {working() ? ` · ${working()} 个在干活` : ""}
               </Text>
             </View>
             <View style={{ marginBottom: 4 }}>
-              <GlassButton label="New bot" onClick={onNew} size={42}>
+              <GlassButton label="新建 bot" onClick={props.onNew} size={42}>
                 <Icon name="plus" size={21} strokeWidth={2} color="#141414" />
               </GlassButton>
             </View>
@@ -368,12 +366,12 @@ export default function Sidebar({
           <Input
             value={q()}
             onChangeText={q.set}
-            placeholder="Search"
+            placeholder="搜索"
             placeholderTextColor="rgba(0,0,0,0.4)"
             style={{ flex: 1, minWidth: 0, fontSize: 15.5 }}
           />
           {!!q() && (
-            <View onPress={() => q.set("")} accessibilityRole="button" accessibilityLabel="Clear search">
+            <View onPress={() => q.set("")} accessibilityRole="button" accessibilityLabel="清除搜索">
               <Icon name="x" size={16} color="rgba(0,0,0,0.4)" />
             </View>
           )}
@@ -399,7 +397,7 @@ export default function Sidebar({
                   }}
                 >
                   <View
-                    onPress={() => onSelect(b().id)}
+                    onPress={() => props.onSelect(b().id)}
                     onLongPress={() => menuId.set(b().id)}
                     accessibilityRole="button"
                     style={{
@@ -461,15 +459,15 @@ export default function Sidebar({
                       canPin={pinCount() < MAX_PINS}
                       onClose={() => menuId.set(null)}
                       onPin={() => {
-                        onTogglePin(b().id)
+                        props.onTogglePin(b().id)
                         menuId.set(null)
                       }}
                       onUnread={() => {
-                        onToggleUnread(b().id)
+                        props.onToggleUnread(b().id)
                         menuId.set(null)
                       }}
                       onDelete={() => {
-                        onDelete(b().id)
+                        props.onDelete(b().id)
                         menuId.set(null)
                       }}
                     />
@@ -487,12 +485,12 @@ export default function Sidebar({
         {/* 普通列表 */}
         <Each of={list()} key={(b) => b.id}>
           {(b) => {
-            const active = b().id === activeId
-            const isTyping = !!typing[b().id]
+            const active = b().id === props.activeId
+            const isTyping = !!props.typing[b().id]
             return (
               <View style={{ position: "relative" }}>
                 <View
-                  onPress={() => onSelect(b().id)}
+                  onPress={() => props.onSelect(b().id)}
                   onLongPress={() => menuId.set(b().id)}
                   accessibilityRole="button"
                   style={{
@@ -583,7 +581,7 @@ export default function Sidebar({
                             : "rgba(0,0,0,0.45)",
                       }}
                     >
-                      {isTyping ? "Working…" : preview(b().messages.at(-1))}
+                      {isTyping ? "正在干活…" : preview(b().messages.at(-1))}
                     </Text>
                   </View>
                 </View>
@@ -592,7 +590,7 @@ export default function Sidebar({
                   <View
                     onPress={() => menuId.set(b().id)}
                     accessibilityRole="button"
-                    accessibilityLabel={`More options for ${b().name}`}
+                    accessibilityLabel={`${b().name} 的更多操作`}
                     style={{
                       position: "absolute",
                       right: 10,
@@ -617,15 +615,15 @@ export default function Sidebar({
                     canPin={pinCount() < MAX_PINS}
                     onClose={() => menuId.set(null)}
                     onPin={() => {
-                      onTogglePin(b().id)
+                      props.onTogglePin(b().id)
                       menuId.set(null)
                     }}
                     onUnread={() => {
-                      onToggleUnread(b().id)
+                      props.onToggleUnread(b().id)
                       menuId.set(null)
                     }}
                     onDelete={() => {
-                      onDelete(b().id)
+                      props.onDelete(b().id)
                       menuId.set(null)
                     }}
                   />
@@ -638,7 +636,7 @@ export default function Sidebar({
         {searching() && list().length === 0 && (
           <View style={{ paddingHorizontal: 16, paddingVertical: 40 }}>
             <Text style={{ fontSize: 14, color: "rgba(0,0,0,0.4)", textAlign: "center" }}>
-              No bots match "{q()}"
+              没有匹配「{q()}」的 bot
             </Text>
           </View>
         )}
@@ -653,7 +651,7 @@ export default function Sidebar({
               textAlign: "center",
             }}
           >
-            {desktop ? "Right-click" : "Press and hold"} a bot to pin it
+            {desktop ? "长按" : "长按"} bot 即可置顶
           </Text>
         )}
       </Scroll>
@@ -661,7 +659,7 @@ export default function Sidebar({
       {/* 底部用户行（桌面） */}
       {desktop && (
         <View
-          onPress={onSettings}
+          onPress={props.onSettings}
           accessibilityRole="button"
           style={{
             flexShrink: 0,

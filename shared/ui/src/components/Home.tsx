@@ -17,6 +17,7 @@ import { Image } from "nsh/image"
 import type { AppId, Bot } from "../data"
 import { MUSIC_ART, USER } from "../data"
 import { cn, useIsDesktop } from "../lib"
+import { BarButton } from "../nativeui"
 import { getItem, setItem } from "../store"
 import { glass } from "../theme"
 import Avatar, { AppTile } from "./Avatar"
@@ -162,7 +163,7 @@ function TaskRow({ t, onOpen }: { t: Task; onOpen: (id: string) => void }) {
             paddingVertical: 8,
           }}
         >
-          <Text style={{ fontSize: 13, fontWeight: "500", color: "#fff" }}>Review</Text>
+          <Text style={{ fontSize: 13, fontWeight: "500", color: "#fff" }}>去处理</Text>
         </View>
       ) : t.kind === "working" ? (
         <Spinner size={17} color="#2F6BEA" />
@@ -204,7 +205,7 @@ function Connect({
       >
         <Icon name="plus" size={15} color="rgba(0,0,0,0.75)" />
         <Text style={{ fontSize: 13.5, fontWeight: "500", color: "rgba(0,0,0,0.75)" }}>
-          Connect
+          连接
         </Text>
       </View>
     </View>
@@ -215,32 +216,32 @@ function Connect({
 
 const MAIL = [
   {
-    from: "Vicky Chen",
+    from: "陈薇绮",
     org: "Globex",
-    subject: "Re: QBR next Thursday",
-    time: "7:12 AM",
-    by: "Account Manager",
+    subject: "回：下周四的季度业务回顾",
+    time: "7:12",
+    by: "客户经理",
   },
   {
     from: "Ramp",
     org: "",
-    subject: "3 receipts matched to Boston trip",
-    time: "6:40 AM",
-    by: "Expense Manager",
+    subject: "3 张票据已匹配到波士顿出差",
+    time: "6:40",
+    by: "报销管家",
   },
   {
-    from: "Kinmora Ryokan",
+    from: "Kinmora 旅馆",
     org: "",
-    subject: "Your reservation is confirmed",
-    time: "Yesterday",
-    by: "Trip Planner",
+    subject: "你的预订已确认",
+    time: "昨天",
+    by: "行程管家",
   },
 ]
 
 function MailTile({ wide }: { wide: boolean }) {
   return (
-    <Tile title="Mail" app="gmail" aside={
-      <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.4)" }}>41 triaged</Text>
+    <Tile title="邮件" app="gmail" aside={
+      <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.4)" }}>已分类 41 封</Text>
     }>
       <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
         <Text
@@ -254,7 +255,7 @@ function MailTile({ wide }: { wide: boolean }) {
         >
           3
         </Text>
-        <Text style={{ fontSize: 14, color: "rgba(0,0,0,0.5)" }}>worth your time</Text>
+        <Text style={{ fontSize: 14, color: "rgba(0,0,0,0.5)" }}>值得你看</Text>
       </View>
       <View
         style={{
@@ -291,7 +292,7 @@ function MailTile({ wide }: { wide: boolean }) {
       <View style={{ marginTop: 10, flexDirection: "row", alignItems: "center", gap: 6 }}>
         <Icon name="mail" size={13} color="rgba(0,0,0,0.4)" />
         <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.4)" }}>
-          Inbox Manager drafted 6 replies
+          收件箱管家拟了 6 封回复
         </Text>
       </View>
     </Tile>
@@ -302,7 +303,7 @@ const EVENTS = [
   {
     time: "10:00",
     end: "10:30",
-    title: "Design sync",
+    title: "设计同步会",
     where: "Zoom",
     color: "#2F6BEA",
     now: true,
@@ -310,30 +311,30 @@ const EVENTS = [
   {
     time: "12:30",
     end: "13:30",
-    title: "Lunch with Priya",
+    title: "和 Priya 午餐",
     where: "Tartine",
     color: "#22A355",
   },
   {
     time: "15:00",
     end: "15:45",
-    title: "Globex QBR prep",
-    where: "Notes ready",
+    title: "Globex 季度回顾准备",
+    where: "笔记已备好",
     color: "#8B5CF6",
   },
   {
     time: "18:10",
     end: "",
-    title: "Flight JL 7 to Osaka",
-    where: "SFO Terminal I",
+    title: "JL 7 航班飞大阪",
+    where: "SFO I 航站楼",
     color: "#F7953B",
   },
 ]
 
 function CalendarTile({ desktop }: { desktop: boolean }) {
   return (
-    <Tile title="Today" app="calendar" aside={
-      <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.4)" }}>4 events</Text>
+    <Tile title="今天" app="calendar" aside={
+      <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.4)" }}>4 个日程</Text>
     }>
       <View
         style={{
@@ -393,7 +394,7 @@ function CalendarTile({ desktop }: { desktop: boolean }) {
                 }}
               >
                 <Text style={{ fontSize: 11.5, fontWeight: "600", color: "#2457C5" }}>
-                  In 20 min
+                  20 分钟后
                 </Text>
               </View>
             )}
@@ -406,25 +407,25 @@ function CalendarTile({ desktop }: { desktop: boolean }) {
 
 const RINGS = [
   {
-    label: "Move",
+    label: "活动",
     value: "412",
-    goal: "/600 cal",
+    goal: "/600 千卡",
     pct: 0.69,
     color: "#FA114F",
     track: "rgba(250,17,79,.16)",
   },
   {
-    label: "Exercise",
+    label: "锻炼",
     value: "24",
-    goal: "/30 min",
+    goal: "/30 分钟",
     pct: 0.8,
     color: "#92E82A",
     track: "rgba(146,232,42,.2)",
   },
   {
-    label: "Stand",
+    label: "站立",
     value: "7",
-    goal: "/12 hr",
+    goal: "/12 小时",
     pct: 0.58,
     color: "#1EEAEF",
     track: "rgba(30,234,239,.2)",
@@ -469,7 +470,7 @@ function HealthTile({
   onConnect: (a: AppId) => void
 }) {
   return (
-    <Tile title="Health" app="health" dark={on} style={on ? { backgroundColor: "#141414" } : undefined}>
+    <Tile title="健康" app="health" dark={on} style={on ? { backgroundColor: "#141414" } : undefined}>
       {on ? (
         <>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
@@ -500,21 +501,21 @@ function HealthTile({
             <View style={{ borderRadius: 14, backgroundColor: "rgba(255,255,255,0.08)", paddingHorizontal: 12, paddingVertical: 10 }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
                 <Icon name="moon" size={12} color="rgba(255,255,255,0.5)" />
-                <Text style={{ fontSize: 12, color: "rgba(255,255,255,0.5)" }}>Sleep</Text>
+                <Text style={{ fontSize: 12, color: "rgba(255,255,255,0.5)" }}>睡眠</Text>
               </View>
               <Text style={{ fontSize: 17, fontWeight: "600", fontVariant: ["tabular-nums"] }}>
-                7h 12m
+                7 小时 12 分
               </Text>
             </View>
             <View style={{ borderRadius: 14, backgroundColor: "rgba(255,255,255,0.08)", paddingHorizontal: 12, paddingVertical: 10 }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
                 <Icon name="heart" size={12} color="rgba(255,255,255,0.5)" />
-                <Text style={{ fontSize: 12, color: "rgba(255,255,255,0.5)" }}>Resting</Text>
+                <Text style={{ fontSize: 12, color: "rgba(255,255,255,0.5)" }}>静息心率</Text>
               </View>
               <Text style={{ fontSize: 17, fontWeight: "600", fontVariant: ["tabular-nums"] }}>
                 58{" "}
                 <Text style={{ fontSize: 12.5, fontWeight: "500", color: "rgba(255,255,255,0.4)" }}>
-                  bpm
+                  次/分
                 </Text>
               </Text>
             </View>
@@ -523,7 +524,7 @@ function HealthTile({
       ) : (
         <Connect
           app="health"
-          line="See rings, sleep, and recovery next to your day."
+          line="在日程旁边看到圆环、睡眠与恢复情况。"
           onConnect={onConnect}
         />
       )}
@@ -532,9 +533,9 @@ function HealthTile({
 }
 
 const TRACK = {
-  title: "Lumen Drift",
-  artist: "Kaito Mori",
-  album: "Night Ferry",
+  title: "流明漂移",
+  artist: "森海斗",
+  album: "夜航渡轮",
   length: 214,
 }
 const fmt = (s: number) =>
@@ -557,10 +558,10 @@ function MusicTile({
 
   if (!on)
     return (
-      <Tile title="Music" app="music">
+      <Tile title="音乐" app="music">
         <Connect
           app="music"
-          line="Keep focus playlists one tap away."
+          line="专注歌单一键就来。"
           onConnect={onConnect}
         />
       </Tile>
@@ -595,9 +596,9 @@ function MusicTile({
       <View style={{ height: 28, flexDirection: "row", alignItems: "center", gap: 8 }}>
         <AppTile app="music" size={22} />
         <Text style={{ flex: 1, fontSize: 14, fontWeight: "600", letterSpacing: -0.2, color: "rgba(255,255,255,0.85)" }}>
-          Music
+          音乐
         </Text>
-        <Text style={{ fontSize: 12.5, color: "rgba(255,255,255,0.55)" }}>Focus</Text>
+        <Text style={{ fontSize: 12.5, color: "rgba(255,255,255,0.55)" }}>专注</Text>
       </View>
       <View style={{ marginTop: 12, flexDirection: "row", alignItems: "center", gap: 14 }}>
         <Image
@@ -647,14 +648,14 @@ function MusicTile({
         </View>
         <View style={{ marginTop: 6, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 16 }}>
           <GlassButton
-            label={playing() ? "Pause" : "Play"}
+            label={playing() ? "暂停" : "播放"}
             dark
             size={48}
             onClick={() => playing.update((p) => !p)}
           >
             <Icon name={playing() ? "pause" : "play"} size={20} color="#fff" />
           </GlassButton>
-          <GlassButton label="Next track" dark size={40} onClick={() => pos.set(0)}>
+          <GlassButton label="下一首" dark size={40} onClick={() => pos.set(0)}>
             <Icon name="next" size={18} color="#fff" />
           </GlassButton>
         </View>
@@ -664,13 +665,13 @@ function MusicTile({
 }
 
 const WEEK = [
-  { d: "M", h: 1.8 },
-  { d: "T", h: 2.6 },
-  { d: "W", h: 1.2 },
-  { d: "T", h: 3.4 },
-  { d: "F", h: 2.1 },
-  { d: "S", h: 0.6 },
-  { d: "S", h: 0, today: true },
+  { d: "一", h: 1.8 },
+  { d: "二", h: 2.6 },
+  { d: "三", h: 1.2 },
+  { d: "四", h: 3.4 },
+  { d: "五", h: 2.1 },
+  { d: "六", h: 0.6 },
+  { d: "日", h: 0, today: true },
 ]
 
 function RecapTile({ today }: { today: number }) {
@@ -678,7 +679,7 @@ function RecapTile({ today }: { today: number }) {
   const max = Math.max(...week.map((w) => w.h), 1)
   const total = week.reduce((s, w) => s + w.h, 0)
   return (
-    <Tile title="Weekly recap" icon={<Icon name="clock" size={18} color="rgba(0,0,0,0.45)" />}>
+    <Tile title="每周回顾" icon={<Icon name="clock" size={18} color="rgba(0,0,0,0.45)" />}>
       <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
         <Text
           style={{
@@ -691,7 +692,7 @@ function RecapTile({ today }: { today: number }) {
         >
           {total.toFixed(1)}h
         </Text>
-        <Text style={{ fontSize: 14, color: "rgba(0,0,0,0.5)" }}>saved this week</Text>
+        <Text style={{ fontSize: 14, color: "rgba(0,0,0,0.5)" }}>本周省下</Text>
       </View>
       <View style={{ marginTop: 16, height: 92, flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
         {week.map((w, i) => (
@@ -728,8 +729,7 @@ function RecapTile({ today }: { today: number }) {
         ))}
       </View>
       <Text style={{ marginTop: 12, fontSize: 13, lineHeight: 16.3, color: "rgba(0,0,0,0.5)" }}>
-        Best day Thursday: Sales Outbound sent 12 follow-ups while you were in
-        meetings.
+        周四状态最好：你开会的时候，销售外呼发出了 12 封跟进。
       </Text>
     </Tile>
   )
@@ -746,48 +746,48 @@ interface Slot {
 
 const WIDGETS: Record<WidgetId, { name: string; desc: string; icon: JSX.Element }> = {
   stats: {
-    name: "At a glance",
-    desc: "Needs, progress, done, time saved",
+    name: "一览",
+    desc: "待办、进度、已完成与省下的时间",
     icon: <Icon name="clock" size={18} />,
   },
   needs: {
-    name: "Needs you",
-    desc: "Approvals and sign-ins waiting on you",
+    name: "等你处理",
+    desc: "等你批准的审批与登录",
     icon: <Icon name="bell" size={18} />,
   },
   calendar: {
-    name: "Calendar",
-    desc: "Today's events",
+    name: "日历",
+    desc: "今天的日程",
     icon: <AppTile app="calendar" size={22} />,
   },
   working: {
-    name: "At work",
-    desc: "Bots running right now",
+    name: "干活中",
+    desc: "此刻在跑的 bot",
     icon: <Icon name="tasks" size={18} />,
   },
   mail: {
-    name: "Mail",
-    desc: "What's worth your time",
+    name: "邮件",
+    desc: "值得你花时间的",
     icon: <AppTile app="gmail" size={22} />,
   },
   health: {
-    name: "Health",
-    desc: "Rings, sleep, heart rate",
+    name: "健康",
+    desc: "圆环、睡眠、心率",
     icon: <AppTile app="health" size={22} />,
   },
   music: {
-    name: "Music",
-    desc: "Now playing",
+    name: "音乐",
+    desc: "正在播放",
     icon: <AppTile app="music" size={22} />,
   },
   recap: {
-    name: "Weekly recap",
-    desc: "Hours saved this week",
+    name: "每周回顾",
+    desc: "本周省下的小时数",
     icon: <Icon name="calendar" size={18} />,
   },
   done: {
-    name: "Done today",
-    desc: "Finished work",
+    name: "今日完成",
+    desc: "做完的活",
     icon: <Icon name="check" size={18} />,
   },
 }
@@ -877,7 +877,7 @@ function Frame({
             }}
           />
           <View style={{ position: "absolute", left: -8, top: -8, zIndex: 20 }}>
-            <GlassButton label={`Remove ${name}`} onClick={onRemove} size={28}>
+            <GlassButton label={`移除${name}`} onClick={onRemove} size={28}>
               <Icon name="minus" size={16} strokeWidth={2.6} color="#141414" />
             </GlassButton>
           </View>
@@ -900,7 +900,7 @@ function Frame({
             <View
               onPress={index === 0 ? undefined : () => onMove(-1)}
               accessibilityRole="button"
-              accessibilityLabel={`Move ${name} earlier`}
+              accessibilityLabel={`把${name}前移`}
               style={{
                 width: 32,
                 height: 32,
@@ -914,7 +914,7 @@ function Frame({
             </View>
             {desktop && (
               <View
-                accessibilityLabel={`${name} size`}
+                accessibilityLabel={`${name}的尺寸`}
                 style={{ flexDirection: "row", alignItems: "center", gap: 2 }}
               >
                 {(["s", "m", "l"] as const).map((sz) => (
@@ -948,7 +948,7 @@ function Frame({
             <View
               onPress={index === count - 1 ? undefined : () => onMove(1)}
               accessibilityRole="button"
-              accessibilityLabel={`Move ${name} later`}
+              accessibilityLabel={`把${name}后移`}
               style={{
                 width: 32,
                 height: 32,
@@ -1022,7 +1022,7 @@ function TaskListWidget({
   const needs = kind === "needs"
   return (
     <Tile
-      title={needs ? "Needs you" : "At work"}
+      title={needs ? "等你处理" : "干活中"}
       icon={
         needs ? (
           <View
@@ -1082,12 +1082,12 @@ function TaskListWidget({
             <Icon name="check" size={18} strokeWidth={2.6} color="#fff" />
           </View>
           <Text style={{ fontSize: 14, lineHeight: 17.5, textAlign: "center", color: "rgba(0,0,0,0.5)" }}>
-            You're all caught up. Bots will ask here when they need an OK.
+            一切妥当。bot 需要你确认时会在这里找你。
           </Text>
         </View>
       ) : (
         <Text style={{ fontSize: 14, color: "rgba(0,0,0,0.45)" }}>
-          No Bots running right now.
+          现在没有 bot 在干活。
         </Text>
       )}
     </Tile>
@@ -1108,7 +1108,7 @@ function DoneWidget({
   const cols = wide ? 3 : desktop ? 2 : 1
   return (
     <Tile
-      title="Done today"
+      title="今日完成"
       icon={<Icon name="check" size={18} color="rgba(0,0,0,0.45)" />}
       aside={<Count n={tasks.length} />}
     >
@@ -1158,7 +1158,7 @@ function DoneWidget({
         </View>
       ) : (
         <Text style={{ fontSize: 14, color: "rgba(0,0,0,0.45)" }}>
-          Finished work will collect here.
+          做完的活会汇总在这里。
         </Text>
       )}
     </Tile>
@@ -1168,17 +1168,9 @@ function DoneWidget({
 /* ----------------------------------------------------------------- page */
 
 const greet = (h: number) =>
-  h < 5 ? "Good evening" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"
+  h < 5 ? "夜深了" : h < 12 ? "早上好" : h < 18 ? "下午好" : "晚上好"
 
-export default function Home({
-  bots,
-  typing,
-  connections,
-  onConnect,
-  onOpen,
-  onNew,
-  visible,
-}: {
+export default function Home(props: {
   bots: Bot[]
   typing: Record<string, boolean>
   connections: Record<AppId, boolean>
@@ -1201,48 +1193,49 @@ export default function Home({
   })
 
   const now = new Date()
-  const tasks = deriveTasks(bots, typing)
-  const needs = tasks.filter((t) => t.kind === "needs")
-  const working = tasks.filter((t) => t.kind === "working")
-  const done = tasks.filter((t) => t.kind === "done").reverse()
-  const savedToday = 0.8 + done.length * 0.35
-  const date = now.toLocaleDateString("en-US", {
+  // NSH：props 不能解构（解构即快照），派生值都写成 accessor（COMPAT C-28）。
+  const tasks = () => deriveTasks(props.bots, props.typing)
+  const needs = () => tasks().filter((t) => t.kind === "needs")
+  const working = () => tasks().filter((t) => t.kind === "working")
+  const done = () => tasks().filter((t) => t.kind === "done").reverse()
+  const savedToday = () => 0.8 + done().length * 0.35
+  const date = now.toLocaleDateString("zh-CN", {
     weekday: "long",
     month: "long",
     day: "numeric",
   })
 
-  const stats = [
+  const stats = () => [
     {
-      label: "Needs you",
-      value: needs.length as string | number,
-      color: needs.length ? "#D9640F" : undefined,
+      label: "等你处理",
+      value: needs().length as string | number,
+      color: needs().length ? "#D9640F" : undefined,
     },
-    { label: "In progress", value: working.length as string | number, color: undefined },
-    { label: "Done today", value: done.length as string | number, color: undefined },
-    { label: "Time saved", value: `${savedToday.toFixed(1)}h`, color: undefined },
+    { label: "进行中", value: working().length as string | number, color: undefined },
+    { label: "今日完成", value: done().length as string | number, color: undefined },
+    { label: "省下时间", value: `${savedToday().toFixed(1)}h`, color: undefined },
   ]
 
   const render = (id: WidgetId): JSX.Element => {
     switch (id) {
       case "stats":
-        return <StatsWidget stats={stats} desktop={desktop} />
+        return <StatsWidget stats={stats()} desktop={desktop} />
       case "needs":
-        return <TaskListWidget kind="needs" tasks={needs} onOpen={onOpen} wide={wide} />
+        return <TaskListWidget kind="needs" tasks={needs()} onOpen={props.onOpen} wide={wide} />
       case "working":
-        return <TaskListWidget kind="working" tasks={working} onOpen={onOpen} wide={wide} />
+        return <TaskListWidget kind="working" tasks={working()} onOpen={props.onOpen} wide={wide} />
       case "calendar":
         return <CalendarTile desktop={desktop} />
       case "mail":
         return <MailTile wide={wide} />
       case "health":
-        return <HealthTile on={connections.health} onConnect={onConnect} />
+        return <HealthTile on={props.connections.health} onConnect={props.onConnect} />
       case "music":
-        return <MusicTile on={connections.music} onConnect={onConnect} />
+        return <MusicTile on={props.connections.music} onConnect={props.onConnect} />
       case "recap":
-        return <RecapTile today={savedToday} />
+        return <RecapTile today={savedToday()} />
       case "done":
-        return <DoneWidget tasks={done} onOpen={onOpen} desktop={desktop} wide={wide} />
+        return <DoneWidget tasks={done()} onOpen={props.onOpen} desktop={desktop} wide={wide} />
     }
   }
 
@@ -1257,7 +1250,7 @@ export default function Home({
     (id) => !layout().some((s) => s.id === id),
   )
 
-  if (!visible) return null
+  if (!props.visible) return null
 
   return (
     <Scroll style={{ minWidth: 0, flex: 1, backgroundColor: "#fff" }}>
@@ -1293,15 +1286,15 @@ export default function Home({
               }}
             >
               {editing()
-                ? "Customize Home"
-                : `${greet(now.getHours())}, ${USER.name.split(" ")[0]}`}
+                ? "自定义主页"
+                : `${greet(now.getHours())}，${USER.name}`}
             </Text>
           </View>
           <View style={{ marginBottom: 4, flexShrink: 0, flexDirection: "row", alignItems: "center", gap: 8 }}>
             {editing() ? (
               <GlassButton
-                label="Done customizing"
-                text="Done"
+                label="完成自定义"
+                text="完成"
                 dark
                 onClick={() => editing.set(false)}
               >
@@ -1309,16 +1302,17 @@ export default function Home({
               </GlassButton>
             ) : (
               <>
-                <GlassButton
-                  label="Customize widgets"
-                  text="Customize"
+                <BarButton
+                  icon="sliders"
+                  label="自定义组件"
+                  text="自定义"
                   onClick={() => editing.set(true)}
                 >
                   <Icon name="sliders" size={18} color="#141414" />
-                </GlassButton>
-                <GlassButton label="New Bot" text="New Bot" onClick={onNew}>
+                </BarButton>
+                <BarButton icon="plus" label="新建 Bot" text="新建 Bot" onClick={props.onNew}>
                   <Icon name="plus" size={18} color="#141414" />
-                </GlassButton>
+                </BarButton>
               </>
             )}
           </View>
@@ -1377,12 +1371,12 @@ export default function Home({
             }}
           >
             <Text style={{ fontSize: 15, textAlign: "center", color: "rgba(0,0,0,0.5)" }}>
-              Your Home is empty. Add a few widgets to get started.
+              主页还是空的，加几个组件开始吧。
             </Text>
             {!editing() && (
               <GlassButton
-                label="Add widgets"
-                text="Add widgets"
+                label="添加组件"
+                text="添加组件"
                 onClick={() => editing.set(true)}
               >
                 <Icon name="plus" size={18} color="#141414" />
@@ -1395,7 +1389,7 @@ export default function Home({
           <View style={{ marginTop: 28 }}>
             <View style={{ marginBottom: 10, flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", gap: 12, paddingHorizontal: 4 }}>
               <Text style={{ fontSize: 13, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
-                Add widgets{" "}
+                添加组件{" "}
                 <Text style={{ color: "rgba(0,0,0,0.3)", fontVariant: ["tabular-nums"] }}>
                   {hidden.length}
                 </Text>
@@ -1405,7 +1399,7 @@ export default function Home({
                 accessibilityRole="button"
               >
                 <Text style={{ fontSize: 13.5, fontWeight: "500", color: "rgba(0,0,0,0.5)" }}>
-                  Reset to default
+                  恢复默认
                 </Text>
               </View>
             </View>
@@ -1491,12 +1485,12 @@ export default function Home({
                 }}
               >
                 <Text style={{ fontSize: 14, textAlign: "center", color: "rgba(0,0,0,0.45)" }}>
-                  Every widget is on your Home. Remove one to swap it out.
+                  所有组件都已在主页上。移除一个才能换别的。
                 </Text>
               </View>
             )}
             <Text style={{ marginTop: 12, paddingHorizontal: 4, fontSize: 12.5, color: "rgba(0,0,0,0.4)" }}>
-              Use the arrows to reorder. Sizes apply on larger screens.
+              用箭头调整顺序。尺寸只在大屏上生效。
             </Text>
           </View>
         )}

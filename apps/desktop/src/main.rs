@@ -7,6 +7,7 @@
 //! 不经 TSX 沙箱。任务状态机、策略、审批判定都在 `apps/cli`（`pally`）。
 
 mod bridge;
+mod glass;
 mod ipc;
 mod panels;
 
@@ -16,7 +17,8 @@ use nsh_platform_macos::objc2::runtime::ProtocolObject;
 use nsh_platform_macos::objc2::{define_class, msg_send, sel, MainThreadMarker, MainThreadOnly};
 use nsh_platform_macos::objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSBackingStoreType,
-    NSMenu, NSMenuItem, NSEventModifierFlags, NSWindow, NSWindowStyleMask,
+    NSMenu, NSMenuItem, NSEventModifierFlags, NSToolbar, NSWindow, NSWindowStyleMask,
+    NSWindowToolbarStyle,
 };
 use nsh_platform_macos::objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
 use nsh_platform_macos::{AppOptions, AppView};
@@ -112,6 +114,15 @@ fn build_main_window(mtm: MainThreadMarker) -> Retained<NSWindow> {
     // SAFETY: releasedWhenClosed 对非 panel 窗口总是安全；窗口由本函数返回值持有。
     unsafe { window.setReleasedWhenClosed(false) };
     window.setTitle(&NSString::from_str("Pally"));
+    // 空 unified 工具栏：AppKit 原生把标题栏撑到 52pt、红绿灯中心 26pt
+    // （与 `setTitleBar("hidden", 52)` 的目标一致）。没有它，双击缩放的
+    // 动画边界上 AppKit 会按裸标题栏重排红绿灯（中心 16pt），nsh 的
+    // 观察者再拉回 26pt——两边来回拉扯就是红绿灯抖动；有了它，AppKit
+    // 自己维护的几何与 nsh 写入的目标重合，nsh 的重排全部变 no-op。
+    let toolbar =
+        NSToolbar::initWithIdentifier(NSToolbar::alloc(mtm), &NSString::from_str("pally.titlebar"));
+    window.setToolbar(Some(&toolbar));
+    window.setToolbarStyle(NSWindowToolbarStyle::Unified);
     window
 }
 
@@ -133,6 +144,9 @@ fn load_module(mtm: MainThreadMarker) -> std::rc::Rc<AppView> {
     );
     // P0.9 联调：先注册宿主桥（只对之后创建的元素生效），再加载模块。
     bridge::register(&view);
+    // P0.14：顶栏按钮用宿主原生液态玻璃（macOS 26+），老系统上模块
+    // 收不到 `ready`，继续用 TSX 的 GlassButton。
+    glass::register(&view);
     view.load(App::Js(bundle));
     view
 }
@@ -147,7 +161,7 @@ fn build_menu(mtm: MainThreadMarker, delegate: &HostDelegate) -> Retained<NSMenu
     unsafe_item(
         &app_menu,
         mtm,
-        &format!("About {title}"),
+        &format!("关于 {title}"),
         Some(sel!(orderFrontStandardAboutPanel:)),
         "",
         None,
@@ -156,7 +170,7 @@ fn build_menu(mtm: MainThreadMarker, delegate: &HostDelegate) -> Retained<NSMenu
     unsafe_item(
         &app_menu,
         mtm,
-        &format!("Quit {title}"),
+        &format!("退出 {title}"),
         Some(sel!(terminate:)),
         "q",
         None,
@@ -187,32 +201,32 @@ fn build_menu(mtm: MainThreadMarker, delegate: &HostDelegate) -> Retained<NSMenu
     let note = unsafe_item(&high_risk, mtm, "（原生界面，不经 TSX 沙箱）", None, "", None);
     note.setEnabled(false);
 
-    let edit = submenu(&bar, mtm, "Edit");
+    let edit = submenu(&bar, mtm, "编辑");
     for (name, action, key) in [
-        ("Undo", sel!(undo:), "z"),
-        ("Redo", sel!(redo:), "Z"),
-        ("Cut", sel!(cut:), "x"),
-        ("Copy", sel!(copy:), "c"),
-        ("Paste", sel!(paste:), "v"),
-        ("Select All", sel!(selectAll:), "a"),
+        ("撤销", sel!(undo:), "z"),
+        ("重做", sel!(redo:), "Z"),
+        ("剪切", sel!(cut:), "x"),
+        ("拷贝", sel!(copy:), "c"),
+        ("粘贴", sel!(paste:), "v"),
+        ("全选", sel!(selectAll:), "a"),
     ] {
         unsafe_item(&edit, mtm, name, Some(action), key, None);
     }
 
-    let window_menu = submenu(&bar, mtm, "Window");
+    let window_menu = submenu(&bar, mtm, "窗口");
     unsafe_item(
         &window_menu,
         mtm,
-        "Minimize",
+        "最小化",
         Some(sel!(miniaturize:)),
         "m",
         None,
     );
-    unsafe_item(&window_menu, mtm, "Zoom", Some(sel!(zoom:)), "", None);
+    unsafe_item(&window_menu, mtm, "缩放", Some(sel!(zoom:)), "", None);
     unsafe_item(
         &window_menu,
         mtm,
-        "Close",
+        "关闭",
         Some(sel!(performClose:)),
         "w",
         None,

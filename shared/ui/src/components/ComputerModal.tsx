@@ -110,30 +110,30 @@ export default function ComputerModal({
           <Avatar look={bot} members={bot.members} size={28} />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text numberOfLines={1} style={{ fontSize: 15.5, fontWeight: "600", letterSpacing: -0.2 }}>
-              {bot.name}'s computer
+              {bot.name} 的电脑
             </Text>
           </View>
           {control ? (
             signedIn() ? (
-              <Pill tone="green">Signed in</Pill>
+              <Pill tone="green">已登录</Pill>
             ) : (
               <Pill tone="amber" pulse>
-                You're in control
+                由你把关
               </Pill>
             )
           ) : screen() === "accounts" ? (
             <Pill tone="blue" pulse>
-              {bot.name.split(" ")[0]} is working
+              {bot.name.split(" ")[0]} 正在工作
             </Pill>
           ) : screen() === "login" ? (
-            <Pill tone="amber">Waiting for you</Pill>
+            <Pill tone="amber">等你处理</Pill>
           ) : (
-            <Pill tone="gray">Idle</Pill>
+            <Pill tone="gray">空闲</Pill>
           )}
           <View
             onPress={onClose}
             accessibilityRole="button"
-            accessibilityLabel="Close"
+            accessibilityLabel="关闭"
             style={{
               width: 36,
               height: 36,
@@ -197,9 +197,9 @@ export default function ComputerModal({
                 <Icon name="check" size={15} strokeWidth={2.8} color="#fff" />
               </View>
               <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={{ fontSize: 14, fontWeight: "500" }}>You're signed in</Text>
+                <Text style={{ fontSize: 14, fontWeight: "500" }}>你已登录</Text>
                 <Text numberOfLines={1} style={{ fontSize: 14, color: "rgba(0,0,0,0.5)" }}>
-                  Hand the computer back to keep going.
+                  把电脑交还给 bot 才能继续。
                 </Text>
               </View>
               <View
@@ -216,7 +216,7 @@ export default function ComputerModal({
                 }}
               >
                 <Text style={{ fontSize: 14, fontWeight: "500", color: "#fff" }}>
-                  Hand back
+                  交还
                 </Text>
               </View>
             </View>
@@ -239,8 +239,8 @@ export default function ComputerModal({
             <Icon name="lock" size={15} color="rgba(0,0,0,0.5)" />
             <Text style={{ flex: 1, fontSize: 13, lineHeight: 18, color: "rgba(0,0,0,0.5)" }}>
               {control
-                ? `${bot.name} can't see what you type. Your session stays on its computer.`
-                : `You're watching live. ${bot.name} pauses whenever you take over.`}
+                ? `${bot.name} 看不到你敲的内容，会话只留在它的电脑上。`
+                : `你正在实时旁观。你一接管，${bot.name} 就会暂停。`}
             </Text>
           </View>
           <View style={{ flexDirection: "row", gap: 8 }}>
@@ -261,7 +261,7 @@ export default function ComputerModal({
                     boxShadow: "inset 0 0 0 1px rgba(0,0,0,.1)",
                   }}
                 >
-                  <Text style={{ fontSize: 15, fontWeight: "500" }}>I'm done</Text>
+                  <Text style={{ fontSize: 15, fontWeight: "500" }}>我完成了</Text>
                 </View>
               )
             ) : canTakeOver ? (
@@ -280,7 +280,7 @@ export default function ComputerModal({
                 }}
               >
                 <Text style={{ fontSize: 15, fontWeight: "500", color: "#fff" }}>
-                  Take over
+                  接管
                 </Text>
               </View>
             ) : null}

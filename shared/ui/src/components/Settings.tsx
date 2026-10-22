@@ -13,6 +13,7 @@ import { keymap } from "nsh/keymap"
 import type { AppId, Bot, Prefs } from "../data"
 import { APPS, MAX_PINS, USER } from "../data"
 import { cn } from "../lib"
+import { BarSwitch } from "../nativeui"
 import Avatar, { AppTile } from "./Avatar"
 import { Icon, Spinner, type IconName } from "./Icon"
 
@@ -34,14 +35,14 @@ const SECTIONS: {
   tint: string
   icon: IconName
 }[] = [
-  { id: "general", label: "General", tint: "#8E8E93", icon: "sliders" },
-  { id: "notifications", label: "Notifications", tint: "#FF3B30", icon: "bell" },
-  { id: "approvals", label: "Approvals & safety", tint: "#22A355", icon: "shield" },
-  { id: "apps", label: "Connected apps", tint: "#1F6FF2", icon: "plug" },
-  { id: "bots", label: "Bots", tint: "#F7953B", icon: "sparkle" },
+  { id: "general", label: "通用", tint: "#8E8E93", icon: "sliders" },
+  { id: "notifications", label: "通知", tint: "#FF3B30", icon: "bell" },
+  { id: "approvals", label: "审批与安全", tint: "#22A355", icon: "shield" },
+  { id: "apps", label: "已连应用", tint: "#1F6FF2", icon: "plug" },
+  { id: "bots", label: "Bot", tint: "#F7953B", icon: "sparkle" },
 ]
 const label = (id: SectionId) =>
-  id === "account" ? "Account" : SECTIONS.find((s) => s.id === id)!.label
+  id === "account" ? "账户" : SECTIONS.find((s) => s.id === id)!.label
 
 /* ---------- primitives ---------- */
 
@@ -117,48 +118,6 @@ function Row({
         {right}
       </View>
       {below && <View style={{ paddingHorizontal: 16, paddingBottom: 14 }}>{below}</View>}
-    </View>
-  )
-}
-
-function Switch({
-  checked,
-  onChange,
-  label,
-}: {
-  checked: boolean
-  onChange: (v: boolean) => void
-  label: string
-}) {
-  return (
-    <View
-      onPress={() => onChange(!checked)}
-      accessibilityRole="switch"
-      accessibilityState={{ checked }}
-      accessibilityLabel={label}
-      style={{
-        position: "relative",
-        height: 28,
-        width: 46,
-        flexShrink: 0,
-        borderRadius: 999,
-        backgroundColor: checked ? "#22A355" : "rgba(0,0,0,0.15)",
-      }}
-    >
-      <View
-        style={{
-          position: "absolute",
-          top: 3,
-          left: checked ? 21 : 3,
-          width: 22,
-          height: 22,
-          borderRadius: 999,
-          backgroundColor: "#fff",
-          boxShadow: "0 2px 4px rgba(0,0,0,.18)",
-          transitionProperty: "left",
-          transitionDuration: "200ms",
-        }}
-      />
     </View>
   )
 }
@@ -256,7 +215,7 @@ function AppRow({
       divider={divider}
       icon={<AppTile app={app} size={30} />}
       title={APPS[app].name}
-      sub={on ? "Connected" : "Not connected"}
+      sub={on ? "已连接" : "未连接"}
       right={
         <View
           disabled={busy()}
@@ -286,7 +245,7 @@ function AppRow({
             <Spinner size={14} color={on ? "#141414" : "#fff"} />
           ) : (
             <Text style={{ fontSize: 13.5, fontWeight: "500", color: on ? "rgba(0,0,0,0.7)" : "#fff" }}>
-              {on ? "Disconnect" : "Connect"}
+              {on ? "断开" : "连接"}
             </Text>
           )}
         </View>
@@ -323,36 +282,36 @@ export function SectionBody({ id, p }: { id: SectionId; p: SettingsProps }) {
             </Text>
             <Text style={{ fontSize: 14.5, color: "rgba(0,0,0,0.5)" }}>{USER.email}</Text>
           </View>
-          <Group title="Profile">
-            <Row divider={false} title="Name" right={
+          <Group title="个人资料">
+            <Row divider={false} title="名字" right={
               <Text style={{ fontSize: 15, color: "rgba(0,0,0,0.5)" }}>{USER.name}</Text>
             } />
-            <Row title="Email" right={
+            <Row title="邮箱" right={
               <Text numberOfLines={1} style={{ fontSize: 15, color: "rgba(0,0,0,0.5)" }}>{USER.email}</Text>
             } />
-            <Row title="Time zone" right={
-              <Text style={{ fontSize: 15, color: "rgba(0,0,0,0.5)" }}>Pacific (PT)</Text>
+            <Row title="时区" right={
+              <Text style={{ fontSize: 15, color: "rgba(0,0,0,0.5)" }}>中国标准时间（CST）</Text>
             } />
           </Group>
-          <Group title="Plan" footer="Usage resets on Nov 1.">
+          <Group title="套餐" footer="用量将于 11 月 1 日重置。">
             <Row
               divider={false}
               title="Pro"
-              sub="$40 / month · billed yearly"
+              sub="$40 / 月 · 按年计费"
               right={
                 <View style={{ borderRadius: 999, backgroundColor: "#141414", paddingHorizontal: 10, paddingVertical: 4 }}>
-                  <Text style={{ fontSize: 12, fontWeight: "500", color: "#fff" }}>Current</Text>
+                  <Text style={{ fontSize: 12, fontWeight: "500", color: "#fff" }}>当前</Text>
                 </View>
               }
             />
-            <Row title="Bots" right={
+            <Row title="Bot" right={
               <Text style={{ fontSize: 14, color: "rgba(0,0,0,0.5)", fontVariant: ["tabular-nums"] }}>
-                {p.bots.length} of 10
+                {p.bots.length} / 10
               </Text>
             } below={<Meter value={p.bots.length / 10} />} />
-            <Row title="Computer hours" right={
+            <Row title="电脑时长" right={
               <Text style={{ fontSize: 14, color: "rgba(0,0,0,0.5)", fontVariant: ["tabular-nums"] }}>
-                38 of 100
+                38 / 100
               </Text>
             } below={<Meter value={0.38} />} />
           </Group>
@@ -361,48 +320,48 @@ export function SectionBody({ id, p }: { id: SectionId; p: SettingsProps }) {
     case "general":
       return (
         <>
-          <Group title="Messages">
+          <Group title="消息">
             <Row
               divider={false}
-              title="Send with Enter"
+              title="回车发送"
               sub={
                 prefs.enterToSend
-                  ? "Shift + Enter adds a new line"
-                  : "⌘ + Enter sends, Enter adds a new line"
+                  ? "Shift + 回车换行"
+                  : "⌘ + 回车发送，回车换行"
               }
               right={
-                <Switch
-                  label="Send with Enter"
+                <BarSwitch
+                  label="回车发送"
                   checked={prefs.enterToSend}
                   onChange={(v) => setPref("enterToSend", v)}
                 />
               }
             />
             <Row
-              title="Sound effects"
-              sub="A soft chime when a bot replies"
+              title="提示音"
+              sub="bot 回复时轻响一声"
               right={
-                <Switch
-                  label="Sound effects"
+                <BarSwitch
+                  label="提示音"
                   checked={prefs.sounds}
                   onChange={(v) => setPref("sounds", v)}
                 />
               }
             />
           </Group>
-          <Group title="Language & region">
-            <Row divider={false} title="Language" right={
-              <Text style={{ fontSize: 15, color: "rgba(0,0,0,0.5)" }}>English</Text>
+          <Group title="语言与地区">
+            <Row divider={false} title="界面语言" right={
+              <Text style={{ fontSize: 15, color: "rgba(0,0,0,0.5)" }}>简体中文</Text>
             } />
-            <Row title="Bots reply in" right={
-              <Text style={{ fontSize: 15, color: "rgba(0,0,0,0.5)" }}>Your writing voice</Text>
+            <Row title="Bot 回复口吻" right={
+              <Text style={{ fontSize: 15, color: "rgba(0,0,0,0.5)" }}>你的写作风格</Text>
             } />
           </Group>
-          <Group title="Help">
+          <Group title="帮助">
             <Row
               divider={false}
-              title="Replay onboarding"
-              sub="See the intro and set up a new bot again"
+              title="重看引导"
+              sub="重看开场介绍，再走一遍新建 bot 流程"
               onClick={p.onReplayOnboarding}
               right={<Icon name="chevronRight" size={17} color="rgba(0,0,0,0.3)" />}
             />
@@ -413,45 +372,45 @@ export function SectionBody({ id, p }: { id: SectionId; p: SettingsProps }) {
       return (
         <>
           <Group
-            title="Notify me when"
-            footer="Bots always wait for you when they need a sign-in or approval. Notifications just make sure you know."
+            title="在这些时候通知我"
+            footer="需要登录或审批时 bot 总会等你，通知只是让你及时知道。"
           >
             <Row
               divider={false}
-              title="A bot needs me"
-              sub="Sign-ins, approvals, and questions"
+              title="有 bot 需要我"
+              sub="登录、审批和提问"
               right={
-                <Switch
-                  label="A bot needs me"
+                <BarSwitch
+                  label="有 bot 需要我"
                   checked={prefs.notifyNeeds}
                   onChange={(v) => setPref("notifyNeeds", v)}
                 />
               }
             />
             <Row
-              title="A task finishes"
-              sub="With a short summary of what happened"
+              title="任务完成"
+              sub="附上简要结果说明"
               right={
-                <Switch
-                  label="A task finishes"
+                <BarSwitch
+                  label="任务完成"
                   checked={prefs.notifyDone}
                   onChange={(v) => setPref("notifyDone", v)}
                 />
               }
             />
           </Group>
-          <Group title="Daily digest">
+          <Group title="每日汇总">
             <Row
               divider={false}
-              title="Everything your bots did, in one message"
+              title="把 bot 当天做的事合并成一条消息"
               below={
                 <Segmented
                   value={prefs.digest}
                   onChange={(v) => setPref("digest", v)}
                   options={[
-                    ["off", "Off"],
-                    ["8am", "8:00 AM"],
-                    ["6pm", "6:00 PM"],
+                    ["off", "关闭"],
+                    ["8am", "8:00"],
+                    ["6pm", "18:00"],
                   ]}
                 />
               }
@@ -460,11 +419,11 @@ export function SectionBody({ id, p }: { id: SectionId; p: SettingsProps }) {
           <Group>
             <Row
               divider={false}
-              title="Quiet hours"
-              sub="10:00 PM – 7:00 AM. Bots keep working, but hold pings."
+              title="免打扰时段"
+              sub="22:00 – 7:00。bot 照常干活，只是不打扰你。"
               right={
-                <Switch
-                  label="Quiet hours"
+                <BarSwitch
+                  label="免打扰时段"
                   checked={prefs.quietHours}
                   onChange={(v) => setPref("quietHours", v)}
                 />
@@ -476,66 +435,66 @@ export function SectionBody({ id, p }: { id: SectionId; p: SettingsProps }) {
     case "approvals":
       return (
         <>
-          <Group title="Sending email and messages">
+          <Group title="发送邮件与消息">
             <Row
               divider={false}
-              title="Ask before sending"
+              title="发送前先问我"
               below={
                 <Segmented
                   value={prefs.approvalEmail}
                   onChange={(v) => setPref("approvalEmail", v)}
                   options={[
-                    ["always", "Always"],
-                    ["new", "New contacts"],
-                    ["never", "Never"],
+                    ["always", "每次"],
+                    ["new", "新联系人"],
+                    ["never", "从不"],
                   ]}
                 />
               }
             />
             <Row
-              title="Undo window"
-              sub="Time you have to pull a message back after it's approved"
+              title="撤回时限"
+              sub="批准之后，你还有多久能撤回这条消息"
               below={
                 <Segmented
                   value={prefs.undoWindow}
                   onChange={(v) => setPref("undoWindow", v)}
                   options={[
-                    ["off", "Off"],
-                    ["30s", "30 sec"],
-                    ["10m", "10 min"],
+                    ["off", "关闭"],
+                    ["30s", "30 秒"],
+                    ["10m", "10 分钟"],
                   ]}
                 />
               }
             />
           </Group>
-          <Group title="Spending" footer="Anything above this limit always waits for your OK.">
+          <Group title="花钱" footer="超过此额度的花费一律等你确认。">
             <Row
               divider={false}
-              title="Spend without asking"
+              title="免确认额度"
               below={
                 <Segmented
                   value={prefs.spendLimit}
                   onChange={(v) => setPref("spendLimit", v)}
                   options={[
-                    ["0", "Never"],
-                    ["100", "Up to $100"],
-                    ["500", "Up to $500"],
+                    ["0", "不设"],
+                    ["100", "$100 以内"],
+                    ["500", "$500 以内"],
                   ]}
                 />
               }
             />
           </Group>
           <Group
-            title="Signing in"
-            footer="When off, bots hand you the computer to sign in yourself. They never see what you type."
+            title="登录"
+            footer="关闭后，bot 会把电脑交给你自己登录。它看不到你敲的内容。"
           >
             <Row
               divider={false}
-              title="Use saved passwords"
-              sub="Let bots sign in to connected apps on their own"
+              title="使用已保存的密码"
+              sub="允许 bot 自行登录已连接的应用"
               right={
-                <Switch
-                  label="Use saved passwords"
+                <BarSwitch
+                  label="使用已保存的密码"
                   checked={prefs.autoSignIn}
                   onChange={(v) => setPref("autoSignIn", v)}
                 />
@@ -550,15 +509,15 @@ export function SectionBody({ id, p }: { id: SectionId; p: SettingsProps }) {
       const off = ids.filter((a) => !p.connections[a])
       return (
         <>
-          <Group title={`Connected · ${on.length}`}>
+          <Group title={`已连接 · ${on.length}`}>
             {on.map((a, i) => (
               <AppRow app={a} on divider={i === 0 ? false : undefined} setConnection={p.setConnection} />
             ))}
           </Group>
           {off.length > 0 && (
             <Group
-              title="Available"
-              footer="Connecting opens a sign-in on your bot's computer. Your password never leaves it."
+              title="可用"
+              footer="连接时会打开 bot 电脑上的登录页，你的密码不会离开那台机器。"
             >
               {off.map((a, i) => (
                 <AppRow app={a} on={false} divider={i === 0 ? false : undefined} setConnection={p.setConnection} />
@@ -572,8 +531,8 @@ export function SectionBody({ id, p }: { id: SectionId; p: SettingsProps }) {
       const pinCount = p.bots.filter((b) => b.pinned).length
       return (
         <Group
-          title={`Your bots · ${p.bots.length}`}
-          footer={`Pinned bots stay at the top of your list. Up to ${MAX_PINS}.`}
+          title={`你的 bot · ${p.bots.length}`}
+          footer={`置顶的 bot 会留在列表最上方，最多 ${MAX_PINS} 个。`}
         >
           {p.bots.map((b, i) => {
             const disabled = !b.pinned && pinCount >= MAX_PINS
@@ -585,7 +544,7 @@ export function SectionBody({ id, p }: { id: SectionId; p: SettingsProps }) {
                 sub={
                   b.members
                     ? b.members.map((m) => m.name).join(", ")
-                    : `Last active ${b.time}`
+                    : `最近活跃 ${b.time}`
                 }
                 right={
                   <View
@@ -607,7 +566,7 @@ export function SectionBody({ id, p }: { id: SectionId; p: SettingsProps }) {
                   >
                     <Icon name="pin" size={14} color={b.pinned ? "#fff" : "rgba(0,0,0,0.65)"} />
                     <Text style={{ fontSize: 13.5, fontWeight: "500", color: b.pinned ? "#fff" : "rgba(0,0,0,0.65)" }}>
-                      {b.pinned ? "Pinned" : "Pin"}
+                      {b.pinned ? "已置顶" : "置顶"}
                     </Text>
                   </View>
                 }
@@ -622,16 +581,16 @@ export function SectionBody({ id, p }: { id: SectionId; p: SettingsProps }) {
 
 function summary(id: SectionId, p: SettingsProps) {
   if (id === "apps")
-    return `${Object.values(p.connections).filter(Boolean).length} connected`
-  if (id === "bots") return `${p.bots.filter((b) => b.pinned).length} pinned`
+    return `已连接 ${Object.values(p.connections).filter(Boolean).length} 个`
+  if (id === "bots") return `已置顶 ${p.bots.filter((b) => b.pinned).length} 个`
   if (id === "notifications")
-    return p.prefs.notifyNeeds || p.prefs.notifyDone ? "On" : "Off"
+    return p.prefs.notifyNeeds || p.prefs.notifyDone ? "开" : "关"
   if (id === "approvals")
     return p.prefs.approvalEmail === "always"
-      ? "Always ask"
+      ? "每次都问"
       : p.prefs.approvalEmail === "new"
-        ? "New contacts"
-        : "Relaxed"
+        ? "仅新联系人"
+        : "宽松"
   return ""
 }
 
@@ -646,7 +605,7 @@ export function SettingsDialog({
 
   return (
     <View
-      accessibilityLabel="Settings"
+      accessibilityLabel="设置"
       style={{
         position: "absolute",
         left: 0,
@@ -697,7 +656,7 @@ export function SettingsDialog({
           }}
         >
           <Text style={{ paddingHorizontal: 10, paddingBottom: 12, paddingTop: 8, fontSize: 13, fontWeight: "500", color: "rgba(0,0,0,0.4)" }}>
-            Settings
+            设置
           </Text>
           <View
             onPress={() => sec.set("account")}
@@ -719,7 +678,7 @@ export function SettingsDialog({
                 {USER.name}
               </Text>
               <Text numberOfLines={1} style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
-                Pro plan
+                Pro 套餐
               </Text>
             </View>
           </View>
@@ -751,7 +710,7 @@ export function SettingsDialog({
             </View>
           ))}
           <View style={{ marginTop: "auto", paddingHorizontal: 10, paddingBottom: 4 }}>
-            <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.3)" }}>Bots 1.4.0</Text>
+            <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.3)" }}>Pally 1.4.0</Text>
           </View>
         </View>
         <View style={{ minWidth: 0, flex: 1, flexDirection: "column" }}>
@@ -762,7 +721,7 @@ export function SettingsDialog({
             <View
               onPress={onClose}
               accessibilityRole="button"
-              accessibilityLabel="Close settings"
+              accessibilityLabel="关闭设置"
               style={{ width: 36, height: 36, alignItems: "center", justifyContent: "center", borderRadius: 999 }}
             >
               <Icon name="x" size={19} color="rgba(0,0,0,0.5)" />
@@ -811,7 +770,7 @@ export function SettingsPage(p: SettingsProps) {
               }}
             >
               <Icon name="chevronLeft" size={24} strokeWidth={2} color="rgba(0,0,0,0.7)" />
-              <Text style={{ fontSize: 16, color: "rgba(0,0,0,0.7)" }}>Settings</Text>
+              <Text style={{ fontSize: 16, color: "rgba(0,0,0,0.7)" }}>设置</Text>
             </View>
             <View style={{ position: "absolute", left: 0, right: 0, alignItems: "center" }}>
               <Text style={{ fontSize: 16.5, fontWeight: "600", letterSpacing: -0.2 }}>
@@ -838,7 +797,7 @@ export function SettingsPage(p: SettingsProps) {
           letterSpacing: -0.68,
         }}
       >
-        Settings
+        设置
       </Text>
       <View
         onPress={() => sec.set("account")}
@@ -889,7 +848,7 @@ export function SettingsPage(p: SettingsProps) {
         </Group>
       </View>
       <Text style={{ marginTop: 32, textAlign: "center", fontSize: 12.5, color: "rgba(0,0,0,0.3)" }}>
-        Bots 1.4.0
+        Pally 1.4.0
       </Text>
     </Scroll>
   )

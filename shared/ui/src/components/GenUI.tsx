@@ -327,7 +327,7 @@ export function HotelsCard({
           >
             <Icon name="check" size={13} strokeWidth={2.6} color="#fff" />
             <Text style={{ fontSize: 12.5, fontWeight: "500", color: "#fff" }}>
-              Booked · {m.confirmation}
+              已预订 · {m.confirmation}
             </Text>
           </View>
           <View style={{ position: "absolute", left: 16, right: 16, bottom: 14 }}>
@@ -346,10 +346,10 @@ export function HotelsCard({
           <View style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 8 }}>
             {(
               [
-                ["Check-in", "Fri, Nov 14", "from 3:00 PM"],
-                ["Check-out", "Mon, Nov 17", "by 11:00 AM"],
-                ["Room", roomName, roomSub ?? ""],
-                ["Total", usd(h.price * m.nights), `${m.nights} nights · Ramp ••4417`],
+                ["入住", "11 月 14 日 周五", "15:00 后"],
+                ["退房", "11 月 17 日 周一", "11:00 前"],
+                ["房型", roomName, roomSub ?? ""],
+                ["总价", usd(h.price * m.nights), `${m.nights} 晚 · Ramp ••4417`],
               ] as [string, string, string][]
             ).map(([k, v, s]) => (
               <View
@@ -399,12 +399,12 @@ export function HotelsCard({
               >
                 <Icon name="navigation" size={14} color="#fff" />
                 <Text style={{ fontSize: 13.5, fontWeight: "500", color: "#fff" }}>
-                  Directions
+                  导航
                 </Text>
               </View>
             </View>
           </View>
-          <Resolved>Added to your calendar · confirmation sent to Gmail</Resolved>
+          <Resolved>已加入你的日历 · 确认邮件已发到 Gmail</Resolved>
         </View>
       </Card>
     )
@@ -420,12 +420,12 @@ export function HotelsCard({
               {m.city} · {m.dates}
             </Text>
             <Text numberOfLines={1} style={{ fontSize: 13, color: "rgba(0,0,0,0.45)" }}>
-              {m.nights} nights · {m.guests} · under $400/night
+              {m.nights} 晚 · {m.guests} · 每晚 $400 以内
             </Text>
           </View>
         </View>
         <Pill tone="amber" pulse>
-          Pick one
+          挑一家
         </Pill>
       </View>
 
@@ -439,7 +439,7 @@ export function HotelsCard({
                 <View
                   onPress={() => focus.set(h.id)}
                   accessibilityRole="button"
-                  accessibilityLabel={`${h.name}, ${usd(h.price)} a night`}
+                  accessibilityLabel={`${h.name}，每晚 ${usd(h.price)}`}
                   style={{
                     position: "absolute",
                     bottom: 0,
@@ -529,7 +529,7 @@ export function HotelsCard({
                   >
                     <Icon name="star" size={11} color="#F5A623" />
                     <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.8)" }}>
-                      Bot's pick
+                      bot 的推荐
                     </Text>
                   </View>
                 )}
@@ -566,11 +566,11 @@ export function HotelsCard({
                       {usd(h.price)}
                       <Text style={{ fontSize: 12.5, fontWeight: "400", color: "rgba(0,0,0,0.45)" }}>
                         {" "}
-                        /night
+                        /晚
                       </Text>
                     </Text>
                     <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.4)" }}>
-                      {usd(h.price * m.nights)} total
+                      共 {usd(h.price * m.nights)}
                     </Text>
                   </View>
                   <View
@@ -586,7 +586,7 @@ export function HotelsCard({
                     }}
                   >
                     <Text style={{ fontSize: 13.5, fontWeight: "500", color: on ? "#fff" : "#000" }}>
-                      Reserve
+                      预订
                     </Text>
                   </View>
                 </View>
@@ -598,7 +598,7 @@ export function HotelsCard({
       <View style={{ marginTop: 8, flexDirection: "row", alignItems: "center", gap: 6 }}>
         <Icon name="shield" size={14} color="rgba(0,0,0,0.45)" />
         <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
-          Free cancellation until Nov 11 · Pays with Ramp ••4417
+          11 月 11 日前可免费取消 · 用 Ramp ••4417 支付
         </Text>
       </View>
     </Card>
@@ -625,7 +625,7 @@ export function RideCard({
           <AppTile app="uber" size={28} />
           <View style={{ minWidth: 0 }}>
             <Text style={{ fontSize: 16, fontWeight: "600", letterSpacing: -0.2 }}>
-              Airport pickup
+              机场接机
             </Text>
             <Text numberOfLines={1} style={{ fontSize: 13, color: "rgba(0,0,0,0.45)" }}>
               {m.when}
@@ -633,10 +633,10 @@ export function RideCard({
           </View>
         </View>
         {scheduled ? (
-          <Pill tone="green">Scheduled</Pill>
+          <Pill tone="green">已预约</Pill>
         ) : (
           <Pill tone="amber" pulse>
-            Needs your OK
+            等你确认
           </Pill>
         )}
       </View>
@@ -793,7 +793,7 @@ export function RideCard({
       ) : (
         <>
           <View
-            accessibilityLabel="Ride type"
+            accessibilityLabel="车型"
             style={{ marginTop: 8, flexDirection: "column", gap: 6 }}
           >
             {m.options.map((o) => {
@@ -834,7 +834,7 @@ export function RideCard({
                       {o.name}
                       <Text style={{ fontWeight: "400", color: "rgba(0,0,0,0.4)" }}>
                         {" "}
-                        · {o.seats} seats
+                        · {o.seats} 座
                       </Text>
                     </Text>
                     <Text numberOfLines={1} style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
@@ -849,9 +849,9 @@ export function RideCard({
             })}
           </View>
           <View style={{ marginTop: 14, flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 8 }}>
-            <Btn onClick={() => a.pickRide(m.id, sel())}>Schedule {opt.name}</Btn>
+            <Btn onClick={() => a.pickRide(m.id, sel())}>预约 {opt.name}</Btn>
             <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
-              Tracks JL 7 and adjusts if you land late
+              会盯着 JL 7 航班，落地晚就自动顺延
             </Text>
           </View>
         </>
@@ -893,10 +893,10 @@ export function PrCard({
           </Text>
         </View>
         {merged ? (
-          <Pill tone="purple">Merged</Pill>
+          <Pill tone="purple">已合并</Pill>
         ) : (
           <Pill tone="amber" pulse>
-            Ready to merge
+            可以合并
           </Pill>
         )}
       </View>
@@ -943,7 +943,7 @@ export function PrCard({
           −{del}
         </Text>
         <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.4)" }}>
-          · {m.files.length} files
+          · {m.files.length} 个文件
         </Text>
       </View>
 
@@ -1073,7 +1073,7 @@ export function PrCard({
 
       {merged ? (
         <Resolved icon={<Icon name="gitMerge" size={15} color="#8250DF" />}>
-          Merged by you into {m.base} · {m.mergedAt}
+          你已合并进 {m.base} · {m.mergedAt}
         </Resolved>
       ) : (
         <View style={{ marginTop: 14, flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 8 }}>
@@ -1093,11 +1093,11 @@ export function PrCard({
           >
             <Icon name="gitMerge" size={16} color="#fff" />
             <Text style={{ fontSize: 15, fontWeight: "500", color: "#fff" }}>
-              Merge & deploy
+              合并并部署
             </Text>
           </View>
           <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
-            Squash merge, then ships to Cloudflare
+            squash 合并后发布到 Cloudflare
           </Text>
         </View>
       )}
@@ -1107,7 +1107,7 @@ export function PrCard({
 
 /* ---------------------------------------------------------------- deploy */
 
-const STAGES = ["Build", "Upload", "Rollout", "Live"]
+const STAGES = ["构建", "上传", "灰度", "上线"]
 
 function Sparkline() {
   const size = signal<{ w: number; h: number } | null>(null)
@@ -1180,10 +1180,10 @@ export function DeployCard({ m }: { m: Extract<Message, { kind: "deploy" }> }) {
           </View>
         </View>
         {m.live ? (
-          <Pill tone="green">Live</Pill>
+          <Pill tone="green">已上线</Pill>
         ) : (
           <Pill tone="blue" pulse>
-            Deploying
+            部署中
           </Pill>
         )}
       </View>
@@ -1316,7 +1316,7 @@ export function DeployCard({ m }: { m: Extract<Message, { kind: "deploy" }> }) {
                   {x.before ? (
                     <Text style={{ textDecorationLine: "line-through" }}>{x.before}</Text>
                   ) : (
-                    "steady"
+                    "持平"
                   )}
                 </Text>
               </View>
@@ -1325,11 +1325,11 @@ export function DeployCard({ m }: { m: Extract<Message, { kind: "deploy" }> }) {
           <View style={{ marginTop: 8, borderRadius: 16, backgroundColor: "#fff", paddingHorizontal: 14, paddingTop: 12, paddingBottom: 8, boxShadow: "0 0 0 1px rgba(0,0,0,.05)" }}>
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
               <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
-                Checkout p95 · last 30 min
+                结账 p95 · 最近 30 分钟
               </Text>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
                 <Icon name="bolt" size={12} color="#F38020" />
-                <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>Deployed</Text>
+                <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>已部署</Text>
               </View>
             </View>
             <Sparkline />
@@ -1341,11 +1341,11 @@ export function DeployCard({ m }: { m: Extract<Message, { kind: "deploy" }> }) {
                 {m.url}
               </Text>
               <Text numberOfLines={1} style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
-                Version {m.version} · serving from 330+ cities
+                版本 {m.version} · 330+ 城市在服务
               </Text>
             </View>
           </View>
-          <Resolved>Live at {m.at} · auto-rollback armed for 60 min</Resolved>
+          <Resolved>{m.at} 上线 · 60 分钟内自动回滚待命</Resolved>
         </>
       )}
     </Card>

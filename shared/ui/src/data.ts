@@ -219,8 +219,8 @@ export const APPS: Record<AppId, {
 
 /** 本机身份占位：真实账户身份由 P1 控制面提供（ROADMAP P1.1），UI 不编造。 */
 export const USER = {
-  name: "You",
-  initials: "You",
+  name: "你",
+  initials: "你",
   email: "local",
 }
 
@@ -282,12 +282,12 @@ const C = {
 
 /** 引导页的头像装饰素材（只是外观，不是任何真实/演示 Bot）。 */
 export const ONBOARDING_LOOKS: (Look & { id: string; name: string })[] = [
-  { id: "chief", name: "Chief", ...C.chief },
-  { id: "sales", name: "Sales Outbound", ...C.sales },
-  { id: "talent", name: "Talent Scout", ...C.talent },
-  { id: "inbox", name: "Inbox Manager", ...C.inbox },
-  { id: "account", name: "Account Manager", ...C.account },
-  { id: "expense", name: "Expense Manager", ...C.expense },
+  { id: "chief", name: "主管", ...C.chief },
+  { id: "sales", name: "销售外呼", ...C.sales },
+  { id: "talent", name: "寻才", ...C.talent },
+  { id: "inbox", name: "收件箱管家", ...C.inbox },
+  { id: "account", name: "客户经理", ...C.account },
+  { id: "expense", name: "报销管家", ...C.expense },
 ]
 
 const IMG = (id: string) =>
@@ -308,22 +308,22 @@ export const COLORS = [
 
 export const TEMPLATES: (Look & { name: string; desc: string })[] = [
   {
-    name: "Recruiting Coordinator",
-    desc: "Schedule interviews and send candidates prep notes",
+    name: "招聘协调员",
+    desc: "安排面试，给候选人发准备材料",
     color: "#8B5CF6",
     shape: "drop",
     face: "dash",
   },
   {
-    name: "Metrics Digest",
-    desc: "Every Monday, summarize last week’s numbers from Hex",
+    name: "指标周报",
+    desc: "每周一汇总上周 Hex 的数据",
     color: "#1F6FF2",
     shape: "round",
     face: "dots",
   },
   {
-    name: "Customer Follow-ups",
-    desc: "Follow up with anyone I met this week",
+    name: "客户跟进",
+    desc: "跟进我这周见过的每个人",
     color: "#2DB39A",
     shape: "blob",
     face: "dash",
@@ -331,18 +331,18 @@ export const TEMPLATES: (Look & { name: string; desc: string })[] = [
 ]
 
 export const APP_SCOPES: Record<AppId, string> = {
-  gmail: "Read, draft, send with your OK",
-  calendar: "Find time, create events",
-  slack: "Read channels, post updates",
-  linkedin: "Find people, send notes",
-  salesforce: "Accounts, contacts, deals",
-  hex: "Read dashboards and usage",
-  notion: "Read and write docs",
-  ramp: "Receipts and expenses",
-  github: "Read repos, open PRs",
-  cloudflare: "Deploy Workers, read logs",
-  booking: "Search and book stays",
-  uber: "Request and schedule rides",
-  health: "Activity, sleep, and rings",
-  music: "Now playing and playback",
+  gmail: "读写草稿、经你确认后发送",
+  calendar: "找空闲时段、创建日程",
+  slack: "读频道、发动态",
+  linkedin: "找人、发消息",
+  salesforce: "客户、联系人、商机",
+  hex: "读仪表盘和用量",
+  notion: "读写文档",
+  ramp: "票据与报销",
+  github: "读仓库、开 PR",
+  cloudflare: "部署 Workers、读日志",
+  booking: "搜索和预订住宿",
+  uber: "叫车和预约行程",
+  health: "活动、睡眠与圆环",
+  music: "正在播放与播放控制",
 }

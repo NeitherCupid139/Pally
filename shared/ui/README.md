@@ -22,6 +22,7 @@ src/
   store.ts               # 本地状态（跨启动持久化归宿主 Adapter）
   data.ts                # 中性静态素材（不含 mock 演示数据，见 COMPAT C-26）
   bridge.tsx             # 宿主桥客户端：snapshot 订阅 + createTask/decideApproval/modelImport*
+  nativeui.tsx           # 顶栏按钮的平台分流（BarButton）+ 原生玻璃按钮能力探针
   components/
     Icon.tsx             # 26 个图标：Canvas + Path2D，几何数据照抄设计稿
     Avatar.tsx           # blob/drop/round/group + AppTile
@@ -46,7 +47,9 @@ src/
 hover 态、波形动画等）。
 
 **界面已人工视觉过关（2026-10-22）**；C-1–C-24 是已知且接受的视觉差异，
-C-25–C-27 是设计稿之外的交付增量（真实任务段、模型导入卡、mock 移除）。
+C-25–C-27 是设计稿之外的交付增量（真实任务段、模型导入卡、mock 移除），
+C-28 是 NSH 语义差异（响应式写法），C-29/C-32 是平台控件分流（顶栏玻璃按钮、
+原生 NSSwitch）。
 
 ## 边界（不得违反）
 

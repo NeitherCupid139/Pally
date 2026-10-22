@@ -27,6 +27,7 @@ import {
   requestModelImportScan,
 } from "../bridge"
 import { cn, sleep, useIsDesktop } from "../lib"
+import { BarButton } from "../nativeui"
 import Avatar, { AppTile } from "./Avatar"
 import ComputerScreen, { Scaled, Wallpaper } from "./ComputerScreen"
 import { Icon, Spinner } from "./Icon"
@@ -48,7 +49,14 @@ export const CHOICES: AppId[] = [
 ]
 const DEFAULT_APPS = CHOICES.filter((a) => INITIAL_CONNECTIONS[a])
 const look = (id: string) => ONBOARDING_LOOKS.find((b) => b.id === id)!
-const STEPS = 4
+const STEPS = 5
+
+// 第 3 步「导入模型」Visual 的示意行（纯构图素材，同 ONBOARDING_LOOKS）。
+const IMPORT_SOURCES = [
+  { source: "pi", model: "glm-4.7" },
+  { source: "OpenCode", model: "claude-sonnet-4-5" },
+  { source: "Codex", model: "gpt-5-codex" },
+]
 
 /** Scales a fixed-size composition to fit (contain) its container. */
 function Fit({
@@ -229,20 +237,19 @@ function Visual({
                   <CheckBadge size={10} stroke={3} />
                 </View>
                 <Text style={{ fontSize: 13, fontWeight: "500" }}>
-                  11 sequences drafted
+                  11 条序列已拟好
                 </Text>
               </Glass>
             </Float>
             <Float x={40} y={370} d={900}>
               <Glass style={{ maxWidth: 240, paddingHorizontal: 14, paddingVertical: 10 }}>
                 <Text style={{ fontSize: 13, lineHeight: 17, color: "rgba(0,0,0,0.75)" }}>
-                  inbox at zero. 5 drafts parked for you.
+                  收件箱清零。5 封草稿已备好。
                 </Text>
               </Glass>
             </Float>
           </Fit>
         )}
-
         {step === 1 && (
           <Fit w={440} h={470}>
             <View
@@ -259,14 +266,13 @@ function Visual({
               }}
             >
               <Text style={{ fontSize: 14, lineHeight: 20.3, color: "#fff" }}>
-                Find accounts showing expansion signals. Draft outreach in my
-                voice.
+                找出有扩张信号的客户，用我的口吻拟外联稿。
               </Text>
             </View>
             <View style={{ position: "absolute", left: 8, top: 104, width: 320 }}>
               <Glass style={{ padding: 12 }}>
                 <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 2 }}>
-                  <Text style={{ fontSize: 14, fontWeight: "600" }}>Computer</Text>
+                  <Text style={{ fontSize: 14, fontWeight: "600" }}>电脑</Text>
                   <View
                     style={{
                       flexDirection: "row",
@@ -280,7 +286,7 @@ function Visual({
                   >
                     <View style={{ width: 6, height: 6, borderRadius: 999, backgroundColor: "#D9640F" }} />
                     <Text style={{ fontSize: 11.5, fontWeight: "500", color: "#B4520F" }}>
-                      You're in control
+                      由你把关
                     </Text>
                   </View>
                 </View>
@@ -297,7 +303,7 @@ function Visual({
               <Glass style={{ padding: 14 }}>
                 <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
                   <Text style={{ fontSize: 12, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
-                    Approval
+                    待你批准
                   </Text>
                   <View
                     style={{
@@ -317,7 +323,7 @@ function Visual({
                   </View>
                 </View>
                 <Text style={{ marginTop: 4, fontSize: 15, fontWeight: "600", letterSpacing: -0.2 }}>
-                  11 sequences ready
+                  11 条序列就绪
                 </Text>
                 <View style={{ marginTop: 10, flexDirection: "row", gap: 6 }}>
                   <View
@@ -329,7 +335,7 @@ function Visual({
                     }}
                   >
                     <Text style={{ fontSize: 12.5, fontWeight: "500", color: "#fff" }}>
-                      Approve
+                      批准
                     </Text>
                   </View>
                   <View
@@ -341,7 +347,7 @@ function Visual({
                       boxShadow: "inset 0 0 0 1px rgba(0,0,0,.1)",
                     }}
                   >
-                    <Text style={{ fontSize: 12.5, fontWeight: "500" }}>Not yet</Text>
+                    <Text style={{ fontSize: 12.5, fontWeight: "500" }}>先不</Text>
                   </View>
                 </View>
               </Glass>
@@ -416,6 +422,76 @@ function Visual({
         )}
 
         {step === 3 && (
+          <Fit w={440} h={440}>
+            <View
+              style={{
+                position: "absolute",
+                right: 24,
+                top: 24,
+                width: 280,
+                borderRadius: 20,
+                backgroundColor: "#141414",
+                paddingHorizontal: 16,
+                paddingVertical: 14,
+                boxShadow: "0 20px 50px -18px rgba(0,0,0,.6)",
+              }}
+            >
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <Icon name="sparkle" size={16} color="rgba(255,255,255,0.7)" />
+                <Text style={{ fontSize: 14, fontWeight: "600", color: "#fff" }}>
+                  模型已就绪，直接用
+                </Text>
+              </View>
+              <View style={{ marginTop: 12, gap: 8 }}>
+                {IMPORT_SOURCES.map(({ source, model }) => (
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 8,
+                      borderRadius: 12,
+                      backgroundColor: "rgba(255,255,255,0.08)",
+                      paddingHorizontal: 12,
+                      paddingVertical: 9,
+                    }}
+                  >
+                    <View
+                      style={{
+                        flexShrink: 0,
+                        width: 20,
+                        height: 20,
+                        alignItems: "center",
+                        justifyContent: "center",
+                        borderRadius: 999,
+                        backgroundColor: "#22A355",
+                      }}
+                    >
+                      <CheckBadge size={12} stroke={3} />
+                    </View>
+                    <Text
+                      numberOfLines={1}
+                      style={{ flex: 1, minWidth: 0, fontSize: 12.5, fontWeight: "500", color: "#fff" }}
+                    >
+                      {source}
+                    </Text>
+                    <Text numberOfLines={1} style={{ fontSize: 11.5, color: "rgba(255,255,255,0.45)" }}>
+                      {model}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            </View>
+            <Float x={16} y={330} d={400}>
+              <Glass style={{ maxWidth: 250, paddingHorizontal: 14, paddingVertical: 10 }}>
+                <Text style={{ fontSize: 13, lineHeight: 17, color: "rgba(0,0,0,0.75)" }}>
+                  密钥只留在这台 Mac 的钥匙串里。
+                </Text>
+              </Glass>
+            </Float>
+          </Fit>
+        )}
+
+        {step === 4 && (
           <Fit w={420} h={420}>
             <View style={{ position: "absolute", left: 210 - 74, top: 40 }}>
               <View
@@ -435,17 +511,17 @@ function Visual({
             <View style={{ position: "absolute", left: 210 - 120, top: 214, width: 240, alignItems: "center" }}>
               <Glass style={{ borderRadius: 999, paddingHorizontal: 16, paddingVertical: 6 }}>
                 <Text style={{ fontSize: 16, fontWeight: "600", letterSpacing: -0.2 }}>
-                  {bot.name || "Your bot"}
+                  {bot.name || "你的 bot"}
                 </Text>
               </Glass>
             </View>
             <View style={{ position: "absolute", left: 210 - 165, top: 278, width: 330 }}>
               <Glass style={{ borderRadius: 22, paddingHorizontal: 16, paddingVertical: 12 }}>
                 <Text style={{ fontSize: 14.5, lineHeight: 21, color: "rgba(0,0,0,0.8)" }}>
-                  Hi, I'm {bot.name || "your new bot"}.{" "}
+                  你好，我是 {bot.name || "你的新 bot"}。{" "}
                   {bot.desc
-                    ? "I'll take care of that and check in when I need you."
-                    : "What should I take off your plate?"}
+                    ? "这些事交给我，需要你时我会来找你。"
+                    : "想让我先帮你分担什么？"}
                 </Text>
               </Glass>
             </View>
@@ -459,18 +535,18 @@ function Visual({
 const HOW = [
   {
     icon: "chat" as const,
-    title: "Tell it what to do",
-    body: "Describe the job in plain words, like you would to a teammate.",
+    title: "用一句话交代任务",
+    body: "像跟同事说话一样，用大白话描述要做的事。",
   },
   {
     icon: "monitor" as const,
-    title: "It works on its own computer",
-    body: "It signs in to your apps, researches, and drafts. Watch live or take over anytime.",
+    title: "它在自己的电脑上干活",
+    body: "它登录你的应用、查资料、写草稿。你可以实时旁观，也可以随时接管。",
   },
   {
     icon: "shield" as const,
-    title: "Nothing ships without your OK",
-    body: "Sends, payments, and sign-ins wait for you. Then you get a clear report.",
+    title: "不经你点头，什么都不发",
+    body: "发送、付款、登录都会等你确认，然后给你一份清楚的报告。",
   },
 ]
 
@@ -514,9 +590,9 @@ export default function Onboarding({
   const skip = () =>
     onFinish({ apps: step() >= 2 ? apps() : DEFAULT_APPS })
 
-  // P0.13：进入「连接应用」步时自动扫一次本机模型配置（宿主桥未连时空转）。
+  // P0.13：进入「导入模型」步时自动扫一次本机模型配置（宿主桥未连时空转）。
   effect(() => {
-    if (step() === 2 && bridgeOnline() && modelImports().length === 0) {
+    if (step() === 3 && bridgeOnline() && modelImports().length === 0) {
       requestModelImportScan()
     }
   })
@@ -537,15 +613,19 @@ export default function Onboarding({
 
   const primary = () => {
     const s = step()
-    if (s === 0) return "Get started"
-    if (s === 1) return "Continue"
+    if (s === 0) return "开始使用"
+    if (s === 1) return "继续"
     if (s === 2)
       return connecting()
-        ? "Connecting…"
+        ? "连接中…"
         : apps().length
-          ? `Connect ${apps().length} app${apps().length > 1 ? "s" : ""}`
-          : "Continue without apps"
-    return bot().name ? `Create ${bot().name}` : "Name your bot"
+          ? `连接 ${apps().length} 个应用`
+          : "跳过，不连应用"
+    if (s === 3)
+      return bridgeOnline() && !modelImports().some((c) => c.has_key)
+        ? "跳过，稍后配置"
+        : "继续"
+    return bot().name ? `创建 ${bot().name}` : "先给 bot 起个名字"
   }
 
   return (
@@ -581,23 +661,20 @@ export default function Onboarding({
                 paddingHorizontal: desktop ? 24 : 12,
               }}
             >
-              <View
-                onPress={() => step.update((s) => Math.max(0, s - 1))}
-                accessibilityRole="button"
-                accessibilityLabel="Back"
-                style={{
-                  width: 40,
-                  height: 40,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  borderRadius: 999,
-                  visibility: step() === 0 ? "hidden" : "visible",
-                }}
-              >
-                <Icon name="chevronLeft" size={24} strokeWidth={2} color="rgba(0,0,0,0.6)" />
+              {/* 返回键是顶栏控件，与主界面同一套平台分流（COMPAT C-29）。
+                  第 0 步隐藏：`visibility` 保住占位，进度条不左右跳。 */}
+              <View style={{ visibility: step() === 0 ? "hidden" : "visible" }}>
+                <BarButton
+                  icon="chevronLeft"
+                  label="返回"
+                  onClick={() => step.update((s) => Math.max(0, s - 1))}
+                  size={40}
+                >
+                  <Icon name="chevronLeft" size={24} strokeWidth={2} color="rgba(0,0,0,0.6)" />
+                </BarButton>
               </View>
               <View
-                accessibilityLabel={`Step ${step() + 1} of ${STEPS}`}
+                accessibilityLabel={`第 ${step() + 1} 步，共 ${STEPS} 步`}
                 style={{ flex: 1, maxWidth: 180, alignSelf: "center", flexDirection: "row", gap: 6 }}
               >
                 {Array.from({ length: STEPS }).map((_, i) => (
@@ -637,7 +714,7 @@ export default function Onboarding({
                 }}
               >
                 <Text style={{ fontSize: 15, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
-                  Skip
+                  跳过
                 </Text>
               </View>
             </View>
@@ -684,7 +761,7 @@ export default function Onboarding({
                       color: "rgba(0,0,0,0.35)",
                     }}
                   >
-                    Welcome to Bots
+                    欢迎来到 Bots
                   </Text>
                   <Text
                     style={{
@@ -695,7 +772,7 @@ export default function Onboarding({
                       letterSpacing: desktop ? -1.68 : -1.26,
                     }}
                   >
-                    Hand off the work.
+                    把活儿交出去。
                   </Text>
                   <Text
                     style={{
@@ -706,7 +783,7 @@ export default function Onboarding({
                       color: "rgba(0,0,0,0.3)",
                     }}
                   >
-                    Keep the say.
+                    决定权留在手里。
                   </Text>
                   <Text
                     style={{
@@ -716,9 +793,8 @@ export default function Onboarding({
                       color: "rgba(0,0,0,0.6)",
                     }}
                   >
-                    Create bots that sign in to your apps, do the busywork on
-                    their own computer, and check with you before anything
-                    important happens.
+                    创建会登录你应用的 bot，让它们在自己的电脑上把杂活干完；
+                    任何重要的事发生之前，都会先来问你。
                   </Text>
                 </View>
               )}
@@ -782,7 +858,7 @@ export default function Onboarding({
                       letterSpacing: -1.08,
                     }}
                   >
-                    Connect your apps
+                    连接你的应用
                   </Text>
                   <Text
                     style={{
@@ -792,8 +868,7 @@ export default function Onboarding({
                       color: "rgba(0,0,0,0.55)",
                     }}
                   >
-                    Pick what your bots can use. You can change this anytime in
-                    Settings.
+                    挑选 bot 可以用哪些应用，之后随时可以在设置里改。
                   </Text>
                   <View
                     style={{
@@ -860,9 +935,43 @@ export default function Onboarding({
                       )
                     })}
                   </View>
+                  <View style={{ marginTop: 16, flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
+                    <View style={{ marginTop: 1 }}>
+                      <Icon name="lock" size={15} color="rgba(0,0,0,0.45)" />
+                    </View>
+                    <Text style={{ flex: 1, fontSize: 13, lineHeight: 16.3, color: "rgba(0,0,0,0.45)" }}>
+                      bot 在自己的电脑上登录应用，你的密码永远不出这台机器。
+                    </Text>
+                  </View>
+                </View>
+              )}
+
+              {/* P0.13：独立步骤——一键导入本机已配置的模型（C-27 挪出第 2 步） */}
+              {step() === 3 && (
+                <View>
+                  <Text
+                    style={{
+                      fontSize: desktop ? 36 : 30,
+                      fontWeight: "600",
+                      lineHeight: desktop ? 40 : 33,
+                      letterSpacing: -1.08,
+                    }}
+                  >
+                    带上你自己的密钥
+                  </Text>
+                  <Text
+                    style={{
+                      marginTop: 8,
+                      fontSize: 15.5,
+                      lineHeight: 23,
+                      color: "rgba(0,0,0,0.55)",
+                    }}
+                  >
+                    已经在用 pi、OpenCode 或 Codex？直接导入它们的模型配置，密钥原样复用，一个字都不用重敲。
+                  </Text>
                   <View
                     style={{
-                      marginTop: 16,
+                      marginTop: 20,
                       borderRadius: 18,
                       padding: 14,
                       backgroundColor: "#F4F4F1",
@@ -952,14 +1061,13 @@ export default function Onboarding({
                       <Icon name="lock" size={15} color="rgba(0,0,0,0.45)" />
                     </View>
                     <Text style={{ flex: 1, fontSize: 13, lineHeight: 16.3, color: "rgba(0,0,0,0.45)" }}>
-                      Bots sign in on their own computer. Your passwords never
-                      leave it.
+                      密钥直接进 macOS 钥匙串，绝不会出现在界面上。
                     </Text>
                   </View>
                 </View>
               )}
 
-              {step() === 3 && (
+              {step() === 4 && (
                 <View>
                   <View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 16 }}>
                     <View style={{ flex: 1, minWidth: 0 }}>
@@ -971,7 +1079,7 @@ export default function Onboarding({
                           letterSpacing: -1.08,
                         }}
                       >
-                        Create your first bot
+                        创建你的第一个 bot
                       </Text>
                       <Text
                         style={{
@@ -981,7 +1089,7 @@ export default function Onboarding({
                           color: "rgba(0,0,0,0.55)",
                         }}
                       >
-                        Start from a template or make your own.
+                        从模板开始，或者自己捏一个。
                       </Text>
                     </View>
                     {!desktop && <Avatar look={lk()} size={56} />}
@@ -1026,10 +1134,10 @@ export default function Onboarding({
                           )}
                           <View style={{ flex: 1, minWidth: 0 }}>
                             <Text style={{ fontSize: 15, fontWeight: "500" }}>
-                              {t?.name ?? "Start from scratch"}
+                              {t?.name ?? "从零开始"}
                             </Text>
                             <Text numberOfLines={1} style={{ fontSize: 13, color: "rgba(0,0,0,0.5)" }}>
-                              {t?.desc ?? "Name it and describe the job yourself"}
+                              {t?.desc ?? "自己起名，自己描述要干的活"}
                             </Text>
                           </View>
                         </View>
@@ -1039,12 +1147,12 @@ export default function Onboarding({
 
                   <View style={{ marginTop: 20 }}>
                     <Text style={{ fontSize: 13.5, fontWeight: "500", color: "rgba(0,0,0,0.55)" }}>
-                      Name
+                      名字
                     </Text>
                     <Input
                       value={name()}
                       onChangeText={name.set}
-                      placeholder="e.g. Research Assistant"
+                      placeholder="例如：调研助理"
                       placeholderTextColor="rgba(0,0,0,0.35)"
                       style={{
                         marginTop: 6,
@@ -1059,13 +1167,13 @@ export default function Onboarding({
                   {tpl() === TEMPLATES.length && (
                     <View style={{ marginTop: 12 }}>
                       <Text style={{ fontSize: 13.5, fontWeight: "500", color: "rgba(0,0,0,0.55)" }}>
-                        What should it do?
+                        它要做什么？
                       </Text>
                       <Input
                         multiline
                         value={desc()}
                         onChangeText={desc.set}
-                        placeholder="Describe the job in a sentence"
+                        placeholder="用一句话描述这份工作"
                         placeholderTextColor="rgba(0,0,0,0.35)"
                         style={{
                           marginTop: 6,
@@ -1086,7 +1194,7 @@ export default function Onboarding({
                       <View
                         onPress={() => lk.update((l) => ({ ...l, color: c }))}
                         accessibilityRole="button"
-                        accessibilityLabel={`Color ${c}`}
+                        accessibilityLabel={`颜色 ${c}`}
                         style={{
                           width: 28,
                           height: 28,
@@ -1146,9 +1254,8 @@ export default function Onboarding({
                   style={{ height: 40, alignItems: "center", justifyContent: "center", paddingHorizontal: 16 }}
                 >
                   <Text style={{ fontSize: 14.5, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
-                    Skip for now
-                  </Text>
-                </View>
+                    暂时跳过
+                  </Text>                </View>
               )}
             </View>
           </View>

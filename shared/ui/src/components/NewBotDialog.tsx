@@ -121,16 +121,16 @@ export default function NewBotDialog({
         >
           <View style={{ flexShrink: 1 }}>
             <Text style={{ fontSize: 22, fontWeight: "600", letterSpacing: -0.44 }}>
-              New bot
+              新建 bot
             </Text>
             <Text style={{ marginTop: 2, fontSize: 14.5, color: "rgba(0,0,0,0.5)" }}>
-              Give it a job. It gets its own computer.
+              交代一件事，它就有自己的一台电脑。
             </Text>
           </View>
           <View
             onPress={onClose}
             accessibilityRole="button"
-            accessibilityLabel="Close"
+            accessibilityLabel="关闭"
             style={{
               width: 36,
               height: 36,
@@ -175,7 +175,7 @@ export default function NewBotDialog({
                 <View
                   onPress={() => color.set(c)}
                   accessibilityRole="button"
-                  accessibilityLabel={`Color ${c}`}
+                  accessibilityLabel={`颜色 ${c}`}
                   style={{
                     width: 24,
                     height: 24,
@@ -197,7 +197,7 @@ export default function NewBotDialog({
                     face.set(f)
                   }}
                   accessibilityRole="button"
-                  accessibilityLabel={`${s} face`}
+                  accessibilityLabel={`${s} 外形`}
                   style={{
                     width: 36,
                     height: 36,
@@ -221,13 +221,13 @@ export default function NewBotDialog({
 
         <View style={{ marginTop: 20 }}>
           <Text style={{ fontSize: 13.5, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>
-            Name
+            名字
           </Text>
           <Input
             autoFocus
             value={name()}
             onChangeText={name.set}
-            placeholder="e.g. Research Assistant"
+            placeholder="例如：调研助理"
             placeholderTextColor="rgba(0,0,0,0.35)"
             style={{
               marginTop: 6,
@@ -241,13 +241,13 @@ export default function NewBotDialog({
         </View>
         <View style={{ marginTop: 16 }}>
           <Text style={{ fontSize: 13.5, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>
-            What should it do?
+            它要做什么？
           </Text>
           <Input
             multiline
             value={desc()}
             onChangeText={desc.set}
-            placeholder="Describe the job in a sentence or two"
+            placeholder="用一两句话描述这份工作"
             placeholderTextColor="rgba(0,0,0,0.35)"
             style={{
               marginTop: 6,
@@ -304,7 +304,7 @@ export default function NewBotDialog({
           }}
         >
           <Text style={{ fontSize: 16, fontWeight: "500", color: "#fff" }}>
-            Create bot
+            创建 bot
           </Text>
         </View>
       </Scroll>

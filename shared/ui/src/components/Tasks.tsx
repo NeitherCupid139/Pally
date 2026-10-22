@@ -32,22 +32,22 @@ export function deriveTasks(
         out.push({
           bot,
           kind: "needs",
-          title: "Sign in to Salesforce",
-          detail: "Take over its computer to sign in",
+          title: "登录 Salesforce",
+          detail: "接管它的电脑完成登录",
         })
       if (m.kind === "approval" && m.status === "pending")
         out.push({
           bot,
           kind: "needs",
           title: m.title,
-          detail: "Waiting for your approval",
+          detail: "等你的批准",
         })
       if (m.kind === "permission" && m.status === "pending")
         out.push({
           bot,
           kind: "needs",
-          title: "Allow access to apps",
-          detail: `${m.apps.length} apps requested`,
+          title: "允许访问应用",
+          detail: `申请了 ${m.apps.length} 个应用`,
         })
       if (m.kind === "progress" && !m.done) {
         const d = m.steps.filter((s) => s.state === "done").length
@@ -56,7 +56,7 @@ export function deriveTasks(
           bot,
           kind: "working",
           title: m.title,
-          detail: cur ? cur.label : `${d} of ${m.steps.length} steps`,
+          detail: cur ? cur.label : `${d} / ${m.steps.length} 步`,
           progress: d / m.steps.length,
         })
       }
@@ -65,7 +65,7 @@ export function deriveTasks(
           bot,
           kind: "done",
           title: m.title,
-          detail: m.stats.map((s) => `${s.value} ${s.label.toLowerCase()}`).join(" · "),
+          detail: m.stats.map((s) => `${s.value} ${s.label}`).join(" · "),
         })
       if (m.kind === "hotels") {
         const h = m.options.find((o) => o.id === m.picked)
@@ -74,14 +74,14 @@ export function deriveTasks(
             ? {
                 bot,
                 kind: "needs",
-                title: `Pick a hotel in ${m.city}`,
-                detail: `${m.options.length} options · ${m.dates}`,
+                title: `挑一家 ${m.city} 的酒店`,
+                detail: `${m.options.length} 个候选 · ${m.dates}`,
               }
             : {
                 bot,
                 kind: "done",
-                title: `${h?.name ?? "Hotel"} booked`,
-                detail: `${m.dates} · ${m.nights} nights`,
+                title: `已订好 ${h?.name ?? "酒店"}`,
+                detail: `${m.dates} · ${m.nights} 晚`,
               },
         )
       }
@@ -91,16 +91,16 @@ export function deriveTasks(
             ? {
                 bot,
                 kind: "needs",
-                title: "Confirm your airport pickup",
+                title: "确认机场接机",
                 detail: `KIX → ${m.to.name}`,
               }
-            : { bot, kind: "done", title: "Airport pickup scheduled", detail: m.when },
+            : { bot, kind: "done", title: "机场接机已预约", detail: m.when },
         )
       if (m.kind === "pr")
         out.push(
           m.status === "open"
-            ? { bot, kind: "needs", title: `Merge PR #${m.number}`, detail: m.title }
-            : { bot, kind: "done", title: `Merged PR #${m.number}`, detail: m.title },
+            ? { bot, kind: "needs", title: `合并 PR #${m.number}`, detail: m.title }
+            : { bot, kind: "done", title: `已合并 PR #${m.number}`, detail: m.title },
         )
       if (m.kind === "deploy")
         out.push(
@@ -108,15 +108,15 @@ export function deriveTasks(
             ? {
                 bot,
                 kind: "done",
-                title: `${m.worker} is live`,
+                title: `${m.worker} 已上线`,
                 detail: m.metrics?.map((x) => `${x.label} ${x.value}`).join(" · ") ?? "",
               }
             : {
                 bot,
                 kind: "working",
-                title: `Deploying ${m.worker}`,
+                title: `正在部署 ${m.worker}`,
                 detail: `Cloudflare Workers · ${
-                  ["Building", "Uploading", "Rolling out", "Going live"][m.stage]
+                  ["构建中", "上传中", "灰度中", "即将上线"][m.stage]
                 }`,
                 progress: (m.stage + (m.stage === 2 ? m.rollout / 100 : 0.5)) / 4,
               },
@@ -126,8 +126,8 @@ export function deriveTasks(
       out.push({
         bot,
         kind: "working",
-        title: "Working on your request",
-        detail: "Thinking…",
+        title: "正在处理你的请求",
+        detail: "思考中…",
       })
   }
   return out
@@ -163,21 +163,18 @@ function Section({
   )
 }
 
-export default function TasksPage({
-  bots,
-  typing,
-  onOpen,
-}: {
+export default function TasksPage(props: {
   bots: Bot[]
   typing: Record<string, boolean>
   onOpen: (botId: string) => void
 }) {
-  const tasks = deriveTasks(bots, typing)
-  const by = (k: Kind) => tasks.filter((t) => t.kind === k)
-  const needs = by("needs")
-  const working = by("working")
+  // NSH：props 不能解构（解构即快照），派生值写成 accessor（COMPAT C-28）。
+  const tasks = () => deriveTasks(props.bots, props.typing)
+  const by = (k: Kind) => tasks().filter((t) => t.kind === k)
+  const needs = () => by("needs")
+  const working = () => by("working")
   /** 设计稿：已完成的倒序（最近完成的排前面）。 */
-  const done = [...by("done")].reverse()
+  const done = () => [...by("done")].reverse()
   const wide = useIsDesktop()
 
   // 设计稿里 Tasks 是「移动端专用」页（`md:hidden`）。
@@ -185,7 +182,7 @@ export default function TasksPage({
 
   const card = (t: Task) => (
     <View
-      onPress={() => onOpen(t.bot.id)}
+      onPress={() => props.onOpen(t.bot.id)}
       accessibilityRole="button"
       style={{
         flexDirection: "row",
@@ -244,7 +241,7 @@ export default function TasksPage({
             paddingVertical: 8,
           }}
         >
-          <Text style={{ fontSize: 13.5, fontWeight: "500", color: "#fff" }}>Review</Text>
+          <Text style={{ fontSize: 13.5, fontWeight: "500", color: "#fff" }}>去处理</Text>
         </View>
       ) : t.kind === "working" ? (
         <Spinner size={18} color="#2F6BEA" />
@@ -281,11 +278,11 @@ export default function TasksPage({
           letterSpacing: -0.68,
         }}
       >
-        Tasks
+        任务
       </Text>
       <Text style={{ marginTop: 2, paddingHorizontal: 4, fontSize: 14.5, color: "rgba(0,0,0,0.45)" }}>
-        {needs.length ? `${needs.length} waiting on you` : "Nothing waiting on you"} ·{" "}
-        {working.length} in progress
+        {needs().length ? `${needs().length} 件等你处理` : "没有等你处理的"} ·{" "}
+        {working().length} 件进行中
       </Text>
 
       {liveTasks().length > 0 && (
@@ -343,9 +340,9 @@ export default function TasksPage({
         </Section>
       )}
 
-      <Section title="Needs you" count={needs.length}>
-        {needs.length ? (
-          <Each of={needs} key={(t: Task) => `${t.bot.id}-${t.title}`}>
+      <Section title="等你处理" count={needs().length}>
+        {needs().length ? (
+          <Each of={needs()} key={(t: Task) => `${t.bot.id}-${t.title}`}>
             {(t: import("nsh").Accessor<Task>) => card(t())}
           </Each>
         ) : (
@@ -358,23 +355,22 @@ export default function TasksPage({
             }}
           >
             <Text style={{ fontSize: 14, color: "rgba(0,0,0,0.45)", textAlign: "center" }}>
-              You're all caught up. Bots will ask here when they need a sign-in or
-              an OK.
+              一切妥当。bot 需要登录或确认时会在这里找你。
             </Text>
           </View>
         )}
       </Section>
 
-      {working.length > 0 && (
-        <Section title="In progress" count={working.length}>
-          <Each of={working} key={(t: Task) => `${t.bot.id}-${t.title}`}>
+      {working().length > 0 && (
+        <Section title="进行中" count={working().length}>
+          <Each of={working()} key={(t: Task) => `${t.bot.id}-${t.title}`}>
             {(t: import("nsh").Accessor<Task>) => card(t())}
           </Each>
         </Section>
       )}
 
-      <Section title="Done" count={done.length}>
-        <Each of={done} key={(t: Task) => `${t.bot.id}-${t.title}`}>
+      <Section title="已完成" count={done().length}>
+        <Each of={done()} key={(t: Task) => `${t.bot.id}-${t.title}`}>
           {(t: import("nsh").Accessor<Task>) => card(t())}
         </Each>
       </Section>
@@ -399,10 +395,10 @@ export function TabBar({
   const wide = useIsDesktop()
   if (wide) return null
   const items: [Tab, string, "home" | "chat" | "tasks" | "settings", number][] = [
-    ["home", "Home", "home", 0],
-    ["bots", "Bots", "chat", unread],
-    ["tasks", "Tasks", "tasks", needs],
-    ["settings", "Settings", "settings", 0],
+    ["home", "主页", "home", 0],
+    ["bots", "Bot", "chat", unread],
+    ["tasks", "任务", "tasks", needs],
+    ["settings", "设置", "settings", 0],
   ]
   return (
     <View

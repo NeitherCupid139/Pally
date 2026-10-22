@@ -9,6 +9,7 @@
 import { Input, Scroll, Text, View, effect, signal } from "nsh"
 import type { Bot } from "../data"
 import { cn } from "../lib"
+import { BarButton } from "../nativeui"
 import { STATUS } from "../theme"
 import Avatar from "./Avatar"
 import { Icon } from "./Icon"
@@ -46,14 +47,14 @@ function Composer({
   const stopRec = () => {
     rec.set(false)
     // 语音转写占位：真实转写属宿主能力（P0 无），给一句通用提示。
-    const t = "Send me a quick summary here when you are done."
+    const t = "完成后在这里发我一份简要总结。"
     text.update((p) => (p ? `${p} ${t}` : t))
   }
   const pick = (k: "file" | "app" | "schedule") => {
     menu.set(false)
     if (k === "file") att.set("q4-pipeline.csv")
-    if (k === "app") text.set("Connect my Notion so you can ")
-    if (k === "schedule") text.set("Every Monday at 9am, ")
+    if (k === "app") text.set("帮我把 Notion 连上，这样你就能 ")
+    if (k === "schedule") text.set("每周一早上 9 点，")
   }
 
   return (
@@ -90,7 +91,7 @@ function Composer({
           <View
             onPress={() => att.set(null)}
             accessibilityRole="button"
-            accessibilityLabel="Remove attachment"
+            accessibilityLabel="移除附件"
             style={{
               width: 20,
               height: 20,
@@ -106,9 +107,11 @@ function Composer({
 
       <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
         <View style={{ position: "relative" }}>
+          {/* 人工指示（2026-10-22）：Add 不显示文字，是纯图标圆按钮
+              （文字版只活在设计稿的桌面预览里，且平台原生按钮没有
+              「图标+文字胶囊」的等价物——去掉文字两条路径才同形）。 */}
           <GlassButton
-            label="Add"
-            text="Add"
+            label="添加"
             pressed={menu()}
             onClick={() => menu.update((m) => !m)}
           >
@@ -132,9 +135,9 @@ function Composer({
             >
               {(
                 [
-                  ["file", "paperclip", "Attach a file"],
-                  ["app", "plug", "Connect an app"],
-                  ["schedule", "clock", "Run on a schedule"],
+                  ["file", "paperclip", "添加附件"],
+                  ["app", "plug", "连接应用"],
+                  ["schedule", "clock", "定时运行"],
                 ] as const
               ).map(([k, ico, label]) => (
                 <View
@@ -220,7 +223,7 @@ function Composer({
             multiline
             value={text()}
             onChangeText={(t: string) => text.set(t)}
-            placeholder={`Message ${bot.name}`}
+            placeholder={`给 ${bot.name} 发消息`}
             placeholderTextColor="rgba(0,0,0,0.35)"
             onSubmitEditing={() => send()}
             style={{ flex: 1, minHeight: 40, paddingVertical: 9, fontSize: 16 }}
@@ -230,7 +233,7 @@ function Composer({
         <View
           onPress={() => (rec() ? stopRec() : canSend() ? send() : rec.set(true))}
           accessibilityRole="button"
-          accessibilityLabel={rec() ? "Stop recording" : canSend() ? "Send" : "Dictate"}
+          accessibilityLabel={rec() ? "停止录音" : canSend() ? "发送" : "语音输入"}
           style={{
             width: 40,
             height: 40,
@@ -254,16 +257,7 @@ function Composer({
   )
 }
 
-export default function Chat({
-  bot,
-  bots,
-  typing,
-  visible,
-  enterToSend,
-  actions,
-  onBack,
-  onSend,
-}: {
+export default function Chat(props: {
   bot: Bot
   bots: Bot[]
   typing: boolean
@@ -276,21 +270,24 @@ export default function Chat({
 }) {
   const scroller = signal<{ scrollToEnd: (o?: { animated?: boolean }) => void } | null>(null)
 
+  // NSH：props 不能解构（解构即快照），动态值一律经 `props.` 读（COMPAT C-28）。
+  const bot = () => props.bot
+
   // 新消息或打字状态变化时滚到底（对应设计稿的 useEffect + scrollTo）。
   effect(() => {
-    void bot.id
-    void bot.messages.length
-    void typing
+    void bot().id
+    void bot().messages.length
+    void props.typing
     const s = scroller()
     if (!s) return
     const t = setTimeout(() => s.scrollToEnd({ animated: true }), 30)
     return () => clearTimeout(t)
   })
 
-  const st = STATUS[typing ? "working" : bot.status]
-  const sub = bot.members ? `${bot.members.length} bots` : null
+  const st = () => STATUS[props.typing ? "working" : bot().status]
+  const sub = () => (bot().members ? `${bot().members!.length} 个 bot` : null)
 
-  if (!visible) return null
+  if (!props.visible) return null
 
   return (
     <View style={{ minWidth: 0, flex: 1, flexDirection: "column", backgroundColor: "#fff" }}>
@@ -312,16 +309,21 @@ export default function Chat({
             paddingHorizontal: 8,
           }}
         >
-          <GlassButton label="Back" onClick={onBack} size={40}>
+          <BarButton
+            icon="chevronLeft"
+            label="返回"
+            onClick={props.onBack}
+            size={40}
+          >
             <Icon name="chevronLeft" size={22} strokeWidth={2.2} color="#141414" />
-          </GlassButton>
-          <Avatar look={bot} members={bot.members} size={30} />
+          </BarButton>
+          <Avatar look={bot()} members={bot().members} size={30} />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text
               numberOfLines={1}
               style={{ fontSize: 16, fontWeight: "600", letterSpacing: -0.16 }}
             >
-              {bot.name}
+              {bot().name}
             </Text>
             <View
               style={{
@@ -336,23 +338,24 @@ export default function Chat({
                   width: 6,
                   height: 6,
                   borderRadius: 999,
-                  backgroundColor: st.color,
+                  backgroundColor: st().color,
                 }}
               />
               <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
-                {sub ?? st.label}
+                {sub() ?? st().label}
               </Text>
             </View>
           </View>
-          <GlassButton
-            label={`${bot.name}'s computer`}
-            text="View computer"
-            onClick={actions.openComputer}
+          <BarButton
+            icon="monitor"
+            label={`${bot().name} 的电脑`}
+            text="查看电脑"
+            onClick={props.actions.openComputer}
             size={40}
-            badge={typing || bot.status === "working"}
+            badge={props.typing || bot().status === "working"}
           >
             <Icon name="monitor" size={19} color="#141414" />
-          </GlassButton>
+          </BarButton>
         </View>
       </View>
 
@@ -367,21 +370,21 @@ export default function Chat({
           gap: 10,
         }}
       >
-        <Each of={bot.messages}>
+        <Each of={bot().messages}>
           {(m) => (
             <View>
-              <MessageView m={m()} bot={bot} bots={bots} a={actions} />
+              <MessageView m={m()} bot={bot()} bots={props.bots} a={props.actions} />
             </View>
           )}
         </Each>
-        {typing && <Typing />}
+        {props.typing && <Typing />}
       </Scroll>
 
       <View style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}>
         <View style={{ height: 40, backgroundImage: "linear-gradient(to bottom, transparent, #fff)" }} />
         <View style={{ backgroundColor: "#fff", paddingHorizontal: 12, paddingBottom: 12 }}>
           <View style={{ maxWidth: 780, width: "100%", alignSelf: "center" }}>
-            <Composer bot={bot} enterToSend={enterToSend} onSend={onSend} />
+            <Composer bot={bot()} enterToSend={props.enterToSend} onSend={props.onSend} />
           </View>
         </View>
       </View>

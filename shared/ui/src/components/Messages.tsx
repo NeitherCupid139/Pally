@@ -50,7 +50,7 @@ function ComputerPreview({ done }: { done: boolean }) {
       >
         <Icon name="monitor" size={26} color="rgba(0,0,0,0.28)" />
         <Text style={{ marginTop: 8, fontSize: 12.5, color: "rgba(0,0,0,0.4)" }}>
-          {done ? "accounts" : "login"}
+          {done ? "应用账号" : "登录中"}
         </Text>
       </View>
     </View>
@@ -78,13 +78,13 @@ function ComputerCard({
         }}
       >
         <Text style={{ fontSize: 16, fontWeight: "600", letterSpacing: -0.2 }}>
-          Computer
+          电脑
         </Text>
         {done ? (
-          <Pill tone="green">Signed in</Pill>
+          <Pill tone="green">已登录</Pill>
         ) : (
           <Pill tone="amber" pulse>
-            You're in control
+            由你把关
           </Pill>
         )}
       </View>
@@ -103,13 +103,13 @@ function ComputerCard({
       </View>
       {done ? (
         <Resolved>
-          Handed back to {bot.name} · {m.doneAt}
+          已交还给 {bot.name} · {m.doneAt}
         </Resolved>
       ) : (
         <View style={{ marginTop: 12, flexDirection: "row", gap: 8 }}>
-          <Btn onClick={() => a.takeOver(m.id)}>Take over</Btn>
+          <Btn onClick={() => a.takeOver(m.id)}>接管</Btn>
           <Btn variant="secondary" onClick={() => a.computerDone(m.id)}>
-            I'm done
+            我完成了
           </Btn>
         </View>
       )}
@@ -134,11 +134,11 @@ function ProgressCard({ m }: { m: Extract<Message, { kind: "progress" }> }) {
         </Text>
         {m.done ? (
           <Pill tone="green">
-            Finished{m.duration ? ` in ${m.duration}` : ""}
+            已完成{m.duration ? `，用时 ${m.duration}` : ""}
           </Pill>
         ) : (
           <Pill tone="blue" pulse>
-            {doneCount} of {m.steps.length}
+            {doneCount} / {m.steps.length}
           </Pill>
         )}
       </View>
@@ -278,7 +278,7 @@ function DraftView({
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         <AppTile app={d.channel === "email" ? "gmail" : "linkedin"} size={16} />
         <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.5)" }}>
-          To {d.to} · {d.company}
+          发给 {d.to} · {d.company}
         </Text>
       </View>
       {d.subject && (
@@ -329,15 +329,15 @@ function ApprovalCard({
         }}
       >
         <Text style={{ fontSize: 13, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
-          Approval
+          待你批准
         </Text>
         {m.status === "pending" && (
           <Pill tone="amber" pulse>
-            Needs your OK
+            等你确认
           </Pill>
         )}
-        {m.status === "approved" && <Pill tone="green">Approved</Pill>}
-        {m.status === "declined" && <Pill tone="gray">On hold</Pill>}
+        {m.status === "approved" && <Pill tone="green">已批准</Pill>}
+        {m.status === "declined" && <Pill tone="gray">已搁置</Pill>}
       </View>
       <Text
         style={{
@@ -405,8 +405,8 @@ function ApprovalCard({
           >
             <Text style={{ fontSize: 13.5, fontWeight: "500", color: "rgba(0,0,0,0.55)" }}>
               {open()
-                ? "Show less"
-                : `Show ${drafts.length - 1} more of ${m.total ?? drafts.length}`}
+                ? "收起"
+                : `展开其余 ${drafts.length - 1} 封（共 ${m.total ?? drafts.length}）`}
             </Text>
             <View
               style={{
@@ -434,14 +434,14 @@ function ApprovalCard({
         <View style={{ marginTop: 14, flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
           <Btn onClick={() => a.approve(m.id)}>{m.primary}</Btn>
           <Btn variant="secondary" onClick={() => a.decline(m.id)}>
-            Not yet
+            先不
           </Btn>
         </View>
       ) : m.status === "approved" ? (
-        <Resolved>Approved by you</Resolved>
+        <Resolved>已由你批准</Resolved>
       ) : (
         <Resolved icon={<Icon name="x" size={15} color="rgba(0,0,0,0.4)" />}>
-          Held for changes
+          已按你的意见搁置
         </Resolved>
       )}
     </Card>
@@ -473,16 +473,16 @@ function PermissionCard({
         }}
       >
         <Text style={{ fontSize: 16, fontWeight: "600", letterSpacing: -0.2 }}>
-          Access
+          访问权限
         </Text>
         {pending ? (
           <Pill tone="amber" pulse>
-            Needs your OK
+            等你确认
           </Pill>
         ) : m.status === "allowed" ? (
-          <Pill tone="green">Connected</Pill>
+          <Pill tone="green">已连接</Pill>
         ) : (
-          <Pill tone="gray">Not now</Pill>
+          <Pill tone="gray">暂不连接</Pill>
         )}
       </View>
       <Text
@@ -493,8 +493,7 @@ function PermissionCard({
           color: "rgba(0,0,0,0.75)",
         }}
       >
-        {bot.name} works on its own computer. Choose what it can use. You can
-        change this anytime.
+        {bot.name} 在自己的电脑上干活。选它能用哪些应用，之后随时可改。
       </Text>
       <View
         style={{
@@ -578,17 +577,17 @@ function PermissionCard({
               )
             }
           >
-            Allow {count}
+            允许 {count} 个
           </Btn>
           <Btn variant="secondary" onClick={() => a.deny(m.id)}>
-            Not now
+            暂不
           </Btn>
         </View>
       ) : m.status === "allowed" ? (
-        <Resolved>{m.granted?.length} apps connected</Resolved>
+        <Resolved>已连接 {m.granted?.length} 个应用</Resolved>
       ) : (
         <Resolved icon={<Icon name="x" size={15} color="rgba(0,0,0,0.4)" />}>
-          Skipped for now
+          暂时跳过
         </Resolved>
       )}
     </Card>
@@ -611,7 +610,7 @@ function ReportCard({ m }: { m: Extract<Message, { kind: "report" }> }) {
         >
           <Icon name="check" size={14} strokeWidth={2.8} color="#fff" />
         </View>
-        <Text style={{ fontSize: 13, fontWeight: "500", color: "#1F7A3E" }}>Done</Text>
+        <Text style={{ fontSize: 13, fontWeight: "500", color: "#1F7A3E" }}>完成</Text>
       </View>
       <Text
         style={{

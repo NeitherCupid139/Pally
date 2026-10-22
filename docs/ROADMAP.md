@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-ROADMAP |
-| 文档版本 | v0.15.0-draft |
+| 文档版本 | v0.18.0-draft |
 | 状态 | 草案（评审中，日期为目标不是承诺） |
 | 首次成文 | 2026-10-22 |
 | 最近更新 | 2026-10-22 |
@@ -73,7 +73,7 @@
 | 编号 | 交付物 | 版本 | 状态 | 验收方式 |
 | --- | --- | --- | --- | --- |
 | P0.12 | 最小控制面：设备注册 + 连接票据（仅用于把壳接回 CLI） | v0.3.0 | 待验收 | Relay 不可用时 CLI 本地仍可跑。当前：CLI 本地承载——`devices` 表 + `pally device register/list/revoke` + 短期 HMAC 票据（约 15 分钟，撤销即时生效）+ 无鉴权换票端点 `POST /v1/auth/ticket` + IPC 鉴权扩展（owner token 或有效票据）；iOS「连接」页填凭据自动换票；`apps/server` 只放契约同形骨架（501），本地路径不经过它。终端冒烟 9 项全过，实跑验收留给人工 |
-| P0.13 | 模型配置一键导入：Onboarding 导入本机 pi / OpenCode / Codex 配置的模型 | v0.4.0 | 待验收 | `pally model scan/use` 终端可验证；导入后任务免重启换模型。当前：scan 三家配置（结果不含密钥）+ apply 密钥直写 Keychain + config.toml 持久化 + 运行时覆盖；网关支持自定义 base_url（anthropic / openai-compatible 两种 wire）；Onboarding 第 2 步导入卡经宿主桥（`modelImportScan`/`modelImportApply` 命令 + `modelImports`/`modelImportDone` 事件）。真机扫描通过（本机 5 条候选），端到端 apply 留人工（首次会弹 Keychain 授权） |
+| P0.13 | 模型配置一键导入：Onboarding 独立步骤导入本机 pi / OpenCode / Codex 配置的模型 | v0.4.0 | 待验收 | `pally model scan/use` 终端可验证；导入后任务免重启换模型。当前：scan 三家配置（结果不含密钥）+ apply 密钥直写 Keychain + config.toml 持久化 + 运行时覆盖；网关支持自定义 base_url（anthropic / openai-compatible 两种 wire）；Onboarding 第 3 步导入卡经宿主桥（`modelImportScan`/`modelImportApply` 命令 + `modelImports`/`modelImportDone` 事件；2026-10-22 人工指示由第 2 步拆出为独立页）。真机扫描通过（本机 5 条候选），端到端 apply 留人工（首次会弹 Keychain 授权） |
 
 ### 1.2 退出标准（Exit Criteria）
 
@@ -212,3 +212,6 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | v0.13.0-draft | 2026-10-22 | 按人工指示移除全部 mock 演示数据，应用从空状态起步 | — |
 | v0.14.0-draft | 2026-10-22 | 新增 P0.13：模型配置一键导入（pi / OpenCode / Codex），BYOK 口径 | — |
 | v0.15.0-draft | 2026-10-22 | **精简校正**：§0 总览 P0 状态由「未开始」改为「进行中」（P0.1–P0.8 已完成、P0.9–P0.13 待验收）；P0.13 与 P0.12 按编号归位；§5 版本映射补 P0.12/P0.13 对应行并修正冻结条件指向（`RPD.md` §10 + §8）；交付物「当前」描述压缩并指向各目录 README；变更记录去冗余 | — |
+| v0.16.0-draft | 2026-10-22 | 按人工指示：Onboarding「一键导入模型」由第 2 步拆为独立第 3 步（连接应用之后、建 bot 之前），P0.13 描述同步 | — |
+| v0.17.0-draft | 2026-10-22 | 按人工指示：全量中文化——`shared/ui` 全部界面文案、desktop 菜单栏、CLI 表头译为简体中文（`shared/ui/COMPAT.md` C-31）；产品名与协议值保持原文 | — |
+| v0.18.0-draft | 2026-10-22 | 按人工指示：顶栏玻璃按钮材质改为白色不透明——`NSGlassEffectView` + `tintColor` 白 tint + 锁浅色外观（原 `NSBezelStyleGlass` 深色外观下是黑玻璃且总带透明），见 `shared/ui/COMPAT.md` C-29 | — |

@@ -263,7 +263,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
                         println!("（没有任务）");
                         return Ok(());
                     }
-                    println!("{:<10} {:<16} {:<6} TITLE", "ID", "STATE", "SEQ");
+                    println!("{:<10} {:<16} {:<6} 标题", "ID", "状态", "序号");
                     for t in tasks {
                         println!(
                             "{:<10} {:<16} {:<6} {}",
@@ -570,7 +570,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
                         println!("（没有注册过设备）");
                         return Ok(());
                     }
-                    println!("{:<22} {:<16} {:<10} NAME", "ID", "REGISTERED", "STATUS");
+                    println!("{:<22} {:<16} {:<10} 名称", "ID", "注册时间", "状态");
                     for d in list {
                         println!(
                             "{:<22} {:<16} {:<10} {}",
@@ -599,7 +599,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
                         println!("（本机没找到可导入的模型配置）");
                         return Ok(());
                     }
-                    println!("{:<24} {:<10} {:<20} {:<34} KEY", "ID", "SOURCE", "PROVIDER", "MODEL");
+                    println!("{:<24} {:<10} {:<20} {:<34} 模型", "ID", "来源", "Provider", "模型");
                     for c in items {
                         println!(
                             "{:<24} {:<10} {:<20} {:<34} {}",

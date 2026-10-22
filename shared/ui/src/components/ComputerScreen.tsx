@@ -259,14 +259,14 @@ function Login({
       >
         <SalesforceLogo />
         <Text style={{ marginTop: 12, fontSize: 17, fontWeight: "600", letterSpacing: -0.2, color: "#000" }}>
-          Log in to Salesforce
+          登录 Salesforce
         </Text>
         <Text style={{ marginTop: 4, fontSize: 12, color: "rgba(0,0,0,0.45)" }}>
           northbeam.my.salesforce.com
         </Text>
         <View style={{ marginTop: 24, width: "100%", gap: 10 }}>
           <Input
-            placeholder="Email"
+            placeholder="邮箱"
             keyboardType="email-address"
             autoCapitalize="none"
             autoCorrect={false}
@@ -277,7 +277,7 @@ function Login({
             style={field}
           />
           <Input
-            placeholder="Password"
+            placeholder="密码"
             secureTextEntry
             autoCapitalize="none"
             autoCorrect={false}
@@ -309,12 +309,12 @@ function Login({
             <Spinner size={15} color="#fff" />
           ) : (
             <Text style={{ fontSize: 13, fontWeight: "500", color: "#fff" }}>
-              Log in
+              登录
             </Text>
           )}
         </View>
         <Text style={{ marginTop: 16, fontSize: 11.5, color: "#0b5cab" }}>
-          Forgot your password?
+          忘记密码？
         </Text>
       </View>
     </BrowserWindow>
@@ -322,14 +322,14 @@ function Login({
 }
 
 const ACCOUNTS: [string, string, string][] = [
-  ["Northwind Traders", "$184k", "Expanding"],
-  ["Globex", "$126k", "Stable"],
-  ["Initech", "$98k", "Expanding"],
-  ["Umbrella Health", "$240k", "Renewal"],
-  ["Soylent", "$62k", "Expanding"],
-  ["Hooli", "$310k", "Stable"],
-  ["Stark Logistics", "$77k", "Expanding"],
-  ["Wayne Biotech", "$143k", "At risk"],
+  ["Northwind Traders", "$184k", "扩张中"],
+  ["Globex", "$126k", "平稳"],
+  ["Initech", "$98k", "扩张中"],
+  ["Umbrella Health", "$240k", "续约中"],
+  ["Soylent", "$62k", "扩张中"],
+  ["Hooli", "$310k", "平稳"],
+  ["Stark Logistics", "$77k", "扩张中"],
+  ["Wayne Biotech", "$143k", "有流失风险"],
 ]
 
 function Accounts({ scanning }: { scanning: boolean }) {
@@ -340,14 +340,14 @@ function Accounts({ scanning }: { scanning: boolean }) {
         <View style={{ flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between" }}>
           <View>
             <Text style={{ fontSize: 10.5, fontWeight: "500", textTransform: "uppercase", letterSpacing: 1, color: "rgba(0,0,0,0.4)" }}>
-              Accounts
+              客户
             </Text>
             <Text style={{ fontSize: 16, fontWeight: "600", letterSpacing: -0.2, color: "#000" }}>
-              My Accounts
+              我的客户
             </Text>
           </View>
           <Text style={{ fontSize: 11, color: "rgba(0,0,0,0.45)" }}>
-            38 items · Owner: Armand Segall
+            共 38 条 · 负责人：Armand Segall
           </Text>
         </View>
         <View
@@ -361,13 +361,13 @@ function Accounts({ scanning }: { scanning: boolean }) {
           }}
         >
           <Text style={{ ...cell(1.6), fontSize: 10.5, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
-            Account name
+            客户名称
           </Text>
           <Text style={{ ...cell(0.8), fontSize: 10.5, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
-            ARR
+            年度营收
           </Text>
           <Text style={{ ...cell(0.8), fontSize: 10.5, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
-            Signal
+            信号
           </Text>
         </View>
         <View style={{ position: "relative" }}>
@@ -415,8 +415,8 @@ function Accounts({ scanning }: { scanning: boolean }) {
                     paddingHorizontal: 6,
                     paddingVertical: 1,
                     fontSize: 10.5,
-                    color: sig === "Expanding" ? "#047857" : "rgba(0,0,0,0.55)",
-                    backgroundColor: sig === "Expanding" ? "#ECFDF5" : "rgba(0,0,0,0.04)",
+                    color: sig === "扩张中" ? "#047857" : "rgba(0,0,0,0.55)",
+                    backgroundColor: sig === "扩张中" ? "#ECFDF5" : "rgba(0,0,0,0.04)",
                   }}
                 >
                   {sig}
@@ -524,7 +524,7 @@ export default function ComputerScreen({
             }}
           >
             <Text style={{ fontSize: 13, fontWeight: "500", color: "#fff" }}>
-              Nothing running right now
+              现在没有在跑的任务
             </Text>
           </View>
         )}

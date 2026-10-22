@@ -824,6 +824,7 @@ dependencies = [
  "dispatch2",
  "nsh-engine",
  "nsh-platform-macos",
+ "objc2-app-kit",
  "serde_json",
 ]
 

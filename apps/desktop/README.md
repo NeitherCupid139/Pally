@@ -28,6 +28,29 @@ ROADMAP **P0.10 + P0.11**（macOS 半边）。Rust + AppKit：主窗口嵌入
    模块命令 `createTask` → 后台 `task/run`，`decideApproval` → 回主线程弹
    **原生**审批面板（P0.11 边界），`modelImportScan` / `modelImportApply` →
    模型配置一键导入（P0.13）。桥只转发数据与意图，不做业务判定。
+7. **原生顶栏按钮**（P0.14，`src/glass.rs`）：macOS 26+ 注册
+   `PallyGlassButton` 与能力探针 `PallyGlassCapability`。材质是
+   `NSGlassEffectView`（液态玻璃）+ **`tintColor` 不透明白**并锁浅色外观
+   ——设计稿的白色玻璃；不用 `NSButton` + `NSBezelStyleGlass`（那个材质
+   由系统按外观/强调色决定，深色外观下是黑玻璃、总带透明，2026-10-22
+   人工指示不要）。点击由玻璃 `contentView` 里铺满的无边框 `NSButton`
+   承担，圆角取显示高度的一半（正圆 / 胶囊同一公式）。模块的 `BarButton`
+   收到探针的 `ready` 才切到原生按钮，否则继续用 TSX 的 `GlassButton`——
+   老系统与 `nsh run` 的开发宿主里不会出现空白按钮。**几何以模块给的
+   `style` 为准**（设计稿的正方形）；宿主上报的 `fittingSize` 只是没给
+   尺寸时的兜底。
+8. **原生开关**（P0.14，`src/glass.rs`）：注册 `PallyNativeSwitch`
+   （`NSSwitch`，macOS 10.15+，不设 26 门槛）。设置页的开关在 macOS 上是
+   系统控件；模块的 `BarSwitch` 复用玻璃探针分流。`NSSwitch` /
+   `NSGlassEffectView` 等在 nsh 自身的 feature 集之外，本 crate 直接引
+   同版本 `objc2-app-kit` 补 feature（cargo 的 feature 是加法，两处声明
+   合并）。
+9. **空 unified 工具栏**（`build_main_window`，2026-10-22）：主窗口挂一个
+   无内容的 `NSToolbar`（`.unified`）。AppKit 原生把标题栏撑到 52pt、
+   红绿灯中心 26pt——与模块 `setTitleBar("hidden", 52)` 的居中目标重合，
+   nsh 的重排全部变 no-op。没有它，双击缩放的动画边界上 AppKit 会按裸
+   标题栏（32pt/中心 16pt）重排红绿灯、nsh 的 frame 观察者再拉回，两边
+   拉扯 = 红绿灯抖动（人工报告）。工具栏无 item，窗口外观与没有它时一致。
 
 风险等级、参数哈希、任务状态全部由 `pally` CLI 决定；壳只展示事实、
 收集决定。CLI 未运行时菜单项会弹「先启动 `pally serve`」。
@@ -42,7 +65,11 @@ cargo run                # 直接跑（窗口）
 ```
 
 前置：`nsh` CLI 在 PATH 上（`brew install nsh`，版本锁 0.1.1，
-见 `docs/SPEC-TECH-STACK.md` §8）。macOS 14+。
+见 `docs/SPEC-TECH-STACK.md` §8）。macOS 14+（液态玻璃顶栏按钮需 macOS 26+，
+更低版本自动退回 TSX 按钮）。
+
+改 `shared/ui` 的 TSX 后必须重新 `cargo build`：模块是 `include_str!` 进
+二进制的，只跑 `nsh build` 不会更新壳。
 
 ## 边界（不得违反）
 

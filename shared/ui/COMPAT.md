@@ -56,10 +56,15 @@
 | C-21 | 等宽字体（`PrCard` / `DeployCard`） | Tailwind `font-mono` | `fontFamily: "monospace"` 泛型族，由平台解析 | 字形取决于平台等宽字体 |
 | C-22 | 进度条宽度过渡 | `transition-[width]` | 运行时 `transitionProperty` 白名单不含 `width`，改 `"all"`（是否插值由运行时决定，`nsh trace` 已确认不再告警） | 宽度变化可能瞬时完成 |
 | C-23 | `Sidebar` 顶行 / `Onboarding` 视觉层 | 画假 macOS 窗口装饰（红黄绿灯 + 「桌面标题栏」行）模拟浏览器演示环境 | 整体删除：窗口装饰一律用系统原生的，顶行只保留 Home/New 按钮 | 不再出现自制窗口装饰 |
-| C-24 | 桌面窗口装饰 | 浏览器原型无窗口概念 | `Window.setTitleBar("hidden", 60)`：无系统标题栏（标题文字一并隐藏），**原生红绿灯保留**、居中在 Sidebar 顶行 60pt 里；拖拽区为 Sidebar 顶行与 Onboarding 头部（`windowDrag`） | 窗口顶部无标题文字；窗口移动靠顶行/头部拖拽 |
+| C-24 | 桌面窗口装饰 | 浏览器原型无窗口概念 | `Window.setTitleBar("hidden", 52)`：无系统标题栏（标题文字一并隐藏），**原生红绿灯保留**。第二个参数不是「随便报一个高度」——nsh 按它**垂直居中红绿灯**，报多少中心就落在窗口顶下方一半处。52pt = AppKit 统一工具栏（`NSToolbar` + `.unified`）的标题栏高度，中心 26pt，与 Finder / 备忘录一致（曾误报 60 → 中心 30pt，红绿灯明显偏低）。**窗口必须同时挂空 unified 工具栏**（宿主 `build_main_window`，2026-10-22）：AppKit 原生就把标题栏撑到 52pt、灯中心 26pt，与 nsh 的居中目标重合；否则双击缩放的动画边界上 AppKit 会按裸标题栏（32pt/中心 16pt）重排红绿灯、nsh 的 frame 观察者再拉回 26pt，两边来回拉扯 = 红绿灯抖动（人工报告 2026-10-22）。Sidebar 顶行同为 52pt，按钮与红绿灯同轴；拖拽区为 Sidebar 顶行与 Onboarding 头部（`windowDrag`） | 窗口顶部无标题文字；红绿灯回到系统标准位置；双击缩放全程红绿灯不动；窗口移动靠顶行/头部拖拽 |
 | C-25 | Tasks 页「本机任务（pally CLI）」段（P0.9 联调增量） | 设计稿没有这一段 | 宿主桥（`src/bridge.tsx` + 宿主原生 `PallyBridge` 组件）推快照后显示真实 CLI 任务；`waiting_approval` 行带「审批」按钮（转发宿主打开**原生**确认）；CLI 未连接时整段不显示 | 设计稿之外的新增 UI；其余界面仍是 1:1 |
 | C-26 | 演示数据移除（视觉过关后，人工指示） | 设计稿带整套演示剧情（Sales/Engineer/Trip 等 8 个假 Bot、假消息、假审批、假部署日志） | **mock 全部移除**（`data.ts` 907→348 行）：应用从空状态起步，Bot 由用户创建，任务/审批的真实状态来自宿主桥；引导页头像装饰保留为 `ONBOARDING_LOOKS` 素材（纯外观）；`USER` 改为中性本机身份；`INITIAL_CONNECTIONS` 默认全未连接；`TRANSCRIPTS`/`APP_USAGE` 移除并换中性文案。Home 的音乐挂件等静态设计部件保留 | 视觉与设计稿的差异以「无数据时的空状态」为主；剧情类界面（Computer* 等）组件保留但无入口（休眠） |
-| C-27 | Onboarding 第 2 步「一键导入模型」卡（P0.13 增量） | 设计稿没有 | 列出本机 pi / OpenCode / Codex 已配置的模型（来源 · provider · 模型 · 端点），点「导入」经宿主桥应用（密钥直入 Keychain）；桥未连时显示提示文案、不扫不导 | 设计稿之外的新增 UI（自带模型 Key，BYOK 口径，ADR-0001） |
+| C-27 | Onboarding「一键导入模型」独立步骤（P0.13 增量；原第 2 步卡，2026-10-22 人工指示拆出） | 设计稿没有 | 第 3 步（连接应用之后、建 bot 之前）：列出本机 pi / OpenCode / Codex 已配置的模型（来源 · provider · 模型 · 端点），点「导入」经宿主桥应用（密钥直入 Keychain）；桥未连时显示提示文案、不扫不导；无密钥候选时主按钮显示「Skip — configure later」。第 2 步恢复纯应用连接；Visual 新增第 4 幅构图（深色模型卡 + 来源行 + Keychain 提示浮层，示意行 `IMPORT_SOURCES` 为纯素材非数据） | 设计稿之外的新增 UI（自带模型 Key，BYOK 口径，ADR-0001） |
+| C-28 | 响应式写法：props 不得解构（NSH 语义差异，2026-10-22） | 设计稿是 React：`function X({ a, b })` 每次渲染重新调用，解构无副作用 | NSH 的组件体**只运行一次**（Solid 式），解构 props 会把响应式 getter 变成**快照**。因此：① 组件签名用 `function X(props)`，动态值一律 `props.x`（或包成 accessor `const x = () => props.x`）；② 顶层条件用 `<If when={…} else={…}>`，列表用 `<Each of={…}>`；③ JSX 里的条件/派生值必须是 accessor（`{cond() && …}`）。**`<If when>` 里必须直接读信号**：`const n = sig()` 先算成常量再传进 `when`，同样只在挂载时求值一次 | 曾导致「点创建 bot 无反应」：`App.tsx` 的 `if (!onboarded())` 与 `const bot = activeBot()` 只在挂载时求值一次。已修 `App.tsx` / `Sidebar` / `Home` / `Chat` / `Tasks` / `nativeui.tsx`；其余组件如接动态数据需按同规则改 |
+| C-29 | 顶栏按钮材质（P0.14 平台分流；2026-10-22 人工指示改白玻璃） | 设计稿 `.glass` 是 CSS 复刻（半透明渐变 + 内阴影 + `backdrop-filter`），icon-only 是 `size`×`size` 的**正圆** | 顶栏按钮按平台分流：宿主注册了原生玻璃按钮（macOS 26+，`NSGlassEffectView` 液态玻璃 + `tintColor` 不透明白 + 锁浅色外观，内嵌无边框 `NSButton` 管点击；`apps/desktop/src/glass.rs`）就用原生材质，否则（老系统 / iOS / Android / Web / 设计沙箱）仍是 `GlassButton`。由 `src/nativeui.tsx` 的 `BarButton` 统一分流，能力探针 `PallyGlassCapability` 收到 `ready` 才切换。**几何以设计稿为准**：原生路径显式给 `width`/`height`——nsh 的测量是 `known.unwrap_or(own)`，显式 style 优先于宿主上报的 `fittingSize`；圆角取显示高度的一半，正圆 / 胶囊同一公式。**不用 `NSButton` + `NSBezelStyleGlass`**：那个材质由系统按外观/强调色决定（深色外观下是黑玻璃、且总带透明），没有白色口子；白玻璃用 `tintColor`（液态玻璃的染色字段，玻璃的背景与效果都向该颜色靠拢）。深色主操作（Home 的「Done」）没有原生对应物（原生玻璃固定白），一律留在 `GlassButton` | macOS 26+ 顶栏按钮是**白色不透明**玻璃的正圆/胶囊（2026-10-22 人工指示：不要系统黑玻璃、不要透明）；形状与设计稿一致 |
+| C-30 | 隐形宿主组件的挂载位置（2026-10-22） | 设计稿没有宿主组件概念 | `PallyBridgeView` 与 `GlassCapabilityView` 必须挂在 `onboarded()` 分支**外面**（App 根部）：首启时界面直接进 Onboarding，挂在分支内部的话组件根本不挂载——桥不轮询 → `bridgeOnline` 恒 false → 引导页「一键导入模型」卡永远只有提示文案、自动扫描不触发；玻璃按钮探针同理收不到 `ready` | 首启引导页也能收到快照与能力事件；主界面挂载后的行为不变 |
+| C-31 | 全量中文化（2026-10-22 人工指示） | 设计稿全部界面文案是英文 | `shared/ui` 全部用户可见文案（引导页、聊天、消息卡、GenUI 卡、设置、侧栏、任务页、Home 组件、data.ts 模板与 scope 描述、theme.ts 状态标签）整体译为简体中文；desktop 菜单栏、CLI 表头同步。产品名（pally / pi / OpenCode / Codex / Gmail 等 App 名）与协议值（状态枚举、事件名、图标名）保持原文；`ComputerScreen` 账号表的「扩张中」信号列与样式判断联动改值；`USER` 姓名改「你」 | 界面与设计稿逐字不同、布局不变；视觉验收按本条人工过 |
+| C-32 | 设置页开关控件（P0.14 平台分流，2026-10-22 人工指示） | 设计稿是自绘开关（28×46 胶囊 + 白色圆点，绿色 `#22A355`） | macOS 上是系统控件 `NSSwitch`（宿主组件 `PallyNativeSwitch`，`apps/desktop/src/glass.rs`，macOS 10.15+，不设 26 门槛——开关本就是每台 Mac 的样子）；其它平台仍是自绘开关。由 `src/nativeui.tsx` 的 `BarSwitch` 分流，复用玻璃按钮的 `nativeGlass` 探针。受控组件：`onChange` 回写模块 signal；宿主对外部 setState 做同态抑制（状态相同就不动），不与用户拖动打架 | macOS 的开关是系统材质与交互（含 VoiceOver 的 AXSwitch 语义）；形状与设计稿不同是**有意的**（系统开关的样子） |
 
 ---
 
@@ -78,7 +83,7 @@
 | `components/Sidebar.tsx` | `src/components/Sidebar.tsx` | ✅ 顶行（Home/New，假红绿灯已删）/ 搜索 / 置顶网格 / 列表行 / 更多菜单 / 用户行（差异见 C-10/C-11/C-23） |
 | `components/Home.tsx` | `src/components/Home.tsx` | ✅ 9 个 widget + 编辑模式（增删 / 调序 / 调尺寸）（差异见 C-14/C-15） |
 | `components/Settings.tsx` | `src/components/Settings.tsx` | ✅ 六个分区；`SettingsPage`（移动）/ `SettingsDialog`（桌面）双形态（差异见 C-12/C-16） |
-| `components/Onboarding.tsx` | `src/components/Onboarding.tsx` | ✅ 四步引导 + 四种 Visual 构图（差异见 C-13） |
+| `components/Onboarding.tsx` | `src/components/Onboarding.tsx` | ✅ 四步引导 + 四种 Visual 构图 + 导入模型独立第 5 步（差异见 C-13/C-27） |
 | `components/NewBotDialog.tsx` | `src/components/NewBotDialog.tsx` | ✅ 颜色 / 形状 / 模板 / 表单（差异见 C-12） |
 | `components/ComputerModal.tsx` | `src/components/ComputerModal.tsx` | ✅ watch / control 双模式 + 登录表单交接（差异见 C-12/C-17） |
 | `components/ComputerScreen.tsx` | `src/components/ComputerScreen.tsx` | ✅ Wallpaper / Scaled / BotCursor / Login / Accounts（差异见 C-18） |
@@ -90,7 +95,11 @@
 交付源码 10122 行（不含 `.nsh` 生成类型）。
 
 **人工视觉过关**：设计稿全部界面已移植，**人工确认过关（2026-10-22）**；
-C-1–C-24 是已知且接受的视觉差异，C-25–C-27 是设计稿之外的交付增量。
+C-1–C-24 是已知且接受的视觉差异，C-25–C-27 是设计稿之外的交付增量，
+C-28 是 NSH 语义差异（响应式写法），C-29/C-32 是平台控件分流（顶栏按钮用白玻璃液态玻璃、
+设置开关用系统 NSSwitch；C-29 材质按 2026-10-22 人工指示由系统玻璃改为白 tint），
+C-30 是隐形宿主组件的挂载位置（首启引导页也要收到宿主事件），
+C-31 是全量中文化（界面文案与设计稿逐字不同）。
 按约定不做自动视觉验证。
 
 ---

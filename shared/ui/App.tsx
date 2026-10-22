@@ -34,6 +34,7 @@ import {
   MAX_PINS,
 } from "./src/data"
 import { clock, uid, useIsDesktop } from "./src/lib"
+import { GlassCapabilityView } from "./src/nativeui"
 import { CANVAS_BG } from "./src/theme"
 
 /** 设计稿里用 localStorage 记住引导是否完成；NSH 侧见 `src/store.ts` 的说明。 */
@@ -167,7 +168,7 @@ export function App(): JSX.Element {
       status: "idle",
       time: clock(),
       messages: [
-        { id: uid(), kind: "system", text: `You created ${d.name}` },
+        { id: uid(), kind: "system", text: `你创建了 ${d.name}` },
         ...(d.desc ? [{ id: uid(), kind: "user" as const, text: d.desc }] : []),
       ],
     }
@@ -237,21 +238,28 @@ export function App(): JSX.Element {
     onReplayOnboarding: replayOnboarding,
   }
 
-  const bot = activeBot()
-
-  if (!onboarded()) {
-    return <Onboarding onFinish={finishOnboarding} />
-  }
+  // NSH 组件体只运行一次（Solid 式）：条件与派生值必须写成 accessor /
+  // `<If>`，否则挂载后再改信号不会重渲染（见 COMPAT C-28）。
+  const bot = () => activeBot()
 
   return (
-    <View
-      style={{
-        flex: 1,
-        backgroundColor: CANVAS_BG,
-        paddingHorizontal: 0,
-        paddingVertical: 0,
-      }}
-    >
+    <View style={{ flex: 1, backgroundColor: CANVAS_BG }}>
+      {/* 隐形宿主组件必须挂在**引导页之外**（宿主未注册时是空视图）：
+          - PallyBridge：快照轮询 + 模型导入扫描都依赖它挂载；首启时界面
+            直接进 Onboarding，挂在分支内部的话引导页的「一键导入模型」
+            卡永远收不到数据（C-30）。
+          - GlassCapability：Onboarding 的返回键也要走平台分流（C-29）。 */}
+      <PallyBridgeView />
+      <GlassCapabilityView />
+      <If when={onboarded()} else={<Onboarding onFinish={finishOnboarding} />}>
+        <View
+          style={{
+            flex: 1,
+            backgroundColor: CANVAS_BG,
+            paddingHorizontal: 0,
+            paddingVertical: 0,
+          }}
+        >
       <View
         style={{
           flex: 1,
@@ -276,7 +284,7 @@ export function App(): JSX.Element {
           onDelete={remove}
         />
 
-        {(onList() && tab() === "home") || (deskHome() && wide()) ? (
+        <If when={onList() && tab() === "home" || deskHome() && wide()}>
           <Home
             bots={bots()}
             typing={typing()}
@@ -286,24 +294,21 @@ export function App(): JSX.Element {
             onNew={() => creating.set(true)}
             visible={(onList() && tab() === "home") || (deskHome() && wide())}
           />
-        ) : null}
+        </If>
 
-        {onList() && tab() === "tasks" && (
+        <If when={onList() && tab() === "tasks"}>
           <TasksPage bots={bots()} typing={typing()} onOpen={select} />
-        )}
+        </If>
 
-        {/* P0.9 联调：隐形宿主桥（宿主未注册时是空视图）。 */}
-        <PallyBridgeView />
-
-        {onList() && tab() === "settings" && !desktop && (
+        <If when={onList() && tab() === "settings" && !desktop}>
           <SettingsPage {...settingsProps} />
-        )}
+        </If>
 
-        {bot && (
+        <If when={!!bot()}>
           <Chat
-            bot={bot}
+            bot={bot()!}
             bots={bots()}
-            typing={!!typing()[bot.id]}
+            typing={!!typing()[bot()!.id]}
             visible={!onList() || wide()}
             deskHidden={deskHome() && !wide()}
             enterToSend={prefs().enterToSend}
@@ -311,16 +316,20 @@ export function App(): JSX.Element {
             onBack={() => mobileView.set("list")}
             onSend={send}
           />
-        )}
+        </If>
       </View>
 
-      {onList() && <TabBar tab={tab()} onChange={tab.set} unread={unreadCount()} needs={needsCount()} />}
-      {settingsOpen() && desktop && (
+      <If when={onList()}>
+        <TabBar tab={tab()} onChange={tab.set} unread={unreadCount()} needs={needsCount()} />
+      </If>
+      <If when={settingsOpen() && desktop}>
         <SettingsDialog {...settingsProps} onClose={() => settingsOpen.set(false)} />
-      )}
-      {creating() && (
+      </If>
+      <If when={creating()}>
         <NewBotDialog onClose={() => creating.set(false)} onCreate={(b) => void create(b)} />
-      )}
+      </If>
+      </View>
+      </If>
     </View>
   )
 }
@@ -328,8 +337,15 @@ export function App(): JSX.Element {
 import { mount } from "nsh"
 import { isAvailable as desktopShell, Window as NshWindow } from "nsh/desktop"
 
-// 桌面：隐藏系统标题栏，但保留原生红绿灯——它们居中在 Sidebar 顶行
-// （60pt，windowDrag 拖拽区）里。移动端为空操作。
-if (desktopShell) NshWindow.setTitleBar("hidden", 60)
+// 桌面：隐藏系统标题栏，但保留原生红绿灯。第二个参数是 nsh 用来
+// **垂直居中红绿灯**的标题栏高度，不是「随便报一个高度」——报多少，
+// 红绿灯中心就落在距窗口顶部多少的一半处。
+//
+// 52pt 是 AppKit 统一工具栏（`NSToolbar` + `toolbarStyle = .unified`）
+// 的标题栏高度，红绿灯中心因此落在 26pt：与 Finder / 备忘录这类
+// 原生应用一致。之前报 60 让中心掉到 30pt，比系统位置低 4pt，看起来
+// 就是「红绿灯往下掉了」。Sidebar 顶行同高（52pt），按钮才对得上。
+// 移动端为空操作。
+if (desktopShell) NshWindow.setTitleBar("hidden", 52)
 
 mount(App)
