@@ -26,14 +26,22 @@
   幂等键 + `pending_exec` 跨进程恢复执行）、SQLite Store（版本化迁移）、
   `rpi-harness` session JSONL、Secret Store（OS Keychain）+ 日志脱敏 writer、
   本地 IPC（loopback + token）+ Typed Client API v1、`apps/cli/README.md`。
-- **`shared/ui` 起 NSH TSX 模块**（P0.9 进行中）：`nsh init` 起 app；`src/theme.ts`
+- **`shared/ui` 起 NSH TSX 模块**（P0.9）：`nsh init` 起 app；`src/theme.ts`
   复刻 `index.css`；`Icon.tsx`（Canvas + Path2D，26 个图标）、`Avatar.tsx`、
   `ui.tsx`、`Messages.tsx`、`Chat.tsx`、`Sidebar.tsx`、`Tasks.tsx` 逐文件 1:1 移植；
-  `shared/ui/COMPAT.md` 记录逐文件状态与 11 项已知差异；`shared/ui/README.md` 写边界纪律。
+  `shared/ui/COMPAT.md` 记录逐文件状态与已知差异；`shared/ui/README.md` 写边界纪律。
+- **`shared/ui` 设计稿全部界面移植完成**（P0.9）：`Home.tsx`（9 widget + 编辑模式）、
+  `Settings.tsx`（移动 Page / 桌面 Dialog 双形态）、`Onboarding.tsx`（四步引导）、
+  `NewBotDialog.tsx`、`ComputerScreen.tsx` + `ComputerModal.tsx`、`GenUI.tsx`
+  （hotels / ride / pr / deploy 四卡，Canvas 复刻 SVG 地图）；`App.tsx` 全量接线
+  （`create` / `finishOnboarding` / `settingsProps` / computer 弹层），
+  `Placeholders.tsx` 删除。COMPAT 差异清单扩至 C-1–C-22。
 
 ### Changed
 
 - `ROADMAP.md` 按实现回填状态：P0.1–P0.8 已完成，P0.9 进行中；版本升 `v0.6.0-draft`。
+- `nsh trace` 清零运行时告警：AppTile 渐变底色改走 `backgroundImage`；
+  `transitionProperty: "width"`（运行时白名单外）改 `"all"`。
 
 ### Notes
 
@@ -195,4 +203,4 @@
 | 0.4.0-draft | 补 Relay 协议版本与连接恢复文档 | P1.3 |
 | 0.5.0-draft | 补成本模型与配额口径文档（实测后） | P1.7、NFR-COST-1 |
 | 0.6.0-draft | 图示改为 Mermaid（已完成）；继续补 PERMISSIONS / DATA-MODEL | P0.3、P0.1 |
-| 0.7.0-draft | UI 剩余界面移植（Home / Settings / Onboarding / NewBotDialog / Computer* / GenUI）；契约类型生成脚本 | P0.9、P0.8 |
+| 0.7.0-draft | ~~UI 剩余界面移植（Home / Settings / Onboarding / NewBotDialog / Computer* / GenUI）~~ 已完成；剩余契约类型生成脚本 | P0.9、P0.8 |

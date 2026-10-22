@@ -1,10 +1,8 @@
 // Messages —— 与 apps/design/src/components/Messages.tsx 一一对应。
 //
-// 已 1:1 移植的消息类型（P0.9 范围）：
+// 已 1:1 移植的消息类型：
 //   user · system · bot · computer · progress · approval · permission · report
-//
-// 未移植（P1 的旅行/研发流程，在 GenUI.tsx 里，见 COMPAT.md）：
-//   hotels · ride · pr · deploy —— 当前渲染占位卡，待 GenUI 移植后替换。
+//   hotels · ride · pr · deploy（GenUI.tsx 的四张流程卡）
 //
 // 差异：React 的 `useState` → NSH 的 `signal`。
 
@@ -13,6 +11,7 @@ import type { AppId, Bot, Message } from "../data"
 import { APPS, SALES_DRAFTS } from "../data"
 import { cn } from "../lib"
 import Avatar, { AppTile } from "./Avatar"
+import { DeployCard, HotelsCard, PrCard, RideCard } from "./GenUI"
 import { Icon } from "./Icon"
 import { Btn, Card, Pill, Resolved } from "./ui"
 
@@ -158,7 +157,7 @@ function ProgressCard({ m }: { m: Extract<Message, { kind: "progress" }> }) {
             borderRadius: 999,
             backgroundColor: "#141414",
             width: `${(doneCount / Math.max(1, m.steps.length)) * 100}%`,
-            transitionProperty: "width",
+            transitionProperty: "all",
             transitionDuration: "700ms",
             transitionTimingFunction: "cubic-bezier(0.2,0.8,0.2,1)",
           }}
@@ -706,20 +705,6 @@ function ReportCard({ m }: { m: Extract<Message, { kind: "report" }> }) {
   )
 }
 
-/** P1 流程卡（hotels/ride/pr/deploy）的占位：GenUI 移植后替换。 */
-function PendingGenUI({ kind }: { kind: string }) {
-  return (
-    <Card>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <Icon name="sparkle" size={16} color="rgba(0,0,0,0.45)" />
-        <Text style={{ fontSize: 13.5, color: "rgba(0,0,0,0.5)" }}>
-          {kind} 卡片待移植（GenUI.tsx · P1 范围）
-        </Text>
-      </View>
-    </Card>
-  )
-}
-
 /** 「正在输入」三点（设计稿的 `.anim-typing`）。 */
 export function Typing() {
   return (
@@ -903,10 +888,13 @@ export default function MessageView({
     case "report":
       return <ReportCard m={m} />
     case "hotels":
+      return <HotelsCard m={m} a={a} />
     case "ride":
+      return <RideCard m={m} a={a} />
     case "pr":
+      return <PrCard m={m} a={a} />
     case "deploy":
-      return <PendingGenUI kind={m.kind} />
+      return <DeployCard m={m} />
   }
 }
 

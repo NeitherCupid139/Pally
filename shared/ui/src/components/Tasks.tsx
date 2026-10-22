@@ -226,7 +226,7 @@ export default function TasksPage({
                 borderRadius: 999,
                 backgroundColor: "#141414",
                 width: `${Math.max(6, t.progress * 100)}%`,
-                transitionProperty: "width",
+                transitionProperty: "all",
                 transitionDuration: "700ms",
               }}
             />

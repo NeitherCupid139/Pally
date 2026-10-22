@@ -64,7 +64,7 @@
 
 | 编号 | 交付物 | 版本 | 状态 | 验收方式 |
 | --- | --- | --- | --- | --- |
-| P0.9 | NSH 最小 UI：会话、任务、审批卡、设置（`shared/ui/`，导入 `nsh`） | v0.3.0 | 进行中 | macOS + iOS 跑通与 CLI 相同的闭环（当前：会话/任务/审批卡/Sidebar 已移植；Home/Settings/Onboarding/Computer/GenUI 待移植，见 `shared/ui/COMPAT.md`） |
+| P0.9 | NSH 最小 UI：会话、任务、审批卡、设置（`shared/ui/`，导入 `nsh`） | v0.3.0 | 进行中 | macOS + iOS 跑通与 CLI 相同的闭环（当前：设计稿全部界面已移植，含 Home/Settings/Onboarding/NewBotDialog/Computer*/GenUI，逐项对照见 `shared/ui/COMPAT.md`；**待人工视觉过关**与宿主壳联调） |
 | P0.10 | 宿主壳最小实现：`AppView`(macOS) + `NshAppView`(iOS) 嵌入 + `grantCapabilities` | v0.3.0 | 未开始 | 首方模块随包内置，不走签名下载 |
 | P0.11 | 原生高风险界面：审批 / 密钥设置（不经 TSX 沙箱） | v0.3.0 | 未开始 | `approval.*` 不由模块发起 |
 
@@ -201,3 +201,4 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | v0.4.0-draft | 2026-10-22 | **校正重心：CLI 优先**；P0 交付物按 A. CLI本体 / B. 展示层 / C. 中转层 分组（新增 P0.12）；P0 目标改为「纯终端无 UI 无网络跑通」；退出标准按层次拆分并新增「卸载 UI/断开 server 能力不降级」验收 | — |
 | v0.5.0-draft | 2026-10-22 | 补逐端技术选型（`SPEC-TECH-STACK.md`）；P0.1 明确接入 `rpi-agent`/`rpi-ai`，新增 P0.1b（`rpi-harness` session 层） | — |
 | v0.6.0-draft | 2026-10-22 | 按实现回填状态：P0.1–P0.8 已完成（`apps/cli` 可编译可跑，见 apps/cli/README.md）；P0.9 进行中（`shared/ui` 已移植会话/任务/审批卡/Sidebar，逐项对照见 COMPAT.md） | — |
+| v0.7.0-draft | 2026-10-22 | P0.9 设计稿全部界面移植完成（Home / Settings / Onboarding / NewBotDialog / ComputerScreen+ComputerModal / GenUI 四卡），App 接线完毕、`Placeholders` 删除；差异清单扩至 C-1–C-22；视觉过关留给人工 | — |

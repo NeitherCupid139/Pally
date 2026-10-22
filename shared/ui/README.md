@@ -25,11 +25,17 @@ src/
     Icon.tsx             # 26 个图标：Canvas + Path2D，几何数据照抄设计稿
     Avatar.tsx           # blob/drop/round/group + AppTile
     ui.tsx               # Pill / Card / Btn / Resolved / GlassButton
-    Messages.tsx         # 消息卡（含审批卡、权限卡、进度卡、报告卡）
+    Messages.tsx         # 消息卡（审批 / 权限 / 进度 / 报告；GenUI 四卡经此分发）
+    GenUI.tsx            # hotels / ride / pr / deploy 四张流程卡（Canvas 地图）
     Chat.tsx             # 会话：头部 / 消息流 / Composer
     Sidebar.tsx          # Bot 列表：搜索 / 置顶网格 / 更多菜单
     Tasks.tsx            # 任务页 + deriveTasks + TabBar
-    Placeholders.tsx     # 尚未移植界面的显式占位（见 COMPAT.md）
+    Home.tsx             # 主页：9 个 widget + 编辑模式
+    Settings.tsx         # 设置：移动端 Page / 桌面端 Dialog 双形态
+    Onboarding.tsx       # 四步引导（四种 Visual 构图）
+    NewBotDialog.tsx     # 新建 Bot 弹层
+    ComputerScreen.tsx   # Bot 的电脑画面（Wallpaper / Login / Accounts）
+    ComputerModal.tsx    # 电脑 watch / control 弹层
 ```
 
 ## 与设计稿的关系

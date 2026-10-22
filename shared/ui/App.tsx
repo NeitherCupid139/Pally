@@ -8,7 +8,20 @@
 
 import { signal, effect, View, Text, type JSX } from "nsh"
 import Chat from "./src/components/Chat"
-import MessageViewPlaceholder from "./src/components/Placeholders"
+import ComputerModal from "./src/components/ComputerModal"
+import type { Screen } from "./src/components/ComputerScreen"
+import Home from "./src/components/Home"
+import type { Actions } from "./src/components/Messages"
+import NewBotDialog from "./src/components/NewBotDialog"
+import Onboarding, {
+  CHOICES,
+  type OnboardingResult,
+} from "./src/components/Onboarding"
+import {
+  SettingsDialog,
+  SettingsPage,
+  type SettingsProps,
+} from "./src/components/Settings"
 import Sidebar from "./src/components/Sidebar"
 import TasksPage, { deriveTasks, TabBar, type Tab } from "./src/components/Tasks"
 import type { AppId, Bot, BotStatus, Message, Prefs } from "./src/data"
@@ -24,9 +37,8 @@ import {
   SALES_DRAFTS,
   SALES_STEPS,
 } from "./src/data"
-import { clock, sleep, uid } from "./src/lib"
+import { clock, sleep, uid, useIsDesktop } from "./src/lib"
 import { CANVAS_BG } from "./src/theme"
-import type { Actions } from "./src/components/Messages"
 
 /** 设计稿里用 localStorage 记住引导是否完成；NSH 侧见 `src/store.ts` 的说明。 */
 import { getItem, setItem, removeItem } from "./src/store"
@@ -426,6 +438,52 @@ export function App(): JSX.Element {
     update(id, (b) => ({ ...b, unread: false }))
   }
 
+  /** NewBotDialog / Onboarding 的收尾：建 Bot 并发第一条消息 + 权限卡。 */
+  const create = async (d: {
+    name: string
+    desc: string
+    color: string
+    shape: Bot["shape"]
+    face: Bot["face"]
+  }) => {
+    const id = uid("b")
+    const nb: Bot = {
+      id,
+      name: d.name,
+      color: d.color,
+      shape: d.shape,
+      face: d.face,
+      status: "needs-you",
+      time: clock(),
+      messages: [
+        { id: uid(), kind: "system", text: `You created ${d.name}` },
+        ...(d.desc ? [{ id: uid(), kind: "user" as const, text: d.desc }] : []),
+      ],
+    }
+    bots.update((bs) => [nb, ...bs])
+    activeId.set(id)
+    mobileView.set("chat")
+    deskHome.set(false)
+    creating.set(false)
+    await say(
+      id,
+      d.desc
+        ? `Hi, I'm ${d.name}. I can take that on. First I need access to a few apps.`
+        : `Hi, I'm ${d.name}. Tell me what to take off your plate. First I need access to a few apps.`,
+      1000,
+    )
+    push(id, {
+      id: uid(),
+      kind: "permission",
+      status: "pending",
+      apps: [
+        { app: "gmail", scope: "Read mail, draft replies" },
+        { app: "calendar", scope: "See availability, create events" },
+        { app: "slack", scope: "Read channels you pick, post updates" },
+      ],
+    })
+  }
+
   const togglePin = (id: string) =>
     bots.update((bs) => {
       const pins = bs.filter((b) => b.pinned).length
@@ -454,15 +512,44 @@ export function App(): JSX.Element {
     onboarded.set(false)
   }
 
+  /** Onboarding 完成：记住连接过的 app，回到 Home，必要时创建首个 Bot。 */
+  const finishOnboarding = (r: OnboardingResult) => {
+    writeOnboarded()
+    connections.update((c) => {
+      const next = { ...c }
+      for (const k of CHOICES) next[k] = r.apps.includes(k)
+      return next
+    })
+    tab.set("home")
+    onboarded.set(true)
+    if (r.bot) void create(r.bot)
+    else {
+      activeId.set("sales")
+      mobileView.set("list")
+      deskHome.set(true)
+    }
+  }
+
   const unreadCount = () => bots().filter((b) => b.unread).length
   const needsCount = () => deriveTasks(bots(), typing()).filter((t) => t.kind === "needs").length
   const onList = () => mobileView() === "list"
   const wide = () => true
+  const desktop = useIsDesktop()
+
+  const settingsProps: SettingsProps = {
+    prefs: prefs(),
+    setPref: (k, v) => prefs.update((p) => ({ ...p, [k]: v })),
+    connections: connections(),
+    setConnection: (app, on) => connections.update((c) => ({ ...c, [app]: on })),
+    bots: bots(),
+    onTogglePin: togglePin,
+    onReplayOnboarding: replayOnboarding,
+  }
 
   const bot = activeBot()
 
   if (!onboarded()) {
-    return <MessageViewPlaceholder kind="onboarding" />
+    return <Onboarding onFinish={finishOnboarding} />
   }
 
   return (
@@ -498,12 +585,24 @@ export function App(): JSX.Element {
           onDelete={remove}
         />
 
+        {(onList() && tab() === "home") || (deskHome() && wide()) ? (
+          <Home
+            bots={bots()}
+            typing={typing()}
+            connections={connections()}
+            onConnect={(app) => connections.update((c) => ({ ...c, [app]: true }))}
+            onOpen={select}
+            onNew={() => creating.set(true)}
+            visible={(onList() && tab() === "home") || (deskHome() && wide())}
+          />
+        ) : null}
+
         {onList() && tab() === "tasks" && (
           <TasksPage bots={bots()} typing={typing()} onOpen={select} />
         )}
 
-        {onList() && tab() === "settings" && (
-          <MessageViewPlaceholder kind="settings" onReplayOnboarding={replayOnboarding} />
+        {onList() && tab() === "settings" && !desktop && (
+          <SettingsPage {...settingsProps} />
         )}
 
         <Chat
@@ -520,9 +619,47 @@ export function App(): JSX.Element {
       </View>
 
       {onList() && <TabBar tab={tab()} onChange={tab.set} unread={unreadCount()} needs={needsCount()} />}
-      {settingsOpen() && <MessageViewPlaceholder kind="settings" />}
-      {creating() && <MessageViewPlaceholder kind="dialog" />}
-      {computer() && <MessageViewPlaceholder kind="computer" />}
+      {settingsOpen() && desktop && (
+        <SettingsDialog {...settingsProps} onClose={() => settingsOpen.set(false)} />
+      )}
+      {creating() && (
+        <NewBotDialog onClose={() => creating.set(false)} onCreate={(b) => void create(b)} />
+      )}
+      {computer() &&
+        (() => {
+          const cBot = bots().find((b) => b.id === computer()!.botId)
+          if (!cBot) return null
+          const pendingCard = cBot.messages.find(
+            (m) => m.kind === "computer" && m.status === "control",
+          )
+          const hasComputer = cBot.messages.some((m) => m.kind === "computer")
+          const initialScreen: Screen = !hasComputer
+            ? "desktop"
+            : pendingCard
+              ? "login"
+              : "accounts"
+          return (
+            <ComputerModal
+              bot={cBot}
+              mode={computer()!.mode}
+              initialScreen={initialScreen}
+              canTakeOver={!!pendingCard}
+              onClose={() => computer.set(null)}
+              onTakeOver={() =>
+                pendingCard &&
+                computer.update((c) =>
+                  c ? { ...c, mode: "control", cardId: pendingCard.id } : c,
+                )
+              }
+              onHandBack={() => {
+                const card = computer()?.cardId ?? pendingCard?.id
+                const botId = computer()?.botId
+                computer.set(null)
+                if (card && botId) void runSales(botId, card)
+              }}
+            />
+          )
+        })()}
     </View>
   )
 }

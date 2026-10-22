@@ -101,13 +101,17 @@ export default function Avatar({
 /** 应用角标（设计稿里的 `<span>` + 内联 SVG 或字母）。 */
 export function AppTile({ app, size = 18 }: { app: AppId; size?: number }) {
   const a = APPS[app]
+  // data.ts 的 `bg` 多为纯色，个别是 CSS 渐变（music）——渐变必须走
+  // `backgroundImage`，直接给 `backgroundColor` 会被运行时拒绝。
+  const bgIsGradient = a.bg.includes("(")
   return (
     <View
       style={{
         width: size,
         height: size,
         borderRadius: size * 0.28,
-        backgroundColor: a.bg,
+        backgroundColor: bgIsGradient ? undefined : a.bg,
+        backgroundImage: bgIsGradient ? a.bg : undefined,
         alignItems: "center",
         justifyContent: "center",
         flexShrink: 0,
