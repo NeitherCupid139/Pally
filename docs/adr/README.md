@@ -2,12 +2,12 @@
 
 | 编号 | 标题 | 版本 | 状态 | 关联章节 |
 | --- | --- | --- | --- | --- |
-| [ADR-0001](ADR-0001-byom-byok.md) | BYOM / BYOK 分别定义，不设 BYOS（自托管即 BYOM） | v0.2.0-draft | 草案（已采纳） | `RPD.md` §0-1、§2 |
+| [ADR-0001](ADR-0001-byom-byok.md) | BYOM / BYOK 分别定义，不设 BYOS（自托管即 BYOM） | v0.3.0-draft | 草案（已采纳） | `RPD.md` §0-1、§2 |
 | [ADR-0002](ADR-0002-rust-runtime-boundary.md) | `apps/cli` 是唯一的业务层，UI 与 server 只是外围 | v0.2.0-draft | 草案（已采纳） | `RPD.md` §0-2、§4 |
 | [ADR-0003](ADR-0003-nsh-cross-platform-ui.md) | UI 层采用 Native Shell (NSH)，不自建跨端 UI 框架 | v0.2.0-draft | 草案（已采纳） | `RPD.md` §0-3、§3 |
 | [ADR-0004](ADR-0004-relay-control-data-plane.md) | 中继控制面与数据面分层，数据面可替换 | v0.1.0-draft | 草案（已采纳） | `RPD.md` §0-4、§6 |
-| [ADR-0005](ADR-0005-cross-bot-sharing-defaults.md) | 跨 Bot 默认不共享，风险等级由策略引擎判定 | v0.1.0-draft | 草案（已采纳） | `RPD.md` §0-5、§5、§7 |
-| [ADR-0006](ADR-0006-llm-framework-as-adapter.md) | 以 `rpi` 作 Agent Loop 底座，状态机与权限自持 | v0.2.0-draft | 草案（待 P0 复核） | `RPD.md` §4.2、§4.3 |
+| [ADR-0005](ADR-0005-cross-bot-sharing-defaults.md) | 跨 Bot 默认不分享，风险等级由策略引擎判定 | v0.1.0-draft | 草案（已采纳） | `RPD.md` §0-5、§5、§7 |
+| [ADR-0006](ADR-0006-llm-framework-as-adapter.md) | 以 `rpi` 作 Agent Loop 底座，状态机与权限自持 | v0.3.0-draft | 草案（待 P0 复核） | `RPD.md` §4.2、§4.3 |
 
 ## 约定
 

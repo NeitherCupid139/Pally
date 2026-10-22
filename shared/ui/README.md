@@ -20,7 +20,8 @@ src/
   theme.ts               # 设计稿 index.css 的等价物（含 .glass 的内联复刻）
   lib.ts                 # cn / sleep / clock / uid / useIsDesktop
   store.ts               # 本地状态（跨启动持久化归宿主 Adapter）
-  data.ts                # 与 apps/design/src/data.ts 相同（纯数据，原样复用）
+  data.ts                # 中性静态素材（不含 mock 演示数据，见 COMPAT C-26）
+  bridge.tsx             # 宿主桥客户端：snapshot 订阅 + createTask/decideApproval/modelImport*
   components/
     Icon.tsx             # 26 个图标：Canvas + Path2D，几何数据照抄设计稿
     Avatar.tsx           # blob/drop/round/group + AppTile
@@ -32,7 +33,7 @@ src/
     Tasks.tsx            # 任务页 + deriveTasks + TabBar
     Home.tsx             # 主页：9 个 widget + 编辑模式
     Settings.tsx         # 设置：移动端 Page / 桌面端 Dialog 双形态
-    Onboarding.tsx       # 四步引导（四种 Visual 构图）
+    Onboarding.tsx       # 四步引导（含第 2 步「一键导入模型」卡）
     NewBotDialog.tsx     # 新建 Bot 弹层
     ComputerScreen.tsx   # Bot 的电脑画面（Wallpaper / Login / Accounts）
     ComputerModal.tsx    # 电脑 watch / control 弹层
@@ -44,9 +45,13 @@ src/
 [`COMPAT.md`](COMPAT.md)——包括所有「需要人工视觉确认」的项（自定义 keyframe、
 hover 态、波形动画等）。
 
+**界面已人工视觉过关（2026-10-22）**；C-1–C-24 是已知且接受的视觉差异，
+C-25–C-27 是设计稿之外的交付增量（真实任务段、模型导入卡、mock 移除）。
+
 ## 边界（不得违反）
 
 1. 不做业务判定：风险等级 / 该不该执行 / 任务状态由 `pally` CLI 决定。
 2. 高危界面（R3 二次认证、密钥）由宿主**原生组件**渲染，不走本模块。
 3. 契约类型来自 `apps/cli/src/api/`（`pally contract`），不得手写。
 4. 禁止 `react` / `react-dom` / DOM API。
+5. **不放 mock 演示数据**：真实状态一律经宿主桥来自 CLI，无数据时显示空状态。

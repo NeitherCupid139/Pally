@@ -3,20 +3,23 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-RPD |
-| 文档版本 | v0.9.0-draft |
+| 文档版本 | v0.10.0-draft |
 | 状态 | 草案（评审中，非交付承诺） |
 | 首次成文 | 2026-10-21 |
 | 最近更新 | 2026-10-22 |
-| 上游依据 | 用户对话要点（原存档 `docs/archive/PRD-1.0-2026-10-21.md` 已删除，溯源见 git 历史） |
+| 上游依据 | 用户对话要点（PRD 1.0 原始存档已删除，溯源见 git 历史） |
 | 下游文档 | `ROADMAP.md`、`ARCHITECTURE.md`、`SPEC-TECH-STACK.md`、`adr/` |
 
 > **阅读顺序**：先读 §0 关键决策，再读 §1–2 定位与商业模式，§3–4 为 UI 与运行时，
 > §5–6 为权限与连接（风险最高），§7–8 为数据、主动服务与 NFR，§9–11 为里程碑、待决问题与技术栈。
 >
-> **编号约定**：本文档中 `RPD-x.y` 指章节，`NFR-*` 指非功能验收编号，`ADR-000N` 指 `docs/adr/` 下的架构决策记录。
+> **编号约定**：`RPD-x.y` 指章节，`NFR-*` 指非功能验收编号，`ADR-000N` 指 `docs/adr/` 下的架构决策记录。
 >
 > **版本说明**：文档体系自 2026-10-22 起重置为 0.x 草案编号；历史上的「PRD 1.0」不参与本编号体系，
-> 其原存档已删除，需要溯源时查 git 历史（`archive/PRD-1.0-2026-10-21.md`）。
+> 需溯源时查 git 历史。
+>
+> **本文职责**：写「要什么」。结构与契约见 `ARCHITECTURE.md`，逐端选型见 `SPEC-TECH-STACK.md`，
+> 取舍理由见 `docs/adr/`。同一张图或同一张表只在一处出现，其余位置给链接。
 
 ---
 
@@ -25,12 +28,12 @@
 1. **BYOM = Bring Your Own Machine**（用户自己的机器：本地设备或自托管服务器）；BYOK（自带模型 API Key）分别定义，不混用，二者可组合。**不设 BYOS**——自托管部署只是 BYOM 换一台主机。→ ADR-0001
 2. **Rust 是运行时与安全边界的核心**；LLM 框架只作为模型/工具抽象，不把任务状态机、权限系统和持久化完全交给框架。→ ADR-0002、ADR-0006
 3. **NSH = [Native Shell](https://nsh.dev/)** 作为唯一跨端 UI 运行时：TSX 模块 + Rust runtime，在各平台用原生控件绘制（UIKit / Android View / AppKit / Win32+Direct2D / GTK4 / GPUI / HTML）。UI 只在宿主壳里渲染，**不自带浏览器内核、不引 WebView 壳栈**。→ ADR-0003
-   - 由此直接用上 NSH 自带的三件事，不需要自研：**Ed25519 签名包（`.nshpkg`）**、**QuickJS per-view 沙箱 + `grantCapabilities`**、**能力白名单与吊销检查**（见 §3.3）。
-   - **不采用** Tauri / Electron / React Native 类壳：它们与 NSH 的定位重叠，同时会引入第二个 Web 运行时。
+   - 由此直接用上 NSH 自带的三件事，不需要自研：**Ed25519 签名包（`.nshpkg`）**、**QuickJS per-view 沙箱 + `grantCapabilities`**、**能力白名单与吊销检查**（见 §3.4）。
+   - **不采用** Tauri / Electron / React Native 类壳：与 NSH 定位重叠，同时会引入第二个 Web 运行时（理由见 §3.2）。
 4. **中继分层可替换**：控制面管理身份、设备、授权和连接协商；数据面负责加密连接转发。→ ADR-0004
 5. **跨 Bot 默认不分享**；每次共享只传必要字段；持续自动共享必须由用户显式建立范围有限、可撤销、有期限的规则。→ ADR-0005
 6. **先做可信的个人 Agent，再做社交网络**；好友 Bot、关系 Persona、多人协同放后续阶段。
-7. **性能、价格、并发、开通时间和成本均为待测试指标**，不在缺少实测时写成保证值。→ §10 NFR、`ROADMAP.md` 的验证关卡
+7. **性能、价格、并发、开通时间和成本均为待测试指标**，不在缺少实测时写成保证值。→ §8 NFR、`ROADMAP.md` 的验证关卡
 
 ---
 
@@ -40,15 +43,13 @@
 
 **核心原则**：用户掌控数据与机器；Agent 可以主动发现和建议，但不得默认披露私人信息或执行高风险操作。
 
-**设计原则**：
-
 | 原则 | 含义 | 落地体现 |
 | --- | --- | --- |
-| 用户拥有控制权 | 数据与算力归用户，可导出、可迁移、可断开 | §6 本地优先、§10 可迁移性 NFR |
+| 用户拥有控制权 | 数据与算力归用户，可导出、可迁移、可断开 | §6 本地优先、§8 NFR-PORT-1 |
 | 普通人可用 | 默认配置即可用，无需理解 Agent 原理 | §3 引导与默认策略 |
 | 主动但不越权 | 主动发现可建议，但不默认披露或执行 | §7 主动流水线、§5 风险等级 |
 | 本地优先、云端可选 | 本地能完成的不上楼 | §2 运行模式 |
-| 可解释、可审计 | 每次动作可回溯到授权与参数 | §5 审计、§9 Audit Log |
+| 可解释、可审计 | 每次动作可回溯到授权与参数 | §5 审计、§8 NFR-SEC-2 |
 | 渐进式复杂度 | 入门简单，高级能力按需暴露 | §3 分层 UI |
 
 ---
@@ -82,27 +83,21 @@
 > NSH 指 [nsh.dev](https://nsh.dev/) 的 **Native Shell**。它不是「共享 UI 层的代称」，而是一个具体技术：
 > TSX 模块跑在 Rust runtime 上，由各平台**原生控件**绘制，模块可签名下发。
 
-### 3.1 分层
+### 3.1 分层与职责
 
-```mermaid
-flowchart TD
-    A["TSX 模块（NSH）<br/>页面 · 组件 · signals<br/>可热更新、可运行时下发"]
-    B["nsh/* 模块 API<br/>nsh · nsh/device · nsh/storage · nsh/keymap · nsh/desktop · nsh/native"]
-    C["NSH Rust Runtime<br/>Taffy 布局 · 渲染 · reactive graph · QuickJS per view"]
-    D["原生 View 树<br/>UIView / android.view.View / NSView / Direct2D / GtkWidget / GPUI / HTML"]
-    E["Platform Host Adapter<br/>通知 · 后台 · 推送 · 文件 · 生物识别 · Keychain"]
-    F["pally CLI（Rust）<br/>不依赖 UI 生命周期"]
+| 层 | 内容 | 归属 | 落地体现 |
+| --- | --- | --- | --- |
+| TSX 模块 | 页面、组件、signals、Tailwind 类 | 我方（首方模块） | `shared/ui` |
+| `nsh/*` 模块 API | 存储、剪贴板、快捷键、桌面窗口、设备 | 上游 | 能力按屏授予 |
+| NSH Rust Runtime | Taffy 布局、渲染、reactive graph、每 view 一个 QuickJS VM | 上游 | — |
+| 原生 View 树 | UIKit / android.view.View / NSView / Direct2D / GtkWidget / GPUI / HTML | 系统 | 原生文本、输入、无障碍直接可用 |
+| Platform Host Adapter | 通知、后台、推送、文件、生物识别、Keychain | 我方 | 平台能力不经 NSH 沙箱 |
+| `pally` CLI | 任务状态机、策略、审批、持久化 | 我方 | **不依赖 UI 生命周期** |
 
-    A --> B --> C --> D --> E
-    E <-->|"IPC / HTTPS / WSS"| F
-```
-
-- **TSX 模块**：一套代码跑 iOS / Android / macOS / Windows / Linux / GPUI / Web；
-  平台差异用 `ios={{}} / android={{}} / desktop={{}} / web={{}}` 与 `Platform.select` 表达，不分支重写。
-- **原生绘制**：不是 WebView、不是自绘引擎；滚动与动画可保持 120 FPS，系统文本/输入/无障碍直接可用。
+- **一套代码跑七端**（iOS / Android / macOS / Windows / Linux / GPUI / Web）；平台差异用
+  `ios={{}} / android={{}} / desktop={{}} / web={{}}` 与 `Platform.select` 表达，不分支重写。
 - **Typed Client API**：`pally` CLI 与 UI 的契约，类型由 Rust 侧生成，变更需升版本。→ `ARCHITECTURE.md` §4
-- **Platform Host Adapter**：NSH 负责「画」，宿主负责平台副作用（通知、后台、推送、文件权限、生物识别）。
-- **`pally` CLI**：**不依赖 UI 生命周期**，UI 关闭不影响任务与策略执行。
+- **宿主嵌入入口与能力分工**：见 `ARCHITECTURE.md` §2.2–§2.3。
 
 ### 3.2 为什么用 NSH（而不引壳方案）
 
@@ -149,7 +144,7 @@ flowchart TD
 ### 4.1 组件
 
 Runtime API、Agent Loop、Model Gateway、Tool Registry、Policy Engine、Approval Service、Task Scheduler、
-Event Store、Connector Host、Audit Log、Secret Store。
+Event Store、Connector Host、Audit Log、Secret Store。逐组件职责与实现来源见 `ARCHITECTURE.md` §3.1。
 
 ### 4.2 技术栈（定稿）
 
@@ -165,18 +160,10 @@ Event Store、Connector Host、Audit Log、Secret Store。
 | 任务 | 持久化任务状态机 |
 | 工具 | 进程内受控工具接口 |
 
-**核心依赖：`rpi` 系列**（library-first 的 Rust agent runtime，九个 crate 单一版本发布）：
-
-| crate | 承担 | 对应我们的组件 |
-| --- | --- | --- |
-| `rpi-agent` | Agent Loop、`AgentTool`、事件、hooks、队列、取消 | Agent Loop |
-| `rpi-ai` | `StreamFn` 唯一 LLM 边界；Anthropic + OpenAI 兼容 + `faux` | Model Gateway |
-| `rpi-tools` | 内建 `read`/`write`/`edit`/`bash`/`grep`/`find`/`ls` + `ExecutionEnv` | 内建工具 |
-| `rpi-harness` | Session tree、JSONL 持久化、compaction、崩溃恢复 | 会话层 + 启动恢复 |
-| `rpi-telemetry` | span / event 契约（默认 no-op） | 可观测埋点 |
-| `rpi-tui` | 终端 UI 原语（组件、布局、编辑器、transcript） | CLI 交互界面 |
-
-> 完整选型与自研边界见 [`SPEC-TECH-STACK.md`](SPEC-TECH-STACK.md) §1。
+**核心依赖是 `rpi` 系列**（library-first 的 Rust agent runtime，九个 crate 单一版本发布）：
+`rpi-agent` / `rpi-ai` / `rpi-tools` / `rpi-harness` 承担底座（Agent Loop、LLM 边界、内建工具、会话持久化），
+`rpi-telemetry` / `rpi-plugin-sdk` 为其传递依赖。crate 逐项映射、版本锁定与
+「我们自研 / 交给 rpi」的边界见 `SPEC-TECH-STACK.md` §1 与 ADR-0006。
 
 ### 4.3 框架策略（混合）
 
@@ -194,7 +181,7 @@ stateDiagram-v2
     [*] --> queued
     queued --> running
     queued --> cancelled
-    queued --> timed_out
+    queued --> timed_out: 排队超时
 
     running --> waiting_approval: 命中 R2/R3 闸门
     running --> succeeded
@@ -204,9 +191,9 @@ stateDiagram-v2
     waiting_approval --> running: 批准且参数哈希匹配
     waiting_approval --> rejected: 拒绝 / 过期 / 哈希不匹配
     waiting_approval --> cancelled
+    waiting_approval --> interrupted: 崩溃 / 断电
 
     running --> interrupted: 崩溃 / 断电
-    waiting_approval --> interrupted: 崩溃 / 断电
     interrupted --> running: 人工或策略决定继续
     interrupted --> cancelled: 人工放弃
 
@@ -226,7 +213,7 @@ stateDiagram-v2
     end note
 ```
 
-- 终态/分支：`rejected`、`cancelled`、`timed_out`、`failed`、`interrupted`。
+- 终态：`succeeded`、`failed`、`rejected`、`cancelled`、`timed_out`；`interrupted` 是可恢复态，不是终态。
 - 重启后**不盲目重放**未知副作用的任务。
 
 ### 4.5 审批绑定与幂等
@@ -301,7 +288,7 @@ sequenceDiagram
 - 对方内容**一律视为不可信输入**。
 - **不传远程执行权限**。
 
-> 风险等级表与共享流程的详细状态机见 `ROADMAP.md` P2 与 `ARCHITECTURE.md` §6。
+> 结构与调用路径见 `ARCHITECTURE.md` §3.2、§6；退出标准见 `ROADMAP.md` §3.2。
 
 ---
 
@@ -392,16 +379,9 @@ flowchart LR
 
 ---
 
-## 9. 里程碑摘要
+## 9. 里程碑
 
-详见 `ROADMAP.md`（唯一权威）。摘要：
-
-| 阶段 | 目标 | 主战场目录 | 状态 |
-| --- | --- | --- | --- |
-| P0 | 核心个人 Agent：**纯 CLI 跑通闭环** | `apps/cli` | 未开始 |
-| P1 | 展示层接入 + 托管与主动服务 | `apps/cli` + 壳 + `apps/server` | 未开始 |
-| P2 | 跨 Bot 事件共享（Federation） | `apps/cli` + `apps/server` | 未开始 |
-| P3 | 高级协作与优化（持续规则、多 Bot DAG、直连实验、Rust Relay 迁移评估） | 待定 | 未开始 |
+阶段划分、交付物编号、退出标准与状态的**唯一权威**是 [`ROADMAP.md`](ROADMAP.md)；本文不重复。
 
 ---
 
@@ -421,38 +401,8 @@ flowchart LR
 
 ## 11. 定稿技术栈
 
-> 逐端选型（语言、框架、库、产物）见 **[`SPEC-TECH-STACK.md`](SPEC-TECH-STACK.md)**。本节只给结构与硬边界。
-
-```mermaid
-flowchart TB
-    subgraph CLI["★ apps/cli —— Rust Agent Runtime（pally CLI）★ 唯一业务层"]
-        direction TB
-        R1["底座（rpi）：rpi-agent · rpi-ai · rpi-tools · rpi-harness · rpi-tui · rpi-telemetry"]
-        R2["自研：Task 状态机 · Policy R0–R3 · Approval · Task Store · Audit · Connector Host · Secret Store · Federation"]
-        R3["依赖：Tokio · Axum · SQLite · serde/schemars · tracing · keyring"]
-        R1 --> R2 --> R3
-    end
-
-    subgraph UI["展示层（无业务逻辑）"]
-        direction TB
-        U1["NSH Runtime（Rust）：Taffy 布局 · 原生 View 绘制 · reactive graph · QuickJS per view"]
-        U2["宿主壳：桌面 = Rust crate · iOS = Swift + xcframework · Android = Kotlin + aar · Web = JS/HTML wasm"]
-        U3["共享 UI：TSX + Tailwind v4"]
-        U1 --> U2
-        U3 --> U1
-    end
-
-    subgraph SRV["中转层（无业务决策）：apps/server"]
-        direction TB
-        S1["Cloudflare Workers + Hono：Auth/Account · Device · Billing"]
-        S2["Durable Objects：Relay（仅转发加密帧）"]
-        S3["数据服务：D1 · R2 · KV"]
-        S1 --> S2 --> S3
-    end
-
-    CLI <-->|"本地 IPC（loopback / UDS）"| UI
-    CLI <-->|"出站连接（直连优先，失败回退 Relay）"| SRV
-```
+> 逐端选型（语言、框架、库、产物）见 **[`SPEC-TECH-STACK.md`](SPEC-TECH-STACK.md)**；
+> 系统全景与三层结构见 [`ARCHITECTURE.md`](ARCHITECTURE.md) §0。本节只给硬边界。
 
 已明确的**技术选型边界**：
 
@@ -467,15 +417,16 @@ flowchart TB
 
 | 版本 | 日期 | 变更 | 作者 |
 | --- | --- | --- | --- |
-| v0.1.0-draft | 2026-10-22 | 由 `archive/PRD-1.0-2026-10-21.md` 重排章节，补 NFR 编号表与上线问题表 | — |
+| v0.1.0-draft | 2026-10-22 | 由 PRD 1.0 重排章节，补 NFR 编号表与上线问题表 | — |
 | v0.2.0-draft | 2026-10-22 | 拆分 ROADMAP/ARCHITECTURE/ADR；新增头部元数据与变更记录；补 §3.2/§3.3 宿主化与动态 UI 安全；补 §4.5 幂等；NFR 正式编号 | — |
-| v0.3.0-draft | 2026-10-22 | **校正 NSH 定义**：NSH = [Native Shell](https://nsh.dev/)，重写 §3（原生控件绘制、TSX 模块、七端含 GPUI、下限系统版本）；§3.4 改为直接映射 NSH 的签名/沙箱/能力机制；明确不采用 Tauri/Electron/RN；§11 技术栈图重画 | — |
+| v0.3.0-draft | 2026-10-22 | **校正 NSH 定义**：NSH = [Native Shell](https://nsh.dev/)；重写 §3（原生控件绘制、TSX 模块、七端含 GPUI、下限系统版本）；§3.4 改为直接映射 NSH 的签名/沙箱/能力机制；明确不采用 Tauri/Electron/RN；§11 技术栈图重画 | — |
 | v0.4.0-draft | 2026-10-22 | **校正仓库重心**：`apps/cli` = Rust Agent 运行时本体（唯一业务逻辑），其余为展示壳与中转；`agentd` 术语改为 `pally` CLI；§4 加「纯终端可独立跑完任务」验收基线；§11 重画为三层（CLI / 展示 / 中转） | — |
 | v0.5.0-draft | 2026-10-22 | **补逐端技术选型**：新增 `SPEC-TECH-STACK.md`；§4.2 补 `rpi-*` crate 映射表；§4.3 改为「rpi 作底座、状态机与权限自研」，`rig-core` 退出候选；§11 技术栈图按端标注宿主语言 | — |
-| v0.6.0-draft | 2026-10-22 | 图示统一为 Mermaid：§3.1 NSH 分层、§4.4 任务状态机（`stateDiagram-v2`，含 `interrupted` 恢复分支）、§5.3 电影票共享（`sequenceDiagram`）、§7.2 主动流水线（含禁止直连标注）、§11 技术栈三层图；内容语义不变 | — |
+| v0.6.0-draft | 2026-10-22 | 图示统一为 Mermaid：§3.1、§4.4、§5.3、§7.2、§11；内容语义不变 | — |
 | v0.7.0-draft | 2026-10-22 | **术语收敛：不设 BYOS**——自托管部署并入 BYOM（ADR-0001 v0.2.0-draft，更名 `ADR-0001-byom-byok.md`）；§0-1 与 §2.1 相应改写 | — |
 | v0.8.0-draft | 2026-10-22 | CHANGELOG 暂停维护（正式版起记录）：下游文档列表移除 `CHANGELOG.md`，§12 改指各文档「变更记录」与 git 历史 | — |
 | v0.9.0-draft | 2026-10-22 | 删除 `docs/archive/`（PRD 1.0 原始存档，内容已全部并入本文，溯源走 git 历史）；头部「上游依据」与版本说明相应改写 | — |
+| v0.10.0-draft | 2026-10-22 | **全文精简去重**：§3.1 分层图改表格并指向 `ARCHITECTURE.md`；§4.2 删 `rpi` crate 表（并入 `SPEC-TECH-STACK.md` §1）；§9 里程碑摘要表删除（ROADMAP 为唯一权威）；§11 技术栈图删除（并入 `ARCHITECTURE.md` §0），只留硬边界；§4.4 状态机补「排队超时」与 `waiting_approval → interrupted` 边，§5.3 时序图与 `ARCHITECTURE.md` 合并为一份 | — |
 
 ### 编号体系说明
 

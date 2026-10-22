@@ -3,10 +3,10 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | ADR-0006 |
-| 版本 | v0.2.0-draft |
+| 版本 | v0.3.0-draft |
 | 状态 | 草案（已采纳，待 P0 复核） |
 | 日期 | 2026-10-22 |
-| 关联 | `RPD.md` §0-2、§4.2、§4.3；ADR-0002；`SPEC-TECH-STACK.md` §1；`ARCHITECTURE.md` §3 |
+| 关联 | `RPD.md` v0.10.0-draft §0-2、§4.2、§4.3；ADR-0002；`SPEC-TECH-STACK.md` v0.2.0-draft §1；`ARCHITECTURE.md` v0.12.0-draft §3 |
 
 ## 背景
 
@@ -33,7 +33,7 @@
 | `rpi-tools` | `read`/`write`/`edit`/`bash`/`grep`/`find`/`ls` + `ExecutionEnv` 接缝 | 内建工具不必自写；执行环境可替换为受控实现 |
 | `rpi-harness` | Session 树、JSONL per-frame 持久化、compaction、崩溃恢复 | 崩溃后从最后提交帧恢复，**不重放整轮** |
 | `rpi-telemetry` | span/event 契约（默认 no-op） | 埋点可选 |
-| `rpi-tui` | 终端 UI 原语 | CLI 的交互界面 |
+| `rpi-tui` | 终端 UI 原语 | **不采用**：CLI 只有子命令用法，无 TUI |
 
 ### 必须自研的部分
 
@@ -72,7 +72,7 @@
 ## 后果
 
 - **正面**：崩溃恢复与 loop 不变量不用自己担保；离线 `faux` provider 让整条链路可在无 API Key 下验证；`ExecutionEnv` 给了受控执行的插入点。
-- **负面**：绑定 `rpi` 的版本节奏（九个 crate 单一版本，只能整体升级）；`rpi-tui` 的形态不完全等于我们要的客户端交互（UI 侧由 NSH 承担，TUI 只服务终端）。
+- **负面**：绑定 `rpi` 的版本节奏（九个 crate 单一版本，只能整体升级）。
 - **缓解**：Adapter 层隔离；`Cargo.lock` 提交入库；升级前跑 `pally` 的静态检查与手工验收清单。
 - **复核点**：P0 结束时按上述四条判定标准做一次正式复核，结论回写本文。
 
@@ -82,3 +82,4 @@
 | --- | --- | --- |
 | v0.1.0-draft | 2026-10-22 | 初稿（候选为 `rig-core`） |
 | v0.2.0-draft | 2026-10-22 | 候选从 `rig-core` 改为 `rpi`；补 crate 映射、session ≠ Task 的区分、四条判定标准与备选方案 |
+| v0.3.0-draft | 2026-10-22 | CLI 移除 TUI（人工指示）：`rpi-tui` 在 crate 表中改标「不采用」，删除「TUI 只服务终端」的表述 |

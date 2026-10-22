@@ -3,11 +3,11 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-SPEC-TECH |
-| 版本 | v0.1.0-draft |
+| 版本 | v0.3.0-draft |
 | 状态 | 草案（选型已定，版本待锁） |
 | 首次成文 | 2026-10-22 |
 | 最近更新 | 2026-10-22 |
-| 上游依据 | `RPD.md` §11、`ARCHITECTURE.md` §1–§3、ADR-0002、ADR-0003、ADR-0006 |
+| 上游依据 | `RPD.md` v0.10.0-draft §11、`ARCHITECTURE.md` v0.12.0-draft §1–§3、ADR-0002、ADR-0003、ADR-0006 |
 | 下游文档 | `ROADMAP.md`（P0.0 技术栈锁定） |
 
 > 本文回答一个问题：**每一端到底用什么技术写的。**
@@ -39,16 +39,22 @@
 `rpi` 是一个 **library-first 的 Rust agent runtime**（[pi-rust](https://github.com/bigfish1913/pi-rust)），
 九个 crate 单一版本发布，依赖方向单向：`rpi-telemetry → rpi-ai → rpi-agent → rpi-tools → rpi-harness`。
 
-| crate | 我们用它做什么 | 对应我们的组件 |
+上游九个 crate 与本项目的关系：
+
+| crate | 我们用它做什么 | 状态 |
 | --- | --- | --- |
-| `rpi-agent` | Agent Loop：`AgentTool` trait、事件、hooks、队列、取消 | Agent Loop |
-| `rpi-ai` | Provider 抽象：`StreamFn`、消息/流式/tool-schema 类型；Anthropic + OpenAI 兼容 + `faux` | Model Gateway 的 `ModelProvider` |
-| `rpi-tools` | 内建 `read`/`write`/`edit`/`bash`/`grep`/`find`/`ls` + `ExecutionEnv` 接缝 | Tool Registry 的内建工具 |
-| `rpi-harness` | Session tree、JSONL 持久化、compaction、崩溃恢复、run loop | 会话层 + 启动恢复 |
-| `rpi-telemetry` | span / event 契约（默认 no-op，可选接入） | Audit Log / Event Store 的埋点 |
-| `rpi-tui` | 终端 UI 原语：组件、布局、编辑器、transcript | CLI 的交互界面 |
-| `rpi-plugin-sdk` | `#[repr(C)]` 插件 ABI，跨编译器版本稳定 | 暂不用（预留外部工具扩展） |
-| `rpi-extensions` | 宿主侧插件加载器 + 异步跨 ABI 桥 | 暂不用 |
+| `rpi-agent` | Agent Loop：`AgentTool` trait、事件、hooks、队列、取消 | **直接依赖** |
+| `rpi-ai` | Provider 抽象：`StreamFn`、消息/流式/tool-schema 类型；Anthropic + OpenAI 兼容 + `faux` | **直接依赖** |
+| `rpi-tools` | 内建 `read`/`write`/`edit`/`bash`/`grep`/`find`/`ls` + `ExecutionEnv` 接缝 | **直接依赖** |
+| `rpi-harness` | Session tree、JSONL 持久化、compaction、崩溃恢复、run loop | **直接依赖** |
+| `rpi-telemetry` | span / event 契约（默认 no-op，可选接入） | 传递依赖（经 `rpi-ai`） |
+| `rpi-plugin-sdk` | `#[repr(C)]` 插件 ABI，跨编译器版本稳定 | 传递依赖（经 `rpi-tools`） |
+| `rpi-tui` | 终端 UI 原语：组件、布局、编辑器、transcript | 不采用（CLI 只有子命令用法，无 TUI） |
+| `rpi-cli` | 上游 CLI 脚手架 | 不采用（我们自建 `pally` 子命令） |
+| `rpi-extensions` | 宿主侧插件加载器 + 异步跨 ABI 桥 | 不采用 |
+
+> 当前锁定版本 `0.7.1`（见 `apps/cli/Cargo.lock`）。`rpi-*` 的 API 只允许出现在 `src/loop/`，
+> 见 `ARCHITECTURE.md` §1.1 与 ADR-0006。
 
 ### 1.2 为什么用 rpi 而不是从零写
 
@@ -79,7 +85,7 @@
 | --- | --- |
 | 异步运行时 | `tokio`（`rt-multi-thread`、`macros`、`sync`、`time`） |
 | HTTP / WS 服务 | `axum` + `tower`（本地 IPC 用 HTTP over UDS / loopback） |
-| 存储 | `rusqlite`（bundled）或 `sqlx`（若需 async/编译期校验）；迁移用手写 SQL + `schema_version` |
+| 存储 | `rusqlite`（bundled）；迁移用手写 SQL + `schema_version` |
 | 序列化 | `serde` + `serde_json` + `schemars`（版本化 JSON Schema） |
 | 可观测 | `tracing` + `tracing-subscriber`（结构化日志，脱敏层在前） |
 | 密钥 | `keyring`（OS Keychain / Credential Manager / libsecret） |
@@ -87,13 +93,13 @@
 | 错误 | `thiserror`（库内）+ `anyhow`（二进制边界） |
 | CLI 解析 | `clap`（derive） |
 | 哈希 | `sha2`（参数规范化哈希） |
+| 配置 | `toml`（`config.toml` 持久化模型选择等）+ `uuid` + `chrono` |
 
 ### 1.5 交互形态
 
-一个二进制，两种用法，共享同一套 runtime 代码：
+一个二进制，全部是**子命令式用法**（无交互式终端 UI），共享同一套 runtime 代码：
 
 ```
-pally                     # 进入 TUI（rpi-tui）
 pally run "..."           # 一次性任务
 pally task list|show      # 任务查询
 pally approval list|grant|deny
@@ -103,6 +109,7 @@ pally serve               # 启动本地 IPC 服务（供 NSH 壳连接）
 ```
 
 > `serve` 与子命令**不得复制逻辑**：都调同一组 `runtime::*` 函数。
+> 完整子命令清单见 `apps/cli/README.md`。
 
 ---
 
@@ -122,9 +129,10 @@ pally serve               # 启动本地 IPC 服务（供 NSH 壳连接）
 - **桌面宿主是 Rust，不是 Swift/C#/Vala**。NSH 的桌面 SDK 就是 Rust crate，直接用 `cargo` 构建。
 - 三个桌面后端**各自在本机构建**：Mac 上出 Mac 包、Windows 上出 Windows 包、Linux 上出 Linux 包（无交叉编译路径）。
 - 桌面 `AppView` 的默认能力集与限额由我们授予；它加载 bundle 从应用自身资源，不走签名下载。
+- 首方模块在**构建期**由 `build.rs` 调 `nsh build --release` 编译进二进制（`include_str!`），不运行时下载。
 
-**还需要的宿主侧 Rust 依赖**：托盘与通知（`tauri-plugin` 不引入；用 `notify-rust` / 平台原生 crate）、
-单实例（`single-instance` 或自实现文件锁）、应用更新（阶段后置）。
+**还需要的宿主侧 Rust 依赖**：托盘与通知（不引入 `tauri-plugin`；用 `notify-rust` / 平台原生 crate）、
+单实例（文件锁自实现）、应用更新（阶段后置）。
 
 ---
 
@@ -137,7 +145,7 @@ pally serve               # 启动本地 IPC 服务（供 NSH 壳连接）
 | 宿主语言 | **Swift** |
 | SDK | `NativeShell.xcframework`（静态，或 `--dynamic` 动态） |
 | 视图 | `NshAppView`（一个 `UIView`，可嵌任意层级） |
-| 构建 | Xcode + iOS Simulator runtime；`xcodebuild` |
+| 构建 | Xcode + iOS Simulator runtime；`xcodebuild`（工程由 `xcodegen` 从 `project.yml` 生成） |
 | 系统下限 | iOS 15.0+（XCFramework 三个 arm64 slice：设备 / 模拟器 / Mac Catalyst） |
 | 产物 | `.app`（模拟器）、签名 `.ipa`（设备 / TestFlight / App Store） |
 | Debug/Release | `NativeShellDev.xcframework`（Debug，可连 `nsh dev`）/ `NativeShell.xcframework`（Release） |
@@ -242,8 +250,8 @@ Platform.select({ ios: "a", android: "b", desktop: "c" })
 
 | 工具 | 用途 | 锁定方式 |
 | --- | --- | --- |
-| `nsh` CLI | 构建/运行/打包/签名 TSX 与 Rust app；`libexec/embed/ios/` 自带 `NativeShell*.xcframework`（iOS 壳的 SDK 来源） | 锁 `nsh` 版本（当前 `0.1.1`）；`NSH_VERSION` 固定 |
-| Rust toolchain | CLI 与桌面壳 | `rust-toolchain.toml` |
+| `nsh` CLI | 构建/运行/打包/签名 TSX 与 Rust app；`libexec/embed/ios/` 自带 `NativeShell*.xcframework`（iOS 壳的 SDK 来源） | 锁 `nsh` 版本（当前 `0.1.1`）；`NSH_VERSION` 固定在 `apps/mobile/scripts/sync.sh` |
+| Rust toolchain | CLI 与桌面壳 | `rust-toolchain.toml`（`stable` + `rustfmt` + `clippy`） |
 | Cargo 依赖 | `rpi-*`、`tokio`、`axum` 等 | `Cargo.lock` 提交入库 |
 | Node / 包管理 | `shared/ui`、`apps/server`、`apps/design` | pnpm + lockfile |
 | `xcodegen` | iOS 壳的 Xcode 工程生成 | `apps/mobile/project.yml` 入库；`.xcodeproj` 生成不入库 |
@@ -261,3 +269,5 @@ Platform.select({ ios: "a", android: "b", desktop: "c" })
 | 版本 | 日期 | 变更 | 作者 |
 | --- | --- | --- | --- |
 | v0.1.0-draft | 2026-10-22 | 初稿：按 CLI / 桌面 / 移动 / Web / 共享 UI / 中转 / 原型 分节，补 `rpi-*` crate 映射与自研边界、工具链锁定 | — |
+| v0.2.0-draft | 2026-10-22 | **校正 `rpi` crate 清单**：上游实为九个 crate，补上此前遗漏的 `rpi-cli`；区分「直接依赖 / 传递依赖 / 预留 / 不采用」，并标出 `rpi-tui` 尚未采用（原表误标为 CLI 交互界面）；补当前锁定版本 `0.7.1`；§1.4 补 `toml`/`uuid`/`chrono`；§2 补 `build.rs` 构建期内嵌；§8 补 `NSH_VERSION` 锁定位置与 `rust-toolchain.toml` 实际内容 | — |
+| v0.3.0-draft | 2026-10-22 | **CLI 移除 TUI（人工指示）**：`rpi-tui` 从「预留」改为「不采用」；§1.5 改为「全部子命令式用法」，删裸 `pally` 进 TUI 的示例 | — |

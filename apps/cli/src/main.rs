@@ -1,9 +1,8 @@
 //! `pally` —— CLI 入口。
 //!
-//! 一个二进制，两种用法，共享同一套 runtime 代码（`SPEC-TECH-STACK.md` §1.5）：
+//! 一个二进制，全部是子命令，共享同一套 runtime 代码（`SPEC-TECH-STACK.md` §1.5）：
 //!
 //! ```text
-//! pally                       # 进入 TUI
 //! pally run "..."             # 一次性任务
 //! pally task list|show|resume|abandon
 //! pally approval list|grant|deny
@@ -12,6 +11,7 @@
 //! pally tool <name> <json>
 //! pally secret set|check|clear
 //! pally device register|list|revoke   # 设备注册与连接票据（P0.12）
+//! pally model scan|use|show           # 模型与 BYOK 配置导入（P0.13）
 //! pally serve                 # 启动本地 IPC（供 NSH 壳连接）
 //! pally contract              # 打印 Typed Client API 契约（TS 侧生成用）
 //! ```
@@ -109,7 +109,7 @@ enum Cmd {
         #[command(subcommand)]
         cmd: DeviceCmd,
     },
-    /// 模型与 模型配置导入（P0.13：pi / OpenCode / Codex）
+    /// 模型选择与配置导入（P0.13：pi / OpenCode / Codex）
     Model {
         #[command(subcommand)]
         cmd: ModelCmd,
@@ -122,8 +122,6 @@ enum Cmd {
     },
     /// 打印 Typed Client API 契约（TS 侧类型来源）
     Contract,
-    /// 进入 TUI（无参数时的默认行为）
-    Tui,
 }
 
 #[derive(Subcommand)]
@@ -226,8 +224,12 @@ async fn dispatch(cli: Cli) -> Result<()> {
     let offline = cli.offline;
 
     match cli.cmd {
-        None | Some(Cmd::Tui) => tui(cfg, offline).await,
-
+        // 无子命令：打印帮助（CLI 只有子命令式用法，不做交互式终端 UI）
+        None => {
+            use clap::CommandFactory;
+            Cli::command().print_help()?;
+            Ok(())
+        }
         Some(Cmd::Run { prompt, .. }) => {
             let rt = Runtime::open(cfg)?;
             let task = rt.create_task(&prompt, None)?;
@@ -649,123 +651,6 @@ async fn dispatch(cli: Cli) -> Result<()> {
             Ok(())
         }
     }
-}
-
-/// TUI 入口：P0 阶段用干净的终端交互，不引第三方 TUI 依赖。
-///
-/// 交互协议：一行输入 = 一个任务；`/approve <id>`、`/deny <id>`、`/tasks`、`/audit`、`/quit`。
-async fn tui(cfg: Config, offline: bool) -> Result<()> {
-    let rt = Runtime::open(cfg)?;
-    println!(
-        "pally {} —— 终端交互（输入任务描述，/help 看命令）",
-        env!("CARGO_PKG_VERSION")
-    );
-    if offline {
-        println!("（离线模式：使用 faux provider，不会调用模型 API）");
-    }
-    let mut line = String::new();
-    loop {
-        print!("pally> ");
-        use std::io::Write;
-        std::io::stdout().flush()?;
-        line.clear();
-        if std::io::stdin().read_line(&mut line)? == 0 {
-            break;
-        }
-        let input = line.trim();
-        if input.is_empty() {
-            continue;
-        }
-        match input {
-            "/quit" | "/q" | "exit" => break,
-            "/help" => {
-                println!(
-                    "/tasks            列出任务\n/audit <id>       审计回溯\n/approval <id>    查看审批\n/approve <id>     批准\n/deny <id>        拒绝\n/resume <id>      恢复 interrupted\n/quit            退出\n其余输入当作任务描述"
-                );
-                continue;
-            }
-            "/tasks" => {
-                for t in rt.store.list_tasks()? {
-                    println!(
-                        "{}  {:<16} {}",
-                        short(&t.id),
-                        t.state.as_str(),
-                        truncate(&t.title, 50)
-                    );
-                }
-                continue;
-            }
-            _ => {}
-        }
-        if let Some(rest) = input.strip_prefix("/approve ") {
-            let id = resolve_id_approval(&rt, rest.trim())?;
-            let ap = rt
-                .approvals
-                .get(&id)?
-                .ok_or_else(|| error::Error::approval("不存在"))?;
-            rt.approvals
-                .approve_with_hash(&ap.id, &ap.params_hash, now_ms())?;
-            println!("已批准 {}", short(&ap.id));
-            continue;
-        }
-        if let Some(rest) = input.strip_prefix("/deny ") {
-            let id = resolve_id_approval(&rt, rest.trim())?;
-            rt.approvals.deny(&id, Some("用户在终端拒绝"), now_ms())?;
-            println!("已拒绝 {}", short(&id));
-            continue;
-        }
-        if let Some(rest) = input.strip_prefix("/audit") {
-            let rest = rest.trim();
-            let id = if rest.is_empty() {
-                rt.store.list_tasks()?.into_iter().next().map(|t| t.id)
-            } else {
-                Some(resolve_id(&rt, rest)?)
-            };
-            if let Some(id) = id {
-                for e in rt.store.events(&id, None)? {
-                    println!(
-                        "  {:<4} {:<13} {}",
-                        e.seq,
-                        fmt_time(e.created_at),
-                        truncate(&e.kind.to_string(), 80)
-                    );
-                }
-            }
-            continue;
-        }
-        if let Some(rest) = input.strip_prefix("/resume ") {
-            let id = resolve_id(&rt, rest.trim())?;
-            let t = rt.resume(&id)?;
-            println!("{} → {}", short(&t.id), t.state);
-            continue;
-        }
-
-        // 普通输入 = 任务
-        let task = rt.create_task(input, None)?;
-        println!("任务 {} 已创建，开始执行…", short(&task.id));
-        let observer = Arc::new(|ev: engine::LoopEvent| match ev {
-            engine::LoopEvent::Delta { text } => print!("{text}"),
-            engine::LoopEvent::ToolStarted { tool, .. } => println!("\n[工具] {tool} …"),
-            engine::LoopEvent::ToolFinished { tool, ok, .. } => {
-                println!("[工具] {tool} → {}", if ok { "ok" } else { "error" })
-            }
-            engine::LoopEvent::Failed { error } => eprintln!("\n[失败] {error}"),
-            engine::LoopEvent::Finished { .. } => println!(),
-            _ => {}
-        });
-        let done = rt.run_task(&task.id, offline, observer).await?;
-        println!("→ {}\n", done.state.as_str());
-        for a in rt.approvals.pending(&done.id)? {
-            println!(
-                "需要你确认：{} {} {}（审批 {}）",
-                a.risk.as_str(),
-                a.action,
-                a.resource,
-                short(&a.id)
-            );
-        }
-    }
-    Ok(())
 }
 
 // ---------- 小工具 ----------

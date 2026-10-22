@@ -3,15 +3,18 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-ARCH |
-| 文档版本 | v0.11.0-draft |
+| 文档版本 | v0.12.0-draft |
 | 状态 | 草案（评审中） |
 | 首次成文 | 2026-10-22 |
 | 最近更新 | 2026-10-22 |
-| 上游依据 | `RPD.md` v0.7.0-draft §3、§4、§6、§7、§11 |
+| 上游依据 | `RPD.md` v0.10.0-draft §3、§4、§6、§7、§11 |
 | 下游文档 | `docs/adr/`（架构决策）、`ROADMAP.md`（交付顺序） |
 
 > 本文描述**结构**（有哪些部件、边界在哪、谁调谁）；行为约束与验收标准见 `RPD.md`；
 > 为什么这样取舍见 `docs/adr/`。三者冲突时，以 `RPD.md` 的需求为准，架构需改。
+>
+> **本文职责**：只写结构。状态机定义在 `RPD.md` §4.4，跨 Bot 时序在 `RPD.md` §5.3，
+> 本文只引用不复制。
 
 ---
 
@@ -88,18 +91,19 @@ flowchart TB
 ```
 Pally/
 ├── apps/
-│   ├── cli/        # ★ 后端本体：Rust Agent Runtime（`pally` CLI）
-│   ├── desktop/    # NSH 宿主壳（AppKit / Win32+Direct2D / GTK4）  [已建：macOS 最小壳，P0.10]
-│   ├── mobile/     # NSH 宿主壳（iOS / Android）                    [已建：iOS 最小壳，P0.10]
-│   ├── web/        # NSH 宿主壳（HTML）                             [待建]
-│   ├── server/     # 仅中转：控制面 + Relay                          [待建]
+│   ├── cli/        # ★ 后端本体：Rust Agent Runtime（`pally` CLI）      [P0.1–P0.13 已实现]
+│   ├── desktop/    # NSH 宿主壳（AppKit / Win32+Direct2D / GTK4）        [P0.10 macOS 最小壳]
+│   ├── mobile/     # NSH 宿主壳（iOS / Android）                          [P0.10 iOS 最小壳]
+│   ├── web/        # NSH 宿主壳（HTML）                                   [待建]
+│   ├── server/     # 仅中转：控制面 + Relay                               [P0.12 契约同形骨架]
 │   └── design/     # React 原型沙箱（非 NSH，非交付）
 ├── shared/
-│   └── ui/         # NSH TSX 模块（nsh + nsh/*；禁 react/react-dom）[进行中：P0.9，视觉待人工]
+│   └── ui/         # NSH TSX 模块（nsh + nsh/*；禁 react/react-dom）    [P0.9 已移植，视觉已人工过关]
 └── docs/
     ├── RPD.md          # 需求（唯一权威）
     ├── ROADMAP.md      # 路线图与退出标准
     ├── ARCHITECTURE.md # 本文：结构
+    ├── SPEC-TECH-STACK.md # 逐端技术选型
     ├── CHANGELOG.md    # 暂停维护（正式版起记录）
     └── adr/            # 架构决策记录
 ```
@@ -110,24 +114,29 @@ Pally/
 apps/cli/
 ├── src/
 │   ├── main.rs         # 入口：子命令解析 + `serve` 启动
+│   ├── lib.rs          # 库入口（模块公开面）
+│   ├── config.rs       # 配置读写（含模型选择持久化）
+│   ├── error.rs        # 统一错误类型
+│   ├── logging.rs      # tracing 脱敏 writer
 │   ├── runtime/        # 任务状态机、Task Scheduler（Agent Loop 由 rpi-agent 提供）
-│   ├── loop/           # rpi-agent / rpi-ai / rpi-tools 的 Adapter 层（隔离上游）
+│   ├── loop/           # rpi-agent / rpi-ai / rpi-tools 的 Adapter 层（隔离上游；模块名 `engine`）
 │   ├── policy/         # Policy Engine（R0–R3）、Grant 求值
 │   ├── approval/       # Approval Service、参数哈希、幂等键
-│   ├── model/          # Model Gateway（rpi-ai StreamFn 适配）
+│   ├── model/          # Model Gateway（rpi-ai StreamFn 适配）+ import（模型配置一键导入）
 │   ├── tools/          # Tool Registry、ExecutionEnv 受控包装、内建工具
 │   ├── session/        # rpi-harness 接入：session 树、JSONL、崩溃恢复
-│   ├── connectors/     # Connector Host（最小权限、路径/Schema 校验）
+│   ├── connectors/     # Connector Host（最小权限、路径/Schema 校验）[P1 范围，暂空]
+│   ├── device/         # 设备注册与短期连接票据（最小控制面，本地承载）
 │   ├── store/          # SQLite：Task / Event / Audit 表 + schema 迁移
 │   ├── secret/         # OS Keychain 封装、轮换
-│   ├── api/            # Runtime API（IPC/HTTP）+ Typed 契约导出
-│   └── federation/     # 跨 Bot 信封与验签（P2）
-├── Cargo.toml          # rpi-agent / rpi-ai / rpi-tools / rpi-harness / rpi-tui
+│   └── api/            # Runtime API（IPC/HTTP）+ Typed 契约导出
+├── Cargo.toml          # 直接依赖 rpi-agent / rpi-ai / rpi-tools / rpi-harness
 └── Cargo.lock          # 提交入库（rpi-* 与全部依赖锁定）
 ```
 
 - **`loop/` 是隔离层**：`rpi-*` 的 API 只允许在这里出现，其他模块不得直接 `use rpi_*`。
-  这是 ADR-0006 判定标准 1（可整体移除）的实现手段。
+  这是 ADR-0006 判定标准 1（可整体移除）的实现手段。目录名 `loop` 是 Rust 关键字，
+  故模块名取 `engine`。
 - **`session/` 与 `store/` 不同**：session 是对话与执行的连续记录（崩溃恢复单位），
   Task/Event/Audit 是业务状态与审计（授权判定依据）。两者不可合并。
 - **CLI 可以完全独立运行**：无 UI、无网络、无 Relay 也能跑任务（终端直用）。
@@ -146,18 +155,9 @@ apps/cli/
 ## 2. 客户端层（Native Shell）
 
 > NSH = [nsh.dev](https://nsh.dev/) 的 **Native Shell**：TSX 模块 + Rust runtime，用各平台原生控件绘制。
-> 本文不重复它的文档，只记「我们怎么用它」。
+> 分层职责见 `RPD.md` §3.1；本文不重复它的文档，只记「我们怎么用它」。
 
-### 2.1 运行时分层
-
-| 层 | 内容 | 归属 |
-| --- | --- | --- |
-| TSX 模块 | 页面、组件、signals、Tailwind 类（NSH 原生解） | 我方（首方模块） |
-| NSH Rust Runtime | Taffy 布局、渲染、reactive graph、每 view 一个 QuickJS VM | 上游 |
-| 原生 View | `UIView` / `android.view.View` / `NSView` / `Direct2D` / `GtkWidget` / GPUI / HTML | 系统 |
-| 宿主壳 | 启动、AppView/NshAppView/NshView 嵌入、能力授权、进程管理 | 我方 |
-
-### 2.2 宿主嵌入方式
+### 2.1 宿主嵌入方式
 
 | 平台 | 嵌入入口 | 说明 |
 | --- | --- | --- |
@@ -170,7 +170,7 @@ apps/cli/
 - 首方模块随包内置（不签名下载），扩展模块走签名下发。
 - 宿主启动时调用 `grantCapabilities` 授予最小能力集，按屏回收。
 
-### 2.3 能力与边界
+### 2.2 能力与边界
 
 | 类型 | NSH 提供 | 宿主自己实现 |
 | --- | --- | --- |
@@ -186,7 +186,7 @@ apps/cli/
 > 这张表是**关键分工线**：NSH 只负责「画」与沙箱内的受限能力，
 > 通知/推送/后台/安全存储/生物识别必须由宿主壳做，否则 R3 审批会失去可信路径。
 
-### 2.4 动态模块（签名下发）
+### 2.3 动态模块（签名下发）
 
 - 格式：`.nshpkg`，Ed25519 签名，release key 由 offline root 签证。
 - 校验：设备端验签 + 吊销检查 + 回滚保护（版本单调）。
@@ -195,13 +195,14 @@ apps/cli/
 
 **硬约束**：`approval.*` / `grant.*` / `device.*` 这三个高危接口**不可授予**任何可下发模块。
 
-### 2.5 Typed Client API
+### 2.4 Typed Client API
 
 - 单一契约来源，类型由 Rust 侧生成（对应 `shared/ui/` 的 TS 声明）。
-- 契约变更**必须**升版本，并在 git 提交与相关文档「变更记录」中留痕。
-- 契约 v1 在 P0.9 冻结。
+- 契约版本 `v1`（`CONTRACT_VERSION`）**只增不改**：加法变更在同版本内追加端点；
+  **不兼容变更必须升主版本**。任何变更都要同步两端类型，并在本文与相关文档「变更记录」留痕。
+- P0.9 冻结 v1 基线；P0.13 的模型导入为加法端点，仍属 v1。
 
-### 2.5.1 宿主桥（PallyBridge，v1）
+### 2.4.1 宿主桥（PallyBridge，v1）
 
 模块与 CLI 之间**唯一通道**（模块无 loopback 网络，数据由宿主代取）：
 
@@ -213,7 +214,7 @@ apps/cli/
 硬约束：`approval.*`/`secret.*`/`model.import.apply` 的**决定与密钥**
 只在宿主原生路径与 CLI 之间流动；桥只转发数据与意图（P0.11/P0.13）。
 
-### 2.6 Platform Host Adapter
+### 2.5 Platform Host Adapter
 
 每个平台一个实现，暴露同一组能力接口：
 
@@ -251,85 +252,21 @@ biometrics     · keychain       · deepLink    · updater
 | Audit Log | 动作与授权的可回溯记录 | 自研 | 不落密钥与正文 |
 | Secret Store | OS Keychain 封装、轮换 | 自研（`keyring`） | 不缓存明文到磁盘 |
 
-### 3.2 调用关系（关键路径）
+### 3.2 关键调用路径
 
-```mermaid
-sequenceDiagram
-    autonumber
-    participant S as 发送方 pally CLI
-    participant U as 用户
-    participant C as 控制面（票据 / 撤销广播）
-    participant R as 接收方 pally CLI
+跨 Bot 共享的端到端时序（本地检测 → 策略判定 → 许可 → E2E 投递 → 双边回执）见
+[`RPD.md` §5.3](RPD.md)。本节只记**调用约束**：
 
-    S->>S: 本地检测 / 解析（原文不出本机）
-    S->>S: Policy Check（R2/R3）
-
-    alt 无持续授权
-        S-->>U: 预览卡（接收方 + 字段白名单）
-        U->>S: 用户确认
-        S->>C: 申请一次性短时许可
-        C-->>S: 许可（scope + expires_at）
-    else 已有持续规则
-        S->>S: 在 scope / expires_at 内放行
-    end
-
-    S->>R: E2E 加密信封（message_id · sender · recipient · created_at · expires_at · schema_version · nonce）
-    R->>R: 验身份 / 签名 / 范围 / 防重放
-    R->>R: 字段白名单校验 + 大小校验
-    R->>R: 写本地（再查接收方权限）
-    R-->>S: 双边回执 + 审计
-
-    opt 撤销
-        U->>S: 撤销规则
-        S->>C: 废除许可
-        C-->>R: 广播撤销（本地规则失效双保险）
-    end
-```
-
-
-**不允许的路径**：
-
-- Model Gateway 直接调 Tool Registry（必须经过 Policy）。
-- 外部事件（主动流水线）直接调 Tool Registry（必须先 Policy Check）。
-- UI 直接改 Task 状态（必须走 Runtime API 与状态机）。
+- Model Gateway 不得直接调 Tool Registry（必须经过 Policy）。
+- 外部事件（主动流水线）不得直接调 Tool Registry（必须先 Policy Check）。
+- UI 不得直接改 Task 状态（必须走 Runtime API 与状态机）。
+- Model Gateway 与 Policy Engine 是**平行的两条外发路径**：模型只产出意图与参数，
+  风险判定由 Policy Engine 独立完成。
 
 ### 3.3 任务状态机
 
-```mermaid
-stateDiagram-v2
-    [*] --> queued
-    queued --> running
-    queued --> timed_out: 排队超时
-    queued --> cancelled
-
-    running --> waiting_approval: 命中 R2/R3 闸门
-    running --> succeeded
-    running --> failed
-    running --> cancelled
-
-    waiting_approval --> running: 批准
-    waiting_approval --> rejected: 拒绝 / 过期 / 哈希不匹配
-    waiting_approval --> cancelled
-    waiting_approval --> interrupted: 崩溃 / 断电
-
-    running --> interrupted: 崩溃 / 断电
-    interrupted --> running: 人工或策略决定继续
-    interrupted --> cancelled: 放弃
-
-    succeeded --> [*]
-    failed --> [*]
-    rejected --> [*]
-    cancelled --> [*]
-    timed_out --> [*]
-
-    note right of waiting_approval
-        不可跳过、不可超时自动通过
-    end note
-    note right of interrupted
-        重启恢复态，不是终态
-        不自动重放副作用
-    end note
-```
+状态与转移的**规范定义在 `RPD.md` §4.4**（含 `waiting_approval` 闸门与 `interrupted` 恢复分支），
+本文不复制该图。实现侧的三条不变量：
 
 - 非法转移一律拒绝并记审计（NFR-REL-2）。
 - `waiting_approval` 不可被跳过或超时自动通过。
@@ -370,16 +307,18 @@ stateDiagram-v2
 | `connector.*` | 连接器配置 | 中 |
 | `device.*` | 设备与密钥 | **高** |
 | `secret.*` | 密钥状态/设置/清除（原生专用，永不回明文） | **高** |
+| `model.import.*` | 扫描/导入本机模型配置（原生专用，不回传密钥） | **高** |
 | `audit.*` | 审计查询 | 低（只读） |
 
 ### 4.2 契约约束
 
 - 所有写操作必须带 `schema_version` 与幂等键。
 - 审批类接口返回的内容必须包含 `normalized_parameters_hash`，客户端不得自行计算或改写。
-- **原生专用接口**（P0.11）：`approval.decide` / `secret.set` / `secret.clear`
+- **原生专用接口**（P0.11/P0.13）：`approval.decide` / `secret.set` / `secret.clear` /
+  `device.register|list|revoke` / `model.import.apply`
   只接受带 `x-pally-native: 1` 头的请求。TSX 模块的可达性由宿主
   `grantCapabilities` 保证（无 loopback 网络），这道头是纵深防御。
-- 任何契约变更：升版本 → 同步两端类型 → 在相关文档「变更记录」留痕。
+- 任何契约变更：升版本或加法追加 → 同步两端类型 → 在相关文档「变更记录」留痕。
 
 ---
 
@@ -395,7 +334,7 @@ stateDiagram-v2
 | 连接票据 | 短期票据，用于建立数据面连接 | 长期凭证 |
 
 > **P0 形态（P0.12）**：控制面的最小子集——设备注册 + 短期连接票据——由
-> `apps/cli` **本地承载**（`device/` 模块 + `pally device …` + `/v1/auth/ticket`），
+> `apps/cli` **本地承载**（`device/` 模块 + `pally device …` + `POST /v1/auth/ticket`），
 > `apps/server` 只放契约同形的骨架（P1.1 迁 D1）。本地路径不经过 server：
 > Relay / server 完全不可用时 CLI 本地闭环不降级（P0.12 验收）。
 
@@ -416,6 +355,8 @@ stateDiagram-v2
 ---
 
 ## 6. 跨 Bot 共享（Federation 结构）
+
+`RPD.md` §5.3 是跨 Bot 共享的规范时序；本节只画**组件调用关系**（谁向谁发指令）。
 
 ```mermaid
 flowchart TB
@@ -485,12 +426,13 @@ flowchart TB
 | --- | --- | --- | --- |
 | v0.1.0-draft | 2026-10-22 | 从 `RPD.md` §3/§4/§6/§11 抽出系统结构 | — |
 | v0.2.0-draft | 2026-10-22 | 补仓库结构、组件职责表、禁止路径、幂等、契约层、安全边界清单、待决结构问题 | — |
-| v0.3.0-draft | 2026-10-22 | **校正 NSH = Native Shell (nsh.dev)**；§2 重写为运行时分层/宿主嵌入/能力分工/签名下发四块；删除全部 Tauri 引用；ARCH-Q1 改为首方模块打包方式 | — |
+| v0.3.0-draft | 2026-10-22 | **校正 NSH = Native Shell (nsh.dev)**；§2 重写为宿主嵌入/能力分工/签名下发三块；删除全部 Tauri 引用；ARCH-Q1 改为首方模块打包方式 | — |
 | v0.4.0-draft | 2026-10-22 | **校正仓库重心**：`apps/cli` = Rust Agent 运行时本体（唯一业务逻辑），desktop/mobile/web 仅 NSH 展示壳，server 仅中转；术语 `agentd` → `pally` CLI；§0 全景图重画并补「业务逻辑边界」；§1 新增内部目录与四条铁律 | — |
-| v0.5.0-draft | 2026-10-22 | 补逐端技术选型（见 `SPEC-TECH-STACK.md`）；§1.1 内部目录新增 `loop/`（rpi 隔离层）与 `session/`（rpi-harness），删除 tests；§3.1 组件表新增「实现来源」列（rpi vs 自研）；ARCH-Q2 改为 rpi 升级策略 | — |
-| v0.6.0-draft | 2026-10-22 | 图示统一为 Mermaid：§0 系统全景（`flowchart` 三层 + Host Adapter）、§3.2 调用关系（含禁止路径标注）、§3.3 任务状态机（`stateDiagram-v2`）、§6 Federation 共享（`sequenceDiagram`）；内容语义不变，仅换作图语言 | — |
-| v0.7.0-draft | 2026-10-22 | CHANGELOG 暂停维护（正式版起记录）：§2.5 / §4.2 契约变更留痕改为 git 提交 + 文档「变更记录」；§1 目录注释更新 | — |
+| v0.5.0-draft | 2026-10-22 | 补逐端技术选型（见 `SPEC-TECH-STACK.md`）；§1.1 内部目录新增 `loop/`（rpi 隔离层）与 `session/`（rpi-harness）；§3.1 组件表新增「实现来源」列；ARCH-Q2 改为 rpi 升级策略 | — |
+| v0.6.0-draft | 2026-10-22 | 图示统一为 Mermaid：§0 系统全景、§3.2 调用关系、§3.3 任务状态机、§6 Federation 共享；内容语义不变，仅换作图语言 | — |
+| v0.7.0-draft | 2026-10-22 | CHANGELOG 暂停维护（正式版起记录）：契约变更留痕改为 git 提交 + 文档「变更记录」；§1 目录注释更新 | — |
 | v0.8.0-draft | 2026-10-22 | 删除 `docs/archive/`（PRD 1.0 原始存档，溯源走 git 历史）；§1 目录树移除对应行 | — |
-| v0.9.0-draft | 2026-10-22 | P0.11 落地：§4.1 契约表新增 `secret.*`（原生专用、永不回明文）；§4.2 新增「原生专用接口」约束（`x-pally-native: 1` 纵深防御，真正边界是宿主能力授予） | — |
-| v0.10.0-draft | 2026-10-22 | P0.12 落地：§5.1 补「P0 形态」注——最小控制面（设备注册 + 短期连接票据）由 `apps/cli` 本地承载，`apps/server` 只放契约同形骨架（P1.1 迁 D1）；§4.1 的 `device.*` 由此有实现 | — |
-| v0.11.0-draft | 2026-10-22 | P0.13 落地：§2.5.1 固化宿主桥协议 v1（snapshot / 命令面，含模型配置导入）；模型配置导入是 ADR-0001 **BYOK** 的第一个实现（BYOM 指自带机器，与本功能无关） | — |
+| v0.9.0-draft | 2026-10-22 | P0.11 落地：§4.1 契约表新增 `secret.*`（原生专用、永不回明文）；§4.2 新增「原生专用接口」约束（`x-pally-native: 1` 纵深防御） | — |
+| v0.10.0-draft | 2026-10-22 | P0.12 落地：§5.1 补「P0 形态」注——最小控制面由 `apps/cli` 本地承载，`apps/server` 只放契约同形骨架 | — |
+| v0.11.0-draft | 2026-10-22 | P0.13 落地：§2.4.1 固化宿主桥协议 v1（snapshot / 命令面，含模型配置导入）；模型配置导入是 ADR-0001 **BYOK** 的第一个实现（BYOM 指自带机器，与本功能无关） | — |
+| v0.12.0-draft | 2026-10-22 | **全文精简去重**：§3.2 时序图与 §3.3 状态机图删除（规范定义在 `RPD.md` §5.3/§4.4），改为引用；§2.1 运行时分层表删除（并入 `RPD.md` §3.1）；§3.2 补「Model Gateway 与 Policy Engine 是平行两条外发路径」；§1 目录树与 §1.1 内部结构按当前代码校正（新增 `device/`、`model/import`、`config.rs`、`error.rs`、`logging.rs`，`loop/` 目录 → `engine` 模块名，删除尚不存在的 `federation/`）；§2.4 契约版本规则改为「加法追加在同版本内，不兼容才升主版本」；§4.1 契约表新增 `model.import.*` | — |

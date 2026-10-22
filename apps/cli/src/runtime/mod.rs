@@ -1,6 +1,6 @@
 //! Runtime 编排：把 store / policy / approval / tools / model / session 串成一条业务流水。
 //!
-//! 这里是 `apps/cli` 的**主干**：`pally run`、`pally serve`、TUI 全部调用同一组函数，
+//! 这里是 `apps/cli` 的**主干**：`pally run`、`pally serve` 与各子命令全部调用同一组函数，
 //! 不得各自复制逻辑（`SPEC-TECH-STACK.md` §1.5）。
 
 use std::sync::Arc;

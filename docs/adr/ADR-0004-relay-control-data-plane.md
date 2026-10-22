@@ -6,7 +6,7 @@
 | 版本 | v0.1.0-draft |
 | 状态 | 草案（已采纳） |
 | 日期 | 2026-10-22 |
-| 关联 | `RPD.md` §0-4、§6；`ARCHITECTURE.md` §5 |
+| 关联 | `RPD.md` v0.10.0-draft §0-4、§6；`ARCHITECTURE.md` v0.12.0-draft §5 |
 
 ## 背景
 

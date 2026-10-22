@@ -58,8 +58,8 @@
 | C-23 | `Sidebar` 顶行 / `Onboarding` 视觉层 | 画假 macOS 窗口装饰（红黄绿灯 + 「桌面标题栏」行）模拟浏览器演示环境 | 整体删除：窗口装饰一律用系统原生的，顶行只保留 Home/New 按钮 | 不再出现自制窗口装饰 |
 | C-24 | 桌面窗口装饰 | 浏览器原型无窗口概念 | `Window.setTitleBar("hidden", 60)`：无系统标题栏（标题文字一并隐藏），**原生红绿灯保留**、居中在 Sidebar 顶行 60pt 里；拖拽区为 Sidebar 顶行与 Onboarding 头部（`windowDrag`） | 窗口顶部无标题文字；窗口移动靠顶行/头部拖拽 |
 | C-25 | Tasks 页「本机任务（pally CLI）」段（P0.9 联调增量） | 设计稿没有这一段 | 宿主桥（`src/bridge.tsx` + 宿主原生 `PallyBridge` 组件）推快照后显示真实 CLI 任务；`waiting_approval` 行带「审批」按钮（转发宿主打开**原生**确认）；CLI 未连接时整段不显示 | 设计稿之外的新增 UI；其余界面仍是 1:1 |
-| C-27 | Onboarding 第 2 步「一键导入模型」卡（P0.13 增量） | 设计稿没有 | 列出本机 pi / OpenCode / Codex 已配置的模型（来源 · provider · 模型 · 端点），点「导入」经宿主桥应用（密钥直入 Keychain）；桥未连时显示提示文案、不扫不导 | 设计稿之外的新增 UI（自带模型 Key，BYOK 口径，ADR-0001） |
 | C-26 | 演示数据移除（视觉过关后，人工指示） | 设计稿带整套演示剧情（Sales/Engineer/Trip 等 8 个假 Bot、假消息、假审批、假部署日志） | **mock 全部移除**（`data.ts` 907→348 行）：应用从空状态起步，Bot 由用户创建，任务/审批的真实状态来自宿主桥；引导页头像装饰保留为 `ONBOARDING_LOOKS` 素材（纯外观）；`USER` 改为中性本机身份；`INITIAL_CONNECTIONS` 默认全未连接；`TRANSCRIPTS`/`APP_USAGE` 移除并换中性文案。Home 的音乐挂件等静态设计部件保留 | 视觉与设计稿的差异以「无数据时的空状态」为主；剧情类界面（Computer* 等）组件保留但无入口（休眠） |
+| C-27 | Onboarding 第 2 步「一键导入模型」卡（P0.13 增量） | 设计稿没有 | 列出本机 pi / OpenCode / Codex 已配置的模型（来源 · provider · 模型 · 端点），点「导入」经宿主桥应用（密钥直入 Keychain）；桥未连时显示提示文案、不扫不导 | 设计稿之外的新增 UI（自带模型 Key，BYOK 口径，ADR-0001） |
 
 ---
 
@@ -84,9 +84,14 @@
 | `components/ComputerScreen.tsx` | `src/components/ComputerScreen.tsx` | ✅ Wallpaper / Scaled / BotCursor / Login / Accounts（差异见 C-18） |
 | `components/GenUI.tsx`（hotels / ride / pr / deploy） | `src/components/GenUI.tsx` | ✅ 四卡全移植，由 `Messages.tsx` 分发（差异见 C-19/C-20/C-21） |
 | `App.tsx` | `App.tsx` | ✅ 状态、动作与全部界面接线（Onboarding ↔ 主界面、Home、Settings 双形态、NewBotDialog、ComputerModal） |
+| （设计稿无） | `src/bridge.tsx` | ✅ 交付增量：宿主桥客户端（`snapshot` 订阅 + 4 个命令，见 `ARCHITECTURE.md` §2.4.1） |
 
-合计：**6636 / 6636 行**全部移植（含 `data.ts` 907 行原样复用）；`Placeholders.tsx` 已删除。
-剩余：**人工视觉过关**（按约定不做自动视觉验证；`nsh run` 起来后对照本表 C-1–C-22）。
+设计稿 14 个组件 + `App.tsx` 全部有对应交付；`Placeholders.tsx` 已删除。
+交付源码 10122 行（不含 `.nsh` 生成类型）。
+
+**人工视觉过关**：设计稿全部界面已移植，**人工确认过关（2026-10-22）**；
+C-1–C-24 是已知且接受的视觉差异，C-25–C-27 是设计稿之外的交付增量。
+按约定不做自动视觉验证。
 
 ---
 

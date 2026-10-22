@@ -8,7 +8,7 @@ ROADMAP **P0.10 + P0.11**（iOS 半边）。Swift + UIKit：主界面嵌入
 ## 它做什么
 
 1. `HomeViewController` 全屏嵌入 `NshAppView`，转发状态栏三件套；
-   导航栏提供两个**原生**入口（P0.11）。
+   导航栏提供三个**原生**入口：「审批」/「密钥」（P0.11）与「连接」（P0.12）。
 2. 启动时授予**最小能力集**：只放行 `images.unsplash.com` 的网络请求，
    clipboard / webview / statusBar 一律不授，**loopback 网络绝不授**
    （否则模块可能摸到本地 IPC）。必须与
@@ -28,7 +28,8 @@ ROADMAP **P0.10 + P0.11**（iOS 半边）。Swift + UIKit：主界面嵌入
      `approval.*` / `secret.set` / `secret.clear` 带 `x-pally-native: 1`。
 5. **宿主桥**（P0.9 联调，`PallyBridgeComponent`）：`register(component:)`
    注册到 `NshAppView`——每 2s 轮询 IPC，快照变化 `emit("snapshot", …)`；
-   模块命令 `createTask` → `task/run`，`decideApproval` → 弹原生审批页。
+   模块命令 `createTask` → `task/run`，`decideApproval` → 弹原生审批页，
+   `modelImportScan` / `modelImportApply` → 模型配置一键导入（P0.13）。
    Tasks 页「本机任务」段显示真实任务（设计稿之外的增量，见 COMPAT C-25）。
 
 风险等级、参数哈希、任务状态全部由 `pally` CLI 决定；壳只展示事实、收集决定。
@@ -52,8 +53,9 @@ Xcode + iOS Simulator runtime。框架最低 iOS 15.0。
   换来更快的启动。
 - **只链 Release 版框架**：`NativeShellDev.xcframework`（可连 `nsh dev` 热更新）
   留给 P0.9 联调阶段，用两个 configuration 分别链接。
-- **IPC 端点进 UserDefaults**：P0.11 的原生界面直连本机 `pally serve`；
-  跨设备的控制面注册与连接票据是 P0.12 / P1.1 的范围。
+- **IPC 端点进 UserDefaults**：原生界面直连本机 `pally serve`；设备凭据与短期票据
+  也存 UserDefaults（`pally.device.ticket` + 到期时间）。真机跨网可达性受 P0 loopback 限制，
+  跨设备中继是 P1.2 的 Relay。
 
 ## 边界（不得违反）
 
