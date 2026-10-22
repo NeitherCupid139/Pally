@@ -2,7 +2,7 @@
 
 | 编号 | 标题 | 版本 | 状态 | 关联章节 |
 | --- | --- | --- | --- | --- |
-| [ADR-0001](ADR-0001-byom-byok-byos.md) | BYOM / BYOK / BYOS 分别定义，不混用 | v0.1.0-draft | 草案（已采纳） | `RPD.md` §0-1、§2 |
+| [ADR-0001](ADR-0001-byom-byok.md) | BYOM / BYOK 分别定义，不设 BYOS（自托管即 BYOM） | v0.2.0-draft | 草案（已采纳） | `RPD.md` §0-1、§2 |
 | [ADR-0002](ADR-0002-rust-runtime-boundary.md) | `apps/cli` 是唯一的业务层，UI 与 server 只是外围 | v0.2.0-draft | 草案（已采纳） | `RPD.md` §0-2、§4 |
 | [ADR-0003](ADR-0003-nsh-cross-platform-ui.md) | UI 层采用 Native Shell (NSH)，不自建跨端 UI 框架 | v0.2.0-draft | 草案（已采纳） | `RPD.md` §0-3、§3 |
 | [ADR-0004](ADR-0004-relay-control-data-plane.md) | 中继控制面与数据面分层，数据面可替换 | v0.1.0-draft | 草案（已采纳） | `RPD.md` §0-4、§6 |

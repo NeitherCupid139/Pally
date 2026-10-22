@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-CHANGELOG |
-| 版本 | v0.7.0-draft |
+| 版本 | v0.8.0-draft |
 | 状态 | 草案 |
 | 最近更新 | 2026-10-22 |
 
@@ -13,6 +13,38 @@
 > **编号体系重置说明**：2026-10-22 起文档体系重置为 0.x 草案序列。
 > 历史上的「PRD 1.0」不参与本编号，已封存于 `docs/archive/PRD-1.0-2026-10-21.md`。
 > 升 `1.0.0` 的冻结条件见 `RPD.md` §12。
+
+---
+
+## [0.8.0-draft] — 2026-10-22
+
+### Added
+
+- **`apps/desktop` 桌面宿主壳**（P0.10，macOS）：Rust + `nsh-platform-macos`，
+  `run_app` 开窗嵌入 `AppView`；`build.rs` 构建期调 `nsh build --release` 把
+  `shared/ui` 产物经 `include_str!` **嵌进二进制（首方模块随包内置，不走签名下载）**；
+  宿主以 `Policy.granted` 授予最小能力集（仅放行 `images.unsplash.com`，
+  clipboard / webview / statusBar 全拒，ADR-0003 默认最小集）；
+  `make-app.sh` 包最小 `Pally.app`；`apps/desktop/README.md` 写边界纪律。
+- **`apps/mobile` iOS 宿主壳**（P0.10）：Swift + UIKit，`NshAppView` 全屏嵌入 +
+  转发状态栏三件套；`grantCapabilities` 与桌面同一份最小授权；从 mainBundle
+  `nsh/` 目录加载 `bundle.js`（暂不加载 `bundle.nshc`：字节码只认构建它的
+  `BYTECODE_VERSION`，待壳与 `nsh` CLI 锁同一发行包后切换）。
+  `scripts/sync.sh` 从 brew nsh（锁 0.1.1）拷 `NativeShell.xcframework` 并构建
+  模块资源；`project.yml`（xcodegen）入库，`.xcodeproj` 生成不入库。
+
+### Changed
+
+- `ROADMAP.md` P0.10 状态回填为**待验收**（版本升 `v0.9.0-draft`）；
+  `ARCHITECTURE.md` 目录树：desktop / mobile 标「已建：最小壳」，`shared/ui` 标进行中；
+  `SPEC-TECH-STACK.md` §8 补 `xcodegen` 行、`nsh` 行注明自带 iOS embed 框架。
+
+### Notes
+
+- 未做单元测试与端到端测试（项目约定）；验证方式为 `cargo build`（desktop）、
+  `xcodebuild build`（iOS 模拟器目标）+ `.app` 产物内核对 `nsh/` 资源存在；
+  窗口与模拟器**实跑验收留给人工**（视觉）。
+- 两端壳与 `pally serve` 的 IPC 接线未做，属 P0.9 联调 / P0.11 范围。
 
 ---
 
@@ -39,6 +71,9 @@
 
 ### Changed
 
+- **术语收敛：不设 BYOS**——自托管部署并入 BYOM（ADR-0001 升 v0.2.0-draft，
+  文件更名 `ADR-0001-byom-byok.md`）；`RPD.md` §0-1、§2.1 与 `ROADMAP.md`
+  P1.8 / 退出标准相应改写，`RPD.md` 升 `v0.7.0-draft`、`ROADMAP.md` 升 `v0.8.0-draft`。
 - `ROADMAP.md` 按实现回填状态：P0.1–P0.8 已完成，P0.9 进行中；版本升 `v0.6.0-draft`。
 - `nsh trace` 清零运行时告警：AppTile 渐变底色改走 `backgroundImage`；
   `transitionProperty: "width"`（运行时白名单外）改 `"all"`。

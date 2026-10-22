@@ -242,10 +242,11 @@ Platform.select({ ios: "a", android: "b", desktop: "c" })
 
 | 工具 | 用途 | 锁定方式 |
 | --- | --- | --- |
-| `nsh` CLI | 构建/运行/打包/签名 TSX 与 Rust app | 锁 `nsh` 版本（当前 `0.1.x`）；`NSH_VERSION` 固定 |
+| `nsh` CLI | 构建/运行/打包/签名 TSX 与 Rust app；`libexec/embed/ios/` 自带 `NativeShell*.xcframework`（iOS 壳的 SDK 来源） | 锁 `nsh` 版本（当前 `0.1.1`）；`NSH_VERSION` 固定 |
 | Rust toolchain | CLI 与桌面壳 | `rust-toolchain.toml` |
 | Cargo 依赖 | `rpi-*`、`tokio`、`axum` 等 | `Cargo.lock` 提交入库 |
 | Node / 包管理 | `shared/ui`、`apps/server`、`apps/design` | pnpm + lockfile |
+| `xcodegen` | iOS 壳的 Xcode 工程生成 | `apps/mobile/project.yml` 入库；`.xcodeproj` 生成不入库 |
 | Xcode | iOS 构建 | 记录 Xcode 大版本，CI 一致 |
 | Android SDK / JDK | Android 构建 | `compileSdk 35`、固定 JDK 大版本 |
 | Cloudflare | Worker / DO / D1 / R2 / KV | `wrangler.toml` 提交入库 |

@@ -1,0 +1,14 @@
+[package]
+name = "pally-desktop"
+version = "0.3.0"
+edition = "2021"
+description = "Pally 桌面宿主壳（macOS）：嵌入 NSH AppView，零业务逻辑"
+publish = false
+
+[dependencies]
+nsh-engine = "0.1.1"
+nsh-platform-macos = "0.1.1"
+
+[[bin]]
+name = "pally-desktop"
+path = "src/main.rs"

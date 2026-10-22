@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-ROADMAP |
-| 文档版本 | v0.6.0-draft |
+| 文档版本 | v0.9.0-draft |
 | 状态 | 草案（评审中，日期为目标不是承诺） |
 | 首次成文 | 2026-10-22 |
 | 最近更新 | 2026-10-22 |
@@ -65,7 +65,7 @@
 | 编号 | 交付物 | 版本 | 状态 | 验收方式 |
 | --- | --- | --- | --- | --- |
 | P0.9 | NSH 最小 UI：会话、任务、审批卡、设置（`shared/ui/`，导入 `nsh`） | v0.3.0 | 进行中 | macOS + iOS 跑通与 CLI 相同的闭环（当前：设计稿全部界面已移植，含 Home/Settings/Onboarding/NewBotDialog/Computer*/GenUI，逐项对照见 `shared/ui/COMPAT.md`；**待人工视觉过关**与宿主壳联调） |
-| P0.10 | 宿主壳最小实现：`AppView`(macOS) + `NshAppView`(iOS) 嵌入 + `grantCapabilities` | v0.3.0 | 未开始 | 首方模块随包内置，不走签名下载 |
+| P0.10 | 宿主壳最小实现：`AppView`(macOS) + `NshAppView`(iOS) 嵌入 + `grantCapabilities` | v0.3.0 | 待验收 | 首方模块随包内置，不走签名下载（当前：`apps/desktop` Rust 壳 `run_app` + `nsh-platform-macos`，`build.rs` 把 `shared/ui` 产物嵌进二进制；`apps/mobile` Swift 壳 `NshAppView` + `NativeShell.xcframework`；两端同一份最小 grant——仅放行 `images.unsplash.com`，clipboard/webview/statusBar 全拒；`cargo build` / `xcodebuild` 编译过，窗口与模拟器实跑留给人工） |
 | P0.11 | 原生高风险界面：审批 / 密钥设置（不经 TSX 沙箱） | v0.3.0 | 未开始 | `approval.*` 不由模块发起 |
 
 **C. 中转层（`apps/server`，无业务决策）**
@@ -111,13 +111,13 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | P1.5 | 免打扰、分级、摘要合并、频率上限 | v0.5.0 | 未开始 | 可配置且生效可验证 |
 | P1.6 | 跨端验收矩阵（iOS / Android / macOS / Windows / Linux / GPUI / Web） | v0.5.0 | 未开始 | 七端行为一致或显式标注差异 |
 | P1.7 | 成本基线：单用户月成本实测（NFR-COST-1）+ 定价复核 | v0.5.0 | 未开始 | 成本表可复算，定价不早于成本 |
-| P1.8 | 托管部署（BYOS 指南 + Managed 灰度） | v0.6.0 | 未开始 | 数据导出与迁移可用（NFR-PORT-1） |
+| P1.8 | 托管部署（Self-hosted 指南 + Managed 灰度） | v0.6.0 | 未开始 | 数据导出与迁移可用（NFR-PORT-1） |
 | P1.9 | 签名下发：`.nshpkg` 发布链（keygen → certify → publish → revoke）+ 设备端验签 | v0.6.0 | 未开始 | 可下发一个非关键界面并成功吊销 |
 | P1.10 | 沙箱限额分级（`NshLimits` 按屏类型） | v0.6.0 | 未开始 | 超限优雅降级，不崩溃 |
 
 ### 2.2 退出标准
 
-- [ ] 本地 / BYOS / Managed 三种模式下同一任务行为一致。
+- [ ] 本地 / Self-hosted / Managed 三种模式下同一任务行为一致。
 - [ ] Relay 完全不可用时，任务状态仍可恢复（不以 Relay 为唯一存储）。
 - [ ] 主动服务在无用户授权时只产出「建议」，不执行副作用动作。
 - [ ] 单用户月成本实测完成，定价文档与实测口径一致。
@@ -202,3 +202,5 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | v0.5.0-draft | 2026-10-22 | 补逐端技术选型（`SPEC-TECH-STACK.md`）；P0.1 明确接入 `rpi-agent`/`rpi-ai`，新增 P0.1b（`rpi-harness` session 层） | — |
 | v0.6.0-draft | 2026-10-22 | 按实现回填状态：P0.1–P0.8 已完成（`apps/cli` 可编译可跑，见 apps/cli/README.md）；P0.9 进行中（`shared/ui` 已移植会话/任务/审批卡/Sidebar，逐项对照见 COMPAT.md） | — |
 | v0.7.0-draft | 2026-10-22 | P0.9 设计稿全部界面移植完成（Home / Settings / Onboarding / NewBotDialog / ComputerScreen+ComputerModal / GenUI 四卡），App 接线完毕、`Placeholders` 删除；差异清单扩至 C-1–C-22；视觉过关留给人工 | — |
+| v0.8.0-draft | 2026-10-22 | 术语收敛：不设 BYOS（自托管并入 BYOM，ADR-0001 v0.2.0-draft）；P1.8 改为「Self-hosted 指南」，退出标准改为「本地 / Self-hosted / Managed」；补齐头部版本号（升 v0.7.0-draft 时遗漏） | — |
+| v0.9.0-draft | 2026-10-22 | P0.10 状态回填为待验收：`apps/desktop`（Rust + `nsh-platform-macos` `run_app`，构建期内嵌 `shared/ui` 产物）与 `apps/mobile`（Swift + `NativeShell.xcframework` `NshAppView`）双壳就绪，两端同一份最小 `grantCapabilities`；实跑验收留给人工 | — |

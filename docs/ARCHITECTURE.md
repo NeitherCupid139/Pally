@@ -7,7 +7,7 @@
 | 状态 | 草案（评审中） |
 | 首次成文 | 2026-10-22 |
 | 最近更新 | 2026-10-22 |
-| 上游依据 | `RPD.md` v0.6.0-draft §3、§4、§6、§7、§11 |
+| 上游依据 | `RPD.md` v0.7.0-draft §3、§4、§6、§7、§11 |
 | 下游文档 | `docs/adr/`（架构决策）、`ROADMAP.md`（交付顺序） |
 
 > 本文描述**结构**（有哪些部件、边界在哪、谁调谁）；行为约束与验收标准见 `RPD.md`；
@@ -89,13 +89,13 @@ flowchart TB
 Pally/
 ├── apps/
 │   ├── cli/        # ★ 后端本体：Rust Agent Runtime（`pally` CLI）
-│   ├── desktop/    # NSH 宿主壳（AppKit / Win32+Direct2D / GTK4）  [待建]
-│   ├── mobile/     # NSH 宿主壳（iOS / Android）                    [待建]
+│   ├── desktop/    # NSH 宿主壳（AppKit / Win32+Direct2D / GTK4）  [已建：macOS 最小壳，P0.10]
+│   ├── mobile/     # NSH 宿主壳（iOS / Android）                    [已建：iOS 最小壳，P0.10]
 │   ├── web/        # NSH 宿主壳（HTML）                             [待建]
 │   ├── server/     # 仅中转：控制面 + Relay                          [待建]
 │   └── design/     # React 原型沙箱（非 NSH，非交付）
 ├── shared/
-│   └── ui/         # NSH TSX 模块（nsh + nsh/*；禁 react/react-dom）[待建]
+│   └── ui/         # NSH TSX 模块（nsh + nsh/*；禁 react/react-dom）[进行中：P0.9，视觉待人工]
 └── docs/
     ├── RPD.md          # 需求（唯一权威）
     ├── ROADMAP.md      # 路线图与退出标准

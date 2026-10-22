@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-RPD |
-| 文档版本 | v0.6.0-draft |
+| 文档版本 | v0.7.0-draft |
 | 状态 | 草案（评审中，非交付承诺） |
 | 首次成文 | 2026-10-21 |
 | 最近更新 | 2026-10-22 |
@@ -22,7 +22,7 @@
 
 ## 0. 关键决策
 
-1. **BYOM = Bring Your Own Machine**；BYOK（自带模型 API Key）、BYOS（自托管部署）分别定义，不混用，且三者可组合。→ ADR-0001
+1. **BYOM = Bring Your Own Machine**（用户自己的机器：本地设备或自托管服务器）；BYOK（自带模型 API Key）分别定义，不混用，二者可组合。**不设 BYOS**——自托管部署只是 BYOM 换一台主机。→ ADR-0001
 2. **Rust 是运行时与安全边界的核心**；LLM 框架只作为模型/工具抽象，不把任务状态机、权限系统和持久化完全交给框架。→ ADR-0002、ADR-0006
 3. **NSH = [Native Shell](https://nsh.dev/)** 作为唯一跨端 UI 运行时：TSX 模块 + Rust runtime，在各平台用原生控件绘制（UIKit / Android View / AppKit / Win32+Direct2D / GTK4 / GPUI / HTML）。UI 只在宿主壳里渲染，**不自带浏览器内核、不引 WebView 壳栈**。→ ADR-0003
    - 由此直接用上 NSH 自带的三件事，不需要自研：**Ed25519 签名包（`.nshpkg`）**、**QuickJS per-view 沙箱 + `grantCapabilities`**、**能力白名单与吊销检查**（见 §3.3）。
@@ -59,8 +59,8 @@
 
 | 模式 | 说明 | 主机 | 成本归属 |
 | --- | --- | --- | --- |
-| Local / BYOM | 用户自己的机器跑 `pally` CLI | 用户设备 | 用户自担 |
-| Self-hosted / BYOS | 用户自托管部署（云主机/家用服务器） | 用户服务器 | 用户自担 |
+| Local / BYOM | 用户自己的设备跑 `pally` CLI | 用户设备 | 用户自担 |
+| Self-hosted / BYOM | 用户自托管部署（云主机/家用服务器），术语上仍属 BYOM | 用户服务器 | 用户自担 |
 | Managed Pro | 我方托管专属运行实例 | 托管环境 | 订阅 |
 | Managed Max | 托管 + 更高并发/配额 | 托管环境 | 订阅 |
 
@@ -473,6 +473,7 @@ flowchart TB
 | v0.4.0-draft | 2026-10-22 | **校正仓库重心**：`apps/cli` = Rust Agent 运行时本体（唯一业务逻辑），其余为展示壳与中转；`agentd` 术语改为 `pally` CLI；§4 加「纯终端可独立跑完任务」验收基线；§11 重画为三层（CLI / 展示 / 中转） | — |
 | v0.5.0-draft | 2026-10-22 | **补逐端技术选型**：新增 `SPEC-TECH-STACK.md`；§4.2 补 `rpi-*` crate 映射表；§4.3 改为「rpi 作底座、状态机与权限自研」，`rig-core` 退出候选；§11 技术栈图按端标注宿主语言 | — |
 | v0.6.0-draft | 2026-10-22 | 图示统一为 Mermaid：§3.1 NSH 分层、§4.4 任务状态机（`stateDiagram-v2`，含 `interrupted` 恢复分支）、§5.3 电影票共享（`sequenceDiagram`）、§7.2 主动流水线（含禁止直连标注）、§11 技术栈三层图；内容语义不变 | — |
+| v0.7.0-draft | 2026-10-22 | **术语收敛：不设 BYOS**——自托管部署并入 BYOM（ADR-0001 v0.2.0-draft，更名 `ADR-0001-byom-byok.md`）；§0-1 与 §2.1 相应改写 | — |
 
 ### 编号体系说明
 

@@ -1,0 +1,45 @@
+# apps/mobile —— Pally 移动宿主壳（iOS）
+
+ROADMAP **P0.10**：NSH 宿主壳最小实现（iOS 半边）。Swift + UIKit，
+嵌入 [`NativeShell.xcframework`](https://nsh.dev/docs/ios.md) 的 `NshAppView`，
+**零业务逻辑**。（Android 壳按 `docs/SPEC-TECH-STACK.md` §3.2 后置。）
+
+## 它做什么
+
+1. `HomeViewController` 全屏嵌入 `NshAppView`，转发状态栏三件套。
+2. 启动时授予**最小能力集**：只放行 `images.unsplash.com` 的网络请求，
+   clipboard / webview / statusBar 一律不授。必须与
+   `apps/desktop/src/main.rs` 的 `GRANTED` 保持一致（ADR-0003：默认最小集）。
+3. 从 mainBundle 的 `nsh/` 目录加载首方模块 —— **随包内置，不走签名下载**
+   （P0 只跑首方随包模块，ROADMAP §1.3）。
+
+任务状态机、策略、审批、审计全在 `apps/cli`（`pally`）；壳里没有任何业务判定，
+与 CLI 的 IPC 接线属于后续联调（P0.9 收尾 / P0.11）。
+
+## 构建顺序（生成物不入库）
+
+```bash
+./scripts/sync.sh      # 1. 拷 NativeShell.xcframework + nsh build shared/ui -> Pally/nsh/
+xcodegen generate      # 2. 生成 Pally.xcodeproj（project.yml 入库）
+xcodebuild -project Pally.xcodeproj -scheme Pally \
+  -destination 'platform=iOS Simulator,name=iPhone 17' build
+```
+
+前置：`brew install nsh xcodegen`（nsh 版本锁 0.1.1，见 `docs/SPEC-TECH-STACK.md` §8）；
+Xcode + iOS Simulator runtime。框架最低 iOS 15.0。
+
+## 已知取舍
+
+- **加载 `bundle.js`（源码）而非 `bundle.nshc`（字节码）**：字节码只认构建它的
+  运行时版本（`BYTECODE_VERSION`）。等壳与 `nsh` CLI 锁同一发行包后再切换，
+  换来更快的启动。
+- **只链 Release 版框架**：`NativeShellDev.xcframework`（可连 `nsh dev` 热更新）
+  留给 P0.9 联调阶段，用两个 configuration 分别链接。
+- **无 IPC**：与 `pally serve` 的连接在联调阶段接（类型来自 `apps/cli/src/api/`）。
+
+## 边界（不得违反）
+
+1. 壳里零业务逻辑：风险等级 / 该不该执行 / 任务状态由 `pally` CLI 决定。
+2. 能力授予只收不放：`grantCapabilities` 是上限，UI 声明再多也拿不到。
+3. 高危界面（R3 二次认证、密钥）由**本壳原生组件**渲染（P0.11），不走 TSX 模块；
+   `approval.*` / `grant.*` / `device.*` 永不授予 TSX 模块。

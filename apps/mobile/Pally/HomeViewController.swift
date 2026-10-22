@@ -1,0 +1,58 @@
+import UIKit
+import NativeShell
+
+/// NSH 宿主壳（iOS）—— ROADMAP P0.10。
+/// 只做三件事，零业务逻辑：嵌入 `NshAppView` → 授予最小能力集 → 加载随包内置的首方模块。
+/// 任务状态机、策略、审批都在 `apps/cli`（`pally`），壳里没有任何一处业务判定。
+final class HomeViewController: UIViewController {
+    private let app = NshAppView()
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemBackground
+
+        app.translatesAutoresizingMaskIntoConstraints = false
+        app.onError = { message in
+            NSLog("pally: nsh error: \(message)")
+        }
+        view.addSubview(app)
+        NSLayoutConstraint.activate([
+            app.topAnchor.constraint(equalTo: view.topAnchor),
+            app.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            app.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            app.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+        ])
+
+        // 宿主授予的**最小能力集**（ADR-0003 安全约束 3：默认最小集，按需放开）。
+        // `shared/ui` 目前只加载 images.unsplash.com 的远程图片；clipboard / webview /
+        // statusBar 一律不授。改这里必须同时改 apps/desktop/src/main.rs 的 GRANTED。
+        do {
+            try app.grantCapabilities(
+                #"""
+                { "network": { "hosts": ["images.unsplash.com"] } }
+                """#
+            )
+            // scripts/sync.sh 已把 shared/ui 的构建产物放进 Resources 的 nsh/ 目录
+            //（随包内置，不走签名下载）。加载 bundle.js（JS 源码）：
+            // bundle.nshc 字节码只认构建它的那个运行时版本，等两端版本锁同一发行包后再切。
+            guard let url = Bundle.main.url(
+                forResource: "bundle",
+                withExtension: "js",
+                subdirectory: "nsh"
+            ) else {
+                NSLog("pally: bundle.js 不在应用资源里 —— 先跑 scripts/sync.sh")
+                return
+            }
+            try app.loadBundle(at: url)
+        } catch {
+            NSLog("pally: 无法加载模块: \(error)")
+        }
+    }
+
+    // 模块用 StatusBar 设置状态栏时透传（NSH 文档要求宿主转发）。
+    override var preferredStatusBarStyle: UIStatusBarStyle { NshAppView.preferredStatusBarStyle }
+    override var prefersStatusBarHidden: Bool { NshAppView.prefersStatusBarHidden }
+    override var preferredStatusBarUpdateAnimation: UIStatusBarAnimation {
+        NshAppView.preferredStatusBarUpdateAnimation
+    }
+}

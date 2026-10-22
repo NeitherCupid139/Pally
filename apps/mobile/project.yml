@@ -1,0 +1,38 @@
+name: Pally
+options:
+  bundleIdPrefix: dev.pally
+  deploymentTarget:
+    iOS: "15.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.3.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+targets:
+  Pally:
+    type: application
+    platform: iOS
+    sources:
+      # 宿主自己的 Swift 代码；Pally/nsh（生成的模块资源）单独作为 folder reference
+      - path: Pally
+        excludes: ["nsh"]
+      - path: Pally/nsh
+        type: folder
+        buildPhase: resources
+    dependencies:
+      # NativeShell.xcframework 是静态框架：Do Not Embed（scripts/sync.sh 准备）
+      - framework: Frameworks/NativeShell.xcframework
+        embed: false
+    info:
+      path: Pally/Info.plist
+      properties:
+        CFBundleDisplayName: Pally
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        ITSAppUsesNonExemptEncryption: false
