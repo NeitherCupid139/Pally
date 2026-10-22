@@ -1,0 +1,45 @@
+# shared/ui —— NSH TSX 模块（展示层）
+
+一套 TSX 跑 iOS / Android / macOS / Windows / Linux / GPUI / Web；由宿主壳
+（`apps/desktop` · `apps/mobile` · `apps/web`）嵌入。**零业务逻辑**。
+
+## 命令
+
+```bash
+nsh check                # 类型检查（TypeScript 7，无需 Node）
+nsh trace                # 无头运行，打印挂载指令与耗时（不进真机）
+nsh run                  # 在开发宿主里跑（Mac Catalyst / AppKit / 模拟器 / 浏览器）
+nsh package --target web # 产物
+```
+
+## 结构
+
+```
+App.tsx                  # 入口：mount(App)，对应设计稿 apps/design/src/App.tsx
+src/
+  theme.ts               # 设计稿 index.css 的等价物（含 .glass 的内联复刻）
+  lib.ts                 # cn / sleep / clock / uid / useIsDesktop
+  store.ts               # 本地状态（跨启动持久化归宿主 Adapter）
+  data.ts                # 与 apps/design/src/data.ts 相同（纯数据，原样复用）
+  components/
+    Icon.tsx             # 26 个图标：Canvas + Path2D，几何数据照抄设计稿
+    Avatar.tsx           # blob/drop/round/group + AppTile
+    ui.tsx               # Pill / Card / Btn / Resolved / GlassButton
+    Messages.tsx         # 消息卡（含审批卡、权限卡、进度卡、报告卡）
+    Chat.tsx             # 会话：头部 / 消息流 / Composer
+    Tasks.tsx            # 任务页 + deriveTasks + TabBar
+    Placeholders.tsx     # 尚未移植界面的显式占位（见 COMPAT.md）
+```
+
+## 与设计稿的关系
+
+**1:1 移植**自 `apps/design`（React 原型）。逐文件状态与每一处刻意差异见
+[`COMPAT.md`](COMPAT.md)——包括所有「需要人工视觉确认」的项（自定义 keyframe、
+hover 态、波形动画等）。
+
+## 边界（不得违反）
+
+1. 不做业务判定：风险等级 / 该不该执行 / 任务状态由 `pally` CLI 决定。
+2. 高危界面（R3 二次认证、密钥）由宿主**原生组件**渲染，不走本模块。
+3. 契约类型来自 `apps/cli/src/api/`（`pally contract`），不得手写。
+4. 禁止 `react` / `react-dom` / DOM API。
