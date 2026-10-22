@@ -548,19 +548,6 @@ export default function Onboarding({
             }}
           >
             <Visual step={step()} apps={apps()} bot={bot()} />
-            <View style={{ position: "absolute", left: 20, top: 20, flexDirection: "row", gap: 8 }}>
-              {["#FF5F57", "#FEBC2E", "#28C840"].map((c) => (
-                <View
-                  style={{
-                    width: 12,
-                    height: 12,
-                    borderRadius: 999,
-                    backgroundColor: c,
-                    boxShadow: "0 0 0 0.5px rgba(0,0,0,0.2)",
-                  }}
-                />
-              ))}
-            </View>
           </View>
         )}
 

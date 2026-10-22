@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-DOCS |
-| 版本 | v0.5.0-draft |
+| 版本 | v0.7.0-draft |
 | 状态 | 草案 |
 | 最近更新 | 2026-10-22 |
 
@@ -15,15 +15,14 @@
 
 | 我想知道 | 去读 | 版本 |
 | --- | --- | --- |
-| 产品要做什么、边界在哪 | [`RPD.md`](RPD.md) | v0.5.0-draft |
-| 先做什么、做到什么算完成 | [`ROADMAP.md`](ROADMAP.md) | v0.5.0-draft |
-| 系统怎么分层、代码放哪 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | v0.5.0-draft |
+| 产品要做什么、边界在哪 | [`RPD.md`](RPD.md) | v0.8.0-draft |
+| 先做什么、做到什么算完成 | [`ROADMAP.md`](ROADMAP.md) | v0.8.0-draft |
+| 系统怎么分层、代码放哪 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | v0.7.0-draft |
 | **每端用什么技术** | [`SPEC-TECH-STACK.md`](SPEC-TECH-STACK.md) | v0.1.0-draft |
 | **哪个目录才是核心** | [`adr/ADR-0002`](adr/ADR-0002-rust-runtime-boundary.md) | v0.2.0-draft |
 | UI 技术是什么 | [`adr/ADR-0003`](adr/ADR-0003-nsh-cross-platform-ui.md) | v0.2.0-draft |
 | 为什么这样设计 | [`adr/README.md`](adr/README.md) | ADR-0001–0006 |
-| 文档改了什么 | [`CHANGELOG.md`](CHANGELOG.md) | v0.3.0-draft |
-| 历史需求原文 | [`archive/PRD-1.0-2026-10-21.md`](archive/PRD-1.0-2026-10-21.md) | 存档（不参与编号） |
+| 文档改了什么 | 各文档文末「变更记录」+ git 提交历史 | — |
 
 ---
 
@@ -37,8 +36,7 @@
 | `ARCHITECTURE.md` | 结构、组件职责、边界、契约 | 技术 |
 | `SPEC-TECH-STACK.md` | 逐端技术选型（语言/框架/库/产物/版本锁定） | 技术 |
 | `adr/ADR-000N-*.md` | 单个决策的背景与后果 | 提出者 |
-| `CHANGELOG.md` | 文档版本变更记录 | 每次改动都补 |
-| `archive/*` | 历史存档，只读 | 不改 |
+| `CHANGELOG.md` | 暂停维护（0.x 草案期不记录，正式版起恢复） | — |
 
 ---
 
@@ -101,3 +99,5 @@
 | v0.3.0-draft | 2026-10-22 | 校正 NSH = Native Shell (nsh.dev)；新增 ADR-0011 与 `NSH-INTEGRATION.md` 待补；写作约定加 NSH 固定含义 | — |
 | v0.4.0-draft | 2026-10-22 | 校正仓库重心：`apps/cli` 是唯一业务层；ADR-0002 重写；索引加「哪个目录才是核心」 | — |
 | v0.5.0-draft | 2026-10-22 | 新增 `SPEC-TECH-STACK.md`（逐端选型）；索引加「每端用什么技术」 | — |
+| v0.6.0-draft | 2026-10-22 | CHANGELOG 暂停维护（正式版起记录）：索引「文档改了什么」改指各文档「变更记录」+ git 历史；同步索引中各文档版本号 | — |
+| v0.7.0-draft | 2026-10-22 | 删除 `docs/archive/`（PRD 1.0 原始存档，溯源走 git 历史）：索引与文档清单移除对应行 | — |

@@ -55,6 +55,7 @@
 | C-20 | `GenUI` Directions 按钮 | `<a target="_blank">` 打开 Google 地图 | NSH 无外链 API：静态按钮，宿主壳接入后替换为系统打开 | 点击无跳转 |
 | C-21 | 等宽字体（`PrCard` / `DeployCard`） | Tailwind `font-mono` | `fontFamily: "monospace"` 泛型族，由平台解析 | 字形取决于平台等宽字体 |
 | C-22 | 进度条宽度过渡 | `transition-[width]` | 运行时 `transitionProperty` 白名单不含 `width`，改 `"all"`（是否插值由运行时决定，`nsh trace` 已确认不再告警） | 宽度变化可能瞬时完成 |
+| C-23 | `Sidebar` 顶行 / `Onboarding` 视觉层 | 画假 macOS 窗口装饰（红黄绿灯 + 「桌面标题栏」行）模拟浏览器演示环境 | 整体删除：桌面窗口自带原生标题栏与原生红绿灯（`nsh-platform-macos` 的 `Titled` 窗口），顶行只保留 Home/New 按钮 | 不再出现自制窗口装饰 |
 
 ---
 
@@ -70,7 +71,7 @@
 | `components/Messages.tsx` | `src/components/Messages.tsx` | ✅ 全部 12 种消息：user · system · bot · computer · progress · approval · permission · report · hotels · ride · pr · deploy |
 | `components/Chat.tsx` | `src/components/Chat.tsx` | ✅ 头部 / 消息流 / Composer / 添加菜单 / 录音条 |
 | `components/Tasks.tsx` | `src/components/Tasks.tsx` | ✅ `deriveTasks` + 三段分组 + `TabBar` |
-| `components/Sidebar.tsx` | `src/components/Sidebar.tsx` | ✅ 标题栏 / 搜索 / 置顶网格 / 列表行 / 更多菜单 / 用户行（差异见 C-10/C-11） |
+| `components/Sidebar.tsx` | `src/components/Sidebar.tsx` | ✅ 顶行（Home/New，假红绿灯已删）/ 搜索 / 置顶网格 / 列表行 / 更多菜单 / 用户行（差异见 C-10/C-11/C-23） |
 | `components/Home.tsx` | `src/components/Home.tsx` | ✅ 9 个 widget + 编辑模式（增删 / 调序 / 调尺寸）（差异见 C-14/C-15） |
 | `components/Settings.tsx` | `src/components/Settings.tsx` | ✅ 六个分区；`SettingsPage`（移动）/ `SettingsDialog`（桌面）双形态（差异见 C-12/C-16） |
 | `components/Onboarding.tsx` | `src/components/Onboarding.tsx` | ✅ 四步引导 + 四种 Visual 构图（差异见 C-13） |

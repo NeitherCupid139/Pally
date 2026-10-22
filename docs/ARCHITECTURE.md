@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-ARCH |
-| 文档版本 | v0.6.0-draft |
+| 文档版本 | v0.8.0-draft |
 | 状态 | 草案（评审中） |
 | 首次成文 | 2026-10-22 |
 | 最近更新 | 2026-10-22 |
@@ -100,9 +100,8 @@ Pally/
     ├── RPD.md          # 需求（唯一权威）
     ├── ROADMAP.md      # 路线图与退出标准
     ├── ARCHITECTURE.md # 本文：结构
-    ├── CHANGELOG.md    # 文档与版本变更
-    ├── adr/            # 架构决策记录
-    └── archive/        # 历史存档（PRD 1.0 等）
+    ├── CHANGELOG.md    # 暂停维护（正式版起记录）
+    └── adr/            # 架构决策记录
 ```
 
 ### 1.1 `apps/cli` 内部结构
@@ -199,7 +198,7 @@ apps/cli/
 ### 2.5 Typed Client API
 
 - 单一契约来源，类型由 Rust 侧生成（对应 `shared/ui/` 的 TS 声明）。
-- 契约变更**必须**升版本并记入 `CHANGELOG.md`。
+- 契约变更**必须**升版本，并在 git 提交与相关文档「变更记录」中留痕。
 - 契约 v1 在 P0.9 冻结。
 
 ### 2.6 Platform Host Adapter
@@ -364,7 +363,7 @@ stateDiagram-v2
 
 - 所有写操作必须带 `schema_version` 与幂等键。
 - 审批类接口返回的内容必须包含 `normalized_parameters_hash`，客户端不得自行计算或改写。
-- 任何契约变更：升版本 → 更新 `CHANGELOG.md` → 同步两端类型。
+- 任何契约变更：升版本 → 同步两端类型 → 在相关文档「变更记录」留痕。
 
 ---
 
@@ -469,3 +468,5 @@ flowchart TB
 | v0.4.0-draft | 2026-10-22 | **校正仓库重心**：`apps/cli` = Rust Agent 运行时本体（唯一业务逻辑），desktop/mobile/web 仅 NSH 展示壳，server 仅中转；术语 `agentd` → `pally` CLI；§0 全景图重画并补「业务逻辑边界」；§1 新增内部目录与四条铁律 | — |
 | v0.5.0-draft | 2026-10-22 | 补逐端技术选型（见 `SPEC-TECH-STACK.md`）；§1.1 内部目录新增 `loop/`（rpi 隔离层）与 `session/`（rpi-harness），删除 tests；§3.1 组件表新增「实现来源」列（rpi vs 自研）；ARCH-Q2 改为 rpi 升级策略 | — |
 | v0.6.0-draft | 2026-10-22 | 图示统一为 Mermaid：§0 系统全景（`flowchart` 三层 + Host Adapter）、§3.2 调用关系（含禁止路径标注）、§3.3 任务状态机（`stateDiagram-v2`）、§6 Federation 共享（`sequenceDiagram`）；内容语义不变，仅换作图语言 | — |
+| v0.7.0-draft | 2026-10-22 | CHANGELOG 暂停维护（正式版起记录）：§2.5 / §4.2 契约变更留痕改为 git 提交 + 文档「变更记录」；§1 目录注释更新 | — |
+| v0.8.0-draft | 2026-10-22 | 删除 `docs/archive/`（PRD 1.0 原始存档，溯源走 git 历史）；§1 目录树移除对应行 | — |

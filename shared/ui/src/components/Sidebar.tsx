@@ -271,7 +271,8 @@ export default function Sidebar({
         borderRightColor: "rgba(0,0,0,0.06)",
       }}
     >
-      {/* 桌面标题栏（红黄绿 + Home/New） */}
+      {/* 桌面顶行（Home/New）：窗口装饰（标题栏、红绿灯）用宿主原生
+          的，不在这里画（差异见 COMPAT.md C-23） */}
       {desktop && (
         <View
           style={{
@@ -279,23 +280,11 @@ export default function Sidebar({
             flexShrink: 0,
             flexDirection: "row",
             alignItems: "center",
-            justifyContent: "space-between",
+            justifyContent: "flex-end",
             paddingLeft: 20,
             paddingRight: 12,
           }}
         >
-          <View style={{ flexDirection: "row", gap: 8 }}>
-            {["#FF5F57", "#FEBC2E", "#28C840"].map((c) => (
-              <View
-                style={{
-                  width: 12,
-                  height: 12,
-                  borderRadius: 999,
-                  backgroundColor: c,
-                }}
-              />
-            ))}
-          </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <View style={{ position: "relative" }}>
               <GlassButton label="Home" onClick={onHome} size={36} pressed={home}>
