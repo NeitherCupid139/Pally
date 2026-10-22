@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-ROADMAP |
-| 文档版本 | v0.5.0-draft |
+| 文档版本 | v0.6.0-draft |
 | 状态 | 草案（评审中，日期为目标不是承诺） |
 | 首次成文 | 2026-10-22 |
 | 最近更新 | 2026-10-22 |
@@ -50,21 +50,21 @@
 
 | 编号 | 交付物 | 版本 | 状态 | 验收方式 |
 | --- | --- | --- | --- | --- |
-| P0.1 | CLI 骨架：子命令（`run`/`task`/`approval`/`audit`/`policy`/`serve`）+ `loop/` 接入 `rpi-agent`/`rpi-ai` + Task Store（SQLite） | v0.1.0 | 未开始 | 纯终端可创建、恢复、查询任务 |
-| P0.1b | Session 层接入 `rpi-harness`（session 树 + JSONL + 崩溃恢复） | v0.1.0 | 未开始 | 崩溃后从最后提交帧恢复，不重放整轮 |
-| P0.2 | 持久化任务状态机 + `waiting_approval` 闸门 | v0.1.0 | 未开始 | 状态机不可跳过审批态 |
-| P0.3 | Policy Engine（R0–R3 分级）+ Approval Service（终端交互式审批） | v0.1.0 | 未开始 | 参数哈希变化即失效；过期即失效 |
-| P0.4 | Tool Registry + 进程内受控工具接口 + 幂等键 | v0.2.0 | 未开始 | 重试不产生重复副作用 |
-| P0.5 | Model Gateway（`ModelProvider` 可替换）+ BYOK 配置 | v0.2.0 | 未开始 | 换一家 provider 不改 Agent Loop |
-| P0.6 | Secret Store（OS Keychain）+ 日志脱敏 | v0.2.0 | 未开始 | 日志无 Key、无正文 |
-| P0.7 | Event Store + Audit Log（`event_id`/`seq`/`schema_version`） | v0.2.0 | 未开始 | `pally audit` 可回溯每个动作到授权记录 |
-| P0.8 | 本地 IPC（loopback/UDS）+ Typed Client API 契约 v1（从 `src/api/` 导出） | v0.3.0 | 未开始 | 未监听公网端口；类型由 Rust 生成 |
+| P0.1 | CLI 骨架：子命令（`run`/`task`/`approval`/`audit`/`policy`/`serve`）+ `loop/` 接入 `rpi-agent`/`rpi-ai` + Task Store（SQLite） | v0.1.0 | 已完成 | 纯终端可创建、恢复、查询任务 |
+| P0.1b | Session 层接入 `rpi-harness`（session 树 + JSONL + 崩溃恢复） | v0.1.0 | 已完成 | 崩溃后从最后提交帧恢复，不重放整轮 |
+| P0.2 | 持久化任务状态机 + `waiting_approval` 闸门 | v0.1.0 | 已完成 | 状态机不可跳过审批态 |
+| P0.3 | Policy Engine（R0–R3 分级）+ Approval Service（终端交互式审批） | v0.1.0 | 已完成 | 参数哈希变化即失效；过期即失效 |
+| P0.4 | Tool Registry + 进程内受控工具接口 + 幂等键 | v0.2.0 | 已完成 | 重试不产生重复副作用 |
+| P0.5 | Model Gateway（`ModelProvider` 可替换）+ BYOK 配置 | v0.2.0 | 已完成 | 换一家 provider 不改 Agent Loop |
+| P0.6 | Secret Store（OS Keychain）+ 日志脱敏 | v0.2.0 | 已完成 | 日志无 Key、无正文 |
+| P0.7 | Event Store + Audit Log（`event_id`/`seq`/`schema_version`） | v0.2.0 | 已完成 | `pally audit` 可回溯每个动作到授权记录 |
+| P0.8 | 本地 IPC（loopback/UDS）+ Typed Client API 契约 v1（从 `src/api/` 导出） | v0.3.0 | 已完成 | 未监听公网端口；类型由 Rust 生成 |
 
 **B. 展示层（壳 + TSX，无业务逻辑）**
 
 | 编号 | 交付物 | 版本 | 状态 | 验收方式 |
 | --- | --- | --- | --- | --- |
-| P0.9 | NSH 最小 UI：会话、任务、审批卡、设置（`shared/ui/`，导入 `nsh`） | v0.3.0 | 未开始 | macOS + iOS 跑通与 CLI 相同的闭环 |
+| P0.9 | NSH 最小 UI：会话、任务、审批卡、设置（`shared/ui/`，导入 `nsh`） | v0.3.0 | 进行中 | macOS + iOS 跑通与 CLI 相同的闭环（当前：会话/任务/审批卡/Sidebar 已移植；Home/Settings/Onboarding/Computer/GenUI 待移植，见 `shared/ui/COMPAT.md`） |
 | P0.10 | 宿主壳最小实现：`AppView`(macOS) + `NshAppView`(iOS) 嵌入 + `grantCapabilities` | v0.3.0 | 未开始 | 首方模块随包内置，不走签名下载 |
 | P0.11 | 原生高风险界面：审批 / 密钥设置（不经 TSX 沙箱） | v0.3.0 | 未开始 | `approval.*` 不由模块发起 |
 
@@ -200,3 +200,4 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | v0.3.0-draft | 2026-10-22 | 校正 NSH = Native Shell (nsh.dev)；P0 拆出宿主壳与原生高风险界面（P0.10/P0.11）；P1 新增签名下发与沙箱限额（P1.9/P1.10）；矩阵改为七端（含 GPUI） | — |
 | v0.4.0-draft | 2026-10-22 | **校正重心：CLI 优先**；P0 交付物按 A. CLI本体 / B. 展示层 / C. 中转层 分组（新增 P0.12）；P0 目标改为「纯终端无 UI 无网络跑通」；退出标准按层次拆分并新增「卸载 UI/断开 server 能力不降级」验收 | — |
 | v0.5.0-draft | 2026-10-22 | 补逐端技术选型（`SPEC-TECH-STACK.md`）；P0.1 明确接入 `rpi-agent`/`rpi-ai`，新增 P0.1b（`rpi-harness` session 层） | — |
+| v0.6.0-draft | 2026-10-22 | 按实现回填状态：P0.1–P0.8 已完成（`apps/cli` 可编译可跑，见 apps/cli/README.md）；P0.9 进行中（`shared/ui` 已移植会话/任务/审批卡/Sidebar，逐项对照见 COMPAT.md） | — |

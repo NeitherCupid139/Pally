@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-CHANGELOG |
-| 版本 | v0.6.0-draft |
+| 版本 | v0.7.0-draft |
 | 状态 | 草案 |
 | 最近更新 | 2026-10-22 |
 
@@ -13,6 +13,32 @@
 > **编号体系重置说明**：2026-10-22 起文档体系重置为 0.x 草案序列。
 > 历史上的「PRD 1.0」不参与本编号，已封存于 `docs/archive/PRD-1.0-2026-10-21.md`。
 > 升 `1.0.0` 的冻结条件见 `RPD.md` §12。
+
+---
+
+## [0.7.0-draft] — 2026-10-22
+
+### Added
+
+- **`apps/cli` 落地实现**（P0.1–P0.8）：`pally` Rust Agent Runtime，含
+  `src/loop/`（`rpi-*` 唯一隔离层，模块名 `engine`）、Policy Engine（R0–R3）、
+  Approval Service（参数哈希 + 过期 + 幂等）、Tool Registry + ToolExecutor（策略前置 +
+  幂等键 + `pending_exec` 跨进程恢复执行）、SQLite Store（版本化迁移）、
+  `rpi-harness` session JSONL、Secret Store（OS Keychain）+ 日志脱敏 writer、
+  本地 IPC（loopback + token）+ Typed Client API v1、`apps/cli/README.md`。
+- **`shared/ui` 起 NSH TSX 模块**（P0.9 进行中）：`nsh init` 起 app；`src/theme.ts`
+  复刻 `index.css`；`Icon.tsx`（Canvas + Path2D，26 个图标）、`Avatar.tsx`、
+  `ui.tsx`、`Messages.tsx`、`Chat.tsx`、`Sidebar.tsx`、`Tasks.tsx` 逐文件 1:1 移植；
+  `shared/ui/COMPAT.md` 记录逐文件状态与 11 项已知差异；`shared/ui/README.md` 写边界纪律。
+
+### Changed
+
+- `ROADMAP.md` 按实现回填状态：P0.1–P0.8 已完成，P0.9 进行中；版本升 `v0.6.0-draft`。
+
+### Notes
+
+- 未做单元测试与端到端测试（项目约定）；验证方式为 `cargo clippy` / `nsh check` /
+  手册化的 CLI 冒烟（政策闸门、跨进程审批、幂等命中、越界先中断、IPC 401）。
 
 ---
 
@@ -169,3 +195,4 @@
 | 0.4.0-draft | 补 Relay 协议版本与连接恢复文档 | P1.3 |
 | 0.5.0-draft | 补成本模型与配额口径文档（实测后） | P1.7、NFR-COST-1 |
 | 0.6.0-draft | 图示改为 Mermaid（已完成）；继续补 PERMISSIONS / DATA-MODEL | P0.3、P0.1 |
+| 0.7.0-draft | UI 剩余界面移植（Home / Settings / Onboarding / NewBotDialog / Computer* / GenUI）；契约类型生成脚本 | P0.9、P0.8 |
