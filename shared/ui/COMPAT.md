@@ -55,7 +55,8 @@
 | C-20 | `GenUI` Directions 按钮 | `<a target="_blank">` 打开 Google 地图 | NSH 无外链 API：静态按钮，宿主壳接入后替换为系统打开 | 点击无跳转 |
 | C-21 | 等宽字体（`PrCard` / `DeployCard`） | Tailwind `font-mono` | `fontFamily: "monospace"` 泛型族，由平台解析 | 字形取决于平台等宽字体 |
 | C-22 | 进度条宽度过渡 | `transition-[width]` | 运行时 `transitionProperty` 白名单不含 `width`，改 `"all"`（是否插值由运行时决定，`nsh trace` 已确认不再告警） | 宽度变化可能瞬时完成 |
-| C-23 | `Sidebar` 顶行 / `Onboarding` 视觉层 | 画假 macOS 窗口装饰（红黄绿灯 + 「桌面标题栏」行）模拟浏览器演示环境 | 整体删除：桌面窗口自带原生标题栏与原生红绿灯（`nsh-platform-macos` 的 `Titled` 窗口），顶行只保留 Home/New 按钮 | 不再出现自制窗口装饰 |
+| C-23 | `Sidebar` 顶行 / `Onboarding` 视觉层 | 画假 macOS 窗口装饰（红黄绿灯 + 「桌面标题栏」行）模拟浏览器演示环境 | 整体删除：窗口装饰一律用系统原生的，顶行只保留 Home/New 按钮 | 不再出现自制窗口装饰 |
+| C-24 | 桌面窗口装饰 | 浏览器原型无窗口概念 | `Window.setTitleBar("hidden", 60)`：无系统标题栏（标题文字一并隐藏），**原生红绿灯保留**、居中在 Sidebar 顶行 60pt 里；拖拽区为 Sidebar 顶行与 Onboarding 头部（`windowDrag`） | 窗口顶部无标题文字；窗口移动靠顶行/头部拖拽 |
 
 ---
 

@@ -552,8 +552,9 @@ export default function Onboarding({
         )}
 
         <View style={{ flex: 1, minWidth: 0, flexDirection: "column" }}>
-          {/* 头部：返回 / 进度 / 跳过 */}
-          <View style={{ flexShrink: 0 }}>
+          {/* 头部：返回 / 进度 / 跳过（桌面兼任窗口拖拽区：引导期
+              Sidebar 顶行不在，窗口别处没有可拖的地方） */}
+          <View desktop={{ windowDrag: true }} style={{ flexShrink: 0 }}>
             <View
               style={{
                 alignSelf: "center",

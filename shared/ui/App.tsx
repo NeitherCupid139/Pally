@@ -665,4 +665,10 @@ export function App(): JSX.Element {
 }
 
 import { mount } from "nsh"
+import { isAvailable as desktopShell, Window as NshWindow } from "nsh/desktop"
+
+// 桌面：隐藏系统标题栏，但保留原生红绿灯——它们居中在 Sidebar 顶行
+// （60pt，windowDrag 拖拽区）里。移动端为空操作。
+if (desktopShell) NshWindow.setTitleBar("hidden", 60)
+
 mount(App)

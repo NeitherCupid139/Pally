@@ -271,10 +271,12 @@ export default function Sidebar({
         borderRightColor: "rgba(0,0,0,0.06)",
       }}
     >
-      {/* 桌面顶行（Home/New）：窗口装饰（标题栏、红绿灯）用宿主原生
-          的，不在这里画（差异见 COMPAT.md C-23） */}
+      {/* 桌面顶行（Home/New）：系统标题栏已隐藏（App.tsx），原生红绿灯
+          居中在本行 60pt 里、落在左侧空白处；本行是窗口拖拽区
+          （差异见 COMPAT.md C-23/C-24） */}
       {desktop && (
         <View
+          desktop={{ windowDrag: true }}
           style={{
             height: 60,
             flexShrink: 0,
