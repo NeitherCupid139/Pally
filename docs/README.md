@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-DOCS |
-| 版本 | v0.11.0-draft |
+| 版本 | v0.12.0-draft |
 | 状态 | 草案 |
 | 最近更新 | 2026-10-22 |
 
@@ -16,7 +16,7 @@
 | 我想知道 | 去读 | 版本 |
 | --- | --- | --- |
 | 产品要做什么、边界在哪 | [`RPD.md`](RPD.md) | v0.9.0-draft |
-| 先做什么、做到什么算完成 | [`ROADMAP.md`](ROADMAP.md) | v0.13.0-draft |
+| 先做什么、做到什么算完成 | [`ROADMAP.md`](ROADMAP.md) | v0.14.0-draft |
 | 系统怎么分层、代码放哪 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | v0.10.0-draft |
 | **每端用什么技术** | [`SPEC-TECH-STACK.md`](SPEC-TECH-STACK.md) | v0.1.0-draft |
 | **哪个目录才是核心** | [`adr/ADR-0002`](adr/ADR-0002-rust-runtime-boundary.md) | v0.2.0-draft |
@@ -105,3 +105,4 @@
 | v0.9.0-draft | 2026-10-22 | 同步索引：ROADMAP v0.11.0 / ARCHITECTURE v0.10.0（对应 P0.12 落地） | — |
 | v0.10.0-draft | 2026-10-22 | 同步索引：ROADMAP v0.12.0（对应 P0.9 视觉过关 + 宿主壳联调落地） | — |
 | v0.11.0-draft | 2026-10-22 | 同步索引：ROADMAP v0.13.0（对应 mock 演示数据移除） | — |
+| v0.12.0-draft | 2026-10-22 | 同步索引：ROADMAP v0.14.0 / ARCHITECTURE v0.11.0（对应 P0.13 模型配置一键导入） | — |

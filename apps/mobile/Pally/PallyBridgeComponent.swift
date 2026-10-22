@@ -47,6 +47,38 @@ final class PallyBridgeComponent: NSObject, NshComponent {
                     NSLog("pally: 建任务失败：\(e.message)")
                 }
             }
+        case "modelImportScan":
+            IPCClient.shared.modelImportScan { [weak self] result in
+                guard let self else { return }
+                switch result {
+                case .failure(let e):
+                    NSLog("pally: 扫描模型导入失败：\(e.message)")
+                case .success(let items):
+                    if let data = try? JSONSerialization.data(withJSONObject: items),
+                       let json = String(data: data, encoding: .utf8) {
+                        self.ctx.emit("modelImports", json)
+                    }
+                }
+            }
+        case "modelImportApply":
+            guard let id = args?["id"] as? String else { return }
+            IPCClient.shared.modelImportApply(id: id) { [weak self] result in
+                guard let self else { return }
+                var payload: [String: Any] = ["ok": false, "id": id]
+                switch result {
+                case .failure(let e):
+                    payload["error"] = e.message
+                case .success(let data):
+                    payload["ok"] = true
+                    payload["provider"] = data["provider"]
+                    payload["model"] = data["id"]
+                    payload["base_url"] = data["base_url"]
+                }
+                if let j = try? JSONSerialization.data(withJSONObject: payload),
+                   let json = String(data: j, encoding: .utf8) {
+                    self.ctx.emit("modelImportDone", json)
+                }
+            }
         case "decideApproval":
             // 审批决定走原生界面（P0.11 边界）；展示当前全部待审批。
             presenter?.present(

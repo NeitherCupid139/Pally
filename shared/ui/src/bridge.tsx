@@ -39,12 +39,42 @@ export const liveApprovals = signal<LiveApproval[]>([])
 /** 宿主桥是否已连上（收到过至少一次快照）。 */
 export const bridgeOnline = signal(false)
 
+// ---------- 模型配置一键导入（P0.13）----------
+
+/** `model.import.scan` 的一行（不含密钥）。 */
+export interface ModelImportCandidate {
+  id: string
+  source: string
+  provider: string
+  api: string
+  base_url: string
+  model: string
+  model_label?: string | null
+  has_key: boolean
+}
+
+export const modelImports = signal<ModelImportCandidate[]>([])
+export const modelImportState = signal<{
+  busy: boolean
+  appliedId: string | null
+  error: string | null
+}>({ busy: false, appliedId: null, error: null })
+
+export function requestModelImportScan() {
+  bridgeCommand("modelImportScan")
+}
+
+export function applyModelImport(id: string) {
+  modelImportState.set({ busy: true, appliedId: null, error: null })
+  bridgeCommand("modelImportApply", { id })
+}
+
 const PallyBridge = nativeComponent<
   { ref?: unknown },
-  { snapshot: string }
+  { snapshot: string; modelImports: string; modelImportDone: string }
 >("PallyBridge", {
   props: [],
-  events: ["snapshot"],
+  events: ["snapshot", "modelImports", "modelImportDone"],
 })
 
 type BridgeRef = { command?: (name: string, args?: unknown) => void }
@@ -69,11 +99,46 @@ export function PallyBridgeView() {
         // 坏帧丢弃；宿主会在下个周期重推。
       }
     },
+    onModelImports: (data: string) => {
+      try {
+        const items = JSON.parse(data) as ModelImportCandidate[]
+        modelImports.set(items ?? [])
+      } catch {
+        /* 坏帧丢弃 */
+      }
+    },
+    onModelImportDone: (data: string) => {
+      try {
+        const r = JSON.parse(data) as {
+          ok: boolean
+          id: string
+          provider?: string
+          model?: string
+          error?: string
+        }
+        if (r.ok) {
+          modelImportState.set({ busy: false, appliedId: r.id, error: null })
+          // 导入成功后把该条从待选里移除（下次扫描自然刷新）。
+          modelImports.update((xs) => xs.filter((x) => x.id !== r.id))
+        } else {
+          modelImportState.set({
+            busy: false,
+            appliedId: null,
+            error: r.error || "导入失败",
+          })
+        }
+      } catch {
+        /* 坏帧丢弃 */
+      }
+    },
     style: { position: "absolute", width: 0, height: 0, opacity: 0 },
   })
 }
 
-/** 发一条命令给宿主（未连宿主时 no-op，不影响 mock 演示）。 */
-export function bridgeCommand(name: "createTask" | "decideApproval", args?: unknown) {
+/** 发一条命令给宿主（未连宿主时 no-op，设计沙箱里全部安全空转）。 */
+export function bridgeCommand(
+  name: "createTask" | "decideApproval" | "modelImportScan" | "modelImportApply",
+  args?: unknown,
+) {
   ref?.command?.(name, args)
 }

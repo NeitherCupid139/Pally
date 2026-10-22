@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | ADR-0001 |
-| 版本 | v0.2.0-draft |
+| 版本 | v0.3.0-draft |
 | 状态 | 草案（已采纳，随 RPD 评审） |
 | 日期 | 2026-10-22 |
 | 关联 | `RPD.md` §0-1、§2 |
@@ -28,6 +28,9 @@ v0.1.0 曾把「自托管部署」单独记为 BYOS（Bring Your Own Server）�
 - **不设 BYOS**：自托管部署（云主机/家用服务器）在运行模式上仍单列为 Self-hosted
   （`RPD.md` §2.1），但术语上属于 BYOM，不再引入第三个缩写。
 - 对外文案禁止用 BYOM 泛指 BYOK。
+- **易混点（2026-10-22 补充）**：BYOM 是「机器」维度，BYOK 是「Key」维度。
+  「从 pi / OpenCode / Codex 导入本机已配置的模型」这类功能，**不是 BYOM**，
+  叫「模型配置一键导入」，属 BYOK 口径的落地（导入的是 Key + 端点 + 模型 id）。
 - 组合示例：BYOM + BYOK（全本地全自带）、Self-hosted BYOM + 平台 Key（自托管但用托管模型）。
 
 ## 后果
@@ -46,3 +49,4 @@ v0.1.0 曾把「自托管部署」单独记为 BYOS（Bring Your Own Server）�
 | --- | --- | --- |
 | v0.1.0-draft | 2026-10-22 | 初稿（BYOM / BYOK / BYOS 三概念） |
 | v0.2.0-draft | 2026-10-22 | 撤销 BYOS：自托管部署并入 BYOM，改为两概念；文件更名为 `ADR-0001-byom-byok.md` |
+| v0.3.0-draft | 2026-10-22 | 补「易混点」：BYOM = 自带机器、BYOK = 自带 Key；模型配置一键导入（pi / OpenCode / Codex）属 BYOK 口径，不得称 BYOM |

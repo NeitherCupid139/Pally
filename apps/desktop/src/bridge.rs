@@ -39,12 +39,17 @@ pub fn register(app_view: &nsh_platform_macos::AppView) {
             );
             let stop = Arc::new(AtomicBool::new(false));
             spawn_poll(ctx.clone(), Arc::clone(&stop));
-            Box::new(PallyBridge { view, stop })
+            Box::new(PallyBridge {
+                ctx,
+                view,
+                stop,
+            })
         }),
     );
 }
 
 pub struct PallyBridge {
+    ctx: ComponentContext,
     view: Retained<NSView>,
     /// 组件卸载（Drop）时让轮询线程退出。
     stop: Arc<AtomicBool>,
@@ -88,6 +93,54 @@ impl NativeComponent for PallyBridge {
                     });
                     if let Err(e) = ipc::request(&ep, "POST", "/v1/task/run", Some(&body), false) {
                         eprintln!("pally: 建任务失败：{e}");
+                    }
+                });
+            }
+            "modelImportScan" => {
+                let ctx = self.ctx.clone();
+                std::thread::spawn(move || {
+                    let Ok(ep) = ipc::Endpoint::discover() else {
+                        eprintln!("pally: CLI 未运行，无法扫描模型导入");
+                        return;
+                    };
+                    match ipc::request(&ep, "GET", "/v1/model/import/scan", None, true) {
+                        Ok(resp) => {
+                            let items = resp["data"].clone();
+                            ctx.emit(
+                                "modelImports",
+                                serde_json::Value::String(items.to_string()),
+                            );
+                        }
+                        Err(e) => eprintln!("pally: 扫描模型导入失败：{e}"),
+                    }
+                });
+            }
+            "modelImportApply" => {
+                let Some(id) = args["id"].as_str().map(str::to_string) else {
+                    return;
+                };
+                let ctx = self.ctx.clone();
+                std::thread::spawn(move || {
+                    let done = |ok: bool, error: Option<String>| {
+                        let payload = json!({ "ok": ok, "id": id, "error": error });
+                        ctx.emit(
+                            "modelImportDone",
+                            serde_json::Value::String(payload.to_string()),
+                        );
+                    };
+                    let Ok(ep) = ipc::Endpoint::discover() else {
+                        done(false, Some("pally CLI 未运行".into()));
+                        return;
+                    };
+                    let body = json!({
+                        "schema_version": 1,
+                        "idempotency_key": format!("model-import-{id}-{}", now_ms()),
+                        "client": "desktop-bridge",
+                        "id": id,
+                    });
+                    match ipc::request(&ep, "POST", "/v1/model/import/apply", Some(&body), true) {
+                        Ok(_) => done(true, None),
+                        Err(e) => done(false, Some(e)),
                     }
                 });
             }

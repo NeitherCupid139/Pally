@@ -491,14 +491,29 @@ pub fn provider_from_spec(
         .build()
         .map_err(|e| Error::config(format!("构建 HTTP 客户端失败：{e}")))?;
 
-    let base = rpi_ai::Model::new(
+    // wire 协议 + 端点：模型配置导入可带自定义 base_url（P0.13）；缺省用官方端点。
+    let (api, default_base) = match provider_name {
+        "anthropic" => (rpi_ai::Api::AnthropicMessages, "https://api.anthropic.com"),
+        "openai" | "openai-compatible" => {
+            (rpi_ai::Api::OpenaiCompletions, "https://api.openai.com/v1")
+        }
+        other => {
+            return Err(Error::config(format!(
+                "未知 provider：{other}（支持 anthropic / openai-compatible / faux）"
+            )))
+        }
+    };
+    let base = spec
+        .base_url
+        .clone()
+        .unwrap_or_else(|| default_base.to_string());
+    let model = spec.apply(rpi_ai::Model::new(
         model_id.to_string(),
         model_id.to_string(),
-        rpi_ai::Api::AnthropicMessages,
+        api,
         provider_name.to_string(),
-        "https://api.anthropic.com".to_string(),
-    );
-    let model = spec.apply(base);
+        base,
+    ));
 
     let provider: ModelProvider = match provider_name {
         "anthropic" => Arc::new(
@@ -508,7 +523,9 @@ pub fn provider_from_spec(
                 vec![model],
             ),
         ),
-        "openai" | "openai-completions" => Arc::new(
+        // 官方 openai 档允许从环境补 Key；自定义端点（BYOK 口径）显式不继承
+        // OPENAI_API_KEY，避免本机环境变量悄悄顶掉导入的密钥。
+        "openai" if spec.base_url.is_none() => Arc::new(
             rpi_ai::providers::openai_completions::OpenAiCompletionsProvider::with_models(
                 "openai",
                 Some(api_key),
@@ -516,11 +533,14 @@ pub fn provider_from_spec(
                 vec![model],
             ),
         ),
-        other => {
-            return Err(Error::config(format!(
-                "未知 provider：{other}（支持 anthropic / openai / faux）"
-            )))
-        }
+        _ => Arc::new(
+            rpi_ai::providers::openai_completions::OpenAiCompletionsProvider::with_models_without_env_api_key(
+                provider_name,
+                Some(api_key),
+                http,
+                vec![model],
+            ),
+        ),
     };
     Ok(provider)
 }

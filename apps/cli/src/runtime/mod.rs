@@ -32,6 +32,8 @@ pub struct Runtime {
     instance_key: Vec<u8>,
     /// 本次运行时的主 token（owner / 本机路径）。`serve` 把它写进 ipc.json。
     pub instance_token: String,
+    /// 模型配置导入 / `pally model use` 的免重启覆盖（None = 用 config.toml）。
+    pub model_override: std::sync::Mutex<Option<crate::model::ModelSelection>>,
 }
 
 /// 连接票据有效期。短期：泄露窗口以分钟计，撤销靠 `device revoke`。
@@ -90,7 +92,52 @@ impl Runtime {
             secrets: SecretStore::open(SecretKind::ModelApiKey)?,
             registry,
             instance_token: uuid::Uuid::now_v7().to_string(),
+            model_override: std::sync::Mutex::new(None),
         })
+    }
+
+    /// 当前模型选择：覆盖优先，缺省回落 config.toml。
+    pub fn model_selection(&self) -> crate::model::ModelSelection {
+        if let Ok(g) = self.model_override.lock() {
+            if let Some(sel) = g.as_ref() {
+                return sel.clone();
+            }
+        }
+        crate::model::ModelSelection {
+            provider: self.config.model_provider.clone(),
+            id: self.config.model_id.clone(),
+            base_url: if self.config.model_base_url.is_empty() {
+                None
+            } else {
+                Some(self.config.model_base_url.clone())
+            },
+        }
+    }
+
+    /// 模型配置一键导入：扫本机其他工具（pi / OpenCode / Codex）的模型配置。
+    /// 结果**不含密钥**，可安全展示。
+    pub fn scan_model_imports(&self) -> Result<Vec<crate::model::import::ImportCandidate>> {
+        Ok(crate::model::import::scan())
+    }
+
+    /// 应用一条导入：密钥入 Keychain、选择写 config.toml 并设置运行时覆盖。
+    pub fn apply_model_import(&self, id: &str) -> Result<crate::model::ModelSelection> {
+        let cand = crate::model::import::scan()
+            .into_iter()
+            .find(|c| c.id == id)
+            .ok_or_else(|| Error::config(format!("找不到可导入的配置：{id}")))?;
+        if !cand.has_key {
+            return Err(Error::config(format!(
+                "{}（{}）没有可用的 API Key",
+                cand.source, cand.provider
+            )));
+        }
+        let sel = crate::model::import::apply(&cand, &self.config.data_dir)?;
+        if let Ok(mut g) = self.model_override.lock() {
+            *g = Some(sel.clone());
+        }
+        tracing::info!(target: "pally::runtime", source = %cand.source, model = %sel.id, "已导入模型配置（BYOK 口径）");
+        Ok(sel)
     }    /// 注册内建工具集（read/write/edit/bash/grep/find/ls）——经 `loop/` 适配。
     fn build_registry(config: &Config) -> Registry {
         let mut reg = Registry::new();
@@ -147,16 +194,15 @@ impl Runtime {
         }
 
         let mut spec = ModelSpec::new(&task.prompt);
-        spec.provider = if offline {
-            "faux".into()
+        if offline {
+            spec.provider = "faux".into();
+            spec.id = "faux".into();
         } else {
-            self.config.model_provider.clone()
-        };
-        spec.id = if offline {
-            "faux".into()
-        } else {
-            self.config.model_id.clone()
-        };
+            let sel = self.model_selection();
+            spec.provider = sel.provider;
+            spec.id = sel.id;
+            spec.base_url = sel.base_url;
+        }
 
         let resolved = model::resolve(&spec, &self.secrets)?;
 

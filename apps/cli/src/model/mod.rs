@@ -7,6 +7,8 @@
 
 use std::sync::Arc;
 
+pub mod import;
+
 use crate::engine::ModelProvider;
 use crate::error::{Error, Result};
 use crate::secret::{SecretKind, Store as SecretStore};
@@ -16,6 +18,8 @@ use crate::secret::{SecretKind, Store as SecretStore};
 pub struct ModelSpec {
     pub provider: String,
     pub id: String,
+    /// 自定义端点（模型配置导入；None = provider 官方默认端点）。
+    pub base_url: Option<String>,
     /// 用户给的自然语言输入。
     pub prompt: String,
     pub max_tokens: Option<u64>,
@@ -27,6 +31,7 @@ impl ModelSpec {
         Self {
             provider: "anthropic".into(),
             id: "claude-3-5-sonnet-latest".into(),
+            base_url: None,
             prompt: prompt.into(),
             max_tokens: None,
             temperature: None,
@@ -87,6 +92,15 @@ pub fn resolve(spec: &ModelSpec, secrets: &SecretStore) -> Result<Resolved> {
         model,
         offline: false,
     })
+}
+
+/// 运行期模型选择（模型配置导入的免重启覆盖；缺省回落到 `config.toml`）。
+#[derive(Debug, Clone)]
+pub struct ModelSelection {
+    /// `anthropic` | `openai-compatible`（网关据此选 wire 协议）。
+    pub provider: String,
+    pub id: String,
+    pub base_url: Option<String>,
 }
 
 /// 用量统计（写 `usage` 事件；成本口径见 NFR-COST-1，未实测前不对外承诺）。

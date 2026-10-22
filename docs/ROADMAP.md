@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-ROADMAP |
-| 文档版本 | v0.13.0-draft |
+| 文档版本 | v0.14.0-draft |
 | 状态 | 草案（评审中，日期为目标不是承诺） |
 | 首次成文 | 2026-10-22 |
 | 最近更新 | 2026-10-22 |
@@ -72,6 +72,7 @@
 
 | 编号 | 交付物 | 版本 | 状态 | 验收方式 |
 | --- | --- | --- | --- | --- |
+| P0.13 | 模型配置一键导入：Onboarding 导入本机 pi / OpenCode / Codex 配置的模型 | v0.4.0 | 待验收 | `pally model scan/use` 终端可验证；导入后任务免重启换模型（当前：scan 三家配置（结果不含密钥）+ apply 密钥直写 Keychain + config.toml 持久化 + 运行时覆盖；网关支持自定义 base_url（anthropic / openai-compatible 两种 wire）；Onboarding 第 2 步导入卡经宿主桥（`modelImportScan`/`modelImportApply` 命令 + `modelImports`/`modelImportDone` 事件）。真机扫描通过（本机 5 条候选），端到端 apply 留人工（首次会弹 Keychain 授权）） |
 | P0.12 | 最小控制面：设备注册 + 连接票据（仅用于把壳接回 CLI） | v0.3.0 | 待验收 | Relay 不可用时 CLI 本地仍可跑（当前：CLI 本地承载——`devices` 表 + `pally device register/list/revoke` + 短期 HMAC 票据（约 15 分钟，撤销即时生效）+ 无鉴权换票端点 `POST /v1/auth/ticket` + IPC 鉴权扩展（owner token 或有效票据）；iOS「连接」页填凭据自动换票；`apps/server` 只放契约同形骨架（501），本地路径不经过它。终端冒烟 9 项全过，实跑验收留给人工） |
 
 ### 1.2 退出标准（Exit Criteria）
@@ -208,3 +209,4 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | v0.11.0-draft | 2026-10-22 | P0.12 状态回填为待验收：最小控制面由 CLI 本地承载（`device/` 设备注册 + 短期 HMAC 连接票据 + `/v1/auth/ticket` 换票 + IPC 鉴权双路：owner token 或有效票据，撤销查表即时生效）；iOS 新增「连接」页（凭据 → 自动换票）；`apps/server` 建立契约同形骨架（501，P1.1 迁 D1），本地路径不经过它——验收「Relay 不可用时 CLI 本地仍可跑」由构造保证 | — |
 | v0.12.0-draft | 2026-10-22 | P0.9 视觉过关（人工确认 2026-10-22）并完成宿主壳联调：CLI 新增 `task.run`（建任务后台跑）；两端注册 `PallyBridge` 原生组件桥（宿主 2s 轮询推 snapshot，模块 `createTask`/`decideApproval` 命令出；desktop 决策回主线程弹原生 NSAlert，iOS 弹原生审批页）；`shared/ui` 新增 `src/bridge.tsx` + Tasks 页「本机任务」段（设计稿之外的增量，见 COMPAT C-25）。P0 全部交付物（P0.1–P0.12）均已实现，剩人工验收 | — |
 | v0.13.0-draft | 2026-10-22 | 按人工指示移除全部 mock 演示数据：`data.ts` 的 INITIAL_BOTS/SALES_*/DEV_*/HOTELS/RIDE_OPTIONS/DEPLOY_LOGS/TRANSCRIPTS/APP_USAGE 删除，应用从空状态起步（Bot 由用户创建，真实状态经宿主桥来自 CLI）；引导页头像装饰保留为 ONBOARDING_LOOKS 纯外观素材；USER 中性化、连接默认全关；`nsh check` 顺带修掉 Each 导入与隐式 any（C-26 记档） | — |
+| v0.14.0-draft | 2026-10-22 | 新增 P0.13（模型配置一键导入）：CLI `model/import.rs` 扫描 pi（settings.json+models.json）/ OpenCode（opencode.json JSONC+auth.json）/ Codex（config.toml+auth.json），apply 写 Keychain + `Config::save_model_selection`；网关支持自定义端点（`ModelSpec.base_url` + `with_models_without_env_api_key`，自定义档不继承 OPENAI 环境凭据）；`pally model scan/use/show`；IPC `/v1/model/import/*`（原生专用）；桥协议 +2 命令 +2 事件；Onboarding 第 2 步导入卡（C-27）。端到端 apply 因 dev 二进制首次访问 Keychain 会弹授权框，留人工验收 | — |

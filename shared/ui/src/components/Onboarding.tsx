@@ -9,7 +9,7 @@
 // - SVG 连线（step 2）用 Canvas 复刻：几何一致，虚线 setLineDash。
 
 import { Canvas, Path2D } from "nsh/canvas"
-import { Input, Scroll, Text, View, signal, type JSX } from "nsh"
+import { Input, Scroll, Text, View, effect, signal, type JSX } from "nsh"
 import type { AppId, Look } from "../data"
 import {
   APP_SCOPES,
@@ -19,6 +19,13 @@ import {
   INITIAL_CONNECTIONS,
   TEMPLATES,
 } from "../data"
+import {
+  applyModelImport,
+  bridgeOnline,
+  modelImportState,
+  modelImports,
+  requestModelImportScan,
+} from "../bridge"
 import { cn, sleep, useIsDesktop } from "../lib"
 import Avatar, { AppTile } from "./Avatar"
 import ComputerScreen, { Scaled, Wallpaper } from "./ComputerScreen"
@@ -507,6 +514,13 @@ export default function Onboarding({
   const skip = () =>
     onFinish({ apps: step() >= 2 ? apps() : DEFAULT_APPS })
 
+  // P0.13：进入「连接应用」步时自动扫一次本机模型配置（宿主桥未连时空转）。
+  effect(() => {
+    if (step() === 2 && bridgeOnline() && modelImports().length === 0) {
+      requestModelImportScan()
+    }
+  })
+
   const pickTemplate = (i: number) => {
     tpl.set(i)
     if (i < TEMPLATES.length) {
@@ -845,6 +859,93 @@ export default function Onboarding({
                         </View>
                       )
                     })}
+                  </View>
+                  <View
+                    style={{
+                      marginTop: 16,
+                      borderRadius: 18,
+                      padding: 14,
+                      backgroundColor: "#F4F4F1",
+                      gap: 10,
+                    }}
+                  >
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                      <Icon name="sparkle" size={16} color="rgba(0,0,0,0.55)" />
+                      <Text style={{ flex: 1, fontSize: 14, fontWeight: "600" }}>
+                        一键导入模型（pi / OpenCode / Codex）
+                      </Text>
+                      {!bridgeOnline() && (
+                        <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.4)" }}>
+                          需连接本机 pally
+                        </Text>
+                      )}
+                    </View>
+                    {modelImports().length === 0 ? (
+                      <Text style={{ fontSize: 13, lineHeight: 16.3, color: "rgba(0,0,0,0.45)" }}>
+                        {bridgeOnline()
+                          ? "本机没有检测到可导入的模型配置，可稍后用 `pally model scan` 再看。"
+                          : "启动本机 `pally serve` 后，可把已配置的模型一键导入（密钥直入 Keychain，不经过界面）。"}
+                      </Text>
+                    ) : (
+                      <View style={{ gap: 8 }}>
+                        {modelImports().map((c) => (
+                          <View
+                            style={{
+                              flexDirection: "row",
+                              alignItems: "center",
+                              gap: 10,
+                              borderRadius: 12,
+                              backgroundColor: "#fff",
+                              paddingHorizontal: 12,
+                              paddingVertical: 10,
+                            }}
+                          >
+                            <View style={{ flex: 1, minWidth: 0 }}>
+                              <Text numberOfLines={1} style={{ fontSize: 13.5, fontWeight: "500" }}>
+                                {c.source} · {c.provider}
+                              </Text>
+                              <Text
+                                numberOfLines={1}
+                                style={{ marginTop: 1, fontSize: 12, color: "rgba(0,0,0,0.45)" }}
+                              >
+                                {c.model || "(未指定模型)"} · {c.base_url}
+                              </Text>
+                            </View>
+                            {c.has_key ? (
+                              <View
+                                onPress={() => applyModelImport(c.id)}
+                                accessibilityRole="button"
+                                style={{
+                                  flexShrink: 0,
+                                  borderRadius: 999,
+                                  backgroundColor: "#141414",
+                                  paddingHorizontal: 12,
+                                  paddingVertical: 6,
+                                }}
+                              >
+                                <Text style={{ fontSize: 12.5, fontWeight: "500", color: "#fff" }}>
+                                  {modelImportState().busy ? "导入中…" : "导入"}
+                                </Text>
+                              </View>
+                            ) : (
+                              <Text style={{ flexShrink: 0, fontSize: 12, color: "rgba(0,0,0,0.4)" }}>
+                                无密钥
+                              </Text>
+                            )}
+                          </View>
+                        ))}
+                        {modelImportState().appliedId && (
+                          <Text style={{ fontSize: 12.5, color: "#22A355" }}>
+                            ✓ 已导入，本机 pally 立即生效
+                          </Text>
+                        )}
+                        {modelImportState().error && (
+                          <Text style={{ fontSize: 12.5, color: "#D64545" }}>
+                            {modelImportState().error}
+                          </Text>
+                        )}
+                      </View>
+                    )}
                   </View>
                   <View style={{ marginTop: 16, flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
                     <View style={{ marginTop: 1 }}>

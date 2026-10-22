@@ -40,6 +40,11 @@ pally tool read '{"path":"README.md"}' --resource README.md
 # 密钥（OS Keychain；不进日志、不入库）
 pally secret set | check | clear
 
+# 模型与 BYOM 导入（P0.13：pi / OpenCode / Codex）
+pally model scan                 # 列出本机可导入的模型配置（不含密钥）
+pally model use <id>             # 导入：密钥入 Keychain + 写 config.toml（免重启生效）
+pally model show                 # 当前模型选择
+
 # 设备注册与连接票据（P0.12 最小控制面，本地承载）
 pally device register "iPhone 17"   # → device_id + 一次性 device_secret
 pally device list | revoke <id>     # 撤销即时生效（该设备的票据立刻全部失效）
@@ -99,6 +104,10 @@ HMAC 票据，撤销走 `device revoke`（校验时查表，即时生效）。
   `apps/server` 只放契约同形的骨架，本地路径不经过它。
 - **P0.9 联调（CLI 侧）** `POST /v1/task/run`：创建并后台执行，壳经
   `task.list` 轮询状态；停在审批闸门时由壳发起原生审批。
+- **P0.13 BYOM 一键导入** `model/import.rs`：扫 pi / OpenCode / Codex 的
+  本机配置（scan 不含密钥），apply 密钥直写 Keychain + config.toml +
+  运行时覆盖（serve 不重启换模型）；网关支持自定义端点
+  （`model_base_url`，anthropic / openai-compatible 两种 wire 协议）。
 
 ## 尚未实现
 

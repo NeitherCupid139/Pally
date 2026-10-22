@@ -17,8 +17,9 @@ use serde::Deserialize;
 
 use crate::api::{
     ApiResponse, ApprovalDecide, ApprovalView, DeviceRegister, DeviceRegistered, DeviceRevoke,
-    DeviceTicketRequest, DeviceView, EventView, PolicyProbe, PolicyResult, SecretSet, TaskCreate,
-    TaskCreated, TaskList, TaskRun, TaskView, TicketIssued, CONTRACT_VERSION,
+    DeviceTicketRequest, DeviceView, EventView, ModelImportApply, ModelImported, PolicyProbe,
+    PolicyResult, SecretSet, TaskCreate, TaskCreated, TaskList, TaskRun, TaskView, TicketIssued,
+    CONTRACT_VERSION,
 };
 use crate::error::Result;
 use crate::runtime::Runtime;
@@ -90,6 +91,8 @@ impl Server {
             .route("/v1/device/list", get(device_list))
             .route("/v1/device/revoke", post(device_revoke))
             .route("/v1/auth/ticket", post(auth_ticket))
+            .route("/v1/model/import/scan", get(model_import_scan))
+            .route("/v1/model/import/apply", post(model_import_apply))
             .route("/v1/policy/evaluate", post(policy_evaluate))
             .with_state(state)
     }
@@ -455,6 +458,38 @@ async fn device_revoke(
     })))
 }
 
+// ---------- 模型配置一键导入（P0.13）----------
+
+/// 扫描本机其他工具（pi / OpenCode / Codex）的模型配置。结果不含密钥。
+/// 读别人的配置属敏感读：与 approval/secret 同纪律，原生专用。
+async fn model_import_scan(State(st): State<Arc<Inner>>, headers: HeaderMap) -> impl IntoResponse {
+    check(&headers, &st)?;
+    require_native(&headers)?;
+    let items = st.runtime.scan_model_imports().map_err(internal)?;
+    Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(
+        serde_json::to_value(ApiResponse::ok(items)).unwrap_or_default(),
+    ))
+}
+
+/// 应用一条导入：密钥入 Keychain、写 config.toml、设置运行时覆盖（免重启）。
+async fn model_import_apply(
+    State(st): State<Arc<Inner>>,
+    headers: HeaderMap,
+    Json(req): Json<ModelImportApply>,
+) -> impl IntoResponse {
+    check(&headers, &st)?;
+    require_native(&headers)?;
+    let sel = st.runtime.apply_model_import(&req.id).map_err(internal)?;
+    Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(
+        serde_json::to_value(ApiResponse::ok(ModelImported {
+            provider: sel.provider,
+            id: sel.id,
+            base_url: sel.base_url,
+        }))
+        .unwrap_or_default(),
+    ))
+}
+
 /// 唯一**无鉴权**端点：设备凭据换短期票据。凭据本身就是鉴权；
 /// 失败不区分「不存在 / 凭据错 / 已撤销」，避免给探测者喂信息。
 async fn auth_ticket(
@@ -605,6 +640,11 @@ export interface TicketIssued {
  *
  * 无鉴权端点（凭据即鉴权）：
  *   POST /v1/auth/ticket      { device_id, device_secret } -> TicketIssued
+ *
+ * 模型配置一键导入（原生专用）：
+ *   GET  /v1/model/import/scan                 -> ModelImportCandidate[]
+ *   POST /v1/model/import/apply { id }         -> { provider, id, base_url }
+ * scan 结果不含密钥（只有 has_key）；apply 时密钥直写 Keychain。
  */
 "#
 }

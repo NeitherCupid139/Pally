@@ -266,6 +266,38 @@ pub struct TicketIssued {
     pub expires_at: i64,
 }
 
+/// `model.import.*` —— 模型配置一键导入（P0.13）。
+///
+/// 扫描结果**不含密钥**（只有 `has_key`），可安全展示；apply 才会从来源
+/// 重读密钥直写 Keychain。与审批/密钥同纪律：只由宿主原生界面或终端发起。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ModelImportCandidateView {
+    pub id: String,
+    /// `pi` / `opencode` / `codex`。
+    pub source: String,
+    pub provider: String,
+    /// `anthropic` / `openai-compatible`。
+    pub api: String,
+    pub base_url: String,
+    pub model: String,
+    pub model_label: Option<String>,
+    pub has_key: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ModelImportApply {
+    #[serde(flatten)]
+    pub meta: RequestMeta,
+    pub id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ModelImported {
+    pub provider: String,
+    pub id: String,
+    pub base_url: Option<String>,
+}
+
 /// `policy.evaluate` —— 只判定不执行，供 UI 预览。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PolicyProbe {

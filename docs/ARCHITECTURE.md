@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-ARCH |
-| 文档版本 | v0.10.0-draft |
+| 文档版本 | v0.11.0-draft |
 | 状态 | 草案（评审中） |
 | 首次成文 | 2026-10-22 |
 | 最近更新 | 2026-10-22 |
@@ -200,6 +200,18 @@ apps/cli/
 - 单一契约来源，类型由 Rust 侧生成（对应 `shared/ui/` 的 TS 声明）。
 - 契约变更**必须**升版本，并在 git 提交与相关文档「变更记录」中留痕。
 - 契约 v1 在 P0.9 冻结。
+
+### 2.5.1 宿主桥（PallyBridge，v1）
+
+模块与 CLI 之间**唯一通道**（模块无 loopback 网络，数据由宿主代取）：
+
+| 方向 | 通道 | 内容 |
+| --- | --- | --- |
+| 宿主 → 模块 | `emit(event, JSON字符串)` | `snapshot`（任务+待审批，2s 轮询）、`modelImports`（模型候选，不含密钥）、`modelImportDone` |
+| 模块 → 宿主 | `ref.command(name, args)` | `createTask`、`decideApproval`（转原生确认）、`modelImportScan`、`modelImportApply` |
+
+硬约束：`approval.*`/`secret.*`/`model.import.apply` 的**决定与密钥**
+只在宿主原生路径与 CLI 之间流动；桥只转发数据与意图（P0.11/P0.13）。
 
 ### 2.6 Platform Host Adapter
 
@@ -481,3 +493,4 @@ flowchart TB
 | v0.8.0-draft | 2026-10-22 | 删除 `docs/archive/`（PRD 1.0 原始存档，溯源走 git 历史）；§1 目录树移除对应行 | — |
 | v0.9.0-draft | 2026-10-22 | P0.11 落地：§4.1 契约表新增 `secret.*`（原生专用、永不回明文）；§4.2 新增「原生专用接口」约束（`x-pally-native: 1` 纵深防御，真正边界是宿主能力授予） | — |
 | v0.10.0-draft | 2026-10-22 | P0.12 落地：§5.1 补「P0 形态」注——最小控制面（设备注册 + 短期连接票据）由 `apps/cli` 本地承载，`apps/server` 只放契约同形骨架（P1.1 迁 D1）；§4.1 的 `device.*` 由此有实现 | — |
+| v0.11.0-draft | 2026-10-22 | P0.13 落地：§2.5.1 固化宿主桥协议 v1（snapshot / 命令面，含模型配置导入）；模型配置导入是 ADR-0001 **BYOK** 的第一个实现（BYOM 指自带机器，与本功能无关） | — |

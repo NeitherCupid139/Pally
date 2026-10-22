@@ -240,6 +240,38 @@ final class IPCClient {
         }
     }
 
+    // ---------- P0.13 模型配置一键导入 ----------
+
+    /// 扫描本机其他工具（pi / OpenCode / Codex）的模型配置。结果不含密钥。
+    /// 返回原始 data（数组），序列化后经桥 emit 给模块。
+    func modelImportScan(completion: @escaping (Result<[[String: Any]], IPCError>) -> Void) {
+        request("GET", "v1/model/import/scan", nativeOnly: true) { result in
+            switch result {
+            case .failure(let e): completion(.failure(e))
+            case .success(let obj): completion(.success((obj["data"] as? [[String: Any]]) ?? []))
+            }
+        }
+    }
+
+    /// 应用一条导入（密钥直写 Keychain，不经界面）。
+    func modelImportApply(
+        id: String, completion: @escaping (Result<[String: Any], IPCError>) -> Void
+    ) {
+        let body: [String: Any] = [
+            "schema_version": 1,
+            "idempotency_key": "model-import-\(id)-\(Int(Date().timeIntervalSince1970 * 1000))",
+            "client": "ios-bridge",
+            "id": id,
+        ]
+        request("POST", "v1/model/import/apply", body: body, nativeOnly: true) { result in
+            switch result {
+            case .failure(let e): completion(.failure(e))
+            case .success(let obj):
+                completion(.success((obj["data"] as? [String: Any]) ?? [:]))
+            }
+        }
+    }
+
     // ---------- P0.9 联调：宿主桥的数据面 ----------
 
     func taskList(completion: @escaping (Result<[[String: Any]], IPCError>) -> Void) {

@@ -18,6 +18,8 @@ pub struct Config {
     pub model_provider: String,
     /// 模型 id。
     pub model_id: String,
+    /// 自定义端点（模型配置导入写入；空 = provider 官方默认端点）。
+    pub model_base_url: String,
     /// 单任务工具调用步数上限（防死循环）。
     pub max_steps: u32,
     /// 单任务墙钟上限（秒）。
@@ -36,6 +38,7 @@ impl Default for Config {
             work_dir: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
             model_provider: "anthropic".to_string(),
             model_id: "claude-3-5-sonnet-latest".to_string(),
+            model_base_url: String::new(),
             max_steps: 24,
             task_timeout_secs: 900,
             bind: "127.0.0.1:0".to_string(),
@@ -100,6 +103,7 @@ impl Config {
             match k {
                 "model_provider" => self.model_provider = v.to_string(),
                 "model_id" => self.model_id = v.to_string(),
+                "model_base_url" => self.model_base_url = v.to_string(),
                 "bind" => self.bind = v.to_string(),
                 "max_steps" => {
                     self.max_steps = v.parse().map_err(|_| Error::config("max_steps 非法"))?
@@ -138,6 +142,46 @@ impl Config {
 
     pub fn config_file(&self) -> PathBuf {
         self.data_dir.join("config.toml")
+    }
+
+    /// 持久化模型选择（模型配置导入 / `pally model use`）。
+    ///
+    /// 只改写 `model_provider` / `model_id` / `model_base_url` 三行，
+    /// 其余行（含注释）原样保留。密钥不落这里（只在 Keychain）。
+    pub fn save_model_selection(
+        data_dir: &Path,
+        provider: &str,
+        model_id: &str,
+        base_url: &str,
+    ) -> Result<()> {
+        let path = data_dir.join("config.toml");
+        let existing = std::fs::read_to_string(&path).unwrap_or_default();
+        let keys = ["model_provider", "model_id", "model_base_url"];
+        let values = [provider.to_string(), model_id.to_string(), base_url.to_string()];
+        let mut seen = [false; 3];
+        let mut out = String::with_capacity(existing.len() + 128);
+        for line in existing.lines() {
+            let mut replaced = false;
+            for (i, k) in keys.iter().enumerate() {
+                if line.trim_start().starts_with(&format!("{k}=")) {
+                    out.push_str(&format!("{k} = \"{}\"\n", values[i]));
+                    seen[i] = true;
+                    replaced = true;
+                    break;
+                }
+            }
+            if !replaced {
+                out.push_str(line);
+                out.push('\n');
+            }
+        }
+        for (i, k) in keys.iter().enumerate() {
+            if !seen[i] {
+                out.push_str(&format!("{k} = \"{}\"\n", values[i]));
+            }
+        }
+        std::fs::write(&path, out)?;
+        Ok(())
     }
 
     /// 相对路径一律以 `work_dir` 为根，且禁止逃逸（见 `tools/`）。
