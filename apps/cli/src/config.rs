@@ -1,0 +1,152 @@
+//! 运行时配置。
+//!
+//! 优先级：命令行参数 > 环境变量 > `~/.pally/config.toml` > 内置默认值。
+//! 密钥**永远**不放这里，只走 `secret/`（OS Keychain）。
+
+use std::path::{Path, PathBuf};
+
+use crate::error::{Error, Result};
+
+/// 一份完整的运行时配置。
+#[derive(Debug, Clone)]
+pub struct Config {
+    /// 数据目录（SQLite、session JSONL、日志）。
+    pub data_dir: PathBuf,
+    /// 工作目录（工具执行根目录，越界即拒）。
+    pub work_dir: PathBuf,
+    /// 模型默认 provider id（如 `anthropic`、`openai`、`faux`）。
+    pub model_provider: String,
+    /// 模型 id。
+    pub model_id: String,
+    /// 单任务工具调用步数上限（防死循环）。
+    pub max_steps: u32,
+    /// 单任务墙钟上限（秒）。
+    pub task_timeout_secs: u64,
+    /// 本地 IPC 监听地址；默认只监听 loopback。
+    pub bind: String,
+    /// 审计/日志是否落正文（默认 false，见 NFR-PRIV-1）。
+    pub log_body: bool,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        let home = dirs_home();
+        Self {
+            data_dir: home.join(".pally"),
+            work_dir: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+            model_provider: "anthropic".to_string(),
+            model_id: "claude-3-5-sonnet-latest".to_string(),
+            max_steps: 24,
+            task_timeout_secs: 900,
+            bind: "127.0.0.1:0".to_string(),
+            log_body: false,
+        }
+    }
+}
+
+fn dirs_home() -> PathBuf {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+impl Config {
+    /// 从环境变量 + 配置文件加载；`data_dir` 不存在时创建。
+    pub fn load(data_dir: Option<PathBuf>) -> Result<Self> {
+        let mut cfg = Config::default();
+        if let Some(d) = data_dir {
+            cfg.data_dir = d;
+        }
+        if let Ok(v) = std::env::var("PALLY_DATA_DIR") {
+            cfg.data_dir = PathBuf::from(v);
+        }
+        if let Ok(v) = std::env::var("PALLY_WORK_DIR") {
+            cfg.work_dir = PathBuf::from(v);
+        }
+        if let Ok(v) = std::env::var("PALLY_MODEL_PROVIDER") {
+            cfg.model_provider = v;
+        }
+        if let Ok(v) = std::env::var("PALLY_MODEL_ID") {
+            cfg.model_id = v;
+        }
+        if let Ok(v) = std::env::var("PALLY_BIND") {
+            cfg.bind = v;
+        }
+        if let Ok(v) = std::env::var("PALLY_MAX_STEPS") {
+            cfg.max_steps = v
+                .parse()
+                .map_err(|_| Error::config("PALLY_MAX_STEPS 不是数字"))?;
+        }
+        cfg.load_file()?;
+        cfg.validate()?;
+        Ok(cfg)
+    }
+
+    fn load_file(&mut self) -> Result<()> {
+        let path = self.config_file();
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            return Ok(());
+        };
+        // 极简 TOML：只认 `key = "value"` 与 `key = 123`，避免为一个配置文件引依赖。
+        for line in text.lines() {
+            let line = line.split('#').next().unwrap_or("").trim();
+            if line.is_empty() || line.starts_with('[') {
+                continue;
+            }
+            let Some((k, v)) = line.split_once('=') else {
+                continue;
+            };
+            let (k, v) = (k.trim(), v.trim().trim_matches('"'));
+            match k {
+                "model_provider" => self.model_provider = v.to_string(),
+                "model_id" => self.model_id = v.to_string(),
+                "bind" => self.bind = v.to_string(),
+                "max_steps" => {
+                    self.max_steps = v.parse().map_err(|_| Error::config("max_steps 非法"))?
+                }
+                "task_timeout_secs" => {
+                    self.task_timeout_secs = v
+                        .parse()
+                        .map_err(|_| Error::config("task_timeout_secs 非法"))?
+                }
+                "log_body" => self.log_body = v == "true",
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn validate(&self) -> Result<()> {
+        // 安全硬约束：本地 API 只允许 loopback / UDS（RPD §6.3）。
+        if self.bind.starts_with("0.0.0.0") || self.bind.starts_with("[::]") {
+            return Err(Error::config(
+                "本地 API 禁止监听公网地址（RPD §6.3：仅 loopback / UDS）",
+            ));
+        }
+        std::fs::create_dir_all(&self.data_dir)?;
+        std::fs::create_dir_all(self.sessions_dir())?;
+        Ok(())
+    }
+
+    pub fn db_path(&self) -> PathBuf {
+        self.data_dir.join("pally.db")
+    }
+
+    pub fn sessions_dir(&self) -> PathBuf {
+        self.data_dir.join("sessions")
+    }
+
+    pub fn config_file(&self) -> PathBuf {
+        self.data_dir.join("config.toml")
+    }
+
+    /// 相对路径一律以 `work_dir` 为根，且禁止逃逸（见 `tools/`）。
+    pub fn resolve(&self, p: impl AsRef<Path>) -> PathBuf {
+        let p = p.as_ref();
+        if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            self.work_dir.join(p)
+        }
+    }
+}

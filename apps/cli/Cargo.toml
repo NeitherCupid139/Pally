@@ -1,0 +1,47 @@
+[package]
+name = "pally"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.78"
+description = "pally — 个人 Agent 的 Rust Agent Runtime 本体（唯一业务逻辑所在）"
+license = "MIT"
+
+[[bin]]
+name = "pally"
+path = "src/main.rs"
+
+[dependencies]
+# 异步运行时 / HTTP
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "fs", "process", "sync", "io-util"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+async-trait = { version = "0.1" }
+axum = { version = "0.7", features = ["json", "tokio", "http1"] }
+tower = { version = "0.5" }
+http-body-util = { version = "0.1" }
+
+# 基础库
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
+schemars = { version = "0.8", features = ["preserve_order", "chrono"] }
+thiserror = { version = "1" }
+anyhow = { version = "1" }
+tracing = { version = "0.1" }
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
+clap = { version = "4", features = ["derive"] }
+sha2 = { version = "0.10" }
+hex = { version = "0.4" }
+uuid = { version = "1", features = ["v4", "v7", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+futures = { version = "0.3" }
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
+rusqlite = { version = "0.31", features = ["bundled"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
+
+# rpi 底座（只允许在 src/loop/ 内直接 use；见 ARCHITECTURE.md §1.1 / ADR-0006）
+rpi-agent = "0.7.1"
+rpi-ai = { version = "0.7.1", features = ["providers"] }
+rpi-tools = "0.7.1"
+rpi-harness = "0.7.1"
+
+[dev-dependencies]
+tempfile = "3"

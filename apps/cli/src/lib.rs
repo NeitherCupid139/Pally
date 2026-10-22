@@ -1,0 +1,44 @@
+//! `pally` —— 个人 Agent 的 Rust Agent Runtime。
+//!
+//! 本 crate 是**全仓唯一拥有业务逻辑**的地方（ADR-0002）。架构与边界见
+//! `docs/ARCHITECTURE.md`；需求唯一权威是 `docs/RPD.md`。
+//!
+//! 模块划分与硬边界：
+//!
+//! | 模块 | 职责 | 约束 |
+//! | --- | --- | --- |
+//! | [`runtime`] | 任务状态机 + 编排 | 自研，不可由框架替代 |
+//! | [`policy`] | R0–R3 风险分级与授权判定 | 确定性、可审计、**不由模型决定** |
+//! | [`approval`] | 审批绑定 / 参数哈希 / 过期 | 不做动作执行 |
+//! | [`tools`] | Tool Registry + ToolExecutor | 策略前置 + 幂等 + 审计 |
+//! | [`store`] | SQLite：任务 / 事件 / 审计 / 审批 | 不落密钥与正文 |
+//! | [`session`] | `rpi-harness` session 树与 JSONL | session ≠ 任务状态机 |
+//! | [`engine`] | `rpi-*` 的唯一隔离层 | 其他模块禁止 `use rpi_*` |
+//! | [`model`] | Model Gateway（Provider 适配） | 不持有明文 Key |
+//! | [`secret`] | OS Keychain 封装 + 日志脱敏 | 不缓存明文到磁盘 |
+//! | [`api`] | Typed Client API（唯一契约真源） | 高危接口不可下发给模块 |
+//! | [`config`] | 运行时配置 | 本地 API 仅 loopback / UDS |
+//!
+//! `engine` 对应的目录是 `src/loop/`（`loop` 是关键字，无法直接做模块名）。
+//! [`logging`] 是 `tracing` 的脱敏出口。
+
+pub mod api;
+pub mod approval;
+pub mod config;
+#[path = "loop/mod.rs"]
+pub mod engine;
+pub mod error;
+pub mod logging;
+pub mod model;
+pub mod policy;
+pub mod runtime;
+pub mod secret;
+pub mod session;
+pub mod store;
+pub mod tools;
+
+/// 版本号（`pally --version` 与契约声明共用）。
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// 契约版本（与 [`api::CONTRACT_VERSION`] 同源）。
+pub const CONTRACT_VERSION: u32 = api::CONTRACT_VERSION;

@@ -1,0 +1,519 @@
+//! SQLite 持久化：任务、事件、审批、审计。
+//!
+//! 与 `session/`（rpi-harness 的对话 session 树）**分开**：
+//! session 是执行连续性（崩溃恢复单位），这里是**业务状态与审计**（授权判定依据）。
+//! 见 `docs/ARCHITECTURE.md` §1.1 的说明，两者不可合并。
+//!
+//! 约定：
+//! - 全部表带 `schema_version`；迁移只向前（`migrations` 数组），不支持隐式降级。
+//! - 审计表**不落密钥、不落正文**（NFR-PRIV-1）。
+
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use rusqlite::{params, Connection, OptionalExtension};
+
+use crate::error::{Error, Result};
+use crate::runtime::task::{EventKind, Task, TaskEvent, TaskState};
+
+/// 迁移脚本：索引 + 1 即版本号。**只追加，不改历史**。
+const MIGRATIONS: &[&str] = &[
+    // v1：初始 schema
+    r#"
+    CREATE TABLE IF NOT EXISTS tasks (
+        id            TEXT PRIMARY KEY,
+        title         TEXT NOT NULL,
+        prompt        TEXT NOT NULL,
+        state         TEXT NOT NULL,
+        seq           INTEGER NOT NULL DEFAULT 0,
+        step_seq      INTEGER NOT NULL DEFAULT 0,
+        session_id    TEXT,
+        last_error    TEXT,
+        created_at    INTEGER NOT NULL,
+        updated_at    INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS task_events (
+        event_id       TEXT PRIMARY KEY,
+        task_id        TEXT NOT NULL,
+        seq            INTEGER NOT NULL,
+        kind           TEXT NOT NULL,
+        payload        TEXT NOT NULL,
+        schema_version INTEGER NOT NULL,
+        created_at     INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_events_task_seq ON task_events(task_id, seq);
+    CREATE TABLE IF NOT EXISTS approvals (
+        id             TEXT PRIMARY KEY,
+        task_id        TEXT NOT NULL,
+        action         TEXT NOT NULL,
+        resource       TEXT NOT NULL,
+        params_hash    TEXT NOT NULL,
+        risk           TEXT NOT NULL,
+        expires_at     INTEGER NOT NULL,
+        status         TEXT NOT NULL,
+        reason         TEXT,
+        created_at     INTEGER NOT NULL,
+        decided_at     INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_approvals_task ON approvals(task_id, status);
+    CREATE TABLE IF NOT EXISTS idempotency (
+        key         TEXT PRIMARY KEY,
+        tool        TEXT NOT NULL,
+        result      TEXT NOT NULL,
+        created_at  INTEGER NOT NULL
+    );
+    "#,
+    // v2：待执行请求（审批通过后仍要能真正执行；否则闸门只是装饰）
+    r#"
+    CREATE TABLE IF NOT EXISTS pending_exec (
+        approval_id  TEXT PRIMARY KEY,
+        task_id      TEXT NOT NULL,
+        tool         TEXT NOT NULL,
+        resource     TEXT NOT NULL,
+        params       TEXT NOT NULL,
+        created_at   INTEGER NOT NULL
+    );
+    "#,
+];
+
+/// 存储句柄。内部单连接 + 互斥锁（单进程运行时，够用且事务边界清晰）。
+#[derive(Clone)]
+pub struct Store {
+    conn: Arc<Mutex<Connection>>,
+}
+
+impl Store {
+    /// 打开（或创建）数据库并跑迁移。
+    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        let path = path.as_ref();
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let conn = Connection::open(path)?;
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
+        let store = Self {
+            conn: Arc::new(Mutex::new(conn)),
+        };
+        store.migrate()?;
+        Ok(store)
+    }
+
+    /// 内存库（`pally policy test` / 一次性运行用）。
+    pub fn in_memory() -> Result<Self> {
+        let conn = Connection::open_in_memory()?;
+        let store = Self {
+            conn: Arc::new(Mutex::new(conn)),
+        };
+        store.migrate()?;
+        Ok(store)
+    }
+
+    fn with<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|_| Error::store("SQLite 连接被毒化"))?;
+        f(&conn)
+    }
+
+    /// 跑未应用的迁移；版本记录在 `PRAGMA user_version`。
+    fn migrate(&self) -> Result<()> {
+        for (i, sql) in MIGRATIONS.iter().enumerate() {
+            let version = i as i64 + 1;
+            self.with(|conn| {
+                let current: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+                if current >= version {
+                    return Ok(());
+                }
+                conn.execute_batch(sql)?;
+                conn.pragma_update(None, "user_version", version)?;
+                Ok(())
+            })?;
+        }
+        Ok(())
+    }
+
+    pub fn schema_version(&self) -> Result<i64> {
+        self.with(|c| Ok(c.query_row("PRAGMA user_version", [], |r| r.get(0))?))
+    }
+
+    // ---------- tasks ----------
+
+    /// 插入任务并记 `task_created` 事件。
+    pub fn insert_task(&self, task: &Task) -> Result<()> {
+        let task = task.clone();
+        self.with(|conn| {
+            conn.execute(
+                "INSERT INTO tasks (id,title,prompt,state,seq,step_seq,session_id,last_error,created_at,updated_at)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+                params![
+                    task.id,
+                    task.title,
+                    task.prompt,
+                    task.state.as_str(),
+                    task.seq as i64,
+                    task.step_seq as i64,
+                    task.session_id,
+                    task.last_error,
+                    task.created_at,
+                    task.updated_at,
+                ],
+            )?;
+            Ok(())
+        })?;
+        self.append_event(&task.id, EventKind::TaskCreated)?;
+        Ok(())
+    }
+
+    pub fn get_task(&self, id: &str) -> Result<Option<Task>> {
+        self.with(|conn| {
+            let row = conn
+                .query_row(
+                    "SELECT id,title,prompt,state,seq,step_seq,session_id,last_error,created_at,updated_at
+                     FROM tasks WHERE id = ?1",
+                    params![id],
+                    |r| {
+                        // 索引：0 id, 1 title, 2 prompt, 3 state, 4 seq,
+                        // 5 step_seq, 6 session_id, 7 last_error, 8 created_at, 9 updated_at
+                        let state_s: String = r.get(3)?;
+                        Ok(Task {
+                            id: r.get(0)?,
+                            title: r.get(1)?,
+                            prompt: r.get(2)?,
+                            state: TaskState::parse(&state_s).map_err(|e| {
+                                rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::new(
+                                    std::io::ErrorKind::InvalidData,
+                                    e.to_string(),
+                                )))
+                            })?,
+                            seq: r.get::<_, i64>(4)? as u64,
+                            step_seq: r.get::<_, i64>(5)? as u64,
+                            session_id: r.get(6)?,
+                            last_error: r.get(7)?,
+                            created_at: r.get(8)?,
+                            updated_at: r.get(9)?,
+                        })
+                    },
+                )
+                .optional()?;
+            Ok(row)
+        })
+    }
+
+    pub fn list_tasks(&self) -> Result<Vec<Task>> {
+        let ids: Vec<String> = self.with(|conn| {
+            let mut stmt = conn.prepare("SELECT id FROM tasks ORDER BY created_at DESC")?;
+            let rows = stmt
+                .query_map([], |r| r.get::<_, String>(0))?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })?;
+        let mut out = Vec::with_capacity(ids.len());
+        for id in ids {
+            if let Some(t) = self.get_task(&id)? {
+                out.push(t);
+            }
+        }
+        Ok(out)
+    }
+
+    /// 按合法转移更新状态；非法即报错（NFR-REL-2）。
+    pub fn transition(&self, task_id: &str, next: TaskState) -> Result<Task> {
+        let mut task = self
+            .get_task(task_id)?
+            .ok_or_else(|| Error::store(format!("任务不存在：{task_id}")))?;
+        let from = task.state;
+        let state = from.transition(next, task_id)?;
+        let now = chrono::Utc::now().timestamp_millis();
+        self.with(|conn| {
+            conn.execute(
+                "UPDATE tasks SET state = ?2, updated_at = ?3 WHERE id = ?1",
+                params![task_id, state.as_str(), now],
+            )?;
+            Ok(())
+        })?;
+        task.state = state;
+        task.updated_at = now;
+        // 非法转移已在上面被拒；这里记录合法转移。
+        self.append_event(task_id, EventKind::StateChanged { from, to: state })?;
+        Ok(task)
+    }
+
+    pub fn set_error(&self, task_id: &str, err: Option<&str>) -> Result<()> {
+        self.with(|conn| {
+            conn.execute(
+                "UPDATE tasks SET last_error = ?2, updated_at = ?3 WHERE id = ?1",
+                params![task_id, err, chrono::Utc::now().timestamp_millis()],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn set_session(&self, task_id: &str, session_id: &str) -> Result<()> {
+        self.with(|conn| {
+            conn.execute(
+                "UPDATE tasks SET session_id = ?2, updated_at = ?3 WHERE id = ?1",
+                params![task_id, session_id, chrono::Utc::now().timestamp_millis()],
+            )?;
+            Ok(())
+        })
+    }
+
+    // ---------- events ----------
+
+    /// 追加事件，`seq` 由存储分配（单调递增）。
+    pub fn append_event(&self, task_id: &str, kind: EventKind) -> Result<TaskEvent> {
+        let payload = serde_json::to_string(&kind)?;
+        let type_name = match &kind {
+            EventKind::TaskCreated => "task_created",
+            EventKind::StateChanged { .. } => "state_changed",
+            EventKind::PolicyEvaluated { .. } => "policy_evaluated",
+            EventKind::ApprovalRequested { .. } => "approval_requested",
+            EventKind::ApprovalDecided { .. } => "approval_decided",
+            EventKind::ToolStarted { .. } => "tool_started",
+            EventKind::ToolFinished { .. } => "tool_finished",
+            EventKind::AgentMessage { .. } => "agent_message",
+            EventKind::Note { .. } => "note",
+        };
+        let event = self.with(|conn| {
+            let seq: i64 = conn
+                .query_row(
+                    "SELECT COALESCE(MAX(seq), 0) + 1 FROM task_events WHERE task_id = ?1",
+                    params![task_id],
+                    |r| r.get(0),
+                )
+                .unwrap_or(1);
+            let conn2 = conn;
+            let event_id = uuid::Uuid::now_v7().to_string();
+            let now = chrono::Utc::now().timestamp_millis();
+            conn2.execute(
+                "INSERT INTO task_events (event_id,task_id,seq,kind,payload,schema_version,created_at)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7)",
+                params![
+                    event_id,
+                    task_id,
+                    seq,
+                    type_name,
+                    payload,
+                    TaskEvent::SCHEMA_VERSION as i64,
+                    now
+                ],
+            )?;
+            conn2.execute(
+                "UPDATE tasks SET seq = ?2 WHERE id = ?1",
+                params![task_id, seq],
+            )?;
+            Ok(TaskEvent {
+                event_id,
+                task_id: task_id.to_string(),
+                seq: seq as u64,
+                created_at: now,
+                schema_version: TaskEvent::SCHEMA_VERSION,
+                kind,
+            })
+        })?;
+        Ok(event)
+    }
+
+    /// 按 `seq` 升序读事件；`after` 用于续传。
+    pub fn events(&self, task_id: &str, after: Option<u64>) -> Result<Vec<TaskEvent>> {
+        self.with(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT event_id,seq,kind,payload,schema_version,created_at
+                 FROM task_events WHERE task_id = ?1 AND seq > ?2 ORDER BY seq ASC",
+            )?;
+            let rows = stmt
+                .query_map(params![task_id, after.unwrap_or(0) as i64], |r| {
+                    let kind: String = r.get(2)?;
+                    let payload: String = r.get(3)?;
+                    let parsed = serde_json::from_str::<EventKind>(&payload)
+                        .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+                    let _ = kind; // kind 列用于索引查询，payload 才是契约
+                    Ok(TaskEvent {
+                        event_id: r.get(0)?,
+                        task_id: task_id.to_string(),
+                        seq: r.get::<_, i64>(1)? as u64,
+                        kind: parsed,
+                        schema_version: r.get::<_, i64>(4)? as u32,
+                        created_at: r.get(5)?,
+                    })
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+    }
+
+    // ---------- approvals ----------
+
+    pub fn insert_approval(&self, req: &crate::approval::ApprovalRequest) -> Result<()> {
+        let r = req.clone();
+        self.with(|conn| {
+            conn.execute(
+                "INSERT INTO approvals (id,task_id,action,resource,params_hash,risk,expires_at,status,reason,created_at,decided_at)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+                params![
+                    r.id, r.task_id, r.action, r.resource, r.params_hash,
+                    r.risk.as_str(), r.expires_at, r.status.as_str(), r.reason,
+                    r.created_at, r.decided_at
+                ],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn get_approval(&self, id: &str) -> Result<Option<crate::approval::ApprovalRequest>> {
+        self.with(|conn| {
+            let row = conn
+                .query_row(
+                    "SELECT id,task_id,action,resource,params_hash,risk,expires_at,status,reason,created_at,decided_at
+                     FROM approvals WHERE id = ?1",
+                    params![id],
+                    |r| {
+                        Ok(crate::approval::ApprovalRequest {
+                            id: r.get(0)?,
+                            task_id: r.get(1)?,
+                            action: r.get(2)?,
+                            resource: r.get(3)?,
+                            params_hash: r.get(4)?,
+                            risk: crate::policy::Risk::parse(&r.get::<_, String>(5)?),
+                            expires_at: r.get(6)?,
+                            status: crate::approval::ApprovalStatus::parse(&r.get::<_, String>(7)?),
+                            reason: r.get(8)?,
+                            created_at: r.get(9)?,
+                            decided_at: r.get(10)?,
+                        })
+                    },
+                )
+                .optional()?;
+            Ok(row)
+        })
+    }
+
+    /// `task_id = "%"` 表示全部任务（用于启动时清理过期）。
+    pub fn list_approvals(
+        &self,
+        task_id: &str,
+        status: Option<crate::approval::ApprovalStatus>,
+    ) -> Result<Vec<crate::approval::ApprovalRequest>> {
+        let ids: Vec<String> = self.with(|conn| {
+            let sql = "SELECT id FROM approvals
+                       WHERE (?1 = '%' OR task_id = ?1)
+                         AND (?2 = '' OR status = ?2)
+                       ORDER BY created_at DESC";
+            let mut stmt = conn.prepare(sql)?;
+            let rows = stmt
+                .query_map(
+                    params![
+                        task_id,
+                        status.map(|s| s.as_str().to_string()).unwrap_or_default()
+                    ],
+                    |r| r.get::<_, String>(0),
+                )?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })?;
+        let mut out = Vec::with_capacity(ids.len());
+        for id in ids {
+            if let Some(a) = self.get_approval(&id)? {
+                out.push(a);
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn decide_approval(&self, req: &crate::approval::ApprovalRequest) -> Result<()> {
+        let r = req.clone();
+        self.with(|conn| {
+            conn.execute(
+                "UPDATE approvals SET status = ?2, reason = ?3, decided_at = ?4 WHERE id = ?1",
+                params![r.id, r.status.as_str(), r.reason, r.decided_at],
+            )?;
+            Ok(())
+        })
+    }
+
+    // ---------- pending exec ----------
+
+    /// 记录「审批通过后要执行的请求」，使跨进程恢复也能真正执行。
+    pub fn save_pending_exec(
+        &self,
+        approval_id: &str,
+        task_id: &str,
+        tool: &str,
+        resource: &str,
+        params: &serde_json::Value,
+    ) -> Result<()> {
+        let params = serde_json::to_string(params)?;
+        self.with(|conn| {
+            conn.execute(
+                "INSERT OR REPLACE INTO pending_exec (approval_id,task_id,tool,resource,params,created_at)
+                 VALUES (?1,?2,?3,?4,?5,?6)",
+                params![
+                    approval_id,
+                    task_id,
+                    tool,
+                    resource,
+                    params,
+                    chrono::Utc::now().timestamp_millis()
+                ],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn take_pending_exec(
+        &self,
+        approval_id: &str,
+    ) -> Result<Option<(String, String, String, serde_json::Value)>> {
+        self.with(|conn| {
+            let row = conn
+                .query_row(
+                    "SELECT task_id,tool,resource,params FROM pending_exec WHERE approval_id = ?1",
+                    params![approval_id],
+                    |r| {
+                        Ok((
+                            r.get::<_, String>(0)?,
+                            r.get::<_, String>(1)?,
+                            r.get::<_, String>(2)?,
+                            r.get::<_, String>(3)?,
+                        ))
+                    },
+                )
+                .optional()?;
+            match row {
+                None => Ok(None),
+                Some((task, tool, resource, params)) => {
+                    let v: serde_json::Value = serde_json::from_str(&params)?;
+                    Ok(Some((task, tool, resource, v)))
+                }
+            }
+        })
+    }
+
+    // ---------- idempotency ----------
+
+    /// 若幂等键已存在则返回上次结果（避免重复副作用）。
+    pub fn idempotent_lookup(&self, key: &str) -> Result<Option<String>> {
+        self.with(|conn| {
+            Ok(conn
+                .query_row(
+                    "SELECT result FROM idempotency WHERE key = ?1",
+                    params![key],
+                    |r| r.get::<_, String>(0),
+                )
+                .optional()?)
+        })
+    }
+
+    pub fn idempotent_record(&self, key: &str, tool: &str, result: &str) -> Result<()> {
+        self.with(|conn| {
+            conn.execute(
+                "INSERT OR REPLACE INTO idempotency (key,tool,result,created_at) VALUES (?1,?2,?3,?4)",
+                params![key, tool, result, chrono::Utc::now().timestamp_millis()],
+            )?;
+            Ok(())
+        })
+    }
+}

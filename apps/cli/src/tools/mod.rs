@@ -1,0 +1,395 @@
+//! Tool Registry + ToolExecutor（自研）。
+//!
+//! 铁律（`ARCHITECTURE.md` §3.2 / ADR-0006）：
+//! - **ToolExecutor 必须自研**：策略前置 + 幂等键 + 审计，一个都不能少。
+//! - 内建工具（read/write/edit/bash/grep/find/ls）由 `rpi-tools` 实现，
+//!   但必须**穿过**本模块的管线才允许执行。
+//! - 执行环境受控：路径必须落在 `work_dir` 内（`ExecutionEnv` 的接缝在 `loop/`）。
+//!
+//! 不允许的路径：
+//! - Model Gateway 直接调工具（必须过 Policy）。
+//! - 外部事件直接调工具（必须先 Policy Check）。
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use serde_json::Value;
+use tokio_util::sync::CancellationToken;
+
+use crate::approval::Service as ApprovalService;
+use crate::engine::{ToolOutcome, ToolRunner};
+use crate::error::{Error, Result};
+use crate::policy::{Action, Decision, Engine, Risk};
+use crate::runtime::task::{EventKind, Task};
+use crate::store::Store;
+
+/// 工具的元信息（注册表里存的东西）。
+pub struct ToolSpec {
+    pub name: String,
+    pub description: String,
+    pub schema: Value,
+    /// 一次调用最多能造成的风险（策略可再上调，不可下调）。
+    pub declared_risk: Risk,
+    /// 是否声明可重试（决定未知结果时能否自动重试）。
+    pub retryable: bool,
+}
+
+/// 执行请求。
+pub struct ExecRequest {
+    pub tool: String,
+    pub params: Value,
+    /// 资源标识（路径 / 接收方 / URL），用于策略判定。
+    pub resource: String,
+    /// 动作类别覆盖（默认用工具名）。
+    pub action: Option<String>,
+}
+
+/// 执行结果。
+#[derive(Debug, Clone)]
+pub enum ExecOutcome {
+    /// 已执行。
+    Done {
+        text: String,
+        details: Value,
+        from_cache: bool,
+    },
+    /// 停在审批闸门（任务应转 `waiting_approval`）。
+    WaitingApproval { approval_id: String, risk: Risk },
+    /// 策略直接拒绝（不是审批，是根本不允许）。
+    Denied { reason: String },
+}
+
+/// 注册表：名字 → runner。
+#[derive(Default)]
+pub struct Registry {
+    runners: HashMap<String, Arc<dyn ToolRunner>>,
+    specs: HashMap<String, ToolSpec>,
+}
+
+impl Registry {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// 内置工具默认风险按工具名推导（与 `policy::BASE_RULES` 对齐）。
+    pub fn register(&mut self, runner: Arc<dyn ToolRunner>, retryable: bool) {
+        let name = runner.name().to_string();
+        let declared_risk = match name.as_str() {
+            "read" | "ls" | "grep" | "find" => Risk::R0,
+            "write" | "edit" => Risk::R1,
+            "bash" => Risk::R3, // 任意命令：默认最高（敏感/不可逆会再确认）
+            _ => Risk::R1,
+        };
+        self.specs.insert(
+            name.clone(),
+            ToolSpec {
+                name: name.clone(),
+                description: runner.description().to_string(),
+                schema: runner.schema(),
+                declared_risk,
+                retryable,
+            },
+        );
+        self.runners.insert(name, runner);
+    }
+
+    pub fn names(&self) -> Vec<String> {
+        let mut v: Vec<_> = self.specs.keys().cloned().collect();
+        v.sort();
+        v
+    }
+
+    pub fn specs(&self) -> Vec<&ToolSpec> {
+        self.specs.values().collect()
+    }
+
+    pub fn get(&self, name: &str) -> Option<&Arc<dyn ToolRunner>> {
+        self.runners.get(name)
+    }
+
+    pub fn all(&self) -> Vec<Arc<dyn ToolRunner>> {
+        self.runners.values().cloned().collect()
+    }
+}
+
+/// ToolExecutor：策略 → 幂等 → 执行 → 审计。**唯一**允许调用工具的地方。
+pub struct Executor {
+    pub registry: Arc<Registry>,
+    pub policy: Engine,
+    pub approvals: ApprovalService,
+    pub store: Store,
+}
+
+impl Executor {
+    pub fn new(
+        registry: Arc<Registry>,
+        policy: Engine,
+        approvals: ApprovalService,
+        store: Store,
+    ) -> Self {
+        Self {
+            registry,
+            policy,
+            approvals,
+            store,
+        }
+    }
+
+    fn action_of(&self, req: &ExecRequest) -> Action {
+        Action::new(
+            req.action.clone().unwrap_or_else(|| tool_action(&req.tool)),
+            req.resource.clone(),
+            req.params.clone(),
+        )
+    }
+
+    /// 先求值策略（不执行），供 UI 预览「这个动作属于哪一级」。
+    pub fn evaluate(&self, req: &ExecRequest) -> Decision {
+        self.policy.evaluate(&self.action_of(req), now_ms())
+    }
+
+    /// 执行一次工具调用。
+    ///
+    /// 顺序固定：**策略 → 审批闸门 → 幂等查重 → 执行 → 幂等记账 → 审计**。
+    pub async fn execute(&self, task: &Task, req: ExecRequest) -> Result<ExecOutcome> {
+        let runner = self
+            .registry
+            .get(&req.tool)
+            .ok_or_else(|| Error::tool(&req.tool, "工具未注册"))?
+            .clone();
+        let action = self.action_of(&req);
+        let decision = self.policy.evaluate(&action, now_ms());
+
+        self.store.append_event(
+            &task.id,
+            EventKind::PolicyEvaluated {
+                risk: decision.risk.as_str().to_string(),
+                allowed: decision.allowed,
+                reason: decision.reason.clone(),
+            },
+        )?;
+
+        if !decision.allowed {
+            if decision.needs_approval {
+                let ap = self
+                    .approvals
+                    .request(&task.id, &action, decision.risk, now_ms())?;
+                // 落「待执行」，这样跨进程批准后仍能真正执行（否则闸门只是装饰）。
+                self.store.save_pending_exec(
+                    &ap.id,
+                    &task.id,
+                    &req.tool,
+                    &req.resource,
+                    &req.params,
+                )?;
+                return Ok(ExecOutcome::WaitingApproval {
+                    approval_id: ap.id,
+                    risk: decision.risk,
+                });
+            }
+            return Ok(ExecOutcome::Denied {
+                reason: decision.reason,
+            });
+        }
+
+        // 幂等键：task_id + step_seq（ARCHITECTURE §3.4）
+        let key = format!("{}:{}:{}", task.id, task.step_seq, action.parameters_hash());
+        if let Some(cached) = self.store.idempotent_lookup(&key)? {
+            tracing::info!(target: "pally::tools", tool = %req.tool, "幂等命中，跳过重复副作用");
+            return Ok(ExecOutcome::Done {
+                text: cached,
+                details: Value::Null,
+                from_cache: true,
+            });
+        }
+
+        let params_hash = action.parameters_hash();
+        self.store.append_event(
+            &task.id,
+            EventKind::ToolStarted {
+                tool: req.tool.clone(),
+                idempotency_key: key.clone(),
+                params_hash,
+            },
+        )?;
+
+        let observer = Arc::new(|_line: String| {});
+        let outcome = runner
+            .run(
+                &uuid::Uuid::now_v7().to_string(),
+                req.params.clone(),
+                CancellationToken::new(),
+                observer,
+            )
+            .await?;
+
+        self.store
+            .idempotent_record(&key, &req.tool, &outcome.text)?;
+        self.store.append_event(
+            &task.id,
+            EventKind::ToolFinished {
+                tool: req.tool.clone(),
+                ok: !outcome.is_error,
+                idempotency_key: key,
+            },
+        )?;
+
+        if outcome.is_error {
+            return Err(Error::tool(&req.tool, &outcome.text));
+        }
+        Ok(ExecOutcome::Done {
+            text: outcome.text,
+            details: outcome.details,
+            from_cache: false,
+        })
+    }
+
+    /// 审批被批准后继续执行（跳过策略闸门，但仍走幂等 + 审计）。
+    pub async fn execute_approved(
+        &self,
+        task: &Task,
+        req: ExecRequest,
+        approval_id: &str,
+    ) -> Result<ExecOutcome> {
+        let action = self.action_of(&req);
+        // 校验：审批必须存在、已批准、且参数哈希一致（NFR-SEC-2）。
+        let ap = self
+            .approvals
+            .get(approval_id)?
+            .ok_or_else(|| Error::approval("审批请求不存在"))?;
+        if ap.status != crate::approval::ApprovalStatus::Approved {
+            return Err(Error::approval(format!(
+                "审批 {} 未批准（当前 {}）",
+                approval_id,
+                ap.status.as_str()
+            )));
+        }
+        if ap.params_hash != action.parameters_hash() {
+            return Err(Error::approval("参数已变化：审批失效，必须重新请求"));
+        }
+
+        let runner = self
+            .registry
+            .get(&req.tool)
+            .ok_or_else(|| Error::tool(&req.tool, "工具未注册"))?
+            .clone();
+        let key = format!("{}:{}:{}", task.id, task.step_seq, action.parameters_hash());
+        if let Some(cached) = self.store.idempotent_lookup(&key)? {
+            return Ok(ExecOutcome::Done {
+                text: cached,
+                details: Value::Null,
+                from_cache: true,
+            });
+        }
+
+        self.store.append_event(
+            &task.id,
+            EventKind::ToolStarted {
+                tool: req.tool.clone(),
+                idempotency_key: key.clone(),
+                params_hash: action.parameters_hash(),
+            },
+        )?;
+        let observer = Arc::new(|_l: String| {});
+        let outcome = runner
+            .run(
+                &uuid::Uuid::now_v7().to_string(),
+                req.params.clone(),
+                CancellationToken::new(),
+                observer,
+            )
+            .await?;
+        self.store
+            .idempotent_record(&key, &req.tool, &outcome.text)?;
+        self.store.append_event(
+            &task.id,
+            EventKind::ToolFinished {
+                tool: req.tool.clone(),
+                ok: !outcome.is_error,
+                idempotency_key: key,
+            },
+        )?;
+        Ok(ExecOutcome::Done {
+            text: outcome.text,
+            details: outcome.details,
+            from_cache: false,
+        })
+    }
+}
+
+/// 工具名 → 策略动作名（与 `policy::BASE_RULES` 的前缀对齐）。
+pub fn tool_action(tool: &str) -> String {
+    match tool {
+        "read" => "fs.read",
+        "ls" => "fs.list",
+        "grep" => "fs.grep",
+        "find" => "fs.find",
+        "write" => "fs.write",
+        "edit" => "fs.edit",
+        "bash" => "shell.exec",
+        other => other,
+    }
+    .to_string()
+}
+
+/// 路径必须在 `work_dir` 内（防穿越）。
+pub fn ensure_inside(root: &std::path::Path, target: &std::path::Path) -> Result<()> {
+    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let target = target
+        .canonicalize()
+        .unwrap_or_else(|_| target.to_path_buf());
+    if target.starts_with(&root) {
+        Ok(())
+    } else {
+        Err(Error::PolicyDenied {
+            reason: format!(
+                "路径越界：{} 不在允许的工作目录 {} 内",
+                target.display(),
+                root.display()
+            ),
+        })
+    }
+}
+
+fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+/// 一个「回声」工具：离线 / 冒烟用，不做任何副作用。
+pub struct EchoTool;
+
+#[async_trait]
+impl ToolRunner for EchoTool {
+    fn name(&self) -> &str {
+        "echo"
+    }
+    fn description(&self) -> &str {
+        "原样回显输入（离线冒烟用，无副作用）"
+    }
+    fn schema(&self) -> Value {
+        serde_json::json!({
+            "type": "object",
+            "properties": { "text": { "type": "string" } },
+            "required": ["text"]
+        })
+    }
+    async fn run(
+        &self,
+        _call_id: &str,
+        params: Value,
+        _signal: CancellationToken,
+        _on_update: Arc<dyn Fn(String) + Send + Sync>,
+    ) -> Result<ToolOutcome> {
+        let text = params
+            .get("text")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string();
+        Ok(ToolOutcome {
+            details: serde_json::json!({ "preview": text }),
+            text,
+            is_error: false,
+        })
+    }
+}

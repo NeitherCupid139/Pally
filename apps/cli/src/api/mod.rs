@@ -1,0 +1,281 @@
+//! Typed Client API —— `pally` CLI 与展示层的**唯一契约**。
+//!
+//! 铁律（`ARCHITECTURE.md` §1.1 / §4）：
+//! - 契约的**唯一真源在 `src/api/`**；`shared/ui` 的类型由这里导出，不得手写。
+//! - 所有写操作带 `schema_version` 与幂等键。
+//! - 审批类接口返回的内容必须包含 `normalized_parameters_hash`，
+//!   客户端**不得**自行计算或改写。
+//! - 任何契约变更：升版本 → 更新 `CHANGELOG.md` → 同步两端类型。
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+pub mod server;
+
+use crate::approval::ApprovalRequest;
+use crate::error::Result;
+use crate::policy::{Decision, Risk};
+use crate::runtime::task::{Task, TaskEvent, TaskState};
+
+/// 契约版本。**只增不改**；不兼容变更必须升主版本。
+pub const CONTRACT_VERSION: u32 = 1;
+
+/// 所有请求的公共头。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RequestMeta {
+    pub schema_version: u32,
+    /// 幂等键：同一次用户意图的重试必须复用。
+    pub idempotency_key: Option<String>,
+    /// 调用方标识（`cli` / `desktop` / `ios` …），仅用于审计。
+    pub client: Option<String>,
+}
+
+impl Default for RequestMeta {
+    fn default() -> Self {
+        Self {
+            schema_version: CONTRACT_VERSION,
+            idempotency_key: None,
+            client: Some("cli".into()),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 请求 / 响应
+// ---------------------------------------------------------------------------
+
+/// `task.create`
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TaskCreate {
+    #[serde(flatten)]
+    pub meta: RequestMeta,
+    pub prompt: String,
+    pub title: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TaskCreated {
+    pub task: TaskView,
+}
+
+/// `task.list` / `task.show`
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TaskList {
+    pub tasks: Vec<TaskView>,
+}
+
+/// 任务的对外视图（不含正文以外的敏感信息）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TaskView {
+    pub id: String,
+    pub title: String,
+    pub state: String,
+    pub needs_human: bool,
+    pub seq: u64,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub last_error: Option<String>,
+}
+
+impl From<&Task> for TaskView {
+    fn from(t: &Task) -> Self {
+        Self {
+            id: t.id.clone(),
+            title: t.title.clone(),
+            state: t.state.as_str().to_string(),
+            needs_human: t.state.needs_human(),
+            seq: t.seq,
+            created_at: t.created_at,
+            updated_at: t.updated_at,
+            last_error: t.last_error.clone(),
+        }
+    }
+}
+
+/// `audit.list` —— 审计事件视图。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EventView {
+    pub event_id: String,
+    pub seq: u64,
+    pub created_at: i64,
+    pub schema_version: u32,
+    /// 事件类型（`kind` 列的字符串形式）。
+    pub kind: String,
+    /// 结构化载荷（**不含密钥与正文**）。
+    pub payload: Value,
+}
+
+impl From<&TaskEvent> for EventView {
+    fn from(e: &TaskEvent) -> Self {
+        Self {
+            event_id: e.event_id.clone(),
+            seq: e.seq,
+            created_at: e.created_at,
+            schema_version: e.schema_version,
+            kind: event_kind_name(&e.kind),
+            payload: serde_json::to_value(&e.kind).unwrap_or(Value::Null),
+        }
+    }
+}
+
+fn event_kind_name(k: &crate::runtime::task::EventKind) -> String {
+    use crate::runtime::task::EventKind as K;
+    match k {
+        K::TaskCreated => "task_created",
+        K::StateChanged { .. } => "state_changed",
+        K::PolicyEvaluated { .. } => "policy_evaluated",
+        K::ApprovalRequested { .. } => "approval_requested",
+        K::ApprovalDecided { .. } => "approval_decided",
+        K::ToolStarted { .. } => "tool_started",
+        K::ToolFinished { .. } => "tool_finished",
+        K::AgentMessage { .. } => "agent_message",
+        K::Note { .. } => "note",
+    }
+    .to_string()
+}
+
+/// `approval.*` —— 高风险接口。
+///
+/// **硬约束**：这三个接口（`approval.*` / `grant.*` / `device.*`）
+/// 不可授予任何可下发模块；只能由宿主原生界面发起（RPD §3.4）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ApprovalView {
+    pub id: String,
+    pub task_id: String,
+    pub action: String,
+    pub resource: String,
+    /// 客户端**不得**自行计算或改写这个值。
+    pub normalized_parameters_hash: String,
+    pub risk: String,
+    pub requires_second_factor: bool,
+    pub status: String,
+    pub expires_at: i64,
+    pub created_at: i64,
+}
+
+impl From<&ApprovalRequest> for ApprovalView {
+    fn from(a: &ApprovalRequest) -> Self {
+        Self {
+            id: a.id.clone(),
+            task_id: a.task_id.clone(),
+            action: a.action.clone(),
+            resource: a.resource.clone(),
+            normalized_parameters_hash: a.params_hash.clone(),
+            risk: a.risk.as_str().to_string(),
+            requires_second_factor: a.risk.requires_second_factor(),
+            status: a.status.as_str().to_string(),
+            expires_at: a.expires_at,
+            created_at: a.created_at,
+        }
+    }
+}
+
+/// `approval.decide`
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ApprovalDecide {
+    #[serde(flatten)]
+    pub meta: RequestMeta,
+    pub approval_id: String,
+    pub approved: bool,
+    pub reason: Option<String>,
+    /// 二次认证凭据（R3 才要求；由宿主原生界面采集）。
+    pub second_factor: Option<String>,
+}
+
+/// `policy.evaluate` —— 只判定不执行，供 UI 预览。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PolicyProbe {
+    #[serde(flatten)]
+    pub meta: RequestMeta,
+    pub action: String,
+    pub resource: String,
+    pub parameters: Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PolicyResult {
+    pub risk: String,
+    pub allowed: bool,
+    pub needs_approval: bool,
+    pub requires_second_factor: bool,
+    pub reason: String,
+    pub normalized_parameters_hash: String,
+}
+
+impl PolicyResult {
+    pub fn from_decision(d: &Decision, hash: String) -> Self {
+        Self {
+            risk: d.risk.as_str().to_string(),
+            allowed: d.allowed,
+            needs_approval: d.needs_approval,
+            requires_second_factor: d.requires_second_factor,
+            reason: d.reason.clone(),
+            normalized_parameters_hash: hash,
+        }
+    }
+}
+
+/// 统一错误响应。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ApiError {
+    pub code: String,
+    pub message: String,
+    /// 是否可重试（幂等键相同才允许）。
+    pub retryable: bool,
+}
+
+/// 所有接口的统一包装（成功/失败二选一）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum ApiResponse<T> {
+    Ok {
+        data: T,
+        schema_version: u32,
+    },
+    Err {
+        error: ApiError,
+        schema_version: u32,
+    },
+}
+
+impl<T: Serialize> ApiResponse<T> {
+    pub fn ok(data: T) -> Self {
+        ApiResponse::Ok {
+            data,
+            schema_version: CONTRACT_VERSION,
+        }
+    }
+}
+
+impl ApiResponse<()> {
+    pub fn err(code: &str, message: impl Into<String>, retryable: bool) -> Self {
+        ApiResponse::Err {
+            error: ApiError {
+                code: code.to_string(),
+                message: message.into(),
+                retryable,
+            },
+            schema_version: CONTRACT_VERSION,
+        }
+    }
+}
+
+/// 契约自检：版本必须被两端认同。
+pub fn assert_compatible(peer: u32) -> Result<()> {
+    if peer != CONTRACT_VERSION {
+        return Err(crate::error::Error::config(format!(
+            "契约版本不匹配：客户端 {peer}，运行时 {CONTRACT_VERSION}"
+        )));
+    }
+    Ok(())
+}
+
+/// 状态字符串 → 枚举（供 UI 侧使用，避免漏分支）。
+pub fn parse_state(s: &str) -> TaskState {
+    TaskState::parse(s).unwrap_or(TaskState::Failed)
+}
+
+/// 风险字符串 → 枚举。
+pub fn parse_risk(s: &str) -> Risk {
+    Risk::parse(s)
+}

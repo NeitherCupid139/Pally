@@ -1,0 +1,85 @@
+# apps/cli —— `pally`：Rust Agent Runtime
+
+**这是全仓唯一拥有业务逻辑的地方**（ADR-0002）。`desktop` / `mobile` / `web` 只是它的
+展示壳，`server` 只是中转。
+
+## 验收基线
+
+`pally` CLI 在**纯终端、无 UI、无网络、无 Relay** 的条件下能独立跑完一个完整任务。
+
+## 用法
+
+```bash
+# 一次性任务
+pally run "帮我把这周的日程整理一下"
+
+# 交互式（TUI）
+pally
+
+# 任务
+pally task list
+pally task show <id>
+pally task resume <id>      # 人工恢复 interrupted（不自动重放副作用）
+pally task abandon <id>
+
+# 审批（R2/R3 会停在 waiting_approval）
+pally approval list
+pally approval grant <id>   # 批准并真正执行那次被挡住的调用
+pally approval deny <id>
+
+# 审计回溯：每个动作都能定位到授权记录
+pally audit [task_id] [--after <seq>]
+
+# 策略（确定性分级，不执行）
+pally policy show
+pally policy test fs.write --resource /home/u/.ssh/id_rsa
+
+# 直接执行一个工具（仍走 策略 → 幂等 → 审计）
+pally tool read '{"path":"README.md"}' --resource README.md
+
+# 密钥（OS Keychain；不进日志、不入库）
+pally secret set | check | clear
+
+# 本地 IPC（仅 loopback，供 NSH 壳连接）
+pally serve --bind 127.0.0.1:8787
+
+# 打印 Typed Client API 契约（shared/ui 的类型来源）
+pally contract
+```
+
+全局参数：`--data-dir`、`--work-dir`、`--offline`（faux provider，不联网）。
+
+## 结构
+
+| 目录 | 职责 | 约束 |
+| --- | --- | --- |
+| `src/runtime/` | 任务状态机 + 编排 | 自研，rpi 不可接管（ADR-0006） |
+| `src/policy/` | R0–R3 分级、授权判定、参数规范化哈希 | **确定性**，不由模型决定 |
+| `src/approval/` | 审批绑定 `action+resource+params_hash+expiry` | 参数变化即失效 |
+| `src/tools/` | Tool Registry + ToolExecutor | 策略前置 + 幂等键 + 审计 |
+| `src/store/` | SQLite：tasks / task_events / approvals / pending_exec / idempotency | `schema_version` 版本化迁移 |
+| `src/session/` | `rpi-harness` session 树 + JSONL | session ≠ 任务状态机 |
+| `src/loop/` | **`rpi-*` 唯一隔离层**（模块名 `engine`） | 其他模块禁止 `use rpi_*` |
+| `src/model/` | Model Gateway（BYOK、可替换 provider） | 不持有明文 Key，不直调工具 |
+| `src/secret/` | OS Keychain 封装 + `redact()` | 不缓存明文到磁盘 |
+| `src/logging.rs` | `tracing` 脱敏 writer | 写出前统一脱敏 |
+| `src/api/` | Typed Client API（唯一契约真源） | 高危接口不可下发给模块 |
+
+## 已实现（P0.1–P0.8）
+
+- **P0.1** 子命令骨架（`run`/`task`/`approval`/`audit`/`policy`/`serve`/`tool`/`secret`/`contract`）
+  + `loop/` 接入 `rpi-agent`/`rpi-ai` + SQLite Task Store。
+- **P0.1b** Session 层接入 `rpi-harness`：JSONL 落盘、逐条提交、崩溃后从最后提交帧恢复。
+- **P0.2** 持久化任务状态机 + `waiting_approval` 闸门（非法转移拒绝，NFR-REL-2）。
+- **P0.3** Policy Engine（R0–R3 + 敏感性/不可逆/系统目录上调）+ 终端交互式审批。
+- **P0.4** Tool Registry + 受控 ToolExecutor + 幂等键（`task_id:step_seq:params_hash`）。
+- **P0.5** Model Gateway：`faux`（离线）/ `anthropic` / `openai` 可替换，BYOK。
+- **P0.6** Secret Store（OS Keychain）+ 日志脱敏 writer。
+- **P0.7** Event Store + Audit Log（`event_id`/`seq`/`schema_version`）。
+- **P0.8** 本地 IPC（loopback + token 鉴权）+ Typed Client API v1。
+
+## 尚未实现
+
+- `rpi-tui` 的完整终端 UI（当前 `pally` 用干净的行式交互）。
+- Connector Host 与 Federation（P1/P2 范围）。
+- `grant.*` / `device.*` 的对外接口（等高危宿主原生界面就位）。

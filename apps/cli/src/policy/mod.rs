@@ -1,0 +1,450 @@
+//! Policy Engine —— 风险分级 R0–R3 与授权判定。
+//!
+//! **硬约束（RPD §5.2 / ADR-0005）**：
+//! - 风险等级由本模块按「敏感性 / 对象 / 可逆性」**确定性**判定，**不由模型决定**。
+//! - 判定过程必须可解释、可审计：每次判定都返回 `reason`，写进事件表。
+//! - 本模块不做审批（那是 `approval/`），只回答「这条动作属于哪一级、缺不缺授权」。
+
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+
+/// 风险等级。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Risk {
+    /// 只读低风险：已有权限内自动执行。
+    R0,
+    /// 可逆本地操作：按配置自动执行，留审计。
+    R1,
+    /// 对外披露 / 通信：默认逐次确认，只有窄范围规则可自动。
+    R2,
+    /// 高影响副作用：逐次强确认，部分要求二次认证。
+    R3,
+}
+
+impl Risk {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Risk::R0 => "R0",
+            Risk::R1 => "R1",
+            Risk::R2 => "R2",
+            Risk::R3 => "R3",
+        }
+    }
+
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "R3" => Risk::R3,
+            "R2" => Risk::R2,
+            "R1" => Risk::R1,
+            _ => Risk::R0,
+        }
+    }
+
+    /// 是否需要人工审批（R2/R3）。
+    pub fn needs_approval(&self) -> bool {
+        matches!(self, Risk::R2 | Risk::R3)
+    }
+
+    /// 是否要求二次认证（R3 的一部分）。
+    pub fn requires_second_factor(&self) -> bool {
+        matches!(self, Risk::R3)
+    }
+}
+
+/// 一条工具的动作声明：由工具自己声明「我干什么」，但**分级由引擎决定**。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Action {
+    /// 动作类别，如 `fs.read`、`fs.write`、`shell.exec`、`net.share`、`key.rotate`。
+    pub action: String,
+    /// 资源标识（路径、URL、接收方、日历 id…）。
+    pub resource: String,
+    /// 规范化参数（参与哈希，因此调用方必须在调用前稳定化）。
+    pub parameters: serde_json::Value,
+}
+
+impl Action {
+    pub fn new(
+        action: impl Into<String>,
+        resource: impl Into<String>,
+        parameters: serde_json::Value,
+    ) -> Self {
+        Self {
+            action: action.into(),
+            resource: resource.into(),
+            parameters,
+        }
+    }
+
+    /// 参数规范化哈希：审批与幂等共用（NFR-SEC-2）。
+    ///
+    /// 规范化 = 对象键递归排序 + 紧凑序列化，保证「同一语义 → 同一哈希」。
+    pub fn parameters_hash(&self) -> String {
+        use sha2::{Digest, Sha256};
+        let normalized = canonical_json(&self.parameters);
+        let mut h = Sha256::new();
+        h.update(self.action.as_bytes());
+        h.update([0u8]);
+        h.update(self.resource.as_bytes());
+        h.update([0u8]);
+        h.update(normalized.as_bytes());
+        hex::encode(h.finalize())
+    }
+
+    /// 审批绑定键：`action + resource + params_hash`（ARCHITECTURE §3.2）。
+    pub fn binding(&self) -> String {
+        format!(
+            "{}|{}|{}",
+            self.action,
+            self.resource,
+            self.parameters_hash()
+        )
+    }
+}
+
+/// 递归排序对象键后的紧凑 JSON。
+pub fn canonical_json(v: &serde_json::Value) -> String {
+    fn sort(v: &serde_json::Value) -> serde_json::Value {
+        match v {
+            serde_json::Value::Object(map) => {
+                let mut keys: Vec<&String> = map.keys().collect();
+                keys.sort();
+                let mut out = serde_json::Map::new();
+                for k in keys {
+                    out.insert(k.clone(), sort(&map[k]));
+                }
+                serde_json::Value::Object(out)
+            }
+            serde_json::Value::Array(arr) => {
+                serde_json::Value::Array(arr.iter().map(sort).collect())
+            }
+            other => other.clone(),
+        }
+    }
+    serde_json::to_string(&sort(v)).unwrap_or_else(|_| "null".to_string())
+}
+
+/// 一条授权（`Grant`）。字段与 RPD §5.1 对齐。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Grant {
+    pub subject: String,
+    pub action: String,
+    /// 资源范围（前缀匹配或精确匹配，见 `matches`）。
+    pub resource: String,
+    pub scope: String,
+    pub recipient: Option<String>,
+    pub expires_at: i64,
+    /// `once` / `always` / `rule`
+    pub mode: String,
+    pub revocable: bool,
+    pub policy_version: u32,
+}
+
+impl Grant {
+    pub fn is_expired(&self, now: i64) -> bool {
+        self.expires_at > 0 && now >= self.expires_at
+    }
+
+    pub fn matches(&self, action: &Action) -> bool {
+        if self.action != action.action && self.action != "*" {
+            return false;
+        }
+        let r = &action.resource;
+        self.resource == "*" || self.resource == *r || r.starts_with(&format!("{}:", self.resource))
+    }
+}
+
+/// 判定结果。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Decision {
+    pub risk: Risk,
+    /// 是否允许直接执行（无需审批）。
+    pub allowed: bool,
+    /// 是否需要人工审批。
+    pub needs_approval: bool,
+    /// 是否要求二次认证。
+    pub requires_second_factor: bool,
+    /// 可解释原因（落审计）。
+    pub reason: String,
+    /// 命中的授权（若有）。
+    pub grant: Option<Grant>,
+}
+
+/// 分类规则：`action 前缀 → 基础风险`。可被配置覆盖，但**判定顺序固定**。
+const BASE_RULES: &[(&str, Risk)] = &[
+    ("fs.read", Risk::R0),
+    ("fs.list", Risk::R0),
+    ("fs.grep", Risk::R0),
+    ("fs.find", Risk::R0),
+    ("audit.", Risk::R0),
+    ("fs.write", Risk::R1),
+    ("fs.edit", Risk::R1),
+    ("shell.exec", Risk::R2), // 任意命令：不是「可逆本地操作」，默认要确认
+    ("connector.read", Risk::R1),
+    ("connector.write", Risk::R2),
+    ("net.share", Risk::R2),
+    ("federation.send", Risk::R2),
+    ("calendar.write", Risk::R2),
+    ("mail.send", Risk::R2),
+    ("key.", Risk::R3),
+    ("device.", Risk::R3),
+    ("approval.", Risk::R3),
+    ("grant.", Risk::R3),
+    ("payment.", Risk::R3),
+    ("federation.grant", Risk::R3),
+];
+
+/// 上调触发词（敏感性 / 对象 / 可逆性），RPD §5.2 第三条。
+const SENSITIVE_MARKERS: &[&str] = &[
+    "secret",
+    "credential",
+    "password",
+    ".env",
+    "id_rsa",
+    ".ssh",
+    "keychain",
+    "token",
+];
+const IRREVERSIBLE_MARKERS: &[&str] = &[
+    "rm -rf",
+    "mkfs",
+    "shutdown",
+    "reboot",
+    "drop table",
+    "> /dev/",
+];
+
+/// 策略引擎。持有授权集合与只读白名单。
+#[derive(Debug, Default, Clone)]
+pub struct Engine {
+    grants: Vec<Grant>,
+    /// 允许自动执行的 R1 动作前缀（用户可在设置里收紧）。
+    auto_r1: HashSet<String>,
+    /// 策略版本（写进每次判定，便于回溯）。
+    pub policy_version: u32,
+}
+
+impl Engine {
+    pub fn new(grants: Vec<Grant>) -> Self {
+        Self {
+            grants,
+            auto_r1: HashSet::new(),
+            policy_version: 1,
+        }
+    }
+
+    /// 默认策略：R1 自动执行 + 留审计。
+    pub fn permissive_local() -> Self {
+        let mut e = Engine::default();
+        for (prefix, risk) in BASE_RULES {
+            if *risk == Risk::R1 {
+                e.auto_r1.insert((*prefix).to_string());
+            }
+        }
+        e.policy_version = 1;
+        e
+    }
+
+    pub fn grants(&self) -> &[Grant] {
+        &self.grants
+    }
+
+    /// 基础分级（确定性，纯函数）。
+    pub fn base_risk(&self, action: &Action) -> Risk {
+        BASE_RULES
+            .iter()
+            .find(|(p, _)| action.action.starts_with(p))
+            .map(|(_, r)| *r)
+            .unwrap_or(Risk::R1)
+    }
+
+    /// 动态上调：敏感性 / 对象 / 可逆性。
+    fn escalate(&self, action: &Action, mut risk: Risk) -> (Risk, Vec<String>) {
+        let mut why: Vec<String> = Vec::new();
+        let hay = format!(
+            "{} {} {}",
+            action.action,
+            action.resource,
+            canonical_json(&action.parameters).to_lowercase()
+        );
+        if SENSITIVE_MARKERS.iter().any(|m| hay.contains(m)) {
+            risk = Risk::R3;
+            why.push("命中敏感对象（密钥/凭证）→ 上调 R3".to_string());
+        }
+        if IRREVERSIBLE_MARKERS.iter().any(|m| hay.contains(m)) {
+            risk = Risk::R3;
+            why.push("命中不可逆操作 → 上调 R3".to_string());
+        }
+        // 资源在 work_dir 之外 → 至少 R2（对象边界）
+        if action.resource.starts_with('/')
+            && (action.resource.contains("/etc/")
+                || action.resource.contains("/System/")
+                || action.resource.starts_with("/usr/"))
+        {
+            risk = risk.max(Risk::R2);
+            why.push("资源位于系统目录 → 至少 R2".to_string());
+        }
+        (risk, why)
+    }
+
+    /// 求值：返回可解释的判定。
+    pub fn evaluate(&self, action: &Action, now: i64) -> Decision {
+        let base = self.base_risk(action);
+        let (risk, mut why) = self.escalate(action, base);
+        why.insert(
+            0,
+            format!("基础分级 {}（{}）", base.as_str(), action.action),
+        );
+
+        let grant = self
+            .grants
+            .iter()
+            .find(|g| g.matches(action) && !g.is_expired(now))
+            .cloned();
+
+        let (allowed, needs_approval) = match risk {
+            Risk::R0 => (true, false),
+            Risk::R1 => {
+                let auto = grant.is_some() || self.auto_r1.contains(&action.action);
+                if auto {
+                    why.push("R1 已授权 → 自动执行并留审计".to_string());
+                } else {
+                    why.push("R1 未在自动白名单 → 需确认".to_string());
+                }
+                (auto, !auto)
+            }
+            Risk::R2 => {
+                // 只有窄范围、未过期的持续规则才可自动；否则逐次确认。
+                match &grant {
+                    Some(g) if g.mode == "rule" && g.scope != "*" => {
+                        why.push(format!("命中持续规则 {} → 自动执行", g.scope));
+                        (true, false)
+                    }
+                    _ => {
+                        why.push("R2 对外动作 → 逐次确认".to_string());
+                        (false, true)
+                    }
+                }
+            }
+            Risk::R3 => {
+                why.push("R3 高影响副作用 → 强制确认（可能要求二次认证）".to_string());
+                (false, true)
+            }
+        };
+
+        // 已过期授权不能放行（即使命中也只算「无授权」）。
+        if let Some(g) = &grant {
+            if g.is_expired(now) {
+                why.push("命中的授权已过期 → 视为无授权".to_string());
+            }
+        }
+
+        Decision {
+            risk,
+            allowed,
+            needs_approval,
+            requires_second_factor: risk.requires_second_factor() && needs_approval,
+            reason: why.join("；"),
+            grant,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_is_r0_and_auto() {
+        let e = Engine::permissive_local();
+        let d = e.evaluate(
+            &Action::new("fs.read", "/tmp/a.txt", serde_json::json!({})),
+            0,
+        );
+        assert_eq!(d.risk, Risk::R0);
+        assert!(d.allowed);
+        assert!(!d.needs_approval);
+    }
+
+    #[test]
+    fn secrets_escalate_to_r3() {
+        let e = Engine::permissive_local();
+        let d = e.evaluate(
+            &Action::new("fs.read", "/home/u/.ssh/id_rsa", serde_json::json!({})),
+            0,
+        );
+        assert_eq!(d.risk, Risk::R3);
+        assert!(d.needs_approval);
+        assert!(d.requires_second_factor);
+    }
+
+    #[test]
+    fn share_is_r2_and_needs_confirm_without_rule() {
+        let e = Engine::permissive_local();
+        let d = e.evaluate(
+            &Action::new(
+                "net.share",
+                "bot:peer",
+                serde_json::json!({"fields":["title"]}),
+            ),
+            0,
+        );
+        assert_eq!(d.risk, Risk::R2);
+        assert!(!d.allowed);
+        assert!(d.needs_approval);
+    }
+
+    #[test]
+    fn rule_grant_auto_allows_narrow_scope() {
+        let mut e = Engine::permissive_local();
+        e.grants.push(Grant {
+            subject: "user".into(),
+            action: "net.share".into(),
+            resource: "bot:peer".into(),
+            scope: "ticket:title,time".into(),
+            recipient: Some("bot:peer".into()),
+            expires_at: i64::MAX,
+            mode: "rule".into(),
+            revocable: true,
+            policy_version: 1,
+        });
+        let d = e.evaluate(
+            &Action::new(
+                "net.share",
+                "bot:peer",
+                serde_json::json!({"fields":["title"]}),
+            ),
+            0,
+        );
+        assert!(d.allowed, "{}", d.reason);
+        assert!(!d.needs_approval);
+    }
+
+    #[test]
+    fn params_hash_is_order_insensitive() {
+        let a = Action::new("fs.write", "/t", serde_json::json!({"a":1,"b":2}));
+        let b = Action::new("fs.write", "/t", serde_json::json!({"b":2,"a":1}));
+        assert_eq!(a.parameters_hash(), b.parameters_hash());
+    }
+
+    #[test]
+    fn expired_grant_does_not_allow() {
+        let mut e = Engine::permissive_local();
+        e.grants.push(Grant {
+            subject: "user".into(),
+            action: "net.share".into(),
+            resource: "bot:peer".into(),
+            scope: "ticket".into(),
+            recipient: None,
+            expires_at: 1000,
+            mode: "rule".into(),
+            revocable: true,
+            policy_version: 1,
+        });
+        let d = e.evaluate(
+            &Action::new("net.share", "bot:peer", serde_json::json!({})),
+            2000,
+        );
+        assert!(!d.allowed);
+        assert!(d.needs_approval);
+    }
+}

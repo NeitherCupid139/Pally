@@ -1,0 +1,289 @@
+//! 任务状态机（自研，**不交给 rpi**）。
+//!
+//! 对应 `docs/ARCHITECTURE.md` §3.3 的 Mermaid 状态图：
+//!
+//! ```text
+//! queued → running → waiting_approval → running → succeeded
+//!               ↘ rejected / cancelled / timed_out / failed / interrupted
+//! ```
+//!
+//! 硬约束（NFR-REL-2）：
+//! - `waiting_approval` 不可被跳过、不可超时自动通过。
+//! - 非法转移一律拒绝，由调用方记审计。
+//! - `interrupted` 不是终态，重启后不自动重放副作用。
+
+use serde::{Deserialize, Serialize};
+use std::fmt;
+
+use crate::error::{Error, Result};
+
+/// 任务状态。序列化值即数据库落库值（snake_case）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskState {
+    Queued,
+    Running,
+    WaitingApproval,
+    Succeeded,
+    Failed,
+    Cancelled,
+    TimedOut,
+    Rejected,
+    Interrupted,
+}
+
+impl TaskState {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            TaskState::Queued => "queued",
+            TaskState::Running => "running",
+            TaskState::WaitingApproval => "waiting_approval",
+            TaskState::Succeeded => "succeeded",
+            TaskState::Failed => "failed",
+            TaskState::Cancelled => "cancelled",
+            TaskState::TimedOut => "timed_out",
+            TaskState::Rejected => "rejected",
+            TaskState::Interrupted => "interrupted",
+        }
+    }
+
+    pub fn parse(s: &str) -> Result<Self> {
+        Ok(match s {
+            "queued" => TaskState::Queued,
+            "running" => TaskState::Running,
+            "waiting_approval" => TaskState::WaitingApproval,
+            "succeeded" => TaskState::Succeeded,
+            "failed" => TaskState::Failed,
+            "cancelled" => TaskState::Cancelled,
+            "timed_out" => TaskState::TimedOut,
+            "rejected" => TaskState::Rejected,
+            "interrupted" => TaskState::Interrupted,
+            other => return Err(Error::store(format!("未知任务状态：{other}"))),
+        })
+    }
+
+    /// 终态：不再发生转移。
+    pub fn is_terminal(&self) -> bool {
+        matches!(
+            self,
+            TaskState::Succeeded
+                | TaskState::Failed
+                | TaskState::Cancelled
+                | TaskState::TimedOut
+                | TaskState::Rejected
+        )
+    }
+
+    /// 是否在等人工（UI 上属于「需要你」）。
+    pub fn needs_human(&self) -> bool {
+        matches!(self, TaskState::WaitingApproval | TaskState::Interrupted)
+    }
+
+    /// 合法转移表。唯一真源，禁止在别处再写一份 if-else。
+    pub fn can_transition_to(&self, next: TaskState) -> bool {
+        use TaskState::*;
+        let cur = *self;
+        match (cur, next) {
+            (a, b) if a == b => false,
+            (Queued, Running) => true,
+            (Queued, TimedOut) => true, // 排队超时
+            (Queued, Cancelled) => true,
+
+            (Running, WaitingApproval) => true,
+            (Running, Succeeded) => true,
+            (Running, Failed) => true,
+            (Running, Cancelled) => true,
+            (Running, Interrupted) => true, // 崩溃 / 断电
+
+            (WaitingApproval, Running) => true, // 批准
+            (WaitingApproval, Rejected) => true,
+            (WaitingApproval, Cancelled) => true,
+            (WaitingApproval, Interrupted) => true,
+
+            // 恢复态：需人工或策略决定
+            (Interrupted, Running) => true,
+            (Interrupted, Cancelled) => true,
+            (Interrupted, Failed) => true,
+
+            _ => false,
+        }
+    }
+
+    /// 执行一次转移，非法即报错（调用方负责记审计）。
+    pub fn transition(&self, next: TaskState, task_id: &str) -> Result<TaskState> {
+        if self.can_transition_to(next) {
+            Ok(next)
+        } else {
+            Err(Error::IllegalTransition {
+                task: task_id.to_string(),
+                from: self.as_str().to_string(),
+                to: next.as_str().to_string(),
+            })
+        }
+    }
+}
+
+impl fmt::Display for TaskState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// 一个任务。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Task {
+    pub id: String,
+    pub title: String,
+    pub prompt: String,
+    pub state: TaskState,
+    /// 事件序号（单调递增，续传与幂等依据）。
+    pub seq: u64,
+    pub created_at: i64,
+    pub updated_at: i64,
+    /// 绑定的 session id（`rpi-harness` 的 session 树）。
+    pub session_id: Option<String>,
+    /// 最近一次错误摘要（不含正文）。
+    pub last_error: Option<String>,
+    /// 步骤计数（幂等键的第二个组成）。
+    pub step_seq: u64,
+}
+
+impl Task {
+    pub fn new(title: impl Into<String>, prompt: impl Into<String>) -> Self {
+        let now = chrono::Utc::now().timestamp_millis();
+        Self {
+            id: uuid::Uuid::now_v7().to_string(),
+            title: title.into(),
+            prompt: prompt.into(),
+            state: TaskState::Queued,
+            seq: 0,
+            created_at: now,
+            updated_at: now,
+            session_id: None,
+            last_error: None,
+            step_seq: 0,
+        }
+    }
+
+    /// 幂等键：`task_id` + `step_seq`（见 ARCHITECTURE §3.4）。
+    pub fn idempotency_key(&self) -> String {
+        format!("{}:{}", self.id, self.step_seq)
+    }
+}
+
+/// 事件类型（写入 `task_events`，支撑 `pally audit` 回溯）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum EventKind {
+    TaskCreated,
+    StateChanged {
+        from: TaskState,
+        to: TaskState,
+    },
+    /// 策略判定结果。
+    PolicyEvaluated {
+        risk: String,
+        allowed: bool,
+        reason: String,
+    },
+    /// 审批请求已创建 / 已决定。
+    ApprovalRequested {
+        approval_id: String,
+    },
+    ApprovalDecided {
+        approval_id: String,
+        approved: bool,
+        reason: Option<String>,
+    },
+    /// 工具调用（参数哈希，不含明文参数）。
+    ToolStarted {
+        tool: String,
+        idempotency_key: String,
+        params_hash: String,
+    },
+    ToolFinished {
+        tool: String,
+        ok: bool,
+        idempotency_key: String,
+    },
+    AgentMessage {
+        role: String,
+        preview: String,
+    },
+    Note {
+        text: String,
+    },
+}
+
+impl std::fmt::Display for EventKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            EventKind::TaskCreated => write!(f, "task_created"),
+            EventKind::StateChanged { from, to } => write!(f, "{} -> {}", from, to),
+            EventKind::PolicyEvaluated {
+                risk,
+                allowed,
+                reason,
+            } => write!(
+                f,
+                "policy {} {} · {}",
+                risk,
+                if *allowed { "allow" } else { "hold" },
+                reason
+            ),
+            EventKind::ApprovalRequested { approval_id } => {
+                write!(f, "approval_requested {}", short(approval_id))
+            }
+            EventKind::ApprovalDecided {
+                approved, reason, ..
+            } => write!(
+                f,
+                "approval {} {}",
+                if *approved { "approved" } else { "denied" },
+                reason.clone().unwrap_or_default()
+            ),
+            EventKind::ToolStarted { tool, .. } => write!(f, "tool_started {tool}"),
+            EventKind::ToolFinished { tool, ok, .. } => {
+                write!(
+                    f,
+                    "tool_finished {tool} {}",
+                    if *ok { "ok" } else { "error" }
+                )
+            }
+            EventKind::AgentMessage { role, preview } => write!(f, "msg {role}: {preview}"),
+            EventKind::Note { text } => write!(f, "note {text}"),
+        }
+    }
+}
+
+fn short(id: &str) -> String {
+    let chars: Vec<char> = id.chars().collect();
+    let start = chars.len().saturating_sub(8);
+    chars[start..].iter().collect()
+}
+
+/// 一条事件记录。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TaskEvent {
+    pub event_id: String,
+    pub task_id: String,
+    pub seq: u64,
+    pub created_at: i64,
+    pub schema_version: u32,
+    pub kind: EventKind,
+}
+
+impl TaskEvent {
+    pub const SCHEMA_VERSION: u32 = 1;
+
+    pub fn new(task_id: impl Into<String>, seq: u64, kind: EventKind) -> Self {
+        Self {
+            event_id: uuid::Uuid::now_v7().to_string(),
+            task_id: task_id.into(),
+            seq,
+            created_at: chrono::Utc::now().timestamp_millis(),
+            schema_version: Self::SCHEMA_VERSION,
+            kind,
+        }
+    }
+}

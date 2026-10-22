@@ -1,0 +1,526 @@
+//! `loop/` —— `rpi-*` 的**唯一**隔离层。
+//!
+//! 铁律（`docs/ARCHITECTURE.md` §1.1 / ADR-0006 判定标准 1）：
+//! **`rpi_*` 的 API 只允许在本模块出现**，其他模块不得直接 `use rpi_*`。
+//! 这样把九 crate 全部从依赖树移除时，只需要重写本文件，Agent Loop 与
+//! Policy Engine 无需改动。
+//!
+//! 本层暴露的抽象：
+//! - [`AgentLoop`]：驱动一次任务（prompt → 模型 → 工具 → 结果）。
+//! - [`ModelProvider`]：provider 句柄（`rpi-ai` 的 `Provider` 对象）。
+//! - [`AgentObserver`]：把 rpi 事件翻译成我们自己的 [`LoopEvent`]。
+//! - [`build_tool`]：把 §`tools::ToolSpec` 包成 `rpi_agent::AgentTool`。
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use rpi_agent::{
+    AgentBuilder, AgentEvent, AgentTool, AgentToolResult, StreamFn, TextContentOrImage,
+    ToolResultPartial,
+};
+use rpi_ai::providers::faux::{FauxProvider, FauxScript};
+use rpi_ai::types::Tool;
+use rpi_ai::Provider;
+use serde_json::Value;
+use tokio_util::sync::CancellationToken;
+
+use crate::error::{Error, Result};
+use crate::model::ModelSpec;
+
+/// Provider 句柄（对 `rpi_ai::Provider` 的擦除封装）。
+pub type ModelProvider = Arc<dyn Provider>;
+
+/// 我们的工具执行契约：与 rpi 的 `AgentTool` 解耦。
+#[async_trait]
+pub trait ToolRunner: Send + Sync {
+    fn name(&self) -> &str;
+    fn description(&self) -> &str;
+    fn schema(&self) -> Value;
+
+    async fn run(
+        &self,
+        call_id: &str,
+        params: Value,
+        signal: CancellationToken,
+        on_update: Arc<dyn Fn(String) + Send + Sync>,
+    ) -> Result<ToolOutcome>;
+}
+
+/// 工具执行结果（我方口径，只有文本 + 结构化 details）。
+#[derive(Debug, Clone, Default)]
+pub struct ToolOutcome {
+    pub text: String,
+    pub details: Value,
+    pub is_error: bool,
+}
+
+/// 把 `ToolRunner` 适配为 `rpi_agent::AgentTool`。
+struct ToolBridge {
+    inner: Arc<dyn ToolRunner>,
+    schema: Tool,
+}
+
+#[async_trait]
+impl AgentTool for ToolBridge {
+    fn schema(&self) -> &Tool {
+        &self.schema
+    }
+
+    fn label(&self) -> &str {
+        self.inner.name()
+    }
+
+    async fn execute(
+        &self,
+        tool_call_id: &str,
+        params: Value,
+        signal: CancellationToken,
+        on_update: Arc<dyn Fn(ToolResultPartial) + Send + Sync>,
+    ) -> std::result::Result<AgentToolResult, rpi_agent::AgentError> {
+        let cb = Arc::clone(&on_update);
+        let progress: Arc<dyn Fn(String) + Send + Sync> = Arc::new(move |line: String| {
+            cb(ToolResultPartial {
+                content: vec![TextContentOrImage::text(line)],
+                ..Default::default()
+            });
+        });
+        match self.inner.run(tool_call_id, params, signal, progress).await {
+            Ok(out) => Ok(AgentToolResult {
+                content: vec![TextContentOrImage::text(out.text)],
+                details: out.details,
+                usage: None,
+                added_tool_names: Vec::new(),
+                terminate: false,
+            }),
+            Err(e) => Err(rpi_agent::AgentError::Tool(e.to_string())),
+        }
+    }
+}
+
+/// 把一个工具说明 + runner 包成 rpi 工具。
+pub fn build_tool(runner: Arc<dyn ToolRunner>) -> Arc<dyn AgentTool> {
+    let schema = Tool {
+        name: runner.name().to_string(),
+        description: runner.description().to_string(),
+        parameters: rpi_ai::Schema::new(runner.schema()),
+        constrained_sampling: None,
+    };
+    Arc::new(ToolBridge {
+        inner: runner,
+        schema,
+    })
+}
+
+/// 反向适配：把 `rpi-tools` 的内建工具（已经是 `AgentTool`）包成我方的
+/// `ToolRunner`，这样它们也要经过 Policy / 幂等管线（ADR-0006：允许被
+/// `rpi` 实现，但 `ToolExecutor` 必须自研）。
+pub fn wrap_builtin(inner: Arc<dyn AgentTool>) -> Arc<dyn ToolRunner> {
+    Arc::new(BuiltinRunner { inner })
+}
+
+struct BuiltinRunner {
+    inner: Arc<dyn AgentTool>,
+}
+
+#[async_trait]
+impl ToolRunner for BuiltinRunner {
+    fn name(&self) -> &str {
+        &self.inner.schema().name
+    }
+
+    fn description(&self) -> &str {
+        &self.inner.schema().description
+    }
+
+    fn schema(&self) -> Value {
+        self.inner.schema().parameters.0.clone()
+    }
+
+    async fn run(
+        &self,
+        call_id: &str,
+        params: Value,
+        signal: CancellationToken,
+        on_update: Arc<dyn Fn(String) + Send + Sync>,
+    ) -> Result<ToolOutcome> {
+        let cb = Arc::clone(&on_update);
+        let bridge: Arc<dyn Fn(ToolResultPartial) + Send + Sync> =
+            Arc::new(move |p: ToolResultPartial| {
+                let text = p
+                    .content
+                    .iter()
+                    .filter_map(|c| match c {
+                        TextContentOrImage::Text(t) => Some(t.text.clone()),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                cb(text);
+            });
+        match self.inner.execute(call_id, params, signal, bridge).await {
+            Ok(r) => {
+                let text = r
+                    .content
+                    .iter()
+                    .filter_map(|c| match c {
+                        TextContentOrImage::Text(t) => Some(t.text.clone()),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                Ok(ToolOutcome {
+                    details: r.details,
+                    text,
+                    is_error: false,
+                })
+            }
+            Err(e) => Ok(ToolOutcome {
+                text: e.to_string(),
+                details: Value::Null,
+                is_error: true,
+            }),
+        }
+    }
+}
+
+/// 构造 `rpi-tools` 的内建工具集（read/write/edit/bash/grep/find/ls），
+/// 全部包成我方的 `ToolRunner`。
+pub fn builtin_toolset(work_dir: &std::path::Path) -> Vec<Arc<dyn ToolRunner>> {
+    use rpi_tools::{
+        create_bash_tool, create_edit_tool, create_find_tool, create_grep_tool, create_ls_tool,
+        create_read_tool, create_write_tool, ExecutionToolContext, OsExecutionEnv,
+    };
+
+    let env = Arc::new(OsExecutionEnv::with_cwd(work_dir.to_path_buf()));
+    let ctx = ExecutionToolContext::new(
+        Arc::clone(&env) as Arc<dyn rpi_tools::ExecutionEnv>,
+        Some(Arc::clone(&env) as Arc<dyn rpi_tools::MutatingEnv>),
+    );
+
+    vec![
+        wrap_builtin(create_read_tool(&ctx, None)),
+        wrap_builtin(create_write_tool(&ctx)),
+        wrap_builtin(create_edit_tool(&ctx)),
+        wrap_builtin(create_bash_tool(&ctx, None)),
+        wrap_builtin(create_grep_tool(&ctx, None)),
+        wrap_builtin(create_find_tool(&ctx, None)),
+        wrap_builtin(create_ls_tool(&ctx, None)),
+    ]
+}
+
+/// 我方口径的运行事件（UI / 审计只认这个，不认 rpi 的枚举）。
+#[derive(Debug, Clone)]
+pub enum LoopEvent {
+    Started,
+    /// assistant 流式增量（纯文本）。
+    Delta {
+        text: String,
+    },
+    /// 一条完整消息落定。
+    Message {
+        role: String,
+        text: String,
+    },
+    ToolStarted {
+        call_id: String,
+        tool: String,
+        args: Value,
+    },
+    ToolFinished {
+        call_id: String,
+        tool: String,
+        ok: bool,
+        preview: String,
+    },
+    Finished {
+        turns: usize,
+    },
+    Failed {
+        error: String,
+    },
+}
+
+/// 一次运行的配置。
+pub struct RunConfig {
+    pub model: ModelSpec,
+    pub model_id: rpi_ai::Model,
+    pub provider: ModelProvider,
+    pub system_prompt: String,
+    pub tools: Vec<Arc<dyn ToolRunner>>,
+    pub observer: Arc<dyn Fn(LoopEvent) + Send + Sync>,
+    pub signal: CancellationToken,
+}
+
+/// 构造 `StreamFn`：把 provider 的异步流桥接成 rpi 要求的同步返回。
+///
+/// 注意：这里用 `block_in_place` + 当前 runtime handle，和 rpi 官方
+/// `examples/minimal` 的写法一致（`rpi-agent` 的 StreamFn 契约即同步返回）。
+pub fn stream_fn_for(provider: ModelProvider) -> StreamFn {
+    rpi_agent::stream_fn(move |model, ctx, opts| {
+        let p = Arc::clone(&provider);
+        let (model, ctx, opts) = (model.clone(), ctx.clone(), opts.clone());
+        tokio::task::block_in_place(|| {
+            tokio::runtime::Handle::current()
+                .block_on(async move { p.stream_simple(&model, &ctx, &opts).await })
+        })
+    })
+}
+
+/// 离线 provider（`faux`）：无需 Key，用于 `pally run --offline` 与 CI。
+pub fn offline_provider(replies: Vec<String>) -> (ModelProvider, rpi_ai::Model) {
+    // 注意：`with_text` 是**追加**到同一条回复，不是排入多条回复；
+    // 多段文本会被拼在一起，所以这里只取一条。
+    let text = replies
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| "（离线模式：未配置模型）".to_string());
+    let script = FauxScript::new().with_text(text);
+    let provider = FauxProvider::new(script);
+    let model = provider.default_model().clone();
+    (provider as ModelProvider, model)
+}
+
+/// 驱动一次完整任务。返回本次运行产生的 transcript（供 session 落盘）。
+pub async fn run(config: RunConfig) -> Result<Vec<(String, String)>> {
+    let tools: Vec<Arc<dyn AgentTool>> =
+        config.tools.iter().map(|t| build_tool(t.clone())).collect();
+    let stream = stream_fn_for(Arc::clone(&config.provider));
+    let agent = AgentBuilder::new()
+        .model(config.model_id.clone())
+        .system_prompt(config.system_prompt.clone())
+        .tools(tools)
+        .stream_fn(stream)
+        .session_id(format!("pally-{}", uuid::Uuid::now_v7()))
+        .build()
+        .map_err(|e| Error::agent(e.to_string()))?;
+
+    let mut rx = agent.subscribe();
+    let signal = config.signal.clone();
+
+    // transcript：本次运行产出的 (role, text)，由调用方写进 session JSONL。
+    let transcript: Arc<std::sync::Mutex<Vec<(String, String)>>> =
+        Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = Arc::clone(&transcript);
+    let down = Arc::clone(&config.observer);
+    // 送到调用方的观察者：先顺便记一份 transcript。
+    let observer: Arc<dyn Fn(LoopEvent) + Send + Sync> = Arc::new(move |ev: LoopEvent| {
+        if let LoopEvent::Message { role, text } = &ev {
+            if let Ok(mut t) = sink.lock() {
+                t.push((role.clone(), text.clone()));
+            }
+        }
+        down(ev)
+    });
+
+    // 事件泵：把 rpi 事件翻译成 LoopEvent。
+    let pump = {
+        let observer = Arc::clone(&observer);
+        tokio::spawn(async move {
+            let f = Forwarder::new();
+            loop {
+                match rx.recv().await {
+                    Ok(ev) => forward(ev, &observer, &f),
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(_) => break,
+                }
+            }
+        })
+    };
+
+    (observer)(LoopEvent::Started);
+
+    let abort = tokio::select! {
+        out = agent.prompt(config.model.prompt.clone()) => {
+            match out {
+                Ok(()) => None,
+                Err(e) => Some(format!("{e}")),
+            }
+        }
+        _ = signal.cancelled() => {
+            agent.abort();
+            Some("已取消".to_string())
+        }
+    };
+
+    // 等事件泵把尾部事件冲干净。
+    tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+    drop(agent);
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(1), pump).await;
+
+    let transcript_out = transcript.lock().map(|t| t.clone()).unwrap_or_default();
+    match abort {
+        Some(e) => {
+            (observer)(LoopEvent::Failed { error: e.clone() });
+            Err(Error::agent(e))
+        }
+        None => {
+            (observer)(LoopEvent::Finished {
+                turns: transcript_out.len(),
+            });
+            Ok(transcript_out)
+        }
+    }
+}
+
+/// 把 rpi 的事件翻译成 `LoopEvent`。
+///
+/// 关键点：`MessageUpdate` 携带的是**完整 partial 快照**（不是增量），
+/// 所以这里自己算「已发出多少字符」，只把后缀作为 `Delta` 发出去，
+/// 否则上层会把整段话重复打印 N 次。
+struct Forwarder {
+    emitted: std::sync::Mutex<String>,
+}
+
+impl Forwarder {
+    fn new() -> Self {
+        Self {
+            emitted: std::sync::Mutex::new(String::new()),
+        }
+    }
+}
+
+fn forward(ev: AgentEvent, observer: &Arc<dyn Fn(LoopEvent) + Send + Sync>, f: &Forwarder) {
+    match ev {
+        AgentEvent::MessageUpdate { message, .. } => {
+            let full = message
+                .content
+                .iter()
+                .filter_map(|c| match c {
+                    rpi_ai::types::Content::Text(t) => Some(t.text.as_str()),
+                    _ => None,
+                })
+                .collect::<String>();
+            let mut prev = match f.emitted.lock() {
+                Ok(g) => g,
+                Err(_) => return,
+            };
+            if full.len() > prev.len() && full.starts_with(prev.as_str()) {
+                let delta: String = full[prev.len()..].to_string();
+                *prev = full;
+                drop(prev);
+                if !delta.is_empty() {
+                    observer(LoopEvent::Delta { text: delta });
+                }
+            } else if full != *prev {
+                // 快照被重写（重试/截断）：重置基线，整段重发。
+                *prev = full.clone();
+                drop(prev);
+                if !full.is_empty() {
+                    observer(LoopEvent::Delta { text: full });
+                }
+            }
+        }
+        AgentEvent::MessageEnd { message } => {
+            if let Ok(mut prev) = f.emitted.lock() {
+                prev.clear();
+            }
+            let (role, text) = flatten_message(&message);
+            observer(LoopEvent::Message { role, text });
+        }
+        AgentEvent::ToolExecutionStart {
+            tool_call_id,
+            tool_name,
+            args,
+        } => observer(LoopEvent::ToolStarted {
+            call_id: tool_call_id,
+            tool: tool_name,
+            args,
+        }),
+        AgentEvent::ToolExecutionEnd {
+            tool_call_id,
+            tool_name,
+            result,
+            is_error,
+        } => observer(LoopEvent::ToolFinished {
+            call_id: tool_call_id,
+            tool: tool_name,
+            ok: !is_error,
+            preview: result
+                .details
+                .get("preview")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default()
+                .to_string(),
+        }),
+        _ => {}
+    }
+}
+
+fn flatten_message(m: &rpi_agent::AgentMessage) -> (String, String) {
+    // AgentMessage 是开放枚举：只关心能投影成文本的形态。
+    let json = match m.as_assistant() {
+        Some(am) => rpi_agent::message::assistant_json(am),
+        None => serde_json::to_value(m).unwrap_or(Value::Null),
+    };
+    let text = json
+        .get("content")
+        .and_then(|c| c.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|c| c.get("text").and_then(|t| t.as_str()))
+                .collect::<Vec<_>>()
+                .join("")
+        })
+        .unwrap_or_default();
+    let role = json
+        .get("role")
+        .and_then(|r| r.as_str())
+        .unwrap_or("assistant")
+        .to_string();
+    (role, text)
+}
+
+/// 供 `session/` 使用的 harness 桥（仅暴露所需类型，防止 rpi 泄漏到上层）。
+pub mod harness {
+    pub use rpi_harness::session::jsonl::storage::JsonlSessionStorage;
+    pub use rpi_harness::session::memory::SystemClock;
+    pub use rpi_harness::session::session::{DefaultIdGenerator, Session};
+}
+
+/// 按 provider 名构造真实 provider（需要 API Key）。
+///
+/// **只允许本模块**接触 `rpi_ai::providers::*` 的具体实现（ADR-0006 隔离要求）。
+pub fn provider_from_spec(
+    provider_name: &str,
+    model_id: &str,
+    api_key: String,
+    spec: &crate::model::ModelSpec,
+) -> Result<ModelProvider> {
+    let http = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(600))
+        .build()
+        .map_err(|e| Error::config(format!("构建 HTTP 客户端失败：{e}")))?;
+
+    let base = rpi_ai::Model::new(
+        model_id.to_string(),
+        model_id.to_string(),
+        rpi_ai::Api::AnthropicMessages,
+        provider_name.to_string(),
+        "https://api.anthropic.com".to_string(),
+    );
+    let model = spec.apply(base);
+
+    let provider: ModelProvider = match provider_name {
+        "anthropic" => Arc::new(
+            rpi_ai::providers::anthropic::AnthropicProvider::with_models(
+                Some(api_key),
+                http,
+                vec![model],
+            ),
+        ),
+        "openai" | "openai-completions" => Arc::new(
+            rpi_ai::providers::openai_completions::OpenAiCompletionsProvider::with_models(
+                "openai",
+                Some(api_key),
+                http,
+                vec![model],
+            ),
+        ),
+        other => {
+            return Err(Error::config(format!(
+                "未知 provider：{other}（支持 anthropic / openai / faux）"
+            )))
+        }
+    };
+    Ok(provider)
+}
