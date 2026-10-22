@@ -21,8 +21,10 @@ ROADMAP **P0.10 + P0.11**（iOS 半边）。Swift + UIKit：主界面嵌入
      LocalAuthentication），CLI 只在 R3 时要求它存在。
    - `SecretsViewController`（导航栏「密钥」）：原生安全输入保存 / 清除
      模型 API Key；状态只显示「已配置 + 长度 + 后端」，永不回显明文。
-   - `IPCClient`：只连 `pally serve`；端点与 token 存 UserDefaults
-     （模拟器连本机；真机跨设备走 P1 Relay，不在本交付范围）；
+   - `IPCClient`：只连 `pally serve`；**鉴权走短期连接票据**（P0.12）——
+     「连接」页填入 `pally device register` 发的 device_id / device_secret，
+     客户端自动换约 15 分钟的票据并缓存；撤销后旧票据即刻失效。
+     真机跨网可达性受 P0 loopback 限制，跨设备中继是 P1.2 的 Relay；
      `approval.*` / `secret.set` / `secret.clear` 带 `x-pally-native: 1`。
 
 风险等级、参数哈希、任务状态全部由 `pally` CLI 决定；壳只展示事实、收集决定。

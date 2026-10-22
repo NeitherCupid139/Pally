@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-ROADMAP |
-| 文档版本 | v0.10.0-draft |
+| 文档版本 | v0.11.0-draft |
 | 状态 | 草案（评审中，日期为目标不是承诺） |
 | 首次成文 | 2026-10-22 |
 | 最近更新 | 2026-10-22 |
@@ -72,7 +72,7 @@
 
 | 编号 | 交付物 | 版本 | 状态 | 验收方式 |
 | --- | --- | --- | --- | --- |
-| P0.12 | 最小控制面：设备注册 + 连接票据（仅用于把壳接回 CLI） | v0.3.0 | 未开始 | Relay 不可用时 CLI 本地仍可跑 |
+| P0.12 | 最小控制面：设备注册 + 连接票据（仅用于把壳接回 CLI） | v0.3.0 | 待验收 | Relay 不可用时 CLI 本地仍可跑（当前：CLI 本地承载——`devices` 表 + `pally device register/list/revoke` + 短期 HMAC 票据（约 15 分钟，撤销即时生效）+ 无鉴权换票端点 `POST /v1/auth/ticket` + IPC 鉴权扩展（owner token 或有效票据）；iOS「连接」页填凭据自动换票；`apps/server` 只放契约同形骨架（501），本地路径不经过它。终端冒烟 9 项全过，实跑验收留给人工） |
 
 ### 1.2 退出标准（Exit Criteria）
 
@@ -205,3 +205,4 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | v0.8.0-draft | 2026-10-22 | 术语收敛：不设 BYOS（自托管并入 BYOM，ADR-0001 v0.2.0-draft）；P1.8 改为「Self-hosted 指南」，退出标准改为「本地 / Self-hosted / Managed」；补齐头部版本号（升 v0.7.0-draft 时遗漏） | — |
 | v0.9.0-draft | 2026-10-22 | P0.10 状态回填为待验收：`apps/desktop`（Rust + `nsh-platform-macos` `run_app`，构建期内嵌 `shared/ui` 产物）与 `apps/mobile`（Swift + `NativeShell.xcframework` `NshAppView`）双壳就绪，两端同一份最小 `grantCapabilities`；实跑验收留给人工 | — |
 | v0.10.0-draft | 2026-10-22 | P0.11 状态回填为待验收：CLI 新增 `secret.*` 契约与 IPC 端点、`approval.decide`/`secret.set`/`secret.clear` 的 `x-pally-native` 原生专用防护、`ipc.json` 发现文件；desktop 自持菜单栏（「审批…」「密钥设置…」原生 NSAlert 流，R3 安全输入二次认证）；iOS 新增原生 `ApprovalsViewController`/`SecretsViewController`（R3 走 LocalAuthentication）。两端 grant 仍无 loopback 网络；`approval.*` 不由模块发起 | — |
+| v0.11.0-draft | 2026-10-22 | P0.12 状态回填为待验收：最小控制面由 CLI 本地承载（`device/` 设备注册 + 短期 HMAC 连接票据 + `/v1/auth/ticket` 换票 + IPC 鉴权双路：owner token 或有效票据，撤销查表即时生效）；iOS 新增「连接」页（凭据 → 自动换票）；`apps/server` 建立契约同形骨架（501，P1.1 迁 D1），本地路径不经过它——验收「Relay 不可用时 CLI 本地仍可跑」由构造保证 | — |

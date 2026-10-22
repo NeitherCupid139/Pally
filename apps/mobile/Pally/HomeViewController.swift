@@ -12,10 +12,13 @@ final class HomeViewController: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
 
-        // P0.11：原生高风险界面入口（审批 / 密钥设置）。
-        // 这些界面是本壳的原生 UIViewController，不经 TSX 沙箱；
-        // `approval.*` / `grant.*` / `device.*` 永不授予 TSX 模块。
+        // P0.11/P0.12：原生高风险与连接设置入口（均为本壳原生 UIViewController，
+        // 不经 TSX 沙箱；`approval.*` / `grant.*` / `device.*` 永不授予 TSX 模块）。
         navigationItem.rightBarButtonItems = [
+            UIBarButtonItem(
+                title: "连接", style: .plain, target: self,
+                action: #selector(openConnection)
+            ),
             UIBarButtonItem(
                 title: "密钥", style: .plain, target: self,
                 action: #selector(openSecrets)
@@ -72,6 +75,11 @@ final class HomeViewController: UIViewController {
 
     @objc private func openSecrets() {
         present(UINavigationController(rootViewController: SecretsViewController()), animated: true)
+    }
+
+    // P0.12：设备凭据 / 连接设置（票据由 IPCClient 自动换取）。
+    @objc private func openConnection() {
+        present(UINavigationController(rootViewController: ConnectionViewController()), animated: true)
     }
 
     // 模块用 StatusBar 设置状态栏时透传（NSH 文档要求宿主转发）。

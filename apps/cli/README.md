@@ -40,6 +40,10 @@ pally tool read '{"path":"README.md"}' --resource README.md
 # 密钥（OS Keychain；不进日志、不入库）
 pally secret set | check | clear
 
+# 设备注册与连接票据（P0.12 最小控制面，本地承载）
+pally device register "iPhone 17"   # → device_id + 一次性 device_secret
+pally device list | revoke <id>     # 撤销即时生效（该设备的票据立刻全部失效）
+
 # 本地 IPC（仅 loopback，供 NSH 壳连接）
 pally serve --bind 127.0.0.1:8787   # 启动后写 ~/.pally/ipc.json（0600，壳的发现文件）
 
@@ -47,10 +51,14 @@ pally serve --bind 127.0.0.1:8787   # 启动后写 ~/.pally/ipc.json（0600，�
 pally contract
 ```
 
-**原生专用接口（P0.11）**：`approval.decide` / `secret.set` / `secret.clear`
-只接受带 `x-pally-native: 1` 头的请求（宿主原生界面专用）；TSX 模块没有
-loopback 网络能力，也不得携带该头，缺头一律返回 `native_only`。
-真正的边界是宿主能力授予，这道头是纵深防御。
+**鉴权两条路（P0.12）**：主 token（`ipc.json`，owner / 本机路径）或**短期连接票据**
+——设备凭据 `POST /v1/auth/ticket`（唯一无鉴权端点，凭据即鉴权）换约 15 分钟的
+HMAC 票据，撤销走 `device revoke`（校验时查表，即时生效）。
+
+**原生专用接口（P0.11）**：`approval.decide` / `secret.set` / `secret.clear` /
+`device.register|list|revoke` 只接受带 `x-pally-native: 1` 头的请求（宿主原生
+界面专用）；TSX 模块没有 loopback 网络能力，也不得携带该头，缺头一律返回
+`native_only`。真正的边界是宿主能力授予，这道头是纵深防御。
 
 全局参数：`--data-dir`、`--work-dir`、`--offline`（faux provider，不联网）。
 
@@ -85,9 +93,13 @@ loopback 网络能力，也不得携带该头，缺头一律返回 `native_only`
 - **P0.11（CLI 侧）** `secret.*` 契约与 IPC 端点（status 永不回明文）；
   审批/密钥接口的 `x-pally-native` 原生专用防护；`ipc.json` 发现文件
   （宿主壳据此连接）。原生界面本体在 `apps/desktop` / `apps/mobile`。
+- **P0.12（CLI 本地承载）** 最小控制面：`devices` 表 + `pally device
+  register/list/revoke` + 短期 HMAC 连接票据（`device/`，只存 secret 哈希）
+  + `POST /v1/auth/ticket` 换票端点 + IPC 鉴权扩展（owner token 或有效票据）。
+  `apps/server` 只放契约同形的骨架，本地路径不经过它。
 
 ## 尚未实现
 
 - `rpi-tui` 的完整终端 UI（当前 `pally` 用干净的行式交互）。
 - Connector Host 与 Federation（P1/P2 范围）。
-- `grant.*` / `device.*` 的对外接口（等高危宿主原生界面就位）。
+- `grant.*` 的对外接口（授权与撤销；`device.*` 已随 P0.12 就位）。

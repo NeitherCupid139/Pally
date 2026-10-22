@@ -16,8 +16,9 @@ use axum::{Json, Router};
 use serde::Deserialize;
 
 use crate::api::{
-    ApiResponse, ApprovalDecide, ApprovalView, EventView, PolicyProbe, PolicyResult, SecretSet,
-    TaskCreate, TaskCreated, TaskList, TaskView, CONTRACT_VERSION,
+    ApiResponse, ApprovalDecide, ApprovalView, DeviceRegister, DeviceRegistered, DeviceRevoke,
+    DeviceTicketRequest, DeviceView, EventView, PolicyProbe, PolicyResult, SecretSet, TaskCreate,
+    TaskCreated, TaskList, TaskView, TicketIssued, CONTRACT_VERSION,
 };
 use crate::error::Result;
 use crate::runtime::Runtime;
@@ -31,10 +32,9 @@ pub struct Server {
 
 impl Server {
     pub fn new(runtime: Arc<Runtime>) -> Self {
-        Self {
-            runtime,
-            token: uuid::Uuid::now_v7().to_string(),
-        }
+        // 主 token 归 Runtime 所有（票据与主 token 的判定统一在 authenticate）。
+        let token = runtime.instance_token.clone();
+        Self { runtime, token }
     }
 
     /// 启动监听。返回实际地址（端口可能由内核分配）。
@@ -73,7 +73,6 @@ impl Server {
     pub fn router(self) -> Router {
         let state = Arc::new(Inner {
             runtime: self.runtime,
-            token: self.token,
         });
         Router::new()
             .route("/v1/health", get(health))
@@ -86,6 +85,10 @@ impl Server {
             .route("/v1/secret/status", get(secret_status))
             .route("/v1/secret/set", post(secret_set))
             .route("/v1/secret/clear", post(secret_clear))
+            .route("/v1/device/register", post(device_register))
+            .route("/v1/device/list", get(device_list))
+            .route("/v1/device/revoke", post(device_revoke))
+            .route("/v1/auth/ticket", post(auth_ticket))
             .route("/v1/policy/evaluate", post(policy_evaluate))
             .with_state(state)
     }
@@ -93,29 +96,28 @@ impl Server {
 
 struct Inner {
     runtime: Arc<Runtime>,
-    token: String,
 }
 
 fn check(
     headers: &HeaderMap,
     st: &Inner,
 ) -> std::result::Result<(), (StatusCode, Json<serde_json::Value>)> {
-    let ok = headers
+    // P0.12：接受两种凭据——主 token（owner / 本机路径）或有效且未撤销的
+    // 设备票据（壳接回路径）。判定在 Runtime.authenticate，这里不做决策。
+    let presented = headers
         .get("x-pally-token")
         .and_then(|v| v.to_str().ok())
-        .map(|v| v == st.token)
-        .unwrap_or(false);
-    if ok {
-        Ok(())
-    } else {
-        Err((
+        .unwrap_or("");
+    match st.runtime.authenticate(presented) {
+        crate::runtime::AuthOutcome::Owner | crate::runtime::AuthOutcome::Device(_) => Ok(()),
+        crate::runtime::AuthOutcome::Invalid => Err((
             StatusCode::UNAUTHORIZED,
             Json(serde_json::json!({
                 "status": "err",
                 "error": { "code": "unauthorized", "message": "缺少或错误的 x-pally-token", "retryable": false },
                 "schema_version": CONTRACT_VERSION,
             })),
-        ))
+        )),
     }
 }
 
@@ -364,6 +366,91 @@ async fn secret_clear(
     })))
 }
 
+// ---------- 设备与连接票据（P0.12 最小控制面）----------
+
+async fn device_register(
+    State(st): State<Arc<Inner>>,
+    headers: HeaderMap,
+    Json(req): Json<DeviceRegister>,
+) -> impl IntoResponse {
+    check(&headers, &st)?;
+    require_native(&headers)?; // device.* 高危：只由宿主原生界面 / 终端发起
+    let (record, secret) = st
+        .runtime
+        .register_device(req.name.trim())
+        .map_err(internal)?;
+    Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(
+        serde_json::to_value(ApiResponse::ok(DeviceRegistered {
+            device_id: record.id,
+            device_secret: secret,
+            name: record.name,
+            created_at: record.created_at,
+        }))
+        .unwrap_or_default(),
+    ))
+}
+
+async fn device_list(State(st): State<Arc<Inner>>, headers: HeaderMap) -> impl IntoResponse {
+    check(&headers, &st)?;
+    require_native(&headers)?;
+    let list = st
+        .runtime
+        .list_devices()
+        .map_err(internal)?
+        .iter()
+        .map(|d| DeviceView {
+            id: d.id.clone(),
+            name: d.name.clone(),
+            created_at: d.created_at,
+            revoked_at: d.revoked_at,
+        })
+        .collect::<Vec<_>>();
+    Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(
+        serde_json::to_value(ApiResponse::ok(list)).unwrap_or_default(),
+    ))
+}
+
+async fn device_revoke(
+    State(st): State<Arc<Inner>>,
+    headers: HeaderMap,
+    Json(req): Json<DeviceRevoke>,
+) -> impl IntoResponse {
+    check(&headers, &st)?;
+    require_native(&headers)?;
+    st.runtime.revoke_device(&req.device_id).map_err(internal)?;
+    Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(serde_json::json!({
+        "status": "ok",
+        "data": { "revoked": req.device_id },
+        "schema_version": CONTRACT_VERSION,
+    })))
+}
+
+/// 唯一**无鉴权**端点：设备凭据换短期票据。凭据本身就是鉴权；
+/// 失败不区分「不存在 / 凭据错 / 已撤销」，避免给探测者喂信息。
+async fn auth_ticket(
+    State(st): State<Arc<Inner>>,
+    Json(req): Json<DeviceTicketRequest>,
+) -> impl IntoResponse {
+    let issued = st
+        .runtime
+        .ticket_for_device(&req.device_id, &req.device_secret)
+        .map_err(|_| {
+            (
+                StatusCode::UNAUTHORIZED,
+                Json(serde_json::json!({
+                    "status": "err",
+                    "error": { "code": "invalid_device_credentials",
+                               "message": "设备凭据无效", "retryable": false },
+                    "schema_version": CONTRACT_VERSION,
+                })),
+            )
+        })
+        .map(|(ticket, expires_at)| TicketIssued { ticket, expires_at })?;
+    Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(
+        serde_json::to_value(ApiResponse::ok(issued)).unwrap_or_default(),
+    ))
+}
+
 async fn policy_evaluate(
     State(st): State<Arc<Inner>>,
     headers: HeaderMap,
@@ -461,13 +548,33 @@ export type ApiResponse<T> =
   | { status: "ok"; data: T; schema_version: number }
   | { status: "err"; error: { code: string; message: string; retryable: boolean }; schema_version: number }
 
+/** device.* —— P0.12 最小控制面：register/list/revoke 为原生专用 */
+export interface DeviceView {
+  id: string
+  name: string
+  created_at: number
+  revoked_at?: number | null
+}
+
+/** auth.ticket —— 唯一无鉴权端点：设备凭据换短期票据（约 15 分钟） */
+export interface TicketIssued {
+  ticket: string
+  expires_at: number
+}
+
 /**
  * 原生专用接口（宿主壳请求时带 `x-pally-native: 1`）：
  *   POST /v1/approval/decide   ApprovalDecide  -> ApprovalView
  *   GET  /v1/secret/status                     -> SecretStatus
  *   POST /v1/secret/set       { value }        -> SecretStatus
  *   POST /v1/secret/clear                      -> { cleared: true }
+ *   POST /v1/device/register  { name }         -> { device_id, device_secret }
+ *   GET  /v1/device/list                       -> DeviceView[]
+ *   POST /v1/device/revoke    { device_id }    -> { revoked }
  * TSX 模块不授予 loopback 网络，也不得携带该头；缺头请求返回 native_only。
+ *
+ * 无鉴权端点（凭据即鉴权）：
+ *   POST /v1/auth/ticket      { device_id, device_secret } -> TicketIssued
  */
 "#
 }

@@ -28,7 +28,14 @@ pub struct Runtime {
     pub executor: Executor,
     pub secrets: SecretStore,
     pub registry: Arc<Registry>,
+    /// 实例密钥：签发/校验连接票据（P0.12）。与 ipc.token 互相独立。
+    instance_key: Vec<u8>,
+    /// 本次运行时的主 token（owner / 本机路径）。`serve` 把它写进 ipc.json。
+    pub instance_token: String,
 }
+
+/// 连接票据有效期。短期：泄露窗口以分钟计，撤销靠 `device revoke`。
+pub const TICKET_TTL_SECS: i64 = 900;
 
 impl Runtime {
     /// 打开运行时；启动时做一次恢复扫描（不自动重放副作用）。
@@ -73,6 +80,8 @@ impl Runtime {
         );
 
         Ok(Self {
+            // 先取 data_dir 再移动 config（字段求值按书写顺序）。
+            instance_key: crate::device::load_or_create_instance_key(&config.data_dir)?,
             config,
             store,
             sessions,
@@ -80,10 +89,9 @@ impl Runtime {
             executor,
             secrets: SecretStore::open(SecretKind::ModelApiKey)?,
             registry,
+            instance_token: uuid::Uuid::now_v7().to_string(),
         })
-    }
-
-    /// 注册内建工具集（read/write/edit/bash/grep/find/ls）——经 `loop/` 适配。
+    }    /// 注册内建工具集（read/write/edit/bash/grep/find/ls）——经 `loop/` 适配。
     fn build_registry(config: &Config) -> Registry {
         let mut reg = Registry::new();
         for runner in crate::engine::builtin_toolset(&config.work_dir) {
@@ -287,6 +295,75 @@ impl Runtime {
     pub fn clear_model_key(&self) -> Result<()> {
         self.secrets.delete()
     }
+
+    // ---------- 设备与连接票据（P0.12 最小控制面）----------
+
+    /// 注册一台设备，返回（记录, 一次性明文 secret）。
+    /// secret 只在这里出现一次，落库的是哈希。
+    pub fn register_device(&self, name: &str) -> Result<(crate::device::DeviceRecord, String)> {
+        let (record, secret) = crate::device::register(name, now_ms());
+        self.store
+            .insert_device(&record.id, &record.name, &record.secret_hash, record.created_at)?;
+        Ok((record, secret))
+    }
+
+    pub fn list_devices(&self) -> Result<Vec<crate::device::DeviceRecord>> {
+        self.store.list_devices()
+    }
+
+    /// 撤销设备：即时生效（票据校验时查表），幂等。
+    pub fn revoke_device(&self, device_id: &str) -> Result<()> {
+        self.store.revoke_device(device_id, now_ms())
+    }
+
+    /// 用设备凭据换一张短期连接票据。凭据错 / 设备已撤销一律拒绝。
+    pub fn ticket_for_device(
+        &self,
+        device_id: &str,
+        device_secret: &str,
+    ) -> Result<(String, i64)> {
+        let record = self
+            .store
+            .get_device(device_id)?
+            .ok_or_else(|| Error::config("设备不存在"))?;
+        if !crate::device::verify_secret(&record, device_secret) {
+            return Err(Error::config("设备凭据不符"));
+        }
+        if !record.active() {
+            return Err(Error::config("设备已撤销"));
+        }
+        crate::device::issue_ticket(&self.instance_key, device_id, TICKET_TTL_SECS, now_ms())
+    }
+
+    /// IPC 鉴权判定：owner 主 token，或一张有效且设备未撤销的票据。
+    pub fn authenticate(&self, token: &str) -> AuthOutcome {
+        if token == self.instance_token {
+            return AuthOutcome::Owner;
+        }
+        match crate::device::verify_ticket(&self.instance_key, token, now_ms())
+            .ok()
+            .and_then(|device_id| {
+                self.store
+                    .get_device(&device_id)
+                    .ok()
+                    .flatten()
+                    .filter(|d| d.active())
+                    .map(|d| d.id)
+            })
+        {
+            Some(device_id) => AuthOutcome::Device(device_id),
+            None => AuthOutcome::Invalid,
+        }
+    }
+}
+
+/// 鉴权结果（审计只记身份类别与设备 id，不记凭据）。
+pub enum AuthOutcome {
+    /// `pally serve` 本次启动的主 token（owner / 本机路径）。
+    Owner,
+    /// 一台已注册设备的有效票据。
+    Device(String),
+    Invalid,
 }
 
 fn now_ms() -> i64 {

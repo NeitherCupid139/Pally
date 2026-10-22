@@ -36,6 +36,8 @@ futures = { version = "0.3" }
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
 rusqlite = { version = "0.31", features = ["bundled"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
+hmac = "0.12"
+base64 = "0.22"
 
 # rpi 底座（只允许在 src/loop/ 内直接 use；见 ARCHITECTURE.md §1.1 / ADR-0006）
 rpi-agent = "0.7.1"

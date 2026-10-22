@@ -12,6 +12,7 @@
 //! | [`approval`] | 审批绑定 / 参数哈希 / 过期 | 不做动作执行 |
 //! | [`tools`] | Tool Registry + ToolExecutor | 策略前置 + 幂等 + 审计 |
 //! | [`store`] | SQLite：任务 / 事件 / 审计 / 审批 | 不落密钥与正文 |
+//! | [`device`] | 设备注册 + 连接票据（P0.12 最小控制面） | 只存 secret 哈希；票据短期 |
 //! | [`session`] | `rpi-harness` session 树与 JSONL | session ≠ 任务状态机 |
 //! | [`engine`] | `rpi-*` 的唯一隔离层 | 其他模块禁止 `use rpi_*` |
 //! | [`model`] | Model Gateway（Provider 适配） | 不持有明文 Key |
@@ -27,6 +28,7 @@ pub mod approval;
 pub mod config;
 #[path = "loop/mod.rs"]
 pub mod engine;
+pub mod device;
 pub mod error;
 pub mod logging;
 pub mod model;

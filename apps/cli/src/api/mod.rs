@@ -205,6 +205,56 @@ pub struct SecretSet {
     pub value: String,
 }
 
+/// `device.*` —— 高风险接口（P0.12 最小控制面）。
+///
+/// **硬约束**：`register` / `list` / `revoke` 只能由宿主原生界面或终端发起
+/// （同 `approval.*`，原生专用头）；`auth.ticket` 是唯一无鉴权端点——
+/// 它收的是**设备凭据**（换短期票据），泄露面以 15 分钟为界，可撤销。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeviceRegister {
+    #[serde(flatten)]
+    pub meta: RequestMeta,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeviceRegistered {
+    pub device_id: String,
+    /// 只在注册响应里出现这一次；服务端只存哈希。
+    pub device_secret: String,
+    pub name: String,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeviceView {
+    pub id: String,
+    pub name: String,
+    pub created_at: i64,
+    pub revoked_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeviceRevoke {
+    #[serde(flatten)]
+    pub meta: RequestMeta,
+    pub device_id: String,
+}
+
+/// `auth.ticket` —— 设备凭据换短期连接票据（默认 15 分钟）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeviceTicketRequest {
+    pub device_id: String,
+    pub device_secret: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TicketIssued {
+    pub ticket: String,
+    /// 毫秒时间戳；过期后须重新换取。
+    pub expires_at: i64,
+}
+
 /// `policy.evaluate` —— 只判定不执行，供 UI 预览。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PolicyProbe {

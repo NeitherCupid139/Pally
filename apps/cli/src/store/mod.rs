@@ -74,6 +74,17 @@ const MIGRATIONS: &[&str] = &[
         created_at   INTEGER NOT NULL
     );
     "#,
+    // v3：设备注册表（P0.12 最小控制面）。只存 device_secret 的哈希，
+    // 明文只在注册时下发一次（与密钥同一纪律）。
+    r#"
+    CREATE TABLE IF NOT EXISTS devices (
+        id           TEXT PRIMARY KEY,
+        name         TEXT NOT NULL,
+        secret_hash  TEXT NOT NULL,
+        created_at   INTEGER NOT NULL,
+        revoked_at   INTEGER
+    );
+    "#,
 ];
 
 /// 存储句柄。内部单连接 + 互斥锁（单进程运行时，够用且事务边界清晰）。
@@ -512,6 +523,75 @@ impl Store {
             conn.execute(
                 "INSERT OR REPLACE INTO idempotency (key,tool,result,created_at) VALUES (?1,?2,?3,?4)",
                 params![key, tool, result, chrono::Utc::now().timestamp_millis()],
+            )?;
+            Ok(())
+        })
+    }
+
+    // ---------- devices（P0.12 最小控制面）----------
+
+    /// 注册一台设备。`secret_hash` 是 device_secret 的 SHA-256（明文不落库）。
+    pub fn insert_device(
+        &self,
+        id: &str,
+        name: &str,
+        secret_hash: &str,
+        created_at: i64,
+    ) -> Result<()> {
+        self.with(|conn| {
+            conn.execute(
+                "INSERT INTO devices (id,name,secret_hash,created_at) VALUES (?1,?2,?3,?4)",
+                params![id, name, secret_hash, created_at],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn get_device(&self, id: &str) -> Result<Option<crate::device::DeviceRecord>> {
+        self.with(|conn| {
+            conn.query_row(
+                "SELECT id,name,secret_hash,created_at,revoked_at FROM devices WHERE id = ?1",
+                params![id],
+                |r| {
+                    Ok(crate::device::DeviceRecord {
+                        id: r.get(0)?,
+                        name: r.get(1)?,
+                        secret_hash: r.get(2)?,
+                        created_at: r.get(3)?,
+                        revoked_at: r.get(4)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(Into::into)
+        })
+    }    pub fn list_devices(&self) -> Result<Vec<crate::device::DeviceRecord>> {
+        self.with(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT id,name,secret_hash,created_at,revoked_at FROM devices ORDER BY created_at",
+            )?;
+            let rows = stmt
+                .query_map([], |r| {
+                    Ok(crate::device::DeviceRecord {
+                        id: r.get(0)?,
+                        name: r.get(1)?,
+                        secret_hash: r.get(2)?,
+                        created_at: r.get(3)?,
+                        revoked_at: r.get(4)?,
+                    })
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+    }
+
+    /// 撤销设备。**即时生效**：票据校验时会查这张表。
+    /// 重复撤销是幂等的（不报错、不改时间戳）。
+    pub fn revoke_device(&self, id: &str, revoked_at: i64) -> Result<()> {
+        self.with(|conn| {
+            conn.execute(
+                "UPDATE devices SET revoked_at = ?2 WHERE id = ?1 AND revoked_at IS NULL",
+                params![id, revoked_at],
             )?;
             Ok(())
         })

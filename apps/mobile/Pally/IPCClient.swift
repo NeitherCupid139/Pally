@@ -13,15 +13,63 @@ final class IPCClient {
     static let shared = IPCClient()
 
     private let base: URL
-    private let token: String
 
-    /// 端点来自宿主设置（UserDefaults）。P0 阶段：模拟器里连本机跑的
-    /// `pally serve`；真机跨设备要走 P1 的 Relay，不在本交付范围。
+    /// 端点与设备凭据来自原生连接设置（UserDefaults，见 ConnectionViewController）。
+    /// P0 阶段：模拟器里连本机跑的 `pally serve`；真机跨设备要走 P1.2 的 Relay。
     init() {
         let d = UserDefaults.standard
         let raw = d.string(forKey: "pally.ipc.baseURL") ?? "http://127.0.0.1:8787"
         base = URL(string: raw) ?? URL(string: "http://127.0.0.1:8787")!
-        token = d.string(forKey: "pally.ipc.token") ?? ""
+    }
+
+    /// 先解析出可用凭据（缓存的短期票据，或凭 device 凭据换一张新的），
+    /// 再发真正的请求。票据只在内存/UserDefaults 里短存，凭据错误立即上抛。
+    private func withToken(
+        _ onToken: @escaping (String) -> Void,
+        onFailure: @escaping (IPCError) -> Void
+    ) {
+        let d = UserDefaults.standard
+        if let cached = d.string(forKey: "pally.device.ticket"),
+           let exp = d.object(forKey: "pally.device.ticketExp") as? Double,
+           exp > Date().timeIntervalSince1970 + 60 {
+            onToken(cached)
+            return
+        }
+        guard
+            let deviceId = d.string(forKey: "pally.device.id"), !deviceId.isEmpty,
+            let secret = d.string(forKey: "pally.device.secret"), !secret.isEmpty
+        else {
+            onFailure(IPCError(
+                message: "未配置设备凭据 —— 先在电脑上 `pally device register \"<设备名>\"`，再到「连接」里填写"
+            ))
+            return
+        }
+        var req = URLRequest(url: base.appendingPathComponent("v1/auth/ticket"))
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try? JSONSerialization.data(
+            withJSONObject: ["device_id": deviceId, "device_secret": secret]
+        )
+        URLSession.shared.dataTask(with: req) { data, _, error in
+            if let error {
+                onFailure(IPCError(message: "换票失败：\(error.localizedDescription)"))
+                return
+            }
+            guard
+                let data,
+                let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                (obj["status"] as? String) == "ok",
+                let ticket = (obj["data"] as? [String: Any])?["ticket"] as? String,
+                let exp = (obj["data"] as? [String: Any])?["expires_at"] as? Double
+            else {
+                onFailure(IPCError(message: "换票失败：设备凭据无效或已撤销"))
+                return
+            }
+            d.set(ticket, forKey: "pally.device.ticket")
+            d.set(exp / 1000.0, forKey: "pally.device.ticketExp")
+            onToken(ticket)
+        }
+        .resume()
     }
 
     private func request(
@@ -29,6 +77,20 @@ final class IPCClient {
         _ path: String,
         body: [String: Any]? = nil,
         nativeOnly: Bool,
+        completion: @escaping (Result<[String: Any], IPCError>) -> Void
+    ) {
+        withToken(
+            { [weak self] token in self?.fire(method, path, body: body, nativeOnly: nativeOnly, token: token, completion: completion) },
+            onFailure: { completion(.failure($0)) }
+        )
+    }
+
+    private func fire(
+        _ method: String,
+        _ path: String,
+        body: [String: Any]?,
+        nativeOnly: Bool,
+        token: String,
         completion: @escaping (Result<[String: Any], IPCError>) -> Void
     ) {
         var req = URLRequest(url: base.appendingPathComponent(path))
