@@ -24,7 +24,8 @@ ROADMAP **P0.10 + P0.11**（macOS 半边）。Rust + AppKit：主窗口嵌入
    地址与 token 读 `~/.pally/ipc.json`（CLI 启动时写入，0600）；
    `approval.*` / `secret.set` / `secret.clear` 请求带 `x-pally-native: 1`。
 6. **宿主桥**（P0.9 联调，`src/bridge.rs`）：注册 `PallyBridge` 原生组件——
-   后台 2s 轮询 IPC，快照（任务 + 待审批）变化时 `emit("snapshot", …)` 给模块；
+   后台 2s 轮询 IPC，快照（任务 + 待审批）变化时 `emit("snapshot", …)` 给模块
+   （发现文件按 mtime 缓存；CLI 不在时退避到 10s，不空转）；
    模块命令 `createTask` → 后台 `task/run`，`decideApproval` → 回主线程弹
    **原生**审批面板（P0.11 边界），`modelImportScan` / `modelImportApply` →
    模型配置一键导入（P0.13）。桥只转发数据与意图，不做业务判定。

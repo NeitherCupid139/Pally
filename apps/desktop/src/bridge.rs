@@ -24,7 +24,6 @@ use serde_json::json;
 use crate::{ipc, panels};
 
 const COMPONENT_NAME: &str = "PallyBridge";
-const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// 把桥组件注册到 AppView（必须在 `load` 之前：只对之后创建的元素生效）。
 pub fn register(app_view: &nsh_platform_macos::AppView) {
@@ -167,28 +166,70 @@ impl NativeComponent for PallyBridge {
 
 // ---------- 轮询 ----------
 
+/// CLI 轮询的节奏：有数据 2s；CLI 不在时指数退避到 10s 封顶
+/// （`pally serve` 没跑的机器上，轮询从常态开销降为每 10s 一次文件
+/// 读取 + 一次失败的 connect）。
+const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(2);
+const POLL_BACKOFF_MAX: std::time::Duration = std::time::Duration::from_secs(10);
+
 fn spawn_poll(ctx: ComponentContext, stop: Arc<AtomicBool>) {
     std::thread::spawn(move || {
         let mut last = String::new();
+        // Endpoint 的发现文件只在 `pally serve` 启停时变化：按 mtime 缓存，
+        // 没变就不重读、不解析（省掉每次轮询的 open + JSON parse）。
+        let mut ep_cache: Option<(std::time::SystemTime, ipc::Endpoint)> = None;
+        let mut backoff: u32 = 0;
         loop {
-            if stop.load(Ordering::Relaxed) {
-                break;
-            }
-            std::thread::sleep(POLL_INTERVAL);
-            let Ok(snap) = snapshot() else {
-                continue; // CLI 未运行：保持静默，模块用 mock
+            let failed = {
+                // 失败或成功都按当前节奏睡；退避只作用于 CLI 缺席的空转。
+                let interval = if backoff == 0 {
+                    POLL_INTERVAL
+                } else {
+                    POLL_BACKOFF_MAX
+                };
+                std::thread::sleep(interval);
+                if stop.load(Ordering::Relaxed) {
+                    break;
+                }
+                match snapshot(&mut ep_cache) {
+                    Ok(snap) => {
+                        backoff = 0;
+                        if snap != last {
+                            last = snap.clone();
+                            ctx.emit("snapshot", serde_json::Value::String(snap));
+                        }
+                        false
+                    }
+                    Err(_) => true,
+                }
             };
-            if snap != last {
-                last = snap.clone();
-                ctx.emit("snapshot", serde_json::Value::String(snap));
+            if failed {
+                // CLI 不在：连着失败就退避（2s → 10s），一旦恢复立即回 2s。
+                if backoff == 0 {
+                    backoff = 1;
+                }
+            } else {
+                backoff = 0;
             }
         }
     });
 }
 
 /// 拉一次快照（任务 + 待审批）。
-fn snapshot() -> Result<String, String> {
-    let ep = ipc::Endpoint::discover()?;
+///
+/// `ep_cache`：发现文件（`~/.pally/ipc.json`）按 mtime 缓存——文件没变
+/// 就不重读；CLI 重启会写新文件（新 mtime、可能新端口/token），自动失效。
+fn snapshot(ep_cache: &mut Option<(std::time::SystemTime, ipc::Endpoint)>) -> Result<String, String> {
+    let ep = match ep_cache {
+        Some((mtime, ep)) if mtime_of_ipc_json() == Some(*mtime) => ep.clone(),
+        _ => {
+            let ep = ipc::Endpoint::discover()?;
+            if let Some(m) = mtime_of_ipc_json() {
+                *ep_cache = Some((m, ep.clone()));
+            }
+            ep
+        }
+    };
     let tasks = ipc::request(&ep, "GET", "/v1/task/list", None, false)?;
     let approvals = ipc::request(&ep, "GET", "/v1/approval/list?id=%25", None, false)?;
     Ok(json!({
@@ -196,6 +237,14 @@ fn snapshot() -> Result<String, String> {
         "approvals": approvals["data"],
     })
     .to_string())
+}
+
+fn mtime_of_ipc_json() -> Option<std::time::SystemTime> {
+    let home = std::env::var_os("HOME")?;
+    let path = std::path::PathBuf::from(home)
+        .join(".pally")
+        .join("ipc.json");
+    std::fs::metadata(&path).and_then(|m| m.modified()).ok()
 }
 
 fn fetch_approval(id: &str) -> Option<serde_json::Value> {

@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-ROADMAP |
-| 文档版本 | v0.18.0-draft |
+| 文档版本 | v0.19.0-draft |
 | 状态 | 草案（评审中，日期为目标不是承诺） |
 | 首次成文 | 2026-10-22 |
 | 最近更新 | 2026-10-22 |
@@ -215,3 +215,4 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | v0.16.0-draft | 2026-10-22 | 按人工指示：Onboarding「一键导入模型」由第 2 步拆为独立第 3 步（连接应用之后、建 bot 之前），P0.13 描述同步 | — |
 | v0.17.0-draft | 2026-10-22 | 按人工指示：全量中文化——`shared/ui` 全部界面文案、desktop 菜单栏、CLI 表头译为简体中文（`shared/ui/COMPAT.md` C-31）；产品名与协议值保持原文 | — |
 | v0.18.0-draft | 2026-10-22 | 按人工指示：顶栏玻璃按钮材质改为白色不透明——`NSGlassEffectView` + `tintColor` 白 tint + 锁浅色外观（原 `NSBezelStyleGlass` 深色外观下是黑玻璃且总带透明），见 `shared/ui/COMPAT.md` C-29 | — |
+| v0.19.0-draft | 2026-10-23 | 性能分析与优化（测量数据见提交说明）：store 的 list_tasks/list_approvals N+1 改单条 SQL（200 行 1.12ms→0.39ms，且不再逐行抢锁）；桥轮询发现文件按 mtime 缓存、CLI 缺席时 2s→10s 退避。静止 CPU 本就 0%，无热点路径 | — |

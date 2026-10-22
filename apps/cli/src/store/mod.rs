@@ -213,21 +213,45 @@ impl Store {
         })
     }
 
+    /// 行 → Task 的映射（与 `get_task` 的 SELECT 列序一致）。
+    ///
+    /// 单独提出来是因为 `list_tasks` 用**单条 SQL**（一次锁、一次遍历）
+    /// 取全表；逐行映射不能每行再开一次锁。
+    fn task_from_row(
+        r: &rusqlite::Row<'_>,
+    ) -> rusqlite::Result<Task> {
+        let state_s: String = r.get(3)?;
+        Ok(Task {
+            id: r.get(0)?,
+            title: r.get(1)?,
+            prompt: r.get(2)?,
+            state: TaskState::parse(&state_s).map_err(|e| {
+                rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    e.to_string(),
+                )))
+            })?,
+            seq: r.get::<_, i64>(4)? as u64,
+            step_seq: r.get::<_, i64>(5)? as u64,
+            session_id: r.get(6)?,
+            last_error: r.get(7)?,
+            created_at: r.get(8)?,
+            updated_at: r.get(9)?,
+        })
+    }
+
     pub fn list_tasks(&self) -> Result<Vec<Task>> {
-        let ids: Vec<String> = self.with(|conn| {
-            let mut stmt = conn.prepare("SELECT id FROM tasks ORDER BY created_at DESC")?;
+        // 单条 SQL：过去是「先取全部 id、再逐条 get_task」，每行一次
+        // 锁 + 一次预备语句；任务到几百行时轮询线程每 2s 付出的锁竞争
+        // 和 sqlite 开销随行数线性涨。
+        self.with(|conn| {
+            let mut stmt =
+                conn.prepare("SELECT id,title,prompt,state,seq,step_seq,session_id,last_error,created_at,updated_at FROM tasks ORDER BY created_at DESC")?;
             let rows = stmt
-                .query_map([], |r| r.get::<_, String>(0))?
+                .query_map([], |r| Self::task_from_row(r))?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
             Ok(rows)
-        })?;
-        let mut out = Vec::with_capacity(ids.len());
-        for id in ids {
-            if let Some(t) = self.get_task(&id)? {
-                out.push(t);
-            }
-        }
-        Ok(out)
+        })
     }
 
     /// 按合法转移更新状态；非法即报错（NFR-REL-2）。
@@ -381,24 +405,29 @@ impl Store {
                     "SELECT id,task_id,action,resource,params_hash,risk,expires_at,status,reason,created_at,decided_at
                      FROM approvals WHERE id = ?1",
                     params![id],
-                    |r| {
-                        Ok(crate::approval::ApprovalRequest {
-                            id: r.get(0)?,
-                            task_id: r.get(1)?,
-                            action: r.get(2)?,
-                            resource: r.get(3)?,
-                            params_hash: r.get(4)?,
-                            risk: crate::policy::Risk::parse(&r.get::<_, String>(5)?),
-                            expires_at: r.get(6)?,
-                            status: crate::approval::ApprovalStatus::parse(&r.get::<_, String>(7)?),
-                            reason: r.get(8)?,
-                            created_at: r.get(9)?,
-                            decided_at: r.get(10)?,
-                        })
-                    },
+                    |r| Self::approval_from_row(r),
                 )
                 .optional()?;
             Ok(row)
+        })
+    }
+
+    /// 行 → ApprovalRequest 的映射（与 `get_approval` 的 SELECT 列序一致）。
+    fn approval_from_row(
+        r: &rusqlite::Row<'_>,
+    ) -> rusqlite::Result<crate::approval::ApprovalRequest> {
+        Ok(crate::approval::ApprovalRequest {
+            id: r.get(0)?,
+            task_id: r.get(1)?,
+            action: r.get(2)?,
+            resource: r.get(3)?,
+            params_hash: r.get(4)?,
+            risk: crate::policy::Risk::parse(&r.get::<_, String>(5)?),
+            expires_at: r.get(6)?,
+            status: crate::approval::ApprovalStatus::parse(&r.get::<_, String>(7)?),
+            reason: r.get(8)?,
+            created_at: r.get(9)?,
+            decided_at: r.get(10)?,
         })
     }
 
@@ -408,8 +437,10 @@ impl Store {
         task_id: &str,
         status: Option<crate::approval::ApprovalStatus>,
     ) -> Result<Vec<crate::approval::ApprovalRequest>> {
-        let ids: Vec<String> = self.with(|conn| {
-            let sql = "SELECT id FROM approvals
+        // 单条 SQL，同 `list_tasks`：不再逐条 get_approval。
+        self.with(|conn| {
+            let sql = "SELECT id,task_id,action,resource,params_hash,risk,expires_at,status,reason,created_at,decided_at
+                       FROM approvals
                        WHERE (?1 = '%' OR task_id = ?1)
                          AND (?2 = '' OR status = ?2)
                        ORDER BY created_at DESC";
@@ -420,18 +451,11 @@ impl Store {
                         task_id,
                         status.map(|s| s.as_str().to_string()).unwrap_or_default()
                     ],
-                    |r| r.get::<_, String>(0),
+                    |r| Self::approval_from_row(r),
                 )?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
             Ok(rows)
-        })?;
-        let mut out = Vec::with_capacity(ids.len());
-        for id in ids {
-            if let Some(a) = self.get_approval(&id)? {
-                out.push(a);
-            }
-        }
-        Ok(out)
+        })
     }
 
     pub fn decide_approval(&self, req: &crate::approval::ApprovalRequest) -> Result<()> {
