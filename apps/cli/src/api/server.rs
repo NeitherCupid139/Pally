@@ -18,7 +18,7 @@ use serde::Deserialize;
 use crate::api::{
     ApiResponse, ApprovalDecide, ApprovalView, DeviceRegister, DeviceRegistered, DeviceRevoke,
     DeviceTicketRequest, DeviceView, EventView, PolicyProbe, PolicyResult, SecretSet, TaskCreate,
-    TaskCreated, TaskList, TaskView, TicketIssued, CONTRACT_VERSION,
+    TaskCreated, TaskList, TaskRun, TaskView, TicketIssued, CONTRACT_VERSION,
 };
 use crate::error::Result;
 use crate::runtime::Runtime;
@@ -77,6 +77,7 @@ impl Server {
         Router::new()
             .route("/v1/health", get(health))
             .route("/v1/task/create", post(task_create))
+            .route("/v1/task/run", post(task_run))
             .route("/v1/task/list", get(task_list))
             .route("/v1/task/show", get(task_show))
             .route("/v1/audit/list", get(audit_list))
@@ -172,6 +173,35 @@ async fn task_create(
         .runtime
         .create_task(&req.prompt, req.title.as_deref())
         .map_err(internal)?;
+    Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(
+        serde_json::to_value(ApiResponse::ok(TaskCreated {
+            task: TaskView::from(&task),
+        }))
+        .unwrap_or_default(),
+    ))
+}
+
+/// `task.run`：创建 + 后台执行。循环事件不推给壳（壳轮询 task.list），
+/// 停在审批闸门时由壳发起原生审批（P0.11 边界：`approval.decide`）。
+async fn task_run(
+    State(st): State<Arc<Inner>>,
+    headers: HeaderMap,
+    Json(req): Json<TaskRun>,
+) -> impl IntoResponse {
+    check(&headers, &st)?;
+    let rt = Arc::clone(&st.runtime);
+    let task = rt
+        .create_task(&req.prompt, req.title.as_deref())
+        .map_err(internal)?;
+    let task_id = task.id.clone();
+    let observer: std::sync::Arc<dyn Fn(crate::engine::LoopEvent) + Send + Sync> =
+        std::sync::Arc::new(|_| {});
+    let offline = false; // 模型走 BYOK / 配置的 provider；离线是终端全局参数
+    tokio::spawn(async move {
+        if let Err(e) = rt.run_task(&task_id, offline, observer).await {
+            tracing::warn!(target: "pally::api", task = %task_id, "后台任务失败：{e}");
+        }
+    });
     Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(
         serde_json::to_value(ApiResponse::ok(TaskCreated {
             task: TaskView::from(&task),

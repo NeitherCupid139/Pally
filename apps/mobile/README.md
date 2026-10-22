@@ -26,6 +26,10 @@ ROADMAP **P0.10 + P0.11**（iOS 半边）。Swift + UIKit：主界面嵌入
      客户端自动换约 15 分钟的票据并缓存；撤销后旧票据即刻失效。
      真机跨网可达性受 P0 loopback 限制，跨设备中继是 P1.2 的 Relay；
      `approval.*` / `secret.set` / `secret.clear` 带 `x-pally-native: 1`。
+5. **宿主桥**（P0.9 联调，`PallyBridgeComponent`）：`register(component:)`
+   注册到 `NshAppView`——每 2s 轮询 IPC，快照变化 `emit("snapshot", …)`；
+   模块命令 `createTask` → `task/run`，`decideApproval` → 弹原生审批页。
+   Tasks 页「本机任务」段显示真实任务（设计稿之外的增量，见 COMPAT C-25）。
 
 风险等级、参数哈希、任务状态全部由 `pally` CLI 决定；壳只展示事实、收集决定。
 

@@ -97,6 +97,8 @@ HMAC 票据，撤销走 `device revoke`（校验时查表，即时生效）。
   register/list/revoke` + 短期 HMAC 连接票据（`device/`，只存 secret 哈希）
   + `POST /v1/auth/ticket` 换票端点 + IPC 鉴权扩展（owner token 或有效票据）。
   `apps/server` 只放契约同形的骨架，本地路径不经过它。
+- **P0.9 联调（CLI 侧）** `POST /v1/task/run`：创建并后台执行，壳经
+  `task.list` 轮询状态；停在审批闸门时由壳发起原生审批。
 
 ## 尚未实现
 

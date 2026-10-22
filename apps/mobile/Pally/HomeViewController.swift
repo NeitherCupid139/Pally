@@ -62,6 +62,10 @@ final class HomeViewController: UIViewController {
                 NSLog("pally: bundle.js 不在应用资源里 —— 先跑 scripts/sync.sh")
                 return
             }
+            // P0.9 联调：先注册宿主桥（只对之后创建的元素生效），再加载模块。
+            app.register(component: "PallyBridge") { [weak self] ctx in
+                PallyBridgeComponent(ctx: ctx, presenter: self)
+            }
             try app.loadBundle(at: url)
         } catch {
             NSLog("pally: 无法加载模块: \(error)")

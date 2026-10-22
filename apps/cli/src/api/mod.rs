@@ -58,6 +58,17 @@ pub struct TaskCreated {
     pub task: TaskView,
 }
 
+/// `task.run` —— 创建并立即在后台跑（壳的闭环入口，P0.9 联调）。
+/// 状态经 `task.list` / `task.show` 轮询；停在 `waiting_approval` 时
+/// 决定必须走原生界面（`approval.decide`，`x-pally-native`）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TaskRun {
+    #[serde(flatten)]
+    pub meta: RequestMeta,
+    pub prompt: String,
+    pub title: Option<String>,
+}
+
 /// `task.list` / `task.show`
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TaskList {

@@ -1,0 +1,78 @@
+// 宿主桥（P0.9 联调）—— 模块与 `pally` CLI 之间唯一的通道。
+//
+// 架构分工（ARCHITECTURE §2.3）：模块**不直接**连 CLI 的 IPC（宿主 grant
+// 不含 loopback 网络）；数据由宿主原生代码取来，经 NSH 原生组件桥递进来。
+//
+//   宿主 → 模块：`emit("snapshot", JSON 字符串)`（任务 + 待审批快照）。
+//   模块 → 宿主：`ref.command("createTask" | "decideApproval", args)`。
+//
+// 审批的**决定**永远由宿主原生界面完成（P0.11：模块只转发「我要审批」
+// 这个意图）；这里没有任何一处业务判定。设计沙箱（apps/design）或未注册
+// 组件的宿主里，桥是空视图、命令是 no-op，mock 演示不受影响。
+
+import { nativeComponent, signal } from "nsh"
+
+/** CLI `task.list` 的行（契约 v1，来自 apps/cli/src/api）。 */
+export interface LiveTask {
+  id: string
+  title: string
+  state: string
+  needs_human: boolean
+  updated_at: number
+}
+
+/** CLI `approval.list` 的行（契约 v1）。 */
+export interface LiveApproval {
+  id: string
+  task_id: string
+  action: string
+  resource: string
+  risk: string
+  requires_second_factor: boolean
+  expires_at: number
+}
+
+/** 宿主推送的最新快照；空数组 = 没有数据（CLI 没跑或没任务）。 */
+export const liveTasks = signal<LiveTask[]>([])
+export const liveApprovals = signal<LiveApproval[]>([])
+/** 宿主桥是否已连上（收到过至少一次快照）。 */
+export const bridgeOnline = signal(false)
+
+const PallyBridge = nativeComponent<
+  Record<string, never>,
+  { snapshot: string }
+>("PallyBridge", {
+  props: [],
+  events: ["snapshot"],
+})
+
+type BridgeRef = { command?: (name: string, args?: unknown) => void }
+let ref: BridgeRef | null = null
+
+/** 挂在根部的隐形桥元素：宿主注册了 `PallyBridge` 组件才会活。 */
+export function PallyBridgeView() {
+  return PallyBridge({
+    ref: (node: BridgeRef) => {
+      ref = node
+    },
+    onSnapshot: (data: string) => {
+      try {
+        const s = JSON.parse(data) as {
+          tasks?: LiveTask[]
+          approvals?: LiveApproval[]
+        }
+        liveTasks.set(s.tasks ?? [])
+        liveApprovals.set(s.approvals ?? [])
+        bridgeOnline.set(true)
+      } catch {
+        // 坏帧丢弃；宿主会在下个周期重推。
+      }
+    },
+    style: { position: "absolute", width: 0, height: 0, opacity: 0 },
+  })
+}
+
+/** 发一条命令给宿主（未连宿主时 no-op，不影响 mock 演示）。 */
+export function bridgeCommand(name: "createTask" | "decideApproval", args?: unknown) {
+  ref?.command?.(name, args)
+}

@@ -821,6 +821,7 @@ dependencies = [
 name = "pally-desktop"
 version = "0.3.0"
 dependencies = [
+ "dispatch2",
  "nsh-engine",
  "nsh-platform-macos",
  "serde_json",

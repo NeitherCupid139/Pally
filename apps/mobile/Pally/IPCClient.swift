@@ -239,4 +239,86 @@ final class IPCClient {
             }
         }
     }
+
+    // ---------- P0.9 联调：宿主桥的数据面 ----------
+
+    func taskList(completion: @escaping (Result<[[String: Any]], IPCError>) -> Void) {
+        request("GET", "v1/task/list", nativeOnly: false) { result in
+            switch result {
+            case .failure(let e): completion(.failure(e))
+            case .success(let obj): completion(.success((obj["data"] as? [[String: Any]]) ?? []))
+            }
+        }
+    }
+
+    func approvalListRaw(completion: @escaping (Result<[[String: Any]], IPCError>) -> Void) {
+        request("GET", "v1/approval/list?id=%25", nativeOnly: false) { result in
+            switch result {
+            case .failure(let e): completion(.failure(e))
+            case .success(let obj): completion(.success((obj["data"] as? [[String: Any]]) ?? []))
+            }
+        }
+    }
+
+    /// 建任务并后台执行（`task.run`）。状态由轮询 `taskList` 呈现；
+    /// 停在审批闸门时由原生审批界面决定（P0.11 边界）。
+    func createTask(prompt: String, completion: @escaping (Result<Void, IPCError>) -> Void) {
+        let body: [String: Any] = [
+            "schema_version": 1,
+            "idempotency_key": "bridge-create-\(Int(Date().timeIntervalSince1970 * 1000))",
+            "client": "ios-bridge",
+            "prompt": prompt,
+        ]
+        request("POST", "v1/task/run", body: body, nativeOnly: false) { result in
+            switch result {
+            case .failure(let e): completion(.failure(e))
+            case .success: completion(.success(()))
+            }
+        }
+    }
+
+    /// 快照（任务 + 待审批）的 JSON 字符串——宿主桥 `emit("snapshot", …)` 的载荷。
+    /// 任一请求失败都返回失败；CLI 未运行时轮询方静默跳过。
+    func snapshot(completion: @escaping (Result<String, IPCError>) -> Void) {
+        let group = DispatchGroup()
+        let lock = NSLock()
+        var tasks: [[String: Any]] = []
+        var approvals: [[String: Any]] = []
+        var failure: IPCError?
+
+        group.enter()
+        taskList { result in
+            lock.lock()
+            if case .success(let list) = result { tasks = list }
+            if case .failure(let e) = result { failure = failure ?? e }
+            lock.unlock()
+            group.leave()
+        }
+        group.enter()
+        approvalListRaw { result in
+            lock.lock()
+            if case .success(let list) = result { approvals = list }
+            if case .failure(let e) = result { failure = failure ?? e }
+            lock.unlock()
+            group.leave()
+        }
+        group.notify(queue: .main) {
+            lock.lock()
+            let f = failure
+            lock.unlock()
+            if let f {
+                completion(.failure(f))
+                return
+            }
+            let obj: [String: Any] = ["tasks": tasks, "approvals": approvals]
+            guard
+                let data = try? JSONSerialization.data(withJSONObject: obj),
+                let json = String(data: data, encoding: .utf8)
+            else {
+                completion(.failure(IPCError(message: "快照序列化失败")))
+                return
+            }
+            completion(.success(json))
+        }
+    }
 }

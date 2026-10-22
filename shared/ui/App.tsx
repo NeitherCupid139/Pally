@@ -7,6 +7,7 @@
 // - 类型来自 apps/cli 导出的 Typed Client API（`src/api.ts`），不得手写。
 
 import { signal, effect, View, Text, type JSX } from "nsh"
+import { PallyBridgeView, bridgeCommand } from "./src/bridge"
 import Chat from "./src/components/Chat"
 import ComputerModal from "./src/components/ComputerModal"
 import type { Screen } from "./src/components/ComputerScreen"
@@ -402,6 +403,9 @@ export function App(): JSX.Element {
   const send = (text: string, attachment?: string) => {
     const id = activeId()
     push(id, { id: uid(), kind: "user", text, attachment })
+    // P0.9 联调：同一句话同时建一个**真实** CLI 任务（宿主桥转发；
+    // 桥未连时 no-op）。任务状态见 Tasks 页「本机任务」/终端 `pally task list`。
+    bridgeCommand("createTask", { prompt: text })
     const b = bots().find((x) => x.id === id)
     const waitingSignIn = b?.messages.some(
       (m) => m.kind === "computer" && m.status === "control",
@@ -600,6 +604,9 @@ export function App(): JSX.Element {
         {onList() && tab() === "tasks" && (
           <TasksPage bots={bots()} typing={typing()} onOpen={select} />
         )}
+
+        {/* P0.9 联调：隐形宿主桥（宿主未注册时是空视图）。 */}
+        <PallyBridgeView />
 
         {onList() && tab() === "settings" && !desktop && (
           <SettingsPage {...settingsProps} />

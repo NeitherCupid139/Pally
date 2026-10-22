@@ -4,7 +4,8 @@
 // - `bots/nav/span` → `View`；`key=` → `<Each>` 的 `key`；
 // - `md:hidden` 用 `isWide()` 判断（NSH 无媒体查询类，用响应式 `windowSize()`）。
 
-import { Scroll, Text, View } from "nsh"
+import { Each, Scroll, Text, View } from "nsh"
+import { bridgeCommand, liveApprovals, liveTasks } from "../bridge"
 import type { Bot } from "../data"
 import { cn, useIsDesktop } from "../lib"
 import Avatar from "./Avatar"
@@ -286,6 +287,61 @@ export default function TasksPage({
         {needs.length ? `${needs.length} waiting on you` : "Nothing waiting on you"} ·{" "}
         {working.length} in progress
       </Text>
+
+      {liveTasks().length > 0 && (
+        <Section title="本机任务（pally CLI）" count={liveTasks().length}>
+          <Each of={liveTasks()} key={(t) => t.id}>
+            {(t) => {
+              const approval = liveApprovals().find((a) => a.task_id === t().id)
+              return (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 12,
+                    borderRadius: 20,
+                    padding: 14,
+                    backgroundColor:
+                      t().state === "waiting_approval"
+                        ? "#FBEFE4"
+                        : t().state === "succeeded" || t().state === "failed" || t().state === "rejected"
+                          ? "#EFF5EF"
+                          : "#F4F4F1",
+                  }}
+                >
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text numberOfLines={1} style={{ fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
+                      {t().state}
+                    </Text>
+                    <Text numberOfLines={1} style={{ marginTop: 1, fontSize: 15.5, fontWeight: "500", letterSpacing: -0.16 }}>
+                      {t().title}
+                    </Text>
+                  </View>
+                  {approval ? (
+                    <View
+                      onPress={() => bridgeCommand("decideApproval", { id: approval.id })}
+                      accessibilityRole="button"
+                      style={{
+                        flexShrink: 0,
+                        borderRadius: 999,
+                        backgroundColor: "#141414",
+                        paddingHorizontal: 14,
+                        paddingVertical: 8,
+                      }}
+                    >
+                      <Text style={{ fontSize: 13.5, fontWeight: "500", color: "#fff" }}>
+                        审批 {approval.risk}
+                      </Text>
+                    </View>
+                  ) : t().needs_human ? (
+                    <Spinner size={18} color="#2F6BEA" />
+                  ) : null}
+                </View>
+              )
+            }}
+          </Each>
+        </Section>
+      )}
 
       <Section title="Needs you" count={needs.length}>
         {needs.length ? (

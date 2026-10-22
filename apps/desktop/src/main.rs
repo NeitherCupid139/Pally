@@ -6,6 +6,7 @@
 //! 菜单「审批…」与「密钥设置…」走 `panels.rs`（原生 NSAlert + 安全输入），
 //! 不经 TSX 沙箱。任务状态机、策略、审批判定都在 `apps/cli`（`pally`）。
 
+mod bridge;
 mod ipc;
 mod panels;
 
@@ -130,6 +131,8 @@ fn load_module(mtm: MainThreadMarker) -> std::rc::Rc<AppView> {
             ..AppOptions::default()
         },
     );
+    // P0.9 联调：先注册宿主桥（只对之后创建的元素生效），再加载模块。
+    bridge::register(&view);
     view.load(App::Js(bundle));
     view
 }
