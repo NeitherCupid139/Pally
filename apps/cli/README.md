@@ -41,11 +41,16 @@ pally tool read '{"path":"README.md"}' --resource README.md
 pally secret set | check | clear
 
 # 本地 IPC（仅 loopback，供 NSH 壳连接）
-pally serve --bind 127.0.0.1:8787
+pally serve --bind 127.0.0.1:8787   # 启动后写 ~/.pally/ipc.json（0600，壳的发现文件）
 
 # 打印 Typed Client API 契约（shared/ui 的类型来源）
 pally contract
 ```
+
+**原生专用接口（P0.11）**：`approval.decide` / `secret.set` / `secret.clear`
+只接受带 `x-pally-native: 1` 头的请求（宿主原生界面专用）；TSX 模块没有
+loopback 网络能力，也不得携带该头，缺头一律返回 `native_only`。
+真正的边界是宿主能力授予，这道头是纵深防御。
 
 全局参数：`--data-dir`、`--work-dir`、`--offline`（faux provider，不联网）。
 
@@ -77,6 +82,9 @@ pally contract
 - **P0.6** Secret Store（OS Keychain）+ 日志脱敏 writer。
 - **P0.7** Event Store + Audit Log（`event_id`/`seq`/`schema_version`）。
 - **P0.8** 本地 IPC（loopback + token 鉴权）+ Typed Client API v1。
+- **P0.11（CLI 侧）** `secret.*` 契约与 IPC 端点（status 永不回明文）；
+  审批/密钥接口的 `x-pally-native` 原生专用防护；`ipc.json` 发现文件
+  （宿主壳据此连接）。原生界面本体在 `apps/desktop` / `apps/mobile`。
 
 ## 尚未实现
 

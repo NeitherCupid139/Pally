@@ -91,8 +91,16 @@
 
 1. **本模块不含业务判定**：风险等级、该不该执行、任务状态都由 `pally` CLI 决定
    （`ARCHITECTURE.md` §1.2 铁律 1）。`Messages.tsx` 的审批卡只是展示与收集意图。
-2. **高风险界面不进 TSX 沙箱**：`ApprovalCard` 的 R3 二次认证在生产里由
-   **宿主原生组件**采集，再调 `approval.decide`（`RPD.md` §3.3）。
-3. **类型来自 `apps/cli/src/api/`**：`pally contract` 打印的 TS 声明是唯一真源，
+2. **高风险界面不进 TSX 沙箱（P0.11 已落地）**：审批决定与密钥输入由**宿主原生组件**
+   采集与发起——desktop 的菜单「审批…」/「密钥设置…」（`apps/desktop/src/panels.rs`），
+   iOS 的原生 `ApprovalsViewController` / `SecretsViewController`；
+   R3 二次认证也是原生采集（macOS 安全输入 / iOS LocalAuthentication）。
+   联调接 IPC 时，`ApprovalCard` 的按钮只允许**转发宿主打开原生确认**，
+   不得在模块内直接调 `approval.*`。
+3. **`approval.*` / `secret.*` 对模块三重不可达**：
+   ① 宿主 `grantCapabilities` 无 loopback 网络（两份 grant 一致）；
+   ② CLI IPC 对这些接口要求 `x-pally-native: 1`（缺头返回 `native_only`）；
+   ③ 契约层面注释为原生专用（`apps/cli/src/api/`）。
+4. **类型来自 `apps/cli/src/api/`**：`pally contract` 打印的 TS 声明是唯一真源，
    不得在本模块手写同名类型。
-4. **禁止** `react` / `react-dom` / DOM API / `localStorage`。
+5. **禁止** `react` / `react-dom` / DOM API / `localStorage`。

@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-ROADMAP |
-| 文档版本 | v0.9.0-draft |
+| 文档版本 | v0.10.0-draft |
 | 状态 | 草案（评审中，日期为目标不是承诺） |
 | 首次成文 | 2026-10-22 |
 | 最近更新 | 2026-10-22 |
@@ -66,7 +66,7 @@
 | --- | --- | --- | --- | --- |
 | P0.9 | NSH 最小 UI：会话、任务、审批卡、设置（`shared/ui/`，导入 `nsh`） | v0.3.0 | 进行中 | macOS + iOS 跑通与 CLI 相同的闭环（当前：设计稿全部界面已移植，含 Home/Settings/Onboarding/NewBotDialog/Computer*/GenUI，逐项对照见 `shared/ui/COMPAT.md`；**待人工视觉过关**与宿主壳联调） |
 | P0.10 | 宿主壳最小实现：`AppView`(macOS) + `NshAppView`(iOS) 嵌入 + `grantCapabilities` | v0.3.0 | 待验收 | 首方模块随包内置，不走签名下载（当前：`apps/desktop` Rust 壳 `run_app` + `nsh-platform-macos`，`build.rs` 把 `shared/ui` 产物嵌进二进制；`apps/mobile` Swift 壳 `NshAppView` + `NativeShell.xcframework`；两端同一份最小 grant——仅放行 `images.unsplash.com`，clipboard/webview/statusBar 全拒；`cargo build` / `xcodebuild` 编译过，窗口与模拟器实跑留给人工） |
-| P0.11 | 原生高风险界面：审批 / 密钥设置（不经 TSX 沙箱） | v0.3.0 | 未开始 | `approval.*` 不由模块发起 |
+| P0.11 | 原生高风险界面：审批 / 密钥设置（不经 TSX 沙箱） | v0.3.0 | 待验收 | `approval.*` 不由模块发起（当前：CLI 侧 `secret.*` 契约 + IPC 端点 + `x-pally-native` 原生专用防护 + `ipc.json` 发现文件；desktop 菜单「审批…/密钥设置…」原生 NSAlert 流、R3 安全输入二次认证；iOS 原生 `ApprovalsViewController`/`SecretsViewController`、R3 走 LocalAuthentication；模块三重不可达=grant 无 loopback 网络 + native_only 头 + 契约标注。`cargo build` / `xcodebuild` 编译过，实跑验收留给人工） |
 
 **C. 中转层（`apps/server`，无业务决策）**
 
@@ -204,3 +204,4 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | v0.7.0-draft | 2026-10-22 | P0.9 设计稿全部界面移植完成（Home / Settings / Onboarding / NewBotDialog / ComputerScreen+ComputerModal / GenUI 四卡），App 接线完毕、`Placeholders` 删除；差异清单扩至 C-1–C-22；视觉过关留给人工 | — |
 | v0.8.0-draft | 2026-10-22 | 术语收敛：不设 BYOS（自托管并入 BYOM，ADR-0001 v0.2.0-draft）；P1.8 改为「Self-hosted 指南」，退出标准改为「本地 / Self-hosted / Managed」；补齐头部版本号（升 v0.7.0-draft 时遗漏） | — |
 | v0.9.0-draft | 2026-10-22 | P0.10 状态回填为待验收：`apps/desktop`（Rust + `nsh-platform-macos` `run_app`，构建期内嵌 `shared/ui` 产物）与 `apps/mobile`（Swift + `NativeShell.xcframework` `NshAppView`）双壳就绪，两端同一份最小 `grantCapabilities`；实跑验收留给人工 | — |
+| v0.10.0-draft | 2026-10-22 | P0.11 状态回填为待验收：CLI 新增 `secret.*` 契约与 IPC 端点、`approval.decide`/`secret.set`/`secret.clear` 的 `x-pally-native` 原生专用防护、`ipc.json` 发现文件；desktop 自持菜单栏（「审批…」「密钥设置…」原生 NSAlert 流，R3 安全输入二次认证）；iOS 新增原生 `ApprovalsViewController`/`SecretsViewController`（R3 走 LocalAuthentication）。两端 grant 仍无 loopback 网络；`approval.*` 不由模块发起 | — |

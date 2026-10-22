@@ -823,6 +823,7 @@ version = "0.3.0"
 dependencies = [
  "nsh-engine",
  "nsh-platform-macos",
+ "serde_json",
 ]
 
 [[package]]

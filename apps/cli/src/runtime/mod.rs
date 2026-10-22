@@ -260,6 +260,33 @@ impl Runtime {
     pub fn abandon(&self, task_id: &str) -> Result<Task> {
         self.store.transition(task_id, TaskState::Cancelled)
     }
+
+    /// 模型 Key 状态（永不返回明文）。
+    pub fn secret_status(&self) -> Result<crate::api::SecretStatus> {
+        let configured = self.secrets.get(SecretKind::ModelApiKey)?;
+        Ok(crate::api::SecretStatus {
+            length: configured.as_ref().map(|v| v.len() as u64),
+            configured: configured.is_some(),
+            backend: if self.secrets.is_keychain() {
+                "keychain".into()
+            } else {
+                "memory".into()
+            },
+        })
+    }
+
+    /// 写入模型 Key（BYOK）。只入 Keychain / 内存降级档，不落其他任何地方。
+    pub fn set_model_key(&self, value: &str) -> Result<()> {
+        if value.trim().is_empty() {
+            return Err(Error::config("API Key 不能为空"));
+        }
+        self.secrets.set(SecretKind::ModelApiKey, value.trim())
+    }
+
+    /// 删除模型 Key（轮换 / 撤销）。
+    pub fn clear_model_key(&self) -> Result<()> {
+        self.secrets.delete()
+    }
 }
 
 fn now_ms() -> i64 {

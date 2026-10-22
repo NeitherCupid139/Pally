@@ -1,8 +1,9 @@
 import UIKit
 import NativeShell
 
-/// NSH 宿主壳（iOS）—— ROADMAP P0.10。
-/// 只做三件事，零业务逻辑：嵌入 `NshAppView` → 授予最小能力集 → 加载随包内置的首方模块。
+/// NSH 宿主壳（iOS）—— ROADMAP P0.10 + P0.11。
+/// 只做这四件事，零业务逻辑：嵌入 `NshAppView` → 授予最小能力集 → 加载随包内置的首方模块
+/// → 提供原生高风险界面入口（P0.11，见 Approvals/SecretsViewController）。
 /// 任务状态机、策略、审批都在 `apps/cli`（`pally`），壳里没有任何一处业务判定。
 final class HomeViewController: UIViewController {
     private let app = NshAppView()
@@ -10,6 +11,20 @@ final class HomeViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
+
+        // P0.11：原生高风险界面入口（审批 / 密钥设置）。
+        // 这些界面是本壳的原生 UIViewController，不经 TSX 沙箱；
+        // `approval.*` / `grant.*` / `device.*` 永不授予 TSX 模块。
+        navigationItem.rightBarButtonItems = [
+            UIBarButtonItem(
+                title: "密钥", style: .plain, target: self,
+                action: #selector(openSecrets)
+            ),
+            UIBarButtonItem(
+                title: "审批", style: .plain, target: self,
+                action: #selector(openApprovals)
+            ),
+        ]
 
         app.translatesAutoresizingMaskIntoConstraints = false
         app.onError = { message in
@@ -25,7 +40,8 @@ final class HomeViewController: UIViewController {
 
         // 宿主授予的**最小能力集**（ADR-0003 安全约束 3：默认最小集，按需放开）。
         // `shared/ui` 目前只加载 images.unsplash.com 的远程图片；clipboard / webview /
-        // statusBar 一律不授。改这里必须同时改 apps/desktop/src/main.rs 的 GRANTED。
+        // statusBar 一律不授；**绝不授予 loopback 网络**——否则 TSX 模块就有机会
+        // 摸到本地 IPC（P0.11 的边界）。改这里必须同时改 apps/desktop/src/main.rs 的 GRANTED。
         do {
             try app.grantCapabilities(
                 #"""
@@ -47,6 +63,15 @@ final class HomeViewController: UIViewController {
         } catch {
             NSLog("pally: 无法加载模块: \(error)")
         }
+    }
+
+    // P0.11：原生高风险界面（模态弹出，均为本壳原生组件）。
+    @objc private func openApprovals() {
+        present(UINavigationController(rootViewController: ApprovalsViewController()), animated: true)
+    }
+
+    @objc private func openSecrets() {
+        present(UINavigationController(rootViewController: SecretsViewController()), animated: true)
     }
 
     // 模块用 StatusBar 设置状态栏时透传（NSH 文档要求宿主转发）。

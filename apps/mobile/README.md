@@ -1,20 +1,31 @@
 # apps/mobile —— Pally 移动宿主壳（iOS）
 
-ROADMAP **P0.10**：NSH 宿主壳最小实现（iOS 半边）。Swift + UIKit，
-嵌入 [`NativeShell.xcframework`](https://nsh.dev/docs/ios.md) 的 `NshAppView`，
-**零业务逻辑**。（Android 壳按 `docs/SPEC-TECH-STACK.md` §3.2 后置。）
+ROADMAP **P0.10 + P0.11**（iOS 半边）。Swift + UIKit：主界面嵌入
+[`NativeShell.xcframework`](https://nsh.dev/docs/ios.md) 的 `NshAppView`，
+另以**宿主原生组件**提供高风险界面。**零业务逻辑**。
+（Android 壳按 `docs/SPEC-TECH-STACK.md` §3.2 后置。）
 
 ## 它做什么
 
-1. `HomeViewController` 全屏嵌入 `NshAppView`，转发状态栏三件套。
+1. `HomeViewController` 全屏嵌入 `NshAppView`，转发状态栏三件套；
+   导航栏提供两个**原生**入口（P0.11）。
 2. 启动时授予**最小能力集**：只放行 `images.unsplash.com` 的网络请求，
-   clipboard / webview / statusBar 一律不授。必须与
+   clipboard / webview / statusBar 一律不授，**loopback 网络绝不授**
+   （否则模块可能摸到本地 IPC）。必须与
    `apps/desktop/src/main.rs` 的 `GRANTED` 保持一致（ADR-0003：默认最小集）。
 3. 从 mainBundle 的 `nsh/` 目录加载首方模块 —— **随包内置，不走签名下载**
    （P0 只跑首方随包模块，ROADMAP §1.3）。
+4. **原生高风险界面**（P0.11，不经 TSX 沙箱）：
+   - `ApprovalsViewController`（导航栏「审批」）：待审批列表，逐条强确认；
+     R3 二次认证用设备原生认证（Face ID / Touch ID / 锁屏密码，
+     LocalAuthentication），CLI 只在 R3 时要求它存在。
+   - `SecretsViewController`（导航栏「密钥」）：原生安全输入保存 / 清除
+     模型 API Key；状态只显示「已配置 + 长度 + 后端」，永不回显明文。
+   - `IPCClient`：只连 `pally serve`；端点与 token 存 UserDefaults
+     （模拟器连本机；真机跨设备走 P1 Relay，不在本交付范围）；
+     `approval.*` / `secret.set` / `secret.clear` 带 `x-pally-native: 1`。
 
-任务状态机、策略、审批、审计全在 `apps/cli`（`pally`）；壳里没有任何业务判定，
-与 CLI 的 IPC 接线属于后续联调（P0.9 收尾 / P0.11）。
+风险等级、参数哈希、任务状态全部由 `pally` CLI 决定；壳只展示事实、收集决定。
 
 ## 构建顺序（生成物不入库）
 
@@ -35,11 +46,14 @@ Xcode + iOS Simulator runtime。框架最低 iOS 15.0。
   换来更快的启动。
 - **只链 Release 版框架**：`NativeShellDev.xcframework`（可连 `nsh dev` 热更新）
   留给 P0.9 联调阶段，用两个 configuration 分别链接。
-- **无 IPC**：与 `pally serve` 的连接在联调阶段接（类型来自 `apps/cli/src/api/`）。
+- **IPC 端点进 UserDefaults**：P0.11 的原生界面直连本机 `pally serve`；
+  跨设备的控制面注册与连接票据是 P0.12 / P1.1 的范围。
 
 ## 边界（不得违反）
 
 1. 壳里零业务逻辑：风险等级 / 该不该执行 / 任务状态由 `pally` CLI 决定。
-2. 能力授予只收不放：`grantCapabilities` 是上限，UI 声明再多也拿不到。
-3. 高危界面（R3 二次认证、密钥）由**本壳原生组件**渲染（P0.11），不走 TSX 模块；
+2. 能力授予只收不放：`grantCapabilities` 是上限，UI 声明再多也拿不到；
+   loopback 网络永不授予。
+3. 高危界面（审批、密钥、R3 二次认证）只由本壳原生组件渲染
+   （P0.11：`ApprovalsViewController` / `SecretsViewController`），不走 TSX 模块；
    `approval.*` / `grant.*` / `device.*` 永不授予 TSX 模块。

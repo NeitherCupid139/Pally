@@ -32,6 +32,9 @@ impl SecretKind {
 
 /// 密钥存储。优先 OS Keychain；不可用时**显式降级**到进程内内存（并告警），
 /// 绝不静默写明文文件。
+///
+/// 全部方法收 `&self`（内部可变）：`Runtime` 在 `Arc` 里被 IPC 与任务并发共享，
+/// Keychain 条目本身就是 `&self` 写入，内存降级档用锁兜住。
 pub struct Store {
     kind: Backend,
 }
@@ -39,7 +42,7 @@ pub struct Store {
 enum Backend {
     Keychain(keyring::Entry),
     /// 降级：仅进程内（退出即失效），用于无 Keychain 的 CI / 容器。
-    Memory(Option<String>),
+    Memory(std::sync::Mutex<Option<String>>),
 }
 
 impl Store {
@@ -54,7 +57,7 @@ impl Store {
                     "OS Keychain 不可用（{e}），降级为进程内内存；退出后会要求重新输入"
                 );
                 Ok(Self {
-                    kind: Backend::Memory(None),
+                    kind: Backend::Memory(std::sync::Mutex::new(None)),
                 })
             }
         }
@@ -68,36 +71,40 @@ impl Store {
                 Err(keyring::Error::NoEntry) => Ok(None),
                 Err(e) => Err(Error::config(format!("读取 Keychain 失败：{e}"))),
             },
-            Backend::Memory(v) => {
+            Backend::Memory(slot) => {
                 let _ = kind;
-                Ok(v.clone())
+                Ok(slot.lock().map(|g| g.clone()).unwrap_or(None))
             }
         }
     }
 
-    pub fn set(&mut self, kind: SecretKind, value: &str) -> Result<()> {
-        match &mut self.kind {
+    pub fn set(&self, kind: SecretKind, value: &str) -> Result<()> {
+        match &self.kind {
             Backend::Keychain(e) => e
                 .set_password(value)
                 .map_err(|e| Error::config(format!("写入 Keychain 失败：{e}"))),
             Backend::Memory(slot) => {
                 let _ = kind;
-                *slot = Some(value.to_string());
+                if let Ok(mut g) = slot.lock() {
+                    *g = Some(value.to_string());
+                }
                 Ok(())
             }
         }
     }
 
     /// 删掉密钥（轮换 / 撤销）。
-    pub fn delete(&mut self) -> Result<()> {
-        match &mut self.kind {
+    pub fn delete(&self) -> Result<()> {
+        match &self.kind {
             Backend::Keychain(e) => match e.delete_credential() {
                 Ok(()) => Ok(()),
                 Err(keyring::Error::NoEntry) => Ok(()),
                 Err(e) => Err(Error::config(format!("删除 Keychain 条目失败：{e}"))),
             },
             Backend::Memory(slot) => {
-                *slot = None;
+                if let Ok(mut g) = slot.lock() {
+                    *g = None;
+                }
                 Ok(())
             }
         }

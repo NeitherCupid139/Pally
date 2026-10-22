@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-ARCH |
-| 文档版本 | v0.8.0-draft |
+| 文档版本 | v0.9.0-draft |
 | 状态 | 草案（评审中） |
 | 首次成文 | 2026-10-22 |
 | 最近更新 | 2026-10-22 |
@@ -357,12 +357,16 @@ stateDiagram-v2
 | `policy.*` / `grant.*` | 授权与撤销 | **高** |
 | `connector.*` | 连接器配置 | 中 |
 | `device.*` | 设备与密钥 | **高** |
+| `secret.*` | 密钥状态/设置/清除（原生专用，永不回明文） | **高** |
 | `audit.*` | 审计查询 | 低（只读） |
 
 ### 4.2 契约约束
 
 - 所有写操作必须带 `schema_version` 与幂等键。
 - 审批类接口返回的内容必须包含 `normalized_parameters_hash`，客户端不得自行计算或改写。
+- **原生专用接口**（P0.11）：`approval.decide` / `secret.set` / `secret.clear`
+  只接受带 `x-pally-native: 1` 头的请求。TSX 模块的可达性由宿主
+  `grantCapabilities` 保证（无 loopback 网络），这道头是纵深防御。
 - 任何契约变更：升版本 → 同步两端类型 → 在相关文档「变更记录」留痕。
 
 ---
@@ -470,3 +474,4 @@ flowchart TB
 | v0.6.0-draft | 2026-10-22 | 图示统一为 Mermaid：§0 系统全景（`flowchart` 三层 + Host Adapter）、§3.2 调用关系（含禁止路径标注）、§3.3 任务状态机（`stateDiagram-v2`）、§6 Federation 共享（`sequenceDiagram`）；内容语义不变，仅换作图语言 | — |
 | v0.7.0-draft | 2026-10-22 | CHANGELOG 暂停维护（正式版起记录）：§2.5 / §4.2 契约变更留痕改为 git 提交 + 文档「变更记录」；§1 目录注释更新 | — |
 | v0.8.0-draft | 2026-10-22 | 删除 `docs/archive/`（PRD 1.0 原始存档，溯源走 git 历史）；§1 目录树移除对应行 | — |
+| v0.9.0-draft | 2026-10-22 | P0.11 落地：§4.1 契约表新增 `secret.*`（原生专用、永不回明文）；§4.2 新增「原生专用接口」约束（`x-pally-native: 1` 纵深防御，真正边界是宿主能力授予） | — |

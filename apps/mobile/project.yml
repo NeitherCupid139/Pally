@@ -36,3 +36,5 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         ITSAppUsesNonExemptEncryption: false
+        # P0.11：R3 二次认证用设备原生认证（LocalAuthentication）。
+        NSFaceIDUsageDescription: 用于确认高风险操作（审批）。

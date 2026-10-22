@@ -16,8 +16,8 @@ use axum::{Json, Router};
 use serde::Deserialize;
 
 use crate::api::{
-    ApiResponse, ApprovalDecide, ApprovalView, EventView, PolicyProbe, PolicyResult, TaskCreate,
-    TaskCreated, TaskList, TaskView, CONTRACT_VERSION,
+    ApiResponse, ApprovalDecide, ApprovalView, EventView, PolicyProbe, PolicyResult, SecretSet,
+    TaskCreate, TaskCreated, TaskList, TaskView, CONTRACT_VERSION,
 };
 use crate::error::Result;
 use crate::runtime::Runtime;
@@ -45,13 +45,22 @@ impl Server {
         let listener = tokio::net::TcpListener::bind(bind).await?;
         let addr = listener.local_addr()?;
 
-        // token 落盘：data_dir/ipc.token，权限 0600（只有本用户可以读）。
-        let token_path = data_dir.join("ipc.token");
-        std::fs::write(&token_path, &token)?;
+        // 发现文件：data_dir/ipc.json（0600）。宿主壳靠它找到地址与 token；
+        // 权限 0600 = 只有本用户可读（TSX 模块在 QuickJS 沙箱里，没有文件系统能力）。
+        let discovery = serde_json::json!({
+            "addr": addr.to_string(),
+            "token": token,
+            "contract_version": CONTRACT_VERSION,
+        });
+        let discovery_path = data_dir.join("ipc.json");
+        std::fs::write(&discovery_path, serde_json::to_vec(&discovery)?)?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&token_path, std::fs::Permissions::from_mode(0o600));
+            let _ = std::fs::set_permissions(
+                &discovery_path,
+                std::fs::Permissions::from_mode(0o600),
+            );
         }
 
         tracing::info!(target: "pally::api", %addr, "本地 IPC 已启动（仅 loopback）");
@@ -74,6 +83,9 @@ impl Server {
             .route("/v1/audit/list", get(audit_list))
             .route("/v1/approval/list", get(approval_list))
             .route("/v1/approval/decide", post(approval_decide))
+            .route("/v1/secret/status", get(secret_status))
+            .route("/v1/secret/set", post(secret_set))
+            .route("/v1/secret/clear", post(secret_clear))
             .route("/v1/policy/evaluate", post(policy_evaluate))
             .with_state(state)
     }
@@ -101,6 +113,38 @@ fn check(
             Json(serde_json::json!({
                 "status": "err",
                 "error": { "code": "unauthorized", "message": "缺少或错误的 x-pally-token", "retryable": false },
+                "schema_version": CONTRACT_VERSION,
+            })),
+        ))
+    }
+}
+
+/// 原生专用防护（P0.11）。
+///
+/// `approval.*` / `secret.set` / `secret.clear` 只允许**宿主原生界面**发起
+/// （`ARCHITECTURE.md` §2.6 / RPD §3.4），TSX 模块不可达。
+///
+/// 真正的边界是宿主能力授予：`grantCapabilities` 不含 loopback 网络，
+/// 模块根本连不到本端口。这一道 `x-pally-native` 头是**纵深防御**：
+/// 万一将来误放开网络能力，缺头的请求仍会被拒。
+fn require_native(
+    headers: &HeaderMap,
+) -> std::result::Result<(), (StatusCode, Json<serde_json::Value>)> {
+    let native = headers
+        .get("x-pally-native")
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v == "1")
+        .unwrap_or(false);
+    if native {
+        Ok(())
+    } else {
+        Err((
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({
+                "status": "err",
+                "error": { "code": "native_only",
+                           "message": "此接口只允许宿主原生界面调用（approval.*/secret.* 不对模块开放）",
+                           "retryable": false },
                 "schema_version": CONTRACT_VERSION,
             })),
         ))
@@ -213,6 +257,7 @@ async fn approval_decide(
     Json(req): Json<ApprovalDecide>,
 ) -> impl IntoResponse {
     check(&headers, &st)?;
+    require_native(&headers)?;
 
     let Some(ap) = st
         .runtime
@@ -273,6 +318,48 @@ async fn approval_decide(
     Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(serde_json::json!({
         "status": "ok",
         "data": ApprovalView::from(&decided),
+        "schema_version": CONTRACT_VERSION,
+    })))
+}
+
+async fn secret_status(
+    State(st): State<Arc<Inner>>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    check(&headers, &st)?;
+    let status = st.runtime.secret_status().map_err(internal)?;
+    Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(
+        serde_json::to_value(ApiResponse::ok(status)).unwrap_or_default(),
+    ))
+}
+
+async fn secret_set(
+    State(st): State<Arc<Inner>>,
+    headers: HeaderMap,
+    Json(req): Json<SecretSet>,
+) -> impl IntoResponse {
+    check(&headers, &st)?;
+    require_native(&headers)?;
+    let status = st
+        .runtime
+        .set_model_key(&req.value)
+        .map_err(internal)
+        .and_then(|()| st.runtime.secret_status().map_err(internal))?;
+    Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(
+        serde_json::to_value(ApiResponse::ok(status)).unwrap_or_default(),
+    ))
+}
+
+async fn secret_clear(
+    State(st): State<Arc<Inner>>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    check(&headers, &st)?;
+    require_native(&headers)?;
+    st.runtime.clear_model_key().map_err(internal)?;
+    Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(serde_json::json!({
+        "status": "ok",
+        "data": { "cleared": true },
         "schema_version": CONTRACT_VERSION,
     })))
 }
@@ -363,8 +450,24 @@ export interface ApprovalView {
   created_at: number
 }
 
+/** secret.* —— 只能由宿主原生界面发起；永不返回明文 */
+export interface SecretStatus {
+  configured: boolean
+  length?: number | null
+  backend: "keychain" | "memory"
+}
+
 export type ApiResponse<T> =
   | { status: "ok"; data: T; schema_version: number }
   | { status: "err"; error: { code: string; message: string; retryable: boolean }; schema_version: number }
+
+/**
+ * 原生专用接口（宿主壳请求时带 `x-pally-native: 1`）：
+ *   POST /v1/approval/decide   ApprovalDecide  -> ApprovalView
+ *   GET  /v1/secret/status                     -> SecretStatus
+ *   POST /v1/secret/set       { value }        -> SecretStatus
+ *   POST /v1/secret/clear                      -> { cleared: true }
+ * TSX 模块不授予 loopback 网络，也不得携带该头；缺头请求返回 native_only。
+ */
 "#
 }

@@ -182,6 +182,29 @@ pub struct ApprovalDecide {
     pub second_factor: Option<String>,
 }
 
+/// `secret.*` —— 高风险接口（`key.*` 属 R3）。
+///
+/// **硬约束**：只能由宿主原生界面发起（同 `approval.*`，RPD §3.4）。
+/// 状态接口**永不返回明文**：只回「是否已配置 + 长度 + 存储后端」（NFR-PRIV-1）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SecretStatus {
+    pub configured: bool,
+    /// 明文长度（已配置时才有），供界面显示「已配置（48 字符）」。
+    pub length: Option<u64>,
+    /// `keychain` = OS Keychain；`memory` = 无 Keychain 时的进程内降级。
+    pub backend: String,
+}
+
+/// `secret.set`
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SecretSet {
+    #[serde(flatten)]
+    pub meta: RequestMeta,
+    /// 明文只经 loopback + 会话 token 传到这里，立即入 Keychain；
+    /// 不入库、不落盘、不进日志。
+    pub value: String,
+}
+
 /// `policy.evaluate` —— 只判定不执行，供 UI 预览。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PolicyProbe {

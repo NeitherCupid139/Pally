@@ -481,7 +481,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
         }
 
         Some(Cmd::Secret { cmd }) => {
-            let mut s = secret::Store::open(secret::SecretKind::ModelApiKey)?;
+            let s = secret::Store::open(secret::SecretKind::ModelApiKey)?;
             match cmd {
                 SecretCmd::Set => {
                     let mut buf = String::new();
