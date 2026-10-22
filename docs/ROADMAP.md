@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-ROADMAP |
-| 文档版本 | v0.12.0-draft |
+| 文档版本 | v0.13.0-draft |
 | 状态 | 草案（评审中，日期为目标不是承诺） |
 | 首次成文 | 2026-10-22 |
 | 最近更新 | 2026-10-22 |
@@ -64,7 +64,7 @@
 
 | 编号 | 交付物 | 版本 | 状态 | 验收方式 |
 | --- | --- | --- | --- | --- |
-| P0.9 | NSH 最小 UI：会话、任务、审批卡、设置（`shared/ui/`，导入 `nsh`） | v0.3.0 | 待验收 | macOS + iOS 跑通与 CLI 相同的闭环（当前：设计稿全部界面已移植且**人工视觉过关（2026-10-22）**；宿主壳联调已接线——`PallyBridge` 原生组件桥（宿主轮询 IPC 推 snapshot，模块 `createTask`/`decideApproval` 命令出），Tasks 页「本机任务」段 + Chat 发送建真任务，审批决定走原生面板（P0.11 边界）；模块 grant 仍无 loopback 网络。实跑验收留给人工） |
+| P0.9 | NSH 最小 UI：会话、任务、审批卡、设置（`shared/ui/`，导入 `nsh`） | v0.3.0 | 待验收 | macOS + iOS 跑通与 CLI 相同的闭环（当前：设计稿全部界面已移植且**人工视觉过关（2026-10-22）**；宿主壳联调已接线——`PallyBridge` 原生组件桥（宿主轮询 IPC 推 snapshot，模块 `createTask`/`decideApproval` 命令出），Tasks 页「本机任务」段 + Chat 发送建真任务，审批决定走原生面板（P0.11 边界）；**mock 演示数据已全部移除（人工指示），应用从空状态起步**；模块 grant 仍无 loopback 网络。实跑验收留给人工） |
 | P0.10 | 宿主壳最小实现：`AppView`(macOS) + `NshAppView`(iOS) 嵌入 + `grantCapabilities` | v0.3.0 | 待验收 | 首方模块随包内置，不走签名下载（当前：`apps/desktop` Rust 壳 `run_app` + `nsh-platform-macos`，`build.rs` 把 `shared/ui` 产物嵌进二进制；`apps/mobile` Swift 壳 `NshAppView` + `NativeShell.xcframework`；两端同一份最小 grant——仅放行 `images.unsplash.com`，clipboard/webview/statusBar 全拒；`cargo build` / `xcodebuild` 编译过，窗口与模拟器实跑留给人工） |
 | P0.11 | 原生高风险界面：审批 / 密钥设置（不经 TSX 沙箱） | v0.3.0 | 待验收 | `approval.*` 不由模块发起（当前：CLI 侧 `secret.*` 契约 + IPC 端点 + `x-pally-native` 原生专用防护 + `ipc.json` 发现文件；desktop 菜单「审批…/密钥设置…」原生 NSAlert 流、R3 安全输入二次认证；iOS 原生 `ApprovalsViewController`/`SecretsViewController`、R3 走 LocalAuthentication；模块三重不可达=grant 无 loopback 网络 + native_only 头 + 契约标注。`cargo build` / `xcodebuild` 编译过，实跑验收留给人工） |
 
@@ -207,3 +207,4 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | v0.10.0-draft | 2026-10-22 | P0.11 状态回填为待验收：CLI 新增 `secret.*` 契约与 IPC 端点、`approval.decide`/`secret.set`/`secret.clear` 的 `x-pally-native` 原生专用防护、`ipc.json` 发现文件；desktop 自持菜单栏（「审批…」「密钥设置…」原生 NSAlert 流，R3 安全输入二次认证）；iOS 新增原生 `ApprovalsViewController`/`SecretsViewController`（R3 走 LocalAuthentication）。两端 grant 仍无 loopback 网络；`approval.*` 不由模块发起 | — |
 | v0.11.0-draft | 2026-10-22 | P0.12 状态回填为待验收：最小控制面由 CLI 本地承载（`device/` 设备注册 + 短期 HMAC 连接票据 + `/v1/auth/ticket` 换票 + IPC 鉴权双路：owner token 或有效票据，撤销查表即时生效）；iOS 新增「连接」页（凭据 → 自动换票）；`apps/server` 建立契约同形骨架（501，P1.1 迁 D1），本地路径不经过它——验收「Relay 不可用时 CLI 本地仍可跑」由构造保证 | — |
 | v0.12.0-draft | 2026-10-22 | P0.9 视觉过关（人工确认 2026-10-22）并完成宿主壳联调：CLI 新增 `task.run`（建任务后台跑）；两端注册 `PallyBridge` 原生组件桥（宿主 2s 轮询推 snapshot，模块 `createTask`/`decideApproval` 命令出；desktop 决策回主线程弹原生 NSAlert，iOS 弹原生审批页）；`shared/ui` 新增 `src/bridge.tsx` + Tasks 页「本机任务」段（设计稿之外的增量，见 COMPAT C-25）。P0 全部交付物（P0.1–P0.12）均已实现，剩人工验收 | — |
+| v0.13.0-draft | 2026-10-22 | 按人工指示移除全部 mock 演示数据：`data.ts` 的 INITIAL_BOTS/SALES_*/DEV_*/HOTELS/RIDE_OPTIONS/DEPLOY_LOGS/TRANSCRIPTS/APP_USAGE 删除，应用从空状态起步（Bot 由用户创建，真实状态经宿主桥来自 CLI）；引导页头像装饰保留为 ONBOARDING_LOOKS 纯外观素材；USER 中性化、连接默认全关；`nsh check` 顺带修掉 Each 导入与隐式 any（C-26 记档） | — |

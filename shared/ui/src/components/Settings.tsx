@@ -11,7 +11,7 @@
 import { Scroll, Text, View, signal, type JSX } from "nsh"
 import { keymap } from "nsh/keymap"
 import type { AppId, Bot, Prefs } from "../data"
-import { APP_USAGE, APPS, MAX_PINS, USER } from "../data"
+import { APPS, MAX_PINS, USER } from "../data"
 import { cn } from "../lib"
 import Avatar, { AppTile } from "./Avatar"
 import { Icon, Spinner, type IconName } from "./Icon"
@@ -256,7 +256,7 @@ function AppRow({
       divider={divider}
       icon={<AppTile app={app} size={30} />}
       title={APPS[app].name}
-      sub={on ? `Used by ${APP_USAGE[app]}` : "Not connected"}
+      sub={on ? "Connected" : "Not connected"}
       right={
         <View
           disabled={busy()}

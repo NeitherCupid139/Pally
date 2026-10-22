@@ -10,7 +10,8 @@
 // 这个意图）；这里没有任何一处业务判定。设计沙箱（apps/design）或未注册
 // 组件的宿主里，桥是空视图、命令是 no-op，mock 演示不受影响。
 
-import { nativeComponent, signal } from "nsh"
+import { signal } from "nsh"
+import { nativeComponent } from "nsh/native"
 
 /** CLI `task.list` 的行（契约 v1，来自 apps/cli/src/api）。 */
 export interface LiveTask {
@@ -39,7 +40,7 @@ export const liveApprovals = signal<LiveApproval[]>([])
 export const bridgeOnline = signal(false)
 
 const PallyBridge = nativeComponent<
-  Record<string, never>,
+  { ref?: unknown },
   { snapshot: string }
 >("PallyBridge", {
   props: [],

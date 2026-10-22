@@ -8,7 +8,7 @@
 
 import { Text, View, signal, type JSX } from "nsh"
 import type { AppId, Bot, Message } from "../data"
-import { APPS, SALES_DRAFTS } from "../data"
+import { APPS, type Draft } from "../data"
 import { cn } from "../lib"
 import Avatar, { AppTile } from "./Avatar"
 import { DeployCard, HotelsCard, PrCard, RideCard } from "./GenUI"
@@ -263,7 +263,7 @@ function DraftView({
   d,
   compact,
 }: {
-  d: (typeof SALES_DRAFTS)[number]
+  d: Draft
   compact?: boolean
 }) {
   return (

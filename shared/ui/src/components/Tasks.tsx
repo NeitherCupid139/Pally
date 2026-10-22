@@ -4,8 +4,8 @@
 // - `bots/nav/span` → `View`；`key=` → `<Each>` 的 `key`；
 // - `md:hidden` 用 `isWide()` 判断（NSH 无媒体查询类，用响应式 `windowSize()`）。
 
-import { Each, Scroll, Text, View } from "nsh"
-import { bridgeCommand, liveApprovals, liveTasks } from "../bridge"
+import { Scroll, Text, View } from "nsh"
+import { bridgeCommand, liveApprovals, liveTasks, type LiveTask } from "../bridge"
 import type { Bot } from "../data"
 import { cn, useIsDesktop } from "../lib"
 import Avatar from "./Avatar"
@@ -290,8 +290,8 @@ export default function TasksPage({
 
       {liveTasks().length > 0 && (
         <Section title="本机任务（pally CLI）" count={liveTasks().length}>
-          <Each of={liveTasks()} key={(t) => t.id}>
-            {(t) => {
+          <Each of={liveTasks()} key={(t: LiveTask) => t.id}>
+            {(t: import("nsh").Accessor<LiveTask>) => {
               const approval = liveApprovals().find((a) => a.task_id === t().id)
               return (
                 <View
@@ -345,8 +345,8 @@ export default function TasksPage({
 
       <Section title="Needs you" count={needs.length}>
         {needs.length ? (
-          <Each of={needs} key={(t) => `${t.bot.id}-${t.title}`}>
-            {(t) => card(t())}
+          <Each of={needs} key={(t: Task) => `${t.bot.id}-${t.title}`}>
+            {(t: import("nsh").Accessor<Task>) => card(t())}
           </Each>
         ) : (
           <View
@@ -367,15 +367,15 @@ export default function TasksPage({
 
       {working.length > 0 && (
         <Section title="In progress" count={working.length}>
-          <Each of={working} key={(t) => `${t.bot.id}-${t.title}`}>
-            {(t) => card(t())}
+          <Each of={working} key={(t: Task) => `${t.bot.id}-${t.title}`}>
+            {(t: import("nsh").Accessor<Task>) => card(t())}
           </Each>
         </Section>
       )}
 
       <Section title="Done" count={done.length}>
-        <Each of={done} key={(t) => `${t.bot.id}-${t.title}`}>
-          {(t) => card(t())}
+        <Each of={done} key={(t: Task) => `${t.bot.id}-${t.title}`}>
+          {(t: import("nsh").Accessor<Task>) => card(t())}
         </Each>
       </Section>
     </Scroll>

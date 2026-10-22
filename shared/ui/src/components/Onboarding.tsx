@@ -15,7 +15,7 @@ import {
   APP_SCOPES,
   APPS,
   COLORS,
-  INITIAL_BOTS,
+  ONBOARDING_LOOKS,
   INITIAL_CONNECTIONS,
   TEMPLATES,
 } from "../data"
@@ -40,7 +40,7 @@ export const CHOICES: AppId[] = [
   "ramp",
 ]
 const DEFAULT_APPS = CHOICES.filter((a) => INITIAL_CONNECTIONS[a])
-const look = (id: string) => INITIAL_BOTS.find((b) => b.id === id)!
+const look = (id: string) => ONBOARDING_LOOKS.find((b) => b.id === id)!
 const STEPS = 4
 
 /** Scales a fixed-size composition to fit (contain) its container. */

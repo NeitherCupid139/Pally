@@ -8,7 +8,6 @@
 
 import { Input, Scroll, Text, View, effect, signal } from "nsh"
 import type { Bot } from "../data"
-import { TRANSCRIPTS } from "../data"
 import { cn } from "../lib"
 import { STATUS } from "../theme"
 import Avatar from "./Avatar"
@@ -46,7 +45,8 @@ function Composer({
   }
   const stopRec = () => {
     rec.set(false)
-    const t = TRANSCRIPTS[bot.id] ?? "Send me a quick summary here when you are done."
+    // 语音转写占位：真实转写属宿主能力（P0 无），给一句通用提示。
+    const t = "Send me a quick summary here when you are done."
     text.update((p) => (p ? `${p} ${t}` : t))
   }
   const pick = (k: "file" | "app" | "schedule") => {

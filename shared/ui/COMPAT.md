@@ -57,7 +57,8 @@
 | C-22 | 进度条宽度过渡 | `transition-[width]` | 运行时 `transitionProperty` 白名单不含 `width`，改 `"all"`（是否插值由运行时决定，`nsh trace` 已确认不再告警） | 宽度变化可能瞬时完成 |
 | C-23 | `Sidebar` 顶行 / `Onboarding` 视觉层 | 画假 macOS 窗口装饰（红黄绿灯 + 「桌面标题栏」行）模拟浏览器演示环境 | 整体删除：窗口装饰一律用系统原生的，顶行只保留 Home/New 按钮 | 不再出现自制窗口装饰 |
 | C-24 | 桌面窗口装饰 | 浏览器原型无窗口概念 | `Window.setTitleBar("hidden", 60)`：无系统标题栏（标题文字一并隐藏），**原生红绿灯保留**、居中在 Sidebar 顶行 60pt 里；拖拽区为 Sidebar 顶行与 Onboarding 头部（`windowDrag`） | 窗口顶部无标题文字；窗口移动靠顶行/头部拖拽 |
-| C-25 | Tasks 页「本机任务（pally CLI）」段（P0.9 联调增量） | 设计稿没有这一段 | 宿主桥（`src/bridge.tsx` + 宿主原生 `PallyBridge` 组件）推快照后显示真实 CLI 任务；`waiting_approval` 行带「审批」按钮（转发宿主打开**原生**确认）；CLI 未连接时整段不显示，mock 演示不受影响 | 设计稿之外的新增 UI；其余界面仍是 1:1 |
+| C-25 | Tasks 页「本机任务（pally CLI）」段（P0.9 联调增量） | 设计稿没有这一段 | 宿主桥（`src/bridge.tsx` + 宿主原生 `PallyBridge` 组件）推快照后显示真实 CLI 任务；`waiting_approval` 行带「审批」按钮（转发宿主打开**原生**确认）；CLI 未连接时整段不显示 | 设计稿之外的新增 UI；其余界面仍是 1:1 |
+| C-26 | 演示数据移除（视觉过关后，人工指示） | 设计稿带整套演示剧情（Sales/Engineer/Trip 等 8 个假 Bot、假消息、假审批、假部署日志） | **mock 全部移除**（`data.ts` 907→348 行）：应用从空状态起步，Bot 由用户创建，任务/审批的真实状态来自宿主桥；引导页头像装饰保留为 `ONBOARDING_LOOKS` 素材（纯外观）；`USER` 改为中性本机身份；`INITIAL_CONNECTIONS` 默认全未连接；`TRANSCRIPTS`/`APP_USAGE` 移除并换中性文案。Home 的音乐挂件等静态设计部件保留 | 视觉与设计稿的差异以「无数据时的空状态」为主；剧情类界面（Computer* 等）组件保留但无入口（休眠） |
 
 ---
 
