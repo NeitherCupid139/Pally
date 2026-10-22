@@ -9,6 +9,7 @@
 import { signal, effect, View, Text, type JSX } from "nsh"
 import Chat from "./src/components/Chat"
 import MessageViewPlaceholder from "./src/components/Placeholders"
+import Sidebar from "./src/components/Sidebar"
 import TasksPage, { deriveTasks, TabBar, type Tab } from "./src/components/Tasks"
 import type { AppId, Bot, BotStatus, Message, Prefs } from "./src/data"
 import {
@@ -482,10 +483,20 @@ export function App(): JSX.Element {
           overflow: "hidden",
         }}
       >
-        {/* 列表侧栏（Sidebar / Home：P1 待移植，见 COMPAT.md） */}
-        {(onList() && tab() !== "settings") || wide() ? (
-          <MessageViewPlaceholder kind="sidebar" bots={bots()} onSelect={select} />
-        ) : null}
+        <Sidebar
+          bots={bots()}
+          activeId={activeId()}
+          typing={typing()}
+          visible={onList() || wide()}
+          home={deskHome()}
+          onHome={() => deskHome.set(true)}
+          onSelect={select}
+          onNew={() => creating.set(true)}
+          onSettings={() => settingsOpen.set(true)}
+          onTogglePin={togglePin}
+          onToggleUnread={toggleUnread}
+          onDelete={remove}
+        />
 
         {onList() && tab() === "tasks" && (
           <TasksPage bots={bots()} typing={typing()} onOpen={select} />

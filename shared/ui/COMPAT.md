@@ -42,6 +42,8 @@
 | C-7 | `Messages` `Typing` | `.anim-typing` 三点上下位移 | `bounce` + 150ms 递增延迟 | 位移方向为上下跳动，接近但非同一曲线 |
 | C-8 | `Chat` 附件菜单遮罩 | 全屏 `fixed inset-0` 点击关闭 | 只做菜单本身（点击外部关闭未实现） | 需点一次 Add 收起 |
 | C-9 | `desktop` 断点 | `md:` = `(min-width: 48rem)` | `Platform.isDesktop && windowSize().width >= 768` | 平板横屏可能与设计稿不同 |
+| C-10 | `Sidebar` 更多菜单 | 右键（`onContextMenu`）或 450ms 长按，菜单 `fixed` 定位到指针处 | `onLongPress`（触屏与桌面都可用；NSH 无右键 API），菜单**锚定在该行内部** | 菜单位置不同，功能一致 |
+| C-11 | `Sidebar` 行内的 More 按钮 | `md:group-hover:opacity-100`（悬停才出现） | 桌面端常显 | 桌面端多一个常驻按钮 |
 
 ---
 
@@ -57,7 +59,7 @@
 | `components/Messages.tsx` | `src/components/Messages.tsx` | ✅ user · system · bot · computer · progress · approval · permission · report；⚠️ hotels · ride · pr · deploy 为占位（在 `GenUI.tsx`，P1） |
 | `components/Chat.tsx` | `src/components/Chat.tsx` | ✅ 头部 / 消息流 / Composer / 添加菜单 / 录音条 |
 | `components/Tasks.tsx` | `src/components/Tasks.tsx` | ✅ `deriveTasks` + 三段分组 + `TabBar` |
-| `components/Sidebar.tsx` | `src/components/Placeholders.tsx`（`kind="sidebar"`） | ❌ 待移植（513 行） |
+| `components/Sidebar.tsx` | `src/components/Sidebar.tsx` | ✅ 标题栏 / 搜索 / 置顶网格 / 列表行 / 更多菜单 / 用户行（差异见 C-10/C-11） |
 | `components/Home.tsx` | 同上（`kind="home"`） | ❌ 待移植（1176 行） |
 | `components/Settings.tsx` | 同上（`kind="settings"`） | ❌ 待移植（768 行） |
 | `components/Onboarding.tsx` | 同上（`kind="onboarding"`） | ❌ 待移植（686 行） |
@@ -66,8 +68,8 @@
 | `components/GenUI.tsx`（hotels / ride / pr / deploy） | `Messages.tsx` 里的 `PendingGenUI` | ❌ 待移植（999 行） |
 | `App.tsx` | `App.tsx` | ⚠️ 状态与动作已全量移植；未移植的界面走占位 |
 
-合计：**约 4400 / 6636 行**已移植（含 `data.ts` 907 行原样复用）。
-剩余：Sidebar / Home / Settings / Onboarding / NewBotDialog / Computer* / GenUI。
+合计：**约 4900 / 6636 行**已移植（含 `data.ts` 907 行原样复用）。
+剩余：Home 1176 · Settings 768 · Onboarding 686 · NewBotDialog 174 · ComputerModal+ComputerScreen 542 · GenUI 999。
 
 ---
 

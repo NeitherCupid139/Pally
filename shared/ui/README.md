@@ -27,6 +27,7 @@ src/
     ui.tsx               # Pill / Card / Btn / Resolved / GlassButton
     Messages.tsx         # 消息卡（含审批卡、权限卡、进度卡、报告卡）
     Chat.tsx             # 会话：头部 / 消息流 / Composer
+    Sidebar.tsx          # Bot 列表：搜索 / 置顶网格 / 更多菜单
     Tasks.tsx            # 任务页 + deriveTasks + TabBar
     Placeholders.tsx     # 尚未移植界面的显式占位（见 COMPAT.md）
 ```
