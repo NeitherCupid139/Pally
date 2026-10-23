@@ -23,7 +23,7 @@ fn main() {
         .unwrap_or_else(|e| {
             panic!(
                 "找不到 `nsh` CLI（{e}）：桌面壳构建时要把 shared/ui 编译进二进制。\
-                 先安装并锁定版本（见 docs/SPEC-TECH-STACK.md §8）：brew install nsh"
+                 先安装并锁定版本（见 docs/SPEC-TECH-STACK.md §7）：brew install nsh"
             )
         });
     assert!(status.success(), "nsh build shared/ui 失败");

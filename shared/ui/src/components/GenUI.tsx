@@ -1,4 +1,4 @@
-// GenUI —— 与 apps/design/src/components/GenUI.tsx 一一对应。
+// GenUI —— 与原设计稿（git 历史 apps/design）的 GenUI.tsx 一一对应。
 // 四张 P1 流程卡：HotelsCard / RideCard / PrCard / DeployCard。
 // 由 `Messages.tsx` 的 hotels / ride / pr / deploy 分支渲染。
 //

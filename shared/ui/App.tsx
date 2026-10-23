@@ -1,4 +1,5 @@
-// Pally —— NSH TSX 模块入口（设计稿 apps/design 的 1:1 移植）。
+// Pally —— NSH TSX 模块入口（原设计稿的 1:1 移植；该 React 原型已移除，
+// 见 git 历史的 apps/design）。
 //
 // 数据来源：**无 mock**。Bot 由用户创建；任务与审批的真实状态经宿主桥
 // （src/bridge）来自 `pally` CLI。设计稿里的演示剧情（sales/dev/deploy）

@@ -1,4 +1,4 @@
-// Avatar / AppTile —— 与 apps/design/src/components/Avatar.tsx 一一对应。
+// Avatar / AppTile —— 与原设计稿（git 历史 apps/design）的 Avatar.tsx 一一对应。
 //
 // 设计稿用 `<svg>`：径向高光 + 路径填充 + 白色眼睛。
 // NSH 用 `<Canvas>` 复刻：同样的 path 数据、同样的 radialGradient。

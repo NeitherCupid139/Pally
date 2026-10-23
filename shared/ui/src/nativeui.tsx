@@ -8,7 +8,7 @@
 //
 // 所以顶栏这一类按平台分流：
 // - 宿主注册了 `PallyGlassButton`（macOS 26+）→ 原生玻璃按钮；
-// - 其它平台 / 老系统 / 设计沙箱 / Web → 设计稿的 `GlassButton`。
+// - 其它平台 / 老系统 / Web / 未注册组件的宿主 → 设计稿的 `GlassButton`。
 //
 // **为什么要有 `GlassCapability` 探针**：宿主没注册组件时，nsh 把元素
 // 画成空视图（见 `bridge.tsx` 的同款说明）。若模块按版本号直接猜，`nsh run`

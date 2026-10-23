@@ -1,4 +1,4 @@
-// Tasks / TabBar —— 与 apps/design/src/components/Tasks.tsx 一一对应。
+// Tasks / TabBar —— 与原设计稿（git 历史 apps/design）的 Tasks.tsx 一一对应。
 //
 // 差异（记入 COMPAT.md）：
 // - `bots/nav/span` → `View`；`key=` → `<Each>` 的 `key`；

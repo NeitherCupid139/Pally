@@ -1,4 +1,4 @@
-// Home —— 与 apps/design/src/components/Home.tsx 一一对应。
+// Home —— 与原设计稿（git 历史 apps/design）的 Home.tsx 一一对应。
 //
 // 差异（记入 COMPAT.md）：
 // - 网格：设计稿 `md:grid-cols-2 xl:grid-cols-3` + `md:grid-flow-dense` →

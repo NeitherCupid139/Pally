@@ -1,4 +1,4 @@
-// Icons —— 与 apps/design/src/components/Icons.tsx 一一对应。
+// Icons —— 与原设计稿（git 历史 apps/design）的 Icons.tsx 一一对应。
 //
 // 设计稿用内联 `<svg stroke="currentColor">`；NSH 没有 SVG 元素，
 // 这里用 `<Canvas>` + `Path2D`（SVG path 数据由平台原生解析）绘制，

@@ -1,4 +1,4 @@
-// ComputerScreen —— 与 apps/design/src/components/ComputerScreen.tsx 一一对应。
+// ComputerScreen —— 与原设计稿（git 历史 apps/design）的 ComputerScreen.tsx 一一对应。
 //
 // 设计稿是内联 `<svg>` + SVG filter；NSH 用 `<Canvas>` 复刻。
 //

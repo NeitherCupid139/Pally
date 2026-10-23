@@ -1,4 +1,4 @@
-// Sidebar —— 与 apps/design/src/components/Sidebar.tsx 一一对应。
+// Sidebar —— 与原设计稿（git 历史 apps/design）的 Sidebar.tsx 一一对应。
 //
 // 差异（记入 COMPAT.md）：
 // - 右键 / 长按菜单：NSH 有 `onLongPress`（触屏与桌面都可用），

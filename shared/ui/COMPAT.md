@@ -1,8 +1,11 @@
-# COMPAT —— `shared/ui`（NSH TSX）与 `apps/design`（React 原型）的对照表
+# COMPAT —— `shared/ui`（NSH TSX）与原设计稿（React 原型）的对照表
 
-> `apps/design` 是设计稿与交互原型，**不是交付物**（`ARCHITECTURE.md` §1.2 铁律 4）。
-> 交付 UI 在 `shared/ui`：NSH TSX 模块（`nsh` 元素 + signals + Tailwind 类），
-> **禁止** `react`/`react-dom`/DOM API。
+> 本表对照的**上游设计稿**（`apps/design`，React 19 + Vite 原型）已于
+> 2026-10-23 整体移除——它的使命（布局/交互验证、1:1 移植基准）已完成，
+> 原文在 git 历史（`apps/design` 路径，~9fe8119 起）。交付 UI 只有
+> `shared/ui`：NSH TSX 模块（`nsh` 元素 + signals + Tailwind 类），
+> **禁止** `react`/`react-dom`/DOM API（`ARCHITECTURE.md` §1.2 铁律 4）。
+> 表中「设计稿」一律指 git 历史里的那份原型。
 
 本文件记录 1:1 移植的**逐项状态**与**每一处刻意的差异**，供人工做视觉过关。
 
@@ -61,7 +64,7 @@
 | C-26 | 演示数据移除（视觉过关后，人工指示） | 设计稿带整套演示剧情（Sales/Engineer/Trip 等 8 个假 Bot、假消息、假审批、假部署日志） | **mock 全部移除**（`data.ts` 907→348 行）：应用从空状态起步，Bot 由用户创建，任务/审批的真实状态来自宿主桥；引导页头像装饰保留为 `ONBOARDING_LOOKS` 素材（纯外观）；`USER` 改为中性本机身份；`INITIAL_CONNECTIONS` 默认全未连接；`TRANSCRIPTS`/`APP_USAGE` 移除并换中性文案。Home 的音乐挂件等静态设计部件保留 | 视觉与设计稿的差异以「无数据时的空状态」为主；剧情类界面（Computer* 等）组件保留但无入口（休眠） |
 | C-27 | Onboarding「一键导入模型」独立步骤（P0.13 增量；原第 2 步卡，2026-10-22 人工指示拆出） | 设计稿没有 | 第 3 步（连接应用之后、建 bot 之前）：列出本机 pi / OpenCode / Codex 已配置的模型（来源 · provider · 模型 · 端点），点「导入」经宿主桥应用（密钥直入 Keychain）；桥未连时显示提示文案、不扫不导；无密钥候选时主按钮显示「Skip — configure later」。第 2 步恢复纯应用连接；Visual 新增第 4 幅构图（深色模型卡 + 来源行 + Keychain 提示浮层，示意行 `IMPORT_SOURCES` 为纯素材非数据） | 设计稿之外的新增 UI（自带模型 Key，BYOK 口径，ADR-0001） |
 | C-28 | 响应式写法：props 不得解构（NSH 语义差异，2026-10-22） | 设计稿是 React：`function X({ a, b })` 每次渲染重新调用，解构无副作用 | NSH 的组件体**只运行一次**（Solid 式），解构 props 会把响应式 getter 变成**快照**。因此：① 组件签名用 `function X(props)`，动态值一律 `props.x`（或包成 accessor `const x = () => props.x`）；② 顶层条件用 `<If when={…} else={…}>`，列表用 `<Each of={…}>`；③ JSX 里的条件/派生值必须是 accessor（`{cond() && …}`）。**`<If when>` 里必须直接读信号**：`const n = sig()` 先算成常量再传进 `when`，同样只在挂载时求值一次 | 曾导致「点创建 bot 无反应」：`App.tsx` 的 `if (!onboarded())` 与 `const bot = activeBot()` 只在挂载时求值一次。已修 `App.tsx` / `Sidebar` / `Home` / `Chat` / `Tasks` / `nativeui.tsx`；其余组件如接动态数据需按同规则改 |
-| C-29 | 顶栏按钮材质（P0.14 平台分流；2026-10-23 人工反馈改系统玻璃） | 设计稿 `.glass` 是 CSS 复刻（半透明渐变 + 内阴影 + `backdrop-filter`），icon-only 是 `size`×`size` 的**正圆** | 顶栏按钮按平台分流：宿主注册了原生玻璃按钮（macOS 26+，`NSButton` + `NSBezelStyleGlass` 系统液态玻璃 + 锁浅色外观——Apple《Adopting Liquid Glass》给按钮的官方路线；`apps/desktop/src/glass.rs`）就用原生材质，否则（老系统 / iOS / Android / Web / 设计沙箱）仍是 `GlassButton`。由 `src/nativeui.tsx` 的 `BarButton` 统一分流，能力探针 `PallyGlassCapability` 收到 `ready` 才切换。**几何交给系统**：玻璃 bezel 的圆角由 AppKit 按内容尺寸画（icon-only 接近正圆、带文字是胶囊），模块给的显式 `width`/`height`（设计稿 `size`）优先于宿主上报的 `fittingSize`。曾按 2026-10-22 指示改 `NSGlassEffectView` + 不透明白 tint 自拼白玻璃——tint 把材质盖死只剩白塑料感（2026-10-23 人工反馈「丑」），改回系统玻璃；深色外观下黑玻璃的问题由锁浅色外观解决（顶栏设计稿只有浅色一套）。深色主操作（Home 的「Done」）没有原生对应物，一律留在 `GlassButton` | macOS 26+ 顶栏按钮是**系统液态玻璃**（浅色外观）的正圆/胶囊；圆角与设计稿的正圆/胶囊一致但精确几何由系统画 |
+| C-29 | 顶栏按钮材质（P0.14 平台分流；2026-10-23 人工反馈改系统玻璃） | 设计稿 `.glass` 是 CSS 复刻（半透明渐变 + 内阴影 + `backdrop-filter`），icon-only 是 `size`×`size` 的**正圆** | 顶栏按钮按平台分流：宿主注册了原生玻璃按钮（macOS 26+，`NSButton` + `NSBezelStyleGlass` 系统液态玻璃 + 锁浅色外观——Apple《Adopting Liquid Glass》给按钮的官方路线；`apps/desktop/src/glass.rs`）就用原生材质，否则（老系统 / iOS / Android / Web / 未注册组件的宿主）仍是 `GlassButton`。由 `src/nativeui.tsx` 的 `BarButton` 统一分流，能力探针 `PallyGlassCapability` 收到 `ready` 才切换。**几何交给系统**：玻璃 bezel 的圆角由 AppKit 按内容尺寸画（icon-only 接近正圆、带文字是胶囊），模块给的显式 `width`/`height`（设计稿 `size`）优先于宿主上报的 `fittingSize`。曾按 2026-10-22 指示改 `NSGlassEffectView` + 不透明白 tint 自拼白玻璃——tint 把材质盖死只剩白塑料感（2026-10-23 人工反馈「丑」），改回系统玻璃；深色外观下黑玻璃的问题由锁浅色外观解决（顶栏设计稿只有浅色一套）。深色主操作（Home 的「Done」）没有原生对应物，一律留在 `GlassButton` | macOS 26+ 顶栏按钮是**系统液态玻璃**（浅色外观）的正圆/胶囊；圆角与设计稿的正圆/胶囊一致但精确几何由系统画 |
 | C-30 | 隐形宿主组件的挂载位置（2026-10-22） | 设计稿没有宿主组件概念 | `PallyBridgeView` 与 `GlassCapabilityView` 必须挂在 `onboarded()` 分支**外面**（App 根部）：首启时界面直接进 Onboarding，挂在分支内部的话组件根本不挂载——桥不轮询 → `bridgeOnline` 恒 false → 引导页「一键导入模型」卡永远只有提示文案、自动扫描不触发；玻璃按钮探针同理收不到 `ready` | 首启引导页也能收到快照与能力事件；主界面挂载后的行为不变 |
 | C-31 | 全量中文化（2026-10-22 人工指示） | 设计稿全部界面文案是英文 | `shared/ui` 全部用户可见文案（引导页、聊天、消息卡、GenUI 卡、设置、侧栏、任务页、Home 组件、data.ts 模板与 scope 描述、theme.ts 状态标签）整体译为简体中文；desktop 菜单栏、CLI 表头同步。产品名（pally / pi / OpenCode / Codex / Gmail 等 App 名）与协议值（状态枚举、事件名、图标名）保持原文；`ComputerScreen` 账号表的「扩张中」信号列与样式判断联动改值；`USER` 姓名改「你」 | 界面与设计稿逐字不同、布局不变；视觉验收按本条人工过 |
 | C-32 | 设置页开关控件（P0.14 平台分流，2026-10-22 人工指示） | 设计稿是自绘开关（28×46 胶囊 + 白色圆点，绿色 `#22A355`） | macOS 上是系统控件 `NSSwitch`（宿主组件 `PallyNativeSwitch`，`apps/desktop/src/glass.rs`，macOS 10.15+，不设 26 门槛——开关本就是每台 Mac 的样子）；其它平台仍是自绘开关。由 `src/nativeui.tsx` 的 `BarSwitch` 分流，复用玻璃按钮的 `nativeGlass` 探针。受控组件：`onChange` 回写模块 signal；宿主对外部 setState 做同态抑制（状态相同就不动），不与用户拖动打架 | macOS 的开关是系统材质与交互（含 VoiceOver 的 AXSwitch 语义）；形状与设计稿不同是**有意的**（系统开关的样子） |

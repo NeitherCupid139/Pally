@@ -15,7 +15,7 @@ nsh package --target web # 产物
 ## 结构
 
 ```
-App.tsx                  # 入口：mount(App)，对应设计稿 apps/design/src/App.tsx
+App.tsx                  # 入口：mount(App)，1:1 移植自原设计稿（git 历史 apps/design）
 DialogsSettings.tsx      # 设置窗口的入口（P0.15：原生 NSWindow 的内容）
 DialogsNewBot.tsx        # 新建 bot 窗口的入口（同上）
 src/
@@ -46,9 +46,9 @@ src/
 
 ## 与设计稿的关系
 
-**1:1 移植**自 `apps/design`（React 原型）。逐文件状态与每一处刻意差异见
-[`COMPAT.md`](COMPAT.md)——包括所有「需要人工视觉确认」的项（自定义 keyframe、
-hover 态、波形动画等）。
+**1:1 移植**自 React 原型（原 `apps/design`，2026-10-23 移除，原文在 git
+历史）。逐文件状态与每一处刻意差异见 [`COMPAT.md`](COMPAT.md)——包括所有
+「需要人工视觉确认」的项（自定义 keyframe、hover 态、波形动画等）。
 
 **界面已人工视觉过关（2026-10-22）**；C-1–C-24 是已知且接受的视觉差异，
 C-25–C-27 是设计稿之外的交付增量（真实任务段、模型导入卡、mock 移除），
@@ -73,7 +73,7 @@ C-28 是 NSH 语义差异（响应式写法），C-29/C-32 是平台控件分流
    渲染处换用 `GrabbableCard`（props 原样透传；该组件自己的 `ref` /
    `onLayout` 被 grab 接管）。
 2. 应用根挂一次 `<GrabOverlay />`（`App.tsx` 已挂）。
-3. `nsh run` / 设计沙箱里：**⌘G** 进入选取 → 点元素（蓝色高亮，点到的
+3. `nsh run` 等开发宿主里：**⌘G** 进入选取 → 点元素（蓝色高亮，点到的
    是最深的可抓层）→ **⌘C** 复制 → **Esc** 退出。
 
 剪贴板能力要求 `nsh.json` 的 `"capabilities": { "clipboard": true }`

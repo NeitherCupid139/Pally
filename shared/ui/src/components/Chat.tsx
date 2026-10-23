@@ -1,4 +1,4 @@
-// Chat —— 与 apps/design/src/components/Chat.tsx 一一对应。
+// Chat —— 与原设计稿（git 历史 apps/design）的 Chat.tsx 一一对应。
 //
 // 差异（记入 COMPAT.md）：
 // - `<textarea>` → `<Input multiline>`（NSH 的原生输入，自动换行与键盘行为由系统给）。

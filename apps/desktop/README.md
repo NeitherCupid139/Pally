@@ -76,7 +76,7 @@ cargo run                # 直接跑（窗口）
 ```
 
 前置：`nsh` CLI 在 PATH 上（`brew install nsh`，版本锁 0.1.1，
-见 `docs/SPEC-TECH-STACK.md` §8）。macOS 14+（液态玻璃顶栏按钮需 macOS 26+，
+见 `docs/SPEC-TECH-STACK.md` §7）。macOS 14+（液态玻璃顶栏按钮需 macOS 26+，
 更低版本自动退回 TSX 按钮）。
 
 改 `shared/ui` 的 TSX 后必须重新 `cargo build`：模块是 `include_str!` 进

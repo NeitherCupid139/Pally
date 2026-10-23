@@ -1,4 +1,4 @@
-// Settings —— 与 apps/design/src/components/Settings.tsx 一一对应。
+// Settings —— 与原设计稿（git 历史 apps/design）的 Settings.tsx 一一对应。
 //
 // 差异（记入 COMPAT.md）：
 // - SettingsDialog 的 `hidden md:flex` / SettingsPage 的 `md:hidden`：由 App 按

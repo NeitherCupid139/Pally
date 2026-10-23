@@ -1,4 +1,4 @@
-// Messages —— 与 apps/design/src/components/Messages.tsx 一一对应。
+// Messages —— 与原设计稿（git 历史 apps/design）的 Messages.tsx 一一对应。
 //
 // 已 1:1 移植的消息类型：
 //   user · system · bot · computer · progress · approval · permission · report

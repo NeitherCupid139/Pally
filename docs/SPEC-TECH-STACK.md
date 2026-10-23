@@ -26,7 +26,9 @@
 | Web 壳 | `apps/web` | TS + HTML | NSH web runtime（wasm） | 静态站 |
 | 共享 UI | `shared/ui` | TSX + Tailwind v4 | `nsh`、`nsh/*` | `bundle.nshc` |
 | 中转服务 | `apps/server` | TypeScript | Hono + Workers + Durable Objects | Worker + D1/R2/KV |
-| 设计原型 | `apps/design` | TS + React 19 | Vite 8 + Tailwind v4 | 本地预览（**非交付**） |
+
+> 设计原型 `apps/design`（React 19 + Vite）已完成使命、2026-10-23 移除；
+> 交付 UI 只有 `shared/ui` 的 NSH TSX（溯源走 git 历史）。
 
 ---
 
@@ -231,29 +233,14 @@ Platform.select({ ios: "a", android: "b", desktop: "c" })
 
 ---
 
-## 7. 设计原型（`apps/design`）
-
-| 项 | 选型 |
-| --- | --- |
-| 语言 | TypeScript + React 19 |
-| 构建 | Vite 8 + `@vitejs/plugin-react` |
-| 样式 | Tailwind CSS v4（`@tailwindcss/vite`） |
-| 格式化 | oxfmt |
-| 产物 | 仅本地预览 |
-
-**它不是 NSH**：React 组件树与 NSH 元素树不通用。只用于快速验证布局、信息层级与交互流程，
-交付前重写为 NSH 元素（映射：`div/flex → View`、`span/p → Text`、`ul → List`、路由 → `NavStack`）。
-
----
-
-## 8. 工具链与版本锁定
+## 7. 工具链与版本锁定
 
 | 工具 | 用途 | 锁定方式 |
 | --- | --- | --- |
 | `nsh` CLI | 构建/运行/打包/签名 TSX 与 Rust app；`libexec/embed/ios/` 自带 `NativeShell*.xcframework`（iOS 壳的 SDK 来源） | 锁 `nsh` 版本（当前 `0.1.1`）；`NSH_VERSION` 固定在 `apps/mobile/scripts/sync.sh` |
 | Rust toolchain | CLI 与桌面壳 | `rust-toolchain.toml`（`stable` + `rustfmt` + `clippy`） |
 | Cargo 依赖 | `rpi-*`、`tokio`、`axum` 等 | `Cargo.lock` 提交入库 |
-| Node / 包管理 | `shared/ui`、`apps/server`、`apps/design` | pnpm + lockfile |
+| Node / 包管理 | `shared/ui`、`apps/server` | pnpm + lockfile |
 | `xcodegen` | iOS 壳的 Xcode 工程生成 | `apps/mobile/project.yml` 入库；`.xcodeproj` 生成不入库 |
 | Xcode | iOS 构建 | 记录 Xcode 大版本，CI 一致 |
 | Android SDK / JDK | Android 构建 | `compileSdk 35`、固定 JDK 大版本 |
@@ -264,7 +251,7 @@ Platform.select({ ios: "a", android: "b", desktop: "c" })
 
 ---
 
-## 9. 版本记录
+## 8. 版本记录
 
 | 版本 | 日期 | 变更 | 作者 |
 | --- | --- | --- | --- |

@@ -1,4 +1,4 @@
-// 与 apps/design 的 src/lib.ts 一一对应；React 专有部分换成 NSH 的等价物。
+// 与原设计稿（git 历史 apps/design）的 src/lib.ts 一一对应；React 专有部分换成 NSH 的等价物。
 //
 // 差异（已记入 COMPAT.md）：
 // - `useIsDesktop`（React 的 useSyncExternalStore + matchMedia）

@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-ROADMAP |
-| 文档版本 | v0.21.0-draft |
+| 文档版本 | v0.22.0-draft |
 | 状态 | 草案（评审中，日期为目标不是承诺） |
 | 首次成文 | 2026-10-22 |
 | 最近更新 | 2026-10-23 |
@@ -220,3 +220,4 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | v0.19.0-draft | 2026-10-23 | 性能分析与优化（测量数据见提交说明）：store 的 list_tasks/list_approvals N+1 改单条 SQL（200 行 1.12ms→0.39ms，且不再逐行抢锁）；桥轮询发现文件按 mtime 缓存、CLI 缺席时 2s→10s 退避。静止 CPU 本就 0%，无热点路径 | — |
 | v0.20.0-draft | 2026-10-23 | 按人工反馈（白 tint 自拼玻璃观感差）：顶栏按钮材质改回系统液态玻璃——`NSButton` + `NSBezelStyleGlass` + 锁浅色外观（Apple《Adopting Liquid Glass》给按钮的官方路线），圆角几何交由系统 bezel；v0.18.0 的黑玻璃顾虑由锁浅色外观解决，见 `shared/ui/COMPAT.md` C-29 | — |
 | v0.21.0-draft | 2026-10-23 | 按人工指示：桌面弹窗原生化（新增 P0.15）——设置 / 新建 bot 改为原生 `NSWindow` + 独立引擎实例（`apps/desktop/src/dialogs.rs` + `DialogsSettings/DialogsNewBot` 双入口 bundle），主窗 ↔ 弹窗经组件桥同步状态；删除休眠的 `ComputerModal`（C-17），见 `shared/ui/COMPAT.md` C-12 | — |
+| v0.22.0-draft | 2026-10-23 | 按人工指示移除 `apps/design` React 设计原型（使命完成：界面已全部移植并人工视觉过关；原文在 git 历史）；文档同步（ARCHITECTURE 铁律 4 / SPEC §7 删除章节顺移 / ADR-0003 v0.2.1 / COMPAT 头注明对照上游已入 git）；自研 grab 工具（⌘G 选中元素复制源码位置，dev-only） | — |

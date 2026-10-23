@@ -43,7 +43,7 @@ xcodebuild -project Pally.xcodeproj -scheme Pally \
   -destination 'platform=iOS Simulator,name=iPhone 17' build
 ```
 
-前置：`brew install nsh xcodegen`（nsh 版本锁 0.1.1，见 `docs/SPEC-TECH-STACK.md` §8）；
+前置：`brew install nsh xcodegen`（nsh 版本锁 0.1.1，见 `docs/SPEC-TECH-STACK.md` §7）；
 Xcode + iOS Simulator runtime。框架最低 iOS 15.0。
 
 ## 已知取舍

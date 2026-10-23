@@ -1,4 +1,4 @@
-// ui.tsx —— 与 apps/design/src/components/ui.tsx 一一对应。
+// ui.tsx —— 与原设计稿（git 历史 apps/design）的 ui.tsx 一一对应。
 //
 // 差异（已记入 COMPAT.md）：
 // - `<span>`/`<div>` → `View`/`Text`；`hover:` 类 → `active:opacity-*`（NSH 无 hover 伪类）。

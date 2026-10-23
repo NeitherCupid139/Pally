@@ -7,8 +7,8 @@
 //   模块 → 宿主：`ref.command("createTask" | "decideApproval", args)`。
 //
 // 审批的**决定**永远由宿主原生界面完成（P0.11：模块只转发「我要审批」
-// 这个意图）；这里没有任何一处业务判定。设计沙箱（apps/design）或未注册
-// 组件的宿主里，桥是空视图、命令是 no-op，mock 演示不受影响。
+// 这个意图）；这里没有任何一处业务判定。未注册组件的宿主（含无宿主的
+// 预览环境）里，桥是空视图、命令是 no-op，不影响渲染。
 
 import { signal } from "nsh"
 import { nativeComponent } from "nsh/native"
@@ -135,7 +135,7 @@ export function PallyBridgeView() {
   })
 }
 
-/** 发一条命令给宿主（未连宿主时 no-op，设计沙箱里全部安全空转）。 */
+/** 发一条命令给宿主（未连宿主时 no-op，无宿主环境里全部安全空转）。 */
 export function bridgeCommand(
   name: "createTask" | "decideApproval" | "modelImportScan" | "modelImportApply",
   args?: unknown,

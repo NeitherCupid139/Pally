@@ -86,7 +86,6 @@ flowchart TB
 | `apps/web` | NSH 宿主壳 | ☆ | 同上（HTML 后端） |
 | `shared/ui` | NSH TSX 模块 | ☆ | 页面与交互，被上面三个宿主共享 |
 | `apps/server` | **中转** | ☆ | 控制面 + Relay，转发加密帧，不做业务决策、不存正文 |
-| `apps/design` | React 原型沙箱 | — | 只验证布局，非交付物 |
 
 ```
 Pally/
@@ -96,7 +95,6 @@ Pally/
 │   ├── mobile/     # NSH 宿主壳（iOS / Android）                          [P0.10 iOS 最小壳]
 │   ├── web/        # NSH 宿主壳（HTML）                                   [待建]
 │   ├── server/     # 仅中转：控制面 + Relay                               [P0.12 契约同形骨架]
-│   └── design/     # React 原型沙箱（非 NSH，非交付）
 ├── shared/
 │   └── ui/         # NSH TSX 模块（nsh + nsh/*；禁 react/react-dom）    [P0.9 已移植，视觉已人工过关]
 └── docs/
@@ -148,7 +146,7 @@ apps/cli/
 1. **业务逻辑只允许写在 `apps/cli`**。UI 层出现「判断该不该执行」「算风险等级」「改任务状态」即为越界。
 2. **`apps/server` 不做业务决策**。它只做身份、设备、票据、加密帧转发与限额。
 3. **`shared/ui` 不含平台 API**。通知/推送/后台/生物识别一律走宿主 Adapter。
-4. **`apps/design` 不进生产**。React 技术栈与 NSH 不兼容，交付前重写为 NSH 元素（`View`/`Text`/`List`/`NavStack`）。
+4. **React 技术栈不进生产**（原 `apps/design` React 原型已完成使命、2026-10-23 移除，溯源走 git 历史）；交付 UI 只有 NSH 元素（`View`/`Text`/`List`/`NavStack`）。
 
 ---
 

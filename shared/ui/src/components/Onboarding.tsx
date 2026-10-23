@@ -1,4 +1,4 @@
-// Onboarding —— 与 apps/design/src/components/Onboarding.tsx 一一对应。
+// Onboarding —— 与原设计稿（git 历史 apps/design）的 Onboarding.tsx 一一对应。
 //
 // 差异（记入 COMPAT.md）：
 // - `anim-float`（漂浮）、`anim-fade` / `anim-msg` / `anim-pop`（入场）：自定义

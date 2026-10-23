@@ -1,4 +1,4 @@
-// NewBotDialog —— 与 apps/design/src/components/NewBotDialog.tsx 一一对应。
+// NewBotDialog —— 与原设计稿（git 历史 apps/design）的 NewBotDialog.tsx 一一对应。
 //
 // 差异（记入 COMPAT.md）：
 // - `fixed inset-0` 的遮罩与表单 → App 根容器内的绝对定位层（NSH 无 fixed）。
