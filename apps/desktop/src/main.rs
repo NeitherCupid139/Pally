@@ -7,6 +7,7 @@
 //! 不经 TSX 沙箱。任务状态机、策略、审批判定都在 `apps/cli`（`pally`）。
 
 mod bridge;
+mod dialogs;
 mod glass;
 mod ipc;
 mod panels;
@@ -147,6 +148,9 @@ fn load_module(mtm: MainThreadMarker) -> std::rc::Rc<AppView> {
     // P0.14：顶栏按钮用宿主原生液态玻璃（macOS 26+），老系统上模块
     // 收不到 `ready`，继续用 TSX 的 GlassButton。
     glass::register(&view);
+    // P0.15：设置 / 新建 bot 是原生窗口（dialogs.rs）。主窗侧组件承载
+    // 开窗命令与状态快照外发；dialog 窗的 AppView 在 open 时创建并注册。
+    dialogs::register_host_view(&view);
     view.load(App::Js(bundle));
     view
 }

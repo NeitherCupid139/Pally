@@ -15,19 +15,17 @@ import { PallyBridgeView, bridgeCommand } from "./src/bridge"
 import Chat from "./src/components/Chat"
 import Home from "./src/components/Home"
 import type { Actions } from "./src/components/Messages"
-import NewBotDialog from "./src/components/NewBotDialog"
 import Onboarding, {
   CHOICES,
   type OnboardingResult,
 } from "./src/components/Onboarding"
 import {
-  SettingsDialog,
   SettingsPage,
   type SettingsProps,
 } from "./src/components/Settings"
 import Sidebar from "./src/components/Sidebar"
 import TasksPage, { deriveTasks, TabBar, type Tab } from "./src/components/Tasks"
-import type { AppId, Bot, Message, Prefs } from "./src/data"
+import type { AppId, Bot, Look, Message, Prefs } from "./src/data"
 import {
   DEFAULT_PREFS,
   INITIAL_CONNECTIONS,
@@ -35,6 +33,7 @@ import {
 } from "./src/data"
 import { clock, uid, useIsDesktop } from "./src/lib"
 import { GlassCapabilityView } from "./src/nativeui"
+import { DialogHostView, openDialog } from "./src/dialoghost"
 import { CANVAS_BG } from "./src/theme"
 
 /** 设计稿里用 localStorage 记住引导是否完成；NSH 侧见 `src/store.ts` 的说明。 */
@@ -64,16 +63,14 @@ const clearOnboarded = () => {
 
 export function App(): JSX.Element {
   const onboarded = signal(readOnboarded())
-  // 无 mock：Bot 列表从空开始，由用户创建（NewBotDialog / Onboarding）。
+  // 无 mock：Bot 列表从空开始，由用户创建（原生「新建 bot」窗口 / Onboarding）。
   // 会话与任务的真实状态经宿主桥（PallyBridgeView）来自 `pally` CLI。
   const bots = signal<Bot[]>([])
   const activeId = signal("")
   const mobileView = signal<"list" | "chat">("list")
   const deskHome = signal(true)
   const typing = signal<Record<string, boolean>>({})
-  const creating = signal(false)
   const tab = signal<Tab>("home")
-  const settingsOpen = signal(false)
   const prefs = signal<Prefs>(DEFAULT_PREFS)
   const connections = signal(INITIAL_CONNECTIONS)
 
@@ -176,7 +173,6 @@ export function App(): JSX.Element {
     activeId.set(id)
     mobileView.set("chat")
     deskHome.set(false)
-    creating.set(false)
   }
 
   const togglePin = (id: string) =>
@@ -201,8 +197,28 @@ export function App(): JSX.Element {
 
   const replayOnboarding = () => {
     clearOnboarded()
-    settingsOpen.set(false)
     onboarded.set(false)
+  }
+
+  /** 原生设置窗 / 新建 bot 窗的补丁：合并进本模块的 signal（P0.15）。
+   *  补丁形状由 shared/ui/Dialogs.tsx 约定；宿主只转发（dialogs.rs 零判定）。 */
+  const applyDialogPatch = (patch: Record<string, unknown>) => {
+    if (patch.prefs) {
+      prefs.update((p) => ({ ...p, ...(patch.prefs as Partial<Prefs>) }))
+    }
+    if (patch.connections) {
+      connections.update((c) => ({ ...c, ...(patch.connections as Record<AppId, boolean>) }))
+    }
+    if (patch.togglePin && typeof patch.togglePin === "string") {
+      togglePin(patch.togglePin as string)
+    }
+    if (patch.replayOnboarding === true) {
+      replayOnboarding()
+    }
+    if (patch.bot) {
+      const d = patch.bot as Look & { name: string; desc: string }
+      void create(d)
+    }
   }
 
   /** Onboarding 完成：记住连接过的 app，回到 Home，必要时创建首个 Bot。 */
@@ -238,6 +254,13 @@ export function App(): JSX.Element {
     onReplayOnboarding: replayOnboarding,
   }
 
+  /** 原生弹窗窗口（设置 / 新建 bot）的状态快照（P0.15）。 */
+  const dialogState = () => ({
+    bots: bots(),
+    prefs: prefs(),
+    connections: connections(),
+  })
+
   // NSH 组件体只运行一次（Solid 式）：条件与派生值必须写成 accessor /
   // `<If>`，否则挂载后再改信号不会重渲染（见 COMPAT C-28）。
   const bot = () => activeBot()
@@ -248,9 +271,12 @@ export function App(): JSX.Element {
           - PallyBridge：快照轮询 + 模型导入扫描都依赖它挂载；首启时界面
             直接进 Onboarding，挂在分支内部的话引导页的「一键导入模型」
             卡永远收不到数据（C-30）。
-          - GlassCapability：Onboarding 的返回键也要走平台分流（C-29）。 */}
+          - GlassCapability：Onboarding 的返回键也要走平台分流（C-29）。
+          - DialogHost：设置 / 新建 bot 是原生窗口（P0.15）；Onboarding 里
+            建首个 bot 仍走本模块的 create，不经窗口。 */}
       <PallyBridgeView />
       <GlassCapabilityView />
+      <DialogHostView state={dialogState()} onPatch={applyDialogPatch} />
       <If when={onboarded()} else={<Onboarding onFinish={finishOnboarding} />}>
         <View
           style={{
@@ -277,8 +303,8 @@ export function App(): JSX.Element {
           home={deskHome()}
           onHome={() => deskHome.set(true)}
           onSelect={select}
-          onNew={() => creating.set(true)}
-          onSettings={() => settingsOpen.set(true)}
+          onNew={() => openDialog("new-bot")}
+          onSettings={() => openDialog("settings")}
           onTogglePin={togglePin}
           onToggleUnread={toggleUnread}
           onDelete={remove}
@@ -291,7 +317,7 @@ export function App(): JSX.Element {
             connections={connections()}
             onConnect={(app) => connections.update((c) => ({ ...c, [app]: true }))}
             onOpen={select}
-            onNew={() => creating.set(true)}
+            onNew={() => openDialog("new-bot")}
             visible={(onList() && tab() === "home") || (deskHome() && wide())}
           />
         </If>
@@ -321,12 +347,6 @@ export function App(): JSX.Element {
 
       <If when={onList()}>
         <TabBar tab={tab()} onChange={tab.set} unread={unreadCount()} needs={needsCount()} />
-      </If>
-      <If when={settingsOpen() && desktop}>
-        <SettingsDialog {...settingsProps} onClose={() => settingsOpen.set(false)} />
-      </If>
-      <If when={creating()}>
-        <NewBotDialog onClose={() => creating.set(false)} onCreate={(b) => void create(b)} />
       </If>
       </View>
       </If>

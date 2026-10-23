@@ -44,12 +44,12 @@
 | C-9 | `desktop` 断点 | `md:` = `(min-width: 48rem)` | `Platform.isDesktop && windowSize().width >= 768` | 平板横屏可能与设计稿不同 |
 | C-10 | `Sidebar` 更多菜单 | 右键（`onContextMenu`）或 450ms 长按，菜单 `fixed` 定位到指针处 | `onLongPress`（触屏与桌面都可用；NSH 无右键 API），菜单**锚定在该行内部** | 菜单位置不同，功能一致 |
 | C-11 | `Sidebar` 行内的 More 按钮 | `md:group-hover:opacity-100`（悬停才出现） | 桌面端常显 | 桌面端多一个常驻按钮 |
-| C-12 | `NewBotDialog` / `SettingsDialog` | Escape 关闭走 `window` keydown；底部安全区 `env(safe-area-inset-bottom)` | Escape 走 `nsh/keymap`（移动端无键盘自然不触发）；安全区用固定 padding，真实安全区归宿主壳 | 行为一致；移动端底部留白可能与真机不同 |
+| C-12 | `NewBotDialog` / `SettingsDialog` | Escape 关闭走 `window` keydown；底部安全区 `env(safe-area-inset-bottom)` | Escape 走 `nsh/keymap`（移动端无键盘自然不触发）；安全区用固定 padding，真实安全区归宿主壳。**桌面端弹窗窗口整体原生化（2026-10-23 人工指示，P0.15）**：设置 / 新建 bot 不再是主窗内的遮罩卡片，而是宿主原生 `NSWindow` + 独立引擎实例（`apps/desktop/src/dialogs.rs`，内容 = `DialogsSettings.tsx` / `DialogsNewBot.tsx` 编译的 bundle）；关闭 = 系统关闭按钮 / Escape（keymap）/ 卡片 ✕（关窗命令）；主窗与 dialog 窗经 `src/dialoghost.tsx` ↔ `src/dialui.tsx` 两个宿主桥同步状态（快照外发 / 补丁回写，宿主零业务判定）。遮罩与居中定位、`zIndex`、阴影都由窗口系统接管，设计稿的弹窗卡片样式不再出现在桌面 | 桌面是独立原生窗口（系统标题栏、可拖动、与主窗独立聚焦）；遮罩半透明层不复存在；移动端仍是主窗内的底部弹层（原样） |
 | C-13 | `Onboarding` 视觉层 | `anim-float`（漂浮）/ `anim-msg` / `anim-pop` / `anim-fade` 入场动画；`Fit` 用 ResizeObserver | 自定义 keyframe 未复刻（同 C-1），构图静态；`Fit` 用 `onLayout` + signal | 首屏少了漂浮/入场手感 |
 | C-14 | `Home` 网格 | `md:`/`xl:` 断点 + 容器查询（`@xl/@2xl/@3xl/@4xl:grid-cols-*`）；HTML5 拖拽排序；`anim-jiggle` 编辑抖动 | 断点 768/1280pt（`windowSize()`）；容器查询按窗口宽度近似；**拖拽移除，仅剩箭头排序**；编辑态静态 + 遮罩 | 宽窗口下分栏可能与设计稿不同；排序只能用箭头 |
 | C-15 | `Home` 布局持久化 | `localStorage` 跨启动保留 | `src/store.ts` 内存（同 C-6，归宿主 Adapter） | 重开应用恢复默认布局 |
 | C-16 | `Settings` 分组分隔线 | `divide-y`（首行自动无线） | `Row` 的 `divider` 属性显式声明 | 视觉一致，实现不同 |
-| C-17 | `ComputerModal` 鼠标光标 | 控制态隐藏系统光标 + `onPointerMove` 自绘「You」光标 | NSH 无指针移动 API：保留系统光标，自绘光标省略 | 桌面控制态看到的是系统光标 |
+| C-17 | `ComputerModal` 鼠标光标 | 控制态隐藏系统光标 + `onPointerMove` 自绘「You」光标 | NSH 无指针移动 API：保留系统光标，自绘光标省略。**组件已删除（2026-10-23）**：mock 移除后 `openComputer` 无入口（C-26 的休眠代码），P0.15 顺手清掉；设计稿原样保留，待桌面「电脑画面」有真实入口时按 C-25 模式重做 | （组件不存在了） |
 | C-18 | `ComputerScreen` 壁纸 | SVG `feTurbulence` 颗粒 + `feGaussianBlur` 山体软化；渐变为 objectBoundingBox 坐标 | Canvas 复刻：颗粒与模糊省略；渐变按路径包围盒换算为用户空间（色标一致） | 天空无噪点，山体边缘更锐 |
 | C-19 | `GenUI` 地图 | SVG `<text>`（letter-spacing）、`animateMotion` 行驶小车、`anim-dash` 流动虚线、酒店横条聚焦自动滚动 | Canvas 逐路径复刻（字距省略）；小车与虚线流动省略（静态路线）；聚焦只高亮不滚动（`ref` 无偏移查询） | 地图静态；选钉子不带动横条 |
 | C-20 | `GenUI` Directions 按钮 | `<a target="_blank">` 打开 Google 地图 | NSH 无外链 API：静态按钮，宿主壳接入后替换为系统打开 | 点击无跳转 |
@@ -82,14 +82,16 @@
 | `components/Tasks.tsx` | `src/components/Tasks.tsx` | ✅ `deriveTasks` + 三段分组 + `TabBar` |
 | `components/Sidebar.tsx` | `src/components/Sidebar.tsx` | ✅ 顶行（Home/New，假红绿灯已删）/ 搜索 / 置顶网格 / 列表行 / 更多菜单 / 用户行（差异见 C-10/C-11/C-23） |
 | `components/Home.tsx` | `src/components/Home.tsx` | ✅ 9 个 widget + 编辑模式（增删 / 调序 / 调尺寸）（差异见 C-14/C-15） |
-| `components/Settings.tsx` | `src/components/Settings.tsx` | ✅ 六个分区；`SettingsPage`（移动）/ `SettingsDialog`（桌面）双形态（差异见 C-12/C-16） |
+| `components/Settings.tsx` | `src/components/Settings.tsx` | ✅ 六个分区；`SettingsPage`（移动）/ `SettingsDialog`（桌面弹窗窗口的内容，P0.15）（差异见 C-12/C-16） |
 | `components/Onboarding.tsx` | `src/components/Onboarding.tsx` | ✅ 四步引导 + 四种 Visual 构图 + 导入模型独立第 5 步（差异见 C-13/C-27） |
-| `components/NewBotDialog.tsx` | `src/components/NewBotDialog.tsx` | ✅ 颜色 / 形状 / 模板 / 表单（差异见 C-12） |
-| `components/ComputerModal.tsx` | `src/components/ComputerModal.tsx` | ✅ watch / control 双模式 + 登录表单交接（差异见 C-12/C-17） |
+| `components/NewBotDialog.tsx` | `src/components/NewBotDialog.tsx` | ✅ 颜色 / 形状 / 模板 / 表单；桌面端由原生窗口承载（P0.15，C-12）（差异见 C-12） |
+| `components/ComputerModal.tsx` | —（已删除，2026-10-23，见 C-17） | — |
 | `components/ComputerScreen.tsx` | `src/components/ComputerScreen.tsx` | ✅ Wallpaper / Scaled / BotCursor / Login / Accounts（差异见 C-18） |
 | `components/GenUI.tsx`（hotels / ride / pr / deploy） | `src/components/GenUI.tsx` | ✅ 四卡全移植，由 `Messages.tsx` 分发（差异见 C-19/C-20/C-21） |
-| `App.tsx` | `App.tsx` | ✅ 状态、动作与全部界面接线（Onboarding ↔ 主界面、Home、Settings 双形态、NewBotDialog、ComputerModal） |
+| `App.tsx` | `App.tsx` | ✅ 状态、动作与全部界面接线（Onboarding ↔ 主界面、Home、Settings 双形态；桌面弹窗经 `src/dialoghost.tsx` 开原生窗口，P0.15） |
 | （设计稿无） | `src/bridge.tsx` | ✅ 交付增量：宿主桥客户端（`snapshot` 订阅 + 4 个命令，见 `ARCHITECTURE.md` §2.4.1） |
+| （设计稿无） | `src/dialoghost.tsx` | ✅ 交付增量（P0.15）：主窗侧弹窗宿主桥——开窗命令 / 状态快照外发 / 补丁接收 |
+| （设计稿无） | `DialogsSettings.tsx` / `DialogsNewBot.tsx` | ✅ 交付增量（P0.15）：弹窗窗口的模块入口（原生 NSWindow 的内容），数据经 `src/dialui.tsx` 同步 |
 
 设计稿 14 个组件 + `App.tsx` 全部有对应交付；`Placeholders.tsx` 已删除。
 交付源码 10122 行（不含 `.nsh` 生成类型）。

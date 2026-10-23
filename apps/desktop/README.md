@@ -7,8 +7,9 @@ ROADMAP **P0.10 + P0.11**（macOS 半边）。Rust + AppKit：主窗口嵌入
 ## 它做什么
 
 1. **构建期**（`build.rs`）：调 `nsh build --release` 把 `shared/ui` 编译成
-   bundle，`include_str!` 进二进制 —— **首方模块随包内置，不走签名下载**
-   （P0 只跑首方随包模块，ROADMAP §1.3）。
+   **三份 bundle**（主包 `App.tsx` + 弹窗入口 `DialogsSettings.tsx` /
+   `DialogsNewBot.tsx`），`include_str!` 进二进制 —— **首方模块随包内置，
+   不走签名下载**（P0 只跑首方随包模块，ROADMAP §1.3）。
 2. **主窗口**（`src/main.rs`）：NSH 模块的展示面（会话 / 任务 / 设置等
    低风险界面）。菜单栏由本壳自持（应用 / 高风险 / Edit / Window）。
 3. **能力授予**：最小集（`src/main.rs` 的 `GRANTED`）——只放行
@@ -52,6 +53,15 @@ ROADMAP **P0.10 + P0.11**（macOS 半边）。Rust + AppKit：主窗口嵌入
    nsh 的重排全部变 no-op。没有它，双击缩放的动画边界上 AppKit 会按裸
    标题栏（32pt/中心 16pt）重排红绿灯、nsh 的 frame 观察者再拉回，两边
    拉扯 = 红绿灯抖动（人工报告）。工具栏无 item，窗口外观与没有它时一致。
+10. **原生弹窗窗口**（P0.15，`src/dialogs.rs`）：设置 / 新建 bot 是平台
+    `NSWindow`（带系统标题栏、原生关闭、Escape），不是主窗内的遮罩卡片。
+    弹窗种类落在**编译期入口**（引擎环境没有参数口子）：每种弹窗一个
+    bundle（`DialogsSettings.tsx` / `DialogsNewBot.tsx`）、一个 `AppView`
+    实例，按需建窗、复用至关闭。弹窗与主窗是两个引擎实例，数据经
+    `PallyDialogHost`（主窗，`state` prop 外发快照 + `apply` 事件收补丁
+    + `open` 命令开窗）↔ `PallyDialog`（弹窗窗，收 `state` 推送、回
+    `apply` / `close` 命令）两个组件中转——壳只当信使，合并逻辑在主窗
+    模块（`shared/ui/src/dialoghost.tsx` 的 `onPatch`）。
 
 风险等级、参数哈希、任务状态全部由 `pally` CLI 决定；壳只展示事实、
 收集决定。CLI 未运行时菜单项会弹「先启动 `pally serve`」。

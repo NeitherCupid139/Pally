@@ -16,12 +16,16 @@ nsh package --target web # 产物
 
 ```
 App.tsx                  # 入口：mount(App)，对应设计稿 apps/design/src/App.tsx
+DialogsSettings.tsx      # 设置窗口的入口（P0.15：原生 NSWindow 的内容）
+DialogsNewBot.tsx        # 新建 bot 窗口的入口（同上）
 src/
   theme.ts               # 设计稿 index.css 的等价物（含 .glass 的内联复刻）
   lib.ts                 # cn / sleep / clock / uid / useIsDesktop
   store.ts               # 本地状态（跨启动持久化归宿主 Adapter）
   data.ts                # 中性静态素材（不含 mock 演示数据，见 COMPAT C-26）
   bridge.tsx             # 宿主桥客户端：snapshot 订阅 + createTask/decideApproval/modelImport*
+  dialoghost.tsx         # 主窗侧弹窗宿主桥（P0.15）：开窗命令 / 快照外发 / 补丁接收
+  dialui.tsx             # 弹窗窗口侧宿主桥（P0.15）：快照接收 / apply 补丁回写 / close
   nativeui.tsx           # 顶栏按钮的平台分流（BarButton）+ 原生玻璃按钮能力探针
   components/
     Icon.tsx             # 26 个图标：Canvas + Path2D，几何数据照抄设计稿
@@ -33,11 +37,10 @@ src/
     Sidebar.tsx          # Bot 列表：搜索 / 置顶网格 / 更多菜单
     Tasks.tsx            # 任务页 + deriveTasks + TabBar
     Home.tsx             # 主页：9 个 widget + 编辑模式
-    Settings.tsx         # 设置：移动端 Page / 桌面端 Dialog 双形态
+    Settings.tsx         # 设置：移动端 Page / 桌面端原生窗口内容（SettingsDialog）
     Onboarding.tsx       # 四步引导（含第 2 步「一键导入模型」卡）
-    NewBotDialog.tsx     # 新建 Bot 弹层
+    NewBotDialog.tsx     # 新建 Bot 表单（桌面端由原生窗口承载，P0.15）
     ComputerScreen.tsx   # Bot 的电脑画面（Wallpaper / Login / Accounts）
-    ComputerModal.tsx    # 电脑 watch / control 弹层
 ```
 
 ## 与设计稿的关系

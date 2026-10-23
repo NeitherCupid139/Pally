@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-ROADMAP |
-| 文档版本 | v0.20.0-draft |
+| 文档版本 | v0.21.0-draft |
 | 状态 | 草案（评审中，日期为目标不是承诺） |
 | 首次成文 | 2026-10-22 |
 | 最近更新 | 2026-10-23 |
@@ -74,6 +74,8 @@
 | --- | --- | --- | --- | --- |
 | P0.12 | 最小控制面：设备注册 + 连接票据（仅用于把壳接回 CLI） | v0.3.0 | 待验收 | Relay 不可用时 CLI 本地仍可跑。当前：CLI 本地承载——`devices` 表 + `pally device register/list/revoke` + 短期 HMAC 票据（约 15 分钟，撤销即时生效）+ 无鉴权换票端点 `POST /v1/auth/ticket` + IPC 鉴权扩展（owner token 或有效票据）；iOS「连接」页填凭据自动换票；`apps/server` 只放契约同形骨架（501），本地路径不经过它。终端冒烟 9 项全过，实跑验收留给人工 |
 | P0.13 | 模型配置一键导入：Onboarding 独立步骤导入本机 pi / OpenCode / Codex 配置的模型 | v0.4.0 | 待验收 | `pally model scan/use` 终端可验证；导入后任务免重启换模型。当前：scan 三家配置（结果不含密钥）+ apply 密钥直写 Keychain + config.toml 持久化 + 运行时覆盖；网关支持自定义 base_url（anthropic / openai-compatible 两种 wire）；Onboarding 第 3 步导入卡经宿主桥（`modelImportScan`/`modelImportApply` 命令 + `modelImports`/`modelImportDone` 事件；2026-10-22 人工指示由第 2 步拆出为独立页）。真机扫描通过（本机 5 条候选），端到端 apply 留人工（首次会弹 Keychain 授权） |
+| P0.14 | 顶栏平台控件分流：原生玻璃按钮（macOS 26+）/ 原生开关（`NSSwitch`） | v0.4.0 | 待验收 | 顶栏按钮与设置开关是**平台控件**（`apps/desktop/src/glass.rs` 的 `PallyGlassButton` + `PallyNativeSwitch`，模块经能力探针分流，`shared/ui/COMPAT.md` C-29/C-32）。2026-10-23 定案系统液态玻璃（`NSBezelStyleGlass` + 锁浅色外观），视觉验收留人工 |
+| P0.15 | 桌面弹窗原生化：设置 / 新建 bot 是原生窗口（人工指示 2026-10-23） | v0.4.0 | 待验收 | 弹窗是平台 `NSWindow` + 独立引擎实例（`apps/desktop/src/dialogs.rs`），内容 = `DialogsSettings.tsx` / `DialogsNewBot.tsx` bundle（`build.rs` 编三份包）；主窗 ↔ 弹窗经 `PallyDialogHost` / `PallyDialog` 组件桥同步（快照外发 / 补丁回写，壳零业务判定）；休眠的 `ComputerModal` 已删除（C-17/C-26）。`cargo build` + 三入口 `nsh check` 过，窗口实跑留人工 |
 
 ### 1.2 退出标准（Exit Criteria）
 
@@ -217,3 +219,4 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | v0.18.0-draft | 2026-10-22 | 按人工指示：顶栏玻璃按钮材质改为白色不透明——`NSGlassEffectView` + `tintColor` 白 tint + 锁浅色外观（原 `NSBezelStyleGlass` 深色外观下是黑玻璃且总带透明），见 `shared/ui/COMPAT.md` C-29 | — |
 | v0.19.0-draft | 2026-10-23 | 性能分析与优化（测量数据见提交说明）：store 的 list_tasks/list_approvals N+1 改单条 SQL（200 行 1.12ms→0.39ms，且不再逐行抢锁）；桥轮询发现文件按 mtime 缓存、CLI 缺席时 2s→10s 退避。静止 CPU 本就 0%，无热点路径 | — |
 | v0.20.0-draft | 2026-10-23 | 按人工反馈（白 tint 自拼玻璃观感差）：顶栏按钮材质改回系统液态玻璃——`NSButton` + `NSBezelStyleGlass` + 锁浅色外观（Apple《Adopting Liquid Glass》给按钮的官方路线），圆角几何交由系统 bezel；v0.18.0 的黑玻璃顾虑由锁浅色外观解决，见 `shared/ui/COMPAT.md` C-29 | — |
+| v0.21.0-draft | 2026-10-23 | 按人工指示：桌面弹窗原生化（新增 P0.15）——设置 / 新建 bot 改为原生 `NSWindow` + 独立引擎实例（`apps/desktop/src/dialogs.rs` + `DialogsSettings/DialogsNewBot` 双入口 bundle），主窗 ↔ 弹窗经组件桥同步状态；删除休眠的 `ComputerModal`（C-17），见 `shared/ui/COMPAT.md` C-12 | — |
