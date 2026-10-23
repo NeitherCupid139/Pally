@@ -8,16 +8,15 @@ publish = false
 [dependencies]
 nsh-engine = "0.1.1"
 nsh-platform-macos = "0.1.1"
-# NSSwitch（原生开关）与 NSGlassEffectView（白 tint 玻璃按钮，P0.14）都在
+# NSSwitch（原生开关）、字体度量常量（NSFontWeight*，挂在 NSFontDescriptor
+# feature 与 objc2-core-foundation 门下）、标题栏空工具栏（NSToolbar）都在
 # nsh 自身的 feature 集之外：直接引同版本 objc2-app-kit 补这些 feature
 # （cargo 的 feature 是加法，两处声明合并）。
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
     "std",
     "NSSwitch",
-    "NSGlassEffectView",
     "NSFontDescriptor",
     "NSToolbar",
-    "NSToolbarItem",
     "objc2-core-foundation",
 ] }
 dispatch2 = "0.3"

@@ -1,10 +1,10 @@
 // nativeui.tsx —— 顶栏按钮的**平台原生**版本（P0.14）。
 //
-// 顶栏按钮是平台控件：Apple 在 macOS 26 用 `NSGlassEffectView`（液态玻璃）
-// 画玻璃面板（白 tint 的白色玻璃，见 glass.rs），iOS 26 用 `UIGlassEffect` /
-// `glassButtonConfiguration`。设计稿的 `GlassButton` 是 CSS 复刻（半透明
-// 渐变 + 内阴影），在 macOS 上只是「像」玻璃：不跟随「降低透明度」等
-// 辅助设置。
+// 顶栏按钮是平台控件：macOS 26 用系统液态玻璃按钮（`NSButton` +
+// `NSBezelStyleGlass`，《Adopting Liquid Glass》给按钮的官方路线，
+// 见 glass.rs），iOS 26 用 `UIGlassEffect` / `glassButtonConfiguration`。
+// 设计稿的 `GlassButton` 是 CSS 复刻（半透明渐变 + 内阴影），在 macOS 上
+// 只是「像」玻璃：不跟随「降低透明度」等辅助设置。
 //
 // 所以顶栏这一类按平台分流：
 // - 宿主注册了 `PallyGlassButton`（macOS 26+）→ 原生玻璃按钮；
@@ -100,10 +100,10 @@ export interface BarButtonProps {
  * `text && minWidth`）。原生侧（glass.rs）按显示高度的一半取圆角，
  * 同一个公式两档尺寸（36 / 40）都成立。
  *
- * 原生侧只负责材质（白玻璃）与按下反馈，**做什么仍由 `onClick` 决定**
- * （壳里零业务判定）。
+ * 原生侧只负责材质（系统液态玻璃）与按下反馈，**做什么仍由 `onClick`
+ * 决定**（壳里零业务判定）。
  *
- * `dark`（深色主操作）没有原生对应物：原生玻璃固定白色 tint，不做
+ * `dark`（深色主操作）没有原生对应物：原生玻璃是系统浅色材质，不做
  * 「黑胶囊」。这类按钮一律留在 `GlassButton`。
  */
 export function BarButton(props: BarButtonProps) {

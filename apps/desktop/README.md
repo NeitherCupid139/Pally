@@ -30,22 +30,22 @@ ROADMAP **P0.10 + P0.11**（macOS 半边）。Rust + AppKit：主窗口嵌入
    **原生**审批面板（P0.11 边界），`modelImportScan` / `modelImportApply` →
    模型配置一键导入（P0.13）。桥只转发数据与意图，不做业务判定。
 7. **原生顶栏按钮**（P0.14，`src/glass.rs`）：macOS 26+ 注册
-   `PallyGlassButton` 与能力探针 `PallyGlassCapability`。材质是
-   `NSGlassEffectView`（液态玻璃）+ **`tintColor` 不透明白**并锁浅色外观
-   ——设计稿的白色玻璃；不用 `NSButton` + `NSBezelStyleGlass`（那个材质
-   由系统按外观/强调色决定，深色外观下是黑玻璃、总带透明，2026-10-22
-   人工指示不要）。点击由玻璃 `contentView` 里铺满的无边框 `NSButton`
-   承担，圆角取显示高度的一半（正圆 / 胶囊同一公式）。模块的 `BarButton`
-   收到探针的 `ready` 才切到原生按钮，否则继续用 TSX 的 `GlassButton`——
-   老系统与 `nsh run` 的开发宿主里不会出现空白按钮。**几何以模块给的
-   `style` 为准**（设计稿的正方形）；宿主上报的 `fittingSize` 只是没给
-   尺寸时的兜底。
+   `PallyGlassButton` 与能力探针 `PallyGlassCapability`。材质是系统液态
+   玻璃按钮（`NSButton` + `NSBezelStyleGlass`，Apple《Adopting Liquid
+   Glass》给按钮的官方路线）并锁浅色外观——顶栏设计稿只有浅色一套，深色
+   系统下的黑玻璃由此解决；曾按 2026-10-22 指示用 `NSGlassEffectView` +
+   不透明白 tint 自拼白玻璃，tint 把材质盖死只剩白塑料感（2026-10-23
+   人工反馈），改回系统玻璃。圆角与按压反馈都由系统 bezel 画，不再手动
+   算。模块的 `BarButton` 收到探针的 `ready` 才切到原生按钮，否则继续用
+   TSX 的 `GlassButton`——老系统与 `nsh run` 的开发宿主里不会出现空白
+   按钮。**几何以模块给的 `style` 为准**（设计稿的正方形）；宿主上报的
+   `fittingSize` 只是没给尺寸时的兜底。
 8. **原生开关**（P0.14，`src/glass.rs`）：注册 `PallyNativeSwitch`
    （`NSSwitch`，macOS 10.15+，不设 26 门槛）。设置页的开关在 macOS 上是
    系统控件；模块的 `BarSwitch` 复用玻璃探针分流。`NSSwitch` /
-   `NSGlassEffectView` 等在 nsh 自身的 feature 集之外，本 crate 直接引
-   同版本 `objc2-app-kit` 补 feature（cargo 的 feature 是加法，两处声明
-   合并）。
+   `NSFontWeight*` / `NSToolbar` 等在 nsh 自身的 feature 集之外，本 crate
+   直接引同版本 `objc2-app-kit` 补 feature（cargo 的 feature 是加法，
+   两处声明合并）。
 9. **空 unified 工具栏**（`build_main_window`，2026-10-22）：主窗口挂一个
    无内容的 `NSToolbar`（`.unified`）。AppKit 原生把标题栏撑到 52pt、
    红绿灯中心 26pt——与模块 `setTitleBar("hidden", 52)` 的居中目标重合，
