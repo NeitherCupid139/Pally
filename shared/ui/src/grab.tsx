@@ -29,6 +29,15 @@ import { Clipboard } from "nsh/clipboard"
 import { keymap } from "nsh/keymap"
 import type { LayoutEvent, YNode } from "nsh/types"
 
+/**
+ * 只在**开发 bundle** 里为真：`__nsh_hot` 全局由 nsh 的热更新系统在
+ * dev bundle 场景装上（nsh-js `hot.rs`："development bundles only"），
+ * 生产 bundle（`nsh build --release`）与随包内置的产物里不存在。
+ * grab 的全部行为（⌘G、覆盖层）都门在它上——生产环境直接不显示。
+ */
+const isDevBundle =
+  typeof (globalThis as Record<string, unknown>).__nsh_hot !== "undefined"
+
 /** 一个可抓元素的注册信息。 */
 interface GrabEntry {
   /** 组件名（grabbable 的参数）。 */
@@ -94,6 +103,8 @@ export function grabbable<P extends object>(
   name: string,
   Component: (props: P) => JSX.Element,
 ) {
+  // 生产 bundle：原样返回组件本身——不注册、不量测、零包装开销。
+  if (!isDevBundle) return Component
   const at = grabberLocation()
   const Wrapped = (props: P) => {
     const id = nextId++
@@ -154,8 +165,18 @@ function copy(entry: GrabEntry) {
   setTimeout(() => toast.set(""), 2000)
 }
 
-/** 挂在根部的抓取层：⌘G 开关、全屏拦截、高亮与提示。 */
+/** 挂在根部的抓取层：⌘G 开关、全屏拦截、高亮与提示。生产 bundle 渲 null。 */
 export function GrabOverlay() {
+  // 开发判据的 If 要在组件体里读：`<If when>` 在挂载时求值一次，之后
+  // isDevBundle 恒定，生产里整个 overlay 与快捷键都不出现。
+  return (
+    <If when={isDevBundle}>
+      <GrabOverlayDev />
+    </If>
+  )
+}
+
+function GrabOverlayDev() {
   keymap.bind("mod+g", () => {
     grabActive.update((v) => !v)
     if (!grabActive()) hitId.set(null)

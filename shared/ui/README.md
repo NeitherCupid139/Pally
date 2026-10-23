@@ -79,3 +79,8 @@ C-28 是 NSH 语义差异（响应式写法），C-29/C-32 是平台控件分流
 剪贴板能力要求 `nsh.json` 的 `"capabilities": { "clipboard": true }`
 （已开）**且**宿主 grant——desktop 生产壳的 `GRANTED` 故意不含 clipboard，
 grab 在那里复制会静默失败：它是开发辅助，不进生产路径。
+
+**生产环境直接不显示**：grab 的全部行为（⌘G、覆盖层、注册表）都门在
+`isDevBundle` 上——`__nsh_hot` 全局只在开发 bundle 场景存在（nsh 热更
+系统，"development bundles only"），生产 bundle 里 `grabbable` 原样返回
+组件本身、`GrabOverlay` 渲 null，打包产物里相关函数被 tree-shake 干净。
