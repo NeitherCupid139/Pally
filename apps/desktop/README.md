@@ -47,6 +47,16 @@ ROADMAP **P0.10 + P0.11**（macOS 半边）。Rust + AppKit：主窗口嵌入
    `NSFontWeight*` / `NSToolbar` 等在 nsh 自身的 feature 集之外，本 crate
    直接引同版本 `objc2-app-kit` 补 feature（cargo 的 feature 是加法，
    两处声明合并）。
+8b. **发送键 prominent 玻璃**（P0.16，`src/glass.rs`）：macOS 26+ 注册
+    `PallyProminentGlassButton`。AppKit **没有** SwiftUI
+    `ToolbarItem.style = .prominent` 的对应物（`NSGlassEffectViewStyle`
+    只有 Regular/Clear，`NSBezelStyleGlass` 只有一档），按《Adopting
+    Liquid Glass》自定义视图路线用 `NSGlassEffectView` +
+    `tintColor = controlAccentColor` + 内嵌无边框 `NSButton` 自组——与
+    iOS 的 `UIButton.Configuration.prominentGlass` 语义一致（强调色
+    prominent 玻璃），两平台共用模块侧 `nativeui.tsx` 的 `SendButton`
+    分流（COMPAT C-33）。不锁浅色外观：强调色在两种外观下都是系统配的
+    可读色。
 9. **空 unified 工具栏**（`build_main_window`，2026-10-22）：主窗口挂一个
    无内容的 `NSToolbar`（`.unified`）。AppKit 原生把标题栏撑到 52pt、
    红绿灯中心 26pt——与模块 `setTitleBar("hidden", 52)` 的居中目标重合，

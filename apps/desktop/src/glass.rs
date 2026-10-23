@@ -27,18 +27,21 @@ use nsh_platform_macos::objc2::{
     define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly,
 };
 use nsh_platform_macos::objc2_app_kit::{
-    NSAccessibility, NSAppearance, NSAppearanceCustomization, NSAppearanceName,
-    NSAppearanceNameAqua, NSBezelStyle, NSButton, NSButtonType, NSCellImagePosition,
-    NSControlStateValueOff, NSControlStateValueOn, NSFont, NSFontWeightMedium,
-    NSFontWeightSemibold, NSImage, NSImageScaling, NSImageSymbolConfiguration, NSSwitch, NSView,
+    NSAccessibility, NSAutoresizingMaskOptions, NSAppearance, NSAppearanceCustomization,
+    NSAppearanceName, NSAppearanceNameAqua, NSBezelStyle, NSButton, NSButtonType,
+    NSCellImagePosition, NSColor, NSControlStateValueOff, NSControlStateValueOn, NSFont,
+    NSFontWeightMedium, NSFontWeightSemibold, NSGlassEffectView, NSGlassEffectViewStyle, NSImage,
+    NSImageScaling, NSImageSymbolConfiguration, NSSwitch, NSView,
 };
 use nsh_platform_macos::objc2_foundation::{
-    NSOperatingSystemVersion, NSObject, NSObjectProtocol, NSProcessInfo, NSString,
+    NSOperatingSystemVersion, NSObject, NSObjectProtocol, NSProcessInfo, NSRect, NSString,
 };
 use nsh_platform_macos::{ComponentContext, NativeComponent};
 
 /// 按钮组件名：与 `shared/ui/src/nativeui.tsx` 的 `nativeComponent(...)` 一致。
 const BUTTON: &str = "PallyGlassButton";
+/// prominent 玻璃按钮（强调色 tint，composer 的发送键）组件名。
+const PROMINENT: &str = "PallyProminentGlassButton";
 /// 原生开关组件名。
 const SWITCH: &str = "PallyNativeSwitch";
 /// 能力探针组件名：注册了它，模块才知道宿主真能画玻璃按钮。
@@ -110,6 +113,13 @@ pub fn register(app_view: &nsh_platform_macos::AppView) {
         Rc::new(move |ctx: ComponentContext| {
             let mtm = MainThreadMarker::new().expect("组件工厂必须在主线程");
             Box::new(GlassButton::new(ctx, mtm))
+        }),
+    );
+    app_view.register_component(
+        PROMINENT,
+        Rc::new(move |ctx: ComponentContext| {
+            let mtm = MainThreadMarker::new().expect("组件工厂必须在主线程");
+            Box::new(ProminentGlassButton::new(ctx, mtm))
         }),
     );
     app_view.register_component(
@@ -280,6 +290,135 @@ impl NativeComponent for GlassButton {
                 }
                 None => self.button.setButtonType(NSButtonType::MomentaryPushIn),
             },
+            _ => return,
+        }
+        self.resize();
+    }
+}
+
+/// **Prominent 玻璃按钮**（composer 的发送键）—— 强调色 tint 的液态玻璃。
+///
+/// AppKit 没有 SwiftUI `ToolbarItem.style = .prominent` 的对应物
+/// （`NSGlassEffectViewStyle` 只有 Regular/Clear，`NSBezelStyleGlass` 只
+/// 有一档），所以走《Adopting Liquid Glass》的「自定义视图 + 玻璃」官方
+/// 路线：`NSGlassEffectView`（`tintColor` = 系统强调色）+ 内嵌无边框
+/// `NSButton` 承接点击。这与 iOS 侧 `UIButton.Configuration.prominentGlass`
+/// 语义一致（强调色 prominent 玻璃），两平台共用模块侧的同一个组件名。
+///
+/// 不锁浅色外观：强调色 tint 在深浅两种外观下都是系统配好的可读色。
+pub struct ProminentGlassButton {
+    ctx: ComponentContext,
+    /// 根：液态玻璃（强调色 tint）；组件根由 nsh 布局。
+    glass: Retained<NSGlassEffectView>,
+    /// 玻璃 `contentView` 里的无边框按钮（玻璃只保证 contentView 在效果内）。
+    button: Retained<NSButton>,
+    /// AppKit 不持有 target；没有这一份，点击会发给已释放的对象。
+    _target: Retained<GlassTarget>,
+}
+
+impl ProminentGlassButton {
+    fn new(ctx: ComponentContext, mtm: MainThreadMarker) -> Self {
+        let glass = NSGlassEffectView::initWithFrame(NSGlassEffectView::alloc(mtm), NSRect::ZERO);
+        // Regular：实心小面的标准玻璃（Clear 太透，tint 会被底色吃掉）。
+        glass.setStyle(NSGlassEffectViewStyle::Regular);
+        // 强调色 tint（「prominent」的 AppKit 表达）：玻璃的背景与效果都
+        // 向它靠拢，跟随用户在系统设置里选的强调色。
+        glass.setTintColor(Some(&NSColor::controlAccentColor()));
+        // 玻璃是交互控件的背景：圆角取半高（正圆 / 胶囊），resize() 刷新。
+        glass.setCornerRadius(20.0);
+
+        // SAFETY: 标题为空、target 稍后设置；AppKit 的便捷构造器。
+        let button = unsafe {
+            NSButton::buttonWithTitle_target_action(&NSString::from_str(""), None, None, mtm)
+        };
+        button.setBordered(false);
+        button.setImagePosition(NSCellImagePosition::ImageOnly);
+        button.setImageScaling(NSImageScaling::ScaleProportionallyDown);
+        button.setImageHugsTitle(true);
+        button.setButtonType(NSButtonType::MomentaryPushIn);
+        button.setRefusesFirstResponder(true);
+        // 内容白色：强调色底上白图标对比由系统强调色保证（与 iOS 的
+        // prominentGlass 白色前景一致）。
+        button.setContentTintColor(Some(&NSColor::whiteColor()));
+        // SAFETY: `NSFontWeightSemibold` 是 AppKit 导出的常量 extern static。
+        let font = unsafe { NSFont::systemFontOfSize_weight(14.0, NSFontWeightSemibold) };
+        button.setFont(Some(&font));
+        // 铺满玻璃：nsh 只改根的 frame，contentView 与按钮靠自动缩放跟随。
+        button.setAutoresizingMask(
+            NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable,
+        );
+
+        // SAFETY: `set_ivars` 之后立刻 `init`；target 由本结构体持有。
+        let target: Retained<GlassTarget> =
+            unsafe { msg_send![super(GlassTarget::alloc(mtm).set_ivars(ctx.clone())), init] };
+        // SAFETY: target 是上面刚建好、由 `_target` 持有到组件卸载的对象。
+        unsafe {
+            button.setTarget(Some(&target));
+            button.setAction(Some(sel!(pressed:)));
+        }
+        glass.setContentView(Some(&button));
+
+        let this = Self {
+            ctx,
+            glass,
+            button,
+            _target: target,
+        };
+        this.resize();
+        this
+    }
+
+    /// 圆角 = 实际显示高度的一半（icon-only 正圆、带文字胶囊同一公式）；
+    /// 固有尺寸只作模块没给 style 尺寸时的兜底（nsh 测量是
+    /// `known.unwrap_or(own)`）。
+    fn resize(&self) {
+        let fit = self.button.fittingSize();
+        let shown = self.glass.frame().size;
+        let height = if shown.height >= 8.0 { shown.height } else { fit.height };
+        self.glass.setCornerRadius(height.max(1.0) / 2.0);
+        self.ctx.set_size(fit.width as f32, fit.height as f32);
+    }
+
+    fn set_symbol(&self, symbol: Option<&str>) {
+        let image = symbol.filter(|s| !s.is_empty()).and_then(|name| {
+            let base = NSImage::imageWithSystemSymbolName_accessibilityDescription(
+                &NSString::from_str(name),
+                None,
+            )?;
+            // SAFETY: `NSFontWeightSemibold` 是 AppKit 导出的常量 extern static。
+            let config = unsafe {
+                NSImageSymbolConfiguration::configurationWithPointSize_weight(
+                    18.0,
+                    NSFontWeightSemibold,
+                )
+            };
+            base.imageWithSymbolConfiguration(&config)
+        });
+        self.button.setImage(image.as_deref());
+    }
+}
+
+impl NativeComponent for ProminentGlassButton {
+    fn view(&self) -> Retained<NSView> {
+        Retained::into_super(self.glass.clone())
+    }
+
+    fn set_prop(&mut self, name: &str, value: Option<&serde_json::Value>) {
+        match name {
+            "symbol" => self.set_symbol(value.and_then(|v| v.as_str())),
+            "label" => {
+                let label = value.and_then(|v| v.as_str()).unwrap_or("");
+                self.button
+                    .setAccessibilityLabel(Some(&NSString::from_str(label)));
+                self.button.setToolTip(Some(&NSString::from_str(label)));
+            }
+            // 禁用（composer 无内容且未录音）：压暗内容并吃掉点击。
+            "disabled" => {
+                let disabled = value.and_then(|v| v.as_bool()).unwrap_or(false);
+                self.button.setEnabled(!disabled);
+                self.button
+                    .setContentTintColor(Some(&NSColor::whiteColor()));
+            }
             _ => return,
         }
         self.resize();

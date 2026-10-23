@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-ROADMAP |
-| 文档版本 | v0.22.0-draft |
+| 文档版本 | v0.23.0-draft |
 | 状态 | 草案（评审中，日期为目标不是承诺） |
 | 首次成文 | 2026-10-22 |
 | 最近更新 | 2026-10-23 |
@@ -76,6 +76,7 @@
 | P0.13 | 模型配置一键导入：Onboarding 独立步骤导入本机 pi / OpenCode / Codex 配置的模型 | v0.4.0 | 待验收 | `pally model scan/use` 终端可验证；导入后任务免重启换模型。当前：scan 三家配置（结果不含密钥）+ apply 密钥直写 Keychain + config.toml 持久化 + 运行时覆盖；网关支持自定义 base_url（anthropic / openai-compatible 两种 wire）；Onboarding 第 3 步导入卡经宿主桥（`modelImportScan`/`modelImportApply` 命令 + `modelImports`/`modelImportDone` 事件；2026-10-22 人工指示由第 2 步拆出为独立页）。真机扫描通过（本机 5 条候选），端到端 apply 留人工（首次会弹 Keychain 授权） |
 | P0.14 | 顶栏平台控件分流：原生玻璃按钮（macOS 26+）/ 原生开关（`NSSwitch`） | v0.4.0 | 待验收 | 顶栏按钮与设置开关是**平台控件**（`apps/desktop/src/glass.rs` 的 `PallyGlassButton` + `PallyNativeSwitch`，模块经能力探针分流，`shared/ui/COMPAT.md` C-29/C-32）。2026-10-23 定案系统液态玻璃（`NSBezelStyleGlass` + 锁浅色外观），视觉验收留人工 |
 | P0.15 | 桌面弹窗原生化：设置 / 新建 bot 是原生窗口（人工指示 2026-10-23） | v0.4.0 | 待验收 | 弹窗是平台 `NSWindow` + 独立引擎实例（`apps/desktop/src/dialogs.rs`），内容 = `DialogsSettings.tsx` / `DialogsNewBot.tsx` bundle（`build.rs` 编三份包）；主窗 ↔ 弹窗经 `PallyDialogHost` / `PallyDialog` 组件桥同步（快照外发 / 补丁回写，壳零业务判定）；休眠的 `ComputerModal` 已删除（C-17/C-26）。`cargo build` + 三入口 `nsh check` 过，窗口实跑留人工 |
+| P0.16 | composer 发送键平台原生 prominent 玻璃（人工指示 2026-10-23） | v0.4.0 | 待验收 | 苹果平台发送键是**强调色 prominent 玻璃**（`shared/ui/COMPAT.md` C-33）：iOS 26+ 宿主组件 `PallyProminentGlassButton`（`UIButton.Configuration.prominentGlass`），macOS 26+ 同名组件（AppKit 无 prominent 档，`NSGlassEffectView` + `controlAccentColor` tint + 内嵌 `NSButton` 自组，语义一致）；其它平台仍是自绘胶囊。`cargo build` + `xcodebuild` + 三入口 `nsh check` 过，视觉实跑留人工 |
 
 ### 1.2 退出标准（Exit Criteria）
 
@@ -221,3 +222,4 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | v0.20.0-draft | 2026-10-23 | 按人工反馈（白 tint 自拼玻璃观感差）：顶栏按钮材质改回系统液态玻璃——`NSButton` + `NSBezelStyleGlass` + 锁浅色外观（Apple《Adopting Liquid Glass》给按钮的官方路线），圆角几何交由系统 bezel；v0.18.0 的黑玻璃顾虑由锁浅色外观解决，见 `shared/ui/COMPAT.md` C-29 | — |
 | v0.21.0-draft | 2026-10-23 | 按人工指示：桌面弹窗原生化（新增 P0.15）——设置 / 新建 bot 改为原生 `NSWindow` + 独立引擎实例（`apps/desktop/src/dialogs.rs` + `DialogsSettings/DialogsNewBot` 双入口 bundle），主窗 ↔ 弹窗经组件桥同步状态；删除休眠的 `ComputerModal`（C-17），见 `shared/ui/COMPAT.md` C-12 | — |
 | v0.22.0-draft | 2026-10-23 | 按人工指示移除 `apps/design` React 设计原型（使命完成：界面已全部移植并人工视觉过关；原文在 git 历史）；文档同步（ARCHITECTURE 铁律 4 / SPEC §7 删除章节顺移 / ADR-0003 v0.2.1 / COMPAT 头注明对照上游已入 git）；自研 grab 工具（⌘G 选中元素复制源码位置，dev-only） | — |
+| v0.23.0-draft | 2026-10-23 | 按人工指示：composer 发送键改平台原生 prominent 玻璃（新增 P0.16）——iOS 26+ `UIButton.Configuration.prominentGlass`、macOS 26+ `NSGlassEffectView`+强调色 tint（AppKit 无 prominent 档，自组，语义一致），见 `shared/ui/COMPAT.md` C-33；其它平台仍是自绘胶囊 | — |

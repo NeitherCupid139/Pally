@@ -9,7 +9,7 @@
 import { Input, Scroll, Text, View, effect, signal } from "nsh"
 import type { Bot } from "../data"
 import { cn } from "../lib"
-import { BarButton } from "../nativeui"
+import { BarButton, SendButton } from "../nativeui"
 import { STATUS } from "../theme"
 import Avatar from "./Avatar"
 import { Icon } from "./Icon"
@@ -230,28 +230,12 @@ function Composer({
           />
         )}
 
-        <View
-          onPress={() => (rec() ? stopRec() : canSend() ? send() : rec.set(true))}
-          accessibilityRole="button"
-          accessibilityLabel={rec() ? "停止录音" : canSend() ? "发送" : "语音输入"}
-          style={{
-            width: 40,
-            height: 40,
-            flexShrink: 0,
-            borderRadius: 999,
-            backgroundColor: "#141414",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          {rec() ? (
-            <View style={{ width: 12, height: 12, borderRadius: 3, backgroundColor: "#fff" }} />
-          ) : canSend() ? (
-            <Icon name="arrowUp" size={19} strokeWidth={2.2} color="#fff" />
-          ) : (
-            <Icon name="mic" size={18} color="#fff" />
-          )}
-        </View>
+        <SendButton
+          rec={rec()}
+          canSend={canSend()}
+          label={rec() ? "停止录音" : canSend() ? "发送" : "语音输入"}
+          onClick={() => (rec() ? stopRec() : canSend() ? send() : rec.set(true))}
+        />
       </View>
     </View>
   )

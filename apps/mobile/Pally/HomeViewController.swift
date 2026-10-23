@@ -66,6 +66,11 @@ final class HomeViewController: UIViewController {
             app.register(component: "PallyBridge") { [weak self] ctx in
                 PallyBridgeComponent(ctx: ctx, presenter: self)
             }
+            // P0.16：发送键的 prominent 玻璃（iOS 26+；老系统上组件注册了
+            // 但返回空配置——模块按探针分流）。
+            app.register(component: "PallyProminentGlassButton") { ctx in
+                ProminentGlassButtonComponent(ctx: ctx)
+            }
             try app.loadBundle(at: url)
         } catch {
             NSLog("pally: 无法加载模块: \(error)")

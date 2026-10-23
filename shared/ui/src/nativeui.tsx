@@ -55,6 +55,21 @@ const NativeSwitch = nativeComponent<
   events: ["change"],
 })
 
+/** prominent 玻璃按钮（强调色 tint，composer 的发送键；macOS 26+ / iOS 26+）。
+ *  两端语义一致：桌面 = `NSGlassEffectView` + 系统强调色 tint，iOS =
+ *  `UIButton.Configuration.prominentGlass`。 */
+const NativeProminentGlassButton = nativeComponent<
+  {
+    symbol: string
+    label: string
+    disabled: boolean
+  },
+  { press: null }
+>("PallyProminentGlassButton", {
+  props: ["symbol", "label", "disabled"],
+  events: ["press"],
+})
+
 /** 挂在根部的隐形探针：宿主注册了原生玻璃按钮才会发 `ready`。 */
 export function GlassCapabilityView() {
   return GlassCapability({
@@ -158,6 +173,63 @@ export function BarButton(props: BarButtonProps) {
         />
       </If>
     </View>
+  )
+}
+
+/**
+ * 发送键（composer 右侧的圆形动作钮）：苹果平台用 **prominent 玻璃**
+ * （强调色 tint——iOS 26 `UIButton.Configuration.prominentGlass`；macOS 26
+ * AppKit 没有 prominent 档，用 `NSGlassEffectView` + `controlAccentColor`
+ * 自组，见 glass.rs），其它平台仍是设计稿的自绘黑胶囊。
+ *
+ * 三态由调用方给：`rec`（录音中，方块）/ `canSend`（上箭头）/ 其余
+ * （麦克风）；图标分别对应 SF Symbols `stop.fill` / `arrow.up` /
+ * `mic.fill`。禁用（无内容且未录音）时原生按钮压暗。
+ */
+export function SendButton(props: {
+  rec: boolean
+  canSend: boolean
+  /** 无障碍标签（三态各给一个：停止录音 / 发送 / 语音输入）。 */
+  label: string
+  onClick: () => void
+}) {
+  const symbol = () => (props.rec ? "stop.fill" : props.canSend ? "arrow.up" : "mic.fill")
+  const fallback = (
+    <View
+      onPress={props.onClick}
+      accessibilityRole="button"
+      accessibilityLabel={props.label}
+      style={{
+        width: 40,
+        height: 40,
+        flexShrink: 0,
+        borderRadius: 999,
+        backgroundColor: "#141414",
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <If when={props.rec}>
+        <View style={{ width: 12, height: 12, borderRadius: 3, backgroundColor: "#fff" }} />
+      </If>
+      <If when={!props.rec && props.canSend}>
+        <Icon name="arrowUp" size={19} strokeWidth={2.2} color="#fff" />
+      </If>
+      <If when={!props.rec && !props.canSend}>
+        <Icon name="mic" size={18} color="#fff" />
+      </If>
+    </View>
+  )
+  return (
+    <If when={nativeGlass()} else={fallback}>
+      <NativeProminentGlassButton
+        symbol={symbol()}
+        label={props.label}
+        disabled={!props.rec && !props.canSend}
+        onPress={props.onClick}
+        style={{ width: 40, height: 40 }}
+      />
+    </If>
   )
 }
 
