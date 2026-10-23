@@ -27,6 +27,7 @@ src/
   dialoghost.tsx         # 主窗侧弹窗宿主桥（P0.15）：开窗命令 / 快照外发 / 补丁接收
   dialui.tsx             # 弹窗窗口侧宿主桥（P0.15）：快照接收 / apply 补丁回写 / close
   nativeui.tsx           # 顶栏按钮的平台分流（BarButton）+ 原生玻璃按钮能力探针
+  grab.tsx               # 开发辅助（react-grab 的 nsh 版）：⌘G 选中元素 → 剪贴板拿「组件名+源码位置」
   components/
     Icon.tsx             # 26 个图标：Canvas + Path2D，几何数据照抄设计稿
     Avatar.tsx           # blob/drop/round/group + AppTile
@@ -61,3 +62,20 @@ C-28 是 NSH 语义差异（响应式写法），C-29/C-32 是平台控件分流
 3. 契约类型来自 `apps/cli/src/api/`（`pally contract`），不得手写。
 4. 禁止 `react` / `react-dom` / DOM API。
 5. **不放 mock 演示数据**：真实状态一律经宿主桥来自 CLI，无数据时显示空状态。
+
+## 开发辅助：元素抓取（`src/grab.tsx`）
+
+在跑起来的 app 里把某个 UI 的「组件名 + TSX 源文件：行号」复制到剪贴板，贴给
+编码 agent——nsh 版 [react-grab](https://github.com/aidenybai/react-grab)
+（没有 DOM / React Fiber，机制不同，见 `grab.tsx` 头注释）：
+
+1. 给想抓的组件包一层：`const GrabbableCard = grabbable("Card", Card)`，
+   渲染处换用 `GrabbableCard`（props 原样透传；该组件自己的 `ref` /
+   `onLayout` 被 grab 接管）。
+2. 应用根挂一次 `<GrabOverlay />`（`App.tsx` 已挂）。
+3. `nsh run` / 设计沙箱里：**⌘G** 进入选取 → 点元素（蓝色高亮，点到的
+   是最深的可抓层）→ **⌘C** 复制 → **Esc** 退出。
+
+剪贴板能力要求 `nsh.json` 的 `"capabilities": { "clipboard": true }`
+（已开）**且**宿主 grant——desktop 生产壳的 `GRANTED` 故意不含 clipboard，
+grab 在那里复制会静默失败：它是开发辅助，不进生产路径。

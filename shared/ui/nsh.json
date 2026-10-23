@@ -2,5 +2,8 @@
   "name": "Pally",
   "id": "dev.pally.app",
   "version": "1.0.0",
-  "build": 1
+  "build": 1,
+  "capabilities": {
+    "clipboard": true
+  }
 }

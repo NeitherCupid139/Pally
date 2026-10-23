@@ -34,6 +34,7 @@ import {
 import { clock, uid, useIsDesktop } from "./src/lib"
 import { GlassCapabilityView } from "./src/nativeui"
 import { DialogHostView, openDialog } from "./src/dialoghost"
+import { GrabOverlay } from "./src/grab"
 import { CANVAS_BG } from "./src/theme"
 
 /** 设计稿里用 localStorage 记住引导是否完成；NSH 侧见 `src/store.ts` 的说明。 */
@@ -277,6 +278,9 @@ export function App(): JSX.Element {
       <PallyBridgeView />
       <GlassCapabilityView />
       <DialogHostView state={dialogState()} onPatch={applyDialogPatch} />
+      {/* 开发辅助：⌘G 选中元素复制源码位置（见 src/grab.tsx；无 clipboard
+          能力时复制静默失败，不影响其他功能）。 */}
+      <GrabOverlay />
       <If when={onboarded()} else={<Onboarding onFinish={finishOnboarding} />}>
         <View
           style={{
