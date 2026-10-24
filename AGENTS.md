@@ -18,7 +18,6 @@
 | `apps/desktop` / `apps/mobile` / `apps/web` | NSH 宿主壳 | 嵌入 view、平台能力（通知 / 后台 / 推送 / 生物识别 / Keychain）、原生高风险界面。**零业务逻辑** |
 | `shared/ui` | NSH TSX 模块 | 页面与交互（只用 NSH 元素）。**零业务逻辑** |
 | `apps/server` | 中转 | 身份、设备、票据、加密帧转发、限额。**不做业务决策** |
-| `apps/uikit` | 组件库 + 画廊 | 独立 app，**不进生产路径** |
 
 ---
 

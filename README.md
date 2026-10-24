@@ -35,7 +35,6 @@ Pally/
 │   ├── desktop/    # NSH 宿主壳（macOS / AppKit）
 │   ├── mobile/     # NSH 宿主壳（iOS / UIKit）
 │   ├── web/        # NSH 宿主壳（HTML）                            [空目录，待建]
-│   ├── uikit/      # HeroUI 组件的 NSH 复刻 + 画廊（独立 app，不进生产路径）
 │   └── server/     # 仅中转：控制面 + Relay（仅骨架）
 ├── shared/
 │   └── ui/         # NSH TSX 模块（被上面三个宿主共享；禁 react/react-dom）

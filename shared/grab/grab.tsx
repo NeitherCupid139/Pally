@@ -1,8 +1,8 @@
 // grab —— nsh 版 react-grab：在跑起来的 app 里选中 UI 元素，把
 // 「组件名 + TSX 源文件:行号 + 组件栈」复制到剪贴板 / 打到终端，贴给编码 agent。
 //
-// 这个模块是 `shared/ui` 与 `apps/uikit` 共用的实现（两份 app 各自挂一次
-// `<GrabOverlay />`，各自 import 一次 `grabbable`）。
+// 这个模块由 `shared/ui` 使用（每个用它的 app 各自挂一次 `<GrabOverlay />`，
+// 各自 import 一次 `grabbable`）。
 //
 // 与 react-grab 的机制差异（没有 DOM 和 React Fiber 可查）：
 // - **源码定位**不用 Fiber：`grabbable(name)` 包装组件在**模块初始化时**
@@ -21,7 +21,7 @@
 //
 // **被包装的组件必须把 `ref` / `onLayout` 落到自己的根视图上**：nsh 不像
 // React 那样自动转发（`<Box onLayout={…}>` 里 Box 不接就没人接）。组件库
-// 里为此加了一组 `GrabProps` 穿透（`apps/uikit/src/components/grabprops.ts`）。
+// 里为此要把 `GrabProps` 穿透到根视图（类型见本文件的 `GrabProps`）。
 //
 // 剪贴板走 `nsh/clipboard`（需要能力门：nsh.json `"clipboard": true`
 // **且**宿主 grant——`nsh run` 的开发宿主按 nsh.json 开箱即用；desktop
@@ -116,7 +116,7 @@ function remeasure(entry: GrabEntry) {
  *
  * `defineIn`：可选的“这个组件定义在哪个源文件”。自动抓的栈帧在未符号化
  * 时是 `bundle.js:L:C`（只有 nsh 的错误通路会重写成源文件），所以这里允许
- * 注册处（如 `apps/uikit/src/grabkit.tsx`）直接把它写清楚。
+ * 注册处直接把它写清楚。
  */
 export function grabbable<P extends object>(
   name: string,

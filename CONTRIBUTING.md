@@ -28,7 +28,6 @@ apps/cli      ★ Rust Agent Runtime（`pally` CLI）—— 唯一业务逻辑�
 apps/desktop  NSH 宿主壳（macOS / AppKit）—— 零业务逻辑
 apps/mobile   NSH 宿主壳（iOS / UIKit）—— 零业务逻辑
 apps/web      NSH 宿主壳（HTML）—— 空目录，待建
-apps/uikit    HeroUI 组件复刻 + 画廊 —— 独立 app，不进生产路径
 apps/server   控制面 + Relay —— 仅中转，不做业务决策
 shared/ui     NSH TSX 模块 —— 页面与交互，零业务逻辑
 docs/         文档中心（入口 docs/README.md）

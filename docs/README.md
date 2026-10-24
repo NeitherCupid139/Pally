@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-DOCS |
-| 版本 | v0.15.0-draft |
+| 版本 | v0.15.1-draft |
 | 状态 | 草案 |
 | 最近更新 | 2026-10-24 |
 
@@ -52,8 +52,8 @@
 | `adr/ADR-000N-*.md` | 单个决策的背景与后果 | 提出者 |
 | `CHANGELOG.md` | 暂停维护（0.x 草案期不记录，正式版起恢复） | — |
 
-各目录另有自己的 README（`apps/cli`、`apps/desktop`、`apps/mobile`、`apps/server`、`shared/ui`、`apps/uikit`），
-记该目录的用法与边界；`shared/ui/COMPAT.md` 与 `apps/uikit/COMPAT.md` 各记自己的移植对照与差异。
+各目录另有自己的 README（`apps/cli`、`apps/desktop`、`apps/mobile`、`apps/server`、`shared/ui`），
+记该目录的用法与边界；`shared/ui/COMPAT.md` 记其与设计稿的移植对照与差异。
 
 ---
 
@@ -125,3 +125,4 @@
 | v0.13.0-draft | 2026-10-22 | **全文精简**：写作约定加「一张图/一张表只在一处出现」；§2 补各目录 README 与 `COMPAT.md` 的职责；同步索引 PRD v0.10.0 / ROADMAP v0.15.0 / ARCHITECTURE v0.12.0 / TECH_STACK v0.2.0 | — |
 | v0.14.0-draft | 2026-10-22 | CLI 移除 TUI（人工指示）：同步索引 TECH_STACK v0.3.0 与 ADR-0006 v0.3.0 | — |
 | v0.15.0-draft | 2026-10-24 | **文档体系补全**：`RPD.md`→`PRD.md`、`SPEC-TECH-STACK.md`→`TECH_STACK.md`（全仓引用同步）；新增 `AGENT_RUNTIME.md` / `DATA_MODEL.md` / `API_SPEC.md` / `PERMISSIONS.md` / `MULTI_AGENT.md` / `TESTING.md` / `DEPLOYMENT.md`；§5 待补清单移除已交付项；§1 索引同步各文档版本 | — |
+| v0.15.1-draft | 2026-10-24 | 移除 `apps/uikit`：§2 目录 README 说明不再提 uikit | — |

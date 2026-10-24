@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-ARCH |
-| 文档版本 | v0.13.0-draft |
+| 文档版本 | v0.13.1-draft |
 | 状态 | 草案（评审中） |
 | 首次成文 | 2026-10-22 |
 | 最近更新 | 2026-10-24 |
@@ -85,7 +85,6 @@ flowchart TB
 | `apps/mobile` | NSH 宿主壳 | ☆ | 同上（iOS / Android） |
 | `apps/web` | NSH 宿主壳 | ☆ | 同上（HTML 后端） |
 | `shared/ui` | NSH TSX 模块 | ☆ | 页面与交互，被上面三个宿主共享 |
-| `apps/uikit` | 组件库 + 画廊 | ☆ | HeroUI v3 全部 72 个组件的 NSH 复刻与预览器（独立 app，不进生产路径，见 §1.2） |
 | `apps/server` | **中转** | ☆ | 控制面 + Relay，转发加密帧，不做业务决策、不存正文 |
 
 ```
@@ -95,7 +94,6 @@ Pally/
 │   ├── desktop/    # NSH 宿主壳（AppKit / Win32+Direct2D / GTK4）        [P0.10 macOS 最小壳]
 │   ├── mobile/     # NSH 宿主壳（iOS / Android）                          [P0.10 iOS 最小壳]
 │   ├── web/        # NSH 宿主壳（HTML）                                   [待建]
-│   ├── uikit/      # HeroUI 组件复刻 + 画廊（独立 app）                  [组件已完成，视觉待人工]
 │   ├── server/     # 仅中转：控制面 + Relay                               [P0.12 契约同形骨架]
 ├── shared/
 │   └── ui/         # NSH TSX 模块（nsh + nsh/*；禁 react/react-dom）    [P0.9 已移植，视觉已人工过关]
@@ -115,16 +113,6 @@ Pally/
     ├── CHANGELOG.md     # 暂停维护（正式版起记录）
     └── adr/             # 架构决策记录
 ```
-
-### 1.0 进生产路径的 app 与不进生产路径的 app
-
-| | 进生产路径 | 说明 |
-| --- | --- | --- |
-| `shared/ui` | 是 | 随 `apps/desktop` / `apps/mobile` / `apps/web` 打包进客户端，是 Pally 唯一的交付 UI |
-| `apps/uikit` | 否 | 组件库与画廊：HeroUI 全部组件的 NSH 复刻。它有自己的 `nsh.json`（id `dev.pally.uikit`），**不被任何宿主壳引用**；删掉它对 Pally 无影响 |
-
-两者只共享一件事：`nsh` 版本（锁 `0.2.0`，见 `TECH_STACK.md` §7）。
-共用组件需要先把 `apps/uikit` 的主题并入 `shared/ui` 的 `nsh.json`，不在 P0 范围。
 
 ### 1.1 `apps/cli` 内部结构
 
@@ -456,5 +444,6 @@ flowchart TB
 | v0.9.0-draft | 2026-10-22 | P0.11 落地：§4.1 契约表新增 `secret.*`（原生专用、永不回明文）；§4.2 新增「原生专用接口」约束（`x-pally-native: 1` 纵深防御） | — |
 | v0.10.0-draft | 2026-10-22 | P0.12 落地：§5.1 补「P0 形态」注——最小控制面由 `apps/cli` 本地承载，`apps/server` 只放契约同形骨架 | — |
 | v0.11.0-draft | 2026-10-22 | P0.13 落地：§2.4.1 固化宿主桥协议 v1（snapshot / 命令面，含模型配置导入）；模型配置导入是 ADR-0001 **BYOK** 的第一个实现（BYOM 指自带机器，与本功能无关） | — |
-| v0.13.0-draft | 2026-10-24 | **文档体系补全**：§1 目录树补 `README/AGENT_RUNTIME/DATA_MODEL/API_SPEC/PERMISSIONS/MULTI_AGENT/TESTING/DEPLOYMENT`；§4 加指向 `API_SPEC.md` 的逐端点契约；`RPD.md`→`PRD.md`、`SPEC-TECH-STACK.md`→`TECH_STACK.md` 引用同步 | — |
 | v0.12.0-draft | 2026-10-22 | **全文精简去重**：§3.2 时序图与 §3.3 状态机图删除（规范定义在 `PRD.md` §5.3/§4.4），改为引用；§2.1 运行时分层表删除（并入 `PRD.md` §3.1）；§3.2 补「Model Gateway 与 Policy Engine 是平行两条外发路径」；§1 目录树与 §1.1 内部结构按当前代码校正（新增 `device/`、`model/import`、`config.rs`、`error.rs`、`logging.rs`，`loop/` 目录 → `engine` 模块名，删除尚不存在的 `federation/`）；§2.4 契约版本规则改为「加法追加在同版本内，不兼容才升主版本」；§4.1 契约表新增 `model.import.*` | — |
+| v0.13.0-draft | 2026-10-24 | **文档体系补全**：§1 目录树补 `README/AGENT_RUNTIME/DATA_MODEL/API_SPEC/PERMISSIONS/MULTI_AGENT/TESTING/DEPLOYMENT`；§4 加指向 `API_SPEC.md` 的逐端点契约；`RPD.md`→`PRD.md`、`SPEC-TECH-STACK.md`→`TECH_STACK.md` 引用同步 | — |
+| v0.13.1-draft | 2026-10-24 | 移除 `apps/uikit`：删除 §1 目录表 / 目录树 / §1.0 中的 uikit 说明；`shared/ui` 成为唯一交付 UI | — |
