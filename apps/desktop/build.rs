@@ -18,7 +18,12 @@ fn resolve_nsh() -> String {
     }
     candidates.push("nsh".to_string());
     if let Some(home) = std::env::var_os("HOME") {
-        candidates.push(PathBuf::from(home).join(".nsh/bin/nsh").display().to_string());
+        candidates.push(
+            PathBuf::from(home)
+                .join(".nsh/bin/nsh")
+                .display()
+                .to_string(),
+        );
     }
 
     let mut seen = Vec::new();
@@ -39,7 +44,11 @@ fn resolve_nsh() -> String {
          shared/ui 的产物与 nsh-engine 的字节码版本必须一致。\n\
          装锁版本：curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v{NSH_VERSION} sh\n\
          或者用 NSH=/path/to/nsh 指定。",
-        if seen.is_empty() { "没有找到任何 nsh".to_string() } else { seen.join(", ") }
+        if seen.is_empty() {
+            "没有找到任何 nsh".to_string()
+        } else {
+            seen.join(", ")
+        }
     )
 }
 
@@ -50,7 +59,10 @@ fn main() {
     let nsh = resolve_nsh();
 
     println!("cargo:rerun-if-changed={}", ui.display());
-    println!("cargo:rerun-if-changed={}", manifest.join("build.rs").display());
+    println!(
+        "cargo:rerun-if-changed={}",
+        manifest.join("build.rs").display()
+    );
     println!("cargo:rerun-if-env-changed=NSH");
 
     check_version(&nsh);
@@ -92,6 +104,21 @@ fn main() {
             .expect("nsh build 失败：dialog 包与主包同源，CLI 存在性已在上一步验证");
         assert!(status.success(), "nsh build {entry} 失败");
     }
+
+    // 组件画廊（Layer 3）：独立的 `apps/components`，同样编进二进制；
+    // 菜单「开发 → 组件画廊…」打开一个独立窗口。
+    let components = manifest.join("../../apps/components");
+    let gallery_dest = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("nsh-gallery");
+    println!("cargo:rerun-if-changed={}", components.display());
+    let status = Command::new(&nsh)
+        .arg("build")
+        .arg(&components)
+        .arg("--release")
+        .arg("--out")
+        .arg(&gallery_dest)
+        .status()
+        .expect("nsh build 失败：画廊包与主包同源，CLI 存在性已在上一步验证");
+    assert!(status.success(), "nsh build apps/components 失败");
 }
 
 /// 版本不对时直接失败，别让壳链着一个版本的运行时、加载另一个版本产出的 bundle。

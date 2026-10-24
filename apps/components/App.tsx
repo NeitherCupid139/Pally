@@ -1,39 +1,67 @@
-// Pally 组件画廊（Layer 3）
+// Pally 组件画廊（Layer 3 · 液态玻璃外壳）
 //
-// 目的：一屏看清「我到底有哪些组件可以用、各自在哪一层、此刻走的是原生还是 TSX」。
-// - 顶部状态卡读宿主探针（`PallyComponentsCapability`），列出已注册的原生组件；
-// - 每个组件下面标出它当前的分流结果；
-// - 末尾列出层 2（`nsh/base`）与层 1（`nsh` primitives）的清单。
+// 一屏看清：有哪些玻璃外壳组件、各自在哪一层、此刻走原生还是 TSX。
+// 背景特意用彩色渐变——玻璃要有东西可「透」，否则看不出材质差异。
 
 import { mount, Scroll, signal, Text, View, type JSX } from "nsh";
 import { SafeAreaView } from "nsh/base";
 import {
-	Badge,
-	Button,
-	Card,
-	Checkbox,
 	colors,
 	ComponentsCapabilityView,
-	Dialog,
 	font,
+	GlassBar,
+	GlassButton,
+	GlassMenu,
+	GlassPanel,
+	GlassPopover,
+	GlassSearchField,
+	GlassSegmentedControl,
+	GlassSheet,
+	GlassSidebar,
+	GlassSurface,
 	hasNative,
-	IconButton,
 	layer1,
 	layer2,
 	layer3,
-	ListRow,
 	nativeNames,
 	nativeReady,
-	Radio,
 	radii,
-	SegmentedControl,
-	Sheet,
 	space,
-	Switch,
-	TextField,
-	Toast,
-	TooltipBubble,
+	Toolbar,
 } from "../../shared/components/src";
+
+const WALLPAPER =
+	"linear-gradient(135deg, #FF9A9E 0%, #C4A0F5 42%, #84FAB0 100%)";
+
+function Chip(props: {
+	children: JSX.Element | string;
+	tone?: "native" | "fallback";
+}) {
+	const tone = () => props.tone ?? "fallback";
+	return (
+		<View
+			style={{
+				height: 22,
+				paddingHorizontal: space.x2,
+				borderRadius: radii.pill,
+				alignItems: "center",
+				justifyContent: "center",
+				backgroundColor:
+					tone() === "native" ? "rgba(52,199,89,0.18)" : "rgba(0,0,0,0.06)",
+			}}
+		>
+			<Text
+				style={{
+					fontSize: 11,
+					fontWeight: "600",
+					color: tone() === "native" ? "#1F7A3E" : colors.secondaryLabel,
+				}}
+			>
+				{props.children}
+			</Text>
+		</View>
+	);
+}
 
 function Section(props: {
 	title: string;
@@ -47,13 +75,15 @@ function Section(props: {
 					style={{
 						fontSize: font.headline,
 						fontWeight: "700",
-						color: colors.label,
+						color: "#FFFFFF",
 					}}
 				>
 					{props.title}
 				</Text>
 				<If when={!!props.hint}>
-					<Text style={{ fontSize: font.caption, color: colors.tertiaryLabel }}>
+					<Text
+						style={{ fontSize: font.caption, color: "rgba(255,255,255,0.75)" }}
+					>
 						{props.hint}
 					</Text>
 				</If>
@@ -63,8 +93,7 @@ function Section(props: {
 	);
 }
 
-/** 组件标题行 + 当前的渲染路径。 */
-function ComponentHeader(props: { name: string; nativeName?: string }) {
+function Head(props: { name: string; nativeName?: string }) {
 	return (
 		<View style={{ flexDirection: "row", alignItems: "center", gap: space.x2 }}>
 			<Text
@@ -78,413 +107,474 @@ function ComponentHeader(props: { name: string; nativeName?: string }) {
 			</Text>
 			<If
 				when={!!props.nativeName && hasNative(props.nativeName!)}
-				else={<Badge tone="neutral">TSX 兜底</Badge>}
+				else={<Chip>TSX 兜底</Chip>}
 			>
-				<Badge tone="success">原生 · {props.nativeName}</Badge>
+				<Chip tone="native">原生</Chip>
 			</If>
 		</View>
 	);
 }
 
-function Demo(props: { children: JSX.Element | JSX.Element[] }) {
-	return <Card style={{ gap: space.x3 }}>{props.children}</Card>;
+function Swatch(props: { label: string }) {
+	return (
+		<View
+			style={{
+				position: "relative",
+				flex: 1,
+				height: 76,
+				borderRadius: radii.lg,
+				overflow: "hidden",
+			}}
+		>
+			<GlassSurface
+				radius={radii.lg}
+				variant={
+					props.label === "dark"
+						? "dark"
+						: props.label === "clear"
+							? "clear"
+							: "regular"
+				}
+			/>
+			<View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+				<Text
+					style={{
+						fontSize: font.caption,
+						fontWeight: "600",
+						color: props.label === "dark" ? "#FFFFFF" : colors.label,
+					}}
+				>
+					{props.label}
+				</Text>
+			</View>
+		</View>
+	);
 }
 
 function App() {
-	const switchOn = signal(true);
-	const checked = signal(true);
-	const radio = signal(0);
-	const segment = signal(1);
-	const text = signal("");
+	const segment = signal(0);
+	const search = signal("");
 	const sheetOpen = signal(false);
-	const dialogOpen = signal(false);
+	const menuOpen = signal(false);
 
 	return (
-		<SafeAreaView
-			class="flex-1"
-			style={{ backgroundColor: colors.secondaryBackground }}
-		>
+		<View style={{ flex: 1 }}>
 			<ComponentsCapabilityView />
 
-			<Scroll style={{ flex: 1 }}>
-				<View style={{ padding: space.x4, gap: space.x5, maxWidth: 720 }}>
-					{/* 标题 */}
-					<View style={{ gap: 4 }}>
-						<Text
-							style={{
-								fontSize: font.title,
-								fontWeight: "700",
-								color: colors.label,
-							}}
-						>
-							Pally 组件
-						</Text>
-						<Text
-							style={{ fontSize: font.callout, color: colors.secondaryLabel }}
-						>
-							层 1 primitives · 层 2 nsh/base · 层 3 本库（苹果风格，原生优先）
-						</Text>
-					</View>
+			{/* 彩色壁纸：玻璃材质的对照物 */}
+			<View
+				style={{
+					position: "absolute",
+					left: 0,
+					top: 0,
+					right: 0,
+					bottom: 0,
+					backgroundImage: WALLPAPER,
+				}}
+			/>
 
-					{/* 原生状态 */}
-					<Card style={{ gap: space.x2 }}>
-						<Text
-							style={{
-								fontSize: font.callout,
-								fontWeight: "600",
-								color: colors.label,
-							}}
-						>
-							原生组件
-						</Text>
-						<If
-							when={nativeReady()}
-							else={
+			<SafeAreaView class="flex-1">
+				<Toolbar
+					title="液态玻璃"
+					trailing={
+						<GlassButton symbol="plus" label="新建" size={34}>
+							<Text style={{ fontSize: 17, color: colors.label }}>＋</Text>
+						</GlassButton>
+					}
+				>
+					<GlassButton symbol="slider.horizontal.3" label="设置" size={34}>
+						<Text style={{ fontSize: 15, color: colors.label }}>☰</Text>
+					</GlassButton>
+				</Toolbar>
+
+				<Scroll style={{ flex: 1 }}>
+					<View style={{ padding: space.x4, gap: space.x5, maxWidth: 760 }}>
+						{/* 原生状态 */}
+						<GlassPanel gap={space.x2}>
+							<Text
+								style={{
+									fontSize: font.callout,
+									fontWeight: "600",
+									color: colors.label,
+								}}
+							>
+								原生材质
+							</Text>
+							<If
+								when={nativeReady()}
+								else={
+									<Text
+										style={{
+											fontSize: font.caption,
+											color: colors.tertiaryLabel,
+										}}
+									>
+										宿主未注册原生组件（dev host / Web / 老系统）：全部走 TSX
+										玻璃近似。
+									</Text>
+								}
+							>
 								<Text
 									style={{
 										fontSize: font.caption,
-										color: colors.tertiaryLabel,
+										color: colors.secondaryLabel,
 									}}
 								>
-									宿主未注册原生组件（当前 nsh run / Web / 老系统）：全部走 TSX
-									兜底。
+									已注册 {nativeNames().length} 个：
+									{nativeNames().join(" · ") || "—"}
 								</Text>
-							}
+							</If>
+						</GlassPanel>
+
+						{/* GlassSurface */}
+						<Section
+							title="GlassSurface"
+							hint="玻璃材质底：regular / clear / dark"
 						>
-							<Text
-								style={{ fontSize: font.caption, color: colors.secondaryLabel }}
-							>
-								已注册 {nativeNames().length} 个：
-								{nativeNames().join(" · ") || "—"}
-							</Text>
-						</If>
-					</Card>
+							<GlassPanel>
+								<Head name="GlassSurface" nativeName="PallyGlassSurface" />
+								<View style={{ flexDirection: "row", gap: space.x2 }}>
+									<Swatch label="regular" />
+									<Swatch label="clear" />
+									<Swatch label="dark" />
+								</View>
+							</GlassPanel>
+						</Section>
 
-					{/* Button */}
-					<Section title="Button" hint="四种变体；原生可用时走 SwiftUI">
-						<Demo>
-							<ComponentHeader name="Button" nativeName="PallyButton" />
-							<View
-								style={{
-									flexDirection: "row",
-									flexWrap: "wrap",
-									gap: space.x2,
-								}}
-							>
-								<Button onPress={() => {}}>主要</Button>
-								<Button variant="secondary" onPress={() => {}}>
-									次要
-								</Button>
-								<Button variant="ghost" onPress={() => {}}>
-									幽灵
-								</Button>
-								<Button variant="destructive" onPress={() => {}}>
-									危险
-								</Button>
-							</View>
-							<Button block disabled onPress={() => {}}>
-								禁用 · 撑满宽度
-							</Button>
-						</Demo>
-					</Section>
-
-					{/* IconButton */}
-					<Section title="IconButton" hint="图标由调用方给（目前只有 TSX）">
-						<Demo>
-							<ComponentHeader name="IconButton" />
-							<View style={{ flexDirection: "row", gap: space.x2 }}>
-								<IconButton label="添加" onPress={() => {}}>
-									<Text style={{ fontSize: 20, color: colors.label }}>＋</Text>
-								</IconButton>
-								<IconButton label="更多" variant="filled" onPress={() => {}}>
-									<Text style={{ fontSize: 18, color: colors.label }}>⋯</Text>
-								</IconButton>
-							</View>
-						</Demo>
-					</Section>
-
-					{/* Switch */}
-					<Section title="Switch" hint="受控或自持状态">
-						<Demo>
-							<ComponentHeader name="Switch" nativeName="PallySwitch" />
-							<ListRow
-								title="新消息通知"
-								subtitle={switchOn() ? "已开启" : "已关闭"}
-								trailing={
-									<Switch
-										label="新消息通知"
-										checked={switchOn()}
-										onChange={switchOn.set}
-									/>
-								}
-							/>
-							<ListRow
-								title="禁用状态"
-								trailing={
-									<Switch
-										label="禁用"
-										checked={false}
-										disabled
-										onChange={() => {}}
-									/>
-								}
-							/>
-						</Demo>
-					</Section>
-
-					{/* Checkbox / Radio */}
-					<Section title="Checkbox · Radio" hint="行为与无障碍来自 nsh/base">
-						<Demo>
-							<ComponentHeader name="Checkbox" />
-							<Checkbox checked={checked()} onChange={checked.set}>
-								记住这次选择
-							</Checkbox>
-							<Checkbox checked={false} indeterminate onChange={() => {}}>
-								部分选中
-							</Checkbox>
-							<View style={{ height: 1, backgroundColor: colors.separator }} />
-							<ComponentHeader name="Radio" />
-							<Radio checked={radio() === 0} onChange={() => radio.set(0)}>
-								每天
-							</Radio>
-							<Radio checked={radio() === 1} onChange={() => radio.set(1)}>
-								每周
-							</Radio>
-						</Demo>
-					</Section>
-
-					{/* SegmentedControl */}
-					<Section title="SegmentedControl" hint="胶囊背景 + 白色滑块">
-						<Demo>
-							<ComponentHeader
-								name="SegmentedControl"
-								nativeName="PallySegmentedControl"
-							/>
-							<SegmentedControl
-								options={["概览", "任务", "设置"]}
-								value={segment()}
-								onChange={segment.set}
-								label="分区"
-							/>
-						</Demo>
-					</Section>
-
-					{/* TextField */}
-					<Section title="TextField" hint="密码与回车提交">
-						<Demo>
-							<ComponentHeader name="TextField" nativeName="PallyTextField" />
-							<TextField
-								value={text()}
-								placeholder="说点什么…"
-								label="输入"
-								onChange={text.set}
-								onSubmit={() => {}}
-							/>
-							<TextField
-								placeholder="密码"
-								secure
-								label="密码"
-								onChange={() => {}}
-							/>
-						</Demo>
-					</Section>
-
-					{/* Badge / Toast */}
-					<Section title="Badge · Toast">
-						<Demo>
-							<ComponentHeader name="Badge" />
-							<View
-								style={{
-									flexDirection: "row",
-									flexWrap: "wrap",
-									gap: space.x2,
-								}}
-							>
-								<Badge>新建</Badge>
-								<Badge tone="success">已完成</Badge>
-								<Badge tone="neutral">草稿</Badge>
-								<Badge tone="destructive">失败</Badge>
-							</View>
-							<View style={{ height: 1, backgroundColor: colors.separator }} />
-							<ComponentHeader name="Toast" />
-							<Toast>已保存</Toast>
-							<Toast tone="success">任务完成</Toast>
-							<Toast tone="error">连接失败</Toast>
-						</Demo>
-					</Section>
-
-					{/* ListRow */}
-					<Section title="ListRow" hint="整行可点，右侧可放开关 / 数值">
-						<Demo>
-							<ComponentHeader name="ListRow" />
-							<ListRow
-								title="账户"
-								subtitle="z@example.com"
-								onPress={() => {}}
-							/>
-							<ListRow
-								title="自动更新"
-								trailing={
-									<Switch label="自动更新" checked onChange={() => {}} />
-								}
-							/>
-						</Demo>
-					</Section>
-
-					{/* Sheet / Dialog */}
-					<Section title="Sheet · Dialog" hint="行为与动画来自 nsh/base">
-						<Demo>
-							<ComponentHeader name="Sheet" />
-							<View style={{ flexDirection: "row", gap: space.x2 }}>
-								<Button variant="secondary" onPress={() => sheetOpen.set(true)}>
-									打开 Sheet
-								</Button>
-								<Button
-									variant="secondary"
-									onPress={() => dialogOpen.set(true)}
-								>
-									打开 Dialog
-								</Button>
-							</View>
-						</Demo>
-					</Section>
-
-					{/* Tooltip */}
-					<Section title="TooltipBubble" hint="挂在元素的 tooltip 上">
-						<Demo>
-							<ComponentHeader name="TooltipBubble" />
-							<View
-								tooltip={<TooltipBubble>这是一条提示</TooltipBubble>}
-								style={{
-									alignSelf: "flex-start",
-									paddingHorizontal: space.x3,
-									paddingVertical: space.x2,
-									borderRadius: radii.md,
-									backgroundColor: colors.fill,
-								}}
-							>
-								<Text style={{ fontSize: font.callout, color: colors.label }}>
-									把鼠标放上来
-								</Text>
-							</View>
-						</Demo>
-					</Section>
-
-					{/* 清单 */}
-					<Section title="组件清单" hint="层 3 的每个条目都标了原生名">
-						<Card style={{ gap: space.x2 }}>
-							{layer3.map((item) => (
+						{/* GlassButton */}
+						<Section
+							title="GlassButton"
+							hint="系统液态玻璃按钮；图标按钮走 SF Symbol"
+						>
+							<GlassPanel>
+								<Head name="GlassButton" nativeName="PallyGlassButton" />
 								<View
 									style={{
 										flexDirection: "row",
-										alignItems: "center",
-										justifyContent: "space-between",
+										flexWrap: "wrap",
 										gap: space.x2,
 									}}
 								>
-									<View style={{ flex: 1, gap: 1 }}>
-										<Text
-											style={{ fontSize: font.callout, color: colors.label }}
-										>
-											{item.name}
+									<GlassButton symbol="plus" label="新建">
+										<Text style={{ fontSize: 17, color: colors.label }}>
+											＋
 										</Text>
+									</GlassButton>
+									<GlassButton symbol="ellipsis" label="更多" variant="clear">
+										<Text style={{ fontSize: 16, color: colors.label }}>⋯</Text>
+									</GlassButton>
+									<GlassButton
+										symbol="arrow.up"
+										label="发送"
+										variant="prominent"
+									>
+										<Text style={{ fontSize: 15, color: "#FFFFFF" }}>↑</Text>
+									</GlassButton>
+									<GlassButton label="带文字" text="完成" symbol="checkmark">
+										<Text style={{ fontSize: 14, color: colors.label }}>✓</Text>
+									</GlassButton>
+								</View>
+							</GlassPanel>
+						</Section>
+
+						{/* Segmented + Search */}
+						<Section title="GlassSegmentedControl · GlassSearchField">
+							<GlassPanel gap={space.x3}>
+								<Head
+									name="GlassSegmentedControl"
+									nativeName="PallyGlassSegmented"
+								/>
+								<GlassSegmentedControl
+									options={["概览", "任务", "设置"]}
+									value={segment()}
+									onChange={segment.set}
+									label="分区"
+								/>
+								<View
+									style={{ height: 1, backgroundColor: colors.separator }}
+								/>
+								<Head name="GlassSearchField" nativeName="PallySearchField" />
+								<GlassSearchField
+									value={search()}
+									placeholder="搜索组件…"
+									onChange={search.set}
+								/>
+							</GlassPanel>
+						</Section>
+
+						{/* GlassBar */}
+						<Section title="GlassBar" hint="悬浮动作条">
+							<GlassBar
+								style={{ alignSelf: "flex-start", paddingHorizontal: space.x2 }}
+							>
+								<GlassButton symbol="chevron.backward" label="后退" size={32}>
+									<Text style={{ fontSize: 14, color: colors.label }}>‹</Text>
+								</GlassButton>
+								<GlassButton symbol="chevron.forward" label="前进" size={32}>
+									<Text style={{ fontSize: 14, color: colors.label }}>›</Text>
+								</GlassButton>
+								<GlassButton
+									symbol="square.and.arrow.up"
+									label="分享"
+									size={32}
+								>
+									<Text style={{ fontSize: 14, color: colors.label }}>↗</Text>
+								</GlassButton>
+							</GlassBar>
+						</Section>
+
+						{/* GlassPanel / GlassSidebar */}
+						<Section
+							title="GlassPanel · GlassSidebar"
+							hint="侧栏用 macOS 的 sidebar 材质"
+						>
+							<View
+								style={{
+									position: "relative",
+									height: 220,
+									borderRadius: radii.xl,
+									overflow: "hidden",
+									flexDirection: "row",
+								}}
+							>
+								<GlassSurface radius={radii.xl} />
+								<GlassSidebar width={168}>
+									<View
+										style={{
+											paddingHorizontal: space.x3,
+											paddingVertical: space.x2,
+										}}
+									>
+										<Text
+											style={{
+												fontSize: font.callout,
+												fontWeight: "600",
+												color: colors.label,
+											}}
+										>
+											Sidebar
+										</Text>
+									</View>
+									<View
+										style={{
+											paddingHorizontal: space.x3,
+											paddingVertical: space.x2,
+											borderRadius: radii.sm,
+											backgroundColor: "rgba(255,255,255,0.5)",
+										}}
+									>
+										<Text
+											style={{ fontSize: font.caption, color: colors.label }}
+										>
+											选中项
+										</Text>
+									</View>
+									<View
+										style={{
+											paddingHorizontal: space.x3,
+											paddingVertical: space.x2,
+										}}
+									>
 										<Text
 											style={{
 												fontSize: font.caption,
-												color: colors.tertiaryLabel,
+												color: colors.secondaryLabel,
 											}}
 										>
-											{item.description}
+											另一项
 										</Text>
 									</View>
-									<If
-										when={item.nativeName ? hasNative(item.nativeName) : false}
-										else={<Badge tone="neutral">TSX</Badge>}
+								</GlassSidebar>
+								<View style={{ flex: 1, padding: space.x4, gap: space.x2 }}>
+									<Text
+										style={{
+											fontSize: font.headline,
+											fontWeight: "600",
+											color: colors.label,
+										}}
 									>
-										<Badge tone="success">原生</Badge>
-									</If>
+										内容区
+									</Text>
+									<Text
+										style={{
+											fontSize: font.callout,
+											color: colors.secondaryLabel,
+										}}
+									>
+										侧栏材质由 PallySidebar 提供；内容仍是普通 TSX。
+									</Text>
 								</View>
-							))}
-						</Card>
-					</Section>
+							</View>
+						</Section>
 
-					<Section title="层 2 · nsh/base" hint="有行为、无外观">
-						<Card>
-							<Text
-								style={{
-									fontSize: font.caption,
-									color: colors.secondaryLabel,
-									lineHeight: 20,
-								}}
-							>
-								{layer2.join(" · ")}
-							</Text>
-						</Card>
-					</Section>
+						{/* Popover / Menu / Sheet */}
+						<Section
+							title="GlassPopover · GlassMenu · GlassSheet"
+							hint="浮层行为来自 nsh/base"
+						>
+							<GlassPanel gap={space.x3}>
+								<View
+									style={{
+										flexDirection: "row",
+										flexWrap: "wrap",
+										gap: space.x2,
+									}}
+								>
+									<GlassPopover
+										trigger={
+											<GlassButton label="打开浮层" text="浮层">
+												<Text style={{ fontSize: 14, color: colors.label }}>
+													▢
+												</Text>
+											</GlassButton>
+										}
+									>
+										<View style={{ gap: space.x1, width: 200 }}>
+											<Text
+												style={{
+													fontSize: font.callout,
+													fontWeight: "600",
+													color: colors.label,
+												}}
+											>
+												玻璃浮层
+											</Text>
+											<Text
+												style={{
+													fontSize: font.caption,
+													color: colors.secondaryLabel,
+												}}
+											>
+												定位与外部关闭由 Popover 负责。
+											</Text>
+										</View>
+									</GlassPopover>
 
-					<Section title="层 1 · nsh primitives" hint="只有布局与绘制">
-						<Card>
-							<Text
-								style={{
-									fontSize: font.caption,
-									color: colors.secondaryLabel,
-									lineHeight: 20,
-								}}
-							>
-								{layer1.join(" · ")}
-							</Text>
-						</Card>
-					</Section>
+									<GlassMenu
+										open={menuOpen()}
+										onOpenChange={(open) => menuOpen.set(open)}
+										trigger={
+											<GlassButton label="打开菜单" text="菜单">
+												<Text style={{ fontSize: 14, color: colors.label }}>
+													≡
+												</Text>
+											</GlassButton>
+										}
+										items={[
+											{ label: "新建窗口" },
+											{ label: "导出…" },
+											{ label: "删除", disabled: true },
+										]}
+									/>
 
-					<View style={{ height: space.x8 }} />
-				</View>
-			</Scroll>
+									<GlassButton
+										label="打开面板"
+										text="Sheet"
+										onPress={() => sheetOpen.set(true)}
+									>
+										<Text style={{ fontSize: 14, color: colors.label }}>▤</Text>
+									</GlassButton>
+								</View>
+							</GlassPanel>
+						</Section>
 
-			<Sheet open={sheetOpen()} onClose={() => sheetOpen.set(false)}>
-				<Text
-					style={{
-						fontSize: font.headline,
-						fontWeight: "700",
-						color: colors.label,
-					}}
-				>
-					底部面板
-				</Text>
-				<Text style={{ fontSize: font.callout, color: colors.secondaryLabel }}>
-					行为来自 nsh/base 的 Sheet：遮罩、下滑、Escape 都已就绪。
-				</Text>
-				<Button block onPress={() => sheetOpen.set(false)}>
-					完成
-				</Button>
-			</Sheet>
+						{/* 清单 */}
+						<Section title="组件清单" hint="层 3 的每个条目都标了原生名">
+							<GlassPanel gap={space.x2}>
+								{layer3.map((item) => (
+									<View
+										style={{
+											flexDirection: "row",
+											alignItems: "center",
+											justifyContent: "space-between",
+											gap: space.x2,
+										}}
+									>
+										<View style={{ flex: 1, gap: 1 }}>
+											<Text
+												style={{ fontSize: font.callout, color: colors.label }}
+											>
+												{item.name}
+											</Text>
+											<Text
+												style={{
+													fontSize: font.caption,
+													color: colors.tertiaryLabel,
+												}}
+											>
+												{item.description}
+											</Text>
+										</View>
+										<If
+											when={
+												item.nativeName ? hasNative(item.nativeName) : false
+											}
+											else={<Chip>{item.nativeName ? "TSX" : "组合"}</Chip>}
+										>
+											<Chip tone="native">原生</Chip>
+										</If>
+									</View>
+								))}
+							</GlassPanel>
+						</Section>
 
-			<Dialog open={dialogOpen()} onClose={() => dialogOpen.set(false)}>
-				<Text
-					style={{
-						fontSize: font.headline,
-						fontWeight: "700",
-						color: colors.label,
-					}}
-				>
-					确认操作
-				</Text>
-				<Text style={{ fontSize: font.callout, color: colors.secondaryLabel }}>
-					行为来自 nsh/base 的 Dialog。
-				</Text>
-				<View
-					style={{
-						flexDirection: "row",
-						gap: space.x2,
-						justifyContent: "flex-end",
-					}}
-				>
-					<Button variant="ghost" onPress={() => dialogOpen.set(false)}>
-						取消
-					</Button>
-					<Button onPress={() => dialogOpen.set(false)}>确定</Button>
-				</View>
-			</Dialog>
-		</SafeAreaView>
+						<Section title="层 2 · nsh/base" hint="有行为、无外观">
+							<GlassPanel>
+								<Text
+									style={{
+										fontSize: font.caption,
+										color: colors.secondaryLabel,
+										lineHeight: 20,
+									}}
+								>
+									{layer2.join(" · ")}
+								</Text>
+							</GlassPanel>
+						</Section>
+
+						<Section title="层 1 · nsh primitives" hint="只有布局与绘制">
+							<GlassPanel>
+								<Text
+									style={{
+										fontSize: font.caption,
+										color: colors.secondaryLabel,
+										lineHeight: 20,
+									}}
+								>
+									{layer1.join(" · ")}
+								</Text>
+							</GlassPanel>
+						</Section>
+
+						<View style={{ height: space.x8 }} />
+					</View>
+				</Scroll>
+
+				<GlassSheet open={sheetOpen()} onClose={() => sheetOpen.set(false)}>
+					<Text
+						style={{
+							fontSize: font.headline,
+							fontWeight: "700",
+							color: colors.label,
+						}}
+					>
+						玻璃面板
+					</Text>
+					<Text
+						style={{ fontSize: font.callout, color: colors.secondaryLabel }}
+					>
+						滑入/滑出、遮罩与 Escape 来自 nsh/base 的 Sheet；外观是玻璃。
+					</Text>
+					<GlassButton
+						label="完成"
+						text="完成"
+						onPress={() => sheetOpen.set(false)}
+					>
+						<Text style={{ fontSize: 14, color: colors.label }}>✓</Text>
+					</GlassButton>
+				</GlassSheet>
+			</SafeAreaView>
+		</View>
 	);
 }
 

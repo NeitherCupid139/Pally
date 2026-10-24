@@ -32,7 +32,7 @@ use nsh_platform_macos::objc2_app_kit::{
     NSBackingStoreType, NSView, NSWindow, NSWindowDelegate, NSWindowStyleMask,
 };
 use nsh_platform_macos::objc2_foundation::{
-    NSObject, NSObjectProtocol, NSNotification, NSPoint, NSRect, NSString, NSSize,
+    NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString,
 };
 use nsh_platform_macos::{AppOptions, AppView, Bundle, ComponentContext, NativeComponent};
 
@@ -232,7 +232,10 @@ impl NativeComponent for DialogComponent {
         match name {
             "apply" => {
                 // 补丁原样转给主窗模块（字符串载荷，与 snapshot 同约定）。
-                to_host("apply", serde_json::Value::String(args["patch"].to_string()));
+                to_host(
+                    "apply",
+                    serde_json::Value::String(args["patch"].to_string()),
+                );
             }
             "close" => close(),
             _ => {}
@@ -279,7 +282,9 @@ impl NativeComponent for DialogHostComponent {
     fn command(&mut self, name: &str, args: &serde_json::Value) {
         // 主窗模块主动要求开窗（Sidebar 的齿轮、Home/Sidebar 的 +）。
         if name == "open" {
-            let Some(kind) = args["kind"].as_str() else { return };
+            let Some(kind) = args["kind"].as_str() else {
+                return;
+            };
             let mtm = MainThreadMarker::new().expect("command 在主线程");
             match kind {
                 "settings" => open(mtm, Kind::Settings),

@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-ARCH |
-| 文档版本 | v0.13.2-draft |
+| 文档版本 | v0.13.3-draft |
 | 状态 | 草案（评审中） |
 | 首次成文 | 2026-10-22 |
 | 最近更新 | 2026-10-24 |
@@ -85,7 +85,7 @@ flowchart TB
 | `apps/mobile` | NSH 宿主壳 | ☆ | 同上（iOS / Android） |
 | `apps/web` | NSH 宿主壳 | ☆ | 同上（HTML 后端） |
 | `shared/ui` | NSH TSX 模块 | ☆ | 页面与交互，被上面三个宿主共享 |
-| `shared/components` | Layer 3 组件库 | ☆ | 苹果风格外观、原生优先；供画廊与（待接入的）`shared/ui` 共用 |
+| `shared/components` | Layer 3 组件库 | ☆ | 液态玻璃外壳（工具栏 / 玻璃条 / 按钮 / 面板 / 侧栏 / 浮层），原生优先；供画廊与（待接入的）`shared/ui` 共用 |
 | `apps/components` | 组件画廊（开发用） | ☆ | 独立 app，展示层 3 组件与「原生 / TSX」分流；不进生产路径 |
 | `apps/server` | **中转** | ☆ | 控制面 + Relay，转发加密帧，不做业务决策、不存正文 |
 
@@ -99,7 +99,7 @@ Pally/
 │   ├── components/ # Layer 3 组件画廊（独立 app，不进生产路径）          [nsh run/test 可看]
 │   ├── server/     # 仅中转：控制面 + Relay                               [P0.12 契约同形骨架]
 ├── shared/
-│   ├── components/ # Layer 3 组件库（苹果风格，原生优先）                [首批 14 个组件]
+│   ├── components/ # Layer 3 组件库：液态玻璃外壳                        [原生优先]
 │   └── ui/         # NSH TSX 模块（nsh + nsh/*；禁 react/react-dom）    [P0.9 已移植，视觉已人工过关]
 └── docs/
     ├── README.md        # 文档中心索引（读什么、约定、变更规则）
@@ -452,3 +452,4 @@ flowchart TB
 | v0.13.0-draft | 2026-10-24 | **文档体系补全**：§1 目录树补 `README/AGENT_RUNTIME/DATA_MODEL/API_SPEC/PERMISSIONS/MULTI_AGENT/TESTING/DEPLOYMENT`；§4 加指向 `API_SPEC.md` 的逐端点契约；`RPD.md`→`PRD.md`、`SPEC-TECH-STACK.md`→`TECH_STACK.md` 引用同步 | — |
 | v0.13.1-draft | 2026-10-24 | 移除 `apps/uikit`：删除 §1 目录表 / 目录树 / §1.0 中的 uikit 说明；`shared/ui` 成为唯一交付 UI | — |
 | v0.13.2-draft | 2026-10-24 | 新增 `shared/components`（Layer 3 组件库）与 `apps/components`（组件画廊）：§1 目录表与目录树补两行 | — |
+| v0.13.3-draft | 2026-10-24 | Layer 3 定位校正为**液态玻璃外壳**（不再包含基础控件）：§1 目录表与树同步 | — |

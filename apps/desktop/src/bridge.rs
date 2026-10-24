@@ -11,14 +11,14 @@
 //! CLI 未运行时轮询静默失败，模块保持 mock 演示。
 
 use std::rc::Rc;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
-use nsh_platform_macos::{ComponentContext, NativeComponent};
 use nsh_platform_macos::objc2::rc::Retained;
 use nsh_platform_macos::objc2::{MainThreadMarker, MainThreadOnly};
 use nsh_platform_macos::objc2_app_kit::NSView;
 use nsh_platform_macos::objc2_foundation::{NSPoint, NSRect, NSSize};
+use nsh_platform_macos::{ComponentContext, NativeComponent};
 use serde_json::json;
 
 use crate::{ipc, panels};
@@ -38,11 +38,7 @@ pub fn register(app_view: &nsh_platform_macos::AppView) {
             );
             let stop = Arc::new(AtomicBool::new(false));
             spawn_poll(ctx.clone(), Arc::clone(&stop));
-            Box::new(PallyBridge {
-                ctx,
-                view,
-                stop,
-            })
+            Box::new(PallyBridge { ctx, view, stop })
         }),
     );
 }
@@ -105,10 +101,7 @@ impl NativeComponent for PallyBridge {
                     match ipc::request(&ep, "GET", "/v1/model/import/scan", None, true) {
                         Ok(resp) => {
                             let items = resp["data"].clone();
-                            ctx.emit(
-                                "modelImports",
-                                serde_json::Value::String(items.to_string()),
-                            );
+                            ctx.emit("modelImports", serde_json::Value::String(items.to_string()));
                         }
                         Err(e) => eprintln!("pally: 扫描模型导入失败：{e}"),
                     }
@@ -219,7 +212,9 @@ fn spawn_poll(ctx: ComponentContext, stop: Arc<AtomicBool>) {
 ///
 /// `ep_cache`：发现文件（`~/.pally/ipc.json`）按 mtime 缓存——文件没变
 /// 就不重读；CLI 重启会写新文件（新 mtime、可能新端口/token），自动失效。
-fn snapshot(ep_cache: &mut Option<(std::time::SystemTime, ipc::Endpoint)>) -> Result<String, String> {
+fn snapshot(
+    ep_cache: &mut Option<(std::time::SystemTime, ipc::Endpoint)>,
+) -> Result<String, String> {
     let ep = match ep_cache {
         Some((mtime, ep)) if mtime_of_ipc_json() == Some(*mtime) => ep.clone(),
         _ => {

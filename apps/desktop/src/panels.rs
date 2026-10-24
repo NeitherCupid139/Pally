@@ -97,7 +97,8 @@ fn decide_one(mtm: MainThreadMarker, ep: &Endpoint, item: &serde_json::Value) {
     alert.addButtonWithTitle(&NSString::from_str("拒绝"));
     let clicked = alert.runModal();
 
-    if clicked == NSAlertFirstButtonReturn {        let second_factor = field
+    if clicked == NSAlertFirstButtonReturn {
+        let second_factor = field
             .as_ref()
             .map(|f| f.stringValue().to_string())
             .filter(|v| !v.is_empty());
@@ -140,14 +141,21 @@ pub(crate) fn run_secret_flow(mtm: MainThreadMarker) {
         Err(e) => return info_alert(mtm, "读取密钥状态失败", &e),
     };
     let configured = status["data"]["configured"].as_bool().unwrap_or(false);
-    let backend = status["data"]["backend"].as_str().unwrap_or("?").to_string();
+    let backend = status["data"]["backend"]
+        .as_str()
+        .unwrap_or("?")
+        .to_string();
     let length = status["data"]["length"].as_u64();
     let now = "当前状态：".to_string()
         + &if configured {
             format!(
                 "已配置（{} 字符，{}）",
                 length.map(|l| l.to_string()).unwrap_or_else(|| "?".into()),
-                if backend == "keychain" { "OS Keychain" } else { "进程内存（本机无 Keychain）" }
+                if backend == "keychain" {
+                    "OS Keychain"
+                } else {
+                    "进程内存（本机无 Keychain）"
+                }
             )
         } else {
             "未配置".into()
@@ -155,9 +163,7 @@ pub(crate) fn run_secret_flow(mtm: MainThreadMarker) {
 
     let alert = NSAlert::new(mtm);
     alert.setMessageText(&NSString::from_str("模型 API Key（BYOK）"));
-    let detail = format!(
-        "{now}\nKey 只进 OS Keychain，不入库、不落盘、不进日志。"
-    );
+    let detail = format!("{now}\nKey 只进 OS Keychain，不入库、不落盘、不进日志。");
     alert.setInformativeText(&NSString::from_str(&detail));
     let field = NSSecureTextField::initWithFrame(
         NSSecureTextField::alloc(mtm),

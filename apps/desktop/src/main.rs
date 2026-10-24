@@ -7,7 +7,9 @@
 //! 不经 TSX 沙箱。任务状态机、策略、审批判定都在 `apps/cli`（`pally`）。
 
 mod bridge;
+mod chrome;
 mod dialogs;
+mod gallery;
 mod glass;
 mod ipc;
 mod panels;
@@ -18,10 +20,12 @@ use nsh_platform_macos::objc2::runtime::ProtocolObject;
 use nsh_platform_macos::objc2::{define_class, msg_send, sel, MainThreadMarker, MainThreadOnly};
 use nsh_platform_macos::objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSBackingStoreType,
-    NSMenu, NSMenuItem, NSEventModifierFlags, NSToolbar, NSWindow, NSWindowStyleMask,
+    NSEventModifierFlags, NSMenu, NSMenuItem, NSToolbar, NSWindow, NSWindowStyleMask,
     NSWindowToolbarStyle,
 };
-use nsh_platform_macos::objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
+use nsh_platform_macos::objc2_foundation::{
+    NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString,
+};
 use nsh_platform_macos::{AppOptions, AppView};
 
 /// 首方模块：构建期由 `build.rs` 从 `shared/ui` 编译并嵌入本二进制。
@@ -65,6 +69,14 @@ define_class!(
         fn open_secrets(&self, _sender: Option<&NSObject>) {
             if let Some(mtm) = MainThreadMarker::new() {
                 panels::run_secret_flow(mtm);
+            }
+        }
+
+        // Layer 3：组件画廊（开发用，独立窗口）。
+        #[unsafe(method(openGallery:))]
+        fn open_gallery(&self, _sender: Option<&NSObject>) {
+            if let Some(mtm) = MainThreadMarker::new() {
+                gallery::open(mtm);
             }
         }
     }
@@ -130,11 +142,10 @@ fn build_main_window(mtm: MainThreadMarker) -> Retained<NSWindow> {
 /// 加载随包内置的首方模块（授予最小能力集）。
 fn load_module(mtm: MainThreadMarker) -> std::rc::Rc<AppView> {
     let granted = parse_capabilities(GRANTED).expect("宿主能力授予 JSON 必须合法");
-    let bundle =
-        Bundle::source(BUNDLE_JS.to_owned()).with_policy(Policy {
-            granted: Some(granted),
-            ..Policy::default()
-        });
+    let bundle = Bundle::source(BUNDLE_JS.to_owned()).with_policy(Policy {
+        granted: Some(granted),
+        ..Policy::default()
+    });
     let view = AppView::new(
         mtm,
         AppOptions {
@@ -148,6 +159,8 @@ fn load_module(mtm: MainThreadMarker) -> std::rc::Rc<AppView> {
     // P0.14：顶栏按钮用宿主原生液态玻璃（macOS 26+），老系统上模块
     // 收不到 `ready`，继续用 TSX 的 GlassButton。
     glass::register(&view);
+    // Layer 3：玻璃外壳（材质底 / 分段 / 搜索 / 侧栏）+ 能力探针。
+    chrome::register(&view);
     // P0.15：设置 / 新建 bot 是原生窗口（dialogs.rs）。主窗侧组件承载
     // 开窗命令与状态快照外发；dialog 窗的 AppView 在 open 时创建并注册。
     dialogs::register_host_view(&view);
@@ -202,8 +215,28 @@ fn build_menu(mtm: MainThreadMarker, delegate: &HostDelegate) -> Retained<NSMenu
         Some(NSEventModifierFlags::Command),
     );
     unsafe { secrets.setTarget(Some(delegate)) };
-    let note = unsafe_item(&high_risk, mtm, "（原生界面，不经 TSX 沙箱）", None, "", None);
+    let note = unsafe_item(
+        &high_risk,
+        mtm,
+        "（原生界面，不经 TSX 沙箱）",
+        None,
+        "",
+        None,
+    );
     note.setEnabled(false);
+
+    // Layer 3：玻璃外壳的组件画廊（开发用）。
+    let dev = submenu(&bar, mtm, "开发");
+    let gallery = unsafe_item(
+        &dev,
+        mtm,
+        "组件画廊…",
+        Some(sel!(openGallery:)),
+        "g",
+        Some(NSEventModifierFlags::Command | NSEventModifierFlags::Option),
+    );
+    // SAFETY: target 只指向本壳的 HostDelegate（app.run 期间存活）。
+    unsafe { gallery.setTarget(Some(delegate)) };
 
     let edit = submenu(&bar, mtm, "编辑");
     for (name, action, key) in [

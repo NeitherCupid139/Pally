@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-DOCS |
-| 版本 | v0.15.2-draft |
+| 版本 | v0.15.3-draft |
 | 状态 | 草案 |
 | 最近更新 | 2026-10-24 |
 
@@ -127,3 +127,4 @@
 | v0.15.0-draft | 2026-10-24 | **文档体系补全**：`RPD.md`→`PRD.md`、`SPEC-TECH-STACK.md`→`TECH_STACK.md`（全仓引用同步）；新增 `AGENT_RUNTIME.md` / `DATA_MODEL.md` / `API_SPEC.md` / `PERMISSIONS.md` / `MULTI_AGENT.md` / `TESTING.md` / `DEPLOYMENT.md`；§5 待补清单移除已交付项；§1 索引同步各文档版本 | — |
 | v0.15.1-draft | 2026-10-24 | 移除 `apps/uikit`：§2 目录 README 说明不再提 uikit | — |
 | v0.15.2-draft | 2026-10-24 | 新增 `shared/components`（Layer 3 组件库）与 `apps/components`（画廊）：§2 目录 README 清单补两项 | — |
+| v0.15.3-draft | 2026-10-24 | Layer 3 定位校正为液态玻璃外壳（基础控件撤出） | — |

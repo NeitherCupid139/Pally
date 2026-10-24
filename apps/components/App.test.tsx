@@ -1,32 +1,27 @@
 import { expect, open, test } from "nsh/test";
 
-test("画廊渲染出三层清单与组件", async () => {
+test("画廊渲染出玻璃外壳与三层清单", async () => {
 	const app = await open("./App.tsx");
 	const texts = app.texts();
 
-	// 标题与三条分层的存在
-	expect(texts).toContain("Pally 组件");
+	expect(texts).toContain("液态玻璃");
+	expect(texts).toContain("GlassSurface");
+	expect(texts).toContain("GlassButton");
+	expect(texts).toContain("GlassSegmentedControl");
+	expect(texts).toContain("GlassSidebar");
 	expect(texts).toContain("层 2 · nsh/base");
 	expect(texts).toContain("层 1 · nsh primitives");
-
-	// 层 3 的关键组件都在场
-	expect(texts).toContain("Button");
-	expect(texts).toContain("SegmentedControl");
-	expect(texts).toContain("TextField");
-	expect(texts).toContain("TooltipBubble");
 });
 
-test("按钮可交互，Sheet 能打开", async () => {
+test("玻璃面板能打开并关闭", async () => {
 	const app = await open("./App.tsx");
+	expect(app.texts()).not.toContain("玻璃面板");
 
-	// Sheet 打开前没有面板标题
-	expect(app.texts()).not.toContain("底部面板");
-
-	await app.press("打开 Sheet");
-	expect(app.texts()).toContain("底部面板");
+	await app.press("打开面板");
+	expect(app.texts()).toContain("玻璃面板");
 
 	await app.press("完成");
 	// Sheet 有退场动画：等它走完再断言
 	await new Promise((resolve) => setTimeout(resolve, 600));
-	expect(app.texts()).not.toContain("底部面板");
+	expect(app.texts()).not.toContain("玻璃面板");
 });

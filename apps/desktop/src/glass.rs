@@ -27,14 +27,14 @@ use nsh_platform_macos::objc2::{
     define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly,
 };
 use nsh_platform_macos::objc2_app_kit::{
-    NSAccessibility, NSAutoresizingMaskOptions, NSAppearance, NSAppearanceCustomization,
-    NSAppearanceName, NSAppearanceNameAqua, NSBezelStyle, NSButton, NSButtonType,
+    NSAccessibility, NSAppearance, NSAppearanceCustomization, NSAppearanceName,
+    NSAppearanceNameAqua, NSAutoresizingMaskOptions, NSBezelStyle, NSButton, NSButtonType,
     NSCellImagePosition, NSColor, NSControlStateValueOff, NSControlStateValueOn, NSFont,
     NSFontWeightMedium, NSFontWeightSemibold, NSGlassEffectView, NSGlassEffectViewStyle, NSImage,
     NSImageScaling, NSImageSymbolConfiguration, NSSwitch, NSView,
 };
 use nsh_platform_macos::objc2_foundation::{
-    NSOperatingSystemVersion, NSObject, NSObjectProtocol, NSProcessInfo, NSRect, NSString,
+    NSObject, NSObjectProtocol, NSOperatingSystemVersion, NSProcessInfo, NSRect, NSString,
 };
 use nsh_platform_macos::{ComponentContext, NativeComponent};
 
@@ -276,7 +276,7 @@ impl NativeComponent for GlassButton {
                 self.button
                     .setAccessibilityLabel(Some(&NSString::from_str(label)));
                 self.button.setToolTip(Some(&NSString::from_str(label)));
-            },
+            }
             // `on` 有值 = 可切换按钮（顶栏的「当前页」），选中态的填充由
             // 系统 bezel 表达；`null` = 瞬时按钮。
             "on" => match value.and_then(|v| v.as_bool()) {
@@ -290,6 +290,21 @@ impl NativeComponent for GlassButton {
                 }
                 None => self.button.setButtonType(NSButtonType::MomentaryPushIn),
             },
+            // Layer 3 的 `GlassButton`：禁用与变体。AppKit 没有 prominent 档，
+            // 用系统强调色 tint 表达（`prominent`），其余保持系统玻璃材质。
+            "disabled" => {
+                let disabled = value.and_then(|v| v.as_bool()).unwrap_or(false);
+                self.button.setEnabled(!disabled);
+            }
+            "variant" => {
+                let variant = value.and_then(|v| v.as_str()).unwrap_or("regular");
+                let tint = if variant == "prominent" {
+                    Some(NSColor::controlAccentColor())
+                } else {
+                    None
+                };
+                self.button.setContentTintColor(tint.as_deref());
+            }
             _ => return,
         }
         self.resize();
@@ -345,7 +360,8 @@ impl ProminentGlassButton {
         button.setFont(Some(&font));
         // 铺满玻璃：nsh 只改根的 frame，contentView 与按钮靠自动缩放跟随。
         button.setAutoresizingMask(
-            NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable,
+            NSAutoresizingMaskOptions::ViewWidthSizable
+                | NSAutoresizingMaskOptions::ViewHeightSizable,
         );
 
         // SAFETY: `set_ivars` 之后立刻 `init`；target 由本结构体持有。
@@ -374,7 +390,11 @@ impl ProminentGlassButton {
     fn resize(&self) {
         let fit = self.button.fittingSize();
         let shown = self.glass.frame().size;
-        let height = if shown.height >= 8.0 { shown.height } else { fit.height };
+        let height = if shown.height >= 8.0 {
+            shown.height
+        } else {
+            fit.height
+        };
         self.glass.setCornerRadius(height.max(1.0) / 2.0);
         self.ctx.set_size(fit.width as f32, fit.height as f32);
     }

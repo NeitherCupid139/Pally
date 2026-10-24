@@ -31,14 +31,8 @@ impl Endpoint {
         let v: serde_json::Value =
             serde_json::from_str(&raw).map_err(|e| format!("ipc.json 不合法：{e}"))?;
         Ok(Self {
-            addr: v["addr"]
-                .as_str()
-                .ok_or("ipc.json 缺 addr")?
-                .to_string(),
-            token: v["token"]
-                .as_str()
-                .ok_or("ipc.json 缺 token")?
-                .to_string(),
+            addr: v["addr"].as_str().ok_or("ipc.json 缺 addr")?.to_string(),
+            token: v["token"].as_str().ok_or("ipc.json 缺 token")?.to_string(),
         })
     }
 }
@@ -67,7 +61,8 @@ pub fn request(
     req.push_str("\r\n");
     req.push_str(&body);
 
-    let mut stream = TcpStream::connect(&ep.addr).map_err(|e| format!("连不上 {}：{e}", ep.addr))?;
+    let mut stream =
+        TcpStream::connect(&ep.addr).map_err(|e| format!("连不上 {}：{e}", ep.addr))?;
     stream
         .set_read_timeout(Some(Duration::from_secs(10)))
         .and_then(|()| stream.set_write_timeout(Some(Duration::from_secs(10))))

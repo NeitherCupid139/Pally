@@ -1,13 +1,13 @@
-// Layer 3 · SegmentedControl —— 苹果风格分段控件（胶囊背景 + 白色滑块）。
-// 行为在 `nsh/base` 的 Tabs/Tab（层 2）。
-// 原生优先：宿主注册了 `PallySegmentedControl`（SwiftUI Picker .segmented）。
+// Layer 3 · GlassSegmentedControl —— 玻璃分段控件。
+// 原生优先：宿主注册了 `PallyGlassSegmented`（`NSSegmentedControl` / `UISegmentedControl`）。
 
 import { Text } from "nsh"
 import { Tab, Tabs } from "nsh/base"
-import { NativeSegmentedControl, hasNative } from "./native"
-import { colors, font, radii } from "./tokens"
+import { glassStyle } from "./glass"
+import { NativeGlassSegmented, hasNative } from "./native"
+import { colors, font, radii, space } from "./tokens"
 
-export interface SegmentedControlProps {
+export interface GlassSegmentedControlProps {
   options: string[]
   value: number
   onChange?: (index: number) => void
@@ -16,14 +16,14 @@ export interface SegmentedControlProps {
   style?: import("nsh").ViewStyle
 }
 
-export function SegmentedControl(props: SegmentedControlProps) {
+export function GlassSegmentedControl(props: GlassSegmentedControlProps) {
   const fallback = (
     <Tabs
       style={{
         flexDirection: "row",
-        backgroundColor: colors.fill,
-        borderRadius: radii.md,
-        padding: 2,
+        gap: 2,
+        padding: 3,
+        ...glassStyle("regular", radii.pill),
         ...props.style,
       }}
     >
@@ -33,12 +33,12 @@ export function SegmentedControl(props: SegmentedControlProps) {
           onPress={() => props.onChange?.(index)}
           style={{
             flex: 1,
-            height: 32,
-            borderRadius: radii.sm,
+            height: 30,
+            borderRadius: radii.pill,
             alignItems: "center",
             justifyContent: "center",
-            backgroundColor: props.value === index ? colors.background : "transparent",
-            boxShadow: props.value === index ? "0 1px 3px rgba(0,0,0,.12)" : undefined,
+            backgroundColor: props.value === index ? "rgba(255,255,255,0.85)" : "transparent",
+            boxShadow: props.value === index ? "0 1px 2px rgba(0,0,0,0.12)" : undefined,
           }}
         >
           <Text
@@ -46,6 +46,7 @@ export function SegmentedControl(props: SegmentedControlProps) {
               fontSize: font.callout,
               fontWeight: props.value === index ? "600" : "500",
               color: colors.label,
+              paddingHorizontal: space.x2,
             }}
           >
             {option}
@@ -56,13 +57,13 @@ export function SegmentedControl(props: SegmentedControlProps) {
   )
 
   return (
-    <If when={hasNative("PallySegmentedControl")} else={fallback}>
-      <NativeSegmentedControl
+    <If when={hasNative("PallyGlassSegmented")} else={fallback}>
+      <NativeGlassSegmented
         labels={props.options}
         selected={props.value}
         label={props.label ?? ""}
         onChange={(index) => props.onChange?.(index)}
-        style={{ height: 32, ...props.style }}
+        style={{ height: 36, ...props.style }}
       />
     </If>
   )
