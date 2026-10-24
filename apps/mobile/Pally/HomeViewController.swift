@@ -16,6 +16,10 @@ final class HomeViewController: UIViewController {
         // 不经 TSX 沙箱；`approval.*` / `grant.*` / `device.*` 永不授予 TSX 模块）。
         navigationItem.rightBarButtonItems = [
             UIBarButtonItem(
+                title: "组件", style: .plain, target: self,
+                action: #selector(openGallery)
+            ),
+            UIBarButtonItem(
                 title: "连接", style: .plain, target: self,
                 action: #selector(openConnection)
             ),
@@ -71,6 +75,9 @@ final class HomeViewController: UIViewController {
             app.register(component: "PallyProminentGlassButton") { ctx in
                 ProminentGlassButtonComponent(ctx: ctx)
             }
+            // Layer 3 原生组件（SwiftUI）：与 shared/components 的
+            // PallyButton / PallySwitch / PallyTextField / PallySegmentedControl 对应。
+            PallyComponents.register(app)
             try app.loadBundle(at: url)
         } catch {
             NSLog("pally: 无法加载模块: \(error)")
@@ -89,6 +96,11 @@ final class HomeViewController: UIViewController {
     // P0.12：设备凭据 / 连接设置（票据由 IPCClient 自动换取）。
     @objc private func openConnection() {
         present(UINavigationController(rootViewController: ConnectionViewController()), animated: true)
+    }
+
+    // Layer 3 组件画廊（apps/components）：与主窗口同一套原生组件。
+    @objc private func openGallery() {
+        present(UINavigationController(rootViewController: GalleryViewController()), animated: true)
     }
 
     // 模块用 StatusBar 设置状态栏时透传（NSH 文档要求宿主转发）。

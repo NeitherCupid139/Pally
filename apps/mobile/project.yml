@@ -18,8 +18,12 @@ targets:
     sources:
       # 宿主自己的 Swift 代码；Pally/nsh（生成的模块资源）单独作为 folder reference
       - path: Pally
-        excludes: ["nsh"]
+        excludes: ["nsh", "nsh-gallery"]
       - path: Pally/nsh
+        type: folder
+        buildPhase: resources
+      # Layer 3 组件画廊的 bundle（scripts/sync.sh 生成）
+      - path: Pally/nsh-gallery
         type: folder
         buildPhase: resources
     dependencies:
