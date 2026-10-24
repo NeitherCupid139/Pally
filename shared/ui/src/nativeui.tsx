@@ -197,7 +197,7 @@ export function SendButton(props: {
   const fallback = (
     <View
       onPress={props.onClick}
-      accessibilityRole="button"
+      role="button"
       accessibilityLabel={props.label}
       style={{
         width: 40,
@@ -252,7 +252,7 @@ export function BarSwitch(props: {
       else={
         <View
           onPress={() => props.onChange(!props.checked)}
-          accessibilityRole="switch"
+          role="switch"
           accessibilityState={{ checked: props.checked }}
           accessibilityLabel={props.label}
           style={{

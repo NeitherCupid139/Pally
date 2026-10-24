@@ -102,7 +102,7 @@ export function Btn({
   return (
     <View
       onPress={onClick}
-      accessibilityRole="button"
+      role="button"
       style={{
         height: 40,
         flexDirection: "row",
@@ -181,7 +181,7 @@ export function GlassButton({
   return (
     <View
       onPress={onClick}
-      accessibilityRole="button"
+      role="button"
       accessibilityLabel={label}
       style={{
         flexShrink: 0,

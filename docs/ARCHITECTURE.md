@@ -85,6 +85,7 @@ flowchart TB
 | `apps/mobile` | NSH 宿主壳 | ☆ | 同上（iOS / Android） |
 | `apps/web` | NSH 宿主壳 | ☆ | 同上（HTML 后端） |
 | `shared/ui` | NSH TSX 模块 | ☆ | 页面与交互，被上面三个宿主共享 |
+| `apps/uikit` | 组件库 + 画廊 | ☆ | HeroUI v3 全部 72 个组件的 NSH 复刻与预览器（独立 app，不进生产路径，见 §1.2） |
 | `apps/server` | **中转** | ☆ | 控制面 + Relay，转发加密帧，不做业务决策、不存正文 |
 
 ```
@@ -94,6 +95,7 @@ Pally/
 │   ├── desktop/    # NSH 宿主壳（AppKit / Win32+Direct2D / GTK4）        [P0.10 macOS 最小壳]
 │   ├── mobile/     # NSH 宿主壳（iOS / Android）                          [P0.10 iOS 最小壳]
 │   ├── web/        # NSH 宿主壳（HTML）                                   [待建]
+│   ├── uikit/      # HeroUI 组件复刻 + 画廊（独立 app）                  [组件已完成，视觉待人工]
 │   ├── server/     # 仅中转：控制面 + Relay                               [P0.12 契约同形骨架]
 ├── shared/
 │   └── ui/         # NSH TSX 模块（nsh + nsh/*；禁 react/react-dom）    [P0.9 已移植，视觉已人工过关]
@@ -105,6 +107,16 @@ Pally/
     ├── CHANGELOG.md    # 暂停维护（正式版起记录）
     └── adr/            # 架构决策记录
 ```
+
+### 1.0 进生产路径的 app 与不进生产路径的 app
+
+| | 进生产路径 | 说明 |
+| --- | --- | --- |
+| `shared/ui` | 是 | 随 `apps/desktop` / `apps/mobile` / `apps/web` 打包进客户端，是 Pally 唯一的交付 UI |
+| `apps/uikit` | 否 | 组件库与画廊：HeroUI 全部组件的 NSH 复刻。它有自己的 `nsh.json`（id `dev.pally.uikit`），**不被任何宿主壳引用**；删掉它对 Pally 无影响 |
+
+两者只共享一件事：`nsh` 版本（锁 `0.2.0`，见 `SPEC-TECH-STACK.md` §7）。
+共用组件需要先把 `apps/uikit` 的主题并入 `shared/ui` 的 `nsh.json`，不在 P0 范围。
 
 ### 1.1 `apps/cli` 内部结构
 

@@ -94,7 +94,7 @@ function Row({
   return (
     <View
       onPress={onClick}
-      accessibilityRole={onClick ? "button" : undefined}
+      role={onClick ? "button" : undefined}
       style={{
         width: "100%",
         flexDirection: "column",
@@ -136,7 +136,7 @@ function Segmented<T extends string>({
       {options.map(([v, l]) => (
         <View
           onPress={() => onChange(v)}
-          accessibilityRole="button"
+          role="button"
           accessibilityState={{ selected: v === value }}
           style={{
             height: 32,
@@ -227,7 +227,7 @@ function AppRow({
               busy.set(false)
             }, 900)
           }}
-          accessibilityRole="button"
+          role="button"
           style={{
             height: 32,
             minWidth: 92,
@@ -550,7 +550,7 @@ export function SectionBody({ id, p }: { id: SectionId; p: SettingsProps }) {
                   <View
                     disabled={disabled}
                     onPress={() => p.onTogglePin(b.id)}
-                    accessibilityRole="button"
+                    role="button"
                     style={{
                       height: 32,
                       flexShrink: 0,
@@ -660,7 +660,7 @@ export function SettingsDialog({
           </Text>
           <View
             onPress={() => sec.set("account")}
-            accessibilityRole="button"
+            role="button"
             style={{
               flexDirection: "row",
               alignItems: "center",
@@ -685,7 +685,7 @@ export function SettingsDialog({
           {SECTIONS.map(({ id, label, tint, icon }) => (
             <View
               onPress={() => sec.set(id)}
-              accessibilityRole="button"
+              role="button"
               style={{
                 flexDirection: "row",
                 alignItems: "center",
@@ -720,14 +720,14 @@ export function SettingsDialog({
             </Text>
             <View
               onPress={onClose}
-              accessibilityRole="button"
+              role="button"
               accessibilityLabel="关闭设置"
               style={{ width: 36, height: 36, alignItems: "center", justifyContent: "center", borderRadius: 999 }}
             >
               <Icon name="x" size={19} color="rgba(0,0,0,0.5)" />
             </View>
           </View>
-          <Scroll style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 32, paddingBottom: 40, paddingTop: 4, gap: 28 }}>
+          <Scroll style={{ flex: 1 }} contentStyle={{ paddingHorizontal: 32, paddingBottom: 40, paddingTop: 4, gap: 28 }}>
             <SectionBody id={sec()} p={p} />
           </Scroll>
         </View>
@@ -757,7 +757,7 @@ export function SettingsPage(p: SettingsProps) {
           <View style={{ height: 56, flexDirection: "row", alignItems: "center", paddingHorizontal: 8 }}>
             <View
               onPress={() => sec.set(null)}
-              accessibilityRole="button"
+              role="button"
               style={{
                 zIndex: 1,
                 height: 40,
@@ -779,7 +779,7 @@ export function SettingsPage(p: SettingsProps) {
             </View>
           </View>
         </View>
-        <Scroll style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 20, paddingBottom: 96, gap: 28 }}>
+        <Scroll style={{ flex: 1 }} contentStyle={{ paddingHorizontal: 16, paddingTop: 20, paddingBottom: 96, gap: 28 }}>
           <SectionBody id={cur} p={p} />
         </Scroll>
       </View>
@@ -787,7 +787,7 @@ export function SettingsPage(p: SettingsProps) {
   }
 
   return (
-    <Scroll style={{ minWidth: 0, flex: 1, backgroundColor: "#fff" }} contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 18, paddingBottom: 96 }}>
+    <Scroll style={{ minWidth: 0, flex: 1, backgroundColor: "#fff" }} contentStyle={{ paddingHorizontal: 16, paddingTop: 18, paddingBottom: 96 }}>
       <Text
         style={{
           paddingHorizontal: 4,
@@ -801,7 +801,7 @@ export function SettingsPage(p: SettingsProps) {
       </Text>
       <View
         onPress={() => sec.set("account")}
-        accessibilityRole="button"
+        role="button"
         style={{
           marginTop: 16,
           flexDirection: "row",

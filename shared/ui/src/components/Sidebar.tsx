@@ -108,7 +108,7 @@ function BotMenu({
           if (!bot.pinned && !canPin) return
           onPin()
         }}
-        accessibilityRole="button"
+        role="button"
         style={{ ...item, opacity: !bot.pinned && !canPin ? 0.4 : 1 }}
       >
         <Icon name={bot.pinned ? "pinOff" : "pin"} size={18} color="rgba(0,0,0,0.55)" />
@@ -117,7 +117,7 @@ function BotMenu({
         </Text>
       </View>
 
-      <View onPress={onUnread} accessibilityRole="button" style={item}>
+      <View onPress={onUnread} role="button" style={item}>
         <Icon name="dot" size={18} color="rgba(0,0,0,0.55)" />
         <Text style={{ fontSize: 15 }}>{bot.unread ? "标为已读" : "标为未读"}</Text>
       </View>
@@ -126,7 +126,7 @@ function BotMenu({
 
       <View
         onPress={() => (confirm() ? onDelete() : confirm.set(true))}
-        accessibilityRole="button"
+        role="button"
         style={{ ...item, backgroundColor: confirm() ? "rgba(229,55,43,0.1)" : undefined }}
       >
         <Icon name="trash" size={18} color="#E5372B" />
@@ -365,13 +365,12 @@ export default function Sidebar(props: {
           <Icon name="search" size={18} color="rgba(0,0,0,0.4)" />
           <Input
             value={q()}
-            onChangeText={q.set}
+            onChange={q.set}
             placeholder="搜索"
-            placeholderTextColor="rgba(0,0,0,0.4)"
-            style={{ flex: 1, minWidth: 0, fontSize: 15.5 }}
+            style={{ flex: 1, minWidth: 0, fontSize: 15.5, placeholderColor: "rgba(0,0,0,0.4)" }}
           />
           {!!q() && (
-            <View onPress={() => q.set("")} accessibilityRole="button" accessibilityLabel="清除搜索">
+            <View onPress={() => q.set("")} role="button" accessibilityLabel="清除搜索">
               <Icon name="x" size={16} color="rgba(0,0,0,0.4)" />
             </View>
           )}
@@ -380,7 +379,7 @@ export default function Sidebar(props: {
 
       <Scroll
         style={{ flex: 1 }}
-        contentContainerStyle={{ paddingHorizontal: 8, paddingBottom: 88, gap: 2 }}
+        contentStyle={{ paddingHorizontal: 8, paddingBottom: 88, gap: 2 }}
       >
         {/* 置顶区：3 列网格 */}
         {pins().length > 0 && (
@@ -399,7 +398,7 @@ export default function Sidebar(props: {
                   <View
                     onPress={() => props.onSelect(b().id)}
                     onLongPress={() => menuId.set(b().id)}
-                    accessibilityRole="button"
+                    role="button"
                     style={{
                       alignItems: "center",
                       width: "100%",
@@ -492,7 +491,7 @@ export default function Sidebar(props: {
                 <View
                   onPress={() => props.onSelect(b().id)}
                   onLongPress={() => menuId.set(b().id)}
-                  accessibilityRole="button"
+                  role="button"
                   style={{
                     flexDirection: "row",
                     alignItems: "center",
@@ -589,7 +588,7 @@ export default function Sidebar(props: {
                 {desktop && (
                   <View
                     onPress={() => menuId.set(b().id)}
-                    accessibilityRole="button"
+                    role="button"
                     accessibilityLabel={`${b().name} 的更多操作`}
                     style={{
                       position: "absolute",
@@ -660,7 +659,7 @@ export default function Sidebar(props: {
       {desktop && (
         <View
           onPress={props.onSettings}
-          accessibilityRole="button"
+          role="button"
           style={{
             flexShrink: 0,
             flexDirection: "row",

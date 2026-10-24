@@ -12,7 +12,7 @@
 
 import { Scroll, Text, View, effect, signal, type JSX } from "nsh"
 import { Canvas } from "nsh/canvas"
-import { Platform, windowSize } from "nsh/device"
+import { platform, windowSize } from "nsh/device"
 import { Image } from "nsh/image"
 import type { AppId, Bot } from "../data"
 import { MUSIC_ART, USER } from "../data"
@@ -109,7 +109,7 @@ function TaskRow({ t, onOpen }: { t: Task; onOpen: (id: string) => void }) {
   return (
     <View
       onPress={() => onOpen(t.bot.id)}
-      accessibilityRole="button"
+      role="button"
       style={{
         width: "100%",
         flexDirection: "row",
@@ -188,7 +188,7 @@ function Connect({
       <Text style={{ fontSize: 14, lineHeight: 17.5, color: "rgba(0,0,0,0.5)" }}>{line}</Text>
       <View
         onPress={() => onConnect(app)}
-        accessibilityRole="button"
+        role="button"
         style={{
           height: 36,
           flexDirection: "row",
@@ -899,7 +899,7 @@ function Frame({
           >
             <View
               onPress={index === 0 ? undefined : () => onMove(-1)}
-              accessibilityRole="button"
+              role="button"
               accessibilityLabel={`把${name}前移`}
               style={{
                 width: 32,
@@ -920,7 +920,7 @@ function Frame({
                 {(["s", "m", "l"] as const).map((sz) => (
                   <View
                     onPress={() => onResize(sz)}
-                    accessibilityRole="radio"
+                    role="radio"
                     accessibilityState={{ checked: slot.size === sz }}
                     style={{
                       height: 32,
@@ -947,7 +947,7 @@ function Frame({
             )}
             <View
               onPress={index === count - 1 ? undefined : () => onMove(1)}
-              accessibilityRole="button"
+              role="button"
               accessibilityLabel={`把${name}后移`}
               style={{
                 width: 32,
@@ -1118,7 +1118,7 @@ function DoneWidget({
             <View>
               <View
                 onPress={() => onOpen(t.bot.id)}
-                accessibilityRole="button"
+                role="button"
                 style={{
                   width: "100%",
                   flexDirection: "row",
@@ -1182,7 +1182,7 @@ export default function Home(props: {
   const layout = signal<Slot[]>(readLayout())
   const editing = signal(false)
   const desktop = useIsDesktop()
-  const wide = Platform.isDesktop && windowSize().width >= 1280
+  const wide = platform.idiom === "desktop" && windowSize().width >= 1280
 
   effect(() => {
     try {
@@ -1396,7 +1396,7 @@ export default function Home(props: {
               </Text>
               <View
                 onPress={() => layout.set(DEFAULT_LAYOUT)}
-                accessibilityRole="button"
+                role="button"
               >
                 <Text style={{ fontSize: 13.5, fontWeight: "500", color: "rgba(0,0,0,0.5)" }}>
                   恢复默认
@@ -1427,7 +1427,7 @@ export default function Home(props: {
                         },
                       ])
                     }
-                    accessibilityRole="button"
+                    role="button"
                     style={{
                       flexDirection: "row",
                       alignItems: "center",

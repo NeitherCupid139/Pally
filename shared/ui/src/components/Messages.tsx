@@ -98,7 +98,7 @@ function ComputerCard({
       >
         {m.task}
       </Text>
-      <View onPress={a.openComputer} accessibilityRole="button">
+      <View onPress={a.openComputer} role="button">
         <ComputerPreview done={done} />
       </View>
       {done ? (
@@ -400,7 +400,7 @@ function ApprovalCard({
           ))}
           <View
             onPress={() => open.update((o) => !o)}
-            accessibilityRole="button"
+            role="button"
             style={{ alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 4, paddingVertical: 4 }}
           >
             <Text style={{ fontSize: 13.5, fontWeight: "500", color: "rgba(0,0,0,0.55)" }}>
@@ -512,7 +512,7 @@ function PermissionCard({
                   ? () => on.update((o) => ({ ...o, [app]: !o[app] }))
                   : undefined
               }
-              accessibilityRole={pending ? "checkbox" : undefined}
+              role={pending ? "checkbox" : undefined}
               accessibilityState={{ checked }}
               style={{
                 flexDirection: "row",

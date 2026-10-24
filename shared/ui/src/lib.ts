@@ -2,10 +2,10 @@
 //
 // 差异（已记入 COMPAT.md）：
 // - `useIsDesktop`（React 的 useSyncExternalStore + matchMedia）
-//   → NSH 的 `windowSize()` reactivity + `Platform.isDesktop`。
+//   → NSH 的 `windowSize()` reactivity + `platform.idiom`（0.2.0 起，
+//     旧的 `Platform.isDesktop` 随 RN 风格 API 一起改名）。
 
-import { Platform } from "nsh/device"
-import { windowSize } from "nsh/device"
+import { platform, windowSize } from "nsh/device"
 
 export const cn = (...c: (string | false | null | undefined)[]) =>
   c.filter(Boolean).join(" ")
@@ -30,7 +30,10 @@ export const isWide = () => windowSize().width >= 768
  * 是否按桌面布局渲染。与设计稿的 `useIsDesktop()` 同义，但不需要订阅：
  * `windowSize()` 是 NSH 的响应式访问器，读它的组件会在尺寸变化时重渲。
  */
-export const useIsDesktop = () => Platform.isDesktop && isWide()
+export const useIsDesktop = () => isDesktop() && isWide()
+
+/** 旧 `Platform.isDesktop`：macOS / Windows / Linux，以及带鼠标的宽浏览器视口。 */
+export const isDesktop = () => platform.idiom === "desktop"
 
 /** 当前安全区（供自定义 padding 使用；`SafeAreaView` 之外的场景）。 */
 export const px = (n: number) => n

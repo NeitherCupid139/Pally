@@ -90,7 +90,7 @@ function Composer({
           <Text style={{ fontSize: 13.5 }}>{att()}</Text>
           <View
             onPress={() => att.set(null)}
-            accessibilityRole="button"
+            role="button"
             accessibilityLabel="移除附件"
             style={{
               width: 20,
@@ -142,7 +142,7 @@ function Composer({
               ).map(([k, ico, label]) => (
                 <View
                   onPress={() => pick(k)}
-                  accessibilityRole="button"
+                  role="button"
                   style={{
                     flexDirection: "row",
                     alignItems: "center",
@@ -222,11 +222,19 @@ function Composer({
           <Input
             multiline
             value={text()}
-            onChangeText={(t: string) => text.set(t)}
+            onChange={(t: string) => text.set(t)}
             placeholder={`给 ${bot.name} 发消息`}
-            placeholderTextColor="rgba(0,0,0,0.35)"
-            onSubmitEditing={() => send()}
-            style={{ flex: 1, minHeight: 40, paddingVertical: 9, fontSize: 16 }}
+            onSubmit={(e: { text: string }) => {
+              void e
+              send()
+            }}
+            style={{
+              flex: 1,
+              minHeight: 40,
+              paddingVertical: 9,
+              fontSize: 16,
+              placeholderColor: "rgba(0,0,0,0.35)",
+            }}
           />
         )}
 
@@ -346,7 +354,7 @@ export default function Chat(props: {
       <Scroll
         ref={(r: unknown) => scroller.set(r as never)}
         style={{ flex: 1 }}
-        contentContainerStyle={{
+        contentStyle={{
           maxWidth: 780,
           paddingHorizontal: 14,
           paddingBottom: 144,

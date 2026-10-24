@@ -6,13 +6,21 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-NSH_VERSION=0.1.1
-embed="${PALLY_NSH_EMBED:-$(brew --cellar)/nsh/$NSH_VERSION/libexec/embed/ios}"
+NSH_VERSION=0.2.0
+# 发行包布局：0.2.0 起是 `~/.nsh/embed/ios`（install.sh 安装到 ~/.nsh）；
+# 0.1.1 是 Homebrew 的 `$(brew --cellar)/nsh/<ver>/libexec/embed/ios`。
+if [ -n "${PALLY_NSH_EMBED:-}" ]; then
+    embed="$PALLY_NSH_EMBED"
+elif [ -d "$HOME/.nsh/embed/ios" ]; then
+    embed="$HOME/.nsh/embed/ios"
+else
+    embed="$(brew --cellar)/nsh/$NSH_VERSION/libexec/embed/ios"
+fi
 
 if [ ! -d "$embed/NativeShell.xcframework" ]; then
     echo "NativeShell.xcframework 不存在：$embed" >&2
-    echo "先安装锁版本的 nsh（brew install nsh@$NSH_VERSION 或 brew install nsh），" >&2
-    echo "或用 PALLY_NSH_EMBED 指向 embed/ios 目录（见 docs/SPEC-TECH-STACK.md SS8）" >&2
+    echo "先装锁版本的 nsh（curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v$NSH_VERSION sh），" >&2
+    echo "或用 PALLY_NSH_EMBED 指向 embed/ios 目录（见 docs/SPEC-TECH-STACK.md §8）" >&2
     exit 1
 fi
 

@@ -14,7 +14,7 @@
 //   用 `editable={false}`。
 
 import { Canvas, Path2D } from "nsh/canvas"
-import { Input, Text, View, signal, type JSX } from "nsh"
+import { Input, Text, View, signal, type Bounds, type JSX } from "nsh"
 import { cn } from "../lib"
 import { Spinner } from "./Icon"
 
@@ -25,8 +25,8 @@ function useMeasuredSize() {
   const size = signal<{ w: number; h: number } | null>(null)
   return {
     size,
-    onLayout: (e: { width: number; height: number }) =>
-      size.set({ w: e.width, h: e.height }),
+    onLayout: (bounds: Bounds) =>
+      size.set({ w: bounds.size.width, h: bounds.size.height }),
   }
 }
 
@@ -242,6 +242,7 @@ function Login({
     paddingHorizontal: 12,
     fontSize: 13,
     color: "#000",
+    placeholderColor: "rgba(0,0,0,0.35)",
   }
   const submit = () => {
     if (interactive && ready() && !loading) onSubmit?.()
@@ -271,27 +272,27 @@ function Login({
             autoCapitalize="none"
             autoCorrect={false}
             value={email()}
-            onChangeText={email.set}
-            editable={interactive}
+            onChange={email.set}
+            readonly={!interactive}
             autoFocus={interactive}
             style={field}
           />
           <Input
             placeholder="密码"
-            secureTextEntry
+            masked
             autoCapitalize="none"
             autoCorrect={false}
             value={pw()}
-            onChangeText={pw.set}
-            editable={interactive}
-            onSubmitEditing={submit}
+            onChange={pw.set}
+            readonly={!interactive}
+            onSubmit={submit}
             style={field}
           />
         </View>
         <View
           onPress={submit}
           disabled={!interactive}
-          accessibilityRole="button"
+          role="button"
           style={{
             marginTop: 16,
             height: 40,

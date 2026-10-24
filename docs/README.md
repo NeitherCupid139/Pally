@@ -38,8 +38,8 @@
 | `adr/ADR-000N-*.md` | 单个决策的背景与后果 | 提出者 |
 | `CHANGELOG.md` | 暂停维护（0.x 草案期不记录，正式版起恢复） | — |
 
-各目录另有自己的 README（`apps/cli`、`apps/desktop`、`apps/mobile`、`apps/server`、`shared/ui`），
-记该目录的用法与边界；`shared/ui/COMPAT.md` 记移植对照与差异。
+各目录另有自己的 README（`apps/cli`、`apps/desktop`、`apps/mobile`、`apps/server`、`shared/ui`、`apps/uikit`），
+记该目录的用法与边界；`shared/ui/COMPAT.md` 与 `apps/uikit/COMPAT.md` 各记自己的移植对照与差异。
 
 ---
 

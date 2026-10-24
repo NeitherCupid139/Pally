@@ -17,7 +17,7 @@
 | --- | --- | --- |
 | `div` / `section` / `nav` | `View` | Taffy flexbox，`style` 或 Tailwind `class` |
 | `span` / `p` / `h1..h4` | `Text` | 嵌套 `Text` 是同一段的 span |
-| `button` | `View` + `onPress` + `accessibilityRole="button"` | NSH 没有 button 元素 |
+| `button` | `View` + `onPress` + `role="button"` | NSH 没有 button 元素 |
 | `textarea` / `input` | `Input`（`multiline`） | 原生输入，键盘行为由系统给 |
 | `img` | `Image`（设计稿里用 `<Scaled>` 包 ComputerScreen） | 未移植的界面见 §3 |
 | `svg` + `path` | `Canvas` + `Path2D`（SVG path 数据由平台解析） | 几何数据逐条照抄，形状一致 |
@@ -25,7 +25,7 @@
 | `useEffect` | `effect(() => { … })` | 返回的函数即 cleanup |
 | `useMemo` / `useCallback` | 普通函数 / `computed` | 本模块里直接算，够快 |
 | `.map()` + `key=` | `<Each of={…} key={…}>` | NSH 的 `key` 只属于 `Each` |
-| `useSyncExternalStore` + `matchMedia` | `Platform.isDesktop` + `windowSize()` | `windowSize()` 是响应式访问器 |
+| `useSyncExternalStore` + `matchMedia` | `platform.idiom === "desktop"` + `windowSize()` | `windowSize()` 是响应式访问器 |
 | `localStorage` | `src/store.ts`（内存） | 跨启动持久化归宿主 Adapter，见 §2 |
 | `@keyframes`（index.css） | 内置 `spin` / `ping` / `pulse` / `bounce` | 自定义曲线未复刻，见 §2 |
 | `.glass` / `.glass-dark` / `.glass-pressed` | `src/theme.ts` 的内联等价样式 | 含 `::before` 径向高光（子 View） |
@@ -44,7 +44,7 @@
 | C-6 | 引导页状态 | `localStorage` 跨启动记住"已完成" | `src/store.ts` 只在本次运行内保留 | 重开应用会再次显示引导 |
 | C-7 | `Messages` `Typing` | `.anim-typing` 三点上下位移 | `bounce` + 150ms 递增延迟 | 位移方向为上下跳动，接近但非同一曲线 |
 | C-8 | `Chat` 附件菜单遮罩 | 全屏 `fixed inset-0` 点击关闭 | 只做菜单本身（点击外部关闭未实现） | 需点一次 Add 收起 |
-| C-9 | `desktop` 断点 | `md:` = `(min-width: 48rem)` | `Platform.isDesktop && windowSize().width >= 768` | 平板横屏可能与设计稿不同 |
+| C-9 | `desktop` 断点 | `md:` = `(min-width: 48rem)` | `isDesktop() && windowSize().width >= 768`（`isDesktop` = `platform.idiom === "desktop"`） | 平板横屏可能与设计稿不同 |
 | C-10 | `Sidebar` 更多菜单 | 右键（`onContextMenu`）或 450ms 长按，菜单 `fixed` 定位到指针处 | `onLongPress`（触屏与桌面都可用；NSH 无右键 API），菜单**锚定在该行内部** | 菜单位置不同，功能一致 |
 | C-11 | `Sidebar` 行内的 More 按钮 | `md:group-hover:opacity-100`（悬停才出现） | 桌面端常显 | 桌面端多一个常驻按钮 |
 | C-12 | `NewBotDialog` / `SettingsDialog` | Escape 关闭走 `window` keydown；底部安全区 `env(safe-area-inset-bottom)` | Escape 走 `nsh/keymap`（移动端无键盘自然不触发）；安全区用固定 padding，真实安全区归宿主壳。**桌面端弹窗窗口整体原生化（2026-10-23 人工指示，P0.15）**：设置 / 新建 bot 不再是主窗内的遮罩卡片，而是宿主原生 `NSWindow` + 独立引擎实例（`apps/desktop/src/dialogs.rs`，内容 = `DialogsSettings.tsx` / `DialogsNewBot.tsx` 编译的 bundle）；关闭 = 系统关闭按钮 / Escape（keymap）/ 卡片 ✕（关窗命令）；主窗与 dialog 窗经 `src/dialoghost.tsx` ↔ `src/dialui.tsx` 两个宿主桥同步状态（快照外发 / 补丁回写，宿主零业务判定）。遮罩与居中定位、`zIndex`、阴影都由窗口系统接管，设计稿的弹窗卡片样式不再出现在桌面 | 桌面是独立原生窗口（系统标题栏、可拖动、与主窗独立聚焦）；遮罩半透明层不复存在；移动端仍是主窗内的底部弹层（原样） |
@@ -128,3 +128,37 @@ C-31 是全量中文化（界面文案与设计稿逐字不同）。
 4. **类型来自 `apps/cli/src/api/`**：`pally contract` 打印的 TS 声明是唯一真源，
    不得在本模块手写同名类型。
 5. **禁止** `react` / `react-dom` / DOM API / `localStorage`。
+
+---
+
+## 4. nsh 0.2.0 升级的机械改名（2026-10-24）
+
+仓库从 nsh `0.1.1` 升到 `0.2.0`（见 `docs/SPEC-TECH-STACK.md` §7 与
+`docs/adr/ADR-0003`）。上游在这一版把 React Native 风格的 API 换成了自己的名字，
+本模块按官方迁移表逐项改名，**没有视觉变化**：
+
+| 0.1.1 | 0.2.0 | 说明 |
+| --- | --- | --- |
+| `accessibilityRole=` | `role=` | 无障碍角色 |
+| `onLayout={(e) => e.width}` | `onLayout={(bounds) => bounds.size.width}` | 事件载荷变成带 origin/size 的 `Bounds` |
+| `onChangeText=` / `onSubmitEditing=` | `onChange=` / `onSubmit=` | `onSubmit` 收到 `{ text }` |
+| `secureTextEntry` | `masked` | 密码输入 |
+| `editable={false}` | `readonly` | 只读字段 |
+| `placeholderTextColor=` | `style.placeholderColor` | 占位符颜色进了 `TextStyle` |
+| `contentContainerStyle=` | `contentStyle=`（Scroll） | 列表内容容器 |
+| `showsIndicator={false}` | `scrollbar={false}` | 滚动条 |
+| `Platform.isDesktop` | `platform.idiom === "desktop"` | `nsh/device` 的 `Platform` 被移除 |
+| `Clipboard.setString()` | `Clipboard.writeText()` | 变成异步 |
+| `import type { LayoutEvent }` | `import type { Bounds }` | 布局事件类型 |
+
+另外三处非改名，是 0.2.0 的语义变化：
+
+- **`<View>` 里的裸文本被拒**（构建报 `text in <View> is not shown`）。
+  `Onboarding.tsx` 里有一处 `</Text>                </View>` 同行尾随空白被当成文本节点，
+  断开成两行即修复。
+- **`nsh check` 现在会跑 TS 7**，`tsconfig.json` 改成 `extends: "./.nsh/tsconfig.json"`
+  （生成物），自己的 `include` 只留源码。
+- **`apps/desktop/build.rs` 增加版本闸门**：`nsh --version` 不是 `0.2.0` 就直接
+  构建失败。原因：bundle 的字节码与运行时版本绑定，而 build.rs 之前直接调 PATH 上的
+  `nsh`——本机 PATH 里还是 Homebrew 的 0.1.1，它会静默把 `shared/ui/.nsh/types`
+  重写成 0.1.1 的类型（踩过）。现在用 `NSH=/path/to/nsh` 或 PATH 里的正确版本。

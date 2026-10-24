@@ -183,7 +183,7 @@ export default function TasksPage(props: {
   const card = (t: Task) => (
     <View
       onPress={() => props.onOpen(t.bot.id)}
-      accessibilityRole="button"
+      role="button"
       style={{
         flexDirection: "row",
         alignItems: "center",
@@ -266,7 +266,7 @@ export default function TasksPage(props: {
   return (
     <Scroll
       style={{ flex: 1, minWidth: 0, backgroundColor: "#fff" }}
-      contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 96 }}
+      contentStyle={{ paddingHorizontal: 16, paddingBottom: 96 }}
     >
       <Text
         style={{
@@ -317,7 +317,7 @@ export default function TasksPage(props: {
                   {approval ? (
                     <View
                       onPress={() => bridgeCommand("decideApproval", { id: approval.id })}
-                      accessibilityRole="button"
+                      role="button"
                       style={{
                         flexShrink: 0,
                         borderRadius: 999,
@@ -420,7 +420,7 @@ export function TabBar({
           return (
             <View
               onPress={() => onChange(id)}
-              accessibilityRole="button"
+              role="button"
               accessibilityState={{ selected: active }}
               style={{
                 flex: 1,

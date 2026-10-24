@@ -4,16 +4,59 @@
 
 use std::{path::PathBuf, process::Command};
 
+/// 与 `Cargo.toml` 的 `nsh-engine`、`apps/mobile/scripts/sync.sh` 的
+/// `NSH_VERSION` 必须是同一版本：bundle 的字节码与运行时版本绑定
+/// （`BYTECODE_VERSION`），CLI 版本漂了就会构建出壳加载不了的包。
+const NSH_VERSION: &str = "0.2.0";
+
+/// 找 nsh：`NSH` 环境变量 → PATH 上的 `nsh` → `~/.nsh/bin/nsh`（install.sh 的
+/// 安装位置）。选第一个版本对得上的；都对不上就报错，并告诉你各自是什么版本。
+fn resolve_nsh() -> String {
+    let mut candidates: Vec<String> = Vec::new();
+    if let Ok(explicit) = std::env::var("NSH") {
+        candidates.push(explicit);
+    }
+    candidates.push("nsh".to_string());
+    if let Some(home) = std::env::var_os("HOME") {
+        candidates.push(PathBuf::from(home).join(".nsh/bin/nsh").display().to_string());
+    }
+
+    let mut seen = Vec::new();
+    for candidate in &candidates {
+        let output = match Command::new(candidate).arg("--version").output() {
+            Ok(o) => o,
+            Err(_) => continue,
+        };
+        let out = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if out.contains(NSH_VERSION) {
+            return candidate.clone();
+        }
+        seen.push(format!("{candidate}: {out}"));
+    }
+
+    panic!(
+        "没有找到 {NSH_VERSION} 版的 `nsh`（试过的有：{}）。\n\
+         shared/ui 的产物与 nsh-engine 的字节码版本必须一致。\n\
+         装锁版本：curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v{NSH_VERSION} sh\n\
+         或者用 NSH=/path/to/nsh 指定。",
+        if seen.is_empty() { "没有找到任何 nsh".to_string() } else { seen.join(", ") }
+    )
+}
+
 fn main() {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     let ui = manifest.join("../../shared/ui");
     let dest = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("nsh");
+    let nsh = resolve_nsh();
 
     println!("cargo:rerun-if-changed={}", ui.display());
     println!("cargo:rerun-if-changed={}", manifest.join("build.rs").display());
+    println!("cargo:rerun-if-env-changed=NSH");
+
+    check_version(&nsh);
 
     // 主包：App.tsx（主窗口的整个界面）。
-    let status = Command::new("nsh")
+    let status = Command::new(&nsh)
         .arg("build")
         .arg(&ui)
         .arg("--release")
@@ -23,7 +66,9 @@ fn main() {
         .unwrap_or_else(|e| {
             panic!(
                 "找不到 `nsh` CLI（{e}）：桌面壳构建时要把 shared/ui 编译进二进制。\
-                 先安装并锁定版本（见 docs/SPEC-TECH-STACK.md §7）：brew install nsh"
+                 先安装并锁定版本（见 docs/SPEC-TECH-STACK.md §7）：\
+                 curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v{NSH_VERSION} sh\
+                 （或用 NSH=/path/to/nsh 指定）"
             )
         });
     assert!(status.success(), "nsh build shared/ui 失败");
@@ -37,7 +82,7 @@ fn main() {
         ("nsh-dialog-new-bot", "DialogsNewBot.tsx"),
     ] {
         let dialog_dest = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join(name);
-        let status = Command::new("nsh")
+        let status = Command::new(&nsh)
             .arg("build")
             .arg(ui.join(entry))
             .arg("--release")
@@ -46,5 +91,21 @@ fn main() {
             .status()
             .expect("nsh build 失败：dialog 包与主包同源，CLI 存在性已在上一步验证");
         assert!(status.success(), "nsh build {entry} 失败");
+    }
+}
+
+/// 版本不对时直接失败，别让壳链着一个版本的运行时、加载另一个版本产出的 bundle。
+fn check_version(nsh: &str) {
+    let output = Command::new(nsh)
+        .arg("--version")
+        .output()
+        .unwrap_or_else(|e| panic!("跑不了 `{nsh} --version`（{e}）"));
+    let out = String::from_utf8_lossy(&output.stdout);
+    if !out.contains(NSH_VERSION) {
+        panic!(
+            "`{nsh}` 的版本不是 {NSH_VERSION}（它说：{}）：\
+             shared/ui 的产物与 nsh-engine 的字节码版本必须一致。",
+            out.trim()
+        );
     }
 }

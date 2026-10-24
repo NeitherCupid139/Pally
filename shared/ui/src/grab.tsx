@@ -27,7 +27,7 @@
 import { View, Text, signal, effect, cleanup, type JSX } from "nsh"
 import { Clipboard } from "nsh/clipboard"
 import { keymap } from "nsh/keymap"
-import type { LayoutEvent, YNode } from "nsh/types"
+import type { Bounds, YNode } from "nsh/types"
 
 /**
  * 只在**开发 bundle** 里为真：`__nsh_hot` 全局由 nsh 的热更新系统在
@@ -80,10 +80,10 @@ function remeasure(entry: GrabEntry) {
   if (!entry.node) return
   void entry.node.measure().then((m) => {
     if (!m) return
-    entry.x = m.pageX
-    entry.y = m.pageY
-    entry.width = m.width
-    entry.height = m.height
+    entry.x = m.pagePosition.x
+    entry.y = m.pagePosition.y
+    entry.width = m.bounds.size.width
+    entry.height = m.bounds.size.height
   })
 }
 
@@ -119,7 +119,7 @@ export function grabbable<P extends object>(
       // 挂载后量一次（ref 到达时布局未必完成，下一帧量）。
       requestAnimationFrame(() => remeasure(entry))
     }
-    const onLayout = (_e: LayoutEvent) => remeasure(entry)
+    const onLayout = (_bounds: Bounds) => remeasure(entry)
     return <Component {...props} ref={captureRef} onLayout={onLayout} />
   }
   return Wrapped
@@ -160,7 +160,9 @@ function stackOf(entry: GrabEntry): string {
 
 function copy(entry: GrabEntry) {
   const text = `<${entry.name}>\n  at ${entry.at}\n${stackOf(entry)}`
-  Clipboard.setString(text)
+  // 0.2.0 起剪贴板写入是异步的；没有 grant 的宿主（生产壳）会拒绝，
+  // 抓取本身是开发辅助，静默即可（见 README「开发辅助」一节）。
+  void Clipboard.writeText(text).catch(() => {})
   toast.set(`已复制 ${entry.name} → ${entry.at}`)
   setTimeout(() => toast.set(""), 2000)
 }

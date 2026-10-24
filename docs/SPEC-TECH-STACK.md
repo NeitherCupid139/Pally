@@ -237,7 +237,7 @@ Platform.select({ ios: "a", android: "b", desktop: "c" })
 
 | 工具 | 用途 | 锁定方式 |
 | --- | --- | --- |
-| `nsh` CLI | 构建/运行/打包/签名 TSX 与 Rust app；`libexec/embed/ios/` 自带 `NativeShell*.xcframework`（iOS 壳的 SDK 来源） | 锁 `nsh` 版本（当前 `0.1.1`）；`NSH_VERSION` 固定在 `apps/mobile/scripts/sync.sh` |
+| `nsh` CLI | 构建/运行/打包/签名 TSX 与 Rust app；`embed/ios/` 自带 `NativeShell*.xcframework`（iOS 壳的 SDK 来源） | 锁 `nsh` 版本（当前 `0.2.0`）；`NSH_VERSION` 固定在 `apps/mobile/scripts/sync.sh`，`apps/desktop/Cargo.toml` 的 `nsh-engine` / `nsh-platform-macos` 同版本 |
 | Rust toolchain | CLI 与桌面壳 | `rust-toolchain.toml`（`stable` + `rustfmt` + `clippy`） |
 | Cargo 依赖 | `rpi-*`、`tokio`、`axum` 等 | `Cargo.lock` 提交入库 |
 | Node / 包管理 | `shared/ui`、`apps/server` | pnpm + lockfile |

@@ -79,7 +79,7 @@ function CityMap() {
   return (
     <View
       style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }}
-      onLayout={(e) => size.set({ w: e.width, h: e.height })}
+      onLayout={(bounds) => size.set({ w: bounds.size.width, h: bounds.size.height })}
     >
       <Canvas
         style={{
@@ -155,7 +155,7 @@ function RegionMap({ moving = false }: { moving?: boolean }) {
   return (
     <View
       style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }}
-      onLayout={(e) => size.set({ w: e.width, h: e.height })}
+      onLayout={(bounds) => size.set({ w: bounds.size.width, h: bounds.size.height })}
     >
       <Canvas
         style={{
@@ -385,7 +385,7 @@ export function HotelsCard({
                 {h.address}
               </Text>
               <View
-                accessibilityRole="button"
+                role="button"
                 style={{
                   height: 36,
                   flexShrink: 0,
@@ -438,7 +438,7 @@ export function HotelsCard({
               <At x={h.pin[0]} y={h.pin[1]} w={52}>
                 <View
                   onPress={() => focus.set(h.id)}
-                  accessibilityRole="button"
+                  role="button"
                   accessibilityLabel={`${h.name}，每晚 ${usd(h.price)}`}
                   style={{
                     position: "absolute",
@@ -486,9 +486,9 @@ export function HotelsCard({
 
       <Scroll
         horizontal
-        showsIndicator={false}
+        scrollbar={false}
         style={{ marginTop: 12, marginHorizontal: -16, flexGrow: 0 }}
-        contentContainerStyle={{ paddingHorizontal: 16, gap: 10, paddingBottom: 4 }}
+        contentStyle={{ paddingHorizontal: 16, gap: 10, paddingBottom: 4 }}
       >
         {m.options.map((h) => {
           const on = focus() === h.id
@@ -575,7 +575,7 @@ export function HotelsCard({
                   </View>
                   <View
                     onPress={() => a.pickHotel(m.id, h.id)}
-                    accessibilityRole="button"
+                    role="button"
                     style={{
                       height: 36,
                       alignItems: "center",
@@ -801,7 +801,7 @@ export function RideCard({
               return (
                 <View
                   onPress={() => sel.set(o.id)}
-                  accessibilityRole="radio"
+                  role="radio"
                   accessibilityState={{ checked: on }}
                   style={{
                     flexDirection: "row",
@@ -950,14 +950,14 @@ export function PrCard({
       <View style={{ marginTop: 12, overflow: "hidden", borderRadius: 16, backgroundColor: "#fff", boxShadow: "0 0 0 1px rgba(0,0,0,.06)" }}>
         <Scroll
           horizontal
-          showsIndicator={false}
+          scrollbar={false}
           style={{ flexGrow: 0, borderBottomWidth: 1, borderBottomColor: "rgba(0,0,0,0.06)" }}
-          contentContainerStyle={{ padding: 6, gap: 4 }}
+          contentStyle={{ padding: 6, gap: 4 }}
         >
           {m.files.map((x, i) => (
             <View
               onPress={() => file.set(i)}
-              accessibilityRole="tab"
+              role="tab"
               accessibilityState={{ selected: i === file() }}
               style={{
                 height: 32,
@@ -1079,7 +1079,7 @@ export function PrCard({
         <View style={{ marginTop: 14, flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 8 }}>
           <View
             onPress={() => a.merge(m.id)}
-            accessibilityRole="button"
+            role="button"
             style={{
               height: 40,
               flexDirection: "row",
@@ -1115,7 +1115,7 @@ function Sparkline() {
   return (
     <View
       style={{ marginTop: 4, height: 56, width: "100%" }}
-      onLayout={(e) => size.set({ w: e.width, h: e.height })}
+      onLayout={(bounds) => size.set({ w: bounds.size.width, h: bounds.size.height })}
     >
       <Canvas
         style={{ width: size()?.w ?? 0, height: size()?.h ?? 0 }}

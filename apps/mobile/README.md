@@ -43,8 +43,10 @@ xcodebuild -project Pally.xcodeproj -scheme Pally \
   -destination 'platform=iOS Simulator,name=iPhone 17' build
 ```
 
-前置：`brew install nsh xcodegen`（nsh 版本锁 0.1.1，见 `docs/SPEC-TECH-STACK.md` §7）；
-Xcode + iOS Simulator runtime。框架最低 iOS 15.0。
+前置：`nsh` CLI 在 PATH 上（`curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v0.2.0 sh`
+装到 `~/.nsh`，版本锁 0.2.0，见 `docs/SPEC-TECH-STACK.md` §7 – 发行包布局变了，
+0.2.0 的 `NativeShell.xcframework` 在 `~/.nsh/embed/ios/`，不再在 Homebrew 的 `libexec`）；
+另需 `xcodegen`。Xcode + iOS Simulator runtime。框架最低 iOS 15.0。
 
 ## 已知取舍
 

@@ -85,7 +85,7 @@ function Fit({
         alignItems: "center",
         justifyContent: "center",
       }}
-      onLayout={(e) => size.set({ w: e.width, h: e.height })}
+      onLayout={(bounds) => size.set({ w: bounds.size.width, h: bounds.size.height })}
     >
       <View
         style={{
@@ -703,7 +703,7 @@ export default function Onboarding({
               </View>
               <View
                 onPress={skip}
-                accessibilityRole="button"
+                role="button"
                 style={{
                   height: 40,
                   alignItems: "center",
@@ -721,7 +721,7 @@ export default function Onboarding({
           </View>
 
           {/* 内容 */}
-          <Scroll style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1 }}>
+          <Scroll style={{ flex: 1 }} contentStyle={{ flexGrow: 1 }}>
             {step() < 2 && !desktop && (
               <View
                 style={{
@@ -883,7 +883,7 @@ export default function Onboarding({
                       return (
                         <View
                           onPress={() => toggle(a)}
-                          accessibilityRole="button"
+                          role="button"
                           accessibilityState={{ selected: on }}
                           style={{
                             position: "relative",
@@ -1023,7 +1023,7 @@ export default function Onboarding({
                             {c.has_key ? (
                               <View
                                 onPress={() => applyModelImport(c.id)}
-                                accessibilityRole="button"
+                                role="button"
                                 style={{
                                   flexShrink: 0,
                                   borderRadius: 999,
@@ -1100,7 +1100,7 @@ export default function Onboarding({
                       return (
                         <View
                           onPress={() => pickTemplate(i)}
-                          accessibilityRole="radio"
+                          role="radio"
                           accessibilityState={{ checked: on }}
                           style={{
                             flexDirection: "row",
@@ -1151,9 +1151,8 @@ export default function Onboarding({
                     </Text>
                     <Input
                       value={name()}
-                      onChangeText={name.set}
+                      onChange={name.set}
                       placeholder="例如：调研助理"
-                      placeholderTextColor="rgba(0,0,0,0.35)"
                       style={{
                         marginTop: 6,
                         height: 48,
@@ -1161,6 +1160,7 @@ export default function Onboarding({
                         backgroundColor: "rgba(0,0,0,0.045)",
                         paddingHorizontal: 16,
                         fontSize: 16,
+                        placeholderColor: "rgba(0,0,0,0.35)",
                       }}
                     />
                   </View>
@@ -1172,9 +1172,8 @@ export default function Onboarding({
                       <Input
                         multiline
                         value={desc()}
-                        onChangeText={desc.set}
+                        onChange={desc.set}
                         placeholder="用一句话描述这份工作"
-                        placeholderTextColor="rgba(0,0,0,0.35)"
                         style={{
                           marginTop: 6,
                           height: 72,
@@ -1185,6 +1184,7 @@ export default function Onboarding({
                           backgroundColor: "rgba(0,0,0,0.045)",
                           fontSize: 16,
                           lineHeight: 23,
+                          placeholderColor: "rgba(0,0,0,0.35)",
                         }}
                       />
                     </View>
@@ -1193,7 +1193,7 @@ export default function Onboarding({
                     {COLORS.map((c) => (
                       <View
                         onPress={() => lk.update((l) => ({ ...l, color: c }))}
-                        accessibilityRole="button"
+                        role="button"
                         accessibilityLabel={`颜色 ${c}`}
                         style={{
                           width: 28,
@@ -1229,7 +1229,7 @@ export default function Onboarding({
               <View
                 onPress={next}
                 disabled={step() === STEPS - 1 && !bot().name}
-                accessibilityRole="button"
+                role="button"
                 style={{
                   height: 52,
                   width: "100%",
@@ -1250,12 +1250,13 @@ export default function Onboarding({
               {step() === STEPS - 1 && (
                 <View
                   onPress={() => onFinish({ apps: apps() })}
-                  accessibilityRole="button"
+                  role="button"
                   style={{ height: 40, alignItems: "center", justifyContent: "center", paddingHorizontal: 16 }}
                 >
                   <Text style={{ fontSize: 14.5, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
                     暂时跳过
-                  </Text>                </View>
+                  </Text>
+                </View>
               )}
             </View>
           </View>

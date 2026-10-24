@@ -91,7 +91,7 @@ export default function NewBotDialog({
           borderBottomRightRadius: desktop ? 26 : 0,
           boxShadow: desktop ? "0 40px 120px -20px rgba(0,0,0,.45)" : undefined,
         }}
-        contentContainerStyle={{
+        contentStyle={{
           paddingTop: 20,
           paddingHorizontal: desktop ? 24 : 20,
           paddingBottom: 20,
@@ -129,7 +129,7 @@ export default function NewBotDialog({
           </View>
           <View
             onPress={onClose}
-            accessibilityRole="button"
+            role="button"
             accessibilityLabel="关闭"
             style={{
               width: 36,
@@ -174,7 +174,7 @@ export default function NewBotDialog({
               {COLORS.map((c) => (
                 <View
                   onPress={() => color.set(c)}
-                  accessibilityRole="button"
+                  role="button"
                   accessibilityLabel={`颜色 ${c}`}
                   style={{
                     width: 24,
@@ -196,7 +196,7 @@ export default function NewBotDialog({
                     shape.set(s)
                     face.set(f)
                   }}
-                  accessibilityRole="button"
+                  role="button"
                   accessibilityLabel={`${s} 外形`}
                   style={{
                     width: 36,
@@ -226,9 +226,8 @@ export default function NewBotDialog({
           <Input
             autoFocus
             value={name()}
-            onChangeText={name.set}
+            onChange={name.set}
             placeholder="例如：调研助理"
-            placeholderTextColor="rgba(0,0,0,0.35)"
             style={{
               marginTop: 6,
               height: 48,
@@ -236,6 +235,7 @@ export default function NewBotDialog({
               backgroundColor: "rgba(0,0,0,0.045)",
               paddingHorizontal: 16,
               fontSize: 16,
+              placeholderColor: "rgba(0,0,0,0.35)",
             }}
           />
         </View>
@@ -246,9 +246,8 @@ export default function NewBotDialog({
           <Input
             multiline
             value={desc()}
-            onChangeText={desc.set}
+            onChange={desc.set}
             placeholder="用一两句话描述这份工作"
-            placeholderTextColor="rgba(0,0,0,0.35)"
             style={{
               marginTop: 6,
               height: 92,
@@ -259,6 +258,7 @@ export default function NewBotDialog({
               backgroundColor: "rgba(0,0,0,0.045)",
               fontSize: 16,
               lineHeight: 23,
+              placeholderColor: "rgba(0,0,0,0.35)",
             }}
           />
         </View>
@@ -271,7 +271,7 @@ export default function NewBotDialog({
                 name.set(t.name)
                 desc.set(t.desc)
               }}
-              accessibilityRole="button"
+              role="button"
               style={{
                 height: 32,
                 flexDirection: "row",
@@ -292,7 +292,7 @@ export default function NewBotDialog({
         <View
           onPress={submit}
           disabled={!ok()}
-          accessibilityRole="button"
+          role="button"
           style={{
             marginTop: 24,
             height: 48,
