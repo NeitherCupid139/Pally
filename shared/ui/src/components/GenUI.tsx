@@ -1,18 +1,14 @@
-// GenUI —— 与原设计稿（git 历史 apps/design）的 GenUI.tsx 一一对应。
-// 四张 P1 流程卡：HotelsCard / RideCard / PrCard / DeployCard。
-// 由 `Messages.tsx` 的 hotels / ride / pr / deploy 分支渲染。
+// GenUI —— 四张 GenUI 流程卡：HotelsCard / RideCard / PrCard / DeployCard。
+// 由 `Messages.tsx` 的 hotels / ride / pr / deploy 分支分发。
 //
-// 差异（记入 COMPAT.md）：
-// - SVG 地图（CityMap / RegionMap / Sparkline）→ Canvas 逐路径复刻；
-//   SVG `<text>` 的 letter-spacing 未复刻（Canvas 无字距）。
-// - RegionMap 的 `animateMotion`（路线上的行驶小车）与 `anim-dash`（虚线流动）
-//   无对应 API：路线静态显示。
-// - 酒店横条聚焦时自动滚到对应卡片（scrollTo + offsetLeft）：ref 无偏移查询，
-//   改为仅聚焦高亮，点卡片本身切换。
-// - Directions 是外链 `<a>`：NSH 无浏览器跳转 API，宿主壳接入后替换为系
-//   统打开；当前为静态按钮。
-// - 等宽字体（font-mono）用 `monospace` 泛型族，由平台解析。
-// - 终端光标 `anim-caret` 用内置 `pulse` 近似；`anim-msg` / `anim-fade` 未复刻。
+// 平台差异（编号见 COMPAT.md）：
+// - 地图（CityMap / RegionMap / Sparkline）用 Canvas 逐路径绘制；
+//   无 SVG `<text>` 字距（C-19）。
+// - 路线与虚线流动静态（无 `animateMotion` / `anim-dash`，C-19）。
+// - 酒店横条聚焦时只高亮不滚动（`ref` 无偏移查询 API，C-19）。
+// - Directions 是静态按钮（无外链 API，C-20）。
+// - 等宽字体用 `monospace` 泛型族（C-21）。
+// - 终端光标闪烁用内置 `pulse` 近似（C-1）。
 
 import { Canvas, Path2D } from "nsh/canvas"
 import { Scroll, Text, View, signal, type JSX } from "nsh"
@@ -73,7 +69,7 @@ const MAP_BLOCKS: [number, number, number, number][] = [
 const labelFont = (size: number) => `600 ${size}px sans-serif`
 const LABEL_COLOR = "rgba(0,0,0,0.3)"
 
-/** 京都街区图（设计稿 SVG 逐路径转 Canvas）。 */
+/** 京都街区图（Canvas 逐路径绘制）。 */
 function CityMap() {
   const size = signal<{ w: number; h: number } | null>(null)
   return (
@@ -148,7 +144,7 @@ function CityMap() {
 
 const ROUTE = "M58 168C100 152 118 132 152 120S228 94 262 72S330 42 356 34"
 
-/** 大阪—京都路线图（设计稿 SVG 逐路径转 Canvas；行驶小车与流动虚线未复刻）。 */
+/** 大阪—京都路线图（Canvas 逐路径绘制；行驶小车与流动虚线未复刻，见 COMPAT C-19）。 */
 function RegionMap({ moving = false }: { moving?: boolean }) {
   const size = signal<{ w: number; h: number } | null>(null)
   void moving

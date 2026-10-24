@@ -53,7 +53,7 @@
 | `CHANGELOG.md` | 暂停维护（0.x 草案期不记录，正式版起恢复） | — |
 
 各目录另有自己的 README（`apps/cli`、`apps/desktop`、`apps/mobile`、`apps/server`、`apps/components`、`shared/ui`、`shared/components`），
-记该目录的用法与边界；`shared/ui/COMPAT.md` 记其与设计稿的移植对照与差异。
+记该目录的用法与边界；`shared/ui/COMPAT.md` 记其平台差异、已知取舍与 NSH 写法约定。
 
 ---
 

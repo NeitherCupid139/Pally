@@ -1,14 +1,14 @@
-// nativeui.tsx —— 顶栏按钮的**平台原生**版本（P0.14）。
+// nativeui.tsx —— 顶栏控件的**平台原生**版本（P0.14）。
 //
-// 顶栏按钮是平台控件：macOS 26 用系统液态玻璃按钮（`NSButton` +
+// 顶栏控件是平台控件：macOS 26+ 用系统液态玻璃按钮（`NSButton` +
 // `NSBezelStyleGlass`，《Adopting Liquid Glass》给按钮的官方路线，
 // 见 glass.rs），iOS 26 用 `UIGlassEffect` / `glassButtonConfiguration`。
-// 设计稿的 `GlassButton` 是 CSS 复刻（半透明渐变 + 内阴影），在 macOS 上
+// TSX 的 `GlassButton` 是 CSS 复刻（半透明渐变 + 内阴影），在 macOS 上
 // 只是「像」玻璃：不跟随「降低透明度」等辅助设置。
 //
 // 所以顶栏这一类按平台分流：
 // - 宿主注册了 `PallyGlassButton`（macOS 26+）→ 原生玻璃按钮；
-// - 其它平台 / 老系统 / Web / 未注册组件的宿主 → 设计稿的 `GlassButton`。
+// - 其它平台 / 老系统 / Web / 未注册组件的宿主 → TSX 的 `GlassButton`。
 //
 // **为什么要有 `GlassCapability` 探针**：宿主没注册组件时，nsh 把元素
 // 画成空视图（见 `bridge.tsx` 的同款说明）。若模块按版本号直接猜，`nsh run`
@@ -79,8 +79,8 @@ export function GlassCapabilityView() {
 }
 
 /**
- * 设计稿图标名 → SF Symbols 名。只收**顶栏**用到的几个；没收录的图标
- * 自动退回 `GlassButton`（宁可保持设计稿，也不画错符号）。
+ * 本模块的图标名 → SF Symbols 名。只收**顶栏**用到的几个；没收录的图标
+ * 自动退回 `GlassButton`（宁可保持 TSX 图标，也不画错符号）。
  */
 const SF_SYMBOL: Partial<Record<IconName, string>> = {
   home: "house",
@@ -103,17 +103,17 @@ export interface BarButtonProps {
   /** 工作指示灯（Chat 的「View computer」）。 */
   badge?: boolean
   onClick?: () => void
-  /** 退回 `GlassButton` 时用的图标（设计稿的自绘 SVG）。 */
+  /** 退回 `GlassButton` 时用的图标（自绘 Canvas/SVG）。 */
   children?: JSX.Element
 }
 
 /**
- * 顶栏按钮：能画原生玻璃就用原生的，否则用设计稿的 `GlassButton`。
+ * 顶栏按钮：能画原生玻璃就用原生的，否则用 TSX 的 `GlassButton`。
  *
- * **两条路径几何一致**（设计稿优先）：icon-only 的按钮两条路径都是
- * `size`×`size` 的**正圆**，带 `text` 的两条都是胶囊（设计稿的
- * `text && minWidth`）。原生侧（glass.rs）按显示高度的一半取圆角，
- * 同一个公式两档尺寸（36 / 40）都成立。
+ * **两条路径几何一致**：icon-only 的按钮两条路径都是
+ * `size`×`size` 的**正圆**，带 `text` 的两条都是胶囊。
+ * 原生侧（glass.rs）把 layer 圆角压到显示高度的一半，
+ * 同一个公式两档尺寸（36 / 40）都成立（见 COMPAT C-29）。
  *
  * 原生侧只负责材质（系统液态玻璃）与按下反馈，**做什么仍由 `onClick`
  * 决定**（壳里零业务判定）。
@@ -129,7 +129,7 @@ export function BarButton(props: BarButtonProps) {
       text={props.text}
       onClick={props.onClick}
       size={props.size ?? 40}
-      // 设计稿用 `pressed` 表达「当前页」；原生侧用可切换按钮的 `on`。
+      // TSX 路径用 `pressed` 表达「当前页」；原生侧用可切换按钮的 `on`。
       pressed={props.pressed ?? props.on}
       dark={props.dark}
       badge={props.badge}
@@ -180,7 +180,7 @@ export function BarButton(props: BarButtonProps) {
  * 发送键（composer 右侧的圆形动作钮）：苹果平台用 **prominent 玻璃**
  * （强调色 tint——iOS 26 `UIButton.Configuration.prominentGlass`；macOS 26
  * AppKit 没有 prominent 档，用 `NSGlassEffectView` + `controlAccentColor`
- * 自组，见 glass.rs），其它平台仍是设计稿的自绘黑胶囊。
+ * 自组，见 glass.rs），其它平台仍是 TSX 的自绘黑胶囊。
  *
  * 三态由调用方给：`rec`（录音中，方块）/ `canSend`（上箭头）/ 其余
  * （麦克风）；图标分别对应 SF Symbols `stop.fill` / `arrow.up` /
@@ -235,7 +235,7 @@ export function SendButton(props: {
 
 /**
  * 设置页的开关：macOS 上是系统控件 `NSSwitch`（浅绿填充、惯性动画、
- * VoiceOver 的 AXSwitch 语义都是系统的），其它平台退回设计稿的自绘开关。
+ * VoiceOver 的 AXSwitch 语义都是系统的），其它平台退回 TSX 的自绘开关。
  *
  * 受控组件：`onChange` 把新状态交给模块的 signal，模块再把值传回来。
  * 宿主侧对外部 setState 做了「与当前状态相同就不动」的抑制，

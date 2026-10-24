@@ -1,8 +1,9 @@
-// Tasks / TabBar —— 与原设计稿（git 历史 apps/design）的 Tasks.tsx 一一对应。
+// Tasks / TabBar —— 任务页（需你 / 进行中 / 已完成三段）+ 底部标签栏。
 //
-// 差异（记入 COMPAT.md）：
-// - `bots/nav/span` → `View`；`key=` → `<Each>` 的 `key`；
-// - `md:hidden` 用 `isWide()` 判断（NSH 无媒体查询类，用响应式 `windowSize()`）。
+// 平台差异（编号见 COMPAT.md）：
+// - 列表用 `<Each>` 的 `key`；
+// - 宽屏判断用 `isWide()`（无媒体查询类，靠响应式 `windowSize()`，C-9）。
+// - 「本机任务」段的数据只来自宿主桥，CLI 不在时整段不显示（C-25）。
 
 import { Scroll, Text, View } from "nsh"
 import { bridgeCommand, liveApprovals, liveTasks, type LiveTask } from "../bridge"
@@ -173,11 +174,11 @@ export default function TasksPage(props: {
   const by = (k: Kind) => tasks().filter((t) => t.kind === k)
   const needs = () => by("needs")
   const working = () => by("working")
-  /** 设计稿：已完成的倒序（最近完成的排前面）。 */
+  /** 已完成的倒序（最近完成的排前面）。 */
   const done = () => [...by("done")].reverse()
   const wide = useIsDesktop()
 
-  // 设计稿里 Tasks 是「移动端专用」页（`md:hidden`）。
+  // Tasks 是「移动端专用」页（宽屏由 `isWide()` 判断，见 COMPAT C-9）。
   if (wide) return null
 
   const card = (t: Task) => (

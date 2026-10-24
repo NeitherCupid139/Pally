@@ -1,14 +1,11 @@
-// Home —— 与原设计稿（git 历史 apps/design）的 Home.tsx 一一对应。
+// Home —— 主页：9 个 widget + 编辑模式（增删 / 调序 / 调尺寸）。
 //
-// 差异（记入 COMPAT.md）：
-// - 网格：设计稿 `md:grid-cols-2 xl:grid-cols-3` + `md:grid-flow-dense` →
-//   NSH grid（768pt 两列、1280pt 三列 + dense）。
-// - 容器查询（`@xl/@2xl/@3xl/@4xl:grid-cols-*`）→ 按窗口宽度断点近似。
-// - HTML5 拖拽排序（draggable/onDragEnter）：NSH 无对应 API，**只用箭头排序**；
-//   `anim-jiggle`（编辑态抖动）未复刻，编辑态静态 + 遮罩。
-// - 布局持久化 localStorage → `src/store.ts`（本次运行内保留，同 C-6）。
-// - `anim-msg` / `anim-pop` / `anim-ring` 入场与脉冲：内置动画近似或省略。
-// - 安全区 env() 用固定 padding 近似，真实安全区归宿主壳。
+// 平台差异（编号见 COMPAT.md）：
+// - 网格断点 768pt 两列 / 1280pt 三列 + dense；容器查询只能用窗口宽度近似（C-14）。
+// - 排序只有箭头（无 HTML5 拖拽排序 API）；编辑态静态叠加（无 `anim-jiggle`，C-14）。
+// - 布局持久化在 `src/store.ts`（内存，C-15）。
+// - 入场与脉冲动画用内置近似或省略（C-1）。
+// - 安全区用固定 padding，真实安全区归宿主壳。
 
 import { Scroll, Text, View, effect, signal, type JSX } from "nsh"
 import { Canvas } from "nsh/canvas"
@@ -824,7 +821,7 @@ function readLayout(): Slot[] {
   }
 }
 
-/** Edit chrome around a widget: remove, resize, reorder（设计稿另有拖拽，NSH 无拖拽 API）. */
+/** Edit chrome around a widget: remove, resize, reorder（拖拽未实现，NSH 无拖拽 API，见 COMPAT C-14）. */
 function Frame({
   slot,
   editing,

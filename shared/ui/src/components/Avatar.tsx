@@ -1,7 +1,7 @@
-// Avatar / AppTile —— 与原设计稿（git 历史 apps/design）的 Avatar.tsx 一一对应。
+// Avatar / AppTile —— 分层的 blob / drop / round 头像与 App 图标瓷片。
 //
-// 设计稿用 `<svg>`：径向高光 + 路径填充 + 白色眼睛。
-// NSH 用 `<Canvas>` 复刻：同样的 path 数据、同样的 radialGradient。
+// 画法：`<Canvas>` + `Path2D`（径向高光 + 路径填充 + 白色眼睛），
+// 几何数据是固定的 path 字符串，与 `Look`（color / shape / face）三维度独立组合。
 
 import { Canvas, Path2D } from "nsh/canvas"
 import { View, Text } from "nsh"
@@ -98,7 +98,7 @@ export default function Avatar({
   return <Single {...look} size={size} />
 }
 
-/** 应用角标（设计稿里的 `<span>` + 内联 SVG 或字母）。 */
+/** 应用角标（内联矢量图标或字母）。 */
 export function AppTile({ app, size = 18 }: { app: AppId; size?: number }) {
   const a = APPS[app]
   // data.ts 的 `bg` 多为纯色，个别是 CSS 渐变（music）——渐变必须走

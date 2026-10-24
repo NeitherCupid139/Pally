@@ -1,7 +1,7 @@
-// 设计稿的 `src/index.css` 只有一处 `@theme`（字体）与一组 `.glass` 组合类。
-// NSH 里没有 CSS 文件：字体走 `nsh.json`，`.glass` 用内联 `style` 复刻。
+// theme.ts —— 设计令牌的 NSH 表达：字体、颜色、玻璃材质的内联样式。
+// NSH 没有 CSS 文件：字体走 `nsh.json`，玻璃用 `style` 对象表达。
 //
-// 每个导出的样式对象都对应 index.css 里的一段声明（注释标注原 CSS）。
+// `.glass` 系列的 TSX 等价物（`glass` / `glassDark` / `glassPressed` / `glassSheen`）。
 import type { ViewStyle } from "nsh"
 
 /** `--font-sans`（index.css `@theme`）。 */
@@ -48,7 +48,7 @@ export const glassSheen: ViewStyle = {
   opacity: 0.75,
 }
 
-/** 设计稿里反复出现的卡片容器阴影。 */
+/** 卡片容器阴影。 */
 export const cardRing: ViewStyle = {
   boxShadow: "0 0 0 1px rgba(0,0,0,0.05)",
 }

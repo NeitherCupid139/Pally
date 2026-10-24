@@ -1,10 +1,10 @@
-// Chat —— 与原设计稿（git 历史 apps/design）的 Chat.tsx 一一对应。
+// Chat —— 单个 bot 的会话页：头部 / 消息流 / Composer（输入 + 附件 + 录音条）。
 //
-// 差异（记入 COMPAT.md）：
-// - `<textarea>` → `<Input multiline>`（NSH 的原生输入，自动换行与键盘行为由系统给）。
-// - 自动增高（设计稿的 useLayoutEffect + scrollHeight）→ `multiline` 的原生行为。
-// - `useState` → `signal`；`scrollTo({top: scrollHeight})` → `ref.scrollToEnd()`。
-// - 录音波形条：设计稿是 40 个自定义 keyframe 动画；这里用内置 `pulse` 近似。
+// 平台差异（编号见 COMPAT.md）：
+// - 输入用 `<Input multiline>`（NSH 的原生输入，自动换行与键盘行为由系统给，C-4）。
+// - 自动增高有原生行为，无 `scrollHeight` 可读（C-4）。
+// - 滚到底用 `ref.scrollToEnd()`，不是 `scrollTo({top: scrollHeight})`。
+// - 录音波形 40 根 `pulse` 柱（无逐根相位偏移的自定义 keyframe，C-3）。
 
 import { Input, Scroll, Text, View, effect, signal } from "nsh"
 import type { Bot } from "../data"
@@ -108,8 +108,8 @@ function Composer({
       <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
         <View style={{ position: "relative" }}>
           {/* 人工指示（2026-10-22）：Add 不显示文字，是纯图标圆按钮
-              （文字版只活在设计稿的桌面预览里，且平台原生按钮没有
-              「图标+文字胶囊」的等价物——去掉文字两条路径才同形）。 */}
+              （平台原生按钮没有「图标+文字胶囊」的等价物——
+              去掉文字两条路径才同形）。 */}
           <GlassButton
             label="添加"
             pressed={menu()}
@@ -265,7 +265,7 @@ export default function Chat(props: {
   // NSH：props 不能解构（解构即快照），动态值一律经 `props.` 读（COMPAT C-28）。
   const bot = () => props.bot
 
-  // 新消息或打字状态变化时滚到底（对应设计稿的 useEffect + scrollTo）。
+  // 新消息或打字状态变化时滚到底（用 `ref.scrollToEnd()`）。
   effect(() => {
     void bot().id
     void bot().messages.length

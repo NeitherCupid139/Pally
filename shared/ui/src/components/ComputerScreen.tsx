@@ -1,17 +1,13 @@
-// ComputerScreen —— 与原设计稿（git 历史 apps/design）的 ComputerScreen.tsx 一一对应。
+// ComputerScreen —— bot 的电脑画面（Wallpaper / Login / Accounts / BotCursor）。
 //
-// 设计稿是内联 `<svg>` + SVG filter；NSH 用 `<Canvas>` 复刻。
+// 画法：`<Canvas>`；壁纸渐变按各路径的包围盒换算成用户空间坐标。
 //
-// 差异（记入 COMPAT.md）：
-// - Wallpaper 的 `feTurbulence` 颗粒与 `mix-blend-overlay`：Canvas 无法复刻，省略。
-// - 山体 `feGaussianBlur(2.5)` 软化：ctx filter 未用，边缘比设计稿锐。
-// - SVG 渐变是 objectBoundingBox 坐标；这里按各路径的包围盒换算成用户空间，
-//   色标一致、几何为近似。
-// - `anim-scan`（Accounts 扫描线）与 `anim-botcursor`：自定义 keyframe，
-//   分别用内置 `pulse` / 静态近似（同 C-1）。
-// - `Scaled` 的 ResizeObserver → `onLayout` + signal（容器宽度驱动 scale）。
-// - input 的 `focus:` ring / `readOnly`：NSH 输入框无 focus 样式；不可交互时
-//   用 `editable={false}`。
+// 平台差异（编号见 COMPAT.md）：
+// - `feTurbulence` 颗粒与 `mix-blend-overlay`：Canvas 无 SVG 滤镜，省略（C-18）。
+// - `feGaussianBlur(2.5)` 山体软化：未用 ctx filter，边缘更锐（C-18）。
+// - 扫描线与光标动画用内置 `pulse` / 静态近似（C-1）。
+// - `Scaled` 用 `onLayout` + signal 驱动 scale（无 ResizeObserver）。
+// - 不可交互的输入用 `readonly`（无 `editable={false}`，无 focus 描边）。
 
 import { Canvas, Path2D } from "nsh/canvas"
 import { Input, Text, View, signal, type Bounds, type JSX } from "nsh"
@@ -30,7 +26,7 @@ function useMeasuredSize() {
   }
 }
 
-/** 设计稿 `<defs>` 里的三段山体路径（`filter=soft` 的高斯模糊未复刻）。 */
+/** 三段山体路径（高斯模糊软化未复刻，边缘更锐，见 COMPAT C-18）。 */
 const MOUNTAINS: { d: string; box: [number, number, number, number]; stops: [number, string][] }[] = [
   {
     d: "M0 770C140 730 250 650 370 600c50-20 90-46 140-8 80 60 130 130 220 210v198H0Z",
@@ -61,7 +57,7 @@ const MOUNTAINS: { d: string; box: [number, number, number, number]; stops: [num
   },
 ]
 
-/** 设计稿的 `<Wallpaper>`：1600×1000 的天空 + 光晕 + 三段山，cover 铺满容器。 */
+/** 壁纸：1600×1000 的天空 + 光晕 + 三段山，cover 铺满容器。 */
 export function Wallpaper() {
   const { size, onLayout } = useMeasuredSize()
   // xMidYMid slice = cover
@@ -121,7 +117,7 @@ export function Wallpaper() {
   )
 }
 
-/** 设计稿的 `BrowserWindow`（浏览器铬 + 地址栏）。 */
+/** 浏览器铬 + 地址栏。 */
 function BrowserWindow({
   url,
   maxWidth,
@@ -188,7 +184,7 @@ function BrowserWindow({
   )
 }
 
-/** 地址栏里的小锁（设计稿 `<Lock size={9}>`；比主图标集更小，就地绘制）。 */
+/** 地址栏里的小锁（比主图标集更小，就地绘制）。 */
 function SmallLock() {
   return (
     <Canvas
@@ -431,7 +427,7 @@ function Accounts({ scanning }: { scanning: boolean }) {
   )
 }
 
-/** 设计稿的 `BotCursor`（`anim-botcursor` 未复刻，静态显示）。 */
+/** bot 光标（动画未复刻，静态显示，见 COMPAT C-1）。 */
 export function BotCursor({ name, color }: { name: string; color: string }) {
   return (
     <View
@@ -537,7 +533,7 @@ export default function ComputerScreen({
   )
 }
 
-/** 固定设计尺寸渲染 children，并按容器宽度缩放（设计稿的 `Scaled`）。 */
+/** 固定设计尺寸渲染 children，并按容器宽度缩放。 */
 export function Scaled({
   w,
   h,

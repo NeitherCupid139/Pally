@@ -1,9 +1,6 @@
-// 与原设计稿（git 历史 apps/design）的 src/lib.ts 一一对应；React 专有部分换成 NSH 的等价物。
+// lib.ts —— 通用工具：`cn`（类名拼接）、`sleep`、`clock`、`uid`、`useIsDesktop`。
 //
-// 差异（已记入 COMPAT.md）：
-// - `useIsDesktop`（React 的 useSyncExternalStore + matchMedia）
-//   → NSH 的 `windowSize()` reactivity + `platform.idiom`（0.2.0 起，
-//     旧的 `Platform.isDesktop` 随 RN 风格 API 一起改名）。
+// `useIsDesktop` 用 `windowSize()` 的响应式 + `platform.idiom`（NSH 无 `matchMedia`，C-9）。
 
 import { platform, windowSize } from "nsh/device"
 
@@ -23,11 +20,11 @@ let n = 0
 export const uid = (p = "m") =>
   `${p}${Date.now().toString(36)}${(n++).toString(36)}`
 
-/** 设计稿的断点是 `(min-width: 48rem)` = 768pt。 */
+/** 桌面断点：768pt（见 COMPAT C-9）。 */
 export const isWide = () => windowSize().width >= 768
 
 /**
- * 是否按桌面布局渲染。与设计稿的 `useIsDesktop()` 同义，但不需要订阅：
+ * 是否按桌面布局渲染（`windowSize()` 响应式 + `platform.idiom`，不需订阅）：
  * `windowSize()` 是 NSH 的响应式访问器，读它的组件会在尺寸变化时重渲。
  */
 export const useIsDesktop = () => isDesktop() && isWide()

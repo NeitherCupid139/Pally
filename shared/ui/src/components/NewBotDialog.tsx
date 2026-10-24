@@ -1,11 +1,12 @@
-// NewBotDialog —— 与原设计稿（git 历史 apps/design）的 NewBotDialog.tsx 一一对应。
+// NewBotDialog —— 新建 bot 的表单（颜色 / 形状 / 模板 / 表单）。
+// 桌面端由宿主原生窗口承载（P0.15），移动端是主窗内的底部弹层。
 //
-// 差异（记入 COMPAT.md）：
-// - `fixed inset-0` 的遮罩与表单 → App 根容器内的绝对定位层（NSH 无 fixed）。
-// - `anim-fade` / `anim-sheet` 入场动画：自定义 keyframe 未复刻（同 C-1）。
-// - input/textarea 的 `focus:` 描边与 `hover:` 态：NSH 无伪类，只保留基础样式。
-// - Escape 关闭走 `nsh/keymap`（设计稿是 window keydown）；移动端无键盘自然不触发。
-// - 底部安全区 `env(safe-area-inset-bottom)` 用固定 20px 近似，宿主壳负责真实安全区。
+// 平台差异（编号见 COMPAT.md）：
+// - 遮罩与表单是 App 根容器内的绝对定位层（NSH 无 `fixed`）。
+// - 入场动画用内置近似（无自定义 keyframe，C-1）。
+// - 输入框无 `focus:` 描边与 `hover:` 态（NSH 无伪类，C-2）。
+// - Escape 关闭走 `nsh/keymap`（移动端无键盘自然不触发）。
+// - 底部安全区用固定 padding，真实安全区归宿主壳。
 
 import { Input, Scroll, Text, View, signal } from "nsh"
 import { keymap } from "nsh/keymap"
@@ -29,7 +30,7 @@ export default function NewBotDialog({
   const face = signal<Face>("dots")
   const desktop = useIsDesktop()
 
-  // 组件渲染时绑定、随组件卸载自动解除（设计稿是 window keydown + cleanup）。
+  // 组件渲染时绑定、随组件卸载自动解除。
   keymap.bind("escape", onClose)
 
   const ok = () => name().trim().length > 0
@@ -64,7 +65,7 @@ export default function NewBotDialog({
         padding: desktop ? 32 : 0,
       }}
     >
-      {/* 遮罩（设计稿 `.anim-fade`） */}
+      {/* 遮罩 */}
       <View
         onPress={onClose}
         style={{
@@ -78,7 +79,7 @@ export default function NewBotDialog({
         }}
       />
 
-      {/* 表单（设计稿的 `<form>`；overflow-y-auto → Scroll） */}
+      {/* 表单（`overflow-y-auto` 用 Scroll） */}
       <Scroll
         style={{
           width: "100%",

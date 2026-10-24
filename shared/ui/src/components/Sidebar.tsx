@@ -1,10 +1,10 @@
-// Sidebar —— 与原设计稿（git 历史 apps/design）的 Sidebar.tsx 一一对应。
+// Sidebar —— Bot 列表：顶行（Home / New）/ 搜索 / 置顶网格 / 列表行 / 更多菜单 / 用户行。
 //
-// 差异（记入 COMPAT.md）：
-// - 右键 / 长按菜单：NSH 有 `onLongPress`（触屏与桌面都可用），
-//   右键（onContextMenu）没有对应 API；菜单改为**锚定在该行内部**（设计稿是 fixed 定位）。
-// - `md:group-hover:opacity-100` 的 More 按钮：NSH 无 hover，改为常显（桌面端）。
-// - 列表搜索框用 `<Input>`；默认在桌面端（`md:`）显示，移动端隐藏。
+// 平台差异（编号见 COMPAT.md）：
+// - 更多菜单用 `onLongPress`（NSH 无右键 API），菜单**锚定在该行内部**（C-10）。
+// - More 按钮在桌面端常显（无 `group-hover`，C-11）。
+// - 搜索框是 `<Input>`，桌面端显示、移动端隐藏。
+// - 顶行是窗口拖拽区，不画自制红黄绿灯（C-23 / C-24）。
 
 import { Input, Scroll, Text, View, signal } from "nsh"
 import type { Bot, Message } from "../data"
@@ -15,7 +15,7 @@ import Avatar from "./Avatar"
 import { Icon } from "./Icon"
 import { GlassButton } from "./ui"
 
-/** 列表行的一行摘要（与设计稿 `preview()` 逐分支一致）。 */
+/** 列表行的一行摘要（按消息类型逐分支）。 */
 export function preview(m?: Message): string {
   if (!m) return ""
   switch (m.kind) {
@@ -135,7 +135,7 @@ function BotMenu({
         </Text>
       </View>
 
-      {/* 点击遮罩关闭（设计稿是 fixed 全屏层；这里用菜单外的一层） */}
+      {/* 点击遮罩关闭（实际用菜单外的一层，不是固定的全屏层） */}
       <View
         onPress={onClose}
         style={{ position: "absolute", left: -400, top: -400, right: -400, bottom: -400, zIndex: -1 }}
@@ -144,7 +144,7 @@ function BotMenu({
   )
 }
 
-/** 打字中的三点气泡（设计稿的 `anim-typing`）。 */
+/** 打字中的三点气泡。 */
 function Bubble({ bot, bubble }: { bot: Bot; bubble: string }) {
   return (
     <View

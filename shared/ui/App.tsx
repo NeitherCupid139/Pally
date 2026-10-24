@@ -1,9 +1,8 @@
-// Pally —— NSH TSX 模块入口（原设计稿的 1:1 移植；该 React 原型已移除，
-// 见 git 历史的 apps/design）。
+// Pally —— NSH TSX 模块入口。
 //
 // 数据来源：**无 mock**。Bot 由用户创建；任务与审批的真实状态经宿主桥
-// （src/bridge）来自 `pally` CLI。设计稿里的演示剧情（sales/dev/deploy）
-// 已随 mock 数据移除，相关组件保留为休眠的设计移植（见 COMPAT.md C-26）。
+// （src/bridge）来自 `pally` CLI。无数据时显示空状态，保留的剧情类组件
+// （`Computer*` 等）是休眠代码（见 COMPAT.md C-26）。
 //
 // 边界（docs/ARCHITECTURE.md §2 / ADR-0003）：
 // - 本模块只负责「画」与交互；**不含业务判定**（风险等级、该不该执行、任务状态）。
@@ -38,7 +37,7 @@ import { DialogHostView, openDialog } from "./src/dialoghost"
 import { GrabOverlay } from "./src/grab"
 import { CANVAS_BG } from "./src/theme"
 
-/** 设计稿里用 localStorage 记住引导是否完成；NSH 侧见 `src/store.ts` 的说明。 */
+/** 引导完成标记存在 `src/store.ts`（内存），跨启动持久化归宿主 Adapter。 */
 import { getItem, setItem, removeItem } from "./src/store"
 const OB_KEY = "bots.onboarded"
 const readOnboarded = () => {

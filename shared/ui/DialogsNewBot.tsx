@@ -1,8 +1,8 @@
 // DialogsNewBot.tsx —— 新建 bot 窗口的模块入口（P0.15）。
 //
 // 新建 bot 是平台 NSWindow（apps/desktop/src/dialogs.rs 的 Kind::NewBot）：
-// 宿主开一个窗口 + 一个引擎实例，加载本文件编译出的 bundle。界面是设计
-// 稿的 NewBotDialog；提交把 bot 草稿经 `apply` 交主窗创建，随后 `close`
+// 宿主开一个窗口 + 一个引擎实例，加载本文件编译出的 bundle。内容是本
+// 模块的 `NewBotDialog`；提交把 bot 草稿经 `apply` 交主窗创建，随后 `close`
 // 关窗。
 //
 // 与主窗（App.tsx）是两个引擎实例，数据经 src/dialui 的宿主桥同步。

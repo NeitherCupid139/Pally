@@ -1,6 +1,6 @@
-// Messages —— 与原设计稿（git 历史 apps/design）的 Messages.tsx 一一对应。
+// Messages —— 会话消息的渲染分发（12 种类型）。
 //
-// 已 1:1 移植的消息类型：
+// 类型：
 //   user · system · bot · computer · progress · approval · permission · report
 //   hotels · ride · pr · deploy（GenUI.tsx 的四张流程卡）
 //
@@ -239,7 +239,7 @@ function ProgressCard({ m }: { m: Extract<Message, { kind: "progress" }> }) {
   )
 }
 
-/** 进度条里的旋转指示器（设计稿是 `Spinner`，这里避免循环依赖就地实现）。 */
+/** 进度条里的旋转指示器（避免循环依赖，就地实现）。 */
 function Spinnerish() {
   return (
     <View
@@ -704,7 +704,7 @@ function ReportCard({ m }: { m: Extract<Message, { kind: "report" }> }) {
   )
 }
 
-/** 「正在输入」三点（设计稿的 `.anim-typing`）。 */
+/** 「正在输入」三点。 */
 export function Typing() {
   return (
     <View

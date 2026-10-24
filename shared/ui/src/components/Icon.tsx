@@ -1,8 +1,7 @@
-// Icons —— 与原设计稿（git 历史 apps/design）的 Icons.tsx 一一对应。
+// Icons —— 26 个界面图标的矢量定义（Canvas + Path2D）。
 //
-// 设计稿用内联 `<svg stroke="currentColor">`；NSH 没有 SVG 元素，
-// 这里用 `<Canvas>` + `Path2D`（SVG path 数据由平台原生解析）绘制，
-// 几何数据**逐条照抄**，因此形状与设计稿一致。
+// NSH 没有 SVG 元素：这里用 `<Canvas>` + `Path2D`（SVG path 数据由平台原生
+// 解析）绘制，`stroke` / `fill` 与颜色由 props 给，尺寸可缩放。
 
 import { Canvas, Path2D, type CanvasRenderingContext2D } from "nsh/canvas"
 import { View } from "nsh"
@@ -19,7 +18,7 @@ const P = (d: string, fill = false): Shape => ({ t: "path", d, fill })
 const C = (cx: number, cy: number, r: number, fill = false): Shape => ({ t: "circle", cx, cy, r, fill })
 const R = (x: number, y: number, w: number, h: number, rx = 0, fill = false): Shape => ({ t: "rect", x, y, w, h, rx, fill })
 
-/** 每个图标 = 设计稿里同名 SVG 的子元素，顺序与属性一致。 */
+/** 每个图标 = 一组 SVG 子元素，顺序与属性一致。 */
 export const GLYPHS: Record<string, Spec> = {
   plus: [P("M12 5v14M5 12h14")],
   search: [C(11, 11, 6.5), P("m20 20-4.2-4.2")],
@@ -136,7 +135,7 @@ function drawShape(ctx: CanvasRenderingContext2D, s: Shape, color: string) {
   }
 }
 
-/** `Spinner`：设计稿是 `animate-spin` 的 SVG；NSH 用内置 `spin` 动画 + Canvas。 */
+/** `Spinner`：用内置 `spin` 动画 + Canvas 绘制。 */
 export function Spinner({
   size = 16,
   color = "#141414",

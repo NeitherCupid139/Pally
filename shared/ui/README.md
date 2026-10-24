@@ -15,11 +15,11 @@ nsh package --target web # 产物
 ## 结构
 
 ```
-App.tsx                  # 入口：mount(App)，1:1 移植自原设计稿（git 历史 apps/design）
+App.tsx                  # 入口：mount(App)，主窗界面与交互接线
 DialogsSettings.tsx      # 设置窗口的入口（P0.15：原生 NSWindow 的内容）
 DialogsNewBot.tsx        # 新建 bot 窗口的入口（同上）
 src/
-  theme.ts               # 设计稿 index.css 的等价物（含 .glass 的内联复刻）
+  theme.ts               # 设计令牌：字体 / 颜色 / 玻璃材质的内联样式（NSH 无 CSS 文件）
   lib.ts                 # cn / sleep / clock / uid / useIsDesktop
   store.ts               # 本地状态（跨启动持久化归宿主 Adapter）
   data.ts                # 中性静态素材（不含 mock 演示数据，见 COMPAT C-26）
@@ -29,7 +29,7 @@ src/
   nativeui.tsx           # 顶栏按钮的平台分流（BarButton）+ 原生玻璃按钮能力探针
   grab.tsx               # 开发辅助（react-grab 的 nsh 版）：⌘G 选中元素 → 剪贴板拿「组件名+源码位置」
   components/
-    Icon.tsx             # 26 个图标：Canvas + Path2D，几何数据照抄设计稿
+    Icon.tsx             # 26 个图标：Canvas + Path2D
     Avatar.tsx           # blob/drop/round/group + AppTile
     ui.tsx               # Pill / Card / Btn / Resolved / GlassButton
     Messages.tsx         # 消息卡（审批 / 权限 / 进度 / 报告；GenUI 四卡经此分发）
@@ -44,15 +44,15 @@ src/
     ComputerScreen.tsx   # Bot 的电脑画面（Wallpaper / Login / Accounts）
 ```
 
-## 与设计稿的关系
+## 与 COMPAT.md 的关系
 
-**1:1 移植**自 React 原型（原 `apps/design`，2026-10-23 移除，原文在 git
-历史）。逐文件状态与每一处刻意差异见 [`COMPAT.md`](COMPAT.md)——包括所有
-「需要人工视觉确认」的项（自定义 keyframe、hover 态、波形动画等）。
+逐条差异、每条「为什么不换成另一种做法」以及**必须遵守的 NSH 写法约定**
+见 [`COMPAT.md`](COMPAT.md)。编号 `C-1`…`C-33` 是稳定锚点，被
+`docs/TESTING.md`、`docs/ROADMAP.md` 与源码注释引用，不要重排或复用。
 
-**界面已人工视觉过关（2026-10-22）**；C-1–C-24 是已知且接受的视觉差异，
-C-25–C-27 是设计稿之外的交付增量（真实任务段、模型导入卡、mock 移除），
-C-28 是 NSH 语义差异（响应式写法），C-29/C-32 是平台控件分流（顶栏玻璃按钮、
+**界面已人工视觉过关（2026-10-22）**；C-1–C-24 是接受的视觉差异，
+C-25–C-27 是交付增量（真实任务段、模型导入卡、mock 移除），
+C-28 是 NSH 语义约束（响应式写法），C-29/C-32 是平台控件分流（顶栏玻璃按钮、
 原生 NSSwitch）。
 
 ## 边界（不得违反）

@@ -30,7 +30,7 @@ ROADMAP **P0.10 + P0.11**（iOS 半边）。Swift + UIKit：主界面嵌入
    注册到 `NshAppView`——每 2s 轮询 IPC，快照变化 `emit("snapshot", …)`；
    模块命令 `createTask` → `task/run`，`decideApproval` → 弹原生审批页，
    `modelImportScan` / `modelImportApply` → 模型配置一键导入（P0.13）。
-   Tasks 页「本机任务」段显示真实任务（设计稿之外的增量，见 COMPAT C-25）。
+   Tasks 页「本机任务」段显示真实任务（交付增量，见 COMPAT C-25）。
 
 风险等级、参数哈希、任务状态全部由 `pally` CLI 决定；壳只展示事实、收集决定。
 

@@ -3,7 +3,7 @@
 // 设置是平台 NSWindow（apps/desktop/src/dialogs.rs 的 Kind::Settings）：
 // 宿主开一个窗口 + 一个引擎实例，加载本文件编译出的 bundle。由此设置
 // 窗拥有平台该有的一切——系统标题栏、原生关闭、Escape 关闭、窗口层级
-// 与焦点——界面仍是设计稿的 SettingsDialog。
+// 与焦点——内容是本模块的 `SettingsDialog`。
 //
 // 与主窗（App.tsx）是两个引擎实例，数据经 src/dialui 的宿主桥同步：
 // 宿主推状态快照（prefs / connections / bots），模块的改动经 `apply`

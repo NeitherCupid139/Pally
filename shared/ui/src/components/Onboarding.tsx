@@ -1,12 +1,11 @@
-// Onboarding —— 与原设计稿（git 历史 apps/design）的 Onboarding.tsx 一一对应。
+// Onboarding —— 四步引导（应用连接 → 一键导入模型 → 建 bot → 完成）。
 //
-// 差异（记入 COMPAT.md）：
-// - `anim-float`（漂浮）、`anim-fade` / `anim-msg` / `anim-pop`（入场）：自定义
-//   keyframe 未复刻，构图静态显示（同 C-1）。
-// - `Fit` 的 ResizeObserver → `onLayout` + signal。
-// - input/textarea 的 `focus:` 样式与 hover 态：NSH 无伪类，保留基础样式。
-// - 安全区 env() 用固定 padding 近似，真实安全区归宿主壳。
-// - SVG 连线（step 2）用 Canvas 复刻：几何一致，虚线 setLineDash。
+// 平台差异（编号见 COMPAT.md）：
+// - 漂浮与入场动画用内置近似或省略（无自定义 keyframe，C-1）。
+// - `Fit` 用 `onLayout` + signal（无 ResizeObserver）。
+// - 输入框无 `focus:` 与 hover 态（NSH 无伪类，C-2）。
+// - 安全区用固定 padding，真实安全区归宿主壳。
+// - 步骤连线用 Canvas 绘制（几何一致，虚线 setLineDash）。
 
 import { Canvas, Path2D } from "nsh/canvas"
 import { Input, Scroll, Text, View, effect, signal, type JSX } from "nsh"
@@ -155,7 +154,7 @@ function CheckBadge({ size, stroke }: { size: number; stroke: number }) {
   )
 }
 
-/** 设计稿 `Visual` 里的 step 2 连线（SVG `<line>` → Canvas）。 */
+/** `Visual` 里的步骤连线（Canvas）。 */
 function Web({ apps }: { apps: AppId[] }) {
   return (
     <Canvas

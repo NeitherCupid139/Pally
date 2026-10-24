@@ -1,8 +1,8 @@
-// ui.tsx —— 与原设计稿（git 历史 apps/design）的 ui.tsx 一一对应。
+// ui.tsx —— 通用小控件：Pill / Card / Btn / Resolved / GlassButton。
 //
-// 差异（已记入 COMPAT.md）：
-// - `<span>`/`<div>` → `View`/`Text`；`hover:` 类 → `active:opacity-*`（NSH 无 hover 伪类）。
-// - `.glass`（index.css）→ theme.ts 的内联等价样式。
+// 平台差异（编号见 COMPAT.md）：
+// - 没有 `hover:` 态（NSH 无伪类，C-2），只有按下态。
+// - 玻璃材质用 `theme.ts` 的内联等价样式（无 CSS 文件）。
 
 import { Text, View, type JSX } from "nsh"
 import { cn } from "../lib"
@@ -154,7 +154,7 @@ export function Resolved({
 }
 
 /**
- * Liquid-glass 控件（设计稿的 `GlassButton`）。
+ * Liquid-glass 控件（TSX 近似版，C-2 无 hover 态）。
  * 造型来自 theme.ts 的 `glass` 样式（对应 index.css 的 `.glass`）。
  */
 export function GlassButton({

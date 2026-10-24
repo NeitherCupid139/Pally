@@ -5,7 +5,8 @@
 //! （引擎环境没有自定义参数口子）：设置窗口加载 `DialogsSettings.tsx`
 //! 的 bundle、新建 bot 窗口加载 `DialogsNewBot.tsx` 的（`build.rs` 编
 //! 三份 bundle）。由此弹窗拿到平台该有的东西——系统标题栏、原生关闭
-//! 按钮、Escape 关闭、窗口层级与焦点管理——而界面依然是设计稿的那套。
+//! 按钮、Escape 关闭、窗口层级与焦点管理——而界面仍是 `shared/ui` 的
+//! `SettingsDialog` / `NewBotDialog` 组件。
 //!
 //! 两个窗口是**两个引擎实例**，TSX 侧没有共享内存；bot / 偏好 / 连接的
 //! 真源在主窗模块的 signal 里。数据流向（宿主只当信使，零业务判定，
@@ -65,8 +66,8 @@ impl Kind {
         }
     }
 
-    /// 设计稿 dialog 卡片的尺寸（SettingsDialog 880×660 上限、
-    /// NewBotDialog 480 宽）就是窗口 contentRect。
+    /// 弹窗卡片的尺寸（`SettingsDialog` 880×660 上限、`NewBotDialog`
+    /// 480 宽）就是窗口 contentRect。
     fn size(self) -> (f64, f64) {
         match self {
             Kind::Settings => (880.0, 660.0),

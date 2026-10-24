@@ -1,12 +1,11 @@
-// Settings —— 与原设计稿（git 历史 apps/design）的 Settings.tsx 一一对应。
+// Settings —— 设置界面：`SettingsPage`（移动端）与 `SettingsDialog`（桌面原生窗口的内容）。
 //
-// 差异（记入 COMPAT.md）：
-// - SettingsDialog 的 `hidden md:flex` / SettingsPage 的 `md:hidden`：由 App 按
-//   `useIsDesktop()` 二选一渲染（NSH 侧组件本身不感知断点）。
-// - `divide-y` 分隔线 → Row 的 `divider` 属性（首行不画）。
-// - Group 间距 `mt-7 first:mt-0` → 父容器 `gap`。
-// - Escape 关闭走 `nsh/keymap`；`anim-fade` / `anim-sheet` / `anim-slide` 未复刻。
-// - 安全区 env() 用固定 padding 近似，真实安全区归宿主壳。
+// 平台差异（编号见 COMPAT.md）：
+// - 二选一由 App 按 `useIsDesktop()` 渲染（组件本身不感知断点）。
+// - 分组分隔线用 `Row` 的 `divider` 属性（无 CSS `divide-y`，C-16）。
+// - Escape 关闭走 `nsh/keymap`；入场动画用内置近似（C-1）。
+// - 开关在 macOS 上是 `NSSwitch`（C-32）。
+// - 安全区用固定 padding，真实安全区归宿主壳。
 
 import { Scroll, Text, View, signal, type JSX } from "nsh"
 import { keymap } from "nsh/keymap"
