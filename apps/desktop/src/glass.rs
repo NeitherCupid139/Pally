@@ -7,7 +7,7 @@
 //! 曾按 2026-10-22 的人工指示用 `NSGlassEffectView` + 不透明白 tint 自拼
 //! 「白色玻璃」：tint 把材质盖死，渲染出来只剩一块白塑料圆片，没有玻璃感
 //! （2026-10-23 人工反馈「丑」），改回系统玻璃。系统玻璃在深色外观下是
-//! 黑玻璃的问题用**锁浅色外观**解决（顶栏设计稿只有浅色一套）。
+//! 黑玻璃的问题用**锁浅色外观**解决（顶栏只有浅色一套）。
 //!
 //! 形状交给系统：玻璃 bezel 的圆角几何由 AppKit 按内容尺寸画（icon-only
 //! 接近正圆、带文字是胶囊），不再手动算 cornerRadius；可切换按钮（顶栏
@@ -29,14 +29,15 @@ use nsh_platform_macos::objc2::{
 use nsh_platform_macos::objc2_app_kit::{
     NSAccessibility, NSAppearance, NSAppearanceCustomization, NSAppearanceName,
     NSAppearanceNameAqua, NSAutoresizingMaskOptions, NSBezelStyle, NSButton, NSButtonType,
-    NSCellImagePosition, NSColor, NSControlStateValueOff, NSControlStateValueOn, NSFont,
+    NSCellImagePosition, NSColor, NSControl, NSControlStateValueOff, NSControlStateValueOn, NSFont,
     NSFontWeightMedium, NSFontWeightSemibold, NSGlassEffectView, NSGlassEffectViewStyle, NSImage,
-    NSImageScaling, NSImageSymbolConfiguration, NSSwitch, NSView,
+    NSImageScaling, NSImageSymbolConfiguration, NSResponder, NSSwitch, NSView,
 };
 use nsh_platform_macos::objc2_foundation::{
     NSObject, NSObjectProtocol, NSOperatingSystemVersion, NSProcessInfo, NSRect, NSString,
 };
 use nsh_platform_macos::{ComponentContext, NativeComponent};
+use objc2_core_foundation::CGFloat;
 
 /// 按钮组件名：与 `shared/ui/src/nativeui.tsx` 的 `nativeComponent(...)` 一致。
 const BUTTON: &str = "PallyGlassButton";
@@ -63,6 +64,43 @@ define_class!(
         #[unsafe(method(pressed:))]
         fn pressed(&self, _sender: Option<&NSObject>) {
             self.ivars().emit("press", serde_json::Value::Null);
+        }
+    }
+);
+
+define_class!(
+    /// 玻璃按钮的 AppKit 类：`NSButton` + 一条「圆角跟 frame 走」的规则。
+    ///
+    /// 为什么要派生而不是直接用 `NSButton`：`NSBezelStyleGlass` 的圆角是
+    /// 系统按内容测量的**固定几何**，40×40 这种显式 frame 会画成圆角方
+    /// 块，而 icon-only 的期望形状是正圆（`COMPAT.md` C-29）。`NSButton` 没
+    /// 有公开的 cornerRadius，只能压它自己的 layer。
+    ///
+    /// 时机：nsh 的 `place_natives` 通过 `setFrame:` 设最终 frame，`resize()`
+    /// 在布局批里跑、拿不到它——所以规则挂在 `setFrame:` 上，frame 一变就
+    /// 重算（模块侧 `style` 改了尺寸也走这条路）。
+    #[unsafe(super(NSButton, NSControl, NSView, NSResponder, NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = ()]
+    #[name = "PallyGlassButtonView"]
+    struct GlassButtonView;
+
+    unsafe impl NSObjectProtocol for GlassButtonView {}
+
+    impl GlassButtonView {
+        #[unsafe(method(setFrame:))]
+        fn set_frame(&self, frame: NSRect) {
+            // SAFETY: NSView 自己的 frame setter。
+            unsafe { msg_send![super(self), setFrame: frame] }
+            // 半高圆角：icon-only 是正圆、带文字是胶囊，同一个公式都成立。
+            let height = frame.size.height;
+            if height >= 2.0 {
+                self.setWantsLayer(true);
+                if let Some(layer) = self.layer() {
+                    layer.setCornerRadius((height / 2.0) as CGFloat);
+                    layer.setMasksToBounds(true);
+                }
+            }
         }
     }
 );
@@ -173,17 +211,19 @@ impl NativeComponent for Probe {
 pub struct GlassButton {
     ctx: ComponentContext,
     /// 玻璃 bezel 按钮：材质、圆角、按压反馈全是系统画的。
-    button: Retained<NSButton>,
+    button: Retained<GlassButtonView>,
     /// AppKit 不持有 target；没有这一份，点击会发给已释放的对象。
     _target: Retained<GlassTarget>,
 }
 
 impl GlassButton {
     fn new(ctx: ComponentContext, mtm: MainThreadMarker) -> Self {
-        // SAFETY: 标题为空、target 稍后设置；AppKit 的便捷构造器。
-        let button = unsafe {
-            NSButton::buttonWithTitle_target_action(&NSString::from_str(""), None, None, mtm)
-        };
+        // 用派生类而不是 `NSButton`：圆角规则挂在它的 `setFrame:` 上
+        // （见 `GlassButtonView`）。标题为空，target 稍后设置。
+        // SAFETY: NSView 的指定初始化器；零 frame，nsh 布局后由
+        // `place_natives` 的 `setFrame:` 给真实尺寸。
+        let button: Retained<GlassButtonView> =
+            unsafe { msg_send![GlassButtonView::alloc(mtm), initWithFrame: NSRect::ZERO] };
         button.setBordered(true);
         // 液态玻璃 bezel：macOS 26 的系统按钮样式（官方推荐路线，见模块
         // 注释）。不设 tint——材质的着色跟强调色走是系统行为，顶栏图标
@@ -194,8 +234,8 @@ impl GlassButton {
         button.setImageHugsTitle(true);
         button.setButtonType(NSButtonType::MomentaryPushIn);
         button.setRefusesFirstResponder(true);
-        // 玻璃按浅色外观渲染：深色系统下系统玻璃是黑玻璃，顶栏在设计稿里
-        // 只有浅色一套，这里锁外观而不是吃系统配色。
+        // 玻璃按浅色外观渲染：深色系统下系统玻璃是黑玻璃，顶栏只有
+        // 浅色一套，这里锁外观而不是吃系统配色。
         // SAFETY: `NSAppearanceNameAqua` 是 AppKit 导出的常量 extern static。
         let aqua_name: &NSAppearanceName = unsafe { NSAppearanceNameAqua };
         if let Some(aqua) = NSAppearance::appearanceNamed(aqua_name) {
@@ -225,8 +265,10 @@ impl GlassButton {
 
     /// 把按钮的固有尺寸报给布局，**只作模块没给 style 尺寸时的兜底**：
     /// nsh 的测量是 `known.unwrap_or(own)`——模块用 `style` 显式给了宽高
-    /// （`BarButton` 给的是设计稿的 `size`）就完全采用它；没给时才用
-    /// AppKit 的度量。玻璃 bezel 的圆角由系统按这个 frame 画，不再手动算。
+    /// （`BarButton` 给的是它的 `size`）就完全采用它；没给时才用
+    /// AppKit 的度量。玻璃 bezel 的圆角由系统按 frame 画，**但 40pt 这类
+    /// 显式方形 frame 会被画成圆角方块**，所以 `GlassButtonView` 的
+    /// `setFrame:` 里额外把 layer 圆角压到半高（应用后即是正圆）。
     fn resize(&self) {
         let fit = self.button.fittingSize();
         self.ctx.set_size(fit.width as f32, fit.height as f32);
@@ -238,7 +280,7 @@ impl GlassButton {
                 &NSString::from_str(name),
                 None,
             )?;
-            // 图标尺寸跟设计稿的 Icon（18–19pt）：symbol 配置显式定，
+            // 图标尺寸跟 `Icon` 组件的 18–19pt 对齐：symbol 配置显式定，
             // 不吃 controlSize 的隐式度量。
             // SAFETY: `NSFontWeightMedium` 是 AppKit 导出的常量 extern static。
             let config = unsafe {
@@ -255,8 +297,10 @@ impl GlassButton {
 
 impl NativeComponent for GlassButton {
     fn view(&self) -> Retained<NSView> {
-        // NSButton → NSControl → NSView：两层 into_super 到位。
-        Retained::into_super(Retained::into_super(self.button.clone()))
+        // GlassButtonView → NSButton → NSControl → NSView：三层 into_super 到位。
+        Retained::into_super(Retained::into_super(Retained::into_super(
+            self.button.clone(),
+        )))
     }
 
     fn set_prop(&mut self, name: &str, value: Option<&serde_json::Value>) {

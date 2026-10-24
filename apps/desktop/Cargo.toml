@@ -8,10 +8,13 @@ publish = false
 [dependencies]
 nsh-engine = "0.2.0"
 nsh-platform-macos = "0.2.0"
+objc2 = "0.6"
 # NSSwitch（原生开关）、NSGlassEffectView（发送键的 prominent 玻璃，P0.16）、
 # 字体度量常量（NSFontWeight*，挂在 NSFontDescriptor 与 objc2-core-foundation
 # 门下）、标题栏空工具栏（NSToolbar）都在 nsh 自身的 feature 集之外：直接引
 # 同版本 objc2-app-kit 补这些 feature（cargo 的 feature 是加法，两处声明合并）。
+# `NSView::layer()` 同样受 objc2-app-kit 的 `objc2-quartz-core` feature 门控，
+# 玻璃按钮的圆角修复要用它（见 `glass.rs` 的 `GlassButtonView`）。
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
 	"std",
 	"NSSwitch",
@@ -22,7 +25,15 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
 	"NSSearchField",
 	"NSVisualEffectView",
 	"objc2-core-foundation",
+	"objc2-quartz-core",
 ] }
+# `CALayer::setCornerRadius`（`CGFloat` 也已从 objc2-core-foundation 转出）。
+objc2-quartz-core = { version = "0.3.2", default-features = false, features = [
+	"std",
+	"CALayer",
+	"objc2-core-foundation",
+] }
+objc2-core-foundation = "0.3.2"
 dispatch2 = "0.3"
 serde_json = "1"
 
