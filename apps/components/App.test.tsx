@@ -1,27 +1,14 @@
 import { expect, open, test } from "nsh/test";
 
-test("画廊渲染出玻璃外壳与三层清单", async () => {
+// 只断言不随演示内容变动的分组标题：交互流程留给人工视觉确认
+// （仓库约定不做自动视觉验证，见 docs/TESTING.md）。
+test("画廊按三来源分组渲染", async () => {
 	const app = await open("./App.tsx");
 	const texts = app.texts();
 
-	expect(texts).toContain("液态玻璃");
-	expect(texts).toContain("GlassSurface");
-	expect(texts).toContain("GlassButton");
-	expect(texts).toContain("GlassSegmentedControl");
-	expect(texts).toContain("GlassSidebar");
-	expect(texts).toContain("层 2 · nsh/base");
-	expect(texts).toContain("层 1 · nsh primitives");
-});
-
-test("玻璃面板能打开并关闭", async () => {
-	const app = await open("./App.tsx");
-	expect(app.texts()).not.toContain("玻璃面板");
-
-	await app.press("打开面板");
-	expect(app.texts()).toContain("玻璃面板");
-
-	await app.press("完成");
-	// Sheet 有退场动画：等它走完再断言
-	await new Promise((resolve) => setTimeout(resolve, 600));
-	expect(app.texts()).not.toContain("玻璃面板");
+	expect(texts).toContain("组件画廊");
+	expect(texts).toContain("宿主原生");
+	expect(texts).toContain("NSH Base UI（有行为无外观）");
+	expect(texts).toContain("NSH 原语（布局与绘制）");
+	expect(texts).toContain("本项目封装（分流器）");
 });

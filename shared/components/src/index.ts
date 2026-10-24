@@ -2,7 +2,7 @@
 export * from "./tokens";
 export * from "./glass";
 export * from "./native";
-export * from "./manifest";
+export * from "./catalog";
 export * from "./GlassSurface";
 export * from "./GlassPanel";
 export * from "./GlassBar";
@@ -11,6 +11,7 @@ export * from "./GlassButton";
 export * from "./GlassSegmentedControl";
 export * from "./GlassSearchField";
 export * from "./GlassSidebar";
+export * from "./GlassSwitch";
 export * from "./GlassPopover";
 export * from "./GlassMenu";
 export * from "./GlassSheet";
