@@ -2,12 +2,12 @@
 
 | 编号 | 标题 | 版本 | 状态 | 关联章节 |
 | --- | --- | --- | --- | --- |
-| [ADR-0001](ADR-0001-byom-byok.md) | BYOM / BYOK 分别定义，不设 BYOS（自托管即 BYOM） | v0.3.0-draft | 草案（已采纳） | `RPD.md` §0-1、§2 |
-| [ADR-0002](ADR-0002-rust-runtime-boundary.md) | `apps/cli` 是唯一的业务层，UI 与 server 只是外围 | v0.2.0-draft | 草案（已采纳） | `RPD.md` §0-2、§4 |
-| [ADR-0003](ADR-0003-nsh-cross-platform-ui.md) | UI 层采用 Native Shell (NSH)，不自建跨端 UI 框架 | v0.2.0-draft | 草案（已采纳） | `RPD.md` §0-3、§3 |
-| [ADR-0004](ADR-0004-relay-control-data-plane.md) | 中继控制面与数据面分层，数据面可替换 | v0.1.0-draft | 草案（已采纳） | `RPD.md` §0-4、§6 |
-| [ADR-0005](ADR-0005-cross-bot-sharing-defaults.md) | 跨 Bot 默认不分享，风险等级由策略引擎判定 | v0.1.0-draft | 草案（已采纳） | `RPD.md` §0-5、§5、§7 |
-| [ADR-0006](ADR-0006-llm-framework-as-adapter.md) | 以 `rpi` 作 Agent Loop 底座，状态机与权限自持 | v0.3.0-draft | 草案（待 P0 复核） | `RPD.md` §4.2、§4.3 |
+| [ADR-0001](ADR-0001-byom-byok.md) | BYOM / BYOK 分别定义，不设 BYOS（自托管即 BYOM） | v0.3.0-draft | 草案（已采纳） | `PRD.md` §0-1、§2 |
+| [ADR-0002](ADR-0002-rust-runtime-boundary.md) | `apps/cli` 是唯一的业务层，UI 与 server 只是外围 | v0.2.0-draft | 草案（已采纳） | `PRD.md` §0-2、§4 |
+| [ADR-0003](ADR-0003-nsh-cross-platform-ui.md) | UI 层采用 Native Shell (NSH)，不自建跨端 UI 框架 | v0.2.0-draft | 草案（已采纳） | `PRD.md` §0-3、§3 |
+| [ADR-0004](ADR-0004-relay-control-data-plane.md) | 中继控制面与数据面分层，数据面可替换 | v0.1.0-draft | 草案（已采纳） | `PRD.md` §0-4、§6 |
+| [ADR-0005](ADR-0005-cross-bot-sharing-defaults.md) | 跨 Bot 默认不分享，风险等级由策略引擎判定 | v0.1.0-draft | 草案（已采纳） | `PRD.md` §0-5、§5、§7 |
+| [ADR-0006](ADR-0006-llm-framework-as-adapter.md) | 以 `rpi` 作 Agent Loop 底座，状态机与权限自持 | v0.3.0-draft | 草案（待 P0 复核） | `PRD.md` §4.2、§4.3 |
 
 ## 约定
 
@@ -15,7 +15,7 @@
 - **必备字段**：文档编号、版本、状态、日期、关联、背景、决策、后果、变更记录。
 - **状态取值**：`草案` / `已采纳` / `已废弃` / `被 ADR-000N 取代`
 - **不改历史**：已采纳 ADR 的内容不修改；变更走新 ADR 并标注「取代」关系。
-- **与 RPD 的关系**：RPD 写「要什么」，ADR 写「为什么这样做」。冲突时以 RPD 需求为准，架构需改。
+- **与 PRD 的关系**：PRD 写「要什么」，ADR 写「为什么这样做」。冲突时以 PRD 需求为准，架构需改。
 
 ## 待补 ADR
 

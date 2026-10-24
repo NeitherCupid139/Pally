@@ -1,7 +1,7 @@
 //! `pally` —— 个人 Agent 的 Rust Agent Runtime。
 //!
 //! 本 crate 是**全仓唯一拥有业务逻辑**的地方（ADR-0002）。架构与边界见
-//! `docs/ARCHITECTURE.md`；需求唯一权威是 `docs/RPD.md`。
+//! `docs/ARCHITECTURE.md`；需求唯一权威是 `docs/PRD.md`。
 //!
 //! 模块划分与硬边界：
 //!

@@ -1,0 +1,110 @@
+# AGENTS.md — AI 编码指引
+
+本文件给**在此仓库工作的 AI 编码 agent**。人读的入口是 [`README.md`](README.md)，贡献流程见 [`CONTRIBUTING.md`](CONTRIBUTING.md)。
+
+> **动手前先读**：[`docs/README.md`](docs/README.md)（文档中心与写作约定）→ [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)（结构铁律）→
+> 与你改动相关的专题文档（`docs/AGENT_RUNTIME.md` / `API_SPEC.md` / `PERMISSIONS.md` / `DATA_MODEL.md` / `TECH_STACK.md` / `TESTING.md` / `DEPLOYMENT.md`）。
+
+---
+
+## 1. 一句话记住仓库结构
+
+**`apps/cli` 是唯一的后端与业务层；其余目录都是展示壳（`desktop` / `mobile` / `web` + `shared/ui`）或中转（`server`）。**
+改动前先想清楚：**这个逻辑应该落在 `apps/cli`，还是只是展示？**
+
+| 目录 | 本质 | 允许写什么 |
+| --- | --- | --- |
+| `apps/cli` | **Rust Agent 运行时本体**（`pally` CLI） | 任务状态机、策略、审批、工具、存储、IPC —— 全部业务逻辑 |
+| `apps/desktop` / `apps/mobile` / `apps/web` | NSH 宿主壳 | 嵌入 view、平台能力（通知 / 后台 / 推送 / 生物识别 / Keychain）、原生高风险界面。**零业务逻辑** |
+| `shared/ui` | NSH TSX 模块 | 页面与交互（只用 NSH 元素）。**零业务逻辑** |
+| `apps/server` | 中转 | 身份、设备、票据、加密帧转发、限额。**不做业务决策** |
+| `apps/uikit` | 组件库 + 画廊 | 独立 app，**不进生产路径** |
+
+---
+
+## 2. 铁律（违反即为 bug）
+
+1. **业务逻辑只允许写在 `apps/cli`**。UI 层出现「判断该不该执行 / 算风险等级 / 改任务状态」即为越界。
+2. **`rpi-*` 的 API 只允许出现在 `apps/cli/src/loop/`**（模块名 `engine`）；其他模块禁止 `use rpi_*`。
+   判定标准：把全部 `rpi-*` 从依赖树移除后，Agent Loop 与 Policy Engine **无需改动**即可编译运行（ADR-0006）。
+3. **`shared/ui` 禁止** `react` / `react-dom` / DOM API / `localStorage` / 任何浏览器专有对象；只用 NSH 元素（`View` / `Text` / `List` / `NavStack` …）与 `nsh` 模块 API。
+4. **风险等级与任务状态由 `apps/cli` 决定，不由模型、不由 UI 决定**。Policy Engine 必须确定性、可审计。
+5. **高危接口不可下发**：`approval.*` / `grant.*` / `device.*` / `secret.*` / `model.import.apply` **永不授予**可下发 TSX 模块，只能由宿主原生界面发起。
+   真正的边界是宿主 `grantCapabilities`；`x-pally-native: 1` 头只是纵深防御。
+6. **本地 API 默认只监听 loopback / UDS**，不得暴露公网。
+7. **不引入** Tauri / Electron / React Native；**不允许第二个 JavaScript 运行时**（NSH 的 QuickJS 是唯一 JS 环境，CLI 侧无 JS）。
+8. **模型 Key 与正文默认不出本机**；日志与持久化**不落密钥与正文**。
+9. **未实测的性能 / 成本 / 并发 / 开通时间不得写成承诺值**。
+
+---
+
+## 3. 改代码时的落点
+
+- **新增/改动行为**：先能在 `apps/cli` 的纯终端路径验证，再考虑接 UI。UI 与 server 永不成为某能力的唯一实现处。
+- **新增契约端点**：真源是 `apps/cli/src/api/`；`shared/ui` 的类型由它导出，**不得手写**。
+  契约 `v1` **只增不改**——加法追加在同版本内，**不兼容变更才升主版本**。
+- **新增工具**：走 Tool Registry + `ToolExecutor`（策略前置 + 幂等键 + 审计），不直接对外暴露执行入口。
+- **有副作用的调用**：必须带稳定幂等键（`task_id:step_seq:params_hash`）；未知结果不盲目重放。
+- **新增存储字段/表**：带 `schema_version`，迁移**向前兼容**，不支持隐式降级。
+- **平台控件/原生界面**：只写在宿主壳（`apps/desktop` / `apps/mobile`），不写进 TSX 模块。
+
+---
+
+## 4. 文档约定（改代码要同步文档）
+
+文档中心是 [`docs/README.md`](docs/README.md)，其 §3 / §4 是**强制约定**：
+
+- 中文为主，技术名词/代码标识保留英文。
+- **NSH 固定指 [nsh.dev](https://nsh.dev/) 的 Native Shell**，首次出现必须给链接，不用作泛称。
+- 编号：需求 `PRD-x.y`、非功能 `NFR-<类别>-<序号>`、交付物 `P<阶段>.<序号>`、决策 `ADR-000N`。
+- **决策不写进正文，写进 `docs/adr/`**；正文只放结论与链接。
+- **一张图 / 一张表只在一处出现**，其余位置给链接（避免两处漂移）。
+- 每篇文档必备：头部元数据表 + 文末「变更记录」表 + 明确的「负责什么 / 不负责什么」。
+- **改了行为就同步文档**：结构改动看 `ARCHITECTURE.md`，接口改动看 `API_SPEC.md`，权限改动看 `PERMISSIONS.md`，表改动看 `DATA_MODEL.md`，交付状态看 `ROADMAP.md`。
+
+---
+
+## 5. 校验（提交前请跑）
+
+```bash
+# Rust（CLI / 桌面壳）
+cd apps/cli && cargo fmt --check && cargo clippy && cargo check
+cd apps/desktop && cargo check            # 需 PATH 上有 nsh
+
+# NSH TSX 模块（类型与类名校验，不是浏览器检查）
+cd shared/ui && nsh check
+
+# 中转骨架（TypeScript）
+cd apps/server && pnpm check              # tsc --noEmit
+```
+
+**测试现状（务必知情）**：仓库当前自动化测试很少——只有 `apps/cli/src/policy/mod.rs` 与 `apps/cli/src/secret/mod.rs` 里的 `#[cfg(test)]` 用例；**没有 `tests/` 集成目录，也没有 CI**。
+所以改动的验证主要靠上面的静态检查 + 纯终端实测。策略与拟议门禁见 [`docs/TESTING.md`](docs/TESTING.md)。
+
+> 离线可测：用 `--offline`（`faux` provider）不联网跑任务，便于确定性验证。
+
+---
+
+## 6. 提交信息
+
+用 **Conventional Commits**（可选 scope），例如：
+
+```
+feat(cli): 任务状态机补排队超时转移
+fix(desktop): 顶栏玻璃按钮在深色外观下改为锁浅色
+docs: 文档体系补全（新增 API_SPEC / PERMISSIONS 等）
+```
+
+- 保持主题简洁但描述清楚。
+- 正文解释**为什么**（必要时）。
+- 不要在未获指示时创建新分支或提交。
+
+---
+
+## 7. 不该做的事
+
+- 不要把业务逻辑下沉到 `apps/server` 或 UI 壳。
+- 不要为「通过测试」而删除或弱化状态机、策略、审批相关代码。
+- 不要引入未在 `docs/TECH_STACK.md` / ADR 中论证过的新框架或第二套运行时。
+- 不要提交密钥、`.env`、证书、签名产物（见 `.gitignore`）。
+- 不要复用已采纳 ADR 的历史结论去改历史；变更走新 ADR 并标注「取代」关系。

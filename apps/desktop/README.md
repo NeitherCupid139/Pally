@@ -86,7 +86,7 @@ cargo run                # 直接跑（窗口）
 ```
 
 前置：`nsh` CLI 在 PATH 上（`curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v0.2.0 sh`，
-版本锁 0.2.0，见 `docs/SPEC-TECH-STACK.md` §7）。macOS 14+（液态玻璃顶栏按钮需 macOS 26+，
+版本锁 0.2.0，见 `docs/TECH_STACK.md` §7）。macOS 14+（液态玻璃顶栏按钮需 macOS 26+，
 更低版本自动退回 TSX 按钮）。
 
 改 `shared/ui` 的 TSX 后必须重新 `cargo build`：模块是 `include_str!` 进
@@ -100,5 +100,5 @@ cargo run                # 直接跑（窗口）
 3. 高危界面（审批、密钥、R3 二次认证）只由 `panels.rs` 的原生组件渲染
    （P0.11），不走 TSX 模块；`approval.*` / `grant.*` / `device.*`
    永不授予 TSX 模块。
-4. Windows / Linux / GPUI 后端按 `docs/SPEC-TECH-STACK.md` §2 在各自本机构建，
+4. Windows / Linux / GPUI 后端按 `docs/TECH_STACK.md` §2 在各自本机构建，
    本 crate 仅锁 macOS（`nsh-platform-macos` 其余平台为空实现）。

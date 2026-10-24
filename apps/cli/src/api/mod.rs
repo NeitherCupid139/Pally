@@ -148,7 +148,7 @@ fn event_kind_name(k: &crate::runtime::task::EventKind) -> String {
 /// `approval.*` —— 高风险接口。
 ///
 /// **硬约束**：这三个接口（`approval.*` / `grant.*` / `device.*`）
-/// 不可授予任何可下发模块；只能由宿主原生界面发起（RPD §3.4）。
+/// 不可授予任何可下发模块；只能由宿主原生界面发起（PRD §3.4）。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ApprovalView {
     pub id: String,
@@ -195,7 +195,7 @@ pub struct ApprovalDecide {
 
 /// `secret.*` —— 高风险接口（`key.*` 属 R3）。
 ///
-/// **硬约束**：只能由宿主原生界面发起（同 `approval.*`，RPD §3.4）。
+/// **硬约束**：只能由宿主原生界面发起（同 `approval.*`，PRD §3.4）。
 /// 状态接口**永不返回明文**：只回「是否已配置 + 长度 + 存储后端」（NFR-PRIV-1）。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SecretStatus {

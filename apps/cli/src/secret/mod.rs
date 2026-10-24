@@ -1,7 +1,7 @@
 //! Secret Store —— OS Keychain 封装与轮换。
 //!
 //! 硬约束：
-//! - 明文 Key **不入库、不落磁盘缓存、不进日志**（RPD §6.1 / NFR-PRIV-1）。
+//! - 明文 Key **不入库、不落磁盘缓存、不进日志**（PRD §6.1 / NFR-PRIV-1）。
 //! - 只暴露「取出来交给 Model Gateway」这一步，且调用点集中在 `model/`。
 
 use crate::error::{Error, Result};

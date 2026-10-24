@@ -20,7 +20,7 @@ fi
 if [ ! -d "$embed/NativeShell.xcframework" ]; then
     echo "NativeShell.xcframework 不存在：$embed" >&2
     echo "先装锁版本的 nsh（curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v$NSH_VERSION sh），" >&2
-    echo "或用 PALLY_NSH_EMBED 指向 embed/ios 目录（见 docs/SPEC-TECH-STACK.md §8）" >&2
+    echo "或用 PALLY_NSH_EMBED 指向 embed/ios 目录（见 docs/TECH_STACK.md §8）" >&2
     exit 1
 fi
 

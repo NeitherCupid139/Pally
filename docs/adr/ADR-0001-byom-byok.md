@@ -4,9 +4,9 @@
 | --- | --- |
 | 文档编号 | ADR-0001 |
 | 版本 | v0.3.0-draft |
-| 状态 | 草案（已采纳，随 RPD 评审） |
+| 状态 | 草案（已采纳，随 PRD 评审） |
 | 日期 | 2026-10-22 |
-| 关联 | `RPD.md` v0.10.0-draft §0-1、§2 |
+| 关联 | `PRD.md` v0.10.0-draft §0-1、§2 |
 
 ## 背景
 
@@ -26,7 +26,7 @@ v0.1.0 曾把「自托管部署」单独记为 BYOS（Bring Your Own Server）�
 | BYOK | Bring Your Own Key | 用户自己的模型 API Key | 用户 |
 
 - **不设 BYOS**：自托管部署（云主机/家用服务器）在运行模式上仍单列为 Self-hosted
-  （`RPD.md` §2.1），但术语上属于 BYOM，不再引入第三个缩写。
+  （`PRD.md` §2.1），但术语上属于 BYOM，不再引入第三个缩写。
 - 对外文案禁止用 BYOM 泛指 BYOK。
 - **易混点（2026-10-22 补充）**：BYOM 是「机器」维度，BYOK 是「Key」维度。
   「从 pi / OpenCode / Codex 导入本机已配置的模型」这类功能，**不是 BYOM**，

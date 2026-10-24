@@ -1,6 +1,6 @@
 //! 本地 IPC —— 只监听 loopback，用最薄的 HTTP/JSON 承载 `api/` 契约。
 //!
-//! 硬约束（`RPD §6.3`）：
+//! 硬约束（`PRD §6.3`）：
 //! - 默认只监听 loopback（`127.0.0.1`）或 UDS；由 `config.validate()` 强制。
 //! - 每个请求都要会话鉴权（一次性 token，写在 data_dir 里，权限 0600）。
 //! - 这里**不做业务决策**：只做鉴权、限流、把请求交给 `runtime::*`。
@@ -128,7 +128,7 @@ fn check(
 /// 原生专用防护（P0.11）。
 ///
 /// `approval.*` / `secret.set` / `secret.clear` 只允许**宿主原生界面**发起
-/// （`ARCHITECTURE.md` §2.6 / RPD §3.4），TSX 模块不可达。
+/// （`ARCHITECTURE.md` §2.6 / PRD §3.4），TSX 模块不可达。
 ///
 /// 真正的边界是宿主能力授予：`grantCapabilities` 不含 loopback 网络，
 /// 模块根本连不到本端口。这一道 `x-pally-native` 头是**纵深防御**：

@@ -6,7 +6,7 @@
 | 版本 | v0.3.0-draft |
 | 状态 | 草案（已采纳，待 P0 复核） |
 | 日期 | 2026-10-22 |
-| 关联 | `RPD.md` v0.10.0-draft §0-2、§4.2、§4.3；ADR-0002；`SPEC-TECH-STACK.md` v0.2.0-draft §1；`ARCHITECTURE.md` v0.12.0-draft §3 |
+| 关联 | `PRD.md` v0.10.0-draft §0-2、§4.2、§4.3；ADR-0002；`TECH_STACK.md` v0.2.0-draft §1；`ARCHITECTURE.md` v0.12.0-draft §3 |
 
 ## 背景
 

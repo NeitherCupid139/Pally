@@ -1,0 +1,499 @@
+# AGENT_RUNTIME — Agent 运行时实现地图与 `rpi` 边界
+
+| 字段 | 值 |
+| --- | --- |
+| 文档编号 | PALLY-AGENT-RUNTIME |
+| 版本 | v0.1.0-draft |
+| 状态 | 草案 |
+| 首次成文 | 2026-10-24 |
+| 最近更新 | 2026-10-24 |
+| 上游依据 | `PRD.md` v0.10.0-draft §4.1–§4.5、§8；`ARCHITECTURE.md` v0.12.0-draft §1.1、§3.1–§3.5；`TECH_STACK.md` v0.3.0-draft §1；`ROADMAP.md` v0.23.0-draft §1.1；`adr/ADR-0002` v0.2.0-draft；`adr/ADR-0006` v0.3.0-draft；`apps/cli/README.md` |
+| 下游文档 | `API_SPEC.md`（端点级契约）、`DATA_MODEL.md`（表与字段）、`PERMISSIONS.md`（授权与审批）、`TESTING.md`（关键用例）；源码模块注释 |
+
+> **状态声明（全文适用）**：本文是 `apps/cli` 运行时的**实现地图**，不是需求或契约的第二真源。组件职责的规范定义在 `ARCHITECTURE.md` §3.1，任务状态机在 `PRD.md` §4.4，端点契约在 `API_SPEC.md`，表结构在 `DATA_MODEL.md`。本文只写**代码里实际怎么落地、边界在哪里、哪些还没做到**；与代码冲突时以代码为准，并回改本文。凡未实测的数值（性能、并发、成本）一律不作承诺。
+
+---
+
+## 1. 本文职责与不负责
+
+### 1.1 本文负责
+
+- 说明 `apps/cli` 作为**唯一业务层**的运行时定位与独立运行边界（§2）。
+- 给出**组件 → 代码落点 → 实现来源**的对照表，区分自研与 `rpi-*`（§3）。
+- 记录任务生命周期的**实现侧不变量**（不复制状态机图，只给规范链接）（§4）。
+- 划清 Agent Loop 与 `rpi` 的边界，并给出「移除 `rpi` 仍可编译运行」的判定标准与当前达成度（§5）。
+- 记录 Model Gateway 的 BYOK 与 provider 解析口径（§6）。
+- 记录 Tool Registry / ToolExecutor 的执行顺序、幂等键与审计（§7）。
+- 记录幂等与副作用、崩溃恢复、并发/调度、配置、日志脱敏的实现事实（§8–§12）。
+- 列出**已实现 / 未实现**，以及当前代码与设计口径之间的已知差距（§13）。
+
+### 1.2 本文不负责
+
+- **不重写需求**：产品要什么以 `PRD.md` 为唯一权威；阶段与退出标准以 `ROADMAP.md` 为准。
+- **不重画结构图**：系统全景与分层铁律在 `ARCHITECTURE.md` §0、§1；本文只给实现落点。
+- **不复制状态机与跨 Bot 时序**：任务状态机只在 `PRD.md` §4.4，跨 Bot 共享时序只在 `PRD.md` §5.3；本文只引用。
+- **不重复端点契约**：`/v1/*` 的传输、鉴权、错误码见 `API_SPEC.md`；本文只写运行时如何被调用。
+- **不重复表结构**：SQLite 表、字段、索引与迁移见 `DATA_MODEL.md`；本文只写读写语义。
+- **不代替测试文档**：用例与门禁见 `TESTING.md`。
+- **不做选型论证**：为什么用 `rpi`、为什么自研状态机见 `adr/ADR-0002`、`adr/ADR-0006`。
+
+---
+
+## 2. 运行时定位
+
+### 2.1 唯一业务层
+
+`apps/cli` 是全仓**唯一拥有业务逻辑**的地方（ADR-0002，`apps/cli/src/lib.rs` 模块注释）：
+
+- 产物是一个二进制 `pally`，全部为**子命令式用法**，不做交互式终端 UI（TUI 已移除，`TECH_STACK.md` §1.5）。
+- 展示层是 NSH（[Native Shell](https://nsh.dev/)）宿主壳（`apps/desktop` / `apps/mobile` / `apps/web` + `shared/ui`），零业务逻辑。
+- `apps/server` 只是中转：身份、设备、票据、加密帧转发与限额，不做任务语义、审批判定、策略求值、会话正文落盘、模型 Key 存储。
+
+### 2.2 「无 UI、无网络、无 Relay 可独立跑完任务」
+
+验收基线来自 `apps/cli/README.md` 与 `PRD.md` §4。落到代码上，三个维度分别是：
+
+| 维度 | 独立运行的含义 | 代码依据 | 边界 |
+| --- | --- | --- | --- |
+| 无 UI | 纯终端子命令即可创建、执行、审批、审计任务 | `main.rs` 的 `Cmd` 枚举；`serve` 是可选入口 | 不启动 `serve` 时没有任何 UI/IPC 依赖 |
+| 无网络 | `pally run --offline` 走 `faux` provider，不访问任何模型端点 | `Runtime::run_task(offline = true)` 把 `spec.provider` / `spec.id` 置为 `faux`；`model::resolve` 的 `faux` 分支 | **非离线模式仍要访问 provider 端点**；`POST /v1/task/run` 中 `offline` 硬编码为 `false` |
+| 无 Relay | 本地闭环不经过 `apps/server`；设备票据在本地签发与校验 | `device/mod.rs` 的 HMAC 票据；`Runtime::authenticate` | `apps/server` 只是契约同形骨架，本地路径不经过它 |
+
+因此「无网络」的准确含义是：**用离线 provider 时，整条业务链路（状态机、策略、审批、工具、存储、审计）不依赖远端**；需要真实模型时必须有网络与 Key。这一点不应被读成「任何模式下都不联网」。
+
+### 2.3 进程与存储边界
+
+单进程、单实例视角：
+
+- 业务状态与审计落本地 SQLite（`<data_dir>/pally.db`）。
+- 执行连续性落 `<data_dir>/sessions/<task_id>.jsonl`。
+- 模型 Key 落 OS Keychain（不可用时降级为进程内内存）。
+- 本地 IPC 默认只监听 loopback（`config.validate()` 拒绝 `0.0.0.0` 与 `[::]`）。
+
+### 2.4 两条工具执行路径（实现现状）
+
+运行时里**实际存在两条工具执行路径**，它们目前并不等价：
+
+```mermaid
+flowchart TB
+    subgraph RunPath["pally run / POST /v1/task/run —— Agent Loop 路径"]
+        A1["Runtime::run_task"] --> A2["engine::run"]
+        A2 --> A3["rpi-agent 循环"]
+        A3 --> A4["ToolRunner（registry 直连）"]
+    end
+    subgraph ExecPath["pally tool / pally approval grant —— Executor 路径"]
+        B1["Runtime::exec_tool / Executor::execute_approved"] --> B2["tools::Executor"]
+        B2 --> B3["policy → approval → idempotency → audit"]
+        B3 --> B4["ToolRunner"]
+    end
+```
+
+- **Executor 路径**是 `ARCHITECTURE.md` §3.2 要求的受控路径：`Executor` 先做策略、再过审批闸门、再查幂等、最后审计。
+- **Agent Loop 路径**是 `pally run` 当前的实际接线：`Runtime::run_task` 把 `registry.all()` 直接交给 `engine::run`，`engine::run` 只做 `ToolRunner → AgentTool` 适配，**没有串 `Executor`**。
+- 两条路径的差距在 §7.5 与 §13.2 中单列，不在正文里假装已统一。
+
+---
+
+## 3. 组件与职责
+
+### 3.1 组件表（实现口径）
+
+> 组件的规范职责与「明确不做」列见 `ARCHITECTURE.md` §3.1；本表只补**代码落点**与**实现来源/现状**，不重复该表的结构性描述。
+
+| 组件 | 代码落点 | 职责（实现口径） | 实现来源 |
+| --- | --- | --- | --- |
+| Runtime API | `apps/cli/src/api/{mod,server}.rs`；`runtime::Runtime` | 本地 IPC（axum，当前只绑 loopback TCP）与 Typed Client API v1；鉴权（owner token 或设备票据）、`x-pally-native` 原生专用头；只把请求转给 `runtime::*` | 自研 |
+| Agent Loop | `apps/cli/src/loop/mod.rs`（`engine::run`）；`Runtime::run_task` | 组装 `AgentBuilder`、订阅事件、驱动 prompt → 模型 → 工具 → transcript | `rpi-agent`（经 `loop/`）+ 自研编排 |
+| Model Gateway | `apps/cli/src/model/mod.rs`、`model/import.rs` | 从配置与 Secret Store 解析 provider；构造 `StreamFn`；BYOK 配置导入 | 自研适配 + `rpi-ai` provider |
+| Tool Registry | `apps/cli/src/tools/mod.rs`（`Registry`） | 工具注册、schema、声明风险、可重试标记 | 自研注册表；工具实现来自 `rpi-tools` |
+| ToolExecutor | `apps/cli/src/tools/mod.rs`（`Executor`） | 策略前置 → 审批闸门 → 幂等 → 执行 → 审计；设计上唯一允许执行工具的入口 | **自研**（ADR-0006 明确不可交给 `rpi`） |
+| Task Scheduler | `Runtime::create_task` / `run_task`；`api/server.rs::task_run` | 建任务并驱动执行；`serve` 为每个 `task.run` 起一个 `tokio::spawn` | 自研；**无独立调度器/队列**（§10） |
+| 任务状态机 | `apps/cli/src/runtime/task.rs`；`Store::transition` | 9 个状态、合法转移表、终态与 `needs_human` 判定 | **自研** |
+| Session | `apps/cli/src/session/mod.rs`；`loop::harness` | session 树 + JSONL 增量落盘、加载、撕裂尾帧修复 | `rpi-harness` + 自研适配 |
+| Policy Engine | `apps/cli/src/policy/mod.rs` | R0–R3 确定性分级、敏感性/不可逆/系统目录上调、授权匹配、可解释 `reason` | **自研** |
+| Approval Service | `apps/cli/src/approval/mod.rs` | 绑定 `action + resource + params_hash + expiry`、TTL、幂等决定、过期清理 | **自研** |
+| Event Store | `apps/cli/src/store/mod.rs`（`task_events`） | 追加事件、per-task 单调 `seq`、`schema_version` | 自研（SQLite） |
+| Connector Host | `apps/cli/src/connectors/`（空目录） | 外部连接器最小权限访问 | **未实现**（P1） |
+| Audit Log | `Store::events`；`pally audit`；`GET /v1/audit/list` | 按 `seq` 回溯动作与授权记录 | 自研；与 Event Store **同表** |
+| Secret Store | `apps/cli/src/secret/mod.rs` | OS Keychain 存取、无 Keychain 时的内存降级、`redact()` | 自研（`keyring`） |
+| 设备与连接票据（补充，P0.12） | `apps/cli/src/device/mod.rs` | 设备注册（只存 secret 哈希）、短期 HMAC 票据、撤销即时生效 | 自研 |
+
+补充说明：
+
+- **没有独立的 Audit 表**。审计复用 `task_events`，`pally audit` 与 `/v1/audit/list` 都是按 `seq` 读同一批事件。表结构见 `DATA_MODEL.md`。
+- **没有独立的 Scheduler 模块**。`queued` 只是任务的初始状态，不是持久队列；详见 §10。
+- `session/` 与 `store/` 不可合并：session 是「不丢」，Task/Event 是「不越权」（`ARCHITECTURE.md` §1.1、ADR-0006）。
+
+### 3.2 调用约束在代码里的落点
+
+| 约束（`ARCHITECTURE.md` §3.2 / ADR-0006） | 代码落点 | 现状 |
+| --- | --- | --- |
+| Model Gateway 不得直接调 Tool Registry | `model/` 不依赖 `tools/`；工具只在 `Runtime`/`engine` 侧接线 | 成立 |
+| 外部事件不得直接调 Tool Registry | 当前没有外部事件入口（Connector/Federation 未实现） | 未涉及 |
+| UI 不得直接改 Task 状态 | IPC 没有状态写接口；状态只经 `Store::transition` 改变 | 成立 |
+| 模型与策略是平行外发路径 | 模型只产出消息/工具意图；风险判定在 `policy::Engine` | 成立；但 `pally run` 的工具调用未经过 `Executor`（§7.5） |
+| 内建工具必须经 `ToolExecutor` 包装 | `wrap_builtin` 把 `rpi-tools` 工具包成 `ToolRunner` | 包装成立；`pally run` 路径未串 `Executor`（§7.5） |
+
+---
+
+## 4. 任务生命周期
+
+### 4.1 规范的唯一出处
+
+状态集合与转移的**语义定义**见 [`PRD.md` §4.4](PRD.md)，本文不复制状态图。实现侧的三个真源是：
+
+- 状态枚举与合法转移表：`apps/cli/src/runtime/task.rs::TaskState::can_transition_to`（注释明确「唯一真源，禁止在别处再写一份 if-else」）。
+- 唯一写入路径：`apps/cli/src/store/mod.rs::Store::transition`（先校验、再 `UPDATE`、再追加 `state_changed`）。
+- 恢复扫描：`apps/cli/src/runtime/mod.rs::Runtime::open`。
+
+### 4.2 实现侧不变量
+
+| 不变量 | 实现 | 说明 |
+| --- | --- | --- |
+| 非法转移一律拒绝 | `TaskState::transition` 返回 `Error::IllegalTransition { task, from, to }` | `Store::transition` 只在合法时写库并追加 `state_changed`；**被拒的转移不会产生事件**，错误交由调用方处理 |
+| `waiting_approval` 不可跳过 | 转移表没有 `waiting_approval → succeeded / failed / timed_out` | 只允许回到 `running`，或转 `rejected` / `cancelled` / `interrupted`；即使调用方误把该状态送进 `run_task`，最终 `succeeded` 转移也会被拒 |
+| `waiting_approval` 不可超时自动通过 | `ApprovalRequest.expires_at`；`ApprovalService::decide` 对过期请求置 `Expired`；`sweep_expired` 在启动时清理 | `execute_approved` 要求 `status == Approved`，过期审批无法执行 |
+| `waiting_approval` 跨进程保留 | `Runtime::open` 的恢复扫描只处理 `running` | 代码注释明确：把 `waiting_approval` 当崩溃会导致「重启即丢审批」，违反 NFR-REL-2 |
+| `interrupted` 不盲目重放 | `open` 只把 `running` 转 `interrupted`；`resume` / `abandon` 是显式人工动作 | 启动后不会自动调用 `run_task`；重跑是否重复副作用取决于执行路径：Executor 路径受幂等保护，Agent Loop 路径当前不受（§7.5、§8） |
+| `interrupted` 不是终态 | `TaskState::is_terminal` 不包含它；`needs_human` 包含 `waiting_approval` 与 `interrupted` | 必须经 `resume`（→ `running`）或 `abandon`（→ `cancelled`）离开 |
+| 终态集合 | `succeeded`、`failed`、`cancelled`、`timed_out`、`rejected` | 终态不再发生转移 |
+
+**实现相对 PRD 图的一处补充**：`can_transition_to` 允许 `interrupted → failed`（`PRD.md` §4.4 的图只画了 `interrupted → running / cancelled`）。代码用它把无法恢复的残留终态化；这是一条实现侧新增边，不是对 PRD 的复制。
+
+### 4.3 审批状态与有效期
+
+审批状态：`pending` → `approved` / `denied` / `expired`。决定一次即封存，重复决定返回首次结果（幂等）。
+
+| 风险 | `ApprovalService::ttl_for` | 说明 |
+| --- | --- | --- |
+| R0 | 0 | R0 不需要审批，不会创建审批请求 |
+| R1 | 1800 秒 | 仅当 R1 未命中自动白名单时才请求审批 |
+| R2 | 900 秒 | 默认逐次确认 |
+| R3 | 300 秒 | 高风险窗口更短，且要求二次认证 |
+
+`Service::default_ttl_secs = 900` 只是默认字段；`request` 实际使用 `ttl_for(risk)`。`expires_at = 0` 表示不过期，但 R0 不会走到审批请求。
+
+### 4.4 启动恢复扫描（`Runtime::open`）
+
+1. 打开 SQLite（WAL、`foreign_keys=ON`、`synchronous=NORMAL`）并跑迁移。
+2. 建 session 目录与文件系统句柄。
+3. `ApprovalService::sweep_expired(now)`：把已过期的 `pending` 审批标记为 `expired`（不允许「挂着永远有效」）。
+4. 遍历任务：**只有 `running`** 被转成 `interrupted`；`waiting_approval` 原样保留。
+5. 有中断任务时打 `warn` 日志，提示需人工 `pally task resume` 或 `pally task abandon`。
+6. 构造 registry、`Engine::permissive_local()`、`Executor`、Secret Store、实例密钥与主 token。
+
+---
+
+## 5. Agent Loop 与 `rpi` 边界
+
+### 5.1 四个 `rpi` crate 各管什么
+
+| crate | 我们用它做什么 | 代码落点 | 我们不依赖它做什么 |
+| --- | --- | --- | --- |
+| `rpi-agent` | `AgentBuilder`、`AgentTool`、`AgentEvent`、`StreamFn`、`prompt` / `abort` / 事件订阅 | `loop/mod.rs::run` | 不推进任务状态机、不判定风险、不做审批 |
+| `rpi-ai` | `Provider`、`StreamFn`、`Model`、`Tool` / `Schema`；`faux`、Anthropic、OpenAI 兼容 provider | `loop/mod.rs::provider_from_spec`、`offline_provider` | 不持有明文 Key（Key 每次从 `secret/` 取） |
+| `rpi-tools` | `read` / `write` / `edit` / `bash` / `grep` / `find` / `ls`，以及 `ExecutionEnv` / `MutatingEnv` / `OsExecutionEnv` | `loop/mod.rs::builtin_toolset` | 内建工具默认不直接放行：必须包成 `ToolRunner` 并经 `Executor`（设计口径） |
+| `rpi-harness` | `Session`、`JsonlSessionStorage`、`SystemClock`、`DefaultIdGenerator` | `loop/mod.rs::harness` 再导出；`session/mod.rs` 使用 | 不代替任务状态机、不自动重放副作用 |
+
+`rpi-telemetry` / `rpi-plugin-sdk` 是传递依赖，本项目不直接使用；`rpi-tui` / `rpi-cli` / `rpi-extensions` 不采用（`TECH_STACK.md` §1.1）。
+
+### 5.2 隔离层 `loop/` 暴露的抽象
+
+目录名 `loop` 是 Rust 关键字，模块名取 `engine`（`lib.rs` 中用 `#[path = "loop/mod.rs"] pub mod engine;`）。对外只暴露**我方口径**的类型：
+
+- `ToolRunner`：工具执行契约（`name` / `description` / `schema` / `run`），与 `rpi_agent::AgentTool` 解耦。
+- `ToolOutcome`：只有文本 + 结构化 `details` + `is_error`。
+- `ModelProvider`：`Arc<dyn rpi_ai::Provider>` 的类型擦除封装。
+- `LoopEvent`：`Started` / `Delta` / `Message` / `ToolStarted` / `ToolFinished` / `Finished` / `Failed`；UI 与审计只认这个枚举。
+- `RunConfig`：一次运行所需的模型、provider、系统提示词、工具、观察者、取消 token。
+- `run`、`build_tool`、`wrap_builtin`、`builtin_toolset`、`offline_provider`、`provider_from_spec`、`stream_fn_for`。
+- `harness`：把 session 所需的 `rpi-harness` 类型集中再导出。
+
+### 5.3 事件翻译的一个关键点
+
+`rpi_agent::AgentEvent::MessageUpdate` 携带的是**完整 partial 快照**，不是增量。`loop/mod.rs` 的 `Forwarder` 自己记录「已发出多少字符」，只把后缀作为 `LoopEvent::Delta` 发出去；快照被重写（重试/截断）时重置基线并整段重发。`MessageEnd` 时清空基线并发出完整 `Message`。这样上层不会把同一段话重复打印 N 次。
+
+`AgentEvent::ToolExecutionStart` / `ToolExecutionEnd` 被翻译成 `LoopEvent::ToolStarted` / `ToolFinished`；`ToolFinished` 的 `preview` 取 `details.preview`，没有则为空串。
+
+### 5.4 「移除 `rpi` 仍可编译运行」的判定标准与现状
+
+ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent Loop 与 Policy Engine 无需改动即可编译运行（由 Adapter 层吸收）**。按当前代码逐项核对：
+
+| 判定项 | 期望 | 当前事实 |
+| --- | --- | --- |
+| Policy Engine 零 `rpi` 依赖 | 成立 | 成立：`policy/mod.rs` 没有任何 `rpi_*` 引用 |
+| Agent Loop 只经 `loop/` 接触 `rpi` 主路径 | 成立 | 基本成立：`rpi_agent` / `rpi_ai` 的直接使用集中在 `loop/mod.rs` |
+| 非 `loop/` 模块零 `rpi_*` 引用 | 应成立 | **未完全成立**：`model/mod.rs` 直接使用 `rpi_ai::Model`；`session/mod.rs` 直接使用 `rpi_harness`、`rpi_tools`、`rpi_agent`、`rpi_ai` 的类型 |
+| 移除后只需重写 `loop/` | 应成立 | **尚未达成**：还要改 `session/` 与 `model/` 中泄漏的 `rpi` 类型 |
+
+结论：**隔离是「主路径隔离」，不是「零泄漏」**。ADR-0006 的判定标准仍是目标，不应被表述为已经通过。`loop::harness` 的再导出、`session/` 对 `JsonlV4Header` / `SessionStorage` 的直接使用、`model/` 对 `rpi_ai::Model` 的直接使用，都是需要收敛的接缝。
+
+---
+
+## 6. Model Gateway
+
+### 6.1 解析流程
+
+1. `Runtime::run_task` 构造 `ModelSpec`（默认 `provider = anthropic`、`id = claude-3-5-sonnet-latest`）。
+2. `offline = true` 时，`provider` / `id` 都置为 `faux`。
+3. 非离线时，`Runtime::model_selection` 优先取运行时覆盖（`pally model use` / 导入），否则回落 `config.toml` 的 `model_provider` / `model_id` / `model_base_url`。
+4. `model::resolve`：
+   - `faux` / `offline` → `engine::offline_provider`，无需 Key。
+   - 其他 provider → 从 `SecretStore` 取 `ModelApiKey`；**缺失时显式报错**，不会静默降级到 `faux`。
+5. `engine::provider_from_spec` 按 provider 名选择 wire 协议与端点。
+6. 从 provider 的模型列表里按 id 查找；找不到则报「provider X 不提供模型 Y」。
+7. `engine::run` 用该 provider 构造 `StreamFn`。
+
+### 6.2 provider 与端点
+
+| provider 名 | wire 协议 | 默认端点 | 说明 |
+| --- | --- | --- | --- |
+| `faux` / `offline` | 无 | 无 | `FauxProvider`，无需 Key；用于 `pally run --offline` |
+| `anthropic` | `AnthropicMessages` | `https://api.anthropic.com` | `AnthropicProvider` |
+| `openai` | `OpenaiCompletions` | `https://api.openai.com/v1` | 官方档；未自定义 `base_url` 时允许从环境补 Key |
+| `openai-compatible` | `OpenaiCompletions` | 未提供时回落 `https://api.openai.com/v1` | 自定义端点用 `with_models_without_env_api_key`，**显式不继承** `OPENAI_API_KEY`，避免环境变量顶掉导入的密钥 |
+
+未知 provider 直接报错，错误信息列出支持范围：`anthropic / openai-compatible / faux`。
+
+### 6.3 BYOK 与密钥纪律
+
+- Key 只存 `SecretStore`：`keyring` 服务名 `dev.pally.runtime`，account `model-api-key`。
+- `SecretStore::get` 是唯一把明文交给 Model Gateway 的入口；`ModelSpec` **没有** Key 字段，Key 也不会写入 SQLite、session JSONL 或日志。
+- `Runtime::secret_status` 只返回 `configured`、`length`、`backend`（`keychain` / `memory`），永不返回明文。
+- `secret.clear` 删除条目；`model.import.apply` 的密钥路径是「来源配置重读 → 直写 Keychain」，`scan` 结果只带 `has_key`，不含密钥（`model/import.rs`）。
+- 无 Keychain 时 `secret::Store::open` **显式降级**到进程内内存并打 `warn`，退出即失效；不会静默写明文文件。
+
+### 6.4 现状边界
+
+- HTTP 客户端超时 600 秒（`reqwest::Client::builder().timeout(...)`）。
+- `model/mod.rs` 顶部注释提到「重试、超时、用量」，但代码中**没有重试循环**；`Usage` 类型已定义（`input_tokens` / `output_tokens` / `cost_usd`），当前未接入运行路径，也不对外承诺成本数值。
+- Model Gateway 自身不调用 Tool Registry；工具由 Agent Loop 通过 `ToolRunner` 适配器调用（但 `pally run` 未串 `Executor`，见 §7.5）。
+
+---
+
+## 7. Tool Registry / ToolExecutor
+
+### 7.1 Registry 与工具元信息
+
+`Registry::register(runner, retryable)` 会推导 `declared_risk` 并保存 `schema`、`description`、`retryable`。实际分级**以 `policy::BASE_RULES` 为准**，`declared_risk` 只是元数据。
+
+| 工具 | 策略动作（`tool_action`） | `declared_risk`（Registry） | `BASE_RULES` 基础风险 | 备注 |
+| --- | --- | --- | --- | --- |
+| `read` | `fs.read` | R0 | R0 | 只读 |
+| `ls` | `fs.list` | R0 | R0 | 只读 |
+| `grep` | `fs.grep` | R0 | R0 | 只读 |
+| `find` | `fs.find` | R0 | R0 | 只读 |
+| `write` | `fs.write` | R1 | R1 | 可逆本地写入 |
+| `edit` | `fs.edit` | R1 | R1 | 可逆本地编辑 |
+| `bash` | `shell.exec` | R3 | R2 | 两处不一致；最终以策略的 R2 为基础，命中敏感/不可逆词再上调 R3 |
+| `echo` | `echo` | R1（默认分支） | 无匹配 → R1 | 离线冒烟用，无副作用 |
+
+### 7.2 `Executor::execute` 的固定顺序
+
+1. 从 registry 取 runner；未注册 → `Error::tool(..., "工具未注册")`。
+2. 构造 `Action`（`action` 覆盖或按工具名推导、`resource`、`params`）。
+3. `policy.evaluate`，并把结果写成 `policy_evaluated` 事件（含 risk / allowed / reason）。
+4. 不允许执行时：
+   - `needs_approval` → `approvals.request`（同一绑定且未决时复用，避免刷屏）+ `save_pending_exec` → 返回 `WaitingApproval`。
+   - 否则 → 返回 `Denied`（根本不允许，不是审批）。
+5. 计算幂等键并查 `idempotency` 表；命中则直接返回缓存文本（`from_cache = true`）。
+6. 追加 `tool_started` 事件（只含 `tool`、`idempotency_key`、`params_hash`，不含明文参数）。
+7. 调用 `runner.run`。
+8. `idempotent_record` 记下结果文本。
+9. 追加 `tool_finished` 事件（含 `ok`）。
+10. `outcome.is_error` 时返回 `Error::tool`。
+
+### 7.3 幂等键
+
+- 形式：`{task_id}:{step_seq}:{params_hash}`（`tools/mod.rs` 中 `Executor::execute` 与 `execute_approved` 都是这个形式）。
+- `params_hash`：`policy::Action::parameters_hash()` = SHA-256(`action` + `0x00` + `resource` + `0x00` + `canonical_json(params)`)，十六进制。
+- `canonical_json`：对象键递归排序后的紧凑 JSON，保证「同一语义 → 同一哈希」。
+- 注意：`Task::idempotency_key()` 返回的是两段式 `task_id:step_seq`，**不是** `Executor` 使用的键，不要混用。
+- 当前代码没有递增 `step_seq` 的写入点（建表、读写都保留该字段，但运行路径没有 `+= 1`）。因此同一任务内相同参数会稳定命中同一键，**不同步骤的相同参数会被视为同一动作**。
+
+### 7.4 审批通过后的执行
+
+`Executor::execute_approved` 的校验顺序：
+
+1. 审批请求必须存在。
+2. `status` 必须为 `Approved`，否则报「未批准」。
+3. `params_hash` 必须与当前动作一致，否则报「参数已变化：审批失效，必须重新请求」。
+4. 仍然走幂等查重、`tool_started` / `tool_finished` 审计；但**跳过策略闸门**（因为已经人工批准）。
+5. 执行结果不回写审批状态；审批本身在决定时已封存。
+
+终端路径 `pally approval grant` 会 `take_pending_exec` 取出被挡住的请求并调用 `execute_approved`，所以「批准后真正执行」在终端成立。
+
+### 7.5 设计口径 vs 当前实现
+
+| 要求 | 代码落点 | 现状 |
+| --- | --- | --- |
+| Schema 校验 | `Registry` 保存 `schema`；`build_tool` 把它交给 `rpi-agent` 作为工具 schema | **执行前没有 JSON Schema 校验**；仓库没有 `jsonschema` 依赖 |
+| Policy 前置 | `Executor::execute` | `pally tool`、`Runtime::exec_tool`、`execute_approved` 成立 |
+| Policy 前置（Agent Loop） | `Runtime::run_task` | **未成立**：直接把 `registry.all()` 交给 `engine::run`，模型发起的工具调用不经过 `Executor` |
+| 幂等键 | `Executor` + `idempotency` 表 | 成立（键见 §7.3） |
+| 审计 | `task_events` | 成立：`policy_evaluated` / `tool_started` / `tool_finished` |
+| 审批后真正执行 | CLI `approval grant` | 终端成立；IPC `approval.decide` **只改审批与任务状态，不取 `pending_exec` 执行** |
+| `retryable` | `ToolSpec.retryable` | 仅记录，没有重试逻辑读取它 |
+| `declared_risk` | `ToolSpec.declared_risk` | 仅记录，`Executor` 不使用；实际分级看 `BASE_RULES` |
+
+---
+
+## 8. 幂等与副作用
+
+| 概念 | 实现 | 现状 |
+| --- | --- | --- |
+| 幂等键 | `task_id:step_seq:params_hash`（§7.3） | 稳定；`step_seq` 未递增（§13.2 G7） |
+| 重复调用拦截 | `idempotent_lookup` 命中直接返回缓存文本 | 成立 |
+| 结果记账 | `idempotent_record(key, tool, outcome.text)` | 在错误返回前也会写入，失败文本同样会被缓存 |
+| 未知结果 | `ExecOutcome` 只有 `Done` / `WaitingApproval` / `Denied` | **没有「未知」态**；`ARCHITECTURE.md` §3.4 的「未知结果需查询或人工确认」当前没有独立建模 |
+| 自动重试 | 无重试循环 | `retryable` 存在但未被消费 |
+| 外部不可幂等 | 无独立标记 | 只能用 `retryable = false` 表达，且没有消费方 |
+
+结论：**在 Executor 路径上，当前能保证「相同幂等键不会重复执行」**；不能保证「未知结果被正确识别并转人工」，也不能保证「重试策略按 `retryable` 生效」。此外，`pally run` 的 Agent Loop 路径绕过 `Executor`，**该路径当前没有幂等查重**（§7.5）。这些都应作为后续实现项，而不是现有能力。
+
+---
+
+## 9. 崩溃恢复
+
+### 9.1 两层存储，各回答一个问题
+
+| 层 | 载体 | 单位 | 回答什么 | 详细 schema |
+| --- | --- | --- | --- | --- |
+| 业务状态与审计 | `<data_dir>/pally.db`（SQLite） | 任务 | 该不该执行、执行过什么、谁批准的 | `DATA_MODEL.md` |
+| 执行连续性 | `<data_dir>/sessions/<task_id>.jsonl` | session | 崩溃后恢复到哪一帧 | `DATA_MODEL.md` |
+
+两者不可合并：session 保「不丢」，Task/Event 保「不越权」（ADR-0006）。
+
+### 9.2 启动恢复
+
+1. SQLite 打开后跑迁移：`PRAGMA user_version` 记录版本，`MIGRATIONS` 数组只追加、不改历史（v1 初始表、v2 `pending_exec`、v3 `devices`）。
+2. 过期审批先清理（§4.4）。
+3. 只把 `running` 转 `interrupted`；`waiting_approval` 保留。
+4. 不自动调用 `run_task`，不自动重放任何副作用。
+
+### 9.3 Session 的落盘与恢复
+
+- 路径：`<data_dir>/sessions/<task_id>.jsonl`，文件名即任务 id。
+- 不存在时 `JsonlSessionStorage::create` 写入 `JsonlV4Header { version: 4, id: task_id, ... }`。
+- 已存在时 `JsonlSessionStorage::load`：重放已提交记录，并由 harness 修复撕裂的尾帧（torn tail repair）。
+- `append_transcript` 的写入顺序是「先用户、后模型输出」：`run_task` 在驱动 Agent Loop 之前先把用户 prompt 落盘，因此崩溃后至少能恢复「问过什么」。
+- 用户消息以 `append_message` 写入；助手消息作为自定义条目 `pally.transcript` 写入（`role` + `text`）。
+- 每条 append 独立提交，不会出现半截消息。
+
+### 9.4 恢复语义的边界
+
+- `Runtime::run_task` 对 `queued` 与 `interrupted` 都会先转 `running`，然后**重新打开 session、再次追加同一条用户输入、整轮重跑 Agent Loop**。
+- `engine::run` 每次都用新的 `pally-<uuid>` 作为 `AgentBuilder` 的 session id；**加载到的历史 JSONL 不会注入本轮上下文**。因此 session 在当前实现里承担的是「记录 + 崩溃恢复单位」，不是「对话续跑的输入」。
+- 重跑时副作用是否重复，取决于执行路径：走 `Executor` 时受幂等表保护；而 `pally run` 的 Agent Loop 路径绕过 `Executor`，**当前没有幂等拦截**（§7.5）。即使回到 Executor 路径，`step_seq` 不递增也会让同一任务同参数稳定命中同一键（§8）。
+- `pally task resume` 只做 `interrupted → running` 的状态转移，不会自己启动执行；当前 CLI 也没有把已存在任务重新送入 `run_task` 的子命令。
+
+---
+
+## 10. 并发与调度
+
+- **单进程单实例**：`Store` 内部是一个 `rusqlite::Connection` + `Mutex`，所有数据库操作串行化。
+- **`queued` 不是队列**：`create_task` 只插入 `queued` 并写 `task_created`；`run_task` 立即把它转 `running`。没有后台 worker 去「领取」`queued` 任务。`POST /v1/task/create` 创建的任务会一直停在 `queued`，直到有调用方触发 `run_task`。
+- **`serve` 的并发模型**：`POST /v1/task/run` 创建任务后 `tokio::spawn(rt.run_task(...))`，每个请求一个后台任务；**没有队列、没有并发上限、没有背压**。
+- **没有取消入口**：`run_task` 内部新建 `CancellationToken`，`engine::run` 支持 `signal.cancelled()` 分支，但 CLI 与 IPC 都没有暴露取消命令/端点。
+- **配置项未接线**：`max_steps`（默认 24）与 `task_timeout_secs`（默认 900）已在 `config.toml` 中定义和加载，但运行时代码没有强制使用。
+- **不要把它当承诺**：在实现队列、限流与取消之前，不要对外描述并发能力或任务时限保证。
+
+---
+
+## 11. 配置
+
+### 11.1 路径
+
+| 项 | 位置 |
+| --- | --- |
+| 数据目录 | `~/.pally`（`HOME` 缺失时回落 `.`） |
+| 配置文件 | `<data_dir>/config.toml` |
+| SQLite | `<data_dir>/pally.db` |
+| session | `<data_dir>/sessions/` |
+| IPC 发现文件 | `<data_dir>/ipc.json`（0600，含地址、token、`contract_version`） |
+| 实例密钥 | `<data_dir>/ipc.key`（0600，32 字节 hex） |
+
+### 11.2 `config.toml` 支持的键
+
+| 键 | 类型 | 默认值 | 作用 |
+| --- | --- | --- | --- |
+| `model_provider` | string | `anthropic` | 模型 provider（`anthropic` / `openai` / `openai-compatible` / `faux`） |
+| `model_id` | string | `claude-3-5-sonnet-latest` | 模型 id |
+| `model_base_url` | string | 空 | 自定义端点；空 = provider 官方默认端点 |
+| `bind` | string | `127.0.0.1:0` | 本地 IPC 监听地址；`0.0.0.0` / `[::]` 会被拒绝 |
+| `max_steps` | int | `24` | 单任务工具步数上限（当前未强制） |
+| `task_timeout_secs` | int | `900` | 单任务墙钟上限（当前未强制） |
+| `log_body` | bool | `false` | 审计/日志是否落正文（当前 `logging.rs` 未读取） |
+
+`save_model_selection` 只改写 `model_provider` / `model_id` / `model_base_url` 三行，其余行（含注释）原样保留；密钥不会写进 `config.toml`。
+
+### 11.3 环境变量
+
+`PALLY_DATA_DIR`、`PALLY_WORK_DIR`、`PALLY_MODEL_PROVIDER`、`PALLY_MODEL_ID`、`PALLY_BIND`、`PALLY_MAX_STEPS`；日志过滤用 `PALLY_LOG`。
+
+### 11.4 实际优先级（以代码为准）
+
+`Config::load` 的顺序是：
+
+1. 内置默认值
+2. `--data-dir`（若提供）
+3. `PALLY_*` 环境变量
+4. `config.toml`
+5. `validate()`（拒绝公网 bind、创建数据目录与 session 目录）
+
+`--work-dir` 不在 `Config::load` 里，而是在 `main.rs::dispatch` 中最后覆盖。因此：
+
+- `config.toml` 会在环境变量**之后**加载，同名键由文件覆盖环境变量。
+- `PALLY_DATA_DIR` 会覆盖 `--data-dir`。
+
+这与 `config.rs` 顶部注释声明的「命令行参数 > 环境变量 > `config.toml` > 内置默认值」**不完全一致**。本文按代码记录；若要改成注释所述优先级，需要调整 `load`/`load_file` 的调用顺序。
+
+---
+
+## 12. 日志与脱敏
+
+- `main.rs::init_tracing` 用 `PALLY_LOG` 作 `EnvFilter`，缺省 `pally=info,warn`。
+- 所有输出经 `logging::RedactingMakeWriter` 写到 stderr；该 writer **按行缓冲**，在写出前调用 `secret::redact`，因此 `panic` 与第三方库日志也会被覆盖（这是选择 writer 而不是 Layer 的原因）。
+- `redact` 的判定：token 以 `sk-` / `sk_` / `Bearer` 开头，或长度 > 32 且全为 ASCII alnum / `-` / `_`，且长度 ≥ 8 → 替换为 `<redacted>`。
+- Secret Store 后端只有两种：OS Keychain（`keyring`）与进程内内存降级；降级会打 `warn`。
+- 事件表默认只落 id、`seq`、哈希与结构化摘要：`tool_started` 存 `params_hash` 而非明文参数；`note` 存错误摘要。`EventKind::AgentMessage { role, preview }` 有类型定义与序列化，但当前运行路径**没有写入**该事件。
+- `log_body` 目前没有被 `logging.rs` 读取；也就是说，无论配置如何，日志都走脱敏 writer。
+
+---
+
+## 13. 已实现 / 未实现
+
+### 13.1 状态总表
+
+| 范围 | 状态 | 依据 |
+| --- | --- | --- |
+| P0.1 / P0.1b（CLI 骨架 + `loop/` + Task Store；Session + JSONL + 崩溃恢复） | 已实现 | `apps/cli/README.md`；`ROADMAP.md` §1.1 |
+| P0.2–P0.8（状态机 + 审批闸门；Policy/Approval；Tool Registry/Executor + 幂等；Model Gateway；Secret/日志脱敏；Event/Audit；IPC + 契约 v1） | 已实现 | `apps/cli/README.md`；`ROADMAP.md` §1.1 |
+| P0.9–P0.13（UI 联调与宿主壳、原生高风险界面、设备与票据、模型配置导入） | **CLI 侧已落地**；验收状态为「待验收」 | `apps/cli/README.md`；`ROADMAP.md` §1.1（实跑/真机验收留人工） |
+| Connector Host | **未实现** | `apps/cli/src/connectors/` 为空；P1 范围 |
+| Federation（跨 Bot） | **未实现** | P2 范围；见 `MULTI_AGENT.md` |
+| `grant.*` 对外接口（授权与撤销） | **未实现** | `apps/cli/README.md`「尚未实现」；`device.*` 已随 P0.12 就位 |
+| Relay / `apps/server` 数据面 | **未实现** | `apps/server` 只有契约同形骨架；本地路径不经过它 |
+
+### 13.2 已知实现差距（以代码为准，不是承诺）
+
+| # | 差距 | 影响 | 代码依据 |
+| --- | --- | --- | --- |
+| G1 | `pally run` 的模型工具调用绕过 `Executor` | 该路径上策略、审批闸门、幂等与工具审计不生效 | `Runtime::run_task` 传 `registry.all()`；`engine::run` 只做 `ToolRunner → AgentTool` 适配 |
+| G2 | IPC `approval.decide` 不执行 `pending_exec` | 壳批准后任务回到 `running`，但被挡住的调用没有被执行 | `api/server.rs::approval_decide` 只 `approve_with_hash` + 状态转移 |
+| G3 | `rpi_*` 未完全收敛到 `loop/` | 「移除 `rpi` 只需重写 `loop/`」尚未成立 | `session/mod.rs`、`model/mod.rs` 直接引用 `rpi` 类型 |
+| G4 | 没有 JSON Schema 校验 | 参数不符合工具 schema 也会被执行 | `Executor::execute` 无校验；无 `jsonschema` 依赖 |
+| G5 | `retryable` / `declared_risk` 未被消费 | 重试与声明风险只是元数据 | `tools/mod.rs` 只写入 `ToolSpec` |
+| G6 | `max_steps` / `task_timeout_secs` / `log_body` 未接线 | 配置项不产生实际行为 | 仅出现在 `config.rs` |
+| G7 | `step_seq` 不递增 | 同任务同参数永远命中同一幂等键，跨步骤去重过度 | 没有写入点；仅初始化与读写 |
+| G8 | 没有取消入口 | 长任务只能等待结束 | `run_task` 内部新建 token；CLI/IPC 无取消命令 |
+
+这些差距是**当前代码事实**，用于划清「设计口径」与「今天能保证什么」。修复顺序应由 `ROADMAP.md` 与 `TESTING.md` 的用例决定，不在本文单方面承诺。
+
+---
+
+## 变更记录
+
+| 版本 | 日期 | 变更 | 作者 |
+| --- | --- | --- | --- |
+| v0.1.0-draft | 2026-10-24 | 初稿 | — |

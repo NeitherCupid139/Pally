@@ -6,7 +6,7 @@
 | 版本 | v0.2.1-draft |
 | 状态 | 草案（已采纳） |
 | 日期 | 2026-10-22 |
-| 关联 | `RPD.md` v0.10.0-draft §0-3、§3；`ARCHITECTURE.md` v0.12.0-draft §2 |
+| 关联 | `PRD.md` v0.10.0-draft §0-3、§3；`ARCHITECTURE.md` v0.12.0-draft §2 |
 
 > **NSH 指 [nsh.dev](https://nsh.dev/) 的 Native Shell**，不是「共享 UI 层」的泛称。
 

@@ -36,5 +36,5 @@ pnpm install && pnpm check    # tsc --noEmit
 pnpm dev                      # wrangler dev（D1 未建，业务路由返回 501）
 ```
 
-技术选型见 `docs/SPEC-TECH-STACK.md` §6（Hono + Workers + D1/DO）；
+技术选型见 `docs/TECH_STACK.md` §6（Hono + Workers + D1/DO）；
 分层依据见 `docs/adr/ADR-0004`。

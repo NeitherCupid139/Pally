@@ -1,7 +1,7 @@
 //! Model Gateway —— Provider 适配、重试、超时、用量。
 //!
 //! 只认 `rpi-ai` 的 `StreamFn` 边界（经 `loop/` 隔离）；**不持有明文 Key**，
-//! Key 每次从 `secret/` 取，用完即丢（`RPD §4.2`）。
+//! Key 每次从 `secret/` 取，用完即丢（`PRD §4.2`）。
 //!
 //! 硬约束：Model Gateway **不得**直接调用 Tool Registry（必须经过 Policy）。
 

@@ -66,7 +66,7 @@ fn main() {
         .unwrap_or_else(|e| {
             panic!(
                 "找不到 `nsh` CLI（{e}）：桌面壳构建时要把 shared/ui 编译进二进制。\
-                 先安装并锁定版本（见 docs/SPEC-TECH-STACK.md §7）：\
+                 先安装并锁定版本（见 docs/TECH_STACK.md §7）：\
                  curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v{NSH_VERSION} sh\
                  （或用 NSH=/path/to/nsh 指定）"
             )

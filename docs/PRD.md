@@ -1,24 +1,24 @@
-# RPD — 个人 Agent 产品需求文档（完整需求 + 架构 + 权限）
+# PRD — 个人 Agent 产品需求文档（完整需求 + 架构 + 权限）
 
 | 字段 | 值 |
 | --- | --- |
-| 文档编号 | PALLY-RPD |
-| 文档版本 | v0.10.0-draft |
+| 文档编号 | PALLY-PRD |
+| 文档版本 | v0.10.1-draft |
 | 状态 | 草案（评审中，非交付承诺） |
 | 首次成文 | 2026-10-21 |
-| 最近更新 | 2026-10-22 |
+| 最近更新 | 2026-10-24 |
 | 上游依据 | 用户对话要点（PRD 1.0 原始存档已删除，溯源见 git 历史） |
-| 下游文档 | `ROADMAP.md`、`ARCHITECTURE.md`、`SPEC-TECH-STACK.md`、`adr/` |
+| 下游文档 | `ROADMAP.md`、`ARCHITECTURE.md`、`TECH_STACK.md`、`adr/` |
 
 > **阅读顺序**：先读 §0 关键决策，再读 §1–2 定位与商业模式，§3–4 为 UI 与运行时，
 > §5–6 为权限与连接（风险最高），§7–8 为数据、主动服务与 NFR，§9–11 为里程碑、待决问题与技术栈。
 >
-> **编号约定**：`RPD-x.y` 指章节，`NFR-*` 指非功能验收编号，`ADR-000N` 指 `docs/adr/` 下的架构决策记录。
+> **编号约定**：`PRD-x.y` 指章节，`NFR-*` 指非功能验收编号，`ADR-000N` 指 `docs/adr/` 下的架构决策记录。
 >
 > **版本说明**：文档体系自 2026-10-22 起重置为 0.x 草案编号；历史上的「PRD 1.0」不参与本编号体系，
 > 需溯源时查 git 历史。
 >
-> **本文职责**：写「要什么」。结构与契约见 `ARCHITECTURE.md`，逐端选型见 `SPEC-TECH-STACK.md`，
+> **本文职责**：写「要什么」。结构与契约见 `ARCHITECTURE.md`，逐端选型见 `TECH_STACK.md`，
 > 取舍理由见 `docs/adr/`。同一张图或同一张表只在一处出现，其余位置给链接。
 
 ---
@@ -163,7 +163,7 @@ Event Store、Connector Host、Audit Log、Secret Store。逐组件职责与实�
 **核心依赖是 `rpi` 系列**（library-first 的 Rust agent runtime，九个 crate 单一版本发布）：
 `rpi-agent` / `rpi-ai` / `rpi-tools` / `rpi-harness` 承担底座（Agent Loop、LLM 边界、内建工具、会话持久化），
 `rpi-telemetry` / `rpi-plugin-sdk` 为其传递依赖。crate 逐项映射、版本锁定与
-「我们自研 / 交给 rpi」的边界见 `SPEC-TECH-STACK.md` §1 与 ADR-0006。
+「我们自研 / 交给 rpi」的边界见 `TECH_STACK.md` §1 与 ADR-0006。
 
 ### 4.3 框架策略（混合）
 
@@ -401,7 +401,7 @@ flowchart LR
 
 ## 11. 定稿技术栈
 
-> 逐端选型（语言、框架、库、产物）见 **[`SPEC-TECH-STACK.md`](SPEC-TECH-STACK.md)**；
+> 逐端选型（语言、框架、库、产物）见 **[`TECH_STACK.md`](TECH_STACK.md)**；
 > 系统全景与三层结构见 [`ARCHITECTURE.md`](ARCHITECTURE.md) §0。本节只给硬边界。
 
 已明确的**技术选型边界**：
@@ -421,12 +421,13 @@ flowchart LR
 | v0.2.0-draft | 2026-10-22 | 拆分 ROADMAP/ARCHITECTURE/ADR；新增头部元数据与变更记录；补 §3.2/§3.3 宿主化与动态 UI 安全；补 §4.5 幂等；NFR 正式编号 | — |
 | v0.3.0-draft | 2026-10-22 | **校正 NSH 定义**：NSH = [Native Shell](https://nsh.dev/)；重写 §3（原生控件绘制、TSX 模块、七端含 GPUI、下限系统版本）；§3.4 改为直接映射 NSH 的签名/沙箱/能力机制；明确不采用 Tauri/Electron/RN；§11 技术栈图重画 | — |
 | v0.4.0-draft | 2026-10-22 | **校正仓库重心**：`apps/cli` = Rust Agent 运行时本体（唯一业务逻辑），其余为展示壳与中转；`agentd` 术语改为 `pally` CLI；§4 加「纯终端可独立跑完任务」验收基线；§11 重画为三层（CLI / 展示 / 中转） | — |
-| v0.5.0-draft | 2026-10-22 | **补逐端技术选型**：新增 `SPEC-TECH-STACK.md`；§4.2 补 `rpi-*` crate 映射表；§4.3 改为「rpi 作底座、状态机与权限自研」，`rig-core` 退出候选；§11 技术栈图按端标注宿主语言 | — |
+| v0.5.0-draft | 2026-10-22 | **补逐端技术选型**：新增 `TECH_STACK.md`；§4.2 补 `rpi-*` crate 映射表；§4.3 改为「rpi 作底座、状态机与权限自研」，`rig-core` 退出候选；§11 技术栈图按端标注宿主语言 | — |
 | v0.6.0-draft | 2026-10-22 | 图示统一为 Mermaid：§3.1、§4.4、§5.3、§7.2、§11；内容语义不变 | — |
 | v0.7.0-draft | 2026-10-22 | **术语收敛：不设 BYOS**——自托管部署并入 BYOM（ADR-0001 v0.2.0-draft，更名 `ADR-0001-byom-byok.md`）；§0-1 与 §2.1 相应改写 | — |
 | v0.8.0-draft | 2026-10-22 | CHANGELOG 暂停维护（正式版起记录）：下游文档列表移除 `CHANGELOG.md`，§12 改指各文档「变更记录」与 git 历史 | — |
 | v0.9.0-draft | 2026-10-22 | 删除 `docs/archive/`（PRD 1.0 原始存档，内容已全部并入本文，溯源走 git 历史）；头部「上游依据」与版本说明相应改写 | — |
-| v0.10.0-draft | 2026-10-22 | **全文精简去重**：§3.1 分层图改表格并指向 `ARCHITECTURE.md`；§4.2 删 `rpi` crate 表（并入 `SPEC-TECH-STACK.md` §1）；§9 里程碑摘要表删除（ROADMAP 为唯一权威）；§11 技术栈图删除（并入 `ARCHITECTURE.md` §0），只留硬边界；§4.4 状态机补「排队超时」与 `waiting_approval → interrupted` 边，§5.3 时序图与 `ARCHITECTURE.md` 合并为一份 | — |
+| v0.10.0-draft | 2026-10-22 | **全文精简去重**：§3.1 分层图改表格并指向 `ARCHITECTURE.md`；§4.2 删 `rpi` crate 表（并入 `TECH_STACK.md` §1）；§9 里程碑摘要表删除（ROADMAP 为唯一权威）；§11 技术栈图删除（并入 `ARCHITECTURE.md` §0），只留硬边界；§4.4 状态机补「排队超时」与 `waiting_approval → interrupted` 边，§5.3 时序图与 `ARCHITECTURE.md` 合并为一份 | — |
+| v0.10.1-draft | 2026-10-24 | **文档更名**：`RPD.md` → `PRD.md`，文档编号 `PALLY-RPD` → `PALLY-PRD`，编号前缀 `RPD-x.y` → `PRD-x.y`；全仓引用同步。正文内容不变 | — |
 
 ### 编号体系说明
 

@@ -3,17 +3,17 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-ARCH |
-| 文档版本 | v0.12.0-draft |
+| 文档版本 | v0.13.0-draft |
 | 状态 | 草案（评审中） |
 | 首次成文 | 2026-10-22 |
-| 最近更新 | 2026-10-22 |
-| 上游依据 | `RPD.md` v0.10.0-draft §3、§4、§6、§7、§11 |
-| 下游文档 | `docs/adr/`（架构决策）、`ROADMAP.md`（交付顺序） |
+| 最近更新 | 2026-10-24 |
+| 上游依据 | `PRD.md` v0.10.1-draft §3、§4、§6、§7、§11 |
+| 下游文档 | `docs/adr/`（架构决策）、`ROADMAP.md`（交付顺序）、`AGENT_RUNTIME.md` / `API_SPEC.md` / `DATA_MODEL.md`（结构的具体展开） |
 
-> 本文描述**结构**（有哪些部件、边界在哪、谁调谁）；行为约束与验收标准见 `RPD.md`；
-> 为什么这样取舍见 `docs/adr/`。三者冲突时，以 `RPD.md` 的需求为准，架构需改。
+> 本文描述**结构**（有哪些部件、边界在哪、谁调谁）；行为约束与验收标准见 `PRD.md`；
+> 为什么这样取舍见 `docs/adr/`。三者冲突时，以 `PRD.md` 的需求为准，架构需改。
 >
-> **本文职责**：只写结构。状态机定义在 `RPD.md` §4.4，跨 Bot 时序在 `RPD.md` §5.3，
+> **本文职责**：只写结构。状态机定义在 `PRD.md` §4.4，跨 Bot 时序在 `PRD.md` §5.3，
 > 本文只引用不复制。
 
 ---
@@ -100,12 +100,20 @@ Pally/
 ├── shared/
 │   └── ui/         # NSH TSX 模块（nsh + nsh/*；禁 react/react-dom）    [P0.9 已移植，视觉已人工过关]
 └── docs/
-    ├── RPD.md          # 需求（唯一权威）
-    ├── ROADMAP.md      # 路线图与退出标准
-    ├── ARCHITECTURE.md # 本文：结构
-    ├── SPEC-TECH-STACK.md # 逐端技术选型
-    ├── CHANGELOG.md    # 暂停维护（正式版起记录）
-    └── adr/            # 架构决策记录
+    ├── README.md        # 文档中心索引（读什么、约定、变更规则）
+    ├── PRD.md           # 需求（唯一权威）
+    ├── ROADMAP.md       # 路线图与退出标准
+    ├── ARCHITECTURE.md  # 本文：结构
+    ├── TECH_STACK.md    # 逐端技术选型
+    ├── AGENT_RUNTIME.md # 运行时实现地图与 rpi 边界
+    ├── DATA_MODEL.md    # 实体、表结构、事件与迁移
+    ├── API_SPEC.md      # Typed Client API 与宿主桥契约
+    ├── PERMISSIONS.md   # 授权、风险分级与审批
+    ├── MULTI_AGENT.md   # 多任务、跨 Bot 与多 Agent 编排
+    ├── TESTING.md       # 测试策略与验收门禁
+    ├── DEPLOYMENT.md    # 构建、部署与运维
+    ├── CHANGELOG.md     # 暂停维护（正式版起记录）
+    └── adr/             # 架构决策记录
 ```
 
 ### 1.0 进生产路径的 app 与不进生产路径的 app
@@ -115,7 +123,7 @@ Pally/
 | `shared/ui` | 是 | 随 `apps/desktop` / `apps/mobile` / `apps/web` 打包进客户端，是 Pally 唯一的交付 UI |
 | `apps/uikit` | 否 | 组件库与画廊：HeroUI 全部组件的 NSH 复刻。它有自己的 `nsh.json`（id `dev.pally.uikit`），**不被任何宿主壳引用**；删掉它对 Pally 无影响 |
 
-两者只共享一件事：`nsh` 版本（锁 `0.2.0`，见 `SPEC-TECH-STACK.md` §7）。
+两者只共享一件事：`nsh` 版本（锁 `0.2.0`，见 `TECH_STACK.md` §7）。
 共用组件需要先把 `apps/uikit` 的主题并入 `shared/ui` 的 `nsh.json`，不在 P0 范围。
 
 ### 1.1 `apps/cli` 内部结构
@@ -165,7 +173,7 @@ apps/cli/
 ## 2. 客户端层（Native Shell）
 
 > NSH = [nsh.dev](https://nsh.dev/) 的 **Native Shell**：TSX 模块 + Rust runtime，用各平台原生控件绘制。
-> 分层职责见 `RPD.md` §3.1；本文不重复它的文档，只记「我们怎么用它」。
+> 分层职责见 `PRD.md` §3.1；本文不重复它的文档，只记「我们怎么用它」。
 
 ### 2.1 宿主嵌入方式
 
@@ -265,7 +273,7 @@ biometrics     · keychain       · deepLink    · updater
 ### 3.2 关键调用路径
 
 跨 Bot 共享的端到端时序（本地检测 → 策略判定 → 许可 → E2E 投递 → 双边回执）见
-[`RPD.md` §5.3](RPD.md)。本节只记**调用约束**：
+[`PRD.md` §5.3](PRD.md)。本节只记**调用约束**：
 
 - Model Gateway 不得直接调 Tool Registry（必须经过 Policy）。
 - 外部事件（主动流水线）不得直接调 Tool Registry（必须先 Policy Check）。
@@ -275,7 +283,7 @@ biometrics     · keychain       · deepLink    · updater
 
 ### 3.3 任务状态机
 
-状态与转移的**规范定义在 `RPD.md` §4.4**（含 `waiting_approval` 闸门与 `interrupted` 恢复分支），
+状态与转移的**规范定义在 `PRD.md` §4.4**（含 `waiting_approval` 闸门与 `interrupted` 恢复分支），
 本文不复制该图。实现侧的三条不变量：
 
 - 非法转移一律拒绝并记审计（NFR-REL-2）。
@@ -305,6 +313,9 @@ biometrics     · keychain       · deepLink    · updater
 ---
 
 ## 4. 契约层（Typed Client API）
+
+> 逐端点契约（传输、鉴权、请求/响应、错误码、版本规则）见 [`API_SPEC.md`](API_SPEC.md)；
+> 本节只记结构侧约束。
 
 ### 4.1 面向客户端
 
@@ -366,7 +377,7 @@ biometrics     · keychain       · deepLink    · updater
 
 ## 6. 跨 Bot 共享（Federation 结构）
 
-`RPD.md` §5.3 是跨 Bot 共享的规范时序；本节只画**组件调用关系**（谁向谁发指令）。
+`PRD.md` §5.3 是跨 Bot 共享的规范时序；本节只画**组件调用关系**（谁向谁发指令）。
 
 ```mermaid
 flowchart TB
@@ -434,15 +445,16 @@ flowchart TB
 
 | 版本 | 日期 | 变更 | 作者 |
 | --- | --- | --- | --- |
-| v0.1.0-draft | 2026-10-22 | 从 `RPD.md` §3/§4/§6/§11 抽出系统结构 | — |
+| v0.1.0-draft | 2026-10-22 | 从 `PRD.md` §3/§4/§6/§11 抽出系统结构 | — |
 | v0.2.0-draft | 2026-10-22 | 补仓库结构、组件职责表、禁止路径、幂等、契约层、安全边界清单、待决结构问题 | — |
 | v0.3.0-draft | 2026-10-22 | **校正 NSH = Native Shell (nsh.dev)**；§2 重写为宿主嵌入/能力分工/签名下发三块；删除全部 Tauri 引用；ARCH-Q1 改为首方模块打包方式 | — |
 | v0.4.0-draft | 2026-10-22 | **校正仓库重心**：`apps/cli` = Rust Agent 运行时本体（唯一业务逻辑），desktop/mobile/web 仅 NSH 展示壳，server 仅中转；术语 `agentd` → `pally` CLI；§0 全景图重画并补「业务逻辑边界」；§1 新增内部目录与四条铁律 | — |
-| v0.5.0-draft | 2026-10-22 | 补逐端技术选型（见 `SPEC-TECH-STACK.md`）；§1.1 内部目录新增 `loop/`（rpi 隔离层）与 `session/`（rpi-harness）；§3.1 组件表新增「实现来源」列；ARCH-Q2 改为 rpi 升级策略 | — |
+| v0.5.0-draft | 2026-10-22 | 补逐端技术选型（见 `TECH_STACK.md`）；§1.1 内部目录新增 `loop/`（rpi 隔离层）与 `session/`（rpi-harness）；§3.1 组件表新增「实现来源」列；ARCH-Q2 改为 rpi 升级策略 | — |
 | v0.6.0-draft | 2026-10-22 | 图示统一为 Mermaid：§0 系统全景、§3.2 调用关系、§3.3 任务状态机、§6 Federation 共享；内容语义不变，仅换作图语言 | — |
 | v0.7.0-draft | 2026-10-22 | CHANGELOG 暂停维护（正式版起记录）：契约变更留痕改为 git 提交 + 文档「变更记录」；§1 目录注释更新 | — |
 | v0.8.0-draft | 2026-10-22 | 删除 `docs/archive/`（PRD 1.0 原始存档，溯源走 git 历史）；§1 目录树移除对应行 | — |
 | v0.9.0-draft | 2026-10-22 | P0.11 落地：§4.1 契约表新增 `secret.*`（原生专用、永不回明文）；§4.2 新增「原生专用接口」约束（`x-pally-native: 1` 纵深防御） | — |
 | v0.10.0-draft | 2026-10-22 | P0.12 落地：§5.1 补「P0 形态」注——最小控制面由 `apps/cli` 本地承载，`apps/server` 只放契约同形骨架 | — |
 | v0.11.0-draft | 2026-10-22 | P0.13 落地：§2.4.1 固化宿主桥协议 v1（snapshot / 命令面，含模型配置导入）；模型配置导入是 ADR-0001 **BYOK** 的第一个实现（BYOM 指自带机器，与本功能无关） | — |
-| v0.12.0-draft | 2026-10-22 | **全文精简去重**：§3.2 时序图与 §3.3 状态机图删除（规范定义在 `RPD.md` §5.3/§4.4），改为引用；§2.1 运行时分层表删除（并入 `RPD.md` §3.1）；§3.2 补「Model Gateway 与 Policy Engine 是平行两条外发路径」；§1 目录树与 §1.1 内部结构按当前代码校正（新增 `device/`、`model/import`、`config.rs`、`error.rs`、`logging.rs`，`loop/` 目录 → `engine` 模块名，删除尚不存在的 `federation/`）；§2.4 契约版本规则改为「加法追加在同版本内，不兼容才升主版本」；§4.1 契约表新增 `model.import.*` | — |
+| v0.13.0-draft | 2026-10-24 | **文档体系补全**：§1 目录树补 `README/AGENT_RUNTIME/DATA_MODEL/API_SPEC/PERMISSIONS/MULTI_AGENT/TESTING/DEPLOYMENT`；§4 加指向 `API_SPEC.md` 的逐端点契约；`RPD.md`→`PRD.md`、`SPEC-TECH-STACK.md`→`TECH_STACK.md` 引用同步 | — |
+| v0.12.0-draft | 2026-10-22 | **全文精简去重**：§3.2 时序图与 §3.3 状态机图删除（规范定义在 `PRD.md` §5.3/§4.4），改为引用；§2.1 运行时分层表删除（并入 `PRD.md` §3.1）；§3.2 补「Model Gateway 与 Policy Engine 是平行两条外发路径」；§1 目录树与 §1.1 内部结构按当前代码校正（新增 `device/`、`model/import`、`config.rs`、`error.rs`、`logging.rs`，`loop/` 目录 → `engine` 模块名，删除尚不存在的 `federation/`）；§2.4 契约版本规则改为「加法追加在同版本内，不兼容才升主版本」；§4.1 契约表新增 `model.import.*` | — |

@@ -3,7 +3,7 @@
 ROADMAP **P0.10 + P0.11**（iOS 半边）。Swift + UIKit：主界面嵌入
 [`NativeShell.xcframework`](https://nsh.dev/docs/ios.md) 的 `NshAppView`，
 另以**宿主原生组件**提供高风险界面。**零业务逻辑**。
-（Android 壳按 `docs/SPEC-TECH-STACK.md` §3.2 后置。）
+（Android 壳按 `docs/TECH_STACK.md` §3.2 后置。）
 
 ## 它做什么
 
@@ -44,7 +44,7 @@ xcodebuild -project Pally.xcodeproj -scheme Pally \
 ```
 
 前置：`nsh` CLI 在 PATH 上（`curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v0.2.0 sh`
-装到 `~/.nsh`，版本锁 0.2.0，见 `docs/SPEC-TECH-STACK.md` §7 – 发行包布局变了，
+装到 `~/.nsh`，版本锁 0.2.0，见 `docs/TECH_STACK.md` §7 – 发行包布局变了，
 0.2.0 的 `NativeShell.xcframework` 在 `~/.nsh/embed/ios/`，不再在 Homebrew 的 `libexec`）；
 另需 `xcodegen`。Xcode + iOS Simulator runtime。框架最低 iOS 15.0。
 

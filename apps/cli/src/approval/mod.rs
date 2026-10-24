@@ -2,7 +2,7 @@
 //!
 //! **本模块不做动作执行**，只负责「这次动作有没有被人工批准过」。
 //！
-//! 绑定四元组（`RPD §4.5` / `ARCHITECTURE §3.2`）：
+//! 绑定四元组（`PRD §4.5` / `ARCHITECTURE §3.2`）：
 //! `action` + `resource` + `normalized_parameters_hash` + `expiry`
 //!
 //! 硬约束（NFR-SEC-2）：

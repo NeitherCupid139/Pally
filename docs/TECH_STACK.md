@@ -1,14 +1,14 @@
-# SPEC-TECH-STACK — 各端技术选型
+# TECH_STACK — 各端技术选型
 
 | 字段 | 值 |
 | --- | --- |
-| 文档编号 | PALLY-SPEC-TECH |
-| 版本 | v0.3.0-draft |
+| 文档编号 | PALLY-TECH-STACK |
+| 版本 | v0.3.1-draft |
 | 状态 | 草案（选型已定，版本待锁） |
 | 首次成文 | 2026-10-22 |
-| 最近更新 | 2026-10-22 |
-| 上游依据 | `RPD.md` v0.10.0-draft §11、`ARCHITECTURE.md` v0.12.0-draft §1–§3、ADR-0002、ADR-0003、ADR-0006 |
-| 下游文档 | `ROADMAP.md`（P0.0 技术栈锁定） |
+| 最近更新 | 2026-10-24 |
+| 上游依据 | `PRD.md` v0.10.0-draft §11、`ARCHITECTURE.md` v0.12.0-draft §1–§3、ADR-0002、ADR-0003、ADR-0006 |
+| 下游文档 | `ROADMAP.md`（P0.0 技术栈锁定）、`AGENT_RUNTIME.md`（运行时落地）、`DEPLOYMENT.md`（构建与部署） |
 
 > 本文回答一个问题：**每一端到底用什么技术写的。**
 > 结构关系见 `ARCHITECTURE.md`；为什么这样选见 `docs/adr/`。本文只列事实（语言、框架、库、产物）。
@@ -210,8 +210,12 @@ pally serve               # 启动本地 IPC 服务（供 NSH 壳连接）
 平台差异表达（唯一允许的写法）：
 
 ```tsx
-<View ios={{ paddingTop: 0 }} android={{ paddingTop: 24 }} desktop={{ padding: 16 }} />
-Platform.select({ ios: "a", android: "b", desktop: "c" })
+<View
+	ios={{ paddingTop: 0 }}
+	android={{ paddingTop: 24 }}
+	desktop={{ padding: 16 }}
+/>;
+Platform.select({ ios: "a", android: "b", desktop: "c" });
 ```
 
 ---
@@ -258,3 +262,4 @@ Platform.select({ ios: "a", android: "b", desktop: "c" })
 | v0.1.0-draft | 2026-10-22 | 初稿：按 CLI / 桌面 / 移动 / Web / 共享 UI / 中转 / 原型 分节，补 `rpi-*` crate 映射与自研边界、工具链锁定 | — |
 | v0.2.0-draft | 2026-10-22 | **校正 `rpi` crate 清单**：上游实为九个 crate，补上此前遗漏的 `rpi-cli`；区分「直接依赖 / 传递依赖 / 预留 / 不采用」，并标出 `rpi-tui` 尚未采用（原表误标为 CLI 交互界面）；补当前锁定版本 `0.7.1`；§1.4 补 `toml`/`uuid`/`chrono`；§2 补 `build.rs` 构建期内嵌；§8 补 `NSH_VERSION` 锁定位置与 `rust-toolchain.toml` 实际内容 | — |
 | v0.3.0-draft | 2026-10-22 | **CLI 移除 TUI（人工指示）**：`rpi-tui` 从「预留」改为「不采用」；§1.5 改为「全部子命令式用法」，删裸 `pally` 进 TUI 的示例 | — |
+| v0.3.1-draft | 2026-10-24 | **文档更名**：`SPEC-TECH-STACK.md` → `TECH_STACK.md`，文档编号 `PALLY-SPEC-TECH` → `PALLY-TECH-STACK`；全仓引用同步。正文内容不变 | — |

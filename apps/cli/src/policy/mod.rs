@@ -1,6 +1,6 @@
 //! Policy Engine —— 风险分级 R0–R3 与授权判定。
 //!
-//! **硬约束（RPD §5.2 / ADR-0005）**：
+//! **硬约束（PRD §5.2 / ADR-0005）**：
 //! - 风险等级由本模块按「敏感性 / 对象 / 可逆性」**确定性**判定，**不由模型决定**。
 //! - 判定过程必须可解释、可审计：每次判定都返回 `reason`，写进事件表。
 //! - 本模块不做审批（那是 `approval/`），只回答「这条动作属于哪一级、缺不缺授权」。
@@ -123,7 +123,7 @@ pub fn canonical_json(v: &serde_json::Value) -> String {
     serde_json::to_string(&sort(v)).unwrap_or_else(|_| "null".to_string())
 }
 
-/// 一条授权（`Grant`）。字段与 RPD §5.1 对齐。
+/// 一条授权（`Grant`）。字段与 PRD §5.1 对齐。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Grant {
     pub subject: String,
@@ -193,7 +193,7 @@ const BASE_RULES: &[(&str, Risk)] = &[
     ("federation.grant", Risk::R3),
 ];
 
-/// 上调触发词（敏感性 / 对象 / 可逆性），RPD §5.2 第三条。
+/// 上调触发词（敏感性 / 对象 / 可逆性），PRD §5.2 第三条。
 const SENSITIVE_MARKERS: &[&str] = &[
     "secret",
     "credential",

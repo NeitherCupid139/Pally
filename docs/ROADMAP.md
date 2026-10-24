@@ -3,11 +3,11 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-ROADMAP |
-| 文档版本 | v0.23.0-draft |
+| 文档版本 | v0.24.0-draft |
 | 状态 | 草案（评审中，日期为目标不是承诺） |
 | 首次成文 | 2026-10-22 |
-| 最近更新 | 2026-10-23 |
-| 上游依据 | `RPD.md` v0.10.0-draft §10 |
+| 最近更新 | 2026-10-24 |
+| 上游依据 | `PRD.md` v0.10.0-draft §10 |
 | 下游文档 | `ARCHITECTURE.md`、`docs/adr/` |
 
 > **版本规则**：阶段标识 `P0–P3` 为**范围版本**，阶段内交付物用 `P{n}.{m}` 细分。
@@ -192,7 +192,7 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | v0.7.0 | P2.1–P2.3 | Federation 身份与通道 |
 | v0.8.0 | P2.4–P2.7 | 共享流程、持续规则、审计 |
 | v0.9.0 | P3.1–P3.2 | 高级编排 |
-| v1.0.0 | 冻结条件达成 | 见 `RPD.md` §10 与 §8 NFR |
+| v1.0.0 | 冻结条件达成 | 见 `PRD.md` §10 与 §8 NFR |
 
 ---
 
@@ -200,11 +200,11 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 
 | 版本 | 日期 | 变更 | 作者 |
 | --- | --- | --- | --- |
-| v0.1.0-draft | 2026-10-22 | 从 `RPD.md` §9 抽出 P0–P3 摘要，建立阶段结构 | — |
+| v0.1.0-draft | 2026-10-22 | 从 `PRD.md` §9 抽出 P0–P3 摘要，建立阶段结构 | — |
 | v0.2.0-draft | 2026-10-22 | 补交付物编号、版本、退出标准；新增 §5 版本映射与 P3 准入门槛 | — |
 | v0.3.0-draft | 2026-10-22 | 校正 NSH = Native Shell (nsh.dev)；P0 拆出宿主壳与原生高风险界面；P1 新增签名下发与沙箱限额；矩阵改为七端（含 GPUI） | — |
 | v0.4.0-draft | 2026-10-22 | **校正重心：CLI 优先**；P0 交付物按 A. CLI本体 / B. 展示层 / C. 中转层 分组；P0 目标改为「纯终端无 UI 无网络跑通」；退出标准按层次拆分 | — |
-| v0.5.0-draft | 2026-10-22 | 补逐端技术选型（`SPEC-TECH-STACK.md`）；P0.1 明确接入 `rpi-agent`/`rpi-ai`，新增 P0.1b | — |
+| v0.5.0-draft | 2026-10-22 | 补逐端技术选型（`TECH_STACK.md`）；P0.1 明确接入 `rpi-agent`/`rpi-ai`，新增 P0.1b | — |
 | v0.6.0-draft | 2026-10-22 | 按实现回填状态：P0.1–P0.8 已完成；P0.9 进行中 | — |
 | v0.7.0-draft | 2026-10-22 | P0.9 设计稿全部界面移植完成，视觉过关留给人工 | — |
 | v0.8.0-draft | 2026-10-22 | 术语收敛：不设 BYOS；P1.8 改为「Self-hosted 指南」 | — |
@@ -214,12 +214,13 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | v0.12.0-draft | 2026-10-22 | P0.9 视觉过关（人工确认）+ 宿主壳联调接线 | — |
 | v0.13.0-draft | 2026-10-22 | 按人工指示移除全部 mock 演示数据，应用从空状态起步 | — |
 | v0.14.0-draft | 2026-10-22 | 新增 P0.13：模型配置一键导入（pi / OpenCode / Codex），BYOK 口径 | — |
-| v0.15.0-draft | 2026-10-22 | **精简校正**：§0 总览 P0 状态由「未开始」改为「进行中」（P0.1–P0.8 已完成、P0.9–P0.13 待验收）；P0.13 与 P0.12 按编号归位；§5 版本映射补 P0.12/P0.13 对应行并修正冻结条件指向（`RPD.md` §10 + §8）；交付物「当前」描述压缩并指向各目录 README；变更记录去冗余 | — |
+| v0.15.0-draft | 2026-10-22 | **精简校正**：§0 总览 P0 状态由「未开始」改为「进行中」（P0.1–P0.8 已完成、P0.9–P0.13 待验收）；P0.13 与 P0.12 按编号归位；§5 版本映射补 P0.12/P0.13 对应行并修正冻结条件指向（`PRD.md` §10 + §8）；交付物「当前」描述压缩并指向各目录 README；变更记录去冗余 | — |
 | v0.16.0-draft | 2026-10-22 | 按人工指示：Onboarding「一键导入模型」由第 2 步拆为独立第 3 步（连接应用之后、建 bot 之前），P0.13 描述同步 | — |
 | v0.17.0-draft | 2026-10-22 | 按人工指示：全量中文化——`shared/ui` 全部界面文案、desktop 菜单栏、CLI 表头译为简体中文（`shared/ui/COMPAT.md` C-31）；产品名与协议值保持原文 | — |
 | v0.18.0-draft | 2026-10-22 | 按人工指示：顶栏玻璃按钮材质改为白色不透明——`NSGlassEffectView` + `tintColor` 白 tint + 锁浅色外观（原 `NSBezelStyleGlass` 深色外观下是黑玻璃且总带透明），见 `shared/ui/COMPAT.md` C-29 | — |
 | v0.19.0-draft | 2026-10-23 | 性能分析与优化（测量数据见提交说明）：store 的 list_tasks/list_approvals N+1 改单条 SQL（200 行 1.12ms→0.39ms，且不再逐行抢锁）；桥轮询发现文件按 mtime 缓存、CLI 缺席时 2s→10s 退避。静止 CPU 本就 0%，无热点路径 | — |
 | v0.20.0-draft | 2026-10-23 | 按人工反馈（白 tint 自拼玻璃观感差）：顶栏按钮材质改回系统液态玻璃——`NSButton` + `NSBezelStyleGlass` + 锁浅色外观（Apple《Adopting Liquid Glass》给按钮的官方路线），圆角几何交由系统 bezel；v0.18.0 的黑玻璃顾虑由锁浅色外观解决，见 `shared/ui/COMPAT.md` C-29 | — |
 | v0.21.0-draft | 2026-10-23 | 按人工指示：桌面弹窗原生化（新增 P0.15）——设置 / 新建 bot 改为原生 `NSWindow` + 独立引擎实例（`apps/desktop/src/dialogs.rs` + `DialogsSettings/DialogsNewBot` 双入口 bundle），主窗 ↔ 弹窗经组件桥同步状态；删除休眠的 `ComputerModal`（C-17），见 `shared/ui/COMPAT.md` C-12 | — |
-| v0.22.0-draft | 2026-10-23 | 按人工指示移除 `apps/design` React 设计原型（使命完成：界面已全部移植并人工视觉过关；原文在 git 历史）；文档同步（ARCHITECTURE 铁律 4 / SPEC §7 删除章节顺移 / ADR-0003 v0.2.1 / COMPAT 头注明对照上游已入 git）；自研 grab 工具（⌘G 选中元素复制源码位置，dev-only） | — |
+| v0.22.0-draft | 2026-10-23 | 按人工指示移除 `apps/design` React 设计原型（使命完成：界面已全部移植并人工视觉过关；原文在 git 历史）；文档同步（ARCHITECTURE 铁律 4 / TECH_STACK §7 删除章节顺移 / ADR-0003 v0.2.1 / COMPAT 头注明对照上游已入 git）；自研 grab 工具（⌘G 选中元素复制源码位置，dev-only） | — |
 | v0.23.0-draft | 2026-10-23 | 按人工指示：composer 发送键改平台原生 prominent 玻璃（新增 P0.16）——iOS 26+ `UIButton.Configuration.prominentGlass`、macOS 26+ `NSGlassEffectView`+强调色 tint（AppKit 无 prominent 档，自组，语义一致），见 `shared/ui/COMPAT.md` C-33；其它平台仍是自绘胶囊 | — |
+| v0.24.0-draft | 2026-10-24 | **文档体系补全**：`RPD.md`→`PRD.md`、`SPEC-TECH-STACK.md`→`TECH_STACK.md` 引用同步；新增 `AGENT_RUNTIME/DATA_MODEL/API_SPEC/PERMISSIONS/MULTI_AGENT/TESTING/DEPLOYMENT` 的溯源入口。交付物与状态不变 | — |

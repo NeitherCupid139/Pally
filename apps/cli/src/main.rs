@@ -1,6 +1,6 @@
 //! `pally` —— CLI 入口。
 //!
-//! 一个二进制，全部是子命令，共享同一套 runtime 代码（`SPEC-TECH-STACK.md` §1.5）：
+//! 一个二进制，全部是子命令，共享同一套 runtime 代码（`TECH_STACK.md` §1.5）：
 //!
 //! ```text
 //! pally run "..."             # 一次性任务

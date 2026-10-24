@@ -1,0 +1,304 @@
+# DEPLOYMENT — 部署、构建与运维
+
+| 字段 | 值 |
+| --- | --- |
+| 文档编号 | PALLY-DEPLOYMENT |
+| 版本 | v0.1.0-draft |
+| 状态 | 草案 |
+| 首次成文 | 2026-10-24 |
+| 最近更新 | 2026-10-24 |
+| 上游依据 | `PRD.md` v0.10.0-draft §2、§6、§8；`TECH_STACK.md` v0.3.0-draft §2–§7；`ROADMAP.md` v0.23.0-draft P0.12、P1.1–P1.10；`ARCHITECTURE.md` v0.12.0-draft §5 |
+| 下游文档 | `ROADMAP.md`（P1.8 托管部署与迁移的落地）；待补 `RELAY-PROTOCOL.md`、`COST-MODEL.md` |
+
+> 本文回答一个问题：**怎么把 Pally 装起来、跑起来、升起来。**
+> 每一步都以仓库里**真实存在**的脚本与配置为准；尚未实现的部分明确标注并指向 ROADMAP 编号，
+> 不写成「已完成」。
+
+---
+
+## 1. 本文职责 / 不负责
+
+**负责**：
+
+- 各运行模式（Local / BYOM、Self-hosted、Managed）的部署形态与成本归属。
+- 构建与打包的实际命令（CLI、桌面、iOS、server），以及版本锁定点。
+- 数据目录与文件权限、升级/迁移/回滚、导出与恢复。
+- 上线前的安全与运维检查清单。
+
+**不负责**：
+
+- 需求边界、权限语义、风险分级 → 见 `PRD.md` §5、§8。
+- 逐端技术选型（为什么用这个语言/框架）→ 见 `TECH_STACK.md`。
+- 系统结构与组件职责 → 见 `ARCHITECTURE.md`。
+- 阶段排期与交付物状态 → 见 `ROADMAP.md`（本文只引用其编号与状态）。
+- Relay 帧格式、票据协议细节 → 见 `PRD.md` §6 与待补的 `RELAY-PROTOCOL.md`。
+
+---
+
+## 2. 运行模式
+
+「跑在哪台机器、数据归谁、成本谁担」是部署的第一问题。业务与权限口径以 `PRD.md` §2 为唯一权威，本节只从**部署**视角给结论。
+
+| 模式 | 谁部署 | 主机 | 数据落点 | 成本归属 | 术语归属 |
+| --- | --- | --- | --- | --- | --- |
+| Local / BYOM | 用户自己 | 用户设备（笔记本/台式机） | 用户本机 `~/.pally/` | 用户自担（含模型 API 用量，BYOK） | BYOM |
+| Self-hosted / BYOM | 用户自己 | 用户自有云主机 / 家用服务器 | 该主机的 `~/.pally/` | 用户自担 | **仍属 BYOM** |
+| Managed Pro | 我方 | 托管环境 | 托管环境（受订阅条款约束） | 订阅费 | Managed |
+| Managed Max | 我方 | 托管环境（更高并发/配额） | 同上 | 订阅费 | Managed |
+
+**关键口径**：
+
+- **BYOM = Bring Your Own Machine**（用户自己的机器：本地设备或自托管服务器）；**BYOK**（自带模型 API Key）是独立概念，二者可组合（ADR-0001）。
+- **不设 BYOS**：Self-hosted 只是 BYOM 换一台主机，不引入独立术语（`PRD.md` §0 决策 1）。
+- **移动端不作 7×24 Agent 主机**：手机/平板只做交互、通知与审批；7×24 主机只能是 Local 的常开设备或 Self-hosted 服务器（`PRD.md` §2.3）。
+- **休眠即暂停**：本地模式下主机休眠/关机时任务**暂停**（不是失败），恢复后按序号续传（`PRD.md` §2.3）。
+- **成本**：单用户月成本（NFR-COST-1）与定价均为**待实测指标**，未验收前不得对外承诺（`PRD.md` §2.2、§8）。基准成本口径待 `COST-MODEL.md`（P1.7）。
+
+---
+
+## 3. 版本锁定
+
+构建产物与运行时版本**强绑定**：`shared/ui` 的 bundle 字节码只认构建它的 NSH 运行时版本（`BYTECODE_VERSION`），版本漂移会产出壳加载不了的包。锁定点如下。
+
+| 组件 | 锁定值 | 锁定位置（仓库真源） |
+| --- | --- | --- |
+| NSH（[Native Shell](https://nsh.dev/)）CLI | `0.2.0` | `apps/mobile/scripts/sync.sh` 的 `NSH_VERSION`；`apps/desktop/build.rs` 的 `NSH_VERSION`；`apps/desktop/Cargo.toml` 的 `nsh-engine` / `nsh-platform-macos` |
+| iOS SDK（`NativeShell.xcframework`） | 随 NSH `0.2.0` 发行包 | `~/.nsh/embed/ios/`（0.2.0 起）；`sync.sh` 拷进 `apps/mobile/Frameworks/`（生成物，不入库） |
+| Rust toolchain | `stable`（未固定 patch；含 `rustfmt`、`clippy`） | 根 `rust-toolchain.toml` |
+| `rpi-*` 底座 | `0.7.1`（九 crate 单一版本，只能整体升） | `apps/cli/Cargo.toml`、`apps/cli/Cargo.lock` |
+| Cargo 依赖（CLI） | — | `apps/cli/Cargo.lock`（**入库**） |
+| Cargo 依赖（桌面） | — | `apps/desktop/Cargo.lock`（**入库**） |
+| iOS 工程 | `project.yml`（`.xcodeproj` 为生成物，不入库） | `apps/mobile/project.yml`；`xcodegen` 生成 |
+| Node 包管理（server） | pnpm + lockfile | `apps/server/package.json`；lockfile 由 pnpm 维护（当前仓库中**尚无** `pnpm-lock.yaml`，属待补项） |
+| Cloudflare Worker | `wrangler.toml`（**入库**） | `apps/server/wrangler.toml` |
+| Xcode | 记录大版本，CI 一致 | 约定，见 `TECH_STACK.md` §7 |
+| Android SDK / JDK | 计划 `compileSdk 35` + 固定 JDK 大版本 | **未落地**（Android 未实现，见 §4.4） |
+
+三条硬规则：
+
+1. **NSH 三处同版本**：`sync.sh` 的 `NSH_VERSION`、`build.rs` 的 `NSH_VERSION`、`Cargo.toml` 的 `nsh-engine`/`nsh-platform-macos` 必须都是 `0.2.0`；`build.rs` 在版本对不上时**直接失败**（`check_version`）。
+2. **`Cargo.lock` 入库**，`target/`、`build/`、`.xcodeproj`、`Frameworks/` 等生成物不入库（见 `.gitignore` 与 `apps/mobile/.gitignore`）。
+3. **`rpi-*` 整体升级**：九 crate 单一版本发布，不能只升其中一个（ADR-0006 / `ARCHITECTURE.md` ARCH-Q2）。
+
+---
+
+## 4. 本地构建与打包
+
+### 4.1 CLI（`apps/cli`）—— 唯一业务层
+
+```bash
+cd apps/cli
+cargo build --release          # 产物：apps/cli/target/release/pally
+```
+
+- 包名与二进制名都是 `pally`（`apps/cli/Cargo.toml` 的 `[[bin]] name = "pally"`）。
+- 运行需先有可用数据目录（默认 `~/.pally`，首次运行自动创建）。
+- 平台要素：`keyring`（OS Keychain / Credential Manager / libsecret）、`rusqlite`（bundled，无需系统 SQLite）。
+
+### 4.2 桌面 macOS（`apps/desktop`）
+
+前置：`nsh` CLI 在 PATH 上，且是 `0.2.0`；macOS 14+（液态玻璃顶栏按钮需 macOS 26+，更低版本自动退回 TSX 按钮）。
+
+```bash
+cd apps/desktop
+pally serve &                  # 另开终端：先起本地 IPC（壳靠 ~/.pally/ipc.json 发现）
+cargo build                    # 开发构建；build.rs 会先跑 `nsh build shared/ui`
+./make-app.sh release          # 打包：apps/desktop/build/Pally.app
+```
+
+- **构建期内嵌**：`build.rs` 调 `nsh build --release` 把 `shared/ui` 编成**三份 bundle**
+  （主包 `App.tsx` + 弹窗入口 `DialogsSettings.tsx` / `DialogsNewBot.tsx`），经 `include_str!`
+  进入二进制。**首方模块随包内置，不走签名下载**（P0 只跑首方随包模块，`ROADMAP.md` §1.3）。
+- 改 `shared/ui` 的 TSX 后**必须重跑 `cargo build`**：只跑 `nsh build` 不会更新壳。
+- `make-app.sh` 产物 `build/Pally.app` 的 `Info.plist`：`CFBundleIdentifier = dev.pally.desktop`、
+  `LSMinimumSystemVersion = 14.0`、`CFBundleShortVersionString = 0.3.0`、`NSPrincipalClass = NSApplication`；
+  `Resources` 为空（模块已嵌在二进制里）。
+- 后端**只锁 macOS**（`nsh-platform-macos`）；Windows / Linux / GPUI 各自在本机构建，无交叉编译路径（`TECH_STACK.md` §2）。
+
+### 4.3 iOS（`apps/mobile`）
+
+前置：`nsh` `0.2.0`（装到 `~/.nsh`，其 `NativeShell.xcframework` 在 `~/.nsh/embed/ios/`）、`xcodegen`、Xcode + iOS Simulator runtime。
+
+```bash
+cd apps/mobile
+./scripts/sync.sh              # 1. 拷 NativeShell.xcframework + nsh build shared/ui -> Pally/nsh/
+xcodegen generate              # 2. 由 project.yml 生成 Pally.xcodeproj（生成物不入库）
+xcodebuild -project Pally.xcodeproj -scheme Pally \
+  -destination 'platform=iOS Simulator,name=iPhone 17' build
+```
+
+- **最低 iOS 15.0**（`project.yml` 的 `deploymentTarget.iOS = "15.0"`；`NativeShell.xcframework` 三个 arm64 slice：设备 / 模拟器 / Mac Catalyst）。
+- `sync.sh` 定位 `~/.nsh/embed/ios`，回退到 Homebrew cellar；可用 `PALLY_NSH_EMBED` 显式指定。
+- 首方模块从 mainBundle 的 `nsh/` 目录加载，**随包内置，不走签名下载**。
+- 产物：`.app`（模拟器）/ 签名 `.ipa`（设备 / TestFlight / App Store）。
+- 已知取舍：当前加载 `bundle.js`（源码）而非 `bundle.nshc`（字节码），换更快的启动留待壳与 `nsh` 锁同一发行包后（`apps/mobile/README.md`）。
+
+### 4.4 Android（未实现）
+
+**当前未实现。** `apps/mobile` **只有 iOS 壳**（`Pally/`、`Frameworks/`、`Pally.xcodeproj`），无 Gradle 工程、无 `nsh.aar` 接入。
+
+- 目标选型见 `TECH_STACK.md` §3.2（Kotlin + `nsh.aar` + `NshView`，Android 9 / API 28+，`compileSdk 35`）。
+- 落地与验收归 **P1.6 跨端验收矩阵**（`ROADMAP.md`: iOS / Android / macOS / Windows / Linux / GPUI / Web 七端）。在 P1.6 通过前，本文不提供 Android 构建命令。
+
+### 4.5 Web（未实现）
+
+**当前未实现。** `apps/web` 目前是**空目录**。
+
+- 目标选型见 `TECH_STACK.md` §4（NSH web runtime，`createPlayer` / `<iframe>`，静态站托管任意 CDN）。
+- 约束：Web 端**没有**系统通知、后台、安全存储、生物识别，只能降级（Web Notifications / IndexedDB / WebAuthn 尽力而为），
+  且必须显式标注「Web 端权限较弱」；R3 审批在 Web 端**不允许**作为唯一确认路径。
+- 落地归 **P1.6**。
+
+---
+
+## 5. server 部署（`apps/server`）
+
+技术选型：Cloudflare Workers + [HonoJS](https://hono.dev/)（`TECH_STACK.md` §6）。
+
+**P0 形态（P0.12）——只交付骨架**：路由契约与 `apps/cli` 的本地控制面**同形**，业务路由返回 `501 not_implemented`，
+**不部署、不进任何本地路径**。P0 的设备注册与连接票据由 `pally` CLI **本地承载**：
+
+```bash
+pally device register "iPhone 17"   # → device_id + 一次性 device_secret
+pally device list | revoke <id>     # 撤销即时生效
+```
+
+本地闭合路径**永远不经过 server**：Relay / server 完全不可用时 CLI 本地闭环不降级（`ROADMAP.md` P0.12 验收）。
+
+`wrangler.toml` 现状（`apps/server/wrangler.toml`）：
+
+| 键 | 值 |
+| --- | --- |
+| `name` | `pally-server` |
+| `main` | `src/index.ts` |
+| `compatibility_date` | `2026-10-01` |
+| `[[d1_databases]]` binding | `DB`（`database_name = "pally-control"`；`database_id` 为 **PLACEHOLDER，P1.1 启用时创建**） |
+
+本地命令（以 `apps/server/package.json` 的 scripts 为准）：
+
+```bash
+cd apps/server
+pnpm install && pnpm check     # check = tsc --noEmit
+pnpm dev                       # wrangler dev（D1 未建，业务路由返回 501）
+pnpm deploy                    # wrangler deploy（P0 不部署；P1.1 起才发布）
+```
+
+契约路由（P0 状态，`apps/server/README.md`）——**一张表只在此处**：
+
+| 路由 | 说明 | P0 状态 |
+| --- | --- | --- |
+| `POST /v1/device/register` | 注册设备 → 一次性 secret | CLI 本地承载（server 501） |
+| `GET /v1/device/list` | 设备列表（含撤销状态） | CLI 本地承载（server 501） |
+| `POST /v1/device/revoke` | 撤销设备（即时生效） | CLI 本地承载（server 501） |
+| `POST /v1/auth/ticket` | 设备凭据 → 短期连接票据 | CLI 本地承载（server 501） |
+| `GET /v1/health` | 存活 + 契约版本 | 骨架可用 |
+
+**P1.1 起**：本服务成为真控制面——**D1**（设备表、撤销表）、心跳、票据签发迁到云端；
+**P1.2** 数据面（Durable Objects WebSocket Relay）只转发**加密帧**，做限额与背压（`ROADMAP.md` P1.1–P1.3）。
+
+server 的硬边界（不得违反，`apps/server/README.md`、`ARCHITECTURE.md` §5）：
+
+1. **不做业务决策**：审批判定、任务语义、策略求值、任务状态全在 `apps/cli`。
+2. **不存**模型 Key、**不默认存**会话正文；票据是短期凭证，不落长期密钥。
+3. 业务逻辑不得下沉到 server。
+
+---
+
+## 6. 数据目录与权限
+
+CLI 的默认数据目录是 `~/.pally/`。全局参数 `--data-dir` / `--work-dir` 可覆盖；亦可用环境变量
+`PALLY_DATA_DIR` / `PALLY_WORK_DIR`（`apps/cli/src/config.rs`、`src/main.rs` 的全局 `Cli`）。
+
+| 路径 | 内容 | 权限 | 来源 |
+| --- | --- | --- | --- |
+| `<data-dir>/ipc.json` | 本地 IPC 发现文件（地址 + token + `contract_version`），壳据此连接 | **0600** | `apps/cli/src/api/server.rs` |
+| `<data-dir>/ipc.key` | IPC / 票据 HMAC 实例密钥 | **0600** | `apps/cli/src/device/mod.rs` |
+| `<data-dir>/pally.db` | SQLite：tasks / task_events / approvals / pending_exec / idempotency | 用户可读写 | `apps/cli/src/config.rs` |
+| `<data-dir>/sessions/` | `rpi-harness` session 树 + JSONL（每帧进度） | 用户可读写 | `apps/cli/src/config.rs` |
+| `<data-dir>/config.toml` | 模型选择等非敏感配置（不含密钥） | 用户可读写 | `apps/cli/src/config.rs` |
+| OS Keychain | 模型 API Key（macOS Keychain / Windows Credential Manager / libsecret） | 由 OS 管理 | `keyring`（`apps/cli/src/secret/`） |
+
+要点：
+
+- **`--work-dir` 是工具执行根**：相对路径一律以它解析，越界即拒（防路径穿越）；默认取当前工作目录。
+- **`--data-dir` 不存在时创建**；`validate()` 硬拒绝监听公网地址（`0.0.0.0` / `[::]`），守住「仅 loopback / UDS」（`PRD.md` §6.3）。
+- **密钥不落盘明文**：模型 Key 只进 OS Keychain，`secret` 状态接口永不回显明文（P0.11）。
+- **日志脱敏**：`tracing` 统一脱敏 writer（`apps/cli/src/logging.rs`），写出前脱敏；`log_body` 默认 `false`，**日志不落密钥、不落正文**（P0.6 / NFR-PRIV-1）。
+- iOS 侧的设备凭据与短期票据存 `UserDefaults`（`pally.device.ticket` + 到期时间）；Android 落地时走 Keystore（未实现，见 §4.4）。
+
+---
+
+## 7. 升级与迁移
+
+### 7.1 数据库 schema 迁移
+
+- 表结构带 `schema_version`，迁移是**只向前**的 `MIGRATIONS` 数组，版本记录在 SQLite 的 `PRAGMA user_version`（`apps/cli/src/store/mod.rs`）。
+- **不支持隐式降级**：迁移只加不删；已有版本 ≥ 目标版本时跳过，不做事后回退。
+- **回滚策略**：升级前**备份整个 `--data-dir`**（至少 `pally.db` + `sessions/`）。若新版启动失败，
+  用旧版二进制 + 旧数据目录整体还原——不要用新版去降级旧库。
+- 事件表另有逐事件的 `schema_version`（`TaskEvent::SCHEMA_VERSION`），契约层 `CONTRACT_VERSION = 1` 只增不改（不兼容变更才升主版本，P0.8）。
+
+### 7.2 依赖与运行时升级
+
+- **`nsh` / iOS SDK 整体升级**：`nsh` CLI、`~/.nsh/embed/ios/`、`Cargo.toml` 的 `nsh-engine`/`nsh-platform-macos`、
+  `build.rs` 与 `sync.sh` 的 `NSH_VERSION` **四/五处必须一起改**。版本漂移会产出壳加载不了的 bundle
+  （`BYTECODE_VERSION` 绑定），`build.rs` 会在版本不符时直接失败。
+- **`rpi-*` 整体升级**：九 crate 单一版本，整体替换，不能只动一个（ADR-0006 / ARCH-Q2）。
+- **Rust toolchain**：锁 `stable` 通道（`rust-toolchain.toml`）；升级时同步跑 `cargo clippy` 与 `cargo check`。
+- 升级 checklist：改版本号 → `cargo build`（桌面会重编 `shared/ui`）→ iOS 重跑 `sync.sh generate xcodebuild` →
+  `nsh check` → 桌面 `./make-app.sh` 重新打包 → 备份确认。
+
+---
+
+## 8. 导出 / 恢复与迁移
+
+目标：**数据与配置可完整导出并恢复至另一实例**（NFR-PORT-1）。
+
+- **导出单元 = `--data-dir` 整体**：`pally.db`（任务、事件、审批、幂等）+ `sessions/`（session 树与 JSONL）+ `config.toml`。
+- **密钥不随导出**：模型 API Key 在 OS Keychain 里，**跨机器/跨用户迁移需在新实例重新写入**
+  （`pally secret set` 或 `pally model use <id>`），这是有意的边界而非缺陷。
+- **同机迁移**：拷 `--data-dir` 到目标实例的 `--data-dir` 即可；目标实例的 `--work-dir` 需指向对应工具根。
+- **Self-hosted ↔ Managed 互迁**：Local / Self-hosted / Managed 三种模式下同一任务行为一致（`ROADMAP.md` P1 §2.2 退出标准）；
+  正式迁移能力归 **P1.8 托管部署（Self-hosted 指南 + Managed 灰度）**，验收项即 NFR-PORT-1。
+- **未实现**：面向用户的一键导出/导入命令与托管侧迁移流程尚未落地（P1.8）；当前按「整目录搬运 + 手工钥匙重录」执行。
+
+---
+
+## 9. 安全上线检查清单
+
+上线（或对外提供 Self-hosted 指引）前逐项确认；未打勾项不得对外宣传为「已具备」。
+
+- [ ] **本地 API 仅 loopback / UDS**：`config.validate()` 拒绝 `0.0.0.0` / `[::]`；安全扫描确认无公网监听（NFR-SEC-1）。
+- [ ] **不存模型 Key**：server / Relay 不存模型 Key；Key 只在本地 OS Keychain（`PRD.md` §6.1）。
+- [ ] **不默认存会话正文**：事件/审计**不含正文与密钥**；`log_body` 默认关（NFR-PRIV-1）。
+- [ ] **原生专用接口**：`approval.*` / `secret.*` / `device.*` / `model.import.apply` 只接受带 `x-pally-native: 1` 头的请求；
+      缺头返回 `native_only`（P0.11 / P0.13）。真正的边界是**宿主能力授予**，此头为纵深防御。
+- [ ] **能力授予最小集**：TSX 模块**永不**授予 loopback 网络；desktop `GRANTED` 与 iOS grant 必须一致（仅 `images.unsplash.com`，clipboard/webview/statusBar 全拒）（ADR-0003）。
+- [ ] **高危界面不进沙箱**：审批 / 密钥 / R3 二次认证由**宿主原生组件**渲染（P0.11）。
+- [ ] **审批完整性**：绑定 `action + resource + normalized_parameters_hash + expiry`，参数变化或过期即失效（NFR-SEC-2）。
+- [ ] **未实测成本不对外承诺**：单用户月成本（NFR-COST-1）实测前，定价与「无限中继/无限任务」类表述一律不得对外（`PRD.md` §2.2、`ROADMAP.md` §2.3）。
+- [ ] **`ipc.json` / `ipc.key` 权限 0600**：确认仅本用户可读。
+- [ ] **`.gitignore` 生效**：`.env*`、`*.pem`、`*.key`、`*.p12`、`*.mobileprovision`、`*.jks`、`*.keystore`、`*.ipa`、`*.apk`、`*.app/`、`*.dmg` 等不入库。
+
+---
+
+## 10. 可观测与运维
+
+- **结构化日志**：`tracing` + `tracing-subscriber`（JSON 可开），脱敏层在写出之前（`apps/cli/src/logging.rs`）。
+- **审计回溯**：`pally audit [task_id] [--after <seq>]`；Event Store + Audit Log 带 `event_id` / `seq` / `created_at` / `schema_version`，
+  每个动作可定位到授权记录（P0.7、NFR-SEC-2）。
+- **健康检查**：`GET /v1/health` —— CLI 侧（loopback）返回 `status/contract_version/tasks`；server 骨架返回
+  `contract_version` + `control_plane: "skeleton"`。二者同名同形，便于统一探活。
+- **任务可查**：`pally task list|show|resume|abandon`；`pally approval list|grant|deny`。
+- **崩溃恢复**：session 是树 + JSONL per-frame 进度，崩溃后自最后提交帧恢复，**不重放整轮**（P0.1b）；
+  冷启动后未完成任务可恢复且不盲目重放未知副作用（P0.2）。
+- **连接状态**（P1.2 起）：上下文含 `device_id` / `instance_id` / 协议版本 / `connection_id` / `last_acked_seq`；
+  断线退避重连、按序号续传；**任务状态不以 Relay 为唯一存储**（`PRD.md` §6.4、NFR-REL-1）。
+
+---
+
+## 11. 变更记录
+
+| 版本 | 日期 | 变更 | 作者 |
+| --- | --- | --- | --- |
+| v0.1.0-draft | 2026-10-24 | 初稿 | — |
