@@ -64,7 +64,7 @@
 
 | 编号 | 交付物 | 版本 | 状态 | 验收方式 |
 | --- | --- | --- | --- | --- |
-| P0.9 | NSH 最小 UI：会话、任务、审批卡、设置（`shared/ui/`，导入 `nsh`） | v0.3.0 | 待验收 | macOS + iOS 跑通与 CLI 相同的闭环。当前：设计稿界面已全部移植且**人工视觉过关（2026-10-22）**；宿主壳联调已接线（`PallyBridge` 原生组件桥：宿主轮询 IPC 推 snapshot，模块 `createTask`/`decideApproval` 命令出）；Tasks 页「本机任务」段 + Chat 发送建真任务；审批决定走原生面板；mock 演示数据已全部移除，应用从空状态起步；模块 grant 无 loopback 网络。实跑验收留给人工。逐项差异见 `shared/ui/COMPAT.md` |
+| P0.9 | NSH 最小 UI：会话、任务、审批卡、设置（`shared/ui/`，导入 `nsh`） | v0.3.0 | 待验收 | macOS + iOS 跑通与 CLI 相同的闭环。当前：全部界面已就位且**人工视觉过关（2026-10-22）**；宿主壳联调已接线（`PallyBridge` 原生组件桥：宿主轮询 IPC 推 snapshot，模块 `createTask`/`decideApproval` 命令出）；Tasks 页「本机任务」段 + Chat 发送建真任务；审批决定走原生面板；mock 演示数据已全部移除，应用从空状态起步；模块 grant 无 loopback 网络。实跑验收留给人工。逐项差异见 `shared/ui/COMPAT.md` |
 | P0.10 | 宿主壳最小实现：`AppView`(macOS) + `NshAppView`(iOS) 嵌入 + `grantCapabilities` | v0.3.0 | 待验收 | 首方模块随包内置，不走签名下载。当前：`apps/desktop` Rust 壳 `run_app` + `nsh-platform-macos`，`build.rs` 把 `shared/ui` 产物嵌进二进制；`apps/mobile` Swift 壳 `NshAppView` + `NativeShell.xcframework`；两端同一份最小 grant（仅放行 `images.unsplash.com`，clipboard/webview/statusBar 全拒）；`cargo build` / `xcodebuild` 编译过，窗口与模拟器实跑留给人工 |
 | P0.11 | 原生高风险界面：审批 / 密钥设置（不经 TSX 沙箱） | v0.3.0 | 待验收 | `approval.*` 不由模块发起。当前：CLI 侧 `secret.*` 契约 + IPC 端点 + `x-pally-native` 原生专用防护 + `ipc.json` 发现文件；desktop 菜单「审批…/密钥设置…」原生 NSAlert 流、R3 安全输入二次认证；iOS 原生 `ApprovalsViewController`/`SecretsViewController`、R3 走 LocalAuthentication；模块三重不可达（grant 无 loopback 网络 + native_only 头 + 契约标注）。`cargo build` / `xcodebuild` 编译过，实跑验收留给人工 |
 
@@ -224,3 +224,4 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | v0.22.0-draft | 2026-10-23 | 按人工指示移除 `apps/design` React 设计原型（使命完成：界面已全部移植并人工视觉过关；原文在 git 历史）；文档同步（ARCHITECTURE 铁律 4 / TECH_STACK §7 删除章节顺移 / ADR-0003 v0.2.1 / COMPAT 头注明对照上游已入 git）；自研 grab 工具（⌘G 选中元素复制源码位置，dev-only） | — |
 | v0.23.0-draft | 2026-10-23 | 按人工指示：composer 发送键改平台原生 prominent 玻璃（新增 P0.16）——iOS 26+ `UIButton.Configuration.prominentGlass`、macOS 26+ `NSGlassEffectView`+强调色 tint（AppKit 无 prominent 档，自组，语义一致），见 `shared/ui/COMPAT.md` C-33；其它平台仍是自绘胶囊 | — |
 | v0.24.0-draft | 2026-10-24 | **文档体系补全**：`RPD.md`→`PRD.md`、`SPEC-TECH-STACK.md`→`TECH_STACK.md` 引用同步；新增 `AGENT_RUNTIME/DATA_MODEL/API_SPEC/PERMISSIONS/MULTI_AGENT/TESTING/DEPLOYMENT` 的溯源入口。交付物与状态不变 | — |
+| v0.25.0-draft | 2026-10-24 | 按人工指示：**移除文档与注释里对已删除原型的引用**——`COMPAT.md` 改版为「当前实现 / 约束 / 影响」三列（C 编号全部保留，`docs/` 引用零改动），§3 逐文件移植台账删除；`shared/ui` 各组件头注释改成按职责描述；`docs/` 与 README 里的描述性措辞同步。**行为变更**：`apps/desktop/src/glass.rs` 新增 `PallyGlassButtonView`（`NSButton` 派生类）在 `setFrame:` 里把 layer 圆角压到半高，修复 40pt 方形 frame 被画成圆角方块的问题（C-29） | — |
