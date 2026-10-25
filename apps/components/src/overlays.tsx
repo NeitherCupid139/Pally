@@ -4,7 +4,7 @@
 // 外观按截图给：白底、12pt 圆角、1px 边框、大阴影。
 
 import { Input, Scroll, Text, View } from "nsh";
-import { Button, Dialog, MenuItem, Popover } from "nsh/base";
+import { Button, Dialog } from "nsh/base";
 import { color, layout, radius, shadow, space, text } from "./tokens";
 import { Icon } from "./Icon";
 import { Kbd } from "./ui";
@@ -169,68 +169,95 @@ export const CATEGORIES: CategoryOption[] = [
 	{ name: "Primitive", description: "原语：布局与绘制", icon: "cuboid" },
 	{ name: "Base", description: "基础组件：交互与无障碍", icon: "layers" },
 	{ name: "Native", description: "平台宿主的原生组件", icon: "monitor" },
+	{ name: "Kit", description: "组件套件（桌面）", icon: "boxes" },
+	{ name: "Kit Mobile", description: "组件套件（移动）", icon: "smartphone" },
 ];
 
 export function CategoryPicker(props: {
 	selected: () => number;
-	onSelect: (index: number) => void;
-	trigger: import("nsh").JSX.Element;
+	open: () => boolean;
+	onToggle: () => void;
 }) {
+	// 四次实测教训（2026-10-25）：`MenuItem` 挂 `Popover` 里 onSelect 死、`Menu`
+	// 点不开、受控 `Popover` 点不开、自绘面板嵌在触发钮容器里又被后面的导航
+	// Scroll 盖住——zIndex 只在兄弟节点间比较，面板必须挂到**侧栏根部 DOM
+	// 末尾**再配 zIndex（由 `Sidebar` 渲染 `CategoryMenu`）。这里只是触发钮。
 	return (
-		<Popover
-			trigger={props.trigger}
-			placement="bottom"
-			align="start"
-			offset={8}
-			popupStyle={{
-				width: 244 + space.x2,
-				padding: space.x1,
+		<Button
+			onPress={props.onToggle}
+			accessibilityLabel="组件分类"
+			style={{
+				width: "100%",
+				height: 40,
+				flexDirection: "row",
+				alignItems: "center",
+				gap: space.x3,
+				paddingLeft: space.x2_5 - 1,
+				paddingRight: space.x2_5,
 				borderWidth: 1,
 				borderColor: color.border,
-				borderRadius: radius.xxl,
-				backgroundColor: color.popover,
-				boxShadow: shadow.lg,
+				borderRadius: radius.xl,
+				backgroundColor: props.open() ? color.accent : "rgba(237,237,237,0.5)",
 			}}
+			hoverStyle={{ backgroundColor: color.accent }}
 		>
-			<View style={{ gap: space.x0_5 }}>
-				{CATEGORIES.map((option, index) => (
-					<MenuItem
-						onSelect={() => props.onSelect(index)}
-						style={{
-							flexDirection: "row",
-							alignItems: "flex-start",
-							gap: space.x3,
-							paddingHorizontal: space.x2_5 - 1,
-							paddingVertical: space.x2,
-							borderRadius: radius.lg,
-						}}
-						activeStyle={{ backgroundColor: color.accent }}
-					>
+			<Icon name="component" size={16} color={color.icon} />
+			<Text
+				style={{ flex: 1, fontSize: text.sm.size, fontWeight: "500", color: color.foreground }}
+			>
+				{CATEGORIES[props.selected()].name}
+			</Text>
+			<Icon name="chevrons-up-down" size={14} color={color.iconMuted} />
+		</Button>
+	);
+}
+
+/** 分类菜单体（外层的绝对定位与 zIndex 由 `Sidebar` 负责，见 `CategoryPicker` 注释）。 */
+export function CategoryMenu(props: {
+	selected: () => number;
+	onSelect: (index: number) => void;
+}) {
+	return (
+		<View style={{ gap: space.x0_5 }}>
+			{CATEGORIES.map((option, index) => (
+				<Button
+					onPress={() => props.onSelect(index)}
+					accessibilityLabel={option.name}
+					style={{
+						flexDirection: "row",
+						alignItems: "flex-start",
+						gap: space.x3,
+						paddingHorizontal: space.x2_5 - 1,
+						paddingVertical: space.x2,
+						borderRadius: radius.lg,
+					}}
+					hoverStyle={{ backgroundColor: color.accent }}
+					activeStyle={{ backgroundColor: color.accent }}
+				>
+					<View style={{ marginTop: 2 }}>
+						<Icon name={option.icon} size={16} color={color.icon} />
+					</View>
+					<View style={{ flex: 1, flexDirection: "column" }}>
+						<Text
+							numberOfLines={1}
+							style={{ fontSize: text.sm.size, fontWeight: "500", color: color.foreground }}
+						>
+							{option.name}
+						</Text>
+						<Text
+							numberOfLines={1}
+							style={{ fontSize: text.xs.size, color: color.mutedForeground }}
+						>
+							{option.description}
+						</Text>
+					</View>
+					<If when={props.selected() === index}>
 						<View style={{ marginTop: 2 }}>
-							<Icon name={option.icon} size={16} color={color.icon} />
+							<Icon name="check" size={16} color={color.icon} />
 						</View>
-						<View style={{ flex: 1, flexDirection: "column" }}>
-							<Text
-								numberOfLines={1}
-								style={{ fontSize: text.sm.size, fontWeight: "500", color: color.foreground }}
-							>
-								{option.name}
-							</Text>
-							<Text
-								numberOfLines={1}
-								style={{ fontSize: text.xs.size, color: color.mutedForeground }}
-							>
-								{option.description}
-							</Text>
-						</View>
-						<If when={props.selected() === index}>
-							<View style={{ marginTop: 2 }}>
-								<Icon name="check" size={16} color={color.icon} />
-							</View>
-						</If>
-					</MenuItem>
-				))}
-			</View>
-		</Popover>
+					</If>
+				</Button>
+			))}
+		</View>
 	);
 }

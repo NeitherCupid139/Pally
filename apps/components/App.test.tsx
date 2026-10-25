@@ -7,8 +7,7 @@ test("首屏 = Primitive 分类的 View 组件页（宽窗才有右栏）", asyn
 	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
 	const texts = app.texts();
 
-	// 侧栏：品牌、分类选择器（默认 Primitive）、搜索键帽、当前分类的组件清单
-	expect(texts).toContain("Fumadocs");
+	// 侧栏：分类选择器（默认 Primitive）、搜索键帽、当前分类的组件清单
 	expect(texts).toContain("Primitive");
 	expect(texts).toContain("Search");
 	expect(texts).toContain("⌘");
@@ -24,15 +23,10 @@ test("首屏 = Primitive 分类的 View 组件页（宽窗才有右栏）", asyn
 	expect(texts).toContain("布局容器，一切界面的基石：flex 排版、样式、手势都落在它身上。");
 	expect(texts).toContain("层 1 原语，来自 nsh——只负责布局与绘制，不带交互行为与外观主题。");
 	expect(texts.some((line) => line.includes('import { View } from "nsh"'))).toBe(true);
-	expect(texts).toContain("Copy Markdown");
-	expect(texts).toContain("How is this guide?");
-	expect(texts).toContain("Last updated on 2026/10/25");
-	expect(texts).toContain("Previous Page");
-	expect(texts).toContain("Next Page");
-
-	// 目录：组件页没有章节 → No Headings
-	expect(texts).toContain("On this page");
-	expect(texts).toContain("No Headings");
+	// 活示例区：可交互的真渲染（View 的示例展示 flex 布局块）
+	expect(texts).toContain("示例");
+	expect(texts).toContain("flex: 2");
+	expect(texts).toContain("复制");
 });
 
 test("分类选择器换档：侧栏与页面切到对应分类", async () => {

@@ -1,18 +1,17 @@
 // Pally 组件画廊 —— 版式与交互 1:1 对照 Fumadocs 文档站的「Manual Installation」页。
 //
-// 三栏：
+// 两栏：
 //   左 268  侧栏（分类切换 / 当前页高亮 / ⌘K）
-//   中  自适应  文档面板（面包屑顶栏 + 页面 + TOC 的容器）
-//   右 304  正文右侧的 `On this page` + 赞助商
+//   中  自适应  文档面板（面包屑顶栏 + 页面，正文占满面板宽；右栏 TOC 已移除）
 //
 // 交互（全部为真行为，不是空壳）：
 //   分类切换（侧栏整棵换 + 跳到该分类首个组件）、切页、⌘K 搜索
 //   （↑↓ 选择 / ↵ 打开 / esc 关闭）、标签页切换、复制到系统剪贴板、
-//   反馈按钮、上一页 / 下一页、TOC 高亮、侧栏折叠。
+//   侧栏折叠。
 //
 // 颜色/间距/字号一律来自 `tokens.ts`（与截图同值），不在这里写死数值。
 
-import { Scroll, Text, View, computed, effect, mount, signal, type YNode } from "nsh";
+import { Scroll, Text, View, computed, effect, mount, signal } from "nsh";
 import { Button, SafeAreaView } from "nsh/base";
 import { Clipboard } from "nsh/clipboard";
 import { windowSize } from "nsh/device";
@@ -23,8 +22,8 @@ import { CATEGORY_NAV, CURRENT_PAGE, flatten } from "./src/nav";
 import { pageFor } from "./src/pages";
 import { Sidebar } from "./src/Sidebar";
 import { PagePanel } from "./src/PagePanel";
-import { Toc } from "./src/Toc";
 import { CommandPalette } from "./src/overlays";
+import { ComponentsCapabilityView } from "../../shared/components/src/native";
 
 const COLLAPSED_WIDTH = 56;
 
@@ -47,7 +46,6 @@ function App() {
 	const collapsed = signal(false);
 	const tab = signal(0);
 	const copied = signal(false);
-	const feedback = signal<"good" | "bad" | null>(null);
 
 	const paletteOpen = signal(false);
 	const query = signal("");
@@ -61,21 +59,19 @@ function App() {
 
 	const isCollapsed = computed(() => collapsed());
 	const narrow = computed(() => windowSize().width < layout.narrowWindow);
-	const wide = computed(() => windowSize().width >= layout.tocMinWindow);
 
-	/** 窄窗下侧栏自动收起（截图的版式是三栏的，窄窗只能给出内容优先的形态）。 */
+	/** 窄窗下侧栏自动收起（窄窗只能给出内容优先的形态）。 */
 	effect(() => {
 		if (narrow()) collapsed.set(true);
 	});
-	/** 正文的左右内边距：`max(24, (面板宽 - 760 - 304) / 2)`（截图的那条公式）。 */
+	/** 正文的左右内边距：面板宽减去正文上限 760 后居中分摊（至少 24）。 */
 	const contentInset = computed(() => {
 		const panel =
 			windowSize().width -
 			(isCollapsed() ? COLLAPSED_WIDTH : layout.sidebarWidth) -
 			layout.panelInset -
 			2;
-		const spare = panel - layout.pageWidth - (wide() ? layout.tocWidth : 0);
-		return Math.max(space.x6, spare / 2);
+		return Math.max(space.x6, (panel - layout.pageWidth) / 2);
 	});
 
 	// ---- 行为 ----
@@ -83,7 +79,6 @@ function App() {
 		current.set(id);
 		tab.set(0);
 		copied.set(false);
-		feedback.set(null);
 	};
 
 	const select = (id: string) => {
@@ -110,7 +105,7 @@ function App() {
 		].join("\n");
 		void Clipboard.writeText(body);
 		copied.set(true);
-		// 1.6s 后回到「Copy Markdown」（与截图的 `data-checked` 行为一致）
+		// 1.6s 后回到「复制」（与截图的 `data-checked` 行为一致）
 		setTimeout(() => copied.set(false), 1600);
 	};
 
@@ -134,37 +129,13 @@ function App() {
 		if (picked) select(picked.key);
 	});
 
-	// TOC 高亮：由正文滚动位置决定（`PagePanel` 监视各锚点，只报「谁现在到了顶部」）。
-	const activeSection = signal(page().sections[0]?.id ?? "");
-	const anchors = signal<Record<string, number>>({});
-	/** 正文滚动容器（目录跳转与高亮都用它）。 */
-	const scrollNode = signal<YNode | null>(null);
-	const scrollY = signal(0);
-
-	const setAnchors = (next: Record<string, number>) => {
-		anchors.set(next);
-		const ordered = page()
-			.sections.map((section) => ({ id: section.id, offset: next[section.id] ?? 0 }))
-			.filter((section) => section.offset > 0)
-			.sort((a, b) => a.offset - b.offset);
-		const currentTop = scrollY();
-		let active = ordered[0]?.id ?? "";
-		for (const section of ordered) {
-			if (section.offset - 120 <= currentTop) active = section.id;
-		}
-		if (active) activeSection.set(active);
-	};
-
-	const jump = (id: string) => {
-		// 目录与正文共用一个滚动容器：滚到该锚点的实际位置。
-		const target = anchors()[id];
-		if (target !== undefined) scrollNode()?.scrollTo({ y: target - 88, animated: true });
-	};
-
 	useIntroEffect();
 
 	return (
 		<View style={{ flex: 1, backgroundColor: color.background }}>
+			{/* 原生能力探针（隐形）：宿主注册了哪些原生组件（SF Symbol 等）由它
+			    探明，Icon 的分流读它。开发宿主不注册 → 全部走 TSX/lucide。 */}
+			<ComponentsCapabilityView />
 			<View style={{ flex: 1, flexDirection: "row", minHeight: 0 }}>
 				<If
 					when={!isCollapsed()}
@@ -219,21 +190,8 @@ function App() {
 					setTab={tab.set}
 					copied={copied}
 					onCopy={copyPage}
-					feedback={feedback}
-					onFeedback={(value) => feedback.set(feedback() === value ? null : value)}
 					onNavigate={navigate}
-					showToc={wide}
 					contentInset={contentInset}
-					scrollRef={scrollNode}
-					onScrollY={(y) => scrollY.set(y)}
-					onAnchors={setAnchors}
-					toc={
-						<Toc
-							sections={() => page().sections}
-							active={activeSection}
-							onJump={jump}
-						/>
-					}
 				/>
 			</View>
 

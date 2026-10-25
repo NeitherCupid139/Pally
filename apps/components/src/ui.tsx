@@ -34,7 +34,7 @@ export interface UIButtonProps {
 /**
  * 截图里的三种按钮：
  *   ghost   —— 顶栏的图标按钮（`hover:bg-fd-accent`）
- *   outline —— 「Copy Markdown / Open」（`border` + `bg-fd-secondary`）
+ *   outline —— 「复制」（`border` + `bg-fd-secondary`）
  *   primary —— 实心主色（深色底、浅字）
  */
 export function UIButton(props: UIButtonProps) {

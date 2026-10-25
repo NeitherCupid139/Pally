@@ -9,16 +9,15 @@
 //     正文（16/28）
 //     包管理器标签 + 代码块（右上角复制）
 //     2 列链接卡片
-//     How is this guide?（上下边框 + 两个胶囊）
-//     更新时间 + 上一页 / 下一页（rounded-2xl 卡片）
 
-import { Scroll, Text, View, type JSX, type YNode } from "nsh";
+import { Scroll, Text, View, type JSX } from "nsh";
 import { Button, Tab, Tabs } from "nsh/base";
 import { Clipboard } from "nsh/clipboard";
 import { color, layout, radius, shadow, space, text } from "./tokens";
 import { Icon } from "./Icon";
 import { type DocPage } from "./pages";
-import { Card, IconButton, Row, UIButton } from "./ui";
+import { Card, IconButton, UIButton } from "./ui";
+import { DemoSection } from "./demos";
 
 export interface PageProps {
 	page: () => DocPage;
@@ -28,22 +27,9 @@ export interface PageProps {
 	setTab: (index: number) => void;
 	copied: () => boolean;
 	onCopy: () => void;
-	/** 反馈：`null` 未选。 */
-	feedback: () => "good" | "bad" | null;
-	onFeedback: (value: "good" | "bad") => void;
 	onNavigate: (id: string) => void;
-	/** 右侧目录：与正文同一个滚动区、同一个水平内边距计算（截图里 TOC 在面板内部）。 */
-	toc?: import("nsh").JSX.Element;
-	/** 是否显示目录（容器查询 `@max-5xl`）。 */
-	showToc?: () => boolean;
-	/** 面板内容的左右内边距：`max(24, (100% - 760 - 304) / 2)`。 */
+	/** 面板内容的左右内边距：面板宽减去正文上限 760 后居中分摊（至少 24）。 */
 	contentInset?: () => number;
-	/** 正文滚动容器（目录跳转要用 `scrollTo`）。 */
-	scrollRef?: (node: YNode | null) => void;
-	/** 正文滚动位置（TOC 高亮用）。 */
-	onScrollY?: (y: number) => void;
-	/** 各锚点在内容坐标系里的偏移（`onLayout` 报上来）。 */
-	onAnchors?: (anchors: Record<string, number>) => void;
 }
 
 /** 面包屑（组名 / 页名）。 */
@@ -259,100 +245,12 @@ function Cards(props: { page: () => DocPage; onNavigate: (id: string) => void; w
 	);
 }
 
-/** 「How is this guide?」—— 上下边框 + 两个胶囊按钮。 */
-function Feedback(props: {
-	value: () => "good" | "bad" | null;
-	onPick: (value: "good" | "bad") => void;
-}) {
+/** 章节：正文里的 h2 / h3。 */
+function Sections(props: { page: () => DocPage }) {
 	return (
-		<View
-			style={{
-				borderTopWidth: 1,
-				borderBottomWidth: 1,
-				borderColor: color.border,
-				paddingVertical: space.x3,
-			}}
-		>
-			<View style={{ flexDirection: "row", alignItems: "center", gap: space.x2 }}>
-				<Text
-					style={{
-						paddingRight: space.x2,
-						fontSize: text.sm.size,
-						fontWeight: "500",
-						color: color.foreground,
-					}}
-				>
-					How is this guide?
-				</Text>
-				{(["good", "bad"] as const).map((value) => (
-					<Button
-						onPress={() => props.onPick(value)}
-						selected={props.value() === value}
-						accessibilityLabel={value === "good" ? "Good" : "Bad"}
-						style={{
-							flexDirection: "row",
-							alignItems: "center",
-							gap: space.x2,
-							paddingHorizontal: space.x3,
-							paddingVertical: space.x2,
-							borderWidth: 1,
-							borderColor: color.border,
-							borderRadius: radius.full,
-							backgroundColor:
-								props.value() === value ? color.secondary : "transparent",
-						}}
-						hoverStyle={{ backgroundColor: color.accent }}
-						activeStyle={{ backgroundColor: color.accent, opacity: 0.9 }}
-					>
-						<Icon
-							name={value === "good" ? "thumbs-up" : "thumbs-down"}
-							size={16}
-							color={props.value() === value ? color.icon : color.iconMuted}
-						/>
-						<Text
-							style={{
-								fontSize: text.sm.size,
-								fontWeight: "500",
-								color: props.value() === value ? color.foreground : color.mutedForeground,
-							}}
-						>
-							{value === "good" ? "Good" : "Bad"}
-						</Text>
-					</Button>
-				))}
-			</View>
-		</View>
-	);
-}
-
-/**
- * 章节：正文里的 h2 / h3。
- *
- * `onLayout` 给的 `origin.y` 是**相对父级**的，所以按顺序累加，得到内容坐标系里
- * 的偏移再报给外层（TOC 的高亮与跳转都用它）。
- * 累加表放在组件内部（不是模块级），换页与多实例互不污染。
- */
-function Sections(props: {
-	page: () => DocPage;
-	onAnchors?: (anchors: Record<string, number>) => void;
-}) {
-	const tops: Record<string, number> = {};
-
-	return (
-		<View
-			style={{ gap: space.x6, paddingTop: space.x4 }}
-		>
-			{props.page().sections.map((section, index) => (
-				<View
-					style={{ gap: space.x3 }}
-					onLayout={(bounds) => {
-						const earlier = props.page().sections
-							.slice(0, index)
-							.reduce((sum, item) => sum + (tops[item.id] ?? 0), 0);
-						tops[section.id] = earlier + bounds.origin.y;
-						props.onAnchors?.({ ...tops });
-					}}
-				>
+		<View style={{ gap: space.x6, paddingTop: space.x4 }}>
+			{props.page().sections.map((section) => (
+				<View style={{ gap: space.x3 }}>
 					<Text
 						style={{
 							fontSize: section.level === 2 ? 24 : 20,
@@ -398,66 +296,10 @@ function Sections(props: {
 					))}
 				</View>
 			))}
-		</View>
-	);
+			</View>
+		);
 }
 
-/** 上一页 / 下一页：`rounded-2xl` 两列。 */
-function PageNav(props: {
-	page: () => DocPage;
-	onNavigate: (id: string) => void;
-}) {
-	const box = (
-		labelOf: string,
-		title: string,
-		icon: string,
-		target: string,
-		end: boolean,
-	) => (
-		<Button
-			onPress={() => props.onNavigate(target)}
-			accessibilityLabel={`${labelOf} ${title}`}
-			style={{
-				flex: 1,
-				gap: space.x1,
-				padding: space.x4,
-				borderWidth: 1,
-				borderColor: color.border,
-				borderRadius: radius.xxl,
-				alignItems: end ? "flex-end" : "flex-start",
-			}}
-			hoverStyle={{ backgroundColor: color.accent }}
-			activeStyle={{ backgroundColor: color.accent, opacity: 0.9 }}
-		>
-			<Row gap={space.x1_5}>
-				<Icon name={icon} size={14} color={color.iconMuted} />
-				<Text style={{ fontSize: text.sm.size, color: color.mutedForeground }}>{labelOf}</Text>
-			</Row>
-			<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: color.foreground }}>
-				{title}
-			</Text>
-		</Button>
-	);
-
-	const prev = () => props.page().prev;
-	const next = () => props.page().next;
-
-	return (
-		<View
-			style={{ flexDirection: "row", gap: space.x3, marginTop: space.x8 }}
-		>
-			<If when={!!prev()}>
-				{box("Previous Page", prev()?.label ?? "", "arrow-left", prev()?.target ?? "", false)}
-			</If>
-			<If when={!prev()}>
-				<View style={{ flex: 1 }} />
-			</If>
-			<If when={!!next()}>
-				{box("Next Page", next()?.label ?? "", "arrow-right", next()?.target ?? "", true)}
-			</If>
-		</View>
-	);
-}
 
 export function PagePanel(props: PageProps) {
 	return (
@@ -500,12 +342,9 @@ export function PagePanel(props: PageProps) {
 				<View style={{ flex: 1 }} />
 			</View>
 
-			{/* 滚动内容：顶部让开 56；正文与目录同属这一层（截图即如此） */}
+			{/* 滚动内容：顶部让开 56 */}
 			<Scroll
 				style={{ flex: 1 }}
-				ref={(node) => props.scrollRef?.(node)}
-				scrollEventThrottle={16}
-				onScroll={(event) => props.onScrollY?.(event.offset.y)}
 				contentStyle={{
 					flexDirection: "row",
 					alignItems: "flex-start",
@@ -545,38 +384,18 @@ export function PagePanel(props: PageProps) {
 							size="sm"
 							icon="copy"
 							iconSize={14}
-							label={props.copied() ? "Copied" : "Copy Markdown"}
+							label={props.copied() ? "已复制" : "复制"}
 							onPress={props.onCopy}
-						/>
-						<UIButton
-							tone="outline"
-							size="sm"
-							icon="chevron-down"
-							iconSize={14}
-							label="Open"
 						/>
 					</View>
 
 					<Lead page={props.page} onNavigate={props.onNavigate} />
+					<DemoSection id={() => props.page().id} />
 					<CodeTabs {...props} />
 					<Cards page={props.page} onNavigate={props.onNavigate} wide={() => layout.pageWidth > 0} />
 
-					{/* 章节：`onLayout` 报「内容坐标系里的 y」，TOC 据此高亮与跳转 */}
-					<Sections page={props.page} onAnchors={props.onAnchors} />
-
-					<View style={{ marginTop: space.x4 }}>
-						<Feedback value={props.feedback} onPick={props.onFeedback} />
-					</View>
-
-					<Text style={{ fontSize: text.sm.size, color: color.mutedForeground }}>
-						{`Last updated on ${props.page().updated ?? "2026/10/22"}`}
-					</Text>
-
-					<PageNav page={props.page} onNavigate={props.onNavigate} />
+					<Sections page={props.page} />
 				</View>
-				<If when={(props.showToc ?? (() => false))()}>
-					<View style={{ marginLeft: "auto" }}>{props.toc}</View>
-				</If>
 			</Scroll>
 		</View>
 	);

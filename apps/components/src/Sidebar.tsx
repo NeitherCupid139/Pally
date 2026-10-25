@@ -1,19 +1,19 @@
 // 左侧栏 —— 版式对照截图。
 //
 //   宽 268
-//   头部（高 56，上下各 8）：品牌 + 折叠按钮
+//   头部（高 56，上下各 8）：折叠按钮（品牌行已按人工指示移除，2026-10-25）
 //   选择器 + 搜索（px-12，间距 8）
 //   滚动区：当前分类的组件清单（一组标题 + mono 条目，条目 36 高、圆角 8）
 //     当前页：主色 10% 底 + 主色文字
 //
 // 行为：分类切换（清单整棵换）、当前页切换、侧栏折叠、⌘K 打开搜索。
 
-import { Scroll, Text, View, type JSX } from "nsh";
+import { Scroll, Text, View, signal, type JSX } from "nsh";
 import { Button } from "nsh/base";
-import { color, layout, radius, space, text } from "./tokens";
-import { BrandMark, Icon } from "./Icon";
+import { color, layout, radius, shadow, space, text } from "./tokens";
+import { Icon } from "./Icon";
 import { Kbd } from "./ui";
-import { CATEGORIES, CategoryPicker } from "./overlays";
+import { CategoryMenu, CategoryPicker } from "./overlays";
 import { CATEGORY_NAV, type NavGroup, type NavItem } from "./nav";
 
 export interface SidebarProps {
@@ -190,34 +190,20 @@ function Group(props: {
 	);
 }
 
-/** 品牌行：品牌 + 折叠按钮（高 56 那一条）。 */
+/** 头部行（高 56）：只留折叠按钮。 */
 function SidebarHeader(props: { onCollapse: () => void }) {
 	return (
 		<View
 			style={{
 				height: layout.headerHeight,
 				marginVertical: space.x2,
-				paddingLeft: space.x5 + 2,
+				paddingLeft: space.x3,
 				paddingRight: space.x3,
 				flexDirection: "row",
 				alignItems: "center",
 				gap: space.x2,
 			}}
 		>
-			<Button
-				accessibilityLabel="Fumadocs"
-				style={{
-					flexDirection: "row",
-					alignItems: "center",
-					gap: space.x2,
-					paddingVertical: space.x1,
-				}}
-			>
-				<BrandMark size={20} />
-				<Text style={{ fontSize: 15, fontWeight: "500", color: color.foreground }}>
-					Fumadocs
-				</Text>
-			</Button>
 			<View style={{ flex: 1 }} />
 			<Button
 				onPress={props.onCollapse}
@@ -234,37 +220,6 @@ function SidebarHeader(props: { onCollapse: () => void }) {
 				<Icon name="panel-left" size={18} color={color.iconMuted} />
 			</Button>
 		</View>
-	);
-}
-
-/** 组件分类选择器的触发按钮（`CategoryPicker` 的 trigger）。 */
-function CategoryTrigger(props: { category: () => number }) {
-	return (
-		<Button
-			accessibilityLabel="组件分类"
-			style={{
-				width: "100%",
-				height: 40,
-				flexDirection: "row",
-				alignItems: "center",
-				gap: space.x3,
-				paddingLeft: space.x2_5 - 1,
-				paddingRight: space.x2_5,
-				borderWidth: 1,
-				borderColor: color.border,
-				borderRadius: radius.xl,
-				backgroundColor: "rgba(237,237,237,0.5)",
-			}}
-			hoverStyle={{ backgroundColor: color.accent }}
-		>
-			<Icon name="component" size={16} color={color.icon} />
-			<Text
-				style={{ flex: 1, fontSize: text.sm.size, fontWeight: "500", color: color.foreground }}
-			>
-				{CATEGORIES[props.category()].name}
-			</Text>
-			<Icon name="chevrons-up-down" size={14} color={color.iconMuted} />
-		</Button>
 	);
 }
 
@@ -301,24 +256,30 @@ function SearchTrigger(props: { onPress: () => void }) {
 }
 
 export function Sidebar(props: SidebarProps) {
+	// 分类菜单的开合归侧栏管：面板要挂在本组件**根部的 DOM 末尾**再配高
+	// zIndex——嵌在触发钮容器里会被后面的导航 Scroll 盖住（zIndex 只在
+	// 兄弟节点间比较）。见 overlays.tsx 的 `CategoryPicker` 注释。
+	const menuOpen = signal(false);
+
 	return (
 		<View
 			style={{
 				width: layout.sidebarWidth,
 				minHeight: 0,
 				overflow: "hidden",
+				position: "relative",
 			}}
 		>
 			<View style={{ flex: 1 }}>
-				{/* 品牌行：h-14 my-2 ps-5.5 pe-3 */}
+				{/* 头部行（只留折叠按钮） */}
 				<SidebarHeader onCollapse={props.onCollapse} />
 
 				{/* 选择器 + 搜索 */}
 				<View style={{ paddingHorizontal: space.x3, gap: space.x2 }}>
 					<CategoryPicker
 						selected={props.category}
-						onSelect={props.onCategory}
-						trigger={<CategoryTrigger category={props.category} />}
+						open={menuOpen}
+						onToggle={() => menuOpen.update((value) => !value)}
 					/>
 
 					<SearchTrigger onPress={props.onSearch} />
@@ -347,6 +308,34 @@ export function Sidebar(props: SidebarProps) {
 					</View>
 				</Scroll>
 			</View>
+
+			{/* 分类菜单面板：DOM 末尾 + 高 zIndex，后面的导航 Scroll 盖不住它。
+			    top = 头部行（56 + 上下 margin 8×2）+ 触发钮 40 + 间距 8。 */}
+			<If when={menuOpen()}>
+				<View
+					style={{
+						position: "absolute",
+						top: layout.headerHeight + space.x2 * 2 + 40 + space.x2,
+						left: space.x3,
+						right: space.x3,
+						zIndex: 1000,
+						padding: space.x1,
+						borderWidth: 1,
+						borderColor: color.border,
+						borderRadius: radius.xxl,
+						backgroundColor: color.popover,
+						boxShadow: shadow.lg,
+					}}
+				>
+					<CategoryMenu
+						selected={props.category}
+						onSelect={(index) => {
+							props.onCategory(index);
+							menuOpen.set(false);
+						}}
+					/>
+				</View>
+			</If>
 		</View>
 	);
 }
