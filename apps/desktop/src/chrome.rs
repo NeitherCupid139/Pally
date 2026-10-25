@@ -16,9 +16,11 @@ use nsh_platform_macos::objc2::{
     define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly,
 };
 use nsh_platform_macos::objc2_app_kit::{
-    NSAccessibility, NSGlassEffectView, NSGlassEffectViewStyle, NSSearchField, NSSegmentStyle,
-    NSSegmentedControl, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
-    NSVisualEffectState, NSVisualEffectView,
+    NSAccessibility, NSColor, NSFontWeightBold, NSFontWeightMedium, NSFontWeightRegular,
+    NSFontWeightSemibold, NSGlassEffectView, NSGlassEffectViewStyle, NSImage, NSImageScaling,
+    NSImageSymbolConfiguration, NSImageView, NSSearchField, NSSegmentStyle, NSSegmentedControl,
+    NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial, NSVisualEffectState,
+    NSVisualEffectView,
 };
 use nsh_platform_macos::objc2_foundation::{
     NSObject, NSObjectProtocol, NSOperatingSystemVersion, NSProcessInfo, NSRect, NSString,
@@ -62,6 +64,13 @@ pub fn register(app_view: &nsh_platform_macos::AppView) {
         }),
     );
     app_view.register_component(
+        SFSYMBOL,
+        Rc::new(move |ctx: ComponentContext| {
+            let mtm = MainThreadMarker::new().expect("组件工厂必须在主线程");
+            Box::new(SFSymbol::new(ctx, mtm))
+        }),
+    );
+    app_view.register_component(
         PROBE,
         Rc::new(move |ctx: ComponentContext| {
             let mtm = MainThreadMarker::new().expect("组件工厂必须在主线程");
@@ -76,7 +85,7 @@ pub fn register(app_view: &nsh_platform_macos::AppView) {
 
 /// 当前实际注册的原生组件名（玻璃按钮只在 macOS 26+ 才有）。
 fn native_names() -> Vec<&'static str> {
-    let mut names = vec![SURFACE, SEGMENTED, SEARCH, SIDEBAR, PROBE];
+    let mut names = vec![SURFACE, SEGMENTED, SEARCH, SIDEBAR, SFSYMBOL, PROBE];
     if liquid_glass_available() {
         names.push("PallyGlassButton");
     }
@@ -372,4 +381,114 @@ impl NativeComponent for Sidebar {
     }
 
     fn set_prop(&mut self, _name: &str, _value: Option<&serde_json::Value>) {}
+}
+
+// MARK: - SF Symbol（图标）
+
+/// SF Symbol 组件名：与 `apps/components/src/Icon.tsx` 的绑定一致。
+///
+/// 苹果平台的图标走系统符号（字形、光学尺寸、粗细都是系统的）；其它平台由
+/// 模块用 `<Canvas>` 画 lucide 路径，不经过这里。颜色用 `contentTintColor`
+/// （模板渲染），所以同一份符号能跟着主题色走。
+const SFSYMBOL: &str = "PallySFSymbol";
+
+/// 一个 SF Symbol：只画一个符号，尺寸由模块的 layout 决定。
+struct SFSymbol {
+    view: Retained<NSImageView>,
+    name: String,
+    point_size: f64,
+    weight: String,
+    color: Option<Retained<NSColor>>,
+}
+
+impl SFSymbol {
+    fn new(_ctx: ComponentContext, mtm: MainThreadMarker) -> Self {
+        let view = NSImageView::initWithFrame(NSImageView::alloc(mtm), NSRect::ZERO);
+        view.setImageScaling(NSImageScaling::ScaleProportionallyUpOrDown);
+        Self {
+            view,
+            name: String::new(),
+            point_size: 16.0,
+            weight: "regular".to_owned(),
+            color: None,
+        }
+    }
+
+    /// 三个属性（名字 / 字号 / 粗细）共同决定图形，任一变化都重建一次。
+    fn rebuild(&mut self) {
+        let weight = match self.weight.as_str() {
+            "medium" => unsafe { NSFontWeightMedium },
+            "semibold" => unsafe { NSFontWeightSemibold },
+            "bold" => unsafe { NSFontWeightBold },
+            _ => unsafe { NSFontWeightRegular },
+        };
+        let image = if self.name.is_empty() {
+            None
+        } else {
+            NSImage::imageWithSystemSymbolName_accessibilityDescription(
+                &NSString::from_str(&self.name),
+                None,
+            )
+            .map(|base| {
+                // 显式定字号与粗细：不吃 controlSize 的隐式度量（与 `glass.rs` 同一做法）。
+                let config = NSImageSymbolConfiguration::configurationWithPointSize_weight(
+                    self.point_size,
+                    weight,
+                );
+                base.imageWithSymbolConfiguration(&config).unwrap_or(base)
+            })
+        };
+        if let Some(image) = &image {
+            image.setTemplate(true);
+        }
+        self.view.setImage(image.as_deref());
+        self.view.setContentTintColor(self.color.as_deref());
+    }
+}
+
+impl NativeComponent for SFSymbol {
+    fn view(&self) -> Retained<NSView> {
+        // NSImageView → NSControl → NSView
+        Retained::into_super(Retained::into_super(self.view.clone()))
+    }
+
+    fn set_prop(&mut self, name: &str, value: Option<&serde_json::Value>) {
+        match name {
+            "name" => {
+                self.name = value.and_then(|v| v.as_str()).unwrap_or("").to_owned();
+            }
+            "pointSize" => {
+                self.point_size = value.and_then(|v| v.as_f64()).unwrap_or(16.0);
+            }
+            "weight" => {
+                self.weight = value
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("regular")
+                    .to_owned();
+            }
+            "color" => {
+                self.color = value
+                    .and_then(|v| v.as_str())
+                    .and_then(parse_color)
+                    .map(|(r, g, b, a)| NSColor::colorWithSRGBRed_green_blue_alpha(r, g, b, a));
+            }
+            _ => return,
+        }
+        self.rebuild();
+    }
+}
+
+/// 模块传的是 CSS 颜色：只认 `#rrggbb` / `#rrggbbaa`。
+/// `currentColor` 之类的语义色交给调用方换成具体值（模块里都是具体值）。
+fn parse_color(text: &str) -> Option<(f64, f64, f64, f64)> {
+    let hex = text.strip_prefix('#')?;
+    let byte = |index: usize| u8::from_str_radix(hex.get(index..index + 2)?, 16).ok();
+    let (r, g, b) = (byte(0)?, byte(2)?, byte(4)?);
+    let a = if hex.len() >= 8 { byte(6)? } else { 255 };
+    Some((
+        f64::from(r) / 255.0,
+        f64::from(g) / 255.0,
+        f64::from(b) / 255.0,
+        f64::from(a) / 255.0,
+    ))
 }

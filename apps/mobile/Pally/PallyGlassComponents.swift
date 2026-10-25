@@ -246,6 +246,88 @@ final class PallySearchFieldComponent: NSObject, NshComponent, UITextFieldDelega
     func command(_ name: String, _ args: Any?) {}
 }
 
+// MARK: - SF Symbol
+
+/// SF Symbol 图标：苹果平台的图标用系统符号（字形、光学尺寸、粗细都是系统的）。
+/// 与 `apps/components/src/Icon.tsx` 的绑定一一对应；非苹果平台由模块画 lucide 路径。
+final class PallySFSymbolComponent: NSObject, NshComponent {
+    private let ctx: NshComponentContext
+    private let imageView = UIImageView(frame: .zero)
+    private var name = ""
+    private var pointSize: Double = 16
+    private var weight = "regular"
+    private var color = UIColor.label
+
+    var view: UIView { imageView }
+
+    init(ctx: NshComponentContext) {
+        self.ctx = ctx
+        super.init()
+        imageView.contentMode = .scaleAspectFit
+        imageView.isUserInteractionEnabled = false
+    }
+
+    func setProp(_ name: String, _ value: Any?) {
+        switch name {
+        case "name": self.name = pallyString(value) ?? ""
+        case "pointSize": pointSize = pallyDouble(value) ?? 16
+        case "weight": weight = pallyString(value) ?? "regular"
+        case "color":
+            if let text = pallyString(value), let parsed = pallyColor(text) {
+                color = parsed
+            }
+        default: return
+        }
+        rebuild()
+    }
+
+    func command(_ name: String, _ args: Any?) {}
+
+    private func rebuild() {
+        guard !name.isEmpty else {
+            imageView.image = nil
+            return
+        }
+        let configuration = UIImage.SymbolConfiguration(
+            pointSize: pointSize,
+            weight: symbolWeight(weight)
+        )
+        imageView.image = UIImage(systemName: name, withConfiguration: configuration)?
+            .withTintColor(color, renderingMode: .alwaysOriginal)
+    }
+
+    private func symbolWeight(_ text: String) -> UIImage.SymbolWeight {
+        switch text {
+        case "medium": return .medium
+        case "semibold": return .semibold
+        case "bold": return .bold
+        default: return .regular
+        }
+    }
+}
+
+/// 模块传的是 CSS 颜色：只认 `#rrggbb` / `#rrggbbaa`。
+private func pallyColor(_ text: String) -> UIColor? {
+    let hex = text.hasPrefix("#") ? String(text.dropFirst()) : text
+    guard hex.count == 6 || hex.count == 8, let value = UInt64(hex, radix: 16) else {
+        return nil
+    }
+    if hex.count == 6 {
+        return UIColor(
+            red: CGFloat((value & 0xFF0000) >> 16) / 255,
+            green: CGFloat((value & 0x00FF00) >> 8) / 255,
+            blue: CGFloat(value & 0x0000FF) / 255,
+            alpha: 1
+        )
+    }
+    return UIColor(
+        red: CGFloat((value & 0xFF000000) >> 24) / 255,
+        green: CGFloat((value & 0x00FF0000) >> 16) / 255,
+        blue: CGFloat((value & 0x0000FF00) >> 8) / 255,
+        alpha: CGFloat(value & 0x000000FF) / 255
+    )
+}
+
 // MARK: - 注册
 
 enum PallyComponents {
@@ -256,6 +338,7 @@ enum PallyComponents {
         "PallyGlassButton",
         "PallyGlassSegmented",
         "PallySearchField",
+        "PallySFSymbol",
         "PallyComponentsCapability",
     ]
 
@@ -275,6 +358,9 @@ enum PallyComponents {
         }
         app.register(component: "PallySearchField") { ctx in
             PallySearchFieldComponent(ctx: ctx)
+        }
+        app.register(component: "PallySFSymbol") { ctx in
+            PallySFSymbolComponent(ctx: ctx)
         }
     }
 }
