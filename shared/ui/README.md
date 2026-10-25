@@ -27,7 +27,7 @@ src/
   dialoghost.tsx         # 主窗侧弹窗宿主桥（P0.15）：开窗命令 / 快照外发 / 补丁接收
   dialui.tsx             # 弹窗窗口侧宿主桥（P0.15）：快照接收 / apply 补丁回写 / close
   nativeui.tsx           # 顶栏按钮的平台分流（BarButton）+ 原生玻璃按钮能力探针
-  grab.tsx               # 开发辅助（react-grab 的 nsh 版）：⌘G 选中元素 → 剪贴板拿「组件名+源码位置」
+  grab.tsx               # 开发辅助（react-grab 的 nsh 版，实现在 shared/grab）：悬停高亮 + ⌘C 拿「组件名+源码位置」
   components/
     Icon.tsx             # 26 个图标：Canvas + Path2D
     Avatar.tsx           # blob/drop/round/group + AppTile
@@ -71,16 +71,18 @@ C-28 是 NSH 语义约束（响应式写法），C-29/C-32 是平台控件分流
 
 1. 给想抓的组件包一层：`const GrabbableCard = grabbable("Card", Card)`，
    渲染处换用 `GrabbableCard`（props 原样透传；该组件自己的 `ref` /
-   `onLayout` 被 grab 接管）。
-2. 应用根挂一次 `<GrabOverlay />`（`App.tsx` 已挂）。
-3. `nsh run` 等开发宿主里：**⌘G** 进入选取 → 点元素（蓝色高亮，点到的
-   是最深的可抓层）→ **⌘C** 复制 → **Esc** 退出。
+   `onLayout` 被 grab 接管，组件要把它们落到根视图）。
+2. 应用根用 `<GrabOverlay>{app}</GrabOverlay>` **包住整棵树**（`App.tsx`
+   已包；hover 监听靠「视图或其子视图」语义，不能当兄弟节点挂）。
+3. `nsh run` 等开发宿主里：**悬停**任意已注册块即高亮（蓝色框 + 名字徽标，
+   取最深的可抓层）→ **⌘C** 直接复制。没有选取模式、不用点击；文本输入框
+   聚焦时 ⌘C 不劫持正常复制。
 
 剪贴板能力要求 `nsh.json` 的 `"capabilities": { "clipboard": true }`
 （已开）**且**宿主 grant——desktop 生产壳的 `GRANTED` 故意不含 clipboard，
 grab 在那里复制会静默失败：它是开发辅助，不进生产路径。
 
-**生产环境直接不显示**：grab 的全部行为（⌘G、覆盖层、注册表）都门在
+**生产环境直接不存在**：grab 的全部行为（hover、⌘C、覆盖层、注册表）都门在
 `isDevBundle` 上——`__nsh_hot` 全局只在开发 bundle 场景存在（nsh 热更
 系统，"development bundles only"），生产 bundle 里 `grabbable` 原样返回
-组件本身、`GrabOverlay` 渲 null，打包产物里相关函数被 tree-shake 干净。
+组件本身、`GrabOverlay` 原样交回子树，打包产物里相关函数被 tree-shake 干净。
