@@ -86,7 +86,7 @@ flowchart TB
 | `apps/web` | NSH 宿主壳 | ☆ | 同上（HTML 后端） |
 | `shared/ui` | NSH TSX 模块 | ☆ | 页面与交互，被上面三个宿主共享 |
 | `shared/components` | Layer 3 组件库 | ☆ | 液态玻璃外壳（工具栏 / 玻璃条 / 按钮 / 面板 / 侧栏 / 浮层），原生优先；供画廊与（待接入的）`shared/ui` 共用 |
-| `apps/components` | 组件画廊（开发用） | ☆ | 独立 app，展示层 3 组件与「原生 / TSX」分流；不进生产路径 |
+| `apps/components` | 组件画廊（开发用） | ☆ | 独立 app，版式 1:1 对照 Fumadocs 文档站（侧栏 / 文档面板 / 目录三栏）；图标苹果平台走 SF Symbol、其它平台画 lucide；不进生产路径 |
 | `apps/server` | **中转** | ☆ | 控制面 + Relay，转发加密帧，不做业务决策、不存正文 |
 
 ```
@@ -96,7 +96,7 @@ Pally/
 │   ├── desktop/    # NSH 宿主壳（AppKit / Win32+Direct2D / GTK4）        [P0.10 macOS 最小壳]
 │   ├── mobile/     # NSH 宿主壳（iOS / Android）                          [P0.10 iOS 最小壳]
 │   ├── web/        # NSH 宿主壳（HTML）                                   [待建]
-│   ├── components/ # Layer 3 组件画廊（独立 app，不进生产路径）          [nsh run/test 可看]
+│   ├── components/ # 组件画廊：Fumadocs 版式（独立 app，不进生产路径）   [nsh run/test 可看]
 │   ├── server/     # 仅中转：控制面 + Relay                               [P0.12 契约同形骨架]
 ├── shared/
 │   ├── components/ # Layer 3 组件库：液态玻璃外壳                        [原生优先]
@@ -453,3 +453,4 @@ flowchart TB
 | v0.13.1-draft | 2026-10-24 | 移除 `apps/uikit`：删除 §1 目录表 / 目录树 / §1.0 中的 uikit 说明；`shared/ui` 成为唯一交付 UI | — |
 | v0.13.2-draft | 2026-10-24 | 新增 `shared/components`（Layer 3 组件库）与 `apps/components`（组件画廊）：§1 目录表与目录树补两行 | — |
 | v0.13.3-draft | 2026-10-24 | Layer 3 定位校正为**液态玻璃外壳**（不再包含基础控件）：§1 目录表与树同步 | — |
+| v0.13.4-draft | 2026-10-24 | `apps/components` 改版为 Fumadocs 文档站版式（三栏 + 全部交互）；图标平台分流（苹果 SF Symbol / 其它 lucide）：§1 目录表与目录树措辞同步 | — |
