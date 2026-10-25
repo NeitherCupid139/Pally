@@ -16,8 +16,10 @@ import { BrandMark, Icon } from "./Icon";
 import { Kbd } from "./ui";
 import { FRAMEWORKS, FrameworkPicker } from "./overlays";
 import { NAV, type NavGroup, type NavItem } from "./nav";
+import { type GrabProps } from "../../../shared/grab/grab";
 
-export interface SidebarProps {
+/** `GrabProps`：grab 的 `ref` / `onLayout` 落到侧栏根视图（见 src/grab.tsx）。 */
+export interface SidebarProps extends GrabProps {
 	current: () => string;
 	/** 「Framework」选择器的当前项。 */
 	framework: () => number;
@@ -193,6 +195,8 @@ function Group(props: {
 export function Sidebar(props: SidebarProps) {
 	return (
 		<View
+			ref={props.ref}
+			onLayout={props.onLayout}
 			style={{
 				width: layout.sidebarWidth,
 				minHeight: 0,

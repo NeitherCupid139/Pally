@@ -21,9 +21,12 @@ import { color, layout, radius, space, text } from "./src/tokens";
 import { Icon } from "./src/Icon";
 import { flatten, NAV, OPEN_BY_DEFAULT, CURRENT_PAGE } from "./src/nav";
 import { pageFor } from "./src/pages";
-import { Sidebar } from "./src/Sidebar";
-import { PagePanel } from "./src/PagePanel";
-import { Toc } from "./src/Toc";
+import {
+	GrabbablePagePanel,
+	GrabbableSidebar,
+	GrabbableToc,
+} from "./src/grab";
+import { GrabOverlay } from "./src/grab";
 import { CommandPalette } from "./src/overlays";
 
 const COLLAPSED_WIDTH = 56;
@@ -170,6 +173,10 @@ function App() {
 
 	return (
 		<View style={{ flex: 1, backgroundColor: color.background }}>
+			{/* 开发辅助：⌘G 选取元素 → ⌘C 复制「组件名 + 源码位置 + 组件栈」。
+			  挂在根部（不在任何 `<If>` 分支里），否则首屏/折叠态下抓取层不挂载。
+			  生产 bundle 里它渲染 null（门在 `__nsh_hot`，见 shared/grab/grab.tsx）。 */}
+			<GrabOverlay />
 			<View style={{ flex: 1, flexDirection: "row", minHeight: 0 }}>
 				<If
 					when={!isCollapsed()}
@@ -198,7 +205,7 @@ function App() {
 						</View>
 					}
 				>
-					<Sidebar
+					<GrabbableSidebar
 						current={current}
 						framework={framework}
 						onFramework={framework.set}
@@ -212,7 +219,7 @@ function App() {
 					/>
 				</If>
 
-				<PagePanel
+				<GrabbablePagePanel
 					page={page}
 					group={() => groupOf(current())}
 					tabs={tab}
@@ -229,7 +236,7 @@ function App() {
 					onScrollY={(y) => scrollY.set(y)}
 					onAnchors={setAnchors}
 					toc={
-						<Toc
+						<GrabbableToc
 							sections={() => page().sections}
 							active={activeSection}
 							onJump={jump}

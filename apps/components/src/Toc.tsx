@@ -8,8 +8,10 @@ import { Button } from "nsh/base";
 import { color, layout, radius, space, text } from "./tokens";
 import { Icon } from "./Icon";
 import { type Section } from "./pages";
+import { type GrabProps } from "../../../shared/grab/grab";
 
-export interface TocProps {
+/** `GrabProps`：grab 的 `ref` / `onLayout` 落到目录根视图（见 src/grab.tsx）。 */
+export interface TocProps extends GrabProps {
 	sections: () => Section[];
 	/** 当前高亮的锚点 id（滚动时更新）。 */
 	active: () => string;
@@ -28,6 +30,8 @@ export function Toc(props: TocProps) {
 
 	return (
 		<View
+			ref={props.ref}
+			onLayout={props.onLayout}
 			style={{
 				width: layout.tocWidth - layout.tocInset,
 				minHeight: 0,

@@ -57,6 +57,37 @@ nsh check apps/components   # 类型检查
 | 目录高亮 / 跳转 | `Sections` + `Toc` | 章节 `onLayout` 累加出内容坐标，滚动位置决定高亮，点条目 `scrollTo` |
 | 侧栏折叠 | `App.tsx` | 宽 56 的窄条 + 展开按钮；窄窗（< 900）自动收起 |
 
+## 开发辅助：元素抓取（⌘G）
+
+接的是 [`shared/grab/grab.tsx`](../../shared/grab/grab.tsx)（nsh 版 react-grab）：
+在跑起来的画廊里点一个块，剪贴板里就是「组件名 + 源码位置 + 组件栈」，贴给编码 agent。
+
+```bash
+nsh run apps/components      # 必须有热更新（dev 宿主）：grab 门在 `__nsh_hot` 上
+```
+
+**⌘G** 进入选取 → 点元素（蓝色高亮，取最深的可抓层）→ **⌘C** 复制 → **Esc** 退出。
+
+抓取点（`src/grab.tsx` 的 `GRAB_TARGETS`）：
+
+| 名字 | 是什么 |
+| --- | --- |
+| `Sidebar` | 整个左栏 |
+| `PagePanel` | 中间文档面板 |
+| `Toc` | 右侧目录 |
+| `Card` | 正文里的链接卡片（一张一张抓；组件是 `ui.tsx` 的 `Card`） |
+| `UIButton` | 操作行那种按钮 |
+| `IconButton` | 只有图标的方按钮 |
+
+两点要知道：
+
+- **被包装的组件必须把 `ref` / `onLayout` 落到自己的根视图**（nsh 不像 React 自动转发）。
+  画廊里已接线：`PagePanel` / `Sidebar` / `Toc` / `Card` / `UIButton` / `IconButton`
+  的 props 都 extend 了 `GrabProps`。
+- **grab 只在 dev 里存在**：`__nsh_hot` 只由开发宿主注入。`nsh test` 的 headless 引擎
+  不注入它，所以 `Grab.test.tsx` 会直接跳过——这是能力门在起作用，不是测试缺失。
+  真要跑那条用例：`nsh test . --filter "Grab" --target macos`。
+
 ## 结构
 
 ```
@@ -71,7 +102,9 @@ src/Sidebar.tsx           # 左栏
 src/PagePanel.tsx         # 中间面板（含章节与上下页）
 src/Toc.tsx               # 右栏目录 + 赞助商
 src/overlays.tsx          # ⌘K 面板、Framework 选择器
+src/grab.tsx              # 元素抓取的接线（grabbable 包装 + 抓取点清单）
 App.test.tsx              # 无头测试
+Grab.test.tsx             # 抓取的行为用例（headless 下自动跳过，见上）
 nsh.json                  # app 元数据（id dev.pally.components，锁浅色外观）
 ```
 

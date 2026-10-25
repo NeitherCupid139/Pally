@@ -8,6 +8,7 @@ import { Scroll, Text, View, type JSX } from "nsh";
 import { Button } from "nsh/base";
 import { color, layout, radius, space, text } from "./tokens";
 import { Icon } from "./Icon";
+import { type GrabProps } from "../../../shared/grab/grab";
 
 // ---------------------------------------------------------------------------
 // 按钮
@@ -15,7 +16,7 @@ import { Icon } from "./Icon";
 
 export type ButtonTone = "ghost" | "outline" | "primary";
 
-export interface UIButtonProps {
+export interface UIButtonProps extends GrabProps {
 	tone?: ButtonTone;
 	size?: "sm" | "md";
 	icon?: string;
@@ -64,6 +65,8 @@ export function UIButton(props: UIButtonProps) {
 
 	return (
 		<Button
+			ref={props.ref}
+			onLayout={props.onLayout}
 			onPress={props.onPress}
 			disabled={props.disabled}
 			selected={props.selected}
@@ -109,7 +112,7 @@ export function UIButton(props: UIButtonProps) {
 }
 
 /** 侧栏顶部 / 内容区顶栏那种「只有图标」的方按钮（`p-1.5 rounded-md`）。 */
-export function IconButton(props: {
+export function IconButton(props: GrabProps & {
 	name: string;
 	size?: number;
 	iconSize?: number;
@@ -120,6 +123,8 @@ export function IconButton(props: {
 }) {
 	return (
 		<Button
+			ref={props.ref}
+			onLayout={props.onLayout}
 			onPress={props.onPress}
 			accessibilityLabel={props.label}
 			selected={props.selected}
@@ -147,7 +152,7 @@ export function IconButton(props: {
 // ---------------------------------------------------------------------------
 
 /** 卡片：`rounded-xl border bg-fd-card`（链接卡片、代码块外壳）。 */
-export function Card(props: {
+export function Card(props: GrabProps & {
 	children: JSX.Element | JSX.Element[];
 	style?: import("nsh").ViewStyle;
 	padding?: number;
@@ -156,6 +161,8 @@ export function Card(props: {
 }) {
 	const body = (
 		<View
+			ref={props.ref}
+			onLayout={props.onLayout}
 			style={{
 				borderWidth: 1,
 				borderColor: color.border,

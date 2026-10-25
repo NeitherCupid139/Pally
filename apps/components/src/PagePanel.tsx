@@ -19,8 +19,11 @@ import { color, layout, radius, shadow, space, text } from "./tokens";
 import { Icon } from "./Icon";
 import { Card, Divider, IconButton, Row, UIButton } from "./ui";
 import { type DocPage } from "./pages";
+import { type GrabProps } from "../../../shared/grab/grab";
+import { GrabbableCard, GrabbableUIButton } from "./grab";
 
-export interface PageProps {
+/** `GrabProps`：让 grab 的 `ref` / `onLayout` 能落到面板根视图（见 src/grab.tsx）。 */
+export interface PageProps extends GrabProps {
 	page: () => DocPage;
 	/** 面包屑的组名。 */
 	group: () => string;
@@ -235,7 +238,7 @@ function Cards(props: { page: () => DocPage; onNavigate: (id: string) => void; w
 			{rows().map((row) => (
 				<View style={{ flexDirection: "row", gap: space.x3 }}>
 					{row.map((card) => (
-						<Card
+						<GrabbableCard
 							onPress={() => props.onNavigate(card.target)}
 							style={{ flex: 1 }}
 							gap={space.x1}
@@ -246,7 +249,7 @@ function Cards(props: { page: () => DocPage; onNavigate: (id: string) => void; w
 							<Text style={{ fontSize: text.sm.size, lineHeight: text.sm.line, color: color.mutedForeground }}>
 								{card.description}
 							</Text>
-						</Card>
+						</GrabbableCard>
 					))}
 				</View>
 			))}
@@ -453,6 +456,8 @@ function PageNav(props: {
 export function PagePanel(props: PageProps) {
 	return (
 		<View
+			ref={props.ref}
+			onLayout={props.onLayout}
 			style={{
 				flex: 1,
 				minWidth: 0,
@@ -562,7 +567,7 @@ export function PagePanel(props: PageProps) {
 							paddingBottom: space.x6,
 						}}
 					>
-						<UIButton
+						<GrabbableUIButton
 							tone="outline"
 							size="sm"
 							icon="copy"
@@ -570,7 +575,13 @@ export function PagePanel(props: PageProps) {
 							label={props.copied() ? "Copied" : "Copy Markdown"}
 							onPress={props.onCopy}
 						/>
-						<UIButton tone="outline" size="sm" icon="chevron-down" iconSize={14} label="Open" />
+						<GrabbableUIButton
+							tone="outline"
+							size="sm"
+							icon="chevron-down"
+							iconSize={14}
+							label="Open"
+						/>
 					</View>
 
 					<Lead page={props.page} onNavigate={props.onNavigate} />
