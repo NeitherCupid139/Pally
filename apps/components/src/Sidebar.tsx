@@ -18,7 +18,7 @@ import { CATEGORY_NAV, type NavGroup, type NavItem } from "./nav";
 
 export interface SidebarProps {
 	current: () => string;
-	/** 「组件分类」选择器的当前档（0=Primitive / 1=Base / 2=Native）。 */
+	/** 当前分类（0=Native / 1=Kit 合并清单；树下标与选择器档一一对应）。 */
 	category: () => number;
 	onCategory: (index: number) => void;
 	open: (id: string) => boolean;

@@ -1,4 +1,5 @@
-// 两个浮层：⌘K 搜索面板 与 侧栏的组件分类选择器（Primitive / Base / Native）。
+// 两个浮层：⌘K 搜索面板 与 侧栏的组件分类选择器（Native / Kit 两档，
+// Kit 档内的桌面 / 移动形态由页面右上角的 tab 切换）。
 //
 // 行为全交给 `nsh/base`（`Dialog` 的模态层、`Popover` 的锚定与外部关闭），
 // 外观按截图给：白底、12pt 圆角、1px 边框、大阴影。
@@ -156,9 +157,11 @@ export function CommandPalette(props: PaletteProps) {
 // 组件分类选择器
 // ---------------------------------------------------------------------------
 
-// 三档对应仓库的三层模型（shared/components/README.md）：层 1 原语、层 2 基础
-// 组件，再往下是宿主注册的平台原生控件。画廊的导航树还是文档站快照，分类目前
-// 只是被选中（触发按钮显示当前档），等画廊换成真实组件清单时再接过滤。
+// 选择器两档：宿主注册的平台原生控件、Pally 组件套件。套件的桌面 / 移动
+// 形态不在这里分档——Kit 档内用页面右上角的「桌面 / 移动」tab 切
+// （PagePanel 的 `VariantTabs`，App 里 tier = 1 + variant）。
+// Primitive / Base 两档曾对应 nsh 的层 1 / 层 2，2026-10-25 按人工指示
+// 从画廊移除（套件页已覆盖其上层的复刻与用法展示）。
 export interface CategoryOption {
 	name: string;
 	description: string;
@@ -166,11 +169,8 @@ export interface CategoryOption {
 }
 
 export const CATEGORIES: CategoryOption[] = [
-	{ name: "Primitive", description: "原语：布局与绘制", icon: "cuboid" },
-	{ name: "Base", description: "基础组件：交互与无障碍", icon: "layers" },
 	{ name: "Native", description: "平台宿主的原生组件", icon: "monitor" },
-	{ name: "Kit", description: "组件套件（桌面）", icon: "boxes" },
-	{ name: "Kit Mobile", description: "组件套件（移动）", icon: "smartphone" },
+	{ name: "Kit", description: "组件套件（桌面 / 移动）", icon: "boxes" },
 ];
 
 export function CategoryPicker(props: {

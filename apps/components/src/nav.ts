@@ -1,15 +1,18 @@
 // 导航树 —— 侧栏内容 = 当前分类下的组件清单。
 //
-// 五棵树下标对齐 `overlays.tsx` 的 `CATEGORIES`（0=Primitive / 1=Base /
-// 2=Native / 3=Kit / 4=Kit Mobile），选择器换档时侧栏整棵换成对应分类。
+// 两棵树：0=Native（宿主注册）/ 1=Kit（合并清单）。Kit 档**按组件合并**：
+// 既有桌面又有移动形态的组件（如 Button）只占一条，`mobile` 指到它的
+// 移动页 id（m-*），页面右上角「桌面 / 移动」tab 由此切换；移动专属
+// （LinkButton / BottomSheet…）与桌面专属（Calendar / Modal…）的组件
+// 各自单条出现在清单里，不出 tab。
 // 条目是代码标识符，走 mono 样式；页面内容在 `pages.ts` 里按同一批 id 生成。
 //
-// Kit / Kit Mobile 是 Pally 组件套件（`src/kit-*.tsx`）：套件自绘实现，
-// 视觉对照 HeroUI v3（react 全量 + react-native 全量两套文档页）。
+// Kit 清单对照 HeroUI v3（react 全量 + react-native 全量两套文档页），
+// 套件自绘实现（`src/kit-*.tsx`）。
 //
-// 前三档只收仓库里真实存在的组件：层 1 见 `docs/TECH_STACK.md` 的原语清单，
-// 层 2 见各处 `nsh/base` 导入，原生是宿主为本画廊注册的那批（画廊 README
-// 「原生组件从哪来」）。
+// Primitive（nsh 层 1 原语）与 Base（nsh/base）两档 2026-10-25 按人工指示
+// 从画廊移除——套件页已覆盖其上层复刻，不再单列平台清单。
+// Native 档只收宿主为本画廊注册的那批组件（画廊 README「原生组件从哪来」）。
 
 export interface NavItem {
 	/** 唯一 id（也是页面 key）。 */
@@ -19,6 +22,8 @@ export interface NavItem {
 	icon?: string;
 	/** 子项。 */
 	children?: NavItem[];
+	/** 移动形态的页面 id（m-*）；双形态组件才有，页面右上角 tab 用它切。 */
+	mobile?: string;
 	/** 侧栏里 `text-[0.8125rem]` 的代码样式标签。 */
 	mono?: boolean;
 }
@@ -29,42 +34,6 @@ export interface NavGroup {
 }
 
 export const CATEGORY_NAV: NavGroup[][] = [
-	[
-		{
-			title: "原语",
-			items: [
-				{ id: "view", label: "View", mono: true },
-				{ id: "text", label: "Text", mono: true },
-				{ id: "scroll", label: "Scroll", mono: true },
-				{ id: "list", label: "List", mono: true },
-				{ id: "input", label: "Input", mono: true },
-				{ id: "canvas", label: "Canvas", mono: true },
-				{ id: "overlay", label: "Overlay", mono: true },
-				{ id: "navstack", label: "NavStack", mono: true },
-				{ id: "webview", label: "WebView", mono: true },
-			],
-		},
-	],
-	[
-		{
-			title: "基础组件",
-			items: [
-				{ id: "button", label: "Button", mono: true },
-				{ id: "dialog", label: "Dialog", mono: true },
-				{ id: "popover", label: "Popover", mono: true },
-				{ id: "menu", label: "Menu", mono: true },
-				{ id: "menuitem", label: "MenuItem", mono: true },
-				{ id: "sheet", label: "Sheet", mono: true },
-				{ id: "switch", label: "Switch", mono: true },
-				{ id: "tabs", label: "Tabs", mono: true },
-				{ id: "safeareaview", label: "SafeAreaView", mono: true },
-			],
-		},
-		{
-			title: "组合复刻",
-			items: [{ id: "accordion", label: "Accordion", mono: true }],
-		},
-	],
 	[
 		{
 			title: "平台原生",
@@ -82,33 +51,35 @@ export const CATEGORY_NAV: NavGroup[][] = [
 		{
 			title: "Buttons",
 			items: [
-				{ id: "kit-button", label: "Button", mono: true },
+				{ id: "kit-button", label: "Button", mono: true, mobile: "m-button" },
 				{ id: "kit-button-group", label: "ButtonGroup", mono: true },
-				{ id: "kit-close-button", label: "CloseButton", mono: true },
+				{ id: "kit-close-button", label: "CloseButton", mono: true, mobile: "m-close-button" },
 				{ id: "kit-toggle-button", label: "ToggleButton", mono: true },
 				{ id: "kit-toggle-button-group", label: "ToggleButtonGroup", mono: true },
+				{ id: "m-link-button", label: "LinkButton", mono: true },
 			],
 		},
 		{
 			title: "Forms",
 			items: [
-				{ id: "kit-input", label: "Input", mono: true },
-				{ id: "kit-text-field", label: "TextField", mono: true },
-				{ id: "kit-text-area", label: "TextArea", mono: true },
-				{ id: "kit-search-field", label: "SearchField", mono: true },
+				{ id: "kit-input", label: "Input", mono: true, mobile: "m-input" },
+				{ id: "kit-text-field", label: "TextField", mono: true, mobile: "m-text-field" },
+				{ id: "kit-text-area", label: "TextArea", mono: true, mobile: "m-text-area" },
+				{ id: "kit-search-field", label: "SearchField", mono: true, mobile: "m-search-field" },
 				{ id: "kit-number-field", label: "NumberField", mono: true },
-				{ id: "kit-input-group", label: "InputGroup", mono: true },
-				{ id: "kit-input-otp", label: "InputOTP", mono: true },
-				{ id: "kit-label", label: "Label", mono: true },
-				{ id: "kit-description", label: "Description", mono: true },
-				{ id: "kit-field-error", label: "FieldError", mono: true },
+				{ id: "kit-input-group", label: "InputGroup", mono: true, mobile: "m-input-group" },
+				{ id: "kit-input-otp", label: "InputOTP", mono: true, mobile: "m-input-otp" },
+				{ id: "kit-label", label: "Label", mono: true, mobile: "m-label" },
+				{ id: "kit-description", label: "Description", mono: true, mobile: "m-description" },
+				{ id: "kit-field-error", label: "FieldError", mono: true, mobile: "m-field-error" },
 				{ id: "kit-error-message", label: "ErrorMessage", mono: true },
 				{ id: "kit-fieldset", label: "Fieldset", mono: true },
 				{ id: "kit-form", label: "Form", mono: true },
-				{ id: "kit-checkbox", label: "Checkbox", mono: true },
+				{ id: "kit-checkbox", label: "Checkbox", mono: true, mobile: "m-checkbox" },
 				{ id: "kit-checkbox-group", label: "CheckboxGroup", mono: true },
-				{ id: "kit-radio-group", label: "RadioGroup", mono: true },
-				{ id: "kit-select", label: "Select", mono: true },
+				{ id: "kit-radio-group", label: "RadioGroup", mono: true, mobile: "m-radio-group" },
+				{ id: "kit-select", label: "Select", mono: true, mobile: "m-select" },
+				{ id: "m-control-field", label: "ControlField", mono: true },
 				{ id: "kit-combo-box", label: "ComboBox", mono: true },
 				{ id: "kit-autocomplete", label: "Autocomplete", mono: true },
 			],
@@ -116,58 +87,60 @@ export const CATEGORY_NAV: NavGroup[][] = [
 		{
 			title: "Controls",
 			items: [
-				{ id: "kit-slider", label: "Slider", mono: true },
-				{ id: "kit-switch", label: "Switch", mono: true },
+				{ id: "kit-slider", label: "Slider", mono: true, mobile: "m-slider" },
+				{ id: "kit-switch", label: "Switch", mono: true, mobile: "m-switch" },
 			],
 		},
 		{
 			title: "Data Display",
 			items: [
 				{ id: "kit-badge", label: "Badge", mono: true },
-				{ id: "kit-chip", label: "Chip", mono: true },
-				{ id: "kit-tag-group", label: "TagGroup", mono: true },
+				{ id: "kit-chip", label: "Chip", mono: true, mobile: "m-chip" },
+				{ id: "kit-tag-group", label: "TagGroup", mono: true, mobile: "m-tag-group" },
 				{ id: "kit-table", label: "Table", mono: true },
 			],
 		},
 		{
 			title: "Layout",
 			items: [
-				{ id: "kit-card", label: "Card", mono: true },
-				{ id: "kit-separator", label: "Separator", mono: true },
-				{ id: "kit-surface", label: "Surface", mono: true },
+				{ id: "kit-card", label: "Card", mono: true, mobile: "m-card" },
+				{ id: "kit-separator", label: "Separator", mono: true, mobile: "m-separator" },
+				{ id: "kit-surface", label: "Surface", mono: true, mobile: "m-surface" },
 				{ id: "kit-toolbar", label: "Toolbar", mono: true },
 			],
 		},
 		{
 			title: "Media",
 			items: [
-				{ id: "kit-avatar", label: "Avatar", mono: true },
+				{ id: "kit-avatar", label: "Avatar", mono: true, mobile: "m-avatar" },
 				{ id: "kit-avatar-group", label: "AvatarGroup", mono: true },
 			],
 		},
 		{
 			title: "Navigation",
 			items: [
-				{ id: "kit-accordion", label: "Accordion", mono: true },
+				{ id: "kit-accordion", label: "Accordion", mono: true, mobile: "m-accordion" },
 				{ id: "kit-breadcrumbs", label: "Breadcrumbs", mono: true },
 				{ id: "kit-disclosure", label: "Disclosure", mono: true },
 				{ id: "kit-disclosure-group", label: "DisclosureGroup", mono: true },
 				{ id: "kit-link", label: "Link", mono: true },
 				{ id: "kit-pagination", label: "Pagination", mono: true },
-				{ id: "kit-tabs", label: "Tabs", mono: true },
-				{ id: "kit-menu", label: "Menu", mono: true },
+				{ id: "kit-tabs", label: "Tabs", mono: true, mobile: "m-tabs" },
+				{ id: "kit-menu", label: "Menu", mono: true, mobile: "m-menu" },
 				{ id: "kit-dropdown", label: "Dropdown", mono: true },
+				{ id: "m-list-group", label: "ListGroup", mono: true },
 			],
 		},
 		{
 			title: "Feedback",
 			items: [
-				{ id: "kit-alert", label: "Alert", mono: true },
+				{ id: "kit-alert", label: "Alert", mono: true, mobile: "m-alert" },
 				{ id: "kit-meter", label: "Meter", mono: true },
 				{ id: "kit-progress-bar", label: "ProgressBar", mono: true },
 				{ id: "kit-progress-circle", label: "ProgressCircle", mono: true },
-				{ id: "kit-skeleton", label: "Skeleton", mono: true },
-				{ id: "kit-spinner", label: "Spinner", mono: true },
+				{ id: "kit-skeleton", label: "Skeleton", mono: true, mobile: "m-skeleton" },
+				{ id: "m-skeleton-group", label: "SkeletonGroup", mono: true },
+				{ id: "kit-spinner", label: "Spinner", mono: true, mobile: "m-spinner" },
 			],
 		},
 		{
@@ -176,9 +149,10 @@ export const CATEGORY_NAV: NavGroup[][] = [
 				{ id: "kit-modal", label: "Modal", mono: true },
 				{ id: "kit-drawer", label: "Drawer", mono: true },
 				{ id: "kit-alert-dialog", label: "AlertDialog", mono: true },
-				{ id: "kit-popover", label: "Popover", mono: true },
+				{ id: "kit-popover", label: "Popover", mono: true, mobile: "m-popover" },
 				{ id: "kit-tooltip", label: "Tooltip", mono: true },
-				{ id: "kit-toast", label: "Toast", mono: true },
+				{ id: "kit-toast", label: "Toast", mono: true, mobile: "m-toast" },
+				{ id: "m-bottom-sheet", label: "BottomSheet", mono: true },
 			],
 		},
 		{
@@ -214,95 +188,26 @@ export const CATEGORY_NAV: NavGroup[][] = [
 			items: [
 				{ id: "kit-typography", label: "Typography", mono: true },
 				{ id: "kit-kbd", label: "Kbd", mono: true },
-				{ id: "kit-scroll-shadow", label: "ScrollShadow", mono: true },
-			],
-		},
-	],
-	[
-		{
-			title: "Buttons",
-			items: [
-				{ id: "m-button", label: "Button", mono: true },
-				{ id: "m-close-button", label: "CloseButton", mono: true },
-				{ id: "m-link-button", label: "LinkButton", mono: true },
-			],
-		},
-		{
-			title: "Forms",
-			items: [
-				{ id: "m-input", label: "Input", mono: true },
-				{ id: "m-text-field", label: "TextField", mono: true },
-				{ id: "m-text-area", label: "TextArea", mono: true },
-				{ id: "m-search-field", label: "SearchField", mono: true },
-				{ id: "m-select", label: "Select", mono: true },
-				{ id: "m-input-group", label: "InputGroup", mono: true },
-				{ id: "m-input-otp", label: "InputOTP", mono: true },
-				{ id: "m-label", label: "Label", mono: true },
-				{ id: "m-description", label: "Description", mono: true },
-				{ id: "m-field-error", label: "FieldError", mono: true },
-				{ id: "m-control-field", label: "ControlField", mono: true },
-				{ id: "m-checkbox", label: "Checkbox", mono: true },
-				{ id: "m-radio-group", label: "RadioGroup", mono: true },
-			],
-		},
-		{
-			title: "Controls and Collections",
-			items: [
-				{ id: "m-slider", label: "Slider", mono: true },
-				{ id: "m-switch", label: "Switch", mono: true },
-				{ id: "m-menu", label: "Menu", mono: true },
-				{ id: "m-tag-group", label: "TagGroup", mono: true },
-			],
-		},
-		{
-			title: "Display and Layout",
-			items: [
-				{ id: "m-chip", label: "Chip", mono: true },
-				{ id: "m-avatar", label: "Avatar", mono: true },
-				{ id: "m-card", label: "Card", mono: true },
-				{ id: "m-separator", label: "Separator", mono: true },
-				{ id: "m-surface", label: "Surface", mono: true },
-			],
-		},
-		{
-			title: "Navigation",
-			items: [
-				{ id: "m-accordion", label: "Accordion", mono: true },
-				{ id: "m-list-group", label: "ListGroup", mono: true },
-				{ id: "m-tabs", label: "Tabs", mono: true },
-			],
-		},
-		{
-			title: "Feedback",
-			items: [
-				{ id: "m-alert", label: "Alert", mono: true },
-				{ id: "m-skeleton", label: "Skeleton", mono: true },
-				{ id: "m-skeleton-group", label: "SkeletonGroup", mono: true },
-				{ id: "m-spinner", label: "Spinner", mono: true },
-			],
-		},
-		{
-			title: "Overlays",
-			items: [
-				{ id: "m-dialog", label: "Dialog", mono: true },
-				{ id: "m-popover", label: "Popover", mono: true },
-				{ id: "m-toast", label: "Toast", mono: true },
-				{ id: "m-bottom-sheet", label: "BottomSheet", mono: true },
-			],
-		},
-		{
-			title: "Typography and Utilities",
-			items: [
+				{ id: "kit-scroll-shadow", label: "ScrollShadow", mono: true, mobile: "m-scroll-shadow" },
 				{ id: "m-text", label: "Text", mono: true },
 				{ id: "m-pressable-feedback", label: "PressableFeedback", mono: true },
-				{ id: "m-scroll-shadow", label: "ScrollShadow", mono: true },
 			],
 		},
 	],
 ];
 
-/** 首屏停在默认分类（Primitive）的第一个组件。 */
-export const CURRENT_PAGE = "view";
+/** 首屏停在默认分类（Native）的第一个组件。 */
+export const CURRENT_PAGE = "pally-glass-surface";
+
+/** 在某棵树里按 id 找条目（查 Kit 双形态组件的 `mobile` 页 id 用）。 */
+export function navItemOf(id: string, category: number): NavItem | undefined {
+	for (const group of CATEGORY_NAV[category] ?? []) {
+		for (const item of group.items) {
+			if (item.id === id) return item;
+		}
+	}
+	return undefined;
+}
 
 /** 扁平化后的顺序：用于 ⌘K 搜索与 `pageFor` 的条目查找。 */
 export interface FlatEntry {

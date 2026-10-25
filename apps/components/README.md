@@ -10,8 +10,12 @@
 > [`src/tokens.ts`](src/tokens.ts)，与截图里的 CSS 变量一一对应。
 >
 > **侧栏与页面内容已是 Pally 自己的组件清单**（2026-10-25）：按
-> Primitive（层 1 原语）/ Base（`nsh/base`）/ Native（宿主注册）三档切换，
-> 版式仍对照 Fumadocs 快照。
+> Native（宿主注册）/ Kit（组件套件）两档切换。**Kit 档按组件合并**：既有
+> 桌面又有移动形态的组件（如 Button）只占一条，页面右上角用「桌面 / 移动」
+> tab 切形态；移动专属（LinkButton / BottomSheet…）与桌面专属（Calendar /
+> Modal…）的组件各自单条出现在清单里，不出 tab。版式仍对照 Fumadocs 快照。
+> 曾有的 Primitive（层 1 原语）/ Base（`nsh/base`）两档同日按人工指示从画廊
+> 移除——套件页已覆盖其上层的复刻与用法展示。
 
 ## 命令
 
@@ -26,7 +30,7 @@ nsh check apps/components   # 类型检查
 
 | 区域 | 宽度 | 内容 |
 | --- | --- | --- |
-| 侧栏 `src/Sidebar.tsx` | 268（可折叠成 56） | 组件分类选择器（Primitive / Base / Native）、⌘K 搜索、当前分类的组件清单 |
+| 侧栏 `src/Sidebar.tsx` | 268（可折叠成 56） | 组件分类选择器（Native / Kit）、⌘K 搜索、当前形态的组件清单 |
 | 面板 `src/PagePanel.tsx` | 自适应，正文上限 760 | 面包屑顶栏、h1、操作行、导语、示例、代码块 |
 
 正文左右内边距：面板宽 − 760 后居中分摊（至少 24）。
@@ -52,10 +56,11 @@ nsh check apps/components   # 类型检查
 
 | 交互 | 在哪 | 行为 |
 | --- | --- | --- |
-| 分类切换 | `Sidebar.tsx` + `App.tsx` | 选择器换档 → 侧栏整棵换成该分类清单、页面跳到该分类首个组件，面包屑跟着换组名 |
+| 分类切换 | `Sidebar.tsx` + `App.tsx` | 选择器换档 → 侧栏整棵换成该档清单、页面跳到该档首个组件，面包屑跟着换组名 |
+| 桌面 / 移动切换 | `PagePanel.tsx` + `App.tsx` | **双形态组件页右上角**的自绘分段 tab（静态双树 + `<If>`）：条目的 `mobile` 指针（nav.ts）指到 m-* 移动页，切形态只换页面内容、侧栏高亮不动；移动 / 桌面专属组件没有这个 tab |
 | 切页 | `App.tsx` | 侧栏、⌘K 都走同一个 `navigate` |
 | ⌘K 搜索 | `overlays.tsx` | `Dialog` 模态层，输入过滤（当前分类的条目），↑↓ 选择、↵ 打开、esc 关闭 |
-| 组件分类选择器 | `overlays.tsx` + `Sidebar.tsx` | **自绘下拉**：触发钮与条目全是 `Button.onPress`；面板由 `Sidebar` 挂在**根部 DOM 末尾 + zIndex 1000**（嵌在触发钮容器里会被后面的导航 Scroll 盖住，zIndex 只在兄弟节点间比较）；选中即收起、再点触发钮开合；Primitive / Base / Native 三档（对应三层模型），选中项打勾 |
+| 组件分类选择器 | `overlays.tsx` + `Sidebar.tsx` | **自绘下拉**：触发钮与条目全是 `Button.onPress`；面板由 `Sidebar` 挂在**根部 DOM 末尾 + zIndex 1000**（嵌在触发钮容器里会被后面的导航 Scroll 盖住，zIndex 只在兄弟节点间比较）；选中即收起、再点触发钮开合；Native / Kit 两档（双形态组件在 Kit 档内用页面右上角 tab 切，不在这里分档），选中项打勾 |
 | 代码 tab | `PagePanel.tsx` | `Tabs`，选中项主色下划线（组件页当前单 tab「用法」） |
 | 复制 | `PagePanel.tsx` | `Clipboard.writeText`，1.6s 后标签从「已复制」回到「复制」 |
 | 组件示例 | `src/demos.tsx` + `src/kit-*.tsx` | 组件页内嵌**活示例**（真渲染、可交互）。**Kit / Kit Mobile 两档是 Pally 组件套件**：套件是自己的组件（`View / Text / Button + If` 自绘），视觉对照 HeroUI v3 全量文档（react 64 篇 + react-native 40 篇，色值 = 其 light 主题 oklch 精确换算，尺寸按组件 css 桌面档）；命名不挂来源名，出处只写在注释与 README |
@@ -72,7 +77,7 @@ src/tokens.ts             # 设计令牌（= Fumadocs 的 light 档变量）
 src/lucide.ts             # 114 个图标的几何 + SF Symbol 名
 src/Icon.tsx              # 图标（平台分流：宿主探针→SF Symbol，否则 lucide 路径）
 src/ui.tsx                # 按钮 / 卡片 / kbd / 分隔线 / 徽章
-src/nav.ts                # 五档分类的组件清单（Primitive / Base / Native / Kit / Kit Mobile）
+src/nav.ts                # 两棵树的组件清单（Native / Kit 合并清单；双形态条目带 mobile 指针）
 src/pages.ts              # 组件文档页（按 id 生成：描述 / 来源导语 / 用法示例）
 src/kit.tsx               # 组件套件底座：主题令牌（视觉对照 HeroUI v3 换算）+ StyledButton / DemoBlock / Spinner
 src/kit-buttons.tsx       # 套件：ButtonGroup / CloseButton / ToggleButton(-Group)
@@ -84,7 +89,7 @@ src/kit-overlays.tsx      # 套件：Modal / Drawer / AlertDialog / Dialog / Pop
 src/kit-datetime.tsx      # 套件：Calendar / RangeCalendar / Date(Time) Field / Picker
 src/kit-colors.tsx        # 套件：ColorArea / Field / Slider / Swatch(-Picker) / Picker
 src/kit-controls.tsx      # 套件：Slider / Autocomplete / ComboBox / ScrollShadow / PressableFeedback
-src/demos.tsx             # 示例注册表（三层组件的活示例 + 全部套件页挂载）
+src/demos.tsx             # 示例注册表（原生组件的活示例 + 全部套件页挂载）
 src/Sidebar.tsx           # 左栏
 src/PagePanel.tsx         # 中间面板（面包屑顶栏 + 正文 + 章节锚点）
 src/Toc.tsx               # 右栏目录
@@ -121,6 +126,6 @@ Native 分档的示例与全部图标会自动切到原生（SF Symbol / 液态�
 ## 边界
 
 - 只做展示与交互，不连 `pally` CLI、零业务逻辑；
-- 组件页内容按仓库真实组件生成（清单来自 `docs/TECH_STACK.md`、`nsh/base` 导入与
-  `shared/components/README.md` 的契约；仓库未用到的只给 import + 指向 nsh.dev，不编 API），
+- 组件页内容按仓库真实组件生成（清单来自 `shared/components/README.md` 的注册契约
+  与套件清单 `src/kit-*.tsx`；仓库未用到的只给 import + 指向 nsh.dev，不编 API），
   是静态文档，不是运行时状态。

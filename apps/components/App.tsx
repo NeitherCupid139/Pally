@@ -5,9 +5,10 @@
 //   中  自适应  文档面板（面包屑顶栏 + 页面，正文占满面板宽；右栏 TOC 已移除）
 //
 // 交互（全部为真行为，不是空壳）：
-//   分类切换（侧栏整棵换 + 跳到该分类首个组件）、切页、⌘K 搜索
-//   （↑↓ 选择 / ↵ 打开 / esc 关闭）、标签页切换、复制到系统剪贴板、
-//   侧栏折叠。
+//   分类切换（侧栏整棵换 + 跳到该档首个组件；Kit 是合并清单——双形态组件
+//   页面右上角以 桌面 / 移动 tab 切形态，专属组件单条展示不出 tab）、
+//   切页、⌘K 搜索（↑↓ 选择 / ↵ 打开 / esc 关闭）、标签页切换、
+//   复制到系统剪贴板、侧栏折叠。
 //
 // 颜色/间距/字号一律来自 `tokens.ts`（与截图同值），不在这里写死数值。
 
@@ -18,7 +19,7 @@ import { windowSize } from "nsh/device";
 import { keymap } from "nsh/keymap";
 import { color, layout, radius, space, text } from "./src/tokens";
 import { Icon } from "./src/Icon";
-import { CATEGORY_NAV, CURRENT_PAGE, flatten } from "./src/nav";
+import { CATEGORY_NAV, CURRENT_PAGE, flatten, navItemOf } from "./src/nav";
 import { pageFor } from "./src/pages";
 import { Sidebar } from "./src/Sidebar";
 import { PagePanel } from "./src/PagePanel";
@@ -42,7 +43,11 @@ function App() {
 	// ---- 状态 ----
 	const current = signal<string>(CURRENT_PAGE);
 	const expanded = signal<Record<string, boolean>>({});
+	// 分类（0=Native / 1=Kit）与形态（0=桌面 / 1=移动）分开放。current 永远是
+	// 侧栏条目的规范 id；双形态组件切到移动 tab 时页面内容换 m-* 页
+	// （pageId = item.mobile），侧栏高亮不动。
 	const category = signal(0);
+	const variant = signal(0);
 	const collapsed = signal(false);
 	const tab = signal(0);
 	const copied = signal(false);
@@ -51,10 +56,16 @@ function App() {
 	const query = signal("");
 	const highlight = signal(0);
 
-	const page = computed(() => {
+	const pageId = computed(() => {
 		const id = current();
-		const entry = flatten(category()).find((item) => item.key === id);
-		return pageFor(id, entry?.label ?? id, category());
+		if (category() !== 1) return id;
+		const item = navItemOf(id, 1);
+		return variant() === 1 && item?.mobile ? item.mobile : id;
+	});
+
+	const page = computed(() => {
+		const entry = flatten(category()).find((item) => item.key === current());
+		return pageFor(pageId(), entry?.label ?? pageId(), category());
 	});
 
 	const isCollapsed = computed(() => collapsed());
@@ -169,7 +180,7 @@ function App() {
 						category={category}
 						onCategory={(index) => {
 							category.set(index);
-							// 换档后跳到该分类的首个组件，面包屑与页面跟着切。
+							// 换档后跳到该档首个组件；形态记忆保留（双形态组件直接落在移动）。
 							const first = flatten(index)[0];
 							if (first) navigate(first.key);
 						}}
@@ -187,11 +198,18 @@ function App() {
 					page={page}
 					group={() => groupOf(current(), category())}
 					tabs={tab}
-					setTab={tab.set}
+					setTab={(index) => tab.set(index)}
 					copied={copied}
 					onCopy={copyPage}
 					onNavigate={navigate}
 					contentInset={contentInset}
+					// 双形态组件（item.mobile 存在）右上角才有 桌面 / 移动 tab；
+					// 切形态只换页面内容（pageId → m-*），侧栏与高亮不动。
+					showVariant={() => category() === 1 && !!navItemOf(current(), 1)?.mobile}
+					variant={variant}
+					// 信号 set/update 是原生方法：解下来裸传（onX={sig.set}）会丢
+					// 接收者，调用时报 "not a live signal"——必须包闭包调用。
+					onVariant={(v) => variant.set(v)}
 				/>
 			</View>
 
@@ -203,10 +221,10 @@ function App() {
 					highlight.set(0);
 				}}
 				highlight={highlight}
-				setHighlight={highlight.set}
+				setHighlight={(value) => highlight.set(value)}
 				onClose={() => paletteOpen.set(false)}
 				onSelect={select}
-				entries={() => flatten(category())}
+					entries={() => flatten(category())}
 			/>
 		</View>
 	);

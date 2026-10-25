@@ -1,7 +1,7 @@
 // 组件页内容 —— 侧栏每一项对应一个组件的文档页。
 //
 // 同一套版式（h1 + 描述 + 操作行 + 导语 + 代码块），
-// 内容按组件 id 生成：描述一句话说清它是什么，导语说明这层组件来自哪、
+// 内容按组件 id 生成：描述一句话说清它是什么，导语说明这档组件来自哪、
 // 负责什么，代码块给**仓库里真实用法的形状**——没在仓库里用过的组件只给
 // import + 指向 nsh.dev，不编造 API。
 
@@ -45,18 +45,17 @@ export interface DocPage {
 	cards?: DocCard[];
 }
 
-/** 每层组件的导语：来源与职责（三层模型见 `shared/components/README.md`）。 */
+/** 每档组件的导语：来源与职责（下标对齐 `overlays.tsx` 的 `CATEGORIES` 两档）。 */
 const TIER_LEADS: string[] = [
-	"层 1 原语，来自 nsh——只负责布局与绘制，不带交互行为与外观主题。",
-	"层 2 基础组件，来自 nsh/base——提供交互行为与无障碍语义，外观由使用方给。",
 	"平台宿主注册的原生控件——模块经探针 PallyComponentsCapability 探测，宿主可用时走原生，否则回退 TSX 近似。",
-	"Pally 组件套件（桌面）：套件内组件用 View / Text / Button + If 自绘，视觉对照 HeroUI v3（light 主题）。",
-	"Pally 组件套件（移动）：同一套自绘组件的移动文档页，视觉对照 HeroUI v3 Native。",
+	"Pally 组件套件：套件内组件用 View / Text / Button + If 自绘，视觉对照 HeroUI v3（light 主题）。",
 ];
 
 /** 套件页的统一导语与用法示例。 */
-const KIT_LEAD = TIER_LEADS[3];
-const KIT_MOBILE_LEAD = TIER_LEADS[4];
+const KIT_LEAD = TIER_LEADS[1];
+/** 移动形态页的导语（双形态组件切到移动 tab、或移动专属组件页）。 */
+const KIT_MOBILE_LEAD =
+	"Pally 组件套件（移动）：同一套自绘组件的移动文档页，视觉对照 HeroUI v3 Native。";
 const KIT_SAMPLE = `// 组件套件：自绘实现（apps/components/src/kit-*.tsx），视觉对照 HeroUI v3
 // 文档：heroui.com/en/docs/react/components/<name>`;
 
@@ -151,158 +150,11 @@ export interface ComponentDoc {
 	description: string;
 	/** 代码块的用法示例（单 tab「用法」）。 */
 	sample: string;
-	/** 覆盖该分类的默认导语（不属于三层的条目——组合复刻——用）。 */
+	/** 覆盖该档默认导语的条目用（套件页批量赋 KIT_LEAD / KIT_MOBILE_LEAD）。 */
 	lead?: string;
 }
 
 export const COMPONENTS: Record<string, ComponentDoc> = {
-	// ---- 层 1 · 原语（nsh） ----
-	view: {
-		description: "布局容器，一切界面的基石：flex 排版、样式、手势都落在它身上。",
-		sample: `import { View } from "nsh";
-
-<View style={{ flex: 1, flexDirection: "row", gap: 8 }}>
-	{/* children */}
-</View>`,
-	},
-	text: {
-		description: "文本：样式、行数截断与内联链接，正文与代码字全靠它。",
-		sample: `import { Text } from "nsh";
-
-<Text numberOfLines={1} style={{ fontSize: 14, color: "#0a0a0a" }}>
-	文本
-</Text>`,
-	},
-	scroll: {
-		description: "滚动容器（纵向 / 横向），contentStyle 决定内容区的布局。",
-		sample: `import { Scroll } from "nsh";
-
-<Scroll style={{ flex: 1 }} contentStyle={{ padding: 16 }}>
-	{/* 内容 */}
-</Scroll>`,
-	},
-	list: {
-		description: "数据驱动的高性能列表。",
-		sample: `import { List } from "nsh";
-
-// 数据驱动的高性能列表；画廊未直接使用，API 见 nsh.dev`,
-	},
-	input: {
-		description: "文本输入框：value 受控 + onChange 回调，⌘K 面板顶部那个就是。",
-		sample: `import { Input } from "nsh";
-
-<Input
-	value={query}
-	onChange={setQuery}
-	placeholder="搜索文档…"
-	autoFocus
-	style={{ flex: 1 }}
-/>`,
-	},
-	canvas: {
-		description: "路径画布：非苹果平台的 lucide 图标用它画。",
-		sample: `import { Canvas } from "nsh";
-
-// 路径画布：非苹果平台的图标用它画 lucide 路径（几何在 src/lucide.ts）`,
-	},
-	overlay: {
-		description: "浮层层：把内容覆盖在当前界面之上。",
-		sample: `import { Overlay } from "nsh";
-
-// 浮层层：内容覆盖在当前界面之上；API 见 nsh.dev`,
-	},
-	navstack: {
-		description: "导航栈：页面的推入与弹出。",
-		sample: `import { NavStack } from "nsh";
-
-// 导航栈：页面推入 / 弹出；API 见 nsh.dev`,
-	},
-	webview: {
-		description: "内嵌网页视图。",
-		sample: `import { WebView } from "nsh";
-
-// 内嵌网页视图；API 见 nsh.dev`,
-	},
-
-	// ---- 层 2 · 基础组件（nsh/base） ----
-	button: {
-		description:
-			"按钮：onPress / hover / active / selected 四态 + 无障碍标签，内容是任意 TSX；外观由使用方给——示例 1:1 对照 HeroUI 的 Button 文档（色值取自其 v3 light 主题），同一颗 Button 搭出七档变体、三档尺寸与图标 / 加载 / 全宽 / 禁用态。",
-		sample: `import { Button } from "nsh/base";
-
-// nsh/base 只给行为与无障碍语义，外观由使用方给（示例区有七档变体的搭法）
-<Button onPress={onPress} accessibilityLabel="保存" hoverStyle={{ opacity: 0.85 }}>
-	{/* 任意 TSX 子树 */}
-</Button>`,
-	},
-	dialog: {
-		description: "模态对话框：⌘K 搜索面板的模态层就是它。",
-		sample: `import { Dialog } from "nsh/base";
-
-<Dialog open={open()} onOpenChange={(next) => !next && close()}>
-	{/* 模态内容 */}
-</Dialog>`,
-	},
-	popover: {
-		description: "锚定浮层：placement / align / offset，分类选择器用它锚在触发按钮下。",
-		sample: `import { Popover } from "nsh/base";
-
-<Popover trigger={trigger} placement="bottom" align="start" offset={8}>
-	{/* 浮层内容 */}
-</Popover>`,
-	},
-	menu: {
-		description: "菜单容器：GlassMenu 在它外面加玻璃外观。",
-		sample: `import { Menu } from "nsh/base";
-
-// 菜单容器；GlassMenu 在它外面加玻璃外观（shared/components）`,
-	},
-	menuitem: {
-		description: "菜单项：onSelect 选中 + activeStyle 按下态。",
-		sample: `import { MenuItem } from "nsh/base";
-
-<MenuItem onSelect={pick} activeStyle={{ backgroundColor: "#0000000d" }}>
-	{/* 条目内容 */}
-</MenuItem>`,
-	},
-	sheet: {
-		description: "底部面板：GlassSheet 的行为底座。",
-		sample: `import { Sheet } from "nsh/base";
-
-// 底部面板；GlassSheet 在它外面加玻璃外观（shared/components）`,
-	},
-	switch: {
-		description: "开关：GlassSwitch 的行为底座。",
-		sample: `import { Switch } from "nsh/base";
-
-// 开关；GlassSwitch 在它外面加玻璃外观（shared/components）`,
-	},
-	tabs: {
-		description: "标签页：Tabs + Tab 成对用，下面代码块的「用法」tab 就是。",
-		sample: `import { Tab, Tabs } from "nsh/base";
-
-<Tabs style={{ flexDirection: "row" }}>
-	<Tab selected={i === 0} onPress={() => setTab(0)}>
-		{/* 标签内容 */}
-	</Tab>
-</Tabs>`,
-	},
-	safeareaview: {
-		description: "安全区容器：内容让出刘海与 Home 指示条。",
-		sample: `import { SafeAreaView } from "nsh/base";
-
-// 安全区容器：内容让出刘海与 Home 指示条`,
-	},
-
-	// ---- 组合复刻（自绘，非仓库现成组件） ----
-	accordion: {
-		description:
-			"折叠面板：nsh/base 没有现成组件——示例用 Button + If 自绘，1:1 对照 HeroUI 的 Accordion 文档（default / surface 两档、分隔线、多开、禁用、受控、自定义指示器、FAQ 布局）。",
-		lead: "组合复刻：不是仓库现成组件——用层 1 / 层 2 的原语（View / Text / Button / If + 信号）拼出 HeroUI Accordion 文档的示例，色值取其 v3 light 主题。",
-		sample: `// nsh/base 无现成 Accordion；画廊示例自绘复刻（src/demos.tsx 的 Accordion）
-// 视觉对照 HeroUI Accordion 文档：heroui.com/en/docs/react/components/accordion`,
-	},
-
 	// ---- 宿主注册 · 平台原生 ----
 	"pally-glass-surface": {
 		description: "玻璃材质底：macOS NSGlassEffectView（26+）/ iOS UIVisualEffectView。",
@@ -357,12 +209,17 @@ for (const [id, description] of Object.entries(KIT_DESCRIPTIONS)) {
 export function pageFor(id: string, label: string, category = 0): DocPage {
 	// Kit Mobile 的条目缺省回落到同名 kit- 桌面条目（同一颗组件）。
 	const info = COMPONENTS[id] ?? COMPONENTS[id.replace(/^m-/, "kit-")];
+	// 移动形态页（双形态组件切到移动 tab、或移动专属组件）导语固定走移动档，
+	// 不吃桌面条目的 lead 回落。
+	const lead = id.startsWith("m-")
+		? KIT_MOBILE_LEAD
+		: info?.lead ?? TIER_LEADS[category] ?? "";
 	return {
 		id,
 		title: label,
 		description: info?.description ?? label,
 		sections: [],
-		lead: info ? [{ kind: "text", text: info.lead ?? TIER_LEADS[category] ?? "" }] : [],
+		lead: info ? [{ kind: "text", text: lead }] : [],
 		code: info
 			? { language: "tsx", tabs: [{ label: "用法", code: info.sample }] }
 			: undefined,
