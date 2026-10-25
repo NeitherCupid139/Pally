@@ -94,8 +94,9 @@ export function UIButton(props: UIButtonProps) {
 			<If when={!!props.label}>
 				<Text
 					style={{
-						fontSize: size() === "sm" ? text.sm.size : text.base.size,
-						fontWeight: tone() === "outline" ? "500" : "500",
+						// 截图：`px-2 py-1.5 text-xs` —— 操作行那两个按钮是 12pt 的。
+						fontSize: tone() === "outline" ? text.xs.size : text.sm.size,
+						fontWeight: "500",
 						color: tone() === "primary" ? color.primaryForeground : color.secondaryForeground,
 					}}
 				>

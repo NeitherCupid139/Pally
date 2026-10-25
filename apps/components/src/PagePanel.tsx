@@ -144,16 +144,34 @@ function CodeTabs(props: PageProps) {
 				>
 					<Scroll horizontal style={{ maxHeight: 600 }}>
 						<View style={{ paddingVertical: space.x3_5, paddingHorizontal: space.x4 }}>
-							<Text
-								style={{
-									fontSize: text.code.size,
-									lineHeight: text.code.line,
-									fontFamily: "monospace",
-									color: "#4c4f69",
-								}}
-							>
-								{(code()?.tabs[props.tabs()] ?? code()?.tabs[0])?.code ?? ""}
-							</Text>
+							{/* 代码行：按 shiki 的 token 分段着色（纯色，不做背景高亮） */}
+							<View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+								<Each
+									of={
+										(code()?.tabs[props.tabs()] ?? code()?.tabs[0])?.tokens ?? [
+											{
+												text:
+													(code()?.tabs[props.tabs()] ?? code()?.tabs[0])?.code ?? "",
+												color: "#4c4f69",
+											},
+										]
+									}
+									key={(part) => part.text}
+								>
+									{(part) => (
+										<Text
+											style={{
+												fontSize: text.code.size,
+												lineHeight: text.code.line,
+												fontFamily: "monospace",
+												color: part().color,
+											}}
+										>
+											{part().text}
+										</Text>
+									)}
+								</Each>
+							</View>
 						</View>
 					</Scroll>
 					<View style={{ position: "absolute", top: space.x2, right: space.x2 }}>
@@ -446,6 +464,7 @@ export function PagePanel(props: PageProps) {
 				borderColor: color.border,
 				borderRadius: radius.xxl,
 				backgroundColor: color.background,
+				boxShadow: shadow.sm,
 				overflow: "hidden",
 			}}
 		>
@@ -498,7 +517,7 @@ export function PagePanel(props: PageProps) {
 							Ask AI
 						</Text>
 					</Button>
-					<IconButton name="external-link" iconSize={18} label="github" />
+					<IconButton name="github" iconSize={18} label="github" />
 					<IconButton name="ellipsis" iconSize={18} label="Options" onPress={props.onOpenSearch} />
 				</View>
 			</View>

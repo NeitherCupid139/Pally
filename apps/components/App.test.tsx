@@ -24,7 +24,9 @@ test("首屏 = Fumadocs 的 Manual Installation 页（宽窗才有右栏）", as
 	// 正文
 	expect(texts).toContain("Add Fumadocs to existing projects.");
 	expect(texts).toContain("Copy Markdown");
-	expect(texts).toContain("npx @fumadocs/cli init");
+	// 代码块按 shiki token 分段渲染：命令名与参数是两个文本节点
+	expect(texts).toContain("npx ");
+	expect(texts).toContain("@fumadocs/cli init");
 	expect(texts).toContain("Setup Fumadocs on Astro with React islands.");
 	expect(texts).toContain("How is this guide?");
 	expect(texts).toContain("Last updated on 2026/10/22");

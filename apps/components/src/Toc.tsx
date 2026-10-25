@@ -31,6 +31,7 @@ export function Toc(props: TocProps) {
 			style={{
 				width: layout.tocWidth - layout.tocInset,
 				minHeight: 0,
+				paddingTop: space.x8,
 				gap: space.x1,
 			}}
 		>

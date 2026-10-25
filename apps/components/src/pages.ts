@@ -42,7 +42,11 @@ export interface DocPage {
 	/** 正文段落：按段拼（文字 / 内联链接）。 */
 	lead?: LeadPart[];
 	/** 代码块。 */
-	code?: { language: string; tabs: { label: string; code: string }[] };
+	code?: {
+		language: string;
+		/** 每个 tab 的代码 + 着色分段（shiki `catppuccin-latte` 的 token 色）。 */
+		tabs: { label: string; code: string; tokens?: { text: string; color: string }[] }[];
+	};
 	cards?: DocCard[];
 	/** 上一页 / 下一页（`null` 表示没有）。 */
 	prev?: { label: string; target: string } | null;
@@ -62,11 +66,41 @@ export const MANUAL_INSTALLATION: DocPage = {
 	],
 	code: {
 		language: "bash",
+		// 分段色取自快照里的 `--shiki-light`：命令名 `#1e66f5`（catppuccin-latte blue）、
+		// 其余 `#4c4f69`（text）。命令行只有一个「命令 + 参数」的形状，逐字对齐。
 		tabs: [
-			{ label: "npm", code: "npx @fumadocs/cli init" },
-			{ label: "pnpm", code: "pnpm dlx @fumadocs/cli init" },
-			{ label: "yarn", code: "yarn dlx @fumadocs/cli init" },
-			{ label: "bun", code: "bunx @fumadocs/cli init" },
+			{
+				label: "npm",
+				code: "npx @fumadocs/cli init",
+				tokens: [
+					{ text: "npx ", color: "#1e66f5" },
+					{ text: "@fumadocs/cli init", color: "#4c4f69" },
+				],
+			},
+			{
+				label: "pnpm",
+				code: "pnpm dlx @fumadocs/cli init",
+				tokens: [
+					{ text: "pnpm ", color: "#1e66f5" },
+					{ text: "dlx @fumadocs/cli init", color: "#4c4f69" },
+				],
+			},
+			{
+				label: "yarn",
+				code: "yarn dlx @fumadocs/cli init",
+				tokens: [
+					{ text: "yarn ", color: "#1e66f5" },
+					{ text: "dlx @fumadocs/cli init", color: "#4c4f69" },
+				],
+			},
+			{
+				label: "bun",
+				code: "bunx @fumadocs/cli init",
+				tokens: [
+					{ text: "bunx ", color: "#1e66f5" },
+					{ text: "@fumadocs/cli init", color: "#4c4f69" },
+				],
+			},
 		],
 	},
 	cards: [

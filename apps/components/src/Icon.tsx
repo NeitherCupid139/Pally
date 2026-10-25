@@ -11,7 +11,7 @@ import { Canvas, Path2D, type CanvasRenderingContext2D } from "nsh/canvas";
 import { View } from "nsh";
 import { platform } from "nsh/device";
 import { nativeComponent } from "nsh/native";
-import { GLYPHS, SF_SYMBOL, type Shape } from "./lucide";
+import { FILLED, GLYPHS, SF_SYMBOL, type Shape } from "./lucide";
 
 /** 宿主原生 SF Symbol（`apps/desktop/src/chrome.rs` / `apps/mobile/Pally/PallyGlassComponents.swift`）。 */
 const SFSymbol = nativeComponent<
@@ -57,7 +57,10 @@ export function Icon(props: IconProps) {
 	const size = () => props.size ?? 16;
 	/** SF Symbol 的 `color` 只接受十六进制（宿主按 `#rrggbb` 解析），所以默认给前景色。 */
 	const color = () => props.color ?? TOKEN_INK;
-	const symbol = SF_SYMBOL[props.name];
+	/** 实心品牌标（GitHub）：没有 SF Symbol，两个平台都画路径。 */
+	const filled = FILLED[props.name];
+	// 实心品牌标没有 SF Symbol：苹果平台也照画路径，保证是同一个标。
+	const symbol = filled ? undefined : SF_SYMBOL[props.name];
 
 	const lucide = (
 		<Canvas
@@ -66,11 +69,17 @@ export function Icon(props: IconProps) {
 				const k = size() / 24;
 				ctx.save();
 				ctx.scale(k, k);
-				ctx.lineWidth = (props.weight ?? 2) / k;
-				ctx.lineCap = "round";
-				ctx.lineJoin = "round";
-				ctx.strokeStyle = color();
-				trace(ctx, GLYPHS[props.name] ?? []);
+				if (filled) {
+					// 品牌标（GitHub）：`fill=currentColor` 的实心图形，不描边。
+					ctx.fillStyle = color();
+					ctx.fill(new Path2D(filled));
+				} else {
+					ctx.lineWidth = (props.weight ?? 2) / k;
+					ctx.lineCap = "round";
+					ctx.lineJoin = "round";
+					ctx.strokeStyle = color();
+					trace(ctx, GLYPHS[props.name] ?? []);
+				}
 				ctx.restore();
 			}}
 		/>
