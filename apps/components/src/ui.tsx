@@ -8,7 +8,7 @@ import { Scroll, Text, View, type JSX } from "nsh";
 import { Button } from "nsh/base";
 import { color, layout, radius, space, text } from "./tokens";
 import { Icon } from "./Icon";
-import { type GrabProps } from "../../../shared/grab/grab";
+import { type GrabProps, grabbable } from "../../../shared/grab/grab";
 
 // ---------------------------------------------------------------------------
 // 按钮
@@ -353,5 +353,12 @@ export function CodeBlock(props: {
 		</View>
 	);
 }
+
+// 就地包装（悬停即高亮、⌘C 复制，见 `shared/grab/grab.tsx`）：本文件的三个
+// 交互件在消费处一律用 Grabbable 版本。
+const GrabbableUIButton = grabbable("UIButton", UIButton, "apps/components/src/ui.tsx");
+const GrabbableIconButton = grabbable("IconButton", IconButton, "apps/components/src/ui.tsx");
+const GrabbableCard = grabbable("Card", Card, "apps/components/src/ui.tsx");
+export { GrabbableUIButton, GrabbableIconButton, GrabbableCard };
 
 export { layout };

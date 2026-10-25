@@ -57,36 +57,40 @@ nsh check apps/components   # 类型检查
 | 目录高亮 / 跳转 | `Sections` + `Toc` | 章节 `onLayout` 累加出内容坐标，滚动位置决定高亮，点条目 `scrollTo` |
 | 侧栏折叠 | `App.tsx` | 宽 56 的窄条 + 展开按钮；窄窗（< 900）自动收起 |
 
-## 开发辅助：元素抓取（⌘G）
+## 开发辅助：元素抓取（悬停 + ⌘C）
 
-接的是 [`shared/grab/grab.tsx`](../../shared/grab/grab.tsx)（nsh 版 react-grab）：
-在跑起来的画廊里点一个块，剪贴板里就是「组件名 + 源码位置 + 组件栈」，贴给编码 agent。
+接的是 [`shared/grab/grab.tsx`](../../shared/grab/grab.tsx)（nsh 版 react-grab），
+**交互与原版一致：悬停任意可抓块即高亮，⌘C 把「组件名 + 源码位置 + 组件栈」
+复制给编码 agent**——没有选取模式、不用点击，点击/滚动/悬停样式一切照常。
 
 ```bash
 nsh run apps/components      # 必须有热更新（dev 宿主）：grab 门在 `__nsh_hot` 上
 ```
 
-**⌘G** 进入选取 → 点元素（蓝色高亮，取最深的可抓层）→ **⌘C** 复制 → **Esc** 退出。
-
-抓取点（`src/grab.tsx` 的 `GRAB_TARGETS`）：
+抓取点（全部画廊组件都已注册；「就地包装」写在各组件文件里，三栏壳在
+`src/grab.tsx`）：
 
 | 名字 | 是什么 |
 | --- | --- |
-| `Sidebar` | 整个左栏 |
-| `PagePanel` | 中间文档面板 |
-| `Toc` | 右侧目录 |
-| `Card` | 正文里的链接卡片（一张一张抓；组件是 `ui.tsx` 的 `Card`） |
-| `UIButton` | 操作行那种按钮 |
-| `IconButton` | 只有图标的方按钮 |
+| `Sidebar` / `SidebarHeader` / `NavGroup` / `NavRow` | 左栏整列 / 品牌行 / 分组 / 单条目 |
+| `FrameworkTrigger` / `SearchTrigger` | Framework 选择器 / 搜索按钮（⌘K） |
+| `PagePanel` / `Breadcrumb` / `HeaderActions` | 中间面板 / 面包屑 / Ask AI·GitHub·⋯ 操作组 |
+| `CodeTabs` / `Lead` / `Cards` / `Card` | 代码块（含 tab）/ 导语 / 卡片区 / 单张卡片 |
+| `Sections` / `Feedback` / `PageNav` | 章节区 / 「How is this guide?」/ 上下页 |
+| `UIButton` / `IconButton` | 操作按钮 / 图标方按钮 |
+| `Toc` / `TocItem` / `Sponsors` | 右栏目录 / 单条目 / 赞助商块 |
 
-两点要知道：
+四点要知道：
 
-- **被包装的组件必须把 `ref` / `onLayout` 落到自己的根视图**（nsh 不像 React 自动转发）。
-  画廊里已接线：`PagePanel` / `Sidebar` / `Toc` / `Card` / `UIButton` / `IconButton`
-  的 props 都 extend 了 `GrabProps`。
-- **grab 只在 dev 里存在**：`__nsh_hot` 只由开发宿主注入。`nsh test` 的 headless 引擎
-  不注入它，所以 `Grab.test.tsx` 会直接跳过——这是能力门在起作用，不是测试缺失。
-  真要跑那条用例：`nsh test . --filter "Grab" --target macos`。
+- **悬停高亮取最深层**：触点上覆盖的注册矩形里面积最小的那个（≈ 最内层组件），
+  与 react-grab 取最近组件的语义一致。
+- **被包装的组件必须把 `ref` / `onLayout` 落到自己的根视图**（nsh 不像 React
+  自动转发），所以每个组件的 props 都带 `GrabProps` 穿透。
+- **⌘C 不打扰编辑**：keymap 默认 `when`——文本输入框聚焦时不触发（复制是
+  输入框自己的键）；模态（⌘K 面板那种 `Dialog`）是独立 surface，抓不到。
+- **grab 只在 dev 里存在**：`__nsh_hot` 只由开发宿主注入。`nsh test` 的 headless
+  引擎不注入它，所以 `Grab.test.tsx` 会直接跳过——这是能力门在起作用，不是测试
+  缺失。真要跑那条用例：`nsh test . --filter "Grab" --target macos`。
 
 ## 结构
 

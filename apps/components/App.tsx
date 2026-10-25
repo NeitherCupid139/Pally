@@ -172,92 +172,93 @@ function App() {
 	useIntroEffect();
 
 	return (
-		<View style={{ flex: 1, backgroundColor: color.background }}>
-			{/* 开发辅助：⌘G 选取元素 → ⌘C 复制「组件名 + 源码位置 + 组件栈」。
-			  挂在根部（不在任何 `<If>` 分支里），否则首屏/折叠态下抓取层不挂载。
-			  生产 bundle 里它渲染 null（门在 `__nsh_hot`，见 shared/grab/grab.tsx）。 */}
-			<GrabOverlay />
-			<View style={{ flex: 1, flexDirection: "row", minHeight: 0 }}>
-				<If
-					when={!isCollapsed()}
-					else={
-						<View
-							style={{
-								width: COLLAPSED_WIDTH,
-								paddingTop: space.x3,
-								alignItems: "center",
-							}}
-						>
-							<Button
-								onPress={() => collapsed.set(false)}
-								accessibilityLabel="Expand Sidebar"
+		<GrabOverlay>
+			<View style={{ flex: 1, backgroundColor: color.background }}>
+				{/* 开发辅助（react-grab 式）：悬停即高亮可抓块、⌘C 复制「组件名 +
+				  源码位置 + 组件栈」。GrabOverlay 必须包住整棵树（hover 监听靠
+				  「视图或其子视图」语义）；生产 bundle 里它原样交回子树。 */}
+				<View style={{ flex: 1, flexDirection: "row", minHeight: 0 }}>
+					<If
+						when={!isCollapsed()}
+						else={
+							<View
 								style={{
-									width: 32,
-									height: 32,
+									width: COLLAPSED_WIDTH,
+									paddingTop: space.x3,
 									alignItems: "center",
-									justifyContent: "center",
-									borderRadius: radius.md,
 								}}
-								hoverStyle={{ backgroundColor: color.accent }}
 							>
-								<Icon name="panel-left" size={18} color={color.iconMuted} />
-							</Button>
-						</View>
-					}
-				>
-					<GrabbableSidebar
-						current={current}
-						framework={framework}
-						onFramework={framework.set}
-						open={(id) => expanded()[id] === true}
-						toggle={(id) =>
-							expanded.update((map) => ({ ...map, [id]: map[id] !== true }))
+								<Button
+									onPress={() => collapsed.set(false)}
+									accessibilityLabel="Expand Sidebar"
+									style={{
+										width: 32,
+										height: 32,
+										alignItems: "center",
+										justifyContent: "center",
+										borderRadius: radius.md,
+									}}
+									hoverStyle={{ backgroundColor: color.accent }}
+								>
+									<Icon name="panel-left" size={18} color={color.iconMuted} />
+								</Button>
+							</View>
 						}
-						onSelect={navigate}
-						onCollapse={() => collapsed.set(true)}
-						onSearch={openSearch}
-					/>
-				</If>
-
-				<GrabbablePagePanel
-					page={page}
-					group={() => groupOf(current())}
-					tabs={tab}
-					setTab={tab.set}
-					copied={copied}
-					onCopy={copyPage}
-					feedback={feedback}
-					onFeedback={(value) => feedback.set(feedback() === value ? null : value)}
-					onNavigate={navigate}
-					onOpenSearch={openSearch}
-					showToc={wide}
-					contentInset={contentInset}
-					scrollRef={scrollNode}
-					onScrollY={(y) => scrollY.set(y)}
-					onAnchors={setAnchors}
-					toc={
-						<GrabbableToc
-							sections={() => page().sections}
-							active={activeSection}
-							onJump={jump}
+					>
+						<GrabbableSidebar
+							current={current}
+							framework={framework}
+							onFramework={framework.set}
+							open={(id) => expanded()[id] === true}
+							toggle={(id) =>
+								expanded.update((map) => ({ ...map, [id]: map[id] !== true }))
+							}
+							onSelect={navigate}
+							onCollapse={() => collapsed.set(true)}
+							onSearch={openSearch}
 						/>
-					}
+					</If>
+
+					<GrabbablePagePanel
+						page={page}
+						group={() => groupOf(current())}
+						tabs={tab}
+						setTab={tab.set}
+						copied={copied}
+						onCopy={copyPage}
+						feedback={feedback}
+						onFeedback={(value) => feedback.set(feedback() === value ? null : value)}
+						onNavigate={navigate}
+						onOpenSearch={openSearch}
+						showToc={wide}
+						contentInset={contentInset}
+						scrollRef={scrollNode}
+						onScrollY={(y) => scrollY.set(y)}
+						onAnchors={setAnchors}
+						toc={
+							<GrabbableToc
+								sections={() => page().sections}
+								active={activeSection}
+								onJump={jump}
+							/>
+						}
+					/>
+				</View>
+
+				<CommandPalette
+					open={paletteOpen}
+					query={query}
+					setQuery={(value) => {
+						query.set(value);
+						highlight.set(0);
+					}}
+					highlight={highlight}
+					setHighlight={highlight.set}
+					onClose={() => paletteOpen.set(false)}
+					onSelect={select}
 				/>
 			</View>
-
-			<CommandPalette
-				open={paletteOpen}
-				query={query}
-				setQuery={(value) => {
-					query.set(value);
-					highlight.set(0);
-				}}
-				highlight={highlight}
-				setHighlight={highlight.set}
-				onClose={() => paletteOpen.set(false)}
-				onSelect={select}
-			/>
-		</View>
+		</GrabOverlay>
 	);
 }
 

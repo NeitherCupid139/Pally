@@ -17,10 +17,10 @@ import { Button, Tab, Tabs } from "nsh/base";
 import { Clipboard } from "nsh/clipboard";
 import { color, layout, radius, shadow, space, text } from "./tokens";
 import { Icon } from "./Icon";
-import { Card, Divider, IconButton, Row, UIButton } from "./ui";
+import { Row } from "./ui";
 import { type DocPage } from "./pages";
-import { type GrabProps } from "../../../shared/grab/grab";
-import { GrabbableCard, GrabbableUIButton } from "./grab";
+import { type GrabProps, grabbable } from "../../../shared/grab/grab";
+import { GrabbableCard, GrabbableIconButton, GrabbableUIButton } from "./ui";
 
 /** `GrabProps`：让 grab 的 `ref` / `onLayout` 能落到面板根视图（见 src/grab.tsx）。 */
 export interface PageProps extends GrabProps {
@@ -50,9 +50,14 @@ export interface PageProps extends GrabProps {
 	onAnchors?: (anchors: Record<string, number>) => void;
 }
 
-function Breadcrumb(props: { group: () => string; page: () => DocPage }) {
+/** 面包屑（组名 / 页名）。`GrabProps` 由 grab 接管。 */
+function Breadcrumb(props: GrabProps & { group: () => string; page: () => DocPage }) {
 	return (
-		<Row gap={space.x1_5} style={{ minWidth: 0 }}>
+		<View
+			ref={props.ref}
+			onLayout={props.onLayout}
+			style={{ flexDirection: "row", alignItems: "center", gap: space.x1_5, minWidth: 0 }}
+		>
 			<View
 				style={{
 					width: 16,
@@ -71,16 +76,58 @@ function Breadcrumb(props: { group: () => string; page: () => DocPage }) {
 			>
 				{props.page().title}
 			</Text>
-		</Row>
+		</View>
 	);
 }
 
-/** 代码块：标签行（px-8，选中项主色下划线）+ 代码 + 右下角复制。 */
+/** 顶栏右侧的操作组（Ask AI + GitHub + ⋯ 的胶囊壳）。 */
+function HeaderActions(props: GrabProps & { onOpenSearch: () => void }) {
+	return (
+		<View
+			ref={props.ref}
+			onLayout={props.onLayout}
+			style={{
+				flexDirection: "row",
+				alignItems: "center",
+				gap: space.x0_5,
+				padding: space.x0_5,
+				borderRadius: radius.lg,
+				backgroundColor: color.background,
+			}}
+		>
+			<Button
+				onPress={props.onOpenSearch}
+				accessibilityLabel="Ask AI"
+				style={{
+					height: 30,
+					flexDirection: "row",
+					alignItems: "center",
+					gap: space.x1_5,
+					paddingHorizontal: space.x2,
+					borderRadius: radius.md,
+				}}
+				hoverStyle={{ backgroundColor: color.accent }}
+			>
+				<Icon name="message-circle" size={16} color={color.iconMuted} />
+				<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: color.mutedForeground }}>
+					Ask AI
+				</Text>
+			</Button>
+			<GrabbableIconButton name="github" iconSize={18} label="github" />
+			<GrabbableIconButton name="ellipsis" iconSize={18} label="Options" onPress={props.onOpenSearch} />
+		</View>
+	);
+}
+
+/** 代码块：标签行（px-8，选中项主色下划线）+ 代码 + 右下角复制。
+ *  根视图接 `ref` / `onLayout`（PageProps 里已带 GrabProps，包装在下方）。 */
 function CodeTabs(props: PageProps) {
 	const code = () => props.page().code;
 	return (
 		<If when={!!code()}>
 			<View
+				ref={props.ref}
+				onLayout={props.onLayout}
 				style={{
 					borderWidth: 1,
 					borderColor: color.border,
@@ -178,7 +225,7 @@ function CodeTabs(props: PageProps) {
 						</View>
 					</Scroll>
 					<View style={{ position: "absolute", top: space.x2, right: space.x2 }}>
-						<IconButton
+						<GrabbableIconButton
 							name="clipboard"
 							size={28}
 							iconSize={16}
@@ -198,10 +245,15 @@ function CodeTabs(props: PageProps) {
 	);
 }
 
-function Lead(props: { page: () => DocPage; onNavigate: (id: string) => void }) {
+/** 导语段（可带内联链接）。空 lead 时 If 不渲染、ref 不挂——该项自然抓不到。 */
+function Lead(props: GrabProps & { page: () => DocPage; onNavigate: (id: string) => void }) {
 	return (
 		<If when={(props.page().lead?.length ?? 0) > 0}>
-			<Text style={{ fontSize: text.prose.size, lineHeight: text.prose.line, color: color.prose }}>
+			<Text
+				ref={props.ref}
+				onLayout={props.onLayout}
+				style={{ fontSize: text.prose.size, lineHeight: text.prose.line, color: color.prose }}
+			>
 				{(props.page().lead ?? []).map((part) => (
 					<If when={part.kind === "link"} else={<Text>{part.text}</Text>}>
 						<Text
@@ -222,7 +274,7 @@ function Lead(props: { page: () => DocPage; onNavigate: (id: string) => void }) 
 	);
 }
 
-function Cards(props: { page: () => DocPage; onNavigate: (id: string) => void; wide: () => boolean }) {
+function Cards(props: GrabProps & { page: () => DocPage; onNavigate: (id: string) => void; wide: () => boolean }) {
 	const rows = () => {
 		const cards = props.page().cards ?? [];
 		const out: { title: string; description: string; target: string }[][] = [];
@@ -234,7 +286,11 @@ function Cards(props: { page: () => DocPage; onNavigate: (id: string) => void; w
 		return out;
 	};
 	return (
-		<View style={{ gap: space.x3 }}>
+		<View
+			ref={props.ref}
+			onLayout={props.onLayout}
+			style={{ gap: space.x3 }}
+		>
 			{rows().map((row) => (
 				<View style={{ flexDirection: "row", gap: space.x3 }}>
 					{row.map((card) => (
@@ -258,12 +314,14 @@ function Cards(props: { page: () => DocPage; onNavigate: (id: string) => void; w
 }
 
 /** 「How is this guide?」—— 上下边框 + 两个胶囊按钮。 */
-function Feedback(props: {
+function Feedback(props: GrabProps & {
 	value: () => "good" | "bad" | null;
 	onPick: (value: "good" | "bad") => void;
 }) {
 	return (
 		<View
+			ref={props.ref}
+			onLayout={props.onLayout}
 			style={{
 				borderTopWidth: 1,
 				borderBottomWidth: 1,
@@ -330,14 +388,18 @@ function Feedback(props: {
  * 的偏移再报给外层（TOC 的高亮与跳转都用它）。
  * 累加表放在组件内部（不是模块级），换页与多实例互不污染。
  */
-function Sections(props: {
+function Sections(props: GrabProps & {
 	page: () => DocPage;
 	onAnchors?: (anchors: Record<string, number>) => void;
 }) {
 	const tops: Record<string, number> = {};
 
 	return (
-		<View style={{ gap: space.x6, paddingTop: space.x4 }}>
+		<View
+			ref={props.ref}
+			onLayout={props.onLayout}
+			style={{ gap: space.x6, paddingTop: space.x4 }}
+		>
 			{props.page().sections.map((section, index) => (
 				<View
 					style={{ gap: space.x3 }}
@@ -399,7 +461,7 @@ function Sections(props: {
 }
 
 /** 上一页 / 下一页：`rounded-2xl` 两列。 */
-function PageNav(props: {
+function PageNav(props: GrabProps & {
 	page: () => DocPage;
 	onNavigate: (id: string) => void;
 }) {
@@ -439,7 +501,11 @@ function PageNav(props: {
 	const next = () => props.page().next;
 
 	return (
-		<View style={{ flexDirection: "row", gap: space.x3, marginTop: space.x8 }}>
+		<View
+			ref={props.ref}
+			onLayout={props.onLayout}
+			style={{ flexDirection: "row", gap: space.x3, marginTop: space.x8 }}
+		>
 			<If when={!!prev()}>
 				{box("Previous Page", prev()?.label ?? "", "arrow-left", prev()?.target ?? "", false)}
 			</If>
@@ -452,6 +518,17 @@ function PageNav(props: {
 		</View>
 	);
 }
+
+// 就地包装（内部组件不导出，包装写在旁边）：悬停即高亮、⌘C 复制，
+// 见 `shared/grab/grab.tsx`。名字与组件定义一致，按名可 grep。
+const GrabbableBreadcrumb = grabbable("Breadcrumb", Breadcrumb, "apps/components/src/PagePanel.tsx");
+const GrabbableHeaderActions = grabbable("HeaderActions", HeaderActions, "apps/components/src/PagePanel.tsx");
+const GrabbableCodeTabs = grabbable("CodeTabs", CodeTabs, "apps/components/src/PagePanel.tsx");
+const GrabbableLead = grabbable("Lead", Lead, "apps/components/src/PagePanel.tsx");
+const GrabbableCards = grabbable("Cards", Cards, "apps/components/src/PagePanel.tsx");
+const GrabbableFeedback = grabbable("Feedback", Feedback, "apps/components/src/PagePanel.tsx");
+const GrabbableSections = grabbable("Sections", Sections, "apps/components/src/PagePanel.tsx");
+const GrabbablePageNav = grabbable("PageNav", PageNav, "apps/components/src/PagePanel.tsx");
 
 export function PagePanel(props: PageProps) {
 	return (
@@ -492,39 +569,9 @@ export function PagePanel(props: PageProps) {
 						"linear-gradient(to bottom, #f5f5f5 50%, rgba(245,245,245,0))",
 				}}
 			>
-				<Breadcrumb group={props.group} page={props.page} />
+				<GrabbableBreadcrumb group={props.group} page={props.page} />
 				<View style={{ flex: 1 }} />
-				<View
-					style={{
-						flexDirection: "row",
-						alignItems: "center",
-						gap: space.x0_5,
-						padding: space.x0_5,
-						borderRadius: radius.lg,
-						backgroundColor: color.background,
-					}}
-				>
-					<Button
-						onPress={props.onOpenSearch}
-						accessibilityLabel="Ask AI"
-						style={{
-							height: 30,
-							flexDirection: "row",
-							alignItems: "center",
-							gap: space.x1_5,
-							paddingHorizontal: space.x2,
-							borderRadius: radius.md,
-						}}
-						hoverStyle={{ backgroundColor: color.accent }}
-					>
-						<Icon name="message-circle" size={16} color={color.iconMuted} />
-						<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: color.mutedForeground }}>
-							Ask AI
-						</Text>
-					</Button>
-					<IconButton name="github" iconSize={18} label="github" />
-					<IconButton name="ellipsis" iconSize={18} label="Options" onPress={props.onOpenSearch} />
-				</View>
+				<GrabbableHeaderActions onOpenSearch={props.onOpenSearch} />
 			</View>
 
 			{/* 滚动内容：顶部让开 56；正文与目录同属这一层（截图即如此） */}
@@ -584,22 +631,22 @@ export function PagePanel(props: PageProps) {
 						/>
 					</View>
 
-					<Lead page={props.page} onNavigate={props.onNavigate} />
-					<CodeTabs {...props} />
-					<Cards page={props.page} onNavigate={props.onNavigate} wide={() => layout.pageWidth > 0} />
+					<GrabbableLead page={props.page} onNavigate={props.onNavigate} />
+					<GrabbableCodeTabs {...props} />
+					<GrabbableCards page={props.page} onNavigate={props.onNavigate} wide={() => layout.pageWidth > 0} />
 
 					{/* 章节：`onLayout` 报「内容坐标系里的 y」，TOC 据此高亮与跳转 */}
-					<Sections page={props.page} onAnchors={props.onAnchors} />
+					<GrabbableSections page={props.page} onAnchors={props.onAnchors} />
 
 					<View style={{ marginTop: space.x4 }}>
-						<Feedback value={props.feedback} onPick={props.onFeedback} />
+						<GrabbableFeedback value={props.feedback} onPick={props.onFeedback} />
 					</View>
 
 					<Text style={{ fontSize: text.sm.size, color: color.mutedForeground }}>
 						{`Last updated on ${props.page().updated ?? "2026/10/22"}`}
 					</Text>
 
-					<PageNav page={props.page} onNavigate={props.onNavigate} />
+					<GrabbablePageNav page={props.page} onNavigate={props.onNavigate} />
 				</View>
 				<If when={(props.showToc ?? (() => false))()}>
 					<View style={{ marginLeft: "auto" }}>{props.toc}</View>
