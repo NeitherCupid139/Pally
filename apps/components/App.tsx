@@ -1,14 +1,14 @@
 // Pally 组件画廊 —— 版式与交互 1:1 对照 Fumadocs 文档站的「Manual Installation」页。
 //
 // 三栏：
-//   左 268  侧栏（分组 / 折叠 / 当前页高亮 / ⌘K）
+//   左 268  侧栏（分类切换 / 当前页高亮 / ⌘K）
 //   中  自适应  文档面板（面包屑顶栏 + 页面 + TOC 的容器）
 //   右 304  正文右侧的 `On this page` + 赞助商
 //
 // 交互（全部为真行为，不是空壳）：
-//   分组与子项折叠、切页、⌘K 搜索（↑↓ 选择 / ↵ 打开 / esc 关闭）、
-//   标签页切换、复制到系统剪贴板、反馈按钮、上一页 / 下一页、TOC 高亮、
-//   侧栏折叠。
+//   分类切换（侧栏整棵换 + 跳到该分类首个组件）、切页、⌘K 搜索
+//   （↑↓ 选择 / ↵ 打开 / esc 关闭）、标签页切换、复制到系统剪贴板、
+//   反馈按钮、上一页 / 下一页、TOC 高亮、侧栏折叠。
 //
 // 颜色/间距/字号一律来自 `tokens.ts`（与截图同值），不在这里写死数值。
 
@@ -19,7 +19,7 @@ import { windowSize } from "nsh/device";
 import { keymap } from "nsh/keymap";
 import { color, layout, radius, space, text } from "./src/tokens";
 import { Icon } from "./src/Icon";
-import { flatten, NAV, OPEN_BY_DEFAULT, CURRENT_PAGE } from "./src/nav";
+import { CATEGORY_NAV, CURRENT_PAGE, flatten } from "./src/nav";
 import { pageFor } from "./src/pages";
 import { Sidebar } from "./src/Sidebar";
 import { PagePanel } from "./src/PagePanel";
@@ -28,27 +28,22 @@ import { CommandPalette } from "./src/overlays";
 
 const COLLAPSED_WIDTH = 56;
 
-/** 组名 → 当前页（面包屑第一段）。 */
-function groupOf(id: string): string {
-	for (const group of NAV) {
+/** 组名 → 当前页（面包屑第一段）：在当前分类的树里找。 */
+function groupOf(id: string, category: number): string {
+	for (const group of CATEGORY_NAV[category] ?? []) {
 		for (const item of group.items) {
 			if (item.id === id) return group.title;
 			if (item.children?.some((child) => child.id === id)) return group.title;
 		}
 	}
-	return "Introduction";
+	return CATEGORY_NAV[category]?.[0]?.title ?? "";
 }
-
-/** 侧栏里所有可折叠的分组 id。 */
-const FOLDERS = NAV.flatMap((group) =>
-	group.items.filter((item) => (item.children?.length ?? 0) > 0).map((item) => item.id),
-);
 
 function App() {
 	// ---- 状态 ----
 	const current = signal<string>(CURRENT_PAGE);
-	const expanded = signal<Record<string, boolean>>({ ...OPEN_BY_DEFAULT });
-	const framework = signal(0);
+	const expanded = signal<Record<string, boolean>>({});
+	const category = signal(0);
 	const collapsed = signal(false);
 	const tab = signal(0);
 	const copied = signal(false);
@@ -60,8 +55,8 @@ function App() {
 
 	const page = computed(() => {
 		const id = current();
-		const entry = flatten().find((item) => item.key === id);
-		return pageFor(id, entry?.label ?? id);
+		const entry = flatten(category()).find((item) => item.key === id);
+		return pageFor(id, entry?.label ?? id, category());
 	});
 
 	const isCollapsed = computed(() => collapsed());
@@ -132,7 +127,7 @@ function App() {
 	});
 	keymap.bind("enter", () => {
 		if (!paletteOpen()) return;
-		const results = flatten().filter((entry) =>
+		const results = flatten(category()).filter((entry) =>
 			entry.label.toLowerCase().includes(query().trim().toLowerCase()),
 		);
 		const picked = results[Math.min(highlight(), Math.max(0, results.length - 1))];
@@ -200,8 +195,13 @@ function App() {
 				>
 					<Sidebar
 						current={current}
-						framework={framework}
-						onFramework={framework.set}
+						category={category}
+						onCategory={(index) => {
+							category.set(index);
+							// 换档后跳到该分类的首个组件，面包屑与页面跟着切。
+							const first = flatten(index)[0];
+							if (first) navigate(first.key);
+						}}
 						open={(id) => expanded()[id] === true}
 						toggle={(id) =>
 							expanded.update((map) => ({ ...map, [id]: map[id] !== true }))
@@ -214,7 +214,7 @@ function App() {
 
 				<PagePanel
 					page={page}
-					group={() => groupOf(current())}
+					group={() => groupOf(current(), category())}
 					tabs={tab}
 					setTab={tab.set}
 					copied={copied}
@@ -222,7 +222,6 @@ function App() {
 					feedback={feedback}
 					onFeedback={(value) => feedback.set(feedback() === value ? null : value)}
 					onNavigate={navigate}
-					onOpenSearch={openSearch}
 					showToc={wide}
 					contentInset={contentInset}
 					scrollRef={scrollNode}
@@ -249,6 +248,7 @@ function App() {
 				setHighlight={highlight.set}
 				onClose={() => paletteOpen.set(false)}
 				onSelect={select}
+				entries={() => flatten(category())}
 			/>
 		</View>
 	);

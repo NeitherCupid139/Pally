@@ -1,4 +1,4 @@
-// 两个浮层：⌘K 搜索面板 与 侧栏的 Framework 选择器。
+// 两个浮层：⌘K 搜索面板 与 侧栏的组件分类选择器（Primitive / Base / Native）。
 //
 // 行为全交给 `nsh/base`（`Dialog` 的模态层、`Popover` 的锚定与外部关闭），
 // 外观按截图给：白底、12pt 圆角、1px 边框、大阴影。
@@ -8,7 +8,7 @@ import { Button, Dialog, MenuItem, Popover } from "nsh/base";
 import { color, layout, radius, shadow, space, text } from "./tokens";
 import { Icon } from "./Icon";
 import { Kbd } from "./ui";
-import { flatten } from "./nav";
+import { type FlatEntry } from "./nav";
 
 // ---------------------------------------------------------------------------
 // ⌘K 搜索
@@ -22,10 +22,12 @@ export interface PaletteProps {
 	setHighlight: (value: number) => void;
 	onClose: () => void;
 	onSelect: (id: string) => void;
+	/** 参与搜索的条目（App 给当前分类的清单）。 */
+	entries: () => FlatEntry[];
 }
 
-function resultsOf(query: string) {
-	const all = flatten();
+function resultsOf(query: string, entries: FlatEntry[]) {
+	const all = entries;
 	const q = query.trim().toLowerCase();
 	if (!q) return all.slice(0, 8);
 	return all.filter((entry) => entry.label.toLowerCase().includes(q)).slice(0, 8);
@@ -82,14 +84,14 @@ export function CommandPalette(props: PaletteProps) {
 
 			<Scroll style={{ maxHeight: 420 }} contentStyle={{ padding: space.x2 }}>
 				<View style={{ gap: space.x0_5 }}>
-					<If when={resultsOf(props.query()).length === 0}>
+					<If when={resultsOf(props.query(), props.entries()).length === 0}>
 						<View style={{ padding: space.x6, alignItems: "center" }}>
 							<Text style={{ fontSize: text.sm.size, color: color.mutedForeground }}>
 								{`没有匹配「${props.query()}」的条目`}
 							</Text>
 						</View>
 					</If>
-					{resultsOf(props.query()).map((entry, index) => (
+					{resultsOf(props.query(), props.entries()).map((entry, index) => (
 						<Button
 							onPress={() => props.onSelect(entry.key)}
 							accessibilityLabel={entry.label}
@@ -151,25 +153,25 @@ export function CommandPalette(props: PaletteProps) {
 }
 
 // ---------------------------------------------------------------------------
-// Framework 选择器
+// 组件分类选择器
 // ---------------------------------------------------------------------------
 
-export interface FrameworkOption {
+// 三档对应仓库的三层模型（shared/components/README.md）：层 1 原语、层 2 基础
+// 组件，再往下是宿主注册的平台原生控件。画廊的导航树还是文档站快照，分类目前
+// 只是被选中（触发按钮显示当前档），等画廊换成真实组件清单时再接过滤。
+export interface CategoryOption {
 	name: string;
 	description: string;
 	icon: string;
-	color?: string;
 }
 
-export const FRAMEWORKS: FrameworkOption[] = [
-	{ name: "Framework", description: "The docs framework", icon: "building" },
-	{ name: "Fumadocs UI", description: "The default theme", icon: "panels-top-left" },
-	{ name: "Fumadocs Core", description: "The headless library", icon: "cuboid" },
-	{ name: "Fumadocs MDX", description: "The official content source", icon: "boxes" },
-	{ name: "Fumadocs CLI", description: "CLI tools for docs & automation", icon: "square-terminal" },
+export const CATEGORIES: CategoryOption[] = [
+	{ name: "Primitive", description: "原语：布局与绘制", icon: "cuboid" },
+	{ name: "Base", description: "基础组件：交互与无障碍", icon: "layers" },
+	{ name: "Native", description: "平台宿主的原生组件", icon: "monitor" },
 ];
 
-export function FrameworkPicker(props: {
+export function CategoryPicker(props: {
 	selected: () => number;
 	onSelect: (index: number) => void;
 	trigger: import("nsh").JSX.Element;
@@ -191,7 +193,7 @@ export function FrameworkPicker(props: {
 			}}
 		>
 			<View style={{ gap: space.x0_5 }}>
-				{FRAMEWORKS.map((option, index) => (
+				{CATEGORIES.map((option, index) => (
 					<MenuItem
 						onSelect={() => props.onSelect(index)}
 						style={{

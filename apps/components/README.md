@@ -8,6 +8,10 @@
 
 > 不是「像 Fumadocs」，而是**同一组数值**：颜色/间距/圆角/字号全部来自
 > [`src/tokens.ts`](src/tokens.ts)，与截图里的 CSS 变量一一对应。
+>
+> **侧栏与页面内容已是 Pally 自己的组件清单**（2026-10-25）：按
+> Primitive（层 1 原语）/ Base（`nsh/base`）/ Native（宿主注册）三档切换，
+> 版式仍对照 Fumadocs 快照。
 
 ## 命令
 
@@ -22,8 +26,8 @@ nsh check apps/components   # 类型检查
 
 | 区域 | 宽度 | 内容 |
 | --- | --- | --- |
-| 侧栏 `src/Sidebar.tsx` | 268（可折叠成 56） | 品牌、Framework 选择器、⌘K 搜索、四组导航 |
-| 面板 `src/PagePanel.tsx` | 自适应，正文上限 760 | 面包屑顶栏、h1、操作行、正文、代码 tab、链接卡片、反馈、上下页 |
+| 侧栏 `src/Sidebar.tsx` | 268（可折叠成 56） | 品牌、组件分类选择器（Primitive / Base / Native）、⌘K 搜索、当前分类的组件清单 |
+| 面板 `src/PagePanel.tsx` | 自适应，正文上限 760 | 面包屑顶栏、h1、操作行、导语、代码块、反馈、上下页 |
 | 目录 `src/Toc.tsx` | 240（`--fd-toc-width` 304 含 64 的内缩） | `On this page` + 章节列表、Sponsors |
 
 正文左右内边距按截图那条公式算：
@@ -47,11 +51,11 @@ nsh check apps/components   # 类型检查
 
 | 交互 | 在哪 | 行为 |
 | --- | --- | --- |
-| 分组 / 子项折叠 | `Sidebar.tsx` | `chevron` 旋转 90°，「Manual Installation」「AsyncAPI」默认展开（同截图） |
-| 切页 | `App.tsx` | 侧栏、链接卡片、上一页/下一页、⌘K 都走同一个 `navigate` |
-| ⌘K 搜索 | `overlays.tsx` | `Dialog` 模态层，输入过滤，↑↓ 选择、↵ 打开、esc 关闭 |
-| Framework 选择器 | `overlays.tsx` | `Popover` 锚定在触发按钮下方，选中项打勾 |
-| 包管理器 tab | `PagePanel.tsx` | `Tabs`，选中项主色下划线 + 对应命令 |
+| 分类切换 | `Sidebar.tsx` + `App.tsx` | 选择器换档 → 侧栏整棵换成该分类清单、页面跳到该分类首个组件，面包屑跟着换组名 |
+| 切页 | `App.tsx` | 侧栏、上一页/下一页、⌘K 都走同一个 `navigate` |
+| ⌘K 搜索 | `overlays.tsx` | `Dialog` 模态层，输入过滤（当前分类的条目），↑↓ 选择、↵ 打开、esc 关闭 |
+| 组件分类选择器 | `overlays.tsx` | `Popover` 锚定在触发按钮下方，Primitive / Base / Native 三档（对应三层模型），选中项打勾 |
+| 代码 tab | `PagePanel.tsx` | `Tabs`，选中项主色下划线（组件页当前单 tab「用法」） |
 | 复制 | `PagePanel.tsx` | `Clipboard.writeText`，1.6s 后标签回到 `Copy Markdown` |
 | 反馈 | `PagePanel.tsx` | Good/Bad 互斥选中，再点一次取消 |
 | 目录高亮 / 跳转 | `Sections` + `Toc` | 章节 `onLayout` 累加出内容坐标，滚动位置决定高亮，点条目 `scrollTo` |
@@ -59,7 +63,6 @@ nsh check apps/components   # 类型检查
 
 > 曾接入自研 grab 工具（react-grab 的 nsh 版，v0.22.0–v0.28.0），2026-10-25
 > 按人工指示整体移除（组件上实验效果不佳）；历史见 git 与 `docs/ROADMAP.md`。
-
 
 ## 结构
 
@@ -69,12 +72,12 @@ src/tokens.ts             # 设计令牌（= Fumadocs 的 light 档变量）
 src/lucide.ts             # 50 个图标的几何 + SF Symbol 名
 src/Icon.tsx              # 图标（平台分流）+ 品牌标
 src/ui.tsx                # 按钮 / 卡片 / kbd / 分隔线 / 徽章
-src/nav.ts                # 导航树（侧栏 1:1）
-src/pages.ts              # 页面内容（默认 Manual Installation）
+src/nav.ts                # 三档分类的组件清单（Primitive / Base / Native）
+src/pages.ts              # 组件文档页（按 id 生成：描述 / 来源导语 / 用法示例）
 src/Sidebar.tsx           # 左栏
 src/PagePanel.tsx         # 中间面板（含章节与上下页）
 src/Toc.tsx               # 右栏目录 + 赞助商
-src/overlays.tsx          # ⌘K 面板、Framework 选择器
+src/overlays.tsx          # ⌘K 面板、组件分类选择器
 App.test.tsx              # 无头测试
 nsh.json                  # app 元数据（id dev.pally.components，锁浅色外观；clipboard 供复制按钮）
 ```
@@ -96,4 +99,6 @@ nsh.json                  # app 元数据（id dev.pally.components，锁浅色�
 ## 边界
 
 - 只做展示与交互，不连 `pally` CLI、零业务逻辑；
-- 页面文案是文档站的内容（不是 Pally 的真实状态），仅用于把版式与组件跑在真实语境里。
+- 组件页内容按仓库真实组件生成（清单来自 `docs/TECH_STACK.md`、`nsh/base` 导入与
+  `shared/components/README.md` 的契约；仓库未用到的只给 import + 指向 nsh.dev，不编 API），
+  是静态文档，不是运行时状态。

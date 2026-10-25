@@ -1,7 +1,7 @@
 // 中间那一列：面包屑顶栏 + 文档面板（rounded-2xl + border + shadow-sm）。
 //
 // 截图里的主面板：
-//   顶栏（绝对定位，高 56，左侧面包屑、右侧 Ask AI / GitHub / ⋯）
+//   顶栏（绝对定位，高 56，左侧面包屑）
 //   滚动区：页面宽 760，居中
 //     h1 1.75em/600
 //     副标题 18pt 灰
@@ -32,7 +32,6 @@ export interface PageProps {
 	feedback: () => "good" | "bad" | null;
 	onFeedback: (value: "good" | "bad") => void;
 	onNavigate: (id: string) => void;
-	onOpenSearch: () => void;
 	/** 右侧目录：与正文同一个滚动区、同一个水平内边距计算（截图里 TOC 在面板内部）。 */
 	toc?: import("nsh").JSX.Element;
 	/** 是否显示目录（容器查询 `@max-5xl`）。 */
@@ -71,43 +70,6 @@ function Breadcrumb(props: { group: () => string; page: () => DocPage }) {
 			>
 				{props.page().title}
 			</Text>
-		</View>
-	);
-}
-
-/** 顶栏右侧的操作组（Ask AI + GitHub + ⋯ 的胶囊壳）。 */
-function HeaderActions(props: { onOpenSearch: () => void }) {
-	return (
-		<View
-			style={{
-				flexDirection: "row",
-				alignItems: "center",
-				gap: space.x0_5,
-				padding: space.x0_5,
-				borderRadius: radius.lg,
-				backgroundColor: color.background,
-			}}
-		>
-			<Button
-				onPress={props.onOpenSearch}
-				accessibilityLabel="Ask AI"
-				style={{
-					height: 30,
-					flexDirection: "row",
-					alignItems: "center",
-					gap: space.x1_5,
-					paddingHorizontal: space.x2,
-					borderRadius: radius.md,
-				}}
-				hoverStyle={{ backgroundColor: color.accent }}
-			>
-				<Icon name="message-circle" size={16} color={color.iconMuted} />
-				<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: color.mutedForeground }}>
-					Ask AI
-				</Text>
-			</Button>
-			<IconButton name="github" iconSize={18} label="github" />
-			<IconButton name="ellipsis" iconSize={18} label="Options" onPress={props.onOpenSearch} />
 		</View>
 	);
 }
@@ -274,9 +236,7 @@ function Cards(props: { page: () => DocPage; onNavigate: (id: string) => void; w
 		return out;
 	};
 	return (
-		<View
-			style={{ gap: space.x3 }}
-		>
+		<View style={{ gap: space.x3 }}>
 			{rows().map((row) => (
 				<View style={{ flexDirection: "row", gap: space.x3 }}>
 					{row.map((card) => (
@@ -538,7 +498,6 @@ export function PagePanel(props: PageProps) {
 			>
 				<Breadcrumb group={props.group} page={props.page} />
 				<View style={{ flex: 1 }} />
-				<HeaderActions onOpenSearch={props.onOpenSearch} />
 			</View>
 
 			{/* 滚动内容：顶部让开 56；正文与目录同属这一层（截图即如此） */}

@@ -1,27 +1,26 @@
-// 左侧栏 —— 逐像素对照截图。
+// 左侧栏 —— 版式对照截图。
 //
 //   宽 268
 //   头部（高 56，上下各 8）：品牌 + 折叠按钮
 //   选择器 + 搜索（px-12，间距 8）
-//   滚动区：四个分组，条目 36 高、圆角 8、图标 16、字 14
-//     展开的子组左缩进 12 + 左侧 1px 竖线
+//   滚动区：当前分类的组件清单（一组标题 + mono 条目，条目 36 高、圆角 8）
 //     当前页：主色 10% 底 + 主色文字
 //
-// 行为：分组折叠、当前页切换、侧栏折叠、⌘K 打开搜索。
+// 行为：分类切换（清单整棵换）、当前页切换、侧栏折叠、⌘K 打开搜索。
 
 import { Scroll, Text, View, type JSX } from "nsh";
 import { Button } from "nsh/base";
 import { color, layout, radius, space, text } from "./tokens";
 import { BrandMark, Icon } from "./Icon";
 import { Kbd } from "./ui";
-import { FRAMEWORKS, FrameworkPicker } from "./overlays";
-import { NAV, type NavGroup, type NavItem } from "./nav";
+import { CATEGORIES, CategoryPicker } from "./overlays";
+import { CATEGORY_NAV, type NavGroup, type NavItem } from "./nav";
 
 export interface SidebarProps {
 	current: () => string;
-	/** 「Framework」选择器的当前项。 */
-	framework: () => number;
-	onFramework: (index: number) => void;
+	/** 「组件分类」选择器的当前档（0=Primitive / 1=Base / 2=Native）。 */
+	category: () => number;
+	onCategory: (index: number) => void;
 	open: (id: string) => boolean;
 	toggle: (id: string) => void;
 	onSelect: (id: string) => void;
@@ -163,9 +162,7 @@ function Group(props: {
 	onSelect: (id: string) => void;
 }) {
 	return (
-		<View
-			style={{ gap: 2 }}
-		>
+		<View style={{ gap: 2 }}>
 			<Text
 				style={{
 					marginTop: props.index === 0 ? 0 : space.x6,
@@ -240,11 +237,11 @@ function SidebarHeader(props: { onCollapse: () => void }) {
 	);
 }
 
-/** Framework 选择器的触发按钮（`FrameworkPicker` 的 trigger）。 */
-function FrameworkTrigger(props: { framework: () => number }) {
+/** 组件分类选择器的触发按钮（`CategoryPicker` 的 trigger）。 */
+function CategoryTrigger(props: { category: () => number }) {
 	return (
 		<Button
-			accessibilityLabel="Framework"
+			accessibilityLabel="组件分类"
 			style={{
 				width: "100%",
 				height: 40,
@@ -260,11 +257,11 @@ function FrameworkTrigger(props: { framework: () => number }) {
 			}}
 			hoverStyle={{ backgroundColor: color.accent }}
 		>
-			<Icon name="building" size={16} color={color.icon} />
+			<Icon name="component" size={16} color={color.icon} />
 			<Text
 				style={{ flex: 1, fontSize: text.sm.size, fontWeight: "500", color: color.foreground }}
 			>
-				{FRAMEWORKS[props.framework()].name}
+				{CATEGORIES[props.category()].name}
 			</Text>
 			<Icon name="chevrons-up-down" size={14} color={color.iconMuted} />
 		</Button>
@@ -318,16 +315,16 @@ export function Sidebar(props: SidebarProps) {
 
 				{/* 选择器 + 搜索 */}
 				<View style={{ paddingHorizontal: space.x3, gap: space.x2 }}>
-					<FrameworkPicker
-						selected={props.framework}
-						onSelect={props.onFramework}
-						trigger={<FrameworkTrigger framework={props.framework} />}
+					<CategoryPicker
+						selected={props.category}
+						onSelect={props.onCategory}
+						trigger={<CategoryTrigger category={props.category} />}
 					/>
 
 					<SearchTrigger onPress={props.onSearch} />
 				</View>
 
-				{/* 导航 */}
+				{/* 导航：当前分类的组件清单（选择器换档时整棵换） */}
 				<Scroll
 					style={{ flex: 1, marginTop: space.x2 }}
 					contentStyle={{
@@ -337,7 +334,7 @@ export function Sidebar(props: SidebarProps) {
 					}}
 				>
 					<View style={{ gap: space.x0_5 }}>
-						{NAV.map((group, index) => (
+						{(CATEGORY_NAV[props.category()] ?? []).map((group, index) => (
 							<Group
 								group={group}
 								index={index}
