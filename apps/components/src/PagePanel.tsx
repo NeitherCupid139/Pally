@@ -17,13 +17,10 @@ import { Button, Tab, Tabs } from "nsh/base";
 import { Clipboard } from "nsh/clipboard";
 import { color, layout, radius, shadow, space, text } from "./tokens";
 import { Icon } from "./Icon";
-import { Row } from "./ui";
 import { type DocPage } from "./pages";
-import { type GrabProps, grabbable } from "../../../shared/grab/grab";
-import { GrabbableCard, GrabbableIconButton, GrabbableUIButton } from "./ui";
+import { Card, IconButton, Row, UIButton } from "./ui";
 
-/** `GrabProps`：让 grab 的 `ref` / `onLayout` 能落到面板根视图（见 src/grab.tsx）。 */
-export interface PageProps extends GrabProps {
+export interface PageProps {
 	page: () => DocPage;
 	/** 面包屑的组名。 */
 	group: () => string;
@@ -50,12 +47,10 @@ export interface PageProps extends GrabProps {
 	onAnchors?: (anchors: Record<string, number>) => void;
 }
 
-/** 面包屑（组名 / 页名）。`GrabProps` 由 grab 接管。 */
-function Breadcrumb(props: GrabProps & { group: () => string; page: () => DocPage }) {
+/** 面包屑（组名 / 页名）。 */
+function Breadcrumb(props: { group: () => string; page: () => DocPage }) {
 	return (
 		<View
-			ref={props.ref}
-			onLayout={props.onLayout}
 			style={{ flexDirection: "row", alignItems: "center", gap: space.x1_5, minWidth: 0 }}
 		>
 			<View
@@ -81,11 +76,9 @@ function Breadcrumb(props: GrabProps & { group: () => string; page: () => DocPag
 }
 
 /** 顶栏右侧的操作组（Ask AI + GitHub + ⋯ 的胶囊壳）。 */
-function HeaderActions(props: GrabProps & { onOpenSearch: () => void }) {
+function HeaderActions(props: { onOpenSearch: () => void }) {
 	return (
 		<View
-			ref={props.ref}
-			onLayout={props.onLayout}
 			style={{
 				flexDirection: "row",
 				alignItems: "center",
@@ -113,21 +106,18 @@ function HeaderActions(props: GrabProps & { onOpenSearch: () => void }) {
 					Ask AI
 				</Text>
 			</Button>
-			<GrabbableIconButton name="github" iconSize={18} label="github" />
-			<GrabbableIconButton name="ellipsis" iconSize={18} label="Options" onPress={props.onOpenSearch} />
+			<IconButton name="github" iconSize={18} label="github" />
+			<IconButton name="ellipsis" iconSize={18} label="Options" onPress={props.onOpenSearch} />
 		</View>
 	);
 }
 
-/** 代码块：标签行（px-8，选中项主色下划线）+ 代码 + 右下角复制。
- *  根视图接 `ref` / `onLayout`（PageProps 里已带 GrabProps，包装在下方）。 */
+/** 代码块：标签行（px-8，选中项主色下划线）+ 代码 + 右下角复制。 */
 function CodeTabs(props: PageProps) {
 	const code = () => props.page().code;
 	return (
 		<If when={!!code()}>
 			<View
-				ref={props.ref}
-				onLayout={props.onLayout}
 				style={{
 					borderWidth: 1,
 					borderColor: color.border,
@@ -225,7 +215,7 @@ function CodeTabs(props: PageProps) {
 						</View>
 					</Scroll>
 					<View style={{ position: "absolute", top: space.x2, right: space.x2 }}>
-						<GrabbableIconButton
+						<IconButton
 							name="clipboard"
 							size={28}
 							iconSize={16}
@@ -245,13 +235,11 @@ function CodeTabs(props: PageProps) {
 	);
 }
 
-/** 导语段（可带内联链接）。空 lead 时 If 不渲染、ref 不挂——该项自然抓不到。 */
-function Lead(props: GrabProps & { page: () => DocPage; onNavigate: (id: string) => void }) {
+/** 导语段（可带内联链接）。空 lead 时 If 不渲染。 */
+function Lead(props: { page: () => DocPage; onNavigate: (id: string) => void }) {
 	return (
 		<If when={(props.page().lead?.length ?? 0) > 0}>
 			<Text
-				ref={props.ref}
-				onLayout={props.onLayout}
 				style={{ fontSize: text.prose.size, lineHeight: text.prose.line, color: color.prose }}
 			>
 				{(props.page().lead ?? []).map((part) => (
@@ -274,7 +262,7 @@ function Lead(props: GrabProps & { page: () => DocPage; onNavigate: (id: string)
 	);
 }
 
-function Cards(props: GrabProps & { page: () => DocPage; onNavigate: (id: string) => void; wide: () => boolean }) {
+function Cards(props: { page: () => DocPage; onNavigate: (id: string) => void; wide: () => boolean }) {
 	const rows = () => {
 		const cards = props.page().cards ?? [];
 		const out: { title: string; description: string; target: string }[][] = [];
@@ -287,14 +275,12 @@ function Cards(props: GrabProps & { page: () => DocPage; onNavigate: (id: string
 	};
 	return (
 		<View
-			ref={props.ref}
-			onLayout={props.onLayout}
 			style={{ gap: space.x3 }}
 		>
 			{rows().map((row) => (
 				<View style={{ flexDirection: "row", gap: space.x3 }}>
 					{row.map((card) => (
-						<GrabbableCard
+						<Card
 							onPress={() => props.onNavigate(card.target)}
 							style={{ flex: 1 }}
 							gap={space.x1}
@@ -305,7 +291,7 @@ function Cards(props: GrabProps & { page: () => DocPage; onNavigate: (id: string
 							<Text style={{ fontSize: text.sm.size, lineHeight: text.sm.line, color: color.mutedForeground }}>
 								{card.description}
 							</Text>
-						</GrabbableCard>
+						</Card>
 					))}
 				</View>
 			))}
@@ -314,14 +300,12 @@ function Cards(props: GrabProps & { page: () => DocPage; onNavigate: (id: string
 }
 
 /** 「How is this guide?」—— 上下边框 + 两个胶囊按钮。 */
-function Feedback(props: GrabProps & {
+function Feedback(props: {
 	value: () => "good" | "bad" | null;
 	onPick: (value: "good" | "bad") => void;
 }) {
 	return (
 		<View
-			ref={props.ref}
-			onLayout={props.onLayout}
 			style={{
 				borderTopWidth: 1,
 				borderBottomWidth: 1,
@@ -388,7 +372,7 @@ function Feedback(props: GrabProps & {
  * 的偏移再报给外层（TOC 的高亮与跳转都用它）。
  * 累加表放在组件内部（不是模块级），换页与多实例互不污染。
  */
-function Sections(props: GrabProps & {
+function Sections(props: {
 	page: () => DocPage;
 	onAnchors?: (anchors: Record<string, number>) => void;
 }) {
@@ -396,8 +380,6 @@ function Sections(props: GrabProps & {
 
 	return (
 		<View
-			ref={props.ref}
-			onLayout={props.onLayout}
 			style={{ gap: space.x6, paddingTop: space.x4 }}
 		>
 			{props.page().sections.map((section, index) => (
@@ -461,7 +443,7 @@ function Sections(props: GrabProps & {
 }
 
 /** 上一页 / 下一页：`rounded-2xl` 两列。 */
-function PageNav(props: GrabProps & {
+function PageNav(props: {
 	page: () => DocPage;
 	onNavigate: (id: string) => void;
 }) {
@@ -502,8 +484,6 @@ function PageNav(props: GrabProps & {
 
 	return (
 		<View
-			ref={props.ref}
-			onLayout={props.onLayout}
 			style={{ flexDirection: "row", gap: space.x3, marginTop: space.x8 }}
 		>
 			<If when={!!prev()}>
@@ -519,22 +499,9 @@ function PageNav(props: GrabProps & {
 	);
 }
 
-// 就地包装（内部组件不导出，包装写在旁边）：悬停即高亮、⌘C 复制，
-// 见 `shared/grab/grab.tsx`。名字与组件定义一致，按名可 grep。
-const GrabbableBreadcrumb = grabbable("Breadcrumb", Breadcrumb, "apps/components/src/PagePanel.tsx");
-const GrabbableHeaderActions = grabbable("HeaderActions", HeaderActions, "apps/components/src/PagePanel.tsx");
-const GrabbableCodeTabs = grabbable("CodeTabs", CodeTabs, "apps/components/src/PagePanel.tsx");
-const GrabbableLead = grabbable("Lead", Lead, "apps/components/src/PagePanel.tsx");
-const GrabbableCards = grabbable("Cards", Cards, "apps/components/src/PagePanel.tsx");
-const GrabbableFeedback = grabbable("Feedback", Feedback, "apps/components/src/PagePanel.tsx");
-const GrabbableSections = grabbable("Sections", Sections, "apps/components/src/PagePanel.tsx");
-const GrabbablePageNav = grabbable("PageNav", PageNav, "apps/components/src/PagePanel.tsx");
-
 export function PagePanel(props: PageProps) {
 	return (
 		<View
-			ref={props.ref}
-			onLayout={props.onLayout}
 			style={{
 				flex: 1,
 				minWidth: 0,
@@ -569,9 +536,9 @@ export function PagePanel(props: PageProps) {
 						"linear-gradient(to bottom, #f5f5f5 50%, rgba(245,245,245,0))",
 				}}
 			>
-				<GrabbableBreadcrumb group={props.group} page={props.page} />
+				<Breadcrumb group={props.group} page={props.page} />
 				<View style={{ flex: 1 }} />
-				<GrabbableHeaderActions onOpenSearch={props.onOpenSearch} />
+				<HeaderActions onOpenSearch={props.onOpenSearch} />
 			</View>
 
 			{/* 滚动内容：顶部让开 56；正文与目录同属这一层（截图即如此） */}
@@ -614,7 +581,7 @@ export function PagePanel(props: PageProps) {
 							paddingBottom: space.x6,
 						}}
 					>
-						<GrabbableUIButton
+						<UIButton
 							tone="outline"
 							size="sm"
 							icon="copy"
@@ -622,7 +589,7 @@ export function PagePanel(props: PageProps) {
 							label={props.copied() ? "Copied" : "Copy Markdown"}
 							onPress={props.onCopy}
 						/>
-						<GrabbableUIButton
+						<UIButton
 							tone="outline"
 							size="sm"
 							icon="chevron-down"
@@ -631,22 +598,22 @@ export function PagePanel(props: PageProps) {
 						/>
 					</View>
 
-					<GrabbableLead page={props.page} onNavigate={props.onNavigate} />
-					<GrabbableCodeTabs {...props} />
-					<GrabbableCards page={props.page} onNavigate={props.onNavigate} wide={() => layout.pageWidth > 0} />
+					<Lead page={props.page} onNavigate={props.onNavigate} />
+					<CodeTabs {...props} />
+					<Cards page={props.page} onNavigate={props.onNavigate} wide={() => layout.pageWidth > 0} />
 
 					{/* 章节：`onLayout` 报「内容坐标系里的 y」，TOC 据此高亮与跳转 */}
-					<GrabbableSections page={props.page} onAnchors={props.onAnchors} />
+					<Sections page={props.page} onAnchors={props.onAnchors} />
 
 					<View style={{ marginTop: space.x4 }}>
-						<GrabbableFeedback value={props.feedback} onPick={props.onFeedback} />
+						<Feedback value={props.feedback} onPick={props.onFeedback} />
 					</View>
 
 					<Text style={{ fontSize: text.sm.size, color: color.mutedForeground }}>
 						{`Last updated on ${props.page().updated ?? "2026/10/22"}`}
 					</Text>
 
-					<GrabbablePageNav page={props.page} onNavigate={props.onNavigate} />
+					<PageNav page={props.page} onNavigate={props.onNavigate} />
 				</View>
 				<If when={(props.showToc ?? (() => false))()}>
 					<View style={{ marginLeft: "auto" }}>{props.toc}</View>

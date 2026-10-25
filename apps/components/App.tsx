@@ -21,12 +21,9 @@ import { color, layout, radius, space, text } from "./src/tokens";
 import { Icon } from "./src/Icon";
 import { flatten, NAV, OPEN_BY_DEFAULT, CURRENT_PAGE } from "./src/nav";
 import { pageFor } from "./src/pages";
-import {
-	GrabbablePagePanel,
-	GrabbableSidebar,
-	GrabbableToc,
-} from "./src/grab";
-import { GrabOverlay } from "./src/grab";
+import { Sidebar } from "./src/Sidebar";
+import { PagePanel } from "./src/PagePanel";
+import { Toc } from "./src/Toc";
 import { CommandPalette } from "./src/overlays";
 
 const COLLAPSED_WIDTH = 56;
@@ -172,93 +169,88 @@ function App() {
 	useIntroEffect();
 
 	return (
-		<GrabOverlay>
-			<View style={{ flex: 1, backgroundColor: color.background }}>
-				{/* 开发辅助（react-grab 式）：悬停即高亮可抓块、⌘C 复制「组件名 +
-				  源码位置 + 组件栈」。GrabOverlay 必须包住整棵树（hover 监听靠
-				  「视图或其子视图」语义）；生产 bundle 里它原样交回子树。 */}
-				<View style={{ flex: 1, flexDirection: "row", minHeight: 0 }}>
-					<If
-						when={!isCollapsed()}
-						else={
-							<View
+		<View style={{ flex: 1, backgroundColor: color.background }}>
+			<View style={{ flex: 1, flexDirection: "row", minHeight: 0 }}>
+				<If
+					when={!isCollapsed()}
+					else={
+						<View
+							style={{
+								width: COLLAPSED_WIDTH,
+								paddingTop: space.x3,
+								alignItems: "center",
+							}}
+						>
+							<Button
+								onPress={() => collapsed.set(false)}
+								accessibilityLabel="Expand Sidebar"
 								style={{
-									width: COLLAPSED_WIDTH,
-									paddingTop: space.x3,
+									width: 32,
+									height: 32,
 									alignItems: "center",
+									justifyContent: "center",
+									borderRadius: radius.md,
 								}}
+								hoverStyle={{ backgroundColor: color.accent }}
 							>
-								<Button
-									onPress={() => collapsed.set(false)}
-									accessibilityLabel="Expand Sidebar"
-									style={{
-										width: 32,
-										height: 32,
-										alignItems: "center",
-										justifyContent: "center",
-										borderRadius: radius.md,
-									}}
-									hoverStyle={{ backgroundColor: color.accent }}
-								>
-									<Icon name="panel-left" size={18} color={color.iconMuted} />
-								</Button>
-							</View>
+								<Icon name="panel-left" size={18} color={color.iconMuted} />
+							</Button>
+						</View>
+					}
+				>
+					<Sidebar
+						current={current}
+						framework={framework}
+						onFramework={framework.set}
+						open={(id) => expanded()[id] === true}
+						toggle={(id) =>
+							expanded.update((map) => ({ ...map, [id]: map[id] !== true }))
 						}
-					>
-						<GrabbableSidebar
-							current={current}
-							framework={framework}
-							onFramework={framework.set}
-							open={(id) => expanded()[id] === true}
-							toggle={(id) =>
-								expanded.update((map) => ({ ...map, [id]: map[id] !== true }))
-							}
-							onSelect={navigate}
-							onCollapse={() => collapsed.set(true)}
-							onSearch={openSearch}
-						/>
-					</If>
-
-					<GrabbablePagePanel
-						page={page}
-						group={() => groupOf(current())}
-						tabs={tab}
-						setTab={tab.set}
-						copied={copied}
-						onCopy={copyPage}
-						feedback={feedback}
-						onFeedback={(value) => feedback.set(feedback() === value ? null : value)}
-						onNavigate={navigate}
-						onOpenSearch={openSearch}
-						showToc={wide}
-						contentInset={contentInset}
-						scrollRef={scrollNode}
-						onScrollY={(y) => scrollY.set(y)}
-						onAnchors={setAnchors}
-						toc={
-							<GrabbableToc
-								sections={() => page().sections}
-								active={activeSection}
-								onJump={jump}
-							/>
-						}
+						onSelect={navigate}
+						onCollapse={() => collapsed.set(true)}
+						onSearch={openSearch}
 					/>
-				</View>
+				</If>
 
-				<CommandPalette
-					open={paletteOpen}
-					query={query}
-					setQuery={(value) => {
-						query.set(value);
-						highlight.set(0);
-					}}
-					highlight={highlight}
-					setHighlight={highlight.set}
-					onClose={() => paletteOpen.set(false)}
-					onSelect={select}
+				<PagePanel
+					page={page}
+					group={() => groupOf(current())}
+					tabs={tab}
+					setTab={tab.set}
+					copied={copied}
+					onCopy={copyPage}
+					feedback={feedback}
+					onFeedback={(value) => feedback.set(feedback() === value ? null : value)}
+					onNavigate={navigate}
+					onOpenSearch={openSearch}
+					showToc={wide}
+					contentInset={contentInset}
+					scrollRef={scrollNode}
+					onScrollY={(y) => scrollY.set(y)}
+					onAnchors={setAnchors}
+					toc={
+						<Toc
+							sections={() => page().sections}
+							active={activeSection}
+							onJump={jump}
+						/>
+					}
 				/>
 			</View>
-		</GrabOverlay>
+
+			<CommandPalette
+				open={paletteOpen}
+				query={query}
+				setQuery={(value) => {
+					query.set(value);
+					highlight.set(0);
+				}}
+				highlight={highlight}
+				setHighlight={highlight.set}
+				onClose={() => paletteOpen.set(false)}
+				onSelect={select}
+			/>
+		</View>
 	);
 }
 

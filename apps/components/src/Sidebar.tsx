@@ -16,10 +16,8 @@ import { BrandMark, Icon } from "./Icon";
 import { Kbd } from "./ui";
 import { FRAMEWORKS, FrameworkPicker } from "./overlays";
 import { NAV, type NavGroup, type NavItem } from "./nav";
-import { type GrabProps, grabbable } from "../../../shared/grab/grab";
 
-/** `GrabProps`：grab 的 `ref` / `onLayout` 落到侧栏根视图（见 src/grab.tsx）。 */
-export interface SidebarProps extends GrabProps {
+export interface SidebarProps {
 	current: () => string;
 	/** 「Framework」选择器的当前项。 */
 	framework: () => number;
@@ -31,8 +29,8 @@ export interface SidebarProps extends GrabProps {
 	onSearch: () => void;
 }
 
-/** 侧栏里的一行（顶级条目或子条目）。`GrabProps` 由 grab 接管（见文件头）。 */
-function NavRow(props: GrabProps & {
+/** 侧栏里的一行（顶级条目或子条目）。 */
+function NavRow(props: {
 	label: string;
 	mono?: boolean;
 	icon?: string;
@@ -44,8 +42,6 @@ function NavRow(props: GrabProps & {
 }) {
 	return (
 		<Button
-			ref={props.ref}
-			onLayout={props.onLayout}
 			onPress={props.onPress}
 			selected={props.active}
 			accessibilityLabel={props.label}
@@ -114,7 +110,7 @@ function NavEntry(props: {
 
 	return (
 		<View style={{ gap: 2 }}>
-			<GrabbableNavRow
+			<NavRow
 				label={props.item.label}
 				mono={props.item.mono}
 				icon={props.item.icon}
@@ -143,7 +139,7 @@ function NavEntry(props: {
 						}}
 					/>
 					{props.item.children?.map((child) => (
-						<GrabbableNavRow
+						<NavRow
 							label={child.label}
 							mono={child.mono}
 							active={props.current() === child.id}
@@ -157,8 +153,8 @@ function NavEntry(props: {
 	);
 }
 
-/** 一个导航分组（标题 + 条目）。`GrabProps` 由 grab 接管。 */
-function Group(props: GrabProps & {
+/** 一个导航分组（标题 + 条目）。 */
+function Group(props: {
 	group: NavGroup;
 	index: number;
 	current: () => string;
@@ -168,8 +164,6 @@ function Group(props: GrabProps & {
 }) {
 	return (
 		<View
-			ref={props.ref}
-			onLayout={props.onLayout}
 			style={{ gap: 2 }}
 		>
 			<Text
@@ -200,11 +194,9 @@ function Group(props: GrabProps & {
 }
 
 /** 品牌行：品牌 + 折叠按钮（高 56 那一条）。 */
-function SidebarHeader(props: GrabProps & { onCollapse: () => void }) {
+function SidebarHeader(props: { onCollapse: () => void }) {
 	return (
 		<View
-			ref={props.ref}
-			onLayout={props.onLayout}
 			style={{
 				height: layout.headerHeight,
 				marginVertical: space.x2,
@@ -249,11 +241,9 @@ function SidebarHeader(props: GrabProps & { onCollapse: () => void }) {
 }
 
 /** Framework 选择器的触发按钮（`FrameworkPicker` 的 trigger）。 */
-function FrameworkTrigger(props: GrabProps & { framework: () => number }) {
+function FrameworkTrigger(props: { framework: () => number }) {
 	return (
 		<Button
-			ref={props.ref}
-			onLayout={props.onLayout}
 			accessibilityLabel="Framework"
 			style={{
 				width: "100%",
@@ -282,11 +272,9 @@ function FrameworkTrigger(props: GrabProps & { framework: () => number }) {
 }
 
 /** 搜索按钮（带 ⌘K 键帽的那个）。 */
-function SearchTrigger(props: GrabProps & { onPress: () => void }) {
+function SearchTrigger(props: { onPress: () => void }) {
 	return (
 		<Button
-			ref={props.ref}
-			onLayout={props.onLayout}
 			onPress={props.onPress}
 			accessibilityLabel="Search"
 			style={{
@@ -315,18 +303,9 @@ function SearchTrigger(props: GrabProps & { onPress: () => void }) {
 	);
 }
 
-// 就地包装：内部组件不导出，包装写在旁边（名字能按名 grep 到定义）。
-const GrabbableNavRow = grabbable("NavRow", NavRow, "apps/components/src/Sidebar.tsx");
-const GrabbableGroup = grabbable("NavGroup", Group, "apps/components/src/Sidebar.tsx");
-const GrabbableSidebarHeader = grabbable("SidebarHeader", SidebarHeader, "apps/components/src/Sidebar.tsx");
-const GrabbableFrameworkTrigger = grabbable("FrameworkTrigger", FrameworkTrigger, "apps/components/src/Sidebar.tsx");
-const GrabbableSearchTrigger = grabbable("SearchTrigger", SearchTrigger, "apps/components/src/Sidebar.tsx");
-
 export function Sidebar(props: SidebarProps) {
 	return (
 		<View
-			ref={props.ref}
-			onLayout={props.onLayout}
 			style={{
 				width: layout.sidebarWidth,
 				minHeight: 0,
@@ -335,17 +314,17 @@ export function Sidebar(props: SidebarProps) {
 		>
 			<View style={{ flex: 1 }}>
 				{/* 品牌行：h-14 my-2 ps-5.5 pe-3 */}
-				<GrabbableSidebarHeader onCollapse={props.onCollapse} />
+				<SidebarHeader onCollapse={props.onCollapse} />
 
 				{/* 选择器 + 搜索 */}
 				<View style={{ paddingHorizontal: space.x3, gap: space.x2 }}>
 					<FrameworkPicker
 						selected={props.framework}
 						onSelect={props.onFramework}
-						trigger={<GrabbableFrameworkTrigger framework={props.framework} />}
+						trigger={<FrameworkTrigger framework={props.framework} />}
 					/>
 
-					<GrabbableSearchTrigger onPress={props.onSearch} />
+					<SearchTrigger onPress={props.onSearch} />
 				</View>
 
 				{/* 导航 */}
@@ -359,7 +338,7 @@ export function Sidebar(props: SidebarProps) {
 				>
 					<View style={{ gap: space.x0_5 }}>
 						{NAV.map((group, index) => (
-							<GrabbableGroup
+							<Group
 								group={group}
 								index={index}
 								current={props.current}

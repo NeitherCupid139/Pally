@@ -8,10 +8,8 @@ import { Button } from "nsh/base";
 import { color, layout, radius, space, text } from "./tokens";
 import { Icon } from "./Icon";
 import { type Section } from "./pages";
-import { type GrabProps, grabbable } from "../../../shared/grab/grab";
 
-/** `GrabProps`：grab 的 `ref` / `onLayout` 落到目录根视图（见 src/grab.tsx）。 */
-export interface TocProps extends GrabProps {
+export interface TocProps {
 	sections: () => Section[];
 	/** 当前高亮的锚点 id（滚动时更新）。 */
 	active: () => string;
@@ -25,8 +23,8 @@ const SPONSORS = [
 	{ name: "Inkeep", hue: "#b45309" },
 ];
 
-/** 目录里的一条（h2/h3 锚点）。`GrabProps` 由 grab 接管。 */
-function TocItem(props: GrabProps & {
+/** 目录里的一条（h2/h3 锚点）。 */
+function TocItem(props: {
 	section: Section;
 	active: () => string;
 	onJump: (id: string) => void;
@@ -34,8 +32,6 @@ function TocItem(props: GrabProps & {
 	const selected = () => props.active() === props.section.id;
 	return (
 		<Button
-			ref={props.ref}
-			onLayout={props.onLayout}
 			onPress={() => props.onJump(props.section.id)}
 			accessibilityLabel={props.section.title}
 			selected={selected()}
@@ -62,11 +58,9 @@ function TocItem(props: GrabProps & {
 }
 
 /** 底部的赞助商块（标题行 + 一排品牌）。 */
-function Sponsors(props: GrabProps) {
+function Sponsors() {
 	return (
 		<View
-			ref={props.ref}
-			onLayout={props.onLayout}
 			style={{ marginTop: "auto", gap: space.x2 }}
 		>
 			<Button
@@ -104,17 +98,11 @@ function Sponsors(props: GrabProps) {
 	);
 }
 
-// 就地包装：悬停即高亮、⌘C 复制（见 `shared/grab/grab.tsx`）。
-const GrabbableTocItem = grabbable("TocItem", TocItem, "apps/components/src/Toc.tsx");
-const GrabbableSponsors = grabbable("Sponsors", Sponsors, "apps/components/src/Toc.tsx");
-
 export function Toc(props: TocProps) {
 	const hasHeadings = () => props.sections().length > 0;
 
 	return (
 		<View
-			ref={props.ref}
-			onLayout={props.onLayout}
 			style={{
 				width: layout.tocWidth - layout.tocInset,
 				minHeight: 0,
@@ -146,7 +134,7 @@ export function Toc(props: TocProps) {
 				<If when={hasHeadings()}>
 					<View style={{ gap: space.x0_5 }}>
 						{props.sections().map((section) => (
-							<GrabbableTocItem
+							<TocItem
 								section={section}
 								active={props.active}
 								onJump={props.onJump}
@@ -157,7 +145,7 @@ export function Toc(props: TocProps) {
 			</View>
 
 			{/* 赞助商：标题行 + 静态跑马灯（截图里是横向滚动的一排） */}
-			<GrabbableSponsors />
+			<Sponsors />
 		</View>
 	);
 }

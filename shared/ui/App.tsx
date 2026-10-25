@@ -34,7 +34,6 @@ import {
 import { clock, uid, useIsDesktop } from "./src/lib"
 import { GlassCapabilityView } from "./src/nativeui"
 import { DialogHostView, openDialog } from "./src/dialoghost"
-import { GrabOverlay } from "./src/grab"
 import { CANVAS_BG } from "./src/theme"
 
 /** 引导完成标记存在 `src/store.ts`（内存），跨启动持久化归宿主 Adapter。 */
@@ -267,93 +266,91 @@ export function App(): JSX.Element {
   const bot = () => activeBot()
 
   return (
-    <GrabOverlay>
-      <View style={{ flex: 1, backgroundColor: CANVAS_BG }}>
-        {/* 隐形宿主组件必须挂在**引导页之外**（宿主未注册时是空视图）：
-            - PallyBridge：快照轮询 + 模型导入扫描都依赖它挂载；首启时界面
-              直接进 Onboarding，挂在分支内部的话引导页的「一键导入模型」
-              卡永远收不到数据（C-30）。
-            - GlassCapability：Onboarding 的返回键也要走平台分流（C-29）。
-            - DialogHost：设置 / 新建 bot 是原生窗口（P0.15）；Onboarding 里
-              建首个 bot 仍走本模块的 create，不经窗口。 */}
-        <PallyBridgeView />
-        <GlassCapabilityView />
-        <DialogHostView state={dialogState()} onPatch={applyDialogPatch} />
-      <If when={onboarded()} else={<Onboarding onFinish={finishOnboarding} />}>
-        <View
-          style={{
-            flex: 1,
-            backgroundColor: CANVAS_BG,
-            paddingHorizontal: 0,
-            paddingVertical: 0,
-          }}
-        >
+    <View style={{ flex: 1, backgroundColor: CANVAS_BG }}>
+      {/* 隐形宿主组件必须挂在**引导页之外**（宿主未注册时是空视图）：
+          - PallyBridge：快照轮询 + 模型导入扫描都依赖它挂载；首启时界面
+            直接进 Onboarding，挂在分支内部的话引导页的「一键导入模型」
+            卡永远收不到数据（C-30）。
+          - GlassCapability：Onboarding 的返回键也要走平台分流（C-29）。
+          - DialogHost：设置 / 新建 bot 是原生窗口（P0.15）；Onboarding 里
+            建首个 bot 仍走本模块的 create，不经窗口。 */}
+      <PallyBridgeView />
+      <GlassCapabilityView />
+      <DialogHostView state={dialogState()} onPatch={applyDialogPatch} />
+    <If when={onboarded()} else={<Onboarding onFinish={finishOnboarding} />}>
       <View
         style={{
           flex: 1,
-          flexDirection: "row",
-          backgroundColor: "#fff",
-          borderRadius: 0,
-          overflow: "hidden",
+          backgroundColor: CANVAS_BG,
+          paddingHorizontal: 0,
+          paddingVertical: 0,
         }}
       >
-        <Sidebar
+    <View
+      style={{
+        flex: 1,
+        flexDirection: "row",
+        backgroundColor: "#fff",
+        borderRadius: 0,
+        overflow: "hidden",
+      }}
+    >
+      <Sidebar
+        bots={bots()}
+        activeId={activeId()}
+        typing={typing()}
+        visible={onList() || wide()}
+        home={deskHome()}
+        onHome={() => deskHome.set(true)}
+        onSelect={select}
+        onNew={() => openDialog("new-bot")}
+        onSettings={() => openDialog("settings")}
+        onTogglePin={togglePin}
+        onToggleUnread={toggleUnread}
+        onDelete={remove}
+      />
+
+      <If when={onList() && tab() === "home" || deskHome() && wide()}>
+        <Home
           bots={bots()}
-          activeId={activeId()}
           typing={typing()}
-          visible={onList() || wide()}
-          home={deskHome()}
-          onHome={() => deskHome.set(true)}
-          onSelect={select}
+          connections={connections()}
+          onConnect={(app) => connections.update((c) => ({ ...c, [app]: true }))}
+          onOpen={select}
           onNew={() => openDialog("new-bot")}
-          onSettings={() => openDialog("settings")}
-          onTogglePin={togglePin}
-          onToggleUnread={toggleUnread}
-          onDelete={remove}
+          visible={(onList() && tab() === "home") || (deskHome() && wide())}
         />
-
-        <If when={onList() && tab() === "home" || deskHome() && wide()}>
-          <Home
-            bots={bots()}
-            typing={typing()}
-            connections={connections()}
-            onConnect={(app) => connections.update((c) => ({ ...c, [app]: true }))}
-            onOpen={select}
-            onNew={() => openDialog("new-bot")}
-            visible={(onList() && tab() === "home") || (deskHome() && wide())}
-          />
-        </If>
-
-        <If when={onList() && tab() === "tasks"}>
-          <TasksPage bots={bots()} typing={typing()} onOpen={select} />
-        </If>
-
-        <If when={onList() && tab() === "settings" && !desktop}>
-          <SettingsPage {...settingsProps} />
-        </If>
-
-        <If when={!!bot()}>
-          <Chat
-            bot={bot()!}
-            bots={bots()}
-            typing={!!typing()[bot()!.id]}
-            visible={!onList() || wide()}
-            deskHidden={deskHome() && !wide()}
-            enterToSend={prefs().enterToSend}
-            actions={actions}
-            onBack={() => mobileView.set("list")}
-            onSend={send}
-          />
-        </If>
-      </View>
-
-      <If when={onList()}>
-        <TabBar tab={tab()} onChange={tab.set} unread={unreadCount()} needs={needsCount()} />
       </If>
-      </View>
+
+      <If when={onList() && tab() === "tasks"}>
+        <TasksPage bots={bots()} typing={typing()} onOpen={select} />
       </If>
-      </View>
-    </GrabOverlay>
+
+      <If when={onList() && tab() === "settings" && !desktop}>
+        <SettingsPage {...settingsProps} />
+      </If>
+
+      <If when={!!bot()}>
+        <Chat
+          bot={bot()!}
+          bots={bots()}
+          typing={!!typing()[bot()!.id]}
+          visible={!onList() || wide()}
+          deskHidden={deskHome() && !wide()}
+          enterToSend={prefs().enterToSend}
+          actions={actions}
+          onBack={() => mobileView.set("list")}
+          onSend={send}
+        />
+      </If>
+    </View>
+
+    <If when={onList()}>
+      <TabBar tab={tab()} onChange={tab.set} unread={unreadCount()} needs={needsCount()} />
+    </If>
+    </View>
+    </If>
+    </View>
   )
 }
 
