@@ -1,8 +1,14 @@
-// grab —— nsh 版 react-grab：在跑起来的 app 里选中 UI 元素，把
+// grab —— nsh 版 react-grab：鼠标悬停在 UI 元素上即高亮，⌘C 把
 // 「组件名 + TSX 源文件:行号 + 组件栈」复制到剪贴板 / 打到终端，贴给编码 agent。
 //
-// 这个模块由 `shared/ui` 使用（每个用它的 app 各自挂一次 `<GrabOverlay />`，
-// 各自 import 一次 `grabbable`）。
+// 交互与 react-grab 一致（无模式、无点击、常驻）：
+// - **悬停即高亮**：`GrabOverlay` 包住整棵 app 树，靠它根视图的
+//   `onHoverMove`（HostProps，鼠标在其自身或任何子视图上移动时触发）拿到
+//   页面坐标；命中的是覆盖触点、面积最小的注册矩形（最深的那层）。
+// - **⌘C 直接复制**：不进任何「选取模式」；绑定用 keymap 的默认 `when`
+//   ——文本输入框聚焦时**不**触发（复制是输入框自己的键），框外才是 grab。
+// - 点击、滚动、悬停样式等一切交互照常（高亮层 `pointerEvents: "none"`，
+//   hover 监听是被动事件，不吃任何手势）。
 //
 // 与 react-grab 的机制差异（没有 DOM 和 React Fiber 可查）：
 // - **源码定位**不用 Fiber：`grabbable(name)` 包装组件在**模块初始化时**
@@ -14,24 +20,30 @@
 // - **元素命中**不用 elementFromPoint：每个 `grabbable` 实例挂载后用
 //   ref 的 `measure()` 把自己的**页面矩形**注册进坐标表（onLayout 只有
 //   相对父的坐标，页面级命中必须 measure）；布局变化（onLayout 回调）
-//   时重测。命中 = 覆盖触点的矩形里**面积最小**的那个（最深）。
-// - **选择**：⌘G 开关设计模式 → 全屏透明层用 `onTouchStartCapture` 收
-//   触点（capture 阶段在业务 handler 之前，`stopPropagation` 掉业务
-//   不执行）→ 高亮命中框 → ⌘C 复制、Escape 退出。
+//   时重测。滚动不触发 onLayout，注册矩形会漂移——悬停期间由一个低频
+//   重测循环自愈（见 `GrabOverlayDev` 的 interval），⌘C 复制的始终是
+//   高亮所示的那个。
+// - **「每个元素都能抓」做不到字面等价**：没有 Fiber，任意视图映射不回
+//   TSX 组件；抓取集合 = 注册过 `grabbable` 的组件。消费方要把**全部**
+//   有意义的块都包上（画廊见 `apps/components/src/grab.tsx` 与各组件文件）。
 //
 // **被包装的组件必须把 `ref` / `onLayout` 落到自己的根视图上**：nsh 不像
 // React 那样自动转发（`<Box onLayout={…}>` 里 Box 不接就没人接）。组件库
 // 里为此要把 `GrabProps` 穿透到根视图（类型见本文件的 `GrabProps`）。
 //
+// 用法：`<GrabOverlay>{app}</GrabOverlay>`——它必须**包住整棵树**（hover
+// 监听靠「视图或其子视图」语义），不能当兄弟节点挂。模态（`Dialog`）是
+// 独立的 surface，不在包裹树内，其内容抓不到。
+//
 // 剪贴板走 `nsh/clipboard`（需要能力门：nsh.json `"clipboard": true`
 // **且**宿主 grant——`nsh run` 的开发宿主按 nsh.json 开箱即用；desktop
-// 生产壳的 GRANTED 不含 clipboard，复制会静默失败并提示。这正是能力
-// 门的本意：grab 是开发辅助，不进生产路径）。
+// 生产壳的 GRANTED 不含 clipboard，复制会静默失败。这正是能力门的本意：
+// grab 是开发辅助，不进生产路径）。
 //
 // 本模块是**开发辅助**，不进任何业务界面；导出的只有 `grabbable` 与
-// `GrabOverlay`（挂一次在根部）。
+// `GrabOverlay`。
 
-import { View, Text, signal, effect, cleanup, type JSX } from "nsh"
+import { View, Text, signal, cleanup, type JSX } from "nsh"
 import { Clipboard } from "nsh/clipboard"
 import { keymap } from "nsh/keymap"
 import type { Bounds, YNode } from "nsh/types"
@@ -40,7 +52,7 @@ import type { Bounds, YNode } from "nsh/types"
  * 只在**开发 bundle** 里为真：`__nsh_hot` 全局由 nsh 的热更新系统在
  * dev bundle 场景装上（nsh-js `hot.rs`："development bundles only"），
  * 生产 bundle（`nsh build --release`）与随包内置的产物里不存在。
- * grab 的全部行为（⌘G、覆盖层、注册表）都门在它上——生产环境直接不显示。
+ * grab 的全部行为（hover、⌘C、注册表）都门在它上——生产环境直接不存在。
  */
 const isDevBundle =
   typeof (globalThis as Record<string, unknown>).__nsh_hot !== "undefined"
@@ -72,12 +84,15 @@ interface GrabEntry {
 const entries = new Map<number, GrabEntry>()
 let nextId = 1
 
-/** 设计模式开关。 */
-export const grabActive = signal(false)
+/** 最近一次悬停的页面坐标（NaN = 不在窗口内）。 */
+let hoverX = NaN
+let hoverY = NaN
 /** 当前命中的元素（高亮框用；存 id，渲染时回查注册表）。 */
 const hitId = signal<number | null>(null)
 /** 复制结果的短提示。 */
 const toast = signal("")
+/** 注册矩形的重测计数：矩形数据不是信号，靠它触发高亮框重画。 */
+const rectsVersion = signal(0)
 
 /** 从 Error.stack 抓调用点（`文件:行:列`，第一个用户帧）。 */
 function grabberLocation(): string {
@@ -103,7 +118,7 @@ function remeasure(entry: GrabEntry) {
 }
 
 /**
- * 把组件变成「可抓」的：设计模式（⌘G）下点击它，剪贴板里就是
+ * 把组件变成「可抓」的：悬停它时高亮，⌘C 剪贴板里就是
  * 「组件名 + 定义处 + 组件栈」。
  *
  * 用法（替代直接渲染）：
@@ -210,65 +225,117 @@ function copy(entry: GrabEntry) {
   setTimeout(() => toast.set(""), 2000)
 }
 
-/** 挂在根部的抓取层：⌘G 开关、全屏拦截、高亮与提示。生产 bundle 渲 null。 */
-export function GrabOverlay() {
-  // 开发判据的 If 要在组件体里读：`<If when>` 在挂载时求值一次，之后
-  // isDevBundle 恒定，生产里整个 overlay 与快捷键都不出现。
-  return (
-    <If when={isDevBundle}>
-      <GrabOverlayDev />
-    </If>
-  )
+/** 按最近一次悬停坐标重算命中（重测循环收尾时调用）。 */
+function rehit() {
+  if (Number.isNaN(hoverX)) return
+  hitId.set(deepestAt(hoverX, hoverY))
 }
 
-function GrabOverlayDev() {
-  keymap.bind("mod+g", () => {
-    grabActive.update((v) => !v)
-    if (!grabActive()) hitId.set(null)
-  })
-  // 设计模式期间才绑 ⌘C / Escape；组件卸载时 keymap 随组件解除。
-  effect(() => {
-    if (!grabActive()) return
-    const unbind = keymap.bind(
-      "mod+c",
-      () => {
-        const id = hitId()
-        const e = id === null ? null : entries.get(id)
-        if (e) copy(e)
-      },
-      { when: "always" },
-    )
-    cleanup(unbind)
-  })
-  effect(() => {
-    if (!grabActive()) return
-    const unbind = keymap.bind("escape", () => {
-      grabActive.set(false)
-      hitId.set(null)
-    })
-    cleanup(unbind)
+/**
+ * 包住整棵 app 树的抓取层：hover 高亮 + ⌘C 复制，常驻、被动、零拦截。
+ * 生产 bundle 原样交回子树（nsh 无 Fragment，直接返回 children）。
+ */
+export function GrabOverlay(props: { children: JSX.Element }): JSX.Element {
+  if (!isDevBundle) return props.children
+  return <GrabOverlayDev>{props.children}</GrabOverlayDev>
+}
+
+function GrabOverlayDev(props: { children: JSX.Element }) {
+  /** 覆盖层自己（绝对定位的那张）在页面坐标系里的原点：注册矩形是页面
+   * 坐标，高亮框画在包裹视图里，差一个偏移。包裹视图铺满根部，正常就是
+   * (0,0)，但按实测值算，别赌。 */
+  let originX = 0
+  let originY = 0
+
+  // ⌘C 常驻绑定。keymap 默认 when：文本输入框聚焦时不触发（复制是输入
+  // 框自己的键）——框内正常复制、框外抓取，和 react-grab 一样全局生效
+  // 却不打扰编辑。绑定随组件卸载自动解除。
+  keymap.bind("mod+c", () => {
+    const id = hitId()
+    const e = id === null ? null : entries.get(id)
+    if (e) copy(e)
   })
 
-  // 命中框的位置从注册表读（Signal 触发的重渲染发生在 measure 之后）。
+  /** 全量重测（并行；引擎按轮合并解析），收尾按最近悬停坐标重算命中。 */
+  const refresh = () => {
+    const jobs: Promise<void>[] = []
+    if (self) {
+      jobs.push(
+        self.measure().then((m) => {
+          if (!m) return
+          originX = m.pagePosition.x
+          originY = m.pagePosition.y
+        }),
+      )
+    }
+    for (const e of entries.values()) {
+      if (!e.node) continue
+      jobs.push(
+        e.node.measure().then((m) => {
+          if (!m) return
+          e.x = m.pagePosition.x
+          e.y = m.pagePosition.y
+          e.width = m.bounds.size.width
+          e.height = m.bounds.size.height
+        }),
+      )
+    }
+    void Promise.all(jobs).then(() => {
+      rectsVersion.update((v) => v + 1)
+      rehit()
+    })
+  }
+
+  // 悬停期间低频重测：滚动改页面位置但不触发 onLayout，注册矩形会漂移；
+  // 这个循环让高亮与 ⌘C 在滚动/改窗后仍然指哪是哪。鼠标进窗开、出窗停
+  // （空闲时不做任何量测）。
+  let loop: ReturnType<typeof setInterval> | null = null
+  const startLoop = () => {
+    if (loop === null) loop = setInterval(refresh, 300)
+  }
+  const stopLoop = () => {
+    if (loop !== null) {
+      clearInterval(loop)
+      loop = null
+    }
+  }
+  cleanup(stopLoop)
+
+  let self: YNode | null = null
+  let captureRef: (node: YNode) => void = (node) => {
+    self = node
+    requestAnimationFrame(refresh)
+  }
+
+  // 命中项（读信号；rectsVersion 让重测后的矩形变化也能触发重画）。
   const hitEntry = () => {
+    void rectsVersion()
     const id = hitId()
     return id === null ? null : (entries.get(id) ?? null)
   }
 
   return (
-    <If when={grabActive()}>
+    <View
+      style={{ flex: 1 }}
+      ref={captureRef}
+      onLayout={() => refresh()}
+      onHoverMove={(e) => {
+        hoverX = e.pagePosition.x
+        hoverY = e.pagePosition.y
+        hitId.set(deepestAt(hoverX, hoverY))
+      }}
+      onHoverIn={() => startLoop()}
+      onHoverOut={() => {
+        stopLoop()
+        hoverX = NaN
+        hoverY = NaN
+        hitId.set(null)
+      }}
+    >
+      {props.children}
+      {/* 高亮层：穿透一切指针事件，只画不拦。 */}
       <View
-        // 全屏拦截层：capture 收触点、吞掉业务事件；点谁选中谁。
-        onTouchStartCapture={(e) => {
-          const t = e.changedTouches[0] ?? e
-          const id = deepestAt(t.pageX, t.pageY)
-          hitId.set(id)
-          // 打一行到终端：编码 agent 不用剪贴板也能看到选中了什么。
-          const entry = id === null ? null : entries.get(id)
-          if (entry) logLine("picked", entry)
-          else console.log("[grab] picked （这里没有可抓的组件）")
-          e.stopPropagation()
-        }}
+        pointerEvents="none"
         style={{
           position: "absolute",
           left: 0,
@@ -276,35 +343,36 @@ function GrabOverlayDev() {
           right: 0,
           bottom: 0,
           zIndex: 9998,
-          backgroundColor: "rgba(80,140,255,0.08)",
         }}
       >
         <If when={!!hitEntry()}>
           <View
             style={{
               position: "absolute",
-              left: hitEntry()!.x,
-              top: hitEntry()!.y,
+              left: hitEntry()!.x - originX,
+              top: hitEntry()!.y - originY,
               width: hitEntry()!.width,
               height: hitEntry()!.height,
               borderWidth: 2,
               borderColor: "#3B82F6",
               backgroundColor: "rgba(59,130,246,0.12)",
+              borderRadius: 4,
             }}
           />
           <Text
             style={{
               position: "absolute",
-              left: hitEntry()!.x,
-              top: Math.max(0, hitEntry()!.y - 22),
+              left: hitEntry()!.x - originX,
+              top: hitEntry()!.y - originY - 22,
               fontSize: 12,
               color: "#fff",
               backgroundColor: "#3B82F6",
               paddingHorizontal: 6,
               paddingVertical: 2,
+              borderRadius: 4,
             }}
           >
-            {hitEntry()!.name} · ⌘C 复制 · Esc 退出
+            {hitEntry()!.name} · ⌘C 复制
           </Text>
         </If>
         <If when={!!toast()}>
@@ -325,6 +393,6 @@ function GrabOverlayDev() {
           </Text>
         </If>
       </View>
-    </If>
+    </View>
   )
 }
