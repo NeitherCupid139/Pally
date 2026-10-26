@@ -1,40 +1,87 @@
 // 套件 · 导航族 —— Breadcrumbs / Link / LinkButton / Pagination / Tabs /
 // Menu / Dropdown / Disclosure(-Group)。
 //
-// 视觉规格（桌面档）：Breadcrumbs 行距 6、条目 14 medium muted、分隔
-// chevron 12、末项前景色；Pagination 页码钮 32 胶囊、hover default-hover、
+// 视觉规格（桌面档）：Breadcrumbs 行距 6、条目 14/20 medium muted、hover
+// 下划线（双实例）、分隔 12 muted（可换 caret-right 实心档）、末项
+// text-link（主题 --link = 前景色）、CSS 无 disabled 视觉降级；Pagination 页码钮 32 胶囊、hover default-hover、
 // active default 底、nav 钮 px 10；Tabs 是分段控件形态——default 底轨道
 // p 4 胶囊、触发钮 h 32 px 16、选中项白胶囊（segment + surface 影）；
 // Menu / Dropdown 为自绘浮层（白卡 p 4、条目 min-h 36 圆角 16、hover
-// default、danger 红、勾在起端）。
+// default、danger 红、勾在起端），由 KitPopover（层 1 Overlay）承载——
+// 根 surface 顶层不跨块压盖，点外部 / ESC / 再按触发器都收起。
 
-import { Text, View, signal, type JSX } from "nsh";
+import { Text, View, signal, type JSX, type YNode } from "nsh";
 import { Button } from "nsh/base";
-import { space, text } from "./tokens";
+import { radius, space, text } from "./tokens";
 import { Icon } from "./Icon";
-import { DemoBlock, StyledButton, T, TShadow } from "./kit";
+import { DemoBlock, KitPopover, StyledButton, T, TShadow } from "./kit";
 
 // ---------------------------------------------------------------------------
-// Breadcrumbs
+// Breadcrumbs（对照 HeroUI v3 breadcrumbs.css）
 // ---------------------------------------------------------------------------
 
-function Breadcrumbs(props: { items: string[] }) {
+/** 面包屑链接（.breadcrumbs__link）：14/20 medium muted、hover 下划线
+ *  （CSS data-hovered，无色变）；hover 换字色/加下划线 = 外层 View 收
+ *  onHoverIn/Out + 信号 + 双 Text 实例（hoverFg 供定制档把 hover 色换成
+ *  accent）。isDisabled 在 CSS 无视觉降级，只去掉 hover 与按压。 */
+function BreadcrumbLink(props: { label: string; disabled?: boolean; hoverFg?: string }) {
+	const hover = signal(false);
+	return (
+		<View
+			style={{ flexShrink: 0 }}
+			onHoverIn={props.disabled ? undefined : () => hover.set(true)}
+			onHoverOut={props.disabled ? undefined : () => hover.set(false)}
+		>
+			<Button onPress={() => {}} accessibilityLabel={props.label} style={{}} hoverStyle={{}}>
+				<If
+					when={hover()}
+					else={
+						<Text style={{ fontSize: text.sm.size, lineHeight: 20, fontWeight: "500", color: T.muted }}>
+							{props.label}
+						</Text>
+					}
+				>
+					<Text
+						style={{
+							fontSize: text.sm.size,
+							lineHeight: 20,
+							fontWeight: "500",
+							color: props.hoverFg ?? T.muted,
+							textDecorationLine: "underline",
+						}}
+					>
+						{props.label}
+					</Text>
+				</If>
+			</Button>
+		</View>
+	);
+}
+
+/** Breadcrumbs（对照 HeroUI v3）：行距 6 的行内条；链接 hover 下划线；末项
+ *  （无 href 的当前页）= text-link——主题里 `--link: var(--foreground)`，
+ *  即前景色；分隔符 size-3（12）muted，默认 chevron-right，可换图标档。 */
+function Breadcrumbs(props: {
+	items: string[];
+	/** 自定义分隔符（lucide/填充图标名，默认 chevron-right）。 */
+	separator?: string;
+	disabled?: boolean;
+}) {
+	const separator = props.separator ?? "chevron-right";
 	return (
 		<View style={{ flexDirection: "row", alignItems: "center", gap: space.x1_5, flexWrap: "wrap" }}>
 			{props.items.map((item, index) => (
-				<View style={{ flexDirection: "row", alignItems: "center", gap: space.x1_5 }}>
-					<If when={index < props.items.length - 1}>
-						<Button onPress={() => {}} accessibilityLabel={item} style={{ paddingVertical: 2 }} hoverStyle={{}}>
-							<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.muted }}>
-								{item}
-							</Text>
-						</Button>
-						<Icon name="chevron-right" size={12} color={T.muted} />
-					</If>
-					<If when={index === props.items.length - 1}>
-						<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>
+				<View style={{ flexDirection: "row", alignItems: "center", gap: space.x1_5, flexShrink: 0 }}>
+					<If
+						when={index === props.items.length - 1}
+						else={<BreadcrumbLink label={item} disabled={props.disabled} />}
+					>
+						<Text style={{ fontSize: text.sm.size, lineHeight: 20, fontWeight: "500", color: T.foreground }}>
 							{item}
 						</Text>
+					</If>
+					<If when={index < props.items.length - 1}>
+						<Icon name={separator} size={12} color={T.muted} />
 					</If>
 				</View>
 			))}
@@ -45,30 +92,48 @@ function Breadcrumbs(props: { items: string[] }) {
 function BreadcrumbsDemo() {
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
-				<Breadcrumbs items={["Docs", "Components", "Breadcrumbs"]} />
+			<DemoBlock title="Usage">
+				<Breadcrumbs items={["Home", "Products", "Electronics", "Laptop"]} />
 			</DemoBlock>
-			<DemoBlock title="Separator">
+			<DemoBlock title="Navigation Levels">
 				<View style={{ gap: space.x3 }}>
-					<Breadcrumbs items={["Home", "Library", "Data"]} />
-					<View style={{ flexDirection: "row", alignItems: "center", gap: space.x1_5 }}>
-						<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.muted }}>Home</Text>
-						<View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: T.muted }} />
-						<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.muted }}>Library</Text>
-						<View style={{ width: 4, height: 4, borderRadius: 2, backgroundColor: T.muted }} />
-						<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>Data</Text>
-					</View>
+					<Breadcrumbs items={["Home", "Current Page"]} />
+					<Breadcrumbs items={["Home", "Category", "Current Page"]} />
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Collapsed">
-				<View style={{ flexDirection: "row", alignItems: "center", gap: space.x1_5 }}>
-					<Button onPress={() => {}} accessibilityLabel="Home" style={{ paddingVertical: 2 }} hoverStyle={{}}>
-						<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.muted }}>Home</Text>
-					</Button>
+			<DemoBlock title="Disabled State">
+				{/* CSS 无 disabled 视觉降级——isDisabled 只去掉链接的 hover 与按压。 */}
+				<Breadcrumbs items={["Home", "Products", "Electronics", "Laptop"]} disabled />
+			</DemoBlock>
+			<DemoBlock title="Custom Separator">
+				{/* 文档的 separator 是实心 caret SVG（viewBox 0 0 256 512）——
+				    FILLED 补了 caret-right（路径换算到 24 视框），Icon 按填充画。 */}
+				<Breadcrumbs items={["Home", "Products", "Electronics", "Laptop"]} separator="caret-right" />
+			</DemoBlock>
+			<DemoBlock title="Custom Styles">
+				{/* Tailwind 定制档：rounded-lg（8）bg-default-soft px-3 py-2 容器；
+				    条目 hover 换 accent + 下划线；末项 font-medium foreground
+				    （覆盖默认 text-link——Tailwind 工具类在组件类之后生效）。 */}
+				<View
+					style={{
+						flexDirection: "row",
+						alignItems: "center",
+						gap: space.x1_5,
+						flexWrap: "wrap",
+						borderRadius: radius.lg,
+						backgroundColor: T.defaultSoft,
+						paddingHorizontal: space.x3,
+						paddingVertical: space.x2,
+						alignSelf: "flex-start",
+					}}
+				>
+					<BreadcrumbLink label="Home" hoverFg={T.accent} />
 					<Icon name="chevron-right" size={12} color={T.muted} />
-					<StyledButton label="More" variant={1} size="sm" icon="ellipsis" iconOnly />
+					<BreadcrumbLink label="Products" hoverFg={T.accent} />
 					<Icon name="chevron-right" size={12} color={T.muted} />
-					<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>Components</Text>
+					<Text style={{ fontSize: text.sm.size, lineHeight: 20, fontWeight: "500", color: T.foreground }}>
+						Laptop
+					</Text>
 				</View>
 			</DemoBlock>
 		</View>
@@ -429,6 +494,7 @@ function MenuBody(props: { items: MenuEntry[]; picked: () => string; onPick: (la
 
 function MenuDemo() {
 	const open = signal(false);
+	const anchorNode = signal<YNode | null>(null);
 	const picked = signal("Account Settings");
 	const items: MenuEntry[] = [
 		{ label: "Profile", icon: "user" },
@@ -442,21 +508,21 @@ function MenuDemo() {
 	return (
 		<View style={{ gap: space.x5 }}>
 			<DemoBlock title="Basic">
-				<View style={{ position: "relative", alignSelf: "flex-start" }}>
+				{/* 包壳 View 兼作 Overlay 锚点（ref 存信号）；点外部 / ESC / 再按
+				    触发器都收起。 */}
+				<View ref={(node) => anchorNode.set(node)} style={{ alignSelf: "flex-start" }}>
 					<StyledButton label="Open menu" icon="chevron-down" onPress={() => open.update((v) => !v)} />
-					<If when={open()}>
-						<View style={{ position: "absolute", top: 42, left: 0, zIndex: 10 }}>
-							<MenuBody
-								items={items}
-								picked={() => picked()}
-								onPick={(label) => {
-									picked.set(label);
-									open.set(false);
-								}}
-							/>
-						</View>
-					</If>
 				</View>
+				<KitPopover open={open} anchor={anchorNode} onClose={() => open.set(false)}>
+					<MenuBody
+						items={items}
+						picked={() => picked()}
+						onPick={(label) => {
+							picked.set(label);
+							open.set(false);
+						}}
+					/>
+				</KitPopover>
 			</DemoBlock>
 			<DemoBlock title="Static Menu">
 				<MenuBody
@@ -471,30 +537,29 @@ function MenuDemo() {
 
 function DropdownDemo() {
 	const open = signal(false);
+	const anchorNode = signal<YNode | null>(null);
 	const picked = signal("");
 	return (
 		<View style={{ gap: space.x5 }}>
 			<DemoBlock title="Basic">
-				<View style={{ position: "relative", alignSelf: "flex-start" }}>
+				<View ref={(node) => anchorNode.set(node)} style={{ alignSelf: "flex-start" }}>
 					<StyledButton label="Open dropdown" icon="chevron-down" onPress={() => open.update((v) => !v)} />
-					<If when={open()}>
-						<View style={{ position: "absolute", top: 42, left: 0, zIndex: 10 }}>
-							<MenuBody
-								width={256}
-								items={[
-									{ label: "Create a merge commit" },
-									{ label: "Squash and merge" },
-									{ label: "Rebase and merge" },
-								]}
-								picked={() => picked()}
-								onPick={(label) => {
-									picked.set(label);
-									open.set(false);
-								}}
-							/>
-						</View>
-					</If>
 				</View>
+				<KitPopover open={open} anchor={anchorNode} onClose={() => open.set(false)}>
+					<MenuBody
+						width={256}
+						items={[
+							{ label: "Create a merge commit" },
+							{ label: "Squash and merge" },
+							{ label: "Rebase and merge" },
+						]}
+						picked={() => picked()}
+						onPick={(label) => {
+							picked.set(label);
+							open.set(false);
+						}}
+					/>
+				</KitPopover>
 			</DemoBlock>
 			<DemoBlock title="With Labels and Descriptions">
 				<View style={{ gap: space.x2, width: 288 }}>
@@ -617,6 +682,7 @@ export {
 	DisclosureDemo,
 	DisclosureGroupDemo,
 	DropdownDemo,
+	Link,
 	LinkDemo,
 	LinkButtonDemo,
 	MenuDemo,

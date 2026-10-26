@@ -1,30 +1,31 @@
 // 左侧栏 —— 版式对照截图。
 //
 //   宽 268
-//   头部（高 56，上下各 8）：折叠按钮（品牌行已按人工指示移除，2026-10-25）
-//   选择器 + 搜索（px-12，间距 8）
-//   滚动区：当前分类的组件清单（一组标题 + mono 条目，条目 36 高、圆角 8）
-//     当前页：主色 10% 底 + 主色文字
+//   顶行（高 56，上下各 8）：搜索（铺满；折叠按钮与折叠功能已按人工指示
+//     整体移除，2026-10-25；品牌行更早移除）
+//   平台过滤选择器（px-12）：桌面 / 移动 / 共通
+//   滚动区：当前过滤档的组件清单——**不分组、按 label 字母序**（2026-10-25
+//     人工指示；条目 36 高、圆角 8），当前页：主色 10% 底 + 主色文字
 //
-// 行为：分类切换（清单整棵换）、当前页切换、侧栏折叠、⌘K 打开搜索。
+// 行为：平台过滤（清单按档过滤）、当前页切换、⌘K 打开搜索。
 
-import { Scroll, Text, View, signal, type JSX } from "nsh";
+import { Scroll, Text, View, signal, type JSX, type YNode } from "nsh";
 import { Button } from "nsh/base";
 import { color, layout, radius, shadow, space, text } from "./tokens";
 import { Icon } from "./Icon";
 import { Kbd } from "./ui";
-import { CategoryMenu, CategoryPicker } from "./overlays";
-import { CATEGORY_NAV, type NavGroup, type NavItem } from "./nav";
+import { KitPopover } from "./kit";
+import { PlatformMenu, PlatformPicker } from "./overlays";
+import { itemsOfPlatform, platformOf, type NavItem, type Platform } from "./nav";
 
 export interface SidebarProps {
 	current: () => string;
-	/** 当前分类（0=Native / 1=Kit 合并清单；树下标与选择器档一一对应）。 */
-	category: () => number;
-	onCategory: (index: number) => void;
+	/** 当前平台过滤档（desktop / mobile / common）；清单只显示该档条目。 */
+	platform: () => Platform;
+	onPlatform: (platform: Platform) => void;
 	open: (id: string) => boolean;
 	toggle: (id: string) => void;
 	onSelect: (id: string) => void;
-	onCollapse: () => void;
 	onSearch: () => void;
 }
 
@@ -37,6 +38,8 @@ function NavRow(props: {
 	expandable?: boolean;
 	expanded?: boolean;
 	depth?: number;
+	/** 平台档（`platformOf`）：行尾出「桌面 / 移动 / 共通」badge。 */
+	platform?: Platform;
 	onPress: () => void;
 }) {
 	return (
@@ -76,6 +79,31 @@ function NavRow(props: {
 				>
 					{props.label}
 				</Text>
+			</If>
+			{/* 平台档 badge（行尾：桌面 / 移动专属、双平台共通） */}
+			<If when={!!props.platform}>
+				<View
+					style={{
+						paddingHorizontal: space.x1_5,
+						paddingVertical: 1,
+						borderRadius: radius.full,
+						backgroundColor: color.secondary,
+					}}
+				>
+					<Text
+						style={{
+							fontSize: text.xs.size,
+							lineHeight: text.xs.line,
+							color: color.mutedForeground,
+						}}
+					>
+						{props.platform === "mobile"
+							? "移动"
+							: props.platform === "common"
+								? "共通"
+								: "桌面"}
+					</Text>
+				</View>
 			</If>
 			<If when={props.expandable === true}>
 				<View
@@ -117,6 +145,7 @@ function NavEntry(props: {
 				expandable={hasChildren()}
 				expanded={expanded()}
 				depth={props.depth}
+				platform={platformOf(props.item)}
 				onPress={() => {
 					if (hasChildren()) {
 						props.toggle(props.item.id);
@@ -152,85 +181,14 @@ function NavEntry(props: {
 	);
 }
 
-/** 一个导航分组（标题 + 条目）。 */
-function Group(props: {
-	group: NavGroup;
-	index: number;
-	current: () => string;
-	open: (id: string) => boolean;
-	toggle: (id: string) => void;
-	onSelect: (id: string) => void;
-}) {
-	return (
-		<View style={{ gap: 2 }}>
-			<Text
-				style={{
-					marginTop: props.index === 0 ? 0 : space.x6,
-					marginBottom: space.x1_5,
-					paddingHorizontal: space.x2_5,
-					fontSize: text.xs.size,
-					lineHeight: text.xs.line,
-					fontWeight: "500",
-					color: color.mutedForeground,
-				}}
-			>
-				{props.group.title}
-			</Text>
-			{props.group.items.map((item) => (
-				<NavEntry
-					item={item}
-					depth={0}
-					current={props.current}
-					open={props.open}
-					toggle={props.toggle}
-					onSelect={props.onSelect}
-				/>
-			))}
-		</View>
-	);
-}
-
-/** 头部行（高 56）：只留折叠按钮。 */
-function SidebarHeader(props: { onCollapse: () => void }) {
-	return (
-		<View
-			style={{
-				height: layout.headerHeight,
-				marginVertical: space.x2,
-				paddingLeft: space.x3,
-				paddingRight: space.x3,
-				flexDirection: "row",
-				alignItems: "center",
-				gap: space.x2,
-			}}
-		>
-			<View style={{ flex: 1 }} />
-			<Button
-				onPress={props.onCollapse}
-				accessibilityLabel="Collapse Sidebar"
-				style={{
-					width: 32,
-					height: 32,
-					alignItems: "center",
-					justifyContent: "center",
-					borderRadius: radius.md,
-				}}
-				hoverStyle={{ backgroundColor: color.accent }}
-			>
-				<Icon name="panel-left" size={18} color={color.iconMuted} />
-			</Button>
-		</View>
-	);
-}
-
-/** 搜索按钮（带 ⌘K 键帽的那个）。 */
+/** 搜索按钮（带 ⌘K 键帽的那个；铺满顶行——折叠按钮移除后不再给它留位）。 */
 function SearchTrigger(props: { onPress: () => void }) {
 	return (
 		<Button
 			onPress={props.onPress}
 			accessibilityLabel="Search"
 			style={{
-				width: "100%",
+				flex: 1,
 				height: 40,
 				flexDirection: "row",
 				alignItems: "center",
@@ -256,10 +214,12 @@ function SearchTrigger(props: { onPress: () => void }) {
 }
 
 export function Sidebar(props: SidebarProps) {
-	// 分类菜单的开合归侧栏管：面板要挂在本组件**根部的 DOM 末尾**再配高
-	// zIndex——嵌在触发钮容器里会被后面的导航 Scroll 盖住（zIndex 只在
-	// 兄弟节点间比较）。见 overlays.tsx 的 `CategoryPicker` 注释。
+	// 平台过滤菜单由 KitPopover（层 1 Overlay）承载：面板渲染在根 surface
+	// 顶层（不再需要挂 DOM 末尾 + zIndex——旧自绘面板嵌在触发钮容器里会被
+	// 后面的导航 Scroll 盖住），且点面板与触发器以外的任意区域、ESC 都收起
+	// （触发器本身不算「外部」，再按触发钮仍是开合）。
 	const menuOpen = signal(false);
+	const pickerNode = signal<YNode | null>(null);
 
 	return (
 		<View
@@ -271,21 +231,31 @@ export function Sidebar(props: SidebarProps) {
 			}}
 		>
 			<View style={{ flex: 1 }}>
-				{/* 头部行（只留折叠按钮） */}
-				<SidebarHeader onCollapse={props.onCollapse} />
-
-				{/* 选择器 + 搜索 */}
-				<View style={{ paddingHorizontal: space.x3, gap: space.x2 }}>
-					<CategoryPicker
-						selected={props.category}
-						open={menuOpen}
-						onToggle={() => menuOpen.update((value) => !value)}
-					/>
-
+				{/* 顶行：搜索（原折叠按钮所在行，折叠已移除） */}
+				<View
+					style={{
+						height: layout.headerHeight,
+						marginVertical: space.x2,
+						paddingHorizontal: space.x3,
+						flexDirection: "row",
+						alignItems: "center",
+					}}
+				>
 					<SearchTrigger onPress={props.onSearch} />
 				</View>
 
-				{/* 导航：当前分类的组件清单（选择器换档时整棵换） */}
+				{/* 平台过滤选择器（包壳 View 的 ref 兼作 Overlay 锚点） */}
+				<View style={{ paddingHorizontal: space.x3 }}>
+					<View ref={(node) => pickerNode.set(node)}>
+						<PlatformPicker
+							selected={props.platform}
+							open={menuOpen}
+							onToggle={() => menuOpen.update((value) => !value)}
+						/>
+					</View>
+				</View>
+
+				{/* 导航：当前过滤档的组件清单（不分组、字母序；换档时整列换） */}
 				<Scroll
 					style={{ flex: 1, marginTop: space.x2 }}
 					contentStyle={{
@@ -295,10 +265,10 @@ export function Sidebar(props: SidebarProps) {
 					}}
 				>
 					<View style={{ gap: space.x0_5 }}>
-						{(CATEGORY_NAV[props.category()] ?? []).map((group, index) => (
-							<Group
-								group={group}
-								index={index}
+						{itemsOfPlatform(props.platform()).map((item) => (
+							<NavEntry
+								item={item}
+								depth={0}
 								current={props.current}
 								open={props.open}
 								toggle={props.toggle}
@@ -309,33 +279,30 @@ export function Sidebar(props: SidebarProps) {
 				</Scroll>
 			</View>
 
-			{/* 分类菜单面板：DOM 末尾 + 高 zIndex，后面的导航 Scroll 盖不住它。
-			    top = 头部行（56 + 上下 margin 8×2）+ 触发钮 40 + 间距 8。 */}
-			<If when={menuOpen()}>
-				<View
-					style={{
-						position: "absolute",
-						top: layout.headerHeight + space.x2 * 2 + 40 + space.x2,
-						left: space.x3,
-						right: space.x3,
-						zIndex: 1000,
-						padding: space.x1,
-						borderWidth: 1,
-						borderColor: color.border,
-						borderRadius: radius.xxl,
-						backgroundColor: color.popover,
-						boxShadow: shadow.lg,
+			{/* 平台过滤菜单：KitPopover（Overlay）承载，点外部 / ESC 收起。
+			    面板宽 = 侧栏 268 − 左右 12 内边。 */}
+			<KitPopover
+				open={menuOpen}
+				anchor={pickerNode}
+				width={layout.sidebarWidth - space.x3 * 2}
+				onClose={() => menuOpen.set(false)}
+				style={{
+					padding: space.x1,
+					borderWidth: 1,
+					borderColor: color.border,
+					borderRadius: radius.xxl,
+					backgroundColor: color.popover,
+					boxShadow: shadow.lg,
+				}}
+			>
+				<PlatformMenu
+					selected={props.platform}
+					onSelect={(platform) => {
+						props.onPlatform(platform);
+						menuOpen.set(false);
 					}}
-				>
-					<CategoryMenu
-						selected={props.category}
-						onSelect={(index) => {
-							props.onCategory(index);
-							menuOpen.set(false);
-						}}
-					/>
-				</View>
-			</If>
+				/>
+			</KitPopover>
 		</View>
 	);
 }

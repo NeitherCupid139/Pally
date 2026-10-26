@@ -6,11 +6,11 @@
 // 底、选中 accent-soft 底 + accent-soft-foreground 字色。CloseButton 24×24、
 // 圆角 12、bg-default、字色 muted、按下 scale 0.93。
 
-import { Text, View, signal, type ViewStyle } from "nsh";
+import { Text, View, signal, type ViewStyle, type YNode } from "nsh";
 import { Button } from "nsh/base";
 import { space, text } from "./tokens";
 import { Icon } from "./Icon";
-import { BUTTON_SIZES, BUTTON_VARIANTS, DemoBlock, StyledButton, T, TShadow } from "./kit";
+import { BUTTON_SIZES, BUTTON_VARIANTS, DemoBlock, KitPopover, StyledButton, T, TShadow } from "./kit";
 
 // ---------------------------------------------------------------------------
 // ButtonGroup
@@ -154,80 +154,79 @@ function ButtonGroup(props: {
 
 function ButtonGroupDemo() {
 	const menuOpen = signal(false);
+	const anchorNode = signal<YNode | null>(null);
 	const picked = signal("");
 	return (
 		<View style={{ gap: space.x5 }}>
 			<DemoBlock title="Basic">
-				<View style={{ gap: space.x5 }}>
-					{/* 单钮 + 下拉（浮层为自绘——nsh/base 的 trigger 型浮层实测点不开） */}
-					<View style={{ position: "relative", alignSelf: "flex-start" }}>
-						<ButtonGroup
-							items={[
-								{ label: "Merge pull request" },
-								{
-									icon: "chevron-down",
-									iconOnly: true,
-									onPress: () => menuOpen.update((v) => !v),
-								},
-							]}
-						/>
-						<If when={menuOpen()}>
-							<View
-								style={{
-									position: "absolute",
-									top: 44,
-									left: 0,
-									width: 290,
-									borderRadius: 12,
-									backgroundColor: T.surface,
-									boxShadow: TShadow.overlay,
-									padding: space.x1,
-									zIndex: 10,
-								}}
-							>
-								{[
-									{
-										title: "Create a merge commit",
-										desc: "All commits from this branch will be added to the base branch",
-									},
-									{
-										title: "Squash and merge",
-										desc: "The 14 commits from this branch will be combined into one commit in the base branch",
-									},
-									{
-										title: "Rebase and merge",
-										desc: "The 14 commits from this branch will be rebased and added to the base branch",
-									},
-								].map((item) => (
-									<Button
-										onPress={() => {
-											picked.set(item.title);
-											menuOpen.set(false);
-										}}
-										accessibilityLabel={item.title}
-										style={{
-											flexDirection: "column",
-											alignItems: "flex-start",
-											gap: space.x1,
-											paddingHorizontal: space.x3,
-											paddingVertical: space.x2_5,
-											borderRadius: 8,
-										}}
-										hoverStyle={{ backgroundColor: T.defaultBg }}
-									>
-										<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>
-											{item.title}
-										</Text>
-										<Text style={{ fontSize: text.sm.size, color: T.muted }}>
-											{item.desc}
-										</Text>
-									</Button>
-								))}
-							</View>
-						</If>
-					</View>
-					{/* Individual buttons */}
-					<View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.x2, rowGap: space.x4 }}>
+				{/* 下拉浮层由 KitPopover（层 1 Overlay）承载：根 surface 顶层不跨块
+				    压盖，点外部 / ESC / 再按触发钮都收起（2026-10-25；包壳 View 的
+				    ref 兼作锚点）。 */}
+				<View ref={(node) => anchorNode.set(node)} style={{ alignSelf: "flex-start" }}>
+					<ButtonGroup
+						items={[
+							{ label: "Merge pull request" },
+							{
+								icon: "chevron-down",
+								iconOnly: true,
+								onPress: () => menuOpen.update((v) => !v),
+							},
+						]}
+					/>
+				</View>
+				<KitPopover
+					open={menuOpen}
+					anchor={anchorNode}
+					width={290}
+					onClose={() => menuOpen.set(false)}
+					style={{
+						borderRadius: 12,
+						backgroundColor: T.surface,
+						boxShadow: TShadow.overlay,
+						padding: space.x1,
+					}}
+				>
+					{[
+						{
+							title: "Create a merge commit",
+							desc: "All commits from this branch will be added to the base branch",
+						},
+						{
+							title: "Squash and merge",
+							desc: "The 14 commits from this branch will be combined into one commit in the base branch",
+						},
+						{
+							title: "Rebase and merge",
+							desc: "The 14 commits from this branch will be rebased and added to the base branch",
+						},
+					].map((item) => (
+						<Button
+							onPress={() => {
+								picked.set(item.title);
+								menuOpen.set(false);
+							}}
+							accessibilityLabel={item.title}
+							style={{
+								flexDirection: "column",
+								alignItems: "flex-start",
+								gap: space.x1,
+								paddingHorizontal: space.x3,
+								paddingVertical: space.x2_5,
+								borderRadius: 8,
+							}}
+							hoverStyle={{ backgroundColor: T.defaultBg }}
+						>
+							<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>
+								{item.title}
+							</Text>
+							<Text style={{ fontSize: text.sm.size, color: T.muted }}>
+								{item.desc}
+							</Text>
+						</Button>
+					))}
+				</KitPopover>
+				{/* Individual buttons */}
+				<View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.x2, rowGap: space.x4 }}>
 						<ButtonGroup
 							variant={2}
 							items={[
@@ -250,12 +249,11 @@ function ButtonGroupDemo() {
 							]}
 						/>
 					</View>
-					<If when={!!picked()}>
-						<Text style={{ fontSize: text.sm.size, color: T.muted }}>
-							{`Picked: ${picked()}`}
-						</Text>
-					</If>
-				</View>
+				<If when={!!picked()}>
+					<Text style={{ fontSize: text.sm.size, color: T.muted }}>
+						{`Picked: ${picked()}`}
+					</Text>
+				</If>
 			</DemoBlock>
 			<DemoBlock title="Variants">
 				<View style={{ gap: space.x4 }}>
@@ -775,4 +773,4 @@ function ToggleButtonGroupDemo() {
 	);
 }
 
-export { ButtonGroupDemo, CloseButtonDemo, ToggleButtonDemo, ToggleButtonGroupDemo };
+export { ButtonGroup, ButtonGroupDemo, CloseButton, CloseButtonDemo, ToggleButtonDemo, ToggleButtonGroupDemo };

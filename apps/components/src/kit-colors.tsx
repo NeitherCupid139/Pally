@@ -6,10 +6,10 @@
 // 浮层组合（swatch 行 + area + slider + 字段）。NSH 无取色交互——示例展示
 // 形态与静态值。
 
-import { Text, View, signal } from "nsh";
+import { Text, View, signal, type YNode } from "nsh";
 import { Button } from "nsh/base";
 import { space, text } from "./tokens";
-import { DemoBlock, T, TShadow } from "./kit";
+import { DemoBlock, KitPopover, T, TShadow } from "./kit";
 
 const SWATCH_COLORS = [
 	"#ff383c", "#f5a524", "#17c964", "#0485f7",
@@ -194,11 +194,14 @@ function ColorFieldDemo() {
 
 function ColorPickerDemo() {
 	const open = signal(false);
+	const anchorNode = signal<YNode | null>(null);
 	const picked = signal("#0485f7");
 	return (
 		<View style={{ gap: space.x5 }}>
 			<DemoBlock title="Basic">
-				<View style={{ position: "relative", alignSelf: "flex-start" }}>
+				{/* 包壳 View 兼作 Overlay 锚点（ref 存信号）；点外部 / ESC / 再按
+				    触发器都收起。 */}
+				<View ref={(node) => anchorNode.set(node)} style={{ alignSelf: "flex-start" }}>
 					<Button
 						onPress={() => open.update((v) => !v)}
 						accessibilityLabel="Open color picker"
@@ -217,35 +220,32 @@ function ColorPickerDemo() {
 						<View style={{ width: 20, height: 20, borderRadius: 6, backgroundColor: picked() }} />
 						<Text style={{ fontSize: text.sm.size, color: T.foreground }}>{picked().toUpperCase()}</Text>
 					</Button>
-					<If when={open()}>
-						<View
-							style={{
-								position: "absolute",
-								top: 42,
-								left: 0,
-								width: 264,
-								gap: space.x3,
-								padding: space.x4,
-								borderRadius: 24,
-								backgroundColor: T.surface,
-								boxShadow: TShadow.overlay,
-								zIndex: 10,
-							}}
-						>
-							<View style={{ flexDirection: "row", gap: space.x2, flexWrap: "wrap" }}>
-								{SWATCH_COLORS.map((color) => (
-									<ColorSwatch
-										color={color}
-										selected={picked() === color}
-										onPress={() => picked.set(color)}
-									/>
-								))}
-							</View>
-							<ColorAreaShape x={0.7} y={0.6} />
-							<ColorSliderShape value={0.7} />
-						</View>
-					</If>
 				</View>
+				<KitPopover
+					open={open}
+					anchor={anchorNode}
+					width={264}
+					onClose={() => open.set(false)}
+					style={{
+						gap: space.x3,
+						padding: space.x4,
+						borderRadius: 24,
+						backgroundColor: T.surface,
+						boxShadow: TShadow.overlay,
+					}}
+				>
+					<View style={{ flexDirection: "row", gap: space.x2, flexWrap: "wrap" }}>
+						{SWATCH_COLORS.map((color) => (
+							<ColorSwatch
+								color={color}
+								selected={picked() === color}
+								onPress={() => picked.set(color)}
+							/>
+						))}
+					</View>
+					<ColorAreaShape x={0.7} y={0.6} />
+					<ColorSliderShape value={0.7} />
+				</KitPopover>
 			</DemoBlock>
 		</View>
 	);

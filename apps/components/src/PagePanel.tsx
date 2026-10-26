@@ -7,24 +7,21 @@
 //     副标题 18pt 灰
 //     操作行 + 分隔线
 //     正文（16/28）
-//     包管理器标签 + 代码块（右上角复制）
+//     活示例（demos.tsx）
 //     2 列链接卡片
 
 import { Scroll, Text, View, type JSX } from "nsh";
-import { Button, Tab, Tabs } from "nsh/base";
-import { Clipboard } from "nsh/clipboard";
+import { Button } from "nsh/base";
 import { color, layout, radius, shadow, space, text } from "./tokens";
 import { Icon } from "./Icon";
 import { type DocPage } from "./pages";
-import { Card, IconButton, UIButton } from "./ui";
+import { Card, UIButton } from "./ui";
 import { DemoSection } from "./demos";
 
 export interface PageProps {
 	page: () => DocPage;
 	/** 面包屑的组名。 */
 	group: () => string;
-	tabs: () => number;
-	setTab: (index: number) => void;
 	copied: () => boolean;
 	onCopy: () => void;
 	onNavigate: (id: string) => void;
@@ -66,7 +63,7 @@ function Breadcrumb(props: { group: () => string; page: () => DocPage }) {
 
 /**
  * 双形态组件（如 Button）页面右上角的「桌面 / 移动」切换 tab。自绘分段钮
- * （触发钮与条目全是 `Button.onPress`，与侧栏分类选择器同一套已验证机制）；
+ * （触发钮与条目全是 `Button.onPress`，与侧栏平台过滤选择器同一套已验证机制）；
  * 形态是**静态双树 + `<If>` 切换**——写在 style 属性里的派生样式会被
  * 「组件体只跑一次」冻结，不把动态值写进属性（见 SwitchDemo 的同一教训）。
  * 移动 / 桌面专属组件页没有这个 tab。
@@ -109,129 +106,6 @@ function VariantTabs(props: { active: "desktop" | "mobile"; onVariant: (v: numbe
 			{seg("桌面", props.active === "desktop", () => props.onVariant(0))}
 			{seg("移动", props.active === "mobile", () => props.onVariant(1))}
 		</View>
-	);
-}
-
-/** 代码块：标签行（px-8，选中项主色下划线）+ 代码 + 右下角复制。 */
-function CodeTabs(props: PageProps) {
-	const code = () => props.page().code;
-	return (
-		<If when={!!code()}>
-			<View
-				style={{
-					borderWidth: 1,
-					borderColor: color.border,
-					borderRadius: radius.xl,
-					overflow: "hidden",
-					marginVertical: space.x4,
-					backgroundColor: color.card,
-				}}
-			>
-				<View
-					style={{
-						flexDirection: "row",
-						paddingHorizontal: space.x2,
-						overflow: "hidden",
-					}}
-				>
-					<Tabs style={{ flexDirection: "row" }}>
-						{(code()?.tabs ?? []).map((tab, index) => (
-							<Tab
-								selected={props.tabs() === index}
-								onPress={() => props.setTab(index)}
-								style={{
-									position: "relative",
-									paddingHorizontal: space.x2,
-									paddingVertical: space.x1_5,
-									justifyContent: "center",
-								}}
-							>
-								<Text
-									style={{
-										fontSize: text.sm.size,
-										fontWeight: "500",
-										color: props.tabs() === index ? color.primary : color.mutedForeground,
-									}}
-								>
-									{tab.label}
-								</Text>
-								{/* 选中态下划线：`absolute inset-x-2 bottom-0 h-px` */}
-								<If when={props.tabs() === index}>
-									<View
-										style={{
-											position: "absolute",
-											left: space.x2,
-											right: space.x2,
-											bottom: 0,
-											height: 1,
-											backgroundColor: color.primary,
-										}}
-									/>
-								</If>
-							</Tab>
-						))}
-					</Tabs>
-				</View>
-
-				{/* 代码区：bg-fd-secondary，右上角复制 */}
-				<View
-					style={{
-						position: "relative",
-						backgroundColor: color.secondary,
-						borderTopWidth: 1,
-						borderTopColor: color.border,
-					}}
-				>
-					<Scroll horizontal style={{ maxHeight: 600 }}>
-						<View style={{ paddingVertical: space.x3_5, paddingHorizontal: space.x4 }}>
-							{/* 代码行：按 shiki 的 token 分段着色（纯色，不做背景高亮） */}
-							<View style={{ flexDirection: "row", flexWrap: "wrap" }}>
-								<Each
-									of={
-										(code()?.tabs[props.tabs()] ?? code()?.tabs[0])?.tokens ?? [
-											{
-												text:
-													(code()?.tabs[props.tabs()] ?? code()?.tabs[0])?.code ?? "",
-												color: "#4c4f69",
-											},
-										]
-									}
-									key={(part) => part.text}
-								>
-									{(part) => (
-										<Text
-											style={{
-												fontSize: text.code.size,
-												lineHeight: text.code.line,
-												fontFamily: "monospace",
-												color: part().color,
-											}}
-										>
-											{part().text}
-										</Text>
-									)}
-								</Each>
-							</View>
-						</View>
-					</Scroll>
-					<View style={{ position: "absolute", top: space.x2, right: space.x2 }}>
-						<IconButton
-							name="clipboard"
-							size={28}
-							iconSize={16}
-							label={props.copied() ? "Copied" : "Copy Text"}
-							color={props.copied() ? color.icon : color.iconMuted}
-							onPress={() => {
-								void Clipboard.writeText(
-									(code()?.tabs[props.tabs()] ?? code()?.tabs[0])?.code ?? "",
-								);
-								props.onCopy();
-							}}
-						/>
-					</View>
-				</View>
-			</View>
-		</If>
 	);
 }
 
@@ -392,7 +266,7 @@ export function PagePanel(props: PageProps) {
 			>
 				<Breadcrumb group={props.group} page={props.page} />
 				<View style={{ flex: 1 }} />
-				{/* 双形态组件的 桌面 / 移动 tab（右上角；专属组件页与 Native 档不显示） */}
+				{/* 双形态组件的 桌面 / 移动 tab（右上角；专属组件页不显示） */}
 				<If when={props.showVariant?.() ?? false}>
 					<If
 						when={props.variant?.() === 1}
@@ -454,7 +328,6 @@ export function PagePanel(props: PageProps) {
 
 					<Lead page={props.page} onNavigate={props.onNavigate} />
 					<DemoSection id={() => props.page().id} />
-					<CodeTabs {...props} />
 					<Cards page={props.page} onNavigate={props.onNavigate} wide={() => layout.pageWidth > 0} />
 
 					<Sections page={props.page} />

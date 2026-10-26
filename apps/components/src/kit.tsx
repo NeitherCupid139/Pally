@@ -4,7 +4,7 @@
 // 色值是其 oklch 主题变量精确换算成 sRGB 的结果（soft 档保留 alpha），尺寸 /
 // 圆角 / 字号按其组件 css 的桌面档。各套件页不自己调色，一律从这里取。
 
-import { Text, View, type JSX, type ViewStyle } from "nsh";
+import { Overlay, Text, View, type Align, type JSX, type Placement, type ViewStyle, type YNode } from "nsh";
 import { Button } from "nsh/base";
 import { space, text } from "./tokens";
 import { Icon } from "./Icon";
@@ -60,6 +60,8 @@ export const T = {
 	dangerSoftFg: "#b43635",
 	/** `--separator` */
 	separator: "#e4e4e7",
+	/** `--separator-tertiary`（surface 81% × 前景 19% ≈ zinc-300） */
+	separatorTertiary: "#d4d4d8",
 	/** `--border` */
 	border: "#dedee0",
 	/** `--default-soft` / hover */
@@ -194,8 +196,16 @@ export function Spinner(props: { size?: number; color?: string }) {
 	);
 }
 
-/** 套件页的示例小节：标题 + 内容。 */
-export function DemoBlock(props: { title: string; children: JSX.Element | JSX.Element[] }) {
+/** 套件页的示例小节：标题 + 内容。
+ *
+ *  raised 已废弃（2026-10-25）：浮层全部改由 `KitPopover`（层 1 `Overlay`）
+ *  承载，渲染在根 surface 顶层、不存在跨块压盖，不再需要递减 zIndex。 */
+export function DemoBlock(props: {
+	title: string;
+	/** 已废弃；仅兼容旧调用，不生效。 */
+	raised?: boolean | number;
+	children: JSX.Element | JSX.Element[];
+}) {
 	return (
 		<View style={{ gap: space.x2 }}>
 			<Text style={{ fontSize: text.sm.size, fontWeight: "600", color: T.foreground }}>
@@ -203,5 +213,48 @@ export function DemoBlock(props: { title: string; children: JSX.Element | JSX.El
 			</Text>
 			{props.children}
 		</View>
+	);
+}
+
+/** 锚定浮层的统一挂法（2026-10-25 定案，取代「绝对定位 + zIndex + raised」）。
+ *
+ *  面板由层 1 的 `Overlay` 承载：渲染在根 surface 顶层——不会被后面的示例块
+ *  盖住（zIndex 只在兄弟节点间比较的整类问题消失）、不随父布局裁切，还跟着
+ *  触发器滚动移动；按**触发器与面板以外**的任意区域（`onPressOutside`——
+ *  触发器本身不算外部，再按触发钮仍是正常开合）或 ESC / Android 返回
+ *  （`onCancel`）都要收起——Overlay 的文档语义是「关闭是应用的事」，所以这里
+ *  只回调，由调用方把 open 置回 false。
+ *
+ *  anchor 是触发器（或其包壳 View）的 ref 信号：`ref={(node) => sig.set(node)}`
+ *  ——sig.set 是原生方法不能解下来裸传，必须包闭包。width 是面板宽：锚定
+ *  Overlay **不继承触发器宽度**，固定宽的直接给数；随容器撑满的（stretch）
+ *  按所在容器算好传定值。菜单内容（MenuBody / SuggestPopover / DatePickerBody
+ *  等）是自带底色阴影的整卡，不用再包样式。 */
+export function KitPopover(props: {
+	open: () => boolean;
+	anchor: () => YNode | null;
+	/** 面板宽；不传按内容收缩。 */
+	width?: number;
+	placement?: Placement;
+	align?: Align;
+	offset?: number;
+	onClose: () => void;
+	style?: ViewStyle;
+	children: JSX.Element | JSX.Element[];
+}) {
+	return (
+		<If when={props.open() && !!props.anchor()}>
+			<Overlay
+				anchor={props.anchor() ?? null}
+				placement={props.placement ?? "bottom"}
+				align={props.align ?? "start"}
+				offset={props.offset ?? 6}
+				onPressOutside={props.onClose}
+				onCancel={props.onClose}
+				style={{ width: props.width, ...(props.style ?? {}) }}
+			>
+				{props.children}
+			</Overlay>
+		</If>
 	);
 }

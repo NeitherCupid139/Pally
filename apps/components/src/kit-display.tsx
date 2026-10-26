@@ -1,17 +1,35 @@
 // 套件 · 展示族 —— Badge / Chip / TagGroup / Avatar(-Group) / Card / Separator /
 // Surface / Toolbar / Kbd / Typography / Text / Table / ListBox / ListGroup。
 //
-// 视觉规格（桌面档）：Badge min 28 胶囊 text-xs；Chip 圆角 16、px 8 py 2、
+// 视觉规格（桌面档，对照 HeroUI v3 badge.css）：Badge = Anchor 锚定 + 四角
+// placement 外抛 min/4、primary/secondary/soft × 五色、sm 16 / md 28 / lg 32
+// 胶囊或圆点 + 1px background 描边；Chip 圆角 16、px 8 py 2、
 // 12 medium（soft 档 = soft 底 + soft-foreground，solid = 实底）；Avatar
-// sm 32 / md 40 / lg 48、fallback 缩写 bg-default、soft 档 soft 底；Card
-// p 16 gap 12 白底 + surface 影；ListBox 白卡 p 8、条目 min-h 36 圆角 16、
-// hover default、选中 accent-soft；Table primary = surface-secondary 底白行。
+// 对照 HeroUI v3 avatar.css：sm 32 / md 40 / lg 48 圆形（CSS rounded-2xl/3xl
+// 落在方形上被夹成半边）、fallback 满幅 bg-default + color 的 soft-foreground
+// 文字色、soft 档透明容器 + soft 底、图片 absolute 满幅 cover 盖 fallback；
+// AvatarGroup 对照 avatar-group.css：-8 负边距重叠、clip 新月缝 = radial mask
+// 的底色垫片圆近似（seamColor 须配底）、ring = 0 0 0 2px background 缝环、
+// grid gap 12 无重叠、max 自动 +N / count 显式计数；Card 对照 card.css：
+// flex col gap 12 p 16 圆角 24 + surface 影（transparent 无底无影），四档
+// 语义底 default=surface 白 / secondary=surface-secondary /
+// tertiary=surface-tertiary，header 无内距、title 14/24 medium、
+// description 14/20 muted、content gap 4、footer row；ListBox 白卡 p 8、
+// 条目 min-h 36 圆角 16、
+// hover default、选中 accent-soft；Table 对照 HeroUI v3 table.css：primary
+// 灰底容器（圆角 20）+ 白卡表体（圆角 16、行 hover surface/40、选中
+// surface/10）、secondary 透明行 + 圆角灰表头卡，th 12 medium muted 带列间
+// 1×16 竖线、单元格 px 16 py 12。
 
-import { Text, View, signal, type JSX } from "nsh";
+import { Scroll, Text, View, signal, type JSX, type TextStyle, type ViewStyle } from "nsh";
+import { Image } from "nsh/image";
 import { Button } from "nsh/base";
-import { space, text } from "./tokens";
+import { shadow, space, text } from "./tokens";
 import { Icon } from "./Icon";
-import { DemoBlock, T, TShadow } from "./kit";
+import { DemoBlock, Spinner, StyledButton, T, TShadow } from "./kit";
+import { CloseButton } from "./kit-buttons";
+import { Checkbox, FieldLabel, Input } from "./kit-forms";
+import { Link } from "./kit-navigation";
 
 // ---------------------------------------------------------------------------
 // Chip / TagGroup / Badge
@@ -149,80 +167,204 @@ function TagGroupDemo() {
 	);
 }
 
-/** Badge：min 28 胶囊、12 medium、边框 1 background；sm 16 / lg 32。 */
-function Badge(props: {
-	children?: string;
-	dot?: boolean;
-	color?: ChipColor;
-	size?: "sm" | "md" | "lg";
-}) {
-	const color = props.color ?? "default";
-	const fg = CHIP_PALETTE[color].fg;
-	const dims =
-		props.size === "sm"
-			? { min: 16, font: 10, radius: 8 }
-			: props.size === "lg"
-				? { min: 32, font: text.sm.size, radius: 16 }
-				: { min: 28, font: text.xs.size, radius: 999 };
+type BadgeColor = "default" | "accent" | "success" | "warning" | "danger";
+type BadgeVariant = "primary" | "secondary" | "soft";
+type BadgeSize = "sm" | "md" | "lg";
+type BadgePlacement = "top-right" | "top-left" | "bottom-right" | "bottom-left";
+
+/** color × variant → [bg, fg]，逐条对照 badge.css 的 compound variants。 */
+const BADGE_PALETTE: Record<BadgeColor, Record<BadgeVariant, [string, string]>> = {
+	accent: {
+		primary: [T.accent, T.accentFg],
+		secondary: [T.defaultBg, T.accentSoftFg],
+		soft: [T.accentSoft, T.accentSoftFg],
+	},
+	default: {
+		primary: [T.defaultBg, T.foreground],
+		secondary: [T.defaultBg, T.foreground],
+		soft: [T.defaultSoft, T.foreground],
+	},
+	success: {
+		primary: [T.success, T.successFg],
+		secondary: [T.defaultBg, T.successSoftFg],
+		soft: [T.successSoft, T.successSoftFg],
+	},
+	warning: {
+		primary: [T.warning, T.warningFg],
+		secondary: [T.defaultBg, T.warningSoftFg],
+		soft: [T.warningSoft, T.warningSoftFg],
+	},
+	danger: {
+		primary: [T.danger, T.dangerFg],
+		secondary: [T.defaultBg, T.dangerSoftFg],
+		soft: [T.dangerSoft, T.dangerSoftFg],
+	},
+};
+
+/** min 高与圆角：CSS 原值（sm 12 / md 24 / lg 16）都 ≥ min 高的一半，渲染时
+ *  被夹成胶囊或圆，这里直接落夹后的值。 */
+const BADGE_SIZES: Record<BadgeSize, { min: number; font: number; line: number; radius: number }> = {
+	sm: { min: 16, font: 10, line: 13, radius: 8 },
+	md: { min: 28, font: 12, line: 16, radius: 14 },
+	lg: { min: 32, font: 14, line: 20, radius: 16 },
+};
+
+/** BadgeAnchor：relative 包裹层，锚定元素与 Badge 并排（inline-flex 语义）。 */
+function BadgeAnchor(props: { children: JSX.Element | JSX.Element[] }) {
 	return (
-		<View
-			style={{
-				minWidth: props.dot ? dims.min - 12 : dims.min,
-				height: props.dot ? undefined : dims.min,
-				borderRadius: props.dot ? 999 : dims.radius,
-				borderWidth: 1,
-				borderColor: T.background,
-				backgroundColor: T.defaultBg,
-				alignItems: "center",
-				justifyContent: "center",
-				paddingHorizontal: props.dot ? 0 : 6,
-				alignSelf: "flex-start",
-			}}
-		>
-			<If when={props.dot ?? false}>
-				<View style={{ width: 6, height: 6, borderRadius: 3, marginVertical: 7, backgroundColor: fg }} />
-			</If>
-			<If when={!props.dot}>
-				<Text style={{ fontSize: dims.font, fontWeight: "500", color: fg }}>{props.children ?? ""}</Text>
+		<View style={{ position: "relative", flexDirection: "row", alignSelf: "flex-start" }}>
+			{props.children}
+		</View>
+	);
+}
+
+/** Badge（对照 HeroUI v3）：min 高胶囊/圆 + 1px background 描边；无内容 = 圆点。
+ *  placement 默认 top-right（HeroUI 的 placement class 恒为 absolute，须配
+ *  BadgeAnchor 用）——CSS 的 translate(±25%) 按自身宽高算，NSH transform 只收
+ *  数字，这里按 min 高的四分之一外抛：高度恰为 min（精确），宽文字档横向差
+ *  ≤2px。 */
+function Badge(props: {
+	children?: string | number;
+	/** lucide 图标档（With Content 的 Bell）。 */
+	icon?: string;
+	color?: BadgeColor;
+	variant?: BadgeVariant;
+	size?: BadgeSize;
+	placement?: BadgePlacement;
+}) {
+	const dims = BADGE_SIZES[props.size ?? "md"];
+	const [bg, fg] = BADGE_PALETTE[props.color ?? "default"][props.variant ?? "primary"];
+	const dot = props.children === undefined && !props.icon;
+	const placement = props.placement ?? "top-right";
+	const quarter = dims.min / 4;
+	const style: ViewStyle = {
+		position: "absolute",
+		zIndex: 1,
+		flexDirection: "row",
+		alignItems: "center",
+		justifyContent: "center",
+		gap: 2,
+		borderRadius: dot ? dims.min / 2 : dims.radius,
+		borderWidth: 1,
+		borderColor: T.background,
+		backgroundColor: bg,
+	};
+	if (placement.startsWith("top")) style.top = -quarter;
+	else style.bottom = -quarter;
+	if (placement.endsWith("right")) style.right = -quarter;
+	else style.left = -quarter;
+	if (dot) {
+		style.width = dims.min;
+		style.height = dims.min;
+	} else {
+		style.minWidth = dims.min;
+		style.minHeight = dims.min;
+		style.paddingHorizontal = 2;
+	}
+	return (
+		<View style={style}>
+			<If when={!dot}>
+				<If
+					when={!!props.icon}
+					else={
+						<Text style={{ fontSize: dims.font, fontWeight: "500", lineHeight: dims.line, color: fg }}>
+							{props.children ?? ""}
+						</Text>
+					}
+				>
+					<Icon name={props.icon ?? "bell"} size={dims.font} color={fg} />
+				</If>
 			</If>
 		</View>
 	);
 }
 
 function BadgeDemo() {
+	const colors: BadgeColor[] = ["default", "accent", "success", "warning", "danger"];
+	const variants: Array<{ label: string; key: BadgeVariant }> = [
+		{ label: "Primary", key: "primary" },
+		{ label: "Secondary", key: "secondary" },
+		{ label: "Soft", key: "soft" },
+	];
+	const anchored = (badge: JSX.Element) => (
+		<BadgeAnchor>
+			<Avatar>JD</Avatar>
+			{badge}
+		</BadgeAnchor>
+	);
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
-				<Badge>12</Badge>
+			<DemoBlock title="Usage">
+				<View style={{ flexDirection: "row", alignItems: "center", gap: space.x6 }}>
+					<BadgeAnchor>
+						<Avatar>JD</Avatar>
+						<Badge color="danger" size="sm">5</Badge>
+					</BadgeAnchor>
+					<BadgeAnchor>
+						<Avatar>AB</Avatar>
+						<Badge color="accent" size="sm">New</Badge>
+					</BadgeAnchor>
+					<BadgeAnchor>
+						<Avatar>CD</Avatar>
+						<Badge color="success" size="sm" placement="bottom-right" />
+					</BadgeAnchor>
+				</View>
 			</DemoBlock>
-			<DemoBlock title="Colors">
-				<View style={{ flexDirection: "row", gap: space.x2 }}>
-					<Badge color="accent">12</Badge>
-					<Badge color="success">New</Badge>
-					<Badge color="warning">14</Badge>
-					<Badge color="danger">99+</Badge>
+			<DemoBlock title="Variants">
+				<View style={{ gap: space.x8 }}>
+					{variants.map((variant) => (
+						<View style={{ gap: space.x4 }}>
+							<Text style={{ fontSize: text.sm.size, fontWeight: "600", color: T.muted }}>
+								{variant.label}
+							</Text>
+							<View style={{ flexDirection: "row", alignItems: "center", gap: space.x6 }}>
+								{colors.map((color) =>
+									anchored(<Badge color={color} variant={variant.key} size="sm">5</Badge>)
+								)}
+							</View>
+						</View>
+					))}
 				</View>
 			</DemoBlock>
 			<DemoBlock title="Sizes">
-				<View style={{ flexDirection: "row", gap: space.x2, alignItems: "center" }}>
-					<Badge size="sm" color="accent">5</Badge>
-					<Badge size="md" color="accent">12</Badge>
-					<Badge size="lg" color="accent">150</Badge>
+				<View style={{ flexDirection: "row", alignItems: "center", gap: space.x6 }}>
+					{(["sm", "md", "lg"] as const).map((size) => (
+						<BadgeAnchor>
+							<Avatar size={size}>JD</Avatar>
+							<Badge color="danger" size={size}>5</Badge>
+						</BadgeAnchor>
+					))}
+				</View>
+			</DemoBlock>
+			<DemoBlock title="Colors">
+				<View style={{ flexDirection: "row", alignItems: "center", gap: space.x6 }}>
+					{colors.map((color) => anchored(<Badge color={color} size="sm" />))}
+				</View>
+			</DemoBlock>
+			<DemoBlock title="Placements">
+				<View style={{ flexDirection: "row", alignItems: "flex-start", gap: space.x8 }}>
+					{(["top-right", "top-left", "bottom-right", "bottom-left"] as const).map((placement) => (
+						<View style={{ flexDirection: "column", alignItems: "center", gap: space.x2 }}>
+						<BadgeAnchor>
+							<Avatar>JD</Avatar>
+							<Badge color="accent" size="sm" placement={placement} />
+						</BadgeAnchor>
+							<Text style={{ fontSize: text.xs.size, color: T.muted }}>{placement}</Text>
+						</View>
+					))}
 				</View>
 			</DemoBlock>
 			<DemoBlock title="Dot">
-				<View style={{ flexDirection: "row", gap: space.x2 }}>
-					<Badge dot color="accent" />
-					<Badge dot color="success" />
-					<Badge dot color="danger" />
+				<View style={{ flexDirection: "row", alignItems: "center", gap: space.x6 }}>
+					{(["accent", "success", "warning", "danger"] as const).map((color) =>
+						anchored(<Badge color={color} size="sm" placement="bottom-right" />)
+					)}
 				</View>
 			</DemoBlock>
-			<DemoBlock title="With Avatar">
-				<View style={{ flexDirection: "row", alignItems: "flex-start", gap: space.x2 }}>
-					<Avatar name="JG" size="md" color="accent" soft />
-					<View style={{ marginTop: -6, marginLeft: -10 }}>
-						<Badge size="sm" color="danger">3</Badge>
-					</View>
+			<DemoBlock title="With Content">
+				<View style={{ flexDirection: "row", alignItems: "center", gap: space.x6 }}>
+					{["5", "New", "99+"].map((label) => anchored(<Badge color="danger" size="sm">{label}</Badge>))}
+					{anchored(<Badge color="accent" size="sm" icon="bell" />)}
 				</View>
 			</DemoBlock>
 		</View>
@@ -230,34 +372,202 @@ function BadgeDemo() {
 }
 
 // ---------------------------------------------------------------------------
-// Avatar / AvatarGroup
+// Avatar / AvatarGroup（对照 HeroUI v3 avatar.css）
 // ---------------------------------------------------------------------------
 
-/** Avatar：sm 32 / md 40 / lg 48、圆形、缩写 fallback；soft 档 soft 底。 */
+type AvatarColor = "default" | "accent" | "success" | "warning" | "danger";
+
+/** color → fallback 文字色（`--{color}-soft-foreground`；default = eclipse 前景）。 */
+const AVATAR_FG: Record<AvatarColor, string> = {
+	default: T.foreground,
+	accent: T.accentSoftFg,
+	success: T.successSoftFg,
+	warning: T.warningSoftFg,
+	danger: T.dangerSoftFg,
+};
+
+/** soft 档 fallback 底色（`--{color}-soft`）。 */
+const AVATAR_SOFT_BG: Record<AvatarColor, string> = {
+	default: T.defaultSoft,
+	accent: T.accentSoft,
+	success: T.successSoft,
+	warning: T.warningSoft,
+	danger: T.dangerSoft,
+};
+
+/** 三档尺寸（size-8/10/12）与 fallback 字号（text-xs/sm/base）。 */
+const AVATAR_SIZE = { sm: 32, md: 40, lg: 48 } as const;
+const AVATAR_FONT = {
+	sm: text.xs.size,
+	md: text.sm.size,
+	lg: text.base.size,
+} as const;
+
+/** 文档示例用的图源（heroui.chat 与官方 CDN）。 */
+const AVATAR_IMG = {
+	john: "https://img.heroui.chat/image/avatar?w=400&h=400&u=3",
+	blue: "https://heroui-assets.nyc3.cdn.digitaloceanspaces.com/avatars/blue.jpg",
+	green: "https://heroui-assets.nyc3.cdn.digitaloceanspaces.com/avatars/green.jpg",
+	purple: "https://heroui-assets.nyc3.cdn.digitaloceanspaces.com/avatars/purple.jpg",
+	orange: "https://heroui-assets.nyc3.cdn.digitaloceanspaces.com/avatars/orange.jpg",
+	red: "https://heroui-assets.nyc3.cdn.digitaloceanspaces.com/avatars/red.jpg",
+	/** Variants 的 img 行：u=3/4/5/8/16。 */
+	row: [
+		"https://img.heroui.chat/image/avatar?w=400&h=400&u=3",
+		"https://img.heroui.chat/image/avatar?w=400&h=400&u=4",
+		"https://img.heroui.chat/image/avatar?w=400&h=400&u=5",
+		"https://img.heroui.chat/image/avatar?w=400&h=400&u=8",
+		"https://img.heroui.chat/image/avatar?w=400&h=400&u=16",
+	],
+	/** Fallback with delay：故意无效的地址。 */
+	broken: "https://invalid-url-to-show-fallback.com/image.jpg",
+} as const;
+
+/** 文档示例的 fallback 文本都由全名取各词首字母。 */
+const avatarInitials = (name: string) =>
+	name
+		.split(" ")
+		.map((part) => part[0])
+		.join("");
+
+/** Avatar（对照 HeroUI v3）：容器 overflow hidden 圆形——CSS 的 rounded-2xl/3xl
+ *  （16/24）落在方形上被夹成半边（16 = 32/2、24 → 20 = 40/2、24 = 48/2），
+ *  三档都是圆；fallback 满幅居中，default 档底 bg-default、文字取 color 的
+ *  soft-foreground，soft 档容器透明、fallback 用 soft 底。
+ *
+ *  有 src 时叠 Image（absolute 满幅 cover，加载成功盖住 fallback，失败留
+ *  fallback；CSS 的 250ms 透明度渐变 NSH 表达不了，直接切换）；delayMs 拖迟
+ *  fallback 出现（快速加载防闪——时限内没 loaded 才放行）。
+ *
+ *  radius 对应 HeroUI 的 className 定制（NSH 无 class 机制落成 prop）；ring
+ *  只给 AvatarGroup 用——组在 CSS 里给每个成员补 2px background 缝环，NSH
+ *  无法从外部给子视图加样式，落成成员自己的 prop。 */
 function Avatar(props: {
-	name: string;
+	/** 文字 fallback（Avatar.Fallback 的文本）。 */
+	children?: string;
+	/** 图片地址（Avatar.Image 的 src）。 */
+	src?: string;
+	/** 图片无障碍描述（alt）。 */
+	alt?: string;
+	/** fallback 延迟出现的毫秒数。 */
+	delayMs?: number;
+	/** 图标 fallback（继承各档文字色）。 */
+	icon?: string;
 	size?: "sm" | "md" | "lg";
-	color?: ChipColor;
-	soft?: boolean;
-	bordered?: boolean;
+	color?: AvatarColor;
+	/** "soft" = 透明容器 + soft 底 fallback；缺省 default 档。 */
+	variant?: "default" | "soft";
+	/** 自定义圆角（默认 size/2 圆）。 */
+	radius?: number;
+	/** AvatarGroup 缝环（0 0 0 2px background）。 */
 	ring?: boolean;
+	/** 自定义像素尺寸（HeroUI 走 className；NSH 落成 prop，卡内 16/20/56 用）。 */
+	sizePx?: number;
+	/** 配合 sizePx 的字号（缺省 ≤20 取 12、其余 14）。 */
+	fontPx?: number;
 }) {
-	const size = props.size === "sm" ? 32 : props.size === "lg" ? 48 : 40;
-	const font = props.size === "sm" ? text.xs.size : props.size === "lg" ? text.base.size : text.sm.size;
-	const entry = CHIP_PALETTE[props.color ?? "default"];
+	const size = props.sizePx ?? AVATAR_SIZE[props.size ?? "md"];
+	const font =
+		props.fontPx ??
+		(props.sizePx !== undefined
+			? props.sizePx <= 20
+				? text.xs.size
+				: text.sm.size
+			: AVATAR_FONT[props.size ?? "md"]);
+	const fg = AVATAR_FG[props.color ?? "default"];
+	const soft = props.variant === "soft";
+	// 图片加载态只服务 delayMs 的放行判断（无延迟时 fallback 恒在、被图盖住）。
+	const loaded = signal(false);
+	if (props.src && props.delayMs) {
+		setTimeout(() => {
+			if (!loaded()) showFallback.set(true);
+		}, props.delayMs);
+	}
+	const showFallback = signal(!props.delayMs);
 	return (
 		<View
 			style={{
 				width: size,
 				height: size,
-				borderRadius: size / 2,
-				backgroundColor: props.soft ? entry.softBg : T.defaultBg,
+				borderRadius: props.radius ?? size / 2,
+				overflow: "hidden",
+				flexShrink: 0,
 				alignItems: "center",
 				justifyContent: "center",
-				boxShadow: props.bordered || props.ring ? `0 0 0 2px ${T.background}` : undefined,
+				backgroundColor: soft ? "transparent" : T.defaultBg,
+				boxShadow: props.ring ? `0 0 0 2px ${T.background}` : undefined,
 			}}
 		>
-			<Text style={{ fontSize: font, fontWeight: "500", color: entry.fg }}>{props.name}</Text>
+			<If when={showFallback()}>
+				<View
+					style={{
+						position: "absolute",
+						left: 0,
+						top: 0,
+						width: size,
+						height: size,
+						alignItems: "center",
+						justifyContent: "center",
+						borderRadius: props.radius ?? size / 2,
+						backgroundColor: soft ? AVATAR_SOFT_BG[props.color ?? "default"] : T.defaultBg,
+					}}
+				>
+					<If
+						when={props.icon !== undefined}
+						else={
+							<If when={props.children !== undefined}>
+								<Text
+									style={{
+										fontSize: AVATAR_FONT[props.size ?? "md"],
+										fontWeight: "500",
+										color: fg,
+									}}
+								>
+									{props.children ?? ""}
+								</Text>
+							</If>
+						}
+					>
+						<Icon name={props.icon ?? "user"} size={16} color={fg} />
+					</If>
+				</View>
+			</If>
+			<If when={props.src !== undefined}>
+				<Image
+					src={props.src}
+					accessibilityLabel={props.alt}
+					resizeMode="cover"
+					onLoad={() => loaded.set(true)}
+					style={{
+						position: "absolute",
+						left: 0,
+						top: 0,
+						width: size,
+						height: size,
+					}}
+				/>
+			</If>
+		</View>
+	);
+}
+
+/** Variants 矩阵的一行（或表头）：标签列 96 + 五个 80 居中格，gap 12。 */
+function AvatarMatrixRow(props: {
+	label?: string;
+	/** 每列渲染一个头像。 */
+	cell: (color: AvatarColor) => JSX.Element;
+}) {
+	const colors: AvatarColor[] = ["accent", "default", "success", "warning", "danger"];
+	return (
+		<View style={{ flexDirection: "row", alignItems: "center", gap: space.x3 }}>
+			<View style={{ width: 96 }}>
+				<If when={props.label !== undefined}>
+					<Text style={{ fontSize: text.sm.size, color: T.muted }}>{props.label ?? ""}</Text>
+				</If>
+			</View>
+			{colors.map((color) => (
+				<View style={{ width: 80, alignItems: "center" }}>{props.cell(color)}</View>
+			))}
 		</View>
 	);
 }
@@ -265,68 +575,283 @@ function Avatar(props: {
 function AvatarDemo() {
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
-				<Avatar name="JG" />
+			<DemoBlock title="Usage">
+				<View style={{ flexDirection: "row", alignItems: "center", gap: space.x4 }}>
+					<Avatar src={AVATAR_IMG.john} alt="John Doe">JD</Avatar>
+					<Avatar src={AVATAR_IMG.blue} alt="Blue">B</Avatar>
+					<Avatar>JR</Avatar>
+				</View>
 			</DemoBlock>
 			<DemoBlock title="Sizes">
-				<View style={{ flexDirection: "row", gap: space.x3, alignItems: "center" }}>
-					<Avatar name="SM" size="sm" />
-					<Avatar name="MD" size="md" />
-					<Avatar name="LG" size="lg" />
+				<View style={{ flexDirection: "row", alignItems: "center", gap: space.x4 }}>
+					<Avatar size="sm" src={AVATAR_IMG.blue} alt="Small Avatar">SM</Avatar>
+					<Avatar size="md" src={AVATAR_IMG.purple} alt="Medium Avatar">MD</Avatar>
+					<Avatar size="lg" src={AVATAR_IMG.red} alt="Large Avatar">LG</Avatar>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Colors (soft)">
-				<View style={{ flexDirection: "row", gap: space.x3 }}>
-					<Avatar name="AC" color="accent" soft />
-					<Avatar name="SU" color="success" soft />
-					<Avatar name="WA" color="warning" soft />
-					<Avatar name="DA" color="danger" soft />
+			<DemoBlock title="Colors">
+				<View style={{ flexDirection: "row", alignItems: "center", gap: space.x4 }}>
+					<Avatar color="default">DF</Avatar>
+					<Avatar color="accent">AC</Avatar>
+					<Avatar color="success">SC</Avatar>
+					<Avatar color="warning">WR</Avatar>
+					<Avatar color="danger">DG</Avatar>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Bordered">
-				<Avatar name="JG" color="accent" soft bordered />
+			<DemoBlock title="Variants">
+				<View style={{ width: 556, gap: space.x3 }}>
+					<AvatarMatrixRow
+						cell={(color) => (
+							<Text style={{ fontSize: text.xs.size, color: T.muted, textTransform: "capitalize" }}>
+								{color}
+							</Text>
+						)}
+					/>
+					<View style={{ height: 1, alignSelf: "stretch", backgroundColor: T.separator }} />
+					<AvatarMatrixRow label="letter" cell={(color) => <Avatar color={color}>AG</Avatar>} />
+					<AvatarMatrixRow
+						label="letter soft"
+						cell={(color) => (
+							<Avatar color={color} variant="soft">AG</Avatar>
+						)}
+					/>
+					<AvatarMatrixRow label="icon" cell={(color) => <Avatar color={color} icon="user" />} />
+					<AvatarMatrixRow
+						label="icon soft"
+						cell={(color) => <Avatar color={color} variant="soft" icon="user" />}
+					/>
+					<AvatarMatrixRow
+						label="img"
+						cell={(color) => (
+							<Avatar
+								color={color}
+								src={AVATAR_IMG.row[["accent", "default", "success", "warning", "danger"].indexOf(color)]}
+							>
+								{color.charAt(0).toUpperCase()}
+							</Avatar>
+						)}
+					/>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="Fallback Content">
+				<View style={{ flexDirection: "row", alignItems: "center", gap: space.x4 }}>
+					<Avatar>JD</Avatar>
+					<Avatar icon="user" />
+					<Avatar src={AVATAR_IMG.broken} alt="Delayed Avatar" delayMs={600}>NA</Avatar>
+					{/* Custom styled fallback：渐变（pink→purple）NSH 表达不了，
+					    取尾色 purple-500 实底近似。 */}
+					<View
+						style={{
+							width: 40,
+							height: 40,
+							borderRadius: 20,
+							alignItems: "center",
+							justifyContent: "center",
+							backgroundColor: "#a855f7",
+						}}
+					>
+						<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: "#ffffff" }}>GB</Text>
+					</View>
+				</View>
 			</DemoBlock>
 		</View>
 	);
 }
 
+/** AvatarGroup 文档示例的成员（名字 + 图像，fallback 取首字母）。 */
+const AVATAR_GROUP_USERS = [
+	{ id: 1, name: "John Doe", image: AVATAR_IMG.blue },
+	{ id: 2, name: "Kate Wilson", image: AVATAR_IMG.green },
+	{ id: 3, name: "Emily Chen", image: AVATAR_IMG.purple },
+	{ id: 4, name: "Michael Brown", image: AVATAR_IMG.orange },
+	{ id: 5, name: "Olivia Davis", image: AVATAR_IMG.red },
+] as const;
+
+/** AvatarGroup（对照 HeroUI v3 avatar-group.css）：行内条状堆叠，兄弟间
+ *  -overlapGap（默认 8 = 0.5rem）负边距重叠；overlap="clip"（默认）= 新月缝
+ *  —— CSS 用 radial mask 把非末位子级在「下一颗圆心、半径 size/2+2px」内
+ *  裁掉，NSH 无 mask，改为在该处垫一枚底色圆（后一颗头像盖住圆心部分，露出
+ *  2px 弧缝；垫片颜色须与组身后实际底色一致，见 seamColor）；overlap="ring"
+ *  = 每颗 0 0 0 2px background 缝环（Avatar.ring）；grid = flex-wrap gap 12、
+ *  无重叠无缝。max 截断成员并自动补 +N 计数；count 显式计数不被 max 截、
+ *  出现即压制自动计数。size/color/variant 是成员与计数的缺省档（对应
+ *  React Context 只下传直接子级）。 */
+function AvatarGroup(props: {
+	/** 成员（直接 Avatar 子级的扁平化）：src 图片 / fallback 文字 / icon 图标，
+	 *  未给档位的成员吃组的缺省档。 */
+	items: Array<{
+		alt?: string;
+		color?: AvatarColor;
+		fallback?: string;
+		icon?: string;
+		size?: "sm" | "md" | "lg";
+		src?: string;
+		variant?: "default" | "soft";
+	}>;
+	/** 显式溢出计数（AvatarGroup.Count）。 */
+	count?: string;
+	/** 最多渲染几颗成员头像，超出自动补 +N。 */
+	max?: number;
+	/** 组缺省档。 */
+	size?: "sm" | "md" | "lg";
+	color?: AvatarColor;
+	variant?: "default" | "soft";
+	/** 网格档：flex-wrap gap 12，无重叠无缝。 */
+	grid?: boolean;
+	/** 重叠形态：clip 新月缝（默认）/ ring 缝环；grid 下无效。 */
+	overlap?: "clip" | "ring";
+	/** 重叠距离 px（--avatar-group-overlap，默认 8）。 */
+	overlapGap?: number;
+	/** clip 缝垫片颜色：默认 --background（页底）；组坐在有色底上演示时传该底色。 */
+	seamColor?: string;
+}) {
+	const size = AVATAR_SIZE[props.size ?? "md"];
+	const gap = props.overlapGap ?? 8;
+	const shown = props.max !== undefined ? props.items.slice(0, props.max) : props.items;
+	const autoCount =
+		props.max !== undefined && props.items.length > props.max
+			? `+${props.items.length - props.max}`
+			: undefined;
+	const countText = props.count ?? autoCount;
+	const total = shown.length + (countText !== undefined ? 1 : 0);
+	return (
+		<View
+			style={{
+				flexDirection: "row",
+				alignItems: "center",
+				flexWrap: props.grid ? "wrap" : "nowrap",
+				gap: props.grid ? space.x3 : 0,
+			}}
+		>
+			{Array.from({ length: total }, (_, index) => {
+				const isCount = index >= shown.length;
+				const item = isCount ? undefined : shown[index];
+				return (
+					<View
+						style={{
+							position: "relative",
+							marginLeft: !props.grid && index > 0 ? -gap : undefined,
+						}}
+					>
+						<Avatar
+							src={item?.src}
+							alt={item?.alt}
+							icon={item?.icon}
+							size={isCount ? props.size : (item?.size ?? props.size)}
+							color={item?.color ?? props.color}
+							variant={item?.variant ?? props.variant}
+							ring={!props.grid && props.overlap === "ring"}
+						>
+							{isCount ? (countText ?? "") : item?.fallback}
+						</Avatar>
+						<If when={!props.grid && props.overlap !== "ring" && index < total - 1}>
+							{/* 新月缝垫片：圆心=下一颗圆心（本格坐标 size-gap+size/2）、
+							    半径 size/2+2（比头像大出缝宽 2px）。 */}
+							<View
+								style={{
+									position: "absolute",
+									left: size - gap - 2,
+									top: -2,
+									width: size + 4,
+									height: size + 4,
+									borderRadius: (size + 4) / 2,
+									backgroundColor: props.seamColor ?? T.background,
+								}}
+							/>
+						</If>
+					</View>
+				);
+			})}
+		</View>
+	);
+}
+
 function AvatarGroupDemo() {
+	const member = (user: (typeof AVATAR_GROUP_USERS)[number]) => ({
+		alt: user.name,
+		src: user.image,
+		fallback: avatarInitials(user.name),
+	});
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
-				<View style={{ flexDirection: "row" }}>
-					<Avatar name="JG" color="accent" soft ring />
-					<View style={{ marginLeft: -8 }}>
-						<Avatar name="VL" color="success" soft ring />
-					</View>
-					<View style={{ marginLeft: -8 }}>
-						<Avatar name="MK" color="warning" soft ring />
-					</View>
-					<View style={{ marginLeft: -8 }}>
-						<Avatar name="AN" color="danger" soft ring />
-					</View>
-				</View>
+			<DemoBlock title="Usage">
+				<AvatarGroup items={AVATAR_GROUP_USERS.slice(0, 4).map(member)} />
+			</DemoBlock>
+			<DemoBlock title="Max">
+				<AvatarGroup items={AVATAR_GROUP_USERS.map(member)} max={3} />
 			</DemoBlock>
 			<DemoBlock title="With Count">
-				<View style={{ flexDirection: "row" }}>
-					<Avatar name="JG" color="accent" soft ring />
-					<View style={{ marginLeft: -8 }}>
-						<Avatar name="VL" color="success" soft ring />
-					</View>
-					<View style={{ marginLeft: -8 }}>
-						<Avatar name="+5" color="default" soft ring />
-					</View>
+				<AvatarGroup size="sm" items={AVATAR_GROUP_USERS.slice(0, 3).map(member)} count="+9" />
+			</DemoBlock>
+			<DemoBlock title="Sizes">
+				<View style={{ gap: space.x6, alignItems: "center" }}>
+					{(["sm", "md", "lg"] as const).map((size) => (
+						<View style={{ gap: space.x2, alignItems: "center" }}>
+							<Text style={{ fontSize: text.sm.size, color: T.muted }}>
+								{size === "sm" ? "Small" : size === "lg" ? "Large" : "Medium (default)"}
+							</Text>
+							<AvatarGroup size={size} items={AVATAR_GROUP_USERS.slice(0, 4).map(member)} />
+						</View>
+					))}
 				</View>
 			</DemoBlock>
 			<DemoBlock title="Grid">
-				<View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.x3 }}>
-					{["JG", "VL", "MK", "AN", "RS", "TP"].map((name, index) => (
-						<Avatar
-							name={name}
-							color={["accent", "success", "warning", "danger", "default", "accent"][index] as ChipColor}
-							soft
-						/>
+				<AvatarGroup grid max={5} items={AVATAR_GROUP_USERS.map(member)} />
+			</DemoBlock>
+			<DemoBlock title="Overlap">
+				<View style={{ gap: space.x6, alignItems: "flex-start" }}>
+					{(["clip", "ring"] as const).map((overlap) => (
+						<View style={{ gap: space.x2 }}>
+							<Text style={{ fontSize: text.sm.size, color: T.muted }}>{overlap}</Text>
+							{/* 条纹底（repeating-linear-gradient）NSH 表达不了，取
+							    color-mix(danger 6%, surface) 的实底近似 #fff3f3。 */}
+							<View style={{ borderRadius: 12, padding: space.x6, backgroundColor: "#fff3f3" }}>
+								<AvatarGroup
+									size="lg"
+									overlap={overlap}
+									seamColor="#fff3f3"
+									items={[
+										{ alt: "John", src: AVATAR_IMG.blue, fallback: "JD" },
+										{ fallback: "AB" },
+										{ alt: "Emily", src: AVATAR_IMG.purple, fallback: "EC" },
+										{ fallback: "SM" },
+									]}
+									count="+2"
+								/>
+							</View>
+						</View>
 					))}
+				</View>
+			</DemoBlock>
+			<DemoBlock title="Custom Styles">
+				{/* Assignees 胶囊：rounded-full、1px border/70、surface/95 底、
+				    shadow-sm + ring-1 black/4；重叠距离 0.7rem = 11px。 */}
+				<View
+					style={{
+						flexDirection: "row",
+						alignItems: "center",
+						gap: space.x2_5,
+						alignSelf: "flex-start",
+						borderRadius: 999,
+						borderWidth: 1,
+						borderColor: "rgba(222,222,224,0.7)",
+						backgroundColor: "rgba(255,255,255,0.95)",
+						paddingVertical: space.x1,
+						paddingLeft: space.x1,
+						paddingRight: space.x3,
+						boxShadow: `${shadow.sm}, 0 0 0 1px rgba(0,0,0,0.04)`,
+					}}
+				>
+					<AvatarGroup
+						size="sm"
+						overlapGap={11}
+						seamColor="#ffffff"
+						items={[...AVATAR_GROUP_USERS.slice(0, 3).map(member), { icon: "user" }]}
+						count="+3"
+					/>
+					<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>
+						Assignees
+					</Text>
 				</View>
 			</DemoBlock>
 		</View>
@@ -337,87 +862,520 @@ function AvatarGroupDemo() {
 // Card / Separator / Surface / Toolbar / Kbd
 // ---------------------------------------------------------------------------
 
-/** Card：白底、p 16、gap 12、title 14 medium / description 14 muted。 */
+// ---------------------------------------------------------------------------
+// Card（对照 HeroUI v3 card.css）
+// ---------------------------------------------------------------------------
+
+const CARD_IMG = {
+	cherries: "https://heroui-assets.nyc3.cdn.digitaloceanspaces.com/docs/cherries.jpeg",
+	demo1: "https://heroui-assets.nyc3.cdn.digitaloceanspaces.com/docs/demo1.jpg",
+	demo2: "https://heroui-assets.nyc3.cdn.digitaloceanspaces.com/docs/demo2.jpg",
+	neo1: "https://heroui-assets.nyc3.cdn.digitaloceanspaces.com/docs/neo1.jpeg",
+	neo2: "https://heroui-assets.nyc3.cdn.digitaloceanspaces.com/docs/neo2.jpeg",
+	robot: "https://heroui-assets.nyc3.cdn.digitaloceanspaces.com/docs/robot1.jpeg",
+	avocado: "https://heroui-assets.nyc3.cdn.digitaloceanspaces.com/docs/avocado.jpeg",
+	oranges: "https://heroui-assets.nyc3.cdn.digitaloceanspaces.com/docs/oranges.jpeg",
+} as const;
+
+/** 四档语义底色（card.css 为准：default = surface 白——文档散文的
+ *  「default=surface-secondary」是笔误）。 */
+const CARD_BG = {
+	transparent: "transparent",
+	default: T.surface,
+	secondary: T.surfaceSecondary,
+	tertiary: T.surfaceTertiary,
+} as const;
+
+/** Card（对照 HeroUI v3）：flex col gap 12 p 16、圆角 min(32, radius-3xl)=24、
+ *  surface 影（transparent 档无底无影）；row = 横向布局（md:flex-row）；图片
+ *  卡需要裁切时由演示传 style.overflow。 */
 function Card(props: {
-	title?: string;
-	description?: string;
-	secondary?: boolean;
-	footer?: JSX.Element;
-	children?: JSX.Element;
+	children?: JSX.Element | JSX.Element[];
+	variant?: "transparent" | "default" | "secondary" | "tertiary";
 	width?: number;
+	/** 覆盖默认 gap 12（With Avatar 的 gap-2）。 */
+	gap?: number;
+	/** 覆盖默认 p 16（透明小卡的 p-1）。 */
+	padding?: number;
+	/** 横向布局。 */
+	row?: boolean;
+	/** 其他覆盖（overflow hidden / minHeight / flex 等）。 */
+	style?: ViewStyle;
 }) {
+	const variant = props.variant ?? "default";
 	return (
 		<View
 			style={{
-				gap: space.x3,
-				padding: space.x4,
-				width: props.width ?? 360,
+				position: "relative",
+				flexDirection: props.row ? "row" : "column",
+				alignItems: props.row ? "stretch" : undefined,
+				gap: props.gap ?? space.x3,
+				padding: props.padding ?? space.x4,
+				width: props.width,
 				borderRadius: 24,
-				backgroundColor: props.secondary ? T.surfaceSecondary : T.surface,
-				boxShadow: TShadow.surface,
+				backgroundColor: CARD_BG[variant],
+				boxShadow: variant === "transparent" ? undefined : TShadow.surface,
+				alignSelf: "flex-start",
+				...props.style,
 			}}
 		>
-			<If when={!!props.title}>
-				<View style={{ gap: space.x0_5 }}>
-					<Text style={{ fontSize: text.sm.size, lineHeight: 24, fontWeight: "500", color: T.foreground }}>
-						{props.title}
-					</Text>
-					<If when={!!props.description}>
-						<Text style={{ fontSize: text.sm.size, lineHeight: 20, color: T.muted }}>
-							{props.description}
-						</Text>
-					</If>
-				</View>
-			</If>
-			<View style={{ gap: space.x1 }}>{props.children}</View>
-			<If when={!!props.footer}>{props.footer}</If>
+			{props.children}
 		</View>
 	);
 }
 
-function CardDemo() {
+/** Header：flex col、无内部间距（card.css 如此——标题与描述贴着）。 */
+function CardHeader(props: { children?: JSX.Element | JSX.Element[]; style?: ViewStyle }) {
+	return <View style={props.style}>{props.children}</View>;
+}
+
+/** Title：14/24 medium foreground（h3）。 */
+function CardTitle(props: { children: string; style?: TextStyle }) {
 	return (
-		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
-				<Card title="Create project" description="Deploy your new project in one-click.">
-					<Text style={{ fontSize: text.sm.size, color: T.muted }}>
-						You can always change this later.
-					</Text>
+		<Text
+			style={{
+				fontSize: text.sm.size,
+				lineHeight: 24,
+				fontWeight: "500",
+				color: T.foreground,
+				...props.style,
+			}}
+		>
+			{props.children}
+		</Text>
+	);
+}
+
+/** Description：14/20 muted（p）。 */
+function CardDescription(props: { children: string; style?: TextStyle }) {
+	return (
+		<Text style={{ fontSize: text.sm.size, lineHeight: 20, color: T.muted, ...props.style }}>
+			{props.children}
+		</Text>
+	);
+}
+
+/** Content：flex-1 col gap 4。 */
+function CardContent(props: { children?: JSX.Element | JSX.Element[]; style?: ViewStyle }) {
+	return (
+		<View style={{ flex: 1, gap: space.x1, ...props.style }}>{props.children}</View>
+	);
+}
+
+/** Footer：row items-center。 */
+function CardFooter(props: { children?: JSX.Element | JSX.Element[]; style?: ViewStyle }) {
+	return (
+		<View style={{ flexDirection: "row", alignItems: "center", ...props.style }}>
+			{props.children}
+		</View>
+	);
+}
+
+const PRO_FEATURES = [
+	"Unlimited projects and collaborators",
+	"Priority support with 24h response",
+	"Advanced analytics and exports",
+] as const;
+
+function CardDemo() {
+	const email = signal("");
+	const password = signal("");
+	/** 横幅卡（Horizontal Layout，With Images 的 Row 1 同款）。 */
+	const banner = (width: number) => (
+		<Card row width={width}>
+			<View style={{ width: 120, height: 120, borderRadius: 16, overflow: "hidden", flexShrink: 0 }}>
+				<Image
+					src={CARD_IMG.cherries}
+					accessibilityLabel="Cherries"
+					resizeMode="cover"
+					style={{ width: 120, height: 120 }}
+				/>
+			</View>
+			<View style={{ flex: 1, gap: space.x3, justifyContent: "space-between" }}>
+				<CardHeader>
+					<CardTitle style={{ paddingRight: 32 }}>Become an ACME Creator!</CardTitle>
+					<CardDescription>
+						Lorem ipsum dolor sit amet consectetur. Sed arcu donec id aliquam dolor sed
+						amet faucibus etiam.
+					</CardDescription>
+					<View style={{ position: "absolute", right: 12, top: 12 }}>
+						<CloseButton label="Close banner" />
+					</View>
+				</CardHeader>
+				<CardFooter style={{ justifyContent: "space-between", alignSelf: "stretch" }}>
+					<View style={{ gap: 2 }}>
+						<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>
+							Only 10 spots
+						</Text>
+						<Text style={{ fontSize: text.xs.size, color: T.muted }}>Submission ends Oct 10.</Text>
+					</View>
+					<StyledButton label="Apply Now" />
+				</CardFooter>
+			</View>
+		</Card>
+	);
+	/** 白底黑字钮（图片卡上的 tertiary 变体，文档 className bg-white text-black）。 */
+	const whiteButton = (label: string) => (
+		<Button
+			onPress={() => {}}
+			accessibilityLabel={label}
+			style={{
+				height: 32,
+				paddingHorizontal: space.x4,
+				alignItems: "center",
+				justifyContent: "center",
+				borderRadius: 999,
+				backgroundColor: T.surface,
+			}}
+			hoverStyle={{ backgroundColor: "#f0f0f0" }}
+		>
+			<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: "#000000" }}>{label}</Text>
+		</Button>
+	);
+	return (
+		<View style={{ gap: space.x5, alignItems: "flex-start" }}>
+			<DemoBlock title="Usage">
+				<Card width={400}>
+					{/* 文档用 text-primary——v3 主题已无 --primary，按 accent 色系落。 */}
+					<Icon name="circle-dollar-sign" size={24} color={T.accent} />
+					<CardHeader>
+						<CardTitle>Become an Acme Creator!</CardTitle>
+						<CardDescription>
+							Visit the Acme Creator Hub to sign up today and start earning credits from
+							your fans and followers.
+						</CardDescription>
+					</CardHeader>
+					<CardFooter>
+						<Link icon="external-link">Creator Hub</Link>
+					</CardFooter>
 				</Card>
 			</DemoBlock>
-			<DemoBlock title="With Footer">
-				<Card
-					title="Create project"
-					description="Deploy your new project in one-click."
-					footer={
-						<View style={{ flexDirection: "row", gap: space.x2, justifyContent: "flex-end" }}>
-							<Button
-								onPress={() => {}}
-								accessibilityLabel="Cancel"
-								style={{ height: 32, paddingHorizontal: 12, alignItems: "center", borderRadius: 999, backgroundColor: T.defaultBg }}
-								hoverStyle={{ backgroundColor: T.defaultHover }}
-							>
-								<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>Cancel</Text>
-							</Button>
-							<Button
-								onPress={() => {}}
-								accessibilityLabel="Deploy"
-								style={{ height: 32, paddingHorizontal: 12, alignItems: "center", borderRadius: 999, backgroundColor: T.accent }}
-								hoverStyle={{ backgroundColor: T.accentHover }}
-							>
-								<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.accentFg }}>Deploy</Text>
-							</Button>
+			<DemoBlock title="Variants">
+				<View style={{ gap: space.x4 }}>
+					{([
+						{
+							variant: "transparent",
+							title: "Transparent",
+							description: "Minimal prominence with transparent background",
+							content: "Use for less important content or nested cards",
+						},
+						{
+							variant: "default",
+							title: "Default",
+							description: "Standard card appearance (bg-surface)",
+							content: "The default card variant for most use cases",
+						},
+						{
+							variant: "secondary",
+							title: "Secondary",
+							description: "Medium prominence (bg-surface-secondary)",
+							content: "Use to draw moderate attention",
+						},
+						{
+							variant: "tertiary",
+							title: "Tertiary",
+							description: "Higher prominence (bg-surface-tertiary)",
+							content: "Use for primary or featured content",
+						},
+					] as const).map((item) => (
+						<Card variant={item.variant} width={320}>
+							<CardHeader>
+								<CardTitle>{item.title}</CardTitle>
+								<CardDescription>{item.description}</CardDescription>
+							</CardHeader>
+							<CardContent>
+								<Text style={{ fontSize: text.base.size, lineHeight: 24, color: T.foreground }}>
+									{item.content}
+								</Text>
+							</CardContent>
+						</Card>
+					))}
+				</View>
+			</DemoBlock>
+			<DemoBlock title="Horizontal Layout">
+				{banner(640)}
+			</DemoBlock>
+			<DemoBlock title="With Avatar">
+				<View style={{ flexDirection: "row", gap: space.x4 }}>
+					{[
+						{
+							img: CARD_IMG.demo1,
+							alt: "Indie Hackers community",
+							name: "Indie Hackers",
+							members: "148 members",
+							avatar: AVATAR_IMG.red,
+							fallback: "IH",
+							by: "By Martha",
+						},
+						{
+							img: CARD_IMG.demo2,
+							alt: "AI Builders community",
+							name: "AI Builders",
+							members: "362 members",
+							avatar: AVATAR_IMG.blue,
+							fallback: "B",
+							by: "By John",
+						},
+					].map((item) => (
+						<Card width={200} gap={space.x2}>
+							<Image
+								src={item.img}
+								accessibilityLabel={item.alt}
+								resizeMode="cover"
+								style={{ width: 56, height: 56, borderRadius: 16 }}
+							/>
+							<CardHeader>
+								<CardTitle>{item.name}</CardTitle>
+								<CardDescription>{item.members}</CardDescription>
+							</CardHeader>
+							<CardFooter style={{ gap: space.x2 }}>
+								<Avatar sizePx={20} src={item.avatar} alt={item.by}>{item.fallback}</Avatar>
+								<Text style={{ fontSize: text.xs.size, color: T.foreground }}>{item.by}</Text>
+							</CardFooter>
+						</Card>
+					))}
+				</View>
+			</DemoBlock>
+			<DemoBlock title="With Images">
+				<View style={{ width: 672, gap: space.x4 }}>
+					{banner(672)}
+					<View style={{ flexDirection: "row", gap: space.x4, alignSelf: "stretch" }}>
+						<View style={{ flex: 1, gap: space.x4 }}>
+							<Card>
+								<View style={{ position: "absolute", right: 12, top: 12 }}>
+									<CloseButton label="Close notification" />
+								</View>
+								<CardHeader style={{ flexDirection: "row", alignItems: "center", gap: space.x3, paddingRight: 32 }}>
+									<Icon name="circle-dollar-sign" size={32} color={T.accent} />
+									<View style={{ gap: space.x1 }}>
+										<Text
+											style={{
+												fontSize: text.xs.size,
+												fontWeight: "500",
+												color: T.muted,
+												textTransform: "uppercase",
+											}}
+										>
+											Payment
+										</Text>
+										<CardTitle style={{ fontSize: text.base.size }}>
+											You can now withdraw on crypto
+										</CardTitle>
+										<CardDescription>Add your wallet in settings to withdraw</CardDescription>
+									</View>
+								</CardHeader>
+								<CardFooter>
+									<Link>Go to settings</Link>
+								</CardFooter>
+							</Card>
+							<View style={{ flexDirection: "row", gap: space.x4, alignSelf: "stretch" }}>
+								{[
+									{
+										img: CARD_IMG.demo1,
+										name: "Indie Hackers",
+										members: "148 members",
+										avatar: AVATAR_IMG.red,
+										fallback: "JK",
+										by: "By John",
+									},
+									{
+										img: CARD_IMG.demo2,
+										name: "AI Builders",
+										members: "362 members",
+										avatar: AVATAR_IMG.blue,
+										fallback: "M",
+										by: "By Martha",
+									},
+								].map((item) => (
+									<Card gap={space.x2} style={{ flex: 1 }}>
+										<CardHeader>
+											<Avatar sizePx={56} radius={12} src={item.img} alt={item.name}>
+												{item.fallback}
+											</Avatar>
+										</CardHeader>
+										<CardContent style={{ marginTop: space.x1 }}>
+											<Text
+												style={{ fontSize: text.sm.size, lineHeight: 16, fontWeight: "500", color: T.foreground }}
+											>
+												{item.name}
+											</Text>
+											<Text style={{ fontSize: text.xs.size, color: T.muted }}>{item.members}</Text>
+										</CardContent>
+										<CardFooter style={{ gap: space.x2 }}>
+											<Avatar sizePx={16} src={item.avatar} alt={item.by}>{item.fallback}</Avatar>
+											<Text style={{ fontSize: text.xs.size, color: T.muted }}>{item.by}</Text>
+										</CardFooter>
+									</Card>
+								))}
+							</View>
 						</View>
-					}
-				>
-					<Text style={{ fontSize: text.sm.size, color: T.muted }}>
-						Your project will be deployed to the selected environment.
-					</Text>
+						<Card style={{ flex: 1, minHeight: 200, overflow: "hidden", alignSelf: "stretch" }}>
+							<Image
+								src={CARD_IMG.neo2}
+								accessibilityLabel="NEO Home Robot"
+								resizeMode="cover"
+								style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%" }}
+							/>
+							<View style={{ flex: 1, justifyContent: "space-between" }}>
+								<CardHeader>
+									<CardTitle
+										style={{ fontSize: text.xs.size, fontWeight: "600", letterSpacing: 0.3, color: "rgba(0,0,0,0.7)" }}
+									>
+										NEO
+									</CardTitle>
+									<CardDescription style={{ fontWeight: "500", color: "rgba(0,0,0,0.5)" }}>
+										Home Robot
+									</CardDescription>
+								</CardHeader>
+								<CardFooter style={{ justifyContent: "space-between", alignSelf: "stretch" }}>
+									<View style={{ gap: 2 }}>
+										<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: "#000000" }}>
+											Available soon
+										</Text>
+										<Text style={{ fontSize: text.xs.size, color: "rgba(0,0,0,0.6)" }}>Get notified</Text>
+									</View>
+									{whiteButton("Notify me")}
+								</CardFooter>
+							</View>
+						</Card>
+					</View>
+					<View style={{ flexDirection: "row", gap: space.x4, alignSelf: "stretch" }}>
+						<Card style={{ width: 437, height: 350, overflow: "hidden" }}>
+							<Image
+								src={CARD_IMG.neo1}
+								accessibilityLabel="NEO Home Robot"
+								resizeMode="cover"
+								style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%" }}
+							/>
+							<View style={{ flex: 1, justifyContent: "flex-end" }}>
+								<CardFooter style={{ justifyContent: "space-between", alignSelf: "stretch", alignItems: "flex-end" }}>
+									<View style={{ gap: 2 }}>
+										<Text style={{ fontSize: 18, fontWeight: "500", color: "#000000" }}>NEO</Text>
+										<Text style={{ fontSize: text.xs.size, fontWeight: "500", color: "rgba(0,0,0,0.5)" }}>
+											$499/m
+										</Text>
+									</View>
+									{whiteButton("Get now")}
+								</CardFooter>
+							</View>
+						</Card>
+						<View style={{ width: 219, justifyContent: "space-between", paddingVertical: space.x2 }}>
+							{[
+								{ img: CARD_IMG.robot, title: "Bridging the Future", when: "Today, 6:30 PM" },
+								{ img: CARD_IMG.avocado, title: "Avocado Hackathon", when: "Wed, 4:30 PM" },
+								{ img: CARD_IMG.oranges, title: "Sound Electro | Beyond art", when: "Fri, 8:00 PM" },
+							].map((item) => (
+								<Card variant="transparent" row gap={space.x3} padding={space.x1} style={{ alignSelf: "stretch" }}>
+									<Image
+									src={item.img}
+									accessibilityLabel={item.title}
+									resizeMode="cover"
+										style={{ width: 80, height: 80, borderRadius: 12, flexShrink: 0 }}
+									/>
+									<View style={{ flex: 1, justifyContent: "center", gap: space.x1 }}>
+										<CardTitle>{item.title}</CardTitle>
+										<CardDescription style={{ fontSize: text.xs.size }}>{item.when}</CardDescription>
+									</View>
+								</Card>
+							))}
+						</View>
+					</View>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="With Form">
+				<Card width={448}>
+					<CardHeader>
+						<CardTitle>Login</CardTitle>
+						<CardDescription>Enter your credentials to access your account</CardDescription>
+					</CardHeader>
+					<CardContent style={{ gap: space.x4 }}>
+						<View style={{ gap: space.x1 }}>
+							<FieldLabel>Email</FieldLabel>
+							<Input
+								placeholder="email@example.com"
+								secondary
+								value={() => email()}
+								onChange={(next) => email.set(next)}
+							/>
+						</View>
+						<View style={{ gap: space.x1 }}>
+							<FieldLabel>Password</FieldLabel>
+							<Input
+								placeholder="••••••••"
+								secondary
+								value={() => password()}
+								onChange={(next) => password.set(next)}
+							/>
+						</View>
+					</CardContent>
+					<CardFooter style={{ flexDirection: "column", alignSelf: "stretch", gap: space.x2 }}>
+						<StyledButton label="Sign In" stretch onPress={() => {}} />
+						<View style={{ alignSelf: "stretch", flexDirection: "row", justifyContent: "center" }}>
+							<Link>Forgot password?</Link>
+						</View>
+					</CardFooter>
 				</Card>
 			</DemoBlock>
-			<DemoBlock title="Secondary">
-				<Card secondary title="Secondary surface" description="The secondary surface variant.">
-					<Text style={{ fontSize: text.sm.size, color: T.muted }}>Card content.</Text>
+			<DemoBlock title="Custom Styles">
+				{/* 渐变（accent/12 → surface → surface-secondary）与两枚模糊光斑
+				    NSH 表达不了——取浅 accent 实底近似，光斑省略。 */}
+				<Card
+					width={448}
+					style={{
+						overflow: "hidden",
+						borderWidth: 1,
+						borderColor: "rgba(4,133,247,0.2)",
+						backgroundColor: "#f0f7ff",
+						boxShadow:
+							"0 10px 15px -3px rgba(4,133,247,0.1), 0 4px 6px -4px rgba(4,133,247,0.1)",
+					}}
+				>
+					<View
+						style={{
+							alignSelf: "flex-start",
+							borderRadius: 999,
+							paddingHorizontal: space.x2_5,
+							paddingVertical: 2,
+							backgroundColor: "rgba(4,133,247,0.15)",
+						}}
+					>
+						<Text style={{ fontSize: text.xs.size, fontWeight: "500", color: T.accent }}>
+							Recommended
+						</Text>
+					</View>
+					<CardHeader style={{ flexDirection: "row", alignItems: "flex-start", gap: space.x3 }}>
+						<View
+							style={{
+								width: 40,
+								height: 40,
+								borderRadius: 12,
+								alignItems: "center",
+								justifyContent: "center",
+								backgroundColor: "rgba(4,133,247,0.15)",
+								flexShrink: 0,
+							}}
+						>
+							<Icon name="star" size={20} color={T.accent} />
+						</View>
+						<View style={{ gap: space.x1 }}>
+							<CardTitle>Upgrade to Pro</CardTitle>
+							<CardDescription>
+								Unlock team workflows and insights built for growing products.
+							</CardDescription>
+						</View>
+					</CardHeader>
+					<CardContent style={{ gap: space.x2 }}>
+						{PRO_FEATURES.map((feature) => (
+							<View style={{ flexDirection: "row", alignItems: "center", gap: space.x2 }}>
+								<Icon name="check" size={16} color={T.accent} />
+								<Text style={{ fontSize: text.sm.size, color: T.muted }}>{feature}</Text>
+							</View>
+						))}
+					</CardContent>
+					<CardFooter style={{ gap: space.x2, alignSelf: "stretch" }}>
+						<StyledButton label="Upgrade now" stretch />
+						<StyledButton label="Compare plans" variant={1} stretch />
+					</CardFooter>
 				</Card>
 			</DemoBlock>
 		</View>
@@ -666,105 +1624,922 @@ function TextKitDemo() {
 }
 
 // ---------------------------------------------------------------------------
-// Table
+// Table（对照 HeroUI v3 table.css）
 // ---------------------------------------------------------------------------
 
-const TABLE_ROWS = [
-	{ status: "Paid", email: "ken99@yahoo.com", amount: "$316.00", method: "Credit Card" },
-	{ status: "Pending", email: "abe45@gmail.com", amount: "$242.00", method: "PayPal" },
-	{ status: "Paid", email: "monserrat44@gmail.com", amount: "$843.00", method: "Apple Pay" },
-	{ status: "Failed", email: "sydney76@gmail.com", amount: "$874.00", method: "Credit Card" },
-];
+type TableVariant = "primary" | "secondary";
+type TableSortDirection = "ascending" | "descending";
+type TableSort = { column: string; direction: TableSortDirection };
 
-function Table(props: { secondary?: boolean }) {
-	const picked = signal("");
-	const columns = ["Status", "Email", "Amount", "Method"];
+/** 列规格：flex 分配（默认 1）或定宽；sortable 带排序箭头；align 文本对齐；
+ *  header 自定义表头内容（全选 Checkbox 列）；paddingEnd 收窄表头右内边。 */
+type TableColumnSpec = {
+	id: string;
+	label?: string;
+	flex?: number;
+	width?: number;
+	sortable?: boolean;
+	align?: "start" | "end";
+	header?: JSX.Element;
+	paddingEnd?: number;
+};
+
+/** 行分隔线 = --separator-tertiary/50；行 hover / 选中 = 半透明白——CSS 把行内
+ *  单元格底色换成 surface/40 与 surface/10，白卡上呈「变灰」。 */
+const TABLE_ROW_LINE = "rgba(212,212,216,0.5)";
+const TABLE_HOVER_BG = "rgba(255,255,255,0.4)";
+const TABLE_SELECTED_BG = "rgba(255,255,255,0.1)";
+/** 圆角：根 = min(32px, --radius(8px)×2.5)；白卡与次级表头 = min(32px, --radius-2xl)。 */
+const TABLE_ROOT_RADIUS = 20;
+const TABLE_CARD_RADIUS = 16;
+
+/** 表头格：12 medium muted、px 16 py 10、右缘 1×16 竖线（末列无）；
+ *  可排序 = hover 时前景 muted→foreground（onHoverIn/Out 切双实例）；
+ *  secondary 变体 = 独立灰卡（首末格 16 圆角），primary 融入根底。 */
+function TableHeaderCell(props: {
+	column: TableColumnSpec;
+	variant?: TableVariant;
+	sort?: TableSort;
+	onSortPress?: (column: string) => void;
+	first?: boolean;
+	last?: boolean;
+}) {
+	const hover = signal(false);
+	const column = props.column;
+	const secondary = props.variant === "secondary";
+	const label = (fg: string) => (
+		<Text style={{ fontSize: text.xs.size, fontWeight: "500", color: fg }}>{column.label}</Text>
+	);
 	return (
 		<View
+			onHoverIn={() => hover.set(true)}
+			onHoverOut={() => hover.set(false)}
 			style={{
-				backgroundColor: props.secondary ? "transparent" : T.surfaceSecondary,
-				borderRadius: props.secondary ? 0 : 20,
-				padding: props.secondary ? 0 : 4,
-				alignSelf: "stretch",
+				flexDirection: "row",
+				alignItems: "stretch",
+				flex: column.width === undefined ? (column.flex ?? 1) : undefined,
+				width: column.width,
+				backgroundColor: secondary ? T.surfaceSecondary : "transparent",
+				borderTopLeftRadius: secondary && props.first ? TABLE_CARD_RADIUS : 0,
+				borderBottomLeftRadius: secondary && props.first ? TABLE_CARD_RADIUS : 0,
+				borderTopRightRadius: secondary && props.last ? TABLE_CARD_RADIUS : 0,
+				borderBottomRightRadius: secondary && props.last ? TABLE_CARD_RADIUS : 0,
 			}}
 		>
-			<View style={{ gap: props.secondary ? 0 : space.x0_5 }}>
-				<View
-					style={{
-						flexDirection: "row",
-						backgroundColor: props.secondary ? "transparent" : T.surface,
-						borderTopLeftRadius: props.secondary ? 0 : 16,
-						borderTopRightRadius: props.secondary ? 0 : 16,
-						paddingHorizontal: space.x3,
-						paddingVertical: space.x2_5,
-					}}
-				>
-					{columns.map((column, index) => (
-						<Text
-							style={{
-								flex: index === 1 ? 2 : 1,
-								fontSize: text.sm.size,
-								fontWeight: "500",
-								color: T.muted,
-							}}
-						>
-							{column}
-						</Text>
-					))}
-				</View>
-				{TABLE_ROWS.map((row) => (
-					<Button
-						onPress={() => picked.set(row.email)}
-						accessibilityLabel={row.email}
+			<If
+				when={column.sortable === true}
+				else={
+					<View
 						style={{
 							flexDirection: "row",
-							backgroundColor: props.secondary ? "transparent" : T.surface,
-							borderBottomWidth: props.secondary ? 1 : 0,
-							borderColor: "rgba(24,24,27,0.1)",
-							borderRadius: props.secondary ? 0 : 16,
-							paddingHorizontal: space.x3,
+							alignItems: "center",
+							flexGrow: 1,
+							justifyContent: column.align === "end" ? "flex-end" : "flex-start",
+							paddingLeft: space.x4,
+							paddingRight: column.paddingEnd ?? space.x4,
 							paddingVertical: space.x2_5,
 						}}
-						hoverStyle={{ backgroundColor: props.secondary ? "rgba(235,235,236,0.5)" : T.surface }}
 					>
-						<Text
-							style={{
-								flex: 1,
-								fontSize: text.sm.size,
-								fontWeight: "500",
-								color:
-									row.status === "Paid"
-										? T.successSoftFg
-										: row.status === "Pending"
-											? T.warningSoftFg
-											: T.dangerSoftFg,
-							}}
+						<If when={column.header !== undefined} else={label(T.muted)}>
+							{column.header}
+						</If>
+					</View>
+				}
+			>
+				<Button
+					onPress={() => props.onSortPress?.(column.id)}
+					accessibilityLabel={`Sort by ${column.label ?? column.id}`}
+					style={{ flexDirection: "row", alignItems: "stretch", flexGrow: 1 }}
+					hoverStyle={{}}
+				>
+					<View
+						style={{
+							flexDirection: "row",
+							alignItems: "center",
+							flexGrow: 1,
+							justifyContent: "space-between",
+							gap: space.x2,
+							paddingHorizontal: space.x4,
+							paddingVertical: space.x2_5,
+						}}
+					>
+						<If when={hover()} else={label(T.muted)}>{label(T.foreground)}</If>
+						<If
+							when={props.sort !== undefined && props.sort.column === column.id && props.sort.direction === "descending"}
 						>
-							{row.status}
-						</Text>
-						<Text style={{ flex: 2, fontSize: text.sm.size, color: T.foreground }}>{row.email}</Text>
-						<Text style={{ flex: 1, fontSize: text.sm.size, color: T.foreground }}>{row.amount}</Text>
-						<Text style={{ flex: 1, fontSize: text.sm.size, color: T.muted }}>{row.method}</Text>
-					</Button>
-				))}
-			</View>
-			<If when={!!picked()}>
-				<View style={{ padding: space.x2 }}>
-					<Text style={{ fontSize: text.xs.size, color: T.muted }}>{`Selected: ${picked()}`}</Text>
-				</View>
+							<Icon name="chevron-down" size={12} color={T.muted} />
+						</If>
+						<If
+							when={props.sort !== undefined && props.sort.column === column.id && props.sort.direction === "ascending"}
+						>
+							<Icon name="chevron-up" size={12} color={T.muted} />
+						</If>
+					</View>
+				</Button>
+			</If>
+			<If when={!props.last}>
+				<View
+					style={{
+						position: "absolute",
+						right: 0,
+						top: 10,
+						width: 1,
+						height: 16,
+						borderRadius: 2,
+						backgroundColor: T.separator,
+					}}
+				/>
 			</If>
 		</View>
 	);
 }
 
+/** 表头行。 */
+function TableHeader(props: {
+	columns: TableColumnSpec[];
+	variant?: TableVariant;
+	sort?: TableSort;
+	onSortPress?: (column: string) => void;
+}) {
+	return (
+		<View style={{ flexDirection: "row" }}>
+			{props.columns.map((column, index) => (
+				<TableHeaderCell
+					column={column}
+					variant={props.variant}
+					sort={props.sort}
+					onSortPress={props.onSortPress}
+					first={index === 0}
+					last={index === props.columns.length - 1}
+				/>
+			))}
+		</View>
+	);
+}
+
+/** 单元格：px 16 py 12、文本 14 前景（label 快捷入参）、内容垂直居中。 */
+function TableCell(props: {
+	flex?: number;
+	width?: number;
+	align?: "start" | "end";
+	paddingStart?: number;
+	paddingEnd?: number;
+	label?: string;
+	children?: JSX.Element;
+}) {
+	return (
+		<View
+			style={{
+				flexDirection: "row",
+				alignItems: "center",
+				flex: props.width === undefined ? (props.flex ?? 1) : undefined,
+				width: props.width,
+				justifyContent: props.align === "end" ? "flex-end" : "flex-start",
+				paddingLeft: props.paddingStart ?? space.x4,
+				paddingRight: props.paddingEnd ?? space.x4,
+				paddingVertical: space.x3,
+				gap: space.x2,
+			}}
+		>
+			<If when={props.label !== undefined} else={props.children}>
+				<Text style={{ fontSize: text.sm.size, color: T.foreground }}>{props.label ?? ""}</Text>
+			</If>
+		</View>
+	);
+}
+
+/** 表体行：primary 白底 + hover surface/40；选中走宿主 selectedStyle
+ *  surface/10（无派生冻结）；末行无下边线并带白卡底部圆角；secondary 行
+ *  透明、hover default/50。 */
+function TableRow(props: {
+	variant?: TableVariant;
+	selected?: () => boolean;
+	onPress?: () => void;
+	first?: boolean;
+	last?: boolean;
+	label?: string;
+	children?: JSX.Element | JSX.Element[];
+}) {
+	const secondary = props.variant === "secondary";
+	return (
+		<Button
+			onPress={props.onPress}
+			selected={props.selected?.() ?? false}
+			accessibilityLabel={props.label ?? "table row"}
+			style={{
+				flexDirection: "row",
+				alignItems: "stretch",
+				backgroundColor: secondary ? "transparent" : T.surface,
+				borderBottomWidth: props.last ? 0 : 1,
+				borderBottomColor: TABLE_ROW_LINE,
+				borderTopLeftRadius: !secondary && props.first ? TABLE_CARD_RADIUS : 0,
+				borderTopRightRadius: !secondary && props.first ? TABLE_CARD_RADIUS : 0,
+				borderBottomLeftRadius: !secondary && props.last ? TABLE_CARD_RADIUS : 0,
+				borderBottomRightRadius: !secondary && props.last ? TABLE_CARD_RADIUS : 0,
+			}}
+			hoverStyle={{ backgroundColor: secondary ? T.defaultSoft : TABLE_HOVER_BG }}
+			selectedStyle={{ backgroundColor: TABLE_SELECTED_BG }}
+		>
+			{props.children}
+		</Button>
+	);
+}
+
+/** 表根：primary = 灰底容器（水平 / 底部内边 4、圆角 20），secondary 无底；
+ *  footer 渲染在内容之后。 */
+function TableRoot(props: {
+	variant?: TableVariant;
+	footer?: JSX.Element;
+	children: JSX.Element | JSX.Element[];
+}) {
+	const secondary = props.variant === "secondary";
+	return (
+		<View
+			style={{
+				alignSelf: "stretch",
+				backgroundColor: secondary ? "transparent" : T.surfaceSecondary,
+				borderRadius: secondary ? 0 : TABLE_ROOT_RADIUS,
+				paddingHorizontal: secondary ? 0 : 4,
+				paddingBottom: secondary ? 0 : 4,
+			}}
+		>
+			{props.children}
+			<If when={props.footer !== undefined}>{props.footer}</If>
+		</View>
+	);
+}
+
+/** 表尾：px 16 py 10，坐在灰底上（primary）。 */
+function TableFooter(props: { children: JSX.Element | JSX.Element[] }) {
+	return (
+		<View
+			style={{
+				flexDirection: "row",
+				alignItems: "center",
+				justifyContent: "space-between",
+				paddingHorizontal: space.x4,
+				paddingVertical: space.x2_5,
+			}}
+		>
+			{props.children}
+		</View>
+	);
+}
+
+const TABLE_USERS = [
+	{ email: "kate@acme.com", id: 1, name: "Kate Moore", role: "CEO", status: "Active" },
+	{ email: "john@acme.com", id: 2, name: "John Smith", role: "CTO", status: "Active" },
+	{ email: "sara@acme.com", id: 3, name: "Sara Johnson", role: "CMO", status: "On Leave" },
+	{ email: "michael@acme.com", id: 4, name: "Michael Brown", role: "CFO", status: "Active" },
+];
+
+const TABLE_COLUMNS: TableColumnSpec[] = [
+	{ id: "name", label: "Name" },
+	{ id: "role", label: "Role" },
+	{ id: "status", label: "Status" },
+	{ id: "email", label: "Email" },
+];
+
+const TABLE_STATUS_COLOR = {
+	Active: "success",
+	Inactive: "danger",
+	"On Leave": "warning",
+} as const;
+
+/** 用户行：Name / Role / Status / Email 四格纯文本。 */
+const userRow = (
+	user: (typeof TABLE_USERS)[number],
+	variant?: TableVariant,
+	first?: boolean,
+	last?: boolean,
+) => (
+	<TableRow variant={variant} first={first} last={last}>
+		<TableCell label={user.name} />
+		<TableCell label={user.role} />
+		<TableCell label={user.status} />
+		<TableCell label={user.email} />
+	</TableRow>
+);
+
+/** 各演示的数据集 —— 与 HeroUI 文档示例逐条相同。 */
+const TABLE_ALL_USERS = [
+	{ email: "kate@acme.com", id: 1, name: "Kate Moore", role: "CEO", status: "Active" },
+	{ email: "john@acme.com", id: 2, name: "John Smith", role: "CTO", status: "Active" },
+	{ email: "sara@acme.com", id: 3, name: "Sara Johnson", role: "CMO", status: "On Leave" },
+	{ email: "michael@acme.com", id: 4, name: "Michael Brown", role: "CFO", status: "Active" },
+	{ email: "emily@acme.com", id: 5, name: "Emily Davis", role: "Product Manager", status: "Inactive" },
+	{ email: "davis@acme.com", id: 6, name: "Davis Wilson", role: "Lead Designer", status: "Active" },
+	{ email: "olivia@acme.com", id: 7, name: "Olivia Martinez", role: "Frontend Engineer", status: "Active" },
+	{ email: "james@acme.com", id: 8, name: "James Taylor", role: "Backend Engineer", status: "Active" },
+	{ email: "sophia@acme.com", id: 9, name: "Sophia Anderson", role: "QA Engineer", status: "On Leave" },
+	{ email: "liam@acme.com", id: 10, name: "Liam Thomas", role: "DevOps Engineer", status: "Active" },
+	{ email: "lucas@acme.com", id: 11, name: "Lucas Martinez", role: "Product Manager", status: "Active" },
+	{ email: "emma@acme.com", id: 12, name: "Emma Johnson", role: "Frontend Engineer", status: "Active" },
+	{ email: "noah@acme.com", id: 13, name: "Noah Davis", role: "Backend Engineer", status: "Active" },
+	{ email: "ava@acme.com", id: 14, name: "Ava Wilson", role: "Lead Designer", status: "Active" },
+	{ email: "oliver@acme.com", id: 15, name: "Oliver Martinez", role: "Frontend Engineer", status: "Active" },
+	{ email: "isabella@acme.com", id: 16, name: "Isabella Johnson", role: "Backend Engineer", status: "Active" },
+	{ email: "mia@acme.com", id: 17, name: "Mia Davis", role: "Lead Designer", status: "Active" },
+	{ email: "william@acme.com", id: 18, name: "William Wilson", role: "Frontend Engineer", status: "Active" },
+];
+
+const TABLE_SORT_USERS = [
+	{ email: "kate@acme.com", id: 1, name: "Kate Moore", role: "CEO", status: "Active" },
+	{ email: "john@acme.com", id: 2, name: "John Smith", role: "CTO", status: "Active" },
+	{ email: "sara@acme.com", id: 3, name: "Sara Johnson", role: "CMO", status: "On Leave" },
+	{ email: "michael@acme.com", id: 4, name: "Michael Brown", role: "CFO", status: "Active" },
+	{ email: "emily@acme.com", id: 5, name: "Emily Davis", role: "Product Manager", status: "Inactive" },
+];
+
+type TableTreeNode = {
+	children: TableTreeNode[];
+	date: string;
+	id: string;
+	title: string;
+	type: string;
+};
+
+const TABLE_TREE: TableTreeNode[] = [
+	{
+		children: [
+			{
+				children: [
+					{ children: [], date: "7/10/2025", id: "3", title: "Weekly Report", type: "File" },
+					{ children: [], date: "8/20/2025", id: "4", title: "Budget", type: "File" },
+				],
+				date: "8/2/2025",
+				id: "2",
+				title: "Project",
+				type: "Directory",
+			},
+		],
+		date: "10/20/2025",
+		id: "1",
+		title: "Documents",
+		type: "Directory",
+	},
+	{
+		children: [
+			{ children: [], date: "1/23/2026", id: "6", title: "Image 1", type: "File" },
+			{ children: [], date: "2/3/2026", id: "7", title: "Image 2", type: "File" },
+		],
+		date: "2/3/2026",
+		id: "5",
+		title: "Photos",
+		type: "Directory",
+	},
+];
+
+const TABLE_PAGING_USERS = [
+	{ email: "kate@acme.com", id: 1, name: "Kate Moore", role: "CEO", status: "Active" },
+	{ email: "john@acme.com", id: 2, name: "John Smith", role: "CTO", status: "Active" },
+	{ email: "sara@acme.com", id: 3, name: "Sara Johnson", role: "CMO", status: "On Leave" },
+	{ email: "michael@acme.com", id: 4, name: "Michael Brown", role: "CFO", status: "Active" },
+	{ email: "emily@acme.com", id: 5, name: "Emily Davis", role: "Product Manager", status: "Inactive" },
+	{ email: "davis@acme.com", id: 6, name: "Davis Wilson", role: "Lead Designer", status: "Active" },
+	{ email: "olivia@acme.com", id: 7, name: "Olivia Martinez", role: "Frontend Engineer", status: "Active" },
+	{ email: "james@acme.com", id: 8, name: "James Taylor", role: "Backend Engineer", status: "Active" },
+];
+
+const TABLE_RESIZE_USERS = [
+	{ email: "kate@acme.com", id: 1, name: "Kate Moore", role: "CEO", status: "Active" },
+	{ email: "john@acme.com", id: 2, name: "John Smith", role: "CTO", status: "Active" },
+	{ email: "sara@acme.com", id: 3, name: "Sara Johnson", role: "CMO", status: "On Leave" },
+	{ email: "michael@acme.com", id: 4, name: "Michael Brown", role: "CFO", status: "Active" },
+	{ email: "emily@acme.com", id: 5, name: "Emily Davis", role: "Product Manager", status: "Inactive" },
+];
+
+const TABLE_WORKERS = [
+	{
+		email: "kate@acme.com",
+		id: 4586932,
+		name: "Kate Moore",
+		role: "Chief Executive Officer",
+		status: "Active",
+	},
+	{
+		email: "john@acme.com",
+		id: 5273849,
+		name: "John Smith",
+		role: "Chief Technology Officer",
+		status: "Active",
+	},
+	{
+		email: "sara@acme.com",
+		id: 7492836,
+		name: "Sara Johnson",
+		role: "Chief Marketing Officer",
+		status: "On Leave",
+	},
+	{
+		email: "michael@acme.com",
+		id: 8293746,
+		name: "Michael Brown",
+		role: "Chief Financial Officer",
+		status: "Active",
+	},
+	{
+		email: "emily@acme.com",
+		id: 1234567,
+		name: "Emily Davis",
+		role: "Product Manager",
+		status: "Inactive",
+	},
+];
+
 function TableDemo() {
+	// Async Loading：滚动近底部再取 6 条，1500ms 模拟延迟。
+	const asyncItems = signal(TABLE_ALL_USERS.slice(0, 6));
+	const asyncLoading = signal(false);
+	const loadMore = () => {
+		if (asyncLoading() || asyncItems().length >= TABLE_ALL_USERS.length) return;
+		asyncLoading.set(true);
+		setTimeout(() => {
+			asyncItems.update((prev) => TABLE_ALL_USERS.slice(0, prev.length + 6));
+			asyncLoading.set(false);
+		}, 1500);
+	};
+
+	// Sorting：同列点按翻转方向，换列回到升序。
+	const sort = signal<TableSort>({ column: "name", direction: "ascending" });
+	const toggleSort = (column: string) =>
+		sort.update((prev) =>
+			prev.column === column
+				? { column, direction: prev.direction === "ascending" ? "descending" : "ascending" }
+				: { column, direction: "ascending" },
+		);
+	const sortedUsers = () => {
+		const current = sort();
+		const key = current.column as keyof (typeof TABLE_SORT_USERS)[number];
+		return [...TABLE_SORT_USERS].sort((a, b) => {
+			const first = String(a[key]);
+			const second = String(b[key]);
+			const cmp = first < second ? -1 : first > second ? 1 : 0;
+			return current.direction === "descending" ? -cmp : cmp;
+		});
+	};
+
+	// Selection：整组勾选 / 单行勾选；底部展示键清单。
+	const selected = signal<Set<number>>(new Set());
+	const toggleRow = (id: number) => () =>
+		selected.update((prev) => {
+			const next = new Set(prev);
+			if (next.has(id)) next.delete(id);
+			else next.add(id);
+			return next;
+		});
+	const allSelected = () => selected().size === TABLE_USERS.length;
+	const someSelected = () => selected().size > 0 && !allSelected();
+	const toggleAll = () =>
+		selected.update((prev) =>
+			prev.size === TABLE_USERS.length ? new Set<number>() : new Set(TABLE_USERS.map((u) => u.id)),
+		);
+
+	// Expandable Rows：chevron 开合，子行按层级缩进 16/级。
+	const expanded = signal<Set<string>>(new Set(["1"]));
+	const toggleExpand = (id: string) => () =>
+		expanded.update((prev) => {
+			const next = new Set(prev);
+			if (next.has(id)) next.delete(id);
+			else next.add(id);
+			return next;
+		});
+	const treeRows = () => {
+		const rows: Array<{ level: number; node: TableTreeNode }> = [];
+		const walk = (nodes: TableTreeNode[], level: number) => {
+			for (const node of nodes) {
+				rows.push({ level, node });
+				if (node.children.length > 0 && expanded().has(node.id)) walk(node.children, level + 1);
+			}
+		};
+		walk(TABLE_TREE, 1);
+		return rows;
+	};
+
+	// Pagination：8 行 4 条一页。
+	const page = signal(1);
+	const pageCount = Math.ceil(TABLE_PAGING_USERS.length / 4);
+	const pagedUsers = () => TABLE_PAGING_USERS.slice((page() - 1) * 4, page() * 4);
+	const goToPage = (target: number) => () => page.set(Math.min(Math.max(target, 1), pageCount));
+
+	// Custom Cells：选择 + 排序叠加。
+	const workerSort = signal<TableSort>({ column: "name", direction: "ascending" });
+	const toggleWorkerSort = (column: string) =>
+		workerSort.update((prev) =>
+			prev.column === column
+				? { column, direction: prev.direction === "ascending" ? "descending" : "ascending" }
+				: { column, direction: "ascending" },
+		);
+	const workerSelected = signal<Set<number>>(new Set());
+	const toggleWorker = (id: number) => () =>
+		workerSelected.update((prev) => {
+			const next = new Set(prev);
+			if (next.has(id)) next.delete(id);
+			else next.add(id);
+			return next;
+		});
+	const toggleAllWorkers = () =>
+		workerSelected.update((prev) =>
+			prev.size === TABLE_WORKERS.length
+				? new Set<number>()
+				: new Set(TABLE_WORKERS.map((u) => u.id)),
+		);
+	const sortedWorkers = () => {
+		const current = workerSort();
+		const key = current.column as keyof (typeof TABLE_WORKERS)[number];
+		return [...TABLE_WORKERS].sort((a, b) => {
+			const first = String(a[key]);
+			const second = String(b[key]);
+			const cmp = first < second ? -1 : first > second ? 1 : 0;
+			return current.direction === "descending" ? -cmp : cmp;
+		});
+	};
+
+	const sortColumns: TableColumnSpec[] = TABLE_COLUMNS.map((column) => ({ ...column, sortable: true }));
+	const initials = (name: string) =>
+		name
+			.split(" ")
+			.map((part) => part[0])
+			.join("");
+
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
-				<Table />
+			<DemoBlock title="Usage">
+				<TableRoot>
+					<TableHeader columns={TABLE_COLUMNS} />
+					{TABLE_USERS.map((user, index) => (
+						<TableRow first={index === 0} last={index === TABLE_USERS.length - 1}>
+							<TableCell label={user.name} />
+							<TableCell label={user.role} />
+							<TableCell label={user.status} />
+							<TableCell label={user.email} />
+						</TableRow>
+					))}
+				</TableRoot>
 			</DemoBlock>
 			<DemoBlock title="Secondary Variant">
-				<Table secondary />
+				<TableRoot variant="secondary">
+					<TableHeader columns={TABLE_COLUMNS} variant="secondary" />
+					{TABLE_USERS.map((user, index) =>
+						userRow(user, "secondary", index === 0, index === TABLE_USERS.length - 1)
+					)}
+				</TableRoot>
+			</DemoBlock>
+			<DemoBlock title="Async Loading">
+				<TableRoot>
+					<TableHeader columns={TABLE_COLUMNS} />
+					<Scroll
+						style={{ height: 280 }}
+						onScroll={(e) => {
+							if (e.offset.y + e.size.height >= e.contentSize.height - 60) loadMore();
+						}}
+					>
+						{asyncItems().map((user, index, all) => (
+							<TableRow last={index === all.length - 1 && all.length >= TABLE_ALL_USERS.length}>
+								<TableCell label={user.name} />
+								<TableCell label={user.role} />
+								<TableCell>
+									<Chip color={TABLE_STATUS_COLOR[user.status as keyof typeof TABLE_STATUS_COLOR]} size="sm" soft>
+										{user.status}
+									</Chip>
+								</TableCell>
+								<TableCell label={user.email} />
+							</TableRow>
+						))}
+						<If when={asyncItems().length < TABLE_ALL_USERS.length}>
+							<If
+								when={asyncLoading()}
+								else={
+									<View
+										style={{
+											paddingVertical: space.x3,
+											backgroundColor: T.surface,
+											borderBottomLeftRadius: TABLE_CARD_RADIUS,
+											borderBottomRightRadius: TABLE_CARD_RADIUS,
+										}}
+									/>
+								}
+							>
+								<View
+									style={{
+										flexDirection: "row",
+										alignItems: "center",
+										justifyContent: "center",
+										paddingVertical: space.x3,
+										backgroundColor: T.surface,
+										borderBottomLeftRadius: TABLE_CARD_RADIUS,
+										borderBottomRightRadius: TABLE_CARD_RADIUS,
+									}}
+								>
+									<Spinner size={16} />
+								</View>
+							</If>
+						</If>
+					</Scroll>
+				</TableRoot>
+			</DemoBlock>
+			<DemoBlock title="Sorting">
+				<TableRoot>
+					<TableHeader columns={sortColumns} sort={sort()} onSortPress={toggleSort} />
+					{sortedUsers().map((user, index, all) => (
+						<TableRow first={index === 0} last={index === all.length - 1}>
+							<TableCell label={user.name} />
+							<TableCell label={user.role} />
+							<TableCell label={user.status} />
+							<TableCell label={user.email} />
+						</TableRow>
+					))}
+				</TableRoot>
+			</DemoBlock>
+			<DemoBlock title="Selection">
+				<View style={{ gap: space.x3 }}>
+					<TableRoot>
+						<TableHeader
+							columns={[
+								{
+									id: "select",
+									width: 32,
+									paddingEnd: 0,
+									header: (
+										<Checkbox
+											selected={allSelected}
+											indeterminate={someSelected()}
+											onToggle={toggleAll}
+										/>
+									),
+								},
+								...TABLE_COLUMNS,
+							]}
+						/>
+						{TABLE_USERS.map((user) => (
+							<TableRow selected={() => selected().has(user.id)} onPress={toggleRow(user.id)}>
+								<TableCell width={32} paddingEnd={0}>
+									<Checkbox selected={() => selected().has(user.id)} onToggle={toggleRow(user.id)} />
+								</TableCell>
+								<TableCell label={user.name} />
+								<TableCell label={user.role} />
+								<TableCell label={user.status} />
+								<TableCell label={user.email} />
+							</TableRow>
+						))}
+					</TableRoot>
+					<View style={{ flexDirection: "row" }}>
+						<Text style={{ fontSize: text.sm.size, color: T.muted }}>Selected: </Text>
+						<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>
+							{selected().size > 0 ? Array.from(selected()).join(", ") : "None"}
+						</Text>
+					</View>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="Expandable Rows">
+				<TableRoot>
+					<TableHeader
+						columns={[
+							{ id: "name", label: "Name", flex: 1.4 },
+							{ id: "type", label: "Type", flex: 0.8 },
+							{ id: "date", label: "Date Modified", flex: 1 },
+						]}
+					/>
+					{treeRows().map((row, index, all) => (
+						<TableRow first={index === 0} last={index === all.length - 1}>
+							<TableCell flex={1.4} paddingStart={space.x4 * row.level}>
+								<View style={{ flexDirection: "row", alignItems: "center", gap: space.x1 }}>
+									<If when={row.node.children.length > 0}>
+										<If
+											when={expanded().has(row.node.id)}
+											else={
+												<StyledButton
+													variant={4}
+													size="sm"
+													iconOnly
+													icon="chevron-right"
+													fg={T.muted}
+													label="Toggle row"
+													onPress={toggleExpand(row.node.id)}
+												/>
+											}
+										>
+											<StyledButton
+												variant={4}
+												size="sm"
+												iconOnly
+												icon="chevron-down"
+												fg={T.muted}
+												label="Toggle row"
+												onPress={toggleExpand(row.node.id)}
+											/>
+										</If>
+									</If>
+									<Text style={{ fontSize: text.sm.size, color: T.foreground }}>{row.node.title}</Text>
+								</View>
+							</TableCell>
+							<TableCell flex={0.8} label={row.node.type} />
+							<TableCell flex={1} label={row.node.date} />
+						</TableRow>
+					))}
+				</TableRoot>
+			</DemoBlock>
+			<DemoBlock title="Pagination">
+				<TableRoot
+					footer={
+						<TableFooter>
+							<Text style={{ fontSize: text.sm.size, color: T.muted }}>
+								{`${(page() - 1) * 4 + 1} to ${Math.min(page() * 4, TABLE_PAGING_USERS.length)} of ${TABLE_PAGING_USERS.length} results`}
+							</Text>
+							<View style={{ flexDirection: "row", alignItems: "center", gap: space.x1 }}>
+								<Button
+									disabled={page() <= 1}
+									disabledStyle={{ opacity: 0.5 }}
+									onPress={() => page.set(Math.max(page() - 1, 1))}
+									accessibilityLabel="Previous page"
+									style={{
+										flexDirection: "row",
+										alignItems: "center",
+										gap: space.x1_5,
+										height: 28,
+										paddingHorizontal: space.x2,
+										borderRadius: 999,
+									}}
+									hoverStyle={{ backgroundColor: T.defaultHover }}
+								>
+									<Icon name="chevron-left" size={14} color={T.foreground} />
+									<Text style={{ fontSize: text.xs.size, color: T.foreground }}>Prev</Text>
+								</Button>
+								{Array.from({ length: pageCount }, (_, i) => i + 1).map((n) => (
+									<Button
+										onPress={goToPage(n)}
+										accessibilityLabel={`Page ${n}`}
+										selected={page() === n}
+										selectedStyle={{ backgroundColor: T.defaultBg }}
+										style={{
+											width: 28,
+											height: 28,
+											alignItems: "center",
+											justifyContent: "center",
+											borderRadius: 999,
+										}}
+										hoverStyle={{ backgroundColor: T.defaultHover }}
+									>
+										<Text style={{ fontSize: text.xs.size, fontWeight: "500", color: T.foreground }}>
+											{String(n)}
+										</Text>
+									</Button>
+								))}
+								<Button
+									disabled={page() >= pageCount}
+									disabledStyle={{ opacity: 0.5 }}
+									onPress={() => page.set(Math.min(page() + 1, pageCount))}
+									accessibilityLabel="Next page"
+									style={{
+										flexDirection: "row",
+										alignItems: "center",
+										gap: space.x1_5,
+										height: 28,
+										paddingHorizontal: space.x2,
+										borderRadius: 999,
+									}}
+									hoverStyle={{ backgroundColor: T.defaultHover }}
+								>
+									<Text style={{ fontSize: text.xs.size, color: T.foreground }}>Next</Text>
+									<Icon name="chevron-right" size={14} color={T.foreground} />
+								</Button>
+							</View>
+						</TableFooter>
+					}
+				>
+					<TableHeader columns={TABLE_COLUMNS} />
+					{pagedUsers().map((user, index, all) => (
+						<TableRow first={index === 0} last={index === all.length - 1}>
+							<TableCell label={user.name} />
+							<TableCell label={user.role} />
+							<TableCell label={user.status} />
+							<TableCell label={user.email} />
+						</TableRow>
+					))}
+				</TableRoot>
+			</DemoBlock>
+			<DemoBlock title="Column Resizing">
+				<View style={{ gap: space.x2 }}>
+					<TableRoot>
+						<TableHeader columns={TABLE_COLUMNS} />
+						{TABLE_RESIZE_USERS.map((user, index) => (
+							<TableRow first={index === 0} last={index === TABLE_RESIZE_USERS.length - 1}>
+								<TableCell label={user.name} />
+								<TableCell label={user.role} />
+								<TableCell>
+									<Chip color={TABLE_STATUS_COLOR[user.status as keyof typeof TABLE_STATUS_COLOR]} size="sm" soft>
+										{user.status}
+									</Chip>
+								</TableCell>
+								<TableCell label={user.email} />
+							</TableRow>
+						))}
+					</TableRoot>
+					<Text style={{ fontSize: text.xs.size, color: T.muted }}>
+						列宽拖拽需要指针拖拽，NSH 暂不支持——此处为默认等宽（1fr）的静态形态。
+					</Text>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="Empty State">
+				<TableRoot>
+					<TableHeader columns={TABLE_COLUMNS} />
+					<View
+						style={{
+							minHeight: 164,
+							alignItems: "center",
+							justifyContent: "center",
+							gap: space.x4,
+						}}
+					>
+						<Icon name="inbox" size={24} color={T.muted} />
+						<Text style={{ fontSize: text.sm.size, color: T.muted }}>No results found</Text>
+					</View>
+				</TableRoot>
+			</DemoBlock>
+			<DemoBlock title="Custom Cells">
+				<TableRoot>
+					<TableHeader
+						columns={[
+							{
+								id: "select",
+								width: 32,
+								paddingEnd: 0,
+								header: (
+									<Checkbox
+										selected={() => workerSelected().size === TABLE_WORKERS.length}
+										indeterminate={
+											workerSelected().size > 0 && workerSelected().size < TABLE_WORKERS.length
+										}
+										onToggle={toggleAllWorkers}
+									/>
+								),
+							},
+							{ id: "id", label: "Worker ID", sortable: true, flex: 1 },
+							{ id: "name", label: "Member", sortable: true, flex: 1.5 },
+							{ id: "role", label: "Role", sortable: true, flex: 1.3 },
+							{ id: "status", label: "Status", sortable: true, flex: 1 },
+							{ id: "actions", label: "Actions", align: "end", flex: 1 },
+						]}
+						sort={workerSort()}
+						onSortPress={toggleWorkerSort}
+					/>
+					{sortedWorkers().map((user) => (
+						<TableRow
+							selected={() => workerSelected().has(user.id)}
+							onPress={toggleWorker(user.id)}
+						>
+							<TableCell width={32} paddingEnd={0}>
+								<Checkbox
+									selected={() => workerSelected().has(user.id)}
+									onToggle={toggleWorker(user.id)}
+								/>
+							</TableCell>
+							<TableCell flex={1}>
+								<View style={{ flexDirection: "row", alignItems: "center", gap: space.x2 }}>
+									<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>
+										{`#${String(user.id)}`}
+									</Text>
+									<StyledButton
+										variant={4}
+										size="sm"
+										iconOnly
+										icon="copy"
+										fg={T.muted}
+										label={`Copy ID #${String(user.id)}`}
+									/>
+								</View>
+							</TableCell>
+							<TableCell flex={1.5}>
+								<View style={{ flexDirection: "row", alignItems: "center", gap: space.x3 }}>
+									<Avatar size="sm">{initials(user.name)}</Avatar>
+									<View style={{ gap: 0 }}>
+										<Text style={{ fontSize: text.xs.size, color: T.foreground }}>{user.name}</Text>
+										<Text style={{ fontSize: text.xs.size, color: T.muted }}>{user.email}</Text>
+									</View>
+								</View>
+							</TableCell>
+							<TableCell flex={1.3} label={user.role} />
+							<TableCell flex={1}>
+								<Chip color={TABLE_STATUS_COLOR[user.status as keyof typeof TABLE_STATUS_COLOR]} size="sm" soft>
+									{user.status}
+								</Chip>
+							</TableCell>
+							<TableCell flex={1} align="end" paddingEnd={space.x4}>
+								<View style={{ flexDirection: "row", alignItems: "center", gap: space.x1 }}>
+									<StyledButton variant={2} size="sm" iconOnly icon="eye" label={`View ${user.name}`} />
+									<StyledButton variant={2} size="sm" iconOnly icon="pencil" label={`Edit ${user.name}`} />
+									<StyledButton
+										variant={6}
+										size="sm"
+										iconOnly
+										icon="trash-2"
+										label={`Delete ${user.name}`}
+									/>
+								</View>
+							</TableCell>
+						</TableRow>
+					))}
+				</TableRoot>
 			</DemoBlock>
 		</View>
 	);
@@ -895,6 +2670,7 @@ export {
 	AvatarGroupDemo,
 	BadgeDemo,
 	CardDemo,
+	Chip,
 	ChipDemo,
 	KbdDemo,
 	ListBoxDemo,

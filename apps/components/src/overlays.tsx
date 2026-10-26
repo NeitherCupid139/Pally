@@ -1,5 +1,6 @@
-// 两个浮层：⌘K 搜索面板 与 侧栏的组件分类选择器（Native / Kit 两档，
-// Kit 档内的桌面 / 移动形态由页面右上角的 tab 切换）。
+// 两个浮层：⌘K 搜索面板 与 侧栏顶部的**平台过滤选择器**（桌面 / 移动 / 共通，
+// 选哪档侧栏清单就只剩该档条目——与行尾 badge 同源，2026-10-25 人工指示；
+// 曾有的 Native 分类档同日移除）。
 //
 // 行为全交给 `nsh/base`（`Dialog` 的模态层、`Popover` 的锚定与外部关闭），
 // 外观按截图给：白底、12pt 圆角、1px 边框、大阴影。
@@ -9,7 +10,7 @@ import { Button, Dialog } from "nsh/base";
 import { color, layout, radius, shadow, space, text } from "./tokens";
 import { Icon } from "./Icon";
 import { Kbd } from "./ui";
-import { type FlatEntry } from "./nav";
+import { type FlatEntry, type Platform } from "./nav";
 
 // ---------------------------------------------------------------------------
 // ⌘K 搜索
@@ -23,7 +24,7 @@ export interface PaletteProps {
 	setHighlight: (value: number) => void;
 	onClose: () => void;
 	onSelect: (id: string) => void;
-	/** 参与搜索的条目（App 给当前分类的清单）。 */
+	/** 参与搜索的条目（App 给当前平台档的清单）。 */
 	entries: () => FlatEntry[];
 }
 
@@ -154,38 +155,42 @@ export function CommandPalette(props: PaletteProps) {
 }
 
 // ---------------------------------------------------------------------------
-// 组件分类选择器
+// 平台过滤选择器
 // ---------------------------------------------------------------------------
 
-// 选择器两档：宿主注册的平台原生控件、Pally 组件套件。套件的桌面 / 移动
-// 形态不在这里分档——Kit 档内用页面右上角的「桌面 / 移动」tab 切
-// （PagePanel 的 `VariantTabs`，App 里 tier = 1 + variant）。
-// Primitive / Base 两档曾对应 nsh 的层 1 / 层 2，2026-10-25 按人工指示
-// 从画廊移除（套件页已覆盖其上层的复刻与用法展示）。
-export interface CategoryOption {
+// 三档：桌面 / 移动 / 共通（与侧栏行尾 badge 同一推导，`nav.ts` 的
+// `platformOf`）。选哪档，侧栏清单就只剩该档条目。曾有的 Native（宿主注册
+// 原生组件）分类档 2026-10-25 按人工指示移除——套件合并清单 + 平台过滤取代
+// 「Native / Kit 两档分类」。
+export interface PlatformOption {
+	platform: Platform;
 	name: string;
 	description: string;
 	icon: string;
 }
 
-export const CATEGORIES: CategoryOption[] = [
-	{ name: "Native", description: "平台宿主的原生组件", icon: "monitor" },
-	{ name: "Kit", description: "组件套件（桌面 / 移动）", icon: "boxes" },
+export const PLATFORM_OPTIONS: PlatformOption[] = [
+	{ platform: "desktop", name: "桌面", description: "桌面专属组件", icon: "monitor" },
+	{ platform: "mobile", name: "移动", description: "移动专属组件", icon: "smartphone" },
+	{ platform: "common", name: "共通", description: "双平台都有", icon: "layers" },
 ];
 
-export function CategoryPicker(props: {
-	selected: () => number;
+export function PlatformPicker(props: {
+	selected: () => Platform;
 	open: () => boolean;
 	onToggle: () => void;
 }) {
-	// 四次实测教训（2026-10-25）：`MenuItem` 挂 `Popover` 里 onSelect 死、`Menu`
-	// 点不开、受控 `Popover` 点不开、自绘面板嵌在触发钮容器里又被后面的导航
-	// Scroll 盖住——zIndex 只在兄弟节点间比较，面板必须挂到**侧栏根部 DOM
-	// 末尾**再配 zIndex（由 `Sidebar` 渲染 `CategoryMenu`）。这里只是触发钮。
+	const option = () =>
+		PLATFORM_OPTIONS.find((entry) => entry.platform === props.selected()) ??
+		PLATFORM_OPTIONS[0];
+	// 菜单体（PlatformMenu）由 `Sidebar` 挂进 `KitPopover`（层 1 Overlay）——
+	// 根 surface 顶层，点外部 / ESC 收起（2026-10-25 定案；旧自绘面板要挂侧栏
+	// 根部 DOM 末尾 + zIndex 才不被导航 Scroll 盖住，Overlay 出来后整类问题
+	// 消失，四次实测教训见 git 历史）。这里只是触发钮。
 	return (
 		<Button
 			onPress={props.onToggle}
-			accessibilityLabel="组件分类"
+			accessibilityLabel="平台过滤"
 			style={{
 				width: "100%",
 				height: 40,
@@ -201,27 +206,27 @@ export function CategoryPicker(props: {
 			}}
 			hoverStyle={{ backgroundColor: color.accent }}
 		>
-			<Icon name="component" size={16} color={color.icon} />
+			<Icon name={option().icon} size={16} color={color.icon} />
 			<Text
 				style={{ flex: 1, fontSize: text.sm.size, fontWeight: "500", color: color.foreground }}
 			>
-				{CATEGORIES[props.selected()].name}
+				{option().name}
 			</Text>
 			<Icon name="chevrons-up-down" size={14} color={color.iconMuted} />
 		</Button>
 	);
 }
 
-/** 分类菜单体（外层的绝对定位与 zIndex 由 `Sidebar` 负责，见 `CategoryPicker` 注释）。 */
-export function CategoryMenu(props: {
-	selected: () => number;
-	onSelect: (index: number) => void;
+/** 过滤菜单体（外层的绝对定位与 zIndex 由 `Sidebar` 负责，见 `PlatformPicker` 注释）。 */
+export function PlatformMenu(props: {
+	selected: () => Platform;
+	onSelect: (platform: Platform) => void;
 }) {
 	return (
 		<View style={{ gap: space.x0_5 }}>
-			{CATEGORIES.map((option, index) => (
+			{PLATFORM_OPTIONS.map((option) => (
 				<Button
-					onPress={() => props.onSelect(index)}
+					onPress={() => props.onSelect(option.platform)}
 					accessibilityLabel={option.name}
 					style={{
 						flexDirection: "row",
@@ -251,7 +256,7 @@ export function CategoryMenu(props: {
 							{option.description}
 						</Text>
 					</View>
-					<If when={props.selected() === index}>
+					<If when={props.selected() === option.platform}>
 						<View style={{ marginTop: 2 }}>
 							<Icon name="check" size={16} color={color.icon} />
 						</View>

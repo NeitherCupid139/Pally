@@ -1,38 +1,63 @@
 // 套件 · 反馈族 —— Alert / Meter / ProgressBar / ProgressCircle / Skeleton(-Group) /
 // Spinner。
 //
-// 视觉规格（桌面档）：Alert 白底 px 16 py 12 gap 16、**无圆角**、图标 16、
-// title 14 medium（色 = 各档 soft-foreground）、description 14 muted；Meter /
-// ProgressBar h 2（sm 1 / lg 3）、bg default、填充 accent 系；ProgressCircle
-// 尺寸 20/28/36、描边 accent + 底环 default（Canvas 弧线）；Skeleton 圆角 4、
-// bg surface-tertiary 70%、shimmer 用 pulse 关键帧近似；Spinner 16/24/32/40。
+// 视觉规格（桌面档）：Alert（对照 HeroUI v3 alert.css）白底 px 16 py 12
+// gap 16、**圆角 24**（min(32, --radius-3xl)）+ surface 影；indicator 容器
+// p 4、图标 16（色 = 各档 soft-foreground；default/accent = info、success =
+// circle-check、warning = triangle-alert、danger = circle-x）；title 14/24
+// medium（同 soft-foreground 色）、description 14/20 muted，两行之间无间距；
+// Meter / ProgressBar h 2（sm 1 / lg 3）、bg default、填充 accent 系；
+// ProgressCircle 尺寸 20/28/36、描边 accent + 底环 default（Canvas 弧线）；
+// Skeleton 圆角 4、bg surface-tertiary 70%、shimmer 用 pulse 关键帧近似；
+// Spinner 16/24/32/40。
 
 import { Canvas, type CanvasRenderingContext2D } from "nsh/canvas";
 import { Text, View, type JSX } from "nsh";
 import { space, text } from "./tokens";
 import { Icon } from "./Icon";
-import { DemoBlock, Spinner, T, TShadow } from "./kit";
+import { DemoBlock, Spinner, StyledButton, T, TShadow } from "./kit";
+import { CloseButton } from "./kit-buttons";
 
 // ---------------------------------------------------------------------------
 // Alert
 // ---------------------------------------------------------------------------
 
-const ALERT_SEVERITIES = [
-	{ name: "default", icon: "info", fg: T.foreground },
-	{ name: "accent", icon: "circle-help", fg: T.accentSoftFg },
-	{ name: "success", icon: "circle-check", fg: T.successSoftFg },
-	{ name: "warning", icon: "triangle-alert", fg: T.warningSoftFg },
-	{ name: "danger", icon: "circle-x", fg: T.dangerSoftFg },
-] as const;
+type AlertStatus = "default" | "accent" | "success" | "warning" | "danger";
 
+/** 各档的默认图标与前景（indicator 与 title 同色，逐条对照 alert.css）。 */
+const ALERT_STATUS: Record<AlertStatus, { icon: string; fg: string }> = {
+	default: { icon: "info", fg: T.foreground },
+	accent: { icon: "info", fg: T.accentSoftFg },
+	success: { icon: "circle-check", fg: T.successSoftFg },
+	warning: { icon: "triangle-alert", fg: T.warningSoftFg },
+	danger: { icon: "circle-x", fg: T.dangerSoftFg },
+};
+
+/** Alert（对照 HeroUI v3 alert.css）：白底 px 16 py 12、行内 gap 16、圆角
+ *  24 + surface 影；indicator = 图标 16（容器 p 4，可换 Spinner 或自定义
+ *  图标）；title 14/24 medium、description 14/20 muted（之间无间距，soft
+ *  前景色只上 indicator 与 title）；动作钮 / 关闭钮挂在行尾（顶部对齐）。 */
 function Alert(props: {
-	severity?: (typeof ALERT_SEVERITIES)[number]["name"];
+	status?: AlertStatus;
 	title: string;
 	description?: string;
+	/** 描述下方的附加内容（项目符号列表等）。 */
 	children?: JSX.Element;
+	/** 行尾动作钮（Usage 桌面档的那颗）。 */
+	action?: JSX.Element;
+	/** 行尾关闭钮。 */
+	closable?: boolean;
+	onClose?: () => void;
+	/** 自定义指示图标（lucide 名）；默认按 status 映射。 */
+	indicator?: string;
+	/** 指示位换成 Spinner（loading 档）。 */
+	loading?: boolean;
+	/** 根框样式覆盖（Customization 档；渐变 / 模糊 NSH 表达不了，见演示注）。 */
+	styleOverrides?: { borderRadius?: number; borderColor?: string; backgroundColor?: string };
 	width?: number;
 }) {
-	const severity = ALERT_SEVERITIES.find((entry) => entry.name === props.severity) ?? ALERT_SEVERITIES[0];
+	const status = props.status ?? "default";
+	const palette = ALERT_STATUS[status];
 	return (
 		<View
 			style={{
@@ -41,23 +66,38 @@ function Alert(props: {
 				gap: space.x4,
 				paddingHorizontal: space.x4,
 				paddingVertical: space.x3,
-				backgroundColor: T.surface,
+				borderRadius: props.styleOverrides?.borderRadius ?? 24,
+				borderWidth: props.styleOverrides?.borderColor ? 1 : undefined,
+				borderColor: props.styleOverrides?.borderColor,
+				backgroundColor: props.styleOverrides?.backgroundColor ?? T.surface,
 				boxShadow: TShadow.surface,
-				width: props.width ?? 448,
+				width: props.width ?? 576,
+				alignSelf: "flex-start",
 			}}
 		>
-			<View style={{ padding: 4 }}>
-				<Icon name={severity.icon} size={16} color={severity.fg} />
+			<View style={{ padding: space.x1 }}>
+				<If
+					when={props.loading === true}
+					else={<Icon name={props.indicator ?? palette.icon} size={16} color={palette.fg} />}
+				>
+					<Spinner size={16} color={palette.fg} />
+				</If>
 			</View>
-			<View style={{ flex: 1, gap: space.x0_5, alignItems: "flex-start" }}>
-				<Text style={{ fontSize: text.sm.size, lineHeight: 24, fontWeight: "500", color: severity.fg }}>
+			<View style={{ flex: 1, alignItems: "flex-start" }}>
+				<Text style={{ fontSize: text.sm.size, lineHeight: 24, fontWeight: "500", color: palette.fg }}>
 					{props.title}
 				</Text>
-				<If when={!!props.description}>
-					<Text style={{ fontSize: text.sm.size, color: T.muted }}>{props.description}</Text>
+				<If when={props.description !== undefined}>
+					<Text style={{ fontSize: text.sm.size, lineHeight: 20, color: T.muted }}>
+						{props.description ?? ""}
+					</Text>
 				</If>
 				{props.children}
 			</View>
+			<If when={props.action !== undefined}>{props.action}</If>
+			<If when={props.closable === true}>
+				<CloseButton onPress={props.onClose} />
+			</If>
 		</View>
 	);
 }
@@ -65,45 +105,67 @@ function Alert(props: {
 function AlertDemo() {
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
-				<Alert
-					severity="accent"
-					title="Heads up!"
-					description="You can add components to your app using the CLI."
-				/>
-			</DemoBlock>
-			<DemoBlock title="Colors">
-				<View style={{ gap: space.x3 }}>
-					{ALERT_SEVERITIES.map((severity) => (
-						<Alert
-							severity={severity.name}
-							title={`This is a ${severity.name} alert`}
-							description="Alerts can have a title and an optional description."
-						/>
-					))}
+			{/* 结构与文案照 HeroUI 文档 Usage（六条一组，max-w-xl = 576）。 */}
+			<DemoBlock title="Usage">
+				<View style={{ gap: space.x4 }}>
+					<Alert
+						title="New features available"
+						description="Check out our latest updates including dark mode support and improved accessibility features."
+					/>
+					<Alert
+						status="accent"
+						title="Update available"
+						description="A new version of the application is available. Please refresh to get the latest features and bug fixes."
+						action={<StyledButton variant={0} size="sm" label="Refresh" />}
+					/>
+					<Alert
+						status="danger"
+						title="Unable to connect to server"
+						description="We're experiencing connection issues. Please try the following:"
+						action={<StyledButton variant={5} size="sm" label="Retry" />}
+					>
+						{/* 描述里的项目符号列表（mt-2 + space-y-1 + text-sm）。 */}
+						<View style={{ marginTop: space.x2, gap: space.x1 }}>
+							{["Check your internet connection", "Refresh the page", "Clear your browser cache"].map(
+								(line) => (
+									<View style={{ flexDirection: "row", gap: space.x2 }}>
+										<Text style={{ fontSize: text.sm.size, lineHeight: 20, color: T.muted }}>•</Text>
+										<Text style={{ fontSize: text.sm.size, lineHeight: 20, color: T.muted }}>{line}</Text>
+									</View>
+								),
+							)}
+						</View>
+					</Alert>
+					<Alert status="success" title="Profile updated successfully" closable onClose={() => {}} />
+					<Alert
+						loading
+						status="accent"
+						title="Processing your request"
+						description="Please wait while we sync your data. This may take a few moments."
+					/>
+					<Alert
+						status="warning"
+						title="Scheduled maintenance"
+						description="Our services will be unavailable on Sunday, March 15th from 2:00 AM to 6:00 AM UTC for scheduled maintenance."
+					/>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="With Action">
+			<DemoBlock title="Customization">
+				{/* HeroUI 示例的渐变底与模糊光斑（bg-linear / blur）NSH 表达不了，
+				    以 warning 10% 实底 + 1px warning/20 边框近似，圆角按示例 12。 */}
 				<Alert
-					severity="warning"
-					title="This is a warning alert"
-					description="You can add components to your app using the CLI."
-				>
-					<View style={{ marginTop: space.x2 }}>
-						<View
-							style={{
-								borderRadius: 999,
-								backgroundColor: T.warning,
-								paddingHorizontal: space.x3,
-								height: 28,
-								alignItems: "center",
-								justifyContent: "center",
-							}}
-						>
-							<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>Action</Text>
-						</View>
-					</View>
-				</Alert>
+					status="warning"
+					title="Payment method expires soon"
+					description="Your Visa ending in 4242 expires on March 28. Update billing to avoid interrupting your Pro subscription."
+					action={<StyledButton variant={2} size="sm" label="Update billing" />}
+					closable
+					onClose={() => {}}
+					styleOverrides={{
+						borderRadius: 12,
+						borderColor: "rgba(245,165,36,0.2)",
+						backgroundColor: T.warningSoft,
+					}}
+				/>
 			</DemoBlock>
 		</View>
 	);

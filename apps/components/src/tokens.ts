@@ -111,8 +111,6 @@ export const layout = {
 	panelInset: 8,
 	/** 目录在容器查询 `@max-5xl` 以下隐藏 → 用窗口宽度近似。 */
 	tocMinWindow: 1280,
-	/** 窄于这个宽度时侧栏自动收起（放不下 268 + 760 的两栏）。 */
-	narrowWindow: 900,
 	/** ⌘K 面板的宽度上限。 */
 	paletteWidth: 640,
 } as const;

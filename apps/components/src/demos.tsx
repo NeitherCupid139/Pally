@@ -1,15 +1,13 @@
 // 组件页的「示例」区 —— 真渲染、真交互，不是截图。
 //
 // 每个条目是一个**组件工厂**（挂载时自建信号，换页即重建），id 与 `nav.ts`
-// 对齐。没收录的 id（PallySidebar——容器级，侧栏自己就是示例）不显示
-// 示例区，页面只有文档。
-//
-// Native 档演示的是层 3 的 `Glass*`（模块侧等价物，探针分流：Pally 宿主
-// 里走真原生玻璃，`nsh run` 开发宿主里走 TSX 玻璃近似——两条路都能看）。
+// 对齐。没收录的 id 不显示示例区，页面只有文档。
+// Native（宿主注册原生组件）档 2026-10-25 按人工指示随分类选择器一起移除，
+// 画廊只剩套件示例；图标的宿主探针分流不受影响。
 
 import { Text, View, signal, type JSX } from "nsh";
 import { Button } from "nsh/base";
-import { color, radius, space, text } from "./tokens";
+import { color, space, text } from "./tokens";
 import { Icon } from "./Icon";
 import { BUTTON_VARIANTS, DemoBlock, StyledButton, T } from "./kit";
 import {
@@ -109,12 +107,6 @@ import {
 	ScrollShadowDemo,
 	SliderDemo,
 } from "./kit-controls";
-import {
-	GlassButton,
-	GlassSearchField,
-	GlassSegmentedControl,
-	GlassSurface,
-} from "../../../shared/components/src";
 
 // ---------------------------------------------------------------------------
 // Button（kit-button / m-button 共用）
@@ -635,123 +627,10 @@ function AccordionDemo() {
 }
 
 // ---------------------------------------------------------------------------
-// 宿主注册 · 平台原生（演示层 3 的 Glass*，探针自动分流）
-// ---------------------------------------------------------------------------
-
-function GlassSurfaceDemo() {
-	return (
-		<View
-			style={{
-				position: "relative",
-				height: 96,
-				borderRadius: radius.xl,
-				overflow: "hidden",
-				alignItems: "center",
-				justifyContent: "center",
-			}}
-		>
-			<GlassSurface radius={radius.xl} />
-			<Text style={{ fontSize: text.sm.size, color: color.foreground }}>
-				玻璃材质铺在这一层的背后
-			</Text>
-		</View>
-	);
-}
-
-function GlassButtonDemo() {
-	const count = signal(0);
-	return (
-		<View style={{ flexDirection: "row", gap: space.x3, alignItems: "center", flexWrap: "wrap" }}>
-			<GlassButton
-				label="新建"
-				text="新建"
-				symbol="plus"
-				onPress={() => count.update((n) => n + 1)}
-			/>
-			<GlassButton
-				label="强调按钮"
-				text="强调"
-				variant="prominent"
-				onPress={() => count.update((n) => n + 1)}
-			/>
-			<GlassButton
-				label="图标按钮"
-				symbol="gearshape"
-				onPress={() => count.update((n) => n + 1)}
-			>
-				<Icon name="settings" size={16} color="#171717" />
-			</GlassButton>
-			<Text style={{ fontSize: text.sm.size, color: color.mutedForeground }}>
-				{`按了 ${count()} 次`}
-			</Text>
-		</View>
-	);
-}
-
-function GlassSegmentedDemo() {
-	const picked = signal(0);
-	const options = ["任务", "审批", "组件"];
-	return (
-		<View style={{ gap: space.x3 }}>
-			<GlassSegmentedControl
-				options={options}
-				value={picked()}
-				onChange={(index) => picked.set(index)}
-				style={{ width: 280 }}
-			/>
-			<Text style={{ fontSize: text.sm.size, color: color.mutedForeground }}>
-				{`当前：${options[picked()]}`}
-			</Text>
-		</View>
-	);
-}
-
-function GlassSearchFieldDemo() {
-	const value = signal("");
-	return (
-		<View style={{ gap: space.x2 }}>
-			<GlassSearchField
-				value={value()}
-				placeholder="搜索组件…"
-				onChange={(next) => value.set(next)}
-				style={{ width: 320 }}
-			/>
-			<Text style={{ fontSize: text.sm.size, color: color.mutedForeground }}>
-				{value() ? `正在搜：「${value()}」` : "（空）"}
-			</Text>
-		</View>
-	);
-}
-
-function SFSymbolDemo() {
-	// 同一个 Icon 组件：Pally 宿主里走 SF Symbol，开发宿主里画 lucide。
-	const names = ["search", "settings", "copy", "check", "sparkles"];
-	return (
-		<View style={{ flexDirection: "row", gap: space.x4, alignItems: "flex-end", flexWrap: "wrap" }}>
-			{[16, 24, 32].map((size) => (
-				<View style={{ gap: space.x1, alignItems: "center" }}>
-					<View style={{ flexDirection: "row", gap: space.x2 }}>
-						{names.slice(0, 3).map((name) => (
-							<Icon name={name} size={size} color={color.icon} />
-						))}
-					</View>
-					<Text style={{ fontSize: text.xs.size, color: color.mutedForeground }}>{`${size}pt`}</Text>
-				</View>
-			))}
-		</View>
-	);
-}
-
-// ---------------------------------------------------------------------------
 // 挂载点
 // ---------------------------------------------------------------------------
 
 const DEMOS: Record<string, () => JSX.Element> = {
-	"pally-glass-surface": GlassSurfaceDemo,
-	"pally-glass-button": GlassButtonDemo,
-	"pally-glass-segmented": GlassSegmentedDemo,
-	"pally-search-field": GlassSearchFieldDemo,
-	"pally-sfsymbol": SFSymbolDemo,
 	// ---- Kit（桌面） ----
 	"kit-button": ButtonDemo,
 	"kit-button-group": ButtonGroupDemo,
@@ -868,7 +747,9 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	"m-scroll-shadow": ScrollShadowDemo,
 };
 
-/** 组件页的「示例」卡：id 没收录的不渲染。 */
+/** 组件页的「示例」区：id 没收录的不渲染。示例**直接渲染本体**、不套背景卡——
+ *  卡的底色与 overflow hidden 会限制浮层 / 阴影 / 自撑高度组件的展示
+ *  （2026-10-25 人工指示）。 */
 export function DemoSection(props: { id: () => string }) {
 	return (
 		<If when={!!DEMOS[props.id()]}>
@@ -878,18 +759,7 @@ export function DemoSection(props: { id: () => string }) {
 				>
 					示例
 				</Text>
-				<View
-					style={{
-						borderWidth: 1,
-						borderColor: color.border,
-						borderRadius: radius.xl,
-						backgroundColor: color.card,
-						padding: space.x4,
-						overflow: "hidden",
-					}}
-				>
-					{DEMOS[props.id()]?.() ?? null}
-				</View>
+				{DEMOS[props.id()]?.() ?? null}
 			</View>
 		</If>
 	);

@@ -69,6 +69,14 @@ export const GLYPHS: Record<string, Shape[]> = {
 		{ k: "rect", x: 8, y: 8, w: 14, h: 14, rx: 2 },
 		{ k: "path", d: "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" },
 	],
+	"pencil": [
+		{ k: "path", d: "M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" },
+		{ k: "path", d: "m15 5 4 4" },
+	],
+	"inbox": [
+		{ k: "polyline", points: [[22, 12], [16, 12], [14, 15], [10, 15], [8, 12], [2, 12]] },
+		{ k: "path", d: "M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" },
+	],
 	"clipboard": [
 		{ k: "rect", x: 8, y: 2, w: 8, h: 4, rx: 1 },
 		{ k: "path", d: "M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" },
@@ -163,7 +171,7 @@ export const GLYPHS: Record<string, Shape[]> = {
 		{ k: "path", d: "M5 18H3" },
 	],
 	"terminal": [
-		{ k: "polyline", points: [[4], [17], [10], [11], [4], [5]] },
+		{ k: "polyline", points: [[4, 17], [10, 11], [4, 5]] },
 		{ k: "line", x1: 12, y1: 19, x2: 20, y2: 19 },
 	],
 	"list": [
@@ -175,7 +183,7 @@ export const GLYPHS: Record<string, Shape[]> = {
 		{ k: "path", d: "M8 6h13" },
 	],
 	"type": [
-		{ k: "polyline", points: [[4], [7], [4], [4], [20], [4], [20], [7]] },
+		{ k: "polyline", points: [[4, 7], [4, 4], [20, 4], [20, 7]] },
 		{ k: "line", x1: 9, y1: 20, x2: 15, y2: 20 },
 		{ k: "line", x1: 12, y1: 4, x2: 12, y2: 20 },
 	],
@@ -406,6 +414,10 @@ export const GLYPHS: Record<string, Shape[]> = {
 		{ k: "rect", x: 3, y: 4, w: 18, h: 18, rx: 2 },
 		{ k: "path", d: "M3 10h18" },
 	],
+	"clock": [
+		{ k: "circle", cx: 12, cy: 12, r: 10 },
+		{ k: "polyline", points: [[12, 6], [12, 12], [16, 14]] },
+	],
 	"chevron-left": [
 		{ k: "path", d: "m15 18-6-6 6-6" },
 	],
@@ -517,6 +529,14 @@ export const GLYPHS: Record<string, Shape[]> = {
 		{ k: "path", d: "M19 10v2a7 7 0 0 1-14 0v-2" },
 		{ k: "line", x1: 12, y1: 19, x2: 12, y2: 22 },
 	],
+	"mic-off": [
+		{ k: "path", d: "M18.89 13.23A7.12 7.12 0 0 0 19 12v-2" },
+		{ k: "path", d: "M5 10v2a7 7 0 0 0 12 5" },
+		{ k: "path", d: "M15 9.34V5a3 3 0 0 0-5.68-1.33" },
+		{ k: "path", d: "M9 9v3a3 3 0 0 0 5.12 2.12" },
+		{ k: "line", x1: 12, y1: 19, x2: 12, y2: 22 },
+		{ k: "path", d: "M2 2l20 20" },
+	],
 	"plug": [
 		{ k: "path", d: "M12 22v-5" },
 		{ k: "path", d: "M9 8V2" },
@@ -592,6 +612,17 @@ export const GLYPHS: Record<string, Shape[]> = {
 export const FILLED: Record<string, string> = {
 	"github":
 		"M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12",
+	// Breadcrumbs Custom Separator 的实心 caret（文档 SVG viewBox 0 0 256 512
+	// 均匀缩放 24/512、水平居中到 24 视框的结果）。
+	"caret-right":
+		"M16.29 11.05c0.478 0.591 0.445 1.458-0.103 2.006l-6 6c-0.431 0.431-1.073 0.558-1.636 0.323S7.62 18.6 7.62 18l0-12c0-0.605 0.366-1.153 0.928-1.388s1.205-0.103 1.636 0.323l6 6 0.103 0.113z",
+	// Calendar Custom Navigation Icons 的实心 Material chevron（文档 SVG 原路径，
+	// 24 视框免换算）。
+	"chevron-left-solid": "M15.41 16.59L10.83 12l4.58-4.59L14 6l-6 6l6 6z",
+	"chevron-right-solid": "M8.59 16.59L13.17 12L8.59 7.41L10 6l6 6l-6 6z",
+	// Checkbox Custom Indicator 的实心心形（文档 SVG 原路径，24 视框免换算）。
+	"heart-fill":
+		"M12.62 20.81c-.34.12-.9.12-1.24 0C8.48 19.82 2 15.69 2 8.69 2 5.6 4.49 3.1 7.56 3.1c1.82 0 3.43.88 4.44 2.24a5.53 5.53 0 0 1 4.44-2.24C19.51 3.1 22 5.6 22 8.69c0 7-6.48 11.13-9.38 12.12Z",
 };
 
 /** 苹果平台上对应的 SF Symbol 名（macOS 11+ / iOS 13+ 起的名字）。 */
@@ -610,6 +641,8 @@ export const SF_SYMBOL: Record<string, string> = {
 	"message-circle": "bubble.left",
 	"ellipsis": "ellipsis",
 	"copy": "doc.on.doc",
+	"pencil": "pencil",
+	"inbox": "tray",
 	"clipboard": "doc.on.clipboard",
 	"check": "checkmark",
 	"thumbs-up": "hand.thumbsup",
@@ -697,6 +730,7 @@ export const SF_SYMBOL: Record<string, string> = {
 	"eye-off": "eye.slash",
 	"at-sign": "at",
 	"mic": "mic",
+	"mic-off": "mic.slash",
 	"plug": "plug",
 	"circle-user": "person.crop.circle",
 	"bell-off": "bell.slash",
