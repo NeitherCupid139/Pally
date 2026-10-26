@@ -5,6 +5,12 @@
 	"build": 1,
 	"appearance": "light",
 	"capabilities": {
-		"clipboard": true
+		"clipboard": true,
+		"network": {
+			"hosts": [
+				"img.heroui.chat",
+				"heroui-assets.nyc3.cdn.digitaloceanspaces.com"
+			]
+		}
 	}
 }
