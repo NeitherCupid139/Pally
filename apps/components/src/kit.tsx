@@ -5,7 +5,8 @@
 // 圆角 / 字号按其组件 css 的桌面档。各套件页不自己调色，一律从这里取。
 
 import { Overlay, Text, View, type Align, type JSX, type Placement, type ViewStyle, type YNode } from "nsh";
-import { Button } from "nsh/base";
+import { Button, Tooltip } from "nsh/base";
+import { Canvas, Path2D } from "nsh/canvas";
 import { space, text } from "./tokens";
 import { Icon } from "./Icon";
 
@@ -180,18 +181,27 @@ export function StyledButton(props: {
 	);
 }
 
-/** Spinner：loader-circle 图标 + `spin` 关键帧（宿主不支持时退化为静态）。 */
+/** Spinner：loader-circle 图标 + `spin` 关键帧（宿主不支持时退化为静态）。
+ *  规格 = spinner.css 的 `inline-flex size-* animate-spin-fast`（0.75s linear）：
+ *  **旋转盒必须自给方形尺寸**（=图标大小、图标居中）——不设宽高会被父列
+ *  stretch 成通栏，旋转中心落在盒中心，图标缩在左端绕它「公转」而不是
+ *  自转（2026-10-26 人工报）。 */
 export function Spinner(props: { size?: number; color?: string }) {
+	const size = props.size ?? 16;
 	return (
 		<View
 			style={{
+				width: size,
+				height: size,
+				alignItems: "center",
+				justifyContent: "center",
 				animationName: "spin",
-				animationDuration: "0.8s",
+				animationDuration: "0.75s",
 				animationIterationCount: "infinite",
 				animationTimingFunction: "linear",
 			}}
 		>
-			<Icon name="loader-circle" size={props.size ?? 16} color={props.color ?? T.muted} />
+			<Icon name="loader-circle" size={size} color={props.color ?? T.muted} />
 		</View>
 	);
 }
@@ -256,5 +266,123 @@ export function KitPopover(props: {
 				{props.children}
 			</Overlay>
 		</If>
+	);
+}
+
+/** Tooltip 气泡（对照 tooltip.css）：bg-overlay（白）+ overlay 影 + 圆角
+ *  min(32, radius-xl = 12) + p 8 + 12px 字 + max-w-xs 320。 */
+export const TOOLTIP_BUBBLE: ViewStyle = {
+	maxWidth: 320,
+	padding: space.x2,
+	borderRadius: 12,
+	backgroundColor: T.surface,
+	boxShadow: TShadow.overlay,
+};
+
+/** HeroUI `Tooltip.Arrow` 的 12×12 SVG：`M0 0C5.48483 8 6.5 8 12 0Z`——一枚曲线
+ *  齿，底边 12 宽、齿尖在 y=6；fill --overlay、stroke border/40。齿朝下是基准
+ *  （top 档），bottom / left / right 对应 CSS 的 rotate 180 / −90 / 90。齿底那条
+ *  边贴着气泡不描（CSS 里它被气泡盖住）。画布 7 = 齿高 6 + 1 描边余量。 */
+function TooltipArrow(props: { placement: Placement }) {
+	const vertical = props.placement === "top" || props.placement === "bottom";
+	return (
+		<Canvas
+			style={{ width: vertical ? 12 : 7, height: vertical ? 7 : 12 }}
+			draw={(ctx) => {
+				ctx.save();
+				if (props.placement === "bottom") {
+					ctx.translate(12, 7);
+					ctx.rotate(Math.PI);
+				} else if (props.placement === "left") {
+					ctx.translate(0, 12);
+					ctx.rotate(-Math.PI / 2);
+				} else if (props.placement === "right") {
+					ctx.translate(7, 0);
+					ctx.rotate(Math.PI / 2);
+				}
+				ctx.fillStyle = T.surface;
+				ctx.fill(new Path2D("M0 0C5.48483 8 6.5 8 12 0Z"));
+				ctx.lineWidth = 1;
+				ctx.strokeStyle = "rgba(222,222,224,0.4)";
+				ctx.stroke(new Path2D("M0 0C5.48483 8 6.5 8 12 0"));
+				ctx.restore();
+			}}
+		/>
+	);
+}
+
+/** 悬浮提示（对照 HeroUI v3 Tooltip）。**挂法是 nsh/base 的 `Tooltip` 经触发器
+ *  包壳的 `tooltip` 属性**——GPUI `.tooltip()` 的 NSH 形态：桌面端指针停在触发
+ *  器上 `delay` 毫秒后出现在 `placement` 侧（那侧没位置自动翻到对侧）、指针离开
+ *  或按下即收起、渲染在一切之上、**永不抢指针**（触发器照常可按可 hover）；
+ *  触摸屏没有悬浮，不显示（HeroUI 的 Tooltip 本来就是指针 / 焦点组件）。
+ *  2026-10-26 前是 `onPress` 切换 + KitPopover，人工报「不能悬浮出现」后改；
+ *  这是仓库里 `tooltip` 属性的首次使用，宿主若不渲染，回退路径是包壳 View 的
+ *  `onHoverIn` / `onHoverOut` 驱动信号 + KitPopover，只改本函数内部。
+ *
+ *  children 是触发器，包进一层 `alignSelf: flex-start` 的 View（即
+ *  `.tooltip__trigger` 的 inline-block），Button / Avatar / Chip 任何触发器走同
+ *  一条路；要撑满网格格子的（Placement 示例的 w-full 按钮）用 triggerStyle 给
+ *  包壳 `flex: 1`——行容器里 alignSelf stretch 只拉伸纵向，撑不开横向。
+ *
+ *  offset 与 HeroUI 同口径（气泡边到触发器：默认 3、带箭头 7）。带箭头时箭头与
+ *  气泡叠成一列 / 一行一起当 Tooltip 的内容，所以交给宿主的 offset 要减掉箭头
+ *  的 7。delay 默认 0——文档全部示例都是 `delay={0}`；主题默认 1500 / 关闭
+ *  500 的 CSS 变量这里没有对应物。 */
+export function KitTooltip(props: {
+	/** 气泡文案；传元素则按自定义内容原样放进气泡。 */
+	content: JSX.Element;
+	placement?: Placement;
+	/** 对齐（nsh/base Tooltip 的口径；nsh 样式 Align 的 baseline 等档不适用）。 */
+	align?: "start" | "center" | "end";
+	/** 气泡边到触发器的距离（HeroUI `offset` 口径）。 */
+	offset?: number;
+	/** showArrow。 */
+	arrow?: boolean;
+	delay?: number;
+	disabled?: boolean;
+	/** 覆盖气泡样式（Customization 的 className）。 */
+	style?: ViewStyle;
+	/** 触发器包壳的样式（默认 `alignSelf: flex-start`；网格格子给 `flex: 1`）。 */
+	triggerStyle?: ViewStyle;
+	children: JSX.Element | JSX.Element[];
+}) {
+	const placement = props.placement ?? "top";
+	const arrow = !!props.arrow;
+	const offset = Math.max(0, (props.offset ?? (arrow ? 7 : 3)) - (arrow ? 7 : 0));
+	const vertical = placement === "top" || placement === "bottom";
+	// 箭头在气泡朝向触发器的那一侧：top 气泡在上箭头在下、left 气泡在左箭头在右，
+	// bottom / right 反之（箭头排在前面）。
+	const arrowFirst = placement === "bottom" || placement === "right";
+	return (
+		<View
+			style={{ alignSelf: "flex-start", ...(props.triggerStyle ?? {}) }}
+			tooltip={
+				<Tooltip
+					placement={placement}
+					align={props.align ?? "center"}
+					offset={offset}
+					delay={props.delay ?? 0}
+					disabled={props.disabled}
+					style={{ flexDirection: vertical ? "column" : "row", alignItems: "center" }}
+				>
+					<If when={arrow && arrowFirst}>
+						<TooltipArrow placement={placement} />
+					</If>
+					<View style={{ ...TOOLTIP_BUBBLE, ...(props.style ?? {}) }}>
+						<If when={typeof props.content === "string"} else={props.content}>
+							<Text style={{ fontSize: text.xs.size, lineHeight: text.xs.line, color: T.foreground }}>
+								{props.content}
+							</Text>
+						</If>
+					</View>
+					<If when={arrow && !arrowFirst}>
+						<TooltipArrow placement={placement} />
+					</If>
+				</Tooltip>
+			}
+		>
+			{props.children}
+		</View>
 	);
 }

@@ -5,12 +5,14 @@
 // 下划线（双实例）、分隔 12 muted（可换 caret-right 实心档）、末项
 // text-link（主题 --link = 前景色）、CSS 无 disabled 视觉降级；Pagination 页码钮 32 胶囊、hover default-hover、
 // active default 底、nav 钮 px 10；Tabs 是分段控件形态——default 底轨道
-// p 4 胶囊、触发钮 h 32 px 16、选中项白胶囊（segment + surface 影）；
-// Menu / Dropdown 为自绘浮层（白卡 p 4、条目 min-h 36 圆角 16、hover
-// default、danger 红、勾在起端），由 KitPopover（层 1 Overlay）承载——
-// 根 surface 顶层不跨块压盖，点外部 / ESC / 再按触发器都收起。
+// p 4 圆角 20、**等宽段** h 32 px 16、指示器白胶囊（segment + surface 影）
+// 在段间 translate 滑动 250ms、文字色 150ms；secondary 档为 border-b + 段底
+// 2px accent 条；Menu / Dropdown 为自绘浮层（白卡 p 4、条目 min-h 36 圆角
+// 16、hover default、danger 红、勾在起端），由 KitPopover（层 1 Overlay）
+// 承载——根 surface 顶层不跨块压盖，点外部 / ESC / 再按触发器都收起。
 
-import { Text, View, signal, type JSX, type YNode } from "nsh";
+import { Text, View, effect, signal, type JSX, type YNode } from "nsh";
+import { createAnimatedValue, type Easing } from "nsh/animated";
 import { Button } from "nsh/base";
 import { radius, space, text } from "./tokens";
 import { Icon } from "./Icon";
@@ -306,124 +308,172 @@ function PaginationDemo() {
 }
 
 // ---------------------------------------------------------------------------
-// Tabs（分段控件形态）
+// Tabs（对照 HeroUI v3 tabs.css）
 // ---------------------------------------------------------------------------
 
-function Tabs(props: { tabs: string[]; panels: string[]; underlined?: boolean }) {
+/** 过渡参数（tabs.css）：指示器 translate 250ms `--ease-out-fluid`；tab 的
+ *  color / opacity 150ms `--ease-smooth`（= ease）。 */
+const INDICATOR_MOTION: { duration: number; easing: Easing } = {
+	duration: 250,
+	easing: [0.32, 0.72, 0, 1],
+};
+const TAB_MOTION: { duration: number; easing: Easing } = { duration: 150, easing: "ease" };
+
+/** Tabs（对照 HeroUI v3 tabs.css）：根 w-full max-w-md（448）gap 8；
+ *  list-container default 底、圆角 radius×2.5 = 20；list p 4；tab `w-full`
+ *  在 inline-flex 里等分 → **等宽段** h 32 px 16、14 medium muted、选中
+ *  segment-foreground（= foreground）、非选中 hover opacity .7；指示器 =
+ *  选中段 size-full 的白胶囊（segment 底 + surface 影，圆角 24 落夹后 16），
+ *  translate 过渡 250ms ease-out-fluid，文字色 150ms ease。secondary 档：
+ *  容器去底去圆角、border-b border，list p 0，tab 方角，指示器 = 段底 2px
+ *  accent 条，选中字 foreground。面板 mt 16 + p 8（demo 另加 pt 16）。
+ *
+ *  实现：每段 flex 1 等分；指示器是**首段内 absolute inset 0 的持久 View**
+ *  （宽高跟段走，不碰 width），`translateX` 动画值 = 目标段 x − 首段 x
+ *  （各段 onLayout 实测，不按段宽乘序号——Yoga 像素取整会让段宽差 0.5）；
+ *  文字色（muted→foreground 插值）与 hover 透明度各绑动画值——style 里的
+ *  派生值会冻结，动画值是唯一连续通道。 */
+function Tabs(props: { tabs: string[]; panels: string[]; secondary?: boolean }) {
+	const secondary = props.secondary === true;
 	const active = signal(0);
+	/** 各段在 list 内的 x（onLayout 实测）。 */
+	const origins = props.tabs.map(() => signal(0));
+	const shift = createAnimatedValue(0);
+	/** 文字色进度：0 = muted、1 = 选中色。 */
+	const tone = props.tabs.map((_, index) => createAnimatedValue(index === 0 ? 1 : 0));
+	/** hover 透明度（非选中段 hover → .7）。 */
+	const dim = props.tabs.map(() => createAnimatedValue(1));
+	let current = 0;
+
+	// 段位就位 / 变化 → 指示器直接对齐当前段（读全部 x，谁变都重跑）。
+	effect(() => {
+		const xs = origins.map((origin) => origin());
+		shift.set(xs[current] - xs[0]);
+	});
+	const select = (index: number) => {
+		if (index === current) return;
+		const previous = current;
+		current = index;
+		active.set(index);
+		shift.timing(origins[index]() - origins[0](), INDICATOR_MOTION);
+		tone[previous].timing(0, TAB_MOTION);
+		tone[index].timing(1, TAB_MOTION);
+		dim[index].timing(1, TAB_MOTION);
+	};
+
+	const indicator = (
+		<View
+			pointerEvents="none"
+			style={
+				secondary
+					? {
+							position: "absolute",
+							left: 0,
+							right: 0,
+							bottom: 0,
+							height: 2,
+							backgroundColor: T.accent,
+							transform: [{ translateX: shift }],
+						}
+					: {
+							position: "absolute",
+							left: 0,
+							right: 0,
+							top: 0,
+							bottom: 0,
+							borderRadius: 16,
+							backgroundColor: T.surface,
+							boxShadow: TShadow.surface,
+							transform: [{ translateX: shift }],
+						}
+			}
+		/>
+	);
+	const tab = (label: string, index: number) => (
+		<View
+			style={{ flex: 1, position: "relative" }}
+			onLayout={(bounds) => {
+				// 同值不重设，免得每轮布局都把动画值拍回去。
+				if (origins[index]() !== bounds.origin.x) origins[index].set(bounds.origin.x);
+			}}
+			onHoverIn={() => {
+				if (current !== index) dim[index].timing(0.7, TAB_MOTION);
+			}}
+			onHoverOut={() => dim[index].timing(1, TAB_MOTION)}
+		>
+			{index === 0 && indicator}
+			<Button
+				onPress={() => select(index)}
+				accessibilityLabel={label}
+				role="tab"
+				selected={active() === index}
+				style={{
+					height: 32,
+					paddingHorizontal: space.x4,
+					alignItems: "center",
+					justifyContent: "center",
+					borderRadius: secondary ? 0 : 16,
+				}}
+				hoverStyle={{}}
+			>
+				<Text
+					style={{
+						fontSize: text.sm.size,
+						fontWeight: "500",
+						color: tone[index].interpolate({ inputRange: [0, 1], outputRange: [T.muted, T.foreground] }),
+						opacity: dim[index],
+					}}
+				>
+					{label}
+				</Text>
+			</Button>
+		</View>
+	);
+
 	return (
-		<View style={{ gap: space.x3, width: 448 }}>
-			<If
-				when={props.underlined}
-				else={
-					<View
-						style={{
-							flexDirection: "row",
-							gap: space.x0_5,
-							padding: space.x1,
-							backgroundColor: T.defaultBg,
-							borderRadius: 999,
-							alignSelf: "flex-start",
-						}}
-					>
-						{props.tabs.map((label, index) => (
-							<If
-								when={active() === index}
-								else={
-									<Button
-										onPress={() => active.set(index)}
-										accessibilityLabel={label}
-										style={{
-											height: 32,
-											paddingHorizontal: space.x4,
-											alignItems: "center",
-											justifyContent: "center",
-											borderRadius: 999,
-										}}
-										hoverStyle={{}}
-									>
-										<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.muted }}>
-											{label}
-										</Text>
-									</Button>
-								}
-							>
-								<View
-									style={{
-										height: 32,
-										paddingHorizontal: space.x4,
-										alignItems: "center",
-										justifyContent: "center",
-										borderRadius: 999,
-										backgroundColor: T.surface,
-										boxShadow: TShadow.surface,
-									}}
-								>
-									<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>
-										{label}
-									</Text>
-								</View>
-							</If>
-						))}
-					</View>
+		<View style={{ width: 448, gap: space.x2 }}>
+			<View
+				style={
+					secondary
+						? { borderBottomWidth: 1, borderColor: T.border }
+						: { borderRadius: 20, backgroundColor: T.defaultBg }
 				}
 			>
-				<View style={{ borderBottomWidth: 1, borderColor: T.separator, alignSelf: "stretch" }}>
-					<View style={{ flexDirection: "row", gap: space.x4, paddingHorizontal: space.x2 }}>
-						{props.tabs.map((label, index) => (
-							<If
-								when={active() === index}
-								else={
-									<Button
-										onPress={() => active.set(index)}
-										accessibilityLabel={label}
-										style={{ paddingVertical: space.x2 }}
-										hoverStyle={{}}
-									>
-										<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.muted }}>
-											{label}
-										</Text>
-									</Button>
-								}
-							>
-								<View style={{ paddingVertical: space.x2, borderBottomWidth: 2, borderColor: T.accent }}>
-									<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>
-										{label}
-									</Text>
-								</View>
-							</If>
-						))}
-					</View>
+				<View role="tablist" style={{ flexDirection: "row", padding: secondary ? 0 : space.x1 }}>
+					{props.tabs.map(tab)}
 				</View>
-			</If>
-			<Text style={{ fontSize: text.sm.size, color: T.muted }}>{props.panels[active()] ?? ""}</Text>
+			</View>
+			{/* .tabs__panel：mt 16 + p 8，demo 的 pt-4 盖掉顶部的 8。 */}
+			<Text
+				style={{
+					marginTop: space.x4,
+					paddingHorizontal: space.x2,
+					paddingTop: space.x4,
+					paddingBottom: space.x2,
+					fontSize: text.sm.size,
+					lineHeight: 20,
+					color: T.muted,
+				}}
+			>
+				{props.panels[active()] ?? ""}
+			</Text>
 		</View>
 	);
 }
 
 function TabsKitDemo() {
+	const panels = [
+		"View your project overview and recent activity.",
+		"Track your metrics and analyze performance data.",
+		"Generate and download detailed reports.",
+	];
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
-				<Tabs
-					tabs={["Account", "Password", "Settings"]}
-					panels={[
-						"Make changes to your account here. Click save when you're done.",
-						"Change your password here. After saving, you'll be logged out.",
-						"Configure your preferences and notifications.",
-					]}
-				/>
+			<DemoBlock title="Usage">
+				<Tabs tabs={["Overview", "Analytics", "Reports"]} panels={panels} />
 			</DemoBlock>
-			<DemoBlock title="Underlined Variant">
-				<Tabs
-					underlined
-					tabs={["Overview", "Analytics", "Reports"]}
-					panels={[
-						"Overview of your project activity.",
-						"Traffic and engagement analytics.",
-						"Generated reports and exports.",
-					]}
-				/>
+			<DemoBlock title="Secondary Variant">
+				<Tabs secondary tabs={["Overview", "Analytics", "Reports"]} panels={panels} />
 			</DemoBlock>
 		</View>
 	);

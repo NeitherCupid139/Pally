@@ -8,16 +8,18 @@
 // （hover 1px 浅边框）、选中 accent 底白勾 10（stroke 2.5）、半选白杠 12、
 // invalid 未选 danger 外圈 / 选中 danger 底、secondary 无影档、尺寸与圆角与
 // 指示图标与 success 色调均可覆盖；Radio 16 圆、
-// 选中 accent + 白点；Switch 轨 40×20、滑块 22×16。Select（对照 HeroUI v3
+// 选中 accent + 白点；Switch 轨 40×20、滑块 22×16。InputOTP 对照 input-otp.css：
+// 格 38×40 圆角 12 白底 field 影、活动格 2px accent 圈 + 闪烁光标、分隔线 6×2，
+// **输入靠一枚透明真 Input 盖满整排格子**（见 InputOTP 注释）。Select（对照 HeroUI v3
 // select.css + list-box.css）：触发器=字段规格、右缘留 28 给 16px 指示箭头；
 // 浮层=白底圆角 24 + overlay 影、listbox 内边 6、节间 4；条目 min-h 36 圆角 16、
 // px 10 py 6、hover default、按下 scale 0.98、选中右缘 10px 勾（前景色）。
 
-import { Input as NshInput, Text, View, signal, type JSX, type YNode } from "nsh";
+import { Input as NshInput, Text, View, effect, signal, type JSX, type ViewStyle, type YNode } from "nsh";
 import { Button } from "nsh/base";
 import { space, text } from "./tokens";
 import { Icon } from "./Icon";
-import { DemoBlock, KitPopover, StyledButton, T, TShadow } from "./kit";
+import { DemoBlock, KitPopover, Spinner, StyledButton, T, TShadow } from "./kit";
 
 // focus 圈用 inset 画在框内：外圈（非 inset）会伸到边界外，被原生输入框
 // 宿主的水平裁切（文字滚动用）切掉左右两段——宽度设死时外圈没有留位。
@@ -872,37 +874,225 @@ function NumberField(props: {
 
 function InputGroupDemo() {
 	const email = signal("");
+	const copied = signal(false);
+	const visible = signal(false);
+	const prompt = signal("");
+	const muted = (label: string) => <Text style={{ fontSize: text.sm.size, color: T.muted }}>{label}</Text>;
+	const icon = (name: string, color: string = T.muted) => <Icon name={name} size={16} color={color} />;
+	/** 末端图标钮（Copy / Password Toggle 的 ghost sm icon-only）。 */
+	const iconButton = (name: string, label: string, onPress: () => void) => (
+		<Button
+			onPress={onPress}
+			accessibilityLabel={label}
+			style={{ width: 32, height: 32, alignItems: "center", justifyContent: "center", borderRadius: 999 }}
+			hoverStyle={{ backgroundColor: T.defaultBg }}
+		>
+			<Icon name={name} size={16} color={T.foreground} />
+		</Button>
+	);
+	/** 带 Label 的 280 宽字段列。 */
+	const field = (label: string | undefined, body: JSX.Element, description?: string) => (
+		<View style={{ gap: space.x1, width: 280 }}>
+			<If when={label !== undefined}>
+				<FieldLabel>{label ?? ""}</FieldLabel>
+			</If>
+			{body}
+			<If when={description !== undefined}>
+				<FieldDescription>{description ?? ""}</FieldDescription>
+			</If>
+		</View>
+	);
 	return (
-		<View style={{ gap: space.x5 }}>
+		<View style={{ gap: space.x5, alignItems: "flex-start" }}>
 			<DemoBlock title="Basic">
-				<InputGroup
-					start={<Icon name="mail" size={16} color={T.muted} />}
-					placeholder="Enter your email"
-					width={320}
-				/>
+				{field("Email address", <InputGroup start={icon("mail")} placeholder="name@email.com" />)}
 			</DemoBlock>
-			<DemoBlock title="With End Addon">
-				<InputGroup
-					placeholder="Enter your email"
-					end={<Text style={{ fontSize: text.sm.size, color: T.muted }}>@pally.dev</Text>}
-					width={320}
-				/>
+			<DemoBlock title="Variants">
+				<View style={{ gap: space.x4 }}>
+					{field("Primary variant", <InputGroup start={icon("mail")} placeholder="name@email.com" />)}
+					{field(
+						"Secondary variant",
+						<InputGroup secondary start={icon("mail")} placeholder="name@email.com" />,
+					)}
+				</View>
 			</DemoBlock>
-			<DemoBlock title="With Start and End Addons">
-				<InputGroup
-					start={<Icon name="user" size={16} color={T.muted} />}
-					end={<Icon name="check" size={16} color={T.success} />}
-					placeholder="Username"
-					width={320}
-					value={() => email()}
-					onChange={(next) => email.set(next)}
-				/>
+			<DemoBlock title="In Surface">
+				<View
+					style={{
+						width: 340,
+						borderRadius: 24,
+						padding: space.x6,
+						backgroundColor: T.surface,
+						boxShadow: TShadow.surface,
+					}}
+				>
+					{field("Email address", <InputGroup secondary start={icon("mail")} placeholder="name@email.com" />)}
+				</View>
+			</DemoBlock>
+			<DemoBlock title="Loading State">
+				{field(undefined, <InputGroup value={() => "Sending..."} end={<Spinner size={16} />} />)}
+			</DemoBlock>
+			<DemoBlock title="Required Field">
+				<View style={{ gap: space.x1, width: 280 }}>
+					<FieldLabel required>Email address</FieldLabel>
+					<InputGroup start={icon("mail")} placeholder="name@email.com" />
+				</View>
+			</DemoBlock>
+			<DemoBlock title="Disabled State">
+				{field("Email address", <InputGroup disabled start={icon("mail")} placeholder="name@email.com" />)}
+			</DemoBlock>
+			<DemoBlock title="Full Width">
+				<View style={{ width: 400, gap: space.x1 }}>
+					<FieldLabel>Email address</FieldLabel>
+					<InputGroup start={icon("mail")} placeholder="name@email.com" />
+				</View>
+			</DemoBlock>
+			<DemoBlock title="Text Prefix">
+				{field("Website", <InputGroup start={muted("https://")} value={() => "heroui.com"} />)}
+			</DemoBlock>
+			<DemoBlock title="Text Suffix">
+				{field("Website", <InputGroup value={() => "heroui"} end={muted(".com")} />)}
+			</DemoBlock>
+			<DemoBlock title="Icon Prefix and Text Suffix">
+				{field("Website", <InputGroup start={icon("globe")} value={() => "heroui"} end={muted(".com")} />)}
+			</DemoBlock>
+			<DemoBlock title="Copy Button Suffix">
+				{field(
+					"Website",
+					<InputGroup
+						value={() => "heroui.com"}
+						end={iconButton(copied() ? "check" : "copy", "Copy", () => {
+							copied.set(true);
+							setTimeout(() => copied.set(false), 1600);
+						})}
+					/>,
+				)}
+			</DemoBlock>
+			<DemoBlock title="Icon Prefix and Copy Button">
+				{field(
+					"Website",
+					<InputGroup
+						start={icon("globe")}
+						value={() => "heroui.com"}
+						end={iconButton("copy", "Copy", () => {})}
+					/>,
+				)}
+			</DemoBlock>
+			<DemoBlock title="Password Toggle">
+				{field(
+					"Password",
+					<InputGroup
+						value={() => (visible() ? "87$2h.3diua" : "••••••••")}
+						end={iconButton(
+							visible() ? "eye-off" : "eye",
+							visible() ? "Hide password" : "Show password",
+							() => visible.update((v) => !v),
+						)}
+					/>,
+				)}
+			</DemoBlock>
+			<DemoBlock title="Keyboard Shortcut">
+				{field(
+					undefined,
+					<InputGroup
+						placeholder="Command"
+						end={
+							<View
+								style={{
+									height: 24,
+									borderRadius: 8,
+									paddingHorizontal: space.x2,
+									alignItems: "center",
+									justifyContent: "center",
+									backgroundColor: T.defaultBg,
+								}}
+							>
+								<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.muted }}>⌘K</Text>
+							</View>
+						}
+					/>,
+				)}
+			</DemoBlock>
+			<DemoBlock title="Badge Suffix">
+				{field(
+					undefined,
+					<InputGroup
+						placeholder="Email address"
+						end={
+							<View
+								style={{
+									borderRadius: 16,
+									paddingHorizontal: space.x2,
+									paddingVertical: 2,
+									backgroundColor: T.accentSoft,
+								}}
+							>
+								<Text style={{ fontSize: text.xs.size, fontWeight: "500", lineHeight: 20, color: T.accentSoftFg }}>
+									Pro
+								</Text>
+							</View>
+						}
+					/>,
+				)}
+			</DemoBlock>
+			<DemoBlock title="Validation">
+				<View style={{ gap: space.x1, width: 280 }}>
+					<FieldLabel invalid>Email address</FieldLabel>
+					<InputGroup invalid start={icon("mail", T.danger)} value={() => "invalid-email"} />
+					<FieldErrorText>Please enter a valid email address</FieldErrorText>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="With Prefix Icon">
+				{field(
+					"Email address",
+					<InputGroup start={icon("mail")} placeholder="name@email.com" />,
+					"We'll never share this with anyone else",
+				)}
+			</DemoBlock>
+			<DemoBlock title="With Suffix Icon">
+				{field(
+					"Username",
+					<InputGroup
+						placeholder="Username"
+						end={icon("check", T.success)}
+						value={() => email()}
+						onChange={(next) => email.set(next)}
+					/>,
+				)}
+			</DemoBlock>
+			<DemoBlock title="With Prefix and Suffix">
+				{field("Amount", <InputGroup start={muted("$")} placeholder="0.00" end={muted("USD")} />)}
+			</DemoBlock>
+			<DemoBlock title="With TextArea">
+				{/* 多行 prompt 框 + 右下发送钮（NSH 无多行输入，72 高近似）。 */}
+				<View
+					style={{
+						width: 400,
+						borderRadius: 12,
+						backgroundColor: T.surface,
+						boxShadow: TShadow.field,
+						padding: space.x2,
+						gap: space.x2,
+					}}
+				>
+					<Input
+						multiline
+						secondary
+						placeholder="Ask anything..."
+						value={() => prompt()}
+						onChange={(next) => prompt.set(next)}
+					/>
+					<View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
+						<StyledButton size="sm" iconOnly icon="arrow-up" label="Send" onPress={() => prompt.set("")} />
+					</View>
+				</View>
 			</DemoBlock>
 		</View>
 	);
 }
 
-/** InputGroup：字段框 + 起末 addon。 */
+/** InputGroup：字段框 + 起末 addon；secondary 无影档、disabled / invalid
+ *  与 fullWidth（无 width 时自然撑满）。 */
 function InputGroup(props: {
 	start?: JSX.Element;
 	end?: JSX.Element;
@@ -910,6 +1100,9 @@ function InputGroup(props: {
 	width?: number;
 	value?: () => string;
 	onChange?: (next: string) => void;
+	secondary?: boolean;
+	disabled?: boolean;
+	invalid?: boolean;
 }) {
 	return (
 		<View
@@ -919,8 +1112,13 @@ function InputGroup(props: {
 				height: 36,
 				width: props.width,
 				borderRadius: 12,
-				backgroundColor: T.surface,
-				boxShadow: TShadow.field,
+				backgroundColor: props.secondary ? T.defaultBg : T.surface,
+				boxShadow: props.secondary
+					? undefined
+					: props.invalid
+						? `${TShadow.field}, 0 0 0 1px ${T.danger}`
+						: TShadow.field,
+				opacity: props.disabled ? 0.5 : 1,
 			}}
 		>
 			<If when={!!props.start}>
@@ -961,74 +1159,517 @@ function InputGroup(props: {
 	);
 }
 
-function InputOTPDemo() {
-	const value = signal("42");
-	const chars = () => value().slice(0, 6).split("");
-	const cell = (index: number) => (
+// ---------------------------------------------------------------------------
+// InputOTP（对照 HeroUI v3 input-otp.css；行为对照它底下的 input-otp 库）
+// ---------------------------------------------------------------------------
+
+/** 单字符白名单（HeroUI 导出的 REGEXP_ONLY_DIGITS / REGEXP_ONLY_CHARS 的逐字符版）。 */
+const OTP_ONLY_DIGITS = /^[0-9]$/;
+const OTP_ONLY_CHARS = /^[a-zA-Z]$/;
+
+/** 一次性验证码输入（对照 HeroUI v3 InputOTP）。**能点格子直接打字，靠的是一枚
+ *  透明的真 Input 绝对定位盖满整排格子**——这正是 input-otp 库的做法（真
+ *  <input> 铺在 slots 上、文字与光标透明）：点任何格子点到的都是它，聚焦后键盘
+ *  直接打进去、Backspace 删末位，不需要逐格 Input；格子只是 value 的投影：第 i
+ *  格显示 value[i]，活动格 = 聚焦时的 value.length（满了停在末格），活动空格里
+ *  画闪烁光标（2×16 圆角 2、field-placeholder = muted；CSS 的 caret-blink 关键帧
+ *  NSH 没有，用 effect + setInterval 530ms 翻一个信号切 If）。2026-10-26 前是静态
+ *  格子 + 下方一枚普通输入框喂值，人工报「不能在格子里点击输入」后重做。
+ *
+ *  格子规格（input-otp.css）：w 38 h 40（w-9.5 h-10）、min-w 0 可缩、rounded-field
+ *  12、白底（--field）+ field 影、字 18/24 semibold 字距 −0.27（slot-value 的
+ *  text-lg tracking）；活动格 = 2px accent 外圈（status-focused-field）；filled /
+ *  active 底 = --field-focus = 白，与常态同色；invalid = 1px danger 外圈
+ *  （status-invalid-field，CSS 里声明在 active 之后，所以与活动态并存时盖过
+ *  accent 圈——这里也是 invalid 一档压过 active）；secondary 档 = default 底、无影
+ *  （hover / active / filled 都仍是 default 系）；分隔线 6×2 圆角 2 bg-separator；
+ *  disabled = 容器 0.5 + 不渲染 Input（无法聚焦）。活动圈 / invalid 圈是样式级
+ *  状态，走静态三实例 + If 切换（style 派生值会冻结）。
+ *
+ *  没做：slot-value-in 入场动画（translateY 8 + scale .8，NSH 无对应关键帧）；
+ *  格子 hover 底色（格子被 Input 盖住收不到 hover，HeroUI 也是整排一起亮）；
+ *  点中间格把光标挪过去（原生光标落在透明串里的位置就是插入点，一般点格子
+ *  都落在串尾之后，边角情形略）。 */
+function InputOTP(props: {
+	maxLength: number;
+	/** 分组：如 [3, 3] 两组、组间一条分隔线；缺省一组。 */
+	groups?: number[];
+	/** 受控值（信号读取器）；不传则内部持有。 */
+	value?: () => string;
+	defaultValue?: string;
+	onChange?: (value: string) => void;
+	/** 填满 maxLength 时回调。 */
+	onComplete?: (value: string) => void;
+	variant?: "primary" | "secondary";
+	disabled?: boolean;
+	/** 无效态（信号读取器——Form Example 里提交后才亮）。 */
+	invalid?: () => boolean;
+	/** 单字符白名单；缺省不限（HeroUI 默认 pattern 为空、只是 inputMode numeric）。 */
+	pattern?: RegExp;
+	/** Customization：格子 / 活动格 / 分隔线的覆盖样式（className 落成 prop）。 */
+	slotStyle?: ViewStyle;
+	activeSlotStyle?: ViewStyle;
+	separatorColor?: string;
+}) {
+	const inner = signal(props.defaultValue ?? "");
+	const value = () => props.value?.() ?? inner();
+	const focused = signal(false);
+	const caretOn = signal(true);
+	const groups = props.groups ?? [props.maxLength];
+	const secondary = props.variant === "secondary";
+
+	// 光标闪烁：聚焦期间每 530ms 翻一次，失焦 / 卸载时由 effect 的清理函数停表。
+	effect(() => {
+		if (!focused()) return;
+		caretOn.set(true);
+		const timer = setInterval(() => caretOn.update((on) => !on), 530);
+		return () => clearInterval(timer);
+	});
+
+	// 原生框回来的全文：按白名单过滤、截到 maxLength，再回写 value——不合法字符
+	// 被冲掉（受控 value 覆盖原生框内容）。
+	const commit = (raw: string) => {
+		const kept = raw.split("").filter((ch) => (props.pattern ? props.pattern.test(ch) : true));
+		const next = kept.join("").slice(0, props.maxLength);
+		if (props.value === undefined) inner.set(next);
+		props.onChange?.(next);
+		if (next.length === props.maxLength) props.onComplete?.(next);
+	};
+
+	const activeIndex = () => (focused() ? Math.min(value().length, props.maxLength - 1) : -1);
+	const invalid = () => props.invalid?.() ?? false;
+
+	const box = (ring: "none" | "focus" | "invalid"): ViewStyle => {
+		const shadows: string[] = [];
+		if (!secondary) shadows.push(TShadow.field);
+		if (ring === "focus") shadows.push(`0 0 0 2px ${T.accent}`);
+		if (ring === "invalid") shadows.push(`0 0 0 1px ${T.danger}`);
+		return {
+			width: 38,
+			height: 40,
+			minWidth: 0,
+			flexShrink: 1,
+			alignItems: "center",
+			justifyContent: "center",
+			borderRadius: 12,
+			backgroundColor: secondary ? T.defaultBg : T.surface,
+			boxShadow: shadows.length > 0 ? shadows.join(", ") : undefined,
+			...(props.slotStyle ?? {}),
+			...(ring === "focus" ? (props.activeSlotStyle ?? {}) : {}),
+		};
+	};
+	const idleBox = box("none");
+	const focusBox = box("focus");
+	const invalidBox = box("invalid");
+
+	const slot = (index: number) => {
+		const char = () => value()[index] ?? "";
+		const active = () => activeIndex() === index;
+		// 三个分支各自实例化内容（同一节点不能挂在两处）。
+		const content = () => (
+			<>
+				<Text
+					style={{
+						fontSize: text.lg.size,
+						lineHeight: 24,
+						letterSpacing: -0.27,
+						fontWeight: "600",
+						color: T.foreground,
+					}}
+				>
+					{char()}
+				</Text>
+				<If when={active() && char() === "" && caretOn()}>
+					{/* 居中显式给坐标：(38−2)/2、(40−16)/2，不赌绝对定位子项吃 align/justify。 */}
+					<View
+						style={{
+							position: "absolute",
+							left: 18,
+							top: 12,
+							width: 2,
+							height: 16,
+							borderRadius: 2,
+							backgroundColor: T.muted,
+						}}
+					/>
+				</If>
+			</>
+		);
+		return (
+			<If
+				when={invalid()}
+				else={
+					<If when={active()} else={<View style={idleBox}>{content()}</View>}>
+						<View style={focusBox}>{content()}</View>
+					</If>
+				}
+			>
+				<View style={invalidBox}>{content()}</View>
+			</If>
+		);
+	};
+
+	let cursor = 0;
+	const groupNodes = groups.map((count, g) => {
+		const start = cursor;
+		cursor += count;
+		return (
+			<>
+				<If when={g > 0}>
+					<View
+						style={{
+							width: 6,
+							height: 2,
+							borderRadius: 2,
+							flexShrink: 0,
+							backgroundColor: props.separatorColor ?? T.separator,
+						}}
+					/>
+				</If>
+				<View style={{ flexDirection: "row", alignItems: "center", gap: space.x2, minWidth: 0, flexShrink: 1 }}>
+					{Array.from({ length: count }, (_, i) => slot(start + i))}
+				</View>
+			</>
+		);
+	});
+
+	return (
 		<View
 			style={{
-				width: 38,
-				height: 40,
+				flexDirection: "row",
 				alignItems: "center",
-				justifyContent: "center",
-				borderRadius: 12,
-				backgroundColor: T.surface,
-				boxShadow: TShadow.field,
+				gap: space.x2,
+				alignSelf: "stretch",
+				opacity: props.disabled ? 0.5 : 1,
 			}}
 		>
-			<Text style={{ fontSize: text.sm.size, fontWeight: "600", color: T.foreground }}>
-				{chars()[index] ?? ""}
-			</Text>
+			{groupNodes}
+			<If when={!props.disabled}>
+				{/* 透明的真输入框：铺满整排，文字透明 + 不画光标；focusStyle /
+				    hoverStyle 清空，宿主默认的聚焦圈 / 悬浮底不要画在这层上。 */}
+				<NshInput
+					value={value()}
+					onChange={commit}
+					maxLength={props.maxLength}
+					keyboardType={props.pattern === OTP_ONLY_CHARS ? "default" : "number-pad"}
+					autoCapitalize="none"
+					autoCorrect={false}
+					autoComplete="one-time-code"
+					caret={false}
+					onFocus={() => focused.set(true)}
+					onBlur={() => focused.set(false)}
+					style={{
+						position: "absolute",
+						left: 0,
+						top: 0,
+						right: 0,
+						bottom: 0,
+						backgroundColor: "transparent",
+						color: "transparent",
+						fontSize: text.lg.size,
+					}}
+					hoverStyle={{}}
+					focusStyle={{}}
+				/>
+			</If>
 		</View>
 	);
+}
+
+/** 文档示例里的内联链接（`text-foreground underline` 的 Link）。 */
+function OTPLink(props: { children: string; underline?: boolean; weight?: "400" | "500"; size?: number }) {
 	return (
-		<View style={{ gap: space.x5 }}>
+		<Button onPress={() => {}} accessibilityLabel={props.children} style={{}} hoverStyle={{}}>
+			<Text
+				style={{
+					fontSize: props.size ?? text.sm.size,
+					fontWeight: props.weight ?? "400",
+					color: T.foreground,
+					textDecorationLine: props.underline === false ? "none" : "underline",
+				}}
+			>
+				{props.children}
+			</Text>
+		</Button>
+	);
+}
+
+/** 「Didn't receive a code? Resend」行（items-center gap 5 px 4 pt 4）。 */
+function OTPResendRow() {
+	return (
+		<View style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: space.x1, paddingTop: space.x1 }}>
+			<Text style={{ fontSize: text.sm.size, color: T.muted }}>Didn't receive a code?</Text>
+			<OTPLink>Resend</OTPLink>
+		</View>
+	);
+}
+
+/** 六格两组的标准形态（文档绝大多数示例）。 */
+const OTP_GROUPS_3_3 = [3, 3];
+
+function InputOTPDemo() {
+	// Controlled
+	const controlled = signal("");
+	// On Complete：填满才可提交，提交 2s 后清空。
+	const completeValue = signal("");
+	const isComplete = signal(false);
+	const completeSubmitting = signal(false);
+	const submitComplete = () => {
+		completeSubmitting.set(true);
+		setTimeout(() => {
+			completeSubmitting.set(false);
+			completeValue.set("");
+			isComplete.set(false);
+		}, 2000);
+	};
+	// Form Example：6 位才可提交，1.5s 后校验 123456。
+	const formValue = signal("");
+	const formError = signal("");
+	const formSubmitting = signal(false);
+	const submitForm = () => {
+		formError.set("");
+		if (formValue().length !== 6) {
+			formError.set("Please enter all 6 digits");
+			return;
+		}
+		formSubmitting.set(true);
+		setTimeout(() => {
+			if (formValue() === "123456") formValue.set("");
+			else formError.set("Invalid code. Please try again.");
+			formSubmitting.set(false);
+		}, 1500);
+	};
+	// With Validation：提交即校验，正确清空并提示。
+	const validationValue = signal("");
+	const validationInvalid = signal(false);
+	const validationPassed = signal(false);
+	const submitValidation = () => {
+		if (validationValue() !== "123456") {
+			validationInvalid.set(true);
+			return;
+		}
+		validationInvalid.set(false);
+		validationValue.set("");
+		validationPassed.set(true);
+	};
+
+	const verifyHeader = (
+		<View style={{ gap: space.x1 }}>
+			<FieldLabel>Verify account</FieldLabel>
+			<Text style={{ fontSize: text.sm.size, color: T.muted }}>We've sent a code to a****@gmail.com</Text>
+		</View>
+	);
+
+	return (
+		<View style={{ gap: space.x5, alignItems: "flex-start" }}>
 			<DemoBlock title="Basic">
-				<View style={{ gap: space.x2 }}>
-					<View style={{ flexDirection: "row", gap: space.x2 }}>
-						{[0, 1, 2, 3, 4, 5].map((index) => cell(index))}
-					</View>
-					<Input
-						placeholder="Type to fill the cells (max 6)"
-						width={288}
-						value={() => value()}
-						onChange={(next) => value.set(next.replace(/[^0-9]/g, "").slice(0, 6))}
-					/>
+				<View style={{ width: 280, gap: space.x2 }}>
+					{verifyHeader}
+					<InputOTP maxLength={6} groups={OTP_GROUPS_3_3} />
+					<OTPResendRow />
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Separator">
-				<View style={{ flexDirection: "row", gap: space.x2, alignItems: "center" }}>
-					{[0, 1, 2].map((index) => (
-						<View
-							style={{
-								width: 38,
-								height: 40,
-								alignItems: "center",
-								justifyContent: "center",
-								borderRadius: 12,
-								backgroundColor: T.surface,
-								boxShadow: TShadow.field,
-							}}
-						>
-							<Text style={{ fontSize: text.sm.size, fontWeight: "600", color: T.foreground }}>
-								{["4", "2", ""][index]}
+			<DemoBlock title="Variants">
+				<View style={{ width: 280, gap: space.x6 }}>
+					<View style={{ gap: space.x2 }}>
+						<FieldLabel>Primary variant</FieldLabel>
+						<InputOTP maxLength={6} groups={OTP_GROUPS_3_3} variant="primary" />
+					</View>
+					<View style={{ gap: space.x2 }}>
+						<FieldLabel>Secondary variant</FieldLabel>
+						<InputOTP maxLength={6} groups={OTP_GROUPS_3_3} variant="secondary" />
+					</View>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="In Surface">
+				<View
+					style={{
+						alignSelf: "stretch",
+						gap: space.x2,
+						borderRadius: 24,
+						padding: space.x6,
+						backgroundColor: T.surface,
+						boxShadow: TShadow.surface,
+					}}
+				>
+					<View style={{ gap: space.x1 }}>
+						<FieldLabel>Verify account</FieldLabel>
+						<Text style={{ fontSize: text.sm.size, color: T.muted }}>We've sent a code to a****@gmail.com</Text>
+					</View>
+					<InputOTP maxLength={6} groups={OTP_GROUPS_3_3} variant="secondary" />
+					<OTPResendRow />
+				</View>
+			</DemoBlock>
+			<DemoBlock title="Disabled State">
+				<View style={{ width: 280, gap: space.x2 }}>
+					<FieldLabel disabled>Verify account</FieldLabel>
+					<FieldDescription>Code verification is currently disabled</FieldDescription>
+					<InputOTP maxLength={6} groups={OTP_GROUPS_3_3} disabled />
+				</View>
+			</DemoBlock>
+			<DemoBlock title="Four Digits">
+				<View style={{ width: 280, gap: space.x2 }}>
+					<FieldLabel>Enter PIN</FieldLabel>
+					<InputOTP maxLength={4} />
+				</View>
+			</DemoBlock>
+			<DemoBlock title="Controlled">
+				<View style={{ width: 280, gap: space.x2 }}>
+					<FieldLabel>Verify account</FieldLabel>
+					<InputOTP
+						maxLength={6}
+						groups={OTP_GROUPS_3_3}
+						value={() => controlled()}
+						onChange={(next) => controlled.set(next)}
+					/>
+					<If
+						when={controlled().length > 0}
+						else={<FieldDescription>Enter a 6-digit code</FieldDescription>}
+					>
+						<View style={{ flexDirection: "row", alignItems: "center", gap: space.x1 }}>
+							<Text style={{ fontSize: text.xs.size, color: T.muted }}>
+								{`Value: ${controlled()} (${controlled().length}/6) •`}
 							</Text>
+							<Button onPress={() => controlled.set("")} accessibilityLabel="Clear" style={{}} hoverStyle={{}}>
+								<Text
+									style={{
+										fontSize: text.xs.size,
+										fontWeight: "500",
+										color: T.foreground,
+										textDecorationLine: "underline",
+									}}
+								>
+									Clear
+								</Text>
+							</Button>
 						</View>
-					))}
-					<View style={{ width: 8, height: 2, backgroundColor: T.muted }} />
-					{[3, 4, 5].map((index) => (
-						<View
-							style={{
-								width: 38,
-								height: 40,
-								alignItems: "center",
-								justifyContent: "center",
-								borderRadius: 12,
-								backgroundColor: T.surface,
-								boxShadow: TShadow.field,
+					</If>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="On Complete">
+				<View style={{ width: 280, gap: space.x2 }}>
+					<FieldLabel>Verify account</FieldLabel>
+					<InputOTP
+						maxLength={6}
+						groups={OTP_GROUPS_3_3}
+						value={() => completeValue()}
+						onChange={(next) => {
+							completeValue.set(next);
+							isComplete.set(false);
+						}}
+						onComplete={() => isComplete.set(true)}
+					/>
+					{/* 钮的 disabled / pending 是样式级状态 → 三实例切换。 */}
+					<View style={{ marginTop: space.x2 }}>
+						<If
+							when={completeSubmitting()}
+							else={
+								<If
+									when={isComplete()}
+									else={<StyledButton label="Verify Code" stretch disabled />}
+								>
+									<StyledButton label="Verify Code" stretch onPress={submitComplete} />
+								</If>
+							}
+						>
+							<StyledButton label="Verifying..." icon="loader-circle" stretch disabled />
+						</If>
+					</View>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="Form Example">
+				<View style={{ width: 280, gap: space.x4 }}>
+					<View style={{ gap: space.x2 }}>
+						<FieldLabel>Two-factor authentication</FieldLabel>
+						<FieldDescription>Enter the 6-digit code from your authenticator app</FieldDescription>
+						<InputOTP
+							maxLength={6}
+							groups={OTP_GROUPS_3_3}
+							value={() => formValue()}
+							invalid={() => formError() !== ""}
+							onChange={(next) => {
+								formValue.set(next);
+								formError.set("");
 							}}
 						/>
-					))}
+						<If when={formError() !== ""}>
+							<FieldErrorText>{formError()}</FieldErrorText>
+						</If>
+					</View>
+					<If
+						when={formSubmitting()}
+						else={
+							<If
+								when={formValue().length === 6}
+								else={<StyledButton label="Verify" stretch disabled />}
+							>
+								<StyledButton label="Verify" stretch onPress={submitForm} />
+							</If>
+						}
+					>
+						<StyledButton label="Verifying..." icon="loader-circle" stretch disabled />
+					</If>
+					<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space.x1 }}>
+						<Text style={{ fontSize: text.sm.size, color: T.muted }}>Having trouble?</Text>
+						<OTPLink>Use backup code</OTPLink>
+					</View>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="With Pattern">
+				<View style={{ width: 280, gap: space.x2 }}>
+					<FieldLabel>Enter code (letters only)</FieldLabel>
+					<FieldDescription>Only alphabetic characters are allowed</FieldDescription>
+					<InputOTP maxLength={6} groups={OTP_GROUPS_3_3} pattern={OTP_ONLY_CHARS} />
+				</View>
+			</DemoBlock>
+			<DemoBlock title="With Validation">
+				<View style={{ width: 280, gap: space.x2 }}>
+					<FieldLabel>Verify account</FieldLabel>
+					<FieldDescription>Hint: The code is 123456</FieldDescription>
+					<InputOTP
+						maxLength={6}
+						groups={OTP_GROUPS_3_3}
+						pattern={OTP_ONLY_DIGITS}
+						value={() => validationValue()}
+						invalid={() => validationInvalid()}
+						onChange={(next) => {
+							validationValue.set(next);
+							validationInvalid.set(false);
+							validationPassed.set(false);
+						}}
+					/>
+					<If when={validationInvalid()}>
+						<FieldErrorText>Invalid code. Please try again.</FieldErrorText>
+					</If>
+					{/* 文档用 alert() 报成功；这里落成一行 success 色提示。 */}
+					<If when={validationPassed()}>
+						<Text style={{ fontSize: text.xs.size, color: T.successSoftFg }}>Code verified successfully!</Text>
+					</If>
+					<View style={{ alignSelf: "flex-start" }}>
+						<If
+							when={validationValue().length === 6}
+							else={<StyledButton label="Submit" disabled />}
+						>
+							<StyledButton label="Submit" onPress={submitValidation} />
+						</If>
+					</View>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="Custom Styles">
+				{/* slotClass = rounded-lg border-border/80 bg-default data-[active]:border-accent/40
+				    data-[active]:bg-accent-soft；格子边框宽是主题的 0，border 色改了也不可见，
+				    所以落成：圆角 8、default 底、活动格 accent-soft 底（accent 圈照旧）；
+				    分隔线 bg-border。 */}
+				<View style={{ width: 288, gap: space.x2 }}>
+					<FieldLabel>Verify account</FieldLabel>
+					<InputOTP
+						maxLength={6}
+						groups={OTP_GROUPS_3_3}
+						slotStyle={{ borderRadius: 8, backgroundColor: T.defaultBg }}
+						activeSlotStyle={{ backgroundColor: T.accentSoft }}
+						separatorColor={T.border}
+					/>
+					<OTPLink underline={false}>Resend code</OTPLink>
 				</View>
 			</DemoBlock>
 		</View>

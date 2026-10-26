@@ -109,33 +109,6 @@ function VariantTabs(props: { active: "desktop" | "mobile"; onVariant: (v: numbe
 	);
 }
 
-/** 导语段（可带内联链接）。空 lead 时 If 不渲染。 */
-function Lead(props: { page: () => DocPage; onNavigate: (id: string) => void }) {
-	return (
-		<If when={(props.page().lead?.length ?? 0) > 0}>
-			<Text
-				style={{ fontSize: text.prose.size, lineHeight: text.prose.line, color: color.prose }}
-			>
-				{(props.page().lead ?? []).map((part) => (
-					<If when={part.kind === "link"} else={<Text>{part.text}</Text>}>
-						<Text
-							onPress={() => props.onNavigate(part.kind === "link" ? part.target : "")}
-							style={{
-								fontSize: text.prose.size,
-								lineHeight: text.prose.line,
-								color: color.foreground,
-								textDecorationLine: "underline",
-							}}
-						>
-							{part.text}
-						</Text>
-					</If>
-				))}
-			</Text>
-		</If>
-	);
-}
-
 function Cards(props: { page: () => DocPage; onNavigate: (id: string) => void; wide: () => boolean }) {
 	const rows = () => {
 		const cards = props.page().cards ?? [];
@@ -326,7 +299,6 @@ export function PagePanel(props: PageProps) {
 						/>
 					</View>
 
-					<Lead page={props.page} onNavigate={props.onNavigate} />
 					<DemoSection id={() => props.page().id} />
 					<Cards page={props.page} onNavigate={props.onNavigate} wide={() => layout.pageWidth > 0} />
 

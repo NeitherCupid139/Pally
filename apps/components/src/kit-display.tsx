@@ -17,11 +17,14 @@
 // description 14/20 muted、content gap 4、footer row；ListBox 白卡 p 8、
 // 条目 min-h 36 圆角 16、
 // hover default、选中 accent-soft；Table 对照 HeroUI v3 table.css：primary
-// 灰底容器（圆角 20）+ 白卡表体（圆角 16、行 hover surface/40、选中
-// surface/10）、secondary 透明行 + 圆角灰表头卡，th 12 medium muted 带列间
-// 1×16 竖线、单元格 px 16 py 12。
+// 灰底容器（圆角 20、overflow hidden = root 的 overflow-clip）+ 白卡表体（圆角
+// 16、行 hover surface/40、选中 surface/10）、secondary 透明行 + 圆角灰表头卡，
+// th 12 medium muted 带列间 1×16 竖线、单元格 px 16 py 12、格内文字 flexShrink
+// 换行；表体可给 minWidth 装进横向 Scroll（= Table.ScrollContainer + min-w-*），
+// Custom Cells 六列定宽 824 走横向滚动（2026-10-26 人工报溢出后改）；纵向滚动的
+// 表体走 TableScrollBody 裁切盒——圆角属于视口不属于首末行，滚到哪里上下四角都在。
 
-import { Scroll, Text, View, signal, type JSX, type TextStyle, type ViewStyle } from "nsh";
+import { Scroll, Text, View, signal, type JSX, type ScrollEvent, type TextStyle, type ViewStyle } from "nsh";
 import { Image } from "nsh/image";
 import { Button } from "nsh/base";
 import { shadow, space, text } from "./tokens";
@@ -52,6 +55,8 @@ function Chip(props: {
 	solid?: boolean;
 	soft?: boolean;
 	size?: "sm" | "md" | "lg";
+	/** lucide 图标，排在文案前、12px 同前景色（文档里 Chip 内的 CircleCheckFill 等）。 */
+	icon?: string;
 	closable?: boolean;
 	onClose?: () => void;
 }) {
@@ -72,6 +77,9 @@ function Chip(props: {
 				alignSelf: "flex-start",
 			}}
 		>
+			<If when={!!props.icon}>
+				<Icon name={props.icon ?? "check"} size={12} color={fg} />
+			</If>
 			<Text style={{ fontSize: font, fontWeight: "500", lineHeight: 20, color: fg }}>
 				{props.children}
 			</Text>
@@ -1667,8 +1675,12 @@ function TableHeaderCell(props: {
 	const hover = signal(false);
 	const column = props.column;
 	const secondary = props.variant === "secondary";
+	// 文字 flexShrink 1：格子被压窄时换行而不是压到邻格上（Yoga 子项默认不缩、
+	// 也没有 min-width:auto，HTML 表格的自动换行要靠这个补回来）。
 	const label = (fg: string) => (
-		<Text style={{ fontSize: text.xs.size, fontWeight: "500", color: fg }}>{column.label}</Text>
+		<Text style={{ flexShrink: 1, fontSize: text.xs.size, fontWeight: "500", color: fg }}>
+			{column.label}
+		</Text>
 	);
 	return (
 		<View
@@ -1802,7 +1814,9 @@ function TableCell(props: {
 			}}
 		>
 			<If when={props.label !== undefined} else={props.children}>
-				<Text style={{ fontSize: text.sm.size, color: T.foreground }}>{props.label ?? ""}</Text>
+				<Text style={{ flexShrink: 1, fontSize: text.sm.size, color: T.foreground }}>
+					{props.label ?? ""}
+				</Text>
 			</If>
 		</View>
 	);
@@ -1846,10 +1860,19 @@ function TableRow(props: {
 }
 
 /** 表根：primary = 灰底容器（水平 / 底部内边 4、圆角 20），secondary 无底；
- *  footer 渲染在内容之后。 */
+ *  footer 渲染在内容之后。根 `overflow: hidden` 对照 `.table-root { overflow-clip }`
+ *  ——任何残余溢出都在圆角边界内裁掉，不会压到页面上。
+ *
+ *  minWidth 对照 HeroUI 的 `Table.ScrollContainer` + `Table.Content min-w-*`：
+ *  给了就把表头与表体装进横向 Scroll，内层 View 至少这么宽（contentStyle
+ *  flexGrow 1 让它在视口更宽时撑满），容器比它窄时**横向滚动**而不是溢出；
+ *  footer 留在 Scroll 外满宽（HeroUI：wrapper and footer remain at full
+ *  width）。文档每个表格示例都带 min-w（600 / 520 / 700 / 800）；这里只给
+ *  超过页面内容列（最宽 760）的表用，600 档的在桌面画廊里本就放得下。 */
 function TableRoot(props: {
 	variant?: TableVariant;
 	footer?: JSX.Element;
+	minWidth?: number;
 	children: JSX.Element | JSX.Element[];
 }) {
 	const secondary = props.variant === "secondary";
@@ -1857,14 +1880,38 @@ function TableRoot(props: {
 		<View
 			style={{
 				alignSelf: "stretch",
+				overflow: "hidden",
 				backgroundColor: secondary ? "transparent" : T.surfaceSecondary,
 				borderRadius: secondary ? 0 : TABLE_ROOT_RADIUS,
 				paddingHorizontal: secondary ? 0 : 4,
 				paddingBottom: secondary ? 0 : 4,
 			}}
 		>
-			{props.children}
+			<If when={props.minWidth !== undefined} else={props.children}>
+				<Scroll horizontal contentStyle={{ flexGrow: 1 }}>
+					<View style={{ flexGrow: 1, minWidth: props.minWidth }}>{props.children}</View>
+				</Scroll>
+			</If>
 			<If when={props.footer !== undefined}>{props.footer}</If>
+		</View>
+	);
+}
+
+/** 可滚动表体：固定高度的纵向 Scroll 装进 16 圆角 + overflow hidden 的裁切盒
+ *  （nsh 的 overflow hidden 按圆角形状裁掉子树）。圆角属于**视口**而不是首末行：
+ *  滚到哪一行，白卡的上下四角都保持圆角，行自身不再带 first 圆角，末行只在
+ *  全部加载完后去掉底线。HeroUI 这里是表头 sticky 在滚动容器内、表体顶边被
+ *  表头直切——2026-10-26 人工指示滚动时上下圆角都要保留，故改为视口裁切。 */
+function TableScrollBody(props: {
+	height: number;
+	onScroll?: (e: ScrollEvent) => void;
+	children: JSX.Element | JSX.Element[];
+}) {
+	return (
+		<View style={{ borderRadius: TABLE_CARD_RADIUS, overflow: "hidden" }}>
+			<Scroll style={{ height: props.height }} onScroll={props.onScroll}>
+				{props.children}
+			</Scroll>
 		</View>
 	);
 }
@@ -2047,6 +2094,17 @@ const TABLE_WORKERS = [
 	},
 ];
 
+/** Custom Cells 的列宽。HeroUI 该示例给 Table.Content `min-w-[800px]`、Role
+ *  `min-w-52`（208）、Status `min-w-25`（100），其余列由内容撑开（HTML 表格
+ *  自动布局）；Yoga 没有按内容分配列宽这一说，所以全部落成定宽：select 32、
+ *  Worker ID = 「#4586932」+ 复制钮 32 + 间距 + 内边 ≈ 148、Member = 头像 32 +
+ *  间距 12 + 两行文字 + 内边 ≈ 200、Actions = 三颗 32 的钮 + 两个 4 间距 +
+ *  内边 32 = 136。表体总宽 = 各列之和（824），比页面内容列（最宽 760）宽，
+ *  必然横向滚动——文档预览里这张表同样是滚动的。 */
+const WORKER_COL = { select: 32, id: 148, name: 200, role: 208, status: 100, actions: 136 } as const;
+const WORKER_TABLE_WIDTH =
+	WORKER_COL.select + WORKER_COL.id + WORKER_COL.name + WORKER_COL.role + WORKER_COL.status + WORKER_COL.actions;
+
 function TableDemo() {
 	// Async Loading：滚动近底部再取 6 条，1500ms 模拟延迟。
 	const asyncItems = signal(TABLE_ALL_USERS.slice(0, 6));
@@ -2188,8 +2246,8 @@ function TableDemo() {
 			<DemoBlock title="Async Loading">
 				<TableRoot>
 					<TableHeader columns={TABLE_COLUMNS} />
-					<Scroll
-						style={{ height: 280 }}
+					<TableScrollBody
+						height={280}
 						onScroll={(e) => {
 							if (e.offset.y + e.size.height >= e.contentSize.height - 60) loadMore();
 						}}
@@ -2206,19 +2264,11 @@ function TableDemo() {
 								<TableCell label={user.email} />
 							</TableRow>
 						))}
+						{/* 哨兵行：要有真实高度才滚得到；底角由裁切盒负责，自己不带圆角。 */}
 						<If when={asyncItems().length < TABLE_ALL_USERS.length}>
 							<If
 								when={asyncLoading()}
-								else={
-									<View
-										style={{
-											paddingVertical: space.x3,
-											backgroundColor: T.surface,
-											borderBottomLeftRadius: TABLE_CARD_RADIUS,
-											borderBottomRightRadius: TABLE_CARD_RADIUS,
-										}}
-									/>
-								}
+								else={<View style={{ paddingVertical: space.x3, backgroundColor: T.surface }} />}
 							>
 								<View
 									style={{
@@ -2227,15 +2277,13 @@ function TableDemo() {
 										justifyContent: "center",
 										paddingVertical: space.x3,
 										backgroundColor: T.surface,
-										borderBottomLeftRadius: TABLE_CARD_RADIUS,
-										borderBottomRightRadius: TABLE_CARD_RADIUS,
 									}}
 								>
 									<Spinner size={16} />
 								</View>
 							</If>
 						</If>
-					</Scroll>
+					</TableScrollBody>
 				</TableRoot>
 			</DemoBlock>
 			<DemoBlock title="Sorting">
@@ -2271,8 +2319,13 @@ function TableDemo() {
 								...TABLE_COLUMNS,
 							]}
 						/>
-						{TABLE_USERS.map((user) => (
-							<TableRow selected={() => selected().has(user.id)} onPress={toggleRow(user.id)}>
+						{TABLE_USERS.map((user, index, all) => (
+							<TableRow
+								selected={() => selected().has(user.id)}
+								onPress={toggleRow(user.id)}
+								first={index === 0}
+								last={index === all.length - 1}
+							>
 								<TableCell width={32} paddingEnd={0}>
 									<Checkbox selected={() => selected().has(user.id)} onToggle={toggleRow(user.id)} />
 								</TableCell>
@@ -2303,7 +2356,7 @@ function TableDemo() {
 					{treeRows().map((row, index, all) => (
 						<TableRow first={index === 0} last={index === all.length - 1}>
 							<TableCell flex={1.4} paddingStart={space.x4 * row.level}>
-								<View style={{ flexDirection: "row", alignItems: "center", gap: space.x1 }}>
+								<View style={{ flexDirection: "row", alignItems: "center", gap: space.x1, flexShrink: 1 }}>
 									<If when={row.node.children.length > 0}>
 										<If
 											when={expanded().has(row.node.id)}
@@ -2330,7 +2383,9 @@ function TableDemo() {
 											/>
 										</If>
 									</If>
-									<Text style={{ fontSize: text.sm.size, color: T.foreground }}>{row.node.title}</Text>
+									<Text style={{ flexShrink: 1, fontSize: text.sm.size, color: T.foreground }}>
+										{row.node.title}
+									</Text>
 								</View>
 							</TableCell>
 							<TableCell flex={0.8} label={row.node.type} />
@@ -2435,8 +2490,10 @@ function TableDemo() {
 							</TableRow>
 						))}
 					</TableRoot>
+					{/* HeroUI 这里是拖列边调宽（指针拖拽）；画廊暂未实现，列宽按默认等分。
+					    说明文案只讲现状，不讲实现（2026-10-26 人工指示界面文案不写实现细节）。 */}
 					<Text style={{ fontSize: text.xs.size, color: T.muted }}>
-						列宽拖拽需要指针拖拽，NSH 暂不支持——此处为默认等宽（1fr）的静态形态。
+						列宽为默认等分，暂不支持拖拽调整。
 					</Text>
 				</View>
 			</DemoBlock>
@@ -2457,12 +2514,16 @@ function TableDemo() {
 				</TableRoot>
 			</DemoBlock>
 			<DemoBlock title="Custom Cells">
-				<TableRoot>
+				{/* 六列定宽（WORKER_COL）+ 表体 minWidth = 列宽之和，装进 TableRoot 的横向
+				    Scroll：2026-10-26 人工报「有些地方溢出」——此前六列 flex 硬塞 760 的内容
+				    列，Worker ID（编号 + 复制钮）、Role 长职称、Actions 三颗钮都装不下，
+				    往右溢出白卡。 */}
+				<TableRoot minWidth={WORKER_TABLE_WIDTH}>
 					<TableHeader
 						columns={[
 							{
 								id: "select",
-								width: 32,
+								width: WORKER_COL.select,
 								paddingEnd: 0,
 								header: (
 									<Checkbox
@@ -2474,27 +2535,29 @@ function TableDemo() {
 									/>
 								),
 							},
-							{ id: "id", label: "Worker ID", sortable: true, flex: 1 },
-							{ id: "name", label: "Member", sortable: true, flex: 1.5 },
-							{ id: "role", label: "Role", sortable: true, flex: 1.3 },
-							{ id: "status", label: "Status", sortable: true, flex: 1 },
-							{ id: "actions", label: "Actions", align: "end", flex: 1 },
+							{ id: "id", label: "Worker ID", sortable: true, width: WORKER_COL.id },
+							{ id: "name", label: "Member", sortable: true, width: WORKER_COL.name },
+							{ id: "role", label: "Role", sortable: true, width: WORKER_COL.role },
+							{ id: "status", label: "Status", sortable: true, width: WORKER_COL.status },
+							{ id: "actions", label: "Actions", align: "end", width: WORKER_COL.actions },
 						]}
 						sort={workerSort()}
 						onSortPress={toggleWorkerSort}
 					/>
-					{sortedWorkers().map((user) => (
+					{sortedWorkers().map((user, index, all) => (
 						<TableRow
 							selected={() => workerSelected().has(user.id)}
 							onPress={toggleWorker(user.id)}
+							first={index === 0}
+							last={index === all.length - 1}
 						>
-							<TableCell width={32} paddingEnd={0}>
+							<TableCell width={WORKER_COL.select} paddingEnd={0}>
 								<Checkbox
 									selected={() => workerSelected().has(user.id)}
 									onToggle={toggleWorker(user.id)}
 								/>
 							</TableCell>
-							<TableCell flex={1}>
+							<TableCell width={WORKER_COL.id}>
 								<View style={{ flexDirection: "row", alignItems: "center", gap: space.x2 }}>
 									<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>
 										{`#${String(user.id)}`}
@@ -2509,22 +2572,22 @@ function TableDemo() {
 									/>
 								</View>
 							</TableCell>
-							<TableCell flex={1.5}>
-								<View style={{ flexDirection: "row", alignItems: "center", gap: space.x3 }}>
+							<TableCell width={WORKER_COL.name}>
+								<View style={{ flexDirection: "row", alignItems: "center", gap: space.x3, flexShrink: 1 }}>
 									<Avatar size="sm">{initials(user.name)}</Avatar>
-									<View style={{ gap: 0 }}>
+									<View style={{ gap: 0, flexShrink: 1 }}>
 										<Text style={{ fontSize: text.xs.size, color: T.foreground }}>{user.name}</Text>
 										<Text style={{ fontSize: text.xs.size, color: T.muted }}>{user.email}</Text>
 									</View>
 								</View>
 							</TableCell>
-							<TableCell flex={1.3} label={user.role} />
-							<TableCell flex={1}>
+							<TableCell width={WORKER_COL.role} label={user.role} />
+							<TableCell width={WORKER_COL.status}>
 								<Chip color={TABLE_STATUS_COLOR[user.status as keyof typeof TABLE_STATUS_COLOR]} size="sm" soft>
 									{user.status}
 								</Chip>
 							</TableCell>
-							<TableCell flex={1} align="end" paddingEnd={space.x4}>
+							<TableCell width={WORKER_COL.actions} align="end" paddingEnd={space.x4}>
 								<View style={{ flexDirection: "row", alignItems: "center", gap: space.x1 }}>
 									<StyledButton variant={2} size="sm" iconOnly icon="eye" label={`View ${user.name}`} />
 									<StyledButton variant={2} size="sm" iconOnly icon="pencil" label={`Edit ${user.name}`} />
@@ -2666,6 +2729,7 @@ function ListGroupDemo() {
 }
 
 export {
+	Avatar,
 	AvatarDemo,
 	AvatarGroupDemo,
 	BadgeDemo,

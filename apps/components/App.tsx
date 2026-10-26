@@ -88,13 +88,7 @@ function App() {
 
 	const copyPage = () => {
 		const doc = page();
-		const body = [
-			`# ${doc.title}`,
-			"",
-			doc.description,
-			"",
-			...(doc.lead ?? []).map((part) => part.text),
-		].join("\n");
+		const body = [`# ${doc.title}`, "", doc.description].join("\n");
 		void Clipboard.writeText(body);
 		copied.set(true);
 		// 1.6s 后回到「复制」（与截图的 `data-checked` 行为一致）

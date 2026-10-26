@@ -3,12 +3,16 @@
 //
 // 视觉规格：Slider（对照 HeroUI v3 slider.css）——轨 h 20 圆角 10 default 底、
 // 填充 accent（左缘原点 scaleX）、拇指=28px 触摸盒内 24×16 白胶囊（accent 环
-// + field 影，拖动缩 0.9）、两端各留 12px 让拇指悬出、填充顶到端时该端有
-// 12px accent 帽；label/output 14 medium（output 右对齐、disabled 随轨变暗）。
-// **PanResponder 真拖拽**（locationX/Y → 步进取整 → onChange），视觉由动画值
-// 驱动 transform（style 派生值会冻结，动画值是 NSH 的连续驱动通道）。
+// + field 影，拖动缩 0.9）、两端各留 12px 让拇指悬出、填充触及哪端哪端的
+// 12px 条染 accent（= 其 border-s/e-accent）；label/output 14 medium（output
+// 右对齐、disabled 随轨变暗）。**PanResponder 真拖拽**（locationX/Y → 步进
+// 取整 → onChange），视觉由动画值驱动 transform（style 派生值会冻结，动画值
+// 是 NSH 的连续驱动通道）；**填充/帽/拇指必须 pointerEvents "none"**——
+// locationX/Y 是「手指落下的视图」内坐标，否则按在拇指上 target=拇指盒，
+// 换算恒 ≈0 拖不动（2026-10-26 人工报）。
 // Autocomplete / ComboBox = 字段框 + 下拉建议浮层（自绘）。ScrollShadow =
-// 滚动区 + 顶/底渐隐阴影。PressableFeedback = 按下缩放反馈的卡片。
+// 渐隐滚动区：四向渐隐随滚动显隐（onLayout+onScroll → effect → 动画值绑
+// 渐变层 opacity），visibility 可强制、onVisibilityChange 汇报。PressableFeedback = 按下缩放反馈的卡片。
 
 import { Input, Scroll, Text, View, effect, signal, type JSX, type YNode } from "nsh";
 import { createAnimatedValue, type AnimatedValue } from "nsh/animated";
@@ -28,10 +32,15 @@ const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 
 /** Slider（对照 HeroUI v3 slider.css）：轨 h 20 圆角 10 default 底、填充
  *  accent、拇指=28px 盒内 24×16 白胶囊（accent 环 + field 影、拖动 scale
- *  0.9）；内容区两端各内缩 12（拇指悬出区），填充顶到端时该端有 12px accent
- *  帽。交互 = PanResponder 真拖拽（点轨道/拇指即拖），值经 onChange 上抛；
+ *  0.9）。几何同 HeroUI 的 border 方案：内容区两端各内缩 12（拇指悬出行），
+ *  填充在内容区内、**触及哪端哪端的 12px 条染 accent**（= 其 border-s/e-accent：
+ *  单值 > min 即染起点，区间起点=min 且有长度才染，到 max 染终点）。
+ *  交互 = PanResponder 真拖拽（点轨道/拇指即拖），值经 onChange 上抛；
  *  视觉由动画值驱动（填充=左缘/底缘原点 scale，区间另加位移；拇指=位移），
- *  外部值与轨道尺寸变化经 effect 重同步。 */
+ *  外部值与轨道尺寸变化经 effect 重同步。填充/帽/拇指全部 `pointerEvents
+ *  "none"`——locationX/Y 是「手指落下的视图」内坐标，按在拇指上时 target
+ *  会是拇指盒（0..28），换算恒 ≈0 → 拖不动（2026-10-26 人工报），遮住后
+ *  target 恒为轨道，按下与拖动同口径。 */
 function Slider(props: {
 	value: () => number | number[];
 	onChange?: (next: number | number[]) => void;
@@ -125,9 +134,17 @@ function Slider(props: {
 	});
 
 	const outputText = () => values().map(fmt).join(" – ");
+	// 帽=填充触到的端条（对照 data-fill-start / data-fill-end）：单值 > min
+	// 即染起点；区间起点=min 且有长度才染；任一形态到 max 染终点。
+	const fillAtStart = () => {
+		const vs = values();
+		return vs.length > 1 ? vs[0] === min && vs[1] > vs[0] : vs[0] > min;
+	};
+	const fillAtEnd = () => values()[values().length - 1] >= max;
 	const dim = props.disabled ? 0.5 : 1;
 	const thumb = (anim: AnimatedValue, index: number) => (
 		<View
+			pointerEvents="none"
 			style={{
 				position: "absolute",
 				...(vertical
@@ -169,6 +186,7 @@ function Slider(props: {
 	);
 	const capStart = vertical ? (
 		<View
+			pointerEvents="none"
 			style={{
 				position: "absolute",
 				left: 0,
@@ -182,6 +200,7 @@ function Slider(props: {
 		/>
 	) : (
 		<View
+			pointerEvents="none"
 			style={{
 				position: "absolute",
 				left: 0,
@@ -196,6 +215,7 @@ function Slider(props: {
 	);
 	const capEnd = vertical ? (
 		<View
+			pointerEvents="none"
 			style={{
 				position: "absolute",
 				left: 0,
@@ -209,6 +229,7 @@ function Slider(props: {
 		/>
 	) : (
 		<View
+			pointerEvents="none"
 			style={{
 				position: "absolute",
 				right: 0,
@@ -234,6 +255,7 @@ function Slider(props: {
 			}}
 		>
 			<View
+				pointerEvents="none"
 				style={{
 					position: "absolute",
 					...(vertical
@@ -246,8 +268,8 @@ function Slider(props: {
 						: [{ translateX: fillShift }, { scaleX: fillScale }],
 				}}
 			/>
-			<If when={values()[0] <= min}>{capStart}</If>
-			<If when={values()[values().length - 1] >= max}>{capEnd}</If>
+			<If when={fillAtStart()}>{capStart}</If>
+			<If when={fillAtEnd()}>{capEnd}</If>
 			{thumb(thumbA, 0)}
 			<If when={values().length > 1}>{thumb(thumbB, 1)}</If>
 		</View>
@@ -1160,45 +1182,251 @@ function ComboBoxDemo() {
 // ScrollShadow / PressableFeedback
 // ---------------------------------------------------------------------------
 
-function ScrollShadowDemo() {
+const LOREM =
+	"Lorem ipsum dolor sit amet, consectetur adipiscing elit. Nullam pulvinar risus non risus hendrerit venenatis. Pellentesque sit amet hendrerit risus, sed porttitor quam. Morbi accumsan cursus enim, sed ultricies sapien.";
+
+/** 渐隐滚动区（对照 HeroUI scroll-shadow.css / ScrollShadow）：四向渐隐**随
+ *  滚动显隐**——起始端渐入于滚离起点的头 `size` px（默认 40），末端渐隐于
+ *  逼近结尾的头 `size` px，无溢出时两端全灭（onLayout 量内容/视口，
+ *  onScroll 供偏移，effect 汇总成动画值绑渐变层 opacity——style 派生冻结，
+ *  动画值是连续通道）；visibility 可强制某端恒亮/恒灭，onVisibilityChange
+ *  汇报当前态。渐变层 pointerEvents none 不吃触摸（target 陷阱教训）。
+ *  模糊 NSH 表达不了，HeroUI 的 mask 渐隐以 surface 色渐变近似。 */
+function ScrollShadow(props: {
+	height: number;
+	/** 渐隐长度（px），默认 40（scroll-shadow 的 --scroll-shadow-size）。 */
+	size?: number;
+	orientation?: "vertical" | "horizontal";
+	visibility?: "auto" | "both" | "top" | "bottom" | "left" | "right" | "none";
+	/** 藏原生滚动条（Hide Scroll Bar 档）。 */
+	scrollbar?: boolean;
+	onVisibilityChange?: (visibility: string) => void;
+	children: JSX.Element | JSX.Element[];
+}) {
+	const vertical = props.orientation !== "horizontal";
+	const fade = props.size ?? 40;
+	const offset = signal(0);
+	const viewLen = signal(0);
+	const contentLen = signal(0);
+	const startFade = createAnimatedValue(0);
+	const endFade = createAnimatedValue(0);
+	let lastVisibility = "";
+	effect(() => {
+		const pos = offset();
+		const max = Math.max(0, contentLen() - viewLen());
+		const vis = props.visibility ?? "auto";
+		const startName = vertical ? "top" : "left";
+		const endName = vertical ? "bottom" : "right";
+		startFade.set(vis === "none" ? 0 : vis === "both" || vis === startName ? 1 : clamp01(pos / fade));
+		endFade.set(vis === "none" ? 0 : vis === "both" || vis === endName ? 1 : clamp01((max - pos) / fade));
+		const label =
+			vis !== "auto"
+				? vis
+				: [pos > 0 ? startName : "", max - pos > 0 ? endName : ""].filter(Boolean).join(" ") || "none";
+		if (label !== lastVisibility) {
+			lastVisibility = label;
+			props.onVisibilityChange?.(label);
+		}
+	});
+	const edge = T.surface;
 	return (
-		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
+		<View style={{ position: "relative", height: props.height }}>
+			<Scroll
+				horizontal={!vertical}
+				scrollbar={props.scrollbar}
+				onScroll={(e) => offset.set(vertical ? e.offset.y : e.offset.x)}
+				onLayout={(b) => viewLen.set(vertical ? b.size.height : b.size.width)}
+				style={{ flex: 1 }}
+			>
 				<View
-					style={{
-						height: 160,
-						borderRadius: 12,
-						overflow: "hidden",
-						backgroundColor: T.surface,
-						boxShadow: TShadow.field,
-					}}
+					onLayout={(b) => contentLen.set(vertical ? b.size.height : b.size.width)}
+					style={{ padding: space.x4 }}
 				>
-					<Scroll style={{ flex: 1 }} contentStyle={{ padding: space.x3, gap: space.x1 }}>
-						{[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((row) => (
-							<View
-								style={{
-									height: 32,
-									borderRadius: 8,
-									backgroundColor: T.defaultBg,
-									alignItems: "center",
-									justifyContent: "center",
-								}}
-							>
-								<Text style={{ fontSize: text.xs.size, color: T.muted }}>{`Item ${row}`}</Text>
-							</View>
-						))}
-					</Scroll>
-					{/* 顶部渐隐阴影（scroll-shadow 的视觉签名） */}
+					{props.children}
+				</View>
+			</Scroll>
+			{vertical ? (
+				<>
 					<View
+						pointerEvents="none"
 						style={{
 							position: "absolute",
 							top: 0,
 							left: 0,
 							right: 0,
-							height: 16,
-							backgroundImage: "linear-gradient(to bottom, #f5f5f5, #f5f5f500)",
+							height: fade,
+							backgroundImage: `linear-gradient(to bottom, ${edge}, ${edge}00)`,
+							opacity: startFade,
 						}}
 					/>
+					<View
+						pointerEvents="none"
+						style={{
+							position: "absolute",
+							bottom: 0,
+							left: 0,
+							right: 0,
+							height: fade,
+							backgroundImage: `linear-gradient(to top, ${edge}, ${edge}00)`,
+							opacity: endFade,
+						}}
+					/>
+				</>
+			) : (
+				<>
+					<View
+						pointerEvents="none"
+						style={{
+							position: "absolute",
+							top: 0,
+							bottom: 0,
+							left: 0,
+							width: fade,
+							backgroundImage: `linear-gradient(to right, ${edge}, ${edge}00)`,
+							opacity: startFade,
+						}}
+					/>
+					<View
+						pointerEvents="none"
+						style={{
+							position: "absolute",
+							top: 0,
+							bottom: 0,
+							right: 0,
+							width: fade,
+							backgroundImage: `linear-gradient(to left, ${edge}, ${edge}00)`,
+							opacity: endFade,
+						}}
+					/>
+				</>
+			)}
+		</View>
+	);
+}
+
+function ScrollShadowDemo() {
+	const shown = signal("bottom");
+	// 每次调用产一棵新子树（同树复用节点会有单父假设问题）。
+	const loremList = () => (
+		<View style={{ gap: 16 }}>
+			{Array.from({ length: 10 }).map((_, idx) => (
+				<Text style={{ fontSize: text.sm.size, lineHeight: 20, color: T.foreground }}>{LOREM}</Text>
+			))}
+		</View>
+	);
+	return (
+		<View style={{ gap: space.x5 }}>
+			<DemoBlock title="Default">
+				<ScrollShadow height={240}>{loremList()}</ScrollShadow>
+			</DemoBlock>
+			<DemoBlock title="Orientation">
+				<View style={{ gap: space.x5 }}>
+					<View style={{ gap: space.x2 }}>
+						<Text style={{ fontSize: text.sm.size, fontWeight: "600", color: T.foreground }}>
+							Vertical
+						</Text>
+						<View
+							style={{
+								borderRadius: 24,
+								backgroundColor: T.surface,
+								boxShadow: TShadow.surface,
+								overflow: "hidden",
+							}}
+						>
+							<ScrollShadow height={240}>
+								{loremList()}
+							</ScrollShadow>
+						</View>
+					</View>
+					<View style={{ gap: space.x2 }}>
+						<Text style={{ fontSize: text.sm.size, fontWeight: "600", color: T.foreground }}>
+							Horizontal
+						</Text>
+						<View
+							style={{
+								borderRadius: 24,
+								backgroundColor: T.surface,
+								boxShadow: TShadow.surface,
+								overflow: "hidden",
+							}}
+						>
+							<ScrollShadow height={136} orientation="horizontal">
+								<View style={{ flexDirection: "row", gap: 16 }}>
+									{Array.from({ length: 10 }).map((_, idx) => (
+										<View
+											style={{
+												width: 140,
+												height: 96,
+												borderRadius: 12,
+												alignItems: "center",
+												justifyContent: "center",
+												backgroundColor: T.defaultBg,
+											}}
+										>
+											<Text style={{ fontSize: text.sm.size, color: T.muted }}>{`Item ${idx + 1}`}</Text>
+										</View>
+									))}
+								</View>
+							</ScrollShadow>
+						</View>
+					</View>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="Shadow Size">
+				<ScrollShadow height={240} size={80}>
+					{loremList()}
+				</ScrollShadow>
+			</DemoBlock>
+			<DemoBlock title="With Card">
+				<View
+					style={{
+						width: 400,
+						borderRadius: 24,
+						backgroundColor: T.surface,
+						boxShadow: TShadow.surface,
+						overflow: "hidden",
+					}}
+				>
+					<View style={{ padding: 16, gap: 2 }}>
+						<Text style={{ fontSize: text.base.size, fontWeight: "500", color: T.foreground }}>
+							Terms and Conditions
+						</Text>
+						<Text style={{ fontSize: text.sm.size, color: T.muted }}>
+							Please review before proceeding
+						</Text>
+					</View>
+					<ScrollShadow height={300} size={80}>
+						{loremList()}
+					</ScrollShadow>
+					<View style={{ flexDirection: "row", gap: 8, padding: 16 }}>
+						<StyledButton label="Cancel" variant={1} stretch />
+						<StyledButton label="Accept" stretch />
+					</View>
+				</View>
+			</DemoBlock>
+			<DemoBlock title="Hide Scroll Bar">
+				<ScrollShadow height={240} scrollbar={false}>
+					{loremList()}
+				</ScrollShadow>
+			</DemoBlock>
+			<DemoBlock title="Visibility Change">
+				<View style={{ gap: space.x2 }}>
+					<View
+						style={{
+							alignSelf: "flex-start",
+							paddingHorizontal: 12,
+							paddingVertical: 8,
+							borderRadius: 10,
+							backgroundColor: T.defaultBg,
+						}}
+					>
+						<Text style={{ fontSize: text.sm.size, fontWeight: "600", color: T.foreground }}>
+							{`Vertical Shadow State: ${shown()}`}
+						</Text>
+					</View>
+					<ScrollShadow height={240} onVisibilityChange={(v) => shown.set(v)}>
+						{loremList()}
+					</ScrollShadow>
 				</View>
 			</DemoBlock>
 		</View>
