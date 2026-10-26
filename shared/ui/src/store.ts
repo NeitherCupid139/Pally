@@ -1,19 +1,22 @@
-// 轻量本地状态：只在本次运行内保留（NSH 0.3 起导出 `Storage`，尚未采用，见 COMPAT C-6）。
+// 本地持久化：直接用 `nsh` 0.3 的 `Storage`（按 key 存字符串、跨启动保留、
+// 上限 5 MB、调用按序执行）。边界没变（ARCHITECTURE §2.6）：持久化的实现
+// 仍在引擎/宿主侧，TSX 沙箱里只有这份 API 封装——2026-10-27 人工拍板采用。
 //
-// 架构上这是**正确**的位置划分（ARCHITECTURE §2.3 / §2.6）：
-// 跨启动持久化属于 **Platform Host Adapter**（宿主原生代码 + `pally` CLI），
-// 不属于 TSX 沙箱。这里提供同签名接口，宿主接入后替换实现即可。
+// **接口是异步的**（Promise，`Storage` 的原口径）：读不能在启动时同步拿到，
+// 调用方先渲染默认值、读到存量后异步回填（见 `App.tsx` 的 onboarded、
+// `Home.tsx` 的布局信号）。写入建议 `void setItem(...).catch(() => {})`——
+// 唯一的拒绝路径是写满 5 MB，这几个 key 都是小字符串。
 
-const mem = new Map<string, string>()
+import { Storage } from "nsh"
 
-export function getItem(key: string): string | null {
-  return mem.has(key) ? (mem.get(key) as string) : null
+export function getItem(key: string): Promise<string | null> {
+  return Storage.getItem(key)
 }
 
-export function setItem(key: string, value: string): void {
-  mem.set(key, value)
+export function setItem(key: string, value: string): Promise<void> {
+  return Storage.setItem(key, value)
 }
 
-export function removeItem(key: string): void {
-  mem.delete(key)
+export function removeItem(key: string): Promise<void> {
+  return Storage.removeItem(key)
 }

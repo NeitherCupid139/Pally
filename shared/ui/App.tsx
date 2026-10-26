@@ -36,33 +36,27 @@ import { GlassCapabilityView } from "./src/nativeui"
 import { DialogHostView, openDialog } from "./src/dialoghost"
 import { CANVAS_BG } from "./src/theme"
 
-/** 引导完成标记存在 `src/store.ts`（内存），跨启动持久化归宿主 Adapter。 */
+/** 引导完成标记经 `src/store.ts`（`nsh` 0.3 `Storage`）跨启动持久。 */
 import { getItem, setItem, removeItem } from "./src/store"
 const OB_KEY = "bots.onboarded"
-const readOnboarded = () => {
-  try {
-    return getItem(OB_KEY) === "1"
-  } catch {
-    return false
-  }
-}
 const writeOnboarded = () => {
-  try {
-    setItem(OB_KEY, "1")
-  } catch {
+  void setItem(OB_KEY, "1").catch(() => {
     /* 存储不可用：下次仍会显示引导 */
-  }
+  })
 }
 const clearOnboarded = () => {
-  try {
-    removeItem(OB_KEY)
-  } catch {
+  void removeItem(OB_KEY).catch(() => {
     /* ignore */
-  }
+  })
 }
 
 export function App(): JSX.Element {
-  const onboarded = signal(readOnboarded())
+  // Storage 是异步的：null = 存量读取中（三态；读完成前不渲染引导页，
+  // 免得已完成的用户每次启动都闪一下引导页）。
+  const onboarded = signal<boolean | null>(null)
+  getItem(OB_KEY)
+    .then((v) => onboarded.set(v === "1"))
+    .catch(() => onboarded.set(false))
   // 无 mock：Bot 列表从空开始，由用户创建（原生「新建 bot」窗口 / Onboarding）。
   // 会话与任务的真实状态经宿主桥（PallyBridgeView）来自 `pally` CLI。
   const bots = signal<Bot[]>([])
@@ -277,7 +271,14 @@ export function App(): JSX.Element {
       <PallyBridgeView />
       <GlassCapabilityView />
       <DialogHostView state={dialogState()} onPatch={applyDialogPatch} />
-    <If when={onboarded()} else={<Onboarding onFinish={finishOnboarding} />}>
+    <If
+      when={onboarded() === true}
+      else={
+        <If when={onboarded() === false}>
+          <Onboarding onFinish={finishOnboarding} />
+        </If>
+      }
+    >
       <View
         style={{
           flex: 1,

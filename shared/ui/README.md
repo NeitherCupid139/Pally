@@ -21,7 +21,7 @@ DialogsNewBot.tsx        # 新建 bot 窗口的入口（同上）
 src/
   theme.ts               # 设计令牌：字体 / 颜色 / 玻璃材质的内联样式（NSH 无 CSS 文件）
   lib.ts                 # cn / sleep / clock / uid / useIsDesktop
-  store.ts               # 本地状态（跨启动持久化归宿主 Adapter）
+  store.ts               # 本地持久化（`nsh` 0.3 `Storage`，异步接口；启动后异步回填）
   data.ts                # 中性静态素材（不含 mock 演示数据，见 COMPAT C-26）
   bridge.tsx             # 宿主桥客户端：snapshot 订阅 + createTask/decideApproval/modelImport*
   dialoghost.tsx         # 主窗侧弹窗宿主桥（P0.15）：开窗命令 / 快照外发 / 补丁接收

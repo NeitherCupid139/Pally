@@ -802,12 +802,13 @@ const DEFAULT_LAYOUT: Slot[] = [
 ]
 
 const LAYOUT_KEY = "bots.home.widgets"
-function readLayout(): Slot[] {
+/** 存量布局解析：校验过的 Slot 数组；没存过或坏数据回默认布局。 */
+function parseLayout(raw: string | null): Slot[] {
   try {
-    const raw = JSON.parse(getItem(LAYOUT_KEY) ?? "null") as unknown
-    if (!Array.isArray(raw)) return DEFAULT_LAYOUT
+    const parsed = JSON.parse(raw ?? "null") as unknown
+    if (!Array.isArray(parsed)) return DEFAULT_LAYOUT
     const seen = new Set<string>()
-    return raw.filter(
+    return parsed.filter(
       (x): x is Slot =>
         !!x &&
         typeof x === "object" &&
@@ -1176,17 +1177,22 @@ export default function Home(props: {
   onNew: () => void
   visible: boolean
 }) {
-  const layout = signal<Slot[]>(readLayout())
+  // 布局先以默认值渲染，存量（`nsh` 0.3 `Storage`，异步）读到即替换。
+  const layout = signal<Slot[]>(DEFAULT_LAYOUT)
+  getItem(LAYOUT_KEY)
+    .then((raw) => {
+      if (raw !== null) layout.set(parseLayout(raw))
+    })
+    .catch(() => {})
   const editing = signal(false)
   const desktop = useIsDesktop()
   const wide = platform.idiom === "desktop" && windowSize().width >= 1280
 
   effect(() => {
-    try {
-      setItem(LAYOUT_KEY, JSON.stringify(layout()))
-    } catch {
+    const snapshot = JSON.stringify(layout())
+    void setItem(LAYOUT_KEY, snapshot).catch(() => {
       /* storage unavailable: layout lasts for this session */
-    }
+    })
   })
 
   const now = new Date()

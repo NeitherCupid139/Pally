@@ -42,7 +42,7 @@
 | C-3 | `Chat` 录音波形 | 40 根 `pulse` 柱，按 `(i*97)%900ms` 递增延迟 | 同 C-1：无逐根相位偏移的自定义 keyframe | 波形是均匀脉动，不是呼吸感的错落 |
 | C-4 | `Chat` 输入框 | 原生 `multiline` 输入 | 无 `scrollHeight` 可读，高度由系统决定 | 自动增高的时机由系统给，不受控 |
 | C-5 | `Chat` 消息区 | 未加顶部淡出 | `mask-image: linear-gradient(...)` 在 NSH 的样式白名单外；`theme.fadeTopMask` 已备好样式但未套用 | 消息滚到顶部时没有渐隐过渡 |
-| C-6 | 引导页「已完成」状态 | `src/store.ts` 内存 | 跨启动持久化属宿主 Adapter（`ARCHITECTURE.md` §2.6），不在 TSX 沙箱；NSH 0.3 起主模块导出 `Storage`（键值上限 5 MB），仓库尚未采用 | 重开应用会再次显示引导页 |
+| C-6 | 引导页「已完成」状态 | **限制已解除（2026-10-27 人工拍板）**：`src/store.ts` 改用 `nsh` 0.3 `Storage`（键值上限 5 MB、跨启动保留；实现仍在引擎/宿主侧，`ARCHITECTURE.md` §2.6 边界不变）。Home 的窗口布局（`bots.home.widgets`）同库持久 | **接口是异步的**：读不能在启动时同步拿——引导标记三态回填（读取中不渲染引导页，防闪）；布局先默认后回填。写入唯一拒绝路径是写满 5 MB | 引导页只出现一次，重开应用保留完成状态与首页布局 |
 | C-7 | `Messages` `Typing` | `bounce` + 150ms 递增延迟 | 同 C-1 | 三点上下跳动，接近但非同一曲线 |
 | C-8 | `Chat` 附件菜单 | 只做菜单本身 | 无全屏 `fixed inset-0` 遮罩层可用于「点击外部关闭」；需再点一次 Add 收起 | 多一次点击才能关闭菜单 |
 | C-9 | `desktop` 断点 | `isDesktop() && windowSize().width >= 768` | NSH 无 `md:` 媒体查询；`isDesktop` = `platform.idiom === "desktop"` | 平板横屏等中间形态的分栏判定可能与纯宽度断点不同 |
@@ -157,3 +157,4 @@
 | v0.3.0 | 2026-10-24 | **改版**：不再以已删除的上游原型为对照轴——表头改为「当前实现 / 约束 / 影响」；§1 换成必须遵守的 NSH 写法约定；§3 加「不放 mock 数据」；§5 逐文件移植台账删除（已无意义）。C 编号全部保留，docs 引用不变。C-29 补记 `PallyGlassButtonView` 的圆角修正 |
 | v0.4.0 | 2026-10-26 | NSH 0.3.0 升级：§5 机械改名表（子路径并入 `nsh` 主模块、`Input` 归 `nsh/base`）；C-6 更新（0.3 起导出 `Storage`，尚未采用） | — |
 | v0.5.0 | 2026-10-26 | **人工指示：主 app UI 全部换组件画廊的 Kit 套件**——`ui.tsx` 基座改为 Kit 适配层（Btn→StyledButton、Pill→Chip、Card→Kit Card，五个页面 79 处调用点自动切换）；Settings 整页换 Kit（Switch/ToggleButton/Track/Avatar/StyledButton/Badge，C-32 随之覆盖）；NewBotDialog 换 Kit Input/FieldLabel/StyledButton/CloseButton；Sidebar 搜索框换 Kit SearchField；`apps/components` 提炼导出 `Track`。bot 外形选择器与玻璃 chrome 保留自绘（专属语义） | — |
+| v0.6.0 | 2026-10-27 | **采用 `nsh` 0.3 `Storage`（人工拍板）**：`store.ts` 内存版 → `Storage` 薄封装（接口变异步）；C-6 限制解除（引导标记、Home 布局跨启动保留），读取点改为异步回填（App 引导标记三态防闪、Home 布局默认+回填） | — |
