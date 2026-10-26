@@ -2,7 +2,7 @@
 //
 // `useIsDesktop` 用 `windowSize()` 的响应式 + `platform.idiom`（NSH 无 `matchMedia`，C-9）。
 
-import { platform, windowSize } from "nsh/device"
+import { platform, windowSize } from "nsh"
 
 export const cn = (...c: (string | false | null | undefined)[]) =>
   c.filter(Boolean).join(" ")

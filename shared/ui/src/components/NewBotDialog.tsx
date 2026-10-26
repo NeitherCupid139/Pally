@@ -5,11 +5,12 @@
 // - 遮罩与表单是 App 根容器内的绝对定位层（NSH 无 `fixed`）。
 // - 入场动画用内置近似（无自定义 keyframe，C-1）。
 // - 输入框无 `focus:` 描边与 `hover:` 态（NSH 无伪类，C-2）。
-// - Escape 关闭走 `nsh/keymap`（移动端无键盘自然不触发）。
+// - Escape 关闭走 `nsh` 的 keymap（移动端无键盘自然不触发）。
 // - 底部安全区用固定 padding，真实安全区归宿主壳。
 
-import { Input, Scroll, Text, View, signal } from "nsh"
-import { keymap } from "nsh/keymap"
+import { Input } from "nsh/base"
+import { Scroll, Text, View, signal  } from "nsh"
+import { keymap } from "nsh"
 import type { Face, Look, Shape } from "../data"
 import { COLORS, TEMPLATES } from "../data"
 import { useIsDesktop } from "../lib"

@@ -6,7 +6,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-NSH_VERSION=0.2.0
+NSH_VERSION=0.3.0
 # 发行包布局：0.2.0 起是 `~/.nsh/embed/ios`（install.sh 安装到 ~/.nsh）；
 # 0.1.1 是 Homebrew 的 `$(brew --cellar)/nsh/<ver>/libexec/embed/ios`。
 if [ -n "${PALLY_NSH_EMBED:-}" ]; then

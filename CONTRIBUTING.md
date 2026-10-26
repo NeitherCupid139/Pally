@@ -12,7 +12,7 @@
 | 用途 | 依赖 | 版本 / 说明 |
 | --- | --- | --- |
 | CLI、桌面壳 | Rust | `stable`；`rust-toolchain.toml` 已锁 `rustfmt` + `clippy`，MSRV ≥ 1.78 |
-| UI、桌面壳构建 | `nsh` CLI | `0.2.0`（`curl -fsSL https://nsh.dev/install.sh \| NSH_VERSION=v0.2.0 sh`） |
+| UI、桌面壳构建 | `nsh` CLI | `0.3.0`（`curl -fsSL https://nsh.dev/install.sh \| NSH_VERSION=v0.3.0 sh`） |
 | iOS 壳 | Xcode + iOS Simulator + `xcodegen` | 最低 iOS 15.0 |
 | 中转骨架 | Node + `pnpm` + Cloudflare `wrangler` | 仅骨架阶段，不部署 |
 | Android 壳 | Android SDK + JDK | **尚未实现**，见 `docs/ROADMAP.md` P1 |

@@ -3,12 +3,12 @@
 // 平台差异（编号见 COMPAT.md）：
 // - 二选一由 App 按 `useIsDesktop()` 渲染（组件本身不感知断点）。
 // - 分组分隔线用 `Row` 的 `divider` 属性（无 CSS `divide-y`，C-16）。
-// - Escape 关闭走 `nsh/keymap`；入场动画用内置近似（C-1）。
+// - Escape 关闭走 `nsh` 的 keymap；入场动画用内置近似（C-1）。
 // - 开关在 macOS 上是 `NSSwitch`（C-32）。
 // - 安全区用固定 padding，真实安全区归宿主壳。
 
 import { Scroll, Text, View, signal, type JSX } from "nsh"
-import { keymap } from "nsh/keymap"
+import { keymap } from "nsh"
 import type { AppId, Bot, Prefs } from "../data"
 import { APPS, MAX_PINS, USER } from "../data"
 import { cn } from "../lib"

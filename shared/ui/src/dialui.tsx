@@ -14,7 +14,7 @@
 // （ARCHITECTURE §2）。主窗未连宿主时命令是 no-op，沙箱里安全空转。
 
 import { signal } from "nsh"
-import { nativeComponent } from "nsh/native"
+import { nativeComponent } from "nsh"
 import type { Bot, Prefs, AppId } from "./data"
 import { DEFAULT_PREFS, INITIAL_CONNECTIONS } from "./data"
 

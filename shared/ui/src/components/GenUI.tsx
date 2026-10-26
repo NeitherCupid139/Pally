@@ -10,9 +10,9 @@
 // - 等宽字体用 `monospace` 泛型族（C-21）。
 // - 终端光标闪烁用内置 `pulse` 近似（C-1）。
 
-import { Canvas, Path2D } from "nsh/canvas"
+import { Canvas, Path2D } from "nsh"
 import { Scroll, Text, View, signal, type JSX } from "nsh"
-import { Image } from "nsh/image"
+import { Image } from "nsh"
 import type { Hotel, Message } from "../data"
 import { glass, glassDark } from "../theme"
 import { AppTile } from "./Avatar"

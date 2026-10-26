@@ -18,9 +18,9 @@
 // 人工报「onPress 切换不是悬浮触发」后改；此前是 KitPopover 点按开合 + 静态贴图）。
 
 import { Overlay, Text, View, signal, type JSX, type YNode } from "nsh";
-import { createAnimatedValue } from "nsh/animated";
-import { PanResponder } from "nsh/gesture";
-import { windowSize } from "nsh/device";
+import { createAnimatedValue } from "nsh";
+import { PanResponder } from "nsh";
+import { windowSize } from "nsh";
 import { Button, Dialog } from "nsh/base";
 import { shadow, space, text } from "./tokens";
 import { Icon } from "./Icon";

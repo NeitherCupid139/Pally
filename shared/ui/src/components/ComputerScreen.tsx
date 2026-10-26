@@ -9,8 +9,9 @@
 // - `Scaled` 用 `onLayout` + signal 驱动 scale（无 ResizeObserver）。
 // - 不可交互的输入用 `readonly`（无 `editable={false}`，无 focus 描边）。
 
-import { Canvas, Path2D } from "nsh/canvas"
-import { Input, Text, View, signal, type Bounds, type JSX } from "nsh"
+import { Canvas, Path2D } from "nsh"
+import { Input } from "nsh/base"
+import { Text, View, signal, type Bounds, type JSX  } from "nsh"
 import { cn } from "../lib"
 import { Spinner } from "./Icon"
 

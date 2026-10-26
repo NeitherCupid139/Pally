@@ -6,7 +6,8 @@
 // - 滚到底用 `ref.scrollToEnd()`，不是 `scrollTo({top: scrollHeight})`。
 // - 录音波形 40 根 `pulse` 柱（无逐根相位偏移的自定义 keyframe，C-3）。
 
-import { Input, Scroll, Text, View, effect, signal } from "nsh"
+import { Input } from "nsh/base"
+import { Scroll, Text, View, effect, signal  } from "nsh"
 import type { Bot } from "../data"
 import { cn } from "../lib"
 import { BarButton, SendButton } from "../nativeui"

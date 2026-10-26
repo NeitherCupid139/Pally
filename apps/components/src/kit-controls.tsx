@@ -14,9 +14,10 @@
 // 渐隐滚动区：四向渐隐随滚动显隐（onLayout+onScroll → effect → 动画值绑
 // 渐变层 opacity），visibility 可强制、onVisibilityChange 汇报。PressableFeedback = 按下缩放反馈的卡片。
 
-import { Input, Scroll, Text, View, effect, signal, type JSX, type Signal, type YNode } from "nsh";
-import { createAnimatedValue, type AnimatedValue } from "nsh/animated";
-import { PanResponder } from "nsh/gesture";
+import { Input } from "nsh/base";
+import { Scroll, Text, View, effect, signal, type JSX, type Signal, type YNode  } from "nsh";
+import { createAnimatedValue, type AnimatedValue } from "nsh";
+import { PanResponder } from "nsh";
 import { Button } from "nsh/base";
 import { space, text } from "./tokens";
 import { Icon } from "./Icon";

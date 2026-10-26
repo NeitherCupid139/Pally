@@ -3,10 +3,10 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-TESTING |
-| 版本 | v0.1.0-draft |
+| 版本 | v0.1.1-draft |
 | 状态 | 草案 |
 | 首次成文 | 2026-10-24 |
-| 最近更新 | 2026-10-24 |
+| 最近更新 | 2026-10-26 |
 | 上游依据 | `ROADMAP.md` v0.23.0-draft §1.2 / §2.2 / §3.2；`PRD.md` v0.10.0-draft §8；`ARCHITECTURE.md` v0.12.0-draft §3.4、§7；`TECH_STACK.md` v0.3.0-draft §7；`shared/ui/COMPAT.md`；`apps/cli/README.md`、`apps/desktop/README.md`、`apps/mobile/README.md`、`apps/server/README.md` |
 | 下游文档 | 待补：`ACCEPTANCE-MATRIX.md`（P1.6，七端验收矩阵）；拟议门禁清单（见 §4.3） |
 
@@ -120,7 +120,7 @@
 ### 4.1 工具链锁定
 
 - `rust-toolchain.toml`：`channel = "stable"`，`components = ["rustfmt", "clippy"]`。
-- `nsh` CLI 锁 `0.2.0`（`TECH_STACK.md` §7；`apps/desktop/build.rs` 有版本闸门，非 `0.2.0` 直接构建失败）。
+- `nsh` CLI 锁 `0.3.0`（`TECH_STACK.md` §7；`apps/desktop/build.rs` 有版本闸门，非 `0.3.0` 直接构建失败）。
 - Node / 包管理：pnpm + lockfile（`apps/server`）；`Cargo.lock` 提交入库。
 
 ### 4.2 静态检查清单
@@ -130,7 +130,7 @@
 | `cargo fmt --check` | Rust 格式 | `apps/cli`、`apps/desktop` | 可运行（rustfmt 已随 toolchain 锁定） |
 | `cargo clippy` | Rust lint | `apps/cli`、`apps/desktop` | 可运行（clippy 已随 toolchain 锁定） |
 | `cargo check` | Rust 类型检查 | 同上 | 可运行 |
-| `nsh check` | TSX 类型与类名校验（含 TS 7） | `shared/ui`（三个入口：主包 + 两个弹窗入口） | 可运行（需 `nsh 0.2.0`） |
+| `nsh check` | TSX 类型与类名校验（含 TS 7） | `shared/ui`（三个入口：主包 + 两个弹窗入口） | 可运行（需 `nsh 0.3.0`） |
 | `tsc --noEmit` | TS 类型检查 | `apps/server`（`pnpm check`） | 可运行 |
 | `cargo test -p pally` | Rust 单元测试 | `apps/cli` | **已可运行**（8 个用例） |
 
@@ -304,3 +304,4 @@
 | 版本 | 日期 | 变更 | 作者 |
 | --- | --- | --- | --- |
 | v0.1.0-draft | 2026-10-24 | 初稿 | — |
+| v0.1.1-draft | 2026-10-26 | NSH 锁版本 0.2.0 → 0.3.0（版本闸门随之）；静态检查内容不变 | — |

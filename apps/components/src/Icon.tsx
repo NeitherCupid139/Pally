@@ -9,9 +9,9 @@
 //
 // 两条路的**尺寸与颜色由调用方给同一组值**，所以换宿主时布局不跳。
 
-import { Canvas, Path2D, type CanvasRenderingContext2D } from "nsh/canvas";
+import { Canvas, Path2D, type CanvasRenderingContext2D } from "nsh";
 import { View } from "nsh";
-import { nativeComponent } from "nsh/native";
+import { nativeComponent } from "nsh";
 import { hasNative } from "../../../shared/components/src/native";
 import { FILLED, GLYPHS, SF_SYMBOL, type Shape } from "./lucide";
 

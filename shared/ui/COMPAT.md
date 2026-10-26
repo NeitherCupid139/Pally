@@ -42,7 +42,7 @@
 | C-3 | `Chat` 录音波形 | 40 根 `pulse` 柱，按 `(i*97)%900ms` 递增延迟 | 同 C-1：无逐根相位偏移的自定义 keyframe | 波形是均匀脉动，不是呼吸感的错落 |
 | C-4 | `Chat` 输入框 | 原生 `multiline` 输入 | 无 `scrollHeight` 可读，高度由系统决定 | 自动增高的时机由系统给，不受控 |
 | C-5 | `Chat` 消息区 | 未加顶部淡出 | `mask-image: linear-gradient(...)` 在 NSH 的样式白名单外；`theme.fadeTopMask` 已备好样式但未套用 | 消息滚到顶部时没有渐隐过渡 |
-| C-6 | 引导页「已完成」状态 | `src/store.ts` 内存 | 跨启动持久化属宿主 Adapter（`ARCHITECTURE.md` §2.6），不在 TSX 沙箱；NSH 0.2.0 未导出 `nsh/storage` | 重开应用会再次显示引导页 |
+| C-6 | 引导页「已完成」状态 | `src/store.ts` 内存 | 跨启动持久化属宿主 Adapter（`ARCHITECTURE.md` §2.6），不在 TSX 沙箱；NSH 0.3 起主模块导出 `Storage`（键值上限 5 MB），仓库尚未采用 | 重开应用会再次显示引导页 |
 | C-7 | `Messages` `Typing` | `bounce` + 150ms 递增延迟 | 同 C-1 | 三点上下跳动，接近但非同一曲线 |
 | C-8 | `Chat` 附件菜单 | 只做菜单本身 | 无全屏 `fixed inset-0` 遮罩层可用于「点击外部关闭」；需再点一次 Add 收起 | 多一次点击才能关闭菜单 |
 | C-9 | `desktop` 断点 | `isDesktop() && windowSize().width >= 768` | NSH 无 `md:` 媒体查询；`isDesktop` = `platform.idiom === "desktop"` | 平板横屏等中间形态的分栏判定可能与纯宽度断点不同 |
@@ -127,10 +127,32 @@
 
 ---
 
-## 5. 变更记录
+## 5. nsh 0.3.0 升级的机械改名（2026-10-26）
+
+仓库从 nsh `0.2.0` 升到 `0.3.0`（CLI、`nsh-engine` / `nsh-platform-macos`、iOS
+`NativeShell.xcframework` 三处同版本，锁点见 `docs/TECH_STACK.md` §7）。0.3.0 上游
+给每个 API 一个家（官方明说「not a frozen compatibility release」），本仓库涉及的全是
+**import 路径搬家，没有行为变化**：
+
+| 0.2.0 | 0.3.0 | 说明 |
+| --- | --- | --- |
+| `nsh/native`、`nsh/canvas`、`nsh/image`、`nsh/device`、`nsh/keymap`、`nsh/animated`、`nsh/gesture`、`nsh/clipboard` | `nsh` | 子路径模块并入主模块：`nativeComponent` / `Canvas`、`Path2D` / `Image` / `platform`、`windowSize` / `keymap` / `createAnimatedValue`、`Easing` / `PanResponder` / `Clipboard` 全在 `nsh` |
+| `import { Input } from "nsh"` | `from "nsh/base"` | `Input` / `InputProps` 归 `nsh/base` |
+
+另两处非改名的 0.3.0 变化：
+
+- **`SafeAreaView` 移除**（0.3 用样式 `env(safe-area-inset-*)` 表达安全区）：画廊
+  `apps/components/App.tsx` 的 import 本就未使用，直接删除；`shared/ui` 无使用。
+- **`Tooltip` 改收元素**（不再收字符串）：画廊 `KitTooltip` 本就按元素实现
+  （`content: JSX.Element`），无需改动。
+
+---
+
+## 6. 变更记录
 
 | 版本 | 日期 | 变更 |
 | --- | --- | --- |
 | v0.1.0 | 2026-10-22 | 初版：1:1 移植对照表（C-1…C-24），人工视觉过关 |
 | v0.2.0 | 2026-10-24 | 交付增量与平台分流补入（C-25…C-33）；nsh 0.2.0 改名表 |
 | v0.3.0 | 2026-10-24 | **改版**：不再以已删除的上游原型为对照轴——表头改为「当前实现 / 约束 / 影响」；§1 换成必须遵守的 NSH 写法约定；§3 加「不放 mock 数据」；§5 逐文件移植台账删除（已无意义）。C 编号全部保留，docs 引用不变。C-29 补记 `PallyGlassButtonView` 的圆角修正 |
+| v0.4.0 | 2026-10-26 | NSH 0.3.0 升级：§5 机械改名表（子路径并入 `nsh` 主模块、`Input` 归 `nsh/base`）；C-6 更新（0.3 起导出 `Storage`，尚未采用） | — |

@@ -14,10 +14,9 @@
 // 颜色/间距/字号一律来自 `tokens.ts`（与截图同值），不在这里写死数值。
 
 import { Scroll, Text, View, computed, effect, mount, signal } from "nsh";
-import { SafeAreaView } from "nsh/base";
-import { Clipboard } from "nsh/clipboard";
-import { windowSize } from "nsh/device";
-import { keymap } from "nsh/keymap";
+import { Clipboard } from "nsh";
+import { windowSize } from "nsh";
+import { keymap } from "nsh";
 import { color, layout, space } from "./src/tokens";
 import { CATEGORY_NAV, type Platform, flatten, itemsOfPlatform, navItemOf } from "./src/nav";
 import { pageFor } from "./src/pages";

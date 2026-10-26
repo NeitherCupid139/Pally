@@ -20,7 +20,7 @@
 
 import { View, signal } from "nsh"
 import type { JSX } from "nsh"
-import { nativeComponent } from "nsh/native"
+import { nativeComponent } from "nsh"
 import type { IconName } from "./components/Icon"
 import { Icon } from "./components/Icon"
 import { GlassButton } from "./components/ui"

@@ -7,8 +7,9 @@
 // - 安全区用固定 padding，真实安全区归宿主壳。
 // - 步骤连线用 Canvas 绘制（几何一致，虚线 setLineDash）。
 
-import { Canvas, Path2D } from "nsh/canvas"
-import { Input, Scroll, Text, View, effect, signal, type JSX } from "nsh"
+import { Canvas, Path2D } from "nsh"
+import { Input } from "nsh/base"
+import { Scroll, Text, View, effect, signal, type JSX  } from "nsh"
 import type { AppId, Look } from "../data"
 import {
   APP_SCOPES,

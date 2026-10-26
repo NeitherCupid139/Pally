@@ -6,7 +6,8 @@
 // - 搜索框是 `<Input>`，桌面端显示、移动端隐藏。
 // - 顶行是窗口拖拽区，不画自制红黄绿灯（C-23 / C-24）。
 
-import { Input, Scroll, Text, View, signal } from "nsh"
+import { Input } from "nsh/base"
+import { Scroll, Text, View, signal  } from "nsh"
 import type { Bot, Message } from "../data"
 import { MAX_PINS, USER } from "../data"
 import { cn, useIsDesktop } from "../lib"

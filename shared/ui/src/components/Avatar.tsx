@@ -3,7 +3,7 @@
 // 画法：`<Canvas>` + `Path2D`（径向高光 + 路径填充 + 白色眼睛），
 // 几何数据是固定的 path 字符串，与 `Look`（color / shape / face）三维度独立组合。
 
-import { Canvas, Path2D } from "nsh/canvas"
+import { Canvas, Path2D } from "nsh"
 import { View, Text } from "nsh"
 import { APPS, type AppId, type Look } from "../data"
 
@@ -50,7 +50,7 @@ function Single({ color, shape, face, size }: Look & { size: number }) {
 }
 
 function drawRotatedRect(
-  ctx: import("nsh/canvas").CanvasRenderingContext2D,
+  ctx: import("nsh").CanvasRenderingContext2D,
   x: number,
   y: number,
   w: number,

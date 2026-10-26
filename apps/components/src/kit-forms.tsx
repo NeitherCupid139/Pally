@@ -16,8 +16,9 @@
 // 浮层=白底圆角 24 + overlay 影、listbox 内边 6、节间 4；条目 min-h 36 圆角 16、
 // px 10 py 6、hover default、按下 scale 0.98、选中右缘 10px 勾（前景色）。
 
-import { Input as NshInput, Text, View, effect, signal, type JSX, type ViewStyle, type YNode } from "nsh";
-import { createAnimatedValue, type Easing } from "nsh/animated";
+import { Input as NshInput } from "nsh/base";
+import { Text, View, effect, signal, type JSX, type ViewStyle, type YNode  } from "nsh";
+import { createAnimatedValue, type Easing } from "nsh";
 import { Button } from "nsh/base";
 import { space, text } from "./tokens";
 import { Icon } from "./Icon";

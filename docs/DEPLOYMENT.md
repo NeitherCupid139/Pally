@@ -3,10 +3,10 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-DEPLOYMENT |
-| 版本 | v0.1.0-draft |
+| 版本 | v0.1.1-draft |
 | 状态 | 草案 |
 | 首次成文 | 2026-10-24 |
-| 最近更新 | 2026-10-24 |
+| 最近更新 | 2026-10-26 |
 | 上游依据 | `PRD.md` v0.10.0-draft §2、§6、§8；`TECH_STACK.md` v0.3.0-draft §2–§7；`ROADMAP.md` v0.23.0-draft P0.12、P1.1–P1.10；`ARCHITECTURE.md` v0.12.0-draft §5 |
 | 下游文档 | `ROADMAP.md`（P1.8 托管部署与迁移的落地）；待补 `RELAY-PROTOCOL.md`、`COST-MODEL.md` |
 
@@ -62,8 +62,8 @@
 
 | 组件 | 锁定值 | 锁定位置（仓库真源） |
 | --- | --- | --- |
-| NSH（[Native Shell](https://nsh.dev/)）CLI | `0.2.0` | `apps/mobile/scripts/sync.sh` 的 `NSH_VERSION`；`apps/desktop/build.rs` 的 `NSH_VERSION`；`apps/desktop/Cargo.toml` 的 `nsh-engine` / `nsh-platform-macos` |
-| iOS SDK（`NativeShell.xcframework`） | 随 NSH `0.2.0` 发行包 | `~/.nsh/embed/ios/`（0.2.0 起）；`sync.sh` 拷进 `apps/mobile/Frameworks/`（生成物，不入库） |
+| NSH（[Native Shell](https://nsh.dev/)）CLI | `0.3.0` | `apps/mobile/scripts/sync.sh` 的 `NSH_VERSION`；`apps/desktop/build.rs` 的 `NSH_VERSION`；`apps/desktop/Cargo.toml` 的 `nsh-engine` / `nsh-platform-macos` |
+| iOS SDK（`NativeShell.xcframework`） | 随 NSH `0.3.0` 发行包 | `~/.nsh/embed/ios/`（0.2.0 起）；`sync.sh` 拷进 `apps/mobile/Frameworks/`（生成物，不入库） |
 | Rust toolchain | `stable`（未固定 patch；含 `rustfmt`、`clippy`） | 根 `rust-toolchain.toml` |
 | `rpi-*` 底座 | `0.7.1`（九 crate 单一版本，只能整体升） | `apps/cli/Cargo.toml`、`apps/cli/Cargo.lock` |
 | Cargo 依赖（CLI） | — | `apps/cli/Cargo.lock`（**入库**） |
@@ -76,7 +76,7 @@
 
 三条硬规则：
 
-1. **NSH 三处同版本**：`sync.sh` 的 `NSH_VERSION`、`build.rs` 的 `NSH_VERSION`、`Cargo.toml` 的 `nsh-engine`/`nsh-platform-macos` 必须都是 `0.2.0`；`build.rs` 在版本对不上时**直接失败**（`check_version`）。
+1. **NSH 三处同版本**：`sync.sh` 的 `NSH_VERSION`、`build.rs` 的 `NSH_VERSION`、`Cargo.toml` 的 `nsh-engine`/`nsh-platform-macos` 必须都是 `0.3.0`；`build.rs` 在版本对不上时**直接失败**（`check_version`）。
 2. **`Cargo.lock` 入库**，`target/`、`build/`、`.xcodeproj`、`Frameworks/` 等生成物不入库（见 `.gitignore` 与 `apps/mobile/.gitignore`）。
 3. **`rpi-*` 整体升级**：九 crate 单一版本发布，不能只升其中一个（ADR-0006 / `ARCHITECTURE.md` ARCH-Q2）。
 
@@ -97,7 +97,7 @@ cargo build --release          # 产物：apps/cli/target/release/pally
 
 ### 4.2 桌面 macOS（`apps/desktop`）
 
-前置：`nsh` CLI 在 PATH 上，且是 `0.2.0`；macOS 14+（液态玻璃顶栏按钮需 macOS 26+，更低版本自动退回 TSX 按钮）。
+前置：`nsh` CLI 在 PATH 上，且是 `0.3.0`；macOS 14+（液态玻璃顶栏按钮需 macOS 26+，更低版本自动退回 TSX 按钮）。
 
 ```bash
 cd apps/desktop
@@ -117,7 +117,7 @@ cargo build                    # 开发构建；build.rs 会先跑 `nsh build sh
 
 ### 4.3 iOS（`apps/mobile`）
 
-前置：`nsh` `0.2.0`（装到 `~/.nsh`，其 `NativeShell.xcframework` 在 `~/.nsh/embed/ios/`）、`xcodegen`、Xcode + iOS Simulator runtime。
+前置：`nsh` `0.3.0`（装到 `~/.nsh`，其 `NativeShell.xcframework` 在 `~/.nsh/embed/ios/`）、`xcodegen`、Xcode + iOS Simulator runtime。
 
 ```bash
 cd apps/mobile
@@ -302,3 +302,4 @@ CLI 的默认数据目录是 `~/.pally/`。全局参数 `--data-dir` / `--work-d
 | 版本 | 日期 | 变更 | 作者 |
 | --- | --- | --- | --- |
 | v0.1.0-draft | 2026-10-24 | 初稿 | — |
+| v0.1.1-draft | 2026-10-26 | NSH 全链路 0.2.0 → 0.3.0：CLI、`nsh-engine` / `nsh-platform-macos`、iOS `NativeShell.xcframework` 同版本（§2 版本清单与两节前置说明同步） | — |

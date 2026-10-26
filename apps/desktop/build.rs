@@ -7,7 +7,7 @@ use std::{path::PathBuf, process::Command};
 /// 与 `Cargo.toml` 的 `nsh-engine`、`apps/mobile/scripts/sync.sh` 的
 /// `NSH_VERSION` 必须是同一版本：bundle 的字节码与运行时版本绑定
 /// （`BYTECODE_VERSION`），CLI 版本漂了就会构建出壳加载不了的包。
-const NSH_VERSION: &str = "0.2.0";
+const NSH_VERSION: &str = "0.3.0";
 
 /// 找 nsh：`NSH` 环境变量 → PATH 上的 `nsh` → `~/.nsh/bin/nsh`（install.sh 的
 /// 安装位置）。选第一个版本对得上的；都对不上就报错，并告诉你各自是什么版本。

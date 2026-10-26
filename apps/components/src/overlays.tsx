@@ -5,7 +5,8 @@
 // 行为全交给 `nsh/base`（`Dialog` 的模态层、`Popover` 的锚定与外部关闭），
 // 外观按截图给：白底、12pt 圆角、1px 边框、大阴影。
 
-import { Input, Scroll, Text, View } from "nsh";
+import { Input } from "nsh/base";
+import { Scroll, Text, View  } from "nsh";
 import { Button, Dialog } from "nsh/base";
 import { color, layout, radius, shadow, space, text } from "./tokens";
 import { Icon } from "./Icon";

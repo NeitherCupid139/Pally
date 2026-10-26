@@ -6,8 +6,8 @@ description = "Pally 桌面宿主壳（macOS）：嵌入 NSH AppView，零业务
 publish = false
 
 [dependencies]
-nsh-engine = "0.2.0"
-nsh-platform-macos = "0.2.0"
+nsh-engine = "0.3.0"
+nsh-platform-macos = "0.3.0"
 objc2 = "0.6"
 # NSSwitch（原生开关）、NSGlassEffectView（发送键的 prominent 玻璃，P0.16）、
 # 字体度量常量（NSFontWeight*，挂在 NSFontDescriptor 与 objc2-core-foundation

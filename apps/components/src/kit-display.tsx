@@ -25,7 +25,7 @@
 // 表体走 TableScrollBody 裁切盒——圆角属于视口不属于首末行，滚到哪里上下四角都在。
 
 import { Scroll, Text, View, signal, type JSX, type ScrollEvent, type TextStyle, type ViewStyle } from "nsh";
-import { Image } from "nsh/image";
+import { Image } from "nsh";
 import { Button } from "nsh/base";
 import { shadow, space, text } from "./tokens";
 import { Icon } from "./Icon";

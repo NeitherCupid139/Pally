@@ -12,7 +12,7 @@
 // 承载——根 surface 顶层不跨块压盖，点外部 / ESC / 再按触发器都收起。
 
 import { Text, View, effect, signal, type JSX, type YNode } from "nsh";
-import { createAnimatedValue, type Easing } from "nsh/animated";
+import { createAnimatedValue, type Easing } from "nsh";
 import { Button } from "nsh/base";
 import { radius, space, text } from "./tokens";
 import { Icon } from "./Icon";

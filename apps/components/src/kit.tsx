@@ -6,7 +6,7 @@
 
 import { Overlay, Text, View, type Align, type JSX, type Placement, type ViewStyle, type YNode } from "nsh";
 import { Button, Tooltip } from "nsh/base";
-import { Canvas, Path2D } from "nsh/canvas";
+import { Canvas, Path2D } from "nsh";
 import { space, text } from "./tokens";
 import { Icon } from "./Icon";
 

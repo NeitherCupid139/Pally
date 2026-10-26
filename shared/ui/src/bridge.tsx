@@ -11,7 +11,7 @@
 // 预览环境）里，桥是空视图、命令是 no-op，不影响渲染。
 
 import { signal } from "nsh"
-import { nativeComponent } from "nsh/native"
+import { nativeComponent } from "nsh"
 
 /** CLI `task.list` 的行（契约 v1，来自 apps/cli/src/api）。 */
 export interface LiveTask {

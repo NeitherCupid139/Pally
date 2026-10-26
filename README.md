@@ -52,7 +52,7 @@ Pally/
 | 用途 | 依赖 | 版本 / 说明 |
 | --- | --- | --- |
 | CLI 与桌面壳 | Rust | `stable`（`rust-toolchain.toml` 锁 `rustfmt` + `clippy`），MSRV ≥ 1.78 |
-| UI 与桌面壳构建 | `nsh` CLI | `0.2.0`（`curl -fsSL https://nsh.dev/install.sh \| NSH_VERSION=v0.2.0 sh`） |
+| UI 与桌面壳构建 | `nsh` CLI | `0.3.0`（`curl -fsSL https://nsh.dev/install.sh \| NSH_VERSION=v0.3.0 sh`） |
 | iOS 壳 | Xcode + iOS Simulator + `xcodegen` | 最低 iOS 15.0 |
 | 中转骨架（可选） | `pnpm` + Cloudflare `wrangler` | P0 只放骨架，不部署 |
 

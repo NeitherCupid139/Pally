@@ -8,9 +8,9 @@
 // - 安全区用固定 padding，真实安全区归宿主壳。
 
 import { Scroll, Text, View, effect, signal, type JSX } from "nsh"
-import { Canvas } from "nsh/canvas"
-import { platform, windowSize } from "nsh/device"
-import { Image } from "nsh/image"
+import { Canvas } from "nsh"
+import { platform, windowSize } from "nsh"
+import { Image } from "nsh"
 import type { AppId, Bot } from "../data"
 import { MUSIC_ART, USER } from "../data"
 import { cn, useIsDesktop } from "../lib"

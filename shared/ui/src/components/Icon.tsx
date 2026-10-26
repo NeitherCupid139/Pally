@@ -3,7 +3,7 @@
 // NSH 没有 SVG 元素：这里用 `<Canvas>` + `Path2D`（SVG path 数据由平台原生
 // 解析）绘制，`stroke` / `fill` 与颜色由 props 给，尺寸可缩放。
 
-import { Canvas, Path2D, type CanvasRenderingContext2D } from "nsh/canvas"
+import { Canvas, Path2D, type CanvasRenderingContext2D } from "nsh"
 import { View } from "nsh"
 
 type Shape =

@@ -15,7 +15,7 @@
 // 宿主只当信使（dialogs.rs 零业务判定）。
 
 import { signal } from "nsh"
-import { nativeComponent } from "nsh/native"
+import { nativeComponent } from "nsh"
 import type { Bot, Prefs, AppId } from "./data"
 
 const PallyDialogHost = nativeComponent<

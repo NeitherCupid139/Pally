@@ -5,7 +5,7 @@
 // 只有宿主真能画时才分流到原生；否则走 TSX 兜底（dev host / Web / 老系统）。
 
 import { signal } from "nsh";
-import { nativeComponent } from "nsh/native";
+import { nativeComponent } from "nsh";
 
 export const nativeReady = signal(false);
 
