@@ -1,134 +1,78 @@
 // ui.tsx —— 通用小控件：Pill / Card / Btn / Resolved / GlassButton。
 //
-// 平台差异（编号见 COMPAT.md）：
-// - 没有 `hover:` 态（NSH 无伪类，C-2），只有按下态。
-// - 玻璃材质用 `theme.ts` 的内联等价样式（无 CSS 文件）。
+// 自 2026-10-26 起全部落在**组件画廊的 Kit 套件**上（`apps/components/src/kit-*`，
+// 视觉对照 HeroUI v3）：本文件只是主 app 的适配层——页面 API 不变，实现全在 Kit。
+// 平台差异编号见 COMPAT.md；玻璃系控件（GlassButton）是 chrome 语义，仍在本文件。
 
 import { Text, View, type JSX } from "nsh"
+import { StyledButton } from "../../../../apps/components/src/kit"
+import { Card as KitCard, Chip } from "../../../../apps/components/src/kit-display"
 import { cn } from "../lib"
-import { TONES, glass, glassDark, glassPressed, glassSheen } from "../theme"
+import { glass, glassDark, glassPressed, glassSheen } from "../theme"
 import { Icon } from "./Icon"
 
 export type Tone = "amber" | "green" | "gray" | "blue" | "purple"
 
-export function Pill({
-  tone,
-  pulse,
-  children,
-}: {
+/** app 色调 → Kit Chip 色档（Kit 无 purple，并入 accent）。 */
+const CHIP_TONE: Record<Tone, "accent" | "success" | "warning" | "danger" | "default"> = {
+  amber: "warning",
+  green: "success",
+  gray: "default",
+  blue: "accent",
+  purple: "accent",
+}
+
+export function Pill(props: {
   tone: Tone
   pulse?: boolean
   children: JSX.Element | string
 }) {
-  const t = TONES[tone]
   return (
-    <View
-      style={{
-        height: 26,
-        flexShrink: 0,
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 6,
-        borderRadius: 999,
-        paddingHorizontal: 10,
-        backgroundColor: t.bg,
-      }}
-    >
-      <View style={{ width: 6, height: 6, position: "relative" }}>
-        {pulse && (
-          <View
-            style={{
-              position: "absolute",
-              left: 0,
-              top: 0,
-              right: 0,
-              bottom: 0,
-              borderRadius: 999,
-              backgroundColor: t.dot,
-              opacity: 0.6,
-              animationName: "ping",
-              animationDuration: "1s",
-              animationIterationCount: "infinite",
-            }}
-          />
-        )}
-        <View
-          style={{ width: 6, height: 6, borderRadius: 999, backgroundColor: t.dot }}
-        />
-      </View>
-      <Text style={{ color: t.fg, fontSize: 13, fontWeight: "500" }}>
-        {children}
-      </Text>
-    </View>
+    <Chip color={CHIP_TONE[props.tone]}>
+      {typeof props.children === "string" ? props.children : ""}
+    </Chip>
   )
 }
 
-export function Card({
-  children,
-  style,
-}: {
+export function Card(props: {
   children: JSX.Element | JSX.Element[]
   style?: import("nsh").ViewStyle
 }) {
   return (
-    <View
-      style={{
-        width: "100%",
-        maxWidth: 600,
-        borderRadius: 24,
-        backgroundColor: "#F4F4F1",
-        padding: 16,
-        ...style,
-      }}
-    >
-      {children}
-    </View>
+    <KitCard style={{ maxWidth: 600, width: "100%", ...props.style }}>
+      {props.children}
+    </KitCard>
   )
 }
 
-export function Btn({
-  variant = "primary",
-  onClick,
-  children,
-  style,
-  disabled,
-}: {
+/** JSX children → 纯文本（StyledButton 只收 label 字符串）。 */
+function flatText(node: JSX.Element | string | (JSX.Element | string)[]): string {
+  if (typeof node === "string") return node
+  if (typeof node === "number") return String(node)
+  if (Array.isArray(node)) return node.map(flatText).join("")
+  return ""
+}
+
+export function Btn(props: {
   variant?: "primary" | "secondary"
   onClick?: () => void
   children: JSX.Element | string
   style?: import("nsh").ViewStyle
   disabled?: boolean
 }) {
-  return (
-    <View
-      onPress={onClick}
-      role="button"
-      style={{
-        height: 40,
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 6,
-        borderRadius: 999,
-        paddingHorizontal: 18,
-        opacity: disabled ? 0.4 : 1,
-        backgroundColor: variant === "primary" ? "#141414" : "#fff",
-        boxShadow:
-          variant === "secondary" ? "inset 0 0 0 1px rgba(0,0,0,.09)" : undefined,
-        ...style,
-      }}
-    >
-      <Text
-        style={{
-          color: variant === "primary" ? "#fff" : "#141414",
-          fontSize: 15,
-          fontWeight: "500",
-        }}
-      >
-        {children}
-      </Text>
-    </View>
+  const button = (
+    <StyledButton
+      label={flatText(props.children)}
+      variant={props.variant === "secondary" ? 2 : 0}
+      size="lg"
+      onPress={props.onClick}
+      disabled={props.disabled}
+    />
   )
+  if (props.style) {
+    return <View style={props.style}>{button}</View>
+  }
+  return button
 }
 
 export function Resolved({

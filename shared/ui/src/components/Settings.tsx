@@ -4,17 +4,23 @@
 // - 二选一由 App 按 `useIsDesktop()` 渲染（组件本身不感知断点）。
 // - 分组分隔线用 `Row` 的 `divider` 属性（无 CSS `divide-y`，C-16）。
 // - Escape 关闭走 `nsh` 的 keymap；入场动画用内置近似（C-1）。
-// - 开关在 macOS 上是 `NSSwitch`（C-32）。
+// - 控件自 2026-10-26 起全部用组件画廊的 Kit 套件（人工指示：UI 全部换画廊
+//   组件，不再用自绘版）——开关是 Kit Switch（覆盖 C-32 的 NSSwitch 定案）、
+//   分段是 Kit ToggleButton、进度条是 Kit Track、按钮是 Kit StyledButton。
 // - 安全区用固定 padding，真实安全区归宿主壳。
 
 import { Scroll, Text, View, signal, type JSX } from "nsh"
 import { keymap } from "nsh"
+import { StyledButton } from "../../../../apps/components/src/kit"
+import { Avatar as KitAvatar, Badge, Card as KitCard } from "../../../../apps/components/src/kit-display"
+import { Track } from "../../../../apps/components/src/kit-feedback"
+import { Switch } from "../../../../apps/components/src/kit-forms"
+import { ToggleButton } from "../../../../apps/components/src/kit-buttons"
 import type { AppId, Bot, Prefs } from "../data"
 import { APPS, MAX_PINS, USER } from "../data"
 import { cn } from "../lib"
-import { BarSwitch } from "../nativeui"
 import Avatar, { AppTile } from "./Avatar"
-import { Icon, Spinner, type IconName } from "./Icon"
+import { Icon, type IconName } from "./Icon"
 
 export type SectionId = "account" | "general" | "notifications" | "approvals" | "apps" | "bots"
 
@@ -61,9 +67,9 @@ function Group({
           {title}
         </Text>
       )}
-      <View style={{ overflow: "hidden", borderRadius: 18, backgroundColor: "#F4F4F1" }}>
+      <KitCard padding={0} style={{ alignSelf: "stretch", overflow: "hidden" }}>
         {children}
-      </View>
+      </KitCard>
       {footer && (
         <Text style={{ marginTop: 8, paddingHorizontal: 4, fontSize: 12.5, lineHeight: 18, color: "rgba(0,0,0,0.45)" }}>
           {footer}
@@ -131,27 +137,17 @@ function Segmented<T extends string>({
   onChange: (v: T) => void
 }) {
   return (
-    <View style={{ flexDirection: "row", borderRadius: 11, backgroundColor: "rgba(0,0,0,0.06)", padding: 3 }}>
-      {options.map(([v, l]) => (
-        <View
-          onPress={() => onChange(v)}
-          role="button"
-          accessibilityState={{ selected: v === value }}
-          style={{
-            height: 32,
-            flex: 1,
-            alignItems: "center",
-            justifyContent: "center",
-            borderRadius: 9,
-            paddingHorizontal: 8,
-            backgroundColor: v === value ? "#fff" : "transparent",
-            boxShadow: v === value ? "0 1px 3px rgba(0,0,0,.12)" : undefined,
-          }}
-        >
-          <Text style={{ fontSize: 13.5, fontWeight: "500", color: v === value ? "#000" : "rgba(0,0,0,0.55)" }}>
-            {l}
-          </Text>
-        </View>
+    <View style={{ flexDirection: "row", alignSelf: "flex-start" }}>
+      {options.map(([v, l], i) => (
+        <ToggleButton
+          label={l}
+          size="sm"
+          inGroup
+          first={i === 0}
+          last={i === options.length - 1}
+          selected={() => v === value}
+          onToggle={() => onChange(v)}
+        />
       ))}
     </View>
   )
@@ -177,21 +173,9 @@ function Tile({ tint, children }: { tint: string; children: JSX.Element }) {
 
 function Initials({ size }: { size: number }) {
   return (
-    <View
-      style={{
-        width: size,
-        height: size,
-        flexShrink: 0,
-        alignItems: "center",
-        justifyContent: "center",
-        borderRadius: 999,
-        backgroundImage: "linear-gradient(135deg, #d9d6cf, #b9b4aa)",
-      }}
-    >
-      <Text style={{ fontSize: size * 0.36, fontWeight: "600", color: "#fff" }}>
-        {USER.initials}
-      </Text>
-    </View>
+    <KitAvatar sizePx={size} fontPx={Math.round(size * 0.36)}>
+      {USER.initials}
+    </KitAvatar>
   )
 }
 
@@ -209,6 +193,14 @@ function AppRow({
   divider?: boolean
 }) {
   const busy = signal(false)
+  const flip = () => {
+    if (on) return setConnection(app, false)
+    busy.set(true)
+    setTimeout(() => {
+      setConnection(app, true)
+      busy.set(false)
+    }, 900)
+  }
   return (
     <Row
       divider={divider}
@@ -216,56 +208,33 @@ function AppRow({
       title={APPS[app].name}
       sub={on ? "已连接" : "未连接"}
       right={
-        <View
-          disabled={busy()}
-          onPress={() => {
-            if (on) return setConnection(app, false)
-            busy.set(true)
-            setTimeout(() => {
-              setConnection(app, true)
-              busy.set(false)
-            }, 900)
-          }}
-          role="button"
-          style={{
-            height: 32,
-            minWidth: 92,
-            flexShrink: 0,
-            alignItems: "center",
-            justifyContent: "center",
-            borderRadius: 999,
-            paddingHorizontal: 14,
-            opacity: busy() ? 0.6 : 1,
-            backgroundColor: on ? "#fff" : "#141414",
-            boxShadow: on ? "inset 0 0 0 1px rgba(0,0,0,.1)" : undefined,
-          }}
+        <If
+          when={busy()}
+          else={
+            <StyledButton
+              label={on ? "断开" : "连接"}
+              variant={on ? 2 : 0}
+              size="sm"
+              onPress={flip}
+            />
+          }
         >
-          {busy() ? (
-            <Spinner size={14} color={on ? "#141414" : "#fff"} />
-          ) : (
-            <Text style={{ fontSize: 13.5, fontWeight: "500", color: on ? "rgba(0,0,0,0.7)" : "#fff" }}>
-              {on ? "断开" : "连接"}
-            </Text>
-          )}
-        </View>
+          <StyledButton
+            label={on ? "断开" : "连接"}
+            icon="loader-circle"
+            iconOnly
+            variant={on ? 2 : 0}
+            size="sm"
+            disabled
+          />
+        </If>
       }
     />
   )
 }
 
 function Meter({ value }: { value: number }) {
-  return (
-    <View style={{ height: 6, overflow: "hidden", borderRadius: 999, backgroundColor: "rgba(0,0,0,0.07)" }}>
-      <View
-        style={{
-          height: "100%",
-          borderRadius: 999,
-          backgroundColor: "#141414",
-          width: `${Math.min(100, value * 100)}%`,
-        }}
-      />
-    </View>
-  )
+  return <Track value={value} height={6} />
 }
 
 export function SectionBody({ id, p }: { id: SectionId; p: SettingsProps }) {
@@ -297,11 +266,7 @@ export function SectionBody({ id, p }: { id: SectionId; p: SettingsProps }) {
               divider={false}
               title="Pro"
               sub="$40 / 月 · 按年计费"
-              right={
-                <View style={{ borderRadius: 999, backgroundColor: "#141414", paddingHorizontal: 10, paddingVertical: 4 }}>
-                  <Text style={{ fontSize: 12, fontWeight: "500", color: "#fff" }}>当前</Text>
-                </View>
-              }
+              right={<Badge>当前</Badge>}
             />
             <Row title="Bot" right={
               <Text style={{ fontSize: 14, color: "rgba(0,0,0,0.5)", fontVariant: ["tabular-nums"] }}>
@@ -329,22 +294,20 @@ export function SectionBody({ id, p }: { id: SectionId; p: SettingsProps }) {
                   : "⌘ + 回车发送，回车换行"
               }
               right={
-                <BarSwitch
-                  label="回车发送"
-                  checked={prefs.enterToSend}
+                <Switch
+                  checked={() => prefs.enterToSend}
                   onChange={(v) => setPref("enterToSend", v)}
-                />
+                  />
               }
             />
             <Row
               title="提示音"
               sub="bot 回复时轻响一声"
               right={
-                <BarSwitch
-                  label="提示音"
-                  checked={prefs.sounds}
+                <Switch
+                  checked={() => prefs.sounds}
                   onChange={(v) => setPref("sounds", v)}
-                />
+                  />
               }
             />
           </Group>
@@ -379,22 +342,20 @@ export function SectionBody({ id, p }: { id: SectionId; p: SettingsProps }) {
               title="有 bot 需要我"
               sub="登录、审批和提问"
               right={
-                <BarSwitch
-                  label="有 bot 需要我"
-                  checked={prefs.notifyNeeds}
+                <Switch
+                  checked={() => prefs.notifyNeeds}
                   onChange={(v) => setPref("notifyNeeds", v)}
-                />
+                  />
               }
             />
             <Row
               title="任务完成"
               sub="附上简要结果说明"
               right={
-                <BarSwitch
-                  label="任务完成"
-                  checked={prefs.notifyDone}
+                <Switch
+                  checked={() => prefs.notifyDone}
                   onChange={(v) => setPref("notifyDone", v)}
-                />
+                  />
               }
             />
           </Group>
@@ -421,11 +382,10 @@ export function SectionBody({ id, p }: { id: SectionId; p: SettingsProps }) {
               title="免打扰时段"
               sub="22:00 – 7:00。bot 照常干活，只是不打扰你。"
               right={
-                <BarSwitch
-                  label="免打扰时段"
-                  checked={prefs.quietHours}
+                <Switch
+                  checked={() => prefs.quietHours}
                   onChange={(v) => setPref("quietHours", v)}
-                />
+                  />
               }
             />
           </Group>
@@ -492,11 +452,10 @@ export function SectionBody({ id, p }: { id: SectionId; p: SettingsProps }) {
               title="使用已保存的密码"
               sub="允许 bot 自行登录已连接的应用"
               right={
-                <BarSwitch
-                  label="使用已保存的密码"
-                  checked={prefs.autoSignIn}
+                <Switch
+                  checked={() => prefs.autoSignIn}
                   onChange={(v) => setPref("autoSignIn", v)}
-                />
+                  />
               }
             />
           </Group>
@@ -546,28 +505,14 @@ export function SectionBody({ id, p }: { id: SectionId; p: SettingsProps }) {
                     : `最近活跃 ${b.time}`
                 }
                 right={
-                  <View
+                  <StyledButton
+                    label={b.pinned ? "已置顶" : "置顶"}
+                    icon="pin"
+                    variant={b.pinned ? 0 : 2}
+                    size="sm"
                     disabled={disabled}
                     onPress={() => p.onTogglePin(b.id)}
-                    role="button"
-                    style={{
-                      height: 32,
-                      flexShrink: 0,
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 6,
-                      borderRadius: 999,
-                      paddingHorizontal: 12,
-                      opacity: disabled ? 0.35 : 1,
-                      backgroundColor: b.pinned ? "#141414" : "#fff",
-                      boxShadow: b.pinned ? undefined : "inset 0 0 0 1px rgba(0,0,0,.1)",
-                    }}
-                  >
-                    <Icon name="pin" size={14} color={b.pinned ? "#fff" : "rgba(0,0,0,0.65)"} />
-                    <Text style={{ fontSize: 13.5, fontWeight: "500", color: b.pinned ? "#fff" : "rgba(0,0,0,0.65)" }}>
-                      {b.pinned ? "已置顶" : "置顶"}
-                    </Text>
-                  </View>
+                  />
                 }
               />
             )

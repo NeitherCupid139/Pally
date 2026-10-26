@@ -7,15 +7,19 @@
 // - 输入框无 `focus:` 描边与 `hover:` 态（NSH 无伪类，C-2）。
 // - Escape 关闭走 `nsh` 的 keymap（移动端无键盘自然不触发）。
 // - 底部安全区用固定 padding，真实安全区归宿主壳。
+// - 控件自 2026-10-26 起用组件画廊的 Kit 套件（人工指示）：输入框 Kit Input、
+//   标签 Kit FieldLabel、模板建议与提交钮 Kit StyledButton、关闭钮 Kit
+//   CloseButton。bot 外形选择器是专属身份绘制（颜色/形状/表情），保留自绘。
 
-import { Input } from "nsh/base"
-import { Scroll, Text, View, signal  } from "nsh"
+import { Scroll, Text, View, signal } from "nsh"
 import { keymap } from "nsh"
+import { CloseButton } from "../../../../apps/components/src/kit-buttons"
+import { StyledButton } from "../../../../apps/components/src/kit"
+import { FieldLabel, Input as KitInput } from "../../../../apps/components/src/kit-forms"
 import type { Face, Look, Shape } from "../data"
 import { COLORS, TEMPLATES } from "../data"
 import { useIsDesktop } from "../lib"
 import Avatar from "./Avatar"
-import { Icon } from "./Icon"
 
 export default function NewBotDialog({
   onClose,
@@ -129,20 +133,8 @@ export default function NewBotDialog({
               交代一件事，它就有自己的一台电脑。
             </Text>
           </View>
-          <View
-            onPress={onClose}
-            role="button"
-            accessibilityLabel="关闭"
-            style={{
-              width: 36,
-              height: 36,
-              alignItems: "center",
-              justifyContent: "center",
-              borderRadius: 999,
-              marginRight: -6,
-            }}
-          >
-            <Icon name="x" size={19} color="rgba(0,0,0,0.5)" />
+          <View style={{ marginRight: -6 }}>
+            <CloseButton label="关闭" onPress={onClose} />
           </View>
         </View>
 
@@ -221,93 +213,48 @@ export default function NewBotDialog({
           </View>
         </View>
 
-        <View style={{ marginTop: 20 }}>
-          <Text style={{ fontSize: 13.5, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>
-            名字
-          </Text>
-          <Input
-            autoFocus
-            value={name()}
-            onChange={name.set}
+        <View style={{ marginTop: 20, gap: 6 }}>
+          <FieldLabel>名字</FieldLabel>
+          <KitInput
+            value={() => name()}
+            onChange={(next) => name.set(next)}
             placeholder="例如：调研助理"
-            style={{
-              marginTop: 6,
-              height: 48,
-              borderRadius: 14,
-              backgroundColor: "rgba(0,0,0,0.045)",
-              paddingHorizontal: 16,
-              fontSize: 16,
-              placeholderColor: "rgba(0,0,0,0.35)",
-            }}
           />
         </View>
-        <View style={{ marginTop: 16 }}>
-          <Text style={{ fontSize: 13.5, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>
-            它要做什么？
-          </Text>
-          <Input
+        <View style={{ marginTop: 16, gap: 6 }}>
+          <FieldLabel>它要做什么？</FieldLabel>
+          <KitInput
             multiline
-            value={desc()}
-            onChange={desc.set}
+            value={() => desc()}
+            onChange={(next) => desc.set(next)}
             placeholder="用一两句话描述这份工作"
-            style={{
-              marginTop: 6,
-              height: 92,
-              paddingTop: 12,
-              paddingBottom: 12,
-              paddingHorizontal: 16,
-              borderRadius: 14,
-              backgroundColor: "rgba(0,0,0,0.045)",
-              fontSize: 16,
-              lineHeight: 23,
-              placeholderColor: "rgba(0,0,0,0.35)",
-            }}
           />
         </View>
 
         {/* 模板建议 */}
         <View style={{ marginTop: 12, flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
           {TEMPLATES.map((t) => (
-            <View
+            <StyledButton
+              label={t.name}
+              variant={3}
+              size="sm"
               onPress={() => {
                 name.set(t.name)
                 desc.set(t.desc)
               }}
-              role="button"
-              style={{
-                height: 32,
-                flexDirection: "row",
-                alignItems: "center",
-                borderRadius: 999,
-                backgroundColor: "#fff",
-                paddingHorizontal: 12,
-                boxShadow: "inset 0 0 0 1px rgba(0,0,0,.09)",
-              }}
-            >
-              <Text style={{ fontSize: 13, fontWeight: "500", color: "rgba(0,0,0,0.65)" }}>
-                {t.name}
-              </Text>
-            </View>
+            />
           ))}
         </View>
 
-        <View
-          onPress={submit}
-          disabled={!ok()}
-          role="button"
-          style={{
-            marginTop: 24,
-            height: 48,
-            alignItems: "center",
-            justifyContent: "center",
-            borderRadius: 999,
-            backgroundColor: "#141414",
-            opacity: ok() ? 1 : 0.3,
-          }}
-        >
-          <Text style={{ fontSize: 16, fontWeight: "500", color: "#fff" }}>
-            创建 bot
-          </Text>
+        <View style={{ marginTop: 24 }}>
+          <StyledButton
+            label="创建 bot"
+            variant={0}
+            size="lg"
+            stretch
+            disabled={!ok()}
+            onPress={submit}
+          />
         </View>
       </Scroll>
     </View>

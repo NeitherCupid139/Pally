@@ -3,11 +3,12 @@
 // 平台差异（编号见 COMPAT.md）：
 // - 更多菜单用 `onLongPress`（NSH 无右键 API），菜单**锚定在该行内部**（C-10）。
 // - More 按钮在桌面端常显（无 `group-hover`，C-11）。
-// - 搜索框是 `<Input>`，桌面端显示、移动端隐藏。
+// - 搜索框自 2026-10-26 起是组件画廊的 Kit SearchField（人工指示：UI 全部换
+//   画廊组件），桌面端显示、移动端隐藏。
 // - 顶行是窗口拖拽区，不画自制红黄绿灯（C-23 / C-24）。
 
-import { Input } from "nsh/base"
-import { Scroll, Text, View, signal  } from "nsh"
+import { Scroll, Text, View, signal } from "nsh"
+import { SearchField } from "../../../../apps/components/src/kit-forms"
 import type { Bot, Message } from "../data"
 import { MAX_PINS, USER } from "../data"
 import { cn, useIsDesktop } from "../lib"
@@ -352,30 +353,7 @@ export default function Sidebar(props: {
 
       {/* 搜索 */}
       <View style={{ flexShrink: 0, paddingHorizontal: 16, paddingTop: desktop ? 0 : 12, paddingBottom: 8 }}>
-        <View
-          style={{
-            height: 44,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 10,
-            borderRadius: 14,
-            backgroundColor: "rgba(0,0,0,0.045)",
-            paddingHorizontal: 14,
-          }}
-        >
-          <Icon name="search" size={18} color="rgba(0,0,0,0.4)" />
-          <Input
-            value={q()}
-            onChange={q.set}
-            placeholder="搜索"
-            style={{ flex: 1, minWidth: 0, fontSize: 15.5, placeholderColor: "rgba(0,0,0,0.4)" }}
-          />
-          {!!q() && (
-            <View onPress={() => q.set("")} role="button" accessibilityLabel="清除搜索">
-              <Icon name="x" size={16} color="rgba(0,0,0,0.4)" />
-            </View>
-          )}
-        </View>
+        <SearchField value={() => q()} onChange={(next) => q.set(next)} placeholder="搜索" />
       </View>
 
       <Scroll

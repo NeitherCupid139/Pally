@@ -461,5 +461,7 @@ export {
 	SkeletonDemo,
 	SkeletonGroupDemo,
 	SpinnerDemo,
+	// 复用提炼（2026-10-26）：Meter / ProgressBar 的公共条，主 app 的用量行直接用。
+	Track,
 };
 export type { AlertStatus };

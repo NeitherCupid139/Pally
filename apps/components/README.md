@@ -115,7 +115,7 @@ import { Avatar, Card } from "../../../apps/components/src/kit-display";
 - `kit-forms.tsx`：Input、SearchField、NumberField、InputGroup、InputOTP、Checkbox、Radio、Select、Switch、FieldLabel、FieldDescription、FieldErrorText（+ `SelectItem` / `SelectSection`）；
 - `kit-display.tsx`：Avatar(-Group)、Badge、Card 五件套、Chip、Kbd、Table 七件套（+ 色档与表格类型）；
 - `kit-navigation.tsx`：Breadcrumbs、Link、Pagination、Tabs、Disclosure；
-- `kit-feedback.tsx`：Alert、ProgressCircle、Skeleton（+ `AlertStatus`）；
+- `kit-feedback.tsx`：Alert、ProgressCircle、Skeleton、Track（Meter/ProgressBar 公共条，2026-10-26 复用提炼）（+ `AlertStatus`）；
 - `kit-overlays.tsx`：AlertDialog、BottomSheet、ToastRegion + `mkToastQueue`（+ 状态与 placement 类型）；
 - `kit-datetime.tsx`：Calendar（+ `YMD`）；
 - `kit-controls.tsx`：Slider、Autocomplete、ScrollShadow（+ `AutocompleteItem` / `AutocompleteSection`）。
