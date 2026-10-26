@@ -158,14 +158,14 @@ function ButtonGroupDemo() {
 	const picked = signal("");
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
+			<DemoBlock title="基本用法">
 				{/* 下拉浮层由 KitPopover（层 1 Overlay）承载：根 surface 顶层不跨块
 				    压盖，点外部 / ESC / 再按触发钮都收起（2026-10-25；包壳 View 的
 				    ref 兼作锚点）。 */}
 				<View ref={(node) => anchorNode.set(node)} style={{ alignSelf: "flex-start" }}>
 					<ButtonGroup
 						items={[
-							{ label: "Merge pull request" },
+							{ label: "合并 Pull Request" },
 							{
 								icon: "chevron-down",
 								iconOnly: true,
@@ -188,16 +188,16 @@ function ButtonGroupDemo() {
 				>
 					{[
 						{
-							title: "Create a merge commit",
-							desc: "All commits from this branch will be added to the base branch",
+							title: "创建合并提交",
+							desc: "此分支的所有提交都会被添加到基础分支",
 						},
 						{
-							title: "Squash and merge",
-							desc: "The 14 commits from this branch will be combined into one commit in the base branch",
+							title: "压缩合并",
+							desc: "此分支的 14 个提交会被压缩为基础分支上的一个提交",
 						},
 						{
-							title: "Rebase and merge",
-							desc: "The 14 commits from this branch will be rebased and added to the base branch",
+							title: "变基合并",
+							desc: "此分支的 14 个提交会被变基并添加到基础分支",
 						},
 					].map((item) => (
 						<Button
@@ -238,7 +238,7 @@ function ButtonGroupDemo() {
 							variant={2}
 							items={[
 								{ icon: "qr-code", iconOnly: true },
-								{ label: "Scan to pay" },
+								{ label: "扫码支付" },
 							]}
 						/>
 						<ButtonGroup
@@ -251,43 +251,43 @@ function ButtonGroupDemo() {
 					</View>
 				<If when={!!picked()}>
 					<Text style={{ fontSize: text.sm.size, color: T.muted }}>
-						{`Picked: ${picked()}`}
+						{`已选：${picked()}`}
 					</Text>
 				</If>
 			</DemoBlock>
-			<DemoBlock title="Variants">
+			<DemoBlock title="形态">
 				<View style={{ gap: space.x4 }}>
 					{BUTTON_VARIANTS.map((variant, index) => (
 						<View style={{ gap: space.x2 }}>
 							<Text style={{ fontSize: text.sm.size, color: T.muted }}>{variant.name}</Text>
 							<ButtonGroup
 								variant={index}
-								items={[{ label: "First" }, { label: "Second" }, { label: "Third" }]}
+								items={[{ label: "第一项" }, { label: "第二项" }, { label: "第三项" }]}
 							/>
 						</View>
 					))}
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Sizes">
+			<DemoBlock title="尺寸">
 				<View style={{ gap: space.x4 }}>
 					{(["sm", "md", "lg"] as const).map((size, index) => (
 						<View style={{ gap: space.x2 }}>
 							<Text style={{ fontSize: text.sm.size, color: T.muted }}>
-								{["Small", "Medium (default)", "Large"][index]}
+								{["小", "中（默认）", "大"][index]}
 							</Text>
 							<ButtonGroup
 								variant={1}
 								size={size}
-								items={[{ label: "First" }, { label: "Second" }, { label: "Third" }]}
+								items={[{ label: "第一项" }, { label: "第二项" }, { label: "第三项" }]}
 							/>
 						</View>
 					))}
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Orientation">
+			<DemoBlock title="方向">
 				<View style={{ flexDirection: "row", alignItems: "flex-start", gap: space.x8 }}>
 					<View style={{ gap: space.x2 }}>
-						<Text style={{ fontSize: text.sm.size, color: T.muted }}>Horizontal</Text>
+						<Text style={{ fontSize: text.sm.size, color: T.muted }}>横向</Text>
 						<ButtonGroup
 							variant={2}
 							items={[
@@ -298,8 +298,8 @@ function ButtonGroupDemo() {
 							]}
 						/>
 					</View>
-					<View style={{ gap: space.x2 }}>
-						<Text style={{ fontSize: text.sm.size, color: T.muted }}>Vertical</Text>
+						<View style={{ gap: space.x2 }}>
+							<Text style={{ fontSize: text.sm.size, color: T.muted }}>纵向</Text>
 						<ButtonGroup
 							vertical
 							variant={2}
@@ -313,11 +313,11 @@ function ButtonGroupDemo() {
 					</View>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Full Width">
+			<DemoBlock title="全宽">
 				<View style={{ width: 400, gap: space.x3 }}>
 					<ButtonGroup
 						stretch
-						items={[{ label: "First" }, { label: "Second" }, { label: "Third" }]}
+						items={[{ label: "第一项" }, { label: "第二项" }, { label: "第三项" }]}
 					/>
 					<ButtonGroup
 						stretch
@@ -329,33 +329,33 @@ function ButtonGroupDemo() {
 					/>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Without Separator">
+			<DemoBlock title="无分隔线">
 				<ButtonGroup
 					separators={false}
-					items={[{ label: "First" }, { label: "Second" }, { label: "Third" }]}
+					items={[{ label: "第一项" }, { label: "第二项" }, { label: "第三项" }]}
 				/>
 			</DemoBlock>
-			<DemoBlock title="Disabled">
+			<DemoBlock title="禁用">
 				<View style={{ gap: space.x5 }}>
 					<View style={{ gap: space.x2 }}>
-						<Text style={{ fontSize: text.sm.size, color: T.muted }}>All buttons disabled</Text>
+						<Text style={{ fontSize: text.sm.size, color: T.muted }}>全部按钮已禁用</Text>
 						<ButtonGroup
 							items={[
-								{ label: "First", disabled: true },
-								{ label: "Second", disabled: true },
-								{ label: "Third", disabled: true },
+								{ label: "第一项", disabled: true },
+								{ label: "第二项", disabled: true },
+								{ label: "第三项", disabled: true },
 							]}
 						/>
 					</View>
 					<View style={{ gap: space.x2 }}>
 						<Text style={{ fontSize: text.sm.size, color: T.muted }}>
-							Group disabled, but one button overrides
+							组已禁用，但其中一个按钮自行启用
 						</Text>
 						<ButtonGroup
 							items={[
-								{ label: "First", disabled: true },
-								{ label: "Second", disabled: true },
-								{ label: "Third (enabled)" },
+								{ label: "第一项", disabled: true },
+								{ label: "第二项", disabled: true },
+								{ label: "第三项（可用）" },
 							]}
 						/>
 					</View>
@@ -405,29 +405,29 @@ function CloseButtonDemo() {
 	const count = signal(0);
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Default">
+			<DemoBlock title="默认">
 				<CloseButton onPress={() => count.update((n) => n + 1)} />
 			</DemoBlock>
-			<DemoBlock title="Interactive">
+			<DemoBlock title="交互">
 				<View style={{ gap: space.x4, alignItems: "center" }}>
 					<CloseButton
 						label={`Close (clicked ${count()} times)`}
 						onPress={() => count.update((n) => n + 1)}
 					/>
 					<Text style={{ fontSize: text.sm.size, color: T.muted }}>
-						{`Clicked: ${count()} times`}
+						{`已点击：${count()} 次`}
 					</Text>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="With Custom Icon">
+			<DemoBlock title="自定义图标">
 				<View style={{ flexDirection: "row", gap: space.x4 }}>
 					<View style={{ gap: space.x2, alignItems: "center" }}>
 						<CloseButton icon="circle-x" label="Custom Icon" />
-						<Text style={{ fontSize: text.xs.size, color: T.muted }}>Custom Icon</Text>
+						<Text style={{ fontSize: text.xs.size, color: T.muted }}>自定义图标</Text>
 					</View>
 					<View style={{ gap: space.x2, alignItems: "center" }}>
 						<CloseButton icon="x" label="Alternative Icon" />
-						<Text style={{ fontSize: text.xs.size, color: T.muted }}>Alternative Icon</Text>
+						<Text style={{ fontSize: text.xs.size, color: T.muted }}>替代图标</Text>
 					</View>
 				</View>
 			</DemoBlock>
@@ -521,19 +521,19 @@ function ToggleButton(props: {
 function ToggleButtonDemo() {
 	const liked = signal(false);
 	const sizes: Array<"sm" | "md" | "lg"> = ["sm", "md", "lg"];
-	const sizeLabels = ["Small", "Medium", "Large"];
+	const sizeLabels = ["小", "中", "大"];
 	const likedBySize = [signal(false), signal(false), signal(false)];
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
+			<DemoBlock title="基本用法">
 				<ToggleButton
 					icon="heart"
-					label="Like"
+					label="喜欢"
 					selected={() => liked()}
 					onToggle={() => liked.update((v) => !v)}
 				/>
 			</DemoBlock>
-			<DemoBlock title="Sizes">
+			<DemoBlock title="尺寸">
 				<View style={{ gap: space.x5 }}>
 					<View style={{ flexDirection: "row", alignItems: "center", gap: space.x3 }}>
 						{sizes.map((size, index) => (
@@ -551,7 +551,7 @@ function ToggleButtonDemo() {
 							<ToggleButton
 								icon="heart"
 								iconOnly
-								label="Like"
+								label="喜欢"
 								size={size}
 								selected={() => likedBySize[index]()}
 								onToggle={() => likedBySize[index].update((v) => !v)}
@@ -560,22 +560,22 @@ function ToggleButtonDemo() {
 					</View>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Variants">
+			<DemoBlock title="形态">
 				<View style={{ flexDirection: "row", alignItems: "center", gap: space.x3 }}>
-					<ToggleButton icon="heart" label="Default" />
-					<ToggleButton icon="heart" label="Ghost" ghost />
+					<ToggleButton icon="heart" label="默认" />
+					<ToggleButton icon="heart" label="幽灵" ghost />
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Icon Only">
+			<DemoBlock title="仅图标">
 				<View style={{ flexDirection: "row", alignItems: "center", gap: space.x3 }}>
-					<ToggleButton icon="heart" iconOnly label="Like" />
-					<ToggleButton icon="bookmark" iconOnly label="Bookmark" ghost />
+					<ToggleButton icon="heart" iconOnly label="喜欢" />
+					<ToggleButton icon="bookmark" iconOnly label="收藏" ghost />
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Disabled">
+			<DemoBlock title="禁用">
 				<View style={{ flexDirection: "row", alignItems: "center", gap: space.x3 }}>
-					<ToggleButton icon="heart" label="Like" disabled />
-					<ToggleButton icon="heart" label="Like" disabled selected={() => true} />
+					<ToggleButton icon="heart" label="喜欢" disabled />
+					<ToggleButton icon="heart" label="喜欢" disabled selected={() => true} />
 				</View>
 			</DemoBlock>
 		</View>
@@ -657,7 +657,7 @@ function ToggleButtonGroup(props: {
 function ToggleButtonGroupDemo() {
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
+			<DemoBlock title="基本用法">
 				<ToggleButtonGroup
 					items={[
 						{ id: "bold", icon: "bold", iconOnly: true, label: "Bold" },
@@ -667,22 +667,22 @@ function ToggleButtonGroupDemo() {
 					]}
 				/>
 			</DemoBlock>
-			<DemoBlock title="Selection Mode">
+			<DemoBlock title="选择模式">
 				<View style={{ gap: space.x5 }}>
 					<View style={{ gap: space.x2 }}>
-						<Text style={{ fontSize: text.sm.size, color: T.muted }}>Single selection</Text>
+						<Text style={{ fontSize: text.sm.size, color: T.muted }}>单选</Text>
 						<ToggleButtonGroup
 							single
 							defaultSelected={["center"]}
 							items={[
-								{ id: "left", icon: "align-left", label: "Left" },
-								{ id: "center", icon: "align-center", label: "Center" },
-								{ id: "right", icon: "align-right", label: "Right" },
+								{ id: "left", icon: "align-left", label: "左对齐" },
+								{ id: "center", icon: "align-center", label: "居中" },
+								{ id: "right", icon: "align-right", label: "右对齐" },
 							]}
 						/>
 					</View>
 					<View style={{ gap: space.x2 }}>
-						<Text style={{ fontSize: text.sm.size, color: T.muted }}>Multiple selection</Text>
+						<Text style={{ fontSize: text.sm.size, color: T.muted }}>多选</Text>
 						<ToggleButtonGroup
 							defaultSelected={["bold", "underline"]}
 							items={[
@@ -695,10 +695,10 @@ function ToggleButtonGroupDemo() {
 					</View>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Attached and Detached">
+			<DemoBlock title="连体与分离">
 				<View style={{ gap: space.x5 }}>
 					<View style={{ gap: space.x2 }}>
-						<Text style={{ fontSize: text.sm.size, color: T.muted }}>Attached (default)</Text>
+						<Text style={{ fontSize: text.sm.size, color: T.muted }}>连体（默认）</Text>
 						<ToggleButtonGroup
 							items={[
 								{ id: "bold", icon: "bold", iconOnly: true, label: "Bold" },
@@ -709,7 +709,7 @@ function ToggleButtonGroupDemo() {
 						/>
 					</View>
 					<View style={{ gap: space.x2 }}>
-						<Text style={{ fontSize: text.sm.size, color: T.muted }}>Detached</Text>
+						<Text style={{ fontSize: text.sm.size, color: T.muted }}>分离</Text>
 						<ToggleButtonGroup
 							detached
 							items={[
@@ -722,10 +722,10 @@ function ToggleButtonGroupDemo() {
 					</View>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Orientation">
+			<DemoBlock title="方向">
 				<View style={{ flexDirection: "row", alignItems: "flex-start", gap: space.x8 }}>
 					<View style={{ gap: space.x2 }}>
-						<Text style={{ fontSize: text.sm.size, color: T.muted }}>Horizontal</Text>
+						<Text style={{ fontSize: text.sm.size, color: T.muted }}>横向</Text>
 						<ToggleButtonGroup
 							items={[
 								{ id: "bold", icon: "bold", iconOnly: true, label: "Bold" },
@@ -734,8 +734,8 @@ function ToggleButtonGroupDemo() {
 							]}
 						/>
 					</View>
-					<View style={{ gap: space.x2 }}>
-						<Text style={{ fontSize: text.sm.size, color: T.muted }}>Vertical</Text>
+						<View style={{ gap: space.x2 }}>
+							<Text style={{ fontSize: text.sm.size, color: T.muted }}>纵向</Text>
 						<ToggleButtonGroup
 							vertical
 							items={[
@@ -747,7 +747,7 @@ function ToggleButtonGroupDemo() {
 					</View>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Full Width">
+			<DemoBlock title="全宽">
 				<View style={{ width: 448, gap: space.x3 }}>
 					<ToggleButtonGroup
 						stretch
@@ -762,9 +762,9 @@ function ToggleButtonGroupDemo() {
 						single
 						stretch
 						items={[
-							{ id: "left", icon: "align-left", label: "Left" },
-							{ id: "center", icon: "align-center", label: "Center" },
-							{ id: "right", icon: "align-right", label: "Right" },
+							{ id: "left", icon: "align-left", label: "左对齐" },
+							{ id: "center", icon: "align-center", label: "居中" },
+							{ id: "right", icon: "align-right", label: "右对齐" },
 						]}
 					/>
 				</View>
@@ -773,4 +773,5 @@ function ToggleButtonGroupDemo() {
 	);
 }
 
-export { ButtonGroup, ButtonGroupDemo, CloseButton, CloseButtonDemo, ToggleButtonDemo, ToggleButtonGroupDemo };
+export { ButtonGroup, ButtonGroupDemo, CloseButton, CloseButtonDemo, ToggleButton, ToggleButtonDemo, ToggleButtonGroup, ToggleButtonGroupDemo };
+export type { GroupSpec, ToggleSpec };

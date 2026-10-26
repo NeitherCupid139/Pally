@@ -62,8 +62,8 @@ function ModalDemo() {
 	const open = signal(false);
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
-				<StyledButton label="Open Modal" onPress={() => open.set(true)} />
+			<DemoBlock title="基础">
+				<StyledButton label="打开模态框" onPress={() => open.set(true)} />
 			</DemoBlock>
 			<If when={open()}>
 				<Overlay onCancel={() => open.set(false)}>
@@ -80,14 +80,14 @@ function ModalDemo() {
 					>
 						<OverlayCard width={360}>
 							<Text style={{ fontSize: text.lg.size, fontWeight: "500", color: T.foreground }}>
-								Create project
+								创建项目
 							</Text>
 							<Text style={{ fontSize: text.sm.size, color: T.muted }}>
-								Deploy your new project in one-click.
+								一键部署你的新项目。
 							</Text>
 							<View style={{ flexDirection: "row", gap: space.x2, justifyContent: "flex-end", marginTop: space.x2 }}>
-								<StyledButton label="Cancel" variant={1} onPress={() => open.set(false)} />
-								<StyledButton label="Deploy" onPress={() => open.set(false)} />
+								<StyledButton label="取消" variant={1} onPress={() => open.set(false)} />
+								<StyledButton label="部署" onPress={() => open.set(false)} />
 							</View>
 						</OverlayCard>
 					</View>
@@ -293,34 +293,34 @@ function AlertDialogDemo() {
 	const transparent = mk();
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Usage">
-				<StyledButton label="Delete Project" variant={5} onPress={() => basic.setOpen(true)} />
+			<DemoBlock title="基本用法">
+				<StyledButton label="删除项目" variant={5} onPress={() => basic.setOpen(true)} />
 			</DemoBlock>
-			<DemoBlock title="Statuses">
+			<DemoBlock title="状态">
 				<View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.x4 }}>
 					<SoftTrigger
-						label="Sign Out"
+						label="退出登录"
 						bg={T.accentSoft}
 						hover={T.accentSoftHover}
 						fg={T.accentSoftFg}
 						onPress={() => accent.setOpen(true)}
 					/>
 					<SoftTrigger
-						label="Complete Task"
+						label="完成任务"
 						bg={T.successSoft}
 						hover={T.successSoftHover}
 						fg={T.successSoftFg}
 						onPress={() => success.setOpen(true)}
 					/>
 					<SoftTrigger
-						label="Discard Changes"
+						label="放弃更改"
 						bg={T.warningSoft}
 						hover={T.warningSoftHover}
 						fg={T.warningSoftFg}
 						onPress={() => warning.setOpen(true)}
 					/>
 					<SoftTrigger
-						label="Delete Account"
+						label="注销账户"
 						bg={T.dangerSoft}
 						hover={T.dangerSoftHover}
 						fg={T.dangerSoftFg}
@@ -328,31 +328,31 @@ function AlertDialogDemo() {
 					/>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Placements">
+			<DemoBlock title="方向">
 				<View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.x4 }}>
-					<StyledButton label="Auto" variant={1} onPress={() => auto.setOpen(true)} />
-					<StyledButton label="Top" variant={1} onPress={() => top.setOpen(true)} />
-					<StyledButton label="Center" variant={1} onPress={() => center.setOpen(true)} />
-					<StyledButton label="Bottom" variant={1} onPress={() => bottom.setOpen(true)} />
+					<StyledButton label="自动" variant={1} onPress={() => auto.setOpen(true)} />
+					<StyledButton label="顶部" variant={1} onPress={() => top.setOpen(true)} />
+					<StyledButton label="居中" variant={1} onPress={() => center.setOpen(true)} />
+					<StyledButton label="底部" variant={1} onPress={() => bottom.setOpen(true)} />
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Sizes">
+			<DemoBlock title="尺寸">
 				<View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.x4 }}>
-					<StyledButton label="Xs" variant={1} onPress={() => sizeXs.setOpen(true)} />
-					<StyledButton label="Sm" variant={1} onPress={() => sizeSm.setOpen(true)} />
-					<StyledButton label="Md" variant={1} onPress={() => sizeMd.setOpen(true)} />
-					<StyledButton label="Lg" variant={1} onPress={() => sizeLg.setOpen(true)} />
-					<StyledButton label="Cover" variant={1} onPress={() => sizeCover.setOpen(true)} />
+					<StyledButton label="超小" variant={1} onPress={() => sizeXs.setOpen(true)} />
+					<StyledButton label="小" variant={1} onPress={() => sizeSm.setOpen(true)} />
+					<StyledButton label="中" variant={1} onPress={() => sizeMd.setOpen(true)} />
+					<StyledButton label="大" variant={1} onPress={() => sizeLg.setOpen(true)} />
+					<StyledButton label="满幅" variant={1} onPress={() => sizeCover.setOpen(true)} />
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Custom Icon">
-				<StyledButton label="Reset Password" variant={1} onPress={() => customIcon.setOpen(true)} />
+			<DemoBlock title="自定义图标">
+				<StyledButton label="重置密码" variant={1} onPress={() => customIcon.setOpen(true)} />
 			</DemoBlock>
-			<DemoBlock title="Backdrop Variants">
+			<DemoBlock title="背景幕形态">
 				<View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.x4 }}>
-					<StyledButton label="Opaque" variant={1} onPress={() => opaque.setOpen(true)} />
-					<StyledButton label="Blur" variant={1} onPress={() => blur.setOpen(true)} />
-					<StyledButton label="Transparent" variant={1} onPress={() => transparent.setOpen(true)} />
+					<StyledButton label="不透明" variant={1} onPress={() => opaque.setOpen(true)} />
+					<StyledButton label="模糊" variant={1} onPress={() => blur.setOpen(true)} />
+					<StyledButton label="透明" variant={1} onPress={() => transparent.setOpen(true)} />
 				</View>
 			</DemoBlock>
 
@@ -360,47 +360,47 @@ function AlertDialogDemo() {
 				open={basic.open}
 				onOpenChange={basic.setOpen}
 				status="danger"
-				heading="Delete project permanently?"
-				body="This will permanently delete My Awesome Project and all of its data. This action cannot be undone."
-				cancel="Cancel"
-				confirm="Delete Project"
+				heading="确定永久删除项目？"
+				body="此操作将永久删除「我的项目」及其全部数据，且无法撤销。"
+				cancel="取消"
+				confirm="删除项目"
 				confirmVariant={5}
 			/>
 			<AlertDialog
 				open={accent.open}
 				onOpenChange={accent.setOpen}
 				status="accent"
-				heading="Sign out of your account?"
-				body="You'll need to sign in again to access your account. Any unsaved changes will be lost."
-				cancel="Stay Signed In"
-				confirm="Sign Out"
+				heading="确定退出当前账户？"
+				body="退出后需要重新登录才能访问账户，未保存的更改将会丢失。"
+				cancel="保持登录"
+				confirm="退出登录"
 			/>
 			<AlertDialog
 				open={success.open}
 				onOpenChange={success.setOpen}
 				status="success"
-				heading="Complete this task?"
-				body="This will mark the task as complete and notify all team members. The task will be moved to your completed list."
-				cancel="Not Yet"
-				confirm="Mark Complete"
+				heading="确定完成此任务？"
+				body="任务将标记为已完成并通知所有团队成员，随后移入你的已完成列表。"
+				cancel="暂不"
+				confirm="标记完成"
 			/>
 			<AlertDialog
 				open={warning.open}
 				onOpenChange={warning.setOpen}
 				status="warning"
-				heading="Discard unsaved changes?"
-				body="You have unsaved changes that will be permanently lost. Are you sure you want to discard them?"
-				cancel="Keep Editing"
-				confirm="Discard"
+				heading="放弃未保存的更改？"
+				body="你有未保存的更改，一旦放弃将永久丢失，确定要放弃吗？"
+				cancel="继续编辑"
+				confirm="放弃"
 			/>
 			<AlertDialog
 				open={danger.open}
 				onOpenChange={danger.setOpen}
 				status="danger"
-				heading="Delete your account?"
-				body="This will permanently delete your account and remove all your data from our servers. This action is irreversible."
-				cancel="Cancel"
-				confirm="Delete Account"
+				heading="确定注销你的账户？"
+				body="此操作将永久注销你的账户，并从服务器删除你的全部数据，无法恢复。"
+				cancel="取消"
+				confirm="注销账户"
 				confirmVariant={5}
 			/>
 			<AlertDialog
@@ -408,40 +408,40 @@ function AlertDialogDemo() {
 				onOpenChange={auto.setOpen}
 				status="accent"
 				placement="auto"
-				heading="Auto Placement"
-				body="Automatically positions at the bottom on mobile and center on desktop for optimal user experience."
-				cancel="Cancel"
-				confirm="Confirm"
+				heading="自动方向"
+				body="移动端自动停靠底部、桌面端自动居中，以获得最佳体验。"
+				cancel="取消"
+				confirm="确认"
 			/>
 			<AlertDialog
 				open={top.open}
 				onOpenChange={top.setOpen}
 				status="accent"
 				placement="top"
-				heading="Top Position"
-				body="This dialog is positioned at the top of the viewport. Critical confirmations are typically centered for maximum attention."
-				cancel="Cancel"
-				confirm="Confirm"
+				heading="顶部位置"
+				body="对话框位于视口顶部。关键确认通常居中显示以获得最大关注。"
+				cancel="取消"
+				confirm="确认"
 			/>
 			<AlertDialog
 				open={center.open}
 				onOpenChange={center.setOpen}
 				status="accent"
 				placement="center"
-				heading="Center Position"
-				body="This dialog is positioned at the center of the viewport. Critical confirmations are typically centered for maximum attention."
-				cancel="Cancel"
-				confirm="Confirm"
+				heading="居中位置"
+				body="对话框位于视口中央。关键确认通常居中显示以获得最大关注。"
+				cancel="取消"
+				confirm="确认"
 			/>
 			<AlertDialog
 				open={bottom.open}
 				onOpenChange={bottom.setOpen}
 				status="accent"
 				placement="bottom"
-				heading="Bottom Position"
-				body="This dialog is positioned at the bottom of the viewport. Critical confirmations are typically centered for maximum attention."
-				cancel="Cancel"
-				confirm="Confirm"
+				heading="底部位置"
+				body="对话框位于视口底部。关键确认通常居中显示以获得最大关注。"
+				cancel="取消"
+				confirm="确认"
 			/>
 			{(
 				[
@@ -458,14 +458,14 @@ function AlertDialogDemo() {
 					size={size}
 					status="default"
 					icon="rocket"
-					heading={`Size: ${size.charAt(0).toUpperCase()}${size.slice(1)}`}
+					heading={`尺寸：${size.charAt(0).toUpperCase()}${size.slice(1)}`}
 					body={
 						size === "cover"
-							? "This alert dialog uses the cover size variant. It spans the full screen with margins: 16px on mobile and 40px on desktop. Maintains rounded corners and standard padding. Perfect for critical confirmations that need maximum width while preserving alert dialog aesthetics."
-							: `This alert dialog uses the ${size} size variant. On mobile devices, all sizes adapt to near full-width for optimal viewing. On desktop, each size provides a different maximum width to suit various content needs.`
+							? "此对话框使用 cover（满幅）尺寸档，占满全屏并保留边距：移动端 16px、桌面端 40px，圆角与标准内边距不变，适合需要最大宽度的关键确认场景。"
+							: `此对话框使用 ${size} 尺寸档。移动端各尺寸自适应为接近全宽以优化阅读；桌面端各档提供不同最大宽度，以适配不同内容需求。`
 					}
-					cancel="Cancel"
-					confirm="Confirm"
+					cancel="取消"
+					confirm="确认"
 				/>
 			))}
 			<AlertDialog
@@ -473,40 +473,40 @@ function AlertDialogDemo() {
 				onOpenChange={customIcon.setOpen}
 				status="warning"
 				icon="lock-open"
-				heading="Reset your password?"
-				body="We'll send a password reset link to your email address. You'll need to create a new password to regain access to your account."
-				cancel="Cancel"
-				confirm="Send Reset Link"
+				heading="重置你的密码？"
+				body="我们将向你的邮箱发送密码重置链接，你需要设置新密码才能重新访问账户。"
+				cancel="取消"
+				confirm="发送重置链接"
 			/>
 			<AlertDialog
 				open={opaque.open}
 				onOpenChange={opaque.setOpen}
 				status="accent"
 				backdrop="opaque"
-				heading="Backdrop: Opaque"
-				body="An opaque dark backdrop that completely obscures the background, providing maximum focus on the dialog."
-				cancel="Cancel"
-				confirm="Confirm"
+				heading="背景幕：不透明"
+				body="不透明的深色背景幕完全遮盖背景，让注意力最大程度集中在对话框上。"
+				cancel="取消"
+				confirm="确认"
 			/>
 			<AlertDialog
 				open={blur.open}
 				onOpenChange={blur.setOpen}
 				status="accent"
 				backdrop="blur"
-				heading="Backdrop: Blur"
-				body="A blurred backdrop that softly obscures the background while maintaining visual context.（模糊 NSH 表达不了，以实底近似）"
-				cancel="Cancel"
-				confirm="Confirm"
+				heading="背景幕：模糊"
+				body="模糊背景幕柔和地遮盖背景、同时保留视觉上下文。（模糊 NSH 表达不了，以实底近似）"
+				cancel="取消"
+				confirm="确认"
 			/>
 			<AlertDialog
 				open={transparent.open}
 				onOpenChange={transparent.setOpen}
 				status="accent"
 				backdrop="transparent"
-				heading="Backdrop: Transparent"
-				body="A transparent backdrop that keeps the background fully visible, useful for less critical confirmations."
-				cancel="Cancel"
-				confirm="Confirm"
+				heading="背景幕：透明"
+				body="透明背景幕完全保留背景可见，适合不太关键的确认场景。"
+				cancel="取消"
+				confirm="确认"
 			/>
 		</View>
 	);
@@ -520,8 +520,8 @@ function DialogDemo() {
 	const open = signal(false);
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
-				<StyledButton label="Open Dialog" onPress={() => open.set(true)} />
+			<DemoBlock title="基础">
+				<StyledButton label="打开对话框" onPress={() => open.set(true)} />
 			</DemoBlock>
 			<Dialog
 				open={open()}
@@ -534,12 +534,12 @@ function DialogDemo() {
 			>
 				<OverlayCard width={320}>
 					<Text style={{ fontSize: text.base.size, fontWeight: "500", color: T.foreground }}>
-						Dialog title
+						对话框标题
 					</Text>
 					<Text style={{ fontSize: text.sm.size, color: T.muted }}>
-						Dialog description goes here. You can add any content.
+						对话框描述放这里，可以放任意内容。
 					</Text>
-					<StyledButton label="Got it" stretch onPress={() => open.set(false)} />
+					<StyledButton label="知道了" stretch onPress={() => open.set(false)} />
 				</OverlayCard>
 			</Dialog>
 		</View>
@@ -563,10 +563,10 @@ function DrawerPreview(props: { side: "left" | "right" | "top" | "bottom"; label
 			}}
 		>
 			<Text style={{ fontSize: text.base.size, fontWeight: "500", color: T.foreground }}>
-				Drawer title
+				抽屉标题
 			</Text>
 			<Text style={{ fontSize: text.sm.size, color: T.muted }}>
-				Drawer content goes here ({props.side} side).
+				抽屉内容放这里（{props.side} 侧）。
 			</Text>
 		</View>
 	);
@@ -595,14 +595,14 @@ function DrawerPreview(props: { side: "left" | "right" | "top" | "bottom"; label
 function DrawerDemo() {
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic (right)">
-				<DrawerPreview side="right" label="placement: right" />
+			<DemoBlock title="基础（右侧）">
+				<DrawerPreview side="right" label="方向：右侧" />
 			</DemoBlock>
-			<DemoBlock title="Placements">
+			<DemoBlock title="方向">
 				<View style={{ gap: space.x4 }}>
-					<DrawerPreview side="left" label="placement: left" />
-					<DrawerPreview side="top" label="placement: top" />
-					<DrawerPreview side="bottom" label="placement: bottom" />
+					<DrawerPreview side="left" label="方向：左侧" />
+					<DrawerPreview side="top" label="方向：顶部" />
+					<DrawerPreview side="bottom" label="方向：底部" />
 				</View>
 			</DemoBlock>
 		</View>
@@ -741,23 +741,23 @@ function BottomSheetDemo() {
 	const windowHeight = windowSize().height;
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
+			<DemoBlock title="基础">
 				<StyledButton
-					label="Open Bottom Sheet"
+					label="打开底部面板"
 					variant={1}
 					onPress={() => basicOpen.set(true)}
 				/>
 			</DemoBlock>
-			<DemoBlock title="Scrollable with Snap Points">
-				<StyledButton label="Open Bottom Sheet" variant={1} onPress={() => snapOpen.set(true)} />
+			<DemoBlock title="可滚动停靠档">
+				<StyledButton label="打开底部面板" variant={1} onPress={() => snapOpen.set(true)} />
 			</DemoBlock>
 
 			<BottomSheet
 				open={basicOpen}
 				onOpenChange={(next) => basicOpen.set(next)}
 				snapPoints={[440]}
-				title="Keep yourself safe"
-				description="Update your software to the latest version for better security and performance."
+				title="保障你的安全"
+				description="将软件更新至最新版本，获得更好的安全性与性能。"
 			>
 				<View style={{ gap: 12 }}>
 					<View style={{ alignItems: "center", marginBottom: 8 }}>
@@ -774,19 +774,19 @@ function BottomSheetDemo() {
 							<Icon name="circle-check" size={40} color={T.success} />
 						</View>
 					</View>
-					<StyledButton label="Update Now" stretch onPress={() => basicOpen.set(false)} />
-					<StyledButton label="Later" variant={2} stretch onPress={() => basicOpen.set(false)} />
+					<StyledButton label="立即更新" stretch onPress={() => basicOpen.set(false)} />
+					<StyledButton label="稍后" variant={2} stretch onPress={() => basicOpen.set(false)} />
 				</View>
 			</BottomSheet>
 			<BottomSheet
 				open={snapOpen}
 				onOpenChange={(next) => snapOpen.set(next)}
 				snapPoints={[Math.round(windowHeight * 0.4), Math.round(windowHeight * 0.8)]}
-				title="All sections"
-				description="Drag the handle or the title area to resize. Drag fully down to dismiss."
+				title="所有板块"
+				description="拖动把手或标题区域调整高度，完全下拉即可关闭。"
 			>
 				<View style={{ gap: 4 }}>
-					{["Notifications", "Appearance", "Privacy", "Storage", "Sync", "Shortcuts", "Advanced", "About"].map(
+					{["通知", "外观", "隐私", "存储", "同步", "快捷键", "高级", "关于"].map(
 						(label) => (
 							<View
 								style={{
@@ -819,9 +819,9 @@ function PopoverDemo() {
 	const anchorNode = signal<YNode | null>(null);
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
+			<DemoBlock title="基础">
 				<View ref={(node) => anchorNode.set(node)} style={{ alignSelf: "flex-start" }}>
-					<StyledButton label="Open popover" onPress={() => open.update((v) => !v)} />
+					<StyledButton label="打开气泡卡" onPress={() => open.update((v) => !v)} />
 				</View>
 				<KitPopover
 					open={open}
@@ -836,10 +836,10 @@ function PopoverDemo() {
 					}}
 				>
 					<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>
-						Popover title
+						气泡标题
 					</Text>
 					<Text style={{ fontSize: text.sm.size, color: T.muted }}>
-						This is a popover. You can put any content here.
+						这是一个气泡卡，可以放任意内容。
 					</Text>
 				</KitPopover>
 			</DemoBlock>
@@ -857,68 +857,68 @@ function PopoverDemo() {
 function TooltipDemo() {
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
+			<DemoBlock title="基础">
 				<View style={{ flexDirection: "row", alignItems: "center", gap: space.x4 }}>
-					<KitTooltip content="This is a tooltip">
-						<StyledButton label="Hover me" variant={1} />
+					<KitTooltip content="这是一个提示">
+						<StyledButton label="悬停查看" variant={1} />
 					</KitTooltip>
-					<KitTooltip content="More information">
-						<StyledButton label="More information" icon="info" iconOnly variant={2} />
+					<KitTooltip content="更多信息">
+						<StyledButton label="更多信息" icon="info" iconOnly variant={2} />
 					</KitTooltip>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Placement">
+			<DemoBlock title="方向">
 				{/* 文档是 grid-cols-3 gap-4：上中 Top、中行 Left / 「Hover buttons」/
 				    Right、下中 Bottom，按钮 w-full tertiary、全部带箭头。格子用
 				    flex: 1 等分，空格子占位。 */}
 				<View style={{ gap: space.x4 }}>
 					<View style={{ flexDirection: "row", gap: space.x4 }}>
 						<View style={{ flex: 1 }} />
-						<KitTooltip content="Top placement" placement="top" arrow triggerStyle={{ flex: 1 }}>
-							<StyledButton label="Top" variant={2} stretch />
+						<KitTooltip content="顶部方向" placement="top" arrow triggerStyle={{ flex: 1 }}>
+							<StyledButton label="上" variant={2} stretch />
 						</KitTooltip>
 						<View style={{ flex: 1 }} />
 					</View>
 					<View style={{ flexDirection: "row", alignItems: "center", gap: space.x4 }}>
-						<KitTooltip content="Left placement" placement="left" arrow triggerStyle={{ flex: 1 }}>
-							<StyledButton label="Left" variant={2} stretch />
+						<KitTooltip content="左侧方向" placement="left" arrow triggerStyle={{ flex: 1 }}>
+							<StyledButton label="左" variant={2} stretch />
 						</KitTooltip>
 						<View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
-							<Text style={{ fontSize: text.sm.size, color: T.muted }}>Hover buttons</Text>
+							<Text style={{ fontSize: text.sm.size, color: T.muted }}>悬停按钮</Text>
 						</View>
-						<KitTooltip content="Right placement" placement="right" arrow triggerStyle={{ flex: 1 }}>
-							<StyledButton label="Right" variant={2} stretch />
+						<KitTooltip content="右侧方向" placement="right" arrow triggerStyle={{ flex: 1 }}>
+							<StyledButton label="右" variant={2} stretch />
 						</KitTooltip>
 					</View>
 					<View style={{ flexDirection: "row", gap: space.x4 }}>
 						<View style={{ flex: 1 }} />
-						<KitTooltip content="Bottom placement" placement="bottom" arrow triggerStyle={{ flex: 1 }}>
-							<StyledButton label="Bottom" variant={2} stretch />
+						<KitTooltip content="底部方向" placement="bottom" arrow triggerStyle={{ flex: 1 }}>
+							<StyledButton label="下" variant={2} stretch />
 						</KitTooltip>
 						<View style={{ flex: 1 }} />
 					</View>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="With Arrow">
+			<DemoBlock title="带箭头">
 				<View style={{ flexDirection: "row", alignItems: "center", gap: space.x4 }}>
-					<KitTooltip content="Tooltip with arrow indicator" arrow>
-						<StyledButton label="With Arrow" variant={1} />
+					<KitTooltip content="带箭头的提示" arrow>
+						<StyledButton label="带箭头" variant={1} />
 					</KitTooltip>
-					<KitTooltip content="Custom offset from trigger" arrow offset={12}>
-						<StyledButton label="Custom Offset" />
+					<KitTooltip content="距触发器的自定义偏移" arrow offset={12}>
+						<StyledButton label="自定义偏移" />
 					</KitTooltip>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Custom Triggers">
+			<DemoBlock title="自定义触发器">
 				<View style={{ flexDirection: "row", alignItems: "center", gap: space.x6 }}>
 					{/* Avatar：姓名 semibold + 邮箱 xs muted（flex-col gap-0 py-1）。 */}
 					<KitTooltip
 						arrow
 						content={
 							<View style={{ paddingVertical: space.x1 }}>
-								<Text style={{ fontSize: text.xs.size, lineHeight: text.xs.line, fontWeight: "600", color: T.foreground }}>
-									Jane Doe
-								</Text>
+									<Text style={{ fontSize: text.xs.size, lineHeight: text.xs.line, fontWeight: "600", color: T.foreground }}>
+										王芳
+									</Text>
 								<Text style={{ fontSize: text.xs.size, lineHeight: text.xs.line, color: T.muted }}>
 									jane@example.com
 								</Text>
@@ -926,7 +926,7 @@ function TooltipDemo() {
 						}
 					>
 						<Avatar size="sm" src="https://img.heroui.chat/image/avatar?w=400&h=400&u=4" alt="Jane Doe">
-							JD
+							王
 						</Avatar>
 					</KitTooltip>
 					{/* Chip：在线状态——8px success 圆点带 ping 呼吸（animate-ping）+ 文案，gap-1.5。 */}
@@ -951,13 +951,13 @@ function TooltipDemo() {
 									<View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: T.success }} />
 								</View>
 								<Text style={{ fontSize: text.xs.size, lineHeight: text.xs.line, color: T.foreground }}>
-									Jane is currently online
+									王芳当前在线
 								</Text>
 							</View>
 						}
 					>
 						<Chip color="success" icon="circle-check">
-							Active
+							在线
 						</Chip>
 					</KitTooltip>
 					{/* 问号图标：accent-soft 圆底 p-2 + 16px accent-soft-foreground 图标；气泡
@@ -975,10 +975,10 @@ function TooltipDemo() {
 										marginBottom: space.x1,
 									}}
 								>
-									Help Information
+									帮助信息
 								</Text>
 								<Text style={{ fontSize: text.sm.size, lineHeight: text.sm.line, color: T.muted }}>
-									This is a helpful tooltip with more detailed information about this feature.
+									这是一段关于此功能的更详细的提示说明。
 								</Text>
 							</View>
 						}
@@ -989,11 +989,11 @@ function TooltipDemo() {
 					</KitTooltip>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Custom Styles">
+			<DemoBlock title="自定义样式">
 				{/* className：rounded-lg border border-border/80 bg-surface px-2.5 py-1
 				    text-xs text-foreground shadow-sm。 */}
 				<KitTooltip
-					content="Copied to clipboard"
+					content="已复制到剪贴板"
 					style={{
 						borderRadius: 8,
 						borderWidth: 1,
@@ -1004,7 +1004,7 @@ function TooltipDemo() {
 						boxShadow: shadow.sm,
 					}}
 				>
-					<StyledButton label="Share link" variant={1} />
+					<StyledButton label="分享链接" variant={1} />
 				</KitTooltip>
 			</DemoBlock>
 		</View>
@@ -1174,123 +1174,123 @@ function ToastDemo() {
 	];
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Usage">
+			<DemoBlock title="基本用法">
 				<StyledButton
-					label="Show toast"
+					label="显示提示"
 					variant={1}
 					onPress={() =>
 						queue.push({
-							title: "You have been invited to join a team",
-							description: "Bob sent you an invitation to join HeroUI team",
+							title: "你已收到加入团队的邀请",
+							description: "李雷邀请你加入 HeroUI 团队",
 							indicator: "users",
-							action: { label: "Dismiss", onPress: (id) => queue.close(id) },
+							action: { label: "忽略", onPress: (id) => queue.close(id) },
 						})
 					}
 				/>
 			</DemoBlock>
-			<DemoBlock title="Variants">
+			<DemoBlock title="形态">
 				<View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.x4 }}>
 					<StyledButton
-						label="Default toast"
+						label="默认提示"
 						variant={1}
 						onPress={() =>
 							queue.push({
-								title: "You have been invited to join a team",
-								description: "Bob sent you an invitation to join HeroUI team",
+								title: "你已收到加入团队的邀请",
+								description: "李雷邀请你加入 HeroUI 团队",
 								indicator: "users",
-								action: { label: "Dismiss", onPress: (id) => queue.close(id) },
+								action: { label: "忽略", onPress: (id) => queue.close(id) },
 							})
 						}
 					/>
 					<StyledButton
-						label="Accent toast"
+						label="强调提示"
 						variant={1}
 						onPress={() =>
 							queue.push({
 								variant: "accent",
-								title: "You have 2 credits left",
-								description: "Get a paid plan for more credits",
-								action: { label: "Upgrade", onPress: (id) => queue.close(id) },
+								title: "你还有 2 个额度",
+								description: "升级付费计划获取更多额度",
+								action: { label: "升级", onPress: (id) => queue.close(id) },
 							})
 						}
 					/>
 					<StyledButton
-						label="Success toast"
+						label="成功提示"
 						variant={1}
 						onPress={() =>
 							queue.push({
 								variant: "success",
-								title: "You have upgraded your plan",
-								description: "You can continue using HeroUI Chat",
-								action: { label: "Billing", onPress: (id) => queue.close(id) },
+								title: "你已升级套餐",
+								description: "你可以继续使用 HeroUI Chat",
+								action: { label: "账单", onPress: (id) => queue.close(id) },
 							})
 						}
 					/>
 					<StyledButton
-						label="Warning toast"
+						label="警告提示"
 						variant={1}
 						onPress={() =>
 							queue.push({
 								variant: "warning",
-								title: "You have no credits left",
-								description: "Upgrade to a paid plan to continue",
-								action: { label: "Upgrade", onPress: (id) => queue.close(id) },
+								title: "你的额度已用完",
+								description: "升级付费计划以继续使用",
+								action: { label: "升级", onPress: (id) => queue.close(id) },
 							})
 						}
 					/>
 					<StyledButton
-						label="Danger toast"
+						label="危险提示"
 						variant={1}
 						onPress={() =>
 							queue.push({
 								variant: "danger",
-								title: "Storage is full",
+								title: "存储空间已满",
 								description:
-									"Remove files to release space. Adding more text to demonstrate longer content display",
+									"请删除文件以释放空间。多加这段文字用于演示较长内容的显示效果",
 								indicator: "hard-drive",
-								action: { label: "Remove", onPress: (id) => queue.close(id) },
+								action: { label: "移除", onPress: (id) => queue.close(id) },
 							})
 						}
 					/>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Placements">
+			<DemoBlock title="方向">
 				<View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.x2 }}>
 					{placementQueues.map(([placement, q]) => (
 						<StyledButton
 							label={placement}
 							variant={1}
-							onPress={() => q.push({ title: "Event created", description: "Event has been created" })}
+							onPress={() => q.push({ title: "日程已创建", description: "日程创建成功" })}
 						/>
 					))}
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Simple Toasts">
+			<DemoBlock title="简单提示">
 				<View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.x4 }}>
 					<StyledButton
-						label="Default"
+						label="默认"
 						variant={1}
-						onPress={() => queue.push({ title: "Simple message" })}
+						onPress={() => queue.push({ title: "一条简单消息" })}
 					/>
 					<StyledButton
-						label="Success"
+						label="成功"
 						variant={1}
-						onPress={() => queue.push({ variant: "success", title: "Operation completed" })}
+						onPress={() => queue.push({ variant: "success", title: "操作已完成" })}
 					/>
 					<StyledButton
-						label="Info"
+						label="信息"
 						variant={1}
-						onPress={() => queue.push({ variant: "accent", title: "New update available" })}
+						onPress={() => queue.push({ variant: "accent", title: "有新版本可用" })}
 					/>
 					<StyledButton
-						label="Warning"
+						label="警告"
 						variant={1}
-						onPress={() => queue.push({ variant: "warning", title: "Please check your settings" })}
+						onPress={() => queue.push({ variant: "warning", title: "请检查你的设置" })}
 					/>
 					<StyledButton
-						label="Error"
+						label="错误"
 						variant={1}
-						onPress={() => queue.push({ variant: "danger", title: "Something went wrong" })}
+						onPress={() => queue.push({ variant: "danger", title: "出现了一些问题" })}
 					/>
 				</View>
 			</DemoBlock>
@@ -1304,12 +1304,23 @@ function ToastDemo() {
 }
 
 export {
+	AlertDialog,
 	AlertDialogDemo,
+	BottomSheet,
 	BottomSheetDemo,
 	DialogDemo,
 	DrawerDemo,
 	ModalDemo,
 	PopoverDemo,
 	ToastDemo,
+	ToastRegion,
 	TooltipDemo,
+	mkToastQueue,
+};
+export type {
+	AlertDialogSize,
+	AlertDialogStatus,
+	ToastItem,
+	ToastPlacement,
+	ToastVariant,
 };

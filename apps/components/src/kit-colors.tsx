@@ -39,14 +39,14 @@ function ColorSwatch(props: { color: string; size?: "sm" | "md" | "lg"; selected
 function ColorSwatchDemo() {
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
+			<DemoBlock title="基础">
 				<View style={{ flexDirection: "row", gap: space.x2 }}>
 					{SWATCH_COLORS.slice(0, 5).map((color) => (
 						<ColorSwatch color={color} />
 					))}
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Sizes">
+			<DemoBlock title="尺寸">
 				<View style={{ flexDirection: "row", gap: space.x2, alignItems: "center" }}>
 					<ColorSwatch color={T.accent} size="sm" />
 					<ColorSwatch color={T.accent} size="md" />
@@ -61,7 +61,7 @@ function ColorSwatchPickerDemo() {
 	const picked = signal(SWATCH_COLORS[3]);
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
+			<DemoBlock title="基础">
 				<View style={{ gap: space.x2 }}>
 					<View style={{ flexDirection: "row", gap: space.x2, flexWrap: "wrap", width: 224 }}>
 						{SWATCH_COLORS.map((color) => (
@@ -72,7 +72,7 @@ function ColorSwatchPickerDemo() {
 							/>
 						))}
 					</View>
-					<Text style={{ fontSize: text.sm.size, color: T.muted }}>{`Selected: ${picked()}`}</Text>
+					<Text style={{ fontSize: text.sm.size, color: T.muted }}>{`已选：${picked()}`}</Text>
 				</View>
 			</DemoBlock>
 		</View>
@@ -114,13 +114,13 @@ function ColorSliderShape(props: { value: number; vertical?: boolean }) {
 function ColorSliderDemo() {
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
+			<DemoBlock title="基础">
 				<View style={{ gap: space.x1 }}>
 					<ColorSliderShape value={0.7} />
 					<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>70%</Text>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Vertical">
+			<DemoBlock title="垂直">
 				<ColorSliderShape value={0.4} vertical />
 			</DemoBlock>
 		</View>
@@ -160,7 +160,7 @@ function ColorAreaShape(props: { x: number; y: number }) {
 function ColorAreaDemo() {
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
+			<DemoBlock title="基础">
 				<ColorAreaShape x={0.7} y={0.6} />
 			</DemoBlock>
 		</View>
@@ -170,7 +170,7 @@ function ColorAreaDemo() {
 function ColorFieldDemo() {
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
+			<DemoBlock title="基础">
 				<View
 					style={{
 						flexDirection: "row",
@@ -198,7 +198,7 @@ function ColorPickerDemo() {
 	const picked = signal("#0485f7");
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
+			<DemoBlock title="基础">
 				{/* 包壳 View 兼作 Overlay 锚点（ref 存信号）；点外部 / ESC / 再按
 				    触发器都收起。 */}
 				<View ref={(node) => anchorNode.set(node)} style={{ alignSelf: "flex-start" }}>

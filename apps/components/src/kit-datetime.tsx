@@ -19,7 +19,7 @@ import { DemoBlock, KitPopover, StyledButton, T, TShadow } from "./kit";
 import { ButtonGroup } from "./kit-buttons";
 import { FieldDescription } from "./kit-forms";
 
-const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
 
 /** 2025-09：1 日是周一（偏移 1），共 30 天。 */
 function CalendarGrid(props: {
@@ -146,21 +146,21 @@ function CalendarHeader(props: { title: string }) {
 type YMD = { y: number; m: number; d: number };
 
 const CAL_MONTHS = [
-	"January",
-	"February",
-	"March",
-	"April",
-	"May",
-	"June",
-	"July",
-	"August",
-	"September",
-	"October",
-	"November",
-	"December",
+	"一月",
+	"二月",
+	"三月",
+	"四月",
+	"五月",
+	"六月",
+	"七月",
+	"八月",
+	"九月",
+	"十月",
+	"十一月",
+	"十二月",
 ];
 /** 星期头（CalendarGrid 的 weekdayStyle 默认 "short"，源码确认）。 */
-const CAL_WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const CAL_WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
 
 const ymdKey = (v: YMD) =>
 	`${v.y}-${String(v.m + 1).padStart(2, "0")}-${String(v.d).padStart(2, "0")}`;
@@ -642,28 +642,28 @@ function CalendarDemo() {
 	const bookingPicked = () => Array.from(booking())[0];
 	return (
 		<View style={{ gap: space.x5, alignItems: "flex-start" }}>
-			<DemoBlock title="Usage">
+			<DemoBlock title="基本用法">
 				<Calendar />
 			</DemoBlock>
-			<DemoBlock title="Disabled">
+			<DemoBlock title="禁用">
 				<View style={{ gap: space.x4, alignItems: "center" }}>
 					<Calendar disabled defaultSelected={[ymdKey(today)]} />
-					<CalendarNote>Calendar is disabled</CalendarNote>
+					<CalendarNote>日历已禁用</CalendarNote>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Read Only">
+			<DemoBlock title="只读">
 				<View style={{ gap: space.x4, alignItems: "center" }}>
 					<Calendar readonly defaultSelected={[ymdKey(today)]} />
-					<CalendarNote>Calendar is read-only</CalendarNote>
+					<CalendarNote>日历为只读</CalendarNote>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Default Value">
+			<DemoBlock title="默认值">
 				<Calendar defaultSelected={["2025-02-14"]} />
 			</DemoBlock>
-			<DemoBlock title="Year Picker">
+			<DemoBlock title="年选择器">
 				<Calendar yearPicker />
 			</DemoBlock>
-			<DemoBlock title="Controlled">
+			<DemoBlock title="受控用法">
 				<View style={{ gap: space.x4, alignItems: "center" }}>
 					<ButtonGroup
 						stretch
@@ -671,14 +671,14 @@ function CalendarDemo() {
 						size="sm"
 						items={[
 							{
-								label: "Today",
+								label: "今天",
 								onPress: () => {
 									controlled.set(new Set([ymdKey(today)]));
 									controlledAnchor.set(today);
 								},
 							},
 							{
-								label: "Week",
+								label: "本周",
 								onPress: () => {
 									const weekStart = addDays(today, -weekdayOf(today));
 									controlled.set(new Set([ymdKey(weekStart)]));
@@ -686,7 +686,7 @@ function CalendarDemo() {
 								},
 							},
 							{
-								label: "Month",
+								label: "本月",
 								onPress: () => {
 									const monthStart = { y: today.y, m: today.m, d: 1 };
 									controlled.set(new Set([ymdKey(monthStart)]));
@@ -702,44 +702,44 @@ function CalendarDemo() {
 						onFocusChange={(day) => controlledAnchor.set(day)}
 					/>
 					<CalendarNote>
-						{`Selected date: ${Array.from(controlled())[0] ?? "(none)"}`}
+						{`选中日期：${Array.from(controlled())[0] ?? "（无）"}`}
 					</CalendarNote>
 					<View style={{ flexDirection: "row", gap: space.x2 }}>
 						<StyledButton
 							size="sm"
 							variant={1}
-							label="Set Today"
+							label="设为今天"
 							onPress={() => controlled.set(new Set([ymdKey(today)]))}
 						/>
 						<StyledButton
 							size="sm"
 							variant={1}
-							label="Set Christmas"
+							label="设为圣诞"
 							onPress={() => controlled.set(new Set(["2025-12-25"]))}
 						/>
-						<StyledButton size="sm" variant={2} label="Clear" onPress={() => controlled.set(new Set())} />
+						<StyledButton size="sm" variant={2} label="清除" onPress={() => controlled.set(new Set())} />
 					</View>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Min and Max Dates">
+			<DemoBlock title="范围限制">
 				<View style={{ gap: space.x4, alignItems: "center" }}>
 					<Calendar minValue={today} maxValue={addMonths(today, 3)} />
-					<CalendarNote>{`Select a date between today and ${ymdKey(addMonths(today, 3))}`}</CalendarNote>
+					<CalendarNote>{`请选择今天至 ${ymdKey(addMonths(today, 3))} 之间的日期`}</CalendarNote>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Unavailable Dates">
+			<DemoBlock title="不可选日期">
 				<View style={{ gap: space.x4, alignItems: "center" }}>
 					<Calendar unavailable={isWeekendYmd} />
-					<CalendarNote>Weekends are unavailable</CalendarNote>
+					<CalendarNote>周末不可选择</CalendarNote>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Weeks in Month">
+			<DemoBlock title="每月周数">
 				<View style={{ gap: space.x4, alignItems: "center" }}>
 					<Calendar weeksInMonth={6} />
-					<CalendarNote>Always shows 6 weeks per month to avoid layout shift when navigating</CalendarNote>
+					<CalendarNote>每月固定显示 6 周，避免翻月时布局抖动</CalendarNote>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Multiple Selection">
+			<DemoBlock title="多选">
 				<View style={{ gap: space.x4, alignItems: "center" }}>
 					<Calendar
 						multiple
@@ -747,33 +747,33 @@ function CalendarDemo() {
 						onSelect={(next) => multi.set(next)}
 					/>
 					<CalendarNote>
-						{multi().size > 0 ? `${multi().size} date(s) selected` : "Select multiple dates"}
+						{multi().size > 0 ? `已选 ${multi().size} 个日期` : "选择多个日期"}
 					</CalendarNote>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Focused Value">
+			<DemoBlock title="焦点值">
 				<View style={{ gap: space.x4, alignItems: "center" }}>
 					<Calendar
 						focused={() => focusedAnchor()}
 						onFocusChange={(day) => focusedAnchor.set(day)}
 					/>
-					<CalendarNote>{`Focused: ${ymdKey(focusedAnchor())}`}</CalendarNote>
+					<CalendarNote>{`焦点日期：${ymdKey(focusedAnchor())}`}</CalendarNote>
 					<View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: space.x2 }}>
-						<StyledButton size="sm" variant={1} label="Go to Jan" onPress={() => focusedAnchor.set(parseYmd("2025-01-01"))} />
-						<StyledButton size="sm" variant={1} label="Go to Jun" onPress={() => focusedAnchor.set(parseYmd("2025-06-15"))} />
-						<StyledButton size="sm" variant={1} label="Go to Christmas" onPress={() => focusedAnchor.set(parseYmd("2025-12-25"))} />
+						<StyledButton size="sm" variant={1} label="回到一月" onPress={() => focusedAnchor.set(parseYmd("2025-01-01"))} />
+						<StyledButton size="sm" variant={1} label="回到六月" onPress={() => focusedAnchor.set(parseYmd("2025-06-15"))} />
+						<StyledButton size="sm" variant={1} label="回到圣诞" onPress={() => focusedAnchor.set(parseYmd("2025-12-25"))} />
 					</View>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Cell Indicators">
+			<DemoBlock title="事件标记">
 				<Calendar
 					indicators={(day) => ymdKey(day) === ymdKey(today) || [3, 7, 12, 15, 21, 28].includes(day.d)}
 				/>
 			</DemoBlock>
-			<DemoBlock title="Custom Navigation Icons">
+			<DemoBlock title="自定义导航图标">
 				<Calendar previousIcon="chevron-left-solid" nextIcon="chevron-right-solid" />
 			</DemoBlock>
-			<DemoBlock title="Multiple Months">
+			<DemoBlock title="双月">
 				<View style={{ flexDirection: "row", gap: space.x8, alignItems: "flex-start" }}>
 					{[0, 1].map((offset) => (
 						<View style={{ gap: space.x4, width: 252 }}>
@@ -816,7 +816,7 @@ function CalendarDemo() {
 					))}
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Real-World Example">
+			<DemoBlock title="预订实例">
 				<View style={{ gap: space.x4, alignItems: "center" }}>
 					<Calendar
 						minValue={today}
@@ -828,19 +828,19 @@ function CalendarDemo() {
 					<View style={{ flexDirection: "row", alignItems: "center", gap: space.x4 }}>
 						<View style={{ flexDirection: "row", alignItems: "center", gap: space.x1 }}>
 							<View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: T.muted }} />
-							<Text style={{ fontSize: text.xs.size, color: T.muted }}>Has bookings</Text>
+							<Text style={{ fontSize: text.xs.size, color: T.muted }}>已有预订</Text>
 						</View>
 						<View style={{ flexDirection: "row", alignItems: "center", gap: space.x1 }}>
 							<View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: T.defaultBg }} />
-							<Text style={{ fontSize: text.xs.size, color: T.muted }}>Weekend/Unavailable</Text>
+							<Text style={{ fontSize: text.xs.size, color: T.muted }}>周末/不可选</Text>
 						</View>
 					</View>
 					<If when={bookingPicked() !== undefined}>
-						<StyledButton size="sm" label={`Book ${bookingPicked()}`} />
+						<StyledButton size="sm" label={`预订 ${bookingPicked()} 日`} />
 					</If>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Custom Styles">
+			<DemoBlock title="自定义样式">
 				{/* Tailwind 定制档：w-63 + rounded-2xl(16) border-border/80 白卡
 				    p-3 + shadow-sm + ring-accent/5；其余状态样式与默认档一致。 */}
 				<Calendar
@@ -856,8 +856,8 @@ function CalendarDemo() {
 				/>
 			</DemoBlock>
 			<Text style={{ fontSize: text.xs.size, color: T.muted }}>
-				Week View / Day View（visibleDuration 的周/日滚动窗）与 International
-				Calendars（I18nProvider 非公历体系）未做——NSH 缺少对应的滚动窗布局与
+				周视图 / 日视图（visibleDuration 的周/日滚动窗）与国际日历
+				（I18nProvider 非公历体系）未做——NSH 缺少对应的滚动窗布局与
 				Intl 历法支持。
 			</Text>
 		</View>
@@ -867,9 +867,9 @@ function CalendarDemo() {
 function RangeCalendarDemo() {
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
+			<DemoBlock title="基础">
 				<View style={{ width: 252 }}>
-					<CalendarHeader title="September 2025" />
+					<CalendarHeader title="九月 2025" />
 					<CalendarGrid today={4} range={[8, 14]} />
 				</View>
 			</DemoBlock>
@@ -931,7 +931,7 @@ function DatePickerBody(): JSX.Element {
 				boxShadow: TShadow.overlay,
 			}}
 		>
-			<CalendarHeader title="September 2025" />
+			<CalendarHeader title="九月 2025" />
 			<CalendarGrid today={4} selected={18} />
 		</View>
 	);
@@ -940,10 +940,10 @@ function DatePickerBody(): JSX.Element {
 function DateFieldDemo() {
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
-				<FieldTrigger value="dd/mm/yyyy" icon="calendar" placeholder />
+			<DemoBlock title="基础">
+				<FieldTrigger value="年/月/日" icon="calendar" placeholder />
 			</DemoBlock>
-			<DemoBlock title="With Value">
+			<DemoBlock title="带值">
 				<FieldTrigger value="18/09/2025" icon="calendar" />
 			</DemoBlock>
 		</View>
@@ -955,7 +955,7 @@ function DatePickerDemo() {
 	const anchorNode = signal<YNode | null>(null);
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
+			<DemoBlock title="基础">
 				{/* 包壳 View 兼作 Overlay 锚点（ref 存信号）；点外部 / ESC / 再按
 				    触发器都收起。 */}
 				<View ref={(node) => anchorNode.set(node)} style={{ alignSelf: "flex-start" }}>
@@ -969,7 +969,7 @@ function DatePickerDemo() {
 					<DatePickerBody />
 				</KitPopover>
 			</DemoBlock>
-			<DemoBlock title="Static Calendar">
+			<DemoBlock title="静态日历">
 				<DatePickerBody />
 			</DemoBlock>
 		</View>
@@ -981,7 +981,7 @@ function DateRangePickerDemo() {
 	const anchorNode = signal<YNode | null>(null);
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
+			<DemoBlock title="基础">
 				<View ref={(node) => anchorNode.set(node)} style={{ alignSelf: "flex-start" }}>
 					<FieldTrigger
 						value="08/09/2025 – 14/09/2025"
@@ -994,10 +994,10 @@ function DateRangePickerDemo() {
 					<DatePickerBody />
 				</KitPopover>
 			</DemoBlock>
-			<DemoBlock title="With Label">
+			<DemoBlock title="带标签">
 				<View style={{ gap: space.x1 }}>
 					<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>
-						Date range
+						日期范围
 					</Text>
 					<FieldTrigger value="08/09/2025 – 14/09/2025" icon="calendar" width={280} />
 				</View>
@@ -1009,10 +1009,10 @@ function DateRangePickerDemo() {
 function TimeFieldDemo() {
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
+			<DemoBlock title="基础">
 				<FieldTrigger value="--:--" icon="clock" width={140} placeholder />
 			</DemoBlock>
-			<DemoBlock title="With Value">
+			<DemoBlock title="带值">
 				<FieldTrigger value="09:45" icon="clock" width={140} />
 			</DemoBlock>
 		</View>
@@ -1020,6 +1020,7 @@ function TimeFieldDemo() {
 }
 
 export {
+	Calendar,
 	CalendarDemo,
 	DateFieldDemo,
 	DatePickerDemo,
@@ -1027,3 +1028,4 @@ export {
 	RangeCalendarDemo,
 	TimeFieldDemo,
 };
+export type { YMD };

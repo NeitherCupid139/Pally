@@ -95,8 +95,36 @@ src/Sidebar.tsx           # 左栏
 src/PagePanel.tsx         # 中间面板（面包屑顶栏 + 正文 + 章节锚点）
 src/overlays.tsx          # ⌘K 面板、平台过滤选择器
 App.test.tsx              # 无头测试
-nsh.json                  # app 元数据（id dev.pally.components，锁浅色外观；clipboard 供复制按钮）
+nsh.json                  # app 元数据（id dev.pally.components，锁浅色外观；clipboard 供复制按钮，network.hosts 供演示图源）
 ```
+
+## 可复用导出
+
+套件组件与演示同文件，但**组件本体都具名导出**，`*Demo` 只服务画廊页
+（`src/demos.tsx` 注册）。其它模块按文件直接引，例如：
+
+```tsx
+import { Switch } from "../../../apps/components/src/kit-forms";
+import { Avatar, Card } from "../../../apps/components/src/kit-display";
+```
+
+可复用面（随文件）：
+
+- `kit.tsx`：主题令牌 `T` / `TShadow`、`KitPopover`、`KitTooltip`、`Spinner`；
+- `kit-buttons.tsx`：ButtonGroup、CloseButton、ToggleButton(-Group)（+ `GroupSpec` / `ToggleSpec`）；
+- `kit-forms.tsx`：Input、SearchField、NumberField、InputGroup、InputOTP、Checkbox、Radio、Select、Switch、FieldLabel、FieldDescription、FieldErrorText（+ `SelectItem` / `SelectSection`）；
+- `kit-display.tsx`：Avatar(-Group)、Badge、Card 五件套、Chip、Kbd、Table 七件套（+ 色档与表格类型）；
+- `kit-navigation.tsx`：Breadcrumbs、Link、Pagination、Tabs、Disclosure；
+- `kit-feedback.tsx`：Alert、ProgressCircle、Skeleton（+ `AlertStatus`）；
+- `kit-overlays.tsx`：AlertDialog、BottomSheet、ToastRegion + `mkToastQueue`（+ 状态与 placement 类型）；
+- `kit-datetime.tsx`：Calendar（+ `YMD`）；
+- `kit-controls.tsx`：Slider、Autocomplete、ScrollShadow（+ `AutocompleteItem` / `AutocompleteSection`）。
+
+**尚无独立组件**（目前是页面演示里组合出来的形态，要复用先提炼）：ListBox
+（绑演示数据）、Menu / Dropdown（= MenuBody + KitPopover 组合）、Meter /
+ProgressBar（= Track 组合）、Modal / Drawer、Date(Time)Field / Picker、
+Color 族、DisclosureGroup、ComboBox。演示脚手架（`DemoBlock` /
+`StyledButton` / `BUTTON_*`）不进复用面。
 
 ## 图标的原生分流从哪来
 

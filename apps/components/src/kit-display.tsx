@@ -100,37 +100,37 @@ function Chip(props: {
 function ChipDemo() {
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
-				<Chip>Default</Chip>
+			<DemoBlock title="基本用法">
+				<Chip>默认</Chip>
 			</DemoBlock>
-			<DemoBlock title="Colors">
+			<DemoBlock title="颜色">
 				<View style={{ flexDirection: "row", gap: space.x2, flexWrap: "wrap" }}>
-					<Chip color="accent" soft>Accent</Chip>
-					<Chip color="success" soft>Success</Chip>
-					<Chip color="warning" soft>Warning</Chip>
-					<Chip color="danger" soft>Danger</Chip>
-					<Chip color="default" soft>Default</Chip>
+					<Chip color="accent" soft>强调</Chip>
+					<Chip color="success" soft>成功</Chip>
+					<Chip color="warning" soft>警告</Chip>
+					<Chip color="danger" soft>危险</Chip>
+					<Chip color="default" soft>默认</Chip>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Solid Variant">
+			<DemoBlock title="实底形态">
 				<View style={{ flexDirection: "row", gap: space.x2, flexWrap: "wrap" }}>
-					<Chip color="accent" solid>Solid</Chip>
-					<Chip color="success" solid>Solid</Chip>
-					<Chip color="warning" solid>Solid</Chip>
-					<Chip color="danger" solid>Solid</Chip>
+					<Chip color="accent" solid>实底</Chip>
+					<Chip color="success" solid>实底</Chip>
+					<Chip color="warning" solid>实底</Chip>
+					<Chip color="danger" solid>实底</Chip>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Sizes">
+			<DemoBlock title="尺寸">
 				<View style={{ flexDirection: "row", gap: space.x2, alignItems: "center" }}>
-					<Chip size="sm" color="accent" soft>Small</Chip>
-					<Chip size="md" color="accent" soft>Medium</Chip>
-					<Chip size="lg" color="accent" soft>Large</Chip>
+					<Chip size="sm" color="accent" soft>小</Chip>
+					<Chip size="md" color="accent" soft>中</Chip>
+					<Chip size="lg" color="accent" soft>大</Chip>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="With Close Button">
+			<DemoBlock title="带关闭按钮">
 				<View style={{ flexDirection: "row", gap: space.x2 }}>
-					<Chip color="accent" soft closable>Removable</Chip>
-					<Chip color="danger" soft closable>Deprecated</Chip>
+					<Chip color="accent" soft closable>可移除</Chip>
+					<Chip color="danger" soft closable>已弃用</Chip>
 				</View>
 			</DemoBlock>
 		</View>
@@ -138,22 +138,22 @@ function ChipDemo() {
 }
 
 function TagGroupDemo() {
-	const tags = signal(["Work", "Personal", "Urgent", "Ideas", "Later"]);
+	const tags = signal(["工作", "个人", "紧急", "想法", "稍后"]);
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
+			<DemoBlock title="基本用法">
 				<View style={{ gap: space.x1 }}>
-					<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>Tags</Text>
+					<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>标签</Text>
 					<View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.x1_5 }}>
-						{["Travel", "Food", "Music"].map((tag) => (
+						{["旅行", "美食", "音乐"].map((tag) => (
 							<Chip color="accent" soft>{tag}</Chip>
 						))}
 					</View>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Removable">
+			<DemoBlock title="可移除">
 				<View style={{ gap: space.x1 }}>
-					<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>Tags</Text>
+					<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>标签</Text>
 					<View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.x1_5 }}>
 						{tags().map((tag) => (
 							<Chip
@@ -167,7 +167,7 @@ function TagGroupDemo() {
 						))}
 					</View>
 					<Text style={{ fontSize: text.xs.size, color: T.muted }}>
-						{tags().length === 0 ? "All tags removed" : `${tags().length} tags remaining`}
+						{tags().length === 0 ? "所有标签已移除" : `剩余 ${tags().length} 个标签`}
 					</Text>
 				</View>
 			</DemoBlock>
@@ -290,27 +290,27 @@ function Badge(props: {
 function BadgeDemo() {
 	const colors: BadgeColor[] = ["default", "accent", "success", "warning", "danger"];
 	const variants: Array<{ label: string; key: BadgeVariant }> = [
-		{ label: "Primary", key: "primary" },
-		{ label: "Secondary", key: "secondary" },
-		{ label: "Soft", key: "soft" },
+		{ label: "主要", key: "primary" },
+		{ label: "次要", key: "secondary" },
+		{ label: "柔和", key: "soft" },
 	];
 	const anchored = (badge: JSX.Element) => (
 		<BadgeAnchor>
-			<Avatar>JD</Avatar>
+			<Avatar>张</Avatar>
 			{badge}
 		</BadgeAnchor>
 	);
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Usage">
+			<DemoBlock title="基本用法">
 				<View style={{ flexDirection: "row", alignItems: "center", gap: space.x6 }}>
 					<BadgeAnchor>
-						<Avatar>JD</Avatar>
+						<Avatar>张</Avatar>
 						<Badge color="danger" size="sm">5</Badge>
 					</BadgeAnchor>
 					<BadgeAnchor>
 						<Avatar>AB</Avatar>
-						<Badge color="accent" size="sm">New</Badge>
+						<Badge color="accent" size="sm">新</Badge>
 					</BadgeAnchor>
 					<BadgeAnchor>
 						<Avatar>CD</Avatar>
@@ -318,7 +318,7 @@ function BadgeDemo() {
 					</BadgeAnchor>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Variants">
+			<DemoBlock title="形态">
 				<View style={{ gap: space.x8 }}>
 					{variants.map((variant) => (
 						<View style={{ gap: space.x4 }}>
@@ -334,44 +334,46 @@ function BadgeDemo() {
 					))}
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Sizes">
+			<DemoBlock title="尺寸">
 				<View style={{ flexDirection: "row", alignItems: "center", gap: space.x6 }}>
 					{(["sm", "md", "lg"] as const).map((size) => (
 						<BadgeAnchor>
-							<Avatar size={size}>JD</Avatar>
+							<Avatar size={size}>张</Avatar>
 							<Badge color="danger" size={size}>5</Badge>
 						</BadgeAnchor>
 					))}
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Colors">
+			<DemoBlock title="颜色">
 				<View style={{ flexDirection: "row", alignItems: "center", gap: space.x6 }}>
 					{colors.map((color) => anchored(<Badge color={color} size="sm" />))}
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Placements">
+			<DemoBlock title="位置">
 				<View style={{ flexDirection: "row", alignItems: "flex-start", gap: space.x8 }}>
 					{(["top-right", "top-left", "bottom-right", "bottom-left"] as const).map((placement) => (
 						<View style={{ flexDirection: "column", alignItems: "center", gap: space.x2 }}>
 						<BadgeAnchor>
-							<Avatar>JD</Avatar>
+							<Avatar>张</Avatar>
 							<Badge color="accent" size="sm" placement={placement} />
 						</BadgeAnchor>
-							<Text style={{ fontSize: text.xs.size, color: T.muted }}>{placement}</Text>
+							<Text style={{ fontSize: text.xs.size, color: T.muted }}>
+								{placement === "top-right" ? "右上" : placement === "top-left" ? "左上" : placement === "bottom-right" ? "右下" : "左下"}
+							</Text>
 						</View>
 					))}
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Dot">
+			<DemoBlock title="圆点">
 				<View style={{ flexDirection: "row", alignItems: "center", gap: space.x6 }}>
 					{(["accent", "success", "warning", "danger"] as const).map((color) =>
 						anchored(<Badge color={color} size="sm" placement="bottom-right" />)
 					)}
 				</View>
 			</DemoBlock>
-			<DemoBlock title="With Content">
+			<DemoBlock title="带内容">
 				<View style={{ flexDirection: "row", alignItems: "center", gap: space.x6 }}>
-					{["5", "New", "99+"].map((label) => anchored(<Badge color="danger" size="sm">{label}</Badge>))}
+					{["5", "新", "99+"].map((label) => anchored(<Badge color="danger" size="sm">{label}</Badge>))}
 					{anchored(<Badge color="accent" size="sm" icon="bell" />)}
 				</View>
 			</DemoBlock>
@@ -583,21 +585,21 @@ function AvatarMatrixRow(props: {
 function AvatarDemo() {
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Usage">
+			<DemoBlock title="基本用法">
 				<View style={{ flexDirection: "row", alignItems: "center", gap: space.x4 }}>
-					<Avatar src={AVATAR_IMG.john} alt="John Doe">JD</Avatar>
+					<Avatar src={AVATAR_IMG.john} alt="John Doe">张</Avatar>
 					<Avatar src={AVATAR_IMG.blue} alt="Blue">B</Avatar>
 					<Avatar>JR</Avatar>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Sizes">
+			<DemoBlock title="尺寸">
 				<View style={{ flexDirection: "row", alignItems: "center", gap: space.x4 }}>
 					<Avatar size="sm" src={AVATAR_IMG.blue} alt="Small Avatar">SM</Avatar>
 					<Avatar size="md" src={AVATAR_IMG.purple} alt="Medium Avatar">MD</Avatar>
 					<Avatar size="lg" src={AVATAR_IMG.red} alt="Large Avatar">LG</Avatar>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Colors">
+			<DemoBlock title="颜色">
 				<View style={{ flexDirection: "row", alignItems: "center", gap: space.x4 }}>
 					<Avatar color="default">DF</Avatar>
 					<Avatar color="accent">AC</Avatar>
@@ -606,30 +608,30 @@ function AvatarDemo() {
 					<Avatar color="danger">DG</Avatar>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Variants">
+			<DemoBlock title="形态">
 				<View style={{ width: 556, gap: space.x3 }}>
 					<AvatarMatrixRow
 						cell={(color) => (
 							<Text style={{ fontSize: text.xs.size, color: T.muted, textTransform: "capitalize" }}>
-								{color}
+								{color === "accent" ? "强调" : color === "default" ? "默认" : color === "success" ? "成功" : color === "warning" ? "警告" : "危险"}
 							</Text>
 						)}
 					/>
 					<View style={{ height: 1, alignSelf: "stretch", backgroundColor: T.separator }} />
-					<AvatarMatrixRow label="letter" cell={(color) => <Avatar color={color}>AG</Avatar>} />
+					<AvatarMatrixRow label="字母" cell={(color) => <Avatar color={color}>AG</Avatar>} />
 					<AvatarMatrixRow
-						label="letter soft"
+						label="字母 柔和"
 						cell={(color) => (
 							<Avatar color={color} variant="soft">AG</Avatar>
 						)}
 					/>
-					<AvatarMatrixRow label="icon" cell={(color) => <Avatar color={color} icon="user" />} />
+					<AvatarMatrixRow label="图标" cell={(color) => <Avatar color={color} icon="user" />} />
 					<AvatarMatrixRow
-						label="icon soft"
+						label="图标 柔和"
 						cell={(color) => <Avatar color={color} variant="soft" icon="user" />}
 					/>
 					<AvatarMatrixRow
-						label="img"
+						label="图片"
 						cell={(color) => (
 							<Avatar
 								color={color}
@@ -641,9 +643,9 @@ function AvatarDemo() {
 					/>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Fallback Content">
+			<DemoBlock title="回退内容">
 				<View style={{ flexDirection: "row", alignItems: "center", gap: space.x4 }}>
-					<Avatar>JD</Avatar>
+					<Avatar>张</Avatar>
 					<Avatar icon="user" />
 					<Avatar src={AVATAR_IMG.broken} alt="Delayed Avatar" delayMs={600}>NA</Avatar>
 					{/* Custom styled fallback：渐变（pink→purple）NSH 表达不了，
@@ -668,11 +670,11 @@ function AvatarDemo() {
 
 /** AvatarGroup 文档示例的成员（名字 + 图像，fallback 取首字母）。 */
 const AVATAR_GROUP_USERS = [
-	{ id: 1, name: "John Doe", image: AVATAR_IMG.blue },
-	{ id: 2, name: "Kate Wilson", image: AVATAR_IMG.green },
-	{ id: 3, name: "Emily Chen", image: AVATAR_IMG.purple },
-	{ id: 4, name: "Michael Brown", image: AVATAR_IMG.orange },
-	{ id: 5, name: "Olivia Davis", image: AVATAR_IMG.red },
+	{ id: 1, name: "张伟", image: AVATAR_IMG.blue },
+	{ id: 2, name: "李娜", image: AVATAR_IMG.green },
+	{ id: 3, name: "陈雨", image: AVATAR_IMG.purple },
+	{ id: 4, name: "王强", image: AVATAR_IMG.orange },
+	{ id: 5, name: "林芳", image: AVATAR_IMG.red },
 ] as const;
 
 /** AvatarGroup（对照 HeroUI v3 avatar-group.css）：行内条状堆叠，兄弟间
@@ -782,35 +784,37 @@ function AvatarGroupDemo() {
 	});
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Usage">
+			<DemoBlock title="基本用法">
 				<AvatarGroup items={AVATAR_GROUP_USERS.slice(0, 4).map(member)} />
 			</DemoBlock>
-			<DemoBlock title="Max">
+			<DemoBlock title="最大数量">
 				<AvatarGroup items={AVATAR_GROUP_USERS.map(member)} max={3} />
 			</DemoBlock>
-			<DemoBlock title="With Count">
+			<DemoBlock title="带计数">
 				<AvatarGroup size="sm" items={AVATAR_GROUP_USERS.slice(0, 3).map(member)} count="+9" />
 			</DemoBlock>
-			<DemoBlock title="Sizes">
+			<DemoBlock title="尺寸">
 				<View style={{ gap: space.x6, alignItems: "center" }}>
 					{(["sm", "md", "lg"] as const).map((size) => (
 						<View style={{ gap: space.x2, alignItems: "center" }}>
 							<Text style={{ fontSize: text.sm.size, color: T.muted }}>
-								{size === "sm" ? "Small" : size === "lg" ? "Large" : "Medium (default)"}
+								{size === "sm" ? "小" : size === "lg" ? "大" : "中（默认）"}
 							</Text>
 							<AvatarGroup size={size} items={AVATAR_GROUP_USERS.slice(0, 4).map(member)} />
 						</View>
 					))}
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Grid">
+			<DemoBlock title="网格">
 				<AvatarGroup grid max={5} items={AVATAR_GROUP_USERS.map(member)} />
 			</DemoBlock>
-			<DemoBlock title="Overlap">
+			<DemoBlock title="重叠">
 				<View style={{ gap: space.x6, alignItems: "flex-start" }}>
 					{(["clip", "ring"] as const).map((overlap) => (
 						<View style={{ gap: space.x2 }}>
-							<Text style={{ fontSize: text.sm.size, color: T.muted }}>{overlap}</Text>
+							<Text style={{ fontSize: text.sm.size, color: T.muted }}>
+								{overlap === "clip" ? "新月缝" : "缝环"}
+							</Text>
 							{/* 条纹底（repeating-linear-gradient）NSH 表达不了，取
 							    color-mix(danger 6%, surface) 的实底近似 #fff3f3。 */}
 							<View style={{ borderRadius: 12, padding: space.x6, backgroundColor: "#fff3f3" }}>
@@ -818,12 +822,12 @@ function AvatarGroupDemo() {
 									size="lg"
 									overlap={overlap}
 									seamColor="#fff3f3"
-									items={[
-										{ alt: "John", src: AVATAR_IMG.blue, fallback: "JD" },
-										{ fallback: "AB" },
-										{ alt: "Emily", src: AVATAR_IMG.purple, fallback: "EC" },
-										{ fallback: "SM" },
-									]}
+										items={[
+											{ alt: "John", src: AVATAR_IMG.blue, fallback: "张" },
+											{ fallback: "AB" },
+											{ alt: "Emily", src: AVATAR_IMG.purple, fallback: "陈" },
+											{ fallback: "SM" },
+										]}
 									count="+2"
 								/>
 							</View>
@@ -831,7 +835,7 @@ function AvatarGroupDemo() {
 					))}
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Custom Styles">
+			<DemoBlock title="自定义样式">
 				{/* Assignees 胶囊：rounded-full、1px border/70、surface/95 底、
 				    shadow-sm + ring-1 black/4；重叠距离 0.7rem = 11px。 */}
 				<View
@@ -858,7 +862,7 @@ function AvatarGroupDemo() {
 						count="+3"
 					/>
 					<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>
-						Assignees
+						负责人
 					</Text>
 				</View>
 			</DemoBlock>
@@ -980,9 +984,9 @@ function CardFooter(props: { children?: JSX.Element | JSX.Element[]; style?: Vie
 }
 
 const PRO_FEATURES = [
-	"Unlimited projects and collaborators",
-	"Priority support with 24h response",
-	"Advanced analytics and exports",
+	"项目与协作者数量不限",
+	"优先支持，24 小时内响应",
+	"高级数据分析与导出",
 ] as const;
 
 function CardDemo() {
@@ -1001,10 +1005,10 @@ function CardDemo() {
 			</View>
 			<View style={{ flex: 1, gap: space.x3, justifyContent: "space-between" }}>
 				<CardHeader>
-					<CardTitle style={{ paddingRight: 32 }}>Become an ACME Creator!</CardTitle>
+					<CardTitle style={{ paddingRight: 32 }}>成为 ACME 创作者！</CardTitle>
 					<CardDescription>
-						Lorem ipsum dolor sit amet consectetur. Sed arcu donec id aliquam dolor sed
-						amet faucibus etiam.
+						这是一段示例描述文案，用于展示卡片描述文字的排版与换行效果，
+						多行内容依然保持整齐。
 					</CardDescription>
 					<View style={{ position: "absolute", right: 12, top: 12 }}>
 						<CloseButton label="Close banner" />
@@ -1013,11 +1017,11 @@ function CardDemo() {
 				<CardFooter style={{ justifyContent: "space-between", alignSelf: "stretch" }}>
 					<View style={{ gap: 2 }}>
 						<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>
-							Only 10 spots
+							仅剩 10 席
 						</Text>
-						<Text style={{ fontSize: text.xs.size, color: T.muted }}>Submission ends Oct 10.</Text>
+						<Text style={{ fontSize: text.xs.size, color: T.muted }}>10 月 10 日截止</Text>
 					</View>
-					<StyledButton label="Apply Now" />
+					<StyledButton label="立即申请" />
 				</CardFooter>
 			</View>
 		</Card>
@@ -1042,48 +1046,47 @@ function CardDemo() {
 	);
 	return (
 		<View style={{ gap: space.x5, alignItems: "flex-start" }}>
-			<DemoBlock title="Usage">
+			<DemoBlock title="基本用法">
 				<Card width={400}>
 					{/* 文档用 text-primary——v3 主题已无 --primary，按 accent 色系落。 */}
 					<Icon name="circle-dollar-sign" size={24} color={T.accent} />
 					<CardHeader>
-						<CardTitle>Become an Acme Creator!</CardTitle>
+						<CardTitle>成为 Acme 创作者！</CardTitle>
 						<CardDescription>
-							Visit the Acme Creator Hub to sign up today and start earning credits from
-							your fans and followers.
+							访问 Acme 创作者中心立即注册，开始从粉丝与关注者那里赚取积分。
 						</CardDescription>
 					</CardHeader>
 					<CardFooter>
-						<Link icon="external-link">Creator Hub</Link>
+						<Link icon="external-link">创作者中心</Link>
 					</CardFooter>
 				</Card>
 			</DemoBlock>
-			<DemoBlock title="Variants">
+			<DemoBlock title="形态">
 				<View style={{ gap: space.x4 }}>
 					{([
 						{
 							variant: "transparent",
-							title: "Transparent",
-							description: "Minimal prominence with transparent background",
-							content: "Use for less important content or nested cards",
+							title: "透明",
+							description: "透明底色，视觉最弱",
+							content: "适用于次要内容或嵌套卡片",
 						},
 						{
 							variant: "default",
-							title: "Default",
-							description: "Standard card appearance (bg-surface)",
-							content: "The default card variant for most use cases",
+							title: "默认",
+							description: "标准卡片外观（bg-surface）",
+							content: "适用于大多数场景的默认形态",
 						},
 						{
 							variant: "secondary",
-							title: "Secondary",
-							description: "Medium prominence (bg-surface-secondary)",
-							content: "Use to draw moderate attention",
+							title: "次级",
+							description: "中等突出（bg-surface-secondary）",
+							content: "用于适度吸引注意",
 						},
 						{
 							variant: "tertiary",
-							title: "Tertiary",
-							description: "Higher prominence (bg-surface-tertiary)",
-							content: "Use for primary or featured content",
+							title: "三级",
+							description: "更突出（bg-surface-tertiary）",
+							content: "用于主要或精选内容",
 						},
 					] as const).map((item) => (
 						<Card variant={item.variant} width={320}>
@@ -1100,29 +1103,29 @@ function CardDemo() {
 					))}
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Horizontal Layout">
+			<DemoBlock title="横向布局">
 				{banner(640)}
 			</DemoBlock>
-			<DemoBlock title="With Avatar">
+			<DemoBlock title="带头像">
 				<View style={{ flexDirection: "row", gap: space.x4 }}>
 					{[
 						{
 							img: CARD_IMG.demo1,
 							alt: "Indie Hackers community",
 							name: "Indie Hackers",
-							members: "148 members",
+							members: "148 名成员",
 							avatar: AVATAR_IMG.red,
 							fallback: "IH",
-							by: "By Martha",
+							by: "由 玛莎 创建",
 						},
 						{
 							img: CARD_IMG.demo2,
 							alt: "AI Builders community",
 							name: "AI Builders",
-							members: "362 members",
+							members: "362 名成员",
 							avatar: AVATAR_IMG.blue,
 							fallback: "B",
-							by: "By John",
+							by: "由 张伟 创建",
 						},
 					].map((item) => (
 						<Card width={200} gap={space.x2}>
@@ -1144,7 +1147,7 @@ function CardDemo() {
 					))}
 				</View>
 			</DemoBlock>
-			<DemoBlock title="With Images">
+			<DemoBlock title="带图片">
 				<View style={{ width: 672, gap: space.x4 }}>
 					{banner(672)}
 					<View style={{ flexDirection: "row", gap: space.x4, alignSelf: "stretch" }}>
@@ -1164,37 +1167,37 @@ function CardDemo() {
 												textTransform: "uppercase",
 											}}
 										>
-											Payment
+											付款
 										</Text>
 										<CardTitle style={{ fontSize: text.base.size }}>
-											You can now withdraw on crypto
+											现在可以提取加密货币了
 										</CardTitle>
-										<CardDescription>Add your wallet in settings to withdraw</CardDescription>
+										<CardDescription>在设置中添加钱包后即可提取</CardDescription>
 									</View>
 								</CardHeader>
 								<CardFooter>
-									<Link>Go to settings</Link>
+									<Link>前往设置</Link>
 								</CardFooter>
 							</Card>
 							<View style={{ flexDirection: "row", gap: space.x4, alignSelf: "stretch" }}>
-								{[
-									{
-										img: CARD_IMG.demo1,
-										name: "Indie Hackers",
-										members: "148 members",
-										avatar: AVATAR_IMG.red,
-										fallback: "JK",
-										by: "By John",
-									},
-									{
-										img: CARD_IMG.demo2,
-										name: "AI Builders",
-										members: "362 members",
-										avatar: AVATAR_IMG.blue,
-										fallback: "M",
-										by: "By Martha",
-									},
-								].map((item) => (
+									{[
+										{
+											img: CARD_IMG.demo1,
+											name: "Indie Hackers",
+											members: "148 名成员",
+											avatar: AVATAR_IMG.red,
+											fallback: "JK",
+											by: "由 张伟 创建",
+										},
+										{
+											img: CARD_IMG.demo2,
+											name: "AI Builders",
+											members: "362 名成员",
+											avatar: AVATAR_IMG.blue,
+											fallback: "M",
+											by: "由 玛莎 创建",
+										},
+									].map((item) => (
 									<Card gap={space.x2} style={{ flex: 1 }}>
 										<CardHeader>
 											<Avatar sizePx={56} radius={12} src={item.img} alt={item.name}>
@@ -1232,17 +1235,17 @@ function CardDemo() {
 										NEO
 									</CardTitle>
 									<CardDescription style={{ fontWeight: "500", color: "rgba(0,0,0,0.5)" }}>
-										Home Robot
+										家用机器人
 									</CardDescription>
 								</CardHeader>
 								<CardFooter style={{ justifyContent: "space-between", alignSelf: "stretch" }}>
-									<View style={{ gap: 2 }}>
-										<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: "#000000" }}>
-											Available soon
-										</Text>
-										<Text style={{ fontSize: text.xs.size, color: "rgba(0,0,0,0.6)" }}>Get notified</Text>
-									</View>
-									{whiteButton("Notify me")}
+										<View style={{ gap: 2 }}>
+											<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: "#000000" }}>
+												即将发售
+											</Text>
+											<Text style={{ fontSize: text.xs.size, color: "rgba(0,0,0,0.6)" }}>获取上架通知</Text>
+										</View>
+										{whiteButton("上架提醒我")}
 								</CardFooter>
 							</View>
 						</Card>
@@ -1260,19 +1263,19 @@ function CardDemo() {
 									<View style={{ gap: 2 }}>
 										<Text style={{ fontSize: 18, fontWeight: "500", color: "#000000" }}>NEO</Text>
 										<Text style={{ fontSize: text.xs.size, fontWeight: "500", color: "rgba(0,0,0,0.5)" }}>
-											$499/m
+											$499/月
 										</Text>
 									</View>
-									{whiteButton("Get now")}
+									{whiteButton("立即购买")}
 								</CardFooter>
 							</View>
 						</Card>
 						<View style={{ width: 219, justifyContent: "space-between", paddingVertical: space.x2 }}>
-							{[
-								{ img: CARD_IMG.robot, title: "Bridging the Future", when: "Today, 6:30 PM" },
-								{ img: CARD_IMG.avocado, title: "Avocado Hackathon", when: "Wed, 4:30 PM" },
-								{ img: CARD_IMG.oranges, title: "Sound Electro | Beyond art", when: "Fri, 8:00 PM" },
-							].map((item) => (
+								{[
+									{ img: CARD_IMG.robot, title: "连接未来", when: "今天 18:30" },
+									{ img: CARD_IMG.avocado, title: "牛油果黑客松", when: "周三 16:30" },
+									{ img: CARD_IMG.oranges, title: "声波电子 | 超越艺术", when: "周五 20:00" },
+								].map((item) => (
 								<Card variant="transparent" row gap={space.x3} padding={space.x1} style={{ alignSelf: "stretch" }}>
 									<Image
 									src={item.img}
@@ -1290,15 +1293,15 @@ function CardDemo() {
 					</View>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="With Form">
+			<DemoBlock title="带表单">
 				<Card width={448}>
 					<CardHeader>
-						<CardTitle>Login</CardTitle>
-						<CardDescription>Enter your credentials to access your account</CardDescription>
+						<CardTitle>登录</CardTitle>
+						<CardDescription>输入凭据以访问你的账户</CardDescription>
 					</CardHeader>
 					<CardContent style={{ gap: space.x4 }}>
 						<View style={{ gap: space.x1 }}>
-							<FieldLabel>Email</FieldLabel>
+							<FieldLabel>邮箱</FieldLabel>
 							<Input
 								placeholder="email@example.com"
 								secondary
@@ -1307,7 +1310,7 @@ function CardDemo() {
 							/>
 						</View>
 						<View style={{ gap: space.x1 }}>
-							<FieldLabel>Password</FieldLabel>
+							<FieldLabel>密码</FieldLabel>
 							<Input
 								placeholder="••••••••"
 								secondary
@@ -1317,14 +1320,14 @@ function CardDemo() {
 						</View>
 					</CardContent>
 					<CardFooter style={{ flexDirection: "column", alignSelf: "stretch", gap: space.x2 }}>
-						<StyledButton label="Sign In" stretch onPress={() => {}} />
+						<StyledButton label="登录" stretch onPress={() => {}} />
 						<View style={{ alignSelf: "stretch", flexDirection: "row", justifyContent: "center" }}>
-							<Link>Forgot password?</Link>
+							<Link>忘记密码？</Link>
 						</View>
 					</CardFooter>
 				</Card>
 			</DemoBlock>
-			<DemoBlock title="Custom Styles">
+			<DemoBlock title="自定义样式">
 				{/* 渐变（accent/12 → surface → surface-secondary）与两枚模糊光斑
 				    NSH 表达不了——取浅 accent 实底近似，光斑省略。 */}
 				<Card
@@ -1348,7 +1351,7 @@ function CardDemo() {
 						}}
 					>
 						<Text style={{ fontSize: text.xs.size, fontWeight: "500", color: T.accent }}>
-							Recommended
+							推荐
 						</Text>
 					</View>
 					<CardHeader style={{ flexDirection: "row", alignItems: "flex-start", gap: space.x3 }}>
@@ -1366,9 +1369,9 @@ function CardDemo() {
 							<Icon name="star" size={20} color={T.accent} />
 						</View>
 						<View style={{ gap: space.x1 }}>
-							<CardTitle>Upgrade to Pro</CardTitle>
+							<CardTitle>升级至 Pro</CardTitle>
 							<CardDescription>
-								Unlock team workflows and insights built for growing products.
+								解锁为成长型产品打造的团队协作与数据洞察。
 							</CardDescription>
 						</View>
 					</CardHeader>
@@ -1380,9 +1383,9 @@ function CardDemo() {
 							</View>
 						))}
 					</CardContent>
-					<CardFooter style={{ gap: space.x2, alignSelf: "stretch" }}>
-						<StyledButton label="Upgrade now" stretch />
-						<StyledButton label="Compare plans" variant={1} stretch />
+						<CardFooter style={{ gap: space.x2, alignSelf: "stretch" }}>
+							<StyledButton label="立即升级" stretch />
+							<StyledButton label="对比方案" variant={1} stretch />
 					</CardFooter>
 				</Card>
 			</DemoBlock>
@@ -1393,20 +1396,20 @@ function CardDemo() {
 function SeparatorDemo() {
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
+			<DemoBlock title="基本用法">
 				<View style={{ gap: space.x3, width: 320 }}>
-					<Text style={{ fontSize: text.sm.size, color: T.foreground }}>Content above</Text>
+					<Text style={{ fontSize: text.sm.size, color: T.foreground }}>上方内容</Text>
 					<View style={{ height: 1, backgroundColor: T.separator }} />
-					<Text style={{ fontSize: text.sm.size, color: T.foreground }}>Content below</Text>
+					<Text style={{ fontSize: text.sm.size, color: T.foreground }}>下方内容</Text>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Vertical">
+			<DemoBlock title="垂直">
 				<View style={{ flexDirection: "row", gap: space.x4, alignItems: "center", height: 40 }}>
-					<Text style={{ fontSize: text.sm.size, color: T.foreground }}>Left</Text>
+					<Text style={{ fontSize: text.sm.size, color: T.foreground }}>左</Text>
 					<View style={{ width: 1, alignSelf: "stretch", backgroundColor: T.separator }} />
-					<Text style={{ fontSize: text.sm.size, color: T.foreground }}>Center</Text>
+					<Text style={{ fontSize: text.sm.size, color: T.foreground }}>中</Text>
 					<View style={{ width: 1, alignSelf: "stretch", backgroundColor: T.separator }} />
-					<Text style={{ fontSize: text.sm.size, color: T.foreground }}>Right</Text>
+					<Text style={{ fontSize: text.sm.size, color: T.foreground }}>右</Text>
 				</View>
 			</DemoBlock>
 		</View>
@@ -1416,7 +1419,7 @@ function SeparatorDemo() {
 function SurfaceDemo() {
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Default">
+			<DemoBlock title="默认">
 				<View
 					style={{
 						padding: space.x4,
@@ -1426,16 +1429,16 @@ function SurfaceDemo() {
 						width: 360,
 					}}
 				>
-					<Text style={{ fontSize: text.sm.size, color: T.foreground }}>Default surface (white)</Text>
+					<Text style={{ fontSize: text.sm.size, color: T.foreground }}>默认表面（白色）</Text>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Secondary and Tertiary">
+			<DemoBlock title="次级与三级">
 				<View style={{ gap: space.x3 }}>
 					<View style={{ padding: space.x4, borderRadius: 24, backgroundColor: T.surfaceSecondary, width: 360 }}>
-						<Text style={{ fontSize: text.sm.size, color: T.foreground }}>Secondary surface</Text>
+						<Text style={{ fontSize: text.sm.size, color: T.foreground }}>次级表面</Text>
 					</View>
 					<View style={{ padding: space.x4, borderRadius: 24, backgroundColor: T.surfaceTertiary, width: 360 }}>
-						<Text style={{ fontSize: text.sm.size, color: T.foreground }}>Tertiary surface</Text>
+						<Text style={{ fontSize: text.sm.size, color: T.foreground }}>三级表面</Text>
 					</View>
 				</View>
 			</DemoBlock>
@@ -1470,10 +1473,10 @@ function ToolbarDemo() {
 	);
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
+			<DemoBlock title="基本用法">
 				<View style={{ flexDirection: "row" }}>{iconRow}</View>
 			</DemoBlock>
-			<DemoBlock title="Attached">
+			<DemoBlock title="贴附">
 				<View
 					style={{
 						flexDirection: "row",
@@ -1488,7 +1491,7 @@ function ToolbarDemo() {
 					{iconRow}
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Vertical">
+			<DemoBlock title="纵向">
 				<View
 					style={{
 						flexDirection: "column",
@@ -1549,13 +1552,13 @@ function Kbd(props: { children: string; light?: boolean }) {
 function KbdDemo() {
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
+			<DemoBlock title="基本用法">
 				<View style={{ flexDirection: "row", gap: space.x1_5, alignItems: "center" }}>
 					<Kbd>⌘</Kbd>
 					<Kbd>K</Kbd>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Combinations">
+			<DemoBlock title="组合键">
 				<View style={{ gap: space.x3 }}>
 					<View style={{ flexDirection: "row", gap: space.x1_5, alignItems: "center" }}>
 						<Kbd>⌘</Kbd>
@@ -1569,7 +1572,7 @@ function KbdDemo() {
 					</View>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Light">
+			<DemoBlock title="浅色">
 				<View style={{ flexDirection: "row", gap: space.x1_5, alignItems: "center" }}>
 					<Kbd light>Esc</Kbd>
 					<Kbd light>Tab</Kbd>
@@ -1585,22 +1588,22 @@ function KbdDemo() {
 
 function TypographyDemo() {
 	const samples: Array<{ label: string; style: { fontSize: number; fontWeight: "400" | "500" | "700" } }> = [
-		{ label: "Heading 1", style: { fontSize: 40, fontWeight: "700" } },
-		{ label: "Heading 2", style: { fontSize: 32, fontWeight: "700" } },
-		{ label: "Heading 3", style: { fontSize: 26, fontWeight: "700" } },
-		{ label: "Heading 4", style: { fontSize: 21, fontWeight: "700" } },
-		{ label: "Title", style: { fontSize: 17, fontWeight: "500" } },
-		{ label: "Body", style: { fontSize: text.sm.size, fontWeight: "400" } },
+		{ label: "标题 1", style: { fontSize: 40, fontWeight: "700" } },
+		{ label: "标题 2", style: { fontSize: 32, fontWeight: "700" } },
+		{ label: "标题 3", style: { fontSize: 26, fontWeight: "700" } },
+		{ label: "标题 4", style: { fontSize: 21, fontWeight: "700" } },
+		{ label: "题目", style: { fontSize: 17, fontWeight: "500" } },
+		{ label: "正文", style: { fontSize: text.sm.size, fontWeight: "400" } },
 	];
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
+			<DemoBlock title="基本用法">
 				<View style={{ gap: space.x2 }}>
 					{samples.map((sample) => (
 						<Text style={{ ...sample.style, color: T.foreground }}>{sample.label}</Text>
 					))}
 					<Text style={{ fontSize: text.sm.size, color: T.muted }}>
-						Muted body text for secondary information.
+						用于次要信息的弱化正文文字。
 					</Text>
 				</View>
 			</DemoBlock>
@@ -1611,20 +1614,20 @@ function TypographyDemo() {
 function TextKitDemo() {
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
-				<Text style={{ fontSize: text.sm.size, color: T.foreground }}>The quick brown fox jumps over the lazy dog</Text>
+			<DemoBlock title="基本用法">
+				<Text style={{ fontSize: text.sm.size, color: T.foreground }}>敏捷的棕色狐狸跳过了懒惰的狗</Text>
 			</DemoBlock>
-			<DemoBlock title="Sizes">
+			<DemoBlock title="尺寸">
 				<View style={{ gap: space.x1 }}>
-					<Text style={{ fontSize: 24, fontWeight: "700", color: T.foreground }}>Large text</Text>
-					<Text style={{ fontSize: text.base.size, fontWeight: "500", color: T.foreground }}>Medium text</Text>
-					<Text style={{ fontSize: text.sm.size, color: T.foreground }}>Small text</Text>
-					<Text style={{ fontSize: text.xs.size, color: T.muted }}>Tiny muted text</Text>
+					<Text style={{ fontSize: 24, fontWeight: "700", color: T.foreground }}>大号文字</Text>
+					<Text style={{ fontSize: text.base.size, fontWeight: "500", color: T.foreground }}>中号文字</Text>
+					<Text style={{ fontSize: text.sm.size, color: T.foreground }}>小号文字</Text>
+					<Text style={{ fontSize: text.xs.size, color: T.muted }}>极小弱化文字</Text>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Muted">
+			<DemoBlock title="弱化">
 				<Text style={{ fontSize: text.sm.size, color: T.muted }}>
-					Secondary information that provides additional context.
+					提供补充背景信息的次要内容。
 				</Text>
 			</DemoBlock>
 		</View>
@@ -1934,23 +1937,23 @@ function TableFooter(props: { children: JSX.Element | JSX.Element[] }) {
 }
 
 const TABLE_USERS = [
-	{ email: "kate@acme.com", id: 1, name: "Kate Moore", role: "CEO", status: "Active" },
-	{ email: "john@acme.com", id: 2, name: "John Smith", role: "CTO", status: "Active" },
-	{ email: "sara@acme.com", id: 3, name: "Sara Johnson", role: "CMO", status: "On Leave" },
-	{ email: "michael@acme.com", id: 4, name: "Michael Brown", role: "CFO", status: "Active" },
+	{ email: "kate@acme.com", id: 1, name: "李静", role: "首席执行官", status: "在职" },
+	{ email: "john@acme.com", id: 2, name: "张伟", role: "首席技术官", status: "在职" },
+	{ email: "sara@acme.com", id: 3, name: "王芳", role: "首席营销官", status: "休假" },
+	{ email: "michael@acme.com", id: 4, name: "王强", role: "首席财务官", status: "在职" },
 ];
 
 const TABLE_COLUMNS: TableColumnSpec[] = [
-	{ id: "name", label: "Name" },
-	{ id: "role", label: "Role" },
-	{ id: "status", label: "Status" },
-	{ id: "email", label: "Email" },
+	{ id: "name", label: "姓名" },
+	{ id: "role", label: "职位" },
+	{ id: "status", label: "状态" },
+	{ id: "email", label: "邮箱" },
 ];
 
 const TABLE_STATUS_COLOR = {
-	Active: "success",
-	Inactive: "danger",
-	"On Leave": "warning",
+	在职: "success",
+	停用: "danger",
+	休假: "warning",
 } as const;
 
 /** 用户行：Name / Role / Status / Email 四格纯文本。 */
@@ -1970,32 +1973,32 @@ const userRow = (
 
 /** 各演示的数据集 —— 与 HeroUI 文档示例逐条相同。 */
 const TABLE_ALL_USERS = [
-	{ email: "kate@acme.com", id: 1, name: "Kate Moore", role: "CEO", status: "Active" },
-	{ email: "john@acme.com", id: 2, name: "John Smith", role: "CTO", status: "Active" },
-	{ email: "sara@acme.com", id: 3, name: "Sara Johnson", role: "CMO", status: "On Leave" },
-	{ email: "michael@acme.com", id: 4, name: "Michael Brown", role: "CFO", status: "Active" },
-	{ email: "emily@acme.com", id: 5, name: "Emily Davis", role: "Product Manager", status: "Inactive" },
-	{ email: "davis@acme.com", id: 6, name: "Davis Wilson", role: "Lead Designer", status: "Active" },
-	{ email: "olivia@acme.com", id: 7, name: "Olivia Martinez", role: "Frontend Engineer", status: "Active" },
-	{ email: "james@acme.com", id: 8, name: "James Taylor", role: "Backend Engineer", status: "Active" },
-	{ email: "sophia@acme.com", id: 9, name: "Sophia Anderson", role: "QA Engineer", status: "On Leave" },
-	{ email: "liam@acme.com", id: 10, name: "Liam Thomas", role: "DevOps Engineer", status: "Active" },
-	{ email: "lucas@acme.com", id: 11, name: "Lucas Martinez", role: "Product Manager", status: "Active" },
-	{ email: "emma@acme.com", id: 12, name: "Emma Johnson", role: "Frontend Engineer", status: "Active" },
-	{ email: "noah@acme.com", id: 13, name: "Noah Davis", role: "Backend Engineer", status: "Active" },
-	{ email: "ava@acme.com", id: 14, name: "Ava Wilson", role: "Lead Designer", status: "Active" },
-	{ email: "oliver@acme.com", id: 15, name: "Oliver Martinez", role: "Frontend Engineer", status: "Active" },
-	{ email: "isabella@acme.com", id: 16, name: "Isabella Johnson", role: "Backend Engineer", status: "Active" },
-	{ email: "mia@acme.com", id: 17, name: "Mia Davis", role: "Lead Designer", status: "Active" },
-	{ email: "william@acme.com", id: 18, name: "William Wilson", role: "Frontend Engineer", status: "Active" },
+	{ email: "kate@acme.com", id: 1, name: "李静", role: "首席执行官", status: "在职" },
+	{ email: "john@acme.com", id: 2, name: "张伟", role: "首席技术官", status: "在职" },
+	{ email: "sara@acme.com", id: 3, name: "王芳", role: "首席营销官", status: "休假" },
+	{ email: "michael@acme.com", id: 4, name: "王强", role: "首席财务官", status: "在职" },
+	{ email: "emily@acme.com", id: 5, name: "陈雨", role: "产品经理", status: "停用" },
+	{ email: "davis@acme.com", id: 6, name: "吴磊", role: "设计负责人", status: "在职" },
+	{ email: "olivia@acme.com", id: 7, name: "林芳", role: "前端工程师", status: "在职" },
+	{ email: "james@acme.com", id: 8, name: "赵鹏", role: "后端工程师", status: "在职" },
+	{ email: "sophia@acme.com", id: 9, name: "孙悦", role: "测试工程师", status: "休假" },
+	{ email: "liam@acme.com", id: 10, name: "郑凯", role: "运维工程师", status: "在职" },
+	{ email: "lucas@acme.com", id: 11, name: "何俊", role: "产品经理", status: "在职" },
+	{ email: "emma@acme.com", id: 12, name: "高倩", role: "前端工程师", status: "在职" },
+	{ email: "noah@acme.com", id: 13, name: "冯宇", role: "后端工程师", status: "在职" },
+	{ email: "ava@acme.com", id: 14, name: "蒋琳", role: "设计负责人", status: "在职" },
+	{ email: "oliver@acme.com", id: 15, name: "韩磊", role: "前端工程师", status: "在职" },
+	{ email: "isabella@acme.com", id: 16, name: "沈悦", role: "后端工程师", status: "在职" },
+	{ email: "mia@acme.com", id: 17, name: "罗雪", role: "设计负责人", status: "在职" },
+	{ email: "william@acme.com", id: 18, name: "宋杰", role: "前端工程师", status: "在职" },
 ];
 
 const TABLE_SORT_USERS = [
-	{ email: "kate@acme.com", id: 1, name: "Kate Moore", role: "CEO", status: "Active" },
-	{ email: "john@acme.com", id: 2, name: "John Smith", role: "CTO", status: "Active" },
-	{ email: "sara@acme.com", id: 3, name: "Sara Johnson", role: "CMO", status: "On Leave" },
-	{ email: "michael@acme.com", id: 4, name: "Michael Brown", role: "CFO", status: "Active" },
-	{ email: "emily@acme.com", id: 5, name: "Emily Davis", role: "Product Manager", status: "Inactive" },
+	{ email: "kate@acme.com", id: 1, name: "李静", role: "首席执行官", status: "在职" },
+	{ email: "john@acme.com", id: 2, name: "张伟", role: "首席技术官", status: "在职" },
+	{ email: "sara@acme.com", id: 3, name: "王芳", role: "首席营销官", status: "休假" },
+	{ email: "michael@acme.com", id: 4, name: "王强", role: "首席财务官", status: "在职" },
+	{ email: "emily@acme.com", id: 5, name: "陈雨", role: "产品经理", status: "停用" },
 ];
 
 type TableTreeNode = {
@@ -2011,86 +2014,86 @@ const TABLE_TREE: TableTreeNode[] = [
 		children: [
 			{
 				children: [
-					{ children: [], date: "7/10/2025", id: "3", title: "Weekly Report", type: "File" },
-					{ children: [], date: "8/20/2025", id: "4", title: "Budget", type: "File" },
+					{ children: [], date: "7/10/2025", id: "3", title: "周报", type: "文件" },
+					{ children: [], date: "8/20/2025", id: "4", title: "预算", type: "文件" },
 				],
 				date: "8/2/2025",
 				id: "2",
-				title: "Project",
-				type: "Directory",
+				title: "项目",
+				type: "文件夹",
 			},
 		],
 		date: "10/20/2025",
 		id: "1",
-		title: "Documents",
-		type: "Directory",
+		title: "文档",
+		type: "文件夹",
 	},
 	{
 		children: [
-			{ children: [], date: "1/23/2026", id: "6", title: "Image 1", type: "File" },
-			{ children: [], date: "2/3/2026", id: "7", title: "Image 2", type: "File" },
+			{ children: [], date: "1/23/2026", id: "6", title: "图片 1", type: "文件" },
+			{ children: [], date: "2/3/2026", id: "7", title: "图片 2", type: "文件" },
 		],
 		date: "2/3/2026",
 		id: "5",
-		title: "Photos",
-		type: "Directory",
+		title: "照片",
+		type: "文件夹",
 	},
 ];
 
 const TABLE_PAGING_USERS = [
-	{ email: "kate@acme.com", id: 1, name: "Kate Moore", role: "CEO", status: "Active" },
-	{ email: "john@acme.com", id: 2, name: "John Smith", role: "CTO", status: "Active" },
-	{ email: "sara@acme.com", id: 3, name: "Sara Johnson", role: "CMO", status: "On Leave" },
-	{ email: "michael@acme.com", id: 4, name: "Michael Brown", role: "CFO", status: "Active" },
-	{ email: "emily@acme.com", id: 5, name: "Emily Davis", role: "Product Manager", status: "Inactive" },
-	{ email: "davis@acme.com", id: 6, name: "Davis Wilson", role: "Lead Designer", status: "Active" },
-	{ email: "olivia@acme.com", id: 7, name: "Olivia Martinez", role: "Frontend Engineer", status: "Active" },
-	{ email: "james@acme.com", id: 8, name: "James Taylor", role: "Backend Engineer", status: "Active" },
+	{ email: "kate@acme.com", id: 1, name: "李静", role: "首席执行官", status: "在职" },
+	{ email: "john@acme.com", id: 2, name: "张伟", role: "首席技术官", status: "在职" },
+	{ email: "sara@acme.com", id: 3, name: "王芳", role: "首席营销官", status: "休假" },
+	{ email: "michael@acme.com", id: 4, name: "王强", role: "首席财务官", status: "在职" },
+	{ email: "emily@acme.com", id: 5, name: "陈雨", role: "产品经理", status: "停用" },
+	{ email: "davis@acme.com", id: 6, name: "吴磊", role: "设计负责人", status: "在职" },
+	{ email: "olivia@acme.com", id: 7, name: "林芳", role: "前端工程师", status: "在职" },
+	{ email: "james@acme.com", id: 8, name: "赵鹏", role: "后端工程师", status: "在职" },
 ];
 
 const TABLE_RESIZE_USERS = [
-	{ email: "kate@acme.com", id: 1, name: "Kate Moore", role: "CEO", status: "Active" },
-	{ email: "john@acme.com", id: 2, name: "John Smith", role: "CTO", status: "Active" },
-	{ email: "sara@acme.com", id: 3, name: "Sara Johnson", role: "CMO", status: "On Leave" },
-	{ email: "michael@acme.com", id: 4, name: "Michael Brown", role: "CFO", status: "Active" },
-	{ email: "emily@acme.com", id: 5, name: "Emily Davis", role: "Product Manager", status: "Inactive" },
+	{ email: "kate@acme.com", id: 1, name: "李静", role: "首席执行官", status: "在职" },
+	{ email: "john@acme.com", id: 2, name: "张伟", role: "首席技术官", status: "在职" },
+	{ email: "sara@acme.com", id: 3, name: "王芳", role: "首席营销官", status: "休假" },
+	{ email: "michael@acme.com", id: 4, name: "王强", role: "首席财务官", status: "在职" },
+	{ email: "emily@acme.com", id: 5, name: "陈雨", role: "产品经理", status: "停用" },
 ];
 
 const TABLE_WORKERS = [
 	{
 		email: "kate@acme.com",
 		id: 4586932,
-		name: "Kate Moore",
-		role: "Chief Executive Officer",
-		status: "Active",
+		name: "李静",
+		role: "首席执行官",
+		status: "在职",
 	},
 	{
 		email: "john@acme.com",
 		id: 5273849,
-		name: "John Smith",
-		role: "Chief Technology Officer",
-		status: "Active",
+		name: "张伟",
+		role: "首席技术官",
+		status: "在职",
 	},
 	{
 		email: "sara@acme.com",
 		id: 7492836,
-		name: "Sara Johnson",
-		role: "Chief Marketing Officer",
-		status: "On Leave",
+		name: "王芳",
+		role: "首席营销官",
+		status: "休假",
 	},
 	{
 		email: "michael@acme.com",
 		id: 8293746,
-		name: "Michael Brown",
-		role: "Chief Financial Officer",
-		status: "Active",
+		name: "王强",
+		role: "首席财务官",
+		status: "在职",
 	},
 	{
 		email: "emily@acme.com",
 		id: 1234567,
-		name: "Emily Davis",
-		role: "Product Manager",
-		status: "Inactive",
+		name: "陈雨",
+		role: "产品经理",
+		status: "停用",
 	},
 ];
 
@@ -2222,7 +2225,7 @@ function TableDemo() {
 
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Usage">
+			<DemoBlock title="基本用法">
 				<TableRoot>
 					<TableHeader columns={TABLE_COLUMNS} />
 					{TABLE_USERS.map((user, index) => (
@@ -2235,7 +2238,7 @@ function TableDemo() {
 					))}
 				</TableRoot>
 			</DemoBlock>
-			<DemoBlock title="Secondary Variant">
+			<DemoBlock title="次级形态">
 				<TableRoot variant="secondary">
 					<TableHeader columns={TABLE_COLUMNS} variant="secondary" />
 					{TABLE_USERS.map((user, index) =>
@@ -2243,7 +2246,7 @@ function TableDemo() {
 					)}
 				</TableRoot>
 			</DemoBlock>
-			<DemoBlock title="Async Loading">
+			<DemoBlock title="异步加载">
 				<TableRoot>
 					<TableHeader columns={TABLE_COLUMNS} />
 					<TableScrollBody
@@ -2286,7 +2289,7 @@ function TableDemo() {
 					</TableScrollBody>
 				</TableRoot>
 			</DemoBlock>
-			<DemoBlock title="Sorting">
+			<DemoBlock title="排序">
 				<TableRoot>
 					<TableHeader columns={sortColumns} sort={sort()} onSortPress={toggleSort} />
 					{sortedUsers().map((user, index, all) => (
@@ -2299,7 +2302,7 @@ function TableDemo() {
 					))}
 				</TableRoot>
 			</DemoBlock>
-			<DemoBlock title="Selection">
+			<DemoBlock title="选择">
 				<View style={{ gap: space.x3 }}>
 					<TableRoot>
 						<TableHeader
@@ -2336,21 +2339,21 @@ function TableDemo() {
 							</TableRow>
 						))}
 					</TableRoot>
-					<View style={{ flexDirection: "row" }}>
-						<Text style={{ fontSize: text.sm.size, color: T.muted }}>Selected: </Text>
-						<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>
-							{selected().size > 0 ? Array.from(selected()).join(", ") : "None"}
-						</Text>
+						<View style={{ flexDirection: "row" }}>
+							<Text style={{ fontSize: text.sm.size, color: T.muted }}>已选：</Text>
+							<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>
+								{selected().size > 0 ? Array.from(selected()).join(", ") : "无"}
+							</Text>
 					</View>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Expandable Rows">
+			<DemoBlock title="可展开行">
 				<TableRoot>
 					<TableHeader
 						columns={[
-							{ id: "name", label: "Name", flex: 1.4 },
-							{ id: "type", label: "Type", flex: 0.8 },
-							{ id: "date", label: "Date Modified", flex: 1 },
+								{ id: "name", label: "姓名", flex: 1.4 },
+								{ id: "type", label: "类型", flex: 0.8 },
+								{ id: "date", label: "修改日期", flex: 1 },
 						]}
 					/>
 					{treeRows().map((row, index, all) => (
@@ -2394,12 +2397,12 @@ function TableDemo() {
 					))}
 				</TableRoot>
 			</DemoBlock>
-			<DemoBlock title="Pagination">
+			<DemoBlock title="分页">
 				<TableRoot
 					footer={
 						<TableFooter>
 							<Text style={{ fontSize: text.sm.size, color: T.muted }}>
-								{`${(page() - 1) * 4 + 1} to ${Math.min(page() * 4, TABLE_PAGING_USERS.length)} of ${TABLE_PAGING_USERS.length} results`}
+								{`第 ${(page() - 1) * 4 + 1} – ${Math.min(page() * 4, TABLE_PAGING_USERS.length)} 条，共 ${TABLE_PAGING_USERS.length} 条`}
 							</Text>
 							<View style={{ flexDirection: "row", alignItems: "center", gap: space.x1 }}>
 								<Button
@@ -2418,7 +2421,7 @@ function TableDemo() {
 									hoverStyle={{ backgroundColor: T.defaultHover }}
 								>
 									<Icon name="chevron-left" size={14} color={T.foreground} />
-									<Text style={{ fontSize: text.xs.size, color: T.foreground }}>Prev</Text>
+									<Text style={{ fontSize: text.xs.size, color: T.foreground }}>上一页</Text>
 								</Button>
 								{Array.from({ length: pageCount }, (_, i) => i + 1).map((n) => (
 									<Button
@@ -2455,7 +2458,7 @@ function TableDemo() {
 									}}
 									hoverStyle={{ backgroundColor: T.defaultHover }}
 								>
-									<Text style={{ fontSize: text.xs.size, color: T.foreground }}>Next</Text>
+									<Text style={{ fontSize: text.xs.size, color: T.foreground }}>下一页</Text>
 									<Icon name="chevron-right" size={14} color={T.foreground} />
 								</Button>
 							</View>
@@ -2473,7 +2476,7 @@ function TableDemo() {
 					))}
 				</TableRoot>
 			</DemoBlock>
-			<DemoBlock title="Column Resizing">
+			<DemoBlock title="列宽调整">
 				<View style={{ gap: space.x2 }}>
 					<TableRoot>
 						<TableHeader columns={TABLE_COLUMNS} />
@@ -2497,7 +2500,7 @@ function TableDemo() {
 					</Text>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Empty State">
+			<DemoBlock title="空状态">
 				<TableRoot>
 					<TableHeader columns={TABLE_COLUMNS} />
 					<View
@@ -2509,11 +2512,11 @@ function TableDemo() {
 						}}
 					>
 						<Icon name="inbox" size={24} color={T.muted} />
-						<Text style={{ fontSize: text.sm.size, color: T.muted }}>No results found</Text>
+						<Text style={{ fontSize: text.sm.size, color: T.muted }}>未找到结果</Text>
 					</View>
 				</TableRoot>
 			</DemoBlock>
-			<DemoBlock title="Custom Cells">
+			<DemoBlock title="自定义单元格">
 				{/* 六列定宽（WORKER_COL）+ 表体 minWidth = 列宽之和，装进 TableRoot 的横向
 				    Scroll：2026-10-26 人工报「有些地方溢出」——此前六列 flex 硬塞 760 的内容
 				    列，Worker ID（编号 + 复制钮）、Role 长职称、Actions 三颗钮都装不下，
@@ -2535,11 +2538,11 @@ function TableDemo() {
 									/>
 								),
 							},
-							{ id: "id", label: "Worker ID", sortable: true, width: WORKER_COL.id },
-							{ id: "name", label: "Member", sortable: true, width: WORKER_COL.name },
-							{ id: "role", label: "Role", sortable: true, width: WORKER_COL.role },
-							{ id: "status", label: "Status", sortable: true, width: WORKER_COL.status },
-							{ id: "actions", label: "Actions", align: "end", width: WORKER_COL.actions },
+							{ id: "id", label: "工号", sortable: true, width: WORKER_COL.id },
+							{ id: "name", label: "成员", sortable: true, width: WORKER_COL.name },
+							{ id: "role", label: "职位", sortable: true, width: WORKER_COL.role },
+							{ id: "status", label: "状态", sortable: true, width: WORKER_COL.status },
+							{ id: "actions", label: "操作", align: "end", width: WORKER_COL.actions },
 						]}
 						sort={workerSort()}
 						onSortPress={toggleWorkerSort}
@@ -2613,10 +2616,10 @@ function TableDemo() {
 // ---------------------------------------------------------------------------
 
 const LIST_ITEMS = [
-	{ id: "home", label: "Home", icon: "house" },
-	{ id: "search", label: "Search", icon: "search" },
-	{ id: "notifications", label: "Notifications", icon: "bell" },
-	{ id: "settings", label: "Settings", icon: "settings" },
+	{ id: "home", label: "首页", icon: "house" },
+	{ id: "search", label: "搜索", icon: "search" },
+	{ id: "notifications", label: "通知", icon: "bell" },
+	{ id: "settings", label: "设置", icon: "settings" },
 ];
 
 /** ListBox：白卡 p 8、条目 min-h 36 圆角 16、hover default、选中 accent-soft。 */
@@ -2684,10 +2687,10 @@ function ListBox(props: { multiple?: boolean; width?: number }) {
 function ListBoxDemo() {
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
+			<DemoBlock title="基本用法">
 				<ListBox />
 			</DemoBlock>
-			<DemoBlock title="Multiple Selection">
+			<DemoBlock title="多选">
 				<ListBox multiple />
 			</DemoBlock>
 		</View>
@@ -2716,11 +2719,11 @@ function ListGroupDemo() {
 	);
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
+			<DemoBlock title="基本用法">
 				<View style={{ gap: space.x1, width: 320 }}>
-					<Text style={{ fontSize: text.xs.size, fontWeight: "500", color: T.muted }}>SECTION 1</Text>
+					<Text style={{ fontSize: text.xs.size, fontWeight: "500", color: T.muted }}>分组 1</Text>
 					{LIST_ITEMS.slice(0, 2).map(row)}
-					<Text style={{ fontSize: text.xs.size, fontWeight: "500", color: T.muted, marginTop: space.x2 }}>SECTION 2</Text>
+					<Text style={{ fontSize: text.xs.size, fontWeight: "500", color: T.muted, marginTop: space.x2 }}>分组 2</Text>
 					{LIST_ITEMS.slice(2).map(row)}
 				</View>
 			</DemoBlock>
@@ -2731,19 +2734,46 @@ function ListGroupDemo() {
 export {
 	Avatar,
 	AvatarDemo,
+	AvatarGroup,
 	AvatarGroupDemo,
+	Badge,
 	BadgeDemo,
+	Card,
 	CardDemo,
+	CardContent,
+	CardDescription,
+	CardFooter,
+	CardHeader,
+	CardTitle,
 	Chip,
 	ChipDemo,
+	Kbd,
 	KbdDemo,
 	ListBoxDemo,
 	ListGroupDemo,
 	SeparatorDemo,
 	SurfaceDemo,
 	TableDemo,
+	TableFooter,
+	TableHeader,
+	TableHeaderCell,
+	TableRoot,
+	TableRow,
+	TableScrollBody,
+	TableCell,
 	TagGroupDemo,
 	TextKitDemo,
 	ToolbarDemo,
 	TypographyDemo,
+};
+export type {
+	AvatarColor,
+	BadgeColor,
+	BadgePlacement,
+	BadgeSize,
+	BadgeVariant,
+	TableColumnSpec,
+	TableSort,
+	TableSortDirection,
+	TableVariant,
 };

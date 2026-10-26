@@ -14,7 +14,7 @@
 // 渐隐滚动区：四向渐隐随滚动显隐（onLayout+onScroll → effect → 动画值绑
 // 渐变层 opacity），visibility 可强制、onVisibilityChange 汇报。PressableFeedback = 按下缩放反馈的卡片。
 
-import { Input, Scroll, Text, View, effect, signal, type JSX, type YNode } from "nsh";
+import { Input, Scroll, Text, View, effect, signal, type JSX, type Signal, type YNode } from "nsh";
 import { createAnimatedValue, type AnimatedValue } from "nsh/animated";
 import { PanResponder } from "nsh/gesture";
 import { Button } from "nsh/base";
@@ -76,8 +76,11 @@ function Slider(props: {
 	const fracs = (vs: number[]) => vs.map((v) => clamp01((v - min) / (max - min)));
 	const setAnims = (fr: number[]) => {
 		const s = span();
-		thumbA.set(12 + fr[0] * s - 14);
-		if (fr.length > 1) thumbB.set(12 + fr[1] * s - 14);
+		// 拇指中心 = 距 min 端 12 + fr·s；纵向的 min 在底，而 locationY 自顶
+		// 量，所以纵向换 (1-fr)·s（填充/端帽的 min 端一直在底，别处勿再翻）。
+		const thumbAt = (f: number) => 12 + (vertical ? 1 - f : f) * s - 14;
+		thumbA.set(thumbAt(fr[0]));
+		if (fr.length > 1) thumbB.set(thumbAt(fr[1]));
 		// 纵向填充自底向上长，位移取负（原点在底缘）。
 		fillShift.set((vertical ? -1 : 1) * (fr.length > 1 ? fr[0] * s : 0));
 		fillScale.set(fr.length > 1 ? fr[1] - fr[0] : fr[0]);
@@ -112,22 +115,25 @@ function Slider(props: {
 			const s = span();
 			if (props.disabled || s <= 0) return;
 			const pos = vertical ? e.locationY : e.locationX;
+			// 统一换算成「距 min 端」的长：纵向 min 在底、locationY 自顶量，
+			// 先翻一次，之后选拇指与取值同口径（勿在取值处再翻）。
+			const at = vertical ? s - (pos - 12) : pos - 12;
 			const vs = values();
 			let index = 0;
 			if (vs.length > 1) {
-				const at = pos - 12;
 				const fr = fracs(vs);
 				index = Math.abs(at - fr[1] * s) < Math.abs(at - fr[0] * s) ? 1 : 0;
 			}
 			active.set(index);
 			dragging.set(index);
-			apply(index, clamp01((pos - 12) / s));
+			apply(index, clamp01(at / s));
 		},
 		onPanResponderMove: (e) => {
 			const s = span();
 			if (props.disabled || dragging() < 0 || s <= 0) return;
 			const pos = vertical ? e.locationY : e.locationX;
-			apply(active(), clamp01((pos - 12) / s));
+			const at = vertical ? s - (pos - 12) : pos - 12;
+			apply(active(), clamp01(at / s));
 		},
 		onPanResponderRelease: () => dragging.set(-1),
 		onPanResponderTerminate: () => dragging.set(-1),
@@ -304,10 +310,12 @@ function Slider(props: {
 
 function SliderDemo() {
 	// onChange 的联合类型适配到各自的信号（单选 / 区间在演示里是已知档）。
-	const asSingle = (set: (v: number) => void) => (next: number | number[]) =>
-		set(Array.isArray(next) ? next[0] : next);
-	const asRange = (set: (v: number[]) => void) => (next: number | number[]) =>
-		set(Array.isArray(next) ? next : [next]);
+	// 收信号对象而非解下来的 .set——set 是原生方法，裸传丢 this 会报
+	// 「not a live signal」。
+	const asSingle = (sig: Signal<number>) => (next: number | number[]) =>
+		sig.set(Array.isArray(next) ? next[0] : next);
+	const asRange = (sig: Signal<number[]>) => (next: number | number[]) =>
+		sig.set(Array.isArray(next) ? next : [next]);
 	const volume = signal(30);
 	const muted = signal(30);
 	const verticalVolume = signal(30);
@@ -315,49 +323,49 @@ function SliderDemo() {
 	const controlled = signal(25);
 	const usd = signal(60);
 	const range = signal([25, 75]);
-	const usdFormat = (v: number) => `$${v}`;
+	const usdFormat = (v: number) => `¥${v}`;
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Usage">
-				<Slider value={() => volume()} onChange={asSingle(volume.set)} label="Volume" />
+			<DemoBlock title="基本用法">
+				<Slider value={() => volume()} onChange={asSingle(volume)} label="音量" />
 			</DemoBlock>
-			<DemoBlock title="Disabled">
-				<Slider disabled value={() => muted()} onChange={asSingle(muted.set)} label="Volume" />
+			<DemoBlock title="禁用态">
+				<Slider disabled value={() => muted()} onChange={asSingle(muted)} label="音量" />
 			</DemoBlock>
-			<DemoBlock title="Vertical">
+			<DemoBlock title="纵向">
 				<View style={{ alignItems: "center" }}>
 					<Slider
 						vertical
 						value={() => verticalVolume()}
-						onChange={asSingle(verticalVolume.set)}
-						label="Volume"
+						onChange={asSingle(verticalVolume)}
+						label="音量"
 					/>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Range">
+			<DemoBlock title="区间">
 				<Slider
 					value={() => price()}
-					onChange={asRange(price.set)}
-					label="Price Range"
+					onChange={asRange(price)}
+					label="价格区间"
 					minValue={0}
 					maxValue={1000}
 					step={50}
 					format={usdFormat}
 				/>
 			</DemoBlock>
-			<DemoBlock title="Controlled Value">
+			<DemoBlock title="受控用法">
 				<View style={{ gap: space.x4 }}>
-					<Slider value={() => controlled()} onChange={asSingle(controlled.set)} label="Volume" />
+					<Slider value={() => controlled()} onChange={asSingle(controlled)} label="音量" />
 					<Text style={{ fontSize: text.sm.size, color: T.muted }}>
-						{`Current value: ${controlled()}`}
+						{`当前值：${controlled()}`}
 					</Text>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Custom Value Formatting">
-				<Slider value={() => usd()} onChange={asSingle(usd.set)} label="Price" format={usdFormat} />
+			<DemoBlock title="自定义取值格式">
+				<Slider value={() => usd()} onChange={asSingle(usd)} label="价格" format={usdFormat} />
 			</DemoBlock>
-			<DemoBlock title="Custom Output">
-				<Slider value={() => range()} onChange={asRange(range.set)} label="Range" />
+			<DemoBlock title="自定义输出">
+				<Slider value={() => range()} onChange={asRange(range)} label="区间" />
 			</DemoBlock>
 		</View>
 	);
@@ -367,7 +375,7 @@ function SliderDemo() {
 // Autocomplete / ComboBox
 // ---------------------------------------------------------------------------
 
-const FRUITS = ["Apple", "Banana", "Cherry", "Mango", "Pineapple", "Watermelon"];
+const FRUITS = ["苹果", "香蕉", "樱桃", "芒果", "菠萝", "西瓜"];
 
 /** 建议浮层：白卡 + 条目 hover 灰 + 选中 accent-soft。 */
 function SuggestPopover(props: {
@@ -589,7 +597,7 @@ function Autocomplete(props: {
 							when={hasValue()}
 							else={
 								<Text style={{ flex: 1, fontSize: text.sm.size, color: T.muted }}>
-									{props.placeholder ?? "Select an item"}
+									{props.placeholder ?? "选择一项"}
 								</Text>
 							}
 						>
@@ -603,7 +611,7 @@ function Autocomplete(props: {
 						when={hasValue()}
 						else={
 							<Text style={{ flex: 1, fontSize: text.sm.size, color: T.muted }}>
-								{props.placeholder ?? "Select items"}
+								{props.placeholder ?? "选择多项"}
 							</Text>
 						}
 					>
@@ -674,8 +682,8 @@ function Autocomplete(props: {
 				<View style={{ paddingHorizontal: space.x3, paddingVertical: space.x1 }}>
 					<SearchField
 						value={query}
-						onChange={query.set}
-						placeholder={props.searchPlaceholder ?? "Search..."}
+						onChange={(v) => query.set(v)}
+						placeholder={props.searchPlaceholder ?? "搜索..."}
 						secondary
 					/>
 				</View>
@@ -690,7 +698,7 @@ function Autocomplete(props: {
 								padding: space.x3,
 							}}
 						>
-							No results found
+							未找到结果
 						</Text>
 					}
 				>
@@ -735,79 +743,79 @@ function Autocomplete(props: {
 }
 
 const AC_STATES: AutocompleteItem[] = [
-	{ id: "florida", label: "Florida" },
-	{ id: "delaware", label: "Delaware" },
-	{ id: "california", label: "California" },
-	{ id: "texas", label: "Texas" },
-	{ id: "new-york", label: "New York" },
-	{ id: "washington", label: "Washington" },
+	{ id: "florida", label: "佛罗里达" },
+	{ id: "delaware", label: "特拉华" },
+	{ id: "california", label: "加利福尼亚" },
+	{ id: "texas", label: "得克萨斯" },
+	{ id: "new-york", label: "纽约" },
+	{ id: "washington", label: "华盛顿" },
 ];
 
 const AC_OPTIONS: AutocompleteItem[] = [
-	{ id: "option1", label: "Option 1" },
-	{ id: "option2", label: "Option 2" },
-	{ id: "option3", label: "Option 3" },
-	{ id: "option4", label: "Option 4" },
+	{ id: "option1", label: "选项 1" },
+	{ id: "option2", label: "选项 2" },
+	{ id: "option3", label: "选项 3" },
+	{ id: "option4", label: "选项 4" },
 ];
 
 const AC_ANIMALS: AutocompleteItem[] = [
-	{ id: "dog", label: "Dog" },
-	{ id: "cat", label: "Cat", disabled: true },
-	{ id: "bird", label: "Bird" },
-	{ id: "kangaroo", label: "Kangaroo", disabled: true },
-	{ id: "elephant", label: "Elephant" },
-	{ id: "tiger", label: "Tiger" },
+	{ id: "dog", label: "狗" },
+	{ id: "cat", label: "猫", disabled: true },
+	{ id: "bird", label: "鸟" },
+	{ id: "kangaroo", label: "袋鼠", disabled: true },
+	{ id: "elephant", label: "大象" },
+	{ id: "tiger", label: "老虎" },
 ];
 
 const AC_CONTROLLED: AutocompleteItem[] = [
-	{ id: "california", label: "California" },
-	{ id: "texas", label: "Texas" },
-	{ id: "florida", label: "Florida" },
-	{ id: "new-york", label: "New York" },
-	{ id: "illinois", label: "Illinois" },
-	{ id: "pennsylvania", label: "Pennsylvania" },
+	{ id: "california", label: "加利福尼亚" },
+	{ id: "texas", label: "得克萨斯" },
+	{ id: "florida", label: "佛罗里达" },
+	{ id: "new-york", label: "纽约" },
+	{ id: "illinois", label: "伊利诺伊" },
+	{ id: "pennsylvania", label: "宾夕法尼亚" },
 ];
 
 const AC_DISABLED_COUNTRIES: AutocompleteItem[] = [
-	{ id: "argentina", label: "Argentina" },
-	{ id: "venezuela", label: "Venezuela" },
-	{ id: "japan", label: "Japan" },
-	{ id: "france", label: "France" },
-	{ id: "italy", label: "Italy" },
-	{ id: "spain", label: "Spain" },
+	{ id: "argentina", label: "阿根廷" },
+	{ id: "venezuela", label: "委内瑞拉" },
+	{ id: "japan", label: "日本" },
+	{ id: "france", label: "法国" },
+	{ id: "italy", label: "意大利" },
+	{ id: "spain", label: "西班牙" },
 ];
 
 const AC_COUNTRY_SECTIONS: AutocompleteSection[] = [
 	{
 		kind: "section",
-		header: "North America",
+		header: "北美洲",
 		items: [
-			{ id: "usa", label: "United States" },
-			{ id: "canada", label: "Canada" },
-			{ id: "mexico", label: "Mexico" },
+			{ id: "usa", label: "美国" },
+			{ id: "canada", label: "加拿大" },
+			{ id: "mexico", label: "墨西哥" },
 		],
 	},
 	{ kind: "separator" },
 	{
 		kind: "section",
-		header: "Europe",
+		header: "欧洲",
 		items: [
-			{ id: "uk", label: "United Kingdom" },
-			{ id: "france", label: "France" },
-			{ id: "germany", label: "Germany" },
-			{ id: "spain", label: "Spain" },
-			{ id: "italy", label: "Italy" },
+			{ id: "uk", label: "英国" },
+			{ id: "france", label: "法国" },
+			{ id: "germany", label: "德国" },
+			{ id: "spain", label: "西班牙" },
+			{ id: "italy", label: "意大利" },
 		],
 	},
 	{ kind: "separator" },
 	{
 		kind: "section",
-		header: "Asia",
+		header: "亚洲",
 		items: [
-			{ id: "japan", label: "Japan" },
-			{ id: "china", label: "China" },
-			{ id: "india", label: "India" },
-			{ id: "south-korea", label: "South Korea" },
+			{ id: "japan", label: "日本" },
+			{ id: "china", label: "中国" },
+			{ id: "india", label: "印度" },
+			{ id: "south-korea", label: "韩国" },
 		],
 	},
 ];
@@ -867,76 +875,76 @@ function AutocompleteDemo() {
 		<View style={{ gap: space.x5 }}>
 			{/* 各块的浮层都由 KitPopover（Overlay）承载：根 surface 顶层、互不压盖，
 			    点外部 / ESC 收起——不再需要 raised 递减 zIndex（2026-10-25）。 */}
-			<DemoBlock title="Usage">
+			<DemoBlock title="基本用法">
 				<View style={{ gap: space.x1 }}>
-					<FieldLabel>States to Visit</FieldLabel>
+					<FieldLabel>想去的州</FieldLabel>
 					<Autocomplete
 						multiple
 						sections={acFlat(AC_STATES)}
 						selected={usage.selected}
 						onToggle={usage.toggle}
-						placeholder="Select states"
+						placeholder="选择州"
 					/>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Variants">
+			<DemoBlock title="变体">
 				<View style={{ gap: space.x8 }}>
 					<View style={{ gap: space.x4 }}>
-						<Text style={variantTitle}>Single Select Variants</Text>
+						<Text style={variantTitle}>单选变体</Text>
 						<View style={{ gap: space.x4 }}>
 							<View style={{ gap: space.x1 }}>
-								<FieldLabel>Primary variant</FieldLabel>
+								<FieldLabel>主要变体</FieldLabel>
 								<Autocomplete
 									sections={acFlat(AC_OPTIONS)}
 									selected={singlePrimary.selected}
 									onToggle={singlePrimary.toggle}
-									placeholder="Select one"
+									placeholder="选择一项"
 								/>
 							</View>
 							<View style={{ gap: space.x1 }}>
-								<FieldLabel>Secondary variant</FieldLabel>
+								<FieldLabel>次要变体</FieldLabel>
 								<Autocomplete
 									secondary
 									sections={acFlat(AC_OPTIONS)}
 									selected={singleSecondary.selected}
 									onToggle={singleSecondary.toggle}
-									placeholder="Select one"
+									placeholder="选择一项"
 								/>
 							</View>
 						</View>
 					</View>
 					<View style={{ gap: space.x4 }}>
-						<Text style={variantTitle}>Multiple Select Variants</Text>
+						<Text style={variantTitle}>多选变体</Text>
 						<View style={{ gap: space.x4 }}>
 							<View style={{ gap: space.x1 }}>
-								<FieldLabel>Primary variant</FieldLabel>
+								<FieldLabel>主要变体</FieldLabel>
 								<Autocomplete
 									multiple
 									sections={acFlat(AC_OPTIONS)}
 									selected={multiPrimary.selected}
 									onToggle={multiPrimary.toggle}
-									placeholder="Select multiple"
+									placeholder="选择多项"
 								/>
 							</View>
 							<View style={{ gap: space.x1 }}>
-								<FieldLabel>Secondary variant</FieldLabel>
+								<FieldLabel>次要变体</FieldLabel>
 								<Autocomplete
 									multiple
 									secondary
 									sections={acFlat(AC_OPTIONS)}
 									selected={multiSecondary.selected}
 									onToggle={multiSecondary.toggle}
-									placeholder="Select multiple"
+									placeholder="选择多项"
 								/>
 							</View>
 						</View>
 					</View>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Full Width">
+			<DemoBlock title="全宽">
 				<AcSurface width={380}>
 					<View style={{ gap: space.x1 }}>
-						<FieldLabel>State</FieldLabel>
+						<FieldLabel>州</FieldLabel>
 						<Autocomplete
 							secondary
 							stretch
@@ -944,149 +952,149 @@ function AutocompleteDemo() {
 							sections={acFlat(AC_STATES)}
 							selected={fullWidth.selected}
 							onToggle={fullWidth.toggle}
-							placeholder="Select one"
-							searchPlaceholder="Search states..."
+							placeholder="选择一项"
+							searchPlaceholder="搜索州..."
 						/>
 					</View>
 				</AcSurface>
 			</DemoBlock>
-			<DemoBlock title="With Description">
+			<DemoBlock title="带描述">
 				<View style={{ gap: space.x1 }}>
-					<FieldLabel>State</FieldLabel>
+					<FieldLabel>州</FieldLabel>
 					<Autocomplete
 						sections={acFlat(AC_STATES)}
 						selected={description.selected}
 						onToggle={description.toggle}
-						placeholder="Select one"
-						searchPlaceholder="Search states..."
+						placeholder="选择一项"
+						searchPlaceholder="搜索州..."
 					/>
-					<FieldDescription>Select your state of residence</FieldDescription>
+					<FieldDescription>选择你居住的州</FieldDescription>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Disabled">
+			<DemoBlock title="禁用态">
 				<View style={{ gap: space.x4 }}>
 					<View style={{ gap: space.x1 }}>
-						<FieldLabel>State</FieldLabel>
+						<FieldLabel>州</FieldLabel>
 						<Autocomplete
 							disabled
 							sections={acFlat(AC_STATES)}
 							selected={disabledSingle.selected}
 							onToggle={disabledSingle.toggle}
-							placeholder="Select one"
-							searchPlaceholder="Search states..."
+							placeholder="选择一项"
+							searchPlaceholder="搜索州..."
 						/>
 					</View>
 					<View style={{ gap: space.x1 }}>
-						<FieldLabel>Countries to Visit</FieldLabel>
+						<FieldLabel>想去的国家</FieldLabel>
 						<Autocomplete
 							disabled
 							multiple
 							sections={acFlat(AC_DISABLED_COUNTRIES)}
 							selected={disabledMulti.selected}
 							onToggle={disabledMulti.toggle}
-							placeholder="Select countries"
+							placeholder="选择国家"
 						/>
 					</View>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="With Disabled Options">
+			<DemoBlock title="含禁用选项">
 				<View style={{ gap: space.x1 }}>
-					<FieldLabel>Animal</FieldLabel>
+					<FieldLabel>动物</FieldLabel>
 					<Autocomplete
 						sections={acFlat(AC_ANIMALS)}
 						selected={animal.selected}
 						onToggle={animal.toggle}
-						placeholder="Select an animal"
-						searchPlaceholder="Search animals..."
+						placeholder="选择一种动物"
+						searchPlaceholder="搜索动物..."
 					/>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Allows Empty Collection">
+			<DemoBlock title="允许空集合">
 				<View style={{ gap: space.x1 }}>
-					<FieldLabel>State</FieldLabel>
-					<Autocomplete sections={acFlat([])} selected={empty.selected} onToggle={empty.toggle} placeholder="Select one" />
+					<FieldLabel>州</FieldLabel>
+					<Autocomplete sections={acFlat([])} selected={empty.selected} onToggle={empty.toggle} placeholder="选择一项" />
 				</View>
 			</DemoBlock>
-			<DemoBlock title="With Sections">
+			<DemoBlock title="带分组">
 				<View style={{ gap: space.x1 }}>
-					<FieldLabel>Country</FieldLabel>
+					<FieldLabel>国家</FieldLabel>
 					<Autocomplete
 						sections={AC_COUNTRY_SECTIONS}
 						selected={country.selected}
 						onToggle={country.toggle}
-						placeholder="Select a country"
-						searchPlaceholder="Search countries..."
+						placeholder="选择一个国家"
+						searchPlaceholder="搜索国家..."
 					/>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Multiple Select">
+			<DemoBlock title="多选">
 				<View style={{ gap: space.x1 }}>
-					<FieldLabel>States</FieldLabel>
+					<FieldLabel>州</FieldLabel>
 					<Autocomplete
 						multiple
 						sections={acFlat(AC_CONTROLLED)}
 						selected={multi.selected}
 						onToggle={multi.toggle}
-						placeholder="Select states"
+						placeholder="选择州"
 					/>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Controlled">
+			<DemoBlock title="受控用法">
 				<View style={{ gap: space.x2 }}>
 					<View style={{ gap: space.x1 }}>
-						<FieldLabel>State (controlled)</FieldLabel>
+						<FieldLabel>州（受控）</FieldLabel>
 						<Autocomplete
 							sections={acFlat(AC_CONTROLLED)}
 							selected={controlled.selected}
 							onToggle={controlled.toggle}
-							placeholder="Select a state"
-							searchPlaceholder="Search states..."
+							placeholder="选择一个州"
+							searchPlaceholder="搜索州..."
 						/>
 					</View>
 					<Text style={{ fontSize: text.sm.size, color: T.muted }}>
-						{`Selected: ${AC_CONTROLLED.find((item) => controlled.selected().has(item.id))?.label ?? "None"}`}
+						{`已选：${AC_CONTROLLED.find((item) => controlled.selected().has(item.id))?.label ?? "无"}`}
 					</Text>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Controlled Open State">
+			<DemoBlock title="受控展开状态">
 				<View style={{ gap: space.x4 }}>
 					<View style={{ gap: space.x1 }}>
-						<FieldLabel>State</FieldLabel>
+						<FieldLabel>州</FieldLabel>
 						<Autocomplete
 							sections={acFlat(AC_STATES)}
 							selected={usage.selected}
 							onToggle={usage.toggle}
-							placeholder="Select one"
+							placeholder="选择一项"
 							open={() => openState()}
 							onOpenChange={(next) => openState.set(next)}
 						/>
 					</View>
 					<StyledButton
-						label={openState() ? "Close Autocomplete" : "Open Autocomplete"}
+						label={openState() ? "收起自动补全" : "展开自动补全"}
 						onPress={() => openState.update((v) => !v)}
 					/>
 					<Text style={{ fontSize: text.sm.size, color: T.muted }}>
-						{`Autocomplete is ${openState() ? "open" : "closed"}`}
+						{`自动补全${openState() ? "已展开" : "已收起"}`}
 					</Text>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Custom Indicator">
+			<DemoBlock title="自定义指示图标">
 				<View style={{ gap: space.x1 }}>
-					<FieldLabel>State</FieldLabel>
+					<FieldLabel>州</FieldLabel>
 					<Autocomplete
 						sections={acFlat(AC_STATES)}
 						selected={customIndicator.selected}
 						onToggle={customIndicator.toggle}
-						placeholder="Select one"
+						placeholder="选择一项"
 						indicator="chevrons-up-down"
 						indicatorSize={12}
 					/>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="In Surface">
+			<DemoBlock title="卡片内">
 				<AcSurface width={320}>
 					<View style={{ gap: space.x1 }}>
-						<FieldLabel>State</FieldLabel>
+						<FieldLabel>州</FieldLabel>
 						<Autocomplete
 							secondary
 							stretch
@@ -1094,8 +1102,8 @@ function AutocompleteDemo() {
 							sections={acFlat(AC_STATES)}
 							selected={surface.selected}
 							onToggle={surface.toggle}
-							placeholder="Select one"
-							searchPlaceholder="Search states..."
+							placeholder="选择一项"
+							searchPlaceholder="搜索州..."
 						/>
 					</View>
 				</AcSurface>
@@ -1105,12 +1113,12 @@ function AutocompleteDemo() {
 }
 
 function ComboBoxDemo() {
-	const picked = signal("Apple");
+	const picked = signal("苹果");
 	const open = signal(false);
 	const anchorNode = signal<YNode | null>(null);
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
+			<DemoBlock title="基础">
 				{/* 包壳 View 兼作 Overlay 锚点（ref 存信号）；浮层由 KitPopover
 				    承载——点外部 / ESC / 再按触发器都收起（2026-10-25）。 */}
 				<View ref={(node) => anchorNode.set(node)} style={{ alignSelf: "flex-start" }}>
@@ -1150,9 +1158,9 @@ function ComboBoxDemo() {
 					/>
 				</KitPopover>
 			</DemoBlock>
-			<DemoBlock title="With Label">
+			<DemoBlock title="带标签">
 				<View style={{ gap: space.x1 }}>
-					<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>Fruit</Text>
+					<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>水果</Text>
 					<Button
 						onPress={() => {}}
 						accessibilityLabel="Combo box"
@@ -1316,14 +1324,14 @@ function ScrollShadowDemo() {
 	);
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Default">
+			<DemoBlock title="默认">
 				<ScrollShadow height={240}>{loremList()}</ScrollShadow>
 			</DemoBlock>
-			<DemoBlock title="Orientation">
+			<DemoBlock title="方向">
 				<View style={{ gap: space.x5 }}>
 					<View style={{ gap: space.x2 }}>
 						<Text style={{ fontSize: text.sm.size, fontWeight: "600", color: T.foreground }}>
-							Vertical
+							纵向
 						</Text>
 						<View
 							style={{
@@ -1340,7 +1348,7 @@ function ScrollShadowDemo() {
 					</View>
 					<View style={{ gap: space.x2 }}>
 						<Text style={{ fontSize: text.sm.size, fontWeight: "600", color: T.foreground }}>
-							Horizontal
+							横向
 						</Text>
 						<View
 							style={{
@@ -1363,7 +1371,7 @@ function ScrollShadowDemo() {
 												backgroundColor: T.defaultBg,
 											}}
 										>
-											<Text style={{ fontSize: text.sm.size, color: T.muted }}>{`Item ${idx + 1}`}</Text>
+											<Text style={{ fontSize: text.sm.size, color: T.muted }}>{`条目 ${idx + 1}`}</Text>
 										</View>
 									))}
 								</View>
@@ -1372,12 +1380,12 @@ function ScrollShadowDemo() {
 					</View>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Shadow Size">
+			<DemoBlock title="阴影尺寸">
 				<ScrollShadow height={240} size={80}>
 					{loremList()}
 				</ScrollShadow>
 			</DemoBlock>
-			<DemoBlock title="With Card">
+			<DemoBlock title="卡片示例">
 				<View
 					style={{
 						width: 400,
@@ -1389,27 +1397,27 @@ function ScrollShadowDemo() {
 				>
 					<View style={{ padding: 16, gap: 2 }}>
 						<Text style={{ fontSize: text.base.size, fontWeight: "500", color: T.foreground }}>
-							Terms and Conditions
+							服务条款
 						</Text>
 						<Text style={{ fontSize: text.sm.size, color: T.muted }}>
-							Please review before proceeding
+							请先阅读后再继续
 						</Text>
 					</View>
 					<ScrollShadow height={300} size={80}>
 						{loremList()}
 					</ScrollShadow>
 					<View style={{ flexDirection: "row", gap: 8, padding: 16 }}>
-						<StyledButton label="Cancel" variant={1} stretch />
-						<StyledButton label="Accept" stretch />
+						<StyledButton label="取消" variant={1} stretch />
+						<StyledButton label="接受" stretch />
 					</View>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Hide Scroll Bar">
+			<DemoBlock title="隐藏滚动条">
 				<ScrollShadow height={240} scrollbar={false}>
 					{loremList()}
 				</ScrollShadow>
 			</DemoBlock>
-			<DemoBlock title="Visibility Change">
+			<DemoBlock title="显隐变化">
 				<View style={{ gap: space.x2 }}>
 					<View
 						style={{
@@ -1421,7 +1429,7 @@ function ScrollShadowDemo() {
 						}}
 					>
 						<Text style={{ fontSize: text.sm.size, fontWeight: "600", color: T.foreground }}>
-							{`Vertical Shadow State: ${shown()}`}
+							{`纵向阴影状态：${shown()}`}
 						</Text>
 					</View>
 					<ScrollShadow height={240} onVisibilityChange={(v) => shown.set(v)}>
@@ -1436,7 +1444,7 @@ function ScrollShadowDemo() {
 function PressableFeedbackDemo() {
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
+			<DemoBlock title="基础">
 				<Button
 					onPress={() => {}}
 					accessibilityLabel="Pressable card"
@@ -1456,7 +1464,7 @@ function PressableFeedbackDemo() {
 					activeStyle={{ transform: [{ scale: 0.97 }] }}
 				>
 					<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>
-						Pressable card
+						可按压卡片
 					</Text>
 					<Text style={{ fontSize: text.sm.size, color: T.muted }}>
 						按住试试——按下时整卡缩到 97%。
@@ -1468,9 +1476,13 @@ function PressableFeedbackDemo() {
 }
 
 export {
+	Autocomplete,
 	AutocompleteDemo,
 	ComboBoxDemo,
 	PressableFeedbackDemo,
+	ScrollShadow,
 	ScrollShadowDemo,
+	Slider,
 	SliderDemo,
 };
+export type { AutocompleteItem, AutocompleteSection };

@@ -94,25 +94,25 @@ function Breadcrumbs(props: {
 function BreadcrumbsDemo() {
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Usage">
-				<Breadcrumbs items={["Home", "Products", "Electronics", "Laptop"]} />
+			<DemoBlock title="基本用法">
+				<Breadcrumbs items={["首页", "产品", "电子产品", "笔记本电脑"]} />
 			</DemoBlock>
-			<DemoBlock title="Navigation Levels">
+			<DemoBlock title="导航层级">
 				<View style={{ gap: space.x3 }}>
-					<Breadcrumbs items={["Home", "Current Page"]} />
-					<Breadcrumbs items={["Home", "Category", "Current Page"]} />
+					<Breadcrumbs items={["首页", "当前页"]} />
+					<Breadcrumbs items={["首页", "分类", "当前页"]} />
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Disabled State">
+			<DemoBlock title="禁用态">
 				{/* CSS 无 disabled 视觉降级——isDisabled 只去掉链接的 hover 与按压。 */}
-				<Breadcrumbs items={["Home", "Products", "Electronics", "Laptop"]} disabled />
+				<Breadcrumbs items={["首页", "产品", "电子产品", "笔记本电脑"]} disabled />
 			</DemoBlock>
-			<DemoBlock title="Custom Separator">
+			<DemoBlock title="自定义分隔符">
 				{/* 文档的 separator 是实心 caret SVG（viewBox 0 0 256 512）——
 				    FILLED 补了 caret-right（路径换算到 24 视框），Icon 按填充画。 */}
-				<Breadcrumbs items={["Home", "Products", "Electronics", "Laptop"]} separator="caret-right" />
+				<Breadcrumbs items={["首页", "产品", "电子产品", "笔记本电脑"]} separator="caret-right" />
 			</DemoBlock>
-			<DemoBlock title="Custom Styles">
+			<DemoBlock title="自定义样式">
 				{/* Tailwind 定制档：rounded-lg（8）bg-default-soft px-3 py-2 容器；
 				    条目 hover 换 accent + 下划线；末项 font-medium foreground
 				    （覆盖默认 text-link——Tailwind 工具类在组件类之后生效）。 */}
@@ -129,12 +129,12 @@ function BreadcrumbsDemo() {
 						alignSelf: "flex-start",
 					}}
 				>
-					<BreadcrumbLink label="Home" hoverFg={T.accent} />
+					<BreadcrumbLink label="首页" hoverFg={T.accent} />
 					<Icon name="chevron-right" size={12} color={T.muted} />
-					<BreadcrumbLink label="Products" hoverFg={T.accent} />
+					<BreadcrumbLink label="产品" hoverFg={T.accent} />
 					<Icon name="chevron-right" size={12} color={T.muted} />
 					<Text style={{ fontSize: text.sm.size, lineHeight: 20, fontWeight: "500", color: T.foreground }}>
-						Laptop
+						笔记本电脑
 					</Text>
 				</View>
 			</DemoBlock>
@@ -178,26 +178,26 @@ function Link(props: {
 function LinkDemo() {
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
-				<Link icon="external-link">Call to action</Link>
+			<DemoBlock title="基础">
+				<Link icon="external-link">行动号召</Link>
 			</DemoBlock>
-			<DemoBlock title="Custom Icon">
+			<DemoBlock title="自定义图标">
 				<View style={{ gap: space.x3 }}>
-					<Link icon="external-link">External link</Link>
-					<Link icon="link">Go to page</Link>
+					<Link icon="external-link">外部链接</Link>
+					<Link icon="link">前往页面</Link>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Icon Placement">
+			<DemoBlock title="图标位置">
 				<View style={{ gap: space.x3 }}>
-					<Link icon="external-link">Icon at end (default)</Link>
-					<Link iconStart="external-link">Icon at start</Link>
+					<Link icon="external-link">图标在后（默认）</Link>
+					<Link iconStart="external-link">图标在前</Link>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Underline and Offset">
+			<DemoBlock title="下划线与偏移">
 				<View style={{ gap: space.x4 }}>
-					<Link icon="external-link">Hover to see the underline</Link>
-					<Link icon="external-link" underline>Underline always visible</Link>
-					<Link>Link without any underline</Link>
+					<Link icon="external-link">悬停查看下划线</Link>
+					<Link icon="external-link" underline>下划线常显</Link>
+					<Link>无下划线链接</Link>
 				</View>
 			</DemoBlock>
 		</View>
@@ -208,16 +208,16 @@ function LinkDemo() {
 function LinkButtonDemo() {
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
+			<DemoBlock title="基础">
 				<View style={{ flexDirection: "row", gap: space.x2 }}>
-					<StyledButton label="Primary link" icon="arrow-right" />
-					<StyledButton label="Secondary" variant={1} icon="link" />
-					<StyledButton label="Ghost" variant={4} icon="external-link" />
+					<StyledButton label="主要链接" icon="arrow-right" />
+					<StyledButton label="次要链接" variant={1} icon="link" />
+					<StyledButton label="幽灵按钮" variant={4} icon="external-link" />
 				</View>
 			</DemoBlock>
-			<DemoBlock title="With Icon Start">
+			<DemoBlock title="前置图标">
 				<View style={{ flexDirection: "row", gap: space.x2 }}>
-					<StyledButton label="Docs" icon="book" />
+					<StyledButton label="文档" icon="book" />
 					<StyledButton label="GitHub" variant={1} icon="github" />
 				</View>
 			</DemoBlock>
@@ -284,7 +284,7 @@ function Pagination(props: { total: number; size?: "sm" | "md" | "lg" }) {
 				{navLink("chevron-right", "Next page", page() + 1, page() >= props.total)}
 			</View>
 			<Text style={{ fontSize: text.sm.size, color: T.muted }}>
-				{`Page ${page()} of ${props.total}`}
+				{`第 ${page()} / ${props.total} 页`}
 			</Text>
 		</View>
 	);
@@ -293,10 +293,10 @@ function Pagination(props: { total: number; size?: "sm" | "md" | "lg" }) {
 function PaginationDemo() {
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
+			<DemoBlock title="基础">
 				<Pagination total={20} />
 			</DemoBlock>
-			<DemoBlock title="Sizes">
+			<DemoBlock title="尺寸">
 				<View style={{ gap: space.x4 }}>
 					<Pagination total={10} size="sm" />
 					<Pagination total={10} size="md" />
@@ -463,17 +463,17 @@ function Tabs(props: { tabs: string[]; panels: string[]; secondary?: boolean }) 
 
 function TabsKitDemo() {
 	const panels = [
-		"View your project overview and recent activity.",
-		"Track your metrics and analyze performance data.",
-		"Generate and download detailed reports.",
+		"查看你的项目概览与最近动态。",
+		"跟踪你的指标并分析性能数据。",
+		"生成并下载详细报告。",
 	];
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Usage">
-				<Tabs tabs={["Overview", "Analytics", "Reports"]} panels={panels} />
+			<DemoBlock title="基本用法">
+				<Tabs tabs={["概览", "分析", "报告"]} panels={panels} />
 			</DemoBlock>
-			<DemoBlock title="Secondary Variant">
-				<Tabs secondary tabs={["Overview", "Analytics", "Reports"]} panels={panels} />
+			<DemoBlock title="次要变体">
+				<Tabs secondary tabs={["概览", "分析", "报告"]} panels={panels} />
 			</DemoBlock>
 		</View>
 	);
@@ -547,21 +547,21 @@ function MenuDemo() {
 	const anchorNode = signal<YNode | null>(null);
 	const picked = signal("Account Settings");
 	const items: MenuEntry[] = [
-		{ label: "Profile", icon: "user" },
-		{ label: "Billing", icon: "credit-card" },
-		{ label: "Settings", icon: "settings" },
-		{ label: "Keyboard shortcuts", icon: "square-terminal" },
-		{ label: "Log out", icon: "power" },
+		{ label: "个人资料", icon: "user" },
+		{ label: "账单", icon: "credit-card" },
+		{ label: "设置", icon: "settings" },
+		{ label: "键盘快捷键", icon: "square-terminal" },
+		{ label: "退出登录", icon: "power" },
 		{ label: "", separator: true },
-		{ label: "Delete", icon: "trash-2", danger: true },
+		{ label: "删除", icon: "trash-2", danger: true },
 	];
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
+			<DemoBlock title="基础">
 				{/* 包壳 View 兼作 Overlay 锚点（ref 存信号）；点外部 / ESC / 再按
 				    触发器都收起。 */}
 				<View ref={(node) => anchorNode.set(node)} style={{ alignSelf: "flex-start" }}>
-					<StyledButton label="Open menu" icon="chevron-down" onPress={() => open.update((v) => !v)} />
+					<StyledButton label="打开菜单" icon="chevron-down" onPress={() => open.update((v) => !v)} />
 				</View>
 				<KitPopover open={open} anchor={anchorNode} onClose={() => open.set(false)}>
 					<MenuBody
@@ -574,7 +574,7 @@ function MenuDemo() {
 					/>
 				</KitPopover>
 			</DemoBlock>
-			<DemoBlock title="Static Menu">
+			<DemoBlock title="静态菜单">
 				<MenuBody
 					items={items.slice(0, 4)}
 					picked={() => picked()}
@@ -591,17 +591,17 @@ function DropdownDemo() {
 	const picked = signal("");
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
+			<DemoBlock title="基础">
 				<View ref={(node) => anchorNode.set(node)} style={{ alignSelf: "flex-start" }}>
-					<StyledButton label="Open dropdown" icon="chevron-down" onPress={() => open.update((v) => !v)} />
+					<StyledButton label="打开下拉菜单" icon="chevron-down" onPress={() => open.update((v) => !v)} />
 				</View>
 				<KitPopover open={open} anchor={anchorNode} onClose={() => open.set(false)}>
 					<MenuBody
 						width={256}
 						items={[
-							{ label: "Create a merge commit" },
-							{ label: "Squash and merge" },
-							{ label: "Rebase and merge" },
+							{ label: "创建合并提交" },
+							{ label: "压缩合并" },
+							{ label: "变基合并" },
 						]}
 						picked={() => picked()}
 						onPick={(label) => {
@@ -611,12 +611,12 @@ function DropdownDemo() {
 					/>
 				</KitPopover>
 			</DemoBlock>
-			<DemoBlock title="With Labels and Descriptions">
+			<DemoBlock title="带标签与描述">
 				<View style={{ gap: space.x2, width: 288 }}>
 					{[
-						{ title: "Create a merge commit", desc: "All commits from this branch will be added to the base branch" },
-						{ title: "Squash and merge", desc: "The 14 commits will be combined into one commit" },
-						{ title: "Rebase and merge", desc: "The commits will be rebased and added" },
+						{ title: "创建合并提交", desc: "该分支上的所有提交都将并入基础分支" },
+						{ title: "压缩合并", desc: "这 14 个提交将被合并为一个提交" },
+						{ title: "变基合并", desc: "这些提交将被变基后加入" },
 					].map((item) => (
 						<Button
 							onPress={() => picked.set(item.title)}
@@ -682,18 +682,18 @@ function DisclosureDemo() {
 	const open = signal(true);
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
+			<DemoBlock title="基础">
 				<Disclosure
-					title="What is a disclosure?"
-					body="A disclosure is a toggleable section that shows or hides content."
+					title="什么是 Disclosure？"
+					body="Disclosure 是一个可切换展开与收起的区块，用于显示或隐藏内容。"
 					open={() => open()}
 					onToggle={() => open.update((v) => !v)}
 				/>
 			</DemoBlock>
-			<DemoBlock title="Controlled">
+			<DemoBlock title="受控用法">
 				<Disclosure
-					title="Natural language processing"
-					body="NLP is a field of AI that gives machines the ability to read, understand and derive meaning from human languages."
+					title="自然语言处理"
+					body="NLP 是人工智能的一个领域，让机器能够阅读、理解人类语言并从中获得含义。"
 					open={() => open()}
 					onToggle={() => open.update((v) => !v)}
 				/>
@@ -705,13 +705,13 @@ function DisclosureDemo() {
 function DisclosureGroupDemo() {
 	const [a, b, c] = [signal(true), signal(false), signal(false)];
 	const entries = [
-		{ title: "Personal Information", body: "Update your personal details and contact information.", s: a },
-		{ title: "Security", body: "Manage your password, two-factor authentication, and sessions.", s: b },
-		{ title: "Notifications", body: "Choose what you want to be notified about and how.", s: c },
+		{ title: "个人信息", body: "更新你的个人资料与联系方式。", s: a },
+		{ title: "安全", body: "管理你的密码、两步验证与登录会话。", s: b },
+		{ title: "通知", body: "选择你希望接收哪些通知以及接收方式。", s: c },
 	];
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
+			<DemoBlock title="基础">
 				<View style={{ width: 448, gap: space.x2 }}>
 					{entries.map((entry) => (
 						<Disclosure
@@ -728,7 +728,9 @@ function DisclosureGroupDemo() {
 }
 
 export {
+	Breadcrumbs,
 	BreadcrumbsDemo,
+	Disclosure,
 	DisclosureDemo,
 	DisclosureGroupDemo,
 	DropdownDemo,
@@ -736,6 +738,8 @@ export {
 	LinkDemo,
 	LinkButtonDemo,
 	MenuDemo,
+	Pagination,
 	PaginationDemo,
+	Tabs,
 	TabsKitDemo,
 };
