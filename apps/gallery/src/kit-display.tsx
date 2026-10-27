@@ -926,7 +926,9 @@ function Card(props: {
 				width: props.width,
 				borderRadius: 24,
 				backgroundColor: CARD_BG[variant],
-				boxShadow: variant === "transparent" ? undefined : TShadow.surface,
+				borderWidth: variant === "transparent" ? undefined : 1,
+				borderColor: variant === "transparent" ? undefined : "rgba(0,0,0,0.05)",
+				boxShadow: variant === "transparent" ? undefined : "0 0 1px 0 rgba(0,0,0,0.06)",
 				alignSelf: "flex-start",
 				...props.style,
 			}}
