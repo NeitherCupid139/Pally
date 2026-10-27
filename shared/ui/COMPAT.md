@@ -27,6 +27,7 @@
 | 图标是 `Canvas` + `Path2D` | SVG path 数据由平台解析；几何数据在 `src/components/Icon.tsx` |
 | 响应式断点 | `platform.idiom === "desktop"` + `windowSize()`（响应式访问器），不读 `matchMedia` |
 | 存储 | `src/store.ts`（内存）；跨启动持久化归宿主 Adapter，见 C-6 / C-15 |
+| 画廊组件的动态 props 传**访问器** | `disabled={() => !ok()}`、`checked={() => …}`、`value={() => text()}` | 组件体只跑一次：`disabled={!ok()}` 进组件后就是挂载时的快照（2026-10-27 人工报「新建 bot 输了名字，创建钮还是灰的」）。`StyledButton` / `CloseButton` 的 `disabled` 已同时收布尔与访问器 |
 
 ---
 
@@ -42,13 +43,13 @@
 | C-3 | `Chat` 录音波形 | 40 根 `pulse` 柱，按 `(i*97)%900ms` 递增延迟 | 同 C-1：无逐根相位偏移的自定义 keyframe | 波形是均匀脉动，不是呼吸感的错落 |
 | C-4 | `Chat` 输入框 | 原生 `multiline` 输入 | 无 `scrollHeight` 可读，高度由系统决定 | 自动增高的时机由系统给，不受控 |
 | C-5 | `Chat` 消息区 | 未加顶部淡出 | `mask-image: linear-gradient(...)` 在 NSH 的样式白名单外；`theme.fadeTopMask` 已备好样式但未套用 | 消息滚到顶部时没有渐隐过渡 |
-| C-6 | 引导页「已完成」状态 | **限制已解除（2026-10-27 人工拍板）**：`src/store.ts` 改用 `nsh` 0.3 `Storage`（键值上限 5 MB、跨启动保留；实现仍在引擎/宿主侧，`ARCHITECTURE.md` §2.6 边界不变）。Home 的窗口布局（`bots.home.widgets`）同库持久 | **接口是异步的**：读不能在启动时同步拿——引导标记三态回填（读取中不渲染引导页，防闪）；布局先默认后回填。写入唯一拒绝路径是写满 5 MB | 引导页只出现一次，重开应用保留完成状态与首页布局 |
+| C-6 | 引导页「已完成」状态 | **限制已解除（2026-10-27 人工拍板）**：`src/store.ts` 改用 `nsh` 0.3 `Storage`（键值上限 5 MB、跨启动保留；实现仍在引擎/宿主侧，`ARCHITECTURE.md` §2.6 边界不变）。同库持久：Home 窗口布局（`bots.home.widgets`）、设置偏好（`pally.prefs`，含外观 / 免打扰起止 / 显示名）、已连应用（`pally.connections`）；读取一律「先渲染默认值 → 异步回填 → 读到前不回写」，避免把存量盖成默认值 | **接口是异步的**：读不能在启动时同步拿——引导标记三态回填（读取中不渲染引导页，防闪）；布局先默认后回填。写入唯一拒绝路径是写满 5 MB | 引导页只出现一次，重开应用保留完成状态与首页布局 |
 | C-7 | `Messages` `Typing` | `bounce` + 150ms 递增延迟 | 同 C-1 | 三点上下跳动，接近但非同一曲线 |
-| C-8 | `Chat` 附件菜单 | 只做菜单本身 | 无全屏 `fixed inset-0` 遮罩层可用于「点击外部关闭」；需再点一次 Add 收起 | 多一次点击才能关闭菜单 |
+| C-8 | `Chat` 附件菜单 | **已解除（2026-10-27）**：改挂在画廊 `KitPopover` + `MenuBody`（层 1 `Overlay`），点外部 / ESC / 再按 Add 都收起 | 约束是「无全屏 `fixed inset-0` 遮罩层」；`Overlay` 原语自带根 surface 顶层与 `onPressOutside` / `onCancel`，不需要自建遮罩 | 不必再点一次 Add 才能关 |
 | C-9 | `desktop` 断点 | `isDesktop() && windowSize().width >= 768` | NSH 无 `md:` 媒体查询；`isDesktop` = `platform.idiom === "desktop"` | 平板横屏等中间形态的分栏判定可能与纯宽度断点不同 |
-| C-10 | `Sidebar` 更多菜单 | `onLongPress`（触屏与桌面都可用），菜单**锚定在该行内部** | NSH 无右键 API，也没有指针绝对坐标 | 菜单位置在该行内，不在指针处；功能一致 |
-| C-11 | `Sidebar` 行内的 More 按钮 | 桌面端常显 | 无 `group-hover` 语义（同 C-2） | 桌面端多一个常驻按钮 |
-| C-12 | `NewBotDialog` / `SettingsDialog` | **已被人工指示覆盖（2026-10-27）**：设置 / 新建 bot 都改为**主模块内的画廊 Modal**（`kit-overlays` 的 `Modal`，Overlay 原语：背景幕满幅列居中 + OverlayCard；ESC 走 `onCancel`，关闭另走卡内 ✕ / 提交），App 里以 `dialog` 信号切换、props 内联 accessor 调用即时回显；P0.15 的原生窗口路径整体删除（`apps/desktop/src/dialogs.rs`、`shared/ui/Dialogs*.tsx`、`src/dialoghost.tsx` / `src/dialui.tsx`、build.rs 的 dialog 包）。原定案：桌面端是宿主原生 `NSWindow` + 独立引擎实例，主窗 ↔ 弹窗经宿主桥同步快照与补丁 | 原生窗口给系统标题栏 / 独立聚焦 / 窗口层级；Modal 给统一 Kit 视觉与更简单的数据流（同引擎同 signal，无需快照桥）。Modal 不做背景幕按压关闭（嵌套按压行为未验证，宁缺勿误关），关闭靠 ESC / 卡内钮 | 桌面端从独立窗口变为居中模态卡（无系统标题栏）；移动端新建 bot 从「无入口」变为同一张 Modal 卡；设置移动端仍是 Tab 页 |
+| C-10 | `Sidebar` 更多菜单 | **已更新（2026-10-27）**：菜单是画廊 `KitPopover` + `MenuBody`，**锚在行节点上**（`ref` → signal）；桌面端由悬停出现的 ⋯ 钮打开，触屏仍走 `onLongPress`；删除的二次确认改由画廊 `AlertDialog` 承担（菜单里的「再点一次确认」已删） | NSH 没有给 app 的右键菜单 API（`onContextMenu` 交宿主 `Menu.popup`，不属画廊 Kit），也没有指针绝对坐标 | 菜单跟着行走，不在指针处；桌面端删除从「菜单内两步」变为「对话框内确认」 |
+| C-11 | `Sidebar` 行内的 More 按钮 | **已解除（2026-10-27）**：桌面端 `⋯` 钮只在**悬停该行**（或该行菜单开着）时出现——`View` 的 `onHoverIn` / `onHoverOut` + 信号 + `<If>` 就是 group-hover；钮本身是画廊 `StyledButton`（iconOnly Tertiary） | 原约束「无 `group-hover` 语义」不成立：悬停进出有事件，只是没有 CSS 伪类 | 与列表行、置顶格子同一套交互；触屏无悬停，长按仍可用 |
+| C-12 | `NewBotDialog` / `SettingsDialog` | **已被人工指示覆盖（2026-10-27）**：设置 / 新建 bot 都改为**主模块内的画廊 Modal**（`kit-overlays` 的 `Modal`，Overlay 原语：背景幕满幅列居中 + OverlayCard；ESC 走 `onCancel`，关闭另走卡内 Kit `CloseButton` / 提交），App 里以 `dialog` 信号切换、props 内联 accessor 调用即时回显；P0.15 的原生窗口路径整体删除（`apps/desktop/src/dialogs.rs`、`shared/ui/Dialogs*.tsx`、`src/dialoghost.tsx` / `src/dialui.tsx`、build.rs 的 dialog 包）。原定案：桌面端是宿主原生 `NSWindow` + 独立引擎实例，主窗 ↔ 弹窗经宿主桥同步快照与补丁 | 原生窗口给系统标题栏 / 独立聚焦 / 窗口层级；Modal 给统一 Kit 视觉与更简单的数据流（同引擎同 signal，无需快照桥）。Modal 不做背景幕按压关闭（嵌套按压行为未验证，宁缺勿误关），关闭靠 ESC / 卡内钮 | 桌面端从独立窗口变为居中模态卡（无系统标题栏）；移动端新建 bot 从「无入口」变为同一张 Modal 卡；设置移动端仍是 Tab 页 |
 | C-13 | `Onboarding` 视觉层 | 构图静态（入场动画用内置近似）；`Fit` 用 `onLayout` + signal | 自定义 keyframe 与 ResizeObserver 都不是 NSH 能力（同 C-1） | 首屏少了漂浮/入场手感 |
 | C-14 | `Home` 网格 | 断点 768 / 1280pt（`windowSize()`）；容器查询按窗口宽度近似；**排序只有箭头，没有拖拽**；编辑态是静态叠加 | NSH 无 HTML5 拖拽排序、无 `anim-jiggle`、无真容器查询 | 宽窗口下分栏可能与按容器宽度的结果不同；排序只能用箭头 |
 | C-15 | `Home` 布局持久化 | `src/store.ts` 内存 | 同 C-6 | 重开应用恢复默认布局 |
@@ -56,7 +57,7 @@
 | C-17 | `ComputerModal` | **组件已删除（2026-10-23）** | mock 移除后 `openComputer` 无入口，休眠代码顺手清掉 | 组件不存在；待桌面「电脑画面」有真实入口时按 C-25 的模式重做 |
 | C-18 | `ComputerScreen` 壁纸 | Canvas 复刻：颗粒与模糊省略；渐变按路径包围盒换算为用户空间（色标一致） | 无 SVG 滤镜（`feTurbulence` / `feGaussianBlur`）；渐变的 objectBoundingBox 坐标语义需手工换算 | 天空无噪点，山体边缘更锐 |
 | C-19 | `GenUI` 地图 | Canvas 逐路径复刻（字距省略）；路线静态；聚焦只高亮不滚动 | 无 SVG `<text>` letter-spacing、无 `animateMotion`、无 `anim-dash`；`ref` 无偏移查询 API | 地图静态；选中钉子不带动横条滚动 |
-| C-20 | `GenUI` Directions 按钮 | 静态按钮 | NSH 无外链 API（`<a target="_blank">` 不存在）；宿主壳接入后才能替换为系统打开 | 点击无跳转 |
+| C-20 | `GenUI` Directions 按钮 | 静态按钮（2026-10-27 起是画廊 `StyledButton` Secondary 档，仍无 `onPress`） | NSH 无外链 API（`<a target="_blank">` 不存在）；宿主壳接入 `openUrl` 后才能接上 | 点击无跳转 |
 | C-21 | 等宽字体（`PrCard` / `DeployCard`） | `fontFamily: "monospace"` 泛型族 | 无 Tailwind `font-mono` 的具体字族栈 | 字形取决于平台等宽字体 |
 | C-22 | 进度条宽度过渡 | `transitionProperty: "all"` | 运行时的 `transitionProperty` 白名单不含 `width`（`nsh trace` 已确认不再告警） | 宽度变化可能瞬时完成，不插值 |
 | C-23 | `Sidebar` 顶行 / `Onboarding` 视觉层 | 不画窗口装饰；窗口装饰一律用系统原生的，顶行只保留 Home/New 按钮 | 自制红黄绿灯与系统原生灯并存会露出两套 | 不再出现自制窗口装饰 |
@@ -167,3 +168,7 @@
 | v0.7.0 | 2026-10-27 | **占位盘点与假数据清理（人工指示「找出只是占位没有真正实现的」）**：新增 C-34…C-37 台账；首页四张假数据卡（邮件 41 封 / 假日程 / 假播放器 / 健康圆环）改诚实空态，RecapTile 与「省下时间」假指标下线，默认布局只留真实数据卡；Composer 假附件移除；设置假 900ms 延时移除；首页 Frame/hidden 响应式修复（accessor 化 + Kit ToggleButton）、App 视图互斥修复（wide()=true 永真导致主页/会话同屏）、Chat 头部新增主页按钮 | — |
 | v0.8.0 | 2026-10-27 | **顶栏原生控件清场（人工指示「桌面端不要宿主原生组件、全用画廊 Kit」）**：删除 `src/nativeui.tsx`（`BarButton`/`SendButton`/`BarSwitch` 平台分流 + `PallyGlassCapability` 探针），App 根部探针挂载移除；顶栏/返回/主页/查看电脑按钮换 Kit `StyledButton`（Secondary 档）、侧栏主页换 `ToggleButton`（选中态）、发送键换 Primary 三态实例；C-29/C-30/C-32/C-33 随之补记覆盖。宿主侧 `glass.rs` / `ProminentGlassButtonComponent.swift` 注册保留但已无模块引用；lucide 表补 `arrow-up`/`square` | — |
 | v0.9.0 | 2026-10-27 | **弹窗换画廊 Modal（人工指示「设置和添加的 dialog 也用画廊 Modal」）**：画廊 `kit-overlays` 自 ModalDemo 提炼可复用 `Modal` 并导出；设置 / 新建 bot 改为主模块内 Modal 卡（`dialog` 信号切换、props 内联 accessor），P0.15 原生窗口路径整体删除（壳 `dialogs.rs` + build.rs dialog 包 + 模块 `Dialogs*.tsx` / `dialoghost.tsx` / `dialui.tsx`）；C-12 补记覆盖。壳侧剩余原生面只有高风险面板（panels.rs）与玻璃注册（闲置） | — |
+| v0.10.0 | 2026-10-27 | **设置弹窗关闭钮换画廊 Kit（人工报「设置页面弹窗里没有用画廊的关闭按钮」）**：`SettingsDialog` 右上角自绘 36×36 ✕（`<View>` + lucide `x`）换成 Kit `CloseButton`（24×24、`bg-default` 底、muted 图标、按下 scale 0.93），与新建 bot 卡同一枚；无障碍标签保留「关闭设置」。C-12 补记 | — |
+| v0.11.0 | 2026-10-27 | **画廊组件补齐（人工报「很多地方没用画廊组件或使用错了」）**：① 画廊 `StyledButton` / `CloseButton` 的 `disabled` 收访问器并在 JSX 里现读（修「新建 bot 输入了名字、创建钮还是灰的」这一挂载快照 bug）；② `kit-navigation` 导出可复用 `MenuBody`（`MenuEntry` 加 `disabled` / `checked`），`KitPopover` 成为 app 菜单的唯一挂法；③ Sidebar 的 ⋯ 钮改为悬停出现（`onHoverIn/Out` + `<If>`）+ 画廊 `StyledButton`，手写 BotMenu 卡删除、菜单换 `KitPopover` + `MenuBody`、删除确认换画廊 `AlertDialog`（C-10 / C-11 解除）；④ Chat「添加」菜单同换 `KitPopover`（C-8 解除）；⑤ Sidebar 移动端「新建 bot」从自绘 `GlassButton` 换画廊 `StyledButton`（C-29 口径统一） | — |
+| v0.12.0 | 2026-10-27 | **剩余自绘按钮清场（人工选定「首页 + 任务页 + GenUI」+ 引导页主按钮换 Kit Primary）**：Home 的移除组件钮（→ Danger Soft iconOnly）、布局排序箭头（→ Ghost iconOnly，`disabled` 走访问器，到头 0.5 不透明度）、空态「添加组件」（→ Primary lg）、「恢复默认」（→ Ghost sm），`GlassButton` 在 Home 退场；Tasks 的「审批 <risk>」（→ Primary sm）；GenUI 的「导航」（→ Secondary，C-20 更新）、「预订」（→ `<If>` 双实例：选中 Primary「已选」/ 未选 Secondary，「`on` 在 `.map()` 里是快照」这一坑同时绕开）、「合并并部署」（→ Primary lg）；Onboarding 主按钮（→ Primary lg + `disabled` 访问器 + `loader-circle` 忙碌档）、「跳过」「暂时跳过」（→ Ghost）、模型导入「导入」（→ Primary sm）。画廊 lucide 表补 `git-merge` / `navigation` | — |
+| v0.13.0 | 2026-10-27 | **设置页补齐（人工报「不够完善、很多功能缺失」）**：① 偏好与已连应用经 `Storage` 跨启动保留（`pally.prefs` / `pally.connections`，读到前不回写；C-6 补记）；② 去假数据——删掉「电脑时长 38 / 100」「11 月 1 日重置」「Bot n / 10」与写死的「时区 CST」「Bot 回复口吻」，换成真实数量 + 诚实页脚；③ 外观（跟随系统 / 浅色 / 深色）走 `nsh` `setColorScheme` 并持久（深色尚未逐控件适配，页脚写明）；④ 账户名字可改（写进 `prefs.userName`，侧栏与主页问候当场更新），邮箱只读并说明 `device.*` 未接；⑤ 免打扰起止时段可调、每日汇总加 12:00 档；⑥ Bot 可改名 / 删除（画廊 `AlertDialog` 确认），断开应用加二次确认；⑦ 新增「关于」段（版本与 `nsh.json` 单一来源 `APP_VERSION`、许可致谢、本机存储说明；检查更新占「待接入」）；`Icon` 表补 `help` 字形 | — |
