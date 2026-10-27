@@ -3,14 +3,13 @@
 // 平台差异（编号见 COMPAT.md）：
 // - 二选一由 App 按 `useIsDesktop()` 渲染（组件本身不感知断点）。
 // - 分组分隔线用 `Row` 的 `divider` 属性（无 CSS `divide-y`，C-16）。
-// - Escape 关闭走 `nsh` 的 keymap；入场动画用内置近似（C-1）。
+// - 桌面设置的遮罩 / 居中 / ESC 由画廊 Modal 承载；入场动画用内置近似（C-1）。
 // - 控件自 2026-10-26 起全部用组件画廊的 Kit 套件（人工指示：UI 全部换画廊
 //   组件，不再用自绘版）——开关是 Kit Switch（覆盖 C-32 的 NSSwitch 定案）、
 //   分段是 Kit ToggleButton、进度条是 Kit Track、按钮是 Kit StyledButton。
 // - 安全区用固定 padding，真实安全区归宿主壳。
 
 import { Scroll, Text, View, signal, type JSX } from "nsh"
-import { keymap } from "nsh"
 import { StyledButton } from "../../../../apps/components/src/kit"
 import { Avatar as KitAvatar, Badge, Card as KitCard } from "../../../../apps/components/src/kit-display"
 import { Track } from "../../../../apps/components/src/kit-feedback"
@@ -192,15 +191,7 @@ function AppRow({
   setConnection: SettingsProps["setConnection"]
   divider?: boolean
 }) {
-  const busy = signal(false)
-  const flip = () => {
-    if (on) return setConnection(app, false)
-    busy.set(true)
-    setTimeout(() => {
-      setConnection(app, true)
-      busy.set(false)
-    }, 900)
-  }
+  const flip = () => setConnection(app, !on)
   return (
     <Row
       divider={divider}
@@ -208,26 +199,12 @@ function AppRow({
       title={APPS[app].name}
       sub={on ? "已连接" : "未连接"}
       right={
-        <If
-          when={busy()}
-          else={
-            <StyledButton
-              label={on ? "断开" : "连接"}
-              variant={on ? 2 : 0}
-              size="sm"
-              onPress={flip}
-            />
-          }
-        >
-          <StyledButton
-            label={on ? "断开" : "连接"}
-            icon="loader-circle"
-            iconOnly
-            variant={on ? 2 : 0}
-            size="sm"
-            disabled
-          />
-        </If>
+        <StyledButton
+          label={on ? "断开" : "连接"}
+          variant={on ? 2 : 0}
+          size="sm"
+          onPress={flip}
+        />
       }
     />
   )
@@ -540,54 +517,26 @@ function summary(id: SectionId, p: SettingsProps) {
 
 /* ---------- desktop dialog ---------- */
 
+// 桌面设置卡：遮罩 / 居中 / ESC 由画廊 Modal 承载（2026-10-27 起弹窗不走
+// 宿主原生窗口），本组件只画卡内两栏布局；关闭走右上角 ✕ 与 Modal 的 ESC。
 export function SettingsDialog({
   onClose,
   ...p
 }: SettingsProps & { onClose: () => void }) {
   const sec = signal<SectionId>("general")
-  keymap.bind("escape", onClose)
 
   return (
     <View
       accessibilityLabel="设置"
       style={{
-        position: "absolute",
-        left: 0,
-        top: 0,
-        right: 0,
-        bottom: 0,
-        zIndex: 50,
-        alignItems: "center",
-        justifyContent: "center",
-        padding: 32,
+        flexDirection: "row",
+        height: 660,
+        width: "100%",
+        overflow: "hidden",
+        borderRadius: 24,
+        backgroundColor: "#fff",
       }}
     >
-      <View
-        onPress={onClose}
-        style={{
-          position: "absolute",
-          left: 0,
-          top: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: "rgba(0,0,0,0.35)",
-          backdropFilter: "blur(3px)",
-        }}
-      />
-      <View
-        style={{
-          position: "relative",
-          flexDirection: "row",
-          height: "100%",
-          maxHeight: 660,
-          width: "100%",
-          maxWidth: 880,
-          overflow: "hidden",
-          borderRadius: 26,
-          backgroundColor: "#fff",
-          boxShadow: "0 40px 120px -20px rgba(0,0,0,.45)",
-        }}
-      >
         <View
           style={{
             width: 240,
@@ -676,7 +625,6 @@ export function SettingsDialog({
           </Scroll>
         </View>
       </View>
-    </View>
   )
 }
 

@@ -85,26 +85,6 @@ fn main() {
         });
     assert!(status.success(), "nsh build shared/ui 失败");
 
-    // dialog 包 ×2：DialogsSettings.tsx / DialogsNewBot.tsx（P0.15 的原生
-    // 弹窗窗口内容）。独立入口独立引擎实例——弹窗窗口是平台 NSWindow，
-    // nsh 一窗一引擎。引擎环境（Environment）没有自定义参数口子，弹窗
-    // 种类就落在**编译期入口**上：宿主按种类加载对应的 bundle。
-    for (name, entry) in [
-        ("nsh-dialog-settings", "DialogsSettings.tsx"),
-        ("nsh-dialog-new-bot", "DialogsNewBot.tsx"),
-    ] {
-        let dialog_dest = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join(name);
-        let status = Command::new(&nsh)
-            .arg("build")
-            .arg(ui.join(entry))
-            .arg("--release")
-            .arg("--out")
-            .arg(&dialog_dest)
-            .status()
-            .expect("nsh build 失败：dialog 包与主包同源，CLI 存在性已在上一步验证");
-        assert!(status.success(), "nsh build {entry} 失败");
-    }
-
     // 组件画廊（Layer 3）：独立的 `apps/components`，同样编进二进制；
     // 菜单「开发 → 组件画廊…」打开一个独立窗口。
     let components = manifest.join("../../apps/components");

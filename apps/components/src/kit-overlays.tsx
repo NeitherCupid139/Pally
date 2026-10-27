@@ -58,6 +58,41 @@ function OverlayCard(props: {
 // 宁缺勿误关，有 Cancel 钮 + ESC 兜底）
 // ---------------------------------------------------------------------------
 
+/** 可复用 Modal（自 ModalDemo 提炼，2026-10-27）：背景幕满幅列居中 +
+ * OverlayCard，关闭走 ESC / 卡内关闭钮。关闭时子树整体卸载（表单态
+ * 不保留）。 */
+function Modal(props: {
+	open: () => boolean;
+	onClose: () => void;
+	/** 卡片宽；不传按内容收缩。 */
+	width?: number;
+	/** 卡片内边距，默认 space.x6；自管布局的满贴卡（表单 / 设置）传 0。 */
+	padding?: number;
+	children: JSX.Element | JSX.Element[];
+}) {
+	return (
+		<If when={props.open()}>
+			<Overlay onCancel={props.onClose}>
+				<View
+					style={{
+						width: windowSize().width,
+						height: windowSize().height,
+						flexDirection: "column",
+						alignItems: "center",
+						justifyContent: "center",
+						padding: space.x10,
+						backgroundColor: T.backdrop,
+					}}
+				>
+					<OverlayCard width={props.width} padding={props.padding}>
+						{props.children}
+					</OverlayCard>
+				</View>
+			</Overlay>
+		</If>
+	);
+}
+
 function ModalDemo() {
 	const open = signal(false);
 	return (
@@ -65,34 +100,18 @@ function ModalDemo() {
 			<DemoBlock title="基础">
 				<StyledButton label="打开模态框" onPress={() => open.set(true)} />
 			</DemoBlock>
-			<If when={open()}>
-				<Overlay onCancel={() => open.set(false)}>
-					<View
-						style={{
-							width: windowSize().width,
-							height: windowSize().height,
-							flexDirection: "column",
-							alignItems: "center",
-							justifyContent: "center",
-							padding: space.x10,
-							backgroundColor: T.backdrop,
-						}}
-					>
-						<OverlayCard width={360}>
-							<Text style={{ fontSize: text.lg.size, fontWeight: "500", color: T.foreground }}>
-								创建项目
-							</Text>
-							<Text style={{ fontSize: text.sm.size, color: T.muted }}>
-								一键部署你的新项目。
-							</Text>
-							<View style={{ flexDirection: "row", gap: space.x2, justifyContent: "flex-end", marginTop: space.x2 }}>
-								<StyledButton label="取消" variant={1} onPress={() => open.set(false)} />
-								<StyledButton label="部署" onPress={() => open.set(false)} />
-							</View>
-						</OverlayCard>
-					</View>
-				</Overlay>
-			</If>
+			<Modal open={() => open()} onClose={() => open.set(false)} width={360}>
+				<Text style={{ fontSize: text.lg.size, fontWeight: "500", color: T.foreground }}>
+					创建项目
+				</Text>
+				<Text style={{ fontSize: text.sm.size, color: T.muted }}>
+					一键部署你的新项目。
+				</Text>
+				<View style={{ flexDirection: "row", gap: space.x2, justifyContent: "flex-end", marginTop: space.x2 }}>
+					<StyledButton label="取消" variant={1} onPress={() => open.set(false)} />
+					<StyledButton label="部署" onPress={() => open.set(false)} />
+				</View>
+			</Modal>
 		</View>
 	);
 }
@@ -1310,6 +1329,7 @@ export {
 	BottomSheetDemo,
 	DialogDemo,
 	DrawerDemo,
+	Modal,
 	ModalDemo,
 	PopoverDemo,
 	ToastDemo,

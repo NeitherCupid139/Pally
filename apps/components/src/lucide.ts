@@ -100,6 +100,10 @@ export const GLYPHS: Record<string, Shape[]> = {
 		{ k: "path", d: "M5 12h14" },
 		{ k: "path", d: "m12 5 7 7-7 7" },
 	],
+	"arrow-up": [
+		{ k: "path", d: "m5 12 7-7 7 7" },
+		{ k: "path", d: "M12 19V5" },
+	],
 	"align-left": [
 		{ k: "path", d: "M15 12H3" },
 		{ k: "path", d: "M17 18H3" },
@@ -358,6 +362,9 @@ export const GLYPHS: Record<string, Shape[]> = {
 		{ k: "circle", cx: 12, cy: 12, r: 1 },
 		{ k: "circle", cx: 12, cy: 5, r: 1 },
 		{ k: "circle", cx: 12, cy: 19, r: 1 },
+	],
+	"square": [
+		{ k: "rect", x: 3, y: 3, w: 18, h: 18, rx: 2 },
 	],
 	"square-pen": [
 		{ k: "path", d: "M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" },
@@ -649,6 +656,7 @@ export const SF_SYMBOL: Record<string, string> = {
 	"thumbs-down": "hand.thumbsdown",
 	"arrow-left": "arrow.left",
 	"arrow-right": "arrow.right",
+	"arrow-up": "arrow.up",
 	"align-left": "text.alignleft",
 	"building": "building.2",
 	"panels-top-left": "rectangle.split.3x1",
@@ -700,6 +708,7 @@ export const SF_SYMBOL: Record<string, string> = {
 	"save": "square.and.arrow.down",
 	"folder-open": "folder",
 	"square-plus": "plus.square",
+	"square": "square",
 	"users": "person.2",
 	"bell": "bell",
 	"house": "house",

@@ -8,11 +8,12 @@
 // - 顶行是窗口拖拽区，不画自制红黄绿灯（C-23 / C-24）。
 
 import { Scroll, Text, View, signal } from "nsh"
+import { StyledButton } from "../../../../apps/components/src/kit"
+import { ToggleButton } from "../../../../apps/components/src/kit-buttons"
 import { SearchField } from "../../../../apps/components/src/kit-forms"
 import type { Bot, Message } from "../data"
 import { MAX_PINS, USER } from "../data"
 import { cn, useIsDesktop } from "../lib"
-import { BarButton } from "../nativeui"
 import Avatar from "./Avatar"
 import { Icon } from "./Icon"
 import { GlassButton } from "./ui"
@@ -283,15 +284,14 @@ export default function Sidebar(props: {
         >
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <View style={{ position: "relative" }}>
-              <BarButton
-                icon="home"
+              <ToggleButton
+                icon="house"
                 label="主页"
-                onClick={props.onHome}
-                size={36}
-                on={props.home}
-              >
-                <Icon name="home" size={18} strokeWidth={props.home ? 2.2 : 1.9} color="#141414" />
-              </BarButton>
+                iconOnly
+                size="md"
+                selected={() => props.home}
+                onToggle={props.onHome}
+              />
               {needs() > 0 && (
                 <View
                   style={{
@@ -315,9 +315,14 @@ export default function Sidebar(props: {
                 </View>
               )}
             </View>
-            <BarButton icon="plus" label="新建 bot" onClick={props.onNew} size={36}>
-              <Icon name="plus" size={19} strokeWidth={2} color="#141414" />
-            </BarButton>
+            <StyledButton
+              label="新建 bot"
+              icon="plus"
+              iconOnly
+              variant={1}
+              size="md"
+              onPress={props.onNew}
+            />
           </View>
         </View>
       )}

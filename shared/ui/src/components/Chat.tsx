@@ -10,7 +10,7 @@ import { Input } from "nsh/base"
 import { Scroll, Text, View, effect, signal  } from "nsh"
 import type { Bot } from "../data"
 import { cn } from "../lib"
-import { BarButton, SendButton } from "../nativeui"
+import { StyledButton } from "../../../../apps/components/src/kit"
 import { STATUS } from "../theme"
 import Avatar from "./Avatar"
 import { Icon } from "./Icon"
@@ -26,7 +26,6 @@ function Composer({
   onSend: (text: string, attachment?: string) => void
 }) {
   const text = signal("")
-  const att = signal<string | null>(null)
   const rec = signal(false)
   const secs = signal(0)
   const menu = signal(false)
@@ -38,12 +37,11 @@ function Composer({
     return () => clearInterval(t)
   })
 
-  const canSend = () => !!text().trim() || !!att()
+  const canSend = () => !!text().trim()
   const send = () => {
     if (!canSend()) return
-    onSend(text().trim(), att() ?? undefined)
+    onSend(text().trim())
     text.set("")
-    att.set(null)
   }
   const stopRec = () => {
     rec.set(false)
@@ -51,9 +49,10 @@ function Composer({
     const t = "完成后在这里发我一份简要总结。"
     text.update((p) => (p ? `${p} ${t}` : t))
   }
-  const pick = (k: "file" | "app" | "schedule") => {
+  // 「添加附件」已随假数据清理移除（2026-10-27）：NSH Picker 目前只有
+  // 图片档且会话附件没有上传后端（conversation.* 未实现，见 COMPAT）。
+  const pick = (k: "app" | "schedule") => {
     menu.set(false)
-    if (k === "file") att.set("q4-pipeline.csv")
     if (k === "app") text.set("帮我把 Notion 连上，这样你就能 ")
     if (k === "schedule") text.set("每周一早上 9 点，")
   }
@@ -70,42 +69,6 @@ function Composer({
           "0 1px 2px rgba(0,0,0,.04), 0 12px 32px -14px rgba(0,0,0,.18)",
       }}
     >
-      {att() && (
-        <View
-          style={{
-            alignSelf: "flex-start",
-            marginBottom: 4,
-            marginLeft: 4,
-            marginTop: 4,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 8,
-            borderRadius: 14,
-            backgroundColor: "#F4F4F1",
-            paddingVertical: 6,
-            paddingLeft: 10,
-            paddingRight: 6,
-          }}
-        >
-          <Icon name="file" size={15} color="rgba(0,0,0,0.5)" />
-          <Text style={{ fontSize: 13.5 }}>{att()}</Text>
-          <View
-            onPress={() => att.set(null)}
-            role="button"
-            accessibilityLabel="移除附件"
-            style={{
-              width: 20,
-              height: 20,
-              borderRadius: 999,
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <Icon name="x" size={13} color="rgba(0,0,0,0.4)" />
-          </View>
-        </View>
-      )}
-
       <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
         <View style={{ position: "relative" }}>
           {/* 人工指示（2026-10-22）：Add 不显示文字，是纯图标圆按钮
@@ -136,7 +99,6 @@ function Composer({
             >
               {(
                 [
-                  ["file", "paperclip", "添加附件"],
                   ["app", "plug", "连接应用"],
                   ["schedule", "clock", "定时运行"],
                 ] as const
@@ -239,12 +201,29 @@ function Composer({
           />
         )}
 
-        <SendButton
-          rec={rec()}
-          canSend={canSend()}
-          label={rec() ? "停止录音" : canSend() ? "发送" : "语音输入"}
-          onClick={() => (rec() ? stopRec() : canSend() ? send() : rec.set(true))}
-        />
+        {/* 发送键三态（Kit 无单按钮换图标语义 → 静态三实例 + If 切换，C-28）。 */}
+        <If
+          when={rec()}
+          else={
+            <If
+              when={canSend()}
+              else={
+                <StyledButton
+                  label="语音输入"
+                  icon="mic"
+                  iconOnly
+                  size="lg"
+                  disabled
+                  onPress={() => rec.set(true)}
+                />
+              }
+            >
+              <StyledButton label="发送" icon="arrow-up" iconOnly size="lg" onPress={send} />
+            </If>
+          }
+        >
+          <StyledButton label="停止录音" icon="square" iconOnly size="lg" onPress={stopRec} />
+        </If>
       </View>
     </View>
   )
@@ -255,10 +234,11 @@ export default function Chat(props: {
   bots: Bot[]
   typing: boolean
   visible: boolean
-  deskHidden?: boolean
+  desktop: boolean
   enterToSend: boolean
   actions: Actions
   onBack: () => void
+  onHome: () => void
   onSend: (text: string, attachment?: string) => void
 }) {
   const scroller = signal<{ scrollToEnd: (o?: { animated?: boolean }) => void } | null>(null)
@@ -302,14 +282,26 @@ export default function Chat(props: {
             paddingHorizontal: 8,
           }}
         >
-          <BarButton
-            icon="chevronLeft"
+          <StyledButton
             label="返回"
-            onClick={props.onBack}
-            size={40}
-          >
-            <Icon name="chevronLeft" size={22} strokeWidth={2.2} color="#141414" />
-          </BarButton>
+            icon="chevron-left"
+            iconOnly
+            variant={1}
+            size="lg"
+            onPress={props.onBack}
+          />
+          {/* 主页入口（2026-10-27 人工反馈）：桌面会话页此前只能靠返回键
+              回主页，补一颗显式的主页按钮（deskHome 互斥接管 Home/Chat）。 */}
+          <If when={props.desktop}>
+            <StyledButton
+              label="主页"
+              icon="house"
+              iconOnly
+              variant={1}
+              size="lg"
+              onPress={props.onHome}
+            />
+          </If>
           <Avatar look={bot()} members={bot().members} size={30} />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text
@@ -339,16 +331,31 @@ export default function Chat(props: {
               </Text>
             </View>
           </View>
-          <BarButton
-            icon="monitor"
-            label={`${bot().name} 的电脑`}
-            text="查看电脑"
-            onClick={props.actions.openComputer}
-            size={40}
-            badge={props.typing || bot().status === "working"}
-          >
-            <Icon name="monitor" size={19} color="#141414" />
-          </BarButton>
+          <View style={{ position: "relative" }}>
+            <StyledButton
+              label="查看电脑"
+              icon="monitor"
+              variant={1}
+              size="lg"
+              onPress={props.actions.openComputer}
+            />
+            {/* 工作指示灯：Kit 按钮没有 badge 槽位，叠在右上角。 */}
+            <If when={() => props.typing || bot().status === "working"}>
+              <View
+                style={{
+                  position: "absolute",
+                  right: 2,
+                  top: 2,
+                  width: 10,
+                  height: 10,
+                  borderRadius: 999,
+                  backgroundColor: "#22A355",
+                  borderWidth: 2,
+                  borderColor: "#fff",
+                }}
+              />
+            </If>
+          </View>
         </View>
       </View>
 

@@ -7,7 +7,8 @@
 // bg default 无影。Checkbox 对照 checkbox.css：16 圆角 6 白底 + field 影
 // （hover 1px 浅边框）、选中 accent 底白勾 10（stroke 2.5）、半选白杠 12、
 // invalid 未选 danger 外圈 / 选中 danger 底、secondary 无影档、尺寸与圆角与
-// 指示图标与 success 色调均可覆盖；Radio 16 圆、
+// 指示图标与 success 色调均可覆盖，选中底色绽开 / 勾淡入动画见 CHECK_*_MOTION；
+// Radio 16 圆、
 // 选中 accent + 白点；Switch 轨 40×20、滑块 22×16，拇指 300ms 滑动 / 轨道
 // 250ms 染色（悬停变色同曲线，见 SWITCH_*_MOTION）。InputOTP 对照 input-otp.css：
 // 格 38×40 圆角 12 白底 field 影、活动格 2px accent 圈 + 闪烁光标、分隔线 6×2，
@@ -1683,12 +1684,23 @@ function InputOTPDemo() {
 // Checkbox / Radio / Select / Switch
 // ---------------------------------------------------------------------------
 
+/** Checkbox 动效（checkbox.css 的 transition 声明）：选中/半选的 accent 底
+ *  是 ::before 色层绽开——scale 0.7→1 100ms linear、opacity 200ms linear，
+ *  选中态悬停染 hover 色 200ms ease-out；未选中悬停的浅边框与 invalid 红圈
+ *  = 1px 内圈层淡入（border-color 200ms ease-out 的等价画法）；勾/杠画入取
+ *  stroke-dashoffset 150ms linear 15ms 的近似——Icon 画不了 stroke，指示
+ *  子树持久挂载走 opacity 淡入（进入方向带 15ms 延迟）。切换由动画值驱动
+ *  单棵持久子树完成（If 双实例换的是新节点、建不出过渡），与 Switch 同路数。 */
+const CHECK_BLOOM_MOTION: { duration: number; easing: Easing } = { duration: 100, easing: "linear" };
+const CHECK_BLOOM_FADE: { duration: number; easing: Easing } = { duration: 200, easing: "linear" };
+const CHECK_EDGE_MOTION: { duration: number; easing: Easing } = { duration: 200, easing: "easeOut" };
+
 /** 复选框（对照 HeroUI v3 checkbox.css）：控件 16 圆角 6，未选中白底 +
- *  field 影（hover 出 1px 浅边框——hover 变边框走外层 View 收 hover + 信号 +
- *  控件双实例），选中 accent 底白勾（10、stroke 2.5）、半选 accent 底白杠 12；
- *  invalid 未选 = danger 外圈、选中/半选 = danger 底白指示；secondary 档无影。
- *  Full Rounded 的尺寸/圆角/勾尺寸、Custom Indicator 的指示图标、Custom
- *  Styles 的 success 色调都按「className 落成 prop」带进来。 */
+ *  field 影（hover 淡入 1px 浅边框——hover 变边框走外层 View 收 hover +
+ *  动画值内圈层），选中/半选 accent 底绽开 + 白勾（10、stroke 2.5）/白杠 12
+ *  淡入；invalid 未选 = danger 内圈、选中/半选 = danger 底白指示；secondary
+ *  档无影。Full Rounded 的尺寸/圆角/勾尺寸、Custom Indicator 的指示图标、
+ *  Custom Styles 的 success 色调都按「className 落成 prop」带进来。 */
 function Checkbox(props: {
 	selected?: () => boolean;
 	indeterminate?: boolean;
@@ -1714,54 +1726,32 @@ function Checkbox(props: {
 	const tone = props.tone ?? "accent";
 	const activeBg = props.invalid ? T.danger : tone === "success" ? T.success : T.accent;
 	const activeFg = props.invalid ? T.dangerFg : tone === "success" ? T.successFg : T.accentFg;
+	// invalid 选中悬停不换色（css 里 invalid+selected 的 ::before 压过 hover 档）。
+	const hoverBg = props.invalid ? activeBg : tone === "success" ? T.successHover : T.accentHover;
 	const size = props.size ?? 16;
-	const control = (on: boolean, hoveredNow: boolean) => (
-		<View
-			style={{
-				width: size,
-				height: size,
-				alignItems: "center",
-				justifyContent: "center",
-				borderRadius: props.radius ?? 6,
-				backgroundColor: on ? activeBg : tone === "success" ? T.successSoft : T.surface,
-				borderWidth: !on && hoveredNow ? 1 : 0,
-				borderColor: "rgba(24,24,27,0.1)",
-				boxShadow:
-					!on && props.variant !== "secondary"
-						? props.invalid
-							? `${TShadow.field}, 0 0 0 1px ${T.danger}`
-							: TShadow.field
-						: undefined,
-				transitionProperty: "background-color",
-				transitionDuration: 200,
-				transitionTimingFunction: "ease",
-			}}
-		>
-			<If when={props.indeterminate === true}>
-				<View
-					style={{
-						width: Math.min(12, size - 4),
-						height: 2,
-						borderRadius: 1,
-						backgroundColor: activeFg,
-					}}
-				/>
-			</If>
-			<If when={props.indeterminate !== true}>
-				<If
-					when={props.indicatorIcon !== undefined}
-					else={<Icon name="check" size={props.checkSize ?? 10} weight={2.5} color={activeFg} />}
-				>
-					<Icon
-						name={props.indicatorIcon ?? "check"}
-						size={props.checkSize ?? 10}
-						weight={props.indicatorWeight ?? 2.5}
-						color={activeFg}
-					/>
-				</If>
-			</If>
-		</View>
-	);
+	const radius = props.radius ?? 6;
+	// 0=未选中 1=选中/半选；初值按当次落位（组件体只跑一次）。
+	const initOn = (props.selected?.() ?? false) || props.indeterminate === true;
+	const bloomOpa = createAnimatedValue(initOn ? 1 : 0);
+	const bloomScale = createAnimatedValue(initOn ? 1 : 0);
+	const hoverTint = createAnimatedValue(0);
+	const edgeOpa = createAnimatedValue(0);
+	const badOpa = createAnimatedValue(props.invalid === true && !initOn ? 1 : 0);
+	const markOpa = createAnimatedValue(initOn ? 1 : 0);
+	// selected / 半选 / 悬停任一变化 → 各通道重定目标（快速连点即中途折返）。
+	effect(() => {
+		const on = (props.selected?.() ?? false) || props.indeterminate === true;
+		const over = props.disabled !== true && hovered();
+		bloomOpa.timing(on ? 1 : 0, CHECK_BLOOM_FADE);
+		bloomScale.timing(on ? 1 : 0, CHECK_BLOOM_MOTION);
+		hoverTint.timing(over && on ? 1 : 0, CHECK_EDGE_MOTION);
+		edgeOpa.timing(over && !on && props.invalid !== true ? 1 : 0, CHECK_EDGE_MOTION);
+		badOpa.timing(props.invalid === true && !on ? 1 : 0, CHECK_EDGE_MOTION);
+		markOpa.timing(
+			on ? 1 : 0,
+			on ? { duration: 150, easing: "linear", delay: 15 } : { duration: 200, easing: "linear" },
+		);
+	});
 	return (
 		<View
 			style={{ alignSelf: "flex-start", opacity: props.disabled ? 0.5 : 1 }}
@@ -1774,12 +1764,93 @@ function Checkbox(props: {
 				style={{ flexDirection: "row", alignItems: "center", gap: space.x3 }}
 				hoverStyle={{}}
 			>
-				<If
-					when={props.selected?.() ?? false}
-					else={<If when={hovered()} else={control(false, false)}>{control(false, true)}</If>}
+				<View
+					style={{
+						width: size,
+						height: size,
+						alignItems: "center",
+						justifyContent: "center",
+						borderRadius: radius,
+						backgroundColor: tone === "success" ? T.successSoft : T.surface,
+						boxShadow: props.variant === "secondary" ? undefined : TShadow.field,
+					}}
 				>
-					{control(true, false)}
-				</If>
+					{/* ::before：accent 色层从 70% 绽开到满幅，选中悬停染 hover 色 */}
+					<View
+						pointerEvents="none"
+						style={{
+							position: "absolute",
+							left: 0,
+							right: 0,
+							top: 0,
+							bottom: 0,
+							borderRadius: radius,
+							backgroundColor: hoverTint.interpolate({
+								inputRange: [0, 1],
+								outputRange: [activeBg, hoverBg],
+							}),
+							opacity: bloomOpa,
+							transform: [
+								{ scale: bloomScale.interpolate({ inputRange: [0, 1], outputRange: [0.7, 1] }) },
+							],
+						}}
+					/>
+					{/* 未选中悬停的浅边框 / 未选中的 invalid 红圈（border-color 淡入的等价） */}
+					<View
+						pointerEvents="none"
+						style={{
+							position: "absolute",
+							left: 0,
+							right: 0,
+							top: 0,
+							bottom: 0,
+							borderRadius: radius,
+							borderWidth: 1,
+							borderColor: "rgba(24,24,27,0.1)",
+							opacity: edgeOpa,
+						}}
+					/>
+					<View
+						pointerEvents="none"
+						style={{
+							position: "absolute",
+							left: 0,
+							right: 0,
+							top: 0,
+							bottom: 0,
+							borderRadius: radius,
+							borderWidth: 1,
+							borderColor: T.danger,
+							opacity: badOpa,
+						}}
+					/>
+					{/* 指示（勾 / 杠 / 自定义图标）持久挂载，画入走 opacity */}
+					<View pointerEvents="none" style={{ opacity: markOpa }}>
+						<If when={props.indeterminate === true}>
+							<View
+								style={{
+									width: Math.min(12, size - 4),
+									height: 2,
+									borderRadius: 1,
+									backgroundColor: activeFg,
+								}}
+							/>
+						</If>
+						<If when={props.indeterminate !== true}>
+							<If
+								when={props.indicatorIcon !== undefined}
+								else={<Icon name="check" size={props.checkSize ?? 10} weight={2.5} color={activeFg} />}
+							>
+								<Icon
+									name={props.indicatorIcon ?? "check"}
+									size={props.checkSize ?? 10}
+									weight={props.indicatorWeight ?? 2.5}
+									color={activeFg}
+								/>
+							</If>
+						</If>
+					</View>
+				</View>
 				<If when={!!props.children}>
 					<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>
 						{props.children ?? ""}

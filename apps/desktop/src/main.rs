@@ -8,7 +8,6 @@
 
 mod bridge;
 mod chrome;
-mod dialogs;
 mod gallery;
 mod glass;
 mod ipc;
@@ -161,9 +160,8 @@ fn load_module(mtm: MainThreadMarker) -> std::rc::Rc<AppView> {
     glass::register(&view);
     // Layer 3：玻璃外壳（材质底 / 分段 / 搜索 / 侧栏）+ 能力探针。
     chrome::register(&view);
-    // P0.15：设置 / 新建 bot 是原生窗口（dialogs.rs）。主窗侧组件承载
-    // 开窗命令与状态快照外发；dialog 窗的 AppView 在 open 时创建并注册。
-    dialogs::register_host_view(&view);
+    // 设置 / 新建 bot 弹窗自 2026-10-27 起是主模块内的画廊 Modal（P0.15 的
+    // 原生窗口路径已撤）；壳里只剩高风险原生面板（panels.rs）。
     view.load(App::Js(bundle));
     view
 }

@@ -116,13 +116,13 @@ import { Avatar, Card } from "../../../apps/components/src/kit-display";
 - `kit-display.tsx`：Avatar(-Group)、Badge、Card 五件套、Chip、Kbd、Table 七件套（+ 色档与表格类型）；
 - `kit-navigation.tsx`：Breadcrumbs、Link、Pagination、Tabs、Disclosure；
 - `kit-feedback.tsx`：Alert、ProgressCircle、Skeleton、Track（Meter/ProgressBar 公共条，2026-10-26 复用提炼）（+ `AlertStatus`）；
-- `kit-overlays.tsx`：AlertDialog、BottomSheet、ToastRegion + `mkToastQueue`（+ 状态与 placement 类型）；
+- `kit-overlays.tsx`：AlertDialog、BottomSheet、Modal（Overlay 原语承载的居中模态卡，2026-10-27 复用提炼）、ToastRegion + `mkToastQueue`（+ 状态与 placement 类型）；
 - `kit-datetime.tsx`：Calendar（+ `YMD`）；
 - `kit-controls.tsx`：Slider、Autocomplete、ScrollShadow（+ `AutocompleteItem` / `AutocompleteSection`）。
 
 **尚无独立组件**（目前是页面演示里组合出来的形态，要复用先提炼）：ListBox
 （绑演示数据）、Menu / Dropdown（= MenuBody + KitPopover 组合）、Meter /
-ProgressBar（= Track 组合）、Modal / Drawer、Date(Time)Field / Picker、
+ProgressBar（= Track 组合）、Drawer、Date(Time)Field / Picker、
 Color 族、DisclosureGroup、ComboBox。演示脚手架（`DemoBlock` /
 `StyledButton` / `BUTTON_*`）不进复用面。
 

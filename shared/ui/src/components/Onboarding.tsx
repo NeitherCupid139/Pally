@@ -27,7 +27,7 @@ import {
   requestModelImportScan,
 } from "../bridge"
 import { cn, sleep, useIsDesktop } from "../lib"
-import { BarButton } from "../nativeui"
+import { StyledButton } from "../../../../apps/components/src/kit"
 import Avatar, { AppTile } from "./Avatar"
 import ComputerScreen, { Scaled, Wallpaper } from "./ComputerScreen"
 import { Icon, Spinner } from "./Icon"
@@ -661,17 +661,16 @@ export default function Onboarding({
                 paddingHorizontal: desktop ? 24 : 12,
               }}
             >
-              {/* 返回键是顶栏控件，与主界面同一套平台分流（COMPAT C-29）。
-                  第 0 步隐藏：`visibility` 保住占位，进度条不左右跳。 */}
+              {/* 第 0 步隐藏：`visibility` 保住占位，进度条不左右跳。 */}
               <View style={{ visibility: step() === 0 ? "hidden" : "visible" }}>
-                <BarButton
-                  icon="chevronLeft"
+                <StyledButton
                   label="返回"
-                  onClick={() => step.update((s) => Math.max(0, s - 1))}
-                  size={40}
-                >
-                  <Icon name="chevronLeft" size={24} strokeWidth={2} color="rgba(0,0,0,0.6)" />
-                </BarButton>
+                  icon="chevron-left"
+                  iconOnly
+                  variant={1}
+                  size="lg"
+                  onPress={() => step.update((s) => Math.max(0, s - 1))}
+                />
               </View>
               <View
                 accessibilityLabel={`第 ${step() + 1} 步，共 ${STEPS} 步`}

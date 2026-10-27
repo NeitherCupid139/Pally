@@ -1,24 +1,21 @@
 // NewBotDialog —— 新建 bot 的表单（颜色 / 形状 / 模板 / 表单）。
-// 桌面端由宿主原生窗口承载（P0.15），移动端是主窗内的底部弹层。
+// 遮罩 / 居中 / ESC 由画廊 Modal 承载（2026-10-27 起弹窗不走宿主原生窗口，
+// 桌面与移动同一张居中卡）。
 //
 // 平台差异（编号见 COMPAT.md）：
-// - 遮罩与表单是 App 根容器内的绝对定位层（NSH 无 `fixed`）。
 // - 入场动画用内置近似（无自定义 keyframe，C-1）。
 // - 输入框无 `focus:` 描边与 `hover:` 态（NSH 无伪类，C-2）。
-// - Escape 关闭走 `nsh` 的 keymap（移动端无键盘自然不触发）。
 // - 底部安全区用固定 padding，真实安全区归宿主壳。
 // - 控件自 2026-10-26 起用组件画廊的 Kit 套件（人工指示）：输入框 Kit Input、
 //   标签 Kit FieldLabel、模板建议与提交钮 Kit StyledButton、关闭钮 Kit
 //   CloseButton。bot 外形选择器是专属身份绘制（颜色/形状/表情），保留自绘。
 
 import { Scroll, Text, View, signal } from "nsh"
-import { keymap } from "nsh"
 import { CloseButton } from "../../../../apps/components/src/kit-buttons"
 import { StyledButton } from "../../../../apps/components/src/kit"
 import { FieldLabel, Input as KitInput } from "../../../../apps/components/src/kit-forms"
 import type { Face, Look, Shape } from "../data"
 import { COLORS, TEMPLATES } from "../data"
-import { useIsDesktop } from "../lib"
 import Avatar from "./Avatar"
 
 export default function NewBotDialog({
@@ -33,10 +30,6 @@ export default function NewBotDialog({
   const color = signal(COLORS[6])
   const shape = signal<Shape>("round")
   const face = signal<Face>("dots")
-  const desktop = useIsDesktop()
-
-  // 组件渲染时绑定、随组件卸载自动解除。
-  keymap.bind("escape", onClose)
 
   const ok = () => name().trim().length > 0
   const looks: [Shape, Face][] = [
@@ -57,67 +50,14 @@ export default function NewBotDialog({
   }
 
   return (
-    <View
-      style={{
-        position: "absolute",
-        left: 0,
-        top: 0,
-        right: 0,
-        bottom: 0,
-        zIndex: 50,
-        alignItems: "center",
-        justifyContent: desktop ? "center" : "flex-end",
-        padding: desktop ? 32 : 0,
+    <Scroll
+      style={{ width: "100%", maxHeight: 560 }}
+      contentStyle={{
+        paddingTop: 20,
+        paddingHorizontal: 24,
+        paddingBottom: 20,
       }}
     >
-      {/* 遮罩 */}
-      <View
-        onPress={onClose}
-        style={{
-          position: "absolute",
-          left: 0,
-          top: 0,
-          right: 0,
-          bottom: 0,
-          backgroundColor: "rgba(0,0,0,0.35)",
-          backdropFilter: "blur(3px)",
-        }}
-      />
-
-      {/* 表单（`overflow-y-auto` 用 Scroll） */}
-      <Scroll
-        style={{
-          width: "100%",
-          maxWidth: desktop ? 480 : undefined,
-          maxHeight: "92%",
-          backgroundColor: "#fff",
-          borderTopLeftRadius: desktop ? 26 : 28,
-          borderTopRightRadius: desktop ? 26 : 28,
-          borderBottomLeftRadius: desktop ? 26 : 0,
-          borderBottomRightRadius: desktop ? 26 : 0,
-          boxShadow: desktop ? "0 40px 120px -20px rgba(0,0,0,.45)" : undefined,
-        }}
-        contentStyle={{
-          paddingTop: 20,
-          paddingHorizontal: desktop ? 24 : 20,
-          paddingBottom: 20,
-        }}
-      >
-        {/* 底部抓手（仅移动端） */}
-        {!desktop && (
-          <View
-            style={{
-              alignSelf: "center",
-              width: 40,
-              height: 4,
-              borderRadius: 999,
-              backgroundColor: "rgba(0,0,0,0.15)",
-              marginTop: -6,
-              marginBottom: 12,
-            }}
-          />
-        )}
-
         <View
           style={{
             flexDirection: "row",
@@ -256,7 +196,6 @@ export default function NewBotDialog({
             onPress={submit}
           />
         </View>
-      </Scroll>
-    </View>
+    </Scroll>
   )
 }

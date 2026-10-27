@@ -11,18 +11,17 @@
 // - 类型来自 apps/cli 导出的 Typed Client API（`src/api.ts`），不得手写。
 
 import { signal, View, Text, type JSX } from "nsh"
+import { Modal } from "../../apps/components/src/kit-overlays"
 import { PallyBridgeView, bridgeCommand } from "./src/bridge"
 import Chat from "./src/components/Chat"
 import Home from "./src/components/Home"
+import NewBotDialog from "./src/components/NewBotDialog"
 import type { Actions } from "./src/components/Messages"
 import Onboarding, {
   CHOICES,
   type OnboardingResult,
 } from "./src/components/Onboarding"
-import {
-  SettingsPage,
-  type SettingsProps,
-} from "./src/components/Settings"
+import { SettingsDialog, SettingsPage } from "./src/components/Settings"
 import Sidebar from "./src/components/Sidebar"
 import TasksPage, { deriveTasks, TabBar, type Tab } from "./src/components/Tasks"
 import type { AppId, Bot, Look, Message, Prefs } from "./src/data"
@@ -32,8 +31,6 @@ import {
   MAX_PINS,
 } from "./src/data"
 import { clock, uid, useIsDesktop } from "./src/lib"
-import { GlassCapabilityView } from "./src/nativeui"
-import { DialogHostView, openDialog } from "./src/dialoghost"
 import { CANVAS_BG } from "./src/theme"
 
 /** 引导完成标记经 `src/store.ts`（`nsh` 0.3 `Storage`）跨启动持久。 */
@@ -194,26 +191,10 @@ export function App(): JSX.Element {
     onboarded.set(false)
   }
 
-  /** 原生设置窗 / 新建 bot 窗的补丁：合并进本模块的 signal（P0.15）。
-   *  补丁形状由 shared/ui/Dialogs.tsx 约定；宿主只转发（dialogs.rs 零判定）。 */
-  const applyDialogPatch = (patch: Record<string, unknown>) => {
-    if (patch.prefs) {
-      prefs.update((p) => ({ ...p, ...(patch.prefs as Partial<Prefs>) }))
-    }
-    if (patch.connections) {
-      connections.update((c) => ({ ...c, ...(patch.connections as Record<AppId, boolean>) }))
-    }
-    if (patch.togglePin && typeof patch.togglePin === "string") {
-      togglePin(patch.togglePin as string)
-    }
-    if (patch.replayOnboarding === true) {
-      replayOnboarding()
-    }
-    if (patch.bot) {
-      const d = patch.bot as Look & { name: string; desc: string }
-      void create(d)
-    }
-  }
+  /** 弹窗（画廊 Modal）：null = 关闭。设置 / 新建 bot 都在本模块内渲染。 */
+  const dialog = signal<"settings" | "new-bot" | null>(null)
+  const openDialog = (kind: "settings" | "new-bot") => dialog.set(kind)
+  const closeDialog = () => dialog.set(null)
 
   /** Onboarding 完成：记住连接过的 app，回到 Home，必要时创建首个 Bot。 */
   const finishOnboarding = (r: OnboardingResult) => {
@@ -235,25 +216,10 @@ export function App(): JSX.Element {
   const unreadCount = () => bots().filter((b) => b.unread).length
   const needsCount = () => deriveTasks(bots(), typing()).filter((t) => t.kind === "needs").length
   const onList = () => mobileView() === "list"
-  const wide = () => true
+  // 2026-10-27 修复：原 `wide = () => true` 让 Chat/Sidebar 的可见性判断
+  // 永真——主页与会话同屏、侧栏主页按钮看起来「没反应」。现在桌面由
+  // deskHome 互斥掌管 Home/Chat，移动由 mobileView。
   const desktop = useIsDesktop()
-
-  const settingsProps: SettingsProps = {
-    prefs: prefs(),
-    setPref: (k, v) => prefs.update((p) => ({ ...p, [k]: v })),
-    connections: connections(),
-    setConnection: (app, on) => connections.update((c) => ({ ...c, [app]: on })),
-    bots: bots(),
-    onTogglePin: togglePin,
-    onReplayOnboarding: replayOnboarding,
-  }
-
-  /** 原生弹窗窗口（设置 / 新建 bot）的状态快照（P0.15）。 */
-  const dialogState = () => ({
-    bots: bots(),
-    prefs: prefs(),
-    connections: connections(),
-  })
 
   // NSH 组件体只运行一次（Solid 式）：条件与派生值必须写成 accessor /
   // `<If>`，否则挂载后再改信号不会重渲染（见 COMPAT C-28）。
@@ -264,13 +230,31 @@ export function App(): JSX.Element {
       {/* 隐形宿主组件必须挂在**引导页之外**（宿主未注册时是空视图）：
           - PallyBridge：快照轮询 + 模型导入扫描都依赖它挂载；首启时界面
             直接进 Onboarding，挂在分支内部的话引导页的「一键导入模型」
-            卡永远收不到数据（C-30）。
-          - GlassCapability：Onboarding 的返回键也要走平台分流（C-29）。
-          - DialogHost：设置 / 新建 bot 是原生窗口（P0.15）；Onboarding 里
-            建首个 bot 仍走本模块的 create，不经窗口。 */}
+            卡永远收不到数据（C-30）。 */}
       <PallyBridgeView />
-      <GlassCapabilityView />
-      <DialogHostView state={dialogState()} onPatch={applyDialogPatch} />
+      {/* 设置 / 新建 bot：画廊 Modal 卡（P0.15 的原生窗口已撤）。props 一律
+          内联 accessor 调用，卡内开关改动经 signal 即时回显（C-28）。 */}
+      <Modal open={() => dialog() === "settings"} onClose={closeDialog} width={880} padding={0}>
+        <SettingsDialog
+          prefs={prefs()}
+          setPref={(k, v) => prefs.update((p) => ({ ...p, [k]: v }))}
+          connections={connections()}
+          setConnection={(app, on) => connections.update((c) => ({ ...c, [app]: on }))}
+          bots={bots()}
+          onTogglePin={togglePin}
+          onReplayOnboarding={replayOnboarding}
+          onClose={closeDialog}
+        />
+      </Modal>
+      <Modal open={() => dialog() === "new-bot"} onClose={closeDialog} width={480} padding={0}>
+        <NewBotDialog
+          onClose={closeDialog}
+          onCreate={(d) => {
+            closeDialog()
+            void create(d)
+          }}
+        />
+      </Modal>
     <If
       when={onboarded() === true}
       else={
@@ -300,7 +284,7 @@ export function App(): JSX.Element {
         bots={bots()}
         activeId={activeId()}
         typing={typing()}
-        visible={onList() || wide()}
+        visible={desktop || onList()}
         home={deskHome()}
         onHome={() => deskHome.set(true)}
         onSelect={select}
@@ -311,7 +295,7 @@ export function App(): JSX.Element {
         onDelete={remove}
       />
 
-      <If when={onList() && tab() === "home" || deskHome() && wide()}>
+      <If when={desktop ? deskHome() : onList() && tab() === "home"}>
         <Home
           bots={bots()}
           typing={typing()}
@@ -319,7 +303,7 @@ export function App(): JSX.Element {
           onConnect={(app) => connections.update((c) => ({ ...c, [app]: true }))}
           onOpen={select}
           onNew={() => openDialog("new-bot")}
-          visible={(onList() && tab() === "home") || (deskHome() && wide())}
+          visible={desktop ? deskHome() : onList() && tab() === "home"}
         />
       </If>
 
@@ -328,7 +312,15 @@ export function App(): JSX.Element {
       </If>
 
       <If when={onList() && tab() === "settings" && !desktop}>
-        <SettingsPage {...settingsProps} />
+        <SettingsPage
+          prefs={prefs()}
+          setPref={(k, v) => prefs.update((p) => ({ ...p, [k]: v }))}
+          connections={connections()}
+          setConnection={(app, on) => connections.update((c) => ({ ...c, [app]: on }))}
+          bots={bots()}
+          onTogglePin={togglePin}
+          onReplayOnboarding={replayOnboarding}
+        />
       </If>
 
       <If when={!!bot()}>
@@ -336,11 +328,15 @@ export function App(): JSX.Element {
           bot={bot()!}
           bots={bots()}
           typing={!!typing()[bot()!.id]}
-          visible={!onList() || wide()}
-          deskHidden={deskHome() && !wide()}
+          visible={desktop ? !deskHome() : !onList()}
+          desktop={desktop}
           enterToSend={prefs().enterToSend}
           actions={actions}
           onBack={() => mobileView.set("list")}
+          onHome={() => {
+            deskHome.set(true)
+            mobileView.set("list")
+          }}
           onSend={send}
         />
       </If>

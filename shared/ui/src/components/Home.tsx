@@ -10,11 +10,11 @@
 import { Scroll, Text, View, effect, signal, type JSX } from "nsh"
 import { Canvas } from "nsh"
 import { platform, windowSize } from "nsh"
-import { Image } from "nsh"
+import { StyledButton } from "../../../../apps/components/src/kit"
+import { ToggleButton } from "../../../../apps/components/src/kit-buttons"
 import type { AppId, Bot } from "../data"
-import { MUSIC_ART, USER } from "../data"
+import { USER } from "../data"
 import { cn, useIsDesktop } from "../lib"
-import { BarButton } from "../nativeui"
 import { getItem, setItem } from "../store"
 import { glass } from "../theme"
 import Avatar, { AppTile } from "./Avatar"
@@ -211,523 +211,70 @@ function Connect({
 
 /* ---------------------------------------------------------------- tiles */
 
-const MAIL = [
-  {
-    from: "陈薇绮",
-    org: "Globex",
-    subject: "回：下周四的季度业务回顾",
-    time: "7:12",
-    by: "客户经理",
-  },
-  {
-    from: "Ramp",
-    org: "",
-    subject: "3 张票据已匹配到波士顿出差",
-    time: "6:40",
-    by: "报销管家",
-  },
-  {
-    from: "Kinmora 旅馆",
-    org: "",
-    subject: "你的预订已确认",
-    time: "昨天",
-    by: "行程管家",
-  },
-]
 
-function MailTile({ wide }: { wide: boolean }) {
+function MailTile() {
   return (
-    <Tile title="邮件" app="gmail" aside={
-      <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.4)" }}>已分类 41 封</Text>
-    }>
-      <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
-        <Text
-          style={{
-            fontSize: 34,
-            fontWeight: "600",
-            lineHeight: 34,
-            letterSpacing: -1.02,
-            fontVariant: ["tabular-nums"],
-          }}
-        >
-          3
-        </Text>
-        <Text style={{ fontSize: 14, color: "rgba(0,0,0,0.5)" }}>值得你看</Text>
-      </View>
-      <View
-        style={{
-          marginTop: 12,
-          display: "grid",
-          gridTemplateColumns: wide ? "repeat(3, 1fr)" : "1fr",
-          gap: 6,
-        }}
-      >
-        {MAIL.map((m) => (
-          <View
-            style={{
-              borderRadius: 14,
-              backgroundColor: "#fff",
-              paddingHorizontal: 12,
-              paddingVertical: 10,
-              boxShadow: "0 0 0 1px rgba(0,0,0,.04)",
-            }}
-          >
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <Text numberOfLines={1} style={{ minWidth: 0, flex: 1, fontSize: 13, fontWeight: "600" }}>
-                {m.from}
-              </Text>
-              <Text style={{ flexShrink: 0, fontSize: 13, color: "rgba(0,0,0,0.35)" }}>
-                {m.time}
-              </Text>
-            </View>
-            <Text numberOfLines={1} style={{ fontSize: 13.5, color: "rgba(0,0,0,0.6)" }}>
-              {m.subject}
-            </Text>
-          </View>
-        ))}
-      </View>
-      <View style={{ marginTop: 10, flexDirection: "row", alignItems: "center", gap: 6 }}>
-        <Icon name="mail" size={13} color="rgba(0,0,0,0.4)" />
-        <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.4)" }}>
-          收件箱管家拟了 6 封回复
-        </Text>
-      </View>
+    <Tile title="邮件" app="gmail">
+      <Text style={{ fontSize: 14, lineHeight: 19, color: "rgba(0,0,0,0.5)" }}>
+        连接 Gmail 后，bot 帮你整理好的收件箱会显示在这里。
+      </Text>
     </Tile>
   )
 }
 
-const EVENTS = [
-  {
-    time: "10:00",
-    end: "10:30",
-    title: "设计同步会",
-    where: "Zoom",
-    color: "#2F6BEA",
-    now: true,
-  },
-  {
-    time: "12:30",
-    end: "13:30",
-    title: "和 Priya 午餐",
-    where: "Tartine",
-    color: "#22A355",
-  },
-  {
-    time: "15:00",
-    end: "15:45",
-    title: "Globex 季度回顾准备",
-    where: "笔记已备好",
-    color: "#8B5CF6",
-  },
-  {
-    time: "18:10",
-    end: "",
-    title: "JL 7 航班飞大阪",
-    where: "SFO I 航站楼",
-    color: "#F7953B",
-  },
-]
-
-function CalendarTile({ desktop }: { desktop: boolean }) {
+function CalendarTile() {
   return (
-    <Tile title="今天" app="calendar" aside={
-      <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.4)" }}>4 个日程</Text>
-    }>
-      <View
-        style={{
-          display: "grid",
-          gridTemplateColumns: desktop ? "repeat(2, 1fr)" : "1fr",
-          gap: 6,
-        }}
-      >
-        {EVENTS.map((e) => (
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 12,
-              borderRadius: 14,
-              paddingHorizontal: 12,
-              paddingVertical: 10,
-              ...(e.now
-                ? {
-                    backgroundColor: "#fff",
-                    boxShadow:
-                      "0 0 0 1px rgba(0,0,0,.05), 0 6px 16px -12px rgba(0,0,0,.3)",
-                  }
-                : {}),
-            }}
-          >
-            <Text
-              style={{
-                width: 44,
-                flexShrink: 0,
-                fontSize: 13,
-                fontWeight: "600",
-                color: "rgba(0,0,0,0.7)",
-                fontVariant: ["tabular-nums"],
-              }}
-            >
-              {e.time}
-            </Text>
-            <View style={{ height: 32, width: 3, flexShrink: 0, borderRadius: 999, backgroundColor: e.color }} />
-            <View style={{ minWidth: 0, flex: 1 }}>
-              <Text numberOfLines={1} style={{ fontSize: 14.5, fontWeight: "500", letterSpacing: -0.2 }}>
-                {e.title}
-              </Text>
-              <Text numberOfLines={1} style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
-                {e.end ? `${e.time}–${e.end} · ` : ""}
-                {e.where}
-              </Text>
-            </View>
-            {e.now && (
-              <View
-                style={{
-                  flexShrink: 0,
-                  borderRadius: 999,
-                  backgroundColor: "#E6EEFD",
-                  paddingHorizontal: 8,
-                  paddingVertical: 2,
-                }}
-              >
-                <Text style={{ fontSize: 11.5, fontWeight: "600", color: "#2457C5" }}>
-                  20 分钟后
-                </Text>
-              </View>
-            )}
-          </View>
-        ))}
-      </View>
+    <Tile title="今天" app="calendar">
+      <Text style={{ fontSize: 14, lineHeight: 19, color: "rgba(0,0,0,0.5)" }}>
+        连接日历后，今天的安排会显示在这里，bot 会提醒你要出门的那一场。
+      </Text>
     </Tile>
   )
 }
 
-const RINGS = [
-  {
-    label: "活动",
-    value: "412",
-    goal: "/600 千卡",
-    pct: 0.69,
-    color: "#FA114F",
-    track: "rgba(250,17,79,.16)",
-  },
-  {
-    label: "锻炼",
-    value: "24",
-    goal: "/30 分钟",
-    pct: 0.8,
-    color: "#92E82A",
-    track: "rgba(146,232,42,.2)",
-  },
-  {
-    label: "站立",
-    value: "7",
-    goal: "/12 小时",
-    pct: 0.58,
-    color: "#1EEAEF",
-    track: "rgba(30,234,239,.2)",
-  },
-]
-
-function Rings({ size = 112 }: { size?: number }) {
-  const stroke = 11
-  const k = size / 112
-  return (
-    <Canvas
-      style={{ width: size, height: size, flexShrink: 0 }}
-      draw={(ctx) => {
-        ctx.save()
-        ctx.scale(k, k)
-        ctx.lineCap = "round"
-        for (let i = 0; i < RINGS.length; i++) {
-          const r = RINGS[i]
-          const rad = 50 - i * (stroke + 2)
-          const c = 2 * Math.PI * rad
-          ctx.lineWidth = stroke
-          ctx.beginPath()
-          ctx.arc(56, 56, rad, 0, Math.PI * 2)
-          ctx.strokeStyle = r.track
-          ctx.stroke()
-          ctx.beginPath()
-          ctx.arc(56, 56, rad, -Math.PI / 2, -Math.PI / 2 + c * r.pct)
-          ctx.strokeStyle = r.color
-          ctx.stroke()
-        }
-        ctx.restore()
-      }}
-    />
-  )
-}
-
-function HealthTile({
-  on,
-  onConnect,
-}: {
-  on: boolean
+function HealthTile(props: {
+  on: () => boolean
   onConnect: (a: AppId) => void
 }) {
   return (
-    <Tile title="健康" app="health" dark={on} style={on ? { backgroundColor: "#141414" } : undefined}>
-      {on ? (
-        <>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
-            <Rings />
-            <View style={{ minWidth: 0, gap: 6 }}>
-              {RINGS.map((r) => (
-                <View>
-                  <Text style={{ fontSize: 12, color: "rgba(255,255,255,0.5)" }}>{r.label}</Text>
-                  <Text
-                    style={{
-                      fontSize: 17,
-                      fontWeight: "600",
-                      letterSpacing: -0.2,
-                      color: r.color,
-                      fontVariant: ["tabular-nums"],
-                    }}
-                  >
-                    {r.value}
-                    <Text style={{ fontSize: 12.5, fontWeight: "500", color: "rgba(255,255,255,0.4)" }}>
-                      {r.goal}
-                    </Text>
-                  </Text>
-                </View>
-              ))}
-            </View>
-          </View>
-          <View style={{ marginTop: 16, display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 8 }}>
-            <View style={{ borderRadius: 14, backgroundColor: "rgba(255,255,255,0.08)", paddingHorizontal: 12, paddingVertical: 10 }}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                <Icon name="moon" size={12} color="rgba(255,255,255,0.5)" />
-                <Text style={{ fontSize: 12, color: "rgba(255,255,255,0.5)" }}>睡眠</Text>
-              </View>
-              <Text style={{ fontSize: 17, fontWeight: "600", fontVariant: ["tabular-nums"] }}>
-                7 小时 12 分
-              </Text>
-            </View>
-            <View style={{ borderRadius: 14, backgroundColor: "rgba(255,255,255,0.08)", paddingHorizontal: 12, paddingVertical: 10 }}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                <Icon name="heart" size={12} color="rgba(255,255,255,0.5)" />
-                <Text style={{ fontSize: 12, color: "rgba(255,255,255,0.5)" }}>静息心率</Text>
-              </View>
-              <Text style={{ fontSize: 17, fontWeight: "600", fontVariant: ["tabular-nums"] }}>
-                58{" "}
-                <Text style={{ fontSize: 12.5, fontWeight: "500", color: "rgba(255,255,255,0.4)" }}>
-                  次/分
-                </Text>
-              </Text>
-            </View>
-          </View>
-        </>
-      ) : (
+    <Tile
+      title="健康"
+      app="health"
+      dark={props.on()}
+      style={props.on() ? { backgroundColor: "#141414" } : undefined}
+    >
+      <If when={props.on()} else={
         <Connect
           app="health"
           line="在日程旁边看到圆环、睡眠与恢复情况。"
-          onConnect={onConnect}
+          onConnect={props.onConnect}
         />
-      )}
+      }>
+        <Text style={{ fontSize: 14, lineHeight: 19, color: "rgba(255,255,255,0.6)" }}>
+          已连接。健康数据接进来后，圆环、睡眠与恢复情况会显示在这里。
+        </Text>
+      </If>
     </Tile>
   )
 }
 
-const TRACK = {
-  title: "流明漂移",
-  artist: "森海斗",
-  album: "夜航渡轮",
-  length: 214,
-}
-const fmt = (s: number) =>
-  `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`
-
-function MusicTile({
-  on,
-  onConnect,
-}: {
-  on: boolean
+function MusicTile(props: {
+  on: () => boolean
   onConnect: (a: AppId) => void
 }) {
-  const playing = signal(false)
-  const pos = signal(72)
-  effect(() => {
-    if (!playing()) return
-    const t = setInterval(() => pos.update((p) => (p + 1) % TRACK.length), 1000)
-    return () => clearInterval(t)
-  })
-
-  if (!on)
-    return (
-      <Tile title="音乐" app="music">
+  return (
+    <Tile title="音乐" app="music">
+      <If when={props.on()} else={
         <Connect
           app="music"
           line="专注歌单一键就来。"
-          onConnect={onConnect}
+          onConnect={props.onConnect}
         />
-      </Tile>
-    )
-
-  return (
-    <View
-      style={{
-        position: "relative",
-        minHeight: 260,
-        minWidth: 0,
-        flexDirection: "column",
-        overflow: "hidden",
-        borderRadius: 24,
-        padding: 18,
-        flex: 1,
-      }}
-    >
-      <Image
-        src={MUSIC_ART}
-        resizeMode="cover"
-        style={{
-          position: "absolute",
-          left: "-5%",
-          top: "-5%",
-          right: "-5%",
-          bottom: "-5%",
-          filter: "blur(40px)",
-        }}
-      />
-      <View style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, backgroundColor: "rgba(0,0,0,0.45)" }} />
-      <View style={{ height: 28, flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <AppTile app="music" size={22} />
-        <Text style={{ flex: 1, fontSize: 14, fontWeight: "600", letterSpacing: -0.2, color: "rgba(255,255,255,0.85)" }}>
-          音乐
+      }>
+        <Text style={{ fontSize: 14, lineHeight: 19, color: "rgba(0,0,0,0.5)" }}>
+          已连接。正在播放的内容会显示在这里。
         </Text>
-        <Text style={{ fontSize: 12.5, color: "rgba(255,255,255,0.55)" }}>专注</Text>
-      </View>
-      <View style={{ marginTop: 12, flexDirection: "row", alignItems: "center", gap: 14 }}>
-        <Image
-          src={MUSIC_ART}
-          resizeMode="cover"
-          style={{
-            width: 88,
-            height: 88,
-            flexShrink: 0,
-            borderRadius: 14,
-            boxShadow: "0 12px 28px -10px rgba(0,0,0,.6)",
-          }}
-        />
-        <View style={{ minWidth: 0 }}>
-          <Text numberOfLines={1} style={{ fontSize: 17, fontWeight: "600", letterSpacing: -0.2 }}>
-            {TRACK.title}
-          </Text>
-          <Text numberOfLines={1} style={{ fontSize: 14, color: "rgba(255,255,255,0.65)" }}>
-            {TRACK.artist}
-          </Text>
-          <Text numberOfLines={1} style={{ fontSize: 12.5, color: "rgba(255,255,255,0.45)" }}>
-            {TRACK.album}
-          </Text>
-        </View>
-      </View>
-      <View style={{ marginTop: "auto", paddingTop: 16 }}>
-        <View style={{ height: 4, overflow: "hidden", borderRadius: 999, backgroundColor: "rgba(255,255,255,0.2)" }}>
-          <View
-            style={{
-              height: "100%",
-              borderRadius: 999,
-              backgroundColor: "#fff",
-              width: `${(pos() / TRACK.length) * 100}%`,
-              transitionProperty: "width",
-              transitionDuration: "1000ms",
-              transitionTimingFunction: "linear",
-            }}
-          />
-        </View>
-        <View style={{ marginTop: 4, flexDirection: "row", justifyContent: "space-between" }}>
-          <Text style={{ fontSize: 11.5, color: "rgba(255,255,255,0.55)", fontVariant: ["tabular-nums"] }}>
-            {fmt(pos())}
-          </Text>
-          <Text style={{ fontSize: 11.5, color: "rgba(255,255,255,0.55)", fontVariant: ["tabular-nums"] }}>
-            -{fmt(TRACK.length - pos())}
-          </Text>
-        </View>
-        <View style={{ marginTop: 6, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 16 }}>
-          <GlassButton
-            label={playing() ? "暂停" : "播放"}
-            dark
-            size={48}
-            onClick={() => playing.update((p) => !p)}
-          >
-            <Icon name={playing() ? "pause" : "play"} size={20} color="#fff" />
-          </GlassButton>
-          <GlassButton label="下一首" dark size={40} onClick={() => pos.set(0)}>
-            <Icon name="next" size={18} color="#fff" />
-          </GlassButton>
-        </View>
-      </View>
-    </View>
-  )
-}
-
-const WEEK = [
-  { d: "一", h: 1.8 },
-  { d: "二", h: 2.6 },
-  { d: "三", h: 1.2 },
-  { d: "四", h: 3.4 },
-  { d: "五", h: 2.1 },
-  { d: "六", h: 0.6 },
-  { d: "日", h: 0, today: true },
-]
-
-function RecapTile({ today }: { today: number }) {
-  const week = WEEK.map((w) => (w.today ? { ...w, h: today } : w))
-  const max = Math.max(...week.map((w) => w.h), 1)
-  const total = week.reduce((s, w) => s + w.h, 0)
-  return (
-    <Tile title="每周回顾" icon={<Icon name="clock" size={18} color="rgba(0,0,0,0.45)" />}>
-      <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
-        <Text
-          style={{
-            fontSize: 34,
-            fontWeight: "600",
-            lineHeight: 34,
-            letterSpacing: -1.02,
-            fontVariant: ["tabular-nums"],
-          }}
-        >
-          {total.toFixed(1)}h
-        </Text>
-        <Text style={{ fontSize: 14, color: "rgba(0,0,0,0.5)" }}>本周省下</Text>
-      </View>
-      <View style={{ marginTop: 16, height: 92, flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
-        {week.map((w, i) => (
-          <View
-            style={{
-              height: "100%",
-              flex: 1,
-              flexDirection: "column",
-              alignItems: "center",
-              justifyContent: "flex-end",
-              gap: 6,
-            }}
-          >
-            <View
-              style={{
-                width: "100%",
-                borderRadius: 6,
-                backgroundColor: w.today ? "#141414" : "rgba(0,0,0,0.12)",
-                height: `${Math.max(6, (w.h / max) * 100)}%`,
-                transitionProperty: "height",
-                transitionDuration: "700ms",
-              }}
-            />
-            <Text
-              style={{
-                fontSize: 11.5,
-                fontWeight: w.today ? "600" : "400",
-                color: w.today ? "#000" : "rgba(0,0,0,0.4)",
-              }}
-            >
-              {w.d}
-            </Text>
-          </View>
-        ))}
-      </View>
-      <Text style={{ marginTop: 12, fontSize: 13, lineHeight: 16.3, color: "rgba(0,0,0,0.5)" }}>
-        周四状态最好：你开会的时候，销售外呼发出了 12 封跟进。
-      </Text>
+      </If>
     </Tile>
   )
 }
@@ -735,7 +282,7 @@ function RecapTile({ today }: { today: number }) {
 /* -------------------------------------------------------------- widgets */
 
 type Size = "s" | "m" | "l"
-type WidgetId = "stats" | "needs" | "calendar" | "working" | "mail" | "health" | "music" | "recap" | "done"
+type WidgetId = "stats" | "needs" | "calendar" | "working" | "mail" | "health" | "music" | "done"
 interface Slot {
   id: WidgetId
   size: Size
@@ -777,11 +324,6 @@ const WIDGETS: Record<WidgetId, { name: string; desc: string; icon: JSX.Element 
     desc: "正在播放",
     icon: <AppTile app="music" size={22} />,
   },
-  recap: {
-    name: "每周回顾",
-    desc: "本周省下的小时数",
-    icon: <Icon name="calendar" size={18} />,
-  },
   done: {
     name: "今日完成",
     desc: "做完的活",
@@ -789,15 +331,14 @@ const WIDGETS: Record<WidgetId, { name: string; desc: string; icon: JSX.Element 
   },
 }
 
+// 默认布局只放有真实数据来源的卡（mail / calendar 等连接类组件在编辑态
+// 手动添加，空态文案见各自组件——2026-10-27 假数据清理）。
 const DEFAULT_LAYOUT: Slot[] = [
   { id: "stats", size: "l" },
   { id: "needs", size: "m" },
-  { id: "calendar", size: "s" },
   { id: "working", size: "s" },
-  { id: "mail", size: "s" },
   { id: "health", size: "s" },
   { id: "music", size: "s" },
-  { id: "recap", size: "s" },
   { id: "done", size: "s" },
 ]
 
@@ -823,144 +364,125 @@ function parseLayout(raw: string | null): Slot[] {
 }
 
 /** Edit chrome around a widget: remove, resize, reorder（拖拽未实现，NSH 无拖拽 API，见 COMPAT C-14）. */
-function Frame({
-  slot,
-  editing,
-  index,
-  count,
-  desktop,
-  onRemove,
-  onResize,
-  onMove,
-  children,
-}: {
-  slot: Slot
-  editing: boolean
-  index: number
-  count: number
+/** 编辑态的单个组件框：浮层（移除 / S-M-L / 前后移）。
+ *  2026-10-27 修复：不再解构 props——slot / editing / index / count 全部
+ *  收 **accessor**，在哪用读哪（C-28：解构即挂载时快照，尺寸与编辑态
+ *  变化后画面全部冻结，这就是「比例调整没反应」的根源）；S/M-L 改用
+ *  画廊 Kit ToggleButton（`<If>` 内部双实例，选中态可靠）。 */
+function Frame(props: {
+  slot: () => Slot
+  editing: () => boolean
+  index: () => number
+  count: () => number
   desktop: boolean
   onRemove: () => void
   onResize: (s: Size) => void
   onMove: (delta: number) => void
   children: JSX.Element
 }) {
-  const name = WIDGETS[slot.id].name
+  const slot = () => props.slot()
+  const name = WIDGETS[slot().id].name
   return (
     <View
       style={{
         position: "relative",
         minWidth: 0,
         gridColumn:
-          slot.size === "l" && desktop
+          slot().size === "l" && props.desktop
             ? "span 3"
-            : slot.size !== "s" && desktop
+            : slot().size !== "s" && props.desktop
               ? "span 2"
               : undefined,
       }}
     >
-      {children}
-      {editing && (
-        <>
-          {/* Blocks clicks into the widget while arranging */}
+      {props.children}
+      <If when={props.editing()}>
+        {/* Blocks clicks into the widget while arranging */}
+        <View
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+            zIndex: 10,
+            borderRadius: 24,
+            boxShadow: "inset 0 0 0 1px rgba(0,0,0,0.08)",
+          }}
+        />
+        <View style={{ position: "absolute", left: -8, top: -8, zIndex: 20 }}>
+          <GlassButton label={`移除${name}`} onClick={props.onRemove} size={28}>
+            <Icon name="minus" size={16} strokeWidth={2.6} color="#141414" />
+          </GlassButton>
+        </View>
+        <View
+          style={{
+            position: "absolute",
+            bottom: 10,
+            left: 0,
+            right: 0,
+            alignSelf: "center",
+            zIndex: 20,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 2,
+            borderRadius: 999,
+            padding: 4,
+            ...glass,
+          }}
+        >
           <View
+            onPress={props.index() === 0 ? undefined : () => props.onMove(-1)}
+            role="button"
+            accessibilityLabel={`把${name}前移`}
             style={{
-              position: "absolute",
-              left: 0,
-              top: 0,
-              right: 0,
-              bottom: 0,
-              zIndex: 10,
-              borderRadius: 24,
-              boxShadow: "inset 0 0 0 1px rgba(0,0,0,0.08)",
-            }}
-          />
-          <View style={{ position: "absolute", left: -8, top: -8, zIndex: 20 }}>
-            <GlassButton label={`移除${name}`} onClick={onRemove} size={28}>
-              <Icon name="minus" size={16} strokeWidth={2.6} color="#141414" />
-            </GlassButton>
-          </View>
-          <View
-            style={{
-              position: "absolute",
-              bottom: 10,
-              left: 0,
-              right: 0,
-              alignSelf: "center",
-              zIndex: 20,
-              flexDirection: "row",
+              width: 32,
+              height: 32,
               alignItems: "center",
-              gap: 2,
+              justifyContent: "center",
               borderRadius: 999,
-              padding: 4,
-              ...glass,
+              opacity: props.index() === 0 ? 0.3 : 1,
             }}
           >
-            <View
-              onPress={index === 0 ? undefined : () => onMove(-1)}
-              role="button"
-              accessibilityLabel={`把${name}前移`}
-              style={{
-                width: 32,
-                height: 32,
-                alignItems: "center",
-                justifyContent: "center",
-                borderRadius: 999,
-                opacity: index === 0 ? 0.3 : 1,
-              }}
-            >
-              <Icon name="chevronLeft" size={17} color="rgba(0,0,0,0.7)" />
-            </View>
-            {desktop && (
-              <View
-                accessibilityLabel={`${name}的尺寸`}
-                style={{ flexDirection: "row", alignItems: "center", gap: 2 }}
-              >
-                {(["s", "m", "l"] as const).map((sz) => (
-                  <View
-                    onPress={() => onResize(sz)}
-                    role="radio"
-                    accessibilityState={{ checked: slot.size === sz }}
-                    style={{
-                      height: 32,
-                      width: 32,
-                      alignItems: "center",
-                      justifyContent: "center",
-                      borderRadius: 999,
-                      backgroundColor: slot.size === sz ? "#141414" : "transparent",
-                    }}
-                  >
-                    <Text
-                      style={{
-                        fontSize: 12.5,
-                        fontWeight: "600",
-                        textTransform: "uppercase",
-                        color: slot.size === sz ? "#fff" : "rgba(0,0,0,0.55)",
-                      }}
-                    >
-                      {sz}
-                    </Text>
-                  </View>
-                ))}
-              </View>
-            )}
-            <View
-              onPress={index === count - 1 ? undefined : () => onMove(1)}
-              role="button"
-              accessibilityLabel={`把${name}后移`}
-              style={{
-                width: 32,
-                height: 32,
-                alignItems: "center",
-                justifyContent: "center",
-                borderRadius: 999,
-                opacity: index === count - 1 ? 0.3 : 1,
-              }}
-            >
-              <Icon name="chevronRight" size={17} color="rgba(0,0,0,0.7)" />
-            </View>
+            <Icon name="chevronLeft" size={17} color="rgba(0,0,0,0.7)" />
           </View>
-        </>
-      )}
+          {props.desktop && (
+            <View
+              accessibilityLabel={`${name}的尺寸`}
+              style={{ flexDirection: "row", alignItems: "center", gap: 2 }}
+            >
+              {(["s", "m", "l"] as const).map((sz, i) => (
+                <ToggleButton
+                  label={sz.toUpperCase()}
+                  size="sm"
+                  inGroup
+                  first={i === 0}
+                  last={i === 2}
+                  selected={() => slot().size === sz}
+                  onToggle={() => props.onResize(sz)}
+                />
+              ))}
+            </View>
+          )}
+          <View
+            onPress={
+              props.index() === props.count() - 1 ? undefined : () => props.onMove(1)
+            }
+            role="button"
+            accessibilityLabel={`把${name}后移`}
+            style={{
+              width: 32,
+              height: 32,
+              alignItems: "center",
+              justifyContent: "center",
+              borderRadius: 999,
+              opacity: props.index() === props.count() - 1 ? 0.3 : 1,
+            }}
+          >
+            <Icon name="chevronRight" size={17} color="rgba(0,0,0,0.7)" />
+          </View>
+        </View>
+      </If>
     </View>
   )
 }
@@ -978,7 +500,7 @@ function StatsWidget({
         minWidth: 0,
         flex: 1,
         display: "grid",
-        gridTemplateColumns: desktop ? "repeat(4, 1fr)" : "repeat(2, 1fr)",
+        gridTemplateColumns: desktop ? "repeat(3, 1fr)" : "repeat(2, 1fr)",
         gap: desktop ? 12 : 8,
       }}
     >
@@ -1201,7 +723,6 @@ export default function Home(props: {
   const needs = () => tasks().filter((t) => t.kind === "needs")
   const working = () => tasks().filter((t) => t.kind === "working")
   const done = () => tasks().filter((t) => t.kind === "done").reverse()
-  const savedToday = () => 0.8 + done().length * 0.35
   const date = now.toLocaleDateString("zh-CN", {
     weekday: "long",
     month: "long",
@@ -1216,7 +737,6 @@ export default function Home(props: {
     },
     { label: "进行中", value: working().length as string | number, color: undefined },
     { label: "今日完成", value: done().length as string | number, color: undefined },
-    { label: "省下时间", value: `${savedToday().toFixed(1)}h`, color: undefined },
   ]
 
   const render = (id: WidgetId): JSX.Element => {
@@ -1228,15 +748,13 @@ export default function Home(props: {
       case "working":
         return <TaskListWidget kind="working" tasks={working()} onOpen={props.onOpen} wide={wide} />
       case "calendar":
-        return <CalendarTile desktop={desktop} />
+        return <CalendarTile />
       case "mail":
-        return <MailTile wide={wide} />
+        return <MailTile />
       case "health":
-        return <HealthTile on={props.connections.health} onConnect={props.onConnect} />
+        return <HealthTile on={() => props.connections.health} onConnect={props.onConnect} />
       case "music":
-        return <MusicTile on={props.connections.music} onConnect={props.onConnect} />
-      case "recap":
-        return <RecapTile today={savedToday()} />
+        return <MusicTile on={() => props.connections.music} onConnect={props.onConnect} />
       case "done":
         return <DoneWidget tasks={done()} onOpen={props.onOpen} desktop={desktop} wide={wide} />
     }
@@ -1249,9 +767,11 @@ export default function Home(props: {
       next.splice(to, 0, ...next.splice(from, 1))
       return next
     })
-  const hidden = (Object.keys(WIDGETS) as WidgetId[]).filter(
-    (id) => !layout().some((s) => s.id === id),
-  )
+  // accessor：布局变化（增删组件）后可加清单要实时跟随（C-28）。
+  const hidden = () =>
+    (Object.keys(WIDGETS) as WidgetId[]).filter(
+      (id) => !layout().some((s) => s.id === id),
+    )
 
   if (!props.visible) return null
 
@@ -1295,27 +815,28 @@ export default function Home(props: {
           </View>
           <View style={{ marginBottom: 4, flexShrink: 0, flexDirection: "row", alignItems: "center", gap: 8 }}>
             {editing() ? (
-              <GlassButton
-                label="完成自定义"
-                text="完成"
-                dark
-                onClick={() => editing.set(false)}
-              >
-                <Icon name="check" size={18} strokeWidth={2.4} color="#fff" />
-              </GlassButton>
+              <StyledButton
+                label="完成"
+                icon="check"
+                size="lg"
+                onPress={() => editing.set(false)}
+              />
             ) : (
               <>
-                <BarButton
-                  icon="sliders"
-                  label="自定义组件"
-                  text="自定义"
-                  onClick={() => editing.set(true)}
-                >
-                  <Icon name="sliders" size={18} color="#141414" />
-                </BarButton>
-                <BarButton icon="plus" label="新建 Bot" text="新建 Bot" onClick={props.onNew}>
-                  <Icon name="plus" size={18} color="#141414" />
-                </BarButton>
+                <StyledButton
+                  label="自定义"
+                  icon="sliders-horizontal"
+                  variant={1}
+                  size="lg"
+                  onPress={() => editing.set(true)}
+                />
+                <StyledButton
+                  label="新建 Bot"
+                  icon="plus"
+                  variant={1}
+                  size="lg"
+                  onPress={props.onNew}
+                />
               </>
             )}
           </View>
@@ -1338,10 +859,10 @@ export default function Home(props: {
             <Each of={layout()} key={(s) => s.id}>
               {(slot, i) => (
                 <Frame
-                  slot={slot()}
-                  editing={editing()}
-                  index={i()}
-                  count={layout().length}
+                  slot={slot}
+                  editing={() => editing()}
+                  index={i}
+                  count={() => layout().length}
                   desktop={desktop}
                   onRemove={() =>
                     layout.update((l) => l.filter((x) => x.id !== slot().id))
@@ -1394,7 +915,7 @@ export default function Home(props: {
               <Text style={{ fontSize: 13, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
                 添加组件{" "}
                 <Text style={{ color: "rgba(0,0,0,0.3)", fontVariant: ["tabular-nums"] }}>
-                  {hidden.length}
+                  {hidden().length}
                 </Text>
               </Text>
               <View
@@ -1406,7 +927,7 @@ export default function Home(props: {
                 </Text>
               </View>
             </View>
-            {hidden.length ? (
+            {hidden().length ? (
               <View
                 style={{
                   display: "grid",
@@ -1418,7 +939,7 @@ export default function Home(props: {
                   gap: 8,
                 }}
               >
-                {hidden.map((id) => (
+                {hidden().map((id) => (
                   <View
                     onPress={() =>
                       layout.update((l) => [
