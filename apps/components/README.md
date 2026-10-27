@@ -64,6 +64,7 @@ nsh check apps/components   # 类型检查
 | ⌘K 搜索 | `overlays.tsx` | `Dialog` 模态层，输入过滤（当前平台档的条目），↑↓ 选择、↵ 打开、esc 关闭；点背景幕也关闭（Dialog 默认行为） |
 | 平台过滤选择器 | `overlays.tsx` + `Sidebar.tsx` | **自绘下拉**：触发钮与条目全是 `Button.onPress`；菜单由 `KitPopover`（层 1 `Overlay`）承载——根 surface 顶层、点面板与触发器以外的区域或 ESC 都收起（再点触发钮仍是开合），选中项打勾；桌面 / 移动 / 共通三档（与行尾 badge 同源） |
 | 复制 | `PagePanel.tsx` | `Clipboard.writeText`（标题 / 描述 / 导语），1.6s 后标签从「已复制」回到「复制」 |
+| 取色 | `src/kit-colors.tsx` | ColorPicker 弹层里三段是**同一份 HSV 状态**：点色板把该 hex 反解回 `hue/sat/val`，拖色域改 `sat` 与 `val`（横向饱和度 × 纵向明度），拖色带改 `hue`；色域 / 色带走 `PanResponder` 真拖拽（拇指 `pointerEvents "none"`，与 kit-controls 的 Slider 同款），选中态与拇指位置一律传访问器（组件体只跑一次，`picked() === color` 先算成布尔就是挂载快照） |
 | 组件示例 | `src/demos.tsx` + `src/kit-*.tsx` | 组件页内嵌**活示例**（真渲染、可交互）。**示例区不套背景卡，直接渲染组件本体**（2026-10-25 人工指示——卡的底色与 `overflow: hidden` 会限制浮层 / 阴影 / 自撑高度组件的展示）。**Kit / Kit Mobile 两档是 Pally 组件套件**：套件是自己的组件（`View / Text / Button + If` 自绘），视觉对照 HeroUI v3 全量文档（react 64 篇 + react-native 40 篇，色值 = 其 light 主题 oklch 精确换算，尺寸按组件 css 桌面档）；命名不挂来源名，出处只写在注释与 README。**全部自绘浮层（下拉 / 菜单 / 气泡 / 日历 / 取色）由 `kit.tsx` 的 `KitPopover`（层 1 `Overlay`）承载**（2026-10-25 定案）：渲染在根 surface 顶层——不被后面的示例块盖住、不随父布局裁切、随触发器滚动移动；点外部（`onPressOutside`，触发器不算外部）、ESC（`onCancel`）、选中条目、再按触发器都收起。旧的「absolute 定位 + zIndex + DemoBlock raised 递减」方案整体废弃（zIndex 只在兄弟节点间比较导致的跨块压盖问题随之消失）；锚定 Overlay **不继承触发器宽度**，面板宽由调用方给定（stretch 的按所在容器传 `panelWidth` 定值） |
 | 侧栏折叠 | — | 已按人工指示整体移除（折叠按钮与折叠功能，2026-10-25）；搜索框随之铺满顶行 |
 
