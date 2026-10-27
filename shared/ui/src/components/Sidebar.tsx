@@ -8,13 +8,15 @@
 // - 搜索统一由顶栏搜索按钮（或 ⌘K）呼出命令面板；侧栏内的内嵌搜索框已按指示移除。
 // - 顶行是窗口拖拽区，不画自制红黄绿灯（C-23 / C-24）。
 
-import { Scroll, Text, View, signal, type YNode } from "nsh"
+import { PanResponder, Scroll, Text, View, effect, signal, type YNode } from "nsh"
 import { KitPopover, StyledButton } from "../../../../apps/gallery/src/kit"
+import { ScrollShadow } from "../../../../apps/gallery/src/kit-controls"
 import { AlertDialog } from "../../../../apps/gallery/src/kit-overlays"
 import { MenuBody, type MenuEntry } from "../../../../apps/gallery/src/kit-navigation"
 import type { Bot, Message } from "../data"
 import { initialsOf, MAX_PINS } from "../data"
 import { cn, useIsDesktop } from "../lib"
+import { getItem, setItem } from "../store"
 import Avatar from "./Avatar"
 import { Icons } from "../../../components/src/Icons"
 
@@ -119,8 +121,6 @@ export default function Sidebar(props: {
   /** 显隐也走访问器；根节点包 `<If>`（不渲染时子树卸载，与原 `return null` 等价——
    *  组件自身的信号活着，子树里的局部状态（草稿 / 搜索词）会重置）。 */
   visible: () => boolean
-  home?: () => boolean
-  onHome?: () => void
   onSearch?: () => void
   onSelect: (id: string) => void
   onNew: () => void
@@ -137,6 +137,51 @@ export default function Sidebar(props: {
   const bots = () => props.bots()
   const menuId = signal<string | null>(null)
   const desktop = useIsDesktop()
+
+  const MIN_SIDEBAR_WIDTH = 220
+  const MAX_SIDEBAR_WIDTH = 500
+  const DEFAULT_SIDEBAR_WIDTH = 300
+
+  const width = signal(DEFAULT_SIDEBAR_WIDTH)
+  const isDragging = signal(false)
+
+  // 跨启动持久化侧边栏宽度
+  effect(() => {
+    void getItem("pally.sidebar_width")
+      .then((v) => {
+        if (v) {
+          const n = Number(v)
+          if (Number.isFinite(n) && n >= MIN_SIDEBAR_WIDTH && n <= MAX_SIDEBAR_WIDTH) {
+            width.set(n)
+          }
+        }
+      })
+      .catch(() => {})
+  })
+
+  let startWidth = DEFAULT_SIDEBAR_WIDTH
+  const resizePan = PanResponder.create({
+    onStartShouldSetPanResponder: () => desktop,
+    onMoveShouldSetPanResponder: () => desktop,
+    onPanResponderGrant: () => {
+      isDragging.set(true)
+      startWidth = width()
+    },
+    onPanResponderMove: (_e, gs) => {
+      const next = Math.round(
+        Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, startWidth + gs.dx))
+      )
+      width.set(next)
+    },
+    onPanResponderRelease: () => {
+      isDragging.set(false)
+      void setItem("pally.sidebar_width", String(width())).catch(() => {})
+    },
+    onPanResponderTerminate: () => {
+      isDragging.set(false)
+      void setItem("pally.sidebar_width", String(width())).catch(() => {})
+    },
+  })
 
   const pins = () => bots().filter((b) => b.pinned)
   const list = () => bots().filter((b) => !b.pinned)
@@ -203,9 +248,10 @@ export default function Sidebar(props: {
         flexShrink: 0,
         flexDirection: "column",
         backgroundColor: "#FAFAF9",
-        width: desktop ? 300 : "100%",
+        width: desktop ? width() : "100%",
         borderRightWidth: desktop ? 1 : 0,
         borderRightColor: "rgba(0,0,0,0.06)",
+        position: "relative",
       }}
     >
       {/* 桌面顶行（Search/New）：系统标题栏已隐藏（App.tsx），原生红绿灯
@@ -235,16 +281,6 @@ export default function Sidebar(props: {
             desktop={{ windowDrag: false }}
             style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
           >
-            {props.onHome && (
-              <StyledButton
-                label="主页"
-                icon="house"
-                iconOnly
-                variant={props.home?.() ? 0 : 2}
-                size="md"
-                onPress={props.onHome}
-              />
-            )}
             <StyledButton
               label="搜索 (⌘K)"
               icon="search"
@@ -309,7 +345,8 @@ export default function Sidebar(props: {
         </View>
       )}
 
-      <Scroll
+      <ScrollShadow
+        edge="#FAFAF9"
         style={{ flex: 1 }}
         contentStyle={{ paddingHorizontal: 8, paddingTop: 6, paddingBottom: 88, gap: 2 }}
       >
@@ -550,7 +587,7 @@ export default function Sidebar(props: {
             长按助理即可置顶
           </Text>
         )}
-      </Scroll>
+      </ScrollShadow>
 
       {/* 底部操作区（桌面）：用户入口、设置按钮各为独立热区与悬浮动效。
           外框只画分隔线与横向排布，内部元素各自拥有单独的 hover / active 响应。 */}
@@ -669,6 +706,26 @@ export default function Sidebar(props: {
           />
         )}
       </If>
+
+      {/* 桌面端右边缘拖拽调宽手柄 */}
+      {desktop && (
+        <View
+          {...resizePan.panHandlers}
+          style={{
+            position: "absolute",
+            top: 0,
+            bottom: 0,
+            right: -4,
+            width: 8,
+            zIndex: 99,
+            cursor: "col-resize",
+            backgroundColor: isDragging() ? "rgba(0,0,0,0.12)" : "transparent",
+          }}
+          hoverStyle={{
+            backgroundColor: "rgba(0,0,0,0.06)",
+          }}
+        />
+      )}
     </View>
     </If>
   )

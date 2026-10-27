@@ -244,7 +244,6 @@ export const APPS: Record<AppId, {
     bg: "#FFFFFF",
     fg: "#FF9500",
     glyph: "",
-    icon: "home",
   },
   music: {
     name: "音乐",
@@ -495,7 +494,37 @@ export const INITIAL_BOTS: Bot[] = [
         title: "优化看板布局与组件弹性尺寸",
         branch: "feature/home-kanban",
         base: "main",
-        files: [],
+        files: [
+          {
+            path: "shared/ui/src/components/Home.tsx",
+            add: 36,
+            del: 12,
+            lines: [
+              { t: "hunk", s: "@@ -95,7 +95,11 @@ export function KanbanBoard()" },
+              { t: "ctx", n: 95, s: "  const maxH = 290" },
+              { t: "del", n: 96, s: "  const cols = ['pending', 'running', 'done']" },
+              { t: "add", n: 96, s: "  const cols = ['waiting', 'running', 'done'] as const" },
+              { t: "add", n: 97, s: "  const colWidth = Math.max(280, (width() - 48) / 3)" },
+              { t: "ctx", n: 98, s: "  return (" },
+              { t: "del", n: 99, s: "    <View style={{ height: maxH }}>" },
+              { t: "add", n: 99, s: "    <View style={{ maxHeight: maxH, flex: 1 }}>" },
+              { t: "ctx", n: 100, s: "      <Scroll horizontal scrollbar={false}>" },
+            ],
+          },
+          {
+            path: "apps/desktop/src/main.rs",
+            add: 14,
+            del: 6,
+            lines: [
+              { t: "hunk", s: "@@ -40,6 +40,9 @@ fn init_window()" },
+              { t: "ctx", n: 40, s: "  let window = WindowBuilder::new()" },
+              { t: "del", n: 41, s: "    .with_inner_size(PhysicalSize::new(960, 600))" },
+              { t: "add", n: 41, s: "    .with_inner_size(PhysicalSize::new(1080, 720))" },
+              { t: "add", n: 42, s: "    .with_min_inner_size(PhysicalSize::new(800, 540))" },
+              { t: "ctx", n: 43, s: "    .with_title(\"Pally\")" },
+            ],
+          },
+        ],
         checks: [
           { name: "Rust Clippy", detail: "passed" },
           { name: "NSH Check", detail: "passed" },

@@ -24,6 +24,7 @@ import Onboarding, {
 } from "./src/components/Onboarding"
 import { SettingsDialog, SettingsPage } from "./src/components/Settings"
 import Sidebar from "./src/components/Sidebar"
+import Timeline from "./src/components/Timeline"
 import TasksPage, { deriveTasks, TabBar, type Tab } from "./src/components/Tasks"
 import type { AppId, Bot, Look, Message, Prefs } from "./src/data"
 import {
@@ -293,6 +294,11 @@ export function App(): JSX.Element {
   const openSearch = () => searchOpen.set(true)
   const closeSearch = () => searchOpen.set(false)
 
+  /** 右侧时间线面板：首页与对话页右上角共用同一个入口与开关。 */
+  const timelineOpen = signal(false)
+  const openTimeline = () => timelineOpen.set(true)
+  const closeTimeline = () => timelineOpen.set(false)
+
   /** 「重看引导」：清标记 + **关掉设置卡**。
    *  Modal 挂在宿主壳 `<If when={onboarded() === true}>` 的**兄弟**节点上（隐形
    *  桥组件同理，C-30），所以引导页显出来的同时设置卡不会跟着卸载——不在这里
@@ -395,6 +401,14 @@ export function App(): JSX.Element {
         appearance={() => prefs().appearance}
         onAppearanceChange={(mode) => prefs.update((p) => ({ ...p, appearance: mode }))}
       />
+      {/* 时间线面板：与引导页同层挂载（引导未完成时不出现）。 */}
+      <If when={onboarded() === true}>
+        <Timeline
+          open={() => timelineOpen()}
+          onClose={closeTimeline}
+          tasks={() => deriveTasks(bots(), typing())}
+        />
+      </If>
     <If
       when={onboarded() === true}
       else={
@@ -425,8 +439,6 @@ export function App(): JSX.Element {
         activeId={activeId}
         typing={typing}
         visible={() => desktop || onList()}
-        home={() => desktop && deskHome()}
-        onHome={goHome}
         onSearch={openSearch}
         onSelect={select}
         onNew={() => openDialog("new-bot")}
@@ -448,6 +460,7 @@ export function App(): JSX.Element {
         onConnect={(app) => connections.update((c) => ({ ...c, [app]: true }))}
         onOpen={select}
         onNew={() => openDialog("new-bot")}
+        onTimeline={openTimeline}
       />
 
       <If when={onList() && tab() === "tasks"}>
@@ -480,6 +493,7 @@ export function App(): JSX.Element {
           onBack={goHome}
           onHome={goHome}
           onSend={send}
+          onTimeline={openTimeline}
         />
       </If>
     </View>

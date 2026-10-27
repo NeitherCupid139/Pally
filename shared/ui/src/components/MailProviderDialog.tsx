@@ -3,7 +3,7 @@
 
 import { Modal } from "../../../../apps/gallery/src/kit-overlays"
 import { CloseButton } from "../../../../apps/gallery/src/kit-buttons"
-import { Text, View, type JSX } from "nsh"
+import { Text, View, windowSize, type JSX } from "nsh"
 import { AppTile } from "./Avatar"
 import { Icons } from "../../../components/src/Icons"
 import type { AppId } from "../data"
@@ -67,7 +67,7 @@ export function MailProviderDialog(props: {
           overflow: "hidden",
           flexDirection: "column",
           width: 440,
-          maxWidth: "92vw",
+          maxWidth: windowSize().width - 32,
         }}
       >
         {/* 顶部标题栏 */}

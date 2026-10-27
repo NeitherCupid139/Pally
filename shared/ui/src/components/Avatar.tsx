@@ -152,7 +152,9 @@ export function AppTile(props: { app: AppId | "apple-mail" | "apple-health" | "a
     )
   }
 
-  const a = APPS[props.app]
+  // 走到这里说明 `props.app` 不是 apple-* 那几个（SVG_ICONS 已在上面返回），
+  // 但 TS 不会从查表结果反推，这里显式窄化。
+  const a = APPS[props.app as AppId]
   // data.ts 的 `bg` 多为纯色，个别是 CSS 渐变（music）——渐变必须走
   // `backgroundImage`，直接给 `backgroundColor` 会被运行时拒绝。
   const bgIsGradient = a.bg.includes("(")

@@ -5,10 +5,10 @@
 // - `Fit` 用 `onLayout` + signal（无 ResizeObserver）。
 // - 输入框无 `focus:` 与 hover 态（NSH 无伪类，C-2）。
 // - 安全区用固定 padding，真实安全区归宿主壳。
-// - 步骤连线用 Canvas 绘制（几何一致，虚线 setLineDash）。
+// - 连接步的图标环用 `nsh` 动画值做原生无限旋转（图标反向自转保持正立）。
 // - 按钮自 2026-10-27 起全部是画廊 Kit `StyledButton`（主按钮 Primary 蓝、跳过/暂时跳过 Ghost）。
 
-import { Canvas, Path2D } from "nsh"
+import { Canvas, Path2D, createAnimatedValue } from "nsh"
 import { Input } from "nsh/base"
 import { Scroll, Text, View, effect, signal, type JSX  } from "nsh"
 import type { AppId, Look } from "../data"
@@ -29,6 +29,7 @@ import {
 } from "../bridge"
 import { cn, sleep, useIsDesktop } from "../lib"
 import { StyledButton } from "../../../../apps/gallery/src/kit"
+import { ScrollShadow } from "../../../../apps/gallery/src/kit-controls"
 import Avatar, { AppTile, MailProviderTiles } from "./Avatar"
 import { MailProviderDialog, providerLabel, type MailProviderId } from "./MailProviderDialog"
 import { CustomColorPicker } from "./CustomColorPicker"
@@ -150,27 +151,95 @@ function CheckBadge(props: { size: number; stroke: number }) {
   )
 }
 
-/** `Visual` 里的步骤连线（Canvas）。 */
-function Web(props: { apps: AppId[] }) {
+/** 连接步的图标环：整圈缓转（60s / 圈），图标反向自转保持正立。
+ *  圆心故意留在画面内、半径接近短边——可见区看到的是弧，和参考图一致；
+ *  转满一圈 10 颗图标各走 36°，视觉上就是一条缓慢流动的弧线。 */
+function AppOrbit(props: { apps: AppId[] }) {
+  const orbit = createAnimatedValue(0)
+  // 无限循环的 keyframes 不会 resolve，返回值直接忽略。
+  void orbit.keyframes([0, 360], {
+    duration: 60000,
+    iterations: "infinite",
+    easing: "linear",
+  })
+  const spin = orbit.interpolate({ inputRange: [0, 360], outputRange: ["0deg", "360deg"] })
+  const keep = orbit.interpolate({ inputRange: [0, 360], outputRange: ["0deg", "-360deg"] })
+  const CX = 220
+  const CY = 232
+  const R = 168
   return (
-    <Canvas
-      style={{ position: "absolute", left: 0, top: 0, width: 440, height: 440 }}
-      draw={(ctx) => {
-        CHOICES.forEach((a, i) => {
+    <View style={{ position: "absolute", left: 40, top: 40, width: 440, height: 470 }}>
+      <View
+        style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
+          width: 440,
+          height: 470,
+          transform: [{ rotate: spin }],
+        }}
+      >
+        {CHOICES.map((a, i) => {
           const t = (i / CHOICES.length) * Math.PI * 2 - Math.PI / 2
-          const on = props.apps.includes(a)
-          ctx.beginPath()
-          ctx.moveTo(220, 220)
-          ctx.lineTo(220 + Math.cos(t) * 158, 220 + Math.sin(t) * 158)
-          ctx.strokeStyle = "rgba(255,255,255,0.85)"
-          ctx.globalAlpha = on ? 0.85 : 0.2
-          ctx.lineWidth = on ? 2 : 1.5
-          ctx.setLineDash(on ? [] : [4, 6])
-          ctx.stroke()
-          ctx.globalAlpha = 1
-        })
-      }}
-    />
+          // 尺寸随角度做一档收放（对角线的两颗最大），避免一圈等大显得呆板。
+          const size = 74 + Math.round(Math.cos(t * 2) * 14)
+          return (
+            <View
+              style={{
+                position: "absolute",
+                left: CX + Math.cos(t) * R - size / 2,
+                top: CY + Math.sin(t) * R - size / 2,
+                width: size,
+                height: size,
+                alignItems: "center",
+                justifyContent: "center",
+                borderRadius: size * 0.28,
+                backgroundColor: "#fff",
+                transform: [{ rotate: keep }],
+                boxShadow: "0 18px 38px -14px rgba(0,0,0,.65)",
+              }}
+            >
+              <AppTile app={a} size={size * 0.62} />
+              {/* 未连接的压暗做成覆盖层：style 里的派生值会冻结，`<If>` 才随
+                  `apps` 变（C-28）。 */}
+              <If when={!props.apps.includes(a)}>
+                <View
+                  pointerEvents="none"
+                  style={{
+                    position: "absolute",
+                    left: 0,
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                    borderRadius: size * 0.28,
+                    backgroundColor: "rgba(26,27,31,0.55)",
+                  }}
+                />
+              </If>
+              <If when={props.apps.includes(a)}>
+                <View
+                  style={{
+                    position: "absolute",
+                    right: -6,
+                    top: -6,
+                    width: 22,
+                    height: 22,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    borderRadius: 999,
+                    backgroundColor: "#22A355",
+                    borderWidth: 3,
+                    borderColor: "#1a1b1f",
+                  }}
+                >
+                  <CheckBadge size={12} stroke={3} />
+                </View>
+              </If>
+            </View>
+          )
+        })}
+      </View>
+    </View>
   )
 }
 
@@ -188,7 +257,7 @@ function Visual(props: {
         right: 0,
         bottom: 0,
         overflow: "hidden",
-        backgroundColor: "#1f5b8c",
+        backgroundColor: "#1a1b1f",
       }}
     >
       <Wallpaper />
@@ -347,68 +416,27 @@ function Visual(props: {
         )}
 
         {props.step === 2 && (
-          <Fit w={440} h={440}>
-            <Web apps={props.apps} />
-            <View
-              style={{
-                position: "absolute",
-                left: 220 - 60,
-                top: 220 - 60,
-                width: 120,
-                height: 120,
-                alignItems: "center",
-                justifyContent: "center",
-                borderRadius: 999,
-                backgroundColor: "rgba(255,255,255,0.9)",
-                backdropFilter: "blur(24px)",
-                boxShadow: "0 20px 50px -18px rgba(40,10,0,.6)",
-              }}
-            >
-              <Avatar look={look("sales")} size={70} />
-            </View>
-            {CHOICES.map((a, i) => {
-              const t = (i / CHOICES.length) * Math.PI * 2 - Math.PI / 2
-              const on = props.apps.includes(a)
-              return (
+          <Fit w={440} h={470}>
+            <AppOrbit apps={props.apps} />
+            <Float x={20} y={392} d={300}>
+              <Glass style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 8 }}>
                 <View
                   style={{
-                    position: "absolute",
-                    left: 220 + Math.cos(t) * 158 - 32,
-                    top: 220 + Math.sin(t) * 158 - 32,
-                    width: 64,
-                    height: 64,
+                    width: 16,
+                    height: 16,
                     alignItems: "center",
                     justifyContent: "center",
-                    borderRadius: 20,
-                    backgroundColor: "#fff",
-                    opacity: on ? 1 : 0.5,
-                    transform: on ? undefined : [{ scale: 0.9 }],
-                    boxShadow: "0 14px 30px -12px rgba(40,10,0,.55)",
+                    borderRadius: 999,
+                    backgroundColor: "#22A355",
                   }}
                 >
-                  <AppTile app={a} size={44} />
-                  {on && (
-                    <View
-                      style={{
-                        position: "absolute",
-                        right: -6,
-                        top: -6,
-                        width: 22,
-                        height: 22,
-                        alignItems: "center",
-                        justifyContent: "center",
-                        borderRadius: 999,
-                        backgroundColor: "#22A355",
-                        borderWidth: 3,
-                        borderColor: "#fff",
-                      }}
-                    >
-                      <CheckBadge size={12} stroke={3} />
-                    </View>
-                  )}
+                  <CheckBadge size={10} stroke={3} />
                 </View>
-              )
-            })}
+                <Text style={{ fontSize: 13, fontWeight: "500" }}>
+                  已连 {props.apps.length} 个应用
+                </Text>
+              </Glass>
+            </Float>
           </Fit>
         )}
 
@@ -847,20 +875,6 @@ export default function Onboarding(props: {
   return (
     <View style={{ flex: 1, backgroundColor: "#ECEBE8" }}>
       <View style={{ flex: 1, flexDirection: "row", overflow: "hidden", backgroundColor: "#fff" }}>
-        {/* Desktop visual */}
-        {desktop && (
-          <View
-            style={{
-              width: "46%",
-              maxWidth: 680,
-              flexShrink: 0,
-              position: "relative",
-            }}
-          >
-            <Visual step={step()} apps={apps()} bot={bot()} />
-          </View>
-        )}
-
         <View style={{ flex: 1, minWidth: 0, flexDirection: "column" }}>
           {/* 头部：返回 / 进度 / 跳过（桌面兼任窗口拖拽区：引导期
               Sidebar 顶行不在，窗口别处没有可拖的地方） */}
@@ -924,7 +938,7 @@ export default function Onboarding(props: {
           </View>
 
           {/* 内容 */}
-          <Scroll style={{ flex: 1 }} contentStyle={{ flexGrow: 1 }}>
+          <ScrollShadow style={{ flex: 1 }} contentStyle={{ flexGrow: 1 }}>
             {step() < 2 && !desktop && (
               <View
                 style={{
@@ -1428,7 +1442,7 @@ export default function Onboarding(props: {
                 </View>
               )}
             </View>
-          </Scroll>
+          </ScrollShadow>
 
           {/* 底栏 */}
           <View
@@ -1465,6 +1479,20 @@ export default function Onboarding(props: {
             </View>
           </View>
         </View>
+
+        {/* Desktop visual */}
+        {desktop && (
+          <View
+            style={{
+              width: "46%",
+              maxWidth: 680,
+              flexShrink: 0,
+              position: "relative",
+            }}
+          >
+            <Visual step={step()} apps={apps()} bot={bot()} />
+          </View>
+        )}
       </View>
       <MailProviderDialog
         open={() => mailModalOpen()}

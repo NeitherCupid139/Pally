@@ -17,6 +17,7 @@ import { Scroll, Text, View, signal, type JSX, type ViewStyle } from "nsh"
 import { Tabs } from "../../../../apps/gallery/src/kit-navigation"
 import { Input as KitInput, Select, selectFlat, Switch } from "../../../../apps/gallery/src/kit-forms"
 import { StyledButton } from "../../../../apps/gallery/src/kit"
+import { ScrollShadow } from "../../../../apps/gallery/src/kit-controls"
 import { Avatar as KitAvatar, Badge, Card as KitCard } from "../../../../apps/gallery/src/kit-display"
 import { Track } from "../../../../apps/gallery/src/kit-feedback"
 import { CloseButton } from "../../../../apps/gallery/src/kit-buttons"
@@ -1008,9 +1009,9 @@ export function SettingsDialog(props: SettingsProps & { onClose: () => void }) {
             </Text>
             <CloseButton label="关闭设置" onPress={props.onClose} />
           </View>
-          <Scroll style={{ flex: 1 }} contentStyle={{ paddingHorizontal: 32, paddingBottom: 40, paddingTop: 4, gap: 28 }}>
+          <ScrollShadow style={{ flex: 1 }} contentStyle={{ paddingHorizontal: 32, paddingBottom: 40, paddingTop: 4, gap: 28 }}>
             <SectionBody id={sec()} p={props} />
-          </Scroll>
+          </ScrollShadow>
         </View>
       </View>
   )
@@ -1079,16 +1080,16 @@ function SettingsDetail(props: {
             </View>
           </View>
         </View>
-        <Scroll style={{ flex: 1 }} contentStyle={{ paddingHorizontal: 16, paddingTop: 20, paddingBottom: 96, gap: 28 }}>
+        <ScrollShadow style={{ flex: 1 }} contentStyle={{ paddingHorizontal: 16, paddingTop: 20, paddingBottom: 96, gap: 28 }}>
           <SectionBody id={cur()} p={props.p} />
-        </Scroll>
+        </ScrollShadow>
       </View>
     )
 }
 
 function SettingsIndex(props: { p: SettingsProps; onOpen: (id: SectionId) => void }) {
   return (
-    <Scroll style={{ minWidth: 0, flex: 1, backgroundColor: "#fff" }} contentStyle={{ paddingHorizontal: 16, paddingTop: 18, paddingBottom: 96 }}>
+    <ScrollShadow style={{ minWidth: 0, flex: 1, backgroundColor: "#fff" }} contentStyle={{ paddingHorizontal: 16, paddingTop: 18, paddingBottom: 96 }}>
       <Text
         style={{
           paddingHorizontal: 4,
@@ -1151,7 +1152,7 @@ function SettingsIndex(props: { p: SettingsProps; onOpen: (id: SectionId) => voi
       <Text style={{ marginTop: 32, textAlign: "center", fontSize: 12.5, color: "rgba(0,0,0,0.3)" }}>
         {`Pally ${APP_VERSION}`}
       </Text>
-    </Scroll>
+    </ScrollShadow>
   )
 }
 

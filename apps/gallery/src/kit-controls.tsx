@@ -1200,9 +1200,10 @@ const LOREM =
  *  onScroll 供偏移，effect 汇总成动画值绑渐变层 opacity——style 派生冻结，
  *  动画值是连续通道）；visibility 可强制某端恒亮/恒灭，onVisibilityChange
  *  汇报当前态。渐变层 pointerEvents none 不吃触摸（target 陷阱教训）。
- *  模糊 NSH 表达不了，HeroUI 的 mask 渐隐以 surface 色渐变近似。 */
+ *  模糊 NSH 表达不了，HeroUI 的 mask 渐隐以纯色渐变近似；宿主底色不是
+ *  surface 时传 `edge` 指定渐隐层颜色（如看板列的浅色调底）。 */
 function ScrollShadow(props: {
-	height?: number | string;
+	height?: import("nsh").DimensionValue;
 	style?: import("nsh").ViewStyle;
 	contentStyle?: import("nsh").ViewStyle;
 	scrollerRef?: (node: unknown) => void;
@@ -1212,11 +1213,14 @@ function ScrollShadow(props: {
 	visibility?: "auto" | "both" | "top" | "bottom" | "left" | "right" | "none";
 	/** 藏原生滚动条（Hide Scroll Bar 档）。 */
 	scrollbar?: boolean;
+	/** 渐隐层颜色，默认 T.surface。 */
+	edge?: string;
 	onVisibilityChange?: (visibility: string) => void;
 	children: JSX.Element | JSX.Element[];
 }) {
 	const vertical = props.orientation !== "horizontal";
 	const fade = props.size ?? 40;
+	const edge = props.edge ?? T.surface;
 	const offset = signal(0);
 	const viewLen = signal(0);
 	const contentLen = signal(0);
@@ -1240,17 +1244,18 @@ function ScrollShadow(props: {
 			props.onVisibilityChange?.(label);
 		}
 	});
-	const edge = T.surface;
 	return (
 		<View
-			style={{
-				position: "relative",
-				height: props.height,
-				flex: props.height === undefined ? 1 : undefined,
-				minHeight: 0,
-				minWidth: 0,
-				...props.style,
-			}}
+			style={[
+				{
+					position: "relative",
+					height: props.height,
+					flex: props.height === undefined ? 1 : undefined,
+					minHeight: 0,
+					minWidth: 0,
+				},
+				props.style,
+			]}
 		>
 			<Scroll
 				ref={props.scrollerRef}

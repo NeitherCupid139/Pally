@@ -8,6 +8,7 @@
 
 import { Scroll, Text, View, keymap, signal, type JSX } from "nsh"
 import { Button, Dialog, Input } from "nsh/base"
+import { ScrollShadow } from "../../../../apps/gallery/src/kit-controls"
 import { Icons, type IconsName } from "../../../components/src/Icons"
 import type { Bot } from "../data"
 import Avatar from "./Avatar"
@@ -216,7 +217,7 @@ export default function CommandPalette(props: CommandPaletteProps) {
       </View>
 
       {/* 结果清单 */}
-      <Scroll style={{ maxHeight: 380 }} contentStyle={{ padding: 8, gap: 2 }}>
+      <ScrollShadow height={380} contentStyle={{ padding: 8, gap: 2 }}>
         <If when={filtered().length === 0}>
           <View style={{ paddingVertical: 40, alignItems: "center", gap: 8 }}>
             <Icons name="search" size={24} color="rgba(0,0,0,0.2)" />
@@ -294,7 +295,7 @@ export default function CommandPalette(props: CommandPaletteProps) {
             </Button>
           )
         })}
-      </Scroll>
+      </ScrollShadow>
 
       {/* 底部按键提示 */}
       <View

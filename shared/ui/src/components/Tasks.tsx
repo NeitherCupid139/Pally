@@ -7,6 +7,7 @@
 
 import { Scroll, Text, View } from "nsh"
 import { StyledButton } from "../../../../apps/gallery/src/kit"
+import { ScrollShadow } from "../../../../apps/gallery/src/kit-controls"
 import { bridgeCommand, liveApprovals, liveTasks, type LiveTask } from "../bridge"
 import type { Bot } from "../data"
 import { cn, useIsDesktop } from "../lib"
@@ -264,7 +265,7 @@ export default function TasksPage(props: {
   )
 
   return (
-    <Scroll
+    <ScrollShadow
       style={{ flex: 1, minWidth: 0, backgroundColor: "#fff" }}
       contentStyle={{ paddingHorizontal: 16, paddingBottom: 96 }}
     >
@@ -371,7 +372,7 @@ export default function TasksPage(props: {
           {(t: import("nsh").Accessor<Task>) => card(t())}
         </Each>
       </Section>
-    </Scroll>
+    </ScrollShadow>
   )
 }
 

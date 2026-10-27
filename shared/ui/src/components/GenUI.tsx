@@ -278,11 +278,18 @@ export function HotelsCard(props: {
   m: () => Extract<Message, { kind: "hotels" }>
   a: Actions
 }) {
-  const focus = signal(props.m().options.find((o) => o.pick)?.id ?? props.m().options[0].id)
+  const focus = signal(props.m().options.find((o) => o.pick)?.id ?? props.m().options[0]?.id ?? "")
 
   if (props.m().status === "booked") {
     const h = props.m().options.find((o) => o.id === props.m().picked) ?? props.m().options[0]
-    const [roomName, roomSub] = h.room.split(" · ")
+    if (!h) {
+      return (
+        <Card style={{ maxWidth: 640 }}>
+          <Text style={{ fontSize: 13.5, color: "rgba(0,0,0,0.45)" }}>暂无预订信息</Text>
+        </Card>
+      )
+    }
+    const [roomName, roomSub] = (h.room ?? "").split(" · ")
     return (
       <Card style={{ overflow: "hidden", padding: 0, maxWidth: 640 }}>
         <View style={{ position: "relative", height: 208 }}>
@@ -591,10 +598,10 @@ export function RideCard(props: {
   m: () => Extract<Message, { kind: "ride" }>
   a: Actions
 }) {
-  const sel = signal(props.m().picked ?? props.m().options[0].id)
-  const scheduled = props.m().status === "scheduled"
-  const opt =
-    props.m().options.find((o) => o.id === (scheduled ? props.m().picked : sel())) ?? props.m().options[0]
+  const sel = signal(props.m().picked ?? props.m().options[0]?.id ?? "")
+  const scheduled = () => props.m().status === "scheduled"
+  const opt = () =>
+    props.m().options.find((o) => o.id === (scheduled() ? props.m().picked : sel())) ?? props.m().options[0]
   return (
     <Card>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
@@ -609,18 +616,21 @@ export function RideCard(props: {
             </Text>
           </View>
         </View>
-        {scheduled ? (
+        <If
+          when={scheduled()}
+          else={
+            <Pill tone="amber" pulse>
+              等你确认
+            </Pill>
+          }
+        >
           <Pill tone="green">已预约</Pill>
-        ) : (
-          <Pill tone="amber" pulse>
-            等你确认
-          </Pill>
-        )}
+        </If>
       </View>
 
       <View style={{ marginTop: 12 }}>
         <MapFrame>
-          <RegionMap moving={scheduled} />
+          <RegionMap moving={scheduled()} />
           <At x={58} y={158} w={70}>
             <View
               style={{
@@ -715,7 +725,7 @@ export function RideCard(props: {
         ))}
       </View>
 
-      {scheduled && props.m().driver ? (
+      {scheduled() && props.m().driver ? (
         <>
           <View style={{ marginTop: 8, flexDirection: "row", alignItems: "center", gap: 12, borderRadius: 16, backgroundColor: "#fff", paddingHorizontal: 14, paddingVertical: 12, boxShadow: "0 0 0 1px rgba(0,0,0,.05)" }}>
             <View
@@ -746,7 +756,7 @@ export function RideCard(props: {
                 </View>
               </View>
               <Text numberOfLines={1} style={{ fontSize: 13, color: "rgba(0,0,0,0.5)" }}>
-                {opt.name} · {props.m().driver!.car}
+                {opt()?.name ?? ""} · {props.m().driver!.car}
               </Text>
             </View>
             <View
@@ -826,7 +836,7 @@ export function RideCard(props: {
             })}
           </View>
           <View style={{ marginTop: 14, flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 8 }}>
-            <Btn onClick={() => props.a.pickRide(props.m().id, sel())}>预约 {opt.name}</Btn>
+            <Btn onClick={() => props.a.pickRide(props.m().id, sel())}>预约 {opt()?.name ?? ""}</Btn>
             <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
               会盯着 JL 7 航班，落地晚就自动顺延
             </Text>
@@ -853,10 +863,9 @@ export function PrCard(props: {
   a: Actions
 }) {
   const file = signal(0)
-  const merged = props.m().status === "merged"
-  const add = props.m().files.reduce((s, f) => s + f.add, 0)
-  const del = props.m().files.reduce((s, f) => s + f.del, 0)
-  const f = props.m().files[file()]
+  const add = () => props.m().files.reduce((s, f) => s + f.add, 0)
+  const del = () => props.m().files.reduce((s, f) => s + f.del, 0)
+  const currentFile = () => props.m().files[file()] ?? props.m().files[0]
   return (
     <Card style={{ maxWidth: 640 }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
@@ -866,13 +875,16 @@ export function PrCard(props: {
             {props.m().repo} <Text style={{ color: "rgba(0,0,0,0.35)" }}>#{props.m().number}</Text>
           </Text>
         </View>
-        {merged ? (
+        <If
+          when={props.m().status === "merged"}
+          else={
+            <Pill tone="amber" pulse>
+              可以合并
+            </Pill>
+          }
+        >
           <Pill tone="purple">已合并</Pill>
-        ) : (
-          <Pill tone="amber" pulse>
-            可以合并
-          </Pill>
-        )}
+        </If>
       </View>
       <Text style={{ marginTop: 8, fontSize: 17, fontWeight: "600", letterSpacing: -0.2 }}>
         {props.m().title}
@@ -911,10 +923,10 @@ export function PrCard(props: {
           <Text style={{ ...MONO, fontSize: 12, color: "rgba(0,0,0,0.7)" }}>{props.m().base}</Text>
         </View>
         <Text style={{ ...MONO, marginLeft: 4, fontSize: 12.5, fontWeight: "600", color: "#1F7A3E" }}>
-          +{add}
+          +{add()}
         </Text>
         <Text style={{ ...MONO, fontSize: 12.5, fontWeight: "600", color: "#C2352B" }}>
-          −{del}
+          −{del()}
         </Text>
         <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.4)" }}>
           · {props.m().files.length} 个文件
@@ -922,93 +934,107 @@ export function PrCard(props: {
       </View>
 
       <View style={{ marginTop: 12, overflow: "hidden", borderRadius: 16, backgroundColor: "#fff", boxShadow: "0 0 0 1px rgba(0,0,0,.06)" }}>
-        <Scroll
-          horizontal
-          scrollbar={false}
-          style={{ flexGrow: 0, borderBottomWidth: 1, borderBottomColor: "rgba(0,0,0,0.06)" }}
-          contentStyle={{ padding: 6, gap: 4 }}
-        >
-          {props.m().files.map((x, i) => (
-            <View
-              onPress={() => file.set(i)}
-              role="tab"
-              accessibilityState={{ selected: i === file() }}
-              style={{
-                height: 32,
-                flexShrink: 0,
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 8,
-                borderRadius: 10,
-                paddingHorizontal: 10,
-                backgroundColor: i === file() ? "rgba(0,0,0,0.06)" : "transparent",
-              }}
-            >
-              <Text style={{ ...MONO, fontSize: 12, color: i === file() ? "#000" : "rgba(0,0,0,0.5)" }}>
-                {x.path.split("/").at(-1)}
-              </Text>
-              <Text style={{ ...MONO, fontSize: 12, color: "#1F7A3E" }}>+{x.add}</Text>
-              {x.del > 0 && (
-                <Text style={{ ...MONO, fontSize: 12, color: "#C2352B" }}>−{x.del}</Text>
-              )}
-            </View>
-          ))}
-        </Scroll>
-        <View style={{ minHeight: 44 }}>
-          {f.lines.map((l, i) => {
-            const st = LINE[l.t]
-            return (
+        <If when={props.m().files.length > 0}>
+          <Scroll
+            horizontal
+            scrollbar={false}
+            style={{ flexGrow: 0, borderBottomWidth: 1, borderBottomColor: "rgba(0,0,0,0.06)" }}
+            contentStyle={{ padding: 6, gap: 4 }}
+          >
+            {props.m().files.map((x, i) => (
               <View
+                onPress={() => file.set(i)}
+                role="tab"
+                accessibilityState={{ selected: i === file() }}
                 style={{
+                  height: 32,
+                  flexShrink: 0,
                   flexDirection: "row",
-                  backgroundColor: st.bg,
+                  alignItems: "center",
+                  gap: 8,
+                  borderRadius: 10,
+                  paddingHorizontal: 10,
+                  backgroundColor: i === file() ? "rgba(0,0,0,0.06)" : "transparent",
                 }}
               >
-                <Text
-                  style={{
-                    width: 36,
-                    flexShrink: 0,
-                    paddingLeft: 12,
-                    paddingRight: 4,
-                    textAlign: "right",
-                    fontSize: 12,
-                    lineHeight: 20.4,
-                    color: "rgba(0,0,0,0.25)",
-                    ...MONO,
-                  }}
-                >
-                  {l.n ?? ""}
+                <Text style={{ ...MONO, fontSize: 12, color: i === file() ? "#000" : "rgba(0,0,0,0.5)" }}>
+                  {x.path.split("/").at(-1)}
                 </Text>
-                <Text
-                  style={{
-                    width: 16,
-                    flexShrink: 0,
-                    textAlign: "center",
-                    fontSize: 12,
-                    lineHeight: 20.4,
-                    opacity: 0.6,
-                    color: st.fg,
-                    ...MONO,
-                  }}
-                >
-                  {l.t === "add" ? "+" : l.t === "del" ? "−" : ""}
-                </Text>
-                <Text
-                  numberOfLines={1}
-                  style={{
-                    flex: 1,
-                    paddingRight: 16,
-                    fontSize: 12,
-                    lineHeight: 20.4,
-                    color: st.fg,
-                    ...MONO,
-                  }}
-                >
-                  {l.s || " "}
-                </Text>
+                <Text style={{ ...MONO, fontSize: 12, color: "#1F7A3E" }}>+{x.add}</Text>
+                {x.del > 0 && (
+                  <Text style={{ ...MONO, fontSize: 12, color: "#C2352B" }}>−{x.del}</Text>
+                )}
               </View>
-            )
-          })}
+            ))}
+          </Scroll>
+        </If>
+        <View style={{ minHeight: 44 }}>
+          {(() => {
+            const cur = currentFile()
+            if (!cur || !cur.lines || cur.lines.length === 0) {
+              return (
+                <View style={{ paddingVertical: 14, alignItems: "center", justifyContent: "center" }}>
+                  <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.35)", ...MONO }}>
+                    暂无代码变更
+                  </Text>
+                </View>
+              )
+            }
+            return cur.lines.map((l, i) => {
+              const st = LINE[l.t]
+              return (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    backgroundColor: st.bg,
+                  }}
+                >
+                  <Text
+                    style={{
+                      width: 36,
+                      flexShrink: 0,
+                      paddingLeft: 12,
+                      paddingRight: 4,
+                      textAlign: "right",
+                      fontSize: 12,
+                      lineHeight: 20.4,
+                      color: "rgba(0,0,0,0.25)",
+                      ...MONO,
+                    }}
+                  >
+                    {l.n ?? ""}
+                  </Text>
+                  <Text
+                    style={{
+                      width: 16,
+                      flexShrink: 0,
+                      textAlign: "center",
+                      fontSize: 12,
+                      lineHeight: 20.4,
+                      opacity: 0.6,
+                      color: st.fg,
+                      ...MONO,
+                    }}
+                  >
+                    {l.t === "add" ? "+" : l.t === "del" ? "−" : ""}
+                  </Text>
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      flex: 1,
+                      paddingRight: 16,
+                      fontSize: 12,
+                      lineHeight: 20.4,
+                      color: st.fg,
+                      ...MONO,
+                    }}
+                  >
+                    {l.s || " "}
+                  </Text>
+                </View>
+              )
+            })
+          })()}
         </View>
       </View>
 
@@ -1045,24 +1071,27 @@ export function PrCard(props: {
         ))}
       </View>
 
-      {merged ? (
+      <If
+        when={props.m().status === "merged"}
+        else={
+          <View style={{ marginTop: 14, flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 8 }}>
+            <StyledButton
+              label="合并并部署"
+              icon="git-merge"
+              variant={0}
+              size="lg"
+              onPress={() => props.a.merge(props.m().id)}
+            />
+            <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
+              squash 合并后发布到 Cloudflare
+            </Text>
+          </View>
+        }
+      >
         <Resolved icon={<Icons name="git-merge" size={15} color="#8250DF" />}>
-          你已合并进 {props.m().base} · {props.m().mergedAt}
+          你已合并进 {props.m().base} · {props.m().mergedAt ?? "刚刚"}
         </Resolved>
-      ) : (
-        <View style={{ marginTop: 14, flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 8 }}>
-          <StyledButton
-            label="合并并部署"
-            icon="git-merge"
-            variant={0}
-            size="lg"
-            onPress={() => props.a.merge(props.m().id)}
-          />
-          <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
-            squash 合并后发布到 Cloudflare
-          </Text>
-        </View>
-      )}
+      </If>
     </Card>
   )
 }

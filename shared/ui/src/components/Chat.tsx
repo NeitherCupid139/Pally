@@ -70,7 +70,13 @@ function Composer(props: {
           "0 1px 2px rgba(0,0,0,.04), 0 12px 32px -14px rgba(0,0,0,.18)",
       }}
     >
-      <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: text().includes("\n") ? "flex-end" : "center",
+          gap: 8,
+        }}
+      >
         <View style={{ position: "relative" }}>
           {/* 人工指示（2026-10-22）：Add 不显示文字，是纯图标圆按钮
               （平台原生按钮没有「图标+文字胶囊」的等价物——
@@ -175,8 +181,10 @@ function Composer(props: {
             style={{
               flex: 1,
               minHeight: 40,
-              paddingVertical: 9,
-              fontSize: 16,
+              paddingVertical: 8,
+              fontSize: 15.5,
+              lineHeight: 22,
+              textAlignVertical: "center",
               placeholderColor: "rgba(0,0,0,0.35)",
             }}
           />
@@ -224,6 +232,8 @@ export default function Chat(props: {
   onBack: () => void
   onHome: () => void
   onSend: (text: string, attachment?: string) => void
+  /** 打开右侧时间线面板（App 持有开关）。 */
+  onTimeline: () => void
 }) {
   const scroller = signal<{ scrollToEnd: (o?: { animated?: boolean }) => void } | null>(null)
 
@@ -321,33 +331,43 @@ export default function Chat(props: {
             </Button>
           </View>
 
-          {/* 右：查看电脑（推到最右） */}
+          {/* 右：时间线 + 查看电脑（推到最右） */}
           <View style={{ flex: 1 }} />
-          <View style={{ position: "relative" }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <StyledButton
-              label="查看电脑"
-              icon="monitor"
+              label="打开时间线"
+              icon="calendar-clock"
               iconOnly
               variant={1}
               size="lg"
-              onPress={props.actions.openComputer}
+              onPress={props.onTimeline}
             />
-            {/* 工作指示灯：Kit 按钮没有 badge 槽位，叠在右上角。 */}
-            <If when={props.typing() || bot().status === "working"}>
-              <View
-                style={{
-                  position: "absolute",
-                  right: 2,
-                  top: 2,
-                  width: 10,
-                  height: 10,
-                  borderRadius: 999,
-                  backgroundColor: "#22A355",
-                  borderWidth: 2,
-                  borderColor: "#fff",
-                }}
+            <View style={{ position: "relative" }}>
+              <StyledButton
+                label="查看电脑"
+                icon="monitor"
+                iconOnly
+                variant={1}
+                size="lg"
+                onPress={props.actions.openComputer}
               />
-            </If>
+              {/* 工作指示灯：Kit 按钮没有 badge 槽位，叠在右上角。 */}
+              <If when={props.typing() || bot().status === "working"}>
+                <View
+                  style={{
+                    position: "absolute",
+                    right: 2,
+                    top: 2,
+                    width: 10,
+                    height: 10,
+                    borderRadius: 999,
+                    backgroundColor: "#22A355",
+                    borderWidth: 2,
+                    borderColor: "#fff",
+                  }}
+                />
+              </If>
+            </View>
           </View>
         </View>
       </View>

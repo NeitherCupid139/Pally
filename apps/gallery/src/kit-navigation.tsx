@@ -341,7 +341,7 @@ function Tabs(props: {
 	panels?: string[];
 	secondary?: boolean;
 	size?: "sm" | "md";
-	width?: number | string;
+	width?: import("nsh").DimensionValue;
 	active?: number | (() => number);
 	onChange?: (index: number) => void;
 	style?: ViewStyle;
@@ -483,11 +483,7 @@ function Tabs(props: {
 
 	return (
 		<View
-			style={{
-				width: resolvedWidth,
-				gap: space.x2,
-				...props.style,
-			}}
+			style={[{ width: resolvedWidth, gap: space.x2 }, props.style]}
 		>
 			<View
 				style={
