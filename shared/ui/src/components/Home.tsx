@@ -26,6 +26,7 @@ import { ScrollShadow } from "../../../../apps/gallery/src/kit-controls"
 import { ToggleButton } from "../../../../apps/gallery/src/kit-buttons"
 import type { AppId, Bot } from "../data"
 import { cn, useIsDesktop } from "../lib"
+import { liveTasks } from "../bridge"
 import { getItem, setItem } from "../store"
 import { glass } from "../theme"
 import Avatar, { AppTile } from "./Avatar"
@@ -34,6 +35,48 @@ import { Spinner } from "./Spinner"
 import { deriveTasks, type Task } from "./Tasks"
 
 /* -------------------------------------------------------------- helpers */
+
+/** 本机 `pally` 任务的展示外观：它们没有对应的 bot 会话，用一个中性身份。 */
+const CLI_BOT: Bot = {
+  id: "__pally_cli__",
+  name: "本机 pally",
+  color: "#141414",
+  shape: "round",
+  face: "dots",
+  status: "idle",
+  time: "",
+  messages: [],
+}
+
+/** CLI 任务状态 → 看板三列。终态失败类也放「今日完成」，detail 写清状态。 */
+const CLI_KIND: Record<string, { kind: "needs" | "working" | "done"; detail: string }> = {
+  queued: { kind: "working", detail: "排队中" },
+  running: { kind: "working", detail: "运行中" },
+  waiting_approval: { kind: "needs", detail: "等你确认" },
+  succeeded: { kind: "done", detail: "已完成" },
+  failed: { kind: "done", detail: "运行失败" },
+  cancelled: { kind: "done", detail: "已取消" },
+  timed_out: { kind: "done", detail: "已超时" },
+  rejected: { kind: "done", detail: "被拒绝" },
+  interrupted: { kind: "done", detail: "被中断" },
+}
+
+/** 本机任务 → 看板行（`liveTasks` 是宿主推来的真实快照）。 */
+function cliTasks(tasks: { id: string; title: string; state: string; needs_human: boolean }[]): Task[] {
+  return tasks.map((t) => {
+    const meta = CLI_KIND[t.needs_human ? "waiting_approval" : t.state] ?? {
+      kind: "working" as const,
+      detail: t.state,
+    }
+    return {
+      bot: CLI_BOT,
+      kind: meta.kind,
+      title: t.title || "(未命名任务)",
+      detail: meta.detail,
+    }
+  })
+}
+
 
 function Tile(props: {
   title: string
@@ -1200,10 +1243,12 @@ function KanbanCard(props: {
   onOpen: (id: string) => void
 }) {
   const t = props.t
+  // 本机 pally 任务没有对应会话，不做成可点（避免点出空会话）。
+  const opens = t.bot.id !== CLI_BOT.id
   return (
     <View
-      onPress={() => props.onOpen(t.bot.id)}
-      role="button"
+      onPress={opens ? () => props.onOpen(t.bot.id) : undefined}
+      role={opens ? "button" : undefined}
       style={{
         width: "100%",
         borderRadius: 14,
@@ -1963,7 +2008,8 @@ export default function Home(props: {
 
   const now = new Date()
   // NSH：props 不能解构（解构即快照），派生值都写成 accessor（COMPAT C-28）。
-  const tasks = () => deriveTasks(props.bots(), props.typing())
+  // 真实 CLI 任务与演示任务同表：本机任务排前面（它们是真的）。
+  const tasks = () => [...cliTasks(liveTasks()), ...deriveTasks(props.bots(), props.typing())]
   const needs = () => tasks().filter((t) => t.kind === "needs")
   const working = () => tasks().filter((t) => t.kind === "working")
   const done = () => tasks().filter((t) => t.kind === "done").reverse()
