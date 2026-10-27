@@ -555,7 +555,7 @@ export default function Sidebar(props: {
           </View>
         )}
 
-        {!searching() && (
+        {!searching() && !desktop && (
           <Text
             style={{
               paddingTop: 16,
@@ -565,7 +565,7 @@ export default function Sidebar(props: {
               textAlign: "center",
             }}
           >
-            {desktop ? "悬停一行点 ⋯ 可置顶 / 标未读 / 删除" : "长按 bot 即可置顶"}
+            长按 bot 即可置顶
           </Text>
         )}
       </Scroll>
