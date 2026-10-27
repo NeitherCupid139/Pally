@@ -34,43 +34,43 @@ const SEARCH: &str = "PallySearchField";
 const SIDEBAR: &str = "PallySidebar";
 const PROBE: &str = "PallyComponentsCapability";
 
-pub fn register(app_view: &nsh_platform_macos::AppView) {
-    app_view.register_component(
+pub fn register(components: &nsh_platform_macos::Components) {
+    components.register(
         SURFACE,
         Rc::new(move |ctx: ComponentContext| {
             let mtm = MainThreadMarker::new().expect("组件工厂必须在主线程");
             Box::new(GlassSurface::new(ctx, mtm))
         }),
     );
-    app_view.register_component(
+    components.register(
         SEGMENTED,
         Rc::new(move |ctx: ComponentContext| {
             let mtm = MainThreadMarker::new().expect("组件工厂必须在主线程");
             Box::new(Segmented::new(ctx, mtm))
         }),
     );
-    app_view.register_component(
+    components.register(
         SEARCH,
         Rc::new(move |ctx: ComponentContext| {
             let mtm = MainThreadMarker::new().expect("组件工厂必须在主线程");
             Box::new(SearchField::new(ctx, mtm))
         }),
     );
-    app_view.register_component(
+    components.register(
         SIDEBAR,
         Rc::new(move |ctx: ComponentContext| {
             let mtm = MainThreadMarker::new().expect("组件工厂必须在主线程");
             Box::new(Sidebar::new(ctx, mtm))
         }),
     );
-    app_view.register_component(
+    components.register(
         SFSYMBOL,
         Rc::new(move |ctx: ComponentContext| {
             let mtm = MainThreadMarker::new().expect("组件工厂必须在主线程");
             Box::new(SFSymbol::new(ctx, mtm))
         }),
     );
-    app_view.register_component(
+    components.register(
         PROBE,
         Rc::new(move |ctx: ComponentContext| {
             let mtm = MainThreadMarker::new().expect("组件工厂必须在主线程");

@@ -25,9 +25,9 @@ use crate::{ipc, panels};
 
 const COMPONENT_NAME: &str = "PallyBridge";
 
-/// 把桥组件注册到 AppView（必须在 `load` 之前：只对之后创建的元素生效）。
-pub fn register(app_view: &nsh_platform_macos::AppView) {
-    app_view.register_component(
+/// 把桥组件注册进组件集（必须在 `load` 之前：只对之后创建的元素生效）。
+pub fn register(components: &nsh_platform_macos::Components) {
+    components.register(
         COMPONENT_NAME,
         Rc::new(move |ctx: ComponentContext| {
             // 组件挂载在主线程执行（nsh 把 mount 批次派发到 main queue）。

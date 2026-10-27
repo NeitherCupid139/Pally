@@ -25,7 +25,9 @@ use nsh_platform_macos::objc2_app_kit::{
 use nsh_platform_macos::objc2_foundation::{
     NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString,
 };
-use nsh_platform_macos::{AppOptions, AppView};
+use nsh_platform_macos::{AppOptions, AppView, Components};
+#[cfg(feature = "dev-ui")]
+use nsh_platform_macos::{AppSource, run_app};
 
 /// 首方模块：构建期由 `build.rs` 从 `shared/ui` 编译并嵌入本二进制。
 /// 不走签名下载（P0 只跑首方随包模块，ROADMAP §1.3）。
@@ -38,6 +40,16 @@ const BUNDLE_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/nsh/bundle.js"))
 /// loopback 网络——否则 TSX 模块就有机会摸到本地 IPC（P0.11 的边界）。
 /// 改这里必须同时改 `apps/mobile/Pally/HomeViewController.swift`（两份 grant 保持一致）。
 const GRANTED: &str = r#"{ "network": { "hosts": ["images.unsplash.com"] } }"#;
+
+/// 开发模式的默认热更新地址（`--features dev-ui` 才有）：
+///`nsh dev --server-only` 在 `shared/ui` 起的服务。
+///
+/// `PALLY_DEV_UI=1` 用这个默认值，`PALLY_DEV_UI=ws://host:port/ws` 指定别的
+/// 服务。开发模式只用于迭代界面：窗口与菜单由 `nsh-platform-macos` 的
+/// `run_app` 给（默认那套，没有本壳的「高风险」/「开发」菜单），包体与能力
+/// 集也由 nsh 的开发宿主决定，不用于生产。
+#[cfg(feature = "dev-ui")]
+const DEFAULT_DEV_URL: &str = "ws://127.0.0.1:8790/ws";
 
 define_class!(
     /// 宿主委托：接管应用生命周期 + 两个原生高风险界面入口（P0.11）。
@@ -86,6 +98,20 @@ fn main() -> std::process::ExitCode {
         eprintln!("pally-desktop 必须在主线程运行");
         return std::process::ExitCode::FAILURE;
     };
+
+    // 开发模式（`--features dev-ui` + `PALLY_DEV_UI`）：把界面交给 nsh 的开发
+    // 宿主热更新，TSX 改完即推送，不再 `cargo build` 重编；原生组件仍由本壳注册。
+    #[cfg(feature = "dev-ui")]
+    if let Some(url) = dev_url() {
+        eprintln!("PALLY_DEV_UI：从 {url} 收热更新（另一终端跑 `cd shared/ui && nsh dev --server-only`）");
+        let options = AppOptions {
+            title: "Pally（dev）".to_owned(),
+            size: (1200, 800),
+            components: native_components(),
+            ..AppOptions::default()
+        };
+        return run_app(AppSource::DevServer(url), options);
+    }
 
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
@@ -138,6 +164,22 @@ fn build_main_window(mtm: MainThreadMarker) -> Retained<NSWindow> {
     window
 }
 
+/// 宿主原生组件集（桥 / 玻璃 / 外壳）：正常路径与开发模式共用同一份。
+///
+/// 注册必须在 `load` 之前：只对之后创建的元素生效（`AppView::register_component`
+/// 是同一件事，这里走 `AppOptions.components`，好让 `run_app` 的开发模式也能拿到）。
+fn native_components() -> Components {
+    let components = Components::default();
+    // P0.9 联调：宿主桥（快照轮询 + 模型导入扫描）。
+    bridge::register(&components);
+    // P0.14：顶栏按钮用宿主原生液态玻璃（macOS 26+），老系统上模块
+    // 收不到 `ready`，继续用 TSX 的 GlassButton。
+    glass::register(&components);
+    // Layer 3：玻璃外壳（材质底 / 分段 / 搜索 / 侧栏）+ 能力探针。
+    chrome::register(&components);
+    components
+}
+
 /// 加载随包内置的首方模块（授予最小能力集）。
 fn load_module(mtm: MainThreadMarker) -> std::rc::Rc<AppView> {
     let granted = parse_capabilities(GRANTED).expect("宿主能力授予 JSON 必须合法");
@@ -150,20 +192,25 @@ fn load_module(mtm: MainThreadMarker) -> std::rc::Rc<AppView> {
         AppOptions {
             title: "Pally".to_owned(),
             size: (1200, 800),
+            components: native_components(),
             ..AppOptions::default()
         },
     );
-    // P0.9 联调：先注册宿主桥（只对之后创建的元素生效），再加载模块。
-    bridge::register(&view);
-    // P0.14：顶栏按钮用宿主原生液态玻璃（macOS 26+），老系统上模块
-    // 收不到 `ready`，继续用 TSX 的 GlassButton。
-    glass::register(&view);
-    // Layer 3：玻璃外壳（材质底 / 分段 / 搜索 / 侧栏）+ 能力探针。
-    chrome::register(&view);
     // 设置 / 新建 bot 弹窗自 2026-10-27 起是主模块内的画廊 Modal（P0.15 的
     // 原生窗口路径已撤）；壳里只剩高风险原生面板（panels.rs）。
     view.load(App::Js(bundle));
     view
+}
+
+/// `PALLY_DEV_UI` 的热更新地址：`1` / 空 = 默认；其他值当成 ws URL。
+#[cfg(feature = "dev-ui")]
+fn dev_url() -> Option<String> {
+    let raw = std::env::var("PALLY_DEV_UI").ok()?;
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed == "1" {
+        return Some(DEFAULT_DEV_URL.to_owned());
+    }
+    Some(trimmed.to_owned())
 }
 
 /// 菜单栏：应用菜单（About / Quit）+ **高风险**（审批 / 密钥设置，原生入口）

@@ -130,13 +130,13 @@ define_class!(
     }
 );
 
-/// 把组件注册到 AppView（必须在 `load` 之前：只对之后创建的元素生效）。
+/// 把组件注册进组件集（必须在 `load` 之前：只对之后创建的元素生效）。
 ///
 /// - `PallyNativeSwitch`：macOS 10.15+（NSSwitch 随处可用），总是注册；
 /// - `PallyGlassButton` / `PallyGlassCapability`：macOS 26+ 才注册，
 ///   模块据此留在 TSX 的 `GlassButton`。
-pub fn register(app_view: &nsh_platform_macos::AppView) {
-    app_view.register_component(
+pub fn register(components: &nsh_platform_macos::Components) {
+    components.register(
         SWITCH,
         Rc::new(move |ctx: ComponentContext| {
             let mtm = MainThreadMarker::new().expect("组件工厂必须在主线程");
@@ -146,21 +146,21 @@ pub fn register(app_view: &nsh_platform_macos::AppView) {
     if !liquid_glass_available() {
         return;
     }
-    app_view.register_component(
+    components.register(
         BUTTON,
         Rc::new(move |ctx: ComponentContext| {
             let mtm = MainThreadMarker::new().expect("组件工厂必须在主线程");
             Box::new(GlassButton::new(ctx, mtm))
         }),
     );
-    app_view.register_component(
+    components.register(
         PROMINENT,
         Rc::new(move |ctx: ComponentContext| {
             let mtm = MainThreadMarker::new().expect("组件工厂必须在主线程");
             Box::new(ProminentGlassButton::new(ctx, mtm))
         }),
     );
-    app_view.register_component(
+    components.register(
         PROBE,
         Rc::new(move |ctx: ComponentContext| {
             let mtm = MainThreadMarker::new().expect("组件工厂必须在主线程");

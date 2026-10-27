@@ -5,6 +5,12 @@ edition = "2021"
 description = "Pally 桌面宿主壳（macOS）：嵌入 NSH AppView，零业务逻辑"
 publish = false
 
+[features]
+# 开发模式：`cargo run --features dev-ui` + `PALLY_DEV_UI=1` 时，界面改由
+# `nsh dev --server-only` 推送热更新（TSX 改完即生效，不再重编壳）。
+# 默认关：release 二进制不带开发宿主客户端，与线上包保持同一依赖面。
+dev-ui = ["nsh-platform-macos/dev"]
+
 [dependencies]
 nsh-engine = "0.3.0"
 nsh-platform-macos = "0.3.0"

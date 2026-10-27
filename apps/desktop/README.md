@@ -85,10 +85,15 @@ pally serve &            # 先起本地 IPC（另一个终端）
 cargo build              # 开发构建（build.rs 会先跑 nsh build shared/ui）
 cargo run                # 直接跑（窗口）
 ./make-app.sh release    # 包成 build/Pally.app（二进制已内嵌模块）
+
+# 界面热更新（改 TSX 不用重编壳）：
+# 终端 A：cd shared/ui && nsh dev --server-only     # 打印 ws://127.0.0.1:8790/ws
+# 终端 B：cargo run --features dev-ui               # 另一终端；窗口里带 PALLY_DEV_UI=1
+PALLY_DEV_UI=1 cargo run --features dev-ui
 ```
 
 前置：`nsh` CLI 在 PATH 上（`curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v0.3.0 sh`，
-版本锁 0.2.0，见 `docs/TECH_STACK.md` §7）。macOS 14+（液态玻璃顶栏按钮需 macOS 26+，
+版本锁 0.3.0，见 `docs/TECH_STACK.md` §7）。macOS 14+（液态玻璃顶栏按钮需 macOS 26+，
 更低版本自动退回 TSX 按钮）。
 
 改 `shared/ui` 的 TSX 后必须重新 `cargo build`：模块是 `include_str!` 进

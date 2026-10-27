@@ -59,16 +59,19 @@ pub fn open(mtm: MainThreadMarker) {
     window.setTitle(&NSString::from_str("组件"));
     window.center();
 
+    // 与主窗同一套原生外壳组件：走 `AppOptions.components`（注册要在 `load` 之前）。
+    let components = nsh_platform_macos::Components::default();
+    crate::chrome::register(&components);
+    crate::glass::register(&components);
     let view = AppView::new(
         mtm,
         AppOptions {
             title: "组件".to_owned(),
             size: (width as i32, height as i32),
+            components,
             ..AppOptions::default()
         },
     );
-    crate::chrome::register(&view);
-    crate::glass::register(&view);
     view.load(nsh_platform_macos::App::Js(Bundle::source(
         GALLERY_JS.to_owned(),
     )));
