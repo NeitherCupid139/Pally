@@ -1,0 +1,158 @@
+#!/usr/bin/env node
+// 图标数据生成器 —— 把 lucide 的全部字形转成 `src/icons-data.ts`。
+//
+// 为什么要有这一步：NSH 没有 SVG 元素，也不允许第二个 JS 运行时 / 引入图标库
+// 依赖（AGENTS.md 铁律 7）。所以图标只能是**数据**（SVG path 字符串）+ 宿主的
+// `Path2D` 解析，数据必须在构建期生成，运行时零依赖。
+//
+// 用法（默认联网取 unpkg 上钉住的那一版，也可喂本地文件）：
+//   node gen-icons.mjs                                  # 取 LUCIDE_VERSION
+//   node gen-icons.mjs --src /tmp/icon-nodes.json       # 离线
+//   node gen-icons.mjs --out src/icons-data.ts
+//
+// 转换规则：lucide 的 icon-nodes 只有七种图形（path / circle / rect / line /
+// ellipse / polyline / polygon），这里全部折成 SVG `d`，同一图标的多段用 `|`
+// 连接；带 `fill` 的子图形前置 `*`（描边 + 填充同色）。这样宿主只需
+// `new Path2D(d)`，不用再处理五种图形的分支（历史 bug：只画 path，circle /
+// rect / line 全丢）。
+//
+// 数据来源：lucide（ISC License, https://lucide.dev）。
+
+import { readFile, writeFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+/** 钉住的 lucide-static 版本（升级只改这里，然后重跑本脚本）。 */
+const LUCIDE_VERSION = "1.62.0";
+const SRC_URL = `https://unpkg.com/lucide-static@${LUCIDE_VERSION}/icon-nodes.json`;
+
+const here = dirname(fileURLToPath(import.meta.url));
+const args = process.argv.slice(2);
+const argOf = (flag) => {
+	const i = args.indexOf(flag);
+	return i === -1 ? undefined : args[i + 1];
+};
+
+/** 数字统一成最短写法（`24.0` → `24`，`-0` → `0`），省体积也省解析。 */
+const n = (v) => {
+	const x = Number(v);
+	if (!Number.isFinite(x)) throw new Error(`bad number: ${v}`);
+	const r = Math.round(x * 1000) / 1000;
+	return String(r === 0 ? 0 : r);
+};
+
+function circleToD({ cx, cy, r }) {
+	const x = Number(cx), y = Number(cy), r2 = Number(r);
+	return (
+		`M${n(x - r2)} ${n(y)}A${n(r2)} ${n(r2)} 0 1 0 ${n(x + r2)} ${n(y)}` +
+		`A${n(r2)} ${n(r2)} 0 1 0 ${n(x - r2)} ${n(y)}Z`
+	);
+}
+
+function ellipseToD({ cx, cy, rx, ry }) {
+	const x = Number(cx), y = Number(cy), a = Number(rx), b = Number(ry);
+	return (
+		`M${n(x - a)} ${n(y)}A${n(a)} ${n(b)} 0 1 0 ${n(x + a)} ${n(y)}` +
+		`A${n(a)} ${n(b)} 0 1 0 ${n(x - a)} ${n(y)}Z`
+	);
+}
+
+/** 矩形（含圆角）：lucide 的 `rx` / `ry` 只给一个时另一个同值。 */
+function rectToD({ x, y, width, height, rx, ry }) {
+	const X = Number(x), Y = Number(y), W = Number(width), H = Number(height);
+	const RX = Number(rx ?? ry ?? 0), RY = Number(ry ?? rx ?? 0);
+	if (RX === 0 && RY === 0) return `M${X} ${Y}H${X + W}V${Y + H}H${X}Z`;
+	return (
+		`M${X + RX} ${Y}H${X + W - RX}A${RX} ${RY} 0 0 1 ${X + W} ${Y + RY}` +
+		`V${Y + H - RY}A${RX} ${RY} 0 0 1 ${X + W - RX} ${Y + H}` +
+		`H${X + RX}A${RX} ${RY} 0 0 1 ${X} ${Y + H - RY}` +
+		`V${Y + RY}A${RX} ${RY} 0 0 1 ${X + RX} ${Y}Z`
+	);
+}
+
+/** `points="x,y x,y …"` → 折线（polygon 多一个闭合）。 */
+function pointsToD(points, close) {
+	const nums = String(points)
+		.trim()
+		.split(/[\s,]+/)
+		.map(Number);
+	if (nums.length < 4 || nums.length % 2) throw new Error(`bad points: ${points}`);
+	let d = `M${n(nums[0])} ${n(nums[1])}`;
+	for (let i = 2; i < nums.length; i += 2) d += `L${n(nums[i])} ${n(nums[i + 1])}`;
+	return close ? `${d}Z` : d;
+}
+
+function lineToD({ x1, y1, x2, y2 }) {
+	return `M${n(x1)} ${n(y1)}L${n(x2)} ${n(y2)}`;
+}
+
+/** 一个 lucide 子元素 → `{ d, filled }`。 */
+function nodeToPart([tag, a]) {
+	switch (tag) {
+		case "path":
+			return { d: a.d, filled: a.fill !== undefined && a.fill !== "none" };
+		case "circle":
+			return { d: circleToD(a), filled: a.fill !== undefined && a.fill !== "none" };
+		case "ellipse":
+			return { d: ellipseToD(a), filled: a.fill !== undefined && a.fill !== "none" };
+		case "rect":
+			return { d: rectToD(a), filled: a.fill !== undefined && a.fill !== "none" };
+		case "line":
+			return { d: lineToD(a), filled: false };
+		case "polyline":
+			return { d: pointsToD(a.points, false), filled: false };
+		case "polygon":
+			return { d: pointsToD(a.points, true), filled: false };
+		default:
+			throw new Error(`unknown shape: ${tag}`);
+	}
+}
+
+/** 整个图标 → 一行字符串：子图形按 `|` 分隔，实心子图形前置 `*`。 */
+function iconToValue(nodes) {
+	return nodes
+		.map(nodeToPart)
+		.map(({ d, filled }) => (filled ? `*${d}` : d))
+		.join("|");
+}
+
+const src = argOf("--src");
+const out = resolve(here, argOf("--out") ?? "src/icons-data.ts");
+
+const raw = src
+	? await readFile(resolve(src), "utf8")
+	: await (await fetch(SRC_URL)).text();
+const nodes = JSON.parse(raw);
+
+const entries = Object.keys(nodes)
+	.sort()
+	.map((name) => [name, iconToValue(nodes[name])]);
+
+// 自检：名字与 d 都必须是干净的（生成物直接进 bundle，别把奇怪的转义带进去）。
+const bad = entries.filter(
+	([name, d]) => !/^[a-z0-9-]+$/.test(name) || !/^[\sa-zA-Z0-9.,*|+-]*$/.test(d),
+);
+if (bad.length) throw new Error(`dirty entries: ${bad.slice(0, 5).map(([k]) => k).join(", ")}`);
+
+const body = entries.map(([name, d]) => `\t"${name}": "${d}",`).join("\n");
+
+const file = `// 图标数据 —— **生成物，不要手改**。
+//
+// 来源：lucide ${LUCIDE_VERSION}（ISC License, https://lucide.dev），
+// 由 \`shared/components/gen-icons.mjs\` 把 \`icon-nodes.json\` 折成 SVG path。
+// 重跑：\`node shared/components/gen-icons.mjs\`。
+//
+// 编码：\`名字 → "d1|d2|…"\`，24×24 视框；子图形按 \`|\` 分隔，前置 \`*\` 的
+// 子图形要**描边 + 填充**同色（lucide 里带 fill 的点、箭头等），其余只描边。
+// 颜色 / 粗细 / 缩放由 \`Icons.tsx\` 给。
+
+export const ICONS = {
+${body}
+} satisfies Record<string, string>;
+
+/** 全部可用的图标名（lucide 原名，kebab）。 */
+export type IconName = keyof typeof ICONS;
+`;
+
+await writeFile(out, file, "utf8");
+console.log(`lucide ${LUCIDE_VERSION}: ${entries.length} icons → ${out}`);
