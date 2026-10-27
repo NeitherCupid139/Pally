@@ -56,6 +56,12 @@ Pally/
 | iOS 壳 | Xcode + iOS Simulator + `xcodegen` | 最低 iOS 15.0 |
 | 中转骨架（可选） | `pnpm` + Cloudflare `wrangler` | P0 只放骨架，不部署 |
 
+> 💡 **工作区命令路由**：仓库提供 `./nsh` 路由器。执行一次 `./nsh setup`（写入 `~/.zshrc` 拦截函数）后，在仓库内可直接执行：
+> - `nsh run desktop`（运行桌面宿主壳）
+> - `nsh run cli [subcommand]` 或 `nsh run serve`（运行 Agent CLI 运行时 / IPC 服务）
+> - `nsh run ui` / `nsh run gallery`（运行 TSX 界面 / 组件画廊）
+> - `nsh check all` / `nsh test cli`（一键检查与测试）
+
 ### 1) 先跑 CLI（推荐起点）
 
 CLI 在**纯终端、无 UI、无网络、无 Relay**下即可完成「说一句话 → 规划 → 请求审批 → 执行 → 审计可查」的完整闭环。
