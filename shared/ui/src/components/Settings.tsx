@@ -6,22 +6,35 @@
 // - 桌面设置的遮罩 / 居中 / ESC 由画廊 Modal 承载；入场动画用内置近似（C-1）。
 // - 控件自 2026-10-26 起全部用组件画廊的 Kit 套件（人工指示：UI 全部换画廊
 //   组件，不再用自绘版）——开关是 Kit Switch（覆盖 C-32 的 NSSwitch 定案）、
-//   分段是 Kit ToggleButton、进度条是 Kit Track、按钮是 Kit StyledButton。
+//   分段是 Kit ToggleButton、进度条是 Kit Track、按钮是 Kit StyledButton、
+//   桌面卡的右上角关闭钮是 Kit CloseButton（与新建 bot 卡同一枚，不再自绘 ✕）。
 // - 安全区用固定 padding，真实安全区归宿主壳。
+// - 2026-10-27 补齐：账户名字可改；外观（深浅色）走 `setColorScheme`；免打扰起止与
+//   汇总时间可调；Bot 可改名 / 删除（画廊 AlertDialog）；断开应用二次确认；
+//   新增「关于」。偏好与已连应用经 `src/store.ts` 跨启动保留（App.tsx）。
 
 import { Scroll, Text, View, signal, type JSX } from "nsh"
+import { Input as KitInput } from "../../../../apps/components/src/kit-forms"
 import { StyledButton } from "../../../../apps/components/src/kit"
 import { Avatar as KitAvatar, Badge, Card as KitCard } from "../../../../apps/components/src/kit-display"
 import { Track } from "../../../../apps/components/src/kit-feedback"
 import { Switch } from "../../../../apps/components/src/kit-forms"
-import { ToggleButton } from "../../../../apps/components/src/kit-buttons"
+import { CloseButton, ToggleButton } from "../../../../apps/components/src/kit-buttons"
+import { AlertDialog } from "../../../../apps/components/src/kit-overlays"
 import type { AppId, Bot, Prefs } from "../data"
-import { APPS, MAX_PINS, USER } from "../data"
+import { APP_VERSION, APPS, initialsOf, MAX_PINS, USER } from "../data"
 import { cn } from "../lib"
 import Avatar, { AppTile } from "./Avatar"
 import { Icon, type IconName } from "./Icon"
 
-export type SectionId = "account" | "general" | "notifications" | "approvals" | "apps" | "bots"
+export type SectionId =
+  | "account"
+  | "general"
+  | "notifications"
+  | "approvals"
+  | "apps"
+  | "bots"
+  | "about"
 
 export interface SettingsProps {
   prefs: Prefs
@@ -30,6 +43,8 @@ export interface SettingsProps {
   setConnection: (app: AppId, on: boolean) => void
   bots: Bot[]
   onTogglePin: (id: string) => void
+  onRename: (id: string, name: string) => void
+  onDelete: (id: string) => void
   onReplayOnboarding: () => void
 }
 
@@ -44,6 +59,7 @@ const SECTIONS: {
   { id: "approvals", label: "审批与安全", tint: "#22A355", icon: "shield" },
   { id: "apps", label: "已连应用", tint: "#1F6FF2", icon: "plug" },
   { id: "bots", label: "Bot", tint: "#F7953B", icon: "sparkle" },
+  { id: "about", label: "关于", tint: "#7C7C86", icon: "circleHelp" },
 ]
 const label = (id: SectionId) =>
   id === "account" ? "账户" : SECTIONS.find((s) => s.id === id)!.label
@@ -170,28 +186,28 @@ function Tile({ tint, children }: { tint: string; children: JSX.Element }) {
   )
 }
 
-function Initials({ size }: { size: number }) {
+function Initials({ size, name }: { size: number; name?: string }) {
   return (
     <KitAvatar sizePx={size} fontPx={Math.round(size * 0.36)}>
-      {USER.initials}
+      {initialsOf(name ?? USER.name)}
     </KitAvatar>
   )
 }
 
 /* ---------- sections ---------- */
 
+/** 一行应用：`onToggle` 由调用方给（断开在 `apps` 段里要过一道确认对话框）。 */
 function AppRow({
   app,
   on,
-  setConnection,
+  onToggle,
   divider,
 }: {
   app: AppId
   on: boolean
-  setConnection: SettingsProps["setConnection"]
+  onToggle: () => void
   divider?: boolean
 }) {
-  const flip = () => setConnection(app, !on)
   return (
     <Row
       divider={divider}
@@ -203,7 +219,7 @@ function AppRow({
           label={on ? "断开" : "连接"}
           variant={on ? 2 : 0}
           size="sm"
-          onPress={flip}
+          onPress={onToggle}
         />
       }
     />
@@ -217,51 +233,131 @@ function Meter({ value }: { value: number }) {
 export function SectionBody({ id, p }: { id: SectionId; p: SettingsProps }) {
   const { prefs, setPref } = p
   switch (id) {
-    case "account":
+    case "account": {
+      // 名字可改（写进 prefs，左上角 / 主页问候当场更新）；邮箱是本地占位，
+      // 服务端账户（device.* / secret.*）还没有接入，所以只读并说明。
+      const editing = signal(false)
+      const draft = signal("")
+      const startEdit = () => {
+        draft.set(p.prefs.userName)
+        editing.set(true)
+      }
+      const save = () => {
+        const next = draft().trim()
+        if (next) p.setPref("userName", next)
+        editing.set(false)
+      }
+      const pins = p.bots.filter((b) => b.pinned).length
       return (
         <>
           <View style={{ flexDirection: "column", alignItems: "center", paddingBottom: 8, paddingTop: 8 }}>
-            <Initials size={84} />
+            <Initials size={84} name={p.prefs.userName} />
             <Text style={{ marginTop: 12, fontSize: 21, fontWeight: "600", letterSpacing: -0.2 }}>
-              {USER.name}
+              {p.prefs.userName}
             </Text>
-            <Text style={{ fontSize: 14.5, color: "rgba(0,0,0,0.5)" }}>{USER.email}</Text>
+            <Text style={{ fontSize: 14.5, color: "rgba(0,0,0,0.5)" }}>{USER.email} · 本机账户</Text>
           </View>
-          <Group title="个人资料">
-            <Row divider={false} title="名字" right={
-              <Text style={{ fontSize: 15, color: "rgba(0,0,0,0.5)" }}>{USER.name}</Text>
-            } />
-            <Row title="邮箱" right={
-              <Text numberOfLines={1} style={{ fontSize: 15, color: "rgba(0,0,0,0.5)" }}>{USER.email}</Text>
-            } />
-            <Row title="时区" right={
-              <Text style={{ fontSize: 15, color: "rgba(0,0,0,0.5)" }}>中国标准时间（CST）</Text>
-            } />
+          <Group
+            title="个人资料"
+            footer="名字只改本机显示；账户邮箱由 pally CLI 的 device.* 绑定，尚未接入，所以这里只读。"
+          >
+            <Row
+              divider={false}
+              title="名字"
+              sub={editing() ? undefined : "左上角与主页问候用的名字"}
+              right={
+                <If
+                  when={!editing()}
+                  else={
+                    <View style={{ flexDirection: "row", gap: 6 }}>
+                      <StyledButton label="取消" variant={4} size="sm" onPress={() => editing.set(false)} />
+                      <StyledButton label="保存" variant={0} size="sm" onPress={save} />
+                    </View>
+                  }
+                >
+                  <StyledButton label="修改" variant={2} size="sm" onPress={startEdit} />
+                </If>
+              }
+              below={
+                <If when={editing()}>
+                  <KitInput
+                    value={() => draft()}
+                    onChange={(next) => draft.set(next)}
+                    placeholder="你的名字"
+                  />
+                </If>
+              }
+            />
+            <Row
+              title="邮箱"
+              right={
+                <Text numberOfLines={1} style={{ fontSize: 15, color: "rgba(0,0,0,0.5)" }}>
+                  {USER.email}
+                </Text>
+              }
+            />
           </Group>
-          <Group title="套餐" footer="用量将于 11 月 1 日重置。">
+          <Group
+            title="套餐"
+            footer="额度与用时由 pally CLI 上报；本机还没有对应端点，所以这里只列账户档位与真实数量。"
+          >
             <Row
               divider={false}
               title="Pro"
               sub="$40 / 月 · 按年计费"
               right={<Badge>当前</Badge>}
             />
-            <Row title="Bot" right={
-              <Text style={{ fontSize: 14, color: "rgba(0,0,0,0.5)", fontVariant: ["tabular-nums"] }}>
-                {p.bots.length} / 10
-              </Text>
-            } below={<Meter value={p.bots.length / 10} />} />
-            <Row title="电脑时长" right={
-              <Text style={{ fontSize: 14, color: "rgba(0,0,0,0.5)", fontVariant: ["tabular-nums"] }}>
-                38 / 100
-              </Text>
-            } below={<Meter value={0.38} />} />
+            <Row
+              title="Bot"
+              sub="已创建"
+              right={
+                <Text style={{ fontSize: 14, color: "rgba(0,0,0,0.5)", fontVariant: ["tabular-nums"] }}>
+                  {p.bots.length} 个
+                </Text>
+              }
+            />
+            <Row
+              title="置顶位"
+              sub={`最多 ${MAX_PINS} 个`}
+              right={
+                <Text style={{ fontSize: 14, color: "rgba(0,0,0,0.5)", fontVariant: ["tabular-nums"] }}>
+                  {pins} / {MAX_PINS}
+                </Text>
+              }
+              below={<Meter value={pins / MAX_PINS} />}
+            />
           </Group>
         </>
       )
+    }
     case "general":
       return (
         <>
-          <Group title="消息">
+          <Group
+            title="外观"
+            footer="浅色是唯一逐控件调过的配色；深色目前只换平台底色，部分写死的白底控件会偏亮，逐项适配还没做。"
+          >
+            <Row
+              divider={false}
+              title="深浅色"
+              sub="跟随系统时由平台的浅色 / 深色设置决定"
+              below={
+                <Segmented
+                  value={prefs.appearance}
+                  onChange={(v) => setPref("appearance", v)}
+                  options={[
+                    ["system", "跟随系统"],
+                    ["light", "浅色"],
+                    ["dark", "深色"],
+                  ]}
+                />
+              }
+            />
+          </Group>
+          <Group
+            title="消息"
+            footer="回车发送对会话页立即生效；提示音要宿主壳发声，本机只保存偏好。"
+          >
             <Row
               divider={false}
               title="回车发送"
@@ -288,12 +384,15 @@ export function SectionBody({ id, p }: { id: SectionId; p: SettingsProps }) {
               }
             />
           </Group>
-          <Group title="语言与地区">
+          <Group
+            title="语言与地区"
+            footer="界面上只有简体中文文案；时区取这台设备的系统时区，应用内没有单独的时区设置。"
+          >
             <Row divider={false} title="界面语言" right={
               <Text style={{ fontSize: 15, color: "rgba(0,0,0,0.5)" }}>简体中文</Text>
             } />
-            <Row title="Bot 回复口吻" right={
-              <Text style={{ fontSize: 15, color: "rgba(0,0,0,0.5)" }}>你的写作风格</Text>
+            <Row title="时区" right={
+              <Text style={{ fontSize: 15, color: "rgba(0,0,0,0.5)" }}>系统时区</Text>
             } />
           </Group>
           <Group title="帮助">
@@ -347,22 +446,49 @@ export function SectionBody({ id, p }: { id: SectionId; p: SettingsProps }) {
                   options={[
                     ["off", "关闭"],
                     ["8am", "8:00"],
+                    ["12pm", "12:00"],
                     ["6pm", "18:00"],
                   ]}
                 />
               }
             />
           </Group>
-          <Group>
+          <Group footer="时段的执行方是 pally CLI 的通知通道（尚未接入本模块），这里先保存偏好。">
             <Row
               divider={false}
               title="免打扰时段"
-              sub="22:00 – 7:00。bot 照常干活，只是不打扰你。"
+              sub={`${prefs.quietStart} – ${prefs.quietEnd}。bot 照常干活，只是不打扰你。`}
               right={
                 <Switch
                   checked={() => prefs.quietHours}
                   onChange={(v) => setPref("quietHours", v)}
                   />
+              }
+              below={
+                <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+                  <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.45)" }}>从</Text>
+                  <Segmented
+                    value={prefs.quietStart}
+                    onChange={(v) => setPref("quietStart", v)}
+                    options={[
+                      ["20:00", "20:00"],
+                      ["21:00", "21:00"],
+                      ["22:00", "22:00"],
+                      ["23:00", "23:00"],
+                    ]}
+                  />
+                  <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.45)" }}>到</Text>
+                  <Segmented
+                    value={prefs.quietEnd}
+                    onChange={(v) => setPref("quietEnd", v)}
+                    options={[
+                      ["06:00", "6:00"],
+                      ["07:00", "7:00"],
+                      ["08:00", "8:00"],
+                      ["09:00", "9:00"],
+                    ]}
+                  />
+                </View>
               }
             />
           </Group>
@@ -442,11 +568,21 @@ export function SectionBody({ id, p }: { id: SectionId; p: SettingsProps }) {
       const ids = Object.keys(APPS) as AppId[]
       const on = ids.filter((a) => p.connections[a])
       const off = ids.filter((a) => !p.connections[a])
+      // 断开要过二次确认（它会撤掉 bot 在该应用上的登录态）。
+      const asking = signal<AppId | null>(null)
       return (
         <>
-          <Group title={`已连接 · ${on.length}`}>
+          <Group
+            title={`已连接 · ${on.length}`}
+            footer="连接与断开都只改本机的授权镜像；真正的凭据在 bot 那台电脑上，由 pally CLI 的 grant.* 管理。"
+          >
             {on.map((a, i) => (
-              <AppRow app={a} on divider={i === 0 ? false : undefined} setConnection={p.setConnection} />
+              <AppRow
+                app={a}
+                on
+                divider={i === 0 ? false : undefined}
+                onToggle={() => asking.set(a)}
+              />
             ))}
           </Group>
           {off.length > 0 && (
@@ -455,48 +591,188 @@ export function SectionBody({ id, p }: { id: SectionId; p: SettingsProps }) {
               footer="连接时会打开 bot 电脑上的登录页，你的密码不会离开那台机器。"
             >
               {off.map((a, i) => (
-                <AppRow app={a} on={false} divider={i === 0 ? false : undefined} setConnection={p.setConnection} />
+                <AppRow
+                  app={a}
+                  on={false}
+                  divider={i === 0 ? false : undefined}
+                  onToggle={() => p.setConnection(a, true)}
+                />
               ))}
             </Group>
           )}
+          <If when={asking()}>
+            {(id) => (
+              <AlertDialog
+                open={() => asking() === id()}
+                onOpenChange={(open) => {
+                  if (!open) asking.set(null)
+                }}
+                heading={`断开 ${APPS[id()].name}？`}
+                body="断开后 bot 不能再读写这个应用，直到你重新连接。"
+                cancel="取消"
+                confirm="断开"
+                confirmVariant={5}
+                status="warning"
+                onConfirm={() => p.setConnection(id(), false)}
+              />
+            )}
+          </If>
         </>
       )
     }
     case "bots": {
       const pinCount = p.bots.filter((b) => b.pinned).length
+      const renamingId = signal<string | null>(null)
+      const draft = signal("")
+      const deletingId = signal<string | null>(null)
+      const deleting = () => p.bots.find((b) => b.id === deletingId())
       return (
-        <Group
-          title={`你的 bot · ${p.bots.length}`}
-          footer={`置顶的 bot 会留在列表最上方，最多 ${MAX_PINS} 个。`}
-        >
-          {p.bots.map((b, i) => {
-            const disabled = !b.pinned && pinCount >= MAX_PINS
-            return (
-              <Row
-                divider={i === 0 ? false : undefined}
-                icon={<Avatar look={b} members={b.members} size={32} />}
-                title={b.name}
-                sub={
-                  b.members
-                    ? b.members.map((m) => m.name).join(", ")
-                    : `最近活跃 ${b.time}`
-                }
-                right={
-                  <StyledButton
-                    label={b.pinned ? "已置顶" : "置顶"}
-                    icon="pin"
-                    variant={b.pinned ? 0 : 2}
-                    size="sm"
-                    disabled={disabled}
-                    onPress={() => p.onTogglePin(b.id)}
-                  />
-                }
+        <>
+          <Group
+            title={`你的 bot · ${p.bots.length}`}
+            footer={`置顶的 bot 会留在列表最上方，最多 ${MAX_PINS} 个。改名与删除只动本机列表；删除会连带它的对话记录。`}
+          >
+            {p.bots.map((b, i) => {
+              const full = !b.pinned && pinCount >= MAX_PINS
+              const renaming = renamingId() === b.id
+              return (
+                <Row
+                  divider={i === 0 ? false : undefined}
+                  icon={<Avatar look={b} members={b.members} size={32} />}
+                  title={b.name}
+                  sub={
+                    renaming
+                      ? undefined
+                      : b.members
+                        ? b.members.map((m) => m.name).join(", ")
+                        : `最近活跃 ${b.time}`
+                  }
+                  below={
+                    <If when={renaming}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <KitInput
+                            value={() => draft()}
+                            onChange={(next) => draft.set(next)}
+                            placeholder="新名字"
+                          />
+                        </View>
+                        <StyledButton label="取消" variant={4} size="sm" onPress={() => renamingId.set(null)} />
+                        <StyledButton
+                          label="保存"
+                          variant={0}
+                          size="sm"
+                          onPress={() => {
+                            p.onRename(b.id, draft())
+                            renamingId.set(null)
+                          }}
+                        />
+                      </View>
+                    </If>
+                  }
+                  right={
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                      <StyledButton
+                        label="改名"
+                        variant={4}
+                        size="sm"
+                        onPress={() => {
+                          draft.set(b.name)
+                          renamingId.set(b.id)
+                        }}
+                      />
+                      <StyledButton
+                        label={b.pinned ? "取消置顶" : "置顶"}
+                        icon="pin"
+                        variant={2}
+                        size="sm"
+                        disabled={full}
+                        onPress={() => p.onTogglePin(b.id)}
+                      />
+                      <StyledButton
+                        label="删除"
+                        variant={6}
+                        size="sm"
+                        onPress={() => deletingId.set(b.id)}
+                      />
+                    </View>
+                  }
+                />
+              )
+            })}
+          </Group>
+          <If when={deleting()}>
+            {(db) => (
+              <AlertDialog
+                open={() => deletingId() === db().id}
+                onOpenChange={(open) => {
+                  if (!open) deletingId.set(null)
+                }}
+                heading={`删除「${db().name}」？`}
+                body="它的对话记录与任务镜像会一起消失，无法恢复。"
+                cancel="取消"
+                confirm="删除"
+                confirmVariant={5}
+                status="danger"
+                onConfirm={() => p.onDelete(db().id)}
               />
-            )
-          })}
-        </Group>
+            )}
+          </If>
+        </>
       )
     }
+    case "about":
+      return (
+        <>
+          <View style={{ flexDirection: "column", alignItems: "center", paddingTop: 8, paddingBottom: 8 }}>
+            <View
+              style={{
+                width: 72,
+                height: 72,
+                borderRadius: 20,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: "#141414",
+              }}
+            >
+              <Text style={{ fontSize: 32, fontWeight: "600", color: "#fff" }}>P</Text>
+            </View>
+            <Text style={{ marginTop: 12, fontSize: 21, fontWeight: "600", letterSpacing: -0.2 }}>
+              Pally {APP_VERSION}
+            </Text>
+            <Text style={{ fontSize: 14, color: "rgba(0,0,0,0.5)", textAlign: "center" }}>
+              NSH 原生界面 + Rust Agent 运行时（pally CLI）
+            </Text>
+          </View>
+          <Group
+            title="版本"
+            footer="检查更新要 pally CLI 的更新通道，本机还没有；升级目前随应用包一起发。"
+          >
+            <Row
+              divider={false}
+              title="当前版本"
+              right={
+                <Text style={{ fontSize: 15, color: "rgba(0,0,0,0.5)", fontVariant: ["tabular-nums"] }}>
+                  {APP_VERSION}
+                </Text>
+              }
+            />
+          </Group>
+          <Group title="许可与致谢">
+            <Row divider={false} title="lucide" sub="图标几何 · ISC License" />
+            <Row title="HeroUI v3" sub="组件视觉规格对照（颜色 / 尺寸 / 圆角）" />
+            <Row title="nsh" sub="Native Shell 运行时与原生元素" />
+          </Group>
+          <Group
+            title="数据"
+            footer="偏好、已连应用与主页布局都存在本机 Storage（上限 5 MB），不上传；导出与清空等 pally CLI 的数据端点。"
+          >
+            <Row divider={false} title="存储位置" right={
+              <Text style={{ fontSize: 15, color: "rgba(0,0,0,0.5)" }}>本机</Text>
+            } />
+          </Group>
+        </>
+      )
   }
 }
 
@@ -506,6 +782,7 @@ function summary(id: SectionId, p: SettingsProps) {
   if (id === "bots") return `已置顶 ${p.bots.filter((b) => b.pinned).length} 个`
   if (id === "notifications")
     return p.prefs.notifyNeeds || p.prefs.notifyDone ? "开" : "关"
+  if (id === "about") return `v${APP_VERSION}`
   if (id === "approvals")
     return p.prefs.approvalEmail === "always"
       ? "每次都问"
@@ -518,7 +795,8 @@ function summary(id: SectionId, p: SettingsProps) {
 /* ---------- desktop dialog ---------- */
 
 // 桌面设置卡：遮罩 / 居中 / ESC 由画廊 Modal 承载（2026-10-27 起弹窗不走
-// 宿主原生窗口），本组件只画卡内两栏布局；关闭走右上角 ✕ 与 Modal 的 ESC。
+// 宿主原生窗口），本组件只画卡内两栏布局；关闭走右上角 Kit CloseButton 与
+// Modal 的 ESC。
 export function SettingsDialog({
   onClose,
   ...p
@@ -603,7 +881,7 @@ export function SettingsDialog({
             </View>
           ))}
           <View style={{ marginTop: "auto", paddingHorizontal: 10, paddingBottom: 4 }}>
-            <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.3)" }}>Pally 1.4.0</Text>
+            <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.3)" }}>{`Pally ${APP_VERSION}`}</Text>
           </View>
         </View>
         <View style={{ minWidth: 0, flex: 1, flexDirection: "column" }}>
@@ -611,14 +889,7 @@ export function SettingsDialog({
             <Text style={{ fontSize: 20, fontWeight: "600", letterSpacing: -0.3 }}>
               {label(sec())}
             </Text>
-            <View
-              onPress={onClose}
-              role="button"
-              accessibilityLabel="关闭设置"
-              style={{ width: 36, height: 36, alignItems: "center", justifyContent: "center", borderRadius: 999 }}
-            >
-              <Icon name="x" size={19} color="rgba(0,0,0,0.5)" />
-            </View>
+            <CloseButton label="关闭设置" onPress={onClose} />
           </View>
           <Scroll style={{ flex: 1 }} contentStyle={{ paddingHorizontal: 32, paddingBottom: 40, paddingTop: 4, gap: 28 }}>
             <SectionBody id={sec()} p={p} />
@@ -704,13 +975,13 @@ export function SettingsPage(p: SettingsProps) {
           padding: 16,
         }}
       >
-        <Initials size={58} />
+        <Initials size={58} name={p.prefs.userName} />
         <View style={{ minWidth: 0, flex: 1 }}>
           <Text style={{ fontSize: 18, fontWeight: "600", letterSpacing: -0.2 }}>
-            {USER.name}
+            {p.prefs.userName}
           </Text>
           <Text numberOfLines={1} style={{ fontSize: 14, color: "rgba(0,0,0,0.5)" }}>
-            {USER.email} · Pro
+            {USER.email} · 本机账户
           </Text>
         </View>
         <Icon name="chevronRight" size={18} color="rgba(0,0,0,0.3)" />

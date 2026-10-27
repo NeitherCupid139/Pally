@@ -10,7 +10,7 @@
 //   真正的确认走宿主 → `pally` CLI 的 `approval.*`（契约见 apps/cli/src/api/）。
 // - 类型来自 apps/cli 导出的 Typed Client API（`src/api.ts`），不得手写。
 
-import { signal, View, Text, type JSX } from "nsh"
+import { effect, setColorScheme, signal, View, Text, type JSX } from "nsh"
 import { Modal } from "../../apps/components/src/kit-overlays"
 import { PallyBridgeView, bridgeCommand } from "./src/bridge"
 import Chat from "./src/components/Chat"
@@ -47,6 +47,45 @@ const clearOnboarded = () => {
   })
 }
 
+/** 偏好与已连应用也跨启动保留（2026-10-27 前只在内存，重启全回默认）。 */
+const PREFS_KEY = "pally.prefs"
+const CONN_KEY = "pally.connections"
+
+/** 存量偏好解析：只收**同名同类型**的键，坏数据 / 旧版本缺字段一律落默认值。 */
+function parsePrefs(raw: string | null): Prefs {
+  const out: Prefs = { ...DEFAULT_PREFS }
+  if (!raw) return out
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    if (!parsed || typeof parsed !== "object") return out
+    for (const k of Object.keys(DEFAULT_PREFS) as (keyof Prefs)[]) {
+      const v = parsed[k]
+      if (v !== undefined && typeof v === typeof DEFAULT_PREFS[k]) {
+        (out as unknown as Record<string, unknown>)[k] = v
+      }
+    }
+  } catch {
+    /* 坏 JSON：落默认值 */
+  }
+  return out
+}
+
+/** 存量连接解析：只认 `INITIAL_CONNECTIONS` 里已知的应用键。 */
+function parseConnections(raw: string | null): Record<AppId, boolean> {
+  const out: Record<AppId, boolean> = { ...INITIAL_CONNECTIONS }
+  if (!raw) return out
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    if (!parsed || typeof parsed !== "object") return out
+    for (const k of Object.keys(INITIAL_CONNECTIONS) as AppId[]) {
+      if (typeof parsed[k] === "boolean") out[k] = parsed[k] as boolean
+    }
+  } catch {
+    /* 坏 JSON：落默认值 */
+  }
+  return out
+}
+
 export function App(): JSX.Element {
   // Storage 是异步的：null = 存量读取中（三态；读完成前不渲染引导页，
   // 免得已完成的用户每次启动都闪一下引导页）。
@@ -62,8 +101,38 @@ export function App(): JSX.Element {
   const deskHome = signal(true)
   const typing = signal<Record<string, boolean>>({})
   const tab = signal<Tab>("home")
+  // 偏好 / 连接：先渲染默认值，存量（`Storage`，异步）读到即替换；读到之前
+  // 不回写，免得把存量盖成默认值（Home 布局早年就是被这个顺序坑过）。
   const prefs = signal<Prefs>(DEFAULT_PREFS)
   const connections = signal(INITIAL_CONNECTIONS)
+  const prefsLoaded = signal(false)
+  const connsLoaded = signal(false)
+  getItem(PREFS_KEY)
+    .then((raw) => {
+      prefs.set(parsePrefs(raw))
+      prefsLoaded.set(true)
+    })
+    .catch(() => prefsLoaded.set(true))
+  getItem(CONN_KEY)
+    .then((raw) => {
+      connections.set(parseConnections(raw))
+      connsLoaded.set(true)
+    })
+    .catch(() => connsLoaded.set(true))
+  effect(() => {
+    const snapshot = JSON.stringify(prefs())
+    if (!prefsLoaded()) return
+    void setItem(PREFS_KEY, snapshot).catch(() => {
+      /* 写满 5 MB 才会失败；prefs 是很小的字符串 */
+    })
+  })
+  effect(() => {
+    const snapshot = JSON.stringify(connections())
+    if (!connsLoaded()) return
+    void setItem(CONN_KEY, snapshot).catch(() => {})
+  })
+  // 外观跟随 prefs（改开关当场生效，重启后由上面的回填恢复）。
+  effect(() => setColorScheme(prefs().appearance))
 
   const activeBot = () => bots().find((b) => b.id === activeId()) ?? bots()[0]
 
@@ -176,6 +245,9 @@ export function App(): JSX.Element {
 
   const toggleUnread = (id: string) => update(id, (b) => ({ ...b, unread: !b.unread }))
 
+  const rename = (id: string, name: string) =>
+    update(id, (b) => ({ ...b, name: name.trim() || b.name }))
+
   const remove = (id: string) => {
     const rest = bots().filter((b) => b.id !== id)
     if (!rest.length) return
@@ -242,6 +314,8 @@ export function App(): JSX.Element {
           setConnection={(app, on) => connections.update((c) => ({ ...c, [app]: on }))}
           bots={bots()}
           onTogglePin={togglePin}
+          onRename={rename}
+          onDelete={remove}
           onReplayOnboarding={replayOnboarding}
           onClose={closeDialog}
         />
@@ -293,12 +367,14 @@ export function App(): JSX.Element {
         onTogglePin={togglePin}
         onToggleUnread={toggleUnread}
         onDelete={remove}
+        userName={prefs().userName}
       />
 
       <If when={desktop ? deskHome() : onList() && tab() === "home"}>
         <Home
           bots={bots()}
           typing={typing()}
+          userName={prefs().userName}
           connections={connections()}
           onConnect={(app) => connections.update((c) => ({ ...c, [app]: true }))}
           onOpen={select}
@@ -319,6 +395,8 @@ export function App(): JSX.Element {
           setConnection={(app, on) => connections.update((c) => ({ ...c, [app]: on }))}
           bots={bots()}
           onTogglePin={togglePin}
+          onRename={rename}
+          onDelete={remove}
           onReplayOnboarding={replayOnboarding}
         />
       </If>

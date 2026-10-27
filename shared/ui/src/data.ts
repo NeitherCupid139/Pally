@@ -224,6 +224,25 @@ export const USER = {
   email: "local",
 }
 
+/** 应用版本：与 `shared/ui/nsh.json` 的 `version` 同一来源（nsh 没有运行时读包版本的 API，
+ *  改版本时两处一起改；不再写死在侧边栏 / 设置页里）。 */
+export const APP_VERSION = "1.0.0"
+
+/** 名字 → 头像字（1–2 字；拉丁名取首字母）。 */
+export function initialsOf(name: string): string {
+  const t = name.trim()
+  if (!t) return USER.initials
+  const chars = [...t]
+  if (/^[a-zA-Z\s]+$/.test(t)) {
+    const parts = t.split(/\s+/).filter(Boolean)
+    return parts
+      .slice(0, 2)
+      .map((p) => p[0]?.toUpperCase() ?? "")
+      .join("")
+  }
+  return chars.length <= 2 ? t : chars.slice(-2).join("")
+}
+
 export const MAX_PINS = 9
 
 export interface Prefs {
@@ -231,12 +250,19 @@ export interface Prefs {
   sounds: boolean
   notifyNeeds: boolean
   notifyDone: boolean
-  digest: "off" | "8am" | "6pm"
+  digest: "off" | "8am" | "12pm" | "6pm"
   quietHours: boolean
+  /** 免打扰起止（HH:MM，24 小时制）。 */
+  quietStart: string
+  quietEnd: string
   approvalEmail: "always" | "new" | "never"
   spendLimit: "0" | "100" | "500"
   autoSignIn: boolean
   undoWindow: "off" | "30s" | "10m"
+  /** 外观：跟随系统 / 浅色 / 深色（走 `nsh` 的 `setColorScheme`）。 */
+  appearance: "system" | "light" | "dark"
+  /** 账户显示名（设置 → 账户可改；头像取它的 1–2 个字）。 */
+  userName: string
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -246,10 +272,14 @@ export const DEFAULT_PREFS: Prefs = {
   notifyDone: true,
   digest: "8am",
   quietHours: false,
+  quietStart: "22:00",
+  quietEnd: "07:00",
   approvalEmail: "always",
   spendLimit: "0",
   autoSignIn: false,
   undoWindow: "10m",
+  appearance: "system",
+  userName: USER.name,
 }
 
 export const INITIAL_CONNECTIONS: Record<AppId, boolean> = {
