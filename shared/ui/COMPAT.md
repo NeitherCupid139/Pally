@@ -24,7 +24,7 @@
 | 副作用用 `effect(() => { … })` | 返回的函数即 cleanup |
 | 按钮是 `View` + `onPress` + `role="button"` | NSH 没有 `button` 元素 |
 | 输入是 `Input`（多行用 `multiline`） | 键盘行为由系统给 |
-| 图标是 `Canvas` + `Path2D` | SVG path 数据由平台解析；几何数据与组件在 `shared/components/src/icons-data.ts` / `Icons.tsx`（全量 lucide，名字是 lucide 原名） |
+| 图标是 `Canvas` + `Path2D` | SVG path 数据由平台解析；几何与组件在 `shared/components/src/Icons.tsx`（吃子集表 `icons-used.ts`，全量表 `icons-data.ts` 只有画廊的 Icons 页用），名字是 lucide 原名 |
 | 响应式断点 | `platform.idiom === "desktop"` + `windowSize()`（响应式访问器），不读 `matchMedia` |
 | 存储 | `src/store.ts`（内存）；跨启动持久化归宿主 Adapter，见 C-6 / C-15 |
 | 画廊组件的动态 props 传**访问器** | `disabled={() => !ok()}`、`checked={() => …}`、`value={() => text()}` | 组件体只跑一次：`disabled={!ok()}` 进组件后就是挂载时的快照（2026-10-27 人工报「新建 bot 输了名字，创建钮还是灰的」）。`StyledButton` / `CloseButton` 的 `disabled` 已同时收布尔与访问器 |
@@ -149,7 +149,7 @@
 另两处非改名的 0.3.0 变化：
 
 - **`SafeAreaView` 移除**（0.3 用样式 `env(safe-area-inset-*)` 表达安全区）：画廊
-  `apps/components/App.tsx` 的 import 本就未使用，直接删除；`shared/ui` 无使用。
+  `apps/gallery/App.tsx` 的 import 本就未使用，直接删除；`shared/ui` 无使用。
 - **`Tooltip` 改收元素**（不再收字符串）：画廊 `KitTooltip` 本就按元素实现
   （`content: JSX.Element`），无需改动。
 

@@ -9,6 +9,11 @@
 //   node gen-icons.mjs                                  # 取 LUCIDE_VERSION
 //   node gen-icons.mjs --src /tmp/icon-nodes.json       # 离线
 //   node gen-icons.mjs --out src/icons-data.ts
+//   node gen-icons.mjs --used                           # 另外摘一份「真的用到的」
+//
+// `--used`：扫两个 app 的源码里出现过的图标名，从全量里摘出 `icons-used.ts`
+// （`Icons` 组件吃的就是这份，主 app 因此不用驮全量表；全量表只有画廊的
+// Icons 页需要）。扫到的名字少一个 → 类型检查会报（`IconsName` 就是它的键）。
 //
 // 转换规则：lucide 的 icon-nodes 只有七种图形（path / circle / rect / line /
 // ellipse / polyline / polygon），这里全部折成 SVG `d`，同一图标的多段用 `|`
@@ -18,7 +23,7 @@
 //
 // 数据来源：lucide（ISC License, https://lucide.dev）。
 
-import { readFile, writeFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -116,8 +121,14 @@ function iconToValue(nodes) {
 		.join("|");
 }
 
+const root = resolve(here, "../..");
 const src = argOf("--src");
 const out = resolve(here, argOf("--out") ?? "src/icons-data.ts");
+const usedFlag = args.includes("--used");
+const usedDirs = (argOf("--used") ?? "shared/ui/src,apps/gallery/src")
+	.split(",")
+	.map((d) => resolve(root, d.trim()));
+const usedOut = resolve(here, argOf("--used-out") ?? "src/icons-used.ts");
 
 const raw = src
 	? await readFile(resolve(src), "utf8")
@@ -156,3 +167,57 @@ export type IconName = keyof typeof ICONS;
 
 await writeFile(out, file, "utf8");
 console.log(`lucide ${LUCIDE_VERSION}: ${entries.length} icons → ${out}`);
+
+if (usedFlag) {
+	/** 递归列出目录下的 ts / tsx（跳过依赖、构建产物、工具状态）。 */
+	async function sources(dir) {
+		const out = [];
+		for (const entry of await readdir(dir, { withFileTypes: true })) {
+			const path = resolve(dir, entry.name);
+			if (entry.isDirectory()) {
+				if ([".nsh", ".mimosa", "node_modules", "target"].includes(entry.name)) continue;
+				out.push(...(await sources(path)));
+			} else if (/\.(ts|tsx)$/.test(entry.name) && path !== usedOut) {
+				out.push(path);
+			}
+		}
+		return out;
+	}
+
+	const all = new Map(entries);
+	const used = new Set();
+	for (const dir of usedDirs) {
+		for (const path of await sources(dir)) {
+			const code = await readFile(path, "utf8");
+			for (const match of code.matchAll(/["']([a-z][a-z0-9-]{0,40})["']/g)) {
+				if (all.has(match[1])) used.add(match[1]);
+			}
+		}
+	}
+	if (used.size === 0) throw new Error(`--used: 一个图标名都没扫到（${usedDirs.join(", ")}）`);
+
+	const usedBody = [...used]
+		.sort()
+		.map((name) => `\t"${name}": "${all.get(name)}",`)
+		.join("\n");
+
+	const usedFile = `// 图标子集 —— **生成物，不要手改**。
+//
+// \`gen-icons.mjs --used\` 扫 \`shared/ui/src\` 与 \`apps/gallery/src\` 里出现过的
+// 图标名，从 lucide ${LUCIDE_VERSION} 全量表里摘出这一份（${used.size} 个）。
+// \`Icons\` 组件吃它；全量表（1908 个）只有画廊的 Icons 页按需自己取
+// （\`icons-data.ts\`）。
+//
+// 新用一个图标 → 直接写名字然后重跑（扫不到会编译报错，因为 \`IconsName\` 就是
+// 这里的键）：\`node shared/components/gen-icons.mjs --used\`。
+
+export const USED = {
+${usedBody}
+} satisfies Record<string, string>;
+
+/** \`Icons\` 认的名字。 */
+export type UsedName = keyof typeof USED;
+`;
+	await writeFile(usedOut, usedFile, "utf8");
+	console.log(`used icons: ${used.size} → ${usedOut}`);
+}

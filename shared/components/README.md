@@ -1,7 +1,7 @@
 # shared/components —— Layer 3 组件库（液态玻璃外壳）
 
 Pally 的**第三层**：苹果风格的**外壳组件（chrome）**——工具栏、玻璃条、玻璃按钮、
-面板、侧栏、浮层。**平台原生优先**。被 `apps/components`（画廊）与 `shared/ui`（主 app）共用。
+面板、侧栏、浮层。**平台原生优先**。被 `apps/gallery`（画廊）与 `shared/ui`（主 app）共用。
 
 > 基础控件（开关、输入框、复选框…）**不在本库**：它们用 `nsh/base` 或宿主原生控件直接做，
 > 不值得再包一层。
@@ -21,10 +21,12 @@ src/
   tokens.ts                 # 颜色/圆角/间距/玻璃数值（原生侧照同一组数值）
   glass.ts                  # 玻璃材质的 TSX 兜底样式
   native.tsx                # 原生适配层：能力探针 + 原生组件绑定 + hasNative()
-  icons-data.ts             # 图标数据（生成物：lucide 1.62.0 全量 1908 个字形）
+  icons-data.ts             # 图标数据（生成物：lucide 1.62.0 全量 1908 个字形，只有画廊 Icons 页用）
+  icons-used.ts             # 图标子集（生成物：两个 app 源码里真的出现过的名字，`Icons` 吃它）
   icons-brand.ts            # 实心品牌标（GitHub 等，手写）
   sf-symbols.ts             # lucide 名 → SF Symbol 名白名单（手写，只写真实符号）
-  Icons.tsx                 # 图标组件（宿主探针分流：SF Symbol / Canvas 画 lucide）
+  icon-base.tsx             # 画法 + createIcons(table) 工厂（Canvas/Path2D、SF 分流、实心/描边）
+  Icons.tsx                 # `createIcons(icons-used)` 的实例：画廊与主 app 共用的 `<Icons>`
   manifest.ts               # 组件清单（画廊据它渲染）
   GlassSurface.tsx          # 玻璃材质底（铺在内容后面）
   GlassPanel.tsx            # 玻璃容器
@@ -48,6 +50,11 @@ src/
   编码为 `名字 → "d1|d2|…"`（24×24 视框，`|` 分隔子图形，前置 `*` 的子图形描边+填充）。
   重跑：`node shared/components/gen-icons.mjs`（默认联网取钉住的版本，可 `--src` 喂本地
   `icon-nodes.json`）。**不要手改这个文件。**
+- `src/icons-used.ts` 也是 **生成物**：加 `--used` 重跑，脚本扫 `shared/ui/src` 与
+  `apps/gallery/src` 里出现过的图标名，从全量里摘出这一份（`Icons` 吃的就是它，
+  主 app 的包里因此不驮 320KB 全量表；全量表只有画廊的 Icons 页自己 `createIcons`
+  造实例）。新用一个图标直接写名字再重跑——扫不到会在 `nsh check` 报错，因为
+  `IconsName` 就是这份表的键。
 - 名字用 lucide 原名（kebab，如 `chevron-down`），`IconName` 是这些名字的联合类型，
   拼错在 `nsh check` 阶段就报错（历史上拼错名字会在运行时抛 `Symbol.iterator`）。
 - 苹果平台：宿主注册了 `PallySFSymbol` 且该名在 `sf-symbols.ts` 白名单里 → 走系统符号；
@@ -103,7 +110,7 @@ import {
 2. 外观只读 `tokens.ts` / `glass.ts`，不要散落魔法数；
 3. 需要原生时：在 `native.tsx` 加绑定、在 `manifest.ts` 登记 `nativeName`、在宿主实现同名组件；
    **容器类组件**（要装 TSX children 的）只能用「原生材质底 + TSX 内容」的方式，不能整体原生化；
-4. 在 `apps/components/App.tsx` 加演示，并在 `App.test.tsx` 加断言。
+4. 在 `apps/gallery/App.tsx` 加演示，并在 `App.test.tsx` 加断言。
 
 ## 边界
 
