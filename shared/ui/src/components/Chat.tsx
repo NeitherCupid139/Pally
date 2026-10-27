@@ -5,12 +5,14 @@
 // - 自动增高有原生行为，无 `scrollHeight` 可读（C-4）。
 // - 滚到底用 `ref.scrollToEnd()`，不是 `scrollTo({top: scrollHeight})`。
 // - 录音波形 40 根 `pulse` 柱（无逐根相位偏移的自定义 keyframe，C-3）。
+// - Composer 的「添加」菜单是画廊 KitPopover + MenuBody（C-8 已解除：点外部 / ESC 收起）。
 
 import { Input } from "nsh/base"
-import { Scroll, Text, View, effect, signal  } from "nsh"
+import { Scroll, Text, View, effect, signal, type YNode } from "nsh"
 import type { Bot } from "../data"
 import { cn } from "../lib"
-import { StyledButton } from "../../../../apps/components/src/kit"
+import { KitPopover, StyledButton } from "../../../../apps/components/src/kit"
+import { MenuBody } from "../../../../apps/components/src/kit-navigation"
 import { STATUS } from "../theme"
 import Avatar from "./Avatar"
 import { Icon } from "./Icon"
@@ -29,6 +31,8 @@ function Composer({
   const rec = signal(false)
   const secs = signal(0)
   const menu = signal(false)
+  /** KitPopover 的锚点（Add 钮的包壳）。 */
+  const anchor = signal<YNode | null>(null)
 
   effect(() => {
     if (!rec()) return
@@ -74,53 +78,32 @@ function Composer({
           {/* 人工指示（2026-10-22）：Add 不显示文字，是纯图标圆按钮
               （平台原生按钮没有「图标+文字胶囊」的等价物——
               去掉文字两条路径才同形）。 */}
-          <GlassButton
-            label="添加"
-            pressed={menu()}
-            onClick={() => menu.update((m) => !m)}
-          >
-            <Icon name="plus" size={20} color="#141414" strokeWidth={1.75} />
-          </GlassButton>
-          {menu() && (
-            <View
-              style={{
-                position: "absolute",
-                bottom: 48,
-                left: 0,
-                zIndex: 20,
-                width: 240,
-                borderRadius: 18,
-                borderWidth: 1,
-                borderColor: "rgba(0,0,0,0.06)",
-                backgroundColor: "#fff",
-                padding: 6,
-                boxShadow: "0 16px 40px -12px rgba(0,0,0,.25)",
-              }}
+          <View ref={(node) => anchor.set(node)}>
+            <GlassButton
+              label="添加"
+              pressed={menu()}
+              onClick={() => menu.update((m) => !m)}
             >
-              {(
-                [
-                  ["app", "plug", "连接应用"],
-                  ["schedule", "clock", "定时运行"],
-                ] as const
-              ).map(([k, ico, label]) => (
-                <View
-                  onPress={() => pick(k)}
-                  role="button"
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 12,
-                    borderRadius: 12,
-                    paddingHorizontal: 12,
-                    paddingVertical: 10,
-                  }}
-                >
-                  <Icon name={ico} size={17} color="rgba(0,0,0,0.5)" />
-                  <Text style={{ fontSize: 14.5 }}>{label}</Text>
-                </View>
-              ))}
-            </View>
-          )}
+              <Icon name="plus" size={20} color="#141414" strokeWidth={1.75} />
+            </GlassButton>
+          </View>
+          <KitPopover
+            open={menu}
+            anchor={anchor}
+            width={224}
+            placement="top"
+            align="start"
+            onClose={() => menu.set(false)}
+          >
+            <MenuBody
+              items={[
+                { label: "连接应用", icon: "plug" },
+                { label: "定时运行", icon: "calendar" },
+              ]}
+              picked={() => ""}
+              onPick={(label) => pick(label === "连接应用" ? "app" : "schedule")}
+            />
+          </KitPopover>
         </View>
 
         {rec() ? (

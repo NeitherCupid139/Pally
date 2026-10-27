@@ -192,7 +192,7 @@ export default function NewBotDialog({
             variant={0}
             size="lg"
             stretch
-            disabled={!ok()}
+            disabled={() => !ok()}
             onPress={submit}
           />
         </View>

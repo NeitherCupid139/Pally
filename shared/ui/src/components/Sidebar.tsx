@@ -1,22 +1,25 @@
 // Sidebar —— Bot 列表：顶行（Home / New）/ 搜索 / 置顶网格 / 列表行 / 更多菜单 / 用户行。
 //
 // 平台差异（编号见 COMPAT.md）：
-// - 更多菜单用 `onLongPress`（NSH 无右键 API），菜单**锚定在该行内部**（C-10）。
-// - More 按钮在桌面端常显（无 `group-hover`，C-11）。
+// - 更多菜单：桌面端**悬停行才出现 ⋯ 钮**（`onHoverIn` / `onHoverOut` + 信号 +
+//   `<If>`），点它开菜单；触屏走 `onLongPress`（NSH 无右键 API）。菜单本身是
+//   组件画廊的 `KitPopover` + `MenuBody`（锚在行上、根 surface 顶层，点外部 /
+//   ESC 收起），删除的二次确认是画廊 `AlertDialog`（C-10 / C-11）。
 // - 搜索框自 2026-10-26 起是组件画廊的 Kit SearchField（人工指示：UI 全部换
 //   画廊组件），桌面端显示、移动端隐藏。
 // - 顶行是窗口拖拽区，不画自制红黄绿灯（C-23 / C-24）。
 
-import { Scroll, Text, View, signal } from "nsh"
-import { StyledButton } from "../../../../apps/components/src/kit"
+import { Scroll, Text, View, signal, type YNode } from "nsh"
+import { KitPopover, StyledButton } from "../../../../apps/components/src/kit"
 import { ToggleButton } from "../../../../apps/components/src/kit-buttons"
 import { SearchField } from "../../../../apps/components/src/kit-forms"
+import { AlertDialog } from "../../../../apps/components/src/kit-overlays"
+import { MenuBody, type MenuEntry } from "../../../../apps/components/src/kit-navigation"
 import type { Bot, Message } from "../data"
-import { MAX_PINS, USER } from "../data"
+import { initialsOf, MAX_PINS } from "../data"
 import { cn, useIsDesktop } from "../lib"
 import Avatar from "./Avatar"
 import { Icon } from "./Icon"
-import { GlassButton } from "./ui"
 
 /** 列表行的一行摘要（按消息类型逐分支）。 */
 export function preview(m?: Message): string {
@@ -48,103 +51,6 @@ export function preview(m?: Message): string {
     case "deploy":
       return m.live ? `${m.worker} 已在 Cloudflare 上线` : `正在部署 ${m.worker}…`
   }
-}
-
-function BotMenu({
-  bot,
-  canPin,
-  onClose,
-  onPin,
-  onUnread,
-  onDelete,
-}: {
-  bot: Bot
-  canPin: boolean
-  onClose: () => void
-  onPin: () => void
-  onUnread: () => void
-  onDelete: () => void
-}) {
-  const confirm = signal(false)
-  const item = {
-    flexDirection: "row" as const,
-    alignItems: "center" as const,
-    gap: 12,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  }
-  return (
-    <View
-      style={{
-        position: "absolute",
-        right: 8,
-        top: 46,
-        zIndex: 50,
-        width: 236,
-        borderRadius: 18,
-        borderWidth: 1,
-        borderColor: "rgba(0,0,0,0.06)",
-        backgroundColor: "rgba(255,255,255,0.95)",
-        padding: 6,
-        boxShadow: "0 18px 50px -12px rgba(0,0,0,.3)",
-      }}
-    >
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 8,
-          paddingHorizontal: 12,
-          paddingTop: 6,
-          paddingBottom: 8,
-        }}
-      >
-        <Avatar look={bot} members={bot.members} size={20} />
-        <Text numberOfLines={1} style={{ fontSize: 13, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
-          {bot.name}
-        </Text>
-      </View>
-
-      <View
-        onPress={() => {
-          if (!bot.pinned && !canPin) return
-          onPin()
-        }}
-        role="button"
-        style={{ ...item, opacity: !bot.pinned && !canPin ? 0.4 : 1 }}
-      >
-        <Icon name={bot.pinned ? "pinOff" : "pin"} size={18} color="rgba(0,0,0,0.55)" />
-        <Text style={{ fontSize: 15 }}>
-          {bot.pinned ? "取消置顶" : canPin ? "置顶" : `置顶位已满（${MAX_PINS}）`}
-        </Text>
-      </View>
-
-      <View onPress={onUnread} role="button" style={item}>
-        <Icon name="dot" size={18} color="rgba(0,0,0,0.55)" />
-        <Text style={{ fontSize: 15 }}>{bot.unread ? "标为已读" : "标为未读"}</Text>
-      </View>
-
-      <View style={{ marginHorizontal: 12, marginVertical: 4, height: 1, backgroundColor: "rgba(0,0,0,0.06)" }} />
-
-      <View
-        onPress={() => (confirm() ? onDelete() : confirm.set(true))}
-        role="button"
-        style={{ ...item, backgroundColor: confirm() ? "rgba(229,55,43,0.1)" : undefined }}
-      >
-        <Icon name="trash" size={18} color="#E5372B" />
-        <Text style={{ fontSize: 15, color: "#E5372B" }}>
-          {confirm() ? "再点一次确认删除" : "删除 bot"}
-        </Text>
-      </View>
-
-      {/* 点击遮罩关闭（实际用菜单外的一层，不是固定的全屏层） */}
-      <View
-        onPress={onClose}
-        style={{ position: "absolute", left: -400, top: -400, right: -400, bottom: -400, zIndex: -1 }}
-      />
-    </View>
-  )
 }
 
 /** 打字中的三点气泡。 */
@@ -221,6 +127,7 @@ export default function Sidebar(props: {
   onTogglePin: (id: string) => void
   onToggleUnread: (id: string) => void
   onDelete: (id: string) => void
+  userName: string
 }) {
   // NSH：解构 props 会把响应式 getter 变成快照（组件体只跑一次），
   // 动态值一律经 `props.` 读（见 COMPAT C-28）。
@@ -244,6 +151,48 @@ export default function Sidebar(props: {
   const working = () => bots().filter((b) => b.status === "working").length
   const pinCount = () => bots().filter((b) => b.pinned).length
   const menuBot = () => bots().find((b) => b.id === menuId()) ?? undefined
+  /** 桌面端“指针正悬停的那一行” —— `⋯` 钮只在它（或它的菜单开着时）出现。 */
+  const hoverId = signal<string | null>(null)
+  /** 删除二次确认的对象（画廊 AlertDialog）。 */
+  const dangerId = signal<string | null>(null)
+  /** 每行的锚点节点：KitPopover 把浮层锚在行上（ref 只在挂载时回调一次，
+   *  所以用普通对象按 id 存，不参与响应式）。 */
+  const rowNodes: Record<string, YNode | null> = {}
+  const rowRef = (id: string) => (node: YNode) => {
+    rowNodes[id] = node
+  }
+  const menuAnchor = () => (menuId() ? (rowNodes[menuId() as string] ?? null) : null)
+  const dangerBot = () => bots().find((b) => b.id === dangerId()) ?? undefined
+
+  const canPinBot = (b: Bot) => b.pinned || pinCount() < MAX_PINS
+  const menuEntries = (): MenuEntry[] => {
+    const b = menuBot()
+    if (!b) return []
+    return [
+      {
+        label: b.pinned ? "取消置顶" : canPinBot(b) ? "置顶" : `置顶位已满（${MAX_PINS}）`,
+        icon: "pin",
+        disabled: !canPinBot(b),
+      },
+      { label: b.unread ? "标为已读" : "标为未读", icon: "mail" },
+      { label: "", separator: true },
+      { label: "删除 bot", icon: "trash-2", danger: true },
+    ]
+  }
+  /** 菜单项回调：先取回目标行（读 menuId），再收起菜单。 */
+  const pickMenu = (label: string) => {
+    const b = menuBot()
+    menuId.set(null)
+    if (!b) return
+    if (label === "置顶" || label === "取消置顶") props.onTogglePin(b.id)
+    else if (label === "标为已读" || label === "标为未读") props.onToggleUnread(b.id)
+    else if (label === "删除 bot") dangerId.set(b.id)
+  }
+  /** 桌面悬停进出：离开时先确认自己还是当前悬停行，免得 i 行 → j 行时被 i 清掉。 */
+  const hoverOn = (id: string) => () => hoverId.set(id)
+  const hoverOff = (id: string) => () => {
+    if (hoverId() === id) hoverId.set(null)
+  }
 
   const bubbleFor = (b: Bot): string | null => {
     if (props.typing[b.id]) return "typing"
@@ -348,9 +297,16 @@ export default function Sidebar(props: {
               </Text>
             </View>
             <View style={{ marginBottom: 4 }}>
-              <GlassButton label="新建 bot" onClick={props.onNew} size={42}>
-                <Icon name="plus" size={21} strokeWidth={2} color="#141414" />
-              </GlassButton>
+              {/* 顶栏动作钮一律画廊 Kit（与桌面端“新建 bot”同一枚，C-29）：
+                  原来的 GlassButton 是自绘玻璃 chrome，已随 v0.8.0 清场。 */}
+              <StyledButton
+                label="新建 bot"
+                icon="plus"
+                iconOnly
+                variant={2}
+                size="lg"
+                onPress={props.onNew}
+              />
             </View>
           </View>
         </View>
@@ -371,6 +327,9 @@ export default function Sidebar(props: {
             <Each of={pins()} key={(b) => b.id}>
               {(b) => (
                 <View
+                  ref={rowRef(b().id)}
+                  onHoverIn={desktop ? hoverOn(b().id) : undefined}
+                  onHoverOut={desktop ? hoverOff(b().id) : undefined}
                   style={{
                     width: "33.33%",
                     alignItems: "center",
@@ -436,25 +395,20 @@ export default function Sidebar(props: {
                       {b().name}
                     </Text>
                   </View>
-                  {menuId() === b().id && (
-                    <BotMenu
-                      bot={b()}
-                      canPin={pinCount() < MAX_PINS}
-                      onClose={() => menuId.set(null)}
-                      onPin={() => {
-                        props.onTogglePin(b().id)
-                        menuId.set(null)
-                      }}
-                      onUnread={() => {
-                        props.onToggleUnread(b().id)
-                        menuId.set(null)
-                      }}
-                      onDelete={() => {
-                        props.onDelete(b().id)
-                        menuId.set(null)
-                      }}
-                    />
-                  )}
+                  {/* 桌面悬停才出现的 ⋯（画廊 StyledButton iconOnly）；触屏长按同样
+                      开菜单。许容热区：整个格子都是 hover 区，离开格子才收起。 */}
+                  <If when={desktop && (hoverId() === b().id || menuId() === b().id)}>
+                    <View style={{ position: "absolute", right: 0, top: 4 }}>
+                      <StyledButton
+                        label={`${b().name} 的更多操作`}
+                        icon="ellipsis"
+                        iconOnly
+                        variant={2}
+                        size="sm"
+                        onPress={() => menuId.set(b().id)}
+                      />
+                    </View>
+                  </If>
                 </View>
               )}
             </Each>
@@ -471,7 +425,12 @@ export default function Sidebar(props: {
             const active = b().id === props.activeId
             const isTyping = !!props.typing[b().id]
             return (
-              <View style={{ position: "relative" }}>
+              <View
+                ref={rowRef(b().id)}
+                onHoverIn={desktop ? hoverOn(b().id) : undefined}
+                onHoverOut={desktop ? hoverOff(b().id) : undefined}
+                style={{ position: "relative" }}
+              >
                 <View
                   onPress={() => props.onSelect(b().id)}
                   onLongPress={() => menuId.set(b().id)}
@@ -569,48 +528,18 @@ export default function Sidebar(props: {
                   </View>
                 </View>
 
-                {desktop && (
-                  <View
-                    onPress={() => menuId.set(b().id)}
-                    role="button"
-                    accessibilityLabel={`${b().name} 的更多操作`}
-                    style={{
-                      position: "absolute",
-                      right: 10,
-                      top: 10,
-                      width: 28,
-                      height: 28,
-                      alignItems: "center",
-                      justifyContent: "center",
-                      borderRadius: 999,
-                      backgroundColor: "#fff",
-                      boxShadow:
-                        "0 1px 3px rgba(0,0,0,.12), 0 0 0 0.5px rgba(0,0,0,.08)",
-                    }}
-                  >
-                    <Icon name="more" size={16} color="rgba(0,0,0,0.55)" />
+                <If when={desktop && (hoverId() === b().id || menuId() === b().id)}>
+                  <View style={{ position: "absolute", right: 10, top: 12 }}>
+                    <StyledButton
+                      label={`${b().name} 的更多操作`}
+                      icon="ellipsis"
+                      iconOnly
+                      variant={2}
+                      size="sm"
+                      onPress={() => menuId.set(b().id)}
+                    />
                   </View>
-                )}
-
-                {menuId() === b().id && (
-                  <BotMenu
-                    bot={b()}
-                    canPin={pinCount() < MAX_PINS}
-                    onClose={() => menuId.set(null)}
-                    onPin={() => {
-                      props.onTogglePin(b().id)
-                      menuId.set(null)
-                    }}
-                    onUnread={() => {
-                      props.onToggleUnread(b().id)
-                      menuId.set(null)
-                    }}
-                    onDelete={() => {
-                      props.onDelete(b().id)
-                      menuId.set(null)
-                    }}
-                  />
-                )}
+                </If>
               </View>
             )
           }}
@@ -634,7 +563,7 @@ export default function Sidebar(props: {
               textAlign: "center",
             }}
           >
-            {desktop ? "长按" : "长按"} bot 即可置顶
+            {desktop ? "悬停一行点 ⋯ 可置顶 / 标未读 / 删除" : "长按 bot 即可置顶"}
           </Text>
         )}
       </Scroll>
@@ -666,13 +595,45 @@ export default function Sidebar(props: {
             }}
           >
             <Text style={{ fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.55)" }}>
-              {USER.initials}
+              {initialsOf(props.userName)}
             </Text>
           </View>
-          <Text style={{ flex: 1, fontSize: 15, fontWeight: "500" }}>{USER.name}</Text>
+          <Text style={{ flex: 1, fontSize: 15, fontWeight: "500" }}>{props.userName}</Text>
           <Icon name="settings" size={17} color="rgba(0,0,0,0.4)" />
         </View>
       )}
+
+      {/* 更多菜单：画廊 KitPopover（根 surface 顶层、锚在行上）+ MenuBody，
+          点外部 / ESC 收起（原本的“在行内绝对定位 + 自带遮罩层”已删）。 */}
+      <KitPopover
+        open={() => !!menuId()}
+        anchor={menuAnchor}
+        width={236}
+        placement="bottom"
+        align="end"
+        onClose={() => menuId.set(null)}
+      >
+        <MenuBody items={menuEntries()} picked={() => ""} onPick={pickMenu} width={236} />
+      </KitPopover>
+
+      {/* 删除的二次确认：画廊 AlertDialog（红档）。开的时候才挂载，名字当场算。 */}
+      <If when={dangerBot()}>
+        {(db) => (
+          <AlertDialog
+            open={() => dangerId() === db().id}
+            onOpenChange={(open) => {
+              if (!open) dangerId.set(null)
+            }}
+            heading={`删除「${db().name}」？`}
+            body="它的对话记录与任务会一起消失，无法恢复。"
+            cancel="取消"
+            confirm="删除"
+            confirmVariant={5}
+            status="danger"
+            onConfirm={() => props.onDelete(db().id)}
+          />
+        )}
+      </If>
     </View>
   )
 }
