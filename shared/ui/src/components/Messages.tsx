@@ -692,35 +692,66 @@ function ReportCard(props: { m: () => Extract<Message, { kind: "report" }> }) {
   )
 }
 
-/** 「正在输入」三点。 */
-export function Typing() {
+function BotCardRow(props: { bot: Bot; children: JSX.Element }) {
   return (
     <View
       style={{
-        alignSelf: "flex-start",
+        width: "100%",
         flexDirection: "row",
-        alignItems: "center",
-        gap: 4,
-        borderRadius: 22,
-        backgroundColor: "#F4F4F1",
-        paddingHorizontal: 16,
-        paddingVertical: 15,
+        justifyContent: "flex-start",
+        alignItems: "flex-start",
+        gap: 10,
       }}
     >
-      {[0, 1, 2].map((i) => (
-        <View
-          style={{
-            width: 7,
-            height: 7,
-            borderRadius: 999,
-            backgroundColor: "rgba(0,0,0,0.35)",
-            animationName: "bounce",
-            animationDuration: "1.1s",
-            animationIterationCount: "infinite",
-            animationDelay: `${i * 150}ms`,
-          }}
-        />
-      ))}
+      <Avatar look={props.bot} members={props.bot.members} size={32} />
+      <View style={{ flex: 1, maxWidth: 620, minWidth: 0 }}>
+        {props.children}
+      </View>
+    </View>
+  )
+}
+
+/** 「正在输入」三点。 */
+export function Typing(props?: { bot?: Bot }) {
+  return (
+    <View
+      style={{
+        width: "100%",
+        flexDirection: "row",
+        justifyContent: "flex-start",
+        alignItems: "flex-end",
+        gap: 10,
+      }}
+    >
+      {props?.bot && <Avatar look={props.bot} members={props.bot.members} size={32} />}
+      <View
+        style={{
+          alignSelf: "flex-start",
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 4,
+          borderRadius: 20,
+          borderTopLeftRadius: 6,
+          backgroundColor: "#F4F4F1",
+          paddingHorizontal: 16,
+          paddingVertical: 14,
+        }}
+      >
+        {[0, 1, 2].map((i) => (
+          <View
+            style={{
+              width: 7,
+              height: 7,
+              borderRadius: 999,
+              backgroundColor: "rgba(0,0,0,0.35)",
+              animationName: "bounce",
+              animationDuration: "1.1s",
+              animationIterationCount: "infinite",
+              animationDelay: `${i * 150}ms`,
+            }}
+          />
+        ))}
+      </View>
     </View>
   )
 }
@@ -744,34 +775,52 @@ export default function MessageView(props: {
         <SystemView m={() => props.m() as Extract<Message, { kind: "system" }>} />
       </If>
       <If when={props.m().kind === "bot"}>
-        <BotView m={() => props.m() as Extract<Message, { kind: "bot" }>} bots={props.bots} />
+        <BotView m={() => props.m() as Extract<Message, { kind: "bot" }>} bot={props.bot} bots={props.bots} />
       </If>
       <If when={props.m().kind === "computer"}>
-        <ComputerCard m={() => props.m() as Extract<Message, { kind: "computer" }>} bot={props.bot} a={props.a} />
+        <BotCardRow bot={props.bot}>
+          <ComputerCard m={() => props.m() as Extract<Message, { kind: "computer" }>} bot={props.bot} a={props.a} />
+        </BotCardRow>
       </If>
       <If when={props.m().kind === "progress"}>
-        <ProgressCard m={() => props.m() as Extract<Message, { kind: "progress" }>} />
+        <BotCardRow bot={props.bot}>
+          <ProgressCard m={() => props.m() as Extract<Message, { kind: "progress" }>} />
+        </BotCardRow>
       </If>
       <If when={props.m().kind === "approval"}>
-        <ApprovalCard m={() => props.m() as Extract<Message, { kind: "approval" }>} a={props.a} />
+        <BotCardRow bot={props.bot}>
+          <ApprovalCard m={() => props.m() as Extract<Message, { kind: "approval" }>} a={props.a} />
+        </BotCardRow>
       </If>
       <If when={props.m().kind === "permission"}>
-        <PermissionCard m={() => props.m() as Extract<Message, { kind: "permission" }>} bot={props.bot} a={props.a} />
+        <BotCardRow bot={props.bot}>
+          <PermissionCard m={() => props.m() as Extract<Message, { kind: "permission" }>} bot={props.bot} a={props.a} />
+        </BotCardRow>
       </If>
       <If when={props.m().kind === "report"}>
-        <ReportCard m={() => props.m() as Extract<Message, { kind: "report" }>} />
+        <BotCardRow bot={props.bot}>
+          <ReportCard m={() => props.m() as Extract<Message, { kind: "report" }>} />
+        </BotCardRow>
       </If>
       <If when={props.m().kind === "hotels"}>
-        <HotelsCard m={() => props.m() as Extract<Message, { kind: "hotels" }>} a={props.a} />
+        <BotCardRow bot={props.bot}>
+          <HotelsCard m={() => props.m() as Extract<Message, { kind: "hotels" }>} a={props.a} />
+        </BotCardRow>
       </If>
       <If when={props.m().kind === "ride"}>
-        <RideCard m={() => props.m() as Extract<Message, { kind: "ride" }>} a={props.a} />
+        <BotCardRow bot={props.bot}>
+          <RideCard m={() => props.m() as Extract<Message, { kind: "ride" }>} a={props.a} />
+        </BotCardRow>
       </If>
       <If when={props.m().kind === "pr"}>
-        <PrCard m={() => props.m() as Extract<Message, { kind: "pr" }>} a={props.a} />
+        <BotCardRow bot={props.bot}>
+          <PrCard m={() => props.m() as Extract<Message, { kind: "pr" }>} a={props.a} />
+        </BotCardRow>
       </If>
       <If when={props.m().kind === "deploy"}>
-        <DeployCard m={() => props.m() as Extract<Message, { kind: "deploy" }>} />
+        <BotCardRow bot={props.bot}>
+          <DeployCard m={() => props.m() as Extract<Message, { kind: "deploy" }>} />
+        </BotCardRow>
       </If>
     </>
   )
@@ -779,131 +828,189 @@ export default function MessageView(props: {
 
 function UserView(props: { m: () => Extract<Message, { kind: "user" }> }) {
   return (
-    <View style={{ alignItems: "flex-end", gap: 6 }}>
-      {props.m().attachment && (
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 8,
-            borderRadius: 16,
-            backgroundColor: "#F4F4F1",
-            paddingHorizontal: 12,
-            paddingVertical: 8,
-          }}
-        >
-          <Icons name="file" size={16} color="rgba(0,0,0,0.5)" />
-          <Text style={{ fontSize: 14 }}>{props.m().attachment}</Text>
-        </View>
-      )}
-      {props.m().text && (
-        <View
-          style={{
-            maxWidth: 520,
-            borderRadius: 22,
-            backgroundColor: "#141414",
-            paddingHorizontal: 16,
-            paddingVertical: 10,
-          }}
-        >
-          <Text style={{ fontSize: 15, lineHeight: 22.5, color: "#fff" }}>
-            {props.m().text}
-          </Text>
-        </View>
-      )}
+    <View
+      style={{
+        width: "100%",
+        flexDirection: "row",
+        justifyContent: "flex-end",
+        alignItems: "flex-start",
+        gap: 10,
+      }}
+    >
+      <View style={{ maxWidth: "78%", alignItems: "flex-end", gap: 6 }}>
+        {props.m().attachment && (
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+              borderRadius: 16,
+              backgroundColor: "#F4F4F1",
+              paddingHorizontal: 12,
+              paddingVertical: 8,
+            }}
+          >
+            <Icons name="file" size={16} color="rgba(0,0,0,0.5)" />
+            <Text style={{ fontSize: 14 }}>{props.m().attachment}</Text>
+          </View>
+        )}
+        {props.m().text && (
+          <View
+            style={{
+              borderRadius: 20,
+              borderTopRightRadius: 6,
+              backgroundColor: "#141414",
+              paddingHorizontal: 16,
+              paddingVertical: 10,
+            }}
+          >
+            <Text style={{ fontSize: 15, lineHeight: 22.5, color: "#fff" }}>
+              {props.m().text}
+            </Text>
+          </View>
+        )}
+      </View>
+      <View
+        style={{
+          width: 32,
+          height: 32,
+          borderRadius: 999,
+          backgroundColor: "#E5E5EA",
+          alignItems: "center",
+          justifyContent: "center",
+          flexShrink: 0,
+        }}
+      >
+        <Text style={{ fontSize: 12.5, fontWeight: "600", color: "#141414" }}>
+          你
+        </Text>
+      </View>
     </View>
   )
 }
 
 function SystemView(props: { m: () => Extract<Message, { kind: "system" }> }) {
   return (
-    <View style={{ paddingVertical: 12, alignItems: "center" }}>
-      <Text style={{ fontSize: 13.5, color: "rgba(0,0,0,0.45)" }}>{props.m().text}</Text>
+    <View
+      style={{
+        width: "100%",
+        paddingVertical: 8,
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <View
+        style={{
+          borderRadius: 999,
+          backgroundColor: "rgba(0,0,0,0.04)",
+          paddingHorizontal: 12,
+          paddingVertical: 4,
+        }}
+      >
+        <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
+          {props.m().text}
+        </Text>
+      </View>
     </View>
   )
 }
 
-function BotView(props: { m: () => Extract<Message, { kind: "bot" }>; bots: Bot[] }) {
+function BotView(props: {
+  m: () => Extract<Message, { kind: "bot" }>
+  bot: Bot
+  bots: Bot[]
+}) {
   const from = props.m().from ? props.bots.find((b) => b.id === props.m().from) : undefined
+  const look = from ?? props.bot
   return (
-    <View style={{ alignItems: "flex-start", gap: 6 }}>
-      {from && (
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 6,
-            paddingLeft: 4,
-          }}
-        >
-          <Avatar look={from} size={16} />
-          <Text style={{ fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.5)" }}>
-            {from.name}
-          </Text>
-        </View>
-      )}
-      <View
-        style={{
-          maxWidth: 560,
-          borderRadius: 22,
-          backgroundColor: "#F4F4F1",
-          paddingHorizontal: 16,
-          paddingVertical: 10,
-        }}
-      >
-        <Text style={{ fontSize: 15, lineHeight: 22.5, color: "rgba(0,0,0,0.9)" }}>
-          {props.m().text}
-        </Text>
-        {props.m().chips && (
+    <View
+      style={{
+        width: "100%",
+        flexDirection: "row",
+        justifyContent: "flex-start",
+        alignItems: "flex-start",
+        gap: 10,
+      }}
+    >
+      <Avatar look={look} members={props.bot.members} size={32} />
+      <View style={{ maxWidth: "78%", alignItems: "flex-start", gap: 4 }}>
+        {from && (
           <View
             style={{
-              marginTop: 10,
-              marginBottom: 2,
               flexDirection: "row",
-              flexWrap: "wrap",
+              alignItems: "center",
               gap: 6,
+              paddingLeft: 4,
             }}
           >
-            {props.m().chips!.map((c) => (
-              <View
-                style={{
-                  height: 28,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 6,
-                  borderRadius: 999,
-                  backgroundColor: "#fff",
-                  paddingLeft: 6,
-                  paddingRight: 10,
-                  boxShadow: "0 0 0 1px rgba(0,0,0,.06)",
-                }}
-              >
-                <AppTile app={c.app} size={17} />
-                <Text
-                  style={{
-                    fontSize: 13,
-                    fontWeight: "500",
-                    color: c.ok ? "#141414" : "rgba(0,0,0,0.45)",
-                  }}
-                >
-                  {APPS[c.app].name}
-                </Text>
-                {c.ok ? (
-                  <Icons name="check" size={13} strokeWidth={2.6} color="#22A355" />
-                ) : (
-                  <View
-                    style={{
-                      width: 6,
-                      height: 6,
-                      borderRadius: 999,
-                      backgroundColor: "#D9640F",
-                    }}
-                  />
-                )}
-              </View>
-            ))}
+            <Text style={{ fontSize: 12, fontWeight: "500", color: "rgba(0,0,0,0.5)" }}>
+              {from.name}
+            </Text>
           </View>
         )}
+        <View
+          style={{
+            borderRadius: 20,
+            borderTopLeftRadius: 6,
+            backgroundColor: "#F4F4F1",
+            paddingHorizontal: 16,
+            paddingVertical: 10,
+          }}
+        >
+          <Text style={{ fontSize: 15, lineHeight: 22.5, color: "rgba(0,0,0,0.9)" }}>
+            {props.m().text}
+          </Text>
+          {props.m().chips && (
+            <View
+              style={{
+                marginTop: 10,
+                marginBottom: 2,
+                flexDirection: "row",
+                flexWrap: "wrap",
+                gap: 6,
+              }}
+            >
+              {props.m().chips!.map((c) => (
+                <View
+                  style={{
+                    height: 28,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 6,
+                    borderRadius: 999,
+                    backgroundColor: "#fff",
+                    paddingLeft: 6,
+                    paddingRight: 10,
+                    boxShadow: "0 0 0 1px rgba(0,0,0,.06)",
+                  }}
+                >
+                  <AppTile app={c.app} size={17} />
+                  <Text
+                    style={{
+                      fontSize: 13,
+                      fontWeight: "500",
+                      color: c.ok ? "#141414" : "rgba(0,0,0,0.45)",
+                    }}
+                  >
+                    {APPS[c.app].name}
+                  </Text>
+                  {c.ok ? (
+                    <Icons name="check" size={13} strokeWidth={2.6} color="#22A355" />
+                  ) : (
+                    <View
+                      style={{
+                        width: 6,
+                        height: 6,
+                        borderRadius: 999,
+                        backgroundColor: "#D9640F",
+                      }}
+                    />
+                  )}
+                </View>
+              ))}
+            </View>
+          )}
+        </View>
       </View>
     </View>
   )

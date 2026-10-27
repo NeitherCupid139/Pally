@@ -423,6 +423,11 @@ function ColorPickerDemo() {
 }
 
 export {
+	ColorArea,
+	ColorSlider,
+	ColorSwatch,
+	hsvToHex,
+	hexToHsv,
 	ColorAreaDemo,
 	ColorFieldDemo,
 	ColorPickerDemo,

@@ -80,8 +80,8 @@ export default function CommandPalette(props: CommandPaletteProps) {
       {
         id: "action:new-bot",
         kind: "action",
-        title: "新建 Bot",
-        desc: "创建新的助手角色并开启新对话",
+        title: "招募助理",
+        desc: "招募新的智能助理并开始协作",
         icon: "plus",
         category: "常用操作",
         action: () => {
@@ -134,7 +134,7 @@ export default function CommandPalette(props: CommandPaletteProps) {
       title: b.name,
       desc: preview(b.messages.at(-1)) || "暂无最新消息",
       bot: b,
-      category: b.pinned ? "置顶 Bot" : "会话列表",
+      category: b.pinned ? "置顶助理" : "助理列表",
       action: () => {
         props.onClose()
         props.onSelectBot(b.id)

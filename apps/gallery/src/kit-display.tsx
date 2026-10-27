@@ -239,6 +239,8 @@ function Badge(props: {
 	variant?: BadgeVariant;
 	size?: BadgeSize;
 	placement?: BadgePlacement;
+	standalone?: boolean;
+	style?: ViewStyle;
 }) {
 	const dims = BADGE_SIZES[props.size ?? "md"];
 	const [bg, fg] = BADGE_PALETTE[props.color ?? "default"][props.variant ?? "primary"];
@@ -246,7 +248,7 @@ function Badge(props: {
 	const placement = props.placement ?? "top-right";
 	const quarter = dims.min / 4;
 	const style: ViewStyle = {
-		position: "absolute",
+		position: props.standalone ? "relative" : "absolute",
 		zIndex: 1,
 		flexDirection: "row",
 		alignItems: "center",
@@ -256,11 +258,14 @@ function Badge(props: {
 		borderWidth: 1,
 		borderColor: T.background,
 		backgroundColor: bg,
+		...props.style,
 	};
-	if (placement.startsWith("top")) style.top = -quarter;
-	else style.bottom = -quarter;
-	if (placement.endsWith("right")) style.right = -quarter;
-	else style.left = -quarter;
+	if (!props.standalone && !props.style?.position) {
+		if (placement.startsWith("top")) style.top = -quarter;
+		else style.bottom = -quarter;
+		if (placement.endsWith("right")) style.right = -quarter;
+		else style.left = -quarter;
+	}
 	if (dot) {
 		style.width = dims.min;
 		style.height = dims.min;

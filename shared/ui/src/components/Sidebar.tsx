@@ -171,7 +171,7 @@ export default function Sidebar(props: {
       },
       { label: b.unread ? "标为已读" : "标为未读", icon: "mail" },
       { label: "", separator: true },
-      { label: "删除 bot", icon: "trash", danger: true },
+      { label: "解除招募", icon: "trash", danger: true },
     ]
   }
   /** 菜单项回调：先取回目标行（读 menuId），再收起菜单。 */
@@ -181,7 +181,7 @@ export default function Sidebar(props: {
     if (!b) return
     if (label === "置顶" || label === "取消置顶") props.onTogglePin(b.id)
     else if (label === "标为已读" || label === "标为未读") props.onToggleUnread(b.id)
-    else if (label === "删除 bot") dangerId.set(b.id)
+    else if (label === "解除招募") dangerId.set(b.id)
   }
   /** 桌面悬停进出：离开时先确认自己还是当前悬停行，免得 i 行 → j 行时被 i 清掉。 */
   const hoverOn = (id: string) => () => hoverId.set(id)
@@ -214,18 +214,37 @@ export default function Sidebar(props: {
           原主页按钮按 2026-10-27 人工指示移除，替换为搜索（⌘K）按钮。 */}
       {desktop && (
         <View
-          desktop={{ windowDrag: true }}
           style={{
             height: 52,
             flexShrink: 0,
             flexDirection: "row",
             alignItems: "center",
-            justifyContent: "flex-end",
             paddingLeft: 20,
             paddingRight: 12,
           }}
         >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          {/* 窗口拖拽区：占满左侧空白区域，不覆盖右侧按钮 */}
+          <View
+            desktop={{ windowDrag: true }}
+            style={{
+              flex: 1,
+              height: "100%",
+            }}
+          />
+          <View
+            desktop={{ windowDrag: false }}
+            style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
+          >
+            {props.onHome && (
+              <StyledButton
+                label="主页"
+                icon="house"
+                iconOnly
+                variant={props.home?.() ? 0 : 2}
+                size="md"
+                onPress={props.onHome}
+              />
+            )}
             <StyledButton
               label="搜索 (⌘K)"
               icon="search"
@@ -235,10 +254,10 @@ export default function Sidebar(props: {
               onPress={props.onSearch}
             />
             <StyledButton
-              label="新建 bot"
+              label="招募助理"
               icon="plus"
               iconOnly
-              variant={1}
+              variant={0}
               size="md"
               onPress={props.onNew}
             />
@@ -259,7 +278,7 @@ export default function Sidebar(props: {
           >
             <View>
               <Text style={{ fontSize: 34, fontWeight: "600", lineHeight: 38, letterSpacing: -0.68 }}>
-                Bot
+                助理
               </Text>
               <Text style={{ marginTop: 2, fontSize: 14.5, color: "rgba(0,0,0,0.45)" }}>
                 {needs() ? `${needs()} 个在等你` : "一切妥当"}
@@ -267,7 +286,7 @@ export default function Sidebar(props: {
               </Text>
             </View>
             <View style={{ marginBottom: 4, flexDirection: "row", alignItems: "center", gap: 8 }}>
-              {/* 顶栏动作钮一律画廊 Kit（与桌面端“搜索 / 新建 bot”同一套）：
+              {/* 顶栏动作钮一律画廊 Kit（与桌面端“搜索 / 招募助理”同一套）：
                   内嵌搜索框移除后，移动端在顶栏提供快速搜索按钮 */}
               <StyledButton
                 label="搜索"
@@ -278,10 +297,10 @@ export default function Sidebar(props: {
                 onPress={props.onSearch}
               />
               <StyledButton
-                label="新建 bot"
+                label="招募助理"
                 icon="plus"
                 iconOnly
-                variant={2}
+                variant={0}
                 size="lg"
                 onPress={props.onNew}
               />
@@ -528,7 +547,7 @@ export default function Sidebar(props: {
               textAlign: "center",
             }}
           >
-            长按 bot 即可置顶
+            长按助理即可置顶
           </Text>
         )}
       </Scroll>
@@ -640,10 +659,10 @@ export default function Sidebar(props: {
             onOpenChange={(open) => {
               if (!open) dangerId.set(null)
             }}
-            heading={`删除「${db().name}」？`}
-            body="它的对话记录与任务会一起消失，无法恢复。"
+            heading={`解除招募「${db().name}」？`}
+            body="它的对话记录与派发任务会一起删除，无法恢复。"
             cancel="取消"
-            confirm="删除"
+            confirm="解除招募"
             confirmVariant={5}
             status="danger"
             onConfirm={() => props.onDelete(db().id)}

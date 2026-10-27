@@ -3309,6 +3309,7 @@ function Switch(props: {
 	iconOff?: string;
 	/** 选中轨道底色覆盖（With Icons 的彩色档）。 */
 	selectedBg?: string;
+	style?: ViewStyle;
 }) {
 	const dims = SWITCH_SIZE[props.size ?? "md"];
 	const hasIcons = props.iconOn !== undefined && props.iconOff !== undefined;
@@ -3414,8 +3415,9 @@ function Switch(props: {
 				flexDirection: "row",
 				alignItems: "center",
 				gap: space.x3,
-				alignSelf: "flex-start",
+				alignSelf: props.style?.alignSelf ?? (props.label ? "flex-start" : undefined),
 				opacity: props.disabled ? 0.5 : 1,
+				...props.style,
 			}}
 		>
 			<If when={!!props.label && props.labelBefore === true}>
@@ -3806,6 +3808,7 @@ export {
 	SearchField,
 	SearchFieldDemo,
 	Select,
+	selectFlat,
 	SelectDemo,
 	Switch,
 	SwitchDemo,

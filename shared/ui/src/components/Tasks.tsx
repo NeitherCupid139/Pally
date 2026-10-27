@@ -390,7 +390,7 @@ export function TabBar(props: {
   const badge = (id: Tab) => (id === "bots" ? props.unread() : id === "tasks" ? props.needs() : 0)
   const items: [Tab, string, IconsName][] = [
     ["home", "主页", "house"],
-    ["bots", "Bot", "message-circle"],
+    ["bots", "助理", "message-circle"],
     ["tasks", "任务", "list-checks"],
     ["settings", "设置", "settings"],
   ]

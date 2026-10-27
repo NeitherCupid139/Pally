@@ -6,7 +6,7 @@
 // - 桌面设置的遮罩 / 居中 / ESC 由画廊 Modal 承载；入场动画用内置近似（C-1）。
 // - 控件自 2026-10-26 起全部用组件画廊的 Kit 套件（人工指示：UI 全部换画廊
 //   组件，不再用自绘版）——开关是 Kit Switch（覆盖 C-32 的 NSSwitch 定案）、
-//   分段是 Kit ToggleButton、进度条是 Kit Track、按钮是 Kit StyledButton、
+//   分段是 Kit Tabs（画廊导航族 Tabs，带滑动白胶囊与文本过渡动画）、进度条是 Kit Track、按钮是 Kit StyledButton、
 //   桌面卡的右上角关闭钮是 Kit CloseButton（与新建 bot 卡同一枚，不再自绘 ✕）。
 // - 安全区用固定 padding，真实安全区归宿主壳。
 // - 2026-10-27 补齐：账户名字可改；外观（深浅色）走 `setColorScheme`；免打扰起止与
@@ -14,17 +14,18 @@
 //   新增「关于」。偏好与已连应用经 `src/store.ts` 跨启动保留（App.tsx）。
 
 import { Scroll, Text, View, signal, type JSX, type ViewStyle } from "nsh"
-import { Input as KitInput } from "../../../../apps/gallery/src/kit-forms"
+import { Tabs } from "../../../../apps/gallery/src/kit-navigation"
+import { Input as KitInput, Select, selectFlat, Switch } from "../../../../apps/gallery/src/kit-forms"
 import { StyledButton } from "../../../../apps/gallery/src/kit"
 import { Avatar as KitAvatar, Badge, Card as KitCard } from "../../../../apps/gallery/src/kit-display"
 import { Track } from "../../../../apps/gallery/src/kit-feedback"
-import { Switch } from "../../../../apps/gallery/src/kit-forms"
-import { CloseButton, ToggleButton } from "../../../../apps/gallery/src/kit-buttons"
+import { CloseButton } from "../../../../apps/gallery/src/kit-buttons"
 import { AlertDialog } from "../../../../apps/gallery/src/kit-overlays"
 import type { AppId, Bot, Prefs } from "../data"
 import { APP_VERSION, APPS, CONNECTOR_APPS, initialsOf, MAX_PINS, USER } from "../data"
 import { cn } from "../lib"
-import Avatar, { AppTile } from "./Avatar"
+import Avatar, { AppTile, MailProviderTiles } from "./Avatar"
+import { MailProviderDialog, providerLabel } from "./MailProviderDialog"
 import { Icons, type IconsName } from "../../../components/src/Icons"
 
 export type SectionId =
@@ -64,7 +65,7 @@ const SECTIONS: {
   { id: "notifications", label: "通知", tint: "#FF3B30", icon: "bell" },
   { id: "approvals", label: "审批与安全", tint: "#22A355", icon: "shield" },
   { id: "apps", label: "连接器", tint: "#1F6FF2", icon: "plug" },
-  { id: "bots", label: "Bot", tint: "#F7953B", icon: "sparkle" },
+  { id: "bots", label: "助理", tint: "#F7953B", icon: "sparkle" },
   { id: "about", label: "关于", tint: "#7C7C86", icon: "circle-question-mark" },
 ]
 const label = (id: SectionId) =>
@@ -138,7 +139,7 @@ function Row(props: {
     >
       <View style={{ minHeight: 54, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 10 }}>
         {props.icon}
-        <View style={{ minWidth: 0, flex: 1 }}>
+        <View style={{ minWidth: 0, flex: 1, justifyContent: "center" }}>
           <Text numberOfLines={1} style={{ fontSize: 15.5 }}>
             {props.title}
           </Text>
@@ -148,7 +149,19 @@ function Row(props: {
             </Text>
           )}
         </View>
-        {props.right}
+        {props.right && (
+          <View
+            style={{
+              flexShrink: 0,
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "flex-end",
+              alignSelf: "center",
+            }}
+          >
+            {props.right}
+          </View>
+        )}
       </View>
       {props.below && <View style={{ paddingHorizontal: 16, paddingBottom: 14 }}>{props.below}</View>}
     </View>
@@ -159,21 +172,23 @@ function Segmented<T extends string>(props: {
   value: T
   options: [T, string][]
   onChange: (v: T) => void
+  style?: ViewStyle
 }) {
+  const activeIdx = () => {
+    const idx = props.options.findIndex(([v]) => v === props.value)
+    return idx >= 0 ? idx : 0
+  }
   return (
-    <View style={{ flexDirection: "row", alignSelf: "flex-start" }}>
-      {props.options.map(([v, l], i) => (
-        <ToggleButton
-          label={l}
-          size="sm"
-          inGroup
-          first={i === 0}
-          last={i === props.options.length - 1}
-          selected={() => v === props.value}
-          onToggle={() => props.onChange(v)}
-        />
-      ))}
-    </View>
+    <Tabs
+      size="sm"
+      tabs={props.options.map(([_, l]) => l)}
+      active={activeIdx}
+      onChange={(index) => {
+        const item = props.options[index]
+        if (item) props.onChange(item[0])
+      }}
+      style={props.style}
+    />
   )
 }
 
@@ -210,19 +225,35 @@ function AppRow(props: {
   app: AppId
   on: boolean
   onToggle: () => void
+  onConfigureMail?: () => void
+  mailProvider?: string
   divider?: boolean
 }) {
+  const isMail = props.app === "mail"
+  const icon = isMail ? (
+    <MailProviderTiles size={26} gap={4} />
+  ) : (
+    <AppTile app={props.app} size={30} />
+  )
+  const sub = isMail
+    ? props.on
+      ? `已连接 ${props.mailProvider ?? "Apple 邮件"} · 点击可更换服务`
+      : "支持 Apple 邮件、Gmail、Outlook 等"
+    : undefined
+
   return (
     <Row
       divider={props.divider}
-      icon={<AppTile app={props.app} size={30} />}
+      icon={icon}
       title={APPS[props.app].name}
+      sub={sub}
+      onClick={isMail && !props.on ? props.onConfigureMail : undefined}
       right={
         <StyledButton
           label={props.on ? "断开" : "连接"}
           variant={props.on ? 2 : 0}
           size="sm"
-          onPress={props.onToggle}
+          onPress={isMail && !props.on ? props.onConfigureMail : props.onToggle}
         />
       }
     />
@@ -336,11 +367,11 @@ function AccountSection(props: SettingsProps) {
             divider={false}
             title="Pro"
             sub="$40 / 月 · 按年计费"
-            right={<Badge>当前</Badge>}
+            right={<Badge standalone>当前</Badge>}
           />
           <Row
-            title="Bot"
-            sub="已创建"
+            title="助理"
+            sub="已招募"
             right={
               <Text style={{ fontSize: 14, color: "rgba(0,0,0,0.5)", fontVariant: ["tabular-nums"] }}>
                 {props.bots().length} 个
@@ -371,7 +402,7 @@ function GeneralSection(props: SettingsProps) {
             divider={false}
             title="深浅色"
             sub="跟随系统时由平台的浅色 / 深色设置决定"
-            below={
+            right={
               <Segmented
                 value={props.prefs().appearance}
                 onChange={(v) => props.setPref("appearance", v)}
@@ -404,7 +435,7 @@ function GeneralSection(props: SettingsProps) {
           />
           <Row
             title="提示音"
-            sub="bot 回复时轻响一声"
+            sub="助理回复时轻响一声"
             right={
               <Switch
                 checked={() => props.prefs().sounds}
@@ -416,18 +447,50 @@ function GeneralSection(props: SettingsProps) {
         <Group
           title="语言与地区"
         >
-          <Row divider={false} title="界面语言" right={
-            <Text style={{ fontSize: 15, color: "rgba(0,0,0,0.5)" }}>简体中文</Text>
-          } />
-          <Row title="时区" right={
-            <Text style={{ fontSize: 15, color: "rgba(0,0,0,0.5)" }}>系统时区</Text>
-          } />
+          <Row
+            divider={false}
+            title="界面语言"
+            right={
+              <Select
+                secondary
+                width={130}
+                panelWidth={160}
+                sections={selectFlat([
+                  { id: "zh-CN", label: "简体中文" },
+                  { id: "zh-TW", label: "繁體中文" },
+                  { id: "en-US", label: "English" },
+                  { id: "ja-JP", label: "日本語" },
+                ])}
+                selected={() => new Set([props.prefs().language ?? "zh-CN"])}
+                onToggle={(id) => props.setPref("language", id)}
+              />
+            }
+          />
+          <Row
+            title="时区"
+            right={
+              <Select
+                secondary
+                width={170}
+                panelWidth={210}
+                sections={selectFlat([
+                  { id: "system", label: "系统时区 (UTC+8)" },
+                  { id: "UTC", label: "UTC (UTC+0)" },
+                  { id: "America/New_York", label: "纽约 (UTC-5)" },
+                  { id: "Europe/London", label: "伦敦 (UTC+0)" },
+                  { id: "Asia/Tokyo", label: "东京 (UTC+9)" },
+                ])}
+                selected={() => new Set([props.prefs().timeZone ?? "system"])}
+                onToggle={(id) => props.setPref("timeZone", id)}
+              />
+            }
+          />
         </Group>
         <Group title="帮助">
           <Row
             divider={false}
             title="重看引导"
-            sub="重看开场介绍，再走一遍新建 bot 流程"
+            sub="重看开场介绍，再走一遍招募助理流程"
             onClick={props.onReplayOnboarding}
             right={<Icons name="chevron-right" size={17} color="rgba(0,0,0,0.3)" />}
           />
@@ -445,7 +508,7 @@ function NotificationsSection(props: SettingsProps) {
         >
           <Row
             divider={false}
-            title="有 bot 需要我"
+            title="有助理需要我"
             sub="登录、审批和提问"
             right={
               <Switch
@@ -468,7 +531,7 @@ function NotificationsSection(props: SettingsProps) {
         <Group title="每日汇总">
           <Row
             divider={false}
-            title="把 bot 当天做的事合并成一条消息"
+            title="把助理当天做的事合并成一条消息"
             below={
               <Segmented
                 value={props.prefs().digest}
@@ -487,7 +550,7 @@ function NotificationsSection(props: SettingsProps) {
           <Row
             divider={false}
             title="免打扰时段"
-            sub={`${props.prefs().quietStart} – ${props.prefs().quietEnd}。bot 照常干活，只是不打扰你。`}
+            sub={`${props.prefs().quietStart} – ${props.prefs().quietEnd}。助理照常干活，只是不打扰你。`}
             right={
               <Switch
                 checked={() => props.prefs().quietHours}
@@ -585,7 +648,7 @@ function ApprovalsSection(props: SettingsProps) {
           <Row
             divider={false}
             title="使用已保存的密码"
-            sub="允许 bot 自行登录已连接的应用"
+            sub="允许助理自行登录已连接的应用"
             right={
               <Switch
                 checked={() => props.prefs().autoSignIn}
@@ -603,8 +666,10 @@ function AppsSection(props: SettingsProps) {
     // 名单也当场读：断/连一个应用后两组要立刻换位（算进 const 就是挂载快照）。
     const on = () => ids.filter((a) => props.connections()[a])
     const off = () => ids.filter((a) => !props.connections()[a])
-    // 断开要过二次确认（它会撤掉 bot 在该应用上的登录态）。
+    // 断开要过二次确认（它会撤掉助理在该应用上的登录态）。
     const asking = signal<AppId | null>(null)
+    const mailModalOpen = signal(false)
+    const curMailProvider = () => props.prefs().mailProvider ?? "apple"
     return (
       <>
         <Group
@@ -616,6 +681,8 @@ function AppsSection(props: SettingsProps) {
               on
               divider={i === 0 ? false : undefined}
               onToggle={() => asking.set(a)}
+              onConfigureMail={() => mailModalOpen.set(true)}
+              mailProvider={providerLabel(curMailProvider())}
             />
           ))}
         </Group>
@@ -628,7 +695,15 @@ function AppsSection(props: SettingsProps) {
                 app={a}
                 on={false}
                 divider={i === 0 ? false : undefined}
-                onToggle={() => props.setConnection(a, true)}
+                onToggle={() => {
+                  if (a === "mail") {
+                    mailModalOpen.set(true)
+                  } else {
+                    props.setConnection(a, true)
+                  }
+                }}
+                onConfigureMail={() => mailModalOpen.set(true)}
+                mailProvider={providerLabel(curMailProvider())}
               />
             ))}
           </Group>
@@ -641,7 +716,7 @@ function AppsSection(props: SettingsProps) {
                 if (!open) asking.set(null)
               }}
               heading={`断开 ${APPS[id()].name}？`}
-              body="断开后 bot 不能再读写这个应用，直到你重新连接。"
+              body="断开后助理不能再读写这个应用，直到你重新连接。"
               cancel="取消"
               confirm="断开"
               confirmVariant={5}
@@ -650,6 +725,15 @@ function AppsSection(props: SettingsProps) {
             />
           )}
         </If>
+        <MailProviderDialog
+          open={() => mailModalOpen()}
+          onClose={() => mailModalOpen.set(false)}
+          currentProvider={curMailProvider}
+          onSelect={(prov) => {
+            props.setPref("mailProvider", prov)
+            props.setConnection("mail", true)
+          }}
+        />
       </>
     )
 }
@@ -663,7 +747,7 @@ function BotsSection(props: SettingsProps) {
     return (
       <>
         <Group
-          title={`你的 bot · ${props.bots().length}`}
+          title={`你的助理 · ${props.bots().length}`}
         >
           {props.bots().map((b, i) => {
             const full = !b.pinned && pinCount >= MAX_PINS
@@ -722,7 +806,7 @@ function BotsSection(props: SettingsProps) {
                       onPress={() => props.onTogglePin(b.id)}
                     />
                     <StyledButton
-                      label="删除"
+                      label="解除招募"
                       variant={6}
                       size="sm"
                       onPress={() => deletingId.set(b.id)}
@@ -740,10 +824,10 @@ function BotsSection(props: SettingsProps) {
               onOpenChange={(open) => {
                 if (!open) deletingId.set(null)
               }}
-              heading={`删除「${db().name}」？`}
-              body="它的对话记录与任务镜像会一起消失，无法恢复。"
+              heading={`解除招募「${db().name}」？`}
+              body="它的对话记录与派发任务会一起删除，无法恢复。"
               cancel="取消"
-              confirm="删除"
+              confirm="解除招募"
               confirmVariant={5}
               status="danger"
               onConfirm={() => props.onDelete(db().id)}

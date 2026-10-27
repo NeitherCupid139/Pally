@@ -7,17 +7,17 @@
 // - 录音波形 40 根 `pulse` 柱（无逐根相位偏移的自定义 keyframe，C-3）。
 // - Composer 的「添加」菜单是画廊 KitPopover + MenuBody（C-8 已解除：点外部 / ESC 收起）。
 
-import { Input } from "nsh/base"
+import { Button, Input } from "nsh/base"
 import { Scroll, Text, View, effect, signal, type YNode } from "nsh"
 import type { Bot } from "../data"
 import { cn } from "../lib"
 import { KitPopover, StyledButton } from "../../../../apps/gallery/src/kit"
+import { ScrollShadow } from "../../../../apps/gallery/src/kit-controls"
 import { MenuBody } from "../../../../apps/gallery/src/kit-navigation"
 import { STATUS } from "../theme"
 import Avatar from "./Avatar"
 import { Icons } from "../../../components/src/Icons"
 import MessageView, { Typing, type Actions } from "./Messages"
-import { GlassButton } from "./ui"
 
 function Composer(props: {
   bot: Bot
@@ -76,13 +76,14 @@ function Composer(props: {
               （平台原生按钮没有「图标+文字胶囊」的等价物——
               去掉文字两条路径才同形）。 */}
           <View ref={(node) => anchor.set(node)}>
-            <GlassButton
+            <StyledButton
               label="添加"
-              pressed={menu()}
-              onClick={() => menu.update((m) => !m)}
-            >
-              <Icons name="plus" size={20} color="#141414" strokeWidth={1.75} />
-            </GlassButton>
+              icon="plus"
+              iconOnly
+              variant={0}
+              size="lg"
+              onPress={() => menu.update((m) => !m)}
+            />
           </View>
           <KitPopover
             open={menu}
@@ -241,7 +242,7 @@ export default function Chat(props: {
   })
 
   const st = () => STATUS[props.typing() ? "working" : bot().status]
-  const sub = () => (bot().members ? `${bot().members!.length} 个 bot` : null)
+  const sub = () => (bot().members ? `${bot().members!.length} 位助理` : null)
 
   return (
     <If when={props.visible()}>
@@ -255,15 +256,17 @@ export default function Chat(props: {
           backgroundColor: "rgba(255,255,255,0.85)",
         }}
       >
+        {/* 顶部导航行：左返回 ｜ 居中 bot 信息卡 ｜ 右查看电脑 */}
         <View
           style={{
             height: 56,
             flexDirection: "row",
             alignItems: "center",
-            gap: 8,
             paddingHorizontal: 8,
+            position: "relative",
           }}
         >
+          {/* 左：返回 */}
           <StyledButton
             label="返回"
             icon="chevron-left"
@@ -272,51 +275,59 @@ export default function Chat(props: {
             size="lg"
             onPress={props.onBack}
           />
-          {/* 主页入口（2026-10-27 人工反馈）：桌面会话页此前只能靠返回键
-              回主页，补一颗显式的主页按钮（deskHome 互斥接管 Home/Chat）。 */}
-          <If when={props.desktop}>
-            <StyledButton
-              label="主页"
-              icon="house"
-              iconOnly
-              variant={1}
-              size="lg"
-              onPress={props.onHome}
-            />
-          </If>
-          <Avatar look={bot()} members={bot().members} size={30} />
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text
-              numberOfLines={1}
-              style={{ fontSize: 16, fontWeight: "600", letterSpacing: -0.16 }}
-            >
-              {bot().name}
-            </Text>
-            <View
+
+          {/* 中：头像 + 名称 + 状态指示灯，绝对居中，圆角卡片。
+              用 nsh/base Button 保证点击有效（pointerEvents 穿透靠 zIndex 让
+              左右两侧按钮不被这一层拦截）。 */}
+          <View
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              alignItems: "center",
+              zIndex: -1,
+            }}
+          >
+            <Button
+              accessibilityLabel={`${bot().name}，当前状态：${st().label}`}
               style={{
-                marginTop: 2,
                 flexDirection: "row",
                 alignItems: "center",
-                gap: 6,
+                gap: 8,
+                backgroundColor: "rgba(0,0,0,0.05)",
+                borderRadius: 20,
+                paddingVertical: 6,
+                paddingHorizontal: 12,
               }}
+              hoverStyle={{ backgroundColor: "rgba(0,0,0,0.08)" }}
+              activeStyle={{ backgroundColor: "rgba(0,0,0,0.11)" }}
             >
+              <Avatar look={bot()} members={bot().members} size={26} />
+              <Text
+                numberOfLines={1}
+                style={{ fontSize: 15, fontWeight: "600", letterSpacing: -0.15 }}
+              >
+                {bot().name}
+              </Text>
+              {/* 仅保留状态指示灯，不显示文字 */}
               <View
                 style={{
-                  width: 6,
-                  height: 6,
+                  width: 7,
+                  height: 7,
                   borderRadius: 999,
                   backgroundColor: st().color,
                 }}
               />
-              <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
-                {sub() ?? st().label}
-              </Text>
-            </View>
+            </Button>
           </View>
+
+          {/* 右：查看电脑（推到最右） */}
+          <View style={{ flex: 1 }} />
           <View style={{ position: "relative" }}>
             <StyledButton
               label="查看电脑"
               icon="monitor"
+              iconOnly
               variant={1}
               size="lg"
               onPress={props.actions.openComputer}
@@ -341,22 +352,26 @@ export default function Chat(props: {
         </View>
       </View>
 
-      <Scroll
-        ref={(r: unknown) => scroller.set(r as never)}
+      <ScrollShadow
+        scrollerRef={(r) => scroller.set(r as never)}
         style={{ flex: 1 }}
         contentStyle={{
           maxWidth: 780,
+          width: "100%",
+          alignSelf: "center",
           paddingHorizontal: 14,
           paddingBottom: 144,
           paddingTop: 24,
-          gap: 10,
+          gap: 16,
         }}
       >
         <Each of={bot().messages} key={(m) => m.id}>
           {(m) => <MessageView m={m} bot={bot()} bots={props.bots()} a={props.actions} />}
         </Each>
-        {props.typing() && <Typing />}
-      </Scroll>
+        <If when={props.typing()}>
+          <Typing bot={bot()} />
+        </If>
+      </ScrollShadow>
 
       <View style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}>
         <View style={{ height: 40, backgroundImage: "linear-gradient(to bottom, transparent, #fff)" }} />

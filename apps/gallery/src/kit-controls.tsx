@@ -1202,7 +1202,10 @@ const LOREM =
  *  汇报当前态。渐变层 pointerEvents none 不吃触摸（target 陷阱教训）。
  *  模糊 NSH 表达不了，HeroUI 的 mask 渐隐以 surface 色渐变近似。 */
 function ScrollShadow(props: {
-	height: number;
+	height?: number | string;
+	style?: import("nsh").ViewStyle;
+	contentStyle?: import("nsh").ViewStyle;
+	scrollerRef?: (node: unknown) => void;
 	/** 渐隐长度（px），默认 40（scroll-shadow 的 --scroll-shadow-size）。 */
 	size?: number;
 	orientation?: "vertical" | "horizontal";
@@ -1239,8 +1242,18 @@ function ScrollShadow(props: {
 	});
 	const edge = T.surface;
 	return (
-		<View style={{ position: "relative", height: props.height }}>
+		<View
+			style={{
+				position: "relative",
+				height: props.height,
+				flex: props.height === undefined ? 1 : undefined,
+				minHeight: 0,
+				minWidth: 0,
+				...props.style,
+			}}
+		>
 			<Scroll
+				ref={props.scrollerRef}
 				horizontal={!vertical}
 				scrollbar={props.scrollbar}
 				onScroll={(e) => offset.set(vertical ? e.offset.y : e.offset.x)}
@@ -1249,7 +1262,10 @@ function ScrollShadow(props: {
 			>
 				<View
 					onLayout={(b) => contentLen.set(vertical ? b.size.height : b.size.width)}
-					style={{ padding: space.x4 }}
+					style={{
+						padding: props.contentStyle ? undefined : space.x4,
+						...props.contentStyle,
+					}}
 				>
 					{props.children}
 				</View>

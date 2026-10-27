@@ -11,12 +11,12 @@
 //     2 列链接卡片
 
 import { Scroll, Text, View, type JSX } from "nsh";
-import { Button } from "nsh/base";
 import { color, layout, radius, shadow, space, text } from "./tokens";
 import { Icons, type IconsName } from "../../../shared/components/src/Icons";
 import { type DocPage } from "./pages";
 import { Card, UIButton } from "./ui";
 import { DemoSection } from "./demos";
+import { Tabs } from "./kit-navigation";
 
 export interface PageProps {
 	page: () => DocPage;
@@ -61,53 +61,7 @@ function Breadcrumb(props: { group: () => string; page: () => DocPage }) {
 	);
 }
 
-/**
- * 双形态组件（如 Button）页面右上角的「桌面 / 移动」切换 tab。自绘分段钮
- * （触发钮与条目全是 `Button.onPress`，与侧栏平台过滤选择器同一套已验证机制）；
- * 形态是**静态双树 + `<If>` 切换**——写在 style 属性里的派生样式会被
- * 「组件体只跑一次」冻结，不把动态值写进属性（见 SwitchDemo 的同一教训）。
- * 移动 / 桌面专属组件页没有这个 tab。
- */
-function VariantTabs(props: { active: "desktop" | "mobile"; onVariant: (v: number) => void }) {
-	const seg = (label: string, active: boolean, onPress: () => void) => (
-		<Button
-			onPress={onPress}
-			accessibilityLabel={label}
-			style={{
-				paddingHorizontal: space.x3,
-				paddingVertical: space.x0_5 + 1,
-				borderWidth: 1,
-				borderColor: active ? color.border : "transparent",
-				borderRadius: radius.md,
-				backgroundColor: active ? color.popover : "transparent",
-			}}
-		>
-			<Text
-				style={{
-					fontSize: text.xs.size,
-					fontWeight: active ? "500" : "400",
-					color: active ? color.foreground : color.mutedForeground,
-				}}
-			>
-				{label}
-			</Text>
-		</Button>
-	);
-	return (
-		<View
-			style={{
-				flexDirection: "row",
-				gap: 2,
-				padding: 2,
-				borderRadius: radius.lg,
-				backgroundColor: "rgba(23,23,23,0.06)",
-			}}
-		>
-			{seg("桌面", props.active === "desktop", () => props.onVariant(0))}
-			{seg("移动", props.active === "mobile", () => props.onVariant(1))}
-		</View>
-	);
-}
+
 
 function Cards(props: { page: () => DocPage; onNavigate: (id: string) => void; wide: () => boolean }) {
 	const rows = () => {
@@ -241,14 +195,13 @@ export function PagePanel(props: PageProps) {
 				<View style={{ flex: 1 }} />
 				{/* 双形态组件的 桌面 / 移动 tab（右上角；专属组件页不显示） */}
 				<If when={props.showVariant?.() ?? false}>
-					<If
-						when={props.variant?.() === 1}
-						else={
-							<VariantTabs active="desktop" onVariant={props.onVariant ?? (() => {})} />
-						}
-					>
-						<VariantTabs active="mobile" onVariant={props.onVariant ?? (() => {})} />
-					</If>
+					<Tabs
+						tabs={["桌面", "移动"]}
+						size="sm"
+						width={130}
+						active={props.variant ?? (() => 0)}
+						onChange={props.onVariant}
+					/>
 				</If>
 			</View>
 

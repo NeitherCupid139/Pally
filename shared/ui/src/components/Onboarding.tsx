@@ -29,7 +29,9 @@ import {
 } from "../bridge"
 import { cn, sleep, useIsDesktop } from "../lib"
 import { StyledButton } from "../../../../apps/gallery/src/kit"
-import Avatar, { AppTile } from "./Avatar"
+import Avatar, { AppTile, MailProviderTiles } from "./Avatar"
+import { MailProviderDialog, providerLabel, type MailProviderId } from "./MailProviderDialog"
+import { CustomColorPicker } from "./CustomColorPicker"
 import ComputerScreen, { Scaled, Wallpaper } from "./ComputerScreen"
 import { Icons } from "../../../components/src/Icons"
 
@@ -38,15 +40,17 @@ export interface OnboardingResult {
   bot?: Look & { name: string; desc: string }
 }
 
-// Apple 原生生态应用优先呈现于 Onboarding 连接页
+// 常用应用优先呈现于 Onboarding 连接页（邮件聚合提供商排首位）
 export const CHOICES: AppId[] = [
+  "mail",
   "reminders",
   "calendar",
+  "photos",
+  "home",
   "health",
-  "music",
-  "weather",
   "notes",
-  "mail",
+  "weather",
+  "music",
   "maps",
 ]
 const DEFAULT_APPS = CHOICES.filter((a) => INITIAL_CONNECTIONS[a])
@@ -479,38 +483,263 @@ function Visual(props: {
         )}
 
         {props.step === 4 && (
-          <Fit w={420} h={420}>
-            <View style={{ position: "absolute", left: 210 - 74, top: 40 }}>
+          <Fit w={420} h={480}>
+            {/* 顶部长挂绳（Lanyard） */}
+            <View
+              style={{
+                position: "absolute",
+                left: 210 - 11,
+                top: -30,
+                width: 22,
+                height: 86,
+                borderRadius: 4,
+                backgroundColor: "#18191c",
+                boxShadow: "0 4px 12px rgba(0,0,0,0.3)",
+              }}
+            >
+              {/* 挂绳中线细条纹理 */}
               <View
                 style={{
                   position: "absolute",
-                  left: -49,
-                  top: -49,
-                  width: 296,
-                  height: 296,
-                  borderRadius: 999,
-                  backgroundColor: "rgba(255,255,255,0.4)",
-                  filter: "blur(60px)",
+                  left: 9,
+                  top: 0,
+                  bottom: 0,
+                  width: 4,
+                  backgroundColor: "rgba(255,255,255,0.08)",
                 }}
               />
-              <Avatar look={props.bot} size={148} />
             </View>
-            <View style={{ position: "absolute", left: 210 - 120, top: 214, width: 240, alignItems: "center" }}>
-              <Glass style={{ borderRadius: 999, paddingHorizontal: 16, paddingVertical: 6 }}>
-                <Text style={{ fontSize: 16, fontWeight: "600", letterSpacing: -0.2 }}>
-                  {props.bot.name || "你的 bot"}
-                </Text>
-              </Glass>
+
+            {/* 金属连接夹扣（Clip） */}
+            <View
+              style={{
+                position: "absolute",
+                left: 210 - 18,
+                top: 44,
+                width: 36,
+                height: 18,
+                borderRadius: 5,
+                backgroundImage: "linear-gradient(180deg, #E6E6E8, #A2A4A8)",
+                boxShadow: "0 4px 8px rgba(0,0,0,0.25)",
+                alignItems: "center",
+                justifyContent: "center",
+                zIndex: 2,
+              }}
+            >
+              <View
+                style={{
+                  width: 20,
+                  height: 3,
+                  borderRadius: 2,
+                  backgroundColor: "rgba(0,0,0,0.25)",
+                }}
+              />
             </View>
-            <View style={{ position: "absolute", left: 210 - 165, top: 278, width: 330 }}>
-              <Glass style={{ borderRadius: 22, paddingHorizontal: 16, paddingVertical: 12 }}>
-                <Text style={{ fontSize: 14.5, lineHeight: 21, color: "rgba(0,0,0,0.8)" }}>
-                  你好，我是 {props.bot.name || "你的新 bot"}。{" "}
-                  {props.bot.desc
-                    ? "这些事交给我，需要你时我会来找你。"
-                    : "想让我先帮你分担什么？"}
+
+            {/* 工牌主体卡片（Staff ID Badge） */}
+            <View
+              style={{
+                position: "absolute",
+                left: 210 - 134,
+                top: 54,
+                width: 268,
+                height: 392,
+                borderRadius: 24,
+                backgroundColor: "#ffffff",
+                boxShadow:
+                  "0 28px 64px -14px rgba(0,0,0,0.45), 0 0 0 1px rgba(255,255,255,0.8), 0 2px 4px rgba(0,0,0,0.04)",
+                paddingTop: 14,
+                paddingBottom: 16,
+                paddingHorizontal: 20,
+                flexDirection: "column",
+                alignItems: "center",
+              }}
+            >
+              {/* 工牌穿孔槽 */}
+              <View
+                style={{
+                  width: 44,
+                  height: 8,
+                  borderRadius: 999,
+                  backgroundColor: "rgba(0,0,0,0.12)",
+                }}
+              />
+
+              {/* 顶部品牌与标识 */}
+              <View
+                style={{
+                  marginTop: 14,
+                  width: "100%",
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                }}
+              >
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                  <Icons name="sparkle" size={13} color="#141414" />
+                  <Text
+                    style={{
+                      fontSize: 11,
+                      fontWeight: "700",
+                      letterSpacing: 1.5,
+                      color: "#141414",
+                    }}
+                  >
+                    PALLY
+                  </Text>
+                </View>
+                <View
+                  style={{
+                    backgroundColor: "rgba(0,0,0,0.06)",
+                    borderRadius: 999,
+                    paddingHorizontal: 7,
+                    paddingVertical: 2,
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 9.5,
+                      fontWeight: "600",
+                      letterSpacing: 0.8,
+                      color: "rgba(0,0,0,0.55)",
+                    }}
+                  >
+                    AI PARTNER
+                  </Text>
+                </View>
+              </View>
+
+              {/* 助理大头像展示区 */}
+              <View style={{ marginTop: 18, position: "relative" }}>
+                {/* 柔和环境光晕（跟随所选颜色） */}
+                <View
+                  style={{
+                    position: "absolute",
+                    left: -20,
+                    top: -20,
+                    width: 136,
+                    height: 136,
+                    borderRadius: 999,
+                    backgroundColor: props.bot.color || "#0485f7",
+                    opacity: 0.2,
+                    filter: "blur(24px)",
+                  }}
+                />
+                <Avatar look={props.bot} size={96} />
+                {/* 在职 / 在线绿色指示灯 */}
+                <View
+                  style={{
+                    position: "absolute",
+                    right: 2,
+                    bottom: 2,
+                    width: 14,
+                    height: 14,
+                    borderRadius: 999,
+                    backgroundColor: "#22A355",
+                    borderWidth: 2.5,
+                    borderColor: "#ffffff",
+                  }}
+                />
+              </View>
+
+              {/* 助理名字 */}
+              <Text
+                numberOfLines={1}
+                style={{
+                  marginTop: 16,
+                  fontSize: 22,
+                  fontWeight: "700",
+                  letterSpacing: -0.4,
+                  color: "#141414",
+                  textAlign: "center",
+                  maxWidth: 220,
+                }}
+              >
+                {props.bot.name || "Alex"}
+              </Text>
+
+              {/* 职能与岗位说明胶囊 */}
+              <View
+                style={{
+                  marginTop: 6,
+                  maxWidth: 220,
+                  backgroundColor: "rgba(0,0,0,0.05)",
+                  borderRadius: 999,
+                  paddingHorizontal: 10,
+                  paddingVertical: 4,
+                }}
+              >
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    fontSize: 12,
+                    fontWeight: "500",
+                    color: "rgba(0,0,0,0.6)",
+                    textAlign: "center",
+                  }}
+                >
+                  {props.bot.desc ? props.bot.desc.split("·")[0].trim() : "专属智能助理"}
                 </Text>
-              </Glass>
+              </View>
+
+              {/* 弹簧伸缩空间 */}
+              <View style={{ flex: 1 }} />
+
+              {/* 工牌底部分隔区：工号与模拟条形码 */}
+              <View
+                style={{
+                  width: "100%",
+                  borderTopWidth: 1,
+                  borderTopColor: "rgba(0,0,0,0.07)",
+                  paddingTop: 10,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                }}
+              >
+                <View style={{ gap: 2 }}>
+                  <Text
+                    style={{
+                      fontSize: 9,
+                      fontWeight: "700",
+                      letterSpacing: 0.8,
+                      color: "rgba(0,0,0,0.45)",
+                    }}
+                  >
+                    ID: #0001 · ON DUTY
+                  </Text>
+                  <Text
+                    style={{
+                      fontSize: 8.5,
+                      color: "rgba(0,0,0,0.35)",
+                    }}
+                  >
+                    PALLY DESKTOP AGENT
+                  </Text>
+                </View>
+
+                {/* 装饰条形码 */}
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 2,
+                    height: 18,
+                    paddingHorizontal: 4,
+                  }}
+                >
+                  {[3, 1, 2, 4, 1, 2, 3, 1, 4, 2, 1, 3].map((w, idx) => (
+                    <View
+                      style={{
+                        width: w,
+                        height: "100%",
+                        backgroundColor: idx % 2 === 0 ? "rgba(0,0,0,0.65)" : "rgba(0,0,0,0.4)",
+                        borderRadius: 0.5,
+                      }}
+                    />
+                  ))}
+                </View>
+              </View>
             </View>
           </Fit>
         )}
@@ -543,6 +772,8 @@ export default function Onboarding(props: {
   const step = signal(0)
   const apps = signal<AppId[]>(DEFAULT_APPS)
   const connecting = signal(false)
+  const mailModalOpen = signal(false)
+  const selectedMailProvider = signal<MailProviderId>("apple")
   const tpl = signal(0)
   const name = signal(TEMPLATES[0].name)
   const desc = signal(TEMPLATES[0].desc)
@@ -610,7 +841,7 @@ export default function Onboarding(props: {
       return bridgeOnline() && !modelImports().some((c) => c.has_key)
         ? "跳过，稍后配置"
         : "继续"
-    return bot().name ? `创建 ${bot().name}` : "先给 bot 起个名字"
+    return bot().name ? `招募 ${bot().name}` : "先给助理起个名字"
   }
 
   return (
@@ -851,12 +1082,20 @@ export default function Onboarding(props: {
                     }}
                   >
                     {CHOICES.map((a) => {
+                      const isMail = a === "mail"
+                      const isSelected = () => apps().includes(a)
                       // 选中态当场读 `apps()`（算进 const 就是挂载快照）。
                       return (
                         <View
-                          onPress={() => toggle(a)}
+                          onPress={() => {
+                            if (isMail) {
+                              mailModalOpen.set(true)
+                            } else {
+                              toggle(a)
+                            }
+                          }}
                           role="button"
-                          accessibilityState={{ selected: apps().includes(a) }}
+                          accessibilityState={{ selected: isSelected() }}
                           style={{
                             position: "relative",
                             flexDirection: "column",
@@ -864,13 +1103,15 @@ export default function Onboarding(props: {
                             gap: 10,
                             borderRadius: 18,
                             padding: 14,
-                            backgroundColor: apps().includes(a) ? "#F4F4F1" : "#fff",
-                            boxShadow: apps().includes(a)
+                            backgroundColor: isSelected() ? "#F4F4F1" : "#fff",
+                            boxShadow: isSelected()
                               ? "inset 0 0 0 1.5px #141414"
                               : "inset 0 0 0 1px rgba(0,0,0,.09)",
                           }}
                         >
-                          <AppTile app={a} size={36} />
+                          <If when={isMail} else={<AppTile app={a} size={36} />}>
+                            <MailProviderTiles size={28} gap={5} />
+                          </If>
                           <View style={{ minWidth: 0 }}>
                             <Text style={{ fontSize: 15, fontWeight: "500" }}>
                               {APPS[a].name}
@@ -883,7 +1124,11 @@ export default function Onboarding(props: {
                                 color: "rgba(0,0,0,0.45)",
                               }}
                             >
-                              {APP_SCOPES[a]}
+                              {isMail && isSelected()
+                                ? `已选：${providerLabel(selectedMailProvider())} · 点击切换`
+                                : isMail
+                                  ? "Apple 邮件 · Gmail · Outlook 等"
+                                  : APP_SCOPES[a]}
                             </Text>
                           </View>
                           <View
@@ -896,12 +1141,12 @@ export default function Onboarding(props: {
                               alignItems: "center",
                               justifyContent: "center",
                               borderRadius: 999,
-                              ...(apps().includes(a)
+                              ...(isSelected()
                                 ? { backgroundColor: "#141414" }
                                 : { boxShadow: "inset 0 0 0 1.5px rgba(0,0,0,.18)" }),
                             }}
                           >
-                            {apps().includes(a) && <CheckBadge size={12} stroke={3} />}
+                            {isSelected() && <CheckBadge size={12} stroke={3} />}
                           </View>
                         </View>
                       )
@@ -1045,7 +1290,7 @@ export default function Onboarding(props: {
                           letterSpacing: -1.08,
                         }}
                       >
-                        创建你的第一个 bot
+                        招募你的第一个助理
                       </Text>
                       <Text
                         style={{
@@ -1117,7 +1362,7 @@ export default function Onboarding(props: {
                     <Input
                       value={name()}
                       onChange={name.set}
-                      placeholder="例如：调研助理"
+                      placeholder="例如：Alex"
                       style={{
                         marginTop: 6,
                         height: 48,
@@ -1172,6 +1417,13 @@ export default function Onboarding(props: {
                         }}
                       />
                     ))}
+                    {/* 自由选择颜色（带 ColorArea 与 ColorSlider 色相条） */}
+                    <CustomColorPicker
+                      color={() => lk().color}
+                      onChange={(c) => lk.update((l) => ({ ...l, color: c }))}
+                      size={28}
+                      activeShadow="0 0 0 2px #fff, 0 0 0 4px #141414"
+                    />
                   </View>
                 </View>
               )}
@@ -1214,6 +1466,17 @@ export default function Onboarding(props: {
           </View>
         </View>
       </View>
+      <MailProviderDialog
+        open={() => mailModalOpen()}
+        onClose={() => mailModalOpen.set(false)}
+        currentProvider={() => selectedMailProvider()}
+        onSelect={(prov) => {
+          selectedMailProvider.set(prov)
+          if (!apps().includes("mail")) {
+            apps.update((list) => [...list, "mail"])
+          }
+        }}
+      />
     </View>
   )
 }

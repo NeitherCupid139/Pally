@@ -28,6 +28,7 @@ import TasksPage, { deriveTasks, TabBar, type Tab } from "./src/components/Tasks
 import type { AppId, Bot, Look, Message, Prefs } from "./src/data"
 import {
   DEFAULT_PREFS,
+  INITIAL_BOTS,
   INITIAL_CONNECTIONS,
   MAX_PINS,
 } from "./src/data"
@@ -94,20 +95,38 @@ export function App(): JSX.Element {
   getItem(OB_KEY)
     .then((v) => onboarded.set(v === "1"))
     .catch(() => onboarded.set(false))
-  // 无 mock：Bot 列表从空开始，由用户创建（原生「新建 bot」窗口 / Onboarding）。
-  // 会话与任务的真实状态经宿主桥（PallyBridgeView）来自 `pally` CLI。
-  const bots = signal<Bot[]>([])
-  const activeId = signal("")
+  // 初始 Bot 列表（涵盖日常各状态的模拟助理）；会话与任务亦经宿主桥（PallyBridgeView）与 `pally` CLI 保持联动。
+  const bots = signal<Bot[]>(INITIAL_BOTS)
+  const activeId = signal(INITIAL_BOTS[0]?.id ?? "")
   const mobileView = signal<"list" | "chat">("list")
   const deskHome = signal(true)
   const typing = signal<Record<string, boolean>>({})
   const tab = signal<Tab>("home")
-  // 偏好 / 连接：先渲染默认值，存量（`Storage`，异步）读到即替换；读到之前
-  // 不回写，免得把存量盖成默认值（Home 布局早年就是被这个顺序坑过）。
+  // 偏好 / 连接 / Bot 列表：先渲染默认值，存量（`Storage`，异步）读到即替换；读到之前
+  // 不回写，免得把存量盖成默认值。
   const prefs = signal<Prefs>(DEFAULT_PREFS)
   const connections = signal(INITIAL_CONNECTIONS)
   const prefsLoaded = signal(false)
   const connsLoaded = signal(false)
+  const botsLoaded = signal(false)
+  getItem("pally.bots")
+    .then((raw) => {
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw) as Bot[]
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            bots.set(parsed)
+            if (!parsed.some((b) => b.id === activeId())) {
+              activeId.set(parsed[0]?.id ?? "")
+            }
+          }
+        } catch {
+          /* 坏数据：保留初始数据 */
+        }
+      }
+      botsLoaded.set(true)
+    })
+    .catch(() => botsLoaded.set(true))
   getItem(PREFS_KEY)
     .then((raw) => {
       prefs.set(parsePrefs(raw))
@@ -120,6 +139,11 @@ export function App(): JSX.Element {
       connsLoaded.set(true)
     })
     .catch(() => connsLoaded.set(true))
+  effect(() => {
+    const snapshot = JSON.stringify(bots())
+    if (!botsLoaded()) return
+    void setItem("pally.bots", snapshot).catch(() => {})
+  })
   effect(() => {
     const snapshot = JSON.stringify(prefs())
     if (!prefsLoaded()) return
@@ -296,6 +320,13 @@ export function App(): JSX.Element {
     }
   }
 
+  /** 回到首页：桌面端切换至 Home 看板，移动端切回列表与 home 标签页。 */
+  const goHome = () => {
+    deskHome.set(true)
+    mobileView.set("list")
+    tab.set("home")
+  }
+
   const unreadCount = () => bots().filter((b) => b.unread).length
   const needsCount = () => deriveTasks(bots(), typing()).filter((t) => t.kind === "needs").length
   const onList = () => mobileView() === "list"
@@ -360,10 +391,7 @@ export function App(): JSX.Element {
         onSelectBot={select}
         onNewBot={() => openDialog("new-bot")}
         onSettings={() => openDialog("settings")}
-        onHome={() => {
-          deskHome.set(true)
-          mobileView.set("list")
-        }}
+        onHome={goHome}
         appearance={() => prefs().appearance}
         onAppearanceChange={(mode) => prefs.update((p) => ({ ...p, appearance: mode }))}
       />
@@ -397,6 +425,8 @@ export function App(): JSX.Element {
         activeId={activeId}
         typing={typing}
         visible={() => desktop || onList()}
+        home={() => desktop && deskHome()}
+        onHome={goHome}
         onSearch={openSearch}
         onSelect={select}
         onNew={() => openDialog("new-bot")}
@@ -447,11 +477,8 @@ export function App(): JSX.Element {
           desktop={desktop}
           enterToSend={() => prefs().enterToSend}
           actions={actions}
-          onBack={() => mobileView.set("list")}
-          onHome={() => {
-            deskHome.set(true)
-            mobileView.set("list")
-          }}
+          onBack={goHome}
+          onHome={goHome}
           onSend={send}
         />
       </If>

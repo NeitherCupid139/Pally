@@ -7,24 +7,42 @@ import { Canvas, Path2D } from "nsh"
 import { View, Text, Image } from "nsh"
 import { APPS, type AppId, type Look } from "../data"
 
-import musicSvg from "../assets/apps/music.svg"
-import calendarSvg from "../assets/apps/calendar.svg"
-import healthSvg from "../assets/apps/health.svg"
-import mailSvg from "../assets/apps/mail.svg"
-import remindersSvg from "../assets/apps/reminders.svg"
-import weatherSvg from "../assets/apps/weather.svg"
-import notesSvg from "../assets/apps/notes.svg"
-import mapsSvg from "../assets/apps/maps.svg"
+import appleCalendarPng from "../assets/apps/apple-calendar.png"
+import appleHealthPng from "../assets/apps/apple-health.png"
+import appleHomePng from "../assets/apps/apple-home.png"
+import appleMailPng from "../assets/apps/apple-mail.png"
+import appleMapsPng from "../assets/apps/apple-maps.png"
+import appleMusicPng from "../assets/apps/apple-music.png"
+import appleNotesPng from "../assets/apps/apple-notes.png"
+import applePhotosPng from "../assets/apps/apple-photos.png"
+import appleRemindersPng from "../assets/apps/apple-reminders.png"
+import appleWeatherPng from "../assets/apps/apple-weather.png"
+import gmailSvg from "../assets/apps/gmail.svg"
+import outlookSvg from "../assets/apps/outlook.svg"
 
-const SVG_ICONS: Partial<Record<AppId, typeof musicSvg>> = {
-  music: musicSvg,
-  calendar: calendarSvg,
-  health: healthSvg,
-  mail: mailSvg,
-  reminders: remindersSvg,
-  weather: weatherSvg,
-  notes: notesSvg,
-  maps: mapsSvg,
+const SVG_ICONS: Partial<Record<AppId | string, typeof appleMailPng>> = {
+  calendar: appleCalendarPng,
+  health: appleHealthPng,
+  home: appleHomePng,
+  mail: appleMailPng,
+  maps: appleMapsPng,
+  music: appleMusicPng,
+  notes: appleNotesPng,
+  photos: applePhotosPng,
+  reminders: appleRemindersPng,
+  weather: appleWeatherPng,
+  gmail: gmailSvg,
+  outlook: outlookSvg,
+  "apple-calendar": appleCalendarPng,
+  "apple-health": appleHealthPng,
+  "apple-home": appleHomePng,
+  "apple-mail": appleMailPng,
+  "apple-maps": appleMapsPng,
+  "apple-music": appleMusicPng,
+  "apple-notes": appleNotesPng,
+  "apple-photos": applePhotosPng,
+  "apple-reminders": appleRemindersPng,
+  "apple-weather": appleWeatherPng,
 }
 
 const PATHS: Record<string, string> = {
@@ -117,7 +135,7 @@ export default function Avatar(props: {
 }
 
 /** 应用角标（内联矢量图标或字母）。 */
-export function AppTile(props: { app: AppId; size?: number }) {
+export function AppTile(props: { app: AppId | "apple-mail" | "apple-health" | "apple-reminders" | "apple-photos"; size?: number }) {
   const size = () => props.size ?? 18
   const svg = SVG_ICONS[props.app]
   if (svg) {
@@ -192,6 +210,19 @@ export function AppTile(props: { app: AppId; size?: number }) {
           {a.glyph}
         </Text>
       )}
+    </View>
+  )
+}
+
+/** 邮箱多服务商图标行：Apple 邮件 + Gmail + Outlook 排成一排，展示 3 个。 */
+export function MailProviderTiles(props: { size?: number; gap?: number }) {
+  const size = () => props.size ?? 26
+  const gap = () => props.gap ?? 4
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: gap(), flexShrink: 0 }}>
+      <AppTile app="mail" size={size()} />
+      <AppTile app="gmail" size={size()} />
+      <AppTile app="outlook" size={size()} />
     </View>
   )
 }

@@ -2,12 +2,15 @@ export type AppId =
   | "reminders"
   | "calendar"
   | "health"
+  | "photos"
+  | "home"
   | "music"
   | "weather"
   | "notes"
   | "mail"
   | "maps"
   | "gmail"
+  | "outlook"
   | "linkedin"
   | "salesforce"
   | "hex"
@@ -206,7 +209,7 @@ export const APPS: Record<AppId, {
   bg: string
   fg: string
   glyph: string
-  icon?: "heart" | "note" | "reminders" | "weather" | "calendar" | "notes" | "mail" | "maps"
+  icon?: "heart" | "note" | "reminders" | "weather" | "calendar" | "notes" | "mail" | "maps" | "photos" | "gmail" | "outlook"
 }> = {
   reminders: {
     name: "提醒事项",
@@ -228,6 +231,20 @@ export const APPS: Record<AppId, {
     fg: "#FF2D55",
     glyph: "",
     icon: "heart",
+  },
+  photos: {
+    name: "照片",
+    bg: "#FFFFFF",
+    fg: "#FF9500",
+    glyph: "",
+    icon: "photos",
+  },
+  home: {
+    name: "家庭",
+    bg: "#FFFFFF",
+    fg: "#FF9500",
+    glyph: "",
+    icon: "home",
   },
   music: {
     name: "音乐",
@@ -264,7 +281,8 @@ export const APPS: Record<AppId, {
     glyph: "",
     icon: "maps",
   },
-  gmail: { name: "Gmail", bg: "#EA4335", fg: "#fff", glyph: "M" },
+  gmail: { name: "Gmail", bg: "#FFFFFF", fg: "#EA4335", glyph: "M", icon: "gmail" },
+  outlook: { name: "Outlook", bg: "#0078D4", fg: "#FFFFFF", glyph: "O", icon: "outlook" },
   linkedin: { name: "LinkedIn", bg: "#0A66C2", fg: "#fff", glyph: "in" },
   salesforce: { name: "Salesforce", bg: "#00A1E0", fg: "#fff", glyph: "sf" },
   hex: { name: "Hex", bg: "#2B2633", fg: "#F5B3E1", glyph: "H" },
@@ -277,15 +295,17 @@ export const APPS: Record<AppId, {
   uber: { name: "Uber", bg: "#000000", fg: "#fff", glyph: "U" },
 }
 
-/** 连接器设置中对外展示的应用名单（仅保留系统原生生态应用）。 */
+/** 连接器设置中对外展示的应用名单（优先呈现邮件与原生生态应用）。 */
 export const CONNECTOR_APPS: AppId[] = [
+  "mail",
   "reminders",
   "calendar",
+  "photos",
+  "home",
   "health",
-  "music",
-  "weather",
   "notes",
-  "mail",
+  "weather",
+  "music",
   "maps",
 ]
 
@@ -335,6 +355,12 @@ export interface Prefs {
   appearance: "system" | "light" | "dark"
   /** 账户显示名（设置 → 账户可改；头像取它的 1–2 个字）。 */
   userName: string
+  /** 绑定的邮箱提供商：apple / gmail / outlook / other。 */
+  mailProvider?: "apple" | "gmail" | "outlook" | "other"
+  /** 界面语言：zh-CN / zh-TW / en / ja。 */
+  language?: string
+  /** 时区：system / Asia/Shanghai / America/New_York 等。 */
+  timeZone?: string
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -352,18 +378,24 @@ export const DEFAULT_PREFS: Prefs = {
   undoWindow: "10m",
   appearance: "system",
   userName: USER.name,
+  mailProvider: "apple",
+  language: "zh-CN",
+  timeZone: "system",
 }
 
 export const INITIAL_CONNECTIONS: Record<AppId, boolean> = {
   reminders: true,
   calendar: true,
   health: true,
-  music: false,
+  photos: true,
+  home: true,
+  music: true,
   weather: true,
-  notes: false,
-  mail: false,
+  notes: true,
+  mail: true,
   maps: false,
   gmail: false,
+  outlook: false,
   linkedin: false,
   salesforce: false,
   hex: false,
@@ -386,6 +418,186 @@ const C = {
   trip: { color: "#0EA5C6", shape: "drop", face: "dots" },
   dev: { color: "#232326", shape: "blob", face: "dots" },
 } satisfies Record<string, Look>
+
+/** UI 预览与体验默认展示的初始 Bot 列表（涵盖 needs-you / working / done / idle 状态）。 */
+export const INITIAL_BOTS: Bot[] = [
+  {
+    id: "b-calendar",
+    name: "日程助理",
+    color: "#F7953B",
+    shape: "round",
+    face: "dash",
+    status: "needs-you",
+    pinned: true,
+    time: "10:30",
+    messages: [
+      { id: "m-cal-1", kind: "system", text: "你创建了 日程助理" },
+      { id: "m-cal-2", kind: "user", text: "下午的会议冲突了，帮我协调一下时间" },
+      {
+        id: "m-cal-3",
+        kind: "approval",
+        title: "顺延跨部门沟通会议 30 分钟",
+        body: "由于与架构评审冲突，建议将原定 14:00 的跨部门沟通推迟至 14:30。已检查全部参会人员日历，均有空闲时段。",
+        details: [
+          { label: "会议名称", value: "Q4 跨部门产品对齐" },
+          { label: "原时间", value: "14:00 - 15:00" },
+          { label: "调整为", value: "14:30 - 15:30 (会议室 402)" },
+        ],
+        primary: "确认调整",
+        status: "pending",
+      },
+      {
+        id: "m-cal-4",
+        kind: "report",
+        title: "今日晨间日程简报",
+        stats: [
+          { label: "项日程", value: "4" },
+          { label: "项待确认", value: "1" },
+        ],
+        rows: [
+          { title: "10:00 产品设计周会", meta: "会议室 402 · 5 人" },
+          { title: "14:30 跨部门沟通", meta: "线上腾讯会议 · 待确认" },
+          { title: "16:00 架构评审", meta: "会议室 301 · 重点" },
+        ],
+      },
+    ],
+  },
+  {
+    id: "b-dev",
+    name: "代码审查",
+    color: "#232326",
+    shape: "blob",
+    face: "dots",
+    status: "working",
+    pinned: true,
+    time: "10:28",
+    messages: [
+      { id: "m-dev-1", kind: "system", text: "你创建了 代码审查" },
+      { id: "m-dev-2", kind: "user", text: "跑一下 PR #142 的基准测试并准备合并" },
+      {
+        id: "m-dev-3",
+        kind: "progress",
+        title: "运行端到端基准测试",
+        steps: [
+          { label: "拉取最新分支构建", state: "done" },
+          { label: "执行单元测试集 (128 passed)", state: "done" },
+          { label: "运行 UI 渲染基准压测", state: "running" },
+          { label: "生成火焰图与分析报告", state: "pending" },
+        ],
+        done: false,
+        duration: "已运行 1m 45s",
+      },
+      {
+        id: "m-dev-4",
+        kind: "pr",
+        repo: "pally-desktop",
+        number: 142,
+        title: "优化看板布局与组件弹性尺寸",
+        branch: "feature/home-kanban",
+        base: "main",
+        files: [],
+        checks: [
+          { name: "Rust Clippy", detail: "passed" },
+          { name: "NSH Check", detail: "passed" },
+        ],
+        status: "open",
+      },
+    ],
+  },
+  {
+    id: "b-mail",
+    name: "邮件速递",
+    color: "#5865F2",
+    shape: "blob",
+    face: "dash",
+    status: "done",
+    pinned: true,
+    time: "09:15",
+    messages: [
+      { id: "m-mail-1", kind: "system", text: "你创建了 邮件速递" },
+      { id: "m-mail-2", kind: "user", text: "整理今早的收件箱，标注重要邮件" },
+      {
+        id: "m-mail-3",
+        kind: "report",
+        title: "收件箱晨间速递",
+        stats: [
+          { label: "封未读", value: "12" },
+          { label: "封重点关注", value: "3" },
+        ],
+        rows: [
+          { title: "GitHub Release v0.3.0 发布通知", meta: "来自 GitHub · 08:30" },
+          { title: "Apple Developer 协议更新提醒", meta: "来自 Apple · 07:15" },
+          { title: "云服务本月预估账单出具通知", meta: "来自 AWS Billing · 06:00" },
+        ],
+      },
+      {
+        id: "m-mail-4",
+        kind: "bot",
+        text: "收件箱已整理完毕，重点邮件已为您标注蓝标，无需回复的订阅邮件已归档。",
+      },
+    ],
+  },
+  {
+    id: "b-trip",
+    name: "旅行管家",
+    color: "#0EA5C6",
+    shape: "drop",
+    face: "dots",
+    status: "idle",
+    pinned: false,
+    time: "昨天",
+    messages: [
+      { id: "m-trip-1", kind: "system", text: "你创建了 旅行管家" },
+      { id: "m-trip-2", kind: "user", text: "帮我预订周末去杭州西湖的湖景酒店" },
+      {
+        id: "m-trip-3",
+        kind: "hotels",
+        city: "杭州",
+        dates: "11月1日 - 11月3日",
+        nights: 2,
+        guests: "2 人",
+        status: "booked",
+        picked: "h1",
+        options: [
+          {
+            id: "h1",
+            name: "杭州君悦酒店",
+            area: "西湖湖滨",
+            note: "临湖一线景观 · 近地铁 1 号线",
+            rating: 4.8,
+            reviews: "2,420 条评价",
+            price: 1280,
+            image: "https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=720&q=80",
+            tags: ["湖景", "行政酒廊"],
+            address: "湖滨路 28 号",
+            room: "豪华湖景大床房",
+            pin: [180, 120],
+          },
+        ],
+        confirmation: "HY-8839210",
+      },
+    ],
+  },
+  {
+    id: "b-health",
+    name: "健康顾问",
+    color: "#2DB39A",
+    shape: "round",
+    face: "dash",
+    status: "idle",
+    pinned: false,
+    time: "前天",
+    messages: [
+      { id: "m-health-1", kind: "system", text: "你创建了 健康顾问" },
+      { id: "m-health-2", kind: "user", text: "分析一下我昨晚的睡眠和体征" },
+      {
+        id: "m-health-3",
+        kind: "bot",
+        text: "昨晚你入睡时间为 23:40，深睡时长 2 小时 10 分钟（占比 28%），总睡眠 7 小时 45 分钟。静息心率维持在 62 次/分，恢复评级为「优质」。今天建议进行 30 分钟中低强度有氧放松。",
+      },
+    ],
+  },
+]
 
 /** 引导页的头像装饰素材（只是外观，不是任何真实/演示 Bot）。 */
 export const ONBOARDING_LOOKS: (Look & { id: string; name: string })[] = [
@@ -415,22 +627,22 @@ export const COLORS = [
 
 export const TEMPLATES: (Look & { name: string; desc: string })[] = [
   {
-    name: "招聘协调员",
-    desc: "安排面试，给候选人发准备材料",
+    name: "Alex",
+    desc: "招聘与团队协调 · 安排面试，准备候选人材料",
     color: "#8B5CF6",
     shape: "drop",
     face: "dash",
   },
   {
-    name: "指标周报",
-    desc: "每周一汇总上周 Hex 的数据",
+    name: "Nova",
+    desc: "数据与指标周报 · 每周自动汇总关键业务数据",
     color: "#1F6FF2",
     shape: "round",
     face: "dots",
   },
   {
-    name: "客户跟进",
-    desc: "跟进我这周见过的每个人",
+    name: "Leo",
+    desc: "客户与商务跟进 · 整理沟通记录并跟进联系人",
     color: "#2DB39A",
     shape: "blob",
     face: "dash",
@@ -441,12 +653,15 @@ export const APP_SCOPES: Record<AppId, string> = {
   reminders: "待办事项、定时与位置提醒",
   calendar: "日程安排与空闲时段",
   health: "步数、活动与体征数据",
+  photos: "照片与视频读取、回忆相册访问",
+  home: "智能配件控制与家庭场景联动",
   music: "音乐播放与资料库访问",
   weather: "实时气温、逐小时预报与预警",
   notes: "记录灵感、草稿与速记备忘",
   mail: "重要邮件读取与草稿拟写",
   maps: "地点查找与通勤路线规划",
-  gmail: "读写草稿、经你确认后发送",
+  gmail: "读写草稿、重要邮件读取",
+  outlook: "读写邮件与日历行程",
   slack: "读频道、发动态",
   linkedin: "找人、发消息",
   salesforce: "客户、联系人、商机",

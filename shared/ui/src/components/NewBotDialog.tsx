@@ -17,6 +17,7 @@ import { FieldLabel, Input as KitInput } from "../../../../apps/gallery/src/kit-
 import type { Face, Look, Shape } from "../data"
 import { COLORS, TEMPLATES } from "../data"
 import Avatar from "./Avatar"
+import { CustomColorPicker } from "./CustomColorPicker"
 
 export default function NewBotDialog(props: {
   onClose: () => void
@@ -64,10 +65,10 @@ export default function NewBotDialog(props: {
         >
           <View style={{ flexShrink: 1 }}>
             <Text style={{ fontSize: 22, fontWeight: "600", letterSpacing: -0.44 }}>
-              新建 bot
+              招募新助理
             </Text>
             <Text style={{ marginTop: 2, fontSize: 14.5, color: "rgba(0,0,0,0.5)" }}>
-              交代一件事，它就有自己的一台电脑。
+              交代你的工作期望，助理将拥有一台专属电脑开始协作。
             </Text>
           </View>
           <View style={{ marginRight: -6 }}>
@@ -119,6 +120,13 @@ export default function NewBotDialog(props: {
                   }}
                 />
               ))}
+              {/* 自由选择颜色（带 ColorArea 与 ColorSlider 色相条） */}
+              <CustomColorPicker
+                color={() => color()}
+                onChange={(c) => color.set(c)}
+                size={24}
+                activeShadow="0 0 0 2px #F4F4F1, 0 0 0 4px #141414"
+              />
             </View>
             <View style={{ flexDirection: "row", gap: 6 }}>
               {looks.map(([s, f]) => (
@@ -155,7 +163,7 @@ export default function NewBotDialog(props: {
           <KitInput
             value={() => name()}
             onChange={(next) => name.set(next)}
-            placeholder="例如：调研助理"
+            placeholder="例如：Alex"
           />
         </View>
         <View style={{ marginTop: 16, gap: 6 }}>
@@ -185,7 +193,7 @@ export default function NewBotDialog(props: {
 
         <View style={{ marginTop: 24 }}>
           <StyledButton
-            label="创建 bot"
+            label="确认招募"
             variant={0}
             size="lg"
             stretch
