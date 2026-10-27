@@ -54,7 +54,7 @@ export function preview(m?: Message): string {
 }
 
 /** 打字中的三点气泡。 */
-function Bubble({ bot, bubble }: { bot: Bot; bubble: string }) {
+function Bubble(props: { bot: Bot; bubble: string }) {
   return (
     <View
       style={{
@@ -76,7 +76,7 @@ function Bubble({ bot, bubble }: { bot: Bot; bubble: string }) {
             "0 3px 10px -3px rgba(0,0,0,.2), 0 0 0 0.5px rgba(0,0,0,.08)",
         }}
       >
-        {bubble === "typing" ? (
+        {props.bubble === "typing" ? (
           <View style={{ height: 15, flexDirection: "row", alignItems: "center", gap: 3, paddingHorizontal: 4 }}>
             {[0, 1, 2].map((i) => (
               <View
@@ -101,12 +101,12 @@ function Bubble({ bot, bubble }: { bot: Bot; bubble: string }) {
               fontSize: 11.5,
               lineHeight: 15,
               color:
-                bot.status === "needs-you" && !bot.unread
+                props.bot.status === "needs-you" && !props.bot.unread
                   ? "#B4520F"
                   : "rgba(0,0,0,0.7)",
             }}
           >
-            {bubble}
+            {props.bubble}
           </Text>
         )}
       </View>

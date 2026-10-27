@@ -135,11 +135,7 @@ export function deriveTasks(
   return out
 }
 
-function Section({
-  title,
-  count,
-  children,
-}: {
+function Section(props: {
   title: string
   count: number
   children: import("nsh").JSX.Element
@@ -148,7 +144,7 @@ function Section({
     <View style={{ marginTop: 28 }}>
       <View style={{ marginBottom: 8, flexDirection: "row", alignItems: "baseline", gap: 8, paddingHorizontal: 4 }}>
         <Text style={{ fontSize: 13, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
-          {title}
+          {props.title}
         </Text>
         <Text
           style={{
@@ -157,10 +153,10 @@ function Section({
             fontVariant: ["tabular-nums"],
           }}
         >
-          {count}
+          {props.count}
         </Text>
       </View>
-      <View style={{ gap: 8 }}>{children}</View>
+      <View style={{ gap: 8 }}>{props.children}</View>
     </View>
   )
 }
@@ -374,24 +370,21 @@ export default function TasksPage(props: {
 export type Tab = "home" | "bots" | "tasks" | "settings"
 
 /** 底部标签栏（移动端的 `TabBar`）。 */
-export function TabBar({
-  tab,
-  onChange,
-  unread,
-  needs,
-}: {
-  tab: Tab
+export function TabBar(props: {
+  /** 访问器：按下标签是 tab 信号在变，值传进来会在挂载时定死（COMPAT C-28）。 */
+  tab: () => Tab
   onChange: (t: Tab) => void
-  unread: number
-  needs: number
+  unread: () => number
+  needs: () => number
 }) {
   const wide = useIsDesktop()
   if (wide) return null
-  const items: [Tab, string, "home" | "chat" | "tasks" | "settings", number][] = [
-    ["home", "主页", "home", 0],
-    ["bots", "Bot", "chat", unread],
-    ["tasks", "任务", "tasks", needs],
-    ["settings", "设置", "settings", 0],
+  const badge = (id: Tab) => (id === "bots" ? props.unread() : id === "tasks" ? props.needs() : 0)
+  const items: [Tab, string, "home" | "chat" | "tasks" | "settings"][] = [
+    ["home", "主页", "home"],
+    ["bots", "Bot", "chat"],
+    ["tasks", "任务", "tasks"],
+    ["settings", "设置", "settings"],
   ]
   return (
     <View
@@ -408,13 +401,13 @@ export function TabBar({
       }}
     >
       <View style={{ height: 58, flexDirection: "row" }}>
-        {items.map(([id, label, icon, badge]) => {
-          const active = tab === id
+        {items.map(([id, label, icon]) => {
+          // 选中态一律**当场读** `props.tab()`（写进 const 就是挂载快照）。
           return (
             <View
-              onPress={() => onChange(id)}
+              onPress={() => props.onChange(id)}
               role="button"
-              accessibilityState={{ selected: active }}
+              accessibilityState={{ selected: props.tab() === id }}
               style={{
                 flex: 1,
                 alignItems: "center",
@@ -426,10 +419,10 @@ export function TabBar({
                 <Icon
                   name={icon}
                   size={25}
-                  strokeWidth={active ? 2.1 : 1.8}
-                  color={active ? "#141414" : "rgba(0,0,0,0.35)"}
+                  strokeWidth={props.tab() === id ? 2.1 : 1.8}
+                  color={props.tab() === id ? "#141414" : "rgba(0,0,0,0.35)"}
                 />
-                {badge > 0 && (
+                {badge(id) > 0 && (
                   <View
                     style={{
                       position: "absolute",
@@ -454,7 +447,7 @@ export function TabBar({
                         fontVariant: ["tabular-nums"],
                       }}
                     >
-                      {badge}
+                      {badge(id)}
                     </Text>
                   </View>
                 )}
@@ -463,8 +456,8 @@ export function TabBar({
                 style={{
                   fontSize: 11,
                   letterSpacing: -0.11,
-                  fontWeight: active ? "600" : "500",
-                  color: active ? "#141414" : "rgba(0,0,0,0.35)",
+                  fontWeight: props.tab() === id ? "600" : "500",
+                  color: props.tab() === id ? "#141414" : "rgba(0,0,0,0.35)",
                 }}
               >
                 {label}

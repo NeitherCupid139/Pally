@@ -22,15 +22,7 @@ import { deriveTasks, type Task } from "./Tasks"
 
 /* -------------------------------------------------------------- helpers */
 
-function Tile({
-  title,
-  app,
-  icon,
-  aside,
-  dark,
-  children,
-  style,
-}: {
+function Tile(props: {
   title: string
   app?: AppId
   icon?: JSX.Element
@@ -48,11 +40,11 @@ function Tile({
         padding: 18,
         backgroundColor: "#F4F4F1",
         flex: 1,
-        ...style,
+        ...props.style,
       }}
     >
       <View style={{ marginBottom: 12, height: 28, flexDirection: "row", alignItems: "center", gap: 8 }}>
-        {app ? <AppTile app={app} size={22} /> : icon}
+        {props.app ? <AppTile app={props.app} size={22} /> : props.icon}
         <Text
           numberOfLines={1}
           style={{
@@ -61,19 +53,20 @@ function Tile({
             fontSize: 14,
             fontWeight: "600",
             letterSpacing: -0.2,
-            color: dark ? "rgba(255,255,255,0.8)" : "rgba(0,0,0,0.7)",
+            color: props.dark ? "rgba(255,255,255,0.8)" : "rgba(0,0,0,0.7)",
           }}
         >
-          {title}
+          {props.title}
         </Text>
-        {aside}
+        {props.aside}
       </View>
-      {children}
+      {props.children}
     </View>
   )
 }
 
-function Count({ n, tone = "gray" }: { n: number; tone?: "gray" | "amber" }) {
+function Count(props: { n: number; tone?: "gray" | "amber" }) {
+  const tone = () => props.tone ?? "gray"
   return (
     <View
       style={{
@@ -83,27 +76,27 @@ function Count({ n, tone = "gray" }: { n: number; tone?: "gray" | "amber" }) {
         justifyContent: "center",
         borderRadius: 999,
         paddingHorizontal: 8,
-        backgroundColor: tone === "amber" ? "#FBEBDD" : "rgba(0,0,0,0.06)",
+        backgroundColor: tone() === "amber" ? "#FBEBDD" : "rgba(0,0,0,0.06)",
       }}
     >
       <Text
         style={{
           fontSize: 12.5,
           fontWeight: "600",
-          color: tone === "amber" ? "#B4520F" : "rgba(0,0,0,0.5)",
+          color: tone() === "amber" ? "#B4520F" : "rgba(0,0,0,0.5)",
           fontVariant: ["tabular-nums"],
         }}
       >
-        {n}
+        {props.n}
       </Text>
     </View>
   )
 }
 
-function TaskRow({ t, onOpen }: { t: Task; onOpen: (id: string) => void }) {
+function TaskRow(props: { t: Task; onOpen: (id: string) => void }) {
   return (
     <View
-      onPress={() => onOpen(t.bot.id)}
+      onPress={() => props.onOpen(props.t.bot.id)}
       role="button"
       style={{
         width: "100%",
@@ -116,15 +109,15 @@ function TaskRow({ t, onOpen }: { t: Task; onOpen: (id: string) => void }) {
         boxShadow: "0 0 0 1px rgba(0,0,0,.04)",
       }}
     >
-      <Avatar look={t.bot} members={t.bot.members} size={38} />
+      <Avatar look={props.t.bot} members={props.t.bot.members} size={38} />
       <View style={{ minWidth: 0, flex: 1 }}>
         <Text numberOfLines={1} style={{ fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
-          {t.bot.name}
+          {props.t.bot.name}
         </Text>
         <Text numberOfLines={1} style={{ fontSize: 15, fontWeight: "500", letterSpacing: -0.15 }}>
-          {t.title}
+          {props.t.title}
         </Text>
-        {t.kind === "working" ? (
+        {props.t.kind === "working" ? (
           <View style={{ marginTop: 6, flexDirection: "row", alignItems: "center", gap: 8 }}>
             <View style={{ height: 4, flex: 1, overflow: "hidden", borderRadius: 999, backgroundColor: "rgba(0,0,0,0.07)" }}>
               <View
@@ -132,23 +125,23 @@ function TaskRow({ t, onOpen }: { t: Task; onOpen: (id: string) => void }) {
                   height: "100%",
                   borderRadius: 999,
                   backgroundColor: "#141414",
-                  width: `${Math.max(6, (t.progress ?? 0.1) * 100)}%`,
+                  width: `${Math.max(6, (props.t.progress ?? 0.1) * 100)}%`,
                   transitionProperty: "all",
                   transitionDuration: "700ms",
                 }}
               />
             </View>
             <Text numberOfLines={1} style={{ maxWidth: "55%", fontSize: 12, color: "rgba(0,0,0,0.45)" }}>
-              {t.detail}
+              {props.t.detail}
             </Text>
           </View>
         ) : (
           <Text numberOfLines={1} style={{ marginTop: 2, fontSize: 13, color: "rgba(0,0,0,0.5)" }}>
-            {t.detail}
+            {props.t.detail}
           </Text>
         )}
       </View>
-      {t.kind === "needs" ? (
+      {props.t.kind === "needs" ? (
         <View
           style={{
             flexShrink: 0,
@@ -160,7 +153,7 @@ function TaskRow({ t, onOpen }: { t: Task; onOpen: (id: string) => void }) {
         >
           <Text style={{ fontSize: 13, fontWeight: "500", color: "#fff" }}>去处理</Text>
         </View>
-      ) : t.kind === "working" ? (
+      ) : props.t.kind === "working" ? (
         <Spinner size={17} color="#2F6BEA" />
       ) : (
         <Icon name="chevronRight" size={16} color="rgba(0,0,0,0.25)" />
@@ -169,20 +162,16 @@ function TaskRow({ t, onOpen }: { t: Task; onOpen: (id: string) => void }) {
   )
 }
 
-function Connect({
-  app,
-  line,
-  onConnect,
-}: {
+function Connect(props: {
   app: AppId
   line: string
   onConnect: (a: AppId) => void
 }) {
   return (
     <View style={{ flex: 1, flexDirection: "column", alignItems: "flex-start", justifyContent: "flex-end", gap: 12 }}>
-      <Text style={{ fontSize: 14, lineHeight: 17.5, color: "rgba(0,0,0,0.5)" }}>{line}</Text>
+      <Text style={{ fontSize: 14, lineHeight: 17.5, color: "rgba(0,0,0,0.5)" }}>{props.line}</Text>
       <View
-        onPress={() => onConnect(app)}
+        onPress={() => props.onConnect(props.app)}
         role="button"
         style={{
           height: 36,
@@ -478,10 +467,7 @@ function Frame(props: {
   )
 }
 
-function StatsWidget({
-  stats,
-  desktop,
-}: {
+function StatsWidget(props: {
   stats: { label: string; value: string | number; color?: string }[]
   desktop: boolean
 }) {
@@ -491,11 +477,11 @@ function StatsWidget({
         minWidth: 0,
         flex: 1,
         display: "grid",
-        gridTemplateColumns: desktop ? "repeat(3, 1fr)" : "repeat(2, 1fr)",
-        gap: desktop ? 12 : 8,
+        gridTemplateColumns: props.desktop ? "repeat(3, 1fr)" : "repeat(2, 1fr)",
+        gap: props.desktop ? 12 : 8,
       }}
     >
-      {stats.map((s) => (
+      {props.stats.map((s) => (
         <View style={{ borderRadius: 20, backgroundColor: "#F4F4F1", paddingHorizontal: 16, paddingVertical: 14 }}>
           <Text style={{ fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
             {s.label}
@@ -519,18 +505,13 @@ function StatsWidget({
   )
 }
 
-function TaskListWidget({
-  kind,
-  tasks,
-  onOpen,
-  wide,
-}: {
+function TaskListWidget(props: {
   kind: "needs" | "working"
   tasks: Task[]
   onOpen: (id: string) => void
   wide: boolean
 }) {
-  const needs = kind === "needs"
+  const needs = props.kind === "needs"
   return (
     <Tile
       title={needs ? "等你处理" : "干活中"}
@@ -551,19 +532,19 @@ function TaskListWidget({
           <Spinner size={16} color="#2F6BEA" />
         )
       }
-      aside={<Count n={tasks.length} tone={needs && tasks.length ? "amber" : "gray"} />}
+      aside={<Count n={props.tasks.length} tone={needs && props.tasks.length ? "amber" : "gray"} />}
       style={needs ? { backgroundColor: "#FBEFE4" } : undefined}
     >
-      {tasks.length ? (
+      {props.tasks.length ? (
         <View
           style={{
             display: "grid",
-            gridTemplateColumns: wide ? "repeat(2, 1fr)" : "1fr",
+            gridTemplateColumns: props.wide ? "repeat(2, 1fr)" : "1fr",
             gap: 6,
           }}
         >
-          {tasks.map((t, i) => (
-            <TaskRow t={t} onOpen={onOpen} />
+          {props.tasks.map((t, i) => (
+            <TaskRow t={t} onOpen={props.onOpen} />
           ))}
         </View>
       ) : needs ? (
@@ -605,30 +586,25 @@ function TaskListWidget({
   )
 }
 
-function DoneWidget({
-  tasks,
-  onOpen,
-  desktop,
-  wide,
-}: {
+function DoneWidget(props: {
   tasks: Task[]
   onOpen: (id: string) => void
   desktop: boolean
   wide: boolean
 }) {
-  const cols = wide ? 3 : desktop ? 2 : 1
+  const cols = props.wide ? 3 : props.desktop ? 2 : 1
   return (
     <Tile
       title="今日完成"
       icon={<Icon name="check" size={18} color="rgba(0,0,0,0.45)" />}
-      aside={<Count n={tasks.length} />}
+      aside={<Count n={props.tasks.length} />}
     >
-      {tasks.length ? (
+      {props.tasks.length ? (
         <View style={{ display: "grid", gridTemplateColumns: `repeat(${cols}, 1fr)`, gap: 6 }}>
-          {tasks.map((t, i) => (
+          {props.tasks.map((t, i) => (
             <View>
               <View
-                onPress={() => onOpen(t.bot.id)}
+                onPress={() => props.onOpen(t.bot.id)}
                 role="button"
                 style={{
                   width: "100%",

@@ -13,17 +13,17 @@ const PATHS: Record<string, string> = {
   drop: "M23 3.5c8.2 0 14 5.8 14 14.6C37 28.6 29.2 36 19.3 36 10 36 3 30.3 3 22.4 3 11.6 12.4 3.5 23 3.5z",
 }
 
-function Single({ color, shape, face, size }: Look & { size: number }) {
-  const d = PATHS[shape === "group" ? "round" : shape]
-  const k = size / 40
+function Single(props: Look & { size: number }) {
+  const d = PATHS[props.shape === "group" ? "round" : props.shape]
+  const k = props.size / 40
   return (
     <Canvas
-      style={{ width: size, height: size, flexShrink: 0 }}
+      style={{ width: props.size, height: props.size, flexShrink: 0 }}
       draw={(ctx) => {
         ctx.save()
         ctx.scale(k, k)
         const body = new Path2D(d)
-        ctx.fillStyle = color
+        ctx.fillStyle = props.color
         ctx.fill(body)
         const g = ctx.createRadialGradient(12, 8.8, 0, 12, 8.8, 32)
         g.addColorStop(0, "rgba(255,255,255,0.32)")
@@ -32,7 +32,7 @@ function Single({ color, shape, face, size }: Look & { size: number }) {
         ctx.fillStyle = g
         ctx.fill(body)
         ctx.fillStyle = "#fff"
-        if (face === "dash") {
+        if (props.face === "dash") {
           drawRotatedRect(ctx, 22.2, 8.6, 3, 7.4, 1.5, -28, 23.7, 12.3)
           drawRotatedRect(ctx, 28.2, 10.4, 3, 7.4, 1.5, -28, 29.7, 14.1)
         } else {
@@ -70,46 +70,45 @@ function drawRotatedRect(
   ctx.restore()
 }
 
-export default function Avatar({
-  look,
-  members,
-  size = 40,
-}: {
+export default function Avatar(props: {
   look: Look
   members?: Look[]
   size?: number
 }) {
-  if (look.shape === "group" && members?.length) {
-    const s = Math.round(size * 0.56)
+  const size = () => props.size ?? 40
+  const s = () => Math.round(size() * 0.56)
+  const ms = () => props.members ?? []
+  if (props.look.shape === "group" && ms().length) {
     return (
-      <View style={{ width: size, height: size, flexShrink: 0, position: "relative" }}>
-        <View style={{ position: "absolute", left: size / 2 - s / 2, top: 0 }}>
-          <Single {...members[0]} size={s} />
+      <View style={{ width: size(), height: size(), flexShrink: 0, position: "relative" }}>
+        <View style={{ position: "absolute", left: size() / 2 - s() / 2, top: 0 }}>
+          <Single {...ms()[0]} size={s()} />
         </View>
         <View style={{ position: "absolute", bottom: 0, left: 0, borderRadius: 999, borderWidth: 2, borderColor: "#fafaf9" }}>
-          <Single {...members[1]} size={s} />
+          <Single {...ms()[1]} size={s()} />
         </View>
         <View style={{ position: "absolute", bottom: 0, right: 0, borderRadius: 999, borderWidth: 2, borderColor: "#fafaf9" }}>
-          <Single {...members[2]} size={s} />
+          <Single {...ms()[2]} size={s()} />
         </View>
       </View>
     )
   }
-  return <Single {...look} size={size} />
+  return <Single {...props.look} size={size()} />
 }
 
 /** 应用角标（内联矢量图标或字母）。 */
-export function AppTile({ app, size = 18 }: { app: AppId; size?: number }) {
-  const a = APPS[app]
+export function AppTile(props: { app: AppId; size?: number }) {
+  const size = () => props.size ?? 18
+  const a = APPS[props.app]
   // data.ts 的 `bg` 多为纯色，个别是 CSS 渐变（music）——渐变必须走
   // `backgroundImage`，直接给 `backgroundColor` 会被运行时拒绝。
   const bgIsGradient = a.bg.includes("(")
   return (
     <View
       style={{
-        width: size,
-        height: size,
-        borderRadius: size * 0.28,
+        width: size(),
+        height: size(),
+        borderRadius: size() * 0.28,
         backgroundColor: bgIsGradient ? undefined : a.bg,
         backgroundImage: bgIsGradient ? a.bg : undefined,
         alignItems: "center",
@@ -120,9 +119,9 @@ export function AppTile({ app, size = 18 }: { app: AppId; size?: number }) {
     >
       {a.icon === "heart" ? (
         <Canvas
-          style={{ width: size * 0.62, height: size * 0.62 }}
+          style={{ width: size() * 0.62, height: size() * 0.62 }}
           draw={(ctx) => {
-            const k = (size * 0.62) / 24
+            const k = (size() * 0.62) / 24
             ctx.scale(k, k)
             ctx.fillStyle = a.fg
             ctx.fill(
@@ -134,9 +133,9 @@ export function AppTile({ app, size = 18 }: { app: AppId; size?: number }) {
         />
       ) : a.icon === "note" ? (
         <Canvas
-          style={{ width: size * 0.56, height: size * 0.56 }}
+          style={{ width: size() * 0.56, height: size() * 0.56 }}
           draw={(ctx) => {
-            const k = (size * 0.56) / 24
+            const k = (size() * 0.56) / 24
             ctx.scale(k, k)
             ctx.fillStyle = a.fg
             ctx.fill(
@@ -150,7 +149,7 @@ export function AppTile({ app, size = 18 }: { app: AppId; size?: number }) {
         <Text
           style={{
             color: a.fg,
-            fontSize: size * (a.glyph.length > 1 ? 0.44 : 0.56),
+            fontSize: size() * (a.glyph.length > 1 ? 0.44 : 0.56),
             fontWeight: "600",
             letterSpacing: -0.2,
           }}

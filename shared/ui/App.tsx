@@ -308,11 +308,11 @@ export function App(): JSX.Element {
           内联 accessor 调用，卡内开关改动经 signal 即时回显（C-28）。 */}
       <Modal open={() => dialog() === "settings"} onClose={closeDialog} width={880} padding={0}>
         <SettingsDialog
-          prefs={prefs()}
+          prefs={prefs}
           setPref={(k, v) => prefs.update((p) => ({ ...p, [k]: v }))}
-          connections={connections()}
+          connections={connections}
           setConnection={(app, on) => connections.update((c) => ({ ...c, [app]: on }))}
-          bots={bots()}
+          bots={bots}
           onTogglePin={togglePin}
           onRename={rename}
           onDelete={remove}
@@ -389,11 +389,11 @@ export function App(): JSX.Element {
 
       <If when={onList() && tab() === "settings" && !desktop}>
         <SettingsPage
-          prefs={prefs()}
+          prefs={prefs}
           setPref={(k, v) => prefs.update((p) => ({ ...p, [k]: v }))}
-          connections={connections()}
+          connections={connections}
           setConnection={(app, on) => connections.update((c) => ({ ...c, [app]: on }))}
-          bots={bots()}
+          bots={bots}
           onTogglePin={togglePin}
           onRename={rename}
           onDelete={remove}
@@ -421,7 +421,7 @@ export function App(): JSX.Element {
     </View>
 
     <If when={onList()}>
-      <TabBar tab={tab()} onChange={tab.set} unread={unreadCount()} needs={needsCount()} />
+      <TabBar tab={tab} onChange={tab.set} unread={unreadCount} needs={needsCount} />
     </If>
     </View>
     </If>

@@ -19,10 +19,7 @@ import { Icon } from "./Icon"
 import MessageView, { Typing, type Actions } from "./Messages"
 import { GlassButton } from "./ui"
 
-function Composer({
-  bot,
-  onSend,
-}: {
+function Composer(props: {
   bot: Bot
   enterToSend: boolean
   onSend: (text: string, attachment?: string) => void
@@ -44,7 +41,7 @@ function Composer({
   const canSend = () => !!text().trim()
   const send = () => {
     if (!canSend()) return
-    onSend(text().trim())
+    props.onSend(text().trim())
     text.set("")
   }
   const stopRec = () => {
@@ -169,7 +166,7 @@ function Composer({
             multiline
             value={text()}
             onChange={(t: string) => text.set(t)}
-            placeholder={`给 ${bot.name} 发消息`}
+            placeholder={`给 ${props.bot.name} 发消息`}
             onSubmit={(e: { text: string }) => {
               void e
               send()

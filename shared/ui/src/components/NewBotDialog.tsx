@@ -18,10 +18,7 @@ import type { Face, Look, Shape } from "../data"
 import { COLORS, TEMPLATES } from "../data"
 import Avatar from "./Avatar"
 
-export default function NewBotDialog({
-  onClose,
-  onCreate,
-}: {
+export default function NewBotDialog(props: {
   onClose: () => void
   onCreate: (b: Look & { name: string; desc: string }) => void
 }) {
@@ -40,7 +37,7 @@ export default function NewBotDialog({
   ]
   const submit = () => {
     if (!ok()) return
-    onCreate({
+    props.onCreate({
       name: name().trim(),
       desc: desc().trim(),
       color: color(),
@@ -74,7 +71,7 @@ export default function NewBotDialog({
             </Text>
           </View>
           <View style={{ marginRight: -6 }}>
-            <CloseButton label="关闭" onPress={onClose} />
+            <CloseButton label="关闭" onPress={props.onClose} />
           </View>
         </View>
 

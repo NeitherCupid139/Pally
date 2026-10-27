@@ -75,10 +75,7 @@ export function Btn(props: {
   return button
 }
 
-export function Resolved({
-  icon,
-  children,
-}: {
+export function Resolved(props: {
   icon?: JSX.Element
   children: JSX.Element | string
 }) {
@@ -91,8 +88,8 @@ export function Resolved({
         gap: 8,
       }}
     >
-      {icon ?? <Icon name="check" size={15} strokeWidth={2.2} color="#22A355" />}
-      <Text style={{ fontSize: 13.5, color: "rgba(0,0,0,0.5)" }}>{children}</Text>
+      {props.icon ?? <Icon name="check" size={15} strokeWidth={2.2} color="#22A355" />}
+      <Text style={{ fontSize: 13.5, color: "rgba(0,0,0,0.5)" }}>{props.children}</Text>
     </View>
   )
 }
@@ -101,17 +98,7 @@ export function Resolved({
  * Liquid-glass 控件（TSX 近似版，C-2 无 hover 态）。
  * 造型来自 theme.ts 的 `glass` 样式（对应 index.css 的 `.glass`）。
  */
-export function GlassButton({
-  label,
-  text,
-  onClick,
-  size = 40,
-  dark,
-  badge,
-  pressed,
-  style,
-  children,
-}: {
+export function GlassButton(props: {
   label: string
   text?: string
   onClick?: () => void
@@ -122,11 +109,12 @@ export function GlassButton({
   style?: import("nsh").ViewStyle
   children: JSX.Element
 }) {
+  const size = () => props.size ?? 40
   return (
     <View
-      onPress={onClick}
+      onPress={props.onClick}
       role="button"
-      accessibilityLabel={label}
+      accessibilityLabel={props.label}
       style={{
         flexShrink: 0,
         flexDirection: "row",
@@ -135,10 +123,12 @@ export function GlassButton({
         gap: 8,
         borderRadius: 999,
         ...glass,
-        ...(dark ? glassDark : null),
-        ...(pressed ? glassPressed : null),
-        ...(text ? { height: size, minWidth: size, paddingHorizontal: 14 } : { width: size, height: size }),
-        ...style,
+        ...(props.dark ? glassDark : null),
+        ...(props.pressed ? glassPressed : null),
+        ...(props.text
+          ? { height: size(), minWidth: size(), paddingHorizontal: 14 }
+          : { width: size(), height: size() }),
+        ...(props.style ?? {}),
       }}
     >
       {/* `.glass::before` 的径向高光 */}
@@ -153,20 +143,20 @@ export function GlassButton({
           ...glassSheen,
         }}
       />
-      {children}
-      {text && (
+      {props.children}
+      {props.text && (
         <Text
           style={{
             fontSize: 14,
             fontWeight: "500",
             letterSpacing: -0.14,
-            color: dark ? "#fff" : "rgba(0,0,0,0.75)",
+            color: props.dark ? "#fff" : "rgba(0,0,0,0.75)",
           }}
         >
-          {text}
+          {props.text}
         </Text>
       )}
-      {badge && (
+      {props.badge && (
         <View
           style={{
             position: "absolute",

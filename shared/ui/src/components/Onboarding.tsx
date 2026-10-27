@@ -60,11 +60,7 @@ const IMPORT_SOURCES = [
 ]
 
 /** Scales a fixed-size composition to fit (contain) its container. */
-function Fit({
-  w,
-  h,
-  children,
-}: {
+function Fit(props: {
   w: number
   h: number
   children: JSX.Element
@@ -73,7 +69,7 @@ function Fit({
   const s = () => {
     const b = size()
     if (!b) return 0
-    return Math.max(0, Math.min((b.w - 24) / w, (b.h - 24) / h, 1.35))
+    return Math.max(0, Math.min((b.w - 24) / props.w, (b.h - 24) / props.h, 1.35))
   }
   return (
     <View
@@ -91,37 +87,30 @@ function Fit({
       <View
         style={{
           flexShrink: 0,
-          width: w,
-          height: h,
+          width: props.w,
+          height: props.h,
           transform: [{ scale: s() }],
         }}
       >
-        {children}
+        {props.children}
       </View>
     </View>
   )
 }
 
-function Float({
-  x,
-  y,
-  d = 0,
-  children,
-}: {
+function Float(props: {
   x: number
   y: number
   d?: number
   children: JSX.Element
 }) {
+  // `d`（入场延迟）本轮没用到：静态构图，见 COMPAT C-1 / C-13。
   return (
-    <View style={{ position: "absolute", left: x, top: y }}>{children}</View>
+    <View style={{ position: "absolute", left: props.x, top: props.y }}>{props.children}</View>
   )
 }
 
-function Glass({
-  style,
-  children,
-}: {
+function Glass(props: {
   style?: import("nsh").ViewStyle
   children: JSX.Element | JSX.Element[]
 }) {
@@ -133,20 +122,20 @@ function Glass({
         backdropFilter: "blur(24px)",
         boxShadow:
           "0 20px 50px -18px rgba(40,10,0,.55), 0 0 0 0.5px rgba(0,0,0,.08)",
-        ...style,
+        ...props.style,
       }}
     >
-      {children}
+      {props.children}
     </View>
   )
 }
 
-function CheckBadge({ size, stroke }: { size: number; stroke: number }) {
+function CheckBadge(props: { size: number; stroke: number }) {
   return (
     <Canvas
-      style={{ width: size, height: size }}
+      style={{ width: props.size, height: props.size }}
       draw={(ctx) => {
-        ctx.lineWidth = stroke
+        ctx.lineWidth = props.stroke
         ctx.lineCap = "round"
         ctx.lineJoin = "round"
         ctx.strokeStyle = "#fff"
@@ -157,14 +146,14 @@ function CheckBadge({ size, stroke }: { size: number; stroke: number }) {
 }
 
 /** `Visual` 里的步骤连线（Canvas）。 */
-function Web({ apps }: { apps: AppId[] }) {
+function Web(props: { apps: AppId[] }) {
   return (
     <Canvas
       style={{ position: "absolute", left: 0, top: 0, width: 440, height: 440 }}
       draw={(ctx) => {
         CHOICES.forEach((a, i) => {
           const t = (i / CHOICES.length) * Math.PI * 2 - Math.PI / 2
-          const on = apps.includes(a)
+          const on = props.apps.includes(a)
           ctx.beginPath()
           ctx.moveTo(220, 220)
           ctx.lineTo(220 + Math.cos(t) * 158, 220 + Math.sin(t) * 158)
@@ -180,11 +169,7 @@ function Web({ apps }: { apps: AppId[] }) {
   )
 }
 
-function Visual({
-  step,
-  apps,
-  bot,
-}: {
+function Visual(props: {
   step: number
   apps: AppId[]
   bot: Look & { name: string; desc: string }
@@ -203,7 +188,7 @@ function Visual({
     >
       <Wallpaper />
       <View style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }}>
-        {step === 0 && (
+        {props.step === 0 && (
           <Fit w={440} h={460}>
             <Float x={40} y={50} d={0}>
               <Avatar look={look("sales")} size={104} />
@@ -251,7 +236,7 @@ function Visual({
             </Float>
           </Fit>
         )}
-        {step === 1 && (
+        {props.step === 1 && (
           <Fit w={440} h={470}>
             <View
               style={{
@@ -356,9 +341,9 @@ function Visual({
           </Fit>
         )}
 
-        {step === 2 && (
+        {props.step === 2 && (
           <Fit w={440} h={440}>
-            <Web apps={apps} />
+            <Web apps={props.apps} />
             <View
               style={{
                 position: "absolute",
@@ -378,7 +363,7 @@ function Visual({
             </View>
             {CHOICES.map((a, i) => {
               const t = (i / CHOICES.length) * Math.PI * 2 - Math.PI / 2
-              const on = apps.includes(a)
+              const on = props.apps.includes(a)
               return (
                 <View
                   style={{
@@ -422,7 +407,7 @@ function Visual({
           </Fit>
         )}
 
-        {step === 3 && (
+        {props.step === 3 && (
           <Fit w={440} h={440}>
             <View
               style={{
@@ -492,7 +477,7 @@ function Visual({
           </Fit>
         )}
 
-        {step === 4 && (
+        {props.step === 4 && (
           <Fit w={420} h={420}>
             <View style={{ position: "absolute", left: 210 - 74, top: 40 }}>
               <View
@@ -507,20 +492,20 @@ function Visual({
                   filter: "blur(60px)",
                 }}
               />
-              <Avatar look={bot} size={148} />
+              <Avatar look={props.bot} size={148} />
             </View>
             <View style={{ position: "absolute", left: 210 - 120, top: 214, width: 240, alignItems: "center" }}>
               <Glass style={{ borderRadius: 999, paddingHorizontal: 16, paddingVertical: 6 }}>
                 <Text style={{ fontSize: 16, fontWeight: "600", letterSpacing: -0.2 }}>
-                  {bot.name || "你的 bot"}
+                  {props.bot.name || "你的 bot"}
                 </Text>
               </Glass>
             </View>
             <View style={{ position: "absolute", left: 210 - 165, top: 278, width: 330 }}>
               <Glass style={{ borderRadius: 22, paddingHorizontal: 16, paddingVertical: 12 }}>
                 <Text style={{ fontSize: 14.5, lineHeight: 21, color: "rgba(0,0,0,0.8)" }}>
-                  你好，我是 {bot.name || "你的新 bot"}。{" "}
-                  {bot.desc
+                  你好，我是 {props.bot.name || "你的新 bot"}。{" "}
+                  {props.bot.desc
                     ? "这些事交给我，需要你时我会来找你。"
                     : "想让我先帮你分担什么？"}
                 </Text>
@@ -551,9 +536,7 @@ const HOW = [
   },
 ]
 
-export default function Onboarding({
-  onFinish,
-}: {
+export default function Onboarding(props: {
   onFinish: (r: OnboardingResult) => void
 }) {
   const step = signal(0)
@@ -583,13 +566,13 @@ export default function Onboarding({
     }
     if (s === STEPS - 1) {
       if (!bot().name) return
-      onFinish({ apps: apps(), bot: bot() })
+      props.onFinish({ apps: apps(), bot: bot() })
       return
     }
     step.set(s + 1)
   }
   const skip = () =>
-    onFinish({ apps: step() >= 2 ? apps() : DEFAULT_APPS })
+    props.onFinish({ apps: step() >= 2 ? apps() : DEFAULT_APPS })
 
   // P0.13：进入「导入模型」步时自动扫一次本机模型配置（宿主桥未连时空转）。
   effect(() => {
@@ -1224,7 +1207,7 @@ export default function Onboarding({
                   label="暂时跳过"
                   variant={4}
                   size="md"
-                  onPress={() => onFinish({ apps: apps() })}
+                  onPress={() => props.onFinish({ apps: apps() })}
                 />
               )}
             </View>

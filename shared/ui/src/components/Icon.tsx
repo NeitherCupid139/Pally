@@ -81,29 +81,26 @@ export const GLYPHS: Record<string, Spec> = {
 
 export type IconName = keyof typeof GLYPHS
 
-export function Icon({
-  name,
-  size = 18,
-  color = "#141414",
-  strokeWidth = 1.75,
-}: {
+export function Icon(props: {
   name: IconName
   size?: number
   color?: string
   strokeWidth?: number
 }) {
-  const spec = GLYPHS[name]
-  const k = size / 24
+  const size = () => props.size ?? 18
+  const color = () => props.color ?? "#141414"
+  const strokeWidth = () => props.strokeWidth ?? 1.75
+  const k = () => size() / 24
   return (
     <Canvas
-      style={{ width: size, height: size }}
+      style={{ width: size(), height: size() }}
       draw={(ctx) => {
         ctx.save()
-        ctx.scale(k, k)
-        ctx.lineWidth = strokeWidth
+        ctx.scale(k(), k())
+        ctx.lineWidth = strokeWidth()
         ctx.lineCap = "round"
         ctx.lineJoin = "round"
-        for (const s of spec) drawShape(ctx, s, color)
+        for (const s of GLYPHS[props.name]) drawShape(ctx, s, color())
         ctx.restore()
       }}
     />
@@ -137,20 +134,14 @@ function drawShape(ctx: CanvasRenderingContext2D, s: Shape, color: string) {
 }
 
 /** `Spinner`：用内置 `spin` 动画 + Canvas 绘制。 */
-export function Spinner({
-  size = 16,
-  color = "#141414",
-}: {
-  size?: number
-  color?: string
-  className?: string
-}) {
-  const k = size / 24
+export function Spinner(props: { size?: number; color?: string; className?: string }) {
+  const size = () => props.size ?? 16
+  const k = () => size() / 24
   return (
     <View
       style={{
-        width: size,
-        height: size,
+        width: size(),
+        height: size(),
         animationName: "spin",
         animationDuration: "0.9s",
         animationTimingFunction: "linear",
@@ -158,16 +149,16 @@ export function Spinner({
       }}
     >
       <Canvas
-        style={{ width: size, height: size }}
+        style={{ width: size(), height: size() }}
         draw={(ctx) => {
           ctx.save()
-          ctx.scale(k, k)
+          ctx.scale(k(), k())
           ctx.lineWidth = 2.5
           ctx.lineCap = "round"
           ctx.globalAlpha = 0.18
           const bg = new Path2D()
           bg.arc(12, 12, 9, 0, Math.PI * 2)
-          ctx.strokeStyle = color
+          ctx.strokeStyle = props.color ?? "#141414"
           ctx.stroke(bg)
           ctx.globalAlpha = 1
           const arc = new Path2D()

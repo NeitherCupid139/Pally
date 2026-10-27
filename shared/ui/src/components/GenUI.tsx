@@ -27,12 +27,7 @@ import { StyledButton } from "../../../../apps/components/src/kit"
  * Places an overlay (anchored bottom-center) at a coordinate on the 400×200
  * map canvas. `w` 是锚定物的宽度（用于水平居中，NSH 无百分比 translate）。
  */
-function At({
-  x,
-  y,
-  w,
-  children,
-}: {
+function At(props: {
   x: number
   y: number
   w: number
@@ -42,15 +37,15 @@ function At({
     <View
       style={{
         position: "absolute",
-        left: `${x / 4}%`,
-        top: `${y / 2}%`,
-        width: w,
+        left: `${props.x / 4}%`,
+        top: `${props.y / 2}%`,
+        width: props.w,
         height: 0,
-        marginLeft: -w / 2,
+        marginLeft: -props.w / 2,
         alignItems: "center",
       }}
     >
-      {children}
+      {props.children}
     </View>
   )
 }
@@ -146,9 +141,9 @@ function CityMap() {
 const ROUTE = "M58 168C100 152 118 132 152 120S228 94 262 72S330 42 356 34"
 
 /** 大阪—京都路线图（Canvas 逐路径绘制；行驶小车与流动虚线未复刻，见 COMPAT C-19）。 */
-function RegionMap({ moving = false }: { moving?: boolean }) {
+function RegionMap(props: { moving?: boolean }) {
   const size = signal<{ w: number; h: number } | null>(null)
-  void moving
+  void props.moving
   return (
     <View
       style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }}
@@ -221,7 +216,7 @@ function RegionMap({ moving = false }: { moving?: boolean }) {
   )
 }
 
-function MapFrame({ children }: { children: JSX.Element | JSX.Element[] }) {
+function MapFrame(props: { children: JSX.Element | JSX.Element[] }) {
   return (
     <View
       style={{
@@ -233,7 +228,7 @@ function MapFrame({ children }: { children: JSX.Element | JSX.Element[] }) {
         boxShadow: "inset 0 0 0 1px rgba(0,0,0,0.06)",
       }}
     >
-      {children}
+      {props.children}
     </View>
   )
 }
@@ -263,31 +258,29 @@ function Marker() {
 
 const usd = (n: number) => `$${n.toLocaleString("en-US")}`
 
-function Rating({ h, light = false }: { h: Hotel; light?: boolean }) {
+function Rating(props: { h: Hotel; light?: boolean }) {
+  const light = () => props.light ?? false
   return (
     <View style={{ flexShrink: 0, flexDirection: "row", alignItems: "center", gap: 4 }}>
-      <Icon name="star" size={13} color={light ? "#fff" : "#F5A623"} />
-      <Text style={{ fontSize: 13, fontWeight: "500", color: light ? "#fff" : "rgba(0,0,0,0.8)" }}>
-        {h.rating}
+      <Icon name="star" size={13} color={light() ? "#fff" : "#F5A623"} />
+      <Text style={{ fontSize: 13, fontWeight: "500", color: light() ? "#fff" : "rgba(0,0,0,0.8)" }}>
+        {props.h.rating}
       </Text>
-      <Text style={{ fontSize: 13, fontWeight: "500", color: light ? "rgba(255,255,255,0.7)" : "rgba(0,0,0,0.4)" }}>
-        ({h.reviews})
+      <Text style={{ fontSize: 13, fontWeight: "500", color: light() ? "rgba(255,255,255,0.7)" : "rgba(0,0,0,0.4)" }}>
+        ({props.h.reviews})
       </Text>
     </View>
   )
 }
 
-export function HotelsCard({
-  m,
-  a,
-}: {
+export function HotelsCard(props: {
   m: Extract<Message, { kind: "hotels" }>
   a: Actions
 }) {
-  const focus = signal(m.options.find((o) => o.pick)?.id ?? m.options[0].id)
+  const focus = signal(props.m.options.find((o) => o.pick)?.id ?? props.m.options[0].id)
 
-  if (m.status === "booked") {
-    const h = m.options.find((o) => o.id === m.picked) ?? m.options[0]
+  if (props.m.status === "booked") {
+    const h = props.m.options.find((o) => o.id === props.m.picked) ?? props.m.options[0]
     const [roomName, roomSub] = h.room.split(" · ")
     return (
       <Card style={{ overflow: "hidden", padding: 0, maxWidth: 640 }}>
@@ -324,7 +317,7 @@ export function HotelsCard({
           >
             <Icon name="check" size={13} strokeWidth={2.6} color="#fff" />
             <Text style={{ fontSize: 12.5, fontWeight: "500", color: "#fff" }}>
-              已预订 · {m.confirmation}
+              已预订 · {props.m.confirmation}
             </Text>
           </View>
           <View style={{ position: "absolute", left: 16, right: 16, bottom: 14 }}>
@@ -334,7 +327,7 @@ export function HotelsCard({
             <View style={{ marginTop: 2, flexDirection: "row", alignItems: "center", gap: 8 }}>
               <Rating h={h} light />
               <Text style={{ fontSize: 13.5, color: "rgba(255,255,255,0.8)" }}>
-                · {h.area}, {m.city}
+                · {h.area}, {props.m.city}
               </Text>
             </View>
           </View>
@@ -346,7 +339,7 @@ export function HotelsCard({
                 ["入住", "11 月 14 日 周五", "15:00 后"],
                 ["退房", "11 月 17 日 周一", "11:00 前"],
                 ["房型", roomName, roomSub ?? ""],
-                ["总价", usd(h.price * m.nights), `${m.nights} 晚 · Ramp ••4417`],
+                ["总价", usd(h.price * props.m.nights), `${props.m.nights} 晚 · Ramp ••4417`],
               ] as [string, string, string][]
             ).map(([k, v, s]) => (
               <View
@@ -400,10 +393,10 @@ export function HotelsCard({
           <AppTile app="booking" size={28} />
           <View style={{ minWidth: 0 }}>
             <Text numberOfLines={1} style={{ fontSize: 16, fontWeight: "600", letterSpacing: -0.2 }}>
-              {m.city} · {m.dates}
+              {props.m.city} · {props.m.dates}
             </Text>
             <Text numberOfLines={1} style={{ fontSize: 13, color: "rgba(0,0,0,0.45)" }}>
-              {m.nights} 晚 · {m.guests} · 每晚 $400 以内
+              {props.m.nights} 晚 · {props.m.guests} · 每晚 $400 以内
             </Text>
           </View>
         </View>
@@ -415,7 +408,7 @@ export function HotelsCard({
       <View style={{ marginTop: 12 }}>
         <MapFrame>
           <CityMap />
-          {m.options.map((h) => {
+          {props.m.options.map((h) => {
             const on = focus() === h.id
             return (
               <At x={h.pin[0]} y={h.pin[1]} w={52}>
@@ -473,7 +466,7 @@ export function HotelsCard({
         style={{ marginTop: 12, marginHorizontal: -16, flexGrow: 0 }}
         contentStyle={{ paddingHorizontal: 16, gap: 10, paddingBottom: 4 }}
       >
-        {m.options.map((h) => {
+        {props.m.options.map((h) => {
           const on = focus() === h.id
           return (
             <View
@@ -553,7 +546,7 @@ export function HotelsCard({
                       </Text>
                     </Text>
                     <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.4)" }}>
-                      共 {usd(h.price * m.nights)}
+                      共 {usd(h.price * props.m.nights)}
                     </Text>
                   </View>
                   <If
@@ -563,7 +556,7 @@ export function HotelsCard({
                         label="预订"
                         variant={2}
                         size="md"
-                        onPress={() => a.pickHotel(m.id, h.id)}
+                        onPress={() => props.a.pickHotel(props.m.id, h.id)}
                       />
                     }
                   >
@@ -572,7 +565,7 @@ export function HotelsCard({
                       icon="check"
                       variant={0}
                       size="md"
-                      onPress={() => a.pickHotel(m.id, h.id)}
+                      onPress={() => props.a.pickHotel(props.m.id, h.id)}
                     />
                   </If>
                 </View>
@@ -593,17 +586,14 @@ export function HotelsCard({
 
 /* ------------------------------------------------------------------ ride */
 
-export function RideCard({
-  m,
-  a,
-}: {
+export function RideCard(props: {
   m: Extract<Message, { kind: "ride" }>
   a: Actions
 }) {
-  const sel = signal(m.picked ?? m.options[0].id)
-  const scheduled = m.status === "scheduled"
+  const sel = signal(props.m.picked ?? props.m.options[0].id)
+  const scheduled = props.m.status === "scheduled"
   const opt =
-    m.options.find((o) => o.id === (scheduled ? m.picked : sel())) ?? m.options[0]
+    props.m.options.find((o) => o.id === (scheduled ? props.m.picked : sel())) ?? props.m.options[0]
   return (
     <Card>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
@@ -614,7 +604,7 @@ export function RideCard({
               机场接机
             </Text>
             <Text numberOfLines={1} style={{ fontSize: 13, color: "rgba(0,0,0,0.45)" }}>
-              {m.when}
+              {props.m.when}
             </Text>
           </View>
         </View>
@@ -665,7 +655,7 @@ export function RideCard({
               >
                 <Icon name="mapPin" size={13} color="#fff" />
                 <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: "600", color: "#fff" }}>
-                  {m.to.name}
+                  {props.m.to.name}
                 </Text>
               </View>
               <View style={{ width: 8, height: 8, marginTop: -4, backgroundColor: "#141414", transform: [{ rotate: "45deg" }] }} />
@@ -687,14 +677,14 @@ export function RideCard({
           >
             <Icon name="car" size={14} color="rgba(0,0,0,0.8)" />
             <Text style={{ fontSize: 12, fontWeight: "600", fontVariant: ["tabular-nums"] }}>
-              {m.distance}
+              {props.m.distance}
             </Text>
           </View>
         </MapFrame>
       </View>
 
       <View style={{ marginTop: 8, borderRadius: 16, backgroundColor: "#fff", paddingHorizontal: 14, paddingTop: 12, boxShadow: "0 0 0 1px rgba(0,0,0,.05)" }}>
-        {[m.from, m.to].map((p, i) => (
+        {[props.m.from, props.m.to].map((p, i) => (
           <View style={{ flexDirection: "row", gap: 12 }}>
             <View style={{ position: "relative", width: 12, flexShrink: 0, alignItems: "center", paddingTop: 6 }}>
               <View
@@ -724,7 +714,7 @@ export function RideCard({
         ))}
       </View>
 
-      {scheduled && m.driver ? (
+      {scheduled && props.m.driver ? (
         <>
           <View style={{ marginTop: 8, flexDirection: "row", alignItems: "center", gap: 12, borderRadius: 16, backgroundColor: "#fff", paddingHorizontal: 14, paddingVertical: 12, boxShadow: "0 0 0 1px rgba(0,0,0,.05)" }}>
             <View
@@ -739,23 +729,23 @@ export function RideCard({
               }}
             >
               <Text style={{ fontSize: 14, fontWeight: "600", color: "#fff" }}>
-                {m.driver.initials}
+                {props.m.driver.initials}
               </Text>
             </View>
             <View style={{ minWidth: 0, flex: 1 }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                 <Text style={{ fontSize: 15, fontWeight: "600", letterSpacing: -0.2 }}>
-                  {m.driver.name}
+                  {props.m.driver.name}
                 </Text>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
                   <Icon name="star" size={11} color="#F5A623" />
                   <Text style={{ fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.5)" }}>
-                    {m.driver.rating}
+                    {props.m.driver.rating}
                   </Text>
                 </View>
               </View>
               <Text numberOfLines={1} style={{ fontSize: 13, color: "rgba(0,0,0,0.5)" }}>
-                {opt.name} · {m.driver.car}
+                {opt.name} · {props.m.driver.car}
               </Text>
             </View>
             <View
@@ -770,11 +760,11 @@ export function RideCard({
               }}
             >
               <Text style={{ fontSize: 12, fontWeight: "600", letterSpacing: 0.6 }}>
-                {m.driver.plate}
+                {props.m.driver.plate}
               </Text>
             </View>
           </View>
-          <Resolved>{m.driver.note}</Resolved>
+          <Resolved>{props.m.driver.note}</Resolved>
         </>
       ) : (
         <>
@@ -782,7 +772,7 @@ export function RideCard({
             accessibilityLabel="车型"
             style={{ marginTop: 8, flexDirection: "column", gap: 6 }}
           >
-            {m.options.map((o) => {
+            {props.m.options.map((o) => {
               const on = sel() === o.id
               return (
                 <View
@@ -835,7 +825,7 @@ export function RideCard({
             })}
           </View>
           <View style={{ marginTop: 14, flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 8 }}>
-            <Btn onClick={() => a.pickRide(m.id, sel())}>预约 {opt.name}</Btn>
+            <Btn onClick={() => props.a.pickRide(props.m.id, sel())}>预约 {opt.name}</Btn>
             <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
               会盯着 JL 7 航班，落地晚就自动顺延
             </Text>
@@ -857,25 +847,22 @@ const LINE: Record<"hunk" | "ctx" | "add" | "del", { bg?: string; fg: string }> 
 
 const MONO = { fontFamily: "monospace" } as const
 
-export function PrCard({
-  m,
-  a,
-}: {
+export function PrCard(props: {
   m: Extract<Message, { kind: "pr" }>
   a: Actions
 }) {
   const file = signal(0)
-  const merged = m.status === "merged"
-  const add = m.files.reduce((s, f) => s + f.add, 0)
-  const del = m.files.reduce((s, f) => s + f.del, 0)
-  const f = m.files[file()]
+  const merged = props.m.status === "merged"
+  const add = props.m.files.reduce((s, f) => s + f.add, 0)
+  const del = props.m.files.reduce((s, f) => s + f.del, 0)
+  const f = props.m.files[file()]
   return (
     <Card style={{ maxWidth: 640 }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
         <View style={{ minWidth: 0, flexDirection: "row", alignItems: "center", gap: 10 }}>
           <AppTile app="github" size={28} />
           <Text numberOfLines={1} style={{ fontSize: 13.5, color: "rgba(0,0,0,0.5)" }}>
-            {m.repo} <Text style={{ color: "rgba(0,0,0,0.35)" }}>#{m.number}</Text>
+            {props.m.repo} <Text style={{ color: "rgba(0,0,0,0.35)" }}>#{props.m.number}</Text>
           </Text>
         </View>
         {merged ? (
@@ -887,7 +874,7 @@ export function PrCard({
         )}
       </View>
       <Text style={{ marginTop: 8, fontSize: 17, fontWeight: "600", letterSpacing: -0.2 }}>
-        {m.title}
+        {props.m.title}
       </Text>
       <View style={{ marginTop: 8, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
         <View
@@ -905,7 +892,7 @@ export function PrCard({
         >
           <Icon name="gitBranch" size={13} color="rgba(0,0,0,0.7)" />
           <Text numberOfLines={1} style={{ ...MONO, fontSize: 12, color: "rgba(0,0,0,0.7)" }}>
-            {m.branch}
+            {props.m.branch}
           </Text>
         </View>
         <Icon name="arrowRight" size={13} color="rgba(0,0,0,0.35)" />
@@ -920,7 +907,7 @@ export function PrCard({
             boxShadow: "0 0 0 1px rgba(0,0,0,.06)",
           }}
         >
-          <Text style={{ ...MONO, fontSize: 12, color: "rgba(0,0,0,0.7)" }}>{m.base}</Text>
+          <Text style={{ ...MONO, fontSize: 12, color: "rgba(0,0,0,0.7)" }}>{props.m.base}</Text>
         </View>
         <Text style={{ ...MONO, marginLeft: 4, fontSize: 12.5, fontWeight: "600", color: "#1F7A3E" }}>
           +{add}
@@ -929,7 +916,7 @@ export function PrCard({
           −{del}
         </Text>
         <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.4)" }}>
-          · {m.files.length} 个文件
+          · {props.m.files.length} 个文件
         </Text>
       </View>
 
@@ -940,7 +927,7 @@ export function PrCard({
           style={{ flexGrow: 0, borderBottomWidth: 1, borderBottomColor: "rgba(0,0,0,0.06)" }}
           contentStyle={{ padding: 6, gap: 4 }}
         >
-          {m.files.map((x, i) => (
+          {props.m.files.map((x, i) => (
             <View
               onPress={() => file.set(i)}
               role="tab"
@@ -1025,7 +1012,7 @@ export function PrCard({
       </View>
 
       <View style={{ marginTop: 8, borderRadius: 16, backgroundColor: "#fff", paddingHorizontal: 14, boxShadow: "0 0 0 1px rgba(0,0,0,.05)" }}>
-        {m.checks.map((c, i) => (
+        {props.m.checks.map((c, i) => (
           <View
             style={{
               flexDirection: "row",
@@ -1059,7 +1046,7 @@ export function PrCard({
 
       {merged ? (
         <Resolved icon={<Icon name="gitMerge" size={15} color="#8250DF" />}>
-          你已合并进 {m.base} · {m.mergedAt}
+          你已合并进 {props.m.base} · {props.m.mergedAt}
         </Resolved>
       ) : (
         <View style={{ marginTop: 14, flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 8 }}>
@@ -1068,7 +1055,7 @@ export function PrCard({
             icon="git-merge"
             variant={0}
             size="lg"
-            onPress={() => a.merge(m.id)}
+            onPress={() => props.a.merge(props.m.id)}
           />
           <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
             squash 合并后发布到 Cloudflare
@@ -1136,9 +1123,9 @@ function Sparkline() {
   )
 }
 
-export function DeployCard({ m }: { m: Extract<Message, { kind: "deploy" }> }) {
-  const logs = m.logs.slice(-7)
-  const offset = m.logs.length - logs.length
+export function DeployCard(props: { m: Extract<Message, { kind: "deploy" }> }) {
+  const logs = props.m.logs.slice(-7)
+  const offset = props.m.logs.length - logs.length
   return (
     <Card style={{ maxWidth: 640 }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
@@ -1146,14 +1133,14 @@ export function DeployCard({ m }: { m: Extract<Message, { kind: "deploy" }> }) {
           <AppTile app="cloudflare" size={28} />
           <View style={{ minWidth: 0 }}>
             <Text numberOfLines={1} style={{ ...MONO, fontSize: 15, fontWeight: "600", letterSpacing: -0.2 }}>
-              {m.worker}
+              {props.m.worker}
             </Text>
             <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.45)" }}>
-              Cloudflare Workers · {m.env}
+              Cloudflare Workers · {props.m.env}
             </Text>
           </View>
         </View>
-        {m.live ? (
+        {props.m.live ? (
           <Pill tone="green">已上线</Pill>
         ) : (
           <Pill tone="blue" pulse>
@@ -1164,8 +1151,8 @@ export function DeployCard({ m }: { m: Extract<Message, { kind: "deploy" }> }) {
 
       <View style={{ marginTop: 12, display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6 }}>
         {STAGES.map((s, i) => {
-          const done = i < m.stage || m.live
-          const cur = i === m.stage && !m.live
+          const done = i < props.m.stage || props.m.live
+          const cur = i === props.m.stage && !props.m.live
           return (
             <View style={{ minWidth: 0 }}>
               <View style={{ height: 4, overflow: "hidden", borderRadius: 999, backgroundColor: "rgba(0,0,0,0.07)" }}>
@@ -1178,7 +1165,7 @@ export function DeployCard({ m }: { m: Extract<Message, { kind: "deploy" }> }) {
                       ? "100%"
                       : cur
                         ? i === 2
-                          ? `${Math.max(8, m.rollout)}%`
+                          ? `${Math.max(8, props.m.rollout)}%`
                           : "55%"
                         : "0%",
                     transitionProperty: "all",
@@ -1199,7 +1186,7 @@ export function DeployCard({ m }: { m: Extract<Message, { kind: "deploy" }> }) {
                 </Text>
                 {i === 2 && cur && (
                   <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.4)", fontVariant: ["tabular-nums"] }}>
-                    {m.rollout}%
+                    {props.m.rollout}%
                   </Text>
                 )}
               </View>
@@ -1242,7 +1229,7 @@ export function DeployCard({ m }: { m: Extract<Message, { kind: "deploy" }> }) {
             {l}
           </Text>
         ))}
-        {!m.live && (
+        {!props.m.live && (
           <View
             style={{
               width: 7,
@@ -1257,10 +1244,10 @@ export function DeployCard({ m }: { m: Extract<Message, { kind: "deploy" }> }) {
         )}
       </View>
 
-      {m.live && m.metrics && (
+      {props.m.live && props.m.metrics && (
         <>
           <View style={{ marginTop: 8, display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
-            {m.metrics.map((x) => (
+            {props.m.metrics.map((x) => (
               <View
                 style={{
                   minWidth: 0,
@@ -1312,14 +1299,14 @@ export function DeployCard({ m }: { m: Extract<Message, { kind: "deploy" }> }) {
             <Icon name="globe" size={18} color="rgba(0,0,0,0.45)" />
             <View style={{ minWidth: 0, flex: 1 }}>
               <Text numberOfLines={1} style={{ ...MONO, fontSize: 13.5, fontWeight: "500" }}>
-                {m.url}
+                {props.m.url}
               </Text>
               <Text numberOfLines={1} style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
-                版本 {m.version} · 330+ 城市在服务
+                版本 {props.m.version} · 330+ 城市在服务
               </Text>
             </View>
           </View>
-          <Resolved>{m.at} 上线 · 60 分钟内自动回滚待命</Resolved>
+          <Resolved>{props.m.at} 上线 · 60 分钟内自动回滚待命</Resolved>
         </>
       )}
     </Card>

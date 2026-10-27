@@ -119,11 +119,7 @@ export function Wallpaper() {
 }
 
 /** 浏览器铬 + 地址栏。 */
-function BrowserWindow({
-  url,
-  maxWidth,
-  children,
-}: {
+function BrowserWindow(props: {
   url: string
   maxWidth?: number
   children: JSX.Element
@@ -132,7 +128,7 @@ function BrowserWindow({
     <View
       style={{
         width: "100%",
-        maxWidth,
+        maxWidth: props.maxWidth,
         overflow: "hidden",
         borderRadius: 10,
         backgroundColor: "#fff",
@@ -176,11 +172,11 @@ function BrowserWindow({
           }}
         >
           <SmallLock />
-          <Text style={{ fontSize: 10.5, color: "rgba(0,0,0,0.45)" }}>{url}</Text>
+          <Text style={{ fontSize: 10.5, color: "rgba(0,0,0,0.45)" }}>{props.url}</Text>
         </View>
         <View style={{ width: 29 }} />
       </View>
-      {children}
+      {props.children}
     </View>
   )
 }
@@ -217,11 +213,7 @@ function SalesforceLogo() {
   )
 }
 
-function Login({
-  interactive,
-  loading,
-  onSubmit,
-}: {
+function Login(props: {
   interactive: boolean
   loading: boolean
   onSubmit?: () => void
@@ -242,7 +234,7 @@ function Login({
     placeholderColor: "rgba(0,0,0,0.35)",
   }
   const submit = () => {
-    if (interactive && ready() && !loading) onSubmit?.()
+    if (props.interactive && ready() && !props.loading) props.onSubmit?.()
   }
   return (
     <BrowserWindow url="login.salesforce.com" maxWidth={400}>
@@ -270,8 +262,8 @@ function Login({
             autoCorrect={false}
             value={email()}
             onChange={email.set}
-            readonly={!interactive}
-            autoFocus={interactive}
+            readonly={!props.interactive}
+            autoFocus={props.interactive}
             style={field}
           />
           <Input
@@ -281,14 +273,14 @@ function Login({
             autoCorrect={false}
             value={pw()}
             onChange={pw.set}
-            readonly={!interactive}
+            readonly={!props.interactive}
             onSubmit={submit}
             style={field}
           />
         </View>
         <View
           onPress={submit}
-          disabled={!interactive}
+          disabled={!props.interactive}
           role="button"
           style={{
             marginTop: 16,
@@ -300,10 +292,10 @@ function Login({
             gap: 6,
             borderRadius: 8,
             backgroundColor: "#2f2f2f",
-            opacity: interactive && !ready() ? 0.5 : 1,
+            opacity: props.interactive && !ready() ? 0.5 : 1,
           }}
         >
-          {loading ? (
+          {props.loading ? (
             <Spinner size={15} color="#fff" />
           ) : (
             <Text style={{ fontSize: 13, fontWeight: "500", color: "#fff" }}>
@@ -330,7 +322,7 @@ const ACCOUNTS: [string, string, string][] = [
   ["Wayne Biotech", "$143k", "有流失风险"],
 ]
 
-function Accounts({ scanning }: { scanning: boolean }) {
+function Accounts(props: { scanning: boolean }) {
   const cell = (grow: number) => ({ flexGrow: grow, flexBasis: 0, minWidth: 0 })
   return (
     <BrowserWindow url="northbeam.lightning.force.com" maxWidth={620}>
@@ -369,7 +361,7 @@ function Accounts({ scanning }: { scanning: boolean }) {
           </Text>
         </View>
         <View style={{ position: "relative" }}>
-          {scanning && (
+          {props.scanning && (
             <View
               pointerEvents="none"
               style={{
@@ -429,7 +421,7 @@ function Accounts({ scanning }: { scanning: boolean }) {
 }
 
 /** bot 光标（动画未复刻，静态显示，见 COMPAT C-1）。 */
-export function BotCursor({ name, color }: { name: string; color: string }) {
+export function BotCursor(props: { name: string; color: string }) {
   return (
     <View
       pointerEvents="none"
@@ -441,7 +433,7 @@ export function BotCursor({ name, color }: { name: string; color: string }) {
           const p = new Path2D("M3 2l13 6.5-5.6 1.6L8 16 3 2Z")
           ctx.lineWidth = 1.4
           ctx.lineJoin = "round"
-          ctx.fillStyle = color
+          ctx.fillStyle = props.color
           ctx.strokeStyle = "#fff"
           ctx.fill(p)
           ctx.stroke(p)
@@ -455,27 +447,23 @@ export function BotCursor({ name, color }: { name: string; color: string }) {
           borderRadius: 999,
           paddingHorizontal: 8,
           paddingVertical: 2,
-          backgroundColor: color,
+          backgroundColor: props.color,
           boxShadow: "0 1px 2px rgba(0,0,0,0.2)",
         }}
       >
-        <Text style={{ fontSize: 11, fontWeight: "500", color: "#fff" }}>{name}</Text>
+        <Text style={{ fontSize: 11, fontWeight: "500", color: "#fff" }}>{props.name}</Text>
       </View>
     </View>
   )
 }
 
-export default function ComputerScreen({
-  screen,
-  interactive = false,
-  onSubmit,
-  bot,
-}: {
+export default function ComputerScreen(props: {
   screen: Screen
   interactive?: boolean
   onSubmit?: () => void
   bot: { name: string; color: string }
 }) {
+  const interactive = () => props.interactive ?? false
   return (
     <View
       style={{
@@ -501,15 +489,15 @@ export default function ComputerScreen({
           padding: 16,
         }}
       >
-        {(screen === "login" || screen === "loading") && (
+        {(props.screen === "login" || props.screen === "loading") && (
           <Login
-            interactive={interactive}
-            loading={screen === "loading"}
-            onSubmit={onSubmit}
+            interactive={interactive()}
+            loading={props.screen === "loading"}
+            onSubmit={props.onSubmit}
           />
         )}
-        {screen === "accounts" && <Accounts scanning={!interactive} />}
-        {screen === "desktop" && (
+        {props.screen === "accounts" && <Accounts scanning={!interactive()} />}
+        {props.screen === "desktop" && (
           <View
             style={{
               borderRadius: 999,
@@ -527,28 +515,24 @@ export default function ComputerScreen({
           </View>
         )}
       </View>
-      {screen === "accounts" && !interactive && (
-        <BotCursor name={bot.name} color={bot.color} />
+      {props.screen === "accounts" && !interactive() && (
+        <BotCursor name={props.bot.name} color={props.bot.color} />
       )}
     </View>
   )
 }
 
 /** 固定设计尺寸渲染 children，并按容器宽度缩放。 */
-export function Scaled({
-  w,
-  h,
-  children,
-}: {
+export function Scaled(props: {
   w: number
   h: number
   children: JSX.Element
 }) {
   const { size, onLayout } = useMeasuredSize()
-  const s = () => (size() ? size()!.w / w : 0.7)
+  const s = () => (size() ? size()!.w / props.w : 0.7)
   return (
     <View
-      style={{ position: "relative", width: "100%", aspectRatio: w / h, overflow: "hidden" }}
+      style={{ position: "relative", width: "100%", aspectRatio: props.w / props.h, overflow: "hidden" }}
       onLayout={onLayout}
     >
       <View
@@ -556,13 +540,13 @@ export function Scaled({
           position: "absolute",
           left: 0,
           top: 0,
-          width: w,
-          height: h,
+          width: props.w,
+          height: props.h,
           transform: [{ scale: s() }],
           transformOrigin: "0 0",
         }}
       >
-        {children}
+        {props.children}
       </View>
     </View>
   )
