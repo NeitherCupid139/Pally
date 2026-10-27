@@ -107,6 +107,7 @@ import {
 	ScrollShadowDemo,
 	SliderDemo,
 } from "./kit-controls";
+import { IconsDemo } from "./demos-icons";
 
 // ---------------------------------------------------------------------------
 // Button（kit-button / m-button 共用）
@@ -705,6 +706,8 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	"kit-typography": TypographyDemo,
 	"kit-kbd": KbdDemo,
 	"kit-scroll-shadow": ScrollShadowDemo,
+	// ---- 图标页（不是套件组件：lucide 字形总表，见 demos-icons.tsx） ----
+	"icons": IconsDemo,
 	// ---- Kit Mobile（移动；与桌面同一颗组件的移动文档页） ----
 	"m-button": ButtonDemo,
 	"m-close-button": CloseButtonDemo,

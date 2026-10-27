@@ -181,6 +181,10 @@ export const CATEGORY_NAV: NavGroup[] = [
 		],
 	},
 	{
+		title: "Icons",
+		items: [{ id: "icons", label: "图标", icon: "grid-2x2" }],
+	},
+	{
 		title: "Typography and Utilities",
 		items: [
 			{ id: "kit-typography", label: "Typography", mono: true },
