@@ -409,7 +409,7 @@ export function HotelsCard(props: {
         <MapFrame>
           <CityMap />
           {props.m.options.map((h) => {
-            const on = focus() === h.id
+            // 选中态**当场读** `focus()`：算进 const 就是挂载快照（COMPAT C-28）。
             return (
               <At x={h.pin[0]} y={h.pin[1]} w={52}>
                 <View
@@ -421,7 +421,7 @@ export function HotelsCard(props: {
                     bottom: 0,
                     flexDirection: "column",
                     alignItems: "center",
-                    transform: on ? [{ scale: 1.1 }] : undefined,
+                    transform: focus() === h.id ? [{ scale: 1.1 }] : undefined,
                   }}
                 >
                   <View
@@ -429,7 +429,7 @@ export function HotelsCard(props: {
                       borderRadius: 999,
                       paddingHorizontal: 8,
                       paddingVertical: 4,
-                      backgroundColor: on ? "#141414" : "#fff",
+                      backgroundColor: focus() === h.id ? "#141414" : "#fff",
                       boxShadow: "0 3px 10px -2px rgba(0,0,0,.3)",
                     }}
                   >
@@ -437,7 +437,7 @@ export function HotelsCard(props: {
                       style={{
                         fontSize: 12,
                         fontWeight: "600",
-                        color: on ? "#fff" : "#000",
+                        color: focus() === h.id ? "#fff" : "#000",
                         fontVariant: ["tabular-nums"],
                       }}
                     >
@@ -449,7 +449,7 @@ export function HotelsCard(props: {
                       width: 8,
                       height: 8,
                       marginTop: -4,
-                      backgroundColor: on ? "#141414" : "#fff",
+                      backgroundColor: focus() === h.id ? "#141414" : "#fff",
                       transform: [{ rotate: "45deg" }],
                     }}
                   />
@@ -467,7 +467,6 @@ export function HotelsCard(props: {
         contentStyle={{ paddingHorizontal: 16, gap: 10, paddingBottom: 4 }}
       >
         {props.m.options.map((h) => {
-          const on = focus() === h.id
           return (
             <View
               onPress={() => focus.set(h.id)}
@@ -477,9 +476,10 @@ export function HotelsCard(props: {
                 overflow: "hidden",
                 borderRadius: 18,
                 backgroundColor: "#fff",
-                boxShadow: on
-                  ? "0 0 0 2px #141414, 0 10px 24px -12px rgba(0,0,0,.35)"
-                  : "0 0 0 1px rgba(0,0,0,.06)",
+                boxShadow:
+                  focus() === h.id
+                    ? "0 0 0 2px #141414, 0 10px 24px -12px rgba(0,0,0,.35)"
+                    : "0 0 0 1px rgba(0,0,0,.06)",
               }}
             >
               <View style={{ position: "relative", height: 132 }}>
@@ -773,12 +773,11 @@ export function RideCard(props: {
             style={{ marginTop: 8, flexDirection: "column", gap: 6 }}
           >
             {props.m.options.map((o) => {
-              const on = sel() === o.id
               return (
                 <View
                   onPress={() => sel.set(o.id)}
                   role="radio"
-                  accessibilityState={{ checked: on }}
+                  accessibilityState={{ checked: sel() === o.id }}
                   style={{
                     flexDirection: "row",
                     alignItems: "center",
@@ -787,9 +786,10 @@ export function RideCard(props: {
                     backgroundColor: "#fff",
                     paddingHorizontal: 14,
                     paddingVertical: 10,
-                    boxShadow: on
-                      ? "0 0 0 2px #141414"
-                      : "0 0 0 1px rgba(0,0,0,.05)",
+                    boxShadow:
+                      sel() === o.id
+                        ? "0 0 0 2px #141414"
+                        : "0 0 0 1px rgba(0,0,0,.05)",
                   }}
                 >
                   <View

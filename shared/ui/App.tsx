@@ -356,10 +356,10 @@ export function App(): JSX.Element {
     >
       <Sidebar
         bots={bots()}
-        activeId={activeId()}
+        activeId={activeId}
         typing={typing()}
         visible={desktop || onList()}
-        home={deskHome()}
+        home={deskHome}
         onHome={() => deskHome.set(true)}
         onSelect={select}
         onNew={() => openDialog("new-bot")}

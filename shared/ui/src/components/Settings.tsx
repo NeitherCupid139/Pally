@@ -590,17 +590,18 @@ function ApprovalsSection(props: SettingsProps) {
 
 function AppsSection(props: SettingsProps) {
     const ids = Object.keys(APPS) as AppId[]
-    const on = ids.filter((a) => props.connections()[a])
-    const off = ids.filter((a) => !props.connections()[a])
+    // 名单也当场读：断/连一个应用后两组要立刻换位（算进 const 就是挂载快照）。
+    const on = () => ids.filter((a) => props.connections()[a])
+    const off = () => ids.filter((a) => !props.connections()[a])
     // 断开要过二次确认（它会撤掉 bot 在该应用上的登录态）。
     const asking = signal<AppId | null>(null)
     return (
       <>
         <Group
-          title={`已连接 · ${on.length}`}
+          title={`已连接 · ${on().length}`}
           footer="连接与断开都只改本机的授权镜像；真正的凭据在 bot 那台电脑上，由 pally CLI 的 grant.* 管理。"
         >
-          {on.map((a, i) => (
+          {on().map((a, i) => (
             <AppRow
               app={a}
               on
@@ -609,12 +610,12 @@ function AppsSection(props: SettingsProps) {
             />
           ))}
         </Group>
-        {off.length > 0 && (
+        {off().length > 0 && (
           <Group
             title="可用"
             footer="连接时会打开 bot 电脑上的登录页，你的密码不会离开那台机器。"
           >
-            {off.map((a, i) => (
+            {off().map((a, i) => (
               <AppRow
                 app={a}
                 on={false}

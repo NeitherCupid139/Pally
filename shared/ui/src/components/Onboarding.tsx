@@ -850,12 +850,12 @@ export default function Onboarding(props: {
                     }}
                   >
                     {CHOICES.map((a) => {
-                      const on = apps().includes(a)
+                      // 选中态当场读 `apps()`（算进 const 就是挂载快照）。
                       return (
                         <View
                           onPress={() => toggle(a)}
                           role="button"
-                          accessibilityState={{ selected: on }}
+                          accessibilityState={{ selected: apps().includes(a) }}
                           style={{
                             position: "relative",
                             flexDirection: "column",
@@ -863,8 +863,8 @@ export default function Onboarding(props: {
                             gap: 10,
                             borderRadius: 18,
                             padding: 14,
-                            backgroundColor: on ? "#F4F4F1" : "#fff",
-                            boxShadow: on
+                            backgroundColor: apps().includes(a) ? "#F4F4F1" : "#fff",
+                            boxShadow: apps().includes(a)
                               ? "inset 0 0 0 1.5px #141414"
                               : "inset 0 0 0 1px rgba(0,0,0,.09)",
                           }}
@@ -895,12 +895,12 @@ export default function Onboarding(props: {
                               alignItems: "center",
                               justifyContent: "center",
                               borderRadius: 999,
-                              ...(on
+                              ...(apps().includes(a)
                                 ? { backgroundColor: "#141414" }
                                 : { boxShadow: "inset 0 0 0 1.5px rgba(0,0,0,.18)" }),
                             }}
                           >
-                            {on && <CheckBadge size={12} stroke={3} />}
+                            {apps().includes(a) && <CheckBadge size={12} stroke={3} />}
                           </View>
                         </View>
                       )
@@ -1061,20 +1061,19 @@ export default function Onboarding(props: {
                   </View>
                   <View style={{ marginTop: 20, gap: 8 }}>
                     {[...TEMPLATES, null].map((t, i) => {
-                      const on = tpl() === i
                       return (
                         <View
                           onPress={() => pickTemplate(i)}
                           role="radio"
-                          accessibilityState={{ checked: on }}
+                          accessibilityState={{ checked: tpl() === i }}
                           style={{
                             flexDirection: "row",
                             alignItems: "center",
                             gap: 12,
                             borderRadius: 18,
                             padding: 12,
-                            backgroundColor: on ? "#F4F4F1" : "transparent",
-                            boxShadow: on
+                            backgroundColor: tpl() === i ? "#F4F4F1" : "transparent",
+                            boxShadow: tpl() === i
                               ? "inset 0 0 0 1.5px #141414"
                               : "inset 0 0 0 1px rgba(0,0,0,.09)",
                           }}

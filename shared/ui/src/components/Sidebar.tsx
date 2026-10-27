@@ -116,10 +116,11 @@ function Bubble(props: { bot: Bot; bubble: string }) {
 
 export default function Sidebar(props: {
   bots: Bot[]
-  activeId: string
+  /** 访问器：选中态随时在变，值传进来就冻在挂载那一刻（COMPAT C-28）。 */
+  activeId: () => string
   typing: Record<string, boolean>
   visible: boolean
-  home: boolean
+  home: () => boolean
   onHome: () => void
   onSelect: (id: string) => void
   onNew: () => void
@@ -238,7 +239,7 @@ export default function Sidebar(props: {
                 label="主页"
                 iconOnly
                 size="md"
-                selected={() => props.home}
+                selected={props.home}
                 onToggle={props.onHome}
               />
               {needs() > 0 && (
@@ -422,8 +423,8 @@ export default function Sidebar(props: {
         {/* 普通列表 */}
         <Each of={list()} key={(b) => b.id}>
           {(b) => {
-            const active = b().id === props.activeId
-            const isTyping = !!props.typing[b().id]
+            const active = () => b().id === props.activeId()
+            const isTyping = () => !!props.typing[b().id]
             return (
               <View
                 ref={rowRef(b().id)}
@@ -442,7 +443,7 @@ export default function Sidebar(props: {
                     borderRadius: 16,
                     paddingHorizontal: 12,
                     paddingVertical: 11,
-                    backgroundColor: active ? "rgba(0,0,0,0.055)" : "transparent",
+                    backgroundColor: active() ? "rgba(0,0,0,0.055)" : "transparent",
                   }}
                 >
                   <View style={{ position: "relative" }}>
@@ -516,14 +517,14 @@ export default function Sidebar(props: {
                       style={{
                         marginTop: 2,
                         fontSize: 14.5,
-                        color: isTyping
+                        color: isTyping()
                           ? "#2F6BEA"
                           : b().unread
                             ? "rgba(0,0,0,0.7)"
                             : "rgba(0,0,0,0.45)",
                       }}
                     >
-                      {isTyping ? "正在干活…" : preview(b().messages.at(-1))}
+                      {isTyping() ? "正在干活…" : preview(b().messages.at(-1))}
                     </Text>
                   </View>
                 </View>

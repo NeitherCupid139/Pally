@@ -287,7 +287,8 @@ export default function TasksPage(props: {
         <Section title="本机任务（pally CLI）" count={liveTasks().length}>
           <Each of={liveTasks()} key={(t: LiveTask) => t.id}>
             {(t: import("nsh").Accessor<LiveTask>) => {
-              const approval = liveApprovals().find((a) => a.task_id === t().id)
+              // 审批行**当场读**：算进 const 就是挂载快照（COMPAT C-28）。
+              const approval = () => liveApprovals().find((a) => a.task_id === t().id)
               return (
                 <View
                   style={{
@@ -312,16 +313,21 @@ export default function TasksPage(props: {
                       {t().title}
                     </Text>
                   </View>
-                  {approval ? (
+                  <If
+                    when={approval()}
+                    else={
+                      <If when={t().needs_human}>
+                        <Spinner size={18} color="#2F6BEA" />
+                      </If>
+                    }
+                  >
                     <StyledButton
-                      label={`审批 ${approval.risk}`}
+                      label={`审批 ${approval()!.risk}`}
                       variant={0}
                       size="sm"
-                      onPress={() => bridgeCommand("decideApproval", { id: approval.id })}
+                      onPress={() => bridgeCommand("decideApproval", { id: approval()!.id })}
                     />
-                  ) : t().needs_human ? (
-                    <Spinner size={18} color="#2F6BEA" />
-                  ) : null}
+                  </If>
                 </View>
               )
             }}

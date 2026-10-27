@@ -307,7 +307,8 @@ function ApprovalCard(props: {
 }) {
   const open = signal(false)
   const drafts = props.m.drafts ?? []
-  const shown = open() ? drafts : drafts.slice(0, 1)
+  // 展开态当场读 `open()`（算进 const 就是挂载快照）。
+  const shown = () => (open() ? drafts : drafts.slice(0, 1))
   return (
     <Card>
       <View
@@ -385,7 +386,7 @@ function ApprovalCard(props: {
 
       {drafts.length > 0 && (
         <View style={{ marginTop: 12, gap: 8 }}>
-          {shown.map((d, i) => (
+          {shown().map((d, i) => (
             <DraftView d={d} compact={!open()} />
           ))}
           <View
@@ -490,7 +491,8 @@ function PermissionCard(props: {
         }}
       >
         {props.m.apps.map(({ app, scope }, i) => {
-          const checked = pending ? !!on()[app] : (props.m.granted ?? []).includes(app)
+          // 勾选态当场读 `on()`（信号）与 props；算进 const 会冻在首帧。
+          const checked = () => (pending ? !!on()[app] : (props.m.granted ?? []).includes(app))
           return (
             <View
               onPress={
@@ -499,7 +501,7 @@ function PermissionCard(props: {
                   : undefined
               }
               role={pending ? "checkbox" : undefined}
-              accessibilityState={{ checked }}
+              accessibilityState={{ checked: checked() }}
               style={{
                 flexDirection: "row",
                 alignItems: "center",
@@ -528,7 +530,7 @@ function PermissionCard(props: {
                   height: 26,
                   flexShrink: 0,
                   borderRadius: 999,
-                  backgroundColor: checked ? "#22A355" : "rgba(0,0,0,0.15)",
+                  backgroundColor: checked() ? "#22A355" : "rgba(0,0,0,0.15)",
                   opacity: pending ? 1 : 0.6,
                 }}
               >
@@ -536,7 +538,7 @@ function PermissionCard(props: {
                   style={{
                     position: "absolute",
                     top: 3,
-                    left: checked ? 21 : 3,
+                    left: checked() ? 21 : 3,
                     width: 20,
                     height: 20,
                     borderRadius: 999,
