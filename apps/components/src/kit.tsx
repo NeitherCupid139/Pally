@@ -111,7 +111,12 @@ export const BUTTON_SIZES = {
 	lg: { height: 40, px: space.x4, fontSize: text.base.size, scale: 0.96 },
 } as const;
 
-/** 套件共用的按钮：一颗 nsh/base Button + 上面搭好的档位（无信号派生样式）。 */
+/** 套件共用的按钮：一颗 nsh/base Button + 上面搭好的档位。
+ *
+ * **`disabled` 收布尔或访问器**（`disabled={() => !ok()}`）：组件体只跑一次，
+ * 把 `props.disabled` 读进 `const style` 就是快照——2026-10-27 人工报「新建 bot
+ * 输入了名字，创建钮还是灰的」，根因即此。所以禁用相关的三处（opacity /
+ * onPress / hoverStyle）都在 JSX 表达式里**当场读** `off()`，由信号驱动重算。 */
 export function StyledButton(props: {
 	label: string;
 	/** `BUTTON_VARIANTS` 下标，默认 primary。 */
@@ -122,8 +127,8 @@ export function StyledButton(props: {
 	/** 只有图标（label 进 accessibilityLabel）。 */
 	iconOnly?: boolean;
 	onPress?: () => void;
-	/** 禁用态：0.5 不透明度、不响应。 */
-	disabled?: boolean;
+	/** 禁用态：0.5 不透明度、不响应（可传访问器，动态态用它）。 */
+	disabled?: boolean | (() => boolean);
 	/** 撑满所在容器的宽（fullWidth）。 */
 	stretch?: boolean;
 	/** 强制前景色（个别组件要 currentColor 语义时用）。 */
@@ -132,6 +137,8 @@ export function StyledButton(props: {
 	const variant = BUTTON_VARIANTS[props.variant ?? 0];
 	const dims = BUTTON_SIZES[props.size ?? "md"];
 	const fg = props.fg ?? variant.fg;
+	/** 每次读都重新求值（JSX 表达式里现读现得，不是挂载快照）。 */
+	const off = () => (typeof props.disabled === "function" ? props.disabled() : !!props.disabled);
 	const style: ViewStyle = {
 		flexDirection: "row",
 		alignItems: "center",
@@ -142,7 +149,6 @@ export function StyledButton(props: {
 		paddingHorizontal: props.iconOnly ? 0 : dims.px,
 		borderRadius: 999,
 		backgroundColor: variant.bg,
-		opacity: props.disabled ? 0.5 : 1,
 		// transform 250ms ease（bg 的 100ms 近似为直切——NSH 只有单一时长档）
 		transitionProperty: "transform",
 		transitionDuration: 250,
@@ -155,10 +161,12 @@ export function StyledButton(props: {
 	if (props.stretch) style.alignSelf = "stretch";
 	return (
 		<Button
-			onPress={props.disabled ? () => {} : props.onPress}
+			onPress={() => {
+				if (!off()) props.onPress?.();
+			}}
 			accessibilityLabel={props.label}
-			style={style}
-			hoverStyle={props.disabled ? {} : { backgroundColor: variant.hover }}
+			style={[style, { opacity: off() ? 0.5 : 1 }]}
+			hoverStyle={off() ? {} : { backgroundColor: variant.hover }}
 			activeStyle={{
 				backgroundColor: variant.pressed,
 				transform: [{ scale: dims.scale }],

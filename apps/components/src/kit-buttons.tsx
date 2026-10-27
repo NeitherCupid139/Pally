@@ -369,16 +369,20 @@ function ButtonGroupDemo() {
 // CloseButton
 // ---------------------------------------------------------------------------
 
-/** CloseButton：24×24、圆角 12、bg-default、muted 图标、按下 scale 0.93。 */
+/** CloseButton：24×24、圆角 12、bg-default、muted 图标、按下 scale 0.93。
+ *  `disabled` 同 `StyledButton` 收布尔或访问器（禁用态不在挂载时定死）。 */
 function CloseButton(props: {
 	icon?: string;
 	onPress?: () => void;
-	disabled?: boolean;
+	disabled?: boolean | (() => boolean);
 	label?: string;
 }) {
+	const off = () => (typeof props.disabled === "function" ? props.disabled() : !!props.disabled);
 	return (
 		<Button
-			onPress={props.disabled ? () => {} : props.onPress}
+			onPress={() => {
+				if (!off()) props.onPress?.();
+			}}
 			accessibilityLabel={props.label ?? "Close"}
 			style={{
 				width: 24,
@@ -388,12 +392,12 @@ function CloseButton(props: {
 				borderRadius: 12,
 				padding: 4,
 				backgroundColor: T.defaultBg,
-				opacity: props.disabled ? 0.5 : 1,
+				opacity: off() ? 0.5 : 1,
 				transitionProperty: "transform",
 				transitionDuration: 250,
 				transitionTimingFunction: "ease",
 			}}
-			hoverStyle={props.disabled ? {} : { backgroundColor: T.defaultHover }}
+			hoverStyle={off() ? {} : { backgroundColor: T.defaultHover }}
 			activeStyle={{ backgroundColor: T.defaultHover, transform: [{ scale: 0.93 }] }}
 		>
 			<Icon name={props.icon ?? "x"} size={16} color={T.muted} />

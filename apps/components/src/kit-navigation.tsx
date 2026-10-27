@@ -10,6 +10,9 @@
 // 2px accent 条；Menu / Dropdown 为自绘浮层（白卡 p 4、条目 min-h 36 圆角
 // 16、hover default、danger 红、勾在起端），由 KitPopover（层 1 Overlay）
 // 承载——根 surface 顶层不跨块压盖，点外部 / ESC / 再按触发器都收起。
+//
+// `MenuBody` / `MenuEntry` 已导出（2026-10-27）：app 的菜单不再自绘——`shared/ui`
+// 的侧边栏 bot 菜单与 Composer「添加」菜单都直接复用它。
 
 import { Text, View, effect, signal, type JSX, type YNode } from "nsh";
 import { createAnimatedValue, type Easing } from "nsh";
@@ -483,16 +486,25 @@ function TabsKitDemo() {
 // Menu / Dropdown
 // ---------------------------------------------------------------------------
 
-interface MenuEntry {
+/** 一条菜单项。`pick` 用 label（浮层体按 label 回调）。 */
+export interface MenuEntry {
 	label: string;
 	icon?: string;
 	danger?: boolean;
 	separator?: boolean;
 	description?: string;
+	/** 置灰不响应（0.4 透明度、无 hover 底）。 */
+	disabled?: boolean;
+	/** 起端勾选态；不传时按 `picked()` 与 label 相等判定（HeroUI 的单项选择档）。
+	 *  动作类菜单（置顶 / 标未读）传默认值即可，让图标自己说话。 */
+	checked?: boolean;
 }
 
-/** 菜单浮层体：白卡 p 4、条目 min-h 36 圆角 16、hover default、勾起端。 */
-function MenuBody(props: { items: MenuEntry[]; picked: () => string; onPick: (label: string) => void; width?: number }) {
+/** 菜单浮层体：白卡 p 4、条目 min-h 36 圆角 16、hover default、勾起端。
+ *
+ *  app 可直接复用（`shared/ui` 的侧边栏 bot 菜单就是它）：配 `KitPopover`
+ *  当浮层体、`AlertDialog` 收尾危险动作。 */
+export function MenuBody(props: { items: MenuEntry[]; picked: () => string; onPick: (label: string) => void; width?: number }) {
 	return (
 		<View
 			style={{
@@ -510,7 +522,9 @@ function MenuBody(props: { items: MenuEntry[]; picked: () => string; onPick: (la
 					</If>
 					<If when={!item.separator}>
 						<Button
-							onPress={() => props.onPick(item.label)}
+							onPress={() => {
+								if (!item.disabled) props.onPick(item.label);
+							}}
 							accessibilityLabel={item.label}
 							style={{
 								flexDirection: "row",
@@ -520,14 +534,15 @@ function MenuBody(props: { items: MenuEntry[]; picked: () => string; onPick: (la
 								paddingHorizontal: space.x2,
 								paddingVertical: space.x1_5,
 								borderRadius: 16,
+								opacity: item.disabled ? 0.4 : 1,
 							}}
-							hoverStyle={{ backgroundColor: T.defaultBg }}
+							hoverStyle={item.disabled ? {} : { backgroundColor: T.defaultBg }}
 						>
 							<View style={{ width: 16, alignItems: "center" }}>
 								<If when={!!item.icon}>
 									<Icon name={item.icon ?? "check"} size={16} color={item.danger ? T.danger : T.muted} />
 								</If>
-								<If when={!item.icon && props.picked() === item.label}>
+								<If when={!item.icon && (item.checked ?? props.picked() === item.label)}>
 									<Icon name="check" size={14} color={T.muted} />
 								</If>
 							</View>

@@ -592,6 +592,14 @@ export const GLYPHS: Record<string, Shape[]> = {
 	"bookmark": [
 		{ k: "path", d: "m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" },
 	],
+	"git-merge": [
+		{ k: "circle", cx: 18, cy: 18, r: 3 },
+		{ k: "circle", cx: 6, cy: 6, r: 3 },
+		{ k: "path", d: "M6 21V9a9 9 0 0 0 9 9" },
+	],
+	"navigation": [
+		{ k: "polygon", points: [[3, 11], [22, 2], [13, 21], [11, 13]] },
+	],
 	"git-fork": [
 		{ k: "circle", cx: 12, cy: 18, r: 3 },
 		{ k: "circle", cx: 6, cy: 6, r: 3 },
@@ -751,6 +759,8 @@ export const SF_SYMBOL: Record<string, string> = {
 	"heart": "heart",
 	"bookmark": "bookmark",
 	"git-fork": "arrow.triangle.branch",
+	"git-merge": "arrow.triangle.merge",
+	"navigation": "location.north",
 	"pin": "pin",
 	"x": "xmark",
 	"arrow-left-right": "arrow.left.and.right",
