@@ -1,4 +1,23 @@
-export type AppId = "gmail" | "linkedin" | "salesforce" | "hex" | "slack" | "calendar" | "notion" | "ramp" | "github" | "cloudflare" | "booking" | "uber" | "health" | "music"
+export type AppId =
+  | "reminders"
+  | "calendar"
+  | "health"
+  | "music"
+  | "weather"
+  | "notes"
+  | "mail"
+  | "maps"
+  | "gmail"
+  | "linkedin"
+  | "salesforce"
+  | "hex"
+  | "slack"
+  | "notion"
+  | "ramp"
+  | "github"
+  | "cloudflare"
+  | "booking"
+  | "uber"
 export type Shape = "round" | "blob" | "drop" | "group"
 export type Face = "dash" | "dots"
 export type BotStatus = "idle" | "working" | "needs-you" | "done"
@@ -187,35 +206,88 @@ export const APPS: Record<AppId, {
   bg: string
   fg: string
   glyph: string
-  icon?: "heart" | "note"
+  icon?: "heart" | "note" | "reminders" | "weather" | "calendar" | "notes" | "mail" | "maps"
 }> = {
-  gmail: { name: "Gmail", bg: "#EA4335", fg: "#fff", glyph: "M" },
-  linkedin: { name: "LinkedIn", bg: "#0A66C2", fg: "#fff", glyph: "in" },
-  salesforce: { name: "Salesforce", bg: "#00A1E0", fg: "#fff", glyph: "sf" },
-  hex: { name: "Hex", bg: "#2B2633", fg: "#F5B3E1", glyph: "H" },
-  slack: { name: "Slack", bg: "#4A154B", fg: "#fff", glyph: "#" },
-  calendar: { name: "Calendar", bg: "#1A73E8", fg: "#fff", glyph: "31" },
-  notion: { name: "Notion", bg: "#191919", fg: "#fff", glyph: "N" },
-  ramp: { name: "Ramp", bg: "#E4F222", fg: "#111", glyph: "R" },
-  github: { name: "GitHub", bg: "#1F2328", fg: "#fff", glyph: "gh" },
-  cloudflare: { name: "Cloudflare", bg: "#F38020", fg: "#fff", glyph: "cf" },
-  booking: { name: "Booking.com", bg: "#003B95", fg: "#fff", glyph: "B." },
-  uber: { name: "Uber", bg: "#000000", fg: "#fff", glyph: "U" },
+  reminders: {
+    name: "提醒事项",
+    bg: "#FFFFFF",
+    fg: "#007AFF",
+    glyph: "",
+    icon: "reminders",
+  },
+  calendar: {
+    name: "日历",
+    bg: "#FFFFFF",
+    fg: "#FF3B30",
+    glyph: "",
+    icon: "calendar",
+  },
   health: {
-    name: "Apple Health",
+    name: "健康",
     bg: "#FFFFFF",
     fg: "#FF2D55",
     glyph: "",
     icon: "heart",
   },
   music: {
-    name: "Apple Music",
+    name: "音乐",
     bg: "linear-gradient(180deg,#FC5C7D,#FA233B)",
     fg: "#fff",
     glyph: "",
     icon: "note",
   },
+  weather: {
+    name: "天气",
+    bg: "linear-gradient(180deg,#368BEE,#5DB6F7)",
+    fg: "#fff",
+    glyph: "",
+    icon: "weather",
+  },
+  notes: {
+    name: "备忘录",
+    bg: "#FFFFFF",
+    fg: "#F5C518",
+    glyph: "",
+    icon: "notes",
+  },
+  mail: {
+    name: "邮件",
+    bg: "linear-gradient(180deg,#1976D2,#0D47A1)",
+    fg: "#fff",
+    glyph: "",
+    icon: "mail",
+  },
+  maps: {
+    name: "地图",
+    bg: "#FFFFFF",
+    fg: "#34C759",
+    glyph: "",
+    icon: "maps",
+  },
+  gmail: { name: "Gmail", bg: "#EA4335", fg: "#fff", glyph: "M" },
+  linkedin: { name: "LinkedIn", bg: "#0A66C2", fg: "#fff", glyph: "in" },
+  salesforce: { name: "Salesforce", bg: "#00A1E0", fg: "#fff", glyph: "sf" },
+  hex: { name: "Hex", bg: "#2B2633", fg: "#F5B3E1", glyph: "H" },
+  slack: { name: "Slack", bg: "#4A154B", fg: "#fff", glyph: "#" },
+  notion: { name: "Notion", bg: "#191919", fg: "#fff", glyph: "N" },
+  ramp: { name: "Ramp", bg: "#E4F222", fg: "#111", glyph: "R" },
+  github: { name: "GitHub", bg: "#1F2328", fg: "#fff", glyph: "gh" },
+  cloudflare: { name: "Cloudflare", bg: "#F38020", fg: "#fff", glyph: "cf" },
+  booking: { name: "Booking.com", bg: "#003B95", fg: "#fff", glyph: "B." },
+  uber: { name: "Uber", bg: "#000000", fg: "#fff", glyph: "U" },
 }
+
+/** 连接器设置中对外展示的应用名单（仅保留系统原生生态应用）。 */
+export const CONNECTOR_APPS: AppId[] = [
+  "reminders",
+  "calendar",
+  "health",
+  "music",
+  "weather",
+  "notes",
+  "mail",
+  "maps",
+]
 
 /** 本机身份占位：真实账户身份由 P1 控制面提供（ROADMAP P1.1），UI 不编造。 */
 export const USER = {
@@ -283,20 +355,25 @@ export const DEFAULT_PREFS: Prefs = {
 }
 
 export const INITIAL_CONNECTIONS: Record<AppId, boolean> = {
+  reminders: true,
+  calendar: true,
+  health: true,
+  music: false,
+  weather: true,
+  notes: false,
+  mail: false,
+  maps: false,
   gmail: false,
   linkedin: false,
   salesforce: false,
   hex: false,
   slack: false,
-  calendar: false,
   notion: false,
   ramp: false,
   github: false,
   cloudflare: false,
   booking: false,
   uber: false,
-  health: false,
-  music: false,
 }
 
 const C = {
@@ -361,8 +438,15 @@ export const TEMPLATES: (Look & { name: string; desc: string })[] = [
 ]
 
 export const APP_SCOPES: Record<AppId, string> = {
+  reminders: "待办事项、定时与位置提醒",
+  calendar: "日程安排与空闲时段",
+  health: "步数、活动与体征数据",
+  music: "音乐播放与资料库访问",
+  weather: "实时气温、逐小时预报与预警",
+  notes: "记录灵感、草稿与速记备忘",
+  mail: "重要邮件读取与草稿拟写",
+  maps: "地点查找与通勤路线规划",
   gmail: "读写草稿、经你确认后发送",
-  calendar: "找空闲时段、创建日程",
   slack: "读频道、发动态",
   linkedin: "找人、发消息",
   salesforce: "客户、联系人、商机",
@@ -373,6 +457,4 @@ export const APP_SCOPES: Record<AppId, string> = {
   cloudflare: "部署 Workers、读日志",
   booking: "搜索和预订住宿",
   uber: "叫车和预约行程",
-  health: "活动、睡眠与圆环",
-  music: "正在播放与播放控制",
 }

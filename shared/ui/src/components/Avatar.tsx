@@ -4,8 +4,28 @@
 // 几何数据是固定的 path 字符串，与 `Look`（color / shape / face）三维度独立组合。
 
 import { Canvas, Path2D } from "nsh"
-import { View, Text } from "nsh"
+import { View, Text, Image } from "nsh"
 import { APPS, type AppId, type Look } from "../data"
+
+import musicSvg from "../assets/apps/music.svg"
+import calendarSvg from "../assets/apps/calendar.svg"
+import healthSvg from "../assets/apps/health.svg"
+import mailSvg from "../assets/apps/mail.svg"
+import remindersSvg from "../assets/apps/reminders.svg"
+import weatherSvg from "../assets/apps/weather.svg"
+import notesSvg from "../assets/apps/notes.svg"
+import mapsSvg from "../assets/apps/maps.svg"
+
+const SVG_ICONS: Partial<Record<AppId, typeof musicSvg>> = {
+  music: musicSvg,
+  calendar: calendarSvg,
+  health: healthSvg,
+  mail: mailSvg,
+  reminders: remindersSvg,
+  weather: weatherSvg,
+  notes: notesSvg,
+  maps: mapsSvg,
+}
 
 const PATHS: Record<string, string> = {
   round: "M20 2a18 18 0 1 1 0 36a18 18 0 1 1 0-36z",
@@ -99,6 +119,21 @@ export default function Avatar(props: {
 /** 应用角标（内联矢量图标或字母）。 */
 export function AppTile(props: { app: AppId; size?: number }) {
   const size = () => props.size ?? 18
+  const svg = SVG_ICONS[props.app]
+  if (svg) {
+    return (
+      <Image
+        src={svg}
+        style={{
+          width: size(),
+          height: size(),
+          borderRadius: size() * 0.225,
+          flexShrink: 0,
+        }}
+      />
+    )
+  }
+
   const a = APPS[props.app]
   // data.ts 的 `bg` 多为纯色，个别是 CSS 渐变（music）——渐变必须走
   // `backgroundImage`，直接给 `backgroundColor` 会被运行时拒绝。

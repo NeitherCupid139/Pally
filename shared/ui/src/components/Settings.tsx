@@ -22,7 +22,7 @@ import { Switch } from "../../../../apps/gallery/src/kit-forms"
 import { CloseButton, ToggleButton } from "../../../../apps/gallery/src/kit-buttons"
 import { AlertDialog } from "../../../../apps/gallery/src/kit-overlays"
 import type { AppId, Bot, Prefs } from "../data"
-import { APP_VERSION, APPS, initialsOf, MAX_PINS, USER } from "../data"
+import { APP_VERSION, APPS, CONNECTOR_APPS, initialsOf, MAX_PINS, USER } from "../data"
 import { cn } from "../lib"
 import Avatar, { AppTile } from "./Avatar"
 import { Icons, type IconsName } from "../../../components/src/Icons"
@@ -63,7 +63,7 @@ const SECTIONS: {
   { id: "general", label: "通用", tint: "#8E8E93", icon: "sliders-horizontal" },
   { id: "notifications", label: "通知", tint: "#FF3B30", icon: "bell" },
   { id: "approvals", label: "审批与安全", tint: "#22A355", icon: "shield" },
-  { id: "apps", label: "已连应用", tint: "#1F6FF2", icon: "plug" },
+  { id: "apps", label: "连接器", tint: "#1F6FF2", icon: "plug" },
   { id: "bots", label: "Bot", tint: "#F7953B", icon: "sparkle" },
   { id: "about", label: "关于", tint: "#7C7C86", icon: "circle-question-mark" },
 ]
@@ -102,7 +102,7 @@ function Group(props: {
           {props.title}
         </Text>
       )}
-      <KitCard padding={0} style={{ alignSelf: "stretch", overflow: "hidden" }}>
+      <KitCard padding={0} gap={0} style={{ alignSelf: "stretch", overflow: "hidden" }}>
         {props.children}
       </KitCard>
       {props.footer && (
@@ -217,7 +217,6 @@ function AppRow(props: {
       divider={props.divider}
       icon={<AppTile app={props.app} size={30} />}
       title={APPS[props.app].name}
-      sub={props.on ? "已连接" : "未连接"}
       right={
         <StyledButton
           label={props.on ? "断开" : "连接"}
@@ -367,10 +366,7 @@ function GeneralSection(props: SettingsProps) {
 
     return (
       <>
-        <Group
-          title="外观"
-          footer="浅色是唯一逐控件调过的配色；深色目前只换平台底色，部分写死的白底控件会偏亮，逐项适配还没做。"
-        >
+        <Group title="外观">
           <Row
             divider={false}
             title="深浅色"
@@ -390,7 +386,6 @@ function GeneralSection(props: SettingsProps) {
         </Group>
         <Group
           title="消息"
-          footer="回车发送对会话页立即生效；提示音要宿主壳发声，本机只保存偏好。"
         >
           <Row
             divider={false}
@@ -420,7 +415,6 @@ function GeneralSection(props: SettingsProps) {
         </Group>
         <Group
           title="语言与地区"
-          footer="界面上只有简体中文文案；时区取这台设备的系统时区，应用内没有单独的时区设置。"
         >
           <Row divider={false} title="界面语言" right={
             <Text style={{ fontSize: 15, color: "rgba(0,0,0,0.5)" }}>简体中文</Text>
@@ -448,7 +442,6 @@ function NotificationsSection(props: SettingsProps) {
       <>
         <Group
           title="在这些时候通知我"
-          footer="需要登录或审批时 bot 总会等你，通知只是让你及时知道。"
         >
           <Row
             divider={false}
@@ -490,7 +483,7 @@ function NotificationsSection(props: SettingsProps) {
             }
           />
         </Group>
-        <Group footer="时段的执行方是 pally CLI 的通知通道（尚未接入本模块），这里先保存偏好。">
+        <Group>
           <Row
             divider={false}
             title="免打扰时段"
@@ -569,7 +562,7 @@ function ApprovalsSection(props: SettingsProps) {
             }
           />
         </Group>
-        <Group title="花钱" footer="超过此额度的花费一律等你确认。">
+        <Group title="花钱">
           <Row
             divider={false}
             title="免确认额度"
@@ -588,7 +581,6 @@ function ApprovalsSection(props: SettingsProps) {
         </Group>
         <Group
           title="登录"
-          footer="关闭后，bot 会把电脑交给你自己登录。它看不到你敲的内容。"
         >
           <Row
             divider={false}
@@ -607,7 +599,7 @@ function ApprovalsSection(props: SettingsProps) {
 }
 
 function AppsSection(props: SettingsProps) {
-    const ids = Object.keys(APPS) as AppId[]
+    const ids = CONNECTOR_APPS
     // 名单也当场读：断/连一个应用后两组要立刻换位（算进 const 就是挂载快照）。
     const on = () => ids.filter((a) => props.connections()[a])
     const off = () => ids.filter((a) => !props.connections()[a])
@@ -617,7 +609,6 @@ function AppsSection(props: SettingsProps) {
       <>
         <Group
           title={`已连接 · ${on().length}`}
-          footer="连接与断开都只改本机的授权镜像；真正的凭据在 bot 那台电脑上，由 pally CLI 的 grant.* 管理。"
         >
           {on().map((a, i) => (
             <AppRow
@@ -631,7 +622,6 @@ function AppsSection(props: SettingsProps) {
         {off().length > 0 && (
           <Group
             title="可用"
-            footer="连接时会打开 bot 电脑上的登录页，你的密码不会离开那台机器。"
           >
             {off().map((a, i) => (
               <AppRow
@@ -674,7 +664,6 @@ function BotsSection(props: SettingsProps) {
       <>
         <Group
           title={`你的 bot · ${props.bots().length}`}
-          footer={`置顶的 bot 会留在列表最上方，最多 ${MAX_PINS} 个。改名与删除只动本机列表；删除会连带它的对话记录。`}
         >
           {props.bots().map((b, i) => {
             const full = !b.pinned && pinCount >= MAX_PINS
@@ -791,7 +780,6 @@ function AboutSection(props: SettingsProps) {
         </View>
         <Group
           title="版本"
-          footer="检查更新要 pally CLI 的更新通道，本机还没有；升级目前随应用包一起发。"
         >
           <Row
             divider={false}
@@ -810,7 +798,6 @@ function AboutSection(props: SettingsProps) {
         </Group>
         <Group
           title="数据"
-          footer="偏好、已连应用与主页布局都存在本机 Storage（上限 5 MB），不上传；导出与清空等 pally CLI 的数据端点。"
         >
           <Row divider={false} title="存储位置" right={
             <Text style={{ fontSize: 15, color: "rgba(0,0,0,0.5)" }}>本机</Text>
@@ -821,7 +808,7 @@ function AboutSection(props: SettingsProps) {
 }
 function summary(id: SectionId, p: SettingsProps) {
   if (id === "apps")
-    return `已连接 ${Object.values(p.connections()).filter(Boolean).length} 个`
+    return `已连接 ${CONNECTOR_APPS.filter((a) => p.connections()[a]).length} 个`
   if (id === "bots") return `已置顶 ${p.bots().filter((b) => b.pinned).length} 个`
   if (id === "notifications")
     return p.prefs().notifyNeeds || p.prefs().notifyDone ? "开" : "关"
@@ -894,36 +881,38 @@ export function SettingsDialog(props: SettingsProps & { onClose: () => void }) {
               </Text>
             </View>
           </View>
-          {SECTIONS.map(({ id, label, tint, icon }) => (
-            <View
-              onPress={() => sec.set(id)}
-              role="button"
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 12,
-                borderRadius: 12,
-                paddingHorizontal: 10,
-                paddingVertical: 8,
-                backgroundColor: sec() === id ? "rgba(0,0,0,0.06)" : "transparent",
-                ...NAV_MOTION,
-              }}
-              hoverStyle={{ backgroundColor: navHoverBg(sec() === id) }}
-              activeStyle={NAV_ACTIVE}
-            >
-              <Tile tint={tint}>
-                <Icons name={icon} size={16} strokeWidth={2} color="#fff" />
-              </Tile>
-              <Text
+          <View style={{ gap: 3 }}>
+            {SECTIONS.map(({ id, label, tint, icon }) => (
+              <View
+                onPress={() => sec.set(id)}
+                role="button"
                 style={{
-                  fontSize: 14.5,
-                  fontWeight: sec() === id ? "500" : "400",
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 12,
+                  borderRadius: 12,
+                  paddingHorizontal: 10,
+                  paddingVertical: 8,
+                  backgroundColor: sec() === id ? "rgba(0,0,0,0.06)" : "transparent",
+                  ...NAV_MOTION,
                 }}
+                hoverStyle={{ backgroundColor: navHoverBg(sec() === id) }}
+                activeStyle={NAV_ACTIVE}
               >
-                {label}
-              </Text>
-            </View>
-          ))}
+                <Tile tint={tint}>
+                  <Icons name={icon} size={16} strokeWidth={2} color="#fff" />
+                </Tile>
+                <Text
+                  style={{
+                    fontSize: 14.5,
+                    fontWeight: sec() === id ? "500" : "400",
+                  }}
+                >
+                  {label}
+                </Text>
+              </View>
+            ))}
+          </View>
           <View style={{ marginTop: "auto", paddingHorizontal: 10, paddingBottom: 4 }}>
             <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.3)" }}>{`Pally ${APP_VERSION}`}</Text>
           </View>

@@ -38,15 +38,16 @@ export interface OnboardingResult {
   bot?: Look & { name: string; desc: string }
 }
 
-// Salesforce is left out so the Sales Outbound demo can still ask you to sign in.
+// Apple 原生生态应用优先呈现于 Onboarding 连接页
 export const CHOICES: AppId[] = [
-  "gmail",
+  "reminders",
   "calendar",
-  "slack",
-  "linkedin",
-  "hex",
-  "notion",
-  "ramp",
+  "health",
+  "music",
+  "weather",
+  "notes",
+  "mail",
+  "maps",
 ]
 const DEFAULT_APPS = CHOICES.filter((a) => INITIAL_CONNECTIONS[a])
 const look = (id: string) => ONBOARDING_LOOKS.find((b) => b.id === id)!
@@ -381,7 +382,7 @@ function Visual(props: {
                     boxShadow: "0 14px 30px -12px rgba(40,10,0,.55)",
                   }}
                 >
-                  <AppTile app={a} size={40} />
+                  <AppTile app={a} size={44} />
                   {on && (
                     <View
                       style={{
@@ -869,7 +870,7 @@ export default function Onboarding(props: {
                               : "inset 0 0 0 1px rgba(0,0,0,.09)",
                           }}
                         >
-                          <AppTile app={a} size={32} />
+                          <AppTile app={a} size={36} />
                           <View style={{ minWidth: 0 }}>
                             <Text style={{ fontSize: 15, fontWeight: "500" }}>
                               {APPS[a].name}
