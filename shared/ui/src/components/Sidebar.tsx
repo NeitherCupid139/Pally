@@ -119,7 +119,8 @@ export default function Sidebar(props: {
   bots: () => Bot[]
   activeId: () => string
   typing: () => Record<string, boolean>
-  /** 显隐也走访问器；根节点包 `<If>`，切走再回来时内部状态（草稿 / 搜索 / 编辑态）还在。 */
+  /** 显隐也走访问器；根节点包 `<If>`（不渲染时子树卸载，与原 `return null` 等价——
+   *  组件自身的信号活着，子树里的局部状态（草稿 / 搜索词）会重置）。 */
   visible: () => boolean
   home: () => boolean
   onHome: () => void
