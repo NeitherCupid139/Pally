@@ -38,7 +38,9 @@ export function LanyardBadge(props: {
 	// 锚点固定在舞台顶边中点；卡片静止位、相对静止位的最大位移（锚点圆）
 	const AX = W / 2;
 	const REST_Y = 170;
-	const ROPE = 110;
+	// 拖拽半径：104 而不是 110——卡宽 212 / 舞台 420 下，110 会让卡片在
+	// 极左极右探出舞台边缘约 6px 被裁掉一条竖边
+	const ROPE = 104;
 
 	// 注意：名字 / 职能 / 主题色不提成本体常量——组件体只跑一次，`const name =
 	// props.name` 是挂载快照，调用方（Onboarding 边打字边换名）后续的 props
@@ -227,6 +229,8 @@ export function LanyardBadge(props: {
 				{clip}
 				<View
 					{...pan.panHandlers}
+					role="image"
+					accessibilityLabel={`挂绳工牌：${props.name ?? "Alex"}，抓住可拖拽`}
 					style={[
 						{
 							width: "100%",
@@ -483,17 +487,10 @@ export function LanyardBadge(props: {
 
 export function LanyardBadgeDemo() {
 	return (
-		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="默认">
-				<View style={{ paddingVertical: space.x4, alignItems: "center" }}>
-					<LanyardBadge />
-				</View>
-			</DemoBlock>
-			<DemoBlock title="传入名字、职能与主题色">
-				<View style={{ paddingVertical: space.x4, alignItems: "center" }}>
-					<LanyardBadge name="Alex" role="销售序列 · 外联跟进" accent="#8b5cf6" />
-				</View>
-			</DemoBlock>
-		</View>
+		<DemoBlock title="基本用法">
+			<View style={{ paddingVertical: space.x4, alignItems: "center" }}>
+				<LanyardBadge name="Alex" role="销售序列 · 外联跟进" accent="#8b5cf6" />
+			</View>
+		</DemoBlock>
 	);
 }
