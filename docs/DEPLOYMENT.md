@@ -106,10 +106,18 @@ cargo build                    # 开发构建；build.rs 会先跑 `nsh build sh
 ./make-app.sh release          # 打包：apps/desktop/build/Pally.app
 ```
 
-- **构建期内嵌**：`build.rs` 调 `nsh build --release` 把 `shared/ui` 编成**三份 bundle**
-  （主包 `App.tsx` + 弹窗入口 `DialogsSettings.tsx` / `DialogsNewBot.tsx`），经 `include_str!`
-  进入二进制。**首方模块随包内置，不走签名下载**（P0 只跑首方随包模块，`ROADMAP.md` §1.3）。
-- 改 `shared/ui` 的 TSX 后**必须重跑 `cargo build`**：只跑 `nsh build` 不会更新壳。
+- **构建期内嵌**：`build.rs` 调 `nsh build --release` 把两个模块编成**两份 bundle**——
+  `shared/ui` 主包（`nsh/bundle.js`）与 `apps/components` 画廊包（`nsh-gallery/bundle.js`），
+  经 `include_str!` 进入二进制。**首方模块随包内置，不走签名下载**（P0 只跑首方随包模块，`ROADMAP.md` §1.3）。
+  （2026-10-27 前的「主包 + `DialogsSettings.tsx` / `DialogsNewBot.tsx` 两份弹窗入口」已随画廊
+  `Modal` 取代原生弹窗窗口而删除，见 `shared/ui/COMPAT.md` C-12。）
+- 改 `shared/ui` 的 TSX 后**必须重跑 `cargo build`**：模块是 `include_str!` 进二进制的，只跑
+  `nsh build` 不会更新壳。
+- **界面热更新（开发路径）**：另起 `cd shared/ui && nsh dev --server-only`（打印
+  `ws://127.0.0.1:8790/ws`），壳用 `PALLY_DEV_UI=1 cargo run --features dev-ui` 启动——界面改由
+  nsh 的开发宿主推送热更新，改 TSX 无需重编壳。这条路径走 `nsh-platform-macos` 的
+  `AppSource::DevServer`（cargo feature `dev-ui`，默认关，release 包不带开发宿主客户端）；
+  窗口与菜单是 nsh 默认那套（没有本壳的「高风险」/「开发」菜单）。
 - `make-app.sh` 产物 `build/Pally.app` 的 `Info.plist`：`CFBundleIdentifier = dev.pally.desktop`、
   `LSMinimumSystemVersion = 14.0`、`CFBundleShortVersionString = 0.3.0`、`NSPrincipalClass = NSApplication`；
   `Resources` 为空（模块已嵌在二进制里）。
