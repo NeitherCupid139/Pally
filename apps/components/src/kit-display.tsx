@@ -28,7 +28,7 @@ import { Scroll, Text, View, signal, type JSX, type ScrollEvent, type TextStyle,
 import { Image } from "nsh";
 import { Button } from "nsh/base";
 import { shadow, space, text } from "./tokens";
-import { Icon } from "./Icon";
+import { Icons, type IconsName } from "../../../shared/components/src/Icons";
 import { DemoBlock, Spinner, StyledButton, T, TShadow } from "./kit";
 import { CloseButton } from "./kit-buttons";
 import { Checkbox, FieldLabel, Input } from "./kit-forms";
@@ -56,7 +56,7 @@ function Chip(props: {
 	soft?: boolean;
 	size?: "sm" | "md" | "lg";
 	/** lucide 图标，排在文案前、12px 同前景色（文档里 Chip 内的 CircleCheckFill 等）。 */
-	icon?: string;
+	icon?: IconsName;
 	closable?: boolean;
 	onClose?: () => void;
 }) {
@@ -78,7 +78,7 @@ function Chip(props: {
 			}}
 		>
 			<If when={!!props.icon}>
-				<Icon name={props.icon ?? "check"} size={12} color={fg} />
+				<Icons name={props.icon ?? "check"} size={12} color={fg} />
 			</If>
 			<Text style={{ fontSize: font, fontWeight: "500", lineHeight: 20, color: fg }}>
 				{props.children}
@@ -90,7 +90,7 @@ function Chip(props: {
 					style={{ width: 16, height: 16, alignItems: "center", justifyContent: "center", borderRadius: 8 }}
 					hoverStyle={{}}
 				>
-					<Icon name="x" size={12} color={fg} />
+					<Icons name="x" size={12} color={fg} />
 				</Button>
 			</If>
 		</View>
@@ -234,7 +234,7 @@ function BadgeAnchor(props: { children: JSX.Element | JSX.Element[] }) {
 function Badge(props: {
 	children?: string | number;
 	/** lucide 图标档（With Content 的 Bell）。 */
-	icon?: string;
+	icon?: IconsName;
 	color?: BadgeColor;
 	variant?: BadgeVariant;
 	size?: BadgeSize;
@@ -280,7 +280,7 @@ function Badge(props: {
 						</Text>
 					}
 				>
-					<Icon name={props.icon ?? "bell"} size={dims.font} color={fg} />
+					<Icons name={props.icon ?? "bell"} size={dims.font} color={fg} />
 				</If>
 			</If>
 		</View>
@@ -462,7 +462,7 @@ function Avatar(props: {
 	/** fallback 延迟出现的毫秒数。 */
 	delayMs?: number;
 	/** 图标 fallback（继承各档文字色）。 */
-	icon?: string;
+	icon?: IconsName;
 	size?: "sm" | "md" | "lg";
 	color?: AvatarColor;
 	/** "soft" = 透明容器 + soft 底 fallback；缺省 default 档。 */
@@ -538,7 +538,7 @@ function Avatar(props: {
 							</If>
 						}
 					>
-						<Icon name={props.icon ?? "user"} size={16} color={fg} />
+						<Icons name={props.icon ?? "user"} size={16} color={fg} />
 					</If>
 				</View>
 			</If>
@@ -693,7 +693,7 @@ function AvatarGroup(props: {
 		alt?: string;
 		color?: AvatarColor;
 		fallback?: string;
-		icon?: string;
+		icon?: IconsName;
 		size?: "sm" | "md" | "lg";
 		src?: string;
 		variant?: "default" | "soft";
@@ -1049,7 +1049,7 @@ function CardDemo() {
 			<DemoBlock title="基本用法">
 				<Card width={400}>
 					{/* 文档用 text-primary——v3 主题已无 --primary，按 accent 色系落。 */}
-					<Icon name="circle-dollar-sign" size={24} color={T.accent} />
+					<Icons name="circle-dollar-sign" size={24} color={T.accent} />
 					<CardHeader>
 						<CardTitle>成为 Acme 创作者！</CardTitle>
 						<CardDescription>
@@ -1157,7 +1157,7 @@ function CardDemo() {
 									<CloseButton label="Close notification" />
 								</View>
 								<CardHeader style={{ flexDirection: "row", alignItems: "center", gap: space.x3, paddingRight: 32 }}>
-									<Icon name="circle-dollar-sign" size={32} color={T.accent} />
+									<Icons name="circle-dollar-sign" size={32} color={T.accent} />
 									<View style={{ gap: space.x1 }}>
 										<Text
 											style={{
@@ -1366,7 +1366,7 @@ function CardDemo() {
 								flexShrink: 0,
 							}}
 						>
-							<Icon name="star" size={20} color={T.accent} />
+							<Icons name="star" size={20} color={T.accent} />
 						</View>
 						<View style={{ gap: space.x1 }}>
 							<CardTitle>升级至 Pro</CardTitle>
@@ -1378,7 +1378,7 @@ function CardDemo() {
 					<CardContent style={{ gap: space.x2 }}>
 						{PRO_FEATURES.map((feature) => (
 							<View style={{ flexDirection: "row", alignItems: "center", gap: space.x2 }}>
-								<Icon name="check" size={16} color={T.accent} />
+								<Icons name="check" size={16} color={T.accent} />
 								<Text style={{ fontSize: text.sm.size, color: T.muted }}>{feature}</Text>
 							</View>
 						))}
@@ -1449,12 +1449,12 @@ function SurfaceDemo() {
 function ToolbarDemo() {
 	const iconRow = (
 		<>
-			{[
+			{([
 				{ icon: "bold", label: "Bold" },
 				{ icon: "italic", label: "Italic" },
 				{ icon: "underline", label: "Underline" },
 				{ icon: "strikethrough", label: "Strikethrough" },
-			].map((item, index) => (
+			] as const).map((item, index) => (
 				<View style={{ flexDirection: "row", alignItems: "center" }}>
 					<Button
 						onPress={() => {}}
@@ -1462,7 +1462,7 @@ function ToolbarDemo() {
 						style={{ width: 32, height: 32, alignItems: "center", justifyContent: "center", borderRadius: 12 }}
 						hoverStyle={{ backgroundColor: T.defaultBg }}
 					>
-						<Icon name={item.icon} size={16} color={T.foreground} />
+						<Icons name={item.icon} size={16} color={T.foreground} />
 					</Button>
 					<If when={index < 3}>
 						<View style={{ width: 1, height: 16, backgroundColor: "rgba(24,24,27,0.15)" }} />
@@ -1503,11 +1503,11 @@ function ToolbarDemo() {
 						alignSelf: "flex-start",
 					}}
 				>
-					{[
+					{([
 						{ icon: "bold", label: "Bold" },
 						{ icon: "italic", label: "Italic" },
 						{ icon: "underline", label: "Underline" },
-					].map((item, index) => (
+					] as const).map((item, index) => (
 						<View style={{ flexDirection: "column", alignItems: "center" }}>
 							<Button
 								onPress={() => {}}
@@ -1515,7 +1515,7 @@ function ToolbarDemo() {
 								style={{ width: 32, height: 32, alignItems: "center", justifyContent: "center", borderRadius: 12 }}
 								hoverStyle={{ backgroundColor: T.defaultBg }}
 							>
-								<Icon name={item.icon} size={16} color={T.foreground} />
+								<Icons name={item.icon} size={16} color={T.foreground} />
 							</Button>
 							<If when={index < 2}>
 								<View style={{ width: 16, height: 1, backgroundColor: "rgba(24,24,27,0.15)" }} />
@@ -1742,12 +1742,12 @@ function TableHeaderCell(props: {
 						<If
 							when={props.sort !== undefined && props.sort.column === column.id && props.sort.direction === "descending"}
 						>
-							<Icon name="chevron-down" size={12} color={T.muted} />
+							<Icons name="chevron-down" size={12} color={T.muted} />
 						</If>
 						<If
 							when={props.sort !== undefined && props.sort.column === column.id && props.sort.direction === "ascending"}
 						>
-							<Icon name="chevron-up" size={12} color={T.muted} />
+							<Icons name="chevron-up" size={12} color={T.muted} />
 						</If>
 					</View>
 				</Button>
@@ -2420,7 +2420,7 @@ function TableDemo() {
 									}}
 									hoverStyle={{ backgroundColor: T.defaultHover }}
 								>
-									<Icon name="chevron-left" size={14} color={T.foreground} />
+									<Icons name="chevron-left" size={14} color={T.foreground} />
 									<Text style={{ fontSize: text.xs.size, color: T.foreground }}>上一页</Text>
 								</Button>
 								{Array.from({ length: pageCount }, (_, i) => i + 1).map((n) => (
@@ -2459,7 +2459,7 @@ function TableDemo() {
 									hoverStyle={{ backgroundColor: T.defaultHover }}
 								>
 									<Text style={{ fontSize: text.xs.size, color: T.foreground }}>下一页</Text>
-									<Icon name="chevron-right" size={14} color={T.foreground} />
+									<Icons name="chevron-right" size={14} color={T.foreground} />
 								</Button>
 							</View>
 						</TableFooter>
@@ -2511,7 +2511,7 @@ function TableDemo() {
 							gap: space.x4,
 						}}
 					>
-						<Icon name="inbox" size={24} color={T.muted} />
+						<Icons name="inbox" size={24} color={T.muted} />
 						<Text style={{ fontSize: text.sm.size, color: T.muted }}>未找到结果</Text>
 					</View>
 				</TableRoot>
@@ -2598,7 +2598,7 @@ function TableDemo() {
 										variant={6}
 										size="sm"
 										iconOnly
-										icon="trash-2"
+										icon="trash"
 										label={`Delete ${user.name}`}
 									/>
 								</View>
@@ -2615,7 +2615,7 @@ function TableDemo() {
 // ListBox / ListGroup
 // ---------------------------------------------------------------------------
 
-const LIST_ITEMS = [
+const LIST_ITEMS: { id: string; label: string; icon: IconsName }[] = [
 	{ id: "home", label: "首页", icon: "house" },
 	{ id: "search", label: "搜索", icon: "search" },
 	{ id: "notifications", label: "通知", icon: "bell" },
@@ -2661,7 +2661,7 @@ function ListBox(props: { multiple?: boolean; width?: number }) {
 					}}
 					hoverStyle={{ backgroundColor: selected().has(item.id) ? T.accentSoft : T.defaultBg }}
 				>
-					<Icon
+					<Icons
 						name={item.icon}
 						size={16}
 						color={selected().has(item.id) ? T.accentSoftFg : T.muted}
@@ -2676,7 +2676,7 @@ function ListBox(props: { multiple?: boolean; width?: number }) {
 						{item.label}
 					</Text>
 					<If when={selected().has(item.id)}>
-						<Icon name="check" size={16} color={T.accent} />
+						<Icons name="check" size={16} color={T.accent} />
 					</If>
 				</Button>
 			))}
@@ -2713,7 +2713,7 @@ function ListGroupDemo() {
 			}}
 			hoverStyle={{ backgroundColor: T.defaultBg }}
 		>
-			<Icon name={item.icon} size={16} color={T.muted} />
+			<Icons name={item.icon} size={16} color={T.muted} />
 			<Text style={{ fontSize: text.sm.size, color: T.foreground }}>{item.label}</Text>
 		</Button>
 	);

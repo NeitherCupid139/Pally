@@ -12,7 +12,7 @@ import { APPS, type Draft } from "../data"
 import { cn } from "../lib"
 import Avatar, { AppTile } from "./Avatar"
 import { DeployCard, HotelsCard, PrCard, RideCard } from "./GenUI"
-import { Icon } from "./Icon"
+import { Icons } from "../../../components/src/Icons"
 import { Btn, Card, Pill, Resolved } from "./ui"
 
 export interface Actions {
@@ -48,7 +48,7 @@ function ComputerPreview(props: { done: boolean }) {
           justifyContent: "center",
         }}
       >
-        <Icon name="monitor" size={26} color="rgba(0,0,0,0.28)" />
+        <Icons name="monitor" size={26} color="rgba(0,0,0,0.28)" />
         <Text style={{ marginTop: 8, fontSize: 12.5, color: "rgba(0,0,0,0.4)" }}>
           {props.done ? "应用账号" : "登录中"}
         </Text>
@@ -190,7 +190,7 @@ function ProgressCard(props: { m: () => Extract<Message, { kind: "progress" }> }
                     justifyContent: "center",
                   }}
                 >
-                  <Icon name="check" size={12} strokeWidth={2.8} color="#fff" />
+                  <Icons name="check" size={12} strokeWidth={2.8} color="#fff" />
                 </View>
               ) : s.state === "running" ? (
                 <Spinnerish />
@@ -404,7 +404,7 @@ function ApprovalCard(props: {
                 transform: open() ? [{ rotate: "180deg" }] : undefined,
               }}
             >
-              <Icon name="chevronDown" size={15} color="rgba(0,0,0,0.55)" />
+              <Icons name="chevron-down" size={15} color="rgba(0,0,0,0.55)" />
             </View>
           </View>
         </View>
@@ -414,7 +414,7 @@ function ApprovalCard(props: {
         <View
           style={{ marginTop: 8, flexDirection: "row", alignItems: "center", gap: 6 }}
         >
-          <Icon name="shield" size={14} color="rgba(0,0,0,0.45)" />
+          <Icons name="shield" size={14} color="rgba(0,0,0,0.45)" />
           <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
             {props.m().footnote}
           </Text>
@@ -431,7 +431,7 @@ function ApprovalCard(props: {
       ) : props.m().status === "approved" ? (
         <Resolved>已由你批准</Resolved>
       ) : (
-        <Resolved icon={<Icon name="x" size={15} color="rgba(0,0,0,0.4)" />}>
+        <Resolved icon={<Icons name="x" size={15} color="rgba(0,0,0,0.4)" />}>
           已按你的意见搁置
         </Resolved>
       )}
@@ -574,7 +574,7 @@ function PermissionCard(props: {
       ) : props.m().status === "allowed" ? (
         <Resolved>已连接 {props.m().granted?.length} 个应用</Resolved>
       ) : (
-        <Resolved icon={<Icon name="x" size={15} color="rgba(0,0,0,0.4)" />}>
+        <Resolved icon={<Icons name="x" size={15} color="rgba(0,0,0,0.4)" />}>
           暂时跳过
         </Resolved>
       )}
@@ -596,7 +596,7 @@ function ReportCard(props: { m: () => Extract<Message, { kind: "report" }> }) {
             justifyContent: "center",
           }}
         >
-          <Icon name="check" size={14} strokeWidth={2.8} color="#fff" />
+          <Icons name="check" size={14} strokeWidth={2.8} color="#fff" />
         </View>
         <Text style={{ fontSize: 13, fontWeight: "500", color: "#1F7A3E" }}>完成</Text>
       </View>
@@ -792,7 +792,7 @@ function UserView(props: { m: () => Extract<Message, { kind: "user" }> }) {
             paddingVertical: 8,
           }}
         >
-          <Icon name="file" size={16} color="rgba(0,0,0,0.5)" />
+          <Icons name="file" size={16} color="rgba(0,0,0,0.5)" />
           <Text style={{ fontSize: 14 }}>{props.m().attachment}</Text>
         </View>
       )}
@@ -889,7 +889,7 @@ function BotView(props: { m: () => Extract<Message, { kind: "bot" }>; bots: Bot[
                   {APPS[c.app].name}
                 </Text>
                 {c.ok ? (
-                  <Icon name="check" size={13} strokeWidth={2.6} color="#22A355" />
+                  <Icons name="check" size={13} strokeWidth={2.6} color="#22A355" />
                 ) : (
                   <View
                     style={{

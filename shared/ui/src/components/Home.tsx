@@ -17,7 +17,8 @@ import { cn, useIsDesktop } from "../lib"
 import { getItem, setItem } from "../store"
 import { glass } from "../theme"
 import Avatar, { AppTile } from "./Avatar"
-import { Icon, Spinner } from "./Icon"
+import { Icons } from "../../../components/src/Icons"
+import { Spinner } from "./Spinner"
 import { deriveTasks, type Task } from "./Tasks"
 
 /* -------------------------------------------------------------- helpers */
@@ -156,7 +157,7 @@ function TaskRow(props: { t: Task; onOpen: (id: string) => void }) {
       ) : props.t.kind === "working" ? (
         <Spinner size={17} color="#2F6BEA" />
       ) : (
-        <Icon name="chevronRight" size={16} color="rgba(0,0,0,0.25)" />
+        <Icons name="chevron-right" size={16} color="rgba(0,0,0,0.25)" />
       )}
     </View>
   )
@@ -187,7 +188,7 @@ function Connect(props: {
             "inset 0 1px 0.5px rgba(255,255,255,0.95), inset 0 -1px 1.5px rgba(0,0,0,0.06), inset 0 0 0 0.5px rgba(255,255,255,0.6), 0 0 0 0.5px rgba(0,0,0,0.09), 0 1px 2px rgba(0,0,0,0.06), 0 6px 16px -6px rgba(0,0,0,0.2)",
         }}
       >
-        <Icon name="plus" size={15} color="rgba(0,0,0,0.75)" />
+        <Icons name="plus" size={15} color="rgba(0,0,0,0.75)" />
         <Text style={{ fontSize: 13.5, fontWeight: "500", color: "rgba(0,0,0,0.75)" }}>
           连接
         </Text>
@@ -279,12 +280,12 @@ const WIDGETS: Record<WidgetId, { name: string; desc: string; icon: JSX.Element 
   stats: {
     name: "一览",
     desc: "待办、进度、已完成与省下的时间",
-    icon: <Icon name="clock" size={18} />,
+    icon: <Icons name="clock" size={18} />,
   },
   needs: {
     name: "等你处理",
     desc: "等你批准的审批与登录",
-    icon: <Icon name="bell" size={18} />,
+    icon: <Icons name="bell" size={18} />,
   },
   calendar: {
     name: "日历",
@@ -294,7 +295,7 @@ const WIDGETS: Record<WidgetId, { name: string; desc: string; icon: JSX.Element 
   working: {
     name: "干活中",
     desc: "此刻在跑的 bot",
-    icon: <Icon name="tasks" size={18} />,
+    icon: <Icons name="list-checks" size={18} />,
   },
   mail: {
     name: "邮件",
@@ -314,7 +315,7 @@ const WIDGETS: Record<WidgetId, { name: string; desc: string; icon: JSX.Element 
   done: {
     name: "今日完成",
     desc: "做完的活",
-    icon: <Icon name="check" size={18} />,
+    icon: <Icons name="check" size={18} />,
   },
 }
 
@@ -571,7 +572,7 @@ function TaskListWidget(props: {
               backgroundColor: "#22A355",
             }}
           >
-            <Icon name="check" size={18} strokeWidth={2.6} color="#fff" />
+            <Icons name="check" size={18} strokeWidth={2.6} color="#fff" />
           </View>
           <Text style={{ fontSize: 14, lineHeight: 17.5, textAlign: "center", color: "rgba(0,0,0,0.5)" }}>
             一切妥当。bot 需要你确认时会在这里找你。
@@ -596,7 +597,7 @@ function DoneWidget(props: {
   return (
     <Tile
       title="今日完成"
-      icon={<Icon name="check" size={18} color="rgba(0,0,0,0.45)" />}
+      icon={<Icons name="check" size={18} color="rgba(0,0,0,0.45)" />}
       aside={<Count n={props.tasks.length} />}
     >
       {props.tasks.length ? (
@@ -629,7 +630,7 @@ function DoneWidget(props: {
                     backgroundColor: "#22A355",
                   }}
                 >
-                  <Icon name="check" size={11} strokeWidth={3} color="#fff" />
+                  <Icons name="check" size={11} strokeWidth={3} color="#fff" />
                 </View>
                 <View style={{ minWidth: 0, flex: 1 }}>
                   <Text numberOfLines={1} style={{ fontSize: 14, fontWeight: "500", letterSpacing: -0.2 }}>
@@ -962,7 +963,7 @@ export default function Home(props: {
                         ...glass,
                       }}
                     >
-                      <Icon name="plus" size={16} strokeWidth={2.2} color="rgba(0,0,0,0.7)" />
+                      <Icons name="plus" size={16} strokeWidth={2.2} color="rgba(0,0,0,0.7)" />
                     </View>
                   </View>
                 ))}

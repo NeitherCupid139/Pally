@@ -9,7 +9,7 @@ import { Input } from "nsh/base";
 import { Scroll, Text, View  } from "nsh";
 import { Button, Dialog } from "nsh/base";
 import { color, layout, radius, shadow, space, text } from "./tokens";
-import { Icon } from "./Icon";
+import { Icons, type IconsName } from "../../../shared/components/src/Icons";
 import { Kbd } from "./ui";
 import { type FlatEntry, type Platform } from "./nav";
 
@@ -69,7 +69,7 @@ export function CommandPalette(props: PaletteProps) {
 					borderColor: color.border,
 				}}
 			>
-				<Icon name="search" size={16} color={color.iconMuted} />
+				<Icons name="search" size={16} color={color.iconMuted} />
 				<Input
 					value={props.query()}
 					onChange={props.setQuery}
@@ -110,11 +110,6 @@ export function CommandPalette(props: PaletteProps) {
 							}}
 							hoverStyle={{ backgroundColor: color.accent }}
 						>
-							<Icon
-								name={entry.icon ?? "book"}
-								size={16}
-								color={color.iconMuted}
-							/>
 							<Text
 								style={{ flex: 1, fontSize: text.sm.size, fontWeight: "500", color: color.foreground }}
 							>
@@ -167,7 +162,7 @@ export interface PlatformOption {
 	platform: Platform;
 	name: string;
 	description: string;
-	icon: string;
+	icon: IconsName;
 }
 
 export const PLATFORM_OPTIONS: PlatformOption[] = [
@@ -207,13 +202,13 @@ export function PlatformPicker(props: {
 			}}
 			hoverStyle={{ backgroundColor: color.accent }}
 		>
-			<Icon name={option().icon} size={16} color={color.icon} />
+			<Icons name={option().icon} size={16} color={color.icon} />
 			<Text
 				style={{ flex: 1, fontSize: text.sm.size, fontWeight: "500", color: color.foreground }}
 			>
 				{option().name}
 			</Text>
-			<Icon name="chevrons-up-down" size={14} color={color.iconMuted} />
+			<Icons name="chevrons-up-down" size={14} color={color.iconMuted} />
 		</Button>
 	);
 }
@@ -241,7 +236,7 @@ export function PlatformMenu(props: {
 					activeStyle={{ backgroundColor: color.accent }}
 				>
 					<View style={{ marginTop: 2 }}>
-						<Icon name={option.icon} size={16} color={color.icon} />
+						<Icons name={option.icon} size={16} color={color.icon} />
 					</View>
 					<View style={{ flex: 1, flexDirection: "column" }}>
 						<Text
@@ -259,7 +254,7 @@ export function PlatformMenu(props: {
 					</View>
 					<If when={props.selected() === option.platform}>
 						<View style={{ marginTop: 2 }}>
-							<Icon name="check" size={16} color={color.icon} />
+							<Icons name="check" size={16} color={color.icon} />
 						</View>
 					</If>
 				</Button>

@@ -20,7 +20,7 @@ import { createAnimatedValue, type AnimatedValue } from "nsh";
 import { PanResponder } from "nsh";
 import { Button } from "nsh/base";
 import { space, text } from "./tokens";
-import { Icon } from "./Icon";
+import { Icons, type IconsName } from "../../../shared/components/src/Icons";
 import { DemoBlock, KitPopover, StyledButton, T, TShadow } from "./kit";
 import { Chip } from "./kit-display";
 import { FieldDescription, FieldLabel, SearchField } from "./kit-forms";
@@ -420,7 +420,7 @@ function SuggestPopover(props: {
 						{item}
 					</Text>
 					<If when={props.picked() === item}>
-						<Icon name="check" size={16} color={T.accent} />
+						<Icons name="check" size={16} color={T.accent} />
 					</If>
 				</Button>
 			))}
@@ -463,7 +463,7 @@ function Autocomplete(props: {
 	disabled?: boolean;
 	searchPlaceholder?: string;
 	/** 自定义指示图标（lucide 名）；默认 chevron-down 16。 */
-	indicator?: string;
+	indicator?: IconsName;
 	indicatorSize?: number;
 	/** 受控开合（Controlled Open State）；不传自持。 */
 	open?: () => boolean;
@@ -517,7 +517,7 @@ function Autocomplete(props: {
 	};
 	const itemCount = () =>
 		visible().reduce((count, section) => count + (section.kind === "section" ? section.items.length : 0), 0);
-	const indicatorName = props.indicator ?? "chevron-down";
+	const indicatorName: IconsName = props.indicator ?? "chevron-down";
 	const indicatorSize = props.indicatorSize ?? 16;
 	const itemRow = (item: AutocompleteItem) => (
 		<Button
@@ -556,7 +556,7 @@ function Autocomplete(props: {
 						justifyContent: "center",
 					}}
 				>
-					<Icon name="check" size={10} color={T.foreground} weight={3} />
+					<Icons name="check" size={10} color={T.foreground} weight={3} />
 				</View>
 			</If>
 		</Button>
@@ -641,7 +641,7 @@ function Autocomplete(props: {
 						hoverStyle={{ backgroundColor: T.defaultHover }}
 						activeStyle={{ transform: [{ scale: 0.93 }] }}
 					>
-						<Icon name="x" size={14} color={T.muted} />
+						<Icons name="x" size={14} color={T.muted} />
 					</Button>
 				</If>
 				<View
@@ -656,9 +656,9 @@ function Autocomplete(props: {
 				>
 					<If
 						when={isOpen()}
-						else={<Icon name={indicatorName} size={indicatorSize} color={T.muted} />}
+						else={<Icons name={indicatorName} size={indicatorSize} color={T.muted} />}
 					>
-						<Icon
+						<Icons
 							name={indicatorName}
 							size={indicatorSize}
 							color={T.muted}
@@ -1140,7 +1140,7 @@ function ComboBoxDemo() {
 						hoverStyle={{ backgroundColor: "#fafafa" }}
 					>
 						<Text style={{ flex: 1, fontSize: text.sm.size, color: T.foreground }}>{picked()}</Text>
-						<Icon
+						<Icons
 							name="chevron-down"
 							size={16}
 							color={T.muted}
@@ -1179,7 +1179,7 @@ function ComboBoxDemo() {
 						hoverStyle={{ backgroundColor: "#fafafa" }}
 					>
 						<Text style={{ flex: 1, fontSize: text.sm.size, color: T.foreground }}>{picked()}</Text>
-						<Icon name="chevron-down" size={16} color={T.muted} />
+						<Icons name="chevron-down" size={16} color={T.muted} />
 					</Button>
 				</View>
 			</DemoBlock>

@@ -20,12 +20,14 @@ export interface NavItem {
 	/** 唯一 id（也是页面 key）。 */
 	id: string;
 	label: string;
-	/** lucide 图标；子项没有图标。 */
-	icon?: string;
 	/** 子项。 */
 	children?: NavItem[];
 	/** 移动形态的页面 id（m-*）；双形态组件才有，页面右上角 tab 用它切。 */
 	mobile?: string;
+	/** 显式平台档。**双平台同一张页、但没有桌面/移动两种形态**的条目用它
+	 *  （如 Icons：桌面和移动是同一页，标`共通`但不出形态 tab）；不写则按
+	 *  `platformOf` 的推导规则走。 */
+	platform?: Platform;
 	/** 侧栏里 `text-[0.8125rem]` 的代码样式标签。 */
 	mono?: boolean;
 }
@@ -33,8 +35,10 @@ export interface NavItem {
 /** 平台档：桌面 / 移动专属，或双平台共通（行尾 badge 与顶部过滤共用）。 */
 export type Platform = "desktop" | "mobile" | "common";
 
-/** 条目的平台档：`m-*` 移动专属、有 `mobile` 指针的双形态共通、其余桌面专属。 */
+/** 条目的平台档：显式 `platform` 优先；否则 `m-*` 移动专属、有 `mobile` 指针的
+ *  双形态共通、其余桌面专属。 */
 export function platformOf(item: NavItem): Platform {
+	if (item.platform) return item.platform;
 	if (item.id.startsWith("m-")) return "mobile";
 	return item.mobile ? "common" : "desktop";
 }
@@ -182,7 +186,9 @@ export const CATEGORY_NAV: NavGroup[] = [
 	},
 	{
 		title: "Icons",
-		items: [{ id: "icons", label: "图标", icon: "grid-2x2" }],
+		// 图标是同一张页在桌面与移动都用（移动端同样有图标），所以是**共通**档，
+		// 但没有「桌面 / 移动」两种形态 → 只给 `platform`，不给 `mobile` 指针（不出形态 tab）。
+		items: [{ id: "icons", label: "Icons", mono: true, platform: "common" }],
 	},
 	{
 		title: "Typography and Utilities",
@@ -225,7 +231,6 @@ export interface FlatEntry {
 	label: string;
 	/** 上级条目（子项才有）。 */
 	parent?: string;
-	icon?: string;
 	/** 平台档（⌘K 结果按当前过滤档收窄）。 */
 	platform: Platform;
 }
@@ -237,7 +242,6 @@ export function flatten(): FlatEntry[] {
 			out.push({
 				key: item.id,
 				label: item.label,
-				icon: item.icon,
 				platform: platformOf(item),
 			});
 			for (const child of item.children ?? []) {
@@ -245,7 +249,6 @@ export function flatten(): FlatEntry[] {
 					key: child.id,
 					label: child.label,
 					parent: group.title,
-					icon: item.icon,
 					platform: platformOf(child),
 				});
 			}

@@ -8,7 +8,7 @@
 import { Text, View, signal, type JSX } from "nsh";
 import { Button } from "nsh/base";
 import { color, space, text } from "./tokens";
-import { Icon } from "./Icon";
+import { Icons, type IconsName } from "../../../shared/components/src/Icons";
 import { BUTTON_VARIANTS, DemoBlock, StyledButton, T } from "./kit";
 import {
 	ButtonGroupDemo,
@@ -142,14 +142,14 @@ function ButtonDemo() {
 					<StyledButton label="Search" icon="globe" />
 					<StyledButton label="Add Member" variant={1} icon="plus" />
 					<StyledButton label="Email" variant={2} icon="mail" />
-					<StyledButton label="Delete" variant={5} icon="trash-2" />
+					<StyledButton label="Delete" variant={5} icon="trash" />
 				</View>
 			</DemoBlock>
 			<DemoBlock title="Icon Only">
 				<View style={{ flexDirection: "row", gap: space.x2 }}>
 					<StyledButton label="More options" variant={2} icon="ellipsis" iconOnly />
 					<StyledButton label="Settings" variant={1} icon="settings" iconOnly />
-					<StyledButton label="Delete" variant={5} icon="trash-2" iconOnly />
+					<StyledButton label="Delete" variant={5} icon="trash" iconOnly />
 				</View>
 			</DemoBlock>
 			<DemoBlock title="Loading">
@@ -197,7 +197,7 @@ interface AccordionEntry {
 	title: string;
 	body: string;
 	/** lucide 图标名（标题左侧 16px muted）。 */
-	icon?: string;
+	icon?: IconsName;
 	/** 受控 / 自定义指示器条目的 id。 */
 	id?: string;
 	disabled?: boolean;
@@ -220,7 +220,7 @@ function AccordionIndicator(props: {
 				: props.kind === "chevrons"
 					? "chevrons-down"
 					: "chevron-down";
-	const icon = <Icon name={name} size={16} color={T.muted} />;
+	const icon = <Icons name={name} size={16} color={T.muted} />;
 	if (props.expanded && props.kind !== "plusminus") {
 		return <View style={{ transform: [{ rotate: "180deg" }] }}>{icon}</View>;
 	}
@@ -254,7 +254,7 @@ function AccordionItem(props: {
 				hoverStyle={expanded || props.entry.disabled ? {} : { backgroundColor: hoverBg }}
 			>
 				<If when={!!props.entry.icon}>
-					<Icon name={props.entry.icon ?? "check"} size={16} color={T.muted} />
+					<Icons name={props.entry.icon ?? "check"} size={16} color={T.muted} />
 				</If>
 				<Text
 					style={{

@@ -16,7 +16,8 @@ import { Image } from "nsh"
 import type { Hotel, Message } from "../data"
 import { glass, glassDark } from "../theme"
 import { AppTile } from "./Avatar"
-import { Icon, Spinner } from "./Icon"
+import { Icons } from "../../../components/src/Icons"
+import { Spinner } from "./Spinner"
 import type { Actions } from "./Messages"
 import { Btn, Card, Pill, Resolved } from "./ui"
 import { StyledButton } from "../../../../apps/components/src/kit"
@@ -247,7 +248,7 @@ function Marker() {
           boxShadow: "0 10px 20px rgba(0,0,0,0.25), 0 0 0 3px #fff",
         }}
       >
-        <Icon name="mapPin" size={16} color="#fff" />
+        <Icons name="map-pin" size={16} color="#fff" />
       </View>
       <View style={{ width: 8, height: 8, marginTop: -4, backgroundColor: "#141414", transform: [{ rotate: "45deg" }] }} />
     </View>
@@ -262,7 +263,7 @@ function Rating(props: { h: Hotel; light?: boolean }) {
   const light = () => props.light ?? false
   return (
     <View style={{ flexShrink: 0, flexDirection: "row", alignItems: "center", gap: 4 }}>
-      <Icon name="star" size={13} color={light() ? "#fff" : "#F5A623"} />
+      <Icons name="star" size={13} color={light() ? "#fff" : "#F5A623"} />
       <Text style={{ fontSize: 13, fontWeight: "500", color: light() ? "#fff" : "rgba(0,0,0,0.8)" }}>
         {props.h.rating}
       </Text>
@@ -315,7 +316,7 @@ export function HotelsCard(props: {
               ...glassDark,
             }}
           >
-            <Icon name="check" size={13} strokeWidth={2.6} color="#fff" />
+            <Icons name="check" size={13} strokeWidth={2.6} color="#fff" />
             <Text style={{ fontSize: 12.5, fontWeight: "500", color: "#fff" }}>
               已预订 · {props.m().confirmation}
             </Text>
@@ -370,7 +371,7 @@ export function HotelsCard(props: {
               </At>
             </View>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 14, paddingVertical: 12 }}>
-              <Icon name="mapPin" size={18} color="rgba(0,0,0,0.45)" />
+              <Icons name="map-pin" size={18} color="rgba(0,0,0,0.45)" />
               <Text style={{ minWidth: 0, flex: 1, fontSize: 13.5, lineHeight: 16.9, color: "rgba(0,0,0,0.7)" }}>
                 {h.address}
               </Text>
@@ -503,7 +504,7 @@ export function HotelsCard(props: {
                       ...glass,
                     }}
                   >
-                    <Icon name="star" size={11} color="#F5A623" />
+                    <Icons name="star" size={11} color="#F5A623" />
                     <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.8)" }}>
                       bot 的推荐
                     </Text>
@@ -575,7 +576,7 @@ export function HotelsCard(props: {
         })}
       </Scroll>
       <View style={{ marginTop: 8, flexDirection: "row", alignItems: "center", gap: 6 }}>
-        <Icon name="shield" size={14} color="rgba(0,0,0,0.45)" />
+        <Icons name="shield" size={14} color="rgba(0,0,0,0.45)" />
         <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
           11 月 11 日前可免费取消 · 用 Ramp ••4417 支付
         </Text>
@@ -634,7 +635,7 @@ export function RideCard(props: {
                 ...glass,
               }}
             >
-              <Icon name="plane" size={13} color="rgba(0,0,0,0.8)" />
+              <Icons name="plane" size={13} color="rgba(0,0,0,0.8)" />
               <Text style={{ fontSize: 12, fontWeight: "600" }}>KIX</Text>
             </View>
           </At>
@@ -653,7 +654,7 @@ export function RideCard(props: {
                   boxShadow: "0 10px 20px rgba(0,0,0,0.25)",
                 }}
               >
-                <Icon name="mapPin" size={13} color="#fff" />
+                <Icons name="map-pin" size={13} color="#fff" />
                 <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: "600", color: "#fff" }}>
                   {props.m().to.name}
                 </Text>
@@ -675,7 +676,7 @@ export function RideCard(props: {
               ...glass,
             }}
           >
-            <Icon name="car" size={14} color="rgba(0,0,0,0.8)" />
+            <Icons name="car" size={14} color="rgba(0,0,0,0.8)" />
             <Text style={{ fontSize: 12, fontWeight: "600", fontVariant: ["tabular-nums"] }}>
               {props.m().distance}
             </Text>
@@ -738,7 +739,7 @@ export function RideCard(props: {
                   {props.m().driver!.name}
                 </Text>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
-                  <Icon name="star" size={11} color="#F5A623" />
+                  <Icons name="star" size={11} color="#F5A623" />
                   <Text style={{ fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.5)" }}>
                     {props.m().driver!.rating}
                   </Text>
@@ -803,7 +804,7 @@ export function RideCard(props: {
                       backgroundColor: "#F4F4F1",
                     }}
                   >
-                    <Icon name="car" size={22} />
+                    <Icons name="car" size={22} />
                   </View>
                   <View style={{ minWidth: 0, flex: 1 }}>
                     <Text numberOfLines={1} style={{ fontSize: 14.5, fontWeight: "600", letterSpacing: -0.2 }}>
@@ -890,12 +891,12 @@ export function PrCard(props: {
             boxShadow: "0 0 0 1px rgba(0,0,0,.06)",
           }}
         >
-          <Icon name="gitBranch" size={13} color="rgba(0,0,0,0.7)" />
+          <Icons name="git-branch" size={13} color="rgba(0,0,0,0.7)" />
           <Text numberOfLines={1} style={{ ...MONO, fontSize: 12, color: "rgba(0,0,0,0.7)" }}>
             {props.m().branch}
           </Text>
         </View>
-        <Icon name="arrowRight" size={13} color="rgba(0,0,0,0.35)" />
+        <Icons name="arrow-right" size={13} color="rgba(0,0,0,0.35)" />
         <View
           style={{
             height: 24,
@@ -1034,7 +1035,7 @@ export function PrCard(props: {
                 backgroundColor: "#22A355",
               }}
             >
-              <Icon name="check" size={11} strokeWidth={3} color="#fff" />
+              <Icons name="check" size={11} strokeWidth={3} color="#fff" />
             </View>
             <Text style={{ flexShrink: 0, fontSize: 14, fontWeight: "500" }}>{c.name}</Text>
             <Text numberOfLines={1} style={{ marginLeft: "auto", minWidth: 0, flexShrink: 1, textAlign: "right", fontSize: 13, color: "rgba(0,0,0,0.45)" }}>
@@ -1045,7 +1046,7 @@ export function PrCard(props: {
       </View>
 
       {merged ? (
-        <Resolved icon={<Icon name="gitMerge" size={15} color="#8250DF" />}>
+        <Resolved icon={<Icons name="git-merge" size={15} color="#8250DF" />}>
           你已合并进 {props.m().base} · {props.m().mergedAt}
         </Resolved>
       ) : (
@@ -1175,7 +1176,7 @@ export function DeployCard(props: { m: () => Extract<Message, { kind: "deploy" }
               </View>
               <View style={{ marginTop: 6, flexDirection: "row", alignItems: "center", gap: 4 }}>
                 {cur && <Spinner size={11} color="#F38020" />}
-                {done && <Icon name="check" size={12} strokeWidth={2.6} color="#F38020" />}
+                {done && <Icons name="check" size={12} strokeWidth={2.6} color="#F38020" />}
                 <Text
                   style={{
                     fontSize: 12,
@@ -1205,7 +1206,7 @@ export function DeployCard(props: { m: () => Extract<Message, { kind: "deploy" }
         }}
       >
         <View style={{ marginBottom: 6, flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <Icon name="terminal" size={13} color="rgba(255,255,255,0.35)" />
+          <Icons name="terminal" size={13} color="rgba(255,255,255,0.35)" />
           <Text style={{ ...MONO, fontSize: 11, color: "rgba(255,255,255,0.35)" }}>
             engineer@workers ~/storefront
           </Text>
@@ -1289,14 +1290,14 @@ export function DeployCard(props: { m: () => Extract<Message, { kind: "deploy" }
                 结账 p95 · 最近 30 分钟
               </Text>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-                <Icon name="bolt" size={12} color="#F38020" />
+                <Icons name="zap" size={12} color="#F38020" />
                 <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>已部署</Text>
               </View>
             </View>
             <Sparkline />
           </View>
           <View style={{ marginTop: 8, flexDirection: "row", alignItems: "center", gap: 12, borderRadius: 16, backgroundColor: "#fff", paddingHorizontal: 14, paddingVertical: 12, boxShadow: "0 0 0 1px rgba(0,0,0,.05)" }}>
-            <Icon name="globe" size={18} color="rgba(0,0,0,0.45)" />
+            <Icons name="globe" size={18} color="rgba(0,0,0,0.45)" />
             <View style={{ minWidth: 0, flex: 1 }}>
               <Text numberOfLines={1} style={{ ...MONO, fontSize: 13.5, fontWeight: "500" }}>
                 {props.m().url}

@@ -14,7 +14,7 @@
 import { Canvas, type CanvasRenderingContext2D } from "nsh";
 import { Text, View, type JSX } from "nsh";
 import { space, text } from "./tokens";
-import { Icon } from "./Icon";
+import { Icons, type IconsName } from "../../../shared/components/src/Icons";
 import { DemoBlock, Spinner, StyledButton, T, TShadow } from "./kit";
 import { CloseButton } from "./kit-buttons";
 
@@ -25,7 +25,7 @@ import { CloseButton } from "./kit-buttons";
 type AlertStatus = "default" | "accent" | "success" | "warning" | "danger";
 
 /** 各档的默认图标与前景（indicator 与 title 同色，逐条对照 alert.css）。 */
-const ALERT_STATUS: Record<AlertStatus, { icon: string; fg: string }> = {
+const ALERT_STATUS: Record<AlertStatus, { icon: IconsName; fg: string }> = {
 	default: { icon: "info", fg: T.foreground },
 	accent: { icon: "info", fg: T.accentSoftFg },
 	success: { icon: "circle-check", fg: T.successSoftFg },
@@ -49,7 +49,7 @@ function Alert(props: {
 	closable?: boolean;
 	onClose?: () => void;
 	/** 自定义指示图标（lucide 名）；默认按 status 映射。 */
-	indicator?: string;
+	indicator?: IconsName;
 	/** 指示位换成 Spinner（loading 档）。 */
 	loading?: boolean;
 	/** 根框样式覆盖（Customization 档；渐变 / 模糊 NSH 表达不了，见演示注）。 */
@@ -78,7 +78,7 @@ function Alert(props: {
 			<View style={{ padding: space.x1 }}>
 				<If
 					when={props.loading === true}
-					else={<Icon name={props.indicator ?? palette.icon} size={16} color={palette.fg} />}
+					else={<Icons name={props.indicator ?? palette.icon} size={16} color={palette.fg} />}
 				>
 					<Spinner size={16} color={palette.fg} />
 				</If>

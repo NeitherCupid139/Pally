@@ -9,7 +9,7 @@ import { StyledButton } from "../../../../apps/components/src/kit"
 import { Card as KitCard, Chip } from "../../../../apps/components/src/kit-display"
 import { cn } from "../lib"
 import { glass, glassDark, glassPressed, glassSheen } from "../theme"
-import { Icon } from "./Icon"
+import { Icons } from "../../../components/src/Icons"
 
 export type Tone = "amber" | "green" | "gray" | "blue" | "purple"
 
@@ -88,7 +88,7 @@ export function Resolved(props: {
         gap: 8,
       }}
     >
-      {props.icon ?? <Icon name="check" size={15} strokeWidth={2.2} color="#22A355" />}
+      {props.icon ?? <Icons name="check" size={15} strokeWidth={2.2} color="#22A355" />}
       <Text style={{ fontSize: 13.5, color: "rgba(0,0,0,0.5)" }}>{props.children}</Text>
     </View>
   )

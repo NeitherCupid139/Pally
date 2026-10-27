@@ -18,7 +18,7 @@ import { Text, View, effect, signal, type JSX, type YNode } from "nsh";
 import { createAnimatedValue, type Easing } from "nsh";
 import { Button } from "nsh/base";
 import { radius, space, text } from "./tokens";
-import { Icon } from "./Icon";
+import { Icons, type IconsName } from "../../../shared/components/src/Icons";
 import { DemoBlock, KitPopover, StyledButton, T, TShadow } from "./kit";
 
 // ---------------------------------------------------------------------------
@@ -69,7 +69,7 @@ function BreadcrumbLink(props: { label: string; disabled?: boolean; hoverFg?: st
 function Breadcrumbs(props: {
 	items: string[];
 	/** 自定义分隔符（lucide/填充图标名，默认 chevron-right）。 */
-	separator?: string;
+	separator?: IconsName;
 	disabled?: boolean;
 }) {
 	const separator = props.separator ?? "chevron-right";
@@ -86,7 +86,7 @@ function Breadcrumbs(props: {
 						</Text>
 					</If>
 					<If when={index < props.items.length - 1}>
-						<Icon name={separator} size={12} color={T.muted} />
+						<Icons name={separator} size={12} color={T.muted} />
 					</If>
 				</View>
 			))}
@@ -133,9 +133,9 @@ function BreadcrumbsDemo() {
 					}}
 				>
 					<BreadcrumbLink label="首页" hoverFg={T.accent} />
-					<Icon name="chevron-right" size={12} color={T.muted} />
+					<Icons name="chevron-right" size={12} color={T.muted} />
 					<BreadcrumbLink label="产品" hoverFg={T.accent} />
-					<Icon name="chevron-right" size={12} color={T.muted} />
+					<Icons name="chevron-right" size={12} color={T.muted} />
 					<Text style={{ fontSize: text.sm.size, lineHeight: 20, fontWeight: "500", color: T.foreground }}>
 						笔记本电脑
 					</Text>
@@ -151,15 +151,15 @@ function BreadcrumbsDemo() {
 
 function Link(props: {
 	children: string;
-	icon?: string;
-	iconStart?: string;
+	icon?: IconsName;
+	iconStart?: IconsName;
 	underline?: boolean;
 	onPress?: () => void;
 }) {
 	return (
 		<Button onPress={() => props.onPress?.()} accessibilityLabel={props.children} style={{ paddingVertical: 2, gap: 4 }} hoverStyle={{}}>
 			<If when={!!props.iconStart}>
-				<Icon name={props.iconStart ?? "external-link"} size={11} color={T.foreground} />
+				<Icons name={props.iconStart ?? "external-link"} size={11} color={T.foreground} />
 			</If>
 			<Text
 				style={{
@@ -172,7 +172,7 @@ function Link(props: {
 				{props.children}
 			</Text>
 			<If when={!!props.icon}>
-				<Icon name={props.icon ?? "external-link"} size={11} color={T.foreground} />
+				<Icons name={props.icon ?? "external-link"} size={11} color={T.foreground} />
 			</If>
 		</Button>
 	);
@@ -257,7 +257,7 @@ function Pagination(props: { total: number; size?: "sm" | "md" | "lg" }) {
 			<Text style={{ fontSize: dims.font, fontWeight: "500", color: T.foreground }}>{label}</Text>
 		</Button>
 	);
-	const navLink = (icon: string, label: string, target: number, disabled: boolean) => (
+	const navLink = (icon: IconsName, label: string, target: number, disabled: boolean) => (
 		<Button
 			onPress={disabled ? () => {} : () => page.set(target)}
 			accessibilityLabel={label}
@@ -272,7 +272,7 @@ function Pagination(props: { total: number; size?: "sm" | "md" | "lg" }) {
 			}}
 			hoverStyle={disabled ? {} : { backgroundColor: T.defaultHover }}
 		>
-			<Icon name={icon} size={16} color={T.foreground} />
+			<Icons name={icon} size={16} color={T.foreground} />
 		</Button>
 	);
 	return (
@@ -489,7 +489,7 @@ function TabsKitDemo() {
 /** 一条菜单项。`pick` 用 label（浮层体按 label 回调）。 */
 export interface MenuEntry {
 	label: string;
-	icon?: string;
+	icon?: IconsName;
 	danger?: boolean;
 	separator?: boolean;
 	description?: string;
@@ -540,10 +540,10 @@ export function MenuBody(props: { items: MenuEntry[]; picked: () => string; onPi
 						>
 							<View style={{ width: 16, alignItems: "center" }}>
 								<If when={!!item.icon}>
-									<Icon name={item.icon ?? "check"} size={16} color={item.danger ? T.danger : T.muted} />
+									<Icons name={item.icon ?? "check"} size={16} color={item.danger ? T.danger : T.muted} />
 								</If>
 								<If when={!item.icon && (item.checked ?? props.picked() === item.label)}>
-									<Icon name="check" size={14} color={T.muted} />
+									<Icons name="check" size={14} color={T.muted} />
 								</If>
 							</View>
 							<Text style={{ flex: 1, fontSize: text.sm.size, color: item.danger ? T.danger : T.foreground }}>
@@ -568,7 +568,7 @@ function MenuDemo() {
 		{ label: "键盘快捷键", icon: "square-terminal" },
 		{ label: "退出登录", icon: "power" },
 		{ label: "", separator: true },
-		{ label: "删除", icon: "trash-2", danger: true },
+		{ label: "删除", icon: "trash", danger: true },
 	];
 	return (
 		<View style={{ gap: space.x5 }}>
@@ -675,9 +675,9 @@ function Disclosure(props: { title: string; body: string; open: () => boolean; o
 				<Text style={{ flex: 1, fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>
 					{props.title}
 				</Text>
-				<If when={expanded} else={<Icon name="chevron-down" size={16} color={T.muted} />}>
+				<If when={expanded} else={<Icons name="chevron-down" size={16} color={T.muted} />}>
 					<View style={{ transform: [{ rotate: "180deg" }] }}>
-						<Icon name="chevron-down" size={16} color={T.muted} />
+						<Icons name="chevron-down" size={16} color={T.muted} />
 					</View>
 				</If>
 			</Button>

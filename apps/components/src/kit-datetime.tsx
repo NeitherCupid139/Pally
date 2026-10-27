@@ -14,7 +14,7 @@
 import { Scroll, Text, View, signal, type JSX, type ViewStyle, type YNode } from "nsh";
 import { Button } from "nsh/base";
 import { shadow, space, text } from "./tokens";
-import { Icon } from "./Icon";
+import { Icons, type IconsName } from "../../../shared/components/src/Icons";
 import { DemoBlock, KitPopover, StyledButton, T, TShadow } from "./kit";
 import { ButtonGroup } from "./kit-buttons";
 import { FieldDescription } from "./kit-forms";
@@ -121,7 +121,7 @@ function CalendarHeader(props: { title: string }) {
 				style={{ width: 24, height: 24, alignItems: "center", justifyContent: "center" }}
 				hoverStyle={{}}
 			>
-				<Icon name="chevron-left" size={16} color={T.muted} />
+				<Icons name="chevron-left" size={16} color={T.muted} />
 			</Button>
 			<Text style={{ flex: 1, textAlign: "center", fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>
 				{props.title}
@@ -132,7 +132,7 @@ function CalendarHeader(props: { title: string }) {
 				style={{ width: 24, height: 24, alignItems: "center", justifyContent: "center" }}
 				hoverStyle={{}}
 			>
-				<Icon name="chevron-right" size={16} color={T.muted} />
+				<Icons name="chevron-right" size={16} color={T.muted} />
 			</Button>
 		</View>
 	);
@@ -362,7 +362,7 @@ function CalendarMonth(props: {
 function CalendarNavButton(props: {
 	direction: -1 | 1;
 	disabled?: boolean;
-	icon?: string;
+	icon?: IconsName;
 	onPress: () => void;
 }) {
 	return (
@@ -384,7 +384,7 @@ function CalendarNavButton(props: {
 			hoverStyle={{ backgroundColor: T.defaultBg }}
 			activeStyle={{ transform: [{ scale: 0.95 }] }}
 		>
-			<Icon
+			<Icons
 				name={props.icon ?? (props.direction === -1 ? "chevron-left" : "chevron-right")}
 				size={16}
 				color={T.accentSoftFg}
@@ -450,8 +450,8 @@ function Calendar(props: {
 	/** 年选择器（trigger + 年网格）。 */
 	yearPicker?: boolean;
 	/** 自定义导航图标（Custom Navigation Icons 的实心 Material chevron）。 */
-	previousIcon?: string;
-	nextIcon?: string;
+	previousIcon?: IconsName;
+	nextIcon?: IconsName;
 	/** 容器样式覆盖（Custom Styles 的白卡边框档）。 */
 	style?: ViewStyle;
 	cellSize?: number;
@@ -575,10 +575,10 @@ function Calendar(props: {
 							</If>
 							<If
 								when={yearOpen()}
-								else={<Icon name="chevron-right" size={12} color={T.accentSoftFg} />}
+								else={<Icons name="chevron-right" size={12} color={T.accentSoftFg} />}
 							>
 								{/* CSS = chevron-right 转 90°（指向下）；直接换 down 档。 */}
-								<Icon name="chevron-down" size={12} color={T.accentSoftFg} />
+								<Icons name="chevron-down" size={12} color={T.accentSoftFg} />
 							</If>
 						</Button>
 					}
@@ -884,7 +884,7 @@ function RangeCalendarDemo() {
 /** 字段框 + 末位图标的触发器形态。 */
 function FieldTrigger(props: {
 	value: string;
-	icon: string;
+	icon: IconsName;
 	onPress?: () => void;
 	width?: number;
 	placeholder?: boolean;
@@ -915,7 +915,7 @@ function FieldTrigger(props: {
 			>
 				{props.value}
 			</Text>
-			<Icon name={props.icon} size={16} color={T.muted} />
+			<Icons name={props.icon} size={16} color={T.muted} />
 		</Button>
 	);
 }

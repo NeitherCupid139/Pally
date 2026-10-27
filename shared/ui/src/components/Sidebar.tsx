@@ -19,7 +19,7 @@ import type { Bot, Message } from "../data"
 import { initialsOf, MAX_PINS } from "../data"
 import { cn, useIsDesktop } from "../lib"
 import Avatar from "./Avatar"
-import { Icon } from "./Icon"
+import { Icons } from "../../../components/src/Icons"
 
 /** 列表行的一行摘要（按消息类型逐分支）。 */
 export function preview(m?: Message): string {
@@ -179,7 +179,7 @@ export default function Sidebar(props: {
       },
       { label: b.unread ? "标为已读" : "标为未读", icon: "mail" },
       { label: "", separator: true },
-      { label: "删除 bot", icon: "trash-2", danger: true },
+      { label: "删除 bot", icon: "trash", danger: true },
     ]
   }
   /** 菜单项回调：先取回目标行（读 menuId），再收起菜单。 */
@@ -621,7 +621,7 @@ export default function Sidebar(props: {
               </Text>
             </View>
             <Text style={{ flex: 1, fontSize: 15, fontWeight: "500" }}>{props.userName()}</Text>
-            <Icon name="settings" size={17} color="rgba(0,0,0,0.4)" />
+            <Icons name="settings" size={17} color="rgba(0,0,0,0.4)" />
           </View>
         </View>
       )}

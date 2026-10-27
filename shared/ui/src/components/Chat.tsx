@@ -15,7 +15,7 @@ import { KitPopover, StyledButton } from "../../../../apps/components/src/kit"
 import { MenuBody } from "../../../../apps/components/src/kit-navigation"
 import { STATUS } from "../theme"
 import Avatar from "./Avatar"
-import { Icon } from "./Icon"
+import { Icons } from "../../../components/src/Icons"
 import MessageView, { Typing, type Actions } from "./Messages"
 import { GlassButton } from "./ui"
 
@@ -81,7 +81,7 @@ function Composer(props: {
               pressed={menu()}
               onClick={() => menu.update((m) => !m)}
             >
-              <Icon name="plus" size={20} color="#141414" strokeWidth={1.75} />
+              <Icons name="plus" size={20} color="#141414" strokeWidth={1.75} />
             </GlassButton>
           </View>
           <KitPopover

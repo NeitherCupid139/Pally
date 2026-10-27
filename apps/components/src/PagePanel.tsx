@@ -13,7 +13,7 @@
 import { Scroll, Text, View, type JSX } from "nsh";
 import { Button } from "nsh/base";
 import { color, layout, radius, shadow, space, text } from "./tokens";
-import { Icon } from "./Icon";
+import { Icons, type IconsName } from "../../../shared/components/src/Icons";
 import { type DocPage } from "./pages";
 import { Card, UIButton } from "./ui";
 import { DemoSection } from "./demos";
@@ -47,7 +47,7 @@ function Breadcrumb(props: { group: () => string; page: () => DocPage }) {
 					justifyContent: "center",
 				}}
 			>
-				<Icon name="wrench" size={14} color={color.iconMuted} />
+				<Icons name="wrench" size={14} color={color.iconMuted} />
 			</View>
 			<Text style={{ fontSize: text.sm.size, color: color.mutedForeground }}>{props.group()}</Text>
 			<Text style={{ fontSize: text.sm.size, color: "rgba(204,204,204,0.9)" }}>/</Text>

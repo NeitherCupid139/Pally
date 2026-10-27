@@ -107,8 +107,8 @@ const KIT_DESCRIPTIONS: Record<string, string> = {
 	"kit-color-swatch": "色板：展示候选颜色的小圆片。",
 	"kit-color-swatch-picker": "色板选择器：从一组色板里挑一个。",
 	"kit-color-picker": "取色器：弹层里组合色板、色域与色带，完整取色。",
-	// ---- 图标（不是套件组件：本 app 自绘的 lucide 字形总表） ----
-	"icons": "图标：本 app 自绘的 lucide 线性字形总表（描边与实心品牌标全部在内），点一格即复制图标名。",
+	// ---- Icons（不是套件组件：lucide 全量字形总表，桌面与移动同一张页） ----
+	"icons": "Icons：lucide 1.62.0 的全量字形总表（1908 个，含实心品牌标），点一格即复制图标名；桌面与移动共用同一套图标。",
 	"kit-typography": "排版：标题与正文的字阶展示，用于建立信息层级。",
 	"kit-kbd": "键帽：以按键样式展示键盘快捷键。",
 	"kit-scroll-shadow": "滚动阴影：滚动区边缘渐隐，提示还有内容可看。",

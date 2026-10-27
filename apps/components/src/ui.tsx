@@ -7,7 +7,7 @@
 import { Scroll, Text, View, type JSX } from "nsh";
 import { Button } from "nsh/base";
 import { color, layout, radius, space, text } from "./tokens";
-import { Icon } from "./Icon";
+import { Icons, type IconsName } from "../../../shared/components/src/Icons";
 
 // ---------------------------------------------------------------------------
 // 按钮
@@ -18,7 +18,7 @@ export type ButtonTone = "ghost" | "outline" | "primary";
 export interface UIButtonProps {
 	tone?: ButtonTone;
 	size?: "sm" | "md";
-	icon?: string;
+	icon?: IconsName;
 	/** 图标尺寸（默认 sm=14 / md=16）。 */
 	iconSize?: number;
 	label?: string;
@@ -85,8 +85,8 @@ export function UIButton(props: UIButtonProps) {
 			disabledStyle={{ opacity: 0.5 }}
 		>
 			<If when={!!props.icon}>
-				<Icon
-					name={props.icon ?? ""}
+				<Icons
+					name={props.icon as IconsName}
 					size={props.iconSize ?? 14}
 					color={tone() === "primary" ? color.primaryForeground : color.icon}
 				/>
@@ -110,7 +110,7 @@ export function UIButton(props: UIButtonProps) {
 
 /** 侧栏顶部 / 内容区顶栏那种「只有图标」的方按钮（`p-1.5 rounded-md`）。 */
 export function IconButton(props: {
-	name: string;
+	name: IconsName;
 	size?: number;
 	iconSize?: number;
 	label: string;
@@ -133,7 +133,7 @@ export function IconButton(props: {
 			hoverStyle={{ backgroundColor: color.accent }}
 			activeStyle={{ backgroundColor: color.accent, opacity: 0.9 }}
 		>
-			<Icon
+			<Icons
 				name={props.name}
 				size={props.iconSize ?? 16}
 				color={props.color ?? color.mutedForeground}
@@ -270,7 +270,7 @@ export function Tag(props: {
 
 /** 横向排布的小行（图标 + 文字 + 右侧箭头），文档卡片与上下页用它。 */
 export function Row(props: {
-	icon?: string;
+	icon?: IconsName;
 	iconColor?: string;
 	children: JSX.Element | JSX.Element[];
 	gap?: number;
@@ -287,7 +287,7 @@ export function Row(props: {
 			}}
 		>
 			<If when={!!props.icon}>
-				<Icon name={props.icon ?? ""} size={14} color={props.iconColor ?? color.foreground} />
+				<Icons name={props.icon as IconsName} size={14} color={props.iconColor ?? color.foreground} />
 			</If>
 			{props.children}
 		</View>

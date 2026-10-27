@@ -12,7 +12,7 @@
 import { Scroll, Text, View, signal, type JSX, type YNode } from "nsh";
 import { Button } from "nsh/base";
 import { color, layout, radius, shadow, space, text } from "./tokens";
-import { Icon } from "./Icon";
+import { Icons, type IconsName } from "../../../shared/components/src/Icons";
 import { Kbd } from "./ui";
 import { KitPopover } from "./kit";
 import { PlatformMenu, PlatformPicker } from "./overlays";
@@ -33,7 +33,6 @@ export interface SidebarProps {
 function NavRow(props: {
 	label: string;
 	mono?: boolean;
-	icon?: string;
 	active: boolean;
 	expandable?: boolean;
 	expanded?: boolean;
@@ -60,13 +59,6 @@ function NavRow(props: {
 			hoverStyle={{ backgroundColor: color.accent }}
 			activeStyle={{ backgroundColor: color.accent, opacity: 0.9 }}
 		>
-			<If when={!!props.icon}>
-				<Icon
-					name={props.icon ?? ""}
-					size={16}
-					color={props.active ? color.icon : color.iconMuted}
-				/>
-			</If>
 			<If when={!!props.mono} else={<Text style={{ flex: 1, fontSize: text.sm.size, lineHeight: text.sm.line, color: props.active ? color.primary : color.mutedForeground }}>{props.label}</Text>}>
 				<Text
 					style={{
@@ -111,7 +103,7 @@ function NavRow(props: {
 						transform: [{ rotate: props.expanded ? 0 : -90 }],
 					}}
 				>
-					<Icon
+					<Icons
 						name="chevron-down"
 						size={16}
 						color={props.active ? color.icon : color.iconMuted}
@@ -140,7 +132,6 @@ function NavEntry(props: {
 			<NavRow
 				label={props.item.label}
 				mono={props.item.mono}
-				icon={props.item.icon}
 				active={active()}
 				expandable={hasChildren()}
 				expanded={expanded()}
@@ -202,7 +193,7 @@ function SearchTrigger(props: { onPress: () => void }) {
 			}}
 			hoverStyle={{ backgroundColor: color.accent }}
 		>
-			<Icon name="search" size={16} color={color.iconMuted} />
+			<Icons name="search" size={16} color={color.iconMuted} />
 			<Text style={{ fontSize: text.sm.size, color: color.mutedForeground }}>Search</Text>
 			<View style={{ flex: 1 }} />
 			<View style={{ flexDirection: "row", gap: space.x0_5 }}>

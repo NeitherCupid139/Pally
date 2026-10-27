@@ -8,7 +8,7 @@ import { Overlay, Text, View, type Align, type JSX, type Placement, type ViewSty
 import { Button, Tooltip } from "nsh/base";
 import { Canvas, Path2D } from "nsh";
 import { space, text } from "./tokens";
-import { Icon } from "./Icon";
+import { Icons, type IconsName } from "../../../shared/components/src/Icons";
 
 /** 套件主题色板（对照源：`@heroui/styles` themes/default/variables.css，light 档）。 */
 export const T = {
@@ -123,7 +123,7 @@ export function StyledButton(props: {
 	variant?: number;
 	size?: "sm" | "md" | "lg";
 	/** lucide 图标名，与文案并排。 */
-	icon?: string;
+	icon?: IconsName;
 	/** 只有图标（label 进 accessibilityLabel）。 */
 	iconOnly?: boolean;
 	onPress?: () => void;
@@ -175,7 +175,7 @@ export function StyledButton(props: {
 			<If when={!!props.icon}>
 				<If
 					when={props.icon === "loader-circle"}
-					else={<Icon name={props.icon ?? "check"} size={16} color={fg} />}
+					else={<Icons name={props.icon ?? "check"} size={16} color={fg} />}
 				>
 					<Spinner size={16} color={fg} />
 				</If>
@@ -209,7 +209,7 @@ export function Spinner(props: { size?: number; color?: string }) {
 				animationTimingFunction: "linear",
 			}}
 		>
-			<Icon name="loader-circle" size={size} color={props.color ?? T.muted} />
+			<Icons name="loader-circle" size={size} color={props.color ?? T.muted} />
 		</View>
 	);
 }

@@ -13,7 +13,7 @@ import { Canvas, Path2D } from "nsh"
 import { Input } from "nsh/base"
 import { Text, View, signal, type Bounds, type JSX  } from "nsh"
 import { cn } from "../lib"
-import { Spinner } from "./Icon"
+import { Spinner } from "./Spinner"
 
 export type Screen = "login" | "loading" | "accounts" | "desktop"
 

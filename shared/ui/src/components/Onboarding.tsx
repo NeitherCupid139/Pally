@@ -31,7 +31,7 @@ import { cn, sleep, useIsDesktop } from "../lib"
 import { StyledButton } from "../../../../apps/components/src/kit"
 import Avatar, { AppTile } from "./Avatar"
 import ComputerScreen, { Scaled, Wallpaper } from "./ComputerScreen"
-import { Icon } from "./Icon"
+import { Icons } from "../../../components/src/Icons"
 
 export interface OnboardingResult {
   apps: AppId[]
@@ -423,7 +423,7 @@ function Visual(props: {
               }}
             >
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <Icon name="sparkle" size={16} color="rgba(255,255,255,0.7)" />
+                <Icons name="sparkle" size={16} color="rgba(255,255,255,0.7)" />
                 <Text style={{ fontSize: 14, fontWeight: "600", color: "#fff" }}>
                   模型已就绪，直接用
                 </Text>
@@ -520,7 +520,7 @@ function Visual(props: {
 
 const HOW = [
   {
-    icon: "chat" as const,
+    icon: "message-circle" as const,
     title: "用一句话交代任务",
     body: "像跟同事说话一样，用大白话描述要做的事。",
   },
@@ -796,7 +796,7 @@ export default function Onboarding(props: {
                             backgroundColor: "#F4F4F1",
                           }}
                         >
-                          <Icon name={icon} size={21} />
+                          <Icons name={icon} size={21} />
                         </View>
                         <View style={{ flex: 1, minWidth: 0 }}>
                           <Text style={{ fontSize: 16.5, fontWeight: "600", letterSpacing: -0.17 }}>
@@ -908,7 +908,7 @@ export default function Onboarding(props: {
                   </View>
                   <View style={{ marginTop: 16, flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
                     <View style={{ marginTop: 1 }}>
-                      <Icon name="lock" size={15} color="rgba(0,0,0,0.45)" />
+                      <Icons name="lock" size={15} color="rgba(0,0,0,0.45)" />
                     </View>
                     <Text style={{ flex: 1, fontSize: 13, lineHeight: 16.3, color: "rgba(0,0,0,0.45)" }}>
                       bot 在自己的电脑上登录应用，你的密码永远不出这台机器。
@@ -950,7 +950,7 @@ export default function Onboarding(props: {
                     }}
                   >
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                      <Icon name="sparkle" size={16} color="rgba(0,0,0,0.55)" />
+                      <Icons name="sparkle" size={16} color="rgba(0,0,0,0.55)" />
                       <Text style={{ flex: 1, fontSize: 14, fontWeight: "600" }}>
                         一键导入模型（pi / OpenCode / Codex）
                       </Text>
@@ -1023,7 +1023,7 @@ export default function Onboarding(props: {
                   </View>
                   <View style={{ marginTop: 16, flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
                     <View style={{ marginTop: 1 }}>
-                      <Icon name="lock" size={15} color="rgba(0,0,0,0.45)" />
+                      <Icons name="lock" size={15} color="rgba(0,0,0,0.45)" />
                     </View>
                     <Text style={{ flex: 1, fontSize: 13, lineHeight: 16.3, color: "rgba(0,0,0,0.45)" }}>
                       密钥直接进 macOS 钥匙串，绝不会出现在界面上。
@@ -1093,7 +1093,7 @@ export default function Onboarding(props: {
                                 borderColor: "rgba(0,0,0,0.25)",
                               }}
                             >
-                              <Icon name="plus" size={18} color="rgba(0,0,0,0.45)" />
+                              <Icons name="plus" size={18} color="rgba(0,0,0,0.45)" />
                             </View>
                           )}
                           <View style={{ flex: 1, minWidth: 0 }}>

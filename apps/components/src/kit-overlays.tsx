@@ -23,7 +23,7 @@ import { PanResponder } from "nsh";
 import { windowSize } from "nsh";
 import { Button, Dialog } from "nsh/base";
 import { shadow, space, text } from "./tokens";
-import { Icon } from "./Icon";
+import { Icons, type IconsName } from "../../../shared/components/src/Icons";
 import { DemoBlock, KitPopover, KitTooltip, StyledButton, T, TShadow } from "./kit";
 import { CloseButton } from "./kit-buttons";
 import { Avatar, Chip } from "./kit-display";
@@ -126,7 +126,7 @@ type AlertDialogStatus = "default" | "accent" | "success" | "warning" | "danger"
 type AlertDialogSize = "xs" | "sm" | "md" | "lg" | "cover";
 
 /** 各状态的图标徽章（对照 alert-dialog.css 的 icon--* 档）。 */
-const ALERT_DIALOG_ICON: Record<AlertDialogStatus, { icon: string; bg: string; fg: string }> = {
+const ALERT_DIALOG_ICON: Record<AlertDialogStatus, { icon: IconsName; bg: string; fg: string }> = {
 	default: { icon: "info", bg: T.defaultBg, fg: T.foreground },
 	accent: { icon: "info", bg: T.accentSoft, fg: T.accentSoftFg },
 	success: { icon: "circle-check", bg: T.successSoft, fg: T.successSoftFg },
@@ -166,7 +166,7 @@ function AlertDialog(props: {
 	size?: AlertDialogSize;
 	backdrop?: "opaque" | "blur" | "transparent";
 	/** 自定义指示图标（lucide 名）；默认按状态映射。 */
-	icon?: string;
+	icon?: IconsName;
 	onConfirm?: () => void;
 }) {
 	const status = props.status ?? "danger";
@@ -214,7 +214,7 @@ function AlertDialog(props: {
 									backgroundColor: palette.bg,
 								}}
 							>
-								<Icon name={props.icon ?? palette.icon} size={20} color={palette.fg} />
+								<Icons name={props.icon ?? palette.icon} size={20} color={palette.fg} />
 							</View>
 							<Text style={{ fontSize: text.base.size, fontWeight: "500", color: T.foreground }}>
 								{props.heading}
@@ -790,7 +790,7 @@ function BottomSheetDemo() {
 								backgroundColor: T.successSoft,
 							}}
 						>
-							<Icon name="circle-check" size={40} color={T.success} />
+							<Icons name="circle-check" size={40} color={T.success} />
 						</View>
 					</View>
 					<StyledButton label="立即更新" stretch onPress={() => basicOpen.set(false)} />
@@ -819,7 +819,7 @@ function BottomSheetDemo() {
 								}}
 							>
 								<Text style={{ fontSize: text.sm.size, color: T.foreground }}>{label}</Text>
-								<Icon name="chevron-right" size={16} color={T.muted} />
+								<Icons name="chevron-right" size={16} color={T.muted} />
 							</View>
 						),
 					)}
@@ -1003,7 +1003,7 @@ function TooltipDemo() {
 						}
 					>
 						<View style={{ borderRadius: 999, padding: space.x2, backgroundColor: T.accentSoft }}>
-							<Icon name="circle-help" size={16} color={T.accentSoftFg} />
+							<Icons name="circle-question-mark" size={16} color={T.accentSoftFg} />
 						</View>
 					</KitTooltip>
 				</View>
@@ -1048,7 +1048,7 @@ type ToastPlacement =
 
 /** 各 variant 的指示图标与配色（toast.css：标题/指示默认 overlay-foreground，
  *  success/warning/danger 连指示一起换 soft-foreground，accent 只换标题色）。 */
-const TOAST_STYLE: Record<ToastVariant, { icon: string; title: string; indicator: string }> = {
+const TOAST_STYLE: Record<ToastVariant, { icon: IconsName; title: string; indicator: string }> = {
 	default: { icon: "info", title: T.foreground, indicator: T.foreground },
 	accent: { icon: "info", title: T.accentSoftFg, indicator: T.foreground },
 	success: { icon: "circle-check", title: T.successSoftFg, indicator: T.successSoftFg },
@@ -1062,7 +1062,7 @@ type ToastItem = {
 	description?: string;
 	variant?: ToastVariant;
 	/** 自定义指示图标（lucide 名）；缺省按 variant 映射。 */
-	indicator?: string;
+	indicator?: IconsName;
 	/** 动作钮（tertiary 档）。HeroUI 语义：按动作不自动关，要关就在 onPress
 	 *  里拿 id 自行调 close。 */
 	action?: { label: string; onPress?: (id: number) => void };
@@ -1108,7 +1108,7 @@ function ToastCard(props: { item: ToastItem; width: number; onDismiss: (id: numb
 			}}
 		>
 			<View style={{ padding: 4 }}>
-				<Icon name={props.item.indicator ?? style.icon} size={16} color={style.indicator} />
+				<Icons name={props.item.indicator ?? style.icon} size={16} color={style.indicator} />
 			</View>
 			<View style={{ flexGrow: 1 }}>
 				<Text style={{ fontSize: text.sm.size, lineHeight: 20, fontWeight: "500", color: style.title }}>

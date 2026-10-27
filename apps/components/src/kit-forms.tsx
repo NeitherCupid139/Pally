@@ -22,7 +22,7 @@ import { Text, View, effect, signal, type JSX, type ViewStyle, type YNode  } fro
 import { createAnimatedValue, type Easing } from "nsh";
 import { Button } from "nsh/base";
 import { space, text } from "./tokens";
-import { Icon } from "./Icon";
+import { Icons, type IconsName } from "../../../shared/components/src/Icons";
 import { DemoBlock, KitPopover, Spinner, StyledButton, T, TShadow } from "./kit";
 
 // focus 圈用 inset 画在框内：外圈（非 inset）会伸到边界外，被原生输入框
@@ -467,7 +467,7 @@ function SearchField(props: {
 	width?: number;
 	secondary?: boolean;
 	/** 起端搜索图标（Custom Icons 档）。 */
-	icon?: string;
+	icon?: IconsName;
 	/** 末端键帽提示（With Keyboard Shortcut 档，如 ⌘K）。 */
 	shortcut?: string;
 	disabled?: boolean;
@@ -492,7 +492,7 @@ function SearchField(props: {
 				opacity: props.disabled ? 0.5 : 1,
 			}}
 		>
-			<Icon name={props.icon ?? "search"} size={16} color={T.muted} />
+			<Icons name={props.icon ?? "search"} size={16} color={T.muted} />
 			<NshInput
 				value={props.value?.() ?? ""}
 				onChange={(next) => props.onChange?.(next)}
@@ -523,7 +523,7 @@ function SearchField(props: {
 					style={{ width: 20, height: 20, alignItems: "center", justifyContent: "center", borderRadius: 6 }}
 					hoverStyle={{ backgroundColor: T.defaultBg }}
 				>
-					<Icon name="x" size={12} color={T.muted} />
+					<Icons name="x" size={12} color={T.muted} />
 				</Button>
 			</If>
 		</View>
@@ -807,8 +807,8 @@ function NumberField(props: {
 	max?: number;
 	step?: number;
 	/** 步进钮图标覆盖（Custom Icons 档）。 */
-	minusIcon?: string;
-	plusIcon?: string;
+	minusIcon?: IconsName;
+	plusIcon?: IconsName;
 	/** 显示格式（Format Options 档，如货币/百分比）。 */
 	format?: (n: number) => string;
 	disabled?: boolean;
@@ -821,7 +821,7 @@ function NumberField(props: {
 			: n;
 		return Math.round(snapped / step) * step;
 	};
-	const stepper = (dir: -1 | 1, icon: string, first: boolean) => (
+	const stepper = (dir: -1 | 1, icon: IconsName, first: boolean) => (
 		<Button
 			onPress={props.disabled ? () => {} : () => props.onChange(clamp(props.value() + dir * (props.step ?? 1)))}
 			accessibilityLabel={dir === -1 ? "Decrease" : "Increase"}
@@ -838,7 +838,7 @@ function NumberField(props: {
 			}}
 			hoverStyle={{ backgroundColor: "#fafafa" }}
 		>
-			<Icon name={icon} size={16} color={T.muted} />
+			<Icons name={icon} size={16} color={T.muted} />
 		</Button>
 	);
 	return (
@@ -882,16 +882,16 @@ function InputGroupDemo() {
 	const visible = signal(false);
 	const prompt = signal("");
 	const muted = (label: string) => <Text style={{ fontSize: text.sm.size, color: T.muted }}>{label}</Text>;
-	const icon = (name: string, color: string = T.muted) => <Icon name={name} size={16} color={color} />;
+	const icon = (name: IconsName, color: string = T.muted) => <Icons name={name} size={16} color={color} />;
 	/** 末端图标钮（Copy / Password Toggle 的 ghost sm icon-only）。 */
-	const iconButton = (name: string, label: string, onPress: () => void) => (
+	const iconButton = (name: IconsName, label: string, onPress: () => void) => (
 		<Button
 			onPress={onPress}
 			accessibilityLabel={label}
 			style={{ width: 32, height: 32, alignItems: "center", justifyContent: "center", borderRadius: 999 }}
 			hoverStyle={{ backgroundColor: T.defaultBg }}
 		>
-			<Icon name={name} size={16} color={T.foreground} />
+			<Icons name={name} size={16} color={T.foreground} />
 		</Button>
 	);
 	/** 带 Label 的 280 宽字段列。 */
@@ -1716,7 +1716,7 @@ function Checkbox(props: {
 	/** 勾尺寸覆盖（默认 10 = size-2.5）。 */
 	checkSize?: number;
 	/** 选中指示图标覆盖（Custom Indicator 的实心 heart / 粗 plus）。 */
-	indicatorIcon?: string;
+	indicatorIcon?: IconsName;
 	indicatorWeight?: number;
 	/** 色调（Custom Styles 的 success 档）。 */
 	tone?: "accent" | "success";
@@ -1839,9 +1839,9 @@ function Checkbox(props: {
 						<If when={props.indeterminate !== true}>
 							<If
 								when={props.indicatorIcon !== undefined}
-								else={<Icon name="check" size={props.checkSize ?? 10} weight={2.5} color={activeFg} />}
+								else={<Icons name="check" size={props.checkSize ?? 10} weight={2.5} color={activeFg} />}
 							>
-								<Icon
+								<Icons
 									name={props.indicatorIcon ?? "check"}
 									size={props.checkSize ?? 10}
 									weight={props.indicatorWeight ?? 2.5}
@@ -2354,7 +2354,7 @@ function CheckboxGroupDemo() {
  *  全宽白底圆角 24 px 20 py 16、20 圆控制钮落在右上角 (16,12)、选中卡底
  *  accent/10——整体 If 双实例（选中底色随信号变）。 */
 function AddonRow(props: {
-	icon: string;
+	icon: IconsName;
 	title: string;
 	description: string;
 	selected: () => boolean;
@@ -2376,7 +2376,7 @@ function AddonRow(props: {
 			}}
 			hoverStyle={{}}
 		>
-			<Icon name={props.icon} size={20} color={T.accentSoftFg} />
+			<Icons name={props.icon} size={20} color={T.accentSoftFg} />
 			<View style={{ flex: 1, gap: space.x1 }}>
 				<Text style={{ fontSize: text.base.size, color: T.foreground }}>{props.title}</Text>
 				<FieldDescription>{props.description}</FieldDescription>
@@ -2720,7 +2720,7 @@ function Select(props: {
 	open?: () => boolean;
 	onOpenChange?: (open: boolean) => void;
 	/** 自定义指示图标（Custom Indicator）；默认 chevron-down 16。 */
-	indicator?: string;
+	indicator?: IconsName;
 	indicatorSize?: number;
 }) {
 	const ownOpen = signal(false);
@@ -2780,7 +2780,7 @@ function Select(props: {
 						justifyContent: "center",
 					}}
 				>
-					<Icon name="check" size={10} color={T.foreground} weight={3} />
+					<Icons name="check" size={10} color={T.foreground} weight={3} />
 				</View>
 			</If>
 		</Button>
@@ -2842,7 +2842,7 @@ function Select(props: {
 							hoverStyle={{ backgroundColor: T.defaultHover }}
 							activeStyle={{ transform: [{ scale: 0.93 }] }}
 						>
-							<Icon name="x" size={14} color={T.muted} />
+							<Icons name="x" size={14} color={T.muted} />
 						</Button>
 					</If>
 				</If>
@@ -2858,9 +2858,9 @@ function Select(props: {
 				>
 					<If
 						when={isOpen()}
-						else={<Icon name={indicatorName} size={indicatorSize} color={T.muted} />}
+						else={<Icons name={indicatorName} size={indicatorSize} color={T.muted} />}
 					>
-						<Icon
+						<Icons
 							name={indicatorName}
 							size={indicatorSize}
 							color={T.muted}
@@ -3397,11 +3397,11 @@ function Switch(props: {
 							when={props.checked()}
 							else={
 								<View style={{ opacity: 0.7 }}>
-									<Icon name={props.iconOff ?? ""} size={dims.icon} color="#18181b" />
+									<Icons name={props.iconOff as IconsName} size={dims.icon} color="#18181b" />
 								</View>
 							}
 						>
-							<Icon name={props.iconOn ?? ""} size={dims.icon} color="#18181b" />
+							<Icons name={props.iconOn as IconsName} size={dims.icon} color="#18181b" />
 						</If>
 					</If>
 				</View>

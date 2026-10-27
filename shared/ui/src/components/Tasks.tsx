@@ -11,7 +11,8 @@ import { bridgeCommand, liveApprovals, liveTasks, type LiveTask } from "../bridg
 import type { Bot } from "../data"
 import { cn, useIsDesktop } from "../lib"
 import Avatar from "./Avatar"
-import { Icon, Spinner } from "./Icon"
+import { Icons, type IconsName } from "../../../components/src/Icons"
+import { Spinner } from "./Spinner"
 
 type Kind = "needs" | "working" | "done"
 
@@ -256,7 +257,7 @@ export default function TasksPage(props: {
             justifyContent: "center",
           }}
         >
-          <Icon name="check" size={13} strokeWidth={2.8} color="#fff" />
+          <Icons name="check" size={13} strokeWidth={2.8} color="#fff" />
         </View>
       )}
     </View>
@@ -387,10 +388,10 @@ export function TabBar(props: {
   const wide = useIsDesktop()
   if (wide) return null
   const badge = (id: Tab) => (id === "bots" ? props.unread() : id === "tasks" ? props.needs() : 0)
-  const items: [Tab, string, "home" | "chat" | "tasks" | "settings"][] = [
-    ["home", "主页", "home"],
-    ["bots", "Bot", "chat"],
-    ["tasks", "任务", "tasks"],
+  const items: [Tab, string, IconsName][] = [
+    ["home", "主页", "house"],
+    ["bots", "Bot", "message-circle"],
+    ["tasks", "任务", "list-checks"],
     ["settings", "设置", "settings"],
   ]
   return (
@@ -423,7 +424,7 @@ export function TabBar(props: {
               }}
             >
               <View style={{ position: "relative" }}>
-                <Icon
+                <Icons
                   name={icon}
                   size={25}
                   strokeWidth={props.tab() === id ? 2.1 : 1.8}

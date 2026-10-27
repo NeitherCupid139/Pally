@@ -9,7 +9,7 @@
 import { Text, View, signal, type ViewStyle, type YNode } from "nsh";
 import { Button } from "nsh/base";
 import { space, text } from "./tokens";
-import { Icon } from "./Icon";
+import { Icons, type IconsName } from "../../../shared/components/src/Icons";
 import { BUTTON_SIZES, BUTTON_VARIANTS, DemoBlock, KitPopover, StyledButton, T, TShadow } from "./kit";
 
 // ---------------------------------------------------------------------------
@@ -18,7 +18,7 @@ import { BUTTON_SIZES, BUTTON_VARIANTS, DemoBlock, KitPopover, StyledButton, T, 
 
 interface GroupSpec {
 	label?: string;
-	icon?: string;
+	icon?: IconsName;
 	iconOnly?: boolean;
 	/** 按钮里的小 chip（"Fork 24" 的 24）。 */
 	chip?: string;
@@ -74,7 +74,7 @@ function GroupButton(props: GroupSpec & {
 			activeStyle={{ backgroundColor: variant.pressed }}
 		>
 			<If when={!!props.icon}>
-				<Icon name={props.icon ?? "check"} size={16} color={variant.fg} />
+				<Icons name={props.icon ?? "check"} size={16} color={variant.fg} />
 			</If>
 			<If when={!props.iconOnly}>
 				<Text style={{ fontSize: dims.fontSize, fontWeight: "500", color: variant.fg }}>
@@ -291,10 +291,10 @@ function ButtonGroupDemo() {
 						<ButtonGroup
 							variant={2}
 							items={[
-								{ icon: "align-left", iconOnly: true },
-								{ icon: "align-center", iconOnly: true },
-								{ icon: "align-right", iconOnly: true },
-								{ icon: "align-justify", iconOnly: true },
+								{ icon: "text-align-start", iconOnly: true },
+								{ icon: "text-align-center", iconOnly: true },
+								{ icon: "text-align-end", iconOnly: true },
+								{ icon: "text-align-justify", iconOnly: true },
 							]}
 						/>
 					</View>
@@ -304,10 +304,10 @@ function ButtonGroupDemo() {
 							vertical
 							variant={2}
 							items={[
-								{ icon: "align-left", iconOnly: true },
-								{ icon: "align-center", iconOnly: true },
-								{ icon: "align-right", iconOnly: true },
-								{ icon: "align-justify", iconOnly: true },
+								{ icon: "text-align-start", iconOnly: true },
+								{ icon: "text-align-center", iconOnly: true },
+								{ icon: "text-align-end", iconOnly: true },
+								{ icon: "text-align-justify", iconOnly: true },
 							]}
 						/>
 					</View>
@@ -322,9 +322,9 @@ function ButtonGroupDemo() {
 					<ButtonGroup
 						stretch
 						items={[
-							{ icon: "align-left", iconOnly: true },
-							{ icon: "align-center", iconOnly: true },
-							{ icon: "align-right", iconOnly: true },
+							{ icon: "text-align-start", iconOnly: true },
+							{ icon: "text-align-center", iconOnly: true },
+							{ icon: "text-align-end", iconOnly: true },
 						]}
 					/>
 				</View>
@@ -372,7 +372,7 @@ function ButtonGroupDemo() {
 /** CloseButton：24×24、圆角 12、bg-default、muted 图标、按下 scale 0.93。
  *  `disabled` 同 `StyledButton` 收布尔或访问器（禁用态不在挂载时定死）。 */
 function CloseButton(props: {
-	icon?: string;
+	icon?: IconsName;
 	onPress?: () => void;
 	disabled?: boolean | (() => boolean);
 	label?: string;
@@ -400,7 +400,7 @@ function CloseButton(props: {
 			hoverStyle={off() ? {} : { backgroundColor: T.defaultHover }}
 			activeStyle={{ backgroundColor: T.defaultHover, transform: [{ scale: 0.93 }] }}
 		>
-			<Icon name={props.icon ?? "x"} size={16} color={T.muted} />
+			<Icons name={props.icon ?? "x"} size={16} color={T.muted} />
 		</Button>
 	);
 }
@@ -447,7 +447,7 @@ function CloseButtonDemo() {
 function ToggleButton(props: {
 	id?: string;
 	label?: string;
-	icon?: string;
+	icon?: IconsName;
 	iconOnly?: boolean;
 	size?: "sm" | "md" | "lg";
 	ghost?: boolean;
@@ -505,7 +505,7 @@ function ToggleButton(props: {
 				activeStyle={{ backgroundColor: hover, transform: scale === 1 ? undefined : [{ scale }] }}
 			>
 				<If when={!!props.icon}>
-					<Icon name={props.icon ?? "check"} size={16} color={fg} />
+					<Icons name={props.icon ?? "check"} size={16} color={fg} />
 				</If>
 				<If when={!props.iconOnly}>
 					<Text style={{ fontSize: dims.fontSize, fontWeight: "500", color: fg }}>
@@ -589,7 +589,7 @@ function ToggleButtonDemo() {
 interface ToggleSpec {
 	id: string;
 	label?: string;
-	icon?: string;
+	icon?: IconsName;
 	iconOnly?: boolean;
 }
 
@@ -679,9 +679,9 @@ function ToggleButtonGroupDemo() {
 							single
 							defaultSelected={["center"]}
 							items={[
-								{ id: "left", icon: "align-left", label: "左对齐" },
-								{ id: "center", icon: "align-center", label: "居中" },
-								{ id: "right", icon: "align-right", label: "右对齐" },
+								{ id: "left", icon: "text-align-start", label: "左对齐" },
+								{ id: "center", icon: "text-align-center", label: "居中" },
+								{ id: "right", icon: "text-align-end", label: "右对齐" },
 							]}
 						/>
 					</View>
@@ -766,9 +766,9 @@ function ToggleButtonGroupDemo() {
 						single
 						stretch
 						items={[
-							{ id: "left", icon: "align-left", label: "左对齐" },
-							{ id: "center", icon: "align-center", label: "居中" },
-							{ id: "right", icon: "align-right", label: "右对齐" },
+							{ id: "left", icon: "text-align-start", label: "左对齐" },
+							{ id: "center", icon: "text-align-center", label: "居中" },
+							{ id: "right", icon: "text-align-end", label: "右对齐" },
 						]}
 					/>
 				</View>

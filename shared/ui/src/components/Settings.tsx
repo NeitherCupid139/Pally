@@ -25,7 +25,7 @@ import type { AppId, Bot, Prefs } from "../data"
 import { APP_VERSION, APPS, initialsOf, MAX_PINS, USER } from "../data"
 import { cn } from "../lib"
 import Avatar, { AppTile } from "./Avatar"
-import { Icon, type IconName } from "./Icon"
+import { Icons, type IconsName } from "../../../components/src/Icons"
 
 export type SectionId =
   | "account"
@@ -58,14 +58,14 @@ const SECTIONS: {
   id: Exclude<SectionId, "account">
   label: string
   tint: string
-  icon: IconName
+  icon: IconsName
 }[] = [
-  { id: "general", label: "通用", tint: "#8E8E93", icon: "sliders" },
+  { id: "general", label: "通用", tint: "#8E8E93", icon: "sliders-horizontal" },
   { id: "notifications", label: "通知", tint: "#FF3B30", icon: "bell" },
   { id: "approvals", label: "审批与安全", tint: "#22A355", icon: "shield" },
   { id: "apps", label: "已连应用", tint: "#1F6FF2", icon: "plug" },
   { id: "bots", label: "Bot", tint: "#F7953B", icon: "sparkle" },
-  { id: "about", label: "关于", tint: "#7C7C86", icon: "circleHelp" },
+  { id: "about", label: "关于", tint: "#7C7C86", icon: "circle-question-mark" },
 ]
 const label = (id: SectionId) =>
   id === "account" ? "账户" : SECTIONS.find((s) => s.id === id)!.label
@@ -435,7 +435,7 @@ function GeneralSection(props: SettingsProps) {
             title="重看引导"
             sub="重看开场介绍，再走一遍新建 bot 流程"
             onClick={props.onReplayOnboarding}
-            right={<Icon name="chevronRight" size={17} color="rgba(0,0,0,0.3)" />}
+            right={<Icons name="chevron-right" size={17} color="rgba(0,0,0,0.3)" />}
           />
         </Group>
       </>
@@ -912,7 +912,7 @@ export function SettingsDialog(props: SettingsProps & { onClose: () => void }) {
               activeStyle={NAV_ACTIVE}
             >
               <Tile tint={tint}>
-                <Icon name={icon} size={16} strokeWidth={2} color="#fff" />
+                <Icons name={icon} size={16} strokeWidth={2} color="#fff" />
               </Tile>
               <Text
                 style={{
@@ -996,7 +996,7 @@ function SettingsDetail(props: {
                 paddingRight: 12,
               }}
             >
-              <Icon name="chevronLeft" size={24} strokeWidth={2} color="rgba(0,0,0,0.7)" />
+              <Icons name="chevron-left" size={24} strokeWidth={2} color="rgba(0,0,0,0.7)" />
               <Text style={{ fontSize: 16, color: "rgba(0,0,0,0.7)" }}>设置</Text>
             </View>
             <View style={{ position: "absolute", left: 0, right: 0, alignItems: "center" }}>
@@ -1049,7 +1049,7 @@ function SettingsIndex(props: { p: SettingsProps; onOpen: (id: SectionId) => voi
             {USER.email} · 本机账户
           </Text>
         </View>
-        <Icon name="chevronRight" size={18} color="rgba(0,0,0,0.3)" />
+        <Icons name="chevron-right" size={18} color="rgba(0,0,0,0.3)" />
       </View>
       <View style={{ marginTop: 24 }}>
         <Group>
@@ -1059,7 +1059,7 @@ function SettingsIndex(props: { p: SettingsProps; onOpen: (id: SectionId) => voi
               onClick={() => props.onOpen(id)}
               icon={
                 <Tile tint={tint}>
-                  <Icon name={icon} size={16} strokeWidth={2} color="#fff" />
+                  <Icons name={icon} size={16} strokeWidth={2} color="#fff" />
                 </Tile>
               }
               title={label}
@@ -1068,7 +1068,7 @@ function SettingsIndex(props: { p: SettingsProps; onOpen: (id: SectionId) => voi
                   <Text style={{ fontSize: 14.5, color: "rgba(0,0,0,0.4)" }}>
                     {summary(id, props.p)}
                   </Text>
-                  <Icon name="chevronRight" size={17} color="rgba(0,0,0,0.3)" />
+                  <Icons name="chevron-right" size={17} color="rgba(0,0,0,0.3)" />
                 </View>
               }
             />
