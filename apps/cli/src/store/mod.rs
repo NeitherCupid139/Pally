@@ -85,6 +85,12 @@ const MIGRATIONS: &[&str] = &[
         revoked_at   INTEGER
     );
     "#,
+    // v4：性能索引 —— tasks 列表排序、审批历史排序与状态快速查找
+    r#"
+    CREATE INDEX IF NOT EXISTS idx_tasks_created_at ON tasks(created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_approvals_created_at ON approvals(created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_approvals_status_created ON approvals(status, created_at DESC);
+    "#,
 ];
 
 /// 存储句柄。内部单连接 + 互斥锁（单进程运行时，够用且事务边界清晰）。
@@ -104,6 +110,10 @@ impl Store {
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
+        conn.busy_timeout(std::time::Duration::from_millis(5000))?;
+        conn.pragma_update(None, "cache_size", -64000)?;
+        conn.pragma_update(None, "temp_store", "MEMORY")?;
+        conn.pragma_update(None, "mmap_size", 268435456)?;
         let store = Self {
             conn: Arc::new(Mutex::new(conn)),
         };
@@ -248,7 +258,7 @@ impl Store {
             let mut stmt =
                 conn.prepare("SELECT id,title,prompt,state,seq,step_seq,session_id,last_error,created_at,updated_at FROM tasks ORDER BY created_at DESC")?;
             let rows = stmt
-                .query_map([], |r| Self::task_from_row(r))?
+                .query_map([], Self::task_from_row)?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
             Ok(rows)
         })
@@ -405,7 +415,7 @@ impl Store {
                     "SELECT id,task_id,action,resource,params_hash,risk,expires_at,status,reason,created_at,decided_at
                      FROM approvals WHERE id = ?1",
                     params![id],
-                    |r| Self::approval_from_row(r),
+                    Self::approval_from_row,
                 )
                 .optional()?;
             Ok(row)
@@ -451,7 +461,7 @@ impl Store {
                         task_id,
                         status.map(|s| s.as_str().to_string()).unwrap_or_default()
                     ],
-                    |r| Self::approval_from_row(r),
+                    Self::approval_from_row,
                 )?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
             Ok(rows)
