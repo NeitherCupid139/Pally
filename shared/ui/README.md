@@ -28,7 +28,7 @@ src/
   dialui.tsx             # 弹窗窗口侧宿主桥（P0.15）：快照接收 / apply 补丁回写 / close
   nativeui.tsx           # 顶栏按钮的平台分流（BarButton）+ 原生玻璃按钮能力探针
   components/
-    Icon.tsx             # 26 个图标：Canvas + Path2D
+    Spinner.tsx          # 加载环形（Canvas + `spin` 动画；图标本体在 shared/components/src/Icons.tsx）
     Avatar.tsx           # blob/drop/round/group + AppTile
     ui.tsx               # Pill / Card / Btn / Resolved / GlassButton
     Messages.tsx         # 消息卡（审批 / 权限 / 进度 / 报告；GenUI 四卡经此分发）

@@ -24,7 +24,7 @@
 | 副作用用 `effect(() => { … })` | 返回的函数即 cleanup |
 | 按钮是 `View` + `onPress` + `role="button"` | NSH 没有 `button` 元素 |
 | 输入是 `Input`（多行用 `multiline`） | 键盘行为由系统给 |
-| 图标是 `Canvas` + `Path2D` | SVG path 数据由平台解析；几何数据在 `src/components/Icon.tsx` |
+| 图标是 `Canvas` + `Path2D` | SVG path 数据由平台解析；几何数据与组件在 `shared/components/src/icons-data.ts` / `Icons.tsx`（全量 lucide，名字是 lucide 原名） |
 | 响应式断点 | `platform.idiom === "desktop"` + `windowSize()`（响应式访问器），不读 `matchMedia` |
 | 存储 | `src/store.ts`（内存）；跨启动持久化归宿主 Adapter，见 C-6 / C-15 |
 | 画廊组件的动态 props 传**访问器** | `disabled={() => !ok()}`、`checked={() => …}`、`value={() => text()}` | 组件体只跑一次：`disabled={!ok()}` 进组件后就是挂载时的快照（2026-10-27 人工报「新建 bot 输了名字，创建钮还是灰的」）。`StyledButton` / `CloseButton` 的 `disabled` 已同时收布尔与访问器 |

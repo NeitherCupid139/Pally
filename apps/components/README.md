@@ -47,10 +47,14 @@ nsh check apps/components   # 类型检查
   `NSImage(systemSymbolName:)` / `UIImage(systemName:)`，颜色走 `contentTintColor` /
   `withTintColor`；
 - 其余一切情形（`nsh run` 开发宿主、Web、未注册的宿主）：`<Canvas>` + `Path2D`
-  画 lucide 路径（`src/lucide.ts`，几何逐条抄自 lucide 0.469.0）——图标永不空白。
+  画 lucide 路径——图标永不空白。
 
-两条路的尺寸与颜色由调用方给同一组值，换平台时布局不跳。lucide 名 → 符号名的
-映射在 `src/lucide.ts` 的 `SF_SYMBOL`。宿主实现：
+图标**不再手抄**：`shared/components/src/icons-data.ts` 是生成物，含 lucide 1.62.0
+的**全部 1908 个**字形（`node shared/components/gen-icons.mjs` 重跑），画廊与主 app
+（`shared/ui`）共用同一份数据与同一个 `Icons` 组件
+（[`shared/components/src/Icons.tsx`](../../shared/components/src/Icons.tsx)）。
+lucide 名 → 符号名的白名单在 `shared/components/src/sf-symbols.ts`（只有真实存在的
+SF Symbol 才写进去；没映射的继续画 lucide 路径）。宿主实现：
 [`apps/desktop/src/chrome.rs`](../desktop/src/chrome.rs) 的 `SFSymbol`、
 [`apps/mobile/Pally/PallyGlassComponents.swift`](../mobile/Pally/PallyGlassComponents.swift)。
 
@@ -58,12 +62,12 @@ nsh check apps/components   # 类型检查
 
 | 交互 | 在哪 | 行为 |
 | --- | --- | --- |
-| 平台过滤 | `Sidebar.tsx` + `App.tsx` | 选择器换档（桌面 / 移动 / 共通）→ 侧栏清单只留该档条目、页面跳到该档首个组件（字母序首个），面包屑跟着换组名 |
+| 平台过滤 | `Sidebar.tsx` + `App.tsx` | 选择器换档（桌面 / 移动 / 共通）→ 侧栏清单只留该档条目、页面跳到该档首个组件（字母序首个），面包屑跟着换组名。档位由 `platformOf` 推：`m-*` = 移动、有 `mobile` 指针的双形态 = 共通、显式 `platform` 字段优先（**Icons 就是这一类：桌面与移动同一张页，标共通但不出形态 tab**）、其余 = 桌面 |
 | 桌面 / 移动切换 | `PagePanel.tsx` + `App.tsx` | **双形态组件页右上角**的自绘分段 tab（静态双树 + `<If>`）：条目的 `mobile` 指针（nav.ts）指到 m-* 移动页，切形态只换页面内容、侧栏高亮不动；移动 / 桌面专属组件没有这个 tab |
 | 切页 | `App.tsx` | 侧栏、⌘K 都走同一个 `navigate` |
 | ⌘K 搜索 | `overlays.tsx` | `Dialog` 模态层，输入过滤（当前平台档的条目），↑↓ 选择、↵ 打开、esc 关闭；点背景幕也关闭（Dialog 默认行为） |
 | 平台过滤选择器 | `overlays.tsx` + `Sidebar.tsx` | **自绘下拉**：触发钮与条目全是 `Button.onPress`；菜单由 `KitPopover`（层 1 `Overlay`）承载——根 surface 顶层、点面板与触发器以外的区域或 ESC 都收起（再点触发钮仍是开合），选中项打勾；桌面 / 移动 / 共通三档（与行尾 badge 同源） |
-| 图标总表 | `src/demos-icons.tsx`（侧栏「Icons / 图标」） | 一页铺开 `lucide.ts` 的全部字形（描边 + 实心，按名字字母序），点一格 `Clipboard.writeText` 复制图标名，1.6s 高亮后还原；宿主注册了 `PallySFSymbol` 时这排单元格显示的就是系统符号（分流同 `Icon.tsx`） |
+| 图标总表 | `src/demos-icons.tsx`（侧栏「Icons」） | 一页铺开 `shared/components/src/icons-data.ts` 的**全部 1908 个**字形 + 实心品牌标（按名字字母序），点一格 `Clipboard.writeText` 复制图标名，1.6s 高亮后还原；宿主注册了 `PallySFSymbol` 时命中的那批显示系统符号（分流同 `Icons`） |
 | 复制 | `PagePanel.tsx` | `Clipboard.writeText`（标题 / 描述 / 导语），1.6s 后标签从「已复制」回到「复制」 |
 | 取色 | `src/kit-colors.tsx` | ColorPicker 弹层里三段是**同一份 HSV 状态**：点色板把该 hex 反解回 `hue/sat/val`，拖色域改 `sat` 与 `val`（横向饱和度 × 纵向明度），拖色带改 `hue`；色域 / 色带走 `PanResponder` 真拖拽（拇指 `pointerEvents "none"`，与 kit-controls 的 Slider 同款），选中态与拇指位置一律传访问器（组件体只跑一次，`picked() === color` 先算成布尔就是挂载快照） |
 | 组件示例 | `src/demos.tsx` + `src/kit-*.tsx` | 组件页内嵌**活示例**（真渲染、可交互）。**示例区不套背景卡，直接渲染组件本体**（2026-10-25 人工指示——卡的底色与 `overflow: hidden` 会限制浮层 / 阴影 / 自撑高度组件的展示）。**Kit / Kit Mobile 两档是 Pally 组件套件**：套件是自己的组件（`View / Text / Button + If` 自绘），视觉对照 HeroUI v3 全量文档（react 64 篇 + react-native 40 篇，色值 = 其 light 主题 oklch 精确换算，尺寸按组件 css 桌面档）；命名不挂来源名，出处只写在注释与 README。**全部自绘浮层（下拉 / 菜单 / 气泡 / 日历 / 取色）由 `kit.tsx` 的 `KitPopover`（层 1 `Overlay`）承载**（2026-10-25 定案）：渲染在根 surface 顶层——不被后面的示例块盖住、不随父布局裁切、随触发器滚动移动；点外部（`onPressOutside`，触发器不算外部）、ESC（`onCancel`）、选中条目、再按触发器都收起。旧的「absolute 定位 + zIndex + DemoBlock raised 递减」方案整体废弃（zIndex 只在兄弟节点间比较导致的跨块压盖问题随之消失）；锚定 Overlay **不继承触发器宽度**，面板宽由调用方给定（stretch 的按所在容器传 `panelWidth` 定值） |
@@ -77,8 +81,7 @@ nsh check apps/components   # 类型检查
 ```
 App.tsx                   # 两栏装配 + 状态 + 快捷键
 src/tokens.ts             # 设计令牌（= Fumadocs 的 light 档变量）
-src/lucide.ts             # 127 个图标的几何（122 描边 + 5 实心品牌标）+ SF Symbol 名映射
-src/Icon.tsx              # 图标（平台分流：宿主探针→SF Symbol，否则 lucide 路径）
+# 图标：数据与组件都在 shared/components（icons-data.ts 生成物 / Icons.tsx / sf-symbols.ts）
 src/ui.tsx                # 按钮 / 卡片 / kbd / 分隔线 / 徽章
 src/nav.ts                # 套件合并清单（双形态条目带 mobile 指针；platformOf 推导平台档与过滤）
 src/pages.ts              # 组件文档页（按 id 生成：描述 / 来源导语）
@@ -93,7 +96,7 @@ src/kit-datetime.tsx      # 套件：Calendar / RangeCalendar / Date(Time) Field
 src/kit-colors.tsx        # 套件：ColorArea / Field / Slider / Swatch(-Picker) / Picker
 src/kit-controls.tsx      # 套件：Slider / Autocomplete / ComboBox / ScrollShadow / PressableFeedback
 src/demos.tsx             # 示例注册表（全部套件页挂载）
-src/demos-icons.tsx       # 图标页：lucide 字形总表（点一格复制图标名）
+src/demos-icons.tsx       # Icons 页：全量字形总表（点一格复制图标名）
 src/Sidebar.tsx           # 左栏
 src/PagePanel.tsx         # 中间面板（面包屑顶栏 + 正文 + 章节锚点）
 src/overlays.tsx          # ⌘K 面板、平台过滤选择器

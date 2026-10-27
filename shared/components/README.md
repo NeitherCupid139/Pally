@@ -21,6 +21,10 @@ src/
   tokens.ts                 # 颜色/圆角/间距/玻璃数值（原生侧照同一组数值）
   glass.ts                  # 玻璃材质的 TSX 兜底样式
   native.tsx                # 原生适配层：能力探针 + 原生组件绑定 + hasNative()
+  icons-data.ts             # 图标数据（生成物：lucide 1.62.0 全量 1908 个字形）
+  icons-brand.ts            # 实心品牌标（GitHub 等，手写）
+  sf-symbols.ts             # lucide 名 → SF Symbol 名白名单（手写，只写真实符号）
+  Icons.tsx                 # 图标组件（宿主探针分流：SF Symbol / Canvas 画 lucide）
   manifest.ts               # 组件清单（画廊据它渲染）
   GlassSurface.tsx          # 玻璃材质底（铺在内容后面）
   GlassPanel.tsx            # 玻璃容器
@@ -35,6 +39,20 @@ src/
   GlassSheet.tsx            # 玻璃底部面板
   index.ts                  # 统一出口
 ```
+
+## 图标（`Icons`）
+
+画廊与主 app 共用**同一份**图标数据与组件，不手抄几何：
+
+- `src/icons-data.ts` 是 **生成物**，含 lucide 1.62.0 的全部 1908 个字形，
+  编码为 `名字 → "d1|d2|…"`（24×24 视框，`|` 分隔子图形，前置 `*` 的子图形描边+填充）。
+  重跑：`node shared/components/gen-icons.mjs`（默认联网取钉住的版本，可 `--src` 喂本地
+  `icon-nodes.json`）。**不要手改这个文件。**
+- 名字用 lucide 原名（kebab，如 `chevron-down`），`IconName` 是这些名字的联合类型，
+  拼错在 `nsh check` 阶段就报错（历史上拼错名字会在运行时抛 `Symbol.iterator`）。
+- 苹果平台：宿主注册了 `PallySFSymbol` 且该名在 `sf-symbols.ts` 白名单里 → 走系统符号；
+  其余（含绝大多数没映射的）→ `<Canvas>` + `Path2D` 画 lucide，绝不空白。
+- 品牌实心标（`github` 等）在 `icons-brand.ts`，两个平台都画路径。
 
 ## 用法
 

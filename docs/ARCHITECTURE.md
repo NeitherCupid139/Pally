@@ -85,7 +85,7 @@ flowchart TB
 | `apps/mobile` | NSH 宿主壳 | ☆ | 同上（iOS / Android） |
 | `apps/web` | NSH 宿主壳 | ☆ | 同上（HTML 后端） |
 | `shared/ui` | NSH TSX 模块 | ☆ | 页面与交互，被上面三个宿主共享 |
-| `shared/components` | Layer 3 组件库 | ☆ | 液态玻璃外壳（工具栏 / 玻璃条 / 按钮 / 面板 / 侧栏 / 浮层），原生优先；供画廊与（待接入的）`shared/ui` 共用 |
+| `shared/components` | Layer 3 组件库 | ☆ | 液态玻璃外壳（工具栏 / 玻璃条 / 按钮 / 面板 / 侧栏 / 浮层），原生优先；另有**图标**（lucide 1.62.0 全量数据 + `Icons` 组件，苹果平台按白名单走 SF Symbol）；供画廊与 `shared/ui` 共用 |
 | `apps/components` | 组件画廊（开发用） | ☆ | 独立 app，版式 1:1 对照 Fumadocs 文档站（侧栏 / 文档面板 / 目录三栏）；图标苹果平台走 SF Symbol、其它平台画 lucide；不进生产路径 |
 | `apps/server` | **中转** | ☆ | 控制面 + Relay，转发加密帧，不做业务决策、不存正文 |
 
