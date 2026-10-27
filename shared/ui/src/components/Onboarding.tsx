@@ -7,6 +7,7 @@
 // - 安全区用固定 padding，真实安全区归宿主壳。
 // - 连接步的图标环用 `nsh` 动画值做原生无限旋转（图标反向自转保持正立）。
 // - 按钮自 2026-10-27 起全部是画廊 Kit `StyledButton`（主按钮 Primary 蓝、跳过/暂时跳过 Ghost）。
+// - 完成步的「入职工牌」是画廊 Kit `LanyardBadge`（Vercel Ship 互动工牌复刻，可拖拽回弹，2026-10-28）。
 
 import { Canvas, Path2D, createAnimatedValue } from "nsh"
 import { Input } from "nsh/base"
@@ -30,6 +31,7 @@ import {
 import { cn, sleep, useIsDesktop } from "../lib"
 import { StyledButton } from "../../../../apps/gallery/src/kit"
 import { ScrollShadow } from "../../../../apps/gallery/src/kit-controls"
+import { LanyardBadge } from "../../../../apps/gallery/src/kit-lanyard"
 import Avatar, { AppTile, MailProviderTiles } from "./Avatar"
 import { MailProviderDialog, providerLabel, type MailProviderId } from "./MailProviderDialog"
 import { CustomColorPicker } from "./CustomColorPicker"
@@ -512,263 +514,14 @@ function Visual(props: {
 
         {props.step === 4 && (
           <Fit w={420} h={480}>
-            {/* 顶部长挂绳（Lanyard） */}
-            <View
-              style={{
-                position: "absolute",
-                left: 210 - 11,
-                top: -30,
-                width: 22,
-                height: 86,
-                borderRadius: 4,
-                backgroundColor: "#18191c",
-                boxShadow: "0 4px 12px rgba(0,0,0,0.3)",
-              }}
-            >
-              {/* 挂绳中线细条纹理 */}
-              <View
-                style={{
-                  position: "absolute",
-                  left: 9,
-                  top: 0,
-                  bottom: 0,
-                  width: 4,
-                  backgroundColor: "rgba(255,255,255,0.08)",
-                }}
-              />
-            </View>
-
-            {/* 金属连接夹扣（Clip） */}
-            <View
-              style={{
-                position: "absolute",
-                left: 210 - 18,
-                top: 44,
-                width: 36,
-                height: 18,
-                borderRadius: 5,
-                backgroundImage: "linear-gradient(180deg, #E6E6E8, #A2A4A8)",
-                boxShadow: "0 4px 8px rgba(0,0,0,0.25)",
-                alignItems: "center",
-                justifyContent: "center",
-                zIndex: 2,
-              }}
-            >
-              <View
-                style={{
-                  width: 20,
-                  height: 3,
-                  borderRadius: 2,
-                  backgroundColor: "rgba(0,0,0,0.25)",
-                }}
-              />
-            </View>
-
-            {/* 工牌主体卡片（Staff ID Badge） */}
-            <View
-              style={{
-                position: "absolute",
-                left: 210 - 134,
-                top: 54,
-                width: 268,
-                height: 392,
-                borderRadius: 24,
-                backgroundColor: "#ffffff",
-                boxShadow:
-                  "0 28px 64px -14px rgba(0,0,0,0.45), 0 0 0 1px rgba(255,255,255,0.8), 0 2px 4px rgba(0,0,0,0.04)",
-                paddingTop: 14,
-                paddingBottom: 16,
-                paddingHorizontal: 20,
-                flexDirection: "column",
-                alignItems: "center",
-              }}
-            >
-              {/* 工牌穿孔槽 */}
-              <View
-                style={{
-                  width: 44,
-                  height: 8,
-                  borderRadius: 999,
-                  backgroundColor: "rgba(0,0,0,0.12)",
-                }}
-              />
-
-              {/* 顶部品牌与标识 */}
-              <View
-                style={{
-                  marginTop: 14,
-                  width: "100%",
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                }}
-              >
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-                  <Icons name="sparkle" size={13} color="#141414" />
-                  <Text
-                    style={{
-                      fontSize: 11,
-                      fontWeight: "700",
-                      letterSpacing: 1.5,
-                      color: "#141414",
-                    }}
-                  >
-                    PALLY
-                  </Text>
-                </View>
-                <View
-                  style={{
-                    backgroundColor: "rgba(0,0,0,0.06)",
-                    borderRadius: 999,
-                    paddingHorizontal: 7,
-                    paddingVertical: 2,
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontSize: 9.5,
-                      fontWeight: "600",
-                      letterSpacing: 0.8,
-                      color: "rgba(0,0,0,0.55)",
-                    }}
-                  >
-                    AI PARTNER
-                  </Text>
-                </View>
-              </View>
-
-              {/* 助理大头像展示区 */}
-              <View style={{ marginTop: 18, position: "relative" }}>
-                {/* 柔和环境光晕（跟随所选颜色） */}
-                <View
-                  style={{
-                    position: "absolute",
-                    left: -20,
-                    top: -20,
-                    width: 136,
-                    height: 136,
-                    borderRadius: 999,
-                    backgroundColor: props.bot.color || "#0485f7",
-                    opacity: 0.2,
-                    filter: "blur(24px)",
-                  }}
-                />
-                <Avatar look={props.bot} size={96} />
-                {/* 在职 / 在线绿色指示灯 */}
-                <View
-                  style={{
-                    position: "absolute",
-                    right: 2,
-                    bottom: 2,
-                    width: 14,
-                    height: 14,
-                    borderRadius: 999,
-                    backgroundColor: "#22A355",
-                    borderWidth: 2.5,
-                    borderColor: "#ffffff",
-                  }}
-                />
-              </View>
-
-              {/* 助理名字 */}
-              <Text
-                numberOfLines={1}
-                style={{
-                  marginTop: 16,
-                  fontSize: 22,
-                  fontWeight: "700",
-                  letterSpacing: -0.4,
-                  color: "#141414",
-                  textAlign: "center",
-                  maxWidth: 220,
-                }}
-              >
-                {props.bot.name || "Alex"}
-              </Text>
-
-              {/* 职能与岗位说明胶囊 */}
-              <View
-                style={{
-                  marginTop: 6,
-                  maxWidth: 220,
-                  backgroundColor: "rgba(0,0,0,0.05)",
-                  borderRadius: 999,
-                  paddingHorizontal: 10,
-                  paddingVertical: 4,
-                }}
-              >
-                <Text
-                  numberOfLines={1}
-                  style={{
-                    fontSize: 12,
-                    fontWeight: "500",
-                    color: "rgba(0,0,0,0.6)",
-                    textAlign: "center",
-                  }}
-                >
-                  {props.bot.desc ? props.bot.desc.split("·")[0].trim() : "专属智能助理"}
-                </Text>
-              </View>
-
-              {/* 弹簧伸缩空间 */}
-              <View style={{ flex: 1 }} />
-
-              {/* 工牌底部分隔区：工号与模拟条形码 */}
-              <View
-                style={{
-                  width: "100%",
-                  borderTopWidth: 1,
-                  borderTopColor: "rgba(0,0,0,0.07)",
-                  paddingTop: 10,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                }}
-              >
-                <View style={{ gap: 2 }}>
-                  <Text
-                    style={{
-                      fontSize: 9,
-                      fontWeight: "700",
-                      letterSpacing: 0.8,
-                      color: "rgba(0,0,0,0.45)",
-                    }}
-                  >
-                    ID: #0001 · ON DUTY
-                  </Text>
-                  <Text
-                    style={{
-                      fontSize: 8.5,
-                      color: "rgba(0,0,0,0.35)",
-                    }}
-                  >
-                    PALLY DESKTOP AGENT
-                  </Text>
-                </View>
-
-                {/* 装饰条形码 */}
-                <View
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 2,
-                    height: 18,
-                    paddingHorizontal: 4,
-                  }}
-                >
-                  {[3, 1, 2, 4, 1, 2, 3, 1, 4, 2, 1, 3].map((w, idx) => (
-                    <View
-                      style={{
-                        width: w,
-                        height: "100%",
-                        backgroundColor: idx % 2 === 0 ? "rgba(0,0,0,0.65)" : "rgba(0,0,0,0.4)",
-                        borderRadius: 0.5,
-                      }}
-                    />
-                  ))}
-                </View>
-              </View>
-            </View>
+            <LanyardBadge
+              width={420}
+              height={480}
+              name={props.bot.name || "Alex"}
+              role={props.bot.desc ? props.bot.desc.split("·")[0].trim() : "专属智能助理"}
+              accent={props.bot.color || "#0485f7"}
+              avatar={<Avatar look={props.bot} size={96} />}
+            />
           </Fit>
         )}
       </View>

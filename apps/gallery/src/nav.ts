@@ -92,10 +92,11 @@ export const CATEGORY_NAV: NavGroup[] = [
 			{ id: "kit-switch", label: "Switch", mono: true, mobile: "m-switch" },
 		],
 	},
-	{
-		title: "Data Display",
-		items: [
-			{ id: "kit-badge", label: "Badge", mono: true },
+		{
+			title: "Data Display",
+			items: [
+				{ id: "kit-badge", label: "Badge", mono: true },
+				{ id: "kit-lanyard", label: "LanyardBadge", mono: true },
 			{ id: "kit-chip", label: "Chip", mono: true, mobile: "m-chip" },
 			{ id: "kit-tag-group", label: "TagGroup", mono: true, mobile: "m-tag-group" },
 			{ id: "kit-table", label: "Table", mono: true },

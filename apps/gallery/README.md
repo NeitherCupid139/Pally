@@ -124,7 +124,8 @@ import { Avatar, Card } from "../../../apps/gallery/src/kit-display";
 - `kit-feedback.tsx`：Alert、ProgressCircle、Skeleton、Track（Meter/ProgressBar 公共条，2026-10-26 复用提炼）（+ `AlertStatus`）；
 - `kit-overlays.tsx`：AlertDialog、BottomSheet、Modal（Overlay 原语承载的居中模态卡，2026-10-27 复用提炼）、ToastRegion + `mkToastQueue`（+ 状态与 placement 类型）；
 - `kit-datetime.tsx`：Calendar（+ `YMD`）；
-- `kit-controls.tsx`：Slider、Autocomplete、ScrollShadow（+ `AutocompleteItem` / `AutocompleteSection`）。
+- `kit-controls.tsx`：Slider、Autocomplete、ScrollShadow（+ `AutocompleteItem` / `AutocompleteSection`）；
+- `kit-lanyard.tsx`：LanyardBadge（Vercel Ship 互动工牌的 NSH 复刻，Onboarding 最后一步也在用，2026-10-28）。
 
 **尚无独立组件**（目前是页面演示里组合出来的形态，要复用先提炼）：ListBox
 （绑演示数据）、Menu / Dropdown（= MenuBody + KitPopover 组合）、Meter /
