@@ -92,8 +92,31 @@ export function PallyBridgeView() {
           tasks?: LiveTask[]
           approvals?: LiveApproval[]
         }
-        liveTasks.set(s.tasks ?? [])
-        liveApprovals.set(s.approvals ?? [])
+        const newTasks = s.tasks ?? []
+        const newApprovals = s.approvals ?? []
+        const curTasks = liveTasks()
+        if (
+          curTasks.length !== newTasks.length ||
+          curTasks.some(
+            (t, i) =>
+              t.id !== newTasks[i]?.id ||
+              t.state !== newTasks[i]?.state ||
+              t.updated_at !== newTasks[i]?.updated_at,
+          )
+        ) {
+          liveTasks.set(newTasks)
+        }
+        const curApprovals = liveApprovals()
+        if (
+          curApprovals.length !== newApprovals.length ||
+          curApprovals.some(
+            (a, i) =>
+              a.id !== newApprovals[i]?.id ||
+              a.expires_at !== newApprovals[i]?.expires_at,
+          )
+        ) {
+          liveApprovals.set(newApprovals)
+        }
         bridgeOnline.set(true)
       } catch {
         // 坏帧丢弃；宿主会在下个周期重推。

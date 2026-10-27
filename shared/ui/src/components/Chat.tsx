@@ -352,12 +352,8 @@ export default function Chat(props: {
           gap: 10,
         }}
       >
-        <Each of={bot().messages}>
-          {(m) => (
-            <View>
-              <MessageView m={m} bot={bot()} bots={props.bots()} a={props.actions} />
-            </View>
-          )}
+        <Each of={bot().messages} key={(m) => m.id}>
+          {(m) => <MessageView m={m} bot={bot()} bots={props.bots()} a={props.actions} />}
         </Each>
         {props.typing() && <Typing />}
       </Scroll>
