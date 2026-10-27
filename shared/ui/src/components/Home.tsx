@@ -7,10 +7,21 @@
 // - 入场与脉冲动画用内置近似或省略（C-1）。
 // - 安全区用固定 padding，真实安全区归宿主壳。
 
-import { Image, Scroll, Text, View, effect, openUrl, signal, type JSX, type TextStyle } from "nsh"
+import {
+  Scroll,
+  Text,
+  View,
+  createAnimatedValue,
+  effect,
+  openUrl,
+  signal,
+  type JSX,
+  type TextStyle,
+  type YNode,
+} from "nsh"
 import { Canvas } from "nsh"
 import { platform, windowSize } from "nsh"
-import { StyledButton } from "../../../../apps/gallery/src/kit"
+import { KitPopover, StyledButton } from "../../../../apps/gallery/src/kit"
 import { ScrollShadow } from "../../../../apps/gallery/src/kit-controls"
 import { ToggleButton } from "../../../../apps/gallery/src/kit-buttons"
 import type { AppId, Bot } from "../data"
@@ -34,6 +45,10 @@ function Tile(props: {
   onPress?: () => void
   /** 供无障碍读屏说明点开的落点。 */
   openLabel?: string
+  /** 卡片底色（各应用的主题浅色）；不传用中性浅灰。 */
+  tint?: string
+  /** 卡片描边色（跟着主题色走，深色卡不传）。 */
+  tintRing?: string
   children: JSX.Element | JSX.Element[]
   style?: import("nsh").ViewStyle
 }) {
@@ -47,7 +62,8 @@ function Tile(props: {
         flexDirection: "column",
         borderRadius: 24,
         padding: 18,
-        backgroundColor: "#F4F4F1",
+        backgroundColor: props.tint ?? "#F4F4F1",
+        boxShadow: props.tintRing ? `inset 0 0 0 1px ${props.tintRing}` : undefined,
         flex: 1,
         ...props.style,
       }}
@@ -227,6 +243,8 @@ function CalendarTile(props: {
   return (
     <Tile
       title="日历"
+      tint="#FFF6F4"
+      tintRing="rgba(255,59,48,0.12)"
       openLabel="打开日历"
       onPress={props.onPress}
       app="calendar"
@@ -235,12 +253,12 @@ function CalendarTile(props: {
           <View
             style={{
               borderRadius: 999,
-              backgroundColor: "rgba(0,0,0,0.05)",
+              backgroundColor: "#FFECEA",
               paddingHorizontal: 8,
               paddingVertical: 2,
             }}
           >
-            <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.5)" }}>
+            <Text style={{ fontSize: 11, fontWeight: "600", color: "#C0392B" }}>
               3 个日程
             </Text>
           </View>
@@ -254,14 +272,14 @@ function CalendarTile(props: {
               flexDirection: "row",
               alignItems: "center",
               gap: 10,
-              backgroundColor: "#fff",
+              backgroundColor: "rgba(255,255,255,0.9)",
               borderRadius: 14,
               paddingHorizontal: 12,
               paddingVertical: 9,
-              boxShadow: "0 0 0 1px rgba(0,0,0,.04)",
+              boxShadow: "0 0 0 1px rgba(0,0,0,.045), 0 1px 2px rgba(0,0,0,.03)",
             }}
           >
-            <View style={{ width: 3, height: 26, borderRadius: 999, backgroundColor: e.color }} />
+            <View style={{ width: 4, height: 28, borderRadius: 999, backgroundColor: e.color }} />
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text numberOfLines={1} style={{ fontSize: 13.5, fontWeight: "500", color: "#141414" }}>
                 {e.title}
@@ -291,6 +309,8 @@ function RemindersTile(props: {
   return (
     <Tile
       title="提醒事项"
+      tint="#F2F7FF"
+      tintRing="rgba(0,122,255,0.12)"
       openLabel="打开提醒事项"
       onPress={props.onPress}
       app="reminders"
@@ -316,11 +336,11 @@ function RemindersTile(props: {
               flexDirection: "row",
               alignItems: "center",
               gap: 10,
-              backgroundColor: "#fff",
+              backgroundColor: "rgba(255,255,255,0.9)",
               borderRadius: 14,
               paddingHorizontal: 12,
               paddingVertical: 9,
-              boxShadow: "0 0 0 1px rgba(0,0,0,.04)",
+              boxShadow: "0 0 0 1px rgba(0,0,0,.045), 0 1px 2px rgba(0,0,0,.03)",
             }}
           >
             <View
@@ -329,8 +349,8 @@ function RemindersTile(props: {
                 height: 18,
                 borderRadius: 999,
                 borderWidth: it.done ? 0 : 1.5,
-                borderColor: "rgba(0,0,0,0.25)",
-                backgroundColor: it.done ? "#007AFF" : "transparent",
+                borderColor: "rgba(0,0,0,0.18)",
+                backgroundColor: it.done ? "#007AFF" : "rgba(255,255,255,0.9)",
                 alignItems: "center",
                 justifyContent: "center",
                 flexShrink: 0,
@@ -515,6 +535,8 @@ function MailTile(props: {
   return (
     <Tile
       title="邮件"
+      tint="#F3F5FF"
+      tintRing="rgba(25,118,210,0.12)"
       openLabel="打开邮件助理"
       onPress={props.onPress}
       app="mail"
@@ -540,11 +562,11 @@ function MailTile(props: {
               flexDirection: "row",
               alignItems: "center",
               gap: 10,
-              backgroundColor: "#fff",
+              backgroundColor: "rgba(255,255,255,0.9)",
               borderRadius: 14,
               paddingHorizontal: 12,
               paddingVertical: 9,
-              boxShadow: "0 0 0 1px rgba(0,0,0,.04)",
+              boxShadow: "0 0 0 1px rgba(0,0,0,.045), 0 1px 2px rgba(0,0,0,.03)",
             }}
           >
             <View
@@ -673,6 +695,8 @@ function MusicTile(props: {
   return (
     <Tile
       title="音乐"
+      tint="#FFF4F6"
+      tintRing="rgba(250,35,59,0.12)"
       openLabel="打开音乐"
       onPress={props.onPress}
       app="music"
@@ -728,24 +752,43 @@ function MusicTile(props: {
           </View>
         </View>
 
+        {/* 播放控件：没有播放器 API，三个都交给系统音乐播放（`music://`）。 */}
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 18, marginTop: 2 }}>
-          <Icons name="chevron-left" size={18} color="rgba(0,0,0,0.5)" />
           <View
+            role="button"
+            accessibilityLabel="上一首（打开音乐）"
+            onPress={() => void openUrl("music://")}
+            style={{ width: 30, height: 30, alignItems: "center", justifyContent: "center" }}
+          >
+            <Icons name="chevron-left" size={18} color="rgba(0,0,0,0.5)" />
+          </View>
+          <View
+            role="button"
+            accessibilityLabel="播放（打开音乐）"
+            onPress={() => void openUrl("music://")}
             style={{
-              width: 30,
-              height: 30,
+              width: 34,
+              height: 34,
               borderRadius: 999,
-              backgroundColor: "#141414",
+              backgroundColor: "#FA233B",
               alignItems: "center",
               justifyContent: "center",
               flexDirection: "row",
-              gap: 3,
+              gap: 4,
+              boxShadow: "0 4px 12px rgba(250,35,59,0.35)",
             }}
           >
-            <View style={{ width: 2.5, height: 11, backgroundColor: "#fff", borderRadius: 1 }} />
-            <View style={{ width: 2.5, height: 11, backgroundColor: "#fff", borderRadius: 1 }} />
+            <View style={{ width: 3, height: 13, backgroundColor: "#fff", borderRadius: 1 }} />
+            <View style={{ width: 3, height: 13, backgroundColor: "#fff", borderRadius: 1 }} />
           </View>
-          <Icons name="chevron-right" size={18} color="rgba(0,0,0,0.5)" />
+          <View
+            role="button"
+            accessibilityLabel="下一首（打开音乐）"
+            onPress={() => void openUrl("music://")}
+            style={{ width: 30, height: 30, alignItems: "center", justifyContent: "center" }}
+          >
+            <Icons name="chevron-right" size={18} color="rgba(0,0,0,0.5)" />
+          </View>
         </View>
       </View>
     </Tile>
@@ -829,20 +872,53 @@ function PhotosTile(props: {
           borderRadius: 16,
           overflow: "hidden",
           position: "relative",
-          minHeight: 120,
+          minHeight: 132,
           justifyContent: "flex-end",
           padding: 12,
-          backgroundColor: "#2B2633",
+          // 不依赖网络图（应用只有 clipboard 能力，没授 network，热链会被静默
+          // 丢掉）：渐变底 + 三张纯样式相片拼贴，样式即内容。
+          backgroundImage:
+            "linear-gradient(150deg, #3A2E48 0%, #6D4A5C 52%, #C4876A 100%)",
+          boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.12)",
         }}
       >
-        <Image
-          src="https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=720&q=80"
+        <View
           style={{
             position: "absolute",
-            left: 0,
-            top: 0,
-            right: 0,
-            bottom: 0,
+            left: 16,
+            top: 16,
+            width: 62,
+            height: 62,
+            borderRadius: 12,
+            backgroundImage: "linear-gradient(160deg, #F3D2AE, #E39B6E)",
+            transform: [{ rotate: "-7deg" }],
+            boxShadow: "0 8px 16px rgba(0,0,0,.3), 0 0 0 3px rgba(255,255,255,.92)",
+          }}
+        />
+        <View
+          style={{
+            position: "absolute",
+            left: 68,
+            top: 26,
+            width: 58,
+            height: 58,
+            borderRadius: 12,
+            backgroundImage: "linear-gradient(160deg, #9FC6D8, #5E8CA8)",
+            transform: [{ rotate: "4deg" }],
+            boxShadow: "0 8px 16px rgba(0,0,0,.3), 0 0 0 3px rgba(255,255,255,.92)",
+          }}
+        />
+        <View
+          style={{
+            position: "absolute",
+            left: 118,
+            top: 14,
+            width: 52,
+            height: 52,
+            borderRadius: 12,
+            backgroundImage: "linear-gradient(160deg, #D8C7A0, #A8906B)",
+            transform: [{ rotate: "9deg" }],
+            boxShadow: "0 8px 16px rgba(0,0,0,.3), 0 0 0 3px rgba(255,255,255,.92)",
           }}
         />
         <View
@@ -852,7 +928,8 @@ function PhotosTile(props: {
             top: 0,
             right: 0,
             bottom: 0,
-            backgroundImage: "linear-gradient(180deg, rgba(0,0,0,0.05) 0%, rgba(0,0,0,0.7) 100%)",
+            backgroundImage:
+              "linear-gradient(180deg, rgba(0,0,0,0) 40%, rgba(0,0,0,0.55) 100%)",
           }}
         />
         <Text style={{ fontSize: 13.5, fontWeight: "600", color: "#fff" }}>
@@ -1528,9 +1605,197 @@ const greet = (h: number) =>
   h < 5 ? "夜深了" : h < 12 ? "早上好" : h < 18 ? "下午好" : h >= 21 ? "夜深了" : "晚上好"
 
 /** 问候下面的一句式概览：只报真实计数，行内着色，不做卡片、不写关怀长文。 */
-/** 顶部三行要点：待办 / 邮件 / 日程，每行前面挂真实的应用图标。
- *  数字与关键词用深色、其余灰色——三行读下来就是今天的重点。 */
+/** 右侧堆叠预览：三张迷你卡纵向错开，悬停展开成一眼能读的列表。
+ *
+ *  展开/收起用动画值驱动 transform（`style` 里的派生值会冻结，C-28）；
+ *  卡片内容本身是静态文案，跟着数据走。 */
+function MiniStack(props: {
+  items: { lead: string; text: string; tint: string; fg: string }[]
+  onOpen: () => void
+}) {
+  const open = createAnimatedValue(0)
+  const enter = () => void open.timing(1, { duration: 170, easing: "easeOut" })
+  const leave = () => void open.timing(0, { duration: 170, easing: "easeOut" })
+  const cards = props.items.slice(0, 3)
+  return (
+    <View
+      onHoverIn={enter}
+      onHoverOut={leave}
+      onPress={props.onOpen}
+      role="button"
+      accessibilityLabel="查看这一项的明细"
+      style={{ width: 122, height: 58, flexShrink: 0, position: "relative" }}
+    >
+      {cards.map((c, i) => (
+        <View
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: 122,
+            height: 30,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+            paddingHorizontal: 8,
+            borderRadius: 9,
+            backgroundColor: "#fff",
+            boxShadow: "0 1px 3px rgba(0,0,0,.07), 0 0 0 1px rgba(0,0,0,.05)",
+            zIndex: 10 - i,
+            transform: [
+              {
+                translateY: open.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [9 + i * 5, i * 14],
+                }),
+              },
+              {
+                translateX: open.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [-i * 4, 0],
+                }),
+              },
+              {
+                scale: open.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [1 - i * 0.045, 1],
+                }),
+              },
+            ],
+          }}
+        >
+          <View
+            style={{
+              width: 22,
+              height: 22,
+              flexShrink: 0,
+              alignItems: "center",
+              justifyContent: "center",
+              borderRadius: 7,
+              backgroundColor: c.tint,
+            }}
+          >
+            <Text style={{ fontSize: 10.5, fontWeight: "700", color: c.fg }}>{c.lead}</Text>
+          </View>
+          <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, fontSize: 11.5, color: "rgba(0,0,0,0.62)" }}>
+            {c.text}
+          </Text>
+        </View>
+      ))}
+    </View>
+  )
+}
+
+/** 顶部的一行要点：图标 + 文案 + 右侧堆叠；点开是这一项的明细浮层。 */
+function SummaryRow(props: {
+  app: AppId
+  iconSize: number
+  label: JSX.Element
+  details: { title: string; sub?: string }[]
+  stack: { lead: string; text: string; tint: string; fg: string }[]
+  /** 浮层底部「全部查看」的落点。 */
+  onOpenAll: () => void
+  openAllLabel: string
+}) {
+  const anchor = signal<YNode | null>(null)
+  const open = signal(false)
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 10,
+        minHeight: 58,
+      }}
+    >
+      <AppTile app={props.app} size={props.iconSize} />
+      <View
+        role="button"
+        accessibilityLabel="查看明细"
+        onPress={() => open.set(true)}
+        style={{ flex: 1, minWidth: 0 }}
+      >
+        <Text numberOfLines={1} style={{ fontSize: props.iconSize > 20 ? 17 : 15.5, lineHeight: props.iconSize > 20 ? 25 : 23, letterSpacing: -0.15, color: "rgba(0,0,0,0.42)" }}>
+          {props.label}
+        </Text>
+      </View>
+
+      <View ref={(node) => anchor.set(node)}>
+        <MiniStack items={props.stack} onOpen={() => open.set(true)} />
+      </View>
+
+      <KitPopover
+        open={open}
+        anchor={anchor}
+        width={300}
+        placement="bottom"
+        align="end"
+        onClose={() => open.set(false)}
+      >
+        <View style={{ padding: 6, gap: 2 }}>
+          {props.details.map((d) => (
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 10,
+                borderRadius: 10,
+                paddingHorizontal: 8,
+                paddingVertical: 7,
+              }}
+            >
+              <View
+                style={{
+                  width: 5,
+                  height: 5,
+                  flexShrink: 0,
+                  borderRadius: 999,
+                  backgroundColor: "rgba(0,0,0,0.2)",
+                }}
+              />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text numberOfLines={1} style={{ fontSize: 13, fontWeight: "500", color: "#141414" }}>
+                  {d.title}
+                </Text>
+                {!!d.sub && (
+                  <Text numberOfLines={1} style={{ marginTop: 1, fontSize: 11.5, color: "rgba(0,0,0,0.42)" }}>
+                    {d.sub}
+                  </Text>
+                )}
+              </View>
+            </View>
+          ))}
+          <View style={{ height: 1, marginVertical: 4, backgroundColor: "rgba(0,0,0,0.06)" }} />
+          <View
+            role="button"
+            onPress={() => {
+              open.set(false)
+              props.onOpenAll()
+            }}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              borderRadius: 10,
+              paddingHorizontal: 8,
+              paddingVertical: 8,
+            }}
+          >
+            <Text style={{ fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>
+              {props.openAllLabel}
+            </Text>
+            <Icons name="chevron-right" size={14} color="rgba(0,0,0,0.35)" />
+          </View>
+        </View>
+      </KitPopover>
+    </View>
+  )
+}
+
+/** 顶部三行要点：待办 / 邮件 / 日程。
+ *  左边一句总结，右边三张堆叠的小卡——鼠标移上去铺开就能看清是哪几件。 */
 function TodaySummary(props: {
+  tasks: () => Task[]
   needs: () => number
   working: () => number
   done: () => number
@@ -1540,12 +1805,6 @@ function TodaySummary(props: {
   onOpen: (botId: string) => void
 }) {
   const size = () => (props.desktop ? 21 : 19)
-  const line: TextStyle = {
-    fontSize: props.desktop ? 17 : 15.5,
-    lineHeight: props.desktop ? 25 : 23,
-    letterSpacing: -0.15,
-    color: "rgba(0,0,0,0.42)",
-  }
   const strong = (color?: string): TextStyle => ({
     color: color ?? "rgba(0,0,0,0.8)",
     fontWeight: "600",
@@ -1555,24 +1814,48 @@ function TodaySummary(props: {
   const nextTime = () => CALENDAR_EVENTS[0].time.split(" - ")[0]
   const nextTitle = () => CALENDAR_EVENTS[0].title
 
+  /** 待办行：等你确认的那几件（带助理名）。 */
+  const pendingTasks = () => props.tasks().filter((t) => t.kind === "needs")
+  const taskStack = () =>
+    pendingTasks()
+      .slice(0, 3)
+      .map((t) => ({
+        lead: "待",
+        text: t.title,
+        tint: "#FBEBDD",
+        fg: "#B4520F",
+      }))
+
+  const mailStack = () =>
+    MAILS.slice(0, 3).map((m) => ({
+      lead: m.sender.slice(0, 1),
+      text: m.title,
+      tint: m.unread ? "#EBF3FF" : "#F1F1EF",
+      fg: m.unread ? "#2F6BEA" : "rgba(0,0,0,0.45)",
+    }))
+
+  const calStack = () =>
+    CALENDAR_EVENTS.slice(0, 3).map((e) => ({
+      lead: e.time.slice(0, 2),
+      text: e.title,
+      tint: "#E8F0FE",
+      fg: "#2F6BEA",
+    }))
+
   return (
-    <View style={{ marginTop: 12, paddingHorizontal: 4, flexDirection: "column", gap: 9 }}>
-      {/* 待办：等你处理的排最前；没有就报今天做完多少、还有几件在跑 */}
-      <View
-        role="button"
-        accessibilityLabel="打开时间线看待办"
-        onPress={props.onTimeline}
-        style={{ flexDirection: "row", alignItems: "center", gap: 10 }}
-      >
-        <AppTile app="reminders" size={size()} />
-        <Text numberOfLines={1} style={line}>
+    <View style={{ marginTop: 10, paddingHorizontal: 4, flexDirection: "column", gap: 6 }}>
+      <SummaryRow
+        app="reminders"
+        iconSize={size()}
+        onOpenAll={props.onTimeline}
+        openAllLabel="在时间线里看待办"
+        details={pendingTasks().map((t) => ({ title: t.title, sub: `${t.bot.name} · ${t.detail}` }))}
+        stack={taskStack()}
+        label={
           <If
             when={props.needs() > 0}
             else={
-              <If
-                when={props.done() + props.working() > 0}
-                else={<>今天没有待办，一切妥当</>}
-              >
+              <If when={props.done() + props.working() > 0} else={<>今天没有待办，一切妥当</>}>
                 <>
                   <Text style={strong("#1F8A47")}>{props.done()}</Text>
                   {" 件办完了，等你处理的都清了"}
@@ -1599,43 +1882,48 @@ function TodaySummary(props: {
               </If>
             </>
           </If>
-        </Text>
-      </View>
+        }
+      />
 
-      {/* 邮件：点进邮件助理的会话 */}
-      <View
-        role="button"
-        accessibilityLabel="打开邮件助理"
-        onPress={() => props.onOpen("b-mail")}
-        style={{ flexDirection: "row", alignItems: "center", gap: 10 }}
-      >
-        <AppTile app="mail" size={size()} />
-        <Text numberOfLines={1} style={line}>
-          {"收件箱 "}
-          <Text style={strong()}>{MAILS.length}</Text>
-          {" 封新邮件，其中 "}
-          <Text style={strong("#2F6BEA")}>{unread()}</Text>
-          {" 封重点未读"}
-        </Text>
-      </View>
+      <SummaryRow
+        app="mail"
+        iconSize={size()}
+        onOpenAll={() => props.onOpen("b-mail")}
+        openAllLabel="打开邮件助理"
+        details={MAILS.map((m) => ({
+          title: m.title,
+          sub: `${m.sender} · ${m.time}${m.unread ? " · 未读" : ""}`,
+        }))}
+        stack={mailStack()}
+        label={
+          <>
+            {"收件箱 "}
+            <Text style={strong()}>{MAILS.length}</Text>
+            {" 封新邮件，其中 "}
+            <Text style={strong("#2F6BEA")}>{unread()}</Text>
+            {" 封重点未读"}
+          </>
+        }
+      />
 
-      {/* 日程：下一场是什么 */}
-      <View
-        role="button"
-        accessibilityLabel="打开时间线看日程"
-        onPress={props.onTimeline}
-        style={{ flexDirection: "row", alignItems: "center", gap: 10 }}
-      >
-        <AppTile app="calendar" size={size()} />
-        <Text numberOfLines={1} style={line}>
-          {"今天 "}
-          <Text style={strong()}>{CALENDAR_EVENTS.length}</Text>
-          {" 个日程，下一场 "}
-          <Text style={strong()}>{nextTime()}</Text>
-          {" "}
-          {nextTitle()}
-        </Text>
-      </View>
+      <SummaryRow
+        app="calendar"
+        iconSize={size()}
+        onOpenAll={props.onTimeline}
+        openAllLabel="在时间线里看日程"
+        details={CALENDAR_EVENTS.map((e) => ({ title: e.title, sub: `${e.time} · ${e.loc}` }))}
+        stack={calStack()}
+        label={
+          <>
+            {"今天 "}
+            <Text style={strong()}>{CALENDAR_EVENTS.length}</Text>
+            {" 个日程，下一场 "}
+            <Text style={strong()}>{nextTime()}</Text>
+            {" "}
+            {nextTitle()}
+          </>
+        }
+      />
     </View>
   )
 }
@@ -1877,6 +2165,7 @@ export default function Home(props: {
 
         <If when={!editing()}>
           <TodaySummary
+            tasks={tasks}
             needs={() => needs().length}
             working={() => working().length}
             done={() => done().length}
