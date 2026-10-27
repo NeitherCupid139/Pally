@@ -417,6 +417,10 @@ sequenceDiagram
 
 模块与 CLI 之间的**唯一通道**（`ARCHITECTURE.md` §2.4.1）：TSX 模块**不直接**连 CLI 的 IPC（宿主 `grantCapabilities` 不含 loopback 网络）；数据由宿主原生代码取来，经 NSH 原生组件桥递进模块。
 
+> **实现现状（2026-10-27）**：宿主侧的原生组件注册已按人工指示撤销，本节契约保留、暂无实现；
+> 重新接线时按此处的组件名 / 事件 / 命令实现宿主端即可，模块侧（`shared/ui/src/bridge.tsx`）
+> 不用改。
+
 ```mermaid
 flowchart LR
     CLI["pally CLI（loopback /v1/*）"] <--> HOST["宿主原生代码（轮询 + 代发请求）"]
