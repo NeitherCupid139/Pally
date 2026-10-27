@@ -14,6 +14,7 @@ import { effect, setColorScheme, signal, View, Text, type JSX } from "nsh"
 import { Modal } from "../../apps/gallery/src/kit-overlays"
 import { PallyBridgeView, bridgeCommand } from "./src/bridge"
 import Chat from "./src/components/Chat"
+import CommandPalette from "./src/components/CommandPalette"
 import Home from "./src/components/Home"
 import NewBotDialog from "./src/components/NewBotDialog"
 import type { Actions } from "./src/components/Messages"
@@ -263,6 +264,11 @@ export function App(): JSX.Element {
   const openDialog = (kind: "settings" | "new-bot") => dialog.set(kind)
   const closeDialog = () => dialog.set(null)
 
+  /** ⌘K 命令面板搜索浮层 */
+  const searchOpen = signal(false)
+  const openSearch = () => searchOpen.set(true)
+  const closeSearch = () => searchOpen.set(false)
+
   /** 「重看引导」：清标记 + **关掉设置卡**。
    *  Modal 挂在宿主壳 `<If when={onboarded() === true}>` 的**兄弟**节点上（隐形
    *  桥组件同理，C-30），所以引导页显出来的同时设置卡不会跟着卸载——不在这里
@@ -346,6 +352,21 @@ export function App(): JSX.Element {
           }}
         />
       </Modal>
+      <CommandPalette
+        open={() => onboarded() === true && searchOpen()}
+        onClose={closeSearch}
+        onOpen={openSearch}
+        bots={bots}
+        onSelectBot={select}
+        onNewBot={() => openDialog("new-bot")}
+        onSettings={() => openDialog("settings")}
+        onHome={() => {
+          deskHome.set(true)
+          mobileView.set("list")
+        }}
+        appearance={() => prefs().appearance}
+        onAppearanceChange={(mode) => prefs.update((p) => ({ ...p, appearance: mode }))}
+      />
     <If
       when={onboarded() === true}
       else={
@@ -376,8 +397,7 @@ export function App(): JSX.Element {
         activeId={activeId}
         typing={typing}
         visible={() => desktop || onList()}
-        home={deskHome}
-        onHome={() => deskHome.set(true)}
+        onSearch={openSearch}
         onSelect={select}
         onNew={() => openDialog("new-bot")}
         onSettings={() => openDialog("settings")}
@@ -385,6 +405,8 @@ export function App(): JSX.Element {
         onToggleUnread={toggleUnread}
         onDelete={remove}
         userName={() => prefs().userName}
+        appearance={() => prefs().appearance}
+        onAppearanceChange={(mode) => prefs.update((p) => ({ ...p, appearance: mode }))}
       />
 
       <Home

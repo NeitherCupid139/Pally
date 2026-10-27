@@ -1,18 +1,15 @@
-// Sidebar —— Bot 列表：顶行（Home / New）/ 搜索 / 置顶网格 / 列表行 / 更多菜单 / 用户行。
+// Sidebar —— Bot 列表：顶行（搜索 / New）/ 置顶网格 / 列表行 / 更多菜单 / 用户行。
 //
 // 平台差异（编号见 COMPAT.md）：
 // - 更多菜单：桌面端**悬停行才出现 ⋯ 钮**（`onHoverIn` / `onHoverOut` + 信号 +
 //   `<If>`），点它开菜单；触屏走 `onLongPress`（NSH 无右键 API）。菜单本身是
 //   组件画廊的 `KitPopover` + `MenuBody`（锚在行上、根 surface 顶层，点外部 /
 //   ESC 收起），删除的二次确认是画廊 `AlertDialog`（C-10 / C-11）。
-// - 搜索框自 2026-10-26 起是组件画廊的 Kit SearchField（人工指示：UI 全部换
-//   画廊组件），桌面端显示、移动端隐藏。
+// - 搜索统一由顶栏搜索按钮（或 ⌘K）呼出命令面板；侧栏内的内嵌搜索框已按指示移除。
 // - 顶行是窗口拖拽区，不画自制红黄绿灯（C-23 / C-24）。
 
 import { Scroll, Text, View, signal, type YNode } from "nsh"
 import { KitPopover, StyledButton } from "../../../../apps/gallery/src/kit"
-import { ToggleButton } from "../../../../apps/gallery/src/kit-buttons"
-import { SearchField } from "../../../../apps/gallery/src/kit-forms"
 import { AlertDialog } from "../../../../apps/gallery/src/kit-overlays"
 import { MenuBody, type MenuEntry } from "../../../../apps/gallery/src/kit-navigation"
 import type { Bot, Message } from "../data"
@@ -122,8 +119,9 @@ export default function Sidebar(props: {
   /** 显隐也走访问器；根节点包 `<If>`（不渲染时子树卸载，与原 `return null` 等价——
    *  组件自身的信号活着，子树里的局部状态（草稿 / 搜索词）会重置）。 */
   visible: () => boolean
-  home: () => boolean
-  onHome: () => void
+  home?: () => boolean
+  onHome?: () => void
+  onSearch?: () => void
   onSelect: (id: string) => void
   onNew: () => void
   onSettings: () => void
@@ -131,25 +129,17 @@ export default function Sidebar(props: {
   onToggleUnread: (id: string) => void
   onDelete: (id: string) => void
   userName: () => string
+  appearance?: () => "system" | "light" | "dark"
+  onAppearanceChange?: (mode: "system" | "light" | "dark") => void
 }) {
   // NSH：解构 props 会把响应式 getter 变成快照（组件体只跑一次），
   // 动态值一律经 `props.` 读（见 COMPAT C-28）。
   const bots = () => props.bots()
-  const q = signal("")
   const menuId = signal<string | null>(null)
   const desktop = useIsDesktop()
 
-  const searching = () => !!q().trim()
-  const matches = (b: Bot) => {
-    const s = q().trim().toLowerCase()
-    return (
-      b.name.toLowerCase().includes(s) ||
-      preview(b.messages.at(-1)).toLowerCase().includes(s)
-    )
-  }
-  const pins = () => (searching() ? [] : bots().filter((b) => b.pinned))
-  const list = () =>
-    searching() ? bots().filter(matches) : bots().filter((b) => !b.pinned)
+  const pins = () => bots().filter((b) => b.pinned)
+  const list = () => bots().filter((b) => !b.pinned)
   const needs = () => bots().filter((b) => b.status === "needs-you").length
   const working = () => bots().filter((b) => b.status === "working").length
   const pinCount = () => bots().filter((b) => b.pinned).length
@@ -168,6 +158,8 @@ export default function Sidebar(props: {
   const dangerBot = () => bots().find((b) => b.id === dangerId()) ?? undefined
 
   const canPinBot = (b: Bot) => b.pinned || pinCount() < MAX_PINS
+
+
   const menuEntries = (): MenuEntry[] => {
     const b = menuBot()
     if (!b) return []
@@ -216,10 +208,10 @@ export default function Sidebar(props: {
         borderRightColor: "rgba(0,0,0,0.06)",
       }}
     >
-      {/* 桌面顶行（Home/New）：系统标题栏已隐藏（App.tsx），原生红绿灯
-          居中在本行里、落在左侧空白处。**高度必须与 App.tsx 报给
-          `setTitleBar` 的一致**（52pt）：nsh 按那个值居中红绿灯，行高与它
-          不同则按钮与红绿灯错位。本行是窗口拖拽区（COMPAT C-23/C-24）。 */}
+      {/* 桌面顶行（Search/New）：系统标题栏已隐藏（App.tsx），原生红绿灯
+          居中在本行里、落在左侧空白处。高度必须与 App.tsx 报给
+          `setTitleBar` 的一致（52pt）。本行是窗口拖拽区（COMPAT C-23/C-24）。
+          原主页按钮按 2026-10-27 人工指示移除，替换为搜索（⌘K）按钮。 */}
       {desktop && (
         <View
           desktop={{ windowDrag: true }}
@@ -234,38 +226,14 @@ export default function Sidebar(props: {
           }}
         >
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <View style={{ position: "relative" }}>
-              <ToggleButton
-                icon="house"
-                label="主页"
-                iconOnly
-                size="md"
-                selected={props.home}
-                onToggle={props.onHome}
-              />
-              {needs() > 0 && (
-                <View
-                  style={{
-                    position: "absolute",
-                    right: -4,
-                    top: -4,
-                    height: 18,
-                    minWidth: 18,
-                    borderRadius: 999,
-                    backgroundColor: "#D9640F",
-                    paddingHorizontal: 4,
-                    alignItems: "center",
-                    justifyContent: "center",
-                    borderWidth: 2,
-                    borderColor: "#FAFAF9",
-                  }}
-                >
-                  <Text style={{ fontSize: 11, fontWeight: "600", color: "#fff" }}>
-                    {needs()}
-                  </Text>
-                </View>
-              )}
-            </View>
+            <StyledButton
+              label="搜索 (⌘K)"
+              icon="search"
+              iconOnly
+              variant={2}
+              size="md"
+              onPress={props.onSearch}
+            />
             <StyledButton
               label="新建 bot"
               icon="plus"
@@ -280,7 +248,7 @@ export default function Sidebar(props: {
 
       {/* 移动端大标题 */}
       {!desktop && (
-        <View style={{ flexShrink: 0, paddingHorizontal: 20, paddingTop: 18 }}>
+        <View style={{ flexShrink: 0, paddingHorizontal: 20, paddingTop: 18, paddingBottom: 10 }}>
           <View
             style={{
               flexDirection: "row",
@@ -298,9 +266,17 @@ export default function Sidebar(props: {
                 {working() ? ` · ${working()} 个在干活` : ""}
               </Text>
             </View>
-            <View style={{ marginBottom: 4 }}>
-              {/* 顶栏动作钮一律画廊 Kit（与桌面端“新建 bot”同一枚，C-29）：
-                  原来的 GlassButton 是自绘玻璃 chrome，已随 v0.8.0 清场。 */}
+            <View style={{ marginBottom: 4, flexDirection: "row", alignItems: "center", gap: 8 }}>
+              {/* 顶栏动作钮一律画廊 Kit（与桌面端“搜索 / 新建 bot”同一套）：
+                  内嵌搜索框移除后，移动端在顶栏提供快速搜索按钮 */}
+              <StyledButton
+                label="搜索"
+                icon="search"
+                iconOnly
+                variant={2}
+                size="lg"
+                onPress={props.onSearch}
+              />
               <StyledButton
                 label="新建 bot"
                 icon="plus"
@@ -314,14 +290,9 @@ export default function Sidebar(props: {
         </View>
       )}
 
-      {/* 搜索 */}
-      <View style={{ flexShrink: 0, paddingHorizontal: 16, paddingTop: desktop ? 0 : 12, paddingBottom: 8 }}>
-        <SearchField value={() => q()} onChange={(next) => q.set(next)} placeholder="搜索" />
-      </View>
-
       <Scroll
         style={{ flex: 1 }}
-        contentStyle={{ paddingHorizontal: 8, paddingBottom: 88, gap: 2 }}
+        contentStyle={{ paddingHorizontal: 8, paddingTop: 6, paddingBottom: 88, gap: 2 }}
       >
         {/* 置顶区：3 列网格 */}
         {pins().length > 0 && (
@@ -547,15 +518,7 @@ export default function Sidebar(props: {
           }}
         </Each>
 
-        {searching() && list().length === 0 && (
-          <View style={{ paddingHorizontal: 16, paddingVertical: 40 }}>
-            <Text style={{ fontSize: 14, color: "rgba(0,0,0,0.4)", textAlign: "center" }}>
-              没有匹配「{q()}」的 bot
-            </Text>
-          </View>
-        )}
-
-        {!searching() && !desktop && (
+        {!desktop && (
           <Text
             style={{
               paddingTop: 16,
@@ -570,11 +533,8 @@ export default function Sidebar(props: {
         )}
       </Scroll>
 
-      {/* 底部用户行（桌面）—— 设置入口：悬停淡底 + 按下微缩（2026-10-27 人工报
-          「没有悬浮效果，点击也没有动画」）。外框只画分隔线，**内层才是按靶**：
-          底纹带圆角、不铺到侧栏边缘。`transition*` 由宿主原生插值（colors +
-          transform）；只有在 `style` 里写了 `transitionProperty` 才会插值，
-          `hoverStyle` / `activeStyle` 本身不带时序（C-2「无 hover」已不成立）。 */}
+      {/* 底部操作区（桌面）：用户入口、设置按钮各为独立热区与悬浮动效。
+          外框只画分隔线与横向排布，内部元素各自拥有单独的 hover / active 响应。 */}
       {desktop && (
         <View
           style={{
@@ -583,19 +543,25 @@ export default function Sidebar(props: {
             borderTopColor: "rgba(0,0,0,0.05)",
             paddingHorizontal: 8,
             paddingVertical: 4,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 4,
           }}
         >
+          {/* 用户信息入口（独立悬浮） */}
           <View
             onPress={props.onSettings}
             role="button"
-            accessibilityLabel="设置"
+            accessibilityLabel={`账户：${props.userName()}`}
             style={{
+              flex: 1,
+              minWidth: 0,
               flexDirection: "row",
               alignItems: "center",
-              gap: 12,
+              gap: 10,
               borderRadius: 12,
-              paddingHorizontal: 8,
-              paddingVertical: 8,
+              paddingHorizontal: 6,
+              paddingVertical: 6,
               transitionProperty: "background-color, transform",
               transitionDuration: 140,
               transitionTimingFunction: "ease-out",
@@ -608,20 +574,47 @@ export default function Sidebar(props: {
           >
             <View
               style={{
-                width: 36,
-                height: 36,
+                width: 32,
+                height: 32,
                 borderRadius: 999,
                 backgroundColor: "rgba(0,0,0,0.05)",
                 alignItems: "center",
                 justifyContent: "center",
+                flexShrink: 0,
               }}
             >
-              <Text style={{ fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.55)" }}>
+              <Text style={{ fontSize: 12, fontWeight: "500", color: "rgba(0,0,0,0.55)" }}>
                 {initialsOf(props.userName())}
               </Text>
             </View>
-            <Text style={{ flex: 1, fontSize: 15, fontWeight: "500" }}>{props.userName()}</Text>
-            <Icons name="settings" size={17} color="rgba(0,0,0,0.4)" />
+            <Text numberOfLines={1} style={{ flex: 1, fontSize: 14.5, fontWeight: "500" }}>
+              {props.userName()}
+            </Text>
+          </View>
+
+          {/* 设置按钮（独立悬浮） */}
+          <View
+            onPress={props.onSettings}
+            role="button"
+            accessibilityLabel="设置"
+            style={{
+              width: 32,
+              height: 32,
+              borderRadius: 10,
+              alignItems: "center",
+              justifyContent: "center",
+              flexShrink: 0,
+              transitionProperty: "background-color, transform",
+              transitionDuration: 140,
+              transitionTimingFunction: "ease-out",
+            }}
+            hoverStyle={{ backgroundColor: "rgba(0,0,0,0.05)" }}
+            activeStyle={{
+              backgroundColor: "rgba(0,0,0,0.09)",
+              transform: [{ scale: 0.94 }],
+            }}
+          >
+            <Icons name="settings" size={17} color="rgba(0,0,0,0.5)" />
           </View>
         </View>
       )}
