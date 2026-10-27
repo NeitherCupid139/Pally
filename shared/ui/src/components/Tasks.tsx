@@ -162,12 +162,13 @@ function Section(props: {
 }
 
 export default function TasksPage(props: {
-  bots: Bot[]
-  typing: Record<string, boolean>
+  /** 数据一律走访问器（COMPAT C-28）。 */
+  bots: () => Bot[]
+  typing: () => Record<string, boolean>
   onOpen: (botId: string) => void
 }) {
   // NSH：props 不能解构（解构即快照），派生值写成 accessor（COMPAT C-28）。
-  const tasks = () => deriveTasks(props.bots, props.typing)
+  const tasks = () => deriveTasks(props.bots(), props.typing())
   const by = (k: Kind) => tasks().filter((t) => t.kind === k)
   const needs = () => by("needs")
   const working = () => by("working")

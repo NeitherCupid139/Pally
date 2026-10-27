@@ -258,15 +258,20 @@ export function App(): JSX.Element {
     }
   }
 
-  const replayOnboarding = () => {
-    clearOnboarded()
-    onboarded.set(false)
-  }
-
   /** 弹窗（画廊 Modal）：null = 关闭。设置 / 新建 bot 都在本模块内渲染。 */
   const dialog = signal<"settings" | "new-bot" | null>(null)
   const openDialog = (kind: "settings" | "new-bot") => dialog.set(kind)
   const closeDialog = () => dialog.set(null)
+
+  /** 「重看引导」：清标记 + **关掉设置卡**。
+   *  Modal 挂在宿主壳 `<If when={onboarded() === true}>` 的**兄弟**节点上（隐形
+   *  桥组件同理，C-30），所以引导页显出来的同时设置卡不会跟着卸载——不在这里
+   *  关掉就会浮在引导页上面（2026-10-27 人工报「重看引导后设置弹窗还在」）。 */
+  const replayOnboarding = () => {
+    clearOnboarded()
+    closeDialog()
+    onboarded.set(false)
+  }
 
   /** Onboarding 完成：记住连接过的 app，回到 Home，必要时创建首个 Bot。 */
   const finishOnboarding = (r: OnboardingResult) => {
@@ -305,8 +310,15 @@ export function App(): JSX.Element {
             卡永远收不到数据（C-30）。 */}
       <PallyBridgeView />
       {/* 设置 / 新建 bot：画廊 Modal 卡（P0.15 的原生窗口已撤）。props 一律
-          内联 accessor 调用，卡内开关改动经 signal 即时回显（C-28）。 */}
-      <Modal open={() => dialog() === "settings"} onClose={closeDialog} width={880} padding={0}>
+          内联 accessor 调用，卡内开关改动经 signal 即时回显（C-28）。
+          `open` 都再判一次 `onboarded()`：引导页在时这两张卡一律不许出现
+          （它们挂在壳外，不参与引导页的卸载）。 */}
+      <Modal
+        open={() => onboarded() === true && dialog() === "settings"}
+        onClose={closeDialog}
+        width={880}
+        padding={0}
+      >
         <SettingsDialog
           prefs={prefs}
           setPref={(k, v) => prefs.update((p) => ({ ...p, [k]: v }))}
@@ -320,7 +332,12 @@ export function App(): JSX.Element {
           onClose={closeDialog}
         />
       </Modal>
-      <Modal open={() => dialog() === "new-bot"} onClose={closeDialog} width={480} padding={0}>
+      <Modal
+        open={() => onboarded() === true && dialog() === "new-bot"}
+        onClose={closeDialog}
+        width={480}
+        padding={0}
+      >
         <NewBotDialog
           onClose={closeDialog}
           onCreate={(d) => {
@@ -355,10 +372,10 @@ export function App(): JSX.Element {
       }}
     >
       <Sidebar
-        bots={bots()}
+        bots={bots}
         activeId={activeId}
-        typing={typing()}
-        visible={desktop || onList()}
+        typing={typing}
+        visible={() => desktop || onList()}
         home={deskHome}
         onHome={() => deskHome.set(true)}
         onSelect={select}
@@ -367,24 +384,22 @@ export function App(): JSX.Element {
         onTogglePin={togglePin}
         onToggleUnread={toggleUnread}
         onDelete={remove}
-        userName={prefs().userName}
+        userName={() => prefs().userName}
       />
 
-      <If when={desktop ? deskHome() : onList() && tab() === "home"}>
-        <Home
-          bots={bots()}
-          typing={typing()}
-          userName={prefs().userName}
-          connections={connections()}
-          onConnect={(app) => connections.update((c) => ({ ...c, [app]: true }))}
-          onOpen={select}
-          onNew={() => openDialog("new-bot")}
-          visible={desktop ? deskHome() : onList() && tab() === "home"}
-        />
-      </If>
+      <Home
+        bots={bots}
+        typing={typing}
+        userName={() => prefs().userName}
+        connections={connections}
+        visible={() => (desktop ? deskHome() : onList() && tab() === "home")}
+        onConnect={(app) => connections.update((c) => ({ ...c, [app]: true }))}
+        onOpen={select}
+        onNew={() => openDialog("new-bot")}
+      />
 
       <If when={onList() && tab() === "tasks"}>
-        <TasksPage bots={bots()} typing={typing()} onOpen={select} />
+        <TasksPage bots={bots} typing={typing} onOpen={select} />
       </If>
 
       <If when={onList() && tab() === "settings" && !desktop}>
@@ -403,12 +418,12 @@ export function App(): JSX.Element {
 
       <If when={!!bot()}>
         <Chat
-          bot={bot()!}
-          bots={bots()}
-          typing={!!typing()[bot()!.id]}
-          visible={desktop ? !deskHome() : !onList()}
+          bot={() => bot()!}
+          visible={() => (desktop ? !deskHome() : !onList())}
+          bots={bots}
+          typing={() => !!typing()[bot()!.id]}
           desktop={desktop}
-          enterToSend={prefs().enterToSend}
+          enterToSend={() => prefs().enterToSend}
           actions={actions}
           onBack={() => mobileView.set("list")}
           onHome={() => {

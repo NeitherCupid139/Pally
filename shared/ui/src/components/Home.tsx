@@ -658,14 +658,16 @@ const greet = (h: number) =>
   h < 5 ? "夜深了" : h < 12 ? "早上好" : h < 18 ? "下午好" : "晚上好"
 
 export default function Home(props: {
-  bots: Bot[]
-  typing: Record<string, boolean>
-  userName: string
-  connections: Record<AppId, boolean>
+  /** 数据一律走访问器：值传进来就冻在挂载那一刻（COMPAT C-28）。 */
+  bots: () => Bot[]
+  typing: () => Record<string, boolean>
+  userName: () => string
+  connections: () => Record<AppId, boolean>
+  /** 显隐也走访问器；根节点包 `<If>`，切走再回来时内部状态（草稿 / 搜索 / 编辑态）还在。 */
+  visible: () => boolean
   onConnect: (app: AppId) => void
   onOpen: (botId: string) => void
   onNew: () => void
-  visible: boolean
 }) {
   // 布局先以默认值渲染，存量（`nsh` 0.3 `Storage`，异步）读到即替换。
   const layout = signal<Slot[]>(DEFAULT_LAYOUT)
@@ -687,7 +689,7 @@ export default function Home(props: {
 
   const now = new Date()
   // NSH：props 不能解构（解构即快照），派生值都写成 accessor（COMPAT C-28）。
-  const tasks = () => deriveTasks(props.bots, props.typing)
+  const tasks = () => deriveTasks(props.bots(), props.typing())
   const needs = () => tasks().filter((t) => t.kind === "needs")
   const working = () => tasks().filter((t) => t.kind === "working")
   const done = () => tasks().filter((t) => t.kind === "done").reverse()
@@ -720,9 +722,9 @@ export default function Home(props: {
       case "mail":
         return <MailTile />
       case "health":
-        return <HealthTile on={() => props.connections.health} onConnect={props.onConnect} />
+        return <HealthTile on={() => props.connections().health} onConnect={props.onConnect} />
       case "music":
-        return <MusicTile on={() => props.connections.music} onConnect={props.onConnect} />
+        return <MusicTile on={() => props.connections().music} onConnect={props.onConnect} />
       case "done":
         return <DoneWidget tasks={done()} onOpen={props.onOpen} desktop={desktop} wide={wide} />
     }
@@ -741,9 +743,8 @@ export default function Home(props: {
       (id) => !layout().some((s) => s.id === id),
     )
 
-  if (!props.visible) return null
-
   return (
+    <If when={props.visible()}>
     <Scroll style={{ minWidth: 0, flex: 1, backgroundColor: "#fff" }}>
       <View
         style={{
@@ -778,7 +779,7 @@ export default function Home(props: {
             >
               {editing()
                 ? "自定义主页"
-                : `${greet(now.getHours())}，${props.userName}`}
+                : `${greet(now.getHours())}，${props.userName()}`}
             </Text>
           </View>
           <View style={{ marginBottom: 4, flexShrink: 0, flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -986,6 +987,7 @@ export default function Home(props: {
         )}
       </View>
     </Scroll>
+    </If>
   )
 }
 

@@ -210,12 +210,14 @@ function Composer(props: {
 }
 
 export default function Chat(props: {
-  bot: Bot
-  bots: Bot[]
-  typing: boolean
-  visible: boolean
+  /** 数据一律走访问器：值传进来就冻在挂载那一刻（COMPAT C-28）。 */
+  bot: () => Bot
+  bots: () => Bot[]
+  typing: () => boolean
   desktop: boolean
-  enterToSend: boolean
+  enterToSend: () => boolean
+  /** 显隐也走访问器；根节点包 `<If>`，切走再回来时内部状态（草稿 / 搜索 / 编辑态）还在。 */
+  visible: () => boolean
   actions: Actions
   onBack: () => void
   onHome: () => void
@@ -224,25 +226,24 @@ export default function Chat(props: {
   const scroller = signal<{ scrollToEnd: (o?: { animated?: boolean }) => void } | null>(null)
 
   // NSH：props 不能解构（解构即快照），动态值一律经 `props.` 读（COMPAT C-28）。
-  const bot = () => props.bot
+  const bot = () => props.bot()
 
   // 新消息或打字状态变化时滚到底（用 `ref.scrollToEnd()`）。
   effect(() => {
     void bot().id
     void bot().messages.length
-    void props.typing
+    void props.typing()
     const s = scroller()
     if (!s) return
     const t = setTimeout(() => s.scrollToEnd({ animated: true }), 30)
     return () => clearTimeout(t)
   })
 
-  const st = () => STATUS[props.typing ? "working" : bot().status]
+  const st = () => STATUS[props.typing() ? "working" : bot().status]
   const sub = () => (bot().members ? `${bot().members!.length} 个 bot` : null)
 
-  if (!props.visible) return null
-
   return (
+    <If when={props.visible()}>
     <View style={{ minWidth: 0, flex: 1, flexDirection: "column", backgroundColor: "#fff" }}>
       <View
         style={{
@@ -320,7 +321,7 @@ export default function Chat(props: {
               onPress={props.actions.openComputer}
             />
             {/* 工作指示灯：Kit 按钮没有 badge 槽位，叠在右上角。 */}
-            <If when={() => props.typing || bot().status === "working"}>
+            <If when={props.typing() || bot().status === "working"}>
               <View
                 style={{
                   position: "absolute",
@@ -353,22 +354,23 @@ export default function Chat(props: {
         <Each of={bot().messages}>
           {(m) => (
             <View>
-              <MessageView m={m()} bot={bot()} bots={props.bots} a={props.actions} />
+              <MessageView m={m} bot={bot()} bots={props.bots()} a={props.actions} />
             </View>
           )}
         </Each>
-        {props.typing && <Typing />}
+        {props.typing() && <Typing />}
       </Scroll>
 
       <View style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}>
         <View style={{ height: 40, backgroundImage: "linear-gradient(to bottom, transparent, #fff)" }} />
         <View style={{ backgroundColor: "#fff", paddingHorizontal: 12, paddingBottom: 12 }}>
           <View style={{ maxWidth: 780, width: "100%", alignSelf: "center" }}>
-            <Composer bot={bot()} enterToSend={props.enterToSend} onSend={props.onSend} />
+            <Composer bot={bot()} enterToSend={props.enterToSend()} onSend={props.onSend} />
           </View>
         </View>
       </View>
     </View>
+    </If>
   )
 }
 

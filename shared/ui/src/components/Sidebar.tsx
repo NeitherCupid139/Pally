@@ -115,11 +115,12 @@ function Bubble(props: { bot: Bot; bubble: string }) {
 }
 
 export default function Sidebar(props: {
-  bots: Bot[]
-  /** 访问器：选中态随时在变，值传进来就冻在挂载那一刻（COMPAT C-28）。 */
+  /** 数据一律走访问器：值传进来就冻在挂载那一刻（COMPAT C-28）。 */
+  bots: () => Bot[]
   activeId: () => string
-  typing: Record<string, boolean>
-  visible: boolean
+  typing: () => Record<string, boolean>
+  /** 显隐也走访问器；根节点包 `<If>`，切走再回来时内部状态（草稿 / 搜索 / 编辑态）还在。 */
+  visible: () => boolean
   home: () => boolean
   onHome: () => void
   onSelect: (id: string) => void
@@ -128,11 +129,11 @@ export default function Sidebar(props: {
   onTogglePin: (id: string) => void
   onToggleUnread: (id: string) => void
   onDelete: (id: string) => void
-  userName: string
+  userName: () => string
 }) {
   // NSH：解构 props 会把响应式 getter 变成快照（组件体只跑一次），
   // 动态值一律经 `props.` 读（见 COMPAT C-28）。
-  const bots = () => props.bots
+  const bots = () => props.bots()
   const q = signal("")
   const menuId = signal<string | null>(null)
   const desktop = useIsDesktop()
@@ -196,15 +197,14 @@ export default function Sidebar(props: {
   }
 
   const bubbleFor = (b: Bot): string | null => {
-    if (props.typing[b.id]) return "typing"
+    if (props.typing()[b.id]) return "typing"
     if (b.unread || b.status === "needs-you") return preview(b.messages.at(-1))
     return null
   }
   const anyBubble = () => pins().some((b) => bubbleFor(b))
 
-  if (!props.visible) return null
-
   return (
+    <If when={props.visible()}>
     <View
       style={{
         flexShrink: 0,
@@ -424,7 +424,7 @@ export default function Sidebar(props: {
         <Each of={list()} key={(b) => b.id}>
           {(b) => {
             const active = () => b().id === props.activeId()
-            const isTyping = () => !!props.typing[b().id]
+            const isTyping = () => !!props.typing()[b().id]
             return (
               <View
                 ref={rowRef(b().id)}
@@ -569,38 +569,59 @@ export default function Sidebar(props: {
         )}
       </Scroll>
 
-      {/* 底部用户行（桌面） */}
+      {/* 底部用户行（桌面）—— 设置入口：悬停淡底 + 按下微缩（2026-10-27 人工报
+          「没有悬浮效果，点击也没有动画」）。外框只画分隔线，**内层才是按靶**：
+          底纹带圆角、不铺到侧栏边缘。`transition*` 由宿主原生插值（colors +
+          transform）；只有在 `style` 里写了 `transitionProperty` 才会插值，
+          `hoverStyle` / `activeStyle` 本身不带时序（C-2「无 hover」已不成立）。 */}
       {desktop && (
         <View
-          onPress={props.onSettings}
-          role="button"
           style={{
             flexShrink: 0,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 12,
             borderTopWidth: 1,
             borderTopColor: "rgba(0,0,0,0.05)",
-            paddingHorizontal: 16,
-            paddingVertical: 12,
+            paddingHorizontal: 8,
+            paddingVertical: 4,
           }}
         >
           <View
+            onPress={props.onSettings}
+            role="button"
+            accessibilityLabel="设置"
             style={{
-              width: 36,
-              height: 36,
-              borderRadius: 999,
-              backgroundColor: "rgba(0,0,0,0.05)",
+              flexDirection: "row",
               alignItems: "center",
-              justifyContent: "center",
+              gap: 12,
+              borderRadius: 12,
+              paddingHorizontal: 8,
+              paddingVertical: 8,
+              transitionProperty: "background-color, transform",
+              transitionDuration: 140,
+              transitionTimingFunction: "ease-out",
+            }}
+            hoverStyle={{ backgroundColor: "rgba(0,0,0,0.04)" }}
+            activeStyle={{
+              backgroundColor: "rgba(0,0,0,0.075)",
+              transform: [{ scale: 0.985 }],
             }}
           >
-            <Text style={{ fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.55)" }}>
-              {initialsOf(props.userName)}
-            </Text>
+            <View
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 999,
+                backgroundColor: "rgba(0,0,0,0.05)",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <Text style={{ fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.55)" }}>
+                {initialsOf(props.userName())}
+              </Text>
+            </View>
+            <Text style={{ flex: 1, fontSize: 15, fontWeight: "500" }}>{props.userName()}</Text>
+            <Icon name="settings" size={17} color="rgba(0,0,0,0.4)" />
           </View>
-          <Text style={{ flex: 1, fontSize: 15, fontWeight: "500" }}>{props.userName}</Text>
-          <Icon name="settings" size={17} color="rgba(0,0,0,0.4)" />
         </View>
       )}
 
@@ -636,6 +657,7 @@ export default function Sidebar(props: {
         )}
       </If>
     </View>
+    </If>
   )
 }
 

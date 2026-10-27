@@ -13,7 +13,7 @@
 //   汇总时间可调；Bot 可改名 / 删除（画廊 AlertDialog）；断开应用二次确认；
 //   新增「关于」。偏好与已连应用经 `src/store.ts` 跨启动保留（App.tsx）。
 
-import { Scroll, Text, View, signal, type JSX } from "nsh"
+import { Scroll, Text, View, signal, type JSX, type ViewStyle } from "nsh"
 import { Input as KitInput } from "../../../../apps/components/src/kit-forms"
 import { StyledButton } from "../../../../apps/components/src/kit"
 import { Avatar as KitAvatar, Badge, Card as KitCard } from "../../../../apps/components/src/kit-display"
@@ -69,6 +69,24 @@ const SECTIONS: {
 ]
 const label = (id: SectionId) =>
   id === "account" ? "账户" : SECTIONS.find((s) => s.id === id)!.label
+
+/** 设置左栏（侧边栏）行的动效：悬停淡底 / 按下再深一档并微缩。
+ *  宿主侧的 `transition*` 是**唯一**能插值的开关——`hoverStyle` / `activeStyle`
+ *  只给末值，不写 `transitionProperty` 就是直切（2026-10-27 人工报「设置里的
+ *  侧边栏没有悬浮动画」）。`background-color` + `transform` 同走一档时长。 */
+const NAV_MOTION = {
+  transitionProperty: "background-color, transform",
+  transitionDuration: 140,
+  transitionTimingFunction: "ease-out",
+} as const
+
+/** 选中行的悬停色要比未选中深一档，否则悬停看不到变化（选中 0.06 / 未选 0）。 */
+const navHoverBg = (selected: boolean) =>
+  selected ? "rgba(0,0,0,0.095)" : "rgba(0,0,0,0.035)"
+const NAV_ACTIVE: ViewStyle = {
+  backgroundColor: "rgba(0,0,0,0.11)",
+  transform: [{ scale: 0.985 }],
+}
 
 /* ---------- primitives ---------- */
 
@@ -861,7 +879,10 @@ export function SettingsDialog(props: SettingsProps & { onClose: () => void }) {
               paddingVertical: 10,
               marginBottom: 8,
               backgroundColor: sec() === "account" ? "rgba(0,0,0,0.06)" : "transparent",
+              ...NAV_MOTION,
             }}
+            hoverStyle={{ backgroundColor: navHoverBg(sec() === "account") }}
+            activeStyle={NAV_ACTIVE}
           >
             <Initials size={34} name={props.prefs().userName} />
             <View style={{ minWidth: 0 }}>
@@ -885,7 +906,10 @@ export function SettingsDialog(props: SettingsProps & { onClose: () => void }) {
                 paddingHorizontal: 10,
                 paddingVertical: 8,
                 backgroundColor: sec() === id ? "rgba(0,0,0,0.06)" : "transparent",
+                ...NAV_MOTION,
               }}
+              hoverStyle={{ backgroundColor: navHoverBg(sec() === id) }}
+              activeStyle={NAV_ACTIVE}
             >
               <Tile tint={tint}>
                 <Icon name={icon} size={16} strokeWidth={2} color="#fff" />

@@ -58,11 +58,11 @@ function ComputerPreview(props: { done: boolean }) {
 }
 
 function ComputerCard(props: {
-  m: Extract<Message, { kind: "computer" }>
+  m: () => Extract<Message, { kind: "computer" }>
   bot: Bot
   a: Actions
 }) {
-  const done = props.m.status === "done"
+  const done = props.m().status === "done"
   return (
     <Card>
       <View
@@ -92,19 +92,19 @@ function ComputerCard(props: {
           color: "rgba(0,0,0,0.85)",
         }}
       >
-        {props.m.task}
+        {props.m().task}
       </Text>
       <View onPress={props.a.openComputer} role="button">
         <ComputerPreview done={done} />
       </View>
       {done ? (
         <Resolved>
-          已交还给 {props.bot.name} · {props.m.doneAt}
+          已交还给 {props.bot.name} · {props.m().doneAt}
         </Resolved>
       ) : (
         <View style={{ marginTop: 12, flexDirection: "row", gap: 8 }}>
-          <Btn onClick={() => props.a.takeOver(props.m.id)}>接管</Btn>
-          <Btn variant="secondary" onClick={() => props.a.computerDone(props.m.id)}>
+          <Btn onClick={() => props.a.takeOver(props.m().id)}>接管</Btn>
+          <Btn variant="secondary" onClick={() => props.a.computerDone(props.m().id)}>
             我完成了
           </Btn>
         </View>
@@ -113,8 +113,8 @@ function ComputerCard(props: {
   )
 }
 
-function ProgressCard(props: { m: Extract<Message, { kind: "progress" }> }) {
-  const doneCount = props.m.steps.filter((s) => s.state === "done").length
+function ProgressCard(props: { m: () => Extract<Message, { kind: "progress" }> }) {
+  const doneCount = props.m().steps.filter((s) => s.state === "done").length
   return (
     <Card>
       <View
@@ -126,15 +126,15 @@ function ProgressCard(props: { m: Extract<Message, { kind: "progress" }> }) {
         }}
       >
         <Text style={{ fontSize: 16, fontWeight: "600", letterSpacing: -0.2 }}>
-          {props.m.title}
+          {props.m().title}
         </Text>
-        {props.m.done ? (
+        {props.m().done ? (
           <Pill tone="green">
-            已完成{props.m.duration ? `，用时 ${props.m.duration}` : ""}
+            已完成{props.m().duration ? `，用时 ${props.m().duration}` : ""}
           </Pill>
         ) : (
           <Pill tone="blue" pulse>
-            {doneCount} / {props.m.steps.length}
+            {doneCount} / {props.m().steps.length}
           </Pill>
         )}
       </View>
@@ -152,7 +152,7 @@ function ProgressCard(props: { m: Extract<Message, { kind: "progress" }> }) {
             height: 4,
             borderRadius: 999,
             backgroundColor: "#141414",
-            width: `${(doneCount / Math.max(1, props.m.steps.length)) * 100}%`,
+            width: `${(doneCount / Math.max(1, props.m().steps.length)) * 100}%`,
             transitionProperty: "all",
             transitionDuration: "700ms",
             transitionTimingFunction: "cubic-bezier(0.2,0.8,0.2,1)",
@@ -160,7 +160,7 @@ function ProgressCard(props: { m: Extract<Message, { kind: "progress" }> }) {
         />
       </View>
       <View style={{ marginTop: 12 }}>
-        {props.m.steps.map((s, i) => (
+        {props.m().steps.map((s, i) => (
           <View
             style={{
               minHeight: 36,
@@ -302,11 +302,11 @@ function DraftView(props: {
 }
 
 function ApprovalCard(props: {
-  m: Extract<Message, { kind: "approval" }>
+  m: () => Extract<Message, { kind: "approval" }>
   a: Actions
 }) {
   const open = signal(false)
-  const drafts = props.m.drafts ?? []
+  const drafts = props.m().drafts ?? []
   // 展开态当场读 `open()`（算进 const 就是挂载快照）。
   const shown = () => (open() ? drafts : drafts.slice(0, 1))
   return (
@@ -322,13 +322,13 @@ function ApprovalCard(props: {
         <Text style={{ fontSize: 13, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
           待你批准
         </Text>
-        {props.m.status === "pending" && (
+        {props.m().status === "pending" && (
           <Pill tone="amber" pulse>
             等你确认
           </Pill>
         )}
-        {props.m.status === "approved" && <Pill tone="green">已批准</Pill>}
-        {props.m.status === "declined" && <Pill tone="gray">已搁置</Pill>}
+        {props.m().status === "approved" && <Pill tone="green">已批准</Pill>}
+        {props.m().status === "declined" && <Pill tone="gray">已搁置</Pill>}
       </View>
       <Text
         style={{
@@ -338,7 +338,7 @@ function ApprovalCard(props: {
           letterSpacing: -0.3,
         }}
       >
-        {props.m.title}
+        {props.m().title}
       </Text>
       <Text
         style={{
@@ -348,10 +348,10 @@ function ApprovalCard(props: {
           color: "rgba(0,0,0,0.75)",
         }}
       >
-        {props.m.body}
+        {props.m().body}
       </Text>
 
-      {props.m.details && (
+      {props.m().details && (
         <View
           style={{
             marginTop: 12,
@@ -361,7 +361,7 @@ function ApprovalCard(props: {
             boxShadow: "0 0 0 1px rgba(0,0,0,.05)",
           }}
         >
-          {props.m.details.map((d, i) => (
+          {props.m().details!.map((d, i) => (
             <View
               style={{
                 flexDirection: "row",
@@ -397,7 +397,7 @@ function ApprovalCard(props: {
             <Text style={{ fontSize: 13.5, fontWeight: "500", color: "rgba(0,0,0,0.55)" }}>
               {open()
                 ? "收起"
-                : `展开其余 ${drafts.length - 1} 封（共 ${props.m.total ?? drafts.length}）`}
+                : `展开其余 ${drafts.length - 1} 封（共 ${props.m().total ?? drafts.length}）`}
             </Text>
             <View
               style={{
@@ -410,25 +410,25 @@ function ApprovalCard(props: {
         </View>
       )}
 
-      {props.m.footnote && (
+      {props.m().footnote && (
         <View
           style={{ marginTop: 8, flexDirection: "row", alignItems: "center", gap: 6 }}
         >
           <Icon name="shield" size={14} color="rgba(0,0,0,0.45)" />
           <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
-            {props.m.footnote}
+            {props.m().footnote}
           </Text>
         </View>
       )}
 
-      {props.m.status === "pending" ? (
+      {props.m().status === "pending" ? (
         <View style={{ marginTop: 14, flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-          <Btn onClick={() => props.a.approve(props.m.id)}>{props.m.primary}</Btn>
-          <Btn variant="secondary" onClick={() => props.a.decline(props.m.id)}>
+          <Btn onClick={() => props.a.approve(props.m().id)}>{props.m().primary}</Btn>
+          <Btn variant="secondary" onClick={() => props.a.decline(props.m().id)}>
             先不
           </Btn>
         </View>
-      ) : props.m.status === "approved" ? (
+      ) : props.m().status === "approved" ? (
         <Resolved>已由你批准</Resolved>
       ) : (
         <Resolved icon={<Icon name="x" size={15} color="rgba(0,0,0,0.4)" />}>
@@ -440,15 +440,15 @@ function ApprovalCard(props: {
 }
 
 function PermissionCard(props: {
-  m: Extract<Message, { kind: "permission" }>
+  m: () => Extract<Message, { kind: "permission" }>
   bot: Bot
   a: Actions
 }) {
   const on = signal<Record<string, boolean>>(
-    Object.fromEntries(props.m.apps.map((x) => [x.app, true])),
+    Object.fromEntries(props.m().apps.map((x) => [x.app, true])),
   )
   const count = Object.values(on()).filter(Boolean).length
-  const pending = props.m.status === "pending"
+  const pending = props.m().status === "pending"
   return (
     <Card>
       <View
@@ -466,7 +466,7 @@ function PermissionCard(props: {
           <Pill tone="amber" pulse>
             等你确认
           </Pill>
-        ) : props.m.status === "allowed" ? (
+        ) : props.m().status === "allowed" ? (
           <Pill tone="green">已连接</Pill>
         ) : (
           <Pill tone="gray">暂不连接</Pill>
@@ -490,9 +490,9 @@ function PermissionCard(props: {
           boxShadow: "0 0 0 1px rgba(0,0,0,.05)",
         }}
       >
-        {props.m.apps.map(({ app, scope }, i) => {
+        {props.m().apps.map(({ app, scope }, i) => {
           // 勾选态当场读 `on()`（信号）与 props；算进 const 会冻在首帧。
-          const checked = () => (pending ? !!on()[app] : (props.m.granted ?? []).includes(app))
+          const checked = () => (pending ? !!on()[app] : (props.m().granted ?? []).includes(app))
           return (
             <View
               onPress={
@@ -560,19 +560,19 @@ function PermissionCard(props: {
             onClick={() =>
               count > 0 &&
               props.a.allow(
-                props.m.id,
-                props.m.apps.filter((x) => on()[x.app]).map((x) => x.app),
+                props.m().id,
+                props.m().apps.filter((x) => on()[x.app]).map((x) => x.app),
               )
             }
           >
             允许 {count} 个
           </Btn>
-          <Btn variant="secondary" onClick={() => props.a.deny(props.m.id)}>
+          <Btn variant="secondary" onClick={() => props.a.deny(props.m().id)}>
             暂不
           </Btn>
         </View>
-      ) : props.m.status === "allowed" ? (
-        <Resolved>已连接 {props.m.granted?.length} 个应用</Resolved>
+      ) : props.m().status === "allowed" ? (
+        <Resolved>已连接 {props.m().granted?.length} 个应用</Resolved>
       ) : (
         <Resolved icon={<Icon name="x" size={15} color="rgba(0,0,0,0.4)" />}>
           暂时跳过
@@ -582,7 +582,7 @@ function PermissionCard(props: {
   )
 }
 
-function ReportCard(props: { m: Extract<Message, { kind: "report" }> }) {
+function ReportCard(props: { m: () => Extract<Message, { kind: "report" }> }) {
   return (
     <Card style={{ backgroundColor: "#EFF5EF" }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -608,10 +608,10 @@ function ReportCard(props: { m: Extract<Message, { kind: "report" }> }) {
           letterSpacing: -0.3,
         }}
       >
-        {props.m.title}
+        {props.m().title}
       </Text>
       <View style={{ marginTop: 12, flexDirection: "row", gap: 8 }}>
-        {props.m.stats.map((s) => (
+        {props.m().stats.map((s) => (
           <View
             style={{
               flex: 1,
@@ -648,7 +648,7 @@ function ReportCard(props: { m: Extract<Message, { kind: "report" }> }) {
           boxShadow: "0 0 0 1px rgba(0,0,0,.04)",
         }}
       >
-        {props.m.rows.map((r, i) => (
+        {props.m().rows.map((r, i) => (
           <View
             style={{
               flexDirection: "row",
@@ -676,7 +676,7 @@ function ReportCard(props: { m: Extract<Message, { kind: "report" }> }) {
           </View>
         ))}
       </View>
-      {props.m.note && (
+      {props.m().note && (
         <Text
           style={{
             marginTop: 12,
@@ -685,7 +685,7 @@ function ReportCard(props: { m: Extract<Message, { kind: "report" }> }) {
             color: "rgba(0,0,0,0.6)",
           }}
         >
-          {props.m.note}
+          {props.m().note}
         </Text>
       )}
     </Card>
@@ -726,60 +726,61 @@ export function Typing() {
 }
 
 export default function MessageView(props: {
-  m: Message
+  /** 访问器：消息状态（审批通过 / 拒绝、任务进度）随时在变。 */
+  m: () => Message
   bot: Bot
   bots: Bot[]
   a: Actions
 }): JSX.Element {
-  // 分派用 `<If>` 而不是 `switch (props.m.kind)`：组件体只跑一次，switch 会在
+  // 分派用 `<If>` 而不是 `switch (props.m().kind)`：组件体只跑一次，switch 会在
   // 挂载时定死，消息状态变了（审批通过 / 拒绝）界面不会跟着换。每个分支挂一个
   // 收窄过类型的子组件，`m` 的判别式合并不丢。
   return (
     <>
-      <If when={props.m.kind === "user"}>
-        <UserView m={props.m as Extract<Message, { kind: "user" }>} />
+      <If when={props.m().kind === "user"}>
+        <UserView m={() => props.m() as Extract<Message, { kind: "user" }>} />
       </If>
-      <If when={props.m.kind === "system"}>
-        <SystemView m={props.m as Extract<Message, { kind: "system" }>} />
+      <If when={props.m().kind === "system"}>
+        <SystemView m={() => props.m() as Extract<Message, { kind: "system" }>} />
       </If>
-      <If when={props.m.kind === "bot"}>
-        <BotView m={props.m as Extract<Message, { kind: "bot" }>} bots={props.bots} />
+      <If when={props.m().kind === "bot"}>
+        <BotView m={() => props.m() as Extract<Message, { kind: "bot" }>} bots={props.bots} />
       </If>
-      <If when={props.m.kind === "computer"}>
-        <ComputerCard m={props.m as Extract<Message, { kind: "computer" }>} bot={props.bot} a={props.a} />
+      <If when={props.m().kind === "computer"}>
+        <ComputerCard m={() => props.m() as Extract<Message, { kind: "computer" }>} bot={props.bot} a={props.a} />
       </If>
-      <If when={props.m.kind === "progress"}>
-        <ProgressCard m={props.m as Extract<Message, { kind: "progress" }>} />
+      <If when={props.m().kind === "progress"}>
+        <ProgressCard m={() => props.m() as Extract<Message, { kind: "progress" }>} />
       </If>
-      <If when={props.m.kind === "approval"}>
-        <ApprovalCard m={props.m as Extract<Message, { kind: "approval" }>} a={props.a} />
+      <If when={props.m().kind === "approval"}>
+        <ApprovalCard m={() => props.m() as Extract<Message, { kind: "approval" }>} a={props.a} />
       </If>
-      <If when={props.m.kind === "permission"}>
-        <PermissionCard m={props.m as Extract<Message, { kind: "permission" }>} bot={props.bot} a={props.a} />
+      <If when={props.m().kind === "permission"}>
+        <PermissionCard m={() => props.m() as Extract<Message, { kind: "permission" }>} bot={props.bot} a={props.a} />
       </If>
-      <If when={props.m.kind === "report"}>
-        <ReportCard m={props.m as Extract<Message, { kind: "report" }>} />
+      <If when={props.m().kind === "report"}>
+        <ReportCard m={() => props.m() as Extract<Message, { kind: "report" }>} />
       </If>
-      <If when={props.m.kind === "hotels"}>
-        <HotelsCard m={props.m as Extract<Message, { kind: "hotels" }>} a={props.a} />
+      <If when={props.m().kind === "hotels"}>
+        <HotelsCard m={() => props.m() as Extract<Message, { kind: "hotels" }>} a={props.a} />
       </If>
-      <If when={props.m.kind === "ride"}>
-        <RideCard m={props.m as Extract<Message, { kind: "ride" }>} a={props.a} />
+      <If when={props.m().kind === "ride"}>
+        <RideCard m={() => props.m() as Extract<Message, { kind: "ride" }>} a={props.a} />
       </If>
-      <If when={props.m.kind === "pr"}>
-        <PrCard m={props.m as Extract<Message, { kind: "pr" }>} a={props.a} />
+      <If when={props.m().kind === "pr"}>
+        <PrCard m={() => props.m() as Extract<Message, { kind: "pr" }>} a={props.a} />
       </If>
-      <If when={props.m.kind === "deploy"}>
-        <DeployCard m={props.m as Extract<Message, { kind: "deploy" }>} />
+      <If when={props.m().kind === "deploy"}>
+        <DeployCard m={() => props.m() as Extract<Message, { kind: "deploy" }>} />
       </If>
     </>
   )
 }
 
-function UserView(props: { m: Extract<Message, { kind: "user" }> }) {
+function UserView(props: { m: () => Extract<Message, { kind: "user" }> }) {
   return (
     <View style={{ alignItems: "flex-end", gap: 6 }}>
-      {props.m.attachment && (
+      {props.m().attachment && (
         <View
           style={{
             flexDirection: "row",
@@ -792,10 +793,10 @@ function UserView(props: { m: Extract<Message, { kind: "user" }> }) {
           }}
         >
           <Icon name="file" size={16} color="rgba(0,0,0,0.5)" />
-          <Text style={{ fontSize: 14 }}>{props.m.attachment}</Text>
+          <Text style={{ fontSize: 14 }}>{props.m().attachment}</Text>
         </View>
       )}
-      {props.m.text && (
+      {props.m().text && (
         <View
           style={{
             maxWidth: 520,
@@ -806,7 +807,7 @@ function UserView(props: { m: Extract<Message, { kind: "user" }> }) {
           }}
         >
           <Text style={{ fontSize: 15, lineHeight: 22.5, color: "#fff" }}>
-            {props.m.text}
+            {props.m().text}
           </Text>
         </View>
       )}
@@ -814,16 +815,16 @@ function UserView(props: { m: Extract<Message, { kind: "user" }> }) {
   )
 }
 
-function SystemView(props: { m: Extract<Message, { kind: "system" }> }) {
+function SystemView(props: { m: () => Extract<Message, { kind: "system" }> }) {
   return (
     <View style={{ paddingVertical: 12, alignItems: "center" }}>
-      <Text style={{ fontSize: 13.5, color: "rgba(0,0,0,0.45)" }}>{props.m.text}</Text>
+      <Text style={{ fontSize: 13.5, color: "rgba(0,0,0,0.45)" }}>{props.m().text}</Text>
     </View>
   )
 }
 
-function BotView(props: { m: Extract<Message, { kind: "bot" }>; bots: Bot[] }) {
-  const from = props.m.from ? props.bots.find((b) => b.id === props.m.from) : undefined
+function BotView(props: { m: () => Extract<Message, { kind: "bot" }>; bots: Bot[] }) {
+  const from = props.m().from ? props.bots.find((b) => b.id === props.m().from) : undefined
   return (
     <View style={{ alignItems: "flex-start", gap: 6 }}>
       {from && (
@@ -851,9 +852,9 @@ function BotView(props: { m: Extract<Message, { kind: "bot" }>; bots: Bot[] }) {
         }}
       >
         <Text style={{ fontSize: 15, lineHeight: 22.5, color: "rgba(0,0,0,0.9)" }}>
-          {props.m.text}
+          {props.m().text}
         </Text>
-        {props.m.chips && (
+        {props.m().chips && (
           <View
             style={{
               marginTop: 10,
@@ -863,7 +864,7 @@ function BotView(props: { m: Extract<Message, { kind: "bot" }>; bots: Bot[] }) {
               gap: 6,
             }}
           >
-            {props.m.chips.map((c) => (
+            {props.m().chips!.map((c) => (
               <View
                 style={{
                   height: 28,
