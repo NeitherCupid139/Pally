@@ -22,6 +22,8 @@ import type { Task } from "./Tasks"
 type Owner = { kind: "you" } | { kind: "bot"; bot: Bot }
 
 interface Entry {
+  /** 助理事件对应的 bot（点了打开它的会话）。 */
+  botId?: string
   /** `HH:MM`，排序键。 */
   at: string
   title: string
@@ -35,8 +37,36 @@ interface Entry {
 }
 
 /** 你的日程（本地 mock；真实数据要等日历连接器与 `pally` 的 calendar 工具）。 */
-const YOUR_DAY: { at: string; title: string; sub: string; icon: IconsName; tint: string; fg: string }[] = [
+const YOUR_DAY: {
+  /** 相对今天的天数：-1 昨天 / 0 今天 / +1 明天。 */
+  day: number
+  at: string
+  title: string
+  sub: string
+  icon: IconsName
+  tint: string
+  fg: string
+}[] = [
   {
+    day: -1,
+    at: "15:00",
+    title: "供应商报价复盘",
+    sub: "昨天 · 会议室 305",
+    icon: "calendar-days",
+    tint: "#EDE9FE",
+    fg: "#6D28D9",
+  },
+  {
+    day: -1,
+    at: "19:30",
+    title: "健身房 · 上肢训练",
+    sub: "昨天 · 1 小时",
+    icon: "dumbbell",
+    tint: "#FDECEF",
+    fg: "#C2352B",
+  },
+  {
+    day: 0,
     at: "09:30",
     title: "晨会前过一遍今日计划",
     sub: "15 分钟 · 自己",
@@ -45,6 +75,7 @@ const YOUR_DAY: { at: string; title: string; sub: string; icon: IconsName; tint:
     fg: "#B4520F",
   },
   {
+    day: 0,
     at: "10:00",
     title: "产品设计周会",
     sub: "会议室 402 · 5 人",
@@ -53,6 +84,7 @@ const YOUR_DAY: { at: string; title: string; sub: string; icon: IconsName; tint:
     fg: "#2F6BEA",
   },
   {
+    day: 0,
     at: "12:30",
     title: "午饭：楼下新开的面馆",
     sub: "地铁 1 号线 · 步行 6 分钟",
@@ -61,6 +93,7 @@ const YOUR_DAY: { at: string; title: string; sub: string; icon: IconsName; tint:
     fg: "#C2352B",
   },
   {
+    day: 0,
     at: "14:30",
     title: "跨部门沟通",
     sub: "线上腾讯会议",
@@ -69,6 +102,7 @@ const YOUR_DAY: { at: string; title: string; sub: string; icon: IconsName; tint:
     fg: "#2F6BEA",
   },
   {
+    day: 0,
     at: "16:00",
     title: "架构评审",
     sub: "会议室 301 · 重点",
@@ -77,12 +111,31 @@ const YOUR_DAY: { at: string; title: string; sub: string; icon: IconsName; tint:
     fg: "#6D28D9",
   },
   {
+    day: 0,
     at: "20:00",
     title: "付这个月的房租",
     sub: "每月 20 号 · 记得核对水电",
     icon: "receipt",
     tint: "#FEF3C7",
     fg: "#B45309",
+  },
+  {
+    day: 1,
+    at: "10:30",
+    title: "季度 OKR 对齐",
+    sub: "明天 · 线上",
+    icon: "calendar-days",
+    tint: "#E8F0FE",
+    fg: "#2F6BEA",
+  },
+  {
+    day: 1,
+    at: "18:00",
+    title: "和 Simon 吃饭",
+    sub: "明天 · 湖滨银泰",
+    icon: "coffee",
+    tint: "#FDF0E4",
+    fg: "#B4520F",
   },
 ]
 
@@ -107,14 +160,20 @@ const taskAt = (i: number) => {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`
 }
 
-function buildEntries(tasks: Task[]): Entry[] {
-  const mine: Entry[] = YOUR_DAY.map((e) => ({ ...e, owner: { kind: "you" }, state: "your" }))
-  const theirs: Entry[] = tasks.map((t, i) => ({
+function buildEntries(tasks: Task[], day: number): Entry[] {
+  const mine: Entry[] = YOUR_DAY.filter((e) => e.day === day).map((e) => ({
+    ...e,
+    owner: { kind: "you" },
+    state: "your",
+  }))
+  // 助理的活只有今天的（任务没有日期，全部落在当天）。
+  const theirs: Entry[] = (day === 0 ? tasks : []).map((t, i) => ({
     at: taskAt(i),
     title: t.title,
     sub: TASK_SUB[t.kind],
     ...TASK_LOOK[t.kind],
     owner: { kind: "bot", bot: t.bot },
+    botId: t.bot.id,
     state: t.kind,
   }))
   return [...mine, ...theirs].sort((a, b) => a.at.localeCompare(b.at))
@@ -212,7 +271,7 @@ function DayStrip(props: { now: Date; selected: () => number; onSelect: (i: numb
 
 /* ------------------------------------------------------------------ 行 */
 
-function TimelineRow(props: { e: Entry; last: boolean }) {
+function TimelineRow(props: { e: Entry; last: boolean; onOpenBot: (id: string) => void }) {
   const e = props.e
   const live = e.state === "needs" || e.state === "working"
   return (
@@ -247,9 +306,12 @@ function TimelineRow(props: { e: Entry; last: boolean }) {
         </If>
       </View>
 
-      {/* 卡 */}
+      {/* 卡：助理的事点了直接进它的会话 */}
       <View style={{ flex: 1, minWidth: 0, paddingBottom: 10 }}>
         <View
+          onPress={e.botId ? () => props.onOpenBot(e.botId!) : undefined}
+          role={e.botId ? "button" : undefined}
+          accessibilityLabel={e.botId ? `打开 ${e.title} 所在的会话` : undefined}
           style={{
             flexDirection: "row",
             alignItems: "center",
@@ -322,10 +384,16 @@ export default function Timeline(props: {
   open: () => boolean
   onClose: () => void
   tasks: () => Task[]
+  /** 点助理事件时打开它的会话（App 传入 select）。 */
+  onOpenBot: (id: string) => void
   width?: number
 }) {
-  // 今天在 5 天里的中间位；点别的日期仍显示同一条轴（真实按日筛选等日历连接器）。
+  // 今天在 5 天里的中间位（-2…+2）。切换日期就换那一天的事件；
+  // 助理的活只有今天（任务本身没有日期）。
   const selected = signal(2)
+  /** 选中位 → 相对今天的天数。 */
+  const dayOffset = () => selected() - 2
+  const entries = () => buildEntries(props.tasks(), dayOffset())
   return (
     <If when={props.open()}>
       <Overlay onCancel={props.onClose}>
@@ -390,9 +458,25 @@ export default function Timeline(props: {
               edge="#F7F7F4"
               contentStyle={{ paddingHorizontal: 12, paddingBottom: 28 }}
             >
-              {buildEntries(props.tasks()).map((e, i, all) => (
-                <TimelineRow e={e} last={i === all.length - 1} />
-              ))}
+              <If
+                when={entries().length > 0}
+                else={
+                  <View style={{ alignItems: "center", paddingVertical: 56, gap: 6 }}>
+                    <Icons name="calendar-days" size={26} color="rgba(0,0,0,0.18)" />
+                    <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.4)" }}>
+                      这一天没有安排
+                    </Text>
+                  </View>
+                }
+              >
+                {entries().map((e, i) => (
+                  <TimelineRow
+                    e={e}
+                    last={i === entries().length - 1}
+                    onOpenBot={props.onOpenBot}
+                  />
+                ))}
+              </If>
             </ScrollShadow>
 
             <View

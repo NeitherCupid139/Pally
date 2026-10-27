@@ -7,7 +7,7 @@
 // - 入场与脉冲动画用内置近似或省略（C-1）。
 // - 安全区用固定 padding，真实安全区归宿主壳。
 
-import { Image, Scroll, Text, View, effect, signal, type JSX, type TextStyle } from "nsh"
+import { Image, Scroll, Text, View, effect, openUrl, signal, type JSX, type TextStyle } from "nsh"
 import { Canvas } from "nsh"
 import { platform, windowSize } from "nsh"
 import { StyledButton } from "../../../../apps/gallery/src/kit"
@@ -30,11 +30,18 @@ function Tile(props: {
   icon?: JSX.Element
   aside?: JSX.Element
   dark?: boolean
+  /** 整卡点击（打开会话 / 系统应用）。 */
+  onPress?: () => void
+  /** 供无障碍读屏说明点开的落点。 */
+  openLabel?: string
   children: JSX.Element | JSX.Element[]
   style?: import("nsh").ViewStyle
 }) {
   return (
     <View
+      onPress={props.onPress}
+      role={props.onPress ? "button" : undefined}
+      accessibilityLabel={props.openLabel}
       style={{
         minWidth: 0,
         flexDirection: "column",
@@ -214,10 +221,14 @@ const MAILS = [
 function CalendarTile(props: {
   on: () => boolean
   onConnect: (a: AppId) => void
+  /** 整卡点击：打开对应会话或系统应用。 */
+  onPress?: () => void
 }) {
   return (
     <Tile
       title="日历"
+      openLabel="打开日历"
+      onPress={props.onPress}
       app="calendar"
       aside={
         <If when={props.on()} else={<ConnectHint onPress={() => props.onConnect("calendar")} />}>
@@ -269,6 +280,8 @@ function CalendarTile(props: {
 function RemindersTile(props: {
   on: () => boolean
   onConnect: (a: AppId) => void
+  /** 整卡点击：打开对应会话或系统应用。 */
+  onPress?: () => void
 }) {
   const items = [
     { title: "发送周报与架构总结", done: true, tag: "工作" },
@@ -278,6 +291,8 @@ function RemindersTile(props: {
   return (
     <Tile
       title="提醒事项"
+      openLabel="打开提醒事项"
+      onPress={props.onPress}
       app="reminders"
       aside={
         <If when={props.on()} else={<ConnectHint onPress={() => props.onConnect("reminders")} />}>
@@ -356,6 +371,8 @@ function RemindersTile(props: {
 function WeatherTile(props: {
   on: () => boolean
   onConnect: (a: AppId) => void
+  /** 整卡点击：打开对应会话或系统应用。 */
+  onPress?: () => void
 }) {
   const hours = [
     { t: "现在", icon: "cloud-sun" as const, v: "22°" },
@@ -367,6 +384,8 @@ function WeatherTile(props: {
   return (
     <Tile
       title="天气"
+      openLabel="打开时间线"
+      onPress={props.onPress}
       icon={
         <View style={{ width: 22, height: 22, alignItems: "center", justifyContent: "center" }}>
           <Icons name="cloud-sun" size={19} color="#fff" />
@@ -490,10 +509,14 @@ function WeatherTile(props: {
 function MailTile(props: {
   on: () => boolean
   onConnect: (a: AppId) => void
+  /** 整卡点击：打开对应会话或系统应用。 */
+  onPress?: () => void
 }) {
   return (
     <Tile
       title="邮件"
+      openLabel="打开邮件助理"
+      onPress={props.onPress}
       app="mail"
       aside={
         <If when={props.on()} else={<ConnectHint onPress={() => props.onConnect("mail")} />}>
@@ -562,10 +585,14 @@ function MailTile(props: {
 function HealthTile(props: {
   on: () => boolean
   onConnect: (a: AppId) => void
+  /** 整卡点击：打开对应会话或系统应用。 */
+  onPress?: () => void
 }) {
   return (
     <Tile
       title="健康"
+      openLabel="打开健康助理"
+      onPress={props.onPress}
       app="health"
       dark
       style={{ backgroundColor: "#141414" }}
@@ -640,10 +667,14 @@ function HealthTile(props: {
 function MusicTile(props: {
   on: () => boolean
   onConnect: (a: AppId) => void
+  /** 整卡点击：打开对应会话或系统应用。 */
+  onPress?: () => void
 }) {
   return (
     <Tile
       title="音乐"
+      openLabel="打开音乐"
+      onPress={props.onPress}
       app="music"
       aside={
         <If when={props.on()} else={<ConnectHint onPress={() => props.onConnect("music")} />}>
@@ -724,10 +755,14 @@ function MusicTile(props: {
 function NotesTile(props: {
   on: () => boolean
   onConnect: (a: AppId) => void
+  /** 整卡点击：打开对应会话或系统应用。 */
+  onPress?: () => void
 }) {
   return (
     <Tile
       title="便签"
+      openLabel="打开便签"
+      onPress={props.onPress}
       app="notes"
       aside={
         <If when={props.on()} else={<ConnectHint onPress={() => props.onConnect("notes")} />}>
@@ -773,10 +808,14 @@ function NotesTile(props: {
 function PhotosTile(props: {
   on: () => boolean
   onConnect: (a: AppId) => void
+  /** 整卡点击：打开对应会话或系统应用。 */
+  onPress?: () => void
 }) {
   return (
     <Tile
       title="回忆"
+      openLabel="打开照片"
+      onPress={props.onPress}
       app="photos"
       aside={
         <If when={props.on()} else={<ConnectHint onPress={() => props.onConnect("photos")} />}>
@@ -1496,6 +1535,9 @@ function TodaySummary(props: {
   working: () => number
   done: () => number
   desktop: boolean
+  /** 行点击的落点：待办/日程 → 时间线，邮件 → 邮件助理会话。 */
+  onTimeline: () => void
+  onOpen: (botId: string) => void
 }) {
   const size = () => (props.desktop ? 21 : 19)
   const line: TextStyle = {
@@ -1516,7 +1558,12 @@ function TodaySummary(props: {
   return (
     <View style={{ marginTop: 12, paddingHorizontal: 4, flexDirection: "column", gap: 9 }}>
       {/* 待办：等你处理的排最前；没有就报今天做完多少、还有几件在跑 */}
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+      <View
+        role="button"
+        accessibilityLabel="打开时间线看待办"
+        onPress={props.onTimeline}
+        style={{ flexDirection: "row", alignItems: "center", gap: 10 }}
+      >
         <AppTile app="reminders" size={size()} />
         <Text numberOfLines={1} style={line}>
           <If
@@ -1555,8 +1602,13 @@ function TodaySummary(props: {
         </Text>
       </View>
 
-      {/* 邮件 */}
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+      {/* 邮件：点进邮件助理的会话 */}
+      <View
+        role="button"
+        accessibilityLabel="打开邮件助理"
+        onPress={() => props.onOpen("b-mail")}
+        style={{ flexDirection: "row", alignItems: "center", gap: 10 }}
+      >
         <AppTile app="mail" size={size()} />
         <Text numberOfLines={1} style={line}>
           {"收件箱 "}
@@ -1568,7 +1620,12 @@ function TodaySummary(props: {
       </View>
 
       {/* 日程：下一场是什么 */}
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+      <View
+        role="button"
+        accessibilityLabel="打开时间线看日程"
+        onPress={props.onTimeline}
+        style={{ flexDirection: "row", alignItems: "center", gap: 10 }}
+      >
         <AppTile app="calendar" size={size()} />
         <Text numberOfLines={1} style={line}>
           {"今天 "}
@@ -1664,21 +1721,69 @@ export default function Home(props: {
       case "working":
         return <TaskListWidget kind="working" tasks={working()} onOpen={props.onOpen} wide={wide} />
       case "calendar":
-        return <CalendarTile on={() => props.connections().calendar} onConnect={props.onConnect} />
+        return (
+          <CalendarTile
+            on={() => props.connections().calendar}
+            onConnect={props.onConnect}
+            onPress={() => void openUrl("ical://")}
+          />
+        )
       case "reminders":
-        return <RemindersTile on={() => props.connections().reminders} onConnect={props.onConnect} />
+        return (
+          <RemindersTile
+            on={() => props.connections().reminders}
+            onConnect={props.onConnect}
+            onPress={() => void openUrl("x-apple-reminderkit://")}
+          />
+        )
       case "weather":
-        return <WeatherTile on={() => props.connections().weather} onConnect={props.onConnect} />
+        return (
+          <WeatherTile
+            on={() => props.connections().weather}
+            onConnect={props.onConnect}
+            onPress={props.onTimeline}
+          />
+        )
       case "mail":
-        return <MailTile on={() => props.connections().mail} onConnect={props.onConnect} />
+        return (
+          <MailTile
+            on={() => props.connections().mail}
+            onConnect={props.onConnect}
+            onPress={() => props.onOpen("b-mail")}
+          />
+        )
       case "health":
-        return <HealthTile on={() => props.connections().health} onConnect={props.onConnect} />
+        return (
+          <HealthTile
+            on={() => props.connections().health}
+            onConnect={props.onConnect}
+            onPress={() => props.onOpen("b-health")}
+          />
+        )
       case "music":
-        return <MusicTile on={() => props.connections().music} onConnect={props.onConnect} />
+        return (
+          <MusicTile
+            on={() => props.connections().music}
+            onConnect={props.onConnect}
+            onPress={() => void openUrl("music://")}
+          />
+        )
       case "notes":
-        return <NotesTile on={() => props.connections().notes} onConnect={props.onConnect} />
+        return (
+          <NotesTile
+            on={() => props.connections().notes}
+            onConnect={props.onConnect}
+            onPress={() => void openUrl("notes://")}
+          />
+        )
       case "photos":
-        return <PhotosTile on={() => props.connections().photos} onConnect={props.onConnect} />
+        return (
+          <PhotosTile
+            on={() => props.connections().photos}
+            onConnect={props.onConnect}
+            onPress={() => void openUrl("photos-redirect://")}
+          />
+        )
       case "done":
         return <DoneWidget tasks={done()} onOpen={props.onOpen} desktop={desktop} wide={wide} />
     }
@@ -1776,6 +1881,8 @@ export default function Home(props: {
             working={() => working().length}
             done={() => done().length}
             desktop={desktop}
+            onTimeline={props.onTimeline}
+            onOpen={props.onOpen}
           />
         </If>
 

@@ -11,7 +11,7 @@
 // - 终端光标闪烁用内置 `pulse` 近似（C-1）。
 
 import { Canvas, Path2D } from "nsh"
-import { Scroll, Text, View, signal, type JSX } from "nsh"
+import { Scroll, Text, View, openUrl, signal, type JSX } from "nsh"
 import { Image } from "nsh"
 import type { Hotel, Message } from "../data"
 import { glass, glassDark } from "../theme"
@@ -382,9 +382,17 @@ export function HotelsCard(props: {
               <Text style={{ minWidth: 0, flex: 1, fontSize: 13.5, lineHeight: 16.9, color: "rgba(0,0,0,0.7)" }}>
                 {h.address}
               </Text>
-              {/* 画廊 Secondary 钮；无外链 API 所以没有 onPress（C-20）。 */}
+              {/* 画廊 Secondary 钮：`openUrl` 交给系统打开地图（走 Apple Maps 搜索）。 */}
               <View style={{ flexShrink: 0 }}>
-                <StyledButton label="导航" icon="navigation" variant={2} size="md" />
+                <StyledButton
+                  label="导航"
+                  icon="navigation"
+                  variant={2}
+                  size="md"
+                  onPress={() => {
+                    void openUrl(`https://maps.apple.com/?q=${encodeURIComponent(h.address)}`)
+                  }}
+                />
               </View>
             </View>
           </View>
@@ -1325,7 +1333,12 @@ export function DeployCard(props: { m: () => Extract<Message, { kind: "deploy" }
             </View>
             <Sparkline />
           </View>
-          <View style={{ marginTop: 8, flexDirection: "row", alignItems: "center", gap: 12, borderRadius: 16, backgroundColor: "#fff", paddingHorizontal: 14, paddingVertical: 12, boxShadow: "0 0 0 1px rgba(0,0,0,.05)" }}>
+          <View
+            onPress={() => void openUrl(`https://${props.m().url.replace(/^https?:\/\//, "")}`)}
+            role="button"
+            accessibilityLabel="在浏览器打开线上地址"
+            style={{ marginTop: 8, flexDirection: "row", alignItems: "center", gap: 12, borderRadius: 16, backgroundColor: "#fff", paddingHorizontal: 14, paddingVertical: 12, boxShadow: "0 0 0 1px rgba(0,0,0,.05)" }}
+          >
             <Icons name="globe" size={18} color="rgba(0,0,0,0.45)" />
             <View style={{ minWidth: 0, flex: 1 }}>
               <Text numberOfLines={1} style={{ ...MONO, fontSize: 13.5, fontWeight: "500" }}>

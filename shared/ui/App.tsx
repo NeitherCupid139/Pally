@@ -407,6 +407,10 @@ export function App(): JSX.Element {
           open={() => timelineOpen()}
           onClose={closeTimeline}
           tasks={() => deriveTasks(bots(), typing())}
+          onOpenBot={(id) => {
+            closeTimeline()
+            select(id)
+          }}
         />
       </If>
     <If

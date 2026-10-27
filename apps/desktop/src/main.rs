@@ -10,6 +10,7 @@
 //! SF Symbol（`PallySFSymbol`）都不再注册——界面 100% 是 TSX + 画廊 Kit。
 //! 任务状态机、策略、审批判定仍在 `apps/cli`（`pally`）。
 
+mod bridge;
 mod gallery;
 mod ipc;
 mod panels;
@@ -26,7 +27,7 @@ use nsh_platform_macos::objc2_app_kit::{
 use nsh_platform_macos::objc2_foundation::{
     NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString,
 };
-use nsh_platform_macos::{AppOptions, AppView};
+use nsh_platform_macos::{AppOptions, AppView, Components};
 #[cfg(feature = "dev-ui")]
 use nsh_platform_macos::{AppSource, run_app};
 
@@ -108,6 +109,7 @@ fn main() -> std::process::ExitCode {
         let options = AppOptions {
             title: "Pally（dev）".to_owned(),
             size: (1200, 800),
+            components: native_components(),
             ..AppOptions::default()
         };
         return run_app(AppSource::DevServer(url), options);
@@ -164,6 +166,18 @@ fn build_main_window(mtm: MainThreadMarker) -> Retained<NSWindow> {
     window
 }
 
+/// 宿主组件集：只保留**数据桥**（`PallyBridge`，隐形视图）。
+///
+/// 2026-10-27 撤销的是「宿主原生控件」（玻璃按钮 / 开关 / 搜索框 / SF Symbol）；
+/// 数据桥不是控件（0×0 隐形视图，只转发 CLI 快照与意图），当时随批一起删掉
+/// 导致模块与 `pally` CLI 的通道整个断开（任务页「本机任务」、模型导入、
+/// 会话发送全部空转）。2026-10-28 恢复这一个，其余原生控件仍不注册。
+fn native_components() -> Components {
+    let components = Components::default();
+    bridge::register(&components);
+    components
+}
+
 /// 加载随包内置的首方模块（授予最小能力集）。
 ///
 /// 2026-10-27（人工指示）：宿主原生组件（`PallyBridge`、玻璃 / 外壳注册、
@@ -181,6 +195,7 @@ fn load_module(mtm: MainThreadMarker) -> std::rc::Rc<AppView> {
         AppOptions {
             title: "Pally".to_owned(),
             size: (1200, 800),
+            components: native_components(),
             ..AppOptions::default()
         },
     );

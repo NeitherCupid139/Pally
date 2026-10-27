@@ -14,6 +14,7 @@ import { cn } from "../lib"
 import { KitPopover, StyledButton } from "../../../../apps/gallery/src/kit"
 import { ScrollShadow } from "../../../../apps/gallery/src/kit-controls"
 import { MenuBody } from "../../../../apps/gallery/src/kit-navigation"
+import { AlertDialog } from "../../../../apps/gallery/src/kit-overlays"
 import { STATUS } from "../theme"
 import Avatar from "./Avatar"
 import { Icons } from "../../../components/src/Icons"
@@ -30,12 +31,20 @@ function Composer(props: {
   const menu = signal(false)
   /** KitPopover 的锚点（Add 钮的包壳）。 */
   const anchor = signal<YNode | null>(null)
+  /** 一次性提示（几秒后自动消失）；语音转写未接入时用它说清楚。 */
+  const notice = signal("")
 
   effect(() => {
     if (!rec()) return
     secs.set(0)
     const t = setInterval(() => secs.update((s) => s + 1), 1000)
     return () => clearInterval(t)
+  })
+
+  effect(() => {
+    if (!notice()) return
+    const t = setTimeout(() => notice.set(""), 5000)
+    return () => clearTimeout(t)
   })
 
   const canSend = () => !!text().trim()
@@ -46,9 +55,9 @@ function Composer(props: {
   }
   const stopRec = () => {
     rec.set(false)
-    // 语音转写占位：真实转写属宿主能力（P0 无），给一句通用提示。
-    const t = "完成后在这里发我一份简要总结。"
-    text.update((p) => (p ? `${p} ${t}` : t))
+    // 语音转写要宿主听写能力（nsh 无录音/ASR API，P0 也没有）。这里**不编造
+    // 转写结果**，只说明真实状态——录音时长本身是真的。
+    notice.set(`已录制 ${secs()} 秒，但语音转写尚未接入，可以直接打字。`)
   }
   // 「添加附件」已随假数据清理移除（2026-10-27）：NSH Picker 目前只有
   // 图片档且会话附件没有上传后端（conversation.* 未实现，见 COMPAT）。
@@ -70,6 +79,26 @@ function Composer(props: {
           "0 1px 2px rgba(0,0,0,.04), 0 12px 32px -14px rgba(0,0,0,.18)",
       }}
     >
+      {/* 一次性提示（语音转写未接入等真实状态） */}
+      <If when={!!notice()}>
+        <View
+          style={{
+            marginBottom: 8,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+            borderRadius: 12,
+            backgroundColor: "#FEF3C7",
+            paddingHorizontal: 10,
+            paddingVertical: 6,
+          }}
+        >
+          <Icons name="info" size={13} color="#B45309" />
+          <Text style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: 16, color: "#8A4B08" }}>
+            {notice()}
+          </Text>
+        </View>
+      </If>
       <View
         style={{
           flexDirection: "row",
@@ -236,6 +265,8 @@ export default function Chat(props: {
   onTimeline: () => void
 }) {
   const scroller = signal<{ scrollToEnd: (o?: { animated?: boolean }) => void } | null>(null)
+  /** 「查看电脑」当前没有画面可看（P1 运行时），点开给真实说明而不是死按钮。 */
+  const computerInfo = signal(false)
 
   // NSH：props 不能解构（解构即快照），动态值一律经 `props.` 读（COMPAT C-28）。
   const bot = () => props.bot()
@@ -256,6 +287,15 @@ export default function Chat(props: {
 
   return (
     <If when={props.visible()}>
+    <AlertDialog
+      open={() => computerInfo()}
+      onOpenChange={(open) => computerInfo.set(open)}
+      status="default"
+      size="sm"
+      heading="电脑画面还没接上"
+      body="bot 的远程电脑由运行时提供，这条通道属于 P1；现在它干的活会以任务形式出现在「任务」页，进度与等待确认都在那里。"
+      cancel="知道了"
+    />
     <View style={{ minWidth: 0, flex: 1, flexDirection: "column", backgroundColor: "#fff" }}>
       <View
         style={{
@@ -349,7 +389,7 @@ export default function Chat(props: {
                 iconOnly
                 variant={1}
                 size="lg"
-                onPress={props.actions.openComputer}
+                onPress={() => computerInfo.set(true)}
               />
               {/* 工作指示灯：Kit 按钮没有 badge 槽位，叠在右上角。 */}
               <If when={props.typing() || bot().status === "working"}>

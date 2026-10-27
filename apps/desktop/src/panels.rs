@@ -39,6 +39,18 @@ pub(crate) fn run_approval_flow(mtm: MainThreadMarker) {
     }
 }
 
+/// 桥命令 `decideApproval {id}` 的落点：取该条的详情，走同一条原生确认流程。
+///
+/// 2026-10-27 随宿主桥一起被删，2026-10-28 随桥恢复（审批决定仍然只由原生
+/// 界面做，模块只转发「我要审批这一条」的意图）。
+pub(crate) fn decide_item(mtm: MainThreadMarker, item: &serde_json::Value) {
+    let ep = match Endpoint::discover() {
+        Ok(ep) => ep,
+        Err(msg) => return info_alert(mtm, "pally 未在运行", &msg),
+    };
+    decide_one(mtm, &ep, item);
+}
+
 fn decide_one(mtm: MainThreadMarker, ep: &Endpoint, item: &serde_json::Value) {
     let id = item["id"].as_str().unwrap_or_default().to_string();
     let action = item["action"].as_str().unwrap_or("?").to_string();
