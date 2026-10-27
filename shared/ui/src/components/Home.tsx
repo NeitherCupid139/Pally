@@ -793,22 +793,13 @@ export default function Home(props: {
                 onPress={() => editing.set(false)}
               />
             ) : (
-              <>
-                <StyledButton
-                  label="自定义"
-                  icon="sliders-horizontal"
-                  variant={1}
-                  size="lg"
-                  onPress={() => editing.set(true)}
-                />
-                <StyledButton
-                  label="新建 Bot"
-                  icon="plus"
-                  variant={1}
-                  size="lg"
-                  onPress={props.onNew}
-                />
-              </>
+              <StyledButton
+                label="自定义"
+                icon="sliders-horizontal"
+                variant={1}
+                size="lg"
+                onPress={() => editing.set(true)}
+              />
             )}
           </View>
         </View>
