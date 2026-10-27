@@ -1,9 +1,11 @@
 //! 组件画廊窗口（Layer 3）—— 宿主原生入口。
 //!
-//! 加载 `apps/components` 的 bundle（`build.rs` 编进二进制），
-//! 注册与主窗同一套玻璃外壳组件，所以画廊里能直接看到原生材质。
+//! 加载 `apps/components` 的 bundle（`build.rs` 编进二进制）。
 //!
-//! 与 `dialogs.rs` 同一套窗口策略：一个窗口，关闭即清引用，下次重建。
+//! 2026-10-27 起宿主原生组件整批撤销（见 `main.rs` 的说明），廊里不再注册
+//! 玻璃外壳 / SF Symbol，全部由模块自己画——画廊看到的就是 TSX 的真样子。
+//!
+//! 窗口策略：一个窗口，关闭即清引用，下次重建。
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -59,16 +61,11 @@ pub fn open(mtm: MainThreadMarker) {
     window.setTitle(&NSString::from_str("组件"));
     window.center();
 
-    // 与主窗同一套原生外壳组件：走 `AppOptions.components`（注册要在 `load` 之前）。
-    let components = nsh_platform_macos::Components::default();
-    crate::chrome::register(&components);
-    crate::glass::register(&components);
     let view = AppView::new(
         mtm,
         AppOptions {
             title: "组件".to_owned(),
             size: (width as i32, height as i32),
-            components,
             ..AppOptions::default()
         },
     );

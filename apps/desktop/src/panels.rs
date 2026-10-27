@@ -39,16 +39,6 @@ pub(crate) fn run_approval_flow(mtm: MainThreadMarker) {
     }
 }
 
-/// 宿主桥命令入口（P0.9 联调）：对一条已取好的审批详情弹原生确认。
-/// `item` 是 `/v1/approval/list` 的原样行——壳不算哈希、不改写。
-pub(crate) fn decide_item(mtm: MainThreadMarker, item: &serde_json::Value) {
-    let ep = match Endpoint::discover() {
-        Ok(ep) => ep,
-        Err(msg) => return info_alert(mtm, "pally 未在运行", &msg),
-    };
-    decide_one(mtm, &ep, item);
-}
-
 fn decide_one(mtm: MainThreadMarker, ep: &Endpoint, item: &serde_json::Value) {
     let id = item["id"].as_str().unwrap_or_default().to_string();
     let action = item["action"].as_str().unwrap_or("?").to_string();

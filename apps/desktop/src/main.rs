@@ -2,14 +2,15 @@
 //!
 //! 只做这几件事，零业务逻辑（`ARCHITECTURE.md` §2）：
 //! 启动窗口 → 嵌入 `AppView` → 授予最小能力集 → 加载随包内置的首方模块；
-//! 另以**宿主原生组件**提供高风险界面入口（P0.11）：
-//! 菜单「审批…」与「密钥设置…」走 `panels.rs`（原生 NSAlert + 安全输入），
-//! 不经 TSX 沙箱。任务状态机、策略、审批判定都在 `apps/cli`（`pally`）。
+//! 另以**宿主原生界面**提供高风险入口（P0.11）：菜单「审批…」与「密钥设置…」
+//! 走 `panels.rs`（原生 NSAlert + 安全输入），不经 TSX 沙箱。
+//!
+//! **宿主原生组件已全部撤销**（2026-10-27 人工指示）：`PallyBridge`（CLI 数据桥）、
+//! 玻璃 / 外壳控件（`PallyGlass*` / `PallyNativeSwitch` / `PallySearchField` …）、
+//! SF Symbol（`PallySFSymbol`）都不再注册——界面 100% 是 TSX + 画廊 Kit。
+//! 任务状态机、策略、审批判定仍在 `apps/cli`（`pally`）。
 
-mod bridge;
-mod chrome;
 mod gallery;
-mod glass;
 mod ipc;
 mod panels;
 
@@ -25,7 +26,7 @@ use nsh_platform_macos::objc2_app_kit::{
 use nsh_platform_macos::objc2_foundation::{
     NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString,
 };
-use nsh_platform_macos::{AppOptions, AppView, Components};
+use nsh_platform_macos::{AppOptions, AppView};
 #[cfg(feature = "dev-ui")]
 use nsh_platform_macos::{AppSource, run_app};
 
@@ -107,7 +108,6 @@ fn main() -> std::process::ExitCode {
         let options = AppOptions {
             title: "Pally（dev）".to_owned(),
             size: (1200, 800),
-            components: native_components(),
             ..AppOptions::default()
         };
         return run_app(AppSource::DevServer(url), options);
@@ -164,23 +164,12 @@ fn build_main_window(mtm: MainThreadMarker) -> Retained<NSWindow> {
     window
 }
 
-/// 宿主原生组件集（桥 / 玻璃 / 外壳）：正常路径与开发模式共用同一份。
-///
-/// 注册必须在 `load` 之前：只对之后创建的元素生效（`AppView::register_component`
-/// 是同一件事，这里走 `AppOptions.components`，好让 `run_app` 的开发模式也能拿到）。
-fn native_components() -> Components {
-    let components = Components::default();
-    // P0.9 联调：宿主桥（快照轮询 + 模型导入扫描）。
-    bridge::register(&components);
-    // P0.14：顶栏按钮用宿主原生液态玻璃（macOS 26+），老系统上模块
-    // 收不到 `ready`，继续用 TSX 的 GlassButton。
-    glass::register(&components);
-    // Layer 3：玻璃外壳（材质底 / 分段 / 搜索 / 侧栏）+ 能力探针。
-    chrome::register(&components);
-    components
-}
-
 /// 加载随包内置的首方模块（授予最小能力集）。
+///
+/// 2026-10-27（人工指示）：宿主原生组件（`PallyBridge`、玻璃 / 外壳注册、
+/// SF Symbol）整批撤销——壳只做「开窗 + 嵌 AppView + 授权 + 高风险原生面板」。
+/// `shared/ui` 里未注册的原生元素是空视图，`hasNative(...)` 探测一律为 false，
+/// 于是图标退回 `<Canvas>` 画 lucide、玻璃退回 TSX 自绘，不再有原生分流。
 fn load_module(mtm: MainThreadMarker) -> std::rc::Rc<AppView> {
     let granted = parse_capabilities(GRANTED).expect("宿主能力授予 JSON 必须合法");
     let bundle = Bundle::source(BUNDLE_JS.to_owned()).with_policy(Policy {
@@ -192,7 +181,6 @@ fn load_module(mtm: MainThreadMarker) -> std::rc::Rc<AppView> {
         AppOptions {
             title: "Pally".to_owned(),
             size: (1200, 800),
-            components: native_components(),
             ..AppOptions::default()
         },
     );
