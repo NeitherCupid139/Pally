@@ -32,6 +32,6 @@ cp -R "$embed/NativeShell.xcframework" Frameworks/
 nsh build ../../shared/ui --release --out Pally/nsh
 
 # 组件画廊（Layer 3）：独立 app，同样随包内置；从主界面「组件」入口打开
-nsh build ../components --release --out Pally/nsh-gallery
+nsh build ../gallery --release --out Pally/nsh-gallery
 
 echo "sync 完成: Frameworks/NativeShell.xcframework + Pally/nsh/ + Pally/nsh-gallery/"

@@ -11,9 +11,9 @@
 //   CloseButton。bot 外形选择器是专属身份绘制（颜色/形状/表情），保留自绘。
 
 import { Scroll, Text, View, signal } from "nsh"
-import { CloseButton } from "../../../../apps/components/src/kit-buttons"
-import { StyledButton } from "../../../../apps/components/src/kit"
-import { FieldLabel, Input as KitInput } from "../../../../apps/components/src/kit-forms"
+import { CloseButton } from "../../../../apps/gallery/src/kit-buttons"
+import { StyledButton } from "../../../../apps/gallery/src/kit"
+import { FieldLabel, Input as KitInput } from "../../../../apps/gallery/src/kit-forms"
 import type { Face, Look, Shape } from "../data"
 import { COLORS, TEMPLATES } from "../data"
 import Avatar from "./Avatar"

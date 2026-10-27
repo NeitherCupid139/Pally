@@ -3,7 +3,7 @@ import UIKit
 
 /// 组件画廊（Layer 3）—— 宿主原生入口。
 ///
-/// 加载 `apps/components` 的 bundle（`scripts/sync.sh` 放进 `nsh-gallery/`），
+/// 加载 `apps/gallery` 的 bundle（`scripts/sync.sh` 放进 `nsh-gallery/`），
 /// 注册与主窗口同一套 SwiftUI 组件，所以画廊里能直接看到「原生」路径。
 final class GalleryViewController: UIViewController {
     private let app = NshAppView()

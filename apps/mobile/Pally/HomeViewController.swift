@@ -98,7 +98,7 @@ final class HomeViewController: UIViewController {
         present(UINavigationController(rootViewController: ConnectionViewController()), animated: true)
     }
 
-    // Layer 3 组件画廊（apps/components）：与主窗口同一套原生组件。
+    // Layer 3 组件画廊（apps/gallery）：与主窗口同一套原生组件。
     @objc private func openGallery() {
         present(UINavigationController(rootViewController: GalleryViewController()), animated: true)
     }

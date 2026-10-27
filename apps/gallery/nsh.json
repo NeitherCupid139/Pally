@@ -1,6 +1,6 @@
 {
-	"name": "Pally Components",
-	"id": "dev.pally.components",
+	"name": "Pally Gallery",
+	"id": "dev.pally.gallery",
 	"version": "0.2.0",
 	"build": 1,
 	"appearance": "light",

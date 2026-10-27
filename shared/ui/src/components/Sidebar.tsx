@@ -10,11 +10,11 @@
 // - 顶行是窗口拖拽区，不画自制红黄绿灯（C-23 / C-24）。
 
 import { Scroll, Text, View, signal, type YNode } from "nsh"
-import { KitPopover, StyledButton } from "../../../../apps/components/src/kit"
-import { ToggleButton } from "../../../../apps/components/src/kit-buttons"
-import { SearchField } from "../../../../apps/components/src/kit-forms"
-import { AlertDialog } from "../../../../apps/components/src/kit-overlays"
-import { MenuBody, type MenuEntry } from "../../../../apps/components/src/kit-navigation"
+import { KitPopover, StyledButton } from "../../../../apps/gallery/src/kit"
+import { ToggleButton } from "../../../../apps/gallery/src/kit-buttons"
+import { SearchField } from "../../../../apps/gallery/src/kit-forms"
+import { AlertDialog } from "../../../../apps/gallery/src/kit-overlays"
+import { MenuBody, type MenuEntry } from "../../../../apps/gallery/src/kit-navigation"
 import type { Bot, Message } from "../data"
 import { initialsOf, MAX_PINS } from "../data"
 import { cn, useIsDesktop } from "../lib"

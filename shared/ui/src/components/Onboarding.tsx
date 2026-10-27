@@ -28,7 +28,7 @@ import {
   requestModelImportScan,
 } from "../bridge"
 import { cn, sleep, useIsDesktop } from "../lib"
-import { StyledButton } from "../../../../apps/components/src/kit"
+import { StyledButton } from "../../../../apps/gallery/src/kit"
 import Avatar, { AppTile } from "./Avatar"
 import ComputerScreen, { Scaled, Wallpaper } from "./ComputerScreen"
 import { Icons } from "../../../components/src/Icons"

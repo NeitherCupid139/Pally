@@ -1,6 +1,6 @@
 //! 组件画廊窗口（Layer 3）—— 宿主原生入口。
 //!
-//! 加载 `apps/components` 的 bundle（`build.rs` 编进二进制）。
+//! 加载 `apps/gallery` 的 bundle（`build.rs` 编进二进制）。
 //!
 //! 2026-10-27 起宿主原生组件整批撤销（见 `main.rs` 的说明），廊里不再注册
 //! 玻璃外壳 / SF Symbol，全部由模块自己画——画廊看到的就是 TSX 的真样子。
@@ -21,7 +21,7 @@ use nsh_platform_macos::objc2_foundation::{
 };
 use nsh_platform_macos::{AppOptions, AppView, Bundle};
 
-/// 画廊包：`build.rs` 从 `apps/components` 编译。
+/// 画廊包：`build.rs` 从 `apps/gallery` 编译。
 const GALLERY_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/nsh-gallery/bundle.js"));
 
 thread_local! {

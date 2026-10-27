@@ -1,12 +1,12 @@
 // ui.tsx —— 通用小控件：Pill / Card / Btn / Resolved / GlassButton。
 //
-// 自 2026-10-26 起全部落在**组件画廊的 Kit 套件**上（`apps/components/src/kit-*`，
+// 自 2026-10-26 起全部落在**组件画廊的 Kit 套件**上（`apps/gallery/src/kit-*`，
 // 视觉对照 HeroUI v3）：本文件只是主 app 的适配层——页面 API 不变，实现全在 Kit。
 // 平台差异编号见 COMPAT.md；玻璃系控件（GlassButton）是 chrome 语义，仍在本文件。
 
 import { Text, View, type JSX } from "nsh"
-import { StyledButton } from "../../../../apps/components/src/kit"
-import { Card as KitCard, Chip } from "../../../../apps/components/src/kit-display"
+import { StyledButton } from "../../../../apps/gallery/src/kit"
+import { Card as KitCard, Chip } from "../../../../apps/gallery/src/kit-display"
 import { cn } from "../lib"
 import { glass, glassDark, glassPressed, glassSheen } from "../theme"
 import { Icons } from "../../../components/src/Icons"

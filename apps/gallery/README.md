@@ -1,4 +1,4 @@
-# apps/components —— 组件画廊（Fumadocs 版式）
+# apps/gallery —— 组件画廊（Fumadocs 版式）
 
 回答一个问题：**这些外壳组件在真实文档站里长什么样、怎么用？**
 
@@ -22,10 +22,10 @@
 ## 命令
 
 ```bash
-nsh run apps/components     # 开发宿主里打开
-nsh test apps/components    # 无头测试（文字与层级，不做视觉验证）
-nsh build apps/components   # 产出 bundle
-nsh check apps/components   # 类型检查
+nsh run apps/gallery     # 开发宿主里打开
+nsh test apps/gallery    # 无头测试（文字与层级，不做视觉验证）
+nsh build apps/gallery   # 产出 bundle
+nsh check apps/gallery   # 类型检查
 ```
 
 ## 两栏从哪来
@@ -101,7 +101,7 @@ src/Sidebar.tsx           # 左栏
 src/PagePanel.tsx         # 中间面板（面包屑顶栏 + 正文 + 章节锚点）
 src/overlays.tsx          # ⌘K 面板、平台过滤选择器
 App.test.tsx              # 无头测试
-nsh.json                  # app 元数据（id dev.pally.components，锁浅色外观；clipboard 供复制按钮，network.hosts 供演示图源）
+nsh.json                  # app 元数据（id dev.pally.gallery，锁浅色外观；clipboard 供复制按钮，network.hosts 供演示图源）
 ```
 
 ## 可复用导出
@@ -110,8 +110,8 @@ nsh.json                  # app 元数据（id dev.pally.components，锁浅色�
 （`src/demos.tsx` 注册）。其它模块按文件直接引，例如：
 
 ```tsx
-import { Switch } from "../../../apps/components/src/kit-forms";
-import { Avatar, Card } from "../../../apps/components/src/kit-display";
+import { Switch } from "../../../apps/gallery/src/kit-forms";
+import { Avatar, Card } from "../../../apps/gallery/src/kit-display";
 ```
 
 可复用面（随文件）：
@@ -147,7 +147,7 @@ Color 族、DisclosureGroup、ComboBox。演示脚手架（`DemoBlock` /
 
 ```bash
 cd apps/desktop && cargo build && cargo run
-# build.rs 会自动 nsh build apps/components 并把 bundle 编进二进制（改了画廊
+# build.rs 会自动 nsh build apps/gallery 并把 bundle 编进二进制（改了画廊
 # TSX 后必须重新 cargo build）；启动后菜单栏：开发 → 组件画廊…（⌥⌘G）
 ```
 

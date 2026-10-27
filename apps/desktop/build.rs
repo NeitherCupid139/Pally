@@ -85,20 +85,20 @@ fn main() {
         });
     assert!(status.success(), "nsh build shared/ui 失败");
 
-    // 组件画廊（Layer 3）：独立的 `apps/components`，同样编进二进制；
+    // 组件画廊（Layer 3）：独立的 `apps/gallery`，同样编进二进制；
     // 菜单「开发 → 组件画廊…」打开一个独立窗口。
-    let components = manifest.join("../../apps/components");
+    let gallery = manifest.join("../../apps/gallery");
     let gallery_dest = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("nsh-gallery");
-    println!("cargo:rerun-if-changed={}", components.display());
+    println!("cargo:rerun-if-changed={}", gallery.display());
     let status = Command::new(&nsh)
         .arg("build")
-        .arg(&components)
+        .arg(&gallery)
         .arg("--release")
         .arg("--out")
         .arg(&gallery_dest)
         .status()
         .expect("nsh build 失败：画廊包与主包同源，CLI 存在性已在上一步验证");
-    assert!(status.success(), "nsh build apps/components 失败");
+    assert!(status.success(), "nsh build apps/gallery 失败");
 }
 
 /// 版本不对时直接失败，别让壳链着一个版本的运行时、加载另一个版本产出的 bundle。

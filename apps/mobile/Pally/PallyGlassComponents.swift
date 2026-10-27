@@ -249,7 +249,7 @@ final class PallySearchFieldComponent: NSObject, NshComponent, UITextFieldDelega
 // MARK: - SF Symbol
 
 /// SF Symbol 图标：苹果平台的图标用系统符号（字形、光学尺寸、粗细都是系统的）。
-/// 与 `apps/components/src/Icon.tsx` 的绑定一一对应；非苹果平台由模块画 lucide 路径。
+/// 与 `shared/components/src/Icons.tsx` 的绑定一一对应；非苹果平台由模块画 lucide 路径。
 final class PallySFSymbolComponent: NSObject, NshComponent {
     private let ctx: NshComponentContext
     private let imageView = UIImageView(frame: .zero)

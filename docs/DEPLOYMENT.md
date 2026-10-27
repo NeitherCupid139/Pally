@@ -107,7 +107,7 @@ cargo build                    # 开发构建；build.rs 会先跑 `nsh build sh
 ```
 
 - **构建期内嵌**：`build.rs` 调 `nsh build --release` 把两个模块编成**两份 bundle**——
-  `shared/ui` 主包（`nsh/bundle.js`）与 `apps/components` 画廊包（`nsh-gallery/bundle.js`），
+  `shared/ui` 主包（`nsh/bundle.js`）与 `apps/gallery` 画廊包（`nsh-gallery/bundle.js`），
   经 `include_str!` 进入二进制。**首方模块随包内置，不走签名下载**（P0 只跑首方随包模块，`ROADMAP.md` §1.3）。
   （2026-10-27 前的「主包 + `DialogsSettings.tsx` / `DialogsNewBot.tsx` 两份弹窗入口」已随画廊
   `Modal` 取代原生弹窗窗口而删除，见 `shared/ui/COMPAT.md` C-12。）
