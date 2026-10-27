@@ -6,6 +6,7 @@
 // - 输入框无 `focus:` 与 hover 态（NSH 无伪类，C-2）。
 // - 安全区用固定 padding，真实安全区归宿主壳。
 // - 步骤连线用 Canvas 绘制（几何一致，虚线 setLineDash）。
+// - 按钮自 2026-10-27 起全部是画廊 Kit `StyledButton`（主按钮 Primary 蓝、跳过/暂时跳过 Ghost）。
 
 import { Canvas, Path2D } from "nsh"
 import { Input } from "nsh/base"
@@ -30,7 +31,7 @@ import { cn, sleep, useIsDesktop } from "../lib"
 import { StyledButton } from "../../../../apps/components/src/kit"
 import Avatar, { AppTile } from "./Avatar"
 import ComputerScreen, { Scaled, Wallpaper } from "./ComputerScreen"
-import { Icon, Spinner } from "./Icon"
+import { Icon } from "./Icon"
 
 export interface OnboardingResult {
   apps: AppId[]
@@ -700,21 +701,9 @@ export default function Onboarding({
                   </View>
                 ))}
               </View>
-              <View
-                onPress={skip}
-                role="button"
-                style={{
-                  height: 40,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  borderRadius: 999,
-                  paddingHorizontal: 12,
-                  visibility: step() === STEPS - 1 ? "hidden" : "visible",
-                }}
-              >
-                <Text style={{ fontSize: 15, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
-                  跳过
-                </Text>
+              {/* 画廊 Ghost 钮；末步不显示（保留占位，免得进度条横移）。 */}
+              <View style={{ visibility: step() === STEPS - 1 ? "hidden" : "visible" }}>
+                <StyledButton label="跳过" variant={4} size="md" onPress={skip} />
               </View>
             </View>
           </View>
@@ -1020,20 +1009,14 @@ export default function Onboarding({
                               </Text>
                             </View>
                             {c.has_key ? (
-                              <View
-                                onPress={() => applyModelImport(c.id)}
-                                role="button"
-                                style={{
-                                  flexShrink: 0,
-                                  borderRadius: 999,
-                                  backgroundColor: "#141414",
-                                  paddingHorizontal: 12,
-                                  paddingVertical: 6,
-                                }}
-                              >
-                                <Text style={{ fontSize: 12.5, fontWeight: "500", color: "#fff" }}>
-                                  {modelImportState().busy ? "导入中…" : "导入"}
-                                </Text>
+                              <View style={{ flexShrink: 0 }}>
+                                <StyledButton
+                                  label={modelImportState().busy ? "导入中…" : "导入"}
+                                  icon={modelImportState().busy ? "loader-circle" : undefined}
+                                  variant={0}
+                                  size="sm"
+                                  onPress={() => applyModelImport(c.id)}
+                                />
                               </View>
                             ) : (
                               <Text style={{ flexShrink: 0, fontSize: 12, color: "rgba(0,0,0,0.4)" }}>
@@ -1225,37 +1208,24 @@ export default function Onboarding({
             }}
           >
             <View style={{ alignSelf: "center", width: "100%", maxWidth: 460, alignItems: "center", gap: 4 }}>
-              <View
+              {/* 主按钮是画廊 Primary（人工拍板 2026-10-27：黑胶囊 → Kit 蓝）；
+                  禁用态走访问器，`connecting` 时用 Spinner 图标档。 */}
+              <StyledButton
+                label={primary()}
+                variant={0}
+                size="lg"
+                stretch
+                icon={connecting() ? "loader-circle" : undefined}
+                disabled={() => step() === STEPS - 1 && !bot().name}
                 onPress={next}
-                disabled={step() === STEPS - 1 && !bot().name}
-                role="button"
-                style={{
-                  height: 52,
-                  width: "100%",
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 8,
-                  borderRadius: 999,
-                  backgroundColor: "#141414",
-                  opacity: step() === STEPS - 1 && !bot().name ? 0.3 : 1,
-                }}
-              >
-                {connecting() && <Spinner size={16} color="#fff" />}
-                <Text style={{ fontSize: 16, fontWeight: "500", color: "#fff" }}>
-                  {primary()}
-                </Text>
-              </View>
+              />
               {step() === STEPS - 1 && (
-                <View
+                <StyledButton
+                  label="暂时跳过"
+                  variant={4}
+                  size="md"
                   onPress={() => onFinish({ apps: apps() })}
-                  role="button"
-                  style={{ height: 40, alignItems: "center", justifyContent: "center", paddingHorizontal: 16 }}
-                >
-                  <Text style={{ fontSize: 14.5, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
-                    暂时跳过
-                  </Text>
-                </View>
+                />
               )}
             </View>
           </View>

@@ -6,6 +6,7 @@
 // - 「本机任务」段的数据只来自宿主桥，CLI 不在时整段不显示（C-25）。
 
 import { Scroll, Text, View } from "nsh"
+import { StyledButton } from "../../../../apps/components/src/kit"
 import { bridgeCommand, liveApprovals, liveTasks, type LiveTask } from "../bridge"
 import type { Bot } from "../data"
 import { cn, useIsDesktop } from "../lib"
@@ -316,21 +317,12 @@ export default function TasksPage(props: {
                     </Text>
                   </View>
                   {approval ? (
-                    <View
+                    <StyledButton
+                      label={`审批 ${approval.risk}`}
+                      variant={0}
+                      size="sm"
                       onPress={() => bridgeCommand("decideApproval", { id: approval.id })}
-                      role="button"
-                      style={{
-                        flexShrink: 0,
-                        borderRadius: 999,
-                        backgroundColor: "#141414",
-                        paddingHorizontal: 14,
-                        paddingVertical: 8,
-                      }}
-                    >
-                      <Text style={{ fontSize: 13.5, fontWeight: "500", color: "#fff" }}>
-                        审批 {approval.risk}
-                      </Text>
-                    </View>
+                    />
                   ) : t().needs_human ? (
                     <Spinner size={18} color="#2F6BEA" />
                   ) : null}

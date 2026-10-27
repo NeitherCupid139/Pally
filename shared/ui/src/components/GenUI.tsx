@@ -6,7 +6,7 @@
 //   无 SVG `<text>` 字距（C-19）。
 // - 路线与虚线流动静态（无 `animateMotion` / `anim-dash`，C-19）。
 // - 酒店横条聚焦时只高亮不滚动（`ref` 无偏移查询 API，C-19）。
-// - Directions 是静态按钮（无外链 API，C-20）。
+// - Directions 是静态按钮（无外链 API，C-20）；按钮统一用画廊 Kit `StyledButton`。
 // - 等宽字体用 `monospace` 泛型族（C-21）。
 // - 终端光标闪烁用内置 `pulse` 近似（C-1）。
 
@@ -19,6 +19,7 @@ import { AppTile } from "./Avatar"
 import { Icon, Spinner } from "./Icon"
 import type { Actions } from "./Messages"
 import { Btn, Card, Pill, Resolved } from "./ui"
+import { StyledButton } from "../../../../apps/components/src/kit"
 
 /* ------------------------------------------------------------------ maps */
 
@@ -380,23 +381,9 @@ export function HotelsCard({
               <Text style={{ minWidth: 0, flex: 1, fontSize: 13.5, lineHeight: 16.9, color: "rgba(0,0,0,0.7)" }}>
                 {h.address}
               </Text>
-              <View
-                role="button"
-                style={{
-                  height: 36,
-                  flexShrink: 0,
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 6,
-                  borderRadius: 999,
-                  backgroundColor: "#141414",
-                  paddingHorizontal: 14,
-                }}
-              >
-                <Icon name="navigation" size={14} color="#fff" />
-                <Text style={{ fontSize: 13.5, fontWeight: "500", color: "#fff" }}>
-                  导航
-                </Text>
+              {/* 画廊 Secondary 钮；无外链 API 所以没有 onPress（C-20）。 */}
+              <View style={{ flexShrink: 0 }}>
+                <StyledButton label="导航" icon="navigation" variant={2} size="md" />
               </View>
             </View>
           </View>
@@ -569,22 +556,25 @@ export function HotelsCard({
                       共 {usd(h.price * m.nights)}
                     </Text>
                   </View>
-                  <View
-                    onPress={() => a.pickHotel(m.id, h.id)}
-                    role="button"
-                    style={{
-                      height: 36,
-                      alignItems: "center",
-                      justifyContent: "center",
-                      borderRadius: 999,
-                      paddingHorizontal: 14,
-                      backgroundColor: on ? "#141414" : "rgba(0,0,0,0.06)",
-                    }}
+                  <If
+                    when={focus() === h.id}
+                    else={
+                      <StyledButton
+                        label="预订"
+                        variant={2}
+                        size="md"
+                        onPress={() => a.pickHotel(m.id, h.id)}
+                      />
+                    }
                   >
-                    <Text style={{ fontSize: 13.5, fontWeight: "500", color: on ? "#fff" : "#000" }}>
-                      预订
-                    </Text>
-                  </View>
+                    <StyledButton
+                      label="已选"
+                      icon="check"
+                      variant={0}
+                      size="md"
+                      onPress={() => a.pickHotel(m.id, h.id)}
+                    />
+                  </If>
                 </View>
               </View>
             </View>
@@ -1073,25 +1063,13 @@ export function PrCard({
         </Resolved>
       ) : (
         <View style={{ marginTop: 14, flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 8 }}>
-          <View
+          <StyledButton
+            label="合并并部署"
+            icon="git-merge"
+            variant={0}
+            size="lg"
             onPress={() => a.merge(m.id)}
-            role="button"
-            style={{
-              height: 40,
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: 6,
-              borderRadius: 999,
-              backgroundColor: "#141414",
-              paddingHorizontal: 18,
-            }}
-          >
-            <Icon name="gitMerge" size={16} color="#fff" />
-            <Text style={{ fontSize: 15, fontWeight: "500", color: "#fff" }}>
-              合并并部署
-            </Text>
-          </View>
+          />
           <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
             squash 合并后发布到 Cloudflare
           </Text>

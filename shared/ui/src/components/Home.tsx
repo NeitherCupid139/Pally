@@ -13,14 +13,12 @@ import { platform, windowSize } from "nsh"
 import { StyledButton } from "../../../../apps/components/src/kit"
 import { ToggleButton } from "../../../../apps/components/src/kit-buttons"
 import type { AppId, Bot } from "../data"
-import { USER } from "../data"
 import { cn, useIsDesktop } from "../lib"
 import { getItem, setItem } from "../store"
 import { glass } from "../theme"
 import Avatar, { AppTile } from "./Avatar"
 import { Icon, Spinner } from "./Icon"
 import { deriveTasks, type Task } from "./Tasks"
-import { GlassButton } from "./ui"
 
 /* -------------------------------------------------------------- helpers */
 
@@ -411,9 +409,15 @@ function Frame(props: {
           }}
         />
         <View style={{ position: "absolute", left: -8, top: -8, zIndex: 20 }}>
-          <GlassButton label={`移除${name}`} onClick={props.onRemove} size={28}>
-            <Icon name="minus" size={16} strokeWidth={2.6} color="#141414" />
-          </GlassButton>
+          {/* 移除组件：画廊 Danger Soft 图标钮（原自绘玻璃小圆）。 */}
+          <StyledButton
+            label={`移除${name}`}
+            icon="minus"
+            iconOnly
+            variant={6}
+            size="sm"
+            onPress={props.onRemove}
+          />
         </View>
         <View
           style={{
@@ -431,21 +435,16 @@ function Frame(props: {
             ...glass,
           }}
         >
-          <View
-            onPress={props.index() === 0 ? undefined : () => props.onMove(-1)}
-            role="button"
-            accessibilityLabel={`把${name}前移`}
-            style={{
-              width: 32,
-              height: 32,
-              alignItems: "center",
-              justifyContent: "center",
-              borderRadius: 999,
-              opacity: props.index() === 0 ? 0.3 : 1,
-            }}
-          >
-            <Icon name="chevronLeft" size={17} color="rgba(0,0,0,0.7)" />
-          </View>
+          {/* 排序箭头：画廊 Ghost 图标钮，到头就 `disabled`（访问器，不挂载时定死）。 */}
+          <StyledButton
+            label={`把${name}前移`}
+            icon="chevron-left"
+            iconOnly
+            variant={4}
+            size="sm"
+            disabled={() => props.index() === 0}
+            onPress={() => props.onMove(-1)}
+          />
           {props.desktop && (
             <View
               accessibilityLabel={`${name}的尺寸`}
@@ -464,23 +463,15 @@ function Frame(props: {
               ))}
             </View>
           )}
-          <View
-            onPress={
-              props.index() === props.count() - 1 ? undefined : () => props.onMove(1)
-            }
-            role="button"
-            accessibilityLabel={`把${name}后移`}
-            style={{
-              width: 32,
-              height: 32,
-              alignItems: "center",
-              justifyContent: "center",
-              borderRadius: 999,
-              opacity: props.index() === props.count() - 1 ? 0.3 : 1,
-            }}
-          >
-            <Icon name="chevronRight" size={17} color="rgba(0,0,0,0.7)" />
-          </View>
+          <StyledButton
+            label={`把${name}后移`}
+            icon="chevron-right"
+            iconOnly
+            variant={4}
+            size="sm"
+            disabled={() => props.index() === props.count() - 1}
+            onPress={() => props.onMove(1)}
+          />
         </View>
       </If>
     </View>
@@ -693,6 +684,7 @@ const greet = (h: number) =>
 export default function Home(props: {
   bots: Bot[]
   typing: Record<string, boolean>
+  userName: string
   connections: Record<AppId, boolean>
   onConnect: (app: AppId) => void
   onOpen: (botId: string) => void
@@ -810,7 +802,7 @@ export default function Home(props: {
             >
               {editing()
                 ? "自定义主页"
-                : `${greet(now.getHours())}，${USER.name}`}
+                : `${greet(now.getHours())}，${props.userName}`}
             </Text>
           </View>
           <View style={{ marginBottom: 4, flexShrink: 0, flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -898,13 +890,13 @@ export default function Home(props: {
               主页还是空的，加几个组件开始吧。
             </Text>
             {!editing() && (
-              <GlassButton
+              <StyledButton
                 label="添加组件"
-                text="添加组件"
-                onClick={() => editing.set(true)}
-              >
-                <Icon name="plus" size={18} color="#141414" />
-              </GlassButton>
+                icon="plus"
+                variant={0}
+                size="lg"
+                onPress={() => editing.set(true)}
+              />
             )}
           </View>
         )}
@@ -918,14 +910,12 @@ export default function Home(props: {
                   {hidden().length}
                 </Text>
               </Text>
-              <View
+              <StyledButton
+                label="恢复默认"
+                variant={4}
+                size="sm"
                 onPress={() => layout.set(DEFAULT_LAYOUT)}
-                role="button"
-              >
-                <Text style={{ fontSize: 13.5, fontWeight: "500", color: "rgba(0,0,0,0.5)" }}>
-                  恢复默认
-                </Text>
-              </View>
+              />
             </View>
             {hidden().length ? (
               <View
