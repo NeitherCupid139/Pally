@@ -26,9 +26,9 @@
 pub mod api;
 pub mod approval;
 pub mod config;
+pub mod device;
 #[path = "loop/mod.rs"]
 pub mod engine;
-pub mod device;
 pub mod error;
 pub mod logging;
 pub mod model;

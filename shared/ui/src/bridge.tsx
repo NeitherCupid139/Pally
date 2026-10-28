@@ -20,6 +20,8 @@ export interface LiveTask {
   state: string
   needs_human: boolean
   updated_at: number
+  last_error?: string | null
+  result?: string | null
 }
 
 /** CLI `approval.list` 的行（契约 v1）。 */
@@ -101,7 +103,8 @@ export function PallyBridgeView() {
             (t, i) =>
               t.id !== newTasks[i]?.id ||
               t.state !== newTasks[i]?.state ||
-              t.updated_at !== newTasks[i]?.updated_at,
+              t.updated_at !== newTasks[i]?.updated_at ||
+              t.result !== newTasks[i]?.result,
           )
         ) {
           liveTasks.set(newTasks)

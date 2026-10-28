@@ -287,6 +287,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     println!("seq     : {}", t.seq);
                     println!("session : {}", t.session_id.unwrap_or_default());
                     println!("error   : {}", t.last_error.unwrap_or_default());
+                    println!("result  : {}", t.result.unwrap_or_default());
                     Ok(())
                 }
                 TaskCmd::Resume { id } => {
@@ -599,7 +600,10 @@ async fn dispatch(cli: Cli) -> Result<()> {
                         println!("（本机没找到可导入的模型配置）");
                         return Ok(());
                     }
-                    println!("{:<24} {:<10} {:<20} {:<34} 模型", "ID", "来源", "Provider", "模型");
+                    println!(
+                        "{:<24} {:<10} {:<20} {:<34} 模型",
+                        "ID", "来源", "Provider", "模型"
+                    );
                     for c in items {
                         println!(
                             "{:<24} {:<10} {:<20} {:<34} {}",
@@ -620,7 +624,9 @@ async fn dispatch(cli: Cli) -> Result<()> {
                         sel.base_url.unwrap_or_else(|| "(官方端点)".into()),
                         sel.provider
                     );
-                    println!("正在运行的 `pally serve` 已即时生效；新进程读 config.toml 同样生效。");
+                    println!(
+                        "正在运行的 `pally serve` 已即时生效；新进程读 config.toml 同样生效。"
+                    );
                     Ok(())
                 }
                 ModelCmd::Show => {

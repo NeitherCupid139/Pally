@@ -220,11 +220,48 @@ export function App(): JSX.Element {
   const send = (text: string, attachment?: string) => {
     const id = activeId()
     push(id, { id: uid(), kind: "user", text, attachment })
-    // 真实闭环：同一句话建一个 CLI 任务（宿主桥转发；桥未连时 no-op）。
-    // 进度与结果在 Tasks 页「本机任务」/终端 `pally task list`；停在审批闸门
-    // 时由宿主原生界面确认（P0.11），不在这里演示。
-    bridgeCommand("createTask", { prompt: text })
+    // 真实闭环：同一句话建一个 CLI 任务并附带 botId（宿主桥转发；桥未连时 no-op）。
+    // 进度与结果在 Tasks 页「本机任务」/终端 `pally task list`；完成时由桥回填到会话。
+    bridgeCommand("createTask", { prompt: text, botId: id })
   }
+
+  // 真实闭环：监听 liveTasks()，当带有 bot:<id>: 标记的 CLI 任务完成时，将结果回填到对应 bot 的会话中
+  const handledTasks = signal<Record<string, boolean>>({})
+  effect(() => {
+    const tasks = liveTasks()
+    const typingMap: Record<string, boolean> = {}
+
+    for (const t of tasks) {
+      if (t.title.startsWith("bot:")) {
+        const parts = t.title.split(":")
+        const botId = parts[1]
+        if (!botId) continue
+
+        if (t.state === "running" || t.state === "queued") {
+          typingMap[botId] = true
+        }
+
+        if (t.state === "succeeded" && !handledTasks()[t.id]) {
+          handledTasks.update((h) => ({ ...h, [t.id]: true }))
+          if (t.result) {
+            push(botId, { id: uid(), kind: "bot", text: t.result })
+          }
+        } else if (
+          (t.state === "failed" || t.state === "rejected" || t.state === "timed_out") &&
+          !handledTasks()[t.id]
+        ) {
+          handledTasks.update((h) => ({ ...h, [t.id]: true }))
+          push(botId, {
+            id: uid(),
+            kind: "system",
+            text: `任务失败：${t.last_error || "执行出错"}`,
+          })
+        }
+      }
+    }
+
+    typing.set(typingMap)
+  })
 
   const select = (id: string) => {
     activeId.set(id)

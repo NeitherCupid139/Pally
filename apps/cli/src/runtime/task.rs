@@ -146,6 +146,8 @@ pub struct Task {
     pub last_error: Option<String>,
     /// 步骤计数（幂等键的第二个组成）。
     pub step_seq: u64,
+    /// 任务执行产出（助手回复或工具执行输出）。
+    pub result: Option<String>,
 }
 
 impl Task {
@@ -162,6 +164,7 @@ impl Task {
             session_id: None,
             last_error: None,
             step_seq: 0,
+            result: None,
         }
     }
 

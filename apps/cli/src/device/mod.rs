@@ -114,14 +114,27 @@ pub fn load_or_create_instance_key(data_dir: &std::path::Path) -> Result<Vec<u8>
 }
 
 /// 签发一张短期票据。返回 (ticket, expires_at_ms)。
-pub fn issue_ticket(key: &[u8], device_id: &str, ttl_secs: i64, now_ms: i64) -> Result<(String, i64)> {
+pub fn issue_ticket(
+    key: &[u8],
+    device_id: &str,
+    ttl_secs: i64,
+    now_ms: i64,
+) -> Result<(String, i64)> {
     use base64::Engine;
     let exp = now_ms / 1000 + ttl_secs;
-    let payload = serde_json::json!({ "d": device_id, "e": exp, "n": uuid::Uuid::new_v4().simple() });
+    let payload =
+        serde_json::json!({ "d": device_id, "e": exp, "n": uuid::Uuid::new_v4().simple() });
     let body = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(payload.to_string());
-    let mut mac = HmacSha256::new_from_slice(key).map_err(|e| Error::config(format!("票据密钥非法：{e}")))?;
+    let mut mac =
+        HmacSha256::new_from_slice(key).map_err(|e| Error::config(format!("票据密钥非法：{e}")))?;
     mac.update(format!("{HMAC_DOMAIN}{body}").as_bytes());
-    Ok((format!("{TICKET_PREFIX}{body}.{}", hex::encode(mac.finalize().into_bytes())), exp * 1000))
+    Ok((
+        format!(
+            "{TICKET_PREFIX}{body}.{}",
+            hex::encode(mac.finalize().into_bytes())
+        ),
+        exp * 1000,
+    ))
 }
 
 /// 验一张票据：格式 / HMAC / 过期。撤销在调用方查表判定。
@@ -135,7 +148,8 @@ pub fn verify_ticket(key: &[u8], ticket: &str, now_ms: i64) -> Result<String> {
         .split_once('.')
         .ok_or_else(|| Error::config("票据格式非法"))?;
 
-    let mut mac = HmacSha256::new_from_slice(key).map_err(|e| Error::config(format!("票据密钥非法：{e}")))?;
+    let mut mac =
+        HmacSha256::new_from_slice(key).map_err(|e| Error::config(format!("票据密钥非法：{e}")))?;
     mac.update(format!("{HMAC_DOMAIN}{body}").as_bytes());
     let expect = hex::encode(mac.finalize().into_bytes());
     if expect != mac_hex {

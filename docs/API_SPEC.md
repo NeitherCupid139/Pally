@@ -225,7 +225,7 @@ sequenceDiagram
 
 `GET /v1/task/show?id=<task_id>`（需鉴权）——响应 `data = TaskView`；不存在返回 `404 not_found`。
 
-`TaskView` 字段：`id`、`title`、`state`、`needs_human`、`seq`、`created_at`、`updated_at`、`last_error`。
+`TaskView` 字段：`id`、`title`、`state`、`needs_human`、`seq`、`created_at`、`updated_at`、`last_error`、`result`。
 `state` 取值集合（`apps/cli/src/api/server.rs::contract_skeleton`）：`queued` / `running` / `waiting_approval` / `succeeded` / `failed` / `cancelled` / `timed_out` / `rejected` / `interrupted`。
 
 #### 6.3.3 `approval.*`

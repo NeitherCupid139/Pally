@@ -74,17 +74,23 @@ impl NativeComponent for PallyBridge {
                 if prompt.trim().is_empty() {
                     return;
                 }
+                let bot_id = args["botId"].as_str().map(str::to_string);
                 // 阻塞 IPC 不进主线程。
                 std::thread::spawn(move || {
                     let Ok(ep) = ipc::Endpoint::discover() else {
                         eprintln!("pally: CLI 未运行（先 `pally serve`），任务未创建");
                         return;
                     };
+                    let title = match &bot_id {
+                        Some(bid) => format!("bot:{}:{}", bid, prompt),
+                        None => prompt.clone(),
+                    };
                     let body = json!({
                         "schema_version": 1,
                         "idempotency_key": format!("bridge-create-{}", now_ms()),
                         "client": "desktop-bridge",
                         "prompt": prompt,
+                        "title": title,
                     });
                     if let Err(e) = ipc::request(&ep, "POST", "/v1/task/run", Some(&body), false) {
                         eprintln!("pally: 建任务失败：{e}");

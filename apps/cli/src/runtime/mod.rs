@@ -138,7 +138,8 @@ impl Runtime {
         }
         tracing::info!(target: "pally::runtime", source = %cand.source, model = %sel.id, "已导入模型配置（BYOK 口径）");
         Ok(sel)
-    }    /// 注册内建工具集（read/write/edit/bash/grep/find/ls）——经 `loop/` 适配。
+    }
+    /// 注册内建工具集（read/write/edit/bash/grep/find/ls）——经 `loop/` 适配。
     fn build_registry(config: &Config) -> Registry {
         let mut reg = Registry::new();
         for runner in crate::engine::builtin_toolset(&config.work_dir) {
@@ -219,8 +220,17 @@ impl Runtime {
 
         match result {
             Ok(transcript) => {
-                for (role, text) in transcript {
-                    let _ = crate::session::append_transcript(&session, &role, &text).await;
+                for (role, text) in &transcript {
+                    let _ = crate::session::append_transcript(&session, role, text).await;
+                }
+                let assistant_reply = transcript
+                    .iter()
+                    .filter(|(r, _)| r == "assistant")
+                    .map(|(_, t)| t.as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n\n");
+                if !assistant_reply.is_empty() {
+                    let _ = self.store.set_result(task_id, Some(&assistant_reply));
                 }
                 let task = self.store.transition(task_id, TaskState::Succeeded)?;
                 Ok(task)
@@ -348,8 +358,12 @@ impl Runtime {
     /// secret 只在这里出现一次，落库的是哈希。
     pub fn register_device(&self, name: &str) -> Result<(crate::device::DeviceRecord, String)> {
         let (record, secret) = crate::device::register(name, now_ms());
-        self.store
-            .insert_device(&record.id, &record.name, &record.secret_hash, record.created_at)?;
+        self.store.insert_device(
+            &record.id,
+            &record.name,
+            &record.secret_hash,
+            record.created_at,
+        )?;
         Ok((record, secret))
     }
 
@@ -363,11 +377,7 @@ impl Runtime {
     }
 
     /// 用设备凭据换一张短期连接票据。凭据错 / 设备已撤销一律拒绝。
-    pub fn ticket_for_device(
-        &self,
-        device_id: &str,
-        device_secret: &str,
-    ) -> Result<(String, i64)> {
+    pub fn ticket_for_device(&self, device_id: &str, device_secret: &str) -> Result<(String, i64)> {
         let record = self
             .store
             .get_device(device_id)?
@@ -395,8 +405,7 @@ impl Runtime {
                     .flatten()
                     .filter(|d| d.active())
                     .map(|d| d.id)
-            })
-        {
+            }) {
             Some(device_id) => AuthOutcome::Device(device_id),
             None => AuthOutcome::Invalid,
         }

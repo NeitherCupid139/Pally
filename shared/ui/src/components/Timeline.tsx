@@ -36,6 +36,8 @@ import type { Bot } from "../data"
 import { Icons, type IconsName } from "../../../components/src/Icons"
 import Avatar from "./Avatar"
 import type { Task } from "./Tasks"
+import { getItem, setItem } from "../store"
+import { bridgeCommand } from "../bridge"
 
 /** 面板底色。`ScrollShadow` 的渐隐层只吃单色，三处（停靠 / 展开 / 月历）同源。 */
 const PANEL = "#FAFAF9"
@@ -1054,8 +1056,26 @@ export default function Timeline(props: {
   const now = new Date()
   // 展开态右栏的两页：日程 / 自动化管理。
   const view = signal<"agenda" | "auto">("agenda")
-  // 自动化（本地 mock；本会话内可开关 / 编辑 / 删除）。
+  // 自动化：先以默认值渲染，存量（Storage 异步）读到即替换，改动即回写。
   const automations = signal<Automation[]>(AUTOMATIONS)
+  getItem("pally.automations")
+    .then((raw) => {
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw) as Automation[]
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            automations.set(parsed)
+          }
+        } catch {}
+      }
+    })
+    .catch(() => {})
+
+  effect(() => {
+    const list = automations()
+    void setItem("pally.automations", JSON.stringify(list)).catch(() => {})
+  })
+
   const editingId = signal<string | null>(null)
   const deletingId = signal<string | null>(null)
   const runningId = signal<string | null>(null)
@@ -1075,7 +1095,7 @@ export default function Timeline(props: {
     (offset === 0 ? props.tasks().length : 0) +
     automations().filter((a) => a.on && runsOn(a.cadence, now, offset)).length
 
-  /* 自动化管理动作（mock：只改本会话的 signal）。 */
+  /* 自动化管理动作：改动即落盘，运行派发真任务给 CLI。 */
   const toggleAuto = (id: string, on: boolean) =>
     automations.update((l) => l.map((a) => (a.id === id ? { ...a, on } : a)))
   const saveAuto = (next: Automation) =>
@@ -1086,7 +1106,11 @@ export default function Timeline(props: {
   }
   const runAuto = (id: string) => {
     if (runningId()) return
+    const a = automations().find((item) => item.id === id)
     runningId.set(id)
+    if (a) {
+      bridgeCommand("createTask", { prompt: `${a.name}：${a.detail}` })
+    }
     setTimeout(() => {
       runningId.set(null)
       ranId.set(id)

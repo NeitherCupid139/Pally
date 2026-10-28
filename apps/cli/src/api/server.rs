@@ -58,10 +58,8 @@ impl Server {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(
-                &discovery_path,
-                std::fs::Permissions::from_mode(0o600),
-            );
+            let _ =
+                std::fs::set_permissions(&discovery_path, std::fs::Permissions::from_mode(0o600));
         }
 
         tracing::info!(target: "pally::api", %addr, "本地 IPC 已启动（仅 loopback）");
@@ -197,8 +195,41 @@ async fn task_run(
         .create_task(&req.prompt, req.title.as_deref())
         .map_err(internal)?;
     let task_id = task.id.clone();
+    let rt_clone = Arc::clone(&rt);
+    let task_id_clone = task_id.clone();
     let observer: std::sync::Arc<dyn Fn(crate::engine::LoopEvent) + Send + Sync> =
-        std::sync::Arc::new(|_| {});
+        std::sync::Arc::new(move |ev| match ev {
+            crate::engine::LoopEvent::ToolStarted { tool, .. } => {
+                let _ = rt_clone.store.append_event(
+                    &task_id_clone,
+                    crate::runtime::task::EventKind::ToolStarted {
+                        tool: tool.clone(),
+                        idempotency_key: format!("{}:tool", task_id_clone),
+                        params_hash: String::new(),
+                    },
+                );
+            }
+            crate::engine::LoopEvent::ToolFinished { tool, ok, .. } => {
+                let _ = rt_clone.store.append_event(
+                    &task_id_clone,
+                    crate::runtime::task::EventKind::ToolFinished {
+                        tool: tool.clone(),
+                        ok,
+                        idempotency_key: format!("{}:tool", task_id_clone),
+                    },
+                );
+            }
+            crate::engine::LoopEvent::Message { role, text } => {
+                let _ = rt_clone.store.append_event(
+                    &task_id_clone,
+                    crate::runtime::task::EventKind::AgentMessage {
+                        role: role.clone(),
+                        preview: text.chars().take(200).collect(),
+                    },
+                );
+            }
+            _ => {}
+        });
     let offline = false; // 模型走 BYOK / 配置的 provider；离线是终端全局参数
     tokio::spawn(async move {
         if let Err(e) = rt.run_task(&task_id, offline, observer).await {
@@ -350,6 +381,53 @@ async fn approval_decide(
         }
     }
 
+    // 真正执行那次被挡住的调用
+    let rt = Arc::clone(&st.runtime);
+    let ap_id = ap.id.clone();
+    tokio::spawn(async move {
+        if let Ok(Some((task_id, tool, resource, params))) = rt.store.take_pending_exec(&ap_id) {
+            if let Ok(Some(task)) = rt.store.get_task(&task_id) {
+                match rt
+                    .executor
+                    .execute_approved(
+                        &task,
+                        crate::tools::ExecRequest {
+                            tool: tool.clone(),
+                            params,
+                            resource,
+                            action: None,
+                        },
+                        &ap_id,
+                    )
+                    .await
+                {
+                    Ok(crate::tools::ExecOutcome::Done { text, .. }) => {
+                        let _ = rt.store.append_event(
+                            &task_id,
+                            crate::runtime::task::EventKind::Note {
+                                text: format!("执行完成：{}", tool),
+                            },
+                        );
+                        let _ = rt.store.set_result(&task_id, Some(&text));
+                        let _ = rt
+                            .store
+                            .transition(&task_id, crate::runtime::task::TaskState::Succeeded);
+                    }
+                    Ok(other) => {
+                        tracing::info!(target: "pally::api", "执行结果：{other:?}");
+                    }
+                    Err(e) => {
+                        let msg = e.to_string();
+                        let _ = rt.store.set_error(&task_id, Some(&msg));
+                        let _ = rt
+                            .store
+                            .transition(&task_id, crate::runtime::task::TaskState::Failed);
+                    }
+                }
+            }
+        }
+    });
+
     Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(serde_json::json!({
         "status": "ok",
         "data": ApprovalView::from(&decided),
@@ -357,10 +435,7 @@ async fn approval_decide(
     })))
 }
 
-async fn secret_status(
-    State(st): State<Arc<Inner>>,
-    headers: HeaderMap,
-) -> impl IntoResponse {
+async fn secret_status(State(st): State<Arc<Inner>>, headers: HeaderMap) -> impl IntoResponse {
     check(&headers, &st)?;
     let status = st.runtime.secret_status().map_err(internal)?;
     Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(
@@ -385,10 +460,7 @@ async fn secret_set(
     ))
 }
 
-async fn secret_clear(
-    State(st): State<Arc<Inner>>,
-    headers: HeaderMap,
-) -> impl IntoResponse {
+async fn secret_clear(State(st): State<Arc<Inner>>, headers: HeaderMap) -> impl IntoResponse {
     check(&headers, &st)?;
     require_native(&headers)?;
     st.runtime.clear_model_key().map_err(internal)?;

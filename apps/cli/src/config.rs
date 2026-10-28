@@ -157,7 +157,11 @@ impl Config {
         let path = data_dir.join("config.toml");
         let existing = std::fs::read_to_string(&path).unwrap_or_default();
         let keys = ["model_provider", "model_id", "model_base_url"];
-        let values = [provider.to_string(), model_id.to_string(), base_url.to_string()];
+        let values = [
+            provider.to_string(),
+            model_id.to_string(),
+            base_url.to_string(),
+        ];
         let mut seen = [false; 3];
         let mut out = String::with_capacity(existing.len() + 128);
         for line in existing.lines() {

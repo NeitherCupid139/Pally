@@ -57,10 +57,13 @@ export function cliTasks(tasks: { id: string; title: string; state: string; need
       kind: "working" as const,
       detail: t.state,
     }
+    const cleanTitle = t.title.startsWith("bot:")
+      ? t.title.split(":").slice(2).join(":")
+      : t.title
     return {
       bot: CLI_BOT,
       kind: meta.kind,
-      title: t.title || "(未命名任务)",
+      title: cleanTitle || "(未命名任务)",
       detail: meta.detail,
     }
   })

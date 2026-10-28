@@ -121,10 +121,7 @@ fn scan_pi() -> Vec<ImportCandidate> {
             model: if !default_model.is_empty() && default_provider == pid {
                 default_model.to_string()
             } else {
-                p["name"]
-                    .as_str()
-                    .unwrap_or(pid)
-                    .to_string()
+                p["name"].as_str().unwrap_or(pid).to_string()
             },
             model_label: p.get("name").and_then(|v| v.as_str()).map(str::to_string),
             has_key,
@@ -173,15 +170,26 @@ fn scan_opencode() -> Vec<ImportCandidate> {
         if base_url.is_empty() {
             continue; // 官方 SDK 档没有显式 baseURL：留给默认端点，不猜
         }
-        let has_key = p["options"]["apiKey"].as_str().map(is_secretish).unwrap_or(false)
-            || auth[pid].get("key").and_then(|k| k.as_str()).map(is_secretish).unwrap_or(false);
+        let has_key = p["options"]["apiKey"]
+            .as_str()
+            .map(is_secretish)
+            .unwrap_or(false)
+            || auth[pid]
+                .get("key")
+                .and_then(|k| k.as_str())
+                .map(is_secretish)
+                .unwrap_or(false);
         out.push(ImportCandidate {
             id: format!("opencode:{pid}"),
             source: "opencode".into(),
             provider: pid.clone(),
             api: api.into(),
             base_url: base_url.to_string(),
-            model: if def_prov == pid.as_str() { def_model.clone() } else { String::new() },
+            model: if def_prov == pid.as_str() {
+                def_model.clone()
+            } else {
+                String::new()
+            },
             model_label: None,
             has_key,
         });
@@ -204,7 +212,10 @@ fn scan_codex() -> Vec<ImportCandidate> {
         return Vec::new();
     };
     let model = cfg["model"].as_str().unwrap_or("").to_string();
-    let active = cfg["model_provider"].as_str().unwrap_or("openai").to_string();
+    let active = cfg["model_provider"]
+        .as_str()
+        .unwrap_or("openai")
+        .to_string();
     // OpenAI 官方档的密钥兜底：auth.json 的 OPENAI_API_KEY / 环境变量
     let openai_key = read_json(&dir.join("auth.json"))
         .and_then(|a| a["OPENAI_API_KEY"].as_str().map(is_secretish))
@@ -220,7 +231,10 @@ fn scan_codex() -> Vec<ImportCandidate> {
         .unwrap_or_default();
     for (pid, p) in &providers {
         // toml::Value 索引缺键会 panic，一律 get。
-        let Some(base_url) = p.get("base_url").and_then(|v| v.as_str()).map(str::to_string)
+        let Some(base_url) = p
+            .get("base_url")
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
         else {
             continue;
         };

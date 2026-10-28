@@ -91,6 +91,10 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX IF NOT EXISTS idx_approvals_created_at ON approvals(created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_approvals_status_created ON approvals(status, created_at DESC);
     "#,
+    // v5：任务产出输出（记录助手回复或执行结果文本）
+    r#"
+    ALTER TABLE tasks ADD COLUMN result TEXT;
+    "#,
 ];
 
 /// 存储句柄。内部单连接 + 互斥锁（单进程运行时，够用且事务边界清晰）。
@@ -167,8 +171,8 @@ impl Store {
         let task = task.clone();
         self.with(|conn| {
             conn.execute(
-                "INSERT INTO tasks (id,title,prompt,state,seq,step_seq,session_id,last_error,created_at,updated_at)
-                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+                "INSERT INTO tasks (id,title,prompt,state,seq,step_seq,session_id,last_error,result,created_at,updated_at)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
                 params![
                     task.id,
                     task.title,
@@ -178,6 +182,7 @@ impl Store {
                     task.step_seq as i64,
                     task.session_id,
                     task.last_error,
+                    task.result,
                     task.created_at,
                     task.updated_at,
                 ],
@@ -192,12 +197,10 @@ impl Store {
         self.with(|conn| {
             let row = conn
                 .query_row(
-                    "SELECT id,title,prompt,state,seq,step_seq,session_id,last_error,created_at,updated_at
+                    "SELECT id,title,prompt,state,seq,step_seq,session_id,last_error,created_at,updated_at,result
                      FROM tasks WHERE id = ?1",
                     params![id],
                     |r| {
-                        // 索引：0 id, 1 title, 2 prompt, 3 state, 4 seq,
-                        // 5 step_seq, 6 session_id, 7 last_error, 8 created_at, 9 updated_at
                         let state_s: String = r.get(3)?;
                         Ok(Task {
                             id: r.get(0)?,
@@ -215,6 +218,7 @@ impl Store {
                             last_error: r.get(7)?,
                             created_at: r.get(8)?,
                             updated_at: r.get(9)?,
+                            result: r.get(10)?,
                         })
                     },
                 )
@@ -227,9 +231,7 @@ impl Store {
     ///
     /// 单独提出来是因为 `list_tasks` 用**单条 SQL**（一次锁、一次遍历）
     /// 取全表；逐行映射不能每行再开一次锁。
-    fn task_from_row(
-        r: &rusqlite::Row<'_>,
-    ) -> rusqlite::Result<Task> {
+    fn task_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Task> {
         let state_s: String = r.get(3)?;
         Ok(Task {
             id: r.get(0)?,
@@ -247,6 +249,7 @@ impl Store {
             last_error: r.get(7)?,
             created_at: r.get(8)?,
             updated_at: r.get(9)?,
+            result: r.get(10)?,
         })
     }
 
@@ -256,7 +259,7 @@ impl Store {
         // 和 sqlite 开销随行数线性涨。
         self.with(|conn| {
             let mut stmt =
-                conn.prepare("SELECT id,title,prompt,state,seq,step_seq,session_id,last_error,created_at,updated_at FROM tasks ORDER BY created_at DESC")?;
+                conn.prepare("SELECT id,title,prompt,state,seq,step_seq,session_id,last_error,created_at,updated_at,result FROM tasks ORDER BY created_at DESC")?;
             let rows = stmt
                 .query_map([], Self::task_from_row)?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -291,6 +294,16 @@ impl Store {
             conn.execute(
                 "UPDATE tasks SET last_error = ?2, updated_at = ?3 WHERE id = ?1",
                 params![task_id, err, chrono::Utc::now().timestamp_millis()],
+            )?;
+            Ok(())
+        })
+    }
+
+    pub fn set_result(&self, task_id: &str, result: Option<&str>) -> Result<()> {
+        self.with(|conn| {
+            conn.execute(
+                "UPDATE tasks SET result = ?2, updated_at = ?3 WHERE id = ?1",
+                params![task_id, result, chrono::Utc::now().timestamp_millis()],
             )?;
             Ok(())
         })
@@ -599,7 +612,8 @@ impl Store {
             .optional()
             .map_err(Into::into)
         })
-    }    pub fn list_devices(&self) -> Result<Vec<crate::device::DeviceRecord>> {
+    }
+    pub fn list_devices(&self) -> Result<Vec<crate::device::DeviceRecord>> {
         self.with(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT id,name,secret_hash,created_at,revoked_at FROM devices ORDER BY created_at",

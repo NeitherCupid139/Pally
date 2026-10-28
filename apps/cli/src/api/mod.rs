@@ -86,6 +86,7 @@ pub struct TaskView {
     pub created_at: i64,
     pub updated_at: i64,
     pub last_error: Option<String>,
+    pub result: Option<String>,
 }
 
 impl From<&Task> for TaskView {
@@ -99,6 +100,7 @@ impl From<&Task> for TaskView {
             created_at: t.created_at,
             updated_at: t.updated_at,
             last_error: t.last_error.clone(),
+            result: t.result.clone(),
         }
     }
 }
