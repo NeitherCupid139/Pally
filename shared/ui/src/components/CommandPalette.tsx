@@ -117,7 +117,7 @@ export default function CommandPalette(props: CommandPaletteProps) {
       {
         id: "action:theme",
         kind: "action",
-        title: `切换外观模式（当前：${props.appearance() === "dark" ? "深色" : props.appearance() === "light" ? "浅色" : "跟随系统"}）`,
+        title: `切换外观模式（当前：${props.appearance() === "dark" ? "深色" : props.appearance() === "light" ? "浅色" : "自动"}）`,
         desc: "点击切换深浅色外观主题",
         icon: "palette",
         category: "系统与外观",

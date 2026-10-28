@@ -352,7 +352,7 @@ export interface Prefs {
   spendLimit: "0" | "100" | "500"
   autoSignIn: boolean
   undoWindow: "off" | "30s" | "10m"
-  /** 外观：跟随系统 / 浅色 / 深色（走 `nsh` 的 `setColorScheme`）。 */
+  /** 外观：自动 / 浅色 / 深色（走 `nsh` 的 `setColorScheme`；「自动」即跟随系统）。 */
   appearance: "system" | "light" | "dark"
   /** 侧栏背景档位（`theme.ts` 的 `SidebarBgId`）：花瓣 / 薄雾 / 草地 / 黄昏 / 纯色。 */
   sidebarBg: SidebarBgId

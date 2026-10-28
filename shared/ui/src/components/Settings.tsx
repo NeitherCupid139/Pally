@@ -402,13 +402,13 @@ function GeneralSection(props: SettingsProps) {
           <Row
             divider={false}
             title="深浅色"
-            sub="跟随系统时由平台的浅色 / 深色设置决定"
+            sub="自动时由平台的浅色 / 深色设置决定"
             right={
               <Segmented
                 value={props.prefs().appearance}
                 onChange={(v) => props.setPref("appearance", v)}
                 options={[
-                  ["system", "跟随系统"],
+                  ["system", "自动"],
                   ["light", "浅色"],
                   ["dark", "深色"],
                 ]}
