@@ -1,15 +1,10 @@
-// Onboarding —— 4 步全新引导流程（参考 SpaceXSI Accounts 交互与视觉体系）。
+// Onboarding —— 4 步全新引导与订阅流程（深度复刻 SpaceXSI Accounts 架构与工牌效果）。
 //
 // 步骤设计（4 步）：
-// 1. 概览与使用方式（创建 Pally 空间 / 本地优先沙箱 / 使用方式 1-2-3）
-// 2. 连接账户与应用（邮件、日历、提醒事项、备忘等本地应用授权列表）
-// 3. 选择助理方案（Lite / Premium [推荐] / Pro / Ultra 四套方案，支持一键导入模型密钥与自定义）
-// 4. 查看新配置并就绪（深色就绪卡片、核心权益清单、交互协议勾选与最终确认）
-//
-// 视觉规范：
-// - 桌面端：400px 左侧固定信息栏（Title / Subtitle / 当前状态 / 底部操作主按钮与说明）+ 右侧大画幅工作区
-// - 移动端：自适应单列纵排 + 顶部导航条 + 底部固定操作栏
-// - 控件：全部使用画廊 Kit `StyledButton`、`ScrollShadow` 与 NSH 原生组件，严守无 DOM API 铁律。
+// 1. 创建你的 Pally 订阅（概览 + 当前登录账户 + 使用方式 1-2-3）
+// 2. 登录你的账户（关联所有适用的账户与应用：邮件、日历、提醒事项、备忘等）
+// 3. 选择套餐（Plus / Premium [为你推荐] / Super / Ultra 四大订阅计划，支持每月/年度切换、一键导入模型密钥与自定义助理细节）
+// 4. 查看您的新计划（专属互动挂绳工牌 LanyardBadge、核心权益承诺、主要登录账户、交互式条款勾选与最终确认订阅）
 
 import { Input } from "nsh/base"
 import { Text, View, effect, signal, type JSX } from "nsh"
@@ -30,6 +25,7 @@ import {
 import { sleep, useIsDesktop } from "../lib"
 import { StyledButton } from "../../../../apps/gallery/src/kit"
 import { ScrollShadow } from "../../../../apps/gallery/src/kit-controls"
+import { LanyardBadge } from "../../../../apps/gallery/src/kit-lanyard"
 import Avatar, { AppTile } from "./Avatar"
 import { MailProviderDialog, providerLabel, type MailProviderId } from "./MailProviderDialog"
 import { CustomColorPicker } from "./CustomColorPicker"
@@ -56,84 +52,105 @@ export const CHOICES: AppId[] = [
 const DEFAULT_APPS = CHOICES.filter((a) => INITIAL_CONNECTIONS[a])
 const STEPS = 4
 
-export interface AssistantPlan {
-  id: "lite" | "premium" | "pro" | "ultra"
+export interface SubscriptionTier {
+  id: "plus" | "premium" | "super" | "ultra"
   title: string
   badge?: string
   recommended?: boolean
+  monthlyPrice: number
+  yearlyPrice: number
+  originalMonthlyPrice?: number
+  annualEquivalentMonthlyPrice: number
   subtitle: string
+  featuresIntro: string
+  features: string[]
   botName: string
   botDesc: string
   look: Look
-  modelHint: string
-  features: string[]
 }
 
-export const PLANS: AssistantPlan[] = [
+export const TIERS: SubscriptionTier[] = [
   {
-    id: "lite",
-    title: "Lite · 轻量日常",
-    badge: "入门",
-    subtitle: "日常日程、待办提醒与备忘速记，极低资源占用",
+    id: "plus",
+    title: "Plus",
+    monthlyPrice: 8,
+    yearlyPrice: 80,
+    annualEquivalentMonthlyPrice: 7,
+    subtitle: "我们的入门计划：日常提醒、备忘整理与毫秒级即时响应",
+    featuresIntro: "我们的入门计划：",
+    features: [
+      "共享所有产品的 AI 使用池",
+      "Grok Chat、Voice 与日常智能问答",
+      "基础日历行程与待办事项自动规划",
+      "极低 CPU 占用与无网离线模式",
+    ],
     botName: "Echo",
     botDesc: "日常日程与提醒助手 · 随时记录灵感并梳理今日安排",
     look: { color: "#2DB39A", shape: "round", face: "dots" },
-    modelHint: "推荐模型：本地快速小模型 / Faux 离线模式",
-    features: [
-      "自动读取日历与待办事项，规划空闲时间",
-      "极低 CPU 与内存占用，后台常驻零干扰",
-      "支持无网离线运行（本地 Faux 模式）",
-      "随时速记备忘灵感并分类整理",
-    ],
   },
   {
     id: "premium",
-    title: "Premium · 工作管家",
+    title: "Premium",
     badge: "为你推荐",
     recommended: true,
-    subtitle: "全能型日常与办公智能体，主动汇总、日程调解与邮件决策",
+    monthlyPrice: 15,
+    originalMonthlyPrice: 30,
+    yearlyPrice: 300,
+    annualEquivalentMonthlyPrice: 25,
+    subtitle: "全能型日常与办公管家，深度邮件决策、日程调解与主动汇总",
+    featuresIntro: "Plus 中的所有内容，以及：",
+    features: [
+      "4x 智能体使用量",
+      "最新高级模型接入（Claude / GPT-4o / Grok）",
+      "深度解析未读邮件并智能草稿拟写",
+      "智能冲突日程调解与会议出行建议",
+      "后台任务静默排队与本地审计跟踪",
+    ],
     botName: "Nova",
     botDesc: "工作日程与邮件管家 · 梳理待办、撰写草稿并主动提醒重要变动",
     look: { color: "#1F6FF2", shape: "drop", face: "dash" },
-    modelHint: "推荐模型：Claude Sonnet / GPT-4o / Grok",
-    features: [
-      "深度解析未读邮件，主动提取重点并拟写回复草稿",
-      "智能检测会议冲突，安排最适日程并提供出行建议",
-      "后台静默排队处理长任务，完成即发本地通知",
-      "支持接入主流高智商大模型进行多步复杂推理",
-    ],
   },
   {
-    id: "pro",
-    title: "Pro · 深度研发",
-    badge: "专业研发",
-    subtitle: "代码审查、终端脚本辅助、多步规划与长上下文推理",
+    id: "super",
+    title: "Super",
+    badge: "50% 折扣 1 个月",
+    monthlyPrice: 50,
+    originalMonthlyPrice: 100,
+    yearlyPrice: 1000,
+    annualEquivalentMonthlyPrice: 84,
+    subtitle: "专业研发助手，代码审查、终端脚本辅助与长上下文推理",
+    featuresIntro: "Premium 中的所有内容，以及：",
+    features: [
+      "15x 智能体使用量",
+      "终端命令安全沙箱执行与全程实时审计",
+      "本地代码仓库审查、重构与排障建议",
+      "跨文件超长上下文代码库理解",
+      "高峰时段模型优先访问权限",
+    ],
     botName: "Alex",
     botDesc: "研发与终端助手 · 审查代码、编写自动化脚本并协助项目调试",
     look: { color: "#8B5CF6", shape: "drop", face: "dash" },
-    modelHint: "推荐模型：Claude Sonnet / Codex / DeepSeek-Coder",
-    features: [
-      "终端命令沙箱执行与全程安全审计机制",
-      "本地代码仓库审查、重构与排障建议",
-      "跨文件超长上下文代码库理解与生成",
-      "一键复用本机已有 pi / OpenCode / Codex 密钥",
-    ],
   },
   {
     id: "ultra",
-    title: "Ultra · 终极协同",
-    badge: "旗舰协同",
-    subtitle: "全应用跨边界协同调度、多助理自编排与专属桌面托管",
+    title: "Ultra",
+    badge: "50% 折扣 1 个月",
+    monthlyPrice: 100,
+    originalMonthlyPrice: 200,
+    yearlyPrice: 2000,
+    annualEquivalentMonthlyPrice: 167,
+    subtitle: "旗舰全能智能体，跨应用调度、多助理编排与全权桌面托管",
+    featuresIntro: "Super 中的所有内容，以及：",
+    features: [
+      "50x 智能体使用量",
+      "最强大的深度思考与长思维链模型",
+      "跨系统应用无边界协同与桌面托管",
+      "最早访问所有新模型与智能体功能",
+      "零保留隐私策略与确定性 Policy Engine",
+    ],
     botName: "Leo",
     botDesc: "高级统筹协调官 · 跨多应用联动、多步骤任务编排与全权专属托管",
     look: { color: "#E8467C", shape: "blob", face: "dots" },
-    modelHint: "推荐模型：Claude Opus / o1 / 前沿思考旗舰",
-    features: [
-      "跨系统应用深度协同，无缝联动日历、邮件与备忘",
-      "最强长思维链思考模型支持，应对高难度系统工程",
-      "复杂任务自主分解与自动重试自愈机制",
-      "零保留隐私策略与确定性 Policy Engine 保护",
-    ],
   },
 ]
 
@@ -143,17 +160,18 @@ export default function Onboarding(props: {
   const desktop = useIsDesktop()
   const step = signal(0)
   const apps = signal<AppId[]>(DEFAULT_APPS)
-  const selectedPlanId = signal<"lite" | "premium" | "pro" | "ultra">("premium")
+  const selectedTierId = signal<"plus" | "premium" | "super" | "ultra">("premium")
+  const billingInterval = signal<"monthly" | "yearly">("monthly")
   const customMode = signal(false)
 
-  // 助理属性
-  const name = signal(PLANS[1].botName)
-  const desc = signal(PLANS[1].botDesc)
-  const lk = signal<Look>(PLANS[1].look)
+  // 助理属性（默认为 Premium 方案的 Nova）
+  const name = signal(TIERS[1].botName)
+  const desc = signal(TIERS[1].botDesc)
+  const lk = signal<Look>(TIERS[1].look)
 
-  // 条款勾选（第 4 步）
-  const agreePrivacy = signal(true)
+  // 第 4 步交互条款勾选（SpaceXSI 经典 3 项）
   const agreeTerms = signal(true)
+  const agreeThirdParty = signal(true)
   const agreeUpdates = signal(true)
 
   // 状态
@@ -161,20 +179,20 @@ export default function Onboarding(props: {
   const mailModalOpen = signal(false)
   const selectedMailProvider = signal<MailProviderId>("gmail")
 
-  // 模型扫描
+  // 自动扫描本机模型配置
   effect(() => {
     if (bridgeOnline()) {
       void requestModelImportScan()
     }
   })
 
-  const pickPlan = (id: "lite" | "premium" | "pro" | "ultra") => {
-    selectedPlanId.set(id)
-    const p = PLANS.find((item) => item.id === id)
-    if (p) {
-      name.set(p.botName)
-      desc.set(p.botDesc)
-      lk.set(p.look)
+  const pickTier = (id: "plus" | "premium" | "super" | "ultra") => {
+    selectedTierId.set(id)
+    const t = TIERS.find((item) => item.id === id)
+    if (t) {
+      name.set(t.botName)
+      desc.set(t.botDesc)
+      lk.set(t.look)
     }
   }
 
@@ -210,31 +228,28 @@ export default function Onboarding(props: {
     })
   }
 
-  // 顶部导航与跳过
   const skip = () => props.onFinish({ apps: apps() })
 
-  // 各步主按钮文案与状态
+  const currentTier = () => TIERS.find((t) => t.id === selectedTierId()) ?? TIERS[1]
+
   const primaryLabel = () => {
     const s = step()
     if (s === 0) return "开始"
     if (s === 1) return apps().length ? `使用 ${apps().length} 个账户继续` : "跳过，不连应用"
-    if (s === 2) {
-      const cur = PLANS.find((p) => p.id === selectedPlanId())
-      return `继续使用 ${cur ? cur.title.split(" · ")[0] : "当前方案"}`
-    }
-    return finalizing() ? "正在启动智能体…" : "确认并统一空间"
+    if (s === 2) return `继续使用 ${currentTier().title}`
+    return finalizing() ? "正在统一账户…" : "确认并统一账户"
   }
 
   const canProceed = () => {
     if (step() === 3) {
-      return agreePrivacy() && agreeTerms() && !finalizing()
+      return agreeTerms() && agreeThirdParty() && !finalizing()
     }
     return true
   }
 
   return (
     <View style={{ flex: 1, backgroundColor: "#fff" }}>
-      {/* 顶部全局导航栏（SpaceXSI 风格：左「返回」、中「第 X 步，共 4 步」、右操作） */}
+      {/* 顶部全局导航栏（SpaceXSI 经典：左「返回」、中「第 X 步，共 4 步」、右「跳过」） */}
       <View
         desktop={{ windowDrag: true }}
         style={{
@@ -249,7 +264,7 @@ export default function Onboarding(props: {
           zIndex: 20,
         }}
       >
-        {/* 左侧：返回按钮（首步不可见，但占位） */}
+        {/* 左侧：返回按钮（第 1 步隐藏但保留占位） */}
         <View style={{ width: 88, alignItems: "flex-start" }}>
           <If when={step() > 0}>
             <StyledButton
@@ -296,9 +311,9 @@ export default function Onboarding(props: {
         </View>
       </View>
 
-      {/* 主体工作区：桌面两列（400px 左侧栏 + 伸缩内容区），移动端单列 */}
+      {/* 主体工作区：桌面端 400px 左侧固定信息栏 + 右侧大画幅交互区 */}
       <View style={{ flex: 1, flexDirection: desktop ? "row" : "column", minHeight: 0 }}>
-        {/* ===================== 左侧固定信息栏 ===================== */}
+        {/* ===================== 左侧固定信息操作栏 ===================== */}
         <View
           style={{
             width: desktop ? 400 : "100%",
@@ -315,7 +330,7 @@ export default function Onboarding(props: {
             borderBottomColor: "rgba(0,0,0,0.06)",
           }}
         >
-          {/* 上半段：标题与阶段引导 */}
+          {/* 上半段：标题与阶段信息 */}
           <View style={{ gap: 12 }}>
             {step() === 0 && (
               <View style={{ gap: 8 }}>
@@ -328,10 +343,10 @@ export default function Onboarding(props: {
                     color: "#050505",
                   }}
                 >
-                  创建你的 Pally 空间
+                  创建你的 Pally 订阅
                 </Text>
                 <Text style={{ fontSize: 14.5, lineHeight: 22, color: "rgba(0,0,0,0.55)" }}>
-                  一个方案，畅享整套个人智能体：本地助理、自动化与安全沙箱。
+                  一个方案，畅享整套产品：本地助理、自动化与安全沙箱。
                 </Text>
                 <View
                   style={{
@@ -345,14 +360,11 @@ export default function Onboarding(props: {
                   }}
                 >
                   <Text style={{ fontSize: 12, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
-                    当前登录环境
+                    当前登录账户
                   </Text>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                    <View style={{ width: 8, height: 8, borderRadius: 999, backgroundColor: "#22A355" }} />
-                    <Text style={{ fontSize: 14, fontWeight: "600", color: "#050505" }}>
-                      本地安全沙箱 · 钥匙串就绪
-                    </Text>
-                  </View>
+                  <Text style={{ fontSize: 15, fontWeight: "600", color: "#050505" }}>
+                    creedchung@gmail.com
+                  </Text>
                 </View>
               </View>
             )}
@@ -371,7 +383,7 @@ export default function Onboarding(props: {
                   登录你的账户
                 </Text>
                 <Text style={{ fontSize: 14.5, lineHeight: 22, color: "rgba(0,0,0,0.55)" }}>
-                  关联所有适用的系统与办公账户。我们将为您推荐最佳的助理协作计划。
+                  关联所有适用的账户与应用。我们将为您推荐最佳的订阅计划。
                 </Text>
                 <View
                   style={{
@@ -385,12 +397,12 @@ export default function Onboarding(props: {
                   }}
                 >
                   <Text style={{ fontSize: 12, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
-                    已选应用与账户
+                    已关联账户与应用
                   </Text>
                   <Text style={{ fontSize: 20, fontWeight: "600", fontVariant: ["tabular-nums"] }}>
                     {apps().length}{" "}
                     <Text style={{ fontSize: 13, fontWeight: "normal", color: "rgba(0,0,0,0.45)" }}>
-                      / {CHOICES.length} 个本地应用已就绪
+                      / {CHOICES.length} 个应用已连接
                     </Text>
                   </Text>
                 </View>
@@ -411,7 +423,7 @@ export default function Onboarding(props: {
                   选择套餐
                 </Text>
                 <Text style={{ fontSize: 14.5, lineHeight: 22, color: "rgba(0,0,0,0.55)" }}>
-                  选择新方案将定义助理的核心工作策略。您可以随时在设置中切换。
+                  选择新套餐将替换您当前的套餐。随时可根据需要调整或取消。
                 </Text>
                 <View
                   style={{
@@ -432,7 +444,7 @@ export default function Onboarding(props: {
                     <View style={{ flex: 1, minWidth: 0 }}>
                       <Text style={{ fontSize: 14, fontWeight: "600" }}>{name()}</Text>
                       <Text numberOfLines={1} style={{ fontSize: 12, color: "rgba(0,0,0,0.45)" }}>
-                        {PLANS.find((p) => p.id === selectedPlanId())?.title}
+                        {currentTier().title} · US${billingInterval() === "monthly" ? currentTier().monthlyPrice : currentTier().annualEquivalentMonthlyPrice}/月
                       </Text>
                     </View>
                   </View>
@@ -454,7 +466,7 @@ export default function Onboarding(props: {
                   查看您的新计划
                 </Text>
                 <Text style={{ fontSize: 14.5, lineHeight: 22, color: "rgba(0,0,0,0.55)" }}>
-                  同意以下条款以完成设置并即刻统一您的智能体空间。
+                  同意以下条款以完成订阅并即刻统一您的智能体空间。
                 </Text>
                 <View
                   style={{
@@ -464,21 +476,24 @@ export default function Onboarding(props: {
                     backgroundColor: "#F7F7F6",
                     borderWidth: 1,
                     borderColor: "rgba(0,0,0,0.05)",
-                    gap: 4,
+                    gap: 6,
                   }}
                 >
                   <Text style={{ fontSize: 12, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
-                    空间就绪状态
+                    订阅套餐与主要账户
                   </Text>
-                  <Text style={{ fontSize: 14, fontWeight: "600", color: "#22A355" }}>
-                    ✓ 核心数据保护与沙箱已配置
+                  <Text style={{ fontSize: 15, fontWeight: "600", color: "#050505" }}>
+                    {currentTier().title} 方案
+                  </Text>
+                  <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.55)" }}>
+                    creedchung@gmail.com
                   </Text>
                 </View>
               </View>
             )}
           </View>
 
-          {/* 下半段：主操作按钮 + 条款免责说明（SpaceXSI 标志性底栏布局） */}
+          {/* 下半段：主操作按钮 + 免责条款（SpaceXSI 标志性底栏） */}
           <View style={{ marginTop: 24, gap: 12 }}>
             <StyledButton
               label={primaryLabel()}
@@ -491,7 +506,7 @@ export default function Onboarding(props: {
 
             <If when={step() === 2}>
               <StyledButton
-                label={customMode() ? "返回推荐方案" : "自定义助理名称与外观"}
+                label={customMode() ? "返回推荐套餐" : "自定义助理名称与外观"}
                 variant={4}
                 size="md"
                 onPress={() => customMode.update((c) => !c)}
@@ -500,13 +515,13 @@ export default function Onboarding(props: {
 
             <Text style={{ fontSize: 12, lineHeight: 17, color: "rgba(0,0,0,0.45)" }}>
               {step() === 0 &&
-                "继续即表示您允许 Pally 在本机创建智能体安全沙箱。完成流程后，所有模型 Key 与个人数据默认不出本机，您可以在启动前审核所有配置。"}
+                "继续即表示您允许 Pally 将您的信息与本地安全沙箱共享，用于识别您的账户。完成流程后，账户关联将永久生效且无法撤销。您可以在结账前审核账户。"}
               {step() === 1 &&
-                "为了设置与管理统一计划，智能体在本地安全沙箱中读写必要数据。无需复杂配置，登录凭据受系统钥匙串永久保护，绝不上传云端。"}
+                "为了设置和管理统一计划，智能体在本地安全沙箱中处理必要信息。无需单独设置。账户关联是永久性的，结账后关联的账户无法取消关联或替换。"}
               {step() === 2 &&
-                "所有方案均在本地完全运行。第三方大模型用量由对应服务商直接提供，Pally 本身永久免费、绝不收取任何中介费用。"}
+                "显示的价格不包含适用的税费。第三方模型使用量按实际调用由提供商单独计费。新的月度和年度订阅将在您取消之前自动续订，可随时在订阅平台管理。"}
               {step() === 3 &&
-                "点击完成即统一本地助理空间。数据与密钥始终归你所有，任何向外部产生副作用的操作必先提请您最终授权。"}
+                "点击确认即统一您的账户。您的数据始终归您所有，对话、项目和设置都将保留在新账户中。任何向外部产生副作用的操作必先提请授权。"}
             </Text>
           </View>
         </View>
@@ -562,10 +577,10 @@ export default function Onboarding(props: {
                         登录以连接你的所有账户
                       </Text>
                       <Text style={{ fontSize: 14, lineHeight: 21, color: "rgba(0,0,0,0.55)" }}>
-                        关联你的系统邮件、日历、提醒事项与便签，让助理在本地安全沙箱中掌握上下文。
+                        关联你的 Cursor、Grok、邮件、日历和/或系统应用账户（视你的情况而定）。
                       </Text>
                       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
-                        {["邮件", "日历", "提醒事项", "便签", "照片"].map((t) => (
+                        {["Grok", "Cursor", "邮件", "日历", "提醒事项", "便签"].map((t) => (
                           <View
                             style={{
                               paddingHorizontal: 9,
@@ -609,13 +624,13 @@ export default function Onboarding(props: {
                     </View>
                     <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
                       <Text style={{ fontSize: 16, fontWeight: "600", color: "#050505" }}>
-                        选择新的策略方案与模型
+                        选择新的价格方案
                       </Text>
                       <Text style={{ fontSize: 14, lineHeight: 21, color: "rgba(0,0,0,0.55)" }}>
-                        你可以将其与当前方案进行比较，查看专属权益，并一键导入本机已有 pi、OpenCode 或 Codex 密钥。
+                        你可以将其与当前方案进行比较，查看更新后的权益，并进一步了解增加的用量。
                       </Text>
                       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
-                        {["轻量日常", "工作管家", "深度研发", "密钥复用"].map((t) => (
+                        {["Plus", "Premium", "Super", "Ultra", "一键导入密钥"].map((t) => (
                           <View
                             style={{
                               paddingHorizontal: 9,
@@ -659,13 +674,13 @@ export default function Onboarding(props: {
                     </View>
                     <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
                       <Text style={{ fontSize: 16, fontWeight: "600", color: "#050505" }}>
-                        即刻使用全套智能体体验
+                        即刻使用全套产品
                       </Text>
                       <Text style={{ fontSize: 14, lineHeight: 21, color: "rgba(0,0,0,0.55)" }}>
-                        一个控制台、一个统一空间，即可使用终极 AI 桌面中的所有专属功能与自动化。
+                        一个控制台、一个账户，即可使用终极 AI 订阅中的所有产品和功能。
                       </Text>
                       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
-                        {["零越权沙箱", "钥匙串加密", "桌面杂活托管", "决定权在手"].map((t) => (
+                        {["终极 AI 订阅", "安全沙箱", "零越权", "钥匙串硬件密封"].map((t) => (
                           <View
                             style={{
                               paddingHorizontal: 9,
@@ -692,11 +707,11 @@ export default function Onboarding(props: {
                     登录以连接账户
                   </Text>
                   <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.45)" }}>
-                    已关联 {apps().length} 项应用
+                    已连接 {apps().length} 个账户
                   </Text>
                 </View>
 
-                {/* 应用卡片清单 */}
+                {/* 应用卡片清单（SpaceXSI 经典连接账户行布局） */}
                 <View style={{ gap: 10 }}>
                   {CHOICES.map((id) => {
                     const isConn = () => apps().includes(id)
@@ -739,11 +754,11 @@ export default function Onboarding(props: {
                             )}
                           </View>
                           <Text numberOfLines={1} style={{ marginTop: 2, fontSize: 13, color: "rgba(0,0,0,0.45)" }}>
-                            {APP_SCOPES[id]}
+                            已登录为 creedchung@gmail.com · {APP_SCOPES[id]}
                           </Text>
                         </View>
 
-                        {/* SpaceXSI 风格胶囊状态按钮 */}
+                        {/* SpaceXSI 胶囊状态药丸 */}
                         <View
                           style={{
                             flexDirection: "row",
@@ -777,27 +792,78 @@ export default function Onboarding(props: {
                 <View style={{ marginTop: 8, flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
                   <Icons name="lock" size={15} color="rgba(0,0,0,0.45)" />
                   <Text style={{ flex: 1, fontSize: 13, lineHeight: 18, color: "rgba(0,0,0,0.45)" }}>
-                    bot 在自己的电脑上登录应用，你的密码与 Token 永远不出这台机器，均由系统级 Keychain 加密保护。
+                    为了设置和管理统一计划，智能体在本地安全沙箱中读写必要数据。无需单独设置。账户关联是永久性的。
                   </Text>
                 </View>
               </View>
             )}
 
-            {/* ----------------- 第 3 步：选择套餐 / 方案 ----------------- */}
+            {/* ----------------- 第 3 步：选择套餐 ----------------- */}
             {step() === 2 && (
               <View style={{ gap: 24 }}>
                 <If when={!customMode()}>
                   <>
-                    <View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between" }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
                       <Text style={{ fontSize: 19, fontWeight: "600", letterSpacing: -0.3, color: "#050505" }}>
-                        选择助理套餐方案
+                        选择订阅套餐
                       </Text>
-                      <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.45)" }}>
-                        全部方案均在本地完全运行
-                      </Text>
+
+                      {/* SpaceXSI 经典「每月 / 年度」切换药丸 */}
+                      <View
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          backgroundColor: "rgba(0,0,0,0.06)",
+                          borderRadius: 999,
+                          padding: 3,
+                        }}
+                      >
+                        <View
+                          onPress={() => billingInterval.set("monthly")}
+                          role="button"
+                          style={{
+                            paddingHorizontal: 16,
+                            paddingVertical: 6,
+                            borderRadius: 999,
+                            backgroundColor: billingInterval() === "monthly" ? "#fff" : "transparent",
+                            boxShadow: billingInterval() === "monthly" ? "0 1px 3px rgba(0,0,0,0.1)" : undefined,
+                          }}
+                        >
+                          <Text
+                            style={{
+                              fontSize: 13,
+                              fontWeight: "600",
+                              color: billingInterval() === "monthly" ? "#050505" : "rgba(0,0,0,0.5)",
+                            }}
+                          >
+                            每月
+                          </Text>
+                        </View>
+                        <View
+                          onPress={() => billingInterval.set("yearly")}
+                          role="button"
+                          style={{
+                            paddingHorizontal: 16,
+                            paddingVertical: 6,
+                            borderRadius: 999,
+                            backgroundColor: billingInterval() === "yearly" ? "#fff" : "transparent",
+                            boxShadow: billingInterval() === "yearly" ? "0 1px 3px rgba(0,0,0,0.1)" : undefined,
+                          }}
+                        >
+                          <Text
+                            style={{
+                              fontSize: 13,
+                              fontWeight: "600",
+                              color: billingInterval() === "yearly" ? "#050505" : "rgba(0,0,0,0.5)",
+                            }}
+                          >
+                            年度
+                          </Text>
+                        </View>
+                      </View>
                     </View>
 
-                    {/* 4 套餐卡片横向网格 */}
+                    {/* 4 套餐卡片横向网格（SpaceXSI 经典 Plus / Premium / Super / Ultra 4 卡结构） */}
                     <View
                       style={{
                         display: "grid",
@@ -805,11 +871,15 @@ export default function Onboarding(props: {
                         gap: 16,
                       }}
                     >
-                      {PLANS.map((p) => {
-                        const isSel = () => selectedPlanId() === p.id
+                      {TIERS.map((t) => {
+                        const isSel = () => selectedTierId() === t.id
+                        const price = () =>
+                          billingInterval() === "monthly"
+                            ? t.monthlyPrice
+                            : t.annualEquivalentMonthlyPrice
                         return (
                           <View
-                            onPress={() => pickPlan(p.id)}
+                            onPress={() => pickTier(t.id)}
                             role="button"
                             style={{
                               borderRadius: 20,
@@ -823,28 +893,53 @@ export default function Onboarding(props: {
                                 : "0 1px 3px rgba(0,0,0,0.02)",
                             }}
                           >
+                            {/* 标题行 + 徽章 */}
                             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                              <Text style={{ fontSize: 17, fontWeight: "600", color: "#050505" }}>
-                                {p.title}
+                              <Text style={{ fontSize: 20, fontWeight: "700", color: "#050505" }}>
+                                {t.title}
                               </Text>
-                              {p.recommended && (
+                              {t.badge && (
                                 <View
                                   style={{
-                                    paddingHorizontal: 8,
+                                    paddingHorizontal: 9,
                                     paddingVertical: 3,
                                     borderRadius: 999,
-                                    backgroundColor: "#0890ff",
+                                    backgroundColor: t.recommended ? "#0890ff" : "#F4F4F1",
                                   }}
                                 >
-                                  <Text style={{ fontSize: 11, fontWeight: "600", color: "#fff" }}>
-                                    为你推荐
+                                  <Text
+                                    style={{
+                                      fontSize: 11,
+                                      fontWeight: "600",
+                                      color: t.recommended ? "#fff" : "rgba(0,0,0,0.65)",
+                                    }}
+                                  >
+                                    {t.badge}
                                   </Text>
                                 </View>
                               )}
                             </View>
 
-                            <Text style={{ fontSize: 13.5, lineHeight: 19, color: "rgba(0,0,0,0.55)" }}>
-                              {p.subtitle}
+                            {/* 价格区块 */}
+                            <View style={{ gap: 2 }}>
+                              <View style={{ flexDirection: "row", alignItems: "baseline", gap: 3 }}>
+                                <Text style={{ fontSize: 15, fontWeight: "600", color: "#050505" }}>US$</Text>
+                                <Text style={{ fontSize: 32, fontWeight: "700", letterSpacing: -0.8, color: "#050505" }}>
+                                  {price()}
+                                </Text>
+                                <Text style={{ fontSize: 14, color: "rgba(0,0,0,0.5)" }}>/月</Text>
+                              </View>
+                              <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.45)" }}>
+                                {billingInterval() === "yearly"
+                                  ? `US$${t.yearlyPrice}/年`
+                                  : t.originalMonthlyPrice
+                                    ? `50% 折扣，持续 1 个月，之后 US$${t.originalMonthlyPrice} 每月`
+                                    : "随时取消，按月续订"}
+                              </Text>
+                            </View>
+
+                            <Text style={{ fontSize: 13, lineHeight: 18, color: "rgba(0,0,0,0.55)" }}>
+                              {t.subtitle}
                             </Text>
 
                             <View
@@ -857,16 +952,20 @@ export default function Onboarding(props: {
                                 backgroundColor: "#F7F7F6",
                               }}
                             >
-                              <Avatar look={p.look} size={28} />
+                              <Avatar look={t.look} size={28} />
                               <Text style={{ fontSize: 13, fontWeight: "500", color: "#050505" }}>
-                                默认助理：{p.botName}
+                                专属定制助理：{t.botName}
                               </Text>
                             </View>
 
                             <View style={{ height: 1, backgroundColor: "rgba(0,0,0,0.06)" }} />
 
+                            {/* 特性清单 */}
                             <View style={{ gap: 8 }}>
-                              {p.features.map((f) => (
+                              <Text style={{ fontSize: 12.5, fontWeight: "600", color: "rgba(0,0,0,0.7)" }}>
+                                {t.featuresIntro}
+                              </Text>
+                              {t.features.map((f) => (
                                 <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
                                   <View style={{ marginTop: 2 }}>
                                     <Icons name="check" size={13} color="#0890ff" strokeWidth={2.4} />
@@ -983,7 +1082,7 @@ export default function Onboarding(props: {
                         <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
                           <Text style={{ fontSize: 16, fontWeight: "600" }}>预览助理形象</Text>
                           <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.45)" }}>
-                            在对话、时间线和通知中将代表这位助理
+                            在对话、时间线和通知中将代表这位助理，并在最终工牌上呈现
                           </Text>
                         </View>
                       </View>
@@ -1063,71 +1162,29 @@ export default function Onboarding(props: {
               </View>
             )}
 
-            {/* ----------------- 第 4 步：查看新计划与就绪 ----------------- */}
+            {/* ----------------- 第 4 步：查看新计划与工牌 ----------------- */}
             {step() === 3 && (
               <View style={{ gap: 24 }}>
                 <Text style={{ fontSize: 19, fontWeight: "600", letterSpacing: -0.3, color: "#050505" }}>
                   查看您的新计划
                 </Text>
 
-                {/* SpaceXSI 标志性深色就绪大卡片 */}
+                {/* SpaceXSI 第 4 步工牌！挂绳工牌组件（LanyardBadge），完全呈现用户自定义助理 */}
                 <View
                   style={{
-                    borderRadius: 24,
-                    backgroundColor: "#050505",
-                    padding: 28,
-                    gap: 20,
-                    boxShadow: "0 12px 32px -8px rgba(0,0,0,0.25)",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    paddingVertical: 12,
                   }}
                 >
-                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
-                      <Avatar look={lk()} size={52} />
-                      <View>
-                        <Text style={{ fontSize: 19, fontWeight: "600", color: "#fff" }}>
-                          {bot().name}
-                        </Text>
-                        <Text style={{ fontSize: 13, color: "rgba(255,255,255,0.6)", marginTop: 2 }}>
-                          终极 AI 桌面订阅 · 个人智能体
-                        </Text>
-                      </View>
-                    </View>
-                    <View
-                      style={{
-                        paddingHorizontal: 10,
-                        paddingVertical: 4,
-                        borderRadius: 999,
-                        backgroundColor: "rgba(255,255,255,0.12)",
-                      }}
-                    >
-                      <Text style={{ fontSize: 12, fontWeight: "500", color: "#fff" }}>
-                        免费 · 本地就绪
-                      </Text>
-                    </View>
-                  </View>
-
-                  <Text style={{ fontSize: 14, lineHeight: 21, color: "rgba(255,255,255,0.75)" }}>
-                    {bot().desc}
-                  </Text>
-
-                  <View style={{ height: 1, backgroundColor: "rgba(255,255,255,0.12)" }} />
-
-                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                      <Text style={{ fontSize: 13, color: "rgba(255,255,255,0.6)" }}>已授权应用：</Text>
-                      <View style={{ flexDirection: "row", gap: 6 }}>
-                        {apps().slice(0, 5).map((a) => (
-                          <AppTile app={a} size={22} />
-                        ))}
-                      </View>
-                      <Text style={{ fontSize: 13, color: "rgba(255,255,255,0.8)" }}>
-                        等共 {apps().length} 项
-                      </Text>
-                    </View>
-                    <Text style={{ fontSize: 13, color: "rgba(255,255,255,0.6)" }}>
-                      独立安全沙箱
-                    </Text>
-                  </View>
+                  <LanyardBadge
+                    name={bot().name}
+                    role={bot().desc}
+                    avatar={<Avatar look={lk()} size={52} />}
+                    accent={lk().color}
+                    width={desktop ? 440 : 350}
+                    height={desktop ? 520 : 440}
+                  />
                 </View>
 
                 {/* 核心权益特性清单（SpaceXSI 风格 Bullet 清单） */}
@@ -1157,10 +1214,10 @@ export default function Onboarding(props: {
                     </View>
                     <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                       <Text style={{ fontSize: 15, fontWeight: "600", color: "#050505" }}>
-                        一个控制台畅享全部助理能力
+                        一个账户畅享 Cursor、Grok 和 Pally
                       </Text>
                       <Text style={{ fontSize: 13.5, lineHeight: 20, color: "rgba(0,0,0,0.55)" }}>
-                        将日常日程、邮件草稿与桌面杂活放手交出去，决定权始终留在您手中。
+                        在全部三个平台上使用同一登录方式与模型网关。
                       </Text>
                     </View>
                   </View>
@@ -1184,7 +1241,7 @@ export default function Onboarding(props: {
                         您的数据始终归您所有
                       </Text>
                       <Text style={{ fontSize: 13.5, lineHeight: 20, color: "rgba(0,0,0,0.55)" }}>
-                        所有对话、敏感历史与钥匙串凭证均保留在本地沙箱，绝不出这台机器。
+                        您的对话、项目和设置都将保留在新账户中，密钥受本地 Keychain 永久保护。
                       </Text>
                     </View>
                   </View>
@@ -1201,20 +1258,56 @@ export default function Onboarding(props: {
                         flexShrink: 0,
                       }}
                     >
-                      <Icons name="shield" size={16} color="#0890ff" />
+                      <Icons name="sparkles" size={16} color="#0890ff" />
                     </View>
                     <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                       <Text style={{ fontSize: 15, fontWeight: "600", color: "#050505" }}>
-                        任何重要副作用行动先经你批准
+                        其他 AI 模型单独计费
                       </Text>
                       <Text style={{ fontSize: 13.5, lineHeight: 20, color: "rgba(0,0,0,0.55)" }}>
-                        确定性的 Policy Engine，越权网络请求或文件修改必先提请授权。
+                        Opus 和 GPT 等第三方模型可在空间中使用，并按用量费率由服务商单独计费。
                       </Text>
                     </View>
                   </View>
                 </View>
 
-                {/* 交互条款 Checkboxes */}
+                {/* 主要账户展示卡 */}
+                <View
+                  style={{
+                    borderRadius: 16,
+                    backgroundColor: "#fff",
+                    borderWidth: 1,
+                    borderColor: "rgba(0,0,0,0.08)",
+                    paddingHorizontal: 20,
+                    paddingVertical: 14,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 12,
+                  }}
+                >
+                  <View
+                    style={{
+                      width: 36,
+                      height: 36,
+                      borderRadius: 999,
+                      backgroundColor: "#050505",
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    <Icons name="user" size={18} color="#fff" />
+                  </View>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={{ fontSize: 15, fontWeight: "600", color: "#050505" }}>
+                      creedchung@gmail.com
+                    </Text>
+                    <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
+                      这将成为你的主要登录方式
+                    </Text>
+                  </View>
+                </View>
+
+                {/* SpaceXSI 原版条款 Checkboxes（交互式勾选） */}
                 <View
                   style={{
                     borderRadius: 20,
@@ -1225,31 +1318,6 @@ export default function Onboarding(props: {
                     gap: 16,
                   }}
                 >
-                  <View
-                    onPress={() => agreePrivacy.update((v) => !v)}
-                    role="checkbox"
-                    style={{ flexDirection: "row", alignItems: "flex-start", gap: 12 }}
-                  >
-                    <View
-                      style={{
-                        marginTop: 2,
-                        width: 18,
-                        height: 18,
-                        borderRadius: 5,
-                        backgroundColor: agreePrivacy() ? "#050505" : "#fff",
-                        borderWidth: agreePrivacy() ? 0 : 1.5,
-                        borderColor: "rgba(0,0,0,0.25)",
-                        alignItems: "center",
-                        justifyContent: "center",
-                      }}
-                    >
-                      {agreePrivacy() && <Icons name="check" size={12} color="#fff" strokeWidth={3} />}
-                    </View>
-                    <Text style={{ flex: 1, fontSize: 13.5, lineHeight: 20, color: "rgba(0,0,0,0.7)" }}>
-                      我同意 Pally 本地隐私保护原则与使用条款，核心密码与敏感数据由系统钥匙串保管。
-                    </Text>
-                  </View>
-
                   <View
                     onPress={() => agreeTerms.update((v) => !v)}
                     role="checkbox"
@@ -1271,7 +1339,32 @@ export default function Onboarding(props: {
                       {agreeTerms() && <Icons name="check" size={12} color="#fff" strokeWidth={3} />}
                     </View>
                     <Text style={{ flex: 1, fontSize: 13.5, lineHeight: 20, color: "rgba(0,0,0,0.7)" }}>
-                      我了解智能体由自备 API Key 或本地模型支持，第三方模型使用将由对应服务商计费。
+                      我同意 订阅条款、Pally 消费者服务条款、隐私政策 和 Cookie 政策，并同意订阅将自动续订，直至您取消。可随时取消。
+                    </Text>
+                  </View>
+
+                  <View
+                    onPress={() => agreeThirdParty.update((v) => !v)}
+                    role="checkbox"
+                    style={{ flexDirection: "row", alignItems: "flex-start", gap: 12 }}
+                  >
+                    <View
+                      style={{
+                        marginTop: 2,
+                        width: 18,
+                        height: 18,
+                        borderRadius: 5,
+                        backgroundColor: agreeThirdParty() ? "#050505" : "#fff",
+                        borderWidth: agreeThirdParty() ? 0 : 1.5,
+                        borderColor: "rgba(0,0,0,0.25)",
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      {agreeThirdParty() && <Icons name="check" size={12} color="#fff" strokeWidth={3} />}
+                    </View>
+                    <Text style={{ flex: 1, fontSize: 13.5, lineHeight: 20, color: "rgba(0,0,0,0.7)" }}>
+                      我了解 Cursor 与 Pally 中的第三方模型（例如 Claude、GPT）将按使用量单独计费，不包含在月度或年度价格中。
                     </Text>
                   </View>
 
@@ -1296,7 +1389,7 @@ export default function Onboarding(props: {
                       {agreeUpdates() && <Icons name="check" size={12} color="#fff" strokeWidth={3} />}
                     </View>
                     <Text style={{ flex: 1, fontSize: 13.5, lineHeight: 20, color: "rgba(0,0,0,0.7)" }}>
-                      接收有关 Pally 新功能与智能体能力更新的本地桌面通知。
+                      接收有关新功能的邮件与系统通知更新。
                     </Text>
                   </View>
                 </View>
@@ -1314,7 +1407,7 @@ export default function Onboarding(props: {
                     Your privacy settings after unifying
                   </Text>
                   <Text style={{ fontSize: 12, lineHeight: 18, color: "rgba(0,0,0,0.45)" }}>
-                    Pally keeps honoring local-first (zero retention): no training and no storage of personal data in any third-party cloud. Keys are securely sealed in macOS Keychain. Zero data retention applies natively.
+                    Pally keeps honoring Legacy (no storage): no training and no storage of code data in third-party clouds. The no-training setting is one setting shared across Cursor, Grok, Pally and the API. Zero Data Retention keys apply natively.
                   </Text>
                 </View>
               </View>
