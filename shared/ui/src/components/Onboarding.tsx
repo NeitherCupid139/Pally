@@ -11,7 +11,7 @@
 
 import { Canvas, Path2D, createAnimatedValue } from "nsh"
 import { Input } from "nsh/base"
-import { Scroll, Text, View, effect, signal, type JSX  } from "nsh"
+import { Text, View, effect, signal, type JSX  } from "nsh"
 import type { AppId, Look } from "../data"
 import {
   APP_SCOPES,
@@ -28,7 +28,7 @@ import {
   modelImports,
   requestModelImportScan,
 } from "../bridge"
-import { cn, sleep, useIsDesktop } from "../lib"
+import { sleep, useIsDesktop } from "../lib"
 import { StyledButton } from "../../../../apps/gallery/src/kit"
 import { ScrollShadow } from "../../../../apps/gallery/src/kit-controls"
 import { LanyardBadge } from "../../../../apps/gallery/src/kit-lanyard"
@@ -1262,4 +1262,3 @@ export default function Onboarding(props: {
   )
 }
 
-export { cn }

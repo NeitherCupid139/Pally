@@ -10,9 +10,9 @@
 //   真正的确认走宿主 → `pally` CLI 的 `approval.*`（契约见 apps/cli/src/api/）。
 // - 类型来自 apps/cli 导出的 Typed Client API（`src/api.ts`），不得手写。
 
-import { effect, setColorScheme, signal, View, Text, type JSX } from "nsh"
+import { computed, effect, setColorScheme, signal, View, type JSX } from "nsh"
 import { Modal } from "../../apps/gallery/src/kit-overlays"
-import { PallyBridgeView, bridgeCommand } from "./src/bridge"
+import { PallyBridgeView, bridgeCommand, liveTasks } from "./src/bridge"
 import Chat from "./src/components/Chat"
 import CommandPalette from "./src/components/CommandPalette"
 import Home from "./src/components/Home"
@@ -25,8 +25,8 @@ import Onboarding, {
 import { SettingsDialog, SettingsPage } from "./src/components/Settings"
 import Sidebar from "./src/components/Sidebar"
 import Timeline from "./src/components/Timeline"
-import TasksPage, { deriveTasks, TabBar, type Tab } from "./src/components/Tasks"
-import type { AppId, Bot, Look, Message, Prefs } from "./src/data"
+import TasksPage, { cliTasks, deriveTasks, TabBar, type Task, type Tab } from "./src/components/Tasks"
+import type { AppId, Bot, Message, Prefs } from "./src/data"
 import {
   DEFAULT_PREFS,
   INITIAL_BOTS,
@@ -334,7 +334,13 @@ export function App(): JSX.Element {
   }
 
   const unreadCount = () => bots().filter((b) => b.unread).length
-  const needsCount = () => deriveTasks(bots(), typing()).filter((t) => t.kind === "needs").length
+  // 派生任务全仓算一次：TabBar 徽标 / 时间线 / 首页看板各自全扫太浪费（C-47）。
+  // 本机 CLI 任务（宿主桥快照）与 bot 派生任务同表：本机任务排前面（它们是真的）。
+  const derivedTasks = computed<Task[]>(() => [
+    ...cliTasks(liveTasks()),
+    ...deriveTasks(bots(), typing()),
+  ])
+  const needsCount = () => derivedTasks().filter((t) => t.kind === "needs").length
   const onList = () => mobileView() === "list"
   // 2026-10-27 修复：原 `wide = () => true` 让 Chat/Sidebar 的可见性判断
   // 永真——主页与会话同屏、侧栏主页按钮看起来「没反应」。现在桌面由
@@ -445,8 +451,7 @@ export function App(): JSX.Element {
       />
 
       <Home
-        bots={bots}
-        typing={typing}
+        tasks={derivedTasks}
         userName={() => prefs().userName}
         connections={connections}
         visible={() =>
@@ -499,7 +504,7 @@ export function App(): JSX.Element {
         <Timeline
           visible={() => timelineOpen() && (desktop || onList())}
           onClose={closeTimeline}
-          tasks={() => deriveTasks(bots(), typing())}
+          tasks={derivedTasks}
           desktop={desktop}
           onOpenBot={(id) => {
             closeTimeline()

@@ -12,7 +12,7 @@
 // - 选中日期用 `<If>` 双实例切换（style 派生值会冻结，C-28）。
 // - 显隐收访问器，根节点包 `<If>`（关了就卸载，与 Sidebar 同款）。
 
-import { Text, View, signal } from "nsh"
+import { Text, View, computed, signal } from "nsh"
 import { StyledButton } from "../../../../apps/gallery/src/kit"
 import { ScrollShadow } from "../../../../apps/gallery/src/kit-controls"
 import type { Bot } from "../data"
@@ -396,7 +396,8 @@ export default function Timeline(props: {
   const selected = signal(2)
   /** 选中位 → 相对今天的天数。 */
   const dayOffset = () => selected() - 2
-  const entries = () => buildEntries(props.tasks(), dayOffset())
+  // computed：tasks / 选中日不变就不重排（原来 when 判空 + map + last 各排一遍）。
+  const entries = computed(() => buildEntries(props.tasks(), dayOffset()))
   return (
     <If when={props.visible()}>
       <View

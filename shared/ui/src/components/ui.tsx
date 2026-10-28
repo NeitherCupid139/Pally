@@ -1,14 +1,12 @@
-// ui.tsx —— 通用小控件：Pill / Card / Btn / Resolved / GlassButton。
+// ui.tsx —— 通用小控件：Pill / Card / Btn / Resolved。
 //
 // 自 2026-10-26 起全部落在**组件画廊的 Kit 套件**上（`apps/gallery/src/kit-*`，
 // 视觉对照 HeroUI v3）：本文件只是主 app 的适配层——页面 API 不变，实现全在 Kit。
-// 平台差异编号见 COMPAT.md；玻璃系控件（GlassButton）是 chrome 语义，仍在本文件。
+// 平台差异编号见 COMPAT.md。
 
 import { Text, View, type JSX } from "nsh"
 import { StyledButton } from "../../../../apps/gallery/src/kit"
 import { Card as KitCard, Chip } from "../../../../apps/gallery/src/kit-display"
-import { cn } from "../lib"
-import { glass, glassDark, glassPressed, glassSheen } from "../theme"
 import { Icons } from "../../../components/src/Icons"
 
 export type Tone = "amber" | "green" | "gray" | "blue" | "purple"
@@ -94,85 +92,3 @@ export function Resolved(props: {
   )
 }
 
-/**
- * Liquid-glass 控件（TSX 近似版，C-2 无 hover 态）。
- * 造型来自 theme.ts 的 `glass` 样式（对应 index.css 的 `.glass`）。
- */
-export function GlassButton(props: {
-  label: string
-  text?: string
-  onClick?: () => void
-  size?: number
-  dark?: boolean
-  badge?: boolean
-  pressed?: boolean
-  style?: import("nsh").ViewStyle
-  children: JSX.Element
-}) {
-  const size = () => props.size ?? 40
-  return (
-    <View
-      onPress={props.onClick}
-      role="button"
-      accessibilityLabel={props.label}
-      style={{
-        flexShrink: 0,
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 8,
-        borderRadius: 999,
-        ...glass,
-        ...(props.dark ? glassDark : null),
-        ...(props.pressed ? glassPressed : null),
-        ...(props.text
-          ? { height: size(), minWidth: size(), paddingHorizontal: 14 }
-          : { width: size(), height: size() }),
-        ...(props.style ?? {}),
-      }}
-    >
-      {/* `.glass::before` 的径向高光 */}
-      <View
-        style={{
-          position: "absolute",
-          left: 0,
-          top: 0,
-          right: 0,
-          bottom: 0,
-          borderRadius: 999,
-          ...glassSheen,
-        }}
-      />
-      {props.children}
-      {props.text && (
-        <Text
-          style={{
-            fontSize: 14,
-            fontWeight: "500",
-            letterSpacing: -0.14,
-            color: props.dark ? "#fff" : "rgba(0,0,0,0.75)",
-          }}
-        >
-          {props.text}
-        </Text>
-      )}
-      {props.badge && (
-        <View
-          style={{
-            position: "absolute",
-            right: 2,
-            top: 2,
-            width: 10,
-            height: 10,
-            borderRadius: 999,
-            backgroundColor: "#22A355",
-            borderWidth: 2,
-            borderColor: "#fff",
-          }}
-        />
-      )}
-    </View>
-  )
-}
-
-export { cn }

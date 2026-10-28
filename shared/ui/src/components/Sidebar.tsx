@@ -8,14 +8,14 @@
 // - 搜索统一由顶栏搜索按钮（或 ⌘K）呼出命令面板；侧栏内的内嵌搜索框已按指示移除。
 // - 顶行是窗口拖拽区，不画自制红黄绿灯（C-23 / C-24）。
 
-import { PanResponder, Scroll, Text, View, effect, signal, type YNode } from "nsh"
+import { PanResponder, Text, View, computed, effect, signal, type YNode } from "nsh"
 import { KitPopover, StyledButton } from "../../../../apps/gallery/src/kit"
 import { ScrollShadow } from "../../../../apps/gallery/src/kit-controls"
 import { AlertDialog } from "../../../../apps/gallery/src/kit-overlays"
 import { MenuBody, type MenuEntry } from "../../../../apps/gallery/src/kit-navigation"
 import type { Bot, Message } from "../data"
 import { initialsOf, MAX_PINS } from "../data"
-import { cn, useIsDesktop } from "../lib"
+import { useIsDesktop } from "../lib"
 import { getItem, setItem } from "../store"
 import { sidebarBg, type SidebarBgId } from "../theme"
 import Avatar from "./Avatar"
@@ -244,7 +244,9 @@ export default function Sidebar(props: {
     if (b.unread || b.status === "needs-you") return preview(b.messages.at(-1))
     return null
   }
-  const anyBubble = () => pins().some((b) => bubbleFor(b))
+  // 置顶区有没有气泡（决定整行的顶部留白）：computed 只在 bots/typing 变了才重算，
+  // 原来是每行 paddingTop 里调一遍（N 行 × O(pins×消息)）。
+  const anyBubble = computed(() => pins().some((b) => bubbleFor(b)))
 
   return (
     <If when={props.visible()}>
@@ -739,4 +741,3 @@ export default function Sidebar(props: {
   )
 }
 
-export { cn }

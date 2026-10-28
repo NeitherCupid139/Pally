@@ -8,9 +8,8 @@
 // - Composer 的「添加」菜单是画廊 KitPopover + MenuBody（C-8 已解除：点外部 / ESC 收起）。
 
 import { Button, Input } from "nsh/base"
-import { Scroll, Text, View, effect, signal, type YNode } from "nsh"
+import { Text, View, effect, signal, type YNode } from "nsh"
 import type { Bot } from "../data"
-import { cn } from "../lib"
 import { KitPopover, StyledButton } from "../../../../apps/gallery/src/kit"
 import { ScrollShadow } from "../../../../apps/gallery/src/kit-controls"
 import { MenuBody } from "../../../../apps/gallery/src/kit-navigation"
@@ -446,4 +445,3 @@ export default function Chat(props: {
   )
 }
 
-export { cn }

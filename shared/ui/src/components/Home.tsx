@@ -11,6 +11,7 @@ import {
   Scroll,
   Text,
   View,
+  computed,
   createAnimatedValue,
   effect,
   openUrl,
@@ -19,64 +20,19 @@ import {
   type TextStyle,
   type YNode,
 } from "nsh"
-import { Canvas } from "nsh"
-import { platform, windowSize } from "nsh"
 import { KitPopover, StyledButton } from "../../../../apps/gallery/src/kit"
 import { ScrollShadow } from "../../../../apps/gallery/src/kit-controls"
 import { ToggleButton } from "../../../../apps/gallery/src/kit-buttons"
-import type { AppId, Bot } from "../data"
-import { cn, useIsDesktop } from "../lib"
-import { liveTasks } from "../bridge"
+import type { AppId } from "../data"
+import { useIsDesktop } from "../lib"
 import { getItem, setItem } from "../store"
 import { glass } from "../theme"
 import Avatar, { AppTile } from "./Avatar"
 import { Icons } from "../../../components/src/Icons"
 import { Spinner } from "./Spinner"
-import { deriveTasks, type Task } from "./Tasks"
+import { CLI_BOT, type Task } from "./Tasks"
 
 /* -------------------------------------------------------------- helpers */
-
-/** 本机 `pally` 任务的展示外观：它们没有对应的 bot 会话，用一个中性身份。 */
-const CLI_BOT: Bot = {
-  id: "__pally_cli__",
-  name: "本机 pally",
-  color: "#141414",
-  shape: "round",
-  face: "dots",
-  status: "idle",
-  time: "",
-  messages: [],
-}
-
-/** CLI 任务状态 → 看板三列。终态失败类也放「今日完成」，detail 写清状态。 */
-const CLI_KIND: Record<string, { kind: "needs" | "working" | "done"; detail: string }> = {
-  queued: { kind: "working", detail: "排队中" },
-  running: { kind: "working", detail: "运行中" },
-  waiting_approval: { kind: "needs", detail: "等你确认" },
-  succeeded: { kind: "done", detail: "已完成" },
-  failed: { kind: "done", detail: "运行失败" },
-  cancelled: { kind: "done", detail: "已取消" },
-  timed_out: { kind: "done", detail: "已超时" },
-  rejected: { kind: "done", detail: "被拒绝" },
-  interrupted: { kind: "done", detail: "被中断" },
-}
-
-/** 本机任务 → 看板行（`liveTasks` 是宿主推来的真实快照）。 */
-function cliTasks(tasks: { id: string; title: string; state: string; needs_human: boolean }[]): Task[] {
-  return tasks.map((t) => {
-    const meta = CLI_KIND[t.needs_human ? "waiting_approval" : t.state] ?? {
-      kind: "working" as const,
-      detail: t.state,
-    }
-    return {
-      bot: CLI_BOT,
-      kind: meta.kind,
-      title: t.title || "(未命名任务)",
-      detail: meta.detail,
-    }
-  })
-}
-
 
 function Tile(props: {
   title: string
@@ -999,10 +955,7 @@ type WidgetId =
   | "music"
   | "notes"
   | "photos"
-  | "stats"
-  | "needs"
-  | "working"
-  | "done"
+
 interface Slot {
   id: WidgetId
   size: Size
@@ -1053,26 +1006,6 @@ const WIDGETS: Record<WidgetId, { name: string; desc: string; icon: JSX.Element 
     name: "回忆",
     desc: "去年今日相册与精选回忆",
     icon: <AppTile app="photos" size={22} />,
-  },
-  stats: {
-    name: "任务看板",
-    desc: "等待处理、进行中与今日完成",
-    icon: <Icons name="list-checks" size={18} />,
-  },
-  needs: {
-    name: "等待处理",
-    desc: "等你批准的审批与登录",
-    icon: <Icons name="bell" size={18} />,
-  },
-  working: {
-    name: "进行中",
-    desc: "此刻在干活的助理",
-    icon: <Icons name="list-checks" size={18} />,
-  },
-  done: {
-    name: "今日完成",
-    desc: "做完的活",
-    icon: <Icons name="check" size={18} />,
   },
 }
 
@@ -1461,196 +1394,6 @@ function BoardWidget(props: {
   )
 }
 
-function StatsWidget(props: {
-  stats: { label: string; value: string | number; color?: string }[]
-  desktop: boolean
-}) {
-  return (
-    <View
-      style={{
-        minWidth: 0,
-        flex: 1,
-        display: "grid",
-        gridTemplateColumns: props.desktop ? "repeat(3, 1fr)" : "repeat(2, 1fr)",
-        gap: props.desktop ? 12 : 8,
-      }}
-    >
-      {props.stats.map((s) => (
-        <View style={{ borderRadius: 20, backgroundColor: "#F4F4F1", paddingHorizontal: 16, paddingVertical: 14 }}>
-          <Text style={{ fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
-            {s.label}
-          </Text>
-          <Text
-            style={{
-              marginTop: 2,
-              fontSize: 28,
-              fontWeight: "600",
-              lineHeight: 34,
-              letterSpacing: -0.84,
-              color: s.color ?? "#141414",
-              fontVariant: ["tabular-nums"],
-            }}
-          >
-            {s.value}
-          </Text>
-        </View>
-      ))}
-    </View>
-  )
-}
-
-function TaskListWidget(props: {
-  kind: "needs" | "working"
-  tasks: Task[]
-  onOpen: (id: string) => void
-  wide: boolean
-}) {
-  const needs = props.kind === "needs"
-  return (
-    <Tile
-      title={needs ? "等你处理" : "干活中"}
-      icon={
-        needs ? (
-          <View
-            style={{
-              width: 10,
-              height: 10,
-              borderRadius: 999,
-              backgroundColor: "#D9640F",
-              animationName: "pulse",
-              animationDuration: "1.6s",
-              animationIterationCount: "infinite",
-            }}
-          />
-        ) : (
-          <Spinner size={16} color="#2F6BEA" />
-        )
-      }
-      aside={
-        <Count
-          n={props.tasks.length}
-          tone={props.tasks.length ? (needs ? "amber" : "blue") : "gray"}
-        />
-      }
-      style={needs ? { backgroundColor: "#FBEFE4" } : undefined}
-    >
-      {props.tasks.length ? (
-        <View
-          style={{
-            display: "grid",
-            gridTemplateColumns: props.wide ? "repeat(2, 1fr)" : "1fr",
-            gap: 6,
-          }}
-        >
-          {props.tasks.map((t, i) => (
-            <TaskRow t={t} onOpen={props.onOpen} />
-          ))}
-        </View>
-      ) : needs ? (
-        <View
-          style={{
-            flex: 1,
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 8,
-            borderRadius: 18,
-            backgroundColor: "rgba(255,255,255,0.7)",
-            paddingHorizontal: 16,
-            paddingVertical: 32,
-          }}
-        >
-          <View
-            style={{
-              width: 36,
-              height: 36,
-              alignItems: "center",
-              justifyContent: "center",
-              borderRadius: 999,
-              backgroundColor: "#22A355",
-            }}
-          >
-            <Icons name="check" size={18} strokeWidth={2.6} color="#fff" />
-          </View>
-          <Text style={{ fontSize: 14, lineHeight: 17.5, textAlign: "center", color: "rgba(0,0,0,0.5)" }}>
-            一切妥当。bot 需要你确认时会在这里找你。
-          </Text>
-        </View>
-      ) : (
-        <Text style={{ fontSize: 14, color: "rgba(0,0,0,0.45)" }}>
-          现在没有 bot 在干活。
-        </Text>
-      )}
-    </Tile>
-  )
-}
-
-function DoneWidget(props: {
-  tasks: Task[]
-  onOpen: (id: string) => void
-  desktop: boolean
-  wide: boolean
-}) {
-  const cols = props.wide ? 3 : props.desktop ? 2 : 1
-  return (
-    <Tile
-      title="今日完成"
-      icon={<Icons name="check" size={18} color="rgba(0,0,0,0.45)" />}
-      aside={<Count n={props.tasks.length} tone={props.tasks.length ? "green" : "gray"} />}
-    >
-      {props.tasks.length ? (
-        <View style={{ display: "grid", gridTemplateColumns: `repeat(${cols}, 1fr)`, gap: 6 }}>
-          {props.tasks.map((t, i) => (
-            <View>
-              <View
-                onPress={() => props.onOpen(t.bot.id)}
-                role="button"
-                style={{
-                  width: "100%",
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 10,
-                  borderRadius: 14,
-                  backgroundColor: "#fff",
-                  paddingHorizontal: 12,
-                  paddingVertical: 10,
-                  boxShadow: "0 0 0 1px rgba(0,0,0,.04)",
-                }}
-              >
-                <View
-                  style={{
-                    width: 20,
-                    height: 20,
-                    flexShrink: 0,
-                    alignItems: "center",
-                    justifyContent: "center",
-                    borderRadius: 999,
-                    backgroundColor: "#22A355",
-                  }}
-                >
-                  <Icons name="check" size={11} strokeWidth={3} color="#fff" />
-                </View>
-                <View style={{ minWidth: 0, flex: 1 }}>
-                  <Text numberOfLines={1} style={{ fontSize: 14, fontWeight: "500", letterSpacing: -0.2 }}>
-                    {t.title}
-                  </Text>
-                  <Text numberOfLines={1} style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
-                    {t.bot.name} · {t.detail}
-                  </Text>
-                </View>
-              </View>
-            </View>
-          ))}
-        </View>
-      ) : (
-        <Text style={{ fontSize: 14, color: "rgba(0,0,0,0.45)" }}>
-          做完的活会汇总在这里。
-        </Text>
-      )}
-    </Tile>
-  )
-}
-
 /* ------------------------------------------------------------ greeting */
 
 const greet = (h: number) =>
@@ -1981,9 +1724,9 @@ function TodaySummary(props: {
 }
 
 export default function Home(props: {
-  /** 数据一律走访问器：值传进来就冻在挂载那一刻（COMPAT C-28）。 */
-  bots: () => Bot[]
-  typing: () => Record<string, boolean>
+  /** 数据一律走访问器：值传进来就冻在挂载那一刻（COMPAT C-28）。
+   *  `tasks` 由 App 的 computed 算好（deriveTasks 全仓只跑一次，C-47）。 */
+  tasks: () => Task[]
   userName: () => string
   connections: () => Record<AppId, boolean>
   /** 显隐也走访问器；根节点包 `<If>`（不渲染时子树卸载，与原 `return null` 等价——
@@ -2004,10 +1747,6 @@ export default function Home(props: {
     .catch(() => {})
   const editing = signal(false)
   const desktop = useIsDesktop()
-  // 旧布局槽位（stats/needs/working/done）的内部列数；parseLayout 会把含它们的存量
-  // 布局迁移到默认布局，这些分支实际不可达，保留只为编译完整。
-  const wide = platform.idiom === "desktop" && windowSize().width >= 1280
-
   effect(() => {
     const snapshot = JSON.stringify(layout())
     void setItem(LAYOUT_KEY, snapshot).catch(() => {
@@ -2018,38 +1757,33 @@ export default function Home(props: {
   const now = new Date()
   // NSH：props 不能解构（解构即快照），派生值都写成 accessor（COMPAT C-28）。
   // 真实 CLI 任务与演示任务同表：本机任务排前面（它们是真的）。
-  const tasks = () => [...cliTasks(liveTasks()), ...deriveTasks(props.bots(), props.typing())]
-  const needs = () => tasks().filter((t) => t.kind === "needs")
-  const working = () => tasks().filter((t) => t.kind === "working")
-  const done = () => tasks().filter((t) => t.kind === "done").reverse()
+  // computed：tasks（App 层已算好）不变就不重算；一次遍历分出三桶
+  // （原来是 needs/working/done 各自 filter 全表 = 每读一遍扫三遍）。
+  const tasks = () => props.tasks()
+  const buckets = computed(() => {
+    const needs: Task[] = []
+    const working: Task[] = []
+    const done: Task[] = []
+    for (const t of tasks()) {
+      if (t.kind === "needs") needs.push(t)
+      else if (t.kind === "working") working.push(t)
+      else done.push(t)
+    }
+    done.reverse()
+    return { needs, working, done }
+  })
+  const needs = () => buckets().needs
+  const working = () => buckets().working
+  const done = () => buckets().done
   const date = now.toLocaleDateString("zh-CN", {
     weekday: "long",
     month: "long",
     day: "numeric",
   })
 
-  const stats = () => [
-    {
-      label: "等你处理",
-      value: needs().length as string | number,
-      color: needs().length ? "#D9640F" : undefined,
-    },
-    {
-      label: "进行中",
-      value: working().length as string | number,
-      color: working().length ? "#2F6BEA" : undefined,
-    },
-    {
-      label: "今日完成",
-      value: done().length as string | number,
-      color: done().length ? "#1F8A47" : undefined,
-    },
-  ]
-
   const render = (id: WidgetId): JSX.Element => {
     switch (id) {
       case "board":
-      case "stats":
         return (
           <BoardWidget
             needs={needs()}
@@ -2059,10 +1793,6 @@ export default function Home(props: {
             desktop={desktop}
           />
         )
-      case "needs":
-        return <TaskListWidget kind="needs" tasks={needs()} onOpen={props.onOpen} wide={wide} />
-      case "working":
-        return <TaskListWidget kind="working" tasks={working()} onOpen={props.onOpen} wide={wide} />
       case "calendar":
         return (
           <CalendarTile
@@ -2127,8 +1857,6 @@ export default function Home(props: {
             onPress={() => void openUrl("photos-redirect://")}
           />
         )
-      case "done":
-        return <DoneWidget tasks={done()} onOpen={props.onOpen} desktop={desktop} wide={wide} />
     }
   }
 
@@ -2141,9 +1869,7 @@ export default function Home(props: {
     })
   // accessor：布局变化（增删组件）后可加清单要实时跟随（C-28）。
   const hidden = () =>
-    (Object.keys(WIDGETS) as WidgetId[]).filter(
-      (id) => !["stats", "needs", "working", "done"].includes(id) && !layout().some((s) => s.id === id),
-    )
+    (Object.keys(WIDGETS) as WidgetId[]).filter((id) => !layout().some((s) => s.id === id))
 
   return (
     <If when={props.visible()}>
@@ -2405,4 +2131,3 @@ export default function Home(props: {
   )
 }
 
-export { cn }

@@ -9,7 +9,6 @@
 import { Text, View, signal, type JSX } from "nsh"
 import type { AppId, Bot, Message } from "../data"
 import { APPS, type Draft } from "../data"
-import { cn } from "../lib"
 import Avatar, { AppTile } from "./Avatar"
 import { DeployCard, HotelsCard, PrCard, RideCard } from "./GenUI"
 import { Icons } from "../../../components/src/Icons"
@@ -1016,4 +1015,3 @@ function BotView(props: {
   )
 }
 
-export { cn }

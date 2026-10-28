@@ -13,7 +13,7 @@
 //   汇总时间可调；Bot 可改名 / 删除（画廊 AlertDialog）；断开应用二次确认；
 //   新增「关于」。偏好与已连应用经 `src/store.ts` 跨启动保留（App.tsx）。
 
-import { Scroll, Text, View, signal, type JSX, type ViewStyle } from "nsh"
+import { Text, View, signal, type JSX, type ViewStyle } from "nsh"
 import { Tabs } from "../../../../apps/gallery/src/kit-navigation"
 import { Input as KitInput, Select, selectFlat, Switch } from "../../../../apps/gallery/src/kit-forms"
 import { StyledButton } from "../../../../apps/gallery/src/kit"
@@ -24,7 +24,6 @@ import { CloseButton } from "../../../../apps/gallery/src/kit-buttons"
 import { AlertDialog } from "../../../../apps/gallery/src/kit-overlays"
 import type { AppId, Bot, Prefs } from "../data"
 import { APP_VERSION, APPS, CONNECTOR_APPS, initialsOf, MAX_PINS, USER } from "../data"
-import { cn } from "../lib"
 import Avatar, { AppTile, MailProviderTiles } from "./Avatar"
 import SidebarBgPicker from "./SidebarBgPicker"
 import { MailProviderDialog, providerLabel } from "./MailProviderDialog"
@@ -1167,4 +1166,3 @@ function SettingsIndex(props: { p: SettingsProps; onOpen: (id: SectionId) => voi
   )
 }
 
-export { cn }

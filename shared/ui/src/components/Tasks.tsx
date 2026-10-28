@@ -5,12 +5,12 @@
 // - 宽屏判断用 `isWide()`（无媒体查询类，靠响应式 `windowSize()`，C-9）。
 // - 「本机任务」段的数据只来自宿主桥，CLI 不在时整段不显示（C-25）。
 
-import { Scroll, Text, View } from "nsh"
+import { computed, Text, View } from "nsh"
 import { StyledButton } from "../../../../apps/gallery/src/kit"
 import { ScrollShadow } from "../../../../apps/gallery/src/kit-controls"
 import { bridgeCommand, liveApprovals, liveTasks, type LiveTask } from "../bridge"
 import type { Bot } from "../data"
-import { cn, useIsDesktop } from "../lib"
+import { useIsDesktop } from "../lib"
 import Avatar from "./Avatar"
 import { Icons, type IconsName } from "../../../components/src/Icons"
 import { Spinner } from "./Spinner"
@@ -23,6 +23,47 @@ export interface Task {
   title: string
   detail: string
   progress?: number
+}
+
+/** 本机 `pally` 任务的展示外观：它们没有对应的 bot 会话，用一个中性身份。 */
+export const CLI_BOT: Bot = {
+  id: "__pally_cli__",
+  name: "本机 pally",
+  color: "#141414",
+  shape: "round",
+  face: "dots",
+  status: "idle",
+  time: "",
+  messages: [],
+}
+
+/** CLI 任务状态 → 看板三列。终态失败类也放「今日完成」，detail 写清状态。 */
+const CLI_KIND: Record<string, { kind: "needs" | "working" | "done"; detail: string }> = {
+  queued: { kind: "working", detail: "排队中" },
+  running: { kind: "working", detail: "运行中" },
+  waiting_approval: { kind: "needs", detail: "等你确认" },
+  succeeded: { kind: "done", detail: "已完成" },
+  failed: { kind: "done", detail: "运行失败" },
+  cancelled: { kind: "done", detail: "已取消" },
+  timed_out: { kind: "done", detail: "已超时" },
+  rejected: { kind: "done", detail: "被拒绝" },
+  interrupted: { kind: "done", detail: "被中断" },
+}
+
+/** 本机任务 → 看板行（`liveTasks` 是宿主推来的真实快照）。 */
+export function cliTasks(tasks: { id: string; title: string; state: string; needs_human: boolean }[]): Task[] {
+  return tasks.map((t) => {
+    const meta = CLI_KIND[t.needs_human ? "waiting_approval" : t.state] ?? {
+      kind: "working" as const,
+      detail: t.state,
+    }
+    return {
+      bot: CLI_BOT,
+      kind: meta.kind,
+      title: t.title || "(未命名任务)",
+      detail: meta.detail,
+    }
+  })
 }
 
 export function deriveTasks(
@@ -170,12 +211,23 @@ export default function TasksPage(props: {
   onOpen: (botId: string) => void
 }) {
   // NSH：props 不能解构（解构即快照），派生值写成 accessor（COMPAT C-28）。
-  const tasks = () => deriveTasks(props.bots(), props.typing())
-  const by = (k: Kind) => tasks().filter((t) => t.kind === k)
-  const needs = () => by("needs")
-  const working = () => by("working")
+  // 一次遍历分三桶（原来是 needs/working/done 各自 filter 全表，每次读扫一遍）。
+  const buckets = computed(() => {
+    const needs: Task[] = []
+    const working: Task[] = []
+    const done: Task[] = []
+    for (const t of deriveTasks(props.bots(), props.typing())) {
+      if (t.kind === "needs") needs.push(t)
+      else if (t.kind === "working") working.push(t)
+      else done.push(t)
+    }
+    done.reverse()
+    return { needs, working, done }
+  })
+  const needs = () => buckets().needs
+  const working = () => buckets().working
   /** 已完成的倒序（最近完成的排前面）。 */
-  const done = () => [...by("done")].reverse()
+  const done = () => buckets().done
   const wide = useIsDesktop()
 
   // Tasks 是「移动端专用」页（宽屏由 `isWide()` 判断，见 COMPAT C-9）。
@@ -479,4 +531,3 @@ export function TabBar(props: {
   )
 }
 
-export { cn }
