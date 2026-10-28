@@ -12,15 +12,13 @@ import {
   Text,
   View,
   computed,
-  createAnimatedValue,
   effect,
   openUrl,
   signal,
   type JSX,
   type TextStyle,
-  type YNode,
 } from "nsh"
-import { KitPopover, StyledButton } from "../../../../apps/gallery/src/kit"
+import { KitTooltip, StyledButton } from "../../../../apps/gallery/src/kit"
 import { ScrollShadow } from "../../../../apps/gallery/src/kit-controls"
 import { ToggleButton } from "../../../../apps/gallery/src/kit-buttons"
 import type { AppId } from "../data"
@@ -1471,216 +1469,139 @@ function WeatherInline() {
   )
 }
 
-/** 右侧堆叠预览：平时收起不可见，鼠标悬停到整行时才浮现——三张迷你卡先叠在
- *  一起再散开成一眼能读的列表（悬停态由 `SummaryRow` 给，见 `revealed`）。
- *
- *  展开/收起用动画值驱动 transform 与 opacity（`style` 里的派生值会冻结，
- *  C-28）；卡片内容本身是静态文案，跟着数据走。 */
-function MiniStack(props: {
-  items: { lead: string; text: string; tint: string; fg: string }[]
-  /** 是否展开（访问器：悬停态在整行上，不在这一小块上）。 */
-  revealed: () => boolean
-  onOpen: () => void
+/** 摘要行气泡里的明细（与原来点按浮层的同一份内容）。`Tooltip` 不接收指针
+ *  （`nsh/base` 的既有语义：指针压上去就等于离开），所以气泡底部的去处只作一句
+ *  提示文案，真正的动作挂在整行上（见 `SummaryRow`）。气泡是浮层、拿不到触发器
+ *  的宽度，宽度给死 264——每行弹出来的大小因此一致。 */
+function RowDetails(props: {
+  details: { title: string; sub?: string }[]
+  /** 气泡底部一句「点这行去哪儿」。 */
+  hint: string
 }) {
-  const open = createAnimatedValue(0)
-  // 行悬停→展开，离开→收拢；每张卡错峰淡入，读起来是「先叠好再散开」。
-  effect(() => {
-    const on = props.revealed()
-    void open.timing(on ? 1 : 0, { duration: on ? 220 : 150, easing: "easeOut" })
-  })
-  const cards = props.items.slice(0, 3)
   return (
-    <View
-      onPress={props.onOpen}
-      role="button"
-      accessibilityLabel="查看这一项的明细"
-      style={{ width: 122, height: 58, flexShrink: 0, position: "relative" }}
-    >
-      {cards.map((c, i) => (
-        <View
-          style={{
-            position: "absolute",
-            left: 0,
-            top: 0,
-            width: 122,
-            height: 30,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 6,
-            paddingHorizontal: 8,
-            borderRadius: 9,
-            backgroundColor: "#fff",
-            boxShadow: "0 1px 2px rgba(0,0,0,0.07)",
-            zIndex: 10 - i,
-            // 收起态整块不可见；错峰淡入（i 越大越晚），散开过程自然读成「一叠」。
-            opacity: open.interpolate({
-              inputRange: [i * 0.15, i * 0.15 + 0.5],
-              outputRange: [0, 1],
-            }),
-            transform: [
-              {
-                translateY: open.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [16 + i * 4, i * 14],
-                }),
-              },
-              {
-                translateX: open.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [8, 0],
-                }),
-              },
-              {
-                scale: open.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [0.92, 1],
-                }),
-              },
-            ],
-          }}
-        >
+    <View style={{ width: 264 }}>
+      <View style={{ gap: 2 }}>
+        {props.details.map((d) => (
           <View
             style={{
-              width: 22,
-              height: 22,
-              flexShrink: 0,
+              flexDirection: "row",
               alignItems: "center",
-              justifyContent: "center",
-              borderRadius: 7,
-              backgroundColor: c.tint,
+              gap: 10,
+              borderRadius: 10,
+              paddingHorizontal: 8,
+              paddingVertical: 7,
             }}
           >
-            <Text style={{ fontSize: 10.5, fontWeight: "700", color: c.fg }}>{c.lead}</Text>
+            <View
+              style={{
+                width: 5,
+                height: 5,
+                flexShrink: 0,
+                borderRadius: 999,
+                backgroundColor: "rgba(0,0,0,0.2)",
+              }}
+            />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text numberOfLines={1} style={{ fontSize: 13, fontWeight: "500", color: "#141414" }}>
+                {d.title}
+              </Text>
+              {!!d.sub && (
+                <Text numberOfLines={1} style={{ marginTop: 1, fontSize: 11.5, color: "rgba(0,0,0,0.42)" }}>
+                  {d.sub}
+                </Text>
+              )}
+            </View>
           </View>
-          <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, fontSize: 11.5, color: "rgba(0,0,0,0.62)" }}>
-            {c.text}
-          </Text>
-        </View>
-      ))}
+        ))}
+      </View>
+      <View style={{ height: 1, marginVertical: 6, backgroundColor: "rgba(0,0,0,0.06)" }} />
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 6,
+          paddingHorizontal: 8,
+          paddingVertical: 2,
+        }}
+      >
+        <Icons name="chevron-right" size={13} color="rgba(0,0,0,0.35)" />
+        <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, fontSize: 12, color: "rgba(0,0,0,0.5)" }}>
+          {props.hint}
+        </Text>
+      </View>
     </View>
   )
 }
 
-/** 顶部的一行要点：图标 + 文案 + 右侧堆叠（悬停整行才展开）；点开是这一项的
- *  明细浮层。悬停目标放在整行上，不再只限右侧那一小块。 */
+/** 顶部摘要的一行要点：图标 + 一句带数字的总结。指针停在这句上（桌面端）就贴着
+ *  它弹出明细气泡——画廊 `KitTooltip`（挂 `nsh/base` 的 `Tooltip`：指针停上即现、
+ *  离开或按下即收，气泡不接收指针）。
+ *
+ *  2026-10-28 人工报「明细跑到最右边去了，应该在数字附近」：此前是行尾一块 122pt
+ *  的堆叠小卡（悬停整行才铺开）+ 点按浮层（`KitPopover` 锚在行尾、`align: end`），
+ *  气泡的锚点是行尾而不是数字。现在锚点就是被悬停的这句话，`align: start` 让它从
+ *  句子左侧（数字在句子开头）展开。
+ *
+ *  触发器包壳用 `flex: 1` 撑满整行剩余宽度：`KitTooltip` 默认 `alignSelf: flex-start`
+ *  会缩到文字宽，悬停区太小；铺满后指针落在句子任意处都算「悬停这一项」。（`alignSelf`
+ *  仍写成 `center`：`stretch` 会让包壳长到整行 44pt，包壳里是纵排，文字会被顶到上边、
+ *  不再与图标对齐。）
+ *  点按落点也是整行（气泡不接收指针，动作只能挂在这里）。 */
 function SummaryRow(props: {
   /** 行首图标（App 瓷片或指标徽章）。 */
   icon: JSX.Element
-  iconSize: number
+  /** 行内文案：整句是气泡的触发器，数字自己用 `strong` 加粗。 */
   label: JSX.Element
+  /** 气泡里列出的这一行的明细。 */
   details: { title: string; sub?: string }[]
-  stack: { lead: string; text: string; tint: string; fg: string }[]
-  /** 浮层底部「全部查看」的落点。 */
+  /** 点这一行的落点。 */
   onOpenAll: () => void
-  openAllLabel: string
+  /** 无障碍读屏标签，也是气泡底部那句「点这行去哪儿」。 */
+  openHint: string
+  /** 桌面档字号大一档（桌面两列，每列只有半屏宽）。 */
+  desktop: boolean
 }) {
-  const anchor = signal<YNode | null>(null)
-  const open = signal(false)
-  const hovered = signal(false)
   return (
     <View
-      onHoverIn={() => hovered.set(true)}
-      onHoverOut={() => hovered.set(false)}
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 10,
-        minHeight: 58,
-      }}
+      role="button"
+      accessibilityLabel={props.openHint}
+      onPress={props.onOpenAll}
+      style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44 }}
     >
       {props.icon}
-      <View
-        role="button"
-        accessibilityLabel="查看明细"
-        onPress={() => open.set(true)}
-        style={{ flex: 1, minWidth: 0 }}
+      <KitTooltip
+        placement="bottom"
+        align="start"
+        content={<RowDetails details={props.details} hint={props.openHint} />}
+        triggerStyle={{ flex: 1, minWidth: 0, alignSelf: "center" }}
       >
-        <Text numberOfLines={1} style={{ fontSize: props.iconSize > 20 ? 17 : 15.5, lineHeight: props.iconSize > 20 ? 25 : 23, letterSpacing: -0.15, color: "rgba(0,0,0,0.42)" }}>
+        <Text
+          numberOfLines={2}
+          style={{
+            fontSize: props.desktop ? 17 : 15.5,
+            lineHeight: props.desktop ? 25 : 23,
+            letterSpacing: -0.15,
+            color: "rgba(0,0,0,0.42)",
+          }}
+        >
           {props.label}
         </Text>
-      </View>
-
-      <View ref={(node) => anchor.set(node)}>
-        <MiniStack items={props.stack} revealed={() => hovered()} onOpen={() => open.set(true)} />
-      </View>
-
-      <KitPopover
-        open={open}
-        anchor={anchor}
-        width={300}
-        placement="bottom"
-        align="end"
-        onClose={() => open.set(false)}
-      >
-        <View style={{ padding: 6, gap: 2 }}>
-          {props.details.map((d) => (
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 10,
-                borderRadius: 10,
-                paddingHorizontal: 8,
-                paddingVertical: 7,
-              }}
-            >
-              <View
-                style={{
-                  width: 5,
-                  height: 5,
-                  flexShrink: 0,
-                  borderRadius: 999,
-                  backgroundColor: "rgba(0,0,0,0.2)",
-                }}
-              />
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text numberOfLines={1} style={{ fontSize: 13, fontWeight: "500", color: "#141414" }}>
-                  {d.title}
-                </Text>
-                {!!d.sub && (
-                  <Text numberOfLines={1} style={{ marginTop: 1, fontSize: 11.5, color: "rgba(0,0,0,0.42)" }}>
-                    {d.sub}
-                  </Text>
-                )}
-              </View>
-            </View>
-          ))}
-          <View style={{ height: 1, marginVertical: 4, backgroundColor: "rgba(0,0,0,0.06)" }} />
-          <View
-            role="button"
-            onPress={() => {
-              open.set(false)
-              props.onOpenAll()
-            }}
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              borderRadius: 10,
-              paddingHorizontal: 8,
-              paddingVertical: 8,
-            }}
-          >
-            <Text style={{ fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>
-              {props.openAllLabel}
-            </Text>
-            <Icons name="chevron-right" size={14} color="rgba(0,0,0,0.35)" />
-          </View>
-        </View>
-      </KitPopover>
+      </KitTooltip>
     </View>
   )
 }
 
 /** 顶部六行要点：待办 / 邮件 / 日程 / 消费 / 运动 / 心情。
- *  左边一句总结；右侧的小卡默认收起，鼠标移到整行上才铺开看清是哪几件。 */
+ *  桌面两列（左三条「外面的事」：待办 / 邮件 / 日程；右三条「自己的状态」：
+ *  消费 / 运动 / 心情），移动一列六行（2026-10-28 人工指示「左边三条右边三条」）。
+ *  每行的明细靠悬停这句话弹气泡（见 `SummaryRow`），不再占行尾。 */
 function TodaySummary(props: {
   tasks: () => Task[]
   needs: () => number
   working: () => number
   done: () => number
   desktop: boolean
-  /** 行点击的落点：待办/日程 → 时间线，邮件 → 邮件助理会话。 */
+  /** 行点击的落点：待办 / 日程 / 消费 → 时间线，邮件 / 运动 / 心情 → 对应助理会话。 */
   onTimeline: () => void
   onOpen: (botId: string) => void
 }) {
@@ -1696,72 +1617,37 @@ function TodaySummary(props: {
 
   /** 待办行：等你确认的那几件（带助理名）。 */
   const pendingTasks = () => props.tasks().filter((t) => t.kind === "needs")
-  const taskStack = () =>
-    pendingTasks()
-      .slice(0, 3)
-      .map((t) => ({
-        lead: "待",
-        text: t.title,
-        tint: "#FBEBDD",
-        fg: "#B4520F",
-      }))
-
-  const mailStack = () =>
-    MAILS.slice(0, 3).map((m) => ({
-      lead: m.sender.slice(0, 1),
-      text: m.title,
-      tint: m.unread ? "#EBF3FF" : "#F1F1EF",
-      fg: m.unread ? "#2F6BEA" : "rgba(0,0,0,0.45)",
-    }))
-
-  const calStack = () =>
-    CALENDAR_EVENTS.slice(0, 3).map((e) => ({
-      lead: e.time.slice(0, 2),
-      text: e.title,
-      tint: "#E8F0FE",
-      fg: "#2F6BEA",
-    }))
 
   /** 消费行：今天的三笔与合计。 */
   const spendTotal = () => SPEND_ITEMS.reduce((s, x) => s + x.amount, 0)
-  const spendStack = () =>
-    SPEND_ITEMS.slice(0, 3).map((s) => ({
-      lead: "¥",
-      text: `${s.title} ¥${s.amount}`,
-      tint: "#FDEBE4",
-      fg: "#E2622C",
-    }))
 
   /** 运动行：时长与消耗取自 `EXERCISE_ITEMS`，此处汇总。 */
   const moveMin = () => EXERCISE_ITEMS.reduce((s, x) => s + x.min, 0)
   const moveKcal = () => EXERCISE_ITEMS.reduce((s, x) => s + x.kcal, 0)
-  const moveStack = () =>
-    EXERCISE_ITEMS.slice(0, 3).map((e) => ({
-      lead: "动",
-      text: e.name,
-      tint: "#DFF0E4",
-      fg: "#1F8A47",
-    }))
 
   /** 心情行：以最新一条为主。 */
   const moodNow = () => MOOD_ITEMS[MOOD_ITEMS.length - 1]
-  const moodStack = () =>
-    MOOD_ITEMS.slice(0, 3).map((m) => ({
-      lead: "心",
-      text: m.mood,
-      tint: "#FCE9EF",
-      fg: "#D6336C",
-    }))
 
   return (
-    <View style={{ marginTop: 10, paddingHorizontal: 4, flexDirection: "column", gap: 6 }}>
+    <View
+      style={{
+        marginTop: 10,
+        paddingHorizontal: 4,
+        display: "grid",
+        // 网格竖排填充：前三条落左列、后三条落右列，正好是「左边三条右边三条」，
+        // 行的先后仍是阅读顺序（1-6），两列的行因此逐行对齐。
+        gridTemplateColumns: props.desktop ? "repeat(2, 1fr)" : "1fr",
+        gridAutoFlow: props.desktop ? "column" : "row",
+        columnGap: props.desktop ? 28 : 0,
+        rowGap: 6,
+      }}
+    >
       <SummaryRow
         icon={<AppTile app="reminders" size={size()} />}
-        iconSize={size()}
+        desktop={props.desktop}
         onOpenAll={props.onTimeline}
-        openAllLabel="在时间线里看待办"
+        openHint="点这一行，去时间线看待办"
         details={pendingTasks().map((t) => ({ title: t.title, sub: `${t.bot.name} · ${t.detail}` }))}
-        stack={taskStack()}
         label={
           <If
             when={props.needs() > 0}
@@ -1798,14 +1684,13 @@ function TodaySummary(props: {
 
       <SummaryRow
         icon={<AppTile app="mail" size={size()} />}
-        iconSize={size()}
+        desktop={props.desktop}
         onOpenAll={() => props.onOpen("b-mail")}
-        openAllLabel="打开邮件助理"
+        openHint="点这一行，打开邮件助理"
         details={MAILS.map((m) => ({
           title: m.title,
           sub: `${m.sender} · ${m.time}${m.unread ? " · 未读" : ""}`,
         }))}
-        stack={mailStack()}
         label={
           <>
             {"收件箱 "}
@@ -1819,11 +1704,10 @@ function TodaySummary(props: {
 
       <SummaryRow
         icon={<AppTile app="calendar" size={size()} />}
-        iconSize={size()}
+        desktop={props.desktop}
         onOpenAll={props.onTimeline}
-        openAllLabel="在时间线里看日程"
+        openHint="点这一行，去时间线看日程"
         details={CALENDAR_EVENTS.map((e) => ({ title: e.title, sub: `${e.time} · ${e.loc}` }))}
-        stack={calStack()}
         label={
           <>
             {"今天 "}
@@ -1838,11 +1722,10 @@ function TodaySummary(props: {
 
       <SummaryRow
         icon={<MetricIcon name="circle-dollar-sign" bg="#FDEBE4" fg="#E2622C" size={size()} />}
-        iconSize={size()}
+        desktop={props.desktop}
         onOpenAll={props.onTimeline}
-        openAllLabel="在时间线里看今天的花销"
+        openHint="点这一行，去时间线看今天的花销"
         details={SPEND_ITEMS.map((s) => ({ title: s.title, sub: `¥${s.amount} · ${s.time}` }))}
-        stack={spendStack()}
         label={
           <>
             {"今天花了 "}
@@ -1856,11 +1739,10 @@ function TodaySummary(props: {
 
       <SummaryRow
         icon={<MetricIcon name="dumbbell" bg="#DFF0E4" fg="#1F8A47" size={size()} />}
-        iconSize={size()}
+        desktop={props.desktop}
         onOpenAll={() => props.onOpen("b-health")}
-        openAllLabel="打开健康顾问"
+        openHint="点这一行，打开健康顾问"
         details={EXERCISE_ITEMS.map((e) => ({ title: e.name, sub: `${e.detail} · ${e.kcal} 千卡` }))}
-        stack={moveStack()}
         label={
           <>
             {"运动 "}
@@ -1874,11 +1756,10 @@ function TodaySummary(props: {
 
       <SummaryRow
         icon={<MetricIcon name="heart" bg="#FCE9EF" fg="#D6336C" size={size()} />}
-        iconSize={size()}
+        desktop={props.desktop}
         onOpenAll={() => props.onOpen("b-health")}
-        openAllLabel="打开健康顾问"
+        openHint="点这一行，打开健康顾问"
         details={MOOD_ITEMS.map((m) => ({ title: m.mood, sub: `${m.at} · 状态 ${m.score}/10` }))}
-        stack={moodStack()}
         label={
           <>
             {"此刻心情 "}
@@ -2043,6 +1924,40 @@ export default function Home(props: {
 
   return (
     <If when={props.visible()}>
+    {/* 顶部常驻行（2026-10-28 人工指示：「打开时间线」应该在整屏右上角，跟对话页
+        那个「查看电脑」的位置一样）。与 `Chat.tsx` 同构：整页是「[常驻条][滚动
+        内容]」的纵列——56pt 的条不随内容滚动、按钮推在最右、贴住内容区右缘。
+        原先这枚钮放在滚动内容里那层 1180 居中列的右上角：窗口一宽就离开屏幕
+        右缘（只到居中列的边），内容一滚还跟着走。 */}
+    <View style={{ minWidth: 0, flex: 1, flexDirection: "column", backgroundColor: "#fff" }}>
+      <View
+        style={{
+          zIndex: 10,
+          flexShrink: 0,
+          borderBottomWidth: 1,
+          borderBottomColor: "rgba(0,0,0,0.06)",
+          backgroundColor: "rgba(255,255,255,0.85)",
+        }}
+      >
+        <View
+          style={{
+            height: 56,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "flex-end",
+            paddingHorizontal: 8,
+          }}
+        >
+          <StyledButton
+            label="打开时间线"
+            icon="calendar-clock"
+            iconOnly
+            variant={1}
+            size="lg"
+            onPress={props.onTimeline}
+          />
+        </View>
+      </View>
     <ScrollShadow
       style={{ minWidth: 0, flex: 1, backgroundColor: "#fff" }}
       contentStyle={{}}
@@ -2060,8 +1975,6 @@ export default function Home(props: {
           style={{
             flexDirection: "row",
             alignItems: "flex-end",
-            justifyContent: "space-between",
-            gap: 16,
             paddingTop: desktop ? 28 : 18,
           }}
         >
@@ -2097,35 +2010,6 @@ export default function Home(props: {
                 </View>
               </If>
             </View>
-          </View>
-          <View style={{ marginBottom: 4, flexShrink: 0, flexDirection: "row", alignItems: "center", gap: 8 }}>
-            {/* 时间线钮常驻右上角（人工指示：与对话页「查看电脑」同位同规格）：
-                同为 variant 1 + lg + iconOnly 的玻璃钮，编辑模式下也在。 */}
-            <StyledButton
-              label="打开时间线"
-              icon="calendar-clock"
-              iconOnly
-              variant={1}
-              size="lg"
-              onPress={props.onTimeline}
-            />
-            {editing() ? (
-              <StyledButton
-                label="完成"
-                icon="check"
-                size="lg"
-                onPress={() => editing.set(false)}
-              />
-            ) : (
-              <StyledButton
-                label="自定义主页"
-                icon="sliders-horizontal"
-                iconOnly
-                variant={1}
-                size="lg"
-                onPress={() => editing.set(true)}
-              />
-            )}
           </View>
         </View>
 
@@ -2309,8 +2193,33 @@ export default function Home(props: {
             </Text>
           </View>
         )}
+
+        {/* 自定义主页 / 完成：人工指示「设置按钮应该在这个卡片的最底部」——
+            2026-10-28 从页头右上角那块挪到内容最底下，单独一行居中；两种模式
+            共用同一个位置（进 / 出编辑态按钮不跳）。外观沿用页头那枚（variant 1
+            + iconOnly 玻璃钮），只是不再与「打开时间线」挤在同一行。 */}
+        <View style={{ marginTop: 28, flexDirection: "row", justifyContent: "center" }}>
+          {editing() ? (
+            <StyledButton
+              label="完成"
+              icon="check"
+              size="lg"
+              onPress={() => editing.set(false)}
+            />
+          ) : (
+            <StyledButton
+              label="自定义主页"
+              icon="sliders-horizontal"
+              iconOnly
+              variant={1}
+              size="lg"
+              onPress={() => editing.set(true)}
+            />
+          )}
+        </View>
       </View>
     </ScrollShadow>
+    </View>
     </If>
   )
 }
