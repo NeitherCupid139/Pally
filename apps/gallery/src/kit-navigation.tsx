@@ -474,11 +474,20 @@ function Tabs(props: {
 		</View>
 	);
 
+	/** 标签的可见宽（字宽单位）：CJK / 全角算 2，其余算 1。
+	 *  原判据是 `t.length > 4`——中文 4 字（「新联系人」）按 4 个码元算，被归进窄档，
+	 *  每段 70 装不下 4×12pt 的字，标签换行、胶囊被撑破（2026-10-28 人工报）。 */
+	const wideLabel = (s: string) => {
+		let w = 0;
+		for (const ch of s) w += ch.charCodeAt(0) > 0x2e7f ? 2 : 1;
+		return w > 4;
+	};
+	const anyWide = props.tabs.some(wideLabel);
 	const defaultWidth = props.panels
 		? 448
 		: (isSm
-			? props.tabs.length * (props.tabs.some((t) => t.length > 4) ? 84 : 70)
-			: props.tabs.length * (props.tabs.some((t) => t.length > 4) ? 96 : 84));
+			? props.tabs.length * (anyWide ? 84 : 70)
+			: props.tabs.length * (anyWide ? 96 : 84));
 	const resolvedWidth = props.width ?? props.style?.width ?? defaultWidth;
 
 	return (
