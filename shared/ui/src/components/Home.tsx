@@ -2,12 +2,14 @@
 //
 // 平台差异（编号见 COMPAT.md）：
 // - 网格断点 768pt 两列 / 1280pt 三列 + dense；容器查询只能用窗口宽度近似（C-14）。
-// - 排序只有箭头（无 HTML5 拖拽排序 API）；编辑态静态叠加（无 `anim-jiggle`，C-14）。
+// - 排序只有箭头（无 HTML5 拖拽排序 API）；**改尺寸用 `PanResponder` 拖右下角手柄**
+//   （半行 ↔ 满行，桌面端）；编辑态静态叠加（无 `anim-jiggle`，C-14）。
 // - 布局持久化在 `src/store.ts`（内存，C-15）。
 // - 入场与脉冲动画用内置近似或省略（C-1）。
 // - 安全区用固定 padding，真实安全区归宿主壳。
 
 import {
+  PanResponder,
   Scroll,
   Text,
   View,
@@ -15,12 +17,14 @@ import {
   effect,
   openUrl,
   signal,
+  windowSize,
   type JSX,
   type TextStyle,
 } from "nsh"
 import { KitTooltip, StyledButton } from "../../../../apps/gallery/src/kit"
 import { ScrollShadow } from "../../../../apps/gallery/src/kit-controls"
-import { ToggleButton } from "../../../../apps/gallery/src/kit-buttons"
+import { CloseButton } from "../../../../apps/gallery/src/kit-buttons"
+import { Modal } from "../../../../apps/gallery/src/kit-overlays"
 import type { AppId } from "../data"
 import { useIsDesktop } from "../lib"
 import { getItem, setItem } from "../store"
@@ -1081,12 +1085,15 @@ function parseLayout(raw: string | null): Slot[] {
   }
 }
 
-/** Edit chrome around a widget: remove, resize, reorder（拖拽未实现，NSH 无拖拽 API，见 COMPAT C-14）. */
-/** 编辑态的单个组件框：浮层（移除 / S-M-L / 前后移）。
+/** 编辑态的单个组件框：浮层（移除 / 拖拽改宽 / 前后移）。
+ *
  *  2026-10-27 修复：不再解构 props——slot / editing / index / count 全部
  *  收 **accessor**，在哪用读哪（C-28：解构即挂载时快照，尺寸与编辑态
- *  变化后画面全部冻结，这就是「比例调整没反应」的根源）；S/M-L 改用
- *  画廊 Kit ToggleButton（`<If>` 内部双实例，选中态可靠）。 */
+ *  变化后画面全部冻结）。
+ *
+ *  2026-10-28：尺寸不再用 S/M/L 直接切换，改成拖右下角手柄：`PanResponder`
+ *  累计 dx 过阈值就吸附到「半行（s）/ 满行（m）」，高度仍靠各卡自身
+ *  `minHeight` 统一（C-48），拖拽只动列跨度（`gridColumn`）。 */
 function Frame(props: {
   slot: () => Slot
   editing: () => boolean
@@ -1100,8 +1107,30 @@ function Frame(props: {
 }) {
   const slot = () => props.slot()
   const name = WIDGETS[slot().id].name
+  /** 本卡实测宽（`onLayout`），拖拽吸附的阈值按它的 1/4 算。 */
+  const width = signal(0)
+  const dragging = signal(false)
+  /** grant 那一刻的卡宽——拖拽中途改尺寸会让实测宽翻倍，阈值必须定住。 */
+  let baseWidth = 0
+  const pan = PanResponder.create({
+    onStartShouldSetPanResponder: () => props.desktop,
+    onMoveShouldSetPanResponder: () => props.desktop,
+    onPanResponderGrant: () => {
+      dragging.set(true)
+      baseWidth = width()
+    },
+    onPanResponderMove: (_e, gs) => {
+      if (baseWidth <= 0) return
+      // 往右拖过 1/4 卡宽 → 满行（m）；往左拖过 1/4 → 半行（s）。
+      if (gs.dx > baseWidth * 0.25) props.onResize("m")
+      else if (gs.dx < -baseWidth * 0.25) props.onResize("s")
+    },
+    onPanResponderRelease: () => dragging.set(false),
+    onPanResponderTerminate: () => dragging.set(false),
+  })
   return (
     <View
+      onLayout={(b) => width.set(b.size.width)}
       style={{
         position: "relative",
         minWidth: 0,
@@ -1162,24 +1191,6 @@ function Frame(props: {
             disabled={() => props.index() === 0}
             onPress={() => props.onMove(-1)}
           />
-          {props.desktop && (
-            <View
-              accessibilityLabel={`${name}的尺寸`}
-              style={{ flexDirection: "row", alignItems: "center", gap: 2 }}
-            >
-              {(["s", "m", "l"] as const).map((sz, i) => (
-                <ToggleButton
-                  label={sz.toUpperCase()}
-                  size="sm"
-                  inGroup
-                  first={i === 0}
-                  last={i === 2}
-                  selected={() => slot().size === sz}
-                  onToggle={() => props.onResize(sz)}
-                />
-              ))}
-            </View>
-          )}
           <StyledButton
             label={`把${name}后移`}
             icon="chevron-right"
@@ -1190,6 +1201,31 @@ function Frame(props: {
             onPress={() => props.onMove(1)}
           />
         </View>
+        {/* 拖拽改宽手柄：桌面端才生效（移动端单列，尺寸无意义）。
+            抓右下角左右拖，过阈值吸附到半行 / 满行；指示手势用 `cursor`。 */}
+        <If when={props.desktop}>
+          <View
+            {...pan.panHandlers}
+            role="button"
+            accessibilityLabel={`拖动调整${name}的宽度`}
+            style={{
+              position: "absolute",
+              right: 8,
+              bottom: 8,
+              zIndex: 21,
+              width: 32,
+              height: 32,
+              alignItems: "center",
+              justifyContent: "center",
+              borderRadius: 999,
+              cursor: "ew-resize",
+              ...glass,
+              transform: dragging() ? [{ scale: 1.08 }] : undefined,
+            }}
+          >
+            <Icons name="scaling" size={15} strokeWidth={2.2} color="rgba(0,0,0,0.7)" />
+          </View>
+        </If>
       </If>
     </View>
   )
@@ -1426,11 +1462,23 @@ function BoardWidget(props: {
 const greet = (h: number) =>
   h < 5 ? "夜深了" : h < 12 ? "早上好" : h < 18 ? "下午好" : h >= 21 ? "夜深了" : "晚上好"
 
-/** 问候旁的「此刻」：定位 + 天气 + 温度，再加一句穿衣建议。
- *  数据与 `WeatherTile` 同源（本地 mock），放在问候语右下、靠在一起。 */
+/** 问候旁的「此刻」：一句穿衣建议 + 定位 / 天气 / 温度胶囊。
+ *  数据与 `WeatherTile` 同源（本地 mock）。顺序是「建议在左、天气在右」，
+ *  整块靠这一行的最右边（人工指示）。 */
 function WeatherInline() {
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+        <View
+          style={{
+            width: 3,
+            height: 3,
+            borderRadius: 999,
+            backgroundColor: "rgba(0,0,0,0.25)",
+          }}
+        />
+        <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.5)" }}>建议穿薄外套</Text>
+      </View>
       <View
         style={{
           flexDirection: "row",
@@ -1453,17 +1501,6 @@ function WeatherInline() {
         >
           杭州 · 多云 22°
         </Text>
-      </View>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
-        <View
-          style={{
-            width: 3,
-            height: 3,
-            borderRadius: 999,
-            backgroundColor: "rgba(0,0,0,0.25)",
-          }}
-        />
-        <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.5)" }}>建议穿薄外套</Text>
       </View>
     </View>
   )
@@ -1633,143 +1670,145 @@ function TodaySummary(props: {
       style={{
         marginTop: 10,
         paddingHorizontal: 4,
-        display: "grid",
-        // 网格竖排填充：前三条落左列、后三条落右列，正好是「左边三条右边三条」，
-        // 行的先后仍是阅读顺序（1-6），两列的行因此逐行对齐。
-        gridTemplateColumns: props.desktop ? "repeat(2, 1fr)" : "1fr",
-        gridAutoFlow: props.desktop ? "column" : "row",
-        columnGap: props.desktop ? 28 : 0,
-        rowGap: 6,
+        // 桌面：两列并排——左「待办 / 邮件 / 日程」，右「消费 / 运动 / 心情」。
+        // 用两个显式 flex 列（不靠 grid-auto-flow: column——taffy 上分组不可靠）：
+        // 谁在哪一列、各有几行由 DOM 结构定死；移动端两列纵排 → 仍是阅读顺序的 6 行。
+        flexDirection: props.desktop ? "row" : "column",
+        gap: props.desktop ? 28 : 6,
       }}
     >
-      <SummaryRow
-        icon={<AppTile app="reminders" size={size()} />}
-        desktop={props.desktop}
-        onOpenAll={props.onTimeline}
-        openHint="点这一行，去时间线看待办"
-        details={pendingTasks().map((t) => ({ title: t.title, sub: `${t.bot.name} · ${t.detail}` }))}
-        label={
-          <If
-            when={props.needs() > 0}
-            else={
-              <If when={props.done() + props.working() > 0} else={<>今天没有待办，一切妥当</>}>
-                <>
-                  <Text style={strong("#1F8A47")}>{props.done()}</Text>
-                  {" 件办完了，等你处理的都清了"}
-                  <If when={props.working() > 0}>
-                    <>
-                      {"，另有 "}
-                      <Text style={strong("#2F6BEA")}>{props.working()}</Text>
-                      {" 件在进行"}
-                    </>
-                  </If>
-                </>
-              </If>
-            }
-          >
+      <View style={{ flex: 1, minWidth: 0, flexDirection: "column", gap: 6 }}>
+        <SummaryRow
+          icon={<AppTile app="reminders" size={size()} />}
+          desktop={props.desktop}
+          onOpenAll={props.onTimeline}
+          openHint="点这一行，去时间线看待办"
+          details={pendingTasks().map((t) => ({ title: t.title, sub: `${t.bot.name} · ${t.detail}` }))}
+          label={
+            <If
+              when={props.needs() > 0}
+              else={
+                <If when={props.done() + props.working() > 0} else={<>今天没有待办，一切妥当</>}>
+                  <>
+                    <Text style={strong("#1F8A47")}>{props.done()}</Text>
+                    {" 件办完了，等你处理的都清了"}
+                    <If when={props.working() > 0}>
+                      <>
+                        {"，另有 "}
+                        <Text style={strong("#2F6BEA")}>{props.working()}</Text>
+                        {" 件在进行"}
+                      </>
+                    </If>
+                  </>
+                </If>
+              }
+            >
+              <>
+                <Text style={strong("#D9640F")}>{props.needs()}</Text>
+                {" 件等你确认"}
+                <If when={props.working() > 0}>
+                  <>
+                    {"，还有 "}
+                    <Text style={strong("#2F6BEA")}>{props.working()}</Text>
+                    {" 件在进行"}
+                  </>
+                </If>
+              </>
+            </If>
+          }
+        />
+
+        <SummaryRow
+          icon={<AppTile app="mail" size={size()} />}
+          desktop={props.desktop}
+          onOpenAll={() => props.onOpen("b-mail")}
+          openHint="点这一行，打开邮件助理"
+          details={MAILS.map((m) => ({
+            title: m.title,
+            sub: `${m.sender} · ${m.time}${m.unread ? " · 未读" : ""}`,
+          }))}
+          label={
             <>
-              <Text style={strong("#D9640F")}>{props.needs()}</Text>
-              {" 件等你确认"}
-              <If when={props.working() > 0}>
-                <>
-                  {"，还有 "}
-                  <Text style={strong("#2F6BEA")}>{props.working()}</Text>
-                  {" 件在进行"}
-                </>
-              </If>
+              {"收件箱 "}
+              <Text style={strong()}>{MAILS.length}</Text>
+              {" 封新邮件，其中 "}
+              <Text style={strong("#2F6BEA")}>{unread()}</Text>
+              {" 封重点未读"}
             </>
-          </If>
-        }
-      />
+          }
+        />
 
-      <SummaryRow
-        icon={<AppTile app="mail" size={size()} />}
-        desktop={props.desktop}
-        onOpenAll={() => props.onOpen("b-mail")}
-        openHint="点这一行，打开邮件助理"
-        details={MAILS.map((m) => ({
-          title: m.title,
-          sub: `${m.sender} · ${m.time}${m.unread ? " · 未读" : ""}`,
-        }))}
-        label={
-          <>
-            {"收件箱 "}
-            <Text style={strong()}>{MAILS.length}</Text>
-            {" 封新邮件，其中 "}
-            <Text style={strong("#2F6BEA")}>{unread()}</Text>
-            {" 封重点未读"}
-          </>
-        }
-      />
+        <SummaryRow
+          icon={<AppTile app="calendar" size={size()} />}
+          desktop={props.desktop}
+          onOpenAll={props.onTimeline}
+          openHint="点这一行，去时间线看日程"
+          details={CALENDAR_EVENTS.map((e) => ({ title: e.title, sub: `${e.time} · ${e.loc}` }))}
+          label={
+            <>
+              {"今天 "}
+              <Text style={strong()}>{CALENDAR_EVENTS.length}</Text>
+              {" 个日程，下一场 "}
+              <Text style={strong()}>{nextTime()}</Text>
+              {" "}
+              {nextTitle()}
+            </>
+          }
+        />
+      </View>
 
-      <SummaryRow
-        icon={<AppTile app="calendar" size={size()} />}
-        desktop={props.desktop}
-        onOpenAll={props.onTimeline}
-        openHint="点这一行，去时间线看日程"
-        details={CALENDAR_EVENTS.map((e) => ({ title: e.title, sub: `${e.time} · ${e.loc}` }))}
-        label={
-          <>
-            {"今天 "}
-            <Text style={strong()}>{CALENDAR_EVENTS.length}</Text>
-            {" 个日程，下一场 "}
-            <Text style={strong()}>{nextTime()}</Text>
-            {" "}
-            {nextTitle()}
-          </>
-        }
-      />
+      <View style={{ flex: 1, minWidth: 0, flexDirection: "column", gap: 6 }}>
+        <SummaryRow
+          icon={<MetricIcon name="circle-dollar-sign" bg="#FDEBE4" fg="#E2622C" size={size()} />}
+          desktop={props.desktop}
+          onOpenAll={props.onTimeline}
+          openHint="点这一行，去时间线看今天的花销"
+          details={SPEND_ITEMS.map((s) => ({ title: s.title, sub: `¥${s.amount} · ${s.time}` }))}
+          label={
+            <>
+              {"今天花了 "}
+              <Text style={strong()}>¥{spendTotal()}</Text>
+              {"，共 "}
+              <Text style={strong()}>{SPEND_ITEMS.length}</Text>
+              {" 笔支出"}
+            </>
+          }
+        />
 
-      <SummaryRow
-        icon={<MetricIcon name="circle-dollar-sign" bg="#FDEBE4" fg="#E2622C" size={size()} />}
-        desktop={props.desktop}
-        onOpenAll={props.onTimeline}
-        openHint="点这一行，去时间线看今天的花销"
-        details={SPEND_ITEMS.map((s) => ({ title: s.title, sub: `¥${s.amount} · ${s.time}` }))}
-        label={
-          <>
-            {"今天花了 "}
-            <Text style={strong()}>¥{spendTotal()}</Text>
-            {"，共 "}
-            <Text style={strong()}>{SPEND_ITEMS.length}</Text>
-            {" 笔支出"}
-          </>
-        }
-      />
+        <SummaryRow
+          icon={<MetricIcon name="dumbbell" bg="#DFF0E4" fg="#1F8A47" size={size()} />}
+          desktop={props.desktop}
+          onOpenAll={() => props.onOpen("b-health")}
+          openHint="点这一行，打开健康顾问"
+          details={EXERCISE_ITEMS.map((e) => ({ title: e.name, sub: `${e.detail} · ${e.kcal} 千卡` }))}
+          label={
+            <>
+              {"运动 "}
+              <Text style={strong()}>{moveMin()}</Text>
+              {" 分钟，消耗 "}
+              <Text style={strong()}>{moveKcal()}</Text>
+              {" 千卡"}
+            </>
+          }
+        />
 
-      <SummaryRow
-        icon={<MetricIcon name="dumbbell" bg="#DFF0E4" fg="#1F8A47" size={size()} />}
-        desktop={props.desktop}
-        onOpenAll={() => props.onOpen("b-health")}
-        openHint="点这一行，打开健康顾问"
-        details={EXERCISE_ITEMS.map((e) => ({ title: e.name, sub: `${e.detail} · ${e.kcal} 千卡` }))}
-        label={
-          <>
-            {"运动 "}
-            <Text style={strong()}>{moveMin()}</Text>
-            {" 分钟，消耗 "}
-            <Text style={strong()}>{moveKcal()}</Text>
-            {" 千卡"}
-          </>
-        }
-      />
-
-      <SummaryRow
-        icon={<MetricIcon name="heart" bg="#FCE9EF" fg="#D6336C" size={size()} />}
-        desktop={props.desktop}
-        onOpenAll={() => props.onOpen("b-health")}
-        openHint="点这一行，打开健康顾问"
-        details={MOOD_ITEMS.map((m) => ({ title: m.mood, sub: `${m.at} · 状态 ${m.score}/10` }))}
-        label={
-          <>
-            {"此刻心情 "}
-            <Text style={strong()}>{moodNow().mood}</Text>
-            {"，状态 "}
-            <Text style={strong()}>{moodNow().score}</Text>
-            {"/10"}
-          </>
-        }
-      />
+        <SummaryRow
+          icon={<MetricIcon name="heart" bg="#FCE9EF" fg="#D6336C" size={size()} />}
+          desktop={props.desktop}
+          onOpenAll={() => props.onOpen("b-health")}
+          openHint="点这一行，打开健康顾问"
+          details={MOOD_ITEMS.map((m) => ({ title: m.mood, sub: `${m.at} · 状态 ${m.score}/10` }))}
+          label={
+            <>
+              {"此刻心情 "}
+              <Text style={strong()}>{moodNow().mood}</Text>
+              {"，状态 "}
+              <Text style={strong()}>{moodNow().score}</Text>
+              {"/10"}
+            </>
+          }
+        />
+      </View>
     </View>
   )
 }
@@ -1788,6 +1827,8 @@ export default function Home(props: {
   onNew: () => void
   /** 打开右侧时间线面板（App 持有开关）。 */
   onTimeline: () => void
+  /** 时间线是否开着——开着时右上角那枚入口钮自行隐藏（人工指示）。 */
+  timelineOpen: () => boolean
 }) {
   // 布局先以默认值渲染，存量（`nsh` 0.3 `Storage`，异步）读到即替换。
   const layout = signal<Slot[]>(DEFAULT_LAYOUT)
@@ -1797,6 +1838,8 @@ export default function Home(props: {
     })
     .catch(() => {})
   const editing = signal(false)
+  /** 「添加组件」弹窗开关（编辑态那枚「+」打开）。 */
+  const pickerOpen = signal(false)
   const desktop = useIsDesktop()
   effect(() => {
     const snapshot = JSON.stringify(layout())
@@ -1921,6 +1964,12 @@ export default function Home(props: {
   // accessor：布局变化（增删组件）后可加清单要实时跟随（C-28）。
   const hidden = () =>
     (Object.keys(WIDGETS) as WidgetId[]).filter((id) => !layout().some((s) => s.id === id))
+  /** 从弹窗添加一个组件：追加到布局末尾，取默认尺寸（弹窗不关，可连着加）。 */
+  const addWidget = (id: WidgetId) =>
+    layout.update((l) => [
+      ...l,
+      { id, size: DEFAULT_LAYOUT.find((d) => d.id === id)?.size ?? "s" },
+    ])
 
   return (
     <If when={props.visible()}>
@@ -1948,14 +1997,17 @@ export default function Home(props: {
             paddingHorizontal: 8,
           }}
         >
-          <StyledButton
-            label="打开时间线"
-            icon="calendar-clock"
-            iconOnly
-            variant={1}
-            size="lg"
-            onPress={props.onTimeline}
-          />
+          {/* 时间线开着时这枚入口钮收起（人工指示），关闭后才重新出现。 */}
+          <If when={!props.timelineOpen()}>
+            <StyledButton
+              label="打开时间线"
+              icon="calendar-clock"
+              iconOnly
+              variant={1}
+              size="lg"
+              onPress={props.onTimeline}
+            />
+          </If>
         </View>
       </View>
     <ScrollShadow
@@ -1982,7 +2034,8 @@ export default function Home(props: {
             <Text style={{ fontSize: 13.5, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
               {date}
             </Text>
-            {/* 问候语 + 此刻的天气紧靠在一起，宽度不够时天气换到下一行。 */}
+            {/* 问候语靠左；「此刻」贴这一行的最右（建议在左、天气在右，人工指示）。
+                中间用 flex 撑开；窄屏放不下时整块换到下一行。 */}
             <View
               style={{
                 flexDirection: "row",
@@ -2004,6 +2057,8 @@ export default function Home(props: {
                   ? "自定义主页"
                   : `${greet(now.getHours())}！${props.userName()}`}
               </Text>
+              {/* 撑开中间，把「此刻」顶到最右。 */}
+              <View style={{ flex: 1, minWidth: 0 }} />
               <If when={!editing()}>
                 <View style={{ marginBottom: desktop ? 8 : 6 }}>
                   <WeatherInline />
@@ -2084,128 +2139,31 @@ export default function Home(props: {
                 icon="plus"
                 variant={0}
                 size="lg"
-                onPress={() => editing.set(true)}
+                onPress={() => {
+                  editing.set(true)
+                  pickerOpen.set(true)
+                }}
               />
             )}
           </View>
         )}
 
-        {editing() && (
-          <View style={{ marginTop: 28 }}>
-            <View style={{ marginBottom: 10, flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", gap: 12, paddingHorizontal: 4 }}>
-              <Text style={{ fontSize: 13, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
-                添加组件{" "}
-                <Text style={{ color: "rgba(0,0,0,0.3)", fontVariant: ["tabular-nums"] }}>
-                  {hidden().length}
-                </Text>
-              </Text>
-              <StyledButton
-                label="恢复默认"
-                variant={4}
-                size="sm"
-                onPress={() => layout.set(DEFAULT_LAYOUT)}
-              />
-            </View>
-            {hidden().length ? (
-              <View
-                style={{
-                  display: "grid",
-                  // 添加清单与主网格同列数（桌面 2 列，C-45）。
-                  gridTemplateColumns: desktop ? "repeat(2, 1fr)" : "1fr",
-                  gap: 8,
-                }}
-              >
-                {hidden().map((id) => (
-                  <View
-                    onPress={() =>
-                      layout.update((l) => [
-                        ...l,
-                        {
-                          id,
-                          size:
-                            DEFAULT_LAYOUT.find((d) => d.id === id)?.size ?? "s",
-                        },
-                      ])
-                    }
-                    role="button"
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 12,
-                      borderRadius: 20,
-                      backgroundColor: "#F4F4F1",
-                      padding: 14,
-                    }}
-                  >
-                    <View
-                      style={{
-                        width: 40,
-                        height: 40,
-                        flexShrink: 0,
-                        alignItems: "center",
-                        justifyContent: "center",
-                        borderRadius: 12,
-                        backgroundColor: "#fff",
-                      }}
-                    >
-                      {WIDGETS[id].icon}
-                    </View>
-                    <View style={{ minWidth: 0, flex: 1 }}>
-                      <Text numberOfLines={1} style={{ fontSize: 15, fontWeight: "500", letterSpacing: -0.2 }}>
-                        {WIDGETS[id].name}
-                      </Text>
-                      <Text numberOfLines={1} style={{ fontSize: 13, color: "rgba(0,0,0,0.45)" }}>
-                        {WIDGETS[id].desc}
-                      </Text>
-                    </View>
-                    <View
-                      style={{
-                        width: 32,
-                        height: 32,
-                        flexShrink: 0,
-                        alignItems: "center",
-                        justifyContent: "center",
-                        borderRadius: 999,
-                        ...glass,
-                      }}
-                    >
-                      <Icons name="plus" size={16} strokeWidth={2.2} color="rgba(0,0,0,0.7)" />
-                    </View>
-                  </View>
-                ))}
-              </View>
-            ) : (
-              <View
-                style={{
-                  borderRadius: 20,
-                  backgroundColor: "#F4F4F1",
-                  paddingHorizontal: 16,
-                  paddingVertical: 20,
-                }}
-              >
-                <Text style={{ fontSize: 14, textAlign: "center", color: "rgba(0,0,0,0.45)" }}>
-                  所有组件都已在主页上。移除一个才能换别的。
-                </Text>
-              </View>
-            )}
-            <Text style={{ marginTop: 12, paddingHorizontal: 4, fontSize: 12.5, color: "rgba(0,0,0,0.4)" }}>
-              用箭头调整顺序。尺寸只在大屏上生效。
-            </Text>
-          </View>
-        )}
-
-        {/* 自定义主页 / 完成：人工指示「设置按钮应该在这个卡片的最底部」——
-            2026-10-28 从页头右上角那块挪到内容最底下，单独一行居中；两种模式
-            共用同一个位置（进 / 出编辑态按钮不跳）。外观沿用页头那枚（variant 1
-            + iconOnly 玻璃钮），只是不再与「打开时间线」挤在同一行。 */}
-        <View style={{ marginTop: 28, flexDirection: "row", justifyContent: "center" }}>
+        {/* 添加组件 / 完成：人工指示「设置按钮应该在这个卡片的最底部」——
+            2026-10-28 从页头右上角那块挪到内容最底下，单独一行居中。编辑态在
+            「完成」旁加一枚带文案的「添加组件」钮（点开画廊 Modal 选择，可连着加），
+            浏览态仍是那枚 glass「自定义主页」。 */}
+        <View style={{ marginTop: 28, flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 8 }}>
           {editing() ? (
-            <StyledButton
-              label="完成"
-              icon="check"
-              size="lg"
-              onPress={() => editing.set(false)}
-            />
+            <>
+              <StyledButton
+                label="添加组件"
+                icon="plus"
+                variant={1}
+                size="lg"
+                onPress={() => pickerOpen.set(true)}
+              />
+              <StyledButton label="完成" icon="check" size="lg" onPress={() => editing.set(false)} />
+            </>
           ) : (
             <StyledButton
               label="自定义主页"
@@ -2217,6 +2175,143 @@ export default function Home(props: {
             />
           )}
         </View>
+
+        {/* 添加组件弹窗（画廊 Modal 挂在根 surface 顶层）：列出未上主页的组件，
+            点一下就追加到布局末尾、弹窗不关，可以连着加多个；底部带「恢复默认」。 */}
+        <Modal open={() => pickerOpen()} onClose={() => pickerOpen.set(false)} width={520} padding={0}>
+          <View
+            style={{
+              borderRadius: 24,
+              backgroundColor: "#fff",
+              width: 520,
+              maxWidth: windowSize().width - 32,
+              overflow: "hidden",
+              flexDirection: "column",
+            }}
+          >
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                paddingHorizontal: 20,
+                paddingTop: 20,
+                paddingBottom: 14,
+                borderBottomWidth: 1,
+                borderBottomColor: "rgba(0,0,0,0.06)",
+              }}
+            >
+              <View style={{ minWidth: 0, flex: 1, paddingRight: 12 }}>
+                <Text style={{ fontSize: 18, fontWeight: "600", letterSpacing: -0.2 }}>添加组件</Text>
+                <Text style={{ marginTop: 2, fontSize: 13, color: "rgba(0,0,0,0.45)" }}>
+                  点一下加到主页底部，可以连着加；还有 {hidden().length} 个没上主页
+                </Text>
+              </View>
+              <CloseButton label="关闭" onPress={() => pickerOpen.set(false)} />
+            </View>
+            {/* 列表区给显式高度（`ScrollShadow` 无高度时 `flex: 1`，在自高弹窗里会塔）：
+                每行约 72pt，封顶屏高的 0.6。 */}
+            <ScrollShadow
+              height={Math.min(
+                Math.round(windowSize().height * 0.6),
+                hidden().length ? hidden().length * 72 + 8 : 120,
+              )}
+              edge="#fff"
+              contentStyle={{ padding: 14 }}
+            >
+              {hidden().length ? (
+                <View style={{ flexDirection: "column", gap: 8 }}>
+                  {hidden().map((id) => (
+                    <View
+                      onPress={() => addWidget(id)}
+                      role="button"
+                      accessibilityLabel={`添加${WIDGETS[id].name}`}
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 12,
+                        borderRadius: 16,
+                        backgroundColor: "#F4F4F1",
+                        padding: 12,
+                      }}
+                    >
+                      <View
+                        style={{
+                          width: 40,
+                          height: 40,
+                          flexShrink: 0,
+                          alignItems: "center",
+                          justifyContent: "center",
+                          borderRadius: 12,
+                          backgroundColor: "#fff",
+                        }}
+                      >
+                        {WIDGETS[id].icon}
+                      </View>
+                      <View style={{ minWidth: 0, flex: 1 }}>
+                        <Text numberOfLines={1} style={{ fontSize: 15, fontWeight: "500", letterSpacing: -0.2 }}>
+                          {WIDGETS[id].name}
+                        </Text>
+                        <Text numberOfLines={1} style={{ fontSize: 13, color: "rgba(0,0,0,0.45)" }}>
+                          {WIDGETS[id].desc}
+                        </Text>
+                      </View>
+                      {/* 装饰性加号：整行就是热区，这里不再单独挂 onPress（免得加两次）。 */}
+                      <View
+                        style={{
+                          width: 32,
+                          height: 32,
+                          flexShrink: 0,
+                          alignItems: "center",
+                          justifyContent: "center",
+                          borderRadius: 999,
+                          ...glass,
+                        }}
+                      >
+                        <Icons name="plus" size={16} strokeWidth={2.2} color="rgba(0,0,0,0.7)" />
+                      </View>
+                    </View>
+                  ))}
+                </View>
+              ) : (
+                <View
+                  style={{
+                    borderRadius: 20,
+                    backgroundColor: "#F4F4F1",
+                    paddingHorizontal: 16,
+                    paddingVertical: 20,
+                  }}
+                >
+                  <Text style={{ fontSize: 14, textAlign: "center", color: "rgba(0,0,0,0.45)" }}>
+                    所有组件都已在主页上。移除一个才能换别的。
+                  </Text>
+                </View>
+              )}
+            </ScrollShadow>
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
+                paddingHorizontal: 20,
+                paddingVertical: 12,
+                borderTopWidth: 1,
+                borderTopColor: "rgba(0,0,0,0.06)",
+              }}
+            >
+              <Text style={{ flex: 1, fontSize: 12.5, color: "rgba(0,0,0,0.4)" }}>
+                箭头调整顺序；拖组件右下角手柄改宽度（仅大屏）
+              </Text>
+              <StyledButton
+                label="恢复默认"
+                variant={4}
+                size="sm"
+                onPress={() => layout.set(DEFAULT_LAYOUT)}
+              />
+            </View>
+          </View>
+        </Modal>
       </View>
     </ScrollShadow>
     </View>

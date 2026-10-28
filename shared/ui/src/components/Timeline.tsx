@@ -1190,13 +1190,14 @@ export default function Timeline(props: {
             </View>
           </If>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
-            {/* 展开态给「收起」；停靠态桌面给「全屏」；移动端停靠本来就是整页，不给。 */}
+            {/* 展开态给「收起」；停靠态桌面给「全屏」；移动端停靠本来就是整页，不给。
+                两枚均用 Tertiary 效果（variant 2，微灰底 + 前景色）。 */}
             {props.full() ? (
               <StyledButton
                 label="收起全屏"
                 icon="minimize-2"
                 iconOnly
-                variant={1}
+                variant={2}
                 size="md"
                 onPress={() => props.onFull(false)}
               />
@@ -1205,12 +1206,12 @@ export default function Timeline(props: {
                 label="全屏时间线"
                 icon="maximize-2"
                 iconOnly
-                variant={1}
+                variant={2}
                 size="md"
                 onPress={() => props.onFull(true)}
               />
             ) : null}
-            <StyledButton label="关闭时间线" icon="x" iconOnly variant={1} size="md" onPress={props.onClose} />
+            <StyledButton label="关闭时间线" icon="x" iconOnly variant={2} size="md" onPress={props.onClose} />
           </View>
         </View>
 

@@ -473,6 +473,7 @@ export function App(): JSX.Element {
         onOpen={select}
         onNew={() => openDialog("new-bot")}
         onTimeline={openTimeline}
+        timelineOpen={() => timelineOpen()}
       />
 
       {/* 移动端时间线占满整行：任务页同帧隐藏（与 Home / Chat 同款，C-39）。 */}
@@ -511,6 +512,7 @@ export function App(): JSX.Element {
           onHome={goHome}
           onSend={send}
           onTimeline={openTimeline}
+          timelineOpen={() => timelineOpen()}
         />
       </If>
 

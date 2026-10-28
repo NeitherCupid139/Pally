@@ -114,7 +114,7 @@ function Composer(props: {
               label="添加"
               icon="plus"
               iconOnly
-              variant={0}
+              variant={3}
               size="lg"
               onPress={() => menu.update((m) => !m)}
             />
@@ -262,6 +262,8 @@ export default function Chat(props: {
   onSend: (text: string, attachment?: string) => void
   /** 打开右侧时间线面板（App 持有开关）。 */
   onTimeline: () => void
+  /** 时间线是否开着——开着时那枚入口钮自行隐藏（人工指示）。 */
+  timelineOpen: () => boolean
 }) {
   const scroller = signal<{ scrollToEnd: (o?: { animated?: boolean }) => void } | null>(null)
   /** 「查看电脑」当前没有画面可看（P1 运行时），点开给真实说明而不是死按钮。 */
@@ -300,8 +302,6 @@ export default function Chat(props: {
         style={{
           zIndex: 10,
           flexShrink: 0,
-          borderBottomWidth: 1,
-          borderBottomColor: "rgba(0,0,0,0.06)",
           backgroundColor: "rgba(255,255,255,0.85)",
         }}
       >
@@ -315,12 +315,12 @@ export default function Chat(props: {
             position: "relative",
           }}
         >
-          {/* 左：返回 */}
+          {/* 左：返回（Outline 效果，variant 3） */}
           <StyledButton
             label="返回"
             icon="chevron-left"
             iconOnly
-            variant={1}
+            variant={3}
             size="lg"
             onPress={props.onBack}
           />
@@ -373,20 +373,23 @@ export default function Chat(props: {
           {/* 右：时间线 + 查看电脑（推到最右） */}
           <View style={{ flex: 1 }} />
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <StyledButton
-              label="打开时间线"
-              icon="calendar-clock"
-              iconOnly
-              variant={1}
-              size="lg"
-              onPress={props.onTimeline}
-            />
+            {/* 时间线开着时这枚入口钮收起（人工指示），关闭后才重新出现。Outline 效果（variant 3）。 */}
+            <If when={!props.timelineOpen()}>
+              <StyledButton
+                label="打开时间线"
+                icon="calendar-clock"
+                iconOnly
+                variant={3}
+                size="lg"
+                onPress={props.onTimeline}
+              />
+            </If>
             <View style={{ position: "relative" }}>
               <StyledButton
                 label="查看电脑"
                 icon="monitor"
                 iconOnly
-                variant={1}
+                variant={3}
                 size="lg"
                 onPress={() => computerInfo.set(true)}
               />
@@ -415,10 +418,12 @@ export default function Chat(props: {
         scrollerRef={(r) => scroller.set(r as never)}
         style={{ flex: 1 }}
         contentStyle={{
-          // 消息流两侧内边距（与底部输入框解耦）：24 → 48（人工指示「间距再大一点」）。
+          // 消息流封顶 1200 居中（与底部输入框解耦）：宽屏自动留白、窄屏铺满只留
+          // 16pt。不用固定 padding 撑间距——那在不同屏宽下表现不一致（人工指示）。
+          maxWidth: 1200,
           width: "100%",
           alignSelf: "center",
-          paddingHorizontal: 48,
+          paddingHorizontal: 16,
           paddingBottom: 144,
           paddingTop: 24,
           gap: 16,
