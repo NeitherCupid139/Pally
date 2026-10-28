@@ -17,6 +17,7 @@ import type { Bot, Message } from "../data"
 import { initialsOf, MAX_PINS } from "../data"
 import { cn, useIsDesktop } from "../lib"
 import { getItem, setItem } from "../store"
+import { sidebarBg, type SidebarBgId } from "../theme"
 import Avatar from "./Avatar"
 import { Icons } from "../../../components/src/Icons"
 
@@ -131,6 +132,8 @@ export default function Sidebar(props: {
   userName: () => string
   appearance?: () => "system" | "light" | "dark"
   onAppearanceChange?: (mode: "system" | "light" | "dark") => void
+  /** 侧栏背景档位（设置 → 通用 → 外观）。缺省 = 纯色档。 */
+  background?: () => SidebarBgId
 }) {
   // NSH：解构 props 会把响应式 getter 变成快照（组件体只跑一次），
   // 动态值一律经 `props.` 读（见 COMPAT C-28）。
@@ -188,6 +191,8 @@ export default function Sidebar(props: {
   const needs = () => bots().filter((b) => b.status === "needs-you").length
   const working = () => bots().filter((b) => b.status === "working").length
   const pinCount = () => bots().filter((b) => b.pinned).length
+  /** 侧栏背景档位：设置 → 通用 → 外观 的偏好（缺省 = 纯色档）。 */
+  const bg = () => sidebarBg(props.background?.())
   const menuBot = () => bots().find((b) => b.id === menuId()) ?? undefined
   /** 桌面端“指针正悬停的那一行” —— `⋯` 钮只在它（或它的菜单开着时）出现。 */
   const hoverId = signal<string | null>(null)
@@ -247,7 +252,8 @@ export default function Sidebar(props: {
       style={{
         flexShrink: 0,
         flexDirection: "column",
-        backgroundColor: "#FAFAF9",
+        backgroundColor: bg().color,
+        backgroundImage: bg().gradient,
         width: desktop ? width() : "100%",
         borderRightWidth: desktop ? 1 : 0,
         borderRightColor: "rgba(0,0,0,0.06)",
@@ -346,7 +352,9 @@ export default function Sidebar(props: {
       )}
 
       <ScrollShadow
-        edge="#FAFAF9"
+        edge={bg().base}
+        edgeTop={bg().top}
+        edgeBottom={bg().bottom}
         style={{ flex: 1 }}
         contentStyle={{ paddingHorizontal: 8, paddingTop: 6, paddingBottom: 88, gap: 2 }}
       >
@@ -390,7 +398,7 @@ export default function Sidebar(props: {
                             borderRadius: 999,
                             backgroundColor: "#FF3B30",
                             borderWidth: 3,
-                            borderColor: "#FAFAF9",
+                            borderColor: bg().base,
                           }}
                         />
                       )}
@@ -405,7 +413,7 @@ export default function Sidebar(props: {
                             borderRadius: 999,
                             backgroundColor: "#D9640F",
                             borderWidth: 3,
-                            borderColor: "#FAFAF9",
+                            borderColor: bg().base,
                           }}
                         />
                       )}
@@ -487,7 +495,7 @@ export default function Sidebar(props: {
                           borderRadius: 999,
                           backgroundColor: "#FF3B30",
                           borderWidth: 2.5,
-                          borderColor: "#FAFAF9",
+                          borderColor: bg().base,
                         }}
                       />
                     )}

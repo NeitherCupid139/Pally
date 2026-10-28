@@ -26,6 +26,7 @@ import type { AppId, Bot, Prefs } from "../data"
 import { APP_VERSION, APPS, CONNECTOR_APPS, initialsOf, MAX_PINS, USER } from "../data"
 import { cn } from "../lib"
 import Avatar, { AppTile, MailProviderTiles } from "./Avatar"
+import SidebarBgPicker from "./SidebarBgPicker"
 import { MailProviderDialog, providerLabel } from "./MailProviderDialog"
 import { Icons, type IconsName } from "../../../components/src/Icons"
 
@@ -412,6 +413,16 @@ function GeneralSection(props: SettingsProps) {
                   ["light", "浅色"],
                   ["dark", "深色"],
                 ]}
+              />
+            }
+          />
+          <Row
+            title="侧栏背景"
+            sub="只改左侧栏的底色，主内容区不变"
+            below={
+              <SidebarBgPicker
+                value={() => props.prefs().sidebarBg}
+                onChange={(v) => props.setPref("sidebarBg", v)}
               />
             }
           />

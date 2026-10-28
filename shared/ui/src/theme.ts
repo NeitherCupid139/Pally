@@ -71,6 +71,90 @@ export const STATUS = {
   done: { label: "已是最新", color: "#22A355" },
 } as const
 
+/* ---------- 侧栏背景主题 ---------- */
+
+/** 侧栏背景档位：四张渐变 + 一张纯色。 */
+export type SidebarBgId = "petal" | "haze" | "meadow" | "dusk" | "solid"
+
+export interface SidebarBg {
+  id: SidebarBgId
+  /** 设置页里显示的名字。 */
+  label: string
+  /** 渐变（纯色档没有此字段）。 */
+  gradient?: string
+  /** 底色：渐变档是「渐变没画出来时的兜底色」，纯色档就是它本身。 */
+  color: string
+  /** 渐变顶端色：滚动区顶部渐隐层与置顶区圆点描边用。 */
+  top: string
+  /** 渐变底端色：滚动区底部渐隐层用。 */
+  bottom: string
+  /** 代表色（渐变中部）：列表区圆点描边等「需要一块实色」的地方用。 */
+  base: string
+}
+
+/**
+ * 侧栏背景五档。
+ *
+ * 渐变档是**浅色低饱和**的斜向渐变（160deg）：侧栏是常驻区域，颜色必须
+ * 让上面的正文与状态点仍然可读，因此只做淡彩，不做浓彩。
+ * `top` / `bottom` / `base` 三色是给「需要一块实色」的地方用的近似值：
+ * `ScrollShadow` 的渐隐层只吃单色（C-40），圆点描边要「抠」掉侧栏底色。
+ */
+export const SIDEBAR_BGS: Record<SidebarBgId, SidebarBg> = {
+  petal: {
+    id: "petal",
+    label: "花瓣",
+    gradient: "linear-gradient(160deg, #F8CFE4 0%, #FADCD3 48%, #FDEBC2 100%)",
+    color: "#FADCD3",
+    top: "#F8CFE4",
+    bottom: "#FDEBC2",
+    base: "#FADCD3",
+  },
+  haze: {
+    id: "haze",
+    label: "薄雾",
+    gradient: "linear-gradient(160deg, #DCE6F6 0%, #E4E8F1 52%, #EAEBED 100%)",
+    color: "#E4E8F1",
+    top: "#DCE6F6",
+    bottom: "#EAEBED",
+    base: "#E4E8F1",
+  },
+  meadow: {
+    id: "meadow",
+    label: "草地",
+    gradient: "linear-gradient(160deg, #D8E9D2 0%, #E3ECD9 48%, #F1EFD3 100%)",
+    color: "#E3ECD9",
+    top: "#D8E9D2",
+    bottom: "#F1EFD3",
+    base: "#E3ECD9",
+  },
+  dusk: {
+    id: "dusk",
+    label: "黄昏",
+    gradient: "linear-gradient(160deg, #E1D4F1 0%, #EDD9E6 48%, #FBD6AC 100%)",
+    color: "#EDD9E6",
+    top: "#E1D4F1",
+    bottom: "#FBD6AC",
+    base: "#EDD9E6",
+  },
+  solid: {
+    id: "solid",
+    label: "纯色",
+    color: "#FAFAF9",
+    top: "#FAFAF9",
+    bottom: "#FAFAF9",
+    base: "#FAFAF9",
+  },
+}
+
+/** 侧栏背景档位的有序列表（设置页按这个顺序排）。 */
+export const SIDEBAR_BG_ORDER: SidebarBgId[] = ["petal", "haze", "meadow", "dusk", "solid"]
+
+/** 按 id 取档位；未知 id（存量偏好被手改等）落纯色档。 */
+export function sidebarBg(id: string | undefined): SidebarBg {
+  return SIDEBAR_BGS[(id as SidebarBgId) ?? "solid"] ?? SIDEBAR_BGS.solid
+}
+
 /** ui.tsx 的 TONES 表（含 `--dot`）。 */
 export const TONES = {
   amber: { bg: "#FBEBDD", fg: "#B4520F", dot: "#D9640F" },

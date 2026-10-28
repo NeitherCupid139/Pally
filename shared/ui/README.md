@@ -35,6 +35,7 @@ src/
     GenUI.tsx            # hotels / ride / pr / deploy 四张流程卡（Canvas 地图）
     Chat.tsx             # 会话：头部 / 消息流 / Composer
     Sidebar.tsx          # Bot 列表：搜索 / 置顶网格 / 更多菜单
+    SidebarBgPicker.tsx  # 侧栏背景档位选择器（花瓣 / 薄雾 / 草地 / 黄昏 / 纯色）
     Tasks.tsx            # 任务页 + deriveTasks + TabBar
     Home.tsx             # 主页：9 个 widget + 编辑模式
     Settings.tsx         # 设置：移动端 Page / 桌面端原生窗口内容（SettingsDialog）

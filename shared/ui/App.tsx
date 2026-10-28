@@ -453,6 +453,7 @@ export function App(): JSX.Element {
         userName={() => prefs().userName}
         appearance={() => prefs().appearance}
         onAppearanceChange={(mode) => prefs.update((p) => ({ ...p, appearance: mode }))}
+        background={() => prefs().sidebarBg}
       />
 
       <Home

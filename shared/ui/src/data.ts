@@ -1,3 +1,5 @@
+import type { SidebarBgId } from "./theme"
+
 export type AppId =
   | "reminders"
   | "calendar"
@@ -352,6 +354,8 @@ export interface Prefs {
   undoWindow: "off" | "30s" | "10m"
   /** 外观：跟随系统 / 浅色 / 深色（走 `nsh` 的 `setColorScheme`）。 */
   appearance: "system" | "light" | "dark"
+  /** 侧栏背景档位（`theme.ts` 的 `SidebarBgId`）：花瓣 / 薄雾 / 草地 / 黄昏 / 纯色。 */
+  sidebarBg: SidebarBgId
   /** 账户显示名（设置 → 账户可改；头像取它的 1–2 个字）。 */
   userName: string
   /** 绑定的邮箱提供商：apple / gmail / outlook / other。 */
@@ -376,6 +380,7 @@ export const DEFAULT_PREFS: Prefs = {
   autoSignIn: false,
   undoWindow: "10m",
   appearance: "system",
+  sidebarBg: "solid",
   userName: USER.name,
   mailProvider: "apple",
   language: "zh-CN",

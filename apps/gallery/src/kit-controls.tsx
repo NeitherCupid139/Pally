@@ -1215,12 +1215,18 @@ function ScrollShadow(props: {
 	scrollbar?: boolean;
 	/** 渐隐层颜色，默认 T.surface。 */
 	edge?: string;
+	/** 渐隐层上端颜色（宿主底色是渐变时用；缺省 = `edge`）。 */
+	edgeTop?: string;
+	/** 渐隐层下端颜色（宿主底色是渐变时用；缺省 = `edge`）。 */
+	edgeBottom?: string;
 	onVisibilityChange?: (visibility: string) => void;
 	children: JSX.Element | JSX.Element[];
 }) {
 	const vertical = props.orientation !== "horizontal";
 	const fade = props.size ?? 40;
 	const edge = props.edge ?? T.surface;
+	const edgeTop = props.edgeTop ?? edge;
+	const edgeBottom = props.edgeBottom ?? edge;
 	const offset = signal(0);
 	const viewLen = signal(0);
 	const contentLen = signal(0);
@@ -1285,7 +1291,7 @@ function ScrollShadow(props: {
 							left: 0,
 							right: 0,
 							height: fade,
-							backgroundImage: `linear-gradient(to bottom, ${edge}, ${edge}00)`,
+							backgroundImage: `linear-gradient(to bottom, ${edgeTop}, ${edgeTop}00)`,
 							opacity: startFade,
 						}}
 					/>
@@ -1297,7 +1303,7 @@ function ScrollShadow(props: {
 							left: 0,
 							right: 0,
 							height: fade,
-							backgroundImage: `linear-gradient(to top, ${edge}, ${edge}00)`,
+							backgroundImage: `linear-gradient(to top, ${edgeBottom}, ${edgeBottom}00)`,
 							opacity: endFade,
 						}}
 					/>
