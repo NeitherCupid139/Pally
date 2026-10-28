@@ -401,18 +401,6 @@ export function App(): JSX.Element {
         appearance={() => prefs().appearance}
         onAppearanceChange={(mode) => prefs.update((p) => ({ ...p, appearance: mode }))}
       />
-      {/* 时间线面板：与引导页同层挂载（引导未完成时不出现）。 */}
-      <If when={onboarded() === true}>
-        <Timeline
-          open={() => timelineOpen()}
-          onClose={closeTimeline}
-          tasks={() => deriveTasks(bots(), typing())}
-          onOpenBot={(id) => {
-            closeTimeline()
-            select(id)
-          }}
-        />
-      </If>
     <If
       when={onboarded() === true}
       else={
@@ -461,7 +449,9 @@ export function App(): JSX.Element {
         typing={typing}
         userName={() => prefs().userName}
         connections={connections}
-        visible={() => (desktop ? deskHome() : onList() && tab() === "home")}
+        visible={() =>
+          (desktop ? deskHome() : onList() && tab() === "home") && !timelineOpen()
+        }
         onConnect={(app) => connections.update((c) => ({ ...c, [app]: true }))}
         onOpen={select}
         onNew={() => openDialog("new-bot")}
@@ -489,7 +479,7 @@ export function App(): JSX.Element {
       <If when={!!bot()}>
         <Chat
           bot={() => bot()!}
-          visible={() => (desktop ? !deskHome() : !onList())}
+          visible={() => (desktop ? !deskHome() : !onList()) && !timelineOpen()}
           bots={bots}
           typing={() => !!typing()[bot()!.id]}
           desktop={desktop}
@@ -499,6 +489,22 @@ export function App(): JSX.Element {
           onHome={goHome}
           onSend={send}
           onTimeline={openTimeline}
+        />
+      </If>
+
+      {/* 时间线面板：右侧停靠列（不开遮罩，像左栏一样是布局里的一列），
+          首页与对话页右上角同一个入口与开关。挂在主行末尾，开着时把
+          Home / Chat 挤窄；移动端占满整行（等同整页，同帧 Home / Chat 隐藏）。 */}
+      <If when={onboarded() === true}>
+        <Timeline
+          visible={() => timelineOpen() && (desktop || onList())}
+          onClose={closeTimeline}
+          tasks={() => deriveTasks(bots(), typing())}
+          desktop={desktop}
+          onOpenBot={(id) => {
+            closeTimeline()
+            select(id)
+          }}
         />
       </If>
     </View>

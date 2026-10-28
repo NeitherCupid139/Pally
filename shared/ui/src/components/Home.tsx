@@ -2188,6 +2188,16 @@ export default function Home(props: {
             </Text>
           </View>
           <View style={{ marginBottom: 4, flexShrink: 0, flexDirection: "row", alignItems: "center", gap: 8 }}>
+            {/* 时间线钮常驻右上角（人工指示：与对话页「查看电脑」同位同规格）：
+                同为 variant 1 + lg + iconOnly 的玻璃钮，编辑模式下也在。 */}
+            <StyledButton
+              label="打开时间线"
+              icon="calendar-clock"
+              iconOnly
+              variant={1}
+              size="lg"
+              onPress={props.onTimeline}
+            />
             {editing() ? (
               <StyledButton
                 label="完成"
@@ -2196,24 +2206,14 @@ export default function Home(props: {
                 onPress={() => editing.set(false)}
               />
             ) : (
-              <>
-                <StyledButton
-                  label="打开时间线"
-                  icon="calendar-clock"
-                  iconOnly
-                  variant={1}
-                  size="lg"
-                  onPress={props.onTimeline}
-                />
-                <StyledButton
-                  label="自定义主页"
-                  icon="sliders-horizontal"
-                  iconOnly
-                  variant={1}
-                  size="lg"
-                  onPress={() => editing.set(true)}
-                />
-              </>
+              <StyledButton
+                label="自定义主页"
+                icon="sliders-horizontal"
+                iconOnly
+                variant={1}
+                size="lg"
+                onPress={() => editing.set(true)}
+              />
             )}
           </View>
         </View>

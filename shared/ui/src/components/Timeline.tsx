@@ -1,16 +1,18 @@
-// Timeline —— 右侧滑出的时间线面板：日期条 + 竖轴 + 事件卡。
+// Timeline —— 右侧时间线面板：日期条 + 竖轴 + 事件卡。
 //
 // 事件有两个来源，混排在同一条时间轴上：
 // - **你的日程**（会议、吃饭、缴费这类，本地 mock，真实接日历在 P1）；
 // - **助理的活**（等审批 / 进行中 / 已完成，从 `deriveTasks` 派生，带助理头像）。
 //
 // 平台差异（编号见 COMPAT.md）：
-// - 面板用层 1 `Overlay` 原语（根 surface 的 fixed 盒）右侧停靠，背景幕不吃按压
-//   （Modal 同款取舍：不确定卡内按压会不会连带触发背景幕，关闭走 ESC + 关闭钮）。
+// - **右侧停靠列，不是浮层**（2026-10-28 人工指示，覆盖原 Overlay 定案）：像左侧栏
+//   一样是主行里的一列，开着时把 Home / Chat 挤窄，不盖遮罩；移动端占满整行
+//   （等同整页）。非模态 → 没有 ESC，关闭走右上角 ✕。
 // - 滚动用画廊 `ScrollShadow`（渐隐随滚动显隐）。
 // - 选中日期用 `<If>` 双实例切换（style 派生值会冻结，C-28）。
+// - 显隐收访问器，根节点包 `<If>`（关了就卸载，与 Sidebar 同款）。
 
-import { Overlay, Text, View, signal, windowSize } from "nsh"
+import { Text, View, signal } from "nsh"
 import { StyledButton } from "../../../../apps/gallery/src/kit"
 import { ScrollShadow } from "../../../../apps/gallery/src/kit-controls"
 import type { Bot } from "../data"
@@ -379,14 +381,15 @@ function TimelineRow(props: { e: Entry; last: boolean; onOpenBot: (id: string) =
 
 /* ------------------------------------------------------------------ 面板 */
 
-/** 右侧时间线面板。`open` 为访问器（C-28）。 */
+/** 右侧时间线面板（主行里的停靠列）。`visible` 为访问器（C-28）。 */
 export default function Timeline(props: {
-  open: () => boolean
+  visible: () => boolean
   onClose: () => void
   tasks: () => Task[]
   /** 点助理事件时打开它的会话（App 传入 select）。 */
   onOpenBot: (id: string) => void
-  width?: number
+  /** 桌面 = 右侧固定宽停靠列；移动 = 占满整行（整页）。 */
+  desktop: boolean
 }) {
   // 今天在 5 天里的中间位（-2…+2）。切换日期就换那一天的事件；
   // 助理的活只有今天（任务本身没有日期）。
@@ -395,30 +398,21 @@ export default function Timeline(props: {
   const dayOffset = () => selected() - 2
   const entries = () => buildEntries(props.tasks(), dayOffset())
   return (
-    <If when={props.open()}>
-      <Overlay onCancel={props.onClose}>
-        <View
-          style={{
-            width: windowSize().width,
-            height: windowSize().height,
-            flexDirection: "row",
-            justifyContent: "flex-end",
-            backgroundColor: "rgba(0,0,0,0.18)",
-          }}
-        >
-          <View
-            style={{
-              width: props.width ?? 396,
-              maxWidth: "92%",
-              height: "100%",
-              flexDirection: "column",
-              backgroundColor: "#F7F7F4",
-              borderTopLeftRadius: 24,
-              borderBottomLeftRadius: 24,
-              boxShadow: "-24px 0 60px -24px rgba(0,0,0,.35)",
-              overflow: "hidden",
-            }}
-          >
+    <If when={props.visible()}>
+      <View
+        style={{
+          flexShrink: 0,
+          // 移动端不与 Home 各分一半：整行只给时间线（Home 同帧不可见，由 App 控制）。
+          width: props.desktop ? 396 : "100%",
+          maxWidth: props.desktop ? undefined : "100%",
+          flex: props.desktop ? 0 : 1,
+          flexDirection: "column",
+          backgroundColor: "#F7F7F4",
+          borderLeftWidth: props.desktop ? 1 : 0,
+          borderLeftColor: "rgba(0,0,0,0.06)",
+          overflow: "hidden",
+        }}
+      >
             {/* 头 */}
             <View
               style={{
@@ -496,9 +490,7 @@ export default function Timeline(props: {
                 你的日程与助理的活排在同一条轴上；带助理头像的是它在替你办。
               </Text>
             </View>
-          </View>
-        </View>
-      </Overlay>
+      </View>
     </If>
   )
 }
