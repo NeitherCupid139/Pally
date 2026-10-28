@@ -114,6 +114,7 @@ export const CATEGORY_NAV: NavGroup[] = [
 	{
 		title: "Media",
 		items: [
+			{ id: "kit-bot", label: "Bot", mono: true },
 			{ id: "kit-avatar", label: "Avatar", mono: true, mobile: "m-avatar" },
 			{ id: "kit-avatar-group", label: "AvatarGroup", mono: true },
 		],

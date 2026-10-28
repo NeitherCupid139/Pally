@@ -95,6 +95,8 @@ src/kit-overlays.tsx      # 套件：Modal / Drawer / AlertDialog / Dialog / Pop
 src/kit-datetime.tsx      # 套件：Calendar / RangeCalendar / Date(Time) Field / Picker
 src/kit-colors.tsx        # 套件：ColorArea / Field / Slider / Swatch(-Picker) / Picker
 src/kit-controls.tsx      # 套件：Slider / Autocomplete / ComboBox / ScrollShadow / PressableFeedback
+src/kit-lanyard.tsx       # 套件：LanyardBadge（挂绳工牌，Onboarding 最后一步也在用）
+src/kit-bot.tsx           # 套件：Bot（矢量形象：待机动画 + 十档固定表情）
 src/demos.tsx             # 示例注册表（全部套件页挂载）
 src/demos-icons.tsx       # Icons 页：全量字形总表（点一格复制图标名）
 src/Sidebar.tsx           # 左栏
@@ -126,6 +128,7 @@ import { Avatar, Card } from "../../../apps/gallery/src/kit-display";
 - `kit-datetime.tsx`：Calendar（+ `YMD`）；
 - `kit-controls.tsx`：Slider、Autocomplete、ScrollShadow（+ `AutocompleteItem` / `AutocompleteSection`）；
 - `kit-lanyard.tsx`：LanyardBadge（Vercel Ship 互动工牌的 NSH 复刻，Onboarding 最后一步也在用，2026-10-28）。
+- `kit-bot.tsx`：Bot（矢量画的形象组件，待机动画与十档固定表情，2026-10-28）（+ `BotExpression` / `BOT_EXPRESSIONS`）。
 
 **尚无独立组件**（目前是页面演示里组合出来的形态，要复用先提炼）：ListBox
 （绑演示数据）、Menu / Dropdown（= MenuBody + KitPopover 组合）、Meter /

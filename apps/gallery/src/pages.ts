@@ -74,6 +74,7 @@ const KIT_DESCRIPTIONS: Record<string, string> = {
 	"kit-toolbar": "工具栏：把常用工具按钮紧凑排成一行（或一列）。",
 	"kit-avatar": "头像：用人像、首字母或图标代表一个人或实体。",
 	"kit-avatar-group": "头像组：堆叠展示一组成员，超员自动折叠为计数。",
+	"kit-bot": "Bot：矢量画的形象组件，自带待机动画（浮动、飘发、眨眼）与十档固定表情，点画像可轮播。",
 	"kit-accordion": "折叠面板：多块内容各自展开收起，常用于 FAQ。",
 	"kit-breadcrumbs": "面包屑：显示当前页面所处的层级路径，可逐级返回。",
 	"kit-disclosure": "折叠项：点击标题行展开或收起一段内容。",

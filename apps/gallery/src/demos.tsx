@@ -108,6 +108,7 @@ import {
 	SliderDemo,
 } from "./kit-controls";
 import { LanyardBadgeDemo } from "./kit-lanyard";
+import { BotDemo } from "./kit-bot";
 import { IconsDemo } from "./demos-icons";
 
 // ---------------------------------------------------------------------------
@@ -662,6 +663,7 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	"kit-switch": KitSwitchDemo,
 	"kit-badge": BadgeDemo,
 	"kit-lanyard": LanyardBadgeDemo,
+	"kit-bot": BotDemo,
 	"kit-chip": ChipDemo,
 	"kit-tag-group": TagGroupDemo,
 	"kit-table": TableDemo,
