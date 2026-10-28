@@ -28,11 +28,19 @@ import { useIsDesktop } from "../lib"
 import { getItem, setItem } from "../store"
 import { glass } from "../theme"
 import Avatar, { AppTile } from "./Avatar"
-import { Icons } from "../../../components/src/Icons"
+import { Icons, type IconsName } from "../../../components/src/Icons"
 import { Spinner } from "./Spinner"
 import { CLI_BOT, type Task } from "./Tasks"
 
 /* -------------------------------------------------------------- helpers */
+
+/** 首页小部件统一高度（人工指示 2026-10-28：日历 / 提醒事项 / 天气 / 邮件 / 健康 /
+ *  音乐 / 便签 / 回忆 必须等高）。网格是 auto 行高，行高由「本行最高的卡」撑出，
+ *  所以各卡原本随内容参差不齐——统一高度只能由卡片自己给（`gridAutoRows` 会把
+ *  看板行也钉死，而看板移动端是纵排 auto 高度，故不用）。
+ *  用 `minHeight` 而非固定 `height`：某卡内容万一超出时宁可把该行撑高（肉眼可见），
+ *  也不裁掉内容。天气卡内容最多，已同步收紧以落进这个高度（见 `WeatherTile`）。*/
+const TILE_HEIGHT = 260
 
 function Tile(props: {
   title: string
@@ -61,8 +69,8 @@ function Tile(props: {
         flexDirection: "column",
         borderRadius: 24,
         padding: 18,
+        minHeight: TILE_HEIGHT,
         backgroundColor: props.tint ?? "#F4F4F1",
-        boxShadow: props.tintRing ? `inset 0 0 0 1px ${props.tintRing}` : undefined,
         flex: 1,
         ...props.style,
       }}
@@ -124,6 +132,26 @@ function Count(props: { n: number; tone?: keyof typeof COUNT_TONES }) {
   )
 }
 
+/** 指标行的行首徽章：与 `AppTile` 同尺寸的圆角方块 + 一个 lucide 图标。
+ *  顶部摘要里「消费 / 运动 / 心情」不是系统 App，用统一的指标徽章区分。 */
+function MetricIcon(props: { name: IconsName; bg: string; fg: string; size: number }) {
+  return (
+    <View
+      style={{
+        width: props.size,
+        height: props.size,
+        flexShrink: 0,
+        alignItems: "center",
+        justifyContent: "center",
+        borderRadius: props.size * 0.28,
+        backgroundColor: props.bg,
+      }}
+    >
+      <Icons name={props.name} size={props.size * 0.6} color={props.fg} strokeWidth={2.1} />
+    </View>
+  )
+}
+
 function TaskRow(props: { t: Task; onOpen: (id: string) => void }) {
   return (
     <View
@@ -137,7 +165,6 @@ function TaskRow(props: { t: Task; onOpen: (id: string) => void }) {
         borderRadius: 18,
         backgroundColor: "#fff",
         padding: 12,
-        boxShadow: "0 0 0 1px rgba(0,0,0,.04)",
       }}
     >
       <Avatar look={props.t.bot} members={props.t.bot.members} size={38} />
@@ -233,6 +260,27 @@ const MAILS = [
   { sender: "AWS Billing", title: "本月云服务预估账单出具", time: "06:00", unread: false },
 ]
 
+/** 今日消费示例（本地 mock；接入账单 / 银行后由连接器替换）。顶部摘要用。 */
+const SPEND_ITEMS = [
+  { time: "12:30", title: "午餐 · 山葵家日料", amount: 42 },
+  { time: "15:10", title: "咖啡 · Manner", amount: 26 },
+  { time: "18:40", title: "打车回家", amount: 60 },
+]
+
+/** 今日运动示例（本地 mock，同上）。`min` / `kcal` 供顶部摘要汇总。 */
+const EXERCISE_ITEMS = [
+  { name: "晨间跑步", detail: "5.2 公里", min: 32, kcal: 318 },
+  { name: "力量训练", detail: "18 组", min: 45, kcal: 256 },
+  { name: "通勤步行", detail: "6,820 步", min: 8, kcal: 96 },
+]
+
+/** 今日状态示例（本地 mock，同上）。`score` 为 0-10 的主观状态分。 */
+const MOOD_ITEMS = [
+  { at: "早上", mood: "精神不错", score: 8 },
+  { at: "午后", mood: "略困，小憩了一会儿", score: 6 },
+  { at: "现在", mood: "平稳、专注", score: 8 },
+]
+
 function CalendarTile(props: {
   on: () => boolean
   onConnect: (a: AppId) => void
@@ -275,7 +323,6 @@ function CalendarTile(props: {
               borderRadius: 14,
               paddingHorizontal: 12,
               paddingVertical: 9,
-              boxShadow: "0 0 0 1px rgba(0,0,0,.045), 0 1px 2px rgba(0,0,0,.03)",
             }}
           >
             <View style={{ width: 4, height: 28, borderRadius: 999, backgroundColor: e.color }} />
@@ -339,7 +386,6 @@ function RemindersTile(props: {
               borderRadius: 14,
               paddingHorizontal: 12,
               paddingVertical: 9,
-              boxShadow: "0 0 0 1px rgba(0,0,0,.045), 0 1px 2px rgba(0,0,0,.03)",
             }}
           >
             <View
@@ -420,14 +466,14 @@ function WeatherTile(props: {
         </If>
       }
     >
-      <View style={{ flex: 1, flexDirection: "column", justifyContent: "space-between", gap: 10 }}>
+      <View style={{ flex: 1, flexDirection: "column", justifyContent: "space-between", gap: 8 }}>
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
             <Text
               style={{
-                fontSize: 46,
+                fontSize: 38,
                 fontWeight: "500",
-                letterSpacing: -1.5,
+                letterSpacing: -1.2,
                 color: "#fff",
                 fontVariant: ["tabular-nums"],
               }}
@@ -469,15 +515,15 @@ function WeatherTile(props: {
           style={{
             borderRadius: 14,
             backgroundColor: "rgba(255,255,255,0.15)",
-            paddingVertical: 9,
+            paddingVertical: 8,
             flexDirection: "row",
             justifyContent: "space-around",
           }}
         >
           {hours.map((h) => (
-            <View style={{ alignItems: "center", gap: 5 }}>
+            <View style={{ alignItems: "center", gap: 4 }}>
               <Text style={{ fontSize: 10.5, color: "rgba(255,255,255,0.75)" }}>{h.t}</Text>
-              <Icons name={h.icon} size={14} color="rgba(255,255,255,0.95)" />
+              <Icons name={h.icon} size={13} color="rgba(255,255,255,0.95)" />
               <Text
                 style={{
                   fontSize: 12,
@@ -497,28 +543,15 @@ function WeatherTile(props: {
             borderRadius: 14,
             backgroundColor: "rgba(255,255,255,0.15)",
             paddingHorizontal: 12,
-            paddingVertical: 9,
+            paddingVertical: 8,
             flexDirection: "row",
             alignItems: "center",
             justifyContent: "space-around",
           }}
         >
-          <View style={{ alignItems: "center" }}>
-            <Text style={{ fontSize: 10.5, color: "rgba(255,255,255,0.7)" }}>风</Text>
-            <Text style={{ fontSize: 12, fontWeight: "600", color: "#fff", marginTop: 1 }}>
-              偏东 2 级
-            </Text>
-          </View>
-          <View style={{ width: 1, height: 22, backgroundColor: "rgba(255,255,255,0.2)" }} />
-          <View style={{ alignItems: "center" }}>
-            <Text style={{ fontSize: 10.5, color: "rgba(255,255,255,0.7)" }}>湿度</Text>
-            <Text style={{ fontSize: 12, fontWeight: "600", color: "#fff", marginTop: 1 }}>58%</Text>
-          </View>
-          <View style={{ width: 1, height: 22, backgroundColor: "rgba(255,255,255,0.2)" }} />
-          <View style={{ alignItems: "center" }}>
-            <Text style={{ fontSize: 10.5, color: "rgba(255,255,255,0.7)" }}>体感</Text>
-            <Text style={{ fontSize: 12, fontWeight: "600", color: "#fff", marginTop: 1 }}>23°</Text>
-          </View>
+          <Text style={{ fontSize: 11, color: "rgba(255,255,255,0.8)" }}>风 偏东 2 级</Text>
+          <Text style={{ fontSize: 11, color: "rgba(255,255,255,0.8)" }}>湿度 58%</Text>
+          <Text style={{ fontSize: 11, color: "rgba(255,255,255,0.8)" }}>体感 23°</Text>
         </View>
       </View>
     </Tile>
@@ -565,7 +598,6 @@ function MailTile(props: {
               borderRadius: 14,
               paddingHorizontal: 12,
               paddingVertical: 9,
-              boxShadow: "0 0 0 1px rgba(0,0,0,.045), 0 1px 2px rgba(0,0,0,.03)",
             }}
           >
             <View
@@ -820,7 +852,6 @@ function NotesTile(props: {
           padding: 13,
           flexDirection: "column",
           justifyContent: "space-between",
-          boxShadow: "0 0 0 1px rgba(234,179,8,0.2)",
         }}
       >
         <View>
@@ -878,7 +909,6 @@ function PhotosTile(props: {
           // 丢掉）：渐变底 + 三张纯样式相片拼贴，样式即内容。
           backgroundImage:
             "linear-gradient(150deg, #3A2E48 0%, #6D4A5C 52%, #C4876A 100%)",
-          boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.12)",
         }}
       >
         <View
@@ -1185,7 +1215,6 @@ function KanbanCard(props: {
         backgroundColor: "#fff",
         padding: 10,
         gap: 6,
-        boxShadow: "0 0 0 1px rgba(0,0,0,.04), 0 1px 2px rgba(0,0,0,.02)",
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
@@ -1399,23 +1428,69 @@ function BoardWidget(props: {
 const greet = (h: number) =>
   h < 5 ? "夜深了" : h < 12 ? "早上好" : h < 18 ? "下午好" : h >= 21 ? "夜深了" : "晚上好"
 
-/** 问候下面的一句式概览：只报真实计数，行内着色，不做卡片、不写关怀长文。 */
-/** 右侧堆叠预览：三张迷你卡纵向错开，悬停展开成一眼能读的列表。
+/** 问候旁的「此刻」：定位 + 天气 + 温度，再加一句穿衣建议。
+ *  数据与 `WeatherTile` 同源（本地 mock），放在问候语右下、靠在一起。 */
+function WeatherInline() {
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 5,
+          borderRadius: 999,
+          backgroundColor: "#EDF4FD",
+          paddingHorizontal: 10,
+          paddingVertical: 5,
+        }}
+      >
+        <Icons name="cloud-sun" size={14} color="#3D7FD9" />
+        <Text
+          style={{
+            fontSize: 13,
+            fontWeight: "500",
+            color: "#2A5FA8",
+            fontVariant: ["tabular-nums"],
+          }}
+        >
+          杭州 · 多云 22°
+        </Text>
+      </View>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+        <View
+          style={{
+            width: 3,
+            height: 3,
+            borderRadius: 999,
+            backgroundColor: "rgba(0,0,0,0.25)",
+          }}
+        />
+        <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.5)" }}>建议穿薄外套</Text>
+      </View>
+    </View>
+  )
+}
+
+/** 右侧堆叠预览：平时收起不可见，鼠标悬停到整行时才浮现——三张迷你卡先叠在
+ *  一起再散开成一眼能读的列表（悬停态由 `SummaryRow` 给，见 `revealed`）。
  *
- *  展开/收起用动画值驱动 transform（`style` 里的派生值会冻结，C-28）；
- *  卡片内容本身是静态文案，跟着数据走。 */
+ *  展开/收起用动画值驱动 transform 与 opacity（`style` 里的派生值会冻结，
+ *  C-28）；卡片内容本身是静态文案，跟着数据走。 */
 function MiniStack(props: {
   items: { lead: string; text: string; tint: string; fg: string }[]
+  /** 是否展开（访问器：悬停态在整行上，不在这一小块上）。 */
+  revealed: () => boolean
   onOpen: () => void
 }) {
   const open = createAnimatedValue(0)
-  const enter = () => void open.timing(1, { duration: 170, easing: "easeOut" })
-  const leave = () => void open.timing(0, { duration: 170, easing: "easeOut" })
+  // 行悬停→展开，离开→收拢；每张卡错峰淡入，读起来是「先叠好再散开」。
+  effect(() => {
+    const on = props.revealed()
+    void open.timing(on ? 1 : 0, { duration: on ? 220 : 150, easing: "easeOut" })
+  })
   const cards = props.items.slice(0, 3)
   return (
     <View
-      onHoverIn={enter}
-      onHoverOut={leave}
       onPress={props.onOpen}
       role="button"
       accessibilityLabel="查看这一项的明细"
@@ -1435,25 +1510,30 @@ function MiniStack(props: {
             paddingHorizontal: 8,
             borderRadius: 9,
             backgroundColor: "#fff",
-            boxShadow: "0 1px 3px rgba(0,0,0,.07), 0 0 0 1px rgba(0,0,0,.05)",
+            boxShadow: "0 1px 2px rgba(0,0,0,0.07)",
             zIndex: 10 - i,
+            // 收起态整块不可见；错峰淡入（i 越大越晚），散开过程自然读成「一叠」。
+            opacity: open.interpolate({
+              inputRange: [i * 0.15, i * 0.15 + 0.5],
+              outputRange: [0, 1],
+            }),
             transform: [
               {
                 translateY: open.interpolate({
                   inputRange: [0, 1],
-                  outputRange: [9 + i * 5, i * 14],
+                  outputRange: [16 + i * 4, i * 14],
                 }),
               },
               {
                 translateX: open.interpolate({
                   inputRange: [0, 1],
-                  outputRange: [-i * 4, 0],
+                  outputRange: [8, 0],
                 }),
               },
               {
                 scale: open.interpolate({
                   inputRange: [0, 1],
-                  outputRange: [1 - i * 0.045, 1],
+                  outputRange: [0.92, 1],
                 }),
               },
             ],
@@ -1481,9 +1561,11 @@ function MiniStack(props: {
   )
 }
 
-/** 顶部的一行要点：图标 + 文案 + 右侧堆叠；点开是这一项的明细浮层。 */
+/** 顶部的一行要点：图标 + 文案 + 右侧堆叠（悬停整行才展开）；点开是这一项的
+ *  明细浮层。悬停目标放在整行上，不再只限右侧那一小块。 */
 function SummaryRow(props: {
-  app: AppId
+  /** 行首图标（App 瓷片或指标徽章）。 */
+  icon: JSX.Element
   iconSize: number
   label: JSX.Element
   details: { title: string; sub?: string }[]
@@ -1494,8 +1576,11 @@ function SummaryRow(props: {
 }) {
   const anchor = signal<YNode | null>(null)
   const open = signal(false)
+  const hovered = signal(false)
   return (
     <View
+      onHoverIn={() => hovered.set(true)}
+      onHoverOut={() => hovered.set(false)}
       style={{
         flexDirection: "row",
         alignItems: "center",
@@ -1503,7 +1588,7 @@ function SummaryRow(props: {
         minHeight: 58,
       }}
     >
-      <AppTile app={props.app} size={props.iconSize} />
+      {props.icon}
       <View
         role="button"
         accessibilityLabel="查看明细"
@@ -1516,7 +1601,7 @@ function SummaryRow(props: {
       </View>
 
       <View ref={(node) => anchor.set(node)}>
-        <MiniStack items={props.stack} onOpen={() => open.set(true)} />
+        <MiniStack items={props.stack} revealed={() => hovered()} onOpen={() => open.set(true)} />
       </View>
 
       <KitPopover
@@ -1587,8 +1672,8 @@ function SummaryRow(props: {
   )
 }
 
-/** 顶部三行要点：待办 / 邮件 / 日程。
- *  左边一句总结，右边三张堆叠的小卡——鼠标移上去铺开就能看清是哪几件。 */
+/** 顶部六行要点：待办 / 邮件 / 日程 / 消费 / 运动 / 心情。
+ *  左边一句总结；右侧的小卡默认收起，鼠标移到整行上才铺开看清是哪几件。 */
 function TodaySummary(props: {
   tasks: () => Task[]
   needs: () => number
@@ -1637,10 +1722,41 @@ function TodaySummary(props: {
       fg: "#2F6BEA",
     }))
 
+  /** 消费行：今天的三笔与合计。 */
+  const spendTotal = () => SPEND_ITEMS.reduce((s, x) => s + x.amount, 0)
+  const spendStack = () =>
+    SPEND_ITEMS.slice(0, 3).map((s) => ({
+      lead: "¥",
+      text: `${s.title} ¥${s.amount}`,
+      tint: "#FDEBE4",
+      fg: "#E2622C",
+    }))
+
+  /** 运动行：时长与消耗取自 `EXERCISE_ITEMS`，此处汇总。 */
+  const moveMin = () => EXERCISE_ITEMS.reduce((s, x) => s + x.min, 0)
+  const moveKcal = () => EXERCISE_ITEMS.reduce((s, x) => s + x.kcal, 0)
+  const moveStack = () =>
+    EXERCISE_ITEMS.slice(0, 3).map((e) => ({
+      lead: "动",
+      text: e.name,
+      tint: "#DFF0E4",
+      fg: "#1F8A47",
+    }))
+
+  /** 心情行：以最新一条为主。 */
+  const moodNow = () => MOOD_ITEMS[MOOD_ITEMS.length - 1]
+  const moodStack = () =>
+    MOOD_ITEMS.slice(0, 3).map((m) => ({
+      lead: "心",
+      text: m.mood,
+      tint: "#FCE9EF",
+      fg: "#D6336C",
+    }))
+
   return (
     <View style={{ marginTop: 10, paddingHorizontal: 4, flexDirection: "column", gap: 6 }}>
       <SummaryRow
-        app="reminders"
+        icon={<AppTile app="reminders" size={size()} />}
         iconSize={size()}
         onOpenAll={props.onTimeline}
         openAllLabel="在时间线里看待办"
@@ -1681,7 +1797,7 @@ function TodaySummary(props: {
       />
 
       <SummaryRow
-        app="mail"
+        icon={<AppTile app="mail" size={size()} />}
         iconSize={size()}
         onOpenAll={() => props.onOpen("b-mail")}
         openAllLabel="打开邮件助理"
@@ -1702,7 +1818,7 @@ function TodaySummary(props: {
       />
 
       <SummaryRow
-        app="calendar"
+        icon={<AppTile app="calendar" size={size()} />}
         iconSize={size()}
         onOpenAll={props.onTimeline}
         openAllLabel="在时间线里看日程"
@@ -1716,6 +1832,60 @@ function TodaySummary(props: {
             <Text style={strong()}>{nextTime()}</Text>
             {" "}
             {nextTitle()}
+          </>
+        }
+      />
+
+      <SummaryRow
+        icon={<MetricIcon name="circle-dollar-sign" bg="#FDEBE4" fg="#E2622C" size={size()} />}
+        iconSize={size()}
+        onOpenAll={props.onTimeline}
+        openAllLabel="在时间线里看今天的花销"
+        details={SPEND_ITEMS.map((s) => ({ title: s.title, sub: `¥${s.amount} · ${s.time}` }))}
+        stack={spendStack()}
+        label={
+          <>
+            {"今天花了 "}
+            <Text style={strong()}>¥{spendTotal()}</Text>
+            {"，共 "}
+            <Text style={strong()}>{SPEND_ITEMS.length}</Text>
+            {" 笔支出"}
+          </>
+        }
+      />
+
+      <SummaryRow
+        icon={<MetricIcon name="dumbbell" bg="#DFF0E4" fg="#1F8A47" size={size()} />}
+        iconSize={size()}
+        onOpenAll={() => props.onOpen("b-health")}
+        openAllLabel="打开健康顾问"
+        details={EXERCISE_ITEMS.map((e) => ({ title: e.name, sub: `${e.detail} · ${e.kcal} 千卡` }))}
+        stack={moveStack()}
+        label={
+          <>
+            {"运动 "}
+            <Text style={strong()}>{moveMin()}</Text>
+            {" 分钟，消耗 "}
+            <Text style={strong()}>{moveKcal()}</Text>
+            {" 千卡"}
+          </>
+        }
+      />
+
+      <SummaryRow
+        icon={<MetricIcon name="heart" bg="#FCE9EF" fg="#D6336C" size={size()} />}
+        iconSize={size()}
+        onOpenAll={() => props.onOpen("b-health")}
+        openAllLabel="打开健康顾问"
+        details={MOOD_ITEMS.map((m) => ({ title: m.mood, sub: `${m.at} · 状态 ${m.score}/10` }))}
+        stack={moodStack()}
+        label={
+          <>
+            {"此刻心情 "}
+            <Text style={strong()}>{moodNow().mood}</Text>
+            {"，状态 "}
+            <Text style={strong()}>{moodNow().score}</Text>
+            {"/10"}
           </>
         }
       />
@@ -1895,23 +2065,38 @@ export default function Home(props: {
             paddingTop: desktop ? 28 : 18,
           }}
         >
-          <View style={{ minWidth: 0, paddingHorizontal: 4 }}>
+          <View style={{ flex: 1, minWidth: 0, paddingHorizontal: 4 }}>
             <Text style={{ fontSize: 13.5, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
               {date}
             </Text>
-            <Text
+            {/* 问候语 + 此刻的天气紧靠在一起，宽度不够时天气换到下一行。 */}
+            <View
               style={{
-                marginTop: 2,
-                fontSize: desktop ? 34 : 30,
-                fontWeight: "600",
-                lineHeight: desktop ? 41 : 37,
-                letterSpacing: -0.68,
+                flexDirection: "row",
+                alignItems: "flex-end",
+                flexWrap: "wrap",
+                gap: desktop ? 14 : 8,
               }}
             >
-              {editing()
-                ? "自定义主页"
-                : `${greet(now.getHours())}！${props.userName()}`}
-            </Text>
+              <Text
+                style={{
+                  marginTop: 2,
+                  fontSize: desktop ? 34 : 30,
+                  fontWeight: "600",
+                  lineHeight: desktop ? 41 : 37,
+                  letterSpacing: -0.68,
+                }}
+              >
+                {editing()
+                  ? "自定义主页"
+                  : `${greet(now.getHours())}！${props.userName()}`}
+              </Text>
+              <If when={!editing()}>
+                <View style={{ marginBottom: desktop ? 8 : 6 }}>
+                  <WeatherInline />
+                </View>
+              </If>
+            </View>
           </View>
           <View style={{ marginBottom: 4, flexShrink: 0, flexDirection: "row", alignItems: "center", gap: 8 }}>
             {/* 时间线钮常驻右上角（人工指示：与对话页「查看电脑」同位同规格）：
@@ -2077,7 +2262,6 @@ export default function Home(props: {
                         justifyContent: "center",
                         borderRadius: 12,
                         backgroundColor: "#fff",
-                        boxShadow: "0 0 0 1px rgba(0,0,0,.05)",
                       }}
                     >
                       {WIDGETS[id].icon}
