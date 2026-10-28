@@ -30,6 +30,11 @@ function Composer(props: {
   const menu = signal(false)
   /** KitPopover 的锚点（Add 钮的包壳）。 */
   const anchor = signal<YNode | null>(null)
+  /** 输入框本体：包壳被点（没点在文字上）时用它把焦点交回输入框。 */
+  const inputRef = signal<YNode | null>(null)
+  /** 输入框当前是否有焦点。包壳只在没焦点时插手，避免把一个已经放好的
+   *  插入点又 `focus()` 回末尾。 */
+  const inputFocused = signal(false)
   /** 一次性提示（几秒后自动消失）；语音转写未接入时用它说清楚。 */
   const notice = signal("")
 
@@ -197,25 +202,41 @@ function Composer(props: {
             </View>
           </View>
         ) : (
-          <Input
-            multiline
-            value={text()}
-            onChange={(t: string) => text.set(t)}
-            placeholder={`给 ${props.bot.name} 发消息`}
-            onSubmit={(e: { text: string }) => {
-              void e
-              send()
+          /* 文字的垂直居中由**这一层包壳**保证，不靠输入框内部的剩余空间
+             （人工报告 2026-10-28：区域居中了、文字没有）：输入框只按自己的
+             行高定高，40pt 的包壳用 `justifyContent: center` 把它摆在正中，
+             文字中线就与左右两枚 40pt 圆钮的中线齐平。此前给输入框同时设
+             `minHeight: 40` + `paddingVertical: 8`，盒内会剩下「顶对齐 + 底部
+             余量」，而那段余量多大取决于平台的行盒高度（`lineHeight` 只是
+             上限）——不可控，所以文字总会偏。包壳仍按 40pt 接点击：点空白
+             处等于点输入框（`ref.focus()`），命中区不缩水。 */
+          <View
+            onPress={() => {
+              if (!inputFocused()) inputRef()?.focus()
             }}
-            style={{
-              flex: 1,
-              minHeight: 40,
-              paddingVertical: 8,
-              fontSize: 15.5,
-              lineHeight: 22,
-              textAlignVertical: "center",
-              placeholderColor: "rgba(0,0,0,0.35)",
-            }}
-          />
+            style={{ flex: 1, minWidth: 0, minHeight: 40, justifyContent: "center" }}
+          >
+            <Input
+              ref={(node) => inputRef.set(node)}
+              multiline
+              value={text()}
+              onChange={(t: string) => text.set(t)}
+              onFocus={() => inputFocused.set(true)}
+              onBlur={() => inputFocused.set(false)}
+              placeholder={`给 ${props.bot.name} 发消息`}
+              onSubmit={(e: { text: string }) => {
+                void e
+                send()
+              }}
+              style={{
+                width: "100%",
+                fontSize: 15.5,
+                lineHeight: 22,
+                textAlignVertical: "center",
+                placeholderColor: "rgba(0,0,0,0.35)",
+              }}
+            />
+          </View>
         )}
 
         {/* 发送键三态（Kit 无单按钮换图标语义 → 静态三实例 + If 切换，C-28）。 */}
