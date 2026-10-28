@@ -294,10 +294,16 @@ export function App(): JSX.Element {
   const openSearch = () => searchOpen.set(true)
   const closeSearch = () => searchOpen.set(false)
 
-  /** 右侧时间线面板：首页与对话页右上角共用同一个入口与开关。 */
+  /** 右侧时间线面板：首页与对话页右上角共用同一个入口与开关。
+   *  `timelineFull`：展开态——时间线占满整个主内容区（Home / Chat 同帧隐藏），
+   *  **不是浮层、没有遮罩**（2026-10-28 人工指示）。 */
   const timelineOpen = signal(false)
+  const timelineFull = signal(false)
   const openTimeline = () => timelineOpen.set(true)
-  const closeTimeline = () => timelineOpen.set(false)
+  const closeTimeline = () => {
+    timelineOpen.set(false)
+    timelineFull.set(false)
+  }
 
   /** 「重看引导」：清标记 + **关掉设置卡**。
    *  Modal 挂在宿主壳 `<If when={onboarded() === true}>` 的**兄弟**节点上（隐形
@@ -459,9 +465,9 @@ export function App(): JSX.Element {
           // 桌面：时间线开着**不藏** Home——Home 作为 flex 列留在中间被挤窄，
           // 时间线（固定 396）才能被顶到内容区右边、贴住窗口右缘（2026-10-28
           // 人工报「时间线出现的位置不对」：原实现把 Home 卸载后，主行只剩
-          // [侧栏][时间线] 从左排，时间线悬在中间）。移动端时间线占满整行，
-          // Home 同帧隐藏（C-39）。
-          (desktop || !timelineOpen())
+          // [侧栏][时间线] 从左排，时间线悬在中间）。**展开态另说**：时间线要
+          // 占满整个主内容区，Home 必须让位。移动端时间线占满整行，同帧隐藏。
+          (desktop ? !timelineFull() : !timelineOpen())
         }
         onConnect={(app) => connections.update((c) => ({ ...c, [app]: true }))}
         onOpen={select}
@@ -470,7 +476,7 @@ export function App(): JSX.Element {
       />
 
       {/* 移动端时间线占满整行：任务页同帧隐藏（与 Home / Chat 同款，C-39）。 */}
-      <If when={onList() && tab() === "tasks" && !timelineOpen()}>
+      <If when={onList() && tab() === "tasks" && !timelineOpen() && !timelineFull()}>
         <TasksPage bots={bots} typing={typing} onOpen={select} />
       </If>
 
@@ -491,8 +497,11 @@ export function App(): JSX.Element {
       <If when={!!bot()}>
         <Chat
           bot={() => bot()!}
-          // 同 Home：桌面被时间线挤窄不卸载，移动端时间线占满整行时同帧隐藏。
-          visible={() => (desktop ? !deskHome() : !onList()) && (desktop || !timelineOpen())}
+          // 同 Home：桌面被时间线挤窄不卸载；时间线展开占满主内容区、或
+          // 移动端占满整行时同帧隐藏。
+          visible={() =>
+            (desktop ? !deskHome() : !onList()) && (desktop ? !timelineFull() : !timelineOpen())
+          }
           bots={bots}
           typing={() => !!typing()[bot()!.id]}
           desktop={desktop}
@@ -510,9 +519,13 @@ export function App(): JSX.Element {
           Home / Chat 挤窄；移动端占满整行（等同整页，同帧 Home / Chat 隐藏）。 */}
       <If when={onboarded() === true}>
         <Timeline
-          // 开关即显隐：桌面是右侧停靠列，移动端占满整页（同帧藏掉
-          // Home / 任务页 / Chat，由各自的 visible 条件负责）。
+          // 开关即显隐：桌面是右侧停靠列（展开后占满主内容区），移动端占满整页
+          // （同帧藏掉 Home / 任务页 / Chat，由各自的 visible 条件负责）。
           visible={() => timelineOpen()}
+          /** 展开态：布局里的一列（flex 1），不是浮层——无背景幕、不盖内容，
+           *  而是把 Home / Chat 整个挤出去。 */
+          full={() => timelineFull()}
+          onFull={(v) => timelineFull.set(v)}
           onClose={closeTimeline}
           tasks={derivedTasks}
           desktop={desktop}

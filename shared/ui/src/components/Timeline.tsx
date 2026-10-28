@@ -1,29 +1,40 @@
-// Timeline —— 右侧时间线面板：日期条 + 竖轴 + 纯排版事件行（去卡片化）。
+// Timeline —— 右侧时间线面板：日期条 + 竖轴 + 纯排版事件行；可展开成完整日历。
 //
 // 事件有两个来源，混排在同一条时间轴上：
 // - **你的日程**（会议、吃饭、缴费这类，本地示例数据，真实接日历在 P1）；
 // - **助理的活**（等审批 / 进行中 / 已完成，从 `deriveTasks` 派生，带助理头像）。
 //
-// 交互（2026-10-28 人工指示）：
-// - 打开时从右滑入（桌面）/ 上滑（移动），关闭直接收走（只做入场动画）。
-// - 右上角「全屏」：带背景幕的 Overlay 满幅展开（**不挤压中间内容**——
-//   Overlay 渲染在根 surface 顶层，不是主行里的列），里面多一个月历，
-//   可选 5 天条之外的任何日期；minimize-2 收回停靠态。
+// 两种形态（2026-10-28 人工指示）：
+// - **停靠**：主行最后一列（桌面 396 / 移动整行），开着把 Home / Chat 挤窄；
+// - **展开**：**还是布局里的一列**（`flex: 1`），占满整个主内容区——从侧栏右边
+//   一直到窗口右缘，把 Home / Chat 整个挤出去。**不是浮层、没有背景幕**；
+//   里面是一套完整日历（月历带事件点 + 当天议程）。
 //
-// 平台差异 / 写法约束（编号见 COMPAT.md）：
-// - 停靠列（C-39 覆盖 Overlay 定案）：主行最后一列，开着把 Home / Chat 挤窄。
-// - 滚动用画廊 `ScrollShadow`（渐隐随滚动显隐）。
-// - NSH 组件体只运行一次（C-28）：选中 / 悬停 / 全屏全走信号 + `<If>`；
-//   入场动画用 `createAnimatedValue` 驱动 `transform` / `opacity`
-//   （style 里的派生值会冻结，动画值是唯一活路）。
+// 配色只有四档，其余一律走中性墨色：
+// - 中性（`rgba(0,0,0,…)`）：你自己的日程、轴点、分隔线——日程本身不该抢色；
+// - 琥珀 = 等你确认、蓝 = 正在处理：助理在办的两档状态；
+// - 已完成的助理行降级成中性灰（办完的事不必继续发绿光）；
+// - accent 绿 `#1FA97A` 只留给「今天 / 现在」，全册只此一个「当下」语义。
+//
+// 写法约束（编号见 COMPAT.md）：
+// - 滚动用画廊 `ScrollShadow`（渐隐随滚动显隐；`edge` 必须与面板底色一致）。
+// - NSH 组件体只运行一次（C-28）：选中 / 悬停 / 展开全走信号 + `<If>`；
+//   动画用 `createAnimatedValue` 驱动 `transform` / `opacity`（由 `effect` 重播）。
+// - **可变元素一律预留占位**（日期条的今天点、月历格子的点）：条件渲染会改高度，
+//   切换时下面的内容跟着跳（2026-10-28 人工报「抖动」）。
 
-import { Overlay, Text, View, computed, createAnimatedValue, signal, windowSize } from "nsh"
+import { Text, View, computed, createAnimatedValue, effect, signal, windowSize } from "nsh"
 import { StyledButton } from "../../../../apps/gallery/src/kit"
 import { ScrollShadow } from "../../../../apps/gallery/src/kit-controls"
 import type { Bot } from "../data"
 import { Icons, type IconsName } from "../../../components/src/Icons"
 import Avatar from "./Avatar"
 import type { Task } from "./Tasks"
+
+/** 面板底色。`ScrollShadow` 的渐隐层只吃单色，三处（停靠 / 展开 / 月历）同源。 */
+const PANEL = "#FAFAF9"
+/** 全册唯一的「当下」色（今天 / 现在）。 */
+const ACCENT = "#1FA97A"
 
 /** 事件归属：自己的日程 / 某个助理的活。 */
 type Owner = { kind: "you" } | { kind: "bot"; bot: Bot }
@@ -36,14 +47,27 @@ interface Entry {
   title: string
   sub?: string
   icon: IconsName
-  /** 图标底色（浅色调底 + 深色图标）。 */
-  tint: string
-  fg: string
   owner: Owner
   state: "your" | "needs" | "working" | "done"
 }
 
-/** 你的日程（本地示例；真实数据要等日历连接器与 `pally` 的 calendar 工具）。 */
+/** 状态 → 图标底色 / 图标色 / 轴点色。中性档给「你自己的日程」与「已完成」。 */
+const LOOK: Record<Entry["state"], { tint: string; fg: string; dot: string }> = {
+  your: { tint: "rgba(0,0,0,0.055)", fg: "rgba(0,0,0,0.5)", dot: "rgba(0,0,0,0.16)" },
+  needs: { tint: "#FBEBDD", fg: "#B4520F", dot: "#D9640F" },
+  working: { tint: "#E6EEFD", fg: "#2457C5", dot: "#2F6BEA" },
+  done: { tint: "rgba(0,0,0,0.05)", fg: "rgba(0,0,0,0.42)", dot: "rgba(0,0,0,0.2)" },
+}
+
+/** 助理任务的状态图标（颜色由 `LOOK` 给，这里只管字形）。 */
+const TASK_ICON: Record<Task["kind"], IconsName> = {
+  needs: "bell",
+  working: "loader",
+  done: "check",
+}
+
+/** 你的日程（本地示例；真实数据要等日历连接器与 `pally` 的 calendar 工具）。
+ *  只带字形——颜色不再逐条定制。 */
 const YOUR_DAY: {
   /** 相对今天的天数：-1 昨天 / 0 今天 / +1 明天。 */
   day: number
@@ -51,107 +75,18 @@ const YOUR_DAY: {
   title: string
   sub: string
   icon: IconsName
-  tint: string
-  fg: string
 }[] = [
-  {
-    day: -1,
-    at: "15:00",
-    title: "供应商报价复盘",
-    sub: "昨天 · 会议室 305",
-    icon: "calendar-days",
-    tint: "#EDE9FE",
-    fg: "#6D28D9",
-  },
-  {
-    day: -1,
-    at: "19:30",
-    title: "健身房 · 上肢训练",
-    sub: "昨天 · 1 小时",
-    icon: "dumbbell",
-    tint: "#FDECEF",
-    fg: "#C2352B",
-  },
-  {
-    day: 0,
-    at: "09:30",
-    title: "晨会前过一遍今日计划",
-    sub: "15 分钟 · 自己",
-    icon: "coffee",
-    tint: "#FDF0E4",
-    fg: "#B4520F",
-  },
-  {
-    day: 0,
-    at: "10:00",
-    title: "产品设计周会",
-    sub: "会议室 402 · 5 人",
-    icon: "calendar-days",
-    tint: "#E8F0FE",
-    fg: "#2F6BEA",
-  },
-  {
-    day: 0,
-    at: "12:30",
-    title: "午饭：楼下新开的面馆",
-    sub: "地铁 1 号线 · 步行 6 分钟",
-    icon: "coffee",
-    tint: "#FDECEF",
-    fg: "#C2352B",
-  },
-  {
-    day: 0,
-    at: "14:30",
-    title: "跨部门沟通",
-    sub: "线上腾讯会议",
-    icon: "calendar-days",
-    tint: "#E8F0FE",
-    fg: "#2F6BEA",
-  },
-  {
-    day: 0,
-    at: "16:00",
-    title: "架构评审",
-    sub: "会议室 301 · 重点",
-    icon: "calendar-days",
-    tint: "#EDE9FE",
-    fg: "#6D28D9",
-  },
-  {
-    day: 0,
-    at: "20:00",
-    title: "付这个月的房租",
-    sub: "每月 20 号 · 记得核对水电",
-    icon: "receipt",
-    tint: "#FEF3C7",
-    fg: "#B45309",
-  },
-  {
-    day: 1,
-    at: "10:30",
-    title: "季度 OKR 对齐",
-    sub: "明天 · 线上",
-    icon: "calendar-days",
-    tint: "#E8F0FE",
-    fg: "#2F6BEA",
-  },
-  {
-    day: 1,
-    at: "18:00",
-    title: "和 Simon 吃饭",
-    sub: "明天 · 湖滨银泰",
-    icon: "coffee",
-    tint: "#FDF0E4",
-    fg: "#B4520F",
-  },
+  { day: -1, at: "15:00", title: "供应商报价复盘", sub: "昨天 · 会议室 305", icon: "calendar-days" },
+  { day: -1, at: "19:30", title: "健身房 · 上肢训练", sub: "昨天 · 1 小时", icon: "dumbbell" },
+  { day: 0, at: "09:30", title: "晨会前过一遍今日计划", sub: "15 分钟 · 自己", icon: "coffee" },
+  { day: 0, at: "10:00", title: "产品设计周会", sub: "会议室 402 · 5 人", icon: "calendar-days" },
+  { day: 0, at: "12:30", title: "午饭：楼下新开的面馆", sub: "地铁 1 号线 · 步行 6 分钟", icon: "coffee" },
+  { day: 0, at: "14:30", title: "跨部门沟通", sub: "线上腾讯会议", icon: "calendar-days" },
+  { day: 0, at: "16:00", title: "架构评审", sub: "会议室 301 · 重点", icon: "calendar-days" },
+  { day: 0, at: "20:00", title: "付这个月的房租", sub: "每月 20 号 · 记得核对水电", icon: "receipt" },
+  { day: 1, at: "10:30", title: "季度 OKR 对齐", sub: "明天 · 线上", icon: "calendar-days" },
+  { day: 1, at: "18:00", title: "和 Simon 吃饭", sub: "明天 · 湖滨银泰", icon: "coffee" },
 ]
-
-/** 助理任务落在时间轴上的图标与色调（按状态分色）。 */
-const TASK_LOOK: Record<Task["kind"], { icon: IconsName; tint: string; fg: string }> = {
-  needs: { icon: "bell", tint: "#FBEBDD", fg: "#B4520F" },
-  working: { icon: "loader", tint: "#DEEBFA", fg: "#2F6BEA" },
-  done: { icon: "check", tint: "#DFF0E4", fg: "#1F8A47" },
-}
 
 const TASK_SUB: Record<Task["kind"], string> = {
   needs: "等你确认",
@@ -159,9 +94,11 @@ const TASK_SUB: Record<Task["kind"], string> = {
   done: "已完成",
 }
 
-/** 助理任务的时刻：没有真实时间戳，用「当前小时顺延」造一个稳定的占位序。 */
+/** 助理任务的落轴时刻：任务本身没有时间戳，按**稳定键排好序**再按序派生
+ *  （08:20 起每 37 分钟一格）。按序而非按入参顺序，是为了让同一批任务每次都
+ *  落在同一格——原来按下标直接取，宿主快照换个顺序或增删一条，整列都会重排。 */
 const taskAt = (i: number) => {
-  const base = 8 * 60 + 40 + i * 37
+  const base = 8 * 60 + 20 + i * 37
   const h = Math.floor(base / 60) % 24
   const m = base % 60
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`
@@ -169,34 +106,50 @@ const taskAt = (i: number) => {
 
 function buildEntries(tasks: Task[], day: number): Entry[] {
   const mine: Entry[] = YOUR_DAY.filter((e) => e.day === day).map((e) => ({
-    ...e,
+    at: e.at,
+    title: e.title,
+    sub: e.sub,
+    icon: e.icon,
     owner: { kind: "you" },
     state: "your",
   }))
   // 助理的活只有今天的（任务没有日期，全部落在当天）。
-  const theirs: Entry[] = (day === 0 ? tasks : []).map((t, i) => ({
-    at: taskAt(i),
-    title: t.title,
-    sub: TASK_SUB[t.kind],
-    ...TASK_LOOK[t.kind],
-    owner: { kind: "bot", bot: t.bot },
-    botId: t.bot.id,
-    state: t.kind,
-  }))
+  const theirs: Entry[] =
+    day === 0
+      ? tasks
+          .map((t) => ({ t, key: `${t.kind}:${t.bot.id}:${t.title}` }))
+          .sort((a, b) => a.key.localeCompare(b.key))
+          .map(({ t }, i) => ({
+            at: taskAt(i),
+            title: t.title,
+            sub: TASK_SUB[t.kind],
+            icon: TASK_ICON[t.kind],
+            owner: { kind: "bot", bot: t.bot } as Owner,
+            botId: t.bot.id,
+            state: t.kind,
+          }))
+      : []
   return [...mine, ...theirs].sort((a, b) => a.at.localeCompare(b.at))
 }
 
-/** 相对今天的天数 → 「M月d日 · 今天 / 周X」标签（面板标题的副行）。 */
-function dayLabel(now: Date, offset: number): string {
+/** 相对今天的天数 → Date（当天零点）。 */
+function dateOf(now: Date, offset: number): Date {
   const t = new Date(now)
   t.setDate(t.getDate() + offset)
-  const rel = offset === 0 ? "今天" : offset === -1 ? "昨天" : offset === 1 ? "明天" : undefined
-  const md = `${t.getMonth() + 1}月${t.getDate()}日`
-  const w = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"][t.getDay()]
-  return rel ? `${md} · ${rel}` : `${md} · ${w}`
+  return t
 }
 
-/** 当天 `HH:MM`（排序键同款格式）。 */
+const WEEKDAY_LONG = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
+
+/** 相对今天的天数 → 「M月d日 · 今天 / 周X」（面板标题的副行）。 */
+function dayLabel(now: Date, offset: number): string {
+  const t = dateOf(now, offset)
+  const rel = offset === 0 ? "今天" : offset === -1 ? "昨天" : offset === 1 ? "明天" : undefined
+  const md = `${t.getMonth() + 1}月${t.getDate()}日`
+  return rel ? `${md} · ${rel}` : `${md} · ${WEEKDAY_LONG[t.getDay()]}`
+}
+
+/** 当天 `HH:MM`（与排序键同款格式）。 */
 const nowHHMM = () => {
   const d = new Date()
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`
@@ -206,15 +159,16 @@ const nowHHMM = () => {
 
 const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"]
 
-/** 5 天条（今天居中）：选中 = 实心黑圆片（日历的原生选法，不带 AI 感的
- *  描边圈），今天未选中时数字下点一颗小绿点。选中的是**相对天数**——
- *  月历选了 5 天条之外的日期也能对上。 */
+/** 5 天条（今天居中）：选中 = 实心墨色片。选中的是**相对天数**，月历选了
+ *  5 天条之外的日期也能对上。
+ *
+ *  今天那颗小绿点是**常驻占位**（选中时透明），不是条件挂载——条件渲染会
+ *  改整条的高度，切日期时下面的列表跟着上下跳。 */
 function DayStrip(props: { now: Date; day: () => number; onSelect: (offset: number) => void }) {
   const days = () => {
     const out: { d: number; w: string; offset: number }[] = []
     for (let i = -2; i <= 2; i++) {
-      const t = new Date(props.now)
-      t.setDate(t.getDate() + i)
+      const t = dateOf(props.now, i)
       out.push({ d: t.getDate(), w: WEEKDAYS[t.getDay()], offset: i })
     }
     return out
@@ -241,12 +195,21 @@ function DayStrip(props: { now: Date; day: () => number; onSelect: (offset: numb
             style={{
               flex: 1,
               alignItems: "center",
-              gap: 4,
-              paddingVertical: 9,
+              gap: 3,
+              paddingVertical: 8,
               borderRadius: 14,
               backgroundColor: on ? "#141414" : "transparent",
             }}
           >
+            <Text
+              style={{
+                fontSize: 10.5,
+                fontWeight: "500",
+                color: on ? "rgba(255,255,255,0.62)" : "rgba(0,0,0,0.34)",
+              }}
+            >
+              {d.w}
+            </Text>
             <Text
               style={{
                 fontSize: 16,
@@ -257,18 +220,15 @@ function DayStrip(props: { now: Date; day: () => number; onSelect: (offset: numb
             >
               {d.d}
             </Text>
-            <Text
+            {/* 常驻占位：今天是 accent 点，其余（含选中态）透明，行高恒定。 */}
+            <View
               style={{
-                fontSize: 10.5,
-                fontWeight: "500",
-                color: on ? "rgba(255,255,255,0.6)" : "rgba(0,0,0,0.34)",
+                width: 4,
+                height: 4,
+                borderRadius: 999,
+                backgroundColor: d.offset === 0 && !on ? ACCENT : "transparent",
               }}
-            >
-              {d.w}
-            </Text>
-            <If when={d.offset === 0 && !on}>
-              <View style={{ width: 4, height: 4, borderRadius: 999, backgroundColor: "#1FA97A" }} />
-            </If>
+            />
           </View>
         )
       })}
@@ -278,14 +238,19 @@ function DayStrip(props: { now: Date; day: () => number; onSelect: (offset: numb
 
 /* --------------------------------------------------------------- 月历 */
 
-/** 全屏态的月历：能选 5 天条之外的任何日期。选定日 = 实心黑圆，今天描边。
- *  视图月是局部信号（全屏层 `<If>` 卸载式挂载，初值即打开那一刻）。 */
+/** 月历：能选 5 天条之外的任何日期。选定日 = 实心墨色片，今天带 accent ring，
+ *  有日程的格子下面点 1–3 颗小点（这就是「完整日历」的密度来源）。
+ *
+ *  视图月是局部信号；点在格子里的占位恒定，翻月/切换不跳高。 */
 function MonthGrid(props: {
   now: Date
   day: () => number
   onSelect: (offset: number) => void
+  /** 某天有几件事（点最多画 3 颗）。 */
+  dotsOn: (offset: number) => number
 }) {
-  const view = signal({ y: props.now.getFullYear(), m: props.now.getMonth() })
+  const thisMonth = { y: props.now.getFullYear(), m: props.now.getMonth() }
+  const view = signal(thisMonth)
   const label = () => `${view().y} 年 ${view().m + 1} 月`
   const move = (delta: number) =>
     view.update((v) => {
@@ -301,37 +266,39 @@ function MonthGrid(props: {
     for (let d = 1; d <= daysIn; d++) out.push(d)
     return out
   })
-  const isThisMonth = () =>
-    view().y === props.now.getFullYear() && view().m === props.now.getMonth()
-  // 选中日号（若在当前视图月）：相对天数 → 该月几号。
+  const isThisMonth = () => view().y === thisMonth.y && view().m === thisMonth.m
+  /** 相对今天的天数（格子的日期 → 天数差）。 */
+  const offsetOf = (d: number) =>
+    Math.round((new Date(view().y, view().m, d).getTime() - new Date(thisMonth.y, thisMonth.m, props.now.getDate()).getTime()) / 86400000)
+  // 选中日号（若在当前视图月）。
   const selDay = computed(() => {
-    const t = new Date(props.now)
-    t.setDate(t.getDate() + props.day())
+    const t = dateOf(props.now, props.day())
     return t.getFullYear() === view().y && t.getMonth() === view().m ? t.getDate() : null
   })
-  const monthStart = new Date(
-    props.now.getFullYear(),
-    props.now.getMonth(),
-    props.now.getDate(),
-  ).getTime()
+  const backToday = () => {
+    view.set(thisMonth)
+    props.onSelect(0)
+  }
   return (
-    <View
-      style={{
-        borderRadius: 18,
-        borderWidth: 1,
-        borderColor: "rgba(0,0,0,0.06)",
-        backgroundColor: "#fff",
-        padding: 14,
-      }}
-    >
+    <View>
       {/* 月导航 */}
-      <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 8 }}>
-        <Text style={{ flex: 1, fontSize: 14, fontWeight: "600", letterSpacing: -0.2 }}>{label()}</Text>
+      <View style={{ flexDirection: "row", alignItems: "center", marginBottom: 10 }}>
+        <Text style={{ flex: 1, fontSize: 14, fontWeight: "600", letterSpacing: -0.25 }}>{label()}</Text>
+        <If when={props.day() !== 0 || !isThisMonth()}>
+          <Text
+            onPress={backToday}
+            role="button"
+            accessibilityLabel="回到今天"
+            style={{ fontSize: 12.5, fontWeight: "600", color: ACCENT, paddingHorizontal: 8, paddingVertical: 6 }}
+          >
+            今天
+          </Text>
+        </If>
         <View
           onPress={() => move(-1)}
           role="button"
           accessibilityLabel="上个月"
-          style={{ width: 30, height: 30, alignItems: "center", justifyContent: "center", borderRadius: 999 }}
+          style={{ width: 28, height: 28, alignItems: "center", justifyContent: "center", borderRadius: 999 }}
         >
           <Icons name="chevron-left" size={16} color="rgba(0,0,0,0.45)" />
         </View>
@@ -339,16 +306,16 @@ function MonthGrid(props: {
           onPress={() => move(1)}
           role="button"
           accessibilityLabel="下个月"
-          style={{ width: 30, height: 30, alignItems: "center", justifyContent: "center", borderRadius: 999 }}
+          style={{ width: 28, height: 28, alignItems: "center", justifyContent: "center", borderRadius: 999 }}
         >
           <Icons name="chevron-right" size={16} color="rgba(0,0,0,0.45)" />
         </View>
       </View>
       {/* 星期表头 */}
-      <View style={{ flexDirection: "row", marginBottom: 2 }}>
+      <View style={{ flexDirection: "row", marginBottom: 4 }}>
         {WEEKDAYS.map((w) => (
           <View style={{ flex: 1, alignItems: "center", paddingVertical: 4 }}>
-            <Text style={{ fontSize: 10.5, fontWeight: "500", color: "rgba(0,0,0,0.34)" }}>{w}</Text>
+            <Text style={{ fontSize: 10.5, fontWeight: "500", color: "rgba(0,0,0,0.32)" }}>{w}</Text>
           </View>
         ))}
       </View>
@@ -356,47 +323,58 @@ function MonthGrid(props: {
       {[0, 1, 2, 3, 4, 5].map((r) => (
         <View style={{ flexDirection: "row" }}>
           {[0, 1, 2, 3, 4, 5, 6].map((c) => {
-            const idx = r * 7 + c
-            const d = cells()[idx] ?? null
+            const d = cells()[r * 7 + c] ?? null
             if (d === null) {
               return <View style={{ flex: 1, aspectRatio: 1, alignItems: "center", justifyContent: "center" }} />
             }
+            const off = offsetOf(d)
             const on = selDay() === d && isThisMonth()
             const isToday = isThisMonth() && d === props.now.getDate()
+            const n = props.dotsOn(off)
             return (
               <View
-                onPress={() => {
-                  const off = Math.round(
-                    (new Date(view().y, view().m, d).getTime() - monthStart) / 86400000,
-                  )
-                  props.onSelect(off)
-                }}
+                onPress={() => props.onSelect(off)}
                 role="button"
                 accessibilityLabel={`${view().m + 1} 月 ${d} 日`}
+                accessibilityState={{ selected: on }}
                 style={{ flex: 1, aspectRatio: 1, alignItems: "center", justifyContent: "center" }}
               >
                 <View
                   style={{
-                    width: 32,
-                    height: 32,
+                    width: 34,
+                    height: 34,
                     alignItems: "center",
                     justifyContent: "center",
                     borderRadius: 999,
                     backgroundColor: on ? "#141414" : "transparent",
                     borderWidth: isToday && !on ? 1.5 : 0,
-                    borderColor: "rgba(0,0,0,0.3)",
+                    borderColor: isToday && !on ? "rgba(31,169,122,0.5)" : undefined,
                   }}
                 >
                   <Text
                     style={{
                       fontSize: 12.5,
                       fontWeight: on || isToday ? "600" : "400",
-                      color: on ? "#fff" : "rgba(0,0,0,0.74)",
+                      color: on ? "#fff" : isToday ? ACCENT : "rgba(0,0,0,0.74)",
                       fontVariant: ["tabular-nums"],
                     }}
                   >
                     {d}
                   </Text>
+                  {/* 事件点：固定三槽位（缺的透明），格子高度不随事件数变。 */}
+                  <View style={{ flexDirection: "row", gap: 2, height: 3, marginTop: 2 }}>
+                    {[0, 1, 2].map((i) => (
+                      <View
+                        style={{
+                          width: 3,
+                          height: 3,
+                          borderRadius: 999,
+                          backgroundColor:
+                            i < n ? (on ? "rgba(255,255,255,0.85)" : isToday ? ACCENT : "rgba(0,0,0,0.3)") : "transparent",
+                        }}
+                      />
+                    ))}
+                  </View>
                 </View>
               </View>
             )
@@ -409,12 +387,14 @@ function MonthGrid(props: {
 
 /* ------------------------------------------------------------------ 行 */
 
-/** 纯排版时间行：时间 + 轴点 + 圆底图标 + 文字。无卡片盒——AI 感主要来自
- *  「一格一卡」；这里视觉密度全靠字重 / 颜色 / 间距，可点的助理行悬停整行
- *  浅底。 */
+/** 纯排版时间行：时间 + 轴点 + 圆角图标 + 文字。无卡片盒、无描边。
+ *  可点的助理行悬停整行浅底（热区提示），文字自身不发色。 */
 function TimelineRow(props: { e: Entry; last: boolean; onOpenBot: (id: string) => void }) {
   const e = props.e
   const live = e.state === "needs" || e.state === "working"
+  const look = LOOK[e.state]
+  /** 助理身份（你自己的日程为 null）——这里收窄一次，模版里就不用断言。 */
+  const bot = e.owner.kind === "bot" ? e.owner.bot : null
   const hover = signal(false)
   return (
     <View
@@ -424,16 +404,16 @@ function TimelineRow(props: { e: Entry; last: boolean; onOpenBot: (id: string) =
         flexDirection: "row",
         alignItems: "stretch",
         borderRadius: 12,
-        backgroundColor: hover() ? "rgba(0,0,0,0.035)" : "transparent",
+        backgroundColor: hover() ? "rgba(0,0,0,0.03)" : "transparent",
       }}
     >
       {/* 时间 */}
-      <View style={{ width: 46, flexShrink: 0, alignItems: "flex-end", paddingTop: 10 }}>
+      <View style={{ width: 44, flexShrink: 0, alignItems: "flex-end", paddingTop: 10 }}>
         <Text
           style={{
             fontSize: 11.5,
             fontWeight: live ? "600" : "500",
-            color: live ? "#141414" : "rgba(0,0,0,0.32)",
+            color: live ? "#141414" : "rgba(0,0,0,0.42)",
             fontVariant: ["tabular-nums"],
           }}
         >
@@ -441,15 +421,17 @@ function TimelineRow(props: { e: Entry; last: boolean; onOpenBot: (id: string) =
         </Text>
       </View>
 
-      {/* 轴：点 + 顺到下一行的细线。 */}
-      <View style={{ width: 30, flexShrink: 0, alignItems: "center", paddingTop: 15 }}>
+      {/* 轴：点 + 顺到下一行的细线（每行接到行底，整列看上去是一条竖轴）。
+          点径**恒定** 7px（进行中/待确认只用外圈光晕区分）——直径随状态变
+          会让轴点在任务换状态时跳一下。 */}
+      <View style={{ width: 30, flexShrink: 0, alignItems: "center", paddingTop: 14 }}>
         <View
           style={{
-            width: live ? 9 : 7,
-            height: live ? 9 : 7,
+            width: 7,
+            height: 7,
             borderRadius: 999,
-            backgroundColor: live ? e.fg : "rgba(0,0,0,0.18)",
-            boxShadow: live ? `0 0 0 3px ${e.tint}` : undefined,
+            backgroundColor: look.dot,
+            boxShadow: live ? `0 0 0 3px ${look.tint}` : undefined,
           }}
         />
         <If when={!props.last}>
@@ -472,18 +454,19 @@ function TimelineRow(props: { e: Entry; last: boolean; onOpenBot: (id: string) =
           paddingBottom: 16,
         }}
       >
+        {/* 图标：圆角方块（与头像的圆区分开，一眼能看出「这是事件」）。 */}
         <View
           style={{
-            width: 30,
-            height: 30,
+            width: 28,
+            height: 28,
             flexShrink: 0,
             alignItems: "center",
             justifyContent: "center",
-            borderRadius: 999,
-            backgroundColor: e.tint,
+            borderRadius: 9,
+            backgroundColor: look.tint,
           }}
         >
-          <Icons name={e.icon} size={15} color={e.fg} />
+          <Icons name={e.icon} size={14} color={look.fg} />
         </View>
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text
@@ -492,53 +475,53 @@ function TimelineRow(props: { e: Entry; last: boolean; onOpenBot: (id: string) =
               fontSize: 13.5,
               fontWeight: live ? "600" : "500",
               letterSpacing: -0.15,
-              color: "#141414",
+              color: live ? "#141414" : "rgba(0,0,0,0.86)",
             }}
           >
             {e.title}
           </Text>
           <If when={!!e.sub}>
-            <Text numberOfLines={1} style={{ marginTop: 1, fontSize: 11.5, color: "rgba(0,0,0,0.42)" }}>
+            <Text numberOfLines={1} style={{ marginTop: 1, fontSize: 11.5, color: "rgba(0,0,0,0.4)" }}>
               {e.sub}
             </Text>
           </If>
         </View>
-        {e.owner.kind === "bot" ? (
+        {/* 只有助理的活挂身份——你自己的日程不必再写「我」。 */}
+        {bot !== null ? (
           <View style={{ flexShrink: 0, flexDirection: "row", alignItems: "center", gap: 5 }}>
-            <Avatar look={e.owner.bot} members={e.owner.bot.members} size={20} />
-            <Text numberOfLines={1} style={{ maxWidth: 58, fontSize: 11, color: "rgba(0,0,0,0.4)" }}>
-              {e.owner.bot.name}
+            <Avatar look={bot} members={bot.members} size={20} />
+            <Text numberOfLines={1} style={{ maxWidth: 54, fontSize: 11, color: "rgba(0,0,0,0.4)" }}>
+              {bot.name}
             </Text>
           </View>
-        ) : (
-          <Text style={{ flexShrink: 0, fontSize: 11, color: "rgba(0,0,0,0.28)" }}>我</Text>
-        )}
+        ) : null}
       </View>
     </View>
   )
 }
 
-/** 「现在」指示行：红色「现在 HH:MM」+ 红点，排在第一条还没开始的事件前。 */
+/** 「现在」指示行：accent 绿点 + 细线 + 时刻，排在第一条还没开始的事件前。 */
 function NowLine() {
   return (
     <View style={{ flexDirection: "row", alignItems: "center" }}>
-      <View style={{ width: 46, flexShrink: 0 }} />
+      <View style={{ width: 44, flexShrink: 0 }} />
+      {/* 外层行是 alignItems center，点列不需自加 padding——加了就偏下。 */}
       <View style={{ width: 30, flexShrink: 0, alignItems: "center" }}>
-        <View style={{ width: 6, height: 6, borderRadius: 999, backgroundColor: "#E5484D" }} />
+        <View style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: ACCENT }} />
       </View>
       <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 7 }}>
-        <Text style={{ fontSize: 11, fontWeight: "600", color: "#E5484D", fontVariant: ["tabular-nums"] }}>
+        <Text style={{ fontSize: 11, fontWeight: "600", color: ACCENT, fontVariant: ["tabular-nums"] }}>
           现在 {nowHHMM()}
         </Text>
-        <View style={{ flex: 1, height: 1, backgroundColor: "rgba(229,72,77,0.35)" }} />
+        <View style={{ flex: 1, height: 1, backgroundColor: "rgba(31,169,122,0.28)" }} />
       </View>
     </View>
   )
 }
 
-/* ------------------------------------------------------------------ 面板 */
+/* ------------------------------------------------------------------ 列表 */
 
-/** 事件列表（停靠态与全屏态共用）：含「现在」指示行的插入。 */
+/** 事件列表（停靠态与展开态共用）：含「现在」指示行的插入。 */
 function EntryList(props: {
   entries: () => Entry[]
   /** 「现在」行落在第几条前；-1 = 不插。 */
@@ -549,16 +532,13 @@ function EntryList(props: {
     <If
       when={props.entries().length > 0}
       else={
-        <View style={{ alignItems: "center", paddingVertical: 56, gap: 6 }}>
-          <Icons name="calendar-days" size={26} color="rgba(0,0,0,0.18)" />
-          <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.4)", textAlign: "center" }}>
-            这一天没有安排
-          </Text>
+        <View style={{ alignItems: "center", paddingVertical: 44, gap: 8 }}>
+          <Icons name="calendar-days" size={20} color="rgba(0,0,0,0.16)" />
+          <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.36)" }}>这一天没有安排</Text>
         </View>
       }
     >
       {props.entries().map((e, i) => (
-        // 无副作用的两行画面组合（列表随 entries() 响应式重跑，不靠 key 复用）。
         <View style={{ flexDirection: "column" }}>
           <If when={props.nowIdx() === i}>
             <NowLine />
@@ -570,14 +550,53 @@ function EntryList(props: {
   )
 }
 
-/** 右侧时间线面板（主行里的停靠列）。`visible` 为访问器（C-28）。 */
+/** 展开态的当天抬头：日期大字 + 星期 / 相对日 + 件数。 */
+function AgendaHead(props: { now: Date; day: number; count: number }) {
+  const d = dateOf(props.now, props.day)
+  const rel = props.day === 0 ? "今天" : props.day === -1 ? "昨天" : props.day === 1 ? "明天" : null
+  return (
+    <View
+      style={{
+        flexShrink: 0,
+        flexDirection: "row",
+        alignItems: "flex-end",
+        justifyContent: "space-between",
+        gap: 12,
+        paddingBottom: 8,
+      }}
+    >
+      <View style={{ minWidth: 0 }}>
+        <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.4)" }}>
+          {WEEKDAY_LONG[d.getDay()]}
+          {rel ? ` · ${rel}` : ""}
+        </Text>
+        <Text style={{ marginTop: 1, fontSize: 22, fontWeight: "600", letterSpacing: -0.6 }}>
+          {d.getMonth() + 1} 月 {d.getDate()} 日
+        </Text>
+      </View>
+      <Text style={{ flexShrink: 0, fontSize: 12, color: "rgba(0,0,0,0.4)", paddingBottom: 3 }}>
+        {props.count} 项安排
+      </Text>
+    </View>
+  )
+}
+
+/* ------------------------------------------------------------------ 面板 */
+
+/** 右侧时间线面板。`visible` / `full` 均为访问器（C-28）。
+ *
+ *  `full` = 展开态：**仍是主行里的一列**（`flex: 1`），把 Home / Chat 挤出去、
+ *  占满主内容区，而不是浮在当前内容上的遮罩层。 */
 export default function Timeline(props: {
   visible: () => boolean
+  /** 展开：占满整个主内容区（App 负责同帧隐藏 Home / Chat）。 */
+  full: () => boolean
+  onFull: (v: boolean) => void
   onClose: () => void
   tasks: () => Task[]
   /** 点助理事件时打开它的会话（App 传入 select）。 */
   onOpenBot: (id: string) => void
-  /** 桌面 = 右侧固定宽停靠列；移动 = 占满整行（整页）。 */
+  /** 桌面 = 停靠列 / 展开占满主内容区；移动 = 占满整行（整页）。 */
   desktop: boolean
 }) {
   // 选中日 = **相对今天的天数**（月历选 5 天条之外的日期也能表达）。
@@ -591,30 +610,51 @@ export default function Timeline(props: {
     const t = nowHHMM()
     return entries().findIndex((e) => e.at > t)
   })
-  // 全屏遮罩态。
-  const expanded = signal(false)
+  /** 某天有几件事（月历格子的点）。助理的活只有今天。 */
+  const dotsOn = (offset: number) =>
+    YOUR_DAY.filter((e) => e.day === offset).length + (offset === 0 ? props.tasks().length : 0)
+  /** 展开态宽屏判据：够宽才分左右两栏（月历 / 议程）。 */
+  const wideFull = () => windowSize().width >= 900
 
-  // 入场动画：挂载时 0 → 1。桌面右滑入 + 淡入，移动端上滑 + 淡入。
+  // 入场动画：0 → 1。桌面右滑 + 淡入，移动端上滑 + 淡入。
+  // 组件体只跑一次，所以每次打开都得由 `effect` 重播（否则只有 App 启动那一下
+  // 有效——打开面板时根本没有动画）。隐藏时归零，下一次打开才从头播、
+  // 不会先闪一下终态再回弹。
+  // `settled`：动画收敛后**撤掉** transform / 动画 opacity——静止的面板上
+  // 长期挂着 transform 会留一个合成层，内部滚动容易发涩。
   const a = createAnimatedValue(0)
-  void a.timing(1, { duration: 240, easing: "easeOut" })
-  const slide = a.interpolate({ inputRange: [0, 1], outputRange: [props.desktop ? 28 : 26, 0] })
+  const settled = signal(false)
+  effect(() => {
+    if (!props.visible()) {
+      a.set(0)
+      settled.set(false)
+      return
+    }
+    a.set(0)
+    settled.set(false)
+    void a.timing(1, { duration: 220, easing: "easeOut" }).then(() => settled.set(true))
+  })
+  const slide = a.interpolate({ inputRange: [0, 1], outputRange: [props.desktop ? 24 : 22, 0] })
 
   return (
     <If when={props.visible()}>
       <View
         style={{
-          flexShrink: 0,
-          // 移动端不与 Home 各分一半：整行只给时间线（Home 同帧不可见，由 App 控制）。
-          width: props.desktop ? 396 : "100%",
-          maxWidth: props.desktop ? undefined : "100%",
-          flex: props.desktop ? 0 : 1,
+          // 展开 = flex 1 占满主内容区；停靠 = 桌面 396 / 移动整行。
+          flexShrink: props.full() ? 1 : 0,
+          width: props.full() ? "100%" : props.desktop ? 396 : "100%",
+          maxWidth: props.full() ? undefined : props.desktop ? undefined : "100%",
+          flex: props.full() ? 1 : props.desktop ? 0 : 1,
+          minWidth: props.full() ? 0 : undefined,
           flexDirection: "column",
-          backgroundColor: "#F7F7F4",
+          backgroundColor: PANEL,
           borderLeftWidth: props.desktop ? 1 : 0,
           borderLeftColor: "rgba(0,0,0,0.06)",
           overflow: "hidden",
-          opacity: a.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] }),
-          transform: [{ translateX: props.desktop ? slide : 0 }, { translateY: props.desktop ? 0 : slide }],
+          opacity: settled() ? 1 : a.interpolate({ inputRange: [0, 1], outputRange: [0.55, 1] }),
+          transform: settled()
+            ? undefined
+            : [{ translateX: props.desktop ? slide : 0 }, { translateY: props.desktop ? 0 : slide }],
         }}
       >
         {/* 头 */}
@@ -624,158 +664,86 @@ export default function Timeline(props: {
             flexDirection: "row",
             alignItems: "center",
             justifyContent: "space-between",
-            paddingHorizontal: 16,
+            paddingHorizontal: props.full() ? 22 : 16,
             paddingTop: 16,
-            paddingBottom: 4,
+            paddingBottom: props.full() ? 12 : 4,
           }}
         >
           <View style={{ minWidth: 0, flexDirection: "row", alignItems: "baseline", gap: 8 }}>
-            <Text style={{ fontSize: 17, fontWeight: "600", letterSpacing: -0.35 }}>时间线</Text>
-            <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.4)" }}>{dayLabel(now, day())}</Text>
+            <Text style={{ fontSize: 15.5, fontWeight: "600", letterSpacing: -0.3 }}>时间线</Text>
+            <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.4)" }}>{dayLabel(now, day())}</Text>
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
-            <StyledButton
-              label="全屏时间线"
-              icon="maximize-2"
-              iconOnly
-              variant={1}
-              size="md"
-              onPress={() => expanded.set(true)}
-            />
+            {/* 展开态给「收起」；停靠态桌面给「全屏」；移动端停靠本来就是整页，不给。 */}
+            {props.full() ? (
+              <StyledButton
+                label="收起全屏"
+                icon="minimize-2"
+                iconOnly
+                variant={1}
+                size="md"
+                onPress={() => props.onFull(false)}
+              />
+            ) : props.desktop ? (
+              <StyledButton
+                label="全屏时间线"
+                icon="maximize-2"
+                iconOnly
+                variant={1}
+                size="md"
+                onPress={() => props.onFull(true)}
+              />
+            ) : null}
             <StyledButton label="关闭时间线" icon="x" iconOnly variant={1} size="md" onPress={props.onClose} />
           </View>
         </View>
 
-        <DayStrip now={now} day={() => day()} onSelect={(o) => day.set(o)} />
-
-        <ScrollShadow
-          style={{ flex: 1, minHeight: 0 }}
-          edge="#F7F7F4"
-          contentStyle={{ paddingHorizontal: 10, paddingBottom: 24 }}
-        >
-          <EntryList entries={entries} nowIdx={() => nowIdx()} onOpenBot={props.onOpenBot} />
-        </ScrollShadow>
-
-        {/* 底注 */}
-        <View
-          style={{
-            flexShrink: 0,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 6,
-            borderTopWidth: 1,
-            borderTopColor: "rgba(0,0,0,0.05)",
-            paddingHorizontal: 16,
-            paddingVertical: 9,
-          }}
-        >
-          <Icons name="info" size={13} color="rgba(0,0,0,0.3)" />
-          <Text style={{ flex: 1, fontSize: 11, lineHeight: 14, color: "rgba(0,0,0,0.38)" }}>
-            带助理头像的是它在替你办的事，点开进会话。
-          </Text>
-        </View>
-
-        {/* 全屏遮罩态：根 surface 顶层的 Overlay（渲染位置与主行 flex 无关），
-            背景幕盖住中间内容但**不挤压它**；右侧抽屉里月历可选任意日期。 */}
-        <If when={expanded()}>
-          <Overlay onCancel={() => expanded.set(false)}>
-            <View
-              style={{
-                width: windowSize().width,
-                height: windowSize().height,
-                flexDirection: "row",
-                justifyContent: "flex-end",
-                backgroundColor: "rgba(0,0,0,0.32)",
-              }}
-            >
-              <View
-                style={{
-                  // 窄窗口（移动）占满全宽；桌面固定 620 右侧抽屉。
-                  width: Math.min(620, windowSize().width),
-                  height: "100%",
-                  flexDirection: "column",
-                  backgroundColor: "#F7F7F4",
-                  boxShadow: "-16px 0 36px rgba(0,0,0,0.16)",
-                }}
+        {/* 展开态：完整日历（月历 + 当天议程），占满主内容区、无遮罩。 */}
+        <If when={props.full()}>
+          <If
+            when={wideFull()}
+            else={
+              <ScrollShadow
+                style={{ flex: 1, minHeight: 0 }}
+                edge={PANEL}
+                contentStyle={{ paddingHorizontal: 18, paddingBottom: 28 }}
               >
-                {/* 全屏头 */}
-                <View
-                  style={{
-                    flexShrink: 0,
-                    flexDirection: "row",
-                    alignItems: "center",
-                    paddingHorizontal: 18,
-                    paddingTop: 16,
-                    paddingBottom: 8,
-                  }}
+                <MonthGrid now={now} day={() => day()} onSelect={(o) => day.set(o)} dotsOn={dotsOn} />
+                <View style={{ height: 20 }} />
+                <AgendaHead now={now} day={day()} count={entries().length} />
+                <EntryList entries={entries} nowIdx={() => nowIdx()} onOpenBot={props.onOpenBot} />
+              </ScrollShadow>
+            }
+          >
+            <View style={{ flex: 1, flexDirection: "row", minHeight: 0 }}>
+              <View style={{ width: 356, flexShrink: 0, paddingHorizontal: 22, paddingTop: 2 }}>
+                <MonthGrid now={now} day={() => day()} onSelect={(o) => day.set(o)} dotsOn={dotsOn} />
+              </View>
+              <View style={{ width: 1, backgroundColor: "rgba(0,0,0,0.06)", flexShrink: 0 }} />
+              <View style={{ flex: 1, minWidth: 0, flexDirection: "column", paddingHorizontal: 22, paddingTop: 2 }}>
+                <AgendaHead now={now} day={day()} count={entries().length} />
+                <ScrollShadow
+                  style={{ flex: 1, minHeight: 0 }}
+                  edge={PANEL}
+                  contentStyle={{ paddingBottom: 32, paddingRight: 4 }}
                 >
-                  <View style={{ flex: 1, flexDirection: "row", alignItems: "baseline", gap: 8 }}>
-                    <Text style={{ fontSize: 17, fontWeight: "600", letterSpacing: -0.35 }}>时间线</Text>
-                    <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.4)" }}>{dayLabel(now, day())}</Text>
-                  </View>
-                  <StyledButton
-                    label="收起全屏"
-                    icon="minimize-2"
-                    iconOnly
-                    variant={1}
-                    size="md"
-                    onPress={() => expanded.set(false)}
-                  />
-                  <StyledButton label="关闭时间线" icon="x" iconOnly variant={1} size="md" onPress={props.onClose} />
-                </View>
-                {/* 全屏体：窄窗口（移动）月历在上、时间轴在下；宽窗口左右分列。 */}
-                <If
-                  when={windowSize().width >= 720}
-                  else={
-                    <ScrollShadow
-                      style={{ flex: 1, minHeight: 0 }}
-                      edge="#F7F7F4"
-                      contentStyle={{ paddingHorizontal: 16, paddingTop: 2, paddingBottom: 24 }}
-                    >
-                      <MonthGrid now={now} day={() => day()} onSelect={(o) => day.set(o)} />
-                      <View style={{ height: 16 }} />
-                      <EntryList entries={entries} nowIdx={() => nowIdx()} onOpenBot={props.onOpenBot} />
-                    </ScrollShadow>
-                  }
-                >
-                  <View style={{ flex: 1, flexDirection: "row", minHeight: 0 }}>
-                    <ScrollShadow
-                      style={{ width: 320, flexShrink: 0, minHeight: 0 }}
-                      edge="#F7F7F4"
-                      contentStyle={{ paddingHorizontal: 16, paddingTop: 2, paddingBottom: 24 }}
-                    >
-                      <MonthGrid now={now} day={() => day()} onSelect={(o) => day.set(o)} />
-                    </ScrollShadow>
-                    <ScrollShadow
-                      style={{ flex: 1, minHeight: 0 }}
-                      edge="#F7F7F4"
-                      contentStyle={{ paddingHorizontal: 10, paddingTop: 2, paddingBottom: 24 }}
-                    >
-                      <EntryList entries={entries} nowIdx={() => nowIdx()} onOpenBot={props.onOpenBot} />
-                    </ScrollShadow>
-                  </View>
-                </If>
-                {/* 全屏底注 */}
-                <View
-                  style={{
-                    flexShrink: 0,
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 6,
-                    borderTopWidth: 1,
-                    borderTopColor: "rgba(0,0,0,0.05)",
-                    paddingHorizontal: 18,
-                    paddingVertical: 10,
-                  }}
-                >
-                  <Icons name="info" size={13} color="rgba(0,0,0,0.3)" />
-                  <Text style={{ flex: 1, fontSize: 11, lineHeight: 14, color: "rgba(0,0,0,0.38)" }}>
-                    月历里可选 5 天条之外的日期；助理的活都落在今天。
-                  </Text>
-                </View>
+                  <EntryList entries={entries} nowIdx={() => nowIdx()} onOpenBot={props.onOpenBot} />
+                </ScrollShadow>
               </View>
             </View>
-          </Overlay>
+          </If>
+        </If>
+
+        {/* 停靠态：5 天条 + 事件流。 */}
+        <If when={!props.full()}>
+          <DayStrip now={now} day={() => day()} onSelect={(o) => day.set(o)} />
+          <ScrollShadow
+            style={{ flex: 1, minHeight: 0 }}
+            edge={PANEL}
+            contentStyle={{ paddingHorizontal: 12, paddingTop: 4, paddingBottom: 28 }}
+          >
+            <EntryList entries={entries} nowIdx={() => nowIdx()} onOpenBot={props.onOpenBot} />
+          </ScrollShadow>
         </If>
       </View>
     </If>
