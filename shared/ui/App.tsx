@@ -455,7 +455,13 @@ export function App(): JSX.Element {
         userName={() => prefs().userName}
         connections={connections}
         visible={() =>
-          (desktop ? deskHome() : onList() && tab() === "home") && !timelineOpen()
+          (desktop ? deskHome() : onList() && tab() === "home") &&
+          // 桌面：时间线开着**不藏** Home——Home 作为 flex 列留在中间被挤窄，
+          // 时间线（固定 396）才能被顶到内容区右边、贴住窗口右缘（2026-10-28
+          // 人工报「时间线出现的位置不对」：原实现把 Home 卸载后，主行只剩
+          // [侧栏][时间线] 从左排，时间线悬在中间）。移动端时间线占满整行，
+          // Home 同帧隐藏（C-39）。
+          (desktop || !timelineOpen())
         }
         onConnect={(app) => connections.update((c) => ({ ...c, [app]: true }))}
         onOpen={select}
@@ -463,7 +469,8 @@ export function App(): JSX.Element {
         onTimeline={openTimeline}
       />
 
-      <If when={onList() && tab() === "tasks"}>
+      {/* 移动端时间线占满整行：任务页同帧隐藏（与 Home / Chat 同款，C-39）。 */}
+      <If when={onList() && tab() === "tasks" && !timelineOpen()}>
         <TasksPage bots={bots} typing={typing} onOpen={select} />
       </If>
 
@@ -484,7 +491,8 @@ export function App(): JSX.Element {
       <If when={!!bot()}>
         <Chat
           bot={() => bot()!}
-          visible={() => (desktop ? !deskHome() : !onList()) && !timelineOpen()}
+          // 同 Home：桌面被时间线挤窄不卸载，移动端时间线占满整行时同帧隐藏。
+          visible={() => (desktop ? !deskHome() : !onList()) && (desktop || !timelineOpen())}
           bots={bots}
           typing={() => !!typing()[bot()!.id]}
           desktop={desktop}
@@ -502,7 +510,9 @@ export function App(): JSX.Element {
           Home / Chat 挤窄；移动端占满整行（等同整页，同帧 Home / Chat 隐藏）。 */}
       <If when={onboarded() === true}>
         <Timeline
-          visible={() => timelineOpen() && (desktop || onList())}
+          // 开关即显隐：桌面是右侧停靠列，移动端占满整页（同帧藏掉
+          // Home / 任务页 / Chat，由各自的 visible 条件负责）。
+          visible={() => timelineOpen()}
           onClose={closeTimeline}
           tasks={derivedTasks}
           desktop={desktop}
