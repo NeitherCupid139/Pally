@@ -415,10 +415,10 @@ export default function Chat(props: {
         scrollerRef={(r) => scroller.set(r as never)}
         style={{ flex: 1 }}
         contentStyle={{
-          maxWidth: 780,
+          // 消息流两侧内边距（与底部输入框解耦）：24 → 48（人工指示「间距再大一点」）。
           width: "100%",
           alignSelf: "center",
-          paddingHorizontal: 14,
+          paddingHorizontal: 48,
           paddingBottom: 144,
           paddingTop: 24,
           gap: 16,
@@ -435,6 +435,7 @@ export default function Chat(props: {
       <View style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}>
         <View style={{ height: 40, backgroundImage: "linear-gradient(to bottom, transparent, #fff)" }} />
         <View style={{ backgroundColor: "#fff", paddingHorizontal: 12, paddingBottom: 12 }}>
+          {/* 输入框列宽与消息流解耦：恢复原来的 780pt 上限（人工指示）。 */}
           <View style={{ maxWidth: 780, width: "100%", alignSelf: "center" }}>
             <Composer bot={bot()} enterToSend={props.enterToSend()} onSend={props.onSend} />
           </View>
