@@ -1377,15 +1377,25 @@ function BoardColumn(props: {
         <If
           when={props.desktop}
           else={
-            <Scroll style={{ flex: 1, minHeight: 0 }} contentStyle={{ gap: 8 }}>
+            // 移动端同款处理：视口右扩 12、卡片内缩 12。
+            <Scroll
+              style={{ flex: 1, minHeight: 0, marginRight: -12 }}
+              contentStyle={{ gap: 8, paddingRight: 12 }}
+            >
               {cards()}
             </Scroll>
           }
         >
-          {/* 渐隐滚动；内容右侧留 12px 槽给滚动条，不再压住卡片 */}
+          {/* 渐隐滚动。
+              **左右缩进必须一致**：列自身 `padding: 14`。若内容再单带 `paddingRight`
+              （原先是 12，给原生滚动条留槽），卡片就是左边缩进 14、右边 26，跟上方
+              标题行也对不齐（人工报「左右 padding 不一致」）。
+              改成「视口向右多出 12pt（`marginRight: -12`），卡片在视口里回缩 12pt」：
+              卡片左右都缩进 14，原生滚动条落进卡片与列右边之间那条 12pt 的缝里，
+              既不压卡片，也不需要不对称的内边距。 */}
           <ScrollShadow
             edge={tint.bg}
-            style={{ flex: 1, minHeight: 0 }}
+            style={{ flex: 1, minHeight: 0, marginRight: -12 }}
             contentStyle={{ gap: 8, paddingRight: 12 }}
           >
             {cards()}
