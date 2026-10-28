@@ -1144,12 +1144,9 @@ function Frame(props: {
       style={{
         position: "relative",
         minWidth: 0,
-        gridColumn:
-          slot().size === "l" && props.desktop
-            ? "span 3"
-            : slot().size !== "s" && props.desktop
-              ? "span 2"
-              : undefined,
+        // 网格是 2 列（桌面）：l / m 占满一行（span 2），s 占一格。
+        // 不能写 span 3 —— taffy 对超出显式列数的 span 会撑出隐式第三列。
+        gridColumn: props.desktop && slot().size !== "s" ? "span 2" : undefined,
       }}
     >
       {props.children}
@@ -2007,6 +2004,8 @@ export default function Home(props: {
     .catch(() => {})
   const editing = signal(false)
   const desktop = useIsDesktop()
+  // 旧布局槽位（stats/needs/working/done）的内部列数；parseLayout 会把含它们的存量
+  // 布局迁移到默认布局，这些分支实际不可达，保留只为编译完整。
   const wide = platform.idiom === "desktop" && windowSize().width >= 1280
 
   effect(() => {
@@ -2236,11 +2235,9 @@ export default function Home(props: {
             style={{
               marginTop: 20,
               display: "grid",
-              gridTemplateColumns: wide
-                ? "repeat(3, 1fr)"
-                : desktop
-                  ? "repeat(2, 1fr)"
-                  : "1fr",
+              // 小部件一行两张（人工指示）：桌面 2 列，移动 1 列；容器 maxWidth 1180 不变。
+              // `Frame` 的跨列随之只有 span 2 / span 1 两档（C-45）。
+              gridTemplateColumns: desktop ? "repeat(2, 1fr)" : "1fr",
               gridAutoFlow: desktop ? "dense" : "row",
               gap: 12,
             }}
@@ -2318,11 +2315,8 @@ export default function Home(props: {
               <View
                 style={{
                   display: "grid",
-                  gridTemplateColumns: wide
-                    ? "repeat(3, 1fr)"
-                    : desktop
-                      ? "repeat(2, 1fr)"
-                      : "1fr",
+                  // 添加清单与主网格同列数（桌面 2 列，C-45）。
+                  gridTemplateColumns: desktop ? "repeat(2, 1fr)" : "1fr",
                   gap: 8,
                 }}
               >
