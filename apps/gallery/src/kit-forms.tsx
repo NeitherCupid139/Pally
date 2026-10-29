@@ -2713,9 +2713,8 @@ function Select(props: {
 	width?: number;
 	/** 面板宽（锚定 Overlay 不继承触发器宽；stretch 时按所在容器给定值）。 */
 	panelWidth?: number;
-	/** 面板与触发器在水平方向的对齐（默认 `start` = 两边的左缘对齐）。
-	 *  面板比触发器宽、且触发器贴着容器右缘时传 `end`：右缘对齐、面板向左展开，
-	 *  否则面板会从触发器右缘溢出去，看起来像「往右偏了」。 */
+	/** 面板与触发器在水平方向的对齐（默认 `center` = 面板的左右中心对准触发器的中心，
+	 *  面板比触发器宽时两侧同时外扩、两边留白相等）。需要贴左/贴右时再传 `start` / `end`。 */
 	align?: Align;
 	/** 显示清空钮（有选中值时可见，无值时占位隐藏——HeroUI 同款 opacity 0）。 */
 	clearable?: boolean;
@@ -2877,7 +2876,7 @@ function Select(props: {
 				open={isOpen}
 				anchor={anchorNode}
 				width={props.panelWidth ?? props.width ?? 256}
-				align={props.align ?? "start"}
+				align={props.align ?? "center"}
 				onClose={() => setOpen(false)}
 				style={{
 					borderRadius: 24,

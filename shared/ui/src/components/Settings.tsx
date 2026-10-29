@@ -466,8 +466,6 @@ function GeneralSection(props: SettingsProps) {
                 secondary
                 width={130}
                 panelWidth={160}
-                // 触发器贴着行右缘，面板比它宽：右缘对齐、向左展开，不然会溢出到右边
-                align="end"
                 sections={selectFlat([
                   { id: "zh-CN", label: "简体中文" },
                   { id: "zh-TW", label: "繁體中文" },
@@ -486,7 +484,6 @@ function GeneralSection(props: SettingsProps) {
                 secondary
                 width={170}
                 panelWidth={210}
-                align="end"
                 sections={selectFlat([
                   { id: "system", label: "系统时区 (UTC+8)" },
                   { id: "UTC", label: "UTC (UTC+0)" },
