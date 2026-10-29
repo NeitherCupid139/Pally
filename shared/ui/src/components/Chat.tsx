@@ -19,6 +19,205 @@ import Avatar from "./Avatar"
 import { Icons } from "../../../components/src/Icons"
 import MessageView, { Typing, type Actions } from "./Messages"
 
+export interface QueuedItem {
+  id: string
+  taskId?: string
+  botId?: string
+  text: string
+  mode: "queue" | "steer"
+  status: "queued" | "running"
+}
+
+function QueuedMessagesBar(props: {
+  items: () => QueuedItem[]
+  onSteer: (id: string) => void
+  onDelete: (id: string) => void
+}) {
+  const list = () => props.items()
+  return (
+    <If when={list().length > 0}>
+      <View
+        style={{
+          width: "100%",
+          gap: 6,
+          marginBottom: 8,
+        }}
+      >
+        <Each of={list()} key={(item) => item.id}>
+          {(item, index) => {
+            const isSteer = () => item().mode === "steer"
+            const isRunning = () => item().status === "running"
+            return (
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  paddingHorizontal: 12,
+                  paddingVertical: 7,
+                  borderRadius: 14,
+                  backgroundColor: "rgba(247, 248, 250, 0.95)",
+                  borderWidth: 1,
+                  borderColor: isSteer() ? "rgba(245, 158, 11, 0.35)" : "rgba(0, 0, 0, 0.08)",
+                  boxShadow: "0 1px 3px rgba(0, 0, 0, 0.04)",
+                  gap: 8,
+                }}
+              >
+                {/* 左侧：排队状态标识与消息文本 */}
+                <View
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 8,
+                  }}
+                >
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 4,
+                      paddingHorizontal: 6,
+                      paddingVertical: 2,
+                      borderRadius: 6,
+                      backgroundColor: isSteer()
+                        ? "rgba(245, 158, 11, 0.16)"
+                        : "rgba(0, 0, 0, 0.06)",
+                    }}
+                  >
+                    <Icons
+                      name={isSteer() ? "zap" : isRunning() ? "loader" : "layers"}
+                      size={11}
+                      color={isSteer() ? "#B45309" : "rgba(0,0,0,0.6)"}
+                    />
+                    <Text
+                      style={{
+                        fontSize: 10.5,
+                        fontWeight: "600",
+                        color: isSteer() ? "#B45309" : "rgba(0,0,0,0.6)",
+                      }}
+                    >
+                      {isSteer()
+                        ? "STEER"
+                        : isRunning()
+                          ? "执行中"
+                          : `排队 #${index() + 1}`}
+                    </Text>
+                  </View>
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      fontSize: 13,
+                      lineHeight: 18,
+                      color: "rgba(0, 0, 0, 0.8)",
+                    }}
+                  >
+                    {item().text}
+                  </Text>
+                </View>
+
+                {/* 右侧：steer 按钮 和 删除 按钮 */}
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 6,
+                    flexShrink: 0,
+                  }}
+                >
+                  {/* steer 按钮 */}
+                  <Button
+                    accessibilityLabel="引导 (STEER)"
+                    onPress={() => props.onSteer(item().id)}
+                    style={{
+                      height: 26,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 4,
+                      paddingHorizontal: 8,
+                      borderRadius: 13,
+                      backgroundColor: isSteer()
+                        ? "rgba(245, 158, 11, 0.2)"
+                        : "rgba(0, 0, 0, 0.05)",
+                      borderWidth: 1,
+                      borderColor: isSteer()
+                        ? "rgba(245, 158, 11, 0.4)"
+                        : "rgba(0, 0, 0, 0.08)",
+                    }}
+                    hoverStyle={{
+                      backgroundColor: isSteer()
+                        ? "rgba(245, 158, 11, 0.28)"
+                        : "rgba(245, 158, 11, 0.12)",
+                    }}
+                    activeStyle={{
+                      backgroundColor: isSteer()
+                        ? "rgba(245, 158, 11, 0.35)"
+                        : "rgba(245, 158, 11, 0.2)",
+                    }}
+                  >
+                    <Icons
+                      name="zap"
+                      size={11}
+                      color={isSteer() ? "#D97706" : "rgba(0,0,0,0.6)"}
+                    />
+                    <Text
+                      style={{
+                        fontSize: 11,
+                        fontWeight: "600",
+                        color: isSteer() ? "#B45309" : "rgba(0,0,0,0.7)",
+                      }}
+                    >
+                      steer
+                    </Text>
+                  </Button>
+
+                  {/* 删除 按钮 */}
+                  <Button
+                    accessibilityLabel="删除排队消息"
+                    onPress={() => props.onDelete(item().id)}
+                    style={{
+                      height: 26,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 3,
+                      paddingHorizontal: 8,
+                      borderRadius: 13,
+                      backgroundColor: "rgba(0, 0, 0, 0.04)",
+                      borderWidth: 1,
+                      borderColor: "rgba(0, 0, 0, 0.08)",
+                    }}
+                    hoverStyle={{
+                      backgroundColor: "rgba(239, 68, 68, 0.12)",
+                      borderColor: "rgba(239, 68, 68, 0.3)",
+                    }}
+                    activeStyle={{
+                      backgroundColor: "rgba(239, 68, 68, 0.2)",
+                    }}
+                  >
+                    <Icons name="trash" size={11} color="rgba(0,0,0,0.55)" />
+                    <Text
+                      style={{
+                        fontSize: 11,
+                        fontWeight: "500",
+                        color: "rgba(0,0,0,0.65)",
+                      }}
+                    >
+                      删除
+                    </Text>
+                  </Button>
+                </View>
+              </View>
+            )
+          }}
+        </Each>
+      </View>
+    </If>
+  )
+}
+
 function Composer(props: {
   bot: () => Bot
   enterToSend: () => boolean
@@ -28,8 +227,6 @@ function Composer(props: {
   const rec = signal(false)
   const secs = signal(0)
   const menu = signal(false)
-  /** 模式：默认对列 (QUEUE)，支持引导 (STEER)。 */
-  const mode = signal<"queue" | "steer">("queue")
   /** KitPopover 的锚点（Add 钮的包壳）。 */
   const anchor = signal<YNode | null>(null)
   /** 一次性提示（几秒后自动消失）；语音转写未接入时用它说清楚。 */
@@ -49,9 +246,10 @@ function Composer(props: {
   })
 
   const canSend = () => !!text().trim()
-  const send = (sendMode: "queue" | "steer" = mode()) => {
+  const send = () => {
     if (!canSend()) return
-    props.onSend(text().trim(), undefined, sendMode)
+    // 默认就是 queue，自动处理
+    props.onSend(text().trim(), undefined, "queue")
     text.set("")
   }
   const stopRec = () => {
@@ -68,23 +266,11 @@ function Composer(props: {
     if (k === "schedule") text.set("每周一早上 9 点，")
   }
 
-  // 快捷键支持：
-  // 1. ⌘ + Enter (mod+enter)：快捷发送（支持快速作为 STEER 引导发送，或随配置发送）
+  // 快捷键支持：mod+enter 快捷发送
   keymap.bind(
     "mod+enter",
     () => {
-      if (!canSend()) return
-      const targetMode = props.enterToSend() ? "steer" : mode()
-      send(targetMode)
-    },
-    { when: "always" },
-  )
-
-  // 2. ⌥ + M (alt+m)：在 QUEUE (队列) 与 STEER (引导) 之间切换模式
-  keymap.bind(
-    "alt+m",
-    () => {
-      mode.update((m) => (m === "queue" ? "steer" : "queue"))
+      send()
     },
     { when: "always" },
   )
@@ -230,10 +416,10 @@ function Composer(props: {
               submitBehavior={props.enterToSend() ? "submit" : "newline"}
               value={text()}
               onChange={(t: string) => text.set(t)}
-              placeholder={`给 ${props.bot().name} 发消息（${mode() === "queue" ? "队列 QUEUE" : "引导 STEER"}）`}
+              placeholder={`给 ${props.bot().name} 发消息`}
               onSubmit={(e: { text: string }) => {
                 void e
-                send(mode())
+                send()
               }}
               style={{
                 width: "100%",
@@ -246,79 +432,7 @@ function Composer(props: {
           </View>
         )}
 
-        {/* 模式选择器：队列 QUEUE 与 引导 STEER 切换（默认是对列 QUEUE） */}
-        <If
-          when={mode() === "queue"}
-          else={
-            <Button
-              accessibilityLabel="当前为引导 STEER 模式，点击切换为队列模式（快捷键 ⌥M）"
-              onPress={() => mode.set("queue")}
-              style={{
-                height: 34,
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 5,
-                paddingHorizontal: 9,
-                borderRadius: 17,
-                backgroundColor: "rgba(245,158,11,0.12)",
-                borderWidth: 1,
-                borderColor: "rgba(245,158,11,0.35)",
-              }}
-              hoverStyle={{ backgroundColor: "rgba(245,158,11,0.18)" }}
-              activeStyle={{ backgroundColor: "rgba(245,158,11,0.24)" }}
-            >
-              <Icons name="zap" size={13} color="#D97706" />
-              <Text style={{ fontSize: 12, fontWeight: "600", color: "#B45309" }}>引导</Text>
-              <View
-                style={{
-                  paddingHorizontal: 4,
-                  paddingVertical: 1,
-                  borderRadius: 4,
-                  backgroundColor: "rgba(245,158,11,0.2)",
-                }}
-              >
-                <Text style={{ fontSize: 9.5, fontWeight: "700", color: "#B45309", letterSpacing: 0.5 }}>
-                  STEER
-                </Text>
-              </View>
-            </Button>
-          }
-        >
-          <Button
-            accessibilityLabel="当前为队列 QUEUE 模式，点击切换为引导模式（快捷键 ⌥M）"
-            onPress={() => mode.set("steer")}
-            style={{
-              height: 34,
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 5,
-              paddingHorizontal: 9,
-              borderRadius: 17,
-              backgroundColor: "rgba(0,0,0,0.04)",
-              borderWidth: 1,
-              borderColor: "rgba(0,0,0,0.08)",
-            }}
-            hoverStyle={{ backgroundColor: "rgba(0,0,0,0.08)" }}
-            activeStyle={{ backgroundColor: "rgba(0,0,0,0.12)" }}
-          >
-            <Icons name="layers" size={13} color="rgba(0,0,0,0.6)" />
-            <Text style={{ fontSize: 12, fontWeight: "600", color: "rgba(0,0,0,0.75)" }}>队列</Text>
-            <View
-              style={{
-                paddingHorizontal: 4,
-                paddingVertical: 1,
-                borderRadius: 4,
-                backgroundColor: "rgba(0,0,0,0.06)",
-              }}
-            >
-              <Text style={{ fontSize: 9.5, fontWeight: "700", color: "rgba(0,0,0,0.5)", letterSpacing: 0.5 }}>
-                QUEUE
-              </Text>
-            </View>
-          </Button>
-        </If>
-
-        {/* 发送键四态（录音 / 禁用 / 队列发送 / 引导发送，Kit 无单按钮换图标语义 → If 切换，C-28/C-33）。 */}
+        {/* 发送键（录音 / 禁用 / 发送）。默认自动为 queue，不再需要外部模式选择器 */}
         <If
           when={rec()}
           else={
@@ -335,26 +449,13 @@ function Composer(props: {
                 />
               }
             >
-              <If
-                when={mode() === "queue"}
-                else={
-                  <StyledButton
-                    label="引导发送 (STEER)"
-                    icon="zap"
-                    iconOnly
-                    size="lg"
-                    onPress={() => send("steer")}
-                  />
-                }
-              >
-                <StyledButton
-                  label="队列发送 (QUEUE)"
-                  icon="arrow-up"
-                  iconOnly
-                  size="lg"
-                  onPress={() => send("queue")}
-                />
-              </If>
+              <StyledButton
+                label="发送"
+                icon="arrow-up"
+                iconOnly
+                size="lg"
+                onPress={send}
+              />
             </If>
           }
         >
@@ -374,17 +475,8 @@ function Composer(props: {
       >
         <Text style={{ fontSize: 11, color: "rgba(0,0,0,0.35)" }}>
           {props.enterToSend()
-            ? "Enter 快速发送 · Shift + Enter 换行 · ⌘Enter 引导"
-            : "⌘Enter 快速发送 · Enter 换行 · ⌥M 切换"}
-        </Text>
-        <Text
-          style={{
-            fontSize: 11,
-            fontWeight: "500",
-            color: mode() === "queue" ? "rgba(0,0,0,0.4)" : "#D97706",
-          }}
-        >
-          {mode() === "queue" ? "默认队列处理 (QUEUE)" : "即时引导插话 (STEER)"}
+            ? "Enter 快速发送 · Shift + Enter 换行 · ⌘Enter 发送"
+            : "⌘Enter 快速发送 · Enter 换行"}
         </Text>
       </View>
     </View>
@@ -409,6 +501,10 @@ export default function Chat(props: {
   onTimeline: () => void
   /** 时间线是否开着——开着时那枚入口钮自行隐藏（人工指示）。 */
   timelineOpen: () => boolean
+  /** 排队消息列表（在输入框上方排队）。 */
+  queue?: () => QueuedItem[]
+  onSteerQueue?: (id: string) => void
+  onDeleteQueue?: (id: string) => void
 }) {
   const scroller = signal<{ scrollToEnd: (o?: { animated?: boolean }) => void } | null>(null)
   /** 「查看电脑」当前没有画面可看（P1 运行时），点开给真实说明而不是死按钮。 */
@@ -590,6 +686,11 @@ export default function Chat(props: {
         <View style={{ backgroundColor: "#fff", paddingHorizontal: 12, paddingBottom: 12 }}>
           {/* 输入框列宽与消息流解耦：恢复原来的 780pt 上限（人工指示）。 */}
           <View style={{ maxWidth: 780, width: "100%", alignSelf: "center" }}>
+            <QueuedMessagesBar
+              items={props.queue ?? (() => [])}
+              onSteer={props.onSteerQueue ?? (() => {})}
+              onDelete={props.onDeleteQueue ?? (() => {})}
+            />
             <Composer bot={bot} enterToSend={props.enterToSend} onSend={props.onSend} />
           </View>
         </View>

@@ -13,7 +13,7 @@
 import { computed, effect, setColorScheme, signal, View, type JSX } from "nsh"
 import { Modal } from "../../apps/gallery/src/kit-overlays"
 import { PallyBridgeView, bridgeCommand, liveTasks } from "./src/bridge"
-import Chat from "./src/components/Chat"
+import Chat, { type QueuedItem } from "./src/components/Chat"
 import CommandPalette from "./src/components/CommandPalette"
 import Home from "./src/components/Home"
 import NewBotDialog from "./src/components/NewBotDialog"
@@ -217,67 +217,169 @@ export function App(): JSX.Element {
     },
   }
 
+  const queuedMessages = signal<QueuedItem[]>([])
+
   const send = (text: string, attachment?: string, mode: "queue" | "steer" = "queue") => {
     const id = activeId()
-    push(id, { id: uid(), kind: "user", text, attachment, mode })
+    const msgId = uid()
+    push(id, { id: msgId, kind: "user", text, attachment, mode })
+    // 排队消息呈现在输入框上方
+    queuedMessages.update((q) => [
+      ...q,
+      {
+        id: msgId,
+        botId: id,
+        text,
+        mode,
+        status: "queued",
+      },
+    ])
     // 真实闭环：同一句话建一个 CLI 任务并附带 botId（宿主桥转发；桥未连时 no-op）。
     // 进度与结果在 Tasks 页「本机任务」/终端 `pally task list`；完成时由桥回填到会话。
     bridgeCommand("createTask", { prompt: text, botId: id, mode })
   }
 
+  const steerQueueItem = (id: string) => {
+    let targetTaskId: string | undefined
+    queuedMessages.update((q) =>
+      q.map((item) => {
+        if (item.id === id) {
+          targetTaskId = item.taskId
+          return { ...item, mode: "steer" as const }
+        }
+        return item
+      }),
+    )
+    patch(activeId(), id, (m) => (m.kind === "user" ? { ...m, mode: "steer" } : m))
+    if (targetTaskId) {
+      bridgeCommand("steerTask", { taskId: targetTaskId })
+    }
+  }
+
+  const deleteQueueItem = (id: string) => {
+    let targetTaskId: string | undefined
+    let targetText = ""
+    queuedMessages.update((q) =>
+      q.filter((item) => {
+        if (item.id === id) {
+          targetTaskId = item.taskId
+          targetText = item.text
+          return false
+        }
+        return true
+      }),
+    )
+    update(activeId(), (b) => ({
+      ...b,
+      messages: b.messages.filter((m) => m.id !== id),
+    }))
+    if (!targetTaskId) {
+      const match = liveTasks().find(
+        (t) =>
+          t.title.includes(targetText) &&
+          (t.state === "queued" || t.state === "running"),
+      )
+      if (match) targetTaskId = match.id
+    }
+    if (targetTaskId) {
+      bridgeCommand("cancelTask", { taskId: targetTaskId })
+    }
+  }
+
   // 真实闭环：监听 liveTasks()，当带有 bot:<id>: 标记的 CLI 任务完成时，将结果回填到对应 bot 的会话中
-  const handledTasks = signal<Record<string, boolean>>({})
-  const initialTasksSeeded = signal(false)
+  const handledTaskIds = new Set<string>()
+  let initialTasksSeeded = false
+  const sessionStartTime = Date.now()
+
   effect(() => {
     const tasks = liveTasks()
-    if (!initialTasksSeeded()) {
-      if (tasks.length > 0) {
-        const initialMap: Record<string, boolean> = {}
-        for (const t of tasks) {
-          if (
-            t.state === "succeeded" ||
+    if (!Array.isArray(tasks)) return
+
+    if (!initialTasksSeeded) {
+      for (const t of tasks) {
+        if (
+          (t.state === "succeeded" ||
             t.state === "failed" ||
             t.state === "rejected" ||
-            t.state === "timed_out"
-          ) {
-            initialMap[t.id] = true
-          }
+            t.state === "timed_out") &&
+          (!t.created_at || t.created_at < sessionStartTime)
+        ) {
+          handledTaskIds.add(t.id)
         }
-        handledTasks.set(initialMap)
-        initialTasksSeeded.set(true)
       }
-      return
+      initialTasksSeeded = true
     }
 
     const typingMap: Record<string, boolean> = {}
 
     for (const t of tasks) {
-      if (t.title.startsWith("bot:")) {
+      if (t.title && t.title.startsWith("bot:")) {
         const parts = t.title.split(":")
         const botId = parts[1]
         if (!botId) continue
+        const isSteer = parts[2] === "[steer]"
+        const promptText = isSteer ? parts.slice(3).join(":") : parts.slice(2).join(":")
 
         if (t.state === "running" || t.state === "queued") {
           typingMap[botId] = true
+          // 关联排队项的状态和 taskId
+          queuedMessages.update((q) =>
+            q.map((item) => {
+              if (
+                item.botId === botId &&
+                (!item.taskId || item.taskId === t.id) &&
+                item.text === promptText
+              ) {
+                return {
+                  ...item,
+                  taskId: t.id,
+                  status: t.state as "queued" | "running",
+                  mode: isSteer ? "steer" : item.mode,
+                }
+              }
+              return item
+            }),
+          )
         }
 
-        if (t.state === "succeeded" && !handledTasks()[t.id]) {
-          handledTasks.update((h) => ({ ...h, [t.id]: true }))
+        if (t.state === "succeeded" && !handledTaskIds.has(t.id)) {
+          handledTaskIds.add(t.id)
+          // 任务完成，从排队列表中移除
+          queuedMessages.update((q) =>
+            q.filter((item) => {
+              if (item.taskId === t.id) return false
+              if (item.botId === botId && item.text === promptText) return false
+              return true
+            }),
+          )
           if (t.result && t.result.trim()) {
             push(botId, { id: uid(), kind: "bot", text: t.result.trim() })
           } else {
             push(botId, { id: uid(), kind: "system", text: "任务已完成，但未返回文本回复。" })
           }
         } else if (
-          (t.state === "failed" || t.state === "rejected" || t.state === "timed_out") &&
-          !handledTasks()[t.id]
+          (t.state === "failed" ||
+            t.state === "rejected" ||
+            t.state === "timed_out" ||
+            t.state === "cancelled") &&
+          !handledTaskIds.has(t.id)
         ) {
-          handledTasks.update((h) => ({ ...h, [t.id]: true }))
-          push(botId, {
-            id: uid(),
-            kind: "system",
-            text: `任务失败：${t.last_error || "执行出错"}`,
-          })
+          handledTaskIds.add(t.id)
+          // 任务结束，从排队列表中移除
+          queuedMessages.update((q) =>
+            q.filter((item) => {
+              if (item.taskId === t.id) return false
+              if (item.botId === botId && item.text === promptText) return false
+              return true
+            }),
+          )
+          if (t.state !== "cancelled") {
+            push(botId, {
+              id: uid(),
+              kind: "system",
+              text: `任务失败：${t.last_error || "执行出错"}`,
+            })
+          }
         }
       }
     }
@@ -572,6 +674,9 @@ export function App(): JSX.Element {
           onSend={send}
           onTimeline={openTimeline}
           timelineOpen={() => timelineOpen()}
+          queue={() => queuedMessages().filter((q) => !q.botId || q.botId === bot()?.id)}
+          onSteerQueue={steerQueueItem}
+          onDeleteQueue={deleteQueueItem}
         />
       </If>
 
