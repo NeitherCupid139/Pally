@@ -325,6 +325,34 @@ impl Runtime {
         self.store.transition(task_id, TaskState::Cancelled)
     }
 
+    /// 取消一个进行中或排队中的任务。
+    pub fn cancel_task(&self, task_id: &str) -> Result<Task> {
+        self.store.transition(task_id, TaskState::Cancelled)
+    }
+
+    /// 引导一个任务（标记或提升为 steer 模式）。
+    pub fn steer_task(&self, task_id: &str) -> Result<Task> {
+        let task = self
+            .store
+            .get_task(task_id)?
+            .ok_or_else(|| Error::store(format!("任务不存在：{task_id}")))?;
+        let new_title = if !task.title.contains("[steer]") {
+            if task.title.starts_with("bot:") {
+                let parts: Vec<&str> = task.title.splitn(3, ':').collect();
+                if parts.len() >= 3 {
+                    format!("{}:{}:[steer]:{}", parts[0], parts[1], parts[2])
+                } else {
+                    format!("{}:[steer]", task.title)
+                }
+            } else {
+                format!("[steer]:{}", task.title)
+            }
+        } else {
+            task.title
+        };
+        self.store.update_title(task_id, &new_title)
+    }
+
     /// 模型 Key 状态（永不返回明文）。
     pub fn secret_status(&self) -> Result<crate::api::SecretStatus> {
         let configured = self.secrets.get(SecretKind::ModelApiKey)?;

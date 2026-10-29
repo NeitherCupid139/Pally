@@ -79,6 +79,8 @@ impl Server {
             .route("/v1/task/run", post(task_run))
             .route("/v1/task/list", get(task_list))
             .route("/v1/task/show", get(task_show))
+            .route("/v1/task/cancel", post(task_cancel))
+            .route("/v1/task/steer", post(task_steer))
             .route("/v1/audit/list", get(audit_list))
             .route("/v1/approval/list", get(approval_list))
             .route("/v1/approval/decide", post(approval_decide))
@@ -277,6 +279,35 @@ async fn task_show(
         )),
         None => Err(not_found("任务不存在")),
     }
+}
+
+#[derive(Deserialize)]
+struct TaskActionReq {
+    pub task_id: String,
+}
+
+async fn task_cancel(
+    State(st): State<Arc<Inner>>,
+    headers: HeaderMap,
+    Json(req): Json<TaskActionReq>,
+) -> impl IntoResponse {
+    check(&headers, &st)?;
+    let task = st.runtime.cancel_task(&req.task_id).map_err(internal)?;
+    Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(
+        serde_json::to_value(ApiResponse::ok(TaskView::from(&task))).unwrap_or_default(),
+    ))
+}
+
+async fn task_steer(
+    State(st): State<Arc<Inner>>,
+    headers: HeaderMap,
+    Json(req): Json<TaskActionReq>,
+) -> impl IntoResponse {
+    check(&headers, &st)?;
+    let task = st.runtime.steer_task(&req.task_id).map_err(internal)?;
+    Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(
+        serde_json::to_value(ApiResponse::ok(TaskView::from(&task))).unwrap_or_default(),
+    ))
 }
 
 async fn audit_list(

@@ -309,6 +309,19 @@ impl Store {
         })
     }
 
+    pub fn update_title(&self, task_id: &str, title: &str) -> Result<Task> {
+        let now = chrono::Utc::now().timestamp_millis();
+        self.with(|conn| {
+            conn.execute(
+                "UPDATE tasks SET title = ?2, updated_at = ?3 WHERE id = ?1",
+                params![task_id, title, now],
+            )?;
+            Ok(())
+        })?;
+        self.get_task(task_id)?
+            .ok_or_else(|| Error::store(format!("任务不存在：{task_id}")))
+    }
+
     pub fn set_session(&self, task_id: &str, session_id: &str) -> Result<()> {
         self.with(|conn| {
             conn.execute(
