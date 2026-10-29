@@ -64,9 +64,6 @@ export interface SubscriptionTier {
   subtitle: string
   featuresIntro: string
   features: string[]
-  botName: string
-  botDesc: string
-  look: Look
 }
 
 /** 四档订阅：Free（0）/ Go（US$5）/ Plus（US$15，推荐）/ Max（US$40）。
@@ -86,9 +83,6 @@ export const TIERS: SubscriptionTier[] = [
       "本地优先，数据默认不出本机",
       "单设备使用，无需信用卡",
     ],
-    botName: "Echo",
-    botDesc: "日常提醒助手 · 记录灵感并梳理今日安排",
-    look: { color: "#2DB39A", shape: "round", face: "dots" },
   },
   {
     id: "go",
@@ -104,9 +98,6 @@ export const TIERS: SubscriptionTier[] = [
       "基础日历行程与待办事项自动规划",
       "跨设备同步与离线模式",
     ],
-    botName: "Milo",
-    botDesc: "轻量日常助手 · 语音速记、代办跟进与今日行程提醒",
-    look: { color: "#1F6FF2", shape: "drop", face: "dash" },
   },
   {
     id: "plus",
@@ -125,9 +116,6 @@ export const TIERS: SubscriptionTier[] = [
       "智能冲突日程调解与会议出行建议",
       "后台任务静默排队与本地审计跟踪",
     ],
-    botName: "Nova",
-    botDesc: "工作日程与邮件管家 · 梳理待办、撰写草稿并主动提醒重要变动",
-    look: { color: "#8B5CF6", shape: "drop", face: "dash" },
   },
   {
     id: "max",
@@ -144,11 +132,15 @@ export const TIERS: SubscriptionTier[] = [
       "终端命令安全沙箱执行与全程审计",
       "零保留隐私策略与确定性 Policy Engine",
     ],
-    botName: "Leo",
-    botDesc: "高级统筹协调官 · 跨多应用联动、多步骤任务编排与全权专属托管",
-    look: { color: "#E8467C", shape: "blob", face: "dots" },
   },
 ]
+
+/** 引导页里那个助理（与订阅档无关）：用户可改名字与外观，默认就是这一套。 */
+export const DEFAULT_ASSISTANT = {
+  name: "Nova",
+  desc: "本地个人智能体 · 日程、邮件与待办都交给它",
+  look: { color: "#8B5CF6", shape: "drop", face: "dash" } as Look,
+}
 
 /** SpaceXSI 风格的 3D 翻转工牌卡片（FlippableBadgeCard）。
  *  正面：深海蓝经典工牌，显示自定义助理 Avatar、姓名、职能、工号与产品矩阵；
@@ -456,10 +448,10 @@ export default function Onboarding(props: {
   const billingInterval = signal<"monthly" | "yearly">("monthly")
   const customMode = signal(false)
 
-  // 助理属性（默认为推荐档 Plus 的 Nova）
-  const name = signal(TIERS[2].botName)
-  const desc = signal(TIERS[2].botDesc)
-  const lk = signal<Look>(TIERS[2].look)
+  // 助理属性：与订阅档解绑——套餐只决定额度与权益，助理是用户自己的那一个。
+  const name = signal(DEFAULT_ASSISTANT.name)
+  const desc = signal(DEFAULT_ASSISTANT.desc)
+  const lk = signal<Look>(DEFAULT_ASSISTANT.look)
 
   // 第 4 步交互条款勾选（SpaceXSI 经典 3 项）
   const agreeTerms = signal(true)
@@ -480,12 +472,8 @@ export default function Onboarding(props: {
 
   const pickTier = (id: TierId) => {
     selectedTierId.set(id)
-    const t = TIERS.find((item) => item.id === id)
-    if (t) {
-      name.set(t.botName)
-      desc.set(t.botDesc)
-      lk.set(t.look)
-    }
+    // 换套餐不改助理：套餐只影响额度与权益
+    void id
   }
 
   const toggleApp = (id: AppId) => {
@@ -1249,22 +1237,6 @@ export default function Onboarding(props: {
                             <Text style={{ fontSize: 13, lineHeight: 18, color: "rgba(0,0,0,0.55)" }}>
                               {t.subtitle}
                             </Text>
-
-                            <View
-                              style={{
-                                flexDirection: "row",
-                                alignItems: "center",
-                                gap: 10,
-                                padding: 10,
-                                borderRadius: 12,
-                                backgroundColor: "#F7F7F6",
-                              }}
-                            >
-                              <Avatar look={t.look} size={28} />
-                              <Text style={{ fontSize: 13, fontWeight: "500", color: "#050505" }}>
-                                专属定制助理：{t.botName}
-                              </Text>
-                            </View>
 
                             <View style={{ height: 1, backgroundColor: "rgba(0,0,0,0.06)" }} />
 
