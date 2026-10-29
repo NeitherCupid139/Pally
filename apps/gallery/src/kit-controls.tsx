@@ -1233,14 +1233,25 @@ function ScrollShadow(props: {
 	const startFade = createAnimatedValue(0);
 	const endFade = createAnimatedValue(0);
 	let lastVisibility = "";
+	let lastStartVal = -1;
+	let lastEndVal = -1;
 	effect(() => {
 		const pos = offset();
 		const max = Math.max(0, contentLen() - viewLen());
 		const vis = props.visibility ?? "auto";
 		const startName = vertical ? "top" : "left";
 		const endName = vertical ? "bottom" : "right";
-		startFade.set(vis === "none" ? 0 : vis === "both" || vis === startName ? 1 : clamp01(pos / fade));
-		endFade.set(vis === "none" ? 0 : vis === "both" || vis === endName ? 1 : clamp01((max - pos) / fade));
+		const targetStart = vis === "none" ? 0 : vis === "both" || vis === startName ? 1 : clamp01(pos / fade);
+		const targetEnd = vis === "none" ? 0 : vis === "both" || vis === endName ? 1 : clamp01((max - pos) / fade);
+		// 阻尼/去重：渐隐值未显著变化（例如滚动过程中已满 1.0）时不重复向原生宿主提交动画更新
+		if (Math.abs(targetStart - lastStartVal) > 0.005) {
+			lastStartVal = targetStart;
+			startFade.set(targetStart);
+		}
+		if (Math.abs(targetEnd - lastEndVal) > 0.005) {
+			lastEndVal = targetEnd;
+			endFade.set(targetEnd);
+		}
 		const label =
 			vis !== "auto"
 				? vis
@@ -1267,7 +1278,12 @@ function ScrollShadow(props: {
 				ref={props.scrollerRef}
 				horizontal={!vertical}
 				scrollbar={props.scrollbar}
-				onScroll={(e) => offset.set(vertical ? e.offset.y : e.offset.x)}
+				onScroll={(e) => {
+					const next = vertical ? e.offset.y : e.offset.x;
+					if (Math.abs(next - offset()) >= 1) {
+						offset.set(next);
+					}
+				}}
 				onLayout={(b) => viewLen.set(vertical ? b.size.height : b.size.width)}
 				style={{ flex: 1 }}
 			>

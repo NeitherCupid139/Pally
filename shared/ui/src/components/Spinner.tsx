@@ -5,6 +5,13 @@
 
 import { Canvas, Path2D, View } from "nsh"
 
+/** 静态 Path2D 预先构造，避免动画旋转时每帧重复分配与计算 */
+const SPINNER_BG = new Path2D()
+SPINNER_BG.arc(12, 12, 9, 0, Math.PI * 2)
+
+const SPINNER_ARC = new Path2D()
+SPINNER_ARC.arc(12, 12, 9, -Math.PI / 2, Math.PI)
+
 /** `Spinner`：用内置 `spin` 动画 + Canvas 绘制。 */
 export function Spinner(props: { size?: number; color?: string; className?: string }) {
   const size = () => props.size ?? 16
@@ -28,14 +35,10 @@ export function Spinner(props: { size?: number; color?: string; className?: stri
           ctx.lineWidth = 2.5
           ctx.lineCap = "round"
           ctx.globalAlpha = 0.18
-          const bg = new Path2D()
-          bg.arc(12, 12, 9, 0, Math.PI * 2)
           ctx.strokeStyle = props.color ?? "#141414"
-          ctx.stroke(bg)
+          ctx.stroke(SPINNER_BG)
           ctx.globalAlpha = 1
-          const arc = new Path2D()
-          arc.arc(12, 12, 9, -Math.PI / 2, Math.PI)
-          ctx.stroke(arc)
+          ctx.stroke(SPINNER_ARC)
           ctx.restore()
         }}
       />

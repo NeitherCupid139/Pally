@@ -178,7 +178,8 @@ impl NativeComponent for PallyBridge {
                         "schema_version": 1,
                         "task_id": task_id,
                     });
-                    if let Err(e) = ipc::request(&ep, "POST", "/v1/task/cancel", Some(&body), false) {
+                    if let Err(e) = ipc::request(&ep, "POST", "/v1/task/cancel", Some(&body), false)
+                    {
                         eprintln!("pally: 取消任务失败：{e}");
                     }
                 });
@@ -195,7 +196,8 @@ impl NativeComponent for PallyBridge {
                         "schema_version": 1,
                         "task_id": task_id,
                     });
-                    if let Err(e) = ipc::request(&ep, "POST", "/v1/task/steer", Some(&body), false) {
+                    if let Err(e) = ipc::request(&ep, "POST", "/v1/task/steer", Some(&body), false)
+                    {
                         eprintln!("pally: 引导任务失败：{e}");
                     }
                 });
@@ -272,20 +274,20 @@ fn snapshot(
             ep
         }
     };
-    let tasks = ipc::request(&ep, "GET", "/v1/task/list", None, false)?;
-    let approvals = ipc::request(&ep, "GET", "/v1/approval/list?id=%25", None, false)?;
+    let mut tasks = ipc::request(&ep, "GET", "/v1/task/list", None, false)?;
+    let mut approvals = ipc::request(&ep, "GET", "/v1/approval/list?id=%25", None, false)?;
     // API 契约：GET /v1/task/list 响应 data = { "tasks": [TaskView...] }。
-    let tasks_data = if let Some(arr) = tasks["data"]["tasks"].as_array() {
-        serde_json::Value::Array(arr.clone())
-    } else if let Some(arr) = tasks["data"].as_array() {
-        serde_json::Value::Array(arr.clone())
-    } else {
-        serde_json::Value::Array(Vec::new())
+    // 使用 take() 避免每次轮询都对数组做冗余深拷贝。
+    let tasks_data = match tasks["data"]["tasks"].take() {
+        serde_json::Value::Array(arr) => serde_json::Value::Array(arr),
+        _ => match tasks["data"].take() {
+            serde_json::Value::Array(arr) => serde_json::Value::Array(arr),
+            _ => serde_json::Value::Array(Vec::new()),
+        },
     };
-    let approvals_data = if let Some(arr) = approvals["data"].as_array() {
-        serde_json::Value::Array(arr.clone())
-    } else {
-        serde_json::Value::Array(Vec::new())
+    let approvals_data = match approvals["data"].take() {
+        serde_json::Value::Array(arr) => serde_json::Value::Array(arr),
+        _ => serde_json::Value::Array(Vec::new()),
     };
     Ok(json!({
         "tasks": tasks_data,

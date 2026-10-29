@@ -44,6 +44,39 @@ export interface IconsProps<N extends string> {
 	style?: ViewStyle;
 }
 
+interface CachedSubpath {
+	path: Path2D;
+	filled: boolean;
+}
+
+/** SVG 路径缓存：避免每次组件绘制/滚动/悬停重绘时重复进行字符串分割与 Path2D 构造 */
+const PATH_CACHE = new Map<string, CachedSubpath[]>();
+
+function getCachedSubpaths(d: string, solid: boolean): CachedSubpath[] {
+	const key = solid ? `s:${d}` : `o:${d}`;
+	let cached = PATH_CACHE.get(key);
+	if (!cached) {
+		cached = d.split("|").map((part) => {
+			const filled = solid || part.startsWith("*");
+			const path = new Path2D(filled ? part.replace(/^\*/, "") : part);
+			return { path, filled };
+		});
+		PATH_CACHE.set(key, cached);
+	}
+	return cached;
+}
+
+const BRAND_PATH_CACHE = new Map<string, Path2D>();
+
+function getBrandPath(mark: string): Path2D {
+	let cached = BRAND_PATH_CACHE.get(mark);
+	if (!cached) {
+		cached = new Path2D(mark);
+		BRAND_PATH_CACHE.set(mark, cached);
+	}
+	return cached;
+}
+
 /**
  * 画一个 lucide 图标。
  * 子图形按 `|` 分隔；前置 `*` 的子图形是 lucide 里带 `fill` 的那类（点、箭头），
@@ -56,17 +89,17 @@ function paint(
 	lineWidth: number,
 	solid: boolean,
 ) {
-	for (const part of d.split("|")) {
-		const filled = solid || part.startsWith("*");
-		const path = new Path2D(filled ? part.replace(/^\*/, "") : part);
-		if (filled) {
+	const subpaths = getCachedSubpaths(d, solid);
+	for (let i = 0; i < subpaths.length; i++) {
+		const sp = subpaths[i];
+		if (sp.filled) {
 			ctx.fillStyle = color;
-			ctx.fill(path);
+			ctx.fill(sp.path);
 		}
 		if (!solid) {
 			ctx.lineWidth = lineWidth;
 			ctx.strokeStyle = color;
-			ctx.stroke(path);
+			ctx.stroke(sp.path);
 		}
 	}
 }
@@ -96,7 +129,7 @@ export function createIcons<N extends string>(table: Record<N, string>) {
 					if (mark) {
 						// 品牌标：`fill=currentColor` 的实心图形，不描边。
 						ctx.fillStyle = color();
-						ctx.fill(new Path2D(mark));
+						ctx.fill(getBrandPath(mark));
 					} else {
 						// 名字不在表里（老数据 / 宿主传来的动态名）就不画，绝不让 undefined 进循环。
 						const d = tableOf[props.name];
@@ -107,8 +140,13 @@ export function createIcons<N extends string>(table: Record<N, string>) {
 			/>
 		);
 
+		// 原生 SF Symbol 未注册时直接走 Canvas，省去为每个图标构建空 If 节点与分支监听
+		if (!hasNative("PallySFSymbol")) {
+			return canvas;
+		}
+
 		return (
-			<If when={!!symbol() && hasNative("PallySFSymbol")} else={canvas}>
+			<If when={!!symbol()} else={canvas}>
 				<SFSymbol
 					name={symbol() ?? ""}
 					color={color()}

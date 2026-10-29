@@ -1652,8 +1652,8 @@ function TodaySummary(props: {
   const nextTime = () => CALENDAR_EVENTS[0].time.split(" - ")[0]
   const nextTitle = () => CALENDAR_EVENTS[0].title
 
-  /** 待办行：等你确认的那几件（带助理名）。 */
-  const pendingTasks = () => props.tasks().filter((t) => t.kind === "needs")
+  /** 待办行：等你确认的那几件（带助理名；computed 避免重复遍历）。 */
+  const pendingTasks = computed(() => props.tasks().filter((t) => t.kind === "needs"))
 
   /** 消费行：今天的三笔与合计。 */
   const spendTotal = () => SPEND_ITEMS.reduce((s, x) => s + x.amount, 0)

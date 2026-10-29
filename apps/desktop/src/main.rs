@@ -27,13 +27,13 @@ use nsh_platform_macos::objc2_app_kit::{
 use nsh_platform_macos::objc2_foundation::{
     NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString,
 };
-use nsh_platform_macos::{AppOptions, AppView, Components};
 #[cfg(feature = "dev-ui")]
-use nsh_platform_macos::{AppSource, run_app};
+use nsh_platform_macos::{run_app, AppSource};
+use nsh_platform_macos::{AppOptions, AppView, Components};
 
 /// 首方模块：构建期由 `build.rs` 从 `shared/ui` 编译并嵌入本二进制。
-/// 不走签名下载（P0 只跑首方随包模块，ROADMAP §1.3）。
-const BUNDLE_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/nsh/bundle.js"));
+/// 直接嵌入 QuickJS 预编译字节码（bundle.nshc），跳过启动时繁重的 JS 源码解析。
+const BUNDLE_NSHC: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/nsh/bundle.nshc"));
 
 /// 宿主授予的**最小能力集**（ADR-0003 安全约束 3：默认最小集，按需放开）。
 ///
@@ -105,7 +105,9 @@ fn main() -> std::process::ExitCode {
     // 宿主热更新，TSX 改完即推送，不再 `cargo build` 重编；原生组件仍由本壳注册。
     #[cfg(feature = "dev-ui")]
     if let Some(url) = dev_url() {
-        eprintln!("PALLY_DEV_UI：从 {url} 收热更新（另一终端跑 `cd shared/ui && nsh dev --server-only`）");
+        eprintln!(
+            "PALLY_DEV_UI：从 {url} 收热更新（另一终端跑 `cd shared/ui && nsh dev --server-only`）"
+        );
         let options = AppOptions {
             title: "Pally（dev）".to_owned(),
             size: (1200, 800),
@@ -186,7 +188,8 @@ fn native_components() -> Components {
 /// 于是图标退回 `<Canvas>` 画 lucide、玻璃退回 TSX 自绘，不再有原生分流。
 fn load_module(mtm: MainThreadMarker) -> std::rc::Rc<AppView> {
     let granted = parse_capabilities(GRANTED).expect("宿主能力授予 JSON 必须合法");
-    let bundle = Bundle::source(BUNDLE_JS.to_owned()).with_policy(Policy {
+    // SAFETY: BUNDLE_NSHC 来自本包构建期同一个 nsh 锁版本编译的受信首方产物。
+    let bundle = unsafe { Bundle::bytecode(BUNDLE_NSHC.to_vec()) }.with_policy(Policy {
         granted: Some(granted),
         ..Policy::default()
     });

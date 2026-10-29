@@ -857,67 +857,72 @@ export default function MessageView(props: {
   bots: Bot[]
   a: Actions
 }): JSX.Element {
-  // 分派用 `<If>` 而不是 `switch (props.m().kind)`：组件体只跑一次，switch 会在
-  // 挂载时定死，消息状态变了（审批通过 / 拒绝）界面不会跟着换。每个分支挂一个
-  // 收窄过类型的子组件，`m` 的判别式合并不丢。
-  return (
-    <>
-      <If when={props.m().kind === "user"}>
-        <UserView m={() => props.m() as Extract<Message, { kind: "user" }>} a={props.a} />
-      </If>
-      <If when={props.m().kind === "system"}>
-        <SystemView m={() => props.m() as Extract<Message, { kind: "system" }>} />
-      </If>
-      <If when={props.m().kind === "bot"}>
-        <BotView m={() => props.m() as Extract<Message, { kind: "bot" }>} bot={props.bot} bots={props.bots} />
-      </If>
-      <If when={props.m().kind === "computer"}>
+  // 消息的 kind 在生成后固定不变（不会从 approval 变成 user；发生变化的是 status/progress，
+  // 由各卡片内部通过 m() 访问器响应）。按 kind 直接分发，避免为每条消息挂载 12 个空 If 响应节点。
+  const m = props.m
+  const kind = m().kind
+  switch (kind) {
+    case "user":
+      return <UserView m={() => m() as Extract<Message, { kind: "user" }>} a={props.a} />
+    case "system":
+      return <SystemView m={() => m() as Extract<Message, { kind: "system" }>} />
+    case "bot":
+      return <BotView m={() => m() as Extract<Message, { kind: "bot" }>} bot={props.bot} bots={props.bots} />
+    case "computer":
+      return (
         <BotCardRow bot={props.bot}>
-          <ComputerCard m={() => props.m() as Extract<Message, { kind: "computer" }>} bot={props.bot} a={props.a} />
+          <ComputerCard m={() => m() as Extract<Message, { kind: "computer" }>} bot={props.bot} a={props.a} />
         </BotCardRow>
-      </If>
-      <If when={props.m().kind === "progress"}>
+      )
+    case "progress":
+      return (
         <BotCardRow bot={props.bot}>
-          <ProgressCard m={() => props.m() as Extract<Message, { kind: "progress" }>} />
+          <ProgressCard m={() => m() as Extract<Message, { kind: "progress" }>} />
         </BotCardRow>
-      </If>
-      <If when={props.m().kind === "approval"}>
+      )
+    case "approval":
+      return (
         <BotCardRow bot={props.bot}>
-          <ApprovalCard m={() => props.m() as Extract<Message, { kind: "approval" }>} a={props.a} />
+          <ApprovalCard m={() => m() as Extract<Message, { kind: "approval" }>} a={props.a} />
         </BotCardRow>
-      </If>
-      <If when={props.m().kind === "permission"}>
+      )
+    case "permission":
+      return (
         <BotCardRow bot={props.bot}>
-          <PermissionCard m={() => props.m() as Extract<Message, { kind: "permission" }>} bot={props.bot} a={props.a} />
+          <PermissionCard m={() => m() as Extract<Message, { kind: "permission" }>} bot={props.bot} a={props.a} />
         </BotCardRow>
-      </If>
-      <If when={props.m().kind === "report"}>
+      )
+    case "report":
+      return (
         <BotCardRow bot={props.bot}>
-          <ReportCard m={() => props.m() as Extract<Message, { kind: "report" }>} />
+          <ReportCard m={() => m() as Extract<Message, { kind: "report" }>} />
         </BotCardRow>
-      </If>
-      <If when={props.m().kind === "hotels"}>
+      )
+    case "hotels":
+      return (
         <BotCardRow bot={props.bot}>
-          <HotelsCard m={() => props.m() as Extract<Message, { kind: "hotels" }>} a={props.a} />
+          <HotelsCard m={() => m() as Extract<Message, { kind: "hotels" }>} a={props.a} />
         </BotCardRow>
-      </If>
-      <If when={props.m().kind === "ride"}>
+      )
+    case "ride":
+      return (
         <BotCardRow bot={props.bot}>
-          <RideCard m={() => props.m() as Extract<Message, { kind: "ride" }>} a={props.a} />
+          <RideCard m={() => m() as Extract<Message, { kind: "ride" }>} a={props.a} />
         </BotCardRow>
-      </If>
-      <If when={props.m().kind === "pr"}>
+      )
+    case "pr":
+      return (
         <BotCardRow bot={props.bot}>
-          <PrCard m={() => props.m() as Extract<Message, { kind: "pr" }>} a={props.a} />
+          <PrCard m={() => m() as Extract<Message, { kind: "pr" }>} a={props.a} />
         </BotCardRow>
-      </If>
-      <If when={props.m().kind === "deploy"}>
+      )
+    case "deploy":
+      return (
         <BotCardRow bot={props.bot}>
-          <DeployCard m={() => props.m() as Extract<Message, { kind: "deploy" }>} />
+          <DeployCard m={() => m() as Extract<Message, { kind: "deploy" }>} />
         </BotCardRow>
-      </If>
-    </>
-  )
+      )
+  }
 }
 
 function UserView(props: {

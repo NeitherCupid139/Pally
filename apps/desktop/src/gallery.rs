@@ -21,8 +21,8 @@ use nsh_platform_macos::objc2_foundation::{
 };
 use nsh_platform_macos::{AppOptions, AppView, Bundle};
 
-/// 画廊包：`build.rs` 从 `apps/gallery` 编译。
-const GALLERY_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/nsh-gallery/bundle.js"));
+/// 画廊包：`build.rs` 从 `apps/gallery` 编译，嵌入预编译 QuickJS 字节码。
+const GALLERY_NSHC: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/nsh-gallery/bundle.nshc"));
 
 thread_local! {
     static OPEN: RefCell<Option<OpenGallery>> = const { RefCell::new(None) };
@@ -69,9 +69,10 @@ pub fn open(mtm: MainThreadMarker) {
             ..AppOptions::default()
         },
     );
-    view.load(nsh_platform_macos::App::Js(Bundle::source(
-        GALLERY_JS.to_owned(),
-    )));
+    // SAFETY: GALLERY_NSHC 来自本包构建期同一个 nsh 锁版本编译的受信画廊产物。
+    view.load(nsh_platform_macos::App::Js(unsafe {
+        Bundle::bytecode(GALLERY_NSHC.to_vec())
+    }));
 
     window.setContentView(Some(&view.view()));
 

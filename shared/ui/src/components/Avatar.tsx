@@ -51,8 +51,41 @@ const PATHS: Record<string, string> = {
   drop: "M23 3.5c8.2 0 14 5.8 14 14.6C37 28.6 29.2 36 19.3 36 10 36 3 30.3 3 22.4 3 11.6 12.4 3.5 23 3.5z",
 }
 
+/** 静态 Path2D 对象预先实例化，避免每次 Avatar 重绘时重复构造与解析 SVG 路径 */
+const BODY_PATHS: Record<string, Path2D> = {
+  round: new Path2D(PATHS.round),
+  blob: new Path2D(PATHS.blob),
+  drop: new Path2D(PATHS.drop),
+}
+
+const EYE1 = new Path2D()
+EYE1.ellipse(21.5, 18, 2.4, 3.6, 0, 0, Math.PI * 2)
+
+const EYE2 = new Path2D()
+EYE2.ellipse(29, 17, 2.4, 3.6, 0, 0, Math.PI * 2)
+
+const DASH_PILL = new Path2D()
+DASH_PILL.roundRect(-1.5, -3.7, 3, 7.4, 1.5)
+
+const HEART_PATH = new Path2D(
+  "M12 20.5s-8-4.9-8-10.9A4.6 4.6 0 0 1 12 7a4.6 4.6 0 0 1 8 2.6c0 6-8 10.9-8 10.9Z",
+)
+
+const NOTE_PATH = new Path2D(
+  "M9 17.2V6.3l10-2.1v10.9a2.9 2.9 0 1 1-1.8-2.7V7.9l-6.4 1.4v7.9a2.9 2.9 0 1 1-1.8-2.7V17.2Z",
+)
+
+function drawDashEye(ctx: import("nsh").CanvasRenderingContext2D, cx: number, cy: number) {
+  ctx.save()
+  ctx.translate(cx, cy)
+  ctx.rotate((-28 * Math.PI) / 180)
+  ctx.fill(DASH_PILL)
+  ctx.restore()
+}
+
 function Single(props: Look & { size: number }) {
-  const d = PATHS[props.shape === "group" ? "round" : props.shape]
+  const shapeKey = props.shape === "group" ? "round" : props.shape
+  const body = BODY_PATHS[shapeKey] ?? BODY_PATHS.round
   const k = props.size / 40
   return (
     <Canvas
@@ -60,7 +93,6 @@ function Single(props: Look & { size: number }) {
       draw={(ctx) => {
         ctx.save()
         ctx.scale(k, k)
-        const body = new Path2D(d)
         ctx.fillStyle = props.color
         ctx.fill(body)
         const g = ctx.createRadialGradient(12, 8.8, 0, 12, 8.8, 32)
@@ -71,41 +103,16 @@ function Single(props: Look & { size: number }) {
         ctx.fill(body)
         ctx.fillStyle = "#fff"
         if (props.face === "dash") {
-          drawRotatedRect(ctx, 22.2, 8.6, 3, 7.4, 1.5, -28, 23.7, 12.3)
-          drawRotatedRect(ctx, 28.2, 10.4, 3, 7.4, 1.5, -28, 29.7, 14.1)
+          drawDashEye(ctx, 23.7, 12.3)
+          drawDashEye(ctx, 29.7, 14.1)
         } else {
-          const e1 = new Path2D()
-          e1.ellipse(21.5, 18, 2.4, 3.6, 0, 0, Math.PI * 2)
-          ctx.fill(e1)
-          const e2 = new Path2D()
-          e2.ellipse(29, 17, 2.4, 3.6, 0, 0, Math.PI * 2)
-          ctx.fill(e2)
+          ctx.fill(EYE1)
+          ctx.fill(EYE2)
         }
         ctx.restore()
       }}
     />
   )
-}
-
-function drawRotatedRect(
-  ctx: import("nsh").CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  rx: number,
-  deg: number,
-  cx: number,
-  cy: number,
-) {
-  ctx.save()
-  ctx.translate(cx, cy)
-  ctx.rotate((deg * Math.PI) / 180)
-  ctx.translate(-cx, -cy)
-  const p = new Path2D()
-  p.roundRect(x, y, w, h, rx)
-  ctx.fill(p)
-  ctx.restore()
 }
 
 export default function Avatar(props: {
@@ -179,11 +186,7 @@ export function AppTile(props: { app: AppId | "apple-mail" | "apple-health" | "a
             const k = (size() * 0.62) / 24
             ctx.scale(k, k)
             ctx.fillStyle = a.fg
-            ctx.fill(
-              new Path2D(
-                "M12 20.5s-8-4.9-8-10.9A4.6 4.6 0 0 1 12 7a4.6 4.6 0 0 1 8 2.6c0 6-8 10.9-8 10.9Z",
-              ),
-            )
+            ctx.fill(HEART_PATH)
           }}
         />
       ) : a.icon === "note" ? (
@@ -193,11 +196,7 @@ export function AppTile(props: { app: AppId | "apple-mail" | "apple-health" | "a
             const k = (size() * 0.56) / 24
             ctx.scale(k, k)
             ctx.fillStyle = a.fg
-            ctx.fill(
-              new Path2D(
-                "M9 17.2V6.3l10-2.1v10.9a2.9 2.9 0 1 1-1.8-2.7V7.9l-6.4 1.4v7.9a2.9 2.9 0 1 1-1.8-2.7V17.2Z",
-              ),
-            )
+            ctx.fill(NOTE_PATH)
           }}
         />
       ) : (

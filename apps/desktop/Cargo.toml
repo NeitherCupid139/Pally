@@ -38,3 +38,11 @@ lto = "thin"
 codegen-units = 1
 strip = true
 
+[profile.dev]
+opt-level = 1
+
+# 开发模式下让依赖（nsh-engine / nsh-platform-macos / QuickJS / Yoga）全速运行，
+# 消除未优化 debug 构建带来的界面渲染与脚本执行卡顿。
+[profile.dev.package."*"]
+opt-level = 3
+

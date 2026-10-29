@@ -187,11 +187,11 @@ export default function Sidebar(props: {
     },
   })
 
-  const pins = () => bots().filter((b) => b.pinned)
-  const list = () => bots().filter((b) => !b.pinned)
-  const needs = () => bots().filter((b) => b.status === "needs-you").length
-  const working = () => bots().filter((b) => b.status === "working").length
-  const pinCount = () => bots().filter((b) => b.pinned).length
+  const pins = computed(() => bots().filter((b) => b.pinned))
+  const list = computed(() => bots().filter((b) => !b.pinned))
+  const needs = computed(() => bots().filter((b) => b.status === "needs-you").length)
+  const working = computed(() => bots().filter((b) => b.status === "working").length)
+  const pinCount = computed(() => pins().length)
   /** 侧栏背景档位：设置 → 通用 → 外观 的偏好（缺省 = 纯色档）。 */
   const bg = () => sidebarBg(props.background?.())
   const menuBot = () => bots().find((b) => b.id === menuId()) ?? undefined
