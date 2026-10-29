@@ -479,25 +479,20 @@ export default function Sidebar(props: {
                           alignItems: "center",
                           justifyContent: "center",
                           backgroundColor:
-                            menuId() === b().id ? "#FFFFFF" : "rgba(255,255,255,0.85)",
+                            menuId() === b().id ? "#F0F0F0" : "#FFFFFF",
                           borderWidth: 1,
-                          borderColor:
-                            menuId() === b().id ? "rgba(0,0,0,0.14)" : "rgba(0,0,0,0.08)",
-                          boxShadow: "0 1px 3px rgba(0,0,0,0.08)",
-                          transitionProperty: "transform, colors",
-                          transitionDuration: 120,
+                          borderColor: "rgba(0,0,0,0.12)",
+                          boxShadow: "0 1px 2px rgba(0,0,0,0.06)",
                         }}
                         hoverStyle={{
-                          backgroundColor: "#FFFFFF",
-                          borderColor: "rgba(0,0,0,0.16)",
-                          transform: [{ scale: 1.05 }],
+                          backgroundColor: "#F5F5F5",
+                          borderColor: "rgba(0,0,0,0.18)",
                         }}
                         activeStyle={{
-                          backgroundColor: "rgba(0,0,0,0.06)",
-                          transform: [{ scale: 0.92 }],
+                          backgroundColor: "#EAEAEA",
                         }}
                       >
-                        <Icons name="ellipsis" size={13} color="rgba(0,0,0,0.65)" />
+                        <Icons name="ellipsis" size={13} color="rgba(0,0,0,0.7)" />
                       </Button>
                     </View>
                   </If>
@@ -635,25 +630,20 @@ export default function Sidebar(props: {
                         alignItems: "center",
                         justifyContent: "center",
                         backgroundColor:
-                          menuId() === b().id ? "#FFFFFF" : "rgba(255,255,255,0.9)",
+                          menuId() === b().id ? "#F0F0F0" : "#FFFFFF",
                         borderWidth: 1,
-                        borderColor:
-                          menuId() === b().id ? "rgba(0,0,0,0.14)" : "rgba(0,0,0,0.08)",
-                        boxShadow: "0 1px 3px rgba(0,0,0,0.08)",
-                        transitionProperty: "transform, colors",
-                        transitionDuration: 120,
+                        borderColor: "rgba(0,0,0,0.12)",
+                        boxShadow: "0 1px 2px rgba(0,0,0,0.06)",
                       }}
                       hoverStyle={{
-                        backgroundColor: "#FFFFFF",
-                        borderColor: "rgba(0,0,0,0.16)",
-                        transform: [{ scale: 1.05 }],
+                        backgroundColor: "#F5F5F5",
+                        borderColor: "rgba(0,0,0,0.18)",
                       }}
                       activeStyle={{
-                        backgroundColor: "rgba(0,0,0,0.06)",
-                        transform: [{ scale: 0.92 }],
+                        backgroundColor: "#EAEAEA",
                       }}
                     >
-                      <Icons name="ellipsis" size={14} color="rgba(0,0,0,0.65)" />
+                      <Icons name="ellipsis" size={14} color="rgba(0,0,0,0.7)" />
                     </Button>
                   </View>
                 </If>
