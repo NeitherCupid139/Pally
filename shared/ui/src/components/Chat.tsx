@@ -462,23 +462,6 @@ function Composer(props: {
           <StyledButton label="停止录音" icon="square" iconOnly size="lg" onPress={stopRec} />
         </If>
       </View>
-
-      {/* 底部快捷键提示条 */}
-      <View
-        style={{
-          marginTop: 6,
-          paddingHorizontal: 8,
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-        }}
-      >
-        <Text style={{ fontSize: 11, color: "rgba(0,0,0,0.35)" }}>
-          {props.enterToSend()
-            ? "Enter 快速发送 · Shift + Enter 换行 · ⌘Enter 发送"
-            : "⌘Enter 快速发送 · Enter 换行"}
-        </Text>
-      </View>
     </View>
   )
 }
