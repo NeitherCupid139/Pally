@@ -217,18 +217,38 @@ export function App(): JSX.Element {
     },
   }
 
-  const send = (text: string, attachment?: string) => {
+  const send = (text: string, attachment?: string, mode: "queue" | "steer" = "queue") => {
     const id = activeId()
-    push(id, { id: uid(), kind: "user", text, attachment })
+    push(id, { id: uid(), kind: "user", text, attachment, mode })
     // 真实闭环：同一句话建一个 CLI 任务并附带 botId（宿主桥转发；桥未连时 no-op）。
     // 进度与结果在 Tasks 页「本机任务」/终端 `pally task list`；完成时由桥回填到会话。
-    bridgeCommand("createTask", { prompt: text, botId: id })
+    bridgeCommand("createTask", { prompt: text, botId: id, mode })
   }
 
   // 真实闭环：监听 liveTasks()，当带有 bot:<id>: 标记的 CLI 任务完成时，将结果回填到对应 bot 的会话中
   const handledTasks = signal<Record<string, boolean>>({})
+  const initialTasksSeeded = signal(false)
   effect(() => {
     const tasks = liveTasks()
+    if (!initialTasksSeeded()) {
+      if (tasks.length > 0) {
+        const initialMap: Record<string, boolean> = {}
+        for (const t of tasks) {
+          if (
+            t.state === "succeeded" ||
+            t.state === "failed" ||
+            t.state === "rejected" ||
+            t.state === "timed_out"
+          ) {
+            initialMap[t.id] = true
+          }
+        }
+        handledTasks.set(initialMap)
+        initialTasksSeeded.set(true)
+      }
+      return
+    }
+
     const typingMap: Record<string, boolean> = {}
 
     for (const t of tasks) {
@@ -243,8 +263,10 @@ export function App(): JSX.Element {
 
         if (t.state === "succeeded" && !handledTasks()[t.id]) {
           handledTasks.update((h) => ({ ...h, [t.id]: true }))
-          if (t.result) {
-            push(botId, { id: uid(), kind: "bot", text: t.result })
+          if (t.result && t.result.trim()) {
+            push(botId, { id: uid(), kind: "bot", text: t.result.trim() })
+          } else {
+            push(botId, { id: uid(), kind: "system", text: "任务已完成，但未返回文本回复。" })
           }
         } else if (
           (t.state === "failed" || t.state === "rejected" || t.state === "timed_out") &&

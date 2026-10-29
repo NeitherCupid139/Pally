@@ -544,7 +544,8 @@ export default function Onboarding(props: {
 
   return (
     <View style={{ flex: 1, backgroundColor: "#fff" }}>
-      {/* 顶部全局导航栏（SpaceXSI 经典：左「返回」、中「第 X 步，共 4 步」、右「跳过」） */}
+      {/* 顶部全局导航栏（SpaceXSI 经典：左「返回」、中「第 X 步，共 4 步」、右「跳过」）
+          桌面端左侧预留 82pt 留白，确保返回按钮完全位于 macOS 原生红绿灯（x≈70）右侧 */}
       <View
         desktop={{ windowDrag: true }}
         style={{
@@ -555,12 +556,14 @@ export default function Onboarding(props: {
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "space-between",
-          paddingHorizontal: desktop ? 24 : 16,
+          paddingLeft: desktop ? 82 : 16,
+          paddingRight: desktop ? 24 : 16,
+          position: "relative",
           zIndex: 20,
         }}
       >
-        {/* 左侧：返回按钮（第 1 步隐藏但保留占位） */}
-        <View style={{ width: 88, alignItems: "flex-start" }}>
+        {/* 左侧：返回按钮（避开红绿灯区域，第 1 步隐藏但保留占位） */}
+        <View style={{ width: 88, alignItems: "flex-start", zIndex: 2 }}>
           <If when={step() > 0}>
             <StyledButton
               label="返回"
@@ -572,8 +575,21 @@ export default function Onboarding(props: {
           </If>
         </View>
 
-        {/* 中间：第 X 步，共 4 步 + 药丸指示条 */}
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+        {/* 中间：第 X 步，共 4 步 + 药丸指示条（绝对居中于窗口） */}
+        <View
+          pointerEvents="none"
+          style={{
+            position: "absolute",
+            left: 0,
+            right: 0,
+            top: 0,
+            bottom: 0,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 10,
+          }}
+        >
           <Text
             style={{
               fontSize: 13,
@@ -599,7 +615,7 @@ export default function Onboarding(props: {
         </View>
 
         {/* 右侧：跳过按钮 */}
-        <View style={{ width: 88, alignItems: "flex-end" }}>
+        <View style={{ width: 88, alignItems: "flex-end", zIndex: 2 }}>
           <If when={step() < STEPS - 1}>
             <StyledButton label="跳过" variant={4} size="sm" onPress={skip} />
           </If>

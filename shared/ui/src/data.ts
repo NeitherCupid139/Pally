@@ -95,6 +95,7 @@ export type Message = {
   kind: "user"
   text: string
   attachment?: string
+  mode?: "queue" | "steer"
 } | {
   id: string
   kind: "bot"

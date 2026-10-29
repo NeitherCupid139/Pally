@@ -863,6 +863,21 @@ function UserView(props: { m: () => Extract<Message, { kind: "user" }> }) {
               paddingVertical: 10,
             }}
           >
+            <If when={props.m().mode === "steer"}>
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 4,
+                  marginBottom: 4,
+                }}
+              >
+                <Icons name="zap" size={11} color="#F59E0B" />
+                <Text style={{ fontSize: 11, fontWeight: "700", color: "#F59E0B", letterSpacing: 0.5 }}>
+                  STEER 引导
+                </Text>
+              </View>
+            </If>
             <Text style={{ fontSize: 15, lineHeight: 22.5, color: "#fff" }}>
               {props.m().text}
             </Text>

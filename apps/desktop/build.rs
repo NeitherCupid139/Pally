@@ -52,13 +52,31 @@ fn resolve_nsh() -> String {
     )
 }
 
+fn watch_dir_recursive(dir: &std::path::Path) {
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                if name.starts_with('.') || name == "node_modules" || name == "target" || name == "dist" {
+                    continue;
+                }
+            }
+            if path.is_dir() {
+                watch_dir_recursive(&path);
+            } else {
+                println!("cargo:rerun-if-changed={}", path.display());
+            }
+        }
+    }
+}
+
 fn main() {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     let ui = manifest.join("../../shared/ui");
     let dest = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("nsh");
     let nsh = resolve_nsh();
 
-    println!("cargo:rerun-if-changed={}", ui.display());
+    watch_dir_recursive(&ui);
     println!(
         "cargo:rerun-if-changed={}",
         manifest.join("build.rs").display()

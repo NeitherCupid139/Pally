@@ -300,14 +300,24 @@ pub async fn run(config: RunConfig) -> Result<Vec<(String, String)>> {
     // transcript：本次运行产出的 (role, text)，由调用方写进 session JSONL。
     let transcript: Arc<std::sync::Mutex<Vec<(String, String)>>> =
         Arc::new(std::sync::Mutex::new(Vec::new()));
+    let last_error: Arc<std::sync::Mutex<Option<String>>> = Arc::new(std::sync::Mutex::new(None));
     let sink = Arc::clone(&transcript);
+    let err_sink = Arc::clone(&last_error);
     let down = Arc::clone(&config.observer);
     // 送到调用方的观察者：先顺便记一份 transcript。
     let observer: Arc<dyn Fn(LoopEvent) + Send + Sync> = Arc::new(move |ev: LoopEvent| {
-        if let LoopEvent::Message { role, text } = &ev {
-            if let Ok(mut t) = sink.lock() {
-                t.push((role.clone(), text.clone()));
+        match &ev {
+            LoopEvent::Message { role, text } => {
+                if let Ok(mut t) = sink.lock() {
+                    t.push((role.clone(), text.clone()));
+                }
             }
+            LoopEvent::Failed { error } => {
+                if let Ok(mut e) = err_sink.lock() {
+                    *e = Some(error.clone());
+                }
+            }
+            _ => {}
         }
         down(ev)
     });
@@ -348,16 +358,25 @@ pub async fn run(config: RunConfig) -> Result<Vec<(String, String)>> {
     let _ = tokio::time::timeout(std::time::Duration::from_secs(1), pump).await;
 
     let transcript_out = transcript.lock().map(|t| t.clone()).unwrap_or_default();
-    match abort {
+    let err = abort.or_else(|| last_error.lock().ok().and_then(|e| e.clone()));
+    match err {
         Some(e) => {
             (observer)(LoopEvent::Failed { error: e.clone() });
             Err(Error::agent(e))
         }
         None => {
-            (observer)(LoopEvent::Finished {
-                turns: transcript_out.len(),
-            });
-            Ok(transcript_out)
+            if transcript_out.is_empty() {
+                let err_msg = "模型未返回任何响应".to_string();
+                (observer)(LoopEvent::Failed {
+                    error: err_msg.clone(),
+                });
+                Err(Error::agent(err_msg))
+            } else {
+                (observer)(LoopEvent::Finished {
+                    turns: transcript_out.len(),
+                });
+                Ok(transcript_out)
+            }
         }
     }
 }
@@ -413,6 +432,14 @@ fn forward(ev: AgentEvent, observer: &Arc<dyn Fn(LoopEvent) + Send + Sync>, f: &
         AgentEvent::MessageEnd { message } => {
             if let Ok(mut prev) = f.emitted.lock() {
                 prev.clear();
+            }
+            if let Some(am) = message.as_assistant() {
+                if let Some(err) = &am.error_message {
+                    if !err.is_empty() {
+                        observer(LoopEvent::Failed { error: err.clone() });
+                        return;
+                    }
+                }
             }
             let (role, text) = flatten_message(&message);
             observer(LoopEvent::Message { role, text });

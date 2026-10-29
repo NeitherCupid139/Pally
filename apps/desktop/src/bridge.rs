@@ -75,6 +75,7 @@ impl NativeComponent for PallyBridge {
                     return;
                 }
                 let bot_id = args["botId"].as_str().map(str::to_string);
+                let mode = args["mode"].as_str().unwrap_or("queue").to_string();
                 // 阻塞 IPC 不进主线程。
                 std::thread::spawn(move || {
                     let Ok(ep) = ipc::Endpoint::discover() else {
@@ -82,7 +83,13 @@ impl NativeComponent for PallyBridge {
                         return;
                     };
                     let title = match &bot_id {
-                        Some(bid) => format!("bot:{}:{}", bid, prompt),
+                        Some(bid) => {
+                            if mode == "steer" {
+                                format!("bot:{}:[steer]:{}", bid, prompt)
+                            } else {
+                                format!("bot:{}:{}", bid, prompt)
+                            }
+                        }
                         None => prompt.clone(),
                     };
                     let body = json!({
@@ -91,6 +98,7 @@ impl NativeComponent for PallyBridge {
                         "client": "desktop-bridge",
                         "prompt": prompt,
                         "title": title,
+                        "mode": mode,
                     });
                     if let Err(e) = ipc::request(&ep, "POST", "/v1/task/run", Some(&body), false) {
                         eprintln!("pally: 建任务失败：{e}");

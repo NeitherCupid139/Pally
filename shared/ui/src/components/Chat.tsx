@@ -8,7 +8,7 @@
 // - Composer 的「添加」菜单是画廊 KitPopover + MenuBody（C-8 已解除：点外部 / ESC 收起）。
 
 import { Button, Input } from "nsh/base"
-import { Text, View, effect, signal, type YNode } from "nsh"
+import { Text, View, effect, keymap, signal, type YNode } from "nsh"
 import type { Bot } from "../data"
 import { KitPopover, StyledButton } from "../../../../apps/gallery/src/kit"
 import { ScrollShadow } from "../../../../apps/gallery/src/kit-controls"
@@ -20,21 +20,18 @@ import { Icons } from "../../../components/src/Icons"
 import MessageView, { Typing, type Actions } from "./Messages"
 
 function Composer(props: {
-  bot: Bot
-  enterToSend: boolean
-  onSend: (text: string, attachment?: string) => void
+  bot: () => Bot
+  enterToSend: () => boolean
+  onSend: (text: string, attachment?: string, mode?: "queue" | "steer") => void
 }) {
   const text = signal("")
   const rec = signal(false)
   const secs = signal(0)
   const menu = signal(false)
+  /** 模式：默认对列 (QUEUE)，支持引导 (STEER)。 */
+  const mode = signal<"queue" | "steer">("queue")
   /** KitPopover 的锚点（Add 钮的包壳）。 */
   const anchor = signal<YNode | null>(null)
-  /** 输入框本体：包壳被点（没点在文字上）时用它把焦点交回输入框。 */
-  const inputRef = signal<YNode | null>(null)
-  /** 输入框当前是否有焦点。包壳只在没焦点时插手，避免把一个已经放好的
-   *  插入点又 `focus()` 回末尾。 */
-  const inputFocused = signal(false)
   /** 一次性提示（几秒后自动消失）；语音转写未接入时用它说清楚。 */
   const notice = signal("")
 
@@ -52,9 +49,9 @@ function Composer(props: {
   })
 
   const canSend = () => !!text().trim()
-  const send = () => {
+  const send = (sendMode: "queue" | "steer" = mode()) => {
     if (!canSend()) return
-    props.onSend(text().trim())
+    props.onSend(text().trim(), undefined, sendMode)
     text.set("")
   }
   const stopRec = () => {
@@ -70,6 +67,27 @@ function Composer(props: {
     if (k === "app") text.set("帮我把 Notion 连上，这样你就能 ")
     if (k === "schedule") text.set("每周一早上 9 点，")
   }
+
+  // 快捷键支持：
+  // 1. ⌘ + Enter (mod+enter)：快捷发送（支持快速作为 STEER 引导发送，或随配置发送）
+  keymap.bind(
+    "mod+enter",
+    () => {
+      if (!canSend()) return
+      const targetMode = props.enterToSend() ? "steer" : mode()
+      send(targetMode)
+    },
+    { when: "always" },
+  )
+
+  // 2. ⌥ + M (alt+m)：在 QUEUE (队列) 与 STEER (引导) 之间切换模式
+  keymap.bind(
+    "alt+m",
+    () => {
+      mode.update((m) => (m === "queue" ? "steer" : "queue"))
+    },
+    { when: "always" },
+  )
 
   return (
     <View
@@ -202,31 +220,20 @@ function Composer(props: {
             </View>
           </View>
         ) : (
-          /* 文字的垂直居中由**这一层包壳**保证，不靠输入框内部的剩余空间
-             （人工报告 2026-10-28：区域居中了、文字没有）：输入框只按自己的
-             行高定高，40pt 的包壳用 `justifyContent: center` 把它摆在正中，
-             文字中线就与左右两枚 40pt 圆钮的中线齐平。此前给输入框同时设
-             `minHeight: 40` + `paddingVertical: 8`，盒内会剩下「顶对齐 + 底部
-             余量」，而那段余量多大取决于平台的行盒高度（`lineHeight` 只是
-             上限）——不可控，所以文字总会偏。包壳仍按 40pt 接点击：点空白
-             处等于点输入框（`ref.focus()`），命中区不缩水。 */
+          /* 文字的垂直居中由包壳 justifyContent: "center" 保证，不靠输入框内部空间。
+             包壳不再挂 onPress 拦截，让所有点击与光标交互原生直达 Input。 */
           <View
-            onPress={() => {
-              if (!inputFocused()) inputRef()?.focus()
-            }}
             style={{ flex: 1, minWidth: 0, minHeight: 40, justifyContent: "center" }}
           >
             <Input
-              ref={(node) => inputRef.set(node)}
               multiline
+              submitBehavior={props.enterToSend() ? "submit" : "newline"}
               value={text()}
               onChange={(t: string) => text.set(t)}
-              onFocus={() => inputFocused.set(true)}
-              onBlur={() => inputFocused.set(false)}
-              placeholder={`给 ${props.bot.name} 发消息`}
+              placeholder={`给 ${props.bot().name} 发消息（${mode() === "queue" ? "队列 QUEUE" : "引导 STEER"}）`}
               onSubmit={(e: { text: string }) => {
                 void e
-                send()
+                send(mode())
               }}
               style={{
                 width: "100%",
@@ -239,7 +246,79 @@ function Composer(props: {
           </View>
         )}
 
-        {/* 发送键三态（Kit 无单按钮换图标语义 → 静态三实例 + If 切换，C-28）。 */}
+        {/* 模式选择器：队列 QUEUE 与 引导 STEER 切换（默认是对列 QUEUE） */}
+        <If
+          when={mode() === "queue"}
+          else={
+            <Button
+              accessibilityLabel="当前为引导 STEER 模式，点击切换为队列模式（快捷键 ⌥M）"
+              onPress={() => mode.set("queue")}
+              style={{
+                height: 34,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 5,
+                paddingHorizontal: 9,
+                borderRadius: 17,
+                backgroundColor: "rgba(245,158,11,0.12)",
+                borderWidth: 1,
+                borderColor: "rgba(245,158,11,0.35)",
+              }}
+              hoverStyle={{ backgroundColor: "rgba(245,158,11,0.18)" }}
+              activeStyle={{ backgroundColor: "rgba(245,158,11,0.24)" }}
+            >
+              <Icons name="zap" size={13} color="#D97706" />
+              <Text style={{ fontSize: 12, fontWeight: "600", color: "#B45309" }}>引导</Text>
+              <View
+                style={{
+                  paddingHorizontal: 4,
+                  paddingVertical: 1,
+                  borderRadius: 4,
+                  backgroundColor: "rgba(245,158,11,0.2)",
+                }}
+              >
+                <Text style={{ fontSize: 9.5, fontWeight: "700", color: "#B45309", letterSpacing: 0.5 }}>
+                  STEER
+                </Text>
+              </View>
+            </Button>
+          }
+        >
+          <Button
+            accessibilityLabel="当前为队列 QUEUE 模式，点击切换为引导模式（快捷键 ⌥M）"
+            onPress={() => mode.set("steer")}
+            style={{
+              height: 34,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 5,
+              paddingHorizontal: 9,
+              borderRadius: 17,
+              backgroundColor: "rgba(0,0,0,0.04)",
+              borderWidth: 1,
+              borderColor: "rgba(0,0,0,0.08)",
+            }}
+            hoverStyle={{ backgroundColor: "rgba(0,0,0,0.08)" }}
+            activeStyle={{ backgroundColor: "rgba(0,0,0,0.12)" }}
+          >
+            <Icons name="layers" size={13} color="rgba(0,0,0,0.6)" />
+            <Text style={{ fontSize: 12, fontWeight: "600", color: "rgba(0,0,0,0.75)" }}>队列</Text>
+            <View
+              style={{
+                paddingHorizontal: 4,
+                paddingVertical: 1,
+                borderRadius: 4,
+                backgroundColor: "rgba(0,0,0,0.06)",
+              }}
+            >
+              <Text style={{ fontSize: 9.5, fontWeight: "700", color: "rgba(0,0,0,0.5)", letterSpacing: 0.5 }}>
+                QUEUE
+              </Text>
+            </View>
+          </Button>
+        </If>
+
+        {/* 发送键四态（录音 / 禁用 / 队列发送 / 引导发送，Kit 无单按钮换图标语义 → If 切换，C-28/C-33）。 */}
         <If
           when={rec()}
           else={
@@ -256,12 +335,57 @@ function Composer(props: {
                 />
               }
             >
-              <StyledButton label="发送" icon="arrow-up" iconOnly size="lg" onPress={send} />
+              <If
+                when={mode() === "queue"}
+                else={
+                  <StyledButton
+                    label="引导发送 (STEER)"
+                    icon="zap"
+                    iconOnly
+                    size="lg"
+                    onPress={() => send("steer")}
+                  />
+                }
+              >
+                <StyledButton
+                  label="队列发送 (QUEUE)"
+                  icon="arrow-up"
+                  iconOnly
+                  size="lg"
+                  onPress={() => send("queue")}
+                />
+              </If>
             </If>
           }
         >
           <StyledButton label="停止录音" icon="square" iconOnly size="lg" onPress={stopRec} />
         </If>
+      </View>
+
+      {/* 底部快捷键提示条 */}
+      <View
+        style={{
+          marginTop: 6,
+          paddingHorizontal: 8,
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+        }}
+      >
+        <Text style={{ fontSize: 11, color: "rgba(0,0,0,0.35)" }}>
+          {props.enterToSend()
+            ? "Enter 快速发送 · Shift + Enter 换行 · ⌘Enter 引导"
+            : "⌘Enter 快速发送 · Enter 换行 · ⌥M 切换"}
+        </Text>
+        <Text
+          style={{
+            fontSize: 11,
+            fontWeight: "500",
+            color: mode() === "queue" ? "rgba(0,0,0,0.4)" : "#D97706",
+          }}
+        >
+          {mode() === "queue" ? "默认队列处理 (QUEUE)" : "即时引导插话 (STEER)"}
+        </Text>
       </View>
     </View>
   )
@@ -280,7 +404,7 @@ export default function Chat(props: {
   actions: Actions
   onBack: () => void
   onHome: () => void
-  onSend: (text: string, attachment?: string) => void
+  onSend: (text: string, attachment?: string, mode?: "queue" | "steer") => void
   /** 打开右侧时间线面板（App 持有开关）。 */
   onTimeline: () => void
   /** 时间线是否开着——开着时那枚入口钮自行隐藏（人工指示）。 */
@@ -459,11 +583,14 @@ export default function Chat(props: {
       </ScrollShadow>
 
       <View style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}>
-        <View style={{ height: 40, backgroundImage: "linear-gradient(to bottom, transparent, #fff)" }} />
+        <View
+          pointerEvents="none"
+          style={{ height: 40, backgroundImage: "linear-gradient(to bottom, transparent, #fff)" }}
+        />
         <View style={{ backgroundColor: "#fff", paddingHorizontal: 12, paddingBottom: 12 }}>
           {/* 输入框列宽与消息流解耦：恢复原来的 780pt 上限（人工指示）。 */}
           <View style={{ maxWidth: 780, width: "100%", alignSelf: "center" }}>
-            <Composer bot={bot()} enterToSend={props.enterToSend()} onSend={props.onSend} />
+            <Composer bot={bot} enterToSend={props.enterToSend} onSend={props.onSend} />
           </View>
         </View>
       </View>
