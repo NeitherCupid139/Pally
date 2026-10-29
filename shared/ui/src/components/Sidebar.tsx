@@ -8,7 +8,8 @@
 // - 搜索统一由顶栏搜索按钮（或 ⌘K）呼出命令面板；侧栏内的内嵌搜索框已按指示移除。
 // - 顶行是窗口拖拽区，不画自制红黄绿灯（C-23 / C-24）。
 
-import { PanResponder, Text, View, computed, effect, signal, type YNode } from "nsh"
+import { PanResponder, Text, View, computed, effect, signal, type Align, type YNode } from "nsh"
+import { Button } from "nsh/base"
 import { KitPopover, StyledButton } from "../../../../apps/gallery/src/kit"
 import { ScrollShadow } from "../../../../apps/gallery/src/kit-controls"
 import { AlertDialog } from "../../../../apps/gallery/src/kit-overlays"
@@ -198,13 +199,41 @@ export default function Sidebar(props: {
   const hoverId = signal<string | null>(null)
   /** 删除二次确认的对象（画廊 AlertDialog）。 */
   const dangerId = signal<string | null>(null)
-  /** 每行的锚点节点：KitPopover 把浮层锚在行上（ref 只在挂载时回调一次，
-   *  所以用普通对象按 id 存，不参与响应式）。 */
+  /** 每行的锚点节点：用于触屏长按的回退锚点。 */
   const rowNodes: Record<string, YNode | null> = {}
   const rowRef = (id: string) => (node: YNode) => {
     rowNodes[id] = node
   }
-  const menuAnchor = () => (menuId() ? (rowNodes[menuId() as string] ?? null) : null)
+  /** 每个 ⋯ 按钮的锚点节点：点击时精确锚定在按钮上。 */
+  const buttonNodes: Record<string, YNode | null> = {}
+  const buttonRef = (id: string) => (node: YNode) => {
+    buttonNodes[id] = node
+  }
+  /** 菜单触发节点的当前锚点。 */
+  const menuAnchorNode = signal<YNode | null>(null)
+  const menuAnchor = () => menuAnchorNode()
+
+  const openMenuFor = (id: string, anchorNode?: YNode | null) => {
+    menuAnchorNode.set(anchorNode ?? buttonNodes[id] ?? rowNodes[id] ?? null)
+    menuId.set(id)
+  }
+  const closeMenu = () => {
+    menuId.set(null)
+    menuAnchorNode.set(null)
+  }
+
+  const menuAlign = (): Align => {
+    const id = menuId()
+    if (!id) return "end"
+    const pIdx = pins().findIndex((b) => b.id === id)
+    if (pIdx >= 0) {
+      const col = pIdx % 3
+      if (col === 0) return "start"
+      if (col === 1) return "center"
+      return "end"
+    }
+    return "end"
+  }
   const dangerBot = () => bots().find((b) => b.id === dangerId()) ?? undefined
 
   const canPinBot = (b: Bot) => b.pinned || pinCount() < MAX_PINS
@@ -227,7 +256,7 @@ export default function Sidebar(props: {
   /** 菜单项回调：先取回目标行（读 menuId），再收起菜单。 */
   const pickMenu = (label: string) => {
     const b = menuBot()
-    menuId.set(null)
+    closeMenu()
     if (!b) return
     if (label === "置顶" || label === "取消置顶") props.onTogglePin(b.id)
     else if (label === "标为已读" || label === "标为未读") props.onToggleUnread(b.id)
@@ -379,7 +408,7 @@ export default function Sidebar(props: {
                 >
                   <View
                     onPress={() => props.onSelect(b().id)}
-                    onLongPress={() => menuId.set(b().id)}
+                    onLongPress={() => openMenuFor(b().id, rowNodes[b().id])}
                     role="button"
                     style={{
                       alignItems: "center",
@@ -434,18 +463,42 @@ export default function Sidebar(props: {
                       {b().name}
                     </Text>
                   </View>
-                  {/* 桌面悬停才出现的 ⋯（画廊 StyledButton iconOnly）；触屏长按同样
-                      开菜单。许容热区：整个格子都是 hover 区，离开格子才收起。 */}
+                  {/* 桌面悬停才出现的 ⋯ 按钮，精确锚定浮层位置 */}
                   <If when={desktop && (hoverId() === b().id || menuId() === b().id)}>
-                    <View style={{ position: "absolute", right: 0, top: 4 }}>
-                      <StyledButton
-                        label={`${b().name} 的更多操作`}
-                        icon="ellipsis"
-                        iconOnly
-                        variant={2}
-                        size="sm"
-                        onPress={() => menuId.set(b().id)}
-                      />
+                    <View
+                      ref={buttonRef(b().id)}
+                      style={{ position: "absolute", right: 6, top: anyBubble() ? 32 : 8 }}
+                    >
+                      <Button
+                        accessibilityLabel={`${b().name} 的更多操作`}
+                        onPress={() => openMenuFor(b().id, buttonNodes[b().id])}
+                        style={{
+                          width: 24,
+                          height: 24,
+                          borderRadius: 999,
+                          alignItems: "center",
+                          justifyContent: "center",
+                          backgroundColor:
+                            menuId() === b().id ? "#FFFFFF" : "rgba(255,255,255,0.85)",
+                          borderWidth: 1,
+                          borderColor:
+                            menuId() === b().id ? "rgba(0,0,0,0.14)" : "rgba(0,0,0,0.08)",
+                          boxShadow: "0 1px 3px rgba(0,0,0,0.08)",
+                          transitionProperty: "transform, colors",
+                          transitionDuration: 120,
+                        }}
+                        hoverStyle={{
+                          backgroundColor: "#FFFFFF",
+                          borderColor: "rgba(0,0,0,0.16)",
+                          transform: [{ scale: 1.05 }],
+                        }}
+                        activeStyle={{
+                          backgroundColor: "rgba(0,0,0,0.06)",
+                          transform: [{ scale: 0.92 }],
+                        }}
+                      >
+                        <Icons name="ellipsis" size={13} color="rgba(0,0,0,0.65)" />
+                      </Button>
                     </View>
                   </If>
                 </View>
@@ -472,7 +525,7 @@ export default function Sidebar(props: {
               >
                 <View
                   onPress={() => props.onSelect(b().id)}
-                  onLongPress={() => menuId.set(b().id)}
+                  onLongPress={() => openMenuFor(b().id, rowNodes[b().id])}
                   role="button"
                   style={{
                     flexDirection: "row",
@@ -568,15 +621,40 @@ export default function Sidebar(props: {
                 </View>
 
                 <If when={desktop && (hoverId() === b().id || menuId() === b().id)}>
-                  <View style={{ position: "absolute", right: 10, top: 12 }}>
-                    <StyledButton
-                      label={`${b().name} 的更多操作`}
-                      icon="ellipsis"
-                      iconOnly
-                      variant={2}
-                      size="sm"
-                      onPress={() => menuId.set(b().id)}
-                    />
+                  <View
+                    ref={buttonRef(b().id)}
+                    style={{ position: "absolute", right: 10, top: "50%", marginTop: -13 }}
+                  >
+                    <Button
+                      accessibilityLabel={`${b().name} 的更多操作`}
+                      onPress={() => openMenuFor(b().id, buttonNodes[b().id])}
+                      style={{
+                        width: 26,
+                        height: 26,
+                        borderRadius: 999,
+                        alignItems: "center",
+                        justifyContent: "center",
+                        backgroundColor:
+                          menuId() === b().id ? "#FFFFFF" : "rgba(255,255,255,0.9)",
+                        borderWidth: 1,
+                        borderColor:
+                          menuId() === b().id ? "rgba(0,0,0,0.14)" : "rgba(0,0,0,0.08)",
+                        boxShadow: "0 1px 3px rgba(0,0,0,0.08)",
+                        transitionProperty: "transform, colors",
+                        transitionDuration: 120,
+                      }}
+                      hoverStyle={{
+                        backgroundColor: "#FFFFFF",
+                        borderColor: "rgba(0,0,0,0.16)",
+                        transform: [{ scale: 1.05 }],
+                      }}
+                      activeStyle={{
+                        backgroundColor: "rgba(0,0,0,0.06)",
+                        transform: [{ scale: 0.92 }],
+                      }}
+                    >
+                      <Icons name="ellipsis" size={14} color="rgba(0,0,0,0.65)" />
+                    </Button>
                   </View>
                 </If>
               </View>
@@ -685,17 +763,18 @@ export default function Sidebar(props: {
         </View>
       )}
 
-      {/* 更多菜单：画廊 KitPopover（根 surface 顶层、锚在行上）+ MenuBody，
-          点外部 / ESC 收起（原本的“在行内绝对定位 + 自带遮罩层”已删）。 */}
+      {/* 更多菜单：画廊 KitPopover（根 surface 顶层、精确锚在触发按钮上）+ MenuBody，
+          点外部 / ESC 收起。 */}
       <KitPopover
         open={() => !!menuId()}
         anchor={menuAnchor}
-        width={236}
+        width={180}
         placement="bottom"
-        align="end"
-        onClose={() => menuId.set(null)}
+        align={menuAlign()}
+        offset={4}
+        onClose={closeMenu}
       >
-        <MenuBody items={menuEntries()} picked={() => ""} onPick={pickMenu} width={236} />
+        <MenuBody items={menuEntries()} picked={() => ""} onPick={pickMenu} width={180} />
       </KitPopover>
 
       {/* 删除的二次确认：画廊 AlertDialog（红档）。开的时候才挂载，名字当场算。 */}
