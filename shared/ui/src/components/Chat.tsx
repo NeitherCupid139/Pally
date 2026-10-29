@@ -46,7 +46,6 @@ function QueuedMessagesBar(props: {
         <Each of={list()} key={(item) => item.id}>
           {(item, index) => {
             const isSteer = () => item().mode === "steer"
-            const isRunning = () => item().status === "running"
             return (
               <View
                 style={{
@@ -87,7 +86,7 @@ function QueuedMessagesBar(props: {
                     }}
                   >
                     <Icons
-                      name={isSteer() ? "zap" : isRunning() ? "loader" : "layers"}
+                      name={isSteer() ? "zap" : "layers"}
                       size={11}
                       color={isSteer() ? "#B45309" : "rgba(0,0,0,0.6)"}
                     />
@@ -100,9 +99,7 @@ function QueuedMessagesBar(props: {
                     >
                       {isSteer()
                         ? "STEER"
-                        : isRunning()
-                          ? "执行中"
-                          : `排队 #${index() + 1}`}
+                        : `排队 #${index() + 1}`}
                     </Text>
                   </View>
                   <Text

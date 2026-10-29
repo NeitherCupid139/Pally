@@ -674,7 +674,12 @@ export function App(): JSX.Element {
           onSend={send}
           onTimeline={openTimeline}
           timelineOpen={() => timelineOpen()}
-          queue={() => queuedMessages().filter((q) => !q.botId || q.botId === bot()?.id)}
+          queue={() => {
+            const list = queuedMessages().filter((q) => !q.botId || q.botId === bot()?.id)
+            // 第一条消息是当前正在执行的消息，不在队列栏中展示；
+            // 只有排在后面的消息（第 2 条及以后）才属于真正「排队中的消息」
+            return list.slice(1)
+          }}
           onSteerQueue={steerQueueItem}
           onDeleteQueue={deleteQueueItem}
         />
