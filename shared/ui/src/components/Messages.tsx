@@ -7,6 +7,7 @@
 // 差异：React 的 `useState` → NSH 的 `signal`。
 
 import { Text, View, signal, type JSX } from "nsh"
+import { TextView } from "nsh/base"
 import type { AppId, Bot, Message } from "../data"
 import { APPS, type Draft } from "../data"
 import Avatar, { AppTile } from "./Avatar"
@@ -971,9 +972,18 @@ function BotView(props: {
             paddingVertical: 10,
           }}
         >
-          <Text style={{ fontSize: 15, lineHeight: 22.5, color: "rgba(0,0,0,0.9)" }}>
-            {props.m().text}
-          </Text>
+          <TextView
+            markdown={props.m().text}
+            selectable
+            links="open"
+            styles={{
+              root: {
+                fontSize: 15,
+                lineHeight: 22.5,
+                color: "rgba(0,0,0,0.9)",
+              },
+            }}
+          />
           {props.m().chips && (
             <View
               style={{
