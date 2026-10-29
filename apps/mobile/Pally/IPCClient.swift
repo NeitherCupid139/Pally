@@ -278,7 +278,14 @@ final class IPCClient {
         request("GET", "v1/task/list", nativeOnly: false) { result in
             switch result {
             case .failure(let e): completion(.failure(e))
-            case .success(let obj): completion(.success((obj["data"] as? [[String: Any]]) ?? []))
+            case .success(let obj):
+                if let dict = obj["data"] as? [String: Any], let list = dict["tasks"] as? [[String: Any]] {
+                    completion(.success(list))
+                } else if let list = obj["data"] as? [[String: Any]] {
+                    completion(.success(list))
+                } else {
+                    completion(.success([]))
+                }
             }
         }
     }

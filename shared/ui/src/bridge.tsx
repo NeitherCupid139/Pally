@@ -19,6 +19,7 @@ export interface LiveTask {
   title: string
   state: string
   needs_human: boolean
+  created_at?: number
   updated_at: number
   last_error?: string | null
   result?: string | null
@@ -91,13 +92,19 @@ export function PallyBridgeView() {
     onSnapshot: (data: string) => {
       try {
         const s = JSON.parse(data) as {
-          tasks?: LiveTask[]
+          tasks?: LiveTask[] | { tasks?: LiveTask[] }
           approvals?: LiveApproval[]
         }
-        const newTasks = s.tasks ?? []
-        const newApprovals = s.approvals ?? []
+        const rawTasks = s.tasks
+        const newTasks: LiveTask[] = Array.isArray(rawTasks)
+          ? rawTasks
+          : Array.isArray((rawTasks as { tasks?: LiveTask[] })?.tasks)
+            ? (rawTasks as { tasks?: LiveTask[] }).tasks!
+            : []
+        const newApprovals = Array.isArray(s.approvals) ? s.approvals : []
         const curTasks = liveTasks()
         if (
+          !Array.isArray(curTasks) ||
           curTasks.length !== newTasks.length ||
           curTasks.some(
             (t, i) =>
@@ -111,6 +118,7 @@ export function PallyBridgeView() {
         }
         const curApprovals = liveApprovals()
         if (
+          !Array.isArray(curApprovals) ||
           curApprovals.length !== newApprovals.length ||
           curApprovals.some(
             (a, i) =>
@@ -163,7 +171,13 @@ export function PallyBridgeView() {
 
 /** 发一条命令给宿主（未连宿主时 no-op，无宿主环境里全部安全空转）。 */
 export function bridgeCommand(
-  name: "createTask" | "decideApproval" | "modelImportScan" | "modelImportApply",
+  name:
+    | "createTask"
+    | "decideApproval"
+    | "modelImportScan"
+    | "modelImportApply"
+    | "cancelTask"
+    | "steerTask",
   args?: unknown,
 ) {
   ref?.command?.(name, args)

@@ -12,8 +12,10 @@
 import { Hono } from "hono"
 
 type Env = {
-  /** D1：账户 / 设备 / 业务元数据（P1.1 启用）。 */
-  DB: D1Database
+  Bindings: {
+    /** D1：账户 / 设备 / 业务元数据（P1.1 启用）。 */
+    DB: D1Database
+  }
 }
 
 interface DeviceRow {

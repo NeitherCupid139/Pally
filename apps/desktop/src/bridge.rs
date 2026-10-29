@@ -166,6 +166,40 @@ impl NativeComponent for PallyBridge {
                     None => eprintln!("pally: 找不到待审批 {id}（可能已过期或已决定）"),
                 });
             }
+            "cancelTask" => {
+                let Some(task_id) = args["taskId"].as_str().map(str::to_string) else {
+                    return;
+                };
+                std::thread::spawn(move || {
+                    let Ok(ep) = ipc::Endpoint::discover() else {
+                        return;
+                    };
+                    let body = json!({
+                        "schema_version": 1,
+                        "task_id": task_id,
+                    });
+                    if let Err(e) = ipc::request(&ep, "POST", "/v1/task/cancel", Some(&body), false) {
+                        eprintln!("pally: 取消任务失败：{e}");
+                    }
+                });
+            }
+            "steerTask" => {
+                let Some(task_id) = args["taskId"].as_str().map(str::to_string) else {
+                    return;
+                };
+                std::thread::spawn(move || {
+                    let Ok(ep) = ipc::Endpoint::discover() else {
+                        return;
+                    };
+                    let body = json!({
+                        "schema_version": 1,
+                        "task_id": task_id,
+                    });
+                    if let Err(e) = ipc::request(&ep, "POST", "/v1/task/steer", Some(&body), false) {
+                        eprintln!("pally: 引导任务失败：{e}");
+                    }
+                });
+            }
             _ => {}
         }
     }
@@ -187,28 +221,19 @@ fn spawn_poll(ctx: ComponentContext, stop: Arc<AtomicBool>) {
         let mut ep_cache: Option<(std::time::SystemTime, ipc::Endpoint)> = None;
         let mut backoff: u32 = 0;
         loop {
-            let failed = {
-                // 失败或成功都按当前节奏睡；退避只作用于 CLI 缺席的空转。
-                let interval = if backoff == 0 {
-                    POLL_INTERVAL
-                } else {
-                    POLL_BACKOFF_MAX
-                };
-                std::thread::sleep(interval);
-                if stop.load(Ordering::Relaxed) {
-                    break;
-                }
-                match snapshot(&mut ep_cache) {
-                    Ok(snap) => {
-                        backoff = 0;
-                        if snap != last {
-                            last = snap.clone();
-                            ctx.emit("snapshot", serde_json::Value::String(snap));
-                        }
-                        false
+            if stop.load(Ordering::Relaxed) {
+                break;
+            }
+            let failed = match snapshot(&mut ep_cache) {
+                Ok(snap) => {
+                    backoff = 0;
+                    if snap != last {
+                        last = snap.clone();
+                        ctx.emit("snapshot", serde_json::Value::String(snap));
                     }
-                    Err(_) => true,
+                    false
                 }
+                Err(_) => true,
             };
             if failed {
                 // CLI 不在：连着失败就退避（2s → 10s），一旦恢复立即回 2s。
@@ -218,6 +243,14 @@ fn spawn_poll(ctx: ComponentContext, stop: Arc<AtomicBool>) {
             } else {
                 backoff = 0;
             }
+
+            // 失败或成功都按当前节奏睡；退避只作用于 CLI 缺席的空转。
+            let interval = if backoff == 0 {
+                POLL_INTERVAL
+            } else {
+                POLL_BACKOFF_MAX
+            };
+            std::thread::sleep(interval);
         }
     });
 }
@@ -241,9 +274,22 @@ fn snapshot(
     };
     let tasks = ipc::request(&ep, "GET", "/v1/task/list", None, false)?;
     let approvals = ipc::request(&ep, "GET", "/v1/approval/list?id=%25", None, false)?;
+    // API 契约：GET /v1/task/list 响应 data = { "tasks": [TaskView...] }。
+    let tasks_data = if let Some(arr) = tasks["data"]["tasks"].as_array() {
+        serde_json::Value::Array(arr.clone())
+    } else if let Some(arr) = tasks["data"].as_array() {
+        serde_json::Value::Array(arr.clone())
+    } else {
+        serde_json::Value::Array(Vec::new())
+    };
+    let approvals_data = if let Some(arr) = approvals["data"].as_array() {
+        serde_json::Value::Array(arr.clone())
+    } else {
+        serde_json::Value::Array(Vec::new())
+    };
     Ok(json!({
-        "tasks": tasks["data"],
-        "approvals": approvals["data"],
+        "tasks": tasks_data,
+        "approvals": approvals_data,
     })
     .to_string())
 }
