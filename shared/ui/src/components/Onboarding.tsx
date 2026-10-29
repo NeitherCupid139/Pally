@@ -3,7 +3,7 @@
 // 步骤设计（4 步）：
 // 1. 创建你的 Pally 订阅（概览 + 当前登录账户 + 使用方式 1-2-3）
 // 2. 登录你的账户（关联所有适用的账户与应用：邮件、日历、提醒事项、便签等）
-// 3. 选择套餐（Plus / Premium [为你推荐] / Super / Ultra 四大订阅计划，支持每月/年度切换、一键导入模型密钥与自定义助理细节）
+// 3. 选择套餐（Free / Go / Plus [为你推荐] / Max 四大订阅计划，支持每月/年度切换、一键导入模型密钥与自定义助理细节）
 // 4. 查看您的新计划（可 3D 翻转的专属工牌卡片 FlippableBadgeCard、核心权益承诺、主要登录账户、交互式条款勾选与最终确认订阅）
 
 import { Input } from "nsh/base"
@@ -51,14 +51,15 @@ export const CHOICES: AppId[] = [
 const DEFAULT_APPS = CHOICES.filter((a) => INITIAL_CONNECTIONS[a])
 const STEPS = 4
 
+export type TierId = "free" | "go" | "plus" | "max"
+
 export interface SubscriptionTier {
-  id: "plus" | "premium" | "super" | "ultra"
+  id: TierId
   title: string
   badge?: string
   recommended?: boolean
   monthlyPrice: number
   yearlyPrice: number
-  originalMonthlyPrice?: number
   annualEquivalentMonthlyPrice: number
   subtitle: string
   featuresIntro: string
@@ -68,38 +69,57 @@ export interface SubscriptionTier {
   look: Look
 }
 
+/** 四档订阅：Free（0）/ Go（US$5）/ Plus（US$15，推荐）/ Max（US$40）。
+ *  年付按十个月计价（省两个月），`annualEquivalentMonthlyPrice` 是折回月价的整数。 */
 export const TIERS: SubscriptionTier[] = [
   {
-    id: "plus",
-    title: "Plus",
-    monthlyPrice: 8,
-    yearlyPrice: 80,
-    annualEquivalentMonthlyPrice: 7,
-    subtitle: "我们的入门计划：日常提醒、便签整理与毫秒级即时响应",
-    featuresIntro: "我们的入门计划：",
+    id: "free",
+    title: "Free",
+    monthlyPrice: 0,
+    yearlyPrice: 0,
+    annualEquivalentMonthlyPrice: 0,
+    subtitle: "上手即用的免费助理：提醒、便签与日常问答",
+    featuresIntro: "免费包含：",
     features: [
-      "共享所有产品的 AI 使用池",
-      "Grok Chat、Voice 与日常智能问答",
-      "基础日历行程与待办事项自动规划",
-      "极低 CPU 占用与无网离线模式",
+      "每日有限次数的智能问答",
+      "基础提醒与便签整理",
+      "本地优先，数据默认不出本机",
+      "单设备使用，无需信用卡",
     ],
     botName: "Echo",
-    botDesc: "日常日程与提醒助手 · 随时记录灵感并梳理今日安排",
+    botDesc: "日常提醒助手 · 记录灵感并梳理今日安排",
     look: { color: "#2DB39A", shape: "round", face: "dots" },
   },
   {
-    id: "premium",
-    title: "Premium",
+    id: "go",
+    title: "Go",
+    monthlyPrice: 5,
+    yearlyPrice: 50,
+    annualEquivalentMonthlyPrice: 4,
+    subtitle: "轻量日常：语音速记、日程规划与待办自动跟进",
+    featuresIntro: "Free 中的所有内容，以及：",
+    features: [
+      "5x 智能体使用量",
+      "Grok Chat 与语音速记",
+      "基础日历行程与待办事项自动规划",
+      "跨设备同步与离线模式",
+    ],
+    botName: "Milo",
+    botDesc: "轻量日常助手 · 语音速记、代办跟进与今日行程提醒",
+    look: { color: "#1F6FF2", shape: "drop", face: "dash" },
+  },
+  {
+    id: "plus",
+    title: "Plus",
     badge: "为你推荐",
     recommended: true,
     monthlyPrice: 15,
-    originalMonthlyPrice: 30,
-    yearlyPrice: 300,
-    annualEquivalentMonthlyPrice: 25,
+    yearlyPrice: 150,
+    annualEquivalentMonthlyPrice: 12,
     subtitle: "全能型日常与办公管家，深度邮件决策、日程调解与主动汇总",
-    featuresIntro: "Plus 中的所有内容，以及：",
+    featuresIntro: "Go 中的所有内容，以及：",
     features: [
-      "4x 智能体使用量",
+      "4x Go 的智能体使用量",
       "最新高级模型接入（Claude / GPT-4o / Grok）",
       "深度解析未读邮件并智能草稿拟写",
       "智能冲突日程调解与会议出行建议",
@@ -107,44 +127,21 @@ export const TIERS: SubscriptionTier[] = [
     ],
     botName: "Nova",
     botDesc: "工作日程与邮件管家 · 梳理待办、撰写草稿并主动提醒重要变动",
-    look: { color: "#1F6FF2", shape: "drop", face: "dash" },
-  },
-  {
-    id: "super",
-    title: "Super",
-    badge: "50% 折扣 1 个月",
-    monthlyPrice: 50,
-    originalMonthlyPrice: 100,
-    yearlyPrice: 1000,
-    annualEquivalentMonthlyPrice: 84,
-    subtitle: "专业研发助手，代码审查、终端脚本辅助与长上下文推理",
-    featuresIntro: "Premium 中的所有内容，以及：",
-    features: [
-      "15x 智能体使用量",
-      "终端命令安全沙箱执行与全程实时审计",
-      "本地代码仓库审查、重构与排障建议",
-      "跨文件超长上下文代码库理解",
-      "高峰时段模型优先访问权限",
-    ],
-    botName: "Alex",
-    botDesc: "研发与终端助手 · 审查代码、编写自动化脚本并协助项目调试",
     look: { color: "#8B5CF6", shape: "drop", face: "dash" },
   },
   {
-    id: "ultra",
-    title: "Ultra",
-    badge: "50% 折扣 1 个月",
-    monthlyPrice: 100,
-    originalMonthlyPrice: 200,
-    yearlyPrice: 2000,
-    annualEquivalentMonthlyPrice: 167,
+    id: "max",
+    title: "Max",
+    monthlyPrice: 40,
+    yearlyPrice: 400,
+    annualEquivalentMonthlyPrice: 33,
     subtitle: "旗舰全能智能体，跨应用调度、多助理编排与全权桌面托管",
-    featuresIntro: "Super 中的所有内容，以及：",
+    featuresIntro: "Plus 中的所有内容，以及：",
     features: [
-      "50x 智能体使用量",
+      "8x Plus 的智能体使用量",
       "最强大的深度思考与长思维链模型",
-      "跨系统应用无边界协同与桌面托管",
-      "最早访问所有新模型与智能体功能",
+      "跨系统应用协同与多助理编排",
+      "终端命令安全沙箱执行与全程审计",
       "零保留隐私策略与确定性 Policy Engine",
     ],
     botName: "Leo",
@@ -455,14 +452,14 @@ export default function Onboarding(props: {
   const desktop = useIsDesktop()
   const step = signal(0)
   const apps = signal<AppId[]>(DEFAULT_APPS)
-  const selectedTierId = signal<"plus" | "premium" | "super" | "ultra">("premium")
+  const selectedTierId = signal<TierId>("plus")
   const billingInterval = signal<"monthly" | "yearly">("monthly")
   const customMode = signal(false)
 
-  // 助理属性（默认为 Premium 方案的 Nova）
-  const name = signal(TIERS[1].botName)
-  const desc = signal(TIERS[1].botDesc)
-  const lk = signal<Look>(TIERS[1].look)
+  // 助理属性（默认为推荐档 Plus 的 Nova）
+  const name = signal(TIERS[2].botName)
+  const desc = signal(TIERS[2].botDesc)
+  const lk = signal<Look>(TIERS[2].look)
 
   // 第 4 步交互条款勾选（SpaceXSI 经典 3 项）
   const agreeTerms = signal(true)
@@ -481,7 +478,7 @@ export default function Onboarding(props: {
     }
   })
 
-  const pickTier = (id: "plus" | "premium" | "super" | "ultra") => {
+  const pickTier = (id: TierId) => {
     selectedTierId.set(id)
     const t = TIERS.find((item) => item.id === id)
     if (t) {
@@ -525,7 +522,7 @@ export default function Onboarding(props: {
 
   const skip = () => props.onFinish({ apps: apps() })
 
-  const currentTier = () => TIERS.find((t) => t.id === selectedTierId()) ?? TIERS[1]
+  const currentTier = () => TIERS.find((t) => t.id === selectedTierId()) ?? TIERS[2]
 
   const primaryLabel = () => {
     const s = step()
@@ -941,7 +938,7 @@ export default function Onboarding(props: {
                         你可以将其与当前方案进行比较，查看更新后的权益，并进一步了解增加的用量。
                       </Text>
                       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
-                        {["Plus", "Premium", "Super", "Ultra", "一键导入密钥"].map((t) => (
+                        {["Free", "Go", "Plus", "Max", "一键导入密钥"].map((t) => (
                           <View
                             style={{
                               paddingHorizontal: 9,
@@ -1174,7 +1171,7 @@ export default function Onboarding(props: {
                       </View>
                     </View>
 
-                    {/* 4 套餐卡片横向网格（SpaceXSI 经典 Plus / Premium / Super / Ultra 4 卡结构） */}
+                    {/* 4 套餐卡片横向网格（SpaceXSI 经典 4 卡结构：Free / Go / Plus / Max） */}
                     <View
                       style={{
                         display: "grid",
@@ -1241,10 +1238,10 @@ export default function Onboarding(props: {
                                 <Text style={{ fontSize: 14, color: "rgba(0,0,0,0.5)" }}>/月</Text>
                               </View>
                               <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.45)" }}>
-                                {billingInterval() === "yearly"
-                                  ? `US$${t.yearlyPrice}/年`
-                                  : t.originalMonthlyPrice
-                                    ? `50% 折扣，持续 1 个月，之后 US$${t.originalMonthlyPrice} 每月`
+                                {t.monthlyPrice === 0
+                                  ? "永久免费，无需信用卡"
+                                  : billingInterval() === "yearly"
+                                    ? `US$${t.yearlyPrice}/年（相当于 US$${t.annualEquivalentMonthlyPrice}/月）`
                                     : "随时取消，按月续订"}
                               </Text>
                             </View>
