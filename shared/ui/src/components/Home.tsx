@@ -1997,13 +1997,13 @@ export default function Home(props: {
             paddingHorizontal: 8,
           }}
         >
-          {/* 时间线开着时这枚入口钮收起（人工指示），关闭后才重新出现。 */}
+          {/* 时间线开着时这枚入口钮收起（人工指示），关闭后才重新出现。Outline 效果（variant 3）。 */}
           <If when={!props.timelineOpen()}>
             <StyledButton
               label="打开时间线"
               icon="calendar-clock"
               iconOnly
-              variant={1}
+              variant={3}
               size="lg"
               onPress={props.onTimeline}
             />
