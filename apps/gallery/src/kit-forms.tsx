@@ -18,7 +18,7 @@
 // px 10 py 6、hover default、按下 scale 0.98、选中右缘 10px 勾（前景色）。
 
 import { Input as NshInput } from "nsh/base";
-import { Text, View, effect, signal, type JSX, type ViewStyle, type YNode  } from "nsh";
+import { Text, View, effect, signal, type Align, type JSX, type ViewStyle, type YNode  } from "nsh";
 import { createAnimatedValue, type Easing } from "nsh";
 import { Button } from "nsh/base";
 import { space, text } from "./tokens";
@@ -2713,6 +2713,10 @@ function Select(props: {
 	width?: number;
 	/** 面板宽（锚定 Overlay 不继承触发器宽；stretch 时按所在容器给定值）。 */
 	panelWidth?: number;
+	/** 面板与触发器在水平方向的对齐（默认 `start` = 两边的左缘对齐）。
+	 *  面板比触发器宽、且触发器贴着容器右缘时传 `end`：右缘对齐、面板向左展开，
+	 *  否则面板会从触发器右缘溢出去，看起来像「往右偏了」。 */
+	align?: Align;
 	/** 显示清空钮（有选中值时可见，无值时占位隐藏——HeroUI 同款 opacity 0）。 */
 	clearable?: boolean;
 	onClear?: () => void;
@@ -2873,6 +2877,7 @@ function Select(props: {
 				open={isOpen}
 				anchor={anchorNode}
 				width={props.panelWidth ?? props.width ?? 256}
+				align={props.align ?? "start"}
 				onClose={() => setOpen(false)}
 				style={{
 					borderRadius: 24,
