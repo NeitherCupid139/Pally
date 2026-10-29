@@ -361,8 +361,8 @@ function Tabs(props: {
 	let current = initial;
 	let mounted = false;
 
-	/** 各段在 list 内的 x（onLayout 实测）。 */
-	const origins = props.tabs.map(() => signal(0));
+	/** 各段在 list 内的 x；null 表示该段尚未完成首次 onLayout。 */
+	const origins = props.tabs.map(() => signal<number | null>(null));
 	const shift = createAnimatedValue(0);
 	/** 文字色进度：0 = muted、1 = 选中色。 */
 	const tone = props.tabs.map((_, index) => createAnimatedValue(index === initial ? 1 : 0));
@@ -373,17 +373,18 @@ function Tabs(props: {
 	effect(() => {
 		const xs = origins.map((origin) => origin());
 		const target = getActive();
+		const allMeasured = xs.every((x) => x !== null);
 		if (!mounted) {
-			if (target >= 0 && target < props.tabs.length && xs[target] !== undefined && xs[0] !== undefined) {
-				shift.set(xs[target] - xs[0]);
-				if (xs.some((x) => x > 0) || props.tabs.length <= 1) {
-					mounted = true;
-				}
+			// 初始选中项可能不是第一段。等每段都完成 onLayout，再用真实坐标定位；
+			// 把尚未测量的 0 当真值会让胶囊留在左段，直到用户点击才校正。
+			if (allMeasured && target >= 0 && target < props.tabs.length) {
+				shift.set(xs[target]! - xs[0]!);
+				mounted = true;
 			}
-		} else if (target !== current && target >= 0 && target < props.tabs.length) {
+		} else if (allMeasured && target !== current && target >= 0 && target < props.tabs.length) {
 			const previous = current;
 			current = target;
-			shift.timing(xs[target] - xs[0], INDICATOR_MOTION);
+			shift.timing(xs[target]! - xs[0]!, INDICATOR_MOTION);
 			tone[previous]?.timing(0, TAB_MOTION);
 			tone[target]?.timing(1, TAB_MOTION);
 			dim[target]?.timing(1, TAB_MOTION);
@@ -396,8 +397,8 @@ function Tabs(props: {
 		current = index;
 		internalActive.set(index);
 		const xs = origins.map((origin) => origin());
-		if (xs[index] !== undefined && xs[0] !== undefined) {
-			shift.timing(xs[index] - xs[0], INDICATOR_MOTION);
+		if (xs.every((x) => x !== null) && xs[index] !== undefined) {
+			shift.timing(xs[index]! - xs[0]!, INDICATOR_MOTION);
 			tone[previous]?.timing(0, TAB_MOTION);
 			tone[index]?.timing(1, TAB_MOTION);
 			dim[index]?.timing(1, TAB_MOTION);
