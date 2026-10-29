@@ -391,7 +391,12 @@ export function App(): JSX.Element {
     activeId.set(id)
     mobileView.set("chat")
     deskHome.set(false)
-    update(id, (b) => ({ ...b, unread: false }))
+    update(id, (b) => ({
+      ...b,
+      unread: false,
+      // 打开会话即视为已读：同时解除「需要你」，气泡随之消失
+      status: b.status === "needs-you" ? "idle" : b.status,
+    }))
   }
 
   /** NewBotDialog / Onboarding 的收尾：建 Bot 并发第一条消息 + 权限卡。 */
@@ -430,7 +435,16 @@ export function App(): JSX.Element {
       )
     })
 
-  const toggleUnread = (id: string) => update(id, (b) => ({ ...b, unread: !b.unread }))
+  const toggleUnread = (id: string) =>
+    update(id, (b) => {
+      const nextUnread = !b.unread
+      return {
+        ...b,
+        unread: nextUnread,
+        // 标为已读时同步解除「需要你」（否则置顶气泡会一直挂着）
+        status: !nextUnread && b.status === "needs-you" ? "idle" : b.status,
+      }
+    })
 
   const rename = (id: string, name: string) =>
     update(id, (b) => ({ ...b, name: name.trim() || b.name }))
