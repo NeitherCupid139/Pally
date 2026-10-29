@@ -46,13 +46,14 @@ final class HomeViewController: UIViewController {
         ])
 
         // 宿主授予的**最小能力集**（ADR-0003 安全约束 3：默认最小集，按需放开）。
-        // `shared/ui` 目前只加载 images.unsplash.com 的远程图片；clipboard / webview /
-        // statusBar 一律不授；**绝不授予 loopback 网络**——否则 TSX 模块就有机会
-        // 摸到本地 IPC（P0.11 的边界）。改这里必须同时改 apps/desktop/src/main.rs 的 GRANTED。
+        // `shared/ui` 只加载 images.unsplash.com 的远程图片，另用 `clipboard` 做消息
+        // 「复制」（纯本机写入、用户主动触发）；webview / statusBar 仍不授。
+        // **绝不授予 loopback 网络**——否则 TSX 模块就有机会摸到本地 IPC（P0.11 的边界）。
+        // 改这里必须同时改 apps/desktop/src/main.rs 的 GRANTED。
         do {
             try app.grantCapabilities(
                 #"""
-                { "network": { "hosts": ["images.unsplash.com"] } }
+                { "clipboard": true, "network": { "hosts": ["images.unsplash.com"] } }
                 """#
             )
             // scripts/sync.sh 已把 shared/ui 的构建产物放进 Resources 的 nsh/ 目录

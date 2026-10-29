@@ -219,6 +219,8 @@ function Composer(props: {
   bot: () => Bot
   enterToSend: () => boolean
   onSend: (text: string, attachment?: string, mode?: "queue" | "steer") => void
+  /** 「编辑消息」的回填草稿：nonce 变化时把正文放进输入框一次。 */
+  draft?: () => { text: string; nonce: number } | null
 }) {
   const text = signal("")
   const rec = signal(false)
@@ -240,6 +242,13 @@ function Composer(props: {
     if (!notice()) return
     const t = setTimeout(() => notice.set(""), 5000)
     return () => clearTimeout(t)
+  })
+
+  // 编辑消息：草稿变了就回填输入框（同一文本重复编辑也能再次触发，靠 nonce）。
+  effect(() => {
+    const d = props.draft?.()
+    if (!d) return
+    text.set(d.text)
   })
 
   const canSend = () => !!text().trim()
@@ -485,6 +494,8 @@ export default function Chat(props: {
   queue?: () => QueuedItem[]
   onSteerQueue?: (id: string) => void
   onDeleteQueue?: (id: string) => void
+  /** 「编辑消息」的草稿（App 持有，回填到 Composer）。 */
+  draft?: () => { text: string; nonce: number } | null
 }) {
   const scroller = signal<{ scrollToEnd: (o?: { animated?: boolean }) => void } | null>(null)
   /** 「查看电脑」当前没有画面可看（P1 运行时），点开给真实说明而不是死按钮。 */
@@ -671,7 +682,12 @@ export default function Chat(props: {
               onSteer={props.onSteerQueue ?? (() => {})}
               onDelete={props.onDeleteQueue ?? (() => {})}
             />
-            <Composer bot={bot} enterToSend={props.enterToSend} onSend={props.onSend} />
+            <Composer
+              bot={bot}
+              enterToSend={props.enterToSend}
+              onSend={props.onSend}
+              draft={props.draft}
+            />
           </View>
         </View>
       </View>

@@ -16,6 +16,21 @@ export const clock = () => {
   return `${h}:${String(d.getMinutes()).padStart(2, "0")}`
 }
 
+/** 消息时间：当天只给 `14:32`，跨天补 `8/12 14:32`；没有时间戳就给空串。 */
+export const msgTime = (at?: number) => {
+  if (!at) return ""
+  const d = new Date(at)
+  if (Number.isNaN(d.getTime())) return ""
+  const h = d.getHours() % 12 || 12
+  const mm = String(d.getMinutes()).padStart(2, "0")
+  const now = new Date()
+  const sameDay =
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate()
+  return sameDay ? `${h}:${mm}` : `${d.getMonth() + 1}/${d.getDate()} ${h}:${mm}`
+}
+
 let n = 0
 export const uid = (p = "m") =>
   `${p}${Date.now().toString(36)}${(n++).toString(36)}`

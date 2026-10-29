@@ -168,7 +168,7 @@ export function App(): JSX.Element {
   const push = (id: string, msg: Message) =>
     update(id, (b) => ({
       ...b,
-      messages: [...b.messages, msg],
+      messages: [...b.messages, msg.sentAt ? msg : { ...msg, sentAt: Date.now() }],
       time: clock(),
       unread: b.unread || id !== activeId(),
     }))
@@ -215,9 +215,14 @@ export function App(): JSX.Element {
     merge: (msgId) => {
       patch(activeId(), msgId, (x) => (x.kind === "pr" ? { ...x, status: "merged" } : x))
     },
+    edit: (_msgId, text) => {
+      composerDraft.set({ text, nonce: Date.now() })
+    },
   }
 
   const queuedMessages = signal<QueuedItem[]>([])
+  /** 「编辑消息」的草稿：nonce 变化即触发输入框回填一次（同一文本可重复编辑）。 */
+  const composerDraft = signal<{ text: string; nonce: number } | null>(null)
 
   const send = (text: string, attachment?: string, mode: "queue" | "steer" = "queue") => {
     const id = activeId()
@@ -696,6 +701,7 @@ export function App(): JSX.Element {
           }}
           onSteerQueue={steerQueueItem}
           onDeleteQueue={deleteQueueItem}
+          draft={composerDraft}
         />
       </If>
 

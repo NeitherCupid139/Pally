@@ -37,11 +37,11 @@ const BUNDLE_JS: &str = include_str!(concat!(env!("OUT_DIR"), "/nsh/bundle.js"))
 
 /// 宿主授予的**最小能力集**（ADR-0003 安全约束 3：默认最小集，按需放开）。
 ///
-/// `shared/ui` 目前只加载 `images.unsplash.com` 的远程图片；
-/// clipboard / webview / statusBar 一律不授。**特别注意**：绝不授予
-/// loopback 网络——否则 TSX 模块就有机会摸到本地 IPC（P0.11 的边界）。
+/// `shared/ui` 只加载 `images.unsplash.com` 的远程图片，另用 `clipboard` 做
+/// 消息「复制」（2026-10-28，纯本机写入、用户主动触发）；webview / statusBar 不授。
+/// **特别注意**：绝不授予 loopback 网络——否则 TSX 模块就有机会摸到本地 IPC（P0.11 的边界）。
 /// 改这里必须同时改 `apps/mobile/Pally/HomeViewController.swift`（两份 grant 保持一致）。
-const GRANTED: &str = r#"{ "network": { "hosts": ["images.unsplash.com"] } }"#;
+const GRANTED: &str = r#"{ "clipboard": true, "network": { "hosts": ["images.unsplash.com"] } }"#;
 
 /// 开发模式的默认热更新地址（`--features dev-ui` 才有）：
 ///`nsh dev --server-only` 在 `shared/ui` 起的服务。

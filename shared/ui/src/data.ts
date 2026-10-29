@@ -90,7 +90,7 @@ export interface Metric {
   value: string
 }
 
-export type Message = {
+type MessageBody = {
   id: string
   kind: "user"
   text: string
@@ -195,6 +195,9 @@ export type Message = {
   metrics?: Metric[]
   at?: string
 }
+
+/** 消息的公共字段：每种消息都带发送时间戳（毫秒，缺失则不显示时间）。 */
+export type Message = MessageBody & { sentAt?: number }
 
 export interface Bot extends Look {
   id: string

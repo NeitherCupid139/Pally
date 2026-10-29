@@ -6,10 +6,11 @@
 //
 // 差异：React 的 `useState` → NSH 的 `signal`。
 
-import { Text, View, signal, type JSX } from "nsh"
-import { TextView } from "nsh/base"
+import { Clipboard, Text, View, signal, type JSX } from "nsh"
+import { Button, TextView } from "nsh/base"
 import type { AppId, Bot, Message } from "../data"
 import { APPS, type Draft } from "../data"
+import { msgTime } from "../lib"
 import Avatar, { AppTile } from "./Avatar"
 import { DeployCard, HotelsCard, PrCard, RideCard } from "./GenUI"
 import { Icons } from "../../../components/src/Icons"
@@ -26,6 +27,99 @@ export interface Actions {
   pickHotel: (msgId: string, hotelId: string) => void
   pickRide: (msgId: string, optionId: string) => void
   merge: (msgId: string) => void
+  /** 编辑用户消息：把正文回填进输入框（会话页持有 Composer 状态）。 */
+  edit: (msgId: string, text: string) => void
+}
+
+// ---------- 消息底部的时间与操作（复制 / 编辑）----------
+
+/** 消息元信息条上的一颗小按钮（图 + 小字，透明底，悬停出浅底）。 */
+function MetaAction(props: {
+  label: string
+  icon: "copy" | "check" | "pencil"
+  color?: () => string
+  onPress: () => void
+}) {
+  const fg = () => props.color?.() ?? "rgba(0,0,0,0.45)"
+  return (
+    <Button
+      accessibilityLabel={props.label}
+      onPress={props.onPress}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 3,
+        height: 22,
+        paddingHorizontal: 6,
+        borderRadius: 11,
+        backgroundColor: "transparent",
+      }}
+      hoverStyle={{ backgroundColor: "rgba(0,0,0,0.06)" }}
+      activeStyle={{ backgroundColor: "rgba(0,0,0,0.1)" }}
+    >
+      <Icons name={props.icon} size={12} color={fg()} />
+      <Text style={{ fontSize: 11, color: fg() }}>{props.label}</Text>
+    </Button>
+  )
+}
+
+/** 复制：写入系统剪贴板，1.2 秒内显示「已复制」。 */
+function CopyAction(props: { text: () => string }) {
+  const done = signal(false)
+  const copy = () => {
+    void Clipboard.writeText(props.text())
+      .then(() => {
+        done.set(true)
+        setTimeout(() => done.set(false), 1200)
+      })
+      .catch(() => {
+        /* 宿主未授 clipboard 时静默（不编造成功） */
+      })
+  }
+  return (
+    <MetaAction
+      label={done() ? "已复制" : "复制"}
+      icon={done() ? "check" : "copy"}
+      color={() => (done() ? "#1F8A47" : "rgba(0,0,0,0.45)")}
+      onPress={copy}
+    />
+  )
+}
+
+/** 气泡下方的一行：时间 + 复制 / 编辑（左→右，整行贴着气泡那一侧对齐）。 */
+function MsgMeta(props: {
+  at: () => number | undefined
+  text: () => string
+  onEdit?: () => void
+}) {
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 2,
+        marginTop: 2,
+        paddingHorizontal: 2,
+      }}
+    >
+      <If when={!!msgTime(props.at())}>
+        <Text
+          style={{
+            paddingHorizontal: 4,
+            fontSize: 11,
+            color: "rgba(0,0,0,0.32)",
+            fontVariant: ["tabular-nums"],
+          }}
+        >
+          {msgTime(props.at())}
+        </Text>
+      </If>
+      <CopyAction text={props.text} />
+      <If when={!!props.onEdit}>
+        <MetaAction label="编辑" icon="pencil" onPress={() => props.onEdit?.()} />
+      </If>
+    </View>
+  )
 }
 
 /** 视觉骨架：右上角的「Open computer」预览（ComputerScreen 由宿主原生界面提供）。 */
@@ -769,7 +863,7 @@ export default function MessageView(props: {
   return (
     <>
       <If when={props.m().kind === "user"}>
-        <UserView m={() => props.m() as Extract<Message, { kind: "user" }>} />
+        <UserView m={() => props.m() as Extract<Message, { kind: "user" }>} a={props.a} />
       </If>
       <If when={props.m().kind === "system"}>
         <SystemView m={() => props.m() as Extract<Message, { kind: "system" }>} />
@@ -826,7 +920,10 @@ export default function MessageView(props: {
   )
 }
 
-function UserView(props: { m: () => Extract<Message, { kind: "user" }> }) {
+function UserView(props: {
+  m: () => Extract<Message, { kind: "user" }>
+  a: Actions
+}) {
   return (
     <View
       style={{
@@ -884,6 +981,12 @@ function UserView(props: { m: () => Extract<Message, { kind: "user" }> }) {
             </Text>
           </View>
         )}
+        {/* 时间 + 复制 / 编辑（人工指示：用户消息下方要有这三样） */}
+        <MsgMeta
+          at={() => props.m().sentAt}
+          text={() => props.m().text}
+          onEdit={() => props.a.edit(props.m().id, props.m().text)}
+        />
       </View>
       <View
         style={{
@@ -1035,6 +1138,8 @@ function BotView(props: {
             </View>
           )}
         </View>
+        {/* 时间 + 复制（人工指示：助手回复也要有这两样） */}
+        <MsgMeta at={() => props.m().sentAt} text={() => props.m().text} />
       </View>
     </View>
   )
