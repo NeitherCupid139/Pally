@@ -51,6 +51,8 @@ export function preview(m?: Message): string {
       return m.status === "open" ? `等你确认：合并 PR #${m.number}` : `已合并 #${m.number} ${m.title}`
     case "deploy":
       return m.live ? `${m.worker} 已在 Cloudflare 上线` : `正在部署 ${m.worker}…`
+    case "intelligent":
+      return m.title ?? "给你做了一张可交互的界面"
   }
 }
 

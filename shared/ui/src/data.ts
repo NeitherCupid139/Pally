@@ -194,6 +194,13 @@ type MessageBody = {
   version?: string
   metrics?: Metric[]
   at?: string
+} | {
+  /** Intelligent UI：模型输出的一段 OpenUI 声明式程序，渲染成可交互界面。 */
+  id: string
+  kind: "intelligent"
+  program: string
+  title?: string
+  note?: string
 }
 
 /** 消息的公共字段：每种消息都带发送时间戳（毫秒，缺失则不显示时间）。 */
@@ -613,6 +620,45 @@ export const INITIAL_BOTS: Bot[] = [
           },
         ],
         confirmation: "HY-8839210",
+      },
+      {
+        id: "m-trip-4",
+        kind: "user",
+        text: "顺便帮我做一份西湖周边的一日漫游行程与预算规划",
+      },
+      {
+        id: "m-trip-5",
+        kind: "intelligent",
+        title: "西湖一日漫游行程与预算",
+        note: "可交互界面 · 路线与预算可实时调整",
+        program: `root = Col([head, stats, timeline, map, budget, actions], 6)
+
+head = Col([Title("杭州西湖一日漫游", "2xl"), Text("清晨从断桥残雪出发，沿白堤步行至孤山，午后游览雷峰夕照。全天约 **7.2 公里**，适合漫步湖畔。", "md", "muted")], 2)
+
+stats = Grid([s1, s2, s3], 3, 80, 3)
+s1 = Box([Caption("建议步数"), Title("12,000", "xl")], null, 1, 3, "surface", "lg", null, "100%")
+s2 = Box([Caption("游船票"), Title("¥55", "xl")], null, 1, 3, "surface", "lg", null, "100%")
+s3 = Box([Caption("日落金光"), Title("17:20", "xl")], null, 1, 3, "surface", "lg", null, "100%")
+
+timeline = Card([Title("行程安排", "md"), List([
+  ListItem("断桥残雪 · 晨景", "早晨湖面薄雾缭绕，沿白堤散步避开人流高峰。", "08:00"),
+  ListItem("孤山平湖秋月 · 龙井茶", "在湖畔茶室品尝明前龙井，眺望湖心亭。", "10:30"),
+  ListItem("花港观鱼 · 漫步", "沿苏堤南行，欣赏红鱼池与绿柳相映。", "14:00"),
+  ListItem("雷峰夕照 · 日落", "登塔俯瞰西湖全景与湖西群山晚霞。", "17:00")
+], "none", true)], "soft", 4)
+
+map = Map([m1, m2, m3, m4], true)
+m1 = MapMarker("断桥残雪", 30.2600, 120.1500, "景点")
+m2 = MapMarker("平湖秋月", 30.2540, 120.1420, "茶歇")
+m3 = MapMarker("花港观鱼", 30.2320, 120.1380, "园林")
+m4 = MapMarker("雷峰塔", 30.2310, 120.1480, "全景")
+
+$guests = 2
+$mode = "精品"
+budget = Card([Title("预算计算器", "md"), Slider($guests, 1, 6, 1, "出行人数", " 人"), SegmentedControl($mode, [{value: "经济", label: "经济"}, {value: "精品", label: "精品"}, {value: "奢华", label: "奢华"}]), Row([Caption("预估总支出"), Title("¥" + @Round(($mode == "经济" ? 180 : $mode == "精品" ? 420 : 980) * $guests, 0), "xl")], 2, "center", "between")], "soft", 4)
+
+actions = Row([Button("保存行程", @ToAssistant("帮我把这份西湖行程加入日历日程"), "solid", null, null, "calendar"), Button("复制路线", @CopyToClipboard("西湖一日漫游：断桥残雪 → 平湖秋月 → 花港观鱼 → 雷峰塔"), "outline", null, null, "copy"), Spacer(), Badge("已生成", "success")], 2, null, null, true)
+`,
       },
     ],
   },

@@ -5,6 +5,11 @@
   "build": 1,
   "capabilities": {
     "clipboard": true,
+    "network": {
+      "hosts": [
+        "images.unsplash.com"
+      ]
+    },
     "openUrl": {
       "schemes": [
         "https",

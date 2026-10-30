@@ -13,6 +13,7 @@ import { APPS, type Draft } from "../data"
 import { msgTime } from "../lib"
 import Avatar, { AppTile } from "./Avatar"
 import { DeployCard, HotelsCard, PrCard, RideCard } from "./GenUI"
+import { IntelligentUI } from "../../../../apps/gallery/src/intelligent-ui"
 import { Icons } from "../../../components/src/Icons"
 import { Btn, Card, Pill, Resolved } from "./ui"
 
@@ -850,6 +851,52 @@ export function Typing(props?: { bot?: Bot }) {
   )
 }
 
+// Intelligent UI —— 模型输出的声明式程序（OpenUI Lang）直接渲染成可交互界面。
+// 交互产生的 @ToAssistant 走 assistant 动作（回填输入框由 Chat 决定）；
+// @OpenUrl / @CopyToClipboard 就地执行。
+function IntelligentCard(props: {
+  m: () => Extract<Message, { kind: "intelligent" }>
+  a: Actions
+}) {
+  return (
+    <View
+      style={{
+        width: "100%",
+        borderRadius: 20,
+        backgroundColor: "#FCFCFD",
+        borderWidth: 1,
+        borderColor: "rgba(0,0,0,0.06)",
+        padding: 14,
+        boxShadow: "0 1px 3px rgba(0,0,0,0.04)",
+        gap: 10,
+      }}
+    >
+      <If when={Boolean(props.m().title || props.m().note)}>
+        <View style={{ gap: 2 }}>
+          <If when={Boolean(props.m().title)}>
+            <Text style={{ fontSize: 14, fontWeight: "600", color: "rgba(0,0,0,0.88)" }}>
+              {props.m().title ?? ""}
+            </Text>
+          </If>
+          <If when={Boolean(props.m().note)}>
+            <Text style={{ fontSize: 11, color: "rgba(0,0,0,0.45)" }}>
+              {props.m().note ?? ""}
+            </Text>
+          </If>
+        </View>
+      </If>
+      <IntelligentUI
+        program={props.m().program}
+        onAction={(action) => {
+          if (action.type === "assistant") {
+            props.a.edit(props.m().id, action.message)
+          }
+        }}
+      />
+    </View>
+  )
+}
+
 export default function MessageView(props: {
   /** 访问器：消息状态（审批通过 / 拒绝、任务进度）随时在变。 */
   m: () => Message
@@ -920,6 +967,12 @@ export default function MessageView(props: {
       return (
         <BotCardRow bot={props.bot}>
           <DeployCard m={() => m() as Extract<Message, { kind: "deploy" }>} />
+        </BotCardRow>
+      )
+    case "intelligent":
+      return (
+        <BotCardRow bot={props.bot}>
+          <IntelligentCard m={() => m() as Extract<Message, { kind: "intelligent" }>} a={props.a} />
         </BotCardRow>
       )
   }
