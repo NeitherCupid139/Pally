@@ -29,7 +29,7 @@ use nsh_platform_macos::objc2_foundation::{
 };
 #[cfg(feature = "dev-ui")]
 use nsh_platform_macos::{run_app, AppSource};
-use nsh_platform_macos::{AppOptions, AppView, Components};
+use nsh_platform_macos::{AppOptions, AppView, AssetBase, Components};
 
 /// 首方模块：构建期由 `build.rs` 从 `shared/ui` 编译并嵌入本二进制。
 /// 直接嵌入 QuickJS 预编译字节码（bundle.nshc），跳过启动时繁重的 JS 源码解析。
@@ -186,6 +186,27 @@ fn native_components() -> Components {
 /// SF Symbol）整批撤销——壳只做「开窗 + 嵌 AppView + 授权 + 高风险原生面板」。
 /// `shared/ui` 里未注册的原生元素是空视图，`hasNative(...)` 探测一律为 false，
 /// 于是图标退回 `<Canvas>` 画 lucide、玻璃退回 TSX 自绘，不再有原生分流。
+/// `asset:/…` 的根目录：`build.rs` 把 `nsh build` 的 `assets/` 复制到
+/// `apps/desktop/assets`。查找顺序：`PALLY_ASSETS_DIR` → 可执行文件旁的
+/// `assets/`（打包产物）→ 源码树（`cargo run`）。
+fn asset_dir() -> std::path::PathBuf {
+    if let Some(dir) = std::env::var_os("PALLY_ASSETS_DIR") {
+        let path = std::path::PathBuf::from(dir);
+        if path.is_dir() {
+            return path;
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(parent) = exe.parent() {
+            let path = parent.join("assets");
+            if path.is_dir() {
+                return path;
+            }
+        }
+    }
+    std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/assets"))
+}
+
 fn load_module(mtm: MainThreadMarker) -> std::rc::Rc<AppView> {
     let granted = parse_capabilities(GRANTED).expect("宿主能力授予 JSON 必须合法");
     // SAFETY: BUNDLE_NSHC 来自本包构建期同一个 nsh 锁版本编译的受信首方产物。
@@ -198,6 +219,7 @@ fn load_module(mtm: MainThreadMarker) -> std::rc::Rc<AppView> {
         AppOptions {
             title: "Pally".to_owned(),
             size: (1200, 800),
+            asset_base: Some(AssetBase::Directory(asset_dir())),
             components: native_components(),
             ..AppOptions::default()
         },

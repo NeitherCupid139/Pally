@@ -50,3 +50,5 @@ tmp/
 
 # nsh 生成物（构建/类型声明）
 .nsh/
+# 桌面壳构建期从 shared/ui 产物复制的资源目录（build.rs 生成）
+apps/desktop/assets/

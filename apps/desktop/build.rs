@@ -106,6 +106,7 @@ fn main() {
             )
         });
     assert!(status.success(), "nsh build shared/ui 失败");
+    copy_assets(&dest.join("assets"), &manifest.join("assets"));
 
     // 组件画廊（Layer 3）：独立的 `apps/gallery`，同样编进二进制；
     // 菜单「开发 → 组件画廊…」打开一个独立窗口。
@@ -137,4 +138,34 @@ fn check_version(nsh: &str) {
             out.trim()
         );
     }
+}
+
+/// 把 `nsh build` 产出的 `assets/` 复制到 `apps/desktop/assets/`：
+/// 宿主 `Bundle::bytecode` 只嵌字节码，`Image` 的 `asset:/…` 仍需一个
+/// 真实目录作为 `asset_base`。`cargo run` 用源码树这份；打包时把它放在
+/// 可执行文件旁边即可（`main.rs` 的 `asset_dir()` 先找 exe 目录）。
+fn copy_assets(from: &std::path::Path, to: &std::path::Path) {
+    if !from.is_dir() {
+        return;
+    }
+    if to.exists() {
+        let _ = std::fs::remove_dir_all(to);
+    }
+    fn walk(src: &std::path::Path, dst: &std::path::Path) {
+        std::fs::create_dir_all(dst).unwrap_or_else(|e| panic!("建 {} 失败：{e}", dst.display()));
+        for entry in std::fs::read_dir(src)
+            .unwrap_or_else(|e| panic!("读 {} 失败：{e}", src.display()))
+            .flatten()
+        {
+            let path = entry.path();
+            let target = dst.join(entry.file_name());
+            if path.is_dir() {
+                walk(&path, &target);
+            } else {
+                std::fs::copy(&path, &target)
+                    .unwrap_or_else(|e| panic!("复制 {} 失败：{e}", path.display()));
+            }
+        }
+    }
+    walk(from, to);
 }
