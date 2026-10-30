@@ -193,6 +193,18 @@ export const CATEGORY_NAV: NavGroup[] = [
 		items: [{ id: "icons", label: "Icons", mono: true, platform: "common" }],
 	},
 	{
+		title: "Intelligent UI",
+		items: [
+			{ id: "intelligent-ui", label: "IntelligentUI", mono: true },
+			{ id: "kit-chart", label: "Chart", mono: true },
+			{ id: "kit-carousel", label: "Carousel", mono: true },
+			{ id: "kit-flashcard", label: "Flashcard", mono: true },
+			{ id: "kit-timer", label: "Timer", mono: true },
+			{ id: "kit-celebration", label: "Celebration", mono: true },
+			{ id: "kit-map", label: "Map", mono: true },
+		],
+	},
+	{
 		title: "Typography and Utilities",
 		items: [
 			{ id: "kit-typography", label: "Typography", mono: true },

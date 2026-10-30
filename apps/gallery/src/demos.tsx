@@ -109,6 +109,10 @@ import {
 } from "./kit-controls";
 import { LanyardBadgeDemo } from "./kit-lanyard";
 import { BotDemo } from "./kit-bot";
+import { ChartDemo } from "./kit-charts";
+import { CarouselDemo, CelebrationDemo, FlashcardDemo, TimerDemo } from "./kit-interactive";
+import { MapDemo } from "./kit-map";
+import { IntelligentUIDemo } from "./intelligent-ui";
 import { IconsDemo } from "./demos-icons";
 
 // ---------------------------------------------------------------------------
@@ -673,6 +677,13 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	"kit-toolbar": ToolbarDemo,
 	"kit-avatar": AvatarDemo,
 	"kit-avatar-group": AvatarGroupDemo,
+	"kit-chart": ChartDemo,
+	"kit-carousel": CarouselDemo,
+	"kit-flashcard": FlashcardDemo,
+	"kit-timer": TimerDemo,
+	"kit-celebration": CelebrationDemo,
+	"kit-map": MapDemo,
+	"intelligent-ui": IntelligentUIDemo,
 	"kit-accordion": AccordionDemo,
 	"kit-breadcrumbs": BreadcrumbsDemo,
 	"kit-disclosure": DisclosureDemo,

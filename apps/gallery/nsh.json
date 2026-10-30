@@ -6,10 +6,14 @@
 	"appearance": "light",
 	"capabilities": {
 		"clipboard": true,
+		"openUrl": {
+			"schemes": ["https", "http"]
+		},
 		"network": {
 			"hosts": [
 				"img.heroui.chat",
-				"heroui-assets.nyc3.cdn.digitaloceanspaces.com"
+				"heroui-assets.nyc3.cdn.digitaloceanspaces.com",
+				"images.unsplash.com"
 			]
 		}
 	}
