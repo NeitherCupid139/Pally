@@ -94,6 +94,7 @@ impl Server {
             .route("/v1/model/import/scan", get(model_import_scan))
             .route("/v1/model/import/apply", post(model_import_apply))
             .route("/v1/policy/evaluate", post(policy_evaluate))
+            .route("/v1/connector/mail/list", get(connector_mail_list))
             .with_state(state)
     }
 }
@@ -636,6 +637,26 @@ async fn policy_evaluate(
     Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(
         serde_json::to_value(ApiResponse::ok(PolicyResult::from_decision(&d, hash)))
             .unwrap_or_default(),
+    ))
+}
+
+#[derive(Deserialize)]
+struct MailListQuery {
+    limit: Option<usize>,
+    unread_only: Option<bool>,
+}
+
+async fn connector_mail_list(
+    State(st): State<Arc<Inner>>,
+    headers: HeaderMap,
+    Query(q): Query<MailListQuery>,
+) -> impl IntoResponse {
+    check(&headers, &st)?;
+    let limit = q.limit.unwrap_or(5);
+    let unread_only = q.unread_only.unwrap_or(true);
+    let list = crate::tools::mail::fetch_apple_mail_list(limit, unread_only).map_err(internal)?;
+    Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(
+        serde_json::to_value(ApiResponse::ok(list)).unwrap_or_default(),
     ))
 }
 

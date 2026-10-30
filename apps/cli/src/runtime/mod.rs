@@ -146,6 +146,9 @@ impl Runtime {
             reg.register(runner, true);
         }
         reg.register(Arc::new(EchoTool), true);
+        for runner in crate::tools::mail::mail_toolset() {
+            reg.register(runner, false);
+        }
         reg
     }
 

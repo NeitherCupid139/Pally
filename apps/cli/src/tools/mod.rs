@@ -24,6 +24,8 @@ use crate::policy::{Action, Decision, Engine, Risk};
 use crate::runtime::task::{EventKind, Task};
 use crate::store::Store;
 
+pub mod mail;
+
 /// 工具的元信息（注册表里存的东西）。
 pub struct ToolSpec {
     pub name: String,
@@ -76,8 +78,9 @@ impl Registry {
     pub fn register(&mut self, runner: Arc<dyn ToolRunner>, retryable: bool) {
         let name = runner.name().to_string();
         let declared_risk = match name.as_str() {
-            "read" | "ls" | "grep" | "find" => Risk::R0,
+            "read" | "ls" | "grep" | "find" | "mail_list" | "mail_read" => Risk::R0,
             "write" | "edit" => Risk::R1,
+            "mail_send" => Risk::R2,
             "bash" => Risk::R3, // 任意命令：默认最高（敏感/不可逆会再确认）
             _ => Risk::R1,
         };
