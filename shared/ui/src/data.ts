@@ -13,6 +13,8 @@ export type AppId =
   | "maps"
   | "gmail"
   | "outlook"
+  | "gcal"
+  | "outlook-calendar"
   | "linkedin"
   | "salesforce"
   | "hex"
@@ -295,6 +297,8 @@ export const APPS: Record<AppId, {
   },
   gmail: { name: "Gmail", bg: "#FFFFFF", fg: "#EA4335", glyph: "M", icon: "gmail" },
   outlook: { name: "Outlook", bg: "#0078D4", fg: "#FFFFFF", glyph: "O", icon: "outlook" },
+  gcal: { name: "Google 日历", bg: "#FFFFFF", fg: "#4285F4", glyph: "31" },
+  "outlook-calendar": { name: "Outlook 日历", bg: "#0078D4", fg: "#FFFFFF", glyph: "31" },
   linkedin: { name: "LinkedIn", bg: "#0A66C2", fg: "#fff", glyph: "in" },
   salesforce: { name: "Salesforce", bg: "#00A1E0", fg: "#fff", glyph: "sf" },
   hex: { name: "Hex", bg: "#2B2633", fg: "#F5B3E1", glyph: "H" },
@@ -313,6 +317,8 @@ export const CONNECTOR_APPS: AppId[] = [
   "gmail",
   "outlook",
   "calendar",
+  "gcal",
+  "outlook-calendar",
   "reminders",
   "notes",
   "photos",
@@ -413,6 +419,8 @@ export const INITIAL_CONNECTIONS: Record<AppId, boolean> = {
   maps: false,
   gmail: false,
   outlook: false,
+  gcal: false,
+  "outlook-calendar": false,
   linkedin: false,
   salesforce: false,
   hex: false,
@@ -748,6 +756,8 @@ export const APP_SCOPES: Record<AppId, string> = {
   maps: "地点查找与通勤路线规划",
   gmail: "读写草稿、重要邮件读取",
   outlook: "读写邮件与日历行程",
+  gcal: "读取日程、创建会议与空闲时段",
+  "outlook-calendar": "Microsoft 365 日程与会议安排",
   slack: "读频道、发动态",
   linkedin: "找人、发消息",
   salesforce: "客户、联系人、商机",

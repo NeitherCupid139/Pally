@@ -237,6 +237,10 @@ function AppRow(props: {
         return props.on ? "Google Workspace / Gmail · 已连接" : "Google 邮件与日程服务"
       case "outlook":
         return props.on ? "Microsoft 365 / Outlook · 已连接" : "Microsoft 邮箱与日历服务"
+      case "gcal":
+        return props.on ? "Google Calendar · 已连接" : "Google 日历与会议安排"
+      case "outlook-calendar":
+        return props.on ? "Microsoft 365 日历 · 已连接" : "Microsoft 日程与会议安排"
       default:
         return APP_SCOPES[props.app]
     }

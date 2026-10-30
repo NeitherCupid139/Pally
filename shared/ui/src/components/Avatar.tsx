@@ -19,6 +19,8 @@ import appleRemindersPng from "../assets/apps/apple-reminders.png"
 import appleWeatherPng from "../assets/apps/apple-weather.png"
 import gmailSvg from "../assets/apps/gmail.svg"
 import outlookSvg from "../assets/apps/outlook.svg"
+import gcalSvg from "../assets/apps/gcal.svg"
+import outlookCalendarSvg from "../assets/apps/outlook-calendar.svg"
 
 const SVG_ICONS: Partial<Record<AppId | string, typeof appleMailPng>> = {
   calendar: appleCalendarPng,
@@ -33,6 +35,8 @@ const SVG_ICONS: Partial<Record<AppId | string, typeof appleMailPng>> = {
   weather: appleWeatherPng,
   gmail: gmailSvg,
   outlook: outlookSvg,
+  gcal: gcalSvg,
+  "outlook-calendar": outlookCalendarSvg,
   "apple-calendar": appleCalendarPng,
   "apple-health": appleHealthPng,
   "apple-home": appleHomePng,

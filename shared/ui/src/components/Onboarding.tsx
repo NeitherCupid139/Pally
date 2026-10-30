@@ -42,6 +42,8 @@ export const CHOICES: AppId[] = [
   "gmail",
   "outlook",
   "calendar",
+  "gcal",
+  "outlook-calendar",
   "reminders",
   "notes",
   "photos",

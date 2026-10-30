@@ -289,15 +289,18 @@ function CalendarTile(props: {
   onConnect: (a: AppId) => void
   /** 整卡点击：打开对应会话或系统应用。 */
   onPress?: () => void
+  /** 当前生效的日历服务（Apple / Google / Outlook）。 */
+  app: AppId
+  title: string
 }) {
   return (
     <Tile
-      title="日历"
+      title={props.title}
       tint="#FFF6F4"
       tintRing="rgba(255,59,48,0.12)"
       openLabel="打开日历"
       onPress={props.onPress}
-      app="calendar"
+      app={props.app}
       aside={
         <If when={props.on()} else={<ConnectHint onPress={() => props.onConnect("calendar")} />}>
           <View
@@ -1929,14 +1932,37 @@ export default function Home(props: {
             desktop={desktop}
           />
         )
-      case "calendar":
+      case "calendar": {
+        const conn = props.connections()
+        const provider: AppId = conn.calendar
+          ? "calendar"
+          : conn.gcal
+            ? "gcal"
+            : conn["outlook-calendar"]
+              ? "outlook-calendar"
+              : "calendar"
+        const title =
+          provider === "gcal"
+            ? "Google 日历"
+            : provider === "outlook-calendar"
+              ? "Outlook 日历"
+              : "Apple 日历"
+        const url =
+          provider === "gcal"
+            ? "https://calendar.google.com"
+            : provider === "outlook-calendar"
+              ? "https://outlook.live.com/calendar/"
+              : "ical://"
         return (
           <CalendarTile
-            on={() => props.connections().calendar}
+            app={provider}
+            title={title}
+            on={() => props.connections().calendar || props.connections().gcal || props.connections()["outlook-calendar"]}
             onConnect={props.onConnect}
-            onPress={() => void openUrl("ical://")}
+            onPress={() => void openUrl(url)}
           />
         )
+      }
       case "reminders":
         return (
           <RemindersTile
