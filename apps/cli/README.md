@@ -47,6 +47,9 @@ pally model show                 # 当前模型选择
 pally device register "iPhone 17"   # → device_id + 一次性 device_secret
 pally device list | revoke <id>     # 撤销即时生效（该设备的票据立刻全部失效）
 
+# 外部 MCP server（配置写在 <data-dir>/mcp.json，不存在 = 不启用）
+pally mcp list                      # 拉起配置里的 server，打印它们的工具
+
 # 本地 IPC（仅 loopback，供 NSH 壳连接）
 pally serve --bind 127.0.0.1:8787   # 启动后写 ~/.pally/ipc.json（0600，壳的发现文件）
 
@@ -82,6 +85,7 @@ HMAC 票据，撤销走 `device revoke`（校验时查表，即时生效）。
 | `src/connectors/` | Connector Host（最小权限、路径/Schema 校验） | P1 范围，暂空 |
 | `src/api/` | Typed Client API（唯一契约真源） | 高危接口不可下发给模块 |
 | `src/config.rs` | 配置读写（模型选择等持久化到 `config.toml`） | — |
+| `src/mcp/mod.rs` | MCP 客户端（stdio JSON-RPC，外挂工具） | 工具仍走 `tools` 的策略 / 幂等 / 审计 |
 | `src/logging.rs` | `tracing` 脱敏 writer | 写出前统一脱敏 |
 | `src/error.rs` | 统一错误类型 | — |
 
@@ -116,8 +120,16 @@ P0.1–P0.13 全部落地，细节见 `docs/ROADMAP.md` §1.1。CLI 侧要点：
   运行时覆盖（serve 不重启换模型）；网关支持自定义端点
   （`model_base_url`，anthropic / openai-compatible 两种 wire 协议）。
   **BYOK 口径**——导入的是 Key + 端点 + 模型 id，不是 BYOM（ADR-0001）。
+- **MCP 外部工具客户端** `mcp/`（ADR-0012）：只做 stdio + 换行 JSON-RPC
+  （`initialize` / `tools/list` / `tools/call`），零新增依赖；配置在
+  `<data_dir>/mcp.json`（`mcpServers`，与 Claude / Cursor 同形），工具名
+  `mcp__<server>__<tool>` 统一映射到策略动作 `mcp.call`（R2），`Registry`
+  懒加载挂载（`pally task list` 不会起子进程）。
 
 ## 尚未实现
+
+- MCP 只做本地 stdio 客户端：没有 HTTP/SSE 传输，也不消费 `resources` / `prompts` / `sampling`；server 的安装与生命周期管理没有界面。
+- Agent Loop（`pally run`）路径尚未串 `Executor`：模型发起的工具调用（含 MCP）不经过策略闸门（`docs/AGENT_RUNTIME.md` §7.5）。
 
 - Connector Host 与 Federation（P1/P2 范围）。
 - `grant.*` 的对外接口（授权与撤销；`device.*` 已随 P0.12 就位）。

@@ -11,6 +11,7 @@
 //! | [`policy`] | R0–R3 风险分级与授权判定 | 确定性、可审计、**不由模型决定** |
 //! | [`approval`] | 审批绑定 / 参数哈希 / 过期 | 不做动作执行 |
 //! | [`tools`] | Tool Registry + ToolExecutor | 策略前置 + 幂等 + 审计 |
+//! | [`mcp`] | MCP 客户端（stdio JSON-RPC） | 外挂工具仍走 `tools` 的策略/幂等/审计 |
 //! | [`store`] | SQLite：任务 / 事件 / 审计 / 审批 | 不落密钥与正文 |
 //! | [`device`] | 设备注册 + 连接票据（P0.12 最小控制面） | 只存 secret 哈希；票据短期 |
 //! | [`session`] | `rpi-harness` session 树与 JSONL | session ≠ 任务状态机 |
@@ -31,6 +32,7 @@ pub mod device;
 pub mod engine;
 pub mod error;
 pub mod logging;
+pub mod mcp;
 pub mod model;
 pub mod policy;
 pub mod runtime;

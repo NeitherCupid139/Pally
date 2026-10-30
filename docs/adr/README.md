@@ -8,6 +8,7 @@
 | [ADR-0004](ADR-0004-relay-control-data-plane.md) | 中继控制面与数据面分层，数据面可替换 | v0.1.0-draft | 草案（已采纳） | `PRD.md` §0-4、§6 |
 | [ADR-0005](ADR-0005-cross-bot-sharing-defaults.md) | 跨 Bot 默认不分享，风险等级由策略引擎判定 | v0.1.0-draft | 草案（已采纳） | `PRD.md` §0-5、§5、§7 |
 | [ADR-0006](ADR-0006-llm-framework-as-adapter.md) | 以 `rpi` 作 Agent Loop 底座，状态机与权限自持 | v0.3.0-draft | 草案（待 P0 复核） | `PRD.md` §4.2、§4.3 |
+| [ADR-0012](ADR-0012-mcp-external-tools.md) | 以 MCP 作外部工具接入协议（仅 stdio 客户端，风险按 R2 兜底） | v0.1.0-draft | 草案 | `AGENT_RUNTIME.md` §7.6 |
 
 ## 约定
 

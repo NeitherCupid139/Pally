@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-AGENT-RUNTIME |
-| 版本 | v0.1.0-draft |
+| 版本 | v0.1.2-draft |
 | 状态 | 草案 |
 | 首次成文 | 2026-10-24 |
 | 最近更新 | 2026-10-30 |
@@ -359,6 +359,25 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 | `retryable` | `ToolSpec.retryable` | 仅记录，没有重试逻辑读取它 |
 | `declared_risk` | `ToolSpec.declared_risk` | 仅记录，`Executor` 不使用；实际分级看 `BASE_RULES` |
 
+### 7.6 外部工具：MCP
+
+决策与理由见 `adr/ADR-0012`。代码落点：`src/mcp/mod.rs`（客户端）+ `tools::Registry::set_extern_source`（懒加载挂载）。
+
+| 项 | 当前实现 |
+| --- | --- |
+| 配置 | `<data_dir>/mcp.json`，键 `mcpServers`（与 Claude / Cursor 同形）；文件不存在 = 不启用 |
+| 传输 | 仅 stdio + 换行分隔 JSON-RPC（`2024-11-05`），零新增依赖 |
+| 协议面 | `initialize` → `notifications/initialized` → `tools/list` / `tools/call` |
+| 工具名 | `mcp__<server>__<tool>`（非字母数字转 `_`，截 64）；`tools::tool_action` 把它映射为 `mcp.call` |
+| 风险 | `BASE_RULES` 里 `mcp.call` = **R2**：外部工具能干什么宿主不可知，不按 server 自报的 `readOnlyHint` 降级 |
+| 加载时机 | 懒加载：`Registry::get` / `all` / `names` 首次被调时才 spawn，`pally task list` 不会起子进程；单个 server 起不来只记 warning |
+| 超时 | 单次请求 60s，超时报错，不自动重试 |
+| 结果映射 | 只拼 `content` 里的 `text` 块；非文本块留在 `details`；`isError` → `ToolOutcome.is_error` |
+
+**边界（代码事实）**：§7.5 那条「Agent Loop 未串 `Executor`」对 MCP 同样适用——模型在 `pally run` / `run_task` 里直接调 `mcp__*` 工具**不经过审批闸门**；闸门只存在于 `pally tool`、`Runtime::exec_tool` 与审批流（`execute_approved`）。要让真实用途也停在闸门，得先补 §7.5，而不是靠 MCP 层。
+
+**验证路径**（不依赖模型）：`pally mcp list` 打印已连接 server 的工具。
+
 ---
 
 ## 8. 幂等与副作用
@@ -435,6 +454,7 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 | session | `<data_dir>/sessions/` |
 | IPC 发现文件 | `<data_dir>/ipc.json`（0600，含地址、token、`contract_version`） |
 | 实例密钥 | `<data_dir>/ipc.key`（0600，32 字节 hex） |
+| MCP server 配置 | `<data_dir>/mcp.json`（见 §7.6；不存在 = 不启用） |
 
 ### 11.2 `config.toml` 支持的键
 
@@ -521,3 +541,4 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 | --- | --- | --- | --- |
 | v0.1.0-draft | 2026-10-24 | 初稿 | — |
 | v0.1.1-draft | 2026-10-30 | §6.5 补「回答的呈现：OpenUI 程序块」：系统提示词拆成 `AGENT_RULES` + `UI_PROGRAM`，模型在结构化回答末尾出 ```` ```ui ```` 程序块，`shared/ui/src/ui-program.ts` 校验后升格为 `kind:"intelligent"` 卡片；`task.result` 契约不变 | — |
+| v0.1.2-draft | 2026-10-30 | §7.6 新增「外部工具：MCP」（ADR-0012）：`src/mcp/mod.rs` 只做 stdio 客户端（`initialize` / `tools/list` / `tools/call`），配置在 `<data_dir>/mcp.json`，工具名 `mcp__<server>__<tool>` 统一映射到 `mcp.call`（R2），`Registry` 懒加载挂载；§11.1 补路径，并明写 Loop 路径仍不经过闸门 | — |

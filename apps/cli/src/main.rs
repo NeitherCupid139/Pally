@@ -12,6 +12,7 @@
 //! pally secret set|check|clear
 //! pally device register|list|revoke   # 设备注册与连接票据（P0.12）
 //! pally model scan|use|show           # 模型与 BYOK 配置导入（P0.13）
+//! pally mcp list                      # 外部 MCP server 提供的工具
 //! pally serve                 # 启动本地 IPC（供 NSH 壳连接）
 //! pally contract              # 打印 Typed Client API 契约（TS 侧生成用）
 //! ```
@@ -114,6 +115,11 @@ enum Cmd {
         #[command(subcommand)]
         cmd: ModelCmd,
     },
+    /// 外部 MCP server（配置在 `<data_dir>/mcp.json`）
+    Mcp {
+        #[command(subcommand)]
+        cmd: McpCmd,
+    },
     /// 启动本地 IPC（仅 loopback / UDS）
     Serve {
         /// 监听地址，默认从配置读（127.0.0.1:0）
@@ -191,6 +197,12 @@ enum ModelCmd {
     Use { id: String },
     /// 当前模型选择
     Show,
+}
+
+#[derive(Subcommand)]
+enum McpCmd {
+    /// 列出 MCP server 提供的工具（会真的拉起配置里的 server）
+    List,
 }
 
 #[derive(Subcommand)]
@@ -636,6 +648,34 @@ async fn dispatch(cli: Cli) -> Result<()> {
                     println!(
                         "endpoint : {}",
                         sel.base_url.unwrap_or_else(|| "(官方端点)".into())
+                    );
+                    Ok(())
+                }
+            }
+        }
+
+        Some(Cmd::Mcp { cmd }) => {
+            let mcp_path = cfg.data_dir.join("mcp.json");
+            let rt = Runtime::open(cfg)?;
+            match cmd {
+                McpCmd::List => {
+                    let tools: Vec<(String, String)> = rt
+                        .registry
+                        .all()
+                        .into_iter()
+                        .filter(|t| t.name().starts_with("mcp__"))
+                        .map(|t| (t.name().to_string(), t.description().to_string()))
+                        .collect();
+                    if tools.is_empty() {
+                        println!("没有可用的 MCP 工具（配置文件：{}）", mcp_path.display());
+                        return Ok(());
+                    }
+                    println!("{:<40} 说明", "工具");
+                    for (name, desc) in tools {
+                        println!("{:<40} {}", name, truncate(&desc, 60));
+                    }
+                    println!(
+                        "\n外部工具统一按 R2 判风险：`pally tool <名字> <json>` 会停在审批闸门。"
                     );
                     Ok(())
                 }

@@ -149,6 +149,9 @@ impl Runtime {
         for runner in crate::tools::mail::mail_toolset() {
             reg.register(runner, false);
         }
+        // MCP：外挂工具，首次要用工具时才连（见 `Registry::set_extern_source`）。
+        let data_dir = config.data_dir.clone();
+        reg.set_extern_source(Box::new(move || crate::mcp::toolset(&data_dir)));
         reg
     }
 

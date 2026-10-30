@@ -11,7 +11,7 @@
 //! - 外部事件直接调工具（必须先 Policy Check）。
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use async_trait::async_trait;
 use serde_json::Value;
@@ -62,16 +62,35 @@ pub enum ExecOutcome {
     Denied { reason: String },
 }
 
+/// 外挂工具来源（MCP）：只在真要工具时才拉起来。
+type ExternSource = Box<dyn Fn() -> Vec<Arc<dyn ToolRunner>> + Send + Sync>;
+
 /// 注册表：名字 → runner。
 #[derive(Default)]
 pub struct Registry {
     runners: HashMap<String, Arc<dyn ToolRunner>>,
     specs: HashMap<String, ToolSpec>,
+    /// 外挂工具（MCP server）的来源。
+    extern_source: Option<ExternSource>,
+    /// 懒加载结果：`pally task list` 这类命令不该替用户起子进程。
+    extern_tools: OnceLock<Vec<Arc<dyn ToolRunner>>>,
 }
 
 impl Registry {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// 声明外挂工具来源；**首次访问工具时**才调用（可能 spawn 子进程）。
+    pub fn set_extern_source(&mut self, source: ExternSource) {
+        self.extern_source = Some(source);
+    }
+
+    fn extern_tools(&self) -> &[Arc<dyn ToolRunner>] {
+        self.extern_tools.get_or_init(|| match &self.extern_source {
+            Some(f) => f(),
+            None => Vec::new(),
+        })
     }
 
     /// 内置工具默认风险按工具名推导（与 `policy::BASE_RULES` 对齐）。
@@ -98,8 +117,14 @@ impl Registry {
     }
 
     pub fn names(&self) -> Vec<String> {
-        let mut v: Vec<_> = self.specs.keys().cloned().collect();
+        let mut v: Vec<_> = self
+            .specs
+            .keys()
+            .cloned()
+            .chain(self.extern_tools().iter().map(|r| r.name().to_string()))
+            .collect();
         v.sort();
+        v.dedup();
         v
     }
 
@@ -108,11 +133,17 @@ impl Registry {
     }
 
     pub fn get(&self, name: &str) -> Option<&Arc<dyn ToolRunner>> {
-        self.runners.get(name)
+        self.runners
+            .get(name)
+            .or_else(|| self.extern_tools().iter().find(|r| r.name() == name))
     }
 
     pub fn all(&self) -> Vec<Arc<dyn ToolRunner>> {
-        self.runners.values().cloned().collect()
+        self.runners
+            .values()
+            .cloned()
+            .chain(self.extern_tools().iter().cloned())
+            .collect()
     }
 }
 
@@ -331,6 +362,8 @@ pub fn tool_action(tool: &str) -> String {
         "write" => "fs.write",
         "edit" => "fs.edit",
         "bash" => "shell.exec",
+        // 外部 MCP 工具统一按一类判风险（宿主不知道它到底能干什么）。
+        other if other.starts_with("mcp__") => "mcp.call",
         other => other,
     }
     .to_string()
