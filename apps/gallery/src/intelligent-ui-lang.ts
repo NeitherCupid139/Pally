@@ -28,6 +28,8 @@ export type UINode =
 	| { type: "ident"; name: string }
 	| { type: "var"; name: string }
 	| { type: "call"; callee: string; args: UINode[] }
+	/** 成员访问 `obj.field`（`@Each(rows, "r", Text(r.subject))` 靠它取字段）。 */
+	| { type: "member"; object: UINode; field: string }
 	| { type: "bin"; op: string; left: UINode; right: UINode }
 	| { type: "un"; op: string; operand: UINode }
 	| { type: "cond"; test: UINode; then: UINode; else: UINode };
@@ -246,6 +248,17 @@ class Parser {
 	}
 
 	private parsePrimary(): UINode {
+		// 原子后面可以跟一串 `.field`（成员访问只在对象上生效，其余求值为 undefined）。
+		let node = this.parseAtom();
+		while (this.atOp(".")) {
+			this.next();
+			const fieldTok = this.next();
+			node = { type: "member", object: node, field: fieldTok.value };
+		}
+		return node;
+	}
+
+	private parseAtom(): UINode {
 		const token = this.peek();
 
 		if (token.type === "number") {
@@ -447,6 +460,12 @@ export class UIRuntime {
 
 			case "call":
 				return this.evalCall(node, scope);
+
+			case "member": {
+				const target = this.eval(node.object, scope);
+				if (target === null || target === undefined || typeof target !== "object") return undefined;
+				return (target as Record<string, unknown>)[node.field];
+			}
 
 			case "bin":
 				return this.evalBinary(node.op, this.eval(node.left, scope), this.eval(node.right, scope));

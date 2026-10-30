@@ -34,6 +34,7 @@ import {
   MAX_PINS,
 } from "./src/data"
 import { clock, uid, useIsDesktop } from "./src/lib"
+import { parseReply } from "./src/ui-program"
 import { CANVAS_BG } from "./src/theme"
 
 /** 引导完成标记经 `src/store.ts`（`nsh` 0.3 `Storage`）跨启动持久。 */
@@ -358,7 +359,13 @@ export function App(): JSX.Element {
             }),
           )
           if (t.result && t.result.trim()) {
-            push(botId, { id: uid(), kind: "bot", text: t.result.trim() })
+            // 回答可能是「正文 + ```ui 程序块」（见 apps/cli 系统提示词）：正文走文字气泡，
+            // 校验通过的程序块走 kind:"intelligent"（渲染成可交互卡片）。
+            const reply = parseReply(t.result.trim())
+            if (reply.text) push(botId, { id: uid(), kind: "bot", text: reply.text })
+            for (const program of reply.programs) {
+              push(botId, { id: uid(), kind: "intelligent", program })
+            }
           } else {
             push(botId, { id: uid(), kind: "system", text: "任务已完成，但未返回文本回复。" })
           }

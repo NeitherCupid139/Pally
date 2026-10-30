@@ -6,7 +6,7 @@
 | 版本 | v0.1.0-draft |
 | 状态 | 草案 |
 | 首次成文 | 2026-10-24 |
-| 最近更新 | 2026-10-24 |
+| 最近更新 | 2026-10-30 |
 | 上游依据 | `PRD.md` v0.10.0-draft §4.1–§4.5、§8；`ARCHITECTURE.md` v0.12.0-draft §1.1、§3.1–§3.5；`TECH_STACK.md` v0.3.0-draft §1；`ROADMAP.md` v0.23.0-draft §1.1；`adr/ADR-0002` v0.2.0-draft；`adr/ADR-0006` v0.3.0-draft；`apps/cli/README.md` |
 | 下游文档 | `API_SPEC.md`（端点级契约）、`DATA_MODEL.md`（表与字段）、`PERMISSIONS.md`（授权与审批）、`TESTING.md`（关键用例）；源码模块注释 |
 
@@ -269,6 +269,29 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 - `model/mod.rs` 顶部注释提到「重试、超时、用量」，但代码中**没有重试循环**；`Usage` 类型已定义（`input_tokens` / `output_tokens` / `cost_usd`），当前未接入运行路径，也不对外承诺成本数值。
 - Model Gateway 自身不调用 Tool Registry；工具由 Agent Loop 通过 `ToolRunner` 适配器调用（但 `pally run` 未串 `Executor`，见 §7.5）。
 
+### 6.5 回答的呈现：OpenUI 程序块
+
+结构化数据（邮件 / 日程 / 待办 / 流水 / 对比表 / 时间线）**不应该只以文字回答**。系统提示词（`runtime/mod.rs::system_prompt`）由两部分拼成，契约落在代码里：
+
+| 部分 | 常量 | 内容 |
+| --- | --- | --- |
+| 行事规矩 | `AGENT_RULES` | 只产出意图与参数、不判定风险、不假装已执行、不编造工具结果、数据不出本机 |
+| 回答呈现 | `UI_PROGRAM` | 何时出界面、OpenUI Lang 语法、组件清单、内置函数、动作、一个示例 |
+
+**约定的输出形态**：一两句结论 + 末尾一段以 ```` ```ui ```` 开头的代码块。程序块里的每个数值都必须来自真实工具结果；数据不齐时给普通文字，不硬凑。
+
+**渲染侧**（`shared/ui`）：
+
+- `src/ui-program.ts::parseReply` 用 `parseUI` 校验围栏块（能解析 + 有 `root` + 体积 ≤ 32KB），通过的才升格为程序；
+- `App.tsx` 把任务 `result` 拆成两类消息：块外正文 → `kind: "bot"` 文字气泡，每个合法程序 → `kind: "intelligent"` 卡片；
+- 校验失败**不做降级渲染**，原文整体当文字气泡（宁可显示原文，也不显示红的解析错误框）。
+
+**保真边界**（当前代码事实）：
+
+- 渲染器与语言层在 `apps/gallery/src/`，白名单组件之外的名字显示为「未实现的组件」；
+- 模型不认识这门语言时不会输出程序块——路径相同，回落到文字气泡；
+- 这不是结构化契约：`task.result` 仍是字符串，`API_SPEC.md` 的 `TaskView` 字段没有变化。
+
 ---
 
 ## 7. Tool Registry / ToolExecutor
@@ -497,3 +520,4 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 | 版本 | 日期 | 变更 | 作者 |
 | --- | --- | --- | --- |
 | v0.1.0-draft | 2026-10-24 | 初稿 | — |
+| v0.1.1-draft | 2026-10-30 | §6.5 补「回答的呈现：OpenUI 程序块」：系统提示词拆成 `AGENT_RULES` + `UI_PROGRAM`，模型在结构化回答末尾出 ```` ```ui ```` 程序块，`shared/ui/src/ui-program.ts` 校验后升格为 `kind:"intelligent"` 卡片；`task.result` 契约不变 | — |
