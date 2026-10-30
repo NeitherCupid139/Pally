@@ -34,7 +34,7 @@ export interface Actions {
 
 // ---------- 消息底部的时间与操作（复制 / 编辑）----------
 
-/** 消息元信息条上的一颗小按钮（图 + 小字，透明底，悬停出浅底）。 */
+/** 消息元信息条上的一颗小按钮（纯图标，透明底，悬停出浅底）。 */
 function MetaAction(props: {
   label: string
   icon: "copy" | "check" | "pencil"
@@ -47,19 +47,17 @@ function MetaAction(props: {
       accessibilityLabel={props.label}
       onPress={props.onPress}
       style={{
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 3,
+        width: 22,
         height: 22,
-        paddingHorizontal: 6,
+        alignItems: "center",
+        justifyContent: "center",
         borderRadius: 11,
         backgroundColor: "transparent",
       }}
       hoverStyle={{ backgroundColor: "rgba(0,0,0,0.06)" }}
       activeStyle={{ backgroundColor: "rgba(0,0,0,0.1)" }}
     >
-      <Icons name={props.icon} size={12} color={fg()} />
-      <Text style={{ fontSize: 11, color: fg() }}>{props.label}</Text>
+      <Icons name={props.icon} size={13} color={fg()} />
     </Button>
   )
 }
