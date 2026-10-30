@@ -23,10 +23,9 @@ import { Track } from "../../../../apps/gallery/src/kit-feedback"
 import { CloseButton } from "../../../../apps/gallery/src/kit-buttons"
 import { AlertDialog } from "../../../../apps/gallery/src/kit-overlays"
 import type { AppId, Bot, Prefs } from "../data"
-import { APP_VERSION, APPS, CONNECTOR_APPS, initialsOf, MAX_PINS, USER } from "../data"
-import Avatar, { AppTile, MailProviderTiles } from "./Avatar"
+import { APP_SCOPES, APP_VERSION, APPS, CONNECTOR_APPS, initialsOf, MAX_PINS, USER } from "../data"
+import Avatar, { AppTile } from "./Avatar"
 import SidebarBgPicker from "./SidebarBgPicker"
-import { MailProviderDialog, providerLabel } from "./MailProviderDialog"
 import { Icons, type IconsName } from "../../../components/src/Icons"
 
 export type SectionId =
@@ -226,35 +225,35 @@ function AppRow(props: {
   app: AppId
   on: boolean
   onToggle: () => void
-  onConfigureMail?: () => void
-  mailProvider?: string
   divider?: boolean
 }) {
-  const isMail = props.app === "mail"
-  const icon = isMail ? (
-    <MailProviderTiles size={26} gap={4} />
-  ) : (
-    <AppTile app={props.app} size={30} />
-  )
-  const sub = isMail
-    ? props.on
-      ? `已连接 ${props.mailProvider ?? "Apple 邮件"} · 点击可更换服务`
-      : "支持 Apple 邮件、Gmail、Outlook 等"
-    : undefined
+  const sub = () => {
+    switch (props.app) {
+      case "mail":
+        return props.on
+          ? "系统 Mail.app 原生直连 · 已关联本地 iCloud 账户"
+          : "macOS / iOS 系统邮件应用与 iCloud 账户"
+      case "gmail":
+        return props.on ? "Google Workspace / Gmail · 已连接" : "Google 邮件与日程服务"
+      case "outlook":
+        return props.on ? "Microsoft 365 / Outlook · 已连接" : "Microsoft 邮箱与日历服务"
+      default:
+        return APP_SCOPES[props.app]
+    }
+  }
 
   return (
     <Row
       divider={props.divider}
-      icon={icon}
+      icon={<AppTile app={props.app} size={30} />}
       title={APPS[props.app].name}
-      sub={sub}
-      onClick={isMail && !props.on ? props.onConfigureMail : undefined}
+      sub={sub()}
       right={
         <StyledButton
           label={props.on ? "断开" : "连接"}
           variant={props.on ? 2 : 0}
           size="sm"
-          onPress={isMail && !props.on ? props.onConfigureMail : props.onToggle}
+          onPress={props.onToggle}
         />
       }
     />
@@ -679,8 +678,6 @@ function AppsSection(props: SettingsProps) {
     const off = () => ids.filter((a) => !props.connections()[a])
     // 断开要过二次确认（它会撤掉助理在该应用上的登录态）。
     const asking = signal<AppId | null>(null)
-    const mailModalOpen = signal(false)
-    const curMailProvider = () => props.prefs().mailProvider ?? "apple"
     return (
       <>
         <Group
@@ -692,8 +689,6 @@ function AppsSection(props: SettingsProps) {
               on
               divider={i === 0 ? false : undefined}
               onToggle={() => asking.set(a)}
-              onConfigureMail={() => mailModalOpen.set(true)}
-              mailProvider={providerLabel(curMailProvider())}
             />
           ))}
         </Group>
@@ -706,15 +701,7 @@ function AppsSection(props: SettingsProps) {
                 app={a}
                 on={false}
                 divider={i === 0 ? false : undefined}
-                onToggle={() => {
-                  if (a === "mail") {
-                    mailModalOpen.set(true)
-                  } else {
-                    props.setConnection(a, true)
-                  }
-                }}
-                onConfigureMail={() => mailModalOpen.set(true)}
-                mailProvider={providerLabel(curMailProvider())}
+                onToggle={() => props.setConnection(a, true)}
               />
             ))}
           </Group>
@@ -736,15 +723,6 @@ function AppsSection(props: SettingsProps) {
             />
           )}
         </If>
-        <MailProviderDialog
-          open={() => mailModalOpen()}
-          onClose={() => mailModalOpen.set(false)}
-          currentProvider={curMailProvider}
-          onSelect={(prov) => {
-            props.setPref("mailProvider", prov)
-            props.setConnection("mail", true)
-          }}
-        />
       </>
     )
 }

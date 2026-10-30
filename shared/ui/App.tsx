@@ -622,7 +622,7 @@ export function App(): JSX.Element {
         bots={bots}
         activeId={activeId}
         typing={typing}
-        visible={() => desktop || onList()}
+        visible={() => desktop || (onList() && tab() === "bots")}
         onSearch={openSearch}
         onSelect={select}
         onNew={() => openDialog("new-bot")}
@@ -729,7 +729,7 @@ export function App(): JSX.Element {
     </View>
 
     <If when={onList()}>
-      <TabBar tab={tab} onChange={tab.set} unread={unreadCount} needs={needsCount} />
+      <TabBar tab={tab} onChange={(t) => tab.set(t)} unread={unreadCount} needs={needsCount} />
     </If>
     </View>
     </If>

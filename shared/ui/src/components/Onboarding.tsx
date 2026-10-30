@@ -29,7 +29,6 @@ import { sleep, useIsDesktop } from "../lib"
 import { KitPopover, StyledButton, TShadow } from "../../../../apps/gallery/src/kit"
 import { ScrollShadow } from "../../../../apps/gallery/src/kit-controls"
 import Avatar, { AppTile } from "./Avatar"
-import { MailProviderDialog, providerLabel, type MailProviderId } from "./MailProviderDialog"
 import { CustomColorPicker } from "./CustomColorPicker"
 import { Icons } from "../../../components/src/Icons"
 
@@ -40,15 +39,17 @@ export interface OnboardingResult {
 
 export const CHOICES: AppId[] = [
   "mail",
-  "reminders",
+  "gmail",
+  "outlook",
   "calendar",
-  "photos",
-  "home",
-  "health",
+  "reminders",
   "notes",
-  "weather",
+  "photos",
+  "health",
   "music",
+  "weather",
   "maps",
+  "home",
 ]
 
 const DEFAULT_APPS = CHOICES.filter((a) => INITIAL_CONNECTIONS[a])
@@ -549,8 +550,6 @@ export default function Onboarding(props: {
 
   // 状态
   const finalizing = signal(false)
-  const mailModalOpen = signal(false)
-  const selectedMailProvider = signal<MailProviderId>("gmail")
 
   // 自动扫描本机模型配置
   effect(() => {
@@ -1427,21 +1426,6 @@ export default function Onboarding(props: {
                             <Text style={{ fontSize: 15, fontWeight: "600", color: "#050505" }}>
                               {APPS[id].name}
                             </Text>
-                            {id === "mail" && (
-                              <View
-                                onPress={() => mailModalOpen.set(true)}
-                                style={{
-                                  paddingHorizontal: 7,
-                                  paddingVertical: 2,
-                                  borderRadius: 6,
-                                  backgroundColor: "#F4F4F1",
-                                }}
-                              >
-                                <Text style={{ fontSize: 11, color: "rgba(0,0,0,0.55)" }}>
-                                  {providerLabel(selectedMailProvider())} ▾
-                                </Text>
-                              </View>
-                            )}
                           </View>
                           <Text numberOfLines={1} style={{ marginTop: 2, fontSize: 13, color: "rgba(0,0,0,0.45)" }}>
                             已关联 {accountEmail()} · {APP_SCOPES[id]}
@@ -1905,19 +1889,6 @@ export default function Onboarding(props: {
           </ScrollShadow>
         </View>
       </View>
-
-      {/* 邮件提供商弹窗 */}
-      <MailProviderDialog
-        open={() => mailModalOpen()}
-        onClose={() => mailModalOpen.set(false)}
-        currentProvider={() => selectedMailProvider()}
-        onSelect={(prov) => {
-          selectedMailProvider.set(prov)
-          if (!apps().includes("mail")) {
-            apps.update((list) => [...list, "mail"])
-          }
-        }}
-      />
     </View>
   )
 }

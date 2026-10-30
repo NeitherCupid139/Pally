@@ -225,69 +225,69 @@ export const APPS: Record<AppId, {
   icon?: "heart" | "note" | "reminders" | "weather" | "calendar" | "notes" | "mail" | "maps" | "photos" | "gmail" | "outlook"
 }> = {
   reminders: {
-    name: "提醒事项",
+    name: "Apple 提醒事项",
     bg: "#FFFFFF",
     fg: "#007AFF",
     glyph: "",
     icon: "reminders",
   },
   calendar: {
-    name: "日历",
+    name: "Apple 日历",
     bg: "#FFFFFF",
     fg: "#FF3B30",
     glyph: "",
     icon: "calendar",
   },
   health: {
-    name: "健康",
+    name: "Apple 健康",
     bg: "#FFFFFF",
     fg: "#FF2D55",
     glyph: "",
     icon: "heart",
   },
   photos: {
-    name: "照片",
+    name: "Apple 照片",
     bg: "#FFFFFF",
     fg: "#FF9500",
     glyph: "",
     icon: "photos",
   },
   home: {
-    name: "家庭",
+    name: "Apple 家庭",
     bg: "#FFFFFF",
     fg: "#FF9500",
     glyph: "",
   },
   music: {
-    name: "音乐",
+    name: "Apple 音乐",
     bg: "linear-gradient(180deg,#FC5C7D,#FA233B)",
     fg: "#fff",
     glyph: "",
     icon: "note",
   },
   weather: {
-    name: "天气",
+    name: "Apple 天气",
     bg: "linear-gradient(180deg,#368BEE,#5DB6F7)",
     fg: "#fff",
     glyph: "",
     icon: "weather",
   },
   notes: {
-    name: "备忘录",
+    name: "Apple 备忘录",
     bg: "#FFFFFF",
     fg: "#F5C518",
     glyph: "",
     icon: "notes",
   },
   mail: {
-    name: "邮件",
+    name: "Apple 邮件",
     bg: "linear-gradient(180deg,#1976D2,#0D47A1)",
     fg: "#fff",
     glyph: "",
     icon: "mail",
   },
   maps: {
-    name: "地图",
+    name: "Apple 地图",
     bg: "#FFFFFF",
     fg: "#34C759",
     glyph: "",
@@ -307,18 +307,20 @@ export const APPS: Record<AppId, {
   uber: { name: "Uber", bg: "#000000", fg: "#fff", glyph: "U" },
 }
 
-/** 连接器设置中对外展示的应用名单（优先呈现邮件与原生生态应用）。 */
+/** 连接器设置中对外展示的应用名单（支持 Apple 原生生态应用与第三方常用服务）。 */
 export const CONNECTOR_APPS: AppId[] = [
   "mail",
-  "reminders",
+  "gmail",
+  "outlook",
   "calendar",
-  "photos",
-  "home",
-  "health",
+  "reminders",
   "notes",
-  "weather",
+  "photos",
+  "health",
   "music",
+  "weather",
   "maps",
+  "home",
 ]
 
 /** 本机身份占位：真实账户身份由 P1 控制面提供（ROADMAP P1.1），UI 不编造。 */
