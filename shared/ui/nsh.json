@@ -13,6 +13,7 @@
     "openUrl": {
       "schemes": [
         "https",
+        "message",
         "music",
         "ical",
         "x-apple-reminderkit",

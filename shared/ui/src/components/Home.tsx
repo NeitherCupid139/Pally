@@ -33,6 +33,7 @@ import Avatar, { AppTile } from "./Avatar"
 import { Icons, type IconsName } from "../../../components/src/Icons"
 import { Spinner } from "./Spinner"
 import { CLI_BOT, type Task } from "./Tasks"
+import { liveMails, liveMailUnreadCount } from "../bridge"
 
 /* -------------------------------------------------------------- helpers */
 
@@ -566,12 +567,34 @@ function MailTile(props: {
   /** 整卡点击：打开对应会话或系统应用。 */
   onPress?: () => void
 }) {
+  const unreadCount = () => {
+    const live = liveMailUnreadCount()
+    return live !== null ? `${live} 封未读` : "2 封未读"
+  }
+  const mailList = () => {
+    const real = liveMails()
+    if (real.length > 0) {
+      return real.slice(0, 3).map((m) => {
+        const cleanSender = m.sender.split("<")[0]?.trim().replace(/^"|"$/g, "") || m.sender
+        const timeStr = m.date && m.date.length >= 16 ? m.date.slice(11, 16) : "最新"
+        return {
+          id: m.id,
+          sender: cleanSender,
+          time: timeStr,
+          title: m.subject,
+          unread: m.unread,
+        }
+      })
+    }
+    return MAILS.map((m, i) => ({ ...m, id: `mock-${i}` }))
+  }
+
   return (
     <Tile
       title="邮件"
       tint="#F3F5FF"
       tintRing="rgba(25,118,210,0.12)"
-      openLabel="打开邮件助理"
+      openLabel="打开邮件应用"
       onPress={props.onPress}
       app="mail"
       aside={
@@ -584,54 +607,61 @@ function MailTile(props: {
               paddingVertical: 2,
             }}
           >
-            <Text style={{ fontSize: 11, fontWeight: "600", color: "#007AFF" }}>2 封未读</Text>
+            <Text style={{ fontSize: 11, fontWeight: "600", color: "#007AFF" }}>{unreadCount()}</Text>
           </View>
         </If>
       }
     >
       <View style={{ flex: 1, flexDirection: "column", justifyContent: "space-between", gap: 8 }}>
-        {MAILS.map((m) => (
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 10,
-              backgroundColor: "rgba(255,255,255,0.9)",
-              borderRadius: 14,
-              paddingHorizontal: 12,
-              paddingVertical: 9,
-            }}
-          >
-            <View
-              style={{
-                width: 7,
-                height: 7,
-                borderRadius: 999,
-                backgroundColor: m.unread ? "#007AFF" : "transparent",
-                flexShrink: 0,
-              }}
-            />
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: "600", color: "rgba(0,0,0,0.6)" }}>
-                  {m.sender}
-                </Text>
-                <Text style={{ fontSize: 11, color: "rgba(0,0,0,0.35)" }}>{m.time}</Text>
-              </View>
-              <Text
-                numberOfLines={1}
+        <Each of={mailList()} key={(m) => m.id}>
+          {(item) => {
+            const m = item()
+            return (
+              <View
+                onPress={() => void openUrl("message://")}
+                role="button"
                 style={{
-                  fontSize: 13,
-                  fontWeight: m.unread ? "600" : "400",
-                  color: "#141414",
-                  marginTop: 2,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 10,
+                  backgroundColor: "rgba(255,255,255,0.9)",
+                  borderRadius: 14,
+                  paddingHorizontal: 12,
+                  paddingVertical: 9,
                 }}
               >
-                {m.title}
-              </Text>
-            </View>
-          </View>
-        ))}
+                <View
+                  style={{
+                    width: 7,
+                    height: 7,
+                    borderRadius: 999,
+                    backgroundColor: m.unread ? "#007AFF" : "transparent",
+                    flexShrink: 0,
+                  }}
+                />
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                    <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: "600", color: "rgba(0,0,0,0.6)" }}>
+                      {m.sender}
+                    </Text>
+                    <Text style={{ fontSize: 11, color: "rgba(0,0,0,0.35)" }}>{m.time}</Text>
+                  </View>
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      fontSize: 13,
+                      fontWeight: m.unread ? "600" : "400",
+                      color: "#141414",
+                      marginTop: 2,
+                    }}
+                  >
+                    {m.title}
+                  </Text>
+                </View>
+              </View>
+            )
+          }}
+        </Each>
       </View>
     </Tile>
   )
@@ -1648,7 +1678,24 @@ function TodaySummary(props: {
     fontWeight: "600",
     fontVariant: ["tabular-nums"],
   })
-  const unread = () => MAILS.filter((m) => m.unread).length
+  const mailUnread = () => liveMailUnreadCount() ?? MAILS.filter((m) => m.unread).length
+  const mailDetails = () => {
+    const real = liveMails()
+    if (real.length > 0) {
+      return real.map((m) => {
+        const cleanSender = m.sender.split("<")[0]?.trim().replace(/^"|"$/g, "") || m.sender
+        const timeStr = m.date && m.date.length >= 16 ? m.date.slice(11, 16) : "最新"
+        return {
+          title: m.subject,
+          sub: `${cleanSender} · ${timeStr}${m.unread ? " · 未读" : ""}`,
+        }
+      })
+    }
+    return MAILS.map((m) => ({
+      title: m.title,
+      sub: `${m.sender} · ${m.time}${m.unread ? " · 未读" : ""}`,
+    }))
+  }
   const nextTime = () => CALENDAR_EVENTS[0].time.split(" - ")[0]
   const nextTitle = () => CALENDAR_EVENTS[0].title
 
@@ -1721,19 +1768,14 @@ function TodaySummary(props: {
         <SummaryRow
           icon={<AppTile app="mail" size={size()} />}
           desktop={props.desktop}
-          onOpenAll={() => props.onOpen("b-mail")}
-          openHint="点这一行，打开邮件助理"
-          details={MAILS.map((m) => ({
-            title: m.title,
-            sub: `${m.sender} · ${m.time}${m.unread ? " · 未读" : ""}`,
-          }))}
+          onOpenAll={() => void openUrl("message://")}
+          openHint="点这一行，打开系统邮件应用"
+          details={mailDetails()}
           label={
             <>
               {"收件箱 "}
-              <Text style={strong()}>{MAILS.length}</Text>
-              {" 封新邮件，其中 "}
-              <Text style={strong("#2F6BEA")}>{unread()}</Text>
-              {" 封重点未读"}
+              <Text style={strong("#2F6BEA")}>{mailUnread()}</Text>
+              {" 封未读邮件"}
             </>
           }
         />
@@ -1916,7 +1958,7 @@ export default function Home(props: {
           <MailTile
             on={() => props.connections().mail}
             onConnect={props.onConnect}
-            onPress={() => props.onOpen("b-mail")}
+            onPress={() => void openUrl("message://")}
           />
         )
       case "health":

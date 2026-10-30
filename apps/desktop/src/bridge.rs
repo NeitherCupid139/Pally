@@ -289,9 +289,20 @@ fn snapshot(
         serde_json::Value::Array(arr) => serde_json::Value::Array(arr),
         _ => serde_json::Value::Array(Vec::new()),
     };
+    let mail_data = match ipc::request(
+        &ep,
+        "GET",
+        "/v1/connector/mail/list?limit=5&unread_only=true",
+        None,
+        false,
+    ) {
+        Ok(mut res) => res["data"].take(),
+        Err(_) => serde_json::Value::Null,
+    };
     Ok(json!({
         "tasks": tasks_data,
         "approvals": approvals_data,
+        "mail": mail_data,
     })
     .to_string())
 }

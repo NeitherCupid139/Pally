@@ -22,9 +22,9 @@ export const MAIL_PROVIDERS: MailProviderOption[] = [
   {
     id: "apple",
     name: "Apple 邮件",
-    sub: "iCloud 与 macOS / iOS 原生邮件账户",
+    sub: "免输密码 · 系统原生桥接与本地 iCloud 账户",
     app: "mail",
-    tag: "推荐",
+    tag: "原生直连",
   },
   {
     id: "gmail",

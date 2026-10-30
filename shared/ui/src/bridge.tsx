@@ -42,6 +42,19 @@ export const liveApprovals = signal<LiveApproval[]>([])
 /** 宿主桥是否已连上（收到过至少一次快照）。 */
 export const bridgeOnline = signal(false)
 
+// ---------- Apple Mail 真实连接数据 ----------
+
+export interface LiveMailSummary {
+  id: string
+  sender: string
+  subject: string
+  date: string
+  unread: boolean
+}
+
+export const liveMailUnreadCount = signal<number | null>(null)
+export const liveMails = signal<LiveMailSummary[]>([])
+
 // ---------- 模型配置一键导入（P0.13）----------
 
 /** `model.import.scan` 的一行（不含密钥）。 */
@@ -94,6 +107,10 @@ export function PallyBridgeView() {
         const s = JSON.parse(data) as {
           tasks?: LiveTask[] | { tasks?: LiveTask[] }
           approvals?: LiveApproval[]
+          mail?: {
+            unread_count?: number
+            messages?: LiveMailSummary[]
+          }
         }
         const rawTasks = s.tasks
         const newTasks: LiveTask[] = Array.isArray(rawTasks)
@@ -127,6 +144,14 @@ export function PallyBridgeView() {
           )
         ) {
           liveApprovals.set(newApprovals)
+        }
+        if (s.mail) {
+          if (typeof s.mail.unread_count === "number") {
+            liveMailUnreadCount.set(s.mail.unread_count)
+          }
+          if (Array.isArray(s.mail.messages)) {
+            liveMails.set(s.mail.messages)
+          }
         }
         bridgeOnline.set(true)
       } catch {
