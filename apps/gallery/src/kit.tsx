@@ -124,6 +124,10 @@ export function StyledButton(props: {
 	size?: "sm" | "md" | "lg";
 	/** lucide 图标名，与文案并排。 */
 	icon?: IconsName;
+	/** 自定义行首节点（品牌徽标等），有则顶替 `icon`。 */
+	lead?: JSX.Element;
+	/** 内容块定宽：各行行首（图标）对齐，整块仍居中。 */
+	contentWidth?: number;
 	/** 只有图标（label 进 accessibilityLabel）。 */
 	iconOnly?: boolean;
 	onPress?: () => void;
@@ -172,19 +176,29 @@ export function StyledButton(props: {
 				transform: [{ scale: dims.scale }],
 			}}
 		>
-			<If when={!!props.icon}>
-				<If
-					when={props.icon === "loader-circle"}
-					else={<Icons name={props.icon ?? "check"} size={16} color={fg} />}
-				>
-					<Spinner size={16} color={fg} />
+			<View
+				style={{
+					flexDirection: "row",
+					alignItems: "center",
+					gap: space.x2,
+					width: props.contentWidth,
+				}}
+			>
+				<If when={!!props.lead}>{props.lead}</If>
+				<If when={!props.lead && !!props.icon}>
+					<If
+						when={props.icon === "loader-circle"}
+						else={<Icons name={props.icon ?? "check"} size={16} color={fg} />}
+					>
+						<Spinner size={16} color={fg} />
+					</If>
 				</If>
-			</If>
-			<If when={!props.iconOnly}>
-				<Text style={{ fontSize: dims.fontSize, fontWeight: "500", color: fg }}>
-					{props.label}
-				</Text>
-			</If>
+				<If when={!props.iconOnly}>
+					<Text style={{ fontSize: dims.fontSize, fontWeight: "500", color: fg }}>
+						{props.label}
+					</Text>
+				</If>
+			</View>
 		</Button>
 	);
 }

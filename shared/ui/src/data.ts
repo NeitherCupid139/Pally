@@ -15,6 +15,11 @@ export type AppId =
   | "outlook"
   | "gcal"
   | "outlook-calendar"
+  | "didi"
+  | "amap"
+  | "baidumap"
+  | "luckin"
+  | "mcdonalds"
   | "linkedin"
   | "salesforce"
   | "hex"
@@ -211,6 +216,7 @@ export type Message = MessageBody & { sentAt?: number }
 export interface Bot extends Look {
   id: string
   name: string
+  desc?: string
   members?: (Look & { name: string })[]
   status: BotStatus
   time: string
@@ -299,6 +305,11 @@ export const APPS: Record<AppId, {
   outlook: { name: "Outlook", bg: "#0078D4", fg: "#FFFFFF", glyph: "O", icon: "outlook" },
   gcal: { name: "Google 日历", bg: "#FFFFFF", fg: "#4285F4", glyph: "31" },
   "outlook-calendar": { name: "Outlook 日历", bg: "#0078D4", fg: "#FFFFFF", glyph: "31" },
+  didi: { name: "滴滴出行", bg: "#FF7D00", fg: "#FFFFFF", glyph: "滴" },
+  amap: { name: "高德地图", bg: "#0091FF", fg: "#FFFFFF", glyph: "高" },
+  baidumap: { name: "百度地图", bg: "#2E5BFF", fg: "#FFFFFF", glyph: "度" },
+  luckin: { name: "瑞幸咖啡", bg: "#0B1A42", fg: "#FFFFFF", glyph: "鹿" },
+  mcdonalds: { name: "麦当劳", bg: "#DA291C", fg: "#FFC72C", glyph: "M" },
   linkedin: { name: "LinkedIn", bg: "#0A66C2", fg: "#fff", glyph: "in" },
   salesforce: { name: "Salesforce", bg: "#00A1E0", fg: "#fff", glyph: "sf" },
   hex: { name: "Hex", bg: "#2B2633", fg: "#F5B3E1", glyph: "H" },
@@ -421,6 +432,11 @@ export const INITIAL_CONNECTIONS: Record<AppId, boolean> = {
   outlook: false,
   gcal: false,
   "outlook-calendar": false,
+  didi: false,
+  amap: false,
+  baidumap: false,
+  luckin: false,
+  mcdonalds: false,
   linkedin: false,
   salesforce: false,
   hex: false,
@@ -449,6 +465,7 @@ export const INITIAL_BOTS: Bot[] = [
   {
     id: "b-calendar",
     name: "日程助理",
+    desc: "日程与会议管家 · 梳理待办、协调冲突并主动同步日历",
     color: "#F7953B",
     shape: "round",
     face: "dash",
@@ -490,6 +507,7 @@ export const INITIAL_BOTS: Bot[] = [
   {
     id: "b-dev",
     name: "代码审查",
+    desc: "代码审查与基准测试 · 跑 PR 测试、分析火焰图并准备构建",
     color: "#232326",
     shape: "blob",
     face: "dots",
@@ -562,6 +580,7 @@ export const INITIAL_BOTS: Bot[] = [
   {
     id: "b-mail",
     name: "邮件速递",
+    desc: "收件箱晨间速递 · 归类订阅邮件、标注重点并起草回复",
     color: "#5865F2",
     shape: "blob",
     face: "dash",
@@ -595,6 +614,7 @@ export const INITIAL_BOTS: Bot[] = [
   {
     id: "b-trip",
     name: "旅行管家",
+    desc: "差旅规划与预订 · 预订机票酒店、整理行程并收集发票",
     color: "#0EA5C6",
     shape: "drop",
     face: "dots",
@@ -675,6 +695,7 @@ actions = Row([Button("保存行程", @ToAssistant("帮我把这份西湖行程�
   {
     id: "b-health",
     name: "健康顾问",
+    desc: "体征与生活关怀 · 监测睡眠心率、提供健康建议与放松指引",
     color: "#2DB39A",
     shape: "round",
     face: "dash",
@@ -758,6 +779,11 @@ export const APP_SCOPES: Record<AppId, string> = {
   outlook: "读写邮件与日历行程",
   gcal: "读取日程、创建会议与空闲时段",
   "outlook-calendar": "Microsoft 365 日程与会议安排",
+  didi: "呼叫网约车、接送机预约与电子行程单 (MCP)",
+  amap: "高德地图路线规划、红绿灯路况与通勤预测 (MCP)",
+  baidumap: "百度地图地点检索、周边商户与导航规划 (MCP)",
+  luckin: "自动下单取餐、咖啡提货码与优惠卡券 (MCP)",
+  mcdonalds: "到店取餐、随心配选单与早餐定时 (MCP)",
   slack: "读频道、发动态",
   linkedin: "找人、发消息",
   salesforce: "客户、联系人、商机",
@@ -769,3 +795,109 @@ export const APP_SCOPES: Record<AppId, string> = {
   booking: "搜索和预订住宿",
   uber: "叫车和预约行程",
 }
+
+export interface DeliverableFile {
+  id: string
+  name: string
+  ext: "pdf" | "docx" | "xlsx" | "json" | "zip"
+  size: string
+  botName: string
+  botColor: string
+  time: string
+  desc: string
+}
+
+export const SAMPLE_DELIVERABLES: DeliverableFile[] = [
+  {
+    id: "del-1",
+    name: "今日晨间日程与收件箱简报.pdf",
+    ext: "pdf",
+    size: "420 KB",
+    botName: "日程助理",
+    botColor: "#F7953B",
+    time: "今天 09:15",
+    desc: "已梳理今日 4 项会议安排与 3 封高优先级邮件，包含冲突排期与建议",
+  },
+  {
+    id: "del-2",
+    name: "Q4 跨部门产品对齐会议纪要.docx",
+    ext: "docx",
+    size: "1.2 MB",
+    botName: "日程助理",
+    botColor: "#F7953B",
+    time: "今天 10:30",
+    desc: "参会人员对齐记录、冲突顺延决议与下一步跟进待办清单",
+  },
+  {
+    id: "del-3",
+    name: "pr-142-benchmark-report.json",
+    ext: "json",
+    size: "86 KB",
+    botName: "代码审查",
+    botColor: "#232326",
+    time: "今天 10:28",
+    desc: "128 项单元测试通过，UI 渲染帧耗时分析与火焰图性能数据",
+  },
+  {
+    id: "del-4",
+    name: "杭州西湖一日漫游与预算表.xlsx",
+    ext: "xlsx",
+    size: "310 KB",
+    botName: "旅行管家",
+    botColor: "#0EA5C6",
+    time: "昨天 16:40",
+    desc: "西湖路线打卡规划、酒店与交通费用拆解明细表",
+  },
+  {
+    id: "del-5",
+    name: "pally-workspace-backup.zip",
+    ext: "zip",
+    size: "4.8 MB",
+    botName: "系统归档",
+    botColor: "#8B5CF6",
+    time: "昨天 03:00",
+    desc: "工作区本地配置快照与离线缓存数据自动归档压缩包",
+  },
+]
+
+export interface RuntimeResource {
+  id: string
+  category: "model" | "storage" | "app" | "compute"
+  title: string
+  sub: string
+  status: string
+  highlight?: boolean
+}
+
+export const SAMPLE_RESOURCES: RuntimeResource[] = [
+  {
+    id: "res-model",
+    category: "model",
+    title: "本地智能推理引擎",
+    sub: "内置默认模型 · 128K 上下文 · 本地钥匙串加密",
+    status: "正常运行",
+    highlight: true,
+  },
+  {
+    id: "res-storage",
+    category: "storage",
+    title: "本地工作区存储",
+    sub: "~/Project/Pally/workspace · 142 MB 已用",
+    status: "读写正常",
+  },
+  {
+    id: "res-apps",
+    category: "app",
+    title: "已授权本地应用连接",
+    sub: "邮件、日历、提醒事项、备忘录等已授权访问",
+    status: "已授权",
+    highlight: true,
+  },
+  {
+    id: "res-compute",
+    category: "compute",
+    title: "任务队列与计算限制",
+    sub: "单任务排队执行 (FIFO) · 高危行为前置策略拦截",
+    status: "安全受控",
+  },
+]

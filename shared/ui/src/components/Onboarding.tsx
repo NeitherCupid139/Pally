@@ -1,7 +1,7 @@
 // Onboarding —— 4 步全新引导与订阅流程（深度复刻 SpaceXSI Accounts 架构与 3D 翻转工牌）。
 //
 // 步骤设计（4 步）：
-// 1. 创建你的 Pally 订阅（概览 + 登录方式选择（Google / Microsoft / GitHub / 邮箱）+ 使用方式 1-2-3）
+// 1. 你好！我是Pally（概览 + 登录方式选择（Google / Microsoft / GitHub / 邮箱）+ 使用方式 1-2-3）
 // 2. 连接你的应用（关联应用数据：邮件、日历、提醒事项、便签、Cursor、Grok 等）
 // 3. 选择套餐（Free / Go / Plus [为你推荐] / Max 四大订阅计划，支持每月/年度切换）
 // 4. 接入你的模型（选中套餐后再决定：一键导入本机 pi / OpenCode / Codex 的端点与密钥，或直接用内置默认模型）
@@ -9,8 +9,11 @@
 //    交互式条款勾选与最终确认订阅）
 
 import { Input } from "nsh/base"
-import { Text, View, createAnimatedValue, effect, signal, type JSX, type YNode } from "nsh"
+import { Text, View, Image, createAnimatedValue, effect, signal, LayoutAnimation, type JSX } from "nsh"
 import type { AppId, Look } from "../data"
+import googleSvg from "../assets/brands/google.svg"
+import microsoftSvg from "../assets/brands/microsoft.svg"
+import outlookSvg from "../assets/brands/outlook.svg"
 import {
   APP_SCOPES,
   APPS,
@@ -26,7 +29,7 @@ import {
   requestModelImportScan,
 } from "../bridge"
 import { sleep, useIsDesktop } from "../lib"
-import { KitPopover, StyledButton, TShadow } from "../../../../apps/gallery/src/kit"
+import { StyledButton } from "../../../../apps/gallery/src/kit"
 import { ScrollShadow } from "../../../../apps/gallery/src/kit-controls"
 import Avatar, { AppTile } from "./Avatar"
 import { CustomColorPicker } from "./CustomColorPicker"
@@ -46,6 +49,13 @@ export const CHOICES: AppId[] = [
   "outlook-calendar",
   "reminders",
   "notes",
+  "didi",
+  "amap",
+  "baidumap",
+  "luckin",
+  "mcdonalds",
+  "github",
+  "notion",
   "photos",
   "health",
   "music",
@@ -148,28 +158,45 @@ export const DEFAULT_ASSISTANT = {
   look: { color: "#8B5CF6", shape: "drop", face: "dash" } as Look,
 }
 
-type SignInProviderId = "google" | "microsoft" | "github" | "email"
+type SignInProviderId = "google" | "microsoft" | "github"
 
-/** 登录方式（第 1 步左栏）：三家第三方与邮箱。
+/** 登录方式（第 1 步左栏）：只留三家第三方（不做邮箱口令登录——可被滥用）。
  *  注：本机目前没有 OAuth / 票据链路（CLI 侧无 auth 端点，apps/server 票据未接），
- *  所以点一下先落一份 mock 账户把流程跑通；接上真票据后只换 `email` 的来源。 */
+ *  所以点一下先落一份 mock 账户把流程跑通；接上真票据后只换 `mockEmail` 的来源。 */
 const SIGN_IN_PROVIDERS: {
   id: SignInProviderId
   label: string
-  monogram: string
-  color: string
   mockEmail: string
 }[] = [
-  { id: "google", label: "使用 Google 登录", monogram: "G", color: "#4285F4", mockEmail: "creedchung@gmail.com" },
-  { id: "microsoft", label: "使用 Microsoft 登录", monogram: "M", color: "#F25022", mockEmail: "creedchung@outlook.com" },
-  { id: "github", label: "使用 GitHub 登录", monogram: "", color: "#050505", mockEmail: "creedchung@users.noreply.github.com" },
+  { id: "google", label: "使用 Google 登录", mockEmail: "creedchung@gmail.com" },
+  { id: "microsoft", label: "使用 Microsoft 登录", mockEmail: "creedchung@outlook.com" },
+  { id: "github", label: "使用 GitHub 登录", mockEmail: "creedchung@users.noreply.github.com" },
 ]
 
 const PROVIDER_NAME: Record<SignInProviderId, string> = {
   google: "Google",
   microsoft: "Microsoft",
   github: "GitHub",
-  email: "邮箱",
+}
+
+const BRAND_SVGS: Partial<Record<string, typeof googleSvg>> = {
+  google: googleSvg,
+  microsoft: microsoftSvg,
+  outlook: outlookSvg,
+}
+
+/** 三家的品牌徽标（Google / Microsoft 使用官方矢量标，GitHub 使用品牌矢量标）。 */
+const providerBadge = (p: (typeof SIGN_IN_PROVIDERS)[number]) => {
+  const svg = BRAND_SVGS[p.id]
+  return (
+    <View style={{ width: 22, height: 22, alignItems: "center", justifyContent: "center" }}>
+      {svg ? (
+        <Image src={svg} style={{ width: 20, height: 20 }} />
+      ) : (
+        <Icons name="github" size={20} color="#050505" />
+      )}
+    </View>
+  )
 }
 
 /** 本机 Agent 源的图标：没有品牌标可引，用字母徽标兜底（与登录方式那排同口径）。 */
@@ -187,7 +214,7 @@ const importSource = (source: string) =>
 /** SpaceXSI 风格的 3D 翻转工牌卡片（FlippableBadgeCard）。
  *  正面：深海蓝经典工牌，显示自定义助理 Avatar、姓名、职能、工号与产品矩阵；
  *  反面：白底权益卡，显示具体套餐核心权益清单与已连接应用；
- *  支持点击整卡或底部按钮进行 3D 翻转。 */
+ *  支持点击整卡进行 3D 翻转。 */
 function FlippableBadgeCard(props: {
   tier: SubscriptionTier
   email: string
@@ -466,17 +493,6 @@ function FlippableBadgeCard(props: {
           </View>
         </View>
       </View>
-
-      {/* 翻转提示按钮 */}
-      <View style={{ marginTop: 14 }}>
-        <StyledButton
-          label={flipped() ? "显示工牌正面" : "查看权益明细（翻转卡片）"}
-          icon="rotate-ccw"
-          variant={3}
-          size="sm"
-          onPress={toggle}
-        />
-      </View>
     </View>
   )
 }
@@ -486,39 +502,30 @@ export default function Onboarding(props: {
 }) {
   const desktop = useIsDesktop()
   const step = signal(0)
+  const maxStep = signal(0)
   const apps = signal<AppId[]>(DEFAULT_APPS)
   const selectedTierId = signal<TierId>("plus")
   const billingInterval = signal<"monthly" | "yearly">("monthly")
 
-  // 助理自定义浮层（左栏「自定义」按钮的 popover）
-  const customOpen = signal(false)
-  const customAnchor = signal<YNode | null>(null)
+  // 助理自定义：最后一步左栏的卡片（不再是 popover）
 
   // 登录（第 1 步）：一开始没有账户，先选一种登录方式
   const signIn = signal<{ provider: SignInProviderId; email: string } | null>(null)
-  const emailMode = signal(false)
-  const emailDraft = signal("")
   const accountEmail = () => signIn()?.email ?? "未登录"
   const signInNote = () => {
     const s = signIn()
-    if (!s) return ""
-    return s.provider === "email" ? "已用邮箱登录" : `已通过 ${PROVIDER_NAME[s.provider]} 登录`
+    return s ? `已通过 ${PROVIDER_NAME[s.provider]} 登录` : ""
   }
   const signInWith = (id: SignInProviderId) => {
     const p = SIGN_IN_PROVIDERS.find((x) => x.id === id)
     if (!p) return
     signIn.set({ provider: id, email: p.mockEmail })
-    emailMode.set(false)
-  }
-  const signInWithEmail = () => {
-    const mail = emailDraft().trim()
-    if (!mail.includes("@")) return
-    signIn.set({ provider: "email", email: mail })
-    emailMode.set(false)
+    goStep(1)
   }
   const signOut = () => {
     signIn.set(null)
-    emailDraft.set("")
+    maxStep.set(0)
+    goStep(0)
   }
 
   // 右栏视口高度（onLayout 实测）——第 1 步的「使用方式」整块在视口里垂直居中，
@@ -580,9 +587,17 @@ export default function Onboarding(props: {
     ...lk(),
   })
 
+  /** 步进：先声明下一次提交的 frame 变化由宿主原生动画（进度药丸的宽度就靠它）。 */
+  const goStep = (n: number) => {
+    LayoutAnimation.configureNext(LayoutAnimation.create(320, "spring"))
+    const target = Math.max(0, Math.min(STEPS - 1, n))
+    maxStep.update((m) => Math.max(m, target))
+    step.set(target)
+  }
+
   const handleNext = () => {
     if (step() < STEPS - 1) {
-      step.update((s) => s + 1)
+      goStep(step() + 1)
     } else {
       handleFinish()
     }
@@ -612,10 +627,7 @@ export default function Onboarding(props: {
   }
 
   const canProceed = () => {
-    if (step() === 0) return signIn() !== null
-    if (step() === 4) {
-      return agreeTerms() && agreeThirdParty() && !finalizing()
-    }
+    if (step() === 0) return signIn() !== null && agreeTerms() && agreeThirdParty()
     return true
   }
 
@@ -627,8 +639,6 @@ export default function Onboarding(props: {
         desktop={{ windowDrag: true }}
         style={{
           height: desktop ? 56 : 50,
-          borderBottomWidth: 1,
-          borderBottomColor: "rgba(0,0,0,0.06)",
           backgroundColor: "#fff",
           flexDirection: "row",
           alignItems: "center",
@@ -647,47 +657,80 @@ export default function Onboarding(props: {
               icon="chevron-left"
               variant={3}
               size="sm"
-              onPress={() => step.update((s) => Math.max(0, s - 1))}
+              onPress={() => goStep(step() - 1)}
             />
           </If>
         </View>
 
-        {/* 中间：第 X 步，共 5 步 + 药丸指示条（绝对居中于窗口） */}
+        {/* 中间：进度药丸 + 圆点（视觉居中：与右侧内容大画幅对齐，非全窗口绝对居中） */}
         <View
-          pointerEvents="none"
           style={{
             position: "absolute",
-            left: 0,
+            left: desktop ? 400 : 0,
             right: 0,
             top: 0,
             bottom: 0,
             flexDirection: "row",
             alignItems: "center",
             justifyContent: "center",
-            gap: 10,
           }}
         >
-          <Text
+          <View
             style={{
-              fontSize: 13,
-              fontWeight: "500",
-              color: "rgba(0,0,0,0.6)",
-              fontVariant: ["tabular-nums"],
+              position: "relative",
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 4,
+              height: 24,
             }}
           >
-            第 {step() + 1} 步，共 {STEPS} 步
-          </Text>
-          <View style={{ width: 64, height: 4, flexDirection: "row", gap: 4, alignItems: "center" }}>
-            {Array.from({ length: STEPS }).map((_, i) => (
-              <View
-                style={{
-                  flex: 1,
-                  height: 3,
-                  borderRadius: 999,
-                  backgroundColor: i <= step() ? "#050505" : "rgba(0,0,0,0.12)",
-                }}
-              />
-            ))}
+            {/* 蓝色药丸：宽度 = 已到达的最后一个点，步进时宿主原生 spring 增长 */}
+            <View
+              pointerEvents="none"
+              style={{
+                position: "absolute",
+                left: 1,
+                top: 6,
+                height: 12,
+                width: step() * 18 + 12,
+                borderRadius: 999,
+                backgroundColor: "#0890ff",
+              }}
+            />
+            {Array.from({ length: STEPS }).map((_, i) => {
+              const canGo = () => (i === 0 || signIn() !== null) && i <= Math.max(step(), maxStep())
+              return (
+                <View
+                  onPress={() => {
+                    if (canGo()) goStep(i)
+                  }}
+                  role="button"
+                  accessibilityLabel={`第 ${i + 1} 步`}
+                  style={{
+                    width: 14,
+                    height: 24,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    transitionProperty: "transform",
+                    transitionDuration: 180,
+                    transitionTimingFunction: "ease",
+                  }}
+                  hoverStyle={canGo() ? { transform: [{ scale: 1.35 }] } : {}}
+                  activeStyle={canGo() ? { transform: [{ scale: 0.9 }] } : {}}
+                >
+                  <View
+                    style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: 999,
+                      backgroundColor: i <= step() ? "#fff" : "#d4d4d4",
+                      transitionProperty: "backgroundColor",
+                      transitionDuration: 200,
+                    }}
+                  />
+                </View>
+              )
+            })}
           </View>
         </View>
 
@@ -706,8 +749,6 @@ export default function Onboarding(props: {
           style={{
             width: desktop ? 400 : "100%",
             flexShrink: 0,
-            borderRightWidth: desktop ? 1 : 0,
-            borderRightColor: "rgba(0,0,0,0.06)",
             backgroundColor: "#fff",
             flexDirection: "column",
             justifyContent: "space-between",
@@ -719,9 +760,9 @@ export default function Onboarding(props: {
           }}
         >
           {/* 上半段：标题与阶段信息 */}
-          <View style={{ gap: 12 }}>
+          <View style={{ flex: 1, gap: 12 }}>
             {step() === 0 && (
-              <View style={{ gap: 8 }}>
+              <View style={{ flex: 1, gap: 8 }}>
                 <Text
                   style={{
                     fontSize: desktop ? 30 : 24,
@@ -731,133 +772,35 @@ export default function Onboarding(props: {
                     color: "#050505",
                   }}
                 >
-                  创建你的 Pally 订阅
+                  你好！我是Pally
                 </Text>
                 <Text style={{ fontSize: 14.5, lineHeight: 22, color: "rgba(0,0,0,0.55)" }}>
-                  一个方案，畅享整套产品：本地助理、自动化与安全沙箱。
+                  先让我认识一下你，不愿意的话跳过就行
                 </Text>
-                <View
-                  style={{
-                    marginTop: 14,
-                    padding: 14,
-                    borderRadius: 14,
-                    backgroundColor: "#F7F7F6",
-                    borderWidth: 1,
-                    borderColor: "rgba(0,0,0,0.05)",
-                    gap: 10,
-                  }}
-                >
-                  <Text style={{ fontSize: 12, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
-                    {signIn() ? "当前登录账户" : "登录以继续"}
-                  </Text>
 
-                  {/* 未登录：选一种登录方式（三家第三方 + 邮箱） */}
-                  <If when={!signIn()}>
-                    <>
-                      <View style={{ gap: 8 }}>
-                        {SIGN_IN_PROVIDERS.map((p) => (
-                          <View
-                            onPress={() => signInWith(p.id)}
-                            role="button"
-                            accessibilityLabel={p.label}
-                            style={{
-                              flexDirection: "row",
-                              alignItems: "center",
-                              gap: 10,
-                              height: 44,
-                              paddingHorizontal: 12,
-                              borderRadius: 12,
-                              backgroundColor: "#fff",
-                              borderWidth: 1,
-                              borderColor: "rgba(0,0,0,0.1)",
-                            }}
-                          >
-                            <View
-                              style={{
-                                width: 22,
-                                height: 22,
-                                borderRadius: 999,
-                                alignItems: "center",
-                                justifyContent: "center",
-                                backgroundColor: p.id === "github" ? "transparent" : p.color,
-                              }}
-                            >
-                              {p.id === "github" ? (
-                                <Icons name="github" size={19} color="#050505" />
-                              ) : (
-                                <Text style={{ fontSize: 12, fontWeight: "700", color: "#fff" }}>
-                                  {p.monogram}
-                                </Text>
-                              )}
-                            </View>
-                            <Text style={{ flex: 1, fontSize: 13.5, fontWeight: "600", color: "#050505" }}>
-                              {p.label}
-                            </Text>
-                            <Icons name="chevron-right" size={14} color="rgba(0,0,0,0.3)" />
-                          </View>
-                        ))}
-                      </View>
-
-                      {/* 邮箱登录：展开输入框 */}
-                      <If when={!emailMode()}>
+                {/* 登录方式直接平铺（登录后该按钮改标「已登录」且高亮；无卡片）
+                    占满标题之下的剩余高度并垂直居中，三颗按钮落在左栏视觉中心 */}
+                <View style={{ flex: 1, justifyContent: "center", gap: 12 }}>
+                  <View style={{ gap: 8 }}>
+                    {SIGN_IN_PROVIDERS.map((p) => {
+                      const active = () => signIn()?.provider === p.id
+                      return (
                         <StyledButton
-                          label="用邮箱登录"
-                          icon="mail"
-                          variant={4}
-                          size="sm"
-                          onPress={() => emailMode.set(true)}
+                          variant={active() ? 2 : 3}
+                          size="lg"
+                          stretch
+                          label={active() ? `${PROVIDER_NAME[p.id]} · 已登录` : p.label}
+                          contentWidth={180}
+                          lead={providerBadge(p)}
+                          onPress={() => signInWith(p.id)}
                         />
-                      </If>
-                      <If when={emailMode()}>
-                        <View style={{ gap: 8 }}>
-                          <Input
-                            value={emailDraft()}
-                            onChange={emailDraft.set}
-                            onSubmit={signInWithEmail}
-                            placeholder="you@example.com"
-                            style={{
-                              height: 40,
-                              borderRadius: 10,
-                              backgroundColor: "#fff",
-                              borderWidth: 1,
-                              borderColor: "rgba(0,0,0,0.1)",
-                              paddingHorizontal: 12,
-                              fontSize: 14,
-                              placeholderColor: "rgba(0,0,0,0.35)",
-                            }}
-                          />
-                          <View style={{ flexDirection: "row", gap: 8 }}>
-                            <StyledButton
-                              label="使用该邮箱登录"
-                              variant={0}
-                              size="sm"
-                              disabled={() => !emailDraft().includes("@")}
-                              onPress={signInWithEmail}
-                            />
-                            <StyledButton
-                              label="返回"
-                              variant={4}
-                              size="sm"
-                              onPress={() => {
-                                emailMode.set(false)
-                                emailDraft.set("")
-                              }}
-                            />
-                          </View>
-                        </View>
-                      </If>
-                    </>
-                  </If>
-
-                  {/* 已登录：账户卡 + 切换账户 */}
+                      )
+                    })}
+                  </View>
                   <If when={signIn() !== null}>
-                    <>
-                      <Text style={{ fontSize: 15, fontWeight: "600", color: "#050505" }}>{accountEmail()}</Text>
-                      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                        <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.45)" }}>{signInNote()}</Text>
-                        <StyledButton label="切换账户" variant={4} size="sm" onPress={signOut} />
-                      </View>
-                    </>
+                    <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.5)", textAlign: "center" }}>
+                      {accountEmail()}
+                    </Text>
                   </If>
                 </View>
               </View>
@@ -900,6 +843,32 @@ export default function Onboarding(props: {
                     </Text>
                   </Text>
                 </View>
+
+                {/* 账号信息卡片：之前那张卡片，放在应用信息下方 */}
+                <If when={signIn() !== null}>
+                  <View
+                    style={{
+                      marginTop: 4,
+                      padding: 14,
+                      borderRadius: 14,
+                      backgroundColor: "#F7F7F6",
+                      borderWidth: 1,
+                      borderColor: "rgba(0,0,0,0.05)",
+                      gap: 6,
+                    }}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
+                      当前登录账户
+                    </Text>
+                    <Text style={{ fontSize: 15, fontWeight: "600", color: "#050505" }}>
+                      {accountEmail()}
+                    </Text>
+                    <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 2 }}>
+                      <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.45)" }}>{signInNote()}</Text>
+                      <StyledButton label="切换账户" variant={4} size="sm" onPress={signOut} />
+                    </View>
+                  </View>
+                </If>
               </View>
             )}
 
@@ -1002,44 +971,11 @@ export default function Onboarding(props: {
                 <Text style={{ fontSize: 14.5, lineHeight: 22, color: "rgba(0,0,0,0.55)" }}>
                   给它一个名字与样子，确认条款后即完成订阅。
                 </Text>
-                <View
-                  style={{
-                    marginTop: 14,
-                    padding: 14,
-                    borderRadius: 14,
-                    backgroundColor: "#F7F7F6",
-                    borderWidth: 1,
-                    borderColor: "rgba(0,0,0,0.05)",
-                    gap: 6,
-                  }}
-                >
-                  <Text style={{ fontSize: 12, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
-                    订阅套餐与主要账户
-                  </Text>
-                  <Text style={{ fontSize: 15, fontWeight: "600", color: "#050505" }}>
-                    {currentTier().title} 方案
-                  </Text>
-                  <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.55)" }}>
-                    {accountEmail()}
-                  </Text>
-                </View>
-
-                {/* 助理：默认给几款预设（TEMPLATES），点「自定义」才弹 popover 编辑名字 / 职责 / 主题色 */}
+                {/* 助理：默认给几款预设（TEMPLATES），下方底栏区域直接摆自定义卡片 */}
                 <View style={{ marginTop: 10, gap: 8 }}>
-                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                    <Text style={{ fontSize: 12, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
-                      助理
-                    </Text>
-                    <View ref={(node) => customAnchor.set(node)} style={{ flexShrink: 0 }}>
-                      <StyledButton
-                        label="自定义"
-                        icon="pencil"
-                        variant={4}
-                        size="sm"
-                        onPress={() => customOpen.update((v) => !v)}
-                      />
-                    </View>
-                  </View>
+                  <Text style={{ fontSize: 12, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
+                    助理
+                  </Text>
 
                   <View style={{ flexDirection: "row", gap: 8 }}>
                     {TEMPLATES.map((t) => {
@@ -1081,108 +1017,102 @@ export default function Onboarding(props: {
                     {desc()}
                   </Text>
                 </View>
-
-                {/* 自定义助理：点左栏「自定义」弹出的编辑浮层（名称 / 职责 / 主题色） */}
-                <KitPopover
-                  open={customOpen}
-                  anchor={customAnchor}
-                  width={300}
-                  placement="bottom"
-                  align="end"
-                  offset={8}
-                  onClose={() => customOpen.set(false)}
-                  style={{
-                    borderRadius: 18,
-                    backgroundColor: "#fff",
-                    boxShadow: TShadow.overlay,
-                    padding: 16,
-                    gap: 12,
-                  }}
-                >
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-                    <Avatar look={lk()} size={36} />
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text style={{ fontSize: 14, fontWeight: "600", color: "#050505" }}>
-                        {name().trim() || "未命名助理"}
-                      </Text>
-                      <Text numberOfLines={2} style={{ fontSize: 12, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}>
-                        {desc().trim() || "还没有写职能职责"}
-                      </Text>
-                    </View>
-                  </View>
-
-                  <View style={{ gap: 6 }}>
-                    <Text style={{ fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>助理名称</Text>
-                    <Input
-                      value={name()}
-                      onChange={name.set}
-                      placeholder="例如：Alex"
-                      style={{
-                        height: 38,
-                        borderRadius: 10,
-                        backgroundColor: "#F7F7F6",
-                        paddingHorizontal: 12,
-                        fontSize: 14,
-                        placeholderColor: "rgba(0,0,0,0.35)",
-                      }}
-                    />
-                  </View>
-
-                  <View style={{ gap: 6 }}>
-                    <Text style={{ fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>职能职责</Text>
-                    <Input
-                      multiline
-                      value={desc()}
-                      onChange={desc.set}
-                      placeholder="例如：日程与邮件管家 · 梳理待办并主动提醒"
-                      style={{
-                        height: 62,
-                        paddingTop: 9,
-                        paddingBottom: 9,
-                        paddingHorizontal: 12,
-                        borderRadius: 10,
-                        backgroundColor: "#F7F7F6",
-                        fontSize: 14,
-                        lineHeight: 20,
-                        placeholderColor: "rgba(0,0,0,0.35)",
-                      }}
-                    />
-                  </View>
-
-                  <View style={{ gap: 8 }}>
-                    <Text style={{ fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>主题色</Text>
-                    <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-                      {COLORS.map((c) => (
-                        <View
-                          onPress={() => lk.update((l) => ({ ...l, color: c }))}
-                          role="button"
-                          style={{
-                            width: 22,
-                            height: 22,
-                            borderRadius: 999,
-                            backgroundColor: c,
-                            borderWidth: c === lk().color ? 2 : 0,
-                            borderColor: "#050505",
-                          }}
-                        />
-                      ))}
-                      <CustomColorPicker
-                        color={() => lk().color}
-                        onChange={(c) => lk.update((l) => ({ ...l, color: c }))}
-                        size={22}
-                        activeShadow="0 0 0 2px #fff, 0 0 0 4px #050505"
-                      />
-                    </View>
-                  </View>
-
-                  <StyledButton label="完成" variant={0} size="sm" stretch onPress={() => customOpen.set(false)} />
-                </KitPopover>
               </View>
             )}
           </View>
 
-          {/* 下半段：主操作按钮 + 免责条款（SpaceXSI 标志性底栏） */}
+          {/* 下半段：自定义助理卡片 + 主操作按钮 + 免责条款（SpaceXSI 标志性底栏） */}
           <View style={{ marginTop: 24, gap: 12 }}>
+            {/* 最后一步：助理自定义卡片就摊在「开始使用」上方，不走浮层 */}
+            <If when={step() === STEPS - 1}>
+              <View
+                style={{
+                  padding: 14,
+                  borderRadius: 16,
+                  backgroundColor: "#F7F7F6",
+                  borderWidth: 1,
+                  borderColor: "rgba(0,0,0,0.05)",
+                  gap: 10,
+                }}
+              >
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                  <Avatar look={lk()} size={34} />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={{ fontSize: 14, fontWeight: "600", color: "#050505" }}>
+                      {name().trim() || "未命名助理"}
+                    </Text>
+                    <Text numberOfLines={1} style={{ fontSize: 12, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}>
+                      {desc().trim() || "还没有写职能职责"}
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={{ gap: 6 }}>
+                  <Text style={{ fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>助理名称</Text>
+                  <Input
+                    value={name()}
+                    onChange={name.set}
+                    placeholder="例如：Alex"
+                    style={{
+                      height: 36,
+                      borderRadius: 10,
+                      backgroundColor: "#fff",
+                      paddingHorizontal: 12,
+                      fontSize: 14,
+                      placeholderColor: "rgba(0,0,0,0.35)",
+                    }}
+                  />
+                </View>
+
+                <View style={{ gap: 6 }}>
+                  <Text style={{ fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>职能职责</Text>
+                  <Input
+                    multiline
+                    value={desc()}
+                    onChange={desc.set}
+                    placeholder="例如：日程与邮件管家 · 梳理待办并主动提醒"
+                    style={{
+                      height: 58,
+                      paddingTop: 8,
+                      paddingBottom: 8,
+                      paddingHorizontal: 12,
+                      borderRadius: 10,
+                      backgroundColor: "#fff",
+                      fontSize: 14,
+                      lineHeight: 20,
+                      placeholderColor: "rgba(0,0,0,0.35)",
+                    }}
+                  />
+                </View>
+
+                <View style={{ gap: 8 }}>
+                  <Text style={{ fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>主题色</Text>
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+                    {COLORS.map((c) => (
+                      <View
+                        onPress={() => lk.update((l) => ({ ...l, color: c }))}
+                        role="button"
+                        style={{
+                          width: 22,
+                          height: 22,
+                          borderRadius: 999,
+                          backgroundColor: c,
+                          borderWidth: c === lk().color ? 2 : 0,
+                          borderColor: "#050505",
+                        }}
+                      />
+                    ))}
+                    <CustomColorPicker
+                      color={() => lk().color}
+                      onChange={(c) => lk.update((l) => ({ ...l, color: c }))}
+                      size={22}
+                      activeShadow="0 0 0 2px #fff, 0 0 0 4px #050505"
+                    />
+                  </View>
+                </View>
+              </View>
+            </If>
+
             <StyledButton
               label={primaryLabel()}
               variant={0}
@@ -1194,7 +1124,7 @@ export default function Onboarding(props: {
 
             <Text style={{ fontSize: 12, lineHeight: 17, color: "rgba(0,0,0,0.45)" }}>
               {step() === 0 &&
-                "继续即表示您允许 Pally 将您的信息与本地安全沙箱共享，用于识别您的账户。完成流程后，账户关联将永久生效且无法撤销。您可以在结账前审核账户。"}
+                "继续即表示您允许 Pally 将您的信息与本地安全沙箱共享，用于识别您的账户。"}
               {step() === 1 &&
                 "为了设置和管理统一计划，智能体在本地安全沙箱中处理必要信息。无需单独设置。账户关联是永久性的，结账后关联的账户无法取消关联或替换。"}
               {step() === 2 &&
@@ -1209,9 +1139,31 @@ export default function Onboarding(props: {
 
         {/* ===================== 右侧大画幅交互区 ===================== */}
         <View
-          style={{ flex: 1, minWidth: 0, backgroundColor: "#FAF9F6" }}
+          style={{
+            flex: 1,
+            minWidth: 0,
+            backgroundColor: "#FAF9F6",
+            borderTopLeftRadius: desktop ? 18 : 0,
+            overflow: "hidden",
+          }}
           onLayout={(b) => paneH.set(b.size.height)}
         >
+          {/* 1px 描边：`borderTopWidth` / `borderLeftWidth` 只画直线、圆角处那道弧是空的（人工报「圆角这块边框没显示」），
+              所以改成 inset 描边环；环往右/下各外扑 2pt，被父级 overflow 裁掉，视觉上只剩顶边、左边与左上弧 */}
+          <If when={desktop}>
+            <View
+              pointerEvents="none"
+              style={{
+                position: "absolute",
+                left: 0,
+                top: 0,
+                right: -2,
+                bottom: -2,
+                borderTopLeftRadius: 18,
+                boxShadow: "inset 0 0 0 1px rgba(0,0,0,0.06)",
+              }}
+            />
+          </If>
           <ScrollShadow
             style={{ flex: 1 }}
             contentStyle={{
@@ -1226,12 +1178,13 @@ export default function Onboarding(props: {
             {step() === 0 && (
               <View
                 style={{
-                  // 内容比视口矮时撑满视口并居中；高了就正常往下滚
+                  // 内容比视口矮时撑满视口：上段在视口里居中，条款卡片贴底
                   minHeight: paneH() > 0 ? Math.max(0, paneH() - panePadV() * 2) : undefined,
-                  justifyContent: "center",
+                  justifyContent: "space-between",
                   gap: 24,
                 }}
               >
+                <View style={{ flex: 1, justifyContent: "center", gap: 24 }}>
                 <Text style={{ fontSize: 19, fontWeight: "600", letterSpacing: -0.3, color: "#050505" }}>
                   使用方式
                 </Text>
@@ -1385,6 +1338,94 @@ export default function Onboarding(props: {
                         ))}
                       </View>
                     </View>
+                  </View>
+                </View>
+                </View>
+
+                {/* 订阅条款同意（原来在第 5 步，现挪到第一页右侧区域底部） */}
+                <View
+                  style={{
+                    borderRadius: 20,
+                    backgroundColor: "#fff",
+                    borderWidth: 1,
+                    borderColor: "rgba(0,0,0,0.08)",
+                    padding: 20,
+                    gap: 14,
+                  }}
+                >
+                  <View
+                    onPress={() => agreeTerms.update((v) => !v)}
+                    role="checkbox"
+                    style={{ flexDirection: "row", alignItems: "flex-start", gap: 12 }}
+                  >
+                    <View
+                      style={{
+                        marginTop: 2,
+                        width: 18,
+                        height: 18,
+                        borderRadius: 5,
+                        backgroundColor: agreeTerms() ? "#050505" : "#fff",
+                        borderWidth: agreeTerms() ? 0 : 1.5,
+                        borderColor: "rgba(0,0,0,0.25)",
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      {agreeTerms() && <Icons name="check" size={12} color="#fff" strokeWidth={3} />}
+                    </View>
+                    <Text style={{ flex: 1, fontSize: 13.5, lineHeight: 20, color: "rgba(0,0,0,0.7)" }}>
+                      我同意 订阅条款、Pally 消费者服务条款、隐私政策 和 Cookie 政策，并同意订阅将自动续订，直至您取消。可随时取消。
+                    </Text>
+                  </View>
+
+                  <View
+                    onPress={() => agreeThirdParty.update((v) => !v)}
+                    role="checkbox"
+                    style={{ flexDirection: "row", alignItems: "flex-start", gap: 12 }}
+                  >
+                    <View
+                      style={{
+                        marginTop: 2,
+                        width: 18,
+                        height: 18,
+                        borderRadius: 5,
+                        backgroundColor: agreeThirdParty() ? "#050505" : "#fff",
+                        borderWidth: agreeThirdParty() ? 0 : 1.5,
+                        borderColor: "rgba(0,0,0,0.25)",
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      {agreeThirdParty() && <Icons name="check" size={12} color="#fff" strokeWidth={3} />}
+                    </View>
+                    <Text style={{ flex: 1, fontSize: 13.5, lineHeight: 20, color: "rgba(0,0,0,0.7)" }}>
+                      我了解 Cursor 与 Pally 中的第三方模型（例如 Claude、GPT）将按使用量单独计费，不包含在月度或年度价格中。
+                    </Text>
+                  </View>
+
+                  <View
+                    onPress={() => agreeUpdates.update((v) => !v)}
+                    role="checkbox"
+                    style={{ flexDirection: "row", alignItems: "flex-start", gap: 12 }}
+                  >
+                    <View
+                      style={{
+                        marginTop: 2,
+                        width: 18,
+                        height: 18,
+                        borderRadius: 5,
+                        backgroundColor: agreeUpdates() ? "#050505" : "#fff",
+                        borderWidth: agreeUpdates() ? 0 : 1.5,
+                        borderColor: "rgba(0,0,0,0.25)",
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      {agreeUpdates() && <Icons name="check" size={12} color="#fff" strokeWidth={3} />}
+                    </View>
+                    <Text style={{ flex: 1, fontSize: 13.5, lineHeight: 20, color: "rgba(0,0,0,0.7)" }}>
+                      接收有关新功能的邮件与系统通知更新。
+                    </Text>
                   </View>
                 </View>
               </View>
@@ -1799,93 +1840,6 @@ export default function Onboarding(props: {
                   apps={apps()}
                   desktop={desktop}
                 />
-
-                {/* SpaceXSI 原版条款 Checkboxes（交互式勾选） */}
-                <View
-                  style={{
-                    borderRadius: 20,
-                    backgroundColor: "#fff",
-                    borderWidth: 1,
-                    borderColor: "rgba(0,0,0,0.08)",
-                    padding: 24,
-                    gap: 16,
-                  }}
-                >
-                  <View
-                    onPress={() => agreeTerms.update((v) => !v)}
-                    role="checkbox"
-                    style={{ flexDirection: "row", alignItems: "flex-start", gap: 12 }}
-                  >
-                    <View
-                      style={{
-                        marginTop: 2,
-                        width: 18,
-                        height: 18,
-                        borderRadius: 5,
-                        backgroundColor: agreeTerms() ? "#050505" : "#fff",
-                        borderWidth: agreeTerms() ? 0 : 1.5,
-                        borderColor: "rgba(0,0,0,0.25)",
-                        alignItems: "center",
-                        justifyContent: "center",
-                      }}
-                    >
-                      {agreeTerms() && <Icons name="check" size={12} color="#fff" strokeWidth={3} />}
-                    </View>
-                    <Text style={{ flex: 1, fontSize: 13.5, lineHeight: 20, color: "rgba(0,0,0,0.7)" }}>
-                      我同意 订阅条款、Pally 消费者服务条款、隐私政策 和 Cookie 政策，并同意订阅将自动续订，直至您取消。可随时取消。
-                    </Text>
-                  </View>
-
-                  <View
-                    onPress={() => agreeThirdParty.update((v) => !v)}
-                    role="checkbox"
-                    style={{ flexDirection: "row", alignItems: "flex-start", gap: 12 }}
-                  >
-                    <View
-                      style={{
-                        marginTop: 2,
-                        width: 18,
-                        height: 18,
-                        borderRadius: 5,
-                        backgroundColor: agreeThirdParty() ? "#050505" : "#fff",
-                        borderWidth: agreeThirdParty() ? 0 : 1.5,
-                        borderColor: "rgba(0,0,0,0.25)",
-                        alignItems: "center",
-                        justifyContent: "center",
-                      }}
-                    >
-                      {agreeThirdParty() && <Icons name="check" size={12} color="#fff" strokeWidth={3} />}
-                    </View>
-                    <Text style={{ flex: 1, fontSize: 13.5, lineHeight: 20, color: "rgba(0,0,0,0.7)" }}>
-                      我了解 Cursor 与 Pally 中的第三方模型（例如 Claude、GPT）将按使用量单独计费，不包含在月度或年度价格中。
-                    </Text>
-                  </View>
-
-                  <View
-                    onPress={() => agreeUpdates.update((v) => !v)}
-                    role="checkbox"
-                    style={{ flexDirection: "row", alignItems: "flex-start", gap: 12 }}
-                  >
-                    <View
-                      style={{
-                        marginTop: 2,
-                        width: 18,
-                        height: 18,
-                        borderRadius: 5,
-                        backgroundColor: agreeUpdates() ? "#050505" : "#fff",
-                        borderWidth: agreeUpdates() ? 0 : 1.5,
-                        borderColor: "rgba(0,0,0,0.25)",
-                        alignItems: "center",
-                        justifyContent: "center",
-                      }}
-                    >
-                      {agreeUpdates() && <Icons name="check" size={12} color="#fff" strokeWidth={3} />}
-                    </View>
-                    <Text style={{ flex: 1, fontSize: 13.5, lineHeight: 20, color: "rgba(0,0,0,0.7)" }}>
-                      接收有关新功能的邮件与系统通知更新。
-                    </Text>
-                  </View>
-                </View>
               </View>
             )}
           </ScrollShadow>
