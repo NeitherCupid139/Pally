@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-AGENT-RUNTIME |
-| 版本 | v0.1.2-draft |
+| 版本 | v0.1.3-draft |
 | 状态 | 草案 |
 | 首次成文 | 2026-10-24 |
 | 最近更新 | 2026-10-30 |
@@ -131,8 +131,8 @@ flowchart TB
 | Model Gateway 不得直接调 Tool Registry | `model/` 不依赖 `tools/`；工具只在 `Runtime`/`engine` 侧接线 | 成立 |
 | 外部事件不得直接调 Tool Registry | 当前没有外部事件入口（Connector/Federation 未实现） | 未涉及 |
 | UI 不得直接改 Task 状态 | IPC 没有状态写接口；状态只经 `Store::transition` 改变 | 成立 |
-| 模型与策略是平行外发路径 | 模型只产出消息/工具意图；风险判定在 `policy::Engine` | 成立；但 `pally run` 的工具调用未经过 `Executor`（§7.5） |
-| 内建工具必须经 `ToolExecutor` 包装 | `wrap_builtin` 把 `rpi-tools` 工具包成 `ToolRunner` | 包装成立；`pally run` 路径未串 `Executor`（§7.5） |
+| 模型与策略是平行外发路径 | 模型只产出消息/工具意图；风险判定在 `policy::Engine` | 成立；Agent Loop 的工具调用经 `GuardedRunner` 穿透 `Executor`（§7.5） |
+| 内建工具必须经 `ToolExecutor` 包装 | `wrap_builtin` 把 `rpi-tools` 工具包成 `ToolRunner` | 包装成立；`Runtime::run_task` 经 `guarded_toolset` 穿透 `Executor`（§7.5） |
 
 ---
 
@@ -267,7 +267,7 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 
 - HTTP 客户端超时 600 秒（`reqwest::Client::builder().timeout(...)`）。
 - `model/mod.rs` 顶部注释提到「重试、超时、用量」，但代码中**没有重试循环**；`Usage` 类型已定义（`input_tokens` / `output_tokens` / `cost_usd`），当前未接入运行路径，也不对外承诺成本数值。
-- Model Gateway 自身不调用 Tool Registry；工具由 Agent Loop 通过 `ToolRunner` 适配器调用（但 `pally run` 未串 `Executor`，见 §7.5）。
+- Model Gateway 自身不调用 Tool Registry；工具由 Agent Loop 通过 `ToolRunner` 适配器调用，并通过 `GuardedRunner` 穿透 `Executor`（见 §7.5）。
 
 ### 6.5 回答的呈现：OpenUI 程序块
 
@@ -352,10 +352,10 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 | --- | --- | --- |
 | Schema 校验 | `Registry` 保存 `schema`；`build_tool` 把它交给 `rpi-agent` 作为工具 schema | **执行前没有 JSON Schema 校验**；仓库没有 `jsonschema` 依赖 |
 | Policy 前置 | `Executor::execute` | `pally tool`、`Runtime::exec_tool`、`execute_approved` 成立 |
-| Policy 前置（Agent Loop） | `Runtime::run_task` | **未成立**：直接把 `registry.all()` 交给 `engine::run`，模型发起的工具调用不经过 `Executor` |
+| Policy 前置（Agent Loop） | `Runtime::run_task` | **已成立**：通过 `guarded_toolset`（`GuardedRunner`）将工具包装，强制穿透 `Executor`；遇未决审批任务转 `waiting_approval` 并退出循环，审计与幂等全量落盘 |
 | 幂等键 | `Executor` + `idempotency` 表 | 成立（键见 §7.3） |
 | 审计 | `task_events` | 成立：`policy_evaluated` / `tool_started` / `tool_finished` |
-| 审批后真正执行 | CLI `approval grant` | 终端成立；IPC `approval.decide` **只改审批与任务状态，不取 `pending_exec` 执行** |
+| 审批后真正执行 | CLI `approval grant` / IPC `approval.decide` | **已成立**：终端与 IPC 均取 `pending_exec` 执行 `execute_approved` 并回填任务 |
 | `retryable` | `ToolSpec.retryable` | 仅记录，没有重试逻辑读取它 |
 | `declared_risk` | `ToolSpec.declared_risk` | 仅记录，`Executor` 不使用；实际分级看 `BASE_RULES` |
 
@@ -374,7 +374,7 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 | 超时 | 单次请求 60s，超时报错，不自动重试 |
 | 结果映射 | 只拼 `content` 里的 `text` 块；非文本块留在 `details`；`isError` → `ToolOutcome.is_error` |
 
-**边界（代码事实）**：§7.5 那条「Agent Loop 未串 `Executor`」对 MCP 同样适用——模型在 `pally run` / `run_task` 里直接调 `mcp__*` 工具**不经过审批闸门**；闸门只存在于 `pally tool`、`Runtime::exec_tool` 与审批流（`execute_approved`）。要让真实用途也停在闸门，得先补 §7.5，而不是靠 MCP 层。
+**安全闭环**：通过 `GuardedRunner`，模型在 `pally run` / `run_task` 里调用的 `mcp__*` 工具同样强制穿透 `Executor`。因 `mcp.call` 定为 R2，模型发起 MCP 工具调用时会自动停在审批闸门，任务转为 `waiting_approval`，待用户在终端或原生 UI 批准后方才执行。
 
 **验证路径**（不依赖模型）：`pally mcp list` 打印已连接 server 的工具。
 
@@ -391,7 +391,7 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 | 自动重试 | 无重试循环 | `retryable` 存在但未被消费 |
 | 外部不可幂等 | 无独立标记 | 只能用 `retryable = false` 表达，且没有消费方 |
 
-结论：**在 Executor 路径上，当前能保证「相同幂等键不会重复执行」**；不能保证「未知结果被正确识别并转人工」，也不能保证「重试策略按 `retryable` 生效」。此外，`pally run` 的 Agent Loop 路径绕过 `Executor`，**该路径当前没有幂等查重**（§7.5）。这些都应作为后续实现项，而不是现有能力。
+结论：**在 Executor 路径（包含终端调用与 Agent Loop）上，当前能保证「相同幂等键不会重复执行」**；不能保证「未知结果被正确识别并转人工」，也不能保证「重试策略按 `retryable` 生效」。即使回到 Executor 路径，`step_seq` 不递增也会让同一任务同参数稳定命中同一键（§8）。这些作为后续增强项，而不是现有能力。
 
 ---
 
@@ -426,7 +426,7 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 
 - `Runtime::run_task` 对 `queued` 与 `interrupted` 都会先转 `running`，然后**重新打开 session、再次追加同一条用户输入、整轮重跑 Agent Loop**。
 - `engine::run` 每次都用新的 `pally-<uuid>` 作为 `AgentBuilder` 的 session id；**加载到的历史 JSONL 不会注入本轮上下文**。因此 session 在当前实现里承担的是「记录 + 崩溃恢复单位」，不是「对话续跑的输入」。
-- 重跑时副作用是否重复，取决于执行路径：走 `Executor` 时受幂等表保护；而 `pally run` 的 Agent Loop 路径绕过 `Executor`，**当前没有幂等拦截**（§7.5）。即使回到 Executor 路径，`step_seq` 不递增也会让同一任务同参数稳定命中同一键（§8）。
+- 重跑时副作用是否重复，取决于执行路径：均走 `Executor`（受幂等表保护）。`step_seq` 不递增会让同一任务同参数稳定命中同一键（§8）。
 - `pally task resume` 只做 `interrupted → running` 的状态转移，不会自己启动执行；当前 CLI 也没有把已存在任务重新送入 `run_task` 的子命令。
 
 ---
@@ -522,8 +522,8 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 
 | # | 差距 | 影响 | 代码依据 |
 | --- | --- | --- | --- |
-| G1 | `pally run` 的模型工具调用绕过 `Executor` | 该路径上策略、审批闸门、幂等与工具审计不生效 | `Runtime::run_task` 传 `registry.all()`；`engine::run` 只做 `ToolRunner → AgentTool` 适配 |
-| G2 | IPC `approval.decide` 不执行 `pending_exec` | 壳批准后任务回到 `running`，但被挡住的调用没有被执行 | `api/server.rs::approval_decide` 只 `approve_with_hash` + 状态转移 |
+| ~~G1~~ | `pally run` 的模型工具调用绕过 `Executor`（已修复） | 已闭合：通过 `GuardedRunner` 强制走 `Executor` 前置判定与审批拦截 | `Runtime::guarded_toolset` |
+| ~~G2~~ | IPC `approval.decide` 不执行 `pending_exec`（已修复） | 已闭合：IPC 批准时取 `pending_exec` 并异步执行 `execute_approved` | `api/server.rs::approval_decide` |
 | G3 | `rpi_*` 未完全收敛到 `loop/` | 「移除 `rpi` 只需重写 `loop/`」尚未成立 | `session/mod.rs`、`model/mod.rs` 直接引用 `rpi` 类型 |
 | G4 | 没有 JSON Schema 校验 | 参数不符合工具 schema 也会被执行 | `Executor::execute` 无校验；无 `jsonschema` 依赖 |
 | G5 | `retryable` / `declared_risk` 未被消费 | 重试与声明风险只是元数据 | `tools/mod.rs` 只写入 `ToolSpec` |
@@ -541,4 +541,5 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 | --- | --- | --- | --- |
 | v0.1.0-draft | 2026-10-24 | 初稿 | — |
 | v0.1.1-draft | 2026-10-30 | §6.5 补「回答的呈现：OpenUI 程序块」：系统提示词拆成 `AGENT_RULES` + `UI_PROGRAM`，模型在结构化回答末尾出 ```` ```ui ```` 程序块，`shared/ui/src/ui-program.ts` 校验后升格为 `kind:"intelligent"` 卡片；`task.result` 契约不变 | — |
-| v0.1.2-draft | 2026-10-30 | §7.6 新增「外部工具：MCP」（ADR-0012）：`src/mcp/mod.rs` 只做 stdio 客户端（`initialize` / `tools/list` / `tools/call`），配置在 `<data_dir>/mcp.json`，工具名 `mcp__<server>__<tool>` 统一映射到 `mcp.call`（R2），`Registry` 懒加载挂载；§11.1 补路径，并明写 Loop 路径仍不经过闸门 | — |
+| v0.1.2-draft | 2026-10-30 | §7.6 新增「外部工具：MCP」（ADR-0012）：`src/mcp/mod.rs` 只做 stdio 客户端（`initialize` / `tools/list` / `tools/call`），配置在 `<data_dir>/mcp.json`，工具名 `mcp__<server>__<tool>` 统一映射到 `mcp.call`（R2），`Registry` 懒加载挂载；§11.1 补路径 | — |
+| v0.1.3-draft | 2026-10-30 | 修复 G1/G2：`Runtime::run_task` 工具集通过 `GuardedRunner` 包装，Agent Loop 工具调用强制穿透 `Executor`（策略前置、审批闸门、幂等查重、审计记录）；遇 R2/R3 未决审批任务自动转 `waiting_approval` 并退出循环，支持终端与 IPC 批准后 `pending_exec` 接续执行 | — |

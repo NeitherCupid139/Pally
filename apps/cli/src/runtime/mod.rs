@@ -25,7 +25,7 @@ pub struct Runtime {
     pub store: Store,
     pub sessions: Sessions,
     pub approvals: ApprovalService,
-    pub executor: Executor,
+    pub executor: Arc<Executor>,
     pub secrets: SecretStore,
     pub registry: Arc<Registry>,
     /// 实例密钥：签发/校验连接票据（P0.12）。与 ipc.token 互相独立。
@@ -74,12 +74,12 @@ impl Runtime {
 
         let registry = Arc::new(Self::build_registry(&config));
         let policy = Engine::permissive_local();
-        let executor = Executor::new(
+        let executor = Arc::new(Executor::new(
             Arc::clone(&registry),
             policy,
             approval_handle(&approvals),
             store.clone(),
-        );
+        ));
 
         Ok(Self {
             // 先取 data_dir 再移动 config（字段求值按书写顺序）。
@@ -155,6 +155,22 @@ impl Runtime {
         reg
     }
 
+    /// 为指定任务构建受控工具集：所有工具均被 `GuardedRunner` 包装，
+    /// 强制穿透 `Executor`（策略前置、审批闸门、幂等查重、审计）。
+    pub fn guarded_toolset(&self, task_id: &str) -> Vec<Arc<dyn crate::engine::ToolRunner>> {
+        self.registry
+            .all()
+            .into_iter()
+            .map(|inner| {
+                Arc::new(crate::tools::GuardedRunner {
+                    inner,
+                    executor: Arc::clone(&self.executor),
+                    task_id: task_id.to_string(),
+                }) as Arc<dyn crate::engine::ToolRunner>
+            })
+            .collect()
+    }
+
     /// 创建任务并入队。
     pub fn create_task(&self, prompt: &str, title: Option<&str>) -> Result<Task> {
         let title: String = match title {
@@ -213,16 +229,30 @@ impl Runtime {
 
         let resolved = model::resolve(&spec, &self.secrets)?;
 
+        let tools = self.guarded_toolset(task_id);
+
         let result = crate::engine::run(RunConfig {
             model: spec,
             model_id: resolved.model.clone(),
             provider: resolved.provider.clone(),
             system_prompt: system_prompt(),
-            tools: self.registry.all(),
+            tools,
             observer: Arc::clone(&observer),
             signal: tokio_util::sync::CancellationToken::new(),
         })
         .await;
+
+        // 若任务在执行过程中进入了审批闸门，保持 waiting_approval 并不覆盖为失败/成功
+        if let Ok(Some(cur)) = self.store.get_task(task_id) {
+            if cur.state == TaskState::WaitingApproval {
+                if let Ok(transcript) = &result {
+                    for (role, text) in transcript {
+                        let _ = crate::session::append_transcript(&session, role, text).await;
+                    }
+                }
+                return Ok(cur);
+            }
+        }
 
         match result {
             Ok(transcript) => {

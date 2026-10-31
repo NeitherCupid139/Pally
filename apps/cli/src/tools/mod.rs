@@ -171,9 +171,14 @@ impl Executor {
     }
 
     fn action_of(&self, req: &ExecRequest) -> Action {
+        let resource = if req.resource.is_empty() {
+            extract_resource(&req.tool, &req.params)
+        } else {
+            req.resource.clone()
+        };
         Action::new(
             req.action.clone().unwrap_or_else(|| tool_action(&req.tool)),
-            req.resource.clone(),
+            resource,
             req.params.clone(),
         )
     }
@@ -214,7 +219,7 @@ impl Executor {
                     &ap.id,
                     &task.id,
                     &req.tool,
-                    &req.resource,
+                    &action.resource,
                     &req.params,
                 )?;
                 return Ok(ExecOutcome::WaitingApproval {
@@ -426,6 +431,134 @@ impl ToolRunner for EchoTool {
             details: serde_json::json!({ "preview": text }),
             text,
             is_error: false,
+            terminate: false,
         })
+    }
+}
+
+/// 从工具参数中提取代表资源（路径 / 接收方 / 目标 / 命令）的字符串。
+pub fn extract_resource(tool: &str, params: &Value) -> String {
+    match tool {
+        "read" | "write" | "edit" | "ls" | "grep" | "find" => params
+            .get("path")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
+        "bash" => params
+            .get("command")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
+        "mail_send" => params
+            .get("to")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
+        "mail_read" => params
+            .get("id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
+        _ => params
+            .get("resource")
+            .or_else(|| params.get("path"))
+            .or_else(|| params.get("url"))
+            .or_else(|| params.get("uri"))
+            .or_else(|| params.get("to"))
+            .or_else(|| params.get("command"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
+    }
+}
+
+/// 把底层 `ToolRunner` 包装为强制走 `Executor` 管线的守卫 Runner。
+///
+/// 铁律（ARCHITECTURE §3.2 / ADR-0006）：
+/// Agent Loop 不得直连原始工具，必须穿透策略前置、审批闸门、幂等查重与审计。
+pub struct GuardedRunner {
+    pub inner: Arc<dyn ToolRunner>,
+    pub executor: Arc<Executor>,
+    pub task_id: String,
+}
+
+#[async_trait]
+impl ToolRunner for GuardedRunner {
+    fn name(&self) -> &str {
+        self.inner.name()
+    }
+
+    fn description(&self) -> &str {
+        self.inner.description()
+    }
+
+    fn schema(&self) -> Value {
+        self.inner.schema()
+    }
+
+    async fn run(
+        &self,
+        _call_id: &str,
+        params: Value,
+        _signal: CancellationToken,
+        _on_update: Arc<dyn Fn(String) + Send + Sync>,
+    ) -> Result<ToolOutcome> {
+        let task = self
+            .executor
+            .store
+            .get_task(&self.task_id)?
+            .ok_or_else(|| Error::store(format!("任务不存在：{}", self.task_id)))?;
+
+        // 若前序工具已将任务推入审批闸门，后序工具不再并发产生副作用
+        if task.state == crate::runtime::task::TaskState::WaitingApproval {
+            return Ok(ToolOutcome {
+                text: "前序操作已停在审批闸门，任务已暂停等待用户批准。".to_string(),
+                details: Value::Null,
+                is_error: false,
+                terminate: true,
+            });
+        }
+
+        let resource = extract_resource(self.inner.name(), &params);
+        let req = ExecRequest {
+            tool: self.inner.name().to_string(),
+            params,
+            resource,
+            action: None,
+        };
+
+        match self.executor.execute(&task, req).await? {
+            ExecOutcome::Done { text, details, .. } => Ok(ToolOutcome {
+                text,
+                details,
+                is_error: false,
+                terminate: false,
+            }),
+            ExecOutcome::Denied { reason } => Ok(ToolOutcome {
+                text: format!("策略拒绝执行：{reason}"),
+                details: serde_json::json!({ "denied": true, "reason": reason }),
+                is_error: true,
+                terminate: false,
+            }),
+            ExecOutcome::WaitingApproval { approval_id, risk } => {
+                let _ = self.executor.store.transition(
+                    &self.task_id,
+                    crate::runtime::task::TaskState::WaitingApproval,
+                );
+                Ok(ToolOutcome {
+                    text: format!(
+                        "操作触发审批闸门（{}）。审批 ID：{}。任务已暂停，等待用户批准后方可执行。",
+                        risk.as_str(),
+                        approval_id
+                    ),
+                    details: serde_json::json!({
+                        "approval_id": approval_id,
+                        "risk": risk.as_str()
+                    }),
+                    is_error: false,
+                    terminate: true,
+                })
+            }
+        }
     }
 }

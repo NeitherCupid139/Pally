@@ -255,6 +255,7 @@ fn call_tool(client: &Arc<Mutex<Client>>, wire: &str, params: Value) -> Result<T
         text,
         details: result,
         is_error,
+        terminate: false,
     })
 }
 

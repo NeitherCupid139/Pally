@@ -129,7 +129,5 @@ P0.1–P0.13 全部落地，细节见 `docs/ROADMAP.md` §1.1。CLI 侧要点：
 ## 尚未实现
 
 - MCP 只做本地 stdio 客户端：没有 HTTP/SSE 传输，也不消费 `resources` / `prompts` / `sampling`；server 的安装与生命周期管理没有界面。
-- Agent Loop（`pally run`）路径尚未串 `Executor`：模型发起的工具调用（含 MCP）不经过策略闸门（`docs/AGENT_RUNTIME.md` §7.5）。
-
 - Connector Host 与 Federation（P1/P2 范围）。
 - `grant.*` 的对外接口（授权与撤销；`device.*` 已随 P0.12 就位）。

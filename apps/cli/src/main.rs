@@ -260,6 +260,9 @@ async fn dispatch(cli: Cli) -> Result<()> {
             });
             let done = rt.run_task(&task.id, offline, observer).await?;
             println!("\n任务 {} → {}", short(&done.id), done.state.as_str());
+            if done.state == runtime::task::TaskState::WaitingApproval {
+                println!("停在审批闸门（R2/R3）。可用 `pally approval list` 查看，`pally approval grant <id>` 批准。");
+            }
             if let Some(e) = done.last_error {
                 eprintln!("错误：{e}");
             }

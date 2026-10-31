@@ -52,6 +52,8 @@ pub struct ToolOutcome {
     pub text: String,
     pub details: Value,
     pub is_error: bool,
+    /// 是否要求 Agent Loop 提前终止当前批次（用于停在审批闸门）。
+    pub terminate: bool,
 }
 
 /// 把 `ToolRunner` 适配为 `rpi_agent::AgentTool`。
@@ -90,7 +92,7 @@ impl AgentTool for ToolBridge {
                 details: out.details,
                 usage: None,
                 added_tool_names: Vec::new(),
-                terminate: false,
+                terminate: out.terminate,
             }),
             Err(e) => Err(rpi_agent::AgentError::Tool(e.to_string())),
         }
@@ -172,12 +174,14 @@ impl ToolRunner for BuiltinRunner {
                     details: r.details,
                     text,
                     is_error: false,
+                    terminate: false,
                 })
             }
             Err(e) => Ok(ToolOutcome {
                 text: e.to_string(),
                 details: Value::Null,
                 is_error: true,
+                terminate: false,
             }),
         }
     }

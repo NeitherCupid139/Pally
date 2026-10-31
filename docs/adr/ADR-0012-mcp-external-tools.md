@@ -38,7 +38,7 @@
 
 **代价**：所有外部工具同 R2，只读的也要逐次审批——噪声换不漏判；请求串行（一个 server 同时只有一次调用）；单次请求 60s 超时后报错，不自动重试（未知结果不盲目重放，见 §8 口径）。
 
-**已知缺口（必须是明说的）**：Agent Loop 路径（`pally run` / `Runtime::run_task`）当前**绕过 `Executor`**，见 `AGENT_RUNTIME.md` §7.5。因此在这条路径上，模型直接调 MCP 工具**不会**停在审批闸门——这不是本 ADR 引入的，是既有缺口被新工具面继承。真实用途（让助理读邮件 / 查库）要走审批，得先把 §7.5 的 Policy 前置补上；在那之前，MCP 的可靠闸门只在 `pally tool` 与 IPC 审批流上。
+**安全闭环**：通过 `GuardedRunner`，Agent Loop 路径（`Runtime::run_task`）已打通 `Executor` 前置，模型发起的 MCP 工具调用自动停在 R2 审批闸门，任务转为 `waiting_approval`，待用户在终端（`pally approval grant`）或原生 UI 批准后由 `pending_exec` 接续执行。
 
 **不做**：MCP server 的安装 / 生命周期管理界面、每工具细粒度风险、远端传输、`resources` 与 `prompts`。
 
@@ -47,3 +47,4 @@
 | 版本 | 日期 | 变更 | 作者 |
 | --- | --- | --- | --- |
 | v0.1.0-draft | 2026-10-30 | 初稿：MCP 只做 stdio 客户端，统一 `mcp.call` R2，配置在 `mcp.json`，懒加载 | — |
+| v0.1.1-draft | 2026-10-30 | 闭合 Agent Loop 路径：MCP 工具经 `GuardedRunner` 自动受 R2 审批闸门拦截与审计 | — |

@@ -270,6 +270,7 @@ impl ToolRunner for MailListTool {
             text,
             details: serde_json::to_value(&list)?,
             is_error: false,
+            terminate: false,
         })
     }
 }
@@ -327,6 +328,7 @@ impl ToolRunner for MailReadTool {
             text,
             details,
             is_error: false,
+            terminate: false,
         })
     }
 }
@@ -407,6 +409,7 @@ impl ToolRunner for MailSendTool {
                 "result": res,
             }),
             is_error: false,
+            terminate: false,
         })
     }
 }
