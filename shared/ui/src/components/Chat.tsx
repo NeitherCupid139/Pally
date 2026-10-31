@@ -9,8 +9,8 @@
 
 import { Button, Input } from "nsh/base"
 import { Text, View, effect, keymap, signal, type YNode } from "nsh"
-import type { Bot } from "../data"
-import { KitPopover, StyledButton } from "../../../../apps/gallery/src/kit"
+import { TEMPLATES, type Bot } from "../data"
+import { KitPopover, StyledButton, TShadow } from "../../../../apps/gallery/src/kit"
 import { ScrollShadow } from "../../../../apps/gallery/src/kit-controls"
 import { MenuBody } from "../../../../apps/gallery/src/kit-navigation"
 import { AlertDialog } from "../../../../apps/gallery/src/kit-overlays"
@@ -488,7 +488,9 @@ export default function Chat(props: {
   onSend: (text: string, attachment?: string, mode?: "queue" | "steer") => void
   /** 打开右侧时间线面板（App 持有开关）。 */
   onTimeline: () => void
-  /** 时间线是否开着——开着时那枚入口钮自行隐藏（人工指示）。 */
+  /** 打开右侧多标签面板（当前电脑/资源/交付文件/时间线）并选中「当前电脑」。 */
+  onOpenComputer?: () => void
+  /** 时间线开着时这枚入口钮自行隐藏（人工指示）。 */
   timelineOpen: () => boolean
   /** 排队消息列表（在输入框上方排队）。 */
   queue?: () => QueuedItem[]
@@ -498,8 +500,6 @@ export default function Chat(props: {
   draft?: () => { text: string; nonce: number } | null
 }) {
   const scroller = signal<{ scrollToEnd: (o?: { animated?: boolean }) => void } | null>(null)
-  /** 「查看电脑」当前没有画面可看（P1 运行时），点开给真实说明而不是死按钮。 */
-  const computerInfo = signal(false)
 
   // NSH：props 不能解构（解构即快照），动态值一律经 `props.` 读（COMPAT C-28）。
   const bot = () => props.bot()
@@ -518,17 +518,19 @@ export default function Chat(props: {
   const st = () => STATUS[props.typing() ? "working" : bot().status]
   const sub = () => (bot().members ? `${bot().members!.length} 位助理` : null)
 
+  // 助理详情 Popover：点击顶栏中间助理按钮打开
+  const botInfoOpen = signal(false)
+  const botAnchor = signal<YNode | null>(null)
+  const botDesc = () => {
+    const b = bot()
+    if (b.desc) return b.desc
+    const t = TEMPLATES.find((x) => x.name === b.name)
+    if (t?.desc) return t.desc
+    return "智能体本地助理 · 协助处理日常任务与自动化协同"
+  }
+
   return (
     <If when={props.visible()}>
-    <AlertDialog
-      open={() => computerInfo()}
-      onOpenChange={(open) => computerInfo.set(open)}
-      status="default"
-      size="sm"
-      heading="电脑画面还没接上"
-      body="bot 的远程电脑由运行时提供，这条通道属于 P1；现在它干的活会以任务形式出现在「任务」页，进度与等待确认都在那里。"
-      cancel="知道了"
-    />
     <View style={{ minWidth: 0, flex: 1, flexDirection: "column", backgroundColor: "#fff" }}>
       <View
         style={{
@@ -548,63 +550,71 @@ export default function Chat(props: {
           }}
         >
           {/* 左：返回（Outline 效果，variant 3） */}
-          <StyledButton
-            label="返回"
-            icon="chevron-left"
-            iconOnly
-            variant={3}
-            size="lg"
-            onPress={props.onBack}
-          />
+          <View style={{ zIndex: 2 }}>
+            <StyledButton
+              label="返回"
+              icon="chevron-left"
+              iconOnly
+              variant={3}
+              size="lg"
+              onPress={props.onBack}
+            />
+          </View>
 
           {/* 中：头像 + 名称 + 状态指示灯，绝对居中，圆角卡片。
-              用 nsh/base Button 保证点击有效（pointerEvents 穿透靠 zIndex 让
-              左右两侧按钮不被这一层拦截）。 */}
+              点击展开助理信息 Popover（宽度 360，宽敞容纳职责与运行信息）。 */}
           <View
+            pointerEvents="box-none"
             style={{
               position: "absolute",
               left: 0,
               right: 0,
+              top: 0,
+              bottom: 0,
               alignItems: "center",
-              zIndex: -1,
+              justifyContent: "center",
             }}
           >
-            <Button
-              accessibilityLabel={`${bot().name}，当前状态：${st().label}`}
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 8,
-                backgroundColor: "rgba(0,0,0,0.05)",
-                borderRadius: 20,
-                paddingVertical: 6,
-                paddingHorizontal: 12,
-              }}
-              hoverStyle={{ backgroundColor: "rgba(0,0,0,0.08)" }}
-              activeStyle={{ backgroundColor: "rgba(0,0,0,0.11)" }}
-            >
-              <Avatar look={bot()} members={bot().members} size={26} />
-              <Text
-                numberOfLines={1}
-                style={{ fontSize: 15, fontWeight: "600", letterSpacing: -0.15 }}
-              >
-                {bot().name}
-              </Text>
-              {/* 仅保留状态指示灯，不显示文字 */}
-              <View
+            <View ref={(node) => botAnchor.set(node)}>
+              <Button
+                onPress={() => botInfoOpen.update((v) => !v)}
+                accessibilityLabel={`${bot().name}，当前状态：${st().label}，点击查看助理信息`}
                 style={{
-                  width: 7,
-                  height: 7,
-                  borderRadius: 999,
-                  backgroundColor: st().color,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 8,
+                  backgroundColor: "rgba(0,0,0,0.05)",
+                  borderRadius: 20,
+                  paddingVertical: 6,
+                  paddingHorizontal: 12,
+                  cursor: "pointer",
                 }}
-              />
-            </Button>
+                hoverStyle={{ backgroundColor: "rgba(0,0,0,0.08)" }}
+                activeStyle={{ backgroundColor: "rgba(0,0,0,0.11)" }}
+              >
+                <Avatar look={bot()} members={bot().members} size={26} />
+                <Text
+                  numberOfLines={1}
+                  style={{ fontSize: 15, fontWeight: "600", letterSpacing: -0.15, color: "#050505" }}
+                >
+                  {bot().name}
+                </Text>
+                {/* 仅保留状态指示灯，不显示文字 */}
+                <View
+                  style={{
+                    width: 7,
+                    height: 7,
+                    borderRadius: 999,
+                    backgroundColor: st().color,
+                  }}
+                />
+              </Button>
+            </View>
           </View>
 
           {/* 右：时间线 + 查看电脑（推到最右） */}
           <View style={{ flex: 1 }} />
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, zIndex: 2 }}>
             {/* 时间线开着时这枚入口钮收起（人工指示），关闭后才重新出现。Outline 效果（variant 3）。 */}
             <If when={!props.timelineOpen()}>
               <StyledButton
@@ -623,7 +633,7 @@ export default function Chat(props: {
                 iconOnly
                 variant={3}
                 size="lg"
-                onPress={() => computerInfo.set(true)}
+                onPress={props.onOpenComputer ?? props.onTimeline}
               />
               {/* 工作指示灯：Kit 按钮没有 badge 槽位，叠在右上角。 */}
               <If when={props.typing() || bot().status === "working"}>
@@ -632,18 +642,126 @@ export default function Chat(props: {
                     position: "absolute",
                     right: 2,
                     top: 2,
-                    width: 10,
-                    height: 10,
+                    width: 8,
+                    height: 8,
                     borderRadius: 999,
-                    backgroundColor: "#22A355",
-                    borderWidth: 2,
-                    borderColor: "#fff",
+                    backgroundColor: "#0890ff",
                   }}
                 />
               </If>
             </View>
           </View>
         </View>
+
+        {/* 助理详情 Popover（宽度设为 360，宽敞容纳助理完整信息） */}
+        <KitPopover
+          open={botInfoOpen}
+          anchor={botAnchor}
+          width={360}
+          placement="bottom"
+          align="center"
+          offset={8}
+          onClose={() => botInfoOpen.set(false)}
+          style={{
+            borderRadius: 20,
+            backgroundColor: "#fff",
+            boxShadow: TShadow.overlay,
+            padding: 18,
+            gap: 14,
+          }}
+        >
+          {/* 顶栏：头像 + 名字 + 状态与角色 */}
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+            <Avatar look={bot()} members={bot().members} size={44} />
+            <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+              <Text numberOfLines={1} style={{ fontSize: 16, fontWeight: "600", color: "#050505" }}>
+                {bot().name}
+              </Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <View style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: st().color }} />
+                <Text style={{ fontSize: 12, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>
+                  {st().label}
+                </Text>
+                <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.25)" }}>·</Text>
+                <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.45)" }}>
+                  {bot().members ? `${bot().members!.length} 位助理协同` : "独立助理"}
+                </Text>
+              </View>
+            </View>
+          </View>
+
+          {/* 职能职责 */}
+          <View
+            style={{
+              padding: 12,
+              borderRadius: 12,
+              backgroundColor: "#F7F7F6",
+              borderWidth: 1,
+              borderColor: "rgba(0,0,0,0.05)",
+              gap: 4,
+            }}
+          >
+            <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
+              职能职责
+            </Text>
+            <Text style={{ fontSize: 13, lineHeight: 18, color: "rgba(0,0,0,0.7)" }}>
+              {botDesc()}
+            </Text>
+          </View>
+
+          {/* 若为群组成员列表 */}
+          <If when={!!bot().members && bot().members!.length > 0}>
+            <View style={{ gap: 6 }}>
+              <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
+                协同成员
+              </Text>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                {bot().members?.map((m) => (
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 6,
+                      paddingVertical: 4,
+                      paddingHorizontal: 8,
+                      borderRadius: 8,
+                      backgroundColor: "#F7F7F6",
+                    }}
+                  >
+                    <Avatar look={m} size={18} />
+                    <Text style={{ fontSize: 12, fontWeight: "500", color: "#050505" }}>
+                      {m.name}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            </View>
+          </If>
+
+          {/* 底部属性与运行指标 */}
+          <View
+            style={{
+              flexDirection: "row",
+              gap: 12,
+              paddingTop: 8,
+              borderTopWidth: 1,
+              borderTopColor: "rgba(0,0,0,0.06)",
+            }}
+          >
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}>消息记录</Text>
+              <Text style={{ fontSize: 13, fontWeight: "600", color: "#050505" }}>
+                {bot().messages.length} 条对话
+              </Text>
+            </View>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}>安全沙箱</Text>
+              <Text style={{ fontSize: 13, fontWeight: "600", color: "#22A355" }}>
+                ✓ 本地优先运行
+              </Text>
+            </View>
+          </View>
+        </KitPopover>
       </View>
 
       <ScrollShadow

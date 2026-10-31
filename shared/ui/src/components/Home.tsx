@@ -2051,8 +2051,6 @@ export default function Home(props: {
         style={{
           zIndex: 10,
           flexShrink: 0,
-          borderBottomWidth: 1,
-          borderBottomColor: "rgba(0,0,0,0.06)",
           backgroundColor: "rgba(255,255,255,0.85)",
         }}
       >
@@ -2095,7 +2093,7 @@ export default function Home(props: {
           style={{
             flexDirection: "row",
             alignItems: "flex-end",
-            paddingTop: desktop ? 28 : 18,
+            paddingTop: desktop ? 8 : 4,
           }}
         >
           <View style={{ flex: 1, minWidth: 0, paddingHorizontal: 4 }}>

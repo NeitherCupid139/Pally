@@ -669,8 +669,7 @@ export default function Sidebar(props: {
         )}
       </ScrollShadow>
 
-      {/* 底部操作区（桌面）：用户入口、设置按钮各为独立热区与悬浮动效。
-          外框只画分隔线与横向排布，内部元素各自拥有单独的 hover / active 响应。 */}
+      {/* 底部操作区（桌面）：用户信息入口 */}
       {desktop && (
         <View
           style={{
@@ -679,19 +678,14 @@ export default function Sidebar(props: {
             borderTopColor: "rgba(0,0,0,0.05)",
             paddingHorizontal: 8,
             paddingVertical: 4,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 4,
           }}
         >
-          {/* 用户信息入口（独立悬浮） */}
+          {/* 用户信息入口 */}
           <View
             onPress={props.onSettings}
             role="button"
             accessibilityLabel={`账户：${props.userName()}`}
             style={{
-              flex: 1,
-              minWidth: 0,
               flexDirection: "row",
               alignItems: "center",
               gap: 10,
@@ -726,31 +720,6 @@ export default function Sidebar(props: {
             <Text numberOfLines={1} style={{ flex: 1, fontSize: 14.5, fontWeight: "500" }}>
               {props.userName()}
             </Text>
-          </View>
-
-          {/* 设置按钮（独立悬浮） */}
-          <View
-            onPress={props.onSettings}
-            role="button"
-            accessibilityLabel="设置"
-            style={{
-              width: 32,
-              height: 32,
-              borderRadius: 10,
-              alignItems: "center",
-              justifyContent: "center",
-              flexShrink: 0,
-              transitionProperty: "background-color, transform",
-              transitionDuration: 140,
-              transitionTimingFunction: "ease-out",
-            }}
-            hoverStyle={{ backgroundColor: "rgba(0,0,0,0.05)" }}
-            activeStyle={{
-              backgroundColor: "rgba(0,0,0,0.09)",
-              transform: [{ scale: 0.94 }],
-            }}
-          >
-            <Icons name="settings" size={17} color="rgba(0,0,0,0.5)" />
           </View>
         </View>
       )}

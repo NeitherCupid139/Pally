@@ -32,10 +32,17 @@ import { ScrollShadow } from "../../../../apps/gallery/src/kit-controls"
 import { Input as KitInput, Select, selectFlat, Switch } from "../../../../apps/gallery/src/kit-forms"
 import { AlertDialog, Modal } from "../../../../apps/gallery/src/kit-overlays"
 import { ToggleButton } from "../../../../apps/gallery/src/kit-buttons"
-import type { Bot } from "../data"
+import {
+  SAMPLE_DELIVERABLES,
+  SAMPLE_RESOURCES,
+  type Bot,
+  type DeliverableFile,
+  type RuntimeResource,
+} from "../data"
 import { Icons, type IconsName } from "../../../components/src/Icons"
 import Avatar from "./Avatar"
-import type { Task } from "./Tasks"
+import ComputerScreen, { type Screen } from "./ComputerScreen"
+import { CLI_BOT, type Task } from "./Tasks"
 import { getItem, setItem } from "../store"
 import { bridgeCommand } from "../bridge"
 
@@ -1033,6 +1040,358 @@ function AutomationEditor(props: {
   )
 }
 
+/* ----------------------- 侧栏多标签：当前电脑 / 资源 / 交付文件 / 时间线 */
+
+/** 右侧面板的四页（2026-10-30 人工指示：对话页的电脑按钮与时间线按钮共用同一
+ *  面板，时间线成为第四页）。`App` 持有选中页，两个入口只是预设的标签不同。 */
+export type SidePanelTab = "computer" | "resources" | "deliverables" | "timeline"
+
+export const SIDE_PANEL_TABS: { id: SidePanelTab; label: string }[] = [
+  { id: "computer", label: "当前电脑" },
+  { id: "resources", label: "资源" },
+  { id: "deliverables", label: "交付文件" },
+  { id: "timeline", label: "时间线" },
+]
+
+/** 当前电脑：复刻 `ComputerScreen` 的沙箱桌面（真实画面帧属 P1，见 COMPAT C-62），
+ *  上方是身份与连接状态，下方是可切的一屏与「接管操作」开关。 */
+function ComputerTab(props: { bot: () => Bot; full: () => boolean; desktop: boolean }) {
+  const screen = signal<Screen>("accounts")
+  const controlled = signal(false)
+  const copied = signal(false)
+  const copySnapshot = () => {
+    copied.set(true)
+    setTimeout(() => copied.set(false), 1600)
+  }
+  const SCREENS: { id: Screen; label: string }[] = [
+    { id: "desktop", label: "桌面" },
+    { id: "accounts", label: "账户" },
+    { id: "login", label: "登录" },
+  ]
+  const INFO: [string, string][] = [
+    ["运行环境", "macOS 沙箱 · ARM64"],
+    ["虚拟分辨率", "1440 × 900"],
+    ["密钥与输入", "只留在本机，不出沙箱"],
+  ]
+  return (
+    <ScrollShadow
+      style={{ flex: 1, minHeight: 0 }}
+      edge={PANEL}
+      contentStyle={{ paddingHorizontal: 16, paddingBottom: 28, gap: 12 }}
+    >
+      {/* 身份与连接状态 */}
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingTop: 4 }}>
+        <Avatar look={props.bot()} members={props.bot().members} size={34} />
+        <View style={{ minWidth: 0, flex: 1 }}>
+          <Text numberOfLines={1} style={{ fontSize: 14, fontWeight: "600" }}>
+            {props.bot().name} 的电脑
+          </Text>
+          <Text numberOfLines={1} style={{ fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}>
+            隔离沙箱 · 画面不在本机品行
+          </Text>
+        </View>
+        <View
+          style={{
+            flexShrink: 0,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 5,
+            paddingHorizontal: 9,
+            paddingVertical: 4,
+            borderRadius: 999,
+            backgroundColor: "#E6EEFD",
+          }}
+        >
+          <View style={{ width: 6, height: 6, borderRadius: 999, backgroundColor: "#2F6BEA" }} />
+          <Text style={{ fontSize: 11, fontWeight: "600", color: "#2457C5" }}>已连接</Text>
+        </View>
+      </View>
+
+      {/* 画面：`ComputerScreen` 自己是绝对定位，给定高容器才铺得满。 */}
+      <View
+        style={{
+          position: "relative",
+          width: "100%",
+          height: props.full() ? 520 : props.desktop ? 340 : 300,
+          borderRadius: 16,
+          overflow: "hidden",
+          backgroundColor: "#1f5b8c",
+        }}
+      >
+        <ComputerScreen
+          screen={screen()}
+          interactive={controlled()}
+          bot={{ name: props.bot().name, color: props.bot().color }}
+        />
+      </View>
+
+      {/* 画面切换 + 接管开关 */}
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          {SCREENS.map((s) => (
+            <StyledButton
+              label={s.label}
+              size="sm"
+              variant={screen() === s.id ? 2 : 4}
+              onPress={() => screen.set(s.id)}
+            />
+          ))}
+        </View>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.55)" }}>接管操作</Text>
+          <Switch checked={controlled} onChange={controlled.set} size="sm" />
+        </View>
+      </View>
+      <Text style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}>
+        {controlled()
+          ? "已接管：现在的键鼠输入直接送到这台电脑，助理暂停操作。"
+          : "关闭时由助理自行操作；需要自己输（验证码、密码）时打开接管。"}
+      </Text>
+
+      {/* 系统信息卡 */}
+      <View
+        style={{
+          padding: 12,
+          borderRadius: 12,
+          backgroundColor: "#fff",
+          borderWidth: 1,
+          borderColor: "rgba(0,0,0,0.06)",
+          gap: 8,
+        }}
+      >
+        {INFO.map(([k, v]) => (
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+            <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.45)" }}>{k}</Text>
+            <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: "500" }}>
+              {v}
+            </Text>
+          </View>
+        ))}
+      </View>
+
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        <StyledButton
+          label={copied() ? "已复制" : "复制画面快照"}
+          icon={copied() ? "check" : "copy"}
+          variant={4}
+          size="sm"
+          onPress={copySnapshot}
+        />
+        <StyledButton
+          label="重置会话"
+          icon="rotate-ccw"
+          variant={4}
+          size="sm"
+          onPress={() => {
+            screen.set("desktop")
+            controlled.set(false)
+          }}
+        />
+      </View>
+    </ScrollShadow>
+  )
+}
+
+/** 资源：这台电脑可用的引擎 / 存储 / 授权应用 / 任务执行能力。
+ *  数据先用 `SAMPLE_RESOURCES`（本地示例），接上真值只换来源。 */
+function ResourcesTab(props: { full: () => boolean }) {
+  const CAT: Record<RuntimeResource["category"], { icon: IconsName; tint: string; fg: string }> = {
+    model: { icon: "sparkles", tint: "#E6EEFD", fg: "#2457C5" },
+    storage: { icon: "hard-drive", tint: "rgba(0,0,0,0.06)", fg: "rgba(0,0,0,0.55)" },
+    app: { icon: "plug", tint: "#E4F3EA", fg: "#1F8A47" },
+    compute: { icon: "square-terminal", tint: "#ECEBF9", fg: "#5B54C4" },
+  }
+  const STATS: [string, string][] = [
+    ["已启用", `${SAMPLE_RESOURCES.filter((r) => r.highlight).length} / ${SAMPLE_RESOURCES.length}`],
+    ["已授权应用", "6 个"],
+    ["本地占用", "142 MB"],
+  ]
+  return (
+    <ScrollShadow
+      style={{ flex: 1, minHeight: 0 }}
+      edge={PANEL}
+      contentStyle={{ paddingHorizontal: 16, paddingBottom: 28, gap: 10 }}
+    >
+      <View style={{ flexDirection: "row", gap: 8, paddingTop: 4 }}>
+        {STATS.map(([k, v]) => (
+          <View
+            style={{
+              flex: 1,
+              minWidth: 0,
+              padding: 12,
+              borderRadius: 12,
+              backgroundColor: "#fff",
+              borderWidth: 1,
+              borderColor: "rgba(0,0,0,0.06)",
+              gap: 2,
+            }}
+          >
+            <Text numberOfLines={1} style={{ fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}>
+              {k}
+            </Text>
+            <Text style={{ fontSize: 15, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{v}</Text>
+          </View>
+        ))}
+      </View>
+
+      {SAMPLE_RESOURCES.map((r) => {
+        const c = CAT[r.category]
+        return (
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 10,
+              padding: 12,
+              borderRadius: 12,
+              backgroundColor: "#fff",
+              borderWidth: 1,
+              borderColor: "rgba(0,0,0,0.06)",
+            }}
+          >
+            <View
+              style={{
+                width: 32,
+                height: 32,
+                flexShrink: 0,
+                borderRadius: 10,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: c.tint,
+              }}
+            >
+              <Icons name={c.icon} size={16} color={c.fg} />
+            </View>
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <Text numberOfLines={1} style={{ fontSize: 13.5, fontWeight: "600" }}>
+                {r.title}
+              </Text>
+              <Text
+                numberOfLines={props.full() ? 2 : 1}
+                style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}
+              >
+                {r.sub}
+              </Text>
+            </View>
+            <Text style={{ flexShrink: 0, fontSize: 11.5, fontWeight: "600", color: "#22A355" }}>
+              {r.status}
+            </Text>
+          </View>
+        )
+      })}
+
+      <Text style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.4)" }}>
+        这里列出助理这台电脑能碰到的资源；额度与网关属服务端策略，本机只做只读展示。
+      </Text>
+    </ScrollShadow>
+  )
+}
+
+/** 交付文件：助理真的交出来的成品（示例数据；真实文件落盘后再接）。 */
+function DeliverablesTab(props: { full: () => boolean }) {
+  const EXT: Record<DeliverableFile["ext"], { tint: string; fg: string }> = {
+    pdf: { tint: "#FBE9E7", fg: "#C0392B" },
+    docx: { tint: "#E6EEFD", fg: "#2457C5" },
+    xlsx: { tint: "#E4F3EA", fg: "#1F8A47" },
+    json: { tint: "#ECEBF9", fg: "#5B54C4" },
+    zip: { tint: "rgba(0,0,0,0.06)", fg: "rgba(0,0,0,0.55)" },
+  }
+  const copied = signal<string | null>(null)
+  const copy = (id: string) => {
+    copied.set(id)
+    setTimeout(() => copied.set(null), 1600)
+  }
+  return (
+    <ScrollShadow
+      style={{ flex: 1, minHeight: 0 }}
+      edge={PANEL}
+      contentStyle={{ paddingHorizontal: 16, paddingBottom: 28, gap: 10 }}
+    >
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "baseline",
+          justifyContent: "space-between",
+          gap: 8,
+          paddingTop: 4,
+        }}
+      >
+        <Text style={{ fontSize: 13, fontWeight: "600" }}>最近交付</Text>
+        <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.4)" }}>
+          共 {SAMPLE_DELIVERABLES.length} 份 · 保留 30 天
+        </Text>
+      </View>
+
+      {SAMPLE_DELIVERABLES.map((d) => {
+        const c = EXT[d.ext]
+        return (
+          <View
+            style={{
+              padding: 12,
+              borderRadius: 12,
+              backgroundColor: "#fff",
+              borderWidth: 1,
+              borderColor: "rgba(0,0,0,0.06)",
+              gap: 8,
+            }}
+          >
+            <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10 }}>
+              <View
+                style={{
+                  width: 34,
+                  height: 34,
+                  flexShrink: 0,
+                  borderRadius: 10,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: c.tint,
+                }}
+              >
+                <Text style={{ fontSize: 10, fontWeight: "700", color: c.fg, letterSpacing: 0.2 }}>
+                  {d.ext.toUpperCase()}
+                </Text>
+              </View>
+              <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                <Text numberOfLines={2} style={{ fontSize: 13, fontWeight: "600", lineHeight: 17 }}>
+                  {d.name}
+                </Text>
+                <Text
+                  numberOfLines={props.full() ? 2 : 1}
+                  style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}
+                >
+                  {d.desc}
+                </Text>
+              </View>
+            </View>
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
+              }}
+            >
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0, flex: 1 }}>
+                <View style={{ width: 8, height: 8, borderRadius: 999, backgroundColor: d.botColor }} />
+                <Text numberOfLines={1} style={{ fontSize: 11.5, color: "rgba(0,0,0,0.5)" }}>
+                  {d.botName} · {d.time} · {d.size}
+                </Text>
+              </View>
+              <StyledButton
+                label={copied() === d.id ? "已复制路径" : "复制路径"}
+                icon={copied() === d.id ? "check" : "copy"}
+                variant={4}
+                size="sm"
+                onPress={() => copy(d.id)}
+              />
+            </View>
+          </View>
+        )
+      })}
+    </ScrollShadow>
+  )
+}
+
 /* ------------------------------------------------------------------ 面板 */
 
 /** 右侧时间线面板。`visible` / `full` 均为访问器（C-28）。
@@ -1050,7 +1409,20 @@ export default function Timeline(props: {
   onOpenBot: (id: string) => void
   /** 桌面 = 停靠列 / 展开占满主内容区；移动 = 占满整行（整页）。 */
   desktop: boolean
+  /** 侧栏多标签选中页：当前电脑 / 资源 / 交付文件 / 时间线。 */
+  tab?: () => SidePanelTab
+  onTabChange?: (t: SidePanelTab) => void
+  /** 当前处于对话模式时的 Bot 身份（用于展示当前电脑壁纸与光标）。 */
+  bot?: () => Bot | null
+  connections?: () => Record<string, boolean>
 }) {
+  const internalTab = signal<SidePanelTab>("timeline")
+  const curTab = () => (props.tab ? props.tab() : internalTab())
+  const setTab = (t: SidePanelTab) => {
+    if (props.onTabChange) props.onTabChange(t)
+    internalTab.set(t)
+  }
+  const currentBot = () => (props.bot ? props.bot() : null) ?? CLI_BOT
   // 选中日 = **相对今天的天数**（月历选 5 天条之外的日期也能表达）。
   const day = signal(0)
   const now = new Date()
@@ -1175,24 +1547,66 @@ export default function Timeline(props: {
             : [{ translateX: props.desktop ? slide : 0 }, { translateY: props.desktop ? 0 : slide }],
         }}
       >
-        {/* 头 */}
+        {/* 头：4 个 Tab 切换 + 全屏/收起 + 关闭 */}
         <View
           style={{
             flexShrink: 0,
             flexDirection: "row",
             alignItems: "center",
             justifyContent: "space-between",
-            paddingHorizontal: props.full() ? 22 : 16,
-            paddingTop: 16,
-            paddingBottom: props.full() ? 12 : 4,
+            paddingHorizontal: props.full() ? 22 : 12,
+            paddingTop: 14,
+            paddingBottom: props.full() ? 12 : 8,
+            borderBottomWidth: 1,
+            borderBottomColor: "rgba(0,0,0,0.06)",
+            gap: 8,
           }}
         >
-          <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "baseline", gap: 8 }}>
-            <Text style={{ fontSize: 15.5, fontWeight: "600", letterSpacing: -0.3 }}>时间线</Text>
-            <Text numberOfLines={1} style={{ fontSize: 11.5, color: "rgba(0,0,0,0.4)" }}>{dayLabel(now, day())}</Text>
+          {/* 四标签分段切换 */}
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              backgroundColor: "rgba(0,0,0,0.06)",
+              borderRadius: 10,
+              padding: 2,
+              flexShrink: 1,
+              minWidth: 0,
+            }}
+          >
+            {SIDE_PANEL_TABS.map((t) => {
+              const active = () => curTab() === t.id
+              return (
+                <View
+                  onPress={() => setTab(t.id)}
+                  role="button"
+                  accessibilityLabel={t.label}
+                  style={{
+                    paddingHorizontal: props.full() ? 12 : 7,
+                    paddingVertical: 5,
+                    borderRadius: 8,
+                    backgroundColor: active() ? "#fff" : "transparent",
+                    boxShadow: active() ? "0 1px 3px rgba(0,0,0,0.08)" : undefined,
+                    cursor: "pointer",
+                  }}
+                >
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      fontSize: 12,
+                      fontWeight: active() ? "600" : "500",
+                      color: active() ? "#050505" : "rgba(0,0,0,0.55)",
+                    }}
+                  >
+                    {t.label}
+                  </Text>
+                </View>
+              )
+            })}
           </View>
-          {/* 展开态右栏可在「日程 / 自动化」两页间切换；停靠态只有议程。 */}
-          <If when={props.full()}>
+
+          {/* 展开态右栏可在「日程 / 自动化」两页间切换（仅在时间线且全屏时） */}
+          <If when={props.full() && curTab() === "timeline"}>
             <View style={{ flexShrink: 0, flexDirection: "row", alignItems: "center", marginRight: 6 }}>
               <ToggleButton
                 label="日程"
@@ -1227,7 +1641,7 @@ export default function Timeline(props: {
               />
             ) : props.desktop ? (
               <StyledButton
-                label="全屏时间线"
+                label="全屏"
                 icon="maximize-2"
                 iconOnly
                 variant={2}
@@ -1235,9 +1649,27 @@ export default function Timeline(props: {
                 onPress={() => props.onFull(true)}
               />
             ) : null}
-            <StyledButton label="关闭时间线" icon="x" iconOnly variant={2} size="md" onPress={props.onClose} />
+            <StyledButton label="关闭" icon="x" iconOnly variant={2} size="md" onPress={props.onClose} />
           </View>
         </View>
+
+        {/* Tab 1: 当前电脑 */}
+        <If when={curTab() === "computer"}>
+          <ComputerTab bot={currentBot} full={() => props.full()} desktop={props.desktop} />
+        </If>
+
+        {/* Tab 2: 资源 */}
+        <If when={curTab() === "resources"}>
+          <ResourcesTab full={() => props.full()} />
+        </If>
+
+        {/* Tab 3: 交付文件 */}
+        <If when={curTab() === "deliverables"}>
+          <DeliverablesTab full={() => props.full()} />
+        </If>
+
+        {/* Tab 4: 时间线 */}
+        <If when={curTab() === "timeline"}>
 
         {/* 展开态：完整日历（月历 + 议程 / 自动化两页），占满主内容区、无遮罩。 */}
         <If when={props.full()}>
@@ -1338,6 +1770,7 @@ export default function Timeline(props: {
               onOpenAuto={openAuto}
             />
           </ScrollShadow>
+        </If>
         </If>
 
         {/* 编辑自动化：本地 signal 驱动，保存即写回列表。 */}

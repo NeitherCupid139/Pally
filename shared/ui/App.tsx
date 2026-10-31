@@ -24,7 +24,7 @@ import Onboarding, {
 } from "./src/components/Onboarding"
 import { SettingsDialog, SettingsPage } from "./src/components/Settings"
 import Sidebar from "./src/components/Sidebar"
-import Timeline from "./src/components/Timeline"
+import Timeline, { type SidePanelTab } from "./src/components/Timeline"
 import TasksPage, { cliTasks, deriveTasks, TabBar, type Task, type Tab } from "./src/components/Tasks"
 import type { AppId, Bot, Message, Prefs } from "./src/data"
 import {
@@ -423,6 +423,7 @@ export function App(): JSX.Element {
     const nb: Bot = {
       id,
       name: d.name,
+      desc: d.desc,
       color: d.color,
       shape: d.shape,
       face: d.face,
@@ -481,12 +482,16 @@ export function App(): JSX.Element {
   const openSearch = () => searchOpen.set(true)
   const closeSearch = () => searchOpen.set(false)
 
-  /** 右侧时间线面板：首页与对话页右上角共用同一个入口与开关。
-   *  `timelineFull`：展开态——时间线占满整个主内容区（Home / Chat 同帧隐藏），
-   *  **不是浮层、没有遮罩**（2026-10-28 人工指示）。 */
+  /** 右侧多标签工作面板（当前电脑 / 资源 / 交付文件 / 时间线）：
+   *  首页与对话页右上角共用同一个面板，两个入口分别预设到对应 tab。
+   *  `timelineFull`：展开态——占满整个主内容区（Home / Chat 同帧隐藏）。 */
   const timelineOpen = signal(false)
   const timelineFull = signal(false)
-  const openTimeline = () => timelineOpen.set(true)
+  const sideTab = signal<SidePanelTab>("timeline")
+  const openSidePanel = (t: SidePanelTab = "timeline") => {
+    sideTab.set(t)
+    timelineOpen.set(true)
+  }
   const closeTimeline = () => {
     timelineOpen.set(false)
     timelineFull.set(false)
@@ -659,7 +664,7 @@ export function App(): JSX.Element {
         onConnect={(app) => connections.update((c) => ({ ...c, [app]: true }))}
         onOpen={select}
         onNew={() => openDialog("new-bot")}
-        onTimeline={openTimeline}
+        onTimeline={() => openSidePanel("timeline")}
         timelineOpen={() => timelineOpen()}
       />
 
@@ -698,7 +703,8 @@ export function App(): JSX.Element {
           onBack={goHome}
           onHome={goHome}
           onSend={send}
-          onTimeline={openTimeline}
+          onTimeline={() => openSidePanel("timeline")}
+          onOpenComputer={() => openSidePanel("computer")}
           timelineOpen={() => timelineOpen()}
           queue={() => {
             const list = queuedMessages().filter((q) => !q.botId || q.botId === bot()?.id)
@@ -712,21 +718,21 @@ export function App(): JSX.Element {
         />
       </If>
 
-      {/* 时间线面板：右侧停靠列（不开遮罩，像左栏一样是布局里的一列），
-          首页与对话页右上角同一个入口与开关。挂在主行末尾，开着时把
+      {/* 多标签工作面板（当前电脑/资源/交付文件/时间线）：右侧停靠列，
+          首页与对话页右上角同一个面板。挂在主行末尾，开着时把
           Home / Chat 挤窄；移动端占满整行（等同整页，同帧 Home / Chat 隐藏）。 */}
       <If when={onboarded() === true}>
         <Timeline
-          // 开关即显隐：桌面是右侧停靠列（展开后占满主内容区），移动端占满整页
-          // （同帧藏掉 Home / 任务页 / Chat，由各自的 visible 条件负责）。
           visible={() => timelineOpen()}
-          /** 展开态：布局里的一列（flex 1），不是浮层——无背景幕、不盖内容，
-           *  而是把 Home / Chat 整个挤出去。 */
           full={() => timelineFull()}
           onFull={(v) => timelineFull.set(v)}
           onClose={closeTimeline}
           tasks={derivedTasks}
           desktop={desktop}
+          tab={() => sideTab()}
+          onTabChange={(t) => sideTab.set(t)}
+          bot={() => bot()}
+          connections={() => connections()}
           onOpenBot={(id) => {
             closeTimeline()
             select(id)
