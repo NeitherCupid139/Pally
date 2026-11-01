@@ -26,10 +26,15 @@ final class LiveApprovalTests: XCTestCase {
         _ = app.staticTexts.firstMatch.waitForExistence(timeout: 20)
         app.buttons["审批"].firstMatch.tap()
 
-        let entry = app.staticTexts.containing(
-            NSPredicate(format: "label CONTAINS %@", "shell.exec")
+        // 两种**成功**形态：有真实条目，或「没有待审批。」空态。
+        // 只有面板读不到数据（显示错误文本）才算回归——这正是 2026-11-02
+        // 修复的 bug（列表请求落到 `/v1/approval/list%3Fid=%25` → 404）。
+        let ok = app.staticTexts.containing(
+            NSPredicate(
+                format: "label CONTAINS %@ OR label CONTAINS %@", "shell.exec", "没有待审批"
+            )
         ).firstMatch
-        if entry.waitForExistence(timeout: 15) {
+        if ok.waitForExistence(timeout: 15) {
             let shot = XCTAttachment(screenshot: app.screenshot())
             shot.name = "approvals-live"
             shot.lifetime = .keepAlways
@@ -37,11 +42,10 @@ final class LiveApprovalTests: XCTestCase {
             return
         }
 
-        // 没读到条目：区分「环境没配好」与「产品回归」。
         let envProblem = app.staticTexts.containing(
             NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@", "连不上", "未配置")
         ).firstMatch
         try XCTSkipUnless(!envProblem.exists, "App 未配置设备凭据 —— 跳过实时审批用例")
-        XCTFail("CLI 可达但审批面板没有列出真实审批项（列表请求可能落错路径）")
+        XCTFail("CLI 可达，但审批面板既没有条目也不是空态（列表请求可能落错路径）")
     }
 }

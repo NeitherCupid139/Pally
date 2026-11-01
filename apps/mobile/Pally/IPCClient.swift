@@ -409,6 +409,126 @@ final class IPCClient {
         }
     }
 
+    // ---------- 与 shared/ui 的 `bridgeCommand` 对齐（缺一个＝该动作在 iOS 上静默失效） ----------
+
+    private func nowMs() -> Int { Int(Date().timeIntervalSince1970 * 1000) }
+
+    /// 取消任务（UI `cancelTask`）。
+    func cancelTask(_ taskId: String, completion: @escaping (Result<Void, IPCError>) -> Void) {
+        let body: [String: Any] = [
+            "schema_version": 1,
+            "idempotency_key": "cancel-\(taskId)-\(nowMs())",
+            "client": "ios-bridge",
+            "task_id": taskId,
+        ]
+        request("POST", "v1/task/cancel", body: body, nativeOnly: false) { result in
+            switch result {
+            case .failure(let e): completion(.failure(e))
+            case .success: completion(.success(()))
+            }
+        }
+    }
+
+    /// 引导运行中的任务（UI `steerTask`）。
+    func steerTask(_ taskId: String, completion: @escaping (Result<Void, IPCError>) -> Void) {
+        let body: [String: Any] = [
+            "schema_version": 1,
+            "idempotency_key": "steer-\(taskId)-\(nowMs())",
+            "client": "ios-bridge",
+            "task_id": taskId,
+        ]
+        request("POST", "v1/task/steer", body: body, nativeOnly: false) { result in
+            switch result {
+            case .failure(let e): completion(.failure(e))
+            case .success: completion(.success(()))
+            }
+        }
+    }
+
+    /// 任务详情（UI `taskDetail`）：返回 `TaskView` 的 data。
+    func taskDetail(
+        _ taskId: String, completion: @escaping (Result<[String: Any], IPCError>) -> Void
+    ) {
+        let encoded = taskId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? taskId
+        request("GET", "v1/task/show?id=\(encoded)", nativeOnly: false) { result in
+            switch result {
+            case .failure(let e): completion(.failure(e))
+            case .success(let obj):
+                completion(.success((obj["data"] as? [String: Any]) ?? [:]))
+            }
+        }
+    }
+
+    /// 建议决定（UI `suggestDecide`；原生专用接口）。
+    func suggestDecide(
+        id: String, decision: String, completion: @escaping (Result<Void, IPCError>) -> Void
+    ) {
+        let body: [String: Any] = [
+            "schema_version": 1,
+            "idempotency_key": "suggest-\(id)-\(nowMs())",
+            "client": "ios-native",
+            "id": id,
+            "decision": decision,
+        ]
+        request("POST", "v1/suggest/decide", body: body, nativeOnly: true) { result in
+            switch result {
+            case .failure(let e): completion(.failure(e))
+            case .success: completion(.success(()))
+            }
+        }
+    }
+
+    /// 联邦收件箱条目标记已读（UI `fedMarkRead`；不删除数据）。
+    func fedMarkRead(_ messageId: String, completion: @escaping (Result<Void, IPCError>) -> Void) {
+        let body: [String: Any] = [
+            "schema_version": 1,
+            "idempotency_key": "fed-mark-\(messageId)-\(nowMs())",
+            "client": "ios-bridge",
+            "message_id": messageId,
+        ]
+        request("POST", "v1/federation/mark-read", body: body, nativeOnly: true) { result in
+            switch result {
+            case .failure(let e): completion(.failure(e))
+            case .success: completion(.success(()))
+            }
+        }
+    }
+
+    /// 该对端的有效规则（联邦面板用；`federation/peers` 的 data）。
+    func federationPeers(completion: @escaping (Result<[String: Any], IPCError>) -> Void) {
+        request("GET", "v1/federation/peers", nativeOnly: false) { result in
+            switch result {
+            case .failure(let e): completion(.failure(e))
+            case .success(let obj):
+                completion(.success((obj["data"] as? [String: Any]) ?? [:]))
+            }
+        }
+    }
+
+    /// 多接收方共享（UI `fedShare`）：壳只转发意图，授权判定全在 CLI。
+    func fedShare(
+        peers: [String],
+        fields: [String: Any],
+        ttl: Int = 600,
+        completion: @escaping (Result<[String: Any], IPCError>) -> Void
+    ) {
+        let body: [String: Any] = [
+            "schema_version": 1,
+            "idempotency_key": "fed-share-\(nowMs())",
+            "client": "ios-bridge",
+            "peers": peers,
+            "fields": fields,
+            "ttl": ttl,
+        ]
+        request("POST", "v1/federation/share", body: body, nativeOnly: true) { result in
+            switch result {
+            case .failure(let e): completion(.failure(e))
+            case .success(let obj):
+                completion(.success((obj["data"] as? [String: Any]) ?? [:]))
+            }
+        }
+    }
+
     /// 快照（任务 + 待审批）的 JSON 字符串——宿主桥 `emit("snapshot", …)` 的载荷。
     /// 任一请求失败都返回失败；CLI 未运行时轮询方静默跳过。
     func snapshot(completion: @escaping (Result<String, IPCError>) -> Void) {

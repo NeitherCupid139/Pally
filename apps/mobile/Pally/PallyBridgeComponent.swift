@@ -85,8 +85,55 @@ final class PallyBridgeComponent: NSObject, NshComponent {
                 UINavigationController(rootViewController: ApprovalsViewController()),
                 animated: true
             )
+        case "cancelTask":
+            guard let taskId = args?["taskId"] as? String else { return }
+            IPCClient.shared.cancelTask(taskId) { result in
+                if case .failure(let e) = result { NSLog("pally: 取消任务失败：\(e.message)") }
+            }
+        case "steerTask":
+            guard let taskId = args?["taskId"] as? String else { return }
+            IPCClient.shared.steerTask(taskId) { result in
+                if case .failure(let e) = result { NSLog("pally: 引导任务失败：\(e.message)") }
+            }
+        case "taskDetail":
+            guard let taskId = args?["taskId"] as? String else { return }
+            IPCClient.shared.taskDetail(taskId) { [weak self] result in
+                guard let self else { return }
+                // 与桌面桥同形：`{ok, detail, error}` 的 JSON 字符串。
+                var payload: [String: Any] = ["ok": false, "detail": NSNull(), "error": NSNull()]
+                switch result {
+                case .failure(let e):
+                    payload["error"] = e.message
+                case .success(let detail):
+                    payload["ok"] = true
+                    payload["detail"] = detail
+                }
+                if let data = try? JSONSerialization.data(withJSONObject: payload),
+                   let json = String(data: data, encoding: .utf8) {
+                    self.ctx.emit("taskDetail", json)
+                }
+            }
+        case "suggestDecide":
+            guard let id = args?["id"] as? String else { return }
+            let decision = args?["decision"] as? String ?? "dismiss"
+            IPCClient.shared.suggestDecide(id: id, decision: decision) { result in
+                if case .failure(let e) = result { NSLog("pally: 建议决定失败：\(e.message)") }
+            }
+        case "fedMarkRead":
+            guard let id = args?["id"] as? String else { return }
+            IPCClient.shared.fedMarkRead(id) { result in
+                if case .failure(let e) = result { NSLog("pally: 标记联邦已读失败：\(e.message)") }
+            }
+        case "fedShare":
+            let peers = (args?["peers"] as? [String]) ?? []
+            let fields = (args?["fields"] as? [String: Any]) ?? [:]
+            guard !peers.isEmpty, !fields.isEmpty else { return }
+            let ttl = (args?["ttl"] as? NSNumber)?.intValue ?? 600
+            IPCClient.shared.fedShare(peers: peers, fields: fields, ttl: ttl) { result in
+                if case .failure(let e) = result { NSLog("pally: 联邦共享失败：\(e.message)") }
+            }
         default:
-            break
+            NSLog("pally: 未知桥命令 \(name)（UI 与壳不一致）")
         }
     }
 

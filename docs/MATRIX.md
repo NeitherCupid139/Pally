@@ -78,6 +78,7 @@ cd shared/ui && nsh check
 
 | 缺陷 | 现象 | 根因 | 修复 |
 | --- | --- | --- | --- |
+| **宿主桥从未挂载** | 两个壳都不轮询快照、`bridgeCommand` 全部静默失效（聊天发送不建任务、取消/引导/共享都无反应）；界面只剩样例数据 | `shared/ui/App.tsx` 只 `import` 了 `PallyBridgeView`，**没有在树里渲染**（注释还写着「必须挂在根节点」） | 在根 `<View>` 内、引导分支之外补 `<PallyBridgeView />`；实测 iOS 聊天发送 → CLI 出现 `iOS 桥闭环 …`（state=running） |
 | macOS 云端回退 404 | 本机 CLI 不可达且配了 Relay 时仍拿不到数据 | `request_relay` 只拼 `{base}{path}`，缺数据面路由前缀 `/c/<device_id>/`（`apps/server/src/index.ts` 的正则） | 抽出 `relay_url()` 拼 `/c/<agent><path>`，单测锁定两种写法；iOS 侧同规则 |
 | 审批列表永远读不到数据 | 「审批」面板只显示错误/空，即使 CLI 里确有审批 | `URL.appendingPathComponent` 把查询串里的 `?` 编码成 `%3F`，请求落到 `/v1/approval/list%3Fid=%25` → 404 | 改用 `URL(string:path, relativeTo: base)`；实测面板列出 CLI 的真实 `shell.exec` 审批（`LiveApprovalTests`） |
 | 启动即崩溃（SIGTRAP） | 图标点开后立刻回桌面；崩溃报告 faulting frame 为 `UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption` | 壳用「AppDelegate 建 window」的旧生命周期，未声明 `UIApplicationSceneManifest`；iOS 26/27 起强制 UIScene | 新增 `SceneDelegate`（`UIWindowSceneDelegate`）+ `project.yml` 声明 scene manifest；`AppDelegate` 只留进程级回调 |
@@ -89,10 +90,12 @@ cd shared/ui && nsh check
 **仍未覆盖**：需要触控交互的界面（任务页、审批面板、密钥设置、composer 发送键 P0.16）
 在无 touch 注入工具的自动化环境下未逐项点验，仍需人工过一遍。
 
-**已自动化**（`apps/mobile/PallyUITests`，5 项 XCUITest）：
+**已自动化**（`apps/mobile/PallyUITests`，7 项 XCUITest，其中 2 项需运行中的 `pally serve`、缺失时跳过）：
 1. 启动后渲染出可读文本（**回归护栏**：回退 UIScene 生命周期时该项实测失败，恢复后通过）；
 2. 四个原生入口「审批 / 密钥 / 连接 / 组件」可达、可打开、可关闭；
 3. **审批面板渲染出标题与内容**（空态或列表，非空白页）；
 4. **密钥面板渲染出标题与「Key 只进 OS Keychain」说明**（P0.11 的原生边界）；
-5. 首屏截图作为附件存档（人工复核不必重搭环境）。
+5. 首屏截图作为附件存档（人工复核不必重搭环境）；
+6. **实时审批**（`LiveApprovalTests`）：面板列出 CLI 的真实条目或「没有待审批。」空态，出现错误文本即失败；
+7. **实时闭环**（`LiveChatTests`）：聊天输入 → 发送 → 桥建任务（CLI 侧实测出现对应任务）。
 CI 的 `ios-ui` job 在 macOS runner 上跑同一套。

@@ -626,6 +626,10 @@ export function App(): JSX.Element {
           - PallyBridge：快照轮询 + 模型导入扫描都依赖它挂载；首启时界面
             直接进 Onboarding，挂在分支内部的话引导页的「一键导入模型」
             卡永远收不到数据（C-30）。 */}
+      {/* 隐形宿主组件**必须挂载**：没有它 `bridgeCommand` 全是空操作、
+          快照永不轮询（2026-11-02 实测：iOS 聊天发送后 CLI 无任务）。
+          挂在引导页之外，保证首启的「一键导入模型」也能收到数据（C-30）。 */}
+      <PallyBridgeView />
       {/* 桥掉线横幅：挂在根部（与 Modal 同层），任何页面都能看到。 */}
       <BridgeBanner
         visible={() => onboarded() === true && !bannerDismissed()}
