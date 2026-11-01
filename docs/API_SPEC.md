@@ -110,6 +110,10 @@ sequenceDiagram
 
 ## 4. 方法族总览
 
+**快照锁定**：`pally contract` 的骨架由 `apps/cli/tests/contract_snapshot.rs` 与
+`tests/fixtures/contract-v1.ts` 逐字比对——任何改动都会让 CI 变红，必须在评审里显式
+出现（只允许**增加**行；不兼容变更须升主版本）。
+
 风险分级口径见 [`ARCHITECTURE.md` §4.1](ARCHITECTURE.md)（不在此复制）。`状态` 列：**已实现** = 代码存在端点；**P1 / P2** = 未实现并按 ROADMAP 规划。所有路径均以 `/v1` 为前缀。
 
 | 方法族 | 端点 | 状态 |

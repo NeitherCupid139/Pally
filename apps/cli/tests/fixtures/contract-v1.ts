@@ -1,0 +1,142 @@
+// 契约 v1 —— 由 apps/cli/src/api/ 生成，手写无效
+//
+// 端点清单（v1，只增不改）：
+//   GET  /v1/health
+//   POST /v1/task/create | /v1/task/run | /v1/task/cancel | /v1/task/steer
+//   POST /v1/task/resume | /v1/task/abandon
+//   POST /v1/task/dep | /v1/task/schedule
+//   GET  /v1/task/list | /v1/task/show | /v1/task/graph
+//   GET  /v1/audit/list
+//   GET  /v1/sync/events      POST /v1/sync/ack
+//   GET  /v1/suggest/list    POST /v1/suggest/decide
+//   GET  /v1/usage
+//   GET  /v1/approval/list   POST /v1/approval/decide
+//   GET  /v1/secret/status   POST /v1/secret/set | /v1/secret/clear
+//   POST /v1/device/register | /v1/device/revoke | /v1/device/heartbeat | /v1/device/pubkey
+//   GET  /v1/device/list
+//   POST /v1/auth/ticket
+//   GET  /v1/model/import/scan  POST /v1/model/import/apply
+//   POST /v1/policy/evaluate
+//   GET  /v1/connector/mail/list | /v1/connector/reminders/list | /v1/connector/calendar/list
+//   GET  /v1/federation/inbox | /v1/federation/peers
+//   POST /v1/federation/send | /v1/federation/deliver | /v1/federation/share
+//   POST /v1/federation/mark-read
+//   GET  /v1/ws/echo
+export type Risk = "R0" | "R1" | "R2" | "R3"
+export type TaskState =
+  | "queued" | "running" | "waiting_approval"
+  | "succeeded" | "failed" | "cancelled" | "timed_out"
+  | "rejected" | "interrupted"
+
+export interface RequestMeta {
+  schema_version: 1
+  idempotency_key?: string
+  client?: string
+}
+
+export interface TaskView {
+  id: string
+  title: string
+  state: TaskState
+  needs_human: boolean
+  seq: number
+  created_at: number
+  updated_at: number
+  last_error?: string | null
+}
+
+export interface ApprovalView {
+  id: string
+  task_id: string
+  action: string
+  resource: string
+  /** 客户端不得自行计算或改写 */
+  normalized_parameters_hash: string
+  risk: Risk
+  requires_second_factor: boolean
+  status: "pending" | "approved" | "denied" | "expired"
+  expires_at: number
+  created_at: number
+}
+
+/** secret.* —— 只能由宿主原生界面发起；永不返回明文 */
+export interface SecretStatus {
+  configured: boolean
+  length?: number | null
+  backend: "keychain" | "memory"
+}
+
+export type ApiResponse<T> =
+  | { status: "ok"; data: T; schema_version: number }
+  | { status: "err"; error: { code: string; message: string; retryable: boolean }; schema_version: number }
+
+/** device.* —— P0.12 最小控制面：register/list/revoke 为原生专用 */
+export interface DeviceView {
+  id: string
+  name: string
+  created_at: number
+  revoked_at?: number | null
+  last_seen?: number | null
+  device_pubkey?: string | null
+}
+
+/** auth.ticket —— 唯一无鉴权端点：设备凭据换短期票据（约 15 分钟） */
+export interface TicketIssued {
+  ticket: string
+  expires_at: number
+}
+
+/** sync.* —— P1.3 连接恢复：断线续传游标 */
+export interface SyncAcked {
+  client_id: string
+  last_acked_seq: number
+}
+
+/**
+ * 原生专用接口（宿主壳请求时带 `x-pally-native: 1`）：
+ *   POST /v1/approval/decide   ApprovalDecide  -> ApprovalView
+ *   GET  /v1/secret/status                     -> SecretStatus
+ *   POST /v1/secret/set       { value }        -> SecretStatus
+ *   POST /v1/secret/clear                      -> { cleared: true }
+ *   POST /v1/device/register  { name }         -> { device_id, device_secret }
+ *   GET  /v1/device/list                       -> DeviceView[]
+ *   POST /v1/device/revoke    { device_id }    -> { revoked }
+ *   POST /v1/device/heartbeat { device_id? }   -> { device_id, last_seen }
+ *   POST /v1/device/pubkey    { device_id, pubkey } -> { device_id, pubkey }
+ *        心跳：票据持有者省略 device_id 打自己的；公钥为 P2.1 验签地基
+ * TSX 模块不授予 loopback 网络，也不得携带该头；缺头请求返回 native_only。
+ *
+ * 无鉴权端点（凭据即鉴权）：
+ *   POST /v1/auth/ticket      { device_id, device_secret } -> TicketIssued
+ *
+ * 模型配置一键导入（原生专用）：
+ *   GET  /v1/model/import/scan                 -> ModelImportCandidate[]
+ *   POST /v1/model/import/apply { id }         -> { provider, id, base_url }
+ * scan 结果不含密钥（只有 has_key）；apply 时密钥直写 Keychain。
+ *
+ * 同步续传（P1.3，鉴权同普通接口；游标按客户端隔离）：
+ *   GET  /v1/sync/events?after=&limit=  -> { after, events: EventView[] }
+ *        after 缺省 = 服务端该客户端游标；事件按 event_id 去重消费
+ *   POST /v1/sync/ack   { seq }         -> SyncAcked
+ *        游标只前进；回退返回 409 cursor_regressed
+ *
+ * 用量与成本（P1.7，只含数字与模型标识）：
+ *   GET  /v1/usage?days=30                 -> { days, models: UsageSummary[] }
+ *        UsageSummary = { provider, model, calls, input, output, cache_read,
+ *                         cache_write, total, cost_usd }
+ *
+ * 主动服务建议（P1.4/P1.5，仅 [proactive] enabled 时有内容）：
+ *   GET  /v1/suggest/list?limit=             -> SuggestionView[]
+ *   POST /v1/suggest/decide { id, decision } -> SuggestDecided
+ *        accept 建任务（R2+ 照常停审批闸门）；dismiss 忽略。原生专用。
+ *
+ * export interface SuggestionView {
+ *   id: string; source: string; ext_id: string
+ *   title: string; detail: string
+ *   risk: "R0" | "R1" | "R2" | "R3"
+ *   reason: string; status: string; created_at: number
+ * }
+ * export interface SuggestDecided {
+ *   id: string; status: string; task?: TaskView | null
+ * }
+ */
