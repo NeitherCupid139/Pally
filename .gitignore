@@ -6,6 +6,8 @@ target/
 target-*/
 *.log
 .pnpm-store/
+.wrangler/
+worker-configuration.d.ts
 
 # 前端缓存
 .vite/
