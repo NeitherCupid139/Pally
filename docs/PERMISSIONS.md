@@ -516,7 +516,7 @@ tool_started.params_hash
 | G-5 | ~~`step_seq` 不递增~~ **已关闭（2026-11-02）** | 每次工具调用 `bump_step_seq` 递增（幂等键＝task:step:params_hash）；单测覆盖 | — |
 | G-6 | `Grant` 无持久化、无 `grant.*` 端点、无撤销 CLI；`scope` / `recipient` / `revocable` 不参与判定 | 「持续规则」「最小范围」「可撤销」目前只是结构占位 | P2.5（含 P2.3 / P2.4） |
 | G-7 | `Decision.grant` 不落库；审计无 `policy_version` / 授权 id | 只能回溯到审批，不能回溯到授权 | P0.3 / P2.6 |
-| G-8 | IPC `approval.decide` 不消费 `pending_exec` | 壳上「批准即执行」未闭环（终端路径闭环） | P0.11 |
+| G-8 | ~~IPC `approval.decide` 不消费 `pending_exec`~~ **已关闭（2026-11-02）** | IPC 批准后后台 `execute_pending_approval` 真正执行（实测：批准 → 工具执行 `ipc-approved` → 任务 `succeeded`，审计 seq 1–16 完整；执行前先摘除 pending，至多一次） | — |
 | G-9 | 二次认证只判「是否提供」，不验证内容 | 因子校验的可信度完全落在宿主原生路径 | P0.11 |
 | G-10 | ~~无签名下发模块；离线吊销过期策略未定义~~ **已关闭（2026-11-02）** | 发布链实测（DEPLOYMENT §9）+ 两端设备端验签接线 + 离线吊销单测（序列回退拒绝） | — |
 | G-11 | ~~`policy show` 文案与判定不一致~~ **已关闭（2026-11-02）** | 文案改为：`shell.exec` 归 R2、越界路径直接拒绝不可审批、动态上调两条标记 → R3 | — |
