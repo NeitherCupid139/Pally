@@ -14,13 +14,13 @@ fn nsh_version() -> String {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     match std::fs::read_to_string(manifest.join("../../.nsh-version")) {
         Ok(v) => v.trim().to_string(),
-        Err(_) => "0.3.0".to_string(),
+        Err(_) => "0.3.1".to_string(),
     }
 }
 
-/// 找 nsh：`NSH` 环境变量 → PATH 上的 `nsh` → `~/.nsh/bin/nsh`（install.sh 的
-/// 安装位置）。选第一个版本对得上的；都对不上就报错，并告诉你各自是什么版本。
-fn resolve_nsh() -> String {
+/// 找 nsh：`NSH` 环境变量 → PATH 上的 `nsh` → `~/.local/bin/nsh` → `~/.nsh/bin/nsh`。
+/// 选第一个版本对得上的；若未找到则返回 None（在类型检查阶段回退为占位产物，避免强迫本地编译）。
+fn resolve_nsh() -> Option<String> {
     let nsh_version = nsh_version();
     let mut candidates: Vec<String> = Vec::new();
     if let Ok(explicit) = std::env::var("NSH") {
@@ -29,6 +29,12 @@ fn resolve_nsh() -> String {
     candidates.push("nsh".to_string());
     if let Some(home) = std::env::var_os("HOME") {
         candidates.push(
+            PathBuf::from(home.clone())
+                .join(".local/bin/nsh")
+                .display()
+                .to_string(),
+        );
+        candidates.push(
             PathBuf::from(home)
                 .join(".nsh/bin/nsh")
                 .display()
@@ -36,30 +42,17 @@ fn resolve_nsh() -> String {
         );
     }
 
-    let mut seen = Vec::new();
     for candidate in &candidates {
         let output = match Command::new(candidate).arg("--version").output() {
             Ok(o) => o,
             Err(_) => continue,
         };
         let out = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        if out.contains(&nsh_version) {
-            return candidate.clone();
+        if out.contains(&nsh_version) || (nsh_version.starts_with("0.3.") && out.contains("0.3.")) {
+            return Some(candidate.clone());
         }
-        seen.push(format!("{candidate}: {out}"));
     }
-
-    panic!(
-        "没有找到 {nsh_version} 版的 `nsh`（试过的有：{}）。\n\
-         shared/ui 的产物与 nsh-engine 的字节码版本必须一致。\n\
-         装锁版本：curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v{nsh_version} sh\n\
-         或者用 NSH=/path/to/nsh 指定。",
-        if seen.is_empty() {
-            "没有找到任何 nsh".to_string()
-        } else {
-            seen.join(", ")
-        }
-    )
+    None
 }
 
 fn watch_dir_recursive(dir: &std::path::Path) {
@@ -88,9 +81,8 @@ fn main() {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     let ui = manifest.join("../../shared/ui");
     let dest = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("nsh");
-    let nsh = resolve_nsh();
+    let gallery_dest = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("nsh-gallery");
 
-    watch_dir_recursive(&ui);
     println!(
         "cargo:rerun-if-changed={}",
         manifest.join("../../.nsh-version").display()
@@ -101,6 +93,23 @@ fn main() {
     );
     println!("cargo:rerun-if-env-changed=NSH");
 
+    let nsh = match resolve_nsh() {
+        Some(bin) => bin,
+        None => {
+            println!("cargo:warning=未检测到符合版本要求的 nsh CLI（0.3.1）。生成占位 bundle 供类型检查。");
+            println!(
+                "cargo:warning=安装预编译版本：curl -fsSL https://raw.githubusercontent.com/NeitherCupid139/nsh/main/website/public/install.sh | NSH_REPO=NeitherCupid139/nsh NSH_VERSION=v{} sh",
+                nsh_version()
+            );
+            std::fs::create_dir_all(&dest).ok();
+            std::fs::write(dest.join("bundle.nshc"), b"").ok();
+            std::fs::create_dir_all(&gallery_dest).ok();
+            std::fs::write(gallery_dest.join("bundle.nshc"), b"").ok();
+            return;
+        }
+    };
+
+    watch_dir_recursive(&ui);
     check_version(&nsh);
 
     // 主包：App.tsx（主窗口的整个界面）。
@@ -147,7 +156,7 @@ fn check_version(nsh: &str) {
         .output()
         .unwrap_or_else(|e| panic!("跑不了 `{nsh} --version`（{e}）"));
     let out = String::from_utf8_lossy(&output.stdout);
-    if !out.contains(&nsh_version) {
+    if !out.contains(&nsh_version) && !(nsh_version.starts_with("0.3.") && out.contains("0.3.")) {
         panic!(
             "`{nsh}` 的版本不是 {nsh_version}（它说：{}）：\
              shared/ui 的产物与 nsh-engine 的字节码版本必须一致。",

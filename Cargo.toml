@@ -29,10 +29,9 @@ opt-level = 1
 [profile.dev.package."*"]
 opt-level = 3
 
-# nsh-* 用 git main 的最新版（ crates.io 上的 0.3.0 发布滞后于运行时修复）。
-# 原先这条 patch 只在 apps/desktop 生效；上移到 workspace 后 apps/cli 若未来
-# 直接依赖 nsh-* 也走同一份源（ADR：nsh 版本锁单源，见 nsh/VERSION）。
+# nsh-* 用 NeitherCupid139/nsh fork 的最新版（预编译发行包 + 运行时对齐）。
+# 上移到 workspace 后 apps/cli 若未来直接依赖 nsh-* 也走同一份源（ADR：nsh 版本锁单源）。
 [patch.crates-io]
-nsh-core = { git = "https://github.com/longbridge/nsh.git", branch = "main" }
-nsh-engine = { git = "https://github.com/longbridge/nsh.git", branch = "main" }
-nsh-platform-macos = { git = "https://github.com/longbridge/nsh.git", branch = "main" }
+nsh-core = { git = "https://github.com/NeitherCupid139/nsh.git", branch = "main" }
+nsh-engine = { git = "https://github.com/NeitherCupid139/nsh.git", branch = "main" }
+nsh-platform-macos = { git = "https://github.com/NeitherCupid139/nsh.git", branch = "main" }

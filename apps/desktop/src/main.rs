@@ -158,7 +158,7 @@ fn build_main_window(mtm: MainThreadMarker) -> Retained<NSWindow> {
     unsafe { window.setReleasedWhenClosed(false) };
     window.setTitle(&NSString::from_str("Pally"));
     // 空 unified 工具栏：AppKit 原生把标题栏撑到 52pt、红绿灯中心 26pt
-    // （与 `setTitleBar("hidden", 52)` 的目标一致）。没有它，双击缩放的
+    // （与 `setTitleBar({ style: "hidden", height: 52 })` 的目标一致）。没有它，双击缩放的
     // 动画边界上 AppKit 会按裸标题栏重排红绿灯（中心 16pt），nsh 的
     // 观察者再拉回 26pt——两边来回拉扯就是红绿灯抖动；有了它，AppKit
     // 自己维护的几何与 nsh 写入的目标重合，nsh 的重排全部变 no-op。

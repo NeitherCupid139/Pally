@@ -2,11 +2,10 @@
 
 | 字段 | 值 |
 | --- | --- |
-| 文档编号 | PALLY-TECH-STACK |
-| 版本 | v0.3.2-draft |
+| 文档版本 | v0.3.3-draft |
 | 状态 | 草案（选型已定，版本待锁） |
 | 首次成文 | 2026-10-22 |
-| 最近更新 | 2026-10-26 |
+| 最近更新 | 2026-11-01 |
 | 上游依据 | `PRD.md` v0.10.0-draft §11、`ARCHITECTURE.md` v0.12.0-draft §1–§3、ADR-0002、ADR-0003、ADR-0006 |
 | 下游文档 | `ROADMAP.md`（P0.0 技术栈锁定）、`AGENT_RUNTIME.md`（运行时落地）、`DEPLOYMENT.md`（构建与部署） |
 
@@ -241,7 +240,7 @@ Platform.select({ ios: "a", android: "b", desktop: "c" });
 
 | 工具 | 用途 | 锁定方式 |
 | --- | --- | --- |
-| `nsh` CLI | 构建/运行/打包/签名 TSX 与 Rust app；`embed/ios/` 自带 `NativeShell*.xcframework`（iOS 壳的 SDK 来源） | 锁 `nsh` 版本（当前 `0.3.0`）；`NSH_VERSION` 固定在 `apps/mobile/scripts/sync.sh`，`apps/desktop/Cargo.toml` 的 `nsh-engine` / `nsh-platform-macos` 同版本 |
+| `nsh` CLI | 构建/运行/打包/签名 TSX 与 Rust app；`embed/ios/` 自带 `NativeShell*.xcframework`（iOS 壳的 SDK 来源） | 锁 `nsh` 版本（当前 `0.3.1`，采用 `NeitherCupid139/nsh` fork 预编译发行包）；版本号单一真源为根目录 `.nsh-version`，`apps/desktop/Cargo.toml` 的 `nsh-engine` / `nsh-platform-macos` 同版本 |
 | Rust toolchain | CLI 与桌面壳 | `rust-toolchain.toml`（`stable` + `rustfmt` + `clippy`） |
 | Cargo 依赖 | `rpi-*`、`tokio`、`axum` 等 | `Cargo.lock` 提交入库 |
 | Node / 包管理 | `shared/ui`、`apps/server` | pnpm + lockfile |
@@ -264,3 +263,4 @@ Platform.select({ ios: "a", android: "b", desktop: "c" });
 | v0.3.0-draft | 2026-10-22 | **CLI 移除 TUI（人工指示）**：`rpi-tui` 从「预留」改为「不采用」；§1.5 改为「全部子命令式用法」，删裸 `pally` 进 TUI 的示例 | — |
 | v0.3.1-draft | 2026-10-24 | **文档更名**：`SPEC-TECH-STACK.md` → `TECH_STACK.md`，文档编号 `PALLY-SPEC-TECH` → `PALLY-TECH-STACK`；全仓引用同步。正文内容不变 | — |
 | v0.3.2-draft | 2026-10-26 | **NSH 升级 0.3.0**：CLI / `nsh-engine` / `nsh-platform-macos` / iOS `NativeShell.xcframework` 四处同版本锁 0.3.0；TSX 侧子路径模块并入 `nsh` 主模块、`Input` 改从 `nsh/base`（机械改名表见 `shared/ui/COMPAT.md` §5） | — |
+| v0.3.3-draft | 2026-11-01 | **NSH 切换 fork 预编译源并升级 0.3.1**：上游源从 `longbridge/nsh` 切为 `NeitherCupid139/nsh` fork，采用其 CI 产出的预编译包，免除本地拉取源码与二次编译负担；`.nsh-version` 升至 0.3.1 | — |

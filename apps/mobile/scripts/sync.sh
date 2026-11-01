@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 
 # 版本单一真源：仓库根 `.nsh-version`（apps/desktop/build.rs 同读这份）。读不到
 # 时回落字面量，保证脚本在残缺 checkout 里也能跑。
-NSH_VERSION=$(cat ../../.nsh-version 2>/dev/null || echo 0.3.0)
+NSH_VERSION=$(cat ../../.nsh-version 2>/dev/null || echo 0.3.1)
 # 发行包布局：0.2.0 起是 `~/.nsh/embed/ios`（install.sh 安装到 ~/.nsh）；
 # 0.1.1 是 Homebrew 的 `$(brew --cellar)/nsh/<ver>/libexec/embed/ios`。
 if [ -n "${PALLY_NSH_EMBED:-}" ]; then
@@ -21,7 +21,7 @@ fi
 
 if [ ! -d "$embed/NativeShell.xcframework" ]; then
     echo "NativeShell.xcframework 不存在：$embed" >&2
-    echo "先装锁版本的 nsh（curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v$NSH_VERSION sh），" >&2
+    echo "先安装预编译版本的 nsh（curl -fsSL https://raw.githubusercontent.com/NeitherCupid139/nsh/main/website/public/install.sh | NSH_REPO=NeitherCupid139/nsh NSH_VERSION=v$NSH_VERSION sh），" >&2
     echo "或用 PALLY_NSH_EMBED 指向 embed/ios 目录（见 docs/TECH_STACK.md §8）" >&2
     exit 1
 fi

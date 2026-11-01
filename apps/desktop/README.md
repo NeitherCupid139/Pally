@@ -36,7 +36,7 @@ ROADMAP **P0.10 + P0.11**（macOS 半边）。Rust + AppKit：主窗口嵌入
    卡因此不再出现（要接回来见 `docs/API_SPEC.md` §9 的桥契约）。
 7. **空 unified 工具栏**（`build_main_window`，2026-10-22）：主窗口挂一个
    无内容的 `NSToolbar`（`.unified`）。AppKit 原生把标题栏撑到 52pt、
-   红绿灯中心 26pt——与模块 `setTitleBar("hidden", 52)` 的居中目标重合，
+   红绿灯中心 26pt——与模块 `setTitleBar({ style: "hidden", height: 52 })` 的居中目标重合，
    nsh 的重排全部变 no-op。没有它，双击缩放的动画边界上 AppKit 会按裸
    标题栏（32pt/中心 16pt）重排红绿灯、nsh 的 frame 观察者再拉回，两边
    拉扯 = 红绿灯抖动（人工报告）。工具栏无 item，窗口外观与没有它时一致。

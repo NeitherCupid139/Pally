@@ -2901,8 +2901,8 @@ checksum = "0676bb32a98c1a483ce53e500a81ad9c3d5b3f7c920c28c24e9cb0980d0b5bc8"
 
 [[package]]
 name = "nsh-base"
-version = "0.3.0"
-source = "git+https://github.com/longbridge/nsh.git?branch=main#a5036af48ddc193b5023ece9b9196c76b8f8d3f5"
+version = "0.3.1"
+source = "git+https://github.com/NeitherCupid139/nsh.git?branch=main#28e817a0a4c2a84328cabc5409a7b841c2bf14b9"
 dependencies = [
  "chrono",
  "html5ever",
@@ -2923,8 +2923,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-core"
-version = "0.3.0"
-source = "git+https://github.com/longbridge/nsh.git?branch=main#a5036af48ddc193b5023ece9b9196c76b8f8d3f5"
+version = "0.3.1"
+source = "git+https://github.com/NeitherCupid139/nsh.git?branch=main#28e817a0a4c2a84328cabc5409a7b841c2bf14b9"
 dependencies = [
  "cap-std",
  "crc32fast",
@@ -2955,8 +2955,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-dev"
-version = "0.3.0"
-source = "git+https://github.com/longbridge/nsh.git?branch=main#a5036af48ddc193b5023ece9b9196c76b8f8d3f5"
+version = "0.3.1"
+source = "git+https://github.com/NeitherCupid139/nsh.git?branch=main#28e817a0a4c2a84328cabc5409a7b841c2bf14b9"
 dependencies = [
  "base64 0.22.1",
  "dunce",
@@ -2968,8 +2968,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-engine"
-version = "0.3.0"
-source = "git+https://github.com/longbridge/nsh.git?branch=main#a5036af48ddc193b5023ece9b9196c76b8f8d3f5"
+version = "0.3.1"
+source = "git+https://github.com/NeitherCupid139/nsh.git?branch=main#28e817a0a4c2a84328cabc5409a7b841c2bf14b9"
 dependencies = [
  "crossbeam-channel",
  "libc",
@@ -2988,8 +2988,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-js"
-version = "0.3.0"
-source = "git+https://github.com/longbridge/nsh.git?branch=main#a5036af48ddc193b5023ece9b9196c76b8f8d3f5"
+version = "0.3.1"
+source = "git+https://github.com/NeitherCupid139/nsh.git?branch=main#28e817a0a4c2a84328cabc5409a7b841c2bf14b9"
 dependencies = [
  "futures-util",
  "getrandom 0.4.3",
@@ -3009,8 +3009,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-macros"
-version = "0.3.0"
-source = "git+https://github.com/longbridge/nsh.git?branch=main#a5036af48ddc193b5023ece9b9196c76b8f8d3f5"
+version = "0.3.1"
+source = "git+https://github.com/NeitherCupid139/nsh.git?branch=main#28e817a0a4c2a84328cabc5409a7b841c2bf14b9"
 dependencies = [
  "imagesize 0.15.0",
  "proc-macro2",
@@ -3021,8 +3021,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-package"
-version = "0.3.0"
-source = "git+https://github.com/longbridge/nsh.git?branch=main#a5036af48ddc193b5023ece9b9196c76b8f8d3f5"
+version = "0.3.1"
+source = "git+https://github.com/NeitherCupid139/nsh.git?branch=main#28e817a0a4c2a84328cabc5409a7b841c2bf14b9"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek 2.2.0",
@@ -3036,8 +3036,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-platform-macos"
-version = "0.3.0"
-source = "git+https://github.com/longbridge/nsh.git?branch=main#a5036af48ddc193b5023ece9b9196c76b8f8d3f5"
+version = "0.3.1"
+source = "git+https://github.com/NeitherCupid139/nsh.git?branch=main#28e817a0a4c2a84328cabc5409a7b841c2bf14b9"
 dependencies = [
  "block2",
  "crossbeam-channel",
@@ -3064,8 +3064,8 @@ dependencies = [
 
 [[package]]
 name = "nsh-testing"
-version = "0.3.0"
-source = "git+https://github.com/longbridge/nsh.git?branch=main#a5036af48ddc193b5023ece9b9196c76b8f8d3f5"
+version = "0.3.1"
+source = "git+https://github.com/NeitherCupid139/nsh.git?branch=main#28e817a0a4c2a84328cabc5409a7b841c2bf14b9"
 dependencies = [
  "base64 0.22.1",
  "crossbeam-channel",
@@ -3455,7 +3455,7 @@ dependencies = [
 
 [[package]]
 name = "pally-desktop"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "dispatch2",
  "nsh-engine",
