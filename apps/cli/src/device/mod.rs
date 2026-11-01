@@ -35,6 +35,10 @@ pub struct DeviceRecord {
     pub secret_hash: String,
     pub created_at: i64,
     pub revoked_at: Option<i64>,
+    /// 最近活跃时间（ms；换票/用票成功时刷新——设备在线判定依据）。
+    pub last_seen: Option<i64>,
+    /// 设备 Ed25519 公钥（hex；P2.1 Federation 验签地基）。
+    pub device_pubkey: Option<String>,
 }
 
 impl DeviceRecord {
@@ -59,6 +63,8 @@ pub fn register(name: &str, now_ms: i64) -> (DeviceRecord, String) {
         secret_hash: hash_secret(&secret),
         created_at: now_ms,
         revoked_at: None,
+        last_seen: Some(now_ms),
+        device_pubkey: None,
     };
     (record, secret)
 }

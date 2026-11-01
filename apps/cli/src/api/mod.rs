@@ -241,6 +241,10 @@ pub struct DeviceView {
     pub name: String,
     pub created_at: i64,
     pub revoked_at: Option<i64>,
+    /// 最近活跃（ms）——设备在线判定依据（P1.1 心跳）。
+    pub last_seen: Option<i64>,
+    /// 设备 Ed25519 公钥（hex；P2.1 验签地基）。
+    pub device_pubkey: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -255,6 +259,33 @@ pub struct DeviceRevoke {
 pub struct DeviceTicketRequest {
     pub device_id: String,
     pub device_secret: String,
+}
+
+/// `device.heartbeat`（P1.1）—— 设备活跃上报。票据持有者打自己的心跳；
+/// owner 可打任意设备（原生专用接口一并管理）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeviceHeartbeat {
+    #[serde(flatten)]
+    pub meta: RequestMeta,
+    /// 省略 = 打自己的（设备票据持有者）；owner 指定设备 id。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeviceHeartbeatAck {
+    pub device_id: String,
+    pub last_seen: i64,
+}
+
+/// `device.setPubkey`（P1.1/P2.1）—— 设置/轮换设备 Ed25519 公钥（hex）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeviceSetPubkey {
+    #[serde(flatten)]
+    pub meta: RequestMeta,
+    pub device_id: String,
+    /// 64 hex = 32 字节 Ed25519 公钥。
+    pub pubkey: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

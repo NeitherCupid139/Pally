@@ -128,6 +128,13 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX IF NOT EXISTS idx_suggestions_status ON suggestions(status, created_at DESC);
     "#,
+    // v8：心跳与设备公钥（P1.1 控制面补全）。`last_seen` = 该设备最近一次
+    // 活跃（换票/用票成功/显式心跳）；`device_pubkey` = 设备 Ed25519 公钥
+    // （hex，P2.1 Federation 验签地基；注册/轮换时设置）。
+    r#"
+    ALTER TABLE devices ADD COLUMN last_seen INTEGER;
+    ALTER TABLE devices ADD COLUMN device_pubkey TEXT;
+    "#,
 ];
 
 impl Store {
@@ -968,7 +975,7 @@ impl Store {
     ) -> Result<()> {
         self.with(|conn| {
             conn.execute(
-                "INSERT INTO devices (id,name,secret_hash,created_at) VALUES (?1,?2,?3,?4)",
+                "INSERT INTO devices (id,name,secret_hash,created_at,last_seen) VALUES (?1,?2,?3,?4,?4)",
                 params![id, name, secret_hash, created_at],
             )?;
             Ok(())
@@ -978,7 +985,8 @@ impl Store {
     pub fn get_device(&self, id: &str) -> Result<Option<crate::device::DeviceRecord>> {
         self.with(|conn| {
             conn.query_row(
-                "SELECT id,name,secret_hash,created_at,revoked_at FROM devices WHERE id = ?1",
+                "SELECT id,name,secret_hash,created_at,revoked_at,last_seen,device_pubkey
+                 FROM devices WHERE id = ?1",
                 params![id],
                 |r| {
                     Ok(crate::device::DeviceRecord {
@@ -987,6 +995,8 @@ impl Store {
                         secret_hash: r.get(2)?,
                         created_at: r.get(3)?,
                         revoked_at: r.get(4)?,
+                        last_seen: r.get(5)?,
+                        device_pubkey: r.get(6)?,
                     })
                 },
             )
@@ -997,7 +1007,8 @@ impl Store {
     pub fn list_devices(&self) -> Result<Vec<crate::device::DeviceRecord>> {
         self.with(|conn| {
             let mut stmt = conn.prepare(
-                "SELECT id,name,secret_hash,created_at,revoked_at FROM devices ORDER BY created_at",
+                "SELECT id,name,secret_hash,created_at,revoked_at,last_seen,device_pubkey
+                 FROM devices ORDER BY created_at",
             )?;
             let rows = stmt
                 .query_map([], |r| {
@@ -1007,6 +1018,8 @@ impl Store {
                         secret_hash: r.get(2)?,
                         created_at: r.get(3)?,
                         revoked_at: r.get(4)?,
+                        last_seen: r.get(5)?,
+                        device_pubkey: r.get(6)?,
                     })
                 })?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -1014,8 +1027,28 @@ impl Store {
         })
     }
 
-    /// 撤销设备。**即时生效**：票据校验时会查这张表。
-    /// 重复撤销是幂等的（不报错、不改时间戳）。
+    /// 心跳：刷新设备活跃时间。设备不存在（已删除/已撤销）返回 false。
+    /// 心跳是控制面的设备在线判定依据（PRD §6.1）；不鉴权设备身份之外的
+    /// 任何东西。
+    pub fn heartbeat_device(&self, id: &str, now_ms: i64) -> Result<bool> {
+        self.with(|conn| {
+            Ok(conn.execute(
+                "UPDATE devices SET last_seen = ?1 WHERE id = ?2 AND revoked_at IS NULL",
+                params![now_ms, id],
+            )? > 0)
+        })
+    }
+
+    /// 设置/轮换设备公钥（Ed25519 hex）。设备不存在返回 false。
+    pub fn set_device_pubkey(&self, id: &str, pubkey_hex: &str) -> Result<bool> {
+        self.with(|conn| {
+            Ok(conn.execute(
+                "UPDATE devices SET device_pubkey = ?1 WHERE id = ?2 AND revoked_at IS NULL",
+                params![pubkey_hex, id],
+            )? > 0)
+        })
+    }
+
     pub fn revoke_device(&self, id: &str, revoked_at: i64) -> Result<()> {
         self.with(|conn| {
             conn.execute(

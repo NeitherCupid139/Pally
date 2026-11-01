@@ -18,10 +18,11 @@ use axum::{Json, Router};
 use serde::Serialize;
 
 use crate::api::{
-    ApiResponse, ApprovalDecide, ApprovalView, DeviceRegister, DeviceRegistered, DeviceRevoke,
-    DeviceTicketRequest, DeviceView, EventView, ModelImportApply, ModelImported, PolicyProbe,
-    PolicyResult, SecretSet, SuggestDecide, SuggestDecided, SuggestionView, SyncAck, SyncAcked,
-    TaskCreate, TaskCreated, TaskList, TaskRun, TaskView, TicketIssued, CONTRACT_VERSION,
+    ApiResponse, ApprovalDecide, ApprovalView, DeviceHeartbeat, DeviceHeartbeatAck, DeviceRegister,
+    DeviceRegistered, DeviceRevoke, DeviceSetPubkey, DeviceTicketRequest, DeviceView, EventView,
+    ModelImportApply, ModelImported, PolicyProbe, PolicyResult, SecretSet, SuggestDecide,
+    SuggestDecided, SuggestionView, SyncAck, SyncAcked, TaskCreate, TaskCreated, TaskList, TaskRun,
+    TaskView, TicketIssued, CONTRACT_VERSION,
 };
 use crate::runtime::Runtime;
 
@@ -138,6 +139,8 @@ impl Server {
             .route("/v1/device/register", post(device_register))
             .route("/v1/device/list", get(device_list))
             .route("/v1/device/revoke", post(device_revoke))
+            .route("/v1/device/heartbeat", post(device_heartbeat))
+            .route("/v1/device/pubkey", post(device_set_pubkey))
             .route("/v1/auth/ticket", post(auth_ticket))
             .route("/v1/model/import/scan", get(model_import_scan))
             .route("/v1/model/import/apply", post(model_import_apply))
@@ -796,6 +799,8 @@ async fn device_list(_auth: NativeOnly, State(st): State<Arc<Inner>>) -> ApiResu
             name: d.name.clone(),
             created_at: d.created_at,
             revoked_at: d.revoked_at,
+            last_seen: d.last_seen,
+            device_pubkey: d.device_pubkey.clone(),
         })
         .collect::<Vec<_>>();
     api_ok(list)
@@ -840,6 +845,75 @@ async fn model_import_apply(
         id: sel.id,
         base_url: sel.base_url,
     })
+}
+
+// ---------- 设备心跳与公钥（P1.1 控制面补全）----------
+
+/// `device.heartbeat`：设备活跃上报。票据持有者（`Authed` 的 Device 分支）
+/// 打自己的；owner 可指定任意设备。last_seen 是设备在线判定依据（PRD §6.1）。
+async fn device_heartbeat(
+    Synced(client): Synced,
+    State(st): State<Arc<Inner>>,
+    Json(req): Json<DeviceHeartbeat>,
+) -> ApiResult {
+    // 鉴权身份决定心跳归属：设备票据 → 自己；owner → 指定设备（无则无操作对象）。
+    let device_id = match (client.as_str(), req.device_id) {
+        ("owner", Some(id)) => id,
+        ("owner", None) => {
+            return Err(err_json(
+                StatusCode::BAD_REQUEST,
+                "missing_device_id",
+                "owner 心跳需指定 device_id",
+            ))
+        }
+        (device, _) => device.to_string(),
+    };
+    let now = crate::util::now_ms();
+    let device_id_for_move = device_id.clone();
+    let ok = db({
+        let store = st.runtime.store.clone();
+        move || store.heartbeat_device(&device_id_for_move, now)
+    })
+    .await?;
+    if !ok {
+        return Err(not_found("设备不存在或已撤销"));
+    }
+    api_ok(DeviceHeartbeatAck {
+        device_id,
+        last_seen: now,
+    })
+}
+
+/// `device.setPubkey`：设置/轮换设备 Ed25519 公钥（原生专用——与
+/// register/revoke 同纪律）。公钥是 P2.1 Federation 验签的信任锚。
+async fn device_set_pubkey(
+    _auth: NativeOnly,
+    State(st): State<Arc<Inner>>,
+    Json(req): Json<DeviceSetPubkey>,
+) -> ApiResult {
+    // 64 hex = 32 字节 Ed25519 公钥：先验格式再落库。
+    if req.pubkey.len() != 64
+        || hex::decode(&req.pubkey)
+            .map(|b| b.len() != 32)
+            .unwrap_or(true)
+    {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "bad_pubkey",
+            "pubkey 必须是 64 hex（32 字节 Ed25519 公钥）",
+        ));
+    }
+    let ok = db({
+        let store = st.runtime.store.clone();
+        let id = req.device_id.clone();
+        let pk = req.pubkey.clone();
+        move || store.set_device_pubkey(&id, &pk)
+    })
+    .await?;
+    if !ok {
+        return Err(not_found("设备不存在或已撤销"));
+    }
+    api_ok(serde_json::json!({ "device_id": req.device_id, "pubkey": req.pubkey }))
 }
 
 /// 唯一**无鉴权**端点：设备凭据换短期票据。凭据本身就是鉴权；
@@ -987,6 +1061,8 @@ export interface DeviceView {
   name: string
   created_at: number
   revoked_at?: number | null
+  last_seen?: number | null
+  device_pubkey?: string | null
 }
 
 /** auth.ticket —— 唯一无鉴权端点：设备凭据换短期票据（约 15 分钟） */
@@ -1010,6 +1086,9 @@ export interface SyncAcked {
  *   POST /v1/device/register  { name }         -> { device_id, device_secret }
  *   GET  /v1/device/list                       -> DeviceView[]
  *   POST /v1/device/revoke    { device_id }    -> { revoked }
+ *   POST /v1/device/heartbeat { device_id? }   -> { device_id, last_seen }
+ *   POST /v1/device/pubkey    { device_id, pubkey } -> { device_id, pubkey }
+ *        心跳：票据持有者省略 device_id 打自己的；公钥为 P2.1 验签地基
  * TSX 模块不授予 loopback 网络，也不得携带该头；缺头请求返回 native_only。
  *
  * 无鉴权端点（凭据即鉴权）：

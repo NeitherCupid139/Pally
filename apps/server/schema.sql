@@ -3,11 +3,13 @@
 -- 硬边界：不存模型 Key、不存会话正文；secret 只存哈希。
 
 CREATE TABLE IF NOT EXISTS devices (
-    id           TEXT PRIMARY KEY,
-    name         TEXT NOT NULL,
-    secret_hash  TEXT NOT NULL,
-    created_at   INTEGER NOT NULL,
-    revoked_at   INTEGER
+    id            TEXT PRIMARY KEY,
+    name          TEXT NOT NULL,
+    secret_hash   TEXT NOT NULL,
+    created_at    INTEGER NOT NULL,
+    revoked_at    INTEGER,
+    last_seen     INTEGER,
+    device_pubkey TEXT
 );
 
 CREATE TABLE IF NOT EXISTS kv (

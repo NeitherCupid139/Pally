@@ -18,7 +18,7 @@
  */
 
 import { Hono } from "hono"
-import { TunnelDO } from "./tunnel"
+import { TunnelDO, authorizeDevice } from "./tunnel"
 
 // 环境绑定类型由 `wrangler types --env-interface RelayEnv` 生成
 // （worker-configuration.d.ts）：DB（D1 控制面）+ TUNNEL（DO 数据面）。
@@ -152,6 +152,52 @@ const app = new Hono<{ Bindings: RelayEnv }>()
 
 app.get("/v1/health", (c) => ok({ contract_version: SCHEMA_VERSION, control_plane: "d1" }))
 
+/** 设备心跳（P1.1）：票据持有者打自己的；owner 打指定设备。 */
+app.post("/v1/device/heartbeat", async (c) => {
+  const body = await c.req
+    .json<{ device_id?: string; device_ticket?: string }>()
+    .catch(() => null)
+  if (!body?.device_ticket && !body?.device_id) {
+    return err("bad_request", "缺少 device_ticket 或 device_id", 400)
+  }
+  const db = c.env.DB
+  let deviceId: string
+  if (body.device_ticket) {
+    // 票据即鉴权：验签取 device_id（无状态，不查表——数据面同款逻辑）。
+    const auth = await authorizeDevice(c.env, body.device_ticket)
+    if (!auth.ok) return err("unauthorized", "凭据无效", 401)
+    deviceId = auth.deviceId
+  } else {
+    deviceId = body.device_id as string
+  }
+  const now = Date.now()
+  const res = await db
+    .prepare("UPDATE devices SET last_seen = ?1 WHERE id = ?2 AND revoked_at IS NULL")
+    .bind(now, deviceId)
+    .run()
+  if (!res.success || (res.meta.changes ?? 0) === 0) {
+    return err("not_found", "设备不存在或已撤销", 404)
+  }
+  return ok({ device_id: deviceId, last_seen: now })
+})
+
+/** 设置/轮换设备 Ed25519 公钥（P1.1/P2.1 验签地基）。 */
+app.post("/v1/device/pubkey", async (c) => {
+  const body = await c.req.json<{ device_id?: string; pubkey?: string }>().catch(() => null)
+  if (!body?.device_id || !body?.pubkey) return err("bad_request", "缺少 device_id / pubkey", 400)
+  if (!/^[0-9a-f]{64}$/.test(body.pubkey)) {
+    return err("bad_request", "pubkey 必须是 64 hex（32 字节 Ed25519 公钥）", 400)
+  }
+  const res = await c.env.DB
+    .prepare("UPDATE devices SET device_pubkey = ?1 WHERE id = ?2 AND revoked_at IS NULL")
+    .bind(body.pubkey, body.device_id)
+    .run()
+  if (!res.success || (res.meta.changes ?? 0) === 0) {
+    return err("not_found", "设备不存在或已撤销", 404)
+  }
+  return ok({ device_id: body.device_id, pubkey: body.pubkey })
+})
+
 /** 设备注册：生成 device_id + 一次性 device_secret，落 D1（哈希）。 */
 app.post("/v1/device/register", async (c) => {
   const body = await c.req.json<{ name?: string; device_id?: string }>().catch(() => null)
@@ -181,8 +227,15 @@ app.post("/v1/device/register", async (c) => {
 /** 设备列表（含撤销状态）。 */
 app.get("/v1/device/list", async (c) => {
   const res = await c.env.DB.prepare(
-    "SELECT id, name, created_at, revoked_at FROM devices ORDER BY created_at DESC",
-  ).all<{ id: string; name: string; created_at: number; revoked_at: number | null }>()
+    "SELECT id, name, created_at, revoked_at, last_seen, device_pubkey FROM devices ORDER BY created_at DESC",
+  ).all<{
+    id: string
+    name: string
+    created_at: number
+    revoked_at: number | null
+    last_seen: number | null
+    device_pubkey: string | null
+  }>()
   if (!res.success) return err("internal", "设备查询失败", 500)
   return ok(res.results)
 })

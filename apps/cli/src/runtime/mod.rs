@@ -640,6 +640,8 @@ impl Runtime {
         if !record.active() {
             return Err(Error::config("设备已撤销"));
         }
+        // 用票即活跃：换票成功刷新 last_seen（心跳的另一条路径）。
+        self.store.heartbeat_device(device_id, now_ms())?;
         crate::device::issue_ticket(&self.instance_key, device_id, TICKET_TTL_SECS, now_ms())
     }
 
