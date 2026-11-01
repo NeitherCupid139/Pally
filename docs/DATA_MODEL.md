@@ -326,6 +326,9 @@ R1 = 1800s、R2 = 900s、R3 = 300s、R0 = 0（无窗口）。
 - **不含**：实例密钥 `ipc.key`、Keychain 里的模型 Key、联邦私钥 `federation.json`、
   `session/` 的会话 JSONL（前两者按 `NFR-PRIV-1` 不出本机；联邦私钥不导出 = 换机后需重新签发身份）。
 - **导入**：`--replace` 清空业务表整体恢复；默认合并（`INSERT OR IGNORE`，同主键保留本地，重复导入幂等）。
+- **不随快照导出**（迁移时需单独处理）：`config.toml`（非密钥配置，可直接复制）、`mcp.json`（MCP server 配置）、
+  联邦私钥 `federation.json`、Relay agent 身份 `relay_agent.json`、`sessions/`（会话正文）、`ipc.key`。
+  前三者不含密钥但属「本机身份/配置」，复制与否由用户决定；后三者按 `NFR-PRIV-1` 不出本机。
 
 实测（P1.8）：导出 → 新 data dir 导入 → 任务/审计事件/设备全部恢复；重复导入 0 行。
 托管形态的表映射仍属 §7.4 的规划，不在本文承诺。

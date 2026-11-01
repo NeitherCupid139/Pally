@@ -11,8 +11,10 @@
 //! 导入：`--replace` 清空业务表整体恢复；默认合并（`INSERT OR IGNORE`，
 //! 同主键保留本地）。
 //!
-//! 配置：`config.toml` 不含密钥（模型 Key 在 Keychain），随导出单独复制
-//! 即可；本文不代拷（避免把别的机器配置覆盖回来）。
+//! **不随快照导出**（迁移时单独处理）：`config.toml` 与 `mcp.json`（非密钥，
+//! 可直接复制）、`federation.json` / `relay_agent.json`（本机身份/凭据）、
+//! `sessions/` 与 `ipc.key`（不出本机）。本文不代拷配置，避免把别的机器设置
+//! 覆盖回来。
 
 use std::io::Write;
 
