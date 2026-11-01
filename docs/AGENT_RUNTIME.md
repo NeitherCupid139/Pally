@@ -107,7 +107,8 @@ flowchart TB
 | Model Gateway | `apps/cli/src/model/mod.rs`、`model/import.rs` | 从配置与 Secret Store 解析 provider；构造 `StreamFn`；BYOK 配置导入 | 自研适配 + `rpi-ai` provider |
 | Tool Registry | `apps/cli/src/tools/mod.rs`（`Registry`） | 工具注册、schema、声明风险、可重试标记 | 自研注册表；工具实现来自 `rpi-tools` |
 | ToolExecutor | `apps/cli/src/tools/mod.rs`（`Executor`） | 策略前置 → 审批闸门 → 幂等 → 执行 → 审计；设计上唯一允许执行工具的入口 | **自研**（ADR-0006 明确不可交给 `rpi`） |
-| Task Scheduler | `Runtime::create_task` / `run_task`；`api/server.rs::task_run` | 建任务并驱动执行；`serve` 为每个 `task.run` 起一个 `tokio::spawn` | 自研；**无独立调度器/队列**（§10） |
+| Task Scheduler | `Runtime::create_task` / `run_task`；`api/server.rs::task_run` | 建任务并驱动执行；`serve` 为每个 `task.run` 起一个 `tokio::spawn` | 自研；**无持久队列/限流**（§10） |
+| DAG 准入调度 | `apps/cli/src/runtime/scheduler.rs`（P3.2） | 依赖准入判定、失败传播、`is_admissible`；唯一读取 `task_deps` 的地方（ADR-0009） | **自研** |
 | 任务状态机 | `apps/cli/src/runtime/task.rs`；`Store::transition` | 9 个状态、合法转移表、终态与 `needs_human` 判定 | **自研** |
 | Session | `apps/cli/src/session/mod.rs`；`loop::harness` | session 树 + JSONL 增量落盘、加载、撕裂尾帧修复 | `rpi-harness` + 自研适配 |
 | Policy Engine | `apps/cli/src/policy/mod.rs` | R0–R3 确定性分级、敏感性/不可逆/系统目录上调、授权匹配、可解释 `reason` | **自研** |
@@ -121,7 +122,7 @@ flowchart TB
 补充说明：
 
 - **没有独立的 Audit 表**。审计复用 `task_events`，`pally audit` 与 `/v1/audit/list` 都是按 `seq` 读同一批事件。表结构见 `DATA_MODEL.md`。
-- **没有独立的 Scheduler 模块**。`queued` 只是任务的初始状态，不是持久队列；详见 §10。
+- **没有持久队列**：`queued` 只是任务的初始状态，不是队列；DAG 准入调度器（`runtime/scheduler.rs`）只做准入判定与失败传播，不领取任务、不限流；详见 §10。
 - `session/` 与 `store/` 不可合并：session 是「不丢」，Task/Event 是「不越权」（`ARCHITECTURE.md` §1.1、ADR-0006）。
 
 ### 3.2 调用约束在代码里的落点
@@ -434,11 +435,12 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 ## 10. 并发与调度
 
 - **单进程单实例**：`Store` 内部是一个 `rusqlite::Connection` + `Mutex`，所有数据库操作串行化。
-- **`queued` 不是队列**：`create_task` 只插入 `queued` 并写 `task_created`；`run_task` 立即把它转 `running`。没有后台 worker 去「领取」`queued` 任务。`POST /v1/task/create` 创建的任务会一直停在 `queued`，直到有调用方触发 `run_task`。
+- **`queued` 不是队列**：`create_task` 只插入 `queued` 并写 `task_created`；`run_task` 把它转 `running`。**没有后台 worker 去「领取」`queued` 任务**——`POST /v1/task/create` 创建的任务会一直停在 `queued`，直到有调用方触发 `run_task`。
+- **DAG 准入调度器（P3.2 / ADR-0009）**：`apps/cli/src/runtime/scheduler.rs`——`tick()` 遍历有父依赖的任务，做**准入判定**（依赖满足才准入）与**失败传播**（上游 failed/timed_out → 子 failed，cancelled → 子 cancelled，interrupted 不传播），`is_admissible()` 供 `run_task` 的准入闸门与 `task/graph` 查询。它**不是** worker 队列：不领取任务、不起线程、不做并发限流；准入只解除「等上游」这一阻塞，审批闸门照旧。
 - **`serve` 的并发模型**：`POST /v1/task/run` 创建任务后 `tokio::spawn(rt.run_task(...))`，每个请求一个后台任务；**没有队列、没有并发上限、没有背压**。
-- **没有取消入口**：`run_task` 内部新建 `CancellationToken`，`engine::run` 支持 `signal.cancelled()` 分支，但 CLI 与 IPC 都没有暴露取消命令/端点。
-- **配置项未接线**：`max_steps`（默认 24）与 `task_timeout_secs`（默认 900）已在 `config.toml` 中定义和加载，但运行时代码没有强制使用。
-- **不要把它当承诺**：在实现队列、限流与取消之前，不要对外描述并发能力或任务时限保证。
+- **取消**：`run_task` 注册 `CancellationToken` 到 `Runtime::signals`，`cancel_task` 据此真正中止运行中的 agent（不只改 DB 状态）；工具执行读同一信号。
+- **步数与墙钟上限已接线**：`max_steps`（默认 24）在观测器里计数，超限即取消并标记 `step_limit_hit`；`task_timeout_secs`（默认 900，`0` = 不限）用 `tokio::time::timeout` 包住执行，超时转 `timed_out`。
+- **不要把它当承诺**：在实现持久队列、并发限流与背压之前，不要对外描述并发能力或任务时限保证。
 
 ---
 

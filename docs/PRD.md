@@ -182,6 +182,7 @@ stateDiagram-v2
     queued --> running
     queued --> cancelled
     queued --> timed_out: 排队超时
+    queued --> failed: 上游依赖失败（DAG 传播，ADR-0009）
 
     running --> waiting_approval: 命中 R2/R3 闸门
     running --> succeeded

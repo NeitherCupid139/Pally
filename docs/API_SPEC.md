@@ -115,7 +115,7 @@ sequenceDiagram
 | 方法族 | 端点 | 状态 |
 | --- | --- | --- |
 | `conversation.*` | —— | 未实现（会话正文默认本地、不上云，`ARCHITECTURE.md` §3.5） |
-| `task.*` | `POST /task/create`、`POST /task/run`、`GET /task/list`、`GET /task/show`、`POST /task/cancel`、`POST /task/steer`、`POST /task/resume`、`POST /task/abandon` | 已实现（P0.8 / P0.9；`resume`/`abandon` 于 2026-11-02 补齐 IPC 端点） |
+| `task.*` | `POST /task/create`、`POST /task/run`、`GET /task/list`、`GET /task/show`、`POST /task/cancel`、`POST /task/steer`、`POST /task/resume`、`POST /task/abandon`、`POST /task/dep`、`POST /task/schedule`、`GET /task/graph` | 已实现（P0.8 / P0.9；`resume`/`abandon` 于 2026-11-02 补齐 IPC 端点；`dep`/`schedule`/`graph` 于 2026-11-02 随 P3.2 新增） |
 | `approval.*` | `GET /approval/list`、`POST /approval/decide` | 已实现（P0.3 / P0.11）；`decide` 后**真正执行**待决请求（G-8 关闭） |
 | `policy.*` | `POST /policy/evaluate` | 已实现（P0.3，只判定不执行） |
 | `grant.*` | —— | 未实现（P2.5 范围：授权持久化与撤销） |
@@ -480,6 +480,7 @@ flowchart LR
 | --- | --- | --- |
 | `conversation.*` | 无端点 | 无独立编号；会话正文默认本地（`ARCHITECTURE.md` §3.5），数据模型见 `PRD.md` §7.1 |
 | `task.*` 取消/恢复/放弃 | **已实现**（`task/cancel` P0.9；`task/resume`、`task/abandon` 2026-11-02 补齐） | 无独立编号 |
+| `task.*` DAG 依赖与调度 | **已实现**（P3.2 / ADR-0009：`task/dep` 建边（拒环/自依赖）、`task/schedule` 跑一轮准入判定与失败传播、`task/graph` 查父/子/可准入） | P3.2 |
 | `grant.*` 对外接口 | 未实现 | `apps/cli/README.md`「尚未实现」；P1/P2（`ROADMAP.md` §2、§3） |
 | `connector.*` | `src/connectors/` 为空 | P1（`ROADMAP.md` §2.1，Connector Host / 主动流水线 P1.4） |
 | 云侧控制面端点 | `apps/server` 为骨架，除 `/v1/health` 外返回 `501` | P1.1（`ROADMAP.md` §2.1） |

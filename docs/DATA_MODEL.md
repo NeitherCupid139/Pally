@@ -242,6 +242,7 @@ R1 = 1800s、R2 = 900s、R3 = 300s、R0 = 0（无窗口）。
 | `tool_finished` | `tool`, `ok`, `idempotency_key` | 工具执行结束后 |
 | `agent_message` | `role`, `preview` | 模型/用户消息（**仅预览，非全文**） |
 | `note` | `text` | 自由备注（如失败摘要） |
+| `dependency_propagated` | `reason` | DAG 上游终态导致本任务被终结（P3.2 / ADR-0009；reason ∈ `upstream_failed` / `upstream_timed_out` / `upstream_cancelled`） |
 
 序列化契约：`#[serde(tag = "type", rename_all = "snake_case")]`，即 `payload` JSON 内含 `type` 字段。
 
