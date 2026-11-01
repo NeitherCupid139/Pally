@@ -563,6 +563,109 @@ pub fn authorize_share(
     )))
 }
 
+/// 一个接收方的批量共享结果（多接收方批量发送，P3.1/P2.4）。
+#[derive(Debug, Clone)]
+pub struct BatchShareResult {
+    pub peer: String,
+    /// 已授权并签发的字段。
+    pub sent_fields: Vec<String>,
+    /// **未授权**因而未发送的字段（逐项原因）。
+    pub skipped_fields: Vec<(String, String)>,
+    /// 生成的信封（按接收方一份）。
+    pub envelope: Option<Envelope>,
+}
+
+/// 多接收方批量共享：逐接收方判定授权——**只发给被授权的部分**。
+///
+/// 关键语义（`ADR-0005` 默认不分享）：
+/// - 某接收方对某字段无授权 → **该字段不发给它**（不是整包拒发）；
+/// - 全部字段都无授权 → 该接收方不产生信封；
+/// - 一次性许可是**逐字段消费**（一个许可只覆盖它声明的字段）。
+pub fn share_to_many(
+    store: &crate::store::Store,
+    identity: &Identity,
+    peers: &[String],
+    fields: &serde_json::Map<String, serde_json::Value>,
+    now_ms: i64,
+    ttl_secs: i64,
+    permit_id: Option<&str>,
+) -> Result<Vec<BatchShareResult>> {
+    let mut out = Vec::new();
+    for peer in peers {
+        let mut sent = Vec::new();
+        let mut skipped = Vec::new();
+        let mut payload = serde_json::Map::new();
+        for (field, value) in fields {
+            let authorized = match permit_id {
+                Some(pid) => authorize_with_permit(store, peer, field, pid, now_ms).is_ok(),
+                None => authorize_share(store, peer, field, now_ms).is_ok(),
+            };
+            if authorized {
+                sent.push(field.clone());
+                payload.insert(field.clone(), value.clone());
+            } else {
+                skipped.push((
+                    field.clone(),
+                    format!("对端 {peer} 无该字段的授权（许可/规则未覆盖）"),
+                ));
+            }
+        }
+        let envelope = if payload.is_empty() {
+            None
+        } else {
+            let message_id = format!("fed_{}", uuid::Uuid::now_v7().simple());
+            Some(Envelope::sign_new(
+                identity, peer, payload, now_ms, ttl_secs, message_id,
+            )?)
+        };
+        out.push(BatchShareResult {
+            peer: peer.clone(),
+            sent_fields: sent,
+            skipped_fields: skipped,
+            envelope,
+        });
+    }
+    Ok(out)
+}
+
+/// 多接收方的 ACK（投递确认）聚合视图（P2.4/P2.6）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AckSummary {
+    pub message_id: String,
+    /// 已确认的接收方。
+    pub acknowledged: Vec<String>,
+    /// 尚未确认的接收方。
+    pub pending: Vec<String>,
+}
+
+/// 聚合一条消息在多个接收方上的投递确认。
+pub fn aggregate_acks(
+    store: &crate::store::Store,
+    message_id: &str,
+    peers: &[String],
+    now_ms: i64,
+) -> Result<AckSummary> {
+    let mut acknowledged = Vec::new();
+    let mut pending = Vec::new();
+    for peer in peers {
+        // 回执按 message_id 记录，peer 是签发方；存在即已确认。
+        if store
+            .federation_receipt(message_id)?
+            .is_some_and(|(p, _)| p == *peer)
+        {
+            acknowledged.push(peer.clone());
+        } else {
+            pending.push(peer.clone());
+        }
+    }
+    let _ = now_ms;
+    Ok(AckSummary {
+        message_id: message_id.to_string(),
+        acknowledged,
+        pending,
+    })
+}
+
 /// 用**指定的一次性许可**授权并消费之（预览卡 → 用户确认 → 一次性许可）。
 pub fn authorize_with_permit(
     store: &crate::store::Store,
@@ -1410,6 +1513,72 @@ mod tests {
             vec!["title", "location"],
             "无授权对端：全部未授权"
         );
+    }
+
+    // 批量共享：逐接收方判定授权，只发被授权的字段。
+    #[test]
+    fn batch_share_only_sends_authorized_fields() {
+        let store = crate::store::Store::in_memory().expect("store");
+        let alice = Identity::generate("dev_alice", 1_000);
+        let now = 1_700_000_000_000i64;
+        // Bob 有规则覆盖 title；Carol 完全没有授权。
+        store
+            .insert_federation_rule(
+                "rule-b",
+                "dev_bob",
+                &serde_json::json!(["title"]).to_string(),
+                "recurring",
+                now,
+                now + 60_000,
+            )
+            .expect("rule");
+
+        let mut f = serde_json::Map::new();
+        f.insert("title".into(), serde_json::json!("电影票"));
+        f.insert("location".into(), serde_json::json!("影厅 3"));
+
+        let out = share_to_many(
+            &store,
+            &alice,
+            &["dev_bob".into(), "dev_carol".into()],
+            &f,
+            now,
+            600,
+            None,
+        )
+        .expect("batch");
+
+        // Bob：只发 title（location 未授权 → 跳过）。
+        let bob = out.iter().find(|r| r.peer == "dev_bob").expect("bob");
+        assert_eq!(bob.sent_fields, vec!["title"]);
+        assert_eq!(bob.skipped_fields.len(), 1);
+        let env = bob.envelope.as_ref().expect("bob 有信封");
+        assert_eq!(env.fields.len(), 1);
+        assert!(!env.fields.contains_key("location"));
+
+        // Carol：无任何授权 → 不产生信封（零出站）。
+        let carol = out.iter().find(|r| r.peer == "dev_carol").expect("carol");
+        assert!(carol.envelope.is_none());
+        assert_eq!(carol.skipped_fields.len(), 2);
+    }
+
+    // ACK 聚合：已确认/待确认分组。
+    #[test]
+    fn ack_aggregation_splits_confirmed_and_pending() {
+        let store = crate::store::Store::in_memory().expect("store");
+        let now = 1_700_000_000_000i64;
+        store
+            .insert_federation_receipt("msg-1", "dev_bob", now, now)
+            .expect("receipt");
+        let sum = aggregate_acks(
+            &store,
+            "msg-1",
+            &["dev_bob".into(), "dev_carol".into()],
+            now,
+        )
+        .expect("acks");
+        assert_eq!(sum.acknowledged, vec!["dev_bob"]);
+        assert_eq!(sum.pending, vec!["dev_carol"]);
     }
 
     #[test]

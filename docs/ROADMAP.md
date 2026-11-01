@@ -167,7 +167,7 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 
 | 编号 | 候选能力 | 版本 | 状态 | 进入前提 |
 | --- | --- | --- | --- | --- |
-| P3.1 | 持续规则编排（多条件、多接收方） | v0.9.0 | 进行中 | P2.5 稳定运行。当前（2026-11-02）：**编排视图已实现**——`federation::orchestrate`（多接收方 × 想共享字段的授权矩阵：每对端的规则/许可来源、可出站字段并集、未授权字段清单）+ `pally fed orchestrate --field ×N --to ×N`（终端视图含规则/许可来源、可出站与未授权清单）；`authorized` 判定走双通道（规则覆盖 或 未消费许可覆盖该字段）。单测覆盖（Bob 规则/Carol 许可/Dave 无授权三态）。未完成：多接收方批量发送的 UI、接收方 ACK 聚合 |
+| P3.1 | 持续规则编排（多条件、多接收方） | v0.9.0 | 进行中 | P2.5 稳定运行。当前（2026-11-02）：**编排视图已实现**——`federation::orchestrate`（多接收方 × 想共享字段的授权矩阵：每对端的规则/许可来源、可出站字段并集、未授权字段清单）+ `pally fed orchestrate --field ×N --to ×N`（终端视图含规则/许可来源、可出站与未授权清单）；`authorized` 判定走双通道（规则覆盖 或 未消费许可覆盖该字段）。单测覆盖（Bob 规则/Carol 许可/Dave 无授权三态）。**多接收方批量发送与 ACK 聚合已实现**（2026-11-02）：`federation::share_to_many`（逐接收方逐字段判定授权——**只发被授权的字段**，某字段未授权即跳过，全未授权则该接收方零出站、不产生信封）+ `pally fed send-many --to ×N --field ×N`（逐接收方报告已发/跳过原因，可选立即投递）+ `federation::aggregate_acks` 与 `pally fed acks`（一条消息在多接收方上的已确认/待确认分组）。单测覆盖（Bob 规则放行 title/跳过 location；Carol 零授权零信封；ACK 分组）。未完成：批量发送的**图形界面**（现为终端 + API） |
 | P3.2 | 多 Bot DAG 协同 | v0.9.0 | 进行中 | 单体任务一致性已验证。当前（2026-11-02）：**DAG 数据层已实现**——`task_deps` 表（v14 迁移；parent→child 有向边 + kind=fanout/join）、环检测（加入新边前 BFS 沿下游可达性，含跨 4 层环与 d→c 下游环；自依赖即拒）、`deps_satisfied`（所有父任务均到终态）、`task_children/parents` 查询；单测覆盖（自依赖/跨 4 层环/下游环/无关节点通过/终态满足/查询）。**调度归属（ARCH-Q5）未决**——DAG 只做数据层与校验，执行调度（谁触发子任务、失败传播语义）待 ARCH-Q5 结论后实现；Multi Agent §6.3 约束（审批闸门不可被编排跳过）不变 |
 | P3.3 | 直连/打洞实验（P2P 优先） | 实验 | 进行中 | Relay 成本数据可用。当前（2026-11-02）：**探测工具已实现**——`pally relay probe`（loopback 基线 vs 经 Relay 隧道往返，20 次采样）：本地模拟环境实测 P50 0.21ms vs 2.77ms，**隧道附加延迟 P50 2.56ms**（P2P 直连若成立可省这一层）；口径：本地模拟**不可外推为生产网络数据**，真实成本仍需真云账单（`COST-MODEL.md` §4）。未完成：真实网络下的 NAT 打洞可行性（需真云 + 多网络环境） |
 | P3.4 | Rust Relay 迁移评估 | 评估 | 未开始 | Relay 流量与成本有实测 |
@@ -277,3 +277,4 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | v0.75.0-draft | 2026-11-02 | **P1.10 超限压测**：faux 支持 `PALLY_FAUX_STEPS=N` 重复工具调用；两组实测（max=5/10 步、max=2/50 步）：步数超限时引擎取消、任务转 `failed`、审计只记实际放行调用，无死循环无挂起——优雅降级成立（P1.10 该项勾除） | — |
 | v0.76.0-draft | 2026-11-02 | **task resume/abandon IPC 端点补齐**（API_SPEC §10 移除该项）：`POST /v1/task/resume` / `task/abandon`（Authed，语义与 CLI `task resume|abandon` 一致——显式人工恢复 interrupted / 放弃转 cancelled；终态再次操作返回非法转移错误）。实测：interrupted → resume 转 running → 再 resume 拒绝 → abandon 拒绝（cancelled 终态） | — |
 | v0.77.0-draft | 2026-11-02 | **P3.3 直连探测工具**：`pally relay probe`——loopback 基线 vs 经 Relay 隧道往返（可配采样数），输出 P50/P95 与「隧道附加延迟」（P2P 直连的可省上限参考）。本地模拟实测：0.21ms vs 2.77ms，附加 P50 2.56ms；口径明示不可外推生产网络。CLI 76 用例不变（工具为实验性命令，无自动断言） | — |
+| v0.78.0-draft | 2026-11-02 | **多接收方批量发送 + ACK 聚合**：`share_to_many`（逐接收方逐字段判定授权，只发被授权字段；全未授权则零出站）+ `pally fed send-many`（逐接收方报告已发/跳过原因）+ `aggregate_acks` + `pally fed acks`（已确认/待确认分组）。2 项单测。CLI 78 用例 | — |

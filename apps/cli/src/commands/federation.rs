@@ -83,6 +83,33 @@ pub enum FedCmd {
         #[arg(long, default_value_t = 20)]
         limit: usize,
     },
+    /// **批量共享**：一次发给多个接收方（逐接收方判定授权，只发被授权的字段）
+    SendMany {
+        /// 接收方 device_id（可重复）
+        #[arg(long = "to")]
+        peers: Vec<String>,
+        /// 字段，形如 `--field title=电影票`（可重复）
+        #[arg(long = "field")]
+        fields: Vec<String>,
+        /// 用这张一次性许可授权（可重复，按接收方各自消费）
+        #[arg(long)]
+        permit: Option<String>,
+        /// 有效期（秒，上限 24h）
+        #[arg(long, default_value_t = 600)]
+        ttl: i64,
+        /// 只签不投（默认落盘到 fed-outbox）
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// ACK 聚合：一条消息在多个接收方上的投递确认状态
+    Acks {
+        /// message_id
+        #[arg(long)]
+        message_id: String,
+        /// 接收方 device_id（可重复）
+        #[arg(long = "to")]
+        peers: Vec<String>,
+    },
     /// **传输**：把信封投给对端 agent（经 Relay 隧道；成功即送达）
     Transmit {
         /// 信封文件（`fed send` 产出的 JSON）
@@ -508,6 +535,93 @@ pub fn run(cfg: Config, cmd: FedCmd) -> Result<()> {
                 "federation: 投递确认 {}（对端 {}）",
                 receipt.message_id, receipt.from
             ));
+            Ok(())
+        }
+        FedCmd::SendMany {
+            peers,
+            fields,
+            permit,
+            ttl,
+            dry_run,
+        } => {
+            if fields.is_empty() {
+                return Err(Error::config("至少要有一个 --field"));
+            }
+            let mut map = serde_json::Map::new();
+            for pair in &fields {
+                let (k, v) = pair
+                    .split_once('=')
+                    .ok_or_else(|| Error::config(format!("字段格式应为 k=v：{pair}")))?;
+                map.insert(k.to_string(), serde_json::Value::String(v.to_string()));
+            }
+            federation::validate_fields(&map)?;
+            let results = federation::share_to_many(
+                &rt.store,
+                &identity,
+                &peers,
+                &map,
+                now,
+                ttl,
+                permit.as_deref(),
+            )?;
+            let out_dir = data_dir.join("fed-outbox");
+            std::fs::create_dir_all(&out_dir)?;
+            for r in &results {
+                let sent = if r.sent_fields.is_empty() {
+                    "（无授权字段，未发送）".to_string()
+                } else {
+                    r.sent_fields.join(", ")
+                };
+                println!("→ {}：已发 [{}]", r.peer, sent);
+                for (f, why) in &r.skipped_fields {
+                    println!("   跳过 {f}：{why}");
+                }
+                if let Some(env) = &r.envelope {
+                    let path = out_dir.join(format!("{}.json", env.message_id));
+                    std::fs::write(&path, serde_json::to_vec_pretty(env)?)?;
+                    println!("   信封 → {}", path.display());
+                    if !dry_run {
+                        // 立即尝试投递（经 Relay 隧道；无 Relay 时留在待发队列）。
+                        let ep = pally::ipc_client::discover()
+                            .map_err(|e| Error::config(format!("找不到本机 CLI：{e}")))?;
+                        let body = serde_json::json!({
+                            "schema_version": 1,
+                            "peer": r.peer,
+                            "envelope": serde_json::to_string(env)?,
+                        });
+                        match pally::ipc_client::post_native(&ep, "/v1/federation/send", &body) {
+                            Ok(resp) => {
+                                let delivered =
+                                    resp["data"]["delivered"].as_bool().unwrap_or(false);
+                                println!(
+                                    "   投递：{}",
+                                    if delivered {
+                                        "已送达"
+                                    } else {
+                                        "待发队列（对端离线）"
+                                    }
+                                );
+                            }
+                            Err(e) => println!("   投递失败（已留在待发队列）：{e}"),
+                        }
+                    }
+                }
+            }
+            Ok(())
+        }
+        FedCmd::Acks { message_id, peers } => {
+            let sum = federation::aggregate_acks(&rt.store, &message_id, &peers, now)?;
+            println!("消息 {}", sum.message_id);
+            println!(
+                "  已确认（{}）：{}",
+                sum.acknowledged.len(),
+                sum.acknowledged.join(", ")
+            );
+            println!(
+                "  待确认（{}）：{}",
+                sum.pending.len(),
+                sum.pending.join(", ")
+            );
             Ok(())
         }
         FedCmd::Transmit { r#in, to } => {
