@@ -118,6 +118,7 @@ impl Server {
         });
         Router::new()
             .route("/v1/health", get(health))
+            .route("/v1/ws/echo", get(ws_echo))
             .route("/v1/task/create", post(task_create))
             .route("/v1/task/run", post(task_run))
             .route("/v1/task/list", get(task_list))
@@ -321,6 +322,28 @@ where
         .await
         .map_err(|e| internal(crate::error::Error::store(format!("后台线程失败：{e}"))))?
         .map_err(internal)
+}
+
+/// `GET /v1/ws/echo` —— WS 样板端点（P1.2 桥接验证 + 壳将来实时推送的参考）。
+/// 收到什么回什么（文本/二进制都行）。
+async fn ws_echo(
+    _auth: Authed,
+    ws: axum::extract::ws::WebSocketUpgrade,
+) -> axum::response::Response {
+    ws.on_upgrade(|mut socket| async move {
+        use axum::extract::ws::Message as WsMessage;
+        while let Some(Ok(msg)) = socket.recv().await {
+            let reply = match msg {
+                WsMessage::Text(t) => WsMessage::Text(t),
+                WsMessage::Binary(b) => WsMessage::Binary(b),
+                WsMessage::Close(_) => break,
+                _ => continue,
+            };
+            if socket.send(reply).await.is_err() {
+                break;
+            }
+        }
+    })
 }
 
 async fn health(_auth: Authed, State(st): State<Arc<Inner>>) -> ApiResult {

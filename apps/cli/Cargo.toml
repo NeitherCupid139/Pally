@@ -15,7 +15,7 @@ path = "src/main.rs"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "fs", "process", "sync", "io-util"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 async-trait = { version = "0.1" }
-axum = { version = "0.7", features = ["json", "tokio", "http1"] }
+axum = { version = "0.7", features = ["json", "tokio", "http1", "ws"] }
 tower = { version = "0.5" }
 http-body-util = { version = "0.1" }
 

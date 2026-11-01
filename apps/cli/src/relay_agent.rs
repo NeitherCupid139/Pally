@@ -21,6 +21,7 @@ use futures::FutureExt;
 use futures::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::Message;
 
 use crate::error::{Error, Result};
@@ -55,6 +56,14 @@ fn load_or_create_identity(cfg: &crate::config::Config) -> Result<AgentIdentity>
 type AbortMap =
     std::sync::Mutex<std::collections::HashMap<String, tokio_util::sync::CancellationToken>>;
 
+/// WS 桥接注册表（P1.2）：桥接 id → 本地 WS 入站发送端。
+type WsTxs = std::sync::Mutex<
+    std::collections::HashMap<String, tokio::sync::mpsc::UnboundedSender<Message>>,
+>;
+/// 桥接 id → 取消令牌（wclose / 会话结束清理）。
+type WsTokens =
+    std::sync::Mutex<std::collections::HashMap<String, tokio_util::sync::CancellationToken>>;
+
 /// 启动 agent 出站循环（阻塞当前任务；由 `serve` 的调用方 spawn）。
 ///
 /// `relay_url`：Relay 的 ws(s) 基址，如 `wss://pally.example.workers.dev`。
@@ -63,6 +72,9 @@ pub async fn run(rt: Arc<Runtime>, relay_url: String) -> Result<()> {
     let ticket = sign_agent_ticket(&rt, &identity.device_id)?;
     let mut recon = ReconnectState::new();
     let aborts: Arc<AbortMap> = Arc::default();
+    // WS 桥接注册表：桥接 id → 本地 WS 的入站发送端 / 取消令牌。
+    let ws_txs: Arc<WsTxs> = Arc::default();
+    let ws_tokens: Arc<WsTokens> = Arc::default();
 
     loop {
         let url = format!("{relay_url}/agent?device={}", identity.device_id);
@@ -85,7 +97,7 @@ pub async fn run(rt: Arc<Runtime>, relay_url: String) -> Result<()> {
         };
 
         // 单次连接的收发循环；断开（任何原因）回到外层重连。
-        if let Err(e) = session(rt.clone(), ws, &aborts).await {
+        if let Err(e) = session(rt.clone(), ws, &aborts, &ws_txs, &ws_tokens).await {
             tracing::warn!(target: "pally::relay", "隧道会话结束：{e}");
         }
         aborts.lock().expect("abort map poisoned").clear();
@@ -168,6 +180,8 @@ async fn session(
         tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
     >,
     aborts: &Arc<AbortMap>,
+    ws_txs: &Arc<WsTxs>,
+    ws_tokens: &Arc<WsTokens>,
 ) -> Result<()> {
     let (mut sink, mut stream) = ws.split();
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Message>();
@@ -225,19 +239,61 @@ async fn session(
                 }
             }
             Some("wopen") => {
-                // WebSocket 桥接（浏览器/壳的 WS 场景）：P1.2 先回 werr——
-                // 本地转发 HTTP 已覆盖壳的全部现有调用（纯 request/response）。
-                let _ = tx.send(Message::Text(
-                    json!({ "t": "werr", "id": frame["id"], "message": "ws bridging not yet supported" })
-                        .to_string()
-                        .into(),
-                ));
+                // WebSocket 桥接（P1.2）：客户端对 /c/<agent>/<path> 的 WSS
+                // 升级 → DO wopen → agent 连本地同路径的 WS 升级，双向泵。
+                // 本地 API 目前全是 request/response，但壳将来的 WS 场景
+                // （如实时事件推送）走这条通道。
+                let bridge_id = frame["id"].as_str().unwrap_or("").to_string();
+                let path = frame["path"].as_str().unwrap_or("/").to_string();
+                if bridge_id.is_empty() {
+                    continue;
+                }
+                let tx = tx.clone();
+                let rt = rt.clone();
+                let aborts = aborts.clone();
+                let ws_txs = ws_txs.clone();
+                let ws_tokens = ws_tokens.clone();
+                tokio::spawn(async move {
+                    bridge_ws(rt, bridge_id, path, tx, aborts, ws_txs, ws_tokens).await;
+                });
+            }
+            Some("wmsg") => {
+                // 客户端桥接 socket 的消息 → 转给本地 WS（经 ws_txs 注册表）。
+                if let Some(id) = frame["id"].as_str() {
+                    let content = frame["s"]
+                        .as_str()
+                        .map(|s| Message::Text(s.to_owned().into()))
+                        .or_else(|| {
+                            frame["b"]
+                                .as_str()
+                                .and_then(base64_decode)
+                                .map(|b| Message::Binary(b.to_vec().into()))
+                        });
+                    if let (Some(content), Some(out)) =
+                        (content, ws_txs.lock().expect("poisoned").get(id))
+                    {
+                        let _ = out.send(content);
+                    }
+                }
+            }
+            Some("wclose") => {
+                if let Some(id) = frame["id"].as_str() {
+                    if let Some(token) = ws_tokens.lock().expect("poisoned").remove(id) {
+                        token.cancel();
+                    }
+                    ws_txs.lock().expect("poisoned").remove(id);
+                }
             }
             _ => {}
         }
     };
 
     writer.abort();
+    // 会话结束：全部桥接 socket 一并清掉（DO 侧 dropTunnels 已关客户端）。
+    for (_, token) in ws_tokens.lock().expect("poisoned").drain() {
+        token.cancel();
+    }
+    ws_txs.lock().expect("poisoned").clear();
     result
 }
 
@@ -426,6 +482,123 @@ async fn handle_hreq(
         }
     }
     aborts.lock().expect("poisoned").remove(&id);
+}
+
+/// WS 桥接（P1.2）：连本地同路径的 WS 升级，双向泵。
+///
+/// `wopen` → 本地 connect（`ws://bind/path`）→ 成功回 `wopened`，
+/// 失败回 `werr`。之后：
+/// - 本地 → Relay：读本地 WS，按文本/二进制包成 `wmsg {s|b}`；
+/// - Relay → 本地：`wmsg` 帧经注册表（`ws_txs`）投给本地；
+/// - 任一侧断开 / `wclose` 取消：关本地 WS、清注册表。
+async fn bridge_ws(
+    rt: Arc<Runtime>,
+    bridge_id: String,
+    path: String,
+    tx: tokio::sync::mpsc::UnboundedSender<Message>,
+    aborts: Arc<AbortMap>,
+    ws_txs: Arc<WsTxs>,
+    ws_tokens: Arc<WsTokens>,
+) {
+    let send = |v: Value| {
+        let _ = tx.send(Message::Text(v.to_string().into()));
+    };
+    // 本地端点全部要鉴权（Authed 提取器）：agent 即本机，带 owner token 头。
+    let url = format!("ws://{}/{}", rt.config.bind, path.trim_start_matches('/'));
+    let mut req = match url.into_client_request() {
+        Ok(r) => r,
+        Err(e) => {
+            send(
+                json!({ "t": "werr", "id": bridge_id, "message": format!("本地 WS URL 非法：{e}") }),
+            );
+            return;
+        }
+    };
+    match HeaderValue::from_str(&rt.instance_token) {
+        Ok(v) => {
+            req.headers_mut().insert("x-pally-token", v);
+        }
+        Err(e) => {
+            send(
+                json!({ "t": "werr", "id": bridge_id, "message": format!("token 头构造失败：{e}") }),
+            );
+            return;
+        }
+    }
+    let local = match tokio_tungstenite::connect_async(req).await {
+        Ok((ws, _)) => ws,
+        Err(e) => {
+            send(json!({ "t": "werr", "id": bridge_id, "message": format!("local connect: {e}") }));
+            return;
+        }
+    };
+    send(json!({ "t": "wopened", "id": bridge_id }));
+
+    let token = tokio_util::sync::CancellationToken::new();
+    ws_tokens
+        .lock()
+        .expect("poisoned")
+        .insert(bridge_id.clone(), token.clone());
+    let (local_tx, mut local_rx) = tokio::sync::mpsc::unbounded_channel::<Message>();
+    ws_txs
+        .lock()
+        .expect("poisoned")
+        .insert(bridge_id.clone(), local_tx);
+
+    let (mut local_sink, mut local_stream) = local.split();
+    // 本地 → Relay
+    let upstream = tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                msg = local_stream.next() => match msg {
+                    Some(Ok(Message::Text(t))) => {
+                        let _ = tx.send(Message::Text(
+                            json!({ "t": "wmsg", "id": bridge_id, "s": t.to_string() })
+                                .to_string()
+                                .into(),
+                        ));
+                    }
+                    Some(Ok(Message::Binary(b))) => {
+                        let _ = tx.send(Message::Text(
+                            json!({ "t": "wmsg", "id": bridge_id, "b": base64_encode(&b) })
+                                .to_string()
+                                .into(),
+                        ));
+                    }
+                    Some(Ok(_)) => continue,
+                    Some(Err(e)) => {
+                        let _ = tx.send(Message::Text(
+                            json!({ "t": "wclose", "id": bridge_id, "code": 1011, "reason": e.to_string() })
+                                .to_string()
+                                .into(),
+                        ));
+                        break;
+                    }
+                    None => {
+                        let _ = tx.send(Message::Text(
+                            json!({ "t": "wclose", "id": bridge_id, "code": 1000 })
+                                .to_string()
+                                .into(),
+                        ));
+                        break;
+                    }
+                },
+                _ = token.cancelled() => break,
+            }
+        }
+        ws_tokens.lock().expect("poisoned").remove(&bridge_id);
+        ws_txs.lock().expect("poisoned").remove(&bridge_id);
+    });
+    // Relay → 本地：local_rx 由 session 的 wmsg 分支经注册表投递。
+    let downstream = tokio::spawn(async move {
+        while let Some(msg) = local_rx.recv().await {
+            if local_sink.send(msg).await.is_err() {
+                break;
+            }
+        }
+    });
+    let _ = tokio::join!(upstream, downstream);
+    let _ = aborts; // WS 桥接的生命周期走 ws_tokens；与 HTTP aborts 共存于会话清理。
 }
 
 fn base64_encode(bytes: &[u8]) -> String {

@@ -475,11 +475,16 @@ mod pipeline_tests {
 
     #[tokio::test]
     async fn disabled_pipeline_is_noop() {
-        let mut cfg = Config::default();
-        cfg.data_dir =
-            std::env::temp_dir().join(format!("pally-pro-test-{}", uuid::Uuid::now_v7().simple()));
-        cfg.proactive.enabled = false;
-        cfg.model_provider = "faux".into();
+        let cfg = Config {
+            data_dir: std::env::temp_dir()
+                .join(format!("pally-pro-test-{}", uuid::Uuid::now_v7().simple())),
+            proactive: ProactiveConfig {
+                enabled: false,
+                ..ProactiveConfig::default()
+            },
+            model_provider: "faux".into(),
+            ..Config::default()
+        };
         let rt = Arc::new(Runtime::open(cfg).expect("runtime"));
         let src: Vec<Box<dyn Source>> = vec![Box::new(FakeSource {
             name: "reminders",
