@@ -90,32 +90,40 @@ impl Config {
         let Ok(text) = std::fs::read_to_string(&path) else {
             return Ok(());
         };
-        // 极简 TOML：只认 `key = "value"` 与 `key = 123`，避免为一个配置文件引依赖。
-        for line in text.lines() {
-            let line = line.split('#').next().unwrap_or("").trim();
-            if line.is_empty() || line.starts_with('[') {
-                continue;
-            }
-            let Some((k, v)) = line.split_once('=') else {
-                continue;
-            };
-            let (k, v) = (k.trim(), v.trim().trim_matches('"'));
-            match k {
-                "model_provider" => self.model_provider = v.to_string(),
-                "model_id" => self.model_id = v.to_string(),
-                "model_base_url" => self.model_base_url = v.to_string(),
-                "bind" => self.bind = v.to_string(),
-                "max_steps" => {
-                    self.max_steps = v.parse().map_err(|_| Error::config("max_steps 非法"))?
-                }
-                "task_timeout_secs" => {
-                    self.task_timeout_secs = v
-                        .parse()
-                        .map_err(|_| Error::config("task_timeout_secs 非法"))?
-                }
-                "log_body" => self.log_body = v == "true",
-                _ => {}
-            }
+        // `toml` crate 正式解析（模型导入也用它）；缺省字段回落内置默认值。
+        #[derive(Default, serde::Deserialize)]
+        #[serde(default)]
+        struct FileConfig {
+            model_provider: Option<String>,
+            model_id: Option<String>,
+            model_base_url: Option<String>,
+            bind: Option<String>,
+            max_steps: Option<u32>,
+            task_timeout_secs: Option<u64>,
+            log_body: Option<bool>,
+        }
+        let fc: FileConfig = toml::from_str(&text)
+            .map_err(|e| Error::config(format!("config.toml 解析失败：{e}")))?;
+        if let Some(v) = fc.model_provider {
+            self.model_provider = v;
+        }
+        if let Some(v) = fc.model_id {
+            self.model_id = v;
+        }
+        if let Some(v) = fc.model_base_url {
+            self.model_base_url = v;
+        }
+        if let Some(v) = fc.bind {
+            self.bind = v;
+        }
+        if let Some(v) = fc.max_steps {
+            self.max_steps = v;
+        }
+        if let Some(v) = fc.task_timeout_secs {
+            self.task_timeout_secs = v;
+        }
+        if let Some(v) = fc.log_body {
+            self.log_body = v;
         }
         Ok(())
     }

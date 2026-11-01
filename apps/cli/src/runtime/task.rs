@@ -218,6 +218,23 @@ pub enum EventKind {
     },
 }
 
+impl EventKind {
+    /// 事件的稳定名称（入库 `kind` 列与 `audit.list` 契约共用；**只增不改**）。
+    pub fn kind_name(&self) -> &'static str {
+        match self {
+            EventKind::TaskCreated => "task_created",
+            EventKind::StateChanged { .. } => "state_changed",
+            EventKind::PolicyEvaluated { .. } => "policy_evaluated",
+            EventKind::ApprovalRequested { .. } => "approval_requested",
+            EventKind::ApprovalDecided { .. } => "approval_decided",
+            EventKind::ToolStarted { .. } => "tool_started",
+            EventKind::ToolFinished { .. } => "tool_finished",
+            EventKind::AgentMessage { .. } => "agent_message",
+            EventKind::Note { .. } => "note",
+        }
+    }
+}
+
 impl std::fmt::Display for EventKind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -235,7 +252,7 @@ impl std::fmt::Display for EventKind {
                 reason
             ),
             EventKind::ApprovalRequested { approval_id } => {
-                write!(f, "approval_requested {}", short(approval_id))
+                write!(f, "approval_requested {}", crate::util::short(approval_id))
             }
             EventKind::ApprovalDecided {
                 approved, reason, ..
@@ -257,12 +274,6 @@ impl std::fmt::Display for EventKind {
             EventKind::Note { text } => write!(f, "note {text}"),
         }
     }
-}
-
-fn short(id: &str) -> String {
-    let chars: Vec<char> = id.chars().collect();
-    let start = chars.len().saturating_sub(8);
-    chars[start..].iter().collect()
 }
 
 /// 一条事件记录。

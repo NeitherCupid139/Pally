@@ -30,6 +30,20 @@ use crate::model::ModelSpec;
 /// Provider 句柄（对 `rpi_ai::Provider` 的擦除封装）。
 pub type ModelProvider = Arc<dyn Provider>;
 
+/// 官方模型描述（rpi-ai 口径）。上层模块只允许通过这个别名引用，
+/// `rpi_ai` 的名字不出本模块（ADR-0006）。
+pub type ModelDescriptor = rpi_ai::Model;
+
+/// 构造一条用户文本消息（供 `session/` 的 transcript 落盘使用）。
+pub fn user_text_message(text: &str, timestamp_ms: i64) -> rpi_agent::AgentMessage {
+    use rpi_ai::types::{UserContent, UserMessage, UserRole};
+    rpi_agent::AgentMessage::User(UserMessage {
+        role: UserRole,
+        content: UserContent::Text(text.to_string()),
+        timestamp: timestamp_ms,
+    })
+}
+
 /// 我们的工具执行契约：与 rpi 的 `AgentTool` 解耦。
 #[async_trait]
 pub trait ToolRunner: Send + Sync {
@@ -504,8 +518,19 @@ fn flatten_message(m: &rpi_agent::AgentMessage) -> (String, String) {
 /// 供 `session/` 使用的 harness 桥（仅暴露所需类型，防止 rpi 泄漏到上层）。
 pub mod harness {
     pub use rpi_harness::session::jsonl::storage::JsonlSessionStorage;
-    pub use rpi_harness::session::memory::SystemClock;
+    pub use rpi_harness::session::jsonl::types::{HeaderKind, JsonlV4Header};
+    pub use rpi_harness::session::memory::{Clock, SystemClock};
     pub use rpi_harness::session::session::{DefaultIdGenerator, Session};
+    pub use rpi_harness::session::sqlite::SqliteSessionRepo;
+    pub use rpi_harness::session::types::{
+        EntryQuery, IdGenerator, SessionCreateOptions, SessionRepo, SessionStorage,
+    };
+}
+
+/// 供 `session/` 使用的执行环境桥（harness 的 JSONL 后端需要 FileSystem 抽象）。
+pub mod env {
+    pub use rpi_tools::env::{FileContent, FileSystem};
+    pub use rpi_tools::os_env::OsExecutionEnv;
 }
 
 /// 按 provider 名构造真实 provider（需要 API Key）。

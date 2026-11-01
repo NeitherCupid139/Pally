@@ -13,12 +13,12 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::engine::harness::{DefaultIdGenerator, JsonlSessionStorage, Session, SystemClock};
+use crate::engine::env::{FileContent, FileSystem, OsExecutionEnv};
+use crate::engine::harness::{
+    Clock, DefaultIdGenerator, EntryQuery, HeaderKind, IdGenerator, JsonlSessionStorage,
+    JsonlV4Header, Session, SessionCreateOptions, SessionRepo, SessionStorage, SystemClock,
+};
 use crate::error::{Error, Result};
-use rpi_harness::session::jsonl::types::JsonlV4Header;
-use rpi_harness::session::types::{EntryQuery, SessionCreateOptions, SessionRepo, SessionStorage};
-use rpi_tools::env::{FileContent, FileSystem};
-use rpi_tools::os_env::OsExecutionEnv;
 
 /// 会话目录句柄。
 #[derive(Clone)]
@@ -53,9 +53,8 @@ impl Sessions {
     /// - 文件已存在 → `load`（重放记录 + 修复撕裂尾帧）。
     pub async fn open_or_create(&self, task_id: &str) -> Result<Session> {
         let path = self.path_for(task_id);
-        let clock: Arc<dyn rpi_harness::session::memory::Clock> = Arc::new(SystemClock);
-        let ids: Arc<dyn rpi_harness::session::types::IdGenerator> =
-            Arc::new(DefaultIdGenerator::new());
+        let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+        let ids: Arc<dyn IdGenerator> = Arc::new(DefaultIdGenerator::new());
 
         let storage: Arc<dyn SessionStorage> = if std::path::Path::new(&path).exists() {
             tracing::info!(target: "pally::session", task_id, path, "恢复已有 session");
@@ -66,7 +65,7 @@ impl Sessions {
             )
         } else {
             let header = JsonlV4Header {
-                kind: rpi_harness::session::jsonl::types::HeaderKind,
+                kind: HeaderKind,
                 version: 4,
                 id: task_id.to_string(),
                 created_at: chrono::Utc::now().timestamp_millis(),
@@ -134,13 +133,8 @@ impl Sessions {
 /// 崩溃语义：每条 append 独立提交；先落用户消息，再落助手消息，
 /// 因此重启后看到的是「最后提交的那一条」，不会出现半截消息。
 pub async fn append_transcript(session: &Session, role: &str, text: &str) -> Result<()> {
-    use rpi_ai::types::{UserContent, UserMessage, UserRole};
     let msg = if role == "user" {
-        rpi_agent::AgentMessage::User(UserMessage {
-            role: UserRole,
-            content: UserContent::Text(text.to_string()),
-            timestamp: chrono::Utc::now().timestamp_millis(),
-        })
+        crate::engine::user_text_message(text, chrono::Utc::now().timestamp_millis())
     } else {
         // 助手消息允许缺省（这里只持久化用户侧与自定义条目）；
         // 复杂消息由 harness 在真实运行时自己落盘，此处兜底为 custom 条目。
@@ -162,7 +156,7 @@ pub async fn append_transcript(session: &Session, role: &str, text: &str) -> Res
 
 /// 备用：用 `SqliteSessionRepo` 建一个内存态 session（诊断 / 快速命令用）。
 pub async fn ephemeral(task_id: &str) -> Result<Session> {
-    let repo = rpi_harness::session::sqlite::SqliteSessionRepo::open(":memory:")
+    let repo = crate::engine::harness::SqliteSessionRepo::open(":memory:")
         .map_err(|e| Error::store(format!("打开内存 session 失败：{e}")))?;
     let storage = repo
         .create(&SessionCreateOptions {

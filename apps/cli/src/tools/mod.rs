@@ -23,6 +23,7 @@ use crate::error::{Error, Result};
 use crate::policy::{Action, Decision, Engine, Risk};
 use crate::runtime::task::{EventKind, Task};
 use crate::store::Store;
+use crate::util::now_ms;
 
 pub mod mail;
 
@@ -234,54 +235,8 @@ impl Executor {
 
         // 幂等键：task_id + step_seq（ARCHITECTURE §3.4）
         let key = format!("{}:{}:{}", task.id, task.step_seq, action.parameters_hash());
-        if let Some(cached) = self.store.idempotent_lookup(&key)? {
-            tracing::info!(target: "pally::tools", tool = %req.tool, "幂等命中，跳过重复副作用");
-            return Ok(ExecOutcome::Done {
-                text: cached,
-                details: Value::Null,
-                from_cache: true,
-            });
-        }
-
-        let params_hash = action.parameters_hash();
-        self.store.append_event(
-            &task.id,
-            EventKind::ToolStarted {
-                tool: req.tool.clone(),
-                idempotency_key: key.clone(),
-                params_hash,
-            },
-        )?;
-
-        let observer = Arc::new(|_line: String| {});
-        let outcome = runner
-            .run(
-                &uuid::Uuid::now_v7().to_string(),
-                req.params.clone(),
-                CancellationToken::new(),
-                observer,
-            )
-            .await?;
-
-        self.store
-            .idempotent_record(&key, &req.tool, &outcome.text)?;
-        self.store.append_event(
-            &task.id,
-            EventKind::ToolFinished {
-                tool: req.tool.clone(),
-                ok: !outcome.is_error,
-                idempotency_key: key,
-            },
-        )?;
-
-        if outcome.is_error {
-            return Err(Error::tool(&req.tool, &outcome.text));
-        }
-        Ok(ExecOutcome::Done {
-            text: outcome.text,
-            details: outcome.details,
-            from_cache: false,
-        })
+        self.run_audited(&task.id, &req, &key, &action.parameters_hash(), runner)
+            .await
     }
 
     /// 审批被批准后继续执行（跳过策略闸门，但仍走幂等 + 审计）。
@@ -314,7 +269,25 @@ impl Executor {
             .ok_or_else(|| Error::tool(&req.tool, "工具未注册"))?
             .clone();
         let key = format!("{}:{}:{}", task.id, task.step_seq, action.parameters_hash());
-        if let Some(cached) = self.store.idempotent_lookup(&key)? {
+        self.run_audited(&task.id, &req, &key, &action.parameters_hash(), runner)
+            .await
+    }
+
+    /// `execute` 与 `execute_approved` 的共享骨架：幂等查重 → ToolStarted →
+    /// 执行 → 幂等记账 → ToolFinished → 结果映射。
+    ///
+    /// 错误结果一律返回 `Err`（与 `execute` 语义一致；过去 `execute_approved`
+    /// 把错误结果当成功返回、任务被误标 Succeeded，这里统一修正）。
+    async fn run_audited(
+        &self,
+        task_id: &str,
+        req: &ExecRequest,
+        key: &str,
+        params_hash: &str,
+        runner: Arc<dyn ToolRunner>,
+    ) -> Result<ExecOutcome> {
+        if let Some(cached) = self.store.idempotent_lookup(key)? {
+            tracing::info!(target: "pally::tools", tool = %req.tool, "幂等命中，跳过重复副作用");
             return Ok(ExecOutcome::Done {
                 text: cached,
                 details: Value::Null,
@@ -323,14 +296,15 @@ impl Executor {
         }
 
         self.store.append_event(
-            &task.id,
+            task_id,
             EventKind::ToolStarted {
                 tool: req.tool.clone(),
-                idempotency_key: key.clone(),
-                params_hash: action.parameters_hash(),
+                idempotency_key: key.to_string(),
+                params_hash: params_hash.to_string(),
             },
         )?;
-        let observer = Arc::new(|_l: String| {});
+
+        let observer: Arc<dyn Fn(String) + Send + Sync> = Arc::new(|_line: String| {});
         let outcome = runner
             .run(
                 &uuid::Uuid::now_v7().to_string(),
@@ -339,16 +313,21 @@ impl Executor {
                 observer,
             )
             .await?;
+
         self.store
-            .idempotent_record(&key, &req.tool, &outcome.text)?;
+            .idempotent_record(key, &req.tool, &outcome.text)?;
         self.store.append_event(
-            &task.id,
+            task_id,
             EventKind::ToolFinished {
                 tool: req.tool.clone(),
                 ok: !outcome.is_error,
-                idempotency_key: key,
+                idempotency_key: key.to_string(),
             },
         )?;
+
+        if outcome.is_error {
+            return Err(Error::tool(&req.tool, &outcome.text));
+        }
         Ok(ExecOutcome::Done {
             text: outcome.text,
             details: outcome.details,
@@ -391,10 +370,6 @@ pub fn ensure_inside(root: &std::path::Path, target: &std::path::Path) -> Result
             ),
         })
     }
-}
-
-fn now_ms() -> i64 {
-    chrono::Utc::now().timestamp_millis()
 }
 
 /// 一个「回声」工具：离线 / 冒烟用，不做任何副作用。

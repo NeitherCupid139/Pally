@@ -38,8 +38,11 @@ impl ModelSpec {
         }
     }
 
-    /// 把本规格应用到 provider 的 `Model` 描述上（不改 provider 的默认值）。
-    pub fn apply(&self, mut model: rpi_ai::Model) -> rpi_ai::Model {
+    /// 把本规格应用到 provider 的模型描述上（不改 provider 的默认值）。
+    pub fn apply(
+        &self,
+        mut model: crate::engine::ModelDescriptor,
+    ) -> crate::engine::ModelDescriptor {
         if let Some(mt) = self.max_tokens {
             model.max_tokens = mt;
         }
@@ -47,10 +50,10 @@ impl ModelSpec {
     }
 }
 
-/// 解析结果：provider 句柄 + 官方 `Model` 描述。
+/// 解析结果：provider 句柄 + 官方模型描述。
 pub struct Resolved {
     pub provider: ModelProvider,
-    pub model: rpi_ai::Model,
+    pub model: crate::engine::ModelDescriptor,
     /// 是否为离线 faux（无需 Key）。
     pub offline: bool,
 }
@@ -76,7 +79,7 @@ pub fn resolve(spec: &ModelSpec, secrets: &SecretStore) -> Result<Resolved> {
         )
     })?;
 
-    // rpi-ai 0.7 的 Provider 实现按需构造；这里统一走 `rpi_ai::providers`。
+    // Provider 实现按需构造；这里统一走 engine 的 `provider_from_spec`。
     let provider = crate::engine::provider_from_spec(&spec.provider, &spec.id, key, spec)?;
     let model = provider
         .models()

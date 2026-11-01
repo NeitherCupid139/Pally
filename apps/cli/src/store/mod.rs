@@ -337,17 +337,7 @@ impl Store {
     /// 追加事件，`seq` 由存储分配（单调递增）。
     pub fn append_event(&self, task_id: &str, kind: EventKind) -> Result<TaskEvent> {
         let payload = serde_json::to_string(&kind)?;
-        let type_name = match &kind {
-            EventKind::TaskCreated => "task_created",
-            EventKind::StateChanged { .. } => "state_changed",
-            EventKind::PolicyEvaluated { .. } => "policy_evaluated",
-            EventKind::ApprovalRequested { .. } => "approval_requested",
-            EventKind::ApprovalDecided { .. } => "approval_decided",
-            EventKind::ToolStarted { .. } => "tool_started",
-            EventKind::ToolFinished { .. } => "tool_finished",
-            EventKind::AgentMessage { .. } => "agent_message",
-            EventKind::Note { .. } => "note",
-        };
+        let type_name = kind.kind_name();
         let event = self.with(|conn| {
             let seq: i64 = conn
                 .query_row(

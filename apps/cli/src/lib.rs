@@ -40,6 +40,7 @@ pub mod secret;
 pub mod session;
 pub mod store;
 pub mod tools;
+pub mod util;
 
 /// 版本号（`pally --version` 与契约声明共用）。
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -125,26 +125,10 @@ impl From<&TaskEvent> for EventView {
             seq: e.seq,
             created_at: e.created_at,
             schema_version: e.schema_version,
-            kind: event_kind_name(&e.kind),
+            kind: e.kind.kind_name().to_string(),
             payload: serde_json::to_value(&e.kind).unwrap_or(Value::Null),
         }
     }
-}
-
-fn event_kind_name(k: &crate::runtime::task::EventKind) -> String {
-    use crate::runtime::task::EventKind as K;
-    match k {
-        K::TaskCreated => "task_created",
-        K::StateChanged { .. } => "state_changed",
-        K::PolicyEvaluated { .. } => "policy_evaluated",
-        K::ApprovalRequested { .. } => "approval_requested",
-        K::ApprovalDecided { .. } => "approval_decided",
-        K::ToolStarted { .. } => "tool_started",
-        K::ToolFinished { .. } => "tool_finished",
-        K::AgentMessage { .. } => "agent_message",
-        K::Note { .. } => "note",
-    }
-    .to_string()
 }
 
 /// `approval.*` —— 高风险接口。

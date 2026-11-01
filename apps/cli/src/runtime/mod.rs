@@ -16,6 +16,7 @@ use crate::secret::{SecretKind, Store as SecretStore};
 use crate::session::Sessions;
 use crate::store::Store;
 use crate::tools::{EchoTool, ExecOutcome, ExecRequest, Executor, Registry};
+use crate::util::now_ms;
 
 pub mod task;
 
@@ -47,7 +48,7 @@ impl Runtime {
         let approvals = ApprovalService::new(store.clone());
 
         // 启动清理：过期审批一律标记（不允许「挂着永远有效」）。
-        let swept = approvals.sweep_expired(now_ms())?;
+        let swept = approvals.sweep_expired(crate::util::now_ms())?;
         if swept > 0 {
             tracing::info!(target: "pally::runtime", count = swept, "启动时清理过期审批");
         }
@@ -305,50 +306,107 @@ impl Runtime {
         Ok(out)
     }
 
-    /// 批准并继续执行。
-    pub async fn approve(
+    /// 审批授予·同步段（终端 `approval grant` 与 IPC `approval.decide` 共用，
+    /// 禁止两处各写一份）：用**存库哈希**复核批准（客户端不能改写
+    /// `params_hash`，NFR-SEC-2），并把任务从 `waiting_approval` /
+    /// `interrupted`（崩溃残留显式恢复）转回 `running`。
+    /// 返回已批准的审批记录。
+    pub fn approve_and_resume(
         &self,
-        task_id: &str,
         approval_id: &str,
-        req: ExecRequest,
-    ) -> Result<ExecOutcome> {
-        let action = crate::policy::Action::new(
-            req.action
-                .clone()
-                .unwrap_or_else(|| crate::tools::tool_action(&req.tool)),
-            req.resource.clone(),
-            req.params.clone(),
-        );
-        let ap = self.approvals.approve(approval_id, &action, now_ms())?;
-        let task = self
-            .store
-            .get_task(task_id)?
-            .ok_or_else(|| Error::store("任务不存在"))?;
-        // 从 waiting_approval 回到 running。
-        if task.state == TaskState::WaitingApproval {
-            let _ = self.store.transition(task_id, TaskState::Running)?;
+    ) -> Result<crate::approval::ApprovalRequest> {
+        let ap = self
+            .approvals
+            .get(approval_id)?
+            .ok_or_else(|| Error::approval("审批请求不存在"))?;
+        self.approvals
+            .approve_with_hash(&ap.id, &ap.params_hash, now_ms())?;
+
+        if let Ok(Some(task)) = self.store.get_task(&ap.task_id) {
+            if matches!(
+                task.state,
+                TaskState::WaitingApproval | TaskState::Interrupted
+            ) {
+                let _ = self.store.transition(&ap.task_id, TaskState::Running);
+            }
         }
-        let task = self
-            .store
-            .get_task(task_id)?
-            .ok_or_else(|| Error::store("任务不存在"))?;
-        let _ = ap;
-        self.executor
-            .execute_approved(&task, req, approval_id)
-            .await
+        Ok(ap)
     }
 
-    /// 拒绝：任务转 `rejected`。
-    pub fn reject(&self, task_id: &str, approval_id: &str, reason: Option<&str>) -> Result<()> {
-        self.approvals.deny(approval_id, reason, now_ms())?;
+    /// 审批授予·执行段：取出待执行请求并真正执行（跨进程也能执行），
+    /// 产物落 `result`，成功转 `succeeded`；失败落 `last_error` 并转 `failed`。
+    /// 返回 `(工具名, 执行产物)`；没有待执行请求时为 `None`。
+    pub async fn execute_pending_approval(
+        &self,
+        approval_id: &str,
+    ) -> Result<Option<(String, ExecOutcome)>> {
+        let ap = self
+            .approvals
+            .get(approval_id)?
+            .ok_or_else(|| Error::approval("审批请求不存在"))?;
+        let Some((task_id, tool, resource, params)) = self.store.take_pending_exec(&ap.id)? else {
+            return Ok(None);
+        };
         let task = self
             .store
-            .get_task(task_id)?
+            .get_task(&task_id)?
             .ok_or_else(|| Error::store("任务不存在"))?;
-        if task.state == TaskState::WaitingApproval {
-            let _ = self.store.transition(task_id, TaskState::Rejected)?;
+        let outcome = self
+            .executor
+            .execute_approved(
+                &task,
+                ExecRequest {
+                    tool: tool.clone(),
+                    params,
+                    resource,
+                    action: None,
+                },
+                &ap.id,
+            )
+            .await;
+        match outcome {
+            Ok(outcome) => {
+                if let ExecOutcome::Done { text, .. } = &outcome {
+                    let _ = self.store.append_event(
+                        &task_id,
+                        crate::runtime::task::EventKind::Note {
+                            text: format!("执行完成：{tool}"),
+                        },
+                    );
+                    let _ = self.store.set_result(&task_id, Some(text));
+                }
+                let _ = self.store.transition(&task_id, TaskState::Succeeded);
+                Ok(Some((tool, outcome)))
+            }
+            Err(e) => {
+                let msg = e.to_string();
+                let _ = self.store.set_error(&task_id, Some(&msg));
+                let _ = self.store.transition(&task_id, TaskState::Failed);
+                Err(e)
+            }
         }
-        Ok(())
+    }
+
+    /// 审批授予一条龙（终端用）：同步授权 + 恢复任务，再执行待决请求。
+    pub async fn grant_approval(&self, approval_id: &str) -> Result<Option<(String, ExecOutcome)>> {
+        self.approve_and_resume(approval_id)?;
+        self.execute_pending_approval(approval_id).await
+    }
+
+    /// 拒绝审批的统一流程（终端与 IPC 共用）：审批置 `denied`，
+    /// 任务在 `waiting_approval` 时转 `rejected`。返回已决定的审批记录。
+    pub fn reject_approval(
+        &self,
+        approval_id: &str,
+        reason: Option<&str>,
+    ) -> Result<crate::approval::ApprovalRequest> {
+        let ap = self.approvals.deny(approval_id, reason, now_ms())?;
+        if let Ok(Some(task)) = self.store.get_task(&ap.task_id) {
+            if task.state == TaskState::WaitingApproval {
+                let _ = self.store.transition(&ap.task_id, TaskState::Rejected);
+            }
+        }
+        Ok(ap)
     }
 
     /// 人工恢复一个 `interrupted` 任务（显式动作，不自动）。
@@ -483,10 +541,6 @@ pub enum AuthOutcome {
     /// 一台已注册设备的有效票据。
     Device(String),
     Invalid,
-}
-
-fn now_ms() -> i64 {
-    chrono::Utc::now().timestamp_millis()
 }
 
 /// 系统提示词的「行事规矩」部分（不含策略判定——策略由代码决定，不由模型）。

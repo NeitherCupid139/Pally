@@ -2,18 +2,20 @@
 //!
 //! 硬约束（`PRD §6.3`）：
 //! - 默认只监听 loopback（`127.0.0.1`）或 UDS；由 `config.validate()` 强制。
-//! - 每个请求都要会话鉴权（一次性 token，写在 data_dir 里，权限 0600）。
-//! - 这里**不做业务决策**：只做鉴权、限流、把请求交给 `runtime::*`。
+//! - 除 `auth.ticket` 外每个请求都要会话鉴权（主 token 或设备票据，
+//!   由 [`Authed`] 提取器统一执行，handler 内不再手写）。
+//! - 这里**不做业务决策**：只做鉴权与转发，把请求交给 `runtime::*`
+//!   （限额在中转层 `apps/server`，本地无此需要）。
 
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use axum::extract::{Query, State};
-use axum::http::{HeaderMap, StatusCode};
-use axum::response::IntoResponse;
+use async_trait::async_trait;
+use axum::extract::{FromRequestParts, Query, State};
+use axum::http::{request::Parts, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use serde::Deserialize;
+use serde::Serialize;
 
 use crate::api::{
     ApiResponse, ApprovalDecide, ApprovalView, DeviceRegister, DeviceRegistered, DeviceRevoke,
@@ -21,7 +23,6 @@ use crate::api::{
     PolicyResult, SecretSet, TaskCreate, TaskCreated, TaskList, TaskRun, TaskView, TicketIssued,
     CONTRACT_VERSION,
 };
-use crate::error::Result;
 use crate::runtime::Runtime;
 
 /// 服务句柄。
@@ -39,7 +40,7 @@ impl Server {
     }
 
     /// 启动监听。返回实际地址（端口可能由内核分配）。
-    pub async fn serve(self, bind: &str) -> Result<SocketAddr> {
+    pub async fn serve(self, bind: &str) -> crate::error::Result<SocketAddr> {
         let token = self.token.clone();
         let data_dir = self.runtime.config.data_dir.clone();
         let app = self.router();
@@ -103,30 +104,89 @@ struct Inner {
     runtime: Arc<Runtime>,
 }
 
-fn check(
-    headers: &HeaderMap,
-    st: &Inner,
-) -> std::result::Result<(), (StatusCode, Json<serde_json::Value>)> {
-    // P0.12：接受两种凭据——主 token（owner / 本机路径）或有效且未撤销的
-    // 设备票据（壳接回路径）。判定在 Runtime.authenticate，这里不做决策。
-    let presented = headers
+// ---------------------------------------------------------------------------
+// 统一响应 helpers（错误 JSON 只在这里构造一次）
+// ---------------------------------------------------------------------------
+
+/// 错误响应载体（`(StatusCode, Json)` 即 `IntoResponse`）。
+type ApiErr = (StatusCode, Json<serde_json::Value>);
+
+type ApiResult = Result<Json<serde_json::Value>, ApiErr>;
+
+fn err_json(status: StatusCode, code: &str, message: &str) -> ApiErr {
+    (
+        status,
+        Json(serde_json::json!({
+            "status": "err",
+            "error": { "code": code, "message": message, "retryable": false },
+            "schema_version": CONTRACT_VERSION,
+        })),
+    )
+}
+
+fn internal(e: crate::error::Error) -> ApiErr {
+    err_json(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "internal",
+        &e.to_string(),
+    )
+}
+
+fn not_found(msg: &str) -> ApiErr {
+    err_json(StatusCode::NOT_FOUND, "not_found", msg)
+}
+
+/// 统一成功包装：序列化失败**不再**静默回 `{}`，而是 internal 错误。
+fn api_ok<T: Serialize>(data: T) -> ApiResult {
+    serde_json::to_value(ApiResponse::ok(data))
+        .map(Json)
+        .map_err(|e| {
+            err_json(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal",
+                &e.to_string(),
+            )
+        })
+}
+
+// ---------------------------------------------------------------------------
+// 鉴权提取器（handler 内不再手写 check / require_native）
+// ---------------------------------------------------------------------------
+
+/// 会话鉴权：主 token（owner / 本机路径）或有效且未撤销的设备票据。
+/// 判定在 `Runtime.authenticate`，这里不做决策。
+struct Authed;
+
+#[async_trait]
+impl FromRequestParts<Arc<Inner>> for Authed {
+    type Rejection = ApiErr;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &Arc<Inner>,
+    ) -> Result<Self, Self::Rejection> {
+        authenticate_parts(parts, state)?;
+        Ok(Self)
+    }
+}
+
+fn authenticate_parts(parts: &Parts, state: &Arc<Inner>) -> Result<(), ApiErr> {
+    let presented = parts
+        .headers
         .get("x-pally-token")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
-    match st.runtime.authenticate(presented) {
+    match state.runtime.authenticate(presented) {
         crate::runtime::AuthOutcome::Owner | crate::runtime::AuthOutcome::Device(_) => Ok(()),
-        crate::runtime::AuthOutcome::Invalid => Err((
+        crate::runtime::AuthOutcome::Invalid => Err(err_json(
             StatusCode::UNAUTHORIZED,
-            Json(serde_json::json!({
-                "status": "err",
-                "error": { "code": "unauthorized", "message": "缺少或错误的 x-pally-token", "retryable": false },
-                "schema_version": CONTRACT_VERSION,
-            })),
+            "unauthorized",
+            "缺少或错误的 x-pally-token",
         )),
     }
 }
 
-/// 原生专用防护（P0.11）。
+/// 原生专用防护（P0.11）：在鉴权之上再要求 `x-pally-native: 1`。
 ///
 /// `approval.*` / `secret.set` / `secret.clear` 只允许**宿主原生界面**发起
 /// （`ARCHITECTURE.md` §2.6 / PRD §3.4），TSX 模块不可达。
@@ -134,33 +194,41 @@ fn check(
 /// 真正的边界是宿主能力授予：`grantCapabilities` 不含 loopback 网络，
 /// 模块根本连不到本端口。这一道 `x-pally-native` 头是**纵深防御**：
 /// 万一将来误放开网络能力，缺头的请求仍会被拒。
-fn require_native(
-    headers: &HeaderMap,
-) -> std::result::Result<(), (StatusCode, Json<serde_json::Value>)> {
-    let native = headers
-        .get("x-pally-native")
-        .and_then(|v| v.to_str().ok())
-        .map(|v| v == "1")
-        .unwrap_or(false);
-    if native {
-        Ok(())
-    } else {
-        Err((
-            StatusCode::FORBIDDEN,
-            Json(serde_json::json!({
-                "status": "err",
-                "error": { "code": "native_only",
-                           "message": "此接口只允许宿主原生界面调用（approval.*/secret.* 不对模块开放）",
-                           "retryable": false },
-                "schema_version": CONTRACT_VERSION,
-            })),
-        ))
+struct NativeOnly;
+
+#[async_trait]
+impl FromRequestParts<Arc<Inner>> for NativeOnly {
+    type Rejection = ApiErr;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &Arc<Inner>,
+    ) -> Result<Self, Self::Rejection> {
+        authenticate_parts(parts, state)?;
+        let native = parts
+            .headers
+            .get("x-pally-native")
+            .and_then(|v| v.to_str().ok())
+            .map(|v| v == "1")
+            .unwrap_or(false);
+        if native {
+            Ok(Self)
+        } else {
+            Err(err_json(
+                StatusCode::FORBIDDEN,
+                "native_only",
+                "此接口只允许宿主原生界面调用（approval.*/secret.* 不对模块开放）",
+            ))
+        }
     }
 }
 
-async fn health(State(st): State<Arc<Inner>>, headers: HeaderMap) -> impl IntoResponse {
-    check(&headers, &st)?;
-    Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(serde_json::json!({
+// ---------------------------------------------------------------------------
+// handlers
+// ---------------------------------------------------------------------------
+
+async fn health(_auth: Authed, State(st): State<Arc<Inner>>) -> ApiResult {
+    Ok(Json(serde_json::json!({
         "status": "ok",
         "data": { "contract_version": CONTRACT_VERSION, "tasks": st.runtime.store.list_tasks().map(|v| v.len()).unwrap_or(0) },
         "schema_version": CONTRACT_VERSION,
@@ -168,31 +236,26 @@ async fn health(State(st): State<Arc<Inner>>, headers: HeaderMap) -> impl IntoRe
 }
 
 async fn task_create(
+    _auth: Authed,
     State(st): State<Arc<Inner>>,
-    headers: HeaderMap,
     Json(req): Json<TaskCreate>,
-) -> impl IntoResponse {
-    check(&headers, &st)?;
+) -> ApiResult {
     let task = st
         .runtime
         .create_task(&req.prompt, req.title.as_deref())
         .map_err(internal)?;
-    Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(
-        serde_json::to_value(ApiResponse::ok(TaskCreated {
-            task: TaskView::from(&task),
-        }))
-        .unwrap_or_default(),
-    ))
+    api_ok(TaskCreated {
+        task: TaskView::from(&task),
+    })
 }
 
 /// `task.run`：创建 + 后台执行。循环事件不推给壳（壳轮询 task.list），
 /// 停在审批闸门时由壳发起原生审批（P0.11 边界：`approval.decide`）。
 async fn task_run(
+    _auth: Authed,
     State(st): State<Arc<Inner>>,
-    headers: HeaderMap,
     Json(req): Json<TaskRun>,
-) -> impl IntoResponse {
-    check(&headers, &st)?;
+) -> ApiResult {
     let rt = Arc::clone(&st.runtime);
     let task = rt
         .create_task(&req.prompt, req.title.as_deref())
@@ -239,16 +302,12 @@ async fn task_run(
             tracing::warn!(target: "pally::api", task = %task_id, "后台任务失败：{e}");
         }
     });
-    Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(
-        serde_json::to_value(ApiResponse::ok(TaskCreated {
-            task: TaskView::from(&task),
-        }))
-        .unwrap_or_default(),
-    ))
+    api_ok(TaskCreated {
+        task: TaskView::from(&task),
+    })
 }
 
-async fn task_list(State(st): State<Arc<Inner>>, headers: HeaderMap) -> impl IntoResponse {
-    check(&headers, &st)?;
+async fn task_list(_auth: Authed, State(st): State<Arc<Inner>>) -> ApiResult {
     let tasks = st
         .runtime
         .store
@@ -257,66 +316,54 @@ async fn task_list(State(st): State<Arc<Inner>>, headers: HeaderMap) -> impl Int
         .iter()
         .map(TaskView::from)
         .collect();
-    Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(
-        serde_json::to_value(ApiResponse::ok(TaskList { tasks })).unwrap_or_default(),
-    ))
+    api_ok(TaskList { tasks })
 }
 
-#[derive(Deserialize)]
+#[derive(serde::Deserialize)]
 struct IdQuery {
     id: String,
 }
 
 async fn task_show(
+    _auth: Authed,
     State(st): State<Arc<Inner>>,
-    headers: HeaderMap,
     Query(q): Query<IdQuery>,
-) -> impl IntoResponse {
-    check(&headers, &st)?;
+) -> ApiResult {
     let task = st.runtime.store.get_task(&q.id).map_err(internal)?;
     match task {
-        Some(t) => Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(
-            serde_json::to_value(ApiResponse::ok(TaskView::from(&t))).unwrap_or_default(),
-        )),
+        Some(t) => api_ok(TaskView::from(&t)),
         None => Err(not_found("任务不存在")),
     }
 }
 
-#[derive(Deserialize)]
+#[derive(serde::Deserialize)]
 struct TaskActionReq {
     pub task_id: String,
 }
 
 async fn task_cancel(
+    _auth: Authed,
     State(st): State<Arc<Inner>>,
-    headers: HeaderMap,
     Json(req): Json<TaskActionReq>,
-) -> impl IntoResponse {
-    check(&headers, &st)?;
+) -> ApiResult {
     let task = st.runtime.cancel_task(&req.task_id).map_err(internal)?;
-    Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(
-        serde_json::to_value(ApiResponse::ok(TaskView::from(&task))).unwrap_or_default(),
-    ))
+    api_ok(TaskView::from(&task))
 }
 
 async fn task_steer(
+    _auth: Authed,
     State(st): State<Arc<Inner>>,
-    headers: HeaderMap,
     Json(req): Json<TaskActionReq>,
-) -> impl IntoResponse {
-    check(&headers, &st)?;
+) -> ApiResult {
     let task = st.runtime.steer_task(&req.task_id).map_err(internal)?;
-    Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(
-        serde_json::to_value(ApiResponse::ok(TaskView::from(&task))).unwrap_or_default(),
-    ))
+    api_ok(TaskView::from(&task))
 }
 
 async fn audit_list(
+    _auth: Authed,
     State(st): State<Arc<Inner>>,
-    headers: HeaderMap,
     Query(q): Query<IdQuery>,
-) -> impl IntoResponse {
-    check(&headers, &st)?;
+) -> ApiResult {
     let events = st
         .runtime
         .store
@@ -325,17 +372,14 @@ async fn audit_list(
         .iter()
         .map(EventView::from)
         .collect::<Vec<_>>();
-    Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(
-        serde_json::to_value(ApiResponse::ok(events)).unwrap_or_default(),
-    ))
+    api_ok(events)
 }
 
 async fn approval_list(
+    _auth: Authed,
     State(st): State<Arc<Inner>>,
-    headers: HeaderMap,
     Query(q): Query<IdQuery>,
-) -> impl IntoResponse {
-    check(&headers, &st)?;
+) -> ApiResult {
     let list = st
         .runtime
         .approvals
@@ -344,19 +388,19 @@ async fn approval_list(
         .iter()
         .map(ApprovalView::from)
         .collect::<Vec<_>>();
-    Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(
-        serde_json::to_value(ApiResponse::ok(list)).unwrap_or_default(),
-    ))
+    api_ok(list)
 }
 
+/// `approval.decide`（P0.11：宿主原生界面发起）。
+///
+/// 授权复核 + 任务恢复走 `runtime::approve_and_resume`，待决请求的真正执行
+/// 走 `runtime::execute_pending_approval`（后台）——与终端 `approval grant`
+/// 共用同一份实现；本 handler 只保留 API 层的 R3 二次认证检查。
 async fn approval_decide(
+    _auth: NativeOnly,
     State(st): State<Arc<Inner>>,
-    headers: HeaderMap,
     Json(req): Json<ApprovalDecide>,
-) -> impl IntoResponse {
-    check(&headers, &st)?;
-    require_native(&headers)?;
-
+) -> ApiResult {
     let Some(ap) = st
         .runtime
         .approvals
@@ -367,136 +411,57 @@ async fn approval_decide(
     };
 
     if !req.approved {
-        st.runtime
-            .approvals
-            .deny(&ap.id, req.reason.as_deref(), now_ms())
-            .map_err(internal)?;
         // 拒绝：审批置 denied，任务转 rejected。
-        let _ = st
+        let decided = st
             .runtime
-            .reject(&ap.task_id, &ap.id, req.reason.as_deref());
-        return Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(serde_json::json!({
-            "status": "ok",
-            "data": ApprovalView::from(&ap),
-            "schema_version": CONTRACT_VERSION,
-        })));
+            .reject_approval(&ap.id, req.reason.as_deref())
+            .map_err(internal)?;
+        return api_ok(decided);
     }
 
     // R3 必须带二次认证（由宿主原生界面采集，不经 TSX 沙箱）。
     if ap.risk.requires_second_factor() && req.second_factor.is_none() {
-        return Err((
+        return Err(err_json(
             StatusCode::BAD_REQUEST,
-            Json(serde_json::json!({
-                "status": "err",
-                "error": { "code": "second_factor_required",
-                           "message": "R3 动作需要二次认证", "retryable": false },
-                "schema_version": CONTRACT_VERSION,
-            })),
+            "second_factor_required",
+            "R3 动作需要二次认证",
         ));
     }
 
-    // 参数哈希必须与请求时一致（NFR-SEC-2）：直接拿存库的哈希做复核，
-    // 客户端不能改写 normalized_parameters_hash。
-    let decided = st
-        .runtime
-        .approvals
-        .approve_with_hash(&ap.id, &ap.params_hash, now_ms())
-        .map_err(internal)?;
-
-    // 任务从 waiting_approval 回到 running。
-    if let Ok(Some(task)) = st.runtime.store.get_task(&ap.task_id) {
-        if task.state == crate::runtime::task::TaskState::WaitingApproval {
-            let _ = st
-                .runtime
-                .store
-                .transition(&ap.task_id, crate::runtime::task::TaskState::Running);
-        }
-    }
-
-    // 真正执行那次被挡住的调用
+    // 授权 + 恢复任务（同步），随后后台执行那次被挡住的调用。
+    let decided = st.runtime.approve_and_resume(&ap.id).map_err(internal)?;
     let rt = Arc::clone(&st.runtime);
     let ap_id = ap.id.clone();
     tokio::spawn(async move {
-        if let Ok(Some((task_id, tool, resource, params))) = rt.store.take_pending_exec(&ap_id) {
-            if let Ok(Some(task)) = rt.store.get_task(&task_id) {
-                match rt
-                    .executor
-                    .execute_approved(
-                        &task,
-                        crate::tools::ExecRequest {
-                            tool: tool.clone(),
-                            params,
-                            resource,
-                            action: None,
-                        },
-                        &ap_id,
-                    )
-                    .await
-                {
-                    Ok(crate::tools::ExecOutcome::Done { text, .. }) => {
-                        let _ = rt.store.append_event(
-                            &task_id,
-                            crate::runtime::task::EventKind::Note {
-                                text: format!("执行完成：{}", tool),
-                            },
-                        );
-                        let _ = rt.store.set_result(&task_id, Some(&text));
-                        let _ = rt
-                            .store
-                            .transition(&task_id, crate::runtime::task::TaskState::Succeeded);
-                    }
-                    Ok(other) => {
-                        tracing::info!(target: "pally::api", "执行结果：{other:?}");
-                    }
-                    Err(e) => {
-                        let msg = e.to_string();
-                        let _ = rt.store.set_error(&task_id, Some(&msg));
-                        let _ = rt
-                            .store
-                            .transition(&task_id, crate::runtime::task::TaskState::Failed);
-                    }
-                }
-            }
+        if let Err(e) = rt.execute_pending_approval(&ap_id).await {
+            tracing::warn!(target: "pally::api", approval = %ap_id, "审批后续执行失败：{e}");
         }
     });
 
-    Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(serde_json::json!({
-        "status": "ok",
-        "data": ApprovalView::from(&decided),
-        "schema_version": CONTRACT_VERSION,
-    })))
+    api_ok(decided)
 }
 
-async fn secret_status(State(st): State<Arc<Inner>>, headers: HeaderMap) -> impl IntoResponse {
-    check(&headers, &st)?;
+async fn secret_status(_auth: Authed, State(st): State<Arc<Inner>>) -> ApiResult {
     let status = st.runtime.secret_status().map_err(internal)?;
-    Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(
-        serde_json::to_value(ApiResponse::ok(status)).unwrap_or_default(),
-    ))
+    api_ok(status)
 }
 
 async fn secret_set(
+    _auth: NativeOnly,
     State(st): State<Arc<Inner>>,
-    headers: HeaderMap,
     Json(req): Json<SecretSet>,
-) -> impl IntoResponse {
-    check(&headers, &st)?;
-    require_native(&headers)?;
+) -> ApiResult {
     let status = st
         .runtime
         .set_model_key(&req.value)
         .map_err(internal)
         .and_then(|()| st.runtime.secret_status().map_err(internal))?;
-    Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(
-        serde_json::to_value(ApiResponse::ok(status)).unwrap_or_default(),
-    ))
+    api_ok(status)
 }
 
-async fn secret_clear(State(st): State<Arc<Inner>>, headers: HeaderMap) -> impl IntoResponse {
-    check(&headers, &st)?;
-    require_native(&headers)?;
+async fn secret_clear(_auth: NativeOnly, State(st): State<Arc<Inner>>) -> ApiResult {
     st.runtime.clear_model_key().map_err(internal)?;
-    Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(serde_json::json!({
+    Ok(Json(serde_json::json!({
         "status": "ok",
         "data": { "cleared": true },
         "schema_version": CONTRACT_VERSION,
@@ -506,30 +471,24 @@ async fn secret_clear(State(st): State<Arc<Inner>>, headers: HeaderMap) -> impl 
 // ---------- 设备与连接票据（P0.12 最小控制面）----------
 
 async fn device_register(
+    _auth: NativeOnly,
     State(st): State<Arc<Inner>>,
-    headers: HeaderMap,
     Json(req): Json<DeviceRegister>,
-) -> impl IntoResponse {
-    check(&headers, &st)?;
-    require_native(&headers)?; // device.* 高危：只由宿主原生界面 / 终端发起
+) -> ApiResult {
+    // device.* 高危：只由宿主原生界面 / 终端发起
     let (record, secret) = st
         .runtime
         .register_device(req.name.trim())
         .map_err(internal)?;
-    Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(
-        serde_json::to_value(ApiResponse::ok(DeviceRegistered {
-            device_id: record.id,
-            device_secret: secret,
-            name: record.name,
-            created_at: record.created_at,
-        }))
-        .unwrap_or_default(),
-    ))
+    api_ok(DeviceRegistered {
+        device_id: record.id,
+        device_secret: secret,
+        name: record.name,
+        created_at: record.created_at,
+    })
 }
 
-async fn device_list(State(st): State<Arc<Inner>>, headers: HeaderMap) -> impl IntoResponse {
-    check(&headers, &st)?;
-    require_native(&headers)?;
+async fn device_list(_auth: NativeOnly, State(st): State<Arc<Inner>>) -> ApiResult {
     let list = st
         .runtime
         .list_devices()
@@ -542,20 +501,16 @@ async fn device_list(State(st): State<Arc<Inner>>, headers: HeaderMap) -> impl I
             revoked_at: d.revoked_at,
         })
         .collect::<Vec<_>>();
-    Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(
-        serde_json::to_value(ApiResponse::ok(list)).unwrap_or_default(),
-    ))
+    api_ok(list)
 }
 
 async fn device_revoke(
+    _auth: NativeOnly,
     State(st): State<Arc<Inner>>,
-    headers: HeaderMap,
     Json(req): Json<DeviceRevoke>,
-) -> impl IntoResponse {
-    check(&headers, &st)?;
-    require_native(&headers)?;
+) -> ApiResult {
     st.runtime.revoke_device(&req.device_id).map_err(internal)?;
-    Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(serde_json::json!({
+    Ok(Json(serde_json::json!({
         "status": "ok",
         "data": { "revoked": req.device_id },
         "schema_version": CONTRACT_VERSION,
@@ -566,32 +521,23 @@ async fn device_revoke(
 
 /// 扫描本机其他工具（pi / OpenCode / Codex）的模型配置。结果不含密钥。
 /// 读别人的配置属敏感读：与 approval/secret 同纪律，原生专用。
-async fn model_import_scan(State(st): State<Arc<Inner>>, headers: HeaderMap) -> impl IntoResponse {
-    check(&headers, &st)?;
-    require_native(&headers)?;
+async fn model_import_scan(_auth: NativeOnly, State(st): State<Arc<Inner>>) -> ApiResult {
     let items = st.runtime.scan_model_imports().map_err(internal)?;
-    Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(
-        serde_json::to_value(ApiResponse::ok(items)).unwrap_or_default(),
-    ))
+    api_ok(items)
 }
 
 /// 应用一条导入：密钥入 Keychain、写 config.toml、设置运行时覆盖（免重启）。
 async fn model_import_apply(
+    _auth: NativeOnly,
     State(st): State<Arc<Inner>>,
-    headers: HeaderMap,
     Json(req): Json<ModelImportApply>,
-) -> impl IntoResponse {
-    check(&headers, &st)?;
-    require_native(&headers)?;
+) -> ApiResult {
     let sel = st.runtime.apply_model_import(&req.id).map_err(internal)?;
-    Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(
-        serde_json::to_value(ApiResponse::ok(ModelImported {
-            provider: sel.provider,
-            id: sel.id,
-            base_url: sel.base_url,
-        }))
-        .unwrap_or_default(),
-    ))
+    api_ok(ModelImported {
+        provider: sel.provider,
+        id: sel.id,
+        base_url: sel.base_url,
+    })
 }
 
 /// 唯一**无鉴权**端点：设备凭据换短期票据。凭据本身就是鉴权；
@@ -599,33 +545,26 @@ async fn model_import_apply(
 async fn auth_ticket(
     State(st): State<Arc<Inner>>,
     Json(req): Json<DeviceTicketRequest>,
-) -> impl IntoResponse {
+) -> ApiResult {
     let issued = st
         .runtime
         .ticket_for_device(&req.device_id, &req.device_secret)
         .map_err(|_| {
-            (
+            err_json(
                 StatusCode::UNAUTHORIZED,
-                Json(serde_json::json!({
-                    "status": "err",
-                    "error": { "code": "invalid_device_credentials",
-                               "message": "设备凭据无效", "retryable": false },
-                    "schema_version": CONTRACT_VERSION,
-                })),
+                "invalid_device_credentials",
+                "设备凭据无效",
             )
         })
         .map(|(ticket, expires_at)| TicketIssued { ticket, expires_at })?;
-    Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(
-        serde_json::to_value(ApiResponse::ok(issued)).unwrap_or_default(),
-    ))
+    api_ok(issued)
 }
 
 async fn policy_evaluate(
+    _auth: Authed,
     State(st): State<Arc<Inner>>,
-    headers: HeaderMap,
     Json(req): Json<PolicyProbe>,
-) -> impl IntoResponse {
-    check(&headers, &st)?;
+) -> ApiResult {
     let action = crate::policy::Action::new(req.action, req.resource, req.parameters);
     let hash = action.parameters_hash();
     let d = st.runtime.evaluate(&crate::tools::ExecRequest {
@@ -634,56 +573,24 @@ async fn policy_evaluate(
         resource: action.resource.clone(),
         action: Some(action.action.clone()),
     });
-    Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(
-        serde_json::to_value(ApiResponse::ok(PolicyResult::from_decision(&d, hash)))
-            .unwrap_or_default(),
-    ))
+    api_ok(PolicyResult::from_decision(&d, hash))
 }
 
-#[derive(Deserialize)]
+#[derive(serde::Deserialize)]
 struct MailListQuery {
     limit: Option<usize>,
     unread_only: Option<bool>,
 }
 
 async fn connector_mail_list(
-    State(st): State<Arc<Inner>>,
-    headers: HeaderMap,
+    _auth: Authed,
+    State(_st): State<Arc<Inner>>,
     Query(q): Query<MailListQuery>,
-) -> impl IntoResponse {
-    check(&headers, &st)?;
+) -> ApiResult {
     let limit = q.limit.unwrap_or(5);
     let unread_only = q.unread_only.unwrap_or(true);
     let list = crate::tools::mail::fetch_apple_mail_list(limit, unread_only).map_err(internal)?;
-    Ok::<_, (StatusCode, Json<serde_json::Value>)>(Json(
-        serde_json::to_value(ApiResponse::ok(list)).unwrap_or_default(),
-    ))
-}
-
-fn internal(e: crate::error::Error) -> (StatusCode, Json<serde_json::Value>) {
-    (
-        StatusCode::INTERNAL_SERVER_ERROR,
-        Json(serde_json::json!({
-            "status": "err",
-            "error": { "code": "internal", "message": e.to_string(), "retryable": false },
-            "schema_version": CONTRACT_VERSION,
-        })),
-    )
-}
-
-fn not_found(msg: &str) -> (StatusCode, Json<serde_json::Value>) {
-    (
-        StatusCode::NOT_FOUND,
-        Json(serde_json::json!({
-            "status": "err",
-            "error": { "code": "not_found", "message": msg, "retryable": false },
-            "schema_version": CONTRACT_VERSION,
-        })),
-    )
-}
-
-fn now_ms() -> i64 {
-    chrono::Utc::now().timestamp_millis()
+    api_ok(list)
 }
 
 /// 客户端骨架：Node / TSX 侧照这个写（类型从 `api/` 生成）。
