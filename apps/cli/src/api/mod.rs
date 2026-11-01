@@ -284,6 +284,54 @@ pub struct SyncAcked {
     pub last_acked_seq: u64,
 }
 
+/// `suggest.*`（P1.4/P1.5）—— 主动服务建议。外部事件只产出建议，
+/// 用户 accept 后才建任务（R2+ 照常停审批闸门，PRD §7.2）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SuggestionView {
+    pub id: String,
+    pub source: String,
+    pub ext_id: String,
+    pub title: String,
+    pub detail: String,
+    pub risk: String,
+    pub reason: String,
+    pub status: String,
+    pub created_at: i64,
+}
+
+impl From<&crate::proactive::Suggestion> for SuggestionView {
+    fn from(s: &crate::proactive::Suggestion) -> Self {
+        Self {
+            id: s.id.clone(),
+            source: s.source.clone(),
+            ext_id: s.ext_id.clone(),
+            title: s.title.clone(),
+            detail: s.detail.clone(),
+            risk: s.risk.clone(),
+            reason: s.reason.clone(),
+            status: s.status.clone(),
+            created_at: s.created_at,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SuggestDecide {
+    #[serde(flatten)]
+    pub meta: RequestMeta,
+    pub id: String,
+    /// `accept`（建任务）或 `dismiss`。
+    pub decision: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SuggestDecided {
+    pub id: String,
+    pub status: String,
+    /// accept 时创建的任务（供客户端跳转）。
+    pub task: Option<TaskView>,
+}
+
 /// `model.import.*` —— 模型配置一键导入（P0.13）。
 ///
 /// 扫描结果**不含密钥**（只有 `has_key`），可安全展示；apply 才会从来源

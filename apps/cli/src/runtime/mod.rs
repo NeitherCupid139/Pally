@@ -596,6 +596,11 @@ impl Runtime {
 
     // ---------- 设备与连接票据（P0.12 最小控制面）----------
 
+    /// 策略引擎（主动流水线对「建议对应动作」分级用；判定逻辑仍全在 policy）。
+    pub fn policy(&self) -> &Engine {
+        &self.executor.policy
+    }
+
     /// 实例密钥（agent 出站端自签票据用；不落日志、不进 IPC 响应）。
     pub fn instance_key(&self) -> &[u8] {
         &self.instance_key

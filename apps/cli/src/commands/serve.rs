@@ -26,6 +26,11 @@ pub async fn run(mut cfg: Config, bind: Option<String>, relay: Option<String>) -
         });
     }
 
+    // 主动服务调度器（P1.4/P1.5）：config.toml [proactive] enabled = true 才轮询。
+    if rt.config.proactive.enabled {
+        pally::proactive::spawn(rt.clone(), pally::proactive::default_sources());
+    }
+
     api::server::Server::new(rt).serve(&bind).await?;
     Ok(())
 }

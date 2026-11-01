@@ -35,3 +35,16 @@ pub fn fmt_time(ms: i64) -> String {
         .map(|d| d.format("%m-%d %H:%M:%S").to_string())
         .unwrap_or_else(|| "-".into())
 }
+
+/// 宽松解析常见时间字符串为毫秒时间戳（解析失败返回 None）。
+/// 接受 RFC2822（邮件）、RFC3339/ISO8601（日历）。
+pub fn parse_time_ms(s: &str) -> Option<i64> {
+    use chrono::{DateTime, Utc};
+    if let Ok(dt) = DateTime::parse_from_rfc3339(s) {
+        return Some(dt.with_timezone(&Utc).timestamp_millis());
+    }
+    if let Ok(dt) = DateTime::parse_from_rfc2822(s) {
+        return Some(dt.with_timezone(&Utc).timestamp_millis());
+    }
+    None
+}

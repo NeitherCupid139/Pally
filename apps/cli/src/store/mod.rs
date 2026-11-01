@@ -105,7 +105,199 @@ const MIGRATIONS: &[&str] = &[
         acked_at        INTEGER NOT NULL
     );
     "#,
+    // v7：主动服务（P1.4/P1.5）。seen_sources 做 Source 级去重（同一条
+    // 外部事件只产生一次建议）；suggestions 是流水线的产出——外部事件
+    // **只产出建议**，执行永远由用户 accept 触发（PRD §7.2）。
+    r#"
+    CREATE TABLE IF NOT EXISTS seen_sources (
+        dedupe_key   TEXT PRIMARY KEY,
+        seen_at      INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS suggestions (
+        id           TEXT PRIMARY KEY,
+        source       TEXT NOT NULL,
+        ext_id       TEXT NOT NULL,
+        title        TEXT NOT NULL,
+        detail       TEXT NOT NULL,
+        risk         TEXT NOT NULL,
+        reason       TEXT NOT NULL,
+        dedupe_key   TEXT NOT NULL,
+        status       TEXT NOT NULL DEFAULT 'pending',
+        created_at   INTEGER NOT NULL,
+        decided_at   INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_suggestions_status ON suggestions(status, created_at DESC);
+    "#,
 ];
+
+impl Store {
+    /// 去重表登记 + 建议落库（单事务：要么都成要么都不成）。
+    /// 已见过的 dedupe_key 静默跳过（返回 Ok(None)）——重复轮询同一事件
+    /// 是常态，不算错误。
+    pub fn insert_suggestion_dedup(
+        &self,
+        s: &crate::proactive::Suggestion,
+        dedupe_key: &str,
+        now_ms: i64,
+    ) -> Result<Option<crate::proactive::Suggestion>> {
+        self.with_mut(|conn| {
+            let tx = conn.transaction()?;
+            let seen = tx
+                .query_row(
+                    "SELECT 1 FROM seen_sources WHERE dedupe_key = ?1",
+                    [dedupe_key],
+                    |r| r.get::<_, i64>(0),
+                )
+                .is_ok();
+            if seen {
+                return Ok(None);
+            }
+            tx.execute(
+                "INSERT INTO seen_sources (dedupe_key, seen_at) VALUES (?1, ?2)",
+                rusqlite::params![dedupe_key, now_ms],
+            )?;
+            tx.execute(
+                "INSERT INTO suggestions
+                 (id, source, ext_id, title, detail, risk, reason, dedupe_key, status, created_at)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,'pending',?9)",
+                rusqlite::params![
+                    s.id,
+                    s.source,
+                    s.ext_id,
+                    s.title,
+                    s.detail,
+                    s.risk,
+                    s.reason,
+                    dedupe_key,
+                    s.created_at
+                ],
+            )?;
+            tx.commit()?;
+            Ok(Some(s.clone()))
+        })
+    }
+
+    /// 待决定建议（新→旧）。
+    pub fn list_suggestions(
+        &self,
+        status: &str,
+        limit: usize,
+    ) -> Result<Vec<crate::proactive::Suggestion>> {
+        self.with(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT id, source, ext_id, title, detail, risk, reason, status, created_at
+                 FROM suggestions WHERE status = ?1 ORDER BY created_at DESC LIMIT ?2",
+            )?;
+            let rows = stmt
+                .query_map(rusqlite::params![status, limit], |r| {
+                    Ok(crate::proactive::Suggestion {
+                        id: r.get(0)?,
+                        source: r.get(1)?,
+                        ext_id: r.get(2)?,
+                        title: r.get(3)?,
+                        detail: r.get(4)?,
+                        risk: r.get(5)?,
+                        reason: r.get(6)?,
+                        status: r.get(7)?,
+                        created_at: r.get(8)?,
+                    })
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+    }
+
+    /// 决定一条建议（accept → 建任务；dismiss → 忽略）。返回建议（决定前）。
+    pub fn decide_suggestion(
+        &self,
+        id: &str,
+        status: &str,
+        now_ms: i64,
+    ) -> Result<Option<crate::proactive::Suggestion>> {
+        self.with_mut(|conn| {
+            let s = conn
+                .query_row(
+                    "SELECT id, source, ext_id, title, detail, risk, reason, status, created_at
+                     FROM suggestions WHERE id = ?1 AND status = 'pending'",
+                    [id],
+                    |r| {
+                        Ok(crate::proactive::Suggestion {
+                            id: r.get(0)?,
+                            source: r.get(1)?,
+                            ext_id: r.get(2)?,
+                            title: r.get(3)?,
+                            detail: r.get(4)?,
+                            risk: r.get(5)?,
+                            reason: r.get(6)?,
+                            status: r.get(7)?,
+                            created_at: r.get(8)?,
+                        })
+                    },
+                )
+                .optional()?;
+            let Some(s) = s else { return Ok(None) };
+            conn.execute(
+                "UPDATE suggestions SET status = ?1, decided_at = ?2 WHERE id = ?3",
+                rusqlite::params![status, now_ms, id],
+            )?;
+            Ok(Some(s))
+        })
+    }
+
+    /// 过去一小时已通知（accept/dismiss 之外的投递不计——这里以
+    /// pending 数量近似投递量；通知渠道是壳轮询建议列表）。
+    pub fn recent_suggestion_count(&self, since_ms: i64) -> Result<u32> {
+        self.with(|conn| {
+            Ok(conn.query_row(
+                "SELECT COUNT(*) FROM suggestions WHERE created_at >= ?1",
+                [since_ms],
+                |r| r.get::<_, i64>(0),
+            )? as u32)
+        })
+    }
+}
+
+impl Store {
+    /// 系统级审计便签（主动流水线建议产出等无任务归属的事件）。
+    /// 归属到固定的 `system` 伪任务行（不存在则建），复用事件表与查询路径，
+    /// `pally audit system` / `GET /v1/audit/list?id=system` 可回溯。
+    pub fn append_system_note(&self, text: &str) -> Result<()> {
+        const SYSTEM: &str = "system";
+        let now = crate::util::now_ms();
+        self.with_mut(|conn| {
+            let tx = conn.transaction()?;
+            tx.execute(
+                "INSERT OR IGNORE INTO tasks
+                 (id, title, prompt, state, seq, step_seq, created_at, updated_at)
+                 VALUES (?1, '系统事件', '', 'succeeded', 0, 0, ?2, ?2)",
+                rusqlite::params![SYSTEM, now],
+            )?;
+            let seq: i64 = tx.query_row(
+                "SELECT COALESCE(MAX(seq), 0) + 1 FROM task_events WHERE task_id = ?1",
+                [SYSTEM],
+                |r| r.get(0),
+            )?;
+            tx.execute(
+                "INSERT INTO task_events
+                 (event_id, task_id, seq, kind, payload, schema_version, created_at)
+                 VALUES (?1, ?2, ?3, 'note', ?4, 1, ?5)",
+                rusqlite::params![
+                    uuid::Uuid::now_v7().to_string(),
+                    SYSTEM,
+                    seq,
+                    serde_json::json!({"type": "note", "text": text}).to_string(),
+                    now
+                ],
+            )?;
+            tx.execute(
+                "UPDATE tasks SET seq = ?1, updated_at = ?2 WHERE id = ?3",
+                rusqlite::params![seq, now, SYSTEM],
+            )?;
+            tx.commit()?;
+            Ok(())
+        })
+    }
+}
 
 /// 存储句柄。内部单连接 + 互斥锁（单进程运行时，够用且事务边界清晰）。
 #[derive(Clone)]

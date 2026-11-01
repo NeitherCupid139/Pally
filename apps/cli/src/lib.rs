@@ -36,6 +36,7 @@ pub mod logging;
 pub mod mcp;
 pub mod model;
 pub mod policy;
+pub mod proactive;
 pub mod reconnect;
 pub mod relay_agent;
 pub mod runtime;

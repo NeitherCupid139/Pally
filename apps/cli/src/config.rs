@@ -30,6 +30,25 @@ pub struct Config {
     pub log_body: bool,
     /// 事件与幂等记录的保留天数（0 = 永久保留；默认 30）。
     pub retention_days: u32,
+    /// 主动服务（P1.4/P1.5）配置。默认关——主动行为必须显式开启。
+    pub proactive: ProactiveConfig,
+}
+
+/// 主动服务流水线配置（PRD §7.2：免打扰、分级、摘要合并、频率上限）。
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(default)]
+pub struct ProactiveConfig {
+    /// 总开关。默认关。
+    pub enabled: bool,
+    /// 轮询 connector 的间隔（秒；默认 300）。
+    pub poll_interval_secs: u64,
+    /// 免打扰窗口 [start_hour, end_hour)（本地时区 0-24；跨午夜如 [22, 7]）。
+    /// 窗口内只累积建议不通知；退出窗口后合并投递。
+    pub quiet_hours: Option<(u8, u8)>,
+    /// 每小时最多通知条数（0 = 不限；默认 5）。
+    pub max_notifications_per_hour: u32,
+    /// 摘要合并：同 source 的多条建议合并为一条摘要通知（默认 true）。
+    pub merge_digest: bool,
 }
 
 impl Default for Config {
@@ -46,6 +65,7 @@ impl Default for Config {
             bind: "127.0.0.1:0".to_string(),
             log_body: false,
             retention_days: 30,
+            proactive: ProactiveConfig::default(),
         }
     }
 }
@@ -110,6 +130,7 @@ impl Config {
             task_timeout_secs: Option<u64>,
             log_body: Option<bool>,
             retention_days: Option<u32>,
+            proactive: Option<ProactiveConfig>,
         }
         let fc: FileConfig = toml::from_str(&text)
             .map_err(|e| Error::config(format!("config.toml 解析失败：{e}")))?;
@@ -136,6 +157,9 @@ impl Config {
         }
         if let Some(v) = fc.retention_days {
             self.retention_days = v;
+        }
+        if let Some(v) = fc.proactive {
+            self.proactive = v;
         }
         Ok(())
     }

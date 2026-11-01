@@ -20,8 +20,8 @@ use serde::Serialize;
 use crate::api::{
     ApiResponse, ApprovalDecide, ApprovalView, DeviceRegister, DeviceRegistered, DeviceRevoke,
     DeviceTicketRequest, DeviceView, EventView, ModelImportApply, ModelImported, PolicyProbe,
-    PolicyResult, SecretSet, SyncAck, SyncAcked, TaskCreate, TaskCreated, TaskList, TaskRun,
-    TaskView, TicketIssued, CONTRACT_VERSION,
+    PolicyResult, SecretSet, SuggestDecide, SuggestDecided, SuggestionView, SyncAck, SyncAcked,
+    TaskCreate, TaskCreated, TaskList, TaskRun, TaskView, TicketIssued, CONTRACT_VERSION,
 };
 use crate::runtime::Runtime;
 
@@ -127,6 +127,8 @@ impl Server {
             .route("/v1/audit/list", get(audit_list))
             .route("/v1/sync/events", get(sync_events))
             .route("/v1/sync/ack", post(sync_ack))
+            .route("/v1/suggest/list", get(suggest_list))
+            .route("/v1/suggest/decide", post(suggest_decide))
             .route("/v1/approval/list", get(approval_list))
             .route("/v1/approval/decide", post(approval_decide))
             .route("/v1/secret/status", get(secret_status))
@@ -571,6 +573,82 @@ async fn sync_ack(
     }
 }
 
+// ---------- 主动服务建议（P1.4/P1.5）----------
+
+async fn suggest_list(
+    _auth: Authed,
+    State(st): State<Arc<Inner>>,
+    Query(q): Query<LimitQuery>,
+) -> ApiResult {
+    let list = db({
+        let store = st.runtime.store.clone();
+        move || store.list_suggestions("pending", q.limit.unwrap_or(LIST_LIMIT).min(LIST_LIMIT))
+    })
+    .await?
+    .iter()
+    .map(SuggestionView::from)
+    .collect::<Vec<_>>();
+    api_ok(list)
+}
+
+/// `suggest.decide`：accept 建任务 / dismiss 忽略。
+///
+/// **外部事件不能直接触发 R2/R3 工具**（PRD §7.2）：accept 只创建任务
+/// （queued），任务执行照常过策略引擎——R2+ 停在 `waiting_approval`。
+async fn suggest_decide(
+    _auth: NativeOnly,
+    State(st): State<Arc<Inner>>,
+    Json(req): Json<SuggestDecide>,
+) -> ApiResult {
+    if req.decision != "accept" && req.decision != "dismiss" {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "bad_decision",
+            "decision 只接受 accept/dismiss",
+        ));
+    }
+    let status = if req.decision == "accept" {
+        "accepted"
+    } else {
+        "dismissed"
+    };
+    let decided = db({
+        let store = st.runtime.store.clone();
+        move || store.decide_suggestion(&req.id, status, crate::util::now_ms())
+    })
+    .await?;
+    let Some(s) = decided else {
+        return Err(not_found("建议不存在或已决定"));
+    };
+    let _ = st
+        .runtime
+        .store
+        .append_system_note(&format!("proactive: 建议 {} 已 {}", s.id, status));
+
+    let task = if req.decision == "accept" {
+        match st.runtime.create_task(
+            &format!("{}（来自主动建议 {}）", s.detail, s.id),
+            Some(&s.title),
+        ) {
+            Ok(t) => Some(TaskView::from(&t)),
+            Err(e) => {
+                return Err(err_json(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "task_create",
+                    &e.to_string(),
+                ))
+            }
+        }
+    } else {
+        None
+    };
+    api_ok(SuggestDecided {
+        id: s.id,
+        status: status.to_string(),
+        task,
+    })
+}
+
 async fn approval_list(
     _auth: Authed,
     State(st): State<Arc<Inner>>,
@@ -919,6 +997,21 @@ export interface SyncAcked {
  *        after 缺省 = 服务端该客户端游标；事件按 event_id 去重消费
  *   POST /v1/sync/ack   { seq }         -> SyncAcked
  *        游标只前进；回退返回 409 cursor_regressed
+ *
+ * 主动服务建议（P1.4/P1.5，仅 [proactive] enabled 时有内容）：
+ *   GET  /v1/suggest/list?limit=             -> SuggestionView[]
+ *   POST /v1/suggest/decide { id, decision } -> SuggestDecided
+ *        accept 建任务（R2+ 照常停审批闸门）；dismiss 忽略。原生专用。
+ *
+ * export interface SuggestionView {
+ *   id: string; source: string; ext_id: string
+ *   title: string; detail: string
+ *   risk: "R0" | "R1" | "R2" | "R3"
+ *   reason: string; status: string; created_at: number
+ * }
+ * export interface SuggestDecided {
+ *   id: string; status: string; task?: TaskView | null
+ * }
  */
 "#
 }
