@@ -614,7 +614,12 @@ async fn suggest_list(
     .iter()
     .map(SuggestionView::from)
     .collect::<Vec<_>>();
-    api_ok(list)
+    // merge_digest 是展示策略（同 source 是否合并渲染）——CLI 只把开关
+    // 交给 UI，UI 层按它渲染（铁律 1：UI 不判定，但渲染形态归 UI）。
+    api_ok(serde_json::json!({
+        "merge_digest": st.runtime.config.proactive.merge_digest,
+        "suggestions": list,
+    }))
 }
 
 /// `suggest.decide`：accept 建任务 / dismiss 忽略。

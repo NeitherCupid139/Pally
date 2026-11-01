@@ -13,6 +13,7 @@ import {
   liveApprovals,
   liveSuggestions,
   liveTasks,
+  suggestionsMergeDigest,
   type LiveSuggestion,
   type LiveTask,
 } from "../bridge"
@@ -188,6 +189,23 @@ export function deriveTasks(
   }
   return out
 }
+
+/**
+ * 摘要合并（P1.5 `merge_digest`）：同 source 只保留最新一条建议，
+ * detail 前缀其余条数（"另有 N 条…"）。展示层合并——数据与语义不变。
+ */
+const digestSuggestions = computed<LiveSuggestion[]>(() => {
+  const all = liveSuggestions()
+  const bySource = new Map<string, LiveSuggestion>()
+  for (const g of all) {
+    const prev = bySource.get(g.source)
+    bySource.set(g.source, !prev || g.created_at > prev.created_at ? g : prev)
+  }
+  return [...bySource.values()].map((g) => {
+    const count = all.filter((x) => x.source === g.source).length
+    return count > 1 ? { ...g, detail: `（${count - 1} 条同类未处理）${g.detail}` } : g
+  })
+})
 
 function Section(props: {
   title: string
@@ -406,8 +424,18 @@ export default function TasksPage(props: {
       )}
 
       {liveSuggestions().length > 0 && (
-        <Section title="主动建议" count={liveSuggestions().length}>
-          <Each of={liveSuggestions()} key={(g: LiveSuggestion) => g.id}>
+        <Section
+          title="主动建议"
+          count={
+            suggestionsMergeDigest()
+              ? new Set(liveSuggestions().map((g) => g.source)).size
+              : liveSuggestions().length
+          }
+        >
+          <Each
+            of={suggestionsMergeDigest() ? digestSuggestions() : liveSuggestions()}
+            key={(g: LiveSuggestion) => (suggestionsMergeDigest() ? `src-${g.source}` : g.id)}
+          >
             {(g: import("nsh").Accessor<LiveSuggestion>) => {
               return (
                 <View

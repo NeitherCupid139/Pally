@@ -42,8 +42,10 @@ pub struct ProactiveConfig {
     pub enabled: bool,
     /// 轮询 connector 的间隔（秒；默认 300）。
     pub poll_interval_secs: u64,
-    /// 免打扰窗口 [start_hour, end_hour)（本地时区 0-24；跨午夜如 [22, 7]）。
-    /// 窗口内只累积建议不通知；退出窗口后合并投递。
+    /// 免打扰窗口 [start_hour, end_hour)，**UTC 小时**（0-24；跨午夜如
+    /// [22, 7]）。窗口内只累积建议不通知；退出窗口后按 source 合并投递。
+    /// 本地时区换算例：北京时间 22:00-07:00 → quiet_hours = [14, 23] 见 UTC。
+    /// （实现按 UTC 小时除法取整，不引本地时区依赖——配置时自行折算。）
     pub quiet_hours: Option<(u8, u8)>,
     /// 每小时最多通知条数（0 = 不限；默认 5）。
     pub max_notifications_per_hour: u32,

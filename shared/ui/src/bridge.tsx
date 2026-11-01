@@ -51,6 +51,8 @@ export interface LiveSuggestion {
 export const liveTasks = signal<LiveTask[]>([])
 export const liveApprovals = signal<LiveApproval[]>([])
 export const liveSuggestions = signal<LiveSuggestion[]>([])
+/** CLI 的展示策略开关（P1.5）：同 source 的建议是否合并为摘要卡。 */
+export const suggestionsMergeDigest = signal(false)
 /** 宿主桥是否已连上（收到过至少一次快照）。 */
 export const bridgeOnline = signal(false)
 /** 最近一次收到快照的时刻（`Date.now()`）；0 = 从未收到。 */
@@ -186,7 +188,7 @@ export function PallyBridgeView() {
         const s = JSON.parse(data) as {
           tasks?: LiveTask[] | { tasks?: LiveTask[] }
           approvals?: LiveApproval[]
-          suggestions?: LiveSuggestion[]
+          suggestions?: LiveSuggestion[] | { merge_digest?: boolean; suggestions?: LiveSuggestion[] }
           mail?: {
             unread_count?: number
             messages?: LiveMailSummary[]
@@ -233,7 +235,18 @@ export function PallyBridgeView() {
         ) {
           liveApprovals.set(newApprovals)
         }
-        const newSuggestions = Array.isArray(s.suggestions) ? s.suggestions : []
+        const suggestionsPayload = s.suggestions as
+          | { merge_digest?: boolean; suggestions?: LiveSuggestion[] }
+          | LiveSuggestion[]
+          | undefined
+        const newSuggestions = Array.isArray(suggestionsPayload)
+          ? suggestionsPayload
+          : Array.isArray(suggestionsPayload?.suggestions)
+            ? suggestionsPayload.suggestions
+            : []
+        if (suggestionsPayload && !Array.isArray(suggestionsPayload)) {
+          suggestionsMergeDigest.set(Boolean(suggestionsPayload.merge_digest))
+        }
         const curSuggestions = liveSuggestions()
         if (
           !Array.isArray(curSuggestions) ||

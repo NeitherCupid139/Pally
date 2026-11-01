@@ -126,6 +126,33 @@ P0.1–P0.13 全部落地，细节见 `docs/ROADMAP.md` §1.1。CLI 侧要点：
   `mcp__<server>__<tool>` 统一映射到策略动作 `mcp.call`（R2），`Registry`
   懒加载挂载（`pally task list` 不会起子进程）。
 
+- **P1.1 控制面补全** `device/heartbeat` + `device/pubkey`：心跳三路径
+  （注册即置 / 换票刷新 / 显式心跳）+ Ed25519 公钥（P2.1 验签地基）；
+  与 `apps/server` D1 控制面同形。
+- **P1.2 数据面** `relay_agent.rs` + `e2e.rs`：`serve --relay <url>` 出站
+  WSS（`PALLY_RELAY_URL` 同效），hreq 转发本进程 loopback IPC，
+  `ReconnectState` 退避重连；E2E 加密（AES-256-GCM，Relay 只见密文）；
+  WS 桥接（`wopen` → 本地同路径升级）。
+- **P1.3 连接恢复** `sync_cursors`（迁移 v6）+ `GET /v1/sync/events` +
+  `POST /v1/sync/ack`（游标只前进）；`reconnect.rs` 指数退避 + 全抖动。
+- **P1.4 / P1.5 主动服务** `proactive.rs`：Reminders/Calendar Source →
+  去重 → Policy 分级 → 建议落库（只产出不执行，accept 才建任务）；
+  `[proactive]` 配置段（见下）。
+
+### `[proactive]` 配置（config.toml）
+
+```toml
+[proactive]
+enabled = true                  # 默认关——主动行为必须显式开启
+poll_interval_secs = 300        # connector 轮询间隔（最低 30）
+# 免打扰窗口（UTC 小时！不是本地时区）：窗口内只累积建议不通知。
+# 例：北京时间 22:00-07:00 静音 = UTC 14-23，写 quiet_hours = [14, 23]；
+# 跨午夜（UTC 22 → 07）写 quiet_hours = [22, 7]。
+quiet_hours = [22, 7]
+max_notifications_per_hour = 5  # 每小时通知上限（0 = 不限）
+merge_digest = true             # 同 source 建议合并为一条摘要卡（UI 渲染）
+```
+
 ## 尚未实现
 
 - MCP 只做本地 stdio 客户端：没有 HTTP/SSE 传输，也不消费 `resources` / `prompts` / `sampling`；server 的安装与生命周期管理没有界面。
