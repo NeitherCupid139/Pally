@@ -25,7 +25,9 @@ use crate::runtime::task::{EventKind, Task};
 use crate::store::Store;
 use crate::util::now_ms;
 
+pub mod calendar;
 pub mod mail;
+pub mod reminders;
 
 /// 工具的元信息（注册表里存的东西）。
 pub struct ToolSpec {

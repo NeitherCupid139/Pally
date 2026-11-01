@@ -138,6 +138,11 @@ impl Server {
             .route("/v1/model/import/apply", post(model_import_apply))
             .route("/v1/policy/evaluate", post(policy_evaluate))
             .route("/v1/connector/mail/list", get(connector_mail_list))
+            .route(
+                "/v1/connector/reminders/list",
+                get(connector_reminders_list),
+            )
+            .route("/v1/connector/calendar/list", get(connector_calendar_list))
             .with_state(state)
     }
 }
@@ -680,6 +685,35 @@ async fn connector_mail_list(
     let unread_only = q.unread_only.unwrap_or(true);
     // osascript 子进程（可达秒级）必须挪出 async 线程。
     let list = db(move || crate::tools::mail::fetch_apple_mail_list(limit, unread_only)).await?;
+    api_ok(list)
+}
+
+#[derive(serde::Deserialize)]
+struct LimitQuery {
+    limit: Option<usize>,
+}
+
+async fn connector_reminders_list(
+    _auth: Authed,
+    State(_st): State<Arc<Inner>>,
+    Query(q): Query<LimitQuery>,
+) -> ApiResult {
+    let limit = q.limit.unwrap_or(20);
+    let list = crate::tools::reminders::fetch_apple_reminders(limit)
+        .await
+        .map_err(internal)?;
+    api_ok(list)
+}
+
+async fn connector_calendar_list(
+    _auth: Authed,
+    State(_st): State<Arc<Inner>>,
+    Query(q): Query<LimitQuery>,
+) -> ApiResult {
+    let limit = q.limit.unwrap_or(20);
+    let list = crate::tools::calendar::fetch_today_calendar_events(limit)
+        .await
+        .map_err(internal)?;
     api_ok(list)
 }
 
