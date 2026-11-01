@@ -173,3 +173,60 @@ async fn idempotent_retry_returns_cached_result() {
         (a, b) => panic!("两次执行结果异常：{a:?} / {b:?}"),
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn dag_admission_gates_execution_and_propagates_failure() {
+    let (rt, _tmp) = runtime();
+    let parent = rt.create_task("父", None).expect("create parent");
+    let child = rt.create_task("子", None).expect("create child");
+    rt.store
+        .add_task_dep(&parent.id, &child.id, "fanout", 1_000)
+        .expect("dep");
+
+    // 依赖未满足 → 准入闸门拒绝执行（不进 Loop）。
+    let denied = rt
+        .run_task(&child.id, true, Arc::new(|_| {}))
+        .await
+        .expect_err("依赖未满足时不应放行");
+    assert!(
+        denied.to_string().contains("依赖未满足"),
+        "应说明依赖未满足：{denied}"
+    );
+    let child_after = rt.store.get_task(&child.id).expect("get").expect("exists");
+    assert_eq!(child_after.state, TaskState::Queued, "被拒后不得推进状态");
+
+    // 父成功 → 子可准入。
+    rt.store
+        .transition(&parent.id, TaskState::Running)
+        .expect("run");
+    rt.store
+        .transition(&parent.id, TaskState::Succeeded)
+        .expect("ok");
+    let sch = pally::runtime::scheduler::Scheduler::new(&rt.store);
+    assert!(sch.is_admissible(&child.id).expect("adm"));
+
+    // 父失败 → 子被传播为 failed（不自动重试）。
+    let parent2 = rt.create_task("父2", None).expect("create parent2");
+    let child2 = rt.create_task("子2", None).expect("create child2");
+    rt.store
+        .add_task_dep(&parent2.id, &child2.id, "fanout", 1_000)
+        .expect("dep2");
+    rt.store
+        .transition(&parent2.id, TaskState::Running)
+        .expect("run2");
+    rt.store
+        .transition(&parent2.id, TaskState::Failed)
+        .expect("fail2");
+    sch.tick().expect("tick");
+    let child2_after = rt.store.get_task(&child2.id).expect("get").expect("exists");
+    assert_eq!(child2_after.state, TaskState::Failed);
+    assert_eq!(child2_after.last_error.as_deref(), Some("upstream_failed"));
+    // 传播可回溯：事件流里有 dependency_propagated。
+    let events = rt.store.events(&child2.id, None, None).expect("events");
+    assert!(
+        events
+            .iter()
+            .any(|e| e.kind.kind_name() == "dependency_propagated"),
+        "传播须留事件"
+    );
+}

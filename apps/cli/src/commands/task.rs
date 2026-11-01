@@ -23,6 +23,22 @@ pub enum TaskCmd {
     Abandon {
         id: String,
     },
+    /// 建立 DAG 依赖边（父 → 子）。会拒绝自依赖与环（P3.2）。
+    Dep {
+        /// 父任务 id（或前缀）。
+        parent: String,
+        /// 子任务 id（或前缀）。
+        child: String,
+        /// 边类型：`fanout`（委派，默认）或 `join`（聚合）。
+        #[arg(long, default_value = "fanout")]
+        kind: String,
+    },
+    /// 跑一轮 DAG 调度：准入判定 + 失败传播（P3.2）。
+    Schedule,
+    /// 查看某任务的 DAG 视图：父任务、子任务、是否可准入。
+    Graph {
+        id: String,
+    },
 }
 
 pub async fn run(cfg: Config, cmd: TaskCmd) -> Result<()> {
@@ -71,6 +87,89 @@ pub async fn run(cfg: Config, cmd: TaskCmd) -> Result<()> {
             let id = resolve_id(&rt, &id)?;
             let t = rt.abandon(&id)?;
             println!("任务 {} 已 {}", short(&t.id), t.state);
+            Ok(())
+        }
+        TaskCmd::Dep {
+            parent,
+            child,
+            kind,
+        } => {
+            let parent = resolve_id(&rt, &parent)?;
+            let child = resolve_id(&rt, &child)?;
+            if kind != "fanout" && kind != "join" {
+                return Err(error::Error::store(format!(
+                    "未知的依赖类型：{kind}（可用：fanout / join）"
+                )));
+            }
+            rt.store
+                .add_task_dep(&parent, &child, &kind, pally::util::now_ms())?;
+            println!(
+                "依赖已建立：{} → {}（{kind}）",
+                short(&parent),
+                short(&child)
+            );
+            Ok(())
+        }
+        TaskCmd::Schedule => {
+            let out = pally::runtime::scheduler::Scheduler::new(&rt.store).tick()?;
+            if out.admitted.is_empty() && out.propagated.is_empty() && out.waiting.is_empty() {
+                println!("（没有参与 DAG 的任务）");
+                return Ok(());
+            }
+            if !out.admitted.is_empty() {
+                println!("已准入（依赖满足，可进入执行队列）：");
+                for id in &out.admitted {
+                    println!("  {}", short(id));
+                }
+            }
+            if !out.propagated.is_empty() {
+                println!("已传播上游终态（任务被终结）：");
+                for id in &out.propagated {
+                    let reason = rt
+                        .store
+                        .get_task(id)?
+                        .and_then(|t| t.last_error)
+                        .unwrap_or_default();
+                    println!("  {}（{reason}）", short(id));
+                }
+            }
+            if !out.waiting.is_empty() {
+                println!("仍在等待上游：");
+                for id in &out.waiting {
+                    println!("  {}", short(id));
+                }
+            }
+            Ok(())
+        }
+        TaskCmd::Graph { id } => {
+            let id = resolve_id(&rt, &id)?;
+            let parents = rt.store.task_parents(&id)?;
+            let children = rt.store.task_children(&id)?;
+            let admissible =
+                pally::runtime::scheduler::Scheduler::new(&rt.store).is_admissible(&id)?;
+            println!(
+                "任务 {}（可准入：{}）",
+                short(&id),
+                if admissible { "是" } else { "否" }
+            );
+            println!("父任务（{}）：", parents.len());
+            for p in &parents {
+                let state = rt
+                    .store
+                    .get_task(p)?
+                    .map(|t| t.state.as_str().to_string())
+                    .unwrap_or_else(|| "不存在".into());
+                println!("  {} [{state}]", short(p));
+            }
+            println!("子任务（{}）：", children.len());
+            for c in &children {
+                let state = rt
+                    .store
+                    .get_task(c)?
+                    .map(|t| t.state.as_str().to_string())
+                    .unwrap_or_else(|| "不存在".into());
+                println!("  {} [{state}]", short(c));
+            }
             Ok(())
         }
     }

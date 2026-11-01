@@ -441,7 +441,7 @@ flowchart TB
 | ARCH-Q2 | `rpi-*` 版本升级策略（九 crate 单一版本，只能整体升） | Agent Loop / 会话层 | ADR-0006 复核 |
 | ARCH-Q3 | Relay 何时从 Workers 迁 Rust | 成本/延迟 | P3.4 评估 |
 | ARCH-Q4 | 会话正文是否允许上云（默认不允许） | 隐私/体验 | 待产品决策 |
-| ARCH-Q5 | 多 Agent DAG 的调度归属（Scheduler vs Loop） | 复杂度 | P3.2 前定 |
+| ARCH-Q5 | 多 Agent DAG 的调度归属（Scheduler vs Loop） | 复杂度 | **已决** -> ADR-0009（Scheduler 拥有准入，Loop 只在准入后被调用） |
 
 ---
 

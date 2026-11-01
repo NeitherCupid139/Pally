@@ -129,6 +129,9 @@ impl Server {
             .route("/v1/task/steer", post(task_steer))
             .route("/v1/task/resume", post(task_resume))
             .route("/v1/task/abandon", post(task_abandon))
+            .route("/v1/task/dep", post(task_dep))
+            .route("/v1/task/schedule", post(task_schedule))
+            .route("/v1/task/graph", get(task_graph))
             .route("/v1/audit/list", get(audit_list))
             .route("/v1/sync/events", get(sync_events))
             .route("/v1/sync/ack", post(sync_ack))
@@ -490,6 +493,81 @@ async fn task_show(
         Some(t) => api_ok(TaskView::from(&t)),
         None => Err(not_found("任务不存在")),
     }
+}
+
+#[derive(serde::Deserialize)]
+struct TaskDepReq {
+    pub parent_id: String,
+    pub child_id: String,
+    #[serde(default = "default_dep_kind")]
+    pub kind: String,
+}
+
+fn default_dep_kind() -> String {
+    "fanout".into()
+}
+
+/// `task.dep`：建立 DAG 依赖边（父 → 子）。拒绝自依赖与环。
+async fn task_dep(
+    _auth: Authed,
+    State(st): State<Arc<Inner>>,
+    Json(req): Json<TaskDepReq>,
+) -> ApiResult {
+    if req.kind != "fanout" && req.kind != "join" {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "未知的依赖类型（可用：fanout / join）",
+        ));
+    }
+    st.runtime
+        .store
+        .add_task_dep(
+            &req.parent_id,
+            &req.child_id,
+            &req.kind,
+            crate::util::now_ms(),
+        )
+        .map_err(|e| err_json(StatusCode::BAD_REQUEST, "bad_dep", &e.to_string()))?;
+    api_ok(serde_json::json!({
+        "parent_id": req.parent_id,
+        "child_id": req.child_id,
+        "kind": req.kind,
+    }))
+}
+
+/// `task.schedule`：跑一轮 DAG 调度（准入判定 + 失败传播）。
+///
+/// 确定性规则，归属见 ADR-0009；只判定与传播，**不执行**任务。
+async fn task_schedule(_auth: Authed, State(st): State<Arc<Inner>>) -> ApiResult {
+    let outcome = crate::runtime::scheduler::Scheduler::new(&st.runtime.store)
+        .tick()
+        .map_err(internal)?;
+    api_ok(serde_json::json!({
+        "admitted": outcome.admitted,
+        "propagated": outcome.propagated,
+        "waiting": outcome.waiting,
+    }))
+}
+
+/// `task.graph`：某任务的 DAG 视图（父/子/是否可准入）。
+async fn task_graph(
+    _auth: Authed,
+    State(st): State<Arc<Inner>>,
+    Query(q): Query<IdQuery>,
+) -> ApiResult {
+    let store = &st.runtime.store;
+    let parents = store.task_parents(&q.id).map_err(internal)?;
+    let children = store.task_children(&q.id).map_err(internal)?;
+    let admissible = crate::runtime::scheduler::Scheduler::new(store)
+        .is_admissible(&q.id)
+        .map_err(internal)?;
+    api_ok(serde_json::json!({
+        "task_id": q.id,
+        "admissible": admissible,
+        "parents": parents,
+        "children": children,
+    }))
 }
 
 #[derive(serde::Deserialize)]
@@ -1344,7 +1422,8 @@ pub fn contract_skeleton() -> &'static str {
 //   GET  /v1/health
 //   POST /v1/task/create | /v1/task/run | /v1/task/cancel | /v1/task/steer
 //   POST /v1/task/resume | /v1/task/abandon
-//   GET  /v1/task/list | /v1/task/show
+//   POST /v1/task/dep | /v1/task/schedule
+//   GET  /v1/task/list | /v1/task/show | /v1/task/graph
 //   GET  /v1/audit/list
 //   GET  /v1/sync/events      POST /v1/sync/ack
 //   GET  /v1/suggest/list    POST /v1/suggest/decide

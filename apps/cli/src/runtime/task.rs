@@ -88,6 +88,9 @@ impl TaskState {
             (Queued, Running) => true,
             (Queued, TimedOut) => true, // 排队超时
             (Queued, Cancelled) => true,
+            // 依赖传播（P3.2 / ADR-0009）：上游失败导致本任务无法开始。
+            // 确定性规则，事件流可回溯；本任务从未运行，故不涉及审批闸门。
+            (Queued, Failed) => true,
 
             (Running, WaitingApproval) => true,
             (Running, Succeeded) => true,
@@ -217,6 +220,10 @@ pub enum EventKind {
     Note {
         text: String,
     },
+    /// DAG 依赖传播（上游终态导致本任务被终结，P3.2 / ADR-0009）。
+    DependencyPropagated {
+        reason: String,
+    },
 }
 
 impl EventKind {
@@ -230,6 +237,7 @@ impl EventKind {
             EventKind::ApprovalDecided { .. } => "approval_decided",
             EventKind::ToolStarted { .. } => "tool_started",
             EventKind::ToolFinished { .. } => "tool_finished",
+            EventKind::DependencyPropagated { .. } => "dependency_propagated",
             EventKind::AgentMessage { .. } => "agent_message",
             EventKind::Note { .. } => "note",
         }
@@ -273,6 +281,9 @@ impl std::fmt::Display for EventKind {
             }
             EventKind::AgentMessage { role, preview } => write!(f, "msg {role}: {preview}"),
             EventKind::Note { text } => write!(f, "note {text}"),
+            EventKind::DependencyPropagated { reason } => {
+                write!(f, "dependency_propagated {reason}")
+            }
         }
     }
 }

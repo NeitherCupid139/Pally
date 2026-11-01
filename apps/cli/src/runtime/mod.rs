@@ -21,6 +21,7 @@ use crate::store::Store;
 use crate::tools::{EchoTool, ExecOutcome, ExecRequest, Executor, Registry};
 use crate::util::now_ms;
 
+pub mod scheduler;
 pub mod task;
 
 /// 运行中任务的取消令牌表（task_id → signal）。
@@ -224,6 +225,17 @@ impl Runtime {
             .store
             .get_task(task_id)?
             .ok_or_else(|| Error::store(format!("任务不存在：{task_id}")))?;
+
+        // DAG 准入闸门（P3.2 / ADR-0009）：依赖未满足**不进入 Agent Loop**。
+        // 这是「唯一读取依赖关系的地方」——`loop/` 模块不碰 task_deps。
+        // 闸门在状态转移**之前**：被拒的任务不得被推进到 running。
+        // 注意：准入只解除「等上游」的排队阻塞，**不解除**审批闸门——
+        // R2/R3 工具照常停 `waiting_approval`（MULTI_AGENT §6.3）。
+        if !scheduler::Scheduler::new(&self.store).is_admissible(task_id)? {
+            return Err(Error::store(format!(
+                "任务 {task_id} 的上游依赖未满足（仍在等待上游终态）"
+            )));
+        }
 
         // queued → running（首次）；interrupted → running（人工恢复后重跑）。
         if matches!(task.state, TaskState::Queued | TaskState::Interrupted) {

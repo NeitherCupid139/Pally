@@ -1884,6 +1884,20 @@ impl Store {
         }
         Ok(true)
     }
+    /// 全部参与 DAG 的子任务（出现在 `task_deps.child_id` 的任务）。
+    ///
+    /// 调度器遍历用：只有「有父依赖」的任务受 DAG 准入约束。
+    pub fn list_dep_children(&self) -> Result<Vec<String>> {
+        self.with(|conn| {
+            let mut stmt =
+                conn.prepare("SELECT DISTINCT child_id FROM task_deps ORDER BY created_at")?;
+            let rows = stmt
+                .query_map([], |r| r.get::<_, String>(0))?
+                .flatten()
+                .collect();
+            Ok(rows)
+        })
+    }
 
     /// 心跳：刷新设备活跃时间。设备不存在（已删除/已撤销）返回 false。
     /// 心跳是控制面的设备在线判定依据（PRD §6.1）；不鉴权设备身份之外的
