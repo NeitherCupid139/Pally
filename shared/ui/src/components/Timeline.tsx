@@ -31,7 +31,8 @@ import { StyledButton, Spinner } from "../../../../apps/gallery/src/kit"
 import { ScrollShadow } from "../../../../apps/gallery/src/kit-controls"
 import { Input as KitInput, Select, selectFlat, Switch } from "../../../../apps/gallery/src/kit-forms"
 import { AlertDialog, Modal } from "../../../../apps/gallery/src/kit-overlays"
-import { ToggleButton } from "../../../../apps/gallery/src/kit-buttons"
+import { Tabs } from "../../../../apps/gallery/src/kit-navigation"
+import { Card as KitCard, Chip } from "../../../../apps/gallery/src/kit-display"
 import {
   SAMPLE_DELIVERABLES,
   SAMPLE_RESOURCES,
@@ -773,7 +774,7 @@ function AutomationCard(props: {
           </Text>
         </View>
         {/* `checked` 读信号：`Each` 的行不重挂，`Switch` 的滑动动画才留得住。 */}
-        <Switch checked={on} onChange={props.onToggle} />
+        <Switch checked={on} onChange={props.onToggle} size="sm" />
       </View>
       <View
         style={{
@@ -957,34 +958,28 @@ function AutomationEditor(props: {
             </View>
             <View style={{ flexDirection: "column", gap: 6 }}>
               <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>重复</Text>
-              <View style={{ flexDirection: "row", alignItems: "center" }}>
-                {(["daily", "weekly", "monthly"] as const).map((k, i) => (
-                  <View style={{ flexDirection: "row", alignItems: "center" }}>
-                    <ToggleButton
-                      label={CADENCE_KIND[k]}
-                      size="sm"
-                      inGroup
-                      first={i === 0}
-                      last={i === 2}
-                      selected={() => cur()?.cadence.kind === k}
-                      onToggle={() => {
-                        const c = cur()?.cadence
-                        if (!c) return
-                        setCadence(
-                          k === "daily"
-                            ? { kind: "daily", at: c.at }
-                            : k === "weekly"
-                              ? { kind: "weekly", weekday: weeklyDay(), at: c.at }
-                              : { kind: "monthly", dom: monthlyDom(), at: c.at },
-                        )
-                      }}
-                    />
-                    <If when={i < 2}>
-                      <View style={{ width: 1, height: "50%", backgroundColor: "rgba(24,24,27,0.15)" }} />
-                    </If>
-                  </View>
-                ))}
-              </View>
+              <Tabs
+                size="sm"
+                tabs={["每天", "每周", "每月"]}
+                active={() => {
+                  const k = cur()?.cadence.kind
+                  return k === "weekly" ? 1 : k === "monthly" ? 2 : 0
+                }}
+                onChange={(i) => {
+                  const c = cur()?.cadence
+                  if (!c) return
+                  const kinds = ["daily", "weekly", "monthly"] as const
+                  const k = kinds[i] ?? "daily"
+                  setCadence(
+                    k === "daily"
+                      ? { kind: "daily", at: c.at }
+                      : k === "weekly"
+                        ? { kind: "weekly", weekday: weeklyDay(), at: c.at }
+                        : { kind: "monthly", dom: monthlyDom(), at: c.at },
+                  )
+                }}
+                width={220}
+              />
               <If when={cur()?.cadence.kind === "weekly"}>
                 <Select
                   width={120}
@@ -1090,21 +1085,7 @@ function ComputerTab(props: { bot: () => Bot; full: () => boolean; desktop: bool
             隔离沙箱 · 画面不在本机品行
           </Text>
         </View>
-        <View
-          style={{
-            flexShrink: 0,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 5,
-            paddingHorizontal: 9,
-            paddingVertical: 4,
-            borderRadius: 999,
-            backgroundColor: "#E6EEFD",
-          }}
-        >
-          <View style={{ width: 6, height: 6, borderRadius: 999, backgroundColor: "#2F6BEA" }} />
-          <Text style={{ fontSize: 11, fontWeight: "600", color: "#2457C5" }}>已连接</Text>
-        </View>
+        <Chip color="accent" soft size="sm" icon="check">已连接</Chip>
       </View>
 
       {/* 画面：`ComputerScreen` 自己是绝对定位，给定高容器才铺得满。 */}
@@ -1127,20 +1108,26 @@ function ComputerTab(props: { bot: () => Bot; full: () => boolean; desktop: bool
 
       {/* 画面切换 + 接管开关 */}
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          {SCREENS.map((s) => (
-            <StyledButton
-              label={s.label}
-              size="sm"
-              variant={screen() === s.id ? 2 : 4}
-              onPress={() => screen.set(s.id)}
-            />
-          ))}
-        </View>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.55)" }}>接管操作</Text>
-          <Switch checked={controlled} onChange={controlled.set} size="sm" />
-        </View>
+        <Tabs
+          size="sm"
+          tabs={SCREENS.map((s) => s.label)}
+          active={() => {
+            const idx = SCREENS.findIndex((s) => s.id === screen())
+            return idx >= 0 ? idx : 0
+          }}
+          onChange={(i) => {
+            const s = SCREENS[i]
+            if (s) screen.set(s.id)
+          }}
+          width={180}
+        />
+        <Switch
+          checked={controlled}
+          onChange={controlled.set}
+          label="接管操作"
+          labelBefore
+          size="sm"
+        />
       </View>
       <Text style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}>
         {controlled()
@@ -1149,13 +1136,11 @@ function ComputerTab(props: { bot: () => Bot; full: () => boolean; desktop: bool
       </Text>
 
       {/* 系统信息卡 */}
-      <View
+      <KitCard
         style={{
+          width: "100%",
           padding: 12,
           borderRadius: 12,
-          backgroundColor: "#fff",
-          borderWidth: 1,
-          borderColor: "rgba(0,0,0,0.06)",
           gap: 8,
         }}
       >
@@ -1167,7 +1152,7 @@ function ComputerTab(props: { bot: () => Bot; full: () => boolean; desktop: bool
             </Text>
           </View>
         ))}
-      </View>
+      </KitCard>
 
       <View style={{ flexDirection: "row", gap: 8 }}>
         <StyledButton
@@ -1214,15 +1199,12 @@ function ResourcesTab(props: { full: () => boolean }) {
     >
       <View style={{ flexDirection: "row", gap: 8, paddingTop: 4 }}>
         {STATS.map(([k, v]) => (
-          <View
+          <KitCard
             style={{
               flex: 1,
               minWidth: 0,
               padding: 12,
               borderRadius: 12,
-              backgroundColor: "#fff",
-              borderWidth: 1,
-              borderColor: "rgba(0,0,0,0.06)",
               gap: 2,
             }}
           >
@@ -1230,23 +1212,21 @@ function ResourcesTab(props: { full: () => boolean }) {
               {k}
             </Text>
             <Text style={{ fontSize: 15, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{v}</Text>
-          </View>
+          </KitCard>
         ))}
       </View>
 
       {SAMPLE_RESOURCES.map((r) => {
         const c = CAT[r.category]
         return (
-          <View
+          <KitCard
             style={{
+              width: "100%",
               flexDirection: "row",
               alignItems: "center",
               gap: 10,
               padding: 12,
               borderRadius: 12,
-              backgroundColor: "#fff",
-              borderWidth: 1,
-              borderColor: "rgba(0,0,0,0.06)",
             }}
           >
             <View
@@ -1273,10 +1253,10 @@ function ResourcesTab(props: { full: () => boolean }) {
                 {r.sub}
               </Text>
             </View>
-            <Text style={{ flexShrink: 0, fontSize: 11.5, fontWeight: "600", color: "#22A355" }}>
+            <Chip color="success" soft size="sm">
               {r.status}
-            </Text>
-          </View>
+            </Chip>
+          </KitCard>
         )
       })}
 
@@ -1325,13 +1305,11 @@ function DeliverablesTab(props: { full: () => boolean }) {
       {SAMPLE_DELIVERABLES.map((d) => {
         const c = EXT[d.ext]
         return (
-          <View
+          <KitCard
             style={{
+              width: "100%",
               padding: 12,
               borderRadius: 12,
-              backgroundColor: "#fff",
-              borderWidth: 1,
-              borderColor: "rgba(0,0,0,0.06)",
               gap: 8,
             }}
           >
@@ -1385,7 +1363,7 @@ function DeliverablesTab(props: { full: () => boolean }) {
                 onPress={() => copy(d.id)}
               />
             </View>
-          </View>
+          </KitCard>
         )
       })}
     </ScrollShadow>
@@ -1562,70 +1540,31 @@ export default function Timeline(props: {
             gap: 8,
           }}
         >
-          {/* 四标签分段切换 */}
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              backgroundColor: "rgba(0,0,0,0.06)",
-              borderRadius: 10,
-              padding: 2,
-              flexShrink: 1,
-              minWidth: 0,
+          {/* 四标签分段切换（使用画廊 kit-navigation 的 Tabs） */}
+          <Tabs
+            size="sm"
+            tabs={SIDE_PANEL_TABS.map((t) => t.label)}
+            active={() => {
+              const idx = SIDE_PANEL_TABS.findIndex((t) => t.id === curTab())
+              return idx >= 0 ? idx : 0
             }}
-          >
-            {SIDE_PANEL_TABS.map((t) => {
-              const active = () => curTab() === t.id
-              return (
-                <View
-                  onPress={() => setTab(t.id)}
-                  role="button"
-                  accessibilityLabel={t.label}
-                  style={{
-                    paddingHorizontal: props.full() ? 12 : 7,
-                    paddingVertical: 5,
-                    borderRadius: 8,
-                    backgroundColor: active() ? "#fff" : "transparent",
-                    boxShadow: active() ? "0 1px 3px rgba(0,0,0,0.08)" : undefined,
-                    cursor: "pointer",
-                  }}
-                >
-                  <Text
-                    numberOfLines={1}
-                    style={{
-                      fontSize: 12,
-                      fontWeight: active() ? "600" : "500",
-                      color: active() ? "#050505" : "rgba(0,0,0,0.55)",
-                    }}
-                  >
-                    {t.label}
-                  </Text>
-                </View>
-              )
-            })}
-          </View>
+            onChange={(index) => {
+              const target = SIDE_PANEL_TABS[index]
+              if (target) setTab(target.id)
+            }}
+            width={props.full() ? 350 : 288}
+          />
 
           {/* 展开态右栏可在「日程 / 自动化」两页间切换（仅在时间线且全屏时） */}
           <If when={props.full() && curTab() === "timeline"}>
-            <View style={{ flexShrink: 0, flexDirection: "row", alignItems: "center", marginRight: 6 }}>
-              <ToggleButton
-                label="日程"
-                size="sm"
-                inGroup
-                first
-                selected={() => view() === "agenda"}
-                onToggle={() => view.set("agenda")}
-              />
-              <View style={{ width: 1, height: "50%", backgroundColor: "rgba(24,24,27,0.15)" }} />
-              <ToggleButton
-                label="自动化"
-                size="sm"
-                inGroup
-                last
-                selected={() => view() === "auto"}
-                onToggle={() => view.set("auto")}
-              />
-            </View>
+            <Tabs
+              size="sm"
+              tabs={["日程", "自动化"]}
+              active={() => (view() === "agenda" ? 0 : 1)}
+              onChange={(i) => view.set(i === 0 ? "agenda" : "auto")}
+              width={140}
+              style={{ marginRight: 6 }}
+            />
           </If>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
             {/* 展开态给「收起」；停靠态桌面给「全屏」；移动端停靠本来就是整页，不给。

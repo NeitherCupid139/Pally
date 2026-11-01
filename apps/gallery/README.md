@@ -95,7 +95,8 @@ src/kit-overlays.tsx      # 套件：Modal / Drawer / AlertDialog / Dialog / Pop
 src/kit-datetime.tsx      # 套件：Calendar / RangeCalendar / Date(Time) Field / Picker
 src/kit-colors.tsx        # 套件：ColorArea / Field / Slider / Swatch(-Picker) / Picker
 src/kit-controls.tsx      # 套件：Slider / Autocomplete / ComboBox / ScrollShadow / PressableFeedback
-src/kit-lanyard.tsx       # 套件：LanyardBadge（挂绳工牌，Onboarding 最后一步也在用）
+src/kit-charts.tsx        # 套件：Chart（对照 shadcn/ui 全量复刻 68 款图表：Area / Bar / Line / Pie / Radar / Radial / Tooltip）
+src/kit-charts-data.ts   # 套件：图表演示数据集（月度、每日 90 天、浏览器、运动消耗，原样照抄上游）
 src/kit-bot.tsx           # 套件：Bot（矢量形象：待机动画 + 十档固定表情）
 src/demos.tsx             # 示例注册表（全部套件页挂载）
 src/demos-icons.tsx       # Icons 页：全量字形总表（点一格复制图标名）
@@ -127,7 +128,8 @@ import { Avatar, Card } from "../../../apps/gallery/src/kit-display";
 - `kit-overlays.tsx`：AlertDialog、BottomSheet、Modal（Overlay 原语承载的居中模态卡，2026-10-27 复用提炼）、ToastRegion + `mkToastQueue`（+ 状态与 placement 类型）；
 - `kit-datetime.tsx`：Calendar（+ `YMD`）；
 - `kit-controls.tsx`：Slider、Autocomplete、ScrollShadow（+ `AutocompleteItem` / `AutocompleteSection`）；
-- `kit-lanyard.tsx`：LanyardBadge（Vercel Ship 互动工牌的 NSH 复刻，Onboarding 最后一步也在用，2026-10-28）。
+- `kit-charts.tsx`：ChartFrame、CartesianChart、RadarChart、RadialChart、ShadcnPieChart，以及对齐 shadcn/ui 的 68 款具名图表导出（`AreaChart*` / `BarChart*` / `LineChart*` / `PieChart*` / `RadarChart*` / `RadialChart*` / `Tooltip*`），向下兼容通用 `Chart` 原语；
+- `kit-charts-data.ts`：MONTHS_ROW、RADAR_ROW、BROWSER_ROW、DAILY_ROW、ACTIVITY_ROW 等基础数据集；
 - `kit-bot.tsx`：Bot（矢量画的形象组件，待机动画与十档固定表情，2026-10-28）（+ `BotExpression` / `BOT_EXPRESSIONS`）。
 
 **尚无独立组件**（目前是页面演示里组合出来的形态，要复用先提炼）：ListBox

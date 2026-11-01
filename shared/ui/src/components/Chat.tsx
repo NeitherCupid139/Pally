@@ -612,14 +612,14 @@ export default function Chat(props: {
             </View>
           </View>
 
-          {/* 右：时间线 + 查看电脑（推到最右） */}
+          {/* 右：打开右侧面板 + 查看电脑（推到最右） */}
           <View style={{ flex: 1 }} />
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8, zIndex: 2 }}>
-            {/* 时间线开着时这枚入口钮收起（人工指示），关闭后才重新出现。Outline 效果（variant 3）。 */}
+            {/* 面板开着时这枚入口钮收起（人工指示），关闭后才重新出现。Outline 效果（variant 3）。 */}
             <If when={!props.timelineOpen()}>
               <StyledButton
-                label="打开时间线"
-                icon="calendar-clock"
+                label="打开右侧面板"
+                icon="panel-right"
                 iconOnly
                 variant={3}
                 size="lg"
