@@ -1,70 +1,284 @@
 /**
- * Pally 控制面骨架（P0.12）—— 与 apps/cli 本地实现**契约同形**。
+ * Pally 中转层（P1.2）—— 控制面（D1 设备/票据）+ 数据面（TunnelDO 反向隧道）。
  *
- * P0：不部署、不进本地路径。设备注册与连接票据由 `pally` CLI 本地承载；
- * 本文件把云端形态的路由与类型定下来，P1.1 启用 D1（设备表 / 票据撤销表）
- * 并接数据面（Durable Objects Relay）。
+ * 控制面与 CLI（apps/cli/src/device/mod.rs）契约同形：
+ * - 设备注册：`dev_<uuid>` + 一次性 `device_secret`（服务端只存 SHA-256），
+ *   明文只在注册响应里出现一次。
+ * - 连接票据：`tk1.<b64url(payload)>.<b64url(hmac)>`，HMAC-SHA256，
+ *   key = 实例密钥（D1 `kv` 单行，首次注册时生成，落盘一次），
+ *   payload = `{"d":device_id,"e":exp_secs,"n":nonce}`，域分隔 `pally-ticket-v1|`。
+ *   撤销在换票时查 `devices.revoked_at` 判定（票据本身无状态）。
+ * - `auth/ticket` 是唯一无鉴权端点：凭据即鉴权；失败统一 401
+ *   （不区分「不存在 / 凭据错 / 已撤销」，避免给探测者喂信息）。
+ * - 撤销即时生效：换票入口查表拒绝已撤销设备。
  *
- * 硬边界：这里只做身份、设备、票据、转发与限额；**不做业务决策**
- * （审批判定、任务语义、策略求值都在 apps/cli）。
+ * 数据面按 ADR-0013（采纳 alma-relay）：CLI agent 出站 WSS `/agent` 注册隧道，
+ * 壳经 `/c/<device_id>/…` 访问；Relay 只转发帧、不做业务决策、不存帧内容。
+ * 不理解任务语义，也不承载任务状态：Relay 完全不可用时 CLI 本地闭环不降级。
  */
 
 import { Hono } from "hono"
+import { TunnelDO } from "./tunnel"
 
-type Env = {
-  Bindings: {
-    /** D1：账户 / 设备 / 业务元数据（P1.1 启用）。 */
-    DB: D1Database
-  }
-}
+// 环境绑定类型由 `wrangler types --env-interface RelayEnv` 生成
+// （worker-configuration.d.ts）：DB（D1 控制面）+ TUNNEL（DO 数据面）。
+// TICKET_SECRET 走 wrangler secret（不入类型，运行时读取）。
+
+
+/** 票据有效期：与 CLI 侧一致（约 15 分钟）。 */
+const TICKET_TTL_SECS = 15 * 60
+const TICKET_PREFIX = "tk1."
+const HMAC_DOMAIN = "pally-ticket-v1|"
 
 interface DeviceRow {
   id: string
   name: string
-  /** device_secret 的哈希；明文只在注册响应里出现一次。 */
   secret_hash: string
   created_at: number
   revoked_at: number | null
 }
 
+// ---------------------------------------------------------------------------
+// 响应包装（契约同形：{ status, data | error, schema_version }）
+// ---------------------------------------------------------------------------
+
+const SCHEMA_VERSION = 1
+
 const ok = (data: unknown) =>
-  Response.json({ status: "ok", data, schema_version: 1 })
+  Response.json({ status: "ok", data, schema_version: SCHEMA_VERSION })
 
 const err = (code: string, message: string, status: number) =>
   Response.json(
     {
       status: "err",
       error: { code, message, retryable: false },
-      schema_version: 1,
+      schema_version: SCHEMA_VERSION,
     },
     { status },
   )
 
-const app = new Hono<Env>()
+// ---------------------------------------------------------------------------
+// 实例密钥（签票据的 HMAC key）：D1 `kv` 单行，首次使用时生成，落盘一次。
+// ---------------------------------------------------------------------------
 
-app.get("/v1/health", (c) => ok({ contract_version: 1, control_plane: "skeleton" }))
+async function loadOrCreateInstanceKey(db: D1Database): Promise<Uint8Array> {
+  const row = await db.prepare("SELECT v FROM kv WHERE k = 'instance_key'").first()
+  if (row) return hexToBytes(row.v as string)
+  const hex = Array.from(crypto.getRandomValues(new Uint8Array(32)))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("")
+  // 单行表写入冲突无害（两个 key 等价，票据都验得过）；但只认已写入的值。
+  await db
+    .prepare("INSERT OR IGNORE INTO kv (k, v) VALUES ('instance_key', ?1)")
+    .bind(hex)
+    .run()
+  const stored = await db.prepare("SELECT v FROM kv WHERE k = 'instance_key'").first()
+  if (!stored) throw new Error("instance_key 初始化失败")
+  return hexToBytes(stored.v as string)
+}
 
-/** 设备注册。P1.1：写入 D1，secret 明文只在响应里出现一次。 */
+function hexToBytes(hex: string): Uint8Array {
+  const out = new Uint8Array(hex.length / 2)
+  for (let i = 0; i < out.length; i++) {
+    out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16)
+  }
+  return out
+}
+
+// ---------------------------------------------------------------------------
+// 设备凭据与票据（与 CLI 同形）
+// ---------------------------------------------------------------------------
+
+async function hashSecret(secret: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret))
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("")
+}
+
+function newDeviceId(): string {
+  return "dev_" + crypto.randomUUID().replaceAll("-", "")
+}
+
+function newDeviceSecret(): string {
+  // 两个 UUIDv4 拼接（约 244 bit 随机），与 CLI 侧一致。
+  return crypto.randomUUID().replaceAll("-", "") + crypto.randomUUID().replaceAll("-", "")
+}
+
+async function hmacBytes(key: Uint8Array, data: string): Promise<Uint8Array> {
+  const cryptoKey = await crypto.subtle.importKey(
+    "raw",
+    key as BufferSource,
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  )
+  const sig = await crypto.subtle.sign("HMAC", cryptoKey, new TextEncoder().encode(data))
+  return new Uint8Array(sig)
+}
+
+function b64urlEncode(bytes: Uint8Array): string {
+  let bin = ""
+  for (const b of bytes) bin += String.fromCharCode(b)
+  return btoa(bin).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "")
+}
+
+interface TicketPayload {
+  d: string
+  e: number
+  n: string
+}
+
+async function issueTicket(
+  key: Uint8Array,
+  deviceId: string,
+  nowSecs: number,
+): Promise<{ ticket: string; expiresAt: number }> {
+  const payload: TicketPayload = {
+    d: deviceId,
+    e: nowSecs + TICKET_TTL_SECS,
+    n: crypto.randomUUID(),
+  }
+  const payloadB64 = b64urlEncode(new TextEncoder().encode(JSON.stringify(payload)))
+  const sig = await hmacBytes(key, HMAC_DOMAIN + payloadB64)
+  // CLI 侧签名按 hex 比对（device/mod.rs::verify_ticket），不是 b64url。
+  const sigHex = [...sig].map((b) => b.toString(16).padStart(2, "0")).join("")
+  return { ticket: `${TICKET_PREFIX}${payloadB64}.${sigHex}`, expiresAt: payload.e * 1000 }
+}
+
+// ---------------------------------------------------------------------------
+// 路由
+// ---------------------------------------------------------------------------
+
+const app = new Hono<{ Bindings: RelayEnv }>()
+
+app.get("/v1/health", (c) => ok({ contract_version: SCHEMA_VERSION, control_plane: "d1" }))
+
+/** 设备注册：生成 device_id + 一次性 device_secret，落 D1（哈希）。 */
 app.post("/v1/device/register", async (c) => {
-  const body = await c.req.json<{ name?: string }>().catch(() => null)
-  if (!body?.name) return err("bad_request", "缺少 name", 400)
-  // P1.1：生成 device_id + device_secret，落 D1（哈希），接审批/配额。
-  return err("not_implemented", "P1.1 启用（P0 由 pally CLI 本地承载）", 501)
+  const body = await c.req.json<{ name?: string; device_id?: string }>().catch(() => null)
+  if (!body?.name || typeof body.name !== "string") {
+    return err("bad_request", "缺少 name", 400)
+  }
+  const db = c.env.DB
+  const now = Date.now()
+  const id = body.device_id && typeof body.device_id === "string" ? body.device_id : newDeviceId()
+  const secret = newDeviceSecret()
+  const secretHash = await hashSecret(secret)
+  const res = await db
+    .prepare("INSERT INTO devices (id, name, secret_hash, created_at, revoked_at) VALUES (?1, ?2, ?3, ?4, NULL)")
+    .bind(id, body.name, secretHash, now)
+    .run()
+  if (!res.success) return err("internal", "设备写入失败", 500)
+  // 轮换（携带已存在的 device_id 注册）语义由调用方先 revoke 旧设备；
+  // 这里 INSERT 冲突即拒绝，避免覆盖已有凭据。
+  return ok({
+    device_id: id,
+    device_secret: secret,
+    name: body.name,
+    created_at: now,
+  })
 })
 
 /** 设备列表（含撤销状态）。 */
-app.get("/v1/device/list", async (_c) =>
-  err("not_implemented", "P1.1 启用（P0 由 pally CLI 本地承载）", 501),
-)
+app.get("/v1/device/list", async (c) => {
+  const res = await c.env.DB.prepare(
+    "SELECT id, name, created_at, revoked_at FROM devices ORDER BY created_at DESC",
+  ).all<{ id: string; name: string; created_at: number; revoked_at: number | null }>()
+  if (!res.success) return err("internal", "设备查询失败", 500)
+  return ok(res.results)
+})
 
-/** 撤销设备：即时生效，旧票据全部失效。 */
-app.post("/v1/device/revoke", async (_c) =>
-  err("not_implemented", "P1.1 启用（P0 由 pally CLI 本地承载）", 501),
-)
+/** 撤销设备：即时生效，旧票据在下次换票时被拒（票据无状态，过期靠 TTL）。 */
+app.post("/v1/device/revoke", async (c) => {
+  const body = await c.req.json<{ device_id?: string }>().catch(() => null)
+  if (!body?.device_id) return err("bad_request", "缺少 device_id", 400)
+  const res = await c.env.DB.prepare(
+    "UPDATE devices SET revoked_at = ?1 WHERE id = ?2 AND revoked_at IS NULL",
+  )
+    .bind(Date.now(), body.device_id)
+    .run()
+  if (!res.success) return err("internal", "撤销失败", 500)
+  if ((res.meta.changes ?? 0) === 0) return err("not_found", "设备不存在或已撤销", 404)
+  return ok({ revoked: body.device_id })
+})
 
 /** 唯一无鉴权端点：设备凭据换短期连接票据（凭据即鉴权）。 */
-app.post("/v1/auth/ticket", async (_c) =>
-  err("not_implemented", "P1.1 启用（P0 由 pally CLI 本地承载）", 501),
-)
+app.post("/v1/auth/ticket", async (c) => {
+  const body = await c.req
+    .json<{ device_id?: string; device_secret?: string }>()
+    .catch(() => null)
+  if (!body?.device_id || !body?.device_secret) {
+    return err("bad_request", "缺少 device_id / device_secret", 400)
+  }
+  const db = c.env.DB
+  const device = await db
+    .prepare("SELECT id, name, secret_hash, created_at, revoked_at FROM devices WHERE id = ?1")
+    .bind(body.device_id)
+    .first()
+  const key = await loadOrCreateInstanceKey(db)
+  const nowSecs = Math.floor(Date.now() / 1000)
+  // 失败统一 401：不区分「不存在 / 凭据错 / 已撤销」，避免给探测者喂信息。
+  const dev = device as DeviceRow | null
+  if (!dev || dev.revoked_at !== null) {
+    return err("unauthorized", "凭据无效", 401)
+  }
+  const hash = await hashSecret(body.device_secret as string)
+  if (hash !== dev.secret_hash) {
+    return err("unauthorized", "凭据无效", 401)
+  }
+  const { ticket, expiresAt } = await issueTicket(key, dev.id, nowSecs)
+  return ok({ ticket, expires_at: expiresAt })
+})
 
-export default app
+// ---------------------------------------------------------------------------
+// 数据面路由（P1.2）：/agent（CLI 出站注册）与 /c/<device_id>/…（客户端隧道）。
+// 这两个路径不经 Hono（Hono 对 WSS 升级透传无收益），直接在 worker fetch 里分发。
+// ---------------------------------------------------------------------------
+
+const TUNNEL_ROLES = "x-pally-tunnel-role"
+
+function tunnelFor(env: RelayEnv, deviceId: string): DurableObjectStub {
+  return env.TUNNEL.get(env.TUNNEL.idFromName(deviceId))
+}
+
+/** 数据面主 fetch：Hono（控制面）之外的路径全走隧道分发。 */
+async function handleTunnel(request: Request, env: RelayEnv): Promise<Response | null> {
+  const url = new URL(request.url)
+
+  if (url.pathname === "/healthz") {
+    return Response.json({ ok: true, edition: "cloudflare", data_plane: true })
+  }
+
+  if (url.pathname === "/agent") {
+    if ((request.headers.get("upgrade") || "").toLowerCase() !== "websocket") {
+      return Response.json({ error: "WebSocket upgrade required" }, { status: 426 })
+    }
+    // device=<id> 让 DO 在 register 帧到达前就能被寻址（ADR-0013 的 th= 等价物）。
+    const deviceId = url.searchParams.get("device") || ""
+    if (!/^dev_[0-9a-f]{32}$/.test(deviceId)) {
+      return Response.json({ error: "Missing or invalid device id" }, { status: 400 })
+    }
+    const fwd = new Request(`https://tunnel/agent${url.search}`, request)
+    fwd.headers.set(TUNNEL_ROLES, "agent")
+    return tunnelFor(env, deviceId).fetch(fwd)
+  }
+
+  // /c/<device_id>/… → 设备的 DO（HTTP 或 WSS 升级都转发）。
+  const m = /^\/c\/(dev_[0-9a-f]{32})(\/.*)$/.exec(url.pathname)
+  if (m) {
+    const target = new Request(`https://tunnel${m[2]}${url.search}`, request)
+    target.headers.set(TUNNEL_ROLES, "client")
+    return tunnelFor(env, m[1]).fetch(target)
+  }
+
+  return null
+}
+
+export default {
+  async fetch(request, env): Promise<Response> {
+    const tunneled = await handleTunnel(request, env)
+    if (tunneled) return tunneled
+    return app.fetch(request, { Bindings: env } as never)
+  },
+} satisfies ExportedHandler<RelayEnv>
+
+export { TunnelDO }

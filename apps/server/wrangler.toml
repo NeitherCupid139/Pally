@@ -1,8 +1,8 @@
 # Pally 中转层（控制面 + 数据面）—— Cloudflare Workers
 #
-# P0.12：**只交付骨架**（路由契约与 D1 绑定占位），不部署、不进任何本地路径。
-# P0 的设备注册与连接票据由 apps/cli 本地承载（`pally device …` +
-# `POST /v1/auth/ticket`），这里的路由与之**契约同形**；P1.1 启用 D1 与真云。
+# P1.1：D1 控制面已实现（设备注册 / 列表 / 撤销 / 票据签发，`schema.sql` 建表），
+# 本地 `wrangler dev` 可完整跑通；真部署需先 `wrangler d1 create pally-control`
+# 并回填 database_id。CLI 本地路径（P0.12）不经过本服务。
 #
 # 硬边界（ARCHITECTURE.md §5 / ADR-0004）：
 # 不存模型 Key、不默认存会话正文、不做审批判定、不理解任务语义。
@@ -10,6 +10,13 @@
 name = "pally-server"
 main = "src/index.ts"
 compatibility_date = "2026-10-01"
+
+[durable_objects]
+bindings = [{ name = "TUNNEL", class_name = "TunnelDO" }]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["TunnelDO"]
 
 [[d1_databases]]
 binding = "DB"

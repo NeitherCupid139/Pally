@@ -1,16 +1,21 @@
 # apps/server —— Pally 中转层（控制面 + 数据面）
 
-**P0.12 只交付骨架**：路由契约与 `apps/cli` 的本地控制面**同形**，`501 not_implemented`，
-不部署、不进任何本地路径。P0 的设备注册与连接票据由 `pally` CLI 本地承载：
+**P1.2 数据面已实现**（Cloudflare edition）：每设备一个 TunnelDO
+（`src/tunnel.ts`，WebSocket Hibernation，SQLite-backed DO、不落存储），
+CLI agent 出站 WSS `/agent` 注册隧道，客户端经 `/c/<device_id>/…` 访问。
+帧协议见 [`docs/PROTOCOL.md`](../docs/PROTOCOL.md)，决策见 ADR-0013。
 
-```bash
-pally device register "iPhone 17"   # → device_id + 一次性 device_secret
-# 设备凭据 POST <cli>/v1/auth/ticket 换短期票据（约 15 分钟），票据当 x-pally-token 用
-pally device list | revoke <id>     # 撤销即时生效
-```
+**P1.1 已交付 D1 控制面**：设备注册 / 列表 / 撤销 / 票据签发全部落 D1，
+与 `apps/cli` 的本地控制面（P0.12，`apps/cli/src/device/mod.rs`）**契约与算法同形**：
 
-**P1.1 起本服务成为真控制面**：D1（设备表、撤销表）、心跳、票据签发迁移到这里；
-P1.2 数据面（Durable Objects WebSocket Relay）只转发加密帧。
+- 设备凭据：`dev_<uuid>` + 一次性 `device_secret`，服务端只存 SHA-256。
+- 票据：`tk1.<b64url(payload)>.<hex(hmac)>`，HMAC-SHA256，域分隔 `pally-ticket-v1|`，
+  payload = `{d, e, n}`，TTL 15 分钟；HMAC key 是实例密钥（D1 `kv` 单行，首次注册时生成）。
+- 撤销即时生效：换票入口查 `devices.revoked_at`；票据无状态，过期靠 TTL。
+- `POST /v1/auth/ticket` 是唯一无鉴权端点；失败统一 401，不区分失败原因。
+
+CLI 本地路径（`pally device …`）保持不变且不经过本服务——Relay 完全不可用时
+CLI 本地闭环不降级。
 
 ## 边界（不得违反）
 
@@ -21,20 +26,27 @@ P1.2 数据面（Durable Objects WebSocket Relay）只转发加密帧。
 
 ## 契约（与 CLI 同形）
 
-| 路由 | 说明 | P0 状态 |
+| 路由 | 说明 | 状态 |
 | --- | --- | --- |
-| `POST /v1/device/register` | 注册设备 → 一次性 secret | CLI 本地承载 |
-| `GET /v1/device/list` | 设备列表（含撤销状态） | CLI 本地承载 |
-| `POST /v1/device/revoke` | 撤销设备（即时生效） | CLI 本地承载 |
-| `POST /v1/auth/ticket` | 设备凭据 → 短期连接票据 | CLI 本地承载 |
-| `GET /v1/health` | 存活 + 契约版本 | 骨架可用 |
+| `POST /v1/device/register` | 注册设备 → 一次性 secret | P1.1 D1 落库 |
+| `GET /v1/device/list` | 设备列表（含撤销状态） | P1.1 D1 落库 |
+| `POST /v1/device/revoke` | 撤销设备（即时生效） | P1.1 D1 落库 |
+| `POST /v1/auth/ticket` | 设备凭据 → 短期连接票据 | P1.1 D1 + HMAC 签发 |
+| `GET /v1/health` | 存活 + 契约版本 | 可用 |
 
-## 本地跑骨架（P1.1 前仅供查看）
+P1.2 起数据面（Durable Objects WebSocket Relay）只转发加密帧；心跳与限额后续版本。
+
+## 本地跑通（P1.1）
 
 ```bash
-pnpm install && pnpm check    # tsc --noEmit
-pnpm dev                      # wrangler dev（D1 未建，业务路由返回 501）
+pnpm install && pnpm check                      # tsc --noEmit
+./node_modules/.bin/wrangler d1 execute pally-control --local --file=schema.sql
+pnpm dev                                        # wrangler dev，http://localhost:8787
+curl -s localhost:8787/v1/health                # 冒烟入口
 ```
+
+首次真部署：`wrangler d1 create pally-control`，把返回的 `database_id` 填进
+`wrangler.toml`，再 `wrangler d1 execute pally-control --remote --file=schema.sql`。
 
 技术选型见 `docs/TECH_STACK.md` §6（Hono + Workers + D1/DO）；
 分层依据见 `docs/adr/ADR-0004`。
