@@ -41,13 +41,17 @@
 
 | 事实 | 结论 | 依据 |
 | --- | --- | --- |
-| `apps/cli` 是否存在 `#[cfg(test)]` | **存在，仅 2 个模块** | `apps/cli/src/policy/mod.rs`（6 个 `#[test]`）、`apps/cli/src/secret/mod.rs`（2 个 `#[test]`） |
-| `apps/cli/tests/` 集成测试目录 | **不存在** | 目录列表无 `tests/` |
+| `apps/cli` 的 `#[cfg(test)]` 用例 | **46 项，9 个模块** | `policy`（12）、`runtime::task`（6）、`approval`（5）、`store`（4+2+2+1）、`reconnect`（4）、`proactive`（5）、`secret`（2）、`e2e`（2）、`config`（1）、`runtime::approval_resume`（1） |
+| `apps/desktop` 的 `#[cfg(test)]` 用例 | **4 项** | `limits.rs`（分档护栏）、`packages.rs`（离线吊销策略、缺失资源回退）、`grant_tests`（模块 grant 无 loopback/高危能力） |
+| NFR 专项用例 | **SEC-2 / REL-2 已落地** | 审批完整性 5 项（哈希/过期/重放/复用/TTL）+ 任务一致性 6 项（状态机）+ store 4 项（序号/非法转移/seq/缺失任务） |
+| `apps/cli/tests/` 集成测试目录 | **不存在**（用例全在模块内） | 目录列表无 `tests/` |
 | Swift / Kotlin / TS 测试 | **不存在** | 全仓无 `*Test*` / `*spec*` 源文件 |
-| `apps/web` | **空目录** | 见 §6 |
-| CI 配置 | **不存在** | 无 `.github/workflows`、无 `.gitlab-ci.yml`、无 `.circleci` / `Jenkinsfile` / `.travis.yml` / `azure-pipelines.yml` |
+| `apps/web` | **不存在**（未建） | `apps/` 下只有 `cli` / `desktop` / `gallery` / `mobile` / `server` |
+| CI 配置 | **不存在** | 无 `.github/workflows` / `.gitlab-ci.yml` 等 |
 
-> 结论：**当前自动化测试面非常小**，覆盖仅限 Policy Engine 的分级/哈希/过期判定与 Secret 的 `redact()`。其余分层（集成、契约、跨端 UI）**均为待建**。`apps/cli/src/loop/mod.rs` 的注释提到 `faux` provider「用于 `pally run --offline` 与 CI」，但**仓库当前并无 CI**，此处应理解为「为将来 CI 准备好离线能力」。
+> 结论：自动化测试覆盖了**业务核心**（策略分级、审批完整性、任务状态机与事件序号、幂等键、路径边界、主动服务流水线、E2E 帧加密、退避重连、沙箱限额分档、签名包离线吊销），
+> 但**集成层（`tests/`）、契约层与跨端 UI 层仍待建**，也没有 CI。离线能力（`faux` provider + `PALLY_FAUX_TOOL`）
+> 已可支撑将来在 CI 里跑端到端用例（见 `apps/cli/README.md`）。
 
 ### 2.2 分层总表
 
@@ -167,10 +171,10 @@
 
 | # | 用例 | 断言要点 | 状态 |
 | --- | --- | --- | --- |
-| SM-1 | 非法转移被拒 | 非法 `(from, to)` 一律拒绝并**记审计**（`task_events` 有对应记录） | 待建 |
-| SM-2 | `waiting_approval` 不可跳过 | R2/R3 在无授权时必须停在 `waiting_approval`（`ROADMAP.md` §1.2） | 待建 |
-| SM-3 | `waiting_approval` 不可超时自动通过 | 即使超出时限，也不得自动放行（`ARCHITECTURE.md` §3.3） | 待建 |
-| SM-4 | `interrupted` 不盲目重放 | 重启后 `interrupted` 任务**不自动重放副作用**；恢复需显式动作（`pally task resume`） | 待建 |
+| SM-1 | 非法转移被拒 | 非法 `(from, to)` 一律拒绝并**记审计**（`task_events` 有对应记录） | **已实现**（`store::consistency_tests::illegal_transition_is_rejected_and_not_persisted`） |
+| SM-2 | `waiting_approval` 不可跳过 | R2/R3 在无授权时必须停在 `waiting_approval`（`ROADMAP.md` §1.2） | **已实现**（`runtime::task::tests::waiting_approval_cannot_be_skipped` + 终端实测） |
+| SM-3 | `waiting_approval` 不可超时自动通过 | 即使超出时限，也不得自动放行（`ARCHITECTURE.md` §3.3） | **已实现**（`approval::tests::expiry_blocks_approval_and_marks_expired`；过期审批不恢复任务，见 `runtime::approval_resume_tests`） |
+| SM-4 | `interrupted` 不盲目重放 | 重启后 `interrupted` 任务**不自动重放副作用**；恢复需显式动作（`pally task resume`） | **已实现**（`runtime::task::tests::interrupted_requires_explicit_resolution` + `kill -9` 冷启动实测） |
 
 状态枚举（契约 v1，`apps/cli/src/api/server.rs` 的 `contract_skeleton`）：
 `queued | running | waiting_approval | succeeded | failed | cancelled | timed_out | rejected | interrupted`。
@@ -190,8 +194,8 @@
 
 | # | 用例 | 断言要点 | 状态 |
 | --- | --- | --- | --- |
-| ID-1 | 重试不产生重复副作用 | 相同幂等键重试返回**上次结果**（`store::idempotent_lookup`），不重复执行 | 待建 |
-| ID-2 | 幂等键稳定 | 键来源为 `task_id` + `step_seq`（`ARCHITECTURE.md` §3.4）；重试时键不变 | 待建 |
+| ID-1 | 重试不产生重复副作用 | 相同幂等键重试返回**上次结果**（`store::idempotent_lookup`），不重复执行 | 待建（幂等查重在 `Executor::run_audited`，未专项测） |
+| ID-2 | 幂等键稳定 | 键来源为 `task_id` + `step_seq`（`ARCHITECTURE.md` §3.4）；重试时键不变 | **已实现**（`store::gap_tests::step_seq_increments`；步号每次调用递增，同参数跨步骤不再过度去重） |
 | ID-3 | 未知结果不当作失败 | 结果「未知」需查询或人工确认，而非直接重试（`ARCHITECTURE.md` §3.4） | 待建 |
 
 ### 5.4 崩溃恢复（NFR-REL-1）
@@ -199,16 +203,16 @@
 | # | 用例 | 断言要点 | 状态 |
 | --- | --- | --- | --- |
 | CR-1 | 从最后提交帧恢复 | 冷启动后未完成的任务可恢复，**不重放整轮**（`rpi-harness` session 树 + JSONL；`ROADMAP.md` P0.1b） | 待建 |
-| CR-2 | 断线按序号续传 | 按 `seq` 续传，**不丢不重**（NFR-REL-1；P1.3 时形成 Relay 侧用例） | P1 待建 |
-| CR-3 | `pending_exec` 跨进程续执行 | 审批通过后待执行的请求被持久化，重启后仍能真正执行（`store` 的 `pending_exec` 表） | 待建 |
+| CR-2 | 断线按序号续传 | 按 `seq` 续传，**不丢不重**（NFR-REL-1） | **已实现**（`store::consistency_tests::event_seq_is_monotonic_and_resumable`、`sync_cursors` 冒烟、Relay 在途重放实测） |
+| CR-3 | `pending_exec` 跨进程续执行 | 审批通过后待执行的请求被持久化，重启后仍能真正执行（`store` 的 `pending_exec` 表） | **已实现**（IPC 批准→执行实测；执行前先摘除，至多一次；G-8 关闭） |
 
 ### 5.5 权限隔离（NFR-SEC-1）
 
 | # | 用例 | 断言要点 | 状态 |
 | --- | --- | --- | --- |
-| PI-1 | 跨用户无越权 | 一个用户的授权/票据不得被另一用户用于放行或访问 | 待建 |
+| PI-1 | 跨用户无越权 | 一个用户的授权/票据不得被另一用户用于放行或访问 | 部分（票据与 owner token 分离、票据按设备校验哈希；多用户体系未建） |
 | PI-2 | 跨 Agent 无越权 | 某一任务的授权不得被另一任务复用；Persona 不参与安全判定（`MULTI_AGENT.md` §5） | 待建 |
-| PI-3 | 撤销即时生效 | `device revoke` 后该设备旧票据**立刻失效**（`apps/cli/README.md` P0.12） | 待建 |
+| PI-3 | 撤销即时生效 | `device revoke` 后该设备旧票据**立刻失效**（`apps/cli/README.md` P0.12） | **已实现**（`store::device_tests::revoked_device_ticket_is_rejected_immediately` + 换票 401 冒烟） |
 
 ### 5.6 原生专用接口（P0.11 / P0.13）
 
@@ -216,15 +220,15 @@
 
 | # | 用例 | 断言要点 | 状态 |
 | --- | --- | --- | --- |
-| NA-1 | 缺头返回 `native_only` | `approval.decide` / `secret.set` / `secret.clear` / `device.*` / `model.import.apply` 缺 `x-pally-native` → `error.code = "native_only"`、`retryable = false` | 待建 |
-| NA-2 | TSX 模块不可达 | `shared/ui` 无 loopback 网络能力、不得携带该头；`approval.*` / `grant.*` / `device.*` **永不授予**模块（两份 grant 一致：desktop `src/main.rs` / mobile `HomeViewController.swift`） | 待建（人工核 grant） |
+| NA-1 | 缺头返回 `native_only` | `approval.decide` / `secret.set` / `secret.clear` / `device.*` / `model.import.apply` 缺 `x-pally-native` → `error.code = "native_only"`、`retryable = false` | **已实现**（IPC 冒烟实测：`suggest/decide` 等缺头返回 `native_only`） |
+| NA-2 | TSX 模块不可达 | `shared/ui` 无 loopback 网络能力、不得携带该头；`approval.*` / `grant.*` / `device.*` **永不授予**模块 | **已实现**（`apps/desktop` 的 `grant_tests` 断言共用 grant 无 loopback/高危能力；两端同一份 `shared/host-capabilities.json`） |
 | NA-3 | 秘密永不回明文 | `secret.status` 只回「已配置 + 长度 + 后端」，永不回明文（`apps/cli/README.md` P0.11） | 待建 |
 
 ### 5.7 本地 API 暴露面（P0 退出标准）
 
 | # | 用例 | 断言要点 | 状态 |
 | --- | --- | --- | --- |
-| LO-1 | 只监听 loopback / UDS | `Config::validate()` 禁止 `0.0.0.0` / `[::]`（`apps/cli/src/config.rs`，PRD §6.3） | 待建（逻辑已存在，缺测试） |
+| LO-1 | 只监听 loopback / UDS | `Config::validate()` 禁止 `0.0.0.0` / `[::]`（`apps/cli/src/config.rs`，PRD §6.3） | **已实现**（`config::tests::public_binds_are_rejected`） |
 | LO-2 | 安全扫描确认 | 卸载所有 UI 后扫描确认无公网端口（`ROADMAP.md` §1.2） | 待建（人工） |
 | LO-3 | 发现文件权限 | `~/.pally/ipc.json` 权限 `0600`（`api/server.rs`） | 待建（人工核） |
 

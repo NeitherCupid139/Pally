@@ -248,3 +248,31 @@ impl Config {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // LO-1（P0 退出标准）：本地 API 只允许 loopback / UDS。
+    #[test]
+    fn public_binds_are_rejected() {
+        for bind in ["0.0.0.0:8787", "[::]:8787", "0.0.0.0:0"] {
+            let cfg = Config {
+                bind: bind.to_string(),
+                data_dir: std::env::temp_dir().join("pally-cfg-test"),
+                ..Config::default()
+            };
+            let err = cfg.validate().expect_err("公网绑定必须拒绝");
+            assert!(err.to_string().contains("禁止监听公网"), "{err}");
+        }
+        // loopback 与 UDS 允许。
+        for bind in ["127.0.0.1:0", "127.0.0.1:8787", "/tmp/pally.sock"] {
+            let cfg = Config {
+                bind: bind.to_string(),
+                data_dir: std::env::temp_dir().join("pally-cfg-test"),
+                ..Config::default()
+            };
+            cfg.validate().expect("loopback/UDS 允许");
+        }
+    }
+}

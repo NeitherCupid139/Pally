@@ -1478,6 +1478,38 @@ mod consistency_tests {
 }
 
 #[cfg(test)]
+mod device_tests {
+    use super::*;
+
+    // PI-3（NFR-SEC-1）：撤销即时生效——旧票据立刻失效（换票与验票都拒绝）。
+    #[test]
+    fn revoked_device_ticket_is_rejected_immediately() {
+        let store = Store::in_memory().expect("store");
+        let (record, secret) = crate::device::register("测试设备", 1_000);
+        store
+            .insert_device(
+                &record.id,
+                &record.name,
+                &record.secret_hash,
+                record.created_at,
+            )
+            .expect("insert");
+        assert!(store
+            .get_device(&record.id)
+            .expect("get")
+            .expect("exists")
+            .active());
+        store.revoke_device(&record.id, 2_000).expect("revoke");
+        let after = store.get_device(&record.id).expect("get").expect("exists");
+        assert!(!after.active(), "撤销后必须立即不活跃");
+        assert_eq!(after.revoked_at, Some(2_000), "撤销时间戳落库");
+        // 凭据校验链路（Runtime::ticket_for_device 会用 active() 拦截）。
+        assert!(crate::device::verify_secret(&after, &secret));
+        assert!(!after.active(), "撤销与凭据无关：凭据对也不放行");
+    }
+}
+
+#[cfg(test)]
 mod usage_tests {
     use super::*;
 

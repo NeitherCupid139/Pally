@@ -114,20 +114,26 @@ sequenceDiagram
 
 | 方法族 | 端点 | 状态 |
 | --- | --- | --- |
-| `conversation.*` | —— | 未实现。`ARCHITECTURE.md` §4.1 列为方法族，但代码无端点；ROADMAP 无独立交付编号（会话正文默认本地、不上云，`ARCHITECTURE.md` §3.5） |
-| `task.*` | `POST /task/create`、`POST /task/run`、`GET /task/list`、`GET /task/show` | 已实现（P0.8 / P0.9）。**取消/恢复/放弃无端点**：`resume` / `abandon` 仅有 CLI 子命令 |
-| `approval.*` | `GET /approval/list`、`POST /approval/decide` | 已实现（P0.3 / P0.11） |
+| `conversation.*` | —— | 未实现（会话正文默认本地、不上云，`ARCHITECTURE.md` §3.5） |
+| `task.*` | `POST /task/create`、`POST /task/run`、`GET /task/list`、`GET /task/show`、`POST /task/cancel`、`POST /task/steer` | 已实现（P0.8 / P0.9）。`resume` / `abandon` 仍只有 CLI 子命令（显式人工动作，不经 IPC） |
+| `approval.*` | `GET /approval/list`、`POST /approval/decide` | 已实现（P0.3 / P0.11）；`decide` 后**真正执行**待决请求（G-8 关闭） |
 | `policy.*` | `POST /policy/evaluate` | 已实现（P0.3，只判定不执行） |
-| `grant.*` | —— | 未实现。见 `apps/cli/README.md`「尚未实现」（授权与撤销的对外接口）；P1/P2 范围 |
-| `connector.*` | —— | 未实现。`src/connectors/` 目录为空（P1 范围，`ARCHITECTURE.md` §3.1 Connector Host） |
-| `device.*` | `POST /device/register`、`GET /device/list`、`POST /device/revoke` | 已实现（P0.12 最小控制面，CLI 本地承载） |
-| `auth.ticket` | `POST /auth/ticket` | 已实现（P0.12，唯一无鉴权端点） |
+| `grant.*` | —— | 未实现（P2.5 范围：授权持久化与撤销） |
+| `connector.*` | `GET /connector/mail/list`、`GET /connector/reminders/list`、`GET /connector/calendar/list` | 只读列表已实现（P0 连接器）；写操作走工具（R2 审批）。独立 Connector Host 目录为空，能力由 `tools/` 承担 |
+| `device.*` | `POST /device/register`、`GET /device/list`、`POST /device/revoke`、`POST /device/heartbeat`、`POST /device/pubkey` | 已实现（P0.12 + P1.1：心跳与 Ed25519 公钥） |
+| `auth.ticket` | `POST /auth/ticket` | 已实现（P0.12，唯一无鉴权端点；响应附 E2E 根） |
 | `secret.*` | `GET /secret/status`、`POST /secret/set`、`POST /secret/clear` | 已实现（P0.6 / P0.11） |
 | `model.import.*` | `GET /model/import/scan`、`POST /model/import/apply` | 已实现（P0.13） |
 | `audit.*` | `GET /audit/list` | 已实现（P0.7，只读） |
-| （无方法族前缀） | `GET /health` | 已实现，需鉴权 |
+| `sync.*` | `GET /sync/events`、`POST /sync/ack` | 已实现（P1.3 连接恢复：跨任务事件流 + 只前进游标） |
+| `suggest.*` | `GET /suggest/list`、`POST /suggest/decide` | 已实现（P1.4/P1.5 主动服务；`decide` 原生专用） |
+| `usage` | `GET /usage` | 已实现（P1.7 用量记账：按模型聚合） |
+| （无方法族前缀） | `GET /health`、`GET /ws/echo` | 已实现，需鉴权；`ws` 为桥接样板端点 |
 
-> `apps/server/src/index.ts` 是**契约同形骨架**：仅 `GET /v1/health` 返回 `control_plane: "skeleton"`，其余端点一律 `501 not_implemented`（P1.1 迁云）。本地路径**不经过** `apps/server`。
+> `apps/server` **不再是骨架**：控制面（D1：设备/票据/心跳/公钥）与数据面（每设备一个 TunnelDO，
+> 帧协议见 [`PROTOCOL.md`](PROTOCOL.md)）已实现，`GET /healthz` 返回 `data_plane: true`；
+> 部署见 [`DEPLOYMENT.md`](DEPLOYMENT.md) §5。本地路径仍**不经过** `apps/server`（Relay 不可用时本地闭环不降级）。
+> 数据面路由不在 `/v1` 下：`GET /agent`（WSS 注册）、`ANY /c/<device_id>/…`（隧道）。
 
 ---
 
@@ -143,10 +149,14 @@ sequenceDiagram
 | `POST /device/register` | 是 | `device_register` |
 | `GET /device/list` | 是 | `device_list` |
 | `POST /device/revoke` | 是 | `device_revoke` |
+| `POST /device/pubkey` | 是 | `device_set_pubkey` |
+| `POST /suggest/decide` | 是 | `suggest_decide` |
 | `GET /model/import/scan` | 是 | `model_import_scan` |
 | `POST /model/import/apply` | 是 | `model_import_apply` |
 | `GET /secret/status` | **否**（仅鉴权） | `secret_status` |
 | `GET /approval/list` | **否** | `approval_list` |
+| `POST /device/heartbeat` | **否**（仅鉴权；票据持有者打自己的） | `device_heartbeat` |
+| `GET /suggest/list` | **否** | `suggest_list` |
 
 **以代码为准的两处口径差异**（本文如实记录，不当作 bug 追认）：
 

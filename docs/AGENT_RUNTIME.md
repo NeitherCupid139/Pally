@@ -512,11 +512,17 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 | --- | --- | --- |
 | P0.1 / P0.1b（CLI 骨架 + `loop/` + Task Store；Session + JSONL + 崩溃恢复） | 已实现 | `apps/cli/README.md`；`ROADMAP.md` §1.1 |
 | P0.2–P0.8（状态机 + 审批闸门；Policy/Approval；Tool Registry/Executor + 幂等；Model Gateway；Secret/日志脱敏；Event/Audit；IPC + 契约 v1） | 已实现 | `apps/cli/README.md`；`ROADMAP.md` §1.1 |
-| P0.9–P0.13（UI 联调与宿主壳、原生高风险界面、设备与票据、模型配置导入） | **CLI 侧已落地**；验收状态为「待验收」 | `apps/cli/README.md`；`ROADMAP.md` §1.1（实跑/真机验收留人工） |
-| Connector Host | **未实现** | `apps/cli/src/connectors/` 为空；P1 范围 |
+| P0.9–P0.16（UI 联调与宿主壳、原生高风险界面、平台控件、模型配置导入） | **CLI 侧与壳侧已落地**；视觉/真机验收「待人工」 | `docs/MATRIX.md`；`ROADMAP.md` §1.1 |
+| P1.1 控制面（D1 设备/票据/心跳/公钥） | 已实现（未真云部署） | `apps/server/src/index.ts`、`schema.sql`、`git log` v0.36/v0.46 |
+| P1.2 数据面（TunnelDO + agent 出站 + E2E 加密 + WS 桥接） | 已实现（未真云部署） | `apps/server/src/tunnel.ts`、`apps/cli/src/relay_agent.rs`、`e2e.rs`、`docs/PROTOCOL.md` |
+| P1.3 连接恢复（sync 游标 + 退避 + 在途重放） | 已实现 | `store` v6、`reconnect.rs`、`tunnel.ts` `replayPending` |
+| P1.4 / P1.5 主动服务（流水线 + 建议卡 + 免打扰/分级/摘要） | 已实现 | `apps/cli/src/proactive.rs`、`shared/ui` 建议段、`ROADMAP` v0.42/v0.44/v0.47 |
+| P1.6 / P1.9 / P1.10（矩阵、签名下发、限额分档） | 已实现；真机演练待人工 | `docs/MATRIX.md`、`apps/desktop/src/packages.rs`、`limits.rs`、`TrustGate` 说明见 `DEPLOYMENT.md` §9 |
+| P1.7 用量记账 | 已实现（成本基线的原料）；月成本实测未做 | `usage_records`、`pally usage`、`/v1/usage` |
+| Connector Host（独立目录） | **未实现**；连接器能力由 `tools/`（mail/reminders/calendar）承担 | `apps/cli/src/tools/`；`apps/cli/src/connectors/` 仍为空 |
 | Federation（跨 Bot） | **未实现** | P2 范围；见 `MULTI_AGENT.md` |
-| `grant.*` 对外接口（授权与撤销） | **未实现** | `apps/cli/README.md`「尚未实现」；`device.*` 已随 P0.12 就位 |
-| Relay / `apps/server` 数据面 | **未实现** | `apps/server` 只有契约同形骨架；本地路径不经过它 |
+| `grant.*` 对外接口（授权与撤销） | **未实现** | P2.5；见 `PERMISSIONS.md` G-6/G-7 |
+| Relay / `apps/server` 数据面 | **已实现**（Cloudflare edition） | `docs/PROTOCOL.md`；`apps/server/src/tunnel.ts` |
 
 ### 13.2 已知实现差距（以代码为准，不是承诺）
 
