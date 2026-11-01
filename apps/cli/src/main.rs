@@ -126,6 +126,11 @@ enum Cmd {
         /// 监听地址，默认从配置读（127.0.0.1:0）
         #[arg(long)]
         bind: Option<String>,
+        /// Relay 基址（P1.2 数据面，如 wss://pally.example.workers.dev）；
+        /// 给出时启动出站 agent，把远端客户端的请求转进本机。也可用
+        /// 环境变量 PALLY_RELAY_URL。不给出 = 纯本地模式（现状不变）。
+        #[arg(long)]
+        relay: Option<String>,
     },
     /// 打印 Typed Client API 契约（TS 侧类型来源）
     Contract,
@@ -171,7 +176,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
         Some(Cmd::Device { cmd }) => device::run(cfg, cmd),
         Some(Cmd::Model { cmd }) => model::run(cfg, cmd),
         Some(Cmd::Mcp { cmd }) => mcp::run(cfg, cmd),
-        Some(Cmd::Serve { bind }) => commands::serve::run(cfg, bind).await,
+        Some(Cmd::Serve { bind, relay }) => commands::serve::run(cfg, bind, relay).await,
         Some(Cmd::Contract) => {
             commands::serve::print_contract();
             Ok(())

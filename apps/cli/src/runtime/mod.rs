@@ -596,6 +596,11 @@ impl Runtime {
 
     // ---------- 设备与连接票据（P0.12 最小控制面）----------
 
+    /// 实例密钥（agent 出站端自签票据用；不落日志、不进 IPC 响应）。
+    pub fn instance_key(&self) -> &[u8] {
+        &self.instance_key
+    }
+
     /// 注册一台设备，返回（记录, 一次性明文 secret）。
     /// secret 只在这里出现一次，落库的是哈希。
     pub fn register_device(&self, name: &str) -> Result<(crate::device::DeviceRecord, String)> {

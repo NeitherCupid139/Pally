@@ -7,13 +7,25 @@ use pally::config::Config;
 use pally::error::Result;
 use pally::runtime::Runtime;
 
-/// 启动本地 IPC（仅 loopback / UDS）。
-pub async fn run(mut cfg: Config, bind: Option<String>) -> Result<()> {
+/// 启动本地 IPC（仅 loopback / UDS）；`relay` 给出时同时启动 Relay 出站端。
+pub async fn run(mut cfg: Config, bind: Option<String>, relay: Option<String>) -> Result<()> {
     if let Some(b) = bind {
         cfg.bind = b;
     }
     let bind = cfg.bind.clone();
     let rt = Arc::new(Runtime::open(cfg)?);
+
+    // Relay 出站端（P1.2）：CLI 主动出站连 Relay，把远端客户端的请求
+    // 转给本进程的 loopback IPC。Relay 不可达不影响本地闭环（退避重连）。
+    if let Some(relay_url) = relay.or_else(|| std::env::var("PALLY_RELAY_URL").ok()) {
+        let rt2 = rt.clone();
+        tokio::spawn(async move {
+            if let Err(e) = pally::relay_agent::run(rt2, relay_url).await {
+                tracing::error!(target: "pally::relay", "Relay 出站端退出：{e}");
+            }
+        });
+    }
+
     api::server::Server::new(rt).serve(&bind).await?;
     Ok(())
 }
