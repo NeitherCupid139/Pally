@@ -64,6 +64,16 @@ pub enum FedCmd {
         #[arg(long, default_value_t = 20)]
         limit: usize,
     },
+    /// 处理对方回传的投递回执（验签后记录投递确认）
+    Receipt {
+        #[arg(long)]
+        r#in: String,
+    },
+    /// 出站清单：已发送的信封与投递状态（出站目录）
+    Outbox {
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+    },
 }
 
 #[derive(Subcommand)]
@@ -399,6 +409,103 @@ pub fn run(cfg: Config, cmd: FedCmd) -> Result<()> {
             println!("已接收 {} ← {}", got.message_id, got.sender);
             for (k, v) in &got.fields {
                 println!("  {k}: {v}");
+            }
+            // P2.4 双边回执：自动签一张回执（只声明「收到」，不回传字段）。
+            let receipt =
+                federation::Receipt::for_message(&identity, &got.message_id, &got.sender, now)?;
+            let dir = data_dir.join("fed-outbox");
+            std::fs::create_dir_all(&dir)?;
+            let path = dir.join(format!("receipt-{}.json", got.message_id));
+            std::fs::write(&path, serde_json::to_vec_pretty(&receipt)?)?;
+            println!("回执已生成（请回传发送方）→ {}", path.display());
+            Ok(())
+        }
+        FedCmd::Receipt { r#in } => {
+            let raw = std::fs::read_to_string(&r#in)
+                .map_err(|e| Error::config(format!("读取 {in} 失败：{e}")))?;
+            let receipt: federation::Receipt = serde_json::from_str(&raw)
+                .map_err(|e| Error::config(format!("回执格式非法：{e}")))?;
+            // 校验：签发者必须是本机发送过的对端，且签名有效。
+            let Some(peer_key) = rt.store.federation_peer_key(&receipt.from)? else {
+                return Err(Error::config(format!(
+                    "未知或已撤销的对端：{}",
+                    receipt.from
+                )));
+            };
+            receipt.verify(&receipt.from, &peer_key)?;
+            if receipt.to != identity.device_id {
+                return Err(Error::config("回执收件人不是本机"));
+            }
+            let fresh = rt.store.insert_federation_receipt(
+                &receipt.message_id,
+                &receipt.from,
+                receipt.received_at,
+                now,
+            )?;
+            println!(
+                "{}：{} ← {} 已在 {} 确认收到",
+                if fresh {
+                    "已记录投递回执"
+                } else {
+                    "重复回执（已记录）"
+                },
+                receipt.message_id,
+                receipt.from,
+                fmt_time(receipt.received_at)
+            );
+            let _ = rt.store.append_system_note(&format!(
+                "federation: 投递确认 {}（对端 {}）",
+                receipt.message_id, receipt.from
+            ));
+            Ok(())
+        }
+        FedCmd::Outbox { limit } => {
+            let dir = data_dir.join("fed-outbox");
+            let mut entries: Vec<_> = std::fs::read_dir(&dir)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter(|e| {
+                    let n = e.file_name().to_string_lossy().into_owned();
+                    n.starts_with("fed_") && n.ends_with(".json")
+                })
+                .filter_map(|e| e.path().to_str().map(str::to_string))
+                .collect();
+            entries.sort();
+            entries.reverse();
+            if entries.is_empty() {
+                println!("（出站目录为空）");
+                return Ok(());
+            }
+            println!(
+                "{:<44} {:<28} {:<10} {}",
+                "message_id", "收件人", "投递", "落盘时间"
+            );
+            for (i, path) in entries.iter().enumerate() {
+                if i >= limit {
+                    break;
+                }
+                let Ok(raw) = std::fs::read_to_string(path) else {
+                    continue;
+                };
+                let Ok(env) = serde_json::from_str::<federation::Envelope>(&raw) else {
+                    continue;
+                };
+                let delivered = rt
+                    .store
+                    .federation_receipt(&env.message_id)?
+                    .map(|(_, at)| fmt_time(at))
+                    .unwrap_or_else(|| "待回执".into());
+                let mtime = std::fs::metadata(path)
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| fmt_time(d.as_millis() as i64))
+                    .unwrap_or_default();
+                println!(
+                    "{:<44} {:<28} {:<10} {}",
+                    env.message_id, env.recipient, delivered, mtime
+                );
             }
             Ok(())
         }

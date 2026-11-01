@@ -174,6 +174,15 @@ const MIGRATIONS: &[&str] = &[
         fields      TEXT NOT NULL
     );
     "#,
+    // v13：投递回执（P2.4 双边回执）——发送方记录「对端已确认收到」。
+    r#"
+    CREATE TABLE IF NOT EXISTS federation_receipts (
+        message_id  TEXT PRIMARY KEY,
+        peer        TEXT NOT NULL,
+        received_at INTEGER NOT NULL,
+        recorded_at INTEGER NOT NULL
+    );
+    "#,
     // v12：对端 X25519 公钥（Bot↔Bot 端到端加密，P2.2）。可空——
     // 老对端只登记了签名公钥时，出站按明文发送（并提示）。
     r#"
@@ -1501,6 +1510,36 @@ impl Store {
                 })?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
             Ok(rows)
+        })
+    }
+
+    /// 记录一条投递回执（同一 message_id 只记一次）。
+    pub fn insert_federation_receipt(
+        &self,
+        message_id: &str,
+        peer: &str,
+        received_at: i64,
+        now_ms: i64,
+    ) -> Result<bool> {
+        self.with(|conn| {
+            Ok(conn.execute(
+                "INSERT OR IGNORE INTO federation_receipts (message_id, peer, received_at, recorded_at)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![message_id, peer, received_at, now_ms],
+            )? > 0)
+        })
+    }
+
+    /// 某条消息的回执（None = 尚未确认投递）。
+    pub fn federation_receipt(&self, message_id: &str) -> Result<Option<(String, i64)>> {
+        self.with(|conn| {
+            Ok(conn
+                .query_row(
+                    "SELECT peer, received_at FROM federation_receipts WHERE message_id = ?1",
+                    params![message_id],
+                    |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)),
+                )
+                .optional()?)
         })
     }
 

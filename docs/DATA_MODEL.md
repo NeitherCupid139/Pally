@@ -56,6 +56,7 @@
 | `AuditRecord` | PRD §7.1 | **未单独建表**；审计视图 `EventView` 复用 `task_events` | **已实现（复用事件表）**（`ROADMAP` P0.7） |
 | `federation_permits`（v11） | P2.4 | 一次性短时许可（peer + fields + expires_at + consumed_at） | `pally fed permit`；消费后不可复用 |
 | `federation_rules`（v11） | P2.5 | 持续规则（peer + scope + mode + expires_at + revoked_at） | `pally fed rule`；撤销即时生效 |
+| `federation_receipts`（v13） | P2.4 | 投递确认（message_id 唯一，幂等） | `pally fed receipt/outbox` |
 | `federation_peers`（v10+v12） | P2.1 / P2.2 | 对端 Ed25519 签名公钥 + **X25519 加密公钥**（v12）+ 撤销时间 | `pally fed peer`；撤销后立即不可验签 |
 | `federation_seen`（v10） | P2.2 | 已见 `message_id`（唯一约束 = 防重放） | `receive()` 先验签后登记 |
 | `federation_inbox`（v10） | P2.2 | 收件箱（白名单字段原样 JSON，按不可信输入处理） | `pally fed inbox` |

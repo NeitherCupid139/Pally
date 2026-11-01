@@ -585,6 +585,62 @@ pub fn authorize_with_permit(
     }
 }
 
+/// 投递回执（P2.4 双边回执）：接收方对「已收到某条消息」的签名确认。
+///
+/// 回执只声明「收到」，**不**回传任何字段内容（避免回执本身成为新的泄露面）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Receipt {
+    pub message_id: String,
+    /// 回执的签发者（= 原消息的接收方）。
+    pub from: String,
+    /// 原消息的发送方（回执的收件人）。
+    pub to: String,
+    pub received_at: i64,
+    pub sig: String,
+}
+
+impl Receipt {
+    /// 回执的签名输入（不含 `sig` 的规范化 JSON）。
+    pub fn signing_bytes(&self) -> Vec<u8> {
+        canonical(&serde_json::json!({
+            "message_id": self.message_id,
+            "from": self.from,
+            "to": self.to,
+            "received_at": self.received_at,
+        }))
+        .into_bytes()
+    }
+
+    /// 为本机收到的消息签一张回执。
+    pub fn for_message(
+        identity: &Identity,
+        message_id: &str,
+        original_sender: &str,
+        now_ms: i64,
+    ) -> Result<Self> {
+        let mut r = Receipt {
+            message_id: message_id.to_string(),
+            from: identity.device_id.clone(),
+            to: original_sender.to_string(),
+            received_at: now_ms,
+            sig: String::new(),
+        };
+        r.sig = identity.sign(&r.signing_bytes())?;
+        Ok(r)
+    }
+
+    /// 发送方校验回执：签发者必须是原消息的接收方，且签名有效。
+    pub fn verify(&self, expecting_from: &str, from_public_b64: &str) -> Result<()> {
+        if self.from != expecting_from {
+            return Err(Error::config(format!(
+                "回执签发者不符：期望 {expecting_from}，实为 {}",
+                self.from
+            )));
+        }
+        verify_b64(from_public_b64, &self.signing_bytes(), &self.sig)
+    }
+}
+
 /// 收件编排（P2.2）：查对端公钥（已撤销 → 拒）→ 验签与时效 → 查重放 → 落收件箱。
 ///
 /// 顺序固定：**先验签再登记去重**——否则攻击者可以用伪造的 `message_id`
@@ -1017,6 +1073,30 @@ mod tests {
             "{err}"
         );
         let _ = carol.enc_public_b64();
+    }
+
+    // P2.4 双边回执：回执只声明收到；签发者与签名都被校验。
+    #[test]
+    fn receipt_verifies_signer_and_signature() {
+        let alice = Identity::generate("dev_alice", 1_000);
+        let bob = Identity::generate("dev_bob", 1_000);
+        let r = Receipt::for_message(&bob, "msg-r1", &alice.device_id, 1_700_000_000_000)
+            .expect("receipt");
+        // 正确：Bob 签、Alice 验。
+        r.verify(&bob.device_id, &bob.public_b64().unwrap())
+            .expect("verify");
+        // 声称是 Bob，实际用 Alice 的公钥 → 失败。
+        assert!(r
+            .verify(&bob.device_id, &alice.public_b64().unwrap())
+            .is_err());
+        // 签发者不符（期望 Carol）→ 失败。
+        assert!(r.verify("dev_carol", &bob.public_b64().unwrap()).is_err());
+        // 篡改 received_at → 签名不符。
+        let mut t = r.clone();
+        t.received_at += 1;
+        assert!(t
+            .verify(&bob.device_id, &bob.public_b64().unwrap())
+            .is_err());
     }
 
     #[test]
