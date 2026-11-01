@@ -218,27 +218,19 @@ pally serve --relay wss://pally-server.<you>.workers.dev
 
 ## 6. 数据目录与权限
 
-CLI 的默认数据目录是 `~/.pally/`。全局参数 `--data-dir` / `--work-dir` 可覆盖；亦可用环境变量
-`PALLY_DATA_DIR` / `PALLY_WORK_DIR`（`apps/cli/src/config.rs`、`src/main.rs` 的全局 `Cli`）。
+数据全部在 `--data-dir`（默认 `~/.pally`）下，权限按「只给本用户」收紧（NFR-PRIV-1）：
 
-| 路径 | 内容 | 权限 | 来源 |
-| --- | --- | --- | --- |
-| `<data-dir>/ipc.json` | 本地 IPC 发现文件（地址 + token + `contract_version`），壳据此连接 | **0600** | `apps/cli/src/api/server.rs` |
-| `<data-dir>/ipc.key` | IPC / 票据 HMAC 实例密钥 | **0600** | `apps/cli/src/device/mod.rs` |
-| `<data-dir>/pally.db` | SQLite：tasks / task_events / approvals / pending_exec / idempotency | 用户可读写 | `apps/cli/src/config.rs` |
-| `<data-dir>/sessions/` | `rpi-harness` session 树 + JSONL（每帧进度） | 用户可读写 | `apps/cli/src/config.rs` |
-| `<data-dir>/config.toml` | 模型选择等非敏感配置（不含密钥） | 用户可读写 | `apps/cli/src/config.rs` |
-| OS Keychain | 模型 API Key（macOS Keychain / Windows Credential Manager / libsecret） | 由 OS 管理 | `keyring`（`apps/cli/src/secret/`） |
+| 路径 | 内容 | 权限（unix） |
+| --- | --- | --- |
+| `~/.pally/` | 数据根 | `0700` |
+| `pally.db`（含 `-wal`/`-shm`） | 任务、事件、审批、设备凭据哈希、用量 | `0600`（`-wal`/`-shm` 由目录权限兜底） |
+| `sessions/` | 会话 JSONL（对话正文） | `0700` |
+| `ipc.json` | 发现文件（地址 + 本机 token） | `0600` |
+| `ipc.key` | 实例密钥（票据 HMAC、E2E 根派生） | `0600` |
+| `relay_agent.json` | 出站 agent 身份（device_id） | 默认（非敏感） |
 
-要点：
-
-- **`--work-dir` 是工具执行根**：相对路径一律以它解析，越界即拒（防路径穿越）；默认取当前工作目录。
-- **`--data-dir` 不存在时创建**；`validate()` 硬拒绝监听公网地址（`0.0.0.0` / `[::]`），守住「仅 loopback / UDS」（`PRD.md` §6.3）。
-- **密钥不落盘明文**：模型 Key 只进 OS Keychain，`secret` 状态接口永不回显明文（P0.11）。
-- **日志脱敏**：`tracing` 统一脱敏 writer（`apps/cli/src/logging.rs`），写出前脱敏；`log_body` 默认 `false`，**日志不落密钥、不落正文**（P0.6 / NFR-PRIV-1）。
-- iOS 侧的设备凭据与短期票据存 `UserDefaults`（`pally.device.ticket` + 到期时间）；Android 落地时走 Keystore（未实现，见 §4.4）。
-
----
+**不落盘的内容**：模型 API Key（OS Keychain）、E2E 帧密钥（内存 + 换票响应）、日志里的凭据（`logging` 脱敏层）。
+**导出/恢复**见 §8；**升级与迁移**见 §7。
 
 ## 7. 升级与迁移
 
