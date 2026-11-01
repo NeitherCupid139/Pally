@@ -370,10 +370,10 @@ pub async fn run(config: RunConfig) -> Result<Vec<(String, String)>> {
         }
     };
 
-    // 等事件泵把尾部事件冲干净。
-    tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+    // 冲刷尾部事件：channel 在 agent drop 后关闭，pump 收完存量即退出
+    // （确定性，不靠固定 sleep 猜时间）。
     drop(agent);
-    let _ = tokio::time::timeout(std::time::Duration::from_secs(1), pump).await;
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(2), pump).await;
 
     let transcript_out = transcript.lock().map(|t| t.clone()).unwrap_or_default();
     let err = abort.or_else(|| last_error.lock().ok().and_then(|e| e.clone()));
@@ -402,16 +402,21 @@ pub async fn run(config: RunConfig) -> Result<Vec<(String, String)>> {
 /// 把 rpi 的事件翻译成 `LoopEvent`。
 ///
 /// 关键点：`MessageUpdate` 携带的是**完整 partial 快照**（不是增量），
-/// 所以这里自己算「已发出多少字符」，只把后缀作为 `Delta` 发出去，
+/// 所以这里按 Text 块维护「已发出多少」，只把后缀作为 `Delta` 发出去，
 /// 否则上层会把整段话重复打印 N 次。
+///
+/// 性能：按块比较，每次更新只碰**最后一块**（流式只往尾部追加），
+/// 不再把整条消息重新 join 成大字符串——长回复下的成本从
+/// O(总长)/chunk 降到 O(当前块长)/chunk。
 struct Forwarder {
-    emitted: std::sync::Mutex<String>,
+    /// 与消息 content 的 Text 块一一对应的已发射基线。
+    emitted: std::sync::Mutex<Vec<String>>,
 }
 
 impl Forwarder {
     fn new() -> Self {
         Self {
-            emitted: std::sync::Mutex::new(String::new()),
+            emitted: std::sync::Mutex::new(Vec::new()),
         }
     }
 }
@@ -419,32 +424,71 @@ impl Forwarder {
 fn forward(ev: AgentEvent, observer: &Arc<dyn Fn(LoopEvent) + Send + Sync>, f: &Forwarder) {
     match ev {
         AgentEvent::MessageUpdate { message, .. } => {
-            let full = message
+            let blocks: Vec<&str> = message
                 .content
                 .iter()
                 .filter_map(|c| match c {
                     rpi_ai::types::Content::Text(t) => Some(t.text.as_str()),
                     _ => None,
                 })
-                .collect::<String>();
+                .collect();
             let mut prev = match f.emitted.lock() {
                 Ok(g) => g,
                 Err(_) => return,
             };
-            if full.len() > prev.len() && full.starts_with(prev.as_str()) {
-                let delta: String = full[prev.len()..].to_string();
-                *prev = full;
-                drop(prev);
-                if !delta.is_empty() {
-                    observer(LoopEvent::Delta { text: delta });
+            // 快照被重写（重试/截断/块数减少）：重置基线，整段重发。
+            if blocks.len() < prev.len() {
+                *prev = blocks.iter().map(|s| s.to_string()).collect();
+                let full = blocks.concat();
+                if !full.is_empty() {
+                    drop(prev);
+                    observer(LoopEvent::Delta { text: full });
                 }
-            } else if full != *prev {
-                // 快照被重写（重试/截断）：重置基线，整段重发。
-                *prev = full.clone();
+                return;
+            }
+            let mut full_resend = false;
+            let mut deltas: Vec<String> = Vec::new();
+            for (i, block) in blocks.iter().enumerate() {
+                let baseline = prev.get_mut(i);
+                match baseline {
+                    // 新出现的块：整块发出。
+                    None => {
+                        deltas.push((*block).to_string());
+                        if i == prev.len() {
+                            prev.push((*block).to_string());
+                        } else {
+                            // 块序错乱（前块缺失）：退回整段重发路径。
+                            full_resend = true;
+                            break;
+                        }
+                    }
+                    Some(base) => {
+                        if block.len() >= base.len() && block.starts_with(base.as_str()) {
+                            let delta = &block[base.len()..];
+                            if !delta.is_empty() {
+                                deltas.push(delta.to_string());
+                                *base = (*block).to_string();
+                            }
+                        } else {
+                            // 已发射块被改写：退回整段重发路径。
+                            full_resend = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if full_resend {
+                *prev = blocks.iter().map(|s| s.to_string()).collect();
+                let full = blocks.concat();
                 drop(prev);
                 if !full.is_empty() {
                     observer(LoopEvent::Delta { text: full });
                 }
+                return;
+            }
+            drop(prev);
+            for delta in deltas {
+                observer(LoopEvent::Delta { text: delta });
             }
         }
         AgentEvent::MessageEnd { message } => {
@@ -533,6 +577,20 @@ pub mod env {
     pub use rpi_tools::os_env::OsExecutionEnv;
 }
 
+/// 进程级共享 HTTP 客户端（连接池复用）。
+///
+/// 过去 `provider_from_spec` 每次调用新建 `reqwest::Client`，连接池与
+/// keep-alive 全部作废；provider 解析发生在每个任务开始，这里共享一份。
+fn shared_http() -> &'static reqwest::Client {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(600))
+            .build()
+            .unwrap_or_default()
+    })
+}
+
 /// 按 provider 名构造真实 provider（需要 API Key）。
 ///
 /// **只允许本模块**接触 `rpi_ai::providers::*` 的具体实现（ADR-0006 隔离要求）。
@@ -542,10 +600,7 @@ pub fn provider_from_spec(
     api_key: String,
     spec: &crate::model::ModelSpec,
 ) -> Result<ModelProvider> {
-    let http = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(600))
-        .build()
-        .map_err(|e| Error::config(format!("构建 HTTP 客户端失败：{e}")))?;
+    let http = shared_http().clone();
 
     // wire 协议 + 端点：模型配置导入可带自定义 base_url（P0.13）；缺省用官方端点。
     let (api, default_base) = match provider_name {

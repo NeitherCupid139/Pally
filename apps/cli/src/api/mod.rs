@@ -105,6 +105,18 @@ impl From<&Task> for TaskView {
     }
 }
 
+impl TaskView {
+    /// 轮询用精简视图（`GET /v1/task/list?brief=1`）：`result` 截为预览。
+    /// 详情走 `task.show`（全量）。响应结构不变，只是内容按请求裁剪。
+    pub fn brief_from(t: &Task) -> Self {
+        let mut v = Self::from(t);
+        if let Some(r) = &v.result {
+            v.result = Some(crate::util::truncate(r, 160));
+        }
+        v
+    }
+}
+
 /// `audit.list` —— 审计事件视图。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EventView {

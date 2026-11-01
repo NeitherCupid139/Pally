@@ -93,6 +93,7 @@ impl TaskState {
             (Running, Succeeded) => true,
             (Running, Failed) => true,
             (Running, Cancelled) => true,
+            (Running, TimedOut) => true, // 墙钟上限（task_timeout_secs）
             (Running, Interrupted) => true, // 崩溃 / 断电
 
             (WaitingApproval, Running) => true, // 批准

@@ -154,20 +154,29 @@ pub struct Executor {
     pub policy: Engine,
     pub approvals: ApprovalService,
     pub store: Store,
+    /// 运行中任务的取消令牌表（与 Runtime 共享；工具执行可被任务取消中止）。
+    pub signals: Arc<crate::runtime::SignalMap>,
+    /// `log_body`：显式开启才把工具输出全文落 debug 日志（默认关）。
+    pub log_body: bool,
 }
 
 impl Executor {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         registry: Arc<Registry>,
         policy: Engine,
         approvals: ApprovalService,
         store: Store,
+        signals: Arc<crate::runtime::SignalMap>,
+        log_body: bool,
     ) -> Self {
         Self {
             registry,
             policy,
             approvals,
             store,
+            signals,
+            log_body,
         }
     }
 
@@ -200,17 +209,15 @@ impl Executor {
             .clone();
         let action = self.action_of(&req);
         let decision = self.policy.evaluate(&action, now_ms());
-
-        self.store.append_event(
-            &task.id,
-            EventKind::PolicyEvaluated {
-                risk: decision.risk.as_str().to_string(),
-                allowed: decision.allowed,
-                reason: decision.reason.clone(),
-            },
-        )?;
+        let policy_event = EventKind::PolicyEvaluated {
+            risk: decision.risk.as_str().to_string(),
+            allowed: decision.allowed,
+            reason: decision.reason.clone(),
+        };
 
         if !decision.allowed {
+            // 未放行：判定事件单独落库（审批 / 拒绝路径在此返回）。
+            self.store.append_event(&task.id, policy_event)?;
             if decision.needs_approval {
                 let ap = self
                     .approvals
@@ -233,10 +240,18 @@ impl Executor {
             });
         }
 
-        // 幂等键：task_id + step_seq（ARCHITECTURE §3.4）
+        // 幂等键：task_id + step_seq（ARCHITECTURE §3.4）。
+        // 放行路径：策略判定与 ToolStarted 同事务批量落库（一次 WAL 提交）。
         let key = format!("{}:{}:{}", task.id, task.step_seq, action.parameters_hash());
-        self.run_audited(&task.id, &req, &key, &action.parameters_hash(), runner)
-            .await
+        self.run_audited(
+            &task.id,
+            &req,
+            &key,
+            &action.parameters_hash(),
+            runner,
+            vec![policy_event],
+        )
+        .await
     }
 
     /// 审批被批准后继续执行（跳过策略闸门，但仍走幂等 + 审计）。
@@ -269,13 +284,21 @@ impl Executor {
             .ok_or_else(|| Error::tool(&req.tool, "工具未注册"))?
             .clone();
         let key = format!("{}:{}:{}", task.id, task.step_seq, action.parameters_hash());
-        self.run_audited(&task.id, &req, &key, &action.parameters_hash(), runner)
-            .await
+        self.run_audited(
+            &task.id,
+            &req,
+            &key,
+            &action.parameters_hash(),
+            runner,
+            Vec::new(),
+        )
+        .await
     }
 
-    /// `execute` 与 `execute_approved` 的共享骨架：幂等查重 → ToolStarted →
+    /// `execute` 与 `execute_approved` 的共享骨架：幂等查重 → 事件批量落库 →
     /// 执行 → 幂等记账 → ToolFinished → 结果映射。
     ///
+    /// `pre_events`（如策略判定）与 ToolStarted 同事务写入。
     /// 错误结果一律返回 `Err`（与 `execute` 语义一致；过去 `execute_approved`
     /// 把错误结果当成功返回、任务被误标 Succeeded，这里统一修正）。
     async fn run_audited(
@@ -285,9 +308,14 @@ impl Executor {
         key: &str,
         params_hash: &str,
         runner: Arc<dyn ToolRunner>,
+        pre_events: Vec<EventKind>,
     ) -> Result<ExecOutcome> {
         if let Some(cached) = self.store.idempotent_lookup(key)? {
             tracing::info!(target: "pally::tools", tool = %req.tool, "幂等命中，跳过重复副作用");
+            // 幂等命中也要保留策略判定事件（审计连续性）。
+            if !pre_events.is_empty() {
+                self.store.append_events(task_id, pre_events)?;
+            }
             return Ok(ExecOutcome::Done {
                 text: cached,
                 details: Value::Null,
@@ -295,24 +323,36 @@ impl Executor {
             });
         }
 
-        self.store.append_event(
-            task_id,
-            EventKind::ToolStarted {
-                tool: req.tool.clone(),
-                idempotency_key: key.to_string(),
-                params_hash: params_hash.to_string(),
-            },
-        )?;
+        let mut batch = pre_events;
+        batch.push(EventKind::ToolStarted {
+            tool: req.tool.clone(),
+            idempotency_key: key.to_string(),
+            params_hash: params_hash.to_string(),
+        });
+        self.store.append_events(task_id, batch)?;
+
+        // 取消信号：运行中的任务取消时同步中止在跑的工具。
+        let signal = self
+            .signals
+            .lock()
+            .ok()
+            .and_then(|m| m.get(task_id).cloned())
+            .unwrap_or_default();
 
         let observer: Arc<dyn Fn(String) + Send + Sync> = Arc::new(|_line: String| {});
         let outcome = runner
             .run(
                 &uuid::Uuid::now_v7().to_string(),
                 req.params.clone(),
-                CancellationToken::new(),
+                signal,
                 observer,
             )
             .await?;
+
+        // 正文默认不进日志；`log_body` 显式开启才落 debug（NFR-PRIV-1）。
+        if self.log_body {
+            tracing::debug!(target: "pally::tools", tool = %req.tool, text = %outcome.text, "工具输出全文（log_body 开启）");
+        }
 
         self.store
             .idempotent_record(key, &req.tool, &outcome.text)?;

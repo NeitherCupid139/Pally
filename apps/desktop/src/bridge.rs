@@ -274,7 +274,9 @@ fn snapshot(
             ep
         }
     };
-    let mut tasks = ipc::request(&ep, "GET", "/v1/task/list", None, false)?;
+    // `brief=1`：轮询只要状态与标题，`result` 截为预览（详情走 task.show，
+    // 不为每 2s 一次的全量快照拖整段回复文本）。
+    let mut tasks = ipc::request(&ep, "GET", "/v1/task/list?brief=1", None, false)?;
     let mut approvals = ipc::request(&ep, "GET", "/v1/approval/list?id=%25", None, false)?;
     // API 契约：GET /v1/task/list 响应 data = { "tasks": [TaskView...] }。
     // 使用 take() 避免每次轮询都对数组做冗余深拷贝。

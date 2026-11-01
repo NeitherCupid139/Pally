@@ -29,7 +29,7 @@ pub async fn run(cfg: Config, cmd: TaskCmd) -> Result<()> {
     let rt = Runtime::open(cfg)?;
     match cmd {
         TaskCmd::List => {
-            let tasks = rt.store.list_tasks()?;
+            let tasks = rt.store.list_tasks(None)?;
             if tasks.is_empty() {
                 println!("（没有任务）");
                 return Ok(());

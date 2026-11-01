@@ -60,6 +60,17 @@ pub fn run_apple_script(script: &str) -> Result<String> {
     }
 }
 
+/// 把 AppleScript 子进程调用（可达秒级）挪出 tokio worker 线程。
+async fn blocking_script<T, F>(f: F) -> Result<T>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T> + Send + 'static,
+{
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|e| Error::tool("apple_mail", format!("后台线程失败：{e}")))?
+}
+
 /// 获取 Apple Mail 收件箱的未读数与邮件列表。
 pub fn fetch_apple_mail_list(limit: usize, unread_only: bool) -> Result<MailListResult> {
     let limit = limit.clamp(1, 30);
@@ -242,7 +253,7 @@ impl ToolRunner for MailListTool {
             .map(|n| n as usize)
             .unwrap_or(5);
 
-        let list = fetch_apple_mail_list(limit, unread_only)?;
+        let list = blocking_script(move || fetch_apple_mail_list(limit, unread_only)).await?;
         let mut text = format!("Apple Mail 当前未读邮件数：{} 封。\n", list.unread_count);
         if list.messages.is_empty() {
             text.push_str("收件箱中没有匹配的邮件。");
@@ -315,7 +326,8 @@ impl ToolRunner for MailReadTool {
             return Err(Error::tool("mail_read", "缺少必须参数 id"));
         };
 
-        let details = read_apple_mail(id)?;
+        let id = id.to_string();
+        let details = blocking_script(move || read_apple_mail(&id)).await?;
         let text = format!(
             "主题: {}\n发件人: {}\n时间: {}\n\n正文:\n{}",
             details["subject"].as_str().unwrap_or(""),
@@ -381,9 +393,21 @@ impl ToolRunner for MailSendTool {
         _signal: CancellationToken,
         _on_update: Arc<dyn Fn(String) + Send + Sync>,
     ) -> Result<ToolOutcome> {
-        let to = params.get("to").and_then(|v| v.as_str()).unwrap_or("");
-        let subject = params.get("subject").and_then(|v| v.as_str()).unwrap_or("");
-        let body = params.get("body").and_then(|v| v.as_str()).unwrap_or("");
+        let to = params
+            .get("to")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let subject = params
+            .get("subject")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let body = params
+            .get("body")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
         let draft_only = params
             .get("draft_only")
             .and_then(|v| v.as_bool())
@@ -393,7 +417,13 @@ impl ToolRunner for MailSendTool {
             return Err(Error::tool("mail_send", "收件人地址不能为空"));
         }
 
-        let res = send_apple_mail(to, subject, body, draft_only)?;
+        let res = blocking_script({
+            let to = to.clone();
+            let subject = subject.clone();
+            let body = body.clone();
+            move || send_apple_mail(&to, &subject, &body, draft_only)
+        })
+        .await?;
         let text = if draft_only {
             format!("已成功为收件人 <{}> 创建邮件草稿：《{}》", to, subject)
         } else {

@@ -160,14 +160,9 @@ impl Service {
         action: &Action,
         params_hash: &str,
     ) -> Result<Option<ApprovalRequest>> {
-        let all = self
-            .store
-            .list_approvals(task_id, Some(ApprovalStatus::Pending))?;
-        Ok(all.into_iter().find(|a| {
-            a.action == action.action
-                && a.resource == action.resource
-                && a.params_hash == params_hash
-        }))
+        // 单条 SQL 精确匹配（过去把全部 pending 行读进内存逐条过滤）。
+        self.store
+            .find_pending_approval(task_id, &action.action, &action.resource, params_hash)
     }
 
     pub fn get(&self, id: &str) -> Result<Option<ApprovalRequest>> {
@@ -270,22 +265,10 @@ impl Service {
         Ok(req)
     }
 
-    /// 把已过期但未决定的请求标记为过期（启动时与每次查询前调用）。
+    /// 把已过期但未决定的请求标记为过期（启动时调用）。
+    /// 单条 SQL，不再把全部 pending 行读进内存逐条判断。
     pub fn sweep_expired(&self, now: i64) -> Result<usize> {
-        let mut n = 0;
-        for req in self
-            .store
-            .list_approvals("%", Some(ApprovalStatus::Pending))?
-        {
-            if req.is_expired(now) {
-                let mut r = req;
-                r.status = ApprovalStatus::Expired;
-                r.decided_at = Some(now);
-                r.reason = Some("已过期（未在窗口内决定）".into());
-                self.store.decide_approval(&r)?;
-                n += 1;
-            }
-        }
-        Ok(n)
+        self.store
+            .expire_stale_approvals(now, "已过期（未在窗口内决定）")
     }
 }

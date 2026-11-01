@@ -3,7 +3,10 @@
 //! 这里是 `apps/cli` 的**主干**：`pally run`、`pally serve` 与各子命令全部调用同一组函数，
 //! 不得各自复制逻辑（`TECH_STACK.md` §1.5）。
 
+use std::collections::HashMap;
 use std::sync::Arc;
+
+use tokio_util::sync::CancellationToken;
 
 use crate::approval::Service as ApprovalService;
 use crate::config::Config;
@@ -20,6 +23,12 @@ use crate::util::now_ms;
 
 pub mod task;
 
+/// 运行中任务的取消令牌表（task_id → signal）。
+///
+/// `run_task` 注册、结束后移除；`cancel_task` 据此真正中止运行中的 agent。
+/// `tools::Executor` 也读它，把取消信号传给正在执行的工具。
+pub type SignalMap = std::sync::Mutex<HashMap<String, CancellationToken>>;
+
 /// 运行时句柄。构造一次，全局共享。
 pub struct Runtime {
     pub config: Config,
@@ -29,6 +38,8 @@ pub struct Runtime {
     pub executor: Arc<Executor>,
     pub secrets: SecretStore,
     pub registry: Arc<Registry>,
+    /// 运行中任务的取消令牌表。
+    pub signals: Arc<SignalMap>,
     /// 实例密钥：签发/校验连接票据（P0.12）。与 ipc.token 互相独立。
     instance_key: Vec<u8>,
     /// 本次运行时的主 token（owner / 本机路径）。`serve` 把它写进 ipc.json。
@@ -58,7 +69,7 @@ impl Runtime {
         // `waiting_approval` 是合法的跨进程持久状态（等人审批），必须原样保留；
         // 把它当崩溃处理会导致「重启即丢审批」（违反 NFR-REL-2）。
         let mut interrupted = 0usize;
-        for task in store.list_tasks()? {
+        for task in store.list_tasks(None)? {
             if task.state == TaskState::Running
                 && store.transition(&task.id, TaskState::Interrupted).is_ok()
             {
@@ -73,6 +84,8 @@ impl Runtime {
             );
         }
 
+        // 取消令牌表：run_task 注册、cancel_task 唤醒；Executor 借用同一份。
+        let signals: Arc<SignalMap> = Arc::new(std::sync::Mutex::new(HashMap::new()));
         let registry = Arc::new(Self::build_registry(&config));
         let policy = Engine::permissive_local();
         let executor = Arc::new(Executor::new(
@@ -80,6 +93,8 @@ impl Runtime {
             policy,
             approval_handle(&approvals),
             store.clone(),
+            Arc::clone(&signals),
+            config.log_body,
         ));
 
         Ok(Self {
@@ -92,6 +107,7 @@ impl Runtime {
             executor,
             secrets: SecretStore::open(SecretKind::ModelApiKey)?,
             registry,
+            signals,
             instance_token: uuid::Uuid::now_v7().to_string(),
             model_override: std::sync::Mutex::new(None),
         })
@@ -232,16 +248,67 @@ impl Runtime {
 
         let tools = self.guarded_toolset(task_id);
 
-        let result = crate::engine::run(RunConfig {
+        // 取消令牌：注册进运行表，`cancel_task` 据此真正中止运行中的 agent
+        //（过去只改 DB 状态，信号从未接线，任务停不下来）。
+        let signal = CancellationToken::new();
+        self.register_signal(task_id, signal.clone());
+
+        // 步数上限：工具调用数超过 `max_steps` 即取消（防死循环）。
+        let max_steps = self.config.max_steps as usize;
+        let steps = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let step_limit_hit = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let inner = Arc::clone(&observer);
+        let step_signal = signal.clone();
+        let steps2 = Arc::clone(&steps);
+        let limit_flag = Arc::clone(&step_limit_hit);
+        let counting: Arc<dyn Fn(LoopEvent) + Send + Sync> = Arc::new(move |ev: LoopEvent| {
+            if let LoopEvent::ToolStarted { .. } = &ev {
+                let n = steps2.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                if n > max_steps {
+                    limit_flag.store(true, std::sync::atomic::Ordering::SeqCst);
+                    step_signal.cancel();
+                }
+            }
+            inner(ev);
+        });
+
+        // 墙钟上限：到时丢弃 run future（连带中止 agent 与在跑的工具），
+        // 任务转 `timed_out`。配置为 0 = 不限时。
+        let run = crate::engine::run(RunConfig {
             model: spec,
             model_id: resolved.model.clone(),
             provider: resolved.provider.clone(),
             system_prompt: system_prompt(),
             tools,
-            observer: Arc::clone(&observer),
-            signal: tokio_util::sync::CancellationToken::new(),
-        })
-        .await;
+            observer: counting,
+            signal: signal.clone(),
+        });
+        let result = if self.config.task_timeout_secs > 0 {
+            match tokio::time::timeout(
+                std::time::Duration::from_secs(self.config.task_timeout_secs),
+                run,
+            )
+            .await
+            {
+                Ok(r) => r,
+                Err(_) => {
+                    let _ = self.store.append_event(
+                        task_id,
+                        EventKind::Note {
+                            text: format!(
+                                "任务超过墙钟上限（{}s），已中止",
+                                self.config.task_timeout_secs
+                            ),
+                        },
+                    );
+                    let task = self.store.transition(task_id, TaskState::TimedOut)?;
+                    return Ok(task);
+                }
+            }
+        } else {
+            run.await
+        };
+        self.remove_signal(task_id);
 
         // 若任务在执行过程中进入了审批闸门，保持 waiting_approval 并不覆盖为失败/成功
         if let Ok(Some(cur)) = self.store.get_task(task_id) {
@@ -268,18 +335,45 @@ impl Runtime {
                     .join("\n\n");
                 if !assistant_reply.is_empty() {
                     let _ = self.store.set_result(task_id, Some(&assistant_reply));
+                    // 正文默认不进日志；`log_body` 显式开启才落 debug（NFR-PRIV-1）。
+                    if self.config.log_body {
+                        tracing::debug!(target: "pally::runtime", task_id, "assistant 回复：{assistant_reply}");
+                    }
                 }
                 let task = self.store.transition(task_id, TaskState::Succeeded)?;
                 Ok(task)
             }
             Err(e) => {
-                let msg = e.to_string();
-                self.store.set_error(task_id, Some(&msg))?;
-                let _ = self
-                    .store
-                    .append_event(task_id, EventKind::Note { text: msg.clone() });
-                let task = self.store.transition(task_id, TaskState::Failed)?;
-                Ok(task)
+                if step_limit_hit.load(std::sync::atomic::Ordering::SeqCst) {
+                    let _ = self.store.append_event(
+                        task_id,
+                        EventKind::Note {
+                            text: format!("达到步数上限（{max_steps} 次工具调用），已中止"),
+                        },
+                    );
+                    let task = self.store.transition(task_id, TaskState::Failed)?;
+                    Ok(task)
+                } else if signal.is_cancelled() {
+                    // 用户取消：cancel_task 已把任务转 cancelled，这里确认终态。
+                    match self.store.get_task(task_id)? {
+                        Some(t) => Ok(t),
+                        None => Err(Error::store(format!("任务不存在：{task_id}"))),
+                    }
+                } else {
+                    let msg = e.to_string();
+                    self.store.set_error(task_id, Some(&msg))?;
+                    // 错误串可能携带工具输出片段；默认截断，`log_body` 开启才落全文。
+                    let note = if self.config.log_body {
+                        msg.clone()
+                    } else {
+                        crate::util::truncate(&msg, 200)
+                    };
+                    let _ = self
+                        .store
+                        .append_event(task_id, EventKind::Note { text: note });
+                    let task = self.store.transition(task_id, TaskState::Failed)?;
+                    Ok(task)
+                }
             }
         }
     }
@@ -419,9 +513,30 @@ impl Runtime {
         self.store.transition(task_id, TaskState::Cancelled)
     }
 
-    /// 取消一个进行中或排队中的任务。
+    /// 取消一个进行中或排队中的任务：状态转 `cancelled`，并**真正中止**
+    /// 正在运行的 agent loop（信号唤醒 `engine::run` 的 select 分支）。
     pub fn cancel_task(&self, task_id: &str) -> Result<Task> {
+        if let Some(sig) = self
+            .signals
+            .lock()
+            .ok()
+            .and_then(|m| m.get(task_id).cloned())
+        {
+            sig.cancel();
+        }
         self.store.transition(task_id, TaskState::Cancelled)
+    }
+
+    fn register_signal(&self, task_id: &str, sig: CancellationToken) {
+        if let Ok(mut m) = self.signals.lock() {
+            m.insert(task_id.to_string(), sig);
+        }
+    }
+
+    fn remove_signal(&self, task_id: &str) {
+        if let Ok(mut m) = self.signals.lock() {
+            m.remove(task_id);
+        }
     }
 
     /// 引导一个任务（标记或提升为 steer 模式）。

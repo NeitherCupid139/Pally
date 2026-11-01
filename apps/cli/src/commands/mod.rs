@@ -20,15 +20,17 @@ use pally::error::{Error, Result};
 use pally::runtime::Runtime;
 
 /// 允许用短 id（尾部 8 位）或任意唯一片段指代任务。
+///
+/// 走 SQL 的 id 列查询（`instr` 包含匹配），不再把全表行（含 prompt /
+/// result 全文）读进内存过滤。
 pub(crate) fn resolve_id(rt: &Runtime, given: &str) -> Result<String> {
-    let all = rt.store.list_tasks()?;
-    if let Some(t) = all.iter().find(|t| t.id == given) {
-        return Ok(t.id.clone());
+    let ids = rt.store.find_ids_containing(given)?;
+    if ids.iter().any(|id| id == given) {
+        return Ok(given.to_string());
     }
-    let matches: Vec<_> = all.iter().filter(|t| t.id.contains(given)).collect();
-    match matches.len() {
+    match ids.len() {
         0 => Err(Error::store(format!("找不到任务：{given}"))),
-        1 => Ok(matches[0].id.clone()),
+        1 => Ok(ids[0].clone()),
         _ => Err(Error::store(format!(
             "id 片段 {given} 命中多个任务，请写长一点"
         ))),

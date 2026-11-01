@@ -28,6 +28,8 @@ pub struct Config {
     pub bind: String,
     /// 审计/日志是否落正文（默认 false，见 NFR-PRIV-1）。
     pub log_body: bool,
+    /// 事件与幂等记录的保留天数（0 = 永久保留；默认 30）。
+    pub retention_days: u32,
 }
 
 impl Default for Config {
@@ -43,6 +45,7 @@ impl Default for Config {
             task_timeout_secs: 900,
             bind: "127.0.0.1:0".to_string(),
             log_body: false,
+            retention_days: 30,
         }
     }
 }
@@ -80,6 +83,11 @@ impl Config {
                 .parse()
                 .map_err(|_| Error::config("PALLY_MAX_STEPS 不是数字"))?;
         }
+        if let Ok(v) = std::env::var("PALLY_RETENTION_DAYS") {
+            cfg.retention_days = v
+                .parse()
+                .map_err(|_| Error::config("PALLY_RETENTION_DAYS 不是数字"))?;
+        }
         cfg.load_file()?;
         cfg.validate()?;
         Ok(cfg)
@@ -101,6 +109,7 @@ impl Config {
             max_steps: Option<u32>,
             task_timeout_secs: Option<u64>,
             log_body: Option<bool>,
+            retention_days: Option<u32>,
         }
         let fc: FileConfig = toml::from_str(&text)
             .map_err(|e| Error::config(format!("config.toml 解析失败：{e}")))?;
@@ -124,6 +133,9 @@ impl Config {
         }
         if let Some(v) = fc.log_body {
             self.log_body = v;
+        }
+        if let Some(v) = fc.retention_days {
+            self.retention_days = v;
         }
         Ok(())
     }

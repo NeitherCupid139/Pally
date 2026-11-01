@@ -143,6 +143,15 @@ impl Store {
         f(&conn)
     }
 
+    /// 同 `with`，但给到可变连接（显式事务用）。
+    fn with_mut<T>(&self, f: impl FnOnce(&mut Connection) -> Result<T>) -> Result<T> {
+        let mut conn = self
+            .conn
+            .lock()
+            .map_err(|_| Error::store("SQLite 连接被毒化"))?;
+        f(&mut conn)
+    }
+
     /// 跑未应用的迁移；版本记录在 `PRAGMA user_version`。
     fn migrate(&self) -> Result<()> {
         for (i, sql) in MIGRATIONS.iter().enumerate() {
@@ -166,11 +175,19 @@ impl Store {
 
     // ---------- tasks ----------
 
-    /// 插入任务并记 `task_created` 事件。
+    /// 任务总数（`/v1/health` 用；避免为计数把整表读进内存）。
+    pub fn count_tasks(&self) -> Result<u64> {
+        self.with(|conn| {
+            Ok(conn.query_row("SELECT COUNT(*) FROM tasks", [], |r| r.get::<_, i64>(0))? as u64)
+        })
+    }
+
+    /// 插入任务并记 `task_created` 事件（同一事务，一次 WAL 提交）。
     pub fn insert_task(&self, task: &Task) -> Result<()> {
         let task = task.clone();
-        self.with(|conn| {
-            conn.execute(
+        self.with_mut(|conn| {
+            let tx = conn.transaction()?;
+            tx.execute(
                 "INSERT INTO tasks (id,title,prompt,state,seq,step_seq,session_id,last_error,result,created_at,updated_at)
                  VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
                 params![
@@ -187,10 +204,10 @@ impl Store {
                     task.updated_at,
                 ],
             )?;
+            insert_event_on_tx(&tx, &task.id, &EventKind::TaskCreated)?;
+            tx.commit()?;
             Ok(())
-        })?;
-        self.append_event(&task.id, EventKind::TaskCreated)?;
-        Ok(())
+        })
     }
 
     pub fn get_task(&self, id: &str) -> Result<Option<Task>> {
@@ -253,15 +270,34 @@ impl Store {
         })
     }
 
-    pub fn list_tasks(&self) -> Result<Vec<Task>> {
-        // 单条 SQL：过去是「先取全部 id、再逐条 get_task」，每行一次
-        // 锁 + 一次预备语句；任务到几百行时轮询线程每 2s 付出的锁竞争
-        // 和 sqlite 开销随行数线性涨。
+    pub fn list_tasks(&self, limit: Option<usize>) -> Result<Vec<Task>> {
+        // 单条 SQL：一次锁、一次遍历；`limit` 供 IPC 轮询裁剪（列表行含
+        // prompt / result 全文，无界返回会随历史线性放大轮询成本）。
         self.with(|conn| {
-            let mut stmt =
-                conn.prepare("SELECT id,title,prompt,state,seq,step_seq,session_id,last_error,created_at,updated_at,result FROM tasks ORDER BY created_at DESC")?;
+            let sql = match limit {
+                Some(n) => format!(
+                    "SELECT id,title,prompt,state,seq,step_seq,session_id,last_error,created_at,updated_at,result
+                     FROM tasks ORDER BY created_at DESC LIMIT {n}"
+                ),
+                None => "SELECT id,title,prompt,state,seq,step_seq,session_id,last_error,created_at,updated_at,result
+                     FROM tasks ORDER BY created_at DESC"
+                .to_string(),
+            };
+            let mut stmt = conn.prepare(&sql)?;
             let rows = stmt
                 .query_map([], Self::task_from_row)?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+    }
+
+    /// id 含给定片段的任务 id（`resolve_id` 用，只扫 id 列，不拖全文行）。
+    pub fn find_ids_containing(&self, fragment: &str) -> Result<Vec<String>> {
+        self.with(|conn| {
+            let mut stmt = conn
+                .prepare("SELECT id FROM tasks WHERE instr(id, ?1) > 0 ORDER BY created_at DESC")?;
+            let rows = stmt
+                .query_map(params![fragment], |r| r.get::<_, String>(0))?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
             Ok(rows)
         })
@@ -275,17 +311,19 @@ impl Store {
         let from = task.state;
         let state = from.transition(next, task_id)?;
         let now = chrono::Utc::now().timestamp_millis();
-        self.with(|conn| {
-            conn.execute(
+        self.with_mut(|conn| {
+            let tx = conn.transaction()?;
+            tx.execute(
                 "UPDATE tasks SET state = ?2, updated_at = ?3 WHERE id = ?1",
                 params![task_id, state.as_str(), now],
             )?;
+            // 合法转移与事件同事务落库。
+            insert_event_on_tx(&tx, task_id, &EventKind::StateChanged { from, to: state })?;
+            tx.commit()?;
             Ok(())
         })?;
         task.state = state;
         task.updated_at = now;
-        // 非法转移已在上面被拒；这里记录合法转移。
-        self.append_event(task_id, EventKind::StateChanged { from, to: state })?;
         Ok(task)
     }
 
@@ -334,57 +372,49 @@ impl Store {
 
     // ---------- events ----------
 
-    /// 追加事件，`seq` 由存储分配（单调递增）。
-    pub fn append_event(&self, task_id: &str, kind: EventKind) -> Result<TaskEvent> {
-        let payload = serde_json::to_string(&kind)?;
-        let type_name = kind.kind_name();
-        let event = self.with(|conn| {
-            let seq: i64 = conn
-                .query_row(
-                    "SELECT COALESCE(MAX(seq), 0) + 1 FROM task_events WHERE task_id = ?1",
-                    params![task_id],
-                    |r| r.get(0),
-                )
-                .unwrap_or(1);
-            let conn2 = conn;
-            let event_id = uuid::Uuid::now_v7().to_string();
-            let now = chrono::Utc::now().timestamp_millis();
-            conn2.execute(
-                "INSERT INTO task_events (event_id,task_id,seq,kind,payload,schema_version,created_at)
-                 VALUES (?1,?2,?3,?4,?5,?6,?7)",
-                params![
-                    event_id,
-                    task_id,
-                    seq,
-                    type_name,
-                    payload,
-                    TaskEvent::SCHEMA_VERSION as i64,
-                    now
-                ],
-            )?;
-            conn2.execute(
-                "UPDATE tasks SET seq = ?2 WHERE id = ?1",
-                params![task_id, seq],
-            )?;
-            Ok(TaskEvent {
-                event_id,
-                task_id: task_id.to_string(),
-                seq: seq as u64,
-                created_at: now,
-                schema_version: TaskEvent::SCHEMA_VERSION,
-                kind,
-            })
+    /// 追加事件（批量，单事务）。`seq` 由存储分配（单调递增）。
+    ///
+    /// 一次事务写入全部事件：一次锁、一次 WAL 提交——过去每条事件一个
+    /// 隐式事务，一次工具调用的多条事件要多次 fsync。
+    pub fn append_events(&self, task_id: &str, kinds: Vec<EventKind>) -> Result<Vec<TaskEvent>> {
+        let mut out = Vec::with_capacity(kinds.len());
+        self.with_mut(|conn| {
+            let tx = conn.transaction()?;
+            for kind in kinds {
+                out.push(insert_event_on_tx(&tx, task_id, &kind)?);
+            }
+            tx.commit()?;
+            Ok(())
         })?;
-        Ok(event)
+        Ok(out)
     }
 
-    /// 按 `seq` 升序读事件；`after` 用于续传。
-    pub fn events(&self, task_id: &str, after: Option<u64>) -> Result<Vec<TaskEvent>> {
+    /// 追加单条事件。
+    pub fn append_event(&self, task_id: &str, kind: EventKind) -> Result<TaskEvent> {
+        Ok(self
+            .append_events(task_id, vec![kind])?
+            .pop()
+            .expect("批量写入一条必有返回"))
+    }
+
+    /// 按 `seq` 升序读事件；`after` 用于续传，`limit` 裁剪（审计表无界增长）。
+    pub fn events(
+        &self,
+        task_id: &str,
+        after: Option<u64>,
+        limit: Option<usize>,
+    ) -> Result<Vec<TaskEvent>> {
         self.with(|conn| {
-            let mut stmt = conn.prepare(
-                "SELECT event_id,seq,kind,payload,schema_version,created_at
-                 FROM task_events WHERE task_id = ?1 AND seq > ?2 ORDER BY seq ASC",
-            )?;
+            let sql = match limit {
+                Some(n) => format!(
+                    "SELECT event_id,seq,kind,payload,schema_version,created_at
+                     FROM task_events WHERE task_id = ?1 AND seq > ?2 ORDER BY seq ASC LIMIT {n}"
+                ),
+                None => "SELECT event_id,seq,kind,payload,schema_version,created_at
+                     FROM task_events WHERE task_id = ?1 AND seq > ?2 ORDER BY seq ASC"
+                .to_string(),
+            };
+            let mut stmt = conn.prepare(&sql)?;
             let rows = stmt
                 .query_map(params![task_id, after.unwrap_or(0) as i64], |r| {
                     let kind: String = r.get(2)?;
@@ -495,6 +525,44 @@ impl Store {
         })
     }
 
+    /// 把已过期未决的审批一次性标为 expired（启动清理用；单条 SQL，
+    /// 不再把全部 pending 行读进内存逐条判断）。
+    /// 返回被标记的条数。
+    pub fn expire_stale_approvals(&self, now: i64, reason: &str) -> Result<usize> {
+        self.with(|conn| {
+            Ok(conn.execute(
+                "UPDATE approvals
+                 SET status = 'expired', decided_at = ?2, reason = ?3
+                 WHERE status = 'pending' AND expires_at > 0 AND expires_at <= ?1",
+                params![now, now, reason],
+            )?)
+        })
+    }
+
+    /// 精确匹配「同任务 + 同动作 + 同资源 + 同参数哈希」的未决审批
+    /// （重复请求复用；单条 SQL，替代全量载入内存过滤）。
+    pub fn find_pending_approval(
+        &self,
+        task_id: &str,
+        action: &str,
+        resource: &str,
+        params_hash: &str,
+    ) -> Result<Option<crate::approval::ApprovalRequest>> {
+        self.with(|conn| {
+            conn.query_row(
+                "SELECT id,task_id,action,resource,params_hash,risk,expires_at,status,reason,created_at,decided_at
+                 FROM approvals
+                 WHERE task_id = ?1 AND status = 'pending'
+                   AND action = ?2 AND resource = ?3 AND params_hash = ?4
+                 ORDER BY created_at DESC LIMIT 1",
+                params![task_id, action, resource, params_hash],
+                Self::approval_from_row,
+            )
+            .optional()
+            .map_err(Into::into)
+        })
+    }
+
     // ---------- pending exec ----------
 
     /// 记录「审批通过后要执行的请求」，使跨进程恢复也能真正执行。
@@ -578,6 +646,28 @@ impl Store {
         })
     }
 
+    // ---------- 保留清理（retention）----------
+
+    /// 清理 `created_at` 早于 cutoff 的事件，返回删除条数。
+    pub fn prune_events_before(&self, cutoff_ms: i64) -> Result<usize> {
+        self.with(|conn| {
+            Ok(conn.execute(
+                "DELETE FROM task_events WHERE created_at < ?1",
+                params![cutoff_ms],
+            )?)
+        })
+    }
+
+    /// 清理 `created_at` 早于 cutoff 的幂等记录（存工具输出全文），返回条数。
+    pub fn prune_idempotency_before(&self, cutoff_ms: i64) -> Result<usize> {
+        self.with(|conn| {
+            Ok(conn.execute(
+                "DELETE FROM idempotency WHERE created_at < ?1",
+                params![cutoff_ms],
+            )?)
+        })
+    }
+
     // ---------- devices（P0.12 最小控制面）----------
 
     /// 注册一台设备。`secret_hash` 是 device_secret 的 SHA-256（明文不落库）。
@@ -647,4 +737,51 @@ impl Store {
             Ok(())
         })
     }
+}
+
+/// 在给定事务里写入一条事件（`seq` 取该任务当前最大值 + 1）。
+///
+/// 单一写入点：`append_events` / `insert_task` / `transition` 都经由这里，
+/// 保证事件表与 tasks.seq 的更新永远成对、且与业务写同事务。
+fn insert_event_on_tx(
+    tx: &rusqlite::Transaction<'_>,
+    task_id: &str,
+    kind: &EventKind,
+) -> Result<TaskEvent> {
+    let payload = serde_json::to_string(kind)?;
+    let type_name = kind.kind_name();
+    let seq: i64 = tx
+        .query_row(
+            "SELECT COALESCE(MAX(seq), 0) + 1 FROM task_events WHERE task_id = ?1",
+            params![task_id],
+            |r| r.get(0),
+        )
+        .unwrap_or(1);
+    let event_id = uuid::Uuid::now_v7().to_string();
+    let now = chrono::Utc::now().timestamp_millis();
+    tx.execute(
+        "INSERT INTO task_events (event_id,task_id,seq,kind,payload,schema_version,created_at)
+         VALUES (?1,?2,?3,?4,?5,?6,?7)",
+        params![
+            event_id,
+            task_id,
+            seq,
+            type_name,
+            payload,
+            TaskEvent::SCHEMA_VERSION as i64,
+            now
+        ],
+    )?;
+    tx.execute(
+        "UPDATE tasks SET seq = ?2 WHERE id = ?1",
+        params![task_id, seq],
+    )?;
+    Ok(TaskEvent {
+        event_id,
+        task_id: task_id.to_string(),
+        seq: seq as u64,
+        created_at: now,
+        schema_version: TaskEvent::SCHEMA_VERSION,
+        kind: kind.clone(),
+    })
 }

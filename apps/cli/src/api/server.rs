@@ -43,6 +43,48 @@ impl Server {
     pub async fn serve(self, bind: &str) -> crate::error::Result<SocketAddr> {
         let token = self.token.clone();
         let data_dir = self.runtime.config.data_dir.clone();
+
+        // MCP 外挂工具预热：懒加载首调可阻塞至 60s（子进程 + JSON-RPC 握手），
+        // 启动即在阻塞线程池里拉起，避免第一笔工具调用在 async 路径上被钉住。
+        {
+            let registry = Arc::clone(&self.runtime.registry);
+            tokio::task::spawn_blocking(move || {
+                let n = registry.all().len();
+                tracing::info!(target: "pally::api", tools = n, "工具集预热完成");
+            });
+        }
+
+        // 保留清理：`retention_days > 0` 时清理过期事件与幂等记录
+        //（interval 首个 tick 立即触发 = 启动即清一次，此后每天一次）。
+        let retention_days = self.runtime.config.retention_days;
+        if retention_days > 0 {
+            let store = self.runtime.store.clone();
+            tokio::spawn(async move {
+                let mut tick = tokio::time::interval(std::time::Duration::from_secs(86_400));
+                loop {
+                    tick.tick().await;
+                    let store = store.clone();
+                    let cleaned = tokio::task::spawn_blocking(move || {
+                        let cutoff = chrono::Utc::now().timestamp_millis()
+                            - retention_days as i64 * 86_400_000;
+                        (
+                            store.prune_events_before(cutoff),
+                            store.prune_idempotency_before(cutoff),
+                        )
+                    })
+                    .await;
+                    if let Ok((events, idem)) = cleaned {
+                        if let Ok(e) = events {
+                            tracing::info!(target: "pally::api", events = e, "已清理过期事件");
+                        }
+                        if let Ok(i) = idem {
+                            tracing::info!(target: "pally::api", idempotency = i, "已清理过期幂等记录");
+                        }
+                    }
+                }
+            });
+        }
+
         let app = self.router();
         let listener = tokio::net::TcpListener::bind(bind).await?;
         let addr = listener.local_addr()?;
@@ -227,10 +269,33 @@ impl FromRequestParts<Arc<Inner>> for NativeOnly {
 // handlers
 // ---------------------------------------------------------------------------
 
+/// IPC 列表接口的默认返回上限（列表行含 prompt / result 全文，
+/// 无界返回会随历史线性放大 2s 轮询的序列化成本）。
+const LIST_LIMIT: usize = 200;
+
+/// 同步 SQLite / 子进程调用挪出 tokio worker（store 单连接 Mutex 串行，
+/// 最坏 busy_timeout 5s，不能钉死 async 线程）。
+async fn db<T, F>(f: F) -> std::result::Result<T, ApiErr>
+where
+    T: Send + 'static,
+    F: FnOnce() -> crate::error::Result<T> + Send + 'static,
+{
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|e| internal(crate::error::Error::store(format!("后台线程失败：{e}"))))?
+        .map_err(internal)
+}
+
 async fn health(_auth: Authed, State(st): State<Arc<Inner>>) -> ApiResult {
+    // COUNT(*) 取数，不再把整表（含 prompt/result 全文列）读进内存。
+    let tasks = db({
+        let store = st.runtime.store.clone();
+        move || store.count_tasks()
+    })
+    .await?;
     Ok(Json(serde_json::json!({
         "status": "ok",
-        "data": { "contract_version": CONTRACT_VERSION, "tasks": st.runtime.store.list_tasks().map(|v| v.len()).unwrap_or(0) },
+        "data": { "contract_version": CONTRACT_VERSION, "tasks": tasks },
         "schema_version": CONTRACT_VERSION,
     })))
 }
@@ -307,16 +372,34 @@ async fn task_run(
     })
 }
 
-async fn task_list(_auth: Authed, State(st): State<Arc<Inner>>) -> ApiResult {
-    let tasks = st
-        .runtime
-        .store
-        .list_tasks()
-        .map_err(internal)?
+async fn task_list(
+    _auth: Authed,
+    State(st): State<Arc<Inner>>,
+    Query(q): Query<TaskListQuery>,
+) -> ApiResult {
+    let brief = q.brief.as_deref() == Some("1");
+    let tasks = db({
+        let store = st.runtime.store.clone();
+        move || store.list_tasks(Some(LIST_LIMIT))
+    })
+    .await?;
+    let views = tasks
         .iter()
-        .map(TaskView::from)
+        .map(|t| {
+            if brief {
+                TaskView::brief_from(t)
+            } else {
+                TaskView::from(t)
+            }
+        })
         .collect();
-    api_ok(TaskList { tasks })
+    api_ok(TaskList { tasks: views })
+}
+
+#[derive(serde::Deserialize)]
+struct TaskListQuery {
+    /// `brief=1`：`result` 截为预览（契约加法；详情走 `task.show`）。
+    brief: Option<String>,
 }
 
 #[derive(serde::Deserialize)]
@@ -364,14 +447,15 @@ async fn audit_list(
     State(st): State<Arc<Inner>>,
     Query(q): Query<IdQuery>,
 ) -> ApiResult {
-    let events = st
-        .runtime
-        .store
-        .events(&q.id, None)
-        .map_err(internal)?
-        .iter()
-        .map(EventView::from)
-        .collect::<Vec<_>>();
+    let events = db({
+        let store = st.runtime.store.clone();
+        let id = q.id.clone();
+        move || store.events(&id, None, Some(LIST_LIMIT))
+    })
+    .await?
+    .iter()
+    .map(EventView::from)
+    .collect::<Vec<_>>();
     api_ok(events)
 }
 
@@ -522,7 +606,12 @@ async fn device_revoke(
 /// 扫描本机其他工具（pi / OpenCode / Codex）的模型配置。结果不含密钥。
 /// 读别人的配置属敏感读：与 approval/secret 同纪律，原生专用。
 async fn model_import_scan(_auth: NativeOnly, State(st): State<Arc<Inner>>) -> ApiResult {
-    let items = st.runtime.scan_model_imports().map_err(internal)?;
+    // 扫描要读本机多个工具的配置文件（fs 阻塞），挪出 async 线程。
+    let items = db({
+        let rt = Arc::clone(&st.runtime);
+        move || rt.scan_model_imports()
+    })
+    .await?;
     api_ok(items)
 }
 
@@ -589,7 +678,8 @@ async fn connector_mail_list(
 ) -> ApiResult {
     let limit = q.limit.unwrap_or(5);
     let unread_only = q.unread_only.unwrap_or(true);
-    let list = crate::tools::mail::fetch_apple_mail_list(limit, unread_only).map_err(internal)?;
+    // osascript 子进程（可达秒级）必须挪出 async 线程。
+    let list = db(move || crate::tools::mail::fetch_apple_mail_list(limit, unread_only)).await?;
     api_ok(list)
 }
 

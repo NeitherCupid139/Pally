@@ -12,7 +12,7 @@ pub async fn run(cfg: Config, task_id: Option<String>, after: Option<u64>) -> Re
     let rt = Runtime::open(cfg)?;
     let id = match task_id {
         Some(t) => resolve_id(&rt, &t)?,
-        None => match rt.store.list_tasks()?.into_iter().next() {
+        None => match rt.store.list_tasks(None)?.into_iter().next() {
             Some(t) => t.id,
             None => {
                 println!("（没有任务）");
@@ -20,7 +20,7 @@ pub async fn run(cfg: Config, task_id: Option<String>, after: Option<u64>) -> Re
             }
         },
     };
-    for e in rt.store.events(&id, after)? {
+    for e in rt.store.events(&id, after, None)? {
         println!(
             "{:<6} {:<13} {:<20} {}",
             e.seq,

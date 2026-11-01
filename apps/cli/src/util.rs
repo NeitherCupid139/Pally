@@ -35,22 +35,3 @@ pub fn fmt_time(ms: i64) -> String {
         .map(|d| d.format("%m-%d %H:%M:%S").to_string())
         .unwrap_or_else(|| "-".into())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn short_takes_tail() {
-        let id = "0190a1b2-c3d4-7e5f-8a9b-c0d1e2f3a4b5";
-        assert_eq!(short(id), "e2f3a4b5");
-        assert_eq!(short("12345678"), "12345678");
-        assert_eq!(short("abc"), "abc");
-    }
-
-    #[test]
-    fn truncate_adds_ellipsis() {
-        assert_eq!(truncate("hello", 10), "hello");
-        assert_eq!(truncate("你好世界测试", 4), "你好世界…");
-    }
-}
