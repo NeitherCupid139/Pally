@@ -312,7 +312,27 @@ nsh verify pally.nshpkg --root keys/root.pub --revocations revocations.nshrevoke
   `Application Support/Pally/trust/nsh-trust.json`。序列回退或签名根不符的清单一律拒绝——
   离线环境不会「回滚吊销」（desktop 单测覆盖：新序列接受 / 同序列与回滚拒绝 / 不阻断启动）。
 - 验收（ROADMAP P1.9）：可发布、可验证、可吊销 + 两端设备端验签接线——本地已达成；
-  真机装包/吊销演练留人工。
+  **设备端演练已脚本化并在模拟器上实跑通过**（见下）；真机演练留人工（同一套代码路径）。
+
+### 9.1 设备端演练（模拟器，可重复）
+
+```bash
+apps/mobile/scripts/drill-signing.sh
+```
+
+脚本做完整闭环并**断言**结果（失败即非零退出）：
+
+1. `nsh keygen` root/release → `certify`（`dev.pally.*`，365 天）→ `publish shared/ui` → `verify`；
+2. 把 root 公钥临时写进 `apps/mobile/Trust/trusted-roots.json`；
+3. 构建并装进模拟器，把 `.nshpkg` 放到 `Application Support/Pally/packages/`；
+4. 启动 → 断言日志出现 `pally: 运行已验签下载包 dev.pally.app <version>`；
+5. `nsh revoke --key <release-id> --sequence 1` → 生成吊销清单放进 `Trust/`，**並断言离线验签报 `revoked`**；
+6. 重新构建启动 → 断言日志出现 `refused package: revoked: release key <id>`，且应用**仍能启动**（回退随包内置模块，不崩）；
+7. 结束时还原被临时改动的跟踪文件、卸载测试 App（`trap` 保证）。
+
+实测（2026-11-02，Xcode 27 / iOS 27 模拟器）：第 4 步 `运行已验签下载包 dev.pally.app 1.0.0`、
+第 6 步 `refused package: revoked: release key 2b52bf8cb39a3a72`，脚本通过。
+CI 的 `ios-ui` job 会跑同一脚本。
 
 ---
 

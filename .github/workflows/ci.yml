@@ -117,3 +117,8 @@ jobs:
             -sdk iphonesimulator \
             -destination 'platform=iOS Simulator,name=iPhone 17' \
             -derivedDataPath build/DD test
+
+      # P1.9 设备端演练：签名下发 → 验签加载 → 吊销拒绝（模拟器，脚本内含断言）
+      - name: 签名下发与吊销演练
+        working-directory: apps/mobile
+        run: ./scripts/drill-signing.sh
