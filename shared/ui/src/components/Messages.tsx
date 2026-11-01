@@ -399,9 +399,9 @@ function ApprovalCard(props: {
   a: Actions
 }) {
   const open = signal(false)
-  const drafts = props.m().drafts ?? []
+  const drafts = () => props.m().drafts ?? []
   // 展开态当场读 `open()`（算进 const 就是挂载快照）。
-  const shown = () => (open() ? drafts : drafts.slice(0, 1))
+  const shown = () => (open() ? drafts() : drafts().slice(0, 1))
   return (
     <Card>
       <View
@@ -540,8 +540,8 @@ function PermissionCard(props: {
   const on = signal<Record<string, boolean>>(
     Object.fromEntries(props.m().apps.map((x) => [x.app, true])),
   )
-  const count = Object.values(on()).filter(Boolean).length
-  const pending = props.m().status === "pending"
+  const count = () => Object.values(on()).filter(Boolean).length
+  const pending = () => props.m().status === "pending"
   return (
     <Card>
       <View
@@ -555,15 +555,21 @@ function PermissionCard(props: {
         <Text style={{ fontSize: 16, fontWeight: "600", letterSpacing: -0.2 }}>
           访问权限
         </Text>
-        {pending ? (
+        <If
+          when={pending}
+          else={
+            <If
+              when={() => props.m().status === "allowed"}
+              else={<Pill tone="gray">暂不连接</Pill>}
+            >
+              <Pill tone="green">已连接</Pill>
+            </If>
+          }
+        >
           <Pill tone="amber" pulse>
             等你确认
           </Pill>
-        ) : props.m().status === "allowed" ? (
-          <Pill tone="green">已连接</Pill>
-        ) : (
-          <Pill tone="gray">暂不连接</Pill>
-        )}
+        </If>
       </View>
       <Text
         style={{
@@ -585,15 +591,15 @@ function PermissionCard(props: {
       >
         {props.m().apps.map(({ app, scope }, i) => {
           // 勾选态当场读 `on()`（信号）与 props；算进 const 会冻在首帧。
-          const checked = () => (pending ? !!on()[app] : (props.m().granted ?? []).includes(app))
+          const checked = () => (pending() ? !!on()[app] : (props.m().granted ?? []).includes(app))
           return (
             <View
               onPress={
-                pending
+                pending()
                   ? () => on.update((o) => ({ ...o, [app]: !o[app] }))
                   : undefined
               }
-              role={pending ? "checkbox" : undefined}
+              role={pending() ? "checkbox" : undefined}
               accessibilityState={{ checked: checked() }}
               style={{
                 flexDirection: "row",
@@ -624,7 +630,7 @@ function PermissionCard(props: {
                   flexShrink: 0,
                   borderRadius: 999,
                   backgroundColor: checked() ? "#22A355" : "rgba(0,0,0,0.15)",
-                  opacity: pending ? 1 : 0.6,
+                  opacity: pending() ? 1 : 0.6,
                 }}
               >
                 <View
@@ -646,31 +652,37 @@ function PermissionCard(props: {
           )
         })}
       </View>
-      {pending ? (
+      <If when={pending}>
         <View style={{ marginTop: 14, flexDirection: "row", gap: 8 }}>
           <Btn
-            disabled={!count}
+            disabled={() => !count()}
             onClick={() =>
-              count > 0 &&
+              count() > 0 &&
               props.a.allow(
                 props.m().id,
                 props.m().apps.filter((x) => on()[x.app]).map((x) => x.app),
               )
             }
           >
-            允许 {count} 个
+            允许 {count()} 个
           </Btn>
           <Btn variant="secondary" onClick={() => props.a.deny(props.m().id)}>
             暂不
           </Btn>
         </View>
-      ) : props.m().status === "allowed" ? (
-        <Resolved>已连接 {props.m().granted?.length} 个应用</Resolved>
-      ) : (
-        <Resolved icon={<Icons name="x" size={15} color="rgba(0,0,0,0.4)" />}>
-          暂时跳过
-        </Resolved>
-      )}
+      </If>
+      <If when={() => !pending()}>
+        <If
+          when={() => props.m().status === "allowed"}
+          else={
+            <Resolved icon={<Icons name="x" size={15} color="rgba(0,0,0,0.4)" />}>
+              暂时跳过
+            </Resolved>
+          }
+        >
+          <Resolved>已连接 {props.m().granted?.length} 个应用</Resolved>
+        </If>
+      </If>
     </Card>
   )
 }

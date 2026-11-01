@@ -147,10 +147,25 @@ export function PallyBridgeView() {
         }
         if (s.mail) {
           if (typeof s.mail.unread_count === "number") {
-            liveMailUnreadCount.set(s.mail.unread_count)
+            if (liveMailUnreadCount() !== s.mail.unread_count) {
+              liveMailUnreadCount.set(s.mail.unread_count)
+            }
           }
           if (Array.isArray(s.mail.messages)) {
-            liveMails.set(s.mail.messages)
+            const curMails = liveMails()
+            const newMails = s.mail.messages
+            if (
+              !Array.isArray(curMails) ||
+              curMails.length !== newMails.length ||
+              curMails.some(
+                (m, i) =>
+                  m.id !== newMails[i]?.id ||
+                  m.unread !== newMails[i]?.unread ||
+                  m.date !== newMails[i]?.date,
+              )
+            ) {
+              liveMails.set(newMails)
+            }
           }
         }
         bridgeOnline.set(true)

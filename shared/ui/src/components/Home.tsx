@@ -1127,6 +1127,56 @@ function parseLayout(raw: string | null): Slot[] {
  *  2026-10-28：尺寸不再用 S/M/L 直接切换，改成拖右下角手柄：`PanResponder`
  *  累计 dx 过阈值就吸附到「半行（s）/ 满行（m）」，高度仍靠各卡自身
  *  `minHeight` 统一（C-48），拖拽只动列跨度（`gridColumn`）。 */
+function FrameResizeHandle(props: {
+  desktop: boolean
+  width: () => number
+  name: string
+  onResize: (s: Size) => void
+}) {
+  const dragging = signal(false)
+  let baseWidth = 0
+  const pan = PanResponder.create({
+    onStartShouldSetPanResponder: () => props.desktop,
+    onMoveShouldSetPanResponder: () => props.desktop,
+    onPanResponderGrant: () => {
+      dragging.set(true)
+      baseWidth = props.width()
+    },
+    onPanResponderMove: (_e, gs) => {
+      if (baseWidth <= 0) return
+      // 往右拖过 1/4 卡宽 → 满行（m）；往左拖过 1/4 → 半行（s）。
+      if (gs.dx > baseWidth * 0.25) props.onResize("m")
+      else if (gs.dx < -baseWidth * 0.25) props.onResize("s")
+    },
+    onPanResponderRelease: () => dragging.set(false),
+    onPanResponderTerminate: () => dragging.set(false),
+  })
+
+  return (
+    <View
+      {...pan.panHandlers}
+      role="button"
+      accessibilityLabel={`拖动调整${props.name}的宽度`}
+      style={{
+        position: "absolute",
+        right: 8,
+        bottom: 8,
+        zIndex: 21,
+        width: 32,
+        height: 32,
+        alignItems: "center",
+        justifyContent: "center",
+        borderRadius: 999,
+        cursor: "ew-resize",
+        ...glass,
+        transform: dragging() ? [{ scale: 1.08 }] : undefined,
+      }}
+    >
+      <Icons name="scaling" size={15} strokeWidth={2.2} color="rgba(0,0,0,0.7)" />
+    </View>
+  )
+}
+
 function Frame(props: {
   slot: () => Slot
   editing: () => boolean
@@ -1142,25 +1192,6 @@ function Frame(props: {
   const name = WIDGETS[slot().id].name
   /** 本卡实测宽（`onLayout`），拖拽吸附的阈值按它的 1/4 算。 */
   const width = signal(0)
-  const dragging = signal(false)
-  /** grant 那一刻的卡宽——拖拽中途改尺寸会让实测宽翻倍，阈值必须定住。 */
-  let baseWidth = 0
-  const pan = PanResponder.create({
-    onStartShouldSetPanResponder: () => props.desktop,
-    onMoveShouldSetPanResponder: () => props.desktop,
-    onPanResponderGrant: () => {
-      dragging.set(true)
-      baseWidth = width()
-    },
-    onPanResponderMove: (_e, gs) => {
-      if (baseWidth <= 0) return
-      // 往右拖过 1/4 卡宽 → 满行（m）；往左拖过 1/4 → 半行（s）。
-      if (gs.dx > baseWidth * 0.25) props.onResize("m")
-      else if (gs.dx < -baseWidth * 0.25) props.onResize("s")
-    },
-    onPanResponderRelease: () => dragging.set(false),
-    onPanResponderTerminate: () => dragging.set(false),
-  })
   return (
     <View
       onLayout={(b) => width.set(b.size.width)}
@@ -1237,27 +1268,12 @@ function Frame(props: {
         {/* 拖拽改宽手柄：桌面端才生效（移动端单列，尺寸无意义）。
             抓右下角左右拖，过阈值吸附到半行 / 满行；指示手势用 `cursor`。 */}
         <If when={props.desktop}>
-          <View
-            {...pan.panHandlers}
-            role="button"
-            accessibilityLabel={`拖动调整${name}的宽度`}
-            style={{
-              position: "absolute",
-              right: 8,
-              bottom: 8,
-              zIndex: 21,
-              width: 32,
-              height: 32,
-              alignItems: "center",
-              justifyContent: "center",
-              borderRadius: 999,
-              cursor: "ew-resize",
-              ...glass,
-              transform: dragging() ? [{ scale: 1.08 }] : undefined,
-            }}
-          >
-            <Icons name="scaling" size={15} strokeWidth={2.2} color="rgba(0,0,0,0.7)" />
-          </View>
+          <FrameResizeHandle
+            desktop={props.desktop}
+            width={width}
+            name={name}
+            onResize={props.onResize}
+          />
         </If>
       </If>
     </View>
@@ -1366,8 +1382,14 @@ function BoardColumn(props: {
   desktop: boolean
 }) {
   const tint = COLUMN_TONES[props.kind]
-  const cards = () =>
-    props.tasks.map((t) => <KanbanCard t={t} kind={props.kind} onOpen={props.onOpen} />)
+  const cards = () => (
+    <Each of={props.tasks} key={(t) => t.id}>
+      {(t) => {
+        const item = typeof t === "function" ? (t as () => Task)() : t
+        return <KanbanCard t={item} kind={props.kind} onOpen={props.onOpen} />
+      }}
+    </Each>
+  )
   return (
     <View
       style={{

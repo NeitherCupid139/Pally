@@ -6,7 +6,7 @@
 // - 支持搜索 Bot 会话（直接切入）与快捷命令（新建 Bot、设置、外观切换、主页等）。
 // - 键盘上下箭头选择、回车确认执行、esc 退出。
 
-import { Scroll, Text, View, keymap, signal, type JSX } from "nsh"
+import { Scroll, Text, View, computed, keymap, signal, type JSX } from "nsh"
 import { Button, Dialog, Input } from "nsh/base"
 import { ScrollShadow } from "../../../../apps/gallery/src/kit-controls"
 import { Icons, type IconsName } from "../../../components/src/Icons"
@@ -145,7 +145,7 @@ export default function CommandPalette(props: CommandPaletteProps) {
     return [...actions, ...bots]
   }
 
-  const filtered = () => {
+  const filtered = computed(() => {
     const list = allItems()
     const query = q().trim().toLowerCase()
     if (!query) return list
@@ -155,7 +155,7 @@ export default function CommandPalette(props: CommandPaletteProps) {
       const matchCat = item.category.toLowerCase().includes(query)
       return matchTitle || matchDesc || matchCat
     })
-  }
+  })
 
   return (
     <Dialog

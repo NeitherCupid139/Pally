@@ -412,7 +412,7 @@ impl Store {
                 ),
                 None => "SELECT event_id,seq,kind,payload,schema_version,created_at
                      FROM task_events WHERE task_id = ?1 AND seq > ?2 ORDER BY seq ASC"
-                .to_string(),
+                    .to_string(),
             };
             let mut stmt = conn.prepare(&sql)?;
             let rows = stmt

@@ -674,19 +674,25 @@ function EntryList(props: {
         </View>
       }
     >
-      {props.entries().map((e, i) => (
-        <View style={{ flexDirection: "column" }}>
-          <If when={props.nowIdx() === i}>
-            <NowLine />
-          </If>
-          <TimelineRow
-            e={e}
-            last={i === props.entries().length - 1}
-            onOpenBot={props.onOpenBot}
-            onOpenAuto={props.onOpenAuto}
-          />
-        </View>
-      ))}
+      <Each of={props.entries()} key={(e) => `${e.at}-${e.title}-${e.state}`}>
+        {(e, i) => {
+          const item = typeof e === "function" ? (e as () => Entry)() : e
+          const idx = typeof i === "function" ? (i as () => number)() : (i ?? 0)
+          return (
+            <View style={{ flexDirection: "column" }}>
+              <If when={props.nowIdx() === idx}>
+                <NowLine />
+              </If>
+              <TimelineRow
+                e={item}
+                last={idx === props.entries().length - 1}
+                onOpenBot={props.onOpenBot}
+                onOpenAuto={props.onOpenAuto}
+              />
+            </View>
+          )
+        }}
+      </Each>
     </If>
   )
 }

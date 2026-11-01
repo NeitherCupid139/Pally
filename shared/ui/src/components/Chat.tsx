@@ -504,6 +504,25 @@ export default function Chat(props: {
   // NSH：props 不能解构（解构即快照），动态值一律经 `props.` 读（COMPAT C-28）。
   const bot = () => props.bot()
 
+  // 消息流尾部窗口化（默认 ~80 条，切会话重置；防长时间对话 DOM/渲染爆炸）。
+  const CHAT_WINDOW_SIZE = 80
+  const windowLimit = signal(CHAT_WINDOW_SIZE)
+  let lastBotId = ""
+  effect(() => {
+    const currentId = bot().id
+    if (currentId !== lastBotId) {
+      lastBotId = currentId
+      windowLimit.set(CHAT_WINDOW_SIZE)
+    }
+  })
+  const visibleMessages = () => {
+    const all = bot().messages
+    const limit = windowLimit()
+    return all.length > limit ? all.slice(all.length - limit) : all
+  }
+  const hasMore = () => bot().messages.length > windowLimit()
+  const remainingCount = () => Math.max(0, bot().messages.length - windowLimit())
+
   // 新消息或打字状态变化时滚到底（用 `ref.scrollToEnd()`）。
   effect(() => {
     void bot().id
@@ -779,7 +798,25 @@ export default function Chat(props: {
           gap: 16,
         }}
       >
-        <Each of={bot().messages} key={(m) => m.id}>
+        <If when={hasMore()}>
+          <View
+            role="button"
+            onPress={() => windowLimit.update((n) => n + CHAT_WINDOW_SIZE)}
+            style={{
+              alignSelf: "center",
+              paddingVertical: 6,
+              paddingHorizontal: 14,
+              borderRadius: 14,
+              backgroundColor: "rgba(0,0,0,0.05)",
+              cursor: "pointer",
+            }}
+          >
+            <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.55)", fontWeight: "500" }}>
+              {`加载更早的消息（还有 ${remainingCount()} 条）`}
+            </Text>
+          </View>
+        </If>
+        <Each of={visibleMessages()} key={(m) => m.id}>
           {(m) => <MessageView m={m} bot={bot()} bots={props.bots()} a={props.actions} />}
         </Each>
         <If when={props.typing()}>

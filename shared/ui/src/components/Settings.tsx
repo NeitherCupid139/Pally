@@ -313,7 +313,7 @@ function AccountSection(props: SettingsProps) {
       if (next) props.setPref("userName", next)
       editing.set(false)
     }
-    const pins = props.bots().filter((b) => b.pinned).length
+    const pins = () => props.bots().filter((b) => b.pinned).length
     return (
       <>
         <View style={{ flexDirection: "column", alignItems: "center", paddingBottom: 8, paddingTop: 8 }}>
@@ -387,10 +387,10 @@ function AccountSection(props: SettingsProps) {
             sub={`最多 ${MAX_PINS} 个`}
             right={
               <Text style={{ fontSize: 14, color: "rgba(0,0,0,0.5)", fontVariant: ["tabular-nums"] }}>
-                {pins} / {MAX_PINS}
+                {pins()} / {MAX_PINS}
               </Text>
             }
-            below={<Meter value={pins / MAX_PINS} />}
+            below={<Meter value={() => pins() / MAX_PINS} />}
           />
         </Group>
       </>
@@ -732,7 +732,7 @@ function AppsSection(props: SettingsProps) {
 }
 
 function BotsSection(props: SettingsProps) {
-    const pinCount = props.bots().filter((b) => b.pinned).length
+    const pinCount = () => props.bots().filter((b) => b.pinned).length
     const renamingId = signal<string | null>(null)
     const draft = signal("")
     const deletingId = signal<string | null>(null)
@@ -743,7 +743,7 @@ function BotsSection(props: SettingsProps) {
           title={`你的助理 · ${props.bots().length}`}
         >
           {props.bots().map((b, i) => {
-            const full = !b.pinned && pinCount >= MAX_PINS
+            const full = !b.pinned && pinCount() >= MAX_PINS
             return (
               <Row
                 divider={i === 0 ? false : undefined}

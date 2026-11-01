@@ -141,22 +141,43 @@ export function App(): JSX.Element {
       connsLoaded.set(true)
     })
     .catch(() => connsLoaded.set(true))
+  let botsTimer: any
   effect(() => {
     const snapshot = JSON.stringify(bots())
     if (!botsLoaded()) return
-    void setItem("pally.bots", snapshot).catch(() => {})
+    if (botsTimer) clearTimeout(botsTimer)
+    botsTimer = setTimeout(() => {
+      void setItem("pally.bots", snapshot).catch(() => {})
+    }, 500)
+    return () => {
+      if (botsTimer) clearTimeout(botsTimer)
+    }
   })
+  let prefsTimer: any
   effect(() => {
     const snapshot = JSON.stringify(prefs())
     if (!prefsLoaded()) return
-    void setItem(PREFS_KEY, snapshot).catch(() => {
-      /* 写满 5 MB 才会失败；prefs 是很小的字符串 */
-    })
+    if (prefsTimer) clearTimeout(prefsTimer)
+    prefsTimer = setTimeout(() => {
+      void setItem(PREFS_KEY, snapshot).catch(() => {
+        /* 写满 5 MB 才会失败；prefs 是很小的字符串 */
+      })
+    }, 500)
+    return () => {
+      if (prefsTimer) clearTimeout(prefsTimer)
+    }
   })
+  let connsTimer: any
   effect(() => {
     const snapshot = JSON.stringify(connections())
     if (!connsLoaded()) return
-    void setItem(CONN_KEY, snapshot).catch(() => {})
+    if (connsTimer) clearTimeout(connsTimer)
+    connsTimer = setTimeout(() => {
+      void setItem(CONN_KEY, snapshot).catch(() => {})
+    }, 500)
+    return () => {
+      if (connsTimer) clearTimeout(connsTimer)
+    }
   })
   // 外观跟随 prefs（改开关当场生效，重启后由上面的回填恢复）。
   effect(() => setColorScheme(prefs().appearance))
@@ -316,7 +337,17 @@ export function App(): JSX.Element {
       initialTasksSeeded = true
     }
 
+    if (handledTaskIds.size > 500) {
+      const arr = Array.from(handledTaskIds)
+      handledTaskIds.clear()
+      for (const id of arr.slice(arr.length - 200)) {
+        handledTaskIds.add(id)
+      }
+    }
+
     const typingMap: Record<string, boolean> = {}
+    let queueItems = queuedMessages()
+    let queueChanged = false
 
     for (const t of tasks) {
       if (t.title && t.title.startsWith("bot:")) {
@@ -328,36 +359,43 @@ export function App(): JSX.Element {
 
         if (t.state === "running" || t.state === "queued") {
           typingMap[botId] = true
-          // 关联排队项的状态和 taskId
-          queuedMessages.update((q) =>
-            q.map((item) => {
-              if (
-                item.botId === botId &&
-                (!item.taskId || item.taskId === t.id) &&
-                item.text === promptText
-              ) {
+          // 关联排队项的状态和 taskId（仅在有变化时更新）
+          const updated = queueItems.map((item) => {
+            if (
+              item.botId === botId &&
+              (!item.taskId || item.taskId === t.id) &&
+              item.text === promptText
+            ) {
+              const newMode = isSteer ? "steer" : item.mode
+              if (item.taskId !== t.id || item.status !== t.state || item.mode !== newMode) {
+                queueChanged = true
                 return {
                   ...item,
                   taskId: t.id,
                   status: t.state as "queued" | "running",
-                  mode: isSteer ? "steer" : item.mode,
+                  mode: newMode,
                 }
               }
-              return item
-            }),
-          )
+            }
+            return item
+          })
+          if (queueChanged) {
+            queueItems = updated
+          }
         }
 
         if (t.state === "succeeded" && !handledTaskIds.has(t.id)) {
           handledTaskIds.add(t.id)
           // 任务完成，从排队列表中移除
-          queuedMessages.update((q) =>
-            q.filter((item) => {
-              if (item.taskId === t.id) return false
-              if (item.botId === botId && item.text === promptText) return false
-              return true
-            }),
-          )
+          const filtered = queueItems.filter((item) => {
+            if (item.taskId === t.id) return false
+            if (item.botId === botId && item.text === promptText) return false
+            return true
+          })
+          if (filtered.length !== queueItems.length) {
+            queueItems = filtered
+            queueChanged = true
+          }
           if (t.result && t.result.trim()) {
             // 回答可能是「正文 + ```ui 程序块」（见 apps/cli 系统提示词）：正文走文字气泡，
             // 校验通过的程序块走 kind:"intelligent"（渲染成可交互卡片）。
@@ -378,13 +416,15 @@ export function App(): JSX.Element {
         ) {
           handledTaskIds.add(t.id)
           // 任务结束，从排队列表中移除
-          queuedMessages.update((q) =>
-            q.filter((item) => {
-              if (item.taskId === t.id) return false
-              if (item.botId === botId && item.text === promptText) return false
-              return true
-            }),
-          )
+          const filtered = queueItems.filter((item) => {
+            if (item.taskId === t.id) return false
+            if (item.botId === botId && item.text === promptText) return false
+            return true
+          })
+          if (filtered.length !== queueItems.length) {
+            queueItems = filtered
+            queueChanged = true
+          }
           if (t.state !== "cancelled") {
             push(botId, {
               id: uid(),
@@ -396,7 +436,25 @@ export function App(): JSX.Element {
       }
     }
 
-    typing.set(typingMap)
+    if (queueChanged) {
+      queuedMessages.set(queueItems)
+    }
+
+    const prevTyping = typing()
+    const keysA = Object.keys(prevTyping)
+    const keysB = Object.keys(typingMap)
+    let typingChanged = keysA.length !== keysB.length
+    if (!typingChanged) {
+      for (const k of keysB) {
+        if (prevTyping[k] !== typingMap[k]) {
+          typingChanged = true
+          break
+        }
+      }
+    }
+    if (typingChanged) {
+      typing.set(typingMap)
+    }
   })
 
   const select = (id: string) => {
@@ -670,7 +728,7 @@ export function App(): JSX.Element {
 
       {/* 移动端时间线占满整行：任务页同帧隐藏（与 Home / Chat 同款，C-39）。 */}
       <If when={onList() && tab() === "tasks" && !timelineOpen() && !timelineFull()}>
-        <TasksPage bots={bots} typing={typing} onOpen={select} />
+        <TasksPage bots={bots} typing={typing} tasks={derivedTasks} onOpen={select} />
       </If>
 
       <If when={onList() && tab() === "settings" && !desktop}>

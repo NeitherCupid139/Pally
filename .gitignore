@@ -19,6 +19,7 @@ Thumbs.db
 .idea/
 .vscode/*
 !.vscode/extensions.json
+.zcode/
 
 # 本地环境与密钥（不得入库）
 .env

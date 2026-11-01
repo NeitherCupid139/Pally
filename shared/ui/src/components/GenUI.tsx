@@ -274,14 +274,11 @@ function Rating(props: { h: Hotel; light?: boolean }) {
   )
 }
 
-export function HotelsCard(props: {
+function HotelsBookedCard(props: {
   m: () => Extract<Message, { kind: "hotels" }>
   a: Actions
 }) {
-  const focus = signal(props.m().options.find((o) => o.pick)?.id ?? props.m().options[0]?.id ?? "")
-
-  if (props.m().status === "booked") {
-    const h = props.m().options.find((o) => o.id === props.m().picked) ?? props.m().options[0]
+  const h = props.m().options.find((o) => o.id === props.m().picked) ?? props.m().options[0]
     if (!h) {
       return (
         <Card style={{ maxWidth: 640 }}>
@@ -400,7 +397,13 @@ export function HotelsCard(props: {
         </View>
       </Card>
     )
-  }
+}
+
+function HotelsPickerCard(props: {
+  m: () => Extract<Message, { kind: "hotels" }>
+  a: Actions
+}) {
+  const focus = signal(props.m().options.find((o) => o.pick)?.id ?? props.m().options[0]?.id ?? "")
 
   return (
     <Card style={{ maxWidth: 640 }}>
@@ -597,6 +600,20 @@ export function HotelsCard(props: {
         </Text>
       </View>
     </Card>
+  )
+}
+
+export function HotelsCard(props: {
+  m: () => Extract<Message, { kind: "hotels" }>
+  a: Actions
+}) {
+  return (
+    <If
+      when={() => props.m().status === "booked"}
+      else={<HotelsPickerCard m={props.m} a={props.a} />}
+    >
+      <HotelsBookedCard m={props.m} a={props.a} />
+    </If>
   )
 }
 
@@ -1162,8 +1179,8 @@ function Sparkline() {
 }
 
 export function DeployCard(props: { m: () => Extract<Message, { kind: "deploy" }> }) {
-  const logs = props.m().logs.slice(-7)
-  const offset = props.m().logs.length - logs.length
+  const logs = () => props.m().logs.slice(-7)
+  const offset = () => props.m().logs.length - logs().length
   return (
     <Card style={{ maxWidth: 640 }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
@@ -1248,7 +1265,7 @@ export function DeployCard(props: { m: () => Extract<Message, { kind: "deploy" }
             engineer@workers ~/storefront
           </Text>
         </View>
-        {logs.map((l, i) => (
+        {logs().map((l, i) => (
           <Text
             numberOfLines={1}
             style={{

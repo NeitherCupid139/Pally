@@ -211,15 +211,17 @@ export default function TasksPage(props: {
   /** 数据一律走访问器（COMPAT C-28）。 */
   bots: () => Bot[]
   typing: () => Record<string, boolean>
+  tasks?: () => Task[]
   onOpen: (botId: string) => void
 }) {
   // NSH：props 不能解构（解构即快照），派生值写成 accessor（COMPAT C-28）。
-  // 一次遍历分三桶（原来是 needs/working/done 各自 filter 全表，每次读扫一遍）。
+  // 一次遍历分三桶（优先直接使用 App 层已算好的 derivedTasks，C-47）。
   const buckets = computed(() => {
     const needs: Task[] = []
     const working: Task[] = []
     const done: Task[] = []
-    for (const t of deriveTasks(props.bots(), props.typing())) {
+    const all = props.tasks ? props.tasks() : deriveTasks(props.bots(), props.typing())
+    for (const t of all) {
       if (t.kind === "needs") needs.push(t)
       else if (t.kind === "working") working.push(t)
       else done.push(t)
@@ -231,10 +233,7 @@ export default function TasksPage(props: {
   const working = () => buckets().working
   /** 已完成的倒序（最近完成的排前面）。 */
   const done = () => buckets().done
-  const wide = useIsDesktop()
-
-  // Tasks 是「移动端专用」页（宽屏由 `isWide()` 判断，见 COMPAT C-9）。
-  if (wide) return null
+  const isDesktop = useIsDesktop
 
   const card = (t: Task) => (
     <View
@@ -320,10 +319,11 @@ export default function TasksPage(props: {
   )
 
   return (
-    <ScrollShadow
-      style={{ flex: 1, minWidth: 0, backgroundColor: "#fff" }}
-      contentStyle={{ paddingHorizontal: 16, paddingBottom: 96 }}
-    >
+    <If when={() => !isDesktop()}>
+      <ScrollShadow
+        style={{ flex: 1, minWidth: 0, backgroundColor: "#fff" }}
+        contentStyle={{ paddingHorizontal: 16, paddingBottom: 96 }}
+      >
       <Text
         style={{
           paddingHorizontal: 4,
@@ -427,7 +427,8 @@ export default function TasksPage(props: {
           {(t: import("nsh").Accessor<Task>) => card(t())}
         </Each>
       </Section>
-    </ScrollShadow>
+      </ScrollShadow>
+    </If>
   )
 }
 
@@ -441,8 +442,7 @@ export function TabBar(props: {
   unread: () => number
   needs: () => number
 }) {
-  const wide = useIsDesktop()
-  if (wide) return null
+  const isDesktop = useIsDesktop
   const badge = (id: Tab) => (id === "bots" ? props.unread() : id === "tasks" ? props.needs() : 0)
   const items: [Tab, string, IconsName][] = [
     ["home", "主页", "house"],
@@ -451,12 +451,13 @@ export function TabBar(props: {
     ["settings", "设置", "settings"],
   ]
   return (
-    <View
-      style={{
-        position: "absolute",
-        left: 0,
-        right: 0,
-        bottom: 0,
+    <If when={() => !isDesktop()}>
+      <View
+        style={{
+          position: "absolute",
+          left: 0,
+          right: 0,
+          bottom: 0,
         zIndex: 30,
         borderTopWidth: 1,
         borderTopColor: "rgba(0,0,0,0.07)",
@@ -531,6 +532,7 @@ export function TabBar(props: {
         })}
       </View>
     </View>
+    </If>
   )
 }
 
