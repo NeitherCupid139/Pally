@@ -357,13 +357,21 @@ pub fn offline_provider(replies: Vec<String>) -> (ModelProvider, rpi_ai::Model) 
     // 离线脚本工具调用（终端闭环验证用）：`PALLY_FAUX_TOOL=<工具名>` +
     // 可选 `PALLY_FAUX_TOOL_ARGS=<JSON>`。先发工具调用再给文本——
     // 用于「无网络、纯终端」跑通一次带审批的任务（P0 退出标准第 1 项）。
+    // `PALLY_FAUX_STEPS=<N>`：重复 N 次工具调用（压测步数上限 max_steps）。
     if let Ok(name) = std::env::var("PALLY_FAUX_TOOL") {
         if !name.trim().is_empty() {
             let args: serde_json::Value = std::env::var("PALLY_FAUX_TOOL_ARGS")
                 .ok()
                 .and_then(|raw| serde_json::from_str(&raw).ok())
                 .unwrap_or_else(|| serde_json::json!({}));
-            script = script.with_tool_call(name.trim().to_string(), args);
+            let repeats: usize = std::env::var("PALLY_FAUX_STEPS")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(1)
+                .clamp(1, 100);
+            for _ in 0..repeats {
+                script = script.with_tool_call(name.trim().to_string(), args.clone());
+            }
         }
     }
     let script = script.with_text(text);
