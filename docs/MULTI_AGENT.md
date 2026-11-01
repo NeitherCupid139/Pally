@@ -157,24 +157,31 @@
 
 ---
 
-## 6. 多 Agent 编排（规划中 / 未实现，P3.2）
+## 6. 多 Agent 编排（P3.2，**DAG 调度已实现**）
 
-> 对应 `ROADMAP.md` §4 **P3.2「多 Bot DAG 协同」**，状态 **未开始**，进入前提为「单体任务一致性已验证」。本节只列**规划要点与约束**，不表示任何能力已存在。
+> 对应 `ROADMAP.md` §4 **P3.2「多 Bot DAG 协同」**。**已实现**：依赖数据层（`task_deps` + 环检测）与**调度器**（准入判定 + 失败传播）。调度归属已由 [ADR-0009](adr/ADR-0009-dag-scheduling-ownership.md) 定案。
 
-### 6.1 规划要点（待设计，非承诺）
+### 6.1 已实现的能力
 
-- **消息总线**：Agent 之间传递的应是**结构化事件 / 任务帧**，而非共享内存或直接函数调用；跨实例时正交于 §4 的 Federation 通道。
-- **任务委派**：一个 Agent 把子任务委派给另一个 Agent 时，必须有明确的**委派语义**（谁负责、结果如何回）。
-- **依赖 DAG**：子任务之间存在依赖关系，需按有向无环图调度；**必须检测环并拒绝**。
-- **失败传播**：单个节点失败时，下游节点是**取消、降级还是整体失败**，需要明确定义，并写入审计。
-- **预算与并发上限**：每个 DAG 与每个 Agent 都需要**成本预算与并发上限**，否则递归委派会直接放大成本（见 §8）。
+- **依赖 DAG**：`store::add_task_dep`（`fanout` 委派 / `join` 聚合）在**写入侧**检测环并拒绝（含自依赖、跨层环、下游环）。
+- **调度准入**：`runtime::scheduler::Scheduler`——`deps_satisfied` 为真才准入；`run_task` 开头设**准入闸门**，依赖未满足不进入 Agent Loop（且不推进任务状态）。
+- **失败传播**（确定性规则，非模型判断）：父 `failed` → 子 `failed`（`upstream_failed`）；父 `timed_out` → 子 `failed`（`upstream_timed_out`）；父 `cancelled` → 子 `cancelled`（`upstream_cancelled`）；父 `interrupted`（崩溃遗留）**不传播**（中断≠失败）；**不自动重试**（重试含成本与副作用，属业务决策）。
+- **可回溯**：每次传播落 `dependency_propagated` 事件（`audit` 可查）。
+- **对外接口**：CLI `pally task dep|schedule|graph`；契约 v1 加法 `POST /v1/task/dep`、`POST /v1/task/schedule`、`GET /v1/task/graph`。
 
-### 6.2 待决问题：调度归属（ARCH-Q5）——**不下结论**
+### 6.2 调度归属（ARCH-Q5）——已决
 
-`ARCHITECTURE.md` §8 记录 **ARCH-Q5：多 Agent DAG 的调度归属（Scheduler vs Loop）**，影响「复杂度」，归属为 **P3.2 前定**。
+`ARCHITECTURE.md` 的 **ARCH-Q5：多 Agent DAG 的调度归属（Scheduler vs Loop）** 已由 [ADR-0009](adr/ADR-0009-dag-scheduling-ownership.md) 定案：
 
-- 本文**不臆断结论**：究竟由**独立 Scheduler** 承担，还是**并入 Agent Loop**，是待决结构问题。
-- 任何实现前应先回答 ARCH-Q5，并把结论落到 `ARCHITECTURE.md`（必要时补 ADR）。
+- **Scheduler 拥有「何时可跑」**：`apps/cli/src/runtime/` 是**唯一**读取 `task_deps` 做准入判定的地方。
+- **Loop 拥有「跑什么」**：`loop/` 模块**不得**引用依赖表、不得查询父任务状态（ADR-0006 边界不被污染）。
+- 不采用「模型决定下一个跑哪个子任务」——编排是确定性依赖闭包，必须可复现、可审计。
+
+### 6.3 尚未实现（明确边界）
+
+- **跨实例委派**（消息总线 / 跨 Bot 任务帧）：不实现。当前 DAG 表达的是**同一实例内的准入依赖**，与 §4 Federation 的数据共享正交。
+- **联合推理**（父任务产出作为子任务隐式上下文）：不做。父子之间要传数据，走**显式字段参数**，不靠隐式上下文。
+- **预算与并发上限的 DAG 级配额**：未实现（当前只有全局 `max_steps` 与既有并发闸门）；递归委派尚未开放，故暂不需要。
 
 ### 6.3 与已有约束的关系
 

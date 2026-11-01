@@ -51,6 +51,7 @@
 | `TESTING.md` | 测试分层、关键用例、静态门禁、跨端验收 | 技术 |
 | `DEPLOYMENT.md` | 运行模式、构建打包、server 部署、升级与迁移、签名下发 | 技术 |
 | `MATRIX.md` | 跨端验收矩阵：七端 × 交付面的逐项结论与已知差异 | 技术 |
+| `PUBLIC-COPY.md` | 对外文案口径、禁语清单与发布前核对表 | 产品 |
 | `adr/ADR-000N-*.md` | 单个决策的背景与后果 | 提出者 |
 | `CHANGELOG.md` | 暂停维护（0.x 草案期不记录，正式版起恢复） | — |
 
@@ -102,6 +103,8 @@
 | 计划文档 | 内容 | 触发阶段 |
 | --- | --- | --- |
 | `COST-MODEL.md` | 单用户成本口径与配额计算 | P1.7（需真实用量实测） |
+
+> 已交付：`PUBLIC-COPY.md`（原计划外，P2.7 对外文案复核）
 
 > 已交付：`PROTOCOL.md`（原 `RELAY-PROTOCOL.md`，P1.2）、`MATRIX.md`（原 `ACCEPTANCE-MATRIX.md`，P1.6）、
 > 签名下发与宿主嵌入流程并入 `DEPLOYMENT.md` §5/§9（原 `NSH-INTEGRATION.md`，P1.9）。
