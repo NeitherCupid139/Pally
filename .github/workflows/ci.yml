@@ -6,7 +6,7 @@
 #   3. server：pnpm check（tsc --noEmit）
 #
 # **不**做的事（需要真机/真云/凭据，超出 CI 能力）：
-#   - 桌面窗口与模拟器的视觉验收（P0.9–P0.16）
+#   - 桌面窗口的视觉验收（P0.9–P0.16 的 macOS 部分）
 #   - 五端真机矩阵（P1.6）
 #   - 真云部署与成本账单（P1.1/P1.2/P1.7）
 #   - 签名包真机装包演练（P1.9）
@@ -88,3 +88,32 @@ jobs:
       - name: 类型检查
         working-directory: apps/server
         run: pnpm check
+
+  ios-ui:
+    name: iOS 模拟器 UI 验收（XCUITest）
+    # 需要 macOS runner（Xcode + 模拟器）。这是「跨端 UI 层」的自动化部分：
+    # 断言渲染活、原生入口可达；**不做**美感判断（那仍需人工）。
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 装 xcodegen
+        run: brew install xcodegen
+
+      - name: 准备壳产物（NativeShell.xcframework + 模块资源）
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/NeitherCupid139/nsh/main/website/public/install.sh \
+            | NSH_REPO=NeitherCupid139/nsh NSH_VERSION=v$(cat .nsh-version) sh
+          apps/mobile/scripts/sync.sh
+
+      - name: 生成工程
+        working-directory: apps/mobile
+        run: xcodegen generate
+
+      - name: 跑 UI 测试
+        working-directory: apps/mobile
+        run: |
+          xcodebuild -project Pally.xcodeproj -scheme Pally \
+            -sdk iphonesimulator \
+            -destination 'platform=iOS Simulator,name=iPhone 17' \
+            -derivedDataPath build/DD test

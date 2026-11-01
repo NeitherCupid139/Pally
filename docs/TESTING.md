@@ -51,7 +51,7 @@
 | CI 配置 | **不存在** | 无 `.github/workflows` / `.gitlab-ci.yml` 等 |
 
 > 结论：自动化测试覆盖了**业务核心**（策略分级、审批完整性、任务状态机与事件序号、幂等键、路径边界、主动服务流水线、E2E 帧加密、退避重连、沙箱限额分档、签名包离线吊销），
-> 但**跨端 UI 层仍待建**，也没有 CI（`.github/workflows/ci.yml` 已建，待 GitHub 账号推送才真正运行）。集成层与契约层已落地（`apps/cli/tests/`，8 项用例）。离线能力（`faux` provider + `PALLY_FAUX_TOOL`）
+> 但**跨端 UI 层只有 iOS 自动化**（`apps/mobile/PallyUITests`，3 项 XCUITest），macOS 窗口与美感判断仍需人工；CI（`.github/workflows/ci.yml`，4 个 job 含 `ios-ui`）已建，待 GitHub 账号推送才真正运行。集成层与契约层已落地（`apps/cli/tests/`，8 项用例）。离线能力（`faux` provider + `PALLY_FAUX_TOOL`）
 > 已可支撑将来在 CI 里跑端到端用例（见 `apps/cli/README.md`）。
 
 ### 2.2 分层总表
@@ -61,7 +61,7 @@
 | 单元 | 纯逻辑：policy 分级/哈希、approval 绑定、store 迁移与幂等、runtime 状态机 | `apps/cli/src/**/mod.rs` 的 `#[cfg(test)]`（就近） | `cargo test -p pally` | **部分已实现**（policy / secret） |
 | 集成 | CLI 端到端：一条任务从创建到终态，含审批闸门与恢复 | `apps/cli/tests/e2e_task.rs` | `cargo test -p pally --test e2e_task` | **已实现**（4 项） |
 | 契约 | Typed Client API v1 的请求/响应形状与错误码 | `apps/cli/tests/contract_api.rs` | `cargo test -p pally --test contract_api` | **已实现**（4 项：信封字段固定、错误信封与错误码、TaskView 字段/状态枚举、契约骨架端点清单） |
-| 跨端 UI | `shared/ui`（NSH TSX）在宿主壳上的行为一致 | 宿主壳手工/半自动 + `nsh check`（静态） | 见 §4、§6 | **待建**（当前只有静态检查 + 人工视觉） |
+| 跨端 UI | `shared/ui`（NSH TSX）在宿主壳上的行为一致 | `apps/mobile/PallyUITests/`（XCUITest）+ `nsh check`（静态） | `xcodebuild test`（见 §4 的 `ios-ui` CI job） | **已实现（iOS）**：3 项——启动后渲染出可读文本、四个原生入口（审批/密钥/连接/组件）可达且可关闭、首屏截图存档；**仍是补充而非替代**——配色/间距/玻璃质感需人眼 |
 | 人工验收 | 视觉、窗口实跑、真机安全能力、跨网可达性 | 见 §7 | 人工 | **当前唯一实际手段** |
 
 ### 2.3 各层要点

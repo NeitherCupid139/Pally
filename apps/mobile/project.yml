@@ -53,3 +53,29 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         # P0.11：R3 二次认证用设备原生认证（LocalAuthentication）。
         NSFaceIDUsageDescription: 用于确认高风险操作（审批）。
+
+  # 跨端 UI 自动化（TESTING.md「跨端 UI 层」）：在模拟器上真实点验，
+  # 把「人工视觉验收」变成可重复的断言的**补充**（不替代人眼）。
+  PallyUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: PallyUITests
+    dependencies:
+      - target: Pally
+    settings:
+      base:
+        TEST_TARGET_NAME: Pally
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: dev.pally.PallyUITests
+schemes:
+  Pally:
+    build:
+      targets:
+        Pally: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - PallyUITests
