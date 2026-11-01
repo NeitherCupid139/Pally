@@ -42,7 +42,9 @@ final class PallyBridgeComponent: NSObject, NshComponent {
             guard let prompt = args?["prompt"] as? String,
                   !prompt.trimmingCharacters(in: .whitespaces).isEmpty
             else { return }
-            IPCClient.shared.createTask(prompt: prompt) { result in
+            let botId = args?["botId"] as? String
+            let mode = (args?["mode"] as? String) ?? "queue"
+            IPCClient.shared.createTask(prompt: prompt, botId: botId, mode: mode) { result in
                 if case .failure(let e) = result {
                     NSLog("pally: 建任务失败：\(e.message)")
                 }

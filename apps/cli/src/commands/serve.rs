@@ -9,7 +9,12 @@ use pally::runtime::Runtime;
 
 /// 启动本地 IPC（**仅 loopback TCP**；UDS 是 PRD 允许的另一形态，当前未实现）；
 /// `relay` 给出时同时启动 Relay 出站端。
-pub async fn run(mut cfg: Config, bind: Option<String>, relay: Option<String>) -> Result<()> {
+pub async fn run(
+    mut cfg: Config,
+    bind: Option<String>,
+    relay: Option<String>,
+    offline: bool,
+) -> Result<()> {
     if let Some(b) = bind {
         cfg.bind = b;
     }
@@ -38,7 +43,12 @@ pub async fn run(mut cfg: Config, bind: Option<String>, relay: Option<String>) -
         pally::proactive::spawn(rt.clone(), pally::proactive::default_sources());
     }
 
-    api::server::Server::new(rt).serve(&bind).await?;
+    // `pally serve --offline`：离线模式必须传给 API 层，否则 IPC 触发的任务
+    // 仍走真实 provider（无 Key 直接失败），标志形同虚设。
+    api::server::Server::new(rt)
+        .with_offline(offline)
+        .serve(&bind)
+        .await?;
     Ok(())
 }
 

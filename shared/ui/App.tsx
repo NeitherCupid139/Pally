@@ -12,7 +12,14 @@
 
 import { computed, effect, setColorScheme, signal, View, type JSX } from "nsh"
 import { Modal } from "../components/src/kit/kit-overlays"
-import { PallyBridgeView, bridgeCommand, bridgeStatus, liveTasks } from "./src/bridge"
+import {
+  PallyBridgeView,
+  bridgeCommand,
+  bridgeStatus,
+  liveTasks,
+  requestTaskDetail,
+  taskDetail,
+} from "./src/bridge"
 import Chat, { type QueuedItem } from "./src/components/Chat"
 import BridgeBanner from "./src/components/BridgeBanner"
 import CommandPalette from "./src/components/CommandPalette"
@@ -319,8 +326,38 @@ export function App(): JSX.Element {
 
   // 真实闭环：监听 liveTasks()，当带有 bot:<id>: 标记的 CLI 任务完成时，将结果回填到对应 bot 的会话中
   const handledTaskIds = new Set<string>()
+  /** 完成但**结果被 brief 截断**的 bot 任务：等 `taskDetail` 拿全文再回填。
+   *  `task/list?brief=1` 的 `result` 截到 160 字（桌面桥用它省流量），
+   *  直接拿它渲染会把回答截断、并可能丢掉末尾的 ```ui 程序块。 */
+  const pendingBotResults = new Map<string, { botId: string; promptText: string }>()
   let initialTasksSeeded = false
   const sessionStartTime = Date.now()
+
+  // 任务详情的全文结果 → 回填到会话（见 pendingBotResults）。
+  effect(() => {
+    const d = taskDetail()
+    if (!d || !d.task) return
+    const id = d.task.id
+    const pending = pendingBotResults.get(id)
+    if (!pending) return
+    pendingBotResults.delete(id)
+    const result = (d.task.result ?? "").trim()
+    if (result) {
+      // 回答可能是「正文 + ```ui 程序块」：正文走文字气泡，校验通过的程序块走
+      // kind:"intelligent"（渲染成可交互卡片）。
+      const reply = parseReply(result)
+      if (reply.text) push(pending.botId, { id: uid(), kind: "bot", text: reply.text })
+      for (const program of reply.programs) {
+        push(pending.botId, { id: uid(), kind: "intelligent", program })
+      }
+    } else {
+      push(pending.botId, {
+        id: uid(),
+        kind: "system",
+        text: "任务已完成，但未返回文本回复。",
+      })
+    }
+  })
 
   effect(() => {
     const tasks = liveTasks()
@@ -400,17 +437,9 @@ export function App(): JSX.Element {
             queueItems = filtered
             queueChanged = true
           }
-          if (t.result && t.result.trim()) {
-            // 回答可能是「正文 + ```ui 程序块」（见 apps/cli 系统提示词）：正文走文字气泡，
-            // 校验通过的程序块走 kind:"intelligent"（渲染成可交互卡片）。
-            const reply = parseReply(t.result.trim())
-            if (reply.text) push(botId, { id: uid(), kind: "bot", text: reply.text })
-            for (const program of reply.programs) {
-              push(botId, { id: uid(), kind: "intelligent", program })
-            }
-          } else {
-            push(botId, { id: uid(), kind: "system", text: "任务已完成，但未返回文本回复。" })
-          }
+          // 拉全量详情再回填（`brief` 的 result 只有 160 字）。
+          pendingBotResults.set(t.id, { botId, promptText })
+          requestTaskDetail(t.id)
         } else if (
           (t.state === "failed" ||
             t.state === "rejected" ||

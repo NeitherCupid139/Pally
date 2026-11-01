@@ -429,12 +429,30 @@ final class IPCClient {
 
     /// 建任务并后台执行（`task.run`）。状态由轮询 `taskList` 呈现；
     /// 停在审批闸门时由原生审批界面决定（P0.11 边界）。
-    func createTask(prompt: String, completion: @escaping (Result<Void, IPCError>) -> Void) {
+    /// 建任务并后台执行（`task.run`）。
+    ///
+    /// `title` 必须带 `bot:<id>:<prompt>` 前缀（与桌面桥同形）：UI 靠它把
+    /// 任务与会话绑定——回填助手回复、清除排队项、引导/取消都依赖这个标记。
+    /// 早期 iOS 没带 title，任务与会话形同陌路（回复永远进不了聊天）。
+    func createTask(
+        prompt: String,
+        botId: String?,
+        mode: String = "queue",
+        completion: @escaping (Result<Void, IPCError>) -> Void
+    ) {
+        let title: String
+        if let botId, !botId.isEmpty {
+            title = mode == "steer" ? "bot:\(botId):[steer]:\(prompt)" : "bot:\(botId):\(prompt)"
+        } else {
+            title = prompt
+        }
         let body: [String: Any] = [
             "schema_version": 1,
             "idempotency_key": "bridge-create-\(Int(Date().timeIntervalSince1970 * 1000))",
             "client": "ios-bridge",
             "prompt": prompt,
+            "title": title,
+            "mode": mode,
         ]
         request("POST", "v1/task/run", body: body, nativeOnly: false) { result in
             switch result {

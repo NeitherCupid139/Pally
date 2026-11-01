@@ -204,7 +204,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
         Some(Cmd::Device { cmd }) => device::run(cfg, cmd),
         Some(Cmd::Model { cmd }) => model::run(cfg, cmd),
         Some(Cmd::Mcp { cmd }) => mcp::run(cfg, cmd),
-        Some(Cmd::Serve { bind, relay }) => commands::serve::run(cfg, bind, relay).await,
+        Some(Cmd::Serve { bind, relay }) => commands::serve::run(cfg, bind, relay, offline).await,
         Some(Cmd::Relay { cmd }) => relay::run(cfg, cmd).await,
         Some(Cmd::Cost { cmd }) => cost::run(cfg, cmd),
         Some(Cmd::Fed { cmd }) => federation::run(cfg, cmd),

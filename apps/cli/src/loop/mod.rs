@@ -349,10 +349,17 @@ pub fn stream_fn_for(provider: ModelProvider) -> StreamFn {
 pub fn offline_provider(replies: Vec<String>) -> (ModelProvider, rpi_ai::Model) {
     // 注意：`with_text` 是**追加**到同一条回复，不是排入多条回复；
     // 多段文本会被拼在一起，所以这里只取一条。
-    let text = replies
-        .into_iter()
-        .next()
-        .unwrap_or_else(|| "（离线模式：未配置模型）".to_string());
+    // `PALLY_FAUX_TEXT`：脚本化离线回复文本（验证「长回答回填」「```ui 程序块」
+    // 这类需要特定长度的场景；与 `PALLY_FAUX_TOOL` 同类，仅测试用）。
+    let text = std::env::var("PALLY_FAUX_TEXT")
+        .ok()
+        .filter(|t| !t.trim().is_empty())
+        .unwrap_or_else(|| {
+            replies
+                .into_iter()
+                .next()
+                .unwrap_or_else(|| "（离线模式：未配置模型）".to_string())
+        });
     let mut script = FauxScript::new();
     // 离线脚本工具调用（终端闭环验证用）：`PALLY_FAUX_TOOL=<工具名>` +
     // 可选 `PALLY_FAUX_TOOL_ARGS=<JSON>`。先发工具调用再给文本——

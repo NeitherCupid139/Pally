@@ -33,13 +33,26 @@ pub struct Server {
     pub runtime: Arc<Runtime>,
     /// 本地会话 token（每次 `serve` 启动重新生成）。
     pub token: String,
+    /// 离线模式（`pally serve --offline`）：IPC 触发的任务用 faux provider。
+    /// 之前这个全局标志被 `serve` 丢掉了，标志写着「使用 faux provider」却毫无作用。
+    pub offline: bool,
 }
 
 impl Server {
     pub fn new(runtime: Arc<Runtime>) -> Self {
         // 主 token 归 Runtime 所有（票据与主 token 的判定统一在 authenticate）。
         let token = runtime.instance_token.clone();
-        Self { runtime, token }
+        Self {
+            runtime,
+            token,
+            offline: false,
+        }
+    }
+
+    /// 设置离线模式（`pally serve --offline`）。
+    pub fn with_offline(mut self, offline: bool) -> Self {
+        self.offline = offline;
+        self
     }
 
     /// 启动监听。返回实际地址（端口可能由内核分配）。
@@ -118,6 +131,7 @@ impl Server {
     pub fn router(self) -> Router {
         let state = Arc::new(Inner {
             runtime: self.runtime,
+            offline: self.offline,
         });
         Router::new()
             .route("/v1/health", get(health))
@@ -172,6 +186,7 @@ impl Server {
 
 struct Inner {
     runtime: Arc<Runtime>,
+    offline: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -439,7 +454,7 @@ async fn task_run(
             }
             _ => {}
         });
-    let offline = false; // 模型走 BYOK / 配置的 provider；离线是终端全局参数
+    let offline = st.offline;
     tokio::spawn(async move {
         if let Err(e) = rt.run_task(&task_id, offline, observer).await {
             tracing::warn!(target: "pally::api", task = %task_id, "后台任务失败：{e}");

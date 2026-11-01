@@ -11,6 +11,11 @@ use pally::runtime::Runtime;
 
 /// 隔离运行时 + 它的 IPC 服务（绑 127.0.0.1:0）。
 async fn serve() -> (Arc<Runtime>, String, tempfile::TempDir) {
+    serve_with(false).await
+}
+
+/// 同 [`serve`]，但可开启离线模式（`pally serve --offline` 的等价物）。
+async fn serve_with(offline: bool) -> (Arc<Runtime>, String, tempfile::TempDir) {
     let tmp = tempfile::tempdir().expect("tempdir");
     let cfg = Config {
         data_dir: tmp.path().join("data"),
@@ -21,7 +26,7 @@ async fn serve() -> (Arc<Runtime>, String, tempfile::TempDir) {
     };
     std::fs::create_dir_all(&cfg.work_dir).expect("work dir");
     let rt = Arc::new(Runtime::open(cfg.clone()).expect("runtime"));
-    let server = pally::api::server::Server::new(Arc::clone(&rt));
+    let server = pally::api::server::Server::new(Arc::clone(&rt)).with_offline(offline);
     // serve 阻塞到进程结束——放到后台任务，另起一个探针绑固定端口拿地址。
     // 做法：先绑 127.0.0.1:0 拿到端口，再让 server 绑它（避免端口竞态）。
     let probe = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -338,4 +343,51 @@ async fn sync_resume_uses_global_position_not_task_seq() {
     });
     let (status, _) = http(&addr, "POST", "/v1/sync/ack", &token, Some(&legacy), true).await;
     assert_eq!(status, 200, "同值重放幂等放行");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn serve_offline_makes_ipc_tasks_use_faux_provider() {
+    // `pally serve --offline` 必须对 **IPC 触发的任务**生效：否则标志写着
+    // 「使用 faux provider」，实际仍走真实 provider（无 Key 直接失败）。
+    let (rt, addr, _tmp) = serve_with(true).await;
+    let token = rt.instance_token.clone();
+
+    let body = serde_json::json!({"schema_version": 1, "prompt": "离线跑一个"});
+    let (status, v) = http(&addr, "POST", "/v1/task/run", &token, Some(&body), false).await;
+    assert_eq!(status, 200, "{v}");
+    let id = v["data"]["task"]["id"]
+        .as_str()
+        .expect("task id")
+        .to_string();
+
+    // 等它跑到终态（faux 很快）。
+    let mut state = String::new();
+    for _ in 0..40 {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let (_, v) = http(
+            &addr,
+            "GET",
+            &format!("/v1/task/show?id={id}"),
+            &token,
+            None,
+            false,
+        )
+        .await;
+        state = v["data"]["state"].as_str().unwrap_or_default().to_string();
+        if ["succeeded", "failed", "rejected", "timed_out", "cancelled"].contains(&state.as_str()) {
+            break;
+        }
+    }
+    assert_eq!(state, "succeeded", "离线模式下任务应成功完成：{state}");
+    let (_, v) = http(
+        &addr,
+        "GET",
+        &format!("/v1/task/show?id={id}"),
+        &token,
+        None,
+        false,
+    )
+    .await;
+    let result = v["data"]["result"].as_str().unwrap_or_default();
+    assert!(!result.is_empty(), "离线模式应产出 faux 文本：{v}");
 }
