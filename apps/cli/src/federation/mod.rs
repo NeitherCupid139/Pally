@@ -195,7 +195,9 @@ pub fn key_id_of(vk: &VerifyingKey) -> String {
 pub fn validate_device_id(device_id: &str) -> Result<()> {
     let ok = device_id.len() == 36
         && device_id.starts_with("dev_")
-        && device_id[4..].chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase());
+        && device_id[4..]
+            .chars()
+            .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase());
     if ok {
         Ok(())
     } else {
@@ -946,19 +948,20 @@ pub fn receive(
     })
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
 
     #[test]
     fn validate_device_id_rejects_names_and_bad_shapes() {
         assert!(crate::federation::validate_device_id("bob").is_err());
         assert!(crate::federation::validate_device_id("dev_short").is_err());
-        assert!(crate::federation::validate_device_id(
-            "dev_0123456789ABCDEF0123456789abcdef"
-        )
-        .is_err());
-        assert!(crate::federation::validate_device_id(
-            "dev_0123456789abcdef0123456789abcdef"
-        )
-        .is_ok());
+        assert!(
+            crate::federation::validate_device_id("dev_0123456789ABCDEF0123456789abcdef").is_err()
+        );
+        assert!(
+            crate::federation::validate_device_id("dev_0123456789abcdef0123456789abcdef").is_ok()
+        );
     }
 
     #[test]
@@ -972,10 +975,6 @@ pub fn receive(
         let ok = base64::engine::general_purpose::STANDARD.encode([7u8; 32]);
         assert!(crate::federation::validate_public_b64(&ok).is_ok());
     }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
 
     fn fields() -> serde_json::Map<String, serde_json::Value> {
         let mut m = serde_json::Map::new();
