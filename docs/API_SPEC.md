@@ -8,7 +8,7 @@
 | 首次成文 | 2026-10-24 |
 | 最近更新 | 2026-10-24 |
 | 上游依据 | `docs/ARCHITECTURE.md` v0.12.0-draft §2.4、§2.4.1、§4；`docs/PRD.md` v0.10.0-draft §3.4、§6.3；源码 `apps/cli/src/api/`、`apps/cli/src/runtime/mod.rs`、`apps/cli/src/device/mod.rs`、`apps/cli/src/secret/mod.rs`、`apps/cli/src/model/import.rs`、`apps/cli/README.md`、`shared/ui/src/bridge.tsx`、`apps/server/src/index.ts` |
-| 下游文档 | `shared/ui/`（类型由本契约生成，不手写）、`apps/desktop` / `apps/mobile`（宿主壳按本规格接入）、`apps/server`（控制面同形骨架） |
+| 下游文档 | `shared/ui/`（类型由本契约生成，不手写）、`apps/desktop` / `apps/mobile`（宿主壳按本规格接入）、`apps/server`（控制面与数据面已实现，尚未真云部署） |
 
 > **本文写什么**：Typed Client API v1 的**逐端点契约**（传输、鉴权、请求/响应、错误码、版本规则）与**宿主桥 PallyBridge v1** 的事件/命令。
 >
@@ -122,7 +122,7 @@ sequenceDiagram
 | `task.*` | `POST /task/create`、`POST /task/run`、`GET /task/list`、`GET /task/show`、`POST /task/cancel`、`POST /task/steer`、`POST /task/resume`、`POST /task/abandon`、`POST /task/dep`、`POST /task/schedule`、`GET /task/graph` | 已实现（P0.8 / P0.9；`resume`/`abandon` 于 2026-11-02 补齐 IPC 端点；`dep`/`schedule`/`graph` 于 2026-11-02 随 P3.2 新增） |
 | `approval.*` | `GET /approval/list`、`POST /approval/decide` | 已实现（P0.3 / P0.11）；`decide` 后**真正执行**待决请求（G-8 关闭） |
 | `policy.*` | `POST /policy/evaluate` | 已实现（P0.3，只判定不执行） |
-| `grant.*` | —— | 未实现（P2.5 范围：授权持久化与撤销） |
+| `grant.*` | —— | **不新增该方法族**：P2.5 的「范围有限、可撤销、有期限」已由 `federation.rule` / `federation.permit` 提供（判定见 `federation::authorize_share`），授权入口是 CLI 与原生面板；`PERMISSIONS.md` G-6 已同步 |
 | `connector.*` | `GET /connector/mail/list`、`GET /connector/reminders/list`、`GET /connector/calendar/list` | 只读列表已实现（P0 连接器）；写操作走工具（R2 审批）。独立 Connector Host 目录为空，能力由 `tools/` 承担 |
 | `device.*` | `POST /device/register`、`GET /device/list`、`POST /device/revoke`、`POST /device/heartbeat`、`POST /device/pubkey` | 已实现（P0.12 + P1.1：心跳与 Ed25519 公钥） |
 | `auth.ticket` | `POST /auth/ticket` | 已实现（P0.12，唯一无鉴权端点；响应附 E2E 根） |
@@ -415,7 +415,6 @@ sequenceDiagram
 | `not_found` | 404 | `task.show` / `approval.decide` 目标不存在 | `任务不存在` / `审批请求不存在` |
 | `internal` | 500 | `internal()` 包装内部 `Error` | 透出内部错误文本 |
 | `bad_request` | 400 | 仅 `apps/server` 骨架（缺 `name`） | `缺少 name` |
-| `not_implemented` | 501 | 仅 `apps/server` 骨架（P1.1 前） | `P1.1 启用（P0 由 pally CLI 本地承载）` |
 
 > 框架级错误（axum 的缺 JSON body、非法 JSON、方法/路径不匹配）**不经过**上述信封，返回 axum 默认响应。客户端应把「非 `application/json` 或非 `status` 字段」视为传输层错误单独处理。
 

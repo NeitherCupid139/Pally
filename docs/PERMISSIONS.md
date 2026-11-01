@@ -514,8 +514,8 @@ tool_started.params_hash
 | G-3 | 无「未知结果」状态，`retryable` 未被消费 | 无法按工具声明决定「能否自动重试」 | P0.4 |
 | G-4 | ~~审批复用不过滤已过期 `pending`~~ **已关闭（2026-11-02）** | `find_pending_approval` 只复用 `expires_at = 0` 或未过期的 pending；回归测试（过期后重提请新建一条、未过期复用） | — |
 | G-5 | ~~`step_seq` 不递增~~ **已关闭（2026-11-02）** | 每次工具调用 `bump_step_seq` 递增（幂等键＝task:step:params_hash）；单测覆盖 | — |
-| G-6 | `Grant` 无持久化、无 `grant.*` 端点、无撤销 CLI；`scope` / `recipient` / `revocable` 不参与判定 | 「持续规则」「最小范围」「可撤销」目前只是结构占位 | P2.5（含 P2.3 / P2.4） |
-| G-7 | `Decision.grant` 不落库；审计无 `policy_version` / 授权 id | 只能回溯到审批，不能回溯到授权 | P0.3 / P2.6 |
+| ~~G-6~~ | **已闭合（P2.5，2026-11-02）**：持续授权由 `federation_rules` 落地（`scope` 字段集 / `peer` 即 recipient / `expires_at` 必填 / `revoked_at` 即时生效），判定见 `federation::authorize_share`（默认不分享）；CLI `pally fed rule add|revoke|list` 与一次性许可 `fed permit`。**不新增 `grant.*` 方法族** | 已闭合 | — |
+| G-7 | **部分闭合（P2.6）**：联邦共享的审计便签已记录**授权来源**（permit id / rule id）；仍缺：`Decision.grant` 不落库、审计无 `policy_version` | 单个工具调用的授权只能回溯到审批，不能回溯到「哪条静态 Grant 放行」 | P0.3（`policy_version` 入审计）/ P2.6（已做联邦部分） |
 | G-8 | ~~IPC `approval.decide` 不消费 `pending_exec`~~ **已关闭（2026-11-02）** | IPC 批准后后台 `execute_pending_approval` 真正执行（实测：批准 → 工具执行 `ipc-approved` → 任务 `succeeded`，审计 seq 1–16 完整；执行前先摘除 pending，至多一次） | — |
 | G-9 | 二次认证只判「是否提供」，不验证内容 | 因子校验的可信度完全落在宿主原生路径 | P0.11 |
 | G-10 | ~~无签名下发模块；离线吊销过期策略未定义~~ **已关闭（2026-11-02）** | 发布链实测（DEPLOYMENT §9）+ 两端设备端验签接线 + 离线吊销单测（序列回退拒绝） | — |

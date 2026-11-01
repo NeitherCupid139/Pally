@@ -57,7 +57,7 @@
 | --- | --- | --- | --- |
 | 无 UI | 纯终端子命令即可创建、执行、审批、审计任务 | `main.rs` 的 `Cmd` 枚举；`serve` 是可选入口 | 不启动 `serve` 时没有任何 UI/IPC 依赖 |
 | 无网络 | `pally run --offline` 走 `faux` provider，不访问任何模型端点 | `Runtime::run_task(offline = true)` 把 `spec.provider` / `spec.id` 置为 `faux`；`model::resolve` 的 `faux` 分支 | **非离线模式仍要访问 provider 端点**；`POST /v1/task/run` 中 `offline` 硬编码为 `false` |
-| 无 Relay | 本地闭环不经过 `apps/server`；设备票据在本地签发与校验 | `device/mod.rs` 的 HMAC 票据；`Runtime::authenticate` | `apps/server` 只是契约同形骨架，本地路径不经过它 |
+| 无 Relay | 本地闭环不经过 `apps/server`；设备票据在本地签发与校验 | `device/mod.rs` 的 HMAC 票据；`Runtime::authenticate` | `apps/server` 已实现控制面与数据面，但本地路径仍不经过它 |
 
 因此「无网络」的准确含义是：**用离线 provider 时，整条业务链路（状态机、策略、审批、工具、存储、审计）不依赖远端**；需要真实模型时必须有网络与 Key。这一点不应被读成「任何模式下都不联网」。
 
@@ -528,7 +528,7 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 | P1.7 用量记账 | 已实现（成本基线的原料）；月成本实测未做 | `usage_records`、`pally usage`、`/v1/usage` |
 | Connector Host（独立目录） | 独立 `connectors/` 目录**未建**；连接器能力由 `tools/`（mail / reminders / calendar）承担，并经 `connector/*/list` 端点上浮 | `apps/cli/src/tools/`；`apps/cli/src/connectors/` 仍为空 |
 | Federation（跨 Bot，P2.1–P2.7） | **已实现**：Ed25519 身份 + 信封 + 防重放 + 字段白名单 + 许可/规则 + 回执 + 编排 | `apps/cli/src/federation/mod.rs`；`docs/MULTI_AGENT.md` §4 |
-| `grant.*` 对外接口（授权与撤销） | **未实现** | P2.5；见 `PERMISSIONS.md` G-6/G-7 |
+| `grant.*` 对外接口（授权与撤销） | **不新增该方法族**：能力由 `federation.rule` / `federation.permit` 提供（P2.5 已落地，默认不分享、可撤销、有期限） | `PERMISSIONS.md` G-6 |
 | Relay / `apps/server` 数据面 | **已实现**（Cloudflare edition） | `docs/PROTOCOL.md`；`apps/server/src/tunnel.ts` |
 
 ### 13.2 已知实现差距（以代码为准，不是承诺）
