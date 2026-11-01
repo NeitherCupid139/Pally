@@ -74,6 +74,15 @@ pub enum FedCmd {
         #[arg(long, default_value_t = 20)]
         limit: usize,
     },
+    /// **传输**：把信封投给对端 agent（经 Relay 隧道；成功即送达）
+    Transmit {
+        /// 信封文件（`fed send` 产出的 JSON）
+        #[arg(long)]
+        r#in: String,
+        /// 目标对端 device_id
+        #[arg(long)]
+        to: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -457,6 +466,39 @@ pub fn run(cfg: Config, cmd: FedCmd) -> Result<()> {
                 "federation: 投递确认 {}（对端 {}）",
                 receipt.message_id, receipt.from
             ));
+            Ok(())
+        }
+        FedCmd::Transmit { r#in, to } => {
+            let raw = std::fs::read_to_string(&r#in)
+                .map_err(|e| Error::config(format!("读取 {in} 失败：{e}")))?;
+            let env: federation::Envelope = serde_json::from_str(&raw)
+                .map_err(|e| Error::config(format!("信封格式非法：{e}")))?;
+            if env.recipient != to {
+                return Err(Error::config("信封收件人与目标对端不一致"));
+            }
+            // 授权在签发时已完成（一次性许可被消费 / 持续规则覆盖）；传输阶段
+            // 只做一致性检查，不重复消费许可。
+            // 走本机 IPC 的 federation/send（原生专用）——壳与终端同一路径。
+            let ep = pally::ipc_client::discover()
+                .map_err(|e| Error::config(format!("找不到本机 CLI（先跑 pally serve）：{e}")))?;
+            let body = serde_json::json!({
+                "schema_version": 1,
+                "peer": to,
+                "envelope": raw,
+            });
+            let resp = pally::ipc_client::post_native(&ep, "/v1/federation/send", &body)
+                .map_err(|e| Error::config(format!("投递失败：{e}")))?;
+            let delivered = resp["data"]["delivered"].as_bool().unwrap_or(false);
+            println!(
+                "信封 {} → {}：{}",
+                env.message_id,
+                to,
+                if delivered {
+                    "已送达"
+                } else {
+                    "已进入待发队列（对端离线）"
+                }
+            );
             Ok(())
         }
         FedCmd::Outbox { limit } => {

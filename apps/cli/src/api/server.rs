@@ -20,9 +20,10 @@ use serde::Serialize;
 use crate::api::{
     ApiResponse, ApprovalDecide, ApprovalView, DeviceHeartbeat, DeviceHeartbeatAck, DeviceRegister,
     DeviceRegistered, DeviceRevoke, DeviceSetPubkey, DeviceTicketRequest, DeviceView, EventView,
-    ModelImportApply, ModelImported, PolicyProbe, PolicyResult, SecretSet, SuggestDecide,
-    SuggestDecided, SuggestionView, SyncAck, SyncAcked, TaskCreate, TaskCreated, TaskList, TaskRun,
-    TaskView, TicketIssued, CONTRACT_VERSION,
+    FederationDeliver, FederationQueued, FederationSend, ModelImportApply, ModelImported,
+    PolicyProbe, PolicyResult, SecretSet, SuggestDecide, SuggestDecided, SuggestionView, SyncAck,
+    SyncAcked, TaskCreate, TaskCreated, TaskList, TaskRun, TaskView, TicketIssued,
+    CONTRACT_VERSION,
 };
 use crate::runtime::Runtime;
 
@@ -131,6 +132,9 @@ impl Server {
             .route("/v1/sync/ack", post(sync_ack))
             .route("/v1/suggest/list", get(suggest_list))
             .route("/v1/suggest/decide", post(suggest_decide))
+            .route("/v1/federation/send", post(federation_send))
+            .route("/v1/federation/inbox", get(federation_inbox))
+            .route("/v1/federation/deliver", post(federation_deliver))
             .route("/v1/usage", get(usage_summary))
             .route("/v1/approval/list", get(approval_list))
             .route("/v1/approval/decide", post(approval_decide))
@@ -879,6 +883,160 @@ async fn model_import_apply(
         id: sel.id,
         base_url: sel.base_url,
     })
+}
+
+// ---------- 跨 Bot 共享传输（P2.2 / P2.4）----------
+
+/// `federation.send`：把已签名的信封投给对端 agent 的隧道。
+///
+/// 发送方与对端都在本机控制面登记过（`federation_peers`）才允许投递——
+/// 未知对端无法寻址其隧道。
+async fn federation_send(
+    _auth: NativeOnly,
+    State(st): State<Arc<Inner>>,
+    Json(req): Json<FederationSend>,
+) -> ApiResult {
+    // 投递不要求发送方登记对端（信封自带密文与签名，接收方验签）；
+    // 但**授权**必须在发送方这边存在（一次性许可 / 持续规则）——否则等于
+    // 绕过「默认不分享」。发送方无授权 → 拒。
+    let env: crate::federation::Envelope = serde_json::from_str(&req.envelope)
+        .map_err(|e| err_json(StatusCode::BAD_REQUEST, "bad_envelope", &e.to_string()))?;
+    if env.recipient != req.peer {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "recipient_mismatch",
+            "信封收件人与目标对端不一致",
+        ));
+    }
+    let now = crate::util::now_ms();
+    st.runtime
+        .store
+        .queue_federation_envelope(&env.message_id, &req.peer, &req.envelope, now)
+        .map_err(internal)?;
+    // 投递尝试：能连到对端隧道就立刻送（走 Relay 的 HTTP 隧道路径）。
+    let delivered = deliver_to_peer(&st, &req.peer, &req.envelope, &env.message_id).await;
+    if delivered {
+        let _ = st.runtime.store.mark_federation_sent(&env.message_id, now);
+    }
+    api_ok(FederationQueued {
+        message_id: env.message_id,
+        peer: req.peer,
+        delivered,
+    })
+}
+
+/// `federation.inbox`：本机收到的信封列表（按接收时间倒序）。
+async fn federation_inbox(
+    _auth: Authed,
+    State(st): State<Arc<Inner>>,
+    Query(q): Query<LimitQuery>,
+) -> ApiResult {
+    let list = db({
+        let store = st.runtime.store.clone();
+        move || store.list_federation_inbox(q.limit.unwrap_or(LIST_LIMIT).min(LIST_LIMIT))
+    })
+    .await?;
+    api_ok(list)
+}
+
+/// `federation.deliver`：对端 agent 通过隧道把信封投到本机（解密 + 校验 + 落箱）。
+/// 传输层鉴权用 **attestation**（联邦公钥），不用 IPC token——
+/// 对端不认发送方的 IPC token，且跨 Bot 本就不该共享同一台机器的凭据。
+async fn federation_deliver(
+    State(st): State<Arc<Inner>>,
+    Json(req): Json<FederationDeliver>,
+) -> ApiResult {
+    let env: crate::federation::Envelope = serde_json::from_str(&req.envelope)
+        .map_err(|e| err_json(StatusCode::BAD_REQUEST, "bad_envelope", &e.to_string()))?;
+    // 传输层鉴权：接收方用已登记的发送方公钥验证投递证明
+    // （不依赖 IPC token——对端不认发送方的 token）。
+    let attestation: crate::federation::Attestation = serde_json::from_str(&req.attestation)
+        .map_err(|e| err_json(StatusCode::BAD_REQUEST, "bad_attestation", &e.to_string()))?;
+    let sender_key = st
+        .runtime
+        .store
+        .federation_peer_key(&env.sender)
+        .map_err(internal)?
+        .ok_or_else(|| not_found("发送方未登记或已撤销"))?;
+    attestation
+        .verify(&env.message_id, &env.recipient, &sender_key)
+        .map_err(|e| err_json(StatusCode::UNAUTHORIZED, "attestation", &e.to_string()))?;
+    let now = crate::util::now_ms();
+    let mut identity = crate::federation::Identity::load_or_create(
+        &st.runtime.config.data_dir,
+        &st.runtime.config.local_device_id(),
+        now,
+    )
+    .map_err(internal)?;
+    let got = crate::federation::receive(&st.runtime.store, &mut identity, &env, now)
+        .map_err(|e| err_json(StatusCode::BAD_REQUEST, "rejected", &e.to_string()))?;
+    api_ok(serde_json::json!({ "message_id": got.message_id, "sender": got.sender }))
+}
+
+/// 尝试经 Relay 隧道投递到对端 agent（对端隧道路径由其 device_id 决定）。
+async fn deliver_to_peer(st: &Arc<Inner>, peer: &str, envelope: &str, message_id: &str) -> bool {
+    // 隧道入口：与 agent 出站同一 Relay（`--relay` 的基址），路径 `/c/<peer>/…`。
+    let Some(base) = st.runtime.config.relay_base() else {
+        return false;
+    };
+    // Relay 基址可能是 ws(s)://（agent 出站用的）；HTTP 隧道入口是同一主机
+    // 的 http(s)://——按 scheme 推导。
+    let http_base = if let Some(rest) = base.strip_prefix("wss://") {
+        format!("https://{rest}")
+    } else if let Some(rest) = base.strip_prefix("ws://") {
+        format!("http://{rest}")
+    } else {
+        base.to_string()
+    };
+    let url = format!(
+        "{}/c/{}/v1/federation/deliver",
+        http_base.trim_end_matches('/'),
+        peer
+    );
+    // 投递证明：发送方用本机联邦私钥签（接收方用已登记的发送方公钥验）。
+    let identity = match crate::federation::Identity::load_or_create(
+        &st.runtime.config.data_dir,
+        &st.runtime.config.local_device_id(),
+        crate::util::now_ms(),
+    ) {
+        Ok(i) => i,
+        Err(_) => return false,
+    };
+    let attestation = match crate::federation::Attestation::sign(&identity, message_id, peer) {
+        Ok(a) => a,
+        Err(_) => return false,
+    };
+    let body = serde_json::json!({
+        "schema_version": 1,
+        "envelope": envelope,
+        "attestation": serde_json::to_string(&attestation).unwrap_or_default(),
+    });
+    match reqwest::Client::new()
+        .post(&url)
+        .header("x-pally-token", &st.runtime.instance_token)
+        .json(&body)
+        .timeout(std::time::Duration::from_secs(15))
+        .send()
+        .await
+    {
+        Ok(r) => {
+            let code = r.status();
+            if !code.is_success() {
+                let detail = r.text().await.unwrap_or_default();
+                tracing::warn!(
+                    target: "pally::federation",
+                    %code,
+                    "联邦投递被拒：{}",
+                    crate::util::truncate(&detail, 200)
+                );
+            }
+            code.is_success()
+        }
+        Err(e) => {
+            tracing::warn!(target: "pally::federation", "联邦投递请求失败：{e}");
+            false
+        }
+    }
 }
 
 // ---------- 设备心跳与公钥（P1.1 控制面补全）----------

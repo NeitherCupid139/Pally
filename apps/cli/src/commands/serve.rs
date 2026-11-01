@@ -12,12 +12,17 @@ pub async fn run(mut cfg: Config, bind: Option<String>, relay: Option<String>) -
     if let Some(b) = bind {
         cfg.bind = b;
     }
+    // Relay 基址先落进 config（联邦投递要用同一条隧道），再开 Runtime。
+    let relay = relay.or_else(|| std::env::var("PALLY_RELAY_URL").ok());
+    if relay.is_some() {
+        cfg.relay = relay.clone();
+    }
     let bind = cfg.bind.clone();
     let rt = Arc::new(Runtime::open(cfg)?);
 
     // Relay 出站端（P1.2）：CLI 主动出站连 Relay，把远端客户端的请求
     // 转给本进程的 loopback IPC。Relay 不可达不影响本地闭环（退避重连）。
-    if let Some(relay_url) = relay.or_else(|| std::env::var("PALLY_RELAY_URL").ok()) {
+    if let Some(relay_url) = relay.clone() {
         let rt2 = rt.clone();
         tokio::spawn(async move {
             if let Err(e) = pally::relay_agent::run(rt2, relay_url).await {

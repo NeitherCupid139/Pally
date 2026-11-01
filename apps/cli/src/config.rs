@@ -32,6 +32,9 @@ pub struct Config {
     pub retention_days: u32,
     /// 主动服务（P1.4/P1.5）配置。默认关——主动行为必须显式开启。
     pub proactive: ProactiveConfig,
+    /// Relay 基址（ws(s)://…，P1.2 数据面）。空 = 不出站。
+    /// 命令行 `--relay` 与环境变量 `PALLY_RELAY_URL` 优先于本项。
+    pub relay: Option<String>,
 }
 
 /// 主动服务流水线配置（PRD §7.2：免打扰、分级、摘要合并、频率上限）。
@@ -72,6 +75,7 @@ impl Default for Config {
             log_body: false,
             retention_days: 30,
             proactive: ProactiveConfig::default(),
+            relay: None,
         }
     }
 }
@@ -103,6 +107,11 @@ impl Config {
         }
         if let Ok(v) = std::env::var("PALLY_BIND") {
             cfg.bind = v;
+        }
+        if let Ok(v) = std::env::var("PALLY_RELAY_URL") {
+            if !v.trim().is_empty() {
+                cfg.relay = Some(v);
+            }
         }
         if let Ok(v) = std::env::var("PALLY_MAX_STEPS") {
             cfg.max_steps = v
@@ -137,6 +146,7 @@ impl Config {
             log_body: Option<bool>,
             retention_days: Option<u32>,
             proactive: Option<ProactiveConfig>,
+            relay: Option<String>,
         }
         let fc: FileConfig = toml::from_str(&text)
             .map_err(|e| Error::config(format!("config.toml 解析失败：{e}")))?;
@@ -167,6 +177,9 @@ impl Config {
         if let Some(v) = fc.proactive {
             self.proactive = v;
         }
+        if let Some(v) = fc.relay {
+            self.relay = Some(v);
+        }
         Ok(())
     }
 
@@ -187,6 +200,27 @@ impl Config {
                 std::fs::set_permissions(&self.data_dir, std::fs::Permissions::from_mode(0o700));
         }
         Ok(())
+    }
+
+    /// Relay 基址（ws(s)://…）；空 = 未配置（不出站）。
+    pub fn relay_base(&self) -> Option<String> {
+        self.relay
+            .as_ref()
+            .map(|r| r.trim().to_string())
+            .filter(|r| !r.is_empty())
+    }
+
+    /// 本机 Federation 设备 id（复用出站 agent 身份；没有就生成一个）。
+    pub fn local_device_id(&self) -> String {
+        let agent = self.data_dir.join("relay_agent.json");
+        if let Ok(raw) = std::fs::read_to_string(&agent) {
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) {
+                if let Some(id) = v["device_id"].as_str() {
+                    return id.to_string();
+                }
+            }
+        }
+        format!("dev_{}", uuid::Uuid::now_v7().simple())
     }
 
     pub fn db_path(&self) -> PathBuf {

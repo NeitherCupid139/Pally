@@ -176,6 +176,13 @@ const MIGRATIONS: &[&str] = &[
     "#,
     // v13：投递回执（P2.4 双边回执）——发送方记录「对端已确认收到」。
     r#"
+    CREATE TABLE IF NOT EXISTS federation_outbox (
+        message_id  TEXT PRIMARY KEY,
+        peer        TEXT NOT NULL,
+        envelope    TEXT NOT NULL,   -- 完整信封（含密文载荷）
+        queued_at   INTEGER NOT NULL,
+        sent_at     INTEGER
+    );
     CREATE TABLE IF NOT EXISTS federation_receipts (
         message_id  TEXT PRIMARY KEY,
         peer        TEXT NOT NULL,
@@ -1510,6 +1517,55 @@ impl Store {
                 })?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
             Ok(rows)
+        })
+    }
+
+    /// 入待发队列（未送达的信封）。
+    pub fn queue_federation_envelope(
+        &self,
+        message_id: &str,
+        peer: &str,
+        envelope_json: &str,
+        now_ms: i64,
+    ) -> Result<()> {
+        self.with(|conn| {
+            conn.execute(
+                "INSERT OR REPLACE INTO federation_outbox (message_id, peer, envelope, queued_at, sent_at)
+                 VALUES (?1, ?2, ?3, ?4, NULL)",
+                params![message_id, peer, envelope_json, now_ms],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// 取出待发队列（按入队顺序）。
+    pub fn pending_federation_envelopes(&self) -> Result<Vec<(String, String, String)>> {
+        self.with(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT message_id, peer, envelope FROM federation_outbox
+                 WHERE sent_at IS NULL ORDER BY queued_at",
+            )?;
+            let rows = stmt
+                .query_map([], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                    ))
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+    }
+
+    /// 标记已送达。
+    pub fn mark_federation_sent(&self, message_id: &str, now_ms: i64) -> Result<()> {
+        self.with(|conn| {
+            conn.execute(
+                "UPDATE federation_outbox SET sent_at = ?1 WHERE message_id = ?2",
+                params![now_ms, message_id],
+            )?;
+            Ok(())
         })
     }
 

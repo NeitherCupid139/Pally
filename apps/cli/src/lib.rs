@@ -34,6 +34,7 @@ pub mod e2e;
 pub mod engine;
 pub mod error;
 pub mod federation;
+pub mod ipc_client;
 pub mod logging;
 pub mod mcp;
 pub mod model;

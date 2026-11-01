@@ -585,6 +585,48 @@ pub fn authorize_with_permit(
     }
 }
 
+/// 投递证明（attestation）：发送方对「这条信封确实由我发出」的签名。
+///
+/// 传输层鉴权：隧道投递**不依赖** IPC token（对端不认发送方的 token），
+/// 而是靠联邦公钥——接收方用已登记的发送方公钥验证本证明（AAD 绑定
+/// message_id + recipient，改一个字段即失效）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Attestation {
+    pub message_id: String,
+    pub recipient: String,
+    /// 发送方签名（base64）。
+    pub sig: String,
+}
+
+impl Attestation {
+    /// 签发（发送方）。
+    pub fn sign(identity: &Identity, message_id: &str, recipient: &str) -> Result<Self> {
+        let mut a = Attestation {
+            message_id: message_id.to_string(),
+            recipient: recipient.to_string(),
+            sig: String::new(),
+        };
+        a.sig = identity.sign(&a.signing_bytes())?;
+        Ok(a)
+    }
+
+    pub fn signing_bytes(&self) -> Vec<u8> {
+        canonical(&serde_json::json!({
+            "message_id": self.message_id,
+            "recipient": self.recipient,
+        }))
+        .into_bytes()
+    }
+
+    /// 校验（接收方，用已登记的发送方公钥）。
+    pub fn verify(&self, message_id: &str, recipient: &str, sender_public_b64: &str) -> Result<()> {
+        if self.message_id != message_id || self.recipient != recipient {
+            return Err(Error::config("投递证明与信封不匹配"));
+        }
+        verify_b64(sender_public_b64, &self.signing_bytes(), &self.sig)
+    }
+}
+
 /// 投递回执（P2.4 双边回执）：接收方对「已收到某条消息」的签名确认。
 ///
 /// 回执只声明「收到」，**不**回传任何字段内容（避免回执本身成为新的泄露面）。

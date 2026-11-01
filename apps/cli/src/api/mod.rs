@@ -369,6 +369,39 @@ pub struct SuggestDecided {
     pub task: Option<TaskView>,
 }
 
+/// `federation.*`（P2.2/P2.4）—— 跨 Bot 共享的传输层。
+///
+/// 走既有 Relay 隧道（`/c/<device_id>/…` 同一契约）：`send` 把**已加密**的
+/// 信封投给对端 agent 的隧道；`inbox` 列出本机收到的信封。
+/// 加密与授权在 `federation` 模块（业务判定全在 CLI，壳只转发）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FederationSend {
+    #[serde(flatten)]
+    pub meta: RequestMeta,
+    /// 收件方 device_id（必须是已登记的对端）。
+    pub peer: String,
+    /// 待发信封（JSON 字符串；必须是签好名的完整信封）。
+    pub envelope: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FederationDeliver {
+    #[serde(flatten)]
+    pub meta: RequestMeta,
+    /// 送达的信封（JSON 字符串）。
+    pub envelope: String,
+    /// 投递证明（发送方签名）——传输层鉴权：接收方用已登记的发送方公钥验证。
+    pub attestation: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FederationQueued {
+    pub message_id: String,
+    pub peer: String,
+    /// 是否已送达（false = 仍在待发队列）。
+    pub delivered: bool,
+}
+
 /// `model.import.*` —— 模型配置一键导入（P0.13）。
 ///
 /// 扫描结果**不含密钥**（只有 `has_key`），可安全展示；apply 才会从来源

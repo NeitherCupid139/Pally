@@ -567,11 +567,18 @@ async function hmacHex(key: Uint8Array, data: string): Promise<string> {
  * （数据面不依赖控制面可用性，ADR-0004 的故障隔离）。
  */
 export async function authorizeDevice(
-  env: { TICKET_SECRET?: string } | RelayEnv,
+  env: { TICKET_SECRET?: string; TICKET_SECRETS?: string } | RelayEnv,
   ticket: string,
 ): Promise<{ ok: true; deviceId: string } | { ok: false; message: string }> {
-  const secret = (env as { TICKET_SECRET?: string }).TICKET_SECRET
-  if (!secret) {
+  // 多个 CLI 实例各自签票 → Relay 接受**一组**信任根：
+  // `TICKET_SECRETS`（逗号分隔的 hex）优先，退回单个 `TICKET_SECRET`。
+  const raw = (env as { TICKET_SECRET?: string; TICKET_SECRETS?: string }).TICKET_SECRETS
+    ?? (env as { TICKET_SECRET?: string }).TICKET_SECRET
+  const secrets = (raw ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0)
+  if (secrets.length === 0) {
     return { ok: false, message: "Relay has no ticket secret" }
   }
   if (!ticket.startsWith("tk1.")) return { ok: false, message: "Bad ticket format" }
@@ -581,9 +588,21 @@ export async function authorizeDevice(
   const body = rest.slice(0, dot)
   const macHex = rest.slice(dot + 1)
 
-  const key = hexToBytes(secret)
-  const expect = await hmacHex(key, HMAC_DOMAIN + body)
-  if (expect !== macHex) return { ok: false, message: "Ticket signature mismatch" }
+  // 逐个信任根试：任一验过即通过（多实例自托管共用一个 Relay）。
+  let verified = false
+  for (const secret of secrets) {
+    try {
+      const key = hexToBytes(secret)
+      const expect = await hmacHex(key, HMAC_DOMAIN + body)
+      if (expect === macHex) {
+        verified = true
+        break
+      }
+    } catch {
+      // 畸形密钥：跳过（配置错误不该让整张票都不可用）。
+    }
+  }
+  if (!verified) return { ok: false, message: "Ticket signature mismatch" }
 
   let payload: { d?: unknown; e?: unknown; n?: unknown }
   try {
