@@ -72,17 +72,7 @@ export function TasksTooltipCard(props: {
   }
 
   return (
-    <View
-      style={{
-        width: 280,
-        padding: 14,
-        borderRadius: 20,
-        backgroundColor: "#F2F7FF",
-        boxShadow: "0 0 0 1px rgba(0,122,255,0.12), 0 12 32 rgba(0,0,0,0.10)",
-      }}
-    >
-
-      <View style={{ gap: 5 }}>
+    <View style={{ width: 280, gap: 5 }}>
         {displayTasks().map((t) => {
           const isDone = t.kind === "done"
           const isNeeds = t.kind === "needs"
@@ -92,10 +82,13 @@ export function TasksTooltipCard(props: {
                 flexDirection: "row",
                 alignItems: "center",
                 gap: 8,
-                backgroundColor: "rgba(0,0,0,0.025)",
-                borderRadius: 10,
-                paddingHorizontal: 9,
-                paddingVertical: 7,
+                backgroundColor: "rgba(255,255,255,0.92)",
+                borderRadius: 12,
+                borderWidth: 1,
+                borderColor: "rgba(0,0,0,0.05)",
+                paddingHorizontal: 11,
+                paddingVertical: 9,
+                boxShadow: "0 4 14 rgba(0,0,0,0.06)",
               }}
             >
               <View
@@ -133,8 +126,6 @@ export function TasksTooltipCard(props: {
             </View>
           )
         })}
-      </View>
-
     </View>
   )
 }
@@ -160,27 +151,20 @@ export function MailTooltipCard(props: { unread: number }) {
   }
 
   return (
-    <View
-      style={{
-        width: 280,
-        padding: 14,
-        borderRadius: 20,
-        backgroundColor: "#F3F5FF",
-        boxShadow: "0 0 0 1px rgba(25,118,210,0.12), 0 12 32 rgba(0,0,0,0.10)",
-      }}
-    >
-
-      <View style={{ gap: 5 }}>
+    <View style={{ width: 280, gap: 5 }}>
         {mailList().map((m) => (
           <View
             style={{
               flexDirection: "row",
               alignItems: "center",
               gap: 8,
-              backgroundColor: "rgba(0,0,0,0.025)",
-              borderRadius: 10,
-              paddingHorizontal: 9,
-              paddingVertical: 7,
+              backgroundColor: "rgba(255,255,255,0.92)",
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: "rgba(0,0,0,0.05)",
+              paddingHorizontal: 11,
+              paddingVertical: 9,
+              boxShadow: "0 4 14 rgba(0,0,0,0.06)",
             }}
           >
             <View
@@ -215,8 +199,6 @@ export function MailTooltipCard(props: { unread: number }) {
             </View>
           </View>
         ))}
-      </View>
-
     </View>
   )
 }
@@ -224,27 +206,20 @@ export function MailTooltipCard(props: { unread: number }) {
 /** 日程悬浮卡片：复刻 CalendarTile 竖彩色指示条。 */
 export function CalendarTooltipCard() {
   return (
-    <View
-      style={{
-        width: 280,
-        padding: 14,
-        borderRadius: 20,
-        backgroundColor: "#FFF6F4",
-        boxShadow: "0 0 0 1px rgba(255,59,48,0.12), 0 12 32 rgba(0,0,0,0.10)",
-      }}
-    >
-
-      <View style={{ gap: 5 }}>
+    <View style={{ width: 280, gap: 5 }}>
         {CALENDAR_EVENTS.map((e) => (
           <View
             style={{
               flexDirection: "row",
               alignItems: "center",
               gap: 8,
-              backgroundColor: "rgba(0,0,0,0.025)",
-              borderRadius: 10,
-              paddingHorizontal: 9,
-              paddingVertical: 7,
+              backgroundColor: "rgba(255,255,255,0.92)",
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: "rgba(0,0,0,0.05)",
+              paddingHorizontal: 11,
+              paddingVertical: 9,
+              boxShadow: "0 4 14 rgba(0,0,0,0.06)",
             }}
           >
             <View style={{ width: 3.5, height: 26, borderRadius: 999, backgroundColor: e.color, flexShrink: 0 }} />
@@ -258,8 +233,6 @@ export function CalendarTooltipCard() {
             </View>
           </View>
         ))}
-      </View>
-
     </View>
   )
 }
@@ -267,28 +240,21 @@ export function CalendarTooltipCard() {
 /** 消费悬浮卡片：复刻支出金额数字与明细行。 */
 export function SpendTooltipCard(props: { total: number }) {
   return (
-    <View
-      style={{
-        width: 280,
-        padding: 14,
-        borderRadius: 20,
-        backgroundColor: "#FDF3EE",
-        boxShadow: "0 0 0 1px rgba(226,98,44,0.12), 0 12 32 rgba(0,0,0,0.10)",
-      }}
-    >
-
-      <View style={{ gap: 5 }}>
+    <View style={{ width: 280, gap: 5 }}>
         {SPEND_ITEMS.map((s) => (
           <View
             style={{
               flexDirection: "row",
               alignItems: "center",
               justifyContent: "space-between",
-              backgroundColor: "rgba(0,0,0,0.025)",
-              borderRadius: 10,
-              paddingHorizontal: 9,
-              paddingVertical: 7,
+              backgroundColor: "rgba(255,255,255,0.92)",
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: "rgba(0,0,0,0.05)",
+              paddingHorizontal: 11,
+              paddingVertical: 9,
               gap: 8,
+              boxShadow: "0 4 14 rgba(0,0,0,0.06)",
             }}
           >
             <View style={{ flex: 1, minWidth: 0 }}>
@@ -304,8 +270,6 @@ export function SpendTooltipCard(props: { total: number }) {
             </Text>
           </View>
         ))}
-      </View>
-
     </View>
   )
 }
@@ -313,17 +277,8 @@ export function SpendTooltipCard(props: { total: number }) {
 /** 运动悬浮卡片：复刻 HealthTile 的进度条与卡路里勋章。 */
 export function ExerciseTooltipCard(props: { totalKcal: number; totalMin: number }) {
   return (
-    <View
-      style={{
-        width: 280,
-        padding: 14,
-        borderRadius: 20,
-        backgroundColor: "#F2F9F4",
-        boxShadow: "0 0 0 1px rgba(31,138,71,0.12), 0 12 32 rgba(0,0,0,0.10)",
-      }}
-    >
-
-      <View style={{ backgroundColor: "rgba(0,0,0,0.025)", borderRadius: 10, padding: 8, gap: 5, marginBottom: 2 }}>
+    <View style={{ width: 280, gap: 5 }}>
+      <View style={{ backgroundColor: "rgba(255,255,255,0.92)", borderRadius: 12, borderWidth: 1, borderColor: "rgba(0,0,0,0.05)", padding: 10, gap: 5, boxShadow: "0 4 14 rgba(0,0,0,0.06)" }}>
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
           <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.6)" }}>今日步数 7,842 步</Text>
           <Text style={{ fontSize: 10.5, fontWeight: "600", color: "#1F8A47" }}>78% 达标</Text>
@@ -332,68 +287,59 @@ export function ExerciseTooltipCard(props: { totalKcal: number; totalMin: number
           <View style={{ height: "100%", width: "78%", borderRadius: 999, backgroundColor: "#1F8A47" }} />
         </View>
       </View>
-
-      <View style={{ gap: 5 }}>
-        {EXERCISE_ITEMS.map((e) => (
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              backgroundColor: "rgba(0,0,0,0.025)",
-              borderRadius: 10,
-              paddingHorizontal: 9,
-              paddingVertical: 6,
-              gap: 8,
-            }}
-          >
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={{ numberOfLines: 1, fontSize: 12, fontWeight: "500", color: "#141414" }}>
-                {e.name}
-              </Text>
-              <Text style={{ numberOfLines: 1, fontSize: 10.5, color: "rgba(0,0,0,0.42)", marginTop: 1 }}>
-                {e.detail} · {e.min} 分钟
-              </Text>
-            </View>
-            <View style={{ paddingHorizontal: 6, paddingVertical: 1.5, borderRadius: 6, backgroundColor: "#DFF0E4" }}>
-              <Text style={{ fontSize: 11, fontWeight: "600", color: "#1F8A47", fontVariant: ["tabular-nums"] }}>
-                {e.kcal} kcal
-              </Text>
-            </View>
+      {EXERCISE_ITEMS.map((e) => (
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            backgroundColor: "rgba(255,255,255,0.92)",
+            borderRadius: 12,
+            borderWidth: 1,
+            borderColor: "rgba(0,0,0,0.05)",
+            paddingHorizontal: 11,
+            paddingVertical: 9,
+            gap: 8,
+            boxShadow: "0 4 14 rgba(0,0,0,0.06)",
+          }}
+        >
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={{ numberOfLines: 1, fontSize: 12, fontWeight: "500", color: "#141414" }}>
+              {e.name}
+            </Text>
+            <Text style={{ numberOfLines: 1, fontSize: 10.5, color: "rgba(0,0,0,0.42)", marginTop: 1 }}>
+              {e.detail} · {e.min} 分钟
+            </Text>
           </View>
-        ))}
-      </View>
-
+          <View style={{ paddingHorizontal: 6, paddingVertical: 1.5, borderRadius: 6, backgroundColor: "#DFF0E4" }}>
+            <Text style={{ fontSize: 11, fontWeight: "600", color: "#1F8A47", fontVariant: ["tabular-nums"] }}>
+              {e.kcal} kcal
+            </Text>
+          </View>
+        </View>
+      ))}
     </View>
   )
 }
 
 /** 心情悬浮卡片：复刻分时心境与状态分数。 */
 export function MoodTooltipCard() {
-  const currentMood = MOOD_ITEMS[MOOD_ITEMS.length - 1] ?? { at: "现在", mood: "平稳、专注", score: 8 }
   return (
-    <View
-      style={{
-        width: 280,
-        padding: 14,
-        borderRadius: 20,
-        backgroundColor: "#FDF1F5",
-        boxShadow: "0 0 0 1px rgba(214,51,108,0.12), 0 12 32 rgba(0,0,0,0.10)",
-      }}
-    >
-
-      <View style={{ gap: 5 }}>
+    <View style={{ width: 280, gap: 5 }}>
         {MOOD_ITEMS.map((m) => (
           <View
             style={{
               flexDirection: "row",
               alignItems: "center",
               justifyContent: "space-between",
-              backgroundColor: "rgba(0,0,0,0.025)",
-              borderRadius: 10,
-              paddingHorizontal: 9,
-              paddingVertical: 7,
+              backgroundColor: "rgba(255,255,255,0.92)",
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: "rgba(0,0,0,0.05)",
+              paddingHorizontal: 11,
+              paddingVertical: 9,
               gap: 8,
+              boxShadow: "0 4 14 rgba(0,0,0,0.06)",
             }}
           >
             <View style={{ flexDirection: "row", alignItems: "center", gap: 7, flex: 1, minWidth: 0 }}>
@@ -409,8 +355,6 @@ export function MoodTooltipCard() {
             </Text>
           </View>
         ))}
-      </View>
-
     </View>
   )
 }
