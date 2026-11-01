@@ -98,8 +98,19 @@ cd shared/ui && nsh check
 实跑证据：`xcrun simctl` 启动 → 截图确认 Onboarding 与 Home 正常渲染；`devices.last_seen`
 在 App 启动后刷新 → 设备凭据换票链路（P0.12）在模拟器上真实走通。
 
-**仍未覆盖**：需要触控交互的界面（任务页、审批面板、密钥设置、composer 发送键 P0.16）
-在无 touch 注入工具的自动化环境下未逐项点验，仍需人工过一遍。
+**触控交互的人工核验（2026-11-02，逐项做过）**：
+
+| 路径 | 结果 |
+| --- | --- |
+| 审批面板 → 点行 → 批准 | CLI 审批 `approved`，任务执行并 `succeeded`（产物 `ios-approve`）——P0.11 与 P0.9 的审批方向 |
+| 密钥面板 → 输入 → 保存 | 状态「已配置（11 字符，进程内存）」；空值保存被拒（「Key 为空。」）。无 GUI 会话时 Keychain 不可用，故用 `PALLY_SECRET_BACKEND=memory` 验证通道本身 |
+| 聊天发送 | 桥建任务（`iOS 桥闭环 <ts>`，CLI 侧可见） |
+| 任务详情 → 取消任务 → 确认 | `queued → cancelled` |
+| 建议卡 → 采纳 | CLI `status=accepted` 并新建任务 |
+| 联邦 → 共享电影票 / 已读 | `federation_outbox` 入队；`federation_inbox.read_at` 写入 |
+
+**仍未覆盖**：composer 发送键的**视觉**（P0.16 prominent 玻璃）与 macOS 窗口上的全部观感——
+需要人眼看（无 GUI 会话时 `screencapture` 也不可用）。
 
 **已自动化**（`apps/mobile/PallyUITests`，9 项 XCUITest，其中 2 项需运行中的 `pally serve`、缺失时跳过）：
 1. 启动后渲染出可读文本（**回归护栏**：回退 UIScene 生命周期时该项实测失败，恢复后通过）；
