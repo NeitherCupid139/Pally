@@ -266,7 +266,34 @@ impl Runtime {
         let step_signal = signal.clone();
         let steps2 = Arc::clone(&steps);
         let limit_flag = Arc::clone(&step_limit_hit);
+        let usage_store = self.store.clone();
+        let usage_task = task_id.to_string();
         let counting: Arc<dyn Fn(LoopEvent) + Send + Sync> = Arc::new(move |ev: LoopEvent| {
+            // 用量落库（PRD §7.1 UsageRecord；P1.7 成本基线原料）。
+            if let LoopEvent::Usage {
+                provider,
+                model,
+                input,
+                output,
+                cache_read,
+                cache_write,
+                total,
+                cost_usd,
+            } = &ev
+            {
+                let _ = usage_store.record_usage(
+                    &usage_task,
+                    provider,
+                    model,
+                    *input,
+                    *output,
+                    *cache_read,
+                    *cache_write,
+                    *total,
+                    *cost_usd,
+                    now_ms(),
+                );
+            }
             if let LoopEvent::ToolStarted { .. } = &ev {
                 let n = steps2.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
                 if n > max_steps {

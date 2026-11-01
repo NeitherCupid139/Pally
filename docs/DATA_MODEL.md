@@ -54,7 +54,7 @@
 | `Policy` / `Grant` | PRD §5.1 / `policy/mod.rs` | **无表**。`Engine::permissive_local()` 内存态，`grants` 默认空；`Grant` 结构与匹配逻辑已实现但未持久化 | 部分实现；持久化规则见 `PERMISSIONS.md`，排期见 `ROADMAP.md` P0.3 |
 | `SharedEvent` | PRD §5.4 | **无表** | 规划中（`ROADMAP` P2.2） |
 | `AuditRecord` | PRD §7.1 | **未单独建表**；审计视图 `EventView` 复用 `task_events` | **已实现（复用事件表）**（`ROADMAP` P0.7） |
-| `UsageRecord` | PRD §7.1 | **无表** | 规划中（`ROADMAP` P1.7） |
+| `UsageRecord` | PRD §7.1 | `usage_records`（v9） | 每次模型调用一条：provider/model/input/output/cache/total/cost（只存数字，不落正文）；`pally usage` 与 `GET /v1/usage` 聚合 |
 
 > 说明：`AuditRecord` 在当前实现中**没有独立表**，`pally audit` / `audit.list` 直接读 `task_events`
 > （见 `apps/cli/src/api/mod.rs` 的 `EventView`）。这是有意的复用，不是遗漏。

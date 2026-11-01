@@ -305,6 +305,18 @@ pub enum LoopEvent {
     Failed {
         error: String,
     },
+    /// 一次模型调用的用量（PRD §7.1 `UsageRecord`，P1.7 成本基线原料）。
+    /// 只记数字与模型标识，不落任何提示词/回复正文（NFR-PRIV-1）。
+    Usage {
+        provider: String,
+        model: String,
+        input: i64,
+        output: i64,
+        cache_read: i64,
+        cache_write: i64,
+        total: i64,
+        cost_usd: f64,
+    },
 }
 
 /// 一次运行的配置。
@@ -563,6 +575,21 @@ fn forward(ev: AgentEvent, observer: &Arc<dyn Fn(LoopEvent) + Send + Sync>, f: &
                         observer(LoopEvent::Failed { error: err.clone() });
                         return;
                     }
+                }
+            }
+            if let Some(am) = message.as_assistant() {
+                let u = &am.usage;
+                if u.total_tokens > 0 {
+                    observer(LoopEvent::Usage {
+                        provider: am.provider.to_string(),
+                        model: am.model.clone(),
+                        input: u.input,
+                        output: u.output,
+                        cache_read: u.cache_read,
+                        cache_write: u.cache_write,
+                        total: u.total_tokens,
+                        cost_usd: u.cost.total,
+                    });
                 }
             }
             let (role, text) = flatten_message(&message);

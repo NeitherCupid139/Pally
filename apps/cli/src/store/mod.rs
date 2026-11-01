@@ -135,6 +135,24 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE devices ADD COLUMN last_seen INTEGER;
     ALTER TABLE devices ADD COLUMN device_pubkey TEXT;
     "#,
+    // v9：模型用量（PRD §7.1 `UsageRecord`，P1.7 成本基线原料）。
+    // 只存数字与模型标识，不落提示词/回复正文（NFR-PRIV-1）。
+    r#"
+    CREATE TABLE IF NOT EXISTS usage_records (
+        id            TEXT PRIMARY KEY,
+        task_id       TEXT NOT NULL,
+        created_at    INTEGER NOT NULL,
+        provider      TEXT NOT NULL,
+        model         TEXT NOT NULL,
+        input_tokens  INTEGER NOT NULL,
+        output_tokens INTEGER NOT NULL,
+        cache_read    INTEGER NOT NULL,
+        cache_write   INTEGER NOT NULL,
+        total_tokens  INTEGER NOT NULL,
+        cost_usd      REAL NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_usage_created ON usage_records(created_at DESC);
+    "#,
 ];
 
 impl Store {
@@ -304,6 +322,20 @@ impl Store {
             Ok(())
         })
     }
+}
+
+/// 用量汇总行（`usage_summary`）：按 provider+model 聚合。
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct UsageSummary {
+    pub provider: String,
+    pub model: String,
+    pub calls: u64,
+    pub input: i64,
+    pub output: i64,
+    pub cache_read: i64,
+    pub cache_write: i64,
+    pub total: i64,
+    pub cost_usd: f64,
 }
 
 /// 存储句柄。内部单连接 + 互斥锁（单进程运行时，够用且事务边界清晰）。
@@ -1165,6 +1197,76 @@ impl Store {
         })
     }
 
+    // ---------- 模型用量（P1.7 成本基线）----------
+
+    /// 记一条用量（每次模型调用一条）。只记数字与模型标识。
+    #[allow(clippy::too_many_arguments)]
+    pub fn record_usage(
+        &self,
+        task_id: &str,
+        provider: &str,
+        model: &str,
+        input: i64,
+        output: i64,
+        cache_read: i64,
+        cache_write: i64,
+        total: i64,
+        cost_usd: f64,
+        now_ms: i64,
+    ) -> Result<()> {
+        self.with(|conn| {
+            conn.execute(
+                "INSERT INTO usage_records
+                 (id,task_id,created_at,provider,model,input_tokens,output_tokens,
+                  cache_read,cache_write,total_tokens,cost_usd)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+                params![
+                    uuid::Uuid::now_v7().to_string(),
+                    task_id,
+                    now_ms,
+                    provider,
+                    model,
+                    input,
+                    output,
+                    cache_read,
+                    cache_write,
+                    total,
+                    cost_usd
+                ],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// 用量汇总（按 provider+model 分组），`since_ms` 之后。成本表可复算的
+    /// 原料：条数 / tokens / 供应商自报成本。
+    pub fn usage_summary(&self, since_ms: i64) -> Result<Vec<UsageSummary>> {
+        self.with(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT provider, model, COUNT(*), SUM(input_tokens), SUM(output_tokens),
+                        SUM(cache_read), SUM(cache_write), SUM(total_tokens), SUM(cost_usd)
+                 FROM usage_records WHERE created_at >= ?1
+                 GROUP BY provider, model ORDER BY SUM(cost_usd) DESC",
+            )?;
+            let rows = stmt
+                .query_map([since_ms], |r| {
+                    Ok(UsageSummary {
+                        provider: r.get(0)?,
+                        model: r.get(1)?,
+                        calls: r.get::<_, i64>(2)? as u64,
+                        input: r.get(3)?,
+                        output: r.get(4)?,
+                        cache_read: r.get(5)?,
+                        cache_write: r.get(6)?,
+                        total: r.get(7)?,
+                        cost_usd: r.get(8)?,
+                    })
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+    }
+
     /// 心跳：刷新设备活跃时间。设备不存在（已删除/已撤销）返回 false。
     /// 心跳是控制面的设备在线判定依据（PRD §6.1）；不鉴权设备身份之外的
     /// 任何东西。
@@ -1338,5 +1440,78 @@ mod consistency_tests {
     fn transition_on_missing_task_is_error() {
         let store = Store::in_memory().expect("memory store");
         assert!(store.transition("no_such", TaskState::Running).is_err());
+    }
+}
+
+#[cfg(test)]
+mod usage_tests {
+    use super::*;
+
+    #[test]
+    fn usage_summary_aggregates_by_model_and_since() {
+        let store = Store::in_memory().expect("memory store");
+        let now = 1_700_000_000_000i64;
+        store
+            .record_usage(
+                "t1",
+                "anthropic",
+                "claude",
+                100,
+                50,
+                10,
+                0,
+                150,
+                0.0015,
+                now,
+            )
+            .expect("u1");
+        store
+            .record_usage(
+                "t2",
+                "anthropic",
+                "claude",
+                200,
+                100,
+                20,
+                0,
+                300,
+                0.003,
+                now - 1000,
+            )
+            .expect("u2");
+        store
+            .record_usage(
+                "t3",
+                "faux",
+                "faux-1",
+                5,
+                5,
+                0,
+                0,
+                10,
+                0.0,
+                now - 2_000_000_000,
+            )
+            .expect("u3");
+
+        let rows = store.usage_summary(now - 3_600_000).expect("summary");
+        // 旧记录（2023 年量级）被 since 过滤：只剩 anthropic 一组。
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        let r = &rows[0];
+        assert_eq!(
+            (r.provider.as_str(), r.model.as_str()),
+            ("anthropic", "claude")
+        );
+        assert_eq!(r.calls, 2);
+        assert_eq!(r.input, 300);
+        assert_eq!(r.output, 150);
+        assert_eq!(r.total, 450);
+        assert!((r.cost_usd - 0.0045).abs() < 1e-9, "成本按调用求和");
+
+        // 全量窗口把 faux 也算进来（按成本降序）。
+        let all = store.usage_summary(i64::MIN).expect("all");
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[0].provider, "anthropic");
+        assert_eq!(all[1].provider, "faux");
     }
 }

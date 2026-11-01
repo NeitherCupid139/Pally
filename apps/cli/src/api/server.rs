@@ -131,6 +131,7 @@ impl Server {
             .route("/v1/sync/ack", post(sync_ack))
             .route("/v1/suggest/list", get(suggest_list))
             .route("/v1/suggest/decide", post(suggest_decide))
+            .route("/v1/usage", get(usage_summary))
             .route("/v1/approval/list", get(approval_list))
             .route("/v1/approval/decide", post(approval_decide))
             .route("/v1/secret/status", get(secret_status))
@@ -597,6 +598,31 @@ async fn sync_ack(
             &format!("同步游标回退：已 ack 到 {cur}，拒绝 {}", req.seq),
         ))
     }
+}
+
+// ---------- 用量与成本（P1.7）----------
+
+#[derive(serde::Deserialize)]
+struct UsageQuery {
+    /// 统计最近 N 天（默认 30）。
+    days: Option<u32>,
+}
+
+/// `GET /v1/usage?days=N` —— 按 provider+model 聚合的用量与供应商自报成本。
+/// 只含数字与模型标识（不含提示词/正文）。
+async fn usage_summary(
+    _auth: Authed,
+    State(st): State<Arc<Inner>>,
+    Query(q): Query<UsageQuery>,
+) -> ApiResult {
+    let days = q.days.unwrap_or(30).clamp(1, 3650);
+    let since = crate::util::now_ms() - i64::from(days) * 86_400_000;
+    let rows = db({
+        let store = st.runtime.store.clone();
+        move || store.usage_summary(since)
+    })
+    .await?;
+    api_ok(serde_json::json!({ "days": days, "models": rows }))
 }
 
 // ---------- 主动服务建议（P1.4/P1.5）----------
@@ -1109,6 +1135,11 @@ export interface SyncAcked {
  *        after 缺省 = 服务端该客户端游标；事件按 event_id 去重消费
  *   POST /v1/sync/ack   { seq }         -> SyncAcked
  *        游标只前进；回退返回 409 cursor_regressed
+ *
+ * 用量与成本（P1.7，只含数字与模型标识）：
+ *   GET  /v1/usage?days=30                 -> { days, models: UsageSummary[] }
+ *        UsageSummary = { provider, model, calls, input, output, cache_read,
+ *                         cache_write, total, cost_usd }
  *
  * 主动服务建议（P1.4/P1.5，仅 [proactive] enabled 时有内容）：
  *   GET  /v1/suggest/list?limit=             -> SuggestionView[]

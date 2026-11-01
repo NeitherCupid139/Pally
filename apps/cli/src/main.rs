@@ -29,7 +29,7 @@ use clap::{Parser, Subcommand};
 use pally::config::Config;
 use pally::error::Result;
 
-use commands::{approval, device, mcp, model, policy, port, secret, task};
+use commands::{approval, device, mcp, model, policy, port, secret, task, usage};
 
 #[derive(Parser)]
 #[command(
@@ -132,6 +132,12 @@ enum Cmd {
         #[arg(long)]
         relay: Option<String>,
     },
+    /// 模型用量与成本汇总（P1.7 成本基线）
+    Usage {
+        /// 统计最近 N 天（默认 30）
+        #[arg(long, default_value_t = 30)]
+        days: u32,
+    },
     /// 数据导出 / 导入（P1.8，NFR-PORT-1）
     Port {
         #[command(subcommand)]
@@ -182,6 +188,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
         Some(Cmd::Model { cmd }) => model::run(cfg, cmd),
         Some(Cmd::Mcp { cmd }) => mcp::run(cfg, cmd),
         Some(Cmd::Serve { bind, relay }) => commands::serve::run(cfg, bind, relay).await,
+        Some(Cmd::Usage { days }) => usage::run(cfg, days),
         Some(Cmd::Port { cmd }) => port::run(cfg, cmd),
         Some(Cmd::Contract) => {
             commands::serve::print_contract();

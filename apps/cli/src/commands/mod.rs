@@ -16,6 +16,7 @@ pub mod secret;
 pub mod serve;
 pub mod task;
 pub mod tool;
+pub mod usage;
 
 use pally::error::{Error, Result};
 use pally::runtime::Runtime;
