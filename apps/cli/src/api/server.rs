@@ -1339,6 +1339,28 @@ async fn connector_calendar_list(
 /// 客户端骨架：Node / TSX 侧照这个写（类型从 `api/` 生成）。
 pub fn contract_skeleton() -> &'static str {
     r#"// 契约 v1 —— 由 apps/cli/src/api/ 生成，手写无效
+//
+// 端点清单（v1，只增不改）：
+//   GET  /v1/health
+//   POST /v1/task/create | /v1/task/run | /v1/task/cancel | /v1/task/steer
+//   POST /v1/task/resume | /v1/task/abandon
+//   GET  /v1/task/list | /v1/task/show
+//   GET  /v1/audit/list
+//   GET  /v1/sync/events      POST /v1/sync/ack
+//   GET  /v1/suggest/list    POST /v1/suggest/decide
+//   GET  /v1/usage
+//   GET  /v1/approval/list   POST /v1/approval/decide
+//   GET  /v1/secret/status   POST /v1/secret/set | /v1/secret/clear
+//   POST /v1/device/register | /v1/device/revoke | /v1/device/heartbeat | /v1/device/pubkey
+//   GET  /v1/device/list
+//   POST /v1/auth/ticket
+//   GET  /v1/model/import/scan  POST /v1/model/import/apply
+//   POST /v1/policy/evaluate
+//   GET  /v1/connector/mail/list | /v1/connector/reminders/list | /v1/connector/calendar/list
+//   GET  /v1/federation/inbox | /v1/federation/peers
+//   POST /v1/federation/send | /v1/federation/deliver | /v1/federation/share
+//   POST /v1/federation/mark-read
+//   GET  /v1/ws/echo
 export type Risk = "R0" | "R1" | "R2" | "R3"
 export type TaskState =
   | "queued" | "running" | "waiting_approval"

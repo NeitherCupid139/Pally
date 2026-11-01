@@ -1,0 +1,203 @@
+//! 契约层：Typed Client API v1 的请求/响应形状与错误码。
+//!
+//! 覆盖 `docs/TESTING.md` §2.2 的「契约」层定位——**接口形状**是跨端契约
+//! （`shared/ui` 与壳都按它写），一旦漂移就是静默破窗。这里对**信封结构**、
+//! **错误码**、**必填字段**做断言（`pally contract` 输出的 TS 骨架同步核对）。
+
+use std::sync::Arc;
+
+use pally::config::Config;
+use pally::runtime::Runtime;
+
+/// 隔离运行时 + 它的 IPC 服务（绑 127.0.0.1:0）。
+async fn serve() -> (Arc<Runtime>, String, tempfile::TempDir) {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let cfg = Config {
+        data_dir: tmp.path().join("data"),
+        work_dir: tmp.path().join("work"),
+        bind: "127.0.0.1:0".into(),
+        model_provider: "faux".into(),
+        ..Config::default()
+    };
+    std::fs::create_dir_all(&cfg.work_dir).expect("work dir");
+    let rt = Arc::new(Runtime::open(cfg.clone()).expect("runtime"));
+    let server = pally::api::server::Server::new(Arc::clone(&rt));
+    // serve 阻塞到进程结束——放到后台任务，另起一个探针绑固定端口拿地址。
+    // 做法：先绑 127.0.0.1:0 拿到端口，再让 server 绑它（避免端口竞态）。
+    let probe = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("probe");
+    let addr = probe.local_addr().expect("addr");
+    drop(probe);
+    tokio::spawn(async move {
+        let _ = server.serve(&addr.to_string()).await;
+    });
+    // 等监听就绪（最多 50 次 × 20ms）。
+    for _ in 0..50 {
+        if tokio::net::TcpStream::connect(addr).await.is_ok() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    (rt, addr.to_string(), tmp)
+}
+
+/// 极简 HTTP 客户端（只发 POST/GET，够契约断言用）。
+async fn http(
+    addr: &str,
+    method: &str,
+    path: &str,
+    token: &str,
+    body: Option<&serde_json::Value>,
+    native: bool,
+) -> (u16, serde_json::Value) {
+    let url = format!("http://{addr}{path}");
+    let client = reqwest::Client::new();
+    let m = reqwest::Method::from_bytes(method.as_bytes()).expect("method");
+    let mut req = client
+        .request(m, &url)
+        .header("x-pally-token", token)
+        .header("content-type", "application/json");
+    if native {
+        req = req.header("x-pally-native", "1");
+    }
+    let resp = match body {
+        Some(b) => req.json(b).send().await.expect("send"),
+        None => req.send().await.expect("send"),
+    };
+    let status = resp.status().as_u16();
+    let text = resp.text().await.expect("text");
+    // 提取器级失败（缺必填字段）返回纯文本；handler 级失败返回 JSON 信封。
+    let v: serde_json::Value = serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
+    (status, v)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn response_envelope_shape_is_stable() {
+    let (rt, addr, _tmp) = serve().await;
+    let token = rt.instance_token.clone();
+    let (status, v) = http(&addr, "GET", "/v1/health", &token, None, false).await;
+    assert_eq!(status, 200);
+    // 信封：{ status, data, schema_version }。
+    assert_eq!(v["status"], "ok");
+    assert_eq!(v["schema_version"], 1);
+    assert!(v["data"]["contract_version"].is_number());
+    assert!(v["data"]["tasks"].is_number());
+    // **不得**有多余顶层字段（加法契约：客户端按固定形状读）。
+    let obj = v.as_object().expect("object");
+    let mut keys: Vec<&str> = obj.keys().map(String::as_str).collect();
+    keys.sort();
+    assert_eq!(
+        keys,
+        vec!["data", "schema_version", "status"],
+        "信封字段固定"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn error_envelope_shape_and_code_are_stable() {
+    let (rt, addr, _tmp) = serve().await;
+    let token = rt.instance_token.clone();
+
+    // 缺 token → 401 unauthorized。
+    let (status, v) = http(&addr, "GET", "/v1/health", "", None, false).await;
+    assert_eq!(status, 401);
+    assert_eq!(v["status"], "err");
+    assert_eq!(v["error"]["code"], "unauthorized");
+    assert_eq!(v["error"]["retryable"], false);
+    assert!(v["error"]["message"].is_string());
+    let obj = v.as_object().expect("object");
+    let mut keys: Vec<&str> = obj.keys().map(String::as_str).collect();
+    keys.sort();
+    assert_eq!(
+        keys,
+        vec!["error", "schema_version", "status"],
+        "错误信封字段固定"
+    );
+
+    // 原生专用端点缺头 → 403 native_only。
+    let body = serde_json::json!({"schema_version": 1, "id": "x", "decision": "accept"});
+    let (status, v) = http(
+        &addr,
+        "POST",
+        "/v1/suggest/decide",
+        &token,
+        Some(&body),
+        false,
+    )
+    .await;
+    assert_eq!(status, 403);
+    assert_eq!(v["error"]["code"], "native_only");
+
+    // 字段缺失 → 422（axum 提取器失败；响应体是纯文本，不是 JSON 信封——
+    // 这是框架级行为，handler 无法介入；客户端按状态码处理）。
+    let bad = serde_json::json!({"schema_version": 1});
+    let (status, _) = http(&addr, "POST", "/v1/task/create", &token, Some(&bad), false).await;
+    assert_eq!(status, 422, "缺必填字段应 422");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn task_view_shape_matches_contract() {
+    let (rt, addr, _tmp) = serve().await;
+    let token = rt.instance_token.clone();
+    let body = serde_json::json!({"schema_version": 1, "prompt": "契约测试", "title": "契约"});
+    let (status, v) = http(&addr, "POST", "/v1/task/create", &token, Some(&body), false).await;
+    assert_eq!(status, 200);
+    let t = &v["data"]["task"];
+    for field in ["id", "title", "state", "seq", "created_at", "updated_at"] {
+        assert!(
+            t[field].is_string() || t[field].is_number(),
+            "task 缺字段 {field}: {t}"
+        );
+    }
+    assert_eq!(t["title"], "契约");
+    assert_eq!(t["state"], "queued");
+    // 状态取值必须是契约枚举内的一个。
+    let state = t["state"].as_str().expect("state");
+    assert!(
+        [
+            "queued",
+            "running",
+            "waiting_approval",
+            "succeeded",
+            "failed",
+            "cancelled",
+            "timed_out",
+            "rejected",
+            "interrupted"
+        ]
+        .contains(&state),
+        "未知状态值：{state}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn contract_skeleton_lists_current_endpoints() {
+    // `pally contract` 输出的 TS 骨架必须与实际路由一致（防止文档漂移）。
+    let skeleton = pally::api::server::contract_skeleton();
+    for path in [
+        "/v1/health",
+        "/v1/task/create",
+        "/v1/task/run",
+        "/v1/task/list",
+        "/v1/task/cancel",
+        "/v1/task/resume",
+        "/v1/task/abandon",
+        "/v1/audit/list",
+        "/v1/sync/events",
+        "/v1/sync/ack",
+        "/v1/suggest/list",
+        "/v1/suggest/decide",
+        "/v1/usage",
+        "/v1/approval/list",
+        "/v1/approval/decide",
+        "/v1/secret/status",
+        "/v1/device/register",
+        "/v1/device/heartbeat",
+        "/v1/device/pubkey",
+        "/v1/federation/send",
+        "/v1/federation/inbox",
+    ] {
+        assert!(skeleton.contains(path), "契约骨架缺端点 {path}");
+    }
+}

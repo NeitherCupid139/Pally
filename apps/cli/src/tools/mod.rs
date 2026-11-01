@@ -41,6 +41,7 @@ pub struct ToolSpec {
 }
 
 /// 执行请求。
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ExecRequest {
     pub tool: String,
     pub params: Value,

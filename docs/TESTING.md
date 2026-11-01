@@ -42,15 +42,16 @@
 | 事实 | 结论 | 依据 |
 | --- | --- | --- |
 | `apps/cli` 的 `#[cfg(test)]` 用例 | **71 项，15 个模块** | `policy`（12）、`runtime::task`（6）、`approval`（5）、`store`（4+2+2+1）、`tools::idempotency`（2）、`reconnect`（4）、`proactive`（5）、`secret`（7）、`logging`（1，写出路径脱敏）、`session`（1，撕裂尾帧恢复）、`store::permission`（1）、`e2e`（2）、`federation`（9：身份轮换/信封时效/篡改/白名单与大小/TTL 夹取/重放与撤销/未知对端/默认不分享与规则 scope/一次性许可单次可用/**端到端加密往返与篡改拒绝**/回执签发者与签名校验/**默认不分享/只传白名单/许可不可重放/不传执行权限/Persona 不参与判定**）、`config`（1）、`runtime::approval_resume`（1） |
+| `apps/cli/tests/` 集成 + 契约用例 | **8 项** | `e2e_task.rs`（4）、`contract_api.rs`（4） |
 | `apps/desktop` 的 `#[cfg(test)]` 用例 | **4 项** | `limits.rs`（分档护栏）、`packages.rs`（离线吊销策略、缺失资源回退）、`grant_tests`（模块 grant 无 loopback/高危能力） |
 | NFR 专项用例 | **SEC-2 / REL-2 已落地** | 审批完整性 5 项（哈希/过期/重放/复用/TTL）+ 任务一致性 6 项（状态机）+ store 4 项（序号/非法转移/seq/缺失任务） |
-| `apps/cli/tests/` 集成测试目录 | **不存在**（用例全在模块内） | 目录列表无 `tests/` |
+| `apps/cli/tests/` 集成测试目录 | **存在**（2 个文件、8 项用例） | `tests/e2e_task.rs`（4：离线任务到成功 / R2 闸门→批准→执行 / 越界拒绝不执行 / 幂等重试返回缓存）、`tests/contract_api.rs`（4：信封形状 / 错误信封与错误码 / TaskView 字段与状态枚举 / 契约骨架端点清单） |
 | Swift / Kotlin / TS 测试 | **不存在** | 全仓无 `*Test*` / `*spec*` 源文件 |
 | `apps/web` | **不存在**（未建） | `apps/` 下只有 `cli` / `desktop` / `gallery` / `mobile` / `server` |
 | CI 配置 | **不存在** | 无 `.github/workflows` / `.gitlab-ci.yml` 等 |
 
 > 结论：自动化测试覆盖了**业务核心**（策略分级、审批完整性、任务状态机与事件序号、幂等键、路径边界、主动服务流水线、E2E 帧加密、退避重连、沙箱限额分档、签名包离线吊销），
-> 但**集成层（`tests/`）、契约层与跨端 UI 层仍待建**，也没有 CI。离线能力（`faux` provider + `PALLY_FAUX_TOOL`）
+> 但**跨端 UI 层仍待建**，也没有 CI。集成层与契约层已落地（`apps/cli/tests/`，8 项用例）。离线能力（`faux` provider + `PALLY_FAUX_TOOL`）
 > 已可支撑将来在 CI 里跑端到端用例（见 `apps/cli/README.md`）。
 
 ### 2.2 分层总表
@@ -58,8 +59,8 @@
 | 层 | 职责 | 投放位置 | 运行方式 | 当前状态 |
 | --- | --- | --- | --- | --- |
 | 单元 | 纯逻辑：policy 分级/哈希、approval 绑定、store 迁移与幂等、runtime 状态机 | `apps/cli/src/**/mod.rs` 的 `#[cfg(test)]`（就近） | `cargo test -p pally` | **部分已实现**（policy / secret） |
-| 集成 | CLI 端到端：一条任务从创建到终态，含审批闸门与恢复 | `apps/cli/tests/`（拟建） | `cargo test -p pally --test <name>` | **待建** |
-| 契约 | Typed Client API v1 的请求/响应形状与错误码 | `apps/cli/tests/` + `pally contract` 输出比对（拟建） | 同上 + 契约快照比对 | **待建** |
+| 集成 | CLI 端到端：一条任务从创建到终态，含审批闸门与恢复 | `apps/cli/tests/e2e_task.rs` | `cargo test -p pally --test e2e_task` | **已实现**（4 项） |
+| 契约 | Typed Client API v1 的请求/响应形状与错误码 | `apps/cli/tests/contract_api.rs` | `cargo test -p pally --test contract_api` | **已实现**（4 项：信封字段固定、错误信封与错误码、TaskView 字段/状态枚举、契约骨架端点清单） |
 | 跨端 UI | `shared/ui`（NSH TSX）在宿主壳上的行为一致 | 宿主壳手工/半自动 + `nsh check`（静态） | 见 §4、§6 | **待建**（当前只有静态检查 + 人工视觉） |
 | 人工验收 | 视觉、窗口实跑、真机安全能力、跨网可达性 | 见 §7 | 人工 | **当前唯一实际手段** |
 
