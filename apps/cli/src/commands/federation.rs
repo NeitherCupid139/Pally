@@ -478,8 +478,8 @@ pub fn run(cfg: Config, cmd: FedCmd) -> Result<()> {
                 return Ok(());
             }
             println!(
-                "{:<44} {:<28} {:<10} {}",
-                "message_id", "收件人", "投递", "落盘时间"
+                "{:<44} {:<28} {:<10} 落盘时间",
+                "message_id", "收件人", "投递"
             );
             for (i, path) in entries.iter().enumerate() {
                 if i >= limit {
