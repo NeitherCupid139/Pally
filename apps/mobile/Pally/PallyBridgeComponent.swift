@@ -144,9 +144,34 @@ final class PallyBridgeComponent: NSObject, NshComponent {
         }
     }
 
+    /// 上一轮看到的 `event_id`：`nil` = 还没成功同步过（首轮必须拉全量）。
+    private var lastEventId: String? = nil
+    private var hasSynced = false
+
+    /// P1.3：先发**轻量探测**，与桌面桥同语义——
+    /// 没有新事件就不重拉八段；事件表为空时也只拉一次（`nil == nil` 视为无变化）。
     private func poll() {
         guard !polling else { return }
         polling = true
+        IPCClient.shared.syncProbe { [weak self] probe in
+            guard let self else { return }
+            switch probe {
+            case .failure:
+                self.polling = false
+                return
+            case .success(let newest):
+                if self.hasSynced, newest == self.lastEventId {
+                    self.polling = false
+                    return
+                }
+                self.lastEventId = newest
+                self.hasSynced = true
+                self.fetchSnapshot()
+            }
+        }
+    }
+
+    private func fetchSnapshot() {
         IPCClient.shared.snapshot { [weak self] result in
             guard let self else { return }
             self.polling = false

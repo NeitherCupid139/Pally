@@ -14,6 +14,13 @@ final class IPCClient {
 
     private let base: URL
 
+    /// 换票单飞：首轮快照会并发发 8 个请求，若缓存票据为空，**每个**都会去
+    /// `POST /v1/auth/ticket`（实测一次 8 个相同请求）。这里把并发请求合并成
+    /// 一次换票，其余等待同一个结果。
+    private let ticketLock = NSLock()
+    private var ticketInFlight = false
+    private var ticketWaiters: [(Result<String, IPCError>) -> Void] = []
+
     /// 云端 Relay 回退（P1.1/P1.2，与 macOS 壳同语义）：本机不可达时经
     /// `{base}/c/{agent}{path}` 访问远端 agent。配置在原生「连接」页（UserDefaults）。
     private struct Relay {
@@ -70,6 +77,34 @@ final class IPCClient {
             ))
             return
         }
+
+        // 已有在途换票 → 挂到等待队列，避免并发重复换票。
+        ticketLock.lock()
+        if ticketInFlight {
+            ticketWaiters.append { r in
+                switch r {
+                case .success(let t): onToken(t)
+                case .failure(let e): onFailure(e)
+                }
+            }
+            ticketLock.unlock()
+            return
+        }
+        ticketInFlight = true
+        ticketLock.unlock()
+
+        func finish(_ result: Result<String, IPCError>) {
+            ticketLock.lock()
+            let waiters = ticketWaiters
+            ticketWaiters.removeAll()
+            ticketInFlight = false
+            ticketLock.unlock()
+            switch result {
+            case .success(let t): onToken(t)
+            case .failure(let e): onFailure(e)
+            }
+            waiters.forEach { $0(result) }
+        }
         var req = URLRequest(url: base.appendingPathComponent("v1/auth/ticket"))
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -78,7 +113,7 @@ final class IPCClient {
         )
         URLSession.shared.dataTask(with: req) { data, _, error in
             if let error {
-                onFailure(IPCError(message: "换票失败：\(error.localizedDescription)"))
+                finish(.failure(IPCError(message: "换票失败：\(error.localizedDescription)")))
                 return
             }
             guard
@@ -88,12 +123,12 @@ final class IPCClient {
                 let ticket = (obj["data"] as? [String: Any])?["ticket"] as? String,
                 let exp = (obj["data"] as? [String: Any])?["expires_at"] as? Double
             else {
-                onFailure(IPCError(message: "换票失败：设备凭据无效或已撤销"))
+                finish(.failure(IPCError(message: "换票失败：设备凭据无效或已撤销")))
                 return
             }
             d.set(ticket, forKey: "pally.device.ticket")
             d.set(exp / 1000.0, forKey: "pally.device.ticketExp")
-            onToken(ticket)
+            finish(.success(ticket))
         }
         .resume()
     }
@@ -405,6 +440,22 @@ final class IPCClient {
             switch result {
             case .failure(let e): completion(.failure(e))
             case .success: completion(.success(()))
+            }
+        }
+    }
+
+    /// 轻量同步探测：只取最新一条事件的 `event_id`（P1.3，与桌面桥同形）。
+    ///
+    /// 返回值区分两件事：
+    /// - `.success(nil)`：事件表为空（全新安装）——也必须**只拉一次**全量；
+    /// - `.failure`：CLI 不可达。
+    func syncProbe(completion: @escaping (Result<String?, IPCError>) -> Void) {
+        request("GET", "v1/sync/events?limit=1", nativeOnly: false) { result in
+            switch result {
+            case .failure(let e): completion(.failure(e))
+            case .success(let obj):
+                let events = (obj["data"] as? [String: Any])?["events"] as? [[String: Any]]
+                completion(.success(events?.last?["event_id"] as? String))
             }
         }
     }
