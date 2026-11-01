@@ -20,7 +20,7 @@ import { createAnimatedValue, type AnimatedValue } from "nsh";
 import { PanResponder } from "nsh";
 import { Button } from "nsh/base";
 import { space, text } from "./tokens";
-import { Icons, type IconsName } from "../../../shared/components/src/Icons";
+import { Icons, type IconsName } from "../Icons";
 import { DemoBlock, KitPopover, StyledButton, T, TShadow } from "./kit";
 import { Chip } from "./kit-display";
 import { FieldDescription, FieldLabel, SearchField } from "./kit-forms";

@@ -7,15 +7,15 @@
 
 import { Text, View, signal, type JSX } from "nsh";
 import { Button } from "nsh/base";
-import { color, space, text } from "./tokens";
+import { color, space, text } from "../../../shared/components/src/kit/tokens";
 import { Icons, type IconsName } from "../../../shared/components/src/Icons";
-import { BUTTON_VARIANTS, DemoBlock, StyledButton, T } from "./kit";
+import { BUTTON_VARIANTS, DemoBlock, StyledButton, T } from "../../../shared/components/src/kit/kit";
 import {
 	ButtonGroupDemo,
 	CloseButtonDemo,
 	ToggleButtonDemo,
 	ToggleButtonGroupDemo,
-} from "./kit-buttons";
+} from "../../../shared/components/src/kit/kit-buttons";
 import {
 	CheckboxDemo,
 	CheckboxGroupDemo,
@@ -36,7 +36,7 @@ import {
 	SwitchDemo as KitSwitchDemo,
 	TextAreaDemo,
 	TextFieldDemo,
-} from "./kit-forms";
+} from "../../../shared/components/src/kit/kit-forms";
 import {
 	AvatarDemo,
 	AvatarGroupDemo,
@@ -54,7 +54,7 @@ import {
 	TextKitDemo,
 	ToolbarDemo,
 	TypographyDemo,
-} from "./kit-display";
+} from "../../../shared/components/src/kit/kit-display";
 import {
 	AlertDemo,
 	MeterDemo,
@@ -63,7 +63,7 @@ import {
 	SkeletonDemo,
 	SkeletonGroupDemo,
 	SpinnerDemo,
-} from "./kit-feedback";
+} from "../../../shared/components/src/kit/kit-feedback";
 import {
 	BreadcrumbsDemo,
 	DisclosureDemo,
@@ -74,7 +74,7 @@ import {
 	MenuDemo as KitMenuDemo,
 	PaginationDemo,
 	TabsKitDemo,
-} from "./kit-navigation";
+} from "../../../shared/components/src/kit/kit-navigation";
 import {
 	AlertDialogDemo,
 	BottomSheetDemo,
@@ -84,7 +84,7 @@ import {
 	PopoverDemo as KitPopoverDemo,
 	ToastDemo,
 	TooltipDemo,
-} from "./kit-overlays";
+} from "../../../shared/components/src/kit/kit-overlays";
 import {
 	CalendarDemo,
 	DateFieldDemo,
@@ -92,7 +92,7 @@ import {
 	DateRangePickerDemo,
 	RangeCalendarDemo,
 	TimeFieldDemo,
-} from "./kit-datetime";
+} from "../../../shared/components/src/kit/kit-datetime";
 import {
 	ColorAreaDemo,
 	ColorFieldDemo,
@@ -100,19 +100,19 @@ import {
 	ColorSliderDemo,
 	ColorSwatchDemo,
 	ColorSwatchPickerDemo,
-} from "./kit-colors";
+} from "../../../shared/components/src/kit/kit-colors";
 import {
 	AutocompleteDemo,
 	ComboBoxDemo,
 	PressableFeedbackDemo,
 	ScrollShadowDemo,
 	SliderDemo,
-} from "./kit-controls";
-import { BotDemo } from "./kit-bot";
-import { ChartDemo } from "./kit-charts";
-import { CarouselDemo, CelebrationDemo, FlashcardDemo, TimerDemo } from "./kit-interactive";
-import { MapDemo } from "./kit-map";
-import { IntelligentUIDemo } from "./intelligent-ui";
+} from "../../../shared/components/src/kit/kit-controls";
+import { BotDemo } from "../../../shared/components/src/kit/kit-bot";
+import { ChartDemo } from "../../../shared/components/src/kit/kit-charts";
+import { CarouselDemo, CelebrationDemo, FlashcardDemo, TimerDemo } from "../../../shared/components/src/kit/kit-interactive";
+import { MapDemo } from "../../../shared/components/src/kit/kit-map";
+import { IntelligentUIDemo } from "../../../shared/components/src/intelligent-ui";
 import { IconsDemo } from "./demos-icons";
 
 // ---------------------------------------------------------------------------

@@ -16,11 +16,11 @@
 
 import { Clipboard, List, Text, View, signal, windowSize } from "nsh";
 import { Button } from "nsh/base";
-import { color, radius, space, text, MONO } from "./tokens";
+import { color, radius, space, text, MONO } from "../../../shared/components/src/kit/tokens";
 import { ICONS, type IconName } from "../../../shared/components/src/icons-data";
 import { BRAND, type BrandName } from "../../../shared/components/src/icons-brand";
 import { createIcons } from "../../../shared/components/src/icon-base";
-import { DemoBlock } from "./kit";
+import { DemoBlock } from "../../../shared/components/src/kit/kit";
 
 /** 这页自己要**全量**表（app 别处用的 `Icons` 只是子集，见 `icons-used.ts`）：
  *  一份本地实例，只服务字形总表。 */

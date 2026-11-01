@@ -27,12 +27,12 @@
 //   切换时下面的内容跟着跳（2026-10-28 人工报「抖动」）。
 
 import { Text, View, computed, createAnimatedValue, effect, signal, windowSize } from "nsh"
-import { StyledButton, Spinner } from "../../../../apps/gallery/src/kit"
-import { ScrollShadow } from "../../../../apps/gallery/src/kit-controls"
-import { Input as KitInput, Select, selectFlat, Switch } from "../../../../apps/gallery/src/kit-forms"
-import { AlertDialog, Modal } from "../../../../apps/gallery/src/kit-overlays"
-import { Tabs } from "../../../../apps/gallery/src/kit-navigation"
-import { Card as KitCard, Chip } from "../../../../apps/gallery/src/kit-display"
+import { StyledButton, Spinner } from "../../../components/src/kit/kit"
+import { ScrollShadow } from "../../../components/src/kit/kit-controls"
+import { Input as KitInput, Select, selectFlat, Switch } from "../../../components/src/kit/kit-forms"
+import { AlertDialog, Modal } from "../../../components/src/kit/kit-overlays"
+import { Tabs } from "../../../components/src/kit/kit-navigation"
+import { Card as KitCard, Chip } from "../../../components/src/kit/kit-display"
 import {
   SAMPLE_DELIVERABLES,
   SAMPLE_RESOURCES,

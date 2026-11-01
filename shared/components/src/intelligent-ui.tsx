@@ -19,16 +19,16 @@ import {
 	type DimensionValue,
 	type JSX,
 } from "nsh";
-import { Icons, type IconsName } from "../../../shared/components/src/Icons";
+import { Icons, type IconsName } from "./Icons";
 import { TextView } from "nsh/base";
-import { space, text } from "./tokens";
-import { StyledButton, T, TShadow } from "./kit";
-import { Chart, type ChartRow, type ChartType, type FormatKind } from "./kit-charts";
-import { MapView, type MapMarkerData } from "./kit-map";
-import { Carousel, Celebration, Flashcard } from "./kit-interactive";
-import { Badge, Kbd } from "./kit-display";
-import { Checkbox, Input, Select, type SelectSection } from "./kit-forms";
-import { Slider } from "./kit-controls";
+import { space, text } from "./kit/tokens";
+import { StyledButton, T, TShadow } from "./kit/kit";
+import { Chart, type ChartRow, type ChartType, type FormatKind } from "./kit/kit-charts";
+import { MapView, type MapMarkerData } from "./kit/kit-map";
+import { Carousel, Celebration, Flashcard } from "./kit/kit-interactive";
+import { Badge, Kbd } from "./kit/kit-display";
+import { Checkbox, Input, Select, type SelectSection } from "./kit/kit-forms";
+import { Slider } from "./kit/kit-controls";
 import {
 	UIRuntime,
 	parseUI,
@@ -37,7 +37,7 @@ import {
 	type UIAction,
 	type UINode,
 	type UIScope,
-} from "./intelligent-ui-lang";
+} from "../../ui/src/ui-program-lang";
 
 type CallNode = Extract<UINode, { type: "call" }>;
 

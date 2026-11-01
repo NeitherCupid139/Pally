@@ -41,7 +41,7 @@ import {
 } from "nsh";
 import { space } from "./tokens";
 import { DemoBlock, StyledButton, T, TShadow } from "./kit";
-import { Icons, type IconsName } from "../../../shared/components/src/Icons";
+import { Icons, type IconsName } from "../Icons";
 import {
 	ACTIVITY_ROW,
 	BAR_ACTIVE_ROW,

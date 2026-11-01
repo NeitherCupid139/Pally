@@ -23,7 +23,7 @@ import { PanResponder } from "nsh";
 import { windowSize } from "nsh";
 import { Button, Dialog } from "nsh/base";
 import { shadow, space, text } from "./tokens";
-import { Icons, type IconsName } from "../../../shared/components/src/Icons";
+import { Icons, type IconsName } from "../Icons";
 import { DemoBlock, KitPopover, KitTooltip, StyledButton, T, TShadow } from "./kit";
 import { CloseButton } from "./kit-buttons";
 import { Avatar, Chip } from "./kit-display";

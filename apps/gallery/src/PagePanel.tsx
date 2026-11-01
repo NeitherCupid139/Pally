@@ -11,12 +11,12 @@
 //     2 列链接卡片
 
 import { Scroll, Text, View, type JSX } from "nsh";
-import { color, layout, radius, shadow, space, text } from "./tokens";
+import { color, layout, radius, shadow, space, text } from "../../../shared/components/src/kit/tokens";
 import { Icons, type IconsName } from "../../../shared/components/src/Icons";
 import { type DocPage } from "./pages";
 import { Card, UIButton } from "./ui";
 import { DemoSection } from "./demos";
-import { Tabs } from "./kit-navigation";
+import { Tabs } from "../../../shared/components/src/kit/kit-navigation";
 
 export interface PageProps {
 	page: () => DocPage;

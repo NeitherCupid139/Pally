@@ -9,7 +9,7 @@
 import { Text, View, signal, type ViewStyle, type YNode } from "nsh";
 import { Button } from "nsh/base";
 import { space, text } from "./tokens";
-import { Icons, type IconsName } from "../../../shared/components/src/Icons";
+import { Icons, type IconsName } from "../Icons";
 import { BUTTON_SIZES, BUTTON_VARIANTS, DemoBlock, KitPopover, StyledButton, T, TShadow } from "./kit";
 
 // ---------------------------------------------------------------------------

@@ -28,13 +28,13 @@ import { Scroll, Text, View, signal, type JSX, type ScrollEvent, type TextStyle,
 import { Image } from "nsh";
 import { Button } from "nsh/base";
 import { shadow, space, text } from "./tokens";
-import { Icons, type IconsName } from "../../../shared/components/src/Icons";
+import { Icons, type IconsName } from "../Icons";
 import { DemoBlock, Spinner, StyledButton, T, TShadow } from "./kit";
 import { CloseButton } from "./kit-buttons";
 import { Alert } from "./kit-feedback";
 import { Checkbox, FieldLabel, Input } from "./kit-forms";
 import { Link } from "./kit-navigation";
-import { PrismaticBackground, shaderSupported } from "../../../shared/components/src/PrismaticBackground";
+import { PrismaticBackground, shaderSupported } from "../PrismaticBackground";
 
 // ---------------------------------------------------------------------------
 // Chip / TagGroup / Badge

@@ -10,7 +10,7 @@
 import { Canvas, Path2D, Scroll, Text, View, effect, signal, type CanvasRenderingContext2D, type DimensionValue, type JSX } from "nsh";
 import { space, text } from "./tokens";
 import { DemoBlock, StyledButton, T, TShadow } from "./kit";
-import { Icons, type IconsName } from "../../../shared/components/src/Icons";
+import { Icons, type IconsName } from "../Icons";
 
 // ---------------------------------------------------------------------------
 // Carousel（走马灯）

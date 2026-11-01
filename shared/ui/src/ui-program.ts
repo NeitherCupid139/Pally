@@ -7,7 +7,7 @@
 // 校验优先：程序块必须能被 `parseUI` 解开、且有 `root` 语句，才当成界面渲染；
 // 否则整段回落到普通文本——宁可显示原文，也不显示一个红的解析错误框。
 
-import { parseUI } from "../../../apps/gallery/src/intelligent-ui-lang"
+import { parseUI } from "./ui-program-lang"
 
 export interface ReplyParts {
   /** 去掉程序块之后剩下的正文（多块时只保留块外文字，已 trim）。 */

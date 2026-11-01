@@ -8,7 +8,7 @@
 
 import { Scroll, Text, View, computed, keymap, signal, type JSX } from "nsh"
 import { Button, Dialog, Input } from "nsh/base"
-import { ScrollShadow } from "../../../../apps/gallery/src/kit-controls"
+import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { Icons, type IconsName } from "../../../components/src/Icons"
 import type { Bot } from "../data"
 import Avatar from "./Avatar"

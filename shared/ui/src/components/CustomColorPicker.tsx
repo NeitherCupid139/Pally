@@ -1,8 +1,8 @@
 // CustomColorPicker —— 自由颜色选择器：色盘按钮 + 弹出取色面板（ColorArea + ColorSlider 色相条）。
 
 import { Text, View, effect, signal, type YNode } from "nsh"
-import { KitPopover, TShadow } from "../../../../apps/gallery/src/kit"
-import { ColorArea, ColorSlider, hexToHsv, hsvToHex } from "../../../../apps/gallery/src/kit-colors"
+import { KitPopover, TShadow } from "../../../components/src/kit/kit"
+import { ColorArea, ColorSlider, hexToHsv, hsvToHex } from "../../../components/src/kit/kit-colors"
 import { COLORS } from "../data"
 import { Icons } from "../../../components/src/Icons"
 

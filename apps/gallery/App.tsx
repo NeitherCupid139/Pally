@@ -17,7 +17,7 @@ import { Scroll, Text, View, computed, effect, mount, signal } from "nsh";
 import { Clipboard } from "nsh";
 import { windowSize } from "nsh";
 import { keymap } from "nsh";
-import { color, layout, space } from "./src/tokens";
+import { color, layout, space } from "../../shared/components/src/kit/tokens";
 import { CATEGORY_NAV, type Platform, flatten, itemsOfPlatform, navItemOf } from "./src/nav";
 import { pageFor } from "./src/pages";
 import { Sidebar } from "./src/Sidebar";

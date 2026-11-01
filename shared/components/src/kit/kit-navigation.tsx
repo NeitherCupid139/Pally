@@ -18,7 +18,7 @@ import { Text, View, effect, signal, type JSX, type ViewStyle, type YNode } from
 import { createAnimatedValue, type Easing } from "nsh";
 import { Button } from "nsh/base";
 import { radius, space, text } from "./tokens";
-import { Icons, type IconsName } from "../../../shared/components/src/Icons";
+import { Icons, type IconsName } from "../Icons";
 import { DemoBlock, KitPopover, StyledButton, T, TShadow } from "./kit";
 
 // ---------------------------------------------------------------------------

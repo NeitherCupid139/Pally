@@ -11,10 +11,10 @@
 
 import { Scroll, Text, View, signal, type JSX, type YNode } from "nsh";
 import { Button } from "nsh/base";
-import { color, layout, radius, shadow, space, text } from "./tokens";
+import { color, layout, radius, shadow, space, text } from "../../../shared/components/src/kit/tokens";
 import { Icons, type IconsName } from "../../../shared/components/src/Icons";
 import { Kbd } from "./ui";
-import { KitPopover } from "./kit";
+import { KitPopover } from "../../../shared/components/src/kit/kit";
 import { PlatformMenu, PlatformPicker } from "./overlays";
 import { itemsOfPlatform, platformOf, type NavItem, type Platform } from "./nav";
 

@@ -29,8 +29,8 @@ import {
   requestModelImportScan,
 } from "../bridge"
 import { sleep, useIsDesktop } from "../lib"
-import { StyledButton } from "../../../../apps/gallery/src/kit"
-import { ScrollShadow } from "../../../../apps/gallery/src/kit-controls"
+import { StyledButton } from "../../../components/src/kit/kit"
+import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import Avatar, { AppTile } from "./Avatar"
 import { CustomColorPicker } from "./CustomColorPicker"
 import { Icons } from "../../../components/src/Icons"

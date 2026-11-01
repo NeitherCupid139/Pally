@@ -5,8 +5,8 @@
 // 平台差异编号见 COMPAT.md。
 
 import { Text, View, type JSX } from "nsh"
-import { StyledButton } from "../../../../apps/gallery/src/kit"
-import { Card as KitCard, Chip } from "../../../../apps/gallery/src/kit-display"
+import { StyledButton } from "../../../components/src/kit/kit"
+import { Card as KitCard, Chip } from "../../../components/src/kit/kit-display"
 import { Icons } from "../../../components/src/Icons"
 
 export type Tone = "amber" | "green" | "gray" | "blue" | "purple"

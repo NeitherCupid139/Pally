@@ -22,7 +22,7 @@ import { Text, View, effect, signal, type Align, type JSX, type ViewStyle, type 
 import { createAnimatedValue, type Easing } from "nsh";
 import { Button } from "nsh/base";
 import { space, text } from "./tokens";
-import { Icons, type IconsName } from "../../../shared/components/src/Icons";
+import { Icons, type IconsName } from "../Icons";
 import { DemoBlock, KitPopover, Spinner, StyledButton, T, TShadow } from "./kit";
 
 // focus 圈用 inset 画在框内：外圈（非 inset）会伸到边界外，被原生输入框

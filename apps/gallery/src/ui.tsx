@@ -6,7 +6,7 @@
 
 import { Scroll, Text, View, type JSX } from "nsh";
 import { Button } from "nsh/base";
-import { color, layout, radius, space, text } from "./tokens";
+import { color, layout, radius, space, text } from "../../../shared/components/src/kit/tokens";
 import { Icons, type IconsName } from "../../../shared/components/src/Icons";
 
 // ---------------------------------------------------------------------------

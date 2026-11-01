@@ -14,7 +14,7 @@
 import { Canvas, type CanvasRenderingContext2D } from "nsh";
 import { Text, View, type JSX } from "nsh";
 import { space, text } from "./tokens";
-import { Icons, type IconsName } from "../../../shared/components/src/Icons";
+import { Icons, type IconsName } from "../Icons";
 import { DemoBlock, Spinner, StyledButton, T, TShadow } from "./kit";
 import { CloseButton } from "./kit-buttons";
 

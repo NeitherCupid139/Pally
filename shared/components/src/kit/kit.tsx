@@ -8,7 +8,7 @@ import { Overlay, Text, View, type Align, type JSX, type Placement, type ViewSty
 import { Button, Tooltip } from "nsh/base";
 import { Canvas, Path2D } from "nsh";
 import { space, text } from "./tokens";
-import { Icons, type IconsName } from "../../../shared/components/src/Icons";
+import { Icons, type IconsName } from "../Icons";
 
 /** 套件主题色板（对照源：`@heroui/styles` themes/default/variables.css，light 档）。 */
 export const T = {

@@ -20,7 +20,7 @@ import { Icons } from "../../../components/src/Icons"
 import { Spinner } from "./Spinner"
 import type { Actions } from "./Messages"
 import { Btn, Card, Pill, Resolved } from "./ui"
-import { StyledButton } from "../../../../apps/gallery/src/kit"
+import { StyledButton } from "../../../components/src/kit/kit"
 
 /* ------------------------------------------------------------------ maps */
 

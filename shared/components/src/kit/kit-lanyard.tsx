@@ -13,7 +13,7 @@
 import { Canvas, PanResponder, Text, View, signal, type JSX } from "nsh";
 import { createAnimatedValue } from "nsh";
 import { space } from "./tokens";
-import { Icons } from "../../../shared/components/src/Icons";
+import { Icons } from "../Icons";
 import { DemoBlock } from "./kit";
 
 /** 挂绳工牌：挂在挂绳上的身份卡。抓住卡片拖动（甩动时挂绳跟随、卡面微倾），

@@ -13,7 +13,7 @@ import { APPS, type Draft } from "../data"
 import { msgTime } from "../lib"
 import Avatar, { AppTile } from "./Avatar"
 import { DeployCard, HotelsCard, PrCard, RideCard } from "./GenUI"
-import { IntelligentUI } from "../../../../apps/gallery/src/intelligent-ui"
+import { IntelligentUI } from "../../../components/src/intelligent-ui"
 import { Icons } from "../../../components/src/Icons"
 import { Btn, Card, Pill, Resolved } from "./ui"
 
@@ -655,7 +655,7 @@ function PermissionCard(props: {
       <If when={pending}>
         <View style={{ marginTop: 14, flexDirection: "row", gap: 8 }}>
           <Btn
-            disabled={() => !count()}
+            disabled={!count()}
             onClick={() =>
               count() > 0 &&
               props.a.allow(

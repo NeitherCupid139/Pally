@@ -21,10 +21,10 @@ import {
   type JSX,
   type TextStyle,
 } from "nsh"
-import { KitTooltip, StyledButton } from "../../../../apps/gallery/src/kit"
-import { ScrollShadow } from "../../../../apps/gallery/src/kit-controls"
-import { CloseButton } from "../../../../apps/gallery/src/kit-buttons"
-import { Modal } from "../../../../apps/gallery/src/kit-overlays"
+import { KitTooltip, StyledButton } from "../../../components/src/kit/kit"
+import { ScrollShadow } from "../../../components/src/kit/kit-controls"
+import { CloseButton } from "../../../components/src/kit/kit-buttons"
+import { Modal } from "../../../components/src/kit/kit-overlays"
 import type { AppId } from "../data"
 import { useIsDesktop } from "../lib"
 import { getItem, setItem } from "../store"
@@ -1383,7 +1383,7 @@ function BoardColumn(props: {
 }) {
   const tint = COLUMN_TONES[props.kind]
   const cards = () => (
-    <Each of={props.tasks} key={(t) => t.id}>
+    <Each of={props.tasks} key={(t) => `${t.bot.id}-${t.title}`}>
       {(t) => {
         const item = typeof t === "function" ? (t as () => Task)() : t
         return <KanbanCard t={item} kind={props.kind} onOpen={props.onOpen} />

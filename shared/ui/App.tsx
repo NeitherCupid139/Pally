@@ -11,7 +11,7 @@
 // - 类型来自 apps/cli 导出的 Typed Client API（`src/api.ts`），不得手写。
 
 import { computed, effect, setColorScheme, signal, View, type JSX } from "nsh"
-import { Modal } from "../../apps/gallery/src/kit-overlays"
+import { Modal } from "../components/src/kit/kit-overlays"
 import { PallyBridgeView, bridgeCommand, liveTasks } from "./src/bridge"
 import Chat, { type QueuedItem } from "./src/components/Chat"
 import CommandPalette from "./src/components/CommandPalette"

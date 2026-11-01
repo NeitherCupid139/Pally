@@ -8,7 +8,7 @@
 import { Input } from "nsh/base";
 import { Scroll, Text, View  } from "nsh";
 import { Button, Dialog } from "nsh/base";
-import { color, layout, radius, shadow, space, text } from "./tokens";
+import { color, layout, radius, shadow, space, text } from "../../../shared/components/src/kit/tokens";
 import { Icons, type IconsName } from "../../../shared/components/src/Icons";
 import { Kbd } from "./ui";
 import { type FlatEntry, type Platform } from "./nav";

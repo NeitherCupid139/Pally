@@ -14,14 +14,14 @@
 //   新增「关于」。偏好与已连应用经 `src/store.ts` 跨启动保留（App.tsx）。
 
 import { Text, View, signal, type JSX, type ViewStyle } from "nsh"
-import { Tabs } from "../../../../apps/gallery/src/kit-navigation"
-import { Input as KitInput, Select, selectFlat, Switch } from "../../../../apps/gallery/src/kit-forms"
-import { StyledButton } from "../../../../apps/gallery/src/kit"
-import { ScrollShadow } from "../../../../apps/gallery/src/kit-controls"
-import { Avatar as KitAvatar, Badge, Card as KitCard } from "../../../../apps/gallery/src/kit-display"
-import { Track } from "../../../../apps/gallery/src/kit-feedback"
-import { CloseButton } from "../../../../apps/gallery/src/kit-buttons"
-import { AlertDialog } from "../../../../apps/gallery/src/kit-overlays"
+import { Tabs } from "../../../components/src/kit/kit-navigation"
+import { Input as KitInput, Select, selectFlat, Switch } from "../../../components/src/kit/kit-forms"
+import { StyledButton } from "../../../components/src/kit/kit"
+import { ScrollShadow } from "../../../components/src/kit/kit-controls"
+import { Avatar as KitAvatar, Badge, Card as KitCard } from "../../../components/src/kit/kit-display"
+import { Track } from "../../../components/src/kit/kit-feedback"
+import { CloseButton } from "../../../components/src/kit/kit-buttons"
+import { AlertDialog } from "../../../components/src/kit/kit-overlays"
 import type { AppId, Bot, Prefs } from "../data"
 import { APP_SCOPES, APP_VERSION, APPS, CONNECTOR_APPS, initialsOf, MAX_PINS, USER } from "../data"
 import Avatar, { AppTile } from "./Avatar"
@@ -268,6 +268,12 @@ function Meter(props: { value: number }) {
   return <Track value={props.value} height={6} />
 }
 
+function PinMeter(props: { value: () => number }) {
+  // Kit Track 只吃静态 number：以当前值作 key，值变时重挂、挂载时读到的就是最新值。
+  const v = props.value()
+  return <Track value={v} height={6} />
+}
+
 /** 分节派发：`when` 里直接读 `props.id`，切分组时才**挂载**那一节的组件
  *  （`switch (id)` 会在挂载时定死，2026-10-27 前设置左栏点了不换内容就是这个原因）。 */
 export function SectionBody(props: { id: SectionId; p: SettingsProps }) {
@@ -390,7 +396,7 @@ function AccountSection(props: SettingsProps) {
                 {pins()} / {MAX_PINS}
               </Text>
             }
-            below={<Meter value={() => pins() / MAX_PINS} />}
+            below={<PinMeter value={() => pins() / MAX_PINS} />}
           />
         </Group>
       </>

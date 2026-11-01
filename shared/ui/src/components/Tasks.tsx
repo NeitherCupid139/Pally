@@ -6,8 +6,8 @@
 // - 「本机任务」段的数据只来自宿主桥，CLI 不在时整段不显示（C-25）。
 
 import { computed, Text, View } from "nsh"
-import { StyledButton } from "../../../../apps/gallery/src/kit"
-import { ScrollShadow } from "../../../../apps/gallery/src/kit-controls"
+import { StyledButton } from "../../../components/src/kit/kit"
+import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { bridgeCommand, liveApprovals, liveTasks, type LiveTask } from "../bridge"
 import type { Bot } from "../data"
 import { useIsDesktop } from "../lib"
