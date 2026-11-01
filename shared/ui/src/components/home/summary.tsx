@@ -72,7 +72,15 @@ export function TasksTooltipCard(props: {
   }
 
   return (
-    <View style={{ width: 280 }}>
+    <View
+      style={{
+        width: 280,
+        padding: 14,
+        borderRadius: 20,
+        backgroundColor: "#F2F7FF",
+        boxShadow: "0 0 0 1px rgba(0,122,255,0.12), 0 12 32 rgba(0,0,0,0.10)",
+      }}
+    >
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingBottom: 6 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           <AppTile app="reminders" size={18} />
@@ -176,7 +184,15 @@ export function MailTooltipCard(props: { unread: number }) {
   }
 
   return (
-    <View style={{ width: 280 }}>
+    <View
+      style={{
+        width: 280,
+        padding: 14,
+        borderRadius: 20,
+        backgroundColor: "#F3F5FF",
+        boxShadow: "0 0 0 1px rgba(25,118,210,0.12), 0 12 32 rgba(0,0,0,0.10)",
+      }}
+    >
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingBottom: 6 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           <AppTile app="mail" size={18} />
@@ -241,7 +257,15 @@ export function MailTooltipCard(props: { unread: number }) {
 /** 日程悬浮卡片：复刻 CalendarTile 竖彩色指示条。 */
 export function CalendarTooltipCard() {
   return (
-    <View style={{ width: 280 }}>
+    <View
+      style={{
+        width: 280,
+        padding: 14,
+        borderRadius: 20,
+        backgroundColor: "#FFF6F4",
+        boxShadow: "0 0 0 1px rgba(255,59,48,0.12), 0 12 32 rgba(0,0,0,0.10)",
+      }}
+    >
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingBottom: 6 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           <AppTile app="calendar" size={18} />
@@ -285,7 +309,15 @@ export function CalendarTooltipCard() {
 /** 消费悬浮卡片：复刻支出金额数字与明细行。 */
 export function SpendTooltipCard(props: { total: number }) {
   return (
-    <View style={{ width: 280 }}>
+    <View
+      style={{
+        width: 280,
+        padding: 14,
+        borderRadius: 20,
+        backgroundColor: "#FDF3EE",
+        boxShadow: "0 0 0 1px rgba(226,98,44,0.12), 0 12 32 rgba(0,0,0,0.10)",
+      }}
+    >
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingBottom: 6 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           <MetricIcon name="circle-dollar-sign" bg="#FDEBE4" fg="#E2622C" size={18} />
@@ -334,7 +366,15 @@ export function SpendTooltipCard(props: { total: number }) {
 /** 运动悬浮卡片：复刻 HealthTile 的进度条与卡路里勋章。 */
 export function ExerciseTooltipCard(props: { totalKcal: number; totalMin: number }) {
   return (
-    <View style={{ width: 280 }}>
+    <View
+      style={{
+        width: 280,
+        padding: 14,
+        borderRadius: 20,
+        backgroundColor: "#F2F9F4",
+        boxShadow: "0 0 0 1px rgba(31,138,71,0.12), 0 12 32 rgba(0,0,0,0.10)",
+      }}
+    >
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingBottom: 6 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           <MetricIcon name="dumbbell" bg="#DFF0E4" fg="#1F8A47" size={18} />
@@ -396,7 +436,15 @@ export function ExerciseTooltipCard(props: { totalKcal: number; totalMin: number
 export function MoodTooltipCard() {
   const currentMood = MOOD_ITEMS[MOOD_ITEMS.length - 1] ?? { at: "现在", mood: "平稳、专注", score: 8 }
   return (
-    <View style={{ width: 280 }}>
+    <View
+      style={{
+        width: 280,
+        padding: 14,
+        borderRadius: 20,
+        backgroundColor: "#FDF1F5",
+        boxShadow: "0 0 0 1px rgba(214,51,108,0.12), 0 12 32 rgba(0,0,0,0.10)",
+      }}
+    >
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingBottom: 6 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           <MetricIcon name="heart" bg="#FCE9EF" fg="#D6336C" size={18} />
@@ -442,7 +490,9 @@ export function MoodTooltipCard() {
   )
 }
 
-/** 顶部摘要的一行要点：图标 + 一句带数字的总结。指针停在这句上就弹出对应的专属卡片。 */
+/** 顶部摘要的一行要点：图标 + 一句带数字的总结。指针停在这句上就弹出对应的专属卡片。
+ *  气泡壳体（TOOLTIP_BUBBLE 的白底 + 内边距 + 阴影）整体置透明零内边距：悬浮时
+ *  **只看见内容卡片本身**，不做双层包裹。 */
 export function SummaryRow(props: {
   /** 行首图标（App 瓷片或指标徽章）。 */
   icon: JSX.Element
@@ -466,7 +516,13 @@ export function SummaryRow(props: {
         placement="bottom"
         align="start"
         content={props.tooltip}
-        style={{ padding: 12, borderRadius: 16 }}
+        style={{
+          padding: 0,
+          borderRadius: 24,
+          backgroundColor: "transparent",
+          boxShadow: "none",
+          overflow: "hidden",
+        }}
         triggerStyle={{ flex: 1, minWidth: 0, alignSelf: "center" }}
       >
         <Text
