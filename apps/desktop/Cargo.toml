@@ -12,8 +12,8 @@ publish = false
 dev-ui = ["nsh-platform-macos/dev"]
 
 [dependencies]
-nsh-engine = "0.3.1"
-nsh-platform-macos = "0.3.1"
+nsh-engine = "=0.3.1"
+nsh-platform-macos = "=0.3.1"
 objc2 = "0.6"
 # 标题栏空工具栏（`NSToolbar`）在 nsh 自身的 feature 集之外：直接引同版本
 # objc2-app-kit 补这个 feature（cargo 的 feature 是加法，两处声明合并）。

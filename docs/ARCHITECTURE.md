@@ -437,7 +437,7 @@ flowchart TB
 
 | 编号 | 问题 | 影响 | 归属 |
 | --- | --- | --- | --- |
-| ARCH-Q1 | 首方模块是否也用 `nsh package` 打包（TSX）还是 Rust 直编 | 启动与体积 | ADR 待补 |
+| ARCH-Q1 | 首方模块是否也用 `nsh package` 打包（TSX）还是 Rust 直编 | 启动与体积 | **已决** -> ADR-0007（首方 `nsh build` 内嵌，第三方签名包） |
 | ARCH-Q2 | `rpi-*` 版本升级策略（九 crate 单一版本，只能整体升） | Agent Loop / 会话层 | ADR-0006 复核 |
 | ARCH-Q3 | Relay 何时从 Workers 迁 Rust | 成本/延迟 | **已决** -> ADR-0010（C1–C4 判据；延迟不是判据） |
 | ARCH-Q4 | 会话正文是否允许上云（默认不允许） | 隐私/体验 | 待产品决策 |

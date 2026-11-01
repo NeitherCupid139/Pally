@@ -9,7 +9,9 @@
 | [ADR-0005](ADR-0005-cross-bot-sharing-defaults.md) | 跨 Bot 默认不分享，风险等级由策略引擎判定 | v0.1.0-draft | 草案（已采纳） | `PRD.md` §0-5、§5、§7 |
 | [ADR-0006](ADR-0006-llm-framework-as-adapter.md) | 以 `rpi` 作 Agent Loop 底座，状态机与权限自持 | v0.3.0-draft | 草案（待 P0 复核） | `PRD.md` §4.2、§4.3 |
 | [ADR-0012](ADR-0012-mcp-external-tools.md) | 以 MCP 作外部工具接入协议（仅 stdio 客户端，风险按 R2 兜底） | v0.1.0-draft | 草案 | `AGENT_RUNTIME.md` §7.6 |
+| [ADR-0007](ADR-0007-first-party-module-packaging.md) | 首方模块走 `nsh build` 内嵌，第三方走 `nsh publish` 签名包 | v0.1.0-draft | 草案（已采纳） | `ARCHITECTURE.md` ARCH-Q1；`ROADMAP.md` P0.10、P1.9 |
 | [ADR-0009](ADR-0009-dag-scheduling-ownership.md) | 多 Agent DAG 的调度归属——Scheduler 拥有「何时可跑」，Loop 拥有「跑什么」 | v0.1.0-draft | 草案（已采纳） | `ARCHITECTURE.md` ARCH-Q5；`ROADMAP.md` P3.2 |
+| [ADR-0011](ADR-0011-nsh-version-locking.md) | NSH 上游版本锁定策略（严格相等、不静默降级、整体升级） | v0.1.0-draft | 草案（已采纳） | ADR-0003 风险项；`ROADMAP.md` P0.10 |
 | [ADR-0010](ADR-0010-rust-relay-migration-criteria.md) | Relay 从 Workers 迁往 Rust 的判定标准 | v0.1.0-draft | 草案（已采纳） | `ARCHITECTURE.md` ARCH-Q3；`ROADMAP.md` P3.4 |
 | [ADR-0013](ADR-0013-relay-wire-protocol.md) | 数据面线路协议采用反向隧道帧 + 每设备一个 Durable Object | v0.1.0-draft | 草案（已采纳） | `PRD.md` §6.2、§6.4；`ROADMAP.md` P1.2 |
 
@@ -25,6 +27,4 @@
 
 | 计划编号 | 主题 | 触发时机 |
 | --- | --- | --- |
-| ADR-0007 | 首方模块打包方式（`nsh package` 的 TSX vs Rust 直编） | `ARCHITECTURE.md` ARCH-Q1 |
 | ADR-0008 | 会话正文是否允许上云 | `ARCHITECTURE.md` ARCH-Q4 |
-| ADR-0011 | NSH 上游版本升级策略与锁定方式 | ADR-0003 风险项 |

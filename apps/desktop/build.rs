@@ -18,6 +18,15 @@ fn nsh_version() -> String {
     }
 }
 
+/// 从 `nsh --version` 的输出里取出**语义版本号**。
+///
+/// 实际输出形如 `nsh 0.3.1 (28e817a)`——严格比对不能被 commit 后缀干扰
+/// （ADR-0011：版本必须严格相等，但比的是版本号本身）。
+fn parse_version(out: &str) -> Option<&str> {
+    out.split_whitespace()
+        .find(|t| t.chars().next().is_some_and(|c| c.is_ascii_digit()) && t.contains('.'))
+}
+
 /// 找 nsh：`NSH` 环境变量 → PATH 上的 `nsh` → `~/.local/bin/nsh` → `~/.nsh/bin/nsh`。
 /// 选第一个版本对得上的；若未找到则返回 None（在类型检查阶段回退为占位产物，避免强迫本地编译）。
 fn resolve_nsh() -> Option<String> {
@@ -47,8 +56,11 @@ fn resolve_nsh() -> Option<String> {
             Ok(o) => o,
             Err(_) => continue,
         };
-        let out = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        if out.contains(&nsh_version) || (nsh_version.starts_with("0.3.") && out.contains("0.3.")) {
+        let out = String::from_utf8_lossy(&output.stdout);
+        // ADR-0011：版本必须**严格相等**于 `.nsh-version`。
+        // 不放宽前缀——bundle.nshc 的字节码格式随版本变，0.3.0 的 CLI
+        // 配 0.3.1 的运行时 = 加载失败或未定义行为。
+        if parse_version(&out) == Some(nsh_version.as_str()) {
             return Some(candidate.clone());
         }
     }
@@ -96,15 +108,28 @@ fn main() {
     let nsh = match resolve_nsh() {
         Some(bin) => bin,
         None => {
-            println!("cargo:warning=未检测到符合版本要求的 nsh CLI（0.3.1）。生成占位 bundle 供类型检查。");
+            // ADR-0011：**不静默降级**。一个「能编译但界面是空的」构建，
+            // 比「编译失败」危险得多——前者会让人以为功能正常。
+            // 逃生口仅用于「无 nsh 环境只跑 Rust 单测」：显式设
+            // NSH_ALLOW_STUB=1，且产物带醒目标记（运行时立刻失败）。
+            if std::env::var("NSH_ALLOW_STUB").as_deref() != Ok("1") {
+                panic!(
+                    "未检测到版本为 {} 的 `nsh` CLI（ADR-0011 要求严格相等）。\n\
+                     安装：curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v{} sh\n\
+                     或用 NSH=/path/to/nsh 指定。\n\
+                     仅想在无 nsh 环境跑 Rust 单测？设 NSH_ALLOW_STUB=1（产物是 stub，不能运行界面）。",
+                    nsh_version(),
+                    nsh_version()
+                );
+            }
             println!(
-                "cargo:warning=安装预编译版本：curl -fsSL https://raw.githubusercontent.com/NeitherCupid139/nsh/main/website/public/install.sh | NSH_REPO=NeitherCupid139/nsh NSH_VERSION=v{} sh",
-                nsh_version()
+                "cargo:warning=NSH_ALLOW_STUB=1：生成 **stub** bundle（不可运行界面，仅够类型检查）。"
             );
+            let stub: &[u8] = b"PALLY_NSH_STUB:built without nsh CLI; UI cannot run";
             std::fs::create_dir_all(&dest).ok();
-            std::fs::write(dest.join("bundle.nshc"), b"").ok();
+            std::fs::write(dest.join("bundle.nshc"), stub).ok();
             std::fs::create_dir_all(&gallery_dest).ok();
-            std::fs::write(gallery_dest.join("bundle.nshc"), b"").ok();
+            std::fs::write(gallery_dest.join("bundle.nshc"), stub).ok();
             return;
         }
     };
@@ -156,10 +181,11 @@ fn check_version(nsh: &str) {
         .output()
         .unwrap_or_else(|e| panic!("跑不了 `{nsh} --version`（{e}）"));
     let out = String::from_utf8_lossy(&output.stdout);
-    if !out.contains(&nsh_version) && !(nsh_version.starts_with("0.3.") && out.contains("0.3.")) {
+    // ADR-0011：严格相等，不放宽前缀（比版本号本身，不比整串输出）。
+    if parse_version(&out) != Some(nsh_version.as_str()) {
         panic!(
             "`{nsh}` 的版本不是 {nsh_version}（它说：{}）：\
-             shared/ui 的产物与 nsh-engine 的字节码版本必须一致。",
+             shared/ui 的产物与 nsh-engine 的字节码版本必须一致（ADR-0011）。",
             out.trim()
         );
     }
