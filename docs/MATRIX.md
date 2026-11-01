@@ -1,0 +1,72 @@
+# MATRIX — 跨端验收矩阵（P1.6）
+
+| 字段 | 值 |
+| --- | --- |
+| 文档编号 | PALLY-MATRIX |
+| 版本 | v0.1.0-draft |
+| 状态 | 草案（逐端结论，未通过项明确标注） |
+| 日期 | 2026-11-02 |
+| 上游依据 | `PRD.md` §3.5、`ROADMAP.md` P1.6；`TECH_STACK.md`（逐端选型） |
+
+> **结论口径**（`ROADMAP.md` §2.2 退出标准）：
+> `通过` = 本仓库有代码且有可复现的构建/自动检查证据；
+> `待人工` = 代码与构建就位，运行行为需人在真机/窗口确认；
+> `已知差异` = 行为按设计不同且已记录；
+> `不支持` = 本仓库无该端壳，不承诺。
+
+## 1. 端 × 交付面
+
+| 交付面 | macOS（`apps/desktop`） | iOS（`apps/mobile`） | Android | Windows | Linux | GPUI | Web |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 壳存在 | 通过（Rust + AppKit，`cargo build`） | 通过（Swift + UIKit，`xcodebuild` 成功） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
+| 首方模块随包内置 | 通过（`build.rs` 嵌字节码） | 通过（`scripts/sync.sh`） | — | — | — | — | — |
+| 最小 grant（仅 `images.unsplash.com`；clipboard/webview/statusBar 拒） | 通过（`host-capabilities.json`） | 通过（同左） | — | — | — | — | — |
+| 原生高风险界面（审批 / 密钥 / 连接） | 通过（`panels.rs` NSAlert） | 通过（`ApprovalsViewController` 等） | — | — | — | — | — |
+| 桥：snapshot 轮询 + 命令 | 通过（`bridge.rs`，sync 探测驱动） | 通过（同契约） | — | — | — | — | — |
+| 主动建议卡（采纳/忽略） | 待人工（`nsh check` 过） | 待人工 | — | — | — | — | — |
+| 沙箱限额分档（P1.10） | 通过（`limits.rs`：768MB/400k；画廊 512MB/600k） | 通过（384MB/400k；画廊 256MB/600k） | — | — | — | — | — |
+| 云端 Relay 回退（P1.1） | 通过（`ipc.rs` `relay` 字段 + ureq HTTPS） | 待接线（Swift 侧未加回退） | — | — | — | — | — |
+
+## 2. 跨端一致性与已知差异
+
+| 项 | 一致性 | 差异记录 |
+| --- | --- | --- |
+| 业务判定位置 | 一致：全部在 `apps/cli` | 壳零业务逻辑（`ARCHITECTURE.md` 铁律 1） |
+| 契约（API v1） | 一致 | 同一 `api/` 真源 |
+| 审批交互 | **已知差异** | macOS = `NSAlert` 原生流；iOS = 原生 VC + LocalAuthentication（R3） |
+| 顶栏/发送键控件 | **已知差异** | 苹果平台原生玻璃（P0.14/P0.16），其它平台自绘胶囊 |
+| 沙箱限额 | **已知差异** | macOS 主 app 768MB vs iOS 384MB（内存预算按桌面/移动分档） |
+| 后台执行 | **已知差异** | 移动端不作 7×24 主机（PRD §2.3），只交互/通知/审批 |
+| 断网恢复 | 一致 | CLI 侧 `ReconnectState` + Relay 在途重放（与端无关） |
+
+## 3. 未实现端的前提
+
+Android / Windows / Linux / GPUI / Web 无壳目录（`apps/` 下不存在）。
+按 `ROADMAP.md` 的排序铁律，先 CLI 后 UI 最后 server；新端接入只需：
+
+1. 用 NSH 对应 target 宿主嵌入同一份首方模块（`shared/ui`）；
+2. 复用同一份 grant（`host-capabilities.json`）与同一契约的桥（`ipc.json` 发现或 `relay` 回退）；
+3. 高风险界面用该端原生组件重写（不可下发模块承担）。
+
+**在未接入前，这些端一律标注「不支持」**，不得对外宣传跨端能力（`DEPLOYMENT.md` §10 检查清单）。
+
+## 4. 复现命令
+
+```bash
+# macOS 壳
+cd apps/desktop && cargo build && cargo test
+
+# iOS 壳（先同步生成物）
+cd apps/mobile && ./scripts/sync.sh && xcodegen generate
+xcodebuild -scheme Pally -configuration Debug \
+  -destination 'platform=iOS Simulator,name=iPhone 17e' build
+
+# 模块（两端共用）
+cd shared/ui && nsh check
+```
+
+## 5. 变更记录
+
+| 版本 | 日期 | 变更 |
+| --- | --- | --- |
+| v0.1.0-draft | 2026-11-02 | 初稿：七端逐项结论（macOS/iOS 通过构建与自动检查；五端不支持并给出接入前提）；已知差异表 |

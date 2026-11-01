@@ -25,7 +25,8 @@
 | 权限、风险分级与审批细则 | [`PERMISSIONS.md`](PERMISSIONS.md) | v0.1.0-draft |
 | 多任务、跨 Bot 与多 Agent 编排 | [`MULTI_AGENT.md`](MULTI_AGENT.md) | v0.1.0-draft |
 | 怎么测、门禁是什么 | [`TESTING.md`](TESTING.md) | v0.1.0-draft |
-| 怎么构建、部署与升级 | [`DEPLOYMENT.md`](DEPLOYMENT.md) | v0.1.0-draft |
+| 怎么构建、部署与升级 | [`DEPLOYMENT.md`](DEPLOYMENT.md) | v0.2.0-draft |
+| 跨端验收结论（P1.6） | [`MATRIX.md`](MATRIX.md) | v0.1.0-draft |
 | **哪个目录才是核心** | [`adr/ADR-0002`](adr/ADR-0002-rust-runtime-boundary.md) | v0.2.0-draft |
 | UI 技术是什么 | [`adr/ADR-0003`](adr/ADR-0003-nsh-cross-platform-ui.md) | v0.2.0-draft |
 | 为什么这样设计 | [`adr/README.md`](adr/README.md) | ADR-0001–0006 · 0012 |
@@ -48,7 +49,8 @@
 | `PERMISSIONS.md` | 授权字段、R0–R3 判定与上调、审批绑定、撤销语义 | 技术 + 产品 |
 | `MULTI_AGENT.md` | 单机多任务 / Federation / 多 Agent 编排的范围与边界 | 产品 + 技术 |
 | `TESTING.md` | 测试分层、关键用例、静态门禁、跨端验收 | 技术 |
-| `DEPLOYMENT.md` | 运行模式、构建打包、server 部署、升级与迁移 | 技术 |
+| `DEPLOYMENT.md` | 运行模式、构建打包、server 部署、升级与迁移、签名下发 | 技术 |
+| `MATRIX.md` | 跨端验收矩阵：七端 × 交付面的逐项结论与已知差异 | 技术 |
 | `adr/ADR-000N-*.md` | 单个决策的背景与后果 | 提出者 |
 | `CHANGELOG.md` | 暂停维护（0.x 草案期不记录，正式版起恢复） | — |
 
@@ -99,10 +101,10 @@
 
 | 计划文档 | 内容 | 触发阶段 |
 | --- | --- | --- |
-| `RELAY-PROTOCOL.md` | 连接票据、帧格式、续传、协议版本 | P1.2 |
-| `COST-MODEL.md` | 单用户成本口径与配额计算 | P1.7 |
-| `ACCEPTANCE-MATRIX.md` | 七端验收矩阵（iOS/Android/macOS/Windows/Linux/GPUI/Web） | P1.6 |
-| `NSH-INTEGRATION.md` | 宿主嵌入入口、能力授予矩阵、`.nshpkg` 发布流程与密钥分级 | P1.9 |
+| `COST-MODEL.md` | 单用户成本口径与配额计算 | P1.7（需真实用量实测） |
+
+> 已交付：`PROTOCOL.md`（原 `RELAY-PROTOCOL.md`，P1.2）、`MATRIX.md`（原 `ACCEPTANCE-MATRIX.md`，P1.6）、
+> 签名下发与宿主嵌入流程并入 `DEPLOYMENT.md` §5/§9（原 `NSH-INTEGRATION.md`，P1.9）。
 
 ---
 
