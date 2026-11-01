@@ -176,6 +176,35 @@ final class PallyUITests: XCTestCase {
         )
     }
 
+    /// 新建 bot 的**完整路径**：填名字 → 收起键盘 → 确认招募 → 进入它的会话。
+    /// （键盘会盖住「确认招募」，真人也需要先收起——这是流程的一部分。）
+    func testCreateBotEndToEnd() {
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
+        _ = app.staticTexts.firstMatch.waitForExistence(timeout: 20)
+        if app.buttons["跳过"].exists {
+            app.buttons["跳过"].tap()
+            _ = app.staticTexts.firstMatch.waitForExistence(timeout: 10)
+        }
+        app.buttons["新建 bot"].firstMatch.tap()
+
+        let field = app.textFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "对话框应有名字输入框")
+        let name = "UITest助理\(Int(Date().timeIntervalSince1970) % 100000)"
+        field.tap()
+        field.typeText(name)
+        // 收起键盘，否则「确认招募」被挡住（hittable=false）。
+        app.staticTexts["招募新助理"].firstMatch.tap()
+
+        let confirm = app.buttons["确认招募"].firstMatch
+        XCTAssertTrue(confirm.isHittable, "收起键盘后应可提交")
+        confirm.tap()
+
+        let created = app.staticTexts.containing(
+            NSPredicate(format: "label CONTAINS %@", name)
+        ).firstMatch
+        XCTAssertTrue(created.waitForExistence(timeout: 15), "创建后应进入该助理的会话")
+    }
+
     /// 首屏截图作为附件存档（人工复核时不必重新搭环境）。
     func testCaptureFirstScreen() {
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))

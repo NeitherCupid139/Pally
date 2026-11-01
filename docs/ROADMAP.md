@@ -315,3 +315,4 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | v1.13.0-draft | 2026-11-02 | **P1.5 摘要合并实测（iOS）**：`[proactive] merge_digest = true` + 两条同源 `reminders` 建议 → 任务页只出 1 张卡，`detail` 前缀「（1 条同类未处理）」，计数 1（与 CLI 的 `merge_digest` 开关一致）。`MATRIX.md` 附录记录 | — |
 | v1.14.0-draft | 2026-11-02 | **画廊（组件）iOS 实测**：原生「组件」入口打开画廊 Modal，渲染 `Overlays / AlertDialog / Autocomplete / AvatarGroup` 等示例，可「关闭」返回主界面——C-12 的 Modal 画廊在 iOS 上真正可用。新增 `testGalleryOpensWithContent`，iOS UI 用例 10 → 11。`MATRIX.md` 附录记录 | — |
 | v1.15.0-draft | 2026-11-02 | **移动端「新建 bot」入口**：`Sidebar` 在移动端隐藏，新建对话框（`NewBotDialog`）没有入口——用户无法创建自己的助理。Home 页头加「新建」（`openDialog("new-bot")`）；实测对话框渲染「招募新助理 / 名字 / 它要做什么？/ 预置助理 / 确认招募 / 颜色」。新增 `testNewBotDialogOpens`，iOS UI 用例 11 → 12。MATRIX 附录记录 | — |
+| v1.16.0-draft | 2026-11-02 | **新建 bot 完整路径 iOS 实测**：填名字 → 收起键盘 → 「确认招募」→ 进入该助理会话（`你创建了 <name>` / `给 <name> 发消息`），`Storage` 的 `pally.bots` 出现新条目（持久化成立）。附注：键盘会盖住「确认招募」，需先收起（测试里点标题收起）。新增 `testCreateBotEndToEnd`，iOS UI 用例 12 → 13 | — |
