@@ -55,6 +55,38 @@ final class PallyUITests: XCTestCase {
         }
     }
 
+    /// 审批面板（P0.11）：打开后必须是**有内容的原生界面**，不是空白页。
+    func testApprovalsPanelRenders() {
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
+        _ = app.staticTexts.firstMatch.waitForExistence(timeout: 20)
+        app.buttons["审批"].firstMatch.tap()
+        // 导航标题在 XCUITest 里是 StaticText（NavigationBar 的 identifier 是
+        // `Pally.ApprovalsView`），按标题文本断言更稳。
+        XCTAssertTrue(
+            app.staticTexts["审批"].waitForExistence(timeout: 10),
+            "审批面板应有导航标题"
+        )
+        XCTAssertTrue(
+            app.staticTexts.firstMatch.waitForExistence(timeout: 10),
+            "审批面板应有内容（列表或空态）"
+        )
+    }
+
+    /// 密钥面板（P0.11）：必须渲染输入区与「Key 只进 Keychain」的说明。
+    func testSecretsPanelRenders() {
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
+        _ = app.staticTexts.firstMatch.waitForExistence(timeout: 20)
+        app.buttons["密钥"].firstMatch.tap()
+        XCTAssertTrue(
+            app.staticTexts["密钥设置"].waitForExistence(timeout: 10),
+            "密钥面板应有导航标题"
+        )
+        let explainsKeychain = app.staticTexts.containing(
+            NSPredicate(format: "label CONTAINS %@", "Keychain")
+        ).firstMatch.waitForExistence(timeout: 10)
+        XCTAssertTrue(explainsKeychain, "密钥面板应说明 Key 只进 OS Keychain")
+    }
+
     /// 首屏截图作为附件存档（人工复核时不必重新搭环境）。
     func testCaptureFirstScreen() {
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
