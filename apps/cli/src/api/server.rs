@@ -1,7 +1,8 @@
 //! 本地 IPC —— 只监听 loopback，用最薄的 HTTP/JSON 承载 `api/` 契约。
 //!
 //! 硬约束（`PRD §6.3`）：
-//! - 默认只监听 loopback（`127.0.0.1`）或 UDS；由 `config.validate()` 强制。
+//! - 只监听 loopback TCP（`127.0.0.1`）；由 `config.validate()` 强制。
+//!   UDS 是口径（`PRD` §6.3），**当前未实现**（见 `API_SPEC` §2）。
 //! - 除 `auth.ticket` 外每个请求都要会话鉴权（主 token 或设备票据，
 //!   由 [`Authed`] 提取器统一执行，handler 内不再手写）。
 //! - 这里**不做业务决策**：只做鉴权与转发，把请求交给 `runtime::*`

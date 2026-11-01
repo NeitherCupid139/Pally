@@ -114,7 +114,7 @@ flowchart TB
 | Policy Engine | `apps/cli/src/policy/mod.rs` | R0–R3 确定性分级、敏感性/不可逆/系统目录上调、授权匹配、可解释 `reason` | **自研** |
 | Approval Service | `apps/cli/src/approval/mod.rs` | 绑定 `action + resource + params_hash + expiry`、TTL、幂等决定、过期清理 | **自研** |
 | Event Store | `apps/cli/src/store/mod.rs`（`task_events`） | 追加事件、per-task 单调 `seq`、`schema_version` | 自研（SQLite） |
-| Connector Host | `apps/cli/src/connectors/`（空目录） | 外部连接器最小权限访问 | **未实现**（P1） |
+| Connector Host | `apps/cli/src/connectors/`（空目录） | 外部连接器最小权限访问 | 独立目录未建；能力由 `tools/`（mail/reminders/calendar）承担 |
 | Audit Log | `Store::events`；`pally audit`；`GET /v1/audit/list` | 按 `seq` 回溯动作与授权记录 | 自研；与 Event Store **同表** |
 | Secret Store | `apps/cli/src/secret/mod.rs` | OS Keychain 存取、无 Keychain 时的内存降级、`redact()` | 自研（`keyring`） |
 | 设备与连接票据（补充，P0.12） | `apps/cli/src/device/mod.rs` | 设备注册（只存 secret 哈希）、短期 HMAC 票据、撤销即时生效 | 自研 |
@@ -130,7 +130,7 @@ flowchart TB
 | 约束（`ARCHITECTURE.md` §3.2 / ADR-0006） | 代码落点 | 现状 |
 | --- | --- | --- |
 | Model Gateway 不得直接调 Tool Registry | `model/` 不依赖 `tools/`；工具只在 `Runtime`/`engine` 侧接线 | 成立 |
-| 外部事件不得直接调 Tool Registry | 当前没有外部事件入口（Connector/Federation 未实现） | 未涉及 |
+| 外部事件不得直接调 Tool Registry | Federation 收件只落收件箱与建议，不产生工具调用（P2 全链）；主动流水线同样**只产出建议** | `federation::receive`、`proactive::run`；R2+ 仍停审批 |
 | UI 不得直接改 Task 状态 | IPC 没有状态写接口；状态只经 `Store::transition` 改变 | 成立 |
 | 模型与策略是平行外发路径 | 模型只产出消息/工具意图；风险判定在 `policy::Engine` | 成立；Agent Loop 的工具调用经 `GuardedRunner` 穿透 `Executor`（§7.5） |
 | 内建工具必须经 `ToolExecutor` 包装 | `wrap_builtin` 把 `rpi-tools` 工具包成 `ToolRunner` | 包装成立；`Runtime::run_task` 经 `guarded_toolset` 穿透 `Executor`（§7.5） |
@@ -521,8 +521,8 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 | P1.4 / P1.5 主动服务（流水线 + 建议卡 + 免打扰/分级/摘要） | 已实现 | `apps/cli/src/proactive.rs`、`shared/ui` 建议段、`ROADMAP` v0.42/v0.44/v0.47 |
 | P1.6 / P1.9 / P1.10（矩阵、签名下发、限额分档） | 已实现；真机演练待人工 | `docs/MATRIX.md`、`apps/desktop/src/packages.rs`、`limits.rs`、`TrustGate` 说明见 `DEPLOYMENT.md` §9 |
 | P1.7 用量记账 | 已实现（成本基线的原料）；月成本实测未做 | `usage_records`、`pally usage`、`/v1/usage` |
-| Connector Host（独立目录） | **未实现**；连接器能力由 `tools/`（mail/reminders/calendar）承担 | `apps/cli/src/tools/`；`apps/cli/src/connectors/` 仍为空 |
-| Federation（跨 Bot） | **未实现** | P2 范围；见 `MULTI_AGENT.md` |
+| Connector Host（独立目录） | 独立 `connectors/` 目录**未建**；连接器能力由 `tools/`（mail / reminders / calendar）承担，并经 `connector/*/list` 端点上浮 | `apps/cli/src/tools/`；`apps/cli/src/connectors/` 仍为空 |
+| Federation（跨 Bot，P2.1–P2.7） | **已实现**：Ed25519 身份 + 信封 + 防重放 + 字段白名单 + 许可/规则 + 回执 + 编排 | `apps/cli/src/federation/mod.rs`；`docs/MULTI_AGENT.md` §4 |
 | `grant.*` 对外接口（授权与撤销） | **未实现** | P2.5；见 `PERMISSIONS.md` G-6/G-7 |
 | Relay / `apps/server` 数据面 | **已实现**（Cloudflare edition） | `docs/PROTOCOL.md`；`apps/server/src/tunnel.ts` |
 
@@ -535,11 +535,12 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 | G3 | `rpi_*` 未完全收敛到 `loop/` | 「移除 `rpi` 只需重写 `loop/`」尚未成立 | `session/mod.rs`、`model/mod.rs` 直接引用 `rpi` 类型 |
 | G4 | 没有 JSON Schema 校验 | 参数不符合工具 schema 也会被执行 | `Executor::execute` 无校验；无 `jsonschema` 依赖 |
 | G5 | `retryable` / `declared_risk` 未被消费 | 重试与声明风险只是元数据 | `tools/mod.rs` 只写入 `ToolSpec` |
-| G6 | `max_steps` / `task_timeout_secs` / `log_body` 未接线 | 配置项不产生实际行为 | 仅出现在 `config.rs` |
-| G7 | `step_seq` 不递增 | 同任务同参数永远命中同一幂等键，跨步骤去重过度 | 没有写入点；仅初始化与读写 |
-| G8 | 没有取消入口 | 长任务只能等待结束 | `run_task` 内部新建 token；CLI/IPC 无取消命令 |
+| ~~G6a~~ | `max_steps` / `task_timeout_secs` 未接线（已修复） | 已闭合：步数计数超限即取消并标记；墙钟超时用 `tokio::time::timeout` 转 `timed_out` | `Runtime::run_task` |
+| G6b | `log_body` 仍只是配置项 | 打开它不会改变任何日志行为 | 仅出现在 `config.rs` |
+| ~~G7~~ | `step_seq` 不递增（已修复） | 已闭合：`Executor` 每次执行前 `bump_step_seq`，幂等键按步骤区分 | `tools/mod.rs`；`store::bump_step_seq` |
+| ~~G8~~ | 没有取消入口（已修复） | 已闭合：`Runtime::signals` 注册 token，`cancel_task` / `POST /v1/task/cancel` 真正中止运行中的 agent | `runtime/mod.rs`；`api/server.rs` |
 
-这些差距是**当前代码事实**，用于划清「设计口径」与「今天能保证什么」。修复顺序应由 `ROADMAP.md` 与 `TESTING.md` 的用例决定，不在本文单方面承诺。
+这些差距是**当前代码事实**，用于划清「设计口径」与「今天能保证什么」（每次改动后回填；已闭合项保留删除线以示历史）。修复顺序应由 `ROADMAP.md` 与 `TESTING.md` 的用例决定，不在本文单方面承诺。
 
 ---
 
