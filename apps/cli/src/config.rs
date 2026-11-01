@@ -179,6 +179,13 @@ impl Config {
         }
         std::fs::create_dir_all(&self.data_dir)?;
         std::fs::create_dir_all(self.sessions_dir())?;
+        // 数据目录只给本用户：库里是任务正文与会话 JSONL（NFR-PRIV-1）。
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ =
+                std::fs::set_permissions(&self.data_dir, std::fs::Permissions::from_mode(0o700));
+        }
         Ok(())
     }
 

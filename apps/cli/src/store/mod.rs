@@ -352,6 +352,13 @@ impl Store {
             std::fs::create_dir_all(parent)?;
         }
         let conn = Connection::open(path)?;
+        // 数据文件只给本用户（任务正文、设备凭据哈希都在库里；NFR-PRIV-1）。
+        // SQLite 在 WAL 模式下还会生成 `-wal`/`-shm`，由**目录权限**兜底。
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+        }
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
@@ -1619,5 +1626,25 @@ mod gap_tests {
         assert_eq!(store.bump_step_seq(&task.id).expect("b2"), 2);
         let after = store.get_task(&task.id).expect("get").expect("exists");
         assert_eq!(after.step_seq, 2, "步号持久化");
+    }
+}
+
+#[cfg(test)]
+mod permission_tests {
+    use super::*;
+
+    // NFR-PRIV-1：数据文件只给本用户（任务正文/设备凭据哈希都在库里）。
+    #[cfg(unix)]
+    #[test]
+    fn db_file_is_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir =
+            std::env::temp_dir().join(format!("pally-perm-{}", uuid::Uuid::now_v7().simple()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let path = dir.join("pally.db");
+        let _store = Store::open(&path).expect("open");
+        let mode = std::fs::metadata(&path).expect("meta").permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "pally.db 必须是 0600，实际 {mode:o}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

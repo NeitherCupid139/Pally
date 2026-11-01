@@ -31,6 +31,12 @@ impl Sessions {
     pub fn new(dir: impl Into<PathBuf>) -> Result<Self> {
         let dir = dir.into();
         std::fs::create_dir_all(&dir)?;
+        // 会话 JSONL 含对话正文：目录只给本用户（NFR-PRIV-1）。
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+        }
         // harness 的 JSONL 后端需要 FileSystem 抽象：这里用真实的 OS 实现。
         let fs: Arc<dyn FileSystem> = Arc::new(OsExecutionEnv::with_cwd(dir.clone()));
         Ok(Self { dir, fs })
@@ -231,6 +237,18 @@ mod tests {
             after.len()
         );
         assert!(sessions.has_records(&session).await.expect("has_records"));
+
+        // 目录权限：会话正文只给本用户。
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&dir)
+                .expect("dir meta")
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o700, "会话目录必须是 0700，实际 {mode:o}");
+        }
 
         // 恢复后再追加一条：文件仍可用（不是只读降级）。
         append_transcript(&session, "user", "崩溃后继续")

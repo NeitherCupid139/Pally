@@ -41,7 +41,7 @@
 
 | 事实 | 结论 | 依据 |
 | --- | --- | --- |
-| `apps/cli` 的 `#[cfg(test)]` 用例 | **55 项，14 个模块** | `policy`（12）、`runtime::task`（6）、`approval`（5）、`store`（4+2+2+1）、`tools::idempotency`（2）、`reconnect`（4）、`proactive`（5）、`secret`（7）、`logging`（1，写出路径脱敏）、`session`（1，撕裂尾帧恢复）、`e2e`（2）、`config`（1）、`runtime::approval_resume`（1） |
+| `apps/cli` 的 `#[cfg(test)]` 用例 | **56 项，14 个模块** | `policy`（12）、`runtime::task`（6）、`approval`（5）、`store`（4+2+2+1）、`tools::idempotency`（2）、`reconnect`（4）、`proactive`（5）、`secret`（7）、`logging`（1，写出路径脱敏）、`session`（1，撕裂尾帧恢复）、`store::permission`（1）、`e2e`（2）、`config`（1）、`runtime::approval_resume`（1） |
 | `apps/desktop` 的 `#[cfg(test)]` 用例 | **4 项** | `limits.rs`（分档护栏）、`packages.rs`（离线吊销策略、缺失资源回退）、`grant_tests`（模块 grant 无 loopback/高危能力） |
 | NFR 专项用例 | **SEC-2 / REL-2 已落地** | 审批完整性 5 项（哈希/过期/重放/复用/TTL）+ 任务一致性 6 项（状态机）+ store 4 项（序号/非法转移/seq/缺失任务） |
 | `apps/cli/tests/` 集成测试目录 | **不存在**（用例全在模块内） | 目录列表无 `tests/` |
@@ -230,7 +230,7 @@
 | --- | --- | --- | --- |
 | LO-1 | 只监听 loopback / UDS | `Config::validate()` 禁止 `0.0.0.0` / `[::]`（`apps/cli/src/config.rs`，PRD §6.3） | **已实现**（`config::tests::public_binds_are_rejected`） |
 | LO-2 | 安全扫描确认 | 卸载所有 UI 后扫描确认无公网端口（`ROADMAP.md` §1.2） | 待建（人工） |
-| LO-3 | 发现文件权限 | `~/.pally/ipc.json` 权限 `0600`（`api/server.rs`） | 待建（人工核） |
+| LO-3 | 数据目录与文件权限 | `~/.pally/ipc.json` / `ipc.key` / `pally.db` 均 `0600`，数据目录 `0700`（会话 JSONL 在目录内；`NFR-PRIV-1`） | **已实现**（实测 `stat`：0600/0600/0600 + 目录 0700；`store::permission_tests` 与 `session::tests` 锁定权限；修复了 pally.db 原先 0644 的问题） |
 
 ---
 
