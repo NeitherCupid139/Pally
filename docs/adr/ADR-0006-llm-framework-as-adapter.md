@@ -33,6 +33,7 @@
 | `rpi-tools` | `read`/`write`/`edit`/`bash`/`grep`/`find`/`ls` + `ExecutionEnv` 接缝 | 内建工具不必自写；执行环境可替换为受控实现 |
 | `rpi-harness` | Session 树、JSONL per-frame 持久化、compaction、崩溃恢复 | 崩溃后从最后提交帧恢复，**不重放整轮** |
 | `rpi-telemetry` | span/event 契约（默认 no-op） | 埋点可选 |
+| `rpi-*` 官方扩展 | 规划模式（`rpi-plan-mode`）、目标（`rpi-goal`）、会话待办（`rpi-todo`）、提问（`rpi-ask-user`）、搜索抓取（`rpi-web*`）等标准插件 | **生态复用优先**：成熟能力直接引入，经 `wrap_builtin` 挂载策略，零自研负担 |
 | `rpi-tui` | 终端 UI 原语 | **不采用**：CLI 只有子命令用法，无 TUI |
 
 ### 必须自研的部分
@@ -83,3 +84,4 @@
 | v0.1.0-draft | 2026-10-22 | 初稿（候选为 `rig-core`） |
 | v0.2.0-draft | 2026-10-22 | 候选从 `rig-core` 改为 `rpi`；补 crate 映射、session ≠ Task 的区分、四条判定标准与备选方案 |
 | v0.3.0-draft | 2026-10-22 | CLI 移除 TUI（人工指示）：`rpi-tui` 在 crate 表中改标「不采用」，删除「TUI 只服务终端」的表述 |
+| v0.4.0-draft | 2026-11-01 | 明确「生态复用优先」：`rpi-*` 官方扩展生态（goal / todo / plan / ask / web 等）直接接入复用，由 `loop/` 模块适配并经 `ToolExecutor` 纳管，禁止自研重复轮子 |

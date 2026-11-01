@@ -3,10 +3,10 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-ARCH |
-| 文档版本 | v0.13.6-draft |
+| 文档版本 | v0.13.7-draft |
 | 状态 | 草案（评审中） |
 | 首次成文 | 2026-10-22 |
-| 最近更新 | 2026-10-28 |
+| 最近更新 | 2026-11-01 |
 | 上游依据 | `PRD.md` v0.10.1-draft §3、§4、§6、§7、§11 |
 | 下游文档 | `docs/adr/`（架构决策）、`ROADMAP.md`（交付顺序）、`AGENT_RUNTIME.md` / `API_SPEC.md` / `DATA_MODEL.md`（结构的具体展开） |
 
@@ -70,6 +70,8 @@ flowchart TB
 2. **UI 与 Runtime 边界**：UI 关闭不影响任务与策略；TSX 模块只在 NSH runtime 里跑（ADR-0003）。
 3. **本地与云边界**：模型 Key 与正文默认不出本机；上云的只有必要元数据与加密帧（ADR-0004）。
 4. **可信与不可信边界**：对方 Bot 内容、下发模块一律按不可信输入处理（ADR-0005）。
+
+**核心实现原则：复用优先（Reuse-First）**：凡是 `rpi-*` 生态或成熟开源已有标准实现的能力（如目标跟踪、计划模式、会话待办、结构化提问、外部检索、MCP 适配等），一律优先直接引入现成 crate 复用，禁止自研重复轮子。系统自身只做极薄的胶水层：经 `loop/` 模块适配并穿过 `wrap_builtin` / `ToolExecutor` 挂载统一策略与审计。
 
 ---
 
@@ -261,7 +263,7 @@ biometrics     · keychain       · deepLink    · updater
 | Runtime API | 对外 IPC/HTTP 入口，鉴权与限流 | 自研（axum） | 不做业务决策 |
 | Agent Loop | 规划、调模型、调度工具 | **`rpi-agent`**（经 `loop/` 隔离） | 不推进业务状态机、不判定风险 |
 | Model Gateway | Provider 适配、重试、超时、用量 | **`rpi-ai`**（`StreamFn`） | 不持有明文 Key（走 Secret Store） |
-| Tool Registry | 工具注册、Schema、内建工具 | **`rpi-tools`** + 自研注册表 | 不直接对外暴露网络入口 |
+| Tool Registry | 工具注册、Schema、内建工具 | **`rpi-tools`** + **`rpi-*` 插件** + 自研注册表 | 不直接对外暴露网络入口 |
 | Task Scheduler | 排队、定时、并发上限 | 自研 | 不做审批 |
 | 任务状态机 | `queued → … → succeeded` 与审批闸门 | **自研**（`runtime/`） | 不能由 session 替代 |
 | Session | 对话与执行记录、崩溃恢复 | **`rpi-harness`** | 不是业务状态 |
@@ -466,3 +468,4 @@ flowchart TB
 | v0.13.4-draft | 2026-10-24 | `apps/components` 改版为 Fumadocs 文档站版式（三栏 + 全部交互）；图标平台分流（苹果 SF Symbol / 其它 lucide）：§1 目录表与目录树措辞同步 | — |
 | v0.13.5-draft | 2026-10-28 | §2.4.1 实现现状改回「桥已恢复」：`PallyBridge` 重新注册（撤销的是原生控件，数据桥被误删），事件/命令契约不变 |
 | v0.13.6-draft | 2026-11-01 | ① §1 目录树补顶层 workspace（Cargo.toml / .nsh-version）与 `apps/cli/src/commands/`、`util.rs`；删除不存在的 `connectors/`（P1 范围时再补）。② Kit 组件套件自画廊迁入 `shared/components/src/kit/`：§1 目录表更新（画廊只剩文档壳，`shared/ui` 与套件同向依赖 shared）。③ ADR-0006 rpi 边界恢复：session/ 与 model/ 的 `use rpi_*` 已收回 loop/（engine 暴露 façade），loop/ 之外 rpi 引用清零 |
+| v0.13.7-draft | 2026-11-01 | 确立「生态复用优先（Reuse-First）」铁律：§0 增补复用优先原则，§3.1 Tool Registry 明确实态扩展来自 `rpi-*` 插件，生态已有能力坚决不自研 | — |
