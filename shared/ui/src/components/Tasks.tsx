@@ -463,10 +463,11 @@ export default function TasksPage(props: {
             key={(g: LiveSuggestion) => (suggestionsMergeDigest() ? `src-${g.source}` : g.id)}
           >
             {(g: import("nsh").Accessor<LiveSuggestion>) => {
+              // 卡片本身不可点（动作在「采纳 / 忽略」上）。**不要**给容器加
+              // role/accessibilityLabel：iOS 上它会成为单一可访问元素，把两个
+              // 按钮折叠掉，VoiceOver 用户点不到。
               return (
                 <View
-                  role="button"
-                  accessibilityLabel={`主动建议：${g().title}`}
                   style={{
                     gap: 6,
                     borderRadius: 20,
