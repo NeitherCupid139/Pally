@@ -41,7 +41,7 @@
 
 | 事实 | 结论 | 依据 |
 | --- | --- | --- |
-| `apps/cli` 的 `#[cfg(test)]` 用例 | **48 项，10 个模块** | `policy`（12）、`runtime::task`（6）、`approval`（5）、`store`（4+2+2+1）、`tools::idempotency`（2）、`reconnect`（4）、`proactive`（5）、`secret`（2）、`e2e`（2）、`config`（1）、`runtime::approval_resume`（1） |
+| `apps/cli` 的 `#[cfg(test)]` 用例 | **52 项，11 个模块** | `policy`（12）、`runtime::task`（6）、`approval`（5）、`store`（4+2+2+1）、`tools::idempotency`（2）、`reconnect`（4）、`proactive`（5）、`secret`（7）、`e2e`（2）、`config`（1）、`runtime::approval_resume`（1） |
 | `apps/desktop` 的 `#[cfg(test)]` 用例 | **4 项** | `limits.rs`（分档护栏）、`packages.rs`（离线吊销策略、缺失资源回退）、`grant_tests`（模块 grant 无 loopback/高危能力） |
 | NFR 专项用例 | **SEC-2 / REL-2 已落地** | 审批完整性 5 项（哈希/过期/重放/复用/TTL）+ 任务一致性 6 项（状态机）+ store 4 项（序号/非法转移/seq/缺失任务） |
 | `apps/cli/tests/` 集成测试目录 | **不存在**（用例全在模块内） | 目录列表无 `tests/` |
@@ -222,7 +222,7 @@
 | --- | --- | --- | --- |
 | NA-1 | 缺头返回 `native_only` | `approval.decide` / `secret.set` / `secret.clear` / `device.*` / `model.import.apply` 缺 `x-pally-native` → `error.code = "native_only"`、`retryable = false` | **已实现**（IPC 冒烟实测：`suggest/decide` 等缺头返回 `native_only`） |
 | NA-2 | TSX 模块不可达 | `shared/ui` 无 loopback 网络能力、不得携带该头；`approval.*` / `grant.*` / `device.*` **永不授予**模块 | **已实现**（`apps/desktop` 的 `grant_tests` 断言共用 grant 无 loopback/高危能力；两端同一份 `shared/host-capabilities.json`） |
-| NA-3 | 秘密永不回明文 | `secret.status` 只回「已配置 + 长度 + 后端」，永不回明文（`apps/cli/README.md` P0.11） | 待建 |
+| NA-3 | 秘密永不回明文 | `secret.status` 只回「已配置 + 长度 + 后端」，永不回明文（`apps/cli/README.md` P0.11） | **已实现**（`secret::status_tests`：状态视图无 value/key/secret 字段；另补 `redact` 矩阵用例——Bearer/Basic/`NAME=value`/`x-api-key:` 全脱敏） |
 
 ### 5.7 本地 API 暴露面（P0 退出标准）
 

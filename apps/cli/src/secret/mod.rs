@@ -115,27 +115,86 @@ impl Store {
     }
 }
 
-/// 日志脱敏：把形如 `sk-…`、`Bearer …` 的片段抹掉。
+/// 日志脱敏：把形如 `sk-…`、`Bearer …`、`Authorization: …` 的片段抹掉。
 ///
 /// 所有 `tracing` 输出都应经过这里（`main.rs` 里安装的过滤层调用它）。
+/// 规则（两层）：
+/// 1. **认证前缀后的一 token 一律脱敏**（`Bearer` / `Basic` / `Token` /
+///    `Authorization:` / `api_key`…）——不看长度与字符集（短 token 同样是凭据）。
+/// 2. 形状像密钥的 token：`sk-` / `sk_` / `ghp_` / `xai-` 前缀，或长度 ≥ 24
+///    且全部为 `[A-Za-z0-9-_]`（长随机串）。
 pub fn redact(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
+    let mut redact_next = false;
     for token in input.split_inclusive([' ', '\n', '\t', '"', '\'']) {
         let t = token.trim();
+        if t.is_empty() {
+            out.push_str(token);
+            continue;
+        }
+        let tail = &token[t.len()..];
+
+        // 1) `NAME=value`（env / toml / shell）：按名字判，值一律脱敏。
+        if let Some((name, value)) = t.split_once('=') {
+            if is_secret_name(name) && !value.is_empty() {
+                out.push_str(name);
+                out.push_str("=<redacted>");
+                out.push_str(tail);
+                continue;
+            }
+        }
+
+        // 2) 认证方案词：保留词本身，下一个 token（真正的凭据）脱敏。
+        //    连续方案词（`Authorization: Bearer <token>`）不打断链条。
+        let scheme = matches!(t, "Bearer" | "Basic" | "Token")
+            || matches!(
+                t,
+                "Authorization:" | "authorization:" | "apikey" | "api_key" | "API_KEY"
+            )
+            || is_secret_name(t.trim_end_matches(':'));
+        if scheme {
+            out.push_str(token);
+            redact_next = true;
+            continue;
+        }
+
+        // 3) 方案之后的凭据：不看长度/形状一律脱敏（短 token 同样是凭据）。
+        if redact_next {
+            out.push_str("<redacted>");
+            out.push_str(tail);
+            redact_next = false;
+            continue;
+        }
+
+        // 4) 形状像密钥的独立 token。
         let looks_secret = t.starts_with("sk-")
             || t.starts_with("sk_")
-            || t.starts_with("Bearer")
-            || (t.len() > 32
+            || t.starts_with("ghp_")
+            || t.starts_with("xai-")
+            || (t.len() >= 24
                 && t.chars()
                     .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
         if looks_secret && t.len() >= 8 {
             out.push_str("<redacted>");
-            out.push_str(&token[t.len()..]);
+            out.push_str(tail);
         } else {
             out.push_str(token);
         }
     }
     out
+}
+
+/// 名字像凭据（`ANTHROPIC_API_KEY` / `*_TOKEN` / `*_SECRET` / `*PASSWORD`）。
+fn is_secret_name(name: &str) -> bool {
+    // `x-api-key` 与 `X_API_KEY` 同判：统一分隔符后再看后缀。
+    let n = name.to_ascii_uppercase().replace('-', "_");
+    n.ends_with("API_KEY")
+        || n.ends_with("_KEY")
+        || n.ends_with("_TOKEN")
+        || n.ends_with("_SECRET")
+        || n.ends_with("PASSWORD")
+        || n == "KEY"
+        || n == "TOKEN"
 }
 
 #[cfg(test)]
@@ -152,5 +211,77 @@ mod tests {
     #[test]
     fn keeps_normal_text() {
         assert_eq!(redact("hello world"), "hello world");
+    }
+}
+
+#[cfg(test)]
+mod status_tests {
+    use super::redact;
+
+    // NA-3（P0.11）：状态视图只回「已配置 / 长度 / 后端」，永不回明文。
+    #[test]
+    fn status_view_never_contains_plaintext() {
+        let status = crate::api::SecretStatus {
+            configured: true,
+            length: Some(12),
+            backend: "memory".into(),
+        };
+        let json = serde_json::to_string(&status).expect("serialize");
+        assert!(json.contains("configured") && json.contains("length") && json.contains("backend"));
+        // 结构里没有承载明文的字段。
+        assert!(!json.contains("\"value\""), "{json}");
+        assert!(!json.contains("\"key\""), "{json}");
+        assert!(!json.contains("\"secret\""), "{json}");
+    }
+
+    // 脱敏出口对「像密钥」的串必须替换（日志纪律 NFR-PRIV-1）。
+    #[test]
+    fn redact_covers_common_key_shapes() {
+        for sample in [
+            "sk-abcdefghijklmnopqrstuvwxyz",
+            "Bearer abcdefghijklmnopqrstuvwxyz012345",
+            "ANTHROPIC_API_KEY=abcdefghijklmnopqrstuvwxyz",
+        ] {
+            let out = redact(sample);
+            assert!(
+                !out.contains("abcdefghijklmnopqrstuvwxyz"),
+                "未脱敏：{sample} → {out}"
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod redact_matrix_tests {
+    use super::redact;
+
+    #[test]
+    fn redacts_auth_headers_short_tokens_and_env_forms() {
+        let cases = [
+            ("Authorization: Bearer short1", "short1"),
+            ("Authorization: Basic dXNlcjpwYXNz", "dXNlcjpwYXNz"),
+            (
+                "curl -H 'x-api-key: {{SECRET_5dfauu2f}}'",
+                "{{SECRET_5dfauu2f}}",
+            ),
+            ("OPENAI_API_KEY={{SECRET_4ignx6et}}", "{{SECRET_4ignx6et}}"),
+            ("token = ghp_a1b2c3d4e5", "ghp_a1b2c3d4e5"),
+        ];
+        for (input, secret) in cases {
+            let out = redact(input);
+            assert!(!out.contains(secret), "未脱敏：{input} → {out}");
+            assert!(out.contains("<redacted>"), "未标记：{out}");
+        }
+    }
+
+    #[test]
+    fn keeps_harmless_text_readable() {
+        for s in [
+            "任务 3a91 → succeeded",
+            "读 a.txt 完成",
+            "policy R2 hold · shell.exec",
+        ] {
+            assert_eq!(redact(s), s, "普通文本不得被改写：{s}");
+        }
     }
 }
