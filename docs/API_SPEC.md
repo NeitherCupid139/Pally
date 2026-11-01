@@ -129,7 +129,7 @@ sequenceDiagram
 | `secret.*` | `GET /secret/status`、`POST /secret/set`、`POST /secret/clear` | 已实现（P0.6 / P0.11） |
 | `model.import.*` | `GET /model/import/scan`、`POST /model/import/apply` | 已实现（P0.13） |
 | `audit.*` | `GET /audit/list` | 已实现（P0.7，只读） |
-| `sync.*` | `GET /sync/events`、`POST /sync/ack` | 已实现（P1.3 连接恢复：跨任务事件流 + 只前进游标） |
+| `sync.*` | `GET /sync/events`（升序偏移分页）、`GET /sync/latest`（最新 `event_id`，**探测用**；`events?limit=1` 拿到的是最旧一条）、`POST /sync/ack` | 已实现（P1.3；`latest` 于 2026-11-02 补——两个壳原先用它误当游标，导致首次快照后界面冻结） |
 | `suggest.*` | `GET /suggest/list`、`POST /suggest/decide` | 已实现（P1.4/P1.5 主动服务；`decide` 原生专用） |
 | `usage` | `GET /usage` | 已实现（P1.7 用量记账：按模型聚合） |
 | （无方法族前缀） | `GET /health`、`GET /ws/echo` | 已实现，需鉴权；`ws` 为桥接样板端点 |
@@ -484,11 +484,10 @@ flowchart LR
 | --- | --- | --- |
 | `conversation.*` | 无端点 | 无独立编号；会话正文默认本地（`ARCHITECTURE.md` §3.5），数据模型见 `PRD.md` §7.1 |
 | `task.*` 取消/恢复/放弃 | **已实现**（`task/cancel` P0.9；`task/resume`、`task/abandon` 2026-11-02 补齐） | 无独立编号 |
-| `sync.latest` | `GET /v1/sync/latest` → `{ event_id: string \| null }`：全局事件流里**最新**一条的 id（探测用；`sync/events?limit=1` 是升序偏移分页，返回的是**最旧**一条，不能当游标） | 已实现（P1.3，2026-11-02 补） |
 | `task.*` DAG 依赖与调度 | **已实现**（P3.2 / ADR-0009：`task/dep` 建边（拒环/自依赖）、`task/schedule` 跑一轮准入判定与失败传播、`task/graph` 查父/子/可准入） | P3.2 |
 | `grant.*` 对外接口 | 未实现 | `apps/cli/README.md`「尚未实现」；P1/P2（`ROADMAP.md` §2、§3） |
-| `connector.*` | `src/connectors/` 为空 | P1（`ROADMAP.md` §2.1，Connector Host / 主动流水线 P1.4） |
-| 云侧控制面端点 | `apps/server` 为骨架，除 `/v1/health` 外返回 `501` | P1.1（`ROADMAP.md` §2.1） |
+| `connector.*` | **已实现**（`GET /connector/{mail,reminders,calendar}/list`，由 `tools/` 的连接器能力承担；独立 `src/connectors/` 目录未建）。calendar 在无权限环境会超时（`retryable:false`，调用方降级为空） | P1.4（`ROADMAP.md` §2.1） |
+| 云侧控制面端点 | **已实现**（D1：设备 / 票据 / 心跳 / 公钥；数据面 TunnelDO，见 §3 与 `PROTOCOL.md`）；未完成的是**真云部署** | P1.1 / P1.2（`ROADMAP.md` §2.1，缺 Cloudflare 账号） |
 
 ---
 
