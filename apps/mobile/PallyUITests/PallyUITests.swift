@@ -154,6 +154,28 @@ final class PallyUITests: XCTestCase {
         )
     }
 
+    /// 新建 bot：对话的前提；此前移动端没有入口（侧栏隐藏）。
+    func testNewBotDialogOpens() {
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
+        _ = app.staticTexts.firstMatch.waitForExistence(timeout: 20)
+        if app.buttons["跳过"].exists {
+            app.buttons["跳过"].tap()
+            _ = app.staticTexts.firstMatch.waitForExistence(timeout: 10)
+        }
+        let chip = app.buttons["新建 bot"].firstMatch
+        XCTAssertTrue(chip.waitForExistence(timeout: 10), "首页应有「新建」入口")
+        chip.tap()
+
+        XCTAssertTrue(
+            app.staticTexts["招募新助理"].waitForExistence(timeout: 10),
+            "新建 bot 对话框应打开（标题「招募新助理」）"
+        )
+        XCTAssertTrue(
+            app.buttons["确认招募"].waitForExistence(timeout: 10),
+            "对话框应可提交"
+        )
+    }
+
     /// 首屏截图作为附件存档（人工复核时不必重新搭环境）。
     func testCaptureFirstScreen() {
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))

@@ -59,6 +59,8 @@ export default function Home(props: {
   onTasks?: () => void
   /** 打开设置。移动端侧栏不可见、导航栏也没有入口——不给就等于设置页不可达。 */
   onSettings?: () => void
+  /** 新建 bot（对话框）。移动端同样无侧栏入口；会话的基本前提。 */
+  onNewBot?: () => void
 }) {
   // 布局先以默认值渲染，存量（`nsh` 0.3 `Storage`，异步）读到即替换。
   const layout = signal<Slot[]>(DEFAULT_LAYOUT)
@@ -326,6 +328,24 @@ export default function Home(props: {
                       }}
                     >
                       <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.62)" }}>任务</Text>
+                    </View>
+                  ) : null}
+                  {props.onNewBot ? (
+                    <View
+                      onPress={() => props.onNewBot?.()}
+                      role="button"
+                      accessibilityLabel="新建 bot"
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 5,
+                        paddingHorizontal: 10,
+                        paddingVertical: 5,
+                        borderRadius: 999,
+                        backgroundColor: "rgba(0,0,0,0.05)",
+                      }}
+                    >
+                      <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.62)" }}>新建</Text>
                     </View>
                   ) : null}
                   {props.onSettings ? (
