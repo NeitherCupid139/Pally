@@ -31,7 +31,6 @@ pub struct RelayEndpoint {
     pub token: String,
 }
 
-
 impl Endpoint {
     /// 读 `~/.pally/ipc.json`。CLI 没在跑时给出可操作的错误提示。
     /// 可选 `relay` 字段：`{ base, agent_device_id, token }`——真云部署后

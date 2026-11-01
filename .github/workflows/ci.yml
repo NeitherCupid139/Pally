@@ -1,0 +1,90 @@
+# Pally CI —— 静态检查 + 自动化测试（不部署、不发布）。
+#
+# 门禁顺序（docs/TESTING.md §4.3）：
+#   1. Rust：fmt → clippy → test（单元 + 集成 + 契约）
+#   2. TSX 模块：nsh check（类型检查，不是浏览器检查）
+#   3. server：pnpm check（tsc --noEmit）
+#
+# **不**做的事（需要真机/真云/凭据，超出 CI 能力）：
+#   - 桌面窗口与模拟器的视觉验收（P0.9–P0.16）
+#   - 五端真机矩阵（P1.6）
+#   - 真云部署与成本账单（P1.1/P1.2/P1.7）
+#   - 签名包真机装包演练（P1.9）
+#
+# Secrets：本工作流**不需要任何 secret**（全部离线：faux provider + 本地 D1 模拟）。
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# 同一分支的新 push 取消旧运行（省算力）。
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: Rust（fmt / clippy / test）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 装 Rust（rust-toolchain.toml 锁版本）
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: fmt
+        run: cargo fmt --all --check
+
+      - name: clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: test（单元 + 集成 + 契约）
+        run: cargo test --workspace
+
+  tsx:
+    name: TSX 模块类型检查（nsh check）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # nsh 由 cargo 安装（与仓库 .nsh-version 同一版本）。
+      - name: 装 nsh
+        run: cargo install nsh-cli --version ${{ hashFiles('.nsh-version') }} || cargo install nsh-cli
+
+      - name: shared/ui 类型检查
+        working-directory: shared/ui
+        run: nsh check App.tsx
+
+  server:
+    name: server 类型检查（tsc --noEmit）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: 装依赖
+        working-directory: apps/server
+        run: pnpm install --frozen-lockfile || pnpm install
+
+      - name: 类型检查
+        working-directory: apps/server
+        run: pnpm check

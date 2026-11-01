@@ -12,9 +12,9 @@
 
 mod bridge;
 mod gallery;
+mod ipc;
 mod limits;
 mod packages;
-mod ipc;
 mod panels;
 
 use nsh_engine::{parse_capabilities, App, Bundle, Policy};
@@ -414,13 +414,22 @@ mod grant_tests {
             for h in hosts {
                 let host = h.as_str().unwrap_or_default();
                 assert!(
-                    !host.contains("127.0.0.1") && !host.contains("localhost") && !host.contains("::1"),
+                    !host.contains("127.0.0.1")
+                        && !host.contains("localhost")
+                        && !host.contains("::1"),
                     "模块网络白名单不得含 loopback：{host}"
                 );
             }
         }
         // 2) 高危能力必须缺席（缺省即拒绝）。
-        for cap in ["webview", "statusBar", "openUrl", "keychain", "fs", "process"] {
+        for cap in [
+            "webview",
+            "statusBar",
+            "openUrl",
+            "keychain",
+            "fs",
+            "process",
+        ] {
             assert!(
                 v.get(cap).is_none(),
                 "模块 grant 不应包含 {cap}（模块不可发起/访问）"

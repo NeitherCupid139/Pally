@@ -298,13 +298,9 @@ impl NativeComponent for PallyBridge {
                         "client": "desktop-bridge",
                         "message_id": id,
                     });
-                    if let Err(e) = ipc::request(
-                        &ep,
-                        "POST",
-                        "/v1/federation/mark-read",
-                        Some(&body),
-                        true,
-                    ) {
+                    if let Err(e) =
+                        ipc::request(&ep, "POST", "/v1/federation/mark-read", Some(&body), true)
+                    {
                         eprintln!("pally: 标记联邦信封已读失败：{e}");
                     }
                 });
@@ -336,7 +332,8 @@ impl NativeComponent for PallyBridge {
                         "fields": fields,
                         "ttl": 600,
                     });
-                    if let Err(e) = ipc::request(&ep, "POST", "/v1/federation/share", Some(&body), true)
+                    if let Err(e) =
+                        ipc::request(&ep, "POST", "/v1/federation/share", Some(&body), true)
                     {
                         eprintln!("pally: 联邦共享失败：{e}");
                     }
@@ -504,8 +501,7 @@ fn build_snapshot(ep: &ipc::Endpoint) -> Result<String, String> {
         Ok(mut res) => res["data"].take(),
         Err(_) => serde_json::Value::Null,
     };
-    let suggestions_data = match ipc::request(ep, "GET", "/v1/suggest/list?limit=20", None, false)
-    {
+    let suggestions_data = match ipc::request(ep, "GET", "/v1/suggest/list?limit=20", None, false) {
         Ok(mut res) => res["data"].take(),
         Err(_) => serde_json::Value::Null,
     };

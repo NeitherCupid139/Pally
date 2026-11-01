@@ -51,7 +51,7 @@
 | CI 配置 | **不存在** | 无 `.github/workflows` / `.gitlab-ci.yml` 等 |
 
 > 结论：自动化测试覆盖了**业务核心**（策略分级、审批完整性、任务状态机与事件序号、幂等键、路径边界、主动服务流水线、E2E 帧加密、退避重连、沙箱限额分档、签名包离线吊销），
-> 但**跨端 UI 层仍待建**，也没有 CI。集成层与契约层已落地（`apps/cli/tests/`，8 项用例）。离线能力（`faux` provider + `PALLY_FAUX_TOOL`）
+> 但**跨端 UI 层仍待建**，也没有 CI（`.github/workflows/ci.yml` 已建，待 GitHub 账号推送才真正运行）。集成层与契约层已落地（`apps/cli/tests/`，8 项用例）。离线能力（`faux` provider + `PALLY_FAUX_TOOL`）
 > 已可支撑将来在 CI 里跑端到端用例（见 `apps/cli/README.md`）。
 
 ### 2.2 分层总表

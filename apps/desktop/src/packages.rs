@@ -40,8 +40,12 @@ impl PackageTrust {
             let keys: Vec<String> = serde_json::from_str(&raw)
                 .map_err(|e| format!("{} 不是字符串数组：{e}", roots_path.display()))?;
             for b64 in keys {
-                let root = PublicKey::from_base64(&b64)
-                    .map_err(|e| format!("信任根非法（{}）：{e}", b64.chars().take(8).collect::<String>()))?;
+                let root = PublicKey::from_base64(&b64).map_err(|e| {
+                    format!(
+                        "信任根非法（{}）：{e}",
+                        b64.chars().take(8).collect::<String>()
+                    )
+                })?;
                 store.add_root(root);
             }
         }
@@ -153,10 +157,8 @@ mod tests {
     #[test]
     fn offline_revocations_accept_newer_and_reject_stale() {
         let root = SecretKey::generate().expect("root key");
-        let trust_dir = std::env::temp_dir().join(format!(
-            "pally-trust-policy-{}",
-            std::process::id()
-        ));
+        let trust_dir =
+            std::env::temp_dir().join(format!("pally-trust-policy-{}", std::process::id()));
         let state_dir = trust_dir.join("state");
         std::fs::create_dir_all(&trust_dir).expect("trust dir");
         // 信任根：root 公钥（base64 数组）。
@@ -192,8 +194,8 @@ mod tests {
         )
         .expect("rev2");
         PackageTrust::open(&trust_dir).expect("open with list 2");
-        let after_two = std::fs::read_to_string(state_dir.join("trust/nsh-trust.json"))
-            .expect("state file");
+        let after_two =
+            std::fs::read_to_string(state_dir.join("trust/nsh-trust.json")).expect("state file");
 
         // 再塞序列 1（回滚）：被拒，持久化状态一字不变。
         std::fs::write(
@@ -202,8 +204,8 @@ mod tests {
         )
         .expect("rev1c");
         PackageTrust::open(&trust_dir).expect("rollback must not abort startup");
-        let after_rollback = std::fs::read_to_string(state_dir.join("trust/nsh-trust.json"))
-            .expect("state file");
+        let after_rollback =
+            std::fs::read_to_string(state_dir.join("trust/nsh-trust.json")).expect("state file");
         assert_eq!(after_rollback, after_two, "sequence 1 回滚必须被拒");
 
         std::fs::remove_dir_all(&trust_dir).ok();
