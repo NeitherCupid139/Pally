@@ -607,7 +607,7 @@ export function HotelsCard(props: {
 }) {
   return (
     <If
-      when={() => props.m().status === "booked"}
+      when={props.m().status === "booked"}
       else={<HotelsPickerCard m={props.m} a={props.a} />}
     >
       <HotelsBookedCard m={props.m} a={props.a} />

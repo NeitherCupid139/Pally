@@ -548,6 +548,15 @@ export function App(): JSX.Element {
     sideTab.set(t)
     timelineOpen.set(true)
   }
+  const toggleSidePanel = (t: SidePanelTab = "timeline") => {
+    if (timelineOpen()) {
+      timelineOpen.set(false)
+      timelineFull.set(false)
+    } else {
+      sideTab.set(t)
+      timelineOpen.set(true)
+    }
+  }
   const closeTimeline = () => {
     timelineOpen.set(false)
     timelineFull.set(false)
@@ -720,7 +729,7 @@ export function App(): JSX.Element {
         onConnect={(app) => connections.update((c) => ({ ...c, [app]: true }))}
         onOpen={select}
         onNew={() => openDialog("new-bot")}
-        onTimeline={() => openSidePanel("timeline")}
+        onTimeline={() => toggleSidePanel("timeline")}
         timelineOpen={() => timelineOpen()}
       />
 
@@ -759,8 +768,7 @@ export function App(): JSX.Element {
           onBack={goHome}
           onHome={goHome}
           onSend={send}
-          onTimeline={() => openSidePanel("timeline")}
-          onOpenComputer={() => openSidePanel("computer")}
+          onTimeline={() => toggleSidePanel("timeline")}
           timelineOpen={() => timelineOpen()}
           tasks={derivedTasks}
           onOpenFullScreen={() => {

@@ -557,7 +557,7 @@ function PermissionCard(props: {
           when={pending}
           else={
             <If
-              when={() => props.m().status === "allowed"}
+              when={props.m().status === "allowed"}
               else={<Pill tone="gray">暂不连接</Pill>}
             >
               <Pill tone="green">已连接</Pill>
@@ -668,9 +668,9 @@ function PermissionCard(props: {
           </Btn>
         </View>
       </If>
-      <If when={() => !pending()}>
+      <If when={!pending()}>
         <If
-          when={() => props.m().status === "allowed"}
+          when={props.m().status === "allowed"}
           else={
             <Resolved icon={<Icons name="x" size={15} color="rgba(0,0,0,0.4)" />}>
               暂时跳过

@@ -491,8 +491,6 @@ export default function Chat(props: {
   onSend: (text: string, attachment?: string, mode?: "queue" | "steer") => void
   /** 打开右侧时间线面板（App 持有开关）。 */
   onTimeline: () => void
-  /** 打开右侧多标签面板（当前电脑/资源/交付文件/时间线）并选中「当前电脑」。 */
-  onOpenComputer?: () => void
   /** 时间线开着时这枚入口钮自行隐藏（人工指示）。 */
   timelineOpen: () => boolean
   /** 排队消息列表（在输入框上方排队）。 */
@@ -661,44 +659,31 @@ export default function Chat(props: {
             </View>
           </View>
 
-          {/* 右：打开右侧面板 + 查看电脑（推到最右） */}
+          {/* 右：打开/收起右侧工作面板（推到最右） */}
           <View style={{ flex: 1 }} />
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, zIndex: 10, position: "relative" }}>
-            {/* 面板开着时这枚入口钮收起（人工指示），关闭后才重新出现。Outline 效果（variant 3）。 */}
-            <If when={() => !props.timelineOpen()}>
-              <StyledButton
-                label="打开右侧面板"
-                icon="panel-right"
-                iconOnly
-                variant={3}
-                size="lg"
-                onPress={props.onTimeline}
+          <View style={{ position: "relative", zIndex: 10 }}>
+            <StyledButton
+              label={props.timelineOpen() ? "收起右侧面板" : "打开右侧面板"}
+              icon="panel-right"
+              iconOnly
+              variant={props.timelineOpen() ? 2 : 3}
+              size="lg"
+              onPress={props.onTimeline}
+            />
+            {/* 工作指示灯：Kit 按钮没有 badge 槽位，叠在右上角。 */}
+            <If when={props.typing() || bot().status === "working"}>
+              <View
+                style={{
+                  position: "absolute",
+                  right: 2,
+                  top: 2,
+                  width: 8,
+                  height: 8,
+                  borderRadius: 999,
+                  backgroundColor: "#0890ff",
+                }}
               />
             </If>
-            <View style={{ position: "relative" }}>
-              <StyledButton
-                label="查看电脑"
-                icon="monitor"
-                iconOnly
-                variant={3}
-                size="lg"
-                onPress={props.onOpenComputer ?? props.onTimeline}
-              />
-              {/* 工作指示灯：Kit 按钮没有 badge 槽位，叠在右上角。 */}
-              <If when={props.typing() || bot().status === "working"}>
-                <View
-                  style={{
-                    position: "absolute",
-                    right: 2,
-                    top: 2,
-                    width: 8,
-                    height: 8,
-                    borderRadius: 999,
-                    backgroundColor: "#0890ff",
-                  }}
-                />
-              </If>
-            </View>
           </View>
         </View>
 
@@ -773,7 +758,7 @@ export default function Chat(props: {
           />
 
           {/* 选项卡 1：时间线（日程 + 当日安排 + 5天切换） */}
-          <If when={() => popoverTab() === "timeline"}>
+          <If when={popoverTab() === "timeline"}>
             <View style={{ gap: 8 }}>
               <DayStrip now={now} day={() => timelineDay()} onSelect={(d) => timelineDay.set(d)} />
               <ScrollShadow
@@ -799,7 +784,7 @@ export default function Chat(props: {
           </If>
 
           {/* 选项卡 2：详情（职责 / 协同 / 记录与沙箱） */}
-          <If when={() => popoverTab() === "details"}>
+          <If when={popoverTab() === "details"}>
             <View style={{ gap: 10 }}>
               {/* 职能职责 */}
               <View
@@ -821,7 +806,7 @@ export default function Chat(props: {
               </View>
 
               {/* 若为群组成员列表 */}
-              <If when={() => !!bot().members && bot().members!.length > 0}>
+              <If when={!!bot().members && bot().members!.length > 0}>
                 <View style={{ gap: 4 }}>
                   <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
                     协同成员

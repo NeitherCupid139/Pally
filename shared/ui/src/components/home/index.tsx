@@ -243,17 +243,15 @@ export default function Home(props: {
             paddingHorizontal: 8,
           }}
         >
-          {/* 工作面板开着时这枚入口钮收起（人工指示），关闭后才重新出现。Outline 效果（variant 3）。 */}
-          <If when={() => !props.timelineOpen()}>
-            <StyledButton
-              label="打开右侧面板"
-              icon="panel-right"
-              iconOnly
-              variant={3}
-              size="lg"
-              onPress={props.onTimeline}
-            />
-          </If>
+          {/* 打开/收起右侧工作面板 */}
+          <StyledButton
+            label={props.timelineOpen() ? "收起右侧面板" : "打开右侧面板"}
+            icon="panel-right"
+            iconOnly
+            variant={props.timelineOpen() ? 2 : 3}
+            size="lg"
+            onPress={props.onTimeline}
+          />
         </View>
       </View>
     <ScrollShadow

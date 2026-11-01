@@ -318,7 +318,7 @@ export default function TasksPage(props: {
   )
 
   return (
-    <If when={() => !isDesktop()}>
+    <If when={!isDesktop()}>
       <ScrollShadow
         style={{ flex: 1, minWidth: 0, backgroundColor: "#fff" }}
         contentStyle={{ paddingHorizontal: 16, paddingBottom: 96 }}

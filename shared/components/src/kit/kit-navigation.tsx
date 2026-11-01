@@ -454,7 +454,7 @@ function Tabs(props: {
 				selected={getActive() === index}
 				style={{
 					height: isSm ? 28 : 32,
-					paddingHorizontal: isSm ? space.x3 : space.x4,
+					paddingHorizontal: isSm ? space.x1_5 : space.x4,
 					alignItems: "center",
 					justifyContent: "center",
 					borderRadius: secondary ? 0 : (isSm ? 12 : 16),
@@ -465,6 +465,7 @@ function Tabs(props: {
 					style={{
 						fontSize: isSm ? text.xs.size : text.sm.size,
 						fontWeight: "500",
+						numberOfLines: 1,
 						color: tone[index].interpolate({ inputRange: [0, 1], outputRange: [T.muted, T.foreground] }),
 						opacity: dim[index],
 					}}

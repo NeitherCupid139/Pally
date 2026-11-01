@@ -67,7 +67,7 @@ export function ComputerTab(props: { bot: () => Bot; full: () => boolean; deskto
             {props.bot().name} 的电脑
           </Text>
           <Text style={{ numberOfLines: 1, fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}>
-            隔离沙箱 · 画面不在本机品行
+            隔离沙箱 · 画面只在本机运行
           </Text>
         </View>
         <Chip color="accent" soft size="sm" icon="check">已连接</Chip>
@@ -107,8 +107,8 @@ export function ComputerTab(props: { bot: () => Bot; full: () => boolean; deskto
           width={180}
         />
         <Switch
-          checked={controlled}
-          onChange={controlled.set}
+          checked={() => controlled()}
+          onChange={(v) => controlled.set(v)}
           label="接管操作"
           labelBefore
           size="sm"
@@ -188,7 +188,7 @@ export function ResourcesTab(props: { full: () => boolean }) {
             style={{
               flex: 1,
               minWidth: 0,
-              padding: 12,
+              padding: 10,
               borderRadius: 12,
               gap: 2,
             }}
@@ -333,13 +333,13 @@ export function DeliverablesTab(props: { full: () => boolean }) {
               }}
             >
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0, flex: 1 }}>
-                <View style={{ width: 8, height: 8, borderRadius: 999, backgroundColor: d.botColor }} />
+                <View style={{ width: 8, height: 8, borderRadius: 999, backgroundColor: d.botColor, flexShrink: 0 }} />
                 <Text style={{ numberOfLines: 1, fontSize: 11.5, color: "rgba(0,0,0,0.5)" }}>
                   {d.botName} · {d.time} · {d.size}
                 </Text>
               </View>
               <StyledButton
-                label={copied() === d.id ? "已复制路径" : "复制路径"}
+                label={copied() === d.id ? "已复制" : "复制路径"}
                 icon={copied() === d.id ? "check" : "copy"}
                 variant={4}
                 size="sm"
