@@ -170,7 +170,73 @@ pub fn relay_url(base: &str, agent: &str, path: &str) -> String {
 
 #[cfg(test)]
 mod url_tests {
-    use super::relay_url;
+    use super::{relay_url, request, Endpoint, RelayEndpoint};
+
+    /// 端到端：本机不可达且配置了 Relay 时，请求必须走到
+    /// `/c/<agent>/<path>`（数据面路由），而不是控制面的裸路径。
+    #[test]
+    fn request_falls_back_to_relay_with_device_prefix() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+        use std::sync::mpsc;
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let relay_addr = listener.local_addr().expect("addr").to_string();
+        let (tx, rx) = mpsc::channel::<String>();
+        std::thread::spawn(move || {
+            let Ok((mut stream, _)) = listener.accept() else {
+                return;
+            };
+            let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+            let mut line = String::new();
+            let _ = reader.read_line(&mut line);
+            let path = line.split_whitespace().nth(1).unwrap_or("/").to_string();
+            let mut headers = String::new();
+            while reader.read_line(&mut headers).is_ok_and(|n| n > 2) {}
+            let _ = tx.send(format!("{path}\n{headers}"));
+            let body = r#"{"status":"ok","data":{"contract_version":1},"schema_version":1}"#;
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = stream.write_all(resp.as_bytes());
+            let _ = stream.flush();
+        });
+
+        let ep = Endpoint {
+            // 端口 1 必然连不上：强制走回退。
+            addr: "127.0.0.1:1".into(),
+            token: "device-ticket".into(),
+            relay: Some(RelayEndpoint {
+                base: format!("http://{relay_addr}"),
+                agent_device_id: "dev_0123456789abcdef0123456789abcdef".into(),
+                token: "relay-token".into(),
+            }),
+        };
+
+        let v = request(&ep, "GET", "/v1/health", None, true).expect("relay fallback");
+        assert_eq!(v["status"], "ok");
+        let seen = rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("server saw request");
+        assert!(
+            seen.starts_with("/c/dev_0123456789abcdef0123456789abcdef/v1/health"),
+            "回退请求必须带数据面前缀：{seen}"
+        );
+        assert!(
+            seen.contains("x-pally-device: dev_0123"),
+            "应带 agent 头：{seen}"
+        );
+        assert!(
+            seen.contains("x-pally-token: relay-token"),
+            "应带 relay 凭据：{seen}"
+        );
+        assert!(
+            seen.contains("x-pally-native: 1"),
+            "native 头要透传：{seen}"
+        );
+    }
 
     #[test]
     fn relay_url_carries_the_device_prefix() {
