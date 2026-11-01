@@ -1570,6 +1570,23 @@ impl Store {
         })
     }
 
+    /// 读一条许可的 scope（字段名数组）。
+    pub fn federation_permit_scope(&self, id: &str) -> Result<Option<Vec<String>>> {
+        self.with(|conn| {
+            Ok(conn
+                .query_row(
+                    "SELECT fields FROM federation_permits WHERE id = ?1",
+                    params![id],
+                    |r| {
+                        let raw: String = r.get(0)?;
+                        serde_json::from_str(&raw)
+                            .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
+                    },
+                )
+                .optional()?)
+        })
+    }
+
     /// 记录一条投递回执（同一 message_id 只记一次）。
     pub fn insert_federation_receipt(
         &self,
@@ -1633,13 +1650,11 @@ impl Store {
     /// 标记收件箱条目已处置（UI 归档）。不删除数据。
     pub fn mark_federation_read(&self, message_id: &str) -> Result<bool> {
         self.with(|conn| {
-            Ok(conn
-                .execute(
-                    "UPDATE federation_inbox SET read_at = ?1
+            Ok(conn.execute(
+                "UPDATE federation_inbox SET read_at = ?1
                      WHERE message_id = ?2 AND read_at IS NULL",
-                    params![chrono::Utc::now().timestamp_millis(), message_id],
-                )?
-                > 0)
+                params![chrono::Utc::now().timestamp_millis(), message_id],
+            )? > 0)
         })
     }
 

@@ -982,7 +982,11 @@ async fn federation_mark_read(
     Json(req): Json<serde_json::Value>,
 ) -> ApiResult {
     let Some(id) = req["message_id"].as_str().map(str::to_string) else {
-        return Err(err_json(StatusCode::BAD_REQUEST, "bad_request", "缺少 message_id"));
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "缺少 message_id",
+        ));
     };
     let n = db({
         let store = st.runtime.store.clone();

@@ -59,6 +59,15 @@ pub enum FedCmd {
         #[arg(long)]
         r#in: String,
     },
+    /// 编排视图：多接收方 × 想共享字段的授权矩阵（P3.1）
+    Orchestrate {
+        /// 想共享的字段（白名单内，可重复）
+        #[arg(long = "field")]
+        fields: Vec<String>,
+        /// 接收方 device_id（可重复）
+        #[arg(long = "to")]
+        peers: Vec<String>,
+    },
     /// 收件箱
     Inbox {
         #[arg(long, default_value_t = 20)]
@@ -164,6 +173,39 @@ pub fn run(cfg: Config, cmd: FedCmd) -> Result<()> {
                 "已轮换：新 key_id {}（旧 {} 退役，其签名不再被接受）",
                 identity.key_id, old
             );
+            Ok(())
+        }
+        FedCmd::Orchestrate { fields, peers } => {
+            for f in &fields {
+                if !federation::FIELD_WHITELIST.contains(&f.as_str()) {
+                    return Err(Error::config(format!("字段不在白名单：{f}")));
+                }
+            }
+            let view = federation::orchestrate(&rt.store, &peers, &fields, now)?;
+            if view.is_empty() {
+                println!("（没有接收方）");
+                return Ok(());
+            }
+            for v in view {
+                println!("对端 {}", v.peer);
+                for (id, scope) in &v.rules {
+                    println!("  规则 {}：{}", id, scope.join(", "));
+                }
+                for (id, scope) in &v.permits {
+                    println!("  许可 {}：{}", id, scope.join(", "));
+                }
+                if v.authorized_fields.is_empty() {
+                    println!("  → 无授权字段");
+                } else {
+                    println!("  → 可出站：{}", v.authorized_fields.join(", "));
+                }
+                if !v.unauthorized_fields.is_empty() {
+                    println!(
+                        "  → 未授权：{}（补许可或扩规则）",
+                        v.unauthorized_fields.join(", ")
+                    );
+                }
+            }
             Ok(())
         }
         FedCmd::Peer { cmd } => match cmd {

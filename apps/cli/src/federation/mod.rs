@@ -683,6 +683,87 @@ impl Receipt {
     }
 }
 
+/// 一个接收方的授权编排视图（P3.1）：该对端的全部有效授权来源与字段并集。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PeerOrchestration {
+    pub peer: String,
+    /// 持续规则（id → scope 字段），全部未撤销未过期。
+    pub rules: Vec<(String, Vec<String>)>,
+    /// 一次性许可（id → scope 字段），未消费未过期。
+    pub permits: Vec<(String, Vec<String>)>,
+    /// 规则与许可覆盖的字段并集（即当前可出站的字段）。
+    pub authorized_fields: Vec<String>,
+    /// 想共享但**未**授权的字段（调用方需补许可或扩规则）。
+    pub unauthorized_fields: Vec<String>,
+}
+
+/// 多条件 ∩ 多接收方编排：对一组接收方与一组想共享的字段，
+/// 返回每个对端的授权视图。
+pub fn orchestrate(
+    store: &crate::store::Store,
+    peers: &[String],
+    fields: &[String],
+    now_ms: i64,
+) -> Result<Vec<PeerOrchestration>> {
+    let mut out = Vec::new();
+    for peer in peers {
+        let rules = store.active_federation_rules(peer, now_ms)?;
+        // 许可的 scope 字段在 `fields` JSON 数组里：从 store 读出的行只有
+        // id/peer/expires_at，需要逐条读 scope——用 `active_federation_rules`
+        // 同款查询（这里用 store 的 permits 表 + json_each 语义等价）。
+        // 许可的 scope 存在 `fields` JSON 列（list 不回传）——这里直接按 peer
+        // 查一次 scope（store 有 `federation_permits.fields` JSON 数组）。
+        let permit_scopes: Vec<(String, Vec<String>)> = store
+            .list_federation_permits(now_ms)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(_, p, _)| p == peer)
+            .filter_map(|(id, _, _)| {
+                store
+                    .federation_permit_scope(&id)
+                    .ok()
+                    .flatten()
+                    .map(|s| (id, s))
+            })
+            .collect();
+        let authorized: Vec<String> = fields
+            .iter()
+            .filter(|f| {
+                // 规则覆盖 或 有未消费许可覆盖该字段（P2.4/P2.5 双通道）。
+                if authorize_share(store, peer, f, now_ms).is_ok() {
+                    return true;
+                }
+                store
+                    .list_federation_permits(now_ms)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .any(|(id, p, _)| {
+                        p == *peer
+                            && store
+                                .federation_permit_scope(&id)
+                                .ok()
+                                .flatten()
+                                .is_some_and(|scope| scope.iter().any(|s| s == *f))
+                    })
+            })
+            .cloned()
+            .collect();
+        let unauthorized: Vec<String> = fields
+            .iter()
+            .filter(|f| !authorized.contains(f))
+            .cloned()
+            .collect();
+        out.push(PeerOrchestration {
+            peer: peer.clone(),
+            rules,
+            permits: permit_scopes,
+            authorized_fields: authorized,
+            unauthorized_fields: unauthorized,
+        });
+    }
+    Ok(out)
+}
+
 /// 收件编排（P2.2）：查对端公钥（已撤销 → 拒）→ 验签与时效 → 查重放 → 落收件箱。
 ///
 /// 顺序固定：**先验签再登记去重**——否则攻击者可以用伪造的 `message_id`
@@ -1277,6 +1358,57 @@ mod tests {
             a.parameters_hash(),
             b.parameters_hash(),
             "parameters 必须参与判定输入（审批绑定）"
+        );
+    }
+
+    // P3.1：多规则编排——多接收方 × 多字段的授权视图。
+    #[test]
+    fn orchestrate_aggregates_peers_and_fields() {
+        let store = crate::store::Store::in_memory().expect("store");
+        let now = 1_700_000_000_000i64;
+        // Bob：规则覆盖 title；Carol：许可覆盖 title；Dave：无授权。
+        store
+            .insert_federation_rule(
+                "rule-b",
+                "dev_bob",
+                &serde_json::json!(["title"]).to_string(),
+                "recurring",
+                now,
+                now + 60_000,
+            )
+            .expect("rule");
+        store
+            .insert_federation_permit(
+                "permit-c",
+                "dev_carol",
+                &serde_json::json!(["title"]).to_string(),
+                now,
+                now + 60_000,
+            )
+            .expect("permit");
+
+        let view = orchestrate(
+            &store,
+            &["dev_bob".into(), "dev_carol".into(), "dev_dave".into()],
+            &["title".into(), "location".into()],
+            now,
+        )
+        .expect("orchestrate");
+        assert_eq!(view.len(), 3);
+
+        let bob = view.iter().find(|v| v.peer == "dev_bob").expect("bob");
+        assert_eq!(bob.authorized_fields, vec!["title"]);
+        assert_eq!(bob.unauthorized_fields, vec!["location"]);
+
+        let carol = view.iter().find(|v| v.peer == "dev_carol").expect("carol");
+        assert_eq!(carol.authorized_fields, vec!["title"]);
+
+        let dave = view.iter().find(|v| v.peer == "dev_dave").expect("dave");
+        assert!(dave.authorized_fields.is_empty());
+        assert_eq!(
+            dave.unauthorized_fields,
+            vec!["title", "location"],
+            "无授权对端：全部未授权"
         );
     }
 
