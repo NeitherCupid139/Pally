@@ -89,6 +89,8 @@ interface PendingEntry {
   close: (() => void) | null
   fail: ((message: string) => void) | null
   headersSent: boolean
+  /** 原始 hreq 帧（P1.3 续传：agent 重连后重放）。 */
+  hreq?: Frame
 }
 
 export class TunnelDO extends DurableObject<RelayEnv> {
@@ -255,19 +257,21 @@ export class TunnelDO extends DurableObject<RelayEnv> {
       },
     })
 
-    const sent = this.sendToAgent({
+    const hreq: Frame = {
       t: "hreq",
       id,
       method: request.method,
       path: url.pathname + url.search,
       headers,
       b: body ? b64encode(body) : undefined,
-    })
+    }
+    const sent = this.sendToAgent(hreq)
     if (!sent) {
       this.pending.delete(id)
       clearTimeout(entry.timer)
       return json(502, { error: "Agent disconnected from relay" })
     }
+    entry.hreq = hreq
 
     const res = await head.promise
     // 502 只来自 dropTunnels（agent 断开/替换）——走 json() 立即关闭；
@@ -433,9 +437,43 @@ export class TunnelDO extends DurableObject<RelayEnv> {
         }
       }
     }
-    if (replaced) this.dropTunnels("Agent reconnected")
+    if (replaced) {
+      // 替换：关旧桥接 socket（客户端重拨），pending 保留给新 agent 重放。
+      this.preOpenQueues.clear()
+      for (const client of this.ctx.getWebSockets("client")) {
+        try {
+          client.close(1012, "Agent reconnected")
+        } catch {
+          /* ignore */
+        }
+      }
+    }
     ws.serializeAttachment({ role: "agent", registered: true } satisfies AgentAttachment)
     ws.send(JSON.stringify({ t: "registered" }))
+    // P1.3 续传：把断线期间未完成的请求重放给新 agent（不丢不重——
+    // 已发过 hres/hchunk 的不重放，只重放未响应头的）。
+    this.replayPending(ws)
+  }
+
+  /** 重放未完成（headersSent=false）的 hreq 给新注册的 agent。 */
+  private replayPending(ws: WebSocket): void {
+    for (const [id, entry] of this.pending) {
+      if (entry.headersSent || !entry.hreq) continue
+      // 重设头超时（从重放时刻起算新一轮 120s）。
+      clearTimeout(entry.timer)
+      entry.timer = setTimeout(() => {
+        if (this.pending.get(id) === entry && !entry.headersSent) {
+          this.pending.delete(id)
+          this.sendToAgent({ t: "hcancel", id })
+          entry.headResolve?.({ status: 504, headers: {} })
+        }
+      }, HEAD_TIMEOUT_MS)
+      try {
+        ws.send(JSON.stringify(entry.hreq))
+      } catch {
+        /* 新 agent 立即又断了：下一次 register 再重放 */
+      }
+    }
   }
 
   private clientSocket(id: string): WebSocket | null {
@@ -473,13 +511,17 @@ export class TunnelDO extends DurableObject<RelayEnv> {
     return this.webSocketClose(ws, 1011, "WebSocket error")
   }
 
-  /** 在途请求全部 502、桥接 socket 全关 1012（客户端重拨）。 */
+  /**
+   * agent 断开：桥接 socket 全关 1012（客户端重拨）；
+   * **在途 HTTP 请求保留**（P1.3 续传）：清掉头超时计时，等 agent 重连后
+   * 重放（handleRegister → replayPending）。宽限期内客户端的连接由
+   * head timer 之外的 120s 响应头超时自然兜底。
+   */
   private dropTunnels(reason: string): void {
-    for (const [id, entry] of this.pending) {
+    for (const [, entry] of this.pending) {
       clearTimeout(entry.timer)
-      if (!entry.headersSent) entry.headResolve?.({ status: 502, headers: {} })
-      else entry.fail?.("Agent disconnected from relay")
-      this.pending.delete(id)
+      // 头超时暂停：重放后重设（replayPending）。
+      entry.timer = setTimeout(() => {}, HEAD_TIMEOUT_MS)
     }
     this.preOpenQueues.clear()
     for (const client of this.ctx.getWebSockets("client")) {

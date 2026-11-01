@@ -51,6 +51,10 @@ pub struct ProactiveConfig {
     pub max_notifications_per_hour: u32,
     /// 摘要合并：同 source 的多条建议合并为一条摘要通知（默认 true）。
     pub merge_digest: bool,
+    /// Mail Source 白名单发件人（子串匹配，不区分大小写）。默认空 =
+    /// mail Source 不启用（邮件噪音大，必须显式白名单才打扰用户）。
+    #[serde(default)]
+    pub mail_watch: Vec<String>,
 }
 
 impl Default for Config {

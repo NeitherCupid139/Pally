@@ -93,7 +93,13 @@ fn classify(ev: &NormalizedEvent) -> Classified {
             detail: format!("即将开始：{}", ev.detail),
             action: "task.create".into(),
         },
-        // 未读邮件默认不建议（噪音大）——只留 hook，将来可配置
+        // 白名单发件人的未读邮件（MailSource 只产出这类）
+        "unread_whitelisted" => Classified {
+            worth_suggesting: true,
+            title: ev.title.clone(),
+            detail: ev.detail.clone(),
+            action: "task.create".into(),
+        },
         _ => Classified {
             worth_suggesting: false,
             title: ev.title.clone(),
@@ -209,9 +215,59 @@ impl Source for CalendarSource {
     }
 }
 
+/// Apple Mail：白名单发件人的未读邮件（P1.4）。
+/// 白名单为空 = 整个 Source 不产出（防噪——PRD §7.2 分级精神）。
+pub struct MailSource;
+
+#[async_trait::async_trait]
+impl Source for MailSource {
+    fn name(&self) -> &'static str {
+        "mail"
+    }
+
+    async fn poll(&self) -> Result<Vec<NormalizedEvent>> {
+        let watch = &rt_config_mail_watch();
+        if watch.is_empty() {
+            return Ok(vec![]);
+        }
+        let r = crate::tools::mail::fetch_apple_mail_list(30, true)?;
+        Ok(r.messages
+            .into_iter()
+            .filter(|m| {
+                let sender = m.sender.to_lowercase();
+                watch.iter().any(|w| sender.contains(&w.to_lowercase()))
+            })
+            .map(|m| NormalizedEvent {
+                source: "mail",
+                ext_id: m.id,
+                title: m.subject.clone(),
+                detail: format!("来自 {}：{}", m.sender, m.subject),
+                kind: "unread_whitelisted",
+                when: Some(m.date),
+            })
+            .collect())
+    }
+}
+
+// mail_watch 从 config 读——Source trait 无 &self 之外的通道，用全局
+// OnceLock（serve 启动时设置一次；测试注入不走这里）。
+static MAIL_WATCH: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+
+pub fn set_mail_watch(list: Vec<String>) {
+    let _ = MAIL_WATCH.set(list);
+}
+
+fn rt_config_mail_watch() -> Vec<String> {
+    MAIL_WATCH.get().cloned().unwrap_or_default()
+}
+
 /// serve 的默认 source 集（macOS）。
 pub fn default_sources() -> Vec<Box<dyn Source>> {
-    vec![Box::new(RemindersSource), Box::new(CalendarSource)]
+    vec![
+        Box::new(RemindersSource),
+        Box::new(CalendarSource),
+        Box::new(MailSource),
+    ]
 }
 
 // ---------------------------------------------------------------------------
@@ -315,6 +371,7 @@ mod tests {
             quiet_hours: Some((22, 7)),
             max_notifications_per_hour: 5,
             merge_digest: true,
+            mail_watch: vec![],
         };
         // 直接测判定函数的窗口逻辑（hour 由调用方给）。这里换算成秒。
         // 22..7 跨午夜：23 点在窗内，12 点不在。

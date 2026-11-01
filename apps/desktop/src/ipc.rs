@@ -17,10 +17,25 @@ use std::time::Duration;
 pub struct Endpoint {
     pub addr: String,
     pub token: String,
+    /// 云端 Relay 基址（P1.1，可选）：本机 CLI 不可达时回退
+    /// `https://…workers.dev/c/<agent_device_id>/…` 访问远端 agent。
+    /// 来自 `ipc.json` 的 `relay` 字段（真部署后由用户/引导写入）。
+    pub relay: Option<RelayEndpoint>,
 }
+
+/// 云端端点：Relay 基址 + agent 设备 id + 访问凭据。
+#[derive(Debug, Clone)]
+pub struct RelayEndpoint {
+    pub base: String,
+    pub agent_device_id: String,
+    pub token: String,
+}
+
 
 impl Endpoint {
     /// 读 `~/.pally/ipc.json`。CLI 没在跑时给出可操作的错误提示。
+    /// 可选 `relay` 字段：`{ base, agent_device_id, token }`——真云部署后
+    /// 本机 CLI 不可达时回退云端（P1.1 壳切云端端点）。
     pub fn discover() -> Result<Self, String> {
         let path = match std::env::var_os("HOME") {
             Some(h) => PathBuf::from(h).join(".pally").join("ipc.json"),
@@ -30,13 +45,20 @@ impl Endpoint {
             .map_err(|_| format!("读取 {} 失败 —— 先启动 `pally serve`", path.display()))?;
         let v: serde_json::Value =
             serde_json::from_str(&raw).map_err(|e| format!("ipc.json 不合法：{e}"))?;
+        let relay = v["relay"].as_object().and_then(|r| {
+            Some(RelayEndpoint {
+                base: r["base"].as_str()?.trim_end_matches('/').to_string(),
+                agent_device_id: r["agent_device_id"].as_str()?.to_string(),
+                token: r["token"].as_str()?.to_string(),
+            })
+        });
         Ok(Self {
             addr: v["addr"].as_str().ok_or("ipc.json 缺 addr")?.to_string(),
             token: v["token"].as_str().ok_or("ipc.json 缺 token")?.to_string(),
+            relay,
         })
     }
 }
-
 /// 发一次 IPC 请求，返回响应 JSON（`ApiResponse` 信封原样交回）。
 ///
 /// `native_only = true` 的调用带 `x-pally-native: 1`——只有宿主原生界面
@@ -48,6 +70,14 @@ pub fn request(
     body: Option<&serde_json::Value>,
     native_only: bool,
 ) -> Result<serde_json::Value, String> {
+    // 本机优先（loopback 直连）；连不上且有云端 Relay 配置 → 走 HTTPS 回退
+    // （P1.1 壳切云端端点：远端 agent 经 TunnelDO 暴露同一契约）。
+    if let Err(local_err) = TcpStream::connect(&ep.addr) {
+        if let Some(relay) = &ep.relay {
+            return request_relay(relay, method, path, body, native_only);
+        }
+        return Err(format!("连不上 {}：{local_err}", ep.addr));
+    }
     let body = body.map(|b| b.to_string()).unwrap_or_default();
     let mut req = format!(
         "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nx-pally-token: {token}\r\nContent-Length: {}\r\nConnection: close\r\n",
@@ -90,4 +120,35 @@ pub fn request(
             .to_string());
     }
     Ok(v)
+}
+
+/// 云端回退：HTTPS 经 Relay 的 `/c/<agent_id><path>`（TunnelDO 透传同一契约）。
+/// ureq（阻塞，带 rustls）——壳的轮询节奏 2s，阻塞线程不进主线程。
+fn request_relay(
+    relay: &RelayEndpoint,
+    method: &str,
+    path: &str,
+    body: Option<&serde_json::Value>,
+    native_only: bool,
+) -> Result<serde_json::Value, String> {
+    let url = format!("{}{}", relay.base, path);
+    let req = ureq::request(method, &url)
+        .set("x-pally-token", &relay.token)
+        .set("x-pally-device", &relay.agent_device_id);
+    let req = if native_only {
+        req.set("x-pally-native", "1")
+    } else {
+        req
+    };
+    let resp = match body {
+        Some(b) => req
+            .set("content-type", "application/json")
+            .send_string(&b.to_string()),
+        None => req.call(),
+    }
+    .map_err(|e| format!("Relay 请求失败：{e}"))?;
+    let text = resp
+        .into_string()
+        .map_err(|e| format!("Relay 响应读取失败：{e}"))?;
+    serde_json::from_str(&text).map_err(|e| format!("Relay 响应不是 JSON：{e}"))
 }
