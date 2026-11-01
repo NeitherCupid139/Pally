@@ -7,6 +7,7 @@
 pub mod approval;
 pub mod audit;
 pub mod device;
+pub mod federation;
 pub mod mcp;
 pub mod model;
 pub mod policy;

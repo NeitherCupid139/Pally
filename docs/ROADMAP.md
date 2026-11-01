@@ -143,9 +143,9 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 
 | 编号 | 交付物 | 版本 | 状态 | 验收方式 |
 | --- | --- | --- | --- | --- |
-| P2.1 | Federation 身份：可验证身份 + 设备密钥（轮换/撤销） | v0.7.0 | 未开始 | 撤销后旧密钥不可再验签 |
-| P2.2 | 端到端加密通道 + 消息信封（`message_id`/`sender`/`recipient`/`created_at`/`expires_at`/`schema_version`/防重放） | v0.7.0 | 未开始 | 重放被拒 |
-| P2.3 | 字段白名单 + 大小校验 + 对方内容按不可信输入处理 | v0.7.0 | 未开始 | 恶意载荷不影响本地状态机 |
+| P2.1 | Federation 身份：可验证身份 + 设备密钥（轮换/撤销） | v0.7.0 | 进行中 | 撤销后旧密钥不可再验签。当前（2026-11-02）：`apps/cli/src/federation/mod.rs` + `pally fed` —— Ed25519 身份（`federation.json` 0600，密钥可轮换、旧 key_id 退役）、对端公钥表（`federation_peers`，可撤销且撤销后**立即不可验签**）、`fed identity/rotate/peer add|revoke|list`。终端实测：登记对端 → 收信成功；撤销后同一发送方新信封被拒 |
+| P2.2 | 端到端加密通道 + 消息信封（`message_id`/`sender`/`recipient`/`created_at`/`expires_at`/`schema_version`/防重放） | v0.7.0 | 进行中 | 重放被拒。当前（2026-11-02）：**信封与防重放已实现**——`Envelope`（字段齐全，规范化 JSON 签名，Ed25519）、时效校验（过期即拒，TTL 上限 24h 夹取）、`federation_seen` 唯一约束做重放拒绝（**先验签再登记**，防伪造 message_id 占位 DoS）、收件箱落库；`pally fed send/receive/inbox` 终端验证：重放被拒 ✓、篡改信封「签名不符」✓。未完成：**Bot↔Bot 端到端加密**（当前为签名+可加密封装待接；客户端↔agent 的 E2E 已在 P1.2 落地）、跨端传输（P2.4 流程 + Relay 通道） |
+| P2.3 | 字段白名单 + 大小校验 + 对方内容按不可信输入处理 | v0.7.0 | 进行中 | 恶意载荷不影响本地状态机。当前（2026-11-02）：白名单 8 字段（title/start/end/location/notes/attendees/ticket_code/url），单字段 4 KiB、字段区 16 KiB、数组 ≤64、禁 null/嵌套结构；字段只存 `serde_json::Value`，不反序列化到内部类型（无路径把载荷变成工具调用）。终端实测：`--field prompt=…` 被拒「字段不在白名单」；单测覆盖嵌套/null/超限/总量超限 |
 | P2.4 | 共享预览卡 + 一次性短时许可 + 双边回执 | v0.8.0 | 未开始 | 电影票流程端到端跑通 |
 | P2.5 | 持续规则：范围有限、可撤销、有期限（`mode`/`scope`/`expires_at`） | v0.8.0 | 未开始 | 撤销即时生效 |
 | P2.6 | 共享审计（双边）与用户可查的共享清单 | v0.8.0 | 未开始 | 每条共享可定位到授权记录 |
@@ -262,3 +262,4 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | v0.60.0-draft | 2026-11-02 | **日志脱敏的写出路径用例**：`logging.rs` 的 writer 目标抽象为可注入 sink（生产仍 stderr，`to(Box<dyn Write+Send>)` 供测试），新增用例走**真实 `tracing` 订阅**写出，断言行内 `<redacted>` 且原凭据不出现、上下文（状态码/来源）保留——覆盖「Layer 之外的第三方/panic 日志」这条唯一兜底路径。CLI 53 用例 | — |
 | v0.61.0-draft | 2026-11-02 | **CR-1 与 PI-2 用例**：① `session::tests` 走真实 harness JSONL 后端——追加已提交条目后人为写入**撕裂半帧**，重开必须成功（尾帧修复）、已提交条目保留、会话仍可继续追加（覆盖 P0.1b「从最后提交帧恢复、不重放整轮」）；② `runtime::cross_task_tests`——待执行请求的 task_id 取自库行（不是调用方传入），审批只影响其绑定任务，另一任务状态不受影响（PI-2 任务绑定）。`TESTING.md` §5.4/§5.5 状态回填（CLI 55 用例） | — |
 | v0.62.0-draft | 2026-11-02 | **数据落盘权限收紧（NFR-PRIV-1）+ LO-3 用例**：`Store::open` 把 `pally.db` 置 `0600`（原先 0644，同机其他用户可读任务正文与设备凭据哈希）、`Config::validate` 数据目录置 `0700`、`Sessions::new` 会话目录置 `0700`；`DEPLOYMENT.md` §6 补权限矩阵；`TESTING.md` §5.7 LO-3 由「待建（人工核）」→「已实现（实测 + 单测锁定）」。CLI 56 用例 | — |
+| v0.63.0-draft | 2026-11-02 | **P2.1/P2.2/P2.3 实现（Federation 核心）**：新增 `apps/cli/src/federation/mod.rs` + `pally fed` 命令族——① **P2.1 身份**：Ed25519 身份（`data_dir/federation.json` 0600，`generate/rotate/retire`）、对端公钥表 `federation_peers`（v10 迁移，可撤销；撤销后 `federation_peer_key` 返回 None）；② **P2.2 信封**：`Envelope`（message_id/sender/recipient/created_at/expires_at/schema_version/fields/sig），规范化 JSON 签名输入（键序稳定，他端可复算），时效校验 + TTL 上限 24h 夹取，防重放 `federation_seen` 唯一约束（**先验签再登记**避免伪造 id 占位），收件箱 `federation_inbox`；`receive()` 编排：未知/已撤销对端拒 → 验签时效拒 → 重放拒 → 落箱；③ **P2.3 校验**：字段白名单 + 单字段 4 KiB / 字段区 16 KiB / 数组 ≤64 / 禁 null 与嵌套；只存 JSON 值不映射内部类型。新增依赖 ed25519-dalek + rand_core。终端实测：身份/登记/签信/收信/重放拒/撤销拒/白名单拒/篡改验签失败全过（CLI 63 用例）。未完成：Bot↔Bot 端到端加密、跨端传输（P2.4 预览卡与一次性许可、P2.5 持续规则、P2.6 双边审计、P2.7 文案） | — |

@@ -93,7 +93,7 @@
 
 ---
 
-## 4. Federation 设计约束（规划中 / 未实现）
+## 4. Federation 设计约束（P2.1–P2.3 已实现；P2.4–P2.7 未实现）
 
 > 对应 `ROADMAP.md` §3 P2.1–P2.7，目标是「在两个可信 Bot 之间安全共享**单个事件的部分字段**，全程可撤销、可审计」。端到端流程时序见 [`PRD.md` §5.3](PRD.md)（本文不复制该图）；组件调用关系见 [`ARCHITECTURE.md` §6](ARCHITECTURE.md)。
 
@@ -102,6 +102,9 @@
 - **可验证身份**：发送方与接收方都必须是可被对方验证的身份。
 - **设备密钥可轮换、可撤销**：撤销后旧密钥不可再验签（P2.1 退出标准）。
 - 退出标准之一：撤销后**旧密钥不可再用于验签**。
+- **实现**（2026-11-02）：`federation::Identity`（Ed25519，`data_dir/federation.json` 0600，
+  `rotate` 把旧 `key_id` 记入 `retired_key_ids`）+ `federation_peers` 表（`pally fed peer add|revoke|list`）；
+  撤销后 `federation_peer_key` 返回 None，新信封一律拒绝（实测）。
 
 ### 4.2 通道与信封
 
@@ -109,11 +112,17 @@
 - **信封字段**（`PRD.md` §5.4、P2.2）：`message_id`、`sender`、`recipient`、`created_at`、`expires_at`、`schema_version`，以及**防重放字段**。
 - 退出标准之一：**重放被拒**（P2.2）。
 - 信封只携带**白名单字段**，**无整包转发**（`ARCHITECTURE.md` §6）。
+- **实现**（2026-11-02）：`federation::Envelope` 签名绑定除 `sig` 外的全部字段（规范化 JSON，键序稳定）；
+  时效 + TTL 上限（24h）校验；`federation_seen` 唯一约束防重放（先验签再登记，避免伪造 id 占位）；
+  收件箱 `federation_inbox`。**未实现**：Bot↔Bot **端到端加密**（当前是签名 + 明文信封，
+  传输前必须补齐，与 P1.2 的客户端↔agent E2E 是两段不同链路）。
 
 ### 4.3 输入校验
 
 - **字段白名单 + 大小校验**：只允许白名单字段进入，并对大小设限（`PRD.md` §5.4、P2.3）。
 - **对方内容一律视为不可信输入**：恶意载荷不得影响本地状态机（P2.3 退出标准）。
+- **实现**（2026-11-02）：白名单 8 字段；单字段 4 KiB / 字段区 16 KiB / 数组 ≤64；禁 null 与嵌套结构；
+  字段只存 `serde_json::Value`，**不存在**把载荷转成工具调用/路径的代码路径（`pally fed` 只读展示）。
 - 安全边界口径与 `ARCHITECTURE.md` §7「Federation」行一致：全量不可信输入、白名单、大小限制、防重放。
 
 ### 4.4 权限与撤销

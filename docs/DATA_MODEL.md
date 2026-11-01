@@ -54,6 +54,9 @@
 | `Policy` / `Grant` | PRD §5.1 / `policy/mod.rs` | **无表**。`Engine::permissive_local()` 内存态，`grants` 默认空；`Grant` 结构与匹配逻辑已实现但未持久化 | 部分实现；持久化规则见 `PERMISSIONS.md`，排期见 `ROADMAP.md` P0.3 |
 | `SharedEvent` | PRD §5.4 | **无表** | 规划中（`ROADMAP` P2.2） |
 | `AuditRecord` | PRD §7.1 | **未单独建表**；审计视图 `EventView` 复用 `task_events` | **已实现（复用事件表）**（`ROADMAP` P0.7） |
+| `federation_peers`（v10） | P2.1 | 对端公钥（base64）+ 撤销时间 | `pally fed peer`；撤销后立即不可验签 |
+| `federation_seen`（v10） | P2.2 | 已见 `message_id`（唯一约束 = 防重放） | `receive()` 先验签后登记 |
+| `federation_inbox`（v10） | P2.2 | 收件箱（白名单字段原样 JSON，按不可信输入处理） | `pally fed inbox` |
 | `UsageRecord` | PRD §7.1 | `usage_records`（v9） | 每次模型调用一条：provider/model/input/output/cache/total/cost（只存数字，不落正文）；`pally usage` 与 `GET /v1/usage` 聚合 |
 
 > 说明：`AuditRecord` 在当前实现中**没有独立表**，`pally audit` / `audit.list` 直接读 `task_events`

@@ -153,6 +153,27 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX IF NOT EXISTS idx_usage_created ON usage_records(created_at DESC);
     "#,
+    // v10：Federation（P2.1/P2.2）——对端公钥（可撤销）、接收去重（防重放）、
+    // 收件箱（白名单字段原样，按不可信输入处理）。
+    r#"
+    CREATE TABLE IF NOT EXISTS federation_peers (
+        device_id      TEXT PRIMARY KEY,
+        public_key_b64 TEXT NOT NULL,
+        added_at       INTEGER NOT NULL,
+        revoked_at     INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS federation_seen (
+        message_id TEXT PRIMARY KEY,
+        seen_at    INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS federation_inbox (
+        message_id  TEXT PRIMARY KEY,
+        sender      TEXT NOT NULL,
+        received_at INTEGER NOT NULL,
+        expires_at  INTEGER NOT NULL,
+        fields      TEXT NOT NULL
+    );
+    "#,
 ];
 
 impl Store {
@@ -1220,6 +1241,128 @@ impl Store {
                         revoked_at: r.get(4)?,
                         last_seen: r.get(5)?,
                         device_pubkey: r.get(6)?,
+                    })
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+    }
+
+    // ---------- Federation（P2.1 / P2.2）----------
+
+    /// 记录/更新对端公钥（同一 device_id 再次写入 = 轮换，撤销状态清除）。
+    pub fn upsert_federation_peer(
+        &self,
+        device_id: &str,
+        public_key_b64: &str,
+        now_ms: i64,
+    ) -> Result<()> {
+        self.with(|conn| {
+            conn.execute(
+                "INSERT INTO federation_peers (device_id, public_key_b64, added_at, revoked_at)
+                 VALUES (?1, ?2, ?3, NULL)
+                 ON CONFLICT(device_id) DO UPDATE SET public_key_b64 = ?2, revoked_at = NULL",
+                params![device_id, public_key_b64, now_ms],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// 读取**未撤销**的对端公钥（撤销后返回 None —— P2.1 退出标准）。
+    pub fn federation_peer_key(&self, device_id: &str) -> Result<Option<String>> {
+        self.with(|conn| {
+            Ok(conn
+                .query_row(
+                    "SELECT public_key_b64 FROM federation_peers
+                     WHERE device_id = ?1 AND revoked_at IS NULL",
+                    params![device_id],
+                    |r| r.get::<_, String>(0),
+                )
+                .optional()?)
+        })
+    }
+
+    /// 撤销对端（旧密钥立即不可用于验签）。
+    pub fn revoke_federation_peer(&self, device_id: &str, now_ms: i64) -> Result<bool> {
+        self.with(|conn| {
+            Ok(conn.execute(
+                "UPDATE federation_peers SET revoked_at = ?1
+                     WHERE device_id = ?2 AND revoked_at IS NULL",
+                params![now_ms, device_id],
+            )? > 0)
+        })
+    }
+
+    pub fn list_federation_peers(&self) -> Result<Vec<(String, String, Option<i64>)>> {
+        self.with(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT device_id, public_key_b64, revoked_at FROM federation_peers
+                 ORDER BY added_at",
+            )?;
+            let rows = stmt
+                .query_map([], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, Option<i64>>(2)?,
+                    ))
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+    }
+
+    /// 登记已见 `message_id`。**已存在返回 false**（= 重放，调用方必须拒绝）。
+    pub fn mark_federation_seen(&self, message_id: &str, now_ms: i64) -> Result<bool> {
+        self.with(|conn| {
+            Ok(conn.execute(
+                "INSERT OR IGNORE INTO federation_seen (message_id, seen_at) VALUES (?1, ?2)",
+                params![message_id, now_ms],
+            )? > 0)
+        })
+    }
+
+    /// 落收件箱（字段原样 JSON；读取方按不可信输入处理）。
+    pub fn insert_federation_inbox(
+        &self,
+        message_id: &str,
+        sender: &str,
+        received_at: i64,
+        expires_at: i64,
+        fields_json: &str,
+    ) -> Result<()> {
+        self.with(|conn| {
+            conn.execute(
+                "INSERT OR IGNORE INTO federation_inbox
+                 (message_id, sender, received_at, expires_at, fields)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![message_id, sender, received_at, expires_at, fields_json],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// 收件箱（新→旧）；`limit` 上限。
+    pub fn list_federation_inbox(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<crate::federation::ReceivedEnvelope>> {
+        self.with(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT message_id, sender, received_at, expires_at, fields
+                 FROM federation_inbox ORDER BY received_at DESC LIMIT ?1",
+            )?;
+            let rows = stmt
+                .query_map([limit as i64], |r| {
+                    let raw: String = r.get(4)?;
+                    let fields = serde_json::from_str(&raw)
+                        .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+                    Ok(crate::federation::ReceivedEnvelope {
+                        message_id: r.get(0)?,
+                        sender: r.get(1)?,
+                        received_at: r.get(2)?,
+                        expires_at: r.get(3)?,
+                        fields,
                     })
                 })?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
