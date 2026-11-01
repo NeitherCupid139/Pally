@@ -597,6 +597,15 @@ impl Store {
         let tables = data["tables"]
             .as_object()
             .ok_or_else(|| Error::store("导出文件缺 tables"))?;
+        // 版本护栏：来自**更新**版本 pally 的快照可能含本机不认识的列，
+        // 直接 INSERT 会报一句 SQL 错误——不如在这里说清楚该怎么办。
+        let file_version = data["schema_version"].as_i64().unwrap_or(0);
+        let current = self.schema_version()?;
+        if file_version > current {
+            return Err(Error::config(format!(
+                "快照版本 {file_version} 高于本机 {current}：请先升级 pally 再导入"
+            )));
+        }
         self.with_mut(|conn| {
             let tx = conn.transaction()?;
             if replace {
@@ -2395,6 +2404,17 @@ mod sync_latest_tests {
 #[cfg(test)]
 mod port_tests {
     use super::Store;
+
+    #[test]
+    fn import_rejects_newer_schema_snapshot() {
+        let dir = tempfile::tempdir().expect("dir");
+        let store = Store::open(dir.path().join("pally.db")).expect("store");
+        let mut snap = store.export_data().expect("export");
+        let v = snap["schema_version"].as_i64().unwrap_or(0);
+        snap["schema_version"] = serde_json::json!(v + 1);
+        let err = store.import_data(&snap, false).expect_err("应拒绝更新版本");
+        assert!(err.to_string().contains("请先升级 pally"), "{err}");
+    }
 
     /// 导出/导入必须覆盖**联邦与用量**表：漏掉它们，换机后对端/授权/收件箱全丢
     /// （NFR-PORT-1）。这条用例是 2026-11-02 那次遗漏的护栏。
