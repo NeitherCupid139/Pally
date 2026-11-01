@@ -135,6 +135,7 @@ impl Server {
             .route("/v1/task/graph", get(task_graph))
             .route("/v1/audit/list", get(audit_list))
             .route("/v1/sync/events", get(sync_events))
+            .route("/v1/sync/latest", get(sync_latest))
             .route("/v1/sync/ack", post(sync_ack))
             .route("/v1/suggest/list", get(suggest_list))
             .route("/v1/suggest/decide", post(suggest_decide))
@@ -645,6 +646,19 @@ struct SyncEventsQuery {
 /// 客户端按 `event_id` 去重（created_at 同毫秒排序不保证跨实现稳定），
 /// 消费完 `POST /v1/sync/ack`。`after` 缺省从服务端游标续传——断线重连
 /// 不需要客户端记任何东西（NFR-REL-1）。
+/// `sync.latest`：全局事件流里最新一条的 `event_id`（无事件 → `null`）。
+///
+/// 客户端拿它做**轻量探测**：与上一轮相同就不重拉列表。用 `sync/events?limit=1`
+/// 是不行的——那是升序偏移分页，`limit=1` 返回的是最旧一条。
+async fn sync_latest(_auth: Authed, State(st): State<Arc<Inner>>) -> ApiResult {
+    let id = db({
+        let store = st.runtime.store.clone();
+        move || store.latest_event_id()
+    })
+    .await?;
+    api_ok(serde_json::json!({ "event_id": id }))
+}
+
 async fn sync_events(
     Synced(client): Synced,
     State(st): State<Arc<Inner>>,
@@ -1426,7 +1440,7 @@ pub fn contract_skeleton() -> &'static str {
 //   POST /v1/task/dep | /v1/task/schedule
 //   GET  /v1/task/list | /v1/task/show | /v1/task/graph
 //   GET  /v1/audit/list
-//   GET  /v1/sync/events      POST /v1/sync/ack
+//   GET  /v1/sync/events | /v1/sync/latest   POST /v1/sync/ack
 //   GET  /v1/suggest/list    POST /v1/suggest/decide
 //   GET  /v1/usage
 //   GET  /v1/approval/list   POST /v1/approval/decide

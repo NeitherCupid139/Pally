@@ -7,7 +7,7 @@
 //   POST /v1/task/dep | /v1/task/schedule
 //   GET  /v1/task/list | /v1/task/show | /v1/task/graph
 //   GET  /v1/audit/list
-//   GET  /v1/sync/events      POST /v1/sync/ack
+//   GET  /v1/sync/events | /v1/sync/latest   POST /v1/sync/ack
 //   GET  /v1/suggest/list    POST /v1/suggest/decide
 //   GET  /v1/usage
 //   GET  /v1/approval/list   POST /v1/approval/decide

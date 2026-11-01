@@ -101,7 +101,7 @@ echo "== 桌面壳的 IPC 请求（$SECS 秒内）=="
 cat "$LOG"
 echo
 echo "判据：首轮应打出「sync 探测 + 八段列表」，此后静止时**只有**"
-echo "      \`GET /v1/sync/events?limit=1\`（每 2s 一拍）——这正是 P1.3 的设计。"
+echo "      \`GET /v1/sync/latest\`（每 2s 一拍）——这正是 P1.3 的设计。"
 
 if [ "$ASSERT" = "1" ]; then
     missing=0
@@ -113,7 +113,7 @@ if [ "$ASSERT" = "1" ]; then
             missing=1
         fi
     done
-    probes=$(grep -c "GET /v1/sync/events?limit=1" "$LOG" || true)
+    probes=$(grep -c "GET /v1/sync/latest" "$LOG" || true)
     if [ "$probes" -lt 3 ]; then
         echo "FAIL: 只观测到 $probes 次 sync 探测（期望 ≥3，2s 一拍）" >&2
         missing=1
@@ -125,7 +125,7 @@ if [ "$ASSERT" = "1" ]; then
     probes_after=0
     if [ -n "$last_full" ]; then
         probes_after=$(tail -n "+$((last_full + 1))" "$LOG" \
-            | grep -c "GET /v1/sync/events?limit=1" || true)
+            | grep -c "GET /v1/sync/latest" || true)
     fi
     if [ "$probes_after" -lt 3 ]; then
         echo "FAIL: 最后一次全量之后只观测到 $probes_after 次探测（期望 ≥3）——静止期未稳定" >&2

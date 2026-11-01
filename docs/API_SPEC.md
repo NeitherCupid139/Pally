@@ -484,6 +484,7 @@ flowchart LR
 | --- | --- | --- |
 | `conversation.*` | 无端点 | 无独立编号；会话正文默认本地（`ARCHITECTURE.md` §3.5），数据模型见 `PRD.md` §7.1 |
 | `task.*` 取消/恢复/放弃 | **已实现**（`task/cancel` P0.9；`task/resume`、`task/abandon` 2026-11-02 补齐） | 无独立编号 |
+| `sync.latest` | `GET /v1/sync/latest` → `{ event_id: string \| null }`：全局事件流里**最新**一条的 id（探测用；`sync/events?limit=1` 是升序偏移分页，返回的是**最旧**一条，不能当游标） | 已实现（P1.3，2026-11-02 补） |
 | `task.*` DAG 依赖与调度 | **已实现**（P3.2 / ADR-0009：`task/dep` 建边（拒环/自依赖）、`task/schedule` 跑一轮准入判定与失败传播、`task/graph` 查父/子/可准入） | P3.2 |
 | `grant.*` 对外接口 | 未实现 | `apps/cli/README.md`「尚未实现」；P1/P2（`ROADMAP.md` §2、§3） |
 | `connector.*` | `src/connectors/` 为空 | P1（`ROADMAP.md` §2.1，Connector Host / 主动流水线 P1.4） |

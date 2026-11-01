@@ -245,3 +245,42 @@ async fn r3_approval_requires_second_factor_over_ipc() {
     assert_eq!(v["error"]["code"], "second_factor_required");
     assert_eq!(v["error"]["retryable"], false);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sync_latest_advances_when_new_events_arrive() {
+    // P1.3 的轻量探测：`sync/latest` 必须返回**最新**事件 id。
+    // 用 `sync/events?limit=1` 会拿到最旧一条（升序偏移分页），游标永不前进，
+    // 客户端首次快照后就冻结——这条用例就是那个回归的护栏。
+    let (rt, addr, _tmp) = serve().await;
+    let token = rt.instance_token.clone();
+
+    let (status, v) = http(&addr, "GET", "/v1/sync/latest", &token, None, false).await;
+    assert_eq!(status, 200);
+    assert!(
+        v["data"]["event_id"].is_null(),
+        "空库应为 null：{}",
+        v["data"]
+    );
+
+    let body = serde_json::json!({"schema_version": 1, "prompt": "探测任务"});
+    let (status, _) = http(&addr, "POST", "/v1/task/create", &token, Some(&body), false).await;
+    assert_eq!(status, 200);
+    let (_, v1) = http(&addr, "GET", "/v1/sync/latest", &token, None, false).await;
+    let first = v1["data"]["event_id"]
+        .as_str()
+        .expect("task_created 的 id")
+        .to_string();
+
+    // 再追加一条事件：`task/run` 会写状态转移事件。
+    let run = serde_json::json!({"schema_version": 1, "prompt": "探测任务2"});
+    let (status, _) = http(&addr, "POST", "/v1/task/run", &token, Some(&run), false).await;
+    assert_eq!(status, 200);
+    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+
+    let (_, v2) = http(&addr, "GET", "/v1/sync/latest", &token, None, false).await;
+    let second = v2["data"]["event_id"]
+        .as_str()
+        .expect("最新 id")
+        .to_string();
+    assert_ne!(first, second, "新事件后探测值必须前进，否则界面会冻结");
+}

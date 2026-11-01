@@ -444,18 +444,19 @@ final class IPCClient {
         }
     }
 
-    /// 轻量同步探测：只取最新一条事件的 `event_id`（P1.3，与桌面桥同形）。
+    /// 轻量同步探测：全局流里**最新**一条事件的 `event_id`（P1.3，与桌面桥同形）。
     ///
-    /// 返回值区分两件事：
-    /// - `.success(nil)`：事件表为空（全新安装）——也必须**只拉一次**全量；
-    /// - `.failure`：CLI 不可达。
+    /// 用 `sync/latest` 而不是 `sync/events?limit=1`：后者是升序偏移分页，
+    /// `limit=1` 返回**最旧**一条，游标永远不前进（实测会导致界面冻结）。
+    ///
+    /// 返回值：`.success(nil)` = 事件表为空（全新安装，仍只拉一次全量）；
+    /// `.failure` = CLI 不可达。
     func syncProbe(completion: @escaping (Result<String?, IPCError>) -> Void) {
-        request("GET", "v1/sync/events?limit=1", nativeOnly: false) { result in
+        request("GET", "v1/sync/latest", nativeOnly: false) { result in
             switch result {
             case .failure(let e): completion(.failure(e))
             case .success(let obj):
-                let events = (obj["data"] as? [String: Any])?["events"] as? [[String: Any]]
-                completion(.success(events?.last?["event_id"] as? String))
+                completion(.success((obj["data"] as? [String: Any])?["event_id"] as? String))
             }
         }
     }

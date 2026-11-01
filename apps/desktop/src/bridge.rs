@@ -442,15 +442,13 @@ fn poll_once(
             Err(_) => return PollOutcome::Failed,
         },
     };
-    let probe = match ipc::request(&ep, "GET", "/v1/sync/events?limit=1", None, false) {
+    // `sync/latest`：全局流里**最新**一条的 id。用 `events?limit=1` 会拿到
+    // 最旧一条（升序偏移分页），游标永不前进 → 首次快照后界面冻结。
+    let probe = match ipc::request(&ep, "GET", "/v1/sync/latest", None, false) {
         Ok(v) => v,
         Err(_) => return PollOutcome::Failed,
     };
-    let newest = probe["data"]["events"]
-        .as_array()
-        .and_then(|a| a.last())
-        .and_then(|e| e["event_id"].as_str())
-        .map(str::to_string);
+    let newest = probe["data"]["event_id"].as_str().map(str::to_string);
     if !should_refetch(last_event_id, &newest) {
         return PollOutcome::Unchanged;
     }

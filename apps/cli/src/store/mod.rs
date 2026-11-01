@@ -974,6 +974,23 @@ impl Store {
     /// 全局事件流（续传推送）：按 (created_at, task_id, seq) 有序跨任务返回
     /// `after` 之后的事件，`limit` 裁剪。客户端按 `event_id` 去重——
     /// created_at 同毫秒的排序在不同实现间不保证稳定，但 event_id 是主键。
+    /// 全局事件流里**最新**的一条 `event_id`（探测用；无事件返回 `None`）。
+    ///
+    /// 为什么要单独一个查询：`events_since` 是**偏移分页、按时间升序**，
+    /// `limit=1` 拿到的是**最旧**一条——拿它当「有没有新事件」的游标，客户端会
+    /// 永远认为「没有变化」，首次快照后就冻结（2026-11-02 实测）。
+    pub fn latest_event_id(&self) -> Result<Option<String>> {
+        self.with(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT event_id FROM task_events
+                 ORDER BY created_at DESC, task_id DESC, seq DESC
+                 LIMIT 1",
+            )?;
+            let mut rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+            Ok(rows.next().transpose()?)
+        })
+    }
+
     pub fn events_since(&self, after: u64, limit: usize) -> Result<Vec<TaskEvent>> {
         self.with(|conn| {
             let mut stmt = conn.prepare(
@@ -2315,6 +2332,39 @@ mod dag_tests {
 }
 
 #[cfg(test)]
+#[cfg(test)]
+mod sync_latest_tests {
+    use crate::runtime::task::Task;
+
+    /// 探测必须拿**最新**一条：`events_since` 是升序偏移分页，`limit=1` 给的是最旧。
+    #[test]
+    fn latest_event_id_tracks_the_newest_event() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let store = super::Store::open(dir.path().join("pally.db")).expect("store");
+        assert!(
+            store.latest_event_id().expect("empty").is_none(),
+            "空库应为 None"
+        );
+
+        let t = Task::new("探测", "探测");
+        store.insert_task(&t).expect("insert"); // 写入 task_created
+        let first = store.latest_event_id().expect("first").expect("有事件");
+
+        store
+            .append_event(
+                &t.id,
+                crate::runtime::task::EventKind::Note { text: "x".into() },
+            )
+            .expect("append");
+        let second = store.latest_event_id().expect("second").expect("有事件");
+        assert_ne!(first, second, "追加事件后探测值必须前进");
+
+        // 与真正的末条一致（`events_since` 全量取最后一条）。
+        let all = store.events_since(0, 10_000).expect("all");
+        assert_eq!(all.last().map(|e| e.event_id.clone()), Some(second));
+    }
+}
+
 #[cfg(test)]
 mod dag_cycle_tests {
     use super::*;
