@@ -445,17 +445,44 @@ final class IPCClient {
         }
     }
 
-    /// 任务详情（UI `taskDetail`）：返回 `TaskView` 的 data。
+    /// 任务详情（UI `taskDetail`）：`{task, events}`——与桌面桥同形。
+    ///
+    /// `TaskDetailSheet` 同时读任务视图与审计事件；只回 `task` 会让「审计记录」
+    /// 永远显示「暂无审计事件。」（实测）。
     func taskDetail(
         _ taskId: String, completion: @escaping (Result<[String: Any], IPCError>) -> Void
     ) {
         let encoded = taskId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? taskId
+        let group = DispatchGroup()
+        let lock = NSLock()
+        var task: [String: Any]?
+        var events: Any = NSNull()
+        var failure: IPCError?
+
+        group.enter()
         request("GET", "v1/task/show?id=\(encoded)", nativeOnly: false) { result in
+            lock.lock()
             switch result {
-            case .failure(let e): completion(.failure(e))
-            case .success(let obj):
-                completion(.success((obj["data"] as? [String: Any]) ?? [:]))
+            case .success(let obj): task = obj["data"] as? [String: Any]
+            case .failure(let e): failure = failure ?? e
             }
+            lock.unlock(); group.leave()
+        }
+        group.enter()
+        request("GET", "v1/audit/list?id=\(encoded)", nativeOnly: false) { result in
+            lock.lock()
+            switch result {
+            case .success(let obj): events = obj["data"] ?? NSNull()
+            case .failure(let e): failure = failure ?? e
+            }
+            lock.unlock(); group.leave()
+        }
+        group.notify(queue: .main) {
+            lock.lock()
+            let t = task, ev = events, f = failure
+            lock.unlock()
+            if let f { completion(.failure(f)); return }
+            completion(.success(["task": t ?? [:], "events": ev]))
         }
     }
 

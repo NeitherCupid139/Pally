@@ -63,7 +63,7 @@
 | 契约（形状/错误码） | Typed Client API v1 的请求/响应形状与错误码 | `apps/cli/tests/contract_api.rs` | `cargo test -p pally --test contract_api` | **已实现**（4 项：信封字段固定、错误信封与错误码、TaskView 字段/状态枚举、契约骨架端点清单） |
 | 契约（快照） | `pally contract` 骨架的**逐字**比对，防止 v1 静默漂移 | `apps/cli/tests/contract_snapshot.rs` + `tests/fixtures/contract-v1.ts` | 同上（`cargo test --workspace` 自动带上） | **已实现**：骨架 == 快照；有意新增时 `PALLY_UPDATE_CONTRACT=1` 重生成，评审 diff 只允许增加行。实测：改一个字符即报「第 4 行」不一致 |
 | 跨端 UI（逻辑） | `shared/ui` 的界面逻辑与可达性（与宿主无关） | `shared/ui/tests/ui.test.tsx`（`nsh test`，headless 引擎） | `nsh test tests/ui.test.tsx`（CI `tsx` job） | **已实现**：2 项——引导页渲染 + 跳过进入主界面；首页六行要点布局契约（待办/邮件/日程/消费/运动/心情） |
-| 跨端 UI（宿主） | `shared/ui` 在真实宿主壳上的行为一致 | `apps/mobile/PallyUITests/`（XCUITest）+ `nsh check`（静态） | `xcodebuild test`（CI `ios-ui` job） | **已实现（iOS）**：8 项——启动后渲染出可读文本、四个原生入口可达且可关闭、审批面板渲染出标题与内容、密钥面板渲染出标题与 Keychain 说明、首屏截图存档、**实时审批**（`LiveApprovalTests`：条目或空态均可，出现错误文本才失败）、**实时闭环**（`LiveChatTests`：聊天发送 → 桥建任务）、**任务页可达**（入口 → 页面 → 返回）。前两项需运行中的 `pally serve`，缺失时 `XCTSkip`；**仍是补充而非替代**——配色/间距/玻璃质感需人眼 |
+| 跨端 UI（宿主） | `shared/ui` 在真实宿主壳上的行为一致 | `apps/mobile/PallyUITests/`（XCUITest）+ `nsh check`（静态） | `xcodebuild test`（CI `ios-ui` job） | **已实现（iOS）**：9 项——启动后渲染出可读文本、四个原生入口可达且可关闭、审批面板渲染出标题与内容、密钥面板渲染出标题与 Keychain 说明、首屏截图存档、**实时审批**（`LiveApprovalTests`：条目或空态均可，出现错误文本才失败）、**实时闭环**（`LiveChatTests`：聊天发送 → 桥建任务）、**任务页可达**（入口 → 页面 → 返回）、**任务详情**（抽屉打开且审计事件来自 CLI）。前两项需运行中的 `pally serve`，缺失时 `XCTSkip`；**仍是补充而非替代**——配色/间距/玻璃质感需人眼 |
 | 人工验收 | 视觉、窗口实跑、真机安全能力、跨网可达性 | 见 §7 | 人工 | **当前唯一实际手段** |
 
 ### 2.3 各层要点

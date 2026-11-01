@@ -114,9 +114,11 @@ export default function TaskDetailSheet(props: {
   const confirmCancel = signal(false)
 
   return (
-    <View style={{ display: "none" }}>
-      {/* AlertDialog 须挂常驻节点内由信号开合（C-28：条件挂载走 <If>）。
-          两个浮层都常挂、由 open 信号控制，目标关闭时各自卸载内容。 */}
+    // 浮层**不能**包在 `display: "none"` 里：iOS 上整棵子树被裁掉，
+    // 抽屉永远不出现（实测点击任务行后 `detailTarget` 已置位，界面无反应）。
+    // 改为按 `open()` 条件挂载（C-28 的口径）。
+    <If when={open()}>
+      <>
       <BottomSheet
         open={open}
         onOpenChange={() => props.onClose()}
@@ -316,7 +318,8 @@ export default function TaskDetailSheet(props: {
           onCancel={() => confirmCancel.set(false)}
         />
       </If>
-    </View>
+      </>
+    </If>
   )
 }
 

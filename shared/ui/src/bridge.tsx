@@ -311,6 +311,41 @@ export function PallyBridgeView() {
         ) {
           liveSuggestions.set(newSuggestions)
         }
+        // P2.4/P2.5：联邦收件箱与对端/规则。快照里有这两段，但此前**从未解析**
+        // ——「共享给其他 Bot」「来自其他 Bot」两段永远显示 0。
+        const newInbox = Array.isArray(s.federation_inbox) ? s.federation_inbox : []
+        const curInbox = liveFedInbox()
+        if (
+          !Array.isArray(curInbox) ||
+          curInbox.length !== newInbox.length ||
+          curInbox.some((e, i) => e.message_id !== newInbox[i]?.message_id)
+        ) {
+          liveFedInbox.set(newInbox)
+        }
+        if (s.federation_peers) {
+          const newPeers = Array.isArray(s.federation_peers.peers)
+            ? s.federation_peers.peers
+            : []
+          const newRules = Array.isArray(s.federation_peers.rules)
+            ? s.federation_peers.rules
+            : []
+          const curPeers = liveFedPeers()
+          if (
+            !Array.isArray(curPeers) ||
+            curPeers.length !== newPeers.length ||
+            curPeers.some((pPeer, i) => pPeer.device_id !== newPeers[i]?.device_id)
+          ) {
+            liveFedPeers.set(newPeers)
+          }
+          const curRules = liveFedRules()
+          if (
+            !Array.isArray(curRules) ||
+            curRules.length !== newRules.length ||
+            curRules.some((r, i) => r.id !== newRules[i]?.id)
+          ) {
+            liveFedRules.set(newRules)
+          }
+        }
         if (s.mail) {
           if (typeof s.mail.unread_count === "number") {
             if (liveMailUnreadCount() !== s.mail.unread_count) {

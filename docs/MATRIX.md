@@ -78,6 +78,9 @@ cd shared/ui && nsh check
 
 | 缺陷 | 现象 | 根因 | 修复 |
 | --- | --- | --- | --- |
+| 快照里的联邦段从未解析 | CLI 已登记对端，任务页「共享给其他 Bot / 来自其他 Bot」仍是 0 | `onSnapshot` 只解析 tasks/approvals/suggestions/mail/reminders/calendar，**漏了 `federation_inbox` 与 `federation_peers`**（宿主照发、UI 从不写入信号） | 补两段解析（含 peers/rules 与 message_id 去重比较）；实测登记对端后计数变 1 |
+| 任务详情抽屉在 iOS 打不开 | 点任务行无反应；`detailTarget` 已置位但界面无变化 | 抽屉被 `<View style={{ display: "none" }}>` 包住——iOS 上整棵子树被裁掉，浮层不出现 | 改为按 `open()` 条件挂载（C-28 口径）；实测抽屉打开并显示「任务详情」 |
+| iOS 任务详情审计恒为空 | 抽屉里「审计记录」总是「暂无审计事件。」，桌面端正常 | iOS `taskDetail` 只回 `task/show` 的 data，未合并 `audit/list`；桌面桥回的是 `{task, events}` | 两个请求并发后合并；实测显示真实事件（任务创建 / queued→running / running→interrupted） |
 | 任务页整页不可达 | 本机任务 / 主动建议 / 联邦收件箱与共享等段**在任何端都进不去** | `tab` 只会被设为 `"home"`，`tab() === "tasks"` 恒假（`TasksPage` 实际上是不可达代码） | Home 页头加「任务」入口（`onTasks`），任务页加「‹ 主页」返回（`onBack`）；实测 iOS 可进出 |
 | 任务页分节计数恒为 0 | 页面能进，但「本机任务（pally CLI）」等段的计数一直显示 0，即便 CLI 有 6 个任务 | `Section.count` 是**数值**且组件体只跑一次；页面先于首个快照挂载时它就冻在 0。同类问题：`{liveTasks().length > 0 && …}` 是一次性求值，段永远不出现 | `count` 改为访问器（`() => n`）；条件块改为 `<If when={() => …}>`。实测：CLI 6 个任务 → 段头显示 6 |
 | 掉线横幅冻死 | CLI 明明在跑却常驻「未连接本机 pally」；或 CLI 恢复后横幅不消失 | `bridgeStatus` 用 `computed` 但时钟来源是**非响应式**的 `Date.now()` + 普通变量 `lastSnapshotAt`——首次求值时 `lastSnapshotAt` 还没写入（判定为 offline），之后再无信号变化，状态冻结 | 把 `lastSnapshotAt` 改为 signal；加「现在」心跳（首次快照后才启动，2s 一拍）让基于时间的判定能重算；快照回调改为**先记时刻再置在线**。实测：CLI 运行→无横幅；停 CLI→横幅出现；重启 CLI→横幅自动消失且计数刷新 |
@@ -93,7 +96,7 @@ cd shared/ui && nsh check
 **仍未覆盖**：需要触控交互的界面（任务页、审批面板、密钥设置、composer 发送键 P0.16）
 在无 touch 注入工具的自动化环境下未逐项点验，仍需人工过一遍。
 
-**已自动化**（`apps/mobile/PallyUITests`，8 项 XCUITest，其中 2 项需运行中的 `pally serve`、缺失时跳过）：
+**已自动化**（`apps/mobile/PallyUITests`，9 项 XCUITest，其中 2 项需运行中的 `pally serve`、缺失时跳过）：
 1. 启动后渲染出可读文本（**回归护栏**：回退 UIScene 生命周期时该项实测失败，恢复后通过）；
 2. 四个原生入口「审批 / 密钥 / 连接 / 组件」可达、可打开、可关闭；
 3. **审批面板渲染出标题与内容**（空态或列表，非空白页）；
@@ -101,5 +104,6 @@ cd shared/ui && nsh check
 5. 首屏截图作为附件存档（人工复核不必重搭环境）；
 6. **实时审批**（`LiveApprovalTests`）：面板列出 CLI 的真实条目或「没有待审批。」空态，出现错误文本即失败；
 7. **实时闭环**（`LiveChatTests`）：聊天输入 → 发送 → 桥建任务（CLI 侧实测出现对应任务）；
-8. **任务页可达**（`testTasksPageOpensAndReturns`）：首页「任务」入口 → 任务页 → 「‹ 主页」返回。
+8. **任务页可达**（`testTasksPageOpensAndReturns`）：首页「任务」入口 → 任务页 → 「‹ 主页」返回；
+9. **任务详情**（`LiveTaskDetailTests`）：点任务行 → 抽屉打开并列出 CLI 的真实审计事件。
 CI 的 `ios-ui` job 在 macOS runner 上跑同一套。
