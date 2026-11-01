@@ -187,6 +187,40 @@ pub fn key_id_of(vk: &VerifyingKey) -> String {
     hex::encode(&vk.as_bytes()[..8])
 }
 
+/// 校验 device_id 形态：`dev_` + 32 位小写 hex（与 Relay 的路由正则一致）。
+///
+/// 为什么要校验：`peer add <device_id> <pubkey>` 的第一个参数是**设备 id**，
+/// 不是显示名。写成 `peer add bob <pub>` 也能存进去，但永远匹配不上任何信封的
+/// 发送方，收信时才报「未知或已撤销的对端」——用户无从判断是填错了字段。
+pub fn validate_device_id(device_id: &str) -> Result<()> {
+    let ok = device_id.len() == 36
+        && device_id.starts_with("dev_")
+        && device_id[4..].chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase());
+    if ok {
+        Ok(())
+    } else {
+        Err(Error::config(format!(
+            "device_id 形态不对：{device_id}（应为 dev_ + 32 位小写 hex；它来自 `pally fed identity`）"
+        )))
+    }
+}
+
+/// 校验一个 Ed25519 公钥（base64，32 字节）。用于**登记对端时早失败**：
+/// 过去不校验，空串/垃圾密钥也能登记，直到首次收信才报「未知或已撤销的对端」——
+/// 用户完全不知道是自己填错了。
+pub fn validate_public_b64(public_b64: &str) -> Result<()> {
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(public_b64.trim())
+        .map_err(|_| Error::config("公钥必须是 base64（32 字节 Ed25519 公钥）"))?;
+    if bytes.len() != 32 {
+        return Err(Error::config(format!(
+            "公钥长度不对：{} 字节（应为 32）",
+            bytes.len()
+        )));
+    }
+    Ok(())
+}
+
 /// 用公钥（base64）验签。
 pub fn verify_b64(public_b64: &str, data: &[u8], sig_b64: &str) -> Result<()> {
     let pk = b64_32(public_b64, "公钥")?;
@@ -911,6 +945,33 @@ pub fn receive(
         fields,
     })
 }
+
+
+    #[test]
+    fn validate_device_id_rejects_names_and_bad_shapes() {
+        assert!(crate::federation::validate_device_id("bob").is_err());
+        assert!(crate::federation::validate_device_id("dev_short").is_err());
+        assert!(crate::federation::validate_device_id(
+            "dev_0123456789ABCDEF0123456789abcdef"
+        )
+        .is_err());
+        assert!(crate::federation::validate_device_id(
+            "dev_0123456789abcdef0123456789abcdef"
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn validate_public_b64_rejects_garbage_and_wrong_length() {
+        // 空串 / 非 base64 / 长度不对都必须在**登记时**拒绝——
+        // 否则对端能存进去，但永远验签失败（报「未知或已撤销的对端」）。
+        assert!(crate::federation::validate_public_b64("").is_err());
+        assert!(crate::federation::validate_public_b64("not-base64!!").is_err());
+        let short = base64::engine::general_purpose::STANDARD.encode([0u8; 16]);
+        assert!(crate::federation::validate_public_b64(&short).is_err());
+        let ok = base64::engine::general_purpose::STANDARD.encode([7u8; 32]);
+        assert!(crate::federation::validate_public_b64(&ok).is_ok());
+    }
 
 #[cfg(test)]
 mod tests {

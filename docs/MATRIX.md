@@ -78,6 +78,8 @@ cd shared/ui && nsh check
 
 | 缺陷 | 现象 | 根因 | 修复 |
 | --- | --- | --- | --- |
+| `fed peer add` 不校验参数 | 把显示名当 device_id 填（`peer add bob <pub>`）也能登记，但永远匹配不上信封，收信时才报「未知或已撤销的对端」；空/垃圾公钥同样能存 | 命令第一参数是 device_id 却被当名字用；代码只校验了 `--enc-key`，没校验 device_id 与 Ed25519 公钥 | 新增 `validate_device_id`（`dev_` + 32 位小写 hex）与 `validate_public_b64`（32 字节 base64）并在登记时早拒；单测覆盖四种坏形态。实测错误信息直接指出「应为 dev_ + 32 位小写 hex」 |
+| 联邦卡片吞掉子控件 | 视觉上正常，但「已读」按钮**不在可访问性树里**（VoiceOver 点不到） | 卡片容器 View 带了 `accessibilityLabel`，在 iOS 上该容器成为单一可访问元素，子元素被折叠 | 去掉容器标签（内容文本本身可读）；实测「已读」按钮回到树中，滚动后可点，且 CLI 侧 `federation_inbox.read_at` 被写入 |
 | 快照里的联邦段从未解析 | CLI 已登记对端，任务页「共享给其他 Bot / 来自其他 Bot」仍是 0 | `onSnapshot` 只解析 tasks/approvals/suggestions/mail/reminders/calendar，**漏了 `federation_inbox` 与 `federation_peers`**（宿主照发、UI 从不写入信号） | 补两段解析（含 peers/rules 与 message_id 去重比较）；实测登记对端后计数变 1 |
 | 任务详情抽屉在 iOS 打不开 | 点任务行无反应；`detailTarget` 已置位但界面无变化 | 抽屉被 `<View style={{ display: "none" }}>` 包住——iOS 上整棵子树被裁掉，浮层不出现 | 改为按 `open()` 条件挂载（C-28 口径）；实测抽屉打开并显示「任务详情」 |
 | iOS 任务详情审计恒为空 | 抽屉里「审计记录」总是「暂无审计事件。」，桌面端正常 | iOS `taskDetail` 只回 `task/show` 的 data，未合并 `audit/list`；桌面桥回的是 `{task, events}` | 两个请求并发后合并；实测显示真实事件（任务创建 / queued→running / running→interrupted） |

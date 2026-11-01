@@ -585,7 +585,6 @@ export default function TasksPage(props: {
                   .join("　·　")
               return (
                 <View
-                  accessibilityLabel={`来自其他 Bot 的共享：${f().fields.title ?? f().message_id}`}
                   style={{
                     gap: 6,
                     borderRadius: 20,

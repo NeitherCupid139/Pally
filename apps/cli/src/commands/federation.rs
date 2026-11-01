@@ -241,6 +241,10 @@ pub fn run(cfg: Config, cmd: FedCmd) -> Result<()> {
                 public_key_b64,
                 enc_key,
             } => {
+                // 早校验：device_id 形态 + 签名公钥（否则能存进去、永远匹配不上，
+                // 首次收信才报「未知或已撤销的对端」）。
+                pally::federation::validate_device_id(&device_id)?;
+                pally::federation::validate_public_b64(&public_key_b64)?;
                 if let Some(k) = &enc_key {
                     // 早校验：畸形公钥现在拒绝，而不是等到首次发送。
                     base64::engine::general_purpose::STANDARD
