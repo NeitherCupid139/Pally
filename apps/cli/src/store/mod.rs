@@ -1244,3 +1244,99 @@ fn insert_event_on_tx(
         kind: kind.clone(),
     })
 }
+
+#[cfg(test)]
+mod consistency_tests {
+    use super::*;
+    use crate::runtime::task::{EventKind, Task, TaskState};
+
+    // 专项用例：NFR-REL-2（任务一致性）——事件序号单调、非法转移不落库、
+    // 合法转移与事件同事务。
+
+    #[test]
+    fn event_seq_is_monotonic_and_resumable() {
+        let store = Store::in_memory().expect("memory store");
+        let task = Task::new("t", "p");
+        store.insert_task(&task).expect("insert");
+        for _ in 0..3 {
+            store
+                .append_event(&task.id, EventKind::Note { text: "x".into() })
+                .expect("event");
+        }
+        let all = store.events(&task.id, None, None).expect("events");
+        let seqs: Vec<u64> = all.iter().map(|e| e.seq).collect();
+        // 建任务本身写 task_created（seq 1），之后三条 note 连续递增。
+        assert_eq!(
+            seqs,
+            (1..=seqs.len() as u64).collect::<Vec<_>>(),
+            "序号必须连续单调"
+        );
+        assert_eq!(seqs.len(), 4, "task_created + 3 条 note");
+        // 续传语义：after=1 只给之后的事件（不丢不重）。
+        let rest = store.events(&task.id, Some(1), None).expect("events");
+        assert_eq!(
+            rest.iter().map(|e| e.seq).collect::<Vec<_>>(),
+            vec![2, 3, 4]
+        );
+    }
+
+    #[test]
+    fn illegal_transition_is_rejected_and_not_persisted() {
+        let store = Store::in_memory().expect("memory store");
+        let task = Task::new("t", "p");
+        store.insert_task(&task).expect("insert");
+
+        // queued → succeeded：非法，必须报错。
+        assert!(store.transition(&task.id, TaskState::Succeeded).is_err());
+        let after = store.get_task(&task.id).expect("get").expect("exists");
+        assert_eq!(after.state, TaskState::Queued, "非法转移不得改状态");
+        // 事件也只有建任务那一条（未写 StateChanged）。
+        let events = store.events(&task.id, None, None).expect("events");
+        assert!(
+            events
+                .iter()
+                .all(|e| !matches!(e.kind, EventKind::StateChanged { .. })),
+            "非法转移不得写审计事件"
+        );
+
+        // 合法链：queued → running → waiting_approval。
+        store.transition(&task.id, TaskState::Running).expect("run");
+        store
+            .transition(&task.id, TaskState::WaitingApproval)
+            .expect("gate");
+        let after = store.get_task(&task.id).expect("get").expect("exists");
+        assert_eq!(after.state, TaskState::WaitingApproval);
+        let events = store.events(&task.id, None, None).expect("events");
+        let changes = events
+            .iter()
+            .filter(|e| matches!(e.kind, EventKind::StateChanged { .. }))
+            .count();
+        assert_eq!(changes, 2, "每次合法转移一条 StateChanged");
+    }
+
+    #[test]
+    fn task_seq_tracks_last_event() {
+        let store = Store::in_memory().expect("memory store");
+        let task = Task::new("t", "p");
+        store.insert_task(&task).expect("insert");
+        store
+            .append_event(&task.id, EventKind::Note { text: "a".into() })
+            .expect("e1");
+        store
+            .append_event(&task.id, EventKind::Note { text: "b".into() })
+            .expect("e2");
+        let after = store.get_task(&task.id).expect("get").expect("exists");
+        let events = store.events(&task.id, None, None).expect("events");
+        assert_eq!(
+            after.seq,
+            events.last().expect("event").seq,
+            "tasks.seq 跟事件"
+        );
+    }
+
+    #[test]
+    fn transition_on_missing_task_is_error() {
+        let store = Store::in_memory().expect("memory store");
+        assert!(store.transition("no_such", TaskState::Running).is_err());
+    }
+}

@@ -302,3 +302,78 @@ impl TaskEvent {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // 专项用例：NFR-REL-2（任务一致性）——状态机不可跳过审批态、终态不复活。
+
+    #[test]
+    fn waiting_approval_cannot_be_skipped() {
+        // 唯一能进 Rejected 的是 WaitingApproval；运行中不能直接拒绝/成功冒充。
+        assert!(!TaskState::Running.can_transition_to(TaskState::Rejected));
+        assert!(TaskState::WaitingApproval.can_transition_to(TaskState::Rejected));
+        // 审批通过只能回到 Running（由 Executor 继续），不能直接宣告成功。
+        assert!(TaskState::WaitingApproval.can_transition_to(TaskState::Running));
+        assert!(!TaskState::WaitingApproval.can_transition_to(TaskState::Succeeded));
+    }
+
+    #[test]
+    fn queued_cannot_jump_to_outcomes() {
+        assert!(!TaskState::Queued.can_transition_to(TaskState::Succeeded));
+        assert!(!TaskState::Queued.can_transition_to(TaskState::WaitingApproval));
+        assert!(TaskState::Queued.can_transition_to(TaskState::Running));
+        assert!(
+            TaskState::Queued.can_transition_to(TaskState::TimedOut),
+            "排队超时"
+        );
+    }
+
+    #[test]
+    fn terminal_states_never_move() {
+        for t in [
+            TaskState::Succeeded,
+            TaskState::Failed,
+            TaskState::Cancelled,
+            TaskState::TimedOut,
+            TaskState::Rejected,
+        ] {
+            for next in [
+                TaskState::Queued,
+                TaskState::Running,
+                TaskState::WaitingApproval,
+                TaskState::Succeeded,
+                TaskState::Interrupted,
+            ] {
+                assert!(!t.can_transition_to(next), "终态 {t:?} 不得转移到 {next:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn interrupted_requires_explicit_resolution() {
+        // 崩溃恢复态不能自行「成功」——必须人工/策略显式决定。
+        assert!(!TaskState::Interrupted.can_transition_to(TaskState::Succeeded));
+        assert!(TaskState::Interrupted.can_transition_to(TaskState::Running));
+        assert!(TaskState::Interrupted.can_transition_to(TaskState::Cancelled));
+        assert!(TaskState::Interrupted.can_transition_to(TaskState::Failed));
+    }
+
+    #[test]
+    fn illegal_transition_reports_from_and_to() {
+        let err = TaskState::Succeeded
+            .transition(TaskState::Running, "task_x")
+            .expect_err("非法转移必须报错");
+        let msg = err.to_string();
+        assert!(msg.contains("task_x") && msg.contains("succeeded"), "{msg}");
+    }
+
+    #[test]
+    fn needs_human_covers_gates_only() {
+        assert!(TaskState::WaitingApproval.needs_human());
+        assert!(TaskState::Interrupted.needs_human());
+        assert!(!TaskState::Running.needs_human());
+        assert!(!TaskState::Succeeded.needs_human());
+    }
+}

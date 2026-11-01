@@ -272,3 +272,95 @@ impl Service {
             .expire_stale_approvals(now, "已过期（未在窗口内决定）")
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::policy::Action;
+
+    // 专项用例：NFR-SEC-2（审批完整性）——参数哈希 + 过期 + 防重放。
+
+    fn service() -> Service {
+        Service::new(Store::in_memory().expect("memory store"))
+    }
+
+    fn action(params: serde_json::Value) -> Action {
+        Action::new("mail.send", "mail:outbox", params)
+    }
+
+    #[test]
+    fn parameter_change_invalidates_approval() {
+        // 参数哈希变化即失效：必须先请求、后按同一参数批准。
+        let svc = service();
+        let now = 1_000_000;
+        let original = action(serde_json::json!({"to":"a@example.com","body":"hi"}));
+        let req = svc
+            .request("t1", &original, Risk::R2, now)
+            .expect("request");
+
+        let changed = action(serde_json::json!({"to":"b@example.com","body":"hi"}));
+        let err = svc
+            .approve(&req.id, &changed, now + 10)
+            .expect_err("参数已变必须拒绝");
+        assert!(err.to_string().contains("参数已变化"), "{err}");
+
+        // 原参数仍可批准（拒绝不消耗审批）。
+        let ok = svc
+            .approve(&req.id, &original, now + 20)
+            .expect("原参数批准");
+        assert_eq!(ok.status, ApprovalStatus::Approved);
+    }
+
+    #[test]
+    fn expiry_blocks_approval_and_marks_expired() {
+        let svc = service();
+        let now = 2_000_000;
+        let a = action(serde_json::json!({"to":"a@example.com"}));
+        let req = svc.request("t2", &a, Risk::R2, now).expect("request");
+        let ttl_ms = Service::ttl_for(Risk::R2) * 1000;
+
+        let expired = svc.approve(&req.id, &a, now + ttl_ms + 1).expect("decide");
+        assert_eq!(expired.status, ApprovalStatus::Expired, "过期后不得批准");
+        assert_eq!(expired.reason.as_deref(), Some("已过期"));
+    }
+
+    #[test]
+    fn decided_approval_cannot_be_replayed_into_a_different_result() {
+        // 防重放：已批准的审批再次「批准/拒绝」都返回首次结果，decided_at 不变。
+        let svc = service();
+        let now = 3_000_000;
+        let a = action(serde_json::json!({"to":"a@example.com"}));
+        let req = svc.request("t3", &a, Risk::R2, now).expect("request");
+        let first = svc.approve(&req.id, &a, now + 5).expect("approve");
+        let again = svc
+            .deny(&req.id, Some("late deny"), now + 60)
+            .expect("replay");
+        assert_eq!(again.status, ApprovalStatus::Approved, "首结果不可被改写");
+        assert_eq!(again.decided_at, first.decided_at, "决定时间不可被重放改写");
+    }
+
+    #[test]
+    fn same_binding_reuses_pending_request() {
+        // 同一绑定（action+resource+params）未决时复用，不刷屏。
+        let svc = service();
+        let now = 4_000_000;
+        let a = action(serde_json::json!({"to":"a@example.com"}));
+        let r1 = svc.request("t4", &a, Risk::R2, now).expect("r1");
+        let r2 = svc.request("t4", &a, Risk::R2, now + 1).expect("r2");
+        assert_eq!(r1.id, r2.id);
+        // 参数不同则是另一条。
+        let b = action(serde_json::json!({"to":"b@example.com"}));
+        let r3 = svc.request("t4", &b, Risk::R2, now + 2).expect("r3");
+        assert_ne!(r1.id, r3.id);
+    }
+
+    #[test]
+    fn risk_ttl_ordering_and_r3_second_factor() {
+        // 高风险窗口更短；R3 必须二次认证（策略层面的标记由 policy 测试覆盖，
+        // 这里锁住审批侧的 TTL 口径）。
+        assert_eq!(Service::ttl_for(Risk::R0), 0);
+        assert!(Service::ttl_for(Risk::R2) < Service::ttl_for(Risk::R1));
+        assert!(Service::ttl_for(Risk::R3) < Service::ttl_for(Risk::R2));
+        assert!(Risk::R3.requires_second_factor());
+    }
+}

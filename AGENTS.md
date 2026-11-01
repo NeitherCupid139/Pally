@@ -78,7 +78,7 @@ cd shared/ui && nsh check
 cd apps/server && pnpm check              # tsc --noEmit
 ```
 
-**测试现状（务必知情）**：仓库当前自动化测试很少——只有 `apps/cli/src/policy/mod.rs` 与 `apps/cli/src/secret/mod.rs` 里的 `#[cfg(test)]` 用例；**没有 `tests/` 集成目录，也没有 CI**。
+**测试现状（务必知情）**：`apps/cli` 34 项 `#[cfg(test)]` 用例（`policy` / `secret` / `approval` 的 NFR-SEC-2 审批完整性 / `runtime::task` 与 `store` 的 NFR-REL-2 任务一致性 / `proactive` / `reconnect` / `e2e`），`apps/desktop` 3 项（沙箱限额分档、签名包离线吊销）；**没有 `tests/` 集成目录，也没有 CI**。
 所以改动的验证主要靠上面的静态检查 + 纯终端实测。策略与拟议门禁见 [`docs/TESTING.md`](docs/TESTING.md)。
 
 > 离线可测：用 `--offline`（`faux` provider）不联网跑任务，便于确定性验证。
