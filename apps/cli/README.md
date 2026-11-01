@@ -59,6 +59,18 @@ pally contract
 
 全局参数：`--data-dir`、`--work-dir`、`--offline`（faux provider，不联网）。
 
+离线端到端验证（纯终端跑通「工具调用 → 审批 → 执行」，无需网络与 Key）：
+
+```bash
+# faux 先发一次工具调用（默认 bash），再给一段文本；shell.exec 是 R2 → 停在审批闸门
+PALLY_FAUX_TOOL=bash PALLY_FAUX_TOOL_ARGS='{"command":"echo approval-ran"}' \
+  pally run --offline "跑一条需要审批的命令"
+
+pally approval list                 # 看待批（R2 shell.exec …）
+pally approval grant <id>           # 批准后恢复执行；任务转为 succeeded
+pally audit <task-id>               # 事件 seq 1..N：approval → tool → succeeded
+```
+
 **鉴权两条路（P0.12）**：主 token（`ipc.json`，owner / 本机路径）或**短期连接票据**
 ——设备凭据 `POST /v1/auth/ticket`（唯一无鉴权端点，凭据即鉴权）换约 15 分钟的
 HMAC 票据，撤销走 `device revoke`（校验时查表，即时生效）。

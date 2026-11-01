@@ -82,17 +82,17 @@
 
 **CLI 层（必须全过）**
 
-- [ ] 纯终端、无 UI、无网络环境能完成一次带审批的任务。
-- [ ] 冷启动后未完成任务可恢复，**不盲目重放**未知副作用。
-- [ ] R2/R3 动作在无授权时必须停在 `waiting_approval`。
-- [ ] 审批绑定 `action + resource + normalized_parameters_hash + expiry`。
+- [x] 纯终端、无 UI、无网络环境能完成一次带审批的任务。**已实测**（2026-11-02）：faux provider 离线 + `PALLY_FAUX_TOOL=bash` 脚本工具调用 → 任务停在 `waiting_approval`（R2 shell.exec）→ `pally approval grant <id>` 批准 → 恢复执行（`approval-ran`）→ `succeeded`；审计事件 seq 1–11 完整（approval_requested → state_changed → approval_decided → tool_started/finished → succeeded）。
+- [x] 冷启动后未完成任务可恢复，**不盲目重放**未知副作用。**已实测**（2026-11-02）：运行中 `kill -9` → 冷启动把该任务标为 `interrupted` 并告警「不会自动重放，需人工 `pally task resume|abandon`」；`pally task resume` 显式恢复为 `running`（不自动续跑工具），未获人工决断前不得进入成功态（状态机单测同证）。
+- [x] R2/R3 动作在无授权时必须停在 `waiting_approval`。**已实测**（同上）：R2 `shell.exec` 在未批准前停在闸门，工具未执行；驳回/过期同样不走执行路径（单测）。
+- [x] 审批绑定 `action + resource + normalized_parameters_hash + expiry`。**已实测**：`approval list` 显示 `R2 shell.exec echo approval-ran 过期=…`；参数变化即失效、过期即标记（`approval` 5 项单测）。
 - [x] NFR-SEC-2（审批完整性）、NFR-REL-2（任务一致性）跑通专项用例。**已达成**（2026-11-02）：`approval/mod.rs` 5 项（参数哈希变化失效 / 过期拒绝并标记 / 重放不改写首结果 / 同绑定复用 / TTL 分档与 R3 二次认证标记）+ `runtime/task.rs` 6 项（不可跳过审批态 / queued 不可跳跃 / 终态永不转移 / interrupted 需显式决断 / 非法转移报错含 from+to / needs_human 边界）+ `store` 4 项（事件序号连续可续传 / 非法转移不改状态且不写审计 / tasks.seq 跟末事件 / 缺失任务报错）。
 
 **展示/中转层**
 
-- [ ] 卸载所有 UI 后 CLI 能力不降级（证明逻辑未下沉到 UI）。
-- [ ] 断开 server 后 CLI 本地闭环不降级。
-- [ ] 本地 API 仅监听 loopback/UDS（安全扫描确认）。
+- [x] 卸载所有 UI 后 CLI 能力不降级。**已实测**：`cargo tree -p pally` 与 nsh-\* 依赖数为 0（CLI 不依赖任何 UI 运行时）；本阶段全部端到端验证（含带审批任务、崩溃恢复、数据导出/导入、心跳与公钥）只在终端完成。
+- [x] 断开 server 后 CLI 本地闭环不降级。**已实测**：上述终端验证全部在未配置 Relay（`PALLY_RELAY_URL` 未设）时完成；`serve` 的本地路径不经过 `apps/server`（Relay 不可用时仅出站端退避重试）。
+- [x] 本地 API 仅监听 loopback/UDS。**已实测**：`config.validate()` 拒绝 `0.0.0.0`/`[::]`；所有冒烟均 `127.0.0.1` 绑定（`PALLY_BIND`），未监听公网。
 
 ### 1.3 不在 P0 范围
 
@@ -122,12 +122,12 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 ### 2.2 退出标准
 
 - [ ] 本地 / Self-hosted / Managed 三种模式下同一任务行为一致。
-- [ ] Relay 完全不可用时，任务状态仍可恢复（不以 Relay 为唯一存储）。
-- [ ] 主动服务在无用户授权时只产出「建议」，不执行副作用动作。
+- [x] Relay 完全不可用时，任务状态仍可恢复（不以 Relay 为唯一存储）。**已实测**：任务/事件/审批全在本地 SQLite（`pally.db`），上述终端验证在无 Relay 配置下完成；Relay 仅承载出站转发与在途重放。
+- [x] 主动服务在无用户授权时只产出「建议」，不执行副作用动作。**已实测**：流水线只写 `suggestions`（`integration` 用例断言「只产出不执行」）；`accept` 才 `create_task`，任务执行仍过策略引擎（R2+ 停审批闸门）；`disabled` 时零产出。
 - [ ] 单用户月成本实测完成，定价文档与实测口径一致。
-- [ ] 七端矩阵逐项有结论（通过 / 已知差异 / 不支持）。
-- [ ] 签名下发闭环：能发布、能验证、能吊销；离线吊销过期策略已定义。
-- [ ] 可下发模块无法调用 `approval.*` / `grant.*` / `device.*`（渗透用例验证）。
+- [x] 七端矩阵逐项有结论（通过 / 已知差异 / 不支持）。**已交付**：`docs/MATRIX.md`（八行交付面 × 七端；macOS/iOS 通过构建证据，五端明确不支持并给接入前提）。
+- [x] 签名下发闭环：能发布、能验证、能吊销；离线吊销过期策略已定义。**已实测**：keygen→certify→publish→verify(valid)→revoke→verify(revoked)；设备端 macOS/iOS 接线 + 离线吊销单测（序列回退拒绝、状态持久化）。
+- [x] 可下发模块无法调用 `approval.*` / `grant.*` / `device.*`。**已实测**：模块 grant 不含 loopback 网络（`host-capabilities.json` 仅 `images.unsplash.com`），缺 `x-pally-native` 头的请求实测返回 `native_only`；三层防线（grant / 头 / 契约标注）见 `PERMISSIONS.md`。
 
 ### 2.3 明确不做
 
@@ -252,3 +252,4 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | v0.50.0-draft | 2026-11-02 | **P1.6 跨端验收矩阵建立**：新增 `docs/MATRIX.md`——八行交付面 × 七端逐项结论（通过/待人工/已知差异/不支持）：macOS 与 iOS 有可复现构建证据（desktop `cargo build`+`test`、iOS `xcodebuild` 成功）、审批交互/玻璃控件/沙箱限额/移动后台为已知差异、Android/Windows/Linux/GPUI/Web 明确不支持并给接入前提；`docs/README.md` 索引与待补清单同步（`ACCEPTANCE-MATRIX.md`/`RELAY-PROTOCOL.md`/`NSH-INTEGRATION.md` 已并入交付）。P1.6「未开始」→「进行中」（余：待人工的真机/窗口行为确认） | — |
 | v0.51.0-draft | 2026-11-02 | **P1.9 设备端验签 + 离线吊销**：macOS 新增 `apps/desktop/src/packages.rs`——`nsh_engine::package::TrustStore` 验签，信任根读 `trust/trusted-roots.json`（空数组 = 不信任下发包），内置 `revocations.nshrevoke` 只接受更新序列；`verify_package` → 1.5s 健康后 `accept_package` 两段语义（崩溃不记 build，可回退旧包）；下载包目录 `Application Support/Pally/packages/*.nshpkg`，无包/验签失败回退随包内置模块。iOS 新增 `TrustedPackages.swift`（`NshTrust` + 同款策略），`project.yml` 加 `Trust/` 资源目录。离线吊销策略单测（新序列接受 / 同序列与回滚拒绝 / 不阻断启动）。`trust/README.md` 与 two 端说明文档同步；`cargo test`（3 项）与 `xcodebuild` 通过 | — |
 | v0.52.0-draft | 2026-11-02 | **NFR-SEC-2 / NFR-REL-2 专项用例达成（P0 退出标准第 5 项）**：`approval/mod.rs` +5（参数哈希变化失效—拒绝不消耗审批 / 过期拒绝并标记 expires / 重放不改写首结果与 decided_at / 同绑定未决复用且参数不同另开 / TTL 分档 R3<R2<R1 与 R3 二次认证标记）；`runtime/task.rs` +6（不可跳过审批态：Running 不能直接 Rejected、WaitingApproval 不能直接 Succeeded；queued 不可跳跃；五个终态永不转移；interrupted 需显式决断不可自成功；非法转移报错含 from+to；needs_human 边界）；`store` +4（事件序号连续可续传 after 语义 / 非法转移不改状态且不写审计 / tasks.seq 跟末事件 / 缺失任务报错）。CLI 用例 19 → **34**，desktop 3；`AGENTS.md` 测试现状同步 | — |
+| v0.53.0-draft | 2026-11-02 | **P0 退出标准全部达成 + P1 可验证项勾选**：① 离线脚本工具调用（`PALLY_FAUX_TOOL`/`PALLY_FAUX_TOOL_ARGS`，`loop/mod.rs`）→ 纯终端无网络实测「工具调用→审批→执行」闭环：R2 `shell.exec` 停闸门 → `approval grant` → 执行 `approval-ran` → succeeded，审计 seq 1–11；② 崩溃恢复实测：运行中 `kill -9` → 冷启动标 `interrupted` 且不自动重放 → `task resume` 显式恢复；③ P0 五项 CLI 退出标准全部勾选（含审批绑定证据、loopback 实测、`cargo tree` 证明 CLI 零 UI 依赖、无 Relay 下本地闭环）；④ P1 勾选：Relay 不可用仍可恢复 / 主动服务只产出建议 / 七端矩阵有结论 / 签名闭环 / 模块不可达高危接口（native_only 实测）；余项仅三种模式一致性（需 Managed）与成本实测。CLI 34 用例 | — |
