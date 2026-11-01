@@ -553,3 +553,197 @@ fn now_ms() -> u128 {
         .map(|d| d.as_millis())
         .unwrap_or(0)
 }
+
+#[cfg(test)]
+mod bridge_tests {
+    //! 桥的快照映射（**不依赖窗口/显示器**）：用本地假 HTTP 服务模拟 CLI 的
+    //! 八个端点，断言 `build_snapshot` 产出的键与值。
+    //!
+    //! 这层此前完全没有测试——壳是否真的把 CLI 数据正确映射成界面快照，
+    //! 只能靠肉眼。假服务让映射契约可以被钉住。
+
+    use super::*;
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+
+    /// 起一个一次性 HTTP 服务：**每个连接上连续应答多个请求**（ureq 会复用
+    /// keep-alive 连接），按路径返回 canned 响应。返回地址与收到的路径列表。
+    fn serve_canned(requests: usize) -> (String, std::thread::JoinHandle<Vec<String>>) {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::{Arc, Mutex};
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        listener.set_nonblocking(true).expect("nonblocking");
+        let addr = listener.local_addr().expect("addr").to_string();
+        let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+        let count = Arc::new(AtomicUsize::new(0));
+        let seen2 = Arc::clone(&seen);
+        let count2 = Arc::clone(&count);
+
+        let handle = std::thread::spawn(move || {
+            let mut workers = Vec::new();
+            while count2.load(Ordering::SeqCst) < requests {
+                let mut stream = match listener.accept() {
+                    Ok((s, _)) => s,
+                    Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                        continue;
+                    }
+                    Err(_) => break,
+                };
+                let seen = Arc::clone(&seen2);
+                let count = Arc::clone(&count2);
+                workers.push(std::thread::spawn(move || {
+                    let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+                    loop {
+                        if count.load(Ordering::SeqCst) >= requests {
+                            break;
+                        }
+                        let mut line = String::new();
+                        match reader.read_line(&mut line) {
+                            Ok(0) | Err(_) => break,
+                            Ok(_) => {}
+                        }
+                        let path = line.split_whitespace().nth(1).unwrap_or("/").to_string();
+                        seen.lock().expect("seen").push(path.clone());
+                        let mut h = String::new();
+                        // 读掉请求头：空行即结束（`\r\n` 两字节）。
+                        while reader.read_line(&mut h).is_ok_and(|n| n > 2) {}
+
+                        let body = canned(&path);
+                        let resp = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+                            body.len(),
+                            body
+                        );
+                        if stream.write_all(resp.as_bytes()).is_err() {
+                            break;
+                        }
+                        let _ = stream.flush();
+                        count.fetch_add(1, Ordering::SeqCst);
+                    }
+                }));
+            }
+            for w in workers {
+                let _ = w.join();
+            }
+            let out = seen2.lock().expect("seen").clone();
+            out
+        });
+        (addr, handle)
+    }
+
+    /// 各端点的最小契约形状（与 `API_SPEC.md` 一致）。
+    fn canned(path: &str) -> String {
+        let p = path.split('?').next().unwrap_or("");
+        let data = match p {
+            "/v1/task/list" => {
+                json!({ "tasks": [{ "id": "t1", "state": "queued", "title": "示例" }] })
+            }
+            "/v1/approval/list" => json!([{ "id": "a1", "risk": "R2", "action": "shell.exec" }]),
+            "/v1/connector/mail/list" => json!({ "messages": [{ "subject": "m1" }] }),
+            "/v1/connector/reminders/list" => json!({ "reminders": [{ "title": "r1" }] }),
+            "/v1/connector/calendar/list" => json!({ "events": [{ "title": "c1" }] }),
+            "/v1/suggest/list" => json!({ "suggestions": [{ "id": "s1" }], "merge_digest": false }),
+            "/v1/federation/inbox" => json!({ "messages": [{ "message_id": "f1" }] }),
+            "/v1/federation/peers" => json!({ "peers": [{ "device_id": "dev_bob" }], "rules": [] }),
+            _ => json!({ "unexpected": p }),
+        };
+        json!({ "status": "ok", "data": data, "schema_version": 1 }).to_string()
+    }
+
+    #[test]
+    fn snapshot_maps_every_endpoint_into_the_ui_contract() {
+        let (addr, handle) = serve_canned(8);
+        let ep = ipc::Endpoint {
+            addr,
+            token: "test-token".into(),
+            relay: None,
+        };
+
+        let raw = build_snapshot(&ep).expect("snapshot");
+        let snap: serde_json::Value = serde_json::from_str(&raw).expect("json");
+
+        // 八个段的键必须都在（少一个 = 界面某段永远空着）。
+        for key in [
+            "tasks",
+            "approvals",
+            "suggestions",
+            "federation_inbox",
+            "federation_peers",
+            "mail",
+            "reminders",
+            "calendar",
+        ] {
+            assert!(snap.get(key).is_some(), "快照缺段 {key}: {snap}");
+        }
+
+        // 值来自对应端点，且 `task/list` 的 `data.tasks` 被展开（不是整包）。
+        assert_eq!(snap["tasks"][0]["id"], "t1");
+        assert_eq!(snap["approvals"][0]["id"], "a1");
+        assert_eq!(snap["suggestions"]["suggestions"][0]["id"], "s1");
+        assert_eq!(snap["federation_peers"]["peers"][0]["device_id"], "dev_bob");
+        assert_eq!(snap["mail"]["messages"][0]["subject"], "m1");
+
+        let seen = handle.join().expect("server thread");
+        assert_eq!(seen.len(), 8, "应请求八个端点：{seen:?}");
+        assert!(
+            seen.iter().any(|p| p.starts_with("/v1/task/list?brief=1")),
+            "任务列表必须用 brief=1（轮询不为快照拖整段正文）：{seen:?}"
+        );
+    }
+
+    #[test]
+    fn missing_connector_data_degrades_to_null_not_error() {
+        // 连接器端点失败时该段应为 null（界面显示空），整份快照仍要能产出。
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("addr").to_string();
+        let handle = std::thread::spawn(move || {
+            for _ in 0..8 {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    break;
+                };
+                let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+                let mut line = String::new();
+                let _ = reader.read_line(&mut line);
+                let path = line.split_whitespace().nth(1).unwrap_or("/").to_string();
+                let mut h = String::new();
+                while reader.read_line(&mut h).is_ok_and(|n| n > 2) {}
+
+                // 任务/审批成功；连接器与建议、联邦端点返回 500。
+                let ok = path.starts_with("/v1/task/list") || path.starts_with("/v1/approval/list");
+                let (status, body) = if ok {
+                    ("200 OK", canned(&path))
+                } else {
+                    (
+                        "500 Internal Server Error",
+                        json!({
+                            "status": "err",
+                            "error": { "code": "internal", "message": "x", "retryable": false },
+                            "schema_version": 1
+                        })
+                        .to_string(),
+                    )
+                };
+                let resp = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                let _ = stream.write_all(resp.as_bytes());
+                let _ = stream.flush();
+            }
+        });
+
+        let ep = ipc::Endpoint {
+            addr,
+            token: "t".into(),
+            relay: None,
+        };
+        let snap: serde_json::Value =
+            serde_json::from_str(&build_snapshot(&ep).expect("snapshot")).expect("json");
+        assert_eq!(snap["tasks"][0]["id"], "t1", "成功段保留");
+        assert!(snap["mail"].is_null(), "失败的连接器段应退化为 null");
+        handle.join().ok();
+    }
+}

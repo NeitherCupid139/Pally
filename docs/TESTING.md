@@ -43,7 +43,7 @@
 | --- | --- | --- |
 | `apps/cli` 的 `#[cfg(test)]` 用例 | **84 项**（实测 `cargo test --lib`） | `policy`（12）、`runtime::task`（6）、`approval`（5）、`store`（4+2+2+1）、`tools::idempotency`（2）、`reconnect`（4）、`proactive`（5）、`secret`（7）、`logging`（1，写出路径脱敏）、`session`（1，撕裂尾帧恢复）、`store::permission`（1）、`e2e`（2）、`federation`（9：身份轮换/信封时效/篡改/白名单与大小/TTL 夹取/重放与撤销/未知对端/默认不分享与规则 scope/一次性许可单次可用/**端到端加密往返与篡改拒绝**/回执签发者与签名校验/**默认不分享/只传白名单/许可不可重放/不传执行权限/Persona 不参与判定**）、`config`（1）、`runtime::approval_resume`（1） |
 | `apps/cli/tests/` 集成 + 契约用例 | **8 项** | `e2e_task.rs`（4）、`contract_api.rs`（4） |
-| `apps/desktop` 的 `#[cfg(test)]` 用例 | **4 项**（实测 `cargo test`） | `limits.rs`（分档护栏）、`packages.rs`（离线吊销策略、缺失资源回退）、`grant_tests`（模块 grant 无 loopback/高危能力） |
+| `apps/desktop` 的 `#[cfg(test)]` 用例 | **6 项**（实测 `cargo test`） | `limits.rs`（分档护栏）、`packages.rs`（离线吊销策略、缺失资源回退）、`grant_tests`（模块 grant 无 loopback/高危能力）、`bridge_tests`（快照映射八段键齐 + 值来自对应端点 + `task/list` 用 `brief=1`；连接器失败退化为 null 而整份快照仍产出） |
 | NFR 专项用例 | **SEC-2 / REL-2 已落地** | 审批完整性 5 项（哈希/过期/重放/复用/TTL）+ 任务一致性 6 项（状态机）+ store 4 项（序号/非法转移/seq/缺失任务） |
 | `apps/cli/tests/` 集成测试目录 | **存在**（2 个文件、8 项用例） | `tests/e2e_task.rs`（4：离线任务到成功 / R2 闸门→批准→执行 / 越界拒绝不执行 / 幂等重试返回缓存）、`tests/contract_api.rs`（4：信封形状 / 错误信封与错误码 / TaskView 字段与状态枚举 / 契约骨架端点清单） |
 | Swift / Kotlin / TS 测试 | **不存在** | 全仓无 `*Test*` / `*spec*` 源文件 |
