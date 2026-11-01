@@ -41,7 +41,7 @@
 
 | 事实 | 结论 | 依据 |
 | --- | --- | --- |
-| `apps/cli` 的 `#[cfg(test)]` 用例 | **46 项，9 个模块** | `policy`（12）、`runtime::task`（6）、`approval`（5）、`store`（4+2+2+1）、`reconnect`（4）、`proactive`（5）、`secret`（2）、`e2e`（2）、`config`（1）、`runtime::approval_resume`（1） |
+| `apps/cli` 的 `#[cfg(test)]` 用例 | **48 项，10 个模块** | `policy`（12）、`runtime::task`（6）、`approval`（5）、`store`（4+2+2+1）、`tools::idempotency`（2）、`reconnect`（4）、`proactive`（5）、`secret`（2）、`e2e`（2）、`config`（1）、`runtime::approval_resume`（1） |
 | `apps/desktop` 的 `#[cfg(test)]` 用例 | **4 项** | `limits.rs`（分档护栏）、`packages.rs`（离线吊销策略、缺失资源回退）、`grant_tests`（模块 grant 无 loopback/高危能力） |
 | NFR 专项用例 | **SEC-2 / REL-2 已落地** | 审批完整性 5 项（哈希/过期/重放/复用/TTL）+ 任务一致性 6 项（状态机）+ store 4 项（序号/非法转移/seq/缺失任务） |
 | `apps/cli/tests/` 集成测试目录 | **不存在**（用例全在模块内） | 目录列表无 `tests/` |
@@ -194,7 +194,7 @@
 
 | # | 用例 | 断言要点 | 状态 |
 | --- | --- | --- | --- |
-| ID-1 | 重试不产生重复副作用 | 相同幂等键重试返回**上次结果**（`store::idempotent_lookup`），不重复执行 | 待建（幂等查重在 `Executor::run_audited`，未专项测） |
+| ID-1 | 重试不产生重复副作用 | 相同幂等键重试返回**上次结果**（`store::idempotent_lookup`），不重复执行 | **已实现**（`tools::idempotency_tests::same_step_key_returns_cached_without_executing`：命中缓存返回上次结果且工具调用计数为 0；`different_params_execute_fresh` 断言参数不同不被过度去重） |
 | ID-2 | 幂等键稳定 | 键来源为 `task_id` + `step_seq`（`ARCHITECTURE.md` §3.4）；重试时键不变 | **已实现**（`store::gap_tests::step_seq_increments`；步号每次调用递增，同参数跨步骤不再过度去重） |
 | ID-3 | 未知结果不当作失败 | 结果「未知」需查询或人工确认，而非直接重试（`ARCHITECTURE.md` §3.4） | 待建 |
 

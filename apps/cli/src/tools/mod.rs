@@ -581,3 +581,138 @@ impl ToolRunner for GuardedRunner {
         }
     }
 }
+
+#[cfg(test)]
+mod idempotency_tests {
+    use super::*;
+    use crate::policy::{Action, Engine};
+    use crate::runtime::task::Task;
+
+    /// ID-1（TESTS §5.3）：相同幂等键重试返回上次结果，**不重复执行**。
+    struct CountingRunner {
+        calls: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    #[async_trait]
+    impl crate::engine::ToolRunner for CountingRunner {
+        fn name(&self) -> &str {
+            "read"
+        }
+        fn description(&self) -> &str {
+            "测试用计数器工具"
+        }
+        fn schema(&self) -> Value {
+            serde_json::json!({"type":"object"})
+        }
+        async fn run(
+            &self,
+            _call_id: &str,
+            _params: Value,
+            _signal: CancellationToken,
+            _on_update: Arc<dyn Fn(String) + Send + Sync>,
+        ) -> Result<ToolOutcome> {
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(ToolOutcome {
+                text: "fresh-run".into(),
+                details: Value::Null,
+                is_error: false,
+                terminate: false,
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn same_step_key_returns_cached_without_executing() {
+        let store = Store::in_memory().expect("store");
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let mut registry = Registry::new();
+        registry.register(
+            Arc::new(CountingRunner {
+                calls: Arc::clone(&calls),
+            }),
+            true,
+        );
+        let approvals = crate::approval::Service::new(store.clone());
+        let executor = Executor::new(
+            Arc::new(registry),
+            Engine::permissive_local(),
+            approvals,
+            store.clone(),
+            Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            false,
+        );
+
+        let task = Task::new("t", "p");
+        store.insert_task(&task).expect("insert");
+        let req = ExecRequest {
+            tool: "read".into(),
+            params: serde_json::json!({"path":"a.txt"}),
+            resource: "a.txt".into(),
+            action: None,
+        };
+        // 该任务此前没有工具调用：Executor 第一次调用会 bump 到 step 1，
+        // 键 = task:1:hash（与下面预置的一致）。
+        let hash = executor.action_of(&req).parameters_hash();
+        store
+            .idempotent_record(&format!("{}:1:{}", task.id, hash), "read", "cached-out")
+            .expect("pre-record");
+
+        let out = executor.execute(&task, req).await.expect("execute");
+        match out {
+            ExecOutcome::Done {
+                text, from_cache, ..
+            } => {
+                assert_eq!(text, "cached-out", "命中缓存返回上次结果");
+                assert!(from_cache, "标记为缓存命中");
+            }
+            other => panic!("期望 Done，得到 {other:?}"),
+        }
+        assert_eq!(
+            calls.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "命中幂等键时不得再次执行工具"
+        );
+    }
+
+    /// 参数不同 → 键不同 → 正常执行（不被过度去重）。
+    #[tokio::test]
+    async fn different_params_execute_fresh() {
+        let store = Store::in_memory().expect("store");
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let mut registry = Registry::new();
+        registry.register(
+            Arc::new(CountingRunner {
+                calls: Arc::clone(&calls),
+            }),
+            true,
+        );
+        let executor = Executor::new(
+            Arc::new(registry),
+            Engine::permissive_local(),
+            crate::approval::Service::new(store.clone()),
+            store.clone(),
+            Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            false,
+        );
+        let task = Task::new("t2", "p");
+        store.insert_task(&task).expect("insert");
+        for path in ["a.txt", "b.txt"] {
+            let req = ExecRequest {
+                tool: "read".into(),
+                params: serde_json::json!({ "path": path }),
+                resource: path.into(),
+                action: None,
+            };
+            let out = executor.execute(&task, req).await.expect("execute");
+            assert!(matches!(
+                out,
+                ExecOutcome::Done {
+                    from_cache: false,
+                    ..
+                }
+            ));
+        }
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+        let _ = Action::new("fs.read", "a.txt", serde_json::json!({})); // 保持 import 使用
+    }
+}
