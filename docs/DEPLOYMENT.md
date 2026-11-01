@@ -312,8 +312,15 @@ nsh verify pally.nshpkg --root keys/root.pub --revocations revocations.nshrevoke
 
 - **私钥不入库**：`keys/` 与 `*.secret` 必须在 `.gitignore`；根密钥离线保存。
 - 可下发模块**永不**获得 `approval.*` / `grant.*` / `device.*`（`PERMISSIONS.md`）。
-- 验收（ROADMAP P1.9）：可发布、可验证、可吊销——本地包级已达成；设备端 `loadPackage(at:trust:)`
-  接入与离线吊销策略属宿主壳与后续版本。
+- **设备端已接线**（P1.9）：macOS `apps/desktop/src/packages.rs`（`TrustStore` 验签 +
+  `trust/trusted-roots.json` 信任根 + 内置吊销清单）、iOS `apps/mobile/Pally/TrustedPackages.swift`
+  （`NshTrust` 同款）。下载包放 `Application Support/Pally/packages/*.nshpkg`，
+  验签通过才运行，否则回退随包内置模块（签名是增强项，不是启动前提）。
+- **离线吊销策略**：清单随包内置；状态（序列号 + 各 app 最高 build）持久化在
+  `Application Support/Pally/trust/nsh-trust.json`。序列回退或签名根不符的清单一律拒绝——
+  离线环境不会「回滚吊销」（desktop 单测覆盖：新序列接受 / 同序列与回滚拒绝 / 不阻断启动）。
+- 验收（ROADMAP P1.9）：可发布、可验证、可吊销 + 两端设备端验签接线——本地已达成；
+  真机装包/吊销演练留人工。
 
 ---
 

@@ -13,6 +13,7 @@
 mod bridge;
 mod gallery;
 mod limits;
+mod packages;
 mod ipc;
 mod panels;
 
@@ -228,6 +229,24 @@ fn load_module(mtm: MainThreadMarker) -> std::rc::Rc<AppView> {
             ..AppOptions::default()
         },
     );
+    // P1.9 设备端：信任目录里有验签通过的下载包时优先运行它；
+    // 否则（无包/验签失败/无信任根）回退随包内置的首方模块——签名是增强项，
+    // 不是启动前提。
+    if let Ok(mut trust) = packages::PackageTrust::open(&packages::trust_dir()) {
+        if let Ok((pkg_bundle, sha)) = trust.load_downloaded() {
+            eprintln!("pally: 已验签下载包 {sha}");
+            // 首帧健康后接受该 build（1.5s 无致命错误即认为健康；期间崩溃则
+            // build 不被接受，旧包仍可验证——NSH 的 verify/accept 两段语义）。
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(1500));
+                if let Err(e) = trust.accept_latest() {
+                    eprintln!("pally: 接受签名包 build 失败：{e}");
+                }
+            });
+            view.load(App::Js(pkg_bundle));
+            return view;
+        }
+    }
     // 设置 / 新建 bot 弹窗自 2026-10-27 起是主模块内的画廊 Modal（P0.15 的
     // 原生窗口路径已撤）；壳里只剩高风险原生面板（panels.rs）。
     view.load(App::Js(bundle));

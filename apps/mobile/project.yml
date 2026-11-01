@@ -26,6 +26,10 @@ targets:
       - path: Pally/nsh-gallery
         type: folder
         buildPhase: resources
+      # 签名下发信任材料（P1.9；根公钥 + 吊销清单，空数组 = 不信任下发包）
+      - path: Trust
+        type: folder
+        buildPhase: resources
     dependencies:
       # NativeShell.xcframework 是静态框架：Do Not Embed（scripts/sync.sh 准备）
       - framework: Frameworks/NativeShell.xcframework

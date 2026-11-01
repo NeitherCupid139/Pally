@@ -85,7 +85,20 @@ final class HomeViewController: UIViewController {
             PallyComponents.register(app)
             // P1.10：沙箱限额分级——主 app 档（384 MB / 400k 节点）。
             app.limits = NshLimits(memoryMB: 384, maxNodes: 400_000)
-            try app.loadBundle(at: url)
+            // P1.9：信任目录里有验签通过的下载包时优先运行；否则回退内置模块
+            //（签名是增强项，不是启动前提）。异步验签，成功后替换当前运行包。
+            Task { @MainActor [weak app] in
+                if let app, let pkg = await TrustedPackages.openDownloaded() {
+                    NSLog("pally: 运行已验签下载包 \(pkg.info.id) \(pkg.info.version)")
+                    app.run(pkg)
+                } else if let app {
+                    do {
+                        try app.loadBundle(at: url)
+                    } catch {
+                        NSLog("pally: 无法加载模块: \(error)")
+                    }
+                }
+            }
         } catch {
             NSLog("pally: 无法加载模块: \(error)")
         }
