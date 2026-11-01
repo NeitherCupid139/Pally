@@ -83,6 +83,8 @@ final class HomeViewController: UIViewController {
             // Layer 3 原生组件（SwiftUI）：与 shared/components 的
             // PallyButton / PallySwitch / PallyTextField / PallySegmentedControl 对应。
             PallyComponents.register(app)
+            // P1.10：沙箱限额分级——主 app 档（384 MB / 400k 节点）。
+            app.limits = NshLimits(memoryMB: 384, maxNodes: 400_000)
             try app.loadBundle(at: url)
         } catch {
             NSLog("pally: 无法加载模块: \(error)")

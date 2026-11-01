@@ -6,3 +6,4 @@ DerivedData/
 build/
 Pally/Info.plist
 Pally/nsh-gallery/
+Pally/host-capabilities.json

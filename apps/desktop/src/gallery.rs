@@ -66,6 +66,8 @@ pub fn open(mtm: MainThreadMarker) {
         AppOptions {
             title: "组件".to_owned(),
             size: (width as i32, height as i32),
+            // P1.10：画廊档（512 MB / 600k 节点 / 3s 调用预算）。
+            limits: crate::limits::gallery(),
             ..AppOptions::default()
         },
     );

@@ -28,6 +28,8 @@ Thumbs.db
 .env.*
 !.env.example
 *.pem
+*.secret
+keys/
 *.key
 *.p12
 *.mobileprovision

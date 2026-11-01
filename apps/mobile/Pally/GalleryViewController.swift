@@ -40,6 +40,8 @@ final class GalleryViewController: UIViewController {
                 NSLog("pally: nsh-gallery/bundle.js 不在应用资源里 —— 先跑 scripts/sync.sh")
                 return
             }
+            // P1.10：画廊档——一屏铺大量示例，节点上限抬高（600k）。
+            app.limits = NshLimits(memoryMB: 256, callBudget: 3, maxNodes: 600_000)
             try app.loadBundle(at: url)
         } catch {
             NSLog("pally: 无法加载组件画廊: \(error)")

@@ -3,10 +3,10 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-DEPLOYMENT |
-| 版本 | v0.1.1-draft |
+| 版本 | v0.2.0-draft |
 | 状态 | 草案 |
 | 首次成文 | 2026-10-24 |
-| 最近更新 | 2026-10-26 |
+| 最近更新 | 2026-11-02 |
 | 上游依据 | `PRD.md` v0.10.0-draft §2、§6、§8；`TECH_STACK.md` v0.3.0-draft §2–§7；`ROADMAP.md` v0.23.0-draft P0.12、P1.1–P1.10；`ARCHITECTURE.md` v0.12.0-draft §5 |
 | 下游文档 | `ROADMAP.md`（P1.8 托管部署与迁移的落地）；待补 `RELAY-PROTOCOL.md`、`COST-MODEL.md` |
 
@@ -161,54 +161,58 @@ xcodebuild -project Pally.xcodeproj -scheme Pally \
 
 ## 5. server 部署（`apps/server`）
 
-技术选型：Cloudflare Workers + [HonoJS](https://hono.dev/)（`TECH_STACK.md` §6）。
+技术选型：Cloudflare Workers + [HonoJS](https://hono.dev/) + D1 + Durable Objects（`TECH_STACK.md` §6）。
 
-**P0 形态（P0.12）——只交付骨架**：路由契约与 `apps/cli` 的本地控制面**同形**，业务路由返回 `501 not_implemented`，
-**不部署、不进任何本地路径**。P0 的设备注册与连接票据由 `pally` CLI **本地承载**：
+**现状（P1.1/P1.2 已实现，未真云部署）**：控制面（D1 设备/票据/心跳/公钥）与数据面
+（每设备一个 TunnelDO，帧协议见 `PROTOCOL.md`）都在仓库内；`wrangler deploy --dry-run` 通过。
+`database_id` 仍是占位，**真云部署需要一次人工操作**（命令见下）。
 
-```bash
-pally device register "iPhone 17"   # → device_id + 一次性 device_secret
-pally device list | revoke <id>     # 撤销即时生效
-```
-
-本地闭合路径**永远不经过 server**：Relay / server 完全不可用时 CLI 本地闭环不降级（`ROADMAP.md` P0.12 验收）。
-
-`wrangler.toml` 现状（`apps/server/wrangler.toml`）：
-
-| 键 | 值 |
-| --- | --- |
-| `name` | `pally-server` |
-| `main` | `src/index.ts` |
-| `compatibility_date` | `2026-10-01` |
-| `[[d1_databases]]` binding | `DB`（`database_name = "pally-control"`；`database_id` 为 **PLACEHOLDER，P1.1 启用时创建**） |
-
-本地命令（以 `apps/server/package.json` 的 scripts 为准）：
+### 5.1 Self-hosted 上线步骤（逐条实测过本地环节）
 
 ```bash
+# 1) 建 D1 库，把返回的 database_id 回填到 apps/server/wrangler.toml
 cd apps/server
-pnpm install && pnpm check     # check = tsc --noEmit
-pnpm dev                       # wrangler dev（D1 未建，业务路由返回 501）
-pnpm deploy                    # wrangler deploy（P0 不部署；P1.1 起才发布）
+npx wrangler d1 create pally-control
+
+# 2) 建表（远程）
+npx wrangler d1 execute pally-control --remote --file=schema.sql
+
+# 3) 票据 HMAC 密钥 = 这台 CLI 实例的 ipc.key（-d 用同一个 --data-dir 生成的）
+#    单用户自托管形态下它同时是控制面签票与数据面验票的信任根。
+npx wrangler secret put TICKET_SECRET < ~/.pally/ipc.key
+
+# 4) 发布
+npx wrangler deploy        # 打印 https://pally-server.<you>.workers.dev
 ```
 
-契约路由（P0 状态，`apps/server/README.md`）——**一张表只在此处**：
+本机 CLI 接回云端：
 
-| 路由 | 说明 | P0 状态 |
-| --- | --- | --- |
-| `POST /v1/device/register` | 注册设备 → 一次性 secret | CLI 本地承载（server 501） |
-| `GET /v1/device/list` | 设备列表（含撤销状态） | CLI 本地承载（server 501） |
-| `POST /v1/device/revoke` | 撤销设备（即时生效） | CLI 本地承载（server 501） |
-| `POST /v1/auth/ticket` | 设备凭据 → 短期连接票据 | CLI 本地承载（server 501） |
-| `GET /v1/health` | 存活 + 契约版本 | 骨架可用 |
+```bash
+pally serve --relay wss://pally-server.<you>.workers.dev
+# 或常驻：PALLY_RELAY_URL=wss://… pally serve
+```
 
-**P1.1 起**：本服务成为真控制面——**D1**（设备表、撤销表）、心跳、票据签发迁到云端；
-**P1.2** 数据面（Durable Objects WebSocket Relay）只转发**加密帧**，做限额与背压（`ROADMAP.md` P1.1–P1.3）。
+桌面壳走云端回退（本机 CLI 不在时）：在 `~/.pally/ipc.json` 加
 
-server 的硬边界（不得违反，`apps/server/README.md`、`ARCHITECTURE.md` §5）：
+```json
+{ "relay": { "base": "https://pally-server.<you>.workers.dev",
+             "agent_device_id": "<data_dir>/relay_agent.json 里的 device_id",
+             "token": "<设备票据或 owner token>" } }
+```
+
+**边界**（不得违反，`apps/server/README.md`、`ARCHITECTURE.md` §5）：
 
 1. **不做业务决策**：审批判定、任务语义、策略求值、任务状态全在 `apps/cli`。
-2. **不存**模型 Key、**不默认存**会话正文；票据是短期凭证，不落长期密钥。
-3. 业务逻辑不得下沉到 server。
+2. **不存**模型 Key、**不默认存**会话正文；Relay 只见密文（E2E，`e2e.rs`）。
+3. 业务逻辑不得下沉到 server；Relay 不可用时 CLI 本地闭环不降级。
+
+| 路由 | 说明 |
+| --- | --- |
+| `POST /v1/device/register` · `list` · `revoke` | 设备生命周期（D1） |
+| `POST /v1/device/heartbeat` · `pubkey` | 心跳 / Ed25519 公钥（P1.1） |
+| `POST /v1/auth/ticket` | 设备凭据 → 短期票据（+ E2E 根） |
+| `GET /agent`（WSS）· `ANY /c/<device_id>/…` | 数据面隧道（P1.2，`PROTOCOL.md`） |
+| `GET /healthz` | 存活 |
 
 ---
 
@@ -260,19 +264,60 @@ CLI 的默认数据目录是 `~/.pally/`。全局参数 `--data-dir` / `--work-d
 
 ## 8. 导出 / 恢复与迁移
 
-目标：**数据与配置可完整导出并恢复至另一实例**（NFR-PORT-1）。
+目标：**数据与配置可完整导出并恢复至另一实例**（NFR-PORT-1）。已实现（`pally port`）：
 
-- **导出单元 = `--data-dir` 整体**：`pally.db`（任务、事件、审批、幂等）+ `sessions/`（session 树与 JSONL）+ `config.toml`。
-- **密钥不随导出**：模型 API Key 在 OS Keychain 里，**跨机器/跨用户迁移需在新实例重新写入**
-  （`pally secret set` 或 `pally model use <id>`），这是有意的边界而非缺陷。
-- **同机迁移**：拷 `--data-dir` 到目标实例的 `--data-dir` 即可；目标实例的 `--work-dir` 需指向对应工具根。
-- **Self-hosted ↔ Managed 互迁**：Local / Self-hosted / Managed 三种模式下同一任务行为一致（`ROADMAP.md` P1 §2.2 退出标准）；
-  正式迁移能力归 **P1.8 托管部署（Self-hosted 指南 + Managed 灰度）**，验收项即 NFR-PORT-1。
-- **未实现**：面向用户的一键导出/导入命令与托管侧迁移流程尚未落地（P1.8）；当前按「整目录搬运 + 手工钥匙重录」执行。
+```bash
+pally port export --out backup.json     # 默认 <data_dir>/export-<时间戳>.json，权限 0600
+pally port import --in backup.json --replace   # 整体恢复；省略 --replace 为合并（同主键保留本地）
+```
+
+- **导出内容 = 9 张业务表**：`tasks` / `task_events` / `approvals` / `idempotency` /
+  `pending_exec` / `devices` / `sync_cursors` / `seen_sources` / `suggestions`。
+- **不随导出**（按设计）：模型 API Key（OS Keychain，新实例重新写入）、
+  实例密钥 `ipc.key`、`session/` 会话 JSONL。设备表里的 `secret_hash` **会导出**
+  （恢复后设备免重新配对）——因此导出文件按敏感文件对待（写盘 0600）。
+- **同机迁移**：拷 `--data-dir` 整体亦可；`--work-dir` 需指向对应工具根。
+- **实测**：导出 → 新 data dir `--replace` 导入 → 任务列表/审计事件/设备表全部恢复；
+  合并模式重复导入为 0 行（幂等）。
 
 ---
 
-## 9. 安全上线检查清单
+## 9. 界面签名下发（P1.9，`.nshpkg` 发布链）
+
+用 NSH 现成机制（ADR-0003 / 铁律 10：不自研）。链：**keygen → certify → publish → verify → revoke**。
+以下命令在本地全链实测通过（`shared/ui` 产出 17 assets 包，验签通过，吊销后验签拒绝）。
+
+```bash
+# 一次性：根密钥离线保存；发布密钥日常使用
+nsh keygen keys/root          # root.secret（离线）/ root.pub（宿主信任根）
+nsh keygen keys/release       # release.secret / release.pub
+
+# 用根给发布密钥授权（限定 app id 与期限）
+nsh certify --root keys/root.secret --key keys/release.pub \
+            --apps "dev.pally.*" --days 365 --out release.cert
+
+# 发布（从 shared/ui/nsh.json 取元数据，release 模式构建并签名）
+nsh publish shared/ui --key keys/release.secret --cert release.cert -o pally.nshpkg
+
+# 设备端验签（宿主信任根；输出 valid + sha256）
+nsh verify pally.nshpkg --root keys/root.pub
+
+# 吊销（根签名的吊销清单；--sequence 必须递增）
+nsh revoke --root keys/root.secret --key <release-key-id> --sequence 1 --out revocations.nshrevoke
+nsh verify pally.nshpkg --root keys/root.pub --revocations revocations.nshrevoke
+# → error revoked: release key <id>
+```
+
+硬约束：
+
+- **私钥不入库**：`keys/` 与 `*.secret` 必须在 `.gitignore`；根密钥离线保存。
+- 可下发模块**永不**获得 `approval.*` / `grant.*` / `device.*`（`PERMISSIONS.md`）。
+- 验收（ROADMAP P1.9）：可发布、可验证、可吊销——本地包级已达成；设备端 `loadPackage(at:trust:)`
+  接入与离线吊销策略属宿主壳与后续版本。
+
+---
+
+## 10. 安全上线检查清单
 
 上线（或对外提供 Self-hosted 指引）前逐项确认；未打勾项不得对外宣传为「已具备」。
 
@@ -290,7 +335,7 @@ CLI 的默认数据目录是 `~/.pally/`。全局参数 `--data-dir` / `--work-d
 
 ---
 
-## 10. 可观测与运维
+## 11. 可观测与运维
 
 - **结构化日志**：`tracing` + `tracing-subscriber`（JSON 可开），脱敏层在写出之前（`apps/cli/src/logging.rs`）。
 - **审计回溯**：`pally audit [task_id] [--after <seq>]`；Event Store + Audit Log 带 `event_id` / `seq` / `created_at` / `schema_version`，
@@ -305,9 +350,10 @@ CLI 的默认数据目录是 `~/.pally/`。全局参数 `--data-dir` / `--work-d
 
 ---
 
-## 11. 变更记录
+## 12. 变更记录
 
 | 版本 | 日期 | 变更 | 作者 |
 | --- | --- | --- | --- |
 | v0.1.0-draft | 2026-10-24 | 初稿 | — |
 | v0.1.1-draft | 2026-10-26 | NSH 全链路 0.2.0 → 0.3.0：CLI、`nsh-engine` / `nsh-platform-macos`、iOS `NativeShell.xcframework` 同版本（§2 版本清单与两节前置说明同步） | — |
+| v0.2.0-draft | 2026-11-02 | §5 换成 P1.1/P1.2 真实现与 **Self-hosted 上线步骤**（wrangler d1 create/secret/deploy + 壳云端回退配置）；§8 换成已实现的 `pally port export/import`（替代「尚未落地」）；新增 §9 界面签名下发全链（keygen→certify→publish→verify→revoke，本地实测）；章节顺延 | — |

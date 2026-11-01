@@ -382,6 +382,144 @@ impl Store {
         self.with(|c| Ok(c.query_row("PRAGMA user_version", [], |r| r.get(0))?))
     }
 
+    // ---------- 导出 / 导入（P1.8，NFR-PORT-1）----------
+
+    /// 全部业务表的导出快照（JSON）。**不含**实例密钥（`ipc.key`）、
+    /// Keychain 里的模型 Key、`session/` 的会话 JSONL——前两者按设计不出
+    /// 本机（NFR-PRIV-1），后者是执行连续性文件，随任务事件可重建语义。
+    /// 设备表含 `secret_hash`（凭据哈希，恢复后设备无需重新配对）——
+    /// 导出文件因此按敏感文件对待（调用方负责 0600）。
+    pub fn export_data(&self) -> Result<serde_json::Value> {
+        const TABLES: &[&str] = &[
+            "tasks",
+            "task_events",
+            "approvals",
+            "idempotency",
+            "pending_exec",
+            "devices",
+            "sync_cursors",
+            "seen_sources",
+            "suggestions",
+        ];
+        self.with(|conn| {
+            let mut out = serde_json::Map::new();
+            let mut tables = serde_json::Map::new();
+            for table in TABLES {
+                let mut stmt = conn.prepare(&format!("SELECT * FROM {table}"))?;
+                let cols: Vec<String> = stmt
+                    .column_names()
+                    .into_iter()
+                    .map(str::to_string)
+                    .collect();
+                let rows = stmt
+                    .query_map([], |r| {
+                        let mut row = serde_json::Map::new();
+                        for (i, c) in cols.iter().enumerate() {
+                            let v = match r.get_ref(i)? {
+                                rusqlite::types::ValueRef::Null => serde_json::Value::Null,
+                                rusqlite::types::ValueRef::Integer(n) => serde_json::Value::from(n),
+                                rusqlite::types::ValueRef::Real(f) => serde_json::Value::from(f),
+                                rusqlite::types::ValueRef::Text(t) => {
+                                    serde_json::Value::from(String::from_utf8_lossy(t).to_string())
+                                }
+                                rusqlite::types::ValueRef::Blob(b) => {
+                                    serde_json::Value::from(hex::encode(b))
+                                }
+                            };
+                            row.insert(c.clone(), v);
+                        }
+                        Ok(serde_json::Value::Object(row))
+                    })?
+                    .collect::<std::result::Result<Vec<_>, _>>()?;
+                tables.insert(table.to_string(), serde_json::Value::Array(rows));
+            }
+            // 直接读 PRAGMA（在已持锁的同一个连接上）——不能再调
+            // `self.schema_version()`，那会二次加锁死锁。
+            let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+            out.insert("schema_version".into(), serde_json::Value::from(version));
+            out.insert(
+                "pally_version".into(),
+                serde_json::Value::from(crate::VERSION),
+            );
+            out.insert("tables".into(), serde_json::Value::Object(tables));
+            Ok(serde_json::Value::Object(out))
+        })
+    }
+
+    /// 导入导出快照。`replace = true` 清空业务表后整体恢复；否则
+    /// `INSERT OR IGNORE` 合并（同主键保留本地）。返回导入行数。
+    pub fn import_data(&self, data: &serde_json::Value, replace: bool) -> Result<usize> {
+        let tables = data["tables"]
+            .as_object()
+            .ok_or_else(|| Error::store("导出文件缺 tables"))?;
+        self.with_mut(|conn| {
+            let tx = conn.transaction()?;
+            if replace {
+                // 先按依赖反向清（无外键约束但保持确定性顺序）。
+                for t in [
+                    "pending_exec",
+                    "idempotency",
+                    "approvals",
+                    "task_events",
+                    "sync_cursors",
+                    "seen_sources",
+                    "suggestions",
+                    "devices",
+                    "tasks",
+                ] {
+                    tx.execute(&format!("DELETE FROM {t}"), [])?;
+                }
+            }
+            let mut inserted = 0usize;
+            for (table, rows) in tables {
+                let rows = rows
+                    .as_array()
+                    .ok_or_else(|| Error::store(format!("表 {table} 不是数组")))?;
+                for row in rows {
+                    let obj = row
+                        .as_object()
+                        .ok_or_else(|| Error::store("导出行不是对象"))?;
+                    let cols: Vec<&String> = obj.keys().collect();
+                    let placeholders: Vec<String> =
+                        (1..=cols.len()).map(|i| format!("?{i}")).collect();
+                    let sql = format!(
+                        "INSERT OR IGNORE INTO {table} ({}) VALUES ({})",
+                        cols.iter()
+                            .map(|c| c.as_str())
+                            .collect::<Vec<_>>()
+                            .join(","),
+                        placeholders.join(",")
+                    );
+                    let params: Vec<Box<dyn rusqlite::ToSql>> = cols
+                        .iter()
+                        .map(|c| -> Box<dyn rusqlite::ToSql> {
+                            let v = &obj[*c];
+                            match v {
+                                serde_json::Value::Null => Box::new(Option::<i64>::None),
+                                serde_json::Value::Bool(b) => Box::new(*b as i64),
+                                serde_json::Value::Number(n) => {
+                                    if let Some(i) = n.as_i64() {
+                                        Box::new(i)
+                                    } else {
+                                        Box::new(n.as_f64().unwrap_or_default())
+                                    }
+                                }
+                                serde_json::Value::String(s) => Box::new(s.clone()),
+                                other => Box::new(other.to_string()),
+                            }
+                        })
+                        .collect();
+                    let refs: Vec<&dyn rusqlite::ToSql> =
+                        params.iter().map(|b| b.as_ref()).collect();
+                    inserted += tx.execute(&sql, refs.as_slice())?;
+                }
+            }
+            // 恢复后把 tasks.seq 与事件表对齐（导出已一致；合并模式下由用户负责冲突）。
+            tx.commit()?;
+            Ok(inserted)
+        })
+    }
+
     // ---------- tasks ----------
 
     /// 任务总数（`/v1/health` 用；避免为计数把整表读进内存）。

@@ -10,6 +10,7 @@ pub mod device;
 pub mod mcp;
 pub mod model;
 pub mod policy;
+pub mod port;
 pub mod run;
 pub mod secret;
 pub mod serve;

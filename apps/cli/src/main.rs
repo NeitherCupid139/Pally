@@ -29,7 +29,7 @@ use clap::{Parser, Subcommand};
 use pally::config::Config;
 use pally::error::Result;
 
-use commands::{approval, device, mcp, model, policy, secret, task};
+use commands::{approval, device, mcp, model, policy, port, secret, task};
 
 #[derive(Parser)]
 #[command(
@@ -132,6 +132,11 @@ enum Cmd {
         #[arg(long)]
         relay: Option<String>,
     },
+    /// 数据导出 / 导入（P1.8，NFR-PORT-1）
+    Port {
+        #[command(subcommand)]
+        cmd: port::PortCmd,
+    },
     /// 打印 Typed Client API 契约（TS 侧类型来源）
     Contract,
 }
@@ -177,6 +182,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
         Some(Cmd::Model { cmd }) => model::run(cfg, cmd),
         Some(Cmd::Mcp { cmd }) => mcp::run(cfg, cmd),
         Some(Cmd::Serve { bind, relay }) => commands::serve::run(cfg, bind, relay).await,
+        Some(Cmd::Port { cmd }) => port::run(cfg, cmd),
         Some(Cmd::Contract) => {
             commands::serve::print_contract();
             Ok(())

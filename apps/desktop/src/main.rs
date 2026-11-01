@@ -12,6 +12,7 @@
 
 mod bridge;
 mod gallery;
+mod limits;
 mod ipc;
 mod panels;
 
@@ -222,6 +223,8 @@ fn load_module(mtm: MainThreadMarker) -> std::rc::Rc<AppView> {
             size: (1200, 800),
             asset_base: Some(AssetBase::Directory(asset_dir())),
             components: native_components(),
+            // P1.10：主 app 档（768 MB / 400k 节点），见 limits.rs。
+            limits: limits::main_app(),
             ..AppOptions::default()
         },
     );
