@@ -263,7 +263,10 @@ const POLL_BACKOFF_MAX: std::time::Duration = std::time::Duration::from_secs(10)
 
 fn spawn_poll(ctx: ComponentContext, stop: Arc<AtomicBool>) {
     std::thread::spawn(move || {
+        // 快照与事件探测都是**本线程局内状态**（轮询只有一个线程）：
+        // 上次快照字符串 + 探测到的最新 event_id。
         let mut last = String::new();
+        let mut last_event_id: Option<String> = None;
         // Endpoint 的发现文件只在 `pally serve` 启停时变化：按 mtime 缓存，
         // 没变就不重读、不解析（省掉每次轮询的 open + JSON parse）。
         let mut ep_cache: Option<(std::time::SystemTime, ipc::Endpoint)> = None;
@@ -272,24 +275,19 @@ fn spawn_poll(ctx: ComponentContext, stop: Arc<AtomicBool>) {
             if stop.load(Ordering::Relaxed) {
                 break;
             }
-            let failed = match snapshot(&mut ep_cache) {
-                Ok(snap) => {
+            match poll_once(&mut ep_cache, &mut last_event_id, &last) {
+                PollOutcome::Updated(snap) => {
                     backoff = 0;
-                    if snap != last {
-                        last = snap.clone();
-                        ctx.emit("snapshot", serde_json::Value::String(snap));
+                    last = snap.clone();
+                    ctx.emit("snapshot", serde_json::Value::String(snap));
+                }
+                PollOutcome::Unchanged => backoff = 0,
+                PollOutcome::Failed => {
+                    // CLI 不在：连着失败就退避（2s → 10s），一旦恢复立即回 2s。
+                    if backoff == 0 {
+                        backoff = 1;
                     }
-                    false
                 }
-                Err(_) => true,
-            };
-            if failed {
-                // CLI 不在：连着失败就退避（2s → 10s），一旦恢复立即回 2s。
-                if backoff == 0 {
-                    backoff = 1;
-                }
-            } else {
-                backoff = 0;
             }
 
             // 失败或成功都按当前节奏睡；退避只作用于 CLI 缺席的空转。
@@ -303,27 +301,72 @@ fn spawn_poll(ctx: ComponentContext, stop: Arc<AtomicBool>) {
     });
 }
 
-/// 拉一次快照（任务 + 待审批）。
+/// 一次轮询的结果：新快照 / 无变化 / CLI 不可达。
+enum PollOutcome {
+    Updated(String),
+    Unchanged,
+    Failed,
+}
+
+/// 拉一次快照（任务 + 待审批 + 连接器列表）。
+///
+/// P1.3 连接恢复：先发一个轻量 sync 探测（`sync/events?limit=1`，只取最新
+/// 一条的 `event_id`）——没有新事件就 [`PollOutcome::Unchanged`]，四份列表
+/// （task/approval/mail/reminders/calendar）不重拉、不重序列化。
+/// 静止时每轮的网络开销从 5 个全量请求降到 1 个单行请求。
 ///
 /// `ep_cache`：发现文件（`~/.pally/ipc.json`）按 mtime 缓存——文件没变
 /// 就不重读；CLI 重启会写新文件（新 mtime、可能新端口/token），自动失效。
-fn snapshot(
+/// `last_event_id`：探测游标（本线程局内；None = 首轮，必拉全量）。
+fn poll_once(
     ep_cache: &mut Option<(std::time::SystemTime, ipc::Endpoint)>,
-) -> Result<String, String> {
+    last_event_id: &mut Option<String>,
+    last_snapshot: &str,
+) -> PollOutcome {
     let ep = match ep_cache {
         Some((mtime, ep)) if mtime_of_ipc_json() == Some(*mtime) => ep.clone(),
-        _ => {
-            let ep = ipc::Endpoint::discover()?;
-            if let Some(m) = mtime_of_ipc_json() {
-                *ep_cache = Some((m, ep.clone()));
+        _ => match ipc::Endpoint::discover() {
+            Ok(ep) => {
+                if let Some(m) = mtime_of_ipc_json() {
+                    *ep_cache = Some((m, ep.clone()));
+                }
+                ep
             }
-            ep
-        }
+            Err(_) => return PollOutcome::Failed,
+        },
     };
+    let probe = match ipc::request(&ep, "GET", "/v1/sync/events?limit=1", None, false) {
+        Ok(v) => v,
+        Err(_) => return PollOutcome::Failed,
+    };
+    let newest = probe["data"]["events"]
+        .as_array()
+        .and_then(|a| a.last())
+        .and_then(|e| e["event_id"].as_str())
+        .map(str::to_string);
+    if newest.is_some() && newest == *last_event_id {
+        return PollOutcome::Unchanged;
+    }
+    match build_snapshot(&ep) {
+        Ok(snap) if snap != last_snapshot => {
+            *last_event_id = newest;
+            PollOutcome::Updated(snap)
+        }
+        // 事件变了但列表内容恰好相同（幂等事件）；游标仍要推进。
+        Ok(_) => {
+            *last_event_id = newest;
+            PollOutcome::Unchanged
+        }
+        Err(_) => PollOutcome::Failed,
+    }
+}
+
+/// 探测到新事件后重拉全部列表并序列化成快照。
+fn build_snapshot(ep: &ipc::Endpoint) -> Result<String, String> {
     // `brief=1`：轮询只要状态与标题，`result` 截为预览（详情走 task.show，
     // 不为每 2s 一次的全量快照拖整段回复文本）。
-    let mut tasks = ipc::request(&ep, "GET", "/v1/task/list?brief=1", None, false)?;
-    let mut approvals = ipc::request(&ep, "GET", "/v1/approval/list?id=%25", None, false)?;
+    let mut tasks = ipc::request(ep, "GET", "/v1/task/list?brief=1", None, false)?;
+    let mut approvals = ipc::request(ep, "GET", "/v1/approval/list?id=%25", None, false)?;
     // API 契约：GET /v1/task/list 响应 data = { "tasks": [TaskView...] }。
     // 使用 take() 避免每次轮询都对数组做冗余深拷贝。
     let tasks_data = match tasks["data"]["tasks"].take() {
@@ -338,7 +381,7 @@ fn snapshot(
         _ => serde_json::Value::Array(Vec::new()),
     };
     let mail_data = match ipc::request(
-        &ep,
+        ep,
         "GET",
         "/v1/connector/mail/list?limit=5&unread_only=true",
         None,
@@ -348,7 +391,7 @@ fn snapshot(
         Err(_) => serde_json::Value::Null,
     };
     let reminders_data = match ipc::request(
-        &ep,
+        ep,
         "GET",
         "/v1/connector/reminders/list?limit=10",
         None,
@@ -358,7 +401,7 @@ fn snapshot(
         Err(_) => serde_json::Value::Null,
     };
     let calendar_data = match ipc::request(
-        &ep,
+        ep,
         "GET",
         "/v1/connector/calendar/list?limit=10",
         None,
