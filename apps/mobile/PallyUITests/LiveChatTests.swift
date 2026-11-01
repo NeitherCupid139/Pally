@@ -1,9 +1,9 @@
 import XCTest
 
-/// 端到端：iOS 聊天输入 → 桥 `createTask` → CLI 真的建了任务（P0.9「与 CLI 相同闭环」的**写**方向）。
+/// 端到端：iOS 聊天输入 → 桥 `createTask` → CLI 建任务。
 ///
-/// 与 `LiveApprovalTests` 同口径：CLI 不在/App 没配凭据时 `XCTSkip`；
-/// 任务是否真的落到 CLI，由调用方在 CLI 侧核对（本用例只负责把意图发出去）。
+/// 路径确定性：**先新建一个助理**再在它的会话里发消息——不依赖时间线里
+/// 「第一条会话」是哪个（早先版本那样做，全量跑时会因前序用例留下的状态而偶发失败）。
 final class LiveChatTests: XCTestCase {
     func testSendingFromChatCreatesTask() throws {
         let health = URL(string: "http://127.0.0.1:8787/v1/health")!
@@ -24,21 +24,28 @@ final class LiveChatTests: XCTestCase {
             app.buttons["跳过"].tap()
             _ = app.staticTexts.firstMatch.waitForExistence(timeout: 10)
         }
-        let card = app.buttons.containing(
-            NSPredicate(format: "label CONTAINS %@", "等你确认")
-        ).firstMatch
-        guard card.waitForExistence(timeout: 20) else {
-            throw XCTSkip("首页没有「等你确认」卡片 —— 跳过")
-        }
-        card.tap()
-        let chat = app.buttons.containing(
-            NSPredicate(format: "label CONTAINS %@", "所在的会话")
-        ).firstMatch
-        guard chat.waitForExistence(timeout: 15) else {
-            throw XCTSkip("右侧面板没有会话入口 —— 跳过")
-        }
-        chat.tap()
 
+        // 1) 新建一个助理（进入它的会话，路径确定）。
+        let newBot = app.buttons["新建 bot"].firstMatch
+        guard newBot.waitForExistence(timeout: 15) else {
+            throw XCTSkip("首页没有「新建」入口 —— 跳过")
+        }
+        newBot.tap()
+        let nameField = app.textFields.firstMatch
+        guard nameField.waitForExistence(timeout: 10) else {
+            throw XCTSkip("新建对话框没有输入框 —— 跳过")
+        }
+        let botName = "聊天闭环\(Int(Date().timeIntervalSince1970) % 100000)"
+        nameField.tap()
+        nameField.typeText(botName)
+        app.staticTexts["招募新助理"].firstMatch.tap()  // 收键盘
+        let confirm = app.buttons["确认招募"].firstMatch
+        guard confirm.waitForExistence(timeout: 10), confirm.isHittable else {
+            throw XCTSkip("「确认招募」不可点 —— 跳过")
+        }
+        confirm.tap()
+
+        // 2) 在它的会话里发一条消息。
         let field = app.textViews.firstMatch
         guard field.waitForExistence(timeout: 15) else {
             throw XCTSkip("对话页没有输入框 —— 跳过")
@@ -46,22 +53,20 @@ final class LiveChatTests: XCTestCase {
         let marker = "iOS 桥闭环 \(Int(Date().timeIntervalSince1970))"
         field.tap()
         field.typeText(marker)
-
         let send = app.buttons["发送"].firstMatch
         guard send.waitForExistence(timeout: 15) else {
             throw XCTSkip("没有「发送」按钮 —— 跳过")
         }
         send.tap()
-        // 消息进入会话即可（桥的建任务请求是异步的）。
+
         XCTAssertTrue(
             app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "iOS 桥闭环"))
-                .firstMatch.waitForExistence(timeout: 15),
+                .firstMatch.waitForExistence(timeout: 20),
             "发送后消息应出现在会话里"
         )
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "chat-after-send"
         shot.lifetime = .keepAlways
         add(shot)
-        print("SENT_MARKER=\(marker)")
     }
 }

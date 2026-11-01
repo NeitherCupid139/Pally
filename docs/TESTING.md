@@ -80,6 +80,8 @@
 
 - 用 `--offline`（`faux` provider）在**不联网**条件下跑通完整任务（§3）。
 - 每条用例用**独立 `--data-dir`**（`tempfile` 已在 `[dev-dependencies]`）隔离 SQLite 与 session JSONL，避免互相污染。
+- **实时 UI 用例要自带前置**：`LiveChatTests` 先新建一个助理再在其会话发消息，不依赖
+  「时间线里第一条会话」这类前序用例留下的状态（早先版本全量跑会偶发失败）。
 - **无头环境**（CI / 容器）跑任何会碰密钥的命令时设 `PALLY_SECRET_BACKEND=memory`：否则 Keychain 读取可能阻塞等待系统授权（实测 `pally secret check` 挂住）。
 - 断言以 **CLI 可观察输出 + SQLite 表**为准（`tasks` / `task_events` / `approvals` / `idempotency` / `pending_exec`），不依赖内部函数调用。
 
