@@ -1267,6 +1267,17 @@ impl Store {
         })
     }
 
+    /// 删除一条待执行请求（审批过期/执行已发起后作废，防重复执行）。
+    pub fn delete_pending_exec(&self, approval_id: &str) -> Result<()> {
+        self.with(|conn| {
+            conn.execute(
+                "DELETE FROM pending_exec WHERE approval_id = ?1",
+                params![approval_id],
+            )?;
+            Ok(())
+        })
+    }
+
     /// 心跳：刷新设备活跃时间。设备不存在（已删除/已撤销）返回 false。
     /// 心跳是控制面的设备在线判定依据（PRD §6.1）；不鉴权设备身份之外的
     /// 任何东西。

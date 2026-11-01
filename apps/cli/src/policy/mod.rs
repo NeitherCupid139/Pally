@@ -153,6 +153,22 @@ impl Grant {
     }
 }
 
+/// 词法归一：消解 `.` / `..`，不访问文件系统（判定必须确定性、可测）。
+fn lexical_normalize(path: &std::path::Path) -> std::path::PathBuf {
+    use std::path::Component;
+    let mut out = std::path::PathBuf::new();
+    for c in path.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
 /// 判定结果。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Decision {
@@ -222,6 +238,9 @@ pub struct Engine {
     auto_r1: HashSet<String>,
     /// 策略版本（写进每次判定，便于回溯）。
     pub policy_version: u32,
+    /// 工具执行根（`--work-dir`）。设置后 `fs.*` 动作的路径越界**直接拒绝**
+    /// （不进入审批——「越界即拒」是边界而不是可批准的例外）。
+    pub work_dir: Option<std::path::PathBuf>,
 }
 
 impl Engine {
@@ -230,7 +249,14 @@ impl Engine {
             grants,
             auto_r1: HashSet::new(),
             policy_version: 1,
+            work_dir: None,
         }
+    }
+
+    /// 设定工具执行根（`Runtime::open` 从 config 注入）。
+    pub fn with_work_dir(mut self, dir: impl Into<std::path::PathBuf>) -> Self {
+        self.work_dir = Some(dir.into());
+        self
     }
 
     /// 默认策略：R1 自动执行 + 留审计。
@@ -287,8 +313,52 @@ impl Engine {
         (risk, why)
     }
 
+    /// `fs.*` 越界检查：返回拒绝原因（None = 在允许范围内或非 fs 动作）。
+    ///
+    /// 纯词法归一（不访问文件系统）：绝对路径原样、相对路径按 work_dir 拼接、
+    /// `..` 逐段消解——因此 `../../etc/passwd` 这类穿越在**判定阶段**就被拒，
+    /// 不依赖工具内部是否做校验（纵深防御）。
+    fn fs_boundary_violation(&self, action: &Action) -> Option<String> {
+        if !action.action.starts_with("fs.") {
+            return None;
+        }
+        let work = self.work_dir.as_ref()?;
+        let resource = action.resource.trim();
+        if resource.is_empty() {
+            return None;
+        }
+        let candidate = std::path::Path::new(resource);
+        let joined = if candidate.is_absolute() {
+            candidate.to_path_buf()
+        } else {
+            work.join(candidate)
+        };
+        let norm = lexical_normalize(&joined);
+        let root = lexical_normalize(work);
+        if norm.starts_with(&root) {
+            None
+        } else {
+            Some(format!(
+                "路径越界（{} 不在工作目录 {} 内），已拒绝",
+                norm.display(),
+                root.display()
+            ))
+        }
+    }
+
     /// 求值：返回可解释的判定。
     pub fn evaluate(&self, action: &Action, now: i64) -> Decision {
+        // 边界优先于分级：越界直接拒绝（不可通过审批放行）。
+        if let Some(reason) = self.fs_boundary_violation(action) {
+            return Decision {
+                risk: Risk::R3,
+                allowed: false,
+                needs_approval: false,
+                requires_second_factor: false,
+                reason,
+                grant: None,
+            };
+        }
         let base = self.base_risk(action);
         let (risk, mut why) = self.escalate(action, base);
         why.insert(
@@ -447,5 +517,66 @@ mod tests {
         );
         assert!(!d.allowed);
         assert!(d.needs_approval);
+    }
+}
+
+#[cfg(test)]
+mod boundary_tests {
+    use super::*;
+
+    // 专项用例：NFR-SEC-1（权限隔离）——工具执行根越界即拒（含穿越）。
+
+    fn engine() -> Engine {
+        Engine::permissive_local().with_work_dir("/work/dir")
+    }
+
+    fn fs(action: &str, path: &str) -> Action {
+        Action::new(action, path, serde_json::json!({}))
+    }
+
+    #[test]
+    fn relative_paths_inside_work_dir_are_allowed() {
+        let d = engine().evaluate(&fs("fs.read", "notes/a.txt"), 0);
+        assert!(d.allowed && !d.needs_approval, "{}", d.reason);
+        // 归一后仍在内（`./` 无影响）。
+        let d = engine().evaluate(&fs("fs.write", "./notes/../notes/b.txt"), 0);
+        assert!(d.allowed, "{}", d.reason);
+    }
+
+    #[test]
+    fn absolute_paths_outside_work_dir_are_denied_not_approvable() {
+        let d = engine().evaluate(&fs("fs.read", "/tmp/outside.txt"), 0);
+        assert!(!d.allowed, "必须拒绝");
+        assert!(!d.needs_approval, "越界不可通过审批放行");
+        assert!(d.reason.contains("越界"), "{}", d.reason);
+    }
+
+    #[test]
+    fn traversal_is_denied() {
+        let d = engine().evaluate(&fs("fs.read", "../../etc/passwd"), 0);
+        assert!(!d.allowed && !d.needs_approval, "{}", d.reason);
+        let d = engine().evaluate(&fs("fs.edit", "/work/dir/../secret"), 0);
+        assert!(!d.allowed, "{}", d.reason);
+    }
+
+    #[test]
+    fn absolute_inside_work_dir_allowed() {
+        let d = engine().evaluate(&fs("fs.list", "/work/dir/sub"), 0);
+        assert!(d.allowed, "{}", d.reason);
+    }
+
+    #[test]
+    fn non_fs_actions_unaffected() {
+        let d = engine().evaluate(
+            &Action::new("shell.exec", "echo hi", serde_json::json!({})),
+            0,
+        );
+        assert!(d.needs_approval, "shell.exec 仍走 R2 审批");
+    }
+
+    #[test]
+    fn no_work_dir_means_no_boundary_check() {
+        let d = Engine::permissive_local().evaluate(&fs("fs.read", "/tmp/x"), 0);
+        assert!(d.allowed, "未配置执行根时不越界判定");
     }
 }

@@ -17,8 +17,16 @@ pub async fn run_once(cfg: Config, offline: bool, prompt: &str) -> Result<()> {
     let observer = Arc::new(|ev: engine::LoopEvent| match ev {
         engine::LoopEvent::Delta { text } => print!("{text}"),
         engine::LoopEvent::ToolStarted { tool, .. } => println!("\n[工具] {tool} …"),
-        engine::LoopEvent::ToolFinished { tool, ok, .. } => {
-            println!("[工具] {tool} → {}", if ok { "ok" } else { "error" })
+        engine::LoopEvent::ToolFinished {
+            tool, ok, preview, ..
+        } => {
+            if ok {
+                println!("[工具] {tool} → ok");
+            } else if preview.is_empty() {
+                println!("[工具] {tool} → error");
+            } else {
+                println!("[工具] {tool} → 未执行：{preview}");
+            }
         }
         engine::LoopEvent::Failed { error } => eprintln!("\n[失败] {error}"),
         engine::LoopEvent::Finished { .. } => println!(),

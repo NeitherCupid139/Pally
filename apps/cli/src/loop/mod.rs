@@ -609,17 +609,36 @@ fn forward(ev: AgentEvent, observer: &Arc<dyn Fn(LoopEvent) + Send + Sync>, f: &
             tool_name,
             result,
             is_error,
-        } => observer(LoopEvent::ToolFinished {
-            call_id: tool_call_id,
-            tool: tool_name,
-            ok: !is_error,
-            preview: result
+        } => {
+            // 策略拒绝（`details.denied`）不是「执行失败」而是「未执行」：
+            // 统一标记 ok=false 并把原因带进 preview，终端打印可分辨。
+            let denied = result
                 .details
-                .get("preview")
-                .and_then(|v| v.as_str())
-                .unwrap_or_default()
-                .to_string(),
-        }),
+                .get("denied")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let preview = if denied {
+                result
+                    .details
+                    .get("reason")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("策略拒绝")
+                    .to_string()
+            } else {
+                result
+                    .details
+                    .get("preview")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .to_string()
+            };
+            observer(LoopEvent::ToolFinished {
+                call_id: tool_call_id,
+                tool: tool_name,
+                ok: !is_error && !denied,
+                preview,
+            })
+        }
         _ => {}
     }
 }

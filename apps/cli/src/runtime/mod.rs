@@ -87,7 +87,7 @@ impl Runtime {
         // 取消令牌表：run_task 注册、cancel_task 唤醒；Executor 借用同一份。
         let signals: Arc<SignalMap> = Arc::new(std::sync::Mutex::new(HashMap::new()));
         let registry = Arc::new(Self::build_registry(&config));
-        let policy = Engine::permissive_local();
+        let policy = Engine::permissive_local().with_work_dir(&config.work_dir);
         let executor = Arc::new(Executor::new(
             Arc::clone(&registry),
             policy,
@@ -445,18 +445,27 @@ impl Runtime {
             .approvals
             .get(approval_id)?
             .ok_or_else(|| Error::approval("审批请求不存在"))?;
-        self.approvals
+        let decided = self
+            .approvals
             .approve_with_hash(&ap.id, &ap.params_hash, now_ms())?;
 
-        if let Ok(Some(task)) = self.store.get_task(&ap.task_id) {
+        // G-13：过期（或已拒绝）的审批**不恢复任务**——否则任务被转 running
+        // 却没有可执行的东西，状态与审批不一致。调用方按返回状态处理。
+        if decided.status != crate::approval::ApprovalStatus::Approved {
+            // 作废那条待执行请求（不会再执行）。
+            let _ = self.store.delete_pending_exec(&decided.id);
+            return Ok(decided);
+        }
+
+        if let Ok(Some(task)) = self.store.get_task(&decided.task_id) {
             if matches!(
                 task.state,
                 TaskState::WaitingApproval | TaskState::Interrupted
             ) {
-                let _ = self.store.transition(&ap.task_id, TaskState::Running);
+                let _ = self.store.transition(&decided.task_id, TaskState::Running);
             }
         }
-        Ok(ap)
+        Ok(decided)
     }
 
     /// 审批授予·执行段：取出待执行请求并真正执行（跨进程也能执行），
@@ -473,6 +482,8 @@ impl Runtime {
         let Some((task_id, tool, resource, params)) = self.store.take_pending_exec(&ap.id)? else {
             return Ok(None);
         };
+        // 先摘除再执行：至多一次（崩溃不重放未知副作用，与 NFR-REL-2 同纪律）。
+        self.store.delete_pending_exec(&ap.id)?;
         let task = self
             .store
             .get_task(&task_id)?
@@ -515,7 +526,10 @@ impl Runtime {
 
     /// 审批授予一条龙（终端用）：同步授权 + 恢复任务，再执行待决请求。
     pub async fn grant_approval(&self, approval_id: &str) -> Result<Option<(String, ExecOutcome)>> {
-        self.approve_and_resume(approval_id)?;
+        let decided = self.approve_and_resume(approval_id)?;
+        if decided.status != crate::approval::ApprovalStatus::Approved {
+            return Ok(None);
+        }
         self.execute_pending_approval(approval_id).await
     }
 
@@ -825,4 +839,77 @@ fn system_prompt() -> String {
 /// 从已有审批服务拿到一个新的同 store 句柄。
 fn approval_handle(svc: &ApprovalService) -> ApprovalService {
     ApprovalService::new(svc.handle())
+}
+
+#[cfg(test)]
+mod approval_resume_tests {
+    use super::*;
+    use crate::config::Config;
+    use crate::policy::{Action, Risk};
+
+    // 回归（G-13）：过期审批不得把任务转回 running，也不得执行待决请求。
+
+    fn runtime() -> Arc<Runtime> {
+        let cfg = Config {
+            data_dir: std::env::temp_dir()
+                .join(format!("pally-g13-{}", uuid::Uuid::now_v7().simple())),
+            model_provider: "faux".into(),
+            ..Config::default()
+        };
+        Arc::new(Runtime::open(cfg).expect("runtime"))
+    }
+
+    #[tokio::test]
+    async fn expired_approval_does_not_resume_task() {
+        let rt = runtime();
+        let task = rt.create_task("g13", None).expect("task");
+        rt.store
+            .transition(&task.id, crate::runtime::task::TaskState::Running)
+            .expect("run");
+
+        // 造一条 5 分钟前就过期的 R2 审批 + 待执行请求。
+        let action = Action::new(
+            "shell.exec",
+            "echo g13",
+            serde_json::json!({"command":"echo g13"}),
+        );
+        let past = crate::util::now_ms() - 3_600_000;
+        let ap = rt
+            .approvals
+            .request(&task.id, &action, Risk::R2, past)
+            .expect("request");
+        rt.store
+            .save_pending_exec(
+                &ap.id,
+                &task.id,
+                "bash",
+                &action.resource,
+                &action.parameters,
+            )
+            .expect("pending");
+        rt.store
+            .transition(&task.id, crate::runtime::task::TaskState::WaitingApproval)
+            .expect("gate");
+
+        let decided = rt.approve_and_resume(&ap.id).expect("decide");
+        assert_eq!(
+            decided.status,
+            crate::approval::ApprovalStatus::Expired,
+            "过期审批不能被批准"
+        );
+        let after = rt.store.get_task(&task.id).expect("get").expect("exists");
+        assert_eq!(
+            after.state,
+            crate::runtime::task::TaskState::WaitingApproval,
+            "过期审批不得把任务转回 running"
+        );
+        assert!(
+            rt.store.take_pending_exec(&ap.id).expect("peek").is_none(),
+            "过期审批的待执行请求必须作废（不会被执行）"
+        );
+        assert!(
+            rt.grant_approval(&ap.id).await.expect("grant").is_none(),
+            "过期审批不产生执行结果"
+        );
+    }
 }

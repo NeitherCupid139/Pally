@@ -761,13 +761,16 @@ async fn approval_decide(
 
     // 授权 + 恢复任务（同步），随后后台执行那次被挡住的调用。
     let decided = st.runtime.approve_and_resume(&ap.id).map_err(internal)?;
-    let rt = Arc::clone(&st.runtime);
-    let ap_id = ap.id.clone();
-    tokio::spawn(async move {
-        if let Err(e) = rt.execute_pending_approval(&ap_id).await {
-            tracing::warn!(target: "pally::api", approval = %ap_id, "审批后续执行失败：{e}");
-        }
-    });
+    // 过期审批不恢复、不执行（approve_and_resume 已保证）；只对真正批准的执行。
+    if decided.status == crate::approval::ApprovalStatus::Approved {
+        let rt = Arc::clone(&st.runtime);
+        let ap_id = ap.id.clone();
+        tokio::spawn(async move {
+            if let Err(e) = rt.execute_pending_approval(&ap_id).await {
+                tracing::warn!(target: "pally::api", approval = %ap_id, "审批后续执行失败：{e}");
+            }
+        });
+    }
 
     api_ok(decided)
 }

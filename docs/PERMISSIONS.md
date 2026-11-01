@@ -518,10 +518,10 @@ tool_started.params_hash
 | G-7 | `Decision.grant` 不落库；审计无 `policy_version` / 授权 id | 只能回溯到审批，不能回溯到授权 | P0.3 / P2.6 |
 | G-8 | IPC `approval.decide` 不消费 `pending_exec` | 壳上「批准即执行」未闭环（终端路径闭环） | P0.11 |
 | G-9 | 二次认证只判「是否提供」，不验证内容 | 因子校验的可信度完全落在宿主原生路径 | P0.11 |
-| G-10 | 无签名下发模块；离线吊销过期策略未定义 | 「吊销后旧模块不可用」尚不可验证 | P1.9 |
+| G-10 | ~~无签名下发模块；离线吊销过期策略未定义~~ **已关闭（2026-11-02）** | 发布链实测（DEPLOYMENT §9）+ 两端设备端验签接线 + 离线吊销单测（序列回退拒绝） | — |
 | G-11 | `pally policy show` 文案把 `shell.exec` 写成 R1 / R3 | 用户读到的分级与真实判定（R2）不一致 | P0.3（文案） |
-| G-12 | `tools::ensure_inside` 已实现但无调用点 | 路径边界实际由 `OsExecutionEnv::with_cwd(work_dir)` 承担，越界行为未专项实测 | P0.4 |
-| G-13 | 对已过期审批发 `approved:true` 时，审批置 `expired`，但 IPC 仍把任务转 `running` | 未执行任何工具，但任务状态与审批状态不一致 | P0.3 / P0.11 |
+| G-12 | ~~路径越界无强制~~ **已关闭（2026-11-02）** | 策略引擎前置边界：`fs.*` 动作路径经词法归一，work_dir 之外（含 `..` 穿越）直接拒绝、不可审批放行；6 项单测 + 终端实测（越界读显示「未执行：路径越界」） | — |
+| G-13 | ~~过期审批仍把任务转 running~~ **已关闭（2026-11-02）** | `approve_and_resume` 仅在状态 `approved` 时恢复任务；过期分支作废 `pending_exec`；IPC 只对真正批准的执行；回归测试覆盖 | — |
 
 本文不承诺上述任何一项的完成日期；排期与验收以 [`ROADMAP.md`](ROADMAP.md) 与
 [`TESTING.md`](TESTING.md) 为准。
