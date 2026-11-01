@@ -29,7 +29,9 @@ use clap::{Parser, Subcommand};
 use pally::config::Config;
 use pally::error::Result;
 
-use commands::{approval, cost, device, federation, mcp, model, policy, port, secret, task, usage};
+use commands::{
+    approval, cost, device, federation, mcp, model, policy, port, relay, secret, task, usage,
+};
 
 #[derive(Parser)]
 #[command(
@@ -132,6 +134,11 @@ enum Cmd {
         #[arg(long)]
         relay: Option<String>,
     },
+    /// Relay 工具：直连可行性探测（P3.3 实验）
+    Relay {
+        #[command(subcommand)]
+        cmd: relay::RelayCmd,
+    },
     /// 成本测算（P1.7 / NFR-COST-1）
     Cost {
         #[command(subcommand)]
@@ -198,6 +205,7 @@ async fn dispatch(cli: Cli) -> Result<()> {
         Some(Cmd::Model { cmd }) => model::run(cfg, cmd),
         Some(Cmd::Mcp { cmd }) => mcp::run(cfg, cmd),
         Some(Cmd::Serve { bind, relay }) => commands::serve::run(cfg, bind, relay).await,
+        Some(Cmd::Relay { cmd }) => relay::run(cfg, cmd).await,
         Some(Cmd::Cost { cmd }) => cost::run(cfg, cmd),
         Some(Cmd::Fed { cmd }) => federation::run(cfg, cmd),
         Some(Cmd::Usage { days }) => usage::run(cfg, days),

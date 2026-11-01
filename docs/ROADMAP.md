@@ -169,7 +169,7 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | --- | --- | --- | --- | --- |
 | P3.1 | 持续规则编排（多条件、多接收方） | v0.9.0 | 进行中 | P2.5 稳定运行。当前（2026-11-02）：**编排视图已实现**——`federation::orchestrate`（多接收方 × 想共享字段的授权矩阵：每对端的规则/许可来源、可出站字段并集、未授权字段清单）+ `pally fed orchestrate --field ×N --to ×N`（终端视图含规则/许可来源、可出站与未授权清单）；`authorized` 判定走双通道（规则覆盖 或 未消费许可覆盖该字段）。单测覆盖（Bob 规则/Carol 许可/Dave 无授权三态）。未完成：多接收方批量发送的 UI、接收方 ACK 聚合 |
 | P3.2 | 多 Bot DAG 协同 | v0.9.0 | 进行中 | 单体任务一致性已验证。当前（2026-11-02）：**DAG 数据层已实现**——`task_deps` 表（v14 迁移；parent→child 有向边 + kind=fanout/join）、环检测（加入新边前 BFS 沿下游可达性，含跨 4 层环与 d→c 下游环；自依赖即拒）、`deps_satisfied`（所有父任务均到终态）、`task_children/parents` 查询；单测覆盖（自依赖/跨 4 层环/下游环/无关节点通过/终态满足/查询）。**调度归属（ARCH-Q5）未决**——DAG 只做数据层与校验，执行调度（谁触发子任务、失败传播语义）待 ARCH-Q5 结论后实现；Multi Agent §6.3 约束（审批闸门不可被编排跳过）不变 |
-| P3.3 | 直连/打洞实验（P2P 优先） | 实验 | 未开始 | Relay 成本数据可用 |
+| P3.3 | 直连/打洞实验（P2P 优先） | 实验 | 进行中 | Relay 成本数据可用。当前（2026-11-02）：**探测工具已实现**——`pally relay probe`（loopback 基线 vs 经 Relay 隧道往返，20 次采样）：本地模拟环境实测 P50 0.21ms vs 2.77ms，**隧道附加延迟 P50 2.56ms**（P2P 直连若成立可省这一层）；口径：本地模拟**不可外推为生产网络数据**，真实成本仍需真云账单（`COST-MODEL.md` §4）。未完成：真实网络下的 NAT 打洞可行性（需真云 + 多网络环境） |
 | P3.4 | Rust Relay 迁移评估 | 评估 | 未开始 | Relay 流量与成本有实测 |
 | P3.5 | 好友 Bot / 关系 Persona | TBD | 已冻结（暂缓） | 先做可信个人 Agent，再做社交网络 |
 | P3.6 | 多人协同 | TBD | 已冻结（暂缓） | 同上 |
@@ -276,3 +276,4 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | v0.74.0-draft | 2026-11-02 | **P3.2 DAG 数据层实现**：store 迁移 v14 新增 `task_deps`（parent→child 有向边 + kind）；`add_task_dep` 环检测（BFS 沿下游可达性——跨 4 层环与下游环均拒，自依赖即拒）、子任务存在性校验；`deps_satisfied`（父任务全到终态）；`task_children/parents` 查询；单测 5 项（环检测三态/终态满足/查询）。**调度归属（ARCH-Q5）未决**——DAG 数据层先落地，执行调度待 ARCH-Q5 结论（`MULTI_AGENT.md` §6.2）。CLI 76 用例 | — |
 | v0.75.0-draft | 2026-11-02 | **P1.10 超限压测**：faux 支持 `PALLY_FAUX_STEPS=N` 重复工具调用；两组实测（max=5/10 步、max=2/50 步）：步数超限时引擎取消、任务转 `failed`、审计只记实际放行调用，无死循环无挂起——优雅降级成立（P1.10 该项勾除） | — |
 | v0.76.0-draft | 2026-11-02 | **task resume/abandon IPC 端点补齐**（API_SPEC §10 移除该项）：`POST /v1/task/resume` / `task/abandon`（Authed，语义与 CLI `task resume|abandon` 一致——显式人工恢复 interrupted / 放弃转 cancelled；终态再次操作返回非法转移错误）。实测：interrupted → resume 转 running → 再 resume 拒绝 → abandon 拒绝（cancelled 终态） | — |
+| v0.77.0-draft | 2026-11-02 | **P3.3 直连探测工具**：`pally relay probe`——loopback 基线 vs 经 Relay 隧道往返（可配采样数），输出 P50/P95 与「隧道附加延迟」（P2P 直连的可省上限参考）。本地模拟实测：0.21ms vs 2.77ms，附加 P50 2.56ms；口径明示不可外推生产网络。CLI 76 用例不变（工具为实验性命令，无自动断言） | — |

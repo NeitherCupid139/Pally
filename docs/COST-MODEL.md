@@ -64,6 +64,10 @@ cost(model) = input_tokens / 1e6 × price.input + output_tokens / 1e6 × price.o
 | 单 DO 在途上限 | 256（`MAX_INFLIGHT`，超限 503） |
 | 单帧体上限 | 24 MiB（DO WebSocket 消息 32 MiB 上限内） |
 
+**隧道附加延迟实测**（`pally relay probe`，20 次采样，同一本地模拟环境）：
+loopback 基线 P50 0.21ms / P95 3.03ms，经 Relay 隧道 P50 2.77ms / P95 9.83ms
+——**隧道附加延迟 P50 2.56ms**（P2P 直连若成立可省这一层）。
+
 **边界**：这是**本地模拟环境**的数字，不等于 Cloudflare 生产网络的真实延迟；
 也不能换算成账单金额（Cloudflare 的计费维度是请求数 × CPU 时间 × 出站带宽，
 与本表无直接换算关系）。**真实账单仍需真云部署后从 Cloudflare 侧导出**。
