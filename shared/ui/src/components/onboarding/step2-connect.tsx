@@ -145,7 +145,7 @@ export function StepR2(props: {
                   {APPS[id].name}
                 </Text>
               </View>
-              <Text numberOfLines={1} style={{ marginTop: 2, fontSize: 13, color: "rgba(0,0,0,0.45)" }}>
+              <Text style={{ numberOfLines: 1, marginTop: 2, fontSize: 13, color: "rgba(0,0,0,0.45)" }}>
                 已关联 {accountEmail} · {APP_SCOPES[id]}
               </Text>
             </View>

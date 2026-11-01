@@ -63,10 +63,10 @@ export function ComputerTab(props: { bot: () => Bot; full: () => boolean; deskto
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingTop: 4 }}>
         <Avatar look={props.bot()} members={props.bot().members} size={34} />
         <View style={{ minWidth: 0, flex: 1 }}>
-          <Text numberOfLines={1} style={{ fontSize: 14, fontWeight: "600" }}>
+          <Text style={{ numberOfLines: 1, fontSize: 14, fontWeight: "600" }}>
             {props.bot().name} 的电脑
           </Text>
-          <Text numberOfLines={1} style={{ fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}>
+          <Text style={{ numberOfLines: 1, fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}>
             隔离沙箱 · 画面不在本机品行
           </Text>
         </View>
@@ -132,7 +132,7 @@ export function ComputerTab(props: { bot: () => Bot; full: () => boolean; deskto
         {INFO.map(([k, v]) => (
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
             <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.45)" }}>{k}</Text>
-            <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: "500" }}>
+            <Text style={{ numberOfLines: 1, fontSize: 12, fontWeight: "500" }}>
               {v}
             </Text>
           </View>
@@ -193,7 +193,7 @@ export function ResourcesTab(props: { full: () => boolean }) {
               gap: 2,
             }}
           >
-            <Text numberOfLines={1} style={{ fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}>
+            <Text style={{ numberOfLines: 1, fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}>
               {k}
             </Text>
             <Text style={{ fontSize: 15, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{v}</Text>
@@ -228,12 +228,11 @@ export function ResourcesTab(props: { full: () => boolean }) {
               <Icons name={c.icon} size={16} color={c.fg} />
             </View>
             <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-              <Text numberOfLines={1} style={{ fontSize: 13.5, fontWeight: "600" }}>
+              <Text style={{ numberOfLines: 1, fontSize: 13.5, fontWeight: "600" }}>
                 {r.title}
               </Text>
               <Text
-                numberOfLines={props.full() ? 2 : 1}
-                style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}
+                style={{ numberOfLines: props.full() ? 2 : 1, fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}
               >
                 {r.sub}
               </Text>
@@ -315,12 +314,11 @@ export function DeliverablesTab(props: { full: () => boolean }) {
                 </Text>
               </View>
               <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                <Text numberOfLines={2} style={{ fontSize: 13, fontWeight: "600", lineHeight: 17 }}>
+                <Text style={{ numberOfLines: 2, fontSize: 13, fontWeight: "600", lineHeight: 17 }}>
                   {d.name}
                 </Text>
                 <Text
-                  numberOfLines={props.full() ? 2 : 1}
-                  style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}
+                  style={{ numberOfLines: props.full() ? 2 : 1, fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}
                 >
                   {d.desc}
                 </Text>
@@ -336,7 +334,7 @@ export function DeliverablesTab(props: { full: () => boolean }) {
             >
               <View style={{ flexDirection: "row", alignItems: "center", gap: 6, minWidth: 0, flex: 1 }}>
                 <View style={{ width: 8, height: 8, borderRadius: 999, backgroundColor: d.botColor }} />
-                <Text numberOfLines={1} style={{ fontSize: 11.5, color: "rgba(0,0,0,0.5)" }}>
+                <Text style={{ numberOfLines: 1, fontSize: 11.5, color: "rgba(0,0,0,0.5)" }}>
                   {d.botName} · {d.time} · {d.size}
                 </Text>
               </View>

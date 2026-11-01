@@ -159,10 +159,10 @@ export function StepR4(props: {
                   </Text>
                 </View>
                 <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text numberOfLines={1} style={{ fontSize: 13.5, fontWeight: "600" }}>
+                  <Text style={{ numberOfLines: 1, fontSize: 13.5, fontWeight: "600" }}>
                     {c.source} · {c.provider}
                   </Text>
-                  <Text numberOfLines={1} style={{ fontSize: 12, color: "rgba(0,0,0,0.45)" }}>
+                  <Text style={{ numberOfLines: 1, fontSize: 12, color: "rgba(0,0,0,0.45)" }}>
                     {c.model || "默认模型"} · {c.base_url}
                   </Text>
                 </View>

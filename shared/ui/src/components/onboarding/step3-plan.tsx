@@ -63,7 +63,7 @@ export function StepL3(props: {
         <Avatar look={lk()} size={36} />
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={{ fontSize: 14, fontWeight: "600" }}>{name()}</Text>
-          <Text numberOfLines={1} style={{ fontSize: 12, color: "rgba(0,0,0,0.45)" }}>
+          <Text style={{ numberOfLines: 1, fontSize: 12, color: "rgba(0,0,0,0.45)" }}>
             {currentTier.title} · US${billingInterval() === "monthly" ? currentTier.monthlyPrice : currentTier.annualEquivalentMonthlyPrice}/月
           </Text>
         </View>

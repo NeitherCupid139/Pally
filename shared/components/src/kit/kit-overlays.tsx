@@ -17,7 +17,7 @@
 // 经触发器的 `tooltip` 属性挂载**——悬浮即现、离开即收、永不抢指针（2026-10-26
 // 人工报「onPress 切换不是悬浮触发」后改；此前是 KitPopover 点按开合 + 静态贴图）。
 
-import { Overlay, Text, View, signal, type JSX, type YNode } from "nsh";
+import { Overlay, Text, View, signal, type JSX, type ViewRef } from "nsh";
 import { createAnimatedValue } from "nsh";
 import { PanResponder } from "nsh";
 import { windowSize } from "nsh";
@@ -665,7 +665,7 @@ function BottomSheet(props: {
 	const pan = PanResponder.create({
 		onMoveShouldSetPanResponder: () => true,
 		onPanResponderGrant: () => {
-			y.stop().then((v) => {
+			y.stop().then(({ value: v }) => {
 				grabOffset = v;
 			});
 		},
@@ -673,7 +673,7 @@ function BottomSheet(props: {
 			y.set(Math.min(dismissFloor + 60, Math.max(0, grabOffset + gs.dy)));
 		},
 		onPanResponderRelease: (_e, gs) => {
-			y.stop().then((v) => {
+			y.stop().then(({ value: v }) => {
 				if (v > dismissFloor || (gs.vy > 0.5 && v > offsets[offsets.length - 1] - 20)) {
 					props.onOpenChange(false);
 					return;
@@ -684,7 +684,7 @@ function BottomSheet(props: {
 			});
 		},
 		onPanResponderTerminate: () => {
-			y.stop().then((v) => {
+			y.stop().then(({ value: v }) => {
 				grabOffset = v;
 			});
 		},
@@ -693,8 +693,7 @@ function BottomSheet(props: {
 		<If when={props.open()}>
 			<Overlay onCancel={() => props.onOpenChange(false)}>
 				<View
-					pointerEvents="box-none"
-					style={{ position: "relative", width: windowSize().width, height: windowSize().height }}
+					style={{ position: "relative", width: windowSize().width, height: windowSize().height, pointerEvents: "box-none" }}
 				>
 					<View
 						onPress={() => props.onOpenChange(false)}
@@ -835,7 +834,7 @@ function BottomSheetDemo() {
 
 function PopoverDemo() {
 	const open = signal(false);
-	const anchorNode = signal<YNode | null>(null);
+	const anchorNode = signal<ViewRef | null>(null);
 	return (
 		<View style={{ gap: space.x5 }}>
 			<DemoBlock title="基础">
@@ -1087,14 +1086,14 @@ function mkToastQueue() {
 /** 单条卡片（.toast）：行 [指示图标 p4 + 内容列(grow) + 动作钮（tertiary、
  *  顶对齐）] gap 6、px 16 py 12、圆角 24、bg-surface + overlay 影；标题
  *  14/20 medium（variant 色）、描述 14/20 muted；右上角 CloseButton 出角
- *  (−4,−4)、悬停卡片才显（onHoverIn/Out + 信号 + If）。 */
+ *  (−4,−4)、悬停卡片才显（onMouseEnter/Out + 信号 + If）。 */
 function ToastCard(props: { item: ToastItem; width: number; onDismiss: (id: number) => void }) {
 	const hovered = signal(false);
 	const style = TOAST_STYLE[props.item.variant ?? "default"];
 	return (
 		<View
-			onHoverIn={() => hovered.set(true)}
-			onHoverOut={() => hovered.set(false)}
+			onMouseEnter={() => hovered.set(true)}
+			onMouseLeave={() => hovered.set(false)}
 			style={{
 				flexDirection: "row",
 				alignItems: "flex-start",
@@ -1154,8 +1153,9 @@ function ToastRegion(props: {
 		<If when={props.items().length > 0}>
 			<Overlay>
 				<View
-					pointerEvents="box-none"
 					style={{
+						position: "relative",
+						pointerEvents: "box-none",
 						width: windowSize().width,
 						height: windowSize().height,
 						flexDirection: "column",

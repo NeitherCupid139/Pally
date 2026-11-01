@@ -23,7 +23,7 @@ import { CHOICES } from "./src/components/onboarding/tiers"
 import { SettingsDialog, SettingsPage } from "./src/components/Settings"
 import Sidebar from "./src/components/Sidebar"
 import Timeline, { type SidePanelTab } from "./src/components/Timeline"
-import TasksPage, { cliTasks, deriveTasks, TabBar, type Task, type Tab } from "./src/components/Tasks"
+import TasksPage, { cliTasks, deriveTasks, type Task, type Tab } from "./src/components/Tasks"
 import type { AppId, Bot, Message, Prefs } from "./src/data"
 import {
   DEFAULT_PREFS,
@@ -599,7 +599,7 @@ export function App(): JSX.Element {
   // 2026-10-27 修复：原 `wide = () => true` 让 Chat/Sidebar 的可见性判断
   // 永真——主页与会话同屏、侧栏主页按钮看起来「没反应」。现在桌面由
   // deskHome 互斥掌管 Home/Chat，移动由 mobileView。
-  const desktop = useIsDesktop()
+  const desktop = () => useIsDesktop()
 
   // NSH 组件体只运行一次（Solid 式）：条件与派生值必须写成 accessor /
   // `<If>`，否则挂载后再改信号不会重渲染（见 COMPAT C-28）。
@@ -690,7 +690,7 @@ export function App(): JSX.Element {
         bots={bots}
         activeId={activeId}
         typing={typing}
-        visible={() => desktop || (onList() && tab() === "bots")}
+        visible={() => desktop() || (onList() && tab() === "bots")}
         onSearch={openSearch}
         onSelect={select}
         onNew={() => openDialog("new-bot")}
@@ -709,13 +709,13 @@ export function App(): JSX.Element {
         userName={() => prefs().userName}
         connections={connections}
         visible={() =>
-          (desktop ? deskHome() : onList() && tab() === "home") &&
+          (desktop() ? deskHome() : onList() && tab() === "home") &&
           // 桌面：时间线开着**不藏** Home——Home 作为 flex 列留在中间被挤窄，
           // 时间线（固定 396）才能被顶到内容区右边、贴住窗口右缘（2026-10-28
           // 人工报「时间线出现的位置不对」：原实现把 Home 卸载后，主行只剩
           // [侧栏][时间线] 从左排，时间线悬在中间）。**展开态另说**：时间线要
           // 占满整个主内容区，Home 必须让位。移动端时间线占满整行，同帧隐藏。
-          (desktop ? !timelineFull() : !timelineOpen())
+          (desktop() ? !timelineFull() : !timelineOpen())
         }
         onConnect={(app) => connections.update((c) => ({ ...c, [app]: true }))}
         onOpen={select}
@@ -729,7 +729,7 @@ export function App(): JSX.Element {
         <TasksPage bots={bots} typing={typing} tasks={derivedTasks} onOpen={select} />
       </If>
 
-      <If when={onList() && tab() === "settings" && !desktop}>
+      <If when={onList() && tab() === "settings" && !desktop()}>
         <SettingsPage
           prefs={prefs}
           setPref={(k, v) => prefs.update((p) => ({ ...p, [k]: v }))}
@@ -749,11 +749,11 @@ export function App(): JSX.Element {
           // 同 Home：桌面被时间线挤窄不卸载；时间线展开占满主内容区、或
           // 移动端占满整行时同帧隐藏。
           visible={() =>
-            (desktop ? !deskHome() : !onList()) && (desktop ? !timelineFull() : !timelineOpen())
+            (desktop() ? !deskHome() : !onList()) && (desktop() ? !timelineFull() : !timelineOpen())
           }
           bots={bots}
           typing={() => !!typing()[bot()!.id]}
-          desktop={desktop}
+          desktop={desktop()}
           enterToSend={() => prefs().enterToSend}
           actions={actions}
           onBack={goHome}
@@ -762,6 +762,12 @@ export function App(): JSX.Element {
           onTimeline={() => openSidePanel("timeline")}
           onOpenComputer={() => openSidePanel("computer")}
           timelineOpen={() => timelineOpen()}
+          tasks={derivedTasks}
+          onOpenFullScreen={() => {
+            openSidePanel("timeline")
+            timelineFull.set(true)
+          }}
+          onSelectBot={select}
           queue={() => {
             const list = queuedMessages().filter((q) => !q.botId || q.botId === bot()?.id)
             // 第一条消息是当前正在执行的消息，不在队列栏中展示；
@@ -797,9 +803,6 @@ export function App(): JSX.Element {
       </If>
     </View>
 
-    <If when={onList()}>
-      <TabBar tab={tab} onChange={(t) => tab.set(t)} unread={unreadCount} needs={needsCount} />
-    </If>
     </View>
     </If>
     </View>
@@ -818,6 +821,6 @@ import { isAvailable as desktopShell, Window as NshWindow } from "nsh/desktop"
 // 原生应用一致。之前报 60 让中心掉到 30pt，比系统位置低 4pt，看起来
 // 就是「红绿灯往下掉了」。Sidebar 顶行同高（52pt），按钮才对得上。
 // 移动端为空操作。
-if (desktopShell) NshWindow.setTitleBar("hidden", 52)
+if (desktopShell) NshWindow.setTitleBar({ style: "hidden", height: 52 })
 
 mount(App)

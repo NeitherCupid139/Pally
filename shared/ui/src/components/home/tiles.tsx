@@ -96,10 +96,10 @@ export function CalendarTile(props: {
           >
             <View style={{ width: 4, height: 28, borderRadius: 999, backgroundColor: e.color }} />
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Text numberOfLines={1} style={{ fontSize: 13.5, fontWeight: "500", color: "#141414" }}>
+              <Text style={{ numberOfLines: 1, fontSize: 13.5, fontWeight: "500", color: "#141414" }}>
                 {e.title}
               </Text>
-              <Text numberOfLines={1} style={{ fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}>
+              <Text style={{ numberOfLines: 1, fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}>
                 {e.time} · {e.loc}
               </Text>
             </View>
@@ -174,9 +174,7 @@ export function RemindersTile(props: {
             </View>
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text
-                numberOfLines={1}
-                style={{
-                  fontSize: 13,
+                style={{ numberOfLines: 1, fontSize: 13,
                   fontWeight: "500",
                   color: it.done ? "rgba(0,0,0,0.35)" : "#141414",
                   textDecorationLine: it.done ? "line-through" : "none",
@@ -185,9 +183,7 @@ export function RemindersTile(props: {
                 {it.title}
               </Text>
               <Text
-                numberOfLines={1}
-                style={{
-                  fontSize: 11,
+                style={{ numberOfLines: 1, fontSize: 11,
                   color: it.urgent ? "#D9640F" : "rgba(0,0,0,0.45)",
                   fontWeight: it.urgent ? "500" : "400",
                 }}
@@ -407,15 +403,13 @@ export function MailTile(props: {
                 />
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                    <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: "600", color: "rgba(0,0,0,0.6)" }}>
+                    <Text style={{ numberOfLines: 1, fontSize: 12, fontWeight: "600", color: "rgba(0,0,0,0.6)" }}>
                       {m.sender}
                     </Text>
                     <Text style={{ fontSize: 11, color: "rgba(0,0,0,0.35)" }}>{m.time}</Text>
                   </View>
                   <Text
-                    numberOfLines={1}
-                    style={{
-                      fontSize: 13,
+                    style={{ numberOfLines: 1, fontSize: 13,
                       fontWeight: m.unread ? "600" : "400",
                       color: "#141414",
                       marginTop: 2,
@@ -555,10 +549,10 @@ export function MusicTile(props: {
             <Icons name="sparkles" size={20} color="#fff" />
           </View>
           <View style={{ minWidth: 0, flex: 1 }}>
-            <Text numberOfLines={1} style={{ fontSize: 14.5, fontWeight: "600", color: "#141414", letterSpacing: -0.2 }}>
+            <Text style={{ numberOfLines: 1, fontSize: 14.5, fontWeight: "600", color: "#141414", letterSpacing: -0.2 }}>
               晴天
             </Text>
-            <Text numberOfLines={1} style={{ fontSize: 12, color: "rgba(0,0,0,0.5)", marginTop: 2 }}>
+            <Text style={{ numberOfLines: 1, fontSize: 12, color: "rgba(0,0,0,0.5)", marginTop: 2 }}>
               周杰伦 · 叶惠美
             </Text>
           </View>
@@ -657,8 +651,7 @@ export function NotesTile(props: {
             💡 Pally 架构思考
           </Text>
           <Text
-            numberOfLines={3}
-            style={{ fontSize: 12, lineHeight: 16.5, color: "rgba(113,63,18,0.85)", marginTop: 5 }}
+            style={{ numberOfLines: 3, fontSize: 12, lineHeight: 16.5, color: "rgba(113,63,18,0.85)", marginTop: 5 }}
           >
             CLI 作为唯一真理，UI 纯展示。状态与模型解耦，策略确定性先行。
           </Text>
@@ -957,7 +950,7 @@ function Frame(props: {
   const width = signal(0)
   return (
     <View
-      onLayout={(b) => width.set(b.size.width)}
+      onLayout={({ bounds }) => width.set(bounds.size.width)}
       style={{
         position: "relative",
         minWidth: 0,

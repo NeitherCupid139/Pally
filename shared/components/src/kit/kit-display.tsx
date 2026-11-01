@@ -553,9 +553,9 @@ function Avatar(props: {
 				<Image
 					src={props.src}
 					accessibilityLabel={props.alt}
-					resizeMode="cover"
 					onLoad={() => loaded.set(true)}
 					style={{
+						objectFit: "cover",
 						position: "absolute",
 						left: 0,
 						top: 0,
@@ -1008,8 +1008,7 @@ function CardDemo() {
 				<Image
 					src={CARD_IMG.cherries}
 					accessibilityLabel="Cherries"
-					resizeMode="cover"
-					style={{ width: 120, height: 120 }}
+					style={{ objectFit: "cover", width: 120, height: 120 }}
 				/>
 			</View>
 			<View style={{ flex: 1, gap: space.x3, justifyContent: "space-between" }}>
@@ -1141,8 +1140,7 @@ function CardDemo() {
 							<Image
 								src={item.img}
 								accessibilityLabel={item.alt}
-								resizeMode="cover"
-								style={{ width: 56, height: 56, borderRadius: 16 }}
+								style={{ objectFit: "cover", width: 56, height: 56, borderRadius: 16 }}
 							/>
 							<CardHeader>
 								<CardTitle>{item.name}</CardTitle>
@@ -1233,8 +1231,7 @@ function CardDemo() {
 							<Image
 								src={CARD_IMG.neo2}
 								accessibilityLabel="NEO Home Robot"
-								resizeMode="cover"
-								style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%" }}
+								style={{ objectFit: "cover", position: "absolute", left: 0, top: 0, width: "100%", height: "100%" }}
 							/>
 							<View style={{ flex: 1, justifyContent: "space-between" }}>
 								<CardHeader>
@@ -1264,8 +1261,7 @@ function CardDemo() {
 							<Image
 								src={CARD_IMG.neo1}
 								accessibilityLabel="NEO Home Robot"
-								resizeMode="cover"
-								style={{ position: "absolute", left: 0, top: 0, width: "100%", height: "100%" }}
+								style={{ objectFit: "cover", position: "absolute", left: 0, top: 0, width: "100%", height: "100%" }}
 							/>
 							<View style={{ flex: 1, justifyContent: "flex-end" }}>
 								<CardFooter style={{ justifyContent: "space-between", alignSelf: "stretch", alignItems: "flex-end" }}>
@@ -1289,8 +1285,7 @@ function CardDemo() {
 									<Image
 									src={item.img}
 									accessibilityLabel={item.title}
-									resizeMode="cover"
-										style={{ width: 80, height: 80, borderRadius: 12, flexShrink: 0 }}
+									style={{ objectFit: "cover", width: 80, height: 80, borderRadius: 12, flexShrink: 0 }}
 									/>
 									<View style={{ flex: 1, justifyContent: "center", gap: space.x1 }}>
 										<CardTitle>{item.title}</CardTitle>
@@ -1744,7 +1739,7 @@ const TABLE_ROOT_RADIUS = 20;
 const TABLE_CARD_RADIUS = 16;
 
 /** 表头格：12 medium muted、px 16 py 10、右缘 1×16 竖线（末列无）；
- *  可排序 = hover 时前景 muted→foreground（onHoverIn/Out 切双实例）；
+ *  可排序 = hover 时前景 muted→foreground（onMouseEnter/Out 切双实例）；
  *  secondary 变体 = 独立灰卡（首末格 16 圆角），primary 融入根底。 */
 function TableHeaderCell(props: {
 	column: TableColumnSpec;
@@ -1766,8 +1761,8 @@ function TableHeaderCell(props: {
 	);
 	return (
 		<View
-			onHoverIn={() => hover.set(true)}
-			onHoverOut={() => hover.set(false)}
+			onMouseEnter={() => hover.set(true)}
+			onMouseLeave={() => hover.set(false)}
 			style={{
 				flexDirection: "row",
 				alignItems: "stretch",

@@ -54,9 +54,7 @@ export function Tile(props: {
       <View style={{ marginBottom: 12, height: 28, flexDirection: "row", alignItems: "center", gap: 8 }}>
         {props.app ? <AppTile app={props.app} size={22} /> : props.icon}
         <Text
-          numberOfLines={1}
-          style={{
-            minWidth: 0,
+          style={{ numberOfLines: 1, minWidth: 0,
             flex: 1,
             fontSize: 14,
             fontWeight: "600",
@@ -145,10 +143,10 @@ export function TaskRow(props: { t: Task; onOpen: (id: string) => void }) {
     >
       <Avatar look={props.t.bot} members={props.t.bot.members} size={38} />
       <View style={{ minWidth: 0, flex: 1 }}>
-        <Text numberOfLines={1} style={{ fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
+        <Text style={{ numberOfLines: 1, fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
           {props.t.bot.name}
         </Text>
-        <Text numberOfLines={1} style={{ fontSize: 15, fontWeight: "500", letterSpacing: -0.15 }}>
+        <Text style={{ numberOfLines: 1, fontSize: 15, fontWeight: "500", letterSpacing: -0.15 }}>
           {props.t.title}
         </Text>
         {props.t.kind === "working" ? (
@@ -165,12 +163,12 @@ export function TaskRow(props: { t: Task; onOpen: (id: string) => void }) {
                 }}
               />
             </View>
-            <Text numberOfLines={1} style={{ maxWidth: "55%", fontSize: 12, color: "rgba(0,0,0,0.45)" }}>
+            <Text style={{ numberOfLines: 1, maxWidth: "55%", fontSize: 12, color: "rgba(0,0,0,0.45)" }}>
               {props.t.detail}
             </Text>
           </View>
         ) : (
-          <Text numberOfLines={1} style={{ marginTop: 2, fontSize: 13, color: "rgba(0,0,0,0.5)" }}>
+          <Text style={{ numberOfLines: 1, marginTop: 2, fontSize: 13, color: "rgba(0,0,0,0.5)" }}>
             {props.t.detail}
           </Text>
         )}

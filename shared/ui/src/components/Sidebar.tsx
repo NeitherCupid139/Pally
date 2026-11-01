@@ -1,14 +1,14 @@
 // Sidebar —— Bot 列表：顶行（搜索 / New）/ 置顶网格 / 列表行 / 更多菜单 / 用户行。
 //
 // 平台差异（编号见 COMPAT.md）：
-// - 更多菜单：桌面端**悬停行才出现 ⋯ 钮**（`onHoverIn` / `onHoverOut` + 信号 +
+// - 更多菜单：桌面端**悬停行才出现 ⋯ 钮**（`onMouseEnter` / `onMouseLeave` + 信号 +
 //   `<If>`），点它开菜单；触屏走 `onLongPress`（NSH 无右键 API）。菜单本身是
 //   组件画廊的 `KitPopover` + `MenuBody`（锚在行上、根 surface 顶层，点外部 /
 //   ESC 收起），删除的二次确认是画廊 `AlertDialog`（C-10 / C-11）。
 // - 搜索统一由顶栏搜索按钮（或 ⌘K）呼出命令面板；侧栏内的内嵌搜索框已按指示移除。
 // - 顶行是窗口拖拽区，不画自制红黄绿灯（C-23 / C-24）。
 
-import { PanResponder, Text, View, computed, effect, signal, type Align, type YNode } from "nsh"
+import { PanResponder, Text, View, computed, effect, signal, type Align, type ViewRef } from "nsh"
 import { Button } from "nsh/base"
 import { KitPopover, StyledButton } from "../../../components/src/kit/kit"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
@@ -98,9 +98,7 @@ function Bubble(props: { bot: Bot; bubble: string }) {
           </View>
         ) : (
           <Text
-            numberOfLines={2}
-            style={{
-              maxWidth: 120,
+            style={{ numberOfLines: 2, maxWidth: 120,
               fontSize: 11.5,
               lineHeight: 15,
               color:
@@ -202,20 +200,20 @@ export default function Sidebar(props: {
   /** 删除二次确认的对象（画廊 AlertDialog）。 */
   const dangerId = signal<string | null>(null)
   /** 每行的锚点节点：用于触屏长按的回退锚点。 */
-  const rowNodes: Record<string, YNode | null> = {}
-  const rowRef = (id: string) => (node: YNode) => {
+  const rowNodes: Record<string, ViewRef | null> = {}
+  const rowRef = (id: string) => (node: ViewRef) => {
     rowNodes[id] = node
   }
   /** 每个 ⋯ 按钮的锚点节点：点击时精确锚定在按钮上。 */
-  const buttonNodes: Record<string, YNode | null> = {}
-  const buttonRef = (id: string) => (node: YNode) => {
+  const buttonNodes: Record<string, ViewRef | null> = {}
+  const buttonRef = (id: string) => (node: ViewRef) => {
     buttonNodes[id] = node
   }
   /** 菜单触发节点的当前锚点。 */
-  const menuAnchorNode = signal<YNode | null>(null)
+  const menuAnchorNode = signal<ViewRef | null>(null)
   const menuAnchor = () => menuAnchorNode()
 
-  const openMenuFor = (id: string, anchorNode?: YNode | null) => {
+  const openMenuFor = (id: string, anchorNode?: ViewRef | null) => {
     menuAnchorNode.set(anchorNode ?? buttonNodes[id] ?? rowNodes[id] ?? null)
     menuId.set(id)
   }
@@ -398,8 +396,8 @@ export default function Sidebar(props: {
               {(b) => (
                 <View
                   ref={rowRef(b().id)}
-                  onHoverIn={desktop ? hoverOn(b().id) : undefined}
-                  onHoverOut={desktop ? hoverOff(b().id) : undefined}
+                  onMouseEnter={desktop ? hoverOn(b().id) : undefined}
+                  onMouseLeave={desktop ? hoverOff(b().id) : undefined}
                   style={{
                     width: "33.33%",
                     alignItems: "center",
@@ -452,9 +450,7 @@ export default function Sidebar(props: {
                       )}
                     </View>
                     <Text
-                      numberOfLines={1}
-                      style={{
-                        marginTop: 8,
+                      style={{ numberOfLines: 1, marginTop: 8,
                         width: "100%",
                         textAlign: "center",
                         fontSize: desktop ? 12 : 12.5,
@@ -516,8 +512,8 @@ export default function Sidebar(props: {
             return (
               <View
                 ref={rowRef(b().id)}
-                onHoverIn={desktop ? hoverOn(b().id) : undefined}
-                onHoverOut={desktop ? hoverOff(b().id) : undefined}
+                onMouseEnter={desktop ? hoverOn(b().id) : undefined}
+                onMouseLeave={desktop ? hoverOff(b().id) : undefined}
                 style={{ position: "relative" }}
               >
                 <View
@@ -562,9 +558,7 @@ export default function Sidebar(props: {
                       }}
                     >
                       <Text
-                        numberOfLines={1}
-                        style={{
-                          fontSize: 16,
+                        style={{ numberOfLines: 1, fontSize: 16,
                           letterSpacing: -0.16,
                           fontWeight: b().unread ? "600" : "500",
                         }}
@@ -601,9 +595,7 @@ export default function Sidebar(props: {
                       </View>
                     </View>
                     <Text
-                      numberOfLines={1}
-                      style={{
-                        marginTop: 2,
+                      style={{ numberOfLines: 1, marginTop: 2,
                         fontSize: 14.5,
                         color: isTyping()
                           ? "#2F6BEA"
@@ -717,7 +709,7 @@ export default function Sidebar(props: {
                 {initialsOf(props.userName())}
               </Text>
             </View>
-            <Text numberOfLines={1} style={{ flex: 1, fontSize: 14.5, fontWeight: "500" }}>
+            <Text style={{ numberOfLines: 1, flex: 1, fontSize: 14.5, fontWeight: "500" }}>
               {props.userName()}
             </Text>
           </View>

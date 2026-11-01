@@ -191,8 +191,8 @@ export default function CommandPalette(props: CommandPaletteProps) {
         <Icons name="search" size={18} color="rgba(0,0,0,0.4)" />
         <Input
           value={q()}
-          onChange={(next) => {
-            q.set(next)
+          onChange={({ value }: { value: string }) => {
+            q.set(value)
             highlight.set(0)
           }}
           autoFocus
@@ -264,12 +264,12 @@ export default function CommandPalette(props: CommandPaletteProps) {
 
               <View style={{ flex: 1, minWidth: 0 }}>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                  <Text numberOfLines={1} style={{ fontSize: 14.5, fontWeight: "500", color: "#141414" }}>
+                  <Text style={{ numberOfLines: 1, fontSize: 14.5, fontWeight: "500", color: "#141414" }}>
                     {item.title}
                   </Text>
                 </View>
                 <If when={!!item.desc}>
-                  <Text numberOfLines={1} style={{ marginTop: 2, fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
+                  <Text style={{ numberOfLines: 1, marginTop: 2, fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
                     {item.desc}
                   </Text>
                 </If>

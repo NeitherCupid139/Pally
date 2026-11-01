@@ -18,7 +18,7 @@
 // px 10 py 6、hover default、按下 scale 0.98、选中右缘 10px 勾（前景色）。
 
 import { Input as NshInput } from "nsh/base";
-import { Text, View, effect, signal, type Align, type JSX, type ViewStyle, type YNode  } from "nsh";
+import { Text, View, effect, signal, type Align, type JSX, type ViewStyle, type ViewRef  } from "nsh";
 import { createAnimatedValue, type Easing } from "nsh";
 import { Button } from "nsh/base";
 import { space, text } from "./tokens";
@@ -90,7 +90,7 @@ function Input(props: {
 	return (
 		<NshInput
 			value={props.value?.() ?? ""}
-			onChange={(next) => props.onChange?.(next)}
+			onChange={({ value }) => props.onChange?.(value)}
 			placeholder={props.placeholder}
 			style={frame}
 			hoverStyle={{ backgroundColor: props.secondary ? T.defaultHover : "#fafafa" }}
@@ -495,7 +495,7 @@ function SearchField(props: {
 			<Icons name={props.icon ?? "search"} size={16} color={T.muted} />
 			<NshInput
 				value={props.value?.() ?? ""}
-				onChange={(next) => props.onChange?.(next)}
+				onChange={({ value }) => props.onChange?.(value)}
 				placeholder={props.placeholder ?? "搜索…"}
 				style={{ flex: 1, fontSize: text.sm.size, color: T.foreground }}
 			/>
@@ -1141,7 +1141,7 @@ function InputGroup(props: {
 			</If>
 			<NshInput
 				value={props.value?.() ?? ""}
-				onChange={(next) => props.onChange?.(next)}
+				onChange={({ value }) => props.onChange?.(value)}
 				placeholder={props.placeholder}
 				style={{ flex: 1, fontSize: text.sm.size, color: T.foreground }}
 			/>
@@ -1353,7 +1353,7 @@ function InputOTP(props: {
 				    hoverStyle 清空，宿主默认的聚焦圈 / 悬浮底不要画在这层上。 */}
 				<NshInput
 					value={value()}
-					onChange={commit}
+					onChange={({ value }) => commit(value)}
 					maxLength={props.maxLength}
 					keyboardType={props.pattern === OTP_ONLY_CHARS ? "default" : "number-pad"}
 					autoCapitalize="none"
@@ -1755,8 +1755,8 @@ function Checkbox(props: {
 	return (
 		<View
 			style={{ alignSelf: "flex-start", opacity: props.disabled ? 0.5 : 1 }}
-			onHoverIn={props.disabled ? undefined : () => hovered.set(true)}
-			onHoverOut={props.disabled ? undefined : () => hovered.set(false)}
+			onMouseEnter={props.disabled ? undefined : () => hovered.set(true)}
+			onMouseLeave={props.disabled ? undefined : () => hovered.set(false)}
 		>
 			<Button
 				onPress={props.disabled ? () => {} : props.onToggle}
@@ -1777,8 +1777,8 @@ function Checkbox(props: {
 				>
 					{/* ::before：accent 色层从 70% 绽开到满幅，选中悬停染 hover 色 */}
 					<View
-						pointerEvents="none"
 						style={{
+							pointerEvents: "none",
 							position: "absolute",
 							left: 0,
 							right: 0,
@@ -1797,8 +1797,8 @@ function Checkbox(props: {
 					/>
 					{/* 未选中悬停的浅边框 / 未选中的 invalid 红圈（border-color 淡入的等价） */}
 					<View
-						pointerEvents="none"
 						style={{
+							pointerEvents: "none",
 							position: "absolute",
 							left: 0,
 							right: 0,
@@ -1811,8 +1811,8 @@ function Checkbox(props: {
 						}}
 					/>
 					<View
-						pointerEvents="none"
 						style={{
+							pointerEvents: "none",
 							position: "absolute",
 							left: 0,
 							right: 0,
@@ -1825,7 +1825,7 @@ function Checkbox(props: {
 						}}
 					/>
 					{/* 指示（勾 / 杠 / 自定义图标）持久挂载，画入走 opacity */}
-					<View pointerEvents="none" style={{ opacity: markOpa }}>
+					<View style={{ opacity: markOpa, pointerEvents: "none" }}>
 						<If when={props.indeterminate === true}>
 							<View
 								style={{
@@ -2727,7 +2727,7 @@ function Select(props: {
 	indicatorSize?: number;
 }) {
 	const ownOpen = signal(false);
-	const anchorNode = signal<YNode | null>(null);
+	const anchorNode = signal<ViewRef | null>(null);
 	const isOpen = () => (props.open ? props.open() : ownOpen());
 	const setOpen = (next: boolean) => {
 		ownOpen.set(next);
@@ -3298,7 +3298,7 @@ const SWITCH_SIZE = {
  *  切换是动画值驱动的单棵持久子树——If 双实例切换换的是新节点、建不出
  *  过渡，style 派生值又会冻结：拇指 translateX 300ms、轨道染色 250ms；
  *  悬停色 = 轨内两张 absolute 色层的动画 opacity（hover 事件只有 View 有，
- *  所以外包一层 View 收 onHoverIn/Out）。 */
+ *  所以外包一层 View 收 onMouseEnter/Out）。 */
 function Switch(props: {
 	checked: () => boolean;
 	onChange: (next: boolean) => void;
@@ -3333,7 +3333,7 @@ function Switch(props: {
 		onHover.timing(over && on ? 1 : 0, SWITCH_TINT_MOTION);
 	});
 	const track = (
-		<View onHoverIn={() => hovered.set(true)} onHoverOut={() => hovered.set(false)}>
+		<View onMouseEnter={() => hovered.set(true)} onMouseLeave={() => hovered.set(false)}>
 			<Button
 				onPress={props.disabled ? () => {} : () => props.onChange(!props.checked())}
 				accessibilityLabel={props.label ?? "switch"}
@@ -3352,8 +3352,8 @@ function Switch(props: {
 				hoverStyle={{}}
 			>
 				<View
-					pointerEvents="none"
 					style={{
+						pointerEvents: "none",
 						position: "absolute",
 						left: 0,
 						right: 0,
@@ -3365,8 +3365,8 @@ function Switch(props: {
 					}}
 				/>
 				<View
-					pointerEvents="none"
 					style={{
+						pointerEvents: "none",
 						position: "absolute",
 						left: 0,
 						right: 0,

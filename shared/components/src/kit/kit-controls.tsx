@@ -15,7 +15,7 @@
 // 渐变层 opacity），visibility 可强制、onVisibilityChange 汇报。PressableFeedback = 按下缩放反馈的卡片。
 
 import { Input } from "nsh/base";
-import { Scroll, Text, View, effect, signal, type JSX, type Signal, type YNode  } from "nsh";
+import { Scroll, Text, View, effect, signal, type JSX, type Signal, type ViewRef  } from "nsh";
 import { createAnimatedValue, type AnimatedValue } from "nsh";
 import { PanResponder } from "nsh";
 import { Button } from "nsh/base";
@@ -151,9 +151,9 @@ function Slider(props: {
 	const dim = props.disabled ? 0.5 : 1;
 	const thumb = (anim: AnimatedValue, index: number) => (
 		<View
-			pointerEvents="none"
 			style={{
 				position: "absolute",
+				pointerEvents: "none",
 				...(vertical
 					? { left: 0, right: 0, top: 0, height: 28 }
 					: { left: 0, top: 0, bottom: 0, width: 28 }),
@@ -193,9 +193,9 @@ function Slider(props: {
 	);
 	const capStart = vertical ? (
 		<View
-			pointerEvents="none"
 			style={{
 				position: "absolute",
+				pointerEvents: "none",
 				left: 0,
 				right: 0,
 				bottom: 0,
@@ -207,9 +207,9 @@ function Slider(props: {
 		/>
 	) : (
 		<View
-			pointerEvents="none"
 			style={{
 				position: "absolute",
+				pointerEvents: "none",
 				left: 0,
 				top: 0,
 				bottom: 0,
@@ -222,9 +222,9 @@ function Slider(props: {
 	);
 	const capEnd = vertical ? (
 		<View
-			pointerEvents="none"
 			style={{
 				position: "absolute",
+				pointerEvents: "none",
 				left: 0,
 				right: 0,
 				top: 0,
@@ -236,9 +236,9 @@ function Slider(props: {
 		/>
 	) : (
 		<View
-			pointerEvents="none"
 			style={{
 				position: "absolute",
+				pointerEvents: "none",
 				right: 0,
 				top: 0,
 				bottom: 0,
@@ -252,7 +252,7 @@ function Slider(props: {
 	const track = (
 		<View
 			{...panResponder.panHandlers}
-			onLayout={(bounds) => span.set((vertical ? bounds.size.height : bounds.size.width) - 24)}
+			onLayout={({ bounds }) => span.set((vertical ? bounds.size.height : bounds.size.width) - 24)}
 			style={{
 				position: "relative",
 				...(vertical ? { width: 20, flex: 1 } : { width: "100%", height: 20 }),
@@ -262,9 +262,9 @@ function Slider(props: {
 			}}
 		>
 			<View
-				pointerEvents="none"
 				style={{
 					position: "absolute",
+					pointerEvents: "none",
 					...(vertical
 						? { left: 0, right: 0, top: 12, bottom: 12 }
 						: { left: 12, right: 12, top: 0, bottom: 0 }),
@@ -470,7 +470,7 @@ function Autocomplete(props: {
 	onOpenChange?: (open: boolean) => void;
 }) {
 	const ownOpen = signal(false);
-	const anchorNode = signal<YNode | null>(null);
+	const anchorNode = signal<ViewRef | null>(null);
 	const isOpen = () => (props.open ? props.open() : ownOpen());
 	const setOpen = (next: boolean) => {
 		ownOpen.set(next);
@@ -1116,7 +1116,7 @@ function AutocompleteDemo() {
 function ComboBoxDemo() {
 	const picked = signal("苹果");
 	const open = signal(false);
-	const anchorNode = signal<YNode | null>(null);
+	const anchorNode = signal<ViewRef | null>(null);
 	return (
 		<View style={{ gap: space.x5 }}>
 			<DemoBlock title="基础">
@@ -1284,11 +1284,11 @@ function ScrollShadow(props: {
 						offset.set(next);
 					}
 				}}
-				onLayout={(b) => viewLen.set(vertical ? b.size.height : b.size.width)}
+				onLayout={({ bounds }) => viewLen.set(vertical ? bounds.size.height : bounds.size.width)}
 				style={{ flex: 1 }}
 			>
 				<View
-					onLayout={(b) => contentLen.set(vertical ? b.size.height : b.size.width)}
+					onLayout={({ bounds }) => contentLen.set(vertical ? bounds.size.height : bounds.size.width)}
 					style={{
 						padding: props.contentStyle ? undefined : space.x4,
 						...props.contentStyle,
@@ -1300,9 +1300,9 @@ function ScrollShadow(props: {
 			{vertical ? (
 				<>
 					<View
-						pointerEvents="none"
 						style={{
 							position: "absolute",
+							pointerEvents: "none",
 							top: 0,
 							left: 0,
 							right: 0,
@@ -1312,9 +1312,9 @@ function ScrollShadow(props: {
 						}}
 					/>
 					<View
-						pointerEvents="none"
 						style={{
 							position: "absolute",
+							pointerEvents: "none",
 							bottom: 0,
 							left: 0,
 							right: 0,
@@ -1327,9 +1327,9 @@ function ScrollShadow(props: {
 			) : (
 				<>
 					<View
-						pointerEvents="none"
 						style={{
 							position: "absolute",
+							pointerEvents: "none",
 							top: 0,
 							bottom: 0,
 							left: 0,
@@ -1339,9 +1339,9 @@ function ScrollShadow(props: {
 						}}
 					/>
 					<View
-						pointerEvents="none"
 						style={{
 							position: "absolute",
+							pointerEvents: "none",
 							top: 0,
 							bottom: 0,
 							right: 0,

@@ -140,7 +140,7 @@ function Row(props: {
       <View style={{ minHeight: 54, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 10 }}>
         {props.icon}
         <View style={{ minWidth: 0, flex: 1, justifyContent: "center" }}>
-          <Text numberOfLines={1} style={{ fontSize: 15.5 }}>
+          <Text style={{ numberOfLines: 1, fontSize: 15.5 }}>
             {props.title}
           </Text>
           {props.sub && (
@@ -363,7 +363,7 @@ function AccountSection(props: SettingsProps) {
           <Row
             title="邮箱"
             right={
-              <Text numberOfLines={1} style={{ fontSize: 15, color: "rgba(0,0,0,0.5)" }}>
+              <Text style={{ numberOfLines: 1, fontSize: 15, color: "rgba(0,0,0,0.5)" }}>
                 {USER.email}
               </Text>
             }
@@ -956,10 +956,10 @@ export function SettingsDialog(props: SettingsProps & { onClose: () => void }) {
           >
             <Initials size={34} name={props.prefs().userName} />
             <View style={{ minWidth: 0 }}>
-              <Text numberOfLines={1} style={{ fontSize: 14.5, fontWeight: "500" }}>
+              <Text style={{ numberOfLines: 1, fontSize: 14.5, fontWeight: "500" }}>
                 {props.prefs().userName}
               </Text>
-              <Text numberOfLines={1} style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
+              <Text style={{ numberOfLines: 1, fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
                 Pro 套餐
               </Text>
             </View>
@@ -1117,7 +1117,7 @@ function SettingsIndex(props: { p: SettingsProps; onOpen: (id: SectionId) => voi
           <Text style={{ fontSize: 18, fontWeight: "600", letterSpacing: -0.2 }}>
             {props.p.prefs().userName}
           </Text>
-          <Text numberOfLines={1} style={{ fontSize: 14, color: "rgba(0,0,0,0.5)" }}>
+          <Text style={{ numberOfLines: 1, fontSize: 14, color: "rgba(0,0,0,0.5)" }}>
             {USER.email} · 本机账户
           </Text>
         </View>

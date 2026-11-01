@@ -12,7 +12,7 @@ import { bridgeCommand, liveApprovals, liveTasks, type LiveTask } from "../bridg
 import type { Bot } from "../data"
 import { useIsDesktop } from "../lib"
 import Avatar from "./Avatar"
-import { Icons, type IconsName } from "../../../components/src/Icons"
+import { Icons } from "../../../components/src/Icons"
 import { Spinner } from "./Spinner"
 
 type Kind = "needs" | "working" | "done"
@@ -251,16 +251,15 @@ export default function TasksPage(props: {
     >
       <Avatar look={t.bot} members={t.bot.members} size={42} />
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Text numberOfLines={1} style={{ fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
+        <Text style={{ numberOfLines: 1, fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
           {t.bot.name}
         </Text>
         <Text
-          numberOfLines={1}
-          style={{ marginTop: 1, fontSize: 15.5, fontWeight: "500", letterSpacing: -0.16 }}
+          style={{ numberOfLines: 1, marginTop: 1, fontSize: 15.5, fontWeight: "500", letterSpacing: -0.16 }}
         >
           {t.title}
         </Text>
-        <Text numberOfLines={1} style={{ marginTop: 2, fontSize: 13.5, color: "rgba(0,0,0,0.5)" }}>
+        <Text style={{ numberOfLines: 1, marginTop: 2, fontSize: 13.5, color: "rgba(0,0,0,0.5)" }}>
           {t.detail}
         </Text>
         {t.progress !== undefined && (
@@ -364,10 +363,10 @@ export default function TasksPage(props: {
                   }}
                 >
                   <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text numberOfLines={1} style={{ fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
+                    <Text style={{ numberOfLines: 1, fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
                       {t().state}
                     </Text>
-                    <Text numberOfLines={1} style={{ marginTop: 1, fontSize: 15.5, fontWeight: "500", letterSpacing: -0.16 }}>
+                    <Text style={{ numberOfLines: 1, marginTop: 1, fontSize: 15.5, fontWeight: "500", letterSpacing: -0.16 }}>
                       {t().title}
                     </Text>
                   </View>
@@ -434,105 +433,4 @@ export default function TasksPage(props: {
 
 export type Tab = "home" | "bots" | "tasks" | "settings"
 
-/** 底部标签栏（移动端的 `TabBar`）。 */
-export function TabBar(props: {
-  /** 访问器：按下标签是 tab 信号在变，值传进来会在挂载时定死（COMPAT C-28）。 */
-  tab: () => Tab
-  onChange: (t: Tab) => void
-  unread: () => number
-  needs: () => number
-}) {
-  const isDesktop = useIsDesktop
-  const badge = (id: Tab) => (id === "bots" ? props.unread() : id === "tasks" ? props.needs() : 0)
-  const items: [Tab, string, IconsName][] = [
-    ["home", "主页", "house"],
-    ["bots", "助理", "message-circle"],
-    ["tasks", "任务", "list-checks"],
-    ["settings", "设置", "settings"],
-  ]
-  return (
-    <If when={() => !isDesktop()}>
-      <View
-        style={{
-          position: "absolute",
-          left: 0,
-          right: 0,
-          bottom: 0,
-        zIndex: 30,
-        borderTopWidth: 1,
-        borderTopColor: "rgba(0,0,0,0.07)",
-        backgroundColor: "rgba(255,255,255,0.85)",
-        backdropFilter: "blur(20px) saturate(150%)",
-      }}
-    >
-      <View style={{ height: 58, flexDirection: "row" }}>
-        {items.map(([id, label, icon]) => {
-          // 选中态一律**当场读** `props.tab()`（写进 const 就是挂载快照）。
-          return (
-            <View
-              onPress={() => props.onChange(id)}
-              role="button"
-              accessibilityState={{ selected: props.tab() === id }}
-              style={{
-                flex: 1,
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 3,
-              }}
-            >
-              <View style={{ position: "relative" }}>
-                <Icons
-                  name={icon}
-                  size={25}
-                  strokeWidth={props.tab() === id ? 2.1 : 1.8}
-                  color={props.tab() === id ? "#141414" : "rgba(0,0,0,0.35)"}
-                />
-                {badge(id) > 0 && (
-                  <View
-                    style={{
-                      position: "absolute",
-                      right: -10,
-                      top: -4,
-                      height: 18,
-                      minWidth: 18,
-                      borderRadius: 999,
-                      backgroundColor: "#FF3B30",
-                      paddingHorizontal: 4,
-                      alignItems: "center",
-                      justifyContent: "center",
-                      borderWidth: 2,
-                      borderColor: "#fff",
-                    }}
-                  >
-                    <Text
-                      style={{
-                        fontSize: 11,
-                        fontWeight: "600",
-                        color: "#fff",
-                        fontVariant: ["tabular-nums"],
-                      }}
-                    >
-                      {badge(id)}
-                    </Text>
-                  </View>
-                )}
-              </View>
-              <Text
-                style={{
-                  fontSize: 11,
-                  letterSpacing: -0.11,
-                  fontWeight: props.tab() === id ? "600" : "500",
-                  color: props.tab() === id ? "#141414" : "rgba(0,0,0,0.35)",
-                }}
-              >
-                {label}
-              </Text>
-            </View>
-          )
-        })}
-      </View>
-    </View>
-    </If>
-  )
-}
 

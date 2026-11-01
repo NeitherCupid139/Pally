@@ -1,6 +1,6 @@
 // CustomColorPicker —— 自由颜色选择器：色盘按钮 + 弹出取色面板（ColorArea + ColorSlider 色相条）。
 
-import { Text, View, effect, signal, type YNode } from "nsh"
+import { Text, View, effect, signal, type ViewRef } from "nsh"
 import { KitPopover, TShadow } from "../../../components/src/kit/kit"
 import { ColorArea, ColorSlider, hexToHsv, hsvToHex } from "../../../components/src/kit/kit-colors"
 import { COLORS } from "../data"
@@ -16,7 +16,7 @@ export interface CustomColorPickerProps {
 export function CustomColorPicker(props: CustomColorPickerProps) {
   const size = () => props.size ?? 28
   const open = signal(false)
-  const anchor = signal<YNode | null>(null)
+  const anchor = signal<ViewRef | null>(null)
 
   // 初始 HSV 状态（hue 0..360, sat 0..1, val 0..1）
   const init = hexToHsv(props.color() || "#0485f7")

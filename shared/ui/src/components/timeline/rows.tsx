@@ -36,8 +36,8 @@ export function TimelineRow(props: {
   const hover = signal(false)
   return (
     <View
-      onHoverIn={open ? () => hover.set(true) : undefined}
-      onHoverOut={open ? () => hover.set(false) : undefined}
+      onMouseEnter={open ? () => hover.set(true) : undefined}
+      onMouseLeave={open ? () => hover.set(false) : undefined}
       style={{
         flexDirection: "row",
         alignItems: "stretch",
@@ -110,9 +110,7 @@ export function TimelineRow(props: {
         </View>
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text
-            numberOfLines={1}
-            style={{
-              fontSize: 13.5,
+            style={{ numberOfLines: 1, fontSize: 13.5,
               fontWeight: live ? "600" : "500",
               letterSpacing: -0.15,
               color: live ? "#141414" : "rgba(0,0,0,0.86)",
@@ -121,7 +119,7 @@ export function TimelineRow(props: {
             {e.title}
           </Text>
           <If when={!!e.sub}>
-            <Text numberOfLines={1} style={{ marginTop: 1, fontSize: 11.5, color: "rgba(0,0,0,0.4)" }}>
+            <Text style={{ numberOfLines: 1, marginTop: 1, fontSize: 11.5, color: "rgba(0,0,0,0.4)" }}>
               {e.sub}
             </Text>
           </If>
@@ -146,7 +144,7 @@ export function TimelineRow(props: {
         ) : bot !== null ? (
           <View style={{ flexShrink: 0, flexDirection: "row", alignItems: "center", gap: 5 }}>
             <Avatar look={bot} members={bot.members} size={20} />
-            <Text numberOfLines={1} style={{ maxWidth: 54, fontSize: 11, color: "rgba(0,0,0,0.4)" }}>
+            <Text style={{ numberOfLines: 1, maxWidth: 54, fontSize: 11, color: "rgba(0,0,0,0.4)" }}>
               {bot.name}
             </Text>
           </View>
@@ -219,9 +217,12 @@ export function EntryList(props: {
 }
 
 /** 展开态的当天抬头：日期大字 + 星期 / 相对日 + 件数。 */
-export function AgendaHead(props: { now: Date; day: number; count: number }) {
-  const d = dateOf(props.now, props.day)
-  const rel = props.day === 0 ? "今天" : props.day === -1 ? "昨天" : props.day === 1 ? "明天" : null
+export function AgendaHead(props: { now?: Date; day?: number | (() => number); count?: number | (() => number) }) {
+  const now = props.now ?? new Date()
+  const day = typeof props.day === "function" ? props.day() : (props.day ?? 0)
+  const count = typeof props.count === "function" ? props.count() : (props.count ?? 0)
+  const d = dateOf(now, day)
+  const rel = day === 0 ? "今天" : day === -1 ? "昨天" : day === 1 ? "明天" : null
   return (
     <View
       style={{
@@ -243,7 +244,7 @@ export function AgendaHead(props: { now: Date; day: number; count: number }) {
         </Text>
       </View>
       <Text style={{ flexShrink: 0, fontSize: 12, color: "rgba(0,0,0,0.4)", paddingBottom: 3 }}>
-        {props.count} 项安排
+        {count} 项安排
       </Text>
     </View>
   )

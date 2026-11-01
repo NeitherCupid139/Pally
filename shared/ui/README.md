@@ -33,7 +33,7 @@ src/
     Chat.tsx             # 会话：头部 / 消息流（尾部窗口化）/ Composer
     Sidebar.tsx          # Bot 列表：搜索 / 置顶网格 / 更多菜单
     SidebarBgPicker.tsx  # 侧栏背景档位选择器（花瓣 / 薄雾 / 草地 / 黄昏 / 纯色）
-    Tasks.tsx            # 任务页 + deriveTasks + TabBar
+    Tasks.tsx            # 任务页 + deriveTasks
     Home.tsx             # 主页：widget 看板 + 编辑模式
     Settings.tsx         # 设置：移动端 Page / 桌面端 Modal（SettingsDialog）
     Onboarding.tsx       # 引导流程（含「一键导入模型」卡）

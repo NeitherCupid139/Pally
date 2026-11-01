@@ -39,13 +39,15 @@ export const uid = (p = "m") =>
 export const isWide = () => windowSize().width >= 768
 
 /**
- * 是否按桌面布局渲染（`windowSize()` 响应式 + `platform.idiom`，不需订阅）：
- * `windowSize()` 是 NSH 的响应式访问器，读它的组件会在尺寸变化时重渲。
+ * 是否按桌面布局渲染：
+ * 桌面宿主（macOS / Windows / Linux）始终为桌面；
+ * 移动或其它平台下窗口宽度达到 768pt 时亦按桌面布局渲染。
+ * 避免桌面端启动首帧 windowSize 为 0 时被误判为移动端。
  */
-export const useIsDesktop = () => isDesktop() && isWide()
+export const useIsDesktop = () => isDesktop() || isWide()
 
 /** 旧 `Platform.isDesktop`：macOS / Windows / Linux，以及带鼠标的宽浏览器视口。 */
-export const isDesktop = () => platform.idiom === "desktop"
+export const isDesktop = () => platform.idiom === "desktop" || platform.desktop
 
 /** 当前安全区（供自定义 padding 使用；`SafeAreaView` 之外的场景）。 */
 export const px = (n: number) => n

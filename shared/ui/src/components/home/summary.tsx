@@ -87,11 +87,11 @@ export function RowDetails(props: {
               }}
             />
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Text numberOfLines={1} style={{ fontSize: 13, fontWeight: "500", color: "#141414" }}>
+              <Text style={{ numberOfLines: 1, fontSize: 13, fontWeight: "500", color: "#141414" }}>
                 {d.title}
               </Text>
               {!!d.sub && (
-                <Text numberOfLines={1} style={{ marginTop: 1, fontSize: 11.5, color: "rgba(0,0,0,0.42)" }}>
+                <Text style={{ numberOfLines: 1, marginTop: 1, fontSize: 11.5, color: "rgba(0,0,0,0.42)" }}>
                   {d.sub}
                 </Text>
               )}
@@ -110,7 +110,7 @@ export function RowDetails(props: {
         }}
       >
         <Icons name="chevron-right" size={13} color="rgba(0,0,0,0.35)" />
-        <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, fontSize: 12, color: "rgba(0,0,0,0.5)" }}>
+        <Text style={{ numberOfLines: 1, flex: 1, minWidth: 0, fontSize: 12, color: "rgba(0,0,0,0.5)" }}>
           {props.hint}
         </Text>
       </View>
@@ -161,9 +161,7 @@ export function SummaryRow(props: {
         triggerStyle={{ flex: 1, minWidth: 0, alignSelf: "center" }}
       >
         <Text
-          numberOfLines={2}
-          style={{
-            fontSize: props.desktop ? 17 : 15.5,
+          style={{ numberOfLines: 2, fontSize: props.desktop ? 17 : 15.5,
             lineHeight: props.desktop ? 25 : 23,
             letterSpacing: -0.15,
             color: "rgba(0,0,0,0.42)",

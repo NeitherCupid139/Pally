@@ -380,9 +380,7 @@ function DraftView(props: {
         </Text>
       )}
       <Text
-        numberOfLines={props.compact ? 3 : undefined}
-        style={{
-          marginTop: 4,
+        style={{ numberOfLines: props.compact ? 3 : undefined, marginTop: 4,
           fontSize: 14,
           lineHeight: 21,
           color: "rgba(0,0,0,0.7)",
@@ -617,8 +615,7 @@ function PermissionCard(props: {
                   {APPS[app].name}
                 </Text>
                 <Text
-                  numberOfLines={1}
-                  style={{ fontSize: 13, color: "rgba(0,0,0,0.5)" }}
+                  style={{ numberOfLines: 1, fontSize: 13, color: "rgba(0,0,0,0.5)" }}
                 >
                   {scope}
                 </Text>
@@ -765,7 +762,7 @@ function ReportCard(props: { m: () => Extract<Message, { kind: "report" }> }) {
               borderTopColor: "rgba(0,0,0,0.05)",
             }}
           >
-            <Text numberOfLines={1} style={{ flex: 1, fontSize: 14, fontWeight: "500" }}>
+            <Text style={{ numberOfLines: 1, flex: 1, fontSize: 14, fontWeight: "500" }}>
               {r.title}
             </Text>
             <Text

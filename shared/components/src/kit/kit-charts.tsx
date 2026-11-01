@@ -516,14 +516,14 @@ export function CartesianChart(props: CartesianChartProps) {
 	return (
 		<View
 			style={{ width: "100%", height }}
-			onHoverMove={(e) => {
+			onMouseMove={(e) => {
 				const w = boxW();
 				if (w <= 0) return;
 				const plotW = w - padLeft - padRight;
 				const band = plotW / Math.max(1, props.rows.length);
 				hovered.set(nearestIndex(e.position.x, padLeft, band, props.rows.length));
 			}}
-			onHoverOut={() => hovered.set(-1)}
+			onMouseLeave={() => hovered.set(-1)}
 			onPress={() => {
 				const idx = hoverIndex();
 				if (idx >= 0) props.onSelectIndex?.(idx);
@@ -1053,7 +1053,7 @@ export function RadarChart(props: RadarChartProps) {
 	return (
 		<View
 			style={{ width: "100%", height, alignItems: "center" }}
-			onHoverMove={(e) => {
+			onMouseMove={(e) => {
 				const w = boxW();
 				const h = boxH();
 				if (w <= 0) return;
@@ -1072,7 +1072,7 @@ export function RadarChart(props: RadarChartProps) {
 				const idx = Math.round((angle / (Math.PI * 2)) * steps) % steps;
 				hovered.set(idx);
 			}}
-			onHoverOut={() => hovered.set(-1)}
+			onMouseLeave={() => hovered.set(-1)}
 		>
 			<Canvas
 				style={{ width: "100%", height }}
@@ -1321,7 +1321,7 @@ export function RadialChart(props: RadialChartProps) {
 	return (
 		<View
 			style={{ width: "100%", height, alignItems: "center" }}
-			onHoverOut={() => hovered.set(-1)}
+			onMouseLeave={() => hovered.set(-1)}
 		>
 			<Canvas
 				style={{ width: "100%", height }}

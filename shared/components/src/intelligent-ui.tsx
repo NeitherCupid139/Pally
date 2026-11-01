@@ -242,8 +242,7 @@ export function IntelligentUI(props: IntelligentUIProps) {
 
 	return (
 		<View
-			style={{
-				width: props.width ?? "100%",
+			style={{ objectFit: "cover", width: props.width ?? "100%",
 				padding: props.padding ?? 0,
 				backgroundColor: props.background ?? "transparent",
 			}}
@@ -1371,7 +1370,7 @@ function UIImage(props: { node: CallNode; runtime: UIRuntime; scope?: UIScope })
 	const r = Number.isNaN(radiusRaw) ? 12 : radiusRaw;
 	return (
 		<View style={{ width: "100%", borderRadius: r, overflow: "hidden", backgroundColor: T.surfaceSecondary }}>
-			<Image src={src} style={{ width: "100%", height: 180 }} resizeMode="cover" />
+			<Image src={src} style={{ width: "100%", height: 180 }} />
 		</View>
 	);
 }

@@ -14,7 +14,7 @@
 // `MenuBody` / `MenuEntry` 已导出（2026-10-27）：app 的菜单不再自绘——`shared/ui`
 // 的侧边栏 bot 菜单与 Composer「添加」菜单都直接复用它。
 
-import { Text, View, effect, signal, type JSX, type ViewStyle, type YNode } from "nsh";
+import { Text, View, effect, signal, type JSX, type ViewStyle, type ViewRef } from "nsh";
 import { createAnimatedValue, type Easing } from "nsh";
 import { Button } from "nsh/base";
 import { radius, space, text } from "./tokens";
@@ -27,15 +27,15 @@ import { DemoBlock, KitPopover, StyledButton, T, TShadow } from "./kit";
 
 /** 面包屑链接（.breadcrumbs__link）：14/20 medium muted、hover 下划线
  *  （CSS data-hovered，无色变）；hover 换字色/加下划线 = 外层 View 收
- *  onHoverIn/Out + 信号 + 双 Text 实例（hoverFg 供定制档把 hover 色换成
+ *  onMouseEnter/Out + 信号 + 双 Text 实例（hoverFg 供定制档把 hover 色换成
  *  accent）。isDisabled 在 CSS 无视觉降级，只去掉 hover 与按压。 */
 function BreadcrumbLink(props: { label: string; disabled?: boolean; hoverFg?: string }) {
 	const hover = signal(false);
 	return (
 		<View
 			style={{ flexShrink: 0 }}
-			onHoverIn={props.disabled ? undefined : () => hover.set(true)}
-			onHoverOut={props.disabled ? undefined : () => hover.set(false)}
+			onMouseEnter={props.disabled ? undefined : () => hover.set(true)}
+			onMouseLeave={props.disabled ? undefined : () => hover.set(false)}
 		>
 			<Button onPress={() => {}} accessibilityLabel={props.label} style={{}} hoverStyle={{}}>
 				<If
@@ -408,9 +408,9 @@ function Tabs(props: {
 
 	const indicator = (
 		<View
-			pointerEvents="none"
-			style={
-				secondary
+			style={{
+				pointerEvents: "none",
+				...(secondary
 					? {
 							position: "absolute",
 							left: 0,
@@ -430,21 +430,21 @@ function Tabs(props: {
 							backgroundColor: T.surface,
 							boxShadow: TShadow.surface,
 							transform: [{ translateX: shift }],
-						}
-			}
+						}),
+			}}
 		/>
 	);
 	const tab = (label: string, index: number) => (
 		<View
 			style={{ flex: 1, position: "relative" }}
-			onLayout={(bounds) => {
+			onLayout={({ bounds }) => {
 				// 同值不重设，免得每轮布局都把动画值拍回去。
 				if (origins[index]() !== bounds.origin.x) origins[index].set(bounds.origin.x);
 			}}
-			onHoverIn={() => {
+			onMouseEnter={() => {
 				if (current !== index) dim[index].timing(0.7, TAB_MOTION);
 			}}
-			onHoverOut={() => dim[index].timing(1, TAB_MOTION)}
+			onMouseLeave={() => dim[index].timing(1, TAB_MOTION)}
 		>
 			{index === 0 && indicator}
 			<Button
@@ -623,7 +623,7 @@ export function MenuBody(props: { items: MenuEntry[]; picked: () => string; onPi
 
 function MenuDemo() {
 	const open = signal(false);
-	const anchorNode = signal<YNode | null>(null);
+	const anchorNode = signal<ViewRef | null>(null);
 	const picked = signal("Account Settings");
 	const items: MenuEntry[] = [
 		{ label: "个人资料", icon: "user" },
@@ -666,7 +666,7 @@ function MenuDemo() {
 
 function DropdownDemo() {
 	const open = signal(false);
-	const anchorNode = signal<YNode | null>(null);
+	const anchorNode = signal<ViewRef | null>(null);
 	const picked = signal("");
 	return (
 		<View style={{ gap: space.x5 }}>

@@ -67,7 +67,7 @@ export default function Timeline(props: {
   /** 点助理事件时打开它的会话（App 传入 select）。 */
   onOpenBot: (id: string) => void
   /** 桌面 = 停靠列 / 展开占满主内容区；移动 = 占满整行（整页）。 */
-  desktop: boolean
+  desktop: boolean | (() => boolean)
   /** 侧栏多标签选中页：当前电脑 / 资源 / 交付文件 / 时间线。 */
   tab?: () => SidePanelTab
   onTabChange?: (t: SidePanelTab) => void
@@ -81,6 +81,7 @@ export default function Timeline(props: {
     if (props.onTabChange) props.onTabChange(t)
     internalTab.set(t)
   }
+  const isDesk = () => (typeof props.desktop === "function" ? (props.desktop as () => boolean)() : !!props.desktop)
   const currentBot = () => (props.bot ? props.bot() : null) ?? CLI_BOT
   // 选中日 = **相对今天的天数**（月历选 5 天条之外的日期也能表达）。
   const day = signal(0)
@@ -186,24 +187,20 @@ export default function Timeline(props: {
   const slide = a.interpolate({ inputRange: [0, 1], outputRange: [props.desktop ? 24 : 22, 0] })
 
   return (
-    <If when={props.visible()}>
+    <If when={() => props.visible()}>
       <View
         style={{
           // 展开 = flex 1 占满主内容区；停靠 = 桌面 396 / 移动整行。
-          flexShrink: props.full() ? 1 : 0,
-          width: props.full() ? "100%" : props.desktop ? 396 : "100%",
-          maxWidth: props.full() ? undefined : props.desktop ? undefined : "100%",
-          flex: props.full() ? 1 : props.desktop ? 0 : 1,
-          minWidth: props.full() ? 0 : undefined,
+          flexShrink: 0,
+          width: props.full() ? "100%" : isDesk() ? 396 : "100%",
+          maxWidth: props.full() ? undefined : isDesk() ? undefined : "100%",
+          flex: props.full() ? 1 : isDesk() ? 0 : 1,
+          minWidth: props.full() ? 0 : isDesk() ? 396 : undefined,
           flexDirection: "column",
           backgroundColor: PANEL,
-          borderLeftWidth: props.desktop ? 1 : 0,
+          borderLeftWidth: isDesk() ? 1 : 0,
           borderLeftColor: "rgba(0,0,0,0.06)",
           overflow: "hidden",
-          opacity: settled() ? 1 : a.interpolate({ inputRange: [0, 1], outputRange: [0.55, 1] }),
-          transform: settled()
-            ? undefined
-            : [{ translateX: props.desktop ? slide : 0 }, { translateY: props.desktop ? 0 : slide }],
         }}
       >
         {/* 头：4 个 Tab 切换 + 全屏/收起 + 关闭 */}
@@ -259,7 +256,7 @@ export default function Timeline(props: {
                 size="md"
                 onPress={() => props.onFull(false)}
               />
-            ) : props.desktop ? (
+            ) : isDesk() ? (
               <StyledButton
                 label="全屏"
                 icon="maximize-2"
@@ -274,22 +271,22 @@ export default function Timeline(props: {
         </View>
 
         {/* Tab 1: 当前电脑 */}
-        <If when={curTab() === "computer"}>
-          <ComputerTab bot={currentBot} full={() => props.full()} desktop={props.desktop} />
+        <If when={() => curTab() === "computer"}>
+          <ComputerTab bot={currentBot} full={() => props.full()} desktop={isDesk()} />
         </If>
 
         {/* Tab 2: 资源 */}
-        <If when={curTab() === "resources"}>
+        <If when={() => curTab() === "resources"}>
           <ResourcesTab full={() => props.full()} />
         </If>
 
         {/* Tab 3: 交付文件 */}
-        <If when={curTab() === "deliverables"}>
+        <If when={() => curTab() === "deliverables"}>
           <DeliverablesTab full={() => props.full()} />
         </If>
 
         {/* Tab 4: 时间线 */}
-        <If when={curTab() === "timeline"}>
+        <If when={() => curTab() === "timeline"}>
 
         {/* 展开态：完整日历（月历 + 议程 / 自动化两页），占满主内容区、无遮罩。 */}
         <If when={props.full()}>
@@ -383,6 +380,7 @@ export default function Timeline(props: {
             edge={PANEL}
             contentStyle={{ paddingHorizontal: 12, paddingTop: 4, paddingBottom: 28 }}
           >
+            <AgendaHead now={now} day={day()} count={entries().length} />
             <EntryList
               entries={entries}
               nowIdx={() => nowIdx()}

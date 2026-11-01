@@ -112,8 +112,8 @@ export function FlippableBadgeCard(props: {
       >
         {/* 正面：SpaceXSI 经典深海蓝工牌面 */}
         <View
-          pointerEvents={flipped() ? "none" : "auto"}
           style={{
+            pointerEvents: flipped() ? "none" : "auto",
             position: "absolute",
             left: 0,
             top: 0,
@@ -163,9 +163,7 @@ export function FlippableBadgeCard(props: {
               {props.bot.name}
             </Text>
             <Text
-              numberOfLines={2}
-              style={{
-                fontSize: 13,
+              style={{ numberOfLines: 2, fontSize: 13,
                 lineHeight: 18,
                 color: "rgba(255,255,255,0.8)",
                 textAlign: "center",
@@ -225,8 +223,8 @@ export function FlippableBadgeCard(props: {
 
         {/* 反面：SpaceXSI 经典白底权益面 */}
         <View
-          pointerEvents={flipped() ? "auto" : "none"}
           style={{
+            pointerEvents: flipped() ? "auto" : "none",
             position: "absolute",
             left: 0,
             top: 0,

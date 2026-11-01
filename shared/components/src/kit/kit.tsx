@@ -4,7 +4,7 @@
 // 色值是其 oklch 主题变量精确换算成 sRGB 的结果（soft 档保留 alpha），尺寸 /
 // 圆角 / 字号按其组件 css 的桌面档。各套件页不自己调色，一律从这里取。
 
-import { Overlay, Text, View, type Align, type JSX, type Placement, type ViewStyle, type YNode } from "nsh";
+import { Overlay, Text, View, type Align, type JSX, type Placement, type ViewStyle, type ViewRef } from "nsh";
 import { Button, Tooltip } from "nsh/base";
 import { Canvas, Path2D } from "nsh";
 import { space, text } from "./tokens";
@@ -264,7 +264,7 @@ export function DemoBlock(props: {
  *  等）是自带底色阴影的整卡，不用再包样式。 */
 export function KitPopover(props: {
 	open: () => boolean;
-	anchor: () => YNode | null;
+	anchor: () => ViewRef | null;
 	/** 面板宽；不传按内容收缩。 */
 	width?: number;
 	placement?: Placement;
@@ -340,7 +340,7 @@ function TooltipArrow(props: { placement: Placement }) {
  *  触摸屏没有悬浮，不显示（HeroUI 的 Tooltip 本来就是指针 / 焦点组件）。
  *  2026-10-26 前是 `onPress` 切换 + KitPopover，人工报「不能悬浮出现」后改；
  *  这是仓库里 `tooltip` 属性的首次使用，宿主若不渲染，回退路径是包壳 View 的
- *  `onHoverIn` / `onHoverOut` 驱动信号 + KitPopover，只改本函数内部。
+ *  `onMouseEnter` / `onMouseLeave` 驱动信号 + KitPopover，只改本函数内部。
  *
  *  children 是触发器，包进一层 `alignSelf: flex-start` 的 View（即
  *  `.tooltip__trigger` 的 inline-block），Button / Avatar / Chip 任何触发器走同

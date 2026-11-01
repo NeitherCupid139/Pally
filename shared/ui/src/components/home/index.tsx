@@ -244,7 +244,7 @@ export default function Home(props: {
           }}
         >
           {/* 工作面板开着时这枚入口钮收起（人工指示），关闭后才重新出现。Outline 效果（variant 3）。 */}
-          <If when={!props.timelineOpen()}>
+          <If when={() => !props.timelineOpen()}>
             <StyledButton
               label="打开右侧面板"
               icon="panel-right"
@@ -495,10 +495,10 @@ export default function Home(props: {
                         {WIDGETS[id].icon}
                       </View>
                       <View style={{ minWidth: 0, flex: 1 }}>
-                        <Text numberOfLines={1} style={{ fontSize: 15, fontWeight: "500", letterSpacing: -0.2 }}>
+                        <Text style={{ numberOfLines: 1, fontSize: 15, fontWeight: "500", letterSpacing: -0.2 }}>
                           {WIDGETS[id].name}
                         </Text>
-                        <Text numberOfLines={1} style={{ fontSize: 13, color: "rgba(0,0,0,0.45)" }}>
+                        <Text style={{ numberOfLines: 1, fontSize: 13, color: "rgba(0,0,0,0.45)" }}>
                           {WIDGETS[id].desc}
                         </Text>
                       </View>

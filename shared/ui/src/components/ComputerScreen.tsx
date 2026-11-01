@@ -21,7 +21,7 @@ function useMeasuredSize() {
   const size = signal<{ w: number; h: number } | null>(null)
   return {
     size,
-    onLayout: (bounds: Bounds) =>
+    onLayout: ({ bounds }: { bounds: Bounds }) =>
       size.set({ w: bounds.size.width, h: bounds.size.height }),
   }
 }
@@ -260,7 +260,7 @@ function Login(props: {
             autoCapitalize="none"
             autoCorrect={false}
             value={email()}
-            onChange={email.set}
+            onChange={({ value }: { value: string }) => email.set(value)}
             readonly={!props.interactive}
             autoFocus={props.interactive}
             style={field}
@@ -271,7 +271,7 @@ function Login(props: {
             autoCapitalize="none"
             autoCorrect={false}
             value={pw()}
-            onChange={pw.set}
+            onChange={({ value }: { value: string }) => pw.set(value)}
             readonly={!props.interactive}
             onSubmit={submit}
             style={field}
@@ -362,7 +362,6 @@ function Accounts(props: { scanning: boolean }) {
         <View style={{ position: "relative" }}>
           {props.scanning && (
             <View
-              pointerEvents="none"
               style={{
                 position: "absolute",
                 left: 0,
@@ -376,6 +375,7 @@ function Accounts(props: { scanning: boolean }) {
                 animationName: "pulse",
                 animationDuration: "1.6s",
                 animationIterationCount: "infinite",
+                pointerEvents: "none",
               }}
             />
           )}
@@ -423,8 +423,7 @@ function Accounts(props: { scanning: boolean }) {
 export function BotCursor(props: { name: string; color: string }) {
   return (
     <View
-      pointerEvents="none"
-      style={{ position: "absolute", left: "40%", top: "40%", zIndex: 10 }}
+      style={{ position: "absolute", left: "40%", top: "40%", zIndex: 10, pointerEvents: "none" }}
     >
       <Canvas
         style={{ width: 18, height: 18 }}

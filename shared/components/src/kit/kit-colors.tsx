@@ -16,7 +16,7 @@
 // 布尔当 prop、或把 `frac()` 算进 const 再喂样式，都是挂载时拍下的快照——
 // 点色板圆环不动、拖色域拇指不动，就是这次报的「无法选择颜色」。
 
-import { PanResponder, Text, View, signal, type YNode } from "nsh";
+import { PanResponder, Text, View, signal, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import { space, text } from "./tokens";
 import { DemoBlock, KitPopover, T, TShadow } from "./kit";
@@ -174,8 +174,8 @@ function ColorArea(props: {
 			{/* 底色单独一层并裁圆角：拇指是它的兄弟，贴边 / 贴角时不会被
 			    `overflow: hidden` 切掉一块。 */}
 			<View
-				pointerEvents="none"
 				style={{
+					pointerEvents: "none",
 					position: "absolute",
 					left: 0,
 					top: 0,
@@ -187,8 +187,8 @@ function ColorArea(props: {
 				}}
 			/>
 			<View
-				pointerEvents="none"
 				style={{
+					pointerEvents: "none",
 					position: "absolute",
 					left: props.sat() * span,
 					top: (1 - props.val()) * span,
@@ -266,8 +266,8 @@ function ColorSlider(props: {
 		<View {...pan.panHandlers} style={{ width: trackW, height: trackH }}>
 			{/* 色带裁圆角、拇指做兄弟节点（同 ColorArea：贴边不被切）。 */}
 			<View
-				pointerEvents="none"
 				style={{
+					pointerEvents: "none",
 					position: "absolute",
 					left: 0,
 					top: 0,
@@ -282,8 +282,8 @@ function ColorSlider(props: {
 				}}
 			/>
 			<View
-				pointerEvents="none"
 				style={{
+					pointerEvents: "none",
 					position: "absolute",
 					left: vertical ? 2 : clamp01(props.value()) * span,
 					top: vertical ? (1 - clamp01(props.value())) * span : 2,
@@ -347,7 +347,7 @@ function ColorFieldDemo() {
 
 function ColorPickerDemo() {
 	const open = signal(false);
-	const anchorNode = signal<YNode | null>(null);
+	const anchorNode = signal<ViewRef | null>(null);
 	// 唯一真源是 HSV 三元组：hex 每次现算，色板点选反解回三元组。
 	const hue = signal(208);
 	const sat = signal(0.98);

@@ -72,7 +72,7 @@ function CityMap() {
   return (
     <View
       style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }}
-      onLayout={(bounds) => size.set({ w: bounds.size.width, h: bounds.size.height })}
+      onLayout={({ bounds }) => size.set({ w: bounds.size.width, h: bounds.size.height })}
     >
       <Canvas
         style={{
@@ -148,7 +148,7 @@ function RegionMap(props: { moving?: boolean }) {
   return (
     <View
       style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }}
-      onLayout={(bounds) => size.set({ w: bounds.size.width, h: bounds.size.height })}
+      onLayout={({ bounds }) => size.set({ w: bounds.size.width, h: bounds.size.height })}
     >
       <Canvas
         style={{
@@ -292,8 +292,7 @@ function HotelsBookedCard(props: {
         <View style={{ position: "relative", height: 208 }}>
           <Image
             src={h.image}
-            resizeMode="cover"
-            style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }}
+            style={{ objectFit: "cover", position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }}
           />
           <View
             style={{
@@ -358,10 +357,10 @@ function HotelsBookedCard(props: {
                 }}
               >
                 <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.45)" }}>{k}</Text>
-                <Text numberOfLines={1} style={{ marginTop: 2, fontSize: 14.5, fontWeight: "600", letterSpacing: -0.2 }}>
+                <Text style={{ numberOfLines: 1, marginTop: 2, fontSize: 14.5, fontWeight: "600", letterSpacing: -0.2 }}>
                   {v}
                 </Text>
-                <Text numberOfLines={1} style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
+                <Text style={{ numberOfLines: 1, fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
                   {s}
                 </Text>
               </View>
@@ -411,10 +410,10 @@ function HotelsPickerCard(props: {
         <View style={{ minWidth: 0, flexDirection: "row", alignItems: "center", gap: 10 }}>
           <AppTile app="booking" size={28} />
           <View style={{ minWidth: 0 }}>
-            <Text numberOfLines={1} style={{ fontSize: 16, fontWeight: "600", letterSpacing: -0.2 }}>
+            <Text style={{ numberOfLines: 1, fontSize: 16, fontWeight: "600", letterSpacing: -0.2 }}>
               {props.m().city} · {props.m().dates}
             </Text>
-            <Text numberOfLines={1} style={{ fontSize: 13, color: "rgba(0,0,0,0.45)" }}>
+            <Text style={{ numberOfLines: 1, fontSize: 13, color: "rgba(0,0,0,0.45)" }}>
               {props.m().nights} 晚 · {props.m().guests} · 每晚 $400 以内
             </Text>
           </View>
@@ -504,8 +503,7 @@ function HotelsPickerCard(props: {
               <View style={{ position: "relative", height: 132 }}>
                 <Image
                   src={h.image}
-                  resizeMode="cover"
-                  style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }}
+                  style={{ objectFit: "cover", position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }}
                 />
                 {h.pick && (
                   <View
@@ -532,10 +530,10 @@ function HotelsPickerCard(props: {
               <View style={{ padding: 12 }}>
                 <View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
                   <View style={{ minWidth: 0 }}>
-                    <Text numberOfLines={1} style={{ fontSize: 15, fontWeight: "600", letterSpacing: -0.2 }}>
+                    <Text style={{ numberOfLines: 1, fontSize: 15, fontWeight: "600", letterSpacing: -0.2 }}>
                       {h.name}
                     </Text>
-                    <Text numberOfLines={1} style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
+                    <Text style={{ numberOfLines: 1, fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
                       {h.area} · {h.note}
                     </Text>
                   </View>
@@ -636,7 +634,7 @@ export function RideCard(props: {
             <Text style={{ fontSize: 16, fontWeight: "600", letterSpacing: -0.2 }}>
               机场接机
             </Text>
-            <Text numberOfLines={1} style={{ fontSize: 13, color: "rgba(0,0,0,0.45)" }}>
+            <Text style={{ numberOfLines: 1, fontSize: 13, color: "rgba(0,0,0,0.45)" }}>
               {props.m().when}
             </Text>
           </View>
@@ -690,7 +688,7 @@ export function RideCard(props: {
                 }}
               >
                 <Icons name="map-pin" size={13} color="#fff" />
-                <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: "600", color: "#fff" }}>
+                <Text style={{ numberOfLines: 1, fontSize: 12, fontWeight: "600", color: "#fff" }}>
                   {props.m().to.name}
                 </Text>
               </View>
@@ -739,10 +737,10 @@ export function RideCard(props: {
               )}
             </View>
             <View style={{ minWidth: 0, paddingBottom: 12 }}>
-              <Text numberOfLines={1} style={{ fontSize: 14.5, fontWeight: "500" }}>
+              <Text style={{ numberOfLines: 1, fontSize: 14.5, fontWeight: "500" }}>
                 {p.name}
               </Text>
-              <Text numberOfLines={1} style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
+              <Text style={{ numberOfLines: 1, fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
                 {p.sub}
               </Text>
             </View>
@@ -780,7 +778,7 @@ export function RideCard(props: {
                   </Text>
                 </View>
               </View>
-              <Text numberOfLines={1} style={{ fontSize: 13, color: "rgba(0,0,0,0.5)" }}>
+              <Text style={{ numberOfLines: 1, fontSize: 13, color: "rgba(0,0,0,0.5)" }}>
                 {opt()?.name ?? ""} · {props.m().driver!.car}
               </Text>
             </View>
@@ -842,14 +840,14 @@ export function RideCard(props: {
                     <Icons name="car" size={22} />
                   </View>
                   <View style={{ minWidth: 0, flex: 1 }}>
-                    <Text numberOfLines={1} style={{ fontSize: 14.5, fontWeight: "600", letterSpacing: -0.2 }}>
+                    <Text style={{ numberOfLines: 1, fontSize: 14.5, fontWeight: "600", letterSpacing: -0.2 }}>
                       {o.name}
                       <Text style={{ fontWeight: "400", color: "rgba(0,0,0,0.4)" }}>
                         {" "}
                         · {o.seats} 座
                       </Text>
                     </Text>
-                    <Text numberOfLines={1} style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
+                    <Text style={{ numberOfLines: 1, fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
                       {o.desc}
                     </Text>
                   </View>
@@ -896,7 +894,7 @@ export function PrCard(props: {
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
         <View style={{ minWidth: 0, flexDirection: "row", alignItems: "center", gap: 10 }}>
           <AppTile app="github" size={28} />
-          <Text numberOfLines={1} style={{ fontSize: 13.5, color: "rgba(0,0,0,0.5)" }}>
+          <Text style={{ numberOfLines: 1, fontSize: 13.5, color: "rgba(0,0,0,0.5)" }}>
             {props.m().repo} <Text style={{ color: "rgba(0,0,0,0.35)" }}>#{props.m().number}</Text>
           </Text>
         </View>
@@ -929,7 +927,7 @@ export function PrCard(props: {
           }}
         >
           <Icons name="git-branch" size={13} color="rgba(0,0,0,0.7)" />
-          <Text numberOfLines={1} style={{ ...MONO, fontSize: 12, color: "rgba(0,0,0,0.7)" }}>
+          <Text style={{ numberOfLines: 1, ...MONO, fontSize: 12, color: "rgba(0,0,0,0.7)" }}>
             {props.m().branch}
           </Text>
         </View>
@@ -1044,9 +1042,7 @@ export function PrCard(props: {
                     {l.t === "add" ? "+" : l.t === "del" ? "−" : ""}
                   </Text>
                   <Text
-                    numberOfLines={1}
-                    style={{
-                      flex: 1,
+                    style={{ numberOfLines: 1, flex: 1,
                       paddingRight: 16,
                       fontSize: 12,
                       lineHeight: 20.4,
@@ -1089,7 +1085,7 @@ export function PrCard(props: {
               <Icons name="check" size={11} strokeWidth={3} color="#fff" />
             </View>
             <Text style={{ flexShrink: 0, fontSize: 14, fontWeight: "500" }}>{c.name}</Text>
-            <Text numberOfLines={1} style={{ marginLeft: "auto", minWidth: 0, flexShrink: 1, textAlign: "right", fontSize: 13, color: "rgba(0,0,0,0.45)" }}>
+            <Text style={{ numberOfLines: 1, marginLeft: "auto", minWidth: 0, flexShrink: 1, textAlign: "right", fontSize: 13, color: "rgba(0,0,0,0.45)" }}>
               {c.detail}
             </Text>
           </View>
@@ -1131,7 +1127,7 @@ function Sparkline() {
   return (
     <View
       style={{ marginTop: 4, height: 56, width: "100%" }}
-      onLayout={(bounds) => size.set({ w: bounds.size.width, h: bounds.size.height })}
+      onLayout={({ bounds }) => size.set({ w: bounds.size.width, h: bounds.size.height })}
     >
       <Canvas
         style={{ width: size()?.w ?? 0, height: size()?.h ?? 0 }}
@@ -1187,7 +1183,7 @@ export function DeployCard(props: { m: () => Extract<Message, { kind: "deploy" }
         <View style={{ minWidth: 0, flexDirection: "row", alignItems: "center", gap: 10 }}>
           <AppTile app="cloudflare" size={28} />
           <View style={{ minWidth: 0 }}>
-            <Text numberOfLines={1} style={{ ...MONO, fontSize: 15, fontWeight: "600", letterSpacing: -0.2 }}>
+            <Text style={{ numberOfLines: 1, ...MONO, fontSize: 15, fontWeight: "600", letterSpacing: -0.2 }}>
               {props.m().worker}
             </Text>
             <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.45)" }}>
@@ -1267,9 +1263,7 @@ export function DeployCard(props: { m: () => Extract<Message, { kind: "deploy" }
         </View>
         {logs().map((l, i) => (
           <Text
-            numberOfLines={1}
-            style={{
-              ...MONO,
+            style={{ numberOfLines: 1, ...MONO,
               fontSize: 12,
               lineHeight: 21,
               color: l.startsWith("$")
@@ -1313,7 +1307,7 @@ export function DeployCard(props: { m: () => Extract<Message, { kind: "deploy" }
                   boxShadow: "0 0 0 1px rgba(0,0,0,.05)",
                 }}
               >
-                <Text numberOfLines={1} style={{ fontSize: 12, color: "rgba(0,0,0,0.45)" }}>
+                <Text style={{ numberOfLines: 1, fontSize: 12, color: "rgba(0,0,0,0.45)" }}>
                   {x.label}
                 </Text>
                 <Text
@@ -1358,10 +1352,10 @@ export function DeployCard(props: { m: () => Extract<Message, { kind: "deploy" }
           >
             <Icons name="globe" size={18} color="rgba(0,0,0,0.45)" />
             <View style={{ minWidth: 0, flex: 1 }}>
-              <Text numberOfLines={1} style={{ ...MONO, fontSize: 13.5, fontWeight: "500" }}>
+              <Text style={{ numberOfLines: 1, ...MONO, fontSize: 13.5, fontWeight: "500" }}>
                 {props.m().url}
               </Text>
-              <Text numberOfLines={1} style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
+              <Text style={{ numberOfLines: 1, fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
                 版本 {props.m().version} · 330+ 城市在服务
               </Text>
             </View>

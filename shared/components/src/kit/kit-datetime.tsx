@@ -11,7 +11,7 @@
 // default-soft；字段 = 字段框 + 末位日历/时钟图标；Picker 浮层自绘）待各自
 // 文档的 1:1 轮次。
 
-import { Scroll, Text, View, signal, type JSX, type ViewStyle, type YNode } from "nsh";
+import { Scroll, Text, View, signal, type JSX, type ViewStyle, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import { shadow, space, text } from "./tokens";
 import { Icons, type IconsName } from "../Icons";
@@ -952,7 +952,7 @@ function DateFieldDemo() {
 
 function DatePickerDemo() {
 	const open = signal(false);
-	const anchorNode = signal<YNode | null>(null);
+	const anchorNode = signal<ViewRef | null>(null);
 	return (
 		<View style={{ gap: space.x5 }}>
 			<DemoBlock title="基础">
@@ -978,7 +978,7 @@ function DatePickerDemo() {
 
 function DateRangePickerDemo() {
 	const open = signal(false);
-	const anchorNode = signal<YNode | null>(null);
+	const anchorNode = signal<ViewRef | null>(null);
 	return (
 		<View style={{ gap: space.x5 }}>
 			<DemoBlock title="基础">

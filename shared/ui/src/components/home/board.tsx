@@ -31,7 +31,7 @@ export function KanbanCard(props: {
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
         <Avatar look={t.bot} members={t.bot.members} size={20} />
-        <Text numberOfLines={1} style={{ flex: 1, fontSize: 12, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
+        <Text style={{ numberOfLines: 1, flex: 1, fontSize: 12, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
           {t.bot.name}
         </Text>
         {props.kind === "needs" ? (
@@ -65,7 +65,7 @@ export function KanbanCard(props: {
         )}
       </View>
 
-      <Text numberOfLines={1} style={{ fontSize: 13.5, fontWeight: "500", letterSpacing: -0.15, color: "#141414" }}>
+      <Text style={{ numberOfLines: 1, fontSize: 13.5, fontWeight: "500", letterSpacing: -0.15, color: "#141414" }}>
         {t.title}
       </Text>
 
@@ -81,12 +81,12 @@ export function KanbanCard(props: {
               }}
             />
           </View>
-          <Text numberOfLines={1} style={{ maxWidth: "55%", fontSize: 11, color: "rgba(0,0,0,0.4)" }}>
+          <Text style={{ numberOfLines: 1, maxWidth: "55%", fontSize: 11, color: "rgba(0,0,0,0.4)" }}>
             {t.detail}
           </Text>
         </View>
       ) : (
-        <Text numberOfLines={1} style={{ fontSize: 12, color: "rgba(0,0,0,0.45)" }}>
+        <Text style={{ numberOfLines: 1, fontSize: 12, color: "rgba(0,0,0,0.45)" }}>
           {t.detail}
         </Text>
       )}

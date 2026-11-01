@@ -93,9 +93,7 @@ function BgThumb(props: {
         </If>
       </View>
       <Text
-        numberOfLines={1}
-        style={{
-          fontSize: 12,
+        style={{ numberOfLines: 1, fontSize: 12,
           fontWeight: props.selected ? "600" : "400",
           color: props.selected ? "#141414" : "rgba(0,0,0,0.55)",
         }}

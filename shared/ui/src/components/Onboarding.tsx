@@ -229,7 +229,6 @@ export default function Onboarding(props: {
           >
             {/* 蓝色药丸：宽度 = 已到达的最后一个点，步进时宿主原生 spring 增长 */}
             <View
-              pointerEvents="none"
               style={{
                 position: "absolute",
                 left: 1,
@@ -238,6 +237,7 @@ export default function Onboarding(props: {
                 width: step() * 18 + 12,
                 borderRadius: 999,
                 backgroundColor: "#0890ff",
+                pointerEvents: "none",
               }}
             />
             {Array.from({ length: STEPS }).map((_, i) => {
@@ -345,7 +345,7 @@ export default function Onboarding(props: {
                     <Text style={{ fontSize: 14, fontWeight: "600", color: "#050505" }}>
                       {name().trim() || "未命名助理"}
                     </Text>
-                    <Text numberOfLines={1} style={{ fontSize: 12, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}>
+                    <Text style={{ numberOfLines: 1, fontSize: 12, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}>
                       {desc().trim() || "还没有写职能职责"}
                     </Text>
                   </View>
@@ -355,7 +355,7 @@ export default function Onboarding(props: {
                   <Text style={{ fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>助理名称</Text>
                   <Input
                     value={name()}
-                    onChange={name.set}
+                    onChange={({ value }: { value: string }) => name.set(value)}
                     placeholder="例如：Alex"
                     style={{
                       height: 36,
@@ -373,7 +373,7 @@ export default function Onboarding(props: {
                   <Input
                     multiline
                     value={desc()}
-                    onChange={desc.set}
+                    onChange={({ value }: { value: string }) => desc.set(value)}
                     placeholder="例如：日程与邮件管家 · 梳理待办并主动提醒"
                     style={{
                       height: 58,
@@ -450,13 +450,12 @@ export default function Onboarding(props: {
             borderTopLeftRadius: desktop ? 18 : 0,
             overflow: "hidden",
           }}
-          onLayout={(b) => paneH.set(b.size.height)}
+          onLayout={({ bounds }) => paneH.set(bounds.size.height)}
         >
           {/* 1px 描边：`borderTopWidth` / `borderLeftWidth` 只画直线、圆角处那道弧是空的（人工报「圆角这块边框没显示」），
               所以改成 inset 描边环；环往右/下各外扑 2pt，被父级 overflow 裁掉，视觉上只剩顶边、左边与左上弧 */}
           <If when={desktop}>
             <View
-              pointerEvents="none"
               style={{
                 position: "absolute",
                 left: 0,
@@ -465,6 +464,7 @@ export default function Onboarding(props: {
                 bottom: -2,
                 borderTopLeftRadius: 18,
                 boxShadow: "inset 0 0 0 1px rgba(0,0,0,0.06)",
+                pointerEvents: "none",
               }}
             />
           </If>

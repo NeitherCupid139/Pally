@@ -60,10 +60,10 @@ export function AutomationCard(props: {
           <Icons name={a().icon} size={14} color={LOOK.auto.fg} />
         </View>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Text numberOfLines={1} style={{ fontSize: 13.5, fontWeight: "600", letterSpacing: -0.15, color: "#141414" }}>
+          <Text style={{ numberOfLines: 1, fontSize: 13.5, fontWeight: "600", letterSpacing: -0.15, color: "#141414" }}>
             {a().name}
           </Text>
-          <Text numberOfLines={1} style={{ marginTop: 1, fontSize: 11.5, color: "rgba(0,0,0,0.42)" }}>
+          <Text style={{ numberOfLines: 1, marginTop: 1, fontSize: 11.5, color: "rgba(0,0,0,0.42)" }}>
             {cadenceText(a().cadence)} · {a().detail}
           </Text>
         </View>
@@ -81,7 +81,7 @@ export function AutomationCard(props: {
       >
         <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 5 }}>
           <Icons name="clock" size={12} color="rgba(0,0,0,0.35)" />
-          <Text numberOfLines={1} style={{ fontSize: 11.5, color: "rgba(0,0,0,0.42)" }}>
+          <Text style={{ numberOfLines: 1, fontSize: 11.5, color: "rgba(0,0,0,0.42)" }}>
             {props.running()
               ? "正在运行…"
               : props.justRan()

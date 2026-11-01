@@ -6,7 +6,7 @@
 // 底、选中 accent-soft 底 + accent-soft-foreground 字色。CloseButton 24×24、
 // 圆角 12、bg-default、字色 muted、按下 scale 0.93。
 
-import { Text, View, signal, type ViewStyle, type YNode } from "nsh";
+import { Text, View, signal, type ViewStyle, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import { space, text } from "./tokens";
 import { Icons, type IconsName } from "../Icons";
@@ -154,7 +154,7 @@ function ButtonGroup(props: {
 
 function ButtonGroupDemo() {
 	const menuOpen = signal(false);
-	const anchorNode = signal<YNode | null>(null);
+	const anchorNode = signal<ViewRef | null>(null);
 	const picked = signal("");
 	return (
 		<View style={{ gap: space.x5 }}>

@@ -61,7 +61,7 @@
 | C-21 | 等宽字体（`PrCard` / `DeployCard`） | `fontFamily: "monospace"` 泛型族 | 无 Tailwind `font-mono` 的具体字族栈 | 字形取决于平台等宽字体 |
 | C-22 | 进度条宽度过渡 | `transitionProperty: "all"` | 运行时的 `transitionProperty` 白名单不含 `width`（`nsh trace` 已确认不再告警） | 宽度变化可能瞬时完成，不插值 |
 | C-23 | `Sidebar` 顶行 / `Onboarding` 视觉层 | 不画窗口装饰；窗口装饰一律用系统原生的，顶行只保留 Home/New 按钮 | 自制红黄绿灯与系统原生灯并存会露出两套 | 不再出现自制窗口装饰 |
-| C-24 | 桌面窗口装饰 | `Window.setTitleBar("hidden", 52)`：无系统标题栏（标题文字一并隐藏），**原生红绿灯保留**；52pt = AppKit 统一工具栏标题栏高度（`NSToolbar` + `.unified`），灯中心 26pt；窗口必须**同时挂空 unified 工具栏** | 第二个参数不是「随便报一个高度」——nsh 按它**垂直居中红绿灯**，报 60 会让中心落到 30pt、灯明显偏低。不挂空工具栏时 AppKit 按裸标题栏（32pt / 中心 16pt）重排灯，nsh 的 frame 观察者再拉回 26pt，双击缩放时两边来回拉扯 = 红绿灯抖动（人工报告 2026-10-22） | 窗口顶部无标题文字；红绿灯在系统标准位置；双击缩放全程不抖动；窗口移动靠 Sidebar 顶行 / Onboarding 头部拖拽（`windowDrag`） |
+| C-24 | 桌面窗口装饰 | `Window.setTitleBar({ style: "hidden", height: 52 })`：无系统标题栏（标题文字一并隐藏），**原生红绿灯保留**；52pt = AppKit 统一工具栏标题栏高度（`NSToolbar` + `.unified`），灯中心 26pt；窗口必须**同时挂空 unified 工具栏** | `height` 不是「随便报一个高度」——nsh 按它**垂直居中红绿灯**，报 60 会让中心落到 30pt、灯明显偏低。不挂空工具栏时 AppKit 按裸标题栏（32pt / 中心 16pt）重排灯，nsh 的 frame 观察者再拉回 26pt，双击缩放时两边来回拉扯 = 红绿灯抖动（人工报告 2026-10-22） | 窗口顶部无标题文字；红绿灯在系统标准位置；双击缩放全程不抖动；窗口移动靠 Sidebar 顶行 / Onboarding 头部拖拽（`windowDrag`） |
 | C-25 | Tasks 页「本机任务（pally CLI）」段 | **宿主实现已撤（2026-10-27 人工指示）**：宿主不再注册 `PallyBridge`，模块侧 `src/bridge.tsx` 仍按契约挂着（未注册元素 = 空视图，命令 no-op），所以整段**恒定不显示**；契约与重接步骤见 `docs/API_SPEC.md` §9。原实现：宿主 2s 轮询 IPC 推 `snapshot`，`waiting_approval` 行带「审批」按钮转原生确认 | 该段的数据只可能来自 CLI，无 mock 兜底（见 C-26） | 现在就看不到「本机任务」段与模型导入卡；CLI 数据要等宿主桥重接 |
 | C-26 | 演示数据 | **全部移除**（`data.ts` 907→348 行）：应用从空状态起步，Bot 由用户创建，任务/审批的真实状态来自宿主桥；引导页头像装饰保留为 `ONBOARDING_LOOKS` 素材（纯外观）；`USER` 为中性本机身份；`INITIAL_CONNECTIONS` 默认全未连接 | 放了 mock 就会被当成真实状态（`README.md` 边界 5：不放演示数据，无数据时显示空状态） | 首次启动看到的是空状态；剧情类界面（`Computer*` 等）组件保留但无入口（休眠） |
 | C-27 | Onboarding「一键导入模型」独立步骤（P0.13） | 第 3 步（连接应用之后、建 bot 之前）：列出本机 pi / OpenCode / Codex 已配置的模型（来源 · provider · 模型 · 端点），点「导入」经宿主桥应用（密钥直入 Keychain）；桥未连时只显示提示文案、不扫不导；无密钥候选时主按钮显示「Skip — configure later」。第 2 步是纯应用连接；`Visual` 有第 4 幅构图（深色模型卡 + 来源行 + Keychain 提示浮层，示意行 `IMPORT_SOURCES` 为纯素材非数据） | BYOK 口径（ADR-0001）：Key 由用户自带，导入只是搬运，不做业务判定 | 引导页多一步；桥不连时该步不可完成，只能跳过 |
@@ -139,7 +139,7 @@
 | 0.1.1 | 0.2.0 | 说明 |
 | --- | --- | --- |
 | `accessibilityRole=` | `role=` | 无障碍角色 |
-| `onLayout={(e) => e.width}` | `onLayout={(bounds) => bounds.size.width}` | 事件载荷变成带 origin/size 的 `Bounds` |
+| `onLayout={(e) => e.width}` | `onLayout={({ bounds }) => bounds.size.width}` | 事件载荷为 `{ bounds: Bounds }`（带 origin/size） |
 | `onChangeText=` / `onSubmitEditing=` | `onChange=` / `onSubmit=` | `onSubmit` 收到 `{ text }` |
 | `secureTextEntry` | `masked` | 密码输入 |
 | `editable={false}` | `readonly` | 只读字段 |
@@ -256,3 +256,4 @@
 | v0.38.4 | 2026-10-30 | **对话页顶栏助理按钮接入详情 Popover（人工指示「你在对话的时候，上面不是有这个助理的这个按钮吗？你点击它，它会打开一个 popover。这里面会有他具体的这些信息。嗯，这个 popover 的宽度要稍微宽一点」）**：顶栏中间的助理胶囊按钮（头像 + 姓名 + 状态灯）支持点击展开宽度 360 的画廊 `KitPopover`，居中对齐；卡片内展示大头像、助理名称、实时状态与协同关系、职能职责卡片（`bot.desc` / 预设职责兜底）、组成员清单（群组时）及消息统计与本地沙箱运行状态；左右按钮提升至 `zIndex: 2` 保证交互互不干扰 | — |
 | v0.39.0-draft | 2026-11-01 | **性能与结构大版本（无新界面，除 C-64 的加载按钮）**：① Kit 套件迁出画廊至 `shared/components/src/kit/`（C-65）；② 快照失效波消除 + Storage 写去抖 + mail diff（C-66）；③ 消息流尾部窗口化（C-64，**待人工验收**）；④ Home / Onboarding / Timeline 拆子目录（C-67，**待人工验收**）；⑤ 宿主能力 JSON 与 nsh 版本锁单源（`shared/host-capabilities.json` + `.nsh-version`）；⑥ Cargo workspace 收口（profile 与 patch 上移仓库根） | — |
 | v0.38.5 | 2026-10-30 | **右侧工作面板整合四标签并迁移时间线（人工指示「对话模式点击电脑按钮，打开跟时间线一样的；里面有 tab 分别切换：当前电脑、资源、交付文件、时间线，把时间线迁进去」）**：① 右侧停靠列升级为多标签面板（`Timeline.tsx`），顶栏配备「当前电脑」「资源」「交付文件」「时间线」4 个分段切换 Tab；② 对话页右上角「查看电脑」按钮移除占位 AlertDialog，改为直接呼出面板并预设至「当前电脑」（复刻 `ComputerScreen` 沙箱画面与接管控制开关）；③ 首页与对话页右上角「打开时间线」按钮共用该面板，呼出并预设至「时间线」页（保留原有 5 天条、事件流与完整日历展开功能）；④ 新增「资源」页（本地模型、工作区存储、应用授权与计算限制）与「交付文件」页（助理生成的 PDF/DOCX/JSON/ZIP 成果文件列表及复制路径动作）（C-62） | — |
+| v0.39.1 | 2026-11-01 | **全面对齐 NSH 0.3.1 API（人工指示「NSH 使用我新版，需要更改/升级/改造」）**：① `YNode` 全仓迁移为 `ViewRef`（共 11 处）；② `onHoverIn` / `onHoverOut` / `onHoverMove` 全仓迁移为 DOM/GPUI 标准事件 `onMouseEnter` / `onMouseLeave` / `onMouseMove`（共 8 处）；③ `pointerEvents` 属性全仓移入 `style` 声明（修复对话顶栏居中层遮挡点击、ScrollShadow 渐变层拦截触摸等问题）；④ `numberOfLines` 由 `<Text>` JSX 属性全仓改为 `style={{ numberOfLines: N }}` 样式属性（共 94 处）；⑤ `Input` 的 `onChange` 参数统一调整为解构对象 `{ value }`；⑥ `<Image>` 移除废弃属性 `resizeMode`，统一改为 `style={{ objectFit }}`；⑦ `y.stop()` 回调参数按新契约解构 `{ value }`。`nsh check` 静态类型检查零错误通过 | — |

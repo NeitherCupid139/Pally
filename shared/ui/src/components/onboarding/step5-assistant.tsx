@@ -76,8 +76,7 @@ export function StepL5(props: {
             >
               <Avatar look={{ color: t.color, shape: t.shape, face: t.face }} size={28} />
               <Text
-                numberOfLines={1}
-                style={{ fontSize: 12, fontWeight: active() ? "600" : "500", color: "#050505" }}
+                style={{ numberOfLines: 1, fontSize: 12, fontWeight: active() ? "600" : "500", color: "#050505" }}
               >
                 {t.name}
               </Text>
@@ -86,7 +85,7 @@ export function StepL5(props: {
         })}
       </View>
 
-      <Text numberOfLines={2} style={{ fontSize: 12, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}>
+      <Text style={{ numberOfLines: 2, fontSize: 12, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}>
         {desc()}
       </Text>
     </View>

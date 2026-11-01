@@ -73,7 +73,7 @@ export function Frame(props: {
   const width = signal(0)
   return (
     <View
-      onLayout={(b) => width.set(b.size.width)}
+      onLayout={({ bounds }) => width.set(bounds.size.width)}
       style={{
         position: "relative",
         minWidth: 0,

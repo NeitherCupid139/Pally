@@ -8,12 +8,17 @@
 // - Composer 的「添加」菜单是画廊 KitPopover + MenuBody（C-8 已解除：点外部 / ESC 收起）。
 
 import { Button, Input } from "nsh/base"
-import { Text, View, effect, keymap, signal, type YNode } from "nsh"
+import { Text, View, computed, effect, keymap, signal, type ViewRef } from "nsh"
 import { TEMPLATES, type Bot } from "../data"
 import { KitPopover, StyledButton, TShadow } from "../../../components/src/kit/kit"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
-import { MenuBody } from "../../../components/src/kit/kit-navigation"
+import { MenuBody, Tabs } from "../../../components/src/kit/kit-navigation"
 import { AlertDialog } from "../../../components/src/kit/kit-overlays"
+import { getItem } from "../store"
+import { DayStrip } from "./timeline/day-strip"
+import { AgendaHead, EntryList } from "./timeline/rows"
+import { buildEntries, nowHHMM, AUTOMATIONS, type Automation } from "./timeline/model"
+import type { Task } from "./Tasks"
 import { STATUS } from "../theme"
 import Avatar from "./Avatar"
 import { Icons } from "../../../components/src/Icons"
@@ -103,9 +108,7 @@ function QueuedMessagesBar(props: {
                     </Text>
                   </View>
                   <Text
-                    numberOfLines={1}
-                    style={{
-                      flex: 1,
+                    style={{ numberOfLines: 1, flex: 1,
                       minWidth: 0,
                       fontSize: 13,
                       lineHeight: 18,
@@ -227,7 +230,7 @@ function Composer(props: {
   const secs = signal(0)
   const menu = signal(false)
   /** KitPopover 的锚点（Add 钮的包壳）。 */
-  const anchor = signal<YNode | null>(null)
+  const anchor = signal<ViewRef | null>(null)
   /** 一次性提示（几秒后自动消失）；语音转写未接入时用它说清楚。 */
   const notice = signal("")
 
@@ -421,7 +424,7 @@ function Composer(props: {
               multiline
               submitBehavior={props.enterToSend() ? "submit" : "newline"}
               value={text()}
-              onChange={(t: string) => text.set(t)}
+              onChange={({ value }: { value: string }) => text.set(value)}
               placeholder={`给 ${props.bot().name} 发消息`}
               onSubmit={(e: { text: string }) => {
                 void e
@@ -498,6 +501,9 @@ export default function Chat(props: {
   onDeleteQueue?: (id: string) => void
   /** 「编辑消息」的草稿（App 持有，回填到 Composer）。 */
   draft?: () => { text: string; nonce: number } | null
+  tasks?: () => Task[]
+  onOpenFullScreen?: () => void
+  onSelectBot?: (id: string) => void
 }) {
   const scroller = signal<{ scrollToEnd: (o?: { animated?: boolean }) => void } | null>(null)
 
@@ -537,9 +543,34 @@ export default function Chat(props: {
   const st = () => STATUS[props.typing() ? "working" : bot().status]
   const sub = () => (bot().members ? `${bot().members!.length} 位助理` : null)
 
-  // 助理详情 Popover：点击顶栏中间助理按钮打开
+  // 助理详情 & 时间线 Popover：点击顶栏中间助理按钮打开
   const botInfoOpen = signal(false)
-  const botAnchor = signal<YNode | null>(null)
+  const botAnchor = signal<ViewRef | null>(null)
+  const popoverTab = signal<"timeline" | "details">("timeline")
+  const timelineDay = signal(0)
+  const now = new Date()
+  const automations = signal<Automation[]>(AUTOMATIONS)
+  getItem("pally.automations")
+    .then((raw) => {
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw) as Automation[]
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            automations.set(parsed)
+          }
+        } catch {}
+      }
+    })
+    .catch(() => {})
+
+  const timelineEntries = computed(() =>
+    buildEntries(props.tasks ? props.tasks() : [], automations(), timelineDay(), now)
+  )
+  const nowIdx = computed(() => {
+    if (timelineDay() !== 0) return -1
+    const t = nowHHMM()
+    return timelineEntries().findIndex((e) => e.at > t)
+  })
   const botDesc = () => {
     const b = bot()
     if (b.desc) return b.desc
@@ -569,7 +600,7 @@ export default function Chat(props: {
           }}
         >
           {/* 左：返回（Outline 效果，variant 3） */}
-          <View style={{ zIndex: 2 }}>
+          <View style={{ zIndex: 10, position: "relative" }}>
             <StyledButton
               label="返回"
               icon="chevron-left"
@@ -583,7 +614,6 @@ export default function Chat(props: {
           {/* 中：头像 + 名称 + 状态指示灯，绝对居中，圆角卡片。
               点击展开助理信息 Popover（宽度 360，宽敞容纳职责与运行信息）。 */}
           <View
-            pointerEvents="box-none"
             style={{
               position: "absolute",
               left: 0,
@@ -592,6 +622,7 @@ export default function Chat(props: {
               bottom: 0,
               alignItems: "center",
               justifyContent: "center",
+              pointerEvents: "box-none",
             }}
           >
             <View ref={(node) => botAnchor.set(node)}>
@@ -613,8 +644,7 @@ export default function Chat(props: {
               >
                 <Avatar look={bot()} members={bot().members} size={26} />
                 <Text
-                  numberOfLines={1}
-                  style={{ fontSize: 15, fontWeight: "600", letterSpacing: -0.15, color: "#050505" }}
+                  style={{ numberOfLines: 1, fontSize: 15, fontWeight: "600", letterSpacing: -0.15, color: "#050505" }}
                 >
                   {bot().name}
                 </Text>
@@ -633,9 +663,9 @@ export default function Chat(props: {
 
           {/* 右：打开右侧面板 + 查看电脑（推到最右） */}
           <View style={{ flex: 1 }} />
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, zIndex: 2 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, zIndex: 10, position: "relative" }}>
             {/* 面板开着时这枚入口钮收起（人工指示），关闭后才重新出现。Outline 效果（variant 3）。 */}
-            <If when={!props.timelineOpen()}>
+            <If when={() => !props.timelineOpen()}>
               <StyledButton
                 label="打开右侧面板"
                 icon="panel-right"
@@ -672,11 +702,11 @@ export default function Chat(props: {
           </View>
         </View>
 
-        {/* 助理详情 Popover（宽度设为 360，宽敞容纳助理完整信息） */}
+        {/* 助理详情 & 时间线 Popover（宽度设为 420，宽敞容纳时间线日程与助理完整信息） */}
         <KitPopover
           open={botInfoOpen}
           anchor={botAnchor}
-          width={360}
+          width={420}
           placement="bottom"
           align="center"
           offset={8}
@@ -685,101 +715,165 @@ export default function Chat(props: {
             borderRadius: 20,
             backgroundColor: "#fff",
             boxShadow: TShadow.overlay,
-            padding: 18,
-            gap: 14,
+            padding: 16,
+            gap: 12,
           }}
         >
-          {/* 顶栏：头像 + 名字 + 状态与角色 */}
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-            <Avatar look={bot()} members={bot().members} size={44} />
-            <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-              <Text numberOfLines={1} style={{ fontSize: 16, fontWeight: "600", color: "#050505" }}>
-                {bot().name}
-              </Text>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                <View style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: st().color }} />
-                <Text style={{ fontSize: 12, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>
-                  {st().label}
+          {/* 顶栏：头像 + 名字 + 状态与角色 + 右侧「全屏」与「关闭」按钮 */}
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1, minWidth: 0 }}>
+              <Avatar look={bot()} members={bot().members} size={40} />
+              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                <Text style={{ numberOfLines: 1, fontSize: 16, fontWeight: "600", color: "#050505" }}>
+                  {bot().name}
                 </Text>
-                <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.25)" }}>·</Text>
-                <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.45)" }}>
-                  {bot().members ? `${bot().members!.length} 位助理协同` : "独立助理"}
-                </Text>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <View style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: st().color }} />
+                  <Text style={{ fontSize: 11.5, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>
+                    {st().label}
+                  </Text>
+                  <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.25)" }}>·</Text>
+                  <Text style={{ numberOfLines: 1, fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}>
+                    {bot().members ? `${bot().members!.length} 位协同` : "独立助理"}
+                  </Text>
+                </View>
               </View>
+            </View>
+
+            {/* 右上角操作按钮：全屏查看（用户指示要求） + 关闭 */}
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <StyledButton
+                label="全屏"
+                icon="maximize-2"
+                variant={3}
+                size="sm"
+                onPress={() => {
+                  botInfoOpen.set(false)
+                  props.onOpenFullScreen?.()
+                }}
+              />
+              <StyledButton
+                label="关闭"
+                icon="x"
+                iconOnly
+                variant={4}
+                size="sm"
+                onPress={() => botInfoOpen.set(false)}
+              />
             </View>
           </View>
 
-          {/* 职能职责 */}
-          <View
-            style={{
-              padding: 12,
-              borderRadius: 12,
-              backgroundColor: "#F7F7F6",
-              borderWidth: 1,
-              borderColor: "rgba(0,0,0,0.05)",
-              gap: 4,
-            }}
-          >
-            <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
-              职能职责
-            </Text>
-            <Text style={{ fontSize: 13, lineHeight: 18, color: "rgba(0,0,0,0.7)" }}>
-              {botDesc()}
-            </Text>
-          </View>
+          {/* 分段标签切换：时间线 / 详情 */}
+          <Tabs
+            size="sm"
+            tabs={["时间线", "详情"]}
+            active={() => (popoverTab() === "timeline" ? 0 : 1)}
+            onChange={(idx) => popoverTab.set(idx === 0 ? "timeline" : "details")}
+            width={180}
+          />
 
-          {/* 若为群组成员列表 */}
-          <If when={!!bot().members && bot().members!.length > 0}>
-            <View style={{ gap: 6 }}>
-              <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
-                协同成员
-              </Text>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-                {bot().members?.map((m) => (
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 6,
-                      paddingVertical: 4,
-                      paddingHorizontal: 8,
-                      borderRadius: 8,
-                      backgroundColor: "#F7F7F6",
-                    }}
-                  >
-                    <Avatar look={m} size={18} />
-                    <Text style={{ fontSize: 12, fontWeight: "500", color: "#050505" }}>
-                      {m.name}
-                    </Text>
-                  </View>
-                ))}
-              </View>
+          {/* 选项卡 1：时间线（日程 + 当日安排 + 5天切换） */}
+          <If when={() => popoverTab() === "timeline"}>
+            <View style={{ gap: 8 }}>
+              <DayStrip now={now} day={() => timelineDay()} onSelect={(d) => timelineDay.set(d)} />
+              <ScrollShadow
+                style={{ maxHeight: 260, minHeight: 120 }}
+                edge="#fff"
+                contentStyle={{ paddingHorizontal: 4, paddingBottom: 8 }}
+              >
+                <AgendaHead now={now} day={timelineDay()} count={timelineEntries().length} />
+                <EntryList
+                  entries={timelineEntries}
+                  nowIdx={() => nowIdx()}
+                  onOpenBot={(id) => {
+                    botInfoOpen.set(false)
+                    props.onSelectBot?.(id)
+                  }}
+                  onOpenAuto={() => {
+                    botInfoOpen.set(false)
+                    props.onOpenFullScreen?.()
+                  }}
+                />
+              </ScrollShadow>
             </View>
           </If>
 
-          {/* 底部属性与运行指标 */}
-          <View
-            style={{
-              flexDirection: "row",
-              gap: 12,
-              paddingTop: 8,
-              borderTopWidth: 1,
-              borderTopColor: "rgba(0,0,0,0.06)",
-            }}
-          >
-            <View style={{ flex: 1, gap: 2 }}>
-              <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}>消息记录</Text>
-              <Text style={{ fontSize: 13, fontWeight: "600", color: "#050505" }}>
-                {bot().messages.length} 条对话
-              </Text>
+          {/* 选项卡 2：详情（职责 / 协同 / 记录与沙箱） */}
+          <If when={() => popoverTab() === "details"}>
+            <View style={{ gap: 10 }}>
+              {/* 职能职责 */}
+              <View
+                style={{
+                  padding: 10,
+                  borderRadius: 12,
+                  backgroundColor: "#F7F7F6",
+                  borderWidth: 1,
+                  borderColor: "rgba(0,0,0,0.05)",
+                  gap: 3,
+                }}
+              >
+                <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
+                  职能职责
+                </Text>
+                <Text style={{ fontSize: 12.5, lineHeight: 17, color: "rgba(0,0,0,0.7)" }}>
+                  {botDesc()}
+                </Text>
+              </View>
+
+              {/* 若为群组成员列表 */}
+              <If when={() => !!bot().members && bot().members!.length > 0}>
+                <View style={{ gap: 4 }}>
+                  <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
+                    协同成员
+                  </Text>
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                    {bot().members?.map((m) => (
+                       <View
+                         style={{
+                           flexDirection: "row",
+                           alignItems: "center",
+                          gap: 5,
+                          paddingVertical: 3,
+                          paddingHorizontal: 7,
+                          borderRadius: 8,
+                          backgroundColor: "#F7F7F6",
+                        }}
+                      >
+                        <Avatar look={m} size={16} />
+                        <Text style={{ fontSize: 11.5, fontWeight: "500", color: "#050505" }}>
+                          {m.name}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                </View>
+              </If>
+
+              {/* 底部属性与运行指标 */}
+              <View
+                style={{
+                  flexDirection: "row",
+                  gap: 12,
+                  paddingTop: 8,
+                  borderTopWidth: 1,
+                  borderTopColor: "rgba(0,0,0,0.06)",
+                }}
+              >
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={{ fontSize: 11, color: "rgba(0,0,0,0.45)" }}>消息记录</Text>
+                  <Text style={{ fontSize: 12.5, fontWeight: "600", color: "#050505" }}>
+                    {bot().messages.length} 条对话
+                  </Text>
+                </View>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={{ fontSize: 11, color: "rgba(0,0,0,0.45)" }}>安全沙箱</Text>
+                  <Text style={{ fontSize: 12.5, fontWeight: "600", color: "#22A355" }}>
+                    ✓ 本地隔离运行
+                  </Text>
+                </View>
+              </View>
             </View>
-            <View style={{ flex: 1, gap: 2 }}>
-              <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}>安全沙箱</Text>
-              <Text style={{ fontSize: 13, fontWeight: "600", color: "#22A355" }}>
-                ✓ 本地优先运行
-              </Text>
-            </View>
-          </View>
+          </If>
         </KitPopover>
       </View>
 
@@ -826,8 +920,7 @@ export default function Chat(props: {
 
       <View style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}>
         <View
-          pointerEvents="none"
-          style={{ height: 40, backgroundImage: "linear-gradient(to bottom, transparent, #fff)" }}
+          style={{ height: 40, backgroundImage: "linear-gradient(to bottom, transparent, #fff)", pointerEvents: "none" }}
         />
         <View style={{ backgroundColor: "#fff", paddingHorizontal: 12, paddingBottom: 12 }}>
           {/* 输入框列宽与消息流解耦：恢复原来的 780pt 上限（人工指示）。 */}
