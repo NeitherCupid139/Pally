@@ -7,7 +7,7 @@ import { AppTile } from "../Avatar"
 import { Icons } from "../../../../components/src/Icons"
 import { TILE_HEIGHT, Tile, MetricIcon, Count } from "./common"
 import { CALENDAR_EVENTS, MAILS, SPEND_ITEMS, EXERCISE_ITEMS, MOOD_ITEMS } from "./tiles"
-import { liveMails, liveMailUnreadCount } from "../../bridge"
+import { liveCalendarEvents, liveMails, liveMailUnreadCount, liveReminders } from "../../bridge"
 import { CLI_BOT, type Task } from "../Tasks"
 
 export const greet = (h: number) =>
@@ -205,34 +205,51 @@ export function MailTooltipCard(props: { unread: number }) {
 
 /** 日程悬浮卡片：复刻 CalendarTile 竖彩色指示条。 */
 export function CalendarTooltipCard() {
+  const events = () => {
+    const live = liveCalendarEvents()
+    if (live.length > 0) {
+      return live.slice(0, 3).map((e) => {
+        const timeStr = e.start && e.start.length >= 16 ? e.start.slice(11, 16) : "全天"
+        return {
+          id: e.id,
+          title: e.title,
+          time: timeStr,
+          loc: e.location || e.calendar || "系统日历",
+          color: "#007AFF",
+        }
+      })
+    }
+    return CALENDAR_EVENTS.map((e, i) => ({ ...e, id: `mock-${i}` }))
+  }
+
   return (
     <View style={{ width: 280, gap: 5 }}>
-        {CALENDAR_EVENTS.map((e) => (
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 8,
-              backgroundColor: "rgba(255,255,255,0.92)",
-              borderRadius: 12,
-              borderWidth: 1,
-              borderColor: "rgba(0,0,0,0.05)",
-              paddingHorizontal: 11,
-              paddingVertical: 9,
-              boxShadow: "0 4 14 rgba(0,0,0,0.06)",
-            }}
-          >
-            <View style={{ width: 3.5, height: 26, borderRadius: 999, backgroundColor: e.color, flexShrink: 0 }} />
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={{ numberOfLines: 1, fontSize: 12.5, fontWeight: "500", color: "#141414" }}>
-                {e.title}
-              </Text>
-              <Text style={{ numberOfLines: 1, fontSize: 11, color: "rgba(0,0,0,0.45)", marginTop: 1 }}>
-                {e.time} · {e.loc}
-              </Text>
-            </View>
+      {events().map((e) => (
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
+            backgroundColor: "rgba(255,255,255,0.92)",
+            borderRadius: 12,
+            borderWidth: 1,
+            borderColor: "rgba(0,0,0,0.05)",
+            paddingHorizontal: 11,
+            paddingVertical: 9,
+            boxShadow: "0 4 14 rgba(0,0,0,0.06)",
+          }}
+        >
+          <View style={{ width: 3.5, height: 26, borderRadius: 999, backgroundColor: e.color, flexShrink: 0 }} />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={{ numberOfLines: 1, fontSize: 12.5, fontWeight: "500", color: "#141414" }}>
+              {e.title}
+            </Text>
+            <Text style={{ numberOfLines: 1, fontSize: 11, color: "rgba(0,0,0,0.45)", marginTop: 1 }}>
+              {e.time} · {e.loc}
+            </Text>
           </View>
-        ))}
+        </View>
+      ))}
     </View>
   )
 }
@@ -446,8 +463,22 @@ export function TodaySummary(props: {
       sub: `${m.sender} · ${m.time}${m.unread ? " · 未读" : ""}`,
     }))
   }
-  const nextTime = () => CALENDAR_EVENTS[0].time.split(" - ")[0]
-  const nextTitle = () => CALENDAR_EVENTS[0].title
+  const calendarCount = () => {
+    const live = liveCalendarEvents()
+    return live.length > 0 ? live.length : CALENDAR_EVENTS.length
+  }
+  const nextTime = () => {
+    const live = liveCalendarEvents()
+    if (live.length > 0 && live[0].start && live[0].start.length >= 16) {
+      return live[0].start.slice(11, 16)
+    }
+    return CALENDAR_EVENTS[0].time.split(" - ")[0]
+  }
+  const nextTitle = () => {
+    const live = liveCalendarEvents()
+    if (live.length > 0) return live[0].title
+    return CALENDAR_EVENTS[0].title
+  }
 
   /** 待办行：等你确认的那几件（带助理名；computed 避免重复遍历）。 */
   const pendingTasks = computed(() => props.tasks().filter((t) => t.kind === "needs"))
@@ -547,7 +578,7 @@ export function TodaySummary(props: {
           label={
             <>
               {"今天 "}
-              <Text style={strong()}>{CALENDAR_EVENTS.length}</Text>
+              <Text style={strong()}>{calendarCount()}</Text>
               {" 个日程，下一场 "}
               <Text style={strong()}>{nextTime()}</Text>
               {" "}

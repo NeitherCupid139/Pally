@@ -12,8 +12,9 @@
 
 import { computed, effect, setColorScheme, signal, View, type JSX } from "nsh"
 import { Modal } from "../components/src/kit/kit-overlays"
-import { PallyBridgeView, bridgeCommand, liveTasks } from "./src/bridge"
+import { PallyBridgeView, bridgeCommand, bridgeStatus, liveTasks } from "./src/bridge"
 import Chat, { type QueuedItem } from "./src/components/Chat"
+import BridgeBanner from "./src/components/BridgeBanner"
 import CommandPalette from "./src/components/CommandPalette"
 import Home from "./src/components/Home"
 import NewBotDialog from "./src/components/NewBotDialog"
@@ -241,6 +242,11 @@ export function App(): JSX.Element {
   }
 
   const queuedMessages = signal<QueuedItem[]>([])
+  /** 桥掉线横幅的手动关闭标记；恢复在线后自动重置（见根部 effect）。 */
+  const bannerDismissed = signal(false)
+  effect(() => {
+    if (bridgeStatus() === "online") bannerDismissed.set(false)
+  })
   /** 「编辑消息」的草稿：nonce 变化即触发输入框回填一次（同一文本可重复编辑）。 */
   const composerDraft = signal<{ text: string; nonce: number } | null>(null)
 
@@ -620,7 +626,11 @@ export function App(): JSX.Element {
           - PallyBridge：快照轮询 + 模型导入扫描都依赖它挂载；首启时界面
             直接进 Onboarding，挂在分支内部的话引导页的「一键导入模型」
             卡永远收不到数据（C-30）。 */}
-      <PallyBridgeView />
+      {/* 桥掉线横幅：挂在根部（与 Modal 同层），任何页面都能看到。 */}
+      <BridgeBanner
+        visible={() => onboarded() === true && !bannerDismissed()}
+        onDismiss={() => bannerDismissed.set(true)}
+      />
       {/* 设置 / 新建 bot：画廊 Modal 卡（P0.15 的原生窗口已撤）。props 一律
           内联 accessor 调用，卡内开关改动经 signal 即时回显（C-28）。
           `open` 都再判一次 `onboarded()`：引导页在时这两张卡一律不许出现
@@ -784,6 +794,13 @@ export function App(): JSX.Element {
           }}
           onSteerQueue={steerQueueItem}
           onDeleteQueue={deleteQueueItem}
+          runningTask={() => {
+            const list = queuedMessages().filter((q) => !q.botId || q.botId === bot()?.id)
+            const first = list[0]
+            if (!first || !first.taskId) return null
+            return { taskId: first.taskId, text: first.text, state: first.status }
+          }}
+          onStopTask={(taskId) => bridgeCommand("cancelTask", { taskId })}
           draft={composerDraft}
         />
       </If>

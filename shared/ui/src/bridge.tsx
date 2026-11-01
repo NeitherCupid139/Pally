@@ -10,8 +10,7 @@
 // 这个意图）；这里没有任何一处业务判定。未注册组件的宿主（含无宿主的
 // 预览环境）里，桥是空视图、命令是 no-op，不影响渲染。
 
-import { signal } from "nsh"
-import { nativeComponent } from "nsh"
+import { computed, nativeComponent, signal } from "nsh"
 
 /** CLI `task.list` 的行（契约 v1，来自 apps/cli/src/api）。 */
 export interface LiveTask {
@@ -41,6 +40,19 @@ export const liveTasks = signal<LiveTask[]>([])
 export const liveApprovals = signal<LiveApproval[]>([])
 /** 宿主桥是否已连上（收到过至少一次快照）。 */
 export const bridgeOnline = signal(false)
+/** 最近一次收到快照的时刻（`Date.now()`）；0 = 从未收到。 */
+let lastSnapshotAt = 0
+
+/**
+ * 桥在线状态（三态，供全局横幅用）：
+ * - `"online"`：最近 8s 内收到过快照（宿主轮询 2s 一拍、退避上限 10s）。
+ * - `"offline"`：**曾经在线**但快照停了——CLI 退出 / 宿主轮询失败。
+ * - `"none"`：从未收到过快照（无宿主环境如画廊 / 预览）——不打扰用户。
+ */
+export const bridgeStatus = computed<"online" | "offline" | "none">(() => {
+  if (!bridgeOnline()) return "none"
+  return Date.now() - lastSnapshotAt < 8000 ? "online" : "offline"
+})
 
 // ---------- Apple Mail 真实连接数据 ----------
 
@@ -55,6 +67,32 @@ export interface LiveMailSummary {
 export const liveMailUnreadCount = signal<number | null>(null)
 export const liveMails = signal<LiveMailSummary[]>([])
 
+
+// ---------- Apple Reminders 真实连接数据 ----------
+
+export interface LiveReminderItem {
+  id: string
+  title: string
+  due?: string | null
+  priority: number
+  list: string
+  completed: boolean
+}
+
+export const liveReminders = signal<LiveReminderItem[]>([])
+
+// ---------- Apple Calendar 真实连接数据 ----------
+
+export interface LiveCalendarEvent {
+  id: string
+  title: string
+  start: string
+  end: string
+  location?: string | null
+  calendar: string
+}
+
+export const liveCalendarEvents = signal<LiveCalendarEvent[]>([])
 // ---------- 模型配置一键导入（P0.13）----------
 
 /** `model.import.scan` 的一行（不含密钥）。 */
@@ -85,12 +123,40 @@ export function applyModelImport(id: string) {
   bridgeCommand("modelImportApply", { id })
 }
 
+/** 宿主桥拉回的任务详情（`task.show` 全量 + `audit.list` 事件）。 */
+export interface TaskDetail {
+  task: LiveTask & { seq?: number; created_at?: number }
+  events: {
+    event_id: string
+    seq: number
+    created_at: number
+    kind: string
+    payload: unknown
+  }[]
+}
+
+/** 当前查看的任务详情；null = 未打开 / 拉取中。 */
+export const taskDetail = signal<TaskDetail | null>(null)
+/** 详情请求在途标记（防重复点击；失败时置 null 并结束 in-flight）。 */
+export const taskDetailLoading = signal(false)
+
+/** 请求某个任务的详情（宿主桥异步拉取，`taskDetail` 收到即填充）。 */
+export function requestTaskDetail(taskId: string) {
+  taskDetailLoading.set(true)
+  bridgeCommand("taskDetail", { taskId })
+}
+
+/** 取消一个本机任务。 */
+export function cancelTask(taskId: string) {
+  bridgeCommand("cancelTask", { taskId })
+}
+
 const PallyBridge = nativeComponent<
   { ref?: unknown },
-  { snapshot: string; modelImports: string; modelImportDone: string }
+  { snapshot: string; modelImports: string; modelImportDone: string; taskDetail: string }
 >("PallyBridge", {
   props: [],
-  events: ["snapshot", "modelImports", "modelImportDone"],
+  events: ["snapshot", "modelImports", "modelImportDone", "taskDetail"],
 })
 
 type BridgeRef = { command?: (name: string, args?: unknown) => void }
@@ -110,6 +176,14 @@ export function PallyBridgeView() {
           mail?: {
             unread_count?: number
             messages?: LiveMailSummary[]
+          }
+          reminders?: {
+            total_pending?: number
+            items?: LiveReminderItem[]
+          }
+          calendar?: {
+            count?: number
+            events?: LiveCalendarEvent[]
           }
         }
         const rawTasks = s.tasks
@@ -168,7 +242,14 @@ export function PallyBridgeView() {
             }
           }
         }
+        if (s.reminders && Array.isArray(s.reminders.items)) {
+          liveReminders.set(s.reminders.items)
+        }
+        if (s.calendar && Array.isArray(s.calendar.events)) {
+          liveCalendarEvents.set(s.calendar.events)
+        }
         bridgeOnline.set(true)
+        lastSnapshotAt = Date.now()
       } catch {
         // 坏帧丢弃；宿主会在下个周期重推。
       }
@@ -205,6 +286,16 @@ export function PallyBridgeView() {
         /* 坏帧丢弃 */
       }
     },
+    onTaskDetail: (data: string) => {
+      try {
+        const r = JSON.parse(data) as { ok: boolean; detail: TaskDetail | null; error?: string }
+        taskDetail.set(r.ok ? r.detail : null)
+      } catch {
+        /* 坏帧丢弃 */
+      } finally {
+        taskDetailLoading.set(false)
+      }
+    },
     style: { position: "absolute", width: 0, height: 0, opacity: 0 },
   })
 }
@@ -217,7 +308,8 @@ export function bridgeCommand(
     | "modelImportScan"
     | "modelImportApply"
     | "cancelTask"
-    | "steerTask",
+    | "steerTask"
+    | "taskDetail",
   args?: unknown,
 ) {
   ref?.command?.(name, args)

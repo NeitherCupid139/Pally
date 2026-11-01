@@ -407,7 +407,10 @@ function GeneralSection(props: SettingsProps) {
 
     return (
       <>
-        <Group title="外观">
+        <Group
+          title="外观"
+          footer="深色目前只覆盖部分界面（侧栏、会话、任务），其余仍是浅色，正在逐面板迁移。"
+        >
           <Row
             divider={false}
             title="深浅色"

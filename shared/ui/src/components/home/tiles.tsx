@@ -5,7 +5,7 @@ import type { AppId } from "../../data"
 import { glass } from "../../theme"
 import Avatar, { AppTile } from "../Avatar"
 import { Icons, type IconsName } from "../../../../components/src/Icons"
-import { liveMails, liveMailUnreadCount } from "../../bridge"
+import { liveCalendarEvents, liveMails, liveMailUnreadCount, liveReminders } from "../../bridge"
 import { StyledButton } from "../../../../components/src/kit/kit"
 import { TILE_HEIGHT, Tile, Count, MetricIcon, TaskRow, ConnectHint } from "./common"
 
@@ -56,6 +56,28 @@ export function CalendarTile(props: {
   app: AppId
   title: string
 }) {
+  const events = () => {
+    const live = liveCalendarEvents()
+    if (live.length > 0) {
+      return live.slice(0, 3).map((e) => {
+        const formatTime = (iso: string) => (iso.length >= 16 ? iso.slice(11, 16) : iso)
+        const timeStr = `${formatTime(e.start)} - ${formatTime(e.end)}`
+        return {
+          id: e.id,
+          title: e.title,
+          time: timeStr,
+          loc: e.location || e.calendar || "系统日历",
+          color: "#007AFF",
+        }
+      })
+    }
+    return CALENDAR_EVENTS.map((e, i) => ({ ...e, id: `mock-${i}` }))
+  }
+  const countText = () => {
+    const live = liveCalendarEvents()
+    return live.length > 0 ? `${live.length} 个日程` : "3 个日程"
+  }
+
   return (
     <Tile
       title={props.title}
@@ -75,36 +97,41 @@ export function CalendarTile(props: {
             }}
           >
             <Text style={{ fontSize: 11, fontWeight: "600", color: "#C0392B" }}>
-              3 个日程
+              {countText()}
             </Text>
           </View>
         </If>
       }
     >
       <View style={{ flex: 1, flexDirection: "column", justifyContent: "space-between", gap: 8 }}>
-        {CALENDAR_EVENTS.map((e) => (
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 10,
-              backgroundColor: "rgba(255,255,255,0.9)",
-              borderRadius: 14,
-              paddingHorizontal: 12,
-              paddingVertical: 9,
-            }}
-          >
-            <View style={{ width: 4, height: 28, borderRadius: 999, backgroundColor: e.color }} />
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={{ numberOfLines: 1, fontSize: 13.5, fontWeight: "500", color: "#141414" }}>
-                {e.title}
-              </Text>
-              <Text style={{ numberOfLines: 1, fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}>
-                {e.time} · {e.loc}
-              </Text>
-            </View>
-          </View>
-        ))}
+        <Each of={events()} key={(e) => e.id}>
+          {(item) => {
+            const e = item()
+            return (
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 10,
+                  backgroundColor: "rgba(255,255,255,0.9)",
+                  borderRadius: 14,
+                  paddingHorizontal: 12,
+                  paddingVertical: 9,
+                }}
+              >
+                <View style={{ width: 4, height: 28, borderRadius: 999, backgroundColor: e.color }} />
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={{ numberOfLines: 1, fontSize: 13.5, fontWeight: "500", color: "#141414" }}>
+                    {e.title}
+                  </Text>
+                  <Text style={{ numberOfLines: 1, fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}>
+                    {e.time} · {e.loc}
+                  </Text>
+                </View>
+              </View>
+            )
+          }}
+        </Each>
       </View>
     </Tile>
   )
@@ -116,11 +143,34 @@ export function RemindersTile(props: {
   /** 整卡点击：打开对应会话或系统应用。 */
   onPress?: () => void
 }) {
-  const items = [
-    { title: "发送周报与架构总结", done: true, tag: "工作" },
-    { title: "确认杭州西湖酒店预订", done: false, tag: "今天 18:00", urgent: true },
-    { title: "审阅端到端性能压测报告", done: false, tag: "明天" },
-  ]
+  const reminderItems = () => {
+    const live = liveReminders()
+    if (live.length > 0) {
+      return live.slice(0, 3).map((r) => {
+        let tag = r.list
+        if (r.due && r.due.length >= 16) {
+          tag = `今天 ${r.due.slice(11, 16)}`
+        }
+        return {
+          id: r.id,
+          title: r.title,
+          done: r.completed,
+          tag,
+          urgent: r.priority > 0,
+        }
+      })
+    }
+    return [
+      { id: "mock-1", title: "发送周报与架构总结", done: true, tag: "工作", urgent: false },
+      { id: "mock-2", title: "确认杭州西湖酒店预订", done: false, tag: "今天 18:00", urgent: true },
+      { id: "mock-3", title: "审阅端到端性能压测报告", done: false, tag: "明天", urgent: false },
+    ]
+  }
+  const countText = () => {
+    const live = liveReminders()
+    return live.length > 0 ? `${live.length} 项待办` : "2 项待办"
+  }
+
   return (
     <Tile
       title="提醒事项"
@@ -139,60 +189,69 @@ export function RemindersTile(props: {
               paddingVertical: 2,
             }}
           >
-            <Text style={{ fontSize: 11, fontWeight: "600", color: "#007AFF" }}>2 项待办</Text>
+            <Text style={{ fontSize: 11, fontWeight: "600", color: "#007AFF" }}>{countText()}</Text>
           </View>
         </If>
       }
     >
       <View style={{ flex: 1, flexDirection: "column", justifyContent: "space-between", gap: 8 }}>
-        {items.map((it) => (
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 10,
-              backgroundColor: "rgba(255,255,255,0.9)",
-              borderRadius: 14,
-              paddingHorizontal: 12,
-              paddingVertical: 9,
-            }}
-          >
-            <View
-              style={{
-                width: 18,
-                height: 18,
-                borderRadius: 999,
-                borderWidth: it.done ? 0 : 1.5,
-                borderColor: "rgba(0,0,0,0.18)",
-                backgroundColor: it.done ? "#007AFF" : "rgba(255,255,255,0.9)",
-                alignItems: "center",
-                justifyContent: "center",
-                flexShrink: 0,
-              }}
-            >
-              {it.done && <Icons name="check" size={11} strokeWidth={3} color="#fff" />}
-            </View>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text
-                style={{ numberOfLines: 1, fontSize: 13,
-                  fontWeight: "500",
-                  color: it.done ? "rgba(0,0,0,0.35)" : "#141414",
-                  textDecorationLine: it.done ? "line-through" : "none",
+        <Each of={reminderItems()} key={(it) => it.id}>
+          {(item) => {
+            const it = item()
+            return (
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 10,
+                  backgroundColor: "rgba(255,255,255,0.9)",
+                  borderRadius: 14,
+                  paddingHorizontal: 12,
+                  paddingVertical: 9,
                 }}
               >
-                {it.title}
-              </Text>
-              <Text
-                style={{ numberOfLines: 1, fontSize: 11,
-                  color: it.urgent ? "#D9640F" : "rgba(0,0,0,0.45)",
-                  fontWeight: it.urgent ? "500" : "400",
-                }}
-              >
-                {it.tag}
-              </Text>
-            </View>
-          </View>
-        ))}
+                <View
+                  style={{
+                    width: 18,
+                    height: 18,
+                    borderRadius: 999,
+                    borderWidth: it.done ? 0 : 1.5,
+                    borderColor: "rgba(0,0,0,0.18)",
+                    backgroundColor: it.done ? "#007AFF" : "rgba(255,255,255,0.9)",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    flexShrink: 0,
+                  }}
+                >
+                  {it.done && <Icons name="check" size={11} strokeWidth={3} color="#fff" />}
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text
+                    style={{
+                      numberOfLines: 1,
+                      fontSize: 13,
+                      fontWeight: "500",
+                      color: it.done ? "rgba(0,0,0,0.35)" : "#141414",
+                      textDecorationLine: it.done ? "line-through" : "none",
+                    }}
+                  >
+                    {it.title}
+                  </Text>
+                  <Text
+                    style={{
+                      numberOfLines: 1,
+                      fontSize: 11,
+                      color: it.urgent ? "#D9640F" : "rgba(0,0,0,0.45)",
+                      fontWeight: it.urgent ? "500" : "400",
+                    }}
+                  >
+                    {it.tag}
+                  </Text>
+                </View>
+              </View>
+            )
+          }}
+        </Each>
       </View>
     </Tile>
   )

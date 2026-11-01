@@ -5,7 +5,7 @@
 // - 宽屏判断用 `isWide()`（无媒体查询类，靠响应式 `windowSize()`，C-9）。
 // - 「本机任务」段的数据只来自宿主桥，CLI 不在时整段不显示（C-25）。
 
-import { computed, Text, View } from "nsh"
+import { computed, signal, Text, View } from "nsh"
 import { StyledButton } from "../../../components/src/kit/kit"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { bridgeCommand, liveApprovals, liveTasks, type LiveTask } from "../bridge"
@@ -14,6 +14,7 @@ import { useIsDesktop } from "../lib"
 import Avatar from "./Avatar"
 import { Icons } from "../../../components/src/Icons"
 import { Spinner } from "./Spinner"
+import TaskDetailSheet from "./TaskDetailSheet"
 
 type Kind = "needs" | "working" | "done"
 
@@ -214,6 +215,8 @@ export default function TasksPage(props: {
   tasks?: () => Task[]
   onOpen: (botId: string) => void
 }) {
+  /** 点开的本机任务（详情抽屉目标）；null = 抽屉关着。 */
+  const detailTarget = signal<LiveTask | null>(null)
   // NSH：props 不能解构（解构即快照），派生值写成 accessor（COMPAT C-28）。
   // 一次遍历分三桶（优先直接使用 App 层已算好的 derivedTasks，C-47）。
   const buckets = computed(() => {
@@ -348,6 +351,9 @@ export default function TasksPage(props: {
               const approval = () => liveApprovals().find((a) => a.task_id === t().id)
               return (
                 <View
+                  onPress={() => detailTarget.set(t())}
+                  role="button"
+                  accessibilityLabel={`查看任务详情：${t().title}`}
                   style={{
                     flexDirection: "row",
                     alignItems: "center",
@@ -427,6 +433,8 @@ export default function TasksPage(props: {
         </Each>
       </Section>
       </ScrollShadow>
+      {/* 本机任务详情抽屉（目标为 null 时不渲染内容）。 */}
+      <TaskDetailSheet target={() => detailTarget()} onClose={() => detailTarget.set(null)} />
     </If>
   )
 }

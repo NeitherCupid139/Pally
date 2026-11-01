@@ -10,11 +10,12 @@
 import { Button, Input } from "nsh/base"
 import { Text, View, computed, effect, keymap, signal, type ViewRef } from "nsh"
 import { TEMPLATES, type Bot } from "../data"
-import { KitPopover, StyledButton, TShadow } from "../../../components/src/kit/kit"
+import { KitPopover, Spinner, StyledButton, TShadow } from "../../../components/src/kit/kit"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { MenuBody, Tabs } from "../../../components/src/kit/kit-navigation"
 import { AlertDialog } from "../../../components/src/kit/kit-overlays"
 import { getItem } from "../store"
+import { bridgeStatus } from "../bridge"
 import { DayStrip } from "./timeline/day-strip"
 import { AgendaHead, EntryList } from "./timeline/rows"
 import { buildEntries, nowHHMM, AUTOMATIONS, type Automation } from "./timeline/model"
@@ -32,6 +33,13 @@ export interface QueuedItem {
   mode: "queue" | "steer"
   status: "queued" | "running"
 }
+/** 当前正在执行的 CLI 任务（聊天里给进度与「停止」入口）。 */
+export interface RunningTask {
+  taskId: string
+  text: string
+  state: "queued" | "running"
+}
+
 
 function QueuedMessagesBar(props: {
   items: () => QueuedItem[]
@@ -218,6 +226,56 @@ function QueuedMessagesBar(props: {
   )
 }
 
+/** 正在执行的任务条：显示当前任务文本 + 「停止」。
+ *  停止只转发意图（`cancelTask` → 宿主桥 → CLI `task.cancel`），无业务判定。 */
+function RunningTaskBar(props: { task: () => RunningTask | null; onStop: (taskId: string) => void }) {
+  return (
+    <If when={!!props.task()}>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 8,
+          paddingHorizontal: 12,
+          paddingVertical: 7,
+          marginBottom: 8,
+          borderRadius: 14,
+          backgroundColor: "rgba(47, 107, 234, 0.06)",
+          borderWidth: 1,
+          borderColor: "rgba(47, 107, 234, 0.25)",
+        }}
+      >
+        <Spinner size={13} color="#2F6BEA" />
+        <Text
+          style={{ numberOfLines: 1, flex: 1, minWidth: 0, fontSize: 12.5, color: "rgba(0,0,0,0.7)" }}
+        >
+          {props.task()!.text}
+        </Text>
+        <Button
+          accessibilityLabel="停止任务"
+          onPress={() => props.onStop(props.task()!.taskId)}
+          style={{
+            height: 26,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 4,
+            paddingHorizontal: 8,
+            borderRadius: 13,
+            backgroundColor: "rgba(0,0,0,0.05)",
+            borderWidth: 1,
+            borderColor: "rgba(0,0,0,0.08)",
+          }}
+          hoverStyle={{ backgroundColor: "rgba(239, 68, 68, 0.12)", borderColor: "rgba(239, 68, 68, 0.3)" }}
+          activeStyle={{ backgroundColor: "rgba(239, 68, 68, 0.2)" }}
+        >
+          <Icons name="square" size={10} color="rgba(0,0,0,0.55)" />
+          <Text style={{ fontSize: 11, fontWeight: "500", color: "rgba(0,0,0,0.65)" }}>停止</Text>
+        </Button>
+      </View>
+    </If>
+  )
+}
+
 function Composer(props: {
   bot: () => Bot
   enterToSend: () => boolean
@@ -254,9 +312,11 @@ function Composer(props: {
     text.set(d.text)
   })
 
-  const canSend = () => !!text().trim()
+  // 桥掉线时仍允许发送（消息进本地排队镜像，恢复后可重发意图由任务系统承载），
+  // 但要在 composer 里明说「任务建不出去」，不能静默。
+  const offline = () => bridgeStatus() === "offline"
   const send = () => {
-    if (!canSend()) return
+    if (!text().trim()) return
     // 默认就是 queue，自动处理
     props.onSend(text().trim(), undefined, "queue")
     text.set("")
@@ -297,6 +357,25 @@ function Composer(props: {
       }}
     >
       {/* 一次性提示（语音转写未接入等真实状态） */}
+      <If when={offline()}>
+        <View
+          style={{
+            marginBottom: 8,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+            borderRadius: 12,
+            backgroundColor: "#FDF2E3",
+            paddingHorizontal: 10,
+            paddingVertical: 6,
+          }}
+        >
+          <Icons name="triangle-alert" size={13} color="#B45309" />
+          <Text style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: 16, color: "#92400E" }}>
+            未连接本机 pally：消息会先排队，连接恢复前任务不会执行。
+          </Text>
+        </View>
+      </If>
       <If when={!!notice()}>
         <View
           style={{
@@ -446,7 +525,7 @@ function Composer(props: {
           when={rec()}
           else={
             <If
-              when={canSend()}
+              when={!!text().trim()}
               else={
                 <StyledButton
                   label="语音输入"
@@ -497,6 +576,10 @@ export default function Chat(props: {
   queue?: () => QueuedItem[]
   onSteerQueue?: (id: string) => void
   onDeleteQueue?: (id: string) => void
+  /** 当前正在执行的 CLI 任务（第一条未完成消息）；给进度与「停止」入口。 */
+  runningTask?: () => RunningTask | null
+  /** 停止该任务（转发 `cancelTask` 意图）。 */
+  onStopTask?: (taskId: string) => void
   /** 「编辑消息」的草稿（App 持有，回填到 Composer）。 */
   draft?: () => { text: string; nonce: number } | null
   tasks?: () => Task[]
@@ -910,11 +993,16 @@ export default function Chat(props: {
         <View style={{ backgroundColor: "#fff", paddingHorizontal: 12, paddingBottom: 12 }}>
           {/* 输入框列宽与消息流解耦：恢复原来的 780pt 上限（人工指示）。 */}
           <View style={{ maxWidth: 780, width: "100%", alignSelf: "center" }}>
+            <RunningTaskBar
+              task={props.runningTask ?? (() => null)}
+              onStop={props.onStopTask ?? (() => {})}
+            />
             <QueuedMessagesBar
               items={props.queue ?? (() => [])}
               onSteer={props.onSteerQueue ?? (() => {})}
               onDelete={props.onDeleteQueue ?? (() => {})}
             />
+
             <Composer
               bot={bot}
               enterToSend={props.enterToSend}
