@@ -247,6 +247,8 @@ export default function TasksPage(props: {
   /** 返回主页（两端的 `tab` 里没有原生返回按钮可用）。 */
   onBack?: () => void
 }) {
+  /** 未撤销的对端（分享段与计数都用它）。 */
+  const activeFedPeers = () => liveFedPeers().filter((p) => !p.revoked_at)
   /** 点开的本机任务（详情抽屉目标）；null = 抽屉关着。 */
   const detailTarget = signal<LiveTask | null>(null)
   // NSH：props 不能解构（解构即快照），派生值写成 accessor（COMPAT C-28）。
@@ -522,15 +524,18 @@ export default function TasksPage(props: {
       
       </If>
 
-      <If when={() => liveFedPeers().length > 0}>
-        <Section title="共享给其他 Bot" count={() => liveFedPeers().length}>
-          <Each of={liveFedPeers()} key={(p) => p.device_id}>
+      {/* 只列**未撤销**的对端：`federation/peers` 会连同 `revoked_at` 一起回，
+          撤销后仍显示分享按钮会让人以为还能发（CLI 侧必然拒绝）。 */}
+      <If when={() => activeFedPeers().length > 0}>
+        <Section title="共享给其他 Bot" count={() => activeFedPeers().length}>
+          <Each of={activeFedPeers()} key={(p) => p.device_id}>
             {(p: import("nsh").Accessor<import("../bridge").LiveFedPeer>) => {
+              // 不要给容器加 accessibilityLabel：iOS 上它会把容器变成单一可访问
+              // 元素，里面的「共享电影票」按钮随之不可达。
               const rules = () =>
                 liveFedRules().filter((r) => r.peer === p().device_id && !r.revoked_at)
               return (
                 <View
-                  accessibilityLabel={`共享对端：${p().device_id}`}
                   style={{
                     gap: 6,
                     borderRadius: 20,

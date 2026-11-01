@@ -125,12 +125,19 @@ final class PallyBridgeComponent: NSObject, NshComponent {
                 if case .failure(let e) = result { NSLog("pally: 标记联邦已读失败：\(e.message)") }
             }
         case "fedShare":
-            let peers = (args?["peers"] as? [String]) ?? []
+            // 容错：桥把参数交过来时可能是 NSArray/NSDictionary——`as? [String]`
+            // 在部分桥接路径上会失败并把动作变成静默 no-op（实测）。
+            let peers = ((args?["peers"] as? [Any]) ?? []).compactMap { $0 as? String }
             let fields = (args?["fields"] as? [String: Any]) ?? [:]
-            guard !peers.isEmpty, !fields.isEmpty else { return }
+            guard !peers.isEmpty, !fields.isEmpty else {
+                NSLog("pally: fedShare 参数不完整（peers=\(peers.count) fields=\(fields.count)）")
+                return
+            }
             let ttl = (args?["ttl"] as? NSNumber)?.intValue ?? 600
             IPCClient.shared.fedShare(peers: peers, fields: fields, ttl: ttl) { result in
-                if case .failure(let e) = result { NSLog("pally: 联邦共享失败：\(e.message)") }
+                if case .failure(let e) = result {
+                    NSLog("pally: 联邦共享失败：\(e.message)")
+                }
             }
         default:
             NSLog("pally: 未知桥命令 \(name)（UI 与壳不一致）")
