@@ -67,6 +67,11 @@ jobs:
         working-directory: shared/ui
         run: nsh check App.tsx
 
+      # 跨端 UI 逻辑层：headless 引擎上跑界面逻辑（不依赖宿主壳与显示器）
+      - name: shared/ui 界面逻辑测试
+        working-directory: shared/ui
+        run: nsh test tests/ui.test.tsx
+
   server:
     name: server 类型检查（tsc --noEmit）
     runs-on: ubuntu-latest
