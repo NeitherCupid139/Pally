@@ -174,6 +174,27 @@ const MIGRATIONS: &[&str] = &[
         fields      TEXT NOT NULL
     );
     "#,
+    // v11：P2.4 一次性短时许可 + P2.5 持续规则（ADR-0005：默认不分享；
+    // 出站共享必须有「一次性许可」或「范围有限、可撤销、有期限的规则」）。
+    r#"
+    CREATE TABLE IF NOT EXISTS federation_permits (
+        id          TEXT PRIMARY KEY,
+        peer        TEXT NOT NULL,
+        fields      TEXT NOT NULL,      -- JSON 数组：允许的字段名
+        created_at  INTEGER NOT NULL,
+        expires_at  INTEGER NOT NULL,
+        consumed_at INTEGER              -- 非空 = 已用（一次性）
+    );
+    CREATE TABLE IF NOT EXISTS federation_rules (
+        id          TEXT PRIMARY KEY,
+        peer        TEXT NOT NULL,
+        fields      TEXT NOT NULL,      -- JSON 数组：scope（允许字段）
+        mode        TEXT NOT NULL,      -- once | recurring
+        created_at  INTEGER NOT NULL,
+        expires_at  INTEGER NOT NULL,
+        revoked_at  INTEGER
+    );
+    "#,
 ];
 
 impl Store {
@@ -343,6 +364,16 @@ impl Store {
             Ok(())
         })
     }
+}
+
+/// 持续共享规则行（P2.5）。
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct FederationRule {
+    pub id: String,
+    pub peer: String,
+    pub mode: String,
+    pub expires_at: i64,
+    pub revoked_at: Option<i64>,
 }
 
 /// 用量汇总行（`usage_summary`）：按 provider+model 聚合。
@@ -1241,6 +1272,143 @@ impl Store {
                         revoked_at: r.get(4)?,
                         last_seen: r.get(5)?,
                         device_pubkey: r.get(6)?,
+                    })
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+    }
+
+    // ---------- Federation 授权（P2.4 / P2.5）----------
+
+    /// 新建一次性短时许可（预览卡 + 用户确认后的产物）。
+    pub fn insert_federation_permit(
+        &self,
+        id: &str,
+        peer: &str,
+        fields_json: &str,
+        now_ms: i64,
+        expires_at: i64,
+    ) -> Result<()> {
+        self.with(|conn| {
+            conn.execute(
+                "INSERT INTO federation_permits (id, peer, fields, created_at, expires_at, consumed_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, NULL)",
+                params![id, peer, fields_json, now_ms, expires_at],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// **原子消费**一条许可：只对「未用、未过期、字段被覆盖」的许可成功。
+    /// 返回 true = 本次发送被这条许可授权（此后该许可不可复用）。
+    pub fn consume_federation_permit(
+        &self,
+        id: &str,
+        peer: &str,
+        field: &str,
+        now_ms: i64,
+    ) -> Result<bool> {
+        self.with(|conn| {
+            let changed = conn.execute(
+                "UPDATE federation_permits SET consumed_at = ?1
+                 WHERE id = ?2 AND peer = ?3 AND consumed_at IS NULL AND expires_at > ?1
+                   AND EXISTS (SELECT 1 FROM json_each(federation_permits.fields)
+                               WHERE json_each.value = ?4)",
+                params![now_ms, id, peer, field],
+            )?;
+            Ok(changed > 0)
+        })
+    }
+
+    /// 可用的（未用过、未过期）许可，供 UI 展示「一次性许可」清单。
+    pub fn list_federation_permits(&self, now_ms: i64) -> Result<Vec<(String, String, i64)>> {
+        self.with(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT id, peer, expires_at FROM federation_permits
+                 WHERE consumed_at IS NULL AND expires_at > ?1 ORDER BY created_at DESC",
+            )?;
+            let rows = stmt
+                .query_map([now_ms], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, i64>(2)?,
+                    ))
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+    }
+
+    /// 新建持续规则（`scope` = 允许字段；`expires_at` 必填 —— 有期限）。
+    #[allow(clippy::too_many_arguments)]
+    pub fn insert_federation_rule(
+        &self,
+        id: &str,
+        peer: &str,
+        fields_json: &str,
+        mode: &str,
+        now_ms: i64,
+        expires_at: i64,
+    ) -> Result<()> {
+        self.with(|conn| {
+            conn.execute(
+                "INSERT INTO federation_rules (id, peer, fields, mode, created_at, expires_at, revoked_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL)",
+                params![id, peer, fields_json, mode, now_ms, expires_at],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// 撤销规则（即时生效）。
+    pub fn revoke_federation_rule(&self, id: &str, now_ms: i64) -> Result<bool> {
+        self.with(|conn| {
+            Ok(conn.execute(
+                "UPDATE federation_rules SET revoked_at = ?1 WHERE id = ?2 AND revoked_at IS NULL",
+                params![now_ms, id],
+            )? > 0)
+        })
+    }
+
+    /// 某对端当前**有效**的规则（未撤销、未过期），以及其 scope 字段集合。
+    pub fn active_federation_rules(
+        &self,
+        peer: &str,
+        now_ms: i64,
+    ) -> Result<Vec<(String, Vec<String>)>> {
+        self.with(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT id, fields FROM federation_rules
+                 WHERE peer = ?1 AND revoked_at IS NULL AND expires_at > ?2",
+            )?;
+            let rows = stmt
+                .query_map(params![peer, now_ms], |r| {
+                    let raw: String = r.get(1)?;
+                    let fields: Vec<String> = serde_json::from_str(&raw)
+                        .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+                    Ok((r.get::<_, String>(0)?, fields))
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+    }
+
+    pub fn list_federation_rules(&self) -> Result<Vec<FederationRule>> {
+        self.with(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT id, peer, mode, expires_at, revoked_at FROM federation_rules
+                 ORDER BY created_at DESC",
+            )?;
+            let rows = stmt
+                .query_map([], |r| {
+                    Ok(FederationRule {
+                        id: r.get(0)?,
+                        peer: r.get(1)?,
+                        mode: r.get(2)?,
+                        expires_at: r.get(3)?,
+                        revoked_at: r.get(4)?,
                     })
                 })?
                 .collect::<std::result::Result<Vec<_>, _>>()?;

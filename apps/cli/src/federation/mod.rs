@@ -337,6 +337,62 @@ pub struct ReceivedEnvelope {
     pub fields: serde_json::Map<String, serde_json::Value>,
 }
 
+/// 出站共享的授权结论（P2.4 / P2.5）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShareAuthorization {
+    /// 由一条**一次性许可**授权（本次发送后该许可作废）。
+    OneTime { permit_id: String },
+    /// 由一条**持续规则**授权（范围有限 ∩ 未撤销 ∩ 未过期）。
+    Recurring { rule_id: String },
+}
+
+/// **默认不分享**（`ADR-0005` / PRD §0 决策 5）：出站共享必须先取得授权——
+/// 要么一张覆盖全部字段的一次性许可，要么一条覆盖全部字段的持续规则。
+///
+/// `field` 为本次发送的单个字段；多条字段由调用方逐字段调用（每条许可
+/// 只被消费一次，避免「一张许可多字段复用」）。
+pub fn authorize_share(
+    store: &crate::store::Store,
+    peer: &str,
+    field: &str,
+    now_ms: i64,
+) -> Result<ShareAuthorization> {
+    if !FIELD_WHITELIST.contains(&field) {
+        return Err(Error::config(format!("字段不在白名单：{field}")));
+    }
+    // 1) 持续规则优先（不消耗任何东西）。
+    for (rule_id, scope) in store.active_federation_rules(peer, now_ms)? {
+        if scope.iter().any(|f| f == field) {
+            return Ok(ShareAuthorization::Recurring { rule_id });
+        }
+    }
+    Err(Error::config(format!(
+        "未授权共享：对端 {peer} 的字段 {field} 既没有可用的一次性许可，也没有覆盖它的持续规则"
+    )))
+}
+
+/// 用**指定的一次性许可**授权并消费之（预览卡 → 用户确认 → 一次性许可）。
+pub fn authorize_with_permit(
+    store: &crate::store::Store,
+    peer: &str,
+    field: &str,
+    permit_id: &str,
+    now_ms: i64,
+) -> Result<ShareAuthorization> {
+    if !FIELD_WHITELIST.contains(&field) {
+        return Err(Error::config(format!("字段不在白名单：{field}")));
+    }
+    if store.consume_federation_permit(permit_id, peer, field, now_ms)? {
+        Ok(ShareAuthorization::OneTime {
+            permit_id: permit_id.to_string(),
+        })
+    } else {
+        Err(Error::config(format!(
+            "一次性许可不可用（已用 / 已过期 / 不对该对端或字段）：{permit_id}"
+        )))
+    }
+}
+
 /// 收件编排（P2.2）：查对端公钥（已撤销 → 拒）→ 验签与时效 → 查重放 → 落收件箱。
 ///
 /// 顺序固定：**先验签再登记去重**——否则攻击者可以用伪造的 `message_id`
@@ -550,6 +606,98 @@ mod tests {
     }
 
     // 未知对端（未登记公钥）一律拒绝——不给「先信任后验证」留口子。
+    // P2.5：默认不分享；规则范围内放行、范围外拒绝、撤销即时生效。
+    #[test]
+    fn default_no_share_and_rule_scope() {
+        let store = crate::store::Store::in_memory().expect("store");
+        let now = 1_700_000_000_000i64;
+        // 没有任何许可/规则 → 拒绝（默认不分享）。
+        let err = authorize_share(&store, "dev_bob", "title", now).expect_err("默认必须拒绝");
+        assert!(err.to_string().contains("未授权共享"), "{err}");
+
+        // 建一条只覆盖 title 的规则。
+        store
+            .insert_federation_rule(
+                "rule-1",
+                "dev_bob",
+                &serde_json::json!(["title"]).to_string(),
+                "recurring",
+                now,
+                now + 3_600_000,
+            )
+            .expect("rule");
+        assert_eq!(
+            authorize_share(&store, "dev_bob", "title", now).expect("授权"),
+            ShareAuthorization::Recurring {
+                rule_id: "rule-1".into()
+            }
+        );
+        // 范围外字段仍拒绝。
+        assert!(authorize_share(&store, "dev_bob", "start", now).is_err());
+        // 过期后规则失效。
+        assert!(authorize_share(&store, "dev_bob", "title", now + 3_600_001).is_err());
+        // 撤销即时生效。
+        assert!(store
+            .revoke_federation_rule("rule-1", now + 10)
+            .expect("revoke"));
+        assert!(authorize_share(&store, "dev_bob", "title", now + 11).is_err());
+    }
+
+    // P2.4：一次性许可——用一次即废；过期/不匹配拒绝。
+    #[test]
+    fn one_time_permit_is_single_use() {
+        let store = crate::store::Store::in_memory().expect("store");
+        let now = 1_700_000_000_000i64;
+        store
+            .insert_federation_permit(
+                "permit-1",
+                "dev_bob",
+                &serde_json::json!(["title"]).to_string(),
+                now,
+                now + 600_000,
+            )
+            .expect("permit");
+
+        // 首次使用：成功（并消费）。
+        assert_eq!(
+            authorize_with_permit(&store, "dev_bob", "title", "permit-1", now).expect("首次"),
+            ShareAuthorization::OneTime {
+                permit_id: "permit-1".into()
+            }
+        );
+        // 二次使用：拒绝（一次性）。
+        assert!(authorize_with_permit(&store, "dev_bob", "title", "permit-1", now + 1).is_err());
+
+        // 新许可：过期后不可用。
+        store
+            .insert_federation_permit(
+                "permit-2",
+                "dev_bob",
+                &serde_json::json!(["title"]).to_string(),
+                now,
+                now + 1_000,
+            )
+            .expect("permit2");
+        assert!(
+            authorize_with_permit(&store, "dev_bob", "title", "permit-2", now + 2_000).is_err(),
+            "过期许可必须拒绝"
+        );
+
+        // 不对该字段的许可不可用。
+        store
+            .insert_federation_permit(
+                "permit-3",
+                "dev_bob",
+                &serde_json::json!(["location"]).to_string(),
+                now,
+                now + 600_000,
+            )
+            .expect("permit3");
+        assert!(authorize_with_permit(&store, "dev_bob", "title", "permit-3", now).is_err());
+        // 不对该对端的许可不可用。
+        assert!(authorize_with_permit(&store, "dev_carol", "location", "permit-3", now).is_err());
+    }
+
     #[test]
     fn unknown_peer_is_rejected() {
         let store = crate::store::Store::in_memory().expect("store");

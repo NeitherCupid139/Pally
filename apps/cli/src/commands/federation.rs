@@ -25,11 +25,24 @@ pub enum FedCmd {
         #[command(subcommand)]
         cmd: PeerCmd,
     },
+    /// 一次性短时许可（P2.4：预览卡 + 用户确认后的产物）
+    Permit {
+        #[command(subcommand)]
+        cmd: PermitCmd,
+    },
+    /// 持续共享规则（P2.5：范围有限 ∩ 可撤销 ∩ 有期限）
+    Rule {
+        #[command(subcommand)]
+        cmd: RuleCmd,
+    },
     /// 签一个信封到文件（dry-run；不做任何出站传输）
     Send {
         /// 收件方 device_id
         #[arg(long)]
         to: String,
+        /// 用这张一次性许可授权本次发送（用后即废）
+        #[arg(long)]
+        permit: Option<String>,
         /// 白名单字段，形如 `--field title=电影票`（可重复）
         #[arg(long = "field")]
         fields: Vec<String>,
@@ -50,6 +63,40 @@ pub enum FedCmd {
         #[arg(long, default_value_t = 20)]
         limit: usize,
     },
+}
+
+#[derive(Subcommand)]
+pub enum PermitCmd {
+    /// 签发一张一次性许可（限定对端与字段，默认 10 分钟）
+    Issue {
+        #[arg(long)]
+        to: String,
+        #[arg(long = "field")]
+        fields: Vec<String>,
+        #[arg(long, default_value_t = 600)]
+        ttl: i64,
+    },
+    /// 列出可用许可
+    List,
+}
+
+#[derive(Subcommand)]
+pub enum RuleCmd {
+    /// 新建持续规则（必须带期限；字段即 scope）
+    Add {
+        #[arg(long)]
+        to: String,
+        #[arg(long = "field")]
+        fields: Vec<String>,
+        /// 有效期（秒，上限 24h×7 = 7 天）
+        #[arg(long)]
+        ttl: i64,
+    },
+    /// 撤销规则（即时生效）
+    Revoke {
+        id: String,
+    },
+    List,
 }
 
 #[derive(Subcommand)]
@@ -132,8 +179,106 @@ pub fn run(cfg: Config, cmd: FedCmd) -> Result<()> {
                 Ok(())
             }
         },
+        FedCmd::Permit { cmd } => match cmd {
+            PermitCmd::Issue { to, fields, ttl } => {
+                if fields.is_empty() {
+                    return Err(Error::config("至少要有一个 --field"));
+                }
+                for f in &fields {
+                    if !federation::FIELD_WHITELIST.contains(&f.as_str()) {
+                        return Err(Error::config(format!("字段不在白名单：{f}")));
+                    }
+                }
+                let id = format!("permit_{}", uuid::Uuid::now_v7().simple());
+                let expires = now + ttl.clamp(1, 3600) * 1000;
+                rt.store.insert_federation_permit(
+                    &id,
+                    &to,
+                    &serde_json::to_string(&fields)?,
+                    now,
+                    expires,
+                )?;
+                println!("已签发一次性许可 {id}");
+                println!("对端 {to}，字段 {fields:?}，过期 {}", fmt_time(expires));
+                println!("（用后即废：本次授权只对一次发送有效）");
+                Ok(())
+            }
+            PermitCmd::List => {
+                let items = rt.store.list_federation_permits(now)?;
+                if items.is_empty() {
+                    println!("（没有可用的一次性许可）");
+                    return Ok(());
+                }
+                for (id, peer, exp) in items {
+                    println!("{:<44} {:<28} {}", id, peer, fmt_time(exp));
+                }
+                Ok(())
+            }
+        },
+        FedCmd::Rule { cmd } => match cmd {
+            RuleCmd::Add { to, fields, ttl } => {
+                if fields.is_empty() {
+                    return Err(Error::config("至少要有一个 --field"));
+                }
+                for f in &fields {
+                    if !federation::FIELD_WHITELIST.contains(&f.as_str()) {
+                        return Err(Error::config(format!("字段不在白名单：{f}")));
+                    }
+                }
+                let expires = now + ttl.clamp(1, 7 * 24 * 3600) * 1000;
+                let id = format!("rule_{}", uuid::Uuid::now_v7().simple());
+                rt.store.insert_federation_rule(
+                    &id,
+                    &to,
+                    &serde_json::to_string(&fields)?,
+                    "recurring",
+                    now,
+                    expires,
+                )?;
+                println!(
+                    "已建立持续规则 {id}（对端 {to}，字段 {fields:?}，到期 {}）",
+                    fmt_time(expires)
+                );
+                println!("可随时 `pally fed rule revoke {id}` 立即撤销");
+                Ok(())
+            }
+            RuleCmd::Revoke { id } => {
+                let ok = rt.store.revoke_federation_rule(&id, now)?;
+                println!(
+                    "{}",
+                    if ok {
+                        format!("已撤销 {id}（即时生效）")
+                    } else {
+                        format!("{id} 不存在或已撤销")
+                    }
+                );
+                Ok(())
+            }
+            RuleCmd::List => {
+                let rules = rt.store.list_federation_rules()?;
+                if rules.is_empty() {
+                    println!("（没有持续规则）");
+                }
+                for r in rules {
+                    println!(
+                        "{:<44} {:<28} {:<10} 到期 {} {}",
+                        r.id,
+                        r.peer,
+                        r.mode,
+                        fmt_time(r.expires_at),
+                        if r.revoked_at.is_some() {
+                            "【已撤销】"
+                        } else {
+                            ""
+                        }
+                    );
+                }
+                Ok(())
+            }
+        },
         FedCmd::Send {
             to,
+            permit,
             fields,
             ttl,
             out,
@@ -146,9 +291,33 @@ pub fn run(cfg: Config, cmd: FedCmd) -> Result<()> {
                 map.insert(k.to_string(), serde_json::Value::String(v.to_string()));
             }
             federation::validate_fields(&map)?;
+            // 默认不分享（ADR-0005）：逐字段取得授权——一次性许可（用后即废）
+            // 或覆盖该字段的持续规则；两者都没有就拒绝。
+            let mut authorization = String::from("permit");
+            for field in map.keys() {
+                match &permit {
+                    Some(id) => {
+                        federation::authorize_with_permit(&rt.store, &to, field, id, now)?;
+                    }
+                    None => {
+                        let auth = federation::authorize_share(&rt.store, &to, field, now)?;
+                        authorization = match auth {
+                            federation::ShareAuthorization::Recurring { rule_id } => rule_id,
+                            federation::ShareAuthorization::OneTime { .. } => "permit".into(),
+                        };
+                    }
+                }
+            }
+            let field_count = map.len();
             let message_id = format!("fed_{}", uuid::Uuid::now_v7().simple());
-            let env =
-                federation::Envelope::sign_new(&identity, &to, map, now, ttl, message_id.clone())?;
+            let env = federation::Envelope::sign_new(
+                &identity,
+                &to,
+                map.clone(),
+                now,
+                ttl,
+                message_id.clone(),
+            )?;
             let path = match out {
                 Some(p) => std::path::PathBuf::from(p),
                 None => {
@@ -164,6 +333,12 @@ pub fn run(cfg: Config, cmd: FedCmd) -> Result<()> {
                 env.recipient,
                 fmt_time(env.expires_at)
             );
+            println!("授权来源：{authorization}");
+            // P2.6 原料：出站共享记审计便签（**不含字段值**）。
+            let _ = rt.store.append_system_note(&format!(
+                "federation: 出站共享 {} → {}（{} 字段，授权 {}）",
+                message_id, to, field_count, authorization
+            ));
             Ok(())
         }
         FedCmd::Receive { r#in } => {
