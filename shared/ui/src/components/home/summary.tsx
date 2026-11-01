@@ -54,102 +54,410 @@ export function WeatherInline() {
   )
 }
 
-/** 摘要行气泡里的明细（与原来点按浮层的同一份内容）。`Tooltip` 不接收指针
- *  （`nsh/base` 的既有语义：指针压上去就等于离开），所以气泡底部的去处只作一句
- *  提示文案，真正的动作挂在整行上（见 `SummaryRow`）。气泡是浮层、拿不到触发器
- *  的宽度，宽度给死 264——每行弹出来的大小因此一致。 */
-export function RowDetails(props: {
-  details: { title: string; sub?: string }[]
-  /** 气泡底部一句「点这行去哪儿」。 */
-  hint: string
+
+/** 待办悬浮卡片：复刻 RemindersTile 圆圈选择框与紧迫标签。 */
+export function TasksTooltipCard(props: {
+  tasks: Task[]
+  needs: number
+  working: number
+  done: number
 }) {
+  const displayTasks = () => {
+    if (props.tasks.length > 0) return props.tasks.slice(0, 3)
+    return [
+      { title: "确认杭州西湖酒店预订", detail: "小爱 · 等你确认", kind: "needs" as const, bot: CLI_BOT },
+      { title: "审阅端到端性能压测报告", detail: "架构师 · 运行中", kind: "working" as const, bot: CLI_BOT },
+      { title: "发送周报与架构总结", detail: "助理 · 已完成", kind: "done" as const, bot: CLI_BOT },
+    ]
+  }
+
   return (
-    <View style={{ width: 264 }}>
-      <View style={{ gap: 2 }}>
-        {props.details.map((d) => (
+    <View style={{ width: 280 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingBottom: 6 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <AppTile app="reminders" size={18} />
+          <Text style={{ fontSize: 12.5, fontWeight: "600", color: "#141414" }}>提醒与待办</Text>
+        </View>
+        <View
+          style={{
+            paddingHorizontal: 7,
+            paddingVertical: 2,
+            borderRadius: 999,
+            backgroundColor: props.needs > 0 ? "#FFF0E6" : "#EBF3FF",
+          }}
+        >
+          <Text
+            style={{
+              fontSize: 11,
+              fontWeight: "600",
+              color: props.needs > 0 ? "#D9640F" : "#007AFF",
+            }}
+          >
+            {props.needs > 0 ? `${props.needs} 件待确认` : `${props.working + props.done} 件今日事项`}
+          </Text>
+        </View>
+      </View>
+
+      <View style={{ gap: 5 }}>
+        {displayTasks().map((t) => {
+          const isDone = t.kind === "done"
+          const isNeeds = t.kind === "needs"
+          return (
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 8,
+                backgroundColor: "rgba(0,0,0,0.025)",
+                borderRadius: 10,
+                paddingHorizontal: 9,
+                paddingVertical: 7,
+              }}
+            >
+              <View
+                style={{
+                  width: 16,
+                  height: 16,
+                  borderRadius: 999,
+                  borderWidth: isDone ? 0 : 1.5,
+                  borderColor: isNeeds ? "#D9640F" : "rgba(0,0,0,0.2)",
+                  backgroundColor: isDone ? "#007AFF" : isNeeds ? "#FFF0E6" : "transparent",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  flexShrink: 0,
+                }}
+              >
+                {isDone && <Icons name="check" size={10} strokeWidth={3} color="#fff" />}
+                {isNeeds && <View style={{ width: 4, height: 4, borderRadius: 999, backgroundColor: "#D9640F" }} />}
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text
+                  style={{
+                    numberOfLines: 1,
+                    fontSize: 12.5,
+                    fontWeight: "500",
+                    color: isDone ? "rgba(0,0,0,0.35)" : "#141414",
+                    textDecorationLine: isDone ? "line-through" : "none",
+                  }}
+                >
+                  {t.title}
+                </Text>
+                <Text style={{ numberOfLines: 1, fontSize: 10.5, color: isNeeds ? "#D9640F" : "rgba(0,0,0,0.42)", marginTop: 1 }}>
+                  {"detail" in t && typeof t.detail === "string" ? t.detail : "bot" in t && t.bot ? t.bot.name : "助理"}
+                </Text>
+              </View>
+            </View>
+          )
+        })}
+      </View>
+
+    </View>
+  )
+}
+
+/** 邮件悬浮卡片：复刻 MailTile 未读蓝点、发件人与时间排版。 */
+export function MailTooltipCard(props: { unread: number }) {
+  const mailList = () => {
+    const real = liveMails()
+    if (real.length > 0) {
+      return real.slice(0, 3).map((m) => {
+        const cleanSender = m.sender.split("<")[0]?.trim().replace(/^"|"$/g, "") || m.sender
+        const timeStr = m.date && m.date.length >= 16 ? m.date.slice(11, 16) : "最新"
+        return {
+          id: m.id,
+          sender: cleanSender,
+          time: timeStr,
+          title: m.subject,
+          unread: m.unread,
+        }
+      })
+    }
+    return MAILS.map((m, i) => ({ ...m, id: `mock-${i}` }))
+  }
+
+  return (
+    <View style={{ width: 280 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingBottom: 6 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <AppTile app="mail" size={18} />
+          <Text style={{ fontSize: 12.5, fontWeight: "600", color: "#141414" }}>收件箱</Text>
+        </View>
+        <View style={{ paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999, backgroundColor: "#EBF3FF" }}>
+          <Text style={{ fontSize: 11, fontWeight: "600", color: "#007AFF" }}>{props.unread} 封未读</Text>
+        </View>
+      </View>
+
+      <View style={{ gap: 5 }}>
+        {mailList().map((m) => (
           <View
             style={{
               flexDirection: "row",
               alignItems: "center",
-              gap: 10,
+              gap: 8,
+              backgroundColor: "rgba(0,0,0,0.025)",
               borderRadius: 10,
-              paddingHorizontal: 8,
+              paddingHorizontal: 9,
               paddingVertical: 7,
             }}
           >
             <View
               style={{
-                width: 5,
-                height: 5,
-                flexShrink: 0,
+                width: 6,
+                height: 6,
                 borderRadius: 999,
-                backgroundColor: "rgba(0,0,0,0.2)",
+                backgroundColor: m.unread ? "#007AFF" : "transparent",
+                flexShrink: 0,
               }}
             />
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={{ numberOfLines: 1, fontSize: 13, fontWeight: "500", color: "#141414" }}>
-                {d.title}
-              </Text>
-              {!!d.sub && (
-                <Text style={{ numberOfLines: 1, marginTop: 1, fontSize: 11.5, color: "rgba(0,0,0,0.42)" }}>
-                  {d.sub}
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                <Text style={{ numberOfLines: 1, fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.7)" }}>
+                  {m.sender}
                 </Text>
-              )}
+                <Text style={{ fontSize: 10.5, color: "rgba(0,0,0,0.35)", fontVariant: ["tabular-nums"] }}>
+                  {m.time}
+                </Text>
+              </View>
+              <Text
+                style={{
+                  numberOfLines: 1,
+                  fontSize: 12,
+                  fontWeight: m.unread ? "600" : "400",
+                  color: "#141414",
+                  marginTop: 1,
+                }}
+              >
+                {m.title}
+              </Text>
             </View>
           </View>
         ))}
       </View>
-      <View style={{ height: 1, marginVertical: 6, backgroundColor: "rgba(0,0,0,0.06)" }} />
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 6,
-          paddingHorizontal: 8,
-          paddingVertical: 2,
-        }}
-      >
-        <Icons name="chevron-right" size={13} color="rgba(0,0,0,0.35)" />
-        <Text style={{ numberOfLines: 1, flex: 1, minWidth: 0, fontSize: 12, color: "rgba(0,0,0,0.5)" }}>
-          {props.hint}
-        </Text>
-      </View>
+
     </View>
   )
 }
 
-/** 顶部摘要的一行要点：图标 + 一句带数字的总结。指针停在这句上（桌面端）就贴着
- *  它弹出明细气泡——画廊 `KitTooltip`（挂 `nsh/base` 的 `Tooltip`：指针停上即现、
- *  离开或按下即收，气泡不接收指针）。
- *
- *  2026-10-28 人工报「明细跑到最右边去了，应该在数字附近」：此前是行尾一块 122pt
- *  的堆叠小卡（悬停整行才铺开）+ 点按浮层（`KitPopover` 锚在行尾、`align: end`），
- *  气泡的锚点是行尾而不是数字。现在锚点就是被悬停的这句话，`align: start` 让它从
- *  句子左侧（数字在句子开头）展开。
- *
- *  触发器包壳用 `flex: 1` 撑满整行剩余宽度：`KitTooltip` 默认 `alignSelf: flex-start`
- *  会缩到文字宽，悬停区太小；铺满后指针落在句子任意处都算「悬停这一项」。（`alignSelf`
- *  仍写成 `center`：`stretch` 会让包壳长到整行 44pt，包壳里是纵排，文字会被顶到上边、
- *  不再与图标对齐。）
- *  点按落点也是整行（气泡不接收指针，动作只能挂在这里）。 */
+/** 日程悬浮卡片：复刻 CalendarTile 竖彩色指示条。 */
+export function CalendarTooltipCard() {
+  return (
+    <View style={{ width: 280 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingBottom: 6 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <AppTile app="calendar" size={18} />
+          <Text style={{ fontSize: 12.5, fontWeight: "600", color: "#141414" }}>今日日程</Text>
+        </View>
+        <View style={{ paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999, backgroundColor: "#FFECEA" }}>
+          <Text style={{ fontSize: 11, fontWeight: "600", color: "#C0392B" }}>{CALENDAR_EVENTS.length} 场安排</Text>
+        </View>
+      </View>
+
+      <View style={{ gap: 5 }}>
+        {CALENDAR_EVENTS.map((e) => (
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+              backgroundColor: "rgba(0,0,0,0.025)",
+              borderRadius: 10,
+              paddingHorizontal: 9,
+              paddingVertical: 7,
+            }}
+          >
+            <View style={{ width: 3.5, height: 26, borderRadius: 999, backgroundColor: e.color, flexShrink: 0 }} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={{ numberOfLines: 1, fontSize: 12.5, fontWeight: "500", color: "#141414" }}>
+                {e.title}
+              </Text>
+              <Text style={{ numberOfLines: 1, fontSize: 11, color: "rgba(0,0,0,0.45)", marginTop: 1 }}>
+                {e.time} · {e.loc}
+              </Text>
+            </View>
+          </View>
+        ))}
+      </View>
+
+    </View>
+  )
+}
+
+/** 消费悬浮卡片：复刻支出金额数字与明细行。 */
+export function SpendTooltipCard(props: { total: number }) {
+  return (
+    <View style={{ width: 280 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingBottom: 6 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <MetricIcon name="circle-dollar-sign" bg="#FDEBE4" fg="#E2622C" size={18} />
+          <Text style={{ fontSize: 12.5, fontWeight: "600", color: "#141414" }}>今日账单</Text>
+        </View>
+        <View style={{ paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999, backgroundColor: "#FDEBE4" }}>
+          <Text style={{ fontSize: 11, fontWeight: "600", color: "#E2622C", fontVariant: ["tabular-nums"] }}>
+            共 ¥{props.total}
+          </Text>
+        </View>
+      </View>
+
+      <View style={{ gap: 5 }}>
+        {SPEND_ITEMS.map((s) => (
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              backgroundColor: "rgba(0,0,0,0.025)",
+              borderRadius: 10,
+              paddingHorizontal: 9,
+              paddingVertical: 7,
+              gap: 8,
+            }}
+          >
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={{ numberOfLines: 1, fontSize: 12.5, fontWeight: "500", color: "#141414" }}>
+                {s.title}
+              </Text>
+              <Text style={{ numberOfLines: 1, fontSize: 10.5, color: "rgba(0,0,0,0.38)", marginTop: 1, fontVariant: ["tabular-nums"] }}>
+                {s.time}
+              </Text>
+            </View>
+            <Text style={{ fontSize: 13.5, fontWeight: "600", color: "#141414", fontVariant: ["tabular-nums"] }}>
+              -¥{s.amount}
+            </Text>
+          </View>
+        ))}
+      </View>
+
+    </View>
+  )
+}
+
+/** 运动悬浮卡片：复刻 HealthTile 的进度条与卡路里勋章。 */
+export function ExerciseTooltipCard(props: { totalKcal: number; totalMin: number }) {
+  return (
+    <View style={{ width: 280 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingBottom: 6 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <MetricIcon name="dumbbell" bg="#DFF0E4" fg="#1F8A47" size={18} />
+          <Text style={{ fontSize: 12.5, fontWeight: "600", color: "#141414" }}>运动与健身</Text>
+        </View>
+        <View style={{ paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999, backgroundColor: "#DFF0E4" }}>
+          <Text style={{ fontSize: 11, fontWeight: "600", color: "#1F8A47", fontVariant: ["tabular-nums"] }}>
+            {props.totalKcal} kcal · {props.totalMin} 分
+          </Text>
+        </View>
+      </View>
+
+      <View style={{ backgroundColor: "rgba(0,0,0,0.025)", borderRadius: 10, padding: 8, gap: 5, marginBottom: 2 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+          <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.6)" }}>今日步数 7,842 步</Text>
+          <Text style={{ fontSize: 10.5, fontWeight: "600", color: "#1F8A47" }}>78% 达标</Text>
+        </View>
+        <View style={{ height: 4, borderRadius: 999, backgroundColor: "rgba(0,0,0,0.06)", overflow: "hidden" }}>
+          <View style={{ height: "100%", width: "78%", borderRadius: 999, backgroundColor: "#1F8A47" }} />
+        </View>
+      </View>
+
+      <View style={{ gap: 5 }}>
+        {EXERCISE_ITEMS.map((e) => (
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              backgroundColor: "rgba(0,0,0,0.025)",
+              borderRadius: 10,
+              paddingHorizontal: 9,
+              paddingVertical: 6,
+              gap: 8,
+            }}
+          >
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={{ numberOfLines: 1, fontSize: 12, fontWeight: "500", color: "#141414" }}>
+                {e.name}
+              </Text>
+              <Text style={{ numberOfLines: 1, fontSize: 10.5, color: "rgba(0,0,0,0.42)", marginTop: 1 }}>
+                {e.detail} · {e.min} 分钟
+              </Text>
+            </View>
+            <View style={{ paddingHorizontal: 6, paddingVertical: 1.5, borderRadius: 6, backgroundColor: "#DFF0E4" }}>
+              <Text style={{ fontSize: 11, fontWeight: "600", color: "#1F8A47", fontVariant: ["tabular-nums"] }}>
+                {e.kcal} kcal
+              </Text>
+            </View>
+          </View>
+        ))}
+      </View>
+
+    </View>
+  )
+}
+
+/** 心情悬浮卡片：复刻分时心境与状态分数。 */
+export function MoodTooltipCard() {
+  const currentMood = MOOD_ITEMS[MOOD_ITEMS.length - 1] ?? { at: "现在", mood: "平稳、专注", score: 8 }
+  return (
+    <View style={{ width: 280 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingBottom: 6 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <MetricIcon name="heart" bg="#FCE9EF" fg="#D6336C" size={18} />
+          <Text style={{ fontSize: 12.5, fontWeight: "600", color: "#141414" }}>状态与心情</Text>
+        </View>
+        <View style={{ paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999, backgroundColor: "#FCE9EF" }}>
+          <Text style={{ fontSize: 11, fontWeight: "600", color: "#D6336C" }}>
+            状态 {currentMood.score}/10
+          </Text>
+        </View>
+      </View>
+
+      <View style={{ gap: 5 }}>
+        {MOOD_ITEMS.map((m) => (
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              backgroundColor: "rgba(0,0,0,0.025)",
+              borderRadius: 10,
+              paddingHorizontal: 9,
+              paddingVertical: 7,
+              gap: 8,
+            }}
+          >
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 7, flex: 1, minWidth: 0 }}>
+              <View style={{ paddingHorizontal: 5, paddingVertical: 1.5, borderRadius: 5, backgroundColor: "rgba(0,0,0,0.06)" }}>
+                <Text style={{ fontSize: 10.5, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>{m.at}</Text>
+              </View>
+              <Text style={{ numberOfLines: 1, fontSize: 12, color: "#141414", flex: 1 }}>
+                {m.mood}
+              </Text>
+            </View>
+            <Text style={{ fontSize: 11.5, fontWeight: "600", color: m.score >= 8 ? "#1F8A47" : "#E2622C", fontVariant: ["tabular-nums"] }}>
+              {m.score} 分
+            </Text>
+          </View>
+        ))}
+      </View>
+
+    </View>
+  )
+}
+
+/** 顶部摘要的一行要点：图标 + 一句带数字的总结。指针停在这句上就弹出对应的专属卡片。 */
 export function SummaryRow(props: {
   /** 行首图标（App 瓷片或指标徽章）。 */
   icon: JSX.Element
   /** 行内文案：整句是气泡的触发器，数字自己用 `strong` 加粗。 */
   label: JSX.Element
-  /** 气泡里列出的这一行的明细。 */
-  details: { title: string; sub?: string }[]
+  /** 专属悬浮明细卡片。 */
+  tooltip: JSX.Element
   /** 点这一行的落点。 */
   onOpenAll: () => void
-  /** 无障碍读屏标签，也是气泡底部那句「点这行去哪儿」。 */
-  openHint: string
   /** 桌面档字号大一档（桌面两列，每列只有半屏宽）。 */
   desktop: boolean
 }) {
   return (
     <View
       role="button"
-      accessibilityLabel={props.openHint}
       onPress={props.onOpenAll}
       style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44 }}
     >
@@ -157,7 +465,8 @@ export function SummaryRow(props: {
       <KitTooltip
         placement="bottom"
         align="start"
-        content={<RowDetails details={props.details} hint={props.openHint} />}
+        content={props.tooltip}
+        style={{ padding: 12, borderRadius: 16 }}
         triggerStyle={{ flex: 1, minWidth: 0, alignSelf: "center" }}
       >
         <Text
@@ -245,8 +554,14 @@ export function TodaySummary(props: {
           icon={<AppTile app="reminders" size={size()} />}
           desktop={props.desktop}
           onOpenAll={props.onTimeline}
-          openHint="点这一行，去时间线看待办"
-          details={pendingTasks().map((t) => ({ title: t.title, sub: `${t.bot.name} · ${t.detail}` }))}
+          tooltip={
+            <TasksTooltipCard
+              tasks={pendingTasks()}
+              needs={props.needs()}
+              working={props.working()}
+              done={props.done()}
+            />
+          }
           label={
             <If
               when={props.needs() > 0}
@@ -285,8 +600,9 @@ export function TodaySummary(props: {
           icon={<AppTile app="mail" size={size()} />}
           desktop={props.desktop}
           onOpenAll={() => void openUrl("message://")}
-          openHint="点这一行，打开系统邮件应用"
-          details={mailDetails()}
+          tooltip={
+            <MailTooltipCard unread={mailUnread()} />
+          }
           label={
             <>
               {"收件箱 "}
@@ -300,8 +616,9 @@ export function TodaySummary(props: {
           icon={<AppTile app="calendar" size={size()} />}
           desktop={props.desktop}
           onOpenAll={props.onTimeline}
-          openHint="点这一行，去时间线看日程"
-          details={CALENDAR_EVENTS.map((e) => ({ title: e.title, sub: `${e.time} · ${e.loc}` }))}
+          tooltip={
+            <CalendarTooltipCard />
+          }
           label={
             <>
               {"今天 "}
@@ -320,8 +637,9 @@ export function TodaySummary(props: {
           icon={<MetricIcon name="circle-dollar-sign" bg="#FDEBE4" fg="#E2622C" size={size()} />}
           desktop={props.desktop}
           onOpenAll={props.onTimeline}
-          openHint="点这一行，去时间线看今天的花销"
-          details={SPEND_ITEMS.map((s) => ({ title: s.title, sub: `¥${s.amount} · ${s.time}` }))}
+          tooltip={
+            <SpendTooltipCard total={spendTotal()} />
+          }
           label={
             <>
               {"今天花了 "}
@@ -337,8 +655,9 @@ export function TodaySummary(props: {
           icon={<MetricIcon name="dumbbell" bg="#DFF0E4" fg="#1F8A47" size={size()} />}
           desktop={props.desktop}
           onOpenAll={() => props.onOpen("b-health")}
-          openHint="点这一行，打开健康顾问"
-          details={EXERCISE_ITEMS.map((e) => ({ title: e.name, sub: `${e.detail} · ${e.kcal} 千卡` }))}
+          tooltip={
+            <ExerciseTooltipCard totalKcal={moveKcal()} totalMin={moveMin()} />
+          }
           label={
             <>
               {"运动 "}
@@ -354,8 +673,9 @@ export function TodaySummary(props: {
           icon={<MetricIcon name="heart" bg="#FCE9EF" fg="#D6336C" size={size()} />}
           desktop={props.desktop}
           onOpenAll={() => props.onOpen("b-health")}
-          openHint="点这一行，打开健康顾问"
-          details={MOOD_ITEMS.map((m) => ({ title: m.mood, sub: `${m.at} · 状态 ${m.score}/10` }))}
+          tooltip={
+            <MoodTooltipCard />
+          }
           label={
             <>
               {"此刻心情 "}
