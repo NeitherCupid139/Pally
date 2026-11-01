@@ -46,7 +46,26 @@ enum Backend {
 }
 
 impl Store {
+    /// 强制后端的环境变量：`PALLY_SECRET_BACKEND=memory`。
+    ///
+    /// 用途：**无头环境**（CI、容器、无 GUI 会话）。这类环境里 Keychain 可能
+    /// 既不返回条目也不立即报错，而是**阻塞等待系统授权**——实测 `pally secret
+    /// check` 会一直挂住。显式切到进程内内存可让测试与冒烟确定性通过。
+    ///
+    /// 安全口径不变：内存后端不落盘、退出即失效；日志只记「已按环境变量降级」。
+    const BACKEND_ENV: &'static str = "PALLY_SECRET_BACKEND";
+
     pub fn open(kind: SecretKind) -> Result<Self> {
+        if std::env::var(Self::BACKEND_ENV).as_deref() == Ok("memory") {
+            tracing::warn!(
+                target: "pally::secret",
+                "按 {} = memory 使用进程内内存后端（不入 Keychain；退出即失效）",
+                Self::BACKEND_ENV
+            );
+            return Ok(Self {
+                kind: Backend::Memory(std::sync::Mutex::new(None)),
+            });
+        }
         match keyring::Entry::new(SERVICE, kind.account()) {
             Ok(entry) => Ok(Self {
                 kind: Backend::Keychain(entry),

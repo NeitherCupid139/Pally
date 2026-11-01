@@ -476,6 +476,11 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 
 `PALLY_DATA_DIR`、`PALLY_WORK_DIR`、`PALLY_MODEL_PROVIDER`、`PALLY_MODEL_ID`、`PALLY_BIND`、`PALLY_MAX_STEPS`；日志过滤用 `PALLY_LOG`。
 
+`PALLY_SECRET_BACKEND=memory`：**强制使用进程内内存后端**，不访问 Keychain。
+用于**无头环境**（CI、容器、无 GUI 会话）——这类环境里 Keychain 读取可能既不
+返回条目也不立即报错，而是**阻塞等待系统授权**（实测 `pally secret check` 会挂住）。
+安全口径不变：内存后端不落盘、退出即失效，日志记一条 warn。生产环境不要设置它。
+
 ### 11.4 实际优先级（以代码为准）
 
 `Config::load` 的顺序是：
