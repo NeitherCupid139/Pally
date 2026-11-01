@@ -24,6 +24,55 @@ use rpi_ai::Provider;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
+/// 供上层 / MCP 接入使用的 rpi-mcp-adapter 重新导出。
+pub mod mcp_adapter {
+    pub use rpi_mcp_adapter::*;
+}
+
+/// 供流式服务 / 会话订阅使用的 rpi-server 重新导出。
+pub mod server {
+    pub use rpi_server::*;
+}
+
+/// rpi 生态扩展插件统一标识与引出（复用优先铁律：生态已实现的能力一律直接复用）。
+pub mod plugins {
+    pub use rpi_ask_user as ask_user;
+    pub use rpi_goal as goal;
+    pub use rpi_plan_mode as plan_mode;
+    pub use rpi_subagents as subagents;
+    pub use rpi_todo as todo;
+    pub use rpi_webfetch as webfetch;
+    pub use rpi_websearch as websearch;
+}
+
+/// 扫描并加载插件目录（`.dylib` / `.so`），将生态插件工具转换为我方的 [`ToolRunner`]。
+pub fn load_extension_tools(plugins_dir: &std::path::Path) -> Vec<Arc<dyn ToolRunner>> {
+    use rpi_extensions::{load_dir, NullDiagnostics, PluginKeepalive, PluginToolAdapter};
+
+    if !plugins_dir.exists() {
+        return Vec::new();
+    }
+
+    let diag = Arc::new(NullDiagnostics);
+    let plugins = load_dir(plugins_dir, diag, None);
+    let keepalive = PluginKeepalive::empty();
+
+    let mut runners = Vec::new();
+    for plugin in plugins {
+        let tools = plugin.registry.snapshot().into_tools();
+        for tool in tools {
+            let handle = tool.handle();
+            let adapter = Arc::new(PluginToolAdapter::new(
+                tool.tool,
+                handle,
+                Arc::clone(&keepalive),
+            ));
+            runners.push(wrap_builtin(adapter));
+        }
+    }
+    runners
+}
+
 use crate::error::{Error, Result};
 use crate::model::ModelSpec;
 

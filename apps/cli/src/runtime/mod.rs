@@ -166,6 +166,11 @@ impl Runtime {
         for runner in crate::tools::mail::mail_toolset() {
             reg.register(runner, false);
         }
+        // 生态扩展插件（复用优先）：从 <data_dir>/plugins 加载现成插件
+        let plugins_dir = config.data_dir.join("plugins");
+        for runner in crate::engine::load_extension_tools(&plugins_dir) {
+            reg.register(runner, true);
+        }
         // MCP：外挂工具，首次要用工具时才连（见 `Registry::set_extern_source`）。
         let data_dir = config.data_dir.clone();
         reg.set_extern_source(Box::new(move || crate::mcp::toolset(&data_dir)));

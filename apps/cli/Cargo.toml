@@ -46,5 +46,17 @@ rpi-ai = { version = "0.7.1", features = ["providers"] }
 rpi-tools = "0.7.1"
 rpi-harness = "0.7.1"
 
+# rpi 扩展插件（复用优先；只在 src/loop/ 内接入）
+rpi-extensions = "0.7.1"
+rpi-todo = "0.3.1"
+rpi-goal = "0.2.1"
+rpi-plan-mode = "0.2.1"
+rpi-ask-user = "0.1.8"
+rpi-subagents = "0.1.11"
+rpi-websearch = "0.1.7"
+rpi-webfetch = "0.1.7"
+rpi-mcp-adapter = "0.2.6"
+rpi-server = "0.3.8"
+
 [dev-dependencies]
 tempfile = "3"
