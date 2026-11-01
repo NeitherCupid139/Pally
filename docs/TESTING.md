@@ -325,9 +325,12 @@
 
 ```bash
 apps/desktop/scripts/observe-bridge.sh [秒数]
+apps/desktop/scripts/observe-bridge.sh --assert [秒数]   # 门禁模式（CI 用）
 ```
 
 起日志代理 + 本地 CLI + `pally-desktop`，把壳的每个 IPC 请求打印出来。判据：
 首轮出现 `sync/events?limit=1` 与八段列表；**静止时只剩** 2s 一拍的 sync 探测
-（P1.3 的设计）。这能在没有可见窗口的环境里证明「壳真的在驱动桥」——
+（P1.3 的设计）。`--assert` 额外要求「首轮八段齐全」且「最后一次全量请求之后
+至少 3 次探测」，不满足即非零退出（CI job `desktop-bridge` 跑的就是它）。
+这能在没有可见窗口的环境里证明「壳真的在驱动桥」——
 只看窗口会把「无 GUI 会话」误判成「没跑」。

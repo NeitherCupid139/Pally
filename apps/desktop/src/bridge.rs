@@ -357,7 +357,7 @@ fn spawn_poll(ctx: ComponentContext, stop: Arc<AtomicBool>) {
         // 快照与事件探测都是**本线程局内状态**（轮询只有一个线程）：
         // 上次快照字符串 + 探测到的最新 event_id。
         let mut last = String::new();
-        let mut last_event_id: Option<String> = None;
+        let mut last_event_id: Option<Option<String>> = None;
         // Endpoint 的发现文件只在 `pally serve` 启停时变化：按 mtime 缓存，
         // 没变就不重读、不解析（省掉每次轮询的 open + JSON parse）。
         let mut ep_cache: Option<(std::time::SystemTime, ipc::Endpoint)> = None;
@@ -401,6 +401,22 @@ enum PollOutcome {
 
 /// 拉一次快照（任务 + 待审批 + 连接器列表）。
 ///
+/// 探测游标的判定：**要不要重拉列表**。
+///
+/// `prev`：上一轮看到的最新 `event_id`；`None` = 还没成功跑过一轮。
+/// `newest`：本轮探测到的最新 `event_id`；`None` = 事件表为空（全新安装）。
+///
+/// 为什么要单独成函数：旧逻辑写成 `newest.is_some() && newest == prev`，
+/// 在**事件表为空**（新装、还没跑过任务）时 `newest` 恒为 `None`，条件永不成立 →
+/// 每 2s 都全量拉八段，探测优化形同失效（观察脚本在全新数据目录上抓到过）。
+fn should_refetch(prev: &Option<Option<String>>, newest: &Option<String>) -> bool {
+    match prev {
+        // 首轮：必须拉一次全量，才能把界面填起来。
+        None => true,
+        Some(seen) => seen != newest,
+    }
+}
+
 /// P1.3 连接恢复：先发一个轻量 sync 探测（`sync/events?limit=1`，只取最新
 /// 一条的 `event_id`）——没有新事件就 [`PollOutcome::Unchanged`]，四份列表
 /// （task/approval/mail/reminders/calendar）不重拉、不重序列化。
@@ -411,7 +427,7 @@ enum PollOutcome {
 /// `last_event_id`：探测游标（本线程局内；None = 首轮，必拉全量）。
 fn poll_once(
     ep_cache: &mut Option<(std::time::SystemTime, ipc::Endpoint)>,
-    last_event_id: &mut Option<String>,
+    last_event_id: &mut Option<Option<String>>,
     last_snapshot: &str,
 ) -> PollOutcome {
     let ep = match ep_cache {
@@ -435,17 +451,17 @@ fn poll_once(
         .and_then(|a| a.last())
         .and_then(|e| e["event_id"].as_str())
         .map(str::to_string);
-    if newest.is_some() && newest == *last_event_id {
+    if !should_refetch(last_event_id, &newest) {
         return PollOutcome::Unchanged;
     }
     match build_snapshot(&ep) {
         Ok(snap) if snap != last_snapshot => {
-            *last_event_id = newest;
+            *last_event_id = Some(newest);
             PollOutcome::Updated(snap)
         }
         // 事件变了但列表内容恰好相同（幂等事件）；游标仍要推进。
         Ok(_) => {
-            *last_event_id = newest;
+            *last_event_id = Some(newest);
             PollOutcome::Unchanged
         }
         Err(_) => PollOutcome::Failed,
@@ -650,6 +666,26 @@ mod bridge_tests {
             _ => json!({ "unexpected": p }),
         };
         json!({ "status": "ok", "data": data, "schema_version": 1 }).to_string()
+    }
+
+    #[test]
+    fn should_refetch_handles_empty_store_and_first_round() {
+        use super::should_refetch;
+        // 首轮（还没跑过）：必须拉全量。
+        assert!(should_refetch(&None, &None));
+        assert!(should_refetch(&None, &Some("e1".into())));
+        // 事件表为空且上一轮也是空：**不再**每 2s 全量拉（旧逻辑的 bug）。
+        assert!(!should_refetch(&Some(None), &None));
+        // 有新事件才拉。
+        assert!(should_refetch(&Some(None), &Some("e1".into())));
+        assert!(should_refetch(&Some(Some("e1".into())), &Some("e2".into())));
+        // 同一事件不拉。
+        assert!(!should_refetch(
+            &Some(Some("e1".into())),
+            &Some("e1".into())
+        ));
+        // 事件被清理（从有到无）视为变化。
+        assert!(should_refetch(&Some(Some("e1".into())), &None));
     }
 
     #[test]

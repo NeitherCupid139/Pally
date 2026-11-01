@@ -9,10 +9,18 @@
 #
 # 用法：
 #   apps/desktop/scripts/observe-bridge.sh [秒数，默认 12]
+#   apps/desktop/scripts/observe-bridge.sh --assert [秒数]   # 断言模式：不满足即非零退出
+#
+# 断言模式（给 CI 用）检查两件事：
+#   1) 首轮快照打到了 **八段**（task/approval/mail/reminders/calendar/suggest/fed inbox/fed peers）；
+#   2) 首轮之后进入静止 → 至少 3 次 sync 探测，且**没有**再出现全量列表请求
+#      （否则说明「sync 探测驱动」退化成每轮全拉）。
 # 前置：已 `cargo build` 出 `target/debug/{pally,pally-desktop}`。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$(cd ../.. && pwd)"
+ASSERT=0
+if [ "${1:-}" = "--assert" ]; then ASSERT=1; shift; fi
 SECS="${1:-12}"
 CLI_PORT=8787
 PROXY_PORT="${PALLY_PROXY_PORT:-8962}"
@@ -82,6 +90,8 @@ d["addr"] = f"127.0.0.1:{port}"
 json.dump(d, open(dst, "w"))
 PY
 
+pkill -f pally-desktop 2>/dev/null || true   # 清掉陈旧实例：两个壳同时轮询会让日志出现重复请求
+sleep 1
 ( cd "$ROOT" && ./target/debug/pally-desktop >/dev/null 2>&1 & echo $! > /tmp/pally-observe-desktop.pid )
 DESKTOP_PID=$(cat /tmp/pally-observe-desktop.pid)
 disown "$DESKTOP_PID" 2>/dev/null || true
@@ -92,3 +102,35 @@ cat "$LOG"
 echo
 echo "判据：首轮应打出「sync 探测 + 八段列表」，此后静止时**只有**"
 echo "      \`GET /v1/sync/events?limit=1\`（每 2s 一拍）——这正是 P1.3 的设计。"
+
+if [ "$ASSERT" = "1" ]; then
+    missing=0
+    for p in /v1/task/list /v1/approval/list /v1/connector/mail/list \
+             /v1/connector/reminders/list /v1/connector/calendar/list \
+             /v1/suggest/list /v1/federation/inbox /v1/federation/peers; do
+        if ! grep -q "GET $p" "$LOG"; then
+            echo "FAIL: 首轮快照缺少 $p（桥没挂载或某段请求没发）" >&2
+            missing=1
+        fi
+    done
+    probes=$(grep -c "GET /v1/sync/events?limit=1" "$LOG" || true)
+    if [ "$probes" -lt 3 ]; then
+        echo "FAIL: 只观测到 $probes 次 sync 探测（期望 ≥3，2s 一拍）" >&2
+        missing=1
+    fi
+    # 稳态判据：**最后一次全量请求之后**必须只剩探测，且至少 3 次。
+    # （启动阶段允许若干次全量重建：新事件陆续到达、calendar 读取要几秒。）
+    last_full=$(grep -nE "GET /v1/(task/list|approval/list|connector/|suggest/list|federation/)" \
+        "$LOG" | tail -1 | cut -d: -f1 || true)
+    probes_after=0
+    if [ -n "$last_full" ]; then
+        probes_after=$(tail -n "+$((last_full + 1))" "$LOG" \
+            | grep -c "GET /v1/sync/events?limit=1" || true)
+    fi
+    if [ "$probes_after" -lt 3 ]; then
+        echo "FAIL: 最后一次全量之后只观测到 $probes_after 次探测（期望 ≥3）——静止期未稳定" >&2
+        missing=1
+    fi
+    if [ "$missing" = "1" ]; then exit 1; fi
+    echo "ASSERT OK: 八段齐全，静止期只有 sync 探测（$probes 次）"
+fi
