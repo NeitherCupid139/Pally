@@ -95,6 +95,16 @@ const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE tasks ADD COLUMN result TEXT;
     "#,
+    // v6：同步游标（P1.3 连接恢复）。每个客户端一条：客户端确认消费到
+    // 哪个 seq（`last_acked_seq`），断线重连从这里续传，不丢不重
+    // （NFR-REL-1）。`acked_at` 供排查；游标只前进（回退由 update 拒绝）。
+    r#"
+    CREATE TABLE IF NOT EXISTS sync_cursors (
+        client_id       TEXT PRIMARY KEY,
+        last_acked_seq  INTEGER NOT NULL,
+        acked_at        INTEGER NOT NULL
+    );
+    "#,
 ];
 
 /// 存储句柄。内部单连接 + 互斥锁（单进程运行时，够用且事务边界清晰）。
@@ -433,6 +443,92 @@ impl Store {
                 })?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
             Ok(rows)
+        })
+    }
+
+    // ---------- sync cursors（P1.3 连接恢复）----------
+
+    /// 读客户端的 `last_acked_seq`；从未 ack 过返回 0。
+    pub fn sync_cursor(&self, client_id: &str) -> Result<u64> {
+        self.with(|conn| {
+            let v: Option<i64> = conn
+                .query_row(
+                    "SELECT last_acked_seq FROM sync_cursors WHERE client_id = ?1",
+                    params![client_id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            Ok(v.map(|x| x as u64).unwrap_or(0))
+        })
+    }
+
+    /// 推进游标。**只前进**：`seq <= last_acked_seq` 的 ack 是旧连接的迟到
+    /// 重放，直接拒绝（不静默吞掉——那会掩盖实现 bug），调用方回 409。
+    pub fn ack_sync(&self, client_id: &str, seq: u64, now_ms: i64) -> Result<()> {
+        self.with_mut(|conn| {
+            let tx = conn.transaction()?;
+            let cur: Option<i64> = tx
+                .query_row(
+                    "SELECT last_acked_seq FROM sync_cursors WHERE client_id = ?1",
+                    params![client_id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            match cur {
+                // seq == cur 是迟到重放（网络重试），幂等放行；
+                // 只有严格回退才拒绝（NFR-REL-1）。
+                Some(cur) if seq < cur as u64 => {
+                    return Err(Error::store(format!(
+                        "同步游标回退：已 ack 到 {cur}，拒绝 {seq}"
+                    )));
+                }
+                Some(_) => {
+                    tx.execute(
+                        "UPDATE sync_cursors SET last_acked_seq = ?1, acked_at = ?2 WHERE client_id = ?3",
+                        params![seq as i64, now_ms, client_id],
+                    )?;
+                }
+                None => {
+                    tx.execute(
+                        "INSERT INTO sync_cursors (client_id, last_acked_seq, acked_at) VALUES (?1, ?2, ?3)",
+                        params![client_id, seq as i64, now_ms],
+                    )?;
+                }
+            }
+            tx.commit()?;
+            Ok(())
+        })
+    }
+
+    /// 全局事件流（续传推送）：按 (created_at, task_id, seq) 有序跨任务返回
+    /// `after` 之后的事件，`limit` 裁剪。客户端按 `event_id` 去重——
+    /// created_at 同毫秒的排序在不同实现间不保证稳定，但 event_id 是主键。
+    pub fn events_since(&self, after: u64, limit: usize) -> Result<Vec<TaskEvent>> {
+        self.with(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT e.event_id, e.task_id, e.seq, e.payload, e.schema_version, e.created_at
+                 FROM task_events e
+                 JOIN tasks t ON t.id = e.task_id
+                 ORDER BY e.created_at ASC, e.task_id ASC, e.seq ASC
+                 LIMIT -1 OFFSET ?1",
+            )?;
+            let rows = stmt
+                .query_map(params![after as i64], |r| {
+                    let task_id: String = r.get(1)?;
+                    let payload: String = r.get(3)?;
+                    let parsed = serde_json::from_str::<EventKind>(&payload)
+                        .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+                    Ok(TaskEvent {
+                        event_id: r.get(0)?,
+                        task_id,
+                        seq: r.get::<_, i64>(2)? as u64,
+                        kind: parsed,
+                        schema_version: r.get::<_, i64>(4)? as u32,
+                        created_at: r.get(5)?,
+                    })
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows.into_iter().take(limit).collect())
         })
     }
 

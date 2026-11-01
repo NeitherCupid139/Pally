@@ -264,6 +264,26 @@ pub struct TicketIssued {
     pub expires_at: i64,
 }
 
+/// `sync.*`（P1.3 连接恢复）—— 断线续传的游标与事件流。
+///
+/// 语义：客户端拉 `sync/events`（按 `event_id` 去重），消费完后 `sync/ack`
+/// 确认到哪个 seq；断线重连后 `after` 缺省即从服务端游标续传。
+/// 游标按客户端隔离（owner 主机各一份、每台设备各一份），**只前进**：
+/// 回退 ack 返回 `cursor_regressed`，调用方应视为实现 bug（NFR-REL-1）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SyncAck {
+    #[serde(flatten)]
+    pub meta: RequestMeta,
+    /// 确认消费到的全局序号（事件流里的 `seq`）。
+    pub seq: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SyncAcked {
+    pub client_id: String,
+    pub last_acked_seq: u64,
+}
+
 /// `model.import.*` —— 模型配置一键导入（P0.13）。
 ///
 /// 扫描结果**不含密钥**（只有 `has_key`），可安全展示；apply 才会从来源

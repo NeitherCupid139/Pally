@@ -20,8 +20,8 @@ use serde::Serialize;
 use crate::api::{
     ApiResponse, ApprovalDecide, ApprovalView, DeviceRegister, DeviceRegistered, DeviceRevoke,
     DeviceTicketRequest, DeviceView, EventView, ModelImportApply, ModelImported, PolicyProbe,
-    PolicyResult, SecretSet, TaskCreate, TaskCreated, TaskList, TaskRun, TaskView, TicketIssued,
-    CONTRACT_VERSION,
+    PolicyResult, SecretSet, SyncAck, SyncAcked, TaskCreate, TaskCreated, TaskList, TaskRun,
+    TaskView, TicketIssued, CONTRACT_VERSION,
 };
 use crate::runtime::Runtime;
 
@@ -125,6 +125,8 @@ impl Server {
             .route("/v1/task/cancel", post(task_cancel))
             .route("/v1/task/steer", post(task_steer))
             .route("/v1/audit/list", get(audit_list))
+            .route("/v1/sync/events", get(sync_events))
+            .route("/v1/sync/ack", post(sync_ack))
             .route("/v1/approval/list", get(approval_list))
             .route("/v1/approval/decide", post(approval_decide))
             .route("/v1/secret/status", get(secret_status))
@@ -270,7 +272,35 @@ impl FromRequestParts<Arc<Inner>> for NativeOnly {
     }
 }
 
-// ---------------------------------------------------------------------------
+/// 同步客户端身份（P1.3）：owner 主机或单台设备，用于隔离 `sync_cursors`。
+/// 与 [`Authed`] 同一套鉴权，只是把身份**带出来**（游标按 client 存）。
+struct Synced(String);
+
+#[async_trait]
+impl FromRequestParts<Arc<Inner>> for Synced {
+    type Rejection = ApiErr;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &Arc<Inner>,
+    ) -> Result<Self, Self::Rejection> {
+        let presented = parts
+            .headers
+            .get("x-pally-token")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        match state.runtime.authenticate(presented) {
+            crate::runtime::AuthOutcome::Owner => Ok(Self("owner".into())),
+            crate::runtime::AuthOutcome::Device(id) => Ok(Self(id)),
+            crate::runtime::AuthOutcome::Invalid => Err(err_json(
+                StatusCode::UNAUTHORIZED,
+                "unauthorized",
+                "缺少或错误的 x-pally-token",
+            )),
+        }
+    }
+}
+
 // handlers
 // ---------------------------------------------------------------------------
 
@@ -462,6 +492,83 @@ async fn audit_list(
     .map(EventView::from)
     .collect::<Vec<_>>();
     api_ok(events)
+}
+
+// ---------- 同步续传（P1.3）----------
+
+#[derive(serde::Deserialize)]
+struct SyncEventsQuery {
+    /// 从这个**全局序号**之后取；缺省 = 服务器记录的该客户端游标。
+    after: Option<u64>,
+    limit: Option<usize>,
+}
+
+/// `sync.events`：跨任务全局事件流（按 created_at, task_id, seq 有序）。
+///
+/// 客户端按 `event_id` 去重（created_at 同毫秒排序不保证跨实现稳定），
+/// 消费完 `POST /v1/sync/ack`。`after` 缺省从服务端游标续传——断线重连
+/// 不需要客户端记任何东西（NFR-REL-1）。
+async fn sync_events(
+    Synced(client): Synced,
+    State(st): State<Arc<Inner>>,
+    Query(q): Query<SyncEventsQuery>,
+) -> ApiResult {
+    let after = match q.after {
+        Some(a) => a,
+        None => {
+            db({
+                let store = st.runtime.store.clone();
+                let client = client.clone();
+                move || store.sync_cursor(&client)
+            })
+            .await?
+        }
+    };
+    let limit = q.limit.unwrap_or(LIST_LIMIT).min(LIST_LIMIT);
+    let events = db({
+        let store = st.runtime.store.clone();
+        move || store.events_since(after, limit)
+    })
+    .await?;
+    api_ok(serde_json::json!({
+        "after": after,
+        "events": events.iter().map(EventView::from).collect::<Vec<_>>(),
+    }))
+}
+
+/// `sync.ack`：推进该客户端的续传游标。**只前进**：回退是旧连接的迟到
+/// 重放或实现 bug，返回 409（NFR-REL-1 的服务端保障）。
+async fn sync_ack(
+    Synced(client): Synced,
+    State(st): State<Arc<Inner>>,
+    Json(req): Json<SyncAck>,
+) -> ApiResult {
+    // `db()` 把错误统一成 ApiErr（类型丢失），无法在 await 侧判别 409；
+    // 闭包里把 ack 结果折叠成 Ok(accepted)，拒绝时带出当前游标（409 文案用）。
+    let (accepted, cur) = db({
+        let store = st.runtime.store.clone();
+        let client_id = client.clone();
+        move || {
+            let cur = store.sync_cursor(&client_id)?;
+            let accepted = store
+                .ack_sync(&client_id, req.seq, crate::util::now_ms())
+                .is_ok();
+            Ok((accepted, if accepted { req.seq } else { cur }))
+        }
+    })
+    .await?;
+    if accepted {
+        api_ok(SyncAcked {
+            client_id: client,
+            last_acked_seq: cur,
+        })
+    } else {
+        Err(err_json(
+            StatusCode::CONFLICT,
+            "cursor_regressed",
+            &format!("同步游标回退：已 ack 到 {cur}，拒绝 {}", req.seq),
+        ))
+    }
 }
 
 async fn approval_list(
@@ -782,6 +889,12 @@ export interface TicketIssued {
   expires_at: number
 }
 
+/** sync.* —— P1.3 连接恢复：断线续传游标 */
+export interface SyncAcked {
+  client_id: string
+  last_acked_seq: number
+}
+
 /**
  * 原生专用接口（宿主壳请求时带 `x-pally-native: 1`）：
  *   POST /v1/approval/decide   ApprovalDecide  -> ApprovalView
@@ -800,6 +913,12 @@ export interface TicketIssued {
  *   GET  /v1/model/import/scan                 -> ModelImportCandidate[]
  *   POST /v1/model/import/apply { id }         -> { provider, id, base_url }
  * scan 结果不含密钥（只有 has_key）；apply 时密钥直写 Keychain。
+ *
+ * 同步续传（P1.3，鉴权同普通接口；游标按客户端隔离）：
+ *   GET  /v1/sync/events?after=&limit=  -> { after, events: EventView[] }
+ *        after 缺省 = 服务端该客户端游标；事件按 event_id 去重消费
+ *   POST /v1/sync/ack   { seq }         -> SyncAcked
+ *        游标只前进；回退返回 409 cursor_regressed
  */
 "#
 }

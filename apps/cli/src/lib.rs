@@ -15,6 +15,7 @@
 //! | [`store`] | SQLite：任务 / 事件 / 审计 / 审批 | 不落密钥与正文 |
 //! | [`device`] | 设备注册 + 连接票据（P0.12 最小控制面） | 只存 secret 哈希；票据短期 |
 //! | [`session`] | `rpi-harness` session 树与 JSONL | session ≠ 任务状态机 |
+//! | [`reconnect`] | 断线退避重连（纯状态机，P1.3） | 时钟与随机可注入 |
 //! | [`engine`] | `rpi-*` 的唯一隔离层 | 其他模块禁止 `use rpi_*` |
 //! | [`model`] | Model Gateway（Provider 适配） | 不持有明文 Key |
 //! | [`secret`] | OS Keychain 封装 + 日志脱敏 | 不缓存明文到磁盘 |
@@ -35,6 +36,8 @@ pub mod logging;
 pub mod mcp;
 pub mod model;
 pub mod policy;
+pub mod reconnect;
+pub mod relay_agent;
 pub mod runtime;
 pub mod secret;
 pub mod session;
