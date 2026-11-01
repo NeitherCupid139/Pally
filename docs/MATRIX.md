@@ -120,7 +120,8 @@ cd shared/ui && nsh check
 | 联邦 → 共享电影票 / 已读 | `federation_outbox` 入队；`federation_inbox.read_at` 写入 |
 
 **仍未覆盖**：composer 发送键的**视觉**（P0.16 prominent 玻璃）与 macOS 窗口上的全部观感——
-需要人眼看（无 GUI 会话时 `screencapture` 也不可用）。
+需要人眼看（无 GUI 会话时 `screencapture` 也不可用）。执行步骤与判定标准见
+[`ACCEPTANCE-RUNBOOK.md`](ACCEPTANCE-RUNBOOK.md) §1–§2。
 
 **已自动化**（`apps/mobile/PallyUITests`，9 项 XCUITest，其中 2 项需运行中的 `pally serve`、缺失时跳过）：
 1. 启动后渲染出可读文本（**回归护栏**：回退 UIScene 生命周期时该项实测失败，恢复后通过）；

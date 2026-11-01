@@ -1,0 +1,140 @@
+# ACCEPTANCE-RUNBOOK — 剩余人工验收的执行手册
+
+| 字段 | 值 |
+| --- | --- |
+| 文档编号 | PALLY-ACCEPTANCE-RUNBOOK |
+| 文档版本 | v0.1.0-draft |
+| 状态 | 草案（执行手册，不是需求） |
+| 日期 | 2026-11-02 |
+| 上游依据 | `ROADMAP.md` P0.9–P0.16 / P1.6 / P1.9、`MATRIX.md` |
+| 下游文档 | — |
+
+> **本文职责**：把「留人工」的项写成**可执行、可判定**的步骤。
+> 每项给出：前置、命令、**看什么**、判过/判不过的标准、证据放哪。
+> 不是需求文档，不定义新能力；与 `MATRIX.md` 冲突时以 `MATRIX.md` 为准。
+
+---
+
+## 0. 自动化部分（先跑，避免人工重复劳动）
+
+```bash
+# 1. 全量静态与单元/集成/契约测试
+cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace            # CLI 单测 + 集成 + 契约 + desktop
+cd shared/ui && nsh check App.tsx && nsh test tests/ui.test.tsx
+
+# 2. iOS 模拟器（渲染 + 原生入口 + 面板内容 + 任务页 + 详情 + 设置 + 画廊 + 新建 bot）
+cd apps/mobile && xcodebuild -project Pally.xcodeproj -scheme Pally \
+  -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 17' \
+  -derivedDataPath build/DD test
+
+# 3. 桌面壳「是否真的在驱动桥」（无可见窗口也能跑）
+apps/desktop/scripts/observe-bridge.sh --assert 16
+
+# 4. 签名下发 → 验签加载 → 吊销拒绝（模拟器）
+apps/mobile/scripts/drill-signing.sh
+```
+
+以上四项**全绿才进入人工验收**。任何一项红，先修，不要靠肉眼掩盖。
+
+---
+
+## 1. macOS 窗口观感（P0.9–P0.16）
+
+**前置**：`cargo build` 完成；`./target/debug/pally serve` 在跑；`~/.pally/ipc.json` 存在。
+
+```bash
+./target/debug/pally serve &
+./target/debug/pally-desktop
+```
+
+**看什么**（逐条判定）：
+
+| 项 | 期望 |
+| --- | --- |
+| 启动 | 出现窗口、无崩溃；首屏是 Home（或引导页，取决于是不是首次运行） |
+| 顶栏平台控件（P0.14） | 玻璃按钮为系统液态玻璃观感；系统设为浅色时按钮**仍为浅色**（锁浅色外观） |
+| composer 发送键（P0.16） | 强调色 prominent 玻璃，与其它胶囊**不是**同一种材质 |
+| 桥数据 | Home 的计数与 `pally task list` 一致；新建任务后 ≤2s 内界面更新（无需重启） |
+| 掉线提示 | `kill` 掉 `pally serve` → 8s 内出现「未连接本机 pally」横幅；重启 CLI → 横幅自动消失 |
+| 空态 | 在新 data dir 启动（`PALLY_DATA_DIR=$(mktemp -d)`）→ 各页面不空白、不崩 |
+
+**判过**：上表全部符合；**判不过**：任一处与期望不符（截图 + 复现步骤记录到 issue）。
+
+---
+
+## 2. macOS 原生高风险面板（P0.11）
+
+**前置**：菜单「审批…/密钥设置…」可见。
+
+| 操作 | 期望 |
+| --- | --- |
+| 菜单 → 审批 | 原生 `NSAlert` 列表出现；列表为空时是明确的空态，不是空白窗 |
+| 有 R2 待审批时 | 条目显示 `[R2] 动作`、资源、参数哈希前缀、剩余时间 |
+| 点「批准」 | CLI 侧 `pally approval list` 状态变 `approved`；任务继续执行并到 `succeeded` |
+| R3 待审批 | 弹出**系统密码/触控 ID** 二次认证；取消则不放行、也不消耗审批 |
+| 菜单 → 密钥设置 | 输入框为安全输入；保存后 `pally secret check` 显示已配置（或如实显示后端） |
+
+**证据**：在 `pally audit` 里应能按任务回溯到 `approval_decided` 事件。
+
+---
+
+## 3. 真机装包与吊销（P1.9）
+
+**前置**：`nsh keygen/certify/publish` 链路可用；信任根写入设备侧 `Trust/trusted-roots.json`。
+
+| 步骤 | 期望 |
+| --- | --- |
+| 把 `.nshpkg` 放进设备下载目录 → 启动 | 运行的是**下发包**（版本号与包一致） |
+| `nsh revoke --key <release> --sequence 1`，清单随包更新 → 重启 | 拒绝加载，回退内置模块，**不崩** |
+| 回滚清单序列（用更低 sequence） | 被拒（离线吊销不回滚），仍回退内置模块 |
+
+模拟器版已在 `apps/mobile/scripts/drill-signing.sh` 自动化；真机只多一步「装包到设备下载目录」。
+
+---
+
+## 4. 真云（P1.1 / P1.2 / P1.8）与成本（P1.7）
+
+**这些必须真实账号**，脚本已在仓库里，执行人只需准备凭据：
+
+```bash
+# 控制面 + 数据面
+wrangler d1 create pally-control            # 记下 database_id 写进 wrangler.toml
+wrangler secret put PALLY_TICKET_SECRET
+wrangler deploy                              # 记下 *.workers.dev 域名
+# 壳侧：ipc.json 加 relay 字段；iOS「连接」页填 relay base/agent/token
+
+# 成本基线（需要跑满一个计费周期）
+pally usage --days 30 > usage.json
+pally cost model                              # 与 Cloudflare 账单对照，写回 COST-MODEL §4
+```
+
+**判定**：`docs/COST-MODEL.md` §4 的三项缺口（provider 账单 / 真云计费 / 托管开销）至少两项有据，才能把定价从「假设」改为「有依据」。
+
+---
+
+## 5. NAT 打洞可行性（P3.3）
+
+**前置**：真云 Relay + 至少两个不同网络（例如公司 Wi-Fi 与手机热点）。
+
+```bash
+pally relay probe --samples 20      # 分别在家宽/移动网络各跑一次
+```
+
+**判定**：记录 P50/P95 与隧道附加延迟；若直连成立，需给出「省下的中转延迟」与「打洞成功率」。**本地数字不可外推**（`COST-MODEL.md` §3 同一纪律）。
+
+---
+
+## 6. 结果回填
+
+- 通过项：把 `MATRIX.md` 对应行的「待人工」改为「通过（日期 + 环境）」。
+- 不通过：开 issue，附截图/命令输出，并在 `ROADMAP.md` 对应交付物写「已知缺陷」。
+- 新增自动化后：同步本手册 §0 与 `TESTING.md`。
+
+---
+
+## 变更记录
+
+| 版本 | 日期 | 变更 |
+| --- | --- | --- |
+| v0.1.0-draft | 2026-11-02 | 初稿：自动化前置、macOS 观感、原生面板、真机装包吊销、真云与成本、NAT 探测的执行步骤与判定标准 |
