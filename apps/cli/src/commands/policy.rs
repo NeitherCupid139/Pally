@@ -70,18 +70,19 @@ fn policy_table() -> &'static str {
 
   R0  只读低风险      fs.read / fs.list / fs.grep / fs.find / audit.*
                       → 已有权限内自动执行
-  R1  可逆本地操作    fs.write / fs.edit / shell.exec / connector.read
+  R1  可逆本地操作    fs.write / fs.edit / connector.read
                       → 按配置自动执行，留审计
-  R2  对外披露/通信   net.share / federation.send / calendar.write / mail.send
+  R2  对外披露/通信   shell.exec / net.share / federation.send / calendar.write / mail.send
                       → 默认逐次确认；仅窄范围持续规则可自动
-  R3  高影响副作用    key.* / device.* / approval.* / grant.* / payment.*
+  R3  高影响副作用    key.* / device.* / approval.* / grant.* / payment.* / 越界路径
                       → 逐次强确认，部分要求二次认证
 
 动态上调（敏感性 / 对象 / 可逆性）：
   · 命中 secret / credential / .env / id_rsa / token  → R3
   · 命中 rm -rf / mkfs / drop table 等不可逆操作       → R3
   · 资源位于系统目录（/etc /usr /System）              → 至少 R2
-  · shell.exec 默认为 R3（任意命令）
+  · fs.* 路径经词法归一后不在工作目录（--work-dir）内   → 直接拒绝（不可审批）
+  · shell.exec 基础 R2；命中上面两条可逆性/敏感性标记时 R3
 
 不可下调：工具声明只影响自身，策略引擎只会持平或上调。"#
 }

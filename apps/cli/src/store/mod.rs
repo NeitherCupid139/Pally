@@ -1012,19 +1012,42 @@ impl Store {
         action: &str,
         resource: &str,
         params_hash: &str,
+        now: i64,
     ) -> Result<Option<crate::approval::ApprovalRequest>> {
         self.with(|conn| {
             conn.query_row(
+                // G-4：已过期（expires_at != 0 且已过）的 pending 不参与复用——
+                // 否则同一动作重试会卡在一条永远批不了的旧审批上。
                 "SELECT id,task_id,action,resource,params_hash,risk,expires_at,status,reason,created_at,decided_at
                  FROM approvals
                  WHERE task_id = ?1 AND status = 'pending'
                    AND action = ?2 AND resource = ?3 AND params_hash = ?4
+                   AND (expires_at = 0 OR expires_at > ?5)
                  ORDER BY created_at DESC LIMIT 1",
-                params![task_id, action, resource, params_hash],
+                params![task_id, action, resource, params_hash, now],
                 Self::approval_from_row,
             )
             .optional()
             .map_err(Into::into)
+        })
+    }
+
+    /// 递增任务步号并返回新值（幂等键的步维度，G-5）。
+    pub fn bump_step_seq(&self, task_id: &str) -> Result<u64> {
+        self.with_mut(|conn| {
+            let tx = conn.transaction()?;
+            let cur: i64 = tx.query_row(
+                "SELECT step_seq FROM tasks WHERE id = ?1",
+                params![task_id],
+                |r| r.get(0),
+            )?;
+            let next = cur + 1;
+            tx.execute(
+                "UPDATE tasks SET step_seq = ?1, updated_at = ?2 WHERE id = ?3",
+                params![next, chrono::Utc::now().timestamp_millis(), task_id],
+            )?;
+            tx.commit()?;
+            Ok(next as u64)
         })
     }
 
@@ -1524,5 +1547,45 @@ mod usage_tests {
         assert_eq!(all.len(), 2);
         assert_eq!(all[0].provider, "anthropic");
         assert_eq!(all[1].provider, "faux");
+    }
+}
+
+#[cfg(test)]
+mod gap_tests {
+    use super::*;
+    use crate::policy::{Action, Risk};
+
+    // G-4：已过期的 pending 审批不再被复用。
+    #[test]
+    fn expired_pending_is_not_reused() {
+        let store = Store::in_memory().expect("store");
+        let svc = crate::approval::Service::new(store.clone());
+        let a = Action::new(
+            "shell.exec",
+            "echo g4",
+            serde_json::json!({"command":"echo g4"}),
+        );
+        let now = crate::util::now_ms();
+        let old = svc
+            .request("t-g4", &a, Risk::R2, now - 3_600_000)
+            .expect("old");
+        // 1 小时前创建（TTL 15 分钟）→ 过期：再请求必须新建一条。
+        let fresh = svc.request("t-g4", &a, Risk::R2, now).expect("fresh");
+        assert_ne!(old.id, fresh.id, "过期 pending 不得复用");
+        // 未过期时复用之（同绑定）。
+        let again = svc.request("t-g4", &a, Risk::R2, now + 1).expect("again");
+        assert_eq!(fresh.id, again.id);
+    }
+
+    // G-5：步号随每次工具调用递增（幂等键的步维度）。
+    #[test]
+    fn step_seq_increments() {
+        let store = Store::in_memory().expect("store");
+        let task = crate::runtime::task::Task::new("t", "p");
+        store.insert_task(&task).expect("insert");
+        assert_eq!(store.bump_step_seq(&task.id).expect("b1"), 1);
+        assert_eq!(store.bump_step_seq(&task.id).expect("b2"), 2);
+        let after = store.get_task(&task.id).expect("get").expect("exists");
+        assert_eq!(after.step_seq, 2, "步号持久化");
     }
 }

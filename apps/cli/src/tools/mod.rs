@@ -244,7 +244,8 @@ impl Executor {
 
         // 幂等键：task_id + step_seq（ARCHITECTURE §3.4）。
         // 放行路径：策略判定与 ToolStarted 同事务批量落库（一次 WAL 提交）。
-        let key = format!("{}:{}:{}", task.id, task.step_seq, action.parameters_hash());
+        let step = self.store.bump_step_seq(&task.id)?;
+        let key = format!("{}:{}:{}", task.id, step, action.parameters_hash());
         self.run_audited(
             &task.id,
             &req,
@@ -285,7 +286,8 @@ impl Executor {
             .get(&req.tool)
             .ok_or_else(|| Error::tool(&req.tool, "工具未注册"))?
             .clone();
-        let key = format!("{}:{}:{}", task.id, task.step_seq, action.parameters_hash());
+        let step = self.store.bump_step_seq(&task.id)?;
+        let key = format!("{}:{}:{}", task.id, step, action.parameters_hash());
         self.run_audited(
             &task.id,
             &req,

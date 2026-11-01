@@ -123,7 +123,7 @@ impl Service {
         now: i64,
     ) -> Result<ApprovalRequest> {
         let params_hash = action.parameters_hash();
-        if let Some(existing) = self.find_pending(task_id, action, &params_hash)? {
+        if let Some(existing) = self.find_pending(task_id, action, &params_hash, now)? {
             return Ok(existing);
         }
         let ttl = Self::ttl_for(risk);
@@ -159,10 +159,17 @@ impl Service {
         task_id: &str,
         action: &Action,
         params_hash: &str,
+        now: i64,
     ) -> Result<Option<ApprovalRequest>> {
-        // 单条 SQL 精确匹配（过去把全部 pending 行读进内存逐条过滤）。
-        self.store
-            .find_pending_approval(task_id, &action.action, &action.resource, params_hash)
+        // 单条 SQL 精确匹配（过去把全部 pending 行读进内存逐条过滤）；
+        // 已过期的 pending 不复用（G-4）。
+        self.store.find_pending_approval(
+            task_id,
+            &action.action,
+            &action.resource,
+            params_hash,
+            now,
+        )
     }
 
     pub fn get(&self, id: &str) -> Result<Option<ApprovalRequest>> {
