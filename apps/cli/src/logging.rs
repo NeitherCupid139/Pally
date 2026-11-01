@@ -12,16 +12,28 @@ use std::sync::{Arc, Mutex};
 
 use crate::secret::redact;
 
+/// 任意可写目标（生产是 stderr；测试用内存缓冲，便于断言脱敏确实生效）。
+type Sink = Arc<Mutex<Box<dyn Write + Send>>>;
+
 /// 一个按行脱敏的 writer 工厂。
 #[derive(Clone)]
 pub struct RedactingMakeWriter {
-    inner: Arc<Mutex<io::Stderr>>,
+    inner: Sink,
 }
 
 impl Default for RedactingMakeWriter {
     fn default() -> Self {
         Self {
-            inner: Arc::new(Mutex::new(io::stderr())),
+            inner: Arc::new(Mutex::new(Box::new(io::stderr()))),
+        }
+    }
+}
+
+impl RedactingMakeWriter {
+    /// 指定输出目标（测试用）。
+    pub fn to(sink: Box<dyn Write + Send>) -> Self {
+        Self {
+            inner: Arc::new(Mutex::new(sink)),
         }
     }
 }
@@ -39,7 +51,7 @@ impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for RedactingMakeWriter {
 
 /// 行缓冲 + 脱敏的 writer。
 pub struct RedactingWriter {
-    inner: Arc<Mutex<io::Stderr>>,
+    inner: Sink,
     buf: Vec<u8>,
 }
 
@@ -71,7 +83,7 @@ impl Write for RedactingWriter {
         let mut guard = self
             .inner
             .lock()
-            .map_err(|_| io::Error::other("stderr 锁被毒化"))?;
+            .map_err(|_| io::Error::other("日志目标锁被毒化"))?;
         guard.write_all(safe.as_bytes())?;
         guard.flush()
     }
@@ -80,5 +92,50 @@ impl Write for RedactingWriter {
 impl Drop for RedactingWriter {
     fn drop(&mut self) {
         let _ = self.flush();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tracing_subscriber::layer::SubscriberExt;
+
+    /// 用一个可断言的内存目标替换 stderr，验证**写出路径**确实脱敏
+    /// （不只是 `redact()` 单测）：整行缓冲——密钥不会被拆成半行漏掉。
+    #[derive(Clone, Default)]
+    struct SharedBuf(Arc<Mutex<Vec<u8>>>);
+
+    impl Write for SharedBuf {
+        fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+            self.0.lock().expect("buf lock").extend_from_slice(data);
+            Ok(data.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn writer_redacts_before_writing() {
+        let sink = SharedBuf::default();
+        let make = RedactingMakeWriter::to(Box::new(sink.clone()));
+        {
+            let subscriber = tracing_subscriber::registry().with(
+                tracing_subscriber::fmt::layer()
+                    .with_writer(make)
+                    .with_ansi(false)
+                    .with_target(false),
+            );
+            let _guard = tracing::subscriber::set_default(subscriber);
+            tracing::error!("provider 返回 401：Authorization: Bearer abc123shorttoken");
+            tracing::warn!("OPENAI_API_KEY={{SECRET_vu2yitdg}}");
+        }
+        let out = String::from_utf8(sink.0.lock().expect("buf").clone()).expect("utf8");
+        assert!(out.contains("<redacted>"), "未脱敏：{out}");
+        for leaked in ["abc123shorttoken", "{{SECRET_vu2yitdg}}"] {
+            assert!(!out.contains(leaked), "泄漏：{leaked} in {out}");
+        }
+        // 有意义的上下文仍保留。
+        assert!(out.contains("401") || out.contains("provider"), "{out}");
     }
 }
