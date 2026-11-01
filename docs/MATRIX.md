@@ -25,7 +25,7 @@
 | 桥：snapshot 轮询 + 命令 | 通过（`bridge.rs`，sync 探测驱动；`bridge_tests` 2 项断言八段映射） | 通过（同契约；**审批列表已实测列出 CLI 真实项**，见下） | — | — | — | — | — |
 | 主动建议卡（采纳/忽略） | 待人工（`nsh check` 过） | 待人工 | — | — | — | — | — |
 | 沙箱限额分档（P1.10） | 通过（`limits.rs`：768MB/400k；画廊 512MB/600k） | 通过（384MB/400k；画廊 256MB/600k） | — | — | — | — | — |
-| 云端 Relay 回退（P1.1） | 通过（`ipc.rs` `relay` 字段 + ureq HTTPS） | 通过（2026-11-02 接通：`IPCClient.fireRelay` + 「连接」页三项配置，本机不可达自动回退，语义同 macOS） | — | — | — | — | — |
+| 云端 Relay 回退（P1.1） | 通过（`ipc.rs` `relay` 字段 + ureq HTTPS；URL 前缀 `/c/<agent>` 由 `relay_url` 拼装并单测锁定） | 通过（2026-11-02 接通：`IPCClient.fireRelay` + 「连接」页三项配置，本机不可达自动回退，语义同 macOS） | — | — | — | — | — |
 | 签名包验签 + 离线吊销（P1.9） | 通过（`packages.rs`，含回滚拒绝单测） | 通过（`TrustedPackages.swift`；**模拟器演练实测**加载 → 吊销拒绝，脚本见 `DEPLOYMENT.md` §9.1） | — | — | — | — | — |
 
 ## 2. 跨端一致性与已知差异
@@ -78,6 +78,7 @@ cd shared/ui && nsh check
 
 | 缺陷 | 现象 | 根因 | 修复 |
 | --- | --- | --- | --- |
+| macOS 云端回退 404 | 本机 CLI 不可达且配了 Relay 时仍拿不到数据 | `request_relay` 只拼 `{base}{path}`，缺数据面路由前缀 `/c/<device_id>/`（`apps/server/src/index.ts` 的正则） | 抽出 `relay_url()` 拼 `/c/<agent><path>`，单测锁定两种写法；iOS 侧同规则 |
 | 审批列表永远读不到数据 | 「审批」面板只显示错误/空，即使 CLI 里确有审批 | `URL.appendingPathComponent` 把查询串里的 `?` 编码成 `%3F`，请求落到 `/v1/approval/list%3Fid=%25` → 404 | 改用 `URL(string:path, relativeTo: base)`；实测面板列出 CLI 的真实 `shell.exec` 审批（`LiveApprovalTests`） |
 | 启动即崩溃（SIGTRAP） | 图标点开后立刻回桌面；崩溃报告 faulting frame 为 `UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption` | 壳用「AppDelegate 建 window」的旧生命周期，未声明 `UIApplicationSceneManifest`；iOS 26/27 起强制 UIScene | 新增 `SceneDelegate`（`UIWindowSceneDelegate`）+ `project.yml` 声明 scene manifest；`AppDelegate` 只留进程级回调 |
 | 首页标题被导航栏按钮压住 | 「你好！我是 Pally」与顶部「审批/密钥/连接/组件」四个浮动玻璃胶囊重叠 | `NshAppView` 约束到 `view.topAnchor`，内容画到导航栏下方 | 约束改为 `view.safeAreaLayoutGuide`（上下均贴安全区） |

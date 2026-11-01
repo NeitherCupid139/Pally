@@ -79,7 +79,6 @@ final class ConnectionViewController: UIViewController {
             relayBase, relayAgent, relayToken,
             save, status,
         ])
-        stack.arrangedSubviews.forEach { $0.isHidden = false }
         stack.axis = .vertical
         stack.spacing = 14
         stack.translatesAutoresizingMaskIntoConstraints = false

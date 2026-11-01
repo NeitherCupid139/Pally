@@ -130,7 +130,10 @@ fn request_relay(
     body: Option<&serde_json::Value>,
     native_only: bool,
 ) -> Result<serde_json::Value, String> {
-    let url = format!("{}{}", relay.base, path);
+    // Relay 的路由是 `/c/<device_id>/…`（`apps/server/src/index.ts` 的数据面
+    // 正则 `^/c/(dev_[0-9a-f]{32})(/.*)$`）——只拼 `base + path` 会落到控制面
+    // 的 404。`x-pally-device` 头不参与路由。
+    let url = relay_url(&relay.base, &relay.agent_device_id, path);
     let req = ureq::request(method, &url)
         .set("x-pally-token", &relay.token)
         .set("x-pally-device", &relay.agent_device_id);
@@ -150,4 +153,40 @@ fn request_relay(
         .into_string()
         .map_err(|e| format!("Relay 响应读取失败：{e}"))?;
     serde_json::from_str(&text).map_err(|e| format!("Relay 响应不是 JSON：{e}"))
+}
+
+/// 拼 Relay 数据面 URL：`{base}/c/{agent}{path}`。
+///
+/// 抽出来单独可测：路由前缀漏了会静默落到控制面 404（实测回归点）。
+pub fn relay_url(base: &str, agent: &str, path: &str) -> String {
+    let base = base.trim_end_matches('/');
+    let suffix = if path.starts_with('/') {
+        path.to_string()
+    } else {
+        format!("/{path}")
+    };
+    format!("{base}/c/{agent}{suffix}")
+}
+
+#[cfg(test)]
+mod url_tests {
+    use super::relay_url;
+
+    #[test]
+    fn relay_url_carries_the_device_prefix() {
+        // 与 apps/server 的数据面路由一致：/c/<dev_id>/<path>
+        assert_eq!(
+            relay_url(
+                "https://r.example",
+                "dev_0123456789abcdef0123456789abcdef",
+                "/v1/health"
+            ),
+            "https://r.example/c/dev_0123456789abcdef0123456789abcdef/v1/health"
+        );
+        // 尾斜杠与缺前导斜杠都要规范化。
+        assert_eq!(
+            relay_url("https://r.example/", "dev_x", "v1/task/list?brief=1"),
+            "https://r.example/c/dev_x/v1/task/list?brief=1"
+        );
+    }
 }
