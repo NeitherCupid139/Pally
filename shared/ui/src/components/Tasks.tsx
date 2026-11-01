@@ -212,7 +212,9 @@ const digestSuggestions = computed<LiveSuggestion[]>(() => {
 
 function Section(props: {
   title: string
-  count: number
+  /** 访问器而不是数值：组件体只跑一次，传值会冻在挂载那一刻（COMPAT C-28）。
+      实测：任务页先于首个快照挂载时，计数一直显示 0。 */
+  count: () => number
   children: import("nsh").JSX.Element
 }) {
   return (
@@ -228,7 +230,7 @@ function Section(props: {
             fontVariant: ["tabular-nums"],
           }}
         >
-          {props.count}
+          {props.count()}
         </Text>
       </View>
       <View style={{ gap: 8 }}>{props.children}</View>
@@ -242,6 +244,8 @@ export default function TasksPage(props: {
   typing: () => Record<string, boolean>
   tasks?: () => Task[]
   onOpen: (botId: string) => void
+  /** 返回主页（两端的 `tab` 里没有原生返回按钮可用）。 */
+  onBack?: () => void
 }) {
   /** 点开的本机任务（详情抽屉目标）；null = 抽屉关着。 */
   const detailTarget = signal<LiveTask | null>(null)
@@ -354,10 +358,28 @@ export default function TasksPage(props: {
         style={{ flex: 1, minWidth: 0, backgroundColor: "#fff" }}
         contentStyle={{ paddingHorizontal: 16, paddingBottom: 96 }}
       >
+      {/* 返回入口放在标题**外面**：`<View>` 不能塞进 `<Text>`（非法嵌套，
+          实测整页不渲染）。 */}
+      {props.onBack ? (
+        <View
+          onPress={() => props.onBack?.()}
+          role="button"
+          accessibilityLabel="返回主页"
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            alignSelf: "flex-start",
+            paddingTop: 14,
+            paddingHorizontal: 4,
+          }}
+        >
+          <Text style={{ fontSize: 14, color: "rgba(0,0,0,0.55)" }}>‹ 主页</Text>
+        </View>
+      ) : null}
       <Text
         style={{
           paddingHorizontal: 4,
-          paddingTop: 18,
+          paddingTop: props.onBack ? 6 : 18,
           fontSize: 34,
           fontWeight: "600",
           lineHeight: 38,
@@ -371,8 +393,8 @@ export default function TasksPage(props: {
         {working().length} 件进行中
       </Text>
 
-      {liveTasks().length > 0 && (
-        <Section title="本机任务（pally CLI）" count={liveTasks().length}>
+      <If when={() => liveTasks().length > 0}>
+        <Section title="本机任务（pally CLI）" count={() => liveTasks().length}>
           <Each of={liveTasks()} key={(t: LiveTask) => t.id}>
             {(t: import("nsh").Accessor<LiveTask>) => {
               // 审批行**当场读**：算进 const 就是挂载快照（COMPAT C-28）。
@@ -424,12 +446,13 @@ export default function TasksPage(props: {
             }}
           </Each>
         </Section>
-      )}
+      
+      </If>
 
-      {liveSuggestions().length > 0 && (
+      <If when={() => liveSuggestions().length > 0}>
         <Section
           title="主动建议"
-          count={
+          count={() =>
             suggestionsMergeDigest()
               ? new Set(liveSuggestions().map((g) => g.source)).size
               : liveSuggestions().length
@@ -495,10 +518,11 @@ export default function TasksPage(props: {
             }}
           </Each>
         </Section>
-      )}
+      
+      </If>
 
-      {liveFedPeers().length > 0 && (
-        <Section title="共享给其他 Bot" count={liveFedPeers().length}>
+      <If when={() => liveFedPeers().length > 0}>
+        <Section title="共享给其他 Bot" count={() => liveFedPeers().length}>
           <Each of={liveFedPeers()} key={(p) => p.device_id}>
             {(p: import("nsh").Accessor<import("../bridge").LiveFedPeer>) => {
               const rules = () =>
@@ -548,10 +572,11 @@ export default function TasksPage(props: {
             }}
           </Each>
         </Section>
-      )}
+      
+      </If>
 
-      {liveFedInbox().length > 0 && (
-        <Section title="来自其他 Bot" count={liveFedInbox().length}>
+      <If when={() => liveFedInbox().length > 0}>
+        <Section title="来自其他 Bot" count={() => liveFedInbox().length}>
           <Each of={liveFedInbox()} key={(f) => f.message_id}>
             {(f: import("nsh").Accessor<import("../bridge").LiveFedEnvelope>) => {
               const fields = () =>
@@ -602,9 +627,10 @@ export default function TasksPage(props: {
             }}
           </Each>
         </Section>
-      )}
+      
+      </If>
 
-      <Section title="等你处理" count={needs().length}>
+      <Section title="等你处理" count={() => needs().length}>
         {needs().length ? (
           <Each of={needs()} key={(t: Task) => `${t.bot.id}-${t.title}`}>
             {(t: import("nsh").Accessor<Task>) => card(t())}
@@ -625,15 +651,16 @@ export default function TasksPage(props: {
         )}
       </Section>
 
-      {working().length > 0 && (
-        <Section title="进行中" count={working().length}>
+      <If when={() => working().length > 0}>
+        <Section title="进行中" count={() => working().length}>
           <Each of={working()} key={(t: Task) => `${t.bot.id}-${t.title}`}>
             {(t: import("nsh").Accessor<Task>) => card(t())}
           </Each>
         </Section>
-      )}
+      
+      </If>
 
-      <Section title="已完成" count={done().length}>
+      <Section title="已完成" count={() => done().length}>
         <Each of={done()} key={(t: Task) => `${t.bot.id}-${t.title}`}>
           {(t: import("nsh").Accessor<Task>) => card(t())}
         </Each>

@@ -532,37 +532,74 @@ final class IPCClient {
     /// 快照（任务 + 待审批）的 JSON 字符串——宿主桥 `emit("snapshot", …)` 的载荷。
     /// 任一请求失败都返回失败；CLI 未运行时轮询方静默跳过。
     func snapshot(completion: @escaping (Result<String, IPCError>) -> Void) {
+        // 与桌面桥**同形**：八段（tasks / approvals / suggestions /
+        // federation_inbox / federation_peers / mail / reminders / calendar）。
+        // 前两段失败即整份失败（界面数据源坏了要报）；其余为可选增强，
+        // 失败退化为 null（与 `apps/desktop/src/bridge.rs::build_snapshot` 一致）。
         let group = DispatchGroup()
         let lock = NSLock()
-        var tasks: [[String: Any]] = []
-        var approvals: [[String: Any]] = []
-        var failure: IPCError?
+        var tasks: Any = NSNull()
+        var approvals: Any = NSNull()
+        var requiredFailure: IPCError?
+        var optional: [String: Any] = [:]
+        let optionalPaths: [(String, String)] = [
+            ("suggestions", "v1/suggest/list?limit=20"),
+            ("federation_inbox", "v1/federation/inbox?limit=20"),
+            ("federation_peers", "v1/federation/peers"),
+            ("mail", "v1/connector/mail/list?limit=5&unread_only=true"),
+            ("reminders", "v1/connector/reminders/list?limit=10"),
+            ("calendar", "v1/connector/calendar/list?limit=10"),
+        ]
 
         group.enter()
         taskList { result in
             lock.lock()
-            if case .success(let list) = result { tasks = list }
-            if case .failure(let e) = result { failure = failure ?? e }
+            switch result {
+            case .success(let list): tasks = list
+            case .failure(let e): requiredFailure = requiredFailure ?? e
+            }
             lock.unlock()
             group.leave()
         }
         group.enter()
         approvalListRaw { result in
             lock.lock()
-            if case .success(let list) = result { approvals = list }
-            if case .failure(let e) = result { failure = failure ?? e }
+            switch result {
+            case .success(let list): approvals = list
+            case .failure(let e): requiredFailure = requiredFailure ?? e
+            }
             lock.unlock()
             group.leave()
         }
+        for (key, path) in optionalPaths {
+            group.enter()
+            request("GET", path, nativeOnly: false) { result in
+                lock.lock()
+                if case .success(let obj) = result {
+                    optional[key] = obj["data"] ?? NSNull()
+                } else {
+                    optional[key] = NSNull()
+                }
+                lock.unlock()
+                group.leave()
+            }
+        }
+
         group.notify(queue: .main) {
             lock.lock()
-            let f = failure
+            let failure = requiredFailure
+            let t = tasks
+            let a = approvals
+            let opt = optional
             lock.unlock()
-            if let f {
-                completion(.failure(f))
+            if let failure {
+                completion(.failure(failure))
                 return
             }
-            let obj: [String: Any] = ["tasks": tasks, "approvals": approvals]
+            var obj: [String: Any] = ["tasks": t, "approvals": a]
+            for (key, value) in opt {
+                obj[key] = value
+            }
             guard
                 let data = try? JSONSerialization.data(withJSONObject: obj),
                 let json = String(data: data, encoding: .utf8)
@@ -573,4 +610,5 @@ final class IPCClient {
             completion(.success(json))
         }
     }
+
 }

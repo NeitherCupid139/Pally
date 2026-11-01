@@ -745,11 +745,18 @@ export function App(): JSX.Element {
         onNew={() => openDialog("new-bot")}
         onTimeline={() => toggleSidePanel("timeline")}
         timelineOpen={() => timelineOpen()}
+        onTasks={() => tab.set("tasks")}
       />
 
       {/* 移动端时间线占满整行：任务页同帧隐藏（与 Home / Chat 同款，C-39）。 */}
       <If when={onList() && tab() === "tasks" && !timelineOpen() && !timelineFull()}>
-        <TasksPage bots={bots} typing={typing} tasks={derivedTasks} onOpen={select} />
+        <TasksPage
+          bots={bots}
+          typing={typing}
+          tasks={derivedTasks}
+          onOpen={select}
+          onBack={() => tab.set("home")}
+        />
       </If>
 
       <If when={onList() && tab() === "settings" && !desktop()}>

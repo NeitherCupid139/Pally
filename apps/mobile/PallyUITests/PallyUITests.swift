@@ -87,6 +87,32 @@ final class PallyUITests: XCTestCase {
         XCTAssertTrue(explainsKeychain, "密钥面板应说明 Key 只进 OS Keychain")
     }
 
+    /// 「任务」页可达并可返回（此前 `tab` 只能取 `"home"`，整页不可达）。
+    func testTasksPageOpensAndReturns() {
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
+        _ = app.staticTexts.firstMatch.waitForExistence(timeout: 20)
+        if app.buttons["跳过"].exists {
+            app.buttons["跳过"].tap()
+            _ = app.staticTexts.firstMatch.waitForExistence(timeout: 10)
+        }
+
+        let entry = app.buttons["打开任务"].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 10), "首页应有「任务」入口")
+        entry.tap()
+
+        XCTAssertTrue(
+            app.staticTexts["任务"].waitForExistence(timeout: 10),
+            "任务页应打开（标题「任务」）"
+        )
+        let back = app.buttons["返回主页"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 10), "任务页应有返回主页按钮")
+        back.tap()
+        XCTAssertTrue(
+            app.buttons["打开任务"].waitForExistence(timeout: 10),
+            "返回后应回到主页"
+        )
+    }
+
     /// 首屏截图作为附件存档（人工复核时不必重新搭环境）。
     func testCaptureFirstScreen() {
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))

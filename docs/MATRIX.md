@@ -22,7 +22,7 @@
 | 首方模块随包内置 | 通过（`build.rs` 嵌字节码） | 通过（`scripts/sync.sh`） | — | — | — | — | — |
 | 最小 grant（仅 `images.unsplash.com`；clipboard/webview/statusBar 拒） | 通过（`host-capabilities.json`） | 通过（同左） | — | — | — | — | — |
 | 原生高风险界面（审批 / 密钥 / 连接） | 通过（`panels.rs` NSAlert） | 通过（`ApprovalsViewController` 等） | — | — | — | — | — |
-| 桥：snapshot 轮询 + 命令 | 通过（`bridge.rs`，sync 探测驱动；`bridge_tests` 2 项断言八段映射） | 通过（同契约；**审批列表已实测列出 CLI 真实项**，见下） | — | — | — | — | — |
+| 桥：snapshot 轮询 + 命令 | 通过（`bridge.rs`，sync 探测驱动；`bridge_tests` 2 项断言八段映射） | 通过（同契约，**八段齐全**；审批列表与任务页均实测到 CLI 真实数据） | — | — | — | — | — |
 | 主动建议卡（采纳/忽略） | 待人工（`nsh check` 过） | 待人工 | — | — | — | — | — |
 | 沙箱限额分档（P1.10） | 通过（`limits.rs`：768MB/400k；画廊 512MB/600k） | 通过（384MB/400k；画廊 256MB/600k） | — | — | — | — | — |
 | 云端 Relay 回退（P1.1） | 通过（`ipc.rs` `relay` 字段 + ureq HTTPS；URL 前缀 `/c/<agent>` 由 `relay_url` 拼装并单测锁定） | 通过（2026-11-02 接通：`IPCClient.fireRelay` + 「连接」页三项配置，本机不可达自动回退，语义同 macOS） | — | — | — | — | — |
@@ -78,6 +78,8 @@ cd shared/ui && nsh check
 
 | 缺陷 | 现象 | 根因 | 修复 |
 | --- | --- | --- | --- |
+| 任务页整页不可达 | 本机任务 / 主动建议 / 联邦收件箱与共享等段**在任何端都进不去** | `tab` 只会被设为 `"home"`，`tab() === "tasks"` 恒假（`TasksPage` 实际上是不可达代码） | Home 页头加「任务」入口（`onTasks`），任务页加「‹ 主页」返回（`onBack`）；实测 iOS 可进出 |
+| 任务页分节计数恒为 0 | 页面能进，但「本机任务（pally CLI）」等段的计数一直显示 0，即便 CLI 有 6 个任务 | `Section.count` 是**数值**且组件体只跑一次；页面先于首个快照挂载时它就冻在 0。同类问题：`{liveTasks().length > 0 && …}` 是一次性求值，段永远不出现 | `count` 改为访问器（`() => n`）；条件块改为 `<If when={() => …}>`。实测：CLI 6 个任务 → 段头显示 6 |
 | 掉线横幅冻死 | CLI 明明在跑却常驻「未连接本机 pally」；或 CLI 恢复后横幅不消失 | `bridgeStatus` 用 `computed` 但时钟来源是**非响应式**的 `Date.now()` + 普通变量 `lastSnapshotAt`——首次求值时 `lastSnapshotAt` 还没写入（判定为 offline），之后再无信号变化，状态冻结 | 把 `lastSnapshotAt` 改为 signal；加「现在」心跳（首次快照后才启动，2s 一拍）让基于时间的判定能重算；快照回调改为**先记时刻再置在线**。实测：CLI 运行→无横幅；停 CLI→横幅出现；重启 CLI→横幅自动消失且计数刷新 |
 | **宿主桥从未挂载** | 两个壳都不轮询快照、`bridgeCommand` 全部静默失效（聊天发送不建任务、取消/引导/共享都无反应）；界面只剩样例数据 | `shared/ui/App.tsx` 只 `import` 了 `PallyBridgeView`，**没有在树里渲染**（注释还写着「必须挂在根节点」） | 在根 `<View>` 内、引导分支之外补 `<PallyBridgeView />`；实测 iOS 聊天发送 → CLI 出现 `iOS 桥闭环 …`（state=running） |
 | macOS 云端回退 404 | 本机 CLI 不可达且配了 Relay 时仍拿不到数据 | `request_relay` 只拼 `{base}{path}`，缺数据面路由前缀 `/c/<device_id>/`（`apps/server/src/index.ts` 的正则） | 抽出 `relay_url()` 拼 `/c/<agent><path>`，单测锁定两种写法；iOS 侧同规则 |
@@ -91,12 +93,13 @@ cd shared/ui && nsh check
 **仍未覆盖**：需要触控交互的界面（任务页、审批面板、密钥设置、composer 发送键 P0.16）
 在无 touch 注入工具的自动化环境下未逐项点验，仍需人工过一遍。
 
-**已自动化**（`apps/mobile/PallyUITests`，7 项 XCUITest，其中 2 项需运行中的 `pally serve`、缺失时跳过）：
+**已自动化**（`apps/mobile/PallyUITests`，8 项 XCUITest，其中 2 项需运行中的 `pally serve`、缺失时跳过）：
 1. 启动后渲染出可读文本（**回归护栏**：回退 UIScene 生命周期时该项实测失败，恢复后通过）；
 2. 四个原生入口「审批 / 密钥 / 连接 / 组件」可达、可打开、可关闭；
 3. **审批面板渲染出标题与内容**（空态或列表，非空白页）；
 4. **密钥面板渲染出标题与「Key 只进 OS Keychain」说明**（P0.11 的原生边界）；
 5. 首屏截图作为附件存档（人工复核不必重搭环境）；
 6. **实时审批**（`LiveApprovalTests`）：面板列出 CLI 的真实条目或「没有待审批。」空态，出现错误文本即失败；
-7. **实时闭环**（`LiveChatTests`）：聊天输入 → 发送 → 桥建任务（CLI 侧实测出现对应任务）。
+7. **实时闭环**（`LiveChatTests`）：聊天输入 → 发送 → 桥建任务（CLI 侧实测出现对应任务）；
+8. **任务页可达**（`testTasksPageOpensAndReturns`）：首页「任务」入口 → 任务页 → 「‹ 主页」返回。
 CI 的 `ios-ui` job 在 macOS runner 上跑同一套。

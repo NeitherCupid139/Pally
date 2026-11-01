@@ -54,6 +54,9 @@ export default function Home(props: {
   onTimeline: () => void
   /** 时间线是否开着——开着时右上角那枚入口钮自行隐藏（人工指示）。 */
   timelineOpen: () => boolean
+  /** 打开「任务」页（本机任务 / 建议 / 联邦面板都在那一页）。
+   *  两端都没有原生入口，只能由 Home 给；不给 = 不显示该钮。 */
+  onTasks?: () => void
 }) {
   // 布局先以默认值渲染，存量（`nsh` 0.3 `Storage`，异步）读到即替换。
   const layout = signal<Slot[]>(DEFAULT_LAYOUT)
@@ -304,7 +307,25 @@ export default function Home(props: {
               {/* 撑开中间，把「此刻」顶到最右。 */}
               <View style={{ flex: 1, minWidth: 0 }} />
               <If when={!editing()}>
-                <View style={{ marginBottom: desktop ? 8 : 6 }}>
+                <View style={{ marginBottom: desktop ? 8 : 6, flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  {props.onTasks ? (
+                    <View
+                      onPress={() => props.onTasks?.()}
+                      role="button"
+                      accessibilityLabel="打开任务"
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 5,
+                        paddingHorizontal: 10,
+                        paddingVertical: 5,
+                        borderRadius: 999,
+                        backgroundColor: "rgba(0,0,0,0.05)",
+                      }}
+                    >
+                      <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.62)" }}>任务</Text>
+                    </View>
+                  ) : null}
                   <WeatherInline />
                 </View>
               </If>
