@@ -340,7 +340,7 @@ CI 的 `ios-ui` job 会跑同一脚本。
 
 上线（或对外提供 Self-hosted 指引）前逐项确认；未打勾项不得对外宣传为「已具备」。
 
-- [ ] **本地 API 仅 loopback / UDS**：`config.validate()` 拒绝 `0.0.0.0` / `[::]`；安全扫描确认无公网监听（NFR-SEC-1）。
+- [ ] **本地 API 仅 loopback**：`config.validate()` 拒绝 `0.0.0.0` / `[::]`；安全扫描确认无公网监听（NFR-SEC-1）。UDS 未实现（`API_SPEC.md` §2）。
 - [ ] **不存模型 Key**：server / Relay 不存模型 Key；Key 只在本地 OS Keychain（`PRD.md` §6.1）。
 - [ ] **不默认存会话正文**：事件/审计**不含正文与密钥**；`log_body` 默认关（NFR-PRIV-1）。
 - [ ] **原生专用接口**：`approval.*` / `secret.*` / `device.*` / `model.import.apply` 只接受带 `x-pally-native: 1` 头的请求；

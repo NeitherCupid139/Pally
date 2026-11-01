@@ -7,7 +7,8 @@ use pally::config::Config;
 use pally::error::Result;
 use pally::runtime::Runtime;
 
-/// 启动本地 IPC（仅 loopback / UDS）；`relay` 给出时同时启动 Relay 出站端。
+/// 启动本地 IPC（**仅 loopback TCP**；UDS 是 PRD 允许的另一形态，当前未实现）；
+/// `relay` 给出时同时启动 Relay 出站端。
 pub async fn run(mut cfg: Config, bind: Option<String>, relay: Option<String>) -> Result<()> {
     if let Some(b) = bind {
         cfg.bind = b;

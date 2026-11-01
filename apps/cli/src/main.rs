@@ -123,7 +123,7 @@ enum Cmd {
         #[command(subcommand)]
         cmd: mcp::McpCmd,
     },
-    /// 启动本地 IPC（仅 loopback / UDS）
+    /// 启动本地 IPC（仅 loopback TCP；UDS 未实现）
     Serve {
         /// 监听地址，默认从配置读（127.0.0.1:0）
         #[arg(long)]

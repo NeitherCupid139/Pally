@@ -20,7 +20,7 @@
 //! | [`model`] | Model Gateway（Provider 适配） | 不持有明文 Key |
 //! | [`secret`] | OS Keychain 封装 + 日志脱敏 | 不缓存明文到磁盘 |
 //! | [`api`] | Typed Client API（唯一契约真源） | 高危接口不可下发给模块 |
-//! | [`config`] | 运行时配置 | 本地 API 仅 loopback / UDS |
+//! | [`config`] | 运行时配置 | 本地 API 仅 loopback TCP（UDS 未实现） |
 //!
 //! `engine` 对应的目录是 `src/loop/`（`loop` 是关键字，无法直接做模块名）。
 //! [`logging`] 是 `tracing` 的脱敏出口。

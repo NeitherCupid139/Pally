@@ -184,10 +184,11 @@ impl Config {
     }
 
     fn validate(&self) -> Result<()> {
-        // 安全硬约束：本地 API 只允许 loopback / UDS（PRD §6.3）。
+        // 安全硬约束：本地 API 只允许 loopback（PRD §6.3 允许 loopback 或 UDS；
+        // 当前实现只做 loopback TCP，UDS 见 `API_SPEC.md` §2）。
         if self.bind.starts_with("0.0.0.0") || self.bind.starts_with("[::]") {
             return Err(Error::config(
-                "本地 API 禁止监听公网地址（PRD §6.3：仅 loopback / UDS）",
+                "本地 API 禁止监听公网地址（PRD §6.3：仅 loopback；UDS 未实现）",
             ));
         }
         std::fs::create_dir_all(&self.data_dir)?;
@@ -294,7 +295,7 @@ impl Config {
 mod tests {
     use super::*;
 
-    // LO-1（P0 退出标准）：本地 API 只允许 loopback / UDS。
+    // LO-1（P0 退出标准）：本地 API 只允许 loopback（UDS 未实现）。
     #[test]
     fn public_binds_are_rejected() {
         for bind in ["0.0.0.0:8787", "[::]:8787", "0.0.0.0:0"] {
@@ -313,7 +314,7 @@ mod tests {
                 data_dir: std::env::temp_dir().join("pally-cfg-test"),
                 ..Config::default()
             };
-            cfg.validate().expect("loopback/UDS 允许");
+            cfg.validate().expect("loopback 允许");
         }
     }
 }
