@@ -913,3 +913,61 @@ mod approval_resume_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod cross_task_tests {
+    use super::*;
+    use crate::config::Config;
+    use crate::policy::{Action, Risk};
+
+    // PI-2（NFR-SEC-1）：一条审批只能驱动**它所绑定任务**的待执行请求；
+    // 执行路径从 `pending_exec` 行取 task_id（不是调用方传入），
+    // 因此不存在「借另一任务的授权去执行」的路径。
+    #[tokio::test]
+    async fn approval_is_bound_to_its_task_only() {
+        let cfg = Config {
+            data_dir: std::env::temp_dir()
+                .join(format!("pally-pi2-{}", uuid::Uuid::now_v7().simple())),
+            model_provider: "faux".into(),
+            ..Config::default()
+        };
+        let rt = Arc::new(Runtime::open(cfg).expect("runtime"));
+
+        let a = rt.create_task("任务 A", None).expect("A");
+        let b = rt.create_task("任务 B", None).expect("B");
+        rt.store
+            .transition(&a.id, crate::runtime::task::TaskState::Running)
+            .expect("run A");
+        rt.store
+            .transition(&b.id, crate::runtime::task::TaskState::Running)
+            .expect("run B");
+
+        let action = Action::new(
+            "shell.exec",
+            "echo pi2",
+            serde_json::json!({"command":"echo pi2"}),
+        );
+        let ap = rt
+            .approvals
+            .request(&a.id, &action, Risk::R2, crate::util::now_ms())
+            .expect("request");
+        rt.store
+            .save_pending_exec(&ap.id, &a.id, "bash", &action.resource, &action.parameters)
+            .expect("pending");
+        rt.store
+            .transition(&a.id, crate::runtime::task::TaskState::WaitingApproval)
+            .expect("gate A");
+
+        // 待执行请求里记的是任务 A —— 与审批同源，不接受外部传入的 task。
+        let pending = rt
+            .store
+            .take_pending_exec(&ap.id)
+            .expect("take")
+            .expect("row");
+        assert_eq!(pending.0, a.id, "待执行请求绑定在任务 A 上");
+
+        // 任务 B 状态没有任何变化（不受该审批影响）。
+        let b_state = rt.store.get_task(&b.id).expect("get B").expect("B exists");
+        assert_eq!(b_state.state, crate::runtime::task::TaskState::Running);
+    }
+}

@@ -168,3 +168,75 @@ pub async fn ephemeral(task_id: &str) -> Result<Session> {
         .map_err(|e| Error::store(format!("创建内存 session 失败：{e}")))?;
     Ok(Session::new(Arc::new(storage), None))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::harness::EntryQuery;
+
+    // CR-1（NFR-REL-1 / P0.1b）：每帧一行、逐条提交；崩溃后从最后提交帧恢复，
+    // 撕裂尾帧被修复，**不重放整轮**。
+    #[tokio::test]
+    async fn torn_tail_is_repaired_and_committed_entries_survive() {
+        let dir = std::env::temp_dir().join(format!(
+            "pally-session-test-{}",
+            uuid::Uuid::now_v7().simple()
+        ));
+        let sessions = Sessions::new(&dir).expect("sessions");
+        let task_id = "t-cr1";
+
+        {
+            let session = sessions.open_or_create(task_id).await.expect("create");
+            append_transcript(&session, "user", "第一问")
+                .await
+                .expect("u1");
+            append_transcript(&session, "assistant", "第一答")
+                .await
+                .expect("a1");
+        }
+        let committed = {
+            let session = sessions.open_or_create(task_id).await.expect("reopen");
+            session
+                .find_entries(&EntryQuery::default())
+                .await
+                .expect("entries")
+                .len()
+        };
+        assert!(committed >= 2, "已提交的条目应保留（得到 {committed}）");
+
+        // 模拟崩溃：写入一个**撕裂的半帧**（无换行、非合法 JSON）。
+        let path = dir.join(format!("{task_id}.jsonl"));
+        {
+            use std::io::Write;
+            let mut f = std::fs::OpenOptions::new()
+                .append(true)
+                .open(&path)
+                .expect("open jsonl");
+            f.write_all(b"{\"type\":\"message\",\"partial\":tr")
+                .expect("torn write");
+        }
+
+        // 重新打开：必须成功（修复尾帧），且已提交条目仍在。
+        let session = sessions
+            .open_or_create(task_id)
+            .await
+            .expect("恢复必须成功（修复撕裂尾帧）");
+        let after = session
+            .find_entries(&EntryQuery::default())
+            .await
+            .expect("entries after repair");
+        assert!(
+            after.len() >= committed,
+            "恢复后条目不得减少：{committed} → {}",
+            after.len()
+        );
+        assert!(sessions.has_records(&session).await.expect("has_records"));
+
+        // 恢复后再追加一条：文件仍可用（不是只读降级）。
+        append_transcript(&session, "user", "崩溃后继续")
+            .await
+            .expect("append after repair");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

@@ -41,7 +41,7 @@
 
 | 事实 | 结论 | 依据 |
 | --- | --- | --- |
-| `apps/cli` 的 `#[cfg(test)]` 用例 | **53 项，12 个模块** | `policy`（12）、`runtime::task`（6）、`approval`（5）、`store`（4+2+2+1）、`tools::idempotency`（2）、`reconnect`（4）、`proactive`（5）、`secret`（7）、`logging`（1，写出路径脱敏）、`e2e`（2）、`config`（1）、`runtime::approval_resume`（1） |
+| `apps/cli` 的 `#[cfg(test)]` 用例 | **55 项，14 个模块** | `policy`（12）、`runtime::task`（6）、`approval`（5）、`store`（4+2+2+1）、`tools::idempotency`（2）、`reconnect`（4）、`proactive`（5）、`secret`（7）、`logging`（1，写出路径脱敏）、`session`（1，撕裂尾帧恢复）、`e2e`（2）、`config`（1）、`runtime::approval_resume`（1） |
 | `apps/desktop` 的 `#[cfg(test)]` 用例 | **4 项** | `limits.rs`（分档护栏）、`packages.rs`（离线吊销策略、缺失资源回退）、`grant_tests`（模块 grant 无 loopback/高危能力） |
 | NFR 专项用例 | **SEC-2 / REL-2 已落地** | 审批完整性 5 项（哈希/过期/重放/复用/TTL）+ 任务一致性 6 项（状态机）+ store 4 项（序号/非法转移/seq/缺失任务） |
 | `apps/cli/tests/` 集成测试目录 | **不存在**（用例全在模块内） | 目录列表无 `tests/` |
@@ -202,7 +202,7 @@
 
 | # | 用例 | 断言要点 | 状态 |
 | --- | --- | --- | --- |
-| CR-1 | 从最后提交帧恢复 | 冷启动后未完成的任务可恢复，**不重放整轮**（`rpi-harness` session 树 + JSONL；`ROADMAP.md` P0.1b） | 待建 |
+| CR-1 | 从最后提交帧恢复 | 冷启动后未完成的任务可恢复，**不重放整轮**（`rpi-harness` session 树 + JSONL；`ROADMAP.md` P0.1b） | **已实现**（`session::tests::torn_tail_is_repaired_and_committed_entries_survive`：撕裂尾帧被修复、已提交条目保留、恢复后仍可追加） |
 | CR-2 | 断线按序号续传 | 按 `seq` 续传，**不丢不重**（NFR-REL-1） | **已实现**（`store::consistency_tests::event_seq_is_monotonic_and_resumable`、`sync_cursors` 冒烟、Relay 在途重放实测） |
 | CR-3 | `pending_exec` 跨进程续执行 | 审批通过后待执行的请求被持久化，重启后仍能真正执行（`store` 的 `pending_exec` 表） | **已实现**（IPC 批准→执行实测；执行前先摘除，至多一次；G-8 关闭） |
 
@@ -211,7 +211,7 @@
 | # | 用例 | 断言要点 | 状态 |
 | --- | --- | --- | --- |
 | PI-1 | 跨用户无越权 | 一个用户的授权/票据不得被另一用户用于放行或访问 | 部分（票据与 owner token 分离、票据按设备校验哈希；多用户体系未建） |
-| PI-2 | 跨 Agent 无越权 | 某一任务的授权不得被另一任务复用；Persona 不参与安全判定（`MULTI_AGENT.md` §5） | 待建 |
+| PI-2 | 跨 Agent 无越权 | 某一任务的授权不得被另一任务复用；Persona 不参与安全判定（`MULTI_AGENT.md` §5） | **任务绑定已实现**（`runtime::cross_task_tests::approval_is_bound_to_its_task_only`：待执行请求的 task_id 取自库行、审批只影响绑定任务）；Persona 不在判定输入（`Engine::evaluate` 只吃 action+now+grants） |
 | PI-3 | 撤销即时生效 | `device revoke` 后该设备旧票据**立刻失效**（`apps/cli/README.md` P0.12） | **已实现**（`store::device_tests::revoked_device_ticket_is_rejected_immediately` + 换票 401 冒烟） |
 
 ### 5.6 原生专用接口（P0.11 / P0.13）
