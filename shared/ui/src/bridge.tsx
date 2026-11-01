@@ -89,7 +89,23 @@ export const suggestionsMergeDigest = signal(false)
 /** 宿主桥是否已连上（收到过至少一次快照）。 */
 export const bridgeOnline = signal(false)
 /** 最近一次收到快照的时刻（`Date.now()`）；0 = 从未收到。 */
-let lastSnapshotAt = 0
+export const lastSnapshotAt = signal(0)
+
+/** 「现在」的心跳（每 2s 推进一次）。
+ *
+ * 为什么需要：`bridgeStatus` 是**基于时间**的判定（8s 没快照 = 掉线），
+ * 而 `Date.now()` 本身不是响应式依赖——只靠它的话，computed 只在别的信号
+ * 变化时重算，状态会冻在某一刻（实测：首次快照时 `lastSnapshotAt` 尚未写入，
+ * 判定为 offline 后再不更新，横幅永远挂着）。
+ * 心跳在**第一次收到快照时**才启动：无宿主环境（画廊/预览/headless 测试）
+ * 不会留下定时器。 */
+const nowTick = signal(Date.now())
+let tickerStarted = false
+function ensureClock() {
+  if (tickerStarted) return
+  tickerStarted = true
+  setInterval(() => nowTick.set(Date.now()), 2000)
+}
 
 /**
  * 桥在线状态（三态，供全局横幅用）：
@@ -99,7 +115,9 @@ let lastSnapshotAt = 0
  */
 export const bridgeStatus = computed<"online" | "offline" | "none">(() => {
   if (!bridgeOnline()) return "none"
-  return Date.now() - lastSnapshotAt < 8000 ? "online" : "offline"
+  // 读 `nowTick()` 与 `lastSnapshotAt()`：两者都是信号，快照到达或时间推进
+  // 都会让状态重算（否则横幅会冻在首次判定的结果上）。
+  return nowTick() - lastSnapshotAt() < 8000 ? "online" : "offline"
 })
 
 // ---------- Apple Mail 真实连接数据 ----------
@@ -322,8 +340,11 @@ export function PallyBridgeView() {
         if (s.calendar && Array.isArray(s.calendar.events)) {
           liveCalendarEvents.set(s.calendar.events)
         }
+        // 先记时刻再置在线：反过来会在 computed 首次求值时读到旧的 0，
+        // 判成「超时 → offline」并冻住（实测横幅永远挂着）。
+        lastSnapshotAt.set(Date.now())
+        ensureClock()
         bridgeOnline.set(true)
-        lastSnapshotAt = Date.now()
       } catch {
         // 坏帧丢弃；宿主会在下个周期重推。
       }

@@ -78,6 +78,7 @@ cd shared/ui && nsh check
 
 | 缺陷 | 现象 | 根因 | 修复 |
 | --- | --- | --- | --- |
+| 掉线横幅冻死 | CLI 明明在跑却常驻「未连接本机 pally」；或 CLI 恢复后横幅不消失 | `bridgeStatus` 用 `computed` 但时钟来源是**非响应式**的 `Date.now()` + 普通变量 `lastSnapshotAt`——首次求值时 `lastSnapshotAt` 还没写入（判定为 offline），之后再无信号变化，状态冻结 | 把 `lastSnapshotAt` 改为 signal；加「现在」心跳（首次快照后才启动，2s 一拍）让基于时间的判定能重算；快照回调改为**先记时刻再置在线**。实测：CLI 运行→无横幅；停 CLI→横幅出现；重启 CLI→横幅自动消失且计数刷新 |
 | **宿主桥从未挂载** | 两个壳都不轮询快照、`bridgeCommand` 全部静默失效（聊天发送不建任务、取消/引导/共享都无反应）；界面只剩样例数据 | `shared/ui/App.tsx` 只 `import` 了 `PallyBridgeView`，**没有在树里渲染**（注释还写着「必须挂在根节点」） | 在根 `<View>` 内、引导分支之外补 `<PallyBridgeView />`；实测 iOS 聊天发送 → CLI 出现 `iOS 桥闭环 …`（state=running） |
 | macOS 云端回退 404 | 本机 CLI 不可达且配了 Relay 时仍拿不到数据 | `request_relay` 只拼 `{base}{path}`，缺数据面路由前缀 `/c/<device_id>/`（`apps/server/src/index.ts` 的正则） | 抽出 `relay_url()` 拼 `/c/<agent><path>`，单测锁定两种写法；iOS 侧同规则 |
 | 审批列表永远读不到数据 | 「审批」面板只显示错误/空，即使 CLI 里确有审批 | `URL.appendingPathComponent` 把查询串里的 `?` 编码成 `%3F`，请求落到 `/v1/approval/list%3Fid=%25` → 404 | 改用 `URL(string:path, relativeTo: base)`；实测面板列出 CLI 的真实 `shell.exec` 审批（`LiveApprovalTests`） |
