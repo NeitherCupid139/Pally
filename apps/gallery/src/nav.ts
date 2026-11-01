@@ -96,7 +96,6 @@ export const CATEGORY_NAV: NavGroup[] = [
 			title: "Data Display",
 			items: [
 				{ id: "kit-badge", label: "Badge", mono: true },
-				{ id: "kit-lanyard", label: "LanyardBadge", mono: true },
 			{ id: "kit-chip", label: "Chip", mono: true, mobile: "m-chip" },
 			{ id: "kit-tag-group", label: "TagGroup", mono: true, mobile: "m-tag-group" },
 			{ id: "kit-table", label: "Table", mono: true },
@@ -106,6 +105,7 @@ export const CATEGORY_NAV: NavGroup[] = [
 		title: "Layout",
 		items: [
 			{ id: "kit-card", label: "Card", mono: true, mobile: "m-card" },
+			{ id: "kit-prismatic-background", label: "PrismaticBackground", mono: true },
 			{ id: "kit-separator", label: "Separator", mono: true, mobile: "m-separator" },
 			{ id: "kit-surface", label: "Surface", mono: true, mobile: "m-surface" },
 			{ id: "kit-toolbar", label: "Toolbar", mono: true },

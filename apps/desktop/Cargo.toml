@@ -46,3 +46,8 @@ opt-level = 1
 [profile.dev.package."*"]
 opt-level = 3
 
+[patch.crates-io]
+nsh-core = { git = "https://github.com/longbridge/nsh.git", branch = "main" }
+nsh-engine = { git = "https://github.com/longbridge/nsh.git", branch = "main" }
+nsh-platform-macos = { git = "https://github.com/longbridge/nsh.git", branch = "main" }
+

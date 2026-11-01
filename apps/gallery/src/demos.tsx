@@ -46,6 +46,7 @@ import {
 	KbdDemo,
 	ListBoxDemo,
 	ListGroupDemo,
+	PrismaticBackgroundDemo,
 	SeparatorDemo,
 	SurfaceDemo,
 	TableDemo,
@@ -107,7 +108,6 @@ import {
 	ScrollShadowDemo,
 	SliderDemo,
 } from "./kit-controls";
-import { LanyardBadgeDemo } from "./kit-lanyard";
 import { BotDemo } from "./kit-bot";
 import { ChartDemo } from "./kit-charts";
 import { CarouselDemo, CelebrationDemo, FlashcardDemo, TimerDemo } from "./kit-interactive";
@@ -666,12 +666,12 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	"kit-slider": SliderDemo,
 	"kit-switch": KitSwitchDemo,
 	"kit-badge": BadgeDemo,
-	"kit-lanyard": LanyardBadgeDemo,
 	"kit-bot": BotDemo,
 	"kit-chip": ChipDemo,
 	"kit-tag-group": TagGroupDemo,
 	"kit-table": TableDemo,
 	"kit-card": CardDemo,
+	"kit-prismatic-background": PrismaticBackgroundDemo,
 	"kit-separator": SeparatorDemo,
 	"kit-surface": SurfaceDemo,
 	"kit-toolbar": ToolbarDemo,

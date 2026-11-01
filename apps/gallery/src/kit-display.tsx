@@ -31,8 +31,10 @@ import { shadow, space, text } from "./tokens";
 import { Icons, type IconsName } from "../../../shared/components/src/Icons";
 import { DemoBlock, Spinner, StyledButton, T, TShadow } from "./kit";
 import { CloseButton } from "./kit-buttons";
+import { Alert } from "./kit-feedback";
 import { Checkbox, FieldLabel, Input } from "./kit-forms";
 import { Link } from "./kit-navigation";
+import { PrismaticBackground, shaderSupported } from "../../../shared/components/src/PrismaticBackground";
 
 // ---------------------------------------------------------------------------
 // Chip / TagGroup / Badge
@@ -1453,6 +1455,76 @@ function SurfaceDemo() {
 	);
 }
 
+function PrismaticBackgroundDemo() {
+	const speed = signal(1.0);
+	const intensity = signal(1.0);
+	const paused = signal(false);
+
+	return (
+		<View style={{ gap: space.x5 }}>
+			<DemoBlock title="全息棱镜着色器背景（纯 WGSL GPU 着色器）">
+				<View style={{ gap: space.x4 }}>
+					{/* 运行时拦截：没有 `<Shader>` 元素时着色器根本不执行，先说清楚再给空框 */}
+					<If when={!shaderSupported}>
+						<Alert
+							status="warning"
+							title="当前 NSH 运行时没有 <Shader> 元素"
+							description="v0.3.0 发布版早于 PR #517；需用 nsh.dev/install.sh 的 --source 从 main 构建运行后，WGSL 才会真正下发 GPU。"
+						/>
+					</If>
+					{/* 控制行 */}
+					<View style={{ flexDirection: "row", alignItems: "center", gap: space.x3, flexWrap: "wrap" }}>
+						<Text style={{ fontSize: text.sm.size, color: T.muted, fontWeight: "500" }}>流速:</Text>
+						{[0.5, 1.0, 2.0].map((s) => (
+							<StyledButton
+								size="sm"
+								variant={speed() === s ? 0 : 1}
+								label={`${s}x`}
+								onPress={() => speed.set(s)}
+							/>
+						))}
+						<View style={{ width: 1, height: 16, backgroundColor: T.border }} />
+						<Text style={{ fontSize: text.sm.size, color: T.muted, fontWeight: "500" }}>光强:</Text>
+						{[0.6, 1.0, 1.4].map((i) => (
+							<StyledButton
+								size="sm"
+								variant={intensity() === i ? 0 : 1}
+								label={`${i}x`}
+								onPress={() => intensity.set(i)}
+							/>
+						))}
+						<View style={{ width: 1, height: 16, backgroundColor: T.border }} />
+						<StyledButton
+							size="sm"
+							variant={paused() ? 0 : 1}
+							label={paused() ? "继续播放" : "暂停"}
+							onPress={() => paused.set(!paused())}
+						/>
+					</View>
+
+					{/* 效果展示视口（纯粹着色器背景，无前景卡片干扰） */}
+					<View
+						style={{
+							width: "100%",
+							height: 380,
+							borderRadius: 24,
+							overflow: "hidden",
+							boxShadow: TShadow.overlay,
+						}}
+					>
+						<PrismaticBackground
+							speed={speed}
+							intensity={intensity}
+							paused={paused}
+							style={{ width: "100%", height: 380 }}
+						/>
+					</View>
+				</View>
+			</DemoBlock>
+		</View>
+	);
+}
+
 function ToolbarDemo() {
 	const iconRow = (
 		<>
@@ -2758,6 +2830,7 @@ export {
 	KbdDemo,
 	ListBoxDemo,
 	ListGroupDemo,
+	PrismaticBackgroundDemo,
 	SeparatorDemo,
 	SurfaceDemo,
 	TableDemo,
