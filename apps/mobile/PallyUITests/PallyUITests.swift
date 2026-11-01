@@ -132,6 +132,28 @@ final class PallyUITests: XCTestCase {
         XCTAssertTrue(about.waitForExistence(timeout: 10), "设置弹层应渲染出内容")
     }
 
+    /// 组件画廊（C-12 的 Modal 画廊）：能打开且**真的渲染出内容**。
+    func testGalleryOpensWithContent() {
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
+        _ = app.staticTexts.firstMatch.waitForExistence(timeout: 20)
+        if app.buttons["跳过"].exists {
+            app.buttons["跳过"].tap()
+            _ = app.staticTexts.firstMatch.waitForExistence(timeout: 10)
+        }
+        app.buttons["组件"].firstMatch.tap()
+
+        let content = app.staticTexts.containing(
+            NSPredicate(format: "label CONTAINS %@", "AlertDialog")
+        ).firstMatch
+        XCTAssertTrue(content.waitForExistence(timeout: 15), "画廊应渲染出组件示例（AlertDialog）")
+        XCTAssertTrue(app.buttons["关闭"].exists, "画廊应有「关闭」")
+        app.buttons["关闭"].tap()
+        XCTAssertTrue(
+            app.buttons["组件"].waitForExistence(timeout: 10),
+            "关闭后应回到主界面"
+        )
+    }
+
     /// 首屏截图作为附件存档（人工复核时不必重新搭环境）。
     func testCaptureFirstScreen() {
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
