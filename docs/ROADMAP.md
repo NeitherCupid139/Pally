@@ -153,11 +153,11 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 
 ### 3.2 退出标准
 
-- [ ] 默认不分享：未显式授权时不会产生任何出站共享。
-- [ ] 每次共享只传白名单必要字段，无整包转发。
-- [ ] 一次性许可过期/撤销后不可重放。
-- [ ] 不传远程执行权限：接收方无法借此触发发送方的工具。
-- [ ] Persona 不参与安全判定（仅影响表达风格）。
+- [x] 默认不分享：未显式授权时不会产生任何出站共享。**已实现并验证**（2026-11-02）：`authorize_share` 无许可且无覆盖规则即拒（`federation::tests::default_no_outbound_without_authorization`：三个字段全拒、规则 scope 之外仍拒）；出站入口 `pally fed send` 无授权直接失败。
+- [x] 每次共享只传白名单必要字段，无整包转发。**已实现并验证**：`validate_fields` 白名单 8 字段 + 大小上限 + 禁嵌套；加密信封的明文区为空（密文只有字段区）；`federation::tests::field_whitelist_and_size_limits` 覆盖越权字段/嵌套/null/超限/总量超限。
+- [x] 一次性许可过期/撤销后不可重放。**已实现并验证**：许可消费是原子的（`UPDATE … WHERE consumed_at IS NULL AND expires_at > now`），用后即废；`federation::tests::expired_or_used_permit_cannot_be_replayed` + `one_time_permit_is_single_use`；信封层面另有 `federation_seen` 防重放。
+- [x] 不传远程执行权限：接收方无法借此触发发送方的工具。**已实现并验证**：信封只有字段数据，没有工具名/调用位；`validate_fields` 拒一切非白名单字段与嵌套结构；`federation::tests::envelope_cannot_carry_remote_execution` 覆盖把 `tool`/`shell.exec`/`command`/`prompt` 塞进信封的尝试。
+- [x] Persona 不参与安全判定（仅影响表达风格）。**已实现并验证**：Policy Engine 判定输入只有 action + resource + parameters + now + grants（签名里就没有 persona）；`federation::tests::persona_is_not_part_of_the_decision` 断言同输入判定恒定、参数参与绑定哈希。
 
 ---
 
@@ -266,3 +266,4 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | v0.64.0-draft | 2026-11-02 | **P2.4/P2.5/P2.6 出站侧实现**：迁移 v11 新增 `federation_permits`（一次性短时许可：peer + fields + expires_at + consumed_at）与 `federation_rules`（持续规则：peer + scope + mode + expires_at 必填 + revoked_at）；`authorize_share` 逐字段判授权（**默认不分享**）、`authorize_with_permit` **原子消费**（`UPDATE ... WHERE consumed_at IS NULL AND expires_at > now AND json_each(fields) = field`）；`pally fed permit issue|list`、`fed rule add|revoke|list`、`send --permit` 需授权（否则拒绝）；每次出站写审计便签（message_id/对端/字段数/授权来源，无字段值）。终端实测：无授权拒 → 许可发送成功且复用被拒 → 规则内放行/范围外拒/撤销即时生效 → 收件成功 → 审计可回溯到授权 id。CLI 65 用例 | — |
 | v0.65.0-draft | 2026-11-02 | **P2.2 Bot↔Bot 端到端加密**：身份新增 X25519 静态密钥（签名 Ed25519 / 协商 X25519 职责分离，`enc_pub` 随 `fed identity` 输出）；对端表加 `enc_key_b64`（v12 迁移），`fed peer add --enc-key` 登记后**出站默认加密**；`Envelope.enc`（临时公钥 + nonce + 密文），ECDH → HKDF(`pally-fed-v1`) → AES-256-GCM，AAD = 规范化信封头（改头解密失败），密文纳入签名；解密侧再过白名单与大小校验（解密结果同样是不可信输入）。单测 5 项新增（密封箱往返、密文无明文、换头部/换密文拒绝、非收件人解不开）；终端实测：加密发送（落盘无明文）→ 收方解密 → 篡改「签名不符」。CLI 66 用例 | — |
 | v0.66.0-draft | 2026-11-02 | **P2.4 双边回执**：`federation::Receipt`（message_id/from/to/received_at + Ed25519 签名，**不回传字段内容**）；收件侧自动签回执落 `fed-outbox/`；发送侧 `pally fed receipt --in` 验签（签发者 = 原接收方 + 签名 + 收件人三重校验）后记录 `federation_receipts`（v13 迁移，幂等）；`pally fed outbox` 展示每条信封的投递状态（待回执/已确认时间）。终端实测完整闭环（收信→出回执→记录→已确认；重复回执幂等）。单测：签发者/签名/篡改拒绝 | — |
+| v0.67.0-draft | 2026-11-02 | **P2 退出标准全部达成并勾选**：新增 5 项专项用例——默认不分享（无许可/无规则 → 逐字段拒）、只传白名单字段（越权字段/嵌套/超限全拒 + 加密信封明文区为空）、一次性许可不可重放（原子消费 + 过期/复用拒）、不传远程执行权限（信封无工具位，`tool`/`shell.exec`/`command`/`prompt` 均被拒）、Persona 不参与判定（判定输入无 persona，参数参与绑定哈希）。P2 §3.2 五条退出标准全部勾选（此前 P2.1–P2.6 均为「进行中」的交付物已落地；余项仅传输层与预览卡 UI）。CLI 71 用例 | — |

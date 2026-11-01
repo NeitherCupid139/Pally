@@ -41,7 +41,7 @@
 
 | 事实 | 结论 | 依据 |
 | --- | --- | --- |
-| `apps/cli` 的 `#[cfg(test)]` 用例 | **67 项，15 个模块** | `policy`（12）、`runtime::task`（6）、`approval`（5）、`store`（4+2+2+1）、`tools::idempotency`（2）、`reconnect`（4）、`proactive`（5）、`secret`（7）、`logging`（1，写出路径脱敏）、`session`（1，撕裂尾帧恢复）、`store::permission`（1）、`e2e`（2）、`federation`（9：身份轮换/信封时效/篡改/白名单与大小/TTL 夹取/重放与撤销/未知对端/默认不分享与规则 scope/一次性许可单次可用/**端到端加密往返与篡改拒绝**/**回执签发者与签名校验**）、`config`（1）、`runtime::approval_resume`（1） |
+| `apps/cli` 的 `#[cfg(test)]` 用例 | **71 项，15 个模块** | `policy`（12）、`runtime::task`（6）、`approval`（5）、`store`（4+2+2+1）、`tools::idempotency`（2）、`reconnect`（4）、`proactive`（5）、`secret`（7）、`logging`（1，写出路径脱敏）、`session`（1，撕裂尾帧恢复）、`store::permission`（1）、`e2e`（2）、`federation`（9：身份轮换/信封时效/篡改/白名单与大小/TTL 夹取/重放与撤销/未知对端/默认不分享与规则 scope/一次性许可单次可用/**端到端加密往返与篡改拒绝**/回执签发者与签名校验/**默认不分享/只传白名单/许可不可重放/不传执行权限/Persona 不参与判定**）、`config`（1）、`runtime::approval_resume`（1） |
 | `apps/desktop` 的 `#[cfg(test)]` 用例 | **4 项** | `limits.rs`（分档护栏）、`packages.rs`（离线吊销策略、缺失资源回退）、`grant_tests`（模块 grant 无 loopback/高危能力） |
 | NFR 专项用例 | **SEC-2 / REL-2 已落地** | 审批完整性 5 项（哈希/过期/重放/复用/TTL）+ 任务一致性 6 项（状态机）+ store 4 项（序号/非法转移/seq/缺失任务） |
 | `apps/cli/tests/` 集成测试目录 | **不存在**（用例全在模块内） | 目录列表无 `tests/` |

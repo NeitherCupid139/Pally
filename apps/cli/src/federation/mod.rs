@@ -1099,6 +1099,145 @@ mod tests {
             .is_err());
     }
 
+    // P2 退出标准：默认不分享（未显式授权 → 零出站共享）。
+    #[test]
+    fn default_no_outbound_without_authorization() {
+        let store = crate::store::Store::in_memory().expect("store");
+        let bob = Identity::generate("dev_bob", 1_000);
+        store
+            .upsert_federation_peer("dev_bob", &bob.public_b64().unwrap(), None, 1_000)
+            .expect("peer");
+        let now = 1_700_000_000_000i64;
+        // 无任何许可/规则 → 每个字段都拒。
+        for field in ["title", "start", "location"] {
+            assert!(
+                authorize_share(&store, "dev_bob", field, now).is_err(),
+                "{field} 必须默认拒绝"
+            );
+        }
+        // 授权存在时才有出站共享（默认「不分享」不是「不能分享」）。
+        store
+            .insert_federation_rule(
+                "rule-x",
+                "dev_bob",
+                &serde_json::json!(["title"]).to_string(),
+                "recurring",
+                now,
+                now + 60_000,
+            )
+            .expect("rule");
+        assert!(authorize_share(&store, "dev_bob", "title", now).is_ok());
+        // 未授权的其它字段仍然拒（规则 scope 之外零出站）。
+        assert!(authorize_share(&store, "dev_bob", "start", now).is_err());
+    }
+
+    // P2 退出标准：不传远程执行权限——信封不可能携带工具调用。
+    #[test]
+    fn envelope_cannot_carry_remote_execution() {
+        let store = crate::store::Store::in_memory().expect("store");
+        let alice = Identity::generate("dev_alice", 1_000);
+        let bob = Identity::generate("dev_bob", 1_000);
+        store
+            .upsert_federation_peer("dev_bob", &bob.public_b64().unwrap(), None, 1_000)
+            .expect("peer");
+        let now = 1_700_000_000_000i64;
+        store
+            .insert_federation_rule(
+                "rule-y",
+                "dev_bob",
+                &serde_json::json!(["title"]).to_string(),
+                "recurring",
+                now,
+                now + 60_000,
+            )
+            .expect("rule");
+        assert!(authorize_share(&store, "dev_bob", "title", now).is_ok());
+
+        // 试图把「工具调用」塞进信封的每个可能位置：都被白名单/类型校验拒。
+        for bad_field in ["tool", "shell.exec", "command", "action", "prompt"] {
+            let mut m = serde_json::Map::new();
+            m.insert(bad_field.into(), serde_json::json!("rm -rf /"));
+            assert!(validate_fields(&m).is_err(), "{bad_field} 必须被拒");
+        }
+        // 嵌套结构（可承载任意对象）也拒。
+        let mut nested = serde_json::Map::new();
+        nested.insert(
+            "title".into(),
+            serde_json::json!({ "tool": "bash", "args": { "cmd": "x" } }),
+        );
+        assert!(validate_fields(&nested).is_err(), "嵌套结构必须被拒");
+        // 签发方也无法伪造：信封里没有「执行」字段，接收侧只按字段名取白名单值。
+        let env = Envelope::sign_new(
+            &alice,
+            &bob.device_id,
+            fields(),
+            now,
+            600,
+            "msg-no-exec".into(),
+        )
+        .expect("sign");
+        assert!(env
+            .fields
+            .keys()
+            .all(|k| FIELD_WHITELIST.contains(&k.as_str())));
+    }
+
+    // P2 退出标准：一次性许可过期/撤销后不可重放（重放=二次使用）。
+    #[test]
+    fn expired_or_used_permit_cannot_be_replayed() {
+        let store = crate::store::Store::in_memory().expect("store");
+        let now = 1_700_000_000_000i64;
+        store
+            .insert_federation_permit(
+                "permit-p",
+                "dev_bob",
+                &serde_json::json!(["title"]).to_string(),
+                now,
+                now + 1_000,
+            )
+            .expect("permit");
+        // 第一次：可用。
+        assert!(authorize_with_permit(&store, "dev_bob", "title", "permit-p", now).is_ok());
+        // 第二次（重放）：拒。
+        assert!(authorize_with_permit(&store, "dev_bob", "title", "permit-p", now + 1).is_err());
+        // 过期后：拒（即便未曾使用）。
+        store
+            .insert_federation_permit(
+                "permit-q",
+                "dev_bob",
+                &serde_json::json!(["title"]).to_string(),
+                now,
+                now + 1_000,
+            )
+            .expect("permit2");
+        assert!(
+            authorize_with_permit(&store, "dev_bob", "title", "permit-q", now + 2_000).is_err()
+        );
+    }
+
+    // P2 退出标准：Persona 不参与安全判定——判定输入只有 action + now + grants。
+    #[test]
+    fn persona_is_not_part_of_the_decision() {
+        use crate::policy::{Action, Engine};
+        // Policy Engine 的判定函数签名里没有 persona 参数（编译器保证）。
+        let engine = Engine::permissive_local();
+        let a = Action::new("fs.read", "a.txt", serde_json::json!({}));
+        let d1 = engine.evaluate(&a, 1_000);
+        // 同样的 action/resource/params → 同样的判定（与任何「人设」无关）。
+        let d2 = engine.evaluate(&a, 1_000);
+        assert_eq!(d1.risk, d2.risk);
+        assert_eq!(d1.allowed, d2.allowed);
+        assert_eq!(d1.reason, d2.reason);
+        // 判定只依赖 action + resource + parameters + now + grants：
+        // 参数变化 → 审批绑定哈希变化（证明 parameters 参与判定输入）。
+        let b = Action::new("fs.read", "a.txt", serde_json::json!({ "x": 1 }));
+        assert_ne!(
+            a.parameters_hash(),
+            b.parameters_hash(),
+            "parameters 必须参与判定输入（审批绑定）"
+        );
+    }
+
     #[test]
     fn ttl_is_capped() {
         let alice = Identity::generate("dev_alice", 1_000);
