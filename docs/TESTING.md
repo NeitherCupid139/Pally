@@ -167,7 +167,7 @@
 
 ## 5. 必须覆盖的关键用例
 
-> 以下为**待建/待专项验收**清单。每项标注对应的 NFR 或退出标准；「已实现」仅指 §2.1 中已存在的少数用例，其余均为**拟议**。
+> 以下为**专项验收清单**。每项标注对应的 NFR 或退出标准与**当前状态**（已实现 / 部分 / 待建）；「已实现」均可在 §2.1 找到对应用例。
 
 ### 5.1 状态机（NFR-REL-2）
 
@@ -189,10 +189,10 @@
 
 | # | 用例 | 断言要点 | 状态 |
 | --- | --- | --- | --- |
-| AP-1 | 参数哈希变化即失效 | 审批通过前若参数变化，哈希不匹配 → 该审批**不再有效** | 待建 |
-| AP-2 | 过期即失效 | 超出 `expiry` 的审批不可用于放行（授权侧已有 `expired_grant_does_not_allow` 佐证同类语义） | 部分（policy 侧） |
-| AP-3 | 防重放 | 同一审批**不可重复使用**以执行第二次副作用 | 待建 |
-| AP-4 | R3 二次认证 | R3 缺二次认证时拒绝（IPC 返回 `second_factor_required`，`api/server.rs`） | 待建（人工） |
+| AP-1 | 参数哈希变化即失效 | 审批通过前若参数变化，哈希不匹配 → 该审批**不再有效** | **已实现**（`approval::tests::parameter_change_invalidates_approval`：哈希不同即拒「参数已变化」，且不消耗该审批） |
+| AP-2 | 过期即失效 | 超出 `expiry` 的审批不可用于放行 | **已实现**（`approval::tests::expiry_blocks_approval_and_marks_expired`：过期后不得批准并标记 `Expired`；policy 侧另有 `expired_grant_does_not_allow`） |
+| AP-3 | 防重放 | 同一审批**不可重复使用**以执行第二次副作用 | **已实现**（`approval::tests::decided_approval_cannot_be_replayed_into_a_different_result`：重放不改写首结果与 `decided_at`；`same_binding_reuses_pending_request`：同绑定复用未决、参数不同另开） |
+| AP-4 | R3 二次认证 | R3 缺二次认证时拒绝（IPC 返回 `second_factor_required`） | **已实现（逻辑+契约）**：`contract_api::r3_approval_requires_second_factor_over_ipc`（R3 审批缺 `second_factor` → 400 `second_factor_required`、`retryable=false`）+ 风险层断言 `risk_ttl_ordering_and_r3_second_factor`；宿主原生界面的二次认证交互仍需人工点验 |
 
 ### 5.3 幂等（`ARCHITECTURE.md` §3.4）
 

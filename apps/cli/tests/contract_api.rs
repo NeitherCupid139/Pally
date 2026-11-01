@@ -201,3 +201,47 @@ async fn contract_skeleton_lists_current_endpoints() {
         assert!(skeleton.contains(path), "契约骨架缺端点 {path}");
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn r3_approval_requires_second_factor_over_ipc() {
+    // AP-4（NFR-SEC-2）：R3 动作缺二次认证时，IPC 必须拒绝并给出
+    // `second_factor_required`——这是「宿主原生界面采集二次认证」的契约面。
+    let (rt, addr, _tmp) = serve().await;
+    let token = rt.instance_token.clone();
+
+    let task = rt.create_task("R3 动作", None).expect("create");
+    // R3 走 action 覆盖（`key.*` 属 R3，见 policy 的风险表）。
+    let req = pally::tools::ExecRequest {
+        tool: "read".into(),
+        params: serde_json::json!({"path": "x"}),
+        resource: "x".into(),
+        action: Some("key.rotate".into()),
+    };
+    let outcome = rt.exec_tool(&task.id, req).await.expect("exec");
+    let approval_id = match outcome {
+        pally::tools::ExecOutcome::WaitingApproval { approval_id, risk } => {
+            assert_eq!(risk.as_str(), "R3", "应判为 R3");
+            approval_id
+        }
+        other => panic!("R3 应停在审批闸门：{other:?}"),
+    };
+
+    // 缺 second_factor → 400 second_factor_required。
+    let body = serde_json::json!({
+        "schema_version": 1,
+        "approval_id": approval_id,
+        "approved": true,
+    });
+    let (status, v) = http(
+        &addr,
+        "POST",
+        "/v1/approval/decide",
+        &token,
+        Some(&body),
+        true,
+    )
+    .await;
+    assert_eq!(status, 400, "缺二次认证不应放行：{v}");
+    assert_eq!(v["error"]["code"], "second_factor_required");
+    assert_eq!(v["error"]["retryable"], false);
+}
