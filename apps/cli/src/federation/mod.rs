@@ -12,10 +12,13 @@
 //!   **不存在**把信封内容变成工具调用的路径（P2 退出标准）。
 //! - 身份是 **Bot/设备密钥**（可轮换、可撤销）：撤销后旧密钥签名不再被接受。
 
+use aes_gcm::aead::{Aead, KeyInit, Payload};
+use aes_gcm::{Aes256Gcm, Nonce};
 use base64::Engine;
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
-
+use rand_core::OsRng;
 use serde::{Deserialize, Serialize};
+use x25519_dalek::{PublicKey as X25519Public, StaticSecret};
 
 use crate::error::{Error, Result};
 
@@ -76,6 +79,10 @@ pub struct Identity {
     /// 当前私钥（base64，32 字节 seed）。
     pub secret: String,
     pub created_at: i64,
+    /// X25519 静态私钥（base64，32 字节）——Bot↔Bot **端到端加密**用（P2.2）。
+    /// 与签名密钥分开：签名用 Ed25519，密钥协商用 X25519（职责分离）。
+    #[serde(default)]
+    pub enc_secret: String,
     /// 已轮换/撤销的旧密钥 id（保留审计；其签名不再接受）。
     #[serde(default)]
     pub retired_key_ids: Vec<String>,
@@ -86,13 +93,30 @@ impl Identity {
     pub fn generate(device_id: impl Into<String>, now_ms: i64) -> Self {
         let sk = SigningKey::generate(&mut rand_core::OsRng);
         let key_id = key_id_of(&sk.verifying_key());
+        let enc = StaticSecret::random_from_rng(OsRng);
         Self {
             device_id: device_id.into(),
             key_id,
             secret: b64(&sk.to_bytes()),
             created_at: now_ms,
+            enc_secret: b64(&enc.to_bytes()),
             retired_key_ids: Vec::new(),
         }
+    }
+
+    /// 本机 X25519 公钥（base64）。老身份文件缺 `enc_secret` 时按需补一个。
+    pub fn enc_public_b64(&mut self) -> Result<String> {
+        let secret = self.enc_secret_of()?;
+        Ok(b64(X25519Public::from(&secret).as_bytes()))
+    }
+
+    fn enc_secret_of(&mut self) -> Result<StaticSecret> {
+        if self.enc_secret.is_empty() {
+            // 兼容旧文件：就地生成（下次 `save` 落盘）。
+            self.enc_secret = b64(&StaticSecret::random_from_rng(OsRng).to_bytes());
+        }
+        let bytes = b64_32(&self.enc_secret, "加密私钥")?;
+        Ok(StaticSecret::from(bytes))
     }
 
     fn signing_key(&self) -> Result<SigningKey> {
@@ -117,6 +141,8 @@ impl Identity {
         let sk = SigningKey::generate(&mut rand_core::OsRng);
         self.key_id = key_id_of(&sk.verifying_key());
         self.secret = b64(&sk.to_bytes());
+        // 加密密钥一并轮换（旧密文仍可解——本条只保护将来）。
+        self.enc_secret = b64(&StaticSecret::random_from_rng(OsRng).to_bytes());
         self.created_at = now_ms;
         self.retired_key_ids.push(old.clone());
         Ok(old)
@@ -176,6 +202,105 @@ pub fn verify_b64(public_b64: &str, data: &[u8], sig_b64: &str) -> Result<()> {
 // P2.2 信封
 // ---------------------------------------------------------------------------
 
+/// 端到端加密的载荷（P2.2）：临时 X25519 公钥 + AES-256-GCM 密文。
+///
+/// 密钥派生：`ECDH(临时私钥, 收件方静态公钥)` → HKDF-SHA256（info 固定
+/// `pally-fed-v1`）→ AES-256-GCM key；AAD = 信封头（message_id/sender/
+/// recipient/created_at/expires_at/schema_version 的规范化 JSON），
+/// 因此**改头部会导致解密失败**，与签名互为双保险。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SealedFields {
+    /// 临时 X25519 公钥（base64）。
+    pub epk: String,
+    /// 12 字节 nonce（base64）。
+    pub nonce: String,
+    /// 密文（base64）。
+    pub ct: String,
+}
+
+/// 信封头（参与签名与 AEAD 的 AAD）。
+fn header_json(env: &Envelope) -> serde_json::Value {
+    serde_json::json!({
+        "message_id": env.message_id,
+        "sender": env.sender,
+        "recipient": env.recipient,
+        "created_at": env.created_at,
+        "expires_at": env.expires_at,
+        "schema_version": env.schema_version,
+    })
+}
+
+/// 用收件方 X25519 公钥做**密封箱**（ephemeral ECDH + AES-256-GCM）。
+pub fn seal_fields(
+    recipient_enc_pub_b64: &str,
+    aad: &[u8],
+    fields: &serde_json::Map<String, serde_json::Value>,
+) -> Result<SealedFields> {
+    let recipient_pub = X25519Public::from(b64_32(recipient_enc_pub_b64, "收件方加密公钥")?);
+    let ephemeral = StaticSecret::random_from_rng(OsRng);
+    let shared = ephemeral.diffie_hellman(&recipient_pub);
+    let key = derive_aead_key(shared.as_bytes())?;
+    let plaintext =
+        serde_json::to_vec(fields).map_err(|e| Error::config(format!("字段序列化失败：{e}")))?;
+    let cipher = Aes256Gcm::new((&key).into());
+    let mut nonce_bytes = [0u8; 12];
+    rand_core::RngCore::fill_bytes(&mut OsRng, &mut nonce_bytes);
+    let ct = cipher
+        .encrypt(
+            Nonce::from_slice(&nonce_bytes),
+            Payload {
+                msg: &plaintext,
+                aad,
+            },
+        )
+        .map_err(|_| Error::config("字段加密失败"))?;
+    Ok(SealedFields {
+        epk: b64(X25519Public::from(&ephemeral).as_bytes()),
+        nonce: b64(&nonce_bytes),
+        ct: b64(&ct),
+    })
+}
+
+/// 打开密封箱（收件方用自己静态私钥 + 发件方临时公钥）。
+pub fn open_fields(
+    identity: &mut Identity,
+    sender_enc_pub_b64: &str,
+    aad: &[u8],
+    sealed: &SealedFields,
+) -> Result<serde_json::Map<String, serde_json::Value>> {
+    let my_secret = identity.enc_secret_of()?;
+    let epk = X25519Public::from(b64_32(&sealed.epk, "临时公钥")?);
+    let shared = my_secret.diffie_hellman(&epk);
+    // 发件方声明的静态公钥用于上层「对端登记」校验（调用方负责比对），
+    // 这里只校验其格式合法，避免把畸形输入带进后续逻辑。
+    let _sender_pub = X25519Public::from(b64_32(sender_enc_pub_b64, "发件方加密公钥")?);
+    let key = derive_aead_key(shared.as_bytes())?;
+    let cipher = Aes256Gcm::new((&key).into());
+    let nonce_bytes = b64d(&sealed.nonce)?;
+    if nonce_bytes.len() != 12 {
+        return Err(Error::config("nonce 必须是 12 字节"));
+    }
+    let plaintext = cipher
+        .decrypt(
+            Nonce::from_slice(&nonce_bytes),
+            Payload {
+                msg: &b64d(&sealed.ct)?,
+                aad,
+            },
+        )
+        .map_err(|_| Error::config("信封解密失败（密钥不匹配或头部被改）"))?;
+    serde_json::from_slice(&plaintext)
+        .map_err(|e| Error::config(format!("解密载荷不是合法字段 JSON：{e}")))
+}
+
+fn derive_aead_key(shared: &[u8; 32]) -> Result<[u8; 32]> {
+    let hk = hkdf::Hkdf::<sha2::Sha256>::new(None, shared);
+    let mut key = [0u8; 32];
+    hk.expand(b"pally-fed-v1", &mut key)
+        .map_err(|_| Error::config("HKDF 输出长度非法"))?;
+    Ok(key)
+}
+
 /// 共享信封（`PRD.md` §5.4）。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Envelope {
@@ -186,7 +311,12 @@ pub struct Envelope {
     pub expires_at: i64,
     pub schema_version: u32,
     /// 白名单字段（**不可信输入**；只存 JSON 值，不映射到内部类型）。
+    /// 端到端加密时为空——真实字段在 `enc` 里。
+    #[serde(default)]
     pub fields: serde_json::Map<String, serde_json::Value>,
+    /// 端到端加密载荷（P2.2）；有它时 `fields` 必为空。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enc: Option<SealedFields>,
     /// 发送方签名（base64）；对 `signing_bytes()` 的输出。
     pub sig: String,
 }
@@ -194,16 +324,21 @@ pub struct Envelope {
 impl Envelope {
     /// 参与签名的字节：除 `sig` 外的规范化 JSON（键序固定，避免实现差异）。
     pub fn signing_bytes(&self) -> Result<Vec<u8>> {
-        let unsigned = serde_json::json!({
-            "message_id": self.message_id,
-            "sender": self.sender,
-            "recipient": self.recipient,
-            "created_at": self.created_at,
-            "expires_at": self.expires_at,
-            "schema_version": self.schema_version,
-            "fields": self.fields,
-        });
+        // 签名覆盖「信封头 + 载荷」：密文也受签名保护（改密文/换发件方都失败）。
+        let mut unsigned = header_json(self);
+        if let Some(enc) = &self.enc {
+            unsigned["enc"] = serde_json::json!({
+                "epk": enc.epk, "nonce": enc.nonce, "ct": enc.ct
+            });
+        } else {
+            unsigned["fields"] = serde_json::Value::Object(self.fields.clone());
+        }
         Ok(canonical(&unsigned).into_bytes())
+    }
+
+    /// 信封头（AAD）：与签名输入的头部分一致。
+    pub fn aad(&self) -> Result<Vec<u8>> {
+        Ok(canonical(&header_json(self)).into_bytes())
     }
 
     /// 构造并签名（调用方必须先过 `validate_fields`）。
@@ -224,10 +359,43 @@ impl Envelope {
             expires_at: now_ms / 1000 * 1000 + ttl_secs.clamp(1, MAX_TTL_SECS) * 1000,
             schema_version: FEDERATION_SCHEMA_VERSION,
             fields,
+            enc: None,
             sig: String::new(),
         };
         env.sig = identity.sign(&env.signing_bytes()?)?;
         Ok(env)
+    }
+
+    /// 构造**端到端加密**信封（收件方已登记 X25519 公钥时使用）。
+    pub fn sign_new_encrypted(
+        identity: &Identity,
+        recipient: &str,
+        recipient_enc_pub_b64: &str,
+        fields: serde_json::Map<String, serde_json::Value>,
+        now_ms: i64,
+        ttl_secs: i64,
+        message_id: String,
+    ) -> Result<Self> {
+        let mut env = Envelope {
+            message_id,
+            sender: identity.device_id.clone(),
+            recipient: recipient.to_string(),
+            created_at: now_ms,
+            expires_at: now_ms / 1000 * 1000 + ttl_secs.clamp(1, MAX_TTL_SECS) * 1000,
+            schema_version: FEDERATION_SCHEMA_VERSION,
+            fields: serde_json::Map::new(),
+            enc: None,
+            sig: String::new(),
+        };
+        let aad = env.aad()?;
+        env.enc = Some(seal_fields(recipient_enc_pub_b64, &aad, &fields)?);
+        env.sig = identity.sign(&env.signing_bytes()?)?;
+        Ok(env)
+    }
+
+    /// 信封是否端到端加密。
+    pub fn is_encrypted(&self) -> bool {
+        self.enc.is_some()
     }
 
     /// 收件人侧校验：版本 / 收发双方 / 时效 / 字段白名单与大小 / 签名。
@@ -248,8 +416,32 @@ impl Envelope {
         if self.expires_at - self.created_at > MAX_TTL_SECS * 1000 {
             return Err(Error::config("信封有效期超出上限"));
         }
-        validate_fields(&self.fields)?;
+        if self.is_encrypted() {
+            // 明文必须为空（不得同时携带明文与密文，避免「两边不一致」）。
+            if !self.fields.is_empty() {
+                return Err(Error::config("加密信封不得同时携带明文字段"));
+            }
+        } else {
+            validate_fields(&self.fields)?;
+        }
         verify_b64(sender_public_b64, &self.signing_bytes()?, &self.sig)
+    }
+
+    /// 解密字段（P2.2）：仅对加密信封有效；解密后再过白名单与大小校验。
+    pub fn decrypt_fields(
+        &self,
+        identity: &mut Identity,
+        sender_enc_pub_b64: &str,
+    ) -> Result<serde_json::Map<String, serde_json::Value>> {
+        let sealed = self
+            .enc
+            .as_ref()
+            .ok_or_else(|| Error::config("信封未加密"))?;
+        let aad = self.aad()?;
+        let fields = open_fields(identity, sender_enc_pub_b64, &aad, sealed)?;
+        // 解密后的内容同样是**不可信输入**：白名单与大小校验必须再过一遍。
+        validate_fields(&fields)?;
+        Ok(fields)
     }
 }
 
@@ -399,18 +591,28 @@ pub fn authorize_with_permit(
 /// 提前占位，让真正的消息被判重放（拒绝服务）。
 pub fn receive(
     store: &crate::store::Store,
-    self_device: &str,
+    identity: &mut Identity,
     env: &Envelope,
     now_ms: i64,
 ) -> Result<ReceivedEnvelope> {
     let Some(peer_key) = store.federation_peer_key(&env.sender)? else {
         return Err(Error::config(format!("未知或已撤销的对端：{}", env.sender)));
     };
-    env.verify(self_device, &peer_key, now_ms)?;
+    env.verify(&identity.device_id, &peer_key, now_ms)?;
+    // 载荷：加密信封用发件方登记的 X25519 公钥解密（解密后再过白名单）。
+    let fields = if env.is_encrypted() {
+        let sender_enc = store
+            .federation_peer_enc_key(&env.sender)?
+            .ok_or_else(|| Error::config("对端未登记加密公钥，无法解密"))?;
+        env.decrypt_fields(identity, &sender_enc)?
+    } else {
+        env.fields.clone()
+    };
+    // 先验签/解密，再登记去重（避免伪造 message_id 占位 DoS）。
     if !store.mark_federation_seen(&env.message_id, now_ms)? {
         return Err(Error::config(format!("重放被拒：{}", env.message_id)));
     }
-    let fields_json = serde_json::to_string(&env.fields)
+    let fields_json = serde_json::to_string(&fields)
         .map_err(|e| Error::config(format!("字段序列化失败：{e}")))?;
     store.insert_federation_inbox(
         &env.message_id,
@@ -424,7 +626,7 @@ pub fn receive(
         sender: env.sender.clone(),
         received_at: now_ms,
         expires_at: env.expires_at,
-        fields: env.fields.clone(),
+        fields,
     })
 }
 
@@ -554,7 +756,7 @@ mod tests {
         let alice = Identity::generate("dev_alice", 1_000);
         let bob = Identity::generate("dev_bob", 1_000);
         store
-            .upsert_federation_peer("dev_alice", &alice.public_b64().unwrap(), 1_000)
+            .upsert_federation_peer("dev_alice", &alice.public_b64().unwrap(), None, 1_000)
             .expect("peer");
 
         let env = Envelope::sign_new(
@@ -569,12 +771,13 @@ mod tests {
         let now = 1_700_000_100_000;
 
         // 首次接收：落库。
-        let got = receive(&store, &bob.device_id, &env, now).expect("first receive");
+        let mut bob = bob.clone();
+        let got = receive(&store, &mut bob, &env, now).expect("first receive");
         assert_eq!(got.message_id, "msg-replay");
         assert_eq!(store.list_federation_inbox(10).expect("inbox").len(), 1);
 
         // 同一条再次投递：重放被拒（P2.2）。
-        let err = receive(&store, &bob.device_id, &env, now + 1).expect_err("重放必须拒绝");
+        let err = receive(&store, &mut bob, &env, now + 1).expect_err("重放必须拒绝");
         assert!(err.to_string().contains("重放"), "{err}");
         assert_eq!(
             store.list_federation_inbox(10).expect("inbox").len(),
@@ -600,7 +803,7 @@ mod tests {
         )
         .expect("sign");
         assert!(
-            receive(&store, &bob.device_id, &env2, now + 4).is_err(),
+            receive(&store, &mut bob, &env2, now + 4).is_err(),
             "撤销后必须拒绝"
         );
     }
@@ -711,7 +914,109 @@ mod tests {
             "msg-eve".into(),
         )
         .expect("sign");
-        assert!(receive(&store, "dev_bob", &env, 1_700_000_100_000).is_err());
+        let mut bob = Identity::generate("dev_bob", 1_000);
+        assert!(receive(&store, &mut bob, &env, 1_700_000_100_000).is_err());
+    }
+
+    // P2.2：Bot↔Bot 端到端加密（X25519 临时密钥 + AES-256-GCM）。
+    #[test]
+    fn encrypted_envelope_roundtrip_and_tamper() {
+        let store = crate::store::Store::in_memory().expect("store");
+        let mut alice = Identity::generate("dev_alice", 1_000);
+        let mut bob = Identity::generate("dev_bob", 1_000);
+        let bob_enc = bob.enc_public_b64().expect("bob enc");
+        let alice_enc = alice.enc_public_b64().expect("alice enc");
+        store
+            .upsert_federation_peer(
+                "dev_alice",
+                &alice.public_b64().unwrap(),
+                Some(&alice_enc),
+                1_000,
+            )
+            .expect("peer");
+
+        let now = 1_700_000_000_000i64;
+        let env = Envelope::sign_new_encrypted(
+            &alice,
+            &bob.device_id,
+            &bob_enc,
+            fields(),
+            now,
+            600,
+            "msg-enc".into(),
+        )
+        .expect("sign enc");
+        assert!(env.is_encrypted());
+        assert!(env.fields.is_empty(), "加密信封不得携带明文字段");
+        // 密文里不应出现明文字段值。
+        let raw = serde_json::to_string(&env).expect("json");
+        assert!(!raw.contains("电影票"), "密文泄漏明文：{raw}");
+
+        // 正常解密。
+        let got = receive(&store, &mut bob, &env, now + 1).expect("decrypt receive");
+        assert_eq!(got.fields["title"], serde_json::json!("电影票"));
+
+        // 改头部（expires_at）→ 签名失败（先于解密）。
+        let mut tampered = env.clone();
+        tampered.expires_at += 1;
+        let store2 = crate::store::Store::in_memory().expect("store2");
+        store2
+            .upsert_federation_peer(
+                "dev_alice",
+                &alice.public_b64().unwrap(),
+                Some(&alice_enc),
+                1_000,
+            )
+            .expect("peer2");
+        let mut bob2 = Identity::generate("dev_bob", 1_000);
+        assert!(receive(&store2, &mut bob2, &tampered, now + 2).is_err());
+
+        // 换密文（改 ct 一个字节）→ 签名失败。
+        let mut tampered2 = env.clone();
+        if let Some(enc) = tampered2.enc.as_mut() {
+            enc.ct = format!("{}{}", enc.ct, "AA");
+        }
+        let store3 = crate::store::Store::in_memory().expect("store3");
+        store3
+            .upsert_federation_peer(
+                "dev_alice",
+                &alice.public_b64().unwrap(),
+                Some(&alice_enc),
+                1_000,
+            )
+            .expect("peer3");
+        let mut bob3 = Identity::generate("dev_bob", 1_000);
+        assert!(receive(&store3, &mut bob3, &tampered2, now + 3).is_err());
+
+        // 换收件人（用 Carol 的密钥加密，声称发给 Bob）→ 解密失败。
+        let mut carol = Identity::generate("dev_carol", 1_000);
+        let carol_enc = carol.enc_public_b64().expect("carol enc");
+        let env_wrong = Envelope::sign_new_encrypted(
+            &alice,
+            &bob.device_id,
+            &carol_enc,
+            fields(),
+            now,
+            600,
+            "msg-wrong-recipient".into(),
+        )
+        .expect("sign");
+        let store4 = crate::store::Store::in_memory().expect("store4");
+        store4
+            .upsert_federation_peer(
+                "dev_alice",
+                &alice.public_b64().unwrap(),
+                Some(&alice_enc),
+                1_000,
+            )
+            .expect("peer4");
+        let mut bob4 = Identity::generate("dev_bob", 1_000);
+        let err = receive(&store4, &mut bob4, &env_wrong, now + 4).expect_err("非收件人必须解不开");
+        assert!(
+            err.to_string().contains("解密失败") || err.to_string().contains("签名"),
+            "{err}"
+        );
+        let _ = carol.enc_public_b64();
     }
 
     #[test]

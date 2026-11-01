@@ -6,6 +6,7 @@
 //! 本命令的 `send` 只把签好的信封写到文件（dry-run），便于终端核对与
 //! 将来接入 Relay。
 
+use base64::Engine as _;
 use clap::Subcommand;
 
 use pally::config::Config;
@@ -101,10 +102,13 @@ pub enum RuleCmd {
 
 #[derive(Subcommand)]
 pub enum PeerCmd {
-    /// 登记/更新对端公钥（base64）
+    /// 登记/更新对端公钥（Ed25519 base64；`--enc-key` 为 X25519 公钥）
     Add {
         device_id: String,
         public_key_b64: String,
+        /// 对端 X25519 加密公钥（base64）——登记后出站默认端到端加密
+        #[arg(long)]
+        enc_key: Option<String>,
     },
     /// 撤销对端（旧密钥立即不可验签）
     Revoke {
@@ -124,7 +128,10 @@ pub fn run(cfg: Config, cmd: FedCmd) -> Result<()> {
         FedCmd::Identity => {
             println!("device_id : {}", identity.device_id);
             println!("key_id    : {}", identity.key_id);
+            // 值单独成 token（便于脚本取用）：算法说明放在行尾注释行。
             println!("public    : {}", identity.public_b64()?);
+            println!("enc_pub   : {}", identity.enc_public_b64()?);
+            println!("# public = Ed25519 签名公钥；enc_pub = X25519 加密公钥（base64）");
             println!("created   : {}", fmt_time(identity.created_at));
             if !identity.retired_key_ids.is_empty() {
                 println!("退役 key  : {}", identity.retired_key_ids.join(", "));
@@ -144,10 +151,32 @@ pub fn run(cfg: Config, cmd: FedCmd) -> Result<()> {
             PeerCmd::Add {
                 device_id,
                 public_key_b64,
+                enc_key,
             } => {
-                rt.store
-                    .upsert_federation_peer(&device_id, &public_key_b64, now)?;
-                println!("已登记对端 {device_id}");
+                if let Some(k) = &enc_key {
+                    // 早校验：畸形公钥现在拒绝，而不是等到首次发送。
+                    base64::engine::general_purpose::STANDARD
+                        .decode(k)
+                        .ok()
+                        .filter(|b| b.len() == 32)
+                        .ok_or_else(|| {
+                            Error::config("--enc-key 必须是 32 字节 base64 的 X25519 公钥")
+                        })?;
+                }
+                rt.store.upsert_federation_peer(
+                    &device_id,
+                    &public_key_b64,
+                    enc_key.as_deref(),
+                    now,
+                )?;
+                println!(
+                    "已登记对端 {device_id}{}",
+                    if enc_key.is_some() {
+                        "（含加密公钥：出站默认端到端加密）"
+                    } else {
+                        ""
+                    }
+                );
                 Ok(())
             }
             PeerCmd::Revoke { device_id } => {
@@ -310,14 +339,27 @@ pub fn run(cfg: Config, cmd: FedCmd) -> Result<()> {
             }
             let field_count = map.len();
             let message_id = format!("fed_{}", uuid::Uuid::now_v7().simple());
-            let env = federation::Envelope::sign_new(
-                &identity,
-                &to,
-                map.clone(),
-                now,
-                ttl,
-                message_id.clone(),
-            )?;
+            let peer_enc = rt.store.federation_peer_enc_key(&to)?;
+            let env = match &peer_enc {
+                // 有对端加密公钥 → **默认端到端加密**（P2.2）。
+                Some(enc_pub) => federation::Envelope::sign_new_encrypted(
+                    &identity,
+                    &to,
+                    enc_pub,
+                    map.clone(),
+                    now,
+                    ttl,
+                    message_id.clone(),
+                )?,
+                None => federation::Envelope::sign_new(
+                    &identity,
+                    &to,
+                    map.clone(),
+                    now,
+                    ttl,
+                    message_id.clone(),
+                )?,
+            };
             let path = match out {
                 Some(p) => std::path::PathBuf::from(p),
                 None => {
@@ -333,7 +375,14 @@ pub fn run(cfg: Config, cmd: FedCmd) -> Result<()> {
                 env.recipient,
                 fmt_time(env.expires_at)
             );
-            println!("授权来源：{authorization}");
+            println!(
+                "授权来源：{authorization}{}",
+                if env.is_encrypted() {
+                    "，载荷：端到端加密（X25519+AES-256-GCM）"
+                } else {
+                    "，载荷：明文（对端未登记加密公钥）"
+                }
+            );
             // P2.6 原料：出站共享记审计便签（**不含字段值**）。
             let _ = rt.store.append_system_note(&format!(
                 "federation: 出站共享 {} → {}（{} 字段，授权 {}）",
@@ -346,7 +395,7 @@ pub fn run(cfg: Config, cmd: FedCmd) -> Result<()> {
                 .map_err(|e| Error::config(format!("读取 {in} 失败：{e}")))?;
             let env: federation::Envelope = serde_json::from_str(&raw)
                 .map_err(|e| Error::config(format!("信封格式非法：{e}")))?;
-            let got = federation::receive(&rt.store, &identity.device_id, &env, now)?;
+            let got = federation::receive(&rt.store, &mut identity, &env, now)?;
             println!("已接收 {} ← {}", got.message_id, got.sender);
             for (k, v) in &got.fields {
                 println!("  {k}: {v}");

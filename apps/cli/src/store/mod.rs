@@ -174,6 +174,11 @@ const MIGRATIONS: &[&str] = &[
         fields      TEXT NOT NULL
     );
     "#,
+    // v12：对端 X25519 公钥（Bot↔Bot 端到端加密，P2.2）。可空——
+    // 老对端只登记了签名公钥时，出站按明文发送（并提示）。
+    r#"
+    ALTER TABLE federation_peers ADD COLUMN enc_key_b64 TEXT;
+    "#,
     // v11：P2.4 一次性短时许可 + P2.5 持续规则（ADR-0005：默认不分享；
     // 出站共享必须有「一次性许可」或「范围有限、可撤销、有期限的规则」）。
     r#"
@@ -1423,16 +1428,35 @@ impl Store {
         &self,
         device_id: &str,
         public_key_b64: &str,
+        enc_key_b64: Option<&str>,
         now_ms: i64,
     ) -> Result<()> {
         self.with(|conn| {
             conn.execute(
-                "INSERT INTO federation_peers (device_id, public_key_b64, added_at, revoked_at)
-                 VALUES (?1, ?2, ?3, NULL)
-                 ON CONFLICT(device_id) DO UPDATE SET public_key_b64 = ?2, revoked_at = NULL",
-                params![device_id, public_key_b64, now_ms],
+                "INSERT INTO federation_peers (device_id, public_key_b64, enc_key_b64, added_at, revoked_at)
+                 VALUES (?1, ?2, ?3, ?4, NULL)
+                 ON CONFLICT(device_id) DO UPDATE SET
+                     public_key_b64 = ?2,
+                     enc_key_b64 = COALESCE(?3, federation_peers.enc_key_b64),
+                     revoked_at = NULL",
+                params![device_id, public_key_b64, enc_key_b64, now_ms],
             )?;
             Ok(())
+        })
+    }
+
+    /// 对端的 X25519 公钥（未登记返回 None → 出站只能明文或拒绝）。
+    pub fn federation_peer_enc_key(&self, device_id: &str) -> Result<Option<String>> {
+        self.with(|conn| {
+            Ok(conn
+                .query_row(
+                    "SELECT enc_key_b64 FROM federation_peers
+                     WHERE device_id = ?1 AND revoked_at IS NULL",
+                    params![device_id],
+                    |r| r.get::<_, Option<String>>(0),
+                )
+                .optional()?
+                .flatten())
         })
     }
 
