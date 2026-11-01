@@ -11,6 +11,7 @@ import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import {
   bridgeCommand,
   liveApprovals,
+  liveFedInbox,
   liveSuggestions,
   liveTasks,
   suggestionsMergeDigest,
@@ -487,6 +488,60 @@ export default function TasksPage(props: {
                       }
                     />
                   </View>
+                </View>
+              )
+            }}
+          </Each>
+        </Section>
+      )}
+
+      {liveFedInbox().length > 0 && (
+        <Section title="来自其他 Bot" count={liveFedInbox().length}>
+          <Each of={liveFedInbox()} key={(f) => f.message_id}>
+            {(f: import("nsh").Accessor<import("../bridge").LiveFedEnvelope>) => {
+              const fields = () =>
+                Object.entries(f().fields ?? {})
+                  .map(([k, v]) => `${k}: ${String(v)}`)
+                  .join("　·　")
+              return (
+                <View
+                  accessibilityLabel={`来自其他 Bot 的共享：${f().fields.title ?? f().message_id}`}
+                  style={{
+                    gap: 6,
+                    borderRadius: 20,
+                    padding: 14,
+                    backgroundColor: "#F0EEFA",
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 12.5,
+                      fontWeight: "500",
+                      color: "rgba(0,0,0,0.45)",
+                    }}
+                  >
+                    来自 {f().sender}
+                  </Text>
+                  {f().fields.title != null && (
+                    <Text
+                      style={{
+                        fontSize: 15.5,
+                        fontWeight: "500",
+                        letterSpacing: -0.16,
+                      }}
+                    >
+                      {String(f().fields.title)}
+                    </Text>
+                  )}
+                  <Text style={{ fontSize: 13.5, color: "rgba(0,0,0,0.45)" }}>
+                    {fields()}
+                  </Text>
+                  <StyledButton
+                    label="已读"
+                    variant={2}
+                    size="sm"
+                    onPress={() => bridgeCommand("fedMarkRead", { id: f().message_id })}
+                  />
                 </View>
               )
             }}

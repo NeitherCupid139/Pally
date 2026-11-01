@@ -171,7 +171,8 @@ const MIGRATIONS: &[&str] = &[
         sender      TEXT NOT NULL,
         received_at INTEGER NOT NULL,
         expires_at  INTEGER NOT NULL,
-        fields      TEXT NOT NULL
+        fields      TEXT NOT NULL,
+        read_at     INTEGER
     );
     "#,
     // v13：投递回执（P2.4 双边回执）——发送方记录「对端已确认收到」。
@@ -1629,7 +1630,20 @@ impl Store {
         })
     }
 
-    /// 收件箱（新→旧）；`limit` 上限。
+    /// 标记收件箱条目已处置（UI 归档）。不删除数据。
+    pub fn mark_federation_read(&self, message_id: &str) -> Result<bool> {
+        self.with(|conn| {
+            Ok(conn
+                .execute(
+                    "UPDATE federation_inbox SET read_at = ?1
+                     WHERE message_id = ?2 AND read_at IS NULL",
+                    params![chrono::Utc::now().timestamp_millis(), message_id],
+                )?
+                > 0)
+        })
+    }
+
+    /// 收件箱（新→旧；未处置的在前）；`limit` 上限。
     pub fn list_federation_inbox(
         &self,
         limit: usize,
@@ -1637,7 +1651,7 @@ impl Store {
         self.with(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT message_id, sender, received_at, expires_at, fields
-                 FROM federation_inbox ORDER BY received_at DESC LIMIT ?1",
+                 FROM federation_inbox ORDER BY read_at IS NOT NULL, received_at DESC LIMIT ?1",
             )?;
             let rows = stmt
                 .query_map([limit as i64], |r| {

@@ -135,6 +135,7 @@ impl Server {
             .route("/v1/federation/send", post(federation_send))
             .route("/v1/federation/inbox", get(federation_inbox))
             .route("/v1/federation/deliver", post(federation_deliver))
+            .route("/v1/federation/mark-read", post(federation_mark_read))
             .route("/v1/usage", get(usage_summary))
             .route("/v1/approval/list", get(approval_list))
             .route("/v1/approval/decide", post(approval_decide))
@@ -971,6 +972,28 @@ async fn federation_deliver(
     let got = crate::federation::receive(&st.runtime.store, &mut identity, &env, now)
         .map_err(|e| err_json(StatusCode::BAD_REQUEST, "rejected", &e.to_string()))?;
     api_ok(serde_json::json!({ "message_id": got.message_id, "sender": got.sender }))
+}
+
+/// `federation.mark-read`：把收件箱条目标记为已处置（UI 归档）。
+/// 只改展示状态，**不删除数据**——与「已接收数据无法保证远程删除」口径一致。
+async fn federation_mark_read(
+    _auth: NativeOnly,
+    State(st): State<Arc<Inner>>,
+    Json(req): Json<serde_json::Value>,
+) -> ApiResult {
+    let Some(id) = req["message_id"].as_str().map(str::to_string) else {
+        return Err(err_json(StatusCode::BAD_REQUEST, "bad_request", "缺少 message_id"));
+    };
+    let n = db({
+        let store = st.runtime.store.clone();
+        let id = id.to_string();
+        move || store.mark_federation_read(&id)
+    })
+    .await?;
+    if !n {
+        return Err(not_found("收件箱条目不存在"));
+    }
+    api_ok(serde_json::json!({ "message_id": id, "read": true }))
 }
 
 /// 尝试经 Relay 隧道投递到对端 agent（对端隧道路径由其 device_id 决定）。

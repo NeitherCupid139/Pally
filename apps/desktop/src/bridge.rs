@@ -281,6 +281,34 @@ impl NativeComponent for PallyBridge {
                     }
                 });
             }
+            // 联邦信封处置（P2.4）：接受（回执已自动生成，这里只标记已读/
+            // 归档）或忽略。收件箱条目本身是只读快照——处置动作只影响
+            // UI 展示（存 store 不删数据，与「撤回即删除不存在」口径一致）。
+            "fedMarkRead" => {
+                let Some(id) = args["id"].as_str().map(str::to_string) else {
+                    return;
+                };
+                std::thread::spawn(move || {
+                    let Ok(ep) = ipc::Endpoint::discover() else {
+                        return;
+                    };
+                    let body = json!({
+                        "schema_version": 1,
+                        "idempotency_key": format!("fed-mark-{id}-{}", now_ms()),
+                        "client": "desktop-bridge",
+                        "message_id": id,
+                    });
+                    if let Err(e) = ipc::request(
+                        &ep,
+                        "POST",
+                        "/v1/federation/mark-read",
+                        Some(&body),
+                        true,
+                    ) {
+                        eprintln!("pally: 标记联邦信封已读失败：{e}");
+                    }
+                });
+            }
             _ => {}
         }
     }
@@ -448,10 +476,17 @@ fn build_snapshot(ep: &ipc::Endpoint) -> Result<String, String> {
         Ok(mut res) => res["data"].take(),
         Err(_) => serde_json::Value::Null,
     };
+    // P2.4：联邦收件箱（跨 Bot 共享的信封，含加密解密后的字段）。
+    let fed_inbox_data = match ipc::request(ep, "GET", "/v1/federation/inbox?limit=20", None, false)
+    {
+        Ok(mut res) => res["data"].take(),
+        Err(_) => serde_json::Value::Null,
+    };
     Ok(json!({
         "tasks": tasks_data,
         "approvals": approvals_data,
         "suggestions": suggestions_data,
+        "federation_inbox": fed_inbox_data,
         "mail": mail_data,
         "reminders": reminders_data,
         "calendar": calendar_data,
