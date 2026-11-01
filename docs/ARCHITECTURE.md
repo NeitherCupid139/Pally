@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-ARCH |
-| 文档版本 | v0.13.5-draft |
+| 文档版本 | v0.13.6-draft |
 | 状态 | 草案（评审中） |
 | 首次成文 | 2026-10-22 |
 | 最近更新 | 2026-10-28 |
@@ -91,6 +91,8 @@ flowchart TB
 
 ```
 Pally/
+├── Cargo.toml      # 顶层 workspace（members: apps/cli + apps/desktop；profile 与 [patch.crates-io] 收在根）
+├── .nsh-version    # nsh 版本锁单一真源（apps/desktop/build.rs 与 apps/mobile/scripts/sync.sh 同读）
 ├── apps/
 │   ├── cli/        # ★ 后端本体：Rust Agent Runtime（`pally` CLI）      [P0.1–P0.13 已实现]
 │   ├── desktop/    # NSH 宿主壳（AppKit / Win32+Direct2D / GTK4）        [P0.10 macOS 最小壳]
@@ -99,7 +101,7 @@ Pally/
 │   ├── gallery/    # 组件画廊：Fumadocs 版式（独立 app，不进生产路径）   [nsh run/test 可看]
 │   ├── server/     # 仅中转：控制面 + Relay                               [P0.12 契约同形骨架]
 ├── shared/
-│   ├── components/ # Layer 3 组件库：液态玻璃外壳                        [原生优先]
+│   ├── components/ # Layer 3 组件库：液态玻璃外壳 + **Kit 组件套件（kit/ 子目录，自画廊迁入）** + 图标 + 智能 UI 卡
 │   └── ui/         # NSH TSX 模块（nsh + nsh/*；禁 react/react-dom）    [P0.9 已移植，视觉已人工过关]
 └── docs/
     ├── README.md        # 文档中心索引（读什么、约定、变更规则）
@@ -128,6 +130,8 @@ apps/cli/
 │   ├── config.rs       # 配置读写（含模型选择持久化）
 │   ├── error.rs        # 统一错误类型
 │   ├── logging.rs      # tracing 脱敏 writer
+│   ├── commands/       # 子命令实现（按命令族拆分；main.rs 只留 clap 定义与薄分发）
+│   ├── util.rs         # 跨模块共用的小工具（now_ms 等，单一真源）
 │   ├── runtime/        # 任务状态机、Task Scheduler（Agent Loop 由 rpi-agent 提供）
 │   ├── loop/           # rpi-agent / rpi-ai / rpi-tools 的 Adapter 层（隔离上游；模块名 `engine`）
 │   ├── policy/         # Policy Engine（R0–R3）、Grant 求值
@@ -135,7 +139,6 @@ apps/cli/
 │   ├── model/          # Model Gateway（rpi-ai StreamFn 适配）+ import（模型配置一键导入）
 │   ├── tools/          # Tool Registry、ExecutionEnv 受控包装、内建工具
 │   ├── session/        # rpi-harness 接入：session 树、JSONL、崩溃恢复
-│   ├── connectors/     # Connector Host（最小权限、路径/Schema 校验）[P1 范围，暂空]
 │   ├── device/         # 设备注册与短期连接票据（最小控制面，本地承载）
 │   ├── store/          # SQLite：Task / Event / Audit 表 + schema 迁移
 │   ├── secret/         # OS Keychain 封装、轮换
@@ -462,3 +465,4 @@ flowchart TB
 | v0.13.3-draft | 2026-10-24 | Layer 3 定位校正为**液态玻璃外壳**（不再包含基础控件）：§1 目录表与树同步 | — |
 | v0.13.4-draft | 2026-10-24 | `apps/components` 改版为 Fumadocs 文档站版式（三栏 + 全部交互）；图标平台分流（苹果 SF Symbol / 其它 lucide）：§1 目录表与目录树措辞同步 | — |
 | v0.13.5-draft | 2026-10-28 | §2.4.1 实现现状改回「桥已恢复」：`PallyBridge` 重新注册（撤销的是原生控件，数据桥被误删），事件/命令契约不变 |
+| v0.13.6-draft | 2026-11-01 | ① §1 目录树补顶层 workspace（Cargo.toml / .nsh-version）与 `apps/cli/src/commands/`、`util.rs`；删除不存在的 `connectors/`（P1 范围时再补）。② Kit 组件套件自画廊迁入 `shared/components/src/kit/`：§1 目录表更新（画廊只剩文档壳，`shared/ui` 与套件同向依赖 shared）。③ ADR-0006 rpi 边界恢复：session/ 与 model/ 的 `use rpi_*` 已收回 loop/（engine 暴露 façade），loop/ 之外 rpi 引用清零 |

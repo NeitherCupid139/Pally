@@ -222,8 +222,14 @@ sequenceDiagram
 `POST /v1/task/run`（需鉴权，非原生专用）——创建并**后台执行**。请求体与 `task/create` 相同（`TaskRun`）。执行事件**不推送**给壳；壳用 `task.list` 轮询（宿主桥 2s 周期，见 §9）。任务停在 `waiting_approval` 时，决定必须走原生 `approval.decide`。响应同 `TaskCreated`。
 
 `GET /v1/task/list`（需鉴权）——响应 `data = { "tasks": [TaskView...] }`。
+可选查询参数 `?brief=1`（契约加法，2026-11-01）：`result` 截为预览（前 ~120 字符），
+列表轮询用（宿主桥默认走 brief），完整 `result` 用 `task/show` 按 id 取。
 
 `GET /v1/task/show?id=<task_id>`（需鉴权）——响应 `data = TaskView`；不存在返回 `404 not_found`。
+
+`POST /v1/task/cancel`（需鉴权）——取消任务：排队中直接转 `cancelled`；**运行中的任务会真正被中止**
+（进程内 CancellationToken 通知运行中的 agent loop，工具调用收到取消信号；已产生的副作用不回滚）。
+取消后任务保持 `cancelled`，不再被标 `failed`。
 
 `TaskView` 字段：`id`、`title`、`state`、`needs_human`、`seq`、`created_at`、`updated_at`、`last_error`、`result`。
 `state` 取值集合（`apps/cli/src/api/server.rs::contract_skeleton`）：`queued` / `running` / `waiting_approval` / `succeeded` / `failed` / `cancelled` / `timed_out` / `rejected` / `interrupted`。
@@ -475,3 +481,4 @@ flowchart LR
 | 版本 | 日期 | 变更 | 作者 |
 | --- | --- | --- | --- |
 | v0.1.0-draft | 2026-10-24 | 初稿 | — |
+| v0.1.1-draft | 2026-11-01 | 契约加法：`GET /task/list?brief=1`（result 截为预览）；`task/cancel` 语义补全（运行中任务真正中止，终态 `cancelled`） | v1 只增不改 |

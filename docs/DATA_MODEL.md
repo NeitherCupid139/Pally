@@ -302,8 +302,10 @@ R1 = 1800s、R2 = 900s、R3 = 300s、R0 = 0（无窗口）。
 
 ### 7.2 删除与撤销的现状（如实）
 
-- **无保留期 / 无 TTL / 无自动清理**：`tasks`、`task_events`、`approvals`、`pending_exec`、`idempotency`
-  当前都没有过期或清理路径，数据随时间累积。
+- **保留清理已落地（2026-11-01）**：新增配置项 `retention_days`（默认 30，`0` = 永久保留）。
+  `pally serve` 启动时与每日定时清理两张表：`task_events`（按 `created_at`）与 `idempotency`
+  （后者存工具输出全文，是历史增长最快的表）。`tasks` / `task_events` 之外的表不清理。
+- `approvals` / `pending_exec`：无保留期，随任务保留。
 - `devices` 用**软撤销**（写 `revoked_at`），不物理删行。
 - 审批过期是**状态标记**（`sweep_expired` 写 `status = expired`），不删行。
 - 目前**没有**「按任务删除」或「整库擦除」的 API。
@@ -335,6 +337,7 @@ R1 = 1800s、R2 = 900s、R3 = 300s、R0 = 0（无窗口）。
 | 版本 | 日期 | 变更 | 作者 |
 | --- | --- | --- | --- |
 | v0.1.0-draft | 2026-10-24 | 初稿 | — |
+| v0.1.1-draft | 2026-11-01 | §7.2：保留清理落地（`retention_days`，默认 30；serve 启动 + 每日清理 `task_events` 与 `idempotency`） | — |
 
 ---
 

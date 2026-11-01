@@ -28,7 +28,7 @@
 | 怎么构建、部署与升级 | [`DEPLOYMENT.md`](DEPLOYMENT.md) | v0.1.0-draft |
 | **哪个目录才是核心** | [`adr/ADR-0002`](adr/ADR-0002-rust-runtime-boundary.md) | v0.2.0-draft |
 | UI 技术是什么 | [`adr/ADR-0003`](adr/ADR-0003-nsh-cross-platform-ui.md) | v0.2.0-draft |
-| 为什么这样设计 | [`adr/README.md`](adr/README.md) | ADR-0001–0006 |
+| 为什么这样设计 | [`adr/README.md`](adr/README.md) | ADR-0001–0006 · 0012 |
 | 文档改了什么 | 各文档文末「变更记录」+ git 提交历史 | — |
 
 ---

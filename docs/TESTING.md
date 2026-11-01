@@ -130,7 +130,7 @@
 | `cargo fmt --check` | Rust 格式 | `apps/cli`、`apps/desktop` | 可运行（rustfmt 已随 toolchain 锁定） |
 | `cargo clippy` | Rust lint | `apps/cli`、`apps/desktop` | 可运行（clippy 已随 toolchain 锁定） |
 | `cargo check` | Rust 类型检查 | 同上 | 可运行 |
-| `nsh check` | TSX 类型与类名校验（含 TS 7） | `shared/ui`（三个入口：主包 + 两个弹窗入口） | 可运行（需 `nsh 0.3.0`） |
+| `nsh check` | TSX 类型与类名校验（含 TS 7） | `shared/ui`（单入口 App.tsx；原弹窗入口已随 C-12 删除） | 可运行（需 `nsh 0.3.0`） |
 | `tsc --noEmit` | TS 类型检查 | `apps/server`（`pnpm check`） | 可运行 |
 | `cargo test -p pally` | Rust 单元测试 | `apps/cli` | **已可运行**（8 个用例） |
 
@@ -147,7 +147,7 @@
 3. `cargo check`
 4. `cargo test -p pally`（单元）
 5. `cargo test -p pally --test <集成用例>`（集成，`--offline`）
-6. `nsh check`（`shared/ui` 三个入口）
+6. `nsh check`（`shared/ui` 单入口）
 7. `pnpm -C apps/server check`（`tsc --noEmit`）
 
 拟议平台说明：
