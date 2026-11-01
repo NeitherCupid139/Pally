@@ -112,7 +112,11 @@ pub async fn run(cfg: Config, cmd: TaskCmd) -> Result<()> {
         }
         TaskCmd::Schedule => {
             let out = pally::runtime::scheduler::Scheduler::new(&rt.store).tick()?;
-            if out.admitted.is_empty() && out.propagated.is_empty() && out.waiting.is_empty() {
+            if out.admitted.is_empty()
+                && out.propagated.is_empty()
+                && out.waiting.is_empty()
+                && out.settled.is_empty()
+            {
                 println!("（没有参与 DAG 的任务）");
                 return Ok(());
             }
@@ -138,6 +142,9 @@ pub async fn run(cfg: Config, cmd: TaskCmd) -> Result<()> {
                 for id in &out.waiting {
                     println!("  {}", short(id));
                 }
+            }
+            if !out.settled.is_empty() {
+                println!("已在终态（本轮无动作）：{}", out.settled.len());
             }
             Ok(())
         }

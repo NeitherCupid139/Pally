@@ -32,6 +32,9 @@ pub struct ScheduleOutcome {
     pub propagated: Vec<String>,
     /// 仍等待上游的任务 id（依赖未满足）。
     pub waiting: Vec<String>,
+    /// 已在终态、本轮无需动作的 DAG 任务 id。
+    /// 与 `waiting` 区分开：否则 CLI 会把「都跑完了」误报成「没有参与 DAG 的任务」。
+    pub settled: Vec<String>,
 }
 
 /// DAG 调度器。持有 store，只做准入判定与失败传播，**不执行任务**。
@@ -56,8 +59,10 @@ impl<'a> Scheduler<'a> {
             let Some(task) = self.store.get_task(&child)? else {
                 continue;
             };
-            // 已是终态：不再判定（传播只发生一次）。
+            // 已是终态：不再判定（传播只发生一次），但**记一笔**——否则
+            // 调用方无法区分「没有 DAG 任务」与「DAG 任务都跑完了」。
             if task.state.is_terminal() {
+                outcome.settled.push(child);
                 continue;
             }
             let parents = self.store.task_parents(&child)?;
@@ -234,6 +239,23 @@ mod tests {
         assert!(!out.propagated.contains(&c.id), "中断不是失败，不传播");
         let child = store.get_task(&c.id).expect("get").expect("exists");
         assert_eq!(child.state, TaskState::Queued, "子任务保持等待");
+    }
+
+    #[test]
+    fn settled_lists_terminal_dag_children() {
+        let (store, _d) = store();
+        let p = task(&store, "父");
+        let c = task(&store, "子");
+        store
+            .add_task_dep(&p.id, &c.id, "fanout", 1_000)
+            .expect("dep");
+        store.transition(&p.id, TaskState::Running).expect("run");
+        store.transition(&p.id, TaskState::Succeeded).expect("ok");
+        store.transition(&c.id, TaskState::Running).expect("run c");
+        store.transition(&c.id, TaskState::Succeeded).expect("ok c");
+        let out = Scheduler::new(&store).tick().expect("tick");
+        assert_eq!(out.settled, vec![c.id.clone()], "终态任务应计入 settled");
+        assert!(out.admitted.is_empty() && out.waiting.is_empty());
     }
 
     #[test]

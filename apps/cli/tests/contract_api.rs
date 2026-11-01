@@ -391,3 +391,33 @@ async fn serve_offline_makes_ipc_tasks_use_faux_provider() {
     let result = v["data"]["result"].as_str().unwrap_or_default();
     assert!(!result.is_empty(), "离线模式应产出 faux 文本：{v}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn schedule_reports_settled_tasks() {
+    // 已终态的 DAG 任务要区分出来：否则「都跑完了」会被误报成「没有 DAG 任务」。
+    let (rt, addr, _tmp) = serve_with(true).await;
+    let token = rt.instance_token.clone();
+
+    let parent = rt.create_task("父", None).expect("create");
+    let child = rt.create_task("子", None).expect("create");
+    rt.store
+        .add_task_dep(&parent.id, &child.id, "fanout", 1_000)
+        .expect("dep");
+    for t in [&parent, &child] {
+        rt.store
+            .transition(&t.id, pally::runtime::task::TaskState::Running)
+            .expect("run");
+        rt.store
+            .transition(&t.id, pally::runtime::task::TaskState::Succeeded)
+            .expect("ok");
+    }
+
+    let (status, v) = http(&addr, "POST", "/v1/task/schedule", &token, None, false).await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(
+        v["data"]["settled"].as_array().map(|a| a.len()),
+        Some(1),
+        "终态子任务应出现在 settled：{v}"
+    );
+    assert_eq!(v["data"]["admitted"].as_array().map(|a| a.len()), Some(0));
+}

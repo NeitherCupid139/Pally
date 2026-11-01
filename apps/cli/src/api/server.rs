@@ -564,6 +564,7 @@ async fn task_schedule(_auth: Authed, State(st): State<Arc<Inner>>) -> ApiResult
         "admitted": outcome.admitted,
         "propagated": outcome.propagated,
         "waiting": outcome.waiting,
+        "settled": outcome.settled,
     }))
 }
 
