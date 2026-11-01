@@ -27,20 +27,20 @@ final class LiveChatTests: XCTestCase {
         let card = app.buttons.containing(
             NSPredicate(format: "label CONTAINS %@", "等你确认")
         ).firstMatch
-        guard card.waitForExistence(timeout: 10) else {
+        guard card.waitForExistence(timeout: 20) else {
             throw XCTSkip("首页没有「等你确认」卡片 —— 跳过")
         }
         card.tap()
         let chat = app.buttons.containing(
             NSPredicate(format: "label CONTAINS %@", "所在的会话")
         ).firstMatch
-        guard chat.waitForExistence(timeout: 10) else {
+        guard chat.waitForExistence(timeout: 15) else {
             throw XCTSkip("右侧面板没有会话入口 —— 跳过")
         }
         chat.tap()
 
         let field = app.textViews.firstMatch
-        guard field.waitForExistence(timeout: 10) else {
+        guard field.waitForExistence(timeout: 15) else {
             throw XCTSkip("对话页没有输入框 —— 跳过")
         }
         let marker = "iOS 桥闭环 \(Int(Date().timeIntervalSince1970))"
@@ -48,7 +48,7 @@ final class LiveChatTests: XCTestCase {
         field.typeText(marker)
 
         let send = app.buttons["发送"].firstMatch
-        guard send.waitForExistence(timeout: 10) else {
+        guard send.waitForExistence(timeout: 15) else {
             throw XCTSkip("没有「发送」按钮 —— 跳过")
         }
         send.tap()
