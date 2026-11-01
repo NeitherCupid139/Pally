@@ -15,6 +15,7 @@ import {
   applyModelImport,
   bridgeOnline,
   modelImportState,
+  bridgeReady,
   modelImports,
   requestModelImportScan,
 } from "../bridge"
@@ -103,9 +104,9 @@ export default function Onboarding(props: {
   // 状态
   const finalizing = signal(false)
 
-  // 自动扫描本机模型配置
+  // 自动扫描本机模型配置：**桥 ref 与在线状态都就绪**才发（见 `bridgeReady`）。
   effect(() => {
-    if (bridgeOnline()) {
+    if (bridgeReady() && bridgeOnline()) {
       void requestModelImportScan()
     }
   })

@@ -227,12 +227,20 @@ const PallyBridge = nativeComponent<
 
 type BridgeRef = { command?: (name: string, args?: unknown) => void }
 let ref: BridgeRef | null = null
+/** 桥的 `ref` 是否已就绪。
+ *
+ * 为什么要它：`ref` 由宿主的 ref 回调在**挂载后**赋值，而 Onboarding 的
+ * 自动扫描 effect 依赖 `bridgeOnline()`（首次快照才为真）。两者谁先到不保证——
+ * 实测扫描那次落在 ref 为空时，被 `ref?.command?.()` 静默吞掉，之后再无重试，
+ * 导入卡永远拿不到候选。把 ref 也做成信号，effect 就能在两者都就绪时重跑。 */
+export const bridgeReady = signal(false)
 
 /** 挂在根部的隐形桥元素：宿主注册了 `PallyBridge` 组件才会活。 */
 export function PallyBridgeView() {
   return PallyBridge({
     ref: (node: BridgeRef) => {
       ref = node
+      bridgeReady.set(Boolean(node))
     },
     onSnapshot: (data: string) => {
       try {
