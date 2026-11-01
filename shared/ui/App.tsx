@@ -18,10 +18,8 @@ import CommandPalette from "./src/components/CommandPalette"
 import Home from "./src/components/Home"
 import NewBotDialog from "./src/components/NewBotDialog"
 import type { Actions } from "./src/components/Messages"
-import Onboarding, {
-  CHOICES,
-  type OnboardingResult,
-} from "./src/components/Onboarding"
+import Onboarding, { type OnboardingResult } from "./src/components/Onboarding"
+import { CHOICES } from "./src/components/onboarding/tiers"
 import { SettingsDialog, SettingsPage } from "./src/components/Settings"
 import Sidebar from "./src/components/Sidebar"
 import Timeline, { type SidePanelTab } from "./src/components/Timeline"

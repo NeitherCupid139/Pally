@@ -80,24 +80,9 @@ SF Symbol 才写进去；没映射的继续画 lucide 路径）。宿主实现�
 
 ```
 App.tsx                   # 两栏装配 + 状态 + 快捷键
-src/tokens.ts             # 设计令牌（= Fumadocs 的 light 档变量）
-# 图标：数据与组件都在 shared/components（icons-data.ts 全量生成物 / icons-used.ts 子集生成物 / icon-base.tsx 画法 / sf-symbols.ts 白名单）
 src/ui.tsx                # 按钮 / 卡片 / kbd / 分隔线 / 徽章
 src/nav.ts                # 套件合并清单（双形态条目带 mobile 指针；platformOf 推导平台档与过滤）
 src/pages.ts              # 组件文档页（按 id 生成：描述 / 来源导语）
-src/kit.tsx               # 组件套件底座：主题令牌（视觉对照 HeroUI v3 换算）+ StyledButton / DemoBlock / Spinner
-src/kit-buttons.tsx       # 套件：ButtonGroup / CloseButton / ToggleButton(-Group)
-src/kit-forms.tsx         # 套件：Input / TextField / TextArea / SearchField / NumberField / InputGroup / OTP / Checkbox / Radio / Select / Switch / 表单子件
-src/kit-display.tsx       # 套件：Badge / Chip / Avatar(-Group) / Card / Table / ListBox / Toolbar / Kbd / Typography…
-src/kit-feedback.tsx      # 套件：Alert / Meter / ProgressBar / ProgressCircle / Skeleton / Spinner
-src/kit-navigation.tsx    # 套件：Breadcrumbs / Link / Pagination / Tabs / Menu / Dropdown / Disclosure
-src/kit-overlays.tsx      # 套件：Modal / Drawer / AlertDialog / Dialog / Popover / Tooltip / Toast / BottomSheet
-src/kit-datetime.tsx      # 套件：Calendar / RangeCalendar / Date(Time) Field / Picker
-src/kit-colors.tsx        # 套件：ColorArea / Field / Slider / Swatch(-Picker) / Picker
-src/kit-controls.tsx      # 套件：Slider / Autocomplete / ComboBox / ScrollShadow / PressableFeedback
-src/kit-charts.tsx        # 套件：Chart（对照 shadcn/ui 全量复刻 68 款图表：Area / Bar / Line / Pie / Radar / Radial / Tooltip）
-src/kit-charts-data.ts   # 套件：图表演示数据集（月度、每日 90 天、浏览器、运动消耗，原样照抄上游）
-src/kit-bot.tsx           # 套件：Bot（矢量形象：待机动画 + 十档固定表情）
 src/demos.tsx             # 示例注册表（全部套件页挂载）
 src/demos-icons.tsx       # Icons 页：全量字形总表（点一格复制图标名）
 src/Sidebar.tsx           # 左栏
@@ -107,14 +92,22 @@ App.test.tsx              # 无头测试
 nsh.json                  # app 元数据（id dev.pally.gallery，锁浅色外观；clipboard 供复制按钮，network.hosts 供演示图源）
 ```
 
+**Kit 组件套件本体已迁出画廊**，在 `shared/components/src/kit/`（2026-11）：
+`kit.tsx`（底座：主题令牌 + StyledButton / DemoBlock / Spinner / KitPopover / KitTooltip）
+与 `kit-buttons / kit-forms / kit-display / kit-feedback / kit-navigation / kit-overlays /
+kit-datetime / kit-colors / kit-controls / kit-charts / kit-charts-data / kit-bot / kit-interactive /
+kit-lanyard / kit-map`，设计令牌在同目录 `tokens.ts`。画廊（本目录）只是套件的文档与展示壳，
+示例从新位置导入；`shared/ui` 与套件同向依赖 `shared/components`，不再反向引用开发型 app。
+
 ## 可复用导出
 
 套件组件与演示同文件，但**组件本体都具名导出**，`*Demo` 只服务画廊页
-（`src/demos.tsx` 注册）。其它模块按文件直接引，例如：
+（`src/demos.tsx` 注册）。其它模块按文件直接引（文件已在
+`shared/components/src/kit/`），例如：
 
 ```tsx
-import { Switch } from "../../../apps/gallery/src/kit-forms";
-import { Avatar, Card } from "../../../apps/gallery/src/kit-display";
+import { Switch } from "../../../shared/components/src/kit/kit-forms";
+import { Avatar, Card } from "../../../shared/components/src/kit/kit-display";
 ```
 
 可复用面（随文件）：

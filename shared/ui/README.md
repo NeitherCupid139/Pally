@@ -16,33 +16,37 @@ nsh package --target web # 产物
 
 ```
 App.tsx                  # 入口：mount(App)，主窗界面与交互接线
-DialogsSettings.tsx      # 设置窗口的入口（P0.15：原生 NSWindow 的内容）
-DialogsNewBot.tsx        # 新建 bot 窗口的入口（同上）
 src/
   theme.ts               # 设计令牌：字体 / 颜色 / 玻璃材质的内联样式（NSH 无 CSS 文件）
   lib.ts                 # cn / sleep / clock / uid / useIsDesktop
   store.ts               # 本地持久化（`nsh` 0.3 `Storage`，异步接口；启动后异步回填）
   data.ts                # 中性静态素材（不含 mock 演示数据，见 COMPAT C-26）
   bridge.tsx             # 宿主桥客户端：snapshot 订阅 + createTask/decideApproval/modelImport*
-  dialoghost.tsx         # 主窗侧弹窗宿主桥（P0.15）：开窗命令 / 快照外发 / 补丁接收
-  dialui.tsx             # 弹窗窗口侧宿主桥（P0.15）：快照接收 / apply 补丁回写 / close
-  nativeui.tsx           # 顶栏按钮的平台分流（BarButton）+ 原生玻璃按钮能力探针
+  ui-program.ts          # 回答拆分：正文 + ```ui 程序块（校验走 ui-program-lang.ts）
+  ui-program-lang.ts     # OpenUI Lang 解析器（自画廊迁入，智能 UI 卡的语言真源）
   components/
     Spinner.tsx          # 加载环形（Canvas + `spin` 动画；图标本体在 shared/components/src/Icons.tsx）
     Avatar.tsx           # blob/drop/round/group + AppTile
-    ui.tsx               # Pill / Card / Btn / Resolved / GlassButton
-    Messages.tsx         # 消息卡（审批 / 权限 / 进度 / 报告；GenUI 四卡经此分发）
+    ui.tsx               # Pill / Card / Btn / Resolved
+    Messages.tsx         # 消息卡（审批 / 权限 / 进度 / 报告；GenUI 四卡与智能 UI 卡经此分发）
     GenUI.tsx            # hotels / ride / pr / deploy 四张流程卡（Canvas 地图）
-    Chat.tsx             # 会话：头部 / 消息流 / Composer
+    Chat.tsx             # 会话：头部 / 消息流（尾部窗口化）/ Composer
     Sidebar.tsx          # Bot 列表：搜索 / 置顶网格 / 更多菜单
     SidebarBgPicker.tsx  # 侧栏背景档位选择器（花瓣 / 薄雾 / 草地 / 黄昏 / 纯色）
     Tasks.tsx            # 任务页 + deriveTasks + TabBar
-    Home.tsx             # 主页：9 个 widget + 编辑模式
-    Settings.tsx         # 设置：移动端 Page / 桌面端原生窗口内容（SettingsDialog）
-    Onboarding.tsx       # 四步引导（含第 2 步「一键导入模型」卡）
-    NewBotDialog.tsx     # 新建 Bot 表单（桌面端由原生窗口承载，P0.15）
+    Home.tsx             # 主页：widget 看板 + 编辑模式
+    Settings.tsx         # 设置：移动端 Page / 桌面端 Modal（SettingsDialog）
+    Onboarding.tsx       # 引导流程（含「一键导入模型」卡）
+    NewBotDialog.tsx     # 新建 Bot 表单（画廊 Modal 卡）
+    CommandPalette.tsx   # ⌘K 命令面板
+    CustomColorPicker.tsx# 外观取色（Kit 取色组件）
     ComputerScreen.tsx   # Bot 的电脑画面（Wallpaper / Login / Accounts）
+    Timeline.tsx         # 时间线停靠面板（日程 / 自动化 / 月历）
 ```
+
+**组件画廊的 Kit 套件不在本目录**，在 `shared/components/src/kit/`（合法同向依赖：
+`shared/ui` → `shared/components`）；`shared/components/src/` 另有 `Icons.tsx`、
+`PrismaticBackground.tsx` 与智能 UI 卡 `intelligent-ui.tsx`。
 
 ## 与 COMPAT.md 的关系
 
