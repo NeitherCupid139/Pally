@@ -6,6 +6,7 @@
 
 pub mod approval;
 pub mod audit;
+pub mod cost;
 pub mod device;
 pub mod federation;
 pub mod mcp;
