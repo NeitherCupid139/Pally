@@ -320,3 +320,14 @@
 （签名下发 → 验签加载 → 吊销拒绝），失败即非零退出；CI 的 `ios-ui` job 会执行它。
 这是「验收级」检查，不是单测：它覆盖 `TrustedPackages` → `NshTrust` → 运行时的真实路径。
 步骤与实测输出见 `DEPLOYMENT.md` §9.1。
+
+## 附：macOS 壳的运行时验收（无 GUI 会话）
+
+```bash
+apps/desktop/scripts/observe-bridge.sh [秒数]
+```
+
+起日志代理 + 本地 CLI + `pally-desktop`，把壳的每个 IPC 请求打印出来。判据：
+首轮出现 `sync/events?limit=1` 与八段列表；**静止时只剩** 2s 一拍的 sync 探测
+（P1.3 的设计）。这能在没有可见窗口的环境里证明「壳真的在驱动桥」——
+只看窗口会把「无 GUI 会话」误判成「没跑」。
