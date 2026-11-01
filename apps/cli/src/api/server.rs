@@ -138,6 +138,8 @@ impl Server {
             .route("/v1/federation/inbox", get(federation_inbox))
             .route("/v1/federation/deliver", post(federation_deliver))
             .route("/v1/federation/mark-read", post(federation_mark_read))
+            .route("/v1/federation/peers", get(federation_peers))
+            .route("/v1/federation/share", post(federation_share))
             .route("/v1/usage", get(usage_summary))
             .route("/v1/approval/list", get(approval_list))
             .route("/v1/approval/decide", post(approval_decide))
@@ -994,6 +996,95 @@ async fn federation_deliver(
     let got = crate::federation::receive(&st.runtime.store, &mut identity, &env, now)
         .map_err(|e| err_json(StatusCode::BAD_REQUEST, "rejected", &e.to_string()))?;
     api_ok(serde_json::json!({ "message_id": got.message_id, "sender": got.sender }))
+}
+
+/// `federation.peers`：对端列表 + 有效规则（壳的联邦面板用）。
+async fn federation_peers(_auth: Authed, State(st): State<Arc<Inner>>) -> ApiResult {
+    let peers = db({
+        let store = st.runtime.store.clone();
+        move || store.list_federation_peers()
+    })
+    .await?;
+    let rules = db({
+        let store = st.runtime.store.clone();
+        move || store.list_federation_rules()
+    })
+    .await?;
+    api_ok(serde_json::json!({ "peers": peers, "rules": rules }))
+}
+
+/// `federation.share`：多接收方批量共享（逐接收方逐字段判定授权）。
+async fn federation_share(
+    _auth: NativeOnly,
+    State(st): State<Arc<Inner>>,
+    Json(req): Json<serde_json::Value>,
+) -> ApiResult {
+    let peers: Vec<String> = req["peers"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    let fields = req["fields"].as_object().cloned().unwrap_or_default();
+    if peers.is_empty() || fields.is_empty() {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "需要 peers 与 fields",
+        ));
+    }
+    crate::federation::validate_fields(&fields)
+        .map_err(|e| err_json(StatusCode::BAD_REQUEST, "bad_fields", &e.to_string()))?;
+    let now = crate::util::now_ms();
+    let identity = crate::federation::Identity::load_or_create(
+        &st.runtime.config.data_dir,
+        &st.runtime.config.local_device_id(),
+        now,
+    )
+    .map_err(internal)?;
+    let results = crate::federation::share_to_many(
+        &st.runtime.store,
+        &identity,
+        &peers,
+        &fields,
+        now,
+        req["ttl"].as_i64().unwrap_or(600),
+        req["permit"].as_str(),
+    )
+    .map_err(internal)?;
+    // 逐接收方投递（能连到隧道就送）。
+    let mut delivered = Vec::new();
+    for r in &results {
+        if let Some(env) = &r.envelope {
+            let ok = deliver_to_peer(
+                &st,
+                &r.peer,
+                &serde_json::to_string(env).unwrap_or_default(),
+                &env.message_id,
+            )
+            .await;
+            if ok {
+                delivered.push(r.peer.clone());
+                let _ = st.runtime.store.mark_federation_sent(&env.message_id, now);
+            }
+            let _ = st.runtime.store.queue_federation_envelope(
+                &env.message_id,
+                &r.peer,
+                &serde_json::to_string(env).unwrap_or_default(),
+                now,
+            );
+        }
+    }
+    api_ok(serde_json::json!({
+        "results": results.iter().map(|r| serde_json::json!({
+            "peer": r.peer,
+            "sent_fields": r.sent_fields,
+            "skipped_fields": r.skipped_fields.iter().map(|(f, w)| serde_json::json!({"field": f, "reason": w})).collect::<Vec<_>>(),
+        })).collect::<Vec<_>>(),
+        "delivered": delivered,
+    }))
 }
 
 /// `federation.mark-read`：把收件箱条目标记为已处置（UI 归档）。

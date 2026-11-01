@@ -12,6 +12,8 @@ import {
   bridgeCommand,
   liveApprovals,
   liveFedInbox,
+  liveFedPeers,
+  liveFedRules,
   liveSuggestions,
   liveTasks,
   suggestionsMergeDigest,
@@ -485,6 +487,59 @@ export default function TasksPage(props: {
                       size="sm"
                       onPress={() =>
                         bridgeCommand("suggestDecide", { id: g().id, decision: "dismiss" })
+                      }
+                    />
+                  </View>
+                </View>
+              )
+            }}
+          </Each>
+        </Section>
+      )}
+
+      {liveFedPeers().length > 0 && (
+        <Section title="共享给其他 Bot" count={liveFedPeers().length}>
+          <Each of={liveFedPeers()} key={(p) => p.device_id}>
+            {(p: import("nsh").Accessor<import("../bridge").LiveFedPeer>) => {
+              const rules = () =>
+                liveFedRules().filter((r) => r.peer === p().device_id && !r.revoked_at)
+              return (
+                <View
+                  accessibilityLabel={`共享对端：${p().device_id}`}
+                  style={{
+                    gap: 6,
+                    borderRadius: 20,
+                    padding: 14,
+                    backgroundColor: "#F0EEFA",
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 12.5,
+                      fontWeight: "500",
+                      color: "rgba(0,0,0,0.45)",
+                    }}
+                  >
+                    {p().device_id}
+                    {p().enc_key_b64 ? " · 端到端加密可用" : " · 未登记加密公钥"}
+                  </Text>
+                  {rules().length > 0 && (
+                    <Text style={{ fontSize: 13.5, color: "rgba(0,0,0,0.45)" }}>
+                      {rules()
+                        .map((r) => `规则 ${r.id.slice(0, 8)}`)
+                        .join("　·　")}
+                    </Text>
+                  )}
+                  <View style={{ flexDirection: "row", gap: 8, marginTop: 4 }}>
+                    <StyledButton
+                      label="共享电影票"
+                      variant={0}
+                      size="sm"
+                      onPress={() =>
+                        bridgeCommand("fedShare", {
+                          peers: [p().device_id],
+                          fields: { title: "电影票", start: "2026-11-03T19:30:00Z" },
+                        })
                       }
                     />
                   </View>

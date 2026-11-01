@@ -309,6 +309,39 @@ impl NativeComponent for PallyBridge {
                     }
                 });
             }
+            // 联邦批量共享（P2.4/P3.1）：多接收方，逐接收方逐字段授权判定。
+            // 壳只转发意图——授权判定全在 CLI（铁律 1）。
+            "fedShare" => {
+                let peers: Vec<String> = args["peers"]
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|v| v.as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let fields = args["fields"].as_object().cloned().unwrap_or_default();
+                if peers.is_empty() || fields.is_empty() {
+                    return;
+                }
+                std::thread::spawn(move || {
+                    let Ok(ep) = ipc::Endpoint::discover() else {
+                        return;
+                    };
+                    let body = json!({
+                        "schema_version": 1,
+                        "idempotency_key": format!("fed-share-{}", now_ms()),
+                        "client": "desktop-bridge",
+                        "peers": peers,
+                        "fields": fields,
+                        "ttl": 600,
+                    });
+                    if let Err(e) = ipc::request(&ep, "POST", "/v1/federation/share", Some(&body), true)
+                    {
+                        eprintln!("pally: 联邦共享失败：{e}");
+                    }
+                });
+            }
             _ => {}
         }
     }
@@ -482,11 +515,17 @@ fn build_snapshot(ep: &ipc::Endpoint) -> Result<String, String> {
         Ok(mut res) => res["data"].take(),
         Err(_) => serde_json::Value::Null,
     };
+    // P2.1/P2.5：已登记对端与持续规则（联邦面板用）。
+    let fed_peers_data = match ipc::request(ep, "GET", "/v1/federation/peers", None, false) {
+        Ok(mut res) => res["data"].take(),
+        Err(_) => serde_json::Value::Null,
+    };
     Ok(json!({
         "tasks": tasks_data,
         "approvals": approvals_data,
         "suggestions": suggestions_data,
         "federation_inbox": fed_inbox_data,
+        "federation_peers": fed_peers_data,
         "mail": mail_data,
         "reminders": reminders_data,
         "calendar": calendar_data,

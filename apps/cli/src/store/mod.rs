@@ -400,6 +400,15 @@ impl Store {
     }
 }
 
+/// 对端设备行（P2.1）。
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct FederationPeer {
+    pub device_id: String,
+    pub public_key_b64: String,
+    pub revoked_at: Option<i64>,
+    pub enc_key_b64: Option<String>,
+}
+
 /// 持续共享规则行（P2.5）。
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct FederationRule {
@@ -1514,19 +1523,21 @@ impl Store {
         })
     }
 
-    pub fn list_federation_peers(&self) -> Result<Vec<(String, String, Option<i64>)>> {
+    /// 对端列表（device_id, 公钥, 撤销时间, 加密公钥）。
+    pub fn list_federation_peers(&self) -> Result<Vec<FederationPeer>> {
         self.with(|conn| {
             let mut stmt = conn.prepare(
-                "SELECT device_id, public_key_b64, revoked_at FROM federation_peers
-                 ORDER BY added_at",
+                "SELECT device_id, public_key_b64, revoked_at, enc_key_b64
+                 FROM federation_peers ORDER BY added_at",
             )?;
             let rows = stmt
                 .query_map([], |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, String>(1)?,
-                        r.get::<_, Option<i64>>(2)?,
-                    ))
+                    Ok(FederationPeer {
+                        device_id: r.get(0)?,
+                        public_key_b64: r.get(1)?,
+                        revoked_at: r.get(2)?,
+                        enc_key_b64: r.get(3)?,
+                    })
                 })?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
             Ok(rows)

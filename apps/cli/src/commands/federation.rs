@@ -281,7 +281,8 @@ pub fn run(cfg: Config, cmd: FedCmd) -> Result<()> {
                 if peers.is_empty() {
                     println!("（没有登记的对端）");
                 }
-                for (id, _key, revoked) in peers {
+                for p in &peers {
+                    let (id, _key, revoked) = (&p.device_id, &p.public_key_b64, p.revoked_at);
                     println!(
                         "{:<28} {:<10} {}",
                         id,

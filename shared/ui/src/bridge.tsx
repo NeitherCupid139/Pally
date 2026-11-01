@@ -35,6 +35,23 @@ export interface LiveApproval {
   expires_at: number
 }
 
+/** CLI `federation/peers` 的对端行（契约 v1，P2.1）。 */
+export interface LiveFedPeer {
+  device_id: string
+  public_key_b64: string
+  revoked_at?: number | null
+  enc_key_b64?: string | null
+}
+
+/** CLI `federation/peers` 的持续规则行（契约 v1，P2.5）。 */
+export interface LiveFedRule {
+  id: string
+  peer: string
+  mode: string
+  expires_at: number
+  revoked_at?: number | null
+}
+
 /** CLI `federation/inbox` 的行（契约 v1，P2.4 跨 Bot 共享信封）。 */
 export interface LiveFedEnvelope {
   message_id: string
@@ -63,6 +80,10 @@ export const liveApprovals = signal<LiveApproval[]>([])
 export const liveSuggestions = signal<LiveSuggestion[]>([])
 /** 联邦收件箱（P2.4）：跨 Bot 共享信封（字段按不可信输入展示）。 */
 export const liveFedInbox = signal<LiveFedEnvelope[]>([])
+/** 已登记对端（P2.1）。 */
+export const liveFedPeers = signal<LiveFedPeer[]>([])
+/** 持续共享规则（P2.5）。 */
+export const liveFedRules = signal<LiveFedRule[]>([])
 /** CLI 的展示策略开关（P1.5）：同 source 的建议是否合并为摘要卡。 */
 export const suggestionsMergeDigest = signal(false)
 /** 宿主桥是否已连上（收到过至少一次快照）。 */
@@ -202,6 +223,10 @@ export function PallyBridgeView() {
           approvals?: LiveApproval[]
           suggestions?: LiveSuggestion[] | { merge_digest?: boolean; suggestions?: LiveSuggestion[] }
           federation_inbox?: LiveFedEnvelope[]
+          federation_peers?: {
+            peers?: LiveFedPeer[]
+            rules?: LiveFedRule[]
+          }
           mail?: {
             unread_count?: number
             messages?: LiveMailSummary[]
@@ -360,7 +385,8 @@ export function bridgeCommand(
     | "steerTask"
     | "taskDetail"
     | "suggestDecide"
-    | "fedMarkRead",
+    | "fedMarkRead"
+    | "fedShare",
   args?: unknown,
 ) {
   ref?.command?.(name, args)
