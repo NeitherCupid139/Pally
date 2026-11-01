@@ -746,6 +746,7 @@ export function App(): JSX.Element {
         onTimeline={() => toggleSidePanel("timeline")}
         timelineOpen={() => timelineOpen()}
         onTasks={() => tab.set("tasks")}
+        onSettings={() => openDialog("settings")}
       />
 
       {/* 移动端时间线占满整行：任务页同帧隐藏（与 Home / Chat 同款，C-39）。 */}

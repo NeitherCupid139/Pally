@@ -57,6 +57,8 @@ export default function Home(props: {
   /** 打开「任务」页（本机任务 / 建议 / 联邦面板都在那一页）。
    *  两端都没有原生入口，只能由 Home 给；不给 = 不显示该钮。 */
   onTasks?: () => void
+  /** 打开设置。移动端侧栏不可见、导航栏也没有入口——不给就等于设置页不可达。 */
+  onSettings?: () => void
 }) {
   // 布局先以默认值渲染，存量（`nsh` 0.3 `Storage`，异步）读到即替换。
   const layout = signal<Slot[]>(DEFAULT_LAYOUT)
@@ -324,6 +326,24 @@ export default function Home(props: {
                       }}
                     >
                       <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.62)" }}>任务</Text>
+                    </View>
+                  ) : null}
+                  {props.onSettings ? (
+                    <View
+                      onPress={() => props.onSettings?.()}
+                      role="button"
+                      accessibilityLabel="打开设置"
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 5,
+                        paddingHorizontal: 10,
+                        paddingVertical: 5,
+                        borderRadius: 999,
+                        backgroundColor: "rgba(0,0,0,0.05)",
+                      }}
+                    >
+                      <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.62)" }}>设置</Text>
                     </View>
                   ) : null}
                   <WeatherInline />

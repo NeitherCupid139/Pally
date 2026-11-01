@@ -113,6 +113,25 @@ final class PallyUITests: XCTestCase {
         )
     }
 
+    /// 设置可达（此前移动端无入口：侧栏隐藏、导航栏四项里也没有）。
+    func testSettingsReachable() {
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
+        _ = app.staticTexts.firstMatch.waitForExistence(timeout: 20)
+        if app.buttons["跳过"].exists {
+            app.buttons["跳过"].tap()
+            _ = app.staticTexts.firstMatch.waitForExistence(timeout: 10)
+        }
+        let entry = app.buttons["打开设置"].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 10), "首页应有「设置」入口")
+        entry.tap()
+
+        // 弹层内容以聚合标签暴露：用「关于 Pally」这个唯一文案判断真的渲染了。
+        let about = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS %@", "关于 Pally")
+        ).firstMatch
+        XCTAssertTrue(about.waitForExistence(timeout: 10), "设置弹层应渲染出内容")
+    }
+
     /// 首屏截图作为附件存档（人工复核时不必重新搭环境）。
     func testCaptureFirstScreen() {
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
