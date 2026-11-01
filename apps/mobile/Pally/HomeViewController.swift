@@ -38,11 +38,14 @@ final class HomeViewController: UIViewController {
             NSLog("pally: nsh error: \(message)")
         }
         view.addSubview(app)
+        // 贴**安全区**而不是 `view` 边缘：导航栏是浮动玻璃样式（iOS 26+），
+        // 内容若从 `view.topAnchor` 起画会钻到栏下——实测首页标题被
+        // 「审批/密钥/连接/组件」四个胶囊压住。底部同理避开 home indicator。
         NSLayoutConstraint.activate([
-            app.topAnchor.constraint(equalTo: view.topAnchor),
+            app.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             app.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             app.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            app.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            app.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
         ])
 
         // 宿主授予的**最小能力集**（ADR-0003 安全约束 3：默认最小集，按需放开）。

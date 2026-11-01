@@ -71,3 +71,18 @@ cd shared/ui && nsh check
 | 版本 | 日期 | 变更 |
 | --- | --- | --- |
 | v0.1.0-draft | 2026-11-02 | 初稿：七端逐项结论（macOS/iOS 通过构建与自动检查；五端不支持并给出接入前提）；已知差异表 |
+
+## 附：iOS 模拟器实跑记录（2026-11-02）
+
+在 Xcode 27 / iOS 27.0 模拟器（iPhone 17）上实跑，**发现并修复两个真实缺陷**：
+
+| 缺陷 | 现象 | 根因 | 修复 |
+| --- | --- | --- | --- |
+| 启动即崩溃（SIGTRAP） | 图标点开后立刻回桌面；崩溃报告 faulting frame 为 `UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption` | 壳用「AppDelegate 建 window」的旧生命周期，未声明 `UIApplicationSceneManifest`；iOS 26/27 起强制 UIScene | 新增 `SceneDelegate`（`UIWindowSceneDelegate`）+ `project.yml` 声明 scene manifest；`AppDelegate` 只留进程级回调 |
+| 首页标题被导航栏按钮压住 | 「你好！我是 Pally」与顶部「审批/密钥/连接/组件」四个浮动玻璃胶囊重叠 | `NshAppView` 约束到 `view.topAnchor`，内容画到导航栏下方 | 约束改为 `view.safeAreaLayoutGuide`（上下均贴安全区） |
+
+实跑证据：`xcrun simctl` 启动 → 截图确认 Onboarding 与 Home 正常渲染；`devices.last_seen`
+在 App 启动后刷新 → 设备凭据换票链路（P0.12）在模拟器上真实走通。
+
+**仍未覆盖**：需要触控交互的界面（任务页、审批面板、密钥设置、composer 发送键 P0.16）
+在无 touch 注入工具的自动化环境下未逐项点验，仍需人工过一遍。

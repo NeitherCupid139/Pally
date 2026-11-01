@@ -38,6 +38,13 @@ targets:
       path: Pally/Info.plist
       properties:
         CFBundleDisplayName: Pally
+        # iOS 26/27 起必须采用 UIScene 生命周期（否则 runtime issue → SIGTRAP）。
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).SceneDelegate
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
