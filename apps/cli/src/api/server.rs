@@ -681,9 +681,21 @@ async fn sync_events(
         move || store.events_since(after, limit)
     })
     .await?;
+    // 给每条事件附上**全局位置**（`after + i + 1`）：续传游标用它，
+    // 而不是任务内 `seq`（两者在跨任务流里不是同一个量）。
+    let views: Vec<EventView> = events
+        .iter()
+        .enumerate()
+        .map(|(i, e)| {
+            let mut v = EventView::from(e);
+            v.position = Some(after + i as u64 + 1);
+            v
+        })
+        .collect();
     api_ok(serde_json::json!({
         "after": after,
-        "events": events.iter().map(EventView::from).collect::<Vec<_>>(),
+        "next_position": after + views.len() as u64,
+        "events": views,
     }))
 }
 
@@ -702,22 +714,22 @@ async fn sync_ack(
         move || {
             let cur = store.sync_cursor(&client_id)?;
             let accepted = store
-                .ack_sync(&client_id, req.seq, crate::util::now_ms())
+                .ack_sync(&client_id, req.position, crate::util::now_ms())
                 .is_ok();
-            Ok((accepted, if accepted { req.seq } else { cur }))
+            Ok((accepted, if accepted { req.position } else { cur }))
         }
     })
     .await?;
     if accepted {
         api_ok(SyncAcked {
             client_id: client,
-            last_acked_seq: cur,
+            position: cur,
         })
     } else {
         Err(err_json(
             StatusCode::CONFLICT,
             "cursor_regressed",
-            &format!("同步游标回退：已 ack 到 {cur}，拒绝 {}", req.seq),
+            &format!("同步游标回退：已 ack 到 {cur}，拒绝 {}", req.position),
         ))
     }
 }
@@ -1519,10 +1531,13 @@ export interface TicketIssued {
   expires_at: number
 }
 
-/** sync.* —— P1.3 连接恢复：断线续传游标 */
+/** sync.* —— P1.3 连接恢复：断线续传游标
+ *
+ * 游标是**全局位置**（`sync/events` 里每条事件的 `position`，从 1 起），
+ * 不是任务内 `seq`。`GET /sync/events` 另回 `after` / `next_position`。 */
 export interface SyncAcked {
   client_id: string
-  last_acked_seq: number
+  position: number
 }
 
 /**

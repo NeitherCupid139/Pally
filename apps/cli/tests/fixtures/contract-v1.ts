@@ -86,10 +86,13 @@ export interface TicketIssued {
   expires_at: number
 }
 
-/** sync.* —— P1.3 连接恢复：断线续传游标 */
+/** sync.* —— P1.3 连接恢复：断线续传游标
+ *
+ * 游标是**全局位置**（`sync/events` 里每条事件的 `position`，从 1 起），
+ * 不是任务内 `seq`。`GET /sync/events` 另回 `after` / `next_position`。 */
 export interface SyncAcked {
   client_id: string
-  last_acked_seq: number
+  position: number
 }
 
 /**

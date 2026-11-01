@@ -284,3 +284,58 @@ async fn sync_latest_advances_when_new_events_arrive() {
         .to_string();
     assert_ne!(first, second, "新事件后探测值必须前进，否则界面会冻结");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sync_resume_uses_global_position_not_task_seq() {
+    // P1.3 续传：游标是**全局位置**。早期实现把任务内 `seq` 当偏移，
+    // 跨任务时会跳事件——这条用例锁住语义。
+    let (rt, addr, _tmp) = serve().await;
+    let token = rt.instance_token.clone();
+
+    for title in ["A", "B", "C"] {
+        let body = serde_json::json!({"schema_version": 1, "prompt": title});
+        let (status, _) = http(&addr, "POST", "/v1/task/create", &token, Some(&body), false).await;
+        assert_eq!(status, 200);
+    }
+
+    let (_, v) = http(
+        &addr,
+        "GET",
+        "/v1/sync/events?after=0&limit=2",
+        &token,
+        None,
+        false,
+    )
+    .await;
+    let evs = v["data"]["events"].as_array().expect("events");
+    assert_eq!(evs.len(), 2);
+    assert_eq!(evs[0]["position"], 1, "position 从 1 开始：{v}");
+    assert_eq!(evs[1]["position"], 2);
+    assert_eq!(v["data"]["next_position"], 2);
+
+    // 按位置 ack → 不带 after 的请求从游标续传。
+    let ack = serde_json::json!({
+        "schema_version": 1, "idempotency_key": "ack-1", "client": "t", "position": 2
+    });
+    let (status, v) = http(&addr, "POST", "/v1/sync/ack", &token, Some(&ack), true).await;
+    assert_eq!(status, 200, "{v}");
+
+    let (_, v) = http(&addr, "GET", "/v1/sync/events?limit=1", &token, None, false).await;
+    assert_eq!(v["data"]["after"], 2, "无 after 时读游标：{v}");
+    assert_eq!(v["data"]["events"][0]["position"], 3, "续传从下一条开始");
+
+    // 严格回退 → 409。
+    let bad = serde_json::json!({
+        "schema_version": 1, "idempotency_key": "ack-2", "client": "t", "position": 1
+    });
+    let (status, v) = http(&addr, "POST", "/v1/sync/ack", &token, Some(&bad), true).await;
+    assert_eq!(status, 409, "{v}");
+    assert_eq!(v["error"]["code"], "cursor_regressed");
+
+    // 旧字段名 `seq` 仍被接受（serde alias）。
+    let legacy = serde_json::json!({
+        "schema_version": 1, "idempotency_key": "ack-3", "client": "t", "seq": 2
+    });
+    let (status, _) = http(&addr, "POST", "/v1/sync/ack", &token, Some(&legacy), true).await;
+    assert_eq!(status, 200, "同值重放幂等放行");
+}

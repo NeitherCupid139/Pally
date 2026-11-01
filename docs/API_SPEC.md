@@ -129,7 +129,7 @@ sequenceDiagram
 | `secret.*` | `GET /secret/status`、`POST /secret/set`、`POST /secret/clear` | 已实现（P0.6 / P0.11） |
 | `model.import.*` | `GET /model/import/scan`、`POST /model/import/apply` | 已实现（P0.13） |
 | `audit.*` | `GET /audit/list` | 已实现（P0.7，只读） |
-| `sync.*` | `GET /sync/events`（升序偏移分页）、`GET /sync/latest`（最新 `event_id`，**探测用**；`events?limit=1` 拿到的是最旧一条）、`POST /sync/ack` | 已实现（P1.3；`latest` 于 2026-11-02 补——两个壳原先用它误当游标，导致首次快照后界面冻结） |
+| `sync.*` | `GET /sync/events`（返回 `after` / `next_position` / 每事件 `position`）、`GET /sync/latest`（最新 `event_id`，**探测用**）、`POST /sync/ack`（ack 的是**全局 `position`**，兼容旧字段名 `seq`） | 已实现（P1.3）。2026-11-02 两处修正：`latest` 补上（`events?limit=1` 给的是最旧一条）；游标语义由「任务内 seq」改为**全局位置**（旧实现跨任务会跳事件） |
 | `suggest.*` | `GET /suggest/list`、`POST /suggest/decide` | 已实现（P1.4/P1.5 主动服务；`decide` 原生专用） |
 | `usage` | `GET /usage` | 已实现（P1.7 用量记账：按模型聚合） |
 | （无方法族前缀） | `GET /health`、`GET /ws/echo` | 已实现，需鉴权；`ws` 为桥接样板端点 |

@@ -933,9 +933,12 @@ impl Store {
         })
     }
 
-    /// 推进游标。**只前进**：`seq <= last_acked_seq` 的 ack 是旧连接的迟到
-    /// 重放，直接拒绝（不静默吞掉——那会掩盖实现 bug），调用方回 409。
-    pub fn ack_sync(&self, client_id: &str, seq: u64, now_ms: i64) -> Result<()> {
+    /// 推进游标。**只前进**：严格回退（旧连接的迟到重放 / 实现 bug）拒绝，
+    /// 调用方回 409；同值重放幂等放行（NFR-REL-1）。
+    ///
+    /// `position` 是**全局位置**（`sync/events` 里每条事件的 `position`），
+    /// 不是任务内 `seq`——早期实现把两者混用，跨任务续传会跳事件。
+    pub fn ack_sync(&self, client_id: &str, position: u64, now_ms: i64) -> Result<()> {
         self.with_mut(|conn| {
             let tx = conn.transaction()?;
             let cur: Option<i64> = tx
@@ -948,21 +951,21 @@ impl Store {
             match cur {
                 // seq == cur 是迟到重放（网络重试），幂等放行；
                 // 只有严格回退才拒绝（NFR-REL-1）。
-                Some(cur) if seq < cur as u64 => {
+                Some(cur) if position < cur as u64 => {
                     return Err(Error::store(format!(
-                        "同步游标回退：已 ack 到 {cur}，拒绝 {seq}"
+                        "同步游标回退：已 ack 到 {cur}，拒绝 {position}"
                     )));
                 }
                 Some(_) => {
                     tx.execute(
                         "UPDATE sync_cursors SET last_acked_seq = ?1, acked_at = ?2 WHERE client_id = ?3",
-                        params![seq as i64, now_ms, client_id],
+                        params![position as i64, now_ms, client_id],
                     )?;
                 }
                 None => {
                     tx.execute(
                         "INSERT INTO sync_cursors (client_id, last_acked_seq, acked_at) VALUES (?1, ?2, ?3)",
-                        params![client_id, seq as i64, now_ms],
+                        params![client_id, position as i64, now_ms],
                     )?;
                 }
             }
@@ -972,8 +975,13 @@ impl Store {
     }
 
     /// 全局事件流（续传推送）：按 (created_at, task_id, seq) 有序跨任务返回
-    /// `after` 之后的事件，`limit` 裁剪。客户端按 `event_id` 去重——
-    /// created_at 同毫秒的排序在不同实现间不保证稳定，但 event_id 是主键。
+    /// `after` 之后的事件，`limit` 裁剪。
+    ///
+    /// `after` 是**全局位置**（偏移，从 0 开始；`sync/events` 用 `position`
+    /// 回显），**不是**任务内 `seq`。早期把 `seq` 当偏移会跳事件。
+    ///
+    /// 注意：清理旧事件会让偏移整体前移——这是位置型游标的固有限制，
+    /// 客户端应同时按 `event_id` 去重（`event_id` 是主键、稳定）。
     /// 全局事件流里**最新**的一条 `event_id`（探测用；无事件返回 `None`）。
     ///
     /// 为什么要单独一个查询：`events_since` 是**偏移分页、按时间升序**，

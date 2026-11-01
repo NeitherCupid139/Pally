@@ -121,7 +121,12 @@ impl TaskView {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EventView {
     pub event_id: String,
+    /// **任务内**序号（同一任务的事件流）。
     pub seq: u64,
+    /// **全局**位置（跨任务事件流里从 1 开始的偏移；仅 `sync/events` 返回）。
+    /// 续传游标必须用它——`seq` 是任务内的，拿它当全局游标会跳事件。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub position: Option<u64>,
     pub created_at: i64,
     pub schema_version: u32,
     /// 事件类型（`kind` 列的字符串形式）。
@@ -135,6 +140,7 @@ impl From<&TaskEvent> for EventView {
         Self {
             event_id: e.event_id.clone(),
             seq: e.seq,
+            position: None,
             created_at: e.created_at,
             schema_version: e.schema_version,
             kind: e.kind.kind_name().to_string(),
@@ -311,14 +317,17 @@ pub struct TicketIssued {
 pub struct SyncAck {
     #[serde(flatten)]
     pub meta: RequestMeta,
-    /// 确认消费到的全局序号（事件流里的 `seq`）。
-    pub seq: u64,
+    /// 确认消费到的**全局位置**（`sync/events` 里每条事件的 `position`）。
+    /// 兼容旧字段名 `seq`（早期实现误把它理解成任务内 seq）。
+    #[serde(alias = "seq")]
+    pub position: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SyncAcked {
     pub client_id: String,
-    pub last_acked_seq: u64,
+    /// 当前游标（全局位置）。
+    pub position: u64,
 }
 
 /// `suggest.*`（P1.4/P1.5）—— 主动服务建议。外部事件只产出建议，
