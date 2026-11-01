@@ -184,6 +184,52 @@ impl NativeComponent for PallyBridge {
                     }
                 });
             }
+            "taskDetail" => {
+                let Some(task_id) = args["taskId"].as_str().map(str::to_string) else {
+                    return;
+                };
+                let ctx = self.ctx.clone();
+                std::thread::spawn(move || {
+                    let done = |ok: bool, detail: serde_json::Value, error: Option<String>| {
+                        let payload = json!({ "ok": ok, "detail": detail, "error": error });
+                        ctx.emit("taskDetail", serde_json::Value::String(payload.to_string()));
+                    };
+                    let Ok(ep) = ipc::Endpoint::discover() else {
+                        done(
+                            false,
+                            serde_json::Value::Null,
+                            Some("pally CLI 未运行".into()),
+                        );
+                        return;
+                    };
+                    // 全量任务视图 + 审计事件（两者都按 task id 过滤）。
+                    let detail = match (
+                        ipc::request(
+                            &ep,
+                            "GET",
+                            &format!("/v1/task/show?id={task_id}"),
+                            None,
+                            false,
+                        ),
+                        ipc::request(
+                            &ep,
+                            "GET",
+                            &format!("/v1/audit/list?id={task_id}"),
+                            None,
+                            false,
+                        ),
+                    ) {
+                        (Ok(mut t), Ok(mut e)) => {
+                            json!({ "task": t["data"].take(), "events": e["data"].take() })
+                        }
+                        (Err(e), _) | (_, Err(e)) => {
+                            done(false, serde_json::Value::Null, Some(e));
+                            return;
+                        }
+                    };
+                    done(true, detail, None);
+                });
+            }
             "steerTask" => {
                 let Some(task_id) = args["taskId"].as_str().map(str::to_string) else {
                     return;
@@ -301,10 +347,32 @@ fn snapshot(
         Ok(mut res) => res["data"].take(),
         Err(_) => serde_json::Value::Null,
     };
+    let reminders_data = match ipc::request(
+        &ep,
+        "GET",
+        "/v1/connector/reminders/list?limit=10",
+        None,
+        false,
+    ) {
+        Ok(mut res) => res["data"].take(),
+        Err(_) => serde_json::Value::Null,
+    };
+    let calendar_data = match ipc::request(
+        &ep,
+        "GET",
+        "/v1/connector/calendar/list?limit=10",
+        None,
+        false,
+    ) {
+        Ok(mut res) => res["data"].take(),
+        Err(_) => serde_json::Value::Null,
+    };
     Ok(json!({
         "tasks": tasks_data,
         "approvals": approvals_data,
         "mail": mail_data,
+        "reminders": reminders_data,
+        "calendar": calendar_data,
     })
     .to_string())
 }
