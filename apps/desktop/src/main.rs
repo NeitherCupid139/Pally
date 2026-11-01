@@ -40,8 +40,9 @@ const BUNDLE_NSHC: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/nsh/bundle.
 /// `shared/ui` 只加载 `images.unsplash.com` 的远程图片，另用 `clipboard` 做
 /// 消息「复制」（2026-10-28，纯本机写入、用户主动触发）；webview / statusBar 不授。
 /// **特别注意**：绝不授予 loopback 网络——否则 TSX 模块就有机会摸到本地 IPC（P0.11 的边界）。
-/// 改这里必须同时改 `apps/mobile/Pally/HomeViewController.swift`（两份 grant 保持一致）。
-const GRANTED: &str = r#"{ "clipboard": true, "network": { "hosts": ["images.unsplash.com"] } }"#;
+/// 授予内容单一真源是 `shared/host-capabilities.json`（iOS 侧由 sync.sh 拷贝到
+/// Pally 资源里同读一份）；这里是 `include_str!`，改 JSON 即两端同步。
+const GRANTED: &str = include_str!("../../../shared/host-capabilities.json");
 
 /// 开发模式的默认热更新地址（`--features dev-ui` 才有）：
 ///`nsh dev --server-only` 在 `shared/ui` 起的服务。

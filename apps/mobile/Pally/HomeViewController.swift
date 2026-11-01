@@ -49,13 +49,17 @@ final class HomeViewController: UIViewController {
         // `shared/ui` 只加载 images.unsplash.com 的远程图片，另用 `clipboard` 做消息
         // 「复制」（纯本机写入、用户主动触发）；webview / statusBar 仍不授。
         // **绝不授予 loopback 网络**——否则 TSX 模块就有机会摸到本地 IPC（P0.11 的边界）。
-        // 改这里必须同时改 apps/desktop/src/main.rs 的 GRANTED。
+        // 内容单一真源是 `shared/host-capabilities.json`；scripts/sync.sh 把它拷进
+        // Pally 资源，这里读那份文件（与 apps/desktop 的 include_str! 同源同步）。
         do {
-            try app.grantCapabilities(
-                #"""
-                { "clipboard": true, "network": { "hosts": ["images.unsplash.com"] } }
-                """#
-            )
+            guard let capURL = Bundle.main.url(
+                forResource: "host-capabilities",
+                withExtension: "json"
+            ), let caps = try? String(contentsOf: capURL, encoding: .utf8) else {
+                NSLog("pally: host-capabilities.json 不在应用资源里 —— 先跑 scripts/sync.sh")
+                return
+            }
+            try app.grantCapabilities(caps)
             // scripts/sync.sh 已把 shared/ui 的构建产物放进 Resources 的 nsh/ 目录
             //（随包内置，不走签名下载）。加载 bundle.js（JS 源码）：
             // bundle.nshc 字节码只认构建它的那个运行时版本，等两端版本锁同一发行包后再切。

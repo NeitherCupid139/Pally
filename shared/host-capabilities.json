@@ -1,0 +1,6 @@
+{
+  "clipboard": true,
+  "network": {
+    "hosts": ["images.unsplash.com"]
+  }
+}

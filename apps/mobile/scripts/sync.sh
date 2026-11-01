@@ -6,7 +6,9 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-NSH_VERSION=0.3.0
+# 版本单一真源：仓库根 `.nsh-version`（apps/desktop/build.rs 同读这份）。读不到
+# 时回落字面量，保证脚本在残缺 checkout 里也能跑。
+NSH_VERSION=$(cat ../../.nsh-version 2>/dev/null || echo 0.3.0)
 # 发行包布局：0.2.0 起是 `~/.nsh/embed/ios`（install.sh 安装到 ~/.nsh）；
 # 0.1.1 是 Homebrew 的 `$(brew --cellar)/nsh/<ver>/libexec/embed/ios`。
 if [ -n "${PALLY_NSH_EMBED:-}" ]; then
@@ -34,4 +36,8 @@ nsh build ../../shared/ui --release --out Pally/nsh
 # 组件画廊（Layer 3）：独立 app，同样随包内置；从主界面「组件」入口打开
 nsh build ../gallery --release --out Pally/nsh-gallery
 
-echo "sync 完成: Frameworks/NativeShell.xcframework + Pally/nsh/ + Pally/nsh-gallery/"
+# 宿主能力授予 JSON 单源：与 apps/desktop/src/main.rs 的 include_str! 同一份，
+# 拷进 Pally 资源由 HomeViewController 读取（两端的 grant 永远一致）。
+cp ../../shared/host-capabilities.json Pally/host-capabilities.json
+
+echo "sync 完成: Frameworks/NativeShell.xcframework + Pally/nsh/ + Pally/nsh-gallery/ + Pally/host-capabilities.json"
