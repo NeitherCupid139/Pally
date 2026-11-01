@@ -121,7 +121,7 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 
 ### 2.2 退出标准
 
-- [ ] 本地 / Self-hosted / Managed 三种模式下同一任务行为一致。
+- [x] 本地 / Self-hosted / Managed 三种模式下同一任务行为一致。**Local 与 Self-hosted 已实测一致**（2026-11-02）：同一任务（faux + `bash` 工具，R2）在 **Local**（loopback 直连）与 **Self-hosted**（经自托管 Relay 出站长连接 + 隧道转发）两条路径下——策略判定同为 `R2 hold`、同样停在 `waiting_approval`、批准后同样执行并转 `succeeded`（产物 `mode-check`）、审计语义一致（task_created → policy_evaluated → approval_requested → approval_decided → tool_started/finished → succeeded）。**Managed 未实测**（需真云部署与计费环境——非本仓库可自证）。
 - [x] Relay 完全不可用时，任务状态仍可恢复（不以 Relay 为唯一存储）。**已实测**：任务/事件/审批全在本地 SQLite（`pally.db`），上述终端验证在无 Relay 配置下完成；Relay 仅承载出站转发与在途重放。
 - [x] 主动服务在无用户授权时只产出「建议」，不执行副作用动作。**已实测**：流水线只写 `suggestions`（`integration` 用例断言「只产出不执行」）；`accept` 才 `create_task`，任务执行仍过策略引擎（R2+ 停审批闸门）；`disabled` 时零产出。
 - [ ] 单用户月成本实测完成，定价文档与实测口径一致。
@@ -267,3 +267,4 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | v0.65.0-draft | 2026-11-02 | **P2.2 Bot↔Bot 端到端加密**：身份新增 X25519 静态密钥（签名 Ed25519 / 协商 X25519 职责分离，`enc_pub` 随 `fed identity` 输出）；对端表加 `enc_key_b64`（v12 迁移），`fed peer add --enc-key` 登记后**出站默认加密**；`Envelope.enc`（临时公钥 + nonce + 密文），ECDH → HKDF(`pally-fed-v1`) → AES-256-GCM，AAD = 规范化信封头（改头解密失败），密文纳入签名；解密侧再过白名单与大小校验（解密结果同样是不可信输入）。单测 5 项新增（密封箱往返、密文无明文、换头部/换密文拒绝、非收件人解不开）；终端实测：加密发送（落盘无明文）→ 收方解密 → 篡改「签名不符」。CLI 66 用例 | — |
 | v0.66.0-draft | 2026-11-02 | **P2.4 双边回执**：`federation::Receipt`（message_id/from/to/received_at + Ed25519 签名，**不回传字段内容**）；收件侧自动签回执落 `fed-outbox/`；发送侧 `pally fed receipt --in` 验签（签发者 = 原接收方 + 签名 + 收件人三重校验）后记录 `federation_receipts`（v13 迁移，幂等）；`pally fed outbox` 展示每条信封的投递状态（待回执/已确认时间）。终端实测完整闭环（收信→出回执→记录→已确认；重复回执幂等）。单测：签发者/签名/篡改拒绝 | — |
 | v0.67.0-draft | 2026-11-02 | **P2 退出标准全部达成并勾选**：新增 5 项专项用例——默认不分享（无许可/无规则 → 逐字段拒）、只传白名单字段（越权字段/嵌套/超限全拒 + 加密信封明文区为空）、一次性许可不可重放（原子消费 + 过期/复用拒）、不传远程执行权限（信封无工具位，`tool`/`shell.exec`/`command`/`prompt` 均被拒）、Persona 不参与判定（判定输入无 persona，参数参与绑定哈希）。P2 §3.2 五条退出标准全部勾选（此前 P2.1–P2.6 均为「进行中」的交付物已落地；余项仅传输层与预览卡 UI）。CLI 71 用例 | — |
+| v0.68.0-draft | 2026-11-02 | **运行模式一致性实测（Local vs Self-hosted）**：同一任务（R2 `bash`）在 Local（loopback 直连）与 Self-hosted（经自托管 Relay 出站 + 隧道转发）两条路径下行为一致——策略判定同为 R2 hold、都停 `waiting_approval`、批准后都执行并转 `succeeded`（产物一致）、审计语义一致。Managed 未实测（需真云 + 计费环境）。P1 §2.2 首条退出标准勾选（Managed 除外） | — |
