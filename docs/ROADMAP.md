@@ -168,7 +168,7 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | 编号 | 候选能力 | 版本 | 状态 | 进入前提 |
 | --- | --- | --- | --- | --- |
 | P3.1 | 持续规则编排（多条件、多接收方） | v0.9.0 | 进行中 | P2.5 稳定运行。当前（2026-11-02）：**编排视图已实现**——`federation::orchestrate`（多接收方 × 想共享字段的授权矩阵：每对端的规则/许可来源、可出站字段并集、未授权字段清单）+ `pally fed orchestrate --field ×N --to ×N`（终端视图含规则/许可来源、可出站与未授权清单）；`authorized` 判定走双通道（规则覆盖 或 未消费许可覆盖该字段）。单测覆盖（Bob 规则/Carol 许可/Dave 无授权三态）。未完成：多接收方批量发送的 UI、接收方 ACK 聚合 |
-| P3.2 | 多 Bot DAG 协同 | v0.9.0 | 未开始 | 单体任务一致性已验证 |
+| P3.2 | 多 Bot DAG 协同 | v0.9.0 | 进行中 | 单体任务一致性已验证。当前（2026-11-02）：**DAG 数据层已实现**——`task_deps` 表（v14 迁移；parent→child 有向边 + kind=fanout/join）、环检测（加入新边前 BFS 沿下游可达性，含跨 4 层环与 d→c 下游环；自依赖即拒）、`deps_satisfied`（所有父任务均到终态）、`task_children/parents` 查询；单测覆盖（自依赖/跨 4 层环/下游环/无关节点通过/终态满足/查询）。**调度归属（ARCH-Q5）未决**——DAG 只做数据层与校验，执行调度（谁触发子任务、失败传播语义）待 ARCH-Q5 结论后实现；Multi Agent §6.3 约束（审批闸门不可被编排跳过）不变 |
 | P3.3 | 直连/打洞实验（P2P 优先） | 实验 | 未开始 | Relay 成本数据可用 |
 | P3.4 | Rust Relay 迁移评估 | 评估 | 未开始 | Relay 流量与成本有实测 |
 | P3.5 | 好友 Bot / 关系 Persona | TBD | 已冻结（暂缓） | 先做可信个人 Agent，再做社交网络 |
@@ -273,3 +273,4 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | v0.72.0-draft | 2026-11-02 | **P1.1 状态修正**：壳切云端端点编码已就绪（desktop `ipc.rs` relay 回退 + `fed transmit` 走 IPC 投递）；未完成项收敛为真云部署与多账户体系 | — |
 | v0.72.0-draft | 2026-11-02 | **P2.4 预览卡 UI 实现**：desktop 桥 snapshot 加 `federation_inbox` 段（`/v1/federation/inbox?limit=20`）+ `fedMarkRead` 命令（native 专用，标已读不删数据）；shared/ui 任务页「来自其他 Bot」段（发送方/白名单字段展示/已读按钮）。`nsh check` 过、双 crate cargo clippy 干净 | — |
 | v0.73.0-draft | 2026-11-02 | **P3.1 编排视图实现**：`federation::orchestrate`（多接收方 × 字段的授权矩阵：规则/许可来源、可出站并集、未授权清单）+ `pally fed orchestrate` 终端视图；`authorized` 双通道判定（规则 或 未消费许可覆盖）。单测三态（规则/许可/无授权）。CLI 72 用例。P3.2（DAG 协同）仍待单体任务一致性验证 | — |
+| v0.74.0-draft | 2026-11-02 | **P3.2 DAG 数据层实现**：store 迁移 v14 新增 `task_deps`（parent→child 有向边 + kind）；`add_task_dep` 环检测（BFS 沿下游可达性——跨 4 层环与下游环均拒，自依赖即拒）、子任务存在性校验；`deps_satisfied`（父任务全到终态）；`task_children/parents` 查询；单测 5 项（环检测三态/终态满足/查询）。**调度归属（ARCH-Q5）未决**——DAG 数据层先落地，执行调度待 ARCH-Q5 结论（`MULTI_AGENT.md` §6.2）。CLI 76 用例 | — |

@@ -153,6 +153,18 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX IF NOT EXISTS idx_usage_created ON usage_records(created_at DESC);
     "#,
+    // v14：任务依赖 DAG（P3.2）——父任务 → 子任务的有向无环边。
+    // kind: fanout（委派）/ join（聚合依赖）；依赖环在创建时拒绝。
+    r#"
+    CREATE TABLE IF NOT EXISTS task_deps (
+        parent_id   TEXT NOT NULL,
+        child_id    TEXT NOT NULL,
+        kind        TEXT NOT NULL,
+        created_at  INTEGER NOT NULL,
+        PRIMARY KEY (parent_id, child_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_deps_child ON task_deps(child_id);
+    "#,
     // v10：Federation（P2.1/P2.2）——对端公钥（可撤销）、接收去重（防重放）、
     // 收件箱（白名单字段原样，按不可信输入处理）。
     r#"
@@ -1767,6 +1779,101 @@ impl Store {
         })
     }
 
+    // ---------- 任务依赖 DAG（P3.2）----------
+
+    /// 加一条依赖边。环检测：child 的祖先链（沿 parent 反向）若包含 parent
+    /// 则成环，拒绝。子任务必须已存在。
+    pub fn add_task_dep(
+        &self,
+        parent_id: &str,
+        child_id: &str,
+        kind: &str,
+        now_ms: i64,
+    ) -> Result<()> {
+        if parent_id == child_id {
+            return Err(Error::store("自依赖即环"));
+        }
+        self.with_mut(|conn| {
+            let tx = conn.transaction()?;
+            // 子任务必须存在。
+            let child_exists: i64 = tx.query_row(
+                "SELECT COUNT(*) FROM tasks WHERE id = ?1",
+                params![child_id],
+                |r| r.get(0),
+            )?;
+            if child_exists == 0 {
+                return Err(Error::store(format!("子任务不存在：{child_id}")));
+            }
+            // 环检测：新边 (parent→child) 成环当且仅当从 child 沿依赖边
+            // （child 作为其它边的 parent）可达 parent。BFS 从 child 出发，
+            // 沿「id 是 parent_id」的边走 child 方向。
+            let mut frontier = vec![child_id.to_string()];
+            let mut seen = std::collections::HashSet::from([child_id.to_string()]);
+            while let Some(id) = frontier.pop() {
+                if id == parent_id {
+                    return Err(Error::store(format!(
+                        "依赖环：{child_id} 的下游已包含 {parent_id}"
+                    )));
+                }
+                let mut down =
+                    tx.prepare("SELECT child_id FROM task_deps WHERE parent_id = ?1")?;
+                let deps: Vec<String> = down
+                    .query_map(params![id], |r| r.get::<_, String>(0))?
+                    .flatten()
+                    .collect();
+                for d in deps {
+                    if seen.insert(d.clone()) {
+                        frontier.push(d);
+                    }
+                }
+            }
+            tx.execute(
+                "INSERT INTO task_deps (parent_id, child_id, kind, created_at) VALUES (?1,?2,?3,?4)",
+                params![parent_id, child_id, kind, now_ms],
+            )?;
+            tx.commit()?;
+            Ok(())
+        })
+    }
+
+    /// 某任务的全部子任务（fanout）。
+    pub fn task_children(&self, parent_id: &str) -> Result<Vec<String>> {
+        self.with(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT child_id FROM task_deps WHERE parent_id = ?1 ORDER BY created_at",
+            )?;
+            let rows = stmt
+                .query_map(params![parent_id], |r| r.get::<_, String>(0))?
+                .flatten()
+                .collect();
+            Ok(rows)
+        })
+    }
+
+    /// 某任务依赖的全部父任务。
+    pub fn task_parents(&self, child_id: &str) -> Result<Vec<String>> {
+        self.with(|conn| {
+            let mut stmt = conn.prepare("SELECT parent_id FROM task_deps WHERE child_id = ?1")?;
+            let rows = stmt
+                .query_map(params![child_id], |r| r.get::<_, String>(0))?
+                .flatten()
+                .collect();
+            Ok(rows)
+        })
+    }
+
+    /// 依赖是否全部满足（所有父任务均到达终态）。
+    pub fn deps_satisfied(&self, child_id: &str) -> Result<bool> {
+        let parents = self.task_parents(child_id)?;
+        for p in &parents {
+            let Some(t) = self.get_task(p)? else { continue };
+            if !t.state.is_terminal() {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     /// 心跳：刷新设备活跃时间。设备不存在（已删除/已撤销）返回 false。
     /// 心跳是控制面的设备在线判定依据（PRD §6.1）；不鉴权设备身份之外的
     /// 任何东西。
@@ -2105,5 +2212,119 @@ mod permission_tests {
         let mode = std::fs::metadata(&path).expect("meta").permissions().mode() & 0o777;
         assert_eq!(mode, 0o600, "pally.db 必须是 0600，实际 {mode:o}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod dag_tests {
+    use super::*;
+    use crate::runtime::task::Task;
+
+    // P3.2：依赖 DAG——环检测、依赖满足、查询。
+
+    fn task(store: &Store, title: &str) -> String {
+        let t = Task::new(title, "p");
+        store.insert_task(&t).expect("insert");
+        t.id
+    }
+
+    #[test]
+    fn self_dep_and_cycle_are_rejected() {
+        let store = Store::in_memory().expect("store");
+        let a = task(&store, "A");
+        let b = task(&store, "B");
+        let c = task(&store, "C");
+        let now = 1_000;
+        store.add_task_dep(&a, &b, "fanout", now).expect("a→b");
+        store.add_task_dep(&b, &c, "fanout", now).expect("b→c");
+        // 自依赖。
+        assert!(store.add_task_dep(&a, &a, "fanout", now).is_err());
+        // c → a 成环（a 已是 c 的祖先）。
+        assert!(store.add_task_dep(&c, &a, "fanout", now).is_err());
+        // 不存在子任务。
+        assert!(store.add_task_dep(&a, "no_such", "fanout", now).is_err());
+    }
+
+    #[test]
+    fn deps_satisfied_tracks_terminal_parents() {
+        let store = Store::in_memory().expect("store");
+        let a = task(&store, "A");
+        let b = task(&store, "B");
+        let c = task(&store, "C");
+        store.add_task_dep(&a, &c, "join", 1_000).expect("a→c");
+        store.add_task_dep(&b, &c, "join", 1_000).expect("b→c");
+
+        // A、B 初始 queued（非终态）→ 未满足。
+        assert!(!store.deps_satisfied(&c).expect("check"));
+        // A → succeeded（终态）。
+        store
+            .transition(&a, crate::runtime::task::TaskState::Running)
+            .expect("a run");
+        store
+            .transition(&a, crate::runtime::task::TaskState::Succeeded)
+            .expect("a done");
+        assert!(!store.deps_satisfied(&c).expect("check"), "B 仍未完成");
+        // B → succeeded → 满足。
+        store
+            .transition(&b, crate::runtime::task::TaskState::Running)
+            .expect("b run");
+        store
+            .transition(&b, crate::runtime::task::TaskState::Succeeded)
+            .expect("b done");
+        assert!(store.deps_satisfied(&c).expect("check"));
+    }
+
+    #[test]
+    fn children_and_parents_queries() {
+        let store = Store::in_memory().expect("store");
+        let a = task(&store, "A");
+        let b = task(&store, "B");
+        let c = task(&store, "C");
+        store.add_task_dep(&a, &b, "fanout", 1_000).expect("a→b");
+        store.add_task_dep(&a, &c, "fanout", 1_000).expect("a→c");
+        let mut children = store.task_children(&a).expect("children");
+        children.sort();
+        assert_eq!(children, vec![b.clone(), c]);
+        assert_eq!(store.task_parents(&b).expect("parents"), vec![a]);
+    }
+}
+
+#[cfg(test)]
+#[cfg(test)]
+mod dag_cycle_tests {
+    use super::*;
+    use crate::runtime::task::Task;
+
+    fn task(store: &Store, title: &str) -> String {
+        let t = Task::new(title, "p");
+        store.insert_task(&t).expect("insert");
+        t.id
+    }
+
+    // 更深的环：a→b, b→c, c→d, 再加 d→a（跨 4 层的环）。
+    #[test]
+    fn deep_cycle_rejected() {
+        let store = Store::in_memory().expect("store");
+        let ids: Vec<String> = ["A", "B", "C", "D"]
+            .iter()
+            .map(|t| task(&store, t))
+            .collect();
+        let now = 1_000;
+        store
+            .add_task_dep(&ids[0], &ids[1], "fanout", now)
+            .expect("a→b");
+        store
+            .add_task_dep(&ids[1], &ids[2], "fanout", now)
+            .expect("b→c");
+        store
+            .add_task_dep(&ids[2], &ids[3], "fanout", now)
+            .expect("c→d");
+        // d→a 成环。
+        assert!(store.add_task_dep(&ids[3], &ids[0], "fanout", now).is_err());
+        // d→c 也成环（c 已在 d 的下游）。
+        assert!(store.add_task_dep(&ids[3], &ids[2], "fanout", now).is_err());
+        // 无关新节点不拒。
+        let e = task(&store, "E");
+        store.add_task_dep(&ids[3], &e, "fanout", now).expect("d→e");
     }
 }
