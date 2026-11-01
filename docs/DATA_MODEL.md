@@ -321,10 +321,10 @@ R1 = 1800s、R2 = 900s、R3 = 300s、R0 = 0（无窗口）。
 
 `pally export` / `pally import`（`apps/cli/src/commands/port.rs`）：
 
-- **导出**：全部业务表（tasks / events / approvals / 幂等 / devices / sync 游标 / 主动建议）的 JSON 快照。
+- **导出**：全部业务表（tasks / events / approvals / 幂等 / `pending_exec` / devices / sync 游标 / 去重来源 / 主动建议 / **用量** / **联邦七表**：对端、规则、许可、收件箱、出站、回执、防重放）的 JSON 快照。
   文件写盘权限 **0600**（含设备凭据哈希，按敏感文件对待）。
-- **不含**：实例密钥 `ipc.key`、Keychain 里的模型 Key、`session/` 的会话 JSONL
-  （前两者按 `NFR-PRIV-1` 不出本机）。
+- **不含**：实例密钥 `ipc.key`、Keychain 里的模型 Key、联邦私钥 `federation.json`、
+  `session/` 的会话 JSONL（前两者按 `NFR-PRIV-1` 不出本机；联邦私钥不导出 = 换机后需重新签发身份）。
 - **导入**：`--replace` 清空业务表整体恢复；默认合并（`INSERT OR IGNORE`，同主键保留本地，重复导入幂等）。
 
 实测（P1.8）：导出 → 新 data dir 导入 → 任务/审计事件/设备全部恢复；重复导入 0 行。

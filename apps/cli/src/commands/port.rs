@@ -1,9 +1,11 @@
 //! `pally export` / `pally import` —— 数据导出与迁移（P1.8，NFR-PORT-1）。
 //!
-//! 导出：全部业务表的 JSON 快照（tasks / events / approvals / 幂等 /
-//! devices / sync 游标 / 主动服务建议）。**不含**实例密钥 `ipc.key`、
-//! Keychain 里的模型 Key、`session/` 的会话 JSONL——前两者按设计不出本机
-//! （NFR-PRIV-1）。设备表含凭据哈希（恢复后设备免重新配对），因此导出文件
+//! 导出：全部业务表的 JSON 快照——tasks / events / approvals / 幂等 /
+//! pending_exec / devices / sync 游标 / 去重来源 / 建议 / **用量** /
+//! **联邦七表**（对端、规则、许可、收件箱、出站、回执、防重放）。
+//! **不含**实例密钥 `ipc.key`、Keychain 里的模型 Key、联邦私钥
+//! `federation.json`、`session/` 的会话 JSONL——前两者按设计不出本机
+//! （NFR-PRIV-1）；联邦私钥不导出意味着换机后需重新签发身份。设备表含凭据哈希（恢复后设备免重新配对），因此导出文件
 //! 按敏感文件对待：写盘权限 0600。
 //!
 //! 导入：`--replace` 清空业务表整体恢复；默认合并（`INSERT OR IGNORE`，

@@ -534,6 +534,17 @@ impl Store {
             "sync_cursors",
             "seen_sources",
             "suggestions",
+            // P1.7：成本基线原料（迁移后用量曲线可续算）。
+            "usage_records",
+            // P2：联邦身份的对端公钥 / 规则 / 许可 / 收件箱 / 出站 / 回执 / 防重放。
+            // 漏掉这些表 = 换机后「对端、授权、收件箱」全丢（NFR-PORT-1）。
+            "federation_peers",
+            "federation_rules",
+            "federation_permits",
+            "federation_inbox",
+            "federation_outbox",
+            "federation_receipts",
+            "federation_seen",
         ];
         self.with(|conn| {
             let mut out = serde_json::Map::new();
@@ -598,6 +609,14 @@ impl Store {
                     "sync_cursors",
                     "seen_sources",
                     "suggestions",
+                    "usage_records",
+                    "federation_seen",
+                    "federation_outbox",
+                    "federation_receipts",
+                    "federation_inbox",
+                    "federation_permits",
+                    "federation_rules",
+                    "federation_peers",
                     "devices",
                     "tasks",
                 ] {
@@ -2370,6 +2389,62 @@ mod sync_latest_tests {
         // 与真正的末条一致（`events_since` 全量取最后一条）。
         let all = store.events_since(0, 10_000).expect("all");
         assert_eq!(all.last().map(|e| e.event_id.clone()), Some(second));
+    }
+}
+
+#[cfg(test)]
+mod port_tests {
+    use super::Store;
+
+    /// 导出/导入必须覆盖**联邦与用量**表：漏掉它们，换机后对端/授权/收件箱全丢
+    /// （NFR-PORT-1）。这条用例是 2026-11-02 那次遗漏的护栏。
+    #[test]
+    fn export_import_round_trips_federation_and_usage_tables() {
+        let src_dir = tempfile::tempdir().expect("src");
+        let dst_dir = tempfile::tempdir().expect("dst");
+        let src = Store::open(src_dir.path().join("pally.db")).expect("src store");
+
+        src.upsert_federation_peer(
+            "dev_0123456789abcdef0123456789abcdef",
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+            None,
+            1_000,
+        )
+        .expect("peer");
+        src.insert_federation_inbox(
+            "fed_x",
+            "dev_0123456789abcdef0123456789abcdef",
+            1_000,
+            9_000,
+            "{}",
+        )
+        .expect("inbox");
+        src.record_usage("t1", "faux", "faux", 10, 20, 0, 0, 30, 0.0, 1_000)
+            .expect("usage");
+
+        let snap = src.export_data().expect("export");
+        let tables = snap["tables"].as_object().expect("tables");
+        for t in ["federation_peers", "federation_inbox", "usage_records"] {
+            assert!(
+                tables
+                    .get(t)
+                    .and_then(|v| v.as_array())
+                    .is_some_and(|a| !a.is_empty()),
+                "导出缺表或表为空：{t}"
+            );
+        }
+
+        let dst = Store::open(dst_dir.path().join("pally.db")).expect("dst store");
+        let n = dst.import_data(&snap, true).expect("import");
+        assert!(n > 0);
+        let snap2 = dst.export_data().expect("re-export");
+        for t in ["federation_peers", "federation_inbox", "usage_records"] {
+            assert_eq!(
+                snap2["tables"][t].as_array().map(|a| a.len()),
+                snap["tables"][t].as_array().map(|a| a.len()),
+                "{t} 行数应在导入后保持一致"
+            );
+        }
     }
 }
 
