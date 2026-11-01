@@ -29,6 +29,7 @@ pub mod api;
 pub mod approval;
 pub mod config;
 pub mod device;
+pub mod e2e;
 #[path = "loop/mod.rs"]
 pub mod engine;
 pub mod error;

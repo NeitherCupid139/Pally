@@ -643,6 +643,19 @@ impl Runtime {
         crate::device::issue_ticket(&self.instance_key, device_id, TICKET_TTL_SECS, now_ms())
     }
 
+    /// E2E 加密根（P1.2）：为某台设备派生「客户端 ↔ agent」帧加密的根密钥。
+    /// 与票据同源（实例密钥）但派生路径不同（info 域分隔），票据泄露不等于
+    /// E2E 根泄露。只在换票响应里出现一次（TLS 内），不落库不落日志。
+    pub fn e2e_root_for_device(&self, device_id: &str) -> String {
+        use hkdf::Hkdf;
+        use sha2::Sha256;
+        let hk = Hkdf::<Sha256>::new(Some(device_id.as_bytes()), &self.instance_key);
+        let mut okm = [0u8; 32];
+        hk.expand(b"pally-e2e-v1", &mut okm)
+            .expect("HKDF 输出长度合法");
+        hex::encode(okm)
+    }
+
     /// IPC 鉴权判定：owner 主 token，或一张有效且设备未撤销的票据。
     pub fn authenticate(&self, token: &str) -> AuthOutcome {
         if token == self.instance_token {

@@ -270,6 +270,13 @@ export class TunnelDO extends DurableObject<RelayEnv> {
     }
 
     const res = await head.promise
+    // 502 只来自 dropTunnels（agent 断开/替换）——走 json() 立即关闭；
+    // 返回 stream 会让 chunked body 永不结束（pending 已删，无人写流）。
+    if (res.status === 502) {
+      this.pending.delete(id)
+      clearTimeout(entry.timer)
+      return json(502, { error: "Agent disconnected from relay" })
+    }
     if (res.status === 504 && !entry.headersSent) {
       this.pending.delete(id)
       return json(res.status, { error: "Agent did not respond in time" })

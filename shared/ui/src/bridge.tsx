@@ -35,9 +35,22 @@ export interface LiveApproval {
   expires_at: number
 }
 
+/** CLI `suggest.list` 的行（契约 v1，P1.4 主动服务建议）。 */
+export interface LiveSuggestion {
+  id: string
+  source: string
+  title: string
+  detail: string
+  risk: string
+  reason: string
+  status: string
+  created_at: number
+}
+
 /** 宿主推送的最新快照；空数组 = 没有数据（CLI 没跑或没任务）。 */
 export const liveTasks = signal<LiveTask[]>([])
 export const liveApprovals = signal<LiveApproval[]>([])
+export const liveSuggestions = signal<LiveSuggestion[]>([])
 /** 宿主桥是否已连上（收到过至少一次快照）。 */
 export const bridgeOnline = signal(false)
 /** 最近一次收到快照的时刻（`Date.now()`）；0 = 从未收到。 */
@@ -173,6 +186,7 @@ export function PallyBridgeView() {
         const s = JSON.parse(data) as {
           tasks?: LiveTask[] | { tasks?: LiveTask[] }
           approvals?: LiveApproval[]
+          suggestions?: LiveSuggestion[]
           mail?: {
             unread_count?: number
             messages?: LiveMailSummary[]
@@ -218,6 +232,15 @@ export function PallyBridgeView() {
           )
         ) {
           liveApprovals.set(newApprovals)
+        }
+        const newSuggestions = Array.isArray(s.suggestions) ? s.suggestions : []
+        const curSuggestions = liveSuggestions()
+        if (
+          !Array.isArray(curSuggestions) ||
+          curSuggestions.length !== newSuggestions.length ||
+          curSuggestions.some((g, i) => g.id !== newSuggestions[i]?.id)
+        ) {
+          liveSuggestions.set(newSuggestions)
         }
         if (s.mail) {
           if (typeof s.mail.unread_count === "number") {
@@ -309,7 +332,8 @@ export function bridgeCommand(
     | "modelImportApply"
     | "cancelTask"
     | "steerTask"
-    | "taskDetail",
+    | "taskDetail"
+    | "suggestDecide",
   args?: unknown,
 ) {
   ref?.command?.(name, args)

@@ -388,11 +388,16 @@ mod pipeline_tests {
     }
 
     fn runtime() -> Arc<Runtime> {
-        let mut cfg = Config::default();
-        cfg.data_dir =
-            std::env::temp_dir().join(format!("pally-pro-test-{}", uuid::Uuid::now_v7().simple()));
-        cfg.proactive.enabled = true;
-        cfg.model_provider = "faux".into();
+        let cfg = Config {
+            data_dir: std::env::temp_dir()
+                .join(format!("pally-pro-test-{}", uuid::Uuid::now_v7().simple())),
+            proactive: ProactiveConfig {
+                enabled: true,
+                ..ProactiveConfig::default()
+            },
+            model_provider: "faux".into(),
+            ..Config::default()
+        };
         Arc::new(Runtime::open(cfg).expect("runtime"))
     }
 

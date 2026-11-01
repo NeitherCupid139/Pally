@@ -226,8 +226,25 @@ app.post("/v1/auth/ticket", async (c) => {
     return err("unauthorized", "凭据无效", 401)
   }
   const { ticket, expiresAt } = await issueTicket(key, dev.id, nowSecs)
-  return ok({ ticket, expires_at: expiresAt })
+  // E2E 加密根（P1.2）：与 CLI 同形——HKDF-SHA256(ikm=instance_key,
+  // salt=device_id, info="pally-e2e-v1")，32 字节 hex。只在换票响应（TLS 内）
+  // 出现一次，不落库。客户端与 agent 用它派生帧加密密钥，Relay 只见密文。
+  const e2eRoot = await hkdfHex(key, dev.id)
+  return ok({ ticket, expires_at: expiresAt, e2e_root: e2eRoot })
 })
+
+/** HKDF-SHA256（RFC 5869；WebCrypto 需 HMAC 两步组合）。info 固定 pally-e2e-v1。 */
+async function hkdfHex(ikm: Uint8Array, salt: string): Promise<string> {
+  const enc = new TextEncoder()
+  // extract：PRK = HMAC-SHA256(salt, IKM)；salt 空 则全零（RFC 5869 §2.2）。
+  const saltBytes = salt.length > 0 ? enc.encode(salt) : new Uint8Array(32)
+  const prkKey = await crypto.subtle.importKey("raw", saltBytes as BufferSource, { name: "HMAC", hash: "SHA-256" }, false, ["sign"])
+  const prk = new Uint8Array(await crypto.subtle.sign("HMAC", prkKey, ikm as BufferSource))
+  // expand：T1 = HMAC(PRK, info || 0x01)
+  const expKey = await crypto.subtle.importKey("raw", prk as BufferSource, { name: "HMAC", hash: "SHA-256" }, false, ["sign"])
+  const t1 = new Uint8Array(await crypto.subtle.sign("HMAC", expKey, new Uint8Array([...enc.encode("pally-e2e-v1"), 1]) as BufferSource))
+  return [...t1].map((b) => b.toString(16).padStart(2, "0")).join("")
+}
 
 // ---------------------------------------------------------------------------
 // 数据面路由（P1.2）：/agent（CLI 出站注册）与 /c/<device_id>/…（客户端隧道）。

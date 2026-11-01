@@ -8,7 +8,14 @@
 import { computed, signal, Text, View } from "nsh"
 import { StyledButton } from "../../../components/src/kit/kit"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
-import { bridgeCommand, liveApprovals, liveTasks, type LiveTask } from "../bridge"
+import {
+  bridgeCommand,
+  liveApprovals,
+  liveSuggestions,
+  liveTasks,
+  type LiveSuggestion,
+  type LiveTask,
+} from "../bridge"
 import type { Bot } from "../data"
 import { useIsDesktop } from "../lib"
 import Avatar from "./Avatar"
@@ -391,6 +398,67 @@ export default function TasksPage(props: {
                       onPress={() => bridgeCommand("decideApproval", { id: approval()!.id })}
                     />
                   </If>
+                </View>
+              )
+            }}
+          </Each>
+        </Section>
+      )}
+
+      {liveSuggestions().length > 0 && (
+        <Section title="主动建议" count={liveSuggestions().length}>
+          <Each of={liveSuggestions()} key={(g: LiveSuggestion) => g.id}>
+            {(g: import("nsh").Accessor<LiveSuggestion>) => {
+              return (
+                <View
+                  role="button"
+                  accessibilityLabel={`主动建议：${g().title}`}
+                  style={{
+                    gap: 6,
+                    borderRadius: 20,
+                    padding: 14,
+                    backgroundColor: "#EEF3FB",
+                  }}
+                >
+                  <Text
+                    style={{
+                      fontSize: 12.5,
+                      fontWeight: "500",
+                      color: "rgba(0,0,0,0.45)",
+                    }}
+                  >
+                    {g().source} · {g().risk}
+                  </Text>
+                  <Text
+                    style={{
+                      fontSize: 15.5,
+                      fontWeight: "500",
+                      letterSpacing: -0.16,
+                    }}
+                  >
+                    {g().title}
+                  </Text>
+                  <Text style={{ fontSize: 13.5, color: "rgba(0,0,0,0.45)" }}>
+                    {g().detail}
+                  </Text>
+                  <View style={{ flexDirection: "row", gap: 8, marginTop: 4 }}>
+                    <StyledButton
+                      label="采纳"
+                      variant={0}
+                      size="sm"
+                      onPress={() =>
+                        bridgeCommand("suggestDecide", { id: g().id, decision: "accept" })
+                      }
+                    />
+                    <StyledButton
+                      label="忽略"
+                      variant={2}
+                      size="sm"
+                      onPress={() =>
+                        bridgeCommand("suggestDecide", { id: g().id, decision: "dismiss" })
+                      }
+                    />
+                  </View>
                 </View>
               )
             }}

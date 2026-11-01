@@ -248,6 +248,39 @@ impl NativeComponent for PallyBridge {
                     }
                 });
             }
+            // 建议决定（P1.4）：accept → CLI 建任务；dismiss → 忽略。
+            // native_only 接口（与 approval/secret 同纪律），壳是原生界面。
+            "suggestDecide" => {
+                let Some(id) = args["id"].as_str().map(str::to_string) else {
+                    return;
+                };
+                let decision = args["decision"].as_str().unwrap_or("dismiss").to_string();
+                let ctx = self.ctx.clone();
+                std::thread::spawn(move || {
+                    let done = |ok: bool, error: Option<String>| {
+                        let payload = json!({ "ok": ok, "id": id, "error": error });
+                        ctx.emit(
+                            "suggestDecided",
+                            serde_json::Value::String(payload.to_string()),
+                        );
+                    };
+                    let Ok(ep) = ipc::Endpoint::discover() else {
+                        done(false, Some("pally CLI 未运行".into()));
+                        return;
+                    };
+                    let body = json!({
+                        "schema_version": 1,
+                        "idempotency_key": format!("suggest-{id}-{}", now_ms()),
+                        "client": "desktop-bridge",
+                        "id": id,
+                        "decision": decision,
+                    });
+                    match ipc::request(&ep, "POST", "/v1/suggest/decide", Some(&body), true) {
+                        Ok(_) => done(true, None),
+                        Err(e) => done(false, Some(e)),
+                    }
+                });
+            }
             _ => {}
         }
     }
@@ -410,9 +443,15 @@ fn build_snapshot(ep: &ipc::Endpoint) -> Result<String, String> {
         Ok(mut res) => res["data"].take(),
         Err(_) => serde_json::Value::Null,
     };
+    let suggestions_data = match ipc::request(ep, "GET", "/v1/suggest/list?limit=20", None, false)
+    {
+        Ok(mut res) => res["data"].take(),
+        Err(_) => serde_json::Value::Null,
+    };
     Ok(json!({
         "tasks": tasks_data,
         "approvals": approvals_data,
+        "suggestions": suggestions_data,
         "mail": mail_data,
         "reminders": reminders_data,
         "calendar": calendar_data,

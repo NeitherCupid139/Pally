@@ -835,7 +835,12 @@ async fn auth_ticket(
                 "设备凭据无效",
             )
         })
-        .map(|(ticket, expires_at)| TicketIssued { ticket, expires_at })?;
+        .map(|(ticket, expires_at)| TicketIssued {
+            ticket,
+            expires_at,
+            // E2E 加密根只在此响应（TLS 内）出现；凭据校验已过（上方 401）。
+            e2e_root: Some(st.runtime.e2e_root_for_device(&req.device_id)),
+        })?;
     api_ok(issued)
 }
 

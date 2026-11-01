@@ -17,6 +17,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use futures::FutureExt;
 use futures::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -203,7 +204,17 @@ async fn session(
                 let aborts = aborts.clone();
                 let frame = frame.clone();
                 tokio::spawn(async move {
-                    handle_hreq(rt, frame, tx, aborts).await;
+                    let res = std::panic::AssertUnwindSafe(handle_hreq(rt, frame, tx, aborts))
+                        .catch_unwind()
+                        .await;
+                    if let Err(p) = res {
+                        let msg = p
+                            .downcast_ref::<&str>()
+                            .map(|s| s.to_string())
+                            .or_else(|| p.downcast_ref::<String>().cloned())
+                            .unwrap_or_else(|| "unknown panic".into());
+                        tracing::error!(target: "pally::relay", "handle_hreq panic: {msg}");
+                    }
                 });
             }
             Some("hcancel") => {
@@ -246,10 +257,69 @@ async fn handle_hreq(
     }
     let method = frame["method"].as_str().unwrap_or("GET").to_string();
     let path = frame["path"].as_str().unwrap_or("/").to_string();
-    let body = frame["b"]
+    let mut body = frame["b"]
         .as_str()
         .and_then(base64_decode)
         .unwrap_or_default();
+
+    let send = |tx: &tokio::sync::mpsc::UnboundedSender<Message>, v: Value| {
+        let _ = tx.send(Message::Text(v.to_string().into()));
+    };
+
+    // E2E 帧体解密（P1.2）：客户端 HTTP 头带 `x-pally-enc: a256gcm` 标记 +
+    // `x-pally-device`。密钥按 device_id 从实例密钥派生（与换票响应的
+    // e2e_root 同源）——Relay 只见密文（PRD §6.2）。解密失败回 herr
+    // （不回明文细节）。
+    let enc = frame["headers"]["x-pally-enc"].as_str() == Some("a256gcm");
+    tracing::info!(target: "pally::relay", id = %id, enc, headers = %frame["headers"], "hreq 到达 agent");
+    let client_device = frame["headers"]["x-pally-device"]
+        .as_str()
+        .unwrap_or("")
+        .to_string();
+    let mut e2e_headers = serde_json::Map::new();
+    let mut e2e_key = [0u8; 32];
+    if enc {
+        if client_device.is_empty() {
+            send(
+                &tx,
+                json!({ "t": "herr", "id": id, "message": "e2e: missing device" }),
+            );
+            return;
+        }
+        match crate::e2e::frame_key(&rt.e2e_root_for_device(&client_device)) {
+            Ok(k) => e2e_key = k,
+            Err(_) => {
+                send(
+                    &tx,
+                    json!({ "t": "herr", "id": id, "message": "e2e: bad key" }),
+                );
+                return;
+            }
+        }
+        // AAD 与客户端约定 = 请求 path（客户端不知道 Relay 分配的帧 id）。
+        body = match crate::e2e::open(&e2e_key, &path, &body) {
+            Ok(b) => b,
+            Err(e) => {
+                tracing::warn!(target: "pally::relay", id = %id, "e2e 解密失败：{e}");
+                send(
+                    &tx,
+                    json!({ "t": "herr", "id": id, "message": "e2e: decrypt failed" }),
+                );
+                return;
+            }
+        };
+        tracing::info!(target: "pally::relay", id = %id, "e2e 解密成功，体 {}B", body.len());
+        e2e_headers.insert(
+            "x-pally-enc".to_string(),
+            Value::String("a256gcm".to_string()),
+        );
+        // 客户端加密时 content-type 是传输外壳（octet-stream）；解密后
+        // 恢复内层类型——本地 API 全 JSON，固定回来。
+        e2e_headers.insert(
+            "content-type".to_string(),
+            Value::String("application/json".to_string()),
+        );
+    }
 
     // 本地 bind：agent 与 IPC 服务端同进程，直接连自己。
     let addr = format!("http://{}{}", rt.config.bind, path);
@@ -262,10 +332,16 @@ async fn handle_hreq(
         for (k, v) in h {
             if let Some(vs) = v.as_str() {
                 // 隧道逐跳头在 Relay 侧已剥；这里只透传业务头。
-                if k != "content-length" {
+                // enc 时 content-type 由 e2e_headers 恢复（外壳是 octet-stream）。
+                if k != "content-length" && !(enc && k == "content-type") {
                     req = req.header(k, vs);
                 }
             }
+        }
+    }
+    for (k, v) in &e2e_headers {
+        if let Some(vs) = v.as_str() {
+            req = req.header(k, vs);
         }
     }
     if !body.is_empty() {
@@ -277,10 +353,6 @@ async fn handle_hreq(
         .lock()
         .expect("poisoned")
         .insert(id.clone(), token.clone());
-
-    let send = |tx: &tokio::sync::mpsc::UnboundedSender<Message>, v: Value| {
-        let _ = tx.send(Message::Text(v.to_string().into()));
-    };
 
     match tokio::select! {
         r = req.send() => r,
@@ -300,6 +372,11 @@ async fn handle_hreq(
                     headers.insert(k.as_str().to_string(), Value::String(vs.to_string()));
                 }
             }
+            if !e2e_headers.is_empty() {
+                for (k, v) in &e2e_headers {
+                    headers.insert(k.clone(), v.clone());
+                }
+            }
             send(
                 &tx,
                 json!({ "t": "hres", "id": id, "status": status, "headers": headers }),
@@ -312,9 +389,20 @@ async fn handle_hreq(
                 tokio::select! {
                     chunk = stream.next() => match chunk {
                         Some(Ok(bytes)) => {
+                            let payload = if enc {
+                                match crate::e2e::seal(&e2e_key, &path, &bytes) {
+                                    Ok(b) => b,
+                                    Err(_) => {
+                                        send(&tx, json!({ "t": "herr", "id": id, "message": "e2e: encrypt failed" }));
+                                        break;
+                                    }
+                                }
+                            } else {
+                                bytes.to_vec()
+                            };
                             send(&tx, json!({
                                 "t": "hchunk", "id": id,
-                                "b": base64_encode(&bytes),
+                                "b": base64_encode(&payload),
                             }));
                         }
                         Some(Err(e)) => {

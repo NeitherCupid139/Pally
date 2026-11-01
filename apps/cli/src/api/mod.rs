@@ -262,6 +262,12 @@ pub struct TicketIssued {
     pub ticket: String,
     /// 毫秒时间戳；过期后须重新换取。
     pub expires_at: i64,
+    /// E2E 加密根（P1.2）：`HKDF-SHA256(ikm = instance_key, salt = device_id,
+    /// info = "pally-e2e-v1")` 的 32 字节输出，hex。只在换票响应（TLS 内）
+    /// 出现一次；不落库、不落日志。客户端与 agent 用它派生帧加密密钥——
+    /// Relay 只见密文（PRD §6.2）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub e2e_root: Option<String>,
 }
 
 /// `sync.*`（P1.3 连接恢复）—— 断线续传的游标与事件流。
