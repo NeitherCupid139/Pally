@@ -9,6 +9,10 @@ final class ConnectionViewController: UIViewController {
     private let baseURL = UITextField()
     private let deviceId = UITextField()
     private let deviceSecret = UITextField()
+    /// 云端 Relay 回退（P1.1/P1.2）：三项齐备才算配置完成；本机不可达时使用。
+    private let relayBase = UITextField()
+    private let relayAgent = UITextField()
+    private let relayToken = UITextField()
     private let status = UILabel()
 
     override func viewDidLoad() {
@@ -37,13 +41,33 @@ final class ConnectionViewController: UIViewController {
         deviceSecret.autocorrectionType = .no
         deviceSecret.autocapitalizationType = .none
 
+        relayBase.placeholder = "Relay 基址（可空，如 https://pally.example.workers.dev）"
+        relayBase.text = d.string(forKey: "pally.relay.base")
+        relayBase.borderStyle = .roundedRect
+        relayBase.autocorrectionType = .no
+        relayBase.autocapitalizationType = .none
+        relayBase.keyboardType = .URL
+
+        relayAgent.placeholder = "Relay agent 设备 id（可空）"
+        relayAgent.text = d.string(forKey: "pally.relay.agent")
+        relayAgent.borderStyle = .roundedRect
+        relayAgent.autocorrectionType = .no
+        relayAgent.autocapitalizationType = .none
+
+        relayToken.placeholder = "Relay 访问凭据（可空）"
+        relayToken.text = d.string(forKey: "pally.relay.token")
+        relayToken.borderStyle = .roundedRect
+        relayToken.isSecureTextEntry = true
+        relayToken.autocorrectionType = .no
+        relayToken.autocapitalizationType = .none
+
         status.numberOfLines = 0
         status.font = .preferredFont(forTextStyle: .footnote)
         status.textColor = .tertiaryLabel
         status.text = """
         电脑上：pally device register "<设备名>" → 把输出的 id/secret 填进来。
         壳用凭据自动换短期票据（约 15 分钟）连接 CLI；撤销走 pally device revoke。
-        P0 仅 loopback：真机跨网连接受限，跨设备中继是 P1.2 的 Relay。
+        跨网访问：填下面三项 Relay（本机不可达时自动回退云端，语义同 macOS 壳）。
         """
 
         let save = UIButton(type: .system)
@@ -51,8 +75,11 @@ final class ConnectionViewController: UIViewController {
         save.addTarget(self, action: #selector(saveTap), for: .touchUpInside)
 
         let stack = UIStackView(arrangedSubviews: [
-            baseURL, deviceId, deviceSecret, save, status,
+            baseURL, deviceId, deviceSecret,
+            relayBase, relayAgent, relayToken,
+            save, status,
         ])
+        stack.arrangedSubviews.forEach { $0.isHidden = false }
         stack.axis = .vertical
         stack.spacing = 14
         stack.translatesAutoresizingMaskIntoConstraints = false
@@ -69,6 +96,20 @@ final class ConnectionViewController: UIViewController {
         d.set(baseURL.text?.trimmingCharacters(in: .whitespaces), forKey: "pally.ipc.baseURL")
         d.set(deviceId.text?.trimmingCharacters(in: .whitespaces), forKey: "pally.device.id")
         d.set(deviceSecret.text?.trimmingCharacters(in: .whitespaces), forKey: "pally.device.secret")
+        // Relay 三项：空则清除（避免留半截配置）。
+        let relay = [
+            ("pally.relay.base", relayBase.text),
+            ("pally.relay.agent", relayAgent.text),
+            ("pally.relay.token", relayToken.text),
+        ]
+        for (key, field) in relay {
+            let v = field?.trimmingCharacters(in: .whitespaces) ?? ""
+            if v.isEmpty {
+                d.removeObject(forKey: key)
+            } else {
+                d.set(v, forKey: key)
+            }
+        }
         // 凭据变了，旧票据立即作废。
         d.removeObject(forKey: "pally.device.ticket")
         d.removeObject(forKey: "pally.device.ticketExp")

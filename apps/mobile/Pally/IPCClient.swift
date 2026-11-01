@@ -14,12 +14,38 @@ final class IPCClient {
 
     private let base: URL
 
+    /// 云端 Relay 回退（P1.1/P1.2，与 macOS 壳同语义）：本机不可达时经
+    /// `{base}/c/{agent}{path}` 访问远端 agent。配置在原生「连接」页（UserDefaults）。
+    private struct Relay {
+        let base: URL
+        let agent: String
+        let token: String
+    }
+
     /// 端点与设备凭据来自原生连接设置（UserDefaults，见 ConnectionViewController）。
-    /// P0 阶段：模拟器里连本机跑的 `pally serve`；真机跨设备要走 P1.2 的 Relay。
     init() {
         let d = UserDefaults.standard
         let raw = d.string(forKey: "pally.ipc.baseURL") ?? "http://127.0.0.1:8787"
         base = URL(string: raw) ?? URL(string: "http://127.0.0.1:8787")!
+    }
+
+    /// 读 Relay 配置；三项齐备才算配置完成。
+    private var relay: Relay? {
+        let d = UserDefaults.standard
+        guard
+            let raw = d.string(forKey: "pally.relay.base"),
+            let url = URL(string: raw),
+            let agent = d.string(forKey: "pally.relay.agent"), !agent.isEmpty,
+            let token = d.string(forKey: "pally.relay.token"), !token.isEmpty
+        else { return nil }
+        return Relay(base: url, agent: agent, token: token)
+    }
+
+    /// 拼 URL。`path` 可能**带查询串**（如 `v1/approval/list?id=%25`）——
+    /// 不能用 `appendingPathComponent`（它会把 `?` 编码成 `%3F`，实测请求落到
+    /// 404，审批列表永远空）。
+    private func url(_ base: URL, _ path: String) -> URL {
+        URL(string: path, relativeTo: base) ?? base.appendingPathComponent(path)
     }
 
     /// 先解析出可用凭据（缓存的短期票据，或凭 device 凭据换一张新的），
@@ -81,7 +107,17 @@ final class IPCClient {
     ) {
         withToken(
             { [weak self] token in self?.fire(method, path, body: body, nativeOnly: nativeOnly, token: token, completion: completion) },
-            onFailure: { completion(.failure($0)) }
+            onFailure: { [weak self] failure in
+                // 没配设备凭据但有 Relay：直接走云端（Relay 凭据足够）。
+                if let self, let relay = self.relay {
+                    self.fireRelay(
+                        relay, method, path, body: body, nativeOnly: nativeOnly,
+                        completion: completion
+                    )
+                    return
+                }
+                completion(.failure(failure))
+            }
         )
     }
 
@@ -93,7 +129,7 @@ final class IPCClient {
         token: String,
         completion: @escaping (Result<[String: Any], IPCError>) -> Void
     ) {
-        var req = URLRequest(url: base.appendingPathComponent(path))
+        var req = URLRequest(url: url(base, path))
         req.httpMethod = method
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue(token, forHTTPHeaderField: "x-pally-token")
@@ -106,6 +142,14 @@ final class IPCClient {
         }
         URLSession.shared.dataTask(with: req) { data, _, error in
             if let error {
+                // 本机不可达且有 Relay 配置 → 回退云端（与 macOS `ipc.rs` 同语义）。
+                if let relay = self.relay {
+                    self.fireRelay(
+                        relay, method, path, body: body, nativeOnly: nativeOnly,
+                        completion: completion
+                    )
+                    return
+                }
                 completion(.failure(IPCError(
                     message: "连不上 pally（先在电脑上 `pally serve`）：\(error.localizedDescription)"
                 )))
@@ -116,6 +160,55 @@ final class IPCClient {
                 let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
             else {
                 completion(.failure(IPCError(message: "响应不是 JSON")))
+                return
+            }
+            if (obj["status"] as? String) == "err" {
+                let msg = ((obj["error"] as? [String: Any])?["message"] as? String) ?? "未知错误"
+                completion(.failure(IPCError(message: msg)))
+                return
+            }
+            completion(.success(obj))
+        }
+        .resume()
+    }
+
+    /// 云端回退：HTTPS 经 Relay 的 `/c/<agent><path>`（TunnelDO 透传同一契约）。
+    /// 鉴权用 Relay 凭据（`x-pally-token` = relay token、`x-pally-device` = agent），
+    /// 不再走设备换票。
+    private func fireRelay(
+        _ relay: Relay,
+        _ method: String,
+        _ path: String,
+        body: [String: Any]?,
+        nativeOnly: Bool,
+        completion: @escaping (Result<[String: Any], IPCError>) -> Void
+    ) {
+        let suffix = path.hasPrefix("/") ? path : "/" + path
+        guard let target = URL(string: "/c/\(relay.agent)\(suffix)", relativeTo: relay.base) else {
+            completion(.failure(IPCError(message: "Relay 地址不合法")))
+            return
+        }
+        var req = URLRequest(url: target)
+        req.httpMethod = method
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue(relay.token, forHTTPHeaderField: "x-pally-token")
+        req.setValue(relay.agent, forHTTPHeaderField: "x-pally-device")
+        if nativeOnly {
+            req.setValue("1", forHTTPHeaderField: "x-pally-native")
+        }
+        if let body {
+            req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        }
+        URLSession.shared.dataTask(with: req) { data, _, error in
+            if let error {
+                completion(.failure(IPCError(message: "Relay 请求失败：\(error.localizedDescription)")))
+                return
+            }
+            guard
+                let data,
+                let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+            else {
+                completion(.failure(IPCError(message: "Relay 响应不是 JSON")))
                 return
             }
             if (obj["status"] as? String) == "err" {
