@@ -216,6 +216,8 @@ impl Executor {
             risk: decision.risk.as_str().to_string(),
             allowed: decision.allowed,
             reason: decision.reason.clone(),
+            // 写进审计，回放时能对上「当时是哪一版策略」。
+            policy_version: decision.policy_version,
         };
 
         if !decision.allowed {

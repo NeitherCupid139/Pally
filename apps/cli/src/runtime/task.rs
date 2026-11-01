@@ -192,6 +192,9 @@ pub enum EventKind {
         risk: String,
         allowed: bool,
         reason: String,
+        /// 策略版本（`Engine::policy_version`）。旧事件没有该字段，反序列化按 0 处理。
+        #[serde(default)]
+        policy_version: u32,
     },
     /// 审批请求已创建 / 已决定。
     ApprovalRequested {
@@ -253,6 +256,7 @@ impl std::fmt::Display for EventKind {
                 risk,
                 allowed,
                 reason,
+                ..
             } => write!(
                 f,
                 "policy {} {} · {}",
@@ -313,6 +317,27 @@ impl TaskEvent {
         }
     }
 }
+
+
+    #[test]
+    fn policy_event_deserializes_without_version_for_old_rows() {
+        // 旧事件没有 `policy_version`：必须按 0 读回，而不是让整条事件解析失败。
+        let raw = r#"{"type":"policy_evaluated","risk":"R1","allowed":true,"reason":"x"}"#;
+        let ev: EventKind = serde_json::from_str(raw).expect("旧事件应可读");
+        match ev {
+            EventKind::PolicyEvaluated {
+                risk,
+                allowed,
+                policy_version,
+                ..
+            } => {
+                assert_eq!(risk, "R1");
+                assert!(allowed);
+                assert_eq!(policy_version, 0);
+            }
+            other => panic!("类型不符：{other:?}"),
+        }
+    }
 
 #[cfg(test)]
 mod tests {

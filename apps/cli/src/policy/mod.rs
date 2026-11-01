@@ -183,6 +183,8 @@ pub struct Decision {
     pub reason: String,
     /// 命中的授权（若有）。
     pub grant: Option<Grant>,
+    /// 产出该判定的策略版本（落审计，便于回放时对上「当时是哪一版策略」）。
+    pub policy_version: u32,
 }
 
 /// 分类规则：`action 前缀 → 基础风险`。可被配置覆盖，但**判定顺序固定**。
@@ -357,6 +359,7 @@ impl Engine {
                 requires_second_factor: false,
                 reason,
                 grant: None,
+                policy_version: self.policy_version,
             };
         }
         let base = self.base_risk(action);
@@ -416,9 +419,20 @@ impl Engine {
             requires_second_factor: risk.requires_second_factor() && needs_approval,
             reason: why.join("；"),
             grant,
+            policy_version: self.policy_version,
         }
     }
 }
+
+
+    #[test]
+    fn decision_carries_policy_version() {
+        // 审计要能回放「当时是哪一版策略」：版本随判定一起返回。
+        let e = Engine::permissive_local();
+        let d = e.evaluate(&Action::new("fs.read", "a.txt", serde_json::json!({})), 1_000);
+        assert_eq!(d.policy_version, e.policy_version);
+        assert!(d.policy_version >= 1);
+    }
 
 #[cfg(test)]
 mod tests {

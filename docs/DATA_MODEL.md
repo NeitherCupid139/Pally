@@ -235,7 +235,7 @@ R1 = 1800s、R2 = 900s、R3 = 300s、R0 = 0（无窗口）。
 | --- | --- | --- |
 | `task_created` | — | `insert_task` |
 | `state_changed` | `from`, `to` | 每次合法状态转移 |
-| `policy_evaluated` | `risk`, `allowed`, `reason` | 每次策略判定（可解释，落审计） |
+| `policy_evaluated` | `risk`, `allowed`, `reason`, `policy_version` | 每次策略判定（可解释，落审计；`policy_version` 于 2026-11-02 加入，旧事件缺该字段按 0 读） |
 | `approval_requested` | `approval_id` | 创建审批请求 |
 | `approval_decided` | `approval_id`, `approved`, `reason` | 批准 / 拒绝 / 过期 |
 | `tool_started` | `tool`, `idempotency_key`, `params_hash` | 工具开始执行前 |
