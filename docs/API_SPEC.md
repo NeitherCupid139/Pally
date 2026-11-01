@@ -115,7 +115,7 @@ sequenceDiagram
 | 方法族 | 端点 | 状态 |
 | --- | --- | --- |
 | `conversation.*` | —— | 未实现（会话正文默认本地、不上云，`ARCHITECTURE.md` §3.5） |
-| `task.*` | `POST /task/create`、`POST /task/run`、`GET /task/list`、`GET /task/show`、`POST /task/cancel`、`POST /task/steer` | 已实现（P0.8 / P0.9）。`resume` / `abandon` 仍只有 CLI 子命令（显式人工动作，不经 IPC） |
+| `task.*` | `POST /task/create`、`POST /task/run`、`GET /task/list`、`GET /task/show`、`POST /task/cancel`、`POST /task/steer`、`POST /task/resume`、`POST /task/abandon` | 已实现（P0.8 / P0.9；`resume`/`abandon` 于 2026-11-02 补齐 IPC 端点） |
 | `approval.*` | `GET /approval/list`、`POST /approval/decide` | 已实现（P0.3 / P0.11）；`decide` 后**真正执行**待决请求（G-8 关闭） |
 | `policy.*` | `POST /policy/evaluate` | 已实现（P0.3，只判定不执行） |
 | `grant.*` | —— | 未实现（P2.5 范围：授权持久化与撤销） |
@@ -479,7 +479,7 @@ flowchart LR
 | 项 | 现状 | 指向 |
 | --- | --- | --- |
 | `conversation.*` | 无端点 | 无独立编号；会话正文默认本地（`ARCHITECTURE.md` §3.5），数据模型见 `PRD.md` §7.1 |
-| `task.*` 取消/恢复/放弃 | 仅 CLI `resume` / `abandon`，无端点 | 无独立编号 |
+| `task.*` 取消/恢复/放弃 | **已实现**（`task/cancel` P0.9；`task/resume`、`task/abandon` 2026-11-02 补齐） | 无独立编号 |
 | `grant.*` 对外接口 | 未实现 | `apps/cli/README.md`「尚未实现」；P1/P2（`ROADMAP.md` §2、§3） |
 | `connector.*` | `src/connectors/` 为空 | P1（`ROADMAP.md` §2.1，Connector Host / 主动流水线 P1.4） |
 | 云侧控制面端点 | `apps/server` 为骨架，除 `/v1/health` 外返回 `501` | P1.1（`ROADMAP.md` §2.1） |

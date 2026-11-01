@@ -127,6 +127,8 @@ impl Server {
             .route("/v1/task/show", get(task_show))
             .route("/v1/task/cancel", post(task_cancel))
             .route("/v1/task/steer", post(task_steer))
+            .route("/v1/task/resume", post(task_resume))
+            .route("/v1/task/abandon", post(task_abandon))
             .route("/v1/audit/list", get(audit_list))
             .route("/v1/sync/events", get(sync_events))
             .route("/v1/sync/ack", post(sync_ack))
@@ -508,6 +510,26 @@ async fn task_steer(
     Json(req): Json<TaskActionReq>,
 ) -> ApiResult {
     let task = st.runtime.steer_task(&req.task_id).map_err(internal)?;
+    api_ok(TaskView::from(&task))
+}
+
+/// `task.resume`：人工恢复 `interrupted` 任务（显式动作，不自动重放）。
+async fn task_resume(
+    _auth: Authed,
+    State(st): State<Arc<Inner>>,
+    Json(req): Json<TaskActionReq>,
+) -> ApiResult {
+    let task = st.runtime.resume(&req.task_id).map_err(internal)?;
+    api_ok(TaskView::from(&task))
+}
+
+/// `task.abandon`：放弃 `interrupted` 任务（终态 `cancelled`）。
+async fn task_abandon(
+    _auth: Authed,
+    State(st): State<Arc<Inner>>,
+    Json(req): Json<TaskActionReq>,
+) -> ApiResult {
+    let task = st.runtime.abandon(&req.task_id).map_err(internal)?;
     api_ok(TaskView::from(&task))
 }
 
