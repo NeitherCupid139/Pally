@@ -10,7 +10,7 @@
 | 上游依据 | `ROADMAP.md` v0.23.0-draft §1.2 / §2.2 / §3.2；`PRD.md` v0.10.0-draft §8；`ARCHITECTURE.md` v0.12.0-draft §3.4、§7；`TECH_STACK.md` v0.3.0-draft §7；`shared/ui/COMPAT.md`；`apps/cli/README.md`、`apps/desktop/README.md`、`apps/mobile/README.md`、`apps/server/README.md` |
 | 下游文档 | 待补：`ACCEPTANCE-MATRIX.md`（P1.6，七端验收矩阵）；拟议门禁清单（见 §4.3） |
 
-> **状态声明（全文适用）**：本文记录的是**测试策略与门禁设计**，其中**当前只落地了极少数自动化用例**（见 §2.1 事实核对）。凡标注「待建」的用例与工具链都是**拟议**，不是已有能力；凡未实测的数值一律**不得**写成承诺（`PRD.md` §8 末尾、`docs/README.md` §4）。
+> **状态声明（全文适用）**：本文记录的是**测试策略与门禁设计**；自动化用例的**当前实际范围**见 §2.1 事实核对（单测 + 集成 + 契约 + 跨端 UI 逻辑/宿主 + 签名演练）。凡标注「待建」的用例与工具链都是**拟议**，不是已有能力；凡未实测的数值一律**不得**写成承诺（`PRD.md` §8 末尾、`docs/README.md` §4）。
 
 ---
 
@@ -41,9 +41,9 @@
 
 | 事实 | 结论 | 依据 |
 | --- | --- | --- |
-| `apps/cli` 的 `#[cfg(test)]` 用例 | **71 项，15 个模块** | `policy`（12）、`runtime::task`（6）、`approval`（5）、`store`（4+2+2+1）、`tools::idempotency`（2）、`reconnect`（4）、`proactive`（5）、`secret`（7）、`logging`（1，写出路径脱敏）、`session`（1，撕裂尾帧恢复）、`store::permission`（1）、`e2e`（2）、`federation`（9：身份轮换/信封时效/篡改/白名单与大小/TTL 夹取/重放与撤销/未知对端/默认不分享与规则 scope/一次性许可单次可用/**端到端加密往返与篡改拒绝**/回执签发者与签名校验/**默认不分享/只传白名单/许可不可重放/不传执行权限/Persona 不参与判定**）、`config`（1）、`runtime::approval_resume`（1） |
+| `apps/cli` 的 `#[cfg(test)]` 用例 | **84 项**（实测 `cargo test --lib`） | `policy`（12）、`runtime::task`（6）、`approval`（5）、`store`（4+2+2+1）、`tools::idempotency`（2）、`reconnect`（4）、`proactive`（5）、`secret`（7）、`logging`（1，写出路径脱敏）、`session`（1，撕裂尾帧恢复）、`store::permission`（1）、`e2e`（2）、`federation`（9：身份轮换/信封时效/篡改/白名单与大小/TTL 夹取/重放与撤销/未知对端/默认不分享与规则 scope/一次性许可单次可用/**端到端加密往返与篡改拒绝**/回执签发者与签名校验/**默认不分享/只传白名单/许可不可重放/不传执行权限/Persona 不参与判定**）、`config`（1）、`runtime::approval_resume`（1） |
 | `apps/cli/tests/` 集成 + 契约用例 | **8 项** | `e2e_task.rs`（4）、`contract_api.rs`（4） |
-| `apps/desktop` 的 `#[cfg(test)]` 用例 | **4 项** | `limits.rs`（分档护栏）、`packages.rs`（离线吊销策略、缺失资源回退）、`grant_tests`（模块 grant 无 loopback/高危能力） |
+| `apps/desktop` 的 `#[cfg(test)]` 用例 | **4 项**（实测 `cargo test`） | `limits.rs`（分档护栏）、`packages.rs`（离线吊销策略、缺失资源回退）、`grant_tests`（模块 grant 无 loopback/高危能力） |
 | NFR 专项用例 | **SEC-2 / REL-2 已落地** | 审批完整性 5 项（哈希/过期/重放/复用/TTL）+ 任务一致性 6 项（状态机）+ store 4 项（序号/非法转移/seq/缺失任务） |
 | `apps/cli/tests/` 集成测试目录 | **存在**（2 个文件、8 项用例） | `tests/e2e_task.rs`（4：离线任务到成功 / R2 闸门→批准→执行 / 越界拒绝不执行 / 幂等重试返回缓存）、`tests/contract_api.rs`（4：信封形状 / 错误信封与错误码 / TaskView 字段与状态枚举 / 契约骨架端点清单） |
 | Swift / Kotlin / TS 测试 | **不存在** | 全仓无 `*Test*` / `*spec*` 源文件 |
@@ -51,7 +51,7 @@
 | CI 配置 | **不存在** | 无 `.github/workflows` / `.gitlab-ci.yml` 等 |
 
 > 结论：自动化测试覆盖了**业务核心**（策略分级、审批完整性、任务状态机与事件序号、幂等键、路径边界、主动服务流水线、E2E 帧加密、退避重连、沙箱限额分档、签名包离线吊销），
-> 但**跨端 UI 层只有 iOS 自动化**（`apps/mobile/PallyUITests`，3 项 XCUITest），macOS 窗口与美感判断仍需人工；CI（`.github/workflows/ci.yml`，4 个 job 含 `ios-ui`）已建，待 GitHub 账号推送才真正运行。集成层与契约层已落地（`apps/cli/tests/`，8 项用例）。离线能力（`faux` provider + `PALLY_FAUX_TOOL`）
+> 但**跨端 UI 的宿主层只有 iOS 自动化**（`apps/mobile/PallyUITests`，3 项 XCUITest；逻辑层 `nsh test` 2 项），macOS 窗口与美感判断仍需人工；CI（`.github/workflows/ci.yml`，4 个 job 含 `ios-ui`）已建，待 GitHub 账号推送才真正运行。集成层与契约层已落地（`apps/cli/tests/`，8 项用例）。离线能力（`faux` provider + `PALLY_FAUX_TOOL`）
 > 已可支撑将来在 CI 里跑端到端用例（见 `apps/cli/README.md`）。
 
 ### 2.2 分层总表
