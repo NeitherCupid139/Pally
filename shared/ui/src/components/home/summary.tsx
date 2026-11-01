@@ -81,30 +81,6 @@ export function TasksTooltipCard(props: {
         boxShadow: "0 0 0 1px rgba(0,122,255,0.12), 0 12 32 rgba(0,0,0,0.10)",
       }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingBottom: 6 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <AppTile app="reminders" size={18} />
-          <Text style={{ fontSize: 12.5, fontWeight: "600", color: "#141414" }}>提醒与待办</Text>
-        </View>
-        <View
-          style={{
-            paddingHorizontal: 7,
-            paddingVertical: 2,
-            borderRadius: 999,
-            backgroundColor: props.needs > 0 ? "#FFF0E6" : "#EBF3FF",
-          }}
-        >
-          <Text
-            style={{
-              fontSize: 11,
-              fontWeight: "600",
-              color: props.needs > 0 ? "#D9640F" : "#007AFF",
-            }}
-          >
-            {props.needs > 0 ? `${props.needs} 件待确认` : `${props.working + props.done} 件今日事项`}
-          </Text>
-        </View>
-      </View>
 
       <View style={{ gap: 5 }}>
         {displayTasks().map((t) => {
@@ -193,15 +169,6 @@ export function MailTooltipCard(props: { unread: number }) {
         boxShadow: "0 0 0 1px rgba(25,118,210,0.12), 0 12 32 rgba(0,0,0,0.10)",
       }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingBottom: 6 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <AppTile app="mail" size={18} />
-          <Text style={{ fontSize: 12.5, fontWeight: "600", color: "#141414" }}>收件箱</Text>
-        </View>
-        <View style={{ paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999, backgroundColor: "#EBF3FF" }}>
-          <Text style={{ fontSize: 11, fontWeight: "600", color: "#007AFF" }}>{props.unread} 封未读</Text>
-        </View>
-      </View>
 
       <View style={{ gap: 5 }}>
         {mailList().map((m) => (
@@ -266,15 +233,6 @@ export function CalendarTooltipCard() {
         boxShadow: "0 0 0 1px rgba(255,59,48,0.12), 0 12 32 rgba(0,0,0,0.10)",
       }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingBottom: 6 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <AppTile app="calendar" size={18} />
-          <Text style={{ fontSize: 12.5, fontWeight: "600", color: "#141414" }}>今日日程</Text>
-        </View>
-        <View style={{ paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999, backgroundColor: "#FFECEA" }}>
-          <Text style={{ fontSize: 11, fontWeight: "600", color: "#C0392B" }}>{CALENDAR_EVENTS.length} 场安排</Text>
-        </View>
-      </View>
 
       <View style={{ gap: 5 }}>
         {CALENDAR_EVENTS.map((e) => (
@@ -318,17 +276,6 @@ export function SpendTooltipCard(props: { total: number }) {
         boxShadow: "0 0 0 1px rgba(226,98,44,0.12), 0 12 32 rgba(0,0,0,0.10)",
       }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingBottom: 6 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <MetricIcon name="circle-dollar-sign" bg="#FDEBE4" fg="#E2622C" size={18} />
-          <Text style={{ fontSize: 12.5, fontWeight: "600", color: "#141414" }}>今日账单</Text>
-        </View>
-        <View style={{ paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999, backgroundColor: "#FDEBE4" }}>
-          <Text style={{ fontSize: 11, fontWeight: "600", color: "#E2622C", fontVariant: ["tabular-nums"] }}>
-            共 ¥{props.total}
-          </Text>
-        </View>
-      </View>
 
       <View style={{ gap: 5 }}>
         {SPEND_ITEMS.map((s) => (
@@ -375,17 +322,6 @@ export function ExerciseTooltipCard(props: { totalKcal: number; totalMin: number
         boxShadow: "0 0 0 1px rgba(31,138,71,0.12), 0 12 32 rgba(0,0,0,0.10)",
       }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingBottom: 6 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <MetricIcon name="dumbbell" bg="#DFF0E4" fg="#1F8A47" size={18} />
-          <Text style={{ fontSize: 12.5, fontWeight: "600", color: "#141414" }}>运动与健身</Text>
-        </View>
-        <View style={{ paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999, backgroundColor: "#DFF0E4" }}>
-          <Text style={{ fontSize: 11, fontWeight: "600", color: "#1F8A47", fontVariant: ["tabular-nums"] }}>
-            {props.totalKcal} kcal · {props.totalMin} 分
-          </Text>
-        </View>
-      </View>
 
       <View style={{ backgroundColor: "rgba(0,0,0,0.025)", borderRadius: 10, padding: 8, gap: 5, marginBottom: 2 }}>
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
@@ -445,17 +381,6 @@ export function MoodTooltipCard() {
         boxShadow: "0 0 0 1px rgba(214,51,108,0.12), 0 12 32 rgba(0,0,0,0.10)",
       }}
     >
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingBottom: 6 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <MetricIcon name="heart" bg="#FCE9EF" fg="#D6336C" size={18} />
-          <Text style={{ fontSize: 12.5, fontWeight: "600", color: "#141414" }}>状态与心情</Text>
-        </View>
-        <View style={{ paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999, backgroundColor: "#FCE9EF" }}>
-          <Text style={{ fontSize: 11, fontWeight: "600", color: "#D6336C" }}>
-            状态 {currentMood.score}/10
-          </Text>
-        </View>
-      </View>
 
       <View style={{ gap: 5 }}>
         {MOOD_ITEMS.map((m) => (
