@@ -100,7 +100,8 @@ apps/mobile/scripts/drill-signing.sh
 ```bash
 # 控制面 + 数据面
 wrangler d1 create pally-control            # 记下 database_id 写进 wrangler.toml
-wrangler secret put PALLY_TICKET_SECRET
+# 数据面靠它验票：必须是**签发方**（CLI）的实例密钥；多实例用 TICKET_SECRETS（逗号分隔）
+wrangler secret put TICKET_SECRET < ~/.pally/ipc.key
 wrangler deploy                              # 记下 *.workers.dev 域名
 # 壳侧：ipc.json 加 relay 字段；iOS「连接」页填 relay base/agent/token
 

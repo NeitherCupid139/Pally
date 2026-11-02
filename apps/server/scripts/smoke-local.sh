@@ -15,6 +15,7 @@ LOG="$(mktemp)"
 WRANGLER=./node_modules/.bin/wrangler
 
 cleanup() {
+    kill "${EMU_PID:-}" 2>/dev/null || true
     kill "${WR_PID:-}" 2>/dev/null || true
     pkill -f "wrangler dev --port $PORT" 2>/dev/null || true
     rm -rf "$PERSIST"
@@ -30,8 +31,17 @@ echo "== 1. 建本地 D1 并导入 schema =="
 "$WRANGLER" d1 execute pally-control --local --persist-to "$PERSIST" --file=schema.sql >/dev/null 2>&1 \
     || fail "schema 导入失败"
 
+# 数据面用 `TICKET_SECRET` 验票，控制面用 D1 的 `instance_key` 签票；本地把两者
+# 设成同一把**固定**密钥，才能跑「签票 → 注册隧道」这条链（生产里对应
+# `wrangler secret put TICKET_SECRET < ~/.pally/ipc.key`）。
+SMOKE_KEY="1111111111111111111111111111111111111111111111111111111111111111"
+"$WRANGLER" d1 execute pally-control --local --persist-to "$PERSIST" \
+    --command "INSERT OR IGNORE INTO kv (k, v) VALUES ('instance_key', '$SMOKE_KEY')" >/dev/null 2>&1 \
+    || fail "预置 instance_key 失败"
+
 echo "== 2. 起 worker（本地模拟）=="
-"$WRANGLER" dev --port "$PORT" --persist-to "$PERSIST" --ip 127.0.0.1 >"$LOG" 2>&1 &
+"$WRANGLER" dev --port "$PORT" --persist-to "$PERSIST" --ip 127.0.0.1 \
+    --var "TICKET_SECRET:$SMOKE_KEY" >"$LOG" 2>&1 &
 WR_PID=$!
 B="http://127.0.0.1:$PORT"
 for _ in $(seq 1 60); do
@@ -80,5 +90,21 @@ code=$(curl -s -o /dev/null -w '%{http_code}' "$B/agent")
 code=$(curl -s -o /dev/null -w '%{http_code}' "$B/c/dev_0123456789abcdef0123456789abcdef/v1/health")
 [ "$code" = "502" ] || fail "/c/<dev> 无 agent 应 502，实际 $code"
 
+echo "== 9. 数据面帧转发（模拟 agent 注册 → 经 /c/ 转发）=="
+TUN=$(curl -s -X POST "$B/v1/device/register" -H 'content-type: application/json' -d '{"name":"tunnel"}')
+TD=$(echo "$TUN" | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["device_id"])') || fail "隧道设备注册失败"
+TS=$(echo "$TUN" | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["device_secret"])')
+TT=$(curl -s -X POST "$B/v1/auth/ticket" -H 'content-type: application/json'     -d "{\"device_id\":\"$TD\",\"device_secret\":\"$TS\"}" \
+    | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["ticket"])') || fail "隧道票据获取失败"
+
+node scripts/agent-emul.mjs "$PORT" "$TD" "$TT" >"$PERSIST/agent.log" 2>&1 &
+EMU_PID=$!
+disown "$EMU_PID" 2>/dev/null || true
+sleep 3
+grep -q REGISTERED "$PERSIST/agent.log" || fail "agent 未能注册：$(cat "$PERSIST/agent.log")"
+OUT=$(curl -s "$B/c/$TD/v1/health")
+echo "$OUT" | grep -q '"from":"emulated-agent"' || fail "隧道转发失败：$OUT"
+kill "$EMU_PID" 2>/dev/null || true
+
 echo
-echo "apps/server 本地冒烟通过：控制面全链路（含撤销）+ 数据面路由语义。"
+echo "apps/server 本地冒烟通过：控制面全链路（含撤销）+ 数据面路由语义 + 帧转发。"
