@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-ACCEPTANCE-RUNBOOK |
-| 文档版本 | v0.1.4-draft |
+| 文档版本 | v0.1.5-draft |
 | 状态 | 草案（执行手册，不是需求） |
 | 日期 | 2026-11-02 |
 | 上游依据 | `ROADMAP.md` P0.9–P0.16 / P1.6 / P1.9、`MATRIX.md` |
@@ -153,6 +153,8 @@ for h in stun.miwifi.com stun.chat.bilibili.com stun.cloudflare.com; do dig @223
 pally relay nat --interface en0 --server <ip1>:3478 --server <ip2>:3478 --server <ip3>:3478 --json
 ```
 
+**一条命令采点**：`apps/cli/scripts/nat-datapoint.sh [网卡]`——不带参数按默认路由（代理 TUN 会被标出），带 `en0` 之类物理网卡名则自动经 223.5.5.5 取真实 IP、绑网卡探测；输出 IP 脱敏的摘要与一行可直接贴进本节 / ROADMAP P3.3 的记录。换到第二个网络后各跑一次即可。
+
 `relay probe` 的隧道延迟同样受此影响（出站走默认路由）；要量物理路径的 Relay 延迟，先关掉代理 TUN 再跑。
 
 **判定**：记录 P50/P95 与隧道附加延迟，以及每个网络的 NAT 分类；若直连成立，需给出「省下的中转延迟」与「打洞成功率」（两端都是 EIM 才值得做互连实验）。**本地数字不可外推**（`COST-MODEL.md` §3 同一纪律）。
@@ -176,3 +178,4 @@ pally relay nat --interface en0 --server <ip1>:3478 --server <ip2>:3478 --server
 | v0.1.2-draft | 2026-11-02 | §1 / §2 已于当日人工执行并通过（P0.9–P0.13 收口，`ROADMAP.md` v1.40）；§1 顶栏 / 发送键判定行按现行 Kit 视觉改写（P0.14 / P0.16 已被 C-29 / C-33 覆盖，原「系统液态玻璃 / prominent 玻璃」期望已失效）。余项：§3 真机装包吊销（P1.9）、§4 成本账单（P1.7）、§5 第二网络（P3.3） |
 | v0.1.3-draft | 2026-11-02 | §5 补 `pally relay nat`（NAT 映射分类）命令、判读表与第一个数据点（本机当前网络：对称型）；判定项加入「每个网络的 NAT 分类」 |
 | v0.1.4-draft | 2026-11-02 | §5 数据点更正：物理网络为锥形（`--interface en0` + 真实 IP 实测），按默认路由测得的对称型是代理 TUN 隧道特征、作废；补「代理 TUN 陷阱」操作步骤（真实解析器取 IP + 绑物理网卡） |
+| v0.1.5-draft | 2026-11-02 | §5 补一条命令采点脚本 `apps/cli/scripts/nat-datapoint.sh`（默认路由 / 绑网卡两种路径本机均实跑通过） |
