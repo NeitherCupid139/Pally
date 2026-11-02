@@ -221,6 +221,7 @@ impl Runtime {
                 prompt_chars: prompt.chars().count(),
             },
             &self.store,
+            &self.config.data_dir,
         ) {
             let _ = self.store.append_system_note(&format!(
                 "插件 {} 拒绝创建任务（{}）：{}",
@@ -267,6 +268,7 @@ impl Runtime {
                 prompt_chars: task.prompt.chars().count(),
             },
             &self.store,
+            &self.config.data_dir,
         ) {
             let _ = self.store.append_event(
                 task_id,
@@ -327,6 +329,7 @@ impl Runtime {
         let limit_flag = Arc::clone(&step_limit_hit);
         let usage_store = self.store.clone();
         let usage_task = task_id.to_string();
+        let usage_data_dir = self.config.data_dir.clone();
         let counting: Arc<dyn Fn(LoopEvent) + Send + Sync> = Arc::new(move |ev: LoopEvent| {
             // 用量落库（PRD §7.1 UsageRecord；P1.7 成本基线原料）。
             if let LoopEvent::Usage {
@@ -353,17 +356,21 @@ impl Runtime {
                     now_ms(),
                 );
                 // 落库之后再喂插件（ADR-0014）：计费 / 配额只拿数字，不拿正文。
-                crate::plugin::installed().on_usage(&crate::plugin::UsageEvent {
-                    task_id: usage_task.clone(),
-                    provider: provider.clone(),
-                    model: model.clone(),
-                    input_tokens: *input,
-                    output_tokens: *output,
-                    cache_read_tokens: *cache_read,
-                    cache_write_tokens: *cache_write,
-                    total_tokens: *total,
-                    cost_usd: *cost_usd,
-                });
+                crate::plugin::installed().on_usage(
+                    &crate::plugin::UsageEvent {
+                        task_id: usage_task.clone(),
+                        provider: provider.clone(),
+                        model: model.clone(),
+                        input_tokens: *input,
+                        output_tokens: *output,
+                        cache_read_tokens: *cache_read,
+                        cache_write_tokens: *cache_write,
+                        total_tokens: *total,
+                        cost_usd: *cost_usd,
+                    },
+                    &usage_store,
+                    &usage_data_dir,
+                );
             }
             if let LoopEvent::ToolStarted { .. } = &ev {
                 let n = steps2.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;

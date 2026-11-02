@@ -100,7 +100,7 @@ impl Admission for DailyQuota {
 struct UsageLog;
 
 impl UsageSink for UsageLog {
-    fn on_usage(&self, ev: &UsageEvent) {
+    fn on_usage(&self, ev: &UsageEvent, _ctx: &PluginCtx) {
         eprintln!(
             "[quota-demo] 用量 task={} {}/{} tokens={} cost=${:.4}",
             &ev.task_id[..8.min(ev.task_id.len())],

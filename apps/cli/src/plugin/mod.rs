@@ -119,12 +119,22 @@ impl StoreReader {
 /// 一个插件在回调里的上下文：按它的声明装好能力，没声明的拿不到。
 pub struct PluginCtx {
     id: String,
+    data_dir: std::path::PathBuf,
     store: Option<StoreReader>,
 }
 
 impl PluginCtx {
     pub fn plugin_id(&self) -> &str {
         &self.id
+    }
+    /// 数据目录（`~/.pally`）。插件自己的状态放 `data_dir/plugins/<id>/`——
+    /// 不与核心表混用，`pally port export` 也不会带走它。
+    pub fn data_dir(&self) -> &std::path::Path {
+        &self.data_dir
+    }
+    /// 本插件的私有目录（不自动创建）。
+    pub fn plugin_dir(&self) -> std::path::PathBuf {
+        self.data_dir.join("plugins").join(&self.id)
     }
     /// 需要声明 [`Requirement::StoreRead`]；否则报错而不是静默给空。
     pub fn store(&self) -> Result<&StoreReader> {
@@ -159,9 +169,9 @@ pub struct UsageEvent {
 /// 用量接收器：计费 / 配额统计的原料。**不得阻塞**——同步回调，在观测器线程里跑。
 ///
 /// 系统边界提醒（paper §6.1）：向云端上报属于「对外发射」，不在可逆范围内——
-/// 插件自己要做持久化 + 游标 + 幂等，别在这个回调里直接发网络请求。
+/// 插件自己要做持久化（`ctx.plugin_dir()`）+ 游标 + 幂等，别在这个回调里直接发网络请求。
 pub trait UsageSink: Send + Sync {
-    fn on_usage(&self, ev: &UsageEvent);
+    fn on_usage(&self, ev: &UsageEvent, ctx: &PluginCtx);
 }
 
 /// 准入检查发生的时点。
@@ -462,7 +472,12 @@ impl PluginSet {
         &self.infos
     }
 
-    fn ctx_for(&self, id: &str, store: &crate::store::Store) -> PluginCtx {
+    fn ctx_for(
+        &self,
+        id: &str,
+        store: &crate::store::Store,
+        data_dir: &std::path::Path,
+    ) -> PluginCtx {
         let spec = self
             .ctxs
             .iter()
@@ -471,6 +486,7 @@ impl PluginSet {
             .unwrap_or(PluginCtxSpec { store_read: false });
         PluginCtx {
             id: id.to_string(),
+            data_dir: data_dir.to_path_buf(),
             store: spec.store_read.then(|| StoreReader {
                 store: store.clone(),
             }),
@@ -478,9 +494,16 @@ impl PluginSet {
     }
 
     /// 用量事件广播。插件 panic 不得拖垮运行时——逐个 `catch_unwind`。
-    pub fn on_usage(&self, ev: &UsageEvent) {
+    pub fn on_usage(
+        &self,
+        ev: &UsageEvent,
+        store: &crate::store::Store,
+        data_dir: &std::path::Path,
+    ) {
         for (owner, sink) in &self.hooks.usage_sinks {
-            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| sink.on_usage(ev)));
+            let ctx = self.ctx_for(owner, store, data_dir);
+            let r =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| sink.on_usage(ev, &ctx)));
             if r.is_err() {
                 tracing::error!(target: "pally::plugin", plugin = %owner, "UsageSink panic，已忽略");
             }
@@ -489,9 +512,14 @@ impl PluginSet {
 
     /// 准入 broker：先拒者胜。插件 panic 按「放行 + 告警」处理——插件坏了不能把
     /// 用户锁在门外；但 panic 只在没有任何插件拒绝时才等价于放行。
-    pub fn admit(&self, req: &AdmissionRequest, store: &crate::store::Store) -> Option<Denial> {
+    pub fn admit(
+        &self,
+        req: &AdmissionRequest,
+        store: &crate::store::Store,
+        data_dir: &std::path::Path,
+    ) -> Option<Denial> {
         for (owner, a) in &self.hooks.admissions {
-            let ctx = self.ctx_for(owner, store);
+            let ctx = self.ctx_for(owner, store, data_dir);
             let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| a.check(req, &ctx)));
             match r {
                 Ok(AdmissionDecision::Admit) => {}
