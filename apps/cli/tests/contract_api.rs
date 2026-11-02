@@ -337,6 +337,21 @@ async fn sync_resume_uses_global_position_not_task_seq() {
     assert_eq!(status, 409, "{v}");
     assert_eq!(v["error"]["code"], "cursor_regressed");
 
+    // 越界：确认的位置不可能超过事件总数 → 409 cursor_ahead（与「回退」区分）。
+    let ahead = serde_json::json!({
+        "schema_version": 1, "idempotency_key": "ack-4", "client": "t", "position": 9_999
+    });
+    let (status, v) = http(&addr, "POST", "/v1/sync/ack", &token, Some(&ahead), true).await;
+    assert_eq!(status, 409, "{v}");
+    assert_eq!(v["error"]["code"], "cursor_ahead");
+    assert!(
+        v["error"]["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("越界"),
+        "{v}"
+    );
+
     // 旧字段名 `seq` 仍被接受（serde alias）。
     let legacy = serde_json::json!({
         "schema_version": 1, "idempotency_key": "ack-3", "client": "t", "seq": 2

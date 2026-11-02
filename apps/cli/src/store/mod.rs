@@ -961,12 +961,24 @@ impl Store {
         })
     }
 
+    /// 全局事件条数（游标上界用）。
+    pub fn events_count(&self) -> Result<u64> {
+        self.with(|conn| {
+            let n: i64 = conn.query_row("SELECT COUNT(*) FROM task_events", [], |r| r.get(0))?;
+            Ok(n as u64)
+        })
+    }
+
     /// 推进游标。**只前进**：严格回退（旧连接的迟到重放 / 实现 bug）拒绝，
     /// 调用方回 409；同值重放幂等放行（NFR-REL-1）。
     ///
     /// `position` 是**全局位置**（`sync/events` 里每条事件的 `position`），
     /// 不是任务内 `seq`——早期实现把两者混用，跨任务续传会跳事件。
+    /// 另设**上界**：`position` 超过当前事件总数即拒绝（`cursor_ahead`），
+    /// 否则一个越界游标会让客户端永久停在流末尾。
     pub fn ack_sync(&self, client_id: &str, position: u64, now_ms: i64) -> Result<()> {
+        // 上界先算好：`with_mut` 里不能再进 `self.with`（同一把锁会自死锁）。
+        let total = self.events_count()?;
         self.with_mut(|conn| {
             let tx = conn.transaction()?;
             let cur: Option<i64> = tx
@@ -979,6 +991,13 @@ impl Store {
             match cur {
                 // seq == cur 是迟到重放（网络重试），幂等放行；
                 // 只有严格回退才拒绝（NFR-REL-1）。
+                // 上界：客户端只能确认「已经发给它的事件」；超出总数的位置
+                // 只可能来自实现 bug 或伪造，直接拒绝，避免游标永久跑在流末尾。
+                _ if position > total => {
+                    return Err(Error::store(format!(
+                        "同步游标越界：确认到 {position}，但事件总数只有 {total}"
+                    )));
+                }
                 Some(cur) if position < cur as u64 => {
                     return Err(Error::store(format!(
                         "同步游标回退：已 ack 到 {cur}，拒绝 {position}"

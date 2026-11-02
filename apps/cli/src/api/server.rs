@@ -724,15 +724,15 @@ async fn sync_ack(
 ) -> ApiResult {
     // `db()` 把错误统一成 ApiErr（类型丢失），无法在 await 侧判别 409；
     // 闭包里把 ack 结果折叠成 Ok(accepted)，拒绝时带出当前游标（409 文案用）。
-    let (accepted, cur) = db({
+    let (accepted, cur, reason) = db({
         let store = st.runtime.store.clone();
         let client_id = client.clone();
         move || {
             let cur = store.sync_cursor(&client_id)?;
-            let accepted = store
-                .ack_sync(&client_id, req.position, crate::util::now_ms())
-                .is_ok();
-            Ok((accepted, if accepted { req.position } else { cur }))
+            match store.ack_sync(&client_id, req.position, crate::util::now_ms()) {
+                Ok(()) => Ok((true, req.position, None)),
+                Err(e) => Ok((false, cur, Some(e.to_string()))),
+            }
         }
     })
     .await?;
@@ -742,11 +742,14 @@ async fn sync_ack(
             position: cur,
         })
     } else {
-        Err(err_json(
-            StatusCode::CONFLICT,
-            "cursor_regressed",
-            &format!("同步游标回退：已 ack 到 {cur}，拒绝 {}", req.position),
-        ))
+        // 回退与越界是两种不同的错：回退=迟到重放，越界=实现 bug / 伪造。
+        let reason = reason.unwrap_or_default();
+        let code = if reason.contains("越界") {
+            "cursor_ahead"
+        } else {
+            "cursor_regressed"
+        };
+        Err(err_json(StatusCode::CONFLICT, code, &reason))
     }
 }
 

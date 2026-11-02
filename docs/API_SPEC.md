@@ -413,8 +413,9 @@ sequenceDiagram
 | `invalid_device_credentials` | 401 | `POST /v1/auth/ticket` 凭据无效 | `设备凭据无效` |
 | `second_factor_required` | 400 | `approval.decide` 批准 R3 但缺 `second_factor` | `R3 动作需要二次认证` |
 | `not_found` | 404 | `task.show` / `approval.decide` 目标不存在 | `任务不存在` / `审批请求不存在` |
+| `cursor_regressed` | 409 | `sync/ack` 的位置**小于**已 ack 值（迟到重放） | `同步游标回退：已 ack 到 N，拒绝 M` |
+| `cursor_ahead` | 409 | `sync/ack` 的位置**超过事件总数**（实现 bug / 伪造） | `同步游标越界：确认到 N，但事件总数只有 M` |
 | `internal` | 500 | `internal()` 包装内部 `Error` | 透出内部错误文本 |
-| `bad_request` | 400 | 仅 `apps/server` 骨架（缺 `name`） | `缺少 name` |
 
 > 框架级错误（axum 的缺 JSON body、非法 JSON、方法/路径不匹配）**不经过**上述信封，返回 axum 默认响应。客户端应把「非 `application/json` 或非 `status` 字段」视为传输层错误单独处理。
 
