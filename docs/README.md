@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-DOCS |
-| 版本 | v0.15.3-draft |
+| 版本 | v0.15.4-draft |
 | 状态 | 草案 |
 | 最近更新 | 2026-10-24 |
 
@@ -53,6 +53,8 @@
 | `MATRIX.md` | 跨端验收矩阵：七端 × 交付面的逐项结论与已知差异 | 技术 |
 | `PUBLIC-COPY.md` | 对外文案口径、禁语清单与发布前核对表 | 产品 |
 | `ACCEPTANCE-RUNBOOK.md` | 剩余人工验收的执行手册（macOS 观感/原生面板、真机、真云、成本、NAT） | 技术 + 产品 |
+| `PROTOCOL.md` | 数据面线路协议：帧参考、close 语义、限额、错误码（ADR-0013） | 技术 |
+| `COST-MODEL.md` | 单用户成本口径：成本构成、模型成本算式、中转层实测、缺口清单 | 产品 + 技术 |
 | `adr/ADR-000N-*.md` | 单个决策的背景与后果 | 提出者 |
 | `CHANGELOG.md` | 暂停维护（0.x 草案期不记录，正式版起恢复） | — |
 
@@ -103,9 +105,9 @@
 
 | 计划文档 | 内容 | 触发阶段 |
 | --- | --- | --- |
-| `COST-MODEL.md` | 单用户成本口径与配额计算 | P1.7（需真实用量实测） |
+| （空） | 所有计划文档已交付；成本**数字**的缺口在 `COST-MODEL.md` §4，属 P1.7 实测而非缺文档 | — |
 
-> 已交付：`PUBLIC-COPY.md`（原计划外，P2.7 对外文案复核）
+> 已交付：`PUBLIC-COPY.md`（原计划外，P2.7 对外文案复核）、`COST-MODEL.md`（P1.7，2026-11-02；§4 三项账单缺口仍开放）
 
 > 已交付：`PROTOCOL.md`（原 `RELAY-PROTOCOL.md`，P1.2）、`MATRIX.md`（原 `ACCEPTANCE-MATRIX.md`，P1.6）、
 > 签名下发与宿主嵌入流程并入 `DEPLOYMENT.md` §5/§9（原 `NSH-INTEGRATION.md`，P1.9）。
@@ -134,3 +136,4 @@
 | v0.15.1-draft | 2026-10-24 | 移除 `apps/uikit`：§2 目录 README 说明不再提 uikit | — |
 | v0.15.2-draft | 2026-10-24 | 新增 `shared/components`（Layer 3 组件库）与 `apps/components`（画廊）：§2 目录 README 清单补两项 | — |
 | v0.15.3-draft | 2026-10-24 | Layer 3 定位校正为液态玻璃外壳（基础控件撤出） | — |
+| v0.15.4-draft | 2026-11-02 | 索引补 `PROTOCOL.md` 与 `COST-MODEL.md`（均已交付但未入索引）；§5 待补清单清空（`COST-MODEL.md` 移入已交付，缺的是账单数字不是文档）。含此前就地同步：`MATRIX.md` / `PUBLIC-COPY.md` / `ACCEPTANCE-RUNBOOK.md` 入索引 | — |

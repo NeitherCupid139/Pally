@@ -3,12 +3,12 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-TESTING |
-| 版本 | v0.1.3-draft |
+| 版本 | v0.1.4-draft |
 | 状态 | 草案 |
 | 首次成文 | 2026-10-24 |
 | 最近更新 | 2026-11-02 |
 | 上游依据 | `ROADMAP.md` v0.23.0-draft §1.2 / §2.2 / §3.2；`PRD.md` v0.10.0-draft §8；`ARCHITECTURE.md` v0.12.0-draft §3.4、§7；`TECH_STACK.md` v0.3.0-draft §7；`shared/ui/COMPAT.md`；`apps/cli/README.md`、`apps/desktop/README.md`、`apps/mobile/README.md`、`apps/server/README.md` |
-| 下游文档 | 待补：`ACCEPTANCE-MATRIX.md`（P1.6，七端验收矩阵）；拟议门禁清单（见 §4.3） |
+| 下游文档 | `MATRIX.md`（P1.6，七端验收矩阵，已交付）；`ACCEPTANCE-RUNBOOK.md`（人工验收手册）；拟议门禁清单（见 §4.3） |
 
 > **状态声明（全文适用）**：本文记录的是**测试策略与门禁设计**；自动化用例的**当前实际范围**见 §2.1 事实核对（单测 + 集成 + 契约 + 跨端 UI 逻辑/宿主 + 签名演练）。凡标注「待建」的用例与工具链都是**拟议**，不是已有能力；凡未实测的数值一律**不得**写成承诺（`PRD.md` §8 末尾、`docs/README.md` §4）。
 
@@ -31,7 +31,7 @@
 - **不重复规范**：产品需求以 `PRD.md` 为唯一权威；阶段与退出标准以 `ROADMAP.md` 为准；系统结构与安全边界以 `ARCHITECTURE.md` 为准；逐端选型与工具链锁定以 `TECH_STACK.md` 为准。本文只做**测试视角的收敛**，不另立定义。
 - **不复制图与表**：任务状态机规范定义在 `PRD.md` §4.4；安全边界清单在 `ARCHITECTURE.md` §7；本文需要时只给链接。
 - **不承诺数值**：性能 P50/P95（NFR-PERF-1）、成本（NFR-COST-1）等待实测项，本文只写**测法**与**口径**，不给结论值。
-- **不代替 `ACCEPTANCE-MATRIX.md`**：七端矩阵的**唯一权威**拟为 P1.6 的 `ACCEPTANCE-MATRIX.md`（`docs/README.md` §5），本文 §6 只给**当前事实**与填写口径。
+- **不代替 `MATRIX.md`**：七端矩阵的**唯一权威**是 P1.6 的 `MATRIX.md`（已交付），本文 §6 只给**当前事实**与填写口径。
 
 ---
 
@@ -242,7 +242,7 @@
 
 ## 6. 跨端验收矩阵（NFR-UX-1）
 
-> **唯一权威**拟为 P1.6 的 `ACCEPTANCE-MATRIX.md`（`docs/README.md` §5）。本表只给**当前事实**与填写口径，不替代它。七端＝iOS / Android / macOS / Windows / Linux / GPUI / Web（`ROADMAP.md` P1.6；`PRD.md` §3.5）。
+> **唯一权威**是 P1.6 的 `MATRIX.md`（已交付）。本表只给**当前事实**与填写口径，不替代它。七端＝iOS / Android / macOS / Windows / Linux / GPUI / Web（`ROADMAP.md` P1.6；`PRD.md` §3.5）。
 
 ### 6.1 当前事实（以仓库为准）
 
@@ -317,6 +317,7 @@
 | v0.1.1-draft | 2026-10-26 | NSH 锁版本 0.2.0 → 0.3.0（版本闸门随之）；静态检查内容不变 | — |
 | v0.1.2-draft | 2026-11-02 | ID-3 由「待建」改为「行为已实现（纯终端实测）」（结果未知语义，PERMISSIONS G-3）；§2.1 过期的「待建（拟议）」单测清单更正为已补齐并指向 §5 | — |
 | v0.1.3-draft | 2026-11-02 | 人工验收回填（`ROADMAP.md` v1.40）：§7 M-2 / M-3 / M-4 / M-5 / M-6 / M-9 标「已通过（2026-11-02）」，M-9 注明 P0.14 / P0.16 已被 Kit 覆盖、按现行视觉判定；§6.1 两壳状态由「留人工」改为已通过（P0.15 / P0.16 标已被覆盖） | — |
+| v0.1.4-draft | 2026-11-02 | 过期引用更正：`ACCEPTANCE-MATRIX.md`（待补）→ `MATRIX.md`（已交付）三处；下游文档补 `ACCEPTANCE-RUNBOOK.md` | — |
 
 ## 附：设备端签名演练（P1.9）
 

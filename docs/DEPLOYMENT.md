@@ -3,12 +3,12 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-DEPLOYMENT |
-| 版本 | v0.3.0-draft |
+| 版本 | v0.3.1-draft |
 | 状态 | 草案 |
 | 首次成文 | 2026-10-24 |
 | 最近更新 | 2026-11-02 |
 | 上游依据 | `PRD.md` v0.10.0-draft §2、§6、§8；`TECH_STACK.md` v0.3.0-draft §2–§7；`ROADMAP.md` v0.23.0-draft P0.12、P1.1–P1.10；`ARCHITECTURE.md` v0.12.0-draft §5 |
-| 下游文档 | `ROADMAP.md`（P1.8 托管部署与迁移的落地）；待补 `RELAY-PROTOCOL.md`、`COST-MODEL.md` |
+| 下游文档 | `ROADMAP.md`（P1.8 托管部署与迁移的落地）；`PROTOCOL.md`（数据面线路协议）、`COST-MODEL.md`（成本口径）均已交付 |
 
 > 本文回答一个问题：**怎么把 Pally 装起来、跑起来、升起来。**
 > 每一步都以仓库里**真实存在**的脚本与配置为准；尚未实现的部分明确标注并指向 ROADMAP 编号，
@@ -31,7 +31,7 @@
 - 逐端技术选型（为什么用这个语言/框架）→ 见 `TECH_STACK.md`。
 - 系统结构与组件职责 → 见 `ARCHITECTURE.md`。
 - 阶段排期与交付物状态 → 见 `ROADMAP.md`（本文只引用其编号与状态）。
-- Relay 帧格式、票据协议细节 → 见 `PRD.md` §6 与待补的 `RELAY-PROTOCOL.md`。
+- Relay 帧格式、票据协议细节 → 见 `PRD.md` §6 与 `PROTOCOL.md`（ADR-0013）。
 
 ---
 
@@ -411,3 +411,4 @@ CI 的 `ios-ui` job 会跑同一脚本。
 | v0.1.1-draft | 2026-10-26 | NSH 全链路 0.2.0 → 0.3.0：CLI、`nsh-engine` / `nsh-platform-macos`、iOS `NativeShell.xcframework` 同版本（§2 版本清单与两节前置说明同步） | — |
 | v0.2.0-draft | 2026-11-02 | §5 换成 P1.1/P1.2 真实现与 **Self-hosted 上线步骤**（wrangler d1 create/secret/deploy + 壳云端回退配置）；§8 换成已实现的 `pally port export/import`（替代「尚未落地」）；新增 §9 界面签名下发全链（keygen→certify→publish→verify→revoke，本地实测）；章节顺延 | — |
 | v0.3.0-draft | 2026-11-02 | §5 由「未真云部署」改为**已部署**（D1 `pally-control` 91f0fcd3… / WNAM、Worker pally-server.2694674113.workers.dev）；新增 §5.2 真云实测记录（控制面链路、数据面隧道 401/200、经隧道建任务、真实网络延迟 P50 769 ms / P95 935 ms、Cloudflare 边缘拦 Python-urllib UA 403、D1 每账号 10 个上限）；壳云端回退改为 `serve --relay` 自动写 `ipc.json` 的 `relay` 字段 | — |
+| v0.3.1-draft | 2026-11-02 | 过期引用更正：待补 `RELAY-PROTOCOL.md` → 已交付 `PROTOCOL.md`（两处）；`COST-MODEL.md` 标已交付 | — |

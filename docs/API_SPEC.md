@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-API-SPEC |
-| 版本 | v0.1.2-draft |
+| 版本 | v0.1.3-draft |
 | 状态 | 草案 |
 | 首次成文 | 2026-10-24 |
 | 最近更新 | 2026-11-02 |
@@ -23,7 +23,7 @@
 | | 内容 |
 | --- | --- |
 | **负责** | Typed Client API 的**线级契约**：传输与发现、鉴权、`/v1/*` 逐端点、请求/响应字段、错误码、`CONTRACT_VERSION` 规则、原生专用边界、宿主桥 `PallyBridge` v1 的事件与命令。 |
-| **不负责** | ① 类型定义本身——唯一真源在 `apps/cli/src/api/`（本文只摘录关键字段，**不复制完整类型表**）；② 业务语义（任务状态机、风险分级、策略求值、审批绑定规则）分别见 `PRD.md` §4.4、`PRD.md` §5、`ARCHITECTURE.md` §3；③ 云侧 Relay/Federation 线协议（P1/P2，见 `ROADMAP.md` §2、§3 与待补文档 `RELAY-PROTOCOL.md`）；④ 各端宿主壳的原生界面实现。 |
+| **不负责** | ① 类型定义本身——唯一真源在 `apps/cli/src/api/`（本文只摘录关键字段，**不复制完整类型表**）；② 业务语义（任务状态机、风险分级、策略求值、审批绑定规则）分别见 `PRD.md` §4.4、`PRD.md` §5、`ARCHITECTURE.md` §3；③ 云侧 Relay/Federation 线协议（P1/P2，见 `ROADMAP.md` §2、§3 与待补文档 `PROTOCOL.md`）；④ 各端宿主壳的原生界面实现。 |
 
 **契约与实现的关系**（`ARCHITECTURE.md` §2.4）：契约的**唯一真源在 `apps/cli/src/api/`**；`shared/ui` 的 TS 类型由这里导出，**不得手写**。本文是它的**规范说明**，不是第二真源——两者冲突时以 `apps/cli/src/api/` 为准。
 
@@ -505,3 +505,4 @@ flowchart LR
 | v0.1.0-draft | 2026-10-24 | 初稿 | — |
 | v0.1.1-draft | 2026-11-01 | 契约加法：`GET /task/list?brief=1`（result 截为预览）；`task/cancel` 语义补全（运行中任务真正中止，终态 `cancelled`） | v1 只增不改 |
 | v0.1.2-draft | 2026-11-02 | §4 补 `federation.*` 方法族（六个端点自 P2.2 / P2.4 / P3.1 起已在线但此前漏记）；§5 原生专用表补 `federation/send`、`mark-read`、`share`（是）与 `inbox`、`peers`（否）、`deliver`（不走 token，验投递证明）；§10 更正 `grant.*`（不新增，G-6 闭合）与云侧控制面（已上线）两行；头部版本号与「最近更新」对齐此前就地同步的 `sync/latest`、position 游标、`cursor_ahead`、`task/resume|abandon|dep|schedule|graph`、`usage`、`device/heartbeat|pubkey` | v1 只增不改 |
+| v0.1.3-draft | 2026-11-02 | §1「不负责」行的 `RELAY-PROTOCOL.md` 更正为已交付的 `PROTOCOL.md` | v1 只增不改 |
