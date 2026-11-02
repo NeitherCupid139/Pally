@@ -3,10 +3,10 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-DATA-MODEL |
-| 版本 | v0.1.0-draft |
+| 版本 | v0.1.2-draft |
 | 状态 | 草案 |
 | 首次成文 | 2026-10-24 |
-| 最近更新 | 2026-10-24 |
+| 最近更新 | 2026-11-02 |
 | 上游依据 | `PRD.md` §7（核心实体、事件字段）、§5（授权字段与风险等级）、§8（NFR 编号）；`ARCHITECTURE.md` §3.5（存储）、§1.1（`session/` 与 `store/` 边界）；`TECH_STACK.md` §1.4（`rusqlite` / 迁移） |
 | 下游文档 | `PERMISSIONS.md`（授权与审批）、`API_SPEC.md`（接口形状）、`COST-MODEL.md`（待补，P1.7）、`ROADMAP.md`（交付顺序） |
 
@@ -174,6 +174,14 @@ R1 = 1800s、R2 = 900s、R3 = 300s、R0 = 0（无窗口）。
 **幂等键的实际组成**：执行器（`tools/mod.rs`）用 `{task_id}:{step_seq}:{parameters_hash}`。
 `runtime/task.rs` 另有 `Task::idempotency_key()`，返回两段式 `{task_id}:{step_seq}`；
 **落库的是执行器的三段式键**，两段式方法当前未被写入路径使用——此处以执行器为准。
+
+**同表另有一类「结果未知」标记行**（2026-11-02，PERMISSIONS G-3）：键为
+`unknown:{task_id}:{tool}:{parameters_hash}`（**不含 `step_seq`**——它要识别的是同一任务里
+同一工具同一参数**跨步骤**的重放），`result` 存截断后的错误串。工具 runner 返回 `Err`
+（传输失败 / 取消 / 崩溃，副作用是否发生不可知）且该工具 `retryable=false` 时写入；
+下一次同参调用据此升级为人工确认；拿到已知结果后 `idempotent_delete` 删除。
+前缀 `unknown:` 与真实幂等键（以 UUID 开头）不会冲突；随 §7.2 的保留清理一起按
+`created_at` 删除。
 
 ### 3.6 `devices`
 
@@ -355,6 +363,7 @@ R1 = 1800s、R2 = 900s、R3 = 300s、R0 = 0（无窗口）。
 | --- | --- | --- | --- |
 | v0.1.0-draft | 2026-10-24 | 初稿 | — |
 | v0.1.1-draft | 2026-11-01 | §7.2：保留清理落地（`retention_days`，默认 30；serve 启动 + 每日清理 `task_events` 与 `idempotency`） | — |
+| v0.1.2-draft | 2026-11-02 | §3.5：`idempotency` 表新增「结果未知」标记行说明（`unknown:` 前缀键，不含 step；G-3）；头部版本号与变更记录对齐（此前头部仍写 v0.1.0） | — |
 
 ---
 

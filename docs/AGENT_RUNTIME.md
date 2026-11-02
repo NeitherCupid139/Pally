@@ -3,10 +3,10 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-AGENT-RUNTIME |
-| 版本 | v0.1.3-draft |
+| 版本 | v0.1.4-draft |
 | 状态 | 草案 |
 | 首次成文 | 2026-10-24 |
-| 最近更新 | 2026-10-30 |
+| 最近更新 | 2026-11-02 |
 | 上游依据 | `PRD.md` v0.10.0-draft §4.1–§4.5、§8；`ARCHITECTURE.md` v0.12.0-draft §1.1、§3.1–§3.5；`TECH_STACK.md` v0.3.0-draft §1；`ROADMAP.md` v0.23.0-draft §1.1；`adr/ADR-0002` v0.2.0-draft；`adr/ADR-0006` v0.3.0-draft；`apps/cli/README.md` |
 | 下游文档 | `API_SPEC.md`（端点级契约）、`DATA_MODEL.md`（表与字段）、`PERMISSIONS.md`（授权与审批）、`TESTING.md`（关键用例）；源码模块注释 |
 
@@ -385,9 +385,10 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 
 | 概念 | 实现 | 现状 |
 | --- | --- | --- |
-| 幂等键 | `task_id:step_seq:params_hash`（§7.3） | 稳定；`step_seq` 未递增（§13.2 G7） |
+| 幂等键 | `task_id:step_seq:params_hash`（§7.3） | 稳定；每次工具调用 `bump_step_seq` 递增（§13.2 G7 已闭合） |
 | 重复调用拦截 | `idempotent_lookup` 命中直接返回缓存文本 | 成立 |
-| 结果记账 | `idempotent_record(key, tool, outcome.text)` | 在错误返回前也会写入，失败文本同样会被缓存 |
+| 结果记账 | `idempotent_record(key, tool, outcome.text)` | 工具**自报失败**（`is_error`）也写入——那是已知结果，失败文本同样会被缓存 |
+| 结果未知 | runner 返回 `Err`（传输失败 / 取消 / 崩溃）：**不记幂等结果**，但落 `tool_finished ok=false` + Note；工具 `retryable=false` 时另落 `unknown:{task}:{tool}:{hash}` 标记（`idempotency` 表，不含 step） | 成立（G-3，2026-11-02）：下一次同参调用在 `Executor::execute` 放行路径上升级为人工确认（审批闸门，≥ R2）；拿到已知结果即清标记；`execute_approved` 不套该守卫 |
 | 未知结果 | `ExecOutcome` 只有 `Done` / `WaitingApproval` / `Denied` | **没有「未知」态**；`ARCHITECTURE.md` §3.4 的「未知结果需查询或人工确认」当前没有独立建模 |
 | 自动重试 | 无重试循环 | `retryable` 存在但未被消费 |
 | 外部不可幂等 | 无独立标记 | 只能用 `retryable = false` 表达，且没有消费方 |
@@ -537,11 +538,11 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 | --- | --- | --- | --- |
 | ~~G1~~ | `pally run` 的模型工具调用绕过 `Executor`（已修复） | 已闭合：通过 `GuardedRunner` 强制走 `Executor` 前置判定与审批拦截 | `Runtime::guarded_toolset` |
 | ~~G2~~ | IPC `approval.decide` 不执行 `pending_exec`（已修复） | 已闭合：IPC 批准时取 `pending_exec` 并异步执行 `execute_approved` | `api/server.rs::approval_decide` |
-| G3 | `rpi_*` 未完全收敛到 `loop/` | 「移除 `rpi` 只需重写 `loop/`」尚未成立 | `session/mod.rs`、`model/mod.rs` 直接引用 `rpi` 类型 |
-| G4 | 没有 JSON Schema 校验 | 参数不符合工具 schema 也会被执行 | `Executor::execute` 无校验；无 `jsonschema` 依赖 |
-| G5 | `retryable` / `declared_risk` 未被消费 | 重试与声明风险只是元数据 | `tools/mod.rs` 只写入 `ToolSpec` |
+| ~~G3~~ | `rpi_*` 未完全收敛到 `loop/`（核对 2026-11-02：已闭合） | 已闭合：全仓 grep `rpi_` 在 `loop/` 之外只剩 `lib.rs` 一行模块表注释；`session/` 经 `engine::harness`、`model/` 经 `engine::ModelDescriptor` 等别名取用，ADR-0006 判定标准成立 | `src/loop/mod.rs` 的 `harness` / `env` 子模块与类型别名 |
+| G4 | `Executor` 自身没有 JSON Schema 校验 | Agent Loop 路径由 `rpi-agent` 在调用前按工具 schema 校验（实测：`mail_read` 缺 `required` 的 `id` 在到达 runner 前即被拒）；`pally tool` 直调与 `execute_approved` 路径不校验，参数不符合 schema 也会交给 runner | `Executor::execute` 无校验；无 `jsonschema` 依赖 |
+| ~~G5~~ | `retryable` / `declared_risk` 未被消费（已修复 2026-11-02） | 已闭合：`retryable` 决定**结果未知**后能否自动重放（§8「结果未知」行，G-3）；`declared_risk` 作为**风险下限**喂给 `Engine::evaluate_with_floor`（`max(base_risk, floor)`，动态上调照常），`bash` 声明由 R3 对齐为 R2（与 `shell.exec` 基础分级一致，敏感命令仍由上调规则抬到 R3）；实测 `mail_send` 由默认 R1 变为 R2 并在审计原因里注明「工具声明下限 R2」 | `Registry::is_retryable` / `declared_risk`；`policy::Engine::evaluate_with_floor` |
 | ~~G6a~~ | `max_steps` / `task_timeout_secs` 未接线（已修复） | 已闭合：步数计数超限即取消并标记；墙钟超时用 `tokio::time::timeout` 转 `timed_out` | `Runtime::run_task` |
-| G6b | `log_body` 仍只是配置项 | 打开它不会改变任何日志行为 | 仅出现在 `config.rs` |
+| ~~G6b~~ | `log_body` 仍只是配置项（核对 2026-11-02：已闭合） | 已闭合：`Executor::run_audited` 开启时把工具输出全文落 debug 日志；`Runtime::run_task` 开启时落 assistant 回复全文、错误 Note 不截断（关闭时截 200 字）。默认关，正文不进日志（NFR-PRIV-1） | `tools/mod.rs`；`runtime/mod.rs` |
 | ~~G7~~ | `step_seq` 不递增（已修复） | 已闭合：`Executor` 每次执行前 `bump_step_seq`，幂等键按步骤区分 | `tools/mod.rs`；`store::bump_step_seq` |
 | ~~G8~~ | 没有取消入口（已修复） | 已闭合：`Runtime::signals` 注册 token，`cancel_task` / `POST /v1/task/cancel` 真正中止运行中的 agent | `runtime/mod.rs`；`api/server.rs` |
 
@@ -557,3 +558,4 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 | v0.1.1-draft | 2026-10-30 | §6.5 补「回答的呈现：OpenUI 程序块」：系统提示词拆成 `AGENT_RULES` + `UI_PROGRAM`，模型在结构化回答末尾出 ```` ```ui ```` 程序块，`shared/ui/src/ui-program.ts` 校验后升格为 `kind:"intelligent"` 卡片；`task.result` 契约不变 | — |
 | v0.1.2-draft | 2026-10-30 | §7.6 新增「外部工具：MCP」（ADR-0012）：`src/mcp/mod.rs` 只做 stdio 客户端（`initialize` / `tools/list` / `tools/call`），配置在 `<data_dir>/mcp.json`，工具名 `mcp__<server>__<tool>` 统一映射到 `mcp.call`（R2），`Registry` 懒加载挂载；§11.1 补路径 | — |
 | v0.1.3-draft | 2026-10-30 | 修复 G1/G2：`Runtime::run_task` 工具集通过 `GuardedRunner` 包装，Agent Loop 工具调用强制穿透 `Executor`（策略前置、审批闸门、幂等查重、审计记录）；遇 R2/R3 未决审批任务自动转 `waiting_approval` 并退出循环，支持终端与 IPC 批准后 `pending_exec` 接续执行 | — |
+| v0.1.4-draft | 2026-11-02 | §13.2 差距表与代码对齐：G3（`rpi_*` 收敛）与 G6b（`log_body`）核对为已闭合（文档滞后）；G5 关闭——`retryable` 进入「结果未知」语义（§8 新增行：runner `Err` 审计闭合 + 不可重试工具同参重放升级人工确认）、`declared_risk` 成为策略下限（`Engine::evaluate_with_floor`，`bash` 声明对齐 R2）；G4 改写为「Agent Loop 路径由 rpi-agent 校验、直调路径不校验」。§8 幂等表 `step_seq` 过期描述更正 | — |

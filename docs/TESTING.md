@@ -3,10 +3,10 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-TESTING |
-| 版本 | v0.1.1-draft |
+| 版本 | v0.1.2-draft |
 | 状态 | 草案 |
 | 首次成文 | 2026-10-24 |
-| 最近更新 | 2026-10-26 |
+| 最近更新 | 2026-11-02 |
 | 上游依据 | `ROADMAP.md` v0.23.0-draft §1.2 / §2.2 / §3.2；`PRD.md` v0.10.0-draft §8；`ARCHITECTURE.md` v0.12.0-draft §3.4、§7；`TECH_STACK.md` v0.3.0-draft §7；`shared/ui/COMPAT.md`；`apps/cli/README.md`、`apps/desktop/README.md`、`apps/mobile/README.md`、`apps/server/README.md` |
 | 下游文档 | 待补：`ACCEPTANCE-MATRIX.md`（P1.6，七端验收矩阵）；拟议门禁清单（见 §4.3） |
 
@@ -74,7 +74,7 @@
 - **已落地**：
   - `policy/mod.rs`：`read_is_r0_and_auto`、`secrets_escalate_to_r3`、`share_is_r2_and_needs_confirm_without_rule`、`rule_grant_auto_allows_narrow_scope`、`params_hash_is_order_insensitive`、`expired_grant_does_not_allow`。
   - `secret/mod.rs`：`redacts_api_keys`、`keeps_normal_text`。
-- **待建（拟议）**：`runtime` 状态机转移矩阵（含非法转移拒绝）、`approval` 绑定失效（哈希/过期/重放）、`store` 幂等键语义与 `schema_version` 迁移、`api` 的 `native_only` 判定。
+- **已补齐（2026-11-02 核对）**：上述曾列「待建」的 `runtime` 状态机转移矩阵、`approval` 绑定失效（哈希/过期/重放）、`store` 幂等键与事件序号、`api` 的 `native_only` 判定均已有用例，逐项见 §5 各表的「已实现」列（用例名可直接 grep）。
 
 **集成（CLI 端到端，拟建 `apps/cli/tests/`）**
 
@@ -202,7 +202,7 @@
 | --- | --- | --- | --- |
 | ID-1 | 重试不产生重复副作用 | 相同幂等键重试返回**上次结果**（`store::idempotent_lookup`），不重复执行 | **已实现**（`tools::idempotency_tests::same_step_key_returns_cached_without_executing`：命中缓存返回上次结果且工具调用计数为 0；`different_params_execute_fresh` 断言参数不同不被过度去重） |
 | ID-2 | 幂等键稳定 | 键来源为 `task_id` + `step_seq`（`ARCHITECTURE.md` §3.4）；重试时键不变 | **已实现**（`store::gap_tests::step_seq_increments`；步号每次调用递增，同参数跨步骤不再过度去重） |
-| ID-3 | 未知结果不当作失败 | 结果「未知」需查询或人工确认，而非直接重试（`ARCHITECTURE.md` §3.4） | 待建 |
+| ID-3 | 未知结果不当作失败 | 结果「未知」需查询或人工确认，而非直接重试（`ARCHITECTURE.md` §3.4） | **行为已实现**（2026-11-02，PERMISSIONS G-3）：runner 返回 `Err` 视为结果未知——不记幂等结果、审计落 `tool_finished ok=false` + Note；工具 `retryable=false` 时落 `unknown:` 标记，下一次同参调用在 `Executor::execute` 升级为人工确认（审批闸门 ≥ R2）；已知结果清标记。**纯终端实测**：`pally tool mail_read '{}'` → 批准 → runner `Err` → 审计 `tool_started/tool_finished error/note 结果未知…需人工确认` + `idempotency` 表出现 `unknown:` 行。自动化用例未建 |
 
 ### 5.4 崩溃恢复（NFR-REL-1）
 
@@ -315,6 +315,7 @@
 | --- | --- | --- | --- |
 | v0.1.0-draft | 2026-10-24 | 初稿 | — |
 | v0.1.1-draft | 2026-10-26 | NSH 锁版本 0.2.0 → 0.3.0（版本闸门随之）；静态检查内容不变 | — |
+| v0.1.2-draft | 2026-11-02 | ID-3 由「待建」改为「行为已实现（纯终端实测）」（结果未知语义，PERMISSIONS G-3）；§2.1 过期的「待建（拟议）」单测清单更正为已补齐并指向 §5 | — |
 
 ## 附：设备端签名演练（P1.9）
 

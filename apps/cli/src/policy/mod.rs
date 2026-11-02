@@ -373,6 +373,14 @@ impl Engine {
 
     /// 求值：返回可解释的判定。
     pub fn evaluate(&self, action: &Action, now: i64) -> Decision {
+        self.evaluate_with_floor(action, Risk::R0, now)
+    }
+
+    /// 带风险下限的判定：`floor` 是工具声明（`ToolSpec::declared_risk`）的
+    /// 「最多能造成的风险」——策略**只能上调，不能下调**（`ARCHITECTURE.md`
+    /// §3.3）。基础分级取 `max(base_risk, floor)`，动态上调规则照常生效。
+    /// `floor = R0` 等价于 [`Self::evaluate`]。
+    pub fn evaluate_with_floor(&self, action: &Action, floor: Risk, now: i64) -> Decision {
         // 边界优先于分级：越界直接拒绝（不可通过审批放行）。
         if let Some(reason) = self.fs_boundary_violation(action) {
             return Decision {
@@ -385,11 +393,20 @@ impl Engine {
                 policy_version: self.policy_version,
             };
         }
-        let base = self.base_risk(action);
+        let base = self.base_risk(action).max(floor);
         let (risk, mut why) = self.escalate(action, base);
         why.insert(
             0,
-            format!("基础分级 {}（{}）", base.as_str(), action.action),
+            if floor > self.base_risk(action) {
+                format!(
+                    "基础分级 {}（{}；工具声明下限 {}）",
+                    base.as_str(),
+                    action.action,
+                    floor.as_str()
+                )
+            } else {
+                format!("基础分级 {}（{}）", base.as_str(), action.action)
+            },
         );
 
         let grant = self

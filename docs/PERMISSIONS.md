@@ -3,10 +3,10 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-PERMISSIONS |
-| 版本 | v0.1.0-draft |
+| 版本 | v0.2.0-draft |
 | 状态 | 草案 |
 | 首次成文 | 2026-10-24 |
-| 最近更新 | 2026-10-24 |
+| 最近更新 | 2026-11-02 |
 | 上游依据 | `PRD.md` v0.10.0-draft §5、§8；`ARCHITECTURE.md` v0.12.0-draft §4.2、§7；`adr/ADR-0005-cross-bot-sharing-defaults.md`；`ROADMAP.md` v0.23.0-draft P0.3 / P0.4 / P0.11 / P0.12 / P2.5；代码 `apps/cli/src/{policy,approval,tools,api,secret,device}/` |
 | 下游文档 | `AGENT_RUNTIME.md`（执行路径与差距）、`API_SPEC.md`（接口形状与头矩阵）、`DATA_MODEL.md`（落库与事件）、`TESTING.md`（用例编号与门禁） |
 
@@ -267,13 +267,14 @@ hash       = SHA-256( action ‖ 0x00 ‖ resource ‖ 0x00 ‖ normalized )  //
 完整性硬约束：
 
 - **参数变化即失效。** 哈希不匹配 → 不批准；执行前 `execute_approved` 再校验一次。
-- **过期即失效。** 不存在「永久信任」；不允许把过期审批当成有效授权。执行侧的例外见下条。
-- **执行前过期未复核（缺口）。** `execute_approved` 只校验 `status == Approved` 与哈希，**不校验**
-  `expires_at`；因此「先批准、后延迟执行」跨越过期点时仍会执行（§12 G-2）。
+- **过期即失效。** 不存在「永久信任」；不允许把过期审批当成有效授权。决定侧与**执行侧**都复核：
+  `decide` 过期即置 `expired`；`execute_approved` 执行前再查 `is_expired`，「先批准、后延迟执行」
+  跨越过期点时**不执行**，审批行同步置 `expired`（原因「批准后未在有效期内执行」）并落 Note
+  （§12 G-2，2026-11-02 关闭）。
 - **不可跳过、不可超时自动通过。** 代码里没有「等待超时 → 自动批准」的分支；过期只会产生
   `expired`，不会自动放行（`ARCHITECTURE.md` §3.3；`NFR-REL-2`）。
-  边界例外：IPC 批准入口收到 `approved: true` 后**无条件**把任务从 `waiting_approval` 转 `running`，
-  即使该审批已在 `decide` 中变成 `expired`（此时不执行任何工具）；这是一个状态一致性缺口，见 §12 G-13。
+  IPC 批准入口只在审批**真正**变为 `approved` 时才把任务从 `waiting_approval` 转回 `running`；
+  过期 / 已拒绝分支不恢复任务并作废待执行请求（§12 G-13，已关闭）。
 - **决定只封存一次。** 审批状态是 `pending → approved | denied | expired`，不回退。
 
 已知实现细节（以代码为准，见 §12）：
@@ -349,7 +350,7 @@ hash       = SHA-256( action ‖ 0x00 ‖ resource ‖ 0x00 ‖ normalized )  //
 | 持续授权（`Grant`） | 设计：删除授权记录 + 本地规则失效（双保险） | 下一请求 | **未实现**：无表、无接口、无 CLI；`Engine.grants` 仅内存且默认空 → 没有可撤销的对象（P2.5） |
 | 设备 | `POST /v1/device/revoke` 或 `pally device revoke` → `devices.revoked_at` | **即时**：后续每次鉴权都查表，`active()` 为假即拒 | 已实现（P0.12）；重复撤销幂等，不改时间戳；`device_secret` 明文无法恢复 |
 | 连接票据 | 无独立撤销；靠撤销设备 | 该设备后续请求立即失败 | 票据是无状态 HMAC（`tk1.`，TTL 900 秒）；校验时查 `devices` |
-| 审批 | 到期（`expires_at`）；无「撤回已批准」接口 | `decide` 过期即置 `expired`；执行侧不复核（G-2） | 已实现（决定侧）；`execute_approved` 需补 `is_expired` 校验（P0.3） |
+| 审批 | 到期（`expires_at`）；无「撤回已批准」接口 | `decide` 过期即置 `expired`；`execute_approved` 执行前再复核 `is_expired`，过期不执行并把审批行置 `expired` | 已实现（决定侧 + 执行侧，G-2 已关闭 2026-11-02） |
 | 模型密钥 | `POST /v1/secret/clear`（原生专用） | 立即删除 Keychain 条目（或内存降级槽位） | 已实现（P0.6 / P0.11）；不经 Policy/Approval，原生界面人工操作即确认 |
 | 已下发 TSX 模块 | 签名吊销列表 + 版本回滚保护 | 设备端下次校验 | **未实现**：P0 只跑首方随包模块（P1.9）；「离线吊销状态过期即拒」策略尚待定义 |
 | 已接收的跨 Bot 数据 | —— | —— | **不可保证远程物理删除**：必须如实说明（P2.7） |
@@ -479,18 +480,18 @@ tool_started.params_hash
 
 | # | 场景 | 期望 | 现状 | 依据 |
 | --- | --- | --- | --- | --- |
-| T-01 | 模型或被诱导的外部事件直接调用工具，绕过审批 | 一切副作用必须过 Policy | **部分成立**：`Executor` 路径成立；`pally run` / `task.run` 的 Agent Loop 直连 `ToolRunner`，**不经过策略、审批、幂等** | 高危；见 §12 G-1 |
+| T-01 | 模型或被诱导的外部事件直接调用工具，绕过审批 | 一切副作用必须过 Policy | **成立**：`run_task` 只把 `guarded_toolset` 交给 Agent Loop——每个工具被 `GuardedRunner` 包住，调用一律进 `Executor::execute`（策略 → 审批闸门 → 幂等 → 审计）；`pally tool` 走 `exec_tool` 同一入口；主动流水线只产出建议、`accept` 才建任务再过同一管线 | §12 G-1 已关闭 |
 | T-02 | 批准后篡改参数再执行 | 哈希不匹配即失效，必须重新请求 | 执行前校验成立：`execute_approved` 用 `pending_exec` 的持久化参数重算哈希；决定入口传的是存库哈希（自比较），见 §5.4 | `AP-1` |
-| T-03 | 重放同一审批执行第二次副作用 | 同一次批准只能用一次 | 状态幂等 + 幂等缓存双重兜底；`pending_exec` 不删除，重复 `grant` 会再走一次执行（通常命中缓存） | `AP-3` / `ID-1` |
-| T-04 | 审批过期后仍执行 | 过期即拒绝 | 决定时置 `expired`；但 `execute_approved` **不复核** `is_expired`，已批准后延迟执行仍可通过 | `AP-2`；G-2 |
-| T-05 | 过期后重新发起同一动作 | 应创建新审批 | 复用未决审批且不查过期 → 拿回已过期的同一 `id`，无法批准（直到重启清理） | G-4 |
+| T-03 | 重放同一审批执行第二次副作用 | 同一次批准只能用一次 | 状态幂等 + 幂等缓存 + `pending_exec` **执行前先摘除**（至多一次；重复 `grant` 没有待执行请求可取） | `AP-3` / `ID-1` |
+| T-04 | 审批过期后仍执行 | 过期即拒绝 | **成立**：决定时置 `expired`；`execute_approved` 执行前再复核 `is_expired`，跨越过期点的延迟执行被拒并把审批行置 `expired`（IPC 路径实测：批准后过期 → 任务 `failed`、未执行、Note 落审计） | `AP-2`；G-2 已关闭 |
+| T-05 | 过期后重新发起同一动作 | 应创建新审批 | **成立**：`find_pending_approval` 只复用未过期的 pending，过期后重提请新建一条 | G-4 已关闭 |
 | T-06 | 沙箱模块伪造 `x-pally-native` | 模块不可达、不可决定 | 真正边界是能力授予（无 loopback 网络）；头只是兜底。若误授网络，伪造头即可绕过 | `PRD.md` §3.4；P0.11 |
 | T-07 | 设备撤销与在途请求竞态 | 撤销后后续请求立即失败 | 成立：每次鉴权查表；已在执行的动作不中断 | `PI-3` |
 | T-08 | 连接票据被复制重放 | 泄露窗口有限、可撤销 | 900 秒内可重放（bearer），无 nonce 去重；靠短 TTL + `device revoke` 收敛 | P0.12 |
-| T-09 | 「结果未知」时自动重试 | 不盲目重放，转查询/人工 | 无 `unknown` 状态；`Err` 不记幂等；靠「重启不自动重放 + 人工 resume」 | `ID-3`；G-3 |
-| T-10 | 同任务跨步骤相同参数 | 不应把两次合法调用折叠成一次 | `step_seq` 不递增 → 幂等键相同，只读会返回旧结果 | `ID-2`；G-5 |
+| T-09 | 「结果未知」时自动重试 | 不盲目重放，转查询/人工 | **成立**：工具 runner 返回 `Err`（传输失败 / 取消 / 崩溃）视为**结果未知**——不记幂等结果，但审计闭合（`tool_finished ok=false` + Note）；工具声明**不可重试**（`ToolSpec.retryable=false`：mail_*、全部 MCP 外挂）时落 `unknown:` 标记，**下一次同参调用**在 `Executor::execute` 被升级为人工确认（审批闸门，风险 ≥ R2），批准后才执行；拿到已知结果即清标记。声明可重试的工具（内建 fs/bash/echo）照常放行。重启仍不自动重放、人工 `resume` 不变 | `ID-3`；G-3 已关闭 |
+| T-10 | 同任务跨步骤相同参数 | 不应把两次合法调用折叠成一次 | **成立**：每次工具调用 `bump_step_seq`，幂等键 `task:step:params_hash` 按步骤区分 | `ID-2`；G-5 已关闭 |
 | T-11 | 密钥明文外泄（接口/日志/落盘） | 永不回明文 | 成立：`secret.status` 只回 `configured/length/backend`；Keychain（或显式内存降级）；日志脱敏 | `NFR-PRIV-1`；P0.11 |
-| T-12 | 未授权跨 Bot 外发 | 默认逐次确认，只传白名单字段 | R2 默认确认成立；白名单内容、接收方隔离未实现（授权不可创建） | `P2.3` / `P2.4` |
+| T-12 | 未授权跨 Bot 外发 | 默认逐次确认，只传白名单字段 | **成立**：`authorize_share` 默认不分享（无一次性许可且无覆盖规则即拒）；`validate_fields` 白名单 8 字段 + 大小上限 + 禁嵌套；接收方按对端公钥隔离、许可/规则按 peer 绑定 | `P2.3` / `P2.4` / `P2.5`（已完成） |
 | T-13 | 本机 IPC 被局域网访问 | 仅 loopback | 默认 `127.0.0.1:0`；`config.validate()` 只拒绝 `0.0.0.0` / `[::]`（黑名单，不是白名单），配成其它非 loopback 地址可绕过；未见限流实现 | `PRD.md` §6.3；P0.8 |
 
 补充说明：
@@ -509,9 +510,9 @@ tool_started.params_hash
 
 | # | 现状 | 对权限结论的影响 | 归属 |
 | --- | --- | --- | --- |
-| G-1 | Agent Loop 不经过 `Executor` | 该路径上策略、审批闸门、幂等、工具审计全部不生效 | P0.3 / P0.4 |
-| G-2 | `execute_approved` 不复核审批 `expires_at` | 「过期即失效」在「先批准、后延迟执行」场景不成立 | P0.3 |
-| G-3 | 无「未知结果」状态，`retryable` 未被消费 | 无法按工具声明决定「能否自动重试」 | P0.4 |
+| G-1 | ~~Agent Loop 不经过 `Executor`~~ **已关闭（核对 2026-11-02）** | `Runtime::run_task` 只把 `guarded_toolset(task_id)` 交给 Agent Loop：每个工具被 `tools::GuardedRunner` 包住，`run()` 一律进 `Executor::execute`（策略 → 审批闸门 → 幂等 → 审计），前序工具已停闸门时后序直接 `terminate`；`pally tool` 走 `exec_tool` 同一入口。该缺口此前已在代码里闭合，本条是文档滞后的更正 | — |
+| G-2 | ~~`execute_approved` 不复核审批 `expires_at`~~ **已关闭（2026-11-02）** | `execute_approved` 在状态与哈希校验之后再查 `is_expired(now)`：过期即**不执行**，审批行置 `expired`（原因「批准后未在有效期内执行」）并落 Note；IPC `approval.decide` 路径实测：批准后过期 → 任务 `failed`、工具未执行 | — |
+| G-3 | ~~无「未知结果」状态，`retryable` 未被消费~~ **已关闭（2026-11-02）** | 工具 runner 返回 `Err` 视为**结果未知**：不记幂等结果，但审计闭合（`tool_finished ok=false` + Note 写明「可重试 / 需人工确认」）；`Registry::is_retryable` 消费 `ToolSpec.retryable`（未登记元信息的 MCP 外挂按不可重试）——不可重试工具落 `unknown:{task}:{tool}:{hash}` 标记（`idempotency` 表，不含 step），**下一次同参调用**在 `execute` 的放行路径上升级为人工确认（审批闸门，风险 ≥ R2，Note 说明原因），`execute_approved` 不再套该守卫（人工批准即确认）；拿到已知结果即清标记。默认配置下非可重试工具都先被策略闸门拦住，该升级分支是对 grant 自动放行与未来工具的确定性兜底 | — |
 | G-4 | ~~审批复用不过滤已过期 `pending`~~ **已关闭（2026-11-02）** | `find_pending_approval` 只复用 `expires_at = 0` 或未过期的 pending；回归测试（过期后重提请新建一条、未过期复用） | — |
 | G-5 | ~~`step_seq` 不递增~~ **已关闭（2026-11-02）** | 每次工具调用 `bump_step_seq` 递增（幂等键＝task:step:params_hash）；单测覆盖 | — |
 | ~~G-7b~~ | **已闭合（2026-11-02）**：`policy_evaluated` 事件带 `grant_id`（`Grant::id()`，由主体/动作/资源/scope/recipient/mode 派生，**不含 `expires_at`**——续期不改变授权身份）；有授权时审计可直接指到那一条 | 已闭合 | P0.3 |
@@ -549,3 +550,4 @@ tool_started.params_hash
 | 版本 | 日期 | 变更 | 作者 |
 | --- | --- | --- | --- |
 | v0.1.0-draft | 2026-10-24 | 初稿 | — |
+| v0.2.0-draft | 2026-11-02 | **G-1 / G-2 / G-3 关闭，威胁表与事实对齐**：G-1 是文档滞后（`run_task` 早已只把 `GuardedRunner` 包装的工具交给 Agent Loop）；G-2 新增执行侧 `is_expired` 复核（过期不执行、审批行置 `expired`、落 Note，IPC 路径实测）；G-3 新增「结果未知」语义（runner `Err` 审计闭合 + 不可重试工具的同参重放升级为人工确认，`Registry::is_retryable` 首次消费 `ToolSpec.retryable`）。§5 完整性硬约束、§10 撤销表、§11 威胁表 T-01/T-03/T-04/T-05/T-09/T-10/T-12 按代码现状改写（此前 G-4/G-5/G-8/G-13 关闭后这些行未同步） | — |

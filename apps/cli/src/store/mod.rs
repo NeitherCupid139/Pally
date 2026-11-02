@@ -1308,6 +1308,17 @@ impl Store {
         })
     }
 
+    /// 删除一条幂等记录（幂等：不存在也不报错）。
+    ///
+    /// 用于清掉「结果未知」标记（`tools::unknown_key`）：同一任务里同一工具
+    /// 同一参数再次拿到**已知**结果后，标记即失去意义。
+    pub fn idempotent_delete(&self, key: &str) -> Result<()> {
+        self.with(|conn| {
+            conn.execute("DELETE FROM idempotency WHERE key = ?1", params![key])?;
+            Ok(())
+        })
+    }
+
     // ---------- 保留清理（retention）----------
 
     /// 清理 `created_at` 早于 cutoff 的事件，返回删除条数。

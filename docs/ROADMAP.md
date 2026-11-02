@@ -3,10 +3,10 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-ROADMAP |
-| 文档版本 | v0.24.0-draft |
+| 文档版本 | v1.37.0-draft |
 | 状态 | 草案（评审中，日期为目标不是承诺） |
 | 首次成文 | 2026-10-22 |
-| 最近更新 | 2026-10-24 |
+| 最近更新 | 2026-11-02 |
 | 上游依据 | `PRD.md` v0.10.0-draft §10 |
 | 下游文档 | `ARCHITECTURE.md`、`docs/adr/` |
 
@@ -53,8 +53,8 @@
 | P0.1 | CLI 骨架：子命令（`run`/`task`/`approval`/`audit`/`policy`/`serve`）+ `loop/` 接入 `rpi-agent`/`rpi-ai` + Task Store（SQLite） | v0.1.0 | 已完成 | 纯终端可创建、恢复、查询任务 |
 | P0.1b | Session 层接入 `rpi-harness`（session 树 + JSONL + 崩溃恢复） | v0.1.0 | 已完成 | 崩溃后从最后提交帧恢复，不重放整轮 |
 | P0.2 | 持久化任务状态机 + `waiting_approval` 闸门 | v0.1.0 | 已完成 | 状态机不可跳过审批态 |
-| P0.3 | Policy Engine（R0–R3 分级）+ Approval Service（终端交互式审批） | v0.1.0 | 已完成 | 参数哈希变化即失效；过期即失效；判定事件带 `policy_version`（2026-11-02 实测：`{risk:R2, allowed:false, reason:…, policy_version:1}`） | — |
-| P0.4 | Tool Registry + 进程内受控工具接口 + 幂等键 | v0.2.0 | 已完成 | 重试不产生重复副作用 |
+| P0.3 | Policy Engine（R0–R3 分级）+ Approval Service（终端交互式审批） | v0.1.0 | 已完成 | 参数哈希变化即失效；过期即失效；判定事件带 `policy_version`（2026-11-02 实测：`{risk:R2, allowed:false, reason:…, policy_version:1}`）；过期在**执行侧**也复核（G-2，2026-11-02：批准后越过 `expires_at` 不执行）；工具声明风险是策略**下限**（`evaluate_with_floor`，实测 `mail_send` R2） |
+| P0.4 | Tool Registry + 进程内受控工具接口 + 幂等键 | v0.2.0 | 已完成 | 重试不产生重复副作用；**结果未知不盲目重放**（G-3，2026-11-02：runner `Err` 审计闭合，不可重试工具的同参重放升级为人工确认） |
 | P0.5 | Model Gateway（`ModelProvider` 可替换）+ BYOK 配置 | v0.2.0 | 已完成 | 换一家 provider 不改 Agent Loop |
 | P0.6 | Secret Store（OS Keychain）+ 日志脱敏 | v0.2.0 | 已完成 | 日志无 Key、无正文 |
 | P0.7 | Event Store + Audit Log（`event_id`/`seq`/`schema_version`） | v0.2.0 | 已完成 | `pally audit` 可回溯每个动作到授权记录 |
@@ -336,3 +336,4 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | v1.34.0-draft | 2026-11-02 | **游标上界（P1.3 健壮性）**：`ack_sync` 增加「位置不得超过事件总数」判定（`events_count()` 在进锁前取，避免自死锁），越界返回 409 **`cursor_ahead`**；`sync/ack` 的失败原因不再统一写成「回退」，而是回传存储层原话。契约用例扩展：`position=9999` → 409 `cursor_ahead` 且消息含「越界」；`API_SPEC` 错误码表补该行 | — |
 | v1.35.0-draft | 2026-11-02 | **apps/server 首次真实执行：控制面全线 500 的接线错误**。`src/index.ts` 把 env 包成 `{ Bindings: env }` 传给 `app.fetch`，而 Hono 的第二参数就是 `c.env` → `c.env.DB === undefined`，所有 D1 路由 500（`/v1/health` 不碰 DB，所以健康检查一直是绿的，掩盖了问题）。改为 `app.fetch(request, env, ctx)`。随后用 wrangler 本地模拟（Miniflare + D1 + TunnelDO 绑定）跑通：注册 → 列表 → 换票 → 心跳 → 公钥 → 撤销 → 换票 401；数据面 `/agent` 非 WS=426、`/c/<dev>/…` 无 agent=502。新增 `apps/server/scripts/smoke-local.sh`（含断言）并接入 CI `server` job；**有效性已证**：把接线改回 `{ Bindings: env }` → 冒烟在注册步失败 | — |
 | v1.36.0-draft | 2026-11-02 | **数据面帧转发的本机实测 + 手册密钥名纠正**：新增 `apps/server/scripts/agent-emul.mjs`（极简 agent：注册、hreq→hres/hchunk/hend），冒烟脚本预置固定 `instance_key` 并用 `--var TICKET_SECRET:<同值>` 启动，使「控制面签票 → 数据面验票」在本机闭环；实测 `GET /c/<dev>/v1/health` 返回 agent 生成的 200 包体。**运营前提写实**：`TICKET_SECRET(S)` 必须是签发方（CLI）实例密钥——`ACCEPTANCE-RUNBOOK` 原写 `PALLY_TICKET_SECRET`（代码不读这个名字，照做会让数据面永远报「Relay has no ticket secret」），已改为 `wrangler secret put TICKET_SECRET < ~/.pally/ipc.key` 并注明多实例用 `TICKET_SECRETS` | — |
+| v1.37.0-draft | 2026-11-02 | **PERMISSIONS §12 残余缺口 G-1 / G-2 / G-3 关闭 + 工具声明风险成为策略下限**：① G-1 核对为文档滞后（`run_task` 早已只把 `GuardedRunner` 包装的工具交给 Agent Loop；威胁表 T-01 由「部分成立」改为「成立」）；② G-2——`execute_approved` 执行前复核 `is_expired`：过期**不执行**、审批行置 `expired`（「批准后未在有效期内执行」）、落 Note；IPC `approval.decide` 路径实测（批准后过期 → 任务 `failed`、工具未执行）；③ G-3——「结果未知」语义：runner `Err` 不记幂等但审计闭合（`tool_finished ok=false` + Note），`Registry::is_retryable` 首次消费 `ToolSpec.retryable`——不可重试工具（mail_*、全部 MCP 外挂）落 `unknown:{task}:{tool}:{hash}` 标记（`idempotency` 表，不含 step），下一次同参调用在放行路径升级为人工确认（审批闸门 ≥ R2），已知结果清标记，`execute_approved` 不套该守卫；终端实测（`pally tool mail_read '{}'` → 批准 → `Err` → 审计 `tool_started / tool_finished error / note 结果未知…需人工确认` + 标记行）；④ `declared_risk` 成为策略下限（`Engine::evaluate_with_floor`，`max(base, floor)`，动态上调照常；`bash` 声明由 R3 对齐为 R2，与 `shell.exec` 基础分级一致）——实测 `mail_send` 由默认 R1 升为 R2 且审计原因注明「工具声明下限 R2」，`rm -rf … .env` 仍上调 R3。文档：PERMISSIONS v0.2.0（§5 / §10 / §11 威胁表 T-01/03/04/05/09/10/12 与代码对齐）、AGENT_RUNTIME v0.1.4（G3 / G5 / G6b 闭合、G4 改写为「Agent Loop 路径由 rpi-agent 校验、直调路径不校验」）、TESTING v0.1.2（ID-3 行为已实现）、DATA_MODEL v0.1.2（`unknown:` 行）。仍开放：PERMISSIONS G-9（二次认证内容校验归宿主原生路径）、AGENT_RUNTIME G4。workspace clippy 0 警告 | — |

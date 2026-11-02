@@ -34,9 +34,11 @@ pub struct ToolSpec {
     pub name: String,
     pub description: String,
     pub schema: Value,
-    /// 一次调用最多能造成的风险（策略可再上调，不可下调）。
+    /// 一次调用最多能造成的风险：作为策略判定的**下限**喂给
+    /// `Engine::evaluate_with_floor`（策略可再上调，不可下调）。
     pub declared_risk: Risk,
-    /// 是否声明可重试（决定未知结果时能否自动重试）。
+    /// 是否声明可重试：决定**结果未知**（runner 返回 `Err`）后，同参调用能否
+    /// 自动重放——`false` 时下一次同参调用升级为人工确认（G-3）。
     pub retryable: bool,
 }
 
@@ -97,14 +99,18 @@ impl Registry {
         })
     }
 
-    /// 内置工具默认风险按工具名推导（与 `policy::BASE_RULES` 对齐）。
+    /// 内置工具的声明风险按工具名推导。这是策略判定的**下限**（`Engine::
+    /// evaluate_with_floor`：只能上调，不能下调），所以必须与 `policy::BASE_RULES`
+    /// 的基础分级一致或更低——写高了等于绕过 BASE_RULES 单方面抬级。
+    /// `bash` 的基础分级是 R2（`shell.exec`），敏感 / 不可逆命令由动态上调规则
+    /// 抬到 R3，不在这里一刀切。
     pub fn register(&mut self, runner: Arc<dyn ToolRunner>, retryable: bool) {
         let name = runner.name().to_string();
         let declared_risk = match name.as_str() {
             "read" | "ls" | "grep" | "find" | "mail_list" | "mail_read" => Risk::R0,
             "write" | "edit" => Risk::R1,
-            "mail_send" => Risk::R2,
-            "bash" => Risk::R3, // 任意命令：默认最高（敏感/不可逆会再确认）
+            "mail_send" => Risk::R2, // 对外通信：与 BASE_RULES `mail.send` 同级
+            "bash" => Risk::R2,      // 任意命令：与 BASE_RULES `shell.exec` 同级
             _ => Risk::R1,
         };
         self.specs.insert(
@@ -118,6 +124,15 @@ impl Registry {
             },
         );
         self.runners.insert(name, runner);
+    }
+
+    /// 工具声明的风险下限（喂给 `Engine::evaluate_with_floor`）。
+    /// 未登记元信息的工具（MCP 外挂）不设下限——其分级由 `mcp.call` 规则决定。
+    pub fn declared_risk(&self, name: &str) -> Risk {
+        self.specs
+            .get(name)
+            .map(|s| s.declared_risk)
+            .unwrap_or(Risk::R0)
     }
 
     pub fn names(&self) -> Vec<String> {
@@ -134,6 +149,14 @@ impl Registry {
 
     pub fn specs(&self) -> Vec<&ToolSpec> {
         self.specs.values().collect()
+    }
+
+    /// 工具是否声明「可重试」（结果未知时能否自动重放，G-3）。
+    ///
+    /// 未登记元信息的工具（MCP 外挂）一律按**不可重试**处理——宿主不知道
+    /// 它的副作用语义，宁可多问一次人。
+    pub fn is_retryable(&self, name: &str) -> bool {
+        self.specs.get(name).map(|s| s.retryable).unwrap_or(false)
     }
 
     pub fn get(&self, name: &str) -> Option<&Arc<dyn ToolRunner>> {
@@ -197,8 +220,13 @@ impl Executor {
     }
 
     /// 先求值策略（不执行），供 UI 预览「这个动作属于哪一级」。
+    /// 与 `execute` 同一口径：带工具声明的风险下限。
     pub fn evaluate(&self, req: &ExecRequest) -> Decision {
-        self.policy.evaluate(&self.action_of(req), now_ms())
+        self.policy.evaluate_with_floor(
+            &self.action_of(req),
+            self.registry.declared_risk(&req.tool),
+            now_ms(),
+        )
     }
 
     /// 执行一次工具调用。
@@ -211,7 +239,12 @@ impl Executor {
             .ok_or_else(|| Error::tool(&req.tool, "工具未注册"))?
             .clone();
         let action = self.action_of(&req);
-        let decision = self.policy.evaluate(&action, now_ms());
+        // 工具声明的风险是下限：策略只能上调，不能下调（ToolSpec::declared_risk）。
+        let decision = self.policy.evaluate_with_floor(
+            &action,
+            self.registry.declared_risk(&req.tool),
+            now_ms(),
+        );
         let policy_event = EventKind::PolicyEvaluated {
             risk: decision.risk.as_str().to_string(),
             allowed: decision.allowed,
@@ -248,13 +281,52 @@ impl Executor {
 
         // 幂等键：task_id + step_seq（ARCHITECTURE §3.4）。
         // 放行路径：策略判定与 ToolStarted 同事务批量落库（一次 WAL 提交）。
+        let params_hash = action.parameters_hash();
+
+        // G-3（NFR-REL-2）：上一次**同参**调用结果未知（传输失败 / 取消 /
+        // 崩溃——不知道副作用有没有发生），且工具声明**不可重试** → 不自动
+        // 重放，升级为人工确认：走审批闸门，批准后才执行。工具声明可重试
+        // 的照常放行。判定确定性、落审计（Note 说明原因）。
+        if !self.registry.is_retryable(&req.tool) {
+            let ukey = unknown_key(&task.id, &req.tool, &params_hash);
+            if let Some(prev_err) = self.store.idempotent_lookup(&ukey)? {
+                let risk = decision.risk.max(Risk::R2);
+                self.store.append_events(
+                    &task.id,
+                    vec![
+                        policy_event,
+                        EventKind::Note {
+                            text: format!(
+                                "上次调用 {} 结果未知（{}），该工具不可自动重试；已升级为人工确认（{}）",
+                                req.tool,
+                                crate::util::truncate(&prev_err, 120),
+                                risk.as_str()
+                            ),
+                        },
+                    ],
+                )?;
+                let ap = self.approvals.request(&task.id, &action, risk, now_ms())?;
+                self.store.save_pending_exec(
+                    &ap.id,
+                    &task.id,
+                    &req.tool,
+                    &action.resource,
+                    &req.params,
+                )?;
+                return Ok(ExecOutcome::WaitingApproval {
+                    approval_id: ap.id,
+                    risk,
+                });
+            }
+        }
+
         let step = self.store.bump_step_seq(&task.id)?;
-        let key = format!("{}:{}:{}", task.id, step, action.parameters_hash());
+        let key = format!("{}:{}:{}", task.id, step, params_hash);
         self.run_audited(
             &task.id,
             &req,
             &key,
-            &action.parameters_hash(),
+            &params_hash,
             runner,
             vec![policy_event],
         )
@@ -262,6 +334,8 @@ impl Executor {
     }
 
     /// 审批被批准后继续执行（跳过策略闸门，但仍走幂等 + 审计）。
+    ///
+    /// 人工批准本身就是「确认」：这里**不**再套 G-3 的未知结果守卫。
     pub async fn execute_approved(
         &self,
         task: &Task,
@@ -283,6 +357,29 @@ impl Executor {
         }
         if ap.params_hash != action.parameters_hash() {
             return Err(Error::approval("参数已变化：审批失效，必须重新请求"));
+        }
+        // G-2：执行侧复核有效期——「先批准、后延迟执行」跨过 `expires_at`
+        // 就不再执行（过期即失效，不只在决定那一刻生效）。审批行同步置
+        // `expired`，审计留一条 Note 说明未执行的原因。
+        let now = now_ms();
+        if ap.is_expired(now) {
+            let mut expired = ap.clone();
+            expired.status = crate::approval::ApprovalStatus::Expired;
+            expired.decided_at = Some(now);
+            expired.reason = Some("批准后未在有效期内执行".into());
+            self.store.decide_approval(&expired)?;
+            self.store.append_event(
+                &task.id,
+                EventKind::Note {
+                    text: format!(
+                        "审批 {} 已过期（批准后未在有效期内执行），未执行 {}",
+                        approval_id, req.tool
+                    ),
+                },
+            )?;
+            return Err(Error::approval(format!(
+                "审批 {approval_id} 已过期：批准后未在有效期内执行，必须重新请求"
+            )));
         }
 
         let runner = self
@@ -348,14 +445,61 @@ impl Executor {
             .unwrap_or_default();
 
         let observer: Arc<dyn Fn(String) + Send + Sync> = Arc::new(|_line: String| {});
-        let outcome = runner
+        let retryable = self.registry.is_retryable(&req.tool);
+        let ukey = unknown_key(task_id, &req.tool, params_hash);
+        let outcome = match runner
             .run(
                 &uuid::Uuid::now_v7().to_string(),
                 req.params.clone(),
                 signal,
                 observer,
             )
-            .await?;
+            .await
+        {
+            Ok(o) => o,
+            Err(e) => {
+                // 结果未知（传输失败 / 取消 / 崩溃）：不知道副作用有没有发生。
+                // 没有结果可记幂等，但审计必须闭合（ToolStarted 要有对应的
+                // ToolFinished），并给不可重试工具打上标记——下一次同参调用
+                // 在 `execute` 里会被升级为人工确认（G-3），而不是盲目重放。
+                let msg = e.to_string();
+                let shown = if self.log_body {
+                    msg.clone()
+                } else {
+                    crate::util::truncate(&msg, 200)
+                };
+                self.store.append_events(
+                    task_id,
+                    vec![
+                        EventKind::ToolFinished {
+                            tool: req.tool.clone(),
+                            ok: false,
+                            idempotency_key: key.to_string(),
+                        },
+                        EventKind::Note {
+                            text: format!(
+                                "工具 {} 结果未知：{}；{}",
+                                req.tool,
+                                shown,
+                                if retryable {
+                                    "工具声明可重试，后续同参调用照常放行"
+                                } else {
+                                    "工具不可自动重试，后续同参调用需人工确认"
+                                }
+                            ),
+                        },
+                    ],
+                )?;
+                if !retryable {
+                    self.store.idempotent_record(&ukey, &req.tool, &shown)?;
+                }
+                return Err(e);
+            }
+        };
+        // 已知结果（成功，或工具自己报了失败）：未知标记失去意义，清掉。
+        if !retryable {
+            self.store.idempotent_delete(&ukey)?;
+        }
 
         // 正文默认不进日志；`log_body` 显式开启才落 debug（NFR-PRIV-1）。
         if self.log_body {
@@ -382,6 +526,16 @@ impl Executor {
             from_cache: false,
         })
     }
+}
+
+/// 「结果未知」标记键（G-3）。
+///
+/// 存在 `idempotency` 表里，但**不含 `step_seq`**：幂等键按步骤区分（G-5），
+/// 而这里要识别的是「同一任务里同一工具同一参数**跨步骤**的重放」。
+/// 前缀 `unknown:` 与真实幂等键（`{task_id}:{step}:{hash}`，task_id 是 UUID）
+/// 不可能冲突；随 `prune_idempotency_before` 一起按保留期清理。
+pub fn unknown_key(task_id: &str, tool: &str, params_hash: &str) -> String {
+    format!("unknown:{task_id}:{tool}:{params_hash}")
 }
 
 /// 工具名 → 策略动作名（与 `policy::BASE_RULES` 的前缀对齐）。
