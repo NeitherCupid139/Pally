@@ -26,6 +26,18 @@ pub enum RelayCmd {
         #[arg(long, default_value_t = 20)]
         samples: usize,
     },
+    /// NAT 映射行为探测（STUN Binding；P3.3 直连/打洞可行性的前置分类）
+    Nat {
+        /// STUN 服务器 host:port，可重复；缺省为三台公共服务器
+        #[arg(long = "server")]
+        servers: Vec<String>,
+        /// 每台服务器等待应答的超时（毫秒）
+        #[arg(long, default_value_t = 3000)]
+        timeout_ms: u64,
+        /// 以 JSON 输出完整报告（便于记录到 MATRIX / RUNBOOK）
+        #[arg(long)]
+        json: bool,
+    },
     /// 判据核对：按 ADR-0010 的 C1–C4 评估「是否该把 Relay 迁到 Rust」（P3.4）
     Assess {
         /// 真云 Workers/D1/DO 上月账单（美元）。缺数据则 C1 判「缺数据」。
@@ -61,6 +73,11 @@ struct Criterion {
 pub async fn run(cfg: Config, cmd: RelayCmd) -> Result<()> {
     match cmd {
         RelayCmd::Probe { samples } => probe(cfg, samples.clamp(1, 500)).await,
+        RelayCmd::Nat {
+            servers,
+            timeout_ms,
+            json,
+        } => nat(servers, timeout_ms.clamp(200, 30_000), json).await,
         RelayCmd::Assess {
             cloudflare_bill_usd,
             self_hosted_cost_usd,
@@ -334,6 +351,61 @@ async fn probe(cfg: Config, samples: usize) -> Result<()> {
         println!("不代表其他用户的体验；NAT 打洞可行性仍需多网络环境验证（P3.3）；");
     }
     println!("真实 Relay 成本仍需真云账单（docs/COST-MODEL.md §4）。");
+    Ok(())
+}
+
+/// NAT 映射行为探测（P3.3）：从同一本地端口向多台 STUN 服务器发 Binding，
+/// 比较映射地址，给出 EIM / ADM 分类。只测映射行为，不测过滤行为。
+async fn nat(servers: Vec<String>, timeout_ms: u64, json: bool) -> Result<()> {
+    let servers: Vec<String> = if servers.is_empty() {
+        pally::nat::DEFAULT_SERVERS
+            .iter()
+            .map(|s| s.to_string())
+            .collect()
+    } else {
+        servers
+    };
+    let report = pally::nat::probe(&servers, std::time::Duration::from_millis(timeout_ms)).await?;
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&report)
+                .map_err(|e| pally::error::Error::config(format!("序列化失败：{e}")))?
+        );
+        return Ok(());
+    }
+    println!("NAT 映射探测（STUN Binding，P3.3 直连实验）");
+    println!("本机出口    {}", report.local_addr);
+    for r in &report.servers {
+        match (&r.mapped, &r.rtt_ms, &r.error) {
+            (Some(m), Some(rtt), _) => println!(
+                "  {:<28} → {:<21} rtt {:>7.1}ms",
+                r.server,
+                m.to_string(),
+                rtt
+            ),
+            (_, _, Some(e)) => println!("  {:<28} ✗ {e}", r.server),
+            _ => println!("  {:<28} ✗ 无应答", r.server),
+        }
+    }
+    println!();
+    println!("判定：{}", report.mapping.label());
+    println!("      {}", report.mapping.implication());
+    if let Some(ip) = report.public_ip {
+        println!(
+            "公网 IP {ip}；端口保持：{}",
+            match report.port_preserved {
+                Some(true) => "是（映射端口 = 本地端口）",
+                Some(false) => "否",
+                None => "未知",
+            }
+        );
+    }
+    println!();
+    println!("口径：只测映射行为，过滤行为未测（公共 STUN 不支持 RFC 5780 CHANGE-REQUEST）；");
+    println!(
+        "      结论只描述当前网络；打洞成功率需两端在不同网络各跑一次后做互连实验（P3.3 余项）。"
+    );
     Ok(())
 }
 

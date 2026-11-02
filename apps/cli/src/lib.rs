@@ -38,6 +38,7 @@ pub mod ipc_client;
 pub mod logging;
 pub mod mcp;
 pub mod model;
+pub mod nat;
 pub mod policy;
 pub mod proactive;
 pub mod reconnect;
