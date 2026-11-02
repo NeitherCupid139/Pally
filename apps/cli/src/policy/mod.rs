@@ -146,6 +146,27 @@ impl Grant {
         self.expires_at > 0 && now >= self.expires_at
     }
 
+    /// 授权标识（审计用，短、稳定、不含密钥/路径明文之外的额外信息）。
+    ///
+    /// 由「主体 + 动作 + 资源 + scope + recipient + mode」派生，**不含
+    /// `expires_at`**——续期不应改变授权的身份，否则审计里同一条授权会分裂成多个 id。
+    pub fn id(&self) -> String {
+        use sha2::{Digest, Sha256};
+        let mut h = Sha256::new();
+        for part in [
+            self.subject.as_str(),
+            self.action.as_str(),
+            self.resource.as_str(),
+            self.scope.as_str(),
+            self.recipient.as_deref().unwrap_or(""),
+            self.mode.as_str(),
+        ] {
+            h.update(part.as_bytes());
+            h.update([0u8]);
+        }
+        hex::encode(&h.finalize()[..8])
+    }
+
     pub fn matches(&self, action: &Action) -> bool {
         if self.action != action.action && self.action != "*" {
             return false;
@@ -429,6 +450,44 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn grant(subject: &str, scope: &str, expires_at: i64) -> Grant {
+        Grant {
+            subject: subject.into(),
+            action: "fs.read".into(),
+            resource: "work".into(),
+            scope: scope.into(),
+            recipient: None,
+            expires_at,
+            mode: "always".into(),
+            revocable: true,
+            policy_version: 1,
+        }
+    }
+
+    #[test]
+    fn grant_id_is_stable_and_ignores_expiry() {
+        // 续期不应把同一授权拆成两个 id（审计要能顺着 id 看到同一条授权）。
+        let a = grant("u1", "work", 1_000);
+        let b = grant("u1", "work", 9_999);
+        assert_eq!(a.id(), b.id());
+        assert_eq!(a.id().len(), 16);
+        // 范围变了就是另一条授权。
+        assert_ne!(a.id(), grant("u1", "work:docs", 1_000).id());
+        assert_ne!(a.id(), grant("u2", "work", 1_000).id());
+    }
+
+    #[test]
+    fn decision_points_to_the_authorizing_grant() {
+        let e = Engine::new(vec![grant("u1", "work", i64::MAX / 2)]);
+        let d = e.evaluate(
+            &Action::new("fs.read", "work:a.txt", serde_json::json!({})),
+            1_000,
+        );
+        let id = d.grant.as_ref().expect("应命中授权").id();
+        assert_eq!(id.len(), 16);
+        assert!(d.allowed, "有授权且 R1 应放行：{d:?}");
+    }
 
     #[test]
     fn decision_carries_policy_version() {

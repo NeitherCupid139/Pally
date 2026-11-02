@@ -195,6 +195,9 @@ pub enum EventKind {
         /// 策略版本（`Engine::policy_version`）。旧事件没有该字段，反序列化按 0 处理。
         #[serde(default)]
         policy_version: u32,
+        /// 命中的授权标识（`Grant::id()`）；无授权 / 旧事件为 `None`。
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        grant_id: Option<String>,
     },
     /// 审批请求已创建 / 已决定。
     ApprovalRequested {

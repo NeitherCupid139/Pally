@@ -514,7 +514,7 @@ tool_started.params_hash
 | G-3 | 无「未知结果」状态，`retryable` 未被消费 | 无法按工具声明决定「能否自动重试」 | P0.4 |
 | G-4 | ~~审批复用不过滤已过期 `pending`~~ **已关闭（2026-11-02）** | `find_pending_approval` 只复用 `expires_at = 0` 或未过期的 pending；回归测试（过期后重提请新建一条、未过期复用） | — |
 | G-5 | ~~`step_seq` 不递增~~ **已关闭（2026-11-02）** | 每次工具调用 `bump_step_seq` 递增（幂等键＝task:step:params_hash）；单测覆盖 | — |
-| G-7b | `Decision.grant` 不落库：审计只有 `reason`，不能直接指向「哪条静态 Grant 放行」 | 单次工具调用的授权链路缺最后一跳 | P0.3（后续） |
+| ~~G-7b~~ | **已闭合（2026-11-02）**：`policy_evaluated` 事件带 `grant_id`（`Grant::id()`，由主体/动作/资源/scope/recipient/mode 派生，**不含 `expires_at`**——续期不改变授权身份）；有授权时审计可直接指到那一条 | 已闭合 | P0.3 |
 | ~~G-6~~ | **已闭合（P2.5，2026-11-02）**：持续授权由 `federation_rules` 落地（`scope` 字段集 / `peer` 即 recipient / `expires_at` 必填 / `revoked_at` 即时生效），判定见 `federation::authorize_share`（默认不分享）；CLI `pally fed rule add|revoke|list` 与一次性许可 `fed permit`。**不新增 `grant.*` 方法族** | 已闭合 | — |
 | G-7a | ~~审计无 `policy_version`~~（已闭合 2026-11-02）：`policy_evaluated` 事件带 `policy_version`（旧事件按 0 读） | — | P0.3 |
 | G-8 | ~~IPC `approval.decide` 不消费 `pending_exec`~~ **已关闭（2026-11-02）** | IPC 批准后后台 `execute_pending_approval` 真正执行（实测：批准 → 工具执行 `ipc-approved` → 任务 `succeeded`，审计 seq 1–16 完整；执行前先摘除 pending，至多一次） | — |

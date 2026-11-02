@@ -216,8 +216,9 @@ impl Executor {
             risk: decision.risk.as_str().to_string(),
             allowed: decision.allowed,
             reason: decision.reason.clone(),
-            // 写进审计，回放时能对上「当时是哪一版策略」。
+            // 写进审计，回放时能对上「当时是哪一版策略」与「哪条授权放行」。
             policy_version: decision.policy_version,
+            grant_id: decision.grant.as_ref().map(|g| g.id()),
         };
 
         if !decision.allowed {
@@ -582,6 +583,99 @@ impl ToolRunner for GuardedRunner {
                 })
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod audit_tests {
+    use super::*;
+    use crate::policy::{Action, Engine, Grant};
+    use crate::runtime::task::Task;
+
+    struct OkRunner;
+
+    #[async_trait]
+    impl crate::engine::ToolRunner for OkRunner {
+        fn name(&self) -> &str {
+            "read"
+        }
+        fn description(&self) -> &str {
+            "测试工具"
+        }
+        fn schema(&self) -> Value {
+            serde_json::json!({"type":"object"})
+        }
+        async fn run(
+            &self,
+            _call_id: &str,
+            _params: Value,
+            _signal: CancellationToken,
+            _on_update: Arc<dyn Fn(String) + Send + Sync>,
+        ) -> Result<ToolOutcome> {
+            Ok(ToolOutcome {
+                text: "ok".into(),
+                details: Value::Null,
+                is_error: false,
+                terminate: false,
+            })
+        }
+    }
+
+    /// G-7b：审计事件要能定位到「哪条授权放行」，而不是只有一句 reason。
+    #[tokio::test]
+    async fn policy_event_carries_the_authorizing_grant_id() {
+        let store = Store::in_memory().expect("store");
+        let mut registry = Registry::new();
+        registry.register(Arc::new(OkRunner), false);
+
+        let g = Grant {
+            subject: "local-user".into(),
+            action: "fs.read".into(),
+            resource: "a.txt".into(),
+            scope: "a.txt".into(),
+            recipient: None,
+            expires_at: i64::MAX / 2,
+            mode: "always".into(),
+            revocable: true,
+            policy_version: 1,
+        };
+        let expected = g.id();
+        // 命中授权即放行（`evaluate` 在 grant 匹配时 allowed=true）。
+        let engine = Engine::new(vec![g]);
+
+        let executor = Executor::new(
+            Arc::new(registry),
+            engine,
+            crate::approval::Service::new(store.clone()),
+            store.clone(),
+            Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
+            false,
+        );
+
+        let task = Task::new("t", "p");
+        store.insert_task(&task).expect("insert");
+        let req = ExecRequest {
+            tool: "read".into(),
+            params: serde_json::json!({"path": "a.txt"}),
+            resource: "a.txt".into(),
+            action: None,
+        };
+        let _ = executor.execute(&task, req).await.expect("execute");
+
+        let evs = store.events(&task.id, None, None).expect("events");
+        let payload = evs
+            .iter()
+            .find(|e| e.kind.kind_name() == "policy_evaluated")
+            .map(|e| serde_json::to_value(&e.kind).expect("json"))
+            .expect("应有 policy_evaluated");
+        assert_eq!(
+            payload["grant_id"].as_str(),
+            Some(expected.as_str()),
+            "审计应记录授权 id：{payload}"
+        );
+        assert_eq!(payload["policy_version"], 1);
+        // `Action` 只用于编译期确认（hash 未参与断言）。
+        let _ = Action::new("fs.read", "a.txt", serde_json::json!({}));
     }
 }
 
