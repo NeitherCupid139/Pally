@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-MATRIX |
-| 版本 | v0.1.0-draft |
+| 版本 | v0.1.1-draft |
 | 状态 | 草案（逐端结论，未通过项明确标注） |
 | 日期 | 2026-11-02 |
 | 上游依据 | `PRD.md` §3.5、`ROADMAP.md` P1.6；`TECH_STACK.md`（逐端选型） |
@@ -23,7 +23,7 @@
 | 最小 grant（仅 `images.unsplash.com`；clipboard/webview/statusBar 拒） | 通过（`host-capabilities.json`） | 通过（同左） | — | — | — | — | — |
 | 原生高风险界面（审批 / 密钥 / 连接） | 通过（`panels.rs` NSAlert） | 通过（`ApprovalsViewController` 等） | — | — | — | — | — |
 | 桥：snapshot 轮询 + 命令 | **通过（运行时抓包）**：`apps/desktop/scripts/observe-bridge.sh` 起日志代理 + 启动壳，实测首轮 `sync/events?limit=1` + 八段请求（`task/list?brief=1`、`approval/list`、mail/reminders/calendar、suggest、federation inbox/peers），此后静止状态**只有** 2s 一次的 `sync/latest` 探测；新建任务后代理日志里立刻出现全量刷新（06:47:34）；calendar 超时（500）不影响其余段。另有 `bridge_tests` 2 项断言八段映射 | 通过（同契约，**八段齐全**；审批列表与任务页均实测到 CLI 真实数据）；**P1.3 探测驱动已对齐桌面**：静止时只发 `sync/latest`（代理抓包 4 次连续探测）；首轮并发 8 个请求只换 **1 次**票（单飞合并） | — | — | — | — | — |
-| 主动建议卡（采纳/忽略） | 待人工（`nsh check` 过） | **通过（模拟器实跑）**：采纳 → CLI `status=accepted` 并建任务；`merge_digest` 开启时同源建议合并为 1 张卡（detail 前缀「N 条同类未处理」）；忽略与采纳同一判定路径 | — | — | — | — | — |
+| 主动建议卡（采纳/忽略） | 通过（2026-11-02 macOS 窗口人工实跑，与 P0.9 验收同一轮；`nsh check` 过） | **通过（模拟器实跑）**：采纳 → CLI `status=accepted` 并建任务；`merge_digest` 开启时同源建议合并为 1 张卡（detail 前缀「N 条同类未处理」）；忽略与采纳同一判定路径 | — | — | — | — | — |
 | 沙箱限额分档（P1.10） | 通过（`limits.rs`：768MB/400k；画廊 512MB/600k） | 通过（384MB/400k；画廊 256MB/600k） | — | — | — | — | — |
 | 云端 Relay 回退（P1.1） | 通过（`ipc.rs` `relay` 字段 + ureq HTTPS；URL 前缀 `/c/<agent>` 由 `relay_url` 拼装并单测锁定） | 通过（2026-11-02 接通：`IPCClient.fireRelay` + 「连接」页三项配置，本机不可达自动回退，语义同 macOS） | — | — | — | — | — |
 | 签名包验签 + 离线吊销（P1.9） | 通过（`packages.rs`，含回滚拒绝单测） | 通过（`TrustedPackages.swift`；**模拟器演练实测**加载 → 吊销拒绝，脚本见 `DEPLOYMENT.md` §9.1） | — | — | — | — | — |
@@ -71,6 +71,7 @@ cd shared/ui && nsh check
 | 版本 | 日期 | 变更 |
 | --- | --- | --- |
 | v0.1.0-draft | 2026-11-02 | 初稿：七端逐项结论（macOS/iOS 通过构建与自动检查；五端不支持并给出接入前提）；已知差异表 |
+| v0.1.1-draft | 2026-11-02 | 人工验收回填：主动建议卡 macOS「待人工」→ 通过（窗口实跑）；附录「仍未覆盖」段改为已人工验收（macOS 窗口观感 + 发送键视觉，按现行 Kit 判定）。矩阵不再有「待人工」格，P1.6 随之完成 |
 
 ## 附：iOS 模拟器实跑记录（2026-11-02）
 
@@ -119,9 +120,9 @@ cd shared/ui && nsh check
 | 建议卡 → 采纳 | CLI `status=accepted` 并新建任务 |
 | 联邦 → 共享电影票 / 已读 | `federation_outbox` 入队；`federation_inbox.read_at` 写入 |
 
-**仍未覆盖**：composer 发送键的**视觉**（P0.16 prominent 玻璃）与 macOS 窗口上的全部观感——
-需要人眼看（无 GUI 会话时 `screencapture` 也不可用）。执行步骤与判定标准见
-[`ACCEPTANCE-RUNBOOK.md`](ACCEPTANCE-RUNBOOK.md) §1–§2。
+**macOS 窗口观感与 composer 发送键视觉已于 2026-11-02 人工验收通过**（按
+[`ACCEPTANCE-RUNBOOK.md`](ACCEPTANCE-RUNBOOK.md) §1–§2 执行；顶栏 / 发送键按**现行 Kit 视觉**判定——
+P0.14 / P0.16 的原生玻璃已被 `COMPAT.md` C-29 / C-33 覆盖）。至此本矩阵不再有「待人工」格。
 
 **已自动化**（`apps/mobile/PallyUITests`，9 项 XCUITest，其中 2 项需运行中的 `pally serve`、缺失时跳过）：
 1. 启动后渲染出可读文本（**回归护栏**：回退 UIScene 生命周期时该项实测失败，恢复后通过）；

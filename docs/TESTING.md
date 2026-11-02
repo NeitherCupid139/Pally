@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-TESTING |
-| 版本 | v0.1.2-draft |
+| 版本 | v0.1.3-draft |
 | 状态 | 草案 |
 | 首次成文 | 2026-10-24 |
 | 最近更新 | 2026-11-02 |
@@ -248,8 +248,8 @@
 
 | 端 | 目录 | 宿主语言 / 框架 | 当前状态 | 依据 |
 | --- | --- | --- | --- | --- |
-| macOS | `apps/desktop` | Rust（`nsh-platform-macos`） | **已有壳**（P0.10/P0.11/P0.15/P0.16；窗口与实跑留人工） | `apps/desktop/README.md` |
-| iOS | `apps/mobile`（iOS） | Swift（`NativeShell.xcframework`） | **已有壳**（P0.10/P0.11；模拟器实跑留人工） | `apps/mobile/README.md` |
+| macOS | `apps/desktop` | Rust（`nsh-platform-macos`） | **已有壳**（P0.10/P0.11 已人工验收通过 2026-11-02；P0.15/P0.16 已被覆盖，见 `COMPAT.md` C-12/C-33） | `apps/desktop/README.md` |
+| iOS | `apps/mobile`（iOS） | Swift（`NativeShell.xcframework`） | **已有壳**（P0.10/P0.11 已人工验收通过 2026-11-02，模拟器实跑记录见 `MATRIX.md` 附录） | `apps/mobile/README.md` |
 | Android | — | Kotlin/Java（`nsh.aar`） | **后置**（`TECH_STACK.md` §3.2） | `apps/mobile/README.md` |
 | Windows | — | Rust（`nsh-platform-windows`） | **未建**，须在 Windows 本机构建 | `TECH_STACK.md` §2 |
 | Linux | — | Rust + GTK4（`nsh-platform-linux`） | **未建**，须在 Linux 本机构建 | `TECH_STACK.md` §2 |
@@ -282,14 +282,14 @@
 | # | 项 | 内容 | 依据 / 备注 |
 | --- | --- | --- | --- |
 | M-1 | 视觉 | 全部界面的视觉过关；C-1…C-33 差异逐条确认接受 | **已过关（2026-10-22）**；按约定不做自动视觉验证（`COMPAT.md` §2） |
-| M-2 | 窗口实跑 | macOS 主窗 + 原生弹窗（设置/新建 bot）实跑；红绿灯位置与双击缩放不抖动 | `COMPAT.md` C-24；`apps/desktop/README.md` |
-| M-3 | 模拟器实跑 | iOS 模拟器上跑通与 CLI 相同的闭环 | `ROADMAP.md` P0.9 |
-| M-4 | 真机 Keychain | `pally secret set` / 启动时首次 Keychain 授权弹窗；密钥只显示「已配置 + 长度 + 后端」 | `apps/mobile/README.md`；P0.13 |
-| M-5 | 真机 Face ID | R3 二次认证走 LocalAuthentication（Face ID / Touch ID / 锁屏密码） | `apps/mobile/README.md` P0.11 |
-| M-6 | 原生审批面板 | desktop 菜单「审批…」（⇧⌘A）+ iOS 原生 `ApprovalsViewController` 逐条强确认 | `apps/desktop/README.md`、`apps/mobile/README.md` |
+| M-2 | 窗口实跑 | macOS 主窗 + 原生弹窗（设置/新建 bot）实跑；红绿灯位置与双击缩放不抖动 | `COMPAT.md` C-24；`apps/desktop/README.md`；**已通过（2026-11-02，`ACCEPTANCE-RUNBOOK.md` §1；设置/新建 bot 现为画廊 Modal，C-12）** |
+| M-3 | 模拟器实跑 | iOS 模拟器上跑通与 CLI 相同的闭环 | `ROADMAP.md` P0.9；**已通过（2026-11-02，见 `MATRIX.md` 附录）** |
+| M-4 | 真机 Keychain | `pally secret set` / 启动时首次 Keychain 授权弹窗；密钥只显示「已配置 + 长度 + 后端」 | `apps/mobile/README.md`；P0.13；**已通过（2026-11-02，随 P0.13 验收）** |
+| M-5 | 真机 Face ID | R3 二次认证走 LocalAuthentication（Face ID / Touch ID / 锁屏密码） | `apps/mobile/README.md` P0.11；**已通过（2026-11-02，随 P0.11 验收）** |
+| M-6 | 原生审批面板 | desktop 菜单「审批…」（⇧⌘A）+ iOS 原生 `ApprovalsViewController` 逐条强确认 | `apps/desktop/README.md`、`apps/mobile/README.md`；**已通过（2026-11-02，`ACCEPTANCE-RUNBOOK.md` §2）** |
 | M-7 | 跨网可达性 | **P0 受 loopback 限制**：真机跨设备/跨网不可达，跨设备中继是 **P1 Relay**（P1.2）；Relay 不可用时 CLI 本地闭环不降级 | `apps/mobile/README.md`「已知取舍」；`ROADMAP.md` P1.2 |
 | M-8 | 能力授予一致性 | desktop `GRANTED` 与 mobile `grantCapabilities` 两份最小集保持一致（仅放行 `images.unsplash.com`；loopback 永不授） | `apps/desktop/README.md`、`apps/mobile/README.md` |
-| M-9 | 系统玻璃（macOS 26+） | 顶栏按钮为系统液态玻璃、发送键为强调色 prominent 玻璃 | `COMPAT.md` C-29 / C-33；P0.14/P0.16 |
+| M-9 | 系统玻璃（macOS 26+） | 顶栏按钮为系统液态玻璃、发送键为强调色 prominent 玻璃 | `COMPAT.md` C-29 / C-33（P0.14 / P0.16 **已被 Kit 覆盖**，原生玻璃已删除）；**已通过（2026-11-02，按现行 Kit 顶栏 / 发送键视觉判定）** |
 
 ---
 
@@ -316,6 +316,7 @@
 | v0.1.0-draft | 2026-10-24 | 初稿 | — |
 | v0.1.1-draft | 2026-10-26 | NSH 锁版本 0.2.0 → 0.3.0（版本闸门随之）；静态检查内容不变 | — |
 | v0.1.2-draft | 2026-11-02 | ID-3 由「待建」改为「行为已实现（纯终端实测）」（结果未知语义，PERMISSIONS G-3）；§2.1 过期的「待建（拟议）」单测清单更正为已补齐并指向 §5 | — |
+| v0.1.3-draft | 2026-11-02 | 人工验收回填（`ROADMAP.md` v1.40）：§7 M-2 / M-3 / M-4 / M-5 / M-6 / M-9 标「已通过（2026-11-02）」，M-9 注明 P0.14 / P0.16 已被 Kit 覆盖、按现行视觉判定；§6.1 两壳状态由「留人工」改为已通过（P0.15 / P0.16 标已被覆盖） | — |
 
 ## 附：设备端签名演练（P1.9）
 
