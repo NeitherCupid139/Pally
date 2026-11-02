@@ -121,7 +121,7 @@ sequenceDiagram
 | `conversation.*` | —— | 未实现（会话正文默认本地、不上云，`ARCHITECTURE.md` §3.5） |
 | `task.*` | `POST /task/create`、`POST /task/run`、`GET /task/list`、`GET /task/show`、`POST /task/cancel`、`POST /task/steer`、`POST /task/resume`、`POST /task/abandon`、`POST /task/dep`、`POST /task/schedule`、`GET /task/graph` | 已实现（P0.8 / P0.9；`resume`/`abandon` 于 2026-11-02 补齐 IPC 端点；`dep`/`schedule`/`graph` 于 2026-11-02 随 P3.2 新增） |
 | `approval.*` | `GET /approval/list`、`POST /approval/decide` | 已实现（P0.3 / P0.11）；`decide` 后**真正执行**待决请求（G-8 关闭） |
-| `policy.*` | `POST /policy/evaluate` | 已实现（P0.3，只判定不执行） |
+| `policy.*` | `POST /policy/evaluate`（**纯预览**：只回风险/原因，不写审计事件——它不是一次动作） | 已实现（P0.3，只判定不执行） |
 | `grant.*` | —— | **不新增该方法族**：P2.5 的「范围有限、可撤销、有期限」已由 `federation.rule` / `federation.permit` 提供（判定见 `federation::authorize_share`），授权入口是 CLI 与原生面板；`PERMISSIONS.md` G-6 已同步 |
 | `connector.*` | `GET /connector/mail/list`、`GET /connector/reminders/list`、`GET /connector/calendar/list` | 只读列表已实现（P0 连接器）；写操作走工具（R2 审批）。独立 Connector Host 目录为空，能力由 `tools/` 承担 |
 | `device.*` | `POST /device/register`、`GET /device/list`、`POST /device/revoke`、`POST /device/heartbeat`、`POST /device/pubkey` | 已实现（P0.12 + P1.1：心跳与 Ed25519 公钥） |

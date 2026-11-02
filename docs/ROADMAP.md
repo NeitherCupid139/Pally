@@ -53,7 +53,7 @@
 | P0.1 | CLI 骨架：子命令（`run`/`task`/`approval`/`audit`/`policy`/`serve`）+ `loop/` 接入 `rpi-agent`/`rpi-ai` + Task Store（SQLite） | v0.1.0 | 已完成 | 纯终端可创建、恢复、查询任务 |
 | P0.1b | Session 层接入 `rpi-harness`（session 树 + JSONL + 崩溃恢复） | v0.1.0 | 已完成 | 崩溃后从最后提交帧恢复，不重放整轮 |
 | P0.2 | 持久化任务状态机 + `waiting_approval` 闸门 | v0.1.0 | 已完成 | 状态机不可跳过审批态 |
-| P0.3 | Policy Engine（R0–R3 分级）+ Approval Service（终端交互式审批） | v0.1.0 | 已完成 | 参数哈希变化即失效；过期即失效 |
+| P0.3 | Policy Engine（R0–R3 分级）+ Approval Service（终端交互式审批） | v0.1.0 | 已完成 | 参数哈希变化即失效；过期即失效；判定事件带 `policy_version`（2026-11-02 实测：`{risk:R2, allowed:false, reason:…, policy_version:1}`） | — |
 | P0.4 | Tool Registry + 进程内受控工具接口 + 幂等键 | v0.2.0 | 已完成 | 重试不产生重复副作用 |
 | P0.5 | Model Gateway（`ModelProvider` 可替换）+ BYOK 配置 | v0.2.0 | 已完成 | 换一家 provider 不改 Agent Loop |
 | P0.6 | Secret Store（OS Keychain）+ 日志脱敏 | v0.2.0 | 已完成 | 日志无 Key、无正文 |
@@ -331,3 +331,4 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | v1.29.0-draft | 2026-11-02 | **新增 `ACCEPTANCE-RUNBOOK.md`**：把「留人工」的项写成可执行手册——§0 先跑四项自动化（全量门禁 / iOS XCUITest / `observe-bridge --assert` / 签名演练），§1 macOS 窗口观感（顶栏玻璃、composer prominent、桥数据一致性、掉线横幅、空态），§2 原生高风险面板（审批/R3 二次认证/密钥），§3 真机装包与吊销（含序列回滚被拒），§4 真云与成本（wrangler 命令与计费周期），§5 NAT 探测，§6 结果回填规则。`docs/README.md` 索引与 `MATRIX.md` 已链接 | — |
 | v1.30.0-draft | 2026-11-02 | **实时 UI 用例确定性化 + 手册干跑**：`LiveChatTests` 原先靠「时间线里第一条会话」导航，全量跑时会因前序用例留下的 bot/task 状态偶发失败（单独跑必过）；改为**先新建助理、再在它的会话里发消息**，路径确定。随后全量 iOS 13 项连续通过。同时按 `ACCEPTANCE-RUNBOOK` §0 干跑：`observe-bridge.sh --assert`（八段齐全 + 4 次连续探测）、`drill-signing.sh`（下发→验签→吊销拒绝）均 exit 0 | — |
 | v1.31.0-draft | 2026-11-02 | **策略版本入审计（G-7a 闭合）**：`Decision` 增加 `policy_version`（`Engine` 已有该字段且注释写着「写进每次判定」，实际没写进事件）；`policy_evaluated` 事件载荷加 `policy_version`（`#[serde(default)]`，旧事件按 0 读回，新增 serde 用例锁定）。另纠正文档三处过期断言：`apps/server` 不再是骨架、`grant.*` 不新增方法族（能力由 `federation.rule`/`permit` 提供，G-6 闭合）、错误码表删掉 `not_implemented`。CLI 单测 90 → 92 | — |
+| v1.32.0-draft | 2026-11-02 | **「预览 vs 判定」口径澄清**：`policy` 模块头注释原写「每次判定都写进事件表」——实际 `/v1/policy/evaluate` 是纯预览（UI 试算），不落事件，只有 `tools::Executor` 的动作判定才写 `policy_evaluated`。注释与 `API_SPEC` 方法族表已分别更正；另实测离线工具任务的事件载荷为 `{risk:R2, allowed:false, reason:…, policy_version:1}`，确认版本字段真的落库 | — |
