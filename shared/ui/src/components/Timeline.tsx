@@ -1,11 +1,10 @@
 // Timeline —— 右侧停靠时间线面板（实现拆在 timeline/ 子目录）。
 
-export type SidePanelTab = "computer" | "resources" | "deliverables" | "timeline"
+export type SidePanelTab = "computer" | "resources" | "timeline"
 
 export const SIDE_PANEL_TABS: { id: SidePanelTab; label: string }[] = [
   { id: "computer", label: "当前电脑" },
   { id: "resources", label: "资源" },
-  { id: "deliverables", label: "交付文件" },
   { id: "timeline", label: "时间线" },
 ]
 
@@ -18,9 +17,9 @@ import { AlertDialog, Modal } from "../../../components/src/kit/kit-overlays"
 import { Tabs } from "../../../components/src/kit/kit-navigation"
 import { Card as KitCard, Chip } from "../../../components/src/kit/kit-display"
 import { Icons, type IconsName } from "../../../components/src/Icons"
-import type { Bot, DeliverableFile, RuntimeResource } from "../data"
+import type { Bot } from "../data"
 import { getItem, setItem } from "../store"
-import { bridgeCommand } from "../bridge"
+import { bridgeCommand, liveCalendarEvents } from "../bridge"
 import { CLI_BOT, type Task } from "./Tasks"
 import Avatar from "./Avatar"
 import ComputerScreen, { type Screen } from "./ComputerScreen"
@@ -31,8 +30,8 @@ import {
   PANEL,
   TASK_ICON,
   TASK_SUB,
-  YOUR_DAY,
   buildEntries,
+  yourEventsOn,
   cadenceText,
   dateOf,
   dayLabel,
@@ -49,7 +48,7 @@ import { DayStrip } from "./timeline/day-strip"
 import { MonthGrid } from "./timeline/month-grid"
 import { AgendaHead, EntryList, NowLine, TimelineRow } from "./timeline/rows"
 import { AutomationCard, AutomationEditor, AutomationList } from "./timeline/automations"
-import { ComputerTab, DeliverablesTab, ResourcesTab } from "./timeline/tabs"
+import { ComputerTab, ResourcesTab } from "./timeline/tabs"
 
 /* ------------------------------------------------------------------ 面板 */
 
@@ -90,13 +89,16 @@ export default function Timeline(props: {
   const view = signal<"agenda" | "auto">("agenda")
   // 自动化：先以默认值渲染，存量（Storage 异步）读到即替换，改动即回写。
   const automations = signal<Automation[]>(AUTOMATIONS)
+  // 历史版本种下的示例自动化按固定 id 清掉（真实自动化的 id 是 uid，不会撞上）。
+  const SAMPLE_AUTO_IDS = ["a-brief", "a-photos", "a-rent", "a-mail"]
   getItem("pally.automations")
     .then((raw) => {
       if (raw) {
         try {
           const parsed = JSON.parse(raw) as Automation[]
           if (Array.isArray(parsed) && parsed.length > 0) {
-            automations.set(parsed)
+            const cleaned = parsed.filter((a) => !SAMPLE_AUTO_IDS.includes(a.id))
+            if (cleaned.length > 0) automations.set(cleaned)
           }
         } catch {}
       }
@@ -114,7 +116,7 @@ export default function Timeline(props: {
   const ranId = signal<string | null>(null)
   const focusId = signal<string | null>(null)
   // computed：tasks / 选中日 / 自动化不变就不重排。
-  const entries = computed(() => buildEntries(props.tasks(), automations(), day(), now))
+  const entries = computed(() => buildEntries(props.tasks(), automations(), liveCalendarEvents(), day(), now))
   // 「现在」行的落点：第一条还没开始的事件下标；全部已开始 / 无事件 = -1。
   const nowIdx = computed(() => {
     if (day() !== 0) return -1
@@ -123,7 +125,7 @@ export default function Timeline(props: {
   })
   /** 某天有几件事（月历格子的点）：日程 + 今天的助理任务 + 当天触发的自动化。 */
   const dotsOn = (offset: number) =>
-    YOUR_DAY.filter((e) => e.day === offset).length +
+    yourEventsOn(liveCalendarEvents(), offset).length +
     (offset === 0 ? props.tasks().length : 0) +
     automations().filter((a) => a.on && runsOn(a.cadence, now, offset)).length
 
@@ -280,12 +282,7 @@ export default function Timeline(props: {
           <ResourcesTab full={() => props.full()} />
         </If>
 
-        {/* Tab 3: 交付文件 */}
-        <If when={curTab() === "deliverables"}>
-          <DeliverablesTab full={() => props.full()} />
-        </If>
-
-        {/* Tab 4: 时间线 */}
+        {/* Tab 3: 时间线 */}
         <If when={curTab() === "timeline"}>
 
         {/* 展开态：完整日历（月历 + 议程 / 自动化两页），占满主内容区、无遮罩。 */}

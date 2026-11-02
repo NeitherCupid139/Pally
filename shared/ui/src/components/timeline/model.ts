@@ -3,7 +3,7 @@
 import { Icons, type IconsName } from "../../../../components/src/Icons"
 import type { Bot } from "../../data"
 import { getItem, setItem } from "../../store"
-import { bridgeCommand } from "../../bridge"
+import { bridgeCommand, type LiveCalendarEvent } from "../../bridge"
 import { CLI_BOT, type Task } from "../Tasks"
 
 /** 面板底色。`ScrollShadow` 的渐隐层只吃单色，三处（停靠 / 展开 / 月历）同源。 */
@@ -45,27 +45,31 @@ export const TASK_ICON: Record<Task["kind"], IconsName> = {
   done: "check",
 }
 
-/** 你的日程（本地示例；真实数据要等日历连接器与 `pally` 的 calendar 工具）。
- *  只带字形——颜色不再逐条定制。 */
-export const YOUR_DAY: {
-  /** 相对今天的天数：-1 昨天 / 0 今天 / +1 明天。 */
-  day: number
-  at: string
-  title: string
-  sub: string
-  icon: IconsName
-}[] = [
-  { day: -1, at: "15:00", title: "供应商报价复盘", sub: "昨天 · 会议室 305", icon: "calendar-days" },
-  { day: -1, at: "19:30", title: "健身房 · 上肢训练", sub: "昨天 · 1 小时", icon: "dumbbell" },
-  { day: 0, at: "09:30", title: "晨会前过一遍今日计划", sub: "15 分钟 · 自己", icon: "coffee" },
-  { day: 0, at: "10:00", title: "产品设计周会", sub: "会议室 402 · 5 人", icon: "calendar-days" },
-  { day: 0, at: "12:30", title: "午饭：楼下新开的面馆", sub: "地铁 1 号线 · 步行 6 分钟", icon: "coffee" },
-  { day: 0, at: "14:30", title: "跨部门沟通", sub: "线上腾讯会议", icon: "calendar-days" },
-  { day: 0, at: "16:00", title: "架构评审", sub: "会议室 301 · 重点", icon: "calendar-days" },
-  { day: 0, at: "20:00", title: "付这个月的房租", sub: "每月 20 号 · 记得核对水电", icon: "receipt" },
-  { day: 1, at: "10:30", title: "季度 OKR 对齐", sub: "明天 · 线上", icon: "calendar-days" },
-  { day: 1, at: "18:00", title: "和 Simon 吃饭", sub: "明天 · 湖滨银泰", icon: "coffee" },
-]
+/** 你的日程：来自桥的 `liveCalendarEvents`（`connector/calendar/list` 真数据）。
+ *  2026-11-02 起不再有「本地示例」——没日程就是没有；桥不在线时时间线只剩
+ *  助理任务与自动化，日程区如实空着。 */
+export function dayOffsetOf(iso: string, now: Date): number | null {
+  // `start` 形如 `YYYY-MM-DD HH:MM`（≥16 位，`HH:MM` 在 11..16）。
+  if (!iso || iso.length < 10) return null
+  const [y, m, d] = iso.slice(0, 10).split("-").map(Number)
+  if (!y || !m || !d) return null
+  const ev = new Date(y, m - 1, d)
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  return Math.round((ev.getTime() - today.getTime()) / 86400000)
+}
+
+/** 某一天（相对今天 `day` 天）的你自己的日程，按开始时间排序。 */
+export function yourEventsOn(events: LiveCalendarEvent[], day: number) {
+  const now = new Date()
+  return events
+    .filter((e) => dayOffsetOf(e.start, now) === day)
+    .sort((a, b) => (a.start < b.start ? -1 : 1))
+    .map((e) => ({
+      at: e.start.length >= 16 ? e.start.slice(11, 16) : "全天",
+      title: e.title,
+      sub: e.location || e.calendar || "系统日历",
+    }))
+}
 
 export const TASK_SUB: Record<Task["kind"], string> = {
   needs: "等你确认",
@@ -75,8 +79,10 @@ export const TASK_SUB: Record<Task["kind"], string> = {
 
 /* ---------------------------------------------------------- 自动化 / 定时任务 */
 
-/** 自动化 / 定时任务（本地示例；真实执行要等 `pally` 的 schedule 能力，见 PRD「后续自动化」）。
- *  `cadence` 是机器可读的触发周期，日程流与月历格子的点都由它派生。 */
+/** 自动化 / 定时任务。`cadence` 是机器可读的触发周期，日程流与月历格子的点都由它派生。
+ *  列表本身从空开始（用户在自动化管理里自己建）；历史版本随安装种下的 4 条示例
+ *  （`a-brief` / `a-photos` / `a-rent` / `a-mail`）由 Timeline / Chat 的回填清理，
+ *  运行自动化会经 `bridgeCommand` 下发**真任务**给 CLI。 */
 export type Cadence =
   | { kind: "daily"; at: string }
   | { kind: "weekly"; weekday: number; at: string }
@@ -93,12 +99,7 @@ export interface Automation {
   cadence: Cadence
 }
 
-export const AUTOMATIONS: Automation[] = [
-  { id: "a-brief", name: "早安简报", detail: "汇总今日日程、天气与未读邮件", icon: "sun", on: true, cadence: { kind: "daily", at: "08:00" } },
-  { id: "a-photos", name: "备份照片", detail: "把本周新照片备份到云端", icon: "image", on: true, cadence: { kind: "weekly", weekday: 0, at: "22:00" } },
-  { id: "a-rent", name: "房租提醒", detail: "核对水电，并提醒付房租", icon: "receipt", on: true, cadence: { kind: "monthly", dom: 20, at: "09:00" } },
-  { id: "a-mail", name: "晚间邮件摘要", detail: "把未读邮件整理成一份摘要", icon: "inbox", on: false, cadence: { kind: "daily", at: "18:30" } },
-]
+export const AUTOMATIONS: Automation[] = []
 
 export const CADENCE_KIND: Record<Cadence["kind"], string> = {
   daily: "每天",
@@ -155,12 +156,18 @@ export const taskAt = (i: number) => {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`
 }
 
-export function buildEntries(tasks: Task[], autos: Automation[], day: number, now: Date): Entry[] {
-  const mine: Entry[] = YOUR_DAY.filter((e) => e.day === day).map((e) => ({
+export function buildEntries(
+  tasks: Task[],
+  autos: Automation[],
+  events: LiveCalendarEvent[],
+  day: number,
+  now: Date,
+): Entry[] {
+  const mine: Entry[] = yourEventsOn(events, day).map((e) => ({
     at: e.at,
     title: e.title,
     sub: e.sub,
-    icon: e.icon,
+    icon: "calendar-days" as IconsName,
     owner: { kind: "you" },
     state: "your",
   }))

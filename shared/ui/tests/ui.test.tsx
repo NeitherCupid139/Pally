@@ -15,15 +15,19 @@ test("引导页可渲染，跳过即进入主界面", async () => {
   expect(app.shows(HOME_MARK)).toBe(true)
 })
 
-test("首页仪表盘渲染六行要点（布局契约）", async () => {
+test("首页摘要渲染三行要点（布局契约：待办 / 邮件 / 日程）", async () => {
   const app = await open(ENTRY, { network: {} })
   await app.waitFor("使用 Google 登录")
   await app.press("跳过")
   await app.waitFor(HOME_MARK)
 
   const texts = app.texts().join(" ")
-  // 待办 / 邮件 / 日程 / 消费 / 运动 / 心情：任一行缺失都说明摘要区被改坏了。
-  for (const row of ["等你确认", "未读邮件", "个日程", "笔支出", "消耗", "此刻心情"]) {
+  // 待办 / 邮件 / 日程：任一行缺失都说明摘要区被改坏了。
+  // 消费 / 运动 / 心情没有数据源，2026-11-02 已随示例数据收口删除——出现反而说明示例数据回流了。
+  for (const row of ["待办", "收件箱", "今天没有日程"]) {
     expect(texts.includes(row)).toBe(true)
+  }
+  for (const gone of ["笔支出", "消耗", "此刻心情", "产品设计周会", "供应商报价复盘", "日程助理"]) {
+    expect(texts.includes(gone)).toBe(false)
   }
 })

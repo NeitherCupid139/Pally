@@ -19,6 +19,7 @@ import { bridgeStatus } from "../bridge"
 import { DayStrip } from "./timeline/day-strip"
 import { AgendaHead, EntryList } from "./timeline/rows"
 import { buildEntries, nowHHMM, AUTOMATIONS, type Automation } from "./timeline/model"
+import { liveCalendarEvents } from "../bridge"
 import type { Task } from "./Tasks"
 import { STATUS } from "../theme"
 import Avatar from "./Avatar"
@@ -631,13 +632,16 @@ export default function Chat(props: {
   const timelineDay = signal(0)
   const now = new Date()
   const automations = signal<Automation[]>(AUTOMATIONS)
+  // 历史版本种下的示例自动化按固定 id 清掉（与 Timeline.tsx 同一口径）。
+  const SAMPLE_AUTO_IDS = ["a-brief", "a-photos", "a-rent", "a-mail"]
   getItem("pally.automations")
     .then((raw) => {
       if (raw) {
         try {
           const parsed = JSON.parse(raw) as Automation[]
           if (Array.isArray(parsed) && parsed.length > 0) {
-            automations.set(parsed)
+            const cleaned = parsed.filter((a) => !SAMPLE_AUTO_IDS.includes(a.id))
+            if (cleaned.length > 0) automations.set(cleaned)
           }
         } catch {}
       }
@@ -645,7 +649,7 @@ export default function Chat(props: {
     .catch(() => {})
 
   const timelineEntries = computed(() =>
-    buildEntries(props.tasks ? props.tasks() : [], automations(), timelineDay(), now)
+    buildEntries(props.tasks ? props.tasks() : [], automations(), liveCalendarEvents(), timelineDay(), now)
   )
   const nowIdx = computed(() => {
     if (timelineDay() !== 0) return -1

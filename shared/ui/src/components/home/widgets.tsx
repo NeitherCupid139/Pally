@@ -8,16 +8,7 @@ import { getItem, setItem } from "../../store"
 /* -------------------------------------------------------------- widgets */
 
 export type Size = "s" | "m" | "l"
-export type WidgetId =
-  | "board"
-  | "calendar"
-  | "reminders"
-  | "weather"
-  | "mail"
-  | "health"
-  | "music"
-  | "notes"
-  | "photos"
+export type WidgetId = "board" | "calendar" | "reminders" | "mail"
 
 export interface Slot {
   id: WidgetId
@@ -40,50 +31,21 @@ export const WIDGETS: Record<WidgetId, { name: string; desc: string; icon: JSX.E
     desc: "今日待办清单与定时提醒",
     icon: <AppTile app="reminders" size={22} />,
   },
-  weather: {
-    name: "天气",
-    desc: "气温、天气与空气质量",
-    icon: <AppTile app="weather" size={22} />,
-  },
   mail: {
     name: "邮件",
     desc: "整理好的重要收件箱",
     icon: <AppTile app="mail" size={22} />,
   },
-  health: {
-    name: "健康",
-    desc: "步数、活动圆环与睡眠",
-    icon: <AppTile app="health" size={22} />,
-  },
-  music: {
-    name: "音乐",
-    desc: "正在播放与播放控制",
-    icon: <AppTile app="music" size={22} />,
-  },
-  notes: {
-    name: "便签",
-    desc: "灵感备忘与速记便签",
-    icon: <AppTile app="notes" size={22} />,
-  },
-  photos: {
-    name: "回忆",
-    desc: "去年今日相册与精选回忆",
-    icon: <AppTile app="photos" size={22} />,
-  },
 }
 
-// 默认布局：顶部三列任务看板（等待处理 / 进行中 / 今日完成）固定高度 290pt，
-// 腾出足够高度展示下方各模拟与连接组件（日历 / 提醒事项 / 天气 / 邮件 / 健康 / 音乐 / 便签 / 回忆）。
+// 默认布局：看板（等待处理 / 进行中 / 今日完成）+ 三张有真实数据源的卡
+// （日历 / 提醒事项 / 邮件）。天气 / 健康 / 音乐 / 便签 / 回忆没有数据源，
+// 2026-11-02 随示例数据收口整体移出目录；要真数据得先有连接器（ROADMAP P1.12）。
 export const DEFAULT_LAYOUT: Slot[] = [
   { id: "board", size: "l" },
   { id: "calendar", size: "s" },
   { id: "reminders", size: "s" },
-  { id: "weather", size: "s" },
   { id: "mail", size: "s" },
-  { id: "health", size: "s" },
-  { id: "music", size: "s" },
-  { id: "notes", size: "s" },
-  { id: "photos", size: "s" },
 ]
 
 export const LAYOUT_KEY = "bots.home.widgets"

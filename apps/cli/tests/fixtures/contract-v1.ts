@@ -11,6 +11,7 @@
 //   GET  /v1/suggest/list    POST /v1/suggest/decide
 //   GET  /v1/usage
 //   GET  /v1/plugins
+//   GET  /v1/resources
 //   GET  /v1/approval/list   POST /v1/approval/decide
 //   GET  /v1/secret/status   POST /v1/secret/set | /v1/secret/clear
 //   POST /v1/device/register | /v1/device/revoke | /v1/device/heartbeat | /v1/device/pubkey
@@ -134,6 +135,13 @@ export interface SyncAcked {
  *        PluginInfo  = { id, version, requires: string[], provides: string[], hooks: string[], disabled }
  *        FeatureFlag = { plugin, id, label, enabled }   // 只影响壳 / UI 展示，不参与判定
  *        插件自己的端点在 /v1/x/<plugin_id>/…，不在本骨架内
+ *
+ * 本机资源（时间线「资源」面板的只读事实；不含密钥，不碰 Keychain）：
+ *   GET  /v1/resources                     -> { model, plugins: PluginInfo[], tools: ToolInfo[], storage, relay }
+ *        model    = { provider, model, base_url: string | null, offline }
+ *        ToolInfo = { name, declared_risk: Risk, retryable }
+ *        storage  = { data_dir, db_bytes: number | null, retention_days }
+ *        relay    = string | null                         // 出站 Relay 基址，无则 null
  *
  * 主动服务建议（P1.4/P1.5，仅 [proactive] enabled 时有内容）：
  *   GET  /v1/suggest/list?limit=             -> SuggestionView[]

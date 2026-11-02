@@ -1,59 +1,17 @@
-// home/summary.tsx —— 主页顶部今日摘要（两列要点 + 悬浮明细）（自 Home.tsx 拆出，纯搬移）。
+// home/summary.tsx —— 主页顶部今日摘要（三行要点：待办 / 邮件 / 日程 + 悬浮明细）。
+// 2026-11-02 按人工指示收口示例数据：消费 / 运动 / 心情三行没有任何数据源，整行删除；
+// 邮件 / 日程只显示真数据（`liveMails` / `liveCalendarEvents`），空了如实说，不再回落本地示例。
 
 import { Text, View, computed, openUrl, type JSX, type TextStyle } from "nsh"
 import { KitTooltip } from "../../../../components/src/kit/kit"
 import { glass } from "../../theme"
 import { AppTile } from "../Avatar"
 import { Icons } from "../../../../components/src/Icons"
-import { TILE_HEIGHT, Tile, MetricIcon, Count } from "./common"
-import { CALENDAR_EVENTS, MAILS, SPEND_ITEMS, EXERCISE_ITEMS, MOOD_ITEMS } from "./tiles"
-import { liveCalendarEvents, liveMails, liveMailUnreadCount, liveReminders } from "../../bridge"
-import { CLI_BOT, type Task } from "../Tasks"
+import { liveCalendarEvents, liveMails, liveMailUnreadCount } from "../../bridge"
+import type { Task } from "../Tasks"
 
 export const greet = (h: number) =>
   h < 5 ? "夜深了" : h < 12 ? "早上好" : h < 18 ? "下午好" : h >= 21 ? "夜深了" : "晚上好"
-
-export function WeatherInline() {
-  return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
-        <View
-          style={{
-            width: 3,
-            height: 3,
-            borderRadius: 999,
-            backgroundColor: "rgba(0,0,0,0.25)",
-          }}
-        />
-        <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.5)" }}>建议穿薄外套</Text>
-      </View>
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 5,
-          borderRadius: 999,
-          backgroundColor: "#EDF4FD",
-          paddingHorizontal: 10,
-          paddingVertical: 5,
-        }}
-      >
-        <Icons name="cloud-sun" size={14} color="#3D7FD9" />
-        <Text
-          style={{
-            fontSize: 13,
-            fontWeight: "500",
-            color: "#2A5FA8",
-            fontVariant: ["tabular-nums"],
-          }}
-        >
-          杭州 · 多云 22°
-        </Text>
-      </View>
-    </View>
-  )
-}
-
 
 /** 待办悬浮卡片：复刻 RemindersTile 圆圈选择框与紧迫标签。 */
 export function TasksTooltipCard(props: {
@@ -62,17 +20,15 @@ export function TasksTooltipCard(props: {
   working: number
   done: number
 }) {
-  const displayTasks = () => {
-    if (props.tasks.length > 0) return props.tasks.slice(0, 3)
-    return [
-      { title: "确认杭州西湖酒店预订", detail: "小爱 · 等你确认", kind: "needs" as const, bot: CLI_BOT },
-      { title: "审阅端到端性能压测报告", detail: "架构师 · 运行中", kind: "working" as const, bot: CLI_BOT },
-      { title: "发送周报与架构总结", detail: "助理 · 已完成", kind: "done" as const, bot: CLI_BOT },
-    ]
-  }
+  const displayTasks = () => props.tasks.slice(0, 3)
 
   return (
     <View style={{ width: 280, gap: 5 }}>
+        <If when={() => displayTasks().length === 0}>
+          <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.45)", paddingVertical: 6 }}>
+            今天没有待办。
+          </Text>
+        </If>
         {displayTasks().map((t) => {
           const isDone = t.kind === "done"
           const isNeeds = t.kind === "needs"
@@ -132,10 +88,10 @@ export function TasksTooltipCard(props: {
 
 /** 邮件悬浮卡片：复刻 MailTile 未读蓝点、发件人与时间排版。 */
 export function MailTooltipCard(props: { unread: number }) {
-  const mailList = () => {
-    const real = liveMails()
-    if (real.length > 0) {
-      return real.slice(0, 3).map((m) => {
+  const mailList = () =>
+    liveMails()
+      .slice(0, 3)
+      .map((m) => {
         const cleanSender = m.sender.split("<")[0]?.trim().replace(/^"|"$/g, "") || m.sender
         const timeStr = m.date && m.date.length >= 16 ? m.date.slice(11, 16) : "最新"
         return {
@@ -146,12 +102,14 @@ export function MailTooltipCard(props: { unread: number }) {
           unread: m.unread,
         }
       })
-    }
-    return MAILS.map((m, i) => ({ ...m, id: `mock-${i}` }))
-  }
 
   return (
     <View style={{ width: 280, gap: 5 }}>
+        <If when={() => mailList().length === 0}>
+          <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.45)", paddingVertical: 6 }}>
+            收件箱是空的。
+          </Text>
+        </If>
         {mailList().map((m) => (
           <View
             style={{
@@ -205,10 +163,10 @@ export function MailTooltipCard(props: { unread: number }) {
 
 /** 日程悬浮卡片：复刻 CalendarTile 竖彩色指示条。 */
 export function CalendarTooltipCard() {
-  const events = () => {
-    const live = liveCalendarEvents()
-    if (live.length > 0) {
-      return live.slice(0, 3).map((e) => {
+  const events = () =>
+    liveCalendarEvents()
+      .slice(0, 3)
+      .map((e) => {
         const timeStr = e.start && e.start.length >= 16 ? e.start.slice(11, 16) : "全天"
         return {
           id: e.id,
@@ -218,12 +176,14 @@ export function CalendarTooltipCard() {
           color: "#007AFF",
         }
       })
-    }
-    return CALENDAR_EVENTS.map((e, i) => ({ ...e, id: `mock-${i}` }))
-  }
 
   return (
     <View style={{ width: 280, gap: 5 }}>
+      <If when={() => events().length === 0}>
+        <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.45)", paddingVertical: 6 }}>
+          今天没有日程。
+        </Text>
+      </If>
       {events().map((e) => (
         <View
           style={{
@@ -250,128 +210,6 @@ export function CalendarTooltipCard() {
           </View>
         </View>
       ))}
-    </View>
-  )
-}
-
-/** 消费悬浮卡片：复刻支出金额数字与明细行。 */
-export function SpendTooltipCard(props: { total: number }) {
-  return (
-    <View style={{ width: 280, gap: 5 }}>
-        {SPEND_ITEMS.map((s) => (
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              backgroundColor: "rgba(255,255,255,0.92)",
-              borderRadius: 12,
-              borderWidth: 1,
-              borderColor: "rgba(0,0,0,0.05)",
-              paddingHorizontal: 11,
-              paddingVertical: 9,
-              gap: 8,
-              boxShadow: "0 4 14 rgba(0,0,0,0.06)",
-            }}
-          >
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={{ numberOfLines: 1, fontSize: 12.5, fontWeight: "500", color: "#141414" }}>
-                {s.title}
-              </Text>
-              <Text style={{ numberOfLines: 1, fontSize: 10.5, color: "rgba(0,0,0,0.38)", marginTop: 1, fontVariant: ["tabular-nums"] }}>
-                {s.time}
-              </Text>
-            </View>
-            <Text style={{ fontSize: 13.5, fontWeight: "600", color: "#141414", fontVariant: ["tabular-nums"] }}>
-              -¥{s.amount}
-            </Text>
-          </View>
-        ))}
-    </View>
-  )
-}
-
-/** 运动悬浮卡片：复刻 HealthTile 的进度条与卡路里勋章。 */
-export function ExerciseTooltipCard(props: { totalKcal: number; totalMin: number }) {
-  return (
-    <View style={{ width: 280, gap: 5 }}>
-      <View style={{ backgroundColor: "rgba(255,255,255,0.92)", borderRadius: 12, borderWidth: 1, borderColor: "rgba(0,0,0,0.05)", padding: 10, gap: 5, boxShadow: "0 4 14 rgba(0,0,0,0.06)" }}>
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-          <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.6)" }}>今日步数 7,842 步</Text>
-          <Text style={{ fontSize: 10.5, fontWeight: "600", color: "#1F8A47" }}>78% 达标</Text>
-        </View>
-        <View style={{ height: 4, borderRadius: 999, backgroundColor: "rgba(0,0,0,0.06)", overflow: "hidden" }}>
-          <View style={{ height: "100%", width: "78%", borderRadius: 999, backgroundColor: "#1F8A47" }} />
-        </View>
-      </View>
-      {EXERCISE_ITEMS.map((e) => (
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-            backgroundColor: "rgba(255,255,255,0.92)",
-            borderRadius: 12,
-            borderWidth: 1,
-            borderColor: "rgba(0,0,0,0.05)",
-            paddingHorizontal: 11,
-            paddingVertical: 9,
-            gap: 8,
-            boxShadow: "0 4 14 rgba(0,0,0,0.06)",
-          }}
-        >
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text style={{ numberOfLines: 1, fontSize: 12, fontWeight: "500", color: "#141414" }}>
-              {e.name}
-            </Text>
-            <Text style={{ numberOfLines: 1, fontSize: 10.5, color: "rgba(0,0,0,0.42)", marginTop: 1 }}>
-              {e.detail} · {e.min} 分钟
-            </Text>
-          </View>
-          <View style={{ paddingHorizontal: 6, paddingVertical: 1.5, borderRadius: 6, backgroundColor: "#DFF0E4" }}>
-            <Text style={{ fontSize: 11, fontWeight: "600", color: "#1F8A47", fontVariant: ["tabular-nums"] }}>
-              {e.kcal} kcal
-            </Text>
-          </View>
-        </View>
-      ))}
-    </View>
-  )
-}
-
-/** 心情悬浮卡片：复刻分时心境与状态分数。 */
-export function MoodTooltipCard() {
-  return (
-    <View style={{ width: 280, gap: 5 }}>
-        {MOOD_ITEMS.map((m) => (
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              backgroundColor: "rgba(255,255,255,0.92)",
-              borderRadius: 12,
-              borderWidth: 1,
-              borderColor: "rgba(0,0,0,0.05)",
-              paddingHorizontal: 11,
-              paddingVertical: 9,
-              gap: 8,
-              boxShadow: "0 4 14 rgba(0,0,0,0.06)",
-            }}
-          >
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 7, flex: 1, minWidth: 0 }}>
-              <View style={{ paddingHorizontal: 5, paddingVertical: 1.5, borderRadius: 5, backgroundColor: "rgba(0,0,0,0.06)" }}>
-                <Text style={{ fontSize: 10.5, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>{m.at}</Text>
-              </View>
-              <Text style={{ numberOfLines: 1, fontSize: 12, color: "#141414", flex: 1 }}>
-                {m.mood}
-              </Text>
-            </View>
-            <Text style={{ fontSize: 11.5, fontWeight: "600", color: m.score >= 8 ? "#1F8A47" : "#E2622C", fontVariant: ["tabular-nums"] }}>
-              {m.score} 分
-            </Text>
-          </View>
-        ))}
     </View>
   )
 }
@@ -435,9 +273,7 @@ export function TodaySummary(props: {
   working: () => number
   done: () => number
   desktop: boolean
-  /** 行点击的落点：待办 / 日程 / 消费 → 时间线，邮件 / 运动 / 心情 → 对应助理会话。 */
   onTimeline: () => void
-  onOpen: (botId: string) => void
 }) {
   const size = () => (props.desktop ? 21 : 19)
   const strong = (color?: string): TextStyle => ({
@@ -445,64 +281,27 @@ export function TodaySummary(props: {
     fontWeight: "600",
     fontVariant: ["tabular-nums"],
   })
-  const mailUnread = () => liveMailUnreadCount() ?? MAILS.filter((m) => m.unread).length
-  const mailDetails = () => {
-    const real = liveMails()
-    if (real.length > 0) {
-      return real.map((m) => {
-        const cleanSender = m.sender.split("<")[0]?.trim().replace(/^"|"$/g, "") || m.sender
-        const timeStr = m.date && m.date.length >= 16 ? m.date.slice(11, 16) : "最新"
-        return {
-          title: m.subject,
-          sub: `${cleanSender} · ${timeStr}${m.unread ? " · 未读" : ""}`,
-        }
-      })
-    }
-    return MAILS.map((m) => ({
-      title: m.title,
-      sub: `${m.sender} · ${m.time}${m.unread ? " · 未读" : ""}`,
-    }))
-  }
-  const calendarCount = () => {
-    const live = liveCalendarEvents()
-    return live.length > 0 ? live.length : CALENDAR_EVENTS.length
-  }
+  const mailUnread = () => liveMailUnreadCount() ?? 0
+  const calendarCount = () => liveCalendarEvents().length
   const nextTime = () => {
     const live = liveCalendarEvents()
-    if (live.length > 0 && live[0].start && live[0].start.length >= 16) {
-      return live[0].start.slice(11, 16)
-    }
-    return CALENDAR_EVENTS[0].time.split(" - ")[0]
+    return live.length > 0 && live[0].start && live[0].start.length >= 16
+      ? live[0].start.slice(11, 16)
+      : "—"
   }
-  const nextTitle = () => {
-    const live = liveCalendarEvents()
-    if (live.length > 0) return live[0].title
-    return CALENDAR_EVENTS[0].title
-  }
+  const nextTitle = () => liveCalendarEvents()[0]?.title ?? ""
 
   /** 待办行：等你确认的那几件（带助理名；computed 避免重复遍历）。 */
   const pendingTasks = computed(() => props.tasks().filter((t) => t.kind === "needs"))
-
-  /** 消费行：今天的三笔与合计。 */
-  const spendTotal = () => SPEND_ITEMS.reduce((s, x) => s + x.amount, 0)
-
-  /** 运动行：时长与消耗取自 `EXERCISE_ITEMS`，此处汇总。 */
-  const moveMin = () => EXERCISE_ITEMS.reduce((s, x) => s + x.min, 0)
-  const moveKcal = () => EXERCISE_ITEMS.reduce((s, x) => s + x.kcal, 0)
-
-  /** 心情行：以最新一条为主。 */
-  const moodNow = () => MOOD_ITEMS[MOOD_ITEMS.length - 1]
 
   return (
     <View
       style={{
         marginTop: 10,
         paddingHorizontal: 4,
-        // 桌面：两列并排——左「待办 / 邮件 / 日程」，右「消费 / 运动 / 心情」。
-        // 用两个显式 flex 列（不靠 grid-auto-flow: column——taffy 上分组不可靠）：
-        // 谁在哪一列、各有几行由 DOM 结构定死；移动端两列纵排 → 仍是阅读顺序的 6 行。
-        flexDirection: props.desktop ? "row" : "column",
-        gap: props.desktop ? 28 : 6,
+        // 单列三行（2026-11-02 起只保留有真实数据源的待办 / 邮件 / 日程）。
+        flexDirection: "column",
+        gap: 6,
       }}
     >
       <View style={{ flex: 1, minWidth: 0, flexDirection: "column", gap: 6 }}>
@@ -560,11 +359,16 @@ export function TodaySummary(props: {
             <MailTooltipCard unread={mailUnread()} />
           }
           label={
-            <>
-              {"收件箱 "}
-              <Text style={strong("#2F6BEA")}>{mailUnread()}</Text>
-              {" 封未读邮件"}
-            </>
+            <If
+              when={mailUnread() > 0}
+              else={<>收件箱没有未读邮件</>}
+            >
+              <>
+                {"收件箱 "}
+                <Text style={strong("#2F6BEA")}>{mailUnread()}</Text>
+                {" 封未读邮件"}
+              </>
+            </If>
           }
         />
 
@@ -576,73 +380,23 @@ export function TodaySummary(props: {
             <CalendarTooltipCard />
           }
           label={
-            <>
-              {"今天 "}
-              <Text style={strong()}>{calendarCount()}</Text>
-              {" 个日程，下一场 "}
-              <Text style={strong()}>{nextTime()}</Text>
-              {" "}
-              {nextTitle()}
-            </>
+            <If
+              when={calendarCount() > 0}
+              else={<>今天没有日程，安排好的会显示在这里</>}
+            >
+              <>
+                {"今天 "}
+                <Text style={strong()}>{calendarCount()}</Text>
+                {" 个日程，下一场 "}
+                <Text style={strong()}>{nextTime()}</Text>
+                {" "}
+                {nextTitle()}
+              </>
+            </If>
           }
         />
       </View>
 
-      <View style={{ flex: 1, minWidth: 0, flexDirection: "column", gap: 6 }}>
-        <SummaryRow
-          icon={<MetricIcon name="circle-dollar-sign" bg="#FDEBE4" fg="#E2622C" size={size()} />}
-          desktop={props.desktop}
-          onOpenAll={props.onTimeline}
-          tooltip={
-            <SpendTooltipCard total={spendTotal()} />
-          }
-          label={
-            <>
-              {"今天花了 "}
-              <Text style={strong()}>¥{spendTotal()}</Text>
-              {"，共 "}
-              <Text style={strong()}>{SPEND_ITEMS.length}</Text>
-              {" 笔支出"}
-            </>
-          }
-        />
-
-        <SummaryRow
-          icon={<MetricIcon name="dumbbell" bg="#DFF0E4" fg="#1F8A47" size={size()} />}
-          desktop={props.desktop}
-          onOpenAll={() => props.onOpen("b-health")}
-          tooltip={
-            <ExerciseTooltipCard totalKcal={moveKcal()} totalMin={moveMin()} />
-          }
-          label={
-            <>
-              {"运动 "}
-              <Text style={strong()}>{moveMin()}</Text>
-              {" 分钟，消耗 "}
-              <Text style={strong()}>{moveKcal()}</Text>
-              {" 千卡"}
-            </>
-          }
-        />
-
-        <SummaryRow
-          icon={<MetricIcon name="heart" bg="#FCE9EF" fg="#D6336C" size={size()} />}
-          desktop={props.desktop}
-          onOpenAll={() => props.onOpen("b-health")}
-          tooltip={
-            <MoodTooltipCard />
-          }
-          label={
-            <>
-              {"此刻心情 "}
-              <Text style={strong()}>{moodNow().mood}</Text>
-              {"，状态 "}
-              <Text style={strong()}>{moodNow().score}</Text>
-              {"/10"}
-            </>
-          }
-        />
-      </View>
     </View>
   )
 }

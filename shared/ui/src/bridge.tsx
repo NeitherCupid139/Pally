@@ -159,6 +159,19 @@ export interface LiveCalendarEvent {
 }
 
 export const liveCalendarEvents = signal<LiveCalendarEvent[]>([])
+
+// ---------- 本机资源（时间线「资源」面板；取代本地示例） ----------
+
+/** `GET /v1/resources` 的形状（只读事实；不含密钥——有没有 Key 走 `secret/status`）。 */
+export interface LiveResources {
+  model: { provider: string; model: string; base_url: string | null; offline: boolean }
+  plugins: { id: string; version: string; requires: string[]; provides: string[]; hooks: string[]; disabled: boolean }[]
+  tools: { name: string; declared_risk: string; retryable: boolean }[]
+  storage: { data_dir: string; db_bytes: number | null; retention_days: number }
+  relay: string | null
+}
+
+export const liveResources = signal<LiveResources | null>(null)
 // ---------- 模型配置一键导入（P0.13）----------
 
 /** `model.import.scan` 的一行（不含密钥）。 */
@@ -265,6 +278,7 @@ export function PallyBridgeView() {
             count?: number
             events?: LiveCalendarEvent[]
           }
+          resources?: LiveResources
         }
         const rawTasks = s.tasks
         const newTasks: LiveTask[] = Array.isArray(rawTasks)
@@ -382,6 +396,9 @@ export function PallyBridgeView() {
         }
         if (s.calendar && Array.isArray(s.calendar.events)) {
           liveCalendarEvents.set(s.calendar.events)
+        }
+        if (s.resources) {
+          liveResources.set(s.resources)
         }
         // 先记时刻再置在线：反过来会在 computed 首次求值时读到旧的 0，
         // 判成「超时 → offline」并冻住（实测横幅永远挂着）。

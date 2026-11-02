@@ -33,12 +33,7 @@ import Sidebar from "./src/components/Sidebar"
 import Timeline, { type SidePanelTab } from "./src/components/Timeline"
 import TasksPage, { cliTasks, deriveTasks, type Task, type Tab } from "./src/components/Tasks"
 import type { AppId, Bot, Message, Prefs } from "./src/data"
-import {
-  DEFAULT_PREFS,
-  INITIAL_BOTS,
-  INITIAL_CONNECTIONS,
-  MAX_PINS,
-} from "./src/data"
+import { DEFAULT_PREFS, INITIAL_CONNECTIONS, MAX_PINS } from "./src/data"
 import { clock, uid, useIsDesktop } from "./src/lib"
 import { parseReply } from "./src/ui-program"
 import { CANVAS_BG } from "./src/theme"
@@ -103,9 +98,10 @@ export function App(): JSX.Element {
   getItem(OB_KEY)
     .then((v) => onboarded.set(v === "1"))
     .catch(() => onboarded.set(false))
-  // 初始 Bot 列表（涵盖日常各状态的模拟助理）；会话与任务亦经宿主桥（PallyBridgeView）与 `pally` CLI 保持联动。
-  const bots = signal<Bot[]>(INITIAL_BOTS)
-  const activeId = signal(INITIAL_BOTS[0]?.id ?? "")
+  // Bot 列表从空开始：第一个助理由引导页（第 5 步）或「新建」创建。
+  // 会话与任务亦经宿主桥（PallyBridgeView）与 `pally` CLI 保持联动。
+  const bots = signal<Bot[]>([])
+  const activeId = signal("")
   const mobileView = signal<"list" | "chat">("list")
   const deskHome = signal(true)
   const typing = signal<Record<string, boolean>>({})
@@ -117,19 +113,26 @@ export function App(): JSX.Element {
   const prefsLoaded = signal(false)
   const connsLoaded = signal(false)
   const botsLoaded = signal(false)
+  // 历史版本（2026-11-02 前）的示例助理会随首次建 bot 被写进存储（bots.update
+  // 前插 + 整体持久化）。这里按固定 id 清掉，避免假「日程助理」等永久混在用户
+  // 数据里；真实 bot 的 id 是 `uid("b")` 随机后缀，不会撞上。
+  const SAMPLE_BOT_IDS = ["b-calendar", "b-dev", "b-mail", "b-trip", "b-health"]
   getItem("pally.bots")
     .then((raw) => {
       if (raw) {
         try {
           const parsed = JSON.parse(raw) as Bot[]
           if (Array.isArray(parsed) && parsed.length > 0) {
-            bots.set(parsed)
-            if (!parsed.some((b) => b.id === activeId())) {
-              activeId.set(parsed[0]?.id ?? "")
+            const cleaned = parsed.filter((b) => !SAMPLE_BOT_IDS.includes(b.id))
+            if (cleaned.length > 0) {
+              bots.set(cleaned)
+              if (!cleaned.some((b) => b.id === activeId())) {
+                activeId.set(cleaned[0]?.id ?? "")
+              }
             }
           }
         } catch {
-          /* 坏数据：保留初始数据 */
+          /* 坏数据：忽略，从空列表开始 */
         }
       }
       botsLoaded.set(true)

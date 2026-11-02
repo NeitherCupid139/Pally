@@ -151,7 +151,7 @@ final class PallyBridgeComponent: NSObject, NshComponent {
     private var hasSynced = false
 
     /// P1.3：先发**轻量探测**，与桌面桥同语义——
-    /// 没有新事件就不重拉八段；事件表为空时也只拉一次（`nil == nil` 视为无变化）。
+    /// 没有新事件就不重拉九段；事件表为空时也只拉一次（`nil == nil` 视为无变化）。
     private func poll() {
         guard !polling else { return }
         polling = true

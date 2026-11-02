@@ -12,7 +12,7 @@
 #   apps/desktop/scripts/observe-bridge.sh --assert [秒数]   # 断言模式：不满足即非零退出
 #
 # 断言模式（给 CI 用）检查两件事：
-#   1) 首轮快照打到了 **八段**（task/approval/mail/reminders/calendar/suggest/fed inbox/fed peers）；
+#   1) 首轮快照打到了 **九段**（task/approval/mail/reminders/calendar/suggest/fed inbox/fed peers/resources）；
 #   2) 首轮之后进入静止 → 至少 3 次 sync 探测，且**没有**再出现全量列表请求
 #      （否则说明「sync 探测驱动」退化成每轮全拉）。
 # 前置：已 `cargo build` 出 `target/debug/{pally,pally-desktop}`。
@@ -100,16 +100,17 @@ sleep "$SECS"
 echo "== 桌面壳的 IPC 请求（$SECS 秒内）=="
 cat "$LOG"
 echo
-echo "判据：首轮应打出「sync 探测 + 八段列表」，此后静止时**只有**"
+echo "判据：首轮应打出「sync 探测 + 九段列表」，此后静止时**只有**"
 echo "      \`GET /v1/sync/latest\`（每 2s 一拍）——这正是 P1.3 的设计。"
 
 if [ "$ASSERT" = "1" ]; then
     missing=0
     for p in /v1/task/list /v1/approval/list /v1/connector/mail/list \
              /v1/connector/reminders/list /v1/connector/calendar/list \
-             /v1/suggest/list /v1/federation/inbox /v1/federation/peers; do
+             /v1/suggest/list /v1/federation/inbox /v1/federation/peers \
+             /v1/resources; do
         if ! grep -q "GET $p" "$LOG"; then
-            echo "FAIL: 首轮快照缺少 $p（桥没挂载或某段请求没发）" >&2
+            echo "FAIL: 首轮快照缺少 ${p}（桥没挂载或某段请求没发）" >&2
             missing=1
         fi
     done
@@ -120,7 +121,7 @@ if [ "$ASSERT" = "1" ]; then
     fi
     # 稳态判据：**最后一次全量请求之后**必须只剩探测，且至少 3 次。
     # （启动阶段允许若干次全量重建：新事件陆续到达、calendar 读取要几秒。）
-    last_full=$(grep -nE "GET /v1/(task/list|approval/list|connector/|suggest/list|federation/)" \
+    last_full=$(grep -nE "GET /v1/(task/list|approval/list|connector/|suggest/list|federation/|resources)" \
         "$LOG" | tail -1 | cut -d: -f1 || true)
     probes_after=0
     if [ -n "$last_full" ]; then
@@ -132,5 +133,5 @@ if [ "$ASSERT" = "1" ]; then
         missing=1
     fi
     if [ "$missing" = "1" ]; then exit 1; fi
-    echo "ASSERT OK: 八段齐全，静止期只有 sync 探测（$probes 次）"
+    echo "ASSERT OK: 九段齐全，静止期只有 sync 探测（$probes 次）"
 fi

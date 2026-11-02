@@ -79,7 +79,7 @@ cd shared/ui && nsh check App.tsx         # 与 CI tsx job 同款
 cd apps/server && pnpm check              # tsc --noEmit
 ```
 
-**测试现状（2026-11-02 核对）**：`apps/cli` **110** 项——95 项 `#[cfg(test)]` 单测（`policy` / `approval` 的 NFR-SEC-2 审批完整性 / `runtime::task` 与 `store` 的 NFR-REL-2 任务一致性 / `tools` 幂等 / `federation` / `scheduler` / `proactive` / `reconnect` / `secret` 脱敏 / `session` 撕裂帧恢复 等）+ `apps/cli/tests/` **15** 项集成与契约用例（`e2e_task` 5 / `contract_api` 9 / `contract_snapshot` 1，骨架逐字比对，`PALLY_UPDATE_CONTRACT=1` 重生成）；`apps/desktop` 9 项（沙箱限额分档、签名包离线吊销、桥快照映射、Relay 回退 URL）；`shared/ui` 2 项 headless（`nsh test tests/ui.test.tsx`）；iOS 13 项 XCUITest（`apps/mobile/PallyUITests`，2 项需运行中的 `pally serve`，缺失即跳过）。**CI 已有**（`.github/workflows/ci.yml`：rust / tsx / server / ios-ui / desktop-bridge 五个 job）。
+**测试现状（2026-11-02 核对）**：`apps/cli` **111** 项——95 项 `#[cfg(test)]` 单测（`policy` / `approval` 的 NFR-SEC-2 审批完整性 / `runtime::task` 与 `store` 的 NFR-REL-2 任务一致性 / `tools` 幂等 / `federation` / `scheduler` / `proactive` / `reconnect` / `secret` 脱敏 / `session` 撕裂帧恢复 等）+ `apps/cli/tests/` **16** 项集成与契约用例（`e2e_task` 5 / `contract_api` 10 / `contract_snapshot` 1，骨架逐字比对，`PALLY_UPDATE_CONTRACT=1` 重生成）；`apps/desktop` 9 项（沙箱限额分档、签名包离线吊销、桥快照映射、Relay 回退 URL）；`shared/ui` 2 项 headless（`nsh test tests/ui.test.tsx`）；iOS 13 项 XCUITest（`apps/mobile/PallyUITests`，2 项需运行中的 `pally serve`，缺失即跳过）。**CI 已有**（`.github/workflows/ci.yml`：rust / tsx / server / ios-ui / desktop-bridge 五个 job）。
 自动化只覆盖逻辑层；视觉、窗口观感、真机能力仍靠人工（`docs/ACCEPTANCE-RUNBOOK.md`）。改动的验证主线仍是上面的静态检查 + 纯终端实测（`--offline`），策略与门禁见 [`docs/TESTING.md`](docs/TESTING.md)。
 
 > 离线可测：用 `--offline`（`faux` provider）不联网跑任务，便于确定性验证。

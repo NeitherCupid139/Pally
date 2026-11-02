@@ -124,6 +124,7 @@ sequenceDiagram
 | `policy.*` | `POST /policy/evaluate`（**纯预览**：只回风险/原因，不写审计事件——它不是一次动作） | 已实现（P0.3，只判定不执行） |
 | `grant.*` | —— | **不新增该方法族**：P2.5 的「范围有限、可撤销、有期限」已由 `federation.rule` / `federation.permit` 提供（判定见 `federation::authorize_share`），授权入口是 CLI 与原生面板；`PERMISSIONS.md` G-6 已同步 |
 | `connector.*` | `GET /connector/mail/list`、`GET /connector/reminders/list`、`GET /connector/calendar/list` | 只读列表已实现（P0 连接器）；写操作走工具（R2 审批）。独立 Connector Host 目录为空，能力由 `tools/` 承担 |
+| `resources.*` | `GET /resources` | 已实现（v1.50，2026-11-02）：本机资源**只读事实**——`{ model: {provider, model, base_url, offline}, plugins, tools: [{name, declared_risk, retryable}], storage: {data_dir, db_bytes, retention_days}, relay }`；不含密钥、不碰 Keychain（有没有 Key 走 `secret/status`），时间线「资源」面板数据源（COMPAT C-70） |
 | `device.*` | `POST /device/register`、`GET /device/list`、`POST /device/revoke`、`POST /device/heartbeat`、`POST /device/pubkey` | 已实现（P0.12 + P1.1：心跳与 Ed25519 公钥） |
 | `auth.ticket` | `POST /auth/ticket` | 已实现（P0.12，唯一无鉴权端点；响应附 E2E 根） |
 | `secret.*` | `GET /secret/status`、`POST /secret/set`、`POST /secret/clear` | 已实现（P0.6 / P0.11） |
@@ -508,5 +509,6 @@ flowchart LR
 | v0.1.1-draft | 2026-11-01 | 契约加法：`GET /task/list?brief=1`（result 截为预览）；`task/cancel` 语义补全（运行中任务真正中止，终态 `cancelled`） | v1 只增不改 |
 | v0.1.2-draft | 2026-11-02 | §4 补 `federation.*` 方法族（六个端点自 P2.2 / P2.4 / P3.1 起已在线但此前漏记）；§5 原生专用表补 `federation/send`、`mark-read`、`share`（是）与 `inbox`、`peers`（否）、`deliver`（不走 token，验投递证明）；§10 更正 `grant.*`（不新增，G-6 闭合）与云侧控制面（已上线）两行；头部版本号与「最近更新」对齐此前就地同步的 `sync/latest`、position 游标、`cursor_ahead`、`task/resume|abandon|dep|schedule|graph`、`usage`、`device/heartbeat|pubkey` | v1 只增不改 |
 | v0.1.3-draft | 2026-11-02 | §1「不负责」行的 `RELAY-PROTOCOL.md` 更正为已交付的 `PROTOCOL.md` | v1 只增不改 |
+| v0.1.5-draft | 2026-11-02 | §4 新增 `resources.*`（`GET /v1/resources`，契约 v1 加法；时间线「资源」面板数据源，COMPAT C-70） | v1 只增不改 |
 | v0.1.4-draft | 2026-11-02 | §4 补 `x.*` 插件端点命名空间（`/v1/x/<plugin_id>/…`，ADR-0014；鉴权同核心、不进契约骨架）；CLI 新增 `pally plugins` / `pally x <id> …`（见 `apps/cli/README.md`） | v1 只增不改 |
 | v0.1.5-draft | 2026-11-02 | §4 补 `GET /plugins`（ADR-0014 壳侧数据源：已装插件 + 功能开关） | v1 只增不改 |

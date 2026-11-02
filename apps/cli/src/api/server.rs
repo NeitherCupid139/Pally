@@ -185,6 +185,7 @@ impl Server {
             .route("/v1/federation/share", post(federation_share))
             .route("/v1/usage", get(usage_summary))
             .route("/v1/plugins", get(plugins_list))
+            .route("/v1/resources", get(resources_view))
             .route("/v1/approval/list", get(approval_list))
             .route("/v1/approval/decide", post(approval_decide))
             .route("/v1/secret/status", get(secret_status))
@@ -441,6 +442,49 @@ async fn plugins_list(_auth: Authed) -> ApiResult {
     api_ok(serde_json::json!({
         "plugins": set.infos(),
         "features": features,
+    }))
+}
+
+/// `GET /v1/resources` —— 这台机器上 `pally` 实际可用的资源：模型配置、已装插件、
+/// 受控工具、本机存储。给时间线「资源」面板用的**只读事实**，取代此前的本地示例。
+///
+/// 不含密钥：有没有 Key 走 `secret/status`（原生专用）——这里**不碰 Keychain**，
+/// 无 GUI 会话下读 Keychain 会阻塞（`AGENT_RUNTIME.md` §11.3）。
+async fn resources_view(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResult {
+    let cfg = &st.runtime.config;
+    let tools: Vec<serde_json::Value> = st
+        .runtime
+        .registry
+        .specs()
+        .into_iter()
+        .map(|s| {
+            serde_json::json!({
+                "name": s.name,
+                "declared_risk": s.declared_risk,
+                "retryable": s.retryable,
+            })
+        })
+        .collect();
+    let db_bytes = std::fs::metadata(cfg.db_path()).map(|m| m.len()).ok();
+    api_ok(serde_json::json!({
+        "model": {
+            "provider": cfg.model_provider,
+            "model": cfg.model_id,
+            "base_url": if cfg.model_base_url.is_empty() {
+                serde_json::Value::Null
+            } else {
+                serde_json::Value::String(cfg.model_base_url.clone())
+            },
+            "offline": st.offline,
+        },
+        "plugins": crate::plugin::installed().infos(),
+        "tools": tools,
+        "storage": {
+            "data_dir": cfg.data_dir,
+            "db_bytes": db_bytes,
+            "retention_days": cfg.retention_days,
+        },
+        "relay": cfg.relay,
     }))
 }
 
@@ -1526,6 +1570,7 @@ pub fn contract_skeleton() -> &'static str {
 //   GET  /v1/suggest/list    POST /v1/suggest/decide
 //   GET  /v1/usage
 //   GET  /v1/plugins
+//   GET  /v1/resources
 //   GET  /v1/approval/list   POST /v1/approval/decide
 //   GET  /v1/secret/status   POST /v1/secret/set | /v1/secret/clear
 //   POST /v1/device/register | /v1/device/revoke | /v1/device/heartbeat | /v1/device/pubkey
@@ -1649,6 +1694,13 @@ export interface SyncAcked {
  *        PluginInfo  = { id, version, requires: string[], provides: string[], hooks: string[], disabled }
  *        FeatureFlag = { plugin, id, label, enabled }   // 只影响壳 / UI 展示，不参与判定
  *        插件自己的端点在 /v1/x/<plugin_id>/…，不在本骨架内
+ *
+ * 本机资源（时间线「资源」面板的只读事实；不含密钥，不碰 Keychain）：
+ *   GET  /v1/resources                     -> { model, plugins: PluginInfo[], tools: ToolInfo[], storage, relay }
+ *        model    = { provider, model, base_url: string | null, offline }
+ *        ToolInfo = { name, declared_risk: Risk, retryable }
+ *        storage  = { data_dir, db_bytes: number | null, retention_days }
+ *        relay    = string | null                         // 出站 Relay 基址，无则 null
  *
  * 主动服务建议（P1.4/P1.5，仅 [proactive] enabled 时有内容）：
  *   GET  /v1/suggest/list?limit=             -> SuggestionView[]

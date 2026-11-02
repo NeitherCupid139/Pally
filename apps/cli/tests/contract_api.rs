@@ -202,9 +202,47 @@ async fn contract_skeleton_lists_current_endpoints() {
         "/v1/device/pubkey",
         "/v1/federation/send",
         "/v1/federation/inbox",
+        "/v1/resources",
     ] {
         assert!(skeleton.contains(path), "契约骨架缺端点 {path}");
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn resources_view_reports_machine_facts_without_secrets() {
+    // 时间线「资源」面板的数据源：模型 / 插件 / 工具 / 存储都是本机事实，
+    // 形状固定；**不得**出现任何密钥字段（有没有 Key 走 secret/status）。
+    let (rt, addr, _tmp) = serve().await;
+    let token = rt.instance_token.clone();
+    let (status, v) = http(&addr, "GET", "/v1/resources", &token, None, false).await;
+    assert_eq!(status, 200, "{v}");
+    let d = &v["data"];
+    assert!(d["model"]["provider"].is_string());
+    assert!(d["model"]["model"].is_string());
+    assert!(d["model"]["offline"].is_boolean());
+    assert!(d["plugins"].is_array(), "开源发行版插件数组为空但必须存在");
+    let tools = d["tools"].as_array().expect("tools 数组");
+    assert!(!tools.is_empty(), "内建工具集不应为空");
+    for t in tools {
+        assert!(t["name"].is_string());
+        assert!(
+            t["declared_risk"].is_string(),
+            "声明风险按 R0–R3 字符串序列化"
+        );
+        assert!(t["retryable"].is_boolean());
+    }
+    assert!(d["storage"]["data_dir"].is_string());
+    assert!(d["storage"]["retention_days"].is_number());
+    let text = v.to_string();
+    for forbidden in ["api_key", "secret", "token"] {
+        assert!(
+            !text.contains(forbidden),
+            "资源视图不得带 {forbidden} 字样：{text}"
+        );
+    }
+    // 无鉴权必须拒。
+    let (status, _) = http(&addr, "GET", "/v1/resources", "wrong", None, false).await;
+    assert_eq!(status, 401);
 }
 
 #[tokio::test(flavor = "multi_thread")]

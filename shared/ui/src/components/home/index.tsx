@@ -23,20 +23,11 @@ import Avatar, { AppTile } from "../Avatar"
 import { CLI_BOT, type Task } from "../Tasks"
 import { liveMails, liveMailUnreadCount } from "../../bridge"
 import { Tile } from "./common"
-import {
-  CalendarTile,
-  HealthTile,
-  MailTile,
-  MusicTile,
-  NotesTile,
-  PhotosTile,
-  RemindersTile,
-  WeatherTile,
-} from "./tiles"
+import { CalendarTile, MailTile, RemindersTile } from "./tiles"
 import { DEFAULT_LAYOUT, LAYOUT_KEY, parseLayout, WIDGETS, type Slot, type WidgetId } from "./widgets"
 import { Frame } from "./edit"
 import { BoardWidget } from "./board"
-import { TodaySummary, WeatherInline, greet } from "./summary"
+import { TodaySummary, greet } from "./summary"
 
 export default function Home(props: {
   /** 数据一律走访问器：值传进来就冻在挂载那一刻（COMPAT C-28）。
@@ -158,52 +149,12 @@ export default function Home(props: {
             onPress={() => void openUrl("x-apple-reminderkit://")}
           />
         )
-      case "weather":
-        return (
-          <WeatherTile
-            on={() => props.connections().weather}
-            onConnect={props.onConnect}
-            onPress={props.onTimeline}
-          />
-        )
       case "mail":
         return (
           <MailTile
             on={() => props.connections().mail}
             onConnect={props.onConnect}
             onPress={() => void openUrl("message://")}
-          />
-        )
-      case "health":
-        return (
-          <HealthTile
-            on={() => props.connections().health}
-            onConnect={props.onConnect}
-            onPress={() => props.onOpen("b-health")}
-          />
-        )
-      case "music":
-        return (
-          <MusicTile
-            on={() => props.connections().music}
-            onConnect={props.onConnect}
-            onPress={() => void openUrl("music://")}
-          />
-        )
-      case "notes":
-        return (
-          <NotesTile
-            on={() => props.connections().notes}
-            onConnect={props.onConnect}
-            onPress={() => void openUrl("notes://")}
-          />
-        )
-      case "photos":
-        return (
-          <PhotosTile
-            on={() => props.connections().photos}
-            onConnect={props.onConnect}
-            onPress={() => void openUrl("photos-redirect://")}
           />
         )
     }
@@ -366,7 +317,6 @@ export default function Home(props: {
                       <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.62)" }}>设置</Text>
                     </View>
                   ) : null}
-                  <WeatherInline />
                 </View>
               </If>
             </View>
@@ -381,7 +331,6 @@ export default function Home(props: {
             done={() => done().length}
             desktop={desktop}
             onTimeline={props.onTimeline}
-            onOpen={props.onOpen}
           />
         </If>
 

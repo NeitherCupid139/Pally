@@ -530,6 +530,12 @@ fn build_snapshot(ep: &ipc::Endpoint) -> Result<String, String> {
         Ok(mut res) => res["data"].take(),
         Err(_) => serde_json::Value::Null,
     };
+    // 本机资源（模型 / 插件 / 工具 / 存储的只读事实）：时间线「资源」面板用，
+    // 取代此前的本地示例；端点不碰 Keychain，不含密钥。
+    let resources_data = match ipc::request(ep, "GET", "/v1/resources", None, false) {
+        Ok(mut res) => res["data"].take(),
+        Err(_) => serde_json::Value::Null,
+    };
     Ok(json!({
         "tasks": tasks_data,
         "approvals": approvals_data,
@@ -539,6 +545,7 @@ fn build_snapshot(ep: &ipc::Endpoint) -> Result<String, String> {
         "mail": mail_data,
         "reminders": reminders_data,
         "calendar": calendar_data,
+        "resources": resources_data,
     })
     .to_string())
 }
@@ -661,6 +668,13 @@ mod bridge_tests {
             "/v1/suggest/list" => json!({ "suggestions": [{ "id": "s1" }], "merge_digest": false }),
             "/v1/federation/inbox" => json!({ "messages": [{ "message_id": "f1" }] }),
             "/v1/federation/peers" => json!({ "peers": [{ "device_id": "dev_bob" }], "rules": [] }),
+            "/v1/resources" => json!({
+                "model": { "provider": "faux", "model": "faux", "base_url": null, "offline": true },
+                "plugins": [],
+                "tools": [{ "name": "read", "declared_risk": "R0", "retryable": true }],
+                "storage": { "data_dir": "/tmp/x", "db_bytes": 1, "retention_days": 30 },
+                "relay": null,
+            }),
             _ => json!({ "unexpected": p }),
         };
         json!({ "status": "ok", "data": data, "schema_version": 1 }).to_string()
@@ -688,7 +702,7 @@ mod bridge_tests {
 
     #[test]
     fn snapshot_maps_every_endpoint_into_the_ui_contract() {
-        let (addr, handle) = serve_canned(8);
+        let (addr, handle) = serve_canned(9);
         let ep = ipc::Endpoint {
             addr,
             token: "test-token".into(),
@@ -698,7 +712,7 @@ mod bridge_tests {
         let raw = build_snapshot(&ep).expect("snapshot");
         let snap: serde_json::Value = serde_json::from_str(&raw).expect("json");
 
-        // 八个段的键必须都在（少一个 = 界面某段永远空着）。
+        // 九个段的键必须都在（少一个 = 界面某段永远空着）。
         for key in [
             "tasks",
             "approvals",
@@ -708,6 +722,7 @@ mod bridge_tests {
             "mail",
             "reminders",
             "calendar",
+            "resources",
         ] {
             assert!(snap.get(key).is_some(), "快照缺段 {key}: {snap}");
         }
@@ -718,9 +733,10 @@ mod bridge_tests {
         assert_eq!(snap["suggestions"]["suggestions"][0]["id"], "s1");
         assert_eq!(snap["federation_peers"]["peers"][0]["device_id"], "dev_bob");
         assert_eq!(snap["mail"]["messages"][0]["subject"], "m1");
+        assert_eq!(snap["resources"]["tools"][0]["name"], "read");
 
         let seen = handle.join().expect("server thread");
-        assert_eq!(seen.len(), 8, "应请求八个端点：{seen:?}");
+        assert_eq!(seen.len(), 9, "应请求九个端点：{seen:?}");
         assert!(
             seen.iter().any(|p| p.starts_with("/v1/task/list?brief=1")),
             "任务列表必须用 brief=1（轮询不为快照拖整段正文）：{seen:?}"

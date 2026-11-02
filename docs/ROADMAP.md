@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-ROADMAP |
-| 文档版本 | v1.48.0-draft |
+| 文档版本 | v1.50.0-draft |
 | 状态 | 草案（评审中，日期为目标不是承诺） |
 | 首次成文 | 2026-10-22 |
 | 最近更新 | 2026-11-02 |
@@ -22,7 +22,7 @@
 | 阶段 | 主题 | 主战场 | 目标窗口 | 状态 | 关键风险 |
 | --- | --- | --- | --- | --- | --- |
 | P0 | 核心个人 Agent：**CLI 单独跑通闭环** | `apps/cli` | 2026-Q4 | 已完成 | 任务状态机与审批完整性——P0.1–P0.16 全部完成（P0.15 已被 C-12 覆盖；P0.9–P0.13 于 2026-11-02 人工验收通过，P0.14 / P0.16 已被 C-29 / C-33 覆盖），§1.2 退出标准 8/8 勾选 |
-| P1 | 展示层接入 + 托管与主动服务 | `apps/cli` + 壳 + `apps/server` | 2027-Q1 | 进行中 | 单用户成本未验证。P1.3 / P1.4 / P1.5 / P1.10 已完成；P1.1 / P1.2 已完成（2026-11-02 真云上线）；P1.8 余 Managed 灰度、P1.7 卡真实账单、P1.9 卡真机实跑（P1.6 已完成：矩阵待人工项 2026-11-02 核验；P1.11 插件边界核心侧已完成，商业插件落私有仓库） |
+| P1 | 展示层接入 + 托管与主动服务 | `apps/cli` + 壳 + `apps/server` | 2027-Q1 | 进行中 | 单用户成本未验证。P1.3 / P1.4 / P1.5 / P1.10 已完成；P1.1 / P1.2 已完成（2026-11-02 真云上线）；P1.8 余 Managed 灰度、P1.7 卡真实账单、P1.9 卡真机实跑（P1.6 已完成：矩阵待人工项 2026-11-02 核验；P1.11 插件边界核心侧已完成，商业插件落私有仓库；P1.12 外围连接器已立项未开始） |
 | P2 | 跨 Bot 事件共享 | `apps/cli` + `apps/server` | 2027-Q2 | 已完成 | 授权语义与不可撤回的数据——P2.1–P2.7 全部完成，§3.2 退出标准 5/5 勾选（双实例实测） |
 | P3 | 高级协作与优化 | 待定 | 2027-Q3+ | 进行中 | 复杂度与收益不匹配。P3.1 / P3.2 / P3.4 已完成；P3.3 卡真实网络环境；P3.5 / P3.6 已冻结（暂缓） |
 
@@ -64,7 +64,7 @@
 
 | 编号 | 交付物 | 版本 | 状态 | 验收方式 |
 | --- | --- | --- | --- | --- |
-| P0.9 | NSH 最小 UI：会话、任务、审批卡、设置（`shared/ui/`，导入 `nsh`） | v0.3.0 | 已完成 | macOS + iOS 跑通与 CLI 相同的闭环。当前：全部界面已就位且**人工视觉过关（2026-10-22）**；宿主壳联调已接线（`PallyBridge` 原生组件桥：宿主轮询 IPC 推 snapshot，模块 `createTask`/`decideApproval` 命令出）；Tasks 页「本机任务」段 + Chat 发送建真任务；审批决定走原生面板；**任务**演示数据已移除（「本机任务」段只显示真实任务）；首页仪表盘（天气 / 消费 / 运动 / 心情 / 日程助理这类示例 Bot）仍是**设计展示用的样例内容**（`shared/ui/src/data.ts` 的 `INITIAL_BOTS` 与 `home/summary.tsx`），未接真实数据源——对外文案不得把它说成用户数据（`PUBLIC-COPY.md` §3）；模块 grant 无 loopback 网络。**2026-11-02 人工验收通过**（macOS 窗口 + iOS 实跑，`ACCEPTANCE-RUNBOOK.md` §1–§2）。逐项差异见 `shared/ui/COMPAT.md` |
+| P0.9 | NSH 最小 UI：会话、任务、审批卡、设置（`shared/ui/`，导入 `nsh`） | v0.3.0 | 已完成 | macOS + iOS 跑通与 CLI 相同的闭环。当前：全部界面已就位且**人工视觉过关（2026-10-22）**；宿主壳联调已接线（`PallyBridge` 原生组件桥：宿主轮询 IPC 推 snapshot，模块 `createTask`/`decideApproval` 命令出）；Tasks 页「本机任务」段 + Chat 发送建真任务；审批决定走原生面板；**任务**演示数据已移除（「本机任务」段只显示真实任务）；**2026-11-02 起应用从空状态起步**（v1.50 / COMPAT C-70）：示例 Bot（`INITIAL_BOTS`）与首页无数据源卡（天气 / 消费 / 运动 / 心情等）已全部移除，邮件 / 日程 / 提醒接真实连接器数据；`PUBLIC-COPY.md` §3 的「不得把样例说成用户数据」保留作红线；模块 grant 无 loopback 网络。**2026-11-02 人工验收通过**（macOS 窗口 + iOS 实跑，`ACCEPTANCE-RUNBOOK.md` §1–§2）。逐项差异见 `shared/ui/COMPAT.md` |
 | P0.10 | 宿主壳最小实现：`AppView`(macOS) + `NshAppView`(iOS) 嵌入 + `grantCapabilities` | v0.3.0 | 已完成 | 首方模块随包内置，不走签名下载。当前：`apps/desktop` Rust 壳 `run_app` + `nsh-platform-macos`，`build.rs` 把 `shared/ui` 产物嵌进二进制；`apps/mobile` Swift 壳 `NshAppView` + `NativeShell.xcframework`；两端同一份最小 grant（`shared/host-capabilities.json`）：网络仅放行 `images.unsplash.com`；`clipboard` 授给模块（消息/代码复制需要，`Messages.tsx` 在用）；`webview` / `statusBar` 未授（缺省即拒）。`grant_tests` 断言无 loopback/高危能力；`cargo build` / `xcodebuild` 编译过；**2026-11-02 人工验收通过**（窗口与模拟器实跑） |
 | P0.11 | 原生高风险界面：审批 / 密钥设置（不经 TSX 沙箱） | v0.3.0 | 已完成 | `approval.*` 不由模块发起。当前：CLI 侧 `secret.*` 契约 + IPC 端点 + `x-pally-native` 原生专用防护 + `ipc.json` 发现文件；desktop 菜单「审批…/密钥设置…」原生 NSAlert 流、R3 安全输入二次认证；iOS 原生 `ApprovalsViewController`/`SecretsViewController`、R3 走 LocalAuthentication；模块三重不可达（grant 无 loopback 网络 + native_only 头 + 契约标注）。`cargo build` / `xcodebuild` 编译过；**2026-11-02 人工验收通过**（`ACCEPTANCE-RUNBOOK.md` §2：审批 / R3 二次认证 / 密钥设置） |
 
@@ -119,6 +119,8 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | P1.9 | 签名下发：`.nshpkg` 发布链（keygen → certify → publish → revoke）+ 设备端验签 | v0.6.0 | 进行中 | 可下发一个非关键界面并成功吊销。当前（2026-11-02）：**发布链全链本地实测通过**（NSH 现成机制，不自研）——`nsh keygen`（root/release）→ `nsh certify --apps "dev.pally.*" --days 365` → `nsh publish shared/ui`（17 assets 签名包）→ `nsh verify --root` 输出 valid + sha256 → `nsh revoke --key <id> --sequence 1` → 再验签 `error revoked`；流程写入 `DEPLOYMENT.md` §9，密钥入 `.gitignore`（`keys/` `*.secret`）。**设备端已接线**：macOS `packages.rs`（TrustStore 验签 + `trust/trusted-roots.json` + 内置吊销清单 + verify→健康后 accept 两段语义 + 失败回退内置模块）+ iOS `TrustedPackages.swift`（NshTrust 同款）；**离线吊销策略**：状态（序列号 + 最高 build）持久化 `nsh-trust.json`，序列回退/根不符一律拒绝（desktop 单测：新序列接受 / 同序列与回滚拒绝 / 不阻断启动）。**设备端演练已脚本化并实跑通过**（2026-11-02，`apps/mobile/scripts/drill-signing.sh`，模拟器）：签出 `.nshpkg` → 临时信任根 → 装进模拟器投放包 → 启动日志 `运行已验签下载包 dev.pally.app 1.0.0` → `nsh revoke --sequence 1` 吊销 release key → 离线验签 `revoked` → 重新构建启动日志 `refused package: revoked: release key …` 且应用回退内置模块不崩；脚本含断言与 `trap` 还原，已接入 CI `ios-ui` job。未完成：**真机**装包与吊销演练（同一套代码路径，留人工） |
 | P1.10 | 沙箱限额分级（`NshLimits` 按屏类型） | v0.6.0 | 已完成 | 超限优雅降级，不崩溃。当前（2026-11-02）：**按屏类型分档已实现**——desktop `limits.rs`（主 app 768 MB/400k 节点；画廊 512 MB/600k 节点 + 3s 调用预算）+ iOS `NshAppView.limits`（主 app 384 MB/400k；画廊 256 MB/600k）；档位有单测护栏（不低于默认、主 app 堆最大、画廊节点最高），desktop `cargo test` 通过、iOS `xcodebuild` 成功。限额只影响沙箱资源，不参与业务判定。**超限压测已做**（2026-11-02）：离线脚本工具调用（`PALLY_FAUX_STEPS=N` 重复步）× `PALLY_MAX_STEPS` 上限——max=5/10 步脚本与 max=2/50 步脚本两组实测：步数超限时引擎取消运行、任务转 `failed`、无死循环无挂起；审计只记实际放行的调用。优雅降级成立 |
 | P1.11 | 插件边界：开源核心 + 闭源商业插件（ADR-0014） | v0.6.0 | 已完成 | 开源仓库零收费代码；商业版 = 私有仓库插件 crate + 十行 `main.rs`。当前（2026-11-02）：**核心侧接缝已实现**——`pally::plugin`（声明 `requires` / `provides` + 挂点：用量汇 / 准入 / 工具 / Source / `/v1/x/<id>` 端点 / `pally x <id>` 子命令 / 生命周期 / 功能开关；单一来源校验；`API_VERSION` 相等否则启动失败）、CLI 迁入库 `pally::cli::main(plugins)`、`config.toml` `[plugins] disabled`、`pally plugins` 一览；参考实现 `examples/plugin_quota.rs` 终端全挂点实测（配额拒 + 审计、用量汇、`--help` 透传、端点 200/401、禁用生效、契约骨架不含插件端点）。壳侧数据源已备：`GET /v1/plugins` 返回已装插件与功能开关（只影响展示，不参与判定），契约骨架与 fixture 同步。不变量见 `PERMISSIONS.md` §13。**私有仓库已建骨架**（2026-11-02，`~/Project/pally-pro`，本地 `git init` 未推远端）：`crates/pally-billing`（档位 Free/Pro/Max、每日配额准入、用量 JSONL 队列 + 幂等上报、`pally x billing status|tier|flush`、`/v1/x/billing/status`、功能开关）+ `bin/pally-pro`（十行 `main.rs`），依赖开源 `pally` 以 path 联调（发布切 git tag）；商业版终端全链路实测（配额拒 + 审计留痕 + 档位切换 + 队列）。顺带修核心 `count_tasks_since` 把 `system` 伪任务计入配额的 bug。余项：私有仓库推远端 + CI、收费清单拍板（ADR-0014 D5）、真实上报端点 |
+| P1.12 | 外围连接器：天气 / 健康 / 音乐 / 便签 / 相册 / 消费 / 心情的真实数据源 | v0.10.0 | 未开始 | 每卡在真连接器落地后按卡替换（COMPAT C-70）。2026-11-02 起这些卡已随示例收口从首页移除（无数据源不展示，C-38 反转），本项把它们逐卡立项：天气 = 网络 API + 授网 / 定位能力；健康 / 相册 / 音乐 = HealthKit / PhotoKit / MusicKit 宿主原生件（Apple 平台限定）；便签 = Apple Notes 无公开 API；消费 / 心情 = 无系统来源需产品定义。进前提：逐卡评估授权面与成本，从授权面最小的（天气）开始 |
+
 
 ### 2.2 退出标准
 
@@ -193,7 +195,56 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | v0.7.0 | P2.1–P2.3 | Federation 身份与通道 |
 | v0.8.0 | P2.4–P2.7 | 共享流程、持续规则、审计 |
 | v0.9.0 | P3.1–P3.2 | 高级编排 |
-| v1.0.0 | 冻结条件达成 | 见 `PRD.md` §10 与 §8 NFR |
+| v0.10.0 | P1.12 | 外围连接器（逐卡评估） |
+| v1.0.0 | 冻结条件达成 | 逐条对照见 §5.1（上游：`PRD.md` §10 七个边界 + §8 NFR） |
+
+### 5.1 v1.0.0 冻结门槛对照
+
+> 冻结条件（`PRD.md` §12 编号体系说明）：**§10 七个边界全部有结论 + NFR 关键项完成验收 → 升 `1.0.0`**。
+> 本节只做「结论在哪、验收到哪」的对照；结论原文不在此复述，一律指向所在文档。
+
+**A. `PRD.md` §10 上线前必须回答的七个边界**
+
+| 边界 | 结论所在 | 状态（2026-11-02） |
+| --- | --- | --- |
+| 数据边界 | 本机优先与分级（`DATA_MODEL.md` §7；保留期 `retention_days` 默认 30，§7.2）；Relay 不落盘、只见密文（`ADR-0013`、P1.2 E2E）；导出/迁移（P1.8）；删除的诚实边界（P2.7、`PUBLIC-COPY.md`） | 有结论 |
+| 授权边界 | `PERMISSIONS.md`：R0–R3 分级、审批绑定 `action + resource + params_hash + expiry`、撤销即时生效；跨 Bot 用一次性许可 / 持续规则（P2.4 / P2.5） | 有结论 |
+| 身份边界 | 设备公钥与轮换/撤销（P1.1）、联邦身份 `rotate/retire` 与对端撤销即不可验签（P2.1）、Persona 不参与安全判定（§3.2） | 有结论（多账户体系待需求，P1.1 行已注明不构成缺口） |
+| 失败边界 | 幂等键 `task:step:params_hash` + 结果未知不盲目重放 + 冷启动 `interrupted` 需显式决断（P0.4、§1.2；`PERMISSIONS.md` G-3） | 有结论 |
+| 成本边界 | `COST-MODEL.md`：算式可复算、中转层本地实测；**真实 provider 账单 / 真云 Relay 账单 / 托管开销三项缺口**（P1.7） | **无结论** |
+| 适配边界 | `MATRIX.md` 七端逐格结论（P1.6）+ 版本锁定（`ADR-0011`） | 有结论 |
+| 责任边界 | 企业 / 跨境 / 日志保留 / 删除 / 第三方条款下的安全责任划分——**全仓无任何文档给出结论**（仅 `ADR-0001` 提及一句），也未排期 | **无结论** |
+
+**B. NFR 验收（`PRD.md` §8；关键项 = SEC / REL / COST，与 §4 准入门槛同口径）**
+
+| 编号 | 证据所在 | 状态 |
+| --- | --- | --- |
+| NFR-SEC-1 权限隔离 | work_dir 越界即拒（v0.55）、模块 grant 无 loopback / 高危接口（§2.2）、审批只影响绑定任务（PI-2）、联邦信封不传远程执行权限（§3.2）、落盘 0600 / 0700（v0.62） | 已验收 |
+| NFR-SEC-2 审批完整性 | §1.2 第 5 条（`approval` 5 项专项用例） | 已验收 |
+| NFR-REL-1 断线恢复 | P1.3：位置型游标续传 + 409 回退 / 越界 + Relay 在途重放 | 已验收 |
+| NFR-REL-2 任务一致性 | §1.2 第 5 条（状态机 6 项 + store 4 项） | 已验收 |
+| NFR-PRIV-1 数据最小化 | 日志脱敏四层规则（v0.59 / v0.60）、`usage_records` 只存数字、联邦只传白名单字段（§3.2） | 已验收 |
+| NFR-COST-1 单用户月成本 | P1.7 / §2.2 第 4 条 | **未验收**（关键项） |
+| NFR-UX-1 跨端一致性 | `MATRIX.md`（P1.6） | 已验收 |
+| NFR-PORT-1 可迁移 | P1.8 `pally port export/import`（11 张表；联邦私钥不导出已写明） | 已验收 |
+| NFR-PERF-1 性能 | 延迟项有定义环境下的 P50/P95（中转层本地 372 req/s、P50 2.4 / P95 3.4 ms；隧道本地模拟 2.56 ms、真云经代理 P50 769 ms）；**进程 RSS 未实测**（`TESTING.md` 只有测法） | 部分（非关键项） |
+
+**C. 冻结前剩余阻塞**（按 A / B 两表汇总）
+
+- [ ] **成本边界 / NFR-COST-1**：真实 provider 账单跑满一个计费周期 + 真云 Worker/DO/D1 账单 + 托管形态开销 → 回填 `COST-MODEL.md`，勾选 §2.2 第 4 条，定价复核（P1.7）。
+- [ ] **责任边界**：企业 / 跨境 / 日志保留 / 删除 / 第三方条款的安全责任划分——需产品拍板后成文（直接在 `PRD.md` §10 作答或另立文档，并同步 `PUBLIC-COPY.md` 禁语）。当前未排期。
+- [ ] **NFR-PERF-1 的 RSS 口径**：在定义环境下实测进程 RSS P50/P95（延迟项已有）。非关键项，但 §8 列入，冻结前应有数。
+
+**D. 不阻塞冻结、但尚未收口**（各自在交付物行内有「余项」，此处只汇总）
+
+| 项 | 卡在哪 | 性质 |
+| --- | --- | --- |
+| P1.8 Managed 灰度 | 托管形态 + 计费（§2.2 第 1 条「Managed 未实测」） | 产品决策 |
+| P1.9 真机装包与吊销演练 | 同一代码路径已在模拟器脚本化（`drill-signing.sh`），真机留人工 | 人工验收 |
+| P1.11 余项 | 私有仓库推远端 + CI、收费清单拍板（`ADR-0014` D5）、真实上报端点 | 商业版发布前提，不在开源侧冻结条件内 |
+| P3.3 第二网络 NAT 分类 + 两端互连 | 需另一网络环境 | 实验项 |
+| P1.1 多账户体系 | 待需求（单用户自托管下 owner 即账户） | 待需求 |
+| ~~首页小部件示例数据替换~~ | **已收口（v1.50，2026-11-02 人工拍板）**：示例清空、邮件 / 日程 / 提醒 / 时间线接真源、无源卡移除（COMPAT C-70）；后续连接器立项见 P1.12 | 已完成 |
 
 ---
 
@@ -349,3 +400,5 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | v1.46.0-draft | 2026-11-02 | **新增 P1.11 插件边界（ADR-0014）并完成核心侧**：按用户方向「商业能力做成插件，开源仓库不出现收费代码、两边独立演进」——边界放 Rust crate 层（编译期静态链接）；参考 arXiv 2608.25512（Cordis）采纳声明式 `requires` / `provides`、单一来源、只拒不放、系统边界（上报 withholding + 幂等、扣款补偿）。实现：`pally::plugin` 挂点 API、CLI 迁入库 `pally::cli::main(plugins)`（`main.rs` 变十行）、`pally plugins` / `pally x <id>`、`[plugins] disabled`、`plugin_denied` 事件、`Registry::register_with_floor`、`/v1/x/<id>` 挂载；示例 `examples/plugin_quota.rs` 终端全挂点实测。文档：ADR-0014、ARCHITECTURE v0.13.8（铁律 5 + §1.3）、AGENTS 铁律 11、PERMISSIONS v0.2.1（§13 PL-1…8）、DATA_MODEL v0.1.3、API_SPEC v0.1.4、TECH_STACK v0.3.4（`rpi-extensions` 行更正） | — |
 | v1.47.0-draft | 2026-11-02 | P1.11 壳侧数据源：IPC 新增 `GET /v1/plugins`（已装插件 + 功能开关，`Authed`；开源发行版空表；契约 v1 加法 + fixture 重生成；示例发行版 / 开源版双端实测） | — |
 | v1.48.0-draft | 2026-11-02 | P1.11 私有仓库骨架建立（`pally-pro`：billing 插件 + 十行发行版入口，依赖开源 `pally`，商业版全链路终端实测）；`PluginCtx` 加 `data_dir` / `plugin_dir`、`UsageSink` 回调带 ctx；修 `count_tasks_since` 计入 `system` 伪任务（审计便签吃配额） | — |
+| v1.50.0-draft | 2026-11-02 | **示例数据收口（人工拍板 A/B/C 三档全做，COMPAT C-70）**：① A——`INITIAL_BOTS` / 首页五张无源卡 / 消费 / 运动 / 心情行 / `YOUR_DAY` / 「交付文件」tab / 自动化种子全部清除，邮件 / 日程 / 提醒 / 时间线改接桥的真数据 + 诚实空态（反转 2026-10-27 的 C-38「演示态优先」）；存量存储按固定 id 清掉已被持久化的 5 个示例助理与 4 条示例自动化；② B——CLI 新增 `GET /v1/resources`（模型 / 插件 / 受控工具 / 存储只读事实，不含密钥不碰 Keychain；契约 v1 加法，contract_api 9→10），desktop / iOS 桥快照加 `resources` 段（八段→九段，`observe-bridge --assert` 实跑过），时间线「资源」tab 接真值；③ C——新增 **P1.12 外围连接器**（天气 / 健康 / 音乐 / 便签 / 相册 / 消费 / 心情，未开始，逐卡评估）。校验：`nsh check` + headless 2 项（含示例不得回流反向断言）+ workspace cargo test 111 + desktop 9 + clippy/fmt 干净 + iOS `xcodebuild` build 过。P0.9 行样例表述同步；§5.1 D 表该项收口 | — |
+| v1.49.0-draft | 2026-11-02 | **新增 §5.1 v1.0.0 冻结门槛对照**：把 `PRD.md` §12 的冻结条件（§10 七个边界有结论 + NFR 关键项验收）逐条摊开——A 表七个边界指向结论所在（**责任边界**全仓无结论且未排期，此前未被任何文档跟踪）、B 表九项 NFR 指向证据（COST-1 未验收；PERF-1 **进程 RSS 未实测**，仅延迟项有 P50/P95）、C 清单三项冻结阻塞、D 表六项不阻塞冻结但未收口（Managed / 真机 / P1.11 余项 / P3.3 / 多账户 / 首页示例数据 C-38）。§5 v1.0.0 行改指 §5.1。交付物状态不变 | — |

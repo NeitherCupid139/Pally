@@ -629,8 +629,8 @@ final class IPCClient {
     /// 快照（任务 + 待审批）的 JSON 字符串——宿主桥 `emit("snapshot", …)` 的载荷。
     /// 任一请求失败都返回失败；CLI 未运行时轮询方静默跳过。
     func snapshot(completion: @escaping (Result<String, IPCError>) -> Void) {
-        // 与桌面桥**同形**：八段（tasks / approvals / suggestions /
-        // federation_inbox / federation_peers / mail / reminders / calendar）。
+        // 与桌面桥**同形**：九段（tasks / approvals / suggestions /
+        // federation_inbox / federation_peers / mail / reminders / calendar / resources）。
         // 前两段失败即整份失败（界面数据源坏了要报）；其余为可选增强，
         // 失败退化为 null（与 `apps/desktop/src/bridge.rs::build_snapshot` 一致）。
         let group = DispatchGroup()
@@ -646,6 +646,7 @@ final class IPCClient {
             ("mail", "v1/connector/mail/list?limit=5&unread_only=true"),
             ("reminders", "v1/connector/reminders/list?limit=10"),
             ("calendar", "v1/connector/calendar/list?limit=10"),
+            ("resources", "v1/resources"),
         ]
 
         group.enter()
