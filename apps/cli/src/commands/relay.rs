@@ -37,6 +37,10 @@ pub enum RelayCmd {
         /// 以 JSON 输出完整报告（便于记录到 MATRIX / RUNBOOK）
         #[arg(long)]
         json: bool,
+        /// 把探测 socket 绑到指定网卡（如 en0）：绕开代理 TUN 的默认路由测物理网络；
+        /// 此时系统解析器可能返回 fake-IP，服务器请用真实 IP 指定
+        #[arg(long)]
+        interface: Option<String>,
     },
     /// 判据核对：按 ADR-0010 的 C1–C4 评估「是否该把 Relay 迁到 Rust」（P3.4）
     Assess {
@@ -77,7 +81,8 @@ pub async fn run(cfg: Config, cmd: RelayCmd) -> Result<()> {
             servers,
             timeout_ms,
             json,
-        } => nat(servers, timeout_ms.clamp(200, 30_000), json).await,
+            interface,
+        } => nat(servers, timeout_ms.clamp(200, 30_000), json, interface).await,
         RelayCmd::Assess {
             cloudflare_bill_usd,
             self_hosted_cost_usd,
@@ -356,7 +361,12 @@ async fn probe(cfg: Config, samples: usize) -> Result<()> {
 
 /// NAT 映射行为探测（P3.3）：从同一本地端口向多台 STUN 服务器发 Binding，
 /// 比较映射地址，给出 EIM / ADM 分类。只测映射行为，不测过滤行为。
-async fn nat(servers: Vec<String>, timeout_ms: u64, json: bool) -> Result<()> {
+async fn nat(
+    servers: Vec<String>,
+    timeout_ms: u64,
+    json: bool,
+    interface: Option<String>,
+) -> Result<()> {
     let servers: Vec<String> = if servers.is_empty() {
         pally::nat::DEFAULT_SERVERS
             .iter()
@@ -365,7 +375,12 @@ async fn nat(servers: Vec<String>, timeout_ms: u64, json: bool) -> Result<()> {
     } else {
         servers
     };
-    let report = pally::nat::probe(&servers, std::time::Duration::from_millis(timeout_ms)).await?;
+    let report = pally::nat::probe(
+        &servers,
+        std::time::Duration::from_millis(timeout_ms),
+        interface.as_deref(),
+    )
+    .await?;
     if json {
         println!(
             "{}",
@@ -376,6 +391,15 @@ async fn nat(servers: Vec<String>, timeout_ms: u64, json: bool) -> Result<()> {
     }
     println!("NAT 映射探测（STUN Binding，P3.3 直连实验）");
     println!("本机出口    {}", report.local_addr);
+    if let Some(name) = &report.interface {
+        println!("绑定网卡    {name}（绕开默认路由）");
+    }
+    if report.egress_looks_like_proxy_tun {
+        println!("⚠ 出口 IP 落在 198.18.0.0/15：本机默认路由在走代理 TUN，下面测的是**代理隧道**的 NAT，");
+        println!(
+            "  不是物理网络的。要测物理网络：--interface <物理网卡> 并用真实 IP 指定 --server。"
+        );
+    }
     for r in &report.servers {
         match (&r.mapped, &r.rtt_ms, &r.error) {
             (Some(m), Some(rtt), _) => println!(

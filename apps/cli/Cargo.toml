@@ -65,6 +65,9 @@ aes-gcm = "0.10"
 # STUN Binding 编解码（P3.3 NAT 映射探测 `pally relay nat`）；只用 RFC 5389 部分
 stun_codec = "0.3"
 bytecodec = "0.4"
+# 探测 socket 按网卡绑定（绕开代理 TUN 测物理网络）；两者都已在依赖树里
+socket2 = { version = "0.6", features = ["all"] }
+libc = "0.2"
 ed25519-dalek = { version = "2", features = ["rand_core"] }
 rand_core = "0.6"
 x25519-dalek = { version = "2", features = ["static_secrets"] }

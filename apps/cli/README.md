@@ -152,7 +152,8 @@ P0.1–P0.13 全部落地，细节见 `docs/ROADMAP.md` §1.1。CLI 侧要点：
   `[proactive]` 配置段（见下）。
 - **P3.3 直连实验工具** `pally relay probe`（loopback 基线 vs 经 Relay 隧道往返）
   与 `pally relay nat`（`nat.rs`：从同一本地端口向多台公共 STUN 服务器发 Binding，
-  比较映射地址，给出 EIM / ADM 分类；只测映射行为，不测过滤行为；`--json` 便于留档）。
+  比较映射地址，给出 EIM / ADM 分类；只测映射行为，不测过滤行为；`--json` 便于留档；
+  `--interface <网卡>` 绑物理网卡绕开代理 TUN——出口落 198.18/15 会打 ⚠，绑网卡时解析到 fake-IP 会报错指引用真实 IP）。
   数据点与口径见 `docs/ROADMAP.md` P3.3 与 `docs/ACCEPTANCE-RUNBOOK.md` §5。
 
 ### `[proactive]` 配置（config.toml）

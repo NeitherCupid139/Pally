@@ -9,10 +9,18 @@
 //!
 //! **只测映射行为，不测过滤行为**：过滤行为要服务器配合 CHANGE-REQUEST
 //! （RFC 5780），公共 STUN 服务器普遍不支持，这里不假装测了。
-//! 结论只描述**当前网络**；P3.3 要的「打洞成功率」仍需两端在不同网络各跑一次、
+//! 结论只描述**当前出口**；P3.3 要的「打洞成功率」仍需两端在不同网络各跑一次、
 //! 再做真实互连实验——本工具给的是那之前的分类，不是成功率。
+//!
+//! **代理 TUN 是最大的测量陷阱**（2026-11-02 实测踩到）：机器上开着代理软件的
+//! TUN / fake-IP 模式时，默认路由经 `utun`、系统解析器返回 198.18.0.0/15 的假地址，
+//! 于是测出来的是**代理隧道**的 NAT（典型表现：多个出口 IP、对称型、高延迟），
+//! 不是物理网络的。本模块做两件事把这个坑摆到明处：出口落在 198.18.0.0/15 时在
+//! 报告里打标；解析结果落在该段时按错误报出（直发会进黑洞）。要测物理网络用
+//! `interface` 把 socket 绑到物理网卡（`IP_BOUND_IF` / `SO_BINDTODEVICE` 语义），
+//! 并以真实 IP 指定服务器（系统解析器此时不可信）。
 
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::{Duration, Instant};
 
 use bytecodec::{DecodeExt, EncodeExt};
@@ -23,11 +31,14 @@ use tokio::net::{lookup_host, UdpSocket};
 
 use crate::error::{Error, Result};
 
-/// 默认探测的公网 STUN 服务器：三家、三个不同目的地址，足够比较映射行为。
+/// 默认探测的公网 STUN 服务器：境外三台 + 境内两台，不同目的地址足够比较映射行为；
+/// 境内两台保证没有代理的国内物理网络也能拿到 ≥2 个应答（Google 在那种网络不可达）。
 pub const DEFAULT_SERVERS: &[&str] = &[
     "stun.l.google.com:19302",
     "stun1.l.google.com:19302",
     "stun.cloudflare.com:3478",
+    "stun.miwifi.com:3478",
+    "stun.chat.bilibili.com:3478",
 ];
 
 /// 单台服务器的探测结果。
@@ -84,8 +95,12 @@ impl Mapping {
 /// 一次探测的完整结果。
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct NatReport {
+    /// 绑定的网卡（`None` = 跟默认路由走）。
+    pub interface: Option<String>,
     /// 本机出口地址（接口 IP + 探测用的本地端口）。
     pub local_addr: SocketAddr,
+    /// 出口 IP 落在 198.18.0.0/15：几乎可以肯定在走代理 TUN，结果描述的是代理隧道。
+    pub egress_looks_like_proxy_tun: bool,
     pub servers: Vec<ServerResult>,
     pub mapping: Mapping,
     /// 服务器看到的公网 IP（多台不一致时取第一台，并在 `mapping` 里体现）。
@@ -94,16 +109,31 @@ pub struct NatReport {
     pub port_preserved: Option<bool>,
 }
 
+/// 198.18.0.0/15（RFC 2544 基准测试段）：现实里只会以代理软件 fake-IP / TUN 网关的
+/// 身份出现在终端机器上。
+pub fn is_benchmark_range(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            let [a, b, _, _] = v4.octets();
+            a == 198 && (b == 18 || b == 19)
+        }
+        IpAddr::V6(_) => false,
+    }
+}
+
 /// 向每台服务器发一次 Binding，汇总成映射行为报告。
 ///
 /// 全部从同一个 UDP 端口发出——映射行为比较的前提就是「同一内网端点」。
-pub async fn probe(servers: &[String], timeout: Duration) -> Result<NatReport> {
+/// `interface` 给了就把 socket 绑到该网卡（绕过 TUN 默认路由）。
+pub async fn probe(
+    servers: &[String],
+    timeout: Duration,
+    interface: Option<&str>,
+) -> Result<NatReport> {
     if servers.is_empty() {
         return Err(Error::config("至少要给一台 STUN 服务器"));
     }
-    let socket = UdpSocket::bind("0.0.0.0:0")
-        .await
-        .map_err(|e| Error::config(format!("绑定 UDP 端口失败：{e}")))?;
+    let socket = bind_udp(interface)?;
     let local_port = socket
         .local_addr()
         .map_err(|e| Error::config(format!("读本地地址失败：{e}")))?
@@ -113,6 +143,22 @@ pub async fn probe(servers: &[String], timeout: Duration) -> Result<NatReport> {
     let mut egress_ip: Option<IpAddr> = None;
     for server in servers {
         let resolved = match resolve_v4(server).await {
+            Ok(addr) if interface.is_some() && is_benchmark_range(addr.ip()) => {
+                // 绑了物理网卡却解析到 fake-IP：这个地址只在 TUN 里有意义，从物理网卡
+                // 直发进黑洞。不绑网卡时照常发——TUN 会接住，报告里以出口 IP 打标。
+                results.push(ServerResult {
+                    server: server.clone(),
+                    resolved: Some(addr),
+                    mapped: None,
+                    rtt_ms: None,
+                    error: Some(format!(
+                        "解析到 {}（198.18.0.0/15 代理 fake-IP 段）：系统解析器被代理接管，\
+                         改用真实 IP 指定（如 `dig @223.5.5.5 <host>` 取得后 --server <ip>:<port>）",
+                        addr.ip()
+                    )),
+                });
+                continue;
+            }
             Ok(addr) => addr,
             Err(e) => {
                 results.push(ServerResult {
@@ -126,7 +172,7 @@ pub async fn probe(servers: &[String], timeout: Duration) -> Result<NatReport> {
             }
         };
         if egress_ip.is_none() {
-            egress_ip = egress_ip_for(resolved).await;
+            egress_ip = egress_ip_for(resolved, interface);
         }
         let (mapped, rtt_ms, error) = match binding(&socket, resolved, timeout).await {
             Ok((addr, rtt)) => (Some(addr), Some(rtt), None),
@@ -141,12 +187,14 @@ pub async fn probe(servers: &[String], timeout: Duration) -> Result<NatReport> {
         });
     }
 
-    let local_ip = egress_ip.unwrap_or(IpAddr::from([0, 0, 0, 0]));
+    let local_ip = egress_ip.unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
     let local_addr = SocketAddr::new(local_ip, local_port);
     let mapping = classify(&results, local_ip);
     let first_mapped = results.iter().find_map(|r| r.mapped);
     Ok(NatReport {
+        interface: interface.map(str::to_string),
         local_addr,
+        egress_looks_like_proxy_tun: is_benchmark_range(local_ip),
         public_ip: first_mapped.map(|m| m.ip()),
         port_preserved: first_mapped.map(|m| m.port() == local_port),
         mapping,
@@ -180,6 +228,55 @@ pub fn classify(results: &[ServerResult], local_ip: IpAddr) -> Mapping {
     }
 }
 
+/// 建一个非阻塞 UDP socket；`interface` 给了就先绑网卡再绑地址。
+///
+/// 绑网卡走 `socket2::bind_device_by_index_v4`（macOS/iOS 的 `IP_BOUND_IF`、
+/// Linux 的 `IP_UNICAST_IF`）：路由查找按该网卡的 scoped 路由表走，TUN 的默认路由
+/// 管不到它——这正是绕开代理隧道测物理网络的办法。
+fn bind_udp(interface: Option<&str>) -> Result<UdpSocket> {
+    use socket2::{Domain, Protocol, Socket, Type};
+    let raw = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))
+        .map_err(|e| Error::config(format!("建 UDP socket 失败：{e}")))?;
+    raw.set_nonblocking(true)
+        .map_err(|e| Error::config(format!("设非阻塞失败：{e}")))?;
+    if let Some(name) = interface {
+        bind_interface(&raw, name)?;
+    }
+    let any: SocketAddr = (Ipv4Addr::UNSPECIFIED, 0).into();
+    raw.bind(&any.into())
+        .map_err(|e| Error::config(format!("绑定 UDP 端口失败：{e}")))?;
+    UdpSocket::from_std(raw.into()).map_err(|e| Error::config(format!("注册到 tokio 失败：{e}")))
+}
+
+#[cfg(any(
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "linux",
+    target_os = "android"
+))]
+fn bind_interface(raw: &socket2::Socket, name: &str) -> Result<()> {
+    let cname = std::ffi::CString::new(name)
+        .map_err(|_| Error::config(format!("网卡名含非法字符：{name:?}")))?;
+    // SAFETY：传入的是有效的 NUL 结尾 C 字符串；返回 0 表示没有这个网卡。
+    let index = unsafe { libc::if_nametoindex(cname.as_ptr()) };
+    let index = std::num::NonZeroU32::new(index)
+        .ok_or_else(|| Error::config(format!("没有名为 {name} 的网卡（ifconfig 看一眼）")))?;
+    raw.bind_device_by_index_v4(Some(index))
+        .map_err(|e| Error::config(format!("绑定网卡 {name} 失败：{e}")))
+}
+
+#[cfg(not(any(
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "linux",
+    target_os = "android"
+)))]
+fn bind_interface(_raw: &socket2::Socket, name: &str) -> Result<()> {
+    Err(Error::config(format!(
+        "本平台不支持按网卡绑定（--interface {name}）"
+    )))
+}
+
 /// 解析主机名，只取 IPv4。
 async fn resolve_v4(server: &str) -> Result<SocketAddr> {
     let mut addrs = lookup_host(server)
@@ -192,10 +289,15 @@ async fn resolve_v4(server: &str) -> Result<SocketAddr> {
 
 /// 借一个临时 UDP socket `connect` 到目的地，读回系统选的出口接口 IP。
 /// 不发包；失败就不填（报告里出口显示 0.0.0.0，判定时视为未知）。
-async fn egress_ip_for(dst: SocketAddr) -> Option<IpAddr> {
-    let s = UdpSocket::bind("0.0.0.0:0").await.ok()?;
-    s.connect(dst).await.ok()?;
-    s.local_addr().ok().map(|a| a.ip())
+/// 绑了网卡时临时 socket 同样绑，否则读到的是 TUN 的地址。
+fn egress_ip_for(dst: SocketAddr, interface: Option<&str>) -> Option<IpAddr> {
+    use socket2::{Domain, Protocol, Socket, Type};
+    let s = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP)).ok()?;
+    if let Some(name) = interface {
+        bind_interface(&s, name).ok()?;
+    }
+    s.connect(&dst.into()).ok()?;
+    s.local_addr().ok()?.as_socket().map(|a| a.ip())
 }
 
 /// 发一次 Binding 请求，等到**事务 id 匹配**的应答为止（其它包丢弃）。
