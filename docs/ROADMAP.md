@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-ROADMAP |
-| 文档版本 | v1.42.0-draft |
+| 文档版本 | v1.43.0-draft |
 | 状态 | 草案（评审中，日期为目标不是承诺） |
 | 首次成文 | 2026-10-22 |
 | 最近更新 | 2026-11-02 |
@@ -342,3 +342,4 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | v1.40.0-draft | 2026-11-02 | **人工验收回填（P0 收口）**：P0.9 / P0.10 / P0.11 / P0.12 / P0.13 由「待验收」→「已完成」（macOS 窗口 + iOS 实跑，`ACCEPTANCE-RUNBOOK.md` §1–§2 当日执行通过）；P0.14 / P0.16 由「待验收」→「**已被覆盖**」——2026-10-27 全应用改 Kit 后原生玻璃按钮 / `NSSwitch` / prominent 发送键已随 `glass.rs` 删除（C-29 / C-32 / C-33），描述里的原生控件已不存在、不能标「已完成」；现行 Kit 顶栏与发送键同日随窗口实跑通过。§0 P0 → **已完成**（§1.2 退出标准 8/8）；`MATRIX.md` 最后一个「待人工」格（macOS 主动建议卡）→ 通过，P1.6 → 已完成。同步：MATRIX v0.1.1、RUNBOOK v0.1.2（§1 判定行按现行 Kit 视觉更新）、TESTING v0.1.3（§7 M-2/3/4/5/6/9） | — |
 | v1.41.0-draft | 2026-11-02 | **AGENT_RUNTIME G4 闭合（P0.4 补强）**：`Executor::execute` / `execute_approved` 入口按工具 schema 校验参数（`tools::validate_params`，`jsonschema` 0.18.3 复用 `rpi-ai` 同版本、依赖树零新增）——此前只有 Agent Loop 路径由 `rpi-agent` 校验，`pally tool` 直调与批准后执行不校验。终端实测：`read` 缺 `path` / `path` 为数字 / 参数为数组、`mail_read` 缺 `id` 均被拒且不落 `tool_started`，合法参数照常。顺带修 `pally tool` 一次性任务失败 / 被拒后残留 `running`（下次启动误报「中断」）→ 现落 `failed`。AGENT_RUNTIME v0.1.5（§7.5 / §13.2，差距表 G1–G8 全部闭合） | — |
 | v1.42.0-draft | 2026-11-02 | **P3.3 NAT 映射探测**：新增 `pally relay nat`（`apps/cli/src/nat.rs`；STUN Binding 编解码复用 `stun_codec` 0.3，不自研协议）——同一 UDP 端口向多台公共 STUN 服务器发 Binding，比较 XOR-MAPPED-ADDRESS 得出 无 NAT / EIM（锥形）/ ADM（对称型）/ 无法判定 四态；只测映射行为，过滤行为明示未测；`--server` 可换服务器、`--json` 留档。本机实测：对称型 NAT（三台服务器三个映射端口，两次一致）——第一个采样网络上 P2P 直连预期成功率低。RUNBOOK §5 补命令与判读；cli README 补条目。余项不变：第二网络 + 两端互连实验 | — |
+| v1.43.0-draft | 2026-11-02 | **文档-代码对齐扫尾**：`API_SPEC` v0.1.2——§4 补漏记的 `federation.*` 方法族（六个端点自 P2.2 / P2.4 / P3.1 起在线），§5 原生专用表补六行（`deliver` 不走 token、验投递证明），§10 更正「`grant.*` 未实现」（已定案不新增，G-6）与「云侧控制面缺 Cloudflare 账号」（已上线）两条过期断言，头部版本与最近更新对齐此前就地同步的端点；`apps/cli/README`「尚未实现」清单去掉已落地的 Federation 与已定案不做的 `grant.*` | — |

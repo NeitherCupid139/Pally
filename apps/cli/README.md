@@ -172,5 +172,5 @@ merge_digest = true             # 同 source 建议合并为一条摘要卡（UI
 ## 尚未实现
 
 - MCP 只做本地 stdio 客户端：没有 HTTP/SSE 传输，也不消费 `resources` / `prompts` / `sampling`；server 的安装与生命周期管理没有界面。
-- **Connector Host**（独立目录）：`src/connectors/` 仍为空；连接器能力由 `src/tools/`（mail / reminders / calendar）承担。**Federation**（P2 范围）未实现。
-- `grant.*` 的对外接口（授权与撤销；P2.5；`device.*` 已随 P0.12 就位，心跳/公钥随 P1.1）。
+- **Connector Host**（独立目录）：`src/connectors/` 仍为空；连接器能力由 `src/tools/`（mail / reminders / calendar）承担。（Federation 已在 P2 全链落地：`src/federation/` + `pally fed`，不再属于此清单。）
+- `grant.*` 方法族**不新增**（2026-11-02 定案，`docs/PERMISSIONS.md` G-6）：授权与撤销由 `pally fed rule|permit` 与审批承担；`device.*` 已随 P0.12 就位，心跳/公钥随 P1.1。

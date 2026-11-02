@@ -3,10 +3,10 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-API-SPEC |
-| 版本 | v0.1.0-draft |
+| 版本 | v0.1.2-draft |
 | 状态 | 草案 |
 | 首次成文 | 2026-10-24 |
-| 最近更新 | 2026-10-24 |
+| 最近更新 | 2026-11-02 |
 | 上游依据 | `docs/ARCHITECTURE.md` v0.12.0-draft §2.4、§2.4.1、§4；`docs/PRD.md` v0.10.0-draft §3.4、§6.3；源码 `apps/cli/src/api/`、`apps/cli/src/runtime/mod.rs`、`apps/cli/src/device/mod.rs`、`apps/cli/src/secret/mod.rs`、`apps/cli/src/model/import.rs`、`apps/cli/README.md`、`shared/ui/src/bridge.tsx`、`apps/server/src/index.ts` |
 | 下游文档 | `shared/ui/`（类型由本契约生成，不手写）、`apps/desktop` / `apps/mobile`（宿主壳按本规格接入）、`apps/server`（控制面与数据面已实现，尚未真云部署） |
 
@@ -131,6 +131,7 @@ sequenceDiagram
 | `audit.*` | `GET /audit/list` | 已实现（P0.7，只读） |
 | `sync.*` | `GET /sync/events`（返回 `after` / `next_position` / 每事件 `position`）、`GET /sync/latest`（最新 `event_id`，**探测用**）、`POST /sync/ack`（ack 的是**全局 `position`**，兼容旧字段名 `seq`） | 已实现（P1.3）。2026-11-02 两处修正：`latest` 补上（`events?limit=1` 给的是最旧一条）；游标语义由「任务内 seq」改为**全局位置**（旧实现跨任务会跳事件） |
 | `suggest.*` | `GET /suggest/list`、`POST /suggest/decide` | 已实现（P1.4/P1.5 主动服务；`decide` 原生专用） |
+| `federation.*` | `POST /federation/send`（投递到对端隧道，未送达入待发队列）、`POST /federation/deliver`（对端 agent 收信：验投递证明 → 解密 → 白名单校验 → 落箱）、`GET /federation/inbox`、`POST /federation/mark-read`（只标已读不删数据）、`GET /federation/peers`（对端 + 有效规则）、`POST /federation/share`（多接收方逐字段授权判定 + 尝试投递） | 已实现（P2.2 / P2.4 / P3.1）；`send` / `mark-read` / `share` 原生专用；`deliver` **不走 IPC token**——用发送方联邦私钥签的投递证明（Attestation），接收方以已登记公钥验签 |
 | `usage` | `GET /usage` | 已实现（P1.7 用量记账：按模型聚合） |
 | （无方法族前缀） | `GET /health`、`GET /ws/echo` | 已实现，需鉴权；`ws` 为桥接样板端点 |
 
@@ -157,10 +158,16 @@ sequenceDiagram
 | `POST /suggest/decide` | 是 | `suggest_decide` |
 | `GET /model/import/scan` | 是 | `model_import_scan` |
 | `POST /model/import/apply` | 是 | `model_import_apply` |
+| `POST /federation/send` | 是 | `federation_send` |
+| `POST /federation/mark-read` | 是 | `federation_mark_read` |
+| `POST /federation/share` | 是 | `federation_share` |
 | `GET /secret/status` | **否**（仅鉴权） | `secret_status` |
 | `GET /approval/list` | **否** | `approval_list` |
 | `POST /device/heartbeat` | **否**（仅鉴权；票据持有者打自己的） | `device_heartbeat` |
 | `GET /suggest/list` | **否** | `suggest_list` |
+| `GET /federation/inbox` | **否** | `federation_inbox` |
+| `GET /federation/peers` | **否** | `federation_peers` |
+| `POST /federation/deliver` | **否**（也不走 token：验**投递证明**，见 §4） | `federation_deliver` |
 
 **以代码为准的两处口径差异**（本文如实记录，不当作 bug 追认）：
 
@@ -485,9 +492,9 @@ flowchart LR
 | `conversation.*` | 无端点 | 无独立编号；会话正文默认本地（`ARCHITECTURE.md` §3.5），数据模型见 `PRD.md` §7.1 |
 | `task.*` 取消/恢复/放弃 | **已实现**（`task/cancel` P0.9；`task/resume`、`task/abandon` 2026-11-02 补齐） | 无独立编号 |
 | `task.*` DAG 依赖与调度 | **已实现**（P3.2 / ADR-0009：`task/dep` 建边（拒环/自依赖）、`task/schedule` 跑一轮准入判定与失败传播、`task/graph` 查父/子/可准入） | P3.2 |
-| `grant.*` 对外接口 | 未实现 | `apps/cli/README.md`「尚未实现」；P1/P2（`ROADMAP.md` §2、§3） |
+| `grant.*` 对外接口 | **不新增**（2026-11-02 定案）：授权能力由 `federation.rule` / `federation.permit`（P2.5 / P2.4）与审批承担，不另开方法族（`PERMISSIONS.md` G-6 已闭合） | P2.4 / P2.5 |
 | `connector.*` | **已实现**（`GET /connector/{mail,reminders,calendar}/list`，由 `tools/` 的连接器能力承担；独立 `src/connectors/` 目录未建）。calendar 在无权限环境会超时（`retryable:false`，调用方降级为空） | P1.4（`ROADMAP.md` §2.1） |
-| 云侧控制面端点 | **已实现**（D1：设备 / 票据 / 心跳 / 公钥；数据面 TunnelDO，见 §3 与 `PROTOCOL.md`）；未完成的是**真云部署** | P1.1 / P1.2（`ROADMAP.md` §2.1，缺 Cloudflare 账号） |
+| 云侧控制面端点 | **已实现并已上线**（D1：设备 / 票据 / 心跳 / 公钥；数据面 TunnelDO，见 §3 与 `PROTOCOL.md`；2026-11-02 真云部署 `DEPLOYMENT.md` §5.2） | P1.1 / P1.2（已完成） |
 
 ---
 
@@ -497,3 +504,4 @@ flowchart LR
 | --- | --- | --- | --- |
 | v0.1.0-draft | 2026-10-24 | 初稿 | — |
 | v0.1.1-draft | 2026-11-01 | 契约加法：`GET /task/list?brief=1`（result 截为预览）；`task/cancel` 语义补全（运行中任务真正中止，终态 `cancelled`） | v1 只增不改 |
+| v0.1.2-draft | 2026-11-02 | §4 补 `federation.*` 方法族（六个端点自 P2.2 / P2.4 / P3.1 起已在线但此前漏记）；§5 原生专用表补 `federation/send`、`mark-read`、`share`（是）与 `inbox`、`peers`（否）、`deliver`（不走 token，验投递证明）；§10 更正 `grant.*`（不新增，G-6 闭合）与云侧控制面（已上线）两行；头部版本号与「最近更新」对齐此前就地同步的 `sync/latest`、position 游标、`cursor_ahead`、`task/resume|abandon|dep|schedule|graph`、`usage`、`device/heartbeat|pubkey` | v1 只增不改 |
