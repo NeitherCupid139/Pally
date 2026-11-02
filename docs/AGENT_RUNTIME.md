@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-AGENT-RUNTIME |
-| 版本 | v0.1.4-draft |
+| 版本 | v0.1.5-draft |
 | 状态 | 草案 |
 | 首次成文 | 2026-10-24 |
 | 最近更新 | 2026-11-02 |
@@ -351,7 +351,7 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 
 | 要求 | 代码落点 | 现状 |
 | --- | --- | --- |
-| Schema 校验 | `Registry` 保存 `schema`；`build_tool` 把它交给 `rpi-agent` 作为工具 schema | **执行前没有 JSON Schema 校验**；仓库没有 `jsonschema` 依赖 |
+| Schema 校验 | `Registry` 保存 `schema`；`build_tool` 把它交给 `rpi-agent` 作为工具 schema；`tools::validate_params` 在 `Executor::execute` / `execute_approved` 入口按 runner 的 schema 校验参数 | **成立**（2026-11-02，G4 闭合）：Agent Loop 路径由 `rpi-agent` 校验，直调与批准后执行两条对外入口由 `Executor` 自己校验（`jsonschema` 0.18，与 `rpi-ai` 同版本）；只校验形状不改写参数；schema 本身编译不过按「无法校验」放行并 warn |
 | Policy 前置 | `Executor::execute` | `pally tool`、`Runtime::exec_tool`、`execute_approved` 成立 |
 | Policy 前置（Agent Loop） | `Runtime::run_task` | **已成立**：通过 `guarded_toolset`（`GuardedRunner`）将工具包装，强制穿透 `Executor`；遇未决审批任务转 `waiting_approval` 并退出循环，审计与幂等全量落盘 |
 | 幂等键 | `Executor` + `idempotency` 表 | 成立（键见 §7.3） |
@@ -539,7 +539,7 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 | ~~G1~~ | `pally run` 的模型工具调用绕过 `Executor`（已修复） | 已闭合：通过 `GuardedRunner` 强制走 `Executor` 前置判定与审批拦截 | `Runtime::guarded_toolset` |
 | ~~G2~~ | IPC `approval.decide` 不执行 `pending_exec`（已修复） | 已闭合：IPC 批准时取 `pending_exec` 并异步执行 `execute_approved` | `api/server.rs::approval_decide` |
 | ~~G3~~ | `rpi_*` 未完全收敛到 `loop/`（核对 2026-11-02：已闭合） | 已闭合：全仓 grep `rpi_` 在 `loop/` 之外只剩 `lib.rs` 一行模块表注释；`session/` 经 `engine::harness`、`model/` 经 `engine::ModelDescriptor` 等别名取用，ADR-0006 判定标准成立 | `src/loop/mod.rs` 的 `harness` / `env` 子模块与类型别名 |
-| G4 | `Executor` 自身没有 JSON Schema 校验 | Agent Loop 路径由 `rpi-agent` 在调用前按工具 schema 校验（实测：`mail_read` 缺 `required` 的 `id` 在到达 runner 前即被拒）；`pally tool` 直调与 `execute_approved` 路径不校验，参数不符合 schema 也会交给 runner | `Executor::execute` 无校验；无 `jsonschema` 依赖 |
+| ~~G4~~ | `Executor` 自身没有 JSON Schema 校验（已修复 2026-11-02） | 已闭合：`tools::validate_params` 在 `execute` 与 `execute_approved` 入口按 runner 的 schema 校验，参数不合即 `Err`、不交给 runner、不落 `tool_started`；终端实测 `read` 缺 `path` / `path` 为数字 / 参数是数组、`mail_read` 缺 `id` 四种形态均在 Executor 被拒，合法参数照常。schema 编译失败（外挂工具 schema 写坏）按「无法校验」放行并 warn，不替工具关门。顺带：`pally tool` 自建的一次性任务在失败 / 被拒时落 `failed`（此前残留 `running`，下次启动被当「中断」） | `tools::validate_params`；`commands/tool.rs`；依赖 `jsonschema = 0.18.3`（与 `rpi-ai` 同版本，树零新增） |
 | ~~G5~~ | `retryable` / `declared_risk` 未被消费（已修复 2026-11-02） | 已闭合：`retryable` 决定**结果未知**后能否自动重放（§8「结果未知」行，G-3）；`declared_risk` 作为**风险下限**喂给 `Engine::evaluate_with_floor`（`max(base_risk, floor)`，动态上调照常），`bash` 声明由 R3 对齐为 R2（与 `shell.exec` 基础分级一致，敏感命令仍由上调规则抬到 R3）；实测 `mail_send` 由默认 R1 变为 R2 并在审计原因里注明「工具声明下限 R2」 | `Registry::is_retryable` / `declared_risk`；`policy::Engine::evaluate_with_floor` |
 | ~~G6a~~ | `max_steps` / `task_timeout_secs` 未接线（已修复） | 已闭合：步数计数超限即取消并标记；墙钟超时用 `tokio::time::timeout` 转 `timed_out` | `Runtime::run_task` |
 | ~~G6b~~ | `log_body` 仍只是配置项（核对 2026-11-02：已闭合） | 已闭合：`Executor::run_audited` 开启时把工具输出全文落 debug 日志；`Runtime::run_task` 开启时落 assistant 回复全文、错误 Note 不截断（关闭时截 200 字）。默认关，正文不进日志（NFR-PRIV-1） | `tools/mod.rs`；`runtime/mod.rs` |
@@ -559,3 +559,4 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 | v0.1.2-draft | 2026-10-30 | §7.6 新增「外部工具：MCP」（ADR-0012）：`src/mcp/mod.rs` 只做 stdio 客户端（`initialize` / `tools/list` / `tools/call`），配置在 `<data_dir>/mcp.json`，工具名 `mcp__<server>__<tool>` 统一映射到 `mcp.call`（R2），`Registry` 懒加载挂载；§11.1 补路径 | — |
 | v0.1.3-draft | 2026-10-30 | 修复 G1/G2：`Runtime::run_task` 工具集通过 `GuardedRunner` 包装，Agent Loop 工具调用强制穿透 `Executor`（策略前置、审批闸门、幂等查重、审计记录）；遇 R2/R3 未决审批任务自动转 `waiting_approval` 并退出循环，支持终端与 IPC 批准后 `pending_exec` 接续执行 | — |
 | v0.1.4-draft | 2026-11-02 | §13.2 差距表与代码对齐：G3（`rpi_*` 收敛）与 G6b（`log_body`）核对为已闭合（文档滞后）；G5 关闭——`retryable` 进入「结果未知」语义（§8 新增行：runner `Err` 审计闭合 + 不可重试工具同参重放升级人工确认）、`declared_risk` 成为策略下限（`Engine::evaluate_with_floor`，`bash` 声明对齐 R2）；G4 改写为「Agent Loop 路径由 rpi-agent 校验、直调路径不校验」。§8 幂等表 `step_seq` 过期描述更正 | — |
+| v0.1.5-draft | 2026-11-02 | **G4 闭合**：`tools::validate_params` 在 `Executor::execute` / `execute_approved` 入口按 runner schema 校验参数（`jsonschema` 0.18.3，与 `rpi-ai` 同版本），不合即拒、不落 `tool_started`；schema 编译失败按「无法校验」放行并 warn。§7.5「Schema 校验」行由「执行前没有」改为成立；§13.2 差距表 G1–G8 至此全部闭合。顺带修 `pally tool` 一次性任务失败残留 `running` 的问题（现落 `failed`） | — |

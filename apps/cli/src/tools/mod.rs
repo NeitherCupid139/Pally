@@ -231,13 +231,14 @@ impl Executor {
 
     /// 执行一次工具调用。
     ///
-    /// 顺序固定：**策略 → 审批闸门 → 幂等查重 → 执行 → 幂等记账 → 审计**。
+    /// 顺序固定：**参数校验 → 策略 → 审批闸门 → 幂等查重 → 执行 → 幂等记账 → 审计**。
     pub async fn execute(&self, task: &Task, req: ExecRequest) -> Result<ExecOutcome> {
         let runner = self
             .registry
             .get(&req.tool)
             .ok_or_else(|| Error::tool(&req.tool, "工具未注册"))?
             .clone();
+        validate_params(&req.tool, &runner.schema(), &req.params)?;
         let action = self.action_of(&req);
         // 工具声明的风险是下限：策略只能上调，不能下调（ToolSpec::declared_risk）。
         let decision = self.policy.evaluate_with_floor(
@@ -387,6 +388,9 @@ impl Executor {
             .get(&req.tool)
             .ok_or_else(|| Error::tool(&req.tool, "工具未注册"))?
             .clone();
+        // 批准的参数在 `execute` 入口已校验过（哈希绑定保证是同一份），这里再过
+        // 一遍是纵深防御：`execute_approved` 也是对外入口，不依赖调用方守纪律。
+        validate_params(&req.tool, &runner.schema(), &req.params)?;
         let step = self.store.bump_step_seq(&task.id)?;
         let key = format!("{}:{}:{}", task.id, step, action.parameters_hash());
         self.run_audited(
@@ -526,6 +530,48 @@ impl Executor {
             from_cache: false,
         })
     }
+}
+
+/// 参数形状校验（G4）：参数不合工具 schema 就不交给 runner。
+///
+/// Agent Loop 路径由 `rpi-agent` 在调用前按工具 schema 校验，但 `pally tool`
+/// 直调与 `execute_approved` 不经过它——这两条都是对外入口，Executor 自己补一道。
+/// 只校验形状，不改写参数（哈希绑定不受影响）。
+///
+/// schema 本身编译不过（工具给的不是合法 JSON Schema）按「无法校验」放行并告警：
+/// MCP 外挂的 schema 质量不受本仓库控制，不能因为它写坏了就把整个工具关死。
+pub fn validate_params(tool: &str, schema: &Value, params: &Value) -> Result<()> {
+    let compiled = match jsonschema::JSONSchema::compile(schema) {
+        Ok(c) => c,
+        Err(e) => {
+            tracing::warn!(
+                target: "pally::tools",
+                tool,
+                error = %e,
+                "工具 schema 无法编译，跳过参数校验"
+            );
+            return Ok(());
+        }
+    };
+    let Err(errors) = compiled.validate(params) else {
+        return Ok(());
+    };
+    // 只带前 5 条：错误信息进终端与审计，不该被几十条枚举淹没。
+    let reasons: Vec<String> = errors
+        .take(5)
+        .map(|e| {
+            let path = e.instance_path.to_string();
+            if path.is_empty() {
+                e.to_string()
+            } else {
+                format!("{path}：{e}")
+            }
+        })
+        .collect();
+    Err(Error::tool(
+        tool,
+        format!("参数不符合工具 schema：{}", reasons.join("；")),
+    ))
 }
 
 /// 「结果未知」标记键（G-3）。

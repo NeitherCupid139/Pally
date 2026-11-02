@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-ROADMAP |
-| 文档版本 | v1.40.0-draft |
+| 文档版本 | v1.41.0-draft |
 | 状态 | 草案（评审中，日期为目标不是承诺） |
 | 首次成文 | 2026-10-22 |
 | 最近更新 | 2026-11-02 |
@@ -54,7 +54,7 @@
 | P0.1b | Session 层接入 `rpi-harness`（session 树 + JSONL + 崩溃恢复） | v0.1.0 | 已完成 | 崩溃后从最后提交帧恢复，不重放整轮 |
 | P0.2 | 持久化任务状态机 + `waiting_approval` 闸门 | v0.1.0 | 已完成 | 状态机不可跳过审批态 |
 | P0.3 | Policy Engine（R0–R3 分级）+ Approval Service（终端交互式审批） | v0.1.0 | 已完成 | 参数哈希变化即失效；过期即失效；判定事件带 `policy_version`（2026-11-02 实测：`{risk:R2, allowed:false, reason:…, policy_version:1}`）；过期在**执行侧**也复核（G-2，2026-11-02：批准后越过 `expires_at` 不执行）；工具声明风险是策略**下限**（`evaluate_with_floor`，实测 `mail_send` R2） |
-| P0.4 | Tool Registry + 进程内受控工具接口 + 幂等键 | v0.2.0 | 已完成 | 重试不产生重复副作用；**结果未知不盲目重放**（G-3，2026-11-02：runner `Err` 审计闭合，不可重试工具的同参重放升级为人工确认） |
+| P0.4 | Tool Registry + 进程内受控工具接口 + 幂等键 | v0.2.0 | 已完成 | 重试不产生重复副作用；**结果未知不盲目重放**（G-3，2026-11-02：runner `Err` 审计闭合，不可重试工具的同参重放升级为人工确认）；**参数形状校验**（G4，2026-11-02：`pally tool` 直调与批准后执行入口按工具 schema 校验，不合即拒、不交给 runner） |
 | P0.5 | Model Gateway（`ModelProvider` 可替换）+ BYOK 配置 | v0.2.0 | 已完成 | 换一家 provider 不改 Agent Loop |
 | P0.6 | Secret Store（OS Keychain）+ 日志脱敏 | v0.2.0 | 已完成 | 日志无 Key、无正文 |
 | P0.7 | Event Store + Audit Log（`event_id`/`seq`/`schema_version`） | v0.2.0 | 已完成 | `pally audit` 可回溯每个动作到授权记录 |
@@ -340,3 +340,4 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | v1.38.0-draft | 2026-11-02 | **§0 总览状态与交付物表对齐**：P1「未开始」→「进行中」、P2「未开始」→「已完成」、P3「未开始」→「进行中」（此前总览自 v0.15 起未再回填，与 §2–§4 各行矛盾）。P1.2 的「无云账号权限不可代理」更正为事实：本机有 Cloudflare OAuth 登录；真云部署留人工的真正原因是**在用户账号创建计费资源并对外发布**，须人工拍板；且本环境当日 wrangler API `fetch failed` | — |
 | v1.39.0-draft | 2026-11-02 | **真云上线（人工授权执行）**：`wrangler d1 create pally-control`（首次撞 Workers Free 每账号 10 个 D1 上限 7406，人工腾位后成功；id 91f0fcd3…，WNAM）→ 远程建表 → `secret put TICKET_SECRET < ~/.pally/ipc.key` → `deploy` → `https://pally-server.2694674113.workers.dev`。控制面链路远程全过；数据面隧道实测（本机 CLI 出站注册 → 公网 `/c/<agent>` 到达本机、401/200 鉴权一致、经隧道建任务）；真实网络隧道往返 P50 769 ms / P95 935 ms。**代码**：`serve --relay` 启动时自动把 `relay{base,agent_device_id,token}` 写进 `ipc.json`（先持久化 agent 身份再起出站端，两处同一 id）；`relay probe` 改用 serve 的 token、非 2xx 直接报错（此前量的是 401）、口径随目标主机走。**状态**：P1.1 / P1.2 → 已完成；P1.8 余 Managed；P3.3 得到第一个真实数据点。文档：DEPLOYMENT v0.3.0（§5 已部署 + §5.2 实测记录）、RUNBOOK v0.1.1、COST-MODEL v0.1.1、server README | — |
 | v1.40.0-draft | 2026-11-02 | **人工验收回填（P0 收口）**：P0.9 / P0.10 / P0.11 / P0.12 / P0.13 由「待验收」→「已完成」（macOS 窗口 + iOS 实跑，`ACCEPTANCE-RUNBOOK.md` §1–§2 当日执行通过）；P0.14 / P0.16 由「待验收」→「**已被覆盖**」——2026-10-27 全应用改 Kit 后原生玻璃按钮 / `NSSwitch` / prominent 发送键已随 `glass.rs` 删除（C-29 / C-32 / C-33），描述里的原生控件已不存在、不能标「已完成」；现行 Kit 顶栏与发送键同日随窗口实跑通过。§0 P0 → **已完成**（§1.2 退出标准 8/8）；`MATRIX.md` 最后一个「待人工」格（macOS 主动建议卡）→ 通过，P1.6 → 已完成。同步：MATRIX v0.1.1、RUNBOOK v0.1.2（§1 判定行按现行 Kit 视觉更新）、TESTING v0.1.3（§7 M-2/3/4/5/6/9） | — |
+| v1.41.0-draft | 2026-11-02 | **AGENT_RUNTIME G4 闭合（P0.4 补强）**：`Executor::execute` / `execute_approved` 入口按工具 schema 校验参数（`tools::validate_params`，`jsonschema` 0.18.3 复用 `rpi-ai` 同版本、依赖树零新增）——此前只有 Agent Loop 路径由 `rpi-agent` 校验，`pally tool` 直调与批准后执行不校验。终端实测：`read` 缺 `path` / `path` 为数字 / 参数为数组、`mail_read` 缺 `id` 均被拒且不落 `tool_started`，合法参数照常。顺带修 `pally tool` 一次性任务失败 / 被拒后残留 `running`（下次启动误报「中断」）→ 现落 `failed`。AGENT_RUNTIME v0.1.5（§7.5 / §13.2，差距表 G1–G8 全部闭合） | — |

@@ -3523,6 +3523,7 @@ dependencies = [
  "hkdf 0.12.4",
  "hmac 0.12.1",
  "http-body-util",
+ "jsonschema",
  "keyring",
  "rand_core 0.6.4",
  "reqwest",

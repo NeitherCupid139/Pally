@@ -15,13 +15,21 @@ pub async fn run(
     task: Option<String>,
 ) -> Result<()> {
     let rt = Runtime::open(cfg)?;
+    // 一次性任务（未指定 --task）由本命令自建，也由本命令负责送到终态。
+    let one_shot = task.is_none();
     let task_id = match task {
         Some(t) => super::resolve_id(&rt, &t)?,
         None => rt.create_task(&format!("tool:{name}"), None)?.id,
     };
     let params: serde_json::Value = serde_json::from_str(&params)
         .map_err(|e| error::Error::config(format!("参数不是合法 JSON：{e}")))?;
-    let out = rt
+    let fail_one_shot = |reason: &str| {
+        if one_shot {
+            let _ = rt.store.set_error(&task_id, Some(reason));
+            let _ = rt.store.transition(&task_id, TaskState::Failed);
+        }
+    };
+    let out = match rt
         .exec_tool(
             &task_id,
             tools::ExecRequest {
@@ -31,7 +39,16 @@ pub async fn run(
                 action: None,
             },
         )
-        .await?;
+        .await
+    {
+        Ok(out) => out,
+        Err(e) => {
+            // 失败（参数不合 schema / 工具未注册 / runner 报错）也要落终态，
+            // 否则残留 `running`，下次启动被当成「上次运行中断」。
+            fail_one_shot(&e.to_string());
+            return Err(e);
+        }
+    };
     match out {
         tools::ExecOutcome::Done {
             text, from_cache, ..
@@ -53,6 +70,7 @@ pub async fn run(
         }
         tools::ExecOutcome::Denied { reason } => {
             println!("策略拒绝：{reason}");
+            fail_one_shot(&format!("策略拒绝：{reason}"));
         }
     }
     Ok(())
