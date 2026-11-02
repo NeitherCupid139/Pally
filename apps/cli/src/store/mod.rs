@@ -691,11 +691,12 @@ impl Store {
         })
     }
 
-    /// `since_ms` 之后创建的任务数（插件配额按窗口计数，ADR-0014）。
+    /// `since_ms` 之后创建的用户任务数（插件配额按窗口计数，ADR-0014）。
+    /// 排除 `system` 伪任务：审计便签不该吃用户的配额。
     pub fn count_tasks_since(&self, since_ms: i64) -> Result<u64> {
         self.with(|conn| {
             Ok(conn.query_row(
-                "SELECT COUNT(*) FROM tasks WHERE created_at >= ?1",
+                "SELECT COUNT(*) FROM tasks WHERE created_at >= ?1 AND id != 'system'",
                 [since_ms],
                 |r| r.get::<_, i64>(0),
             )? as u64)
