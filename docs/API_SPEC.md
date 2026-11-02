@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-API-SPEC |
-| 版本 | v0.1.4-draft |
+| 版本 | v0.1.5-draft |
 | 状态 | 草案 |
 | 首次成文 | 2026-10-24 |
 | 最近更新 | 2026-11-02 |
@@ -133,6 +133,7 @@ sequenceDiagram
 | `suggest.*` | `GET /suggest/list`、`POST /suggest/decide` | 已实现（P1.4/P1.5 主动服务；`decide` 原生专用） |
 | `federation.*` | `POST /federation/send`（投递到对端隧道，未送达入待发队列）、`POST /federation/deliver`（对端 agent 收信：验投递证明 → 解密 → 白名单校验 → 落箱）、`GET /federation/inbox`、`POST /federation/mark-read`（只标已读不删数据）、`GET /federation/peers`（对端 + 有效规则）、`POST /federation/share`（多接收方逐字段授权判定 + 尝试投递） | 已实现（P2.2 / P2.4 / P3.1）；`send` / `mark-read` / `share` 原生专用；`deliver` **不走 IPC token**——用发送方联邦私钥签的投递证明（Attestation），接收方以已登记公钥验签 |
 | `usage` | `GET /usage` | 已实现（P1.7 用量记账：按模型聚合） |
+| `plugins` | `GET /plugins`（已装插件 + 功能开关；`features` 只影响壳 / UI 展示，不参与判定；开源发行版为空） | 已实现（ADR-0014，`Authed`；契约 v1 加法） |
 | `x.*`（插件端点） | `/v1/x/<plugin_id>/…`，由编入的插件各自提供 | ADR-0014：鉴权与核心同一套（`Authed` / `NativeOnly` 提取器）、响应同包裹；**不进契约 v1 骨架**（`pally contract` 不含），插件自带契约。开源发行版没有任何此类端点 |
 | （无方法族前缀） | `GET /health`、`GET /ws/echo` | 已实现，需鉴权；`ws` 为桥接样板端点 |
 
@@ -508,3 +509,4 @@ flowchart LR
 | v0.1.2-draft | 2026-11-02 | §4 补 `federation.*` 方法族（六个端点自 P2.2 / P2.4 / P3.1 起已在线但此前漏记）；§5 原生专用表补 `federation/send`、`mark-read`、`share`（是）与 `inbox`、`peers`（否）、`deliver`（不走 token，验投递证明）；§10 更正 `grant.*`（不新增，G-6 闭合）与云侧控制面（已上线）两行；头部版本号与「最近更新」对齐此前就地同步的 `sync/latest`、position 游标、`cursor_ahead`、`task/resume|abandon|dep|schedule|graph`、`usage`、`device/heartbeat|pubkey` | v1 只增不改 |
 | v0.1.3-draft | 2026-11-02 | §1「不负责」行的 `RELAY-PROTOCOL.md` 更正为已交付的 `PROTOCOL.md` | v1 只增不改 |
 | v0.1.4-draft | 2026-11-02 | §4 补 `x.*` 插件端点命名空间（`/v1/x/<plugin_id>/…`，ADR-0014；鉴权同核心、不进契约骨架）；CLI 新增 `pally plugins` / `pally x <id> …`（见 `apps/cli/README.md`） | v1 只增不改 |
+| v0.1.5-draft | 2026-11-02 | §4 补 `GET /plugins`（ADR-0014 壳侧数据源：已装插件 + 功能开关） | v1 只增不改 |

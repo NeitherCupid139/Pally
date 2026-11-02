@@ -184,6 +184,7 @@ impl Server {
             .route("/v1/federation/peers", get(federation_peers))
             .route("/v1/federation/share", post(federation_share))
             .route("/v1/usage", get(usage_summary))
+            .route("/v1/plugins", get(plugins_list))
             .route("/v1/approval/list", get(approval_list))
             .route("/v1/approval/decide", post(approval_decide))
             .route("/v1/secret/status", get(secret_status))
@@ -417,6 +418,30 @@ async fn health(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResult {
         "data": { "contract_version": CONTRACT_VERSION, "tasks": tasks },
         "schema_version": CONTRACT_VERSION,
     })))
+}
+
+/// `GET /v1/plugins` —— 已装插件与功能开关（ADR-0014）。
+///
+/// 壳据 `features` 决定显示哪些入口；**只影响展示**，不参与任何判定（判定在插件的
+/// 准入挂点里、落审计）。开源发行版两个数组都为空。
+async fn plugins_list(_auth: Authed) -> ApiResult {
+    let set = crate::plugin::installed();
+    let features: Vec<serde_json::Value> = set
+        .features()
+        .into_iter()
+        .map(|(plugin, f)| {
+            serde_json::json!({
+                "plugin": plugin,
+                "id": f.id,
+                "label": f.label,
+                "enabled": f.enabled,
+            })
+        })
+        .collect();
+    api_ok(serde_json::json!({
+        "plugins": set.infos(),
+        "features": features,
+    }))
 }
 
 async fn task_create(
@@ -1500,6 +1525,7 @@ pub fn contract_skeleton() -> &'static str {
 //   GET  /v1/sync/events | /v1/sync/latest   POST /v1/sync/ack
 //   GET  /v1/suggest/list    POST /v1/suggest/decide
 //   GET  /v1/usage
+//   GET  /v1/plugins
 //   GET  /v1/approval/list   POST /v1/approval/decide
 //   GET  /v1/secret/status   POST /v1/secret/set | /v1/secret/clear
 //   POST /v1/device/register | /v1/device/revoke | /v1/device/heartbeat | /v1/device/pubkey
@@ -1617,6 +1643,12 @@ export interface SyncAcked {
  *   GET  /v1/usage?days=30                 -> { days, models: UsageSummary[] }
  *        UsageSummary = { provider, model, calls, input, output, cache_read,
  *                         cache_write, total, cost_usd }
+ *
+ * 插件与功能开关（ADR-0014；开源发行版两个数组为空）：
+ *   GET  /v1/plugins                       -> { plugins: PluginInfo[], features: FeatureFlag[] }
+ *        PluginInfo  = { id, version, requires: string[], provides: string[], hooks: string[], disabled }
+ *        FeatureFlag = { plugin, id, label, enabled }   // 只影响壳 / UI 展示，不参与判定
+ *        插件自己的端点在 /v1/x/<plugin_id>/…，不在本骨架内
  *
  * 主动服务建议（P1.4/P1.5，仅 [proactive] enabled 时有内容）：
  *   GET  /v1/suggest/list?limit=             -> SuggestionView[]

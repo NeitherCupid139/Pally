@@ -10,6 +10,7 @@
 //   GET  /v1/sync/events | /v1/sync/latest   POST /v1/sync/ack
 //   GET  /v1/suggest/list    POST /v1/suggest/decide
 //   GET  /v1/usage
+//   GET  /v1/plugins
 //   GET  /v1/approval/list   POST /v1/approval/decide
 //   GET  /v1/secret/status   POST /v1/secret/set | /v1/secret/clear
 //   POST /v1/device/register | /v1/device/revoke | /v1/device/heartbeat | /v1/device/pubkey
@@ -127,6 +128,12 @@ export interface SyncAcked {
  *   GET  /v1/usage?days=30                 -> { days, models: UsageSummary[] }
  *        UsageSummary = { provider, model, calls, input, output, cache_read,
  *                         cache_write, total, cost_usd }
+ *
+ * 插件与功能开关（ADR-0014；开源发行版两个数组为空）：
+ *   GET  /v1/plugins                       -> { plugins: PluginInfo[], features: FeatureFlag[] }
+ *        PluginInfo  = { id, version, requires: string[], provides: string[], hooks: string[], disabled }
+ *        FeatureFlag = { plugin, id, label, enabled }   // 只影响壳 / UI 展示，不参与判定
+ *        插件自己的端点在 /v1/x/<plugin_id>/…，不在本骨架内
  *
  * 主动服务建议（P1.4/P1.5，仅 [proactive] enabled 时有内容）：
  *   GET  /v1/suggest/list?limit=             -> SuggestionView[]
