@@ -29,6 +29,9 @@ pub async fn run(
     // Relay 出站端（P1.2）：CLI 主动出站连 Relay，把远端客户端的请求
     // 转给本进程的 loopback IPC。Relay 不可达不影响本地闭环（退避重连）。
     if let Some(relay_url) = relay.clone() {
+        // 先把 agent 身份落盘，再起出站端：发现文件 `ipc.json` 的
+        // `relay.agent_device_id` 与出站端注册用的必须是同一个 id。
+        pally::relay_agent::agent_device_id(&rt.config)?;
         let rt2 = rt.clone();
         tokio::spawn(async move {
             if let Err(e) = pally::relay_agent::run(rt2, relay_url).await {

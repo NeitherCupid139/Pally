@@ -59,6 +59,27 @@ impl Server {
     pub async fn serve(self, bind: &str) -> crate::error::Result<SocketAddr> {
         let token = self.token.clone();
         let data_dir = self.runtime.config.data_dir.clone();
+        // 真云回退（P1.1 壳侧）：配置了 Relay 就把云端入口一并写进发现文件——
+        // 壳本机 loopback 连不上时经 `https://<base>/c/<agent_device_id>/…`
+        // 走同一契约、同一 owner token（隧道不绕 IPC 鉴权，实测 401/200 一致）。
+        // `base` 按壳的 HTTP 口径给（ws(s) → http(s)）；agent 身份与出站端同一份。
+        let relay_discovery = match self.runtime.config.relay_base() {
+            Some(ws) => {
+                let base = if let Some(rest) = ws.strip_prefix("wss://") {
+                    format!("https://{rest}")
+                } else if let Some(rest) = ws.strip_prefix("ws://") {
+                    format!("http://{rest}")
+                } else {
+                    ws.clone()
+                };
+                Some(serde_json::json!({
+                    "base": base.trim_end_matches('/'),
+                    "agent_device_id": crate::relay_agent::agent_device_id(&self.runtime.config)?,
+                    "token": token,
+                }))
+            }
+            None => None,
+        };
 
         // MCP 外挂工具预热：懒加载首调可阻塞至 60s（子进程 + JSON-RPC 握手），
         // 启动即在阻塞线程池里拉起，避免第一笔工具调用在 async 路径上被钉住。
@@ -107,11 +128,14 @@ impl Server {
 
         // 发现文件：data_dir/ipc.json（0600）。宿主壳靠它找到地址与 token；
         // 权限 0600 = 只有本用户可读（TSX 模块在 QuickJS 沙箱里，没有文件系统能力）。
-        let discovery = serde_json::json!({
+        let mut discovery = serde_json::json!({
             "addr": addr.to_string(),
             "token": token,
             "contract_version": CONTRACT_VERSION,
         });
+        if let Some(relay) = relay_discovery {
+            discovery["relay"] = relay;
+        }
         let discovery_path = data_dir.join("ipc.json");
         std::fs::write(&discovery_path, serde_json::to_vec(&discovery)?)?;
         #[cfg(unix)]

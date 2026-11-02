@@ -52,6 +52,15 @@ fn load_or_create_identity(cfg: &crate::config::Config) -> Result<AgentIdentity>
     Ok(id)
 }
 
+/// 本机 agent 的 `device_id`（没有就生成并持久化）。
+///
+/// 供 `serve` 在**启动出站端之前**先把身份落盘，以及发现文件 `ipc.json`
+/// 写 `relay.agent_device_id` 时读取——两处必须是同一个 id，壳才能经
+/// `https://<relay>/c/<agent_device_id>/…` 找到这台机器。
+pub fn agent_device_id(cfg: &crate::config::Config) -> Result<String> {
+    Ok(load_or_create_identity(cfg)?.device_id)
+}
+
 /// 在途转发的取消句柄（hcancel 用）。
 type AbortMap =
     std::sync::Mutex<std::collections::HashMap<String, tokio_util::sync::CancellationToken>>;

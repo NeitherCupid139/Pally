@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-ACCEPTANCE-RUNBOOK |
-| 文档版本 | v0.1.0-draft |
+| 文档版本 | v0.1.1-draft |
 | 状态 | 草案（执行手册，不是需求） |
 | 日期 | 2026-11-02 |
 | 上游依据 | `ROADMAP.md` P0.9–P0.16 / P1.6 / P1.9、`MATRIX.md` |
@@ -95,7 +95,10 @@ apps/mobile/scripts/drill-signing.sh
 
 ## 4. 真云（P1.1 / P1.2 / P1.8）与成本（P1.7）
 
-**这些必须真实账号**，脚本已在仓库里，执行人只需准备凭据：
+**已于 2026-11-02 在真实账号执行**（经人工授权）：D1 `pally-control` 创建 + 建表、
+`TICKET_SECRET` 上传、`wrangler deploy` → `https://pally-server.2694674113.workers.dev`；
+控制面链路与数据面隧道远程全过，数字见 `DEPLOYMENT.md` §5.2。下面的命令保留为
+再次部署 / 换账号时的步骤：
 
 ```bash
 # 控制面 + 数据面
@@ -103,7 +106,7 @@ wrangler d1 create pally-control            # 记下 database_id 写进 wrangler
 # 数据面靠它验票：必须是**签发方**（CLI）的实例密钥；多实例用 TICKET_SECRETS（逗号分隔）
 wrangler secret put TICKET_SECRET < ~/.pally/ipc.key
 wrangler deploy                              # 记下 *.workers.dev 域名
-# 壳侧：ipc.json 加 relay 字段；iOS「连接」页填 relay base/agent/token
+# 壳侧：`pally serve --relay …` 会自动把 relay 字段写进 ipc.json（2026-11-02 起）；iOS「连接」页可手填同三项
 
 # 成本基线（需要跑满一个计费周期）
 pally usage --days 30 > usage.json
@@ -117,6 +120,8 @@ pally cost model                              # 与 Cloudflare 账单对照，�
 ## 5. NAT 打洞可行性（P3.3）
 
 **前置**：真云 Relay + 至少两个不同网络（例如公司 Wi-Fi 与手机热点）。
+**第一个数据点已有**（2026-11-02，本机当前网络）：隧道往返 P50 769 ms / P95 935 ms
+（`DEPLOYMENT.md` §5.2）。第二个网络与打洞成功率仍待人工。
 
 ```bash
 pally relay probe --samples 20      # 分别在家宽/移动网络各跑一次
@@ -139,3 +144,4 @@ pally relay probe --samples 20      # 分别在家宽/移动网络各跑一次
 | 版本 | 日期 | 变更 |
 | --- | --- | --- |
 | v0.1.0-draft | 2026-11-02 | 初稿：自动化前置、macOS 观感、原生面板、真机装包吊销、真云与成本、NAT 探测的执行步骤与判定标准 |
+| v0.1.1-draft | 2026-11-02 | §4 真云步骤已按人工授权执行并记录结果指向；壳侧 relay 字段改为自动写入；§5 记录第一个真实网络延迟数据点 |

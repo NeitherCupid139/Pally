@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-DEPLOYMENT |
-| 版本 | v0.2.0-draft |
+| 版本 | v0.3.0-draft |
 | 状态 | 草案 |
 | 首次成文 | 2026-10-24 |
 | 最近更新 | 2026-11-02 |
@@ -163,14 +163,19 @@ xcodebuild -project Pally.xcodeproj -scheme Pally \
 
 技术选型：Cloudflare Workers + [HonoJS](https://hono.dev/) + D1 + Durable Objects（`TECH_STACK.md` §6）。
 
-**现状（P1.1/P1.2 已实现，未真云部署）**：控制面（D1 设备/票据/心跳/公钥）与数据面
-（每设备一个 TunnelDO，帧协议见 `PROTOCOL.md`）都在仓库内；`wrangler deploy --dry-run` 通过。
-`database_id` 仍是占位，**真云部署需要一次人工操作**（命令见下）。
+**现状（2026-11-02 已真云部署）**：控制面（D1 设备/票据/心跳/公钥）与数据面
+（每设备一个 TunnelDO，帧协议见 `PROTOCOL.md`）已发布到 Cloudflare——
+D1 `pally-control`（`database_id = 91f0fcd3-741a-4b40-b61d-247caa224671`，区域 WNAM）、
+Worker `https://pally-server.2694674113.workers.dev`。`wrangler.toml` 的 `database_id` 已回填；
+`TICKET_SECRET` 为这台 CLI 的 `~/.pally/ipc.key`（只在 wrangler secret 里，不进仓库）。
+远程实测记录见 §5.2。
 
-### 5.1 Self-hosted 上线步骤（逐条实测过本地环节）
+### 5.1 Self-hosted 上线步骤（2026-11-02 按此逐条在真云执行过）
 
 ```bash
 # 1) 建 D1 库，把返回的 database_id 回填到 apps/server/wrangler.toml
+#    注意：Workers Free 每账号最多 10 个 D1（API 错误码 7406「databases per account」），
+#    满了会直接拒绝，要先腾出一个或升级计划。
 cd apps/server
 npx wrangler d1 create pally-control
 
@@ -192,13 +197,42 @@ pally serve --relay wss://pally-server.<you>.workers.dev
 # 或常驻：PALLY_RELAY_URL=wss://… pally serve
 ```
 
-桌面壳走云端回退（本机 CLI 不在时）：在 `~/.pally/ipc.json` 加
+壳走云端回退（本机 CLI 不在时）：**不用手填**——`pally serve --relay …` 启动时会把
+云端入口一并写进 `~/.pally/ipc.json`（2026-11-02 起）：
 
 ```json
 { "relay": { "base": "https://pally-server.<you>.workers.dev",
-             "agent_device_id": "<data_dir>/relay_agent.json 里的 device_id",
-             "token": "<设备票据或 owner token>" } }
+             "agent_device_id": "<同出站端 relay_agent.json 的 device_id>",
+             "token": "<本机 owner token，同 ipc.json 顶层 token>" } }
 ```
+
+`base` 由 `--relay` 的 ws(s) 换成 http(s)；桌面壳读到该字段后本机连不上即走
+`https://<base>/c/<agent_device_id>/…`，iOS「连接」页仍可手填同三项。
+注意 `--relay` / `PALLY_RELAY_URL` 只作用于本次进程，不写 `config.toml`；要常驻就把
+`relay = "wss://…"` 写进 `config.toml`。
+
+### 5.2 真云实测记录（2026-11-02）
+
+控制面（对 `https://pally-server.2694674113.workers.dev` 直接发请求）：
+注册 → 列表 → 换票（`tk1.`）→ 心跳刷新 `last_seen` → 公钥写入并回显 → 坏公钥 400 →
+撤销 → 换票 **401**；`/agent` 非 WS **426**、`/c/<未知设备>` **502**——同本地冒烟脚本
+（`scripts/smoke-local.sh`）全过。
+
+数据面：本机 `pally serve --offline --relay wss://pally-server.2694674113.workers.dev`
+日志「Relay 隧道已注册」后，从公网访问 `/c/<agent_device_id>/v1/task/list`——带 owner token
+**200**（返回本机真实任务），不带 **401**（CLI 自己的鉴权信封，证明请求穿过了隧道，且隧道
+不绕 IPC 鉴权）；经隧道 `POST /v1/task/create` 建的任务在本机 `pally task list` 可见。
+按壳的算法只用 `ipc.json` 的 `relay` 三项拼 URL 同样 200。
+
+真实网络延迟（`pally relay probe --samples 30`，全部 2xx 才计入）：loopback 基线
+P50 0.22 ms；经 Relay 隧道往返 **P50 769 ms / P95 935 ms**，隧道附加延迟 P50 769 ms。
+这是「本机 → 该 Relay」的单点采样，随网络位置和 DO 所在区域变化（本次 D1 建在 WNAM），
+不代表别的用户体验；和本地模拟的 2.56 ms 不是一个量级。
+
+两个运营事实：① Cloudflare 边缘默认拦 `Python-urllib/*` User-Agent（即使 `/v1/health`
+也 **403**）；`curl` / `ureq`（桌面壳）/ `CFNetwork`（iOS）都正常——**不要用 Python
+urllib 默认 UA 做冒烟**。② Worker 用的是 `*.workers.dev` 免费域名，账单从部署日起累计，
+月成本仍需跑满计费周期后从 Cloudflare 侧导出（`COST-MODEL.md` §4）。
 
 **边界**（不得违反，`apps/server/README.md`、`ARCHITECTURE.md` §5）：
 
@@ -376,3 +410,4 @@ CI 的 `ios-ui` job 会跑同一脚本。
 | v0.1.0-draft | 2026-10-24 | 初稿 | — |
 | v0.1.1-draft | 2026-10-26 | NSH 全链路 0.2.0 → 0.3.0：CLI、`nsh-engine` / `nsh-platform-macos`、iOS `NativeShell.xcframework` 同版本（§2 版本清单与两节前置说明同步） | — |
 | v0.2.0-draft | 2026-11-02 | §5 换成 P1.1/P1.2 真实现与 **Self-hosted 上线步骤**（wrangler d1 create/secret/deploy + 壳云端回退配置）；§8 换成已实现的 `pally port export/import`（替代「尚未落地」）；新增 §9 界面签名下发全链（keygen→certify→publish→verify→revoke，本地实测）；章节顺延 | — |
+| v0.3.0-draft | 2026-11-02 | §5 由「未真云部署」改为**已部署**（D1 `pally-control` 91f0fcd3… / WNAM、Worker pally-server.2694674113.workers.dev）；新增 §5.2 真云实测记录（控制面链路、数据面隧道 401/200、经隧道建任务、真实网络延迟 P50 769 ms / P95 935 ms、Cloudflare 边缘拦 Python-urllib UA 403、D1 每账号 10 个上限）；壳云端回退改为 `serve --relay` 自动写 `ipc.json` 的 `relay` 字段 | — |

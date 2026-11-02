@@ -277,23 +277,45 @@ async fn probe(cfg: Config, samples: usize) -> Result<()> {
         relay.clone()
     };
     let agent = rt.config.local_device_id();
-    let token = rt.instance_token.clone();
     let client = reqwest::Client::new();
 
-    // loopback 基线：用发现文件里的**实际**监听地址（bind 可能是 :0 随机端口）。
+    // loopback 基线：用发现文件里的**实际**监听地址（bind 可能是 :0 随机端口）；
+    // token 也取发现文件的——本进程 `Runtime::open` 自生成的 instance_token
+    // 与正在跑的 `serve` 不是同一个，拿它探测只会量到一串 401。
     let discovery = std::fs::read_to_string(rt.config.data_dir.join("ipc.json"))
         .ok()
-        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok());
+    let addr = discovery
+        .as_ref()
         .and_then(|v| v["addr"].as_str().map(str::to_string))
         .unwrap_or_else(|| rt.config.bind.clone());
-    let local_url = format!("http://{discovery}/v1/health");
+    let token = discovery
+        .as_ref()
+        .and_then(|v| v["token"].as_str().map(str::to_string))
+        .unwrap_or_else(|| rt.instance_token.clone());
+    let local_url = format!("http://{addr}/v1/health");
     let base = measure(&client, &local_url, &token, samples).await?;
 
     // 隧道往返（经 Relay → 对端 agent → 本地 IPC）。
     let tunnel_url = format!("{}/c/{}/v1/health", http_base.trim_end_matches('/'), agent);
     let tunnel = measure(&client, &tunnel_url, &token, samples).await?;
 
-    println!("采样 {samples} 次（本地模拟环境，非生产网络数据）");
+    // 口径随目标走：Relay 在本机（wrangler dev）是模拟数据；在公网主机上
+    // 才是真实网络数据——但仍只是「这一台机器到这一个 Relay」的一次采样。
+    let host = http_base
+        .trim_start_matches("https://")
+        .trim_start_matches("http://")
+        .split('/')
+        .next()
+        .unwrap_or("")
+        .to_string();
+    let is_local =
+        host.starts_with("127.0.0.1") || host.starts_with("localhost") || host.starts_with("[::1]");
+    if is_local {
+        println!("采样 {samples} 次（本地模拟环境，非生产网络数据）");
+    } else {
+        println!("采样 {samples} 次（真实网络：{host}）");
+    }
     println!(
         "loopback 基线   P50 {:.2}ms  P95 {:.2}ms",
         base.p50_ms, base.p95_ms
@@ -305,7 +327,12 @@ async fn probe(cfg: Config, samples: usize) -> Result<()> {
     let overhead = tunnel.p50_ms - base.p50_ms;
     println!("隧道附加延迟   P50 {overhead:.2}ms（P2P 直连若成立可省这一层）");
     println!();
-    println!("口径：本地 wrangler/loopback 模拟，**不可外推为生产延迟**；");
+    if is_local {
+        println!("口径：本地 wrangler/loopback 模拟，**不可外推为生产延迟**；");
+    } else {
+        println!("口径：本机 → {host} 的单点采样，随网络位置与 Relay/DO 所在区域变化，");
+        println!("不代表其他用户的体验；NAT 打洞可行性仍需多网络环境验证（P3.3）；");
+    }
     println!("真实 Relay 成本仍需真云账单（docs/COST-MODEL.md §4）。");
     Ok(())
 }
@@ -333,6 +360,14 @@ async fn measure(
             .send()
             .await
             .map_err(|e| pally::error::Error::config(format!("探测请求失败：{e}")))?;
+        // 只统计成功的往返：401 / 502（agent 离线）量出来的不是「隧道延迟」，
+        // 与其给一个看着合理的数字，不如直接报出去。
+        let status = resp.status();
+        if !status.is_success() {
+            return Err(pally::error::Error::config(format!(
+                "探测 {url} 返回 HTTP {status}——token 不对或 agent 未在线（先用同一数据目录 `pally serve --relay …`）"
+            )));
+        }
         let _ = resp.bytes().await;
         lat.push(t0.elapsed().as_secs_f64() * 1000.0);
     }

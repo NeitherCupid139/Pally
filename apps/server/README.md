@@ -45,8 +45,10 @@ pnpm dev                                        # wrangler dev，http://localhos
 curl -s localhost:8787/v1/health                # 冒烟入口
 ```
 
-首次真部署：`wrangler d1 create pally-control`，把返回的 `database_id` 填进
-`wrangler.toml`，再 `wrangler d1 execute pally-control --remote --file=schema.sql`。
+真云已上线（2026-11-02）：D1 `pally-control`（`database_id` 已写进 `wrangler.toml`）+
+Worker `https://pally-server.2694674113.workers.dev`；步骤与远程实测见 `docs/DEPLOYMENT.md` §5。
+换账号重部署：`wrangler d1 create pally-control` → 回填 `database_id` →
+`wrangler d1 execute pally-control --remote --file=schema.sql` → `secret put TICKET_SECRET` → `deploy`。
 
 技术选型见 `docs/TECH_STACK.md` §6（Hono + Workers + D1/DO）；
 分层依据见 `docs/adr/ADR-0004`。

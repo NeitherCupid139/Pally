@@ -1,8 +1,8 @@
 # Pally 中转层（控制面 + 数据面）—— Cloudflare Workers
 #
 # P1.1：D1 控制面已实现（设备注册 / 列表 / 撤销 / 票据签发，`schema.sql` 建表），
-# 本地 `wrangler dev` 可完整跑通；真部署需先 `wrangler d1 create pally-control`
-# 并回填 database_id。CLI 本地路径（P0.12）不经过本服务。
+# 本地 `wrangler dev` 可完整跑通；真云 D1 已创建（2026-11-02，`pally-control`，
+# 区域 WNAM），database_id 已回填。CLI 本地路径（P0.12）不经过本服务。
 #
 # 硬边界（ARCHITECTURE.md §5 / ADR-0004）：
 # 不存模型 Key、不默认存会话正文、不做审批判定、不理解任务语义。
@@ -21,4 +21,4 @@ new_sqlite_classes = ["TunnelDO"]
 [[d1_databases]]
 binding = "DB"
 database_name = "pally-control"
-database_id = "PLACEHOLDER-P1.1-启用时创建"
+database_id = "91f0fcd3-741a-4b40-b61d-247caa224671"
