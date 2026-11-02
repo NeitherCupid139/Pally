@@ -424,19 +424,21 @@ impl Engine {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
 
     #[test]
     fn decision_carries_policy_version() {
         // 审计要能回放「当时是哪一版策略」：版本随判定一起返回。
         let e = Engine::permissive_local();
-        let d = e.evaluate(&Action::new("fs.read", "a.txt", serde_json::json!({})), 1_000);
+        let d = e.evaluate(
+            &Action::new("fs.read", "a.txt", serde_json::json!({})),
+            1_000,
+        );
         assert_eq!(d.policy_version, e.policy_version);
         assert!(d.policy_version >= 1);
     }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
 
     #[test]
     fn read_is_r0_and_auto() {

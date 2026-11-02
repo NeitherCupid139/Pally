@@ -318,6 +318,9 @@ impl TaskEvent {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
 
     #[test]
     fn policy_event_deserializes_without_version_for_old_rows() {
@@ -338,10 +341,6 @@ impl TaskEvent {
             other => panic!("类型不符：{other:?}"),
         }
     }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
 
     // 专项用例：NFR-REL-2（任务一致性）——状态机不可跳过审批态、终态不复活。
 
