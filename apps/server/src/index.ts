@@ -344,10 +344,12 @@ async function handleTunnel(request: Request, env: RelayEnv): Promise<Response |
 }
 
 export default {
-  async fetch(request, env): Promise<Response> {
+  async fetch(request, env, ctx): Promise<Response> {
     const tunneled = await handleTunnel(request, env)
     if (tunneled) return tunneled
-    return app.fetch(request, { Bindings: env } as never)
+    // Hono 的第二个参数**就是** `c.env`，不能再包一层 `{ Bindings: env }`——
+    // 那样 `c.env.DB` 会是 undefined，所有 D1 路由都会 500（本地实测）。
+    return app.fetch(request, env, ctx)
   },
 } satisfies ExportedHandler<RelayEnv>
 

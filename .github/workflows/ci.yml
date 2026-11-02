@@ -94,6 +94,12 @@ jobs:
         working-directory: apps/server
         run: pnpm check
 
+      # 真实执行路径：用 wrangler 本地模拟跑 D1 + DO + 路由（无需云账号）。
+      # 2026-11-02 由它抓到「c.env.DB 为 undefined，控制面全线 500」。
+      - name: 本机端到端冒烟（控制面 + 数据面路由）
+        working-directory: apps/server
+        run: ./scripts/smoke-local.sh
+
   ios-ui:
     name: iOS 模拟器 UI 验收（XCUITest）
     # 需要 macOS runner（Xcode + 模拟器）。这是「跨端 UI 层」的自动化部分：

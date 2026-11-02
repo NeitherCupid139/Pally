@@ -1,0 +1,84 @@
+#!/bin/bash
+# apps/server 的本机端到端冒烟（**不需要 Cloudflare 账号**）。
+#
+# 用 wrangler 的本地模拟（Miniflare）跑真实 worker 代码：
+#   D1（设备表）+ Durable Object 绑定 + Hono 路由，全部是真实执行路径。
+#
+# 覆盖：健康、注册、列表、换票、心跳、公钥、撤销后换票被拒、数据面路由语义。
+# 失败即非零退出。用法：apps/server/scripts/smoke-local.sh
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+PORT="${PALLY_SMOKE_PORT:-8791}"
+PERSIST="$(mktemp -d)"
+LOG="$(mktemp)"
+WRANGLER=./node_modules/.bin/wrangler
+
+cleanup() {
+    kill "${WR_PID:-}" 2>/dev/null || true
+    pkill -f "wrangler dev --port $PORT" 2>/dev/null || true
+    rm -rf "$PERSIST"
+    rm -f "$LOG"
+}
+trap cleanup EXIT
+
+fail() { echo "FAIL: $*" >&2; echo "--- wrangler log ---" >&2; tail -30 "$LOG" >&2 || true; exit 1; }
+
+[ -x "$WRANGLER" ] || { echo "缺少 wrangler：先在 apps/server 里 pnpm install" >&2; exit 1; }
+
+echo "== 1. 建本地 D1 并导入 schema =="
+"$WRANGLER" d1 execute pally-control --local --persist-to "$PERSIST" --file=schema.sql >/dev/null 2>&1 \
+    || fail "schema 导入失败"
+
+echo "== 2. 起 worker（本地模拟）=="
+"$WRANGLER" dev --port "$PORT" --persist-to "$PERSIST" --ip 127.0.0.1 >"$LOG" 2>&1 &
+WR_PID=$!
+B="http://127.0.0.1:$PORT"
+for _ in $(seq 1 60); do
+    if curl -fsS "$B/v1/health" >/dev/null 2>&1; then break; fi
+    sleep 1
+done
+curl -fsS "$B/v1/health" >/dev/null 2>&1 || fail "worker 没起来"
+
+echo "== 3. 健康 =="
+curl -s "$B/v1/health" | grep -q '"control_plane":"d1"' || fail "health 形状不对"
+
+echo '== 4. 注册（这一步曾因 c.env.DB 为 undefined 全线 500）=='
+REG=$(curl -s -X POST "$B/v1/device/register" -H 'content-type: application/json' -d '{"name":"smoke"}')
+echo "$REG" | grep -q '"device_id"' || fail "注册失败：$REG"
+DID=$(echo "$REG" | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["device_id"])')
+SEC=$(echo "$REG" | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["device_secret"])')
+
+echo "== 5. 列表 =="
+curl -s "$B/v1/device/list" | python3 -c '
+import sys, json
+d = json.load(sys.stdin)["data"]
+assert isinstance(d, list) and d, "列表为空"
+assert any(x["id"].startswith("dev_") for x in d)
+' || fail "列表不对"
+
+echo "== 6. 换票 + 心跳 + 公钥 =="
+T=$(curl -s -X POST "$B/v1/auth/ticket" -H 'content-type: application/json' \
+    -d "{\"device_id\":\"$DID\",\"device_secret\":\"$SEC\"}")
+TK=$(echo "$T" | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["ticket"])') || fail "换票失败：$T"
+curl -s -X POST "$B/v1/device/heartbeat" -H "x-pally-token: $TK" -H 'content-type: application/json' \
+    -d "{\"device_id\":\"$DID\"}" | grep -q '"last_seen"' || fail "心跳失败"
+PUB=$(python3 -c 'print("a"*64)')
+curl -s -X POST "$B/v1/device/pubkey" -H "x-pally-token: $TK" -H 'content-type: application/json' \
+    -d "{\"device_id\":\"$DID\",\"pubkey\":\"$PUB\"}" | grep -q "$PUB" || fail "公钥写入失败"
+
+echo "== 7. 撤销后换票必须 401 =="
+curl -s -X POST "$B/v1/device/revoke" -H "x-pally-token: $TK" -H 'content-type: application/json' \
+    -d "{\"device_id\":\"$DID\"}" >/dev/null
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$B/v1/auth/ticket" -H 'content-type: application/json' \
+    -d "{\"device_id\":\"$DID\",\"device_secret\":\"$SEC\"}")
+[ "$code" = "401" ] || fail "撤销后仍能换票（$code）"
+
+echo "== 8. 数据面路由语义 =="
+code=$(curl -s -o /dev/null -w '%{http_code}' "$B/agent")
+[ "$code" = "426" ] || fail "/agent 非 WS 应 426，实际 $code"
+code=$(curl -s -o /dev/null -w '%{http_code}' "$B/c/dev_0123456789abcdef0123456789abcdef/v1/health")
+[ "$code" = "502" ] || fail "/c/<dev> 无 agent 应 502，实际 $code"
+
+echo
+echo "apps/server 本地冒烟通过：控制面全链路（含撤销）+ 数据面路由语义。"
