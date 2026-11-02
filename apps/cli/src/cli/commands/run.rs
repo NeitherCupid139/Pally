@@ -2,12 +2,12 @@
 
 use std::sync::Arc;
 
-use pally::config::Config;
-use pally::engine;
-use pally::error::Result;
-use pally::runtime;
-use pally::runtime::Runtime;
-use pally::util::short;
+use crate::config::Config;
+use crate::engine;
+use crate::error::Result;
+use crate::runtime;
+use crate::runtime::Runtime;
+use crate::util::short;
 
 /// 跑一次任务并流式打印增量。
 pub async fn run_once(cfg: Config, offline: bool, prompt: &str) -> Result<()> {

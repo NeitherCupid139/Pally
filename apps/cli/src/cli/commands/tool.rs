@@ -1,11 +1,11 @@
 //! `pally tool` —— 直接执行一个工具（仍走策略 + 幂等 + 审计）。
 
-use pally::config::Config;
-use pally::error::{self, Result};
-use pally::runtime::task::TaskState;
-use pally::runtime::Runtime;
-use pally::tools;
-use pally::util::short;
+use crate::config::Config;
+use crate::error::{self, Result};
+use crate::runtime::task::TaskState;
+use crate::runtime::Runtime;
+use crate::tools;
+use crate::util::short;
 
 pub async fn run(
     cfg: Config,

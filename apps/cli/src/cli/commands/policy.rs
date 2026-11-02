@@ -2,11 +2,11 @@
 
 use clap::Subcommand;
 
-use pally::config::Config;
-use pally::error::{self, Result};
-use pally::policy;
-use pally::runtime::Runtime;
-use pally::tools;
+use crate::config::Config;
+use crate::error::{self, Result};
+use crate::policy;
+use crate::runtime::Runtime;
+use crate::tools;
 
 #[derive(Subcommand)]
 pub enum PolicyCmd {

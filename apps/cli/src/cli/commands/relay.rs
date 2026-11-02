@@ -15,8 +15,8 @@
 
 use clap::Subcommand;
 
-use pally::config::Config;
-use pally::error::Result;
+use crate::config::Config;
+use crate::error::Result;
 
 #[derive(Subcommand)]
 pub enum RelayCmd {
@@ -257,7 +257,7 @@ pub async fn assess(cfg: Config, args: AssessArgs) -> Result<()> {
 
 /// 测量 loopback 基线与隧道往返的 P50（仅作参考展示）。
 async fn measure_overhead(cfg: &Config) -> Option<(f64, f64)> {
-    let rt = pally::runtime::Runtime::open(cfg.clone()).ok()?;
+    let rt = crate::runtime::Runtime::open(cfg.clone()).ok()?;
     let relay = rt.config.relay_base()?;
     let http_base = if let Some(rest) = relay.strip_prefix("wss://") {
         format!("https://{rest}")
@@ -285,9 +285,9 @@ async fn measure_overhead(cfg: &Config) -> Option<(f64, f64)> {
 ///
 /// 口径与 `docs/COST-MODEL.md` §3 一致：本地模拟环境，**不可外推为生产延迟**。
 async fn probe(cfg: Config, samples: usize) -> Result<()> {
-    let rt = pally::runtime::Runtime::open(cfg)?;
+    let rt = crate::runtime::Runtime::open(cfg)?;
     let Some(relay) = rt.config.relay_base() else {
-        return Err(pally::error::Error::config(
+        return Err(crate::error::Error::config(
             "未配置 Relay（config.toml 的 [relay] base，或环境变量 PALLY_RELAY_URL）",
         ));
     };
@@ -368,14 +368,14 @@ async fn nat(
     interface: Option<String>,
 ) -> Result<()> {
     let servers: Vec<String> = if servers.is_empty() {
-        pally::nat::DEFAULT_SERVERS
+        crate::nat::DEFAULT_SERVERS
             .iter()
             .map(|s| s.to_string())
             .collect()
     } else {
         servers
     };
-    let report = pally::nat::probe(
+    let report = crate::nat::probe(
         &servers,
         std::time::Duration::from_millis(timeout_ms),
         interface.as_deref(),
@@ -385,7 +385,7 @@ async fn nat(
         println!(
             "{}",
             serde_json::to_string_pretty(&report)
-                .map_err(|e| pally::error::Error::config(format!("序列化失败：{e}")))?
+                .map_err(|e| crate::error::Error::config(format!("序列化失败：{e}")))?
         );
         return Ok(());
     }
@@ -455,12 +455,12 @@ async fn measure(
             .timeout(std::time::Duration::from_secs(10))
             .send()
             .await
-            .map_err(|e| pally::error::Error::config(format!("探测请求失败：{e}")))?;
+            .map_err(|e| crate::error::Error::config(format!("探测请求失败：{e}")))?;
         // 只统计成功的往返：401 / 502（agent 离线）量出来的不是「隧道延迟」，
         // 与其给一个看着合理的数字，不如直接报出去。
         let status = resp.status();
         if !status.is_success() {
-            return Err(pally::error::Error::config(format!(
+            return Err(crate::error::Error::config(format!(
                 "探测 {url} 返回 HTTP {status}——token 不对或 agent 未在线（先用同一数据目录 `pally serve --relay …`）"
             )));
         }

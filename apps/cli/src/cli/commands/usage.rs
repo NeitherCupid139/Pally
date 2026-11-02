@@ -4,13 +4,13 @@
 //! 提示词/回复正文）。输出按 provider+model 聚合——这是「成本表可复算」的
 //! 原料；单用户月成本的**实测**仍需真实用量跑满一个计费周期。
 
-use pally::config::Config;
-use pally::error::Result;
-use pally::runtime::Runtime;
+use crate::config::Config;
+use crate::error::Result;
+use crate::runtime::Runtime;
 
 pub fn run(cfg: Config, days: u32) -> Result<()> {
     let rt = Runtime::open(cfg)?;
-    let since = pally::util::now_ms() - i64::from(days.max(1)) * 86_400_000;
+    let since = crate::util::now_ms() - i64::from(days.max(1)) * 86_400_000;
     let rows = rt.store.usage_summary(since)?;
     if rows.is_empty() {
         println!("（近 {days} 天没有模型调用记录）");

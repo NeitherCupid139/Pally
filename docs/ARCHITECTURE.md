@@ -3,10 +3,10 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-ARCH |
-| 文档版本 | v0.13.7-draft |
+| 文档版本 | v0.13.8-draft |
 | 状态 | 草案（评审中） |
 | 首次成文 | 2026-10-22 |
-| 最近更新 | 2026-11-01 |
+| 最近更新 | 2026-11-02 |
 | 上游依据 | `PRD.md` v0.10.1-draft §3、§4、§6、§7、§11 |
 | 下游文档 | `docs/adr/`（架构决策）、`ROADMAP.md`（交付顺序）、`AGENT_RUNTIME.md` / `API_SPEC.md` / `DATA_MODEL.md`（结构的具体展开） |
 
@@ -164,6 +164,13 @@ apps/cli/
 2. **`apps/server` 不做业务决策**。它只做身份、设备、票据、加密帧转发与限额。
 3. **`shared/ui` 不含平台 API**。通知/推送/后台/生物识别一律走宿主 Adapter。
 4. **React 技术栈不进生产**（原 `apps/design` React 原型已完成使命、2026-10-23 移除，溯源走 git 历史）；交付 UI 只有 NSH 元素（`View`/`Text`/`List`/`NavStack`）。
+5. **商业能力只能以插件形式接入，不进开源核心**（ADR-0014）：计费 / 配额 / 订阅 / Managed 一律是私有仓库里的插件 crate，经 `pally::plugin` 的挂点参与；开源仓库 `grep` 不到任何收费逻辑。
+
+### 1.3 开源核心与闭源插件的边界（ADR-0014）
+
+边界放在 **Rust crate 层、编译期静态链接**：开源仓库 = `pally` 库 + `pally::plugin` 挂点 API + `pally::cli::main(plugins)` + 零插件的默认 `main.rs`；私有仓库 = 插件 crate + 十行 `main.rs` 编出商业发行版，靠 `plugin::API_VERSION` 相等对齐（不等即启动失败）。
+
+插件 = **声明**（`requires`：`StoreRead` / `Runtime`；`provides`：单一来源）+ **挂点**（用量汇、准入、工具、Source、`/v1/x/<id>` 端点、`pally x <id>` 子命令、生命周期、功能开关）。不变量：插件**只能拒不能放**（风险等级与审批仍由核心独断）、工具与内建同路过 `Executor`、功能开关只影响展示；`[plugins] disabled` 不重编即可关插件。安全侧详见 `PERMISSIONS.md` §13；与 `rpi` 扩展、动态工具插件、MCP 的分工见 ADR-0014 D6。
 
 ---
 
@@ -469,3 +476,4 @@ flowchart TB
 | v0.13.5-draft | 2026-10-28 | §2.4.1 实现现状改回「桥已恢复」：`PallyBridge` 重新注册（撤销的是原生控件，数据桥被误删），事件/命令契约不变 |
 | v0.13.6-draft | 2026-11-01 | ① §1 目录树补顶层 workspace（Cargo.toml / .nsh-version）与 `apps/cli/src/commands/`、`util.rs`；删除不存在的 `connectors/`（P1 范围时再补）。② Kit 组件套件自画廊迁入 `shared/components/src/kit/`：§1 目录表更新（画廊只剩文档壳，`shared/ui` 与套件同向依赖 shared）。③ ADR-0006 rpi 边界恢复：session/ 与 model/ 的 `use rpi_*` 已收回 loop/（engine 暴露 façade），loop/ 之外 rpi 引用清零 |
 | v0.13.7-draft | 2026-11-01 | 确立「生态复用优先（Reuse-First）」铁律：§0 增补复用优先原则，§3.1 Tool Registry 明确实态扩展来自 `rpi-*` 插件，生态已有能力坚决不自研 | — |
+| v0.13.8-draft | 2026-11-02 | 新增分层铁律 5「商业能力只能以插件形式接入」与 §1.3 开源核心 / 闭源插件边界（ADR-0014：crate 边界、声明式挂点、只拒不放、`[plugins] disabled`） | — |

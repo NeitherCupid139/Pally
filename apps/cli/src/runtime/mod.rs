@@ -172,6 +172,11 @@ impl Runtime {
         for runner in crate::engine::load_extension_tools(&plugins_dir) {
             reg.register(runner, true);
         }
+        // 产品级插件的工具（ADR-0014）：与内建同路，风险下限只能抬不能压。
+        for (owner, t) in crate::plugin::installed().tools() {
+            tracing::debug!(target: "pally::plugin", plugin = %owner, tool = %t.runner.name(), "注册插件工具");
+            reg.register_with_floor(t.runner, t.retryable, t.risk_floor);
+        }
         // MCP：外挂工具，首次要用工具时才连（见 `Registry::set_extern_source`）。
         let data_dir = config.data_dir.clone();
         reg.set_extern_source(Box::new(move || crate::mcp::toolset(&data_dir)));
@@ -207,6 +212,22 @@ impl Runtime {
                 }
             }
         };
+        // 插件准入（ADR-0014）：配额 / 订阅层面的「不让建」。只能拒，不能改任务。
+        // 还没有 task 行，拒绝记到 system 事件流。
+        if let Some(d) = crate::plugin::installed().admit(
+            &crate::plugin::AdmissionRequest {
+                kind: crate::plugin::AdmissionKind::TaskCreate,
+                task_id: None,
+                prompt_chars: prompt.chars().count(),
+            },
+            &self.store,
+        ) {
+            let _ = self.store.append_system_note(&format!(
+                "插件 {} 拒绝创建任务（{}）：{}",
+                d.plugin, d.code, d.reason
+            ));
+            return Err(Error::plugin_denied(d.plugin, d.code, d.reason));
+        }
         let task = Task::new(title, prompt);
         self.store.insert_task(&task)?;
         Ok(task)
@@ -235,6 +256,32 @@ impl Runtime {
             return Err(Error::store(format!(
                 "任务 {task_id} 的上游依赖未满足（仍在等待上游终态）"
             )));
+        }
+
+        // 插件准入（ADR-0014）：进 Agent Loop 前最后一道「配额 / 订阅」门。
+        // 拒绝 = 任务转 failed + `plugin_denied` 审计事件；不碰策略与审批。
+        if let Some(d) = crate::plugin::installed().admit(
+            &crate::plugin::AdmissionRequest {
+                kind: crate::plugin::AdmissionKind::TaskRun,
+                task_id: Some(task_id.to_string()),
+                prompt_chars: task.prompt.chars().count(),
+            },
+            &self.store,
+        ) {
+            let _ = self.store.append_event(
+                task_id,
+                EventKind::PluginDenied {
+                    plugin: d.plugin.clone(),
+                    code: d.code.clone(),
+                    reason: d.reason.clone(),
+                },
+            );
+            let msg = format!("{} 拒绝（{}）：{}", d.plugin, d.code, d.reason);
+            let _ = self.store.set_error(task_id, Some(&msg));
+            if !task.state.is_terminal() {
+                let _ = self.store.transition(task_id, TaskState::Failed);
+            }
+            return Err(Error::plugin_denied(d.plugin, d.code, d.reason));
         }
 
         // queued → running（首次）；interrupted → running（人工恢复后重跑）。
@@ -305,6 +352,18 @@ impl Runtime {
                     *cost_usd,
                     now_ms(),
                 );
+                // 落库之后再喂插件（ADR-0014）：计费 / 配额只拿数字，不拿正文。
+                crate::plugin::installed().on_usage(&crate::plugin::UsageEvent {
+                    task_id: usage_task.clone(),
+                    provider: provider.clone(),
+                    model: model.clone(),
+                    input_tokens: *input,
+                    output_tokens: *output,
+                    cache_read_tokens: *cache_read,
+                    cache_write_tokens: *cache_write,
+                    total_tokens: *total,
+                    cost_usd: *cost_usd,
+                });
             }
             if let LoopEvent::ToolStarted { .. } = &ev {
                 let n = steps2.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;

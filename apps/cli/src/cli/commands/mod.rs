@@ -11,6 +11,7 @@ pub mod device;
 pub mod federation;
 pub mod mcp;
 pub mod model;
+pub mod plugins;
 pub mod policy;
 pub mod port;
 pub mod relay;
@@ -21,8 +22,8 @@ pub mod task;
 pub mod tool;
 pub mod usage;
 
-use pally::error::{Error, Result};
-use pally::runtime::Runtime;
+use crate::error::{Error, Result};
+use crate::runtime::Runtime;
 
 /// 允许用短 id（尾部 8 位）或任意唯一片段指代任务。
 ///

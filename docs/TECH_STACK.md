@@ -2,7 +2,7 @@
 
 | 字段 | 值 |
 | --- | --- |
-| 文档版本 | v0.3.3-draft |
+| 文档版本 | v0.3.4-draft |
 | 状态 | 草案（选型已定，版本待锁） |
 | 首次成文 | 2026-10-22 |
 | 最近更新 | 2026-11-01 |
@@ -52,7 +52,7 @@
 | `rpi-plugin-sdk` | `#[repr(C)]` 插件 ABI，跨编译器版本稳定 | 传递依赖（经 `rpi-tools`） |
 | `rpi-tui` | 终端 UI 原语：组件、布局、编辑器、transcript | 不采用（CLI 只有子命令用法，无 TUI） |
 | `rpi-cli` | 上游 CLI 脚手架 | 不采用（我们自建 `pally` 子命令） |
-| `rpi-extensions` | 宿主侧插件加载器 + 异步跨 ABI 桥 | 不采用 |
+| `rpi-extensions` | 宿主侧插件加载器 + 异步跨 ABI 桥 | **直接依赖**（铁律 10 复用优先：规划模式 / 目标跟踪 / 会话待办等 agent 行为经 `loop/` 接入；`<data_dir>/plugins` 动态工具插件也走它）。**产品级 / 商业插件不走它**——见 ADR-0014（编译期 crate 边界，`pally::plugin`） |
 
 > 当前锁定版本 `0.7.1`（见 `apps/cli/Cargo.lock`）。`rpi-*` 的 API 只允许出现在 `src/loop/`，
 > 见 `ARCHITECTURE.md` §1.1 与 ADR-0006。
@@ -264,3 +264,4 @@ Platform.select({ ios: "a", android: "b", desktop: "c" });
 | v0.3.1-draft | 2026-10-24 | **文档更名**：`SPEC-TECH-STACK.md` → `TECH_STACK.md`，文档编号 `PALLY-SPEC-TECH` → `PALLY-TECH-STACK`；全仓引用同步。正文内容不变 | — |
 | v0.3.2-draft | 2026-10-26 | **NSH 升级 0.3.0**：CLI / `nsh-engine` / `nsh-platform-macos` / iOS `NativeShell.xcframework` 四处同版本锁 0.3.0；TSX 侧子路径模块并入 `nsh` 主模块、`Input` 改从 `nsh/base`（机械改名表见 `shared/ui/COMPAT.md` §5） | — |
 | v0.3.3-draft | 2026-11-01 | **NSH 切换 fork 预编译源并升级 0.3.1**：上游源从 `longbridge/nsh` 切为 `NeitherCupid139/nsh` fork，采用其 CI 产出的预编译包，免除本地拉取源码与二次编译负担；`.nsh-version` 升至 0.3.1 | — |
+| v0.3.4-draft | 2026-11-02 | `rpi-extensions` 行由过期的「不采用」更正为直接依赖（agent 行为扩展与动态工具插件），并注明产品级 / 商业插件走 ADR-0014 的编译期 crate 边界 | — |

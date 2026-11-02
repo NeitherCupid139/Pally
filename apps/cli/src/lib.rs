@@ -21,12 +21,15 @@
 //! | [`secret`] | OS Keychain 封装 + 日志脱敏 | 不缓存明文到磁盘 |
 //! | [`api`] | Typed Client API（唯一契约真源） | 高危接口不可下发给模块 |
 //! | [`config`] | 运行时配置 | 本地 API 仅 loopback TCP（UDS 未实现） |
+//! | [`plugin`] | 开源核心与闭源插件的唯一接缝（ADR-0014） | 插件只能拒不能放；工具同路过 Executor |
+//! | [`cli`] | clap 定义与薄分发（供任何发行版的 `main.rs` 复用） | 零业务逻辑 |
 //!
 //! `engine` 对应的目录是 `src/loop/`（`loop` 是关键字，无法直接做模块名）。
 //! [`logging`] 是 `tracing` 的脱敏出口。
 
 pub mod api;
 pub mod approval;
+pub mod cli;
 pub mod config;
 pub mod device;
 pub mod e2e;
@@ -39,6 +42,7 @@ pub mod logging;
 pub mod mcp;
 pub mod model;
 pub mod nat;
+pub mod plugin;
 pub mod policy;
 pub mod proactive;
 pub mod reconnect;

@@ -2,10 +2,10 @@
 
 use clap::Subcommand;
 
-use pally::config::Config;
-use pally::error::{self, Result};
-use pally::runtime::Runtime;
-use pally::util::{short, truncate};
+use crate::config::Config;
+use crate::error::{self, Result};
+use crate::runtime::Runtime;
+use crate::util::{short, truncate};
 
 use super::resolve_id;
 
@@ -102,7 +102,7 @@ pub async fn run(cfg: Config, cmd: TaskCmd) -> Result<()> {
                 )));
             }
             rt.store
-                .add_task_dep(&parent, &child, &kind, pally::util::now_ms())?;
+                .add_task_dep(&parent, &child, &kind, crate::util::now_ms())?;
             println!(
                 "依赖已建立：{} → {}（{kind}）",
                 short(&parent),
@@ -111,7 +111,7 @@ pub async fn run(cfg: Config, cmd: TaskCmd) -> Result<()> {
             Ok(())
         }
         TaskCmd::Schedule => {
-            let out = pally::runtime::scheduler::Scheduler::new(&rt.store).tick()?;
+            let out = crate::runtime::scheduler::Scheduler::new(&rt.store).tick()?;
             if out.admitted.is_empty()
                 && out.propagated.is_empty()
                 && out.waiting.is_empty()
@@ -153,7 +153,7 @@ pub async fn run(cfg: Config, cmd: TaskCmd) -> Result<()> {
             let parents = rt.store.task_parents(&id)?;
             let children = rt.store.task_children(&id)?;
             let admissible =
-                pally::runtime::scheduler::Scheduler::new(&rt.store).is_admissible(&id)?;
+                crate::runtime::scheduler::Scheduler::new(&rt.store).is_admissible(&id)?;
             println!(
                 "任务 {}（可准入：{}）",
                 short(&id),

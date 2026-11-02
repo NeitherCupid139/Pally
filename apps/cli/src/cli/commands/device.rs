@@ -2,11 +2,11 @@
 
 use clap::Subcommand;
 
-use pally::config::Config;
-use pally::error::Result;
-use pally::runtime;
-use pally::runtime::Runtime;
-use pally::util::fmt_time;
+use crate::config::Config;
+use crate::error::Result;
+use crate::runtime;
+use crate::runtime::Runtime;
+use crate::util::fmt_time;
 
 #[derive(Subcommand)]
 pub enum DeviceCmd {

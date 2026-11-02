@@ -13,9 +13,9 @@
 
 use clap::Subcommand;
 
-use pally::config::Config;
-use pally::error::{Error, Result};
-use pally::runtime::Runtime;
+use crate::config::Config;
+use crate::error::{Error, Result};
+use crate::runtime::Runtime;
 
 #[derive(Subcommand)]
 pub enum CostCmd {
@@ -35,7 +35,7 @@ pub fn run(cfg: Config, cmd: CostCmd) -> Result<()> {
     match cmd {
         CostCmd::Model { days } => {
             let days = days.clamp(1, 3650);
-            let since = pally::util::now_ms() - i64::from(days) * 86_400_000;
+            let since = crate::util::now_ms() - i64::from(days) * 86_400_000;
             let rows = rt.store.usage_summary(since)?;
             if rows.is_empty() {
                 println!("（近 {days} 天没有模型调用记录）");

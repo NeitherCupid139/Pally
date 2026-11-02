@@ -20,9 +20,9 @@ use std::io::Write;
 
 use clap::Subcommand;
 
-use pally::config::Config;
-use pally::error::{Error, Result};
-use pally::runtime::Runtime;
+use crate::config::Config;
+use crate::error::{Error, Result};
+use crate::runtime::Runtime;
 
 #[derive(Subcommand)]
 pub enum PortCmd {

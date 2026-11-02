@@ -37,6 +37,14 @@ pub enum Error {
     #[error("config: {0}")]
     Config(String),
 
+    /// 插件准入拒绝（ADR-0014）：不是策略拒绝，是配额 / 订阅层面的「不让做」。
+    #[error("{plugin} 拒绝（{code}）：{reason}")]
+    PluginDenied {
+        plugin: String,
+        code: String,
+        reason: String,
+    },
+
     /// 序列化 / 反序列化。
     #[error("serde: {0}")]
     Serde(#[from] serde_json::Error),
@@ -72,6 +80,18 @@ impl Error {
 
     pub fn agent(msg: impl fmt::Display) -> Self {
         Error::Agent(msg.to_string())
+    }
+
+    pub fn plugin_denied(
+        plugin: impl Into<String>,
+        code: impl fmt::Display,
+        reason: impl fmt::Display,
+    ) -> Self {
+        Error::PluginDenied {
+            plugin: plugin.into(),
+            code: code.to_string(),
+            reason: reason.to_string(),
+        }
     }
 }
 

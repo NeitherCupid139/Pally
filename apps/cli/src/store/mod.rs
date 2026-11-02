@@ -691,6 +691,17 @@ impl Store {
         })
     }
 
+    /// `since_ms` 之后创建的任务数（插件配额按窗口计数，ADR-0014）。
+    pub fn count_tasks_since(&self, since_ms: i64) -> Result<u64> {
+        self.with(|conn| {
+            Ok(conn.query_row(
+                "SELECT COUNT(*) FROM tasks WHERE created_at >= ?1",
+                [since_ms],
+                |r| r.get::<_, i64>(0),
+            )? as u64)
+        })
+    }
+
     /// 插入任务并记 `task_created` 事件（同一事务，一次 WAL 提交）。
     pub fn insert_task(&self, task: &Task) -> Result<()> {
         let task = task.clone();

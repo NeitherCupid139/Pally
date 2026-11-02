@@ -14,6 +14,7 @@
 | [ADR-0011](ADR-0011-nsh-version-locking.md) | NSH 上游版本锁定策略（严格相等、不静默降级、整体升级） | v0.1.0-draft | 草案（已采纳） | ADR-0003 风险项；`ROADMAP.md` P0.10 |
 | [ADR-0010](ADR-0010-rust-relay-migration-criteria.md) | Relay 从 Workers 迁往 Rust 的判定标准 | v0.1.0-draft | 草案（已采纳） | `ARCHITECTURE.md` ARCH-Q3；`ROADMAP.md` P3.4 |
 | [ADR-0013](ADR-0013-relay-wire-protocol.md) | 数据面线路协议采用反向隧道帧 + 每设备一个 Durable Object | v0.1.0-draft | 草案（已采纳） | `PRD.md` §6.2、§6.4；`ROADMAP.md` P1.2 |
+| [ADR-0014](ADR-0014-plugin-boundary-open-core.md) | 开源核心 + 闭源插件：边界在 Rust crate 层，插件声明式挂点、只能收紧不能放行（参考 arXiv 2608.25512） | v0.1.0-draft | 草案（已采纳，核心侧已实现） | `ROADMAP.md` P1.11；`PERMISSIONS.md` §13；`PRD.md` §2 |
 
 ## 约定
 

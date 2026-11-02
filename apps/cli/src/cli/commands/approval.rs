@@ -6,11 +6,11 @@
 
 use clap::Subcommand;
 
-use pally::config::Config;
-use pally::error::{self, Result};
-use pally::runtime::Runtime;
-use pally::tools;
-use pally::util::{fmt_time, short, truncate};
+use crate::config::Config;
+use crate::error::{self, Result};
+use crate::runtime::Runtime;
+use crate::tools;
+use crate::util::{fmt_time, short, truncate};
 
 use super::{resolve_id, resolve_id_approval};
 

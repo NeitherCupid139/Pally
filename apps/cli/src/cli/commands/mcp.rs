@@ -2,10 +2,10 @@
 
 use clap::Subcommand;
 
-use pally::config::Config;
-use pally::error::Result;
-use pally::runtime::Runtime;
-use pally::util::truncate;
+use crate::config::Config;
+use crate::error::Result;
+use crate::runtime::Runtime;
+use crate::util::truncate;
 
 #[derive(Subcommand)]
 pub enum McpCmd {

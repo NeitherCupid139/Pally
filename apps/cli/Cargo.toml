@@ -27,7 +27,7 @@ thiserror = { version = "1" }
 anyhow = { version = "1" }
 tracing = { version = "0.1" }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
-clap = { version = "4", features = ["derive"] }
+clap = { version = "4", features = ["derive", "string"] }  # string：插件子命令名在运行时才知道
 sha2 = { version = "0.10" }
 hex = { version = "0.4" }
 toml = { version = "0.8", default-features = false, features = ["parse"] }

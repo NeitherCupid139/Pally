@@ -155,6 +155,13 @@ P0.1–P0.13 全部落地，细节见 `docs/ROADMAP.md` §1.1。CLI 侧要点：
   比较映射地址，给出 EIM / ADM 分类；只测映射行为，不测过滤行为；`--json` 便于留档；
   `--interface <网卡>` 绑物理网卡绕开代理 TUN——出口落 198.18/15 会打 ⚠，绑网卡时解析到 fake-IP 会报错指引用真实 IP）。
   数据点与口径见 `docs/ROADMAP.md` P3.3 与 `docs/ACCEPTANCE-RUNBOOK.md` §5。
+- **P1.11 插件边界（ADR-0014）** `plugin.rs` + `cli/`：开源核心与闭源商业插件的唯一接缝。
+  插件 = 声明（`requires`: `StoreRead` / `Runtime`；`provides`: 单一来源）+ 挂点（用量汇 / 准入 /
+  工具 / Source / `/v1/x/<id>` 端点 / `pally x <id>` 子命令 / 生命周期 / 功能开关）；**只能拒不能放**。
+  CLI 整体在库内：任何发行版的 `main.rs` 只需 `pally::cli::main(plugins)`——开源版传空，
+  商业版在私有仓库传自己的插件。`pally plugins` 列出已装插件与声明；`config.toml`
+  `[plugins] disabled = ["id"]` 不重编即可关。参考实现：`cargo run --example plugin_quota -- --offline plugins`
+  （每日配额 + 用量汇 + 子命令 + 端点 + 功能开关，就是商业版 `main.rs` 的形状）。
 
 ### `[proactive]` 配置（config.toml）
 

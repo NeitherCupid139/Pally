@@ -2,8 +2,8 @@
 
 use clap::Subcommand;
 
-use pally::error::Result;
-use pally::secret;
+use crate::error::Result;
+use crate::secret;
 
 #[derive(Subcommand)]
 pub enum SecretCmd {

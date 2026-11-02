@@ -1,10 +1,10 @@
 //! `pally audit` —— 审计回溯。
 
-use pally::api;
-use pally::config::Config;
-use pally::error::Result;
-use pally::runtime::Runtime;
-use pally::util::{fmt_time, truncate};
+use crate::api;
+use crate::config::Config;
+use crate::error::Result;
+use crate::runtime::Runtime;
+use crate::util::{fmt_time, truncate};
 
 use super::resolve_id;
 

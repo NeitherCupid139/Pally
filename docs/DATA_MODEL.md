@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-DATA-MODEL |
-| 版本 | v0.1.2-draft |
+| 版本 | v0.1.3-draft |
 | 状态 | 草案 |
 | 首次成文 | 2026-10-24 |
 | 最近更新 | 2026-11-02 |
@@ -251,6 +251,7 @@ R1 = 1800s、R2 = 900s、R3 = 300s、R0 = 0（无窗口）。
 | `agent_message` | `role`, `preview` | 模型/用户消息（**仅预览，非全文**） |
 | `note` | `text` | 自由备注（如失败摘要） |
 | `dependency_propagated` | `reason` | DAG 上游终态导致本任务被终结（P3.2 / ADR-0009；reason ∈ `upstream_failed` / `upstream_timed_out` / `upstream_cancelled`） |
+| `plugin_denied` | `plugin` / `code` / `reason` | 插件准入拒绝（ADR-0014）：配额 / 订阅层面不让进 Agent Loop，任务转 `failed`；与 `policy_evaluated` 的策略拒绝分开记。创建前被拒没有任务行，记到 `system` 伪任务便签 |
 
 序列化契约：`#[serde(tag = "type", rename_all = "snake_case")]`，即 `payload` JSON 内含 `type` 字段。
 
@@ -364,6 +365,7 @@ R1 = 1800s、R2 = 900s、R3 = 300s、R0 = 0（无窗口）。
 | v0.1.0-draft | 2026-10-24 | 初稿 | — |
 | v0.1.1-draft | 2026-11-01 | §7.2：保留清理落地（`retention_days`，默认 30；serve 启动 + 每日清理 `task_events` 与 `idempotency`） | — |
 | v0.1.2-draft | 2026-11-02 | §3.5：`idempotency` 表新增「结果未知」标记行说明（`unknown:` 前缀键，不含 step；G-3）；头部版本号与变更记录对齐（此前头部仍写 v0.1.0） | — |
+| v0.1.3-draft | 2026-11-02 | §4 事件种类加 `plugin_denied`（ADR-0014 插件准入拒绝；加法，旧事件不受影响） | — |
 
 ---
 

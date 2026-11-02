@@ -105,6 +105,17 @@ impl Registry {
     /// `bash` 的基础分级是 R2（`shell.exec`），敏感 / 不可逆命令由动态上调规则
     /// 抬到 R3，不在这里一刀切。
     pub fn register(&mut self, runner: Arc<dyn ToolRunner>, retryable: bool) {
+        self.register_with_floor(runner, retryable, Risk::R0);
+    }
+
+    /// 带**额外**风险下限注册（插件工具用，ADR-0014）：与按工具名推导的下限取
+    /// `max`——插件只能抬高自己工具的风险下限，不能把内建分级压下来。
+    pub fn register_with_floor(
+        &mut self,
+        runner: Arc<dyn ToolRunner>,
+        retryable: bool,
+        floor: Risk,
+    ) {
         let name = runner.name().to_string();
         let declared_risk = match name.as_str() {
             "read" | "ls" | "grep" | "find" | "mail_list" | "mail_read" => Risk::R0,
@@ -112,7 +123,8 @@ impl Registry {
             "mail_send" => Risk::R2, // 对外通信：与 BASE_RULES `mail.send` 同级
             "bash" => Risk::R2,      // 任意命令：与 BASE_RULES `shell.exec` 同级
             _ => Risk::R1,
-        };
+        }
+        .max(floor);
         self.specs.insert(
             name.clone(),
             ToolSpec {

@@ -230,6 +230,12 @@ pub enum EventKind {
     DependencyPropagated {
         reason: String,
     },
+    /// 插件准入拒绝（ADR-0014）：配额 / 订阅层面不让做，与策略拒绝分开记。
+    PluginDenied {
+        plugin: String,
+        code: String,
+        reason: String,
+    },
 }
 
 impl EventKind {
@@ -244,6 +250,7 @@ impl EventKind {
             EventKind::ToolStarted { .. } => "tool_started",
             EventKind::ToolFinished { .. } => "tool_finished",
             EventKind::DependencyPropagated { .. } => "dependency_propagated",
+            EventKind::PluginDenied { .. } => "plugin_denied",
             EventKind::AgentMessage { .. } => "agent_message",
             EventKind::Note { .. } => "note",
         }
@@ -291,6 +298,11 @@ impl std::fmt::Display for EventKind {
             EventKind::DependencyPropagated { reason } => {
                 write!(f, "dependency_propagated {reason}")
             }
+            EventKind::PluginDenied {
+                plugin,
+                code,
+                reason,
+            } => write!(f, "plugin_denied {plugin} {code}: {reason}"),
         }
     }
 }

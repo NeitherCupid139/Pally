@@ -153,7 +153,7 @@ impl Server {
     }
 
     pub fn router(self) -> Router {
-        let state = Arc::new(Inner {
+        let state = Arc::new(ApiState {
             runtime: self.runtime,
             offline: self.offline,
         });
@@ -204,13 +204,15 @@ impl Server {
                 get(connector_reminders_list),
             )
             .route("/v1/connector/calendar/list", get(connector_calendar_list))
+            .merge(plugin_routes())
             .with_state(state)
     }
 }
 
-struct Inner {
-    runtime: Arc<Runtime>,
-    offline: bool,
+/// IPC 服务的共享状态。`pub`：插件端点（`plugin::ApiExtension`）与核心 handler 共用。
+pub struct ApiState {
+    pub runtime: Arc<Runtime>,
+    pub offline: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -218,11 +220,11 @@ struct Inner {
 // ---------------------------------------------------------------------------
 
 /// 错误响应载体（`(StatusCode, Json)` 即 `IntoResponse`）。
-type ApiErr = (StatusCode, Json<serde_json::Value>);
+pub type ApiErr = (StatusCode, Json<serde_json::Value>);
 
-type ApiResult = Result<Json<serde_json::Value>, ApiErr>;
+pub type ApiResult = Result<Json<serde_json::Value>, ApiErr>;
 
-fn err_json(status: StatusCode, code: &str, message: &str) -> ApiErr {
+pub fn err_json(status: StatusCode, code: &str, message: &str) -> ApiErr {
     (
         status,
         Json(serde_json::json!({
@@ -246,7 +248,7 @@ fn not_found(msg: &str) -> ApiErr {
 }
 
 /// 统一成功包装：序列化失败**不再**静默回 `{}`，而是 internal 错误。
-fn api_ok<T: Serialize>(data: T) -> ApiResult {
+pub fn api_ok<T: Serialize>(data: T) -> ApiResult {
     serde_json::to_value(ApiResponse::ok(data))
         .map(Json)
         .map_err(|e| {
@@ -264,22 +266,22 @@ fn api_ok<T: Serialize>(data: T) -> ApiResult {
 
 /// 会话鉴权：主 token（owner / 本机路径）或有效且未撤销的设备票据。
 /// 判定在 `Runtime.authenticate`，这里不做决策。
-struct Authed;
+pub struct Authed;
 
 #[async_trait]
-impl FromRequestParts<Arc<Inner>> for Authed {
+impl FromRequestParts<Arc<ApiState>> for Authed {
     type Rejection = ApiErr;
 
     async fn from_request_parts(
         parts: &mut Parts,
-        state: &Arc<Inner>,
+        state: &Arc<ApiState>,
     ) -> Result<Self, Self::Rejection> {
         authenticate_parts(parts, state)?;
         Ok(Self)
     }
 }
 
-fn authenticate_parts(parts: &Parts, state: &Arc<Inner>) -> Result<(), ApiErr> {
+fn authenticate_parts(parts: &Parts, state: &Arc<ApiState>) -> Result<(), ApiErr> {
     let presented = parts
         .headers
         .get("x-pally-token")
@@ -303,15 +305,15 @@ fn authenticate_parts(parts: &Parts, state: &Arc<Inner>) -> Result<(), ApiErr> {
 /// 真正的边界是宿主能力授予：`grantCapabilities` 不含 loopback 网络，
 /// 模块根本连不到本端口。这一道 `x-pally-native` 头是**纵深防御**：
 /// 万一将来误放开网络能力，缺头的请求仍会被拒。
-struct NativeOnly;
+pub struct NativeOnly;
 
 #[async_trait]
-impl FromRequestParts<Arc<Inner>> for NativeOnly {
+impl FromRequestParts<Arc<ApiState>> for NativeOnly {
     type Rejection = ApiErr;
 
     async fn from_request_parts(
         parts: &mut Parts,
-        state: &Arc<Inner>,
+        state: &Arc<ApiState>,
     ) -> Result<Self, Self::Rejection> {
         authenticate_parts(parts, state)?;
         let native = parts
@@ -334,15 +336,15 @@ impl FromRequestParts<Arc<Inner>> for NativeOnly {
 
 /// 同步客户端身份（P1.3）：owner 主机或单台设备，用于隔离 `sync_cursors`。
 /// 与 [`Authed`] 同一套鉴权，只是把身份**带出来**（游标按 client 存）。
-struct Synced(String);
+pub struct Synced(pub String);
 
 #[async_trait]
-impl FromRequestParts<Arc<Inner>> for Synced {
+impl FromRequestParts<Arc<ApiState>> for Synced {
     type Rejection = ApiErr;
 
     async fn from_request_parts(
         parts: &mut Parts,
-        state: &Arc<Inner>,
+        state: &Arc<ApiState>,
     ) -> Result<Self, Self::Rejection> {
         let presented = parts
             .headers
@@ -403,7 +405,7 @@ async fn ws_echo(
     })
 }
 
-async fn health(_auth: Authed, State(st): State<Arc<Inner>>) -> ApiResult {
+async fn health(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResult {
     // COUNT(*) 取数，不再把整表（含 prompt/result 全文列）读进内存。
     let tasks = db({
         let store = st.runtime.store.clone();
@@ -419,7 +421,7 @@ async fn health(_auth: Authed, State(st): State<Arc<Inner>>) -> ApiResult {
 
 async fn task_create(
     _auth: Authed,
-    State(st): State<Arc<Inner>>,
+    State(st): State<Arc<ApiState>>,
     Json(req): Json<TaskCreate>,
 ) -> ApiResult {
     let task = st
@@ -435,7 +437,7 @@ async fn task_create(
 /// 停在审批闸门时由壳发起原生审批（P0.11 边界：`approval.decide`）。
 async fn task_run(
     _auth: Authed,
-    State(st): State<Arc<Inner>>,
+    State(st): State<Arc<ApiState>>,
     Json(req): Json<TaskRun>,
 ) -> ApiResult {
     let rt = Arc::clone(&st.runtime);
@@ -491,7 +493,7 @@ async fn task_run(
 
 async fn task_list(
     _auth: Authed,
-    State(st): State<Arc<Inner>>,
+    State(st): State<Arc<ApiState>>,
     Query(q): Query<TaskListQuery>,
 ) -> ApiResult {
     let brief = q.brief.as_deref() == Some("1");
@@ -526,7 +528,7 @@ struct IdQuery {
 
 async fn task_show(
     _auth: Authed,
-    State(st): State<Arc<Inner>>,
+    State(st): State<Arc<ApiState>>,
     Query(q): Query<IdQuery>,
 ) -> ApiResult {
     let task = st.runtime.store.get_task(&q.id).map_err(internal)?;
@@ -551,7 +553,7 @@ fn default_dep_kind() -> String {
 /// `task.dep`：建立 DAG 依赖边（父 → 子）。拒绝自依赖与环。
 async fn task_dep(
     _auth: Authed,
-    State(st): State<Arc<Inner>>,
+    State(st): State<Arc<ApiState>>,
     Json(req): Json<TaskDepReq>,
 ) -> ApiResult {
     if req.kind != "fanout" && req.kind != "join" {
@@ -580,7 +582,7 @@ async fn task_dep(
 /// `task.schedule`：跑一轮 DAG 调度（准入判定 + 失败传播）。
 ///
 /// 确定性规则，归属见 ADR-0009；只判定与传播，**不执行**任务。
-async fn task_schedule(_auth: Authed, State(st): State<Arc<Inner>>) -> ApiResult {
+async fn task_schedule(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResult {
     let outcome = crate::runtime::scheduler::Scheduler::new(&st.runtime.store)
         .tick()
         .map_err(internal)?;
@@ -595,7 +597,7 @@ async fn task_schedule(_auth: Authed, State(st): State<Arc<Inner>>) -> ApiResult
 /// `task.graph`：某任务的 DAG 视图（父/子/是否可准入）。
 async fn task_graph(
     _auth: Authed,
-    State(st): State<Arc<Inner>>,
+    State(st): State<Arc<ApiState>>,
     Query(q): Query<IdQuery>,
 ) -> ApiResult {
     let store = &st.runtime.store;
@@ -619,7 +621,7 @@ struct TaskActionReq {
 
 async fn task_cancel(
     _auth: Authed,
-    State(st): State<Arc<Inner>>,
+    State(st): State<Arc<ApiState>>,
     Json(req): Json<TaskActionReq>,
 ) -> ApiResult {
     let task = st.runtime.cancel_task(&req.task_id).map_err(internal)?;
@@ -628,7 +630,7 @@ async fn task_cancel(
 
 async fn task_steer(
     _auth: Authed,
-    State(st): State<Arc<Inner>>,
+    State(st): State<Arc<ApiState>>,
     Json(req): Json<TaskActionReq>,
 ) -> ApiResult {
     let task = st.runtime.steer_task(&req.task_id).map_err(internal)?;
@@ -638,7 +640,7 @@ async fn task_steer(
 /// `task.resume`：人工恢复 `interrupted` 任务（显式动作，不自动重放）。
 async fn task_resume(
     _auth: Authed,
-    State(st): State<Arc<Inner>>,
+    State(st): State<Arc<ApiState>>,
     Json(req): Json<TaskActionReq>,
 ) -> ApiResult {
     let task = st.runtime.resume(&req.task_id).map_err(internal)?;
@@ -648,7 +650,7 @@ async fn task_resume(
 /// `task.abandon`：放弃 `interrupted` 任务（终态 `cancelled`）。
 async fn task_abandon(
     _auth: Authed,
-    State(st): State<Arc<Inner>>,
+    State(st): State<Arc<ApiState>>,
     Json(req): Json<TaskActionReq>,
 ) -> ApiResult {
     let task = st.runtime.abandon(&req.task_id).map_err(internal)?;
@@ -657,7 +659,7 @@ async fn task_abandon(
 
 async fn audit_list(
     _auth: Authed,
-    State(st): State<Arc<Inner>>,
+    State(st): State<Arc<ApiState>>,
     Query(q): Query<IdQuery>,
 ) -> ApiResult {
     let events = db({
@@ -690,7 +692,7 @@ struct SyncEventsQuery {
 ///
 /// 客户端拿它做**轻量探测**：与上一轮相同就不重拉列表。用 `sync/events?limit=1`
 /// 是不行的——那是升序偏移分页，`limit=1` 返回的是最旧一条。
-async fn sync_latest(_auth: Authed, State(st): State<Arc<Inner>>) -> ApiResult {
+async fn sync_latest(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResult {
     let id = db({
         let store = st.runtime.store.clone();
         move || store.latest_event_id()
@@ -701,7 +703,7 @@ async fn sync_latest(_auth: Authed, State(st): State<Arc<Inner>>) -> ApiResult {
 
 async fn sync_events(
     Synced(client): Synced,
-    State(st): State<Arc<Inner>>,
+    State(st): State<Arc<ApiState>>,
     Query(q): Query<SyncEventsQuery>,
 ) -> ApiResult {
     let after = match q.after {
@@ -743,7 +745,7 @@ async fn sync_events(
 /// 重放或实现 bug，返回 409（NFR-REL-1 的服务端保障）。
 async fn sync_ack(
     Synced(client): Synced,
-    State(st): State<Arc<Inner>>,
+    State(st): State<Arc<ApiState>>,
     Json(req): Json<SyncAck>,
 ) -> ApiResult {
     // `db()` 把错误统一成 ApiErr（类型丢失），无法在 await 侧判别 409；
@@ -789,7 +791,7 @@ struct UsageQuery {
 /// 只含数字与模型标识（不含提示词/正文）。
 async fn usage_summary(
     _auth: Authed,
-    State(st): State<Arc<Inner>>,
+    State(st): State<Arc<ApiState>>,
     Query(q): Query<UsageQuery>,
 ) -> ApiResult {
     let days = q.days.unwrap_or(30).clamp(1, 3650);
@@ -806,7 +808,7 @@ async fn usage_summary(
 
 async fn suggest_list(
     _auth: Authed,
-    State(st): State<Arc<Inner>>,
+    State(st): State<Arc<ApiState>>,
     Query(q): Query<LimitQuery>,
 ) -> ApiResult {
     let list = db({
@@ -831,7 +833,7 @@ async fn suggest_list(
 /// （queued），任务执行照常过策略引擎——R2+ 停在 `waiting_approval`。
 async fn suggest_decide(
     _auth: NativeOnly,
-    State(st): State<Arc<Inner>>,
+    State(st): State<Arc<ApiState>>,
     Json(req): Json<SuggestDecide>,
 ) -> ApiResult {
     if req.decision != "accept" && req.decision != "dismiss" {
@@ -885,7 +887,7 @@ async fn suggest_decide(
 
 async fn approval_list(
     _auth: Authed,
-    State(st): State<Arc<Inner>>,
+    State(st): State<Arc<ApiState>>,
     Query(q): Query<IdQuery>,
 ) -> ApiResult {
     let list = st
@@ -906,7 +908,7 @@ async fn approval_list(
 /// 共用同一份实现；本 handler 只保留 API 层的 R3 二次认证检查。
 async fn approval_decide(
     _auth: NativeOnly,
-    State(st): State<Arc<Inner>>,
+    State(st): State<Arc<ApiState>>,
     Json(req): Json<ApprovalDecide>,
 ) -> ApiResult {
     let Some(ap) = st
@@ -952,14 +954,14 @@ async fn approval_decide(
     api_ok(decided)
 }
 
-async fn secret_status(_auth: Authed, State(st): State<Arc<Inner>>) -> ApiResult {
+async fn secret_status(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResult {
     let status = st.runtime.secret_status().map_err(internal)?;
     api_ok(status)
 }
 
 async fn secret_set(
     _auth: NativeOnly,
-    State(st): State<Arc<Inner>>,
+    State(st): State<Arc<ApiState>>,
     Json(req): Json<SecretSet>,
 ) -> ApiResult {
     let status = st
@@ -970,7 +972,7 @@ async fn secret_set(
     api_ok(status)
 }
 
-async fn secret_clear(_auth: NativeOnly, State(st): State<Arc<Inner>>) -> ApiResult {
+async fn secret_clear(_auth: NativeOnly, State(st): State<Arc<ApiState>>) -> ApiResult {
     st.runtime.clear_model_key().map_err(internal)?;
     Ok(Json(serde_json::json!({
         "status": "ok",
@@ -983,7 +985,7 @@ async fn secret_clear(_auth: NativeOnly, State(st): State<Arc<Inner>>) -> ApiRes
 
 async fn device_register(
     _auth: NativeOnly,
-    State(st): State<Arc<Inner>>,
+    State(st): State<Arc<ApiState>>,
     Json(req): Json<DeviceRegister>,
 ) -> ApiResult {
     // device.* 高危：只由宿主原生界面 / 终端发起
@@ -999,7 +1001,7 @@ async fn device_register(
     })
 }
 
-async fn device_list(_auth: NativeOnly, State(st): State<Arc<Inner>>) -> ApiResult {
+async fn device_list(_auth: NativeOnly, State(st): State<Arc<ApiState>>) -> ApiResult {
     let list = st
         .runtime
         .list_devices()
@@ -1019,7 +1021,7 @@ async fn device_list(_auth: NativeOnly, State(st): State<Arc<Inner>>) -> ApiResu
 
 async fn device_revoke(
     _auth: NativeOnly,
-    State(st): State<Arc<Inner>>,
+    State(st): State<Arc<ApiState>>,
     Json(req): Json<DeviceRevoke>,
 ) -> ApiResult {
     st.runtime.revoke_device(&req.device_id).map_err(internal)?;
@@ -1034,7 +1036,7 @@ async fn device_revoke(
 
 /// 扫描本机其他工具（pi / OpenCode / Codex）的模型配置。结果不含密钥。
 /// 读别人的配置属敏感读：与 approval/secret 同纪律，原生专用。
-async fn model_import_scan(_auth: NativeOnly, State(st): State<Arc<Inner>>) -> ApiResult {
+async fn model_import_scan(_auth: NativeOnly, State(st): State<Arc<ApiState>>) -> ApiResult {
     // 扫描要读本机多个工具的配置文件（fs 阻塞），挪出 async 线程。
     let items = db({
         let rt = Arc::clone(&st.runtime);
@@ -1047,7 +1049,7 @@ async fn model_import_scan(_auth: NativeOnly, State(st): State<Arc<Inner>>) -> A
 /// 应用一条导入：密钥入 Keychain、写 config.toml、设置运行时覆盖（免重启）。
 async fn model_import_apply(
     _auth: NativeOnly,
-    State(st): State<Arc<Inner>>,
+    State(st): State<Arc<ApiState>>,
     Json(req): Json<ModelImportApply>,
 ) -> ApiResult {
     let sel = st.runtime.apply_model_import(&req.id).map_err(internal)?;
@@ -1066,7 +1068,7 @@ async fn model_import_apply(
 /// 未知对端无法寻址其隧道。
 async fn federation_send(
     _auth: NativeOnly,
-    State(st): State<Arc<Inner>>,
+    State(st): State<Arc<ApiState>>,
     Json(req): Json<FederationSend>,
 ) -> ApiResult {
     // 投递不要求发送方登记对端（信封自带密文与签名，接收方验签）；
@@ -1101,7 +1103,7 @@ async fn federation_send(
 /// `federation.inbox`：本机收到的信封列表（按接收时间倒序）。
 async fn federation_inbox(
     _auth: Authed,
-    State(st): State<Arc<Inner>>,
+    State(st): State<Arc<ApiState>>,
     Query(q): Query<LimitQuery>,
 ) -> ApiResult {
     let list = db({
@@ -1116,7 +1118,7 @@ async fn federation_inbox(
 /// 传输层鉴权用 **attestation**（联邦公钥），不用 IPC token——
 /// 对端不认发送方的 IPC token，且跨 Bot 本就不该共享同一台机器的凭据。
 async fn federation_deliver(
-    State(st): State<Arc<Inner>>,
+    State(st): State<Arc<ApiState>>,
     Json(req): Json<FederationDeliver>,
 ) -> ApiResult {
     let env: crate::federation::Envelope = serde_json::from_str(&req.envelope)
@@ -1147,7 +1149,7 @@ async fn federation_deliver(
 }
 
 /// `federation.peers`：对端列表 + 有效规则（壳的联邦面板用）。
-async fn federation_peers(_auth: Authed, State(st): State<Arc<Inner>>) -> ApiResult {
+async fn federation_peers(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResult {
     let peers = db({
         let store = st.runtime.store.clone();
         move || store.list_federation_peers()
@@ -1164,7 +1166,7 @@ async fn federation_peers(_auth: Authed, State(st): State<Arc<Inner>>) -> ApiRes
 /// `federation.share`：多接收方批量共享（逐接收方逐字段判定授权）。
 async fn federation_share(
     _auth: NativeOnly,
-    State(st): State<Arc<Inner>>,
+    State(st): State<Arc<ApiState>>,
     Json(req): Json<serde_json::Value>,
 ) -> ApiResult {
     let peers: Vec<String> = req["peers"]
@@ -1239,7 +1241,7 @@ async fn federation_share(
 /// 只改展示状态，**不删除数据**——与「已接收数据无法保证远程删除」口径一致。
 async fn federation_mark_read(
     _auth: NativeOnly,
-    State(st): State<Arc<Inner>>,
+    State(st): State<Arc<ApiState>>,
     Json(req): Json<serde_json::Value>,
 ) -> ApiResult {
     let Some(id) = req["message_id"].as_str().map(str::to_string) else {
@@ -1262,7 +1264,7 @@ async fn federation_mark_read(
 }
 
 /// 尝试经 Relay 隧道投递到对端 agent（对端隧道路径由其 device_id 决定）。
-async fn deliver_to_peer(st: &Arc<Inner>, peer: &str, envelope: &str, message_id: &str) -> bool {
+async fn deliver_to_peer(st: &Arc<ApiState>, peer: &str, envelope: &str, message_id: &str) -> bool {
     // 隧道入口：与 agent 出站同一 Relay（`--relay` 的基址），路径 `/c/<peer>/…`。
     let Some(base) = st.runtime.config.relay_base() else {
         return false;
@@ -1333,7 +1335,7 @@ async fn deliver_to_peer(st: &Arc<Inner>, peer: &str, envelope: &str, message_id
 /// 打自己的；owner 可指定任意设备。last_seen 是设备在线判定依据（PRD §6.1）。
 async fn device_heartbeat(
     Synced(client): Synced,
-    State(st): State<Arc<Inner>>,
+    State(st): State<Arc<ApiState>>,
     Json(req): Json<DeviceHeartbeat>,
 ) -> ApiResult {
     // 鉴权身份决定心跳归属：设备票据 → 自己；owner → 指定设备（无则无操作对象）。
@@ -1368,7 +1370,7 @@ async fn device_heartbeat(
 /// register/revoke 同纪律）。公钥是 P2.1 Federation 验签的信任锚。
 async fn device_set_pubkey(
     _auth: NativeOnly,
-    State(st): State<Arc<Inner>>,
+    State(st): State<Arc<ApiState>>,
     Json(req): Json<DeviceSetPubkey>,
 ) -> ApiResult {
     // 64 hex = 32 字节 Ed25519 公钥：先验格式再落库。
@@ -1399,7 +1401,7 @@ async fn device_set_pubkey(
 /// 唯一**无鉴权**端点：设备凭据换短期票据。凭据本身就是鉴权；
 /// 失败不区分「不存在 / 凭据错 / 已撤销」，避免给探测者喂信息。
 async fn auth_ticket(
-    State(st): State<Arc<Inner>>,
+    State(st): State<Arc<ApiState>>,
     Json(req): Json<DeviceTicketRequest>,
 ) -> ApiResult {
     let issued = st
@@ -1423,7 +1425,7 @@ async fn auth_ticket(
 
 async fn policy_evaluate(
     _auth: Authed,
-    State(st): State<Arc<Inner>>,
+    State(st): State<Arc<ApiState>>,
     Json(req): Json<PolicyProbe>,
 ) -> ApiResult {
     let action = crate::policy::Action::new(req.action, req.resource, req.parameters);
@@ -1445,7 +1447,7 @@ struct MailListQuery {
 
 async fn connector_mail_list(
     _auth: Authed,
-    State(_st): State<Arc<Inner>>,
+    State(_st): State<Arc<ApiState>>,
     Query(q): Query<MailListQuery>,
 ) -> ApiResult {
     let limit = q.limit.unwrap_or(5);
@@ -1462,7 +1464,7 @@ struct LimitQuery {
 
 async fn connector_reminders_list(
     _auth: Authed,
-    State(_st): State<Arc<Inner>>,
+    State(_st): State<Arc<ApiState>>,
     Query(q): Query<LimitQuery>,
 ) -> ApiResult {
     let limit = q.limit.unwrap_or(20);
@@ -1474,7 +1476,7 @@ async fn connector_reminders_list(
 
 async fn connector_calendar_list(
     _auth: Authed,
-    State(_st): State<Arc<Inner>>,
+    State(_st): State<Arc<ApiState>>,
     Query(q): Query<LimitQuery>,
 ) -> ApiResult {
     let limit = q.limit.unwrap_or(20);
@@ -1632,4 +1634,14 @@ export interface SyncAcked {
  * }
  */
 "#
+}
+
+/// 插件端点（ADR-0014）：每个插件的 Router 挂到 `/v1/x/<id>`，状态与鉴权提取器
+/// 与核心端点同一套（`plugin::api`）。契约 v1 骨架不含这些端点，由插件自带契约。
+fn plugin_routes() -> Router<Arc<ApiState>> {
+    let mut r = Router::new();
+    for (id, routes) in crate::plugin::installed().routers() {
+        r = r.nest(&format!("/v1/x/{id}"), routes);
+    }
+    r
 }

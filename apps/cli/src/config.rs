@@ -35,6 +35,16 @@ pub struct Config {
     /// Relay 基址（ws(s)://…，P1.2 数据面）。空 = 不出站。
     /// 命令行 `--relay` 与环境变量 `PALLY_RELAY_URL` 优先于本项。
     pub relay: Option<String>,
+    /// 插件开关（ADR-0014）：编排者不重编也能关掉某个编译进来的插件。
+    pub plugins: PluginsConfig,
+}
+
+/// `[plugins]` 配置段。
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(default)]
+pub struct PluginsConfig {
+    /// 按 id 禁用的插件：禁用的插件不登记任何挂点，`pally plugins` 标「已禁用」。
+    pub disabled: Vec<String>,
 }
 
 /// 主动服务流水线配置（PRD §7.2：免打扰、分级、摘要合并、频率上限）。
@@ -76,6 +86,7 @@ impl Default for Config {
             retention_days: 30,
             proactive: ProactiveConfig::default(),
             relay: None,
+            plugins: PluginsConfig::default(),
         }
     }
 }
@@ -147,6 +158,7 @@ impl Config {
             retention_days: Option<u32>,
             proactive: Option<ProactiveConfig>,
             relay: Option<String>,
+            plugins: Option<PluginsConfig>,
         }
         let fc: FileConfig = toml::from_str(&text)
             .map_err(|e| Error::config(format!("config.toml 解析失败：{e}")))?;
@@ -179,6 +191,9 @@ impl Config {
         }
         if let Some(v) = fc.relay {
             self.relay = Some(v);
+        }
+        if let Some(v) = fc.plugins {
+            self.plugins = v;
         }
         Ok(())
     }

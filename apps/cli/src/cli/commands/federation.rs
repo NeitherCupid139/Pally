@@ -9,11 +9,11 @@
 use base64::Engine as _;
 use clap::Subcommand;
 
-use pally::config::Config;
-use pally::error::{Error, Result};
-use pally::federation;
-use pally::runtime::Runtime;
-use pally::util::fmt_time;
+use crate::config::Config;
+use crate::error::{Error, Result};
+use crate::federation;
+use crate::runtime::Runtime;
+use crate::util::fmt_time;
 
 #[derive(Subcommand)]
 pub enum FedCmd {
@@ -175,7 +175,7 @@ pub enum PeerCmd {
 pub fn run(cfg: Config, cmd: FedCmd) -> Result<()> {
     let data_dir = cfg.data_dir.clone();
     let rt = Runtime::open(cfg)?;
-    let now = pally::util::now_ms();
+    let now = crate::util::now_ms();
     let device_id = local_device_id(&data_dir);
     let mut identity = federation::Identity::load_or_create(&data_dir, &device_id, now)?;
 
@@ -243,8 +243,8 @@ pub fn run(cfg: Config, cmd: FedCmd) -> Result<()> {
             } => {
                 // 早校验：device_id 形态 + 签名公钥（否则能存进去、永远匹配不上，
                 // 首次收信才报「未知或已撤销的对端」）。
-                pally::federation::validate_device_id(&device_id)?;
-                pally::federation::validate_public_b64(&public_key_b64)?;
+                crate::federation::validate_device_id(&device_id)?;
+                crate::federation::validate_public_b64(&public_key_b64)?;
                 if let Some(k) = &enc_key {
                     // 早校验：畸形公钥现在拒绝，而不是等到首次发送。
                     base64::engine::general_purpose::STANDARD
@@ -587,14 +587,14 @@ pub fn run(cfg: Config, cmd: FedCmd) -> Result<()> {
                     println!("   信封 → {}", path.display());
                     if !dry_run {
                         // 立即尝试投递（经 Relay 隧道；无 Relay 时留在待发队列）。
-                        let ep = pally::ipc_client::discover()
+                        let ep = crate::ipc_client::discover()
                             .map_err(|e| Error::config(format!("找不到本机 CLI：{e}")))?;
                         let body = serde_json::json!({
                             "schema_version": 1,
                             "peer": r.peer,
                             "envelope": serde_json::to_string(env)?,
                         });
-                        match pally::ipc_client::post_native(&ep, "/v1/federation/send", &body) {
+                        match crate::ipc_client::post_native(&ep, "/v1/federation/send", &body) {
                             Ok(resp) => {
                                 let delivered =
                                     resp["data"]["delivered"].as_bool().unwrap_or(false);
@@ -640,14 +640,14 @@ pub fn run(cfg: Config, cmd: FedCmd) -> Result<()> {
             // 授权在签发时已完成（一次性许可被消费 / 持续规则覆盖）；传输阶段
             // 只做一致性检查，不重复消费许可。
             // 走本机 IPC 的 federation/send（原生专用）——壳与终端同一路径。
-            let ep = pally::ipc_client::discover()
+            let ep = crate::ipc_client::discover()
                 .map_err(|e| Error::config(format!("找不到本机 CLI（先跑 pally serve）：{e}")))?;
             let body = serde_json::json!({
                 "schema_version": 1,
                 "peer": to,
                 "envelope": raw,
             });
-            let resp = pally::ipc_client::post_native(&ep, "/v1/federation/send", &body)
+            let resp = crate::ipc_client::post_native(&ep, "/v1/federation/send", &body)
                 .map_err(|e| Error::config(format!("投递失败：{e}")))?;
             let delivered = resp["data"]["delivered"].as_bool().unwrap_or(false);
             println!(

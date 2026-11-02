@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-PERMISSIONS |
-| 版本 | v0.2.0-draft |
+| 版本 | v0.2.1-draft |
 | 状态 | 草案 |
 | 首次成文 | 2026-10-24 |
 | 最近更新 | 2026-11-02 |
@@ -530,7 +530,24 @@ tool_started.params_hash
 
 ---
 
-## 13. 延伸阅读
+## 13. 插件边界的权限不变量（ADR-0014）
+
+编入同一二进制的插件与核心**同信任域**：声明与挂点是纪律与可审阅性，不是沙箱（跑不可信代码要进程 / 运行时边界，另开 ADR）。接缝在类型层面保证下面几条，任何一条被打破都是 bug：
+
+| # | 不变量 | 落点 |
+| --- | --- | --- |
+| PL-1 | 插件**只能拒不能放**：`Admission` 只有 `Admit` / `Deny` 两种结论，没有放行被策略 / 审批挡住的东西的表达；风险等级与审批决定仍由核心独断（铁律 4） | `plugin::AdmissionDecision`；`Runtime::create_task` / `run_task` |
+| PL-2 | 每次拒绝落审计：创建前拒 → system 便签；进 Loop 前拒 → 任务转 `failed` + `plugin_denied` 事件（含插件 id / code / reason） | `EventKind::PluginDenied` |
+| PL-3 | 插件工具与内建 / MCP 工具同一条路（`Registry` → `Executor` 策略前置 / 幂等 / 审计）；声明的风险下限只能**抬高**（取 `max`） | `Registry::register_with_floor` |
+| PL-4 | 没有任何挂点拿得到 grant、审批决定、策略改写、密钥明文；`StoreRead` 给的是只读视图 | `plugin::StoreReader`（无写方法）；`PluginCtx::store()` 未声明即报错 |
+| PL-5 | 声明可审阅：`requires` / `provides` 在 `pally plugins` 列出；`provides` 单一来源（重复即启动失败）；登记 `api` / `lifecycle` 而未声明 `Runtime` 即启动失败 | `PluginSet::build` |
+| PL-6 | 插件 panic 不拖垮运行时：`UsageSink` panic 忽略并告警；`Admission` panic 按放行并告警（不把用户锁在门外） | `PluginSet::on_usage` / `admit` |
+| PL-7 | 注册显式、一次：启动 `install`，不做链接期收集、不热插拔；`[plugins] disabled` 不重编即可关 | `plugin::install`；`config.plugins` |
+| PL-8 | 插件 IPC 端点与核心同一套鉴权（`Authed` / `NativeOnly`），且**不进契约 v1 骨架**；高危接口（`approval.*` / `secret.*` / `device.*`）仍只能由核心提供、宿主原生发起 | `api::server::plugin_routes`（`/v1/x/<id>`） |
+
+**系统边界**：扣款、向云端上报用量属于对外发射，不在任何「可逆」保证内——上报要先落本地再按游标幂等上传，扣款要有补偿（退款 / 冲正）路径；这些由插件自证（ADR-0014 D4）。
+
+## 14. 延伸阅读
 
 | 想知道 | 去读 |
 | --- | --- |
@@ -551,3 +568,4 @@ tool_started.params_hash
 | --- | --- | --- | --- |
 | v0.1.0-draft | 2026-10-24 | 初稿 | — |
 | v0.2.0-draft | 2026-11-02 | **G-1 / G-2 / G-3 关闭，威胁表与事实对齐**：G-1 是文档滞后（`run_task` 早已只把 `GuardedRunner` 包装的工具交给 Agent Loop）；G-2 新增执行侧 `is_expired` 复核（过期不执行、审批行置 `expired`、落 Note，IPC 路径实测）；G-3 新增「结果未知」语义（runner `Err` 审计闭合 + 不可重试工具的同参重放升级为人工确认，`Registry::is_retryable` 首次消费 `ToolSpec.retryable`）。§5 完整性硬约束、§10 撤销表、§11 威胁表 T-01/T-03/T-04/T-05/T-09/T-10/T-12 按代码现状改写（此前 G-4/G-5/G-8/G-13 关闭后这些行未同步） | — |
+| v0.2.1-draft | 2026-11-02 | 新增 §13 插件边界的权限不变量 PL-1…PL-8（ADR-0014：只拒不放、拒绝落审计、工具同路、只读视图、声明可审阅与单一来源、panic 隔离、显式安装、端点鉴权同核心且不进契约）；原「延伸阅读」顺移为 §14 | — |
