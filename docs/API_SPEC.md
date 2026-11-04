@@ -689,7 +689,7 @@ flowchart LR
 | `taskDetail` | `{ taskId }` | `GET /v1/task/show?id=` + `GET /v1/audit/list?id=`，经 `taskDetail` 回模块 |
 | `suggestDecide` | `{ id, decision }` | `POST /v1/suggest/decide`（原生专用头） |
 | `fedMarkRead` | `{ id }` | `POST /v1/federation/mark-read`（原生专用头） |
-| `fedShare` | `{ peers, fields, ttl? }` | `POST /v1/federation/share`（原生专用头） |
+| `fedShare` | `{ peers, fields, ttl? }` | `POST /v1/federation/share`（原生专用头），结果（实际发出 / 被跳过字段）经 `fedShareResult` 回模块 |
 
 **硬约束**（`ARCHITECTURE.md` §2.4.1）：`approval.*` / `secret.*` / `model.import.apply` 的**决定与密钥**只在宿主原生路径与 CLI 之间流动；桥只转发**数据与意图**。`createTask` / `decideApproval` 的命令参数形状由宿主壳约定，桥只透传（`shared/ui` 不解释业务）。
 

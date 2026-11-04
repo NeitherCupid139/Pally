@@ -47,7 +47,8 @@ Swift + UIKit。主界面嵌入 NSH（[https://nsh.dev/](https://nsh.dev/)）的
      `modelImportScan`、`modelImportApply`、`decideApproval`、`cancelTask`、
      `clearSession`、`steerTask`、`taskDetail`、`suggestDecide`、`fedMarkRead`、`fedShare`、
      `connectorConnect`、`connectorDisconnect`；回推 `modelImports` /
-     `modelImportDone` / `taskDetail` / `suggestDecided` / `connectorResult` / `sessionCleared`。
+     `modelImportDone` / `taskDetail` / `suggestDecided` / `connectorResult` / `sessionCleared` /
+     `fedShareResult`。
      审批决定只弹原生界面。
    - `PallyProminentGlassButton`：composer 发送键的 prominent 玻璃；iOS 26 以下
      返回空视图，模块按能力探针回退 TSX。

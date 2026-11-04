@@ -290,6 +290,31 @@ export function clearTaskSession(taskId: string) {
   bridgeCommand("clearSession", { taskId })
 }
 
+/** 「共享给其他 Bot」最近一次结果（预览卡确认后由宿主桥回填；null = 无在途）。
+ *  `skipped_fields` 是对端未授权而被跳过的字段——预览里写了但实际没发出去，
+ *  必须如实展示（默认不分享，`ADR-0005`）。 */
+export interface FedShareResult {
+  ok: boolean
+  error?: string | null
+  results?: {
+    peer: string
+    sent_fields: string[]
+    skipped_fields: { field: string; reason: string }[]
+  }[]
+  delivered?: string[]
+}
+export const fedShareResult = signal<FedShareResult | null>(null)
+
+/** 发起共享（预览卡确认后调用）。结果经 `fedShareResult` 异步回填。 */
+export function requestFedShare(
+  peers: string[],
+  fields: Record<string, unknown>,
+  ttl: number,
+) {
+  fedShareResult.set(null)
+  bridgeCommand("fedShare", { peers, fields, ttl })
+}
+
 const PallyBridge = nativeComponent<
   { ref?: unknown },
   {
@@ -301,10 +326,11 @@ const PallyBridge = nativeComponent<
     connectorResult: string
     accountResult: string
     sessionCleared: string
+    fedShareResult: string
   }
 >("PallyBridge", {
   props: [],
-  events: ["snapshot", "heartbeat", "modelImports", "modelImportDone", "taskDetail", "connectorResult", "accountResult", "sessionCleared"],
+  events: ["snapshot", "heartbeat", "modelImports", "modelImportDone", "taskDetail", "connectorResult", "accountResult", "sessionCleared", "fedShareResult"],
 })
 
 type BridgeRef = { command?: (name: string, args?: unknown) => void }
@@ -567,6 +593,19 @@ export function PallyBridgeView() {
           taskId: typeof r.id === "string" ? r.id : "",
           ok: r.ok === true,
           error: r.ok === true ? null : r.error || "清除会话失败",
+        })
+      } catch {
+        /* 坏帧丢弃 */
+      }
+    },
+    onFedShareResult: (data: string) => {
+      try {
+        const r = JSON.parse(data) as FedShareResult
+        fedShareResult.set({
+          ok: r.ok === true,
+          error: r.error ?? null,
+          results: Array.isArray(r.results) ? r.results : [],
+          delivered: Array.isArray(r.delivered) ? r.delivered : [],
         })
       } catch {
         /* 坏帧丢弃 */

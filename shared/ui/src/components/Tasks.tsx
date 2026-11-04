@@ -5,17 +5,21 @@
 // - 宽屏判断用 `isWide()`（无媒体查询类，靠响应式 `windowSize()`，C-9）。
 // - 「本机任务」段的数据只来自宿主桥，CLI 不在时整段不显示（C-25）。
 
-import { computed, signal, Text, View } from "nsh"
+import { computed, signal, Text, View, Scroll } from "nsh"
 import { StyledButton } from "../../../components/src/kit/kit"
+import { Modal } from "../../../components/src/kit/kit-overlays"
+import { Input as KitInput } from "../../../components/src/kit/kit-forms"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import {
   bridgeCommand,
+  fedShareResult,
   liveApprovals,
   liveFedInbox,
   liveFedPeers,
   liveFedRules,
   liveSuggestions,
   liveTasks,
+  requestFedShare,
   suggestionsMergeDigest,
   type LiveSuggestion,
   type LiveTask,
@@ -28,6 +32,159 @@ import { Spinner } from "./Spinner"
 import TaskDetailSheet from "./TaskDetailSheet"
 
 type Kind = "needs" | "working" | "done"
+
+/** 联邦共享的白名单字段（与 CLI `federation::FIELD_WHITELIST` 同源：
+ *  8 字段、字符串或字符串数组、单字段 4 KiB）。`comma` = 逗号分隔转字符串数组。 */
+const FED_FIELD_DEFS: { key: string; label: string; hint: string; comma?: boolean }[] = [
+  { key: "title", label: "标题", hint: "如：周六电影《…》" },
+  { key: "start", label: "开始时间", hint: "ISO 8601，如 2026-11-08T19:30:00Z" },
+  { key: "end", label: "结束时间", hint: "同上，可空" },
+  { key: "location", label: "地点", hint: "可空" },
+  { key: "notes", label: "备注", hint: "可空" },
+  { key: "attendees", label: "参与者", hint: "多个用逗号分隔，可空", comma: true },
+  { key: "ticket_code", label: "票号", hint: "可空" },
+  { key: "url", label: "链接", hint: "可空" },
+]
+
+/** 共享预览卡（P2.4 缺口收口）：逐字段编辑 → **实时预览实际将发送的字段** →
+ *  确认后才发 `fedShare`。结果（含对端未授权被跳过的字段）经宿主桥
+ *  `fedShareResult` 回填并如实展示——默认不分享，未经授权的字段不会发出
+ *  （`ADR-0005`）。表单从空开始，**不放任何示例载荷**。 */
+function FedShareSheet(props: { peer: string; onClose: () => void }) {
+  const values = signal<Record<string, string>>({})
+  const ttlText = signal("600")
+  const submitting = signal(false)
+  const setField = (key: string, v: string) =>
+    values.update((m) => ({ ...m, [key]: v }))
+
+  /** 将要发送的字段：只收非空项；逗号分隔项转字符串数组（CLI 白名单口径）。 */
+  const fields = (): Record<string, unknown> => {
+    const out: Record<string, unknown> = {}
+    for (const d of FED_FIELD_DEFS) {
+      const raw = (values()[d.key] ?? "").trim()
+      if (!raw) continue
+      if (d.comma) {
+        const arr = raw.split(/[,，]/).map((s) => s.trim()).filter(Boolean)
+        if (arr.length) out[d.key] = arr
+      } else {
+        out[d.key] = raw
+      }
+    }
+    return out
+  }
+  const entries = () => Object.entries(fields())
+  const ttl = (): number => {
+    const n = Number(ttlText())
+    if (!Number.isFinite(n) || n <= 0) return 600
+    return Math.min(Math.floor(n), 86400)
+  }
+  const result = () => fedShareResult()
+  /** 在途 = 已点确认且结果未回。 */
+  const busy = () => submitting() && result() === null
+  const confirm = () => {
+    if (!entries().length || busy()) return
+    submitting.set(true)
+    requestFedShare([props.peer], fields(), ttl())
+  }
+
+  return (
+    <Modal open={() => true} onClose={props.onClose} width={520} padding={0}>
+      <View style={{ padding: 20, gap: 12 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <Text style={{ fontSize: 16.5, fontWeight: "600", letterSpacing: -0.2, flex: 1 }}>
+            共享给 {props.peer.slice(0, 12)}
+          </Text>
+          <StyledButton label="关闭" variant={4} size="sm" onPress={props.onClose} />
+        </View>
+        <Text style={{ fontSize: 12.5, lineHeight: 18, color: "rgba(0,0,0,0.5)" }}>
+          只发下面填了的字段（白名单共 8 项）。对端未授权的字段会被跳过——确认后这里会如实告诉你实际发出了什么。
+        </Text>
+
+        <Scroll style={{ maxHeight: 380 }} contentStyle={{ gap: 10, paddingBottom: 4 }}>
+          {FED_FIELD_DEFS.map((d) => (
+            <View style={{ gap: 4 }}>
+              <Text style={{ fontSize: 12, fontWeight: "500", color: "rgba(0,0,0,0.55)" }}>
+                {d.label}
+              </Text>
+              <KitInput
+                value={() => values()[d.key] ?? ""}
+                onChange={(next: string) => setField(d.key, next)}
+                placeholder={d.hint}
+              />
+            </View>
+          ))}
+          <View style={{ gap: 4 }}>
+            <Text style={{ fontSize: 12, fontWeight: "500", color: "rgba(0,0,0,0.55)" }}>
+              有效期（秒，上限 86400）
+            </Text>
+            <KitInput
+              value={() => ttlText()}
+              onChange={(next: string) => ttlText.set(next)}
+              placeholder="600"
+            />
+          </View>
+        </Scroll>
+
+        {/* 预览：确认前看到的 == 实际发出的 */}
+        <View
+          style={{
+            borderRadius: 12,
+            backgroundColor: "#F6F6F3",
+            padding: 10,
+            gap: 4,
+          }}
+        >
+          <Text style={{ fontSize: 12, fontWeight: "600", color: "rgba(0,0,0,0.55)" }}>
+            将发送 {entries().length} 个字段 · {ttl()} 秒内有效
+          </Text>
+          {entries().map(([k, v]) => (
+            <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.75)" }}>
+              {k}: {Array.isArray(v) ? v.join(", ") : String(v)}
+            </Text>
+          ))}
+          {entries().length === 0 && (
+            <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.4)" }}>
+              还没有填写任何字段
+            </Text>
+          )}
+        </View>
+
+        {/* 结果（如实展示）：失败原因 / 已送达 / 被跳过的字段 */}
+        {(() => {
+          const r = result()
+          if (r && !r.ok)
+            return (
+              <Text style={{ fontSize: 12.5, color: "#B03030" }}>
+                共享失败：{r.error || "未知错误"}
+              </Text>
+            )
+          if (r) {
+            const line = (r.results ?? [])
+              .map((x) => {
+                const skipped = x.skipped_fields.map((s) => `${s.field}（${s.reason}）`).join("、")
+                return `${x.peer.slice(0, 12)}：已发 ${x.sent_fields.length} 项${
+                  skipped ? `，跳过 ${skipped}` : ""
+                }${(r.delivered ?? []).includes(x.peer) ? "，已送达" : "，对端不在线、已排队待投递"}`
+              })
+              .join("；")
+            return <Text style={{ fontSize: 12.5, color: "#1F7A44" }}>{line}</Text>
+          }
+          return null
+        })()}
+
+        <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
+          <StyledButton
+            label={busy() ? "发送中…" : result() ? "再次共享" : "确认共享"}
+            variant={0}
+            size="sm"
+            disabled={entries().length === 0 || busy()}
+            onPress={confirm}
+          />
+        </View>
+      </View>
+    </Modal>
+  )
+}
 
 export interface Task {
   bot: Bot
@@ -180,6 +337,8 @@ export default function TasksPage(props: {
   const activeFedPeers = () => liveFedPeers().filter((p) => !p.revoked_at)
   /** 点开的本机任务（详情抽屉目标）；null = 抽屉关着。 */
   const detailTarget = signal<LiveTask | null>(null)
+  /** 正在共享的对端（共享预览卡目标）；null = 卡关着。 */
+  const sharePeer = signal<string | null>(null)
   // NSH：props 不能解构（解构即快照），派生值写成 accessor（COMPAT C-28）。
   // 一次遍历分三桶（优先直接使用 App 层已算好的 derivedTasks，C-47）。
   const buckets = computed(() => {
@@ -469,15 +628,10 @@ export default function TasksPage(props: {
                   )}
                   <View style={{ flexDirection: "row", gap: 8, marginTop: 4 }}>
                     <StyledButton
-                      label="共享电影票"
+                      label="共享…"
                       variant={0}
                       size="sm"
-                      onPress={() =>
-                        bridgeCommand("fedShare", {
-                          peers: [p().device_id],
-                          fields: { title: "电影票", start: "2026-11-03T19:30:00Z" },
-                        })
-                      }
+                      onPress={() => sharePeer.set(p().device_id)}
                     />
                   </View>
                 </View>
@@ -580,6 +734,10 @@ export default function TasksPage(props: {
       </ScrollShadow>
       {/* 本机任务详情抽屉（目标为 null 时不渲染内容）。 */}
       <TaskDetailSheet target={() => detailTarget()} onClose={() => detailTarget.set(null)} />
+      {/* 共享预览卡：挂在 If 里，关闭即卸载（表单态不保留，每次从空开始）。 */}
+      <If when={sharePeer() !== null}>
+        <FedShareSheet peer={sharePeer()!} onClose={() => sharePeer.set(null)} />
+      </If>
     </If>
   )
 }

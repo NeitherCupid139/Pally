@@ -145,7 +145,7 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | P2.1 | Federation 身份：可验证身份 + 设备密钥（轮换/撤销） | 已完成 | 撤销后旧密钥不可再验签：Ed25519 身份（`federation.json` 0600，密钥可轮换、旧 key_id 退役）+ 对端公钥表（`federation_peers`，撤销即时不可验签），`fed identity` / `fed rotate` / `fed peer add` / `revoke` / `list` |
 | P2.2 | 端到端加密通道 + 消息信封（`message_id`/`sender`/`recipient`/`created_at`/`expires_at`/`schema_version`/防重放） | 已完成 | 重放被拒、篡改信封「签名不符」：信封规范化 JSON 签名、过期即拒（TTL 上限 24h 夹取）、`federation_seen` 唯一约束防重放（先验签再登记）；出站默认加密（临时 X25519 ECDH + HKDF `pally-fed-v1` → AES-256-GCM，AAD 绑定信封头，密文在签名覆盖内），明文信封仅在对端未登记加密公钥时使用；跨端投递走 Relay 隧道并以投递证明鉴权（不共享 IPC token） |
 | P2.3 | 字段白名单 + 大小校验 + 对方内容按不可信输入处理 | 已完成 | 恶意载荷不影响本地状态机：白名单 8 字段（title/start/end/location/notes/attendees/ticket_code/url），单字段 4 KiB、字段区 16 KiB、数组 ≤64、禁 null 与嵌套；字段只存 `serde_json::Value`，无路径把载荷变成工具调用 |
-| P2.4 | 一次性短时许可 + 双边回执（预览卡交互未接） | 已完成 | 许可与回执侧端到端可用：`federation_permits`（`pally fed permit issue --to --field --ttl`；`pally fed send --permit` 授权并**原子消费**，复用/过期/字段不匹配一律拒绝）+ 双边回执（收件自动签 `Receipt`、发送方 `pally fed receipt` 验签记 `federation_receipts`）+ 任务页「来自其他 Bot」预览段（已读只标记、不删数据）。**缺口**：界面「共享给其他 Bot」段只把 `peers` + `fields` 提交给 `POST /v1/federation/share`，**没有独立的逐次预览 + 确认交互**——当前确认点是 `pally fed permit issue` 的事前授权；未覆盖字段落入 `skipped_fields` 不发出（`ADR-0005`、`API_SPEC.md` §6.3） |
+| P2.4 | 一次性短时许可 + 双边回执 | 已完成 | 许可与回执侧端到端可用：`federation_permits`（`pally fed permit issue --to --field --ttl`；`pally fed send --permit` 授权并**原子消费**，复用/过期/字段不匹配一律拒绝）+ 双边回执（收件自动签 `Receipt`、发送方 `pally fed receipt` 验签记 `federation_receipts`）+ 任务页「来自其他 Bot」预览段（已读只标记、不删数据）。界面预览卡已接（2026-11-05）：「共享…」打开预览卡——逐字段编辑（白名单 8 项、表单从空开始）+ 实时预览实际将发送的字段 + 确认才发 `fedShare`，结果含 `skipped_fields` 如实回显；未覆盖字段落入 `skipped_fields` 不发出（`ADR-0005`、`API_SPEC.md` §6.3） |
 | P2.5 | 持续规则：范围有限、可撤销、有期限（`mode`/`scope`/`expires_at`） | 已完成 | 撤销即时生效：`federation_rules`（peer + scope + `mode=recurring` + `expires_at` 必填 + `revoked_at`），`authorize_share` 逐字段判授权且**默认不分享**，scope 外 / 过期 / 已撤销即拒；`fed rule add` / `revoke` / `list` |
 | P2.6 | 共享审计（双边）与用户可查的共享清单 | 已完成 | 每条共享可定位到授权记录：出站写审计（含 message_id / 对端 / 字段数 / 授权来源 permit id 或 rule id，不含字段值）；收件自动签 `Receipt`（只声明收到、不回传字段），发送方 `fed receipt` 验签后记 `federation_receipts`；共享清单 = `fed outbox`（待回执/已确认）+ `fed inbox` 两侧 |
 | P2.7 | 数据删除的诚实边界说明（已合法接收的数据无法保证远程物理删除） | 已完成 | 产品文案与文档一致：`MULTI_AGENT.md` §4.5 与 `pally fed` 帮助文本、`ADR-0005` 后果段一致；`PUBLIC-COPY.md` 给出 5 段可复用表述 + 禁语清单 + 发布前核对表 |
@@ -221,7 +221,6 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | 项 | 卡在哪 | 性质 |
 | --- | --- | --- |
 | P1.8 Managed 灰度 | 托管形态 + 计费（§2.2 第 1 条「Managed 未实测」） | 产品决策 |
-| P2.4 界面预览卡 | 界面「共享给其他 Bot」段直接发 `fedShare`，缺独立的逐次预览 + 确认交互（`ADR-0005` 记同缺口）；CLI 侧许可与回执完整 | 交互缺口 |
 | P1.9 真机装包与吊销演练 | 同一代码路径已在模拟器脚本化（`apps/mobile/scripts/drill-signing.sh`），真机留人工 | 人工验收 |
 | P1.11 余项 | 私有仓库推远端、收费清单拍板（`ADR-0014` D5）、真实上报端点 | 商业版发布前提，不在开源侧冻结条件内 |
 | P3.3 第二网络 NAT 分类 + 两端互连 | 需另一网络环境 | 实验项 |

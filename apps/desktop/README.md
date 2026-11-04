@@ -50,7 +50,7 @@ Rust + AppKit。主窗口嵌入 NSH（[https://nsh.dev/](https://nsh.dev/)）的
      `decideApproval`、`cancelTask`、`clearSession`、`taskDetail`、`steerTask`、
      `suggestDecide`、`fedMarkRead`、`fedShare`、`connectorConnect`、`connectorDisconnect`；回推
      `modelImports` / `modelImportDone` / `taskDetail` / `suggestDecided` / `connectorResult` /
-     `sessionCleared`。`createTask` 走 `POST /v1/task/chat`：并入当前任务还是新建由 CLI 判定。
+     `sessionCleared` / `fedShareResult`。`createTask` 走 `POST /v1/task/chat`：并入当前任务还是新建由 CLI 判定。
    - 审批决定只进原生界面：`decideApproval` 取该条详情后走 `panels.rs`。
    - 玻璃按钮、开关、搜索框、SF Symbol 等原生控件**不注册**。模块侧这些
      元素是空视图、`hasNative(...)` 为 false，图标由 `<Canvas>` 画 lucide、

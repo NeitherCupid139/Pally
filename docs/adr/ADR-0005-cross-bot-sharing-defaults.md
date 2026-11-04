@@ -39,10 +39,12 @@
 - 无持续授权时必须走：预览卡（接收方 + 字段）→ 用户确认 → **一次性短时许可**。
   许可落 `federation_permits`（`peer` + `fields` + `expires_at`，`consumed_at` 非空即已用），
   授权时按 `peer` + 字段**原子消费**；复用、过期、字段不匹配一律拒绝。
-  当前宿主 UI 的「共享给其他 Bot」段按对端列出、只提交 `peers` + `fields` 给 `POST /v1/federation/share`；
-  端点只放行已有许可或规则覆盖的字段，未覆盖的字段逐项落进 `skipped_fields`，不发出去。
-  **缺口**：该段没有独立的逐次预览与确认步骤——今天的确认点是 `pally fed permit issue` 的事前授权，
-  界面点击不得被当作授权凭证。
+  宿主 UI 的「共享给其他 Bot」段按对端列出；2026-11-05 起共享走**独立的预览卡**：
+  逐字段编辑（白名单 8 项，表单从空开始）→ 实时预览实际将发送的字段 → 确认才提交
+  `POST /v1/federation/share`，结果（实际发出 / 被 `skipped_fields` 跳过的字段）回卡片如实展示。
+  端点只放行已有许可或规则覆盖的字段，未覆盖的字段不发出去。
+  界面上的确认是**发送确认**，不是授权凭证——授权仍只来自
+  `pally fed permit issue` / `fed rule add`。
 - 接收方必须验：身份、签名、范围、防重放（`message_id` 落库唯一 + `expires_at` 过期拒绝 + TTL 上限）。
 - 双边回执 + 审计（`federation_receipts` 记录接收方回执，`aggregate_acks` 聚合已确认/未确认）；
   后续规则可撤销，`pally fed rule revoke` 即时生效。

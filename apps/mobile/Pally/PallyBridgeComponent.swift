@@ -216,9 +216,27 @@ final class PallyBridgeComponent: NSObject, NshComponent {
                 return
             }
             let ttl = (args?["ttl"] as? NSNumber)?.intValue ?? 600
-            IPCClient.shared.fedShare(peers: peers, fields: fields, ttl: ttl) { result in
-                if case .failure(let e) = result {
-                    NSLog("pally: 联邦共享失败：\(e.message)")
+            IPCClient.shared.fedShare(peers: peers, fields: fields, ttl: ttl) { [weak self] result in
+                guard let self else { return }
+                // 与桌面桥同形：`{ok, error, results, delivered}` 的 JSON 字符串——
+                // 预览卡要如实展示「实际发出了什么 / 哪些被对端跳过」。
+                var payload: [String: Any] = [
+                    "ok": false,
+                    "error": NSNull(),
+                    "results": NSNull(),
+                    "delivered": NSNull(),
+                ]
+                switch result {
+                case .failure(let e):
+                    payload["error"] = e.message
+                case .success(let data):
+                    payload["ok"] = true
+                    payload["results"] = (data["results"] as? [Any]) ?? NSNull()
+                    payload["delivered"] = (data["delivered"] as? [Any]) ?? NSNull()
+                }
+                if let j = try? JSONSerialization.data(withJSONObject: payload),
+                   let json = String(data: j, encoding: .utf8) {
+                    self.ctx.emit("fedShareResult", json)
                 }
             }
         default:

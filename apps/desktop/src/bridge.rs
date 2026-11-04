@@ -392,7 +392,8 @@ impl NativeComponent for PallyBridge {
                 });
             }
             // 联邦批量共享（P2.4/P3.1）：多接收方，逐接收方逐字段授权判定。
-            // 壳只转发意图——授权判定全在 CLI（铁律 1）。
+            // 壳只转发意图——授权判定全在 CLI（铁律 1）。结果（含被跳过的
+            // 字段）emit 回模块，预览卡如实展示「实际发出了什么」。
             "fedShare" => {
                 let peers: Vec<String> = args["peers"]
                     .as_array()
@@ -403,11 +404,18 @@ impl NativeComponent for PallyBridge {
                     })
                     .unwrap_or_default();
                 let fields = args["fields"].as_object().cloned().unwrap_or_default();
+                let ttl = args["ttl"].as_i64().unwrap_or(600);
                 if peers.is_empty() || fields.is_empty() {
                     return;
                 }
+                let ctx = self.ctx.clone();
                 std::thread::spawn(move || {
+                    let done = |ok: bool, data: serde_json::Value, error: Option<String>| {
+                        let payload = json!({ "ok": ok, "error": error, "results": data["results"], "delivered": data["delivered"] });
+                        ctx.emit("fedShareResult", serde_json::Value::String(payload.to_string()));
+                    };
                     let Ok(ep) = ipc::Endpoint::discover() else {
+                        done(false, serde_json::Value::Null, Some("pally CLI 未运行".into()));
                         return;
                     };
                     let body = json!({
@@ -416,12 +424,11 @@ impl NativeComponent for PallyBridge {
                         "client": "desktop-bridge",
                         "peers": peers,
                         "fields": fields,
-                        "ttl": 600,
+                        "ttl": ttl,
                     });
-                    if let Err(e) =
-                        ipc::request(&ep, "POST", "/v1/federation/share", Some(&body), true)
-                    {
-                        eprintln!("pally: 联邦共享失败：{e}");
+                    match ipc::request(&ep, "POST", "/v1/federation/share", Some(&body), true) {
+                        Ok(mut resp) => done(true, resp["data"].take(), None),
+                        Err(e) => done(false, serde_json::Value::Null, Some(e)),
                     }
                 });
             }
