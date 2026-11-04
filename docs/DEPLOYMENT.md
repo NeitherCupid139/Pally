@@ -192,13 +192,22 @@ npx wrangler d1 create pally-control
 # 2) 建表（远程）
 npx wrangler d1 execute pally-control --remote --file=schema.sql
 
-# 3) 数据面验票密钥 = 签发 agent 票据的 CLI 实例密钥（hex，见 ~/.pally/ipc.key；
+# 3) 账户登录（ADR-0015）：Better Auth 的签名密钥 + 至少一家 OAuth provider。
+#    BETTER_AUTH_URL 可留空（取请求 origin）；生产建议显式设置。
+npx wrangler secret put BETTER_AUTH_SECRET
+npx wrangler secret put GITHUB_CLIENT_ID
+npx wrangler secret put GITHUB_CLIENT_SECRET
+#    Google / Microsoft 同理：GOOGLE_CLIENT_ID/SECRET、MICROSOFT_CLIENT_ID/SECRET。
+#    未配置的 provider 不会出现在登录页。`PALLY_AUTH_DEV_LOGIN=1` 只用于本地联调，
+#    会放开邮箱口令注册，**不得**在生产设置。
+
+# 4) 数据面验票密钥 = 签发 agent 票据的 CLI 实例密钥（hex，见 ~/.pally/ipc.key；
 #    该文件由 CLI 首次启动生成，先在本机跑一次 `pally` 或 `pally serve`）
 #    缺失时数据面一律报「Relay has no ticket secret」，agent 注册永远失败。
 npx wrangler secret put TICKET_SECRET < ~/.pally/ipc.key
 #    多实例共用一个 Relay：改用逗号分隔的 TICKET_SECRETS，把各实例的 ipc.key 都列进去。
 
-# 4) 发布
+# 5) 发布
 npx wrangler deploy        # 打印 https://pally-server.<account>.workers.dev
 ```
 
@@ -220,6 +229,18 @@ pally serve --relay wss://pally-server.<account>.workers.dev
 
 - `--relay` / `PALLY_RELAY_URL` **只作用于本次进程**，不写 `config.toml`；要常驻就把 `relay = "wss://…"` 写进 `config.toml` 的对应字段。
 - 启动 Relay 出站端前会先把 agent 身份落到 `~/.pally/relay_agent.json`（字段 `device_id`），出站端与发现文件用的是同一个 id。
+
+第三方邮箱（Gmail / Outlook）走 OAuth 2.0 设备码时，需要在 `~/.pally/config.toml` 配自己的 OAuth 客户端 id（public client，不保密）：
+
+```toml
+[connectors.oauth.gmail]
+client_id = "<Google Cloud 里注册的 Desktop / TV 类型 client id>"
+
+[connectors.oauth.outlook]
+client_id = "<Microsoft Entra 里注册的 public client id>"
+```
+
+端点由 CLI 内置补齐；令牌 / 应用专用密码只进 OS Keychain。`auth = "password"` 的 IMAP 路径不需要 client id。
 
 壳走云端回退（本机 CLI 不在时）：**不用手填**——`pally serve --relay …` 启动监听时会把云端入口一并写进 `~/.pally/ipc.json`：
 
@@ -266,6 +287,9 @@ curl -s localhost:8787/v1/health                # { status, data.contract_versio
 | `POST /v1/device/heartbeat` | 心跳刷新 `last_seen`（票据即鉴权，或 owner 指定 `device_id`） |
 | `POST /v1/device/pubkey` | 设备 Ed25519 公钥（64 hex，落 D1） |
 | `POST /v1/auth/ticket` | 设备凭据 → 短期票据（TTL 15 分钟）+ E2E 根；唯一无鉴权端点，失败统一 401 |
+| `ANY /api/auth/*`（Better Auth） | 账户登录 / 会话 / 设备授权码；`POST /api/auth/device/code` 与 `/device/token` 供 CLI 轮询 |
+| `GET /device` | 设备授权验证页（已登录用户批准 CLI）；只渲染 `configuredProviders` 里的 provider |
+| `GET /v1/account/*`（CLI 本地） | 不是 server 路由：登录态与设备码由 `apps/cli` 的 IPC 提供（ADR-0015） |
 | `GET /agent?device=dev_…`（WSS） | CLI agent 出站注册隧道；非 WS **426**，设备 id 非法 **400** |
 | `ANY /c/<device_id>/…` | 数据面隧道（HTTP 与 WSS 升级都转发；agent 离线 **502**） |
 | `GET /v1/health` | 控制面存活 + 契约版本（`control_plane: "d1"`） |

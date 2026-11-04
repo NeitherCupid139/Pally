@@ -92,6 +92,7 @@
 | 异步运行时 | `tokio`（`rt-multi-thread`、`macros`、`sync`、`time`、`fs`、`process`、`io-util`、`net`）+ `tokio-util`（`rt`） |
 | HTTP / WS 服务 | `axum` 0.7（`json`、`tokio`、`http1`、`ws`）+ `tower` 0.5、`http-body-util`；本地 IPC 用 HTTP over loopback |
 | 出站 HTTP / WSS | `reqwest` 0.12（`rustls-tls`）+ `tokio-tungstenite` 0.29（`rustls-tls-native-roots`，Relay 出站） |
+| 邮件协议（第三方连接器） | `imap` 2.4（`--no-default-features`，收件箱 / XOAUTH2）+ 最小 SMTP 客户端；TLS 用 `rustls` 0.23（`ring`）+ `rustls-native-certs` 0.8（系统根证书），不引 `native-tls` / OpenSSL |
 | 存储 | `rusqlite`（bundled）；迁移用手写 SQL + `PRAGMA user_version` |
 | 序列化 | `serde` + `serde_json` + `schemars`（版本化 JSON Schema） |
 | 参数校验 | `jsonschema` |

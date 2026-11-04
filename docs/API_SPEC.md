@@ -110,6 +110,20 @@ sequenceDiagram
 - 设备 `device_secret` 只在 `POST /v1/device/register` 的响应里出现一次；服务端只存 SHA-256 哈希。
 - 撤销一台设备后，它已签发的票据在**下一次校验时**立刻失效（`pally device revoke`）。
 
+### 3.4 账户登录（设备授权码，ADR-0015）
+
+- CLI 是 public client（无 client secret）：`POST /v1/account/device/start` 由 CLI 调账户服务
+  `/api/auth/device/code`，返回 `device_code` / `user_code` / `verification_uri(_complete)` /
+  `expires_in` / `interval`，并在后台按 `interval` 轮询到用户批准。
+- 用户在浏览器打开 `verification_uri_complete`，登录后批准；会话 token 由
+  `apps/cli` 写入 Keychain（`account-session`），**不落配置、不进日志、不回给模块**。
+- `GET /v1/account/session` 只读本机缓存，返回 `{authenticated, email?, name?, image?,
+  user_id?, expires_at?, base?}`；未登录为 `{authenticated:false}`。
+- `POST /v1/account/logout` 先调账户服务 `sign-out` 再删除本机条目；会话失效后
+  `session` 回到未登录。
+- 账户服务未配置（`PALLY_ACCOUNT_URL` / `[account] base_url` 为空）时，
+  `device/start` 返回 `400 account_not_configured`，**不做本地假登录**。
+
 ---
 
 ## 4. 方法族总览
@@ -128,10 +142,11 @@ sequenceDiagram
 | `approval.*` | `GET /v1/approval/list`、`POST /v1/approval/decide` | `decide` 原生专用；批准后**真正执行**待决请求 |
 | `policy.*` | `POST /v1/policy/evaluate` | **纯预览**：只回风险/原因/哈希，不写审计事件——它不是一次动作 |
 | `grant.*` | —— | **不新增该方法族**：范围有限、可撤销、有期限的授权由 `federation.rule` / `federation.permit` 提供（判定见 `federation::authorize_share`）；签发与撤销入口是 CLI（`pally fed permit\|rule`），`federation.share` 只按已有授权逐字段放行；`PERMISSIONS.md` G-6 |
-| `connector.*` | `GET /v1/connector/mail/list`、`GET /v1/connector/reminders/list`、`GET /v1/connector/calendar/list` | 只读列表，能力由 `tools/` 承担；写操作走工具（R2 审批）。无独立 Connector Host 目录 |
-| `resources` | `GET /v1/resources` | 本机资源**只读事实**：`{ model: {provider, model, base_url, offline}, plugins, tools: [{name, declared_risk, retryable}], storage: {data_dir, db_bytes, retention_days}, relay }`；不含密钥、不碰 Keychain（有没有 Key 走 `secret/status`），时间线「资源」面板数据源（`shared/ui/COMPAT.md` C-70） |
+| `connector.*` | `GET /v1/connectors`、`POST /v1/connector/connect`、`POST /v1/connector/disconnect`、`GET /v1/connector/mail/list` / `reminders/list` / `calendar/list` | 连接器授权与只读列表：授权落 `<data_dir>/connectors.json`，凭据只进 Keychain；未连接时列表端点返回 `403 connector_not_connected`。macOS Apple Mail / Calendar / Reminders + Gmail / Outlook（OAuth 2.0 设备码或 IMAP 账号密码；日历 / 提醒仍只有原生来源） |
+| `resources` | `GET /v1/resources` | 本机资源**只读事实**：`{ model: {provider, model, base_url, offline}, plugins, tools: [{name, declared_risk, retryable}], storage: {data_dir, db_bytes, retention_days}, relay }`；不含密钥、不碰 Keychain（有没有 Key 走 `secret/status`），右侧工作面板「资源」页数据源（`shared/ui/COMPAT.md` C-70） |
 | `device.*` | `POST /v1/device/register`、`GET /v1/device/list`、`POST /v1/device/revoke`、`POST /v1/device/heartbeat`、`POST /v1/device/pubkey` | 心跳与 Ed25519 公钥是控制面一部分；除 `heartbeat` 外均原生专用 |
-| `auth.ticket` | `POST /v1/auth/ticket` | 唯一无鉴权端点；响应附 E2E 根 |
+| `auth.ticket` | `POST /v1/auth/ticket` | 唯一无鉴权端点；响应附 E2E 根。设备票据与账户登录是两回事（前者只用于接回本机 CLI） |
+| `account.*` | `GET /v1/account/session`、`POST /v1/account/device/start`、`POST /v1/account/logout` | 账户登录（Better Auth，ADR-0015）。`session` 只回身份事实（`authenticated` / `email` / `name` / `expires_at`），**不含 token**；`device/start` 返回设备码与验证地址，CLI 在后台轮询并把会话写进 Keychain；`device/start` / `logout` 原生专用。订阅 / 配额不在这一层 |
 | `secret.*` | `GET /v1/secret/status`、`POST /v1/secret/set`、`POST /v1/secret/clear` | 永不回明文；`set` / `clear` 原生专用 |
 | `model.import.*` | `GET /v1/model/import/scan`、`POST /v1/model/import/apply` | 两个端点都原生专用；`scan` 结果不含密钥 |
 | `audit.*` | `GET /v1/audit/list` | 只读，按任务内 `seq` 升序 |
@@ -538,13 +553,25 @@ sequenceDiagram
 
 #### 6.3.13 `connector.*`
 
-| 端点 | 查询参数 | 响应 |
+| 端点 | 查询 / 请求体 | 响应 |
 | --- | --- | --- |
-| `GET /v1/connector/mail/list` | `limit`（缺省 5，钳 `1..=30`）、`unread_only`（缺省 `true`） | `{ unread_count, messages: [{ id, sender, subject, date, unread }] }` |
+| `GET /v1/connectors` | `probe`（可选，`true` 时对已连接项真读一次） | `{ connectors: [{ id, label, connected, available, error }] }` |
+| `POST /v1/connector/connect` | Apple：`{ id: "mail" \| "calendar" \| "reminders" }`；第三方：`{ id: "gmail" \| "outlook", auth: "oauth" \| "password", email, password?, imap_host?, imap_port?, device_code? }` | 成功 `{ id, connected: true, pending: false }`；OAuth 第一步 `{ id, connected: false, pending: true, user_code, verification_uri, device_code, interval, expires_in }` |
+| `POST /v1/connector/disconnect` | 同上（第三方可省略 `email`，断开该 provider 的全部账号） | `{ id, connected: false }` |
+| `GET /v1/connector/mail/list` | `limit`（缺省 5，钳 `1..=30`）、`unread_only`（缺省 `true`） | `{ unread_count, messages: [{ id, sender, subject, date, unread }] }`；来源 = `mail_source()`（Apple Mail 或首个可用第三方邮箱） |
 | `GET /v1/connector/reminders/list` | `limit`（缺省 20，钳 `1..=50`） | `{ total_pending, items: [{ id, title, due, priority, list, completed }] }` |
 | `GET /v1/connector/calendar/list` | `limit`（缺省 20，钳 `1..=30`） | `{ count, events: [{ id, title, start, end, location, calendar }] }` |
 
-三者都需鉴权、只读，数据来自本机 Apple Mail / Reminders / Calendar（`osascript`，阻塞调用挪出 async 线程）。无权限环境（如无 GUI 会话）下调用失败，经统一信封返回 `500 internal`（`retryable:false`），调用方按「该段为空」降级。
+连接器是**授权开关**，不是假布尔值：`connect` 只有真读一次数据成功才写 `<data_dir>/connectors.json`；`disconnect` 立即让列表端点与 Agent 邮件工具失效。
+
+- **系统原生**（`mail` / `calendar` / `reminders`）：macOS AppleScript，`connect` 触发系统权限弹窗；无 GUI 会话时失败并返回 `connector_unavailable`。
+- **第三方邮箱**（`gmail` / `outlook`）：
+  - `auth: "oauth"` 走 RFC 8628 设备授权码，两步：第一次 POST 返回 `user_code` 与 `device_code`，用户在浏览器批准后再带 `device_code` POST 一次；成功后真跑一次 IMAP `XOAUTH2` 才落授权。
+  - `auth: "password"` 走 IMAP `LOGIN`（Gmail 的应用专用密码 / 任意 IMAP 服务器），真登录 + `SELECT INBOX` 成功后才落授权。主机 / 端口可覆盖，缺省 `imap.gmail.com:993` / `outlook.office365.com:993`。
+  - 令牌 / 密码只进 OS Keychain（`connector-<id>-<email>`），不进配置文件、不进日志；`connectors.json` 只存邮箱地址与授权方式。
+  - OAuth 客户端在 `config.toml` 的 `[connectors.oauth.<provider>]` 配 `client_id`（公开值，不保密）；官方端点由 CLI 内置补齐，未配就返回 `connector_oauth_not_configured`。
+  - 邮件读取 / 发送走 IMAP / SMTP（TLS：rustls + 系统证书）；`mail_read` 的 ID 形如 `imap-<uid>`。
+  - 日历 / 提醒目前只有 macOS 原生数据源；Google / Microsoft 日历未列入可连接名单。
 
 ---
 
@@ -556,6 +583,8 @@ sequenceDiagram
 | --- | --- | --- | --- |
 | `unauthorized` | 401 | `Authed` / `Synced` / `NativeOnly` 鉴权失败（除换票端点与 `federation/deliver` 外的所有端点） | `缺少或错误的 x-pally-token` |
 | `native_only` | 403 | `NativeOnly` 缺 `x-pally-native: 1` | `此接口只允许宿主原生界面调用（approval.*/secret.* 不对模块开放）` |
+| `account_not_configured` | 400 | `POST /v1/account/device/start` 未配置 `PALLY_ACCOUNT_URL` / `[account] base_url` | `未配置账户服务（…）` |
+| `account_unreachable` | 502 | `POST /v1/account/device/start` 调账户服务 `/api/auth/device/code` 失败 | 透出账户服务错误 |
 | `invalid_device_credentials` | 401 | `POST /v1/auth/ticket` 凭据无效（不区分不存在 / 凭据错 / 已撤销） | `设备凭据无效` |
 | `second_factor_required` | 400 | `approval.decide` 批准 R3 但缺 `second_factor` | `R3 动作需要二次认证` |
 | `not_found` | 404 | 目标不存在：`task.show`（`任务不存在`）、`approval.decide`（`审批请求不存在`）、`suggest.decide`（`建议不存在或已决定`）、`federation.deliver`（`发送方未登记或已撤销`）、`federation.mark-read`（`收件箱条目不存在`）、`device.heartbeat` / `device.pubkey`（`设备不存在或已撤销`） | 见括号 |
@@ -573,7 +602,13 @@ sequenceDiagram
 | `bad_pubkey` | 400 | `device.pubkey` 的 `pubkey` 不是 64 hex（32 字节 Ed25519） | `pubkey 必须是 64 hex（32 字节 Ed25519 公钥）` |
 | `cursor_regressed` | 409 | `sync/ack` 的位置**小于**已 ack 值（迟到重放） | `同步游标回退：已 ack 到 N，拒绝 M` |
 | `cursor_ahead` | 409 | `sync/ack` 的位置**超过事件总数**（实现 bug / 伪造） | `同步游标越界：确认到 N，但事件总数只有 M` |
-| `internal` | 500 | `internal()` 包装内部 `Error`；任务状态非法转移（`task.cancel` / `resume` / `abandon` / `steer` 的存储层错误）、`connector.*` 调用失败也经此返回 | 透出内部错误文本 |
+| `connector_not_connected` | 403 | `connector/*/list` 在没有任何可用来源时 | `{label} 未连接：先在桌面「设置 → 连接器」完成真实授权` |
+| `connector_unavailable` | 400 | `connector/connect` 的真读失败（系统权限 / IMAP 登录 / 超时） | 系统错误文本 |
+| `unsupported_connector` | 400 | id 不在 `mail` / `calendar` / `reminders` / `gmail` / `outlook` | `不支持的连接器：{id}` |
+| `connector_oauth_not_configured` | 400 | 第三方 provider 缺 OAuth `client_id` | `未配置 OAuth 客户端：…` |
+| `connector_oauth_failed` / `connector_oauth_denied` | 400 | 设备码请求失败 / 用户拒绝 | 服务错误文本 |
+| `connector_email_required` / `connector_password_required` / `connector_auth_required` | 400 | 第三方连接缺字段 | 见消息 |
+| `connector_timeout` | 502 | 读邮箱超时 | `读取邮箱超时` |
 
 > 框架级错误（axum 的缺 JSON body、非法 JSON、方法/路径不匹配）**不经过**上述信封，返回 axum 默认响应（缺必填字段为 `422`，响应体是纯文本）。客户端应把「非 `application/json` 或非 `status` 字段」视为传输层错误单独处理。
 
@@ -604,20 +639,22 @@ flowchart LR
 
 ### 9.1 事件（宿主 → 模块）
 
-组件：`PallyBridge`（`nativeComponent`，`shared/ui/src/bridge.tsx`），声明事件 `snapshot` / `modelImports` / `modelImportDone` / `taskDetail`，载荷均为 **JSON 字符串**（模块侧 `JSON.parse`，坏帧丢弃）。
+组件：`PallyBridge`（`nativeComponent`，`shared/ui/src/bridge.tsx`），声明事件 `snapshot` / `heartbeat` / `modelImports` / `modelImportDone` / `taskDetail` / `connectorResult`，载荷均为 **JSON 字符串**（模块侧 `JSON.parse`，坏帧丢弃）。
 
 | 事件 | 载荷 | 说明 |
 | --- | --- | --- |
-| `snapshot` | `{ tasks, approvals, suggestions, federation_inbox, federation_peers, mail, reminders, calendar, resources }` | **九段快照**：`tasks` 走 `task/list`（桌面加 `?brief=1`，iOS 取全量），`approvals` 走 `approval/list?id=%`；前两段失败即整份失败，其余为可选段（失败退化为 `null`，不影响整份快照） |
+| `snapshot` | `{ tasks, approvals, suggestions, federation_inbox, federation_peers, mail, reminders, calendar, resources, account, connectors }` | **十一段快照**：`tasks` 走 `task/list`（桌面加 `?brief=1`，iOS 取全量），`approvals` 走 `approval/list?id=%`，`connectors` 走 `GET /v1/connectors`（只带授权状态，不探测），`account` 走 `account/session`；前两段失败即整份失败，其余为可选段（失败退化为 `null`，不影响整份快照） |
+| `heartbeat` | 毫秒时间戳字符串 | 轮询探测成功但没有新快照（空闲）时由宿主发出；模块只更新「最近在线时刻」，让 8s 存活判定区分空闲与掉线 |
 | `modelImports` | `ModelImportCandidate[]` | 模型候选（**不含密钥**，只有 `has_key`） |
 | `modelImportDone` | `{ "ok": boolean, "id": string, "provider"?: string, "model"?: string, "error"?: string }` | 一次导入的结果（桌面壳当前只回 `ok` / `id` / `error`） |
 | `taskDetail` | `{ "ok": boolean, "detail": { task: TaskView, events: EventView[] } \| null, "error"?: string }` | `task/show` 全量 + `audit/list` 事件 |
+| `connectorResult` | `{ "ok": boolean, "id": string, "action": "connect" \| "disconnect", "error"?: string }` | 连接 / 断开命令的异步结果；失败时 UI 显示真实系统错误 |
 
 - `LiveTask`：`id`、`title`、`state`、`needs_human`、`updated_at`（可含 `created_at` / `last_error` / `result`），对应 `task.list` 行的子集。
 - `LiveApproval`：`id`、`task_id`、`action`、`resource`、`risk`、`requires_second_factor`、`expires_at`，对应 `approval.list` 行的子集。
 - `ModelImportCandidate` 字段同 §6.3.7。
-- 收到至少一次 `snapshot` 后，模块置 `bridgeOnline = true`；空数组表示「CLI 没跑或没任务」。
-- 轮询节奏：桌面壳 **2s** 一次，先打 `GET /v1/sync/latest` 做探测，`event_id` 未变就不重拉九段（CLI 缺席时退避到 10s 封顶）；iOS 壳 `Timer` 2s，同样先探测 `sync/latest`，事件表为空时只拉一次全量。
+- 收到至少一次 `snapshot` 后，模块置 `bridgeOnline = true`；之后 `heartbeat` 也会推进 `lastSnapshotAt`（不是数据快照）。空数组表示「CLI 没跑或没任务」。
+- 轮询节奏：桌面壳 **2s** 一次，先打 `GET /v1/sync/latest` 做探测，`event_id` 未变就不重拉十一段并发 `heartbeat`（CLI 缺席时退避到 10s 封顶）；iOS 壳 `Timer` 2s，同样先探测 `sync/latest`，事件表为空时只拉一次全量，空闲时发 `heartbeat`。
 - 桌面壳在建议决定后还会 `emit("suggestDecided", {ok, id, error})`；模块当前未在事件声明里列出该事件。
 
 ### 9.2 命令（模块 → 宿主）
@@ -648,4 +685,4 @@ flowchart LR
 | `conversation.*` | 无端点 | 会话正文默认本地（`ARCHITECTURE.md` §3.5），数据模型见 `PRD.md` §7.1 |
 | `grant.*` | **不新增**方法族 | 授权能力由 `federation.rule` / `federation.permit` 与审批承担，不另开方法族（`PERMISSIONS.md` G-6） |
 | UDS 监听 | 未实现 | 本地 API 只有 TCP loopback（见 §2.1）；UDS 是 `PRD.md` §6.3 允许的形态 |
-| 独立 Connector Host | 无独立目录 | `connector.*` 只读列表由 `tools/` 的连接器能力承担（见 §6.3.13） |
+| 独立 Connector Host | 无独立目录 | `connector.*` 的授权闸门、OAuth / IMAP 读取与列表端点都在 `apps/cli/src/connectors/` + `api/`（见 §6.3.13） |

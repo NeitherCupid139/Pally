@@ -149,6 +149,7 @@ apps/cli/
 │   ├── tools/          # Tool Registry、Executor 受控包装、内建工具与连接器（mail / reminders / calendar）
 │   ├── mcp/            # MCP 客户端（stdio JSON-RPC），外挂工具仍走 tools 的策略 / 幂等 / 审计
 │   ├── session/        # rpi-harness 接入：session 树、JSONL、崩溃恢复
+│   ├── account/        # 账户登录（Better Auth 设备授权码、会话缓存、登出；ADR-0015）
 │   ├── device/         # 设备注册与短期连接票据（最小控制面，本地承载）
 │   ├── store/          # SQLite：Task / Event / Approval / Federation 表 + schema 迁移
 │   ├── secret/         # OS Keychain 封装、轮换
@@ -378,7 +379,7 @@ biometrics     · keychain       · deepLink    · updater
 | `approval.*` | 列出、批准、拒绝 | **高** |
 | `policy.*` | 风险试算（纯预览，不执行、不落审计） | 低（只读判定） |
 | `grant.*` | 不新增方法族：授权由 `federation.rule` / `federation.permit` 与审批承担 | —（不新增） |
-| `connector.*` | 连接器只读列表（写操作走工具） | 中 |
+| `connector.*` | 连接器授权（connect / disconnect）与只读列表；写操作走工具 | 中 |
 | `device.*` | 设备注册、列表、撤销、心跳、公钥 | **高** |
 | `auth.ticket` | 换取短期连接票据（凭据即鉴权）；`federation.deliver` 另走对端投递证明 | **高** |
 | `secret.*` | 密钥状态/设置/清除（原生专用，永不回明文） | **高** |

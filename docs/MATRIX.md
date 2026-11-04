@@ -23,7 +23,7 @@
 | 首方模块随包内置 | 通过（`build.rs` 构建期把 `shared/ui` 编成字节码并嵌入） | 通过（`scripts/sync.sh` 把同一份产物拷入 `Pally/nsh/`） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
 | 最小 grant（网络仅 `images.unsplash.com` + `clipboard`；webview / statusBar / openUrl / keychain / fs / process 不授） | 通过（`shared/host-capabilities.json` 为唯一真源，编译期 `include_str!` 嵌入） | 通过（`sync.sh` 拷贝同一份 grant） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
 | 原生高风险界面（审批 / 密钥 / 连接） | 通过（`panels.rs`，NSAlert 原生流） | 通过（`ApprovalsViewController` / `SecretsViewController` / `ConnectionViewController`） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
-| 桥：snapshot 轮询 + 命令 | 通过（运行时抓包）：`apps/desktop/scripts/observe-bridge.sh` 起日志代理并启动壳，首轮 `sync/latest` 探测 + **九段**请求（`task/list?brief=1`、`approval/list`、mail / reminders / calendar、`suggest/list`、federation inbox / peers、`resources`），此后静止状态只发 2s 一次的 `sync/latest` 探测；新事件到达才全量刷新快照；单段失败（如 calendar 超时 500）只让该段为空，不影响其余段；`bridge` 模块 3 项单测断言首轮/空表判定、九段映射与降级为 null | 通过（同一契约，**九段齐全**；审批列表与任务页取到 CLI 的真实数据）：静止时只发 `sync/latest` 探测，与桌面同形；首轮并发请求经单飞合并为一次换票 | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
+| 桥：snapshot 轮询 + 命令 | 通过（运行时抓包）：`apps/desktop/scripts/observe-bridge.sh` 起日志代理并启动壳，首轮 `sync/latest` 探测 + **十一段**请求（`task/list?brief=1`、`approval/list`、mail / reminders / calendar、`suggest/list`、federation inbox / peers、`resources`、`account/session`、`connectors`），此后静止状态只发 2s 一次的 `sync/latest` 探测；新事件到达才全量刷新快照；单段失败（如 calendar 超时 500）只让该段为空，不影响其余段；`bridge` 模块 3 项单测断言首轮/空表判定、十一段映射与降级为 null | 通过（同一契约，**十一段齐全**；审批列表与任务页取到 CLI 的真实数据）：静止时只发 `sync/latest` 探测，与桌面同形；首轮并发请求经单飞合并为一次换票 | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
 | 主动建议卡（采纳 / 忽略） | 通过（窗口实跑：采纳 → CLI `status=accepted` 并建任务；`nsh check App.tsx` 过） | 通过（同一条链路：采纳 → CLI `status=accepted` 并建任务；`[proactive] merge_digest = true` 且同源多条建议时合并为 1 张卡，`detail` 前缀「N 条同类未处理」；忽略与采纳走同一判定路径） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
 | 沙箱限额分档 | 通过（`limits.rs`：主 app 768MB / 400k 节点；画廊 512MB / 600k） | 通过（`HomeViewController`：384MB / 400k；`GalleryViewController`：256MB / 600k） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
 | 云端 Relay 回退 | 通过（`ipc.rs` 的 `relay` 字段 + ureq HTTPS；`relay_url()` 拼 `/c/<agent><path>`，单测锁定） | 通过（`IPCClient.fireRelay` + 「连接」页三项配置；本机不可达自动回退，语义同 macOS） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
@@ -59,7 +59,7 @@ Android / Windows / Linux / GPUI / Web 无壳目录（`apps/` 下不存在）。
 # macOS 壳
 cd apps/desktop && cargo build && cargo test
 
-# macOS 壳的桥流量（日志代理 + 启动壳；--assert 断言首轮九段、静止期只发探测）
+# macOS 壳的桥流量（日志代理 + 启动壳；--assert 断言首轮十一段、静止期只发探测）
 apps/desktop/scripts/observe-bridge.sh --assert 16
 
 # iOS 壳（先同步生成物）
