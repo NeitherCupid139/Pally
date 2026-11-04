@@ -115,12 +115,12 @@
 
 | 要求 | NSH 对应能力 | 我方必做的落地约束 |
 | --- | --- | --- |
-| 签名校验 | Ed25519 签名的 `.nshpkg`；release key 由 offline root 签证 | 自建 root / release key 分级，私钥不进 CI |
+| 签名校验 | Ed25519 签名的 `.nshpkg`；release key 由 offline root 签证 | 自建 root / release key 分级，私钥离线保管、不进构建环境 |
 | 紧急撤销 | 设备端检查吊销列表 | 必须定「离线时吊销状态过期即拒」策略 |
 | 回滚保护 | signed package rollback protection | 版本单调递增，不允许降级 |
 | 能力白名单 | `grantCapabilities`，模块只看到宿主授予的能力 | 默认最小集，按屏授予，可随时回收 |
 | 沙箱隔离 | 每 view 一个 QuickJS VM + `NshLimits`（内存/调用时长/节点数） | 限额按屏类型分级，超限优雅降级而非崩溃 |
-| 发布前校验 | `nsh check` / `nsh test` 无头运行 / `--trace` 看原生操作 | CI 强制：未通过不签名 |
+| 发布前校验 | `nsh check` / `nsh test` 无头运行 / `--trace` 看原生操作 | 本地门禁强制：未通过不签名 |
 
 **额外硬约束**：可下发模块**一律不得**获得 `pally` CLI 高危写接口（`approval.*`、`grant.*`、`device.*`）；
 这些只能由宿主原生界面发起。

@@ -31,14 +31,14 @@
 在**仓库根目录**逐段执行（每段用子 shell 切目录，互不影响 cwd）：
 
 ```bash
-# 0.1 全量静态与单元/集成/契约测试（与 CI 的 rust job 同款）
+# 0.1 全量静态与单元/集成/契约测试（提交前本地门禁）
 cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace            # CLI 单测 + 集成 + 契约 + 快照 + desktop
 
-# 0.2 模块类型与界面逻辑（与 CI 的 tsx job 同款）
+# 0.2 模块类型与界面逻辑（提交前本地门禁）
 (cd shared/ui && nsh check App.tsx && nsh test tests/ui.test.tsx)
 
-# 0.3 server 类型检查与本机端到端冒烟（与 CI 的 server job 同款，无需云账号）
+# 0.3 server 类型检查与本机端到端冒烟（提交前本地门禁，无需云账号）
 (cd apps/server && pnpm install && pnpm check && ./scripts/smoke-local.sh)
 
 # 0.4 iOS 模拟器（渲染 + 原生入口 + 面板内容 + 任务页 + 设置 + 画廊 + 新建 bot）
@@ -47,7 +47,7 @@ cargo test --workspace            # CLI 单测 + 集成 + 契约 + 快照 + desk
     -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 17' \
     -derivedDataPath build/DD test)
 
-# 0.5 桌面壳「是否真的在驱动桥」（无可见窗口也能跑；与 CI 的 desktop-bridge job 同款）
+# 0.5 桌面壳「是否真的在驱动桥」（无可见窗口也能跑；提交前本地门禁）
 cargo build --workspace
 apps/desktop/scripts/observe-bridge.sh --assert 16
 
@@ -57,10 +57,10 @@ apps/mobile/scripts/drill-signing.sh
 
 以上全绿才进入人工验收。任何一项红，先修，不要靠肉眼掩盖。
 
-`apps/server` 没有提交 `pnpm-lock.yaml`，因此 §0.3 用 `pnpm install`（CI 的 `pnpm install --frozen-lockfile || pnpm install` 同样会回落到后者）。
+`apps/server` 没有提交 `pnpm-lock.yaml`，因此 §0.3 用 `pnpm install`（`--frozen-lockfile` 因无 lockfile 会失败，别加）。
 `apps/mobile` 的 `sync.sh` 前置是已安装的 nsh（版本等于 `.nsh-version`，`NativeShell.xcframework` 在 `~/.nsh/embed/ios`，或用 `PALLY_NSH_EMBED` 指过去）与 `xcodegen`；`xcodegen generate` 产出的 `.xcodeproj` 是生成物，不入库。
 
-无头环境（CI / 容器 / SSH）跑任何会碰密钥的命令时设 `PALLY_SECRET_BACKEND=memory`，否则 Keychain 读取会阻塞等待系统授权。
+无头环境（容器 / SSH）跑任何会碰密钥的命令时设 `PALLY_SECRET_BACKEND=memory`，否则 Keychain 读取会阻塞等待系统授权。
 
 ### 0.1 已知无害的启动日志（不是故障，不要据此判不过）
 

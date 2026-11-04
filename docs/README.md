@@ -100,15 +100,15 @@
 
 ## 5. 校验
 
-提交前跑（与 CI 同款）：
+提交前跑（本地门禁）：
 
 ```bash
-# rust job
+# Rust（CLI / 桌面壳）
 cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
 cd apps/desktop && cargo check
-# tsx job
+# NSH TSX 模块
 cd shared/ui && nsh check App.tsx && nsh test tests/ui.test.tsx
-# server job
+# 中转骨架（TypeScript）
 cd apps/server && pnpm check && ./scripts/smoke-local.sh
 ```
 

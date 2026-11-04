@@ -289,7 +289,7 @@ Platform.select({ ios: "a", android: "b", desktop: "c" });
 | Cargo 依赖 | `rpi-*`、`tokio`、`axum` 等 | 根 `Cargo.lock`（workspace 单一锁）提交入库；`apps/cli/Cargo.lock` 是残留的单 crate 锁、与依赖树不一致，不作为解析依据 |
 | Node / 包管理 | `apps/server`（`shared/ui`、`apps/gallery` 无 `package.json`，依赖由 NSH 工具链与 `.nsh/` 类型提供） | pnpm 9；仓库未提交 lockfile，按 `apps/server/package.json` 范围解析 |
 | `xcodegen` | iOS 壳的 Xcode 工程生成 | `apps/mobile/project.yml` 入库；`.xcodeproj` 生成不入库 |
-| Xcode | iOS 构建 | 本地 Xcode 大版本与 CI（`macos-latest` 自带）保持一致 |
+| Xcode | iOS 构建 | 本地 Xcode 大版本按约定记录、各机保持一致 |
 | Android SDK / JDK | Android 构建 | 目标 `compileSdk 35` + 固定 JDK 大版本；**未落地**（Android 壳未建） |
 | Cloudflare | Worker / DO / D1 / R2 / KV | `wrangler.toml` 提交入库 |
 

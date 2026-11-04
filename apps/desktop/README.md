@@ -88,7 +88,7 @@ cargo run                # 直接跑（窗口）
 # 终端 B：cargo run --features dev-ui               # PALLY_DEV_UI 可指定别的 ws 地址
 PALLY_DEV_UI=1 cargo run --features dev-ui
 
-# 无 GUI 环境下验证桥的 IPC 流量（--assert 供 CI 用）
+# 无 GUI 环境下验证桥的 IPC 流量（--assert 供本地门禁用）
 ./scripts/observe-bridge.sh --assert
 ```
 

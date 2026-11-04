@@ -20,7 +20,7 @@ ADR-0003 把 UI 运行时押在 NSH（[nsh.dev](https://nsh.dev/)）上，随之
 两个真问题：
 
 1. **字节码版本必须与运行时一致**（`bundle.nshc` 由 `nsh build` 产出，由 `nsh-engine` 解释）。版本错配 = 加载失败或未定义行为。
-2. **静默降级**会让「构建通过」失去意义——一个「能编译但界面是空的」构建，比「编译失败」危险得多；CI 里 `cargo build` 可能根本没编 TSX。
+2. **静默降级**会让「构建通过」失去意义——一个「能编译但界面是空的」构建，比「编译失败」危险得多；只跑 `cargo build` 可能根本没编 TSX。
 
 ## 决策
 
@@ -37,7 +37,7 @@ ADR-0003 把 UI 运行时押在 NSH（[nsh.dev](https://nsh.dev/)）上，随之
 `resolve_nsh()` 找不到符合版本的 `nsh` 时：
 
 - **默认失败**（panic），并给出可操作的安装提示（或 `NSH=/path/to/nsh` 指定路径）；
-- 唯一逃生口 `NSH_ALLOW_STUB=1`，仅供「无 nsh 环境只想跑 Rust 单测」的场景（CI 的 Rust job 不需要编 TSX）；此时产物是**明确标记**的 stub（`PALLY_NSH_STUB` 标记 + 醒目 cargo:warning），任何依赖真实 bundle 的运行都会立刻失败，而不是「界面空白」。
+- 唯一逃生口 `NSH_ALLOW_STUB=1`，仅供「无 nsh 环境只想跑 Rust 单测」的场景（只跑 Rust 单测不需要编 TSX）；此时产物是**明确标记**的 stub（`PALLY_NSH_STUB` 标记 + 醒目 cargo:warning），任何依赖真实 bundle 的运行都会立刻失败，而不是「界面空白」。
 
 ### 3. 升级流程（整体升，不做零散补丁）
 

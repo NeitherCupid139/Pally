@@ -4,14 +4,14 @@
 # 做法：起一个记录日志的本地代理（`$PROXY_PORT` → CLI 端口），把 `~/.pally/ipc.json`
 # 的 `addr` 指过去，再启动 `pally-desktop`；壳的每个请求都会打进日志。
 #
-# 为什么需要它：macOS 壳在无 GUI 会话（CI / SSH / 无人值守）里不会出现可见窗口，
+# 为什么需要它：macOS 壳在无 GUI 会话（容器 / SSH / 无人值守）里不会出现可见窗口，
 # 但**界面与桥仍然会运行**——只看窗口会误判成「没跑」。
 #
 # 用法：
 #   apps/desktop/scripts/observe-bridge.sh [秒数，默认 12]
 #   apps/desktop/scripts/observe-bridge.sh --assert [秒数]   # 断言模式：不满足即非零退出
 #
-# 断言模式（给 CI 用）检查两件事：
+# 断言模式（供本地门禁）检查两件事：
 #   1) 首轮快照打到了 **十一段**（task/approval/mail/reminders/calendar/suggest/fed inbox/fed peers/resources/account/connectors）；
 #   2) 首轮之后进入静止 → 至少 3 次 sync 探测，且**没有**再出现全量列表请求
 #      （否则说明「sync 探测驱动」退化成每轮全拉）。

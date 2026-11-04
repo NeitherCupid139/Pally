@@ -46,7 +46,7 @@ pub struct Store {
 
 enum Backend {
     Keychain(keyring::Entry),
-    /// 降级：仅进程内（退出即失效），用于无 Keychain 的 CI / 容器。
+    /// 降级：仅进程内（退出即失效），用于无 Keychain 的无头环境（容器 / SSH）。
     /// 共享一张全局表：同一进程里不同 `Store::open` 拿到同一份值
     /// （登录写会话、随后状态查询读出；此前每个 Store 各持一个空槽）。
     Memory,
@@ -62,7 +62,7 @@ fn memory() -> &'static std::sync::Mutex<std::collections::HashMap<String, Strin
 impl Store {
     /// 强制后端的环境变量：`PALLY_SECRET_BACKEND=memory`。
     ///
-    /// 用途：**无头环境**（CI、容器、无 GUI 会话）。这类环境里 Keychain 可能
+    /// 用途：**无头环境**（容器 / SSH / 无 GUI 会话）。这类环境里 Keychain 可能
     /// 既不返回条目也不立即报错，而是**阻塞等待系统授权**——实测 `pally secret
     /// check` 会一直挂住。显式切到进程内内存可让测试与冒烟确定性通过。
     ///

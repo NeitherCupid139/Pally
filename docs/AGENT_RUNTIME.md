@@ -260,7 +260,7 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 
 | provider 名 | wire 协议 | 默认端点 | 说明 |
 | --- | --- | --- | --- |
-| `faux` / `offline` | 无 | 无 | `FauxProvider`，无需 Key；用于 `pally run --offline` 与 CI |
+| `faux` / `offline` | 无 | 无 | `FauxProvider`，无需 Key；用于 `pally run --offline` 与本地端到端用例 |
 | `anthropic` | `AnthropicMessages` | `https://api.anthropic.com` | `AnthropicProvider` |
 | `openai` | `OpenaiCompletions` | `https://api.openai.com/v1` | 官方档；未自定义 `base_url` 时允许从环境补 Key |
 | `openai-compatible` | `OpenaiCompletions` | 未提供时回落 `https://api.openai.com/v1` | 自定义端点用 `with_models_without_env_api_key`，**显式不继承** `OPENAI_API_KEY`，避免环境变量顶掉导入的密钥 |
@@ -502,7 +502,7 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 `PALLY_DATA_DIR`、`PALLY_WORK_DIR`、`PALLY_MODEL_PROVIDER`、`PALLY_MODEL_ID`、`PALLY_BIND`、`PALLY_MAX_STEPS`、`PALLY_RETENTION_DAYS`、`PALLY_RELAY_URL`；日志过滤用 `PALLY_LOG`。
 
 `PALLY_SECRET_BACKEND=memory`：**强制使用进程内内存后端**，不访问 Keychain。
-用于**无头环境**（CI、容器、无 GUI 会话）——这类环境里 Keychain 读取可能既不返回条目也不立即报错，而是**阻塞等待系统授权**（`pally secret check` 会挂住）。
+用于**无头环境**（容器 / SSH / 无 GUI 会话）——这类环境里 Keychain 读取可能既不返回条目也不立即报错，而是**阻塞等待系统授权**（`pally secret check` 会挂住）。
 安全口径不变：内存后端不落盘、退出即失效，日志记一条 warn。生产环境不要设置它。
 
 ### 11.4 实际优先级（以代码为准）

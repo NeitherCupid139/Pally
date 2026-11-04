@@ -345,7 +345,7 @@ pub fn stream_fn_for(provider: ModelProvider) -> StreamFn {
     })
 }
 
-/// 离线 provider（`faux`）：无需 Key，用于 `pally run --offline` 与 CI。
+/// 离线 provider（`faux`）：无需 Key，用于 `pally run --offline` 与本地端到端用例。
 pub fn offline_provider(replies: Vec<String>) -> (ModelProvider, rpi_ai::Model) {
     // 注意：`with_text` 是**追加**到同一条回复，不是排入多条回复；
     // 多段文本会被拼在一起，所以这里只取一条。

@@ -70,7 +70,7 @@
 | iOS 工程 | `project.yml`（`.xcodeproj` 为生成物，不入库） | `apps/mobile/project.yml`；`xcodegen` 生成 |
 | Node 包管理（server） | pnpm 安装（仓库未提交 lockfile，按 `package.json` 范围解析） | `apps/server/package.json` |
 | Cloudflare Worker | `wrangler.toml`（**入库**：Worker 名、`compatibility_date`、D1 绑定、DO 迁移标签） | `apps/server/wrangler.toml` |
-| Xcode | 记录大版本，CI 一致 | 约定，见 `TECH_STACK.md` §7 |
+| Xcode | 记录大版本，各机保持一致 | 约定，见 `TECH_STACK.md` §7 |
 | Android SDK / JDK | 目标 `compileSdk 35` + 固定 JDK 大版本 | **未落地**（Android 未实现，见 §4.4） |
 
 三条硬规则：
@@ -417,7 +417,7 @@ apps/mobile/scripts/drill-signing.sh
 7. 结束时还原被临时改动的跟踪文件、卸载测试 App（`trap` 保证）。
 
 本地实测：第 4 步 `运行已验签下载包 dev.pally.app 1.0.0`、第 6 步日志含 `revoked`，脚本通过。
-CI 的 `ios-ui` job 跑同一脚本。
+本地门禁在 iOS 模拟器上跑同一脚本。
 
 ---
 

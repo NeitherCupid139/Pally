@@ -4,8 +4,8 @@
 | --- | --- |
 | 文档编号 | PALLY-TESTING |
 | 状态 | 生效 |
-| 负责 | 测试分层与每层的职责/投放位置/运行方式；离线可测与确定性要求；必须覆盖的关键用例；静态检查与 CI 门禁；跨端验收矩阵的填写口径；人工验收项；测试数据与密钥规则 |
-| 上游 | `PRD.md` §8、`ROADMAP.md` §1.2 / §2.2 / §3.2、`ARCHITECTURE.md` §3.4 / §7、`TECH_STACK.md` §7、`shared/ui/COMPAT.md`、`.github/workflows/ci.yml` |
+| 负责 | 测试分层与每层的职责/投放位置/运行方式；离线可测与确定性要求；必须覆盖的关键用例；静态检查与本地门禁；跨端验收矩阵的填写口径；人工验收项；测试数据与密钥规则 |
+| 上游 | `PRD.md` §8、`ROADMAP.md` §1.2 / §2.2 / §3.2、`ARCHITECTURE.md` §3.4 / §7、`TECH_STACK.md` §7、`shared/ui/COMPAT.md` |
 | 下游 | `MATRIX.md`（七端验收矩阵）、`ACCEPTANCE-RUNBOOK.md`（剩余人工验收执行手册） |
 
 > **口径（全文适用）**：本文写**测试策略与门禁**；自动化用例的实际范围见 §2.1 的事实核对。
@@ -20,7 +20,7 @@
 - 定义**测试分层**与每层的职责边界、投放位置与运行方式（§2）。
 - 固化**离线可测**的机制与确定性要求（`faux` provider、固定 fixture）（§3）。
 - 列出**必须覆盖的关键用例**（状态机、审批完整性、幂等、崩溃恢复、权限隔离、原生专用接口、loopback 监听）（§5）。
-- 给出**静态检查与 CI 门禁**清单（§4）。
+- 给出**静态检查与本地门禁**清单（§4）。
 - 给出**跨端验收矩阵**的填写口径，跨端结论与依据一律指向 `MATRIX.md`（§6）。
 - 列出**仍未人工验收**的项（§7）。
 - 规定**测试数据与密钥**的使用与脱敏校验（§8）。
@@ -46,13 +46,13 @@
 | NFR 专项用例 | **SEC-2 / REL-2 已落地** | 审批完整性 `approval`（5：哈希/过期/重放/绑定复用/R3 风险序）+ 状态机 `runtime::task`（7）+ 事件序号与非法转移 `store::consistency_tests`（4）+ DAG 准入与失败传播 `runtime::scheduler`（7） |
 | `apps/cli/tests/` 集成测试目录 | **存在**（3 个文件、17 项用例） | `tests/e2e_task.rs`（5：离线任务到成功 / R2 闸门→批准→执行 / 越界拒绝不执行 / 幂等重试返回缓存 / DAG 准入闸门与失败传播）、`tests/contract_api.rs`（11：信封形状 / 错误信封与错误码 / TaskView 字段与状态枚举 / 契约骨架端点清单 / resources 视图不泄密 / connector 授权门槛 / R3 二次认证 / sync latest 与 resume / serve 离线走 faux provider / schedule 报告已结算任务）、`tests/contract_snapshot.rs`（1：骨架逐字比对） |
 | 其它语言的测试 | Swift：`apps/mobile/PallyUITests`（XCUITest）；TS：`shared/ui/tests/ui.test.tsx`；Kotlin：**不存在**（Android 壳未建） | 目录实况 |
-| 画廊的界面逻辑测试 | `apps/gallery/App.test.tsx`（4 项，`nsh test apps/gallery`，headless） | 目录实况；**未进 CI** |
+| 画廊的界面逻辑测试 | `apps/gallery/App.test.tsx`（4 项，`nsh test apps/gallery`，headless） | 目录实况；**未纳入提交前门禁** |
 | `apps/web` | **不存在**（未建） | `apps/` 下只有 `cli` / `desktop` / `gallery` / `mobile` / `server` |
-| CI 配置 | **存在**：`.github/workflows/ci.yml`，5 个 job（`rust` / `tsx` / `server` / `ios-ui` / `desktop-bridge`），不需要任何 secret | `.github/workflows/ci.yml` |
+| CI 配置 | **不存在**：仓库不运行 GitHub Actions；门禁全部由本地命令执行（§4.3） | 目录实况 |
 
 > 结论：自动化测试覆盖了**业务核心**（策略分级、审批完整性、任务状态机与事件序号、幂等键、路径边界、主动服务流水线、E2E 帧加密、退避重连、沙箱限额分档、签名包离线吊销）；
-> **跨端 UI 的宿主层有 iOS 自动化**（`apps/mobile/PallyUITests`，见 §2.2）与 `shared/ui` 逻辑层（`nsh test`），macOS 窗口与美感判断仍需人工；CI 已按 §4.3 的五个 job 门禁；集成层与契约层落在 `apps/cli/tests/`（17 项用例）。
-> 离线能力（`faux` provider + `PALLY_FAUX_TOOL`）支撑 CI 与本地跑端到端用例（见 `apps/cli/README.md`）。
+> **跨端 UI 的宿主层有 iOS 自动化**（`apps/mobile/PallyUITests`，见 §2.2）与 `shared/ui` 逻辑层（`nsh test`），macOS 窗口与美感判断仍需人工；门禁全部在本地执行（§4.3）；集成层与契约层落在 `apps/cli/tests/`（17 项用例）。
+> 离线能力（`faux` provider + `PALLY_FAUX_TOOL`）支撑本地跑端到端用例（见 `apps/cli/README.md`）。
 
 ### 2.2 分层总表
 
@@ -81,7 +81,7 @@
 - 用 `--offline`（`faux` provider）在**不联网**条件下跑通完整任务（§3）。
 - 每条用例用**独立 `--data-dir`**（`tempfile` 已在 `[dev-dependencies]`）隔离 SQLite 与 session JSONL，避免互相污染。
 - **实时 UI 用例要自带前置**：`LiveChatTests` 先新建一个助理再在其会话发消息，不依赖「时间线里第一条会话」这类前序用例留下的状态。
-- **无头环境**（CI / 容器）跑任何会碰密钥的命令时设 `PALLY_SECRET_BACKEND=memory`：否则 Keychain 读取可能阻塞等待系统授权（`pally secret check` 会挂住）。
+- **无头环境**（容器 / SSH）跑任何会碰密钥的命令时设 `PALLY_SECRET_BACKEND=memory`：否则 Keychain 读取可能阻塞等待系统授权（`pally secret check` 会挂住）。
 - 断言以 **CLI 可观察输出 + SQLite 表**为准（`tasks` / `task_events` / `approvals` / `idempotency` / `pending_exec`），不依赖内部函数调用。
 
 **契约（API v1）**
@@ -105,7 +105,7 @@
 - CLI 全局参数 `--offline`：使用 `faux` provider，**不调用任何模型 API**（`apps/cli/src/cli/mod.rs` 的 `Cli::offline` 与分发；`apps/cli/src/loop/mod.rs` 的 `offline_provider`）。
 - **没有等价的 `PALLY_OFFLINE` 开关**：离线只能由 `--offline` 触发；`apps/cli/src/model/mod.rs` 的 `resolve` 只在缺 Key 的报错文案里提到 `PALLY_OFFLINE=1`，代码不读取该变量。
 - `faux` 是 `rpi-ai` 内建 provider（`FauxProvider` + `FauxScript`），无需 Key。
-- `pally run --offline` 与 CI 的端到端用例共用同一条离线路径。
+- `pally run --offline` 与本地端到端用例共用同一条离线路径。
 
 > 设计要点：**缺 Key 时显式失败，不静默降级到 faux**（`model/mod.rs` 注释「避免假装在调模型」）。离线必须由 `--offline` **显式触发**，而不是 Key 缺失的副作用——测试应分别断言这两条路径。
 
@@ -130,7 +130,7 @@
 
 - `rust-toolchain.toml`：`channel = "stable"`，`components = ["rustfmt", "clippy"]`。
 - `nsh` 版本单一真源是仓库根 `.nsh-version`（`0.3.1`）：`apps/desktop/Cargo.toml` 的 `nsh-engine` / `nsh-platform-macos` 以 `=0.3.1` 锁定，`apps/desktop/build.rs` 有版本闸门，版本不等直接构建失败；`apps/mobile/scripts/sync.sh` 读同一份（`TECH_STACK.md` §7、`adr/ADR-0011-nsh-version-locking.md`）。
-- Node / 包管理：pnpm 9；`apps/server` **未提交 lockfile**（CI 用 `pnpm install --frozen-lockfile`，失败回落 `pnpm install`）；根 `Cargo.lock` 提交入库。
+- Node / 包管理：pnpm 9；`apps/server` **未提交 lockfile**（本地门禁直接 `pnpm install`；仓库无 lockfile，`--frozen-lockfile` 会失败）；根 `Cargo.lock` 提交入库。
 
 ### 4.2 静态检查清单
 
@@ -147,23 +147,23 @@
 
 > `TECH_STACK.md` §7 明确：`nsh check` / `cargo clippy` / `cargo check` / `tsc --noEmit` 是**编译期/静态检查，不进运行时**。
 
-### 4.3 CI 门禁（`.github/workflows/ci.yml`）
+### 4.3 本地门禁（仓库不运行 GitHub Actions）
 
-五个 job 并行（无 `needs`），任一红即该 job 失败；工作流不需要任何 secret（全部离线）。
+仓库已删除 `.github/workflows/ci.yml`；提交前按机器能力在本地执行下列命令（任一失败即视为门禁红）。
 
-| job | runner | 步骤（顺序执行，失败即止） |
-| --- | --- | --- |
-| `rust` | `ubuntu-latest` | `cargo fmt --all --check` → `cargo clippy --workspace --all-targets -- -D warnings` → `cargo test --workspace`（单元 + 集成 + 契约 + 快照） |
-| `tsx` | `ubuntu-latest` | 装 `nsh`（`cargo install nsh-cli`，版本实参取 `.nsh-version`；失败回退不带版本）→ `nsh check App.tsx` → `nsh test tests/ui.test.tsx`（`working-directory: shared/ui`） |
-| `server` | `ubuntu-latest` | `pnpm install --frozen-lockfile \|\| pnpm install` → `pnpm check`（`tsc --noEmit`）→ `./scripts/smoke-local.sh`（真实执行路径：D1 + DO + 路由） |
-| `ios-ui` | `macos-latest` | 装 `xcodegen` → 装 `nsh` 并 `apps/mobile/scripts/sync.sh` 备齐壳产物 → `xcodegen generate` → `xcodebuild -project Pally.xcodeproj -scheme Pally -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath build/DD test`（XCUITest）→ `./scripts/drill-signing.sh`（签名下发 → 验签加载 → 吊销拒绝） |
-| `desktop-bridge` | `macos-latest` | 装 Rust 与 `nsh` → `cargo build --workspace` → `./apps/desktop/scripts/observe-bridge.sh --assert 16` |
+| 环境 | 命令 |
+| --- | --- |
+| 任意 | `cargo fmt --all --check` → `cargo clippy --workspace --all-targets -- -D warnings` → `cargo test --workspace`（单元 + 集成 + 契约 + 快照） |
+| 需 `nsh` | `cd shared/ui && nsh check App.tsx && nsh test tests/ui.test.tsx`；改了画廊时 `cd apps/gallery && nsh check && nsh test` |
+| 需 pnpm | `cd apps/server && pnpm check` → `./scripts/smoke-local.sh`（真实执行路径：D1 + DO + 路由） |
+| macOS + Xcode | `apps/mobile` 的 `xcodegen generate` → `xcodebuild test`（XCUITest）→ `./scripts/drill-signing.sh`（签名下发 → 验签加载 → 吊销拒绝） |
+| macOS + nsh | `cargo build --workspace` → `./apps/desktop/scripts/observe-bridge.sh --assert 16` |
 
 平台说明：
 
 - 桌面壳（`apps/desktop`）与 iOS 壳（`apps/mobile`）**各自在本机构建**（`TECH_STACK.md` §2），无交叉编译路径；`cargo check` 在非 macOS 上对 `nsh-platform-macos` 为空实现，**不能**替代实机构建。
-- 涉及真机 Keychain / Face ID / 系统玻璃的用例**不进 CI**，一律留人工（§7）。
-- CI 不做的事：桌面窗口视觉验收、五端真机矩阵、真云部署与成本账单、签名包**真机**装包演练。
+- 涉及真机 Keychain / Face ID / 系统玻璃的用例**不自动化**，一律留人工（§7）。
+- 不自动化：桌面窗口视觉验收、五端真机矩阵、真云部署与成本账单、签名包**真机**装包演练。
 
 ---
 

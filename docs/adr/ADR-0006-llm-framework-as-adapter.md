@@ -27,7 +27,7 @@
 | crate | 承担 | 我们得到的保证 |
 | --- | --- | --- |
 | `rpi-agent` | Agent Loop、`AgentTool`、事件、hooks、队列、取消 | 工具结果按调用顺序 emit；`MessageEnd` 恰好一次；无悬挂调用 |
-| `rpi-ai` | `StreamFn` 是唯一 LLM 边界；Anthropic + OpenAI 兼容 + `faux` | provider / 测试替身 / 录制 transcript 可互换；离线可测（`pally run --offline`、CI） |
+| `rpi-ai` | `StreamFn` 是唯一 LLM 边界；Anthropic + OpenAI 兼容 + `faux` | provider / 测试替身 / 录制 transcript 可互换；离线可测（`pally run --offline`、本地端到端用例） |
 | `rpi-tools` | `read`/`write`/`edit`/`bash`/`grep`/`find`/`ls` + `ExecutionEnv` 接缝 | 内建工具不必自写；执行环境可替换为受控实现 |
 | `rpi-harness` | Session 树、JSONL per-frame 持久化、compaction、崩溃恢复 | 崩溃后从最后提交帧恢复，**不重放整轮** |
 | `rpi-telemetry` | span/event 契约（默认 no-op，经 `rpi-ai` 传递依赖） | 埋点可选 |

@@ -69,18 +69,18 @@
 ## 5. 校验（提交前请跑）
 
 ```bash
-# Rust（CLI / 桌面壳）—— 与 CI rust job 同款
+# Rust（CLI / 桌面壳）—— 提交前本地门禁
 cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cd apps/desktop && cargo check            # 需 PATH 上有 nsh（build.rs 嵌模块产物）
 
-# NSH TSX 模块（类型与类名校验，不是浏览器检查）—— 与 CI tsx job 同款
+# NSH TSX 模块（类型与类名校验，不是浏览器检查）—— 提交前本地门禁
 cd shared/ui && nsh check App.tsx && nsh test tests/ui.test.tsx
 
-# 中转骨架（TypeScript）—— 与 CI server job 同款
+# 中转骨架（TypeScript）—— 提交前本地门禁
 cd apps/server && pnpm check && ./scripts/smoke-local.sh
 
-# macOS 专属（CI ios-ui / desktop-bridge job 同款，需 Xcode / 模拟器）
+# macOS 专属（本地门禁，需 Xcode / 模拟器）
 cd apps/mobile && xcodegen generate && xcodebuild test -project Pally.xcodeproj -scheme Pally \
   -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 17' && ./scripts/drill-signing.sh
 ./apps/desktop/scripts/observe-bridge.sh --assert 16

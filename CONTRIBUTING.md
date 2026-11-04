@@ -72,9 +72,8 @@ chore: nsh 版本升级
 - [ ] 相关文档已同步（见 §6）
 - [ ] 未提交密钥、`.env`、证书、签名产物
 
-> CI（`.github/workflows/ci.yml`）跑同一套静态检查与自动化测试：Rust `fmt` / `clippy` / `test`、
-> TSX `nsh check` / `nsh test`、server `pnpm check` / 本地冒烟、iOS 模拟器 UI 测试、桌面壳桥的运行时断言。
-> 视觉验收与真机 / 真云项不在 CI 能力内，见 [`docs/TESTING.md`](docs/TESTING.md)。
+> 本仓库**不运行 GitHub Actions CI**。提交前必须在本地跑上面的清单（按机器能力执行）；
+> 视觉验收与真机 / 真云项不在自动化能力内，见 [`docs/TESTING.md`](docs/TESTING.md)。
 
 ---
 

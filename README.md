@@ -156,9 +156,8 @@ pnpm dev                   # wrangler dev，http://localhost:8787
 | iOS 壳 | 13（XCUITest；3 项实时用例需运行中的 `pally serve`，缺失即跳过） | `cd apps/mobile && xcodebuild -project Pally.xcodeproj -scheme Pally -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 17' test` |
 | server | 本机端到端冒烟 | `cd apps/server && ./scripts/smoke-local.sh` |
 
-静态门禁与 CI 五个 job（`rust` / `tsx` / `server` / `ios-ui` / `desktop-bridge`）见
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) 与 [`docs/TESTING.md`](docs/TESTING.md)。
-视觉验收与真机 / 真云项不在 CI 能力内，执行手册见 [`docs/ACCEPTANCE-RUNBOOK.md`](docs/ACCEPTANCE-RUNBOOK.md)。
+静态门禁命令见 [`docs/TESTING.md`](docs/TESTING.md) §4；本仓库**不再运行 GitHub Actions CI**。
+视觉验收与真机 / 真云项也不在自动化能力内，执行手册见 [`docs/ACCEPTANCE-RUNBOOK.md`](docs/ACCEPTANCE-RUNBOOK.md)。
 
 ---
 
