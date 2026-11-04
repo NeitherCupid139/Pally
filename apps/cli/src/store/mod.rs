@@ -16,7 +16,10 @@ use rusqlite::{params, Connection, OptionalExtension};
 use crate::error::{Error, Result};
 use crate::runtime::task::{EventKind, Task, TaskEvent, TaskState};
 
-/// 迁移脚本：索引 + 1 即版本号。**只追加，不改历史**。
+/// 迁移脚本：**版本号 = 数组位置（索引 + 1）**，不是注释里写的数字。
+/// **只追加，不改历史**：新迁移只能 push 到数组**末尾**；插到中间会让已越过该
+/// 位置的老库永远跳过它（v10 `task_deps` 曾因此在升级库上漏建，见 v15）。
+/// 注释里的 `vN` 必须与位置一致，不要按功能开发顺序编号。
 const MIGRATIONS: &[&str] = &[
     // v1：初始 schema
     r#"
@@ -153,8 +156,10 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX IF NOT EXISTS idx_usage_created ON usage_records(created_at DESC);
     "#,
-    // v14：任务依赖 DAG（P3.2）——父任务 → 子任务的有向无环边。
+    // v10：任务依赖 DAG（P3.2）——父任务 → 子任务的有向无环边。
     // kind: fanout（委派）/ join（聚合依赖）；依赖环在创建时拒绝。
+    // 注意：这条当初被插在中间并误标 v14，位置上实为 v10——从 ≤v13 升上来的库
+    // 因 user_version 已越过而跳过建表；全新库由这里建表，存量库由 v15 补建。
     r#"
     CREATE TABLE IF NOT EXISTS task_deps (
         parent_id   TEXT NOT NULL,
@@ -165,8 +170,10 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX IF NOT EXISTS idx_deps_child ON task_deps(child_id);
     "#,
-    // v10：Federation（P2.1/P2.2）——对端公钥（可撤销）、接收去重（防重放）、
+    // v11：Federation（P2.1/P2.2）——对端公钥（可撤销）、接收去重（防重放）、
     // 收件箱（白名单字段原样，按不可信输入处理）。
+    // 注：inbox 的 `read_at` 是 74eeaf1 事后直接改进这条语句的（违反只追加）；
+    // 新库由此建出，已越过 v11 的老库靠 `migrate()` 末尾的 `ensure_column` 补列。
     r#"
     CREATE TABLE IF NOT EXISTS federation_peers (
         device_id      TEXT PRIMARY KEY,
@@ -187,7 +194,9 @@ const MIGRATIONS: &[&str] = &[
         read_at     INTEGER
     );
     "#,
-    // v13：投递回执（P2.4 双边回执）——发送方记录「对端已确认收到」。
+    // v12：投递回执（P2.4 双边回执）——发送方记录「对端已确认收到」。
+    // 注：`federation_outbox` 是 f8315d2 事后写进这条已发布语句的（违反只追加）；
+    // 新库由此建出，已越过 v12 的老库由 v15 补建。
     r#"
     CREATE TABLE IF NOT EXISTS federation_outbox (
         message_id  TEXT PRIMARY KEY,
@@ -203,12 +212,12 @@ const MIGRATIONS: &[&str] = &[
         recorded_at INTEGER NOT NULL
     );
     "#,
-    // v12：对端 X25519 公钥（Bot↔Bot 端到端加密，P2.2）。可空——
+    // v13：对端 X25519 公钥（Bot↔Bot 端到端加密，P2.2）。可空——
     // 老对端只登记了签名公钥时，出站按明文发送（并提示）。
     r#"
     ALTER TABLE federation_peers ADD COLUMN enc_key_b64 TEXT;
     "#,
-    // v11：P2.4 一次性短时许可 + P2.5 持续规则（ADR-0005：默认不分享；
+    // v14：P2.4 一次性短时许可 + P2.5 持续规则（ADR-0005：默认不分享；
     // 出站共享必须有「一次性许可」或「范围有限、可撤销、有期限的规则」）。
     r#"
     CREATE TABLE IF NOT EXISTS federation_permits (
@@ -227,6 +236,33 @@ const MIGRATIONS: &[&str] = &[
         created_at  INTEGER NOT NULL,
         expires_at  INTEGER NOT NULL,
         revoked_at  INTEGER
+    );
+    "#,
+    // v15：修复三处「改了历史」造成的 schema 漂移（全部幂等，四种库状态收敛）。
+    // ① `task_deps`：v10 那条被插到数组中间，从 ≤v13 升上来的库 user_version
+    //    已越过 v10 直接跳过建表，随后把 v14（federation_permits 空跑）当成新
+    //    迁移吃掉——落到「user_version=14 却没有 task_deps」。v14 已烧掉，只能追加。
+    // ② `federation_outbox`：f8315d2 把它写进了已发布的 v12 块里（同块的
+    //    receipts 存在、outbox 缺失即为铁证），老库从未建过。
+    // ③ `federation_inbox.read_at`：74eeaf1 把列直接改进了已发布的 v11 建表语句。
+    //    ADD COLUMN 没有 IF NOT EXISTS、新库会撞「duplicate column」，所以不在
+    //    这里做，由 `migrate()` 末尾的 `ensure_column` 按 table_info 守卫补列。
+    // 建表语句与 v10 / v12 逐字一致。
+    r#"
+    CREATE TABLE IF NOT EXISTS task_deps (
+        parent_id   TEXT NOT NULL,
+        child_id    TEXT NOT NULL,
+        kind        TEXT NOT NULL,
+        created_at  INTEGER NOT NULL,
+        PRIMARY KEY (parent_id, child_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_deps_child ON task_deps(child_id);
+    CREATE TABLE IF NOT EXISTS federation_outbox (
+        message_id  TEXT PRIMARY KEY,
+        peer        TEXT NOT NULL,
+        envelope    TEXT NOT NULL,   -- 完整信封（含密文载荷）
+        queued_at   INTEGER NOT NULL,
+        sent_at     INTEGER
     );
     "#,
 ];
@@ -508,6 +544,22 @@ impl Store {
                 conn.pragma_update(None, "user_version", version)?;
                 Ok(())
             })?;
+        }
+        // 列级补齐：只服务于「列被直接改进已发布建表语句」这一种历史事故
+        // （见 v15 ③）。按 table_info 守卫所以幂等，每次打开只多一条 PRAGMA。
+        // 新加列的正道仍是追加一条 `ALTER TABLE … ADD COLUMN` 迁移，别往这里堆。
+        self.with(|conn| Self::ensure_column(conn, "federation_inbox", "read_at", "INTEGER"))
+    }
+
+    /// 表缺该列时补 `ALTER TABLE … ADD COLUMN`，已有则不动。SQLite 的 ADD COLUMN
+    /// 没有 IF NOT EXISTS，撞到已有列会让整批迁移报错，所以先查 `PRAGMA table_info`。
+    fn ensure_column(conn: &Connection, table: &str, column: &str, decl: &str) -> Result<()> {
+        let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+        let cols = stmt
+            .query_map([], |r| r.get::<_, String>(1))?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        if !cols.iter().any(|c| c == column) {
+            conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {decl}"))?;
         }
         Ok(())
     }
