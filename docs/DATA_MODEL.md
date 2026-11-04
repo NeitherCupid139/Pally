@@ -43,7 +43,7 @@
 
 | 实体 | 定义来源 | 落地 | 状态 |
 | --- | --- | --- | --- |
-| `User` | PRD §7.1 | **无表**。单用户本机场景；身份由 owner token 与 `Device` 隐式承载 | 无表 |
+| `User` | PRD §7.1 / ADR-0015 | 本机不建表（owner token + `Device` 承载本机身份）；账户身份在 `apps/server` 的 D1 `user` 表（Better Auth） | 服务端 D1 已实现；本机仍无 `User` 表 |
 | `Device` | PRD §7.1 / `device/mod.rs` | `devices` 表（只存 `device_secret` 哈希，另存心跳时间与 Ed25519 公钥） | 本地 SQLite 已实现 |
 | `AgentInstance` | PRD §7.1 | **无表**。实例密钥落 `data_dir/ipc.key`（0600），主 token 为进程内 `instance_token` | 无表 |
 | `Conversation` / `Message` | PRD §7.1 | **不落 SQLite**；落 session JSONL（见 §6） | 已实现（非 SQLite 落盘） |
@@ -61,6 +61,7 @@
 | `federation_inbox` | 跨 Bot 收件 | 收件箱（白名单字段原样 JSON，按不可信输入处理） | `pally fed inbox` |
 | `federation_outbox` | 跨 Bot 出站 | 待发 / 已发信封（`sent_at` 为空 = 待发） | `/v1/federation/send` 落队 |
 | `UsageRecord` | PRD §7.1 | `usage_records` | 每次模型调用一条：provider/model/input/output/cache/total/cost（只存数字，不落正文）；`pally usage` 与 `GET /v1/usage` 聚合 |
+| `user` / `session` / `account` / `verification` / `deviceCode` | ADR-0015（Better Auth） | `apps/server/schema.sql`（D1）；日期存 ISO-8601 文本，布尔存 0/1 | 登录身份与设备授权码；**不含**订阅 / 配额 / 计费字段 |
 
 > 说明：`AuditRecord` 没有独立表，`pally audit` / `audit.list` 直接读 `task_events`
 > （见 `apps/cli/src/api/mod.rs` 的 `EventView`）。这是有意的复用，不是遗漏。

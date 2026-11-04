@@ -19,6 +19,8 @@
 
 import { Hono } from "hono"
 import { TunnelDO, authorizeDevice } from "./tunnel"
+import { createAuth } from "./auth"
+import { devicePage } from "./device-page"
 
 // 环境绑定类型由 `wrangler types --env-interface RelayEnv` 生成
 // （worker-configuration.d.ts）：DB（D1 控制面）+ TUNNEL（DO 数据面）。
@@ -149,6 +151,13 @@ async function issueTicket(
 // ---------------------------------------------------------------------------
 
 const app = new Hono<{ Bindings: RelayEnv }>()
+
+// 账户与登录（Better Auth）：身份层，不做订阅 / 配额判定。
+// `/api/auth/*` 是 Better Auth 自己的端点族；`/device` 是设备授权验证页。
+app.on(["GET", "POST"], "/api/auth/*", (c) =>
+  createAuth(c.env, c.req.url).handler(c.req.raw),
+)
+app.get("/device", (c) => c.html(devicePage(c.env)))
 
 app.get("/v1/health", (c) => ok({ contract_version: SCHEMA_VERSION, control_plane: "d1" }))
 

@@ -1,12 +1,12 @@
 # apps/server —— Pally 中转层（控制面 + 数据面）
 
-同一个 Cloudflare Worker（`pally-server`）承载两层：控制面（Hono + D1：设备生命周期与
-连接票据）与数据面（每设备一个 `TunnelDO`，反向隧道）。CLI agent 主动出站连
+同一个 Cloudflare Worker（`pally-server`）承载两层：控制面（Hono + D1：设备生命周期、
+连接票据、账户登录）与数据面（每设备一个 `TunnelDO`，反向隧道）。CLI agent 主动出站连
 `/agent` 注册隧道，客户端经 `/c/<device_id>/…` 打进来。帧协议见
 [`docs/PROTOCOL.md`]](../../docs/PROTOCOL.md)，分层依据见 ADR-0004，线路协议见 ADR-0013。
 
-**本服务是纯中转**：只做身份、设备、票据、加密帧转发与限额。CLI 本地路径
-（`pally device …`）不经过这里，Relay 完全不可用时本地闭环不降级。
+**本服务是纯中转**：只做身份、账户登录、设备、票据、加密帧转发与限额。CLI 本地路径
+（`pally device …` / `pally account …`）不经过这里，Relay 完全不可用时本地闭环不降级。
 
 ## 边界（不得违反）
 
@@ -33,6 +33,8 @@
 | `POST /v1/device/heartbeat` | `{ device_ticket?, device_id? }` | 刷新 `last_seen`；带票据时票据即鉴权，否则按 owner 路径传 `device_id` |
 | `POST /v1/device/pubkey` | `{ device_id, pubkey }` | 写 Ed25519 公钥；`pubkey` 必须是 64 hex（32 字节） |
 | `POST /v1/auth/ticket` | `{ device_id, device_secret }` | 唯一无鉴权端点（凭据即鉴权）；返回 `ticket` / `expires_at`（毫秒）/ `e2e_root` |
+| `ANY /api/auth/*` | Better Auth | 账户登录（OAuth）、会话、`/device/code` 与 `/device/token`（RFC 8628，供 CLI 轮询）；见 ADR-0015 |
+| `GET /device` | — | 设备授权验证页：已登录用户确认设备码后批准 / 拒绝 |
 
 - 注册携带已存在的 `device_id` 不覆盖旧凭据（INSERT 冲突即失败）。
 - 换票失败统一 401，不区分「不存在 / 凭据错 / 已撤销」，避免给探测者喂信息。
@@ -58,6 +60,8 @@
 | 表 | 列 | 用途 |
 | `devices` | `id`（PK）、`name`、`secret_hash`、`created_at`、`revoked_at`、`last_seen`、`device_pubkey` | 设备元数据；与 `apps/cli` 本地 `devices` 表同形 |
 | `kv` | `k`（PK）、`v` | 单行 `instance_key` |
+| `user` / `session` / `account` / `verification` | Better Auth 核心表 | 账户、会话、第三方账号映射、验证码；日期为 ISO-8601 文本 |
+| `deviceCode` | `id`（PK）、`deviceCode`（唯一）、`userCode`、`userId`、`expiresAt`、`status`、`pollingInterval`、`clientId`、`scope` | 设备授权码；CLI 轮询换取会话 |
 
 ## 数据面（Durable Objects，`src/tunnel.ts`）
 
@@ -111,6 +115,8 @@ Workers edition 不做主动停读，限流靠 256 在途计数。
 - DO 绑定 `TUNNEL → TunnelDO`，迁移 `tag = "v1"`、`new_sqlite_classes`。
 - D1 绑定 `DB → pally-control`，`database_id` 已回填（换账号部署必须替换）。
 - `TICKET_SECRET` / `TICKET_SECRETS` 只走 wrangler secret，不进仓库。
+- `BETTER_AUTH_SECRET` 与各家 OAuth `*_CLIENT_ID` / `*_CLIENT_SECRET` 同样只走 wrangler secret；
+  `BETTER_AUTH_URL` 缺省取请求 origin。
 
 当前真云：D1 `pally-control` + Worker `https://pally-server.2694674113.workers.dev`。
 步骤与远程实测见 [`docs/DEPLOYMENT.md`]](../../docs/DEPLOYMENT.md) §5。
@@ -121,7 +127,9 @@ Workers edition 不做主动停读，限流靠 256 在途计数。
 pnpm install && pnpm check                      # tsc --noEmit
 ./node_modules/.bin/wrangler d1 execute pally-control --local --file=schema.sql
 pnpm dev                                        # wrangler dev，http://localhost:8787
+# 本地联调邮箱口令登录时加：pnpm exec wrangler dev --var PALLY_AUTH_DEV_LOGIN:1
 curl -s localhost:8787/v1/health                # 冒烟入口
+curl -s localhost:8787/device                   # 设备授权验证页
 ./scripts/smoke-local.sh                        # 端到端冒烟：控制面全链 + 数据面路由与帧转发
 ```
 
@@ -133,7 +141,9 @@ curl -s localhost:8787/v1/health                # 冒烟入口
 ```bash
 wrangler d1 create pally-control                 # 回填 database_id 到 wrangler.toml
 wrangler d1 execute pally-control --remote --file=schema.sql
+wrangler secret put BETTER_AUTH_SECRET
 wrangler secret put TICKET_SECRET < ~/.pally/ipc.key   # 多实例改用 TICKET_SECRETS
+# 另配 GITHUB_CLIENT_ID/SECRET（或 GOOGLE_* / MICROSOFT_*）
 wrangler deploy
 ```
 

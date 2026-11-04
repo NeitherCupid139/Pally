@@ -10,6 +10,8 @@
 name = "pally-server"
 main = "src/index.ts"
 compatibility_date = "2026-10-01"
+# Better Auth 依赖 node:async_hooks / node:crypto（Workers 内置实现）。
+compatibility_flags = ["nodejs_compat"]
 
 [durable_objects]
 bindings = [{ name = "TUNNEL", class_name = "TunnelDO" }]

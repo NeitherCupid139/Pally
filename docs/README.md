@@ -37,6 +37,7 @@
 | 哪个目录才是核心 | [`adr/ADR-0002`](adr/ADR-0002-rust-runtime-boundary.md) |
 | UI 技术是什么 | [`adr/ADR-0003`](adr/ADR-0003-nsh-cross-platform-ui.md) |
 | 开源核心与闭源插件的边界在哪 | [`adr/ADR-0014`](adr/ADR-0014-plugin-boundary-open-core.md) |
+| 登录 / 账户为什么这样接 | [`adr/ADR-0015`](adr/ADR-0015-account-login-better-auth.md) |
 
 ---
 
