@@ -141,7 +141,7 @@ export function TaskRow(props: { t: Task; onOpen: (id: string) => void }) {
         padding: 12,
       }}
     >
-      <Avatar look={props.t.bot} members={props.t.bot.members} size={38} />
+      <Avatar look={props.t.bot} size={38} />
       <View style={{ minWidth: 0, flex: 1 }}>
         <Text style={{ numberOfLines: 1, fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
           {props.t.bot.name}
@@ -151,18 +151,7 @@ export function TaskRow(props: { t: Task; onOpen: (id: string) => void }) {
         </Text>
         {props.t.kind === "working" ? (
           <View style={{ marginTop: 6, flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <View style={{ height: 4, flex: 1, overflow: "hidden", borderRadius: 999, backgroundColor: "rgba(0,0,0,0.07)" }}>
-              <View
-                style={{
-                  height: "100%",
-                  borderRadius: 999,
-                  backgroundColor: "#141414",
-                  width: `${Math.max(6, (props.t.progress ?? 0.1) * 100)}%`,
-                  transitionProperty: "all",
-                  transitionDuration: "700ms",
-                }}
-              />
-            </View>
+            <Spinner size={14} color="#141414" />
             <Text style={{ numberOfLines: 1, maxWidth: "55%", fontSize: 12, color: "rgba(0,0,0,0.45)" }}>
               {props.t.detail}
             </Text>

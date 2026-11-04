@@ -27,30 +27,10 @@ export function preview(m?: Message): string {
   if (!m) return ""
   switch (m.kind) {
     case "user":
-      return `你：${m.text || m.attachment || ""}`
+      return `你：${m.text}`
     case "bot":
     case "system":
       return m.text
-    case "computer":
-      return m.status === "control" ? "等你去登录" : m.task
-    case "progress":
-      return m.title
-    case "approval":
-      return m.status === "pending" ? `等你确认：${m.title}` : m.title
-    case "permission":
-      return m.status === "pending" ? "在申请应用访问权限" : "应用已连接"
-    case "report":
-      return m.title
-    case "hotels":
-      return m.status === "choosing"
-        ? `等你挑：${m.city} 的 ${m.options.length} 家酒店`
-        : `已预订 ${m.options.find((o) => o.id === m.picked)?.name ?? "酒店"}`
-    case "ride":
-      return m.status === "choosing" ? "等你确认：机场接机" : `行程已预约 · ${m.when}`
-    case "pr":
-      return m.status === "open" ? `等你确认：合并 PR #${m.number}` : `已合并 #${m.number} ${m.title}`
-    case "deploy":
-      return m.live ? `${m.worker} 已在 Cloudflare 上线` : `正在部署 ${m.worker}…`
     case "intelligent":
       return m.title ?? "给你做了一张可交互的界面"
   }
@@ -101,10 +81,7 @@ function Bubble(props: { bot: Bot; bubble: string }) {
             style={{ numberOfLines: 2, maxWidth: 120,
               fontSize: 11.5,
               lineHeight: 15,
-              color:
-                props.bot.status === "needs-you" && !props.bot.unread
-                  ? "#B4520F"
-                  : "rgba(0,0,0,0.7)",
+              color: "rgba(0,0,0,0.7)",
             }}
           >
             {props.bubble}
@@ -189,8 +166,6 @@ export default function Sidebar(props: {
 
   const pins = computed(() => bots().filter((b) => b.pinned))
   const list = computed(() => bots().filter((b) => !b.pinned))
-  const needs = computed(() => bots().filter((b) => b.status === "needs-you").length)
-  const working = computed(() => bots().filter((b) => b.status === "working").length)
   const pinCount = computed(() => pins().length)
   /** 侧栏背景档位：设置 → 通用 → 外观 的偏好（缺省 = 纯色档）。 */
   const bg = () => sidebarBg(props.background?.())
@@ -270,7 +245,7 @@ export default function Sidebar(props: {
 
   const bubbleFor = (b: Bot): string | null => {
     if (props.typing()[b.id]) return "typing"
-    if (b.unread || b.status === "needs-you") return preview(b.messages.at(-1))
+    if (b.unread) return preview(b.messages.at(-1))
     return null
   }
   // 置顶区有没有气泡（决定整行的顶部留白）：computed 只在 bots/typing 变了才重算，
@@ -354,8 +329,10 @@ export default function Sidebar(props: {
                 助理
               </Text>
               <Text style={{ marginTop: 2, fontSize: 14.5, color: "rgba(0,0,0,0.45)" }}>
-                {needs() ? `${needs()} 个在等你` : "一切妥当"}
-                {working() ? ` · ${working()} 个在干活` : ""}
+                {(() => {
+                  const n = bots().filter((b) => props.typing()[b.id]).length
+                  return n ? `${n} 个在干活` : "一切妥当"
+                })()}
               </Text>
             </View>
             <View style={{ marginBottom: 4, flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -417,7 +394,7 @@ export default function Sidebar(props: {
                   >
                     {bubbleFor(b()) && <Bubble bot={b()} bubble={bubbleFor(b()) as string} />}
                     <View style={{ position: "relative" }}>
-                      <Avatar look={b()} members={b().members} size={desktop ? 54 : 68} />
+                      <Avatar look={b()} size={desktop ? 54 : 68} />
                       {b().unread && (
                         <View
                           style={{
@@ -428,21 +405,6 @@ export default function Sidebar(props: {
                             height: 16,
                             borderRadius: 999,
                             backgroundColor: "#FF3B30",
-                            borderWidth: 3,
-                            borderColor: bg().base,
-                          }}
-                        />
-                      )}
-                      {b().status === "needs-you" && !b().unread && (
-                        <View
-                          style={{
-                            position: "absolute",
-                            right: -2,
-                            top: 0,
-                            width: 16,
-                            height: 16,
-                            borderRadius: 999,
-                            backgroundColor: "#D9640F",
                             borderWidth: 3,
                             borderColor: bg().base,
                           }}
@@ -531,7 +493,7 @@ export default function Sidebar(props: {
                   }}
                 >
                   <View style={{ position: "relative" }}>
-                    <Avatar look={b()} members={b().members} size={46} />
+                    <Avatar look={b()} size={46} />
                     {b().unread && (
                       <View
                         style={{
@@ -565,34 +527,9 @@ export default function Sidebar(props: {
                       >
                         {b().name}
                       </Text>
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                        {b().status === "needs-you" && (
-                          <View
-                            style={{
-                              width: 7,
-                              height: 7,
-                              borderRadius: 999,
-                              backgroundColor: "#D9640F",
-                            }}
-                          />
-                        )}
-                        {b().status === "working" && (
-                          <View
-                            style={{
-                              width: 7,
-                              height: 7,
-                              borderRadius: 999,
-                              backgroundColor: "#2F6BEA",
-                              animationName: "pulse",
-                              animationDuration: "1s",
-                              animationIterationCount: "infinite",
-                            }}
-                          />
-                        )}
-                        <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.4)" }}>
-                          {b().time}
-                        </Text>
-                      </View>
+                      <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.4)" }}>
+                        {b().time}
+                      </Text>
                     </View>
                     <Text
                       style={{ numberOfLines: 1, marginTop: 2,

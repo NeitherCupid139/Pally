@@ -63,12 +63,11 @@ export const fadeBottom: ViewStyle = {
   backgroundImage: "linear-gradient(to bottom, transparent, #fff)",
 }
 
-/** 状态点（Chat 的 STATUS 表）。 */
+/** 状态点（Chat 的 STATUS 表）：只在「空闲 / 工作中」之间取值——
+ *  工作中来自真实 CLI 任务信号（typing），没有别的状态源。 */
 export const STATUS = {
   idle: { label: "空闲", color: "rgba(0,0,0,0.25)" },
   working: { label: "工作中", color: "#2F6BEA" },
-  "needs-you": { label: "需要你", color: "#D9640F" },
-  done: { label: "已是最新", color: "#22A355" },
 } as const
 
 /* ---------- 侧栏背景主题 ---------- */

@@ -34,7 +34,6 @@ export interface Task {
   kind: Kind
   title: string
   detail: string
-  progress?: number
 }
 
 /** 本机 `pally` 任务的展示外观：它们没有对应的 bot 会话，用一个中性身份。 */
@@ -44,7 +43,6 @@ export const CLI_BOT: Bot = {
   color: "#141414",
   shape: "round",
   face: "dots",
-  status: "idle",
   time: "",
   messages: [],
 }
@@ -105,108 +103,15 @@ export function cliTasks(
   })
 }
 
+/** 会话侧派生任务：mock 时代的九种假卡派生已随其删除（它们从来没有创建方），
+ *  只剩真实信号——bot 正在跑 CLI 任务（typing）时给一条「working」。 */
 export function deriveTasks(
   bots: Bot[],
   typing: Record<string, boolean>,
 ): Task[] {
   const out: Task[] = []
   for (const bot of bots) {
-    for (const m of bot.messages) {
-      if (m.kind === "computer" && m.status === "control")
-        out.push({
-          bot,
-          kind: "needs",
-          title: "登录 Salesforce",
-          detail: "接管它的电脑完成登录",
-        })
-      if (m.kind === "approval" && m.status === "pending")
-        out.push({
-          bot,
-          kind: "needs",
-          title: m.title,
-          detail: "等你的批准",
-        })
-      if (m.kind === "permission" && m.status === "pending")
-        out.push({
-          bot,
-          kind: "needs",
-          title: "允许访问应用",
-          detail: `申请了 ${m.apps.length} 个应用`,
-        })
-      if (m.kind === "progress" && !m.done) {
-        const d = m.steps.filter((s) => s.state === "done").length
-        const cur = m.steps.find((s) => s.state === "running")
-        out.push({
-          bot,
-          kind: "working",
-          title: m.title,
-          detail: cur ? cur.label : `${d} / ${m.steps.length} 步`,
-          progress: d / m.steps.length,
-        })
-      }
-      if (m.kind === "report")
-        out.push({
-          bot,
-          kind: "done",
-          title: m.title,
-          detail: m.stats.map((s) => `${s.value} ${s.label}`).join(" · "),
-        })
-      if (m.kind === "hotels") {
-        const h = m.options.find((o) => o.id === m.picked)
-        out.push(
-          m.status === "choosing"
-            ? {
-                bot,
-                kind: "needs",
-                title: `挑一家 ${m.city} 的酒店`,
-                detail: `${m.options.length} 个候选 · ${m.dates}`,
-              }
-            : {
-                bot,
-                kind: "done",
-                title: `已订好 ${h?.name ?? "酒店"}`,
-                detail: `${m.dates} · ${m.nights} 晚`,
-              },
-        )
-      }
-      if (m.kind === "ride")
-        out.push(
-          m.status === "choosing"
-            ? {
-                bot,
-                kind: "needs",
-                title: "确认机场接机",
-                detail: `KIX → ${m.to.name}`,
-              }
-            : { bot, kind: "done", title: "机场接机已预约", detail: m.when },
-        )
-      if (m.kind === "pr")
-        out.push(
-          m.status === "open"
-            ? { bot, kind: "needs", title: `合并 PR #${m.number}`, detail: m.title }
-            : { bot, kind: "done", title: `已合并 PR #${m.number}`, detail: m.title },
-        )
-      if (m.kind === "deploy")
-        out.push(
-          m.live
-            ? {
-                bot,
-                kind: "done",
-                title: `${m.worker} 已上线`,
-                detail: m.metrics?.map((x) => `${x.label} ${x.value}`).join(" · ") ?? "",
-              }
-            : {
-                bot,
-                kind: "working",
-                title: `正在部署 ${m.worker}`,
-                detail: `Cloudflare Workers · ${
-                  ["构建中", "上传中", "灰度中", "即将上线"][m.stage]
-                }`,
-                progress: (m.stage + (m.stage === 2 ? m.rollout / 100 : 0.5)) / 4,
-              },
-        )
-    }
-    if (typing[bot.id] && !out.some((t) => t.bot.id === bot.id && t.kind === "working"))
+    if (typing[bot.id])
       out.push({
         bot,
         kind: "working",
@@ -310,7 +215,7 @@ export default function TasksPage(props: {
           t.kind === "needs" ? "#FBEFE4" : t.kind === "done" ? "#EFF5EF" : "#F4F4F1",
       }}
     >
-      <Avatar look={t.bot} members={t.bot.members} size={42} />
+      <Avatar look={t.bot} size={42} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={{ numberOfLines: 1, fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
           {t.bot.name}
@@ -323,28 +228,6 @@ export default function TasksPage(props: {
         <Text style={{ numberOfLines: 1, marginTop: 2, fontSize: 13.5, color: "rgba(0,0,0,0.5)" }}>
           {t.detail}
         </Text>
-        {t.progress !== undefined && (
-          <View
-            style={{
-              marginTop: 8,
-              height: 4,
-              borderRadius: 999,
-              backgroundColor: "rgba(0,0,0,0.07)",
-              overflow: "hidden",
-            }}
-          >
-            <View
-              style={{
-                height: 4,
-                borderRadius: 999,
-                backgroundColor: "#141414",
-                width: `${Math.max(6, t.progress * 100)}%`,
-                transitionProperty: "all",
-                transitionDuration: "700ms",
-              }}
-            />
-          </View>
-        )}
       </View>
       {t.kind === "needs" ? (
         <View

@@ -280,7 +280,7 @@ function RunningTaskBar(props: { task: () => RunningTask | null; onStop: (taskId
 function Composer(props: {
   bot: () => Bot
   enterToSend: () => boolean
-  onSend: (text: string, attachment?: string, mode?: "queue" | "steer") => void
+  onSend: (text: string, mode?: "queue" | "steer") => void
   /** 「编辑消息」的回填草稿：nonce 变化时把正文放进输入框一次。 */
   draft?: () => { text: string; nonce: number } | null
 }) {
@@ -319,7 +319,7 @@ function Composer(props: {
   const send = () => {
     if (!text().trim()) return
     // 默认就是 queue，自动处理
-    props.onSend(text().trim(), undefined, "queue")
+    props.onSend(text().trim(), "queue")
     text.set("")
   }
   const stopRec = () => {
@@ -568,7 +568,7 @@ export default function Chat(props: {
   actions: Actions
   onBack: () => void
   onHome: () => void
-  onSend: (text: string, attachment?: string, mode?: "queue" | "steer") => void
+  onSend: (text: string, mode?: "queue" | "steer") => void
   /** 打开右侧工作面板（App 持有开关）。 */
   onSidePanel: () => void
   /** 右侧面板开着时这枚入口钮自行隐藏（人工指示）。 */
@@ -621,8 +621,7 @@ export default function Chat(props: {
     return () => clearTimeout(t)
   })
 
-  const st = () => STATUS[props.typing() ? "working" : bot().status]
-  const sub = () => (bot().members ? `${bot().members!.length} 位助理` : null)
+  const st = () => STATUS[props.typing() ? "working" : "idle"]
 
   // 助理详情 & 时间线 Popover：点击顶栏中间助理按钮打开
   const botInfoOpen = signal(false)
@@ -726,7 +725,7 @@ export default function Chat(props: {
                 hoverStyle={{ backgroundColor: "rgba(0,0,0,0.08)" }}
                 activeStyle={{ backgroundColor: "rgba(0,0,0,0.11)" }}
               >
-                <Avatar look={bot()} members={bot().members} size={26} />
+                <Avatar look={bot()} size={26} />
                 <Text
                   style={{ numberOfLines: 1, fontSize: 15, fontWeight: "600", letterSpacing: -0.15, color: "#050505" }}
                 >
@@ -757,7 +756,7 @@ export default function Chat(props: {
               onPress={props.onSidePanel}
             />
             {/* 工作指示灯：Kit 按钮没有 badge 槽位，叠在右上角。 */}
-            <If when={props.typing() || bot().status === "working"}>
+            <If when={props.typing()}>
               <View
                 style={{
                   position: "absolute",
@@ -793,7 +792,7 @@ export default function Chat(props: {
           {/* 顶栏：头像 + 名字 + 状态与角色 + 右侧「全屏」与「关闭」按钮 */}
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1, minWidth: 0 }}>
-              <Avatar look={bot()} members={bot().members} size={40} />
+              <Avatar look={bot()} size={40} />
               <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                 <Text style={{ numberOfLines: 1, fontSize: 16, fontWeight: "600", color: "#050505" }}>
                   {bot().name}
@@ -805,7 +804,7 @@ export default function Chat(props: {
                   </Text>
                   <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.25)" }}>·</Text>
                   <Text style={{ numberOfLines: 1, fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}>
-                    {bot().members ? `${bot().members!.length} 位协同` : "独立助理"}
+                    独立助理
                   </Text>
                 </View>
               </View>
@@ -878,35 +877,6 @@ export default function Chat(props: {
                 </Text>
               </View>
 
-              {/* 若为群组成员列表 */}
-              <If when={!!bot().members && bot().members!.length > 0}>
-                <View style={{ gap: 4 }}>
-                  <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
-                    协同成员
-                  </Text>
-                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-                    {bot().members?.map((m) => (
-                       <View
-                         style={{
-                           flexDirection: "row",
-                           alignItems: "center",
-                          gap: 5,
-                          paddingVertical: 3,
-                          paddingHorizontal: 7,
-                          borderRadius: 8,
-                          backgroundColor: "#F7F7F6",
-                        }}
-                      >
-                        <Avatar look={m} size={16} />
-                        <Text style={{ fontSize: 11.5, fontWeight: "500", color: "#050505" }}>
-                          {m.name}
-                        </Text>
-                      </View>
-                    ))}
-                  </View>
-                </View>
-              </If>
-
               {/* 底部属性与运行指标 */}
               <View
                 style={{
@@ -969,7 +939,7 @@ export default function Chat(props: {
           </View>
         </If>
         <Each of={visibleMessages()} key={(m) => m.id}>
-          {(m) => <MessageView m={m} bot={bot()} bots={props.bots()} a={props.actions} />}
+          {(m) => <MessageView m={m} bot={bot()} a={props.actions} />}
         </Each>
         <If when={props.typing()}>
           <Typing bot={bot()} />

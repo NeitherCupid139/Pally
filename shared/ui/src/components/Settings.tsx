@@ -55,6 +55,7 @@ export interface SettingsProps {
   onRename: (id: string, name: string) => void
   onDelete: (id: string) => void
   onReplayOnboarding: () => void
+  onResetAll: () => void
 }
 
 const SECTIONS: {
@@ -518,8 +519,41 @@ function GeneralSection(props: SettingsProps) {
             right={<Icons name="chevron-right" size={17} color="rgba(0,0,0,0.3)" />}
           />
         </Group>
+        <ResetGroup onResetAll={props.onResetAll} />
       </>
     )
+}
+
+/** 「清除本机数据」：危险档二次确认（画廊 AlertDialog）。确认后清空本应用
+ *  存储的全部键并回到引导页；CLI 侧任务历史（~/.pally）不归这里管。 */
+function ResetGroup(props: { onResetAll: () => void }) {
+  const confirming = signal(false)
+  return (
+    <>
+      <Group title="重置">
+        <Row
+          divider={false}
+          title="清除本机数据…"
+          sub="删除全部助理、对话与偏好，回到首次启动的引导"
+          onClick={() => confirming.set(true)}
+          right={<Icons name="chevron-right" size={17} color="rgba(0,0,0,0.3)" />}
+        />
+      </Group>
+      <AlertDialog
+        open={() => confirming()}
+        onOpenChange={(open) => {
+          if (!open) confirming.set(false)
+        }}
+        heading="清除全部本机数据？"
+        body="所有助理、对话记录、偏好与连接设置会被删除，回到首次启动的引导。本机 pally 的任务历史（~/.pally）不受影响。此操作无法恢复。"
+        cancel="取消"
+        confirm="清除"
+        confirmVariant={5}
+        status="danger"
+        onConfirm={props.onResetAll}
+      />
+    </>
+  )
 }
 
 function NotificationsSection(props: SettingsProps) {
@@ -889,15 +923,9 @@ function BotsSection(props: SettingsProps) {
             return (
               <Row
                 divider={i === 0 ? false : undefined}
-                icon={<Avatar look={b} members={b.members} size={32} />}
+                icon={<Avatar look={b} size={32} />}
                 title={b.name}
-                sub={
-                  renamingId() === b.id
-                    ? undefined
-                    : b.members
-                      ? b.members.map((m) => m.name).join(", ")
-                      : `最近活跃 ${b.time}`
-                }
+                sub={renamingId() === b.id ? undefined : `最近活跃 ${b.time}`}
                 below={
                   <If when={renamingId() === b.id}>
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>

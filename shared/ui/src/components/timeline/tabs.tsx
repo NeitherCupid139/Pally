@@ -38,7 +38,7 @@ export function ComputerTab(props: { bot: () => Bot }) {
     >
       {/* 身份与连接状态 */}
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingTop: 4 }}>
-        <Avatar look={props.bot()} members={props.bot().members} size={34} />
+        <Avatar look={props.bot()} size={34} />
         <View style={{ minWidth: 0, flex: 1 }}>
           <Text style={{ numberOfLines: 1, fontSize: 14, fontWeight: "600" }}>
             {props.bot().name} 的本机运行时

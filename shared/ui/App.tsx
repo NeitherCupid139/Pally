@@ -250,42 +250,9 @@ export function App(): JSX.Element {
       messages: b.messages.map((m) => (m.id === msgId ? fn(m) : m)),
     }))
 
-  const setStatus = (id: string, status: "idle" | "working" | "needs-you" | "done") =>
-    update(id, (b) => ({ ...b, status }))
-
-  // 展示卡的动作只更新本地镜像状态（真正的高风险决定走宿主原生界面，
-  // 见 P0.11；卡片本身只有拿到数据才会渲染——mock 移除后默认没有数据）。
+  // 会话卡只剩一个动作：编辑/回填输入框（intelligent 卡的 @ToAssistant 同路）。
+  // 高风险决定（审批/授权）走宿主原生界面 → `pally` CLI，不在会话卡里。
   const actions: Actions = {
-    takeOver: () => {},
-    computerDone: () => {},
-    openComputer: () => {},
-    approve: (msgId) => {
-      patch(activeId(), msgId, (x) => (x.kind === "approval" ? { ...x, status: "approved" } : x))
-    },
-    decline: (msgId) => {
-      patch(activeId(), msgId, (x) => (x.kind === "approval" ? { ...x, status: "declined" } : x))
-    },
-    allow: (msgId, apps: AppId[]) => {
-      patch(activeId(), msgId, (x) =>
-        x.kind === "permission" ? { ...x, status: "allowed", granted: apps } : x,
-      )
-    },
-    deny: (msgId) => {
-      patch(activeId(), msgId, (x) => (x.kind === "permission" ? { ...x, status: "declined" } : x))
-    },
-    pickHotel: (msgId, hotelId) => {
-      patch(activeId(), msgId, (x) =>
-        x.kind === "hotels" ? { ...x, status: "booked", picked: hotelId } : x,
-      )
-    },
-    pickRide: (msgId, optionId) => {
-      patch(activeId(), msgId, (x) =>
-        x.kind === "ride" ? { ...x, status: "scheduled", picked: optionId } : x,
-      )
-    },
-    merge: (msgId) => {
-      patch(activeId(), msgId, (x) => (x.kind === "pr" ? { ...x, status: "merged" } : x))
-    },
     edit: (_msgId, text) => {
       composerDraft.set({ text, nonce: Date.now() })
     },
@@ -300,10 +267,10 @@ export function App(): JSX.Element {
   /** 「编辑消息」的草稿：nonce 变化即触发输入框回填一次（同一文本可重复编辑）。 */
   const composerDraft = signal<{ text: string; nonce: number } | null>(null)
 
-  const send = (text: string, attachment?: string, mode: "queue" | "steer" = "queue") => {
+  const send = (text: string, mode: "queue" | "steer" = "queue") => {
     const id = activeId()
     const msgId = uid()
-    push(id, { id: msgId, kind: "user", text, attachment, mode })
+    push(id, { id: msgId, kind: "user", text, mode })
     // 排队消息呈现在输入框上方
     queuedMessages.update((q) => [
       ...q,
@@ -537,12 +504,7 @@ export function App(): JSX.Element {
     activeId.set(id)
     mobileView.set("chat")
     deskHome.set(false)
-    update(id, (b) => ({
-      ...b,
-      unread: false,
-      // 打开会话即视为已读：同时解除「需要你」，气泡随之消失
-      status: b.status === "needs-you" ? "idle" : b.status,
-    }))
+    update(id, (b) => ({ ...b, unread: false }))
   }
 
   /** NewBotDialog / Onboarding 的收尾：建 Bot 并发第一条消息 + 权限卡。 */
@@ -561,7 +523,6 @@ export function App(): JSX.Element {
       color: d.color,
       shape: d.shape,
       face: d.face,
-      status: "idle",
       time: clock(),
       messages: [
         { id: uid(), kind: "system", text: `你创建了 ${d.name}` },
@@ -583,26 +544,20 @@ export function App(): JSX.Element {
     })
 
   const toggleUnread = (id: string) =>
-    update(id, (b) => {
-      const nextUnread = !b.unread
-      return {
-        ...b,
-        unread: nextUnread,
-        // 标为已读时同步解除「需要你」（否则置顶气泡会一直挂着）
-        status: !nextUnread && b.status === "needs-you" ? "idle" : b.status,
-      }
-    })
+    update(id, (b) => ({ ...b, unread: !b.unread }))
 
   const rename = (id: string, name: string) =>
     update(id, (b) => ({ ...b, name: name.trim() || b.name }))
 
   const remove = (id: string) => {
     const rest = bots().filter((b) => b.id !== id)
-    if (!rest.length) return
+    if (rest.length === bots().length) return
     bots.set(rest)
     if (activeId() === id) {
-      activeId.set(rest[0].id)
+      // 删空也合法（bot 列表本就从空开始）：回列表/首页空态，不留黑屏会话。
+      activeId.set(rest[0]?.id ?? "")
       mobileView.set("list")
+      if (!rest.length) deskHome.set(true)
     }
   }
 
@@ -643,6 +598,36 @@ export function App(): JSX.Element {
   const replayOnboarding = () => {
     clearOnboarded()
     closeDialog()
+    onboarded.set(false)
+  }
+
+  /** 「清除本机数据」：把本应用写进 Storage 的所有键清掉（助理 / 偏好 / 连接 /
+   *  首页布局 / 会话排队 / 侧栏宽度），回到首次启动的引导。**只动本应用的
+   *  存储**——`pally` CLI 侧的数据（任务历史，`~/.pally`）不归这里也清不到。
+   *  三个 loaded 信号不动：回填早已完成，随后各持久化 effect 会把默认值
+   *  重新写回 Storage（空列表 / 默认偏好），下次启动就是干净态。 */
+  const resetAll = () => {
+    for (const k of [
+      OB_KEY,
+      "bots.home.widgets",
+      "pally.automations",
+      "pally.bots",
+      "pally.connections",
+      "pally.prefs",
+      "pally.sidebar_width",
+    ]) {
+      void removeItem(k).catch(() => {})
+    }
+    bots.set([])
+    activeId.set("")
+    queuedMessages.set([])
+    prefs.set({ ...DEFAULT_PREFS })
+    connections.set({ ...INITIAL_CONNECTIONS })
+    closeDialog()
+    closeSearch()
+    closeSidePanel()
+    deskHome.set(true)
+    mobileView.set("list")
     onboarded.set(false)
   }
 
@@ -721,6 +706,7 @@ export function App(): JSX.Element {
           onRename={rename}
           onDelete={remove}
           onReplayOnboarding={replayOnboarding}
+          onResetAll={resetAll}
           onClose={closeDialog}
         />
       </Modal>
@@ -836,6 +822,7 @@ export function App(): JSX.Element {
           onRename={rename}
           onDelete={remove}
           onReplayOnboarding={replayOnboarding}
+          onResetAll={resetAll}
         />
       </If>
 

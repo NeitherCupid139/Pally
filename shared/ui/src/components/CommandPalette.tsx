@@ -245,7 +245,7 @@ export default function CommandPalette(props: CommandPaletteProps) {
               hoverStyle={{ backgroundColor: "rgba(0,0,0,0.05)" }}
             >
               <If when={item.kind === "bot" && !!item.bot}>
-                <Avatar look={item.bot!} members={item.bot!.members} size={30} />
+                <Avatar look={item.bot!} size={30} />
               </If>
               <If when={item.kind === "action"}>
                 <View

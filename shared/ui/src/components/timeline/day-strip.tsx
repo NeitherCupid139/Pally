@@ -6,7 +6,6 @@ import { getItem, setItem } from "../../store"
 import { bridgeCommand } from "../../bridge"
 import { CLI_BOT, type Task } from "../Tasks"
 import Avatar from "../Avatar"
-import ComputerScreen, { type Screen } from "../ComputerScreen"
 import { Text, View, signal, type JSX } from "nsh"
 import { PANEL, ACCENT, WEEKDAY_LONG, dateOf, dayLabel } from "./model"
 

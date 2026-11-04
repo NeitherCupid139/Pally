@@ -30,7 +30,7 @@ export function KanbanCard(props: {
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-        <Avatar look={t.bot} members={t.bot.members} size={20} />
+        <Avatar look={t.bot} size={20} />
         <Text style={{ numberOfLines: 1, flex: 1, fontSize: 12, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
           {t.bot.name}
         </Text>
@@ -46,9 +46,7 @@ export function KanbanCard(props: {
             <Text style={{ fontSize: 11, fontWeight: "500", color: "#fff" }}>去处理</Text>
           </View>
         ) : props.kind === "working" ? (
-          <Text style={{ fontSize: 11, color: "rgba(0,0,0,0.4)", fontVariant: ["tabular-nums"] }}>
-            {Math.round((t.progress ?? 0.1) * 100)}%
-          </Text>
+          <Spinner size={16} color="rgba(0,0,0,0.35)" />
         ) : (
           <View
             style={{
@@ -71,16 +69,7 @@ export function KanbanCard(props: {
 
       {props.kind === "working" ? (
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 2 }}>
-          <View style={{ height: 3.5, flex: 1, overflow: "hidden", borderRadius: 999, backgroundColor: "rgba(0,0,0,0.07)" }}>
-            <View
-              style={{
-                height: "100%",
-                borderRadius: 999,
-                backgroundColor: "#2F6BEA",
-                width: `${Math.max(6, (t.progress ?? 0.1) * 100)}%`,
-              }}
-            />
-          </View>
+          <Spinner size={13} color="#2F6BEA" />
           <Text style={{ numberOfLines: 1, maxWidth: "55%", fontSize: 11, color: "rgba(0,0,0,0.4)" }}>
             {t.detail}
           </Text>

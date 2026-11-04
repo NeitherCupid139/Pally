@@ -88,8 +88,7 @@ function drawDashEye(ctx: import("nsh").CanvasRenderingContext2D, cx: number, cy
 }
 
 function Single(props: Look & { size: number }) {
-  const shapeKey = props.shape === "group" ? "round" : props.shape
-  const body = BODY_PATHS[shapeKey] ?? BODY_PATHS.round
+  const body = BODY_PATHS[props.shape] ?? BODY_PATHS.round
   const k = props.size / 40
   return (
     <Canvas
@@ -121,27 +120,9 @@ function Single(props: Look & { size: number }) {
 
 export default function Avatar(props: {
   look: Look
-  members?: Look[]
   size?: number
 }) {
   const size = () => props.size ?? 40
-  const s = () => Math.round(size() * 0.56)
-  const ms = () => props.members ?? []
-  if (props.look.shape === "group" && ms().length) {
-    return (
-      <View style={{ width: size(), height: size(), flexShrink: 0, position: "relative" }}>
-        <View style={{ position: "absolute", left: size() / 2 - s() / 2, top: 0 }}>
-          <Single {...ms()[0]} size={s()} />
-        </View>
-        <View style={{ position: "absolute", bottom: 0, left: 0, borderRadius: 999, borderWidth: 2, borderColor: "#fafaf9" }}>
-          <Single {...ms()[1]} size={s()} />
-        </View>
-        <View style={{ position: "absolute", bottom: 0, right: 0, borderRadius: 999, borderWidth: 2, borderColor: "#fafaf9" }}>
-          <Single {...ms()[2]} size={s()} />
-        </View>
-      </View>
-    )
-  }
   return <Single {...props.look} size={size()} />
 }
 

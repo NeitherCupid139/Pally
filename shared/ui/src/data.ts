@@ -30,178 +30,25 @@ export type AppId =
   | "cloudflare"
   | "booking"
   | "uber"
-export type Shape = "round" | "blob" | "drop" | "group"
+export type Shape = "round" | "blob" | "drop"
 export type Face = "dash" | "dots"
-export type BotStatus = "idle" | "working" | "needs-you" | "done"
-export type StepState = "pending" | "running" | "done"
 
 export interface Look {
   color: string
   shape: Shape
   face: Face
 }
-export interface Step {
-  label: string
-  detail?: string
-  state: StepState
-}
-export interface Draft {
-  to: string
-  company: string
-  channel: "email" | "linkedin"
-  subject?: string
-  body: string
-}
-
-export interface Hotel {
-  id: string
-  name: string
-  area: string
-  note: string
-  rating: number
-  reviews: string
-  price: number
-  image: string
-  tags: string[]
-  address: string
-  room: string
-  /** Position on the 400×200 map */
-  pin: [number, number]
-  pick?: boolean
-}
-export interface RideOption {
-  id: string
-  name: string
-  desc: string
-  price: string
-  seats: number
-}
-export interface Place {
-  name: string
-  sub: string
-}
-export interface DiffLine {
-  t: "hunk" | "ctx" | "add" | "del"
-  n?: number
-  s: string
-}
-export interface DiffFile {
-  path: string
-  add: number
-  del: number
-  lines: DiffLine[]
-}
-export interface Metric {
-  label: string
-  before?: string
-  value: string
-}
 
 type MessageBody = {
   id: string
   kind: "user"
   text: string
-  attachment?: string
   mode?: "queue" | "steer"
 } | {
   id: string
   kind: "bot"
   text: string
-  from?: string
-  chips?: { app: AppId; ok: boolean }[]
 } | { id: string; kind: "system"; text: string } | {
-  id: string
-  kind: "computer"
-  task: string
-  status: "control" | "done"
-  doneAt?: string
-} | {
-  id: string
-  kind: "progress"
-  title: string
-  steps: Step[]
-  done: boolean
-  duration?: string
-} | {
-  id: string
-  kind: "approval"
-  title: string
-  body: string
-  details?: { label: string; value: string }[]
-  drafts?: Draft[]
-  total?: number
-  footnote?: string
-  primary: string
-  status: "pending" | "approved" | "declined"
-  flow?: "sales"
-} | {
-  id: string
-  kind: "permission"
-  apps: { app: AppId; scope: string }[]
-  status: "pending" | "allowed" | "declined"
-  granted?: AppId[]
-} | {
-  id: string
-  kind: "report"
-  title: string
-  stats: { label: string; value: string }[]
-  rows: { title: string; meta: string }[]
-  note?: string
-} | {
-  id: string
-  kind: "hotels"
-  city: string
-  dates: string
-  nights: number
-  guests: string
-  options: Hotel[]
-  status: "choosing" | "booked"
-  picked?: string
-  confirmation?: string
-} | {
-  id: string
-  kind: "ride"
-  from: Place
-  to: Place
-  when: string
-  distance: string
-  options: RideOption[]
-  status: "choosing" | "scheduled"
-  picked?: string
-  driver?: {
-    name: string
-    initials: string
-    rating: string
-    car: string
-    plate: string
-    note: string
-  }
-} | {
-  id: string
-  kind: "pr"
-  repo: string
-  number: number
-  title: string
-  branch: string
-  base: string
-  files: DiffFile[]
-  checks: { name: string; detail: string }[]
-  status: "open" | "merged"
-  mergedAt?: string
-} | {
-  id: string
-  kind: "deploy"
-  worker: string
-  env: string
-  url: string
-  stage: 0 | 1 | 2 | 3
-  live: boolean
-  rollout: number
-  logs: string[]
-  version?: string
-  metrics?: Metric[]
-  at?: string
-} | {
   /** Intelligent UI：模型输出的一段 OpenUI 声明式程序，渲染成可交互界面。 */
   id: string
   kind: "intelligent"
@@ -217,8 +64,6 @@ export interface Bot extends Look {
   id: string
   name: string
   desc?: string
-  members?: (Look & { name: string })[]
-  status: BotStatus
   time: string
   unread?: boolean
   pinned?: boolean
@@ -434,27 +279,7 @@ export const INITIAL_CONNECTIONS: Record<AppId, boolean> = {
   uber: false,
 }
 
-const C = {
-  chief: { color: "#2DB39A", shape: "round", face: "dash" },
-  sales: { color: "#F7953B", shape: "round", face: "dots" },
-  inbox: { color: "#5865F2", shape: "blob", face: "dash" },
-  account: { color: "#8B5CF6", shape: "drop", face: "dash" },
-  talent: { color: "#1F6FF2", shape: "round", face: "dash" },
-  expense: { color: "#F4602D", shape: "round", face: "dash" },
-  trip: { color: "#0EA5C6", shape: "drop", face: "dots" },
-  dev: { color: "#232326", shape: "blob", face: "dots" },
-} satisfies Record<string, Look>
-
-/** 引导页的头像装饰素材（只是外观，不是任何真实/演示 Bot）。 */
-export const ONBOARDING_LOOKS: (Look & { id: string; name: string })[] = [
-  { id: "chief", name: "主管", ...C.chief },
-  { id: "sales", name: "销售外呼", ...C.sales },
-  { id: "talent", name: "寻才", ...C.talent },
-  { id: "inbox", name: "收件箱管家", ...C.inbox },
-  { id: "account", name: "客户经理", ...C.account },
-  { id: "expense", name: "报销管家", ...C.expense },
-]
-
+/** 新建助理的预设配色。 */
 export const COLORS = [
   "#F7953B",
   "#2DB39A",

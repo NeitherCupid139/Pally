@@ -10,11 +10,15 @@ case "$profile" in
     *) echo "usage: ./make-app.sh [debug|release]" >&2; exit 2 ;;
 esac
 
-bin="target/$profile/pally-desktop"
 app="build/Pally.app"
 
-if [ ! -x "$bin" ]; then
-    echo "missing $bin - run: cargo build --release" >&2
+# cargo 工作区的产物在仓库根 target/（共享），成员本地 target/ 只在单独构建时才有。
+if [ -x "target/$profile/pally-desktop" ]; then
+    bin="target/$profile/pally-desktop"
+elif [ -x "../../target/$profile/pally-desktop" ]; then
+    bin="../../target/$profile/pally-desktop"
+else
+    echo "missing pally-desktop ($profile) - run: cargo build" >&2
     exit 1
 fi
 

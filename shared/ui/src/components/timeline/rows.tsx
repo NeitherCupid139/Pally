@@ -6,7 +6,6 @@ import { getItem, setItem } from "../../store"
 import { bridgeCommand } from "../../bridge"
 import { CLI_BOT, type Task } from "../Tasks"
 import Avatar from "../Avatar"
-import ComputerScreen, { type Screen } from "../ComputerScreen"
 import { Text, View, signal, type JSX } from "nsh"
 import { PANEL, ACCENT, LOOK, WEEKDAY_LONG, dateOf, nowHHMM, type Entry } from "./model"
 
@@ -143,7 +142,7 @@ export function TimelineRow(props: {
           </View>
         ) : bot !== null ? (
           <View style={{ flexShrink: 0, flexDirection: "row", alignItems: "center", gap: 5 }}>
-            <Avatar look={bot} members={bot.members} size={20} />
+            <Avatar look={bot} size={20} />
             <Text style={{ numberOfLines: 1, maxWidth: 54, fontSize: 11, color: "rgba(0,0,0,0.4)" }}>
               {bot.name}
             </Text>
