@@ -1,47 +1,79 @@
 # apps/desktop —— Pally 桌面宿主壳（macOS）
 
-ROADMAP **P0.10 + P0.11**（macOS 半边）。Rust + AppKit：主窗口嵌入
-[`nsh-platform-macos`](https://crates.io/crates/nsh-platform-macos) 的
-`AppView`，另以**宿主原生组件**提供高风险界面。**零业务逻辑**。
+Rust + AppKit。主窗口嵌入 NSH（[https://nsh.dev/](https://nsh.dev/)）的
+[`nsh-platform-macos`](https://crates.io/crates/nsh-platform-macos) `AppView`，
+高风险界面由宿主原生组件提供。**零业务逻辑**：风险等级、参数哈希、
+任务状态、审批判定全部在 `apps/cli` 的 `pally`。对应 ROADMAP P0.10（嵌入）
+与 P0.11（原生高风险界面）。
 
 ## 它做什么
 
-1. **构建期**（`build.rs`）：调 `nsh build --release` 把 `shared/ui` 编译成
-   **三份 bundle**（主包 `App.tsx` + 弹窗入口 `DialogsSettings.tsx` /
-   `DialogsNewBot.tsx`），`include_str!` 进二进制 —— **首方模块随包内置，
-   不走签名下载**（P0 只跑首方随包模块，ROADMAP §1.3）。
-2. **主窗口**（`src/main.rs`）：NSH 模块的展示面（会话 / 任务 / 设置等
-   低风险界面）。菜单栏由本壳自持（应用 / 高风险 / Edit / Window）。
-3. **能力授予**：最小集（`src/main.rs` 的 `GRANTED`）——只放行
-   `images.unsplash.com`；clipboard / webview / statusBar 不授，
-   **loopback 网络绝不授**（否则模块可能摸到本地 IPC）。必须与
-   `apps/mobile/Pally/HomeViewController.swift` 保持一致。
-4. **原生高风险界面**（P0.11，`src/panels.rs`，不经 TSX 沙箱）：
-   - 菜单「审批…」（⇧⌘A）：逐条 `NSAlert` 强确认，展示 action / resource /
-     风险等级 / 参数哈希 / 剩余有效期；R3 用原生安全输入采集二次认证。
-   - 菜单「密钥设置…」（⌘,）：原生安全输入保存 / 清除模型 API Key；
-     状态只显示「已配置 + 长度 + 后端」，永不回显明文。
-5. **IPC 客户端**（`src/ipc.rs`）：只连 `pally serve` 的 loopback 端口，
-   地址与 token 读 `~/.pally/ipc.json`（CLI 启动时写入，0600）；
-   `approval.*` / `secret.set` / `secret.clear` 请求带 `x-pally-native: 1`。
-6. **宿主原生组件：已整批撤销（2026-10-27，人工指示）**。原先在这里注册的
-   `PallyBridge`（CLI 数据桥：2s 轮询 IPC 推 `snapshot` / 模型导入）、
-   `PallyGlassButton` / `PallyProminentGlassButton` / `PallyNativeSwitch`
-   （顶栏玻璃与原生开关）、玻璃外壳（`PallyGlassSurface` / `PallyGlassSegmented` /
-   `PallySearchField` / `PallySidebar` / 能力探针）、`PallySFSymbol`（画廊图标）
-   全部删除（`src/bridge.rs` / `src/glass.rs` / `src/chrome.rs`）。壳现在只做
-   开窗 + 嵌 `AppView` + 授权 + 高风险原生面板。模块侧未注册的原生元素是空
-   视图、`hasNative(...)` 恒 false，于是图标一律 `<Canvas>` 画 lucide、玻璃走
-   TSX 自绘；**CLI 数据通道目前没有宿主实现**，任务页「本机任务」段与模型导入
-   卡因此不再出现（要接回来见 `docs/API_SPEC.md` §9 的桥契约）。
-7. **空 unified 工具栏**（`build_main_window`，2026-10-22）：主窗口挂一个
-   无内容的 `NSToolbar`（`.unified`）。AppKit 原生把标题栏撑到 52pt、
-   红绿灯中心 26pt——与模块 `setTitleBar({ style: "hidden", height: 52 })` 的居中目标重合，
-   nsh 的重排全部变 no-op。没有它，双击缩放的动画边界上 AppKit 会按裸
-   标题栏（32pt/中心 16pt）重排红绿灯、nsh 的 frame 观察者再拉回，两边
-   拉扯 = 红绿灯抖动（人工报告）。工具栏无 item，窗口外观与没有它时一致。
-风险等级、参数哈希、任务状态全部由 `pally` CLI 决定；壳只展示事实、
-收集决定。CLI 未运行时菜单项会弹「先启动 `pally serve`」。
+1. **构建期**（`build.rs`）：用与仓库根 `.nsh-version` **严格比对**的 `nsh`
+   CLI 执行 `nsh build shared/ui --release`，把产出的 `bundle.nshc` 以
+   `include_bytes!` 嵌进二进制；同一轮把 `apps/gallery` 编成画廊包
+   （`src/gallery.rs` 内嵌），并把资源拷到 `apps/desktop/assets/`（生成目录，
+   不入库）。内置的首方模块不依赖下载；签名的下载包是可选增强（见第 8 条）。
+   `nsh` 缺失或版本不等于 `.nsh-version` 时构建直接失败；`NSH_ALLOW_STUB=1`
+   只用于无 `nsh` 环境跑 Rust 单测，产物带 `PALLY_NSH_STUB` 标记，不能运行界面。
+2. **主窗口与菜单**（`src/main.rs`）：`1200×800` 的 `NSWindow`，标题 `Pally`，
+   内容视图是 `AppView`（会话 / 任务 / 设置等低风险界面）。菜单栏由本壳自持：
+   `Pally`（关于 / 退出）、`高风险`（审批… ⇧⌘A、密钥设置… ⌘,）、
+   `开发`（组件画廊… ⌥⌘G）、`编辑`、`窗口`。
+3. **能力授予**：`GRANTED` 是 `shared/host-capabilities.json` 的 `include_str!`，
+   当前授予 `clipboard`（消息「复制」，纯本机写入、用户主动触发）与
+   `network.hosts: ["images.unsplash.com"]`。webview / statusBar 不授，
+   **loopback 网络绝不授**（否则模块可能摸到本地 IPC）。该 JSON 是两端单一真源，
+   iOS 由 `apps/mobile/scripts/sync.sh` 拷进包资源。`grant_tests` 断言白名单
+   不含 loopback，且不含 webview / statusBar / openUrl / keychain / fs / process。
+4. **原生高风险界面**（`src/panels.rs`，不经 TSX 沙箱）：
+   - 「审批…」：`GET /v1/approval/list` 逐条 `NSAlert` 强确认，展示 action /
+     resource / 风险等级 / 参数哈希（CLI 给什么展示什么，壳不算哈希）/
+     剩余有效期；`requires_second_factor` 为真时用 `NSSecureTextField` 采集
+     本机登录密码，决定发往 `POST /v1/approval/decide`。风险等级与是否需要
+     二次认证由 CLI 决定，壳不判断。
+   - 「密钥设置…」：`GET /v1/secret/status` 只显示「已配置 + 长度 + 后端」或
+     「未配置」，永不回显明文；输入走 `NSSecureTextField`，保存发往
+     `POST /v1/secret/set`，清除走 `secret.clear`（清除前再弹一次确认）。
+   - `approval.*` / `secret.set` / `secret.clear` 请求都带 `x-pally-native: 1`。
+5. **IPC 客户端**（`src/ipc.rs`）：只连 `pally serve`。地址与 token 读
+   `~/.pally/ipc.json`（CLI 启动时写入，0600）；本机 TCP 优先，连不上且
+   `ipc.json` 配了 `relay: { base, agent_device_id, token }` 时回退
+   `{base}/c/{agent_device_id}/…` 的 HTTPS 数据面，带 `x-pally-token` /
+   `x-pally-device`，原生请求透传 `x-pally-native: 1`。读写超时各 10s。
+6. **宿主原生组件：只注册 `PallyBridge`**（`src/bridge.rs`）。它是 `0×0`
+   隐形视图，也是 `native_components()` 里唯一的注册项。
+   - 宿主 → 模块：后台线程每 2s 探测 `GET /v1/sync/latest`，事件 id 前进才
+     重拉九段列表（任务 / 审批 / 建议 / 联邦收件箱 / 联邦对端 / 邮件 / 提醒 /
+     日历 / 本机资源），内容变化时 `emit("snapshot", JSON 字符串)`；
+     连续失败退避到 10s。
+   - 模块 → 宿主：`createTask`、`modelImportScan`、`modelImportApply`、
+     `decideApproval`、`cancelTask`、`taskDetail`、`steerTask`、`suggestDecide`、
+     `fedMarkRead`、`fedShare`；回推 `modelImports` / `modelImportDone` /
+     `taskDetail` / `suggestDecided`。
+   - 审批决定只进原生界面：`decideApproval` 取该条详情后走 `panels.rs`。
+   - 玻璃按钮、开关、搜索框、SF Symbol 等原生控件**不注册**。模块侧这些
+     元素是空视图、`hasNative(...)` 为 false，图标由 `<Canvas>` 画 lucide、
+     玻璃由 TSX 自绘。iOS 壳的注册范围不同（多出 `PallyProminentGlassButton`
+     与 Layer 3 玻璃组件），见 [apps/mobile/README.md](../mobile/README.md)。
+7. **窗口装饰**（`build_main_window`）：主窗口挂一个无 item 的 `.unified`
+   `NSToolbar`。AppKit 因此把标题栏维持为 52pt、红绿灯中心 26pt，与模块
+   `setTitleBar({ style: "hidden", height: 52 })` 的目标重合，nsh 的重排全部
+   成为 no-op；没有它，双击缩放的动画边界上 AppKit 会按裸标题栏
+   （32pt / 中心 16pt）重排、nsh 的 frame 观察者再拉回，红绿灯抖动。
+   工具栏无 item，窗口外观不因此改变。
+8. **签名下发**（`src/packages.rs` + `trust/`）：启动时读信任材料
+   （`PALLY_TRUST_DIR` → 可执行文件旁的 `trust/` → 源码树），
+   `~/Library/Application Support/Pally/packages/*.nshpkg` 中有验签通过的包就
+   优先运行，1.5s 后 `accept_latest` 接受该 build；无包 / 验签失败 / 无信任根
+   时回退随包内置模块。信任材料格式、离线吊销与轮换规则见
+   [trust/README.md](trust/README.md)。
+9. **组件画廊与沙箱限额**（`src/gallery.rs`、`src/limits.rs`）：`开发 →
+   组件画廊…` 打开 `960×720` 窗口，加载构建期内嵌的 `apps/gallery` 包，
+   不注册宿主组件；窗口关闭即释放，下次重建。限额按屏分档：主 app
+   768 MB / 400k 节点；画廊 512 MB / 600k 节点 / 单次调用预算 3s。
+
+风险等级、参数哈希、任务状态全部由 `pally` CLI 决定；壳只展示事实、收集决定。
+CLI 未运行时菜单项会弹「先启动 `pally serve`」。
 
 ## 命令
 
@@ -53,24 +85,28 @@ cargo run                # 直接跑（窗口）
 
 # 界面热更新（改 TSX 不用重编壳）：
 # 终端 A：cd shared/ui && nsh dev --server-only     # 打印 ws://127.0.0.1:8790/ws
-# 终端 B：cargo run --features dev-ui               # 另一终端；窗口里带 PALLY_DEV_UI=1
+# 终端 B：cargo run --features dev-ui               # PALLY_DEV_UI 可指定别的 ws 地址
 PALLY_DEV_UI=1 cargo run --features dev-ui
+
+# 无 GUI 环境下验证桥的 IPC 流量（--assert 供 CI 用）
+./scripts/observe-bridge.sh --assert
 ```
 
-前置：`nsh` CLI 在 PATH 上（`curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v0.3.0 sh`，
-版本锁 0.3.0，见 `docs/TECH_STACK.md` §7）。macOS 14+（液态玻璃顶栏按钮需 macOS 26+，
-更低版本自动退回 TSX 按钮）。
+前置：`nsh` CLI 在 PATH 上（`curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v$(cat .nsh-version) sh`，
+单一真源是仓库根 `.nsh-version`，见
+[docs/TECH_STACK.md](../../docs/TECH_STACK.md) §7）。macOS 14+。
 
-改 `shared/ui` 的 TSX 后必须重新 `cargo build`：模块是 `include_str!` 进
-二进制的，只跑 `nsh build` 不会更新壳。
+`--features dev-ui` 只用于迭代界面：窗口、菜单、能力集与包体由 nsh 的开发宿主
+决定，不用于生产。改 `shared/ui` 的 TSX 后必须重新 `cargo build`：模块是
+`include_bytes!` 进二进制的，只跑 `nsh build` 不会更新壳。
 
 ## 边界（不得违反）
 
 1. 壳里零业务逻辑：风险等级 / 该不该执行 / 任务状态由 `pally` CLI 决定。
-2. 能力授予只收不放：本文件里的 `GRANTED` 是上限，UI 声明再多也拿不到；
+2. 能力授予只收不放：`shared/host-capabilities.json` 是上限，UI 声明再多也拿不到；
    loopback 网络永不授予。
-3. 高危界面（审批、密钥、R3 二次认证）只由 `panels.rs` 的原生组件渲染
-   （P0.11），不走 TSX 模块；`approval.*` / `grant.*` / `device.*`
-   永不授予 TSX 模块。
-4. Windows / Linux / GPUI 后端按 `docs/TECH_STACK.md` §2 在各自本机构建，
-   本 crate 仅锁 macOS（`nsh-platform-macos` 其余平台为空实现）。
+3. 高危界面（审批、密钥、二次认证）只由 `panels.rs` 的原生组件渲染，不走 TSX
+   模块；`approval.*` / `grant.*` / `device.*` 永不授予 TSX 模块。
+4. Windows / Linux / GPUI 后端在各自本机构建（见
+   [docs/TECH_STACK.md](../../docs/TECH_STACK.md) §2），本 crate 仅锁 macOS
+   （`nsh-platform-macos` 其余平台为空实现）。

@@ -1,15 +1,15 @@
-# Pally
+# Pally — 以自带 Agent Runtime 为核心的个人 Agent
 
 个人 Agent —— 以**你自己（或专属托管）的 Agent Runtime** 为核心，跨端访问、主动服务，并在授权下与其他 Agent 协作。
 
-> **状态：0.x 草案期（P0 进行中）。** CLI 已能独立跑通闭环；展示壳 macOS / iOS 最小可用。
-> 文档与实现同步以 [`docs/`](docs/README.md) 为准；未实测的性能 / 成本 / 并发一律不作承诺。
+需求以 [`docs/PRD.md`](docs/PRD.md) 为唯一权威，进度与交付阶段见 [`docs/ROADMAP.md`](docs/ROADMAP.md)；
+未实测的性能 / 成本 / 并发一律不作承诺。
 
 ---
 
-## 核心设计
+## 是什么
 
-一句话：**`apps/cli` 是唯一的后端与业务层；其他目录都是「展示」（UI 壳）或「中转」（relay）。**
+一句话：**`apps/cli` 是唯一的后端与业务层；其他目录都是「展示」（UI 壳 / 组件库）或「中转」（relay）。**
 
 四条硬边界（详见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) §0）：
 
@@ -20,28 +20,35 @@
 
 其它关键口径：
 
-- **BYOM**（Bring Your Own Machine，自带机器）与 **BYOK**（自带模型 API Key）分别定义、可组合；**不设 BYOS**（自托管部署并入 BYOM）。
+- **BYOM**（Bring Your Own Machine，自带机器）与 **BYOK**（自带模型 API Key）分别定义、可组合；**不设 BYOS**（自托管部署并入 BYOM，ADR-0001）。
 - UI 用 **NSH（[Native Shell](https://nsh.dev/)）**：TSX 模块跑在 Rust runtime 上，由各平台**原生控件**绘制，一套代码覆盖 iOS / Android / macOS / Windows / Linux / GPUI / Web。
 - **不引入** Tauri / Electron / React Native，也**不允许第二个 JavaScript 运行时**。
 
 ---
 
-## 仓库结构
+## 目录
 
 ```
 Pally/
+├── Cargo.toml      # 顶层 workspace（members: apps/cli + apps/desktop）
+├── .nsh-version    # nsh 版本锁单一真源（`build.rs` 与 iOS `sync.sh` 同读）
+├── nsh             # 工作区命令路由脚本（`./nsh setup` 后接管仓库内 nsh 命令）
 ├── apps/
-│   ├── cli/        # ★ 后端本体：Rust Agent Runtime（`pally` CLI）  —— 唯一业务逻辑
-│   ├── desktop/    # NSH 宿主壳（macOS / AppKit）
-│   ├── mobile/     # NSH 宿主壳（iOS / UIKit）
-│   ├── web/        # NSH 宿主壳（HTML）                            [空目录，待建]
-│   └── server/     # 仅中转：控制面 + Relay（仅骨架）
+│   ├── cli/        # ★ 后端本体：Rust Agent Runtime（`pally` CLI，lib + bin）—— 唯一业务逻辑
+│   ├── desktop/    # NSH 宿主壳（macOS / AppKit，`pally-desktop`）
+│   ├── mobile/     # NSH 宿主壳（iOS / UIKit，Swift + xcodegen 工程）
+│   ├── gallery/    # 组件画廊（NSH TSX 独立 app，开发用，不进生产路径）
+│   └── server/     # 仅中转：控制面 + Relay（TypeScript / Cloudflare Workers）
 ├── shared/
-│   └── ui/         # NSH TSX 模块（被上面三个宿主共享；禁 react/react-dom）
+│   ├── ui/         # NSH TSX 模块（主 app；禁 react/react-dom）
+│   ├── components/ # Layer 3 组件库：外壳组件 + Kit 套件 + 图标
+│   └── host-capabilities.json  # 宿主能力授予清单（模块 grant 的唯一真源）
 └── docs/           # 文档中心（入口：docs/README.md）
 ```
 
 各目录另有自己的 README，记该目录的用法与边界。生产路径说明见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) §1。
+
+**未实现**：Android 壳（`apps/mobile` 目前只有 iOS）与 `apps/web`。
 
 ---
 
@@ -52,11 +59,11 @@ Pally/
 | 用途 | 依赖 | 版本 / 说明 |
 | --- | --- | --- |
 | CLI 与桌面壳 | Rust | `stable`（`rust-toolchain.toml` 锁 `rustfmt` + `clippy`），MSRV ≥ 1.78 |
-| UI 与桌面壳构建 | `nsh` CLI | `0.3.0`（`curl -fsSL https://nsh.dev/install.sh \| NSH_VERSION=v0.3.0 sh`） |
+| UI、桌面壳与画廊构建 | `nsh` CLI | 版本以仓库根 `.nsh-version` 为准；`curl -fsSL https://nsh.dev/install.sh \| NSH_VERSION=v$(cat .nsh-version) sh` |
 | iOS 壳 | Xcode + iOS Simulator + `xcodegen` | 最低 iOS 15.0 |
-| 中转骨架（可选） | `pnpm` + Cloudflare `wrangler` | P0 只放骨架，不部署 |
+| 中转层（可选） | Node + `pnpm` + Cloudflare `wrangler` | `wrangler dev` 可本地跑通 |
 
-> 💡 **工作区命令路由**：仓库提供 `./nsh` 路由器。执行一次 `./nsh setup`（写入 `~/.zshrc` 拦截函数）后，在仓库内可直接执行：
+> **工作区命令路由**：仓库提供 `./nsh` 路由器。执行一次 `./nsh setup`（写入 `~/.zshrc` 拦截函数）后，在仓库内可直接执行：
 > - `nsh run desktop`（运行桌面宿主壳）
 > - `nsh run cli [subcommand]` 或 `nsh run serve`（运行 Agent CLI 运行时 / IPC 服务）
 > - `nsh run ui` / `nsh run gallery`（运行 TSX 界面 / 组件画廊）
@@ -83,7 +90,7 @@ cargo run -- audit              # 审计回溯
 # 终端 A：启动本地 IPC（仅 loopback）
 cd apps/cli && cargo run -- serve
 
-# 终端 B：构建并运行（build.rs 会把 shared/ui 编成三份 bundle 内嵌进二进制）
+# 终端 B：构建并运行（build.rs 会把 shared/ui 与 apps/gallery 编成 bundle 内嵌进二进制）
 cd apps/desktop && cargo build && cargo run
 ```
 
@@ -93,7 +100,7 @@ cd apps/desktop && cargo build && cargo run
 
 ```bash
 cd apps/mobile
-./scripts/sync.sh          # 拷 NativeShell.xcframework + nsh build shared/ui
+./scripts/sync.sh          # 拷 NativeShell.xcframework + nsh build shared/ui 与 apps/gallery
 xcodegen generate          # 由 project.yml 生成 Xcode 工程
 xcodebuild -project Pally.xcodeproj -scheme Pally \
   -destination 'platform=iOS Simulator,name=iPhone 17' build
@@ -111,23 +118,47 @@ nsh run                    # 在开发宿主里跑
 
 详见 [`shared/ui/README.md`](shared/ui/README.md)。
 
-### 5) 中转骨架（可选）
+### 5) 中转层（可选）
 
 ```bash
 cd apps/server
 pnpm install && pnpm check # tsc --noEmit
-pnpm dev                   # wrangler dev（业务路由返回 501）
+pnpm dev                   # wrangler dev，http://localhost:8787
 ```
 
 详见 [`apps/server/README.md`](apps/server/README.md)。
 
 ---
 
-## 尚未实现（诚实清单）
+## 构建
 
-- **Android 壳**（`apps/mobile` 目前只有 iOS）与 **`apps/web`**（空目录）。
-- **Relay / 托管 / 主动服务 / 跨 Bot 共享 / 多 Agent 编排**（P1–P3，见 [`docs/ROADMAP.md`](docs/ROADMAP.md)）。
-- **Connector Host** 与 **Federation**；`grant.*` 的对外接口。
+| 目标 | 命令 | 产物 |
+| --- | --- | --- |
+| CLI | `cd apps/cli && cargo build`（或仓库根 `cargo build --workspace`） | `target/debug/pally` |
+| 桌面壳 | `cd apps/desktop && cargo build` | 需 PATH 上有版本匹配的 `nsh`（`build.rs` 编译 `shared/ui` 与 `apps/gallery` 并内嵌） |
+| 桌面 `.app` | `cd apps/desktop && ./make-app.sh release` | `apps/desktop/build/Pally.app` |
+| TSX 模块 | `nsh build shared/ui` / `nsh build apps/gallery` | `bundle.nshc` |
+| iOS 壳 | `cd apps/mobile && ./scripts/sync.sh && xcodegen generate`，再 `xcodebuild build` | 模拟器 / 真机 app |
+| 中转层 | `cd apps/server && pnpm install && pnpm run deploy`（`wrangler deploy`） | Workers + D1 + Durable Object |
+
+打包、部署与升级细节见 [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)。
+
+---
+
+## 测试
+
+| 范围 | 数量 | 命令 |
+| --- | --- | --- |
+| `apps/cli` lib 单测 | 95 | `cargo test -p pally --lib` |
+| `apps/cli` 集成与契约 | 16（`e2e_task` 5 / `contract_api` 10 / `contract_snapshot` 1） | `cargo test -p pally`（契约快照有意变更时 `PALLY_UPDATE_CONTRACT=1` 重生成） |
+| `apps/desktop` | 9 | `cd apps/desktop && cargo test` |
+| `shared/ui` | 2（headless） | `cd shared/ui && nsh test tests/ui.test.tsx` |
+| iOS 壳 | 13（XCUITest；3 项实时用例需运行中的 `pally serve`，缺失即跳过） | `cd apps/mobile && xcodebuild -project Pally.xcodeproj -scheme Pally -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 17' test` |
+| server | 本机端到端冒烟 | `cd apps/server && ./scripts/smoke-local.sh` |
+
+静态门禁与 CI 五个 job（`rust` / `tsx` / `server` / `ios-ui` / `desktop-bridge`）见
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) 与 [`docs/TESTING.md`](docs/TESTING.md)。
+视觉验收与真机 / 真云项不在 CI 能力内，执行手册见 [`docs/ACCEPTANCE-RUNBOOK.md`](docs/ACCEPTANCE-RUNBOOK.md)。
 
 ---
 
@@ -144,6 +175,7 @@ pnpm dev                   # wrangler dev（业务路由返回 501）
 | 运行时怎么实现、`rpi` 边界在哪 | [`docs/AGENT_RUNTIME.md`](docs/AGENT_RUNTIME.md) |
 | 数据怎么存、表结构是什么 | [`docs/DATA_MODEL.md`](docs/DATA_MODEL.md) |
 | CLI / 宿主桥的接口契约 | [`docs/API_SPEC.md`](docs/API_SPEC.md) |
+| 数据面线路协议 | [`docs/PROTOCOL.md`](docs/PROTOCOL.md) |
 | 权限、风险分级与审批 | [`docs/PERMISSIONS.md`](docs/PERMISSIONS.md) |
 | 多任务、跨 Bot 与多 Agent | [`docs/MULTI_AGENT.md`](docs/MULTI_AGENT.md) |
 | 怎么测 | [`docs/TESTING.md`](docs/TESTING.md) |

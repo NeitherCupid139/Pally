@@ -1,33 +1,39 @@
-# shared/components —— Layer 3 组件库（液态玻璃外壳）
+# shared/components —— Layer 3 组件库（液态玻璃外壳 + Kit 套件）
 
-Pally 的**第三层**：苹果风格的**外壳组件（chrome）**——工具栏、玻璃条、玻璃按钮、
-面板、侧栏、浮层。**平台原生优先**。被 `apps/gallery`（画廊）与 `shared/ui`（主 app）共用。
+Pally 的**第三层**：苹果风格的**外壳组件（chrome）**——工具栏、玻璃条、玻璃按钮、面板、
+侧栏、浮层，以及 Pally 自有的 **Kit 组件套件**（`src/kit/`）。**平台原生优先**。
+被 `apps/gallery`（画廊）与 `shared/ui`（主 app）共用。
 
-> 基础控件（开关、输入框、复选框…）**不在本库**：它们用 `nsh/base` 或宿主原生控件直接做，
-> 不值得再包一层。
+> 基础控件（开关、输入框、复选框…）不在这一层重写：行为取 `nsh/base`，外观用本库的
+> `tokens.ts` / `kit/`。
 
 ## 三层模型
 
 | 层                    | 来源       | 负责什么                                                                 | 不负责什么                   |
 | --------------------- | ---------- | ------------------------------------------------------------------------ | ---------------------------- |
 | 1 · primitives        | `nsh`      | 布局与绘制（`View` / `Text` / `Scroll` / `Input` / `Canvas`…）           | 行为、无障碍、外观主题       |
-| 2 · unstyled base     | `nsh/base` | 交互行为与无障碍（`Popover` / `Menu` / `Sheet` / `Tabs`…），**没有外观** | 颜色、圆角、材质             |
-| 3 · component library | 本目录     | 液态玻璃外壳、布局与变体、原生分流                                       | 自己重写按压/键盘/无障碍逻辑 |
+| 2 · unstyled base     | `nsh/base` | 交互行为与无障碍（`Popover` / `Menu` / `Sheet` / `Tabs` / `Input`…），**没有外观** | 颜色、圆角、材质             |
+| 3 · component library | 本目录     | 液态玻璃外壳、Kit 套件、布局与变体、原生分流                              | 自己重写按压/键盘/无障碍逻辑 |
+
+`src/catalog.ts` 把同一套模型做成数据（`sources` / `hostComponents` / `primitives` /
+`baseComponents` / `layer3`），并由 `index.ts` 导出；画廊当前未消费它。
 
 ## 目录
 
 ```
+gen-icons.mjs               # 图标数据生成器（见下节）
+
 src/
   tokens.ts                 # 颜色/圆角/间距/玻璃数值（原生侧照同一组数值）
   glass.ts                  # 玻璃材质的 TSX 兜底样式
   native.tsx                # 原生适配层：能力探针 + 原生组件绑定 + hasNative()
-  icons-data.ts             # 图标数据（生成物：lucide 1.62.0 全量 1908 个字形，只有画廊 Icons 页用）
-  icons-used.ts             # 图标子集（生成物：两个 app 源码里真的出现过的名字，`Icons` 吃它）
+  icons-data.ts             # 图标数据（生成物：lucide 1.62.0 全量 1908 个字形）
+  icons-used.ts             # 图标子集（生成物：两个 app 源码里出现过的 140 个名字）
   icons-brand.ts            # 实心品牌标（GitHub 等，手写）
   sf-symbols.ts             # lucide 名 → SF Symbol 名白名单（手写，只写真实符号）
   icon-base.tsx             # 画法 + createIcons(table) 工厂（Canvas/Path2D、SF 分流、实心/描边）
   Icons.tsx                 # `createIcons(icons-used)` 的实例：画廊与主 app 共用的 `<Icons>`
-  manifest.ts               # 组件清单（画廊据它渲染）
+  catalog.ts                # 三来源模型（nsh / nsh/base / host）与 layer3 清单
   GlassSurface.tsx          # 玻璃材质底（铺在内容后面）
   GlassPanel.tsx            # 玻璃容器
   GlassBar.tsx              # 悬浮玻璃条
@@ -36,30 +42,57 @@ src/
   GlassSegmentedControl.tsx # 玻璃分段控件
   GlassSearchField.tsx      # 玻璃搜索框
   GlassSidebar.tsx          # 侧栏
+  GlassSwitch.tsx           # 开关（macOS 走 `PallyNativeSwitch`，其它端用 `nsh/base` 的 `Switch`）
   GlassPopover.tsx          # 玻璃浮层
   GlassMenu.tsx             # 玻璃菜单
   GlassSheet.tsx            # 玻璃底部面板
+  PrismaticBackground.tsx   # 全息棱镜 WGSL 着色器背景（+ `shaderSupported`）
+  intelligent-ui.tsx        # 智能 UI 卡渲染层（OpenUI Lang 声明的组件组合）
   index.ts                  # 统一出口
+
+  kit/                      # Pally Kit 组件套件
+    kit.tsx                 # 底座：主题令牌 T / TShadow / BUTTON_VARIANTS / BUTTON_SIZES、
+                            #   StyledButton、Spinner、DemoBlock、KitPopover、KitTooltip
+    kit-buttons.tsx         # ButtonGroup / CloseButton / ToggleButton(-Group)
+    kit-forms.tsx           # Input / SearchField / NumberField / InputGroup / InputOTP /
+                            #   Checkbox / Radio / Select / Switch / FieldLabel /
+                            #   FieldDescription / FieldErrorText
+    kit-display.tsx         # Avatar(-Group) / Badge / Card 五件套 / Chip / Kbd / Table 七件套
+    kit-feedback.tsx        # Alert / ProgressCircle / Skeleton / Track
+    kit-overlays.tsx        # AlertDialog / BottomSheet / Modal / ToastRegion + mkToastQueue
+    kit-navigation.tsx      # Breadcrumbs / Disclosure / Link / Pagination / Tabs / MenuBody
+    kit-datetime.tsx        # Calendar
+    kit-colors.tsx          # ColorArea / ColorSlider / ColorSwatch / hexToHsv / hsvToHex
+    kit-controls.tsx        # Slider / Autocomplete / ScrollShadow
+    kit-interactive.tsx     # Carousel / Flashcard / Timer / Celebration
+    kit-charts.tsx          # ChartFrame / CartesianChart / RadarChart / RadialChart /
+                            #   ShadcnPieChart + 70 款具名 shadcn 图表导出
+    kit-charts-data.ts      # 图表基础数据集
+    kit-bot.tsx             # Bot 形象组件（+ BOT_EXPRESSIONS）
+    kit-map.tsx             # MapView
+    kit-lanyard.tsx         # LanyardBadge
+    tokens.ts               # 套件设计令牌（与 HeroUI v3 light 主题同值）
 ```
 
 ## 图标（`Icons`）
 
 画廊与主 app 共用**同一份**图标数据与组件，不手抄几何：
 
-- `src/icons-data.ts` 是 **生成物**，含 lucide 1.62.0 的全部 1908 个字形，
-  编码为 `名字 → "d1|d2|…"`（24×24 视框，`|` 分隔子图形，前置 `*` 的子图形描边+填充）。
+- `src/icons-data.ts` 是 **生成物**，含 lucide 1.62.0 的全部 1908 个字形，编码为
+  `名字 → "d1|d2|…"`（24×24 视框，`|` 分隔子图形，前置 `*` 的子图形描边+填充）。
   重跑：`node shared/components/gen-icons.mjs`（默认联网取钉住的版本，可 `--src` 喂本地
   `icon-nodes.json`）。**不要手改这个文件。**
-- `src/icons-used.ts` 也是 **生成物**：加 `--used` 重跑，脚本扫 `shared/ui/src` 与
-  `apps/gallery/src` 里出现过的图标名，从全量里摘出这一份（`Icons` 吃的就是它，
-  主 app 的包里因此不驮 320KB 全量表；全量表只有画廊的 Icons 页自己 `createIcons`
-  造实例）。新用一个图标直接写名字再重跑——扫不到会在 `nsh check` 报错，因为
-  `IconsName` 就是这份表的键。
-- 名字用 lucide 原名（kebab，如 `chevron-down`），`IconName` 是这些名字的联合类型，
-  拼错在 `nsh check` 阶段就报错（历史上拼错名字会在运行时抛 `Symbol.iterator`）。
+- `src/icons-used.ts` 也是 **生成物**：加 `--used` 重跑（`--used <dirs>` 可换扫描目录，
+  默认 `shared/ui/src,apps/gallery/src`），脚本扫这两个目录里出现过的图标名，从全量里
+  摘出这一份 140 个（`Icons` 吃的就是它，主 app 的包里因此不驮全量表；全量表只有画廊的
+  Icons 页自己 `createIcons(ICONS)` 造实例）。
+- 校验规则（当前）：名字用 lucide 原名（kebab，如 `chevron-down`），`IconsName` 是
+  `icons-used.ts` 的键的联合类型，**拼错在 `nsh check` 阶段就报错**；新用一个图标直接写
+  名字再重跑 `--used`。`sf-symbols.ts` 用 `satisfies Partial<Record<IconName, string>>`
+  约束键，写不存在的 lucide 名同样在类型检查阶段失败。
 - 苹果平台：宿主注册了 `PallySFSymbol` 且该名在 `sf-symbols.ts` 白名单里 → 走系统符号；
   其余（含绝大多数没映射的）→ `<Canvas>` + `Path2D` 画 lucide，绝不空白。
-- 品牌实心标（`github` 等）在 `icons-brand.ts`，两个平台都画路径。
+- 品牌实心标（`github` 等）在 `icons-brand.ts`，各平台都画路径。
 
 ## 用法
 
@@ -84,36 +117,46 @@ import {
 2. 探针 emit `ready`，负载是已注册组件名：`{ "names": ["PallyGlassSurface", …] }`（对象或 JSON 字符串都可）；
 3. 模块用 `hasNative(name)` 判断，**只有宿主真能画时才分流到原生**，否则走 TSX 玻璃近似。
 
-当前约定的原生组件：
+`src/native.tsx` 里绑定的原生组件（名字与宿主注册名必须一致）：
 
 | 模块侧                  | 原生注册名            | props                                                | events             |
 | ----------------------- | --------------------- | ---------------------------------------------------- | ------------------ |
 | `GlassSurface`          | `PallyGlassSurface`   | `radius` / `variant`                                 | —                  |
 | `GlassButton`           | `PallyGlassButton`    | `symbol` / `text` / `label` / `variant` / `disabled` | `press`            |
 | `GlassSegmentedControl` | `PallyGlassSegmented` | `labels` / `selected` / `label`                      | `change`（索引）   |
-| `GlassSearchField`      | `PallySearchField`    | `value` / `placeholder` / `label`                    | `change`（字符串） |
+| `GlassSearchField`      | `PallySearchField`    | `value` / `placeholder` / `label`                    | `change` / `submit` |
 | `GlassSidebar`          | `PallySidebar`        | `width`                                              | —                  |
+| `Icons`（`icon-base.tsx`） | `PallySFSymbol`    | `name` / `color` / `pointSize` / `weight`            | —                  |
 
-**平台实现**
+`GlassSwitch` 走平台判断（`platform.os === "macos"`）而不是探针：`PallyNativeSwitch`
+**不在探针名单里**，无法用 `hasNative` 探测。
 
-- **macOS**：AppKit。材质用 `NSGlassEffectView`（macOS 26+）或 `NSVisualEffectView`；
-  按钮用 `NSBezelStyleGlass`；分段用 `NSSegmentedControl`；搜索用 `NSSearchField`；
-  侧栏用 `NSVisualEffectView` 的 `.sidebar` 材质。
-- **iOS**：UIKit。材质用 `UIVisualEffectView`；按钮用 `UIButton.Configuration`
-  （iOS 26+ 的 `prominentGlass()`）；分段用 `UISegmentedControl`；搜索用 `UISearchTextField`。
-  **没有侧栏**，`PallySidebar` 不注册，`GlassSidebar` 自动走 TSX。
-- **其它端**：`backdrop-filter` + 渐变 + 内阴影的静态近似（真玻璃只有苹果平台有）。
+**当前注册情况**：
+
+- **iOS**：`apps/mobile/Pally/PallyGlassComponents.swift` 经 `PallyComponents.register`
+  注册上表全部组件与探针（UIKit：`UIVisualEffectView` / `UIButton.Configuration` /
+  `UISegmentedControl` / `UISearchTextField` / SF Symbol）；主窗口另有
+  `PallyProminentGlassButton`（`ProminentGlassButtonComponent.swift`，模块侧当前无引用）。
+  iOS 没有侧栏，`PallySidebar` 不注册，`GlassSidebar` 自动走 TSX。
+- **macOS 桌面壳**：`apps/desktop/src/main.rs` 的 `native_components()` 只注册数据桥
+  `PallyBridge`，玻璃 / 开关 / 搜索框 / SF Symbol 都不注册——本文档里模块侧的玻璃组件在
+  桌面端一律走 TSX 近似。仓库里已没有 `src/chrome.rs` / `src/glass.rs`。
+- **其它端**：`backdrop-filter` + 渐变 + 内阴影的静态近似。
+
+原生优先是**契约**：想恢复某个平台的原生路径，在壳里实现同名组件并注册即可，模块侧
+不用改。
 
 ## 新增一个外壳组件
 
 1. 行为能在 `nsh/base` 找到 → 直接包它；找不到再用层 1 的 primitives 拼；
-2. 外观只读 `tokens.ts` / `glass.ts`，不要散落魔法数；
-3. 需要原生时：在 `native.tsx` 加绑定、在 `manifest.ts` 登记 `nativeName`、在宿主实现同名组件；
+2. 外观只读 `tokens.ts` / `glass.ts`（套件组件读 `kit/tokens.ts`），不要散落魔法数；
+3. 需要原生时：在 `native.tsx` 加绑定、在 `catalog.ts` 登记原生侧信息、在宿主实现同名组件；
    **容器类组件**（要装 TSX children 的）只能用「原生材质底 + TSX 内容」的方式，不能整体原生化；
-4. 在 `apps/gallery/App.tsx` 加演示，并在 `App.test.tsx` 加断言。
+4. 演示与断言：套件组件的 `*Demo` 与其实现同文件（`kit-*.tsx`），在
+   `apps/gallery/src/demos.tsx` 的 `DEMOS` 登记；在 `apps/gallery/App.test.tsx` 加断言。
 
 ## 边界
 
 - **零业务逻辑**：不做任务状态判断、不碰 `pally` CLI 的契约（见 `docs/ARCHITECTURE.md` §1.2）。
-- 层 3 不得绕过层 2 自己实现键盘/无障碍；那会让原生与 TSX 两条路行为漂移。
+- 层 3 不得绕过层 2 自己实现键盘 / 无障碍；那会让原生与 TSX 两条路行为漂移。
 - 系统级窗口 chrome（`NSToolbar` 等）仍由宿主壳持有；本库只画内容区里的玻璃。

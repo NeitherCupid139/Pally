@@ -1,22 +1,18 @@
-# PRD — 个人 Agent 产品需求文档（完整需求 + 架构 + 权限）
+# PRD — 个人 Agent 产品需求文档（需求、边界与权限的唯一权威）
 
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-PRD |
-| 文档版本 | v0.10.1-draft |
-| 状态 | 草案（评审中，非交付承诺） |
-| 首次成文 | 2026-10-21 |
-| 最近更新 | 2026-10-24 |
-| 上游依据 | 用户对话要点（PRD 1.0 原始存档已删除，溯源见 git 历史） |
-| 下游文档 | `ROADMAP.md`、`ARCHITECTURE.md`、`TECH_STACK.md`、`adr/` |
+| 状态 | 生效 |
+| 负责 | 要什么：产品定位与原则、运行模式与商业假设、NSH 跨端要求、Runtime 行为约束、权限与跨 Bot 共享、Relay 边界、数据与主动服务、NFR 编号、上线前问题的结论 |
+| 不负责 | 结构与契约（`ARCHITECTURE.md`）、逐端选型（`TECH_STACK.md`）、交付顺序与状态（`ROADMAP.md`）、取舍理由（`docs/adr/`） |
+| 上游 | 用户需求与产品决策；本仓无上游文档，取舍理由见 `docs/adr/` |
+| 下游 | `ROADMAP.md`、`ARCHITECTURE.md`、`TECH_STACK.md`、`MATRIX.md`、`PERMISSIONS.md`、`DATA_MODEL.md`、`adr/` |
 
 > **阅读顺序**：先读 §0 关键决策，再读 §1–2 定位与商业模式，§3–4 为 UI 与运行时，
-> §5–6 为权限与连接（风险最高），§7–8 为数据、主动服务与 NFR，§9–11 为里程碑、待决问题与技术栈。
+> §5–6 为权限与连接（风险最高），§7–8 为数据、主动服务与 NFR，§9–11 为里程碑指向、上线前问题的结论与技术栈。
 >
 > **编号约定**：`PRD-x.y` 指章节，`NFR-*` 指非功能验收编号，`ADR-000N` 指 `docs/adr/` 下的架构决策记录。
->
-> **版本说明**：文档体系自 2026-10-22 起重置为 0.x 草案编号；历史上的「PRD 1.0」不参与本编号体系，
-> 需溯源时查 git 历史。
 >
 > **本文职责**：写「要什么」。结构与契约见 `ARCHITECTURE.md`，逐端选型见 `TECH_STACK.md`，
 > 取舍理由见 `docs/adr/`。同一张图或同一张表只在一处出现，其余位置给链接。
@@ -33,7 +29,7 @@
 4. **中继分层可替换**：控制面管理身份、设备、授权和连接协商；数据面负责加密连接转发。→ ADR-0004
 5. **跨 Bot 默认不分享**；每次共享只传必要字段；持续自动共享必须由用户显式建立范围有限、可撤销、有期限的规则。→ ADR-0005
 6. **先做可信的个人 Agent，再做社交网络**；好友 Bot、关系 Persona、多人协同放后续阶段。
-7. **性能、价格、并发、开通时间和成本均为待测试指标**，不在缺少实测时写成保证值。→ §8 NFR、`ROADMAP.md` 的验证关卡
+7. **性能、价格、并发、开通时间和成本均为待测试指标**，不在缺少实测时写成保证值。→ §8 NFR、`ROADMAP.md` §5 冻结门槛
 
 ---
 
@@ -67,7 +63,8 @@
 
 ### 2.2 商业假设（未验证，不得作为对外承诺）
 
-- **Free / Pro / Max** 三档，`$20 / $40` 定价**保留为商业假设**，成本验证前不得视为最终承诺。
+- **订阅四档**：Free（US$0）/ Go（US$5）/ Plus（US$15，推荐）/ Max（US$40），年付按十个月计价——以上是 `shared/ui/src/components/onboarding/tiers.ts` 的**当前展示价目**，整体仍属**未验证商业假设**：成本验证前不得对外承诺，也不得宣传为已定价。
+- 订阅档位与 §2.1 的运行模式是两件事：`Managed Pro` / `Managed Max` 描述托管形态，不构成价格承诺。
 - **不宣传**「无限中继」「无限任务」；以公平使用策略（FUP）、并发上限、流量额度和透明超额价格控制成本。
 - 成本口径见 NFR-COST-1。
 
@@ -132,7 +129,7 @@
 
 发布前必须建立并跑通验收矩阵：**iOS / Android / macOS / Windows / Linux / GPUI / Web**。
 最低系统版本按 NSH 支持矩阵：iOS 15+、Android API 28+、macOS 14+、Windows 10 1809+、Linux GTK 4.14+。
-矩阵项与判定标准见 `ROADMAP.md` P1.6。
+矩阵项与判定标准见 `ROADMAP.md` P1.6，逐端结论见 `MATRIX.md`。
 
 ---
 
@@ -169,7 +166,7 @@ Event Store、Connector Host、Audit Log、Secret Store。逐组件职责与实�
 
 - **`rpi` 系列**：只用作 Agent Loop / Provider / 内建工具 / 会话持久化的底座；
   `ToolExecutor`、`TaskStore`、`PolicyEngine`、`ApprovalService` **必须自研**。→ ADR-0006
-- `rig-core` 不再作为候选（已由 `rpi-ai` 的 `StreamFn` 满足可替换性）。
+- **唯一 LLM 边界是 `rpi-ai` 的 `StreamFn`**：provider、测试替身与录制 transcript 可互换；不引入第二套模型抽象。
 - 判定标准：把全部 `rpi-*` 从依赖树移除后，Agent Loop 与 Policy Engine 无需改动即可编译运行。
 - **不自研重建的**：agent loop 的硬不变量（工具结果按调用顺序 emit、`MessageEnd` 恰好一次、
   截断的 tool call 不留悬挂结果）与 crash-resumable session 由 `rpi` 保证。
@@ -188,6 +185,7 @@ stateDiagram-v2
     running --> succeeded
     running --> failed
     running --> cancelled
+    running --> timed_out: 墙钟上限（task_timeout_secs）
 
     waiting_approval --> running: 批准且参数哈希匹配
     waiting_approval --> rejected: 拒绝 / 过期 / 哈希不匹配
@@ -197,6 +195,7 @@ stateDiagram-v2
     running --> interrupted: 崩溃 / 断电
     interrupted --> running: 人工或策略决定继续
     interrupted --> cancelled: 人工放弃
+    interrupted --> failed: 无法恢复，终态化
 
     succeeded --> [*]
     failed --> [*]
@@ -215,13 +214,15 @@ stateDiagram-v2
 ```
 
 - 终态：`succeeded`、`failed`、`rejected`、`cancelled`、`timed_out`；`interrupted` 是可恢复态，不是终态。
+- 执行期墙钟上限由 `task_timeout_secs` 控制（`0` = 不限），超限转 `timed_out`。
+- 无法恢复的 `interrupted` 任务终态化为 `failed`（实现不变量见 `AGENT_RUNTIME.md` §4.2）。
 - 重启后**不盲目重放**未知副作用的任务。
 
 ### 4.5 审批绑定与幂等
 
 - 审批绑定：`action` + `resource` + `normalized_parameters_hash` + `expiry`。
 - **参数变化即失效**（哈希不匹配则不批准）。
-- 有副作用的工具有**幂等键**，避免重试导致重复副作用。
+- 有副作用的工具有**幂等键**（`task:step:params_hash`），避免重试导致重复副作用。
 
 ---
 
@@ -311,7 +312,7 @@ sequenceDiagram
 
 ### 6.3 本地 API 暴露面
 
-- 默认**只监听 loopback**（UDS 是允许的另一形态；当前实现只做 loopback TCP，见 `API_SPEC.md` §2），不暴露公网。
+- 默认**只监听 loopback**（UDS 是允许的另一形态；实现只做 loopback TCP，见 `API_SPEC.md` §2），不暴露公网。
 
 ### 6.4 连接状态与恢复
 
@@ -376,7 +377,7 @@ flowchart LR
 | NFR-UX-1 | 体验 | 跨端一致性：同一交互在七端行为一致或明确标注差异 |
 | NFR-PORT-1 | 可迁移性 | 数据与配置可完整导出并恢复至另一实例 |
 
-- 以上均为**待专项验收**项，未验收前不得对外给出数值承诺。
+- 各编号的验收状态与证据由 `ROADMAP.md` §5.1 跟踪；未验收项（`NFR-COST-1`、`NFR-PERF-1` 的 RSS 口径）在补齐实测前不得对外给出数值承诺。
 
 ---
 
@@ -388,15 +389,18 @@ flowchart LR
 
 ## 10. 上线前必须回答的问题
 
-| 边界 | 待回答 |
-| --- | --- |
-| 数据边界 | 哪些数据留在本机、哪些可上云、保留多久、如何删除 |
-| 授权边界 | 哪些动作可长期授权、哪些必须逐次确认、撤销如何即时生效 |
-| 身份边界 | 设备/实例/Persona 的关系，密钥轮换与撤销流程 |
-| 失败边界 | 未知结果如何防重复副作用（幂等键 + 不盲目重放） |
-| 成本边界 | Relay 成本、托管单用户成本与定价关系 |
-| 适配边界 | NSH 七端真机适配与能力差异清单（含 NSH 版本升级影响） |
-| 责任边界 | 企业/跨境/日志保留/删除/第三方条款下的安全责任划分 |
+| 边界 | 问题 | 当前结论 |
+| --- | --- | --- |
+| 数据边界 | 哪些数据留在本机、哪些可上云、保留多久、如何删除 | **有结论**：本机优先并分级（`DATA_MODEL.md` §7）；业务表默认不落正文与密钥；`retention_days` 默认 30（`0` = 永久保留），`pally serve` 启动时与每日清理 `task_events`、`idempotency`；Relay 不落盘、只见密文（`ADR-0013`）；`pally port export/import` 可完整导出并恢复到另一实例。删除的诚实边界：无按任务删除 / 整库擦除的 API，已合法接收的数据无法保证远程物理删除（`PUBLIC-COPY.md`） |
+| 授权边界 | 哪些动作可长期授权、哪些必须逐次确认、撤销如何即时生效 | **有结论**：R0–R3 分级与逐次/持续授权（§5.2、§5.4）；审批绑定 `action + resource + normalized_parameters_hash + expiry`，参数变化即失效（§4.5）；设备撤销即时生效、后续每次鉴权查表（`PERMISSIONS.md`）；跨 Bot 用一次性短时许可或范围有限、可撤销、有期限的持续规则（`ADR-0005`） |
+| 身份边界 | 设备/实例/Persona 的关系，密钥轮换与撤销流程 | **有结论**：设备密钥可轮换、可撤销，撤销后旧密钥不可再验签（`MULTI_AGENT.md` §4）；Persona 只影响表达风格，不是安全主体、不是授权凭证（§5.3） |
+| 失败边界 | 未知结果如何防重复副作用（幂等键 + 不盲目重放） | **有结论**：有副作用工具带幂等键（`task:step:params_hash`）；重启不盲目重放未知副作用任务；`interrupted` 需人工或策略显式决断（§4.4、§4.5） |
+| 成本边界 | Relay 成本、托管单用户成本与定价关系 | **无结论**：`COST-MODEL.md` 给出成本构成、可复算的模型成本算式与中转层本地实测；真实 provider 账单、真云 Relay 账单与托管形态开销三项缺口未补，NFR-COST-1 未验收 |
+| 适配边界 | NSH 七端真机适配与能力差异清单（含 NSH 版本升级影响） | **有结论**：`MATRIX.md` 给出七端逐格结论——已接入 macOS 与 iOS，Android / Windows / Linux / GPUI / Web 无壳、标注不支持；NSH 版本锁定见 `ADR-0011` |
+| 责任边界 | 企业/跨境/日志保留/删除/第三方条款下的安全责任划分 | **无结论**：尚无成文结论，也未排期 |
+
+> **冻结门槛**：§10 七个边界全部有结论 + NFR 关键项（SEC / REL / COST）完成验收 → 升 `1.0.0`。
+> 逐条对照与证据见 `ROADMAP.md` §5.1。
 
 ---
 
@@ -411,26 +415,3 @@ flowchart LR
 - 不允许第二个 JavaScript 运行时（NSH 的 QuickJS 是唯一 JS 环境，CLI 侧无 JS）。
 - **业务逻辑不得下沉到 server**；server 只做身份、设备、票据、转发与限额。
 - **`rpi-*` 不得接管状态机与权限**：`ToolExecutor`/`TaskStore`/`PolicyEngine`/`ApprovalService` 必须自研（ADR-0006）。
-
----
-
-## 12. 变更记录
-
-| 版本 | 日期 | 变更 | 作者 |
-| --- | --- | --- | --- |
-| v0.1.0-draft | 2026-10-22 | 由 PRD 1.0 重排章节，补 NFR 编号表与上线问题表 | — |
-| v0.2.0-draft | 2026-10-22 | 拆分 ROADMAP/ARCHITECTURE/ADR；新增头部元数据与变更记录；补 §3.2/§3.3 宿主化与动态 UI 安全；补 §4.5 幂等；NFR 正式编号 | — |
-| v0.3.0-draft | 2026-10-22 | **校正 NSH 定义**：NSH = [Native Shell](https://nsh.dev/)；重写 §3（原生控件绘制、TSX 模块、七端含 GPUI、下限系统版本）；§3.4 改为直接映射 NSH 的签名/沙箱/能力机制；明确不采用 Tauri/Electron/RN；§11 技术栈图重画 | — |
-| v0.4.0-draft | 2026-10-22 | **校正仓库重心**：`apps/cli` = Rust Agent 运行时本体（唯一业务逻辑），其余为展示壳与中转；`agentd` 术语改为 `pally` CLI；§4 加「纯终端可独立跑完任务」验收基线；§11 重画为三层（CLI / 展示 / 中转） | — |
-| v0.5.0-draft | 2026-10-22 | **补逐端技术选型**：新增 `TECH_STACK.md`；§4.2 补 `rpi-*` crate 映射表；§4.3 改为「rpi 作底座、状态机与权限自研」，`rig-core` 退出候选；§11 技术栈图按端标注宿主语言 | — |
-| v0.6.0-draft | 2026-10-22 | 图示统一为 Mermaid：§3.1、§4.4、§5.3、§7.2、§11；内容语义不变 | — |
-| v0.7.0-draft | 2026-10-22 | **术语收敛：不设 BYOS**——自托管部署并入 BYOM（ADR-0001 v0.2.0-draft，更名 `ADR-0001-byom-byok.md`）；§0-1 与 §2.1 相应改写 | — |
-| v0.8.0-draft | 2026-10-22 | CHANGELOG 暂停维护（正式版起记录）：下游文档列表移除 `CHANGELOG.md`，§12 改指各文档「变更记录」与 git 历史 | — |
-| v0.9.0-draft | 2026-10-22 | 删除 `docs/archive/`（PRD 1.0 原始存档，内容已全部并入本文，溯源走 git 历史）；头部「上游依据」与版本说明相应改写 | — |
-| v0.10.0-draft | 2026-10-22 | **全文精简去重**：§3.1 分层图改表格并指向 `ARCHITECTURE.md`；§4.2 删 `rpi` crate 表（并入 `TECH_STACK.md` §1）；§9 里程碑摘要表删除（ROADMAP 为唯一权威）；§11 技术栈图删除（并入 `ARCHITECTURE.md` §0），只留硬边界；§4.4 状态机补「排队超时」与 `waiting_approval → interrupted` 边，§5.3 时序图与 `ARCHITECTURE.md` 合并为一份 | — |
-| v0.10.1-draft | 2026-10-24 | **文档更名**：`RPD.md` → `PRD.md`，文档编号 `PALLY-RPD` → `PALLY-PRD`，编号前缀 `RPD-x.y` → `PRD-x.y`；全仓引用同步。正文内容不变 | — |
-
-### 编号体系说明
-
-- 文档体系于 2026-10-22 重置为 **0.x 草案序列**，冻结条件：§10 全部问题有结论 + NFR 关键项完成验收 → 升 `1.0.0`。
-- 历次变更见各文档文末「变更记录」与 git 提交历史；架构层面的取舍见 `docs/adr/`。

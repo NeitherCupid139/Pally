@@ -1,71 +1,94 @@
 # shared/ui —— NSH TSX 模块（展示层）
 
-一套 TSX 跑 iOS / Android / macOS / Windows / Linux / GPUI / Web；由宿主壳
-（`apps/desktop` · `apps/mobile` · `apps/web`）嵌入。**零业务逻辑**。
+一套 TSX 跑 iOS / Android / macOS / Windows / Linux / GPUI / Web；打包后由宿主壳
+（`apps/desktop` · `apps/mobile`）嵌入。**零业务逻辑**。
+
+NSH 见 <https://nsh.dev/>；仓库锁的版本以根目录 `.nsh-version` 为准（当前 `0.3.1`），
+`apps/desktop/Cargo.toml` 的 `nsh-engine` / `nsh-platform-macos` 用精确版本 `=0.3.1`，
+`apps/desktop/build.rs` 要求 `nsh --version` 与 `.nsh-version` 严格相等，否则构建失败。
 
 ## 命令
 
 ```bash
-nsh check                # 类型检查（TypeScript 7，无需 Node）
-nsh trace                # 无头运行，打印挂载指令与耗时（不进真机）
-nsh run                  # 在开发宿主里跑（Mac Catalyst / AppKit / 模拟器 / 浏览器）
-nsh package --target web # 产物
+nsh check                     # 类型检查（TypeScript 7，无需 Node）
+nsh test tests/ui.test.tsx    # 无头引擎跑界面逻辑（宿主无关）
+nsh run                       # 在开发宿主里跑（AppKit / Mac Catalyst / 模拟器 / 浏览器）
+nsh build                     # 产出 bundle.nshc（宿主壳构建期取它内嵌）
+nsh package --target web      # 打包静态站产物
 ```
+
+仓库根的 `./nsh` 路由器另有 `nsh check ui` / `nsh build ui` / `nsh run ui`。
 
 ## 结构
 
 ```
 App.tsx                  # 入口：mount(App)，主窗界面与交互接线
+nsh.json                 # app 元数据（id dev.pally.app + capabilities）
+tsconfig.json            # extends .nsh/tsconfig.json（生成物）
+tests/ui.test.tsx        # 无头测试
 src/
-  theme.ts               # 设计令牌：字体 / 颜色 / 玻璃材质的内联样式（NSH 无 CSS 文件）
-  lib.ts                 # cn / sleep / clock / uid / useIsDesktop
-  store.ts               # 本地持久化（`nsh` 0.3 `Storage`，异步接口；启动后异步回填）
+  theme.ts               # 设计令牌：字体 / 颜色 / 玻璃材质 / 侧栏背景档 / 状态表（NSH 无 CSS 文件）
+  lib.ts                 # cn / sleep / clock / msgTime / uid / isWide / isDesktop / useIsDesktop / px
+  store.ts               # 本地持久化（`nsh` 的 `Storage`，异步接口；读到前不回写）
   data.ts                # 中性静态素材（不含 mock 演示数据，见 COMPAT C-26）
-  bridge.tsx             # 宿主桥客户端：snapshot 订阅 + createTask/decideApproval/modelImport*
+  bridge.tsx             # 宿主桥客户端：快照订阅 + createTask / decideApproval / modelImport* /
+                         #   taskDetail / cancelTask / live* 信号（tasks / approvals / mails /
+                         #   reminders / calendarEvents / resources / fed*）
   ui-program.ts          # 回答拆分：正文 + ```ui 程序块（校验走 ui-program-lang.ts）
-  ui-program-lang.ts     # OpenUI Lang 解析器（自画廊迁入，智能 UI 卡的语言真源）
+  ui-program-lang.ts     # OpenUI Lang 解析器（智能 UI 卡的语言真源）
+  assets/apps/           # 应用图标与品牌 mark（`import` 进来的本地资源）
+  assets/brands/
   components/
-    Spinner.tsx          # 加载环形（Canvas + `spin` 动画；图标本体在 shared/components/src/Icons.tsx）
     Avatar.tsx           # blob/drop/round/group + AppTile
-    ui.tsx               # Pill / Card / Btn / Resolved
+    ui.tsx               # Pill / Card / Btn / Resolved（Kit 适配后的基础件）
     Messages.tsx         # 消息卡（审批 / 权限 / 进度 / 报告；GenUI 四卡与智能 UI 卡经此分发）
     GenUI.tsx            # hotels / ride / pr / deploy 四张流程卡（Canvas 地图）
-    Chat.tsx             # 会话：头部 / 消息流（尾部窗口化）/ Composer
-    Sidebar.tsx          # Bot 列表：搜索 / 置顶网格 / 更多菜单
+    Chat.tsx             # 会话：头部（助理信息 Popover）/ 消息流（尾部窗口化）/ Composer
+    Sidebar.tsx          # Bot 列表：搜索 / 置顶网格 / 更多菜单 / 侧栏背景
     SidebarBgPicker.tsx  # 侧栏背景档位选择器（花瓣 / 薄雾 / 草地 / 黄昏 / 纯色）
-    Tasks.tsx            # 任务页 + deriveTasks
-    Home.tsx             # 主页：widget 看板 + 编辑模式
+    Tasks.tsx            # 任务页（需你 / 进行中 / 已完成）+ 本机任务段 + deriveTasks
+    TaskDetailSheet.tsx  # 本机任务详情抽屉（状态 / 结果 / 审计时间线 / 取消）
+    BridgeBanner.tsx     # 桥掉线横幅（online / offline / none 三态）
+    Home.tsx             # 主页入口（实现拆在 home/，见下）
     Settings.tsx         # 设置：移动端 Page / 桌面端 Modal（SettingsDialog）
-    Onboarding.tsx       # 引导流程（含「一键导入模型」卡）
+    Onboarding.tsx       # 引导流程入口（实现拆在 onboarding/）
     NewBotDialog.tsx     # 新建 Bot 表单（画廊 Modal 卡）
     CommandPalette.tsx   # ⌘K 命令面板
     CustomColorPicker.tsx# 外观取色（Kit 取色组件）
     ComputerScreen.tsx   # Bot 的电脑画面（Wallpaper / Login / Accounts）
-    Timeline.tsx         # 时间线停靠面板（日程 / 自动化 / 月历）
+    Timeline.tsx         # 右侧工作面板入口（实现拆在 timeline/）
+    Spinner.tsx          # 加载环形（Canvas + `spin` 动画）
+    PrismaticBackground.tsx  # 兼容重导出：真实实现在 shared/components/src/PrismaticBackground.tsx
+    home/                # common / tiles / widgets / edit / board / summary + index
+    onboarding/          # tiers / badge-card + step1…step5（左栏与右栏各自的内容块）
+    timeline/            # model / day-strip / month-grid / rows / automations / tabs
 ```
 
-**组件画廊的 Kit 套件不在本目录**，在 `shared/components/src/kit/`（合法同向依赖：
+**Kit 组件套件不在本目录**，在 `shared/components/src/kit/`（合法同向依赖：
 `shared/ui` → `shared/components`）；`shared/components/src/` 另有 `Icons.tsx`、
 `PrismaticBackground.tsx` 与智能 UI 卡 `intelligent-ui.tsx`。
 
 ## 与 COMPAT.md 的关系
 
-逐条差异、每条「为什么不换成另一种做法」以及**必须遵守的 NSH 写法约定**
-见 [`COMPAT.md`](COMPAT.md)。编号 `C-1`…`C-33` 是稳定锚点，被
-`docs/TESTING.md`、`docs/ROADMAP.md` 与源码注释引用，不要重排或复用。
+平台差异入口是 [`COMPAT.md`](COMPAT.md)：§1 是**必须遵守的 NSH 写法约定**，§2 逐条列
+「当前实现 / 约束原因 / 用户可见影响」（编号 `C-1`…`C-70`，有删除留空，**不重排、
+不复用**），§3 是边界纪律。编号被 `docs/TESTING.md`、`docs/ROADMAP.md`、
+`docs/ACCEPTANCE-RUNBOOK.md` 与源码注释引用。
 
-**界面已人工视觉过关（2026-10-22）**；C-1–C-24 是接受的视觉差异，
-C-25–C-27 是交付增量（真实任务段、模型导入卡、mock 移除），
-C-28 是 NSH 语义约束（响应式写法），C-29/C-32 是平台控件分流（顶栏玻璃按钮、
-原生 NSSwitch）。
+## 视觉验收口径
+
+- 按约定**不做自动视觉验证**：`nsh check` 管类型，`nsh test tests/ui.test.tsx` 只管
+  headless 引擎下的可达性与布局契约（2 项：引导页渲染 + 跳过进主界面；首页三行要点）。
+- 视觉由人工逐条对照 [COMPAT.md](COMPAT.md) §2 判定接受与否；界面改动或 NSH 升级后按
+  [`docs/ACCEPTANCE-RUNBOOK.md`](../../docs/ACCEPTANCE-RUNBOOK.md) §1 的复验清单重跑
+  （macOS 窗口观感、原生面板、顶栏 / 发送键、红绿灯与双击缩放不抖动）。
+- 宿主层另有 iOS 自动化：`apps/mobile/PallyUITests/`（13 项 XCUITest，含实时审批与
+  实时闭环用例），详见 [`docs/TESTING.md`](../../docs/TESTING.md)。
 
 ## 边界（不得违反）
 
 1. 不做业务判定：风险等级 / 该不该执行 / 任务状态由 `pally` CLI 决定。
 2. 高危界面（R3 二次认证、密钥）由宿主**原生组件**渲染，不走本模块。
 3. 契约类型来自 `apps/cli/src/api/`（`pally contract`），不得手写。
-4. 禁止 `react` / `react-dom` / DOM API。
+4. 禁止 `react` / `react-dom` / DOM API / `localStorage`。
 5. **不放 mock 演示数据**：真实状态一律经宿主桥来自 CLI，无数据时显示空状态。
-
-> 曾有自研 grab 开发辅助（react-grab 的 nsh 版，v0.22.0–v0.28.0），2026-10-25
-> 按人工指示整体移除（组件上实验效果不佳）；历史见 git 与 `docs/ROADMAP.md`。

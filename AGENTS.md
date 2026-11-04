@@ -15,7 +15,7 @@
 | 目录 | 本质 | 允许写什么 |
 | --- | --- | --- |
 | `apps/cli` | **Rust Agent 运行时本体**（`pally` CLI） | 任务状态机、策略、审批、工具、存储、IPC —— 全部业务逻辑 |
-| `apps/desktop` / `apps/mobile` / `apps/web` | NSH 宿主壳 | 嵌入 view、平台能力（通知 / 后台 / 推送 / 生物识别 / Keychain）、原生高风险界面。**零业务逻辑** |
+| `apps/desktop` / `apps/mobile` / `apps/web` | [NSH](https://nsh.dev/) 宿主壳 | 嵌入 view、平台能力（通知 / 后台 / 推送 / 生物识别 / Keychain）、原生高风险界面。**零业务逻辑** |
 | `shared/ui` | NSH TSX 模块 | 页面与交互（只用 NSH 元素）。**零业务逻辑** |
 | `apps/server` | 中转 | 身份、设备、票据、加密帧转发、限额。**不做业务决策** |
 
@@ -43,7 +43,7 @@
 
 - **新增/改动行为**：先能在 `apps/cli` 的纯终端路径验证，再考虑接 UI。UI 与 server 永不成为某能力的唯一实现处。
 - **新增契约端点**：真源是 `apps/cli/src/api/`；`shared/ui` 的类型由它导出，**不得手写**。
-  契约 `v1` **只增不改**——加法追加在同版本内，**不兼容变更才升主版本**。
+  契约 `v1`（`CONTRACT_VERSION = 1`）**只增不改**——加法追加在同版本内，**不兼容变更才升主版本**。
 - **新增工具**：走 Tool Registry + `ToolExecutor`（策略前置 + 幂等键 + 审计），不直接对外暴露执行入口。
 - **有副作用的调用**：必须带稳定幂等键（`task_id:step_seq:params_hash`）；未知结果不盲目重放。
 - **新增存储字段/表**：带 `schema_version`，迁移**向前兼容**，不支持隐式降级。
@@ -60,26 +60,34 @@
 - 编号：需求 `PRD-x.y`、非功能 `NFR-<类别>-<序号>`、交付物 `P<阶段>.<序号>`、决策 `ADR-000N`。
 - **决策不写进正文，写进 `docs/adr/`**；正文只放结论与链接。
 - **一张图 / 一张表只在一处出现**，其余位置给链接（避免两处漂移）。
-- 每篇文档必备：头部元数据表 + 文末「变更记录」表 + 明确的「负责什么 / 不负责什么」。
+- 每篇文档必备：头部元数据表（文档编号 / 状态 / 负责 / 不负责 / 上游 / 下游）+ 明确的「负责什么 / 不负责什么」；正文只写当前状态，不写版本号、日期、修订流水或历史方案。
 - **改了行为就同步文档**：结构改动看 `ARCHITECTURE.md`，接口改动看 `API_SPEC.md`，权限改动看 `PERMISSIONS.md`，表改动看 `DATA_MODEL.md`，交付状态看 `ROADMAP.md`。
+- ADR 只写当前生效的决策与理由；决策不变而事实变化（版本号、路径、常量、计数）直接更新正文，结论变更才新开 ADR 并在旧 ADR 标注「被 ADR-000N 取代」。
 
 ---
 
 ## 5. 校验（提交前请跑）
 
 ```bash
-# Rust（CLI / 桌面壳）
-cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings   # 与 CI rust job 同款
+# Rust（CLI / 桌面壳）—— 与 CI rust job 同款
+cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
 cd apps/desktop && cargo check            # 需 PATH 上有 nsh（build.rs 嵌模块产物）
 
-# NSH TSX 模块（类型与类名校验，不是浏览器检查）
-cd shared/ui && nsh check App.tsx         # 与 CI tsx job 同款
+# NSH TSX 模块（类型与类名校验，不是浏览器检查）—— 与 CI tsx job 同款
+cd shared/ui && nsh check App.tsx && nsh test tests/ui.test.tsx
 
-# 中转骨架（TypeScript）
-cd apps/server && pnpm check              # tsc --noEmit
+# 中转骨架（TypeScript）—— 与 CI server job 同款
+cd apps/server && pnpm check && ./scripts/smoke-local.sh
+
+# macOS 专属（CI ios-ui / desktop-bridge job 同款，需 Xcode / 模拟器）
+cd apps/mobile && xcodegen generate && xcodebuild test -project Pally.xcodeproj -scheme Pally \
+  -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 17' && ./scripts/drill-signing.sh
+./apps/desktop/scripts/observe-bridge.sh --assert 16
 ```
 
-**测试现状（2026-11-02 核对）**：`apps/cli` **111** 项——95 项 `#[cfg(test)]` 单测（`policy` / `approval` 的 NFR-SEC-2 审批完整性 / `runtime::task` 与 `store` 的 NFR-REL-2 任务一致性 / `tools` 幂等 / `federation` / `scheduler` / `proactive` / `reconnect` / `secret` 脱敏 / `session` 撕裂帧恢复 等）+ `apps/cli/tests/` **16** 项集成与契约用例（`e2e_task` 5 / `contract_api` 10 / `contract_snapshot` 1，骨架逐字比对，`PALLY_UPDATE_CONTRACT=1` 重生成）；`apps/desktop` 9 项（沙箱限额分档、签名包离线吊销、桥快照映射、Relay 回退 URL）；`shared/ui` 2 项 headless（`nsh test tests/ui.test.tsx`）；iOS 13 项 XCUITest（`apps/mobile/PallyUITests`，2 项需运行中的 `pally serve`，缺失即跳过）。**CI 已有**（`.github/workflows/ci.yml`：rust / tsx / server / ios-ui / desktop-bridge 五个 job）。
+**测试计数**：`apps/cli` **111** 项——95 项 `#[cfg(test)]` 单测（`policy` / `approval` 的 NFR-SEC-2 审批完整性 / `runtime::task` 与 `store` 的 NFR-REL-2 任务一致性 / `tools` 幂等 / `federation` / `scheduler` / `proactive` / `reconnect` / `secret` 脱敏 / `session` 撕裂帧恢复 等）+ `apps/cli/tests/` **16** 项集成与契约用例（`e2e_task` 5 / `contract_api` 10 / `contract_snapshot` 1，骨架逐字比对，`PALLY_UPDATE_CONTRACT=1` 重生成）；`apps/desktop` 9 项（沙箱限额分档、签名包离线吊销、桥快照映射、Relay 回退 URL）；`shared/ui` 2 项 headless（`nsh test tests/ui.test.tsx`）；iOS 13 项 XCUITest（`apps/mobile/PallyUITests`，其中 `LiveApprovalTests` / `LiveChatTests` / `LiveTaskDetailTests` 需运行中的 `pally serve` 与设备凭据，探测不到 `/v1/health` 即 `XCTSkip`）。CI 为 `.github/workflows/ci.yml` 的五个 job：`rust` / `tsx` / `server` / `ios-ui` / `desktop-bridge`。
+
 自动化只覆盖逻辑层；视觉、窗口观感、真机能力仍靠人工（`docs/ACCEPTANCE-RUNBOOK.md`）。改动的验证主线仍是上面的静态检查 + 纯终端实测（`--offline`），策略与门禁见 [`docs/TESTING.md`](docs/TESTING.md)。
 
 > 离线可测：用 `--offline`（`faux` provider）不联网跑任务，便于确定性验证。
@@ -93,7 +101,7 @@ cd apps/server && pnpm check              # tsc --noEmit
 ```
 feat(cli): 任务状态机补排队超时转移
 fix(desktop): 顶栏玻璃按钮在深色外观下改为锁浅色
-docs: 文档体系补全（新增 API_SPEC / PERMISSIONS 等）
+docs: 同步 API_SPEC 的端点契约
 ```
 
 - 保持主题简洁但描述清楚。
@@ -108,4 +116,4 @@ docs: 文档体系补全（新增 API_SPEC / PERMISSIONS 等）
 - 不要为「通过测试」而删除或弱化状态机、策略、审批相关代码。
 - 不要引入未在 `docs/TECH_STACK.md` / ADR 中论证过的新框架或第二套运行时。
 - 不要提交密钥、`.env`、证书、签名产物（见 `.gitignore`）。
-- 不要复用已采纳 ADR 的历史结论去改历史；变更走新 ADR 并标注「取代」关系。
+- 不要在 ADR 里改写已生效结论而不开新 ADR；事实变化直接更正正文，结论变更才新开 ADR 并标注「被 ADR-000N 取代」。

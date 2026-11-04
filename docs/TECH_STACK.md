@@ -2,15 +2,14 @@
 
 | 字段 | 值 |
 | --- | --- |
-| 文档版本 | v0.3.4-draft |
-| 状态 | 草案（选型已定，版本待锁） |
-| 首次成文 | 2026-10-22 |
-| 最近更新 | 2026-11-01 |
-| 上游依据 | `PRD.md` v0.10.0-draft §11、`ARCHITECTURE.md` v0.12.0-draft §1–§3、ADR-0002、ADR-0003、ADR-0006 |
-| 下游文档 | `ROADMAP.md`（P0.0 技术栈锁定）、`AGENT_RUNTIME.md`（运行时落地）、`DEPLOYMENT.md`（构建与部署） |
+| 文档编号 | PALLY-TECH-STACK |
+| 状态 | 生效 |
+| 负责 | 每一端到底用什么技术写：语言、框架、库、产物、版本锁定点 |
+| 不负责 | 结构关系（`ARCHITECTURE.md`）；选型理由（`docs/adr/`）；构建与部署步骤（`DEPLOYMENT.md`） |
+| 上游 | `PRD.md` §11；ADR-0002、ADR-0003、ADR-0006、ADR-0011、ADR-0014 |
+| 下游 | `AGENT_RUNTIME.md`（运行时落地）、`DEPLOYMENT.md`（构建与部署）、`ROADMAP.md` |
 
-> 本文回答一个问题：**每一端到底用什么技术写的。**
-> 结构关系见 `ARCHITECTURE.md`；为什么这样选见 `docs/adr/`。本文只列事实（语言、框架、库、产物）。
+> 本文只列事实（语言、框架、库、产物）。
 
 ---
 
@@ -19,43 +18,48 @@
 | 端 | 目录 | 语言 | 关键依赖 | 产物 |
 | --- | --- | --- | --- | --- |
 | CLI / 运行时 | `apps/cli` | Rust | `rpi-*` + Tokio + Axum + SQLite | `pally` 二进制 |
-| 桌面壳 | `apps/desktop` | Rust | `nsh-platform-{macos,windows,linux}` | `.app` / `.zip` / `.tar.gz` |
-| iOS 壳 | `apps/mobile`（iOS） | Swift | `NativeShell.xcframework` | `.ipa` |
-| Android 壳 | `apps/mobile`（Android） | Kotlin / Java | `nsh.aar` | `.apk` |
-| Web 壳 | `apps/web` | TS + HTML | NSH web runtime（wasm） | 静态站 |
-| 共享 UI | `shared/ui` | TSX + Tailwind v4 | `nsh`、`nsh/*` | `bundle.nshc` |
-| 中转服务 | `apps/server` | TypeScript | Hono + Workers + Durable Objects | Worker + D1/R2/KV |
-
-> 设计原型 `apps/design`（React 19 + Vite）已完成使命、2026-10-23 移除；
-> 交付 UI 只有 `shared/ui` 的 NSH TSX（溯源走 git 历史）。
+| 桌面壳 | `apps/desktop` | Rust | `nsh-platform-macos` | `pally-desktop` 二进制；`make-app.sh` 产出 `Pally.app` |
+| iOS 壳 | `apps/mobile`（iOS） | Swift | `NativeShell.xcframework` | `.app`（模拟器）、签名 `.ipa` |
+| Android 壳 | `apps/mobile`（Android，未建） | Kotlin / Java | `nsh.aar` | 签名 `.apk` |
+| Web 壳 | `apps/web`（未建） | TS + HTML | NSH（[Native Shell](https://nsh.dev/)）web runtime（wasm） | 静态站 |
+| 共享 UI | `shared/ui` | TSX（Tailwind 类） | `nsh`、`nsh/*` | `bundle.nshc`（字节码）+ `bundle.js` |
+| 组件库 | `shared/components` | TSX | `nsh`、`nsh/base`（图标为生成数据，无图标库依赖） | 源码直接 import（`shared/ui` / `apps/gallery`） |
+| 组件画廊 | `apps/gallery` | TSX | `shared/components` | `bundle.nshc`（开发用，编进桌面 / iOS 二进制） |
+| 中转服务 | `apps/server` | TypeScript | Hono + Workers + Durable Objects | Worker（D1 已绑；R2 / KV 未绑） |
 
 ---
 
 ## 1. CLI / 运行时（`apps/cli`）
 
-**语言**：Rust（edition 2021+，MSRV ≥ 1.78）
+**语言**：Rust（`edition 2021`，`rust-version = "1.78"`）
 
 ### 1.1 核心依赖：`rpi` 系列 crate
 
 `rpi` 是一个 **library-first 的 Rust agent runtime**（[pi-rust](https://github.com/bigfish1913/pi-rust)），
-九个 crate 单一版本发布，依赖方向单向：`rpi-telemetry → rpi-ai → rpi-agent → rpi-tools → rpi-harness`。
+依赖方向单向：`rpi-telemetry → rpi-ai → rpi-agent → rpi-tools → rpi-harness`。
 
-上游九个 crate 与本项目的关系：
+上游 crate 与本项目的关系：
 
 | crate | 我们用它做什么 | 状态 |
 | --- | --- | --- |
-| `rpi-agent` | Agent Loop：`AgentTool` trait、事件、hooks、队列、取消 | **直接依赖** |
-| `rpi-ai` | Provider 抽象：`StreamFn`、消息/流式/tool-schema 类型；Anthropic + OpenAI 兼容 + `faux` | **直接依赖** |
-| `rpi-tools` | 内建 `read`/`write`/`edit`/`bash`/`grep`/`find`/`ls` + `ExecutionEnv` 接缝 | **直接依赖** |
-| `rpi-harness` | Session tree、JSONL 持久化、compaction、崩溃恢复、run loop | **直接依赖** |
-| `rpi-telemetry` | span / event 契约（默认 no-op，可选接入） | 传递依赖（经 `rpi-ai`） |
-| `rpi-plugin-sdk` | `#[repr(C)]` 插件 ABI，跨编译器版本稳定 | 传递依赖（经 `rpi-tools`） |
+| `rpi-agent` | Agent Loop：`AgentTool` trait、事件、hooks、队列、取消 | **直接依赖** `0.7.1` |
+| `rpi-ai` | Provider 抽象：`StreamFn`、消息/流式/tool-schema 类型；Anthropic + OpenAI 兼容 + `faux` | **直接依赖** `0.7.1`（`providers` feature） |
+| `rpi-tools` | 内建 `read`/`write`/`edit`/`bash`/`grep`/`find`/`ls` + `ExecutionEnv` 接缝 | **直接依赖** `0.7.1` |
+| `rpi-harness` | Session tree、JSONL 持久化、compaction、崩溃恢复、run loop | **直接依赖** `0.7.1` |
+| `rpi-extensions` | 宿主侧插件加载器 + 异步跨 ABI 桥（`<data_dir>/plugins` 动态工具插件） | **直接依赖** `0.7.1` |
+| `rpi-telemetry` | span / event 契约（默认 no-op，可选接入） | 传递依赖 `0.7.1`（经 `rpi-ai`） |
+| `rpi-plugin-sdk` | `#[repr(C)]` 插件 ABI，跨编译器版本稳定 | 传递依赖：核心链路 `0.7.1`，扩展件链路 `0.3.20`（两版并存） |
 | `rpi-tui` | 终端 UI 原语：组件、布局、编辑器、transcript | 不采用（CLI 只有子命令用法，无 TUI） |
 | `rpi-cli` | 上游 CLI 脚手架 | 不采用（我们自建 `pally` 子命令） |
-| `rpi-extensions` | 宿主侧插件加载器 + 异步跨 ABI 桥 | **直接依赖**（铁律 10 复用优先：规划模式 / 目标跟踪 / 会话待办等 agent 行为经 `loop/` 接入；`<data_dir>/plugins` 动态工具插件也走它）。**产品级 / 商业插件不走它**——见 ADR-0014（编译期 crate 边界，`pally::plugin`） |
 
-> 当前锁定版本 `0.7.1`（见 `apps/cli/Cargo.lock`）。`rpi-*` 的 API 只允许出现在 `src/loop/`，
-> 见 `ARCHITECTURE.md` §1.1 与 ADR-0006。
+生态扩展 crate（复用优先铁律：生态已实现的能力一律直接复用，经 `loop/` 接入）：
+`rpi-todo` `0.3.1`、`rpi-goal` `0.2.1`、`rpi-plan-mode` `0.2.1`、`rpi-ask-user` `0.1.8`、
+`rpi-subagents` `0.1.11`、`rpi-websearch` `0.1.7`、`rpi-webfetch` `0.1.7`、
+`rpi-mcp-adapter` `0.2.6`（连带 `rpi-mcp-core` `0.1.0`）、`rpi-server` `0.3.8`。
+
+> 版本以 `apps/cli/Cargo.toml` 声明为准，解析结果见根 `Cargo.lock`。`rpi-*` 的 API 只允许出现在
+> `src/loop/`，见 `ARCHITECTURE.md` §1.1 与 ADR-0006。
+> **产品级 / 商业插件不走 `rpi-extensions`**——见 ADR-0014（编译期 crate 边界，`pally::plugin`）。
 
 ### 1.2 为什么用 rpi 而不是从零写
 
@@ -77,6 +81,7 @@
 | **Connector Host** | 外部连接器的最小权限、路径/Schema 校验 |
 | **Federation** | 跨 Bot 信封、验签、防重放 |
 | **Task Store** | 任务表、事件表、审计表（SQLite），与 session JSONL 分开 |
+| **Plugin Host** | 开源核心与商业插件的接缝（ADR-0014） |
 
 > 这条边界与 ADR-0006 的判定标准一致：**可以把 `rpi-*` 整个移除而 Agent Loop 与 Policy Engine 不改**（Adapter 层吸收）。
 
@@ -84,33 +89,50 @@
 
 | 用途 | 选型 |
 | --- | --- |
-| 异步运行时 | `tokio`（`rt-multi-thread`、`macros`、`sync`、`time`） |
-| HTTP / WS 服务 | `axum` + `tower`（本地 IPC 用 HTTP over UDS / loopback） |
-| 存储 | `rusqlite`（bundled）；迁移用手写 SQL + `schema_version` |
+| 异步运行时 | `tokio`（`rt-multi-thread`、`macros`、`sync`、`time`、`fs`、`process`、`io-util`、`net`）+ `tokio-util`（`rt`） |
+| HTTP / WS 服务 | `axum` 0.7（`json`、`tokio`、`http1`、`ws`）+ `tower` 0.5、`http-body-util`；本地 IPC 用 HTTP over loopback |
+| 出站 HTTP / WSS | `reqwest` 0.12（`rustls-tls`）+ `tokio-tungstenite` 0.29（`rustls-tls-native-roots`，Relay 出站） |
+| 存储 | `rusqlite`（bundled）；迁移用手写 SQL + `PRAGMA user_version` |
 | 序列化 | `serde` + `serde_json` + `schemars`（版本化 JSON Schema） |
+| 参数校验 | `jsonschema` |
 | 可观测 | `tracing` + `tracing-subscriber`（结构化日志，脱敏层在前） |
-| 密钥 | `keyring`（OS Keychain / Credential Manager / libsecret） |
-| 加密 | `ed25519-dalek`（签名）、`x25519-dalek` + `chacha20poly1305`（Federation 端到端） |
+| 密钥 | `keyring` 3（apple-native / windows-native / sync-secret-service） |
+| 加密 / 签名 | `ed25519-dalek`（签名）、`x25519-dalek` + `hkdf` + `aes-gcm`（Federation 与帧体端到端） |
+| 票据 / 摘要 | `hmac` + `sha2` + `hex` + `base64` |
 | 错误 | `thiserror`（库内）+ `anyhow`（二进制边界） |
 | CLI 解析 | `clap`（derive） |
-| 哈希 | `sha2`（参数规范化哈希） |
 | 配置 | `toml`（`config.toml` 持久化模型选择等）+ `uuid` + `chrono` |
+| 网络探测 | `stun_codec` 0.3 + `bytecodec` 0.4、`socket2` 0.6、`libc` 0.2（NAT 映射探测） |
+| 异步 trait / 流 | `async-trait` 0.1、`futures` 0.3 |
 
 ### 1.5 交互形态
 
 一个二进制，全部是**子命令式用法**（无交互式终端 UI），共享同一套 runtime 代码：
 
 ```
-pally run "..."           # 一次性任务
-pally task list|show      # 任务查询
+pally run "..."                    # 一次性任务
+pally task list|show|resume|abandon|dep|schedule|graph
 pally approval list|grant|deny
-pally audit               # 审计回溯
+pally audit [task_id] [--after <seq>]
 pally policy show|test
-pally serve               # 启动本地 IPC 服务（供 NSH 壳连接）
+pally tool <name> <json>
+pally secret set|check|clear
+pally device register|list|revoke
+pally model scan|use|show
+pally mcp list
+pally serve                        # 启动本地 IPC（供 NSH 壳连接）；--relay 连 Relay
+pally relay ...                    # 直连可行性探测
+pally cost ...
+pally fed ...                      # Federation 身份 / 对端 / 信封
+pally usage [--days N]
+pally port ...                     # 数据导出 / 导入
+pally contract                     # 打印 Typed Client API 契约
+pally plugins                      # 已装插件一览
+pally x <plugin_id> ...            # 插件子命令透传
 ```
 
 > `serve` 与子命令**不得复制逻辑**：都调同一组 `runtime::*` 函数。
-> 完整子命令清单见 `apps/cli/README.md`。
+> 完整用法见 `apps/cli/README.md`。
 
 ---
 
@@ -120,20 +142,19 @@ pally serve               # 启动本地 IPC 服务（供 NSH 壳连接）
 
 | 平台 | 后端 | 嵌入方式 | 依赖 crate |
 | --- | --- | --- | --- |
-| macOS | AppKit + Core Animation，CoreText | `AppView`（`NSView`） | `nsh-platform-macos` |
-| Windows | Win32 + Direct2D，DirectWrite | `AppView`（子窗口） | `nsh-platform-windows` |
-| Linux | GTK 4，Pango | `AppView`（GTK widget） | `nsh-platform-linux` |
-| 可选 | GPUI | `AppView`（GPUI view） | `nsh-platform-gpui` |
+| macOS（已接） | AppKit + Core Animation，CoreText | `AppView`（`NSView`） | `nsh-platform-macos` |
+| Windows（未接） | Win32 + Direct2D，DirectWrite | `AppView`（子窗口） | `nsh-platform-windows` |
+| Linux（未接） | GTK 4，Pango | `AppView`（GTK widget） | `nsh-platform-linux` |
+| GPUI（未接，可选） | GPUI | `AppView`（GPUI view） | `nsh-platform-gpui` |
 
 要点：
 
 - **桌面宿主是 Rust，不是 Swift/C#/Vala**。NSH 的桌面 SDK 就是 Rust crate，直接用 `cargo` 构建。
-- 三个桌面后端**各自在本机构建**：Mac 上出 Mac 包、Windows 上出 Windows 包、Linux 上出 Linux 包（无交叉编译路径）。
-- 桌面 `AppView` 的默认能力集与限额由我们授予；它加载 bundle 从应用自身资源，不走签名下载。
-- 首方模块在**构建期**由 `build.rs` 调 `nsh build --release` 编译进二进制（`include_str!`），不运行时下载。
+- 当前仓库只链 macOS 后端：`nsh-engine` / `nsh-platform-macos` 精确锁 `0.3.1`，另有 `objc2` 0.6、`objc2-app-kit` 0.3.2（补 `NSToolbar` 等 feature）、`objc2-core-foundation` 0.3.2、`dispatch2` 0.3、`serde_json` 1、`ureq` 2（`tls`，Relay 回退）；Windows / Linux / GPUI 各自在本机构建，无交叉编译路径。
+- 桌面 `AppView` 的默认能力集与限额由我们授予（`shared/host-capabilities.json`，`include_str!` 进二进制）；它加载 bundle 从应用自身资源，不走签名下载。
+- 首方模块在**构建期**由 `build.rs` 调 `nsh build --release` 编译进二进制（`include_bytes!`），不运行时下载；画廊包同法内嵌，供开发菜单打开。
 
-**还需要的宿主侧 Rust 依赖**：托盘与通知（不引入 `tauri-plugin`；用 `notify-rust` / 平台原生 crate）、
-单实例（文件锁自实现）、应用更新（阶段后置）。
+**尚未接入的宿主侧能力**：托盘与通知（不引入 `tauri-plugin`）、单实例（文件锁）、应用更新。
 
 ---
 
@@ -144,14 +165,18 @@ pally serve               # 启动本地 IPC 服务（供 NSH 壳连接）
 | 项 | 选型 |
 | --- | --- |
 | 宿主语言 | **Swift** |
-| SDK | `NativeShell.xcframework`（静态，或 `--dynamic` 动态） |
+| SDK | `NativeShell.xcframework`（来自 `nsh` 发行包的 `~/.nsh/embed/ios/`，`scripts/sync.sh` 拷入 `Frameworks/`） |
 | 视图 | `NshAppView`（一个 `UIView`，可嵌任意层级） |
 | 构建 | Xcode + iOS Simulator runtime；`xcodebuild`（工程由 `xcodegen` 从 `project.yml` 生成） |
 | 系统下限 | iOS 15.0+（XCFramework 三个 arm64 slice：设备 / 模拟器 / Mac Catalyst） |
 | 产物 | `.app`（模拟器）、签名 `.ipa`（设备 / TestFlight / App Store） |
-| Debug/Release | `NativeShellDev.xcframework`（Debug，可连 `nsh dev`）/ `NativeShell.xcframework`（Release） |
+| Debug/Release | 发行包同时提供 `NativeShellDev.xcframework`（Debug，可连 `nsh dev`）与 `NativeShell.xcframework`（Release）；本壳固定用 Release 版 |
+| 模块加载 | 随包内置的 `bundle.js`（`scripts/sync.sh` 生成）；`bundle.nshc` 字节码只认构建它的运行时版本 |
+| 沙箱限额 | `NshLimits`（主 app 档 384 MB / 400k 节点） |
 
-原生侧需要自写：通知中心投递、APNs 注册、后台刷新、Keychain、Face ID / Touch ID、文件选择器。
+已实现的原生侧件：高风险原生界面（`ApprovalsViewController` / `SecretsViewController` / `ConnectionViewController`，
+R3 二次认证走 `LocalAuthentication`）、宿主桥 `PallyBridgeComponent`、Layer 3 玻璃组件注册（`PallyGlassComponents`）。
+尚未接入：通知中心投递与 APNs 注册、后台刷新、文件选择器。
 
 ### 3.2 Android
 
@@ -164,6 +189,8 @@ pally serve               # 启动本地 IPC 服务（供 NSH 壳连接）
 | 系统下限 | Android 9（API 28）+ |
 | 产物 | 签名 `.apk` |
 | Debug/Release | `nsh-dev.aar` / `nsh.aar` |
+
+现状：Android 壳尚未建立（`apps/mobile` 只有 iOS 工程）。
 
 `NshView` 的关键方法（我们会用到）：`setLimits`、`setGrantedCapabilities(json)`、
 `setErrorListener`、`setStorageDirectory`、`loadAssetBundle`、`registerComponent`、`destroy`。
@@ -185,6 +212,8 @@ pally serve               # 启动本地 IPC 服务（供 NSH 壳连接）
 | 产物 | 静态站（`nsh package --target web`），可托管任意 CDN |
 | 浏览器 | 现代浏览器，桌面与手机 |
 
+现状：`apps/web` 目录尚未建立。
+
 约束：Web 端**没有**系统通知、后台、安全存储、生物识别，只能降级（Web Notifications / IndexedDB / WebAuthn 尽力而为），
 且必须显式标注「Web 端权限较弱」。R3 审批在 Web 端**不允许**作为唯一确认路径。
 
@@ -195,16 +224,17 @@ pally serve               # 启动本地 IPC 服务（供 NSH 壳连接）
 | 项 | 选型 |
 | --- | --- |
 | 语言 | TSX（TypeScript + JSX） |
-| 元素 | NSH 原语：`View`、`Text`、`Scroll`、`List`、`Input`、`NavStack`、`Overlay`、`Canvas`、`WebView`… |
+| 元素 | NSH 原语：`View`、`Text`、`Scroll`、`List`、`Overlay`、`Canvas`、`Shader`、`WebView`、`Image`；`If` / `Each` 是全局（无需 import） |
 | 基础组件 | `nsh/base`（Button / Checkbox / Radio / Switch / Dialog / Sheet / Menu / Tooltip …） |
-| 组件库 | `nsh/ui/mobile`（移动风格，桌面也能跑） |
+| 组件库 | `nsh/mobile`（`TabBar` / `BackHandler` / `InputAccessoryView`；类型见 `.nsh/types/nsh/mobile.d.ts`，当前仓库未引用） |
+| 业务外壳 | `shared/components`（Layer 3 液态玻璃外壳 + Kit 套件 + 图标），见 §5.1 |
 | 状态 | NSH signals：`signal`、`computed`、`effect`、`batch`、`untracked`、`context` |
-| 样式 | Tailwind v4 类名，**由 NSH 原生解析**（非浏览器 CSS 引擎）；主题在 `nsh.json` |
-| 模块 API | `nsh`、`nsh/device`、`nsh/storage`、`nsh/clipboard`、`nsh/keymap`、`nsh/desktop`、`nsh/native`、`nsh/accessibility`、`nsh/animated`、`nsh/gesture`、`nsh/ios`、`nsh/android` |
+| 样式 | Tailwind 类名，**由 NSH 原生解析**（非浏览器 CSS 引擎）；设计令牌在 `shared/ui/src/theme.ts` 与 `shared/components/src/kit/tokens.ts` |
+| 模块 API | 实际引用：`nsh`（元素、signals、`Clipboard`、`Storage`、`keymap`、`windowSize`、`platform`、`nativeComponent`）、`nsh/base`、`nsh/desktop`、`nsh/test`；`shared/components` 另引 `nsh/native` 与 `nsh/device`（`.nsh/types` 未生成这两个子路径的声明） |
 | 产物 | `bundle.nshc`（字节码）+ `bundle.js` + `.map` + `capabilities.json` + `assets/` |
 
 **禁止**：`react`、`react-dom`、DOM API、`localStorage`、任何浏览器专有对象。
-**类型来源**：`.nsh/types`（由 NSH 从 Rust 源码生成）+ 我们自己的 Typed Client API 类型（从 `apps/cli` 的 `src/api/` 导出）。
+**类型来源**：`.nsh/types`（由 NSH 从自身 Rust 源码生成；`nsh` 侧）+ 契约 v1 的类型以 `apps/cli/src/api/` 为唯一真源（`pally contract` 输出的 TS 骨架，壳侧不得手写同名类型）。
 
 平台差异表达（唯一允许的写法）：
 
@@ -217,6 +247,18 @@ pally serve               # 启动本地 IPC 服务（供 NSH 壳连接）
 Platform.select({ ios: "a", android: "b", desktop: "c" });
 ```
 
+### 5.1 组件库与画廊
+
+| 目录 | 内容 |
+| --- | --- |
+| `shared/components/src/` | 液态玻璃外壳（`GlassSurface` / `GlassPanel` / `GlassBar` / `Toolbar` / `GlassButton` / `GlassMenu` / `GlassSidebar` / `GlassSwitch` / `GlassPopover` / `GlassSheet` / `GlassSegmentedControl` / `GlassSearchField` / `PrismaticBackground`）、`native.tsx` 原生适配层、`intelligent-ui.tsx` 智能 UI 卡、`tokens.ts` |
+| `shared/components/src/kit/` | Kit 组件套件（按钮 / 控件 / 表单 / 导航 / 浮层 / 反馈 / 图表 / 地图 / 日期时间 / 色板 / 机器人卡片 + 自有 `tokens.ts`） |
+| `shared/components/src/icons*.ts` | 图标：lucide 1.62.0 全量字形（`icons-data.ts`）、实际用到子集（`icons-used.ts`）、品牌图标、`sf-symbols.ts` 白名单；`Icons` 组件按平台分流（苹果 SF Symbol / 其它画 lucide） |
+| `apps/gallery` | 组件画廊：Fumadocs 文档站版式（侧栏 + 文档面板），开发用；`nsh run` 独立打开，桌面 / iOS 编进二进制由开发菜单打开；不进生产路径 |
+
+图标数据是**生成物**：`shared/components/gen-icons.mjs` 把 lucide 字形折成 SVG path 字符串
+（NSH 没有 SVG 元素，也不允许引第二个 JS 运行时）；`--used` 扫两个 app 源码产出子集表。
+
 ---
 
 ## 6. 中转服务（`apps/server`）
@@ -224,13 +266,14 @@ Platform.select({ ios: "a", android: "b", desktop: "c" });
 | 项 | 选型 |
 | --- | --- |
 | 运行时 | Cloudflare Workers |
-| 框架 | **HonoJS**（TypeScript，轻量、Workers 原生） |
-| 实时 | Durable Objects（WebSocket Relay，仅转发加密帧 + 限额 + 背压） |
-| 关系数据 | D1（账户、设备、业务元数据） |
-| 对象 | R2（文件对象） |
-| 缓存 / 非强一致配置 | KV |
-| 鉴权 | 自建账户体系；设备公钥登记与轮换；短期连接票据 |
-| 计费 | Permission/Billing API + 订阅校验 |
+| 框架 | **HonoJS** 4（TypeScript，轻量、Workers 原生） |
+| 实时 | Durable Objects（每设备一个反向隧道，仅转发加密帧 + 限额 + 背压） |
+| 关系数据 | D1（`schema.sql`：`devices` 设备元数据 + `kv` 单行实例密钥） |
+| 对象 | R2（文件对象）——**未绑定** |
+| 缓存 / 非强一致配置 | KV——**未绑定** |
+| 鉴权 | 设备注册 / 公钥 / 心跳 / 撤销 + 短期连接票据（`tk1.<payload>.<hmac>`，HMAC-SHA256，TTL 15 分钟）；唯一无鉴权端点是 `POST /v1/auth/ticket` |
+| 计费 / 订阅 | **未实现**（开源核心不含计费；商业能力走插件，`ARCHITECTURE.md` §1.3） |
+| 语言工具链 | TypeScript 5 + `@cloudflare/workers-types` + `wrangler`；`tsc --noEmit` 做类型检查 |
 
 **明确不做**：任务语义、审批判定、策略求值、会话正文落盘、模型 Key 存储。
 
@@ -240,28 +283,14 @@ Platform.select({ ios: "a", android: "b", desktop: "c" });
 
 | 工具 | 用途 | 锁定方式 |
 | --- | --- | --- |
-| `nsh` CLI | 构建/运行/打包/签名 TSX 与 Rust app；`embed/ios/` 自带 `NativeShell*.xcframework`（iOS 壳的 SDK 来源） | 锁 `nsh` 版本（当前 `0.3.1`，采用 `NeitherCupid139/nsh` fork 预编译发行包）；版本号单一真源为根目录 `.nsh-version`，`apps/desktop/Cargo.toml` 的 `nsh-engine` / `nsh-platform-macos` 同版本 |
+| `nsh` CLI | 构建/运行/打包/签名 TSX 与 Rust app；`embed/ios/` 自带 `NativeShell*.xcframework`（iOS 壳的 SDK 来源） | 锁 `nsh` 版本（`0.3.1`，采用 `NeitherCupid139/nsh` fork 预编译发行包）；版本号单一真源为根目录 `.nsh-version`，`apps/desktop/Cargo.toml` 的 `nsh-engine` / `nsh-platform-macos` 用精确版本 `=0.3.1`（ADR-0011：严格相等，不等即构建失败） |
 | Rust toolchain | CLI 与桌面壳 | `rust-toolchain.toml`（`stable` + `rustfmt` + `clippy`） |
-| Cargo 依赖 | `rpi-*`、`tokio`、`axum` 等 | `Cargo.lock` 提交入库 |
-| Node / 包管理 | `shared/ui`、`apps/server` | pnpm + lockfile |
+| Cargo 依赖 | `rpi-*`、`tokio`、`axum` 等 | 根 `Cargo.lock`（workspace 单一锁）提交入库；`apps/cli/Cargo.lock` 是残留的单 crate 锁、与依赖树不一致，不作为解析依据 |
+| Node / 包管理 | `apps/server`（`shared/ui`、`apps/gallery` 无 `package.json`，依赖由 NSH 工具链与 `.nsh/` 类型提供） | pnpm 9；仓库未提交 lockfile，按 `apps/server/package.json` 范围解析 |
 | `xcodegen` | iOS 壳的 Xcode 工程生成 | `apps/mobile/project.yml` 入库；`.xcodeproj` 生成不入库 |
-| Xcode | iOS 构建 | 记录 Xcode 大版本，CI 一致 |
-| Android SDK / JDK | Android 构建 | `compileSdk 35`、固定 JDK 大版本 |
+| Xcode | iOS 构建 | 本地 Xcode 大版本与 CI（`macos-latest` 自带）保持一致 |
+| Android SDK / JDK | Android 构建 | 目标 `compileSdk 35` + 固定 JDK 大版本；**未落地**（Android 壳未建） |
 | Cloudflare | Worker / DO / D1 / R2 / KV | `wrangler.toml` 提交入库 |
 
 **跨端校验（静态检查，非测试）**：`nsh check`（类型与类名校验）、`cargo clippy`、`cargo check`、
 `tsc --noEmit`。这些是编译期/静态检查，不进运行时。
-
----
-
-## 8. 版本记录
-
-| 版本 | 日期 | 变更 | 作者 |
-| --- | --- | --- | --- |
-| v0.1.0-draft | 2026-10-22 | 初稿：按 CLI / 桌面 / 移动 / Web / 共享 UI / 中转 / 原型 分节，补 `rpi-*` crate 映射与自研边界、工具链锁定 | — |
-| v0.2.0-draft | 2026-10-22 | **校正 `rpi` crate 清单**：上游实为九个 crate，补上此前遗漏的 `rpi-cli`；区分「直接依赖 / 传递依赖 / 预留 / 不采用」，并标出 `rpi-tui` 尚未采用（原表误标为 CLI 交互界面）；补当前锁定版本 `0.7.1`；§1.4 补 `toml`/`uuid`/`chrono`；§2 补 `build.rs` 构建期内嵌；§8 补 `NSH_VERSION` 锁定位置与 `rust-toolchain.toml` 实际内容 | — |
-| v0.3.0-draft | 2026-10-22 | **CLI 移除 TUI（人工指示）**：`rpi-tui` 从「预留」改为「不采用」；§1.5 改为「全部子命令式用法」，删裸 `pally` 进 TUI 的示例 | — |
-| v0.3.1-draft | 2026-10-24 | **文档更名**：`SPEC-TECH-STACK.md` → `TECH_STACK.md`，文档编号 `PALLY-SPEC-TECH` → `PALLY-TECH-STACK`；全仓引用同步。正文内容不变 | — |
-| v0.3.2-draft | 2026-10-26 | **NSH 升级 0.3.0**：CLI / `nsh-engine` / `nsh-platform-macos` / iOS `NativeShell.xcframework` 四处同版本锁 0.3.0；TSX 侧子路径模块并入 `nsh` 主模块、`Input` 改从 `nsh/base`（机械改名表见 `shared/ui/COMPAT.md` §5） | — |
-| v0.3.3-draft | 2026-11-01 | **NSH 切换 fork 预编译源并升级 0.3.1**：上游源从 `longbridge/nsh` 切为 `NeitherCupid139/nsh` fork，采用其 CI 产出的预编译包，免除本地拉取源码与二次编译负担；`.nsh-version` 升至 0.3.1 | — |
-| v0.3.4-draft | 2026-11-02 | `rpi-extensions` 行由过期的「不采用」更正为直接依赖（agent 行为扩展与动态工具插件），并注明产品级 / 商业插件走 ADR-0014 的编译期 crate 边界 | — |

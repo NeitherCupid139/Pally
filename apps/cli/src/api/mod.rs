@@ -5,7 +5,7 @@
 //! - 所有写操作带 `schema_version` 与幂等键。
 //! - 审批类接口返回的内容必须包含 `normalized_parameters_hash`，
 //!   客户端**不得**自行计算或改写。
-//! - 任何契约变更：升版本 → 更新 `CHANGELOG.md` → 同步两端类型。
+//! - 任何契约变更：升版本 → 同步两端类型 → 更新契约快照（`tests/contract_snapshot.rs`）。
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

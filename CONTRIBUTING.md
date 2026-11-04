@@ -1,6 +1,6 @@
 # CONTRIBUTING — 开发贡献规范
 
-感谢参与 Pally。本文件面向**人类贡献者**；给 AI 编码 agent 的仓库规则见 [`AGENTS.md`](AGENTS.md)。
+面向**人类贡献者**；给 AI 编码 agent 的仓库规则见 [`AGENTS.md`](AGENTS.md)。
 
 > **先读三样东西**：[`README.md`](README.md)（项目入口）、[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)（结构与铁律）、
 > [`docs/README.md`](docs/README.md)（文档体系与写作约定）。
@@ -12,24 +12,26 @@
 | 用途 | 依赖 | 版本 / 说明 |
 | --- | --- | --- |
 | CLI、桌面壳 | Rust | `stable`；`rust-toolchain.toml` 已锁 `rustfmt` + `clippy`，MSRV ≥ 1.78 |
-| UI、桌面壳构建 | `nsh` CLI | `0.3.0`（`curl -fsSL https://nsh.dev/install.sh \| NSH_VERSION=v0.3.0 sh`） |
+| UI、桌面壳与画廊构建 | `nsh` CLI | 版本以仓库根 `.nsh-version` 为准（`curl -fsSL https://nsh.dev/install.sh \| NSH_VERSION=v$(cat .nsh-version) sh`） |
 | iOS 壳 | Xcode + iOS Simulator + `xcodegen` | 最低 iOS 15.0 |
-| 中转骨架 | Node + `pnpm` + Cloudflare `wrangler` | 仅骨架阶段，不部署 |
-| Android 壳 | Android SDK + JDK | **尚未实现**，见 `docs/ROADMAP.md` P1 |
+| 中转层 | Node + `pnpm` + Cloudflare `wrangler` | `wrangler dev` 可本地跑通 |
+| Android 壳 | Android SDK + JDK | **未实现**，见 [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) §4.4 |
 
-> `nsh` 版本在 `apps/mobile/scripts/sync.sh` 与 `apps/desktop/Cargo.toml`（`nsh-engine` / `nsh-platform-macos`）中锁定为同一版本，升级需两边一起动。
+> `nsh` 版本在 `.nsh-version`（`apps/desktop/build.rs` 与 `apps/mobile/scripts/sync.sh` 同读）与 `apps/desktop/Cargo.toml`（`nsh-engine` / `nsh-platform-macos`）中锁定为同一版本，升级需一起动（ADR-0011）。
 
 ---
 
 ## 2. 仓库布局
 
 ```
-apps/cli      ★ Rust Agent Runtime（`pally` CLI）—— 唯一业务逻辑层
-apps/desktop  NSH 宿主壳（macOS / AppKit）—— 零业务逻辑
-apps/mobile   NSH 宿主壳（iOS / UIKit）—— 零业务逻辑
-apps/web      NSH 宿主壳（HTML）—— 空目录，待建
-apps/server   控制面 + Relay —— 仅中转，不做业务决策
+apps/cli      ★ Rust Agent Runtime（`pally` CLI，lib + bin）—— 唯一业务逻辑层
+apps/desktop  [NSH](https://nsh.dev/) 宿主壳（macOS / AppKit，`pally-desktop`）—— 零业务逻辑
+apps/mobile   NSH 宿主壳（iOS / UIKit，Swift + xcodegen 工程）—— 零业务逻辑
+apps/web      NSH 宿主壳（HTML）—— 未实现
+apps/gallery  组件画廊（NSH TSX，开发用，不进生产路径）
+apps/server   控制面 + Relay（TypeScript / Cloudflare Workers）—— 仅中转，不做业务决策
 shared/ui     NSH TSX 模块 —— 页面与交互，零业务逻辑
+shared/components  Layer 3 组件库 —— 外壳组件 / Kit 套件 / 图标
 docs/         文档中心（入口 docs/README.md）
 ```
 
@@ -52,8 +54,8 @@ UI 只展示事实与收集决定，server 只转发。
 ```
 feat(cli): 任务状态机补排队超时转移
 fix(desktop): 顶栏玻璃按钮在深色外观下改为锁浅色
-docs: 文档体系补全（新增 API_SPEC / PERMISSIONS 等）
-chore: nsh 0.1.1 → 0.2.0 升级
+docs: 同步 API_SPEC 的端点契约
+chore: nsh 版本升级
 ```
 
 - 主题 ≤ 72 字符，简洁但描述清楚。
@@ -62,15 +64,17 @@ chore: nsh 0.1.1 → 0.2.0 升级
 
 ### 3.3 提交前自检（PR checklist）
 
-- [ ] `cd apps/cli && cargo fmt --check && cargo clippy && cargo check`
-- [ ] `cd apps/desktop && cargo check`（需 PATH 上有 `nsh`）
-- [ ] `cd shared/ui && nsh check`（改了 TSX 时）
-- [ ] `cd apps/server && pnpm check`（改了 server 时）
-- [ ] 新增/改动行为有对应的终端实测记录（P0 阶段以纯终端验证为准）
-- [ ] 相关文档已同步（见 §5）
+- [ ] `cargo fmt --all --check && cargo clippy --workspace --all-targets && cargo test --workspace`（仓库根）
+- [ ] `cd apps/desktop && cargo check`（需 PATH 上有版本匹配的 `nsh`）
+- [ ] `cd shared/ui && nsh check && nsh test tests/ui.test.tsx`（改了 TSX 时）
+- [ ] `cd apps/gallery && nsh check && nsh test`（改了画廊时）
+- [ ] `cd apps/server && pnpm check && ./scripts/smoke-local.sh`（改了 server 时）
+- [ ] 相关文档已同步（见 §6）
 - [ ] 未提交密钥、`.env`、证书、签名产物
 
-> 仓库**当前没有 CI**，以上命令需要在本地跑通；拟议门禁见 [`docs/TESTING.md`](docs/TESTING.md)。
+> CI（`.github/workflows/ci.yml`）跑同一套静态检查与自动化测试：Rust `fmt` / `clippy` / `test`、
+> TSX `nsh check` / `nsh test`、server `pnpm check` / 本地冒烟、iOS 模拟器 UI 测试、桌面壳桥的运行时断言。
+> 视觉验收与真机 / 真云项不在 CI 能力内，见 [`docs/TESTING.md`](docs/TESTING.md)。
 
 ---
 
@@ -87,12 +91,13 @@ chore: nsh 0.1.1 → 0.2.0 升级
 - **日志**：经 `logging.rs` 的脱敏 writer；不得打印 Key 或正文。
 - 注释用中文，解释**意图与约束**，不要复述代码。
 
-### 4.2 TSX（`shared/ui`）
+### 4.2 TSX（`shared/ui` / `shared/components` / `apps/gallery`）
 
 - 只用 NSH 元素与 `nsh` / `nsh/*` API；**禁止** `react`、`react-dom`、DOM API、`localStorage`。
 - 平台差异用 `ios={{}} / android={{}} / desktop={{}} / web={{}}` 或 `Platform.select`，不要分支重写。
 - 契约类型来自 `apps/cli/src/api/`（`pally contract`），**不得手写副本**。
 - 不做业务判定；无数据时显示空状态，**不要放 mock 演示数据**。
+- 响应式写法见 [`shared/ui/COMPAT.md`](shared/ui/COMPAT.md) §1（组件体只跑一次、props 不解构、动态值传访问器）。
 
 ### 4.3 TypeScript（`apps/server`）
 
@@ -103,15 +108,14 @@ chore: nsh 0.1.1 → 0.2.0 升级
 
 ## 5. 测试
 
-现状：自动化测试仅存在于 `apps/cli/src/policy/mod.rs` 与 `apps/cli/src/secret/mod.rs` 的 `#[cfg(test)]`；
-**没有 `tests/` 集成目录**。因此：
-
+- 单元测试写在源码旁的 `#[cfg(test)]` 模块；跨模块 / 契约级用例在 `apps/cli/tests/`（`contract_api.rs`、`contract_snapshot.rs`、`e2e_task.rs`）。
 - 改状态机、策略、审批、幂等、迁移时，**优先补 `#[cfg(test)]` 用例**。
 - 端到端验证用纯终端：`pally run` / `task` / `approval` / `audit`。
 - 确定性验证用 `--offline`（`faux` provider），避免联网与真实模型 Key。
+- TSX 侧：`nsh test`（无头引擎，不依赖宿主壳与显示器）；画廊另有 `App.test.tsx`。
 - 测试中**不得使用真实密钥**；日志脱敏要有校验。
 
-完整策略、关键用例与拟议门禁见 [`docs/TESTING.md`](docs/TESTING.md)。
+当前计数与逐项覆盖见 [`docs/TESTING.md`](docs/TESTING.md) §2，完整门禁见其 §4。
 
 ---
 
@@ -125,8 +129,8 @@ chore: nsh 0.1.1 → 0.2.0 升级
   - 表 / 字段 / 迁移 → `docs/DATA_MODEL.md`
   - 交付物 / 状态 → `docs/ROADMAP.md`
   - 构建 / 部署 → `docs/DEPLOYMENT.md`
-- 每篇文档必须有：头部元数据表 + 文末「变更记录」表 + 「负责什么 / 不负责什么」。
-- **决策写进 ADR**（`docs/adr/`），正文只放结论与链接；已采纳 ADR 不改历史，变更走新 ADR 并标注「取代」。
+- 每篇文档必须有：头部元数据表（文档编号 / 状态 / 负责 / 不负责 / 上游 / 下游）+ 明确的「负责什么 / 不负责什么」小节；正文只写当前状态。
+- **决策写进 ADR**（`docs/adr/`），正文只放结论与链接；决策不变而事实变化直接更新 ADR 正文，结论变更走新 ADR 并在旧 ADR 标注「被 ADR-000N 取代」。
 - 中文为主，技术名词/代码标识保留英文；NSH 首次出现必须链接 [nsh.dev](https://nsh.dev/)。
 - **一张图 / 一张表只在一处出现**，其余位置给链接。
 - 未实测的性能 / 成本 / 并发 / 开通时间**不得**写成承诺值。
@@ -146,6 +150,8 @@ chore: nsh 0.1.1 → 0.2.0 升级
 
 ## 8. 版本与发布
 
-- 产品版本 `v0.x` 与交付阶段的映射见 [`docs/ROADMAP.md`](docs/ROADMAP.md) §5；**文档版本与产品版本不必同步**。
-- `Cargo.lock`、`pnpm` lockfile、`wrangler.toml`、`apps/mobile/project.yml` 入库；生成物（`.xcodeproj`、`build/`、`target/`）不入库。
+- 产品版本与交付阶段的映射见 [`docs/ROADMAP.md`](docs/ROADMAP.md) §5；升 `1.0.0` 的条件是七个边界全部有结论且 NFR 关键项（SEC / REL / COST）完成验收。
+- NSH 版本锁在 `.nsh-version`，`apps/desktop/Cargo.toml` 的 `nsh-*` 依赖用精确版本（`=…`）锁定，升级必须四处同改（ADR-0011）。
+- 入库：`Cargo.lock`、`apps/server/wrangler.toml`、`apps/mobile/project.yml`。server 未提交 pnpm lockfile，按 `package.json` 范围解析。
+- 不入库的生成物：`.xcodeproj`、`build/`、`target/`、`node_modules/`、`Frameworks/`。
 - 发布前必须满足对应阶段的退出标准（Exit Criteria），不按日期顺延。

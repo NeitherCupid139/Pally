@@ -3,16 +3,15 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-API-SPEC |
-| 版本 | v0.1.5-draft |
-| 状态 | 草案 |
-| 首次成文 | 2026-10-24 |
-| 最近更新 | 2026-11-02 |
-| 上游依据 | `docs/ARCHITECTURE.md` v0.12.0-draft §2.4、§2.4.1、§4；`docs/PRD.md` v0.10.0-draft §3.4、§6.3；源码 `apps/cli/src/api/`、`apps/cli/src/runtime/mod.rs`、`apps/cli/src/device/mod.rs`、`apps/cli/src/secret/mod.rs`、`apps/cli/src/model/import.rs`、`apps/cli/README.md`、`shared/ui/src/bridge.tsx`、`apps/server/src/index.ts` |
-| 下游文档 | `shared/ui/`（类型由本契约生成，不手写）、`apps/desktop` / `apps/mobile`（宿主壳按本规格接入）、`apps/server`（控制面与数据面已实现，尚未真云部署） |
+| 状态 | 生效 |
+| 负责 | Typed Client API 的**线级契约**：传输与发现、鉴权、`/v1/*` 逐端点、请求/响应字段、错误码、`CONTRACT_VERSION` 规则、原生专用边界、宿主桥 `PallyBridge` 的事件与命令 |
+| 不负责 | ① 类型定义本身——唯一真源在 `apps/cli/src/api/`（本文只摘录关键字段，**不复制完整类型表**）；② 业务语义（任务状态机、风险分级、策略求值、审批绑定规则）分别见 `PRD.md` §4.4、`PRD.md` §5、`ARCHITECTURE.md` §3；③ 云侧 Relay 数据面线协议（见 [`PROTOCOL.md`](PROTOCOL.md)；控制面语义见 `ARCHITECTURE.md` §5）；④ 各端宿主壳的原生界面实现 |
+| 上游 | `PRD.md` §3.4、§6.3；`ARCHITECTURE.md` §2.4、§2.4.1、§4；ADR-0014 |
+| 下游 | `shared/ui/`（类型由本契约生成，不手写）、`apps/desktop` / `apps/mobile`（宿主壳按本规格接入）、`apps/server`（云端控制面与数据面） |
 
 > **本文写什么**：Typed Client API v1 的**逐端点契约**（传输、鉴权、请求/响应、错误码、版本规则）与**宿主桥 PallyBridge v1** 的事件/命令。
 >
-> **事实口径**：字段、路径、错误码、常量一律以源码为准；源码与旧文档冲突时以源码为准并在正文标注。文中所有 `已实现` 都可追溯到代码，未实现项显式标注并给出 ROADMAP 指向。
+> **事实口径**：字段、路径、错误码、常量一律以源码为准（`apps/cli/src/api/`、`apps/cli/src/runtime/`、`apps/cli/src/device/`、`apps/cli/src/secret/`、`apps/cli/src/model/import.rs`、`shared/ui/src/bridge.tsx`、`apps/server/src/`）。源码与本文冲突时以源码为准并回改本文。
 >
 > **NSH** 首次出现即指 [Native Shell](https://nsh.dev/)（TSX 模块 + Rust runtime，用各平台原生控件绘制）。
 
@@ -23,7 +22,7 @@
 | | 内容 |
 | --- | --- |
 | **负责** | Typed Client API 的**线级契约**：传输与发现、鉴权、`/v1/*` 逐端点、请求/响应字段、错误码、`CONTRACT_VERSION` 规则、原生专用边界、宿主桥 `PallyBridge` v1 的事件与命令。 |
-| **不负责** | ① 类型定义本身——唯一真源在 `apps/cli/src/api/`（本文只摘录关键字段，**不复制完整类型表**）；② 业务语义（任务状态机、风险分级、策略求值、审批绑定规则）分别见 `PRD.md` §4.4、`PRD.md` §5、`ARCHITECTURE.md` §3；③ 云侧 Relay/Federation 线协议（P1/P2，见 `ROADMAP.md` §2、§3 与待补文档 `PROTOCOL.md`）；④ 各端宿主壳的原生界面实现。 |
+| **不负责** | ① 类型定义本身——唯一真源在 `apps/cli/src/api/`（本文只摘录关键字段，**不复制完整类型表**）；② 业务语义（任务状态机、风险分级、策略求值、审批绑定规则）分别见 `PRD.md` §4.4、`PRD.md` §5、`ARCHITECTURE.md` §3；③ 云侧 Relay 数据面线协议（见 [`PROTOCOL.md`](PROTOCOL.md)；控制面语义见 `ARCHITECTURE.md` §5）；④ 各端宿主壳的原生界面实现。 |
 
 **契约与实现的关系**（`ARCHITECTURE.md` §2.4）：契约的**唯一真源在 `apps/cli/src/api/`**；`shared/ui` 的 TS 类型由这里导出，**不得手写**。本文是它的**规范说明**，不是第二真源——两者冲突时以 `apps/cli/src/api/` 为准。
 
@@ -33,22 +32,23 @@
 
 ### 2.1 监听与地址
 
-- 载体：**最薄的 HTTP/JSON**（axum）。路由前缀固定 `/v1`（`apps/cli/src/api/server.rs`）。
-- 仅 **loopback**：`config.validate()` 硬拒 `0.0.0.0` 与 `[::]` 开头的地址（`PRD.md` §6.3「本地 API 暴露面」：默认只监听 loopback / UDS）。违反时报 `本地 API 禁止监听公网地址`。
+- 载体：**最薄的 HTTP/JSON**（axum 0.7）。路由前缀固定 `/v1`，全部路由定义在 `apps/cli/src/api/server.rs` 的 `Server::router`。
+- 仅 **loopback**：`Config::validate` 硬拒以 `0.0.0.0` 或 `[::]` 开头的地址（`PRD.md` §6.3「本地 API 暴露面」：默认只监听 loopback / UDS）。违反时报 `本地 API 禁止监听公网地址（PRD §6.3：仅 loopback；UDS 未实现）`。
 - 监听地址来自 `Config.bind`（`apps/cli/src/config.rs`）：
   - **内置默认值 `127.0.0.1:0`** —— `:0` 表示端口由内核分配，**实际端口在启动后才确定**，写在发现文件里。
-  - 覆盖优先级：命令行 `pally serve --bind <addr>` > 环境变量 `PALLY_BIND` > `~/.pally/config.toml` 的 `bind`。
+  - 覆盖优先级：命令行 `pally serve --bind <addr>` > `~/.pally/config.toml` 的 `bind` > 环境变量 `PALLY_BIND` > 内置默认值（`Config::load` 先读环境变量、再由 `load_file` 覆盖，`serve::run` 最后用 `--bind` 覆盖）。
   - 文档示例常用固定端口 `pally serve --bind 127.0.0.1:8787`（`apps/cli/README.md`）。**代码里没有「默认 8787」的常量**，8787 只是示例值。
-- `pally serve` 只起 HTTP 服务；UDS 是口径/规划（`PRD.md` §6.3），当前实现是 TCP loopback，未实现 UDS 监听。
+- `pally serve` 起本地 IPC；实现是 TCP loopback，**未实现 UDS 监听**（UDS 是 `PRD.md` §6.3 允许的另一形态）。配置了 `[proactive] enabled` 时同时启动主动服务调度器。
+- `pally serve --relay <ws(s)://…>`（或环境变量 `PALLY_RELAY_URL`）同时启动 Relay 出站端（`apps/cli/src/relay_agent.rs`）；不给则为纯本地模式。
 
 ### 2.2 发现文件 `ipc.json`
 
-服务启动时写入 `<data_dir>/ipc.json`（`data_dir` 默认 `~/.pally`），权限 **0600**（仅本用户可读；TSX 模块在 QuickJS 沙箱内无文件系统能力，读不到）。
+服务启动时写入 `<data_dir>/ipc.json`（`data_dir` 默认 `~/.pally`，可用 `PALLY_DATA_DIR` 覆盖），权限 **0600**（仅本用户可读；TSX 模块在 QuickJS 沙箱内无文件系统能力，读不到）。
 
 ```json
 {
   "addr": "127.0.0.1:51234",
-  "token": "0198f3c1-....",
+  "token": "<本次 serve 生成的主 token>",
   "contract_version": 1
 }
 ```
@@ -58,8 +58,10 @@
 | `addr` | 实际监听地址（含内核分配的端口） |
 | `token` | 本次 `serve` 的**主 token**（owner 凭据），每次启动重新生成 |
 | `contract_version` | 契约版本，须与客户端一致（见 §8） |
+| `relay` | 可选。配置了 Relay 时出现：`{ base, agent_device_id, token }`，供壳在本机 loopback 不可达时经 `https://<base>/c/<agent_device_id>/…` 回退到同一契约（`base` 由 `ws(s)://` 推导为 `http(s)://`） |
 
-- 实例密钥单独落在 `<data_dir>/ipc.key`（0644→0600 写入，32 字节 hex），用于签发/校验连接票据（`apps/cli/src/device/mod.rs`）。它与 `ipc.json` 的 `token` 互相独立。
+- 实例密钥单独落在 `<data_dir>/ipc.key`（0600，32 字节 hex），用于签发/校验连接票据（`apps/cli/src/device/mod.rs`）。它与 `ipc.json` 的 `token` 互相独立。
+- 客户端读取顺序：`$PALLY_DATA_DIR/ipc.json`，否则 `~/.pally/ipc.json`（`apps/cli/src/ipc_client.rs`）。
 
 ---
 
@@ -67,7 +69,7 @@
 
 ### 3.1 两条凭据路径
 
-除换票端点外，**每个请求都必须带 `x-pally-token`**。判定收敛在 `Runtime::authenticate`（`apps/cli/src/runtime/mod.rs`），有三种结果：
+除换票端点与联邦投递端点外，**每个请求都必须带 `x-pally-token`**。判定收敛在 `Runtime::authenticate`（`apps/cli/src/runtime/mod.rs`），有三种结果：
 
 | 凭据 | `AuthOutcome` | 来源 | 场景 |
 | --- | --- | --- | --- |
@@ -77,10 +79,11 @@
 
 - 鉴权失败统一返回 `{"code":"unauthorized"}`（消息 `缺少或错误的 x-pally-token`），**不区分**缺头 / 错 token。
 - 审计只记「身份类别 + 设备 id」，不落凭据（`AuthOutcome` 文档注释）。
+- 提取器：`Authed`（只判定）；`Synced(String)`（判定并带出身份，用于按客户端隔离 `sync_cursors`：owner → `"owner"`，设备 → `device_id`）；`NativeOnly`（在 `Authed` 之上再要求 `x-pally-native: 1`，见 §5）。
 
 ### 3.2 换票端点（唯一无鉴权）
 
-`POST /v1/auth/ticket` 是**唯一不带鉴权**的端点：凭据本身就是鉴权。失败一律返回 `401 invalid_device_credentials`，**不区分**「设备不存在 / 凭据错 / 已撤销」，避免给探测者喂信息。
+`POST /v1/auth/ticket` 是**唯一不带鉴权**的端点：凭据本身就是鉴权。失败一律返回 `401 invalid_device_credentials`（消息 `设备凭据无效`），**不区分**「设备不存在 / 凭据错 / 已撤销」，避免给探测者喂信息。
 
 ```mermaid
 sequenceDiagram
@@ -91,7 +94,7 @@ sequenceDiagram
     D->>C: POST /v1/auth/ticket {device_id, device_secret}
     C->>S: 查设备 + 比对 secret 哈希
     S-->>C: 记录（存在且未撤销？）
-    C-->>D: {ticket, expires_at}
+    C-->>D: {ticket, expires_at, e2e_root}
     D->>C: 其他 /v1/* 带 x-pally-token: <ticket>
     C->>C: verify_ticket（HMAC+过期）+ 查表未撤销
     C-->>D: 正常响应
@@ -99,48 +102,49 @@ sequenceDiagram
 
 ### 3.3 票据格式与时效
 
-- 格式（`apps/cli/src/device/mod.rs`）：`tk1.<b64url(payload)>.<b64url(hmac)>`，
+- 格式（`apps/cli/src/device/mod.rs`）：`tk1.<b64url(payload)>.<hex(hmac)>`，
   payload = `{"d":device_id,"e":exp_secs,"n":nonce}`，HMAC-SHA256，域分隔串 `pally-ticket-v1|`。
 - **无状态**：不建票据表。过期靠 `e` 判定；**撤销即时生效**靠校验时回查 `devices` 表（`revoked_at`）。
-- 有效期：`TICKET_TTL_SECS = 900`，即 **约 15 分钟**（CTA 打印为 `900 / 60 = 15` 分钟）。
+- 有效期：`runtime::TICKET_TTL_SECS = 900`，即 **约 15 分钟**（`pally device` 的 CTA 打印为 `900 / 60 = 15` 分钟）。CLI 出站 agent 例外，用实例密钥自签 24 小时票据（`relay_agent.rs`）。
+- 换票成功即刷新该设备 `last_seen`（「用票即活跃」，心跳的另一条路径）。
 - 设备 `device_secret` 只在 `POST /v1/device/register` 的响应里出现一次；服务端只存 SHA-256 哈希。
-- 撤销一台设备后，它已签发的票据在**下一次校验时**立刻失效（`device revoke`）。
+- 撤销一台设备后，它已签发的票据在**下一次校验时**立刻失效（`pally device revoke`）。
 
 ---
 
 ## 4. 方法族总览
 
 **快照锁定**：`pally contract` 的骨架由 `apps/cli/tests/contract_snapshot.rs` 与
-`tests/fixtures/contract-v1.ts` 逐字比对——任何改动都会让 CI 变红，必须在评审里显式
+`apps/cli/tests/fixtures/contract-v1.ts` 逐字比对——任何改动都会让 CI 变红，必须在评审里显式
 出现（只允许**增加**行；不兼容变更须升主版本）。
 
-风险分级口径见 [`ARCHITECTURE.md` §4.1](ARCHITECTURE.md)（不在此复制）。`状态` 列：**已实现** = 代码存在端点；**P1 / P2** = 未实现并按 ROADMAP 规划。所有路径均以 `/v1` 为前缀。
+风险分级口径见 [`ARCHITECTURE.md` §4.1](ARCHITECTURE.md)（不在此复制）。所有路径均以 `/v1` 为前缀。
 
-| 方法族 | 端点 | 状态 |
+| 方法族 | 端点 | 约定 |
 | --- | --- | --- |
-| `conversation.*` | —— | 未实现（会话正文默认本地、不上云，`ARCHITECTURE.md` §3.5） |
-| `task.*` | `POST /task/create`、`POST /task/run`、`GET /task/list`、`GET /task/show`、`POST /task/cancel`、`POST /task/steer`、`POST /task/resume`、`POST /task/abandon`、`POST /task/dep`、`POST /task/schedule`、`GET /task/graph` | 已实现（P0.8 / P0.9；`resume`/`abandon` 于 2026-11-02 补齐 IPC 端点；`dep`/`schedule`/`graph` 于 2026-11-02 随 P3.2 新增） |
-| `approval.*` | `GET /approval/list`、`POST /approval/decide` | 已实现（P0.3 / P0.11）；`decide` 后**真正执行**待决请求（G-8 关闭） |
-| `policy.*` | `POST /policy/evaluate`（**纯预览**：只回风险/原因，不写审计事件——它不是一次动作） | 已实现（P0.3，只判定不执行） |
-| `grant.*` | —— | **不新增该方法族**：P2.5 的「范围有限、可撤销、有期限」已由 `federation.rule` / `federation.permit` 提供（判定见 `federation::authorize_share`），授权入口是 CLI 与原生面板；`PERMISSIONS.md` G-6 已同步 |
-| `connector.*` | `GET /connector/mail/list`、`GET /connector/reminders/list`、`GET /connector/calendar/list` | 只读列表已实现（P0 连接器）；写操作走工具（R2 审批）。独立 Connector Host 目录为空，能力由 `tools/` 承担 |
-| `resources.*` | `GET /resources` | 已实现（v1.50，2026-11-02）：本机资源**只读事实**——`{ model: {provider, model, base_url, offline}, plugins, tools: [{name, declared_risk, retryable}], storage: {data_dir, db_bytes, retention_days}, relay }`；不含密钥、不碰 Keychain（有没有 Key 走 `secret/status`），时间线「资源」面板数据源（COMPAT C-70） |
-| `device.*` | `POST /device/register`、`GET /device/list`、`POST /device/revoke`、`POST /device/heartbeat`、`POST /device/pubkey` | 已实现（P0.12 + P1.1：心跳与 Ed25519 公钥） |
-| `auth.ticket` | `POST /auth/ticket` | 已实现（P0.12，唯一无鉴权端点；响应附 E2E 根） |
-| `secret.*` | `GET /secret/status`、`POST /secret/set`、`POST /secret/clear` | 已实现（P0.6 / P0.11） |
-| `model.import.*` | `GET /model/import/scan`、`POST /model/import/apply` | 已实现（P0.13） |
-| `audit.*` | `GET /audit/list` | 已实现（P0.7，只读） |
-| `sync.*` | `GET /sync/events`（返回 `after` / `next_position` / 每事件 `position`）、`GET /sync/latest`（最新 `event_id`，**探测用**）、`POST /sync/ack`（ack 的是**全局 `position`**，兼容旧字段名 `seq`） | 已实现（P1.3）。2026-11-02 两处修正：`latest` 补上（`events?limit=1` 给的是最旧一条）；游标语义由「任务内 seq」改为**全局位置**（旧实现跨任务会跳事件） |
-| `suggest.*` | `GET /suggest/list`、`POST /suggest/decide` | 已实现（P1.4/P1.5 主动服务；`decide` 原生专用） |
-| `federation.*` | `POST /federation/send`（投递到对端隧道，未送达入待发队列）、`POST /federation/deliver`（对端 agent 收信：验投递证明 → 解密 → 白名单校验 → 落箱）、`GET /federation/inbox`、`POST /federation/mark-read`（只标已读不删数据）、`GET /federation/peers`（对端 + 有效规则）、`POST /federation/share`（多接收方逐字段授权判定 + 尝试投递） | 已实现（P2.2 / P2.4 / P3.1）；`send` / `mark-read` / `share` 原生专用；`deliver` **不走 IPC token**——用发送方联邦私钥签的投递证明（Attestation），接收方以已登记公钥验签 |
-| `usage` | `GET /usage` | 已实现（P1.7 用量记账：按模型聚合） |
-| `plugins` | `GET /plugins`（已装插件 + 功能开关；`features` 只影响壳 / UI 展示，不参与判定；开源发行版为空） | 已实现（ADR-0014，`Authed`；契约 v1 加法） |
-| `x.*`（插件端点） | `/v1/x/<plugin_id>/…`，由编入的插件各自提供 | ADR-0014：鉴权与核心同一套（`Authed` / `NativeOnly` 提取器）、响应同包裹；**不进契约 v1 骨架**（`pally contract` 不含），插件自带契约。开源发行版没有任何此类端点 |
-| （无方法族前缀） | `GET /health`、`GET /ws/echo` | 已实现，需鉴权；`ws` 为桥接样板端点 |
+| （无前缀） | `GET /v1/health`、`GET /v1/ws/echo` | 需鉴权；`ws` 为桥接样板端点（收到什么回什么，文本/二进制均可） |
+| `conversation.*` | —— | 无端点：会话正文默认本地、不上云（`ARCHITECTURE.md` §3.5） |
+| `task.*` | `POST /v1/task/create`、`POST /v1/task/run`、`GET /v1/task/list`、`GET /v1/task/show`、`POST /v1/task/cancel`、`POST /v1/task/steer`、`POST /v1/task/resume`、`POST /v1/task/abandon`、`POST /v1/task/dep`、`POST /v1/task/schedule`、`GET /v1/task/graph` | 写操作带 `RequestMeta`；`resume` / `abandon` 面向 `interrupted` 任务（非法转移按 `500 internal` 返回，错误文本 `非法状态转移：{from} -> {to}`）；`dep` 建边（拒自依赖与环）；`schedule` 只跑一轮准入判定与失败传播，**不执行**任务 |
+| `approval.*` | `GET /v1/approval/list`、`POST /v1/approval/decide` | `decide` 原生专用；批准后**真正执行**待决请求 |
+| `policy.*` | `POST /v1/policy/evaluate` | **纯预览**：只回风险/原因/哈希，不写审计事件——它不是一次动作 |
+| `grant.*` | —— | **不新增该方法族**：范围有限、可撤销、有期限的授权由 `federation.rule` / `federation.permit` 提供（判定见 `federation::authorize_share`）；签发与撤销入口是 CLI（`pally fed permit\|rule`），`federation.share` 只按已有授权逐字段放行；`PERMISSIONS.md` G-6 |
+| `connector.*` | `GET /v1/connector/mail/list`、`GET /v1/connector/reminders/list`、`GET /v1/connector/calendar/list` | 只读列表，能力由 `tools/` 承担；写操作走工具（R2 审批）。无独立 Connector Host 目录 |
+| `resources` | `GET /v1/resources` | 本机资源**只读事实**：`{ model: {provider, model, base_url, offline}, plugins, tools: [{name, declared_risk, retryable}], storage: {data_dir, db_bytes, retention_days}, relay }`；不含密钥、不碰 Keychain（有没有 Key 走 `secret/status`），时间线「资源」面板数据源（`shared/ui/COMPAT.md` C-70） |
+| `device.*` | `POST /v1/device/register`、`GET /v1/device/list`、`POST /v1/device/revoke`、`POST /v1/device/heartbeat`、`POST /v1/device/pubkey` | 心跳与 Ed25519 公钥是控制面一部分；除 `heartbeat` 外均原生专用 |
+| `auth.ticket` | `POST /v1/auth/ticket` | 唯一无鉴权端点；响应附 E2E 根 |
+| `secret.*` | `GET /v1/secret/status`、`POST /v1/secret/set`、`POST /v1/secret/clear` | 永不回明文；`set` / `clear` 原生专用 |
+| `model.import.*` | `GET /v1/model/import/scan`、`POST /v1/model/import/apply` | 两个端点都原生专用；`scan` 结果不含密钥 |
+| `audit.*` | `GET /v1/audit/list` | 只读，按任务内 `seq` 升序 |
+| `sync.*` | `GET /v1/sync/events`（返回 `after` / `next_position` / 每事件 `position`）、`GET /v1/sync/latest`（最新 `event_id`，**探测用**）、`POST /v1/sync/ack`（ack 的是**全局 `position`**，兼容旧字段名 `seq`） | 游标是全局位置而非任务内 `seq`；`latest` 用于「没变就不重拉」的轻量探测（`events?limit=1` 给的是最旧一条） |
+| `suggest.*` | `GET /v1/suggest/list`、`POST /v1/suggest/decide` | 主动服务；`decide` 原生专用（`accept` 只建任务，R2+ 照常停审批闸门） |
+| `federation.*` | `POST /v1/federation/send`（投递到对端隧道，未送达入待发队列）、`POST /v1/federation/deliver`（对端 agent 收信：验投递证明 → 解密 → 白名单校验 → 落箱）、`GET /v1/federation/inbox`、`POST /v1/federation/mark-read`（只标已读不删数据）、`GET /v1/federation/peers`（对端 + 有效规则）、`POST /v1/federation/share`（多接收方逐字段授权判定 + 尝试投递） | `send` / `mark-read` / `share` 原生专用；`deliver` **不走 IPC token**——用发送方联邦私钥签的投递证明（Attestation），接收方以已登记公钥验签 |
+| `usage` | `GET /v1/usage` | 用量记账：按 provider+model 聚合，只含数字与模型标识 |
+| `plugins` | `GET /v1/plugins`（已装插件 + 功能开关；`features` 只影响壳 / UI 展示，不参与判定；开源发行版为空） | 契约 v1 加法（ADR-0014） |
+| `x.*`（插件端点） | `/v1/x/<plugin_id>/…`，由编入的插件各自提供（router 以 `format!("/v1/x/{id}")` 挂载） | 鉴权与核心同一套（`Authed` / `NativeOnly` 提取器）、响应同包裹；**不进契约 v1 骨架**（`pally contract` 不含），插件自带契约。开源发行版没有任何此类端点 |
 
-> `apps/server` **不再是骨架**：控制面（D1：设备/票据/心跳/公钥）与数据面（每设备一个 TunnelDO，
-> 帧协议见 [`PROTOCOL.md`](PROTOCOL.md)）已实现，`GET /healthz` 返回 `data_plane: true`；
-> 部署见 [`DEPLOYMENT.md`](DEPLOYMENT.md) §5。本地路径仍**不经过** `apps/server`（Relay 不可用时本地闭环不降级）。
+> `apps/server` 的云端实现分两段：控制面（D1：设备 / 票据 / 心跳 / 公钥，`GET /healthz` 返回 `data_plane: true`）
+> 与数据面（每设备一个 TunnelDO，帧协议见 [`PROTOCOL.md`](PROTOCOL.md)）；部署见 [`DEPLOYMENT.md`](DEPLOYMENT.md) §5。
+> 本地路径**不经过** `apps/server`（Relay 不可用时本地闭环不降级）。
 > 数据面路由不在 `/v1` 下：`GET /agent`（WSS 注册）、`ANY /c/<device_id>/…`（隧道）。
 
 ---
@@ -151,31 +155,28 @@ sequenceDiagram
 
 | 端点 | 校验 `x-pally-native` | 出处 |
 | --- | --- | --- |
-| `POST /approval/decide` | 是 | `approval_decide` |
-| `POST /secret/set` | 是 | `secret_set` |
-| `POST /secret/clear` | 是 | `secret_clear` |
-| `POST /device/register` | 是 | `device_register` |
-| `GET /device/list` | 是 | `device_list` |
-| `POST /device/revoke` | 是 | `device_revoke` |
-| `POST /device/pubkey` | 是 | `device_set_pubkey` |
-| `POST /suggest/decide` | 是 | `suggest_decide` |
-| `GET /model/import/scan` | 是 | `model_import_scan` |
-| `POST /model/import/apply` | 是 | `model_import_apply` |
-| `POST /federation/send` | 是 | `federation_send` |
-| `POST /federation/mark-read` | 是 | `federation_mark_read` |
-| `POST /federation/share` | 是 | `federation_share` |
-| `GET /secret/status` | **否**（仅鉴权） | `secret_status` |
-| `GET /approval/list` | **否** | `approval_list` |
-| `POST /device/heartbeat` | **否**（仅鉴权；票据持有者打自己的） | `device_heartbeat` |
-| `GET /suggest/list` | **否** | `suggest_list` |
-| `GET /federation/inbox` | **否** | `federation_inbox` |
-| `GET /federation/peers` | **否** | `federation_peers` |
-| `POST /federation/deliver` | **否**（也不走 token：验**投递证明**，见 §4） | `federation_deliver` |
+| `POST /v1/approval/decide` | 是 | `approval_decide` |
+| `POST /v1/secret/set` | 是 | `secret_set` |
+| `POST /v1/secret/clear` | 是 | `secret_clear` |
+| `POST /v1/device/register` | 是 | `device_register` |
+| `GET /v1/device/list` | 是 | `device_list` |
+| `POST /v1/device/revoke` | 是 | `device_revoke` |
+| `POST /v1/device/pubkey` | 是 | `device_set_pubkey` |
+| `POST /v1/suggest/decide` | 是 | `suggest_decide` |
+| `GET /v1/model/import/scan` | 是 | `model_import_scan` |
+| `POST /v1/model/import/apply` | 是 | `model_import_apply` |
+| `POST /v1/federation/send` | 是 | `federation_send` |
+| `POST /v1/federation/mark-read` | 是 | `federation_mark_read` |
+| `POST /v1/federation/share` | 是 | `federation_share` |
+| `GET /v1/secret/status` | **否**（仅鉴权） | `secret_status` |
+| `GET /v1/approval/list` | **否** | `approval_list` |
+| `POST /v1/device/heartbeat` | **否**（`Synced`；票据持有者打自己的） | `device_heartbeat` |
+| `GET /v1/suggest/list` | **否** | `suggest_list` |
+| `GET /v1/federation/inbox` | **否** | `federation_inbox` |
+| `GET /v1/federation/peers` | **否** | `federation_peers` |
+| `POST /v1/federation/deliver` | **否**（也不走 token：验**投递证明**，见 §4） | `federation_deliver` |
 
-**以代码为准的两处口径差异**（本文如实记录，不当作 bug 追认）：
-
-1. `GET /model/import/scan` 在代码里**要求** `x-pally-native`（其注释：读他人配置属敏感读，与 approval/secret 同纪律），但 `ARCHITECTURE.md` §4.2 的原生专用清单只列了 `model.import.apply`，未列 `scan`。
-2. `GET /secret/status` 在代码里**不要求** `x-pally-native`（只鉴权）；而 `contract_skeleton()` 的 TS 注释把 `GET /v1/secret/status` 归在「原生专用」块内。规范侧（`ARCHITECTURE.md` §4.2）的原生专用清单也不含 `secret.status`。
+**以代码为准的两处口径**：`GET /v1/model/import/scan` **要求** `x-pally-native`（读他人配置属敏感读，与 approval/secret 同纪律）；`GET /v1/secret/status` **不要求**（只鉴权），`contract_skeleton()` 的 TS 注释把它归在原生专用块内属于注释口径，以提取器为准。
 
 **真正的边界**：宿主 `grantCapabilities` 不给 TSX 模块 loopback 网络能力，模块**根本连不到本端口**；模块也不得携带 `x-pally-native` 头。上表的头校验只是万一将来误放开网络能力后的兜底（`server.rs` 注释、`ARCHITECTURE.md` §2.4 / §4.2、`PRD.md` §3.4）。
 
@@ -196,7 +197,7 @@ sequenceDiagram
 { "status": "err", "error": { "code": "not_found", "message": "任务不存在", "retryable": false }, "schema_version": 1 }
 ```
 
-`ApiError` 字段：`code`（机器可读）、`message`（人类可读）、`retryable`（**仅当幂等键相同**时才允许按此位重试）。
+`ApiError` 字段：`code`（机器可读）、`message`（人类可读）、`retryable`（**仅当幂等键相同**时才允许按此位重试；当前实现恒为 `false`）。
 
 ### 6.2 请求公共头与公共体（`RequestMeta`）
 
@@ -204,14 +205,17 @@ sequenceDiagram
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `schema_version` | `u32` | 默认 `= CONTRACT_VERSION`（1） |
+| `schema_version` | `u32` | 默认 `= CONTRACT_VERSION`（1）；类型上是必填字段，客户端须显式给出 |
 | `idempotency_key` | `string?` | 幂等键；同一次用户意图的重试**必须复用** |
-| `client` | `string?` | 调用方标识（`cli` / `desktop` / `ios`…），**仅用于审计**；默认 `"cli"` |
+| `client` | `string?` | 调用方标识（`cli` / `desktop` / `ios`…），**仅用于审计**；请求里可省略（`RequestMeta::default()` 构造时给 `"cli"`） |
 
 - HTTP 请求头：`x-pally-token`（鉴权，见 §3）；`x-pally-native: 1`（原生专用，见 §5）。
 - `POST /v1/auth/ticket` 的请求体**不含** `RequestMeta`（无 `schema_version`）。
-- **时间戳一律为毫秒整数**（`created_at` / `updated_at` / `expires_at` / `revoked_at`）；`seq` 为单调递增整数。
-- 所有 `GET` 端点用查询串取参，参数名 `id`（`task/show`、`audit/list`、`approval/list` 共用 `Query<IdQuery>`）。
+- **时间戳一律为毫秒整数**（`created_at` / `updated_at` / `expires_at` / `revoked_at` / `last_seen`）；`seq` 为任务内单调递增整数，`position` 为跨任务全局位置。
+- 所有 `GET` 端点用查询串取参，参数名 `id`（`task/show`、`task/graph`、`audit/list`、`approval/list` 共用 `Query<IdQuery>`）。
+  `approval/list` 的 `id=%` 是通配：返回所有任务的待处理审批（壳的快照轮询走这条）。
+- 列表端点有返回上限 `LIST_LIMIT = 200`（`apps/cli/src/api/server.rs`）：`task/list`、`audit/list` 固定 200 行；`sync/events`、`suggest/list`、`federation/inbox` 的 `limit` 缺省 200 且被钳到 200。`approval/list` 不设上限。
+- 缺必填字段 / 非法 JSON 由 axum 提取器直接拒绝（`422` / `400` 纯文本，不走统一信封，见 §7 末尾）。
 
 ### 6.3 端点明细
 
@@ -225,7 +229,9 @@ sequenceDiagram
 { "status": "ok", "data": { "contract_version": 1, "tasks": 0 }, "schema_version": 1 }
 ```
 
-`data.tasks` 为当前任务数；`data.contract_version` 供客户端快速对版本。
+`data.tasks` 为当前任务数（`COUNT(*)`，不含正文）；`data.contract_version` 供客户端快速对版本。
+
+`GET /v1/ws/echo`（需鉴权）——WebSocket 升级端点：收到文本回文本、收到二进制回二进制，收到 Close 帧即结束。用于桥接验证与将来实时推送的参考实现。
 
 #### 6.3.2 `task.*`
 
@@ -243,24 +249,41 @@ sequenceDiagram
     "created_at": 1761000000000, "updated_at": 1761000000000, "last_error": null } } }
 ```
 
-`POST /v1/task/run`（需鉴权，非原生专用）——创建并**后台执行**。请求体与 `task/create` 相同（`TaskRun`）。执行事件**不推送**给壳；壳用 `task.list` 轮询（宿主桥 2s 周期，见 §9）。任务停在 `waiting_approval` 时，决定必须走原生 `approval.decide`。响应同 `TaskCreated`。
+`title` 省略时取 `prompt` 前 40 字符（空则 `未命名任务`）。插件准入拒绝时创建直接失败（`500 internal`）。
 
-`GET /v1/task/list`（需鉴权）——响应 `data = { "tasks": [TaskView...] }`。
-可选查询参数 `?brief=1`（契约加法，2026-11-01）：`result` 截为预览（前 ~120 字符），
-列表轮询用（宿主桥默认走 brief），完整 `result` 用 `task/show` 按 id 取。
+`POST /v1/task/run`（需鉴权，非原生专用）——创建并**后台执行**。请求体与 `task/create` 相同（`TaskRun`）。执行事件**不推送**给壳；壳用 `task.list` 轮询（宿主桥 2s 周期，见 §9）。任务停在 `waiting_approval` 时，决定必须走原生 `approval.decide`。DAG 上游依赖未满足或插件准入拒绝时不进入 Agent Loop（准入闸门在 `runtime::run_task`；后台执行失败只记日志，任务状态不被推进）。响应同 `TaskCreated`。
+
+`GET /v1/task/list`（需鉴权）——响应 `data = { "tasks": [TaskView...] }`，最多 200 行（按 `created_at` 倒序）。
+可选查询参数 `?brief=1`：`result` 截为预览（`util::truncate(r, 160)`，超长补 `…`），
+列表轮询用（桌面宿主桥默认走 brief），完整 `result` 用 `task/show` 按 id 取。
 
 `GET /v1/task/show?id=<task_id>`（需鉴权）——响应 `data = TaskView`；不存在返回 `404 not_found`。
 
-`POST /v1/task/cancel`（需鉴权）——取消任务：排队中直接转 `cancelled`；**运行中的任务会真正被中止**
-（进程内 CancellationToken 通知运行中的 agent loop，工具调用收到取消信号；已产生的副作用不回滚）。
-取消后任务保持 `cancelled`，不再被标 `failed`。
+`POST /v1/task/cancel`（需鉴权）——请求 `{ "task_id": "..." }`。取消任务：排队中直接转 `cancelled`；**运行中的任务会真正被中止**（进程内 `CancellationToken` 通知运行中的 agent loop，工具调用收到取消信号；已产生的副作用不回滚）。取消后任务保持 `cancelled`，不再被标 `failed`。响应 = `TaskView`。已是终态的任务不能取消（按非法转移失败，`500 internal`）。
+
+`POST /v1/task/steer`（需鉴权）——请求 `{ "task_id": "..." }`；把任务标题打上 `[steer]` 标记（`bot:<id>:…` 前缀的任务保留前缀，标题已含 `[steer]` 时不重复插入）。响应 = `TaskView`。
+
+`POST /v1/task/resume`（需鉴权）——请求 `{ "task_id": "..." }`；人工恢复 `interrupted` 任务（转 `running`，显式动作、不自动重放）。响应 = `TaskView`。任务不在 `interrupted` 时按非法转移失败（`500 internal`，文本 `非法状态转移：{from} -> {to}`）。
+
+`POST /v1/task/abandon`（需鉴权）——请求 `{ "task_id": "..." }`；放弃 `interrupted` 任务（终态 `cancelled`）。响应 = `TaskView`。同样只接受 `interrupted`。
+
+`POST /v1/task/dep`（需鉴权）——请求 `{ "parent_id", "child_id", "kind" }`；`kind ∈ fanout|join`，缺省 `fanout`。拒绝自依赖与成环、拒绝不存在的子任务（`400 bad_dep`），未知 `kind` 为 `400 bad_request`。响应 `{ parent_id, child_id, kind }`。
+
+`POST /v1/task/schedule`（需鉴权）——跑一轮 DAG 调度（准入判定 + 失败传播），**不执行**任务。响应：
+
+```json
+{ "status": "ok", "schema_version": 1, "data": {
+  "admitted": ["..."], "propagated": ["..."], "waiting": ["..."], "settled": ["..."] } }
+```
+
+`GET /v1/task/graph?id=<task_id>`（需鉴权）——响应 `{ task_id, admissible: bool, parents: [...], children: [...] }`。
 
 `TaskView` 字段：`id`、`title`、`state`、`needs_human`、`seq`、`created_at`、`updated_at`、`last_error`、`result`。
 `state` 取值集合（`apps/cli/src/api/server.rs::contract_skeleton`）：`queued` / `running` / `waiting_approval` / `succeeded` / `failed` / `cancelled` / `timed_out` / `rejected` / `interrupted`。
 
 #### 6.3.3 `approval.*`
 
-`GET /v1/approval/list?id=<task_id>`（需鉴权，**非**原生专用）——列出该任务**待处理**审批。响应 `data = ApprovalView[]`。
+`GET /v1/approval/list?id=<task_id>`（需鉴权，**非**原生专用）——列出该任务**待处理**审批；`id=%` 返回全部待处理。响应 `data = ApprovalView[]`（按 `created_at` 倒序，不设返回上限）。
 
 ```json
 // ApprovalView（data 数组元素）
@@ -288,9 +311,10 @@ sequenceDiagram
 
 行为（`approval_decide`）：
 
-- `approved:false` → 审批置 `denied`，任务转 `rejected`。
+- `approved:false` → 审批置 `denied`，任务（若在 `waiting_approval`）转 `rejected`。
 - `approved:true` 且该审批 `requires_second_factor == true`（R3）而 `second_factor` 缺失 → `400 second_factor_required`。
 - 批准时用**存库的参数哈希**复核（`approve_with_hash`），客户端值不参与判定；参数变化即失效。
+- 批准且状态确实为 `approved` 时，后台执行那次被挡住的调用（`execute_pending_approval`）；过期审批不恢复任务、不执行。
 - 审批不存在 → `404 not_found`。
 
 #### 6.3.4 `policy.*`
@@ -341,17 +365,20 @@ sequenceDiagram
 { "schema_version": 1, "client": "desktop", "name": "iPhone 17" }
 // 响应（DeviceRegistered）——device_secret 只出现这一次
 { "status": "ok", "schema_version": 1, "data": {
-  "device_id": "dev_0198f3c1...", "device_secret": "a1b2...e9f0",
+  "device_id": "dev_0198f3c1...", "device_secret": "<一次性凭据>",
   "name": "iPhone 17", "created_at": 1761000000000 } }
 ```
 
-`GET /v1/device/list`（需鉴权 **+ 原生专用**）——响应 `data = DeviceView[]`：
+`GET /v1/device/list`（需鉴权 **+ 原生专用**）——响应 `data = DeviceView[]`（按 `created_at` 升序）：
 
 ```json
 { "status": "ok", "schema_version": 1, "data": [
   { "id": "dev_0198f3c1...", "name": "iPhone 17",
-    "created_at": 1761000000000, "revoked_at": null } ] }
+    "created_at": 1761000000000, "revoked_at": null,
+    "last_seen": 1761000300000, "device_pubkey": null } ] }
 ```
+
+`last_seen` 是设备在线判定依据；`device_pubkey` 是 64 hex 的 Ed25519 公钥（Federation 验签的信任锚）。
 
 `POST /v1/device/revoke`（需鉴权 **+ 原生专用**）——撤销即时生效（该设备所有票据下一次校验即失效）。响应：
 
@@ -360,18 +387,24 @@ sequenceDiagram
 { "status": "ok", "data": { "revoked": "dev_0198f3c1..." }, "schema_version": 1 }
 ```
 
+`POST /v1/device/heartbeat`（需鉴权，**非**原生专用；`Synced` 提取器）——请求 `{ "device_id": "..." }`；票据持有者省略 `device_id` 时打自己的，owner 必须指定（否则 `400 missing_device_id`）。响应 `{ device_id, last_seen }`；设备不存在或已撤销 → `404 not_found`。
+
+`POST /v1/device/pubkey`（需鉴权 **+ 原生专用**）——请求 `{ "device_id", "pubkey" }`；`pubkey` 必须是 64 hex（32 字节 Ed25519），否则 `400 bad_pubkey`。响应 `{ device_id, pubkey }`；设备不存在或已撤销 → `404 not_found`。
+
 `POST /v1/auth/ticket`（**唯一无鉴权**）——设备凭据换短期票据。请求体**无** `RequestMeta`：
 
 ```json
 // 请求（DeviceTicketRequest）
-{ "device_id": "dev_0198f3c1...", "device_secret": "a1b2...e9f0" }
+{ "device_id": "dev_0198f3c1...", "device_secret": "<注册时拿到的凭据>" }
 // 响应（TicketIssued）
 { "status": "ok", "schema_version": 1, "data": {
   "ticket": "tk1.eyJkIjoiZGV2Xy4uLiIsImUiOjE3NjEwMDA5MDB9.9c3f...",
-  "expires_at": 1761000900000 } }
+  "expires_at": 1761000900000,
+  "e2e_root": "<32 字节 hex>" } }
 ```
 
-失败：`401 invalid_device_credentials`（不区分原因）。
+- `e2e_root = HKDF-SHA256(ikm=实例密钥, salt=device_id, info="pally-e2e-v1")` 的 hex；只在换票响应（TLS 内）出现一次，不落库、不落日志。客户端与 agent 用它派生帧加密密钥——Relay 只见密文（`PRD.md` §6.2）。
+- 失败：`401 invalid_device_credentials`（不区分原因）。
 
 #### 6.3.7 `model.import.*`
 
@@ -400,7 +433,7 @@ sequenceDiagram
 
 #### 6.3.8 `audit.*`
 
-`GET /v1/audit/list?id=<task_id>`（需鉴权，只读）——按 `seq` 升序返回事件。响应 `data = EventView[]`：
+`GET /v1/audit/list?id=<task_id>`（需鉴权，只读）——按 `seq` 升序返回事件，最多 200 条。响应 `data = EventView[]`：
 
 ```json
 { "status": "ok", "schema_version": 1, "data": [
@@ -408,7 +441,110 @@ sequenceDiagram
     "schema_version": 1, "kind": "task_created", "payload": { } } ] }
 ```
 
-`kind` 取值（`api/mod.rs::event_kind_name`）：`task_created`、`state_changed`、`policy_evaluated`、`approval_requested`、`approval_decided`、`tool_started`、`tool_finished`、`agent_message`、`note`。`payload` 为结构化载荷，**不含密钥与正文**。
+`kind` 取值（`runtime::task::EventKind::kind_name`）：`task_created`、`state_changed`、`policy_evaluated`、`approval_requested`、`approval_decided`、`tool_started`、`tool_finished`、`dependency_propagated`、`plugin_denied`、`agent_message`、`note`。`payload` 为结构化载荷，**不含密钥与正文**。
+
+`EventView.position` 只由 `sync/events` 填写（`seq` 是任务内的，两者在跨任务流里不是同一个量）；`audit/list` 不返回该字段。
+
+#### 6.3.9 `sync.*`
+
+`GET /v1/sync/events?after=<position>&limit=<n>`（需鉴权；`Synced` 带出客户端身份）——跨任务全局事件流，按 `(created_at, task_id, seq)` 有序。`after` 缺省 = 服务端为该客户端记录的游标；`limit` 缺省 200 且钳到 200。响应：
+
+```json
+{ "status": "ok", "schema_version": 1, "data": {
+  "after": 12, "next_position": 14,
+  "events": [ { "event_id": "evt_...", "seq": 3, "position": 13,
+                "created_at": 1761000000000, "schema_version": 1,
+                "kind": "state_changed", "payload": { } } ] } }
+```
+
+- 客户端按 `event_id` 去重（同毫秒排序不保证跨实现稳定），消费完调 `sync/ack`。
+- `after` 缺省即「断线重连不丢」的服务端保障（`NFR-REL-1`）：客户端不需要自己记游标。
+
+`GET /v1/sync/latest`（需鉴权）——响应 `{ "event_id": "<最新一条>" }`，无事件时 `null`。用于「没变就不重拉」的轻量探测（`events?limit=1` 是升序偏移分页，返回最旧一条）。
+
+`POST /v1/sync/ack`（需鉴权）——请求 `{ "schema_version": 1, "position": 14 }`（兼容旧字段名 `seq`）。响应 `{ "client_id": "owner", "position": 14 }`。
+
+- 游标按客户端隔离（owner 一份、每台设备一份），**只前进**：同值重放幂等放行；严格回退 `409 cursor_regressed`；超过事件总数 `409 cursor_ahead`（只可能来自实现 bug 或伪造）。
+
+#### 6.3.10 `usage` / `plugins` / `resources`
+
+`GET /v1/usage?days=<n>`（需鉴权）——按 provider+model 聚合，`days` 缺省 30 且钳到 `1..=3650`。响应：
+
+```json
+{ "status": "ok", "schema_version": 1, "data": { "days": 30, "models": [
+  { "provider": "anthropic", "model": "claude", "calls": 12,
+    "input": 1000, "output": 500, "cache_read": 0, "cache_write": 0,
+    "total": 1500, "cost_usd": 0.015 } ] } }
+```
+
+只含数字与模型标识，不含提示词/正文；按 `cost_usd` 降序。
+
+`GET /v1/plugins`（需鉴权）——响应：
+
+```json
+{ "status": "ok", "schema_version": 1, "data": {
+  "plugins": [ { "id": "…", "version": "…", "requires": ["store_read"],
+                 "provides": ["…"], "hooks": ["…"], "disabled": false } ],
+  "features": [ { "plugin": "…", "id": "…", "label": "…", "enabled": true } ] } }
+```
+
+`requires` 取值 `store_read|runtime`（插件的 coeffect 声明）。`features` 只影响壳 / UI 展示，不参与任何判定。开源发行版两个数组为空。
+
+`GET /v1/resources`（需鉴权）——本机资源只读事实：
+
+```json
+{ "status": "ok", "schema_version": 1, "data": {
+  "model": { "provider": "anthropic", "model": "claude",
+             "base_url": null, "offline": false },
+  "plugins": [ /* 同 /plugins 的 PluginInfo */ ],
+  "tools": [ { "name": "fs.write", "declared_risk": "R2", "retryable": false } ],
+  "storage": { "data_dir": "/home/u/.pally", "db_bytes": 40960, "retention_days": 30 },
+  "relay": null } }
+```
+
+`db_bytes` 取不到时为 `null`；`relay` 为出站 Relay 基址，无则 `null`。此端点**不碰 Keychain**、不含密钥（有没有 Key 走 `secret/status`）。
+
+#### 6.3.11 `suggest.*`
+
+`GET /v1/suggest/list?limit=<n>`（需鉴权，**非**原生专用）——只列 `pending` 建议，`limit` 缺省 200 且钳到 200。响应：
+
+```json
+{ "status": "ok", "schema_version": 1, "data": {
+  "merge_digest": false,
+  "suggestions": [ { "id": "sug_...", "source": "reminders", "ext_id": "...",
+                     "title": "…", "detail": "…", "risk": "R1",
+                     "reason": "…", "status": "pending",
+                     "created_at": 1761000000000 } ] } }
+```
+
+`merge_digest` 是展示策略开关（同 source 是否合并渲染），判定与渲染形态归 UI。
+
+`POST /v1/suggest/decide`（需鉴权 **+ 原生专用**）——请求 `{ "id": "...", "decision": "accept" | "dismiss" }`；其他取值 `400 bad_decision`。响应 `{ id, status, task? }`：`accept` 只建 `queued` 任务（R2+ 照常停审批闸门），任务创建失败为 `500 task_create`；建议不存在或已决定 → `404 not_found`。
+
+#### 6.3.12 `federation.*`
+
+| 端点 | 鉴权 | 请求 | 响应 |
+| --- | --- | --- | --- |
+| `POST /v1/federation/send` | 原生专用 | `{ peer, envelope }`（`envelope` 是已签名的完整信封 JSON 字符串） | `{ message_id, peer, delivered }`；`delivered=false` 表示仍在待发队列 |
+| `POST /v1/federation/deliver` | **不走 token**，验投递证明 | `{ envelope, attestation }` | `{ message_id, sender }` |
+| `GET /v1/federation/inbox?limit=<n>` | 鉴权 | — | `ReceivedEnvelope[]`：`{ message_id, sender, received_at, expires_at, fields }`，未读在前、按接收时间倒序；`limit` 缺省 200 且钳到 200 |
+| `POST /v1/federation/mark-read` | 原生专用 | `{ message_id }` | `{ message_id, read: true }`；只改展示状态，不删数据 |
+| `GET /v1/federation/peers` | 鉴权 | — | `{ peers: [{ device_id, public_key_b64, revoked_at, enc_key_b64 }], rules: [{ id, peer, mode, expires_at, revoked_at }] }`；对端按登记顺序、规则按创建时间倒序 |
+| `POST /v1/federation/share` | 原生专用 | `{ peers: [...], fields: {...}, ttl?: 600, permit?: "..." }` | `{ results: [{ peer, sent_fields, skipped_fields: [{ field, reason }] }], delivered: [...] }` |
+
+- `send`：校验信封 JSON 可解析、收件人必须等于 `peer`（否则 `400 recipient_mismatch`），随后入待发队列并尝试经 Relay 的 `/c/<peer>/…` 隧道即时投递。**本端点不重判授权**：授权（一次性许可 / 持续规则，逐字段）在出信封之前由 `pally fed send` 与 `federation.share` 完成（默认不分享，`ADR-0005`）；本端点只信任调用方给出的已签名信封（接收方验签并按白名单校验）。
+- `deliver`：接收方用**已登记的发送方公钥**验投递证明（对端不认发送方的 IPC token，跨 Bot 也不该共享同一台机器的凭据）。发送方未登记 → `404 not_found`；验签失败 → `401 attestation`；解密 / 白名单 / 时效校验失败 → `400 rejected`。
+- `share`：逐接收方逐字段判定授权（`federation::share_to_many` / `federation::authorize_share`）；无授权的字段**不发给该接收方**（记在 `skipped_fields`），全部字段都无授权则不产生信封；壳只转发意图。
+
+#### 6.3.13 `connector.*`
+
+| 端点 | 查询参数 | 响应 |
+| --- | --- | --- |
+| `GET /v1/connector/mail/list` | `limit`（缺省 5，钳 `1..=30`）、`unread_only`（缺省 `true`） | `{ unread_count, messages: [{ id, sender, subject, date, unread }] }` |
+| `GET /v1/connector/reminders/list` | `limit`（缺省 20，钳 `1..=50`） | `{ total_pending, items: [{ id, title, due, priority, list, completed }] }` |
+| `GET /v1/connector/calendar/list` | `limit`（缺省 20，钳 `1..=30`） | `{ count, events: [{ id, title, start, end, location, calendar }] }` |
+
+三者都需鉴权、只读，数据来自本机 Apple Mail / Reminders / Calendar（`osascript`，阻塞调用挪出 async 线程）。无权限环境（如无 GUI 会话）下调用失败，经统一信封返回 `500 internal`（`retryable:false`），调用方按「该段为空」降级。
 
 ---
 
@@ -416,18 +552,30 @@ sequenceDiagram
 
 以 `apps/cli/src/api/server.rs` 的实现为准。`retryable` 均为 `false`。
 
-| `code` | HTTP | 触发点 | `message`（现状） |
+| `code` | HTTP | 触发点 | `message` |
 | --- | --- | --- | --- |
-| `unauthorized` | 401 | `check()` 鉴权失败（除换票端点外的所有端点） | `缺少或错误的 x-pally-token` |
-| `native_only` | 403 | `require_native()` 缺 `x-pally-native: 1` | `此接口只允许宿主原生界面调用（approval.*/secret.* 不对模块开放）` |
-| `invalid_device_credentials` | 401 | `POST /v1/auth/ticket` 凭据无效 | `设备凭据无效` |
+| `unauthorized` | 401 | `Authed` / `Synced` / `NativeOnly` 鉴权失败（除换票端点与 `federation/deliver` 外的所有端点） | `缺少或错误的 x-pally-token` |
+| `native_only` | 403 | `NativeOnly` 缺 `x-pally-native: 1` | `此接口只允许宿主原生界面调用（approval.*/secret.* 不对模块开放）` |
+| `invalid_device_credentials` | 401 | `POST /v1/auth/ticket` 凭据无效（不区分不存在 / 凭据错 / 已撤销） | `设备凭据无效` |
 | `second_factor_required` | 400 | `approval.decide` 批准 R3 但缺 `second_factor` | `R3 动作需要二次认证` |
-| `not_found` | 404 | `task.show` / `approval.decide` 目标不存在 | `任务不存在` / `审批请求不存在` |
+| `not_found` | 404 | 目标不存在：`task.show`（`任务不存在`）、`approval.decide`（`审批请求不存在`）、`suggest.decide`（`建议不存在或已决定`）、`federation.deliver`（`发送方未登记或已撤销`）、`federation.mark-read`（`收件箱条目不存在`）、`device.heartbeat` / `device.pubkey`（`设备不存在或已撤销`） | 见括号 |
+| `bad_request` | 400 | `task.dep` 未知 `kind`（`未知的依赖类型（可用：fanout / join）`）；`federation.share` 缺 `peers`/`fields`（`需要 peers 与 fields`）；`federation.mark-read` 缺 `message_id`（`缺少 message_id`） | 见括号 |
+| `missing_device_id` | 400 | `device.heartbeat` 的 owner 未给 `device_id` | `owner 心跳需指定 device_id` |
+| `bad_dep` | 400 | `task.dep` 建边失败（自依赖、成环、子任务不存在） | 存储层错误文本 |
+| `bad_decision` | 400 | `suggest.decide` 的 `decision` 不是 `accept`/`dismiss` | `decision 只接受 accept/dismiss` |
+| `task_create` | 500 | `suggest.decide` 接受建议后建任务失败 | 运行时错误文本 |
+| `bad_envelope` | 400 | `federation.send` / `federation.deliver` 的 `envelope` 不是合法信封 JSON | 解析错误文本 |
+| `recipient_mismatch` | 400 | `federation.send` 信封收件人与 `peer` 不一致 | `信封收件人与目标对端不一致` |
+| `bad_attestation` | 400 | `federation.deliver` 的 `attestation` 解析失败 | 解析错误文本 |
+| `attestation` | 401 | `federation.deliver` 投递证明验签失败 | 验签错误文本 |
+| `rejected` | 400 | `federation.deliver` 解密 / 白名单 / 时效校验失败 | 校验错误文本 |
+| `bad_fields` | 400 | `federation.share` 字段白名单校验失败 | 校验错误文本 |
+| `bad_pubkey` | 400 | `device.pubkey` 的 `pubkey` 不是 64 hex（32 字节 Ed25519） | `pubkey 必须是 64 hex（32 字节 Ed25519 公钥）` |
 | `cursor_regressed` | 409 | `sync/ack` 的位置**小于**已 ack 值（迟到重放） | `同步游标回退：已 ack 到 N，拒绝 M` |
 | `cursor_ahead` | 409 | `sync/ack` 的位置**超过事件总数**（实现 bug / 伪造） | `同步游标越界：确认到 N，但事件总数只有 M` |
-| `internal` | 500 | `internal()` 包装内部 `Error` | 透出内部错误文本 |
+| `internal` | 500 | `internal()` 包装内部 `Error`；任务状态非法转移（`task.cancel` / `resume` / `abandon` / `steer` 的存储层错误）、`connector.*` 调用失败也经此返回 | 透出内部错误文本 |
 
-> 框架级错误（axum 的缺 JSON body、非法 JSON、方法/路径不匹配）**不经过**上述信封，返回 axum 默认响应。客户端应把「非 `application/json` 或非 `status` 字段」视为传输层错误单独处理。
+> 框架级错误（axum 的缺 JSON body、非法 JSON、方法/路径不匹配）**不经过**上述信封，返回 axum 默认响应（缺必填字段为 `422`，响应体是纯文本）。客户端应把「非 `application/json` 或非 `status` 字段」视为传输层错误单独处理。
 
 ---
 
@@ -439,17 +587,13 @@ sequenceDiagram
 - 发现文件 `ipc.json` 携带 `contract_version`，客户端应在连接时对表（见 §2.2）。
 - 每个请求带 `schema_version`，每个响应回 `schema_version`；事件另有自己的 `schema_version`（`EventView.schema_version`）。
 - **类型的唯一真源在 `apps/cli/src/api/`**；`shared/ui` 的 TS 类型由此导出，**不手写**（`ARCHITECTURE.md` §1.1 / §4）。`pally contract` 打印的骨架（`contract_skeleton()`）是给 TSX 侧的参照，非真源。
-- 任意契约变更的流程：升版本（或加法追加）→ 同步两端类型 → 在各文档「变更记录」与 git 提交留痕（`ARCHITECTURE.md` §2.4、§4.2）。
+- 任意契约变更的流程：升版本（或加法追加）→ 同步两端类型 → 更新契约快照（`apps/cli/tests/fixtures/contract-v1.ts`，由 `contract_snapshot` 测试逐字锁定；更新命令 `PALLY_UPDATE_CONTRACT=1 cargo test --test contract_snapshot`，review 只允许新增行）→ 回改本文与引用它的文档。
 
 ---
 
 ## 9. 宿主桥（PallyBridge v1）
 
 模块与 CLI 之间的**唯一通道**（`ARCHITECTURE.md` §2.4.1）：TSX 模块**不直接**连 CLI 的 IPC（宿主 `grantCapabilities` 不含 loopback 网络）；数据由宿主原生代码取来，经 NSH 原生组件桥递进模块。
-
-> **实现现状（2026-10-27）**：宿主侧的原生组件注册已按人工指示撤销，本节契约保留、暂无实现；
-> 重新接线时按此处的组件名 / 事件 / 命令实现宿主端即可，模块侧（`shared/ui/src/bridge.tsx`）
-> 不用改。
 
 ```mermaid
 flowchart LR
@@ -460,55 +604,48 @@ flowchart LR
 
 ### 9.1 事件（宿主 → 模块）
 
-组件：`PallyBridge`（`nativeComponent`，`shared/ui/src/bridge.tsx`），声明事件 `snapshot` / `modelImports` / `modelImportDone`，载荷均为 **JSON 字符串**（模块侧 `JSON.parse`，坏帧丢弃）。
+组件：`PallyBridge`（`nativeComponent`，`shared/ui/src/bridge.tsx`），声明事件 `snapshot` / `modelImports` / `modelImportDone` / `taskDetail`，载荷均为 **JSON 字符串**（模块侧 `JSON.parse`，坏帧丢弃）。
 
 | 事件 | 载荷 | 说明 |
 | --- | --- | --- |
-| `snapshot` | `{ "tasks": LiveTask[], "approvals": LiveApproval[] }` | 任务 + 待审批快照，宿主约 **2s 轮询**一次友好推送 |
+| `snapshot` | `{ tasks, approvals, suggestions, federation_inbox, federation_peers, mail, reminders, calendar, resources }` | **九段快照**：`tasks` 走 `task/list`（桌面加 `?brief=1`，iOS 取全量），`approvals` 走 `approval/list?id=%`；前两段失败即整份失败，其余为可选段（失败退化为 `null`，不影响整份快照） |
 | `modelImports` | `ModelImportCandidate[]` | 模型候选（**不含密钥**，只有 `has_key`） |
-| `modelImportDone` | `{ "ok": boolean, "id": string, "provider"?: string, "model"?: string, "error"?: string }` | 一次导入的结果 |
+| `modelImportDone` | `{ "ok": boolean, "id": string, "provider"?: string, "model"?: string, "error"?: string }` | 一次导入的结果（桌面壳当前只回 `ok` / `id` / `error`） |
+| `taskDetail` | `{ "ok": boolean, "detail": { task: TaskView, events: EventView[] } \| null, "error"?: string }` | `task/show` 全量 + `audit/list` 事件 |
 
-- `LiveTask`：`id`、`title`、`state`、`needs_human`、`updated_at`（对应 `task.list` 行的子集）。
-- `LiveApproval`：`id`、`task_id`、`action`、`resource`、`risk`、`requires_second_factor`、`expires_at`（对应 `approval.list` 行的子集）。
-- `ModelImportCandidate` 字段同 §6.3.7 的 `ModelImportCandidate`。
+- `LiveTask`：`id`、`title`、`state`、`needs_human`、`updated_at`（可含 `created_at` / `last_error` / `result`），对应 `task.list` 行的子集。
+- `LiveApproval`：`id`、`task_id`、`action`、`resource`、`risk`、`requires_second_factor`、`expires_at`，对应 `approval.list` 行的子集。
+- `ModelImportCandidate` 字段同 §6.3.7。
 - 收到至少一次 `snapshot` 后，模块置 `bridgeOnline = true`；空数组表示「CLI 没跑或没任务」。
+- 轮询节奏：桌面壳 **2s** 一次，先打 `GET /v1/sync/latest` 做探测，`event_id` 未变就不重拉九段（CLI 缺席时退避到 10s 封顶）；iOS 壳 `Timer` 2s，同样先探测 `sync/latest`，事件表为空时只拉一次全量。
+- 桌面壳在建议决定后还会 `emit("suggestDecided", {ok, id, error})`；模块当前未在事件声明里列出该事件。
 
 ### 9.2 命令（模块 → 宿主）
 
-调用形式：`ref.command(name, args?)`（未连宿主时 no-op，无宿主环境里全部安全空转）。
+调用形式：`ref.command(name, args?)`（未连宿主时 no-op，无宿主环境里全部安全空转）。宿主按命令名代发对应 IPC 请求（桌面与 iOS 实现同一组命令）：
 
-| 命令 | 参数 | 说明 |
+| 命令 | 参数 | 宿主动作 |
 | --- | --- | --- |
-| `createTask` | 透传（`args`） | 请宿主创建任务（落地为 `POST /v1/task/run`） |
-| `decideApproval` | 透传（`args`） | 只转发「我要审批」这个**意图**，实际决定在宿主**原生确认面板**完成 |
-| `modelImportScan` | 无 | 请宿主扫描（`GET /v1/model/import/scan`） |
-| `modelImportApply` | `{ "id": string }` | 请宿主导入一条（`POST /v1/model/import/apply`） |
+| `createTask` | `{ prompt, botId?, mode? }` | `POST /v1/task/run`（`botId` 存在时标题前缀 `bot:<id>:`，`mode = steer` 时插 `[steer]`） |
+| `decideApproval` | `{ id }` | 取该审批详情后回主线程弹**原生确认面板**；实际决定在宿主原生路径完成 |
+| `modelImportScan` | 无 | `GET /v1/model/import/scan`，结果经 `modelImports` 回模块 |
+| `modelImportApply` | `{ id }` | `POST /v1/model/import/apply`，结果经 `modelImportDone` 回模块 |
+| `cancelTask` | `{ taskId }` | `POST /v1/task/cancel` |
+| `steerTask` | `{ taskId }` | `POST /v1/task/steer` |
+| `taskDetail` | `{ taskId }` | `GET /v1/task/show?id=` + `GET /v1/audit/list?id=`，经 `taskDetail` 回模块 |
+| `suggestDecide` | `{ id, decision }` | `POST /v1/suggest/decide`（原生专用头） |
+| `fedMarkRead` | `{ id }` | `POST /v1/federation/mark-read`（原生专用头） |
+| `fedShare` | `{ peers, fields, ttl? }` | `POST /v1/federation/share`（原生专用头） |
 
 **硬约束**（`ARCHITECTURE.md` §2.4.1）：`approval.*` / `secret.*` / `model.import.apply` 的**决定与密钥**只在宿主原生路径与 CLI 之间流动；桥只转发**数据与意图**。`createTask` / `decideApproval` 的命令参数形状由宿主壳约定，桥只透传（`shared/ui` 不解释业务）。
 
 ---
 
-## 10. 未实现项与 ROADMAP 指向
+## 10. 当前未实现项
 
-| 项 | 现状 | 指向 |
+| 项 | 现状 | 说明 |
 | --- | --- | --- |
-| `conversation.*` | 无端点 | 无独立编号；会话正文默认本地（`ARCHITECTURE.md` §3.5），数据模型见 `PRD.md` §7.1 |
-| `task.*` 取消/恢复/放弃 | **已实现**（`task/cancel` P0.9；`task/resume`、`task/abandon` 2026-11-02 补齐） | 无独立编号 |
-| `task.*` DAG 依赖与调度 | **已实现**（P3.2 / ADR-0009：`task/dep` 建边（拒环/自依赖）、`task/schedule` 跑一轮准入判定与失败传播、`task/graph` 查父/子/可准入） | P3.2 |
-| `grant.*` 对外接口 | **不新增**（2026-11-02 定案）：授权能力由 `federation.rule` / `federation.permit`（P2.5 / P2.4）与审批承担，不另开方法族（`PERMISSIONS.md` G-6 已闭合） | P2.4 / P2.5 |
-| `connector.*` | **已实现**（`GET /connector/{mail,reminders,calendar}/list`，由 `tools/` 的连接器能力承担；独立 `src/connectors/` 目录未建）。calendar 在无权限环境会超时（`retryable:false`，调用方降级为空） | P1.4（`ROADMAP.md` §2.1） |
-| 云侧控制面端点 | **已实现并已上线**（D1：设备 / 票据 / 心跳 / 公钥；数据面 TunnelDO，见 §3 与 `PROTOCOL.md`；2026-11-02 真云部署 `DEPLOYMENT.md` §5.2） | P1.1 / P1.2（已完成） |
-
----
-
-## 11. 变更记录
-
-| 版本 | 日期 | 变更 | 作者 |
-| --- | --- | --- | --- |
-| v0.1.0-draft | 2026-10-24 | 初稿 | — |
-| v0.1.1-draft | 2026-11-01 | 契约加法：`GET /task/list?brief=1`（result 截为预览）；`task/cancel` 语义补全（运行中任务真正中止，终态 `cancelled`） | v1 只增不改 |
-| v0.1.2-draft | 2026-11-02 | §4 补 `federation.*` 方法族（六个端点自 P2.2 / P2.4 / P3.1 起已在线但此前漏记）；§5 原生专用表补 `federation/send`、`mark-read`、`share`（是）与 `inbox`、`peers`（否）、`deliver`（不走 token，验投递证明）；§10 更正 `grant.*`（不新增，G-6 闭合）与云侧控制面（已上线）两行；头部版本号与「最近更新」对齐此前就地同步的 `sync/latest`、position 游标、`cursor_ahead`、`task/resume|abandon|dep|schedule|graph`、`usage`、`device/heartbeat|pubkey` | v1 只增不改 |
-| v0.1.3-draft | 2026-11-02 | §1「不负责」行的 `RELAY-PROTOCOL.md` 更正为已交付的 `PROTOCOL.md` | v1 只增不改 |
-| v0.1.5-draft | 2026-11-02 | §4 新增 `resources.*`（`GET /v1/resources`，契约 v1 加法；时间线「资源」面板数据源，COMPAT C-70） | v1 只增不改 |
-| v0.1.4-draft | 2026-11-02 | §4 补 `x.*` 插件端点命名空间（`/v1/x/<plugin_id>/…`，ADR-0014；鉴权同核心、不进契约骨架）；CLI 新增 `pally plugins` / `pally x <id> …`（见 `apps/cli/README.md`） | v1 只增不改 |
-| v0.1.5-draft | 2026-11-02 | §4 补 `GET /plugins`（ADR-0014 壳侧数据源：已装插件 + 功能开关） | v1 只增不改 |
+| `conversation.*` | 无端点 | 会话正文默认本地（`ARCHITECTURE.md` §3.5），数据模型见 `PRD.md` §7.1 |
+| `grant.*` | **不新增**方法族 | 授权能力由 `federation.rule` / `federation.permit` 与审批承担，不另开方法族（`PERMISSIONS.md` G-6） |
+| UDS 监听 | 未实现 | 本地 API 只有 TCP loopback（见 §2.1）；UDS 是 `PRD.md` §6.3 允许的形态 |
+| 独立 Connector Host | 无独立目录 | `connector.*` 只读列表由 `tools/` 的连接器能力承担（见 §6.3.13） |

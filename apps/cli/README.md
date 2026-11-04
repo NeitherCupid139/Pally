@@ -1,184 +1,425 @@
 # apps/cli —— `pally`：Rust Agent Runtime
 
-**这是全仓唯一拥有业务逻辑的地方**（ADR-0002）。`desktop` / `mobile` / `web` 只是它的
-展示壳，`server` 只是中转。CLI 只有子命令式用法，不做交互式终端 UI（TUI 已移除，
-展示层由 NSH 宿主壳承担）。
+**这是全仓唯一拥有业务逻辑的地方**（[ADR-0002](../../docs/adr/ADR-0002-rust-runtime-boundary.md)）。
+`desktop` / `mobile` 是它的展示壳（[NSH](https://nsh.dev/) 宿主），`shared/ui` 与
+`apps/gallery` 是 TSX 界面，`server` 只是中转。CLI 只有子命令式用法，不做交互式终端 UI。
 
 ## 验收基线
 
-`pally` CLI 在**纯终端、无 UI、无网络、无 Relay** 的条件下能独立跑完一个完整任务。
+`pally` CLI 在**纯终端、无 UI、无网络、无 Relay** 的条件下能独立跑完一个完整任务：
+说一句话 → 规划 → 请求审批 → 执行 → 审计可查。落地口径见
+[`docs/AGENT_RUNTIME.md`](../../docs/AGENT_RUNTIME.md) §2。
 
-## 用法
+## 构建与运行
 
 ```bash
-# 一次性任务
-pally run "帮我把这周的日程整理一下"
+# 仓库根：只构建 CLI（workspace 成员 apps/cli，bin 名 pally）
+cargo build -p pally                 # 产物 target/debug/pally
 
-# 任务
-pally task list
-pally task show <id>
-pally task resume <id>      # 人工恢复 interrupted（不自动重放副作用）
-pally task abandon <id>
+# 运行（仓库根）
+cargo run -p pally -- run "帮我把这周的日程整理一下"
 
-# 审批（R2/R3 会停在 waiting_approval）
-pally approval list
-pally approval grant <id>   # 批准并真正执行那次被挡住的调用
-pally approval deny <id>
+# 或进 crate 目录
+cd apps/cli && cargo run -- task list
 
-# 审计回溯：每个动作都能定位到授权记录
-pally audit [task_id] [--after <seq>]
-
-# 策略（确定性分级，不执行）
-pally policy show
-pally policy test fs.write --resource /home/u/.ssh/id_rsa
-
-# 直接执行一个工具（仍走 策略 → 幂等 → 审计）
-pally tool read '{"path":"README.md"}' --resource README.md
-
-# 密钥（OS Keychain；不进日志、不入库）
-pally secret set | check | clear
-
-# 模型与 BYOK 配置导入（P0.13：pi / OpenCode / Codex）
-pally model scan                 # 列出本机可导入的模型配置（不含密钥）
-pally model use <id>             # 导入：密钥入 Keychain + 写 config.toml（免重启生效）
-pally model show                 # 当前模型选择
-
-# 设备注册与连接票据（P0.12 最小控制面，本地承载）
-pally device register "iPhone 17"   # → device_id + 一次性 device_secret
-pally device list | revoke <id>     # 撤销即时生效（该设备的票据立刻全部失效）
-
-# 外部 MCP server（配置写在 <data-dir>/mcp.json，不存在 = 不启用）
-pally mcp list                      # 拉起配置里的 server，打印它们的工具
-
-# 本地 IPC（仅 loopback，供 NSH 壳连接）
-pally serve --bind 127.0.0.1:8787   # 启动后写 ~/.pally/ipc.json（0600，壳的发现文件）
-
-# 打印 Typed Client API 契约（shared/ui 的类型来源）
-pally contract
+# 或走仓库的 nsh 路由器
+./nsh run cli task list
+./nsh run serve                      # 等价 pally serve
 ```
 
-全局参数：`--data-dir`、`--work-dir`、`--offline`（faux provider，不联网）。
+MSRV 1.78（`apps/cli/Cargo.toml` 的 `rust-version`）。无子命令时打印帮助。
 
-离线端到端验证（纯终端跑通「工具调用 → 审批 → 执行」，无需网络与 Key）：
+### 全局参数
+
+| 参数 | 含义 | 缺省 |
+| --- | --- | --- |
+| `--data-dir <path>` | 数据目录（SQLite / session JSONL / 发现文件） | `~/.pally` |
+| `--work-dir <path>` | 工具执行根目录，越界即拒 | 当前工作目录 |
+| `--offline` | 使用 `faux` provider，不调用任何模型 API（仅 `run` 与 `serve` 消费该标志） | 关 |
+
+数据目录：`--data-dir` 先取，`PALLY_DATA_DIR` 若设置则覆盖它；工作目录：`--work-dir`
+覆盖 `PALLY_WORK_DIR`（配置文件不含这两项）。`serve --bind` 覆盖 `PALLY_BIND` 与
+`config.toml` 的 `bind`。
+
+### 环境变量
+
+| 变量 | 作用 |
+| --- | --- |
+| `PALLY_DATA_DIR` / `PALLY_WORK_DIR` | 数据目录 / 工作目录 |
+| `PALLY_MODEL_PROVIDER` / `PALLY_MODEL_ID` | 模型 provider 与 id |
+| `PALLY_BIND` | 本地 IPC 监听地址 |
+| `PALLY_RELAY_URL` | Relay 基址（与 `serve --relay` 同效） |
+| `PALLY_MAX_STEPS` / `PALLY_RETENTION_DAYS` | 单任务步数上限 / 事件与幂等保留天数 |
+| `PALLY_LOG` | `tracing` 过滤器（缺省 `pally=info,warn`） |
+| `PALLY_CONFIG` | `pally cost` 读价目表用的 config.toml 路径 |
+| `PALLY_PRICING_JSON` | 价目表 JSON，优先级高于 `[pricing]` 段 |
+| `PALLY_FAUX_TOOL` / `PALLY_FAUX_TOOL_ARGS` / `PALLY_FAUX_STEPS` / `PALLY_FAUX_TEXT` | 离线脚本化（见「离线模式」） |
+
+配置文件是 `<data_dir>/config.toml`，可写字段：`model_provider`、`model_id`、
+`model_base_url`、`bind`、`max_steps`（缺省 24）、`task_timeout_secs`（缺省 900）、
+`log_body`（缺省 false）、`retention_days`（缺省 30，0 = 永久）、`relay`、
+`[proactive]`、`[plugins]`、`[pricing]`。
+
+## 子命令
+
+参数以 `apps/cli/src/cli/` 的 clap 定义为唯一依据。任务 id / 审批 id 都接受完整 id
+或任意唯一片段。
+
+### 任务与执行
+
+| 命令 | 行为 |
+| --- | --- |
+| `pally run <prompt> [--yes]` | 建任务并流式执行；停在审批闸门时提示用 `approval list/grant` |
+| `pally task list` | 按创建时间倒序列出任务 |
+| `pally task show <id>` | 单个任务的状态 / 序号 / session / 错误 / 结果 |
+| `pally task resume <id>` | 把 `interrupted` 任务转回 `running`（**不自动重放副作用**） |
+| `pally task abandon <id>` | 把 `interrupted` 任务转 `cancelled` |
+| `pally task dep <parent> <child> [--kind fanout\|join]` | 建 DAG 依赖边（拒自依赖与环） |
+| `pally task schedule` | 跑一轮 DAG 准入判定 + 上游终态传播（**不执行**任务） |
+| `pally task graph <id>` | 打印父任务 / 子任务 / 是否可准入 |
+| `pally tool <name> <json> [--resource <r>] [--task <id>]` | 直接执行一个工具，仍走策略 → 审批 → 幂等 → 审计 |
+
+`--yes` 只被解析，当前不影响执行：R2/R3 仍照常停审批闸门。
+
+### 审批与审计
+
+| 命令 | 行为 |
+| --- | --- |
+| `pally approval list [--task <id>]` | 列出待审批（风险、动作、资源、过期时间） |
+| `pally approval grant <id>` | 批准并**真正执行**那次被挡住的调用（哈希复核 + 过期复核） |
+| `pally approval deny <id> [--reason <text>]` | 拒绝，任务转 `rejected` |
+| `pally audit [task_id] [--after <seq>]` | 按 `seq` 升序打印事件；省略 task_id 时取最近创建的任务 |
+
+审批绑定 `action + resource + normalized_parameters_hash + expiry`，参数变化即失效；
+有效期按风险等级：R1 1800s、R2 900s、R3 300s（R0 无需审批）。详见
+[`docs/PERMISSIONS.md`](../../docs/PERMISSIONS.md) §5。
+
+### 策略
+
+```bash
+pally policy show                    # R0–R3 与动态上调规则
+pally policy test fs.write --resource /home/u/.ssh/id_rsa
+pally policy test shell.exec --params '{"command":"rm -rf /tmp/x"}'
+```
+
+`policy test` 只做确定性试算（风险等级 / 是否直接执行 / 是否需审批 / 是否二次认证 /
+参数哈希 / 理由），不执行、不写审计。
+
+### 密钥、设备、模型
+
+```bash
+pally secret set                     # 从 stdin 读 Key，写入 OS Keychain
+pally secret check                   # 只报「已配置（长度 N）」或「未配置」
+pally secret clear
+
+pally device register "iPhone 17"    # → device_id + 一次性 device_secret
+pally device list
+pally device revoke <id>             # 即时生效：该设备的票据立刻全部失效
+
+pally model scan                     # 扫描本机可导入的模型配置（不含密钥）
+pally model use <id>                 # 密钥入 Keychain + 写 config.toml（当前进程即时生效）
+pally model show                     # 当前 provider / model / endpoint
+```
+
+### 外部工具与本地服务
+
+```bash
+pally mcp list                       # 真的拉起 mcp.json 里的 server，列出其工具
+pally serve [--bind 127.0.0.1:8787] [--relay wss://…]
+pally contract                       # 打印 Typed Client API 契约（TS 骨架）
+pally plugins                        # 已装插件一览（开源发行版为空）
+pally x [<plugin_id>] [args…]        # 插件子命令透传；不带 id 时列出有子命令的插件
+```
+
+`--bind` 缺省读配置（内置 `127.0.0.1:0`，端口由内核分配，实际地址写进发现文件）。
+`0.0.0.0` / `[::]` 一律拒绝。
+
+### Relay、成本、用量、数据迁移
+
+```bash
+pally relay probe [--samples 20]     # loopback 基线 vs 经 Relay 隧道的往返延迟
+pally relay nat [--server host:port]… [--timeout-ms 3000] [--json] [--interface en0]
+pally relay assess [--cloudflare-bill-usd X --self-hosted-cost-usd Y --billing-months N]
+                   [--capability-gap] [--compliance-blocker] [--migration-plan]
+
+pally cost model [--days 30]         # 用量 × 价目表估算
+pally cost prices                    # 打印当前生效价目表
+pally usage [--days 30]              # 按 provider+model 聚合的用量与自报成本
+
+pally port export [--out <path>]     # 默认 <data_dir>/export-<时间戳>.json（0600）
+pally port import --in <path> [--replace]
+```
+
+`relay nat` 用 STUN Binding 从同一本地端口向多台服务器探测，给出 EIM / ADM 分类；
+**只测映射行为，不测过滤行为**，出口落在 198.18/15（代理 TUN）时会打警告。
+`relay assess` 按 [ADR-0010](../../docs/adr/ADR-0010-rust-relay-migration-criteria.md) 的
+C1–C4 逐条核对，缺数据时不臆测结论。
+
+### Federation
+
+```bash
+pally fed identity                   # device_id / key_id / 签名公钥 / 加密公钥
+pally fed rotate                     # 轮换身份密钥（旧 key_id 退役）
+pally fed peer add <device_id> <public_key_b64> [--enc-key <x25519_b64>]
+pally fed peer revoke <device_id>
+pally fed peer list
+
+pally fed permit issue --to <device_id> --field <k>… [--ttl 600]
+pally fed permit list
+pally fed rule add --to <device_id> --field <k>… --ttl <secs>
+pally fed rule revoke <id>
+pally fed rule list
+
+pally fed send --to <device_id> [--permit <id>] --field k=v… [--ttl 600] [--out <path>]
+pally fed receive --in <envelope.json>
+pally fed receipt --in <receipt.json>
+pally fed inbox [--limit 20]
+pally fed outbox [--limit 20]
+
+pally fed orchestrate --field <k>… --to <device_id>…
+pally fed send-many --to <device_id>… --field k=v… [--permit <id>] [--ttl 600] [--dry-run]
+pally fed acks --message-id <id> --to <device_id>…
+pally fed transmit --in <envelope.json> --to <device_id>
+```
+
+## 离线模式
+
+`--offline` 走 `faux` provider，不联网、不需要 Key。缺 Key 时**显式失败**而不是静默降级到
+faux，所以离线必须显式触发。纯终端跑通「工具调用 → 审批 → 执行」：
 
 ```bash
 # faux 先发一次工具调用（默认 bash），再给一段文本；shell.exec 是 R2 → 停在审批闸门
 PALLY_FAUX_TOOL=bash PALLY_FAUX_TOOL_ARGS='{"command":"echo approval-ran"}' \
   pally run --offline "跑一条需要审批的命令"
 
-pally approval list                 # 看待批（R2 shell.exec …）
-pally approval grant <id>           # 批准后恢复执行；任务转为 succeeded
-pally audit <task-id>               # 事件 seq 1..N：approval → tool → succeeded
+pally approval list                  # 待批（R2 shell.exec …）
+pally approval grant <id>            # 批准后恢复执行；任务转 succeeded
+pally audit <task-id>                # 事件 seq 1..N：approval → tool → succeeded
 ```
 
-**鉴权两条路（P0.12）**：主 token（`ipc.json`，owner / 本机路径）或**短期连接票据**
-——设备凭据 `POST /v1/auth/ticket`（唯一无鉴权端点，凭据即鉴权）换约 15 分钟的
-HMAC 票据，撤销走 `device revoke`（校验时查表，即时生效）。
+`PALLY_FAUX_STEPS` 重复 N 次工具调用（压测 `max_steps`），`PALLY_FAUX_TEXT` 指定回复文本。
+`pally serve --offline` 把离线标志传给 API 层，IPC 触发的任务同样走 faux。
 
-**原生专用接口（P0.11/P0.13）**：`approval.decide` / `secret.set` / `secret.clear` /
-`device.register|list|revoke` / `model.import.apply` 只接受带 `x-pally-native: 1` 头的请求
-（宿主原生界面专用）；TSX 模块没有 loopback 网络能力，也不得携带该头，缺头一律返回
-`native_only`。真正的边界是宿主能力授予，这道头是纵深防御。
+## 数据目录
+
+`--data-dir`（缺省 `~/.pally`，权限 0700）内容：
+
+| 文件 / 目录 | 内容 |
+| --- | --- |
+| `config.toml` | 运行配置（模型选择、bind、`[proactive]`、`[plugins]`、`[pricing]`） |
+| `pally.db` | SQLite：18 张业务表，`PRAGMA user_version = 15`（15 条迁移，只向前） |
+| `sessions/` | `rpi-harness` session 树 + 每帧一行的 JSONL（崩溃恢复单位） |
+| `ipc.key` | 实例密钥（0600，32 字节 hex），签发/校验连接票据 |
+| `ipc.json` | `serve` 写入的发现文件（0600）：`addr` / `token` / `contract_version`，配置 Relay 时多 `relay` 段 |
+| `mcp.json` | 外部 MCP server 配置（不存在 = 不启用） |
+| `plugins/` | `rpi-extensions` 动态工具插件目录 |
+| `federation.json` | Federation 身份（0600，Ed25519 + X25519 密钥） |
+| `relay_agent.json` | Relay 出站端 agent 身份（`device_id` 等；文件权限未单独收紧，随 0700 数据目录） |
+| `fed-outbox/` | `fed send` 签好的信封与自动回执 |
+| `export-*.json` | `port export` 快照（0600，不含密钥与会话正文） |
+
+表清单与字段见 [`docs/DATA_MODEL.md`](../../docs/DATA_MODEL.md)。`port export` 覆盖 17 张表，
+`task_deps` 不在导出列表；`config.toml`、`mcp.json`、`federation.json`、`relay_agent.json`、
+`sessions/`、`ipc.key` 不随快照导出。
+
+## 模型与 BYOK
+
+- provider：`anthropic`（Anthropic Messages）、`openai` / `openai-compatible`
+  （OpenAI Completions）、`faux` / `offline`（离线占位）。自定义端点由
+  `model_base_url` 指定（缺省用官方端点）。
+- Key 只存 OS Keychain（`pally secret set`），**不入库、不落磁盘缓存、不进日志**
+  （日志 writer 在写出前统一脱敏）。导入的是 Key + 端点 + 模型 id，不是 BYOM
+  （[ADR-0001](../../docs/adr/ADR-0001-byom-byok.md)）。
+- `pally model scan` 读 pi（`~/.pi/agent/*.json`）、OpenCode（`~/.config/opencode/opencode.json`
+  与 `~/.local/share/opencode/auth.json`）、Codex（`~/.codex/config.toml` 与 `~/.codex/auth.json`），
+  结果只含 `has_key` 不含密钥；`model use <id>` 才重读密钥并写入 Keychain。
+- `model use` 只改写 `config.toml` 的 `model_provider` / `model_id` / `model_base_url` 三行
+  （其余行与注释保留），并给**当前进程**设运行时覆盖；新起的进程读 `config.toml` 生效。
+  运行中的 `serve` 要免重启换模型，走 IPC 的 `model.import.apply`（同一段 import 逻辑）。
+
+## 本地 IPC 与契约
+
+### 启动与发现
+
+`pally serve` 只起 loopback TCP 的 HTTP/JSON 服务（axum 0.7），路由前缀 `/v1`；
+UDS 形态未实现。启动时写 `<data_dir>/ipc.json`（0600）：
+
+```json
+{ "addr": "127.0.0.1:51234", "token": "<本次 serve 的 owner token>", "contract_version": 1 }
+```
+
+配置 Relay 时多一个 `relay` 段（`base` / `agent_device_id` / `token`），供壳在本机不可达时
+走 `https://<base>/c/<agent_device_id>/…` 回退到同一契约。
+
+### 鉴权
+
+- 主 token（`ipc.json` 的 `token`，owner 凭据，每次启动重新生成）或
+- 短期连接票据：设备用 `device_secret` 调 `POST /v1/auth/ticket`（唯一无鉴权端点）换
+  HMAC 票据（有效期 900s），`pally device revoke` 撤销后校验查表即时失效。
+
+### 原生专用接口
+
+`approval.decide`、`secret.set` / `secret.clear`、`device.register|list|revoke|pubkey`、
+`model.import.scan|apply`、`suggest.decide`、`federation.send|share|mark-read` 在鉴权之上
+还要求 `x-pally-native: 1` 头，缺头返回 `native_only`。TSX 模块没有 loopback 网络能力，
+也不得携带该头；真正的边界是宿主能力授予，这道头是纵深防御。
+`federation.deliver` 不用 IPC token，改用发送方联邦私钥签的投递证明。
+
+### 端点（CLI 相关）
+
+| 方法族 | 端点 | CLI 对应 |
+| --- | --- | --- |
+| `task.*` | `POST /v1/task/create`、`/run`、`/cancel`、`/steer`、`/resume`、`/abandon`、`/dep`、`/schedule`；`GET /v1/task/list`、`/show`、`/graph` | `run`、`task` |
+| `approval.*` | `GET /v1/approval/list`、`POST /v1/approval/decide` | `approval` |
+| `audit.*` | `GET /v1/audit/list` | `audit` |
+| `sync.*` | `GET /v1/sync/events`、`/sync/latest`、`POST /v1/sync/ack` | 壳的续传 |
+| `policy.*` | `POST /v1/policy/evaluate`（纯预览，不写审计） | `policy test` |
+| `secret.*` | `GET /v1/secret/status`、`POST /v1/secret/set`、`/clear` | `secret` |
+| `device.*` | `POST /v1/device/register`、`/revoke`、`/heartbeat`、`/pubkey`；`GET /v1/device/list` | `device` |
+| `model.import.*` | `GET /v1/model/import/scan`、`POST /v1/model/import/apply` | `model scan/use` |
+| `federation.*` | `POST /v1/federation/send`、`/deliver`、`/share`、`/mark-read`；`GET /v1/federation/inbox`、`/peers` | `fed` |
+| `suggest.*` | `GET /v1/suggest/list`、`POST /v1/suggest/decide` | 主动服务建议 |
+| `usage` / `plugins` / `resources` | `GET /v1/usage`、`/plugins`、`/resources` | `usage`、`plugins` |
+| `connector.*` | `GET /v1/connector/mail/list`、`/reminders/list`、`/calendar/list` | 只读列表 |
+| 无方法族 | `GET /v1/health`、`GET /v1/ws/echo` | 探活 / 桥接样板 |
+
+完整定义、请求体、错误码与宿主桥见 [`docs/API_SPEC.md`](../../docs/API_SPEC.md)；
+契约真源在 `src/api/`，`CONTRACT_VERSION = 1`，只增不改。`pally contract` 输出的 TS 骨架
+由 `apps/cli/tests/fixtures/contract-v1.ts` 逐字比对。
+
+## MCP
+
+配置在 `<data_dir>/mcp.json`（与 Claude / Cursor 的 `mcpServers` 同形），不存在即不启用：
+
+```json
+{
+  "mcpServers": {
+    "fs": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"] }
+  }
+}
+```
+
+传输只做 stdio + 换行分隔 JSON-RPC（协议版本 `2024-11-05`），方法只有
+`initialize` / `notifications/initialized` / `tools/list` / `tools/call`，单次请求 60s 超时。
+工具名映射为 `mcp__<server>__<tool>`，策略动作统一 `mcp.call`（R2，逐次审批），仍走
+`tools` 的策略 / 幂等 / 审计。工具懒加载：`pally task list` 不起子进程，`pally mcp list`
+才会真的拉起 server；`pally serve` 启动时会在阻塞线程池里预热工具集。
+
+## Federation
+
+本地可验证部分全部在 CLI 内：身份（Ed25519 签名 + X25519 加密，`fed rotate` 轮换后旧
+`key_id` 退役）、对端公钥登记与撤销（撤销即不可验签）、信封签名/验签/时效/白名单/
+防重放、收件箱、回执、出站目录。
+
+- **默认不分享**：每个字段都要有授权——一次性许可（`fed permit`，TTL 上限 1 小时，用后即废）
+  或覆盖该字段的持续规则（`fed rule`，TTL 上限 7 天，`revoke` 即时生效）。
+- 字段白名单：`title`、`start`、`end`、`location`、`notes`、`attendees`、`ticket_code`、`url`，
+  另有单字段大小上限；未知字段一律拒绝。
+- 对端登记了 `--enc-key` 时出站默认端到端加密（X25519 + AES-256-GCM）；未登记则明文载荷。
+- `fed send` 只签名落盘（`fed-outbox/`，dry-run），`fed transmit` 才经本机 IPC 的
+  `federation/send` 走 Relay 隧道投递；对端离线进待发队列。传输只有 Relay 一条路径，
+  没有直连。
+- 信封只携带字段数据，不存在把信封内容变成工具调用的代码路径。
+
+结构与威胁模型见 [`docs/MULTI_AGENT.md`](../../docs/MULTI_AGENT.md) 与
+[ADR-0005](../../docs/adr/ADR-0005-cross-bot-sharing-defaults.md)。
+
+## 插件
+
+开源核心与闭源商业插件的唯一接缝（[ADR-0014](../../docs/adr/ADR-0014-plugin-boundary-open-core.md)），
+编译期静态链接，靠 `plugin::API_VERSION = 1` 对齐。
+
+- 插件 = 声明（`requires`: `StoreRead` / `Runtime`；`provides`: 单一来源）+ 挂点
+  （用量汇 / 准入 / 工具 / Source / `/v1/x/<id>` 端点 / `pally x <id>` 子命令 / 生命周期 /
+  功能开关）。**只能拒不能放**：风险等级与审批决定仍由核心独断。
+- CLI 整体在库内：任何发行版的 `main.rs` 只需 `pally::cli::main(plugins)`——开源版传空，
+  商业版在私有仓库传自己的插件。
+- `pally plugins` 列出已装插件与声明；`pally x <id> …` 把参数原样交给插件自己的 clap 命令树；
+  `config.toml` 的 `[plugins] disabled = ["id"]` 不重编即可关。
+- 参考实现：`cargo run -p pally --example plugin_quota -- --offline plugins`
+  （每日配额 + 用量汇 + 子命令 + 端点 + 功能开关）。
 
 ## 结构
 
-| 目录 | 职责 | 约束 |
+| 模块 / 目录 | 职责 | 约束 |
 | --- | --- | --- |
-| `src/runtime/` | 任务状态机 + 编排 | 自研，rpi 不可接管（ADR-0006） |
+| `src/runtime/` | 任务状态机 + 编排；`scheduler.rs` 是 DAG 准入与失败传播的唯一读取点 | 自研，不可由框架替代（[ADR-0006](../../docs/adr/ADR-0006-llm-framework-as-adapter.md)、[ADR-0009](../../docs/adr/ADR-0009-dag-scheduling-ownership.md)） |
 | `src/policy/` | R0–R3 分级、授权判定、参数规范化哈希 | **确定性**，不由模型决定 |
-| `src/approval/` | 审批绑定 `action+resource+params_hash+expiry` | 参数变化即失效 |
-| `src/tools/` | Tool Registry + ToolExecutor | 策略前置 + 幂等键 + 审计 |
-| `src/store/` | SQLite：tasks / task_events / approvals / pending_exec / idempotency | `schema_version` 版本化迁移 |
+| `src/approval/` | 审批绑定 `action+resource+params_hash+expiry` | 不做动作执行；参数变化即失效 |
+| `src/tools/` | Tool Registry + ToolExecutor；内建工具与 mail / reminders / calendar 连接器 | 策略前置 + 幂等键 + 审计 |
+| `src/mcp/` | MCP 客户端（stdio JSON-RPC） | 外挂工具仍走 `tools` 的策略 / 幂等 / 审计 |
+| `src/store/` | SQLite：任务 / 事件 / 审批 / 幂等 / 设备 / 用量 / 联邦七表 | 不落密钥与正文；迁移只向前 |
+| `src/device/` | 设备注册 + 短期连接票据 | 只存 secret 哈希；票据短期、撤销即时 |
 | `src/session/` | `rpi-harness` session 树 + JSONL | session ≠ 任务状态机 |
+| `src/reconnect/` | 断线退避重连（指数退避 + 全抖动） | 纯状态机，时钟与随机可注入 |
 | `src/loop/` | **`rpi-*` 唯一隔离层**（模块名 `engine`） | 其他模块禁止 `use rpi_*` |
-| `src/model/` | Model Gateway（BYOK、可替换 provider）+ `import`（模型配置导入） | 不持有明文 Key，不直调工具 |
-| `src/device/` | 设备注册 + 短期连接票据（最小控制面，本地承载） | 撤销即时生效 |
+| `src/model/` | Model Gateway（provider 适配）+ `import.rs`（模型配置导入） | 不持有明文 Key，不直调工具 |
 | `src/secret/` | OS Keychain 封装 + `redact()` | 不缓存明文到磁盘 |
-| `src/connectors/` | Connector Host（最小权限、路径/Schema 校验） | P1 范围，暂空 |
 | `src/api/` | Typed Client API（唯一契约真源） | 高危接口不可下发给模块 |
-| `src/config.rs` | 配置读写（模型选择等持久化到 `config.toml`） | — |
-| `src/mcp/mod.rs` | MCP 客户端（stdio JSON-RPC，外挂工具） | 工具仍走 `tools` 的策略 / 幂等 / 审计 |
+| `src/config.rs` | 配置读写（模型选择持久化到 `config.toml`） | 只允许 loopback 监听 |
+| `src/plugin/` | 插件接缝（声明 + 挂点） | 只能拒不能放；工具同路过 Executor |
+| `src/cli/` | clap 定义与薄分发（`mod.rs` + `commands/`） | 零业务逻辑 |
+| `src/federation/` | 身份、信封、验签、防重放、授权判定 | 默认不分享；字段白名单 |
+| `src/proactive.rs` | 主动服务流水线（Source → 去重 → 分级 → 建议） | 只产出建议，accept 才建任务 |
+| `src/relay_agent.rs` | Relay 出站端：`serve` 经 Relay 暴露本机 IPC | 只转发，不理解业务语义 |
+| `src/e2e.rs` | 帧体端到端加密（Relay 只见密文） | 无前向保密 |
+| `src/ipc_client.rs` | 终端 → 运行中的 `pally serve` 的本机 IPC 客户端 | 只读发现文件 + 发请求 |
+| `src/nat.rs` | NAT 映射行为探测（STUN Binding） | 只测映射，不测过滤 |
 | `src/logging.rs` | `tracing` 脱敏 writer | 写出前统一脱敏 |
-| `src/error.rs` | 统一错误类型 | — |
+| `src/error.rs` / `src/util.rs` | 统一错误类型 / 跨模块小工具 | — |
 
-> 目录名 `loop` 是 Rust 关键字，模块名取 `engine`。
+> 目录名 `loop` 是 Rust 关键字，模块名取 `engine`（`#[path = "loop/mod.rs"]`）。
 
-## 已实现
-
-P0.1–P0.13 全部落地，细节见 `docs/ROADMAP.md` §1.1。CLI 侧要点：
-
-- **P0.1 / P0.1b** 子命令骨架（`run`/`task`/`approval`/`audit`/`policy`/`tool`/`secret`/`device`/`model`/`serve`/`contract`）
-  + `loop/` 接入 `rpi-agent`/`rpi-ai` + SQLite Task Store；
-  `rpi-harness` session 树 + JSONL 落盘，崩溃后从最后提交帧恢复。
-- **P0.2 / P0.3** 持久化任务状态机 + `waiting_approval` 闸门（非法转移拒绝，NFR-REL-2）；
-  Policy Engine（R0–R3 + 敏感性/不可逆/系统目录上调）+ 终端交互式审批。
-- **P0.4 / P0.5** Tool Registry + 受控 ToolExecutor + 幂等键（`task_id:step_seq:params_hash`）；
-  Model Gateway：`faux`（离线）/ `anthropic` / `openai` 可替换，BYOK。
-- **P0.6 / P0.7** Secret Store（OS Keychain）+ 日志脱敏 writer；Event Store + Audit Log
-  （`event_id`/`seq`/`schema_version`）。
-- **P0.8** 本地 IPC（loopback + token 鉴权）+ Typed Client API v1（`CONTRACT_VERSION = 1`，
-  只增不改：不兼容变更才升主版本）。
-- **P0.9 联调（CLI 侧）** `POST /v1/task/run`：创建并后台执行，壳经 `task.list` 轮询状态；
-  停在审批闸门时由壳发起原生审批。
-- **P0.11（CLI 侧）** `secret.*` 契约与 IPC 端点（status 永不回明文）；
-  审批/密钥接口的 `x-pally-native` 原生专用防护；`ipc.json` 发现文件
-  （宿主壳据此连接）。原生界面本体在 `apps/desktop` / `apps/mobile`。
-- **P0.12（CLI 本地承载）** 最小控制面：`devices` 表 + `pally device
-  register/list/revoke` + 短期 HMAC 连接票据（`device/`，只存 secret 哈希）
-  + `POST /v1/auth/ticket` 换票端点 + IPC 鉴权扩展（owner token 或有效票据）。
-  `apps/server` 只放契约同形的骨架，本地路径不经过它。
-- **P0.13 模型配置一键导入** `model/import.rs`：扫 pi / OpenCode / Codex 的
-  本机配置（scan 不含密钥），apply 密钥直写 Keychain + `config.toml` +
-  运行时覆盖（serve 不重启换模型）；网关支持自定义端点
-  （`model_base_url`，anthropic / openai-compatible 两种 wire 协议）。
-  **BYOK 口径**——导入的是 Key + 端点 + 模型 id，不是 BYOM（ADR-0001）。
-- **MCP 外部工具客户端** `mcp/`（ADR-0012）：只做 stdio + 换行 JSON-RPC
-  （`initialize` / `tools/list` / `tools/call`），零新增依赖；配置在
-  `<data_dir>/mcp.json`（`mcpServers`，与 Claude / Cursor 同形），工具名
-  `mcp__<server>__<tool>` 统一映射到策略动作 `mcp.call`（R2），`Registry`
-  懒加载挂载（`pally task list` 不会起子进程）。
-
-- **P1.1 控制面补全** `device/heartbeat` + `device/pubkey`：心跳三路径
-  （注册即置 / 换票刷新 / 显式心跳）+ Ed25519 公钥（P2.1 验签地基）；
-  与 `apps/server` D1 控制面同形。
-- **P1.2 数据面** `relay_agent.rs` + `e2e.rs`：`serve --relay <url>` 出站
-  WSS（`PALLY_RELAY_URL` 同效），hreq 转发本进程 loopback IPC，
-  `ReconnectState` 退避重连；E2E 加密（AES-256-GCM，Relay 只见密文）；
-  WS 桥接（`wopen` → 本地同路径升级）。
-- **P1.3 连接恢复** `sync_cursors`（迁移 v6）+ `GET /v1/sync/events` +
-  `POST /v1/sync/ack`（游标只前进）；`reconnect.rs` 指数退避 + 全抖动。
-- **P1.4 / P1.5 主动服务** `proactive.rs`：Reminders/Calendar Source →
-  去重 → Policy 分级 → 建议落库（只产出不执行，accept 才建任务）；
-  `[proactive]` 配置段（见下）。
-- **P3.3 直连实验工具** `pally relay probe`（loopback 基线 vs 经 Relay 隧道往返）
-  与 `pally relay nat`（`nat.rs`：从同一本地端口向多台公共 STUN 服务器发 Binding，
-  比较映射地址，给出 EIM / ADM 分类；只测映射行为，不测过滤行为；`--json` 便于留档；
-  `--interface <网卡>` 绑物理网卡绕开代理 TUN——出口落 198.18/15 会打 ⚠，绑网卡时解析到 fake-IP 会报错指引用真实 IP）。
-  数据点与口径见 `docs/ROADMAP.md` P3.3 与 `docs/ACCEPTANCE-RUNBOOK.md` §5。
-- **P1.11 插件边界（ADR-0014）** `plugin.rs` + `cli/`：开源核心与闭源商业插件的唯一接缝。
-  插件 = 声明（`requires`: `StoreRead` / `Runtime`；`provides`: 单一来源）+ 挂点（用量汇 / 准入 /
-  工具 / Source / `/v1/x/<id>` 端点 / `pally x <id>` 子命令 / 生命周期 / 功能开关）；**只能拒不能放**。
-  CLI 整体在库内：任何发行版的 `main.rs` 只需 `pally::cli::main(plugins)`——开源版传空，
-  商业版在私有仓库传自己的插件。`pally plugins` 列出已装插件与声明；`config.toml`
-  `[plugins] disabled = ["id"]` 不重编即可关。参考实现：`cargo run --example plugin_quota -- --offline plugins`
-  （每日配额 + 用量汇 + 子命令 + 端点 + 功能开关，就是商业版 `main.rs` 的形状）。
-
-### `[proactive]` 配置（config.toml）
+## `[proactive]` 配置（config.toml）
 
 ```toml
 [proactive]
-enabled = true                  # 默认关——主动行为必须显式开启
-poll_interval_secs = 300        # connector 轮询间隔（最低 30）
-# 免打扰窗口（UTC 小时！不是本地时区）：窗口内只累积建议不通知。
-# 例：北京时间 22:00-07:00 静音 = UTC 14-23，写 quiet_hours = [14, 23]；
-# 跨午夜（UTC 22 → 07）写 quiet_hours = [22, 7]。
-quiet_hours = [22, 7]
+enabled = true                  # 缺省 false——主动行为必须显式开启
+poll_interval_secs = 300        # 轮询间隔；调度器取下限 30 秒
+quiet_hours = [22, 7]           # 免打扰窗口，**UTC 小时**（可跨午夜）
 max_notifications_per_hour = 5  # 每小时通知上限（0 = 不限）
-merge_digest = true             # 同 source 建议合并为一条摘要卡（UI 渲染）
+merge_digest = true             # 同 source 建议合并为一条摘要卡（壳渲染）
+mail_watch = ["@github.com"]    # Mail Source 白名单（子串匹配）；空 = 不启用
 ```
+
+字段缺省值来自 `#[derive(Default)]`：`enabled = false`、`poll_interval_secs = 0`（生效下限
+30 秒）、`max_notifications_per_hour = 0`、`merge_digest = false`、`quiet_hours` 未设、
+`mail_watch` 为空。免打扰按 UTC 小时折算：北京时间 22:00–07:00 写 `[14, 23]`。
+
+流水线只产出 `suggestions`（status=`pending`）并落审计便签；外部事件不直接触发 R2/R3 工具，
+`accept` 才建任务、R2+ 照常停审批闸门。
+
+## 测试
+
+| 范围 | 数量 | 命令 |
+| --- | --- | --- |
+| lib 单测 | 95 | `cargo test -p pally --lib` |
+| 集成与契约 | 16（`e2e_task` 5 / `contract_api` 10 / `contract_snapshot` 1） | `cargo test -p pally` |
+| 全 workspace | — | `cargo test --workspace` |
+
+契约快照有意变更时才重生成：
+
+```bash
+PALLY_UPDATE_CONTRACT=1 cargo test -p pally --test contract_snapshot
+```
+
+评审 diff 只允许增加行。测试分层与门禁见 [`docs/TESTING.md`](../../docs/TESTING.md)。
 
 ## 尚未实现
 
-- MCP 只做本地 stdio 客户端：没有 HTTP/SSE 传输，也不消费 `resources` / `prompts` / `sampling`；server 的安装与生命周期管理没有界面。
-- **Connector Host**（独立目录）：`src/connectors/` 仍为空；连接器能力由 `src/tools/`（mail / reminders / calendar）承担。（Federation 已在 P2 全链落地：`src/federation/` + `pally fed`，不再属于此清单。）
-- `grant.*` 方法族**不新增**（2026-11-02 定案，`docs/PERMISSIONS.md` G-6）：授权与撤销由 `pally fed rule|permit` 与审批承担；`device.*` 已随 P0.12 就位，心跳/公钥随 P1.1。
+- 本地 IPC 只有 loopback TCP，**UDS 监听未实现**（`PRD.md` §6.3 允许的另一形态）。
+- MCP 只有本地 stdio 客户端：没有 HTTP/SSE 传输，不消费 `resources` / `prompts` / `sampling`；
+  server 的安装与生命周期管理没有界面。
+- **Connector Host 独立目录不存在**：连接器能力由 `src/tools/`（mail / reminders / calendar）
+  与 `api/server.rs` 的只读 `connector.*` 端点承担。
+- `grant.*` 方法族**不新增**（[`docs/PERMISSIONS.md`](../../docs/PERMISSIONS.md) G-6）：
+  授权与撤销由 `pally fed permit|rule` 与审批承担；契约里没有该端点族。
+- `run --yes` 只被解析，不能跳过审批闸门。
+- 缺 Key 时的错误文案提示「设置 `PALLY_OFFLINE=1` 使用离线 provider」，但代码里**没有**
+  读这个环境变量：离线只能由 `--offline` 触发。
+- 每小时通知上限目前只做判定并记 debug 日志，不裁剪已落库建议；免打扰窗口判定不改变
+  「建议一律落库、由壳拉取」的行为。
+- NAT 探测只测映射行为，打洞成功率与第二网络的分类仍缺实测数据；
+  `relay assess` 的 C1 在缺真云账单时返回「缺数据」。
+- `pally cost` 的单价必须用户自填，输出是估算而非账单；单用户月成本与真云 Relay 账单
+  仍未实测（[`docs/COST-MODEL.md`](../../docs/COST-MODEL.md) §4）。

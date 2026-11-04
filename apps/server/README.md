@@ -1,54 +1,146 @@
 # apps/server —— Pally 中转层（控制面 + 数据面）
 
-**P1.2 数据面已实现**（Cloudflare edition）：每设备一个 TunnelDO
-（`src/tunnel.ts`，WebSocket Hibernation，SQLite-backed DO、不落存储），
-CLI agent 出站 WSS `/agent` 注册隧道，客户端经 `/c/<device_id>/…` 访问。
-帧协议见 [`docs/PROTOCOL.md`](../docs/PROTOCOL.md)，决策见 ADR-0013。
+同一个 Cloudflare Worker（`pally-server`）承载两层：控制面（Hono + D1：设备生命周期与
+连接票据）与数据面（每设备一个 `TunnelDO`，反向隧道）。CLI agent 主动出站连
+`/agent` 注册隧道，客户端经 `/c/<device_id>/…` 打进来。帧协议见
+[`docs/PROTOCOL.md`]](../../docs/PROTOCOL.md)，分层依据见 ADR-0004，线路协议见 ADR-0013。
 
-**P1.1 已交付 D1 控制面**：设备注册 / 列表 / 撤销 / 票据签发全部落 D1，
-与 `apps/cli` 的本地控制面（P0.12，`apps/cli/src/device/mod.rs`）**契约与算法同形**：
-
-- 设备凭据：`dev_<uuid>` + 一次性 `device_secret`，服务端只存 SHA-256。
-- 票据：`tk1.<b64url(payload)>.<hex(hmac)>`，HMAC-SHA256，域分隔 `pally-ticket-v1|`，
-  payload = `{d, e, n}`，TTL 15 分钟；HMAC key 是实例密钥（D1 `kv` 单行，首次注册时生成）。
-- 撤销即时生效：换票入口查 `devices.revoked_at`；票据无状态，过期靠 TTL。
-- `POST /v1/auth/ticket` 是唯一无鉴权端点；失败统一 401，不区分失败原因。
-
-CLI 本地路径（`pally device …`）保持不变且不经过本服务——Relay 完全不可用时
-CLI 本地闭环不降级。
+**本服务是纯中转**：只做身份、设备、票据、加密帧转发与限额。CLI 本地路径
+（`pally device …`）不经过这里，Relay 完全不可用时本地闭环不降级。
 
 ## 边界（不得违反）
 
-1. **不做业务决策**：审批判定、任务语义、策略求值、任务状态全在 `apps/cli`。
-2. **不存**模型 Key、**不默认存**会话正文；票据是短期凭证，不落长期密钥。
-3. `Relay / 本服务完全不可用时，CLI 本地闭环不降级`（P0.12 验收）——
-   本地路径永远不经过这里。
+1. **不做业务决策**：审批判定、任务语义、策略求值、任务状态全在 `apps/cli`
+   （[`docs/ARCHITECTURE.md`]](../../docs/ARCHITECTURE.md) §1.2）。业务逻辑不得下沉到本服务。
+2. **不存**模型 Key、**不默认存**会话正文；D1 只存设备元数据与 `secret_hash`；
+   DO 状态全在内存、不落存储、不存帧内容。
+3. **数据面不查 D1**：只验签与过期，撤销语义由控制面（换票入口查表）与 agent 出站端保证——
+   控制面不可用时数据面仍能转发（故障隔离，ADR-0004）。
+4. **Relay 不可用时 CLI 本地闭环不降级**：本地设备表、本地票据签发与校验、本地 IPC
+   全在 `apps/cli`。
 
-## 契约（与 CLI 同形）
+## 控制面（Hono + D1，`src/index.ts`）
 
-| 路由 | 说明 | 状态 |
+响应包装统一 `{ status, data | error, schema_version }`，`schema_version = 1`；
+错误体为 `error: { code, message, retryable: false }`。
+
+| 路由 | 请求 | 行为 |
 | --- | --- | --- |
-| `POST /v1/device/register` | 注册设备 → 一次性 secret | P1.1 D1 落库 |
-| `GET /v1/device/list` | 设备列表（含撤销状态） | P1.1 D1 落库 |
-| `POST /v1/device/revoke` | 撤销设备（即时生效） | P1.1 D1 落库 |
-| `POST /v1/auth/ticket` | 设备凭据 → 短期连接票据 | P1.1 D1 + HMAC 签发 |
-| `GET /v1/health` | 存活 + 契约版本 | 可用 |
+| `GET /v1/health` | — | `data: { contract_version: 1, control_plane: "d1" }` |
+| `POST /v1/device/register` | `{ name, device_id? }` | 生成 `dev_<hex32>` + 一次性 `device_secret`（两个 UUID 拼接）；只落 SHA-256，明文仅出现在本响应 |
+| `GET /v1/device/list` | — | `id` / `name` / `created_at` / `revoked_at` / `last_seen` / `device_pubkey`，按 `created_at` 倒序 |
+| `POST /v1/device/revoke` | `{ device_id }` | 写 `revoked_at`，即时生效；不存在或已撤销 → 404 |
+| `POST /v1/device/heartbeat` | `{ device_ticket?, device_id? }` | 刷新 `last_seen`；带票据时票据即鉴权，否则按 owner 路径传 `device_id` |
+| `POST /v1/device/pubkey` | `{ device_id, pubkey }` | 写 Ed25519 公钥；`pubkey` 必须是 64 hex（32 字节） |
+| `POST /v1/auth/ticket` | `{ device_id, device_secret }` | 唯一无鉴权端点（凭据即鉴权）；返回 `ticket` / `expires_at`（毫秒）/ `e2e_root` |
 
-P1.2 起数据面（Durable Objects WebSocket Relay）只转发加密帧；心跳与限额后续版本。
+- 注册携带已存在的 `device_id` 不覆盖旧凭据（INSERT 冲突即失败）。
+- 换票失败统一 401，不区分「不存在 / 凭据错 / 已撤销」，避免给探测者喂信息。
+- 错误码：`bad_request` 400、`unauthorized` 401、`not_found` 404、`internal` 500。
 
-## 本地跑通（P1.1）
+### 票据
+
+- 格式 `tk1.<b64url(payload)>.<hex(hmac)>`，HMAC-SHA256，域分隔 `pally-ticket-v1|`，
+  payload `{d, e, n}`（`d` = device_id，`e` = 过期秒，`n` = nonce），TTL 15 分钟。
+- 控制面签名 key = D1 `kv` 单行的 `instance_key`（64 hex，首次换票时生成并落库一次）。
+- 票据无状态：过期靠 TTL；撤销靠换票入口查 `devices.revoked_at`。
+
+### E2E 根
+
+- `e2e_root = HKDF-SHA256(ikm = instance_key, salt = device_id, info = "pally-e2e-v1")`，32 字节 hex。
+- 只在换票响应（TLS 内）出现一次，不落库；Relay 不持有它。
+- 客户端 HTTP 头带 `x-pally-enc: a256gcm` + `x-pally-device` 时，帧体为 AES-256-GCM 密文
+  （`nonce(12) || ciphertext+tag`，AAD = 请求 path，见 `apps/cli/src/e2e.rs` 与
+  `apps/cli/src/relay_agent.rs`）；Relay 只见密文。
+
+### D1 表（`schema.sql`）
+
+| 表 | 列 | 用途 |
+| `devices` | `id`（PK）、`name`、`secret_hash`、`created_at`、`revoked_at`、`last_seen`、`device_pubkey` | 设备元数据；与 `apps/cli` 本地 `devices` 表同形 |
+| `kv` | `k`（PK）、`v` | 单行 `instance_key` |
+
+## 数据面（Durable Objects，`src/tunnel.ts`）
+
+`/healthz`、`/agent`、`/c/<device_id>/…` 不经 Hono（Hono 对 WSS 升级透传无收益），
+在 worker `fetch` 里直接分发，其余路径交给 Hono；分发时打 `x-pally-tunnel-role: agent | client`。
+
+| 路径 | 行为 |
+| --- | --- |
+| `GET /healthz` | `{ ok: true, edition: "cloudflare", data_plane: true }`，不经 DO |
+| `GET /agent?device=dev_…`（WSS） | 非 WS → 426；`device` 不匹配 `^dev_[0-9a-f]{32}$` → 400；转发给该设备的 DO |
+| `ANY /c/<device_id>/…` | HTTP 与 WSS 升级都转发给该设备的 DO；agent 离线 → 502 + `x-pally-tunnel-offline: 1` |
+
+`TunnelDO`：每设备一个（`idFromName(device_id)`）。
+
+- **WebSocket Hibernation**：agent 与桥接 socket 都交 runtime 托管（`ctx.acceptWebSocket`，
+  tag `agent` / `client` + `c:<id>`），空闲零成本；在途请求表与 `wopened` 前队列全在内存，DO 不落存储。
+- **register**：首帧 `{t:'register', ticket}`；票据由 `TICKET_SECRETS`（逗号分隔 hex，优先）
+  或单个 `TICKET_SECRET` 验签，任一验过即通过。票据 `d` 必须等于 `/agent?device=` 的值：
+  验签失败 close `4401`，设备不匹配 close `4002`。
+- **替换**：新连接先取消注册旧 agent 再 close `4000`（半开连接的迟到 close 不得拆掉新隧道的桥），
+  并把旧桥接 socket 全关 `1012` 逼客户端重拨。
+- **断线续传**：agent 断开时桥接 socket 关 `1012`，在途 HTTP 保留；重连后把未发出响应头的
+  `hreq` 重放给新 agent，并从重放时刻重算 120 s 头超时（已发过 `hres` / `hchunk` 的不重放）。
+- 帧类型、close 语义、HTTP 层错误码的权威表在 [`docs/PROTOCOL.md`]](../../docs/PROTOCOL.md)。
+
+### 限额（`src/tunnel.ts` 常量）
+
+| 项 | 值 | 超限 |
+| --- | --- | --- |
+| 请求体 | 24 MiB（base64 后留余量于 DO 32 MiB 消息上限） | 413 |
+| 响应头等待 | 120 s | 504 |
+| 单 DO 在途请求 | 256 | 503 |
+
+Workers edition 不做主动停读，限流靠 256 在途计数。
+
+### 两套票据密钥
+
+| 用途 | 来源 |
+| --- | --- |
+| 控制面签票 | D1 `kv` 的 `instance_key`（首次换票时自动生成） |
+| 数据面验票 | wrangler secret `TICKET_SECRET` / `TICKET_SECRETS`（逗号分隔 = 多个信任根） |
+
+常规形态是 CLI agent 用本机实例密钥自签票据，所以 `TICKET_SECRET` 必须等于该密钥
+（`~/.pally/ipc.key`）。两个都没配时数据面一律报 `Relay has no ticket secret`，agent 注册永远失败。
+
+## 部署
+
+### 已有部署配置（`wrangler.toml`，入库）
+
+- Worker `pally-server`，入口 `src/index.ts`，`compatibility_date` 已定。
+- DO 绑定 `TUNNEL → TunnelDO`，迁移 `tag = "v1"`、`new_sqlite_classes`。
+- D1 绑定 `DB → pally-control`，`database_id` 已回填（换账号部署必须替换）。
+- `TICKET_SECRET` / `TICKET_SECRETS` 只走 wrangler secret，不进仓库。
+
+当前真云：D1 `pally-control` + Worker `https://pally-server.2694674113.workers.dev`。
+步骤与远程实测见 [`docs/DEPLOYMENT.md`]](../../docs/DEPLOYMENT.md) §5。
+
+### 本地跑通（不需要 Cloudflare 账号）
 
 ```bash
 pnpm install && pnpm check                      # tsc --noEmit
 ./node_modules/.bin/wrangler d1 execute pally-control --local --file=schema.sql
 pnpm dev                                        # wrangler dev，http://localhost:8787
 curl -s localhost:8787/v1/health                # 冒烟入口
+./scripts/smoke-local.sh                        # 端到端冒烟：控制面全链 + 数据面路由与帧转发
 ```
 
-真云已上线（2026-11-02）：D1 `pally-control`（`database_id` 已写进 `wrangler.toml`）+
-Worker `https://pally-server.2694674113.workers.dev`；步骤与远程实测见 `docs/DEPLOYMENT.md` §5。
-换账号重部署：`wrangler d1 create pally-control` → 回填 `database_id` →
-`wrangler d1 execute pally-control --remote --file=schema.sql` → `secret put TICKET_SECRET` → `deploy`。
+`scripts/smoke-local.sh` 用 wrangler 本地模拟（D1 + DO + 真实路由）跑真实执行路径；
+`scripts/agent-emul.mjs` 模拟一个只回 200 的 agent 验证帧转发。
 
-技术选型见 `docs/TECH_STACK.md` §6（Hono + Workers + D1/DO）；
-分层依据见 `docs/adr/ADR-0004`。
+### 换账号重部署
+
+```bash
+wrangler d1 create pally-control                 # 回填 database_id 到 wrangler.toml
+wrangler d1 execute pally-control --remote --file=schema.sql
+wrangler secret put TICKET_SECRET < ~/.pally/ipc.key   # 多实例改用 TICKET_SECRETS
+wrangler deploy
+```
+
+## 相关文档
+
+- 帧协议、close 语义、错误码：[`docs/PROTOCOL.md`]](../../docs/PROTOCOL.md)
+- 控制面 / 数据面分层：[`docs/adr/ADR-0004-relay-control-data-plane.md`]](../../docs/adr/ADR-0004-relay-control-data-plane.md)
+- 线路协议决策：[`docs/adr/ADR-0013-relay-wire-protocol.md`]](../../docs/adr/ADR-0013-relay-wire-protocol.md)
+- 部署与运维：[`docs/DEPLOYMENT.md`]](../../docs/DEPLOYMENT.md) §5
+- 技术选型：[`docs/TECH_STACK.md`]](../../docs/TECH_STACK.md) §6
