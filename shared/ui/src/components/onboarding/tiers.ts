@@ -8,29 +8,7 @@ export interface OnboardingResult {
   bot?: Look & { name: string; desc: string }
 }
 
-export const CHOICES: AppId[] = [
-  "mail",
-  "gmail",
-  "outlook",
-  "calendar",
-  "gcal",
-  "outlook-calendar",
-  "reminders",
-  "notes",
-  "didi",
-  "amap",
-  "baidumap",
-  "luckin",
-  "mcdonalds",
-  "github",
-  "notion",
-  "photos",
-  "health",
-  "music",
-  "weather",
-  "maps",
-  "home",
-]
+export const CHOICES: AppId[] = ["mail", "calendar", "reminders"]
 
 export const DEFAULT_APPS = CHOICES.filter((a) => INITIAL_CONNECTIONS[a])
 export const STEPS = 5

@@ -1,7 +1,8 @@
 //! 宿主桥组件（P0.9 联调）—— TSX 模块与 `pally` CLI 之间唯一的通道。
 //!
 //! - **宿主 → 模块**：后台线程每 2s 轮询 IPC（`task.list` + `approval.list`），
-//!   快照变化时 `emit("snapshot", JSON 字符串)`，模块的 `onSnapshot` 收到。
+//!   快照变化时 `emit("snapshot", JSON 字符串)`；无变化但探测成功时发
+//!   `emit("heartbeat", …)`，让模块区分「空闲」与「掉线」。
 //! - **模块 → 宿主**：`ref.command(...)`（主线程到达）：
 //!   - `createTask {prompt}` → 后台 `POST /v1/task/run`；
 //!   - `decideApproval {id}` → 后台取该审批详情，回主线程弹**原生**确认
@@ -67,6 +68,45 @@ impl NativeComponent for PallyBridge {
 
     fn command(&mut self, name: &str, args: &serde_json::Value) {
         match name {
+            "connectorConnect" | "connectorDisconnect" => {
+                let path = if name == "connectorConnect" {
+                    "/v1/connector/connect"
+                } else {
+                    "/v1/connector/disconnect"
+                };
+                let action = if name == "connectorConnect" {
+                    "connect"
+                } else {
+                    "disconnect"
+                };
+                let Some(id) = args["id"].as_str().map(str::to_string) else {
+                    return;
+                };
+                let body = args.clone();
+                let ctx = self.ctx.clone();
+                std::thread::spawn(move || {
+                    let mut payload = json!({
+                        "ok": false,
+                        "id": id,
+                        "action": action,
+                        "error": null,
+                    });
+                    match ipc::Endpoint::discover() {
+                        Ok(ep) => match ipc::request(&ep, "POST", path, Some(&body), false) {
+                            Ok(v) => {
+                                payload["ok"] = json!(true);
+                                payload["data"] = v["data"].clone();
+                            }
+                            Err(e) => payload["error"] = json!(e),
+                        },
+                        Err(e) => payload["error"] = json!(e),
+                    }
+                    ctx.emit(
+                        "connectorResult",
+                        serde_json::Value::String(payload.to_string()),
+                    );
+                });
+            }
             "createTask" => {
                 let Some(prompt) = args["prompt"].as_str().map(str::to_string) else {
                     return;
@@ -339,6 +379,69 @@ impl NativeComponent for PallyBridge {
                     }
                 });
             }
+            // 账户登录（Better Auth 设备授权码）：CLI 发起并后台轮询，
+            // 宿主只负责打开浏览器与等待状态（模块不接触 token）。
+            "accountLogin" => {
+                let ctx = self.ctx.clone();
+                std::thread::spawn(move || {
+                    let result = (|| -> Result<(), String> {
+                        let ep = ipc::Endpoint::discover()?;
+                        let resp =
+                            ipc::request(&ep, "POST", "/v1/account/device/start", None, true)?;
+                        let url = resp["data"]["verification_uri_complete"]
+                            .as_str()
+                            .or_else(|| resp["data"]["verification_uri"].as_str())
+                            .ok_or("设备授权响应缺少验证地址")?
+                            .to_string();
+                        let _ = std::process::Command::new("open").arg(&url).spawn();
+                        for _ in 0..300 {
+                            std::thread::sleep(std::time::Duration::from_secs(2));
+                            let s = ipc::request(&ep, "GET", "/v1/account/session", None, false)?;
+                            if s["data"]["authenticated"].as_bool() == Some(true) {
+                                return Ok(());
+                            }
+                        }
+                        Err("登录超时（设备码可能已过期，请重试）".to_string())
+                    })();
+                    let payload = match result {
+                        Ok(()) => json!({ "ok": true, "error": null }),
+                        Err(e) => json!({ "ok": false, "error": e }),
+                    };
+                    ctx.emit(
+                        "accountResult",
+                        serde_json::Value::String(payload.to_string()),
+                    );
+                    if let Ok(ep) = ipc::Endpoint::discover() {
+                        if let Ok(snap) = build_snapshot(&ep) {
+                            ctx.emit("snapshot", serde_json::Value::String(snap));
+                        }
+                    }
+                });
+            }
+            "accountLogout" => {
+                let ctx = self.ctx.clone();
+                std::thread::spawn(move || {
+                    let result = match ipc::Endpoint::discover() {
+                        Ok(ep) => {
+                            ipc::request(&ep, "POST", "/v1/account/logout", None, true).map(|_| ())
+                        }
+                        Err(e) => Err(e),
+                    };
+                    let payload = match result {
+                        Ok(()) => json!({ "ok": true, "error": null }),
+                        Err(e) => json!({ "ok": false, "error": e }),
+                    };
+                    ctx.emit(
+                        "accountResult",
+                        serde_json::Value::String(payload.to_string()),
+                    );
+                    if let Ok(ep) = ipc::Endpoint::discover() {
+                        if let Ok(snap) = build_snapshot(&ep) {
+                            ctx.emit("snapshot", serde_json::Value::String(snap));
+                        }
+                    }
+                });
+            }
             _ => {}
         }
     }
@@ -372,7 +475,12 @@ fn spawn_poll(ctx: ComponentContext, stop: Arc<AtomicBool>) {
                     last = snap.clone();
                     ctx.emit("snapshot", serde_json::Value::String(snap));
                 }
-                PollOutcome::Unchanged => backoff = 0,
+                PollOutcome::Unchanged => {
+                    backoff = 0;
+                    // 静止时没有新快照，但探测成功了：发心跳让模块知道 CLI 还活着。
+                    // 否则 UI 的 8s 无快照/心跳判定会把空闲误报成「未连接」。
+                    ctx.emit("heartbeat", serde_json::Value::String(now_ms().to_string()));
+                }
                 PollOutcome::Failed => {
                     // CLI 不在：连着失败就退避（2s → 10s），一旦恢复立即回 2s。
                     if backoff == 0 {
@@ -408,7 +516,7 @@ enum PollOutcome {
 ///
 /// 为什么要单独成函数：旧逻辑写成 `newest.is_some() && newest == prev`，
 /// 在**事件表为空**（新装、还没跑过任务）时 `newest` 恒为 `None`，条件永不成立 →
-/// 每 2s 都全量拉八段，探测优化形同失效（观察脚本在全新数据目录上抓到过）。
+/// 每 2s 都全量拉十段，探测优化形同失效（观察脚本在全新数据目录上抓到过）。
 fn should_refetch(prev: &Option<Option<String>>, newest: &Option<String>) -> bool {
     match prev {
         // 首轮：必须拉一次全量，才能把界面填起来。
@@ -530,9 +638,20 @@ fn build_snapshot(ep: &ipc::Endpoint) -> Result<String, String> {
         Ok(mut res) => res["data"].take(),
         Err(_) => serde_json::Value::Null,
     };
-    // 本机资源（模型 / 插件 / 工具 / 存储的只读事实）：时间线「资源」面板用，
+    // 本机资源（模型 / 插件 / 工具 / 存储的只读事实）：右侧工作面板「资源」页用，
     // 取代此前的本地示例；端点不碰 Keychain，不含密钥。
     let resources_data = match ipc::request(ep, "GET", "/v1/resources", None, false) {
+        Ok(mut res) => res["data"].take(),
+        Err(_) => serde_json::Value::Null,
+    };
+    // 账户登录态（只给身份事实，token 不下发模块）。
+    let account_data = match ipc::request(ep, "GET", "/v1/account/session", None, false) {
+        Ok(mut res) => res["data"].take(),
+        Err(_) => serde_json::Value::Null,
+    };
+    // 连接器授权状态（Mail / Calendar / Reminders）：便宜接口，不发探测；
+    // 设置页的「已连接」与首页连接提示都读这一段。
+    let connectors_data = match ipc::request(ep, "GET", "/v1/connectors", None, false) {
         Ok(mut res) => res["data"].take(),
         Err(_) => serde_json::Value::Null,
     };
@@ -546,6 +665,8 @@ fn build_snapshot(ep: &ipc::Endpoint) -> Result<String, String> {
         "reminders": reminders_data,
         "calendar": calendar_data,
         "resources": resources_data,
+        "account": account_data,
+        "connectors": connectors_data,
     })
     .to_string())
 }
@@ -665,6 +786,14 @@ mod bridge_tests {
             "/v1/connector/mail/list" => json!({ "messages": [{ "subject": "m1" }] }),
             "/v1/connector/reminders/list" => json!({ "reminders": [{ "title": "r1" }] }),
             "/v1/connector/calendar/list" => json!({ "events": [{ "title": "c1" }] }),
+            "/v1/account/session" => json!({ "authenticated": false }),
+            "/v1/connectors" => json!({
+                "connectors": [
+                    { "id": "mail", "connected": true },
+                    { "id": "calendar", "connected": false },
+                    { "id": "reminders", "connected": false },
+                ]
+            }),
             "/v1/suggest/list" => json!({ "suggestions": [{ "id": "s1" }], "merge_digest": false }),
             "/v1/federation/inbox" => json!({ "messages": [{ "message_id": "f1" }] }),
             "/v1/federation/peers" => json!({ "peers": [{ "device_id": "dev_bob" }], "rules": [] }),
@@ -702,7 +831,7 @@ mod bridge_tests {
 
     #[test]
     fn snapshot_maps_every_endpoint_into_the_ui_contract() {
-        let (addr, handle) = serve_canned(9);
+        let (addr, handle) = serve_canned(11);
         let ep = ipc::Endpoint {
             addr,
             token: "test-token".into(),
@@ -712,7 +841,7 @@ mod bridge_tests {
         let raw = build_snapshot(&ep).expect("snapshot");
         let snap: serde_json::Value = serde_json::from_str(&raw).expect("json");
 
-        // 九个段的键必须都在（少一个 = 界面某段永远空着）。
+        // 十一段的键必须都在（少一个 = 界面某段永远空着）。
         for key in [
             "tasks",
             "approvals",
@@ -723,6 +852,8 @@ mod bridge_tests {
             "reminders",
             "calendar",
             "resources",
+            "connectors",
+            "account",
         ] {
             assert!(snap.get(key).is_some(), "快照缺段 {key}: {snap}");
         }
@@ -734,9 +865,10 @@ mod bridge_tests {
         assert_eq!(snap["federation_peers"]["peers"][0]["device_id"], "dev_bob");
         assert_eq!(snap["mail"]["messages"][0]["subject"], "m1");
         assert_eq!(snap["resources"]["tools"][0]["name"], "read");
+        assert_eq!(snap["connectors"]["connectors"][0]["id"], "mail", "{snap}");
 
         let seen = handle.join().expect("server thread");
-        assert_eq!(seen.len(), 9, "应请求九个端点：{seen:?}");
+        assert_eq!(seen.len(), 11, "应请求十一个端点：{seen:?}");
         assert!(
             seen.iter().any(|p| p.starts_with("/v1/task/list?brief=1")),
             "任务列表必须用 brief=1（轮询不为快照拖整段正文）：{seen:?}"

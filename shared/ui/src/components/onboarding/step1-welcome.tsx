@@ -16,17 +16,20 @@ import {
 } from "../../bridge"
 import { TIERS, type TierId, type SubscriptionTier, CHOICES } from "./tiers"
 import { FlippableBadgeCard, SIGN_IN_PROVIDERS, PROVIDER_NAME, providerBadge, IMPORT_SOURCES, importSource, type SignInProviderId } from "./badge-card"
+import type { Signal } from "nsh"
 
 // 第 1 步内容（自 Onboarding.tsx 拆出，纯搬移）。
 
 export function StepL1(props: {
   accountEmail: string
   desktop: boolean
-  signIn: import("nsh").Signal<{ provider: SignInProviderId; email: string } | null>
+  signIn: Signal<{ provider: SignInProviderId | null; email: string } | null>
   signInWith: (id: SignInProviderId) => void
+  pending: boolean
+  error: string | null
 }) {
   // 纯展示块：块内不建信号，读 props 访问器保持响应式（C-28）
-  const { accountEmail, desktop, signIn, signInWith } = props
+  const { accountEmail, desktop, signIn, signInWith, pending, error } = props
   return (
     <>
   <View style={{ flex: 1, gap: 8 }}>
@@ -56,7 +59,14 @@ export function StepL1(props: {
               variant={active() ? 2 : 3}
               size="lg"
               stretch
-              label={active() ? `${PROVIDER_NAME[p.id]} · 已登录` : p.label}
+              disabled={pending}
+              label={
+                pending
+                  ? "在浏览器中完成登录…"
+                  : active()
+                    ? `${PROVIDER_NAME[p.id]} · 已登录`
+                    : p.label
+              }
               contentWidth={180}
               lead={providerBadge(p)}
               onPress={() => signInWith(p.id)}
@@ -67,6 +77,16 @@ export function StepL1(props: {
       <If when={signIn() !== null}>
         <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.5)", textAlign: "center" }}>
           {accountEmail}
+        </Text>
+      </If>
+      <If when={pending}>
+        <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.5)", textAlign: "center" }}>
+          已在浏览器打开 Pally 登录页；完成授权后自动继续。
+        </Text>
+      </If>
+      <If when={error !== null}>
+        <Text style={{ fontSize: 12.5, color: "#B42318", textAlign: "center" }}>
+          {error ?? ""}
         </Text>
       </If>
     </View>

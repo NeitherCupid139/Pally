@@ -12,8 +12,13 @@ import { Input } from "nsh/base"
 import type { AppId, Look } from "../data"
 import { APPS, COLORS, TEMPLATES, INITIAL_CONNECTIONS } from "../data"
 import {
+  accountError,
+  accountLogin,
+  accountLoginPending,
+  accountLogout,
   applyModelImport,
   bridgeOnline,
+  liveAccount,
   modelImportState,
   bridgeReady,
   modelImports,
@@ -53,24 +58,43 @@ export default function Onboarding(props: {
 
   // 助理自定义：最后一步左栏的卡片（不再是 popover）
 
-  // 登录（第 1 步）：一开始没有账户，先选一种登录方式
-  const signIn = signal<{ provider: SignInProviderId; email: string } | null>(null)
+  // 登录（第 1 步）：账户状态来自 CLI `/v1/account/session`（Better Auth），
+  // 模块只显示事实，不做任何登录判定。
+  const signIn = signal<{ provider: SignInProviderId | null; email: string } | null>(null)
+  const awaitingLogin = signal(false)
   const accountEmail = () => signIn()?.email ?? "未登录"
   const signInNote = () => {
     const s = signIn()
-    return s ? `已通过 ${PROVIDER_NAME[s.provider]} 登录` : ""
+    if (!s) return ""
+    return s.provider ? `已通过 ${PROVIDER_NAME[s.provider]} 登录` : `已登录：${s.email}`
   }
   const signInWith = (id: SignInProviderId) => {
-    const p = SIGN_IN_PROVIDERS.find((x) => x.id === id)
-    if (!p) return
-    signIn.set({ provider: id, email: p.mockEmail })
-    goStep(1)
+    if (accountLoginPending()) return
+    awaitingLogin.set(true)
+    accountLogin()
   }
   const signOut = () => {
+    accountLogout()
     signIn.set(null)
+    awaitingLogin.set(false)
     maxStep.set(0)
     goStep(0)
   }
+
+  // 登录完成（CLI 后台轮询到批准）→ 更新本地展示；只推进一次。
+  effect(() => {
+    const a = liveAccount()
+    if (a?.authenticated && a.email) {
+      const wasAwaiting = awaitingLogin()
+      signIn.set({ provider: null, email: a.email })
+      if (wasAwaiting) {
+        awaitingLogin.set(false)
+        goStep(1)
+      }
+    } else if (!a?.authenticated && signIn() !== null) {
+      signIn.set(null)
+    }
+  })
 
   // 右栏视口高度（onLayout 实测）——第 1 步的「使用方式」整块在视口里垂直居中，
   // 不再贴顶留一大片空白（走实测像素，不用百分比：Scroll 内容层没有固定高）
@@ -306,7 +330,14 @@ export default function Onboarding(props: {
           {/* 上半段：标题与阶段信息 */}
           <View style={{ flex: 1, gap: 12 }}>
 {step() === 0 && (
-              <StepL1 accountEmail={accountEmail()} desktop={desktop} signIn={signIn} signInWith={signInWith} />
+              <StepL1
+                accountEmail={accountEmail()}
+                desktop={desktop}
+                signIn={signIn}
+                signInWith={signInWith}
+                pending={accountLoginPending()}
+                error={accountError()}
+              />
             )}
 
 {step() === 1 && (

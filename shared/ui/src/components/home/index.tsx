@@ -41,10 +41,10 @@ export default function Home(props: {
   onConnect: (app: AppId) => void
   onOpen: (botId: string) => void
   onNew: () => void
-  /** 打开右侧时间线面板（App 持有开关）。 */
-  onTimeline: () => void
-  /** 时间线是否开着——开着时右上角那枚入口钮自行隐藏（人工指示）。 */
-  timelineOpen: () => boolean
+  /** 打开右侧工作面板（App 持有开关）。 */
+  onSidePanel: () => void
+  /** 右侧面板是否开着——开着时右上角那枚入口钮自行隐藏（人工指示）。 */
+  sideOpen: () => boolean
   /** 打开「任务」页（本机任务 / 建议 / 联邦面板都在那一页）。
    *  两端都没有原生入口，只能由 Home 给；不给 = 不显示该钮。 */
   onTasks?: () => void
@@ -73,7 +73,7 @@ export default function Home(props: {
 
   const now = new Date()
   // NSH：props 不能解构（解构即快照），派生值都写成 accessor（COMPAT C-28）。
-  // 真实 CLI 任务与演示任务同表：本机任务排前面（它们是真的）。
+  // 真实 CLI 任务与派生任务同表：本机任务排前面（它们是真的）。
   // computed：tasks（App 层已算好）不变就不重算；一次遍历分出三桶
   // （原来是 needs/working/done 各自 filter 全表 = 每读一遍扫三遍）。
   const tasks = () => props.tasks()
@@ -179,7 +179,7 @@ export default function Home(props: {
 
   return (
     <If when={props.visible()}>
-    {/* 顶部常驻行（2026-10-28 人工指示：「打开时间线」应该在整屏右上角，跟对话页
+    {/* 顶部常驻行（2026-10-28 人工指示：「打开右侧面板」应该在整屏右上角，跟对话页
         那个「查看电脑」的位置一样）。与 `Chat.tsx` 同构：整页是「[常驻条][滚动
         内容]」的纵列——56pt 的条不随内容滚动、按钮推在最右、贴住内容区右缘。
         原先这枚钮放在滚动内容里那层 1180 居中列的右上角：窗口一宽就离开屏幕
@@ -203,12 +203,12 @@ export default function Home(props: {
         >
           {/* 打开/收起右侧工作面板 */}
           <StyledButton
-            label={props.timelineOpen() ? "收起右侧面板" : "打开右侧面板"}
+            label={props.sideOpen() ? "收起右侧面板" : "打开右侧面板"}
             icon="panel-right"
             iconOnly
-            variant={props.timelineOpen() ? 2 : 3}
+            variant={props.sideOpen() ? 2 : 3}
             size="lg"
-            onPress={props.onTimeline}
+            onPress={props.onSidePanel}
           />
         </View>
       </View>
@@ -330,7 +330,7 @@ export default function Home(props: {
             working={() => working().length}
             done={() => done().length}
             desktop={desktop}
-            onTimeline={props.onTimeline}
+            onTasks={props.onTasks}
           />
         </If>
 

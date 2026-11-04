@@ -322,23 +322,8 @@ export const APPS: Record<AppId, {
   uber: { name: "Uber", bg: "#000000", fg: "#fff", glyph: "U" },
 }
 
-/** 连接器设置中对外展示的应用名单（支持 Apple 原生生态应用与第三方常用服务）。 */
-export const CONNECTOR_APPS: AppId[] = [
-  "mail",
-  "gmail",
-  "outlook",
-  "calendar",
-  "gcal",
-  "outlook-calendar",
-  "reminders",
-  "notes",
-  "photos",
-  "health",
-  "music",
-  "weather",
-  "maps",
-  "home",
-]
+/** 连接器设置中对外展示的应用：macOS 三项原生 + 两个第三方邮箱。 */
+export const CONNECTOR_APPS: AppId[] = ["mail", "gmail", "outlook", "calendar", "reminders"]
 
 /** 本机身份占位：真实账户身份由 P1 控制面提供（ROADMAP P1.1），UI 不编造。 */
 export const USER = {
@@ -418,15 +403,15 @@ export const DEFAULT_PREFS: Prefs = {
 }
 
 export const INITIAL_CONNECTIONS: Record<AppId, boolean> = {
-  reminders: true,
-  calendar: true,
+  reminders: false,
+  calendar: false,
   health: false,
   photos: false,
   home: false,
   music: false,
   weather: false,
   notes: false,
-  mail: true,
+  mail: false,
   maps: false,
   gmail: false,
   outlook: false,

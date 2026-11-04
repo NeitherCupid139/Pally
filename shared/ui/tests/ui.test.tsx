@@ -31,3 +31,38 @@ test("首页摘要渲染三行要点（布局契约：待办 / 邮件 / 日程�
     expect(texts.includes(gone)).toBe(false)
   }
 })
+
+test("右侧工作面板不出现时间线，只保留本机 / 资源", async () => {
+  const app = await open(ENTRY, { network: {} })
+  await app.waitFor("使用 Google 登录")
+  await app.press("跳过")
+  await app.waitFor(HOME_MARK)
+
+  await app.press("打开右侧面板")
+  await app.waitFor("本机")
+  const texts = app.texts().join(" ")
+  expect(texts.includes("本机")).toBe(true)
+  expect(texts.includes("资源")).toBe(true)
+  expect(texts.includes("时间线")).toBe(false)
+  for (const gone of ["Northwind Traders", "Globex", "salesforce"]) {
+    expect(texts.includes(gone)).toBe(false)
+  }
+})
+
+test("时间线仍可从对话页顶部的助理弹层查看", async () => {
+  const app = await open(ENTRY, { network: {} })
+  await app.waitFor("使用 Google 登录")
+  await app.press("跳过")
+  await app.waitFor(HOME_MARK)
+
+  await app.press("新建")
+  await app.waitFor("招募新助理")
+  await app.press("Alex")
+  await app.press("确认招募")
+  await app.waitFor("Alex")
+
+  await app.press("Alex")
+  await app.waitFor("详情")
+  const texts = app.texts().join(" ")
+  expect(texts.includes("时间线")).toBe(true)
+})

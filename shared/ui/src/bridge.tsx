@@ -3,7 +3,7 @@
 // 架构分工（ARCHITECTURE §2.3）：模块**不直接**连 CLI 的 IPC（宿主 grant
 // 不含 loopback 网络）；数据由宿主原生代码取来，经 NSH 原生组件桥递进来。
 //
-//   宿主 → 模块：`emit("snapshot", JSON 字符串)`（任务 + 待审批快照）。
+//   宿主 → 模块：`emit("snapshot", …)`（数据快照）与 `emit("heartbeat", …)`（存活心跳）。
 //   模块 → 宿主：`ref.command("createTask" | "decideApproval", args)`。
 //
 // 审批的**决定**永远由宿主原生界面完成（P0.11：模块只转发「我要审批」
@@ -86,14 +86,56 @@ export const liveFedPeers = signal<LiveFedPeer[]>([])
 export const liveFedRules = signal<LiveFedRule[]>([])
 /** CLI 的展示策略开关（P1.5）：同 source 的建议是否合并为摘要卡。 */
 export const suggestionsMergeDigest = signal(false)
-/** 宿主桥是否已连上（收到过至少一次快照）。 */
+/** 真实连接器状态（Apple Mail / Calendar / Reminders），来自 CLI `GET /v1/connectors`。 */
+export const liveConnectors = signal<Record<string, boolean>>({})
+/** 最近一次连接/断开失败的原因；成功或再次操作时清空。 */
+export const connectorError = signal<string | null>(null)
+/** OAuth 设备码授权的中间状态（`user_code` 等；`device_code` 只在本机内存里）。 */
+export interface ConnectorAuth {
+  id: string
+  user_code: string
+  verification_uri: string
+  verification_uri_complete?: string | null
+  device_code: string
+  interval: number
+}
+export const connectorAuth = signal<ConnectorAuth | null>(null)
+/** 宿主桥是否已连上（收到过快照或心跳）。 */
 export const bridgeOnline = signal(false)
-/** 最近一次收到快照的时刻（`Date.now()`）；0 = 从未收到。 */
+/** 最近一次收到快照或心跳的时刻（`Date.now()`）；0 = 从未收到。 */
 export const lastSnapshotAt = signal(0)
+
+/** 账户登录态（`GET /v1/account/session`；token 从不下发到模块）。 */
+export interface LiveAccount {
+  authenticated: boolean
+  email?: string
+  name?: string
+  image?: string | null
+  user_id?: string
+  expires_at?: string
+  base?: string
+}
+
+export const liveAccount = signal<LiveAccount | null>(null)
+/** 登录流程在途（已拉起浏览器，等用户批准）。 */
+export const accountLoginPending = signal(false)
+/** 登录失败原因（设备码过期 / 服务未配置 / 用户拒绝）。 */
+export const accountError = signal<string | null>(null)
+
+/** 发起设备授权码登录：宿主打开浏览器，CLI 后台轮询到批准后快照会更新。 */
+export function accountLogin() {
+  accountLoginPending.set(true)
+  accountError.set(null)
+  bridgeCommand("accountLogin")
+}
+
+export function accountLogout() {
+  bridgeCommand("accountLogout")
+}
 
 /** 「现在」的心跳（每 2s 推进一次）。
  *
- * 为什么需要：`bridgeStatus` 是**基于时间**的判定（8s 没快照 = 掉线），
+ * 为什么需要：`bridgeStatus` 是**基于时间**的判定（8s 没快照或心跳 = 掉线），
  * 而 `Date.now()` 本身不是响应式依赖——只靠它的话，computed 只在别的信号
  * 变化时重算，状态会冻在某一刻（实测：首次快照时 `lastSnapshotAt` 尚未写入，
  * 判定为 offline 后再不更新，横幅永远挂着）。
@@ -109,16 +151,23 @@ function ensureClock() {
 
 /**
  * 桥在线状态（三态，供全局横幅用）：
- * - `"online"`：最近 8s 内收到过快照（宿主轮询 2s 一拍、退避上限 10s）。
- * - `"offline"`：**曾经在线**但快照停了——CLI 退出 / 宿主轮询失败。
+ * - `"online"`：最近 8s 内收到过快照或宿主心跳（宿主轮询 2s 一拍、退避上限 10s）。
+ * - `"offline"`：**曾经在线**但快照/心跳停了——CLI 退出 / 宿主轮询失败。
  * - `"none"`：从未收到过快照（无宿主环境如画廊 / 预览）——不打扰用户。
  */
 export const bridgeStatus = computed<"online" | "offline" | "none">(() => {
   if (!bridgeOnline()) return "none"
-  // 读 `nowTick()` 与 `lastSnapshotAt()`：两者都是信号，快照到达或时间推进
-  // 都会让状态重算（否则横幅会冻在首次判定的结果上）。
+  // 读 `nowTick()` 与 `lastSnapshotAt()`：两者都是信号，快照/心跳到达或时间
+  // 推进都会让状态重算（否则横幅会冻在首次判定的结果上）。
   return nowTick() - lastSnapshotAt() < 8000 ? "online" : "offline"
 })
+
+/** 快照或心跳都算「桥还活着」；先记时刻再置在线（见下）。 */
+function markBridgeAlive() {
+  lastSnapshotAt.set(Date.now())
+  ensureClock()
+  bridgeOnline.set(true)
+}
 
 // ---------- Apple Mail 真实连接数据 ----------
 
@@ -160,7 +209,7 @@ export interface LiveCalendarEvent {
 
 export const liveCalendarEvents = signal<LiveCalendarEvent[]>([])
 
-// ---------- 本机资源（时间线「资源」面板；取代本地示例） ----------
+// ---------- 本机资源（右侧工作面板「资源」页；取代本地示例） ----------
 
 /** `GET /v1/resources` 的形状（只读事实；不含密钥——有没有 Key 走 `secret/status`）。 */
 export interface LiveResources {
@@ -232,10 +281,18 @@ export function cancelTask(taskId: string) {
 
 const PallyBridge = nativeComponent<
   { ref?: unknown },
-  { snapshot: string; modelImports: string; modelImportDone: string; taskDetail: string }
+  {
+    snapshot: string
+    heartbeat: string
+    modelImports: string
+    modelImportDone: string
+    taskDetail: string
+    connectorResult: string
+    accountResult: string
+  }
 >("PallyBridge", {
   props: [],
-  events: ["snapshot", "modelImports", "modelImportDone", "taskDetail"],
+  events: ["snapshot", "heartbeat", "modelImports", "modelImportDone", "taskDetail", "connectorResult", "accountResult"],
 })
 
 type BridgeRef = { command?: (name: string, args?: unknown) => void }
@@ -279,6 +336,8 @@ export function PallyBridgeView() {
             events?: LiveCalendarEvent[]
           }
           resources?: LiveResources
+          account?: LiveAccount
+          connectors?: { connectors?: { id?: string; connected?: boolean }[] }
         }
         const rawTasks = s.tasks
         const newTasks: LiveTask[] = Array.isArray(rawTasks)
@@ -397,16 +456,96 @@ export function PallyBridgeView() {
         if (s.calendar && Array.isArray(s.calendar.events)) {
           liveCalendarEvents.set(s.calendar.events)
         }
+        if (s.account) {
+          liveAccount.set(s.account)
+          if (s.account.authenticated) {
+            accountLoginPending.set(false)
+            accountError.set(null)
+          }
+        }
         if (s.resources) {
           liveResources.set(s.resources)
         }
-        // 先记时刻再置在线：反过来会在 computed 首次求值时读到旧的 0，
-        // 判成「超时 → offline」并冻住（实测横幅永远挂着）。
-        lastSnapshotAt.set(Date.now())
-        ensureClock()
-        bridgeOnline.set(true)
+        const connectorList = Array.isArray(s.connectors?.connectors)
+          ? s.connectors.connectors
+          : []
+        const nextConnectors: Record<string, boolean> = {
+          mail: false,
+          calendar: false,
+          reminders: false,
+          gmail: false,
+          outlook: false,
+        }
+        for (const c of connectorList) {
+          if (typeof c.id === "string") nextConnectors[c.id] = c.connected === true
+        }
+        const curConnectors = liveConnectors()
+        if (
+          Object.keys(nextConnectors).some(
+            (id) => (curConnectors[id] === true) !== (nextConnectors[id] === true),
+          )
+        ) {
+          liveConnectors.set({ ...curConnectors, ...nextConnectors })
+        }
+        markBridgeAlive()
       } catch {
         // 坏帧丢弃；宿主会在下个周期重推。
+      }
+    },
+    onHeartbeat: () => {
+      markBridgeAlive()
+    },
+    onConnectorResult: (data: string) => {
+      try {
+        const r = JSON.parse(data) as {
+          ok?: boolean
+          id?: string
+          action?: "connect" | "disconnect"
+          error?: string | null
+          data?: {
+            connected?: boolean
+            pending?: boolean
+            user_code?: string
+            verification_uri?: string
+            verification_uri_complete?: string | null
+            device_code?: string
+            interval?: number
+          }
+        }
+        if (!r.ok) {
+          connectorError.set(r.error || "连接失败")
+          return
+        }
+        const d = r.data ?? {}
+        if (d.pending && d.user_code) {
+          connectorAuth.set({
+            id: r.id!,
+            user_code: d.user_code,
+            verification_uri: d.verification_uri ?? "",
+            verification_uri_complete: d.verification_uri_complete ?? null,
+            device_code: d.device_code ?? "",
+            interval: d.interval ?? 5,
+          })
+          connectorError.set(null)
+          return
+        }
+        if (d.connected !== undefined && r.id) {
+          liveConnectors.update((m) => ({ ...m, [r.id!]: d.connected === true }))
+        }
+        connectorAuth.set(null)
+        connectorError.set(null)
+      } catch {
+        /* 坏帧丢弃 */
+      }
+    },
+    onAccountResult: (data: string) => {
+      try {
+        const r = JSON.parse(data) as { ok?: boolean; error?: string | null }
+        accountLoginPending.set(false)
+        accountError.set(r.ok ? null : r.error || "登录失败")
+      } catch {
+        accountLoginPending.set(false)
+        accountError.set("登录失败")
       }
     },
     onModelImports: (data: string) => {
@@ -467,7 +606,11 @@ export function bridgeCommand(
     | "taskDetail"
     | "suggestDecide"
     | "fedMarkRead"
-    | "fedShare",
+    | "fedShare"
+    | "connectorConnect"
+    | "connectorDisconnect"
+    | "accountLogin"
+    | "accountLogout",
   args?: unknown,
 ) {
   ref?.command?.(name, args)

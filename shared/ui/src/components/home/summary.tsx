@@ -224,14 +224,14 @@ export function SummaryRow(props: {
   label: JSX.Element
   /** 专属悬浮明细卡片。 */
   tooltip: JSX.Element
-  /** 点这一行的落点。 */
-  onOpenAll: () => void
+  /** 点这一行的落点；不给则整行只承载悬停明细，不是按钮。 */
+  onOpenAll?: () => void
   /** 桌面档字号大一档（桌面两列，每列只有半屏宽）。 */
   desktop: boolean
 }) {
   return (
     <View
-      role="button"
+      role={props.onOpenAll ? "button" : undefined}
       onPress={props.onOpenAll}
       style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44 }}
     >
@@ -273,7 +273,7 @@ export function TodaySummary(props: {
   working: () => number
   done: () => number
   desktop: boolean
-  onTimeline: () => void
+  onTasks?: () => void
 }) {
   const size = () => (props.desktop ? 21 : 19)
   const strong = (color?: string): TextStyle => ({
@@ -308,7 +308,7 @@ export function TodaySummary(props: {
         <SummaryRow
           icon={<AppTile app="reminders" size={size()} />}
           desktop={props.desktop}
-          onOpenAll={props.onTimeline}
+          onOpenAll={props.onTasks}
           tooltip={
             <TasksTooltipCard
               tasks={pendingTasks()}
@@ -375,7 +375,6 @@ export function TodaySummary(props: {
         <SummaryRow
           icon={<AppTile app="calendar" size={size()} />}
           desktop={props.desktop}
-          onOpenAll={props.onTimeline}
           tooltip={
             <CalendarTooltipCard />
           }

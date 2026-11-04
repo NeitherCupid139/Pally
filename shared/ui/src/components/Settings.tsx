@@ -21,12 +21,14 @@ import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { Avatar as KitAvatar, Badge, Card as KitCard } from "../../../components/src/kit/kit-display"
 import { Track } from "../../../components/src/kit/kit-feedback"
 import { CloseButton } from "../../../components/src/kit/kit-buttons"
-import { AlertDialog } from "../../../components/src/kit/kit-overlays"
+import { AlertDialog, Modal } from "../../../components/src/kit/kit-overlays"
+import { Input as MaskedInput } from "nsh/base"
 import type { AppId, Bot, Prefs } from "../data"
 import { APP_SCOPES, APP_VERSION, APPS, CONNECTOR_APPS, initialsOf, MAX_PINS, USER } from "../data"
 import Avatar, { AppTile } from "./Avatar"
 import SidebarBgPicker from "./SidebarBgPicker"
 import { Icons, type IconsName } from "../../../components/src/Icons"
+import { bridgeCommand, connectorAuth, connectorError } from "../bridge"
 
 export type SectionId =
   | "account"
@@ -230,17 +232,15 @@ function AppRow(props: {
   const sub = () => {
     switch (props.app) {
       case "mail":
-        return props.on
-          ? "系统 Mail.app 原生直连 · 已关联本地 iCloud 账户"
-          : "macOS / iOS 系统邮件应用与 iCloud 账户"
+        return props.on ? "已授权读取本机 Apple Mail" : "读取 macOS Mail 收件箱（需系统授权）"
+      case "calendar":
+        return props.on ? "已授权读取今日日程" : "读取 macOS 日历（需系统授权）"
+      case "reminders":
+        return props.on ? "已授权读取未完成提醒" : "读取 macOS 提醒事项（需系统授权）"
       case "gmail":
-        return props.on ? "Google Workspace / Gmail · 已连接" : "Google 邮件与日程服务"
+        return props.on ? "已连接 Gmail（OAuth / IMAP）" : "浏览器授权或 IMAP 应用专用密码"
       case "outlook":
-        return props.on ? "Microsoft 365 / Outlook · 已连接" : "Microsoft 邮箱与日历服务"
-      case "gcal":
-        return props.on ? "Google Calendar · 已连接" : "Google 日历与会议安排"
-      case "outlook-calendar":
-        return props.on ? "Microsoft 365 日历 · 已连接" : "Microsoft 日程与会议安排"
+        return props.on ? "已连接 Outlook（OAuth / IMAP）" : "浏览器授权或 IMAP 应用专用密码"
       default:
         return APP_SCOPES[props.app]
     }
@@ -684,15 +684,137 @@ function ApprovalsSection(props: SettingsProps) {
     )
 }
 
+/** 第三方邮箱连接：OAuth 设备码（Google / Microsoft）或 IMAP 账号密码。 */
+function RemoteConnectDialog(props: { id: AppId; onClose: () => void }) {
+  const tab = signal(0)
+  const email = signal("")
+  const password = signal("")
+  const host = signal("")
+  const auth = () => (connectorAuth()?.id === props.id ? connectorAuth() : null)
+  const beginOauth = () => {
+    if (!email().trim()) {
+      connectorError.set("请先填写邮箱地址")
+      return
+    }
+    bridgeCommand("connectorConnect", {
+      id: props.id,
+      auth: "oauth",
+      email: email().trim(),
+    })
+  }
+  const finishOauth = () => {
+    const a = auth()
+    if (!a) return
+    bridgeCommand("connectorConnect", {
+      id: props.id,
+      auth: "oauth",
+      email: email().trim(),
+      device_code: a.device_code,
+    })
+  }
+  const connectPassword = () => {
+    if (!email().trim() || !password()) {
+      connectorError.set("请填写邮箱地址与密码 / 应用专用密码")
+      return
+    }
+    bridgeCommand("connectorConnect", {
+      id: props.id,
+      auth: "password",
+      email: email().trim(),
+      password: password(),
+      imap_host: host().trim(),
+    })
+  }
+  return (
+    <Modal open={() => true} onClose={props.onClose} width={460} padding={0}>
+      <View style={{ padding: 20, gap: 12 }}>
+        <Text style={{ fontSize: 18, fontWeight: "600" }}>{`连接 ${APPS[props.id].name}`}</Text>
+        <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.45)" }}>
+          真实授权：OAuth 走设备码（在浏览器里输入下面的代码）；IMAP 用邮箱地址与应用专用密码。
+        </Text>
+        <KitInput value={() => email()} onChange={(v) => email.set(v)} placeholder="邮箱地址" />
+        <Tabs
+          size="sm"
+          tabs={["浏览器授权", "IMAP 密码"]}
+          active={() => tab()}
+          onChange={(i) => tab.set(i)}
+          width={200}
+        />
+        <If when={tab() === 0}>
+          <View style={{ gap: 8 }}>
+            {auth() ? (
+              <View style={{ gap: 6, padding: 10, borderRadius: 10, backgroundColor: "#F4F4F1" }}>
+                <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.55)" }}>
+                  在浏览器打开下面的地址，输入代码：
+                </Text>
+                <Text style={{ fontSize: 18, fontWeight: "700", letterSpacing: 1 }}>
+                  {auth()!.user_code}
+                </Text>
+                <Text style={{ fontSize: 12, color: "#2457C5" }}>
+                  {auth()!.verification_uri_complete ?? auth()!.verification_uri}
+                </Text>
+              </View>
+            ) : null}
+            <View style={{ flexDirection: "row", gap: 8 }}>
+              <StyledButton label="开始授权" variant={0} size="sm" onPress={beginOauth} />
+              {auth() ? (
+                <StyledButton label="我已授权" variant={2} size="sm" onPress={finishOauth} />
+              ) : null}
+            </View>
+          </View>
+        </If>
+        <If when={tab() === 1}>
+          <View style={{ gap: 8 }}>
+            <MaskedInput
+              value={password()}
+              onChange={({ value }: { value: string }) => password.set(value)}
+              placeholder="密码 / 应用专用密码"
+              masked
+            />
+            <KitInput
+              value={() => host()}
+              onChange={(v) => host.set(v)}
+              placeholder="IMAP 服务器（可空，默认按 provider）"
+            />
+            <StyledButton label="连接" variant={0} size="sm" onPress={connectPassword} />
+          </View>
+        </If>
+        <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
+          <StyledButton label="关闭" variant={4} size="sm" onPress={props.onClose} />
+        </View>
+      </View>
+    </Modal>
+  )
+}
+
 function AppsSection(props: SettingsProps) {
     const ids = CONNECTOR_APPS
     // 名单也当场读：断/连一个应用后两组要立刻换位（算进 const 就是挂载快照）。
     const on = () => ids.filter((a) => props.connections()[a])
     const off = () => ids.filter((a) => !props.connections()[a])
-    // 断开要过二次确认（它会撤掉助理在该应用上的登录态）。
+    // 断开要过二次确认；第三方邮箱的连接先弹「授权方式」对话框。
     const asking = signal<AppId | null>(null)
+    const remote = signal<AppId | null>(null)
     return (
       <>
+        <If when={!!connectorError()}>
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              borderRadius: 12,
+              backgroundColor: "#FDF2E3",
+              paddingHorizontal: 10,
+              paddingVertical: 8,
+            }}
+          >
+            <Icons name="triangle-alert" size={13} color="#B45309" />
+            <Text style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: 16, color: "#92400E" }}>
+              {connectorError()}
+            </Text>
+          </View>
+        </If>
         <Group
           title={`已连接 · ${on().length}`}
         >
@@ -714,7 +836,10 @@ function AppsSection(props: SettingsProps) {
                 app={a}
                 on={false}
                 divider={i === 0 ? false : undefined}
-                onToggle={() => props.setConnection(a, true)}
+                onToggle={() => {
+                  if (a === "gmail" || a === "outlook") remote.set(a)
+                  else props.setConnection(a, true)
+                }}
               />
             ))}
           </Group>
@@ -733,6 +858,14 @@ function AppsSection(props: SettingsProps) {
               confirmVariant={5}
               status="warning"
               onConfirm={() => props.setConnection(id(), false)}
+            />
+          )}
+        </If>
+        <If when={remote()}>
+          {(id) => (
+            <RemoteConnectDialog
+              id={id()}
+              onClose={() => remote.set(null)}
             />
           )}
         </If>

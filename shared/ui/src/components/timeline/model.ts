@@ -1,12 +1,11 @@
-// timeline/model.ts —— 时间线的数据模型：事件条目 / 自动化 / 排序与文案工具（自 Timeline.tsx 拆出，纯搬移）。
+// timeline/model.ts —— 时间线的数据模型：事件条目 / 自动化 / 排序与文案工具。
 
-import { Icons, type IconsName } from "../../../../components/src/Icons"
+import type { IconsName } from "../../../../components/src/Icons"
 import type { Bot } from "../../data"
-import { getItem, setItem } from "../../store"
-import { bridgeCommand, type LiveCalendarEvent } from "../../bridge"
-import { CLI_BOT, type Task } from "../Tasks"
+import type { LiveCalendarEvent } from "../../bridge"
+import type { Task } from "../Tasks"
 
-/** 面板底色。`ScrollShadow` 的渐隐层只吃单色，三处（停靠 / 展开 / 月历）同源。 */
+/** 右侧面板底色。`ScrollShadow` 的渐隐层只吃单色，面板 / 日期条 / 事件流同源。 */
 export const PANEL = "#FAFAF9"
 /** 全册唯一的「当下」色（今天 / 现在）。 */
 export const ACCENT = "#1FA97A"
@@ -17,7 +16,7 @@ export type Owner = { kind: "you" } | { kind: "bot"; bot: Bot } | { kind: "auto"
 export interface Entry {
   /** 助理事件对应的 bot（点了打开它的会话）。 */
   botId?: string
-  /** 自动化事件对应的条目（点了跳到自动化管理）。 */
+  /** 自动化事件对应的条目（有管理入口时才可点）。 */
   automationId?: string
   /** `HH:MM`，排序键。 */
   at: string
@@ -79,10 +78,9 @@ export const TASK_SUB: Record<Task["kind"], string> = {
 
 /* ---------------------------------------------------------- 自动化 / 定时任务 */
 
-/** 自动化 / 定时任务。`cadence` 是机器可读的触发周期，日程流与月历格子的点都由它派生。
- *  列表本身从空开始（用户在自动化管理里自己建）；历史版本随安装种下的 4 条示例
- *  （`a-brief` / `a-photos` / `a-rent` / `a-mail`）由 Timeline / Chat 的回填清理，
- *  运行自动化会经 `bridgeCommand` 下发**真任务**给 CLI。 */
+/** 自动化 / 定时任务。`cadence` 是机器可读的触发周期，日程流由它派生。
+ *  历史版本随安装种下的 4 条示例（`a-brief` / `a-photos` / `a-rent` / `a-mail`）
+ *  由 Chat 的回填清理。 */
 export type Cadence =
   | { kind: "daily"; at: string }
   | { kind: "weekly"; weekday: number; at: string }
@@ -94,57 +92,20 @@ export interface Automation {
   /** 干什么（一行说明）。 */
   detail: string
   icon: IconsName
-  /** 开关：停用的不触发、不进日程流与月历，但仍留在管理列表里。 */
+  /** 开关：停用的不触发、不进日程流。 */
   on: boolean
   cadence: Cadence
 }
 
 export const AUTOMATIONS: Automation[] = []
 
-export const CADENCE_KIND: Record<Cadence["kind"], string> = {
-  daily: "每天",
-  weekly: "每周",
-  monthly: "每月",
-}
-
-/** 周期 → 人读描述（「每天 08:00」「每周日 22:00」「每月 20 号 09:00」）。 */
-export function cadenceText(c: Cadence): string {
-  if (c.kind === "daily") return `每天 ${c.at}`
-  if (c.kind === "weekly") return `每${WEEKDAY_LONG[c.weekday]} ${c.at}`
-  return `每月 ${c.dom} 号 ${c.at}`
-}
-
 /** 某条自动化是否落在相对今天 `offset` 天那一天。 */
-export function runsOn(c: Cadence, now: Date, offset: number): boolean {
+function runsOn(c: Cadence, now: Date, offset: number): boolean {
   const d = dateOf(now, offset)
   if (c.kind === "daily") return true
   if (c.kind === "weekly") return d.getDay() === c.weekday
   return d.getDate() === c.dom
 }
-
-/** 下次触发：从今天（含）起找第一个「周期命中且时刻还没过」的日子，最多看 40 天。 */
-export function nextRun(c: Cadence, now: Date): { offset: number; at: string } | null {
-  const t = nowHHMM()
-  for (let i = 0; i <= 40; i++) {
-    if (!runsOn(c, now, i)) continue
-    if (i === 0 && c.at <= t) continue
-    return { offset: i, at: c.at }
-  }
-  return null
-}
-
-/** 「下次」的人读标签：今天 / 明天 / M 月 d 日 + 时刻；找不到显示「—」。 */
-export function nextLabel(c: Cadence, now: Date): string {
-  const n = nextRun(c, now)
-  if (!n) return "—"
-  if (n.offset === 0) return `今天 ${n.at}`
-  if (n.offset === 1) return `明天 ${n.at}`
-  const d = dateOf(now, n.offset)
-  return `${d.getMonth() + 1} 月 ${d.getDate()} 日 ${n.at}`
-}
-
-/** `HH:MM` 校验（编辑器保存时用）。 */
-export const isTime = (s: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(s)
 
 /** 助理任务的落轴时刻：任务本身没有时间戳，按**稳定键排好序**再按序派生
  *  （08:20 起每 37 分钟一格）。按序而非按入参顺序，是为了让同一批任务每次都

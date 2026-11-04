@@ -15,7 +15,9 @@ import { Modal } from "../components/src/kit/kit-overlays"
 import {
   PallyBridgeView,
   bridgeCommand,
+  connectorError,
   bridgeStatus,
+  liveConnectors,
   liveTasks,
   requestTaskDetail,
   taskDetail,
@@ -30,7 +32,7 @@ import Onboarding, { type OnboardingResult } from "./src/components/Onboarding"
 import { CHOICES } from "./src/components/onboarding/tiers"
 import { SettingsDialog, SettingsPage } from "./src/components/Settings"
 import Sidebar from "./src/components/Sidebar"
-import Timeline, { type SidePanelTab } from "./src/components/Timeline"
+import SidePanel, { type SidePanelTab } from "./src/components/SidePanel"
 import TasksPage, { cliTasks, deriveTasks, type Task, type Tab } from "./src/components/Tasks"
 import type { AppId, Bot, Message, Prefs } from "./src/data"
 import { DEFAULT_PREFS, INITIAL_CONNECTIONS, MAX_PINS } from "./src/data"
@@ -75,6 +77,15 @@ function parsePrefs(raw: string | null): Prefs {
   return out
 }
 
+/** 2026-11-04 前的默认连接快照（Mail / Calendar / Reminders 为 true）。
+ *  旧版本会把这份默认值写进 Storage；读到时一次性清成「全部未连接」。 */
+const LEGACY_DEFAULT_CONNECTIONS: Record<AppId, boolean> = {
+  ...INITIAL_CONNECTIONS,
+  reminders: true,
+  calendar: true,
+  mail: true,
+}
+
 /** 存量连接解析：只认 `INITIAL_CONNECTIONS` 里已知的应用键。 */
 function parseConnections(raw: string | null): Record<AppId, boolean> {
   const out: Record<AppId, boolean> = { ...INITIAL_CONNECTIONS }
@@ -84,6 +95,10 @@ function parseConnections(raw: string | null): Record<AppId, boolean> {
     if (!parsed || typeof parsed !== "object") return out
     for (const k of Object.keys(INITIAL_CONNECTIONS) as AppId[]) {
       if (typeof parsed[k] === "boolean") out[k] = parsed[k] as boolean
+    }
+    const legacyKeys = Object.keys(LEGACY_DEFAULT_CONNECTIONS) as AppId[]
+    if (legacyKeys.every((k) => out[k] === LEGACY_DEFAULT_CONNECTIONS[k])) {
+      return { ...INITIAL_CONNECTIONS }
     }
   } catch {
     /* 坏 JSON：落默认值 */
@@ -110,6 +125,31 @@ export function App(): JSX.Element {
   // 不回写，免得把存量盖成默认值。
   const prefs = signal<Prefs>(DEFAULT_PREFS)
   const connections = signal(INITIAL_CONNECTIONS)
+  /** 真实连接器状态来自 CLI；本地 `connections` 只保留给未接入的引导选项。 */
+  const realConnections = computed<Record<AppId, boolean>>(() => {
+    const live = liveConnectors()
+    return {
+      ...connections(),
+      mail: !!live.mail,
+      calendar: !!live.calendar,
+      reminders: !!live.reminders,
+      gmail: !!live.gmail,
+      outlook: !!live.outlook,
+    }
+  })
+  /** 连接/断开走 CLI 真连接；未接入的应用仍只落本机偏好。 */
+  const setConnection = (app: AppId, on: boolean) => {
+    connectorError.set(null)
+    if (app === "mail" || app === "calendar" || app === "reminders") {
+      bridgeCommand(on ? "connectorConnect" : "connectorDisconnect", { id: app })
+      return
+    }
+    if (app === "gmail" || app === "outlook") {
+      if (!on) bridgeCommand("connectorDisconnect", { id: app })
+      return
+    }
+    connections.update((c) => ({ ...c, [app]: on }))
+  }
   const prefsLoaded = signal(false)
   const connsLoaded = signal(false)
   const botsLoaded = signal(false)
@@ -576,28 +616,24 @@ export function App(): JSX.Element {
   const openSearch = () => searchOpen.set(true)
   const closeSearch = () => searchOpen.set(false)
 
-  /** 右侧多标签工作面板（当前电脑 / 资源 / 交付文件 / 时间线）：
-   *  首页与对话页右上角共用同一个面板，两个入口分别预设到对应 tab。
-   *  `timelineFull`：展开态——占满整个主内容区（Home / Chat 同帧隐藏）。 */
-  const timelineOpen = signal(false)
-  const timelineFull = signal(false)
-  const sideTab = signal<SidePanelTab>("timeline")
-  const openSidePanel = (t: SidePanelTab = "timeline") => {
-    sideTab.set(t)
-    timelineOpen.set(true)
-  }
-  const toggleSidePanel = (t: SidePanelTab = "timeline") => {
-    if (timelineOpen()) {
-      timelineOpen.set(false)
-      timelineFull.set(false)
+  /** 右侧多标签工作面板（本机 / 资源）：首页与对话页右上角共用同一个面板。
+   *  时间线不在这里——它只在对话页顶部的助理弹层里。
+   *  `sideFull`：展开态——占满整个主内容区（Home / Chat 同帧隐藏）。 */
+  const sideOpen = signal(false)
+  const sideFull = signal(false)
+  const sideTab = signal<SidePanelTab>("computer")
+  const toggleSidePanel = (t: SidePanelTab = "computer") => {
+    if (sideOpen()) {
+      sideOpen.set(false)
+      sideFull.set(false)
     } else {
       sideTab.set(t)
-      timelineOpen.set(true)
+      sideOpen.set(true)
     }
   }
-  const closeTimeline = () => {
-    timelineOpen.set(false)
-    timelineFull.set(false)
+  const closeSidePanel = () => {
+    sideOpen.set(false)
+    sideFull.set(false)
   }
 
   /** 「重看引导」：清标记 + **关掉设置卡**。
@@ -612,12 +648,10 @@ export function App(): JSX.Element {
 
   /** Onboarding 完成：记住连接过的 app，回到 Home，必要时创建首个 Bot。 */
   const finishOnboarding = (r: OnboardingResult) => {
-    writeOnboarded()
-    connections.update((c) => {
-      const next = { ...c }
-      for (const k of CHOICES) next[k] = r.apps.includes(k)
-      return next
-    })
+    // 引导里勾选的连接器直接走真实授权（会触发系统权限弹窗）；没勾的不动。
+    for (const k of CHOICES) {
+      if (r.apps.includes(k)) setConnection(k, true)
+    }
     tab.set("home")
     onboarded.set(true)
     if (r.bot) void create(r.bot)
@@ -635,7 +669,7 @@ export function App(): JSX.Element {
   }
 
   const unreadCount = () => bots().filter((b) => b.unread).length
-  // 派生任务全仓算一次：TabBar 徽标 / 时间线 / 首页看板各自全扫太浪费（C-47）。
+  // 派生任务全仓算一次：TabBar 徽标 / 对话页时间线弹层 / 首页看板各自全扫太浪费（C-47）。
   // 本机 CLI 任务（宿主桥快照）与 bot 派生任务同表：本机任务排前面（它们是真的）。
   const derivedTasks = computed<Task[]>(() => [
     ...cliTasks(liveTasks()),
@@ -680,8 +714,8 @@ export function App(): JSX.Element {
         <SettingsDialog
           prefs={prefs}
           setPref={(k, v) => prefs.update((p) => ({ ...p, [k]: v }))}
-          connections={connections}
-          setConnection={(app, on) => connections.update((c) => ({ ...c, [app]: on }))}
+          connections={realConnections}
+          setConnection={setConnection}
           bots={bots}
           onTogglePin={togglePin}
           onRename={rename}
@@ -762,28 +796,26 @@ export function App(): JSX.Element {
       <Home
         tasks={derivedTasks}
         userName={() => prefs().userName}
-        connections={connections}
+        connections={realConnections}
         visible={() =>
           (desktop() ? deskHome() : onList() && tab() === "home") &&
-          // 桌面：时间线开着**不藏** Home——Home 作为 flex 列留在中间被挤窄，
-          // 时间线（固定 396）才能被顶到内容区右边、贴住窗口右缘（2026-10-28
-          // 人工报「时间线出现的位置不对」：原实现把 Home 卸载后，主行只剩
-          // [侧栏][时间线] 从左排，时间线悬在中间）。**展开态另说**：时间线要
-          // 占满整个主内容区，Home 必须让位。移动端时间线占满整行，同帧隐藏。
-          (desktop() ? !timelineFull() : !timelineOpen())
+          // 桌面：右侧面板开着**不藏** Home——Home 作为 flex 列留在中间被挤窄，
+          // 面板（固定 396）才能被顶到内容区右边、贴住窗口右缘。**展开态另说**：
+          // 面板要占满整个主内容区，Home 必须让位。移动端面板占满整行，同帧隐藏。
+          (desktop() ? !sideFull() : !sideOpen())
         }
-        onConnect={(app) => connections.update((c) => ({ ...c, [app]: true }))}
+        onConnect={(app) => setConnection(app, true)}
         onOpen={select}
         onNew={() => openDialog("new-bot")}
-        onTimeline={() => toggleSidePanel("timeline")}
-        timelineOpen={() => timelineOpen()}
+        onSidePanel={() => toggleSidePanel("computer")}
+        sideOpen={() => sideOpen()}
         onTasks={() => tab.set("tasks")}
         onSettings={() => openDialog("settings")}
         onNewBot={() => openDialog("new-bot")}
       />
 
-      {/* 移动端时间线占满整行：任务页同帧隐藏（与 Home / Chat 同款，C-39）。 */}
-      <If when={onList() && tab() === "tasks" && !timelineOpen() && !timelineFull()}>
+      {/* 移动端右侧面板占满整行：任务页同帧隐藏（与 Home / Chat 同款，C-39）。 */}
+      <If when={onList() && tab() === "tasks" && !sideOpen() && !sideFull()}>
         <TasksPage
           bots={bots}
           typing={typing}
@@ -797,8 +829,8 @@ export function App(): JSX.Element {
         <SettingsPage
           prefs={prefs}
           setPref={(k, v) => prefs.update((p) => ({ ...p, [k]: v }))}
-          connections={connections}
-          setConnection={(app, on) => connections.update((c) => ({ ...c, [app]: on }))}
+          connections={realConnections}
+          setConnection={setConnection}
           bots={bots}
           onTogglePin={togglePin}
           onRename={rename}
@@ -810,10 +842,10 @@ export function App(): JSX.Element {
       <If when={!!bot()}>
         <Chat
           bot={() => bot()!}
-          // 同 Home：桌面被时间线挤窄不卸载；时间线展开占满主内容区、或
+          // 同 Home：桌面被右侧面板挤窄不卸载；面板展开占满主内容区、或
           // 移动端占满整行时同帧隐藏。
           visible={() =>
-            (desktop() ? !deskHome() : !onList()) && (desktop() ? !timelineFull() : !timelineOpen())
+            (desktop() ? !deskHome() : !onList()) && (desktop() ? !sideFull() : !sideOpen())
           }
           bots={bots}
           typing={() => !!typing()[bot()!.id]}
@@ -823,13 +855,9 @@ export function App(): JSX.Element {
           onBack={goHome}
           onHome={goHome}
           onSend={send}
-          onTimeline={() => toggleSidePanel("timeline")}
-          timelineOpen={() => timelineOpen()}
+          onSidePanel={() => toggleSidePanel("computer")}
+          sideOpen={() => sideOpen()}
           tasks={derivedTasks}
-          onOpenFullScreen={() => {
-            openSidePanel("timeline")
-            timelineFull.set(true)
-          }}
           onSelectBot={select}
           queue={() => {
             const list = queuedMessages().filter((q) => !q.botId || q.botId === bot()?.id)
@@ -850,25 +878,19 @@ export function App(): JSX.Element {
         />
       </If>
 
-      {/* 多标签工作面板（当前电脑/资源/交付文件/时间线）：右侧停靠列，
+      {/* 右侧工作面板（本机 / 资源）：右侧停靠列，
           首页与对话页右上角同一个面板。挂在主行末尾，开着时把
           Home / Chat 挤窄；移动端占满整行（等同整页，同帧 Home / Chat 隐藏）。 */}
       <If when={onboarded() === true}>
-        <Timeline
-          visible={() => timelineOpen()}
-          full={() => timelineFull()}
-          onFull={(v) => timelineFull.set(v)}
-          onClose={closeTimeline}
-          tasks={derivedTasks}
+        <SidePanel
+          visible={() => sideOpen()}
+          full={() => sideFull()}
+          onFull={(v) => sideFull.set(v)}
+          onClose={closeSidePanel}
           desktop={desktop}
           tab={() => sideTab()}
           onTabChange={(t) => sideTab.set(t)}
           bot={() => bot()}
-          connections={() => connections()}
-          onOpenBot={(id) => {
-            closeTimeline()
-            select(id)
-          }}
         />
       </If>
     </View>

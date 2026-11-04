@@ -569,10 +569,10 @@ export default function Chat(props: {
   onBack: () => void
   onHome: () => void
   onSend: (text: string, attachment?: string, mode?: "queue" | "steer") => void
-  /** 打开右侧时间线面板（App 持有开关）。 */
-  onTimeline: () => void
-  /** 时间线开着时这枚入口钮自行隐藏（人工指示）。 */
-  timelineOpen: () => boolean
+  /** 打开右侧工作面板（App 持有开关）。 */
+  onSidePanel: () => void
+  /** 右侧面板开着时这枚入口钮自行隐藏（人工指示）。 */
+  sideOpen: () => boolean
   /** 排队消息列表（在输入框上方排队）。 */
   queue?: () => QueuedItem[]
   onSteerQueue?: (id: string) => void
@@ -584,7 +584,6 @@ export default function Chat(props: {
   /** 「编辑消息」的草稿（App 持有，回填到 Composer）。 */
   draft?: () => { text: string; nonce: number } | null
   tasks?: () => Task[]
-  onOpenFullScreen?: () => void
   onSelectBot?: (id: string) => void
 }) {
   const scroller = signal<{ scrollToEnd: (o?: { animated?: boolean }) => void } | null>(null)
@@ -632,7 +631,7 @@ export default function Chat(props: {
   const timelineDay = signal(0)
   const now = new Date()
   const automations = signal<Automation[]>(AUTOMATIONS)
-  // 历史版本种下的示例自动化按固定 id 清掉（与 Timeline.tsx 同一口径）。
+  // 历史版本种下的示例自动化按固定 id 清掉（与已撤下的右侧时间线同一口径）。
   const SAMPLE_AUTO_IDS = ["a-brief", "a-photos", "a-rent", "a-mail"]
   getItem("pally.automations")
     .then((raw) => {
@@ -750,12 +749,12 @@ export default function Chat(props: {
           <View style={{ flex: 1 }} />
           <View style={{ position: "relative", zIndex: 10 }}>
             <StyledButton
-              label={props.timelineOpen() ? "收起右侧面板" : "打开右侧面板"}
+              label={props.sideOpen() ? "收起右侧面板" : "打开右侧面板"}
               icon="panel-right"
               iconOnly
-              variant={props.timelineOpen() ? 2 : 3}
+              variant={props.sideOpen() ? 2 : 3}
               size="lg"
-              onPress={props.onTimeline}
+              onPress={props.onSidePanel}
             />
             {/* 工作指示灯：Kit 按钮没有 badge 槽位，叠在右上角。 */}
             <If when={props.typing() || bot().status === "working"}>
@@ -812,18 +811,8 @@ export default function Chat(props: {
               </View>
             </View>
 
-            {/* 右上角操作按钮：全屏查看（用户指示要求） + 关闭 */}
+            {/* 右上角操作按钮：关闭 */}
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-              <StyledButton
-                label="全屏"
-                icon="maximize-2"
-                variant={3}
-                size="sm"
-                onPress={() => {
-                  botInfoOpen.set(false)
-                  props.onOpenFullScreen?.()
-                }}
-              />
               <StyledButton
                 label="关闭"
                 icon="x"
@@ -861,10 +850,7 @@ export default function Chat(props: {
                     botInfoOpen.set(false)
                     props.onSelectBot?.(id)
                   }}
-                  onOpenAuto={() => {
-                    botInfoOpen.set(false)
-                    props.onOpenFullScreen?.()
-                  }}
+
                 />
               </ScrollShadow>
             </View>

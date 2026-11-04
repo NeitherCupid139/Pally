@@ -1,4 +1,4 @@
-// timeline/rows.tsx —— 时间线行 / 「现在」指示 / 议程列表与抬头（自 Timeline.tsx 拆出，纯搬移）。
+// timeline/rows.tsx —— 时间线行 / 「现在」指示 / 议程列表与抬头。
 
 import { Icons, type IconsName } from "../../../../components/src/Icons"
 import type { Bot } from "../../data"
@@ -18,8 +18,8 @@ export function TimelineRow(props: {
   e: Entry
   last: boolean
   onOpenBot: (id: string) => void
-  /** 点自动化事件时跳到自动化管理。 */
-  onOpenAuto: (id: string) => void
+  /** 点自动化事件时跳到自动化管理；不传则自动化行不可点。 */
+  onOpenAuto?: (id: string) => void
 }) {
   const e = props.e
   const live = e.state === "needs" || e.state === "working"
@@ -30,8 +30,8 @@ export function TimelineRow(props: {
   /** 整行的点击落点：助理 → 会话；自动化 → 管理列表；自己的日程不可点。 */
   const open = e.botId
     ? () => props.onOpenBot(e.botId!)
-    : e.automationId
-      ? () => props.onOpenAuto(e.automationId!)
+    : e.automationId && props.onOpenAuto
+      ? () => props.onOpenAuto!(e.automationId!)
       : undefined
   const hover = signal(false)
   return (
@@ -181,7 +181,7 @@ export function EntryList(props: {
   /** 「现在」行落在第几条前；-1 = 不插。 */
   nowIdx: () => number
   onOpenBot: (id: string) => void
-  onOpenAuto: (id: string) => void
+  onOpenAuto?: (id: string) => void
 }) {
   return (
     <If

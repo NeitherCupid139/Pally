@@ -1,51 +1,35 @@
-// timeline/tabs.tsx —— 侧栏多标签：当前电脑 / 资源 / 时间线（自 Timeline.tsx 拆出；交付文件页已随示例数据清理删除）。
+// timeline/tabs.tsx —— 右侧工作面板的两页：本机 / 资源（时间线不在这块面板里）。
 
 import { Icons, type IconsName } from "../../../../components/src/Icons"
 import type { Bot } from "../../data"
-import { getItem, setItem } from "../../store"
-import { bridgeCommand, liveResources } from "../../bridge"
-import { CLI_BOT, type Task } from "../Tasks"
+import { bridgeStatus, liveResources } from "../../bridge"
 import Avatar from "../Avatar"
-import ComputerScreen, { type Screen } from "../ComputerScreen"
-import { Scroll, Text, View, signal, type JSX } from "nsh"
+import { Text, View } from "nsh"
 import { ScrollShadow } from "../../../../components/src/kit/kit-controls"
-import { StyledButton } from "../../../../components/src/kit/kit"
 import { Card as KitCard, Chip } from "../../../../components/src/kit/kit-display"
-import { PANEL, ACCENT, type Entry } from "./model"
-import { Tabs } from "../../../../components/src/kit/kit-navigation"
-import { Switch } from "../../../../components/src/kit/kit-forms"
-/* -------------------------- 侧栏多标签：当前电脑 / 资源 / 时间线 */
+import { PANEL } from "./model"
 
-/** 右侧面板的四页（2026-10-30 人工指示：对话页的电脑按钮与时间线按钮共用同一
- *  面板，时间线成为第四页）。`App` 持有选中页，两个入口只是预设的标签不同。 */
-export type SidePanelTab = "computer" | "resources" | "timeline"
-
-export const SIDE_PANEL_TABS: { id: SidePanelTab; label: string }[] = [
-  { id: "computer", label: "当前电脑" },
-  { id: "resources", label: "资源" },
-  { id: "timeline", label: "时间线" },
-]
-
-/** 当前电脑：复刻 `ComputerScreen` 的沙箱桌面（真实画面帧属 P1，见 COMPAT C-62），
- *  上方是身份与连接状态，下方是可切的一屏与「接管操作」开关。 */
-export function ComputerTab(props: { bot: () => Bot; full: () => boolean; desktop: boolean }) {
-  const screen = signal<Screen>("accounts")
-  const controlled = signal(false)
-  const copied = signal(false)
-  const copySnapshot = () => {
-    copied.set(true)
-    setTimeout(() => copied.set(false), 1600)
+/** 本机运行时：只展示 `GET /v1/resources` 的真事实与桥的真实连接状态。
+ *  沙箱画面 / 账户 / 登录没有后端，不在这里伪造。 */
+export function ComputerTab(props: { bot: () => Bot }) {
+  const res = () => liveResources()
+  const dbSize = () => {
+    const n = res()?.storage.db_bytes
+    if (n == null) return "—"
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`
+    return `${(n / 1024 / 1024).toFixed(1)} MB`
   }
-  const SCREENS: { id: Screen; label: string }[] = [
-    { id: "desktop", label: "桌面" },
-    { id: "accounts", label: "账户" },
-    { id: "login", label: "登录" },
-  ]
-  const INFO: [string, string][] = [
-    ["运行环境", "macOS 沙箱 · ARM64"],
-    ["虚拟分辨率", "1440 × 900"],
-    ["密钥与输入", "只留在本机，不出沙箱"],
-  ]
+  const statusChip = (): { color: "success" | "warning" | "default"; icon: IconsName; label: string } => {
+    const s = bridgeStatus()
+    if (s === "online") return { color: "success", icon: "check", label: "已连接" }
+    if (s === "offline") return { color: "warning", icon: "triangle-alert", label: "已断开" }
+    return { color: "default", icon: "plug", label: "未连接" }
+  }
+  const endpoints = () =>
+    res()
+      ? `${res()!.model.base_url ? "自定义端点" : "官方端点"}${res()!.model.offline ? " · 离线模式" : ""}`
+      : "—"
+
   return (
     <ScrollShadow
       style={{ flex: 1, minHeight: 0 }}
@@ -57,100 +41,68 @@ export function ComputerTab(props: { bot: () => Bot; full: () => boolean; deskto
         <Avatar look={props.bot()} members={props.bot().members} size={34} />
         <View style={{ minWidth: 0, flex: 1 }}>
           <Text style={{ numberOfLines: 1, fontSize: 14, fontWeight: "600" }}>
-            {props.bot().name} 的电脑
+            {props.bot().name} 的本机运行时
           </Text>
           <Text style={{ numberOfLines: 1, fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}>
-            隔离沙箱 · 画面只在本机运行
+            数据来自本机 pally，不使用示例画面
           </Text>
         </View>
-        <Chip color="accent" soft size="sm" icon="check">已连接</Chip>
+        <Chip color={statusChip().color} soft size="sm" icon={statusChip().icon}>
+          {statusChip().label}
+        </Chip>
       </View>
 
-      {/* 画面：`ComputerScreen` 自己是绝对定位，给定高容器才铺得满。 */}
-      <View
-        style={{
-          position: "relative",
-          width: "100%",
-          height: props.full() ? 520 : props.desktop ? 340 : 300,
-          borderRadius: 16,
-          overflow: "hidden",
-          backgroundColor: "#1f5b8c",
-        }}
-      >
-        <ComputerScreen
-          screen={screen()}
-          interactive={controlled()}
-          bot={{ name: props.bot().name, color: props.bot().color }}
-        />
-      </View>
+      <If
+        when={() => res() == null}
+        else={
+          <View style={{ flex: 1, minHeight: 0, gap: 10 }}>
+            <View style={{ flexDirection: "row", gap: 8, paddingTop: 4 }}>
+              {(
+                [
+                  ["模型", res()!.model.model],
+                  ["受控工具", `${res()!.tools.length} 个`],
+                  ["本地库", dbSize()],
+                ] as [string, string][]
+              ).map(([k, v]) => (
+                <KitCard style={{ flex: 1, minWidth: 0, padding: 10, borderRadius: 12, gap: 2 }}>
+                  <Text style={{ numberOfLines: 1, fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}>{k}</Text>
+                  <Text style={{ numberOfLines: 1, fontSize: 15, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{v}</Text>
+                </KitCard>
+              ))}
+            </View>
 
-      {/* 画面切换 + 接管开关 */}
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-        <Tabs
-          size="sm"
-          tabs={SCREENS.map((s) => s.label)}
-          active={() => {
-            const idx = SCREENS.findIndex((s) => s.id === screen())
-            return idx >= 0 ? idx : 0
-          }}
-          onChange={(i) => {
-            const s = SCREENS[i]
-            if (s) screen.set(s.id)
-          }}
-          width={180}
-        />
-        <Switch
-          checked={() => controlled()}
-          onChange={(v) => controlled.set(v)}
-          label="接管操作"
-          labelBefore
-          size="sm"
-        />
-      </View>
-      <Text style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}>
-        {controlled()
-          ? "已接管：现在的键鼠输入直接送到这台电脑，助理暂停操作。"
-          : "关闭时由助理自行操作；需要自己输（验证码、密码）时打开接管。"}
-      </Text>
+            <KitCard style={{ width: "100%", padding: 12, borderRadius: 12, gap: 8 }}>
+              {(
+                [
+                  ["提供方", res()!.model.provider],
+                  ["端点", endpoints()],
+                  ["数据目录", res()!.storage.data_dir],
+                  ["事件保留", `${res()!.storage.retention_days} 天`],
+                  ["插件", res()!.plugins.length > 0 ? `${res()!.plugins.length} 个` : "未装插件"],
+                  ["出站中继", res()!.relay ? "已配置" : "未配置"],
+                ] as [string, string][]
+              ).map(([k, v]) => (
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+                  <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.45)" }}>{k}</Text>
+                  <Text style={{ numberOfLines: 1, fontSize: 12, fontWeight: "500" }}>{v}</Text>
+                </View>
+              ))}
+            </KitCard>
 
-      {/* 系统信息卡 */}
-      <KitCard
-        style={{
-          width: "100%",
-          padding: 12,
-          borderRadius: 12,
-          gap: 8,
-        }}
-      >
-        {INFO.map(([k, v]) => (
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-            <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.45)" }}>{k}</Text>
-            <Text style={{ numberOfLines: 1, fontSize: 12, fontWeight: "500" }}>
-              {v}
+            <Text style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}>
+              只读事实：模型 / 插件 / 受控工具 / 存储都来自 `GET /v1/resources`；密钥与正文不在这里。
             </Text>
           </View>
-        ))}
-      </KitCard>
-
-      <View style={{ flexDirection: "row", gap: 8 }}>
-        <StyledButton
-          label={copied() ? "已复制" : "复制画面快照"}
-          icon={copied() ? "check" : "copy"}
-          variant={4}
-          size="sm"
-          onPress={copySnapshot}
-        />
-        <StyledButton
-          label="重置会话"
-          icon="rotate-ccw"
-          variant={4}
-          size="sm"
-          onPress={() => {
-            screen.set("desktop")
-            controlled.set(false)
-          }}
-        />
-      </View>
+        }
+      >
+        <View style={{ flex: 1, minHeight: 0, alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 36 }}>
+          <Icons name="plug" size={22} color="rgba(0,0,0,0.35)" />
+          <Text style={{ fontSize: 13, fontWeight: "600" }}>本机运行时不可用</Text>
+          <Text style={{ textAlign: "center", fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.45)", paddingHorizontal: 12 }}>
+            `pally serve` 未连接或没有返回资源。这里不填充示例数据，连接恢复后自动显示真实事实。
+          </Text>
+        </View>
+      </If>
     </ScrollShadow>
   )
 }

@@ -43,13 +43,13 @@ Rust + AppKit。主窗口嵌入 NSH（[https://nsh.dev/](https://nsh.dev/)）的
 6. **宿主原生组件：只注册 `PallyBridge`**（`src/bridge.rs`）。它是 `0×0`
    隐形视图，也是 `native_components()` 里唯一的注册项。
    - 宿主 → 模块：后台线程每 2s 探测 `GET /v1/sync/latest`，事件 id 前进才
-     重拉九段列表（任务 / 审批 / 建议 / 联邦收件箱 / 联邦对端 / 邮件 / 提醒 /
-     日历 / 本机资源），内容变化时 `emit("snapshot", JSON 字符串)`；
+     重拉十一段列表（任务 / 审批 / 建议 / 联邦收件箱 / 联邦对端 / 邮件 / 提醒 /
+     日历 / 本机资源 / 账户登录态 / 连接器），内容变化时 `emit("snapshot", JSON 字符串)`；
      连续失败退避到 10s。
    - 模块 → 宿主：`createTask`、`modelImportScan`、`modelImportApply`、
      `decideApproval`、`cancelTask`、`taskDetail`、`steerTask`、`suggestDecide`、
-     `fedMarkRead`、`fedShare`；回推 `modelImports` / `modelImportDone` /
-     `taskDetail` / `suggestDecided`。
+     `fedMarkRead`、`fedShare`、`connectorConnect`、`connectorDisconnect`；回推
+     `modelImports` / `modelImportDone` / `taskDetail` / `suggestDecided` / `connectorResult`。
    - 审批决定只进原生界面：`decideApproval` 取该条详情后走 `panels.rs`。
    - 玻璃按钮、开关、搜索框、SF Symbol 等原生控件**不注册**。模块侧这些
      元素是空视图、`hasNative(...)` 为 false，图标由 `<Canvas>` 画 lucide、

@@ -400,6 +400,31 @@ final class IPCClient {
         }
     }
 
+    // ---------- 账户（Better Auth 设备授权码）----------
+
+    /// 发起登录：CLI 向账户服务要设备码，并在后台等用户批准。
+    func accountDeviceStart(
+        completion: @escaping (Result<[String: Any], IPCError>) -> Void
+    ) {
+        request("POST", "v1/account/device/start", body: [:], nativeOnly: true) { result in
+            switch result {
+            case .failure(let e): completion(.failure(e))
+            case .success(let obj):
+                completion(.success((obj["data"] as? [String: Any]) ?? [:]))
+            }
+        }
+    }
+
+    /// 登出：撤销服务端会话并删除 CLI 的 Keychain 条目。
+    func accountLogout(completion: @escaping (Result<Void, IPCError>) -> Void) {
+        request("POST", "v1/account/logout", body: [:], nativeOnly: true) { result in
+            switch result {
+            case .failure(let e): completion(.failure(e))
+            case .success: completion(.success(()))
+            }
+        }
+    }
+
     // ---------- P0.9 联调：宿主桥的数据面 ----------
 
     func taskList(completion: @escaping (Result<[[String: Any]], IPCError>) -> Void) {
@@ -511,6 +536,33 @@ final class IPCClient {
             switch result {
             case .failure(let e): completion(.failure(e))
             case .success: completion(.success(()))
+            }
+        }
+    }
+
+    /// 连接器授权（UI `connectorConnect`）：参数原样转发给 CLI。
+    func connectorConnect(
+        _ args: [String: Any], completion: @escaping (Result<[String: Any], IPCError>) -> Void
+    ) {
+        request("POST", "v1/connector/connect", body: args, nativeOnly: false) { result in
+            switch result {
+            case .failure(let e): completion(.failure(e))
+            case .success(let obj):
+                completion(.success((obj["data"] as? [String: Any]) ?? [:]))
+            }
+        }
+    }
+
+    /// 断开连接器授权（UI `connectorDisconnect`）。
+    func connectorDisconnect(
+        _ args: [String: Any], completion: @escaping (Result<[String: Any], IPCError>) -> Void
+    ) {
+        request("POST", "v1/connector/disconnect", body: args, nativeOnly: false) {
+            result in
+            switch result {
+            case .failure(let e): completion(.failure(e))
+            case .success(let obj):
+                completion(.success((obj["data"] as? [String: Any]) ?? [:]))
             }
         }
     }
@@ -629,8 +681,8 @@ final class IPCClient {
     /// 快照（任务 + 待审批）的 JSON 字符串——宿主桥 `emit("snapshot", …)` 的载荷。
     /// 任一请求失败都返回失败；CLI 未运行时轮询方静默跳过。
     func snapshot(completion: @escaping (Result<String, IPCError>) -> Void) {
-        // 与桌面桥**同形**：九段（tasks / approvals / suggestions /
-        // federation_inbox / federation_peers / mail / reminders / calendar / resources）。
+        // 与桌面桥**同形**：十一段（tasks / approvals / suggestions /
+        // federation_inbox / federation_peers / mail / reminders / calendar / resources / account / connectors）。
         // 前两段失败即整份失败（界面数据源坏了要报）；其余为可选增强，
         // 失败退化为 null（与 `apps/desktop/src/bridge.rs::build_snapshot` 一致）。
         let group = DispatchGroup()
@@ -647,6 +699,8 @@ final class IPCClient {
             ("reminders", "v1/connector/reminders/list?limit=10"),
             ("calendar", "v1/connector/calendar/list?limit=10"),
             ("resources", "v1/resources"),
+            ("account", "v1/account/session"),
+            ("connectors", "v1/connectors"),
         ]
 
         group.enter()

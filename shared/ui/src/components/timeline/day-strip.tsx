@@ -1,4 +1,4 @@
-// timeline/day-strip.tsx —— 顶部日期条（-3..+3 天）（自 Timeline.tsx 拆出，纯搬移）。
+// timeline/day-strip.tsx —— 顶部日期条（-3..+3 天）。
 
 import { Icons, type IconsName } from "../../../../components/src/Icons"
 import type { Bot } from "../../data"

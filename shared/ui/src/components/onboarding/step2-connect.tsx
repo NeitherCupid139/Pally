@@ -23,7 +23,7 @@ export function StepL2(props: {
   accountEmail: string
   apps: AppId[]
   desktop: boolean
-  signIn: import("nsh").Signal<{ provider: SignInProviderId; email: string } | null>
+  signIn: import("nsh").Signal<{ provider: SignInProviderId | null; email: string } | null>
   signInNote: string
   signOut: () => void
 }) {

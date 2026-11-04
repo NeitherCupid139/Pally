@@ -13,17 +13,15 @@ import type { AppId, Look } from "../../data"
 
 export type SignInProviderId = "google" | "microsoft" | "github"
 
-/** 登录方式（第 1 步左栏）：只留三家第三方（不做邮箱口令登录——可被滥用）。
- *  注：本机目前没有 OAuth / 票据链路（CLI 侧无 auth 端点，apps/server 票据未接），
- *  所以点一下先落一份 mock 账户把流程跑通；接上真票据后只换 `mockEmail` 的来源。 */
+/** 登录方式（第 1 步左栏）：三家第三方 OAuth（不做邮箱口令登录）。
+ *  点击后由宿主发起 CLI 设备授权码登录，账户事实来自 `/v1/account/session`。 */
 export const SIGN_IN_PROVIDERS: {
   id: SignInProviderId
   label: string
-  mockEmail: string
 }[] = [
-  { id: "google", label: "使用 Google 登录", mockEmail: "creedchung@gmail.com" },
-  { id: "microsoft", label: "使用 Microsoft 登录", mockEmail: "creedchung@outlook.com" },
-  { id: "github", label: "使用 GitHub 登录", mockEmail: "creedchung@users.noreply.github.com" },
+  { id: "google", label: "使用 Google 登录" },
+  { id: "microsoft", label: "使用 Microsoft 登录" },
+  { id: "github", label: "使用 GitHub 登录" },
 ]
 
 export const PROVIDER_NAME: Record<SignInProviderId, string> = {

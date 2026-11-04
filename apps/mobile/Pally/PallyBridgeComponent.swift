@@ -4,7 +4,8 @@ import UIKit
 /// 宿主桥组件（P0.9 联调）—— TSX 模块与 `pally` CLI 之间唯一的通道。
 ///
 /// - **宿主 → 模块**：每 2s 轮询 IPC（任务 + 待审批），快照变化时
-///   `emit("snapshot", JSON 字符串)`，模块的 `onSnapshot` 收到。
+///   `emit("snapshot", JSON 字符串)`；无变化但探测成功时发 `emit("heartbeat", …)`，
+///   模块的 `onSnapshot` / `onHeartbeat` 收到。
 /// - **模块 → 宿主**：`command(...)`：
 ///   - `createTask {prompt}` → `POST /v1/task/run`；
 ///   - `decideApproval {id}` → 弹**原生**审批界面（P0.11：决定不经模块）。
@@ -49,6 +50,32 @@ final class PallyBridgeComponent: NSObject, NshComponent {
                     NSLog("pally: 建任务失败：\(e.message)")
                 }
             }
+        case "connectorConnect", "connectorDisconnect":
+            guard let args else { return }
+            let connect = name == "connectorConnect"
+            let done: (Result<[String: Any], IPCError>) -> Void = { [weak self] result in
+                guard let self else { return }
+                var payload: [String: Any] = [
+                    "ok": false,
+                    "id": args["id"] as? String ?? "",
+                    "action": connect ? "connect" : "disconnect",
+                ]
+                switch result {
+                case .failure(let e): payload["error"] = e.message
+                case .success(let data):
+                    payload["ok"] = true
+                    payload["data"] = data
+                }
+                if let data = try? JSONSerialization.data(withJSONObject: payload),
+                   let json = String(data: data, encoding: .utf8) {
+                    self.ctx.emit("connectorResult", json)
+                }
+            }
+            if connect {
+                IPCClient.shared.connectorConnect(args, completion: done)
+            } else {
+                IPCClient.shared.connectorDisconnect(args, completion: done)
+            }
         case "modelImportScan":
             IPCClient.shared.modelImportScan { [weak self] result in
                 guard let self else { return }
@@ -79,6 +106,45 @@ final class PallyBridgeComponent: NSObject, NshComponent {
                 if let j = try? JSONSerialization.data(withJSONObject: payload),
                    let json = String(data: j, encoding: .utf8) {
                     self.ctx.emit("modelImportDone", json)
+                }
+            }
+        case "accountLogin":
+            IPCClient.shared.accountDeviceStart { [weak self] result in
+                guard let self else { return }
+                func emitResult(ok: Bool, error: String?) {
+                    let payload: [String: Any] = ["ok": ok, "error": error ?? NSNull()]
+                    if let data = try? JSONSerialization.data(withJSONObject: payload),
+                       let json = String(data: data, encoding: .utf8) {
+                        self.ctx.emit("accountResult", json)
+                    }
+                }
+                switch result {
+                case .failure(let e):
+                    emitResult(ok: false, error: e.message)
+                case .success(let data):
+                    let raw = (data["verification_uri_complete"] as? String)
+                        ?? (data["verification_uri"] as? String)
+                    guard let raw, let url = URL(string: raw) else {
+                        emitResult(ok: false, error: "账户服务未返回登录地址")
+                        return
+                    }
+                    // 只在成功发起时打开浏览器；CLI 在后台轮询，批准后快照更新。
+                    DispatchQueue.main.async { UIApplication.shared.open(url) }
+                }
+            }
+        case "accountLogout":
+            IPCClient.shared.accountLogout { [weak self] result in
+                guard let self else { return }
+                let payload: [String: Any]
+                switch result {
+                case .success:
+                    payload = ["ok": true, "error": NSNull()]
+                case .failure(let e):
+                    payload = ["ok": false, "error": e.message]
+                }
+                if let data = try? JSONSerialization.data(withJSONObject: payload),
+                   let json = String(data: data, encoding: .utf8) {
+                    self.ctx.emit("accountResult", json)
                 }
             }
         case "decideApproval":
@@ -151,7 +217,7 @@ final class PallyBridgeComponent: NSObject, NshComponent {
     private var hasSynced = false
 
     /// P1.3：先发**轻量探测**，与桌面桥同语义——
-    /// 没有新事件就不重拉九段；事件表为空时也只拉一次（`nil == nil` 视为无变化）。
+    /// 没有新事件就不重拉十一段；事件表为空时也只拉一次（`nil == nil` 视为无变化）。
     private func poll() {
         guard !polling else { return }
         polling = true
@@ -163,6 +229,11 @@ final class PallyBridgeComponent: NSObject, NshComponent {
                 return
             case .success(let newest):
                 if self.hasSynced, newest == self.lastEventId {
+                    // 空闲也要报活，否则 UI 的 8s 无快照/心跳判定会误报「未连接」。
+                    self.ctx.emit(
+                        "heartbeat",
+                        String(Int(Date().timeIntervalSince1970 * 1000))
+                    )
                     self.polling = false
                     return
                 }
@@ -177,9 +248,16 @@ final class PallyBridgeComponent: NSObject, NshComponent {
         IPCClient.shared.snapshot { [weak self] result in
             guard let self else { return }
             self.polling = false
-            if case .success(let json) = result, json != self.lastSnapshot {
-                self.lastSnapshot = json
-                self.ctx.emit("snapshot", json)
+            if case .success(let json) = result {
+                if json != self.lastSnapshot {
+                    self.lastSnapshot = json
+                    self.ctx.emit("snapshot", json)
+                } else {
+                    self.ctx.emit(
+                        "heartbeat",
+                        String(Int(Date().timeIntervalSince1970 * 1000))
+                    )
+                }
             }
         }
     }

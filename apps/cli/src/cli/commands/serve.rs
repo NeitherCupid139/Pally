@@ -40,6 +40,8 @@ pub async fn run(
         });
     }
 
+    // 主动服务与 IPC connector 端点共用同一份授权：断开后主动轮询也停。
+    crate::proactive::set_connectors(Arc::clone(&rt.connectors));
     // 主动服务调度器（P1.4/P1.5）：config.toml [proactive] enabled = true 才轮询。
     if rt.config.proactive.enabled {
         crate::proactive::set_mail_watch(rt.config.proactive.mail_watch.clone());
