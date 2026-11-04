@@ -35,8 +35,22 @@ pub struct Config {
     /// Relay 基址（ws(s)://…，P1.2 数据面）。空 = 不出站。
     /// 命令行 `--relay` 与环境变量 `PALLY_RELAY_URL` 优先于本项。
     pub relay: Option<String>,
+    /// 账户服务基址（Better Auth，`https://…`）。空 = 未启用登录；
+    /// 环境变量 `PALLY_ACCOUNT_URL` 与 `config.toml` 的 `[account] base_url` 都可设。
+    pub account: AccountConfig,
+    /// 第三方邮箱连接器的 OAuth 客户端配置（`[connectors.oauth.<provider>]`）。
+    /// client id 是公开值；令牌仍只进 Keychain。
+    pub connectors: ConnectorsConfig,
     /// 插件开关（ADR-0014）：编排者不重编也能关掉某个编译进来的插件。
     pub plugins: PluginsConfig,
+}
+
+/// `[connectors]` 配置段。
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(default)]
+pub struct ConnectorsConfig {
+    /// provider id（`gmail` / `outlook`）→ OAuth 客户端。
+    pub oauth: std::collections::HashMap<String, crate::connectors::oauth::OAuthClient>,
 }
 
 /// `[plugins]` 配置段。
@@ -45,6 +59,14 @@ pub struct Config {
 pub struct PluginsConfig {
     /// 按 id 禁用的插件：禁用的插件不登记任何挂点，`pally plugins` 标「已禁用」。
     pub disabled: Vec<String>,
+}
+
+/// `[account]` 配置段：登录服务地址。密钥 / token 不放这里（走 Keychain）。
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(default)]
+pub struct AccountConfig {
+    /// Better Auth 服务的基址，如 `https://auth.example.com`。
+    pub base_url: String,
 }
 
 /// 主动服务流水线配置（PRD §7.2：免打扰、分级、摘要合并、频率上限）。
@@ -86,6 +108,8 @@ impl Default for Config {
             retention_days: 30,
             proactive: ProactiveConfig::default(),
             relay: None,
+            account: AccountConfig::default(),
+            connectors: ConnectorsConfig::default(),
             plugins: PluginsConfig::default(),
         }
     }
@@ -134,6 +158,9 @@ impl Config {
                 .parse()
                 .map_err(|_| Error::config("PALLY_RETENTION_DAYS 不是数字"))?;
         }
+        if let Ok(v) = std::env::var("PALLY_ACCOUNT_URL") {
+            cfg.account.base_url = v.trim().to_string();
+        }
         cfg.load_file()?;
         cfg.validate()?;
         Ok(cfg)
@@ -158,6 +185,8 @@ impl Config {
             retention_days: Option<u32>,
             proactive: Option<ProactiveConfig>,
             relay: Option<String>,
+            account: Option<AccountConfig>,
+            connectors: Option<ConnectorsConfig>,
             plugins: Option<PluginsConfig>,
         }
         let fc: FileConfig = toml::from_str(&text)
@@ -192,6 +221,14 @@ impl Config {
         if let Some(v) = fc.relay {
             self.relay = Some(v);
         }
+        if let Some(v) = fc.account {
+            if !v.base_url.trim().is_empty() {
+                self.account = v;
+            }
+        }
+        if let Some(v) = fc.connectors {
+            self.connectors = v;
+        }
         if let Some(v) = fc.plugins {
             self.plugins = v;
         }
@@ -224,6 +261,16 @@ impl Config {
             .as_ref()
             .map(|r| r.trim().to_string())
             .filter(|r| !r.is_empty())
+    }
+
+    /// 账户服务基址（`http(s)://…`，去掉尾部斜杠）；空 = 未启用登录。
+    pub fn account_base(&self) -> Option<String> {
+        let v = self.account.base_url.trim().trim_end_matches('/');
+        if v.is_empty() {
+            None
+        } else {
+            Some(v.to_string())
+        }
     }
 
     /// 本机 Federation 设备 id（复用出站 agent 身份；没有就生成一个）。
@@ -331,5 +378,25 @@ mod tests {
             };
             cfg.validate().expect("loopback 允许");
         }
+    }
+
+    #[test]
+    fn connectors_oauth_client_id_is_read_from_toml() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(
+            dir.path().join("config.toml"),
+            "[connectors.oauth.gmail]\nclient_id = \"my-google-client\"\n",
+        )
+        .expect("write config");
+        let mut cfg = Config {
+            data_dir: dir.path().to_path_buf(),
+            ..Config::default()
+        };
+        cfg.load_file().expect("load");
+        assert_eq!(
+            cfg.connectors.oauth.get("gmail").unwrap().client_id,
+            "my-google-client"
+        );
+        assert!(!cfg.connectors.oauth.contains_key("outlook"));
     }
 }

@@ -33,7 +33,8 @@ use crate::error::Result;
 use crate::plugin::Plugin;
 
 use commands::{
-    approval, cost, device, federation, mcp, model, policy, port, relay, secret, task, usage,
+    account, approval, cost, device, federation, mcp, model, policy, port, relay, secret, task,
+    usage,
 };
 
 #[derive(Parser)]
@@ -62,6 +63,11 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
+    /// 账户登录 / 状态 / 登出（Better Auth）
+    Account {
+        #[command(subcommand)]
+        cmd: account::AccountCmd,
+    },
     /// 跑一次任务（一次性）
     Run {
         /// 任务描述
@@ -207,6 +213,7 @@ async fn dispatch(cli: Cli, plugins: Vec<Box<dyn Plugin>>) -> Result<()> {
             Cli::command().print_help()?;
             Ok(())
         }
+        Some(Cmd::Account { cmd }) => account::run(cfg, cmd).await,
         Some(Cmd::Run { prompt, .. }) => commands::run::run_once(cfg, offline, &prompt).await,
         Some(Cmd::Task { cmd }) => task::run(cfg, cmd).await,
         Some(Cmd::Approval { cmd }) => approval::run(cfg, cmd).await,

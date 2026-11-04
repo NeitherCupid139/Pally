@@ -39,6 +39,13 @@ rusqlite = { version = "0.31", features = ["bundled"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
 hmac = "0.12"
 base64 = "0.22"
+# 第三方邮箱连接器：IMAP（OAuth 2.0 / 账号密码）+ TLS。
+# TLS 走 rustls + 系统证书（`rustls-native-certs`），不引 OpenSSL / native-tls：
+# 后者在 Linux 上要系统装 libssl-dev，与「全仓无 C 依赖」的构建口径冲突。
+imap = { version = "2.4", default-features = false }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+rustls-native-certs = "0.8"
+rustls-pki-types = "1"
 # 工具参数 JSON Schema 校验（G4）；与 rpi-ai 同版本，依赖树零新增
 jsonschema = { version = "0.18.3", default-features = false }
 

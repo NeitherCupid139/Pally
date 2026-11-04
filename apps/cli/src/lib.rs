@@ -27,10 +27,12 @@
 //! `engine` 对应的目录是 `src/loop/`（`loop` 是关键字，无法直接做模块名）。
 //! [`logging`] 是 `tracing` 的脱敏出口。
 
+pub mod account;
 pub mod api;
 pub mod approval;
 pub mod cli;
 pub mod config;
+pub mod connectors;
 pub mod device;
 pub mod e2e;
 #[path = "loop/mod.rs"]

@@ -161,6 +161,9 @@ impl Source for RemindersSource {
     }
 
     async fn poll(&self) -> Result<Vec<NormalizedEvent>> {
+        if !connector_enabled("reminders") {
+            return Ok(vec![]);
+        }
         let r = crate::tools::reminders::fetch_apple_reminders(20).await?;
         Ok(r.items
             .into_iter()
@@ -191,6 +194,9 @@ impl Source for CalendarSource {
     }
 
     async fn poll(&self) -> Result<Vec<NormalizedEvent>> {
+        if !connector_enabled("calendar") {
+            return Ok(vec![]);
+        }
         let r = crate::tools::calendar::fetch_today_calendar_events(20).await?;
         let now = crate::util::now_ms();
         Ok(r.events
@@ -230,8 +236,24 @@ impl Source for MailSource {
         if watch.is_empty() {
             return Ok(vec![]);
         }
-        let r = crate::tools::mail::fetch_apple_mail_list(30, true)?;
-        Ok(r.messages
+        let list = match CONNECTORS.get().and_then(|c| c.mail_source()) {
+            Some("mail") => crate::tools::mail::fetch_apple_mail_list(30, true)?,
+            Some(source) => {
+                let Some(connectors) = CONNECTORS.get() else {
+                    return Ok(vec![]);
+                };
+                let Some(account) = connectors.usable_remote_account(source) else {
+                    return Ok(vec![]);
+                };
+                let creds = crate::connectors::oauth::load_credentials(source, &account.email)?
+                    .ok_or_else(|| crate::error::Error::config("邮箱凭据不在本机"))?;
+                let (host, port) = crate::connectors::oauth::imap_host_for(source, &account);
+                crate::connectors::oauth::imap_list(&creds, &host, port, 30, true)?
+            }
+            None => return Ok(vec![]),
+        };
+        Ok(list
+            .messages
             .into_iter()
             .filter(|m| {
                 let sender = m.sender.to_lowercase();
@@ -252,6 +274,26 @@ impl Source for MailSource {
 // mail_watch 从 config 读——Source trait 无 &self 之外的通道，用全局
 // OnceLock（serve 启动时设置一次；测试注入不走这里）。
 static MAIL_WATCH: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+
+static CONNECTORS: std::sync::OnceLock<Arc<crate::connectors::Connectors>> =
+    std::sync::OnceLock::new();
+
+pub fn set_connectors(connectors: Arc<crate::connectors::Connectors>) {
+    let _ = CONNECTORS.set(connectors);
+}
+
+fn connector_enabled(id: &str) -> bool {
+    CONNECTORS
+        .get()
+        .map(|c| {
+            if id == "mail" {
+                c.mail_source().is_some()
+            } else {
+                c.enabled(id)
+            }
+        })
+        .unwrap_or(false)
+}
 
 pub fn set_mail_watch(list: Vec<String>) {
     let _ = MAIL_WATCH.set(list);

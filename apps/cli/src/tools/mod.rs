@@ -798,6 +798,53 @@ impl ToolRunner for GuardedRunner {
     }
 }
 
+/// 连接器授权闸门：用户没在 UI 里连上 Apple Mail 时，Agent 也拿不到邮件工具。
+/// 读取授权是实时的（用户可随时断开），所以包在 Runner 上而不是注册时决定。
+pub struct ConnectorGate {
+    pub inner: Arc<dyn ToolRunner>,
+    pub connectors: Arc<crate::connectors::Connectors>,
+    pub connector: &'static str,
+}
+
+#[async_trait]
+impl ToolRunner for ConnectorGate {
+    fn name(&self) -> &str {
+        self.inner.name()
+    }
+
+    fn description(&self) -> &str {
+        self.inner.description()
+    }
+
+    fn schema(&self) -> Value {
+        self.inner.schema()
+    }
+
+    async fn run(
+        &self,
+        call_id: &str,
+        params: Value,
+        signal: CancellationToken,
+        on_update: Arc<dyn Fn(String) + Send + Sync>,
+    ) -> Result<ToolOutcome> {
+        let connected = if self.connector == "mail" {
+            self.connectors.mail_source().is_some()
+        } else {
+            self.connectors.enabled(self.connector)
+        };
+        if !connected {
+            return Err(Error::tool(
+                self.inner.name(),
+                format!(
+                    "{} 未连接：先在桌面「设置 → 连接器」里完成真实授权",
+                    crate::connectors::label(self.connector)
+                ),
+            ));
+        }
+        self.inner.run(call_id, params, signal, on_update).await
+    }
+}
+
 #[cfg(test)]
 mod audit_tests {
     use super::*;

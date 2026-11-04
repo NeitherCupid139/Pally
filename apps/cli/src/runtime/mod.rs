@@ -39,6 +39,8 @@ pub struct Runtime {
     pub executor: Arc<Executor>,
     pub secrets: SecretStore,
     pub registry: Arc<Registry>,
+    /// 本机连接器授权（Apple Mail / Calendar / Reminders）。
+    pub connectors: Arc<crate::connectors::Connectors>,
     /// 运行中任务的取消令牌表。
     pub signals: Arc<SignalMap>,
     /// 实例密钥：签发/校验连接票据（P0.12）。与 ipc.token 互相独立。
@@ -87,7 +89,8 @@ impl Runtime {
 
         // 取消令牌表：run_task 注册、cancel_task 唤醒；Executor 借用同一份。
         let signals: Arc<SignalMap> = Arc::new(std::sync::Mutex::new(HashMap::new()));
-        let registry = Arc::new(Self::build_registry(&config));
+        let connectors = Arc::new(crate::connectors::Connectors::load(&config.data_dir)?);
+        let registry = Arc::new(Self::build_registry(&config, &connectors));
         let policy = Engine::permissive_local().with_work_dir(&config.work_dir);
         let executor = Arc::new(Executor::new(
             Arc::clone(&registry),
@@ -108,6 +111,7 @@ impl Runtime {
             executor,
             secrets: SecretStore::open(SecretKind::ModelApiKey)?,
             registry,
+            connectors,
             signals,
             instance_token: uuid::Uuid::now_v7().to_string(),
             model_override: std::sync::Mutex::new(None),
@@ -158,14 +162,24 @@ impl Runtime {
         Ok(sel)
     }
     /// 注册内建工具集（read/write/edit/bash/grep/find/ls）——经 `loop/` 适配。
-    fn build_registry(config: &Config) -> Registry {
+    fn build_registry(
+        config: &Config,
+        connectors: &Arc<crate::connectors::Connectors>,
+    ) -> Registry {
         let mut reg = Registry::new();
         for runner in crate::engine::builtin_toolset(&config.work_dir) {
             reg.register(runner, true);
         }
         reg.register(Arc::new(EchoTool), true);
-        for runner in crate::tools::mail::mail_toolset() {
-            reg.register(runner, false);
+        for runner in crate::tools::mail::mail_toolset(Arc::clone(connectors)) {
+            reg.register(
+                Arc::new(crate::tools::ConnectorGate {
+                    inner: runner,
+                    connectors: Arc::clone(connectors),
+                    connector: "mail",
+                }),
+                false,
+            );
         }
         // 生态扩展插件（复用优先）：从 <data_dir>/plugins 加载现成插件
         let plugins_dir = config.data_dir.join("plugins");

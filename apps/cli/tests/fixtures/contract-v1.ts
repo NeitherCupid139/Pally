@@ -17,8 +17,14 @@
 //   POST /v1/device/register | /v1/device/revoke | /v1/device/heartbeat | /v1/device/pubkey
 //   GET  /v1/device/list
 //   POST /v1/auth/ticket
+//   GET  /v1/account/session
+//   POST /v1/account/device/start | /v1/account/logout   （原生专用）
 //   GET  /v1/model/import/scan  POST /v1/model/import/apply
 //   POST /v1/policy/evaluate
+//   GET  /v1/connectors   POST /v1/connector/connect | /v1/connector/disconnect
+//        connect 请求体：{ id, auth?: "oauth"|"password", email?, password?,
+//        imap_host?, imap_port?, device_code? }；oauth 分两步（先拿 user_code /
+//        device_code，用户批准后带 device_code 再 POST 一次）。
 //   GET  /v1/connector/mail/list | /v1/connector/reminders/list | /v1/connector/calendar/list
 //   GET  /v1/federation/inbox | /v1/federation/peers
 //   POST /v1/federation/send | /v1/federation/deliver | /v1/federation/share
@@ -66,6 +72,26 @@ export interface SecretStatus {
   configured: boolean
   length?: number | null
   backend: "keychain" | "memory"
+}
+
+/** account.* —— 登录身份（Better Auth）。token 只在本机 Keychain，不下发模块。 */
+export interface AccountSessionView {
+  authenticated: boolean
+  email?: string
+  name?: string
+  image?: string | null
+  user_id?: string
+  expires_at?: string
+  base?: string
+}
+
+export interface AccountDeviceStartView {
+  device_code: string
+  user_code: string
+  verification_uri: string
+  verification_uri_complete?: string | null
+  expires_in: number
+  interval: number
 }
 
 export type ApiResponse<T> =
@@ -136,7 +162,7 @@ export interface SyncAcked {
  *        FeatureFlag = { plugin, id, label, enabled }   // 只影响壳 / UI 展示，不参与判定
  *        插件自己的端点在 /v1/x/<plugin_id>/…，不在本骨架内
  *
- * 本机资源（时间线「资源」面板的只读事实；不含密钥，不碰 Keychain）：
+ * 本机资源（右侧工作面板「资源」页的只读事实；不含密钥，不碰 Keychain）：
  *   GET  /v1/resources                     -> { model, plugins: PluginInfo[], tools: ToolInfo[], storage, relay }
  *        model    = { provider, model, base_url: string | null, offline }
  *        ToolInfo = { name, declared_risk: Risk, retryable }

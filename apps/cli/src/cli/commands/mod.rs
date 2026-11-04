@@ -4,6 +4,7 @@
 //! 业务逻辑一律下沉到库内（`runtime` / `tools` / `approval` …）。
 //! `serve` 与各子命令不得复制逻辑（`TECH_STACK.md` §1.5）。
 
+pub mod account;
 pub mod approval;
 pub mod audit;
 pub mod cost;

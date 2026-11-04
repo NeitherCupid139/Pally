@@ -18,6 +18,8 @@ pub enum SecretKind {
     DeviceKey,
     /// 连接票据（短期，可轮换）。
     RelayTicket,
+    /// 账户会话（Better Auth session token + 用户身份；JSON，仅本机 Keychain）。
+    AccountSession,
 }
 
 impl SecretKind {
@@ -26,6 +28,7 @@ impl SecretKind {
             SecretKind::ModelApiKey => "model-api-key",
             SecretKind::DeviceKey => "device-signing-key",
             SecretKind::RelayTicket => "relay-ticket",
+            SecretKind::AccountSession => "account-session",
         }
     }
 }
@@ -37,12 +40,23 @@ impl SecretKind {
 /// Keychain 条目本身就是 `&self` 写入，内存降级档用锁兜住。
 pub struct Store {
     kind: Backend,
+    /// 条目名（Keychain account / 内存表 key），`delete` 没有入参时用它。
+    name: String,
 }
 
 enum Backend {
     Keychain(keyring::Entry),
     /// 降级：仅进程内（退出即失效），用于无 Keychain 的 CI / 容器。
-    Memory(std::sync::Mutex<Option<String>>),
+    /// 共享一张全局表：同一进程里不同 `Store::open` 拿到同一份值
+    /// （登录写会话、随后状态查询读出；此前每个 Store 各持一个空槽）。
+    Memory,
+}
+
+static MEMORY: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, String>>> =
+    std::sync::OnceLock::new();
+
+fn memory() -> &'static std::sync::Mutex<std::collections::HashMap<String, String>> {
+    MEMORY.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
 
 impl Store {
@@ -63,12 +77,14 @@ impl Store {
                 Self::BACKEND_ENV
             );
             return Ok(Self {
-                kind: Backend::Memory(std::sync::Mutex::new(None)),
+                kind: Backend::Memory,
+                name: kind.account().to_string(),
             });
         }
         match keyring::Entry::new(SERVICE, kind.account()) {
             Ok(entry) => Ok(Self {
                 kind: Backend::Keychain(entry),
+                name: kind.account().to_string(),
             }),
             Err(e) => {
                 tracing::warn!(
@@ -76,8 +92,82 @@ impl Store {
                     "OS Keychain 不可用（{e}），降级为进程内内存；退出后会要求重新输入"
                 );
                 Ok(Self {
-                    kind: Backend::Memory(std::sync::Mutex::new(None)),
+                    kind: Backend::Memory,
+                    name: kind.account().to_string(),
                 })
+            }
+        }
+    }
+    /// 打开一条**具名**条目（连接器凭据这类：同一 provider 可能连多个账号，
+    /// 条目名由调用方给，如 `connector-gmail-user@example.com`）。
+    pub fn open_named(name: &str) -> Result<Self> {
+        if std::env::var(Self::BACKEND_ENV).as_deref() == Ok("memory") {
+            return Ok(Self {
+                kind: Backend::Memory,
+                name: name.to_string(),
+            });
+        }
+        match keyring::Entry::new(SERVICE, name) {
+            Ok(entry) => Ok(Self {
+                kind: Backend::Keychain(entry),
+                name: name.to_string(),
+            }),
+            Err(e) => {
+                tracing::warn!(
+                    target: "pally::secret",
+                    "OS Keychain 不可用（{e}），降级为进程内内存；退出后会要求重新输入"
+                );
+                Ok(Self {
+                    kind: Backend::Memory,
+                    name: name.to_string(),
+                })
+            }
+        }
+    }
+
+    /// 读具名条目。
+    pub fn get_named(&self) -> Result<Option<String>> {
+        match &self.kind {
+            Backend::Keychain(e) => match e.get_password() {
+                Ok(v) => Ok(Some(v)),
+                Err(keyring::Error::NoEntry) => Ok(None),
+                Err(e) => Err(Error::config(format!("读取 Keychain 失败：{e}"))),
+            },
+            Backend::Memory => Ok(memory()
+                .lock()
+                .ok()
+                .and_then(|g| g.get(&self.name).cloned())),
+        }
+    }
+
+    /// 写具名条目。
+    pub fn set_named(&self, value: &str) -> Result<()> {
+        match &self.kind {
+            Backend::Keychain(e) => e
+                .set_password(value)
+                .map_err(|e| Error::config(format!("写入 Keychain 失败：{e}"))),
+            Backend::Memory => {
+                if let Ok(mut g) = memory().lock() {
+                    g.insert(self.name.clone(), value.to_string());
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// 删具名条目。
+    pub fn delete_named(&self) -> Result<()> {
+        match &self.kind {
+            Backend::Keychain(e) => match e.delete_credential() {
+                Ok(()) => Ok(()),
+                Err(keyring::Error::NoEntry) => Ok(()),
+                Err(e) => Err(Error::config(format!("删除 Keychain 条目失败：{e}"))),
+            },
+            Backend::Memory => {
+                if let Ok(mut g) = memory().lock() {
+                    g.remove(&self.name);
+                }
+                Ok(())
             }
         }
     }
@@ -90,10 +180,10 @@ impl Store {
                 Err(keyring::Error::NoEntry) => Ok(None),
                 Err(e) => Err(Error::config(format!("读取 Keychain 失败：{e}"))),
             },
-            Backend::Memory(slot) => {
-                let _ = kind;
-                Ok(slot.lock().map(|g| g.clone()).unwrap_or(None))
-            }
+            Backend::Memory => Ok(memory()
+                .lock()
+                .ok()
+                .and_then(|g| g.get(kind.account()).cloned())),
         }
     }
 
@@ -102,10 +192,9 @@ impl Store {
             Backend::Keychain(e) => e
                 .set_password(value)
                 .map_err(|e| Error::config(format!("写入 Keychain 失败：{e}"))),
-            Backend::Memory(slot) => {
-                let _ = kind;
-                if let Ok(mut g) = slot.lock() {
-                    *g = Some(value.to_string());
+            Backend::Memory => {
+                if let Ok(mut g) = memory().lock() {
+                    g.insert(kind.account().to_string(), value.to_string());
                 }
                 Ok(())
             }
@@ -120,9 +209,9 @@ impl Store {
                 Err(keyring::Error::NoEntry) => Ok(()),
                 Err(e) => Err(Error::config(format!("删除 Keychain 条目失败：{e}"))),
             },
-            Backend::Memory(slot) => {
-                if let Ok(mut g) = slot.lock() {
-                    *g = None;
+            Backend::Memory => {
+                if let Ok(mut g) = memory().lock() {
+                    g.remove(&self.name);
                 }
                 Ok(())
             }

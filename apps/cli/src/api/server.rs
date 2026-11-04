@@ -206,6 +206,12 @@ impl Server {
                 get(connector_reminders_list),
             )
             .route("/v1/connector/calendar/list", get(connector_calendar_list))
+            .route("/v1/connectors", get(connector_status))
+            .route("/v1/connector/connect", post(connector_connect))
+            .route("/v1/connector/disconnect", post(connector_disconnect))
+            .route("/v1/account/session", get(account_session))
+            .route("/v1/account/device/start", post(account_device_start))
+            .route("/v1/account/logout", post(account_logout))
             .merge(plugin_routes())
             .with_state(state)
     }
@@ -446,7 +452,7 @@ async fn plugins_list(_auth: Authed) -> ApiResult {
 }
 
 /// `GET /v1/resources` —— 这台机器上 `pally` 实际可用的资源：模型配置、已装插件、
-/// 受控工具、本机存储。给时间线「资源」面板用的**只读事实**，取代此前的本地示例。
+/// 受控工具、本机存储。给右侧工作面板「资源」页用的**只读事实**，取代此前的本地示例。
 ///
 /// 不含密钥：有没有 Key 走 `secret/status`（原生专用）——这里**不碰 Keychain**，
 /// 无 GUI 会话下读 Keychain 会阻塞（`AGENT_RUNTIME.md` §11.3）。
@@ -486,6 +492,62 @@ async fn resources_view(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiRe
         },
         "relay": cfg.relay,
     }))
+}
+
+// ---------------------------------------------------------------------------
+// 账户（Better Auth）：登录身份，不做订阅 / 配额判定（那属于私有插件）。
+// ---------------------------------------------------------------------------
+
+/// `GET /v1/account/session` —— 本机缓存的登录态（读 Keychain，不联网）。
+/// 壳每 2s 的轮询会读它；token 本身永不下发给 TSX 模块。
+async fn account_session(_auth: Authed) -> ApiResult {
+    match db(crate::account::stored).await? {
+        Some(s) => api_ok(s.summary()),
+        None => api_ok(serde_json::json!({ "authenticated": false })),
+    }
+}
+
+/// `POST /v1/account/device/start` —— 发起设备授权码登录。
+///
+/// 返回设备码给宿主（由宿主打开浏览器 / 展示），并在后台轮询到批准后把
+/// 会话写进 Keychain。`x-pally-native: 1`：登录是宿主原生界面的动作。
+async fn account_device_start(_native: NativeOnly, State(st): State<Arc<ApiState>>) -> ApiResult {
+    let Some(base) = st.runtime.config.account_base() else {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "account_not_configured",
+            "未配置账户服务（PALLY_ACCOUNT_URL / config.toml [account] base_url）",
+        ));
+    };
+    let start = crate::account::start(&base).await.map_err(|e| {
+        err_json(
+            StatusCode::BAD_GATEWAY,
+            "account_unreachable",
+            &e.to_string(),
+        )
+    })?;
+    let device_code = start.device_code.clone();
+    let base_bg = base.clone();
+    let start_bg = start.clone();
+    tokio::spawn(async move {
+        if let Err(e) = crate::account::wait_for_approval(&base_bg, &start_bg).await {
+            tracing::warn!(target: "pally::account", "后台等待设备授权失败：{e}");
+        }
+    });
+    api_ok(serde_json::json!({
+        "device_code": device_code,
+        "user_code": start.user_code,
+        "verification_uri": start.verification_uri,
+        "verification_uri_complete": start.verification_uri_complete,
+        "expires_in": start.expires_in,
+        "interval": start.interval,
+    }))
+}
+
+/// `POST /v1/account/logout` —— 撤销服务端会话并删除本机 token（原生专用）。
+async fn account_logout(_native: NativeOnly) -> ApiResult {
+    crate::account::logout().await.map_err(internal)?;
+    api_ok(serde_json::json!({ "authenticated": false }))
 }
 
 async fn task_create(
@@ -1514,15 +1576,391 @@ struct MailListQuery {
     unread_only: Option<bool>,
 }
 
+#[derive(serde::Deserialize)]
+struct ConnectorIdBody {
+    id: String,
+    /// `apple` / `oauth` / `password`（缺省：Apple 原生连接器走 `apple`）。
+    #[serde(default)]
+    auth: String,
+    /// 登录名（邮箱地址）。
+    #[serde(default)]
+    email: String,
+    /// `password` 方式的密码 / 应用专用密码。
+    #[serde(default)]
+    password: String,
+    /// `password` 方式的 IMAP 主机（空 = provider 默认）。
+    #[serde(default)]
+    imap_host: String,
+    /// `password` 方式的 IMAP 端口（0 = 993）。
+    #[serde(default)]
+    imap_port: u16,
+    /// `oauth` 流程的设备码（第二步提交）。
+    #[serde(default)]
+    device_code: String,
+}
+
+#[derive(serde::Deserialize)]
+struct ConnectorStatusQuery {
+    /// `true` = 对已连接的连接器真跑一次读取（会触发系统权限/账户检查）。
+    probe: Option<bool>,
+}
+
+fn connector_not_connected(id: &str) -> ApiErr {
+    err_json(
+        StatusCode::FORBIDDEN,
+        "connector_not_connected",
+        &format!(
+            "{} 未连接：先在桌面「设置 → 连接器」完成真实授权",
+            crate::connectors::label(id)
+        ),
+    )
+}
+
+async fn connector_status(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Query(q): Query<ConnectorStatusQuery>,
+) -> ApiResult {
+    let probe = q.probe.unwrap_or(false);
+    let mut out = Vec::new();
+    for id in crate::connectors::supported() {
+        let connected = if crate::connectors::is_apple(id) {
+            st.runtime.connectors.enabled(id)
+        } else {
+            st.runtime.connectors.usable_remote_account(id).is_some()
+        };
+        let (available, error) = if probe && connected {
+            match crate::connectors::probe(id, &st.runtime.connectors).await {
+                Ok(()) => (Some(true), None),
+                Err(e) => (Some(false), Some(e.to_string())),
+            }
+        } else {
+            (None, None)
+        };
+        out.push(serde_json::json!({
+            "id": id,
+            "label": crate::connectors::label(id),
+            "connected": connected,
+            "available": available,
+            "error": error,
+        }));
+    }
+    api_ok(serde_json::json!({ "connectors": out }))
+}
+
+async fn connector_connect(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Json(body): Json<ConnectorIdBody>,
+) -> ApiResult {
+    if !crate::connectors::is_supported(&body.id) {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "unsupported_connector",
+            &format!("不支持的连接器：{}", body.id),
+        ));
+    }
+    if crate::connectors::is_apple(&body.id) {
+        return connect_apple(&st, &body.id).await;
+    }
+    connect_remote(&st, &body).await
+}
+
+async fn connect_apple(st: &Arc<ApiState>, id: &str) -> ApiResult {
+    crate::connectors::probe(id, &st.runtime.connectors)
+        .await
+        .map_err(|e| {
+            err_json(
+                StatusCode::BAD_REQUEST,
+                "connector_unavailable",
+                &e.to_string(),
+            )
+        })?;
+    st.runtime
+        .connectors
+        .set_apple(id, true)
+        .map_err(internal)?;
+    let _ = st
+        .runtime
+        .store
+        .append_system_note(&format!("连接器已连接：{}", crate::connectors::label(id)));
+    api_ok(serde_json::json!({ "id": id, "connected": true, "pending": false }))
+}
+
+async fn connect_remote(st: &Arc<ApiState>, body: &ConnectorIdBody) -> ApiResult {
+    let id = body.id.as_str();
+    let email = body.email.trim();
+    if email.is_empty() {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "connector_email_required",
+            "请先填写邮箱地址",
+        ));
+    }
+    match body.auth.as_str() {
+        "password" => {
+            if body.password.trim().is_empty() {
+                return Err(err_json(
+                    StatusCode::BAD_REQUEST,
+                    "connector_password_required",
+                    "请填写邮箱密码 / 应用专用密码",
+                ));
+            }
+            let account = crate::connectors::oauth::RemoteAccount {
+                id: id.to_string(),
+                email: email.to_string(),
+                auth: "password".into(),
+                imap_host: body.imap_host.trim().to_string(),
+                imap_port: body.imap_port,
+            };
+            let creds = crate::connectors::oauth::Credentials {
+                email: email.to_string(),
+                auth: "password".into(),
+                access_token: None,
+                refresh_token: None,
+                password: Some(body.password.clone()),
+            };
+            let (host, port) = crate::connectors::oauth::imap_host_for(id, &account);
+            let creds2 = creds.clone();
+            let task = tokio::task::spawn_blocking(move || {
+                crate::connectors::oauth::imap_probe(&creds2, &host, port)
+            });
+            match tokio::time::timeout(std::time::Duration::from_secs(20), task).await {
+                Ok(Ok(Ok(()))) => {}
+                Ok(Ok(Err(e))) => {
+                    return Err(err_json(
+                        StatusCode::BAD_REQUEST,
+                        "connector_unavailable",
+                        &e.to_string(),
+                    ))
+                }
+                Ok(Err(e)) => return Err(internal(crate::error::Error::config(e.to_string()))),
+                Err(_) => {
+                    return Err(err_json(
+                        StatusCode::BAD_REQUEST,
+                        "connector_unavailable",
+                        "连接邮箱超时（检查服务器地址与网络）",
+                    ))
+                }
+            }
+            crate::connectors::oauth::save_credentials(id, &creds).map_err(internal)?;
+            st.runtime
+                .connectors
+                .set_remote(id, &account, true)
+                .map_err(internal)?;
+            let _ = st.runtime.store.append_system_note(&format!(
+                "连接器已连接：{}（{email}）",
+                crate::connectors::label(id)
+            ));
+            api_ok(serde_json::json!({
+                "id": id,
+                "connected": true,
+                "pending": false,
+                "email": email,
+            }))
+        }
+        "oauth" => oauth_connect_step(st, body).await,
+        _ => Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "connector_auth_required",
+            "请选择授权方式（oauth / password）",
+        )),
+    }
+}
+
+async fn oauth_connect_step(st: &Arc<ApiState>, body: &ConnectorIdBody) -> ApiResult {
+    let id = body.id.as_str();
+    let Some(raw_client) = st.runtime.config.connectors.oauth.get(id) else {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "connector_oauth_not_configured",
+            &format!(
+                "{} 未配置 OAuth 客户端：在 config.toml 的 [connectors.oauth.{id}] 填 client_id",
+                crate::connectors::label(id)
+            ),
+        ));
+    };
+    let client = crate::connectors::oauth::with_presets(id, raw_client.clone());
+    if !client.configured() {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "connector_oauth_not_configured",
+            "OAuth 客户端缺 client_id（在 config.toml 的 [connectors.oauth.<provider>] 填）",
+        ));
+    }
+    if body.device_code.trim().is_empty() {
+        let scope = crate::connectors::oauth::scope_for(id);
+        let start = crate::connectors::oauth::device_start(&client, scope)
+            .await
+            .map_err(|e| {
+                err_json(
+                    StatusCode::BAD_REQUEST,
+                    "connector_oauth_failed",
+                    &e.to_string(),
+                )
+            })?;
+        return api_ok(serde_json::json!({
+            "id": id,
+            "connected": false,
+            "pending": true,
+            "user_code": start.user_code,
+            "verification_uri": start.verification_uri,
+            "verification_uri_complete": start.verification_uri_complete,
+            "device_code": start.device_code,
+            "interval": start.interval,
+            "expires_in": start.expires_in,
+        }));
+    }
+    let polled = crate::connectors::oauth::device_poll(&client, &body.device_code)
+        .await
+        .map_err(|e| {
+            err_json(
+                StatusCode::BAD_REQUEST,
+                "connector_oauth_failed",
+                &e.to_string(),
+            )
+        })?;
+    match polled {
+        crate::connectors::oauth::Poll::Pending => api_ok(serde_json::json!({
+            "id": id,
+            "connected": false,
+            "pending": true,
+        })),
+        crate::connectors::oauth::Poll::Denied(msg) => Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "connector_oauth_denied",
+            &msg,
+        )),
+        crate::connectors::oauth::Poll::Granted { access_token } => {
+            let account = crate::connectors::oauth::RemoteAccount {
+                id: id.to_string(),
+                email: body.email.trim().to_string(),
+                auth: "oauth".into(),
+                imap_host: body.imap_host.trim().to_string(),
+                imap_port: body.imap_port,
+            };
+            let creds = crate::connectors::oauth::Credentials {
+                email: account.email.clone(),
+                auth: "oauth".into(),
+                access_token: Some(access_token),
+                refresh_token: None,
+                password: None,
+            };
+            let (host, port) = crate::connectors::oauth::imap_host_for(id, &account);
+            let creds2 = creds.clone();
+            let task = tokio::task::spawn_blocking(move || {
+                crate::connectors::oauth::imap_probe(&creds2, &host, port)
+            });
+            match tokio::time::timeout(std::time::Duration::from_secs(20), task).await {
+                Ok(Ok(Ok(()))) => {}
+                Ok(Ok(Err(e))) => {
+                    return Err(err_json(
+                        StatusCode::BAD_REQUEST,
+                        "connector_unavailable",
+                        &e.to_string(),
+                    ))
+                }
+                Ok(Err(e)) => return Err(internal(crate::error::Error::config(e.to_string()))),
+                Err(_) => {
+                    return Err(err_json(
+                        StatusCode::BAD_REQUEST,
+                        "connector_unavailable",
+                        "IMAP 验证超时",
+                    ))
+                }
+            }
+            crate::connectors::oauth::save_credentials(id, &creds).map_err(internal)?;
+            st.runtime
+                .connectors
+                .set_remote(id, &account, true)
+                .map_err(internal)?;
+            let _ = st.runtime.store.append_system_note(&format!(
+                "连接器已连接：{}（{}）",
+                crate::connectors::label(id),
+                account.email
+            ));
+            api_ok(serde_json::json!({
+                "id": id,
+                "connected": true,
+                "pending": false,
+                "email": account.email,
+            }))
+        }
+    }
+}
+
+async fn connector_disconnect(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Json(body): Json<ConnectorIdBody>,
+) -> ApiResult {
+    if !crate::connectors::is_supported(&body.id) {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "unsupported_connector",
+            &format!("不支持的连接器：{}", body.id),
+        ));
+    }
+    if crate::connectors::is_apple(&body.id) {
+        st.runtime
+            .connectors
+            .set_apple(&body.id, false)
+            .map_err(internal)?;
+    } else {
+        for account in st.runtime.connectors.remote_accounts(&body.id) {
+            let _ = crate::connectors::oauth::delete_credentials(&body.id, &account.email);
+        }
+        st.runtime
+            .connectors
+            .clear_remote(&body.id)
+            .map_err(internal)?;
+    }
+    let _ = st.runtime.store.append_system_note(&format!(
+        "连接器已断开：{}",
+        crate::connectors::label(&body.id)
+    ));
+    api_ok(serde_json::json!({ "id": body.id, "connected": false }))
+}
+
 async fn connector_mail_list(
     _auth: Authed,
-    State(_st): State<Arc<ApiState>>,
+    State(st): State<Arc<ApiState>>,
     Query(q): Query<MailListQuery>,
 ) -> ApiResult {
     let limit = q.limit.unwrap_or(5);
     let unread_only = q.unread_only.unwrap_or(true);
-    // osascript 子进程（可达秒级）必须挪出 async 线程。
-    let list = db(move || crate::tools::mail::fetch_apple_mail_list(limit, unread_only)).await?;
+    let Some(source) = st.runtime.connectors.mail_source() else {
+        return Err(connector_not_connected("mail"));
+    };
+    if source == "mail" {
+        // osascript 子进程（可达秒级）必须挪出 async 线程。
+        let list =
+            db(move || crate::tools::mail::fetch_apple_mail_list(limit, unread_only)).await?;
+        return api_ok(list);
+    }
+    let account = st
+        .runtime
+        .connectors
+        .usable_remote_account(source)
+        .ok_or_else(|| connector_not_connected(source))?;
+    let creds = crate::connectors::oauth::load_credentials(source, &account.email)
+        .map_err(internal)?
+        .ok_or_else(|| connector_not_connected(source))?;
+    let (host, port) = crate::connectors::oauth::imap_host_for(source, &account);
+    let task = tokio::task::spawn_blocking(move || {
+        crate::connectors::oauth::imap_list(&creds, &host, port, limit, unread_only)
+    });
+    let list = tokio::time::timeout(std::time::Duration::from_secs(20), task)
+        .await
+        .map_err(|_| err_json(StatusCode::BAD_GATEWAY, "connector_timeout", "读取邮箱超时"))?
+        .map_err(|e| internal(crate::error::Error::config(e.to_string())))?
+        .map_err(|e| {
+            err_json(
+                StatusCode::BAD_GATEWAY,
+                "connector_unavailable",
+                &e.to_string(),
+            )
+        })?;
     api_ok(list)
 }
 
@@ -1533,9 +1971,12 @@ struct LimitQuery {
 
 async fn connector_reminders_list(
     _auth: Authed,
-    State(_st): State<Arc<ApiState>>,
+    State(st): State<Arc<ApiState>>,
     Query(q): Query<LimitQuery>,
 ) -> ApiResult {
+    if !st.runtime.connectors.enabled("reminders") {
+        return Err(connector_not_connected("reminders"));
+    }
     let limit = q.limit.unwrap_or(20);
     let list = crate::tools::reminders::fetch_apple_reminders(limit)
         .await
@@ -1545,9 +1986,12 @@ async fn connector_reminders_list(
 
 async fn connector_calendar_list(
     _auth: Authed,
-    State(_st): State<Arc<ApiState>>,
+    State(st): State<Arc<ApiState>>,
     Query(q): Query<LimitQuery>,
 ) -> ApiResult {
+    if !st.runtime.connectors.enabled("calendar") {
+        return Err(connector_not_connected("calendar"));
+    }
     let limit = q.limit.unwrap_or(20);
     let list = crate::tools::calendar::fetch_today_calendar_events(limit)
         .await
@@ -1576,8 +2020,14 @@ pub fn contract_skeleton() -> &'static str {
 //   POST /v1/device/register | /v1/device/revoke | /v1/device/heartbeat | /v1/device/pubkey
 //   GET  /v1/device/list
 //   POST /v1/auth/ticket
+//   GET  /v1/account/session
+//   POST /v1/account/device/start | /v1/account/logout   （原生专用）
 //   GET  /v1/model/import/scan  POST /v1/model/import/apply
 //   POST /v1/policy/evaluate
+//   GET  /v1/connectors   POST /v1/connector/connect | /v1/connector/disconnect
+//        connect 请求体：{ id, auth?: "oauth"|"password", email?, password?,
+//        imap_host?, imap_port?, device_code? }；oauth 分两步（先拿 user_code /
+//        device_code，用户批准后带 device_code 再 POST 一次）。
 //   GET  /v1/connector/mail/list | /v1/connector/reminders/list | /v1/connector/calendar/list
 //   GET  /v1/federation/inbox | /v1/federation/peers
 //   POST /v1/federation/send | /v1/federation/deliver | /v1/federation/share
@@ -1625,6 +2075,26 @@ export interface SecretStatus {
   configured: boolean
   length?: number | null
   backend: "keychain" | "memory"
+}
+
+/** account.* —— 登录身份（Better Auth）。token 只在本机 Keychain，不下发模块。 */
+export interface AccountSessionView {
+  authenticated: boolean
+  email?: string
+  name?: string
+  image?: string | null
+  user_id?: string
+  expires_at?: string
+  base?: string
+}
+
+export interface AccountDeviceStartView {
+  device_code: string
+  user_code: string
+  verification_uri: string
+  verification_uri_complete?: string | null
+  expires_in: number
+  interval: number
 }
 
 export type ApiResponse<T> =
@@ -1695,7 +2165,7 @@ export interface SyncAcked {
  *        FeatureFlag = { plugin, id, label, enabled }   // 只影响壳 / UI 展示，不参与判定
  *        插件自己的端点在 /v1/x/<plugin_id>/…，不在本骨架内
  *
- * 本机资源（时间线「资源」面板的只读事实；不含密钥，不碰 Keychain）：
+ * 本机资源（右侧工作面板「资源」页的只读事实；不含密钥，不碰 Keychain）：
  *   GET  /v1/resources                     -> { model, plugins: PluginInfo[], tools: ToolInfo[], storage, relay }
  *        model    = { provider, model, base_url: string | null, offline }
  *        ToolInfo = { name, declared_risk: Risk, retryable }

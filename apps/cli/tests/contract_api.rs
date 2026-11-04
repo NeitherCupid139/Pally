@@ -203,6 +203,7 @@ async fn contract_skeleton_lists_current_endpoints() {
         "/v1/federation/send",
         "/v1/federation/inbox",
         "/v1/resources",
+        "/v1/connectors",
     ] {
         assert!(skeleton.contains(path), "契约骨架缺端点 {path}");
     }
@@ -210,7 +211,8 @@ async fn contract_skeleton_lists_current_endpoints() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn resources_view_reports_machine_facts_without_secrets() {
-    // 时间线「资源」面板的数据源：模型 / 插件 / 工具 / 存储都是本机事实，
+    // 右侧工作面板「资源」页的数据源：模型 / 插件 / 工具 / 存储都是本机事实，
+
     // 形状固定；**不得**出现任何密钥字段（有没有 Key 走 secret/status）。
     let (rt, addr, _tmp) = serve().await;
     let token = rt.instance_token.clone();
@@ -243,6 +245,39 @@ async fn resources_view_reports_machine_facts_without_secrets() {
     // 无鉴权必须拒。
     let (status, _) = http(&addr, "GET", "/v1/resources", "wrong", None, false).await;
     assert_eq!(status, 401);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn connectors_require_a_real_grant_before_reading() {
+    let (rt, addr, _tmp) = serve().await;
+    let token = rt.instance_token.clone();
+
+    // 全新数据目录：五项都未连接（macOS 三项 + Gmail / Outlook），不返回假「已连接」。
+    let (status, v) = http(&addr, "GET", "/v1/connectors", &token, None, false).await;
+    assert_eq!(status, 200, "{v}");
+    let list = v["data"]["connectors"].as_array().expect("connectors");
+    assert_eq!(list.len(), 5);
+    for c in list {
+        assert_eq!(c["connected"], false, "默认必须未连接：{c}");
+    }
+
+    // 未连接时真实数据端点必须拒绝，而不是回空数组冒充「没有邮件」。
+    let (status, v) = http(&addr, "GET", "/v1/connector/mail/list", &token, None, false).await;
+    assert_eq!(status, 403, "{v}");
+    assert_eq!(v["error"]["code"], "connector_not_connected");
+
+    // 断开是纯本地授权操作，不需要系统权限；再读状态仍为 false。
+    let (status, v) = http(
+        &addr,
+        "POST",
+        "/v1/connector/disconnect",
+        &token,
+        Some(&serde_json::json!({ "id": "mail" })),
+        false,
+    )
+    .await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["data"]["connected"], false);
 }
 
 #[tokio::test(flavor = "multi_thread")]

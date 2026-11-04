@@ -60,17 +60,6 @@ pub fn run_apple_script(script: &str) -> Result<String> {
     }
 }
 
-/// 把 AppleScript 子进程调用（可达秒级）挪出 tokio worker 线程。
-async fn blocking_script<T, F>(f: F) -> Result<T>
-where
-    T: Send + 'static,
-    F: FnOnce() -> Result<T> + Send + 'static,
-{
-    tokio::task::spawn_blocking(f)
-        .await
-        .map_err(|e| Error::tool("apple_mail", format!("后台线程失败：{e}")))?
-}
-
 /// 获取 Apple Mail 收件箱的未读数与邮件列表。
 pub fn fetch_apple_mail_list(limit: usize, unread_only: bool) -> Result<MailListResult> {
     let limit = limit.clamp(1, 30);
@@ -204,11 +193,10 @@ end tell
     Ok(res)
 }
 
-// ---------------------------------------------------------------------------
-// Tool: mail_list
-// ---------------------------------------------------------------------------
-
-pub struct MailListTool;
+#[derive(Clone)]
+pub struct MailListTool {
+    pub connectors: Arc<crate::connectors::Connectors>,
+}
 
 #[async_trait]
 impl ToolRunner for MailListTool {
@@ -217,7 +205,7 @@ impl ToolRunner for MailListTool {
     }
 
     fn description(&self) -> &str {
-        "读取系统邮件（Apple Mail）收件箱的未读数与最新邮件列表（发件人、主题、时间、ID）。"
+        "读取已连接邮箱收件箱的未读数与最新邮件列表（发件人、主题、时间、ID）。"
     }
 
     fn schema(&self) -> Value {
@@ -253,8 +241,24 @@ impl ToolRunner for MailListTool {
             .map(|n| n as usize)
             .unwrap_or(5);
 
-        let list = blocking_script(move || fetch_apple_mail_list(limit, unread_only)).await?;
-        let mut text = format!("Apple Mail 当前未读邮件数：{} 封。\n", list.unread_count);
+        let connectors = Arc::clone(&self.connectors);
+        let list = tokio::task::spawn_blocking(move || match connectors.mail_source() {
+            Some("mail") => fetch_apple_mail_list(limit, unread_only),
+            Some(source) => {
+                let account = connectors
+                    .usable_remote_account(source)
+                    .ok_or_else(|| Error::tool("mail_list", "邮箱账号不在本机"))?;
+                let creds = crate::connectors::oauth::load_credentials(source, &account.email)?
+                    .ok_or_else(|| Error::tool("mail_list", "邮箱凭据不在本机"))?;
+                let (host, port) = crate::connectors::oauth::imap_host_for(source, &account);
+                crate::connectors::oauth::imap_list(&creds, &host, port, limit, unread_only)
+            }
+            None => Err(Error::tool("mail_list", "没有已连接的邮箱")),
+        })
+        .await
+        .map_err(|e| Error::tool("mail_list", format!("后台任务失败：{e}")))??;
+
+        let mut text = format!("当前未读邮件数：{} 封。\n", list.unread_count);
         if list.messages.is_empty() {
             text.push_str("收件箱中没有匹配的邮件。");
         } else {
@@ -290,7 +294,10 @@ impl ToolRunner for MailListTool {
 // Tool: mail_read
 // ---------------------------------------------------------------------------
 
-pub struct MailReadTool;
+#[derive(Clone)]
+pub struct MailReadTool {
+    pub connectors: Arc<crate::connectors::Connectors>,
+}
 
 #[async_trait]
 impl ToolRunner for MailReadTool {
@@ -299,7 +306,7 @@ impl ToolRunner for MailReadTool {
     }
 
     fn description(&self) -> &str {
-        "读取 Apple Mail 中指定邮件 ID 的详细正文与发件信息。"
+        "读取已连接邮箱中指定邮件 ID 的详细正文与发件信息。"
     }
 
     fn schema(&self) -> Value {
@@ -325,9 +332,27 @@ impl ToolRunner for MailReadTool {
         let Some(id) = params.get("id").and_then(|v| v.as_str()) else {
             return Err(Error::tool("mail_read", "缺少必须参数 id"));
         };
-
         let id = id.to_string();
-        let details = blocking_script(move || read_apple_mail(&id)).await?;
+        let connectors = Arc::clone(&self.connectors);
+        let details = tokio::task::spawn_blocking(move || {
+            if id.starts_with("imap-") {
+                let source = connectors
+                    .mail_source()
+                    .filter(|s| *s != "mail")
+                    .ok_or_else(|| Error::tool("mail_read", "没有已连接的第三方邮箱"))?;
+                let account = connectors
+                    .usable_remote_account(source)
+                    .ok_or_else(|| Error::tool("mail_read", "邮箱账号不在本机"))?;
+                let creds = crate::connectors::oauth::load_credentials(source, &account.email)?
+                    .ok_or_else(|| Error::tool("mail_read", "邮箱凭据不在本机"))?;
+                let (host, port) = crate::connectors::oauth::imap_host_for(source, &account);
+                crate::connectors::oauth::imap_read(&creds, &host, port, &id)
+            } else {
+                read_apple_mail(&id)
+            }
+        })
+        .await
+        .map_err(|e| Error::tool("mail_read", format!("后台任务失败：{e}")))??;
         let text = format!(
             "主题: {}\n发件人: {}\n时间: {}\n\n正文:\n{}",
             details["subject"].as_str().unwrap_or(""),
@@ -349,7 +374,10 @@ impl ToolRunner for MailReadTool {
 // Tool: mail_send
 // ---------------------------------------------------------------------------
 
-pub struct MailSendTool;
+#[derive(Clone)]
+pub struct MailSendTool {
+    pub connectors: Arc<crate::connectors::Connectors>,
+}
 
 #[async_trait]
 impl ToolRunner for MailSendTool {
@@ -358,7 +386,7 @@ impl ToolRunner for MailSendTool {
     }
 
     fn description(&self) -> &str {
-        "通过 Apple Mail 发送邮件或创建草稿。发信是 R2 敏感操作，需经过审批闸门确认。"
+        "通过已连接邮箱发送邮件或创建草稿。发信是 R2 敏感操作，需经过审批闸门确认。"
     }
 
     fn schema(&self) -> Value {
@@ -379,7 +407,7 @@ impl ToolRunner for MailSendTool {
                 },
                 "draft_only": {
                     "type": "boolean",
-                    "description": "若为 true，则仅保存为 Apple Mail 草稿，不直接发送（默认 false）"
+                    "description": "若为 true，则仅保存为草稿，不直接发送（默认 false；第三方邮箱暂不支持草稿）"
                 }
             },
             "required": ["to", "subject", "body"]
@@ -417,17 +445,45 @@ impl ToolRunner for MailSendTool {
             return Err(Error::tool("mail_send", "收件人地址不能为空"));
         }
 
-        let res = blocking_script({
+        let connectors = Arc::clone(&self.connectors);
+        let (res, via) = tokio::task::spawn_blocking({
             let to = to.clone();
             let subject = subject.clone();
             let body = body.clone();
-            move || send_apple_mail(&to, &subject, &body, draft_only)
+            move || {
+                let source = connectors
+                    .mail_source()
+                    .ok_or_else(|| Error::tool("mail_send", "没有已连接的邮箱"))?;
+                if source == "mail" {
+                    let res = send_apple_mail(&to, &subject, &body, draft_only)?;
+                    return Ok::<_, Error>((res, "Apple Mail".to_string()));
+                }
+                if draft_only {
+                    return Err(Error::tool(
+                        "mail_send",
+                        "第三方邮箱暂不支持草稿；请设 draft_only=false 直接发送",
+                    ));
+                }
+                let account = connectors
+                    .usable_remote_account(source)
+                    .ok_or_else(|| Error::tool("mail_send", "邮箱账号不在本机"))?;
+                let creds = crate::connectors::oauth::load_credentials(source, &account.email)?
+                    .ok_or_else(|| Error::tool("mail_send", "邮箱凭据不在本机"))?;
+                let (host, _port) = crate::connectors::oauth::imap_host_for(source, &account);
+                let smtp_host = host.replacen("imap.", "smtp.", 1);
+                let smtp_port = if source == "outlook" { 587 } else { 465 };
+                let res = crate::connectors::oauth::smtp_send(
+                    &creds, &smtp_host, smtp_port, &to, &subject, &body,
+                )?;
+                Ok((res, smtp_host))
+            }
         })
-        .await?;
+        .await
+        .map_err(|e| Error::tool("mail_send", format!("后台任务失败：{e}")))??;
         let text = if draft_only {
             format!("已成功为收件人 <{}> 创建邮件草稿：《{}》", to, subject)
         } else {
-            format!("已成功通过 Apple Mail 发送邮件给 <{}>：《{}》", to, subject)
+            format!("已成功通过 {} 发送邮件给 <{}>：《{}》", via, to, subject)
         };
 
         Ok(ToolOutcome {
@@ -437,6 +493,7 @@ impl ToolRunner for MailSendTool {
                 "subject": subject,
                 "draft_only": draft_only,
                 "result": res,
+                "via": via,
             }),
             is_error: false,
             terminate: false,
@@ -445,10 +502,14 @@ impl ToolRunner for MailSendTool {
 }
 
 /// 导出 Mail 相关工具集合。
-pub fn mail_toolset() -> Vec<Arc<dyn ToolRunner>> {
+pub fn mail_toolset(connectors: Arc<crate::connectors::Connectors>) -> Vec<Arc<dyn ToolRunner>> {
     vec![
-        Arc::new(MailListTool),
-        Arc::new(MailReadTool),
-        Arc::new(MailSendTool),
+        Arc::new(MailListTool {
+            connectors: Arc::clone(&connectors),
+        }),
+        Arc::new(MailReadTool {
+            connectors: Arc::clone(&connectors),
+        }),
+        Arc::new(MailSendTool { connectors }),
     ]
 }
