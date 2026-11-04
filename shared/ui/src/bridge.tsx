@@ -279,6 +279,17 @@ export function cancelTask(taskId: string) {
   bridgeCommand("cancelTask", { taskId })
 }
 
+/** 清除会话的最近一次结果（详情页展示失败原因；成功静默）。 */
+export const sessionClearResult = signal<{ taskId: string; ok: boolean; error: string | null } | null>(
+  null,
+)
+
+/** 清除某个任务的对话 session（终态任务才可清；running 由 CLI 拒绝）。 */
+export function clearTaskSession(taskId: string) {
+  sessionClearResult.set(null)
+  bridgeCommand("clearSession", { taskId })
+}
+
 const PallyBridge = nativeComponent<
   { ref?: unknown },
   {
@@ -289,10 +300,11 @@ const PallyBridge = nativeComponent<
     taskDetail: string
     connectorResult: string
     accountResult: string
+    sessionCleared: string
   }
 >("PallyBridge", {
   props: [],
-  events: ["snapshot", "heartbeat", "modelImports", "modelImportDone", "taskDetail", "connectorResult", "accountResult"],
+  events: ["snapshot", "heartbeat", "modelImports", "modelImportDone", "taskDetail", "connectorResult", "accountResult", "sessionCleared"],
 })
 
 type BridgeRef = { command?: (name: string, args?: unknown) => void }
@@ -548,6 +560,18 @@ export function PallyBridgeView() {
         accountError.set("登录失败")
       }
     },
+    onSessionCleared: (data: string) => {
+      try {
+        const r = JSON.parse(data) as { ok?: boolean; id?: string; error?: string | null }
+        sessionClearResult.set({
+          taskId: typeof r.id === "string" ? r.id : "",
+          ok: r.ok === true,
+          error: r.ok === true ? null : r.error || "清除会话失败",
+        })
+      } catch {
+        /* 坏帧丢弃 */
+      }
+    },
     onModelImports: (data: string) => {
       try {
         const items = JSON.parse(data) as ModelImportCandidate[]
@@ -603,6 +627,7 @@ export function bridgeCommand(
     | "modelImportApply"
     | "cancelTask"
     | "steerTask"
+    | "clearSession"
     | "taskDetail"
     | "suggestDecide"
     | "fedMarkRead"

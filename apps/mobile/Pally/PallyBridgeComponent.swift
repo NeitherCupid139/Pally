@@ -158,6 +158,20 @@ final class PallyBridgeComponent: NSObject, NshComponent {
             IPCClient.shared.cancelTask(taskId) { result in
                 if case .failure(let e) = result { NSLog("pally: 取消任务失败：\(e.message)") }
             }
+        case "clearSession":
+            guard let taskId = args?["taskId"] as? String else { return }
+            IPCClient.shared.clearSession(taskId) { [weak self] result in
+                guard let self else { return }
+                var payload: [String: Any] = ["ok": false, "id": taskId]
+                switch result {
+                case .failure(let e): payload["error"] = e.message
+                case .success: payload["ok"] = true
+                }
+                if let j = try? JSONSerialization.data(withJSONObject: payload),
+                   let json = String(data: j, encoding: .utf8) {
+                    self.ctx.emit("sessionCleared", json)
+                }
+            }
         case "steerTask":
             guard let taskId = args?["taskId"] as? String else { return }
             IPCClient.shared.steerTask(taskId) { result in

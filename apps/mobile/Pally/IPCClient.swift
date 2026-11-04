@@ -452,13 +452,10 @@ final class IPCClient {
         }
     }
 
-    /// 建任务并后台执行（`task.run`）。状态由轮询 `taskList` 呈现；
-    /// 停在审批闸门时由原生审批界面决定（P0.11 边界）。
-    /// 建任务并后台执行（`task.run`）。
+    /// 发一条聊天消息（`task.chat`）：CLI 自己判定并入当前任务还是新建任务。
     ///
-    /// `title` 必须带 `bot:<id>:<prompt>` 前缀（与桌面桥同形）：UI 靠它把
-    /// 任务与会话绑定——回填助手回复、清除排队项、引导/取消都依赖这个标记。
-    /// 早期 iOS 没带 title，任务与会话形同陌路（回复永远进不了聊天）。
+    /// `title` 带 `bot:<id>:<prompt>` 前缀（与桌面桥同形）：UI 靠它把任务与
+    /// 会话绑定——回填助手回复、清除排队项、引导/取消都依赖这个标记。
     func createTask(
         prompt: String,
         botId: String?,
@@ -473,13 +470,41 @@ final class IPCClient {
         }
         let body: [String: Any] = [
             "schema_version": 1,
-            "idempotency_key": "bridge-create-\(Int(Date().timeIntervalSince1970 * 1000))",
+            // 稳定幂等键：同一（bot, prompt, mode）重试复用，避免重复建任务。
+            "idempotency_key": "bridge-chat-\(Int(Date().timeIntervalSince1970 / 60))-\(stableHash("\(botId ?? ""):\(prompt):\(mode)"))",
             "client": "ios-bridge",
             "prompt": prompt,
+            "bot_id": botId ?? NSNull(),
             "title": title,
             "mode": mode,
         ]
-        request("POST", "v1/task/run", body: body, nativeOnly: false) { result in
+        request("POST", "v1/task/chat", body: body, nativeOnly: false) { result in
+            switch result {
+            case .failure(let e): completion(.failure(e))
+            case .success: completion(.success(()))
+            }
+        }
+    }
+
+    /// 稳定字符串哈希（FNV-1a 64，只用于幂等键命名，不作安全凭证）。
+    private func stableHash(_ s: String) -> String {
+        var h: UInt64 = 0xcbf29ce484222325
+        for b in s.utf8 {
+            h ^= UInt64(b)
+            h = h &* 0x100000001b3
+        }
+        return String(h, radix: 16)
+    }
+
+    /// 清除某任务的对话 session（UI `clearSession`）。
+    func clearSession(_ taskId: String, completion: @escaping (Result<Void, IPCError>) -> Void) {
+        let body: [String: Any] = [
+            "schema_version": 1,
+            "idempotency_key": "clear-session-\(taskId)",
+            "client": "ios-bridge",
+            "task_id": taskId,
+        ]
+        request("POST", "v1/task/session/clear", body: body, nativeOnly: false) { result in
             switch result {
             case .failure(let e): completion(.failure(e))
             case .success: completion(.success(()))

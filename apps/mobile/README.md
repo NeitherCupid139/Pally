@@ -43,11 +43,11 @@ Swift + UIKit。主界面嵌入 NSH（[https://nsh.dev/](https://nsh.dev/)）的
    - `PallyBridge`（`PallyBridgeComponent`）：每 2s 探测
      `GET /v1/sync/latest`，事件 id 前进才拉快照，变化时
      `emit("snapshot", JSON 字符串)`；空闲但探测成功时 `emit("heartbeat", …)`；
-     命令与桌面桥同形：`createTask`、
+     命令与桌面桥同形：`createTask`（`POST /v1/task/chat`，分组由 CLI 判定）、
      `modelImportScan`、`modelImportApply`、`decideApproval`、`cancelTask`、
-     `steerTask`、`taskDetail`、`suggestDecide`、`fedMarkRead`、`fedShare`、
+     `clearSession`、`steerTask`、`taskDetail`、`suggestDecide`、`fedMarkRead`、`fedShare`、
      `connectorConnect`、`connectorDisconnect`；回推 `modelImports` /
-     `modelImportDone` / `taskDetail` / `suggestDecided` / `connectorResult`。
+     `modelImportDone` / `taskDetail` / `suggestDecided` / `connectorResult` / `sessionCleared`。
      审批决定只弹原生界面。
    - `PallyProminentGlassButton`：composer 发送键的 prominent 玻璃；iOS 26 以下
      返回空视图，模块按能力探针回退 TSX。

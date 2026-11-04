@@ -62,20 +62,44 @@ const CLI_KIND: Record<string, { kind: "needs" | "working" | "done"; detail: str
   interrupted: { kind: "done", detail: "被中断" },
 }
 
-/** 本机任务 → 看板行（`liveTasks` 是宿主推来的真实快照）。 */
-export function cliTasks(tasks: { id: string; title: string; state: string; needs_human: boolean }[]): Task[] {
+/** 桥任务标题前缀 `bot:<id>:<text>` 的安全解析：只切前两刀，
+ *  后续 prompt / 摘要里出现冒号不会把 botId 截断。
+ *  `[steer]` 是 UI 排队条的旧标记，保留识别。 */
+export function parseCliTaskTitle(title: string): { botId: string | null; steer: boolean; text: string } {
+  if (!title.startsWith("bot:")) return { botId: null, steer: false, text: title }
+  const rest = title.slice(4)
+  const i = rest.indexOf(":")
+  if (i < 0) return { botId: rest || null, steer: false, text: "" }
+  const botId = rest.slice(0, i)
+  let text = rest.slice(i + 1)
+  let steer = false
+  if (text.startsWith("[steer]:")) {
+    steer = true
+    text = text.slice(8)
+  } else if (text === "[steer]") {
+    steer = true
+    text = ""
+  }
+  return { botId: botId || null, steer, text }
+}
+
+/** 本机任务 → 看板行（`liveTasks` 是宿主推来的真实快照）。
+ *  `findBot` 按 `bot:<id>` 前缀回查真实助理：任务卡显示助理名而不是
+ *  统一的中性身份「本机 pally」，看板卡也能点进对应会话。 */
+export function cliTasks(
+  tasks: { id: string; title: string; state: string; needs_human: boolean }[],
+  findBot?: (id: string) => Bot | undefined,
+): Task[] {
   return tasks.map((t) => {
     const meta = CLI_KIND[t.needs_human ? "waiting_approval" : t.state] ?? {
       kind: "working" as const,
       detail: t.state,
     }
-    const cleanTitle = t.title.startsWith("bot:")
-      ? t.title.split(":").slice(2).join(":")
-      : t.title
+    const parsed = parseCliTaskTitle(t.title)
     return {
-      bot: CLI_BOT,
+      bot: (parsed.botId && findBot?.(parsed.botId)) || CLI_BOT,
       kind: meta.kind,
-      title: cleanTitle || "(未命名任务)",
+      title: parsed.text || "(未命名任务)",
       detail: meta.detail,
     }
   })

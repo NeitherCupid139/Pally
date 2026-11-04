@@ -1,6 +1,8 @@
 // 跨端 UI 逻辑层（headless，`nsh test`）：在独立引擎上打开 App，
 // 不依赖宿主壳与显示器。验证**界面逻辑与可达性**；像素观感仍靠真机/窗口人工验收。
 import { expect, open, test } from "nsh/test"
+import { cliTasks, parseCliTaskTitle } from "../src/components/Tasks"
+import type { Bot } from "../src/data"
 
 const ENTRY = new URL("../App.tsx", import.meta.url).pathname
 const HOME_MARK = "等待处理"
@@ -65,4 +67,33 @@ test("时间线仍可从对话页顶部的助理弹层查看", async () => {
   await app.waitFor("详情")
   const texts = app.texts().join(" ")
   expect(texts.includes("时间线")).toBe(true)
+})
+
+test("本机任务按 bot 前缀显示真实助理名，且冒号不截断标题", () => {
+  const parsed = parseCliTaskTitle("bot:b1:整理：季度报告")
+  expect(parsed.botId).toBe("b1")
+  expect(parsed.text).toBe("整理：季度报告")
+  expect(parsed.steer).toBe(false)
+
+  const alex: Bot = {
+    id: "b1",
+    name: "Alex",
+    color: "#141414",
+    shape: "round",
+    face: "dots",
+    status: "idle",
+    time: "",
+    messages: [],
+  }
+  const tasks = cliTasks(
+    [
+      { id: "t1", title: "bot:b1:整理：季度报告", state: "succeeded", needs_human: false },
+      { id: "t2", title: "临时任务", state: "running", needs_human: false },
+    ],
+    (id) => (id === "b1" ? alex : undefined),
+  )
+  expect(tasks[0].bot.name).toBe("Alex")
+  expect(tasks[0].title).toBe("整理：季度报告")
+  expect(tasks[1].bot.name).toBe("本机 pally")
+  expect(tasks[1].title).toBe("临时任务")
 })

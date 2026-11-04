@@ -33,7 +33,7 @@ import { CHOICES } from "./src/components/onboarding/tiers"
 import { SettingsDialog, SettingsPage } from "./src/components/Settings"
 import Sidebar from "./src/components/Sidebar"
 import SidePanel, { type SidePanelTab } from "./src/components/SidePanel"
-import TasksPage, { cliTasks, deriveTasks, type Task, type Tab } from "./src/components/Tasks"
+import TasksPage, { cliTasks, deriveTasks, parseCliTaskTitle, type Task, type Tab } from "./src/components/Tasks"
 import type { AppId, Bot, Message, Prefs } from "./src/data"
 import { DEFAULT_PREFS, INITIAL_CONNECTIONS, MAX_PINS } from "./src/data"
 import { clock, uid, useIsDesktop } from "./src/lib"
@@ -435,11 +435,11 @@ export function App(): JSX.Element {
 
     for (const t of tasks) {
       if (t.title && t.title.startsWith("bot:")) {
-        const parts = t.title.split(":")
-        const botId = parts[1]
+        const parsed = parseCliTaskTitle(t.title)
+        const botId = parsed.botId
         if (!botId) continue
-        const isSteer = parts[2] === "[steer]"
-        const promptText = isSteer ? parts.slice(3).join(":") : parts.slice(2).join(":")
+        const isSteer = parsed.steer
+        const promptText = parsed.text
 
         if (t.state === "running" || t.state === "queued") {
           typingMap[botId] = true
@@ -672,7 +672,7 @@ export function App(): JSX.Element {
   // 派生任务全仓算一次：TabBar 徽标 / 对话页时间线弹层 / 首页看板各自全扫太浪费（C-47）。
   // 本机 CLI 任务（宿主桥快照）与 bot 派生任务同表：本机任务排前面（它们是真的）。
   const derivedTasks = computed<Task[]>(() => [
-    ...cliTasks(liveTasks()),
+    ...cliTasks(liveTasks(), (id) => bots().find((b) => b.id === id)),
     ...deriveTasks(bots(), typing()),
   ])
   const needsCount = () => derivedTasks().filter((t) => t.kind === "needs").length

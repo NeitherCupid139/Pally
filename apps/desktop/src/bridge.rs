@@ -116,10 +116,21 @@ impl NativeComponent for PallyBridge {
                 }
                 let bot_id = args["botId"].as_str().map(str::to_string);
                 let mode = args["mode"].as_str().unwrap_or("queue").to_string();
+                // 稳定幂等键：同一（bot, prompt, mode）重试必须复用，
+                // 否则网络抖动会建出两个任务（AGENTS.md §3 幂等纪律）。
+                let idempotency_key = format!(
+                    "bridge-chat:{:x}",
+                    stable_hash(&format!(
+                        "{}:{}:{}",
+                        bot_id.as_deref().unwrap_or(""),
+                        prompt,
+                        mode
+                    ))
+                );
                 // 阻塞 IPC 不进主线程。
                 std::thread::spawn(move || {
                     let Ok(ep) = ipc::Endpoint::discover() else {
-                        eprintln!("pally: CLI 未运行（先 `pally serve`），任务未创建");
+                        eprintln!("pally: CLI 未运行（先 `pally serve`），消息未发送");
                         return;
                     };
                     let title = match &bot_id {
@@ -132,17 +143,52 @@ impl NativeComponent for PallyBridge {
                         }
                         None => prompt.clone(),
                     };
+                    // `task.chat`：CLI 自己判定并入当前任务还是开新任务，
+                    // 并给新任务起摘要名。壳不做业务判定（铁律 1）。
                     let body = json!({
                         "schema_version": 1,
-                        "idempotency_key": format!("bridge-create-{}", now_ms()),
+                        "idempotency_key": idempotency_key,
                         "client": "desktop-bridge",
                         "prompt": prompt,
+                        "bot_id": bot_id,
                         "title": title,
                         "mode": mode,
                     });
-                    if let Err(e) = ipc::request(&ep, "POST", "/v1/task/run", Some(&body), false) {
-                        eprintln!("pally: 建任务失败：{e}");
+                    if let Err(e) = ipc::request(&ep, "POST", "/v1/task/chat", Some(&body), false) {
+                        eprintln!("pally: 发消息失败：{e}");
                     }
+                });
+            }
+            "clearSession" => {
+                let Some(task_id) = args["taskId"].as_str().map(str::to_string) else {
+                    return;
+                };
+                let ctx = self.ctx.clone();
+                std::thread::spawn(move || {
+                    let mut payload = json!({ "ok": false, "id": task_id, "error": null });
+                    match ipc::Endpoint::discover() {
+                        Ok(ep) => {
+                            let body = json!({ "schema_version": 1, "task_id": task_id });
+                            match ipc::request(
+                                &ep,
+                                "POST",
+                                "/v1/task/session/clear",
+                                Some(&body),
+                                false,
+                            ) {
+                                Ok(v) => {
+                                    payload["ok"] = json!(true);
+                                    payload["cleared"] = v["data"]["cleared"].clone();
+                                }
+                                Err(e) => payload["error"] = json!(e),
+                            }
+                        }
+                        Err(e) => payload["error"] = json!(e),
+                    }
+                    ctx.emit(
+                        "sessionCleared",
+                        serde_json::Value::String(payload.to_string()),
+                    );
                 });
             }
             "modelImportScan" => {
@@ -687,6 +733,16 @@ fn fetch_approval(id: &str) -> Option<serde_json::Value> {
         .iter()
         .find(|a| a["id"].as_str() == Some(id))
         .cloned()
+}
+
+/// 稳定字符串哈希（DefaultHasher 算法在同一 Rust 版本内确定）。
+/// 只用于**幂等键**命名，不用作安全凭证。
+fn stable_hash(s: &str) -> u64 {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    s.hash(&mut h);
+    h.finish()
 }
 
 fn now_ms() -> u128 {

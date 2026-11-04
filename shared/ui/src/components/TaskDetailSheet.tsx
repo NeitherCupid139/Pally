@@ -16,12 +16,14 @@ import { AlertDialog, BottomSheet } from "../../../components/src/kit/kit-overla
 import { StyledButton } from "../../../components/src/kit/kit"
 import { Icons } from "../../../components/src/Icons"
 import {
+  bridgeCommand,
   cancelTask,
+  clearTaskSession,
   liveApprovals,
   requestTaskDetail,
+  sessionClearResult,
   taskDetail,
   taskDetailLoading,
-  bridgeCommand,
   type LiveTask,
 } from "../bridge"
 
@@ -110,6 +112,15 @@ export default function TaskDetailSheet(props: {
     const s = task()?.state
     return s === "queued" || s === "running" || s === "waiting_approval"
   })
+  /** 只有终态任务可清会话（CLI 侧同样拒绝非终态，双保险）。 */
+  const clearable = computed(() => {
+    const s = task()?.state
+    return !!s && !["queued", "running", "waiting_approval", "interrupted"].includes(s)
+  })
+  const clearError = computed(() => {
+    const r = sessionClearResult()
+    return r && r.taskId === task()?.id && !r.ok ? r.error : null
+  })
   // 取消是二次确认（AlertDialog 承担，与侧栏删除同一套交互）。
   const confirmCancel = signal(false)
 
@@ -151,7 +162,18 @@ export default function TaskDetailSheet(props: {
                   onPress={() => confirmCancel.set(true)}
                 />
               </If>
+              <If when={clearable()}>
+                <StyledButton
+                  label="清除会话"
+                  variant={2}
+                  size="sm"
+                  onPress={() => clearTaskSession(task()?.id ?? "")}
+                />
+              </If>
             </View>
+            <If when={!!clearError()}>
+              <Text style={{ fontSize: 12, color: "#B42318" }}>{clearError()}</Text>
+            </If>
             <Text style={{ fontSize: 16, fontWeight: "600", letterSpacing: -0.2, lineHeight: 22 }}>
               {task()?.title || "…"}
             </Text>
