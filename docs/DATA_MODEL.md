@@ -500,6 +500,8 @@ AND expires_at > now AND EXISTS (SELECT 1 FROM json_each(fields) WHERE value = ?
 - **正文留在这里**：对话正文只在 session JSONL；业务表默认不落正文（§4.3）。
 - **恢复语义不自动重放**：`interrupted` 任务需人工 `pally task resume|abandon`；
   session 只提供「恢复到哪一帧」，是否继续由人或策略决定。
+- **续跑读回**：`Sessions::read_transcript` 按时间顺序读 user / assistant 文本（含 `pally.transcript` custom 条目），供 `task.continue` 注入同一任务的下一轮；任务行与 `session_id` 不变。
+- **可显式清除**：`pally task clear-session <id>` / `POST /v1/task/session/clear` 删除整份 JSONL；只有终态任务允许（`running` / `waiting_approval` / `interrupted` 是恢复单位）。任务行、`task_events` 审计与状态不受影响；之后再续跑 / 重跑会由 `open_or_create` 重建。
 
 ---
 

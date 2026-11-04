@@ -110,7 +110,7 @@ flowchart TB
 | Task Scheduler | `Runtime::create_task` / `run_task`；`api/server.rs::task_run` | `serve` 为每个 `task.run` 起一个 `tokio::spawn`；无持久队列 / 限流（§10） |
 | DAG 准入调度 | `apps/cli/src/runtime/scheduler.rs` | `tick` 做准入判定与失败传播；`is_admissible` 供 `run_task` 预检；唯一读取 `task_deps` 的地方 |
 | 任务状态机 | `apps/cli/src/runtime/task.rs`；`Store::transition` | 9 个状态、合法转移表、终态与 `needs_human` 判定 |
-| Session | `apps/cli/src/session/mod.rs`；`engine::harness` | session 树 + JSONL 增量落盘、加载、撕裂尾帧修复 |
+| Session | `apps/cli/src/session/mod.rs`；`engine::harness` | session 树 + JSONL 增量落盘、加载、撕裂尾帧修复；`read_transcript` 供续跑注入历史，`remove` 供终态任务清除会话 |
 | Policy Engine | `apps/cli/src/policy/mod.rs` | R0–R3 确定性分级、上调规则、`evaluate_with_floor`、授权匹配 |
 | Approval Service | `apps/cli/src/approval/mod.rs` | 绑定 `action + resource + params_hash + expiry`、TTL、幂等决定、`sweep_expired` |
 | Event Store | `apps/cli/src/store/mod.rs`（`task_events`） | 追加事件、per-task 单调 `seq`、`schema_version` |
@@ -439,14 +439,24 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 - 已存在时 `JsonlSessionStorage::load`：重放已提交记录，并由 harness 修复撕裂的尾帧（torn tail repair）。
 - `append_transcript` 的写入顺序是「先用户、后模型输出」：`run_task` 在驱动 Agent Loop 之前先把用户 prompt 落盘，因此崩溃后至少能恢复「问过什么」。
 - 用户消息以 `append_message` 写入；助手消息作为自定义条目 `pally.transcript` 写入（`role` + `text`）。
+- `Sessions::read_transcript` 按 `OldestFirst` 读回 user / assistant 文本（含 `pally.transcript`），供 `task.continue` 注入历史。
 - 每条 append 独立提交，不会出现半截消息。
+- `Sessions::remove` 删除整份 JSONL（幂等）；只有**终态任务**允许清除，`running` / `waiting_approval` / `interrupted` 拒绝（会话是崩溃恢复单位）。
 
 ### 9.4 恢复语义的边界
 
 - `Runtime::run_task` 对 `queued` 与 `interrupted` 都会先转 `running`，然后**重新打开 session、再次追加同一条用户输入、整轮重跑 Agent Loop**。
-- `engine::run` 每次都用新的 `pally-<uuid>` 作为 `AgentBuilder` 的 session id；**加载到的历史 JSONL 不会注入本轮上下文**。因此 session 承担的是「记录 + 崩溃恢复单位」，不是「对话续跑的输入」。
+- `engine::run`（`run_task` 路径）每次都用新的 `pally-<uuid>` 作为 `AgentBuilder` 的 session id；**崩溃重跑不会注入历史**，仍是「同一 prompt 重来」。
+- 对话续跑走独立路径：`task.chat` / `task.continue` → `Runtime::continue_task` → `engine::run_continue`，读取 `Sessions::read_transcript`（user / assistant 文本）后与新消息一起作为初始 transcript 注入（不新增状态转移边，任务保持非终态并复用同一行）。
 - 重跑时副作用不会重复：所有工具调用都经 `Executor`，幂等键按步序区分（§7.3、§8）。
 - `pally task resume` 只做 `interrupted → running` 的状态转移，不会自己启动执行；CLI 没有把已存在任务重新送入 `run_task` 的子命令。
+
+### 9.5 对话任务的分组、命名与清除
+
+- **分组判定在 CLI**：`POST /v1/task/chat` 按 `bot:<id>:` 前缀找 `queued` / `running` 任务；`Runtime::classify_message` 用模型判定「延续 / 新任务」，判定结果落审计 note。离线 / 缺 Key / 模型失败回落确定性规则（最近一条同 bot 的可续任务），不阻塞消息。
+- **续跑**：命中已有任务 → `Runtime::continue_task`：同一 `tasks` 行、同一 session；`queued` 先转 `running`。`waiting_approval` / `interrupted` / 终态任务拒绝（审批闸门与人工恢复不能被续跑绕过，也不新增状态转移边）。
+- **摘要命名**：新任务首轮成功后 `Runtime::summarize_title` 用模型生成 ≤20 字任务名，保留 `bot:<id>:` 前缀（三端靠它绑定会话），原名写入审计 note；faux / 失败保持 `create_task` 的 prompt 前 40 字缺省名。
+- **清除会话**：`pally task clear-session <id>` 与 `POST /v1/task/session/clear` 共用 `Runtime::clear_task_session`；只允许终态任务，删 JSONL 但保留任务行 / 审计 / 状态。
 
 ---
 
@@ -570,7 +580,7 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 | E1 | 无持久队列、无并发上限、无背压 | `queued` 任务不会被自动领取；`serve` 的并发随请求增长 | `runtime/mod.rs::create_task`；`api/server.rs::task_run` |
 | E2 | `ExecOutcome` 无「未知」态 | 未知结果靠 `unknown:` 标记 + 审批升级表达，不是独立状态 | `tools/mod.rs::ExecOutcome` |
 | E3 | 无自动重试循环 | `retryable` 只影响「结果未知」后的放行/升级 | `Registry::is_retryable`；`Executor::execute` |
-| E4 | session 历史不注入本轮上下文 | 崩溃重跑是「同一 prompt 重来」，不是「接着聊」 | `loop/mod.rs::run`（每次新 `pally-<uuid>` session id） |
+| E4 | 崩溃重跑不注入历史 | `run_task` 重跑仍是「同一 prompt 重来」；对话续跑（`task.continue`）才读回 transcript 并注入 | `loop/mod.rs::run` / `run_continue`；`runtime/mod.rs::continue_task` |
 | E5 | 本地 IPC 只有 loopback TCP，UDS 未实现 | 口径见 `PRD.md` §6.3，落地见 `API_SPEC.md` §2 | `config.validate`；`api/server.rs` |
 | E6 | `pally task resume` 只改状态 | 恢复后需重新触发执行（无 CLI 子命令直接重跑） | `runtime/mod.rs::resume`；`cli/commands/task.rs` |
 | E7 | MCP 懒加载首调可阻塞至 60s | `pally serve` 启动预热一次规避首笔调用阻塞 | `mcp/mod.rs`；`api/server.rs` 预热 |

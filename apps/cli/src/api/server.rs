@@ -23,8 +23,8 @@ use crate::api::{
     DeviceRegistered, DeviceRevoke, DeviceSetPubkey, DeviceTicketRequest, DeviceView, EventView,
     FederationDeliver, FederationQueued, FederationSend, ModelImportApply, ModelImported,
     PolicyProbe, PolicyResult, SecretSet, SuggestDecide, SuggestDecided, SuggestionView, SyncAck,
-    SyncAcked, TaskCreate, TaskCreated, TaskList, TaskRun, TaskView, TicketIssued,
-    CONTRACT_VERSION,
+    SyncAcked, TaskChat, TaskChatResult, TaskContinue, TaskCreate, TaskCreated, TaskList, TaskRun,
+    TaskSessionClear, TaskSessionCleared, TaskView, TicketIssued, CONTRACT_VERSION,
 };
 use crate::runtime::Runtime;
 
@@ -166,6 +166,9 @@ impl Server {
             .route("/v1/task/show", get(task_show))
             .route("/v1/task/cancel", post(task_cancel))
             .route("/v1/task/steer", post(task_steer))
+            .route("/v1/task/continue", post(task_continue))
+            .route("/v1/task/session/clear", post(task_session_clear))
+            .route("/v1/task/chat", post(task_chat))
             .route("/v1/task/resume", post(task_resume))
             .route("/v1/task/abandon", post(task_abandon))
             .route("/v1/task/dep", post(task_dep))
@@ -622,6 +625,95 @@ async fn task_run(
     })
 }
 
+/// `task.chat`：聊天闭环入口。CLI 决定这条消息并入已有任务（续跑）还是
+/// 新建任务——判定在业务层（模型判定 + 确定性回落），壳只转发意图。
+async fn task_chat(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Json(req): Json<TaskChat>,
+) -> ApiResult {
+    if req.prompt.trim().is_empty() {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+            "prompt 不能为空",
+        ));
+    }
+    let rt = Arc::clone(&st.runtime);
+    let offline = st.offline;
+    let classified = rt
+        .classify_message(req.bot_id.as_deref(), &req.prompt)
+        .await
+        .map_err(internal)?;
+    if let Some(task_id) = classified {
+        let rt_spawn = Arc::clone(&rt);
+        let tid = task_id.clone();
+        let message = req.prompt.clone();
+        tokio::spawn(async move {
+            if let Err(e) = rt_spawn.continue_task(&tid, &message, offline).await {
+                tracing::warn!(target: "pally::api", task = %tid, "任务续跑失败：{e}");
+            }
+        });
+        let task = rt
+            .store
+            .get_task(&task_id)
+            .map_err(internal)?
+            .ok_or_else(|| internal(crate::error::Error::store("任务不存在")))?;
+        return api_ok(TaskChatResult {
+            continued: true,
+            task: TaskView::from(&task),
+        });
+    }
+    let task = rt
+        .create_task(&req.prompt, req.title.as_deref())
+        .map_err(internal)?;
+    let task_id = task.id.clone();
+    let rt_clone = Arc::clone(&rt);
+    let task_id_clone = task_id.clone();
+    let observer: std::sync::Arc<dyn Fn(crate::engine::LoopEvent) + Send + Sync> =
+        std::sync::Arc::new(move |ev| match ev {
+            crate::engine::LoopEvent::ToolStarted { tool, .. } => {
+                let _ = rt_clone.store.append_event(
+                    &task_id_clone,
+                    crate::runtime::task::EventKind::ToolStarted {
+                        tool: tool.clone(),
+                        idempotency_key: format!("{}:tool", task_id_clone),
+                        params_hash: String::new(),
+                    },
+                );
+            }
+            crate::engine::LoopEvent::ToolFinished { tool, ok, .. } => {
+                let _ = rt_clone.store.append_event(
+                    &task_id_clone,
+                    crate::runtime::task::EventKind::ToolFinished {
+                        tool: tool.clone(),
+                        ok,
+                        idempotency_key: format!("{}:tool", task_id_clone),
+                    },
+                );
+            }
+            crate::engine::LoopEvent::Message { role, text } => {
+                let _ = rt_clone.store.append_event(
+                    &task_id_clone,
+                    crate::runtime::task::EventKind::AgentMessage {
+                        role: role.clone(),
+                        preview: text.chars().take(200).collect(),
+                    },
+                );
+            }
+            _ => {}
+        });
+    tokio::spawn(async move {
+        if let Err(e) = rt.run_task(&task_id, offline, observer).await {
+            tracing::warn!(target: "pally::api", task = %task_id, "后台任务失败：{e}");
+        }
+    });
+    api_ok(TaskChatResult {
+        continued: false,
+        task: TaskView::from(&task),
+    })
+}
+
 async fn task_list(
     _auth: Authed,
     State(st): State<Arc<ApiState>>,
@@ -766,6 +858,59 @@ async fn task_steer(
 ) -> ApiResult {
     let task = st.runtime.steer_task(&req.task_id).map_err(internal)?;
     api_ok(TaskView::from(&task))
+}
+
+/// `task.continue`：把一条新消息并入已有任务续跑（同一 session）。
+/// 与 `task.run` 一样后台执行；轮询口径一致（`task.list` / `task.show`）。
+async fn task_continue(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Json(req): Json<TaskContinue>,
+) -> ApiResult {
+    if req.message.trim().is_empty() {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+            "message 不能为空",
+        ));
+    }
+    let rt = Arc::clone(&st.runtime);
+    let rt_spawn = Arc::clone(&rt);
+    let task_id = req.task_id.clone();
+    let message = req.message.clone();
+    let offline = st.offline;
+    if rt.store.get_task(&task_id).map_err(internal)?.is_none() {
+        return Err(err_json(StatusCode::NOT_FOUND, "not_found", "任务不存在"));
+    }
+    tokio::spawn(async move {
+        if let Err(e) = rt_spawn.continue_task(&task_id, &message, offline).await {
+            tracing::warn!(target: "pally::api", task = %task_id, "任务续跑失败：{e}");
+        }
+    });
+    let task = rt
+        .store
+        .get_task(&req.task_id)
+        .map_err(internal)?
+        .ok_or_else(|| internal(crate::error::Error::store("任务不存在")))?;
+    api_ok(TaskCreated {
+        task: TaskView::from(&task),
+    })
+}
+
+/// `task.session.clear`：删除该任务的对话 session JSONL（running 拒绝）。
+async fn task_session_clear(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Json(req): Json<TaskSessionClear>,
+) -> ApiResult {
+    let cleared = st
+        .runtime
+        .clear_task_session(&req.task_id)
+        .map_err(internal)?;
+    api_ok(TaskSessionCleared {
+        task_id: req.task_id,
+        cleared,
+    })
 }
 
 /// `task.resume`：人工恢复 `interrupted` 任务（显式动作，不自动重放）。
@@ -2006,6 +2151,8 @@ pub fn contract_skeleton() -> &'static str {
 // 端点清单（v1，只增不改）：
 //   GET  /v1/health
 //   POST /v1/task/create | /v1/task/run | /v1/task/cancel | /v1/task/steer
+//   POST /v1/task/continue | /v1/task/session/clear
+//   POST /v1/task/chat
 //   POST /v1/task/resume | /v1/task/abandon
 //   POST /v1/task/dep | /v1/task/schedule
 //   GET  /v1/task/list | /v1/task/show | /v1/task/graph
@@ -2054,6 +2201,36 @@ export interface TaskView {
   created_at: number
   updated_at: number
   last_error?: string | null
+}
+/** task.continue —— 并入已有任务续跑；task.session.clear —— 清除对话 session */
+export interface TaskContinue {
+  schema_version: 1
+  idempotency_key?: string
+  client?: string
+  task_id: string
+  message: string
+}
+export interface TaskSessionClear {
+  schema_version: 1
+  idempotency_key?: string
+  client?: string
+  task_id: string
+}
+export interface TaskSessionCleared {
+  task_id: string
+  cleared: boolean
+}
+export interface TaskChat {
+  schema_version: 1
+  idempotency_key?: string
+  client?: string
+  prompt: string
+  bot_id?: string
+  title?: string
+}
+export interface TaskChatResult {
+  continued: boolean
+  task: TaskView
 }
 
 export interface ApprovalView {

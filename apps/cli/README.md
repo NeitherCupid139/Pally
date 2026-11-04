@@ -74,6 +74,7 @@ MSRV 1.78（`apps/cli/Cargo.toml` 的 `rust-version`）。无子命令时打印�
 | `pally task show <id>` | 单个任务的状态 / 序号 / session / 错误 / 结果 |
 | `pally task resume <id>` | 把 `interrupted` 任务转回 `running`（**不自动重放副作用**） |
 | `pally task abandon <id>` | 把 `interrupted` 任务转 `cancelled` |
+| `pally task clear-session <id>` | 删除该任务的对话 session JSONL；**只允许终态任务**（任务行 / 审计 / 状态不动） |
 | `pally task dep <parent> <child> [--kind fanout\|join]` | 建 DAG 依赖边（拒自依赖与环） |
 | `pally task schedule` | 跑一轮 DAG 准入判定 + 上游终态传播（**不执行**任务） |
 | `pally task graph <id>` | 打印父任务 / 子任务 / 是否可准入 |
@@ -269,7 +270,7 @@ UDS 形态未实现。启动时写 `<data_dir>/ipc.json`（0600）：
 
 | 方法族 | 端点 | CLI 对应 |
 | --- | --- | --- |
-| `task.*` | `POST /v1/task/create`、`/run`、`/cancel`、`/steer`、`/resume`、`/abandon`、`/dep`、`/schedule`；`GET /v1/task/list`、`/show`、`/graph` | `run`、`task` |
+| `task.*` | `POST /v1/task/create`、`/run`、`/chat`、`/continue`、`/session/clear`、`/cancel`、`/steer`、`/resume`、`/abandon`、`/dep`、`/schedule`；`GET /v1/task/list`、`/show`、`/graph` | `run`、`task`；`/chat` 由 CLI 分组并命名，`/session/clear` 对应 `task clear-session` |
 | `approval.*` | `GET /v1/approval/list`、`POST /v1/approval/decide` | `approval` |
 | `audit.*` | `GET /v1/audit/list` | `audit` |
 | `sync.*` | `GET /v1/sync/events`、`/sync/latest`、`POST /v1/sync/ack` | 壳的续传 |

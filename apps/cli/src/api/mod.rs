@@ -69,6 +69,52 @@ pub struct TaskRun {
     pub title: Option<String>,
 }
 
+/// `task.continue` —— 把一条新消息并入**已有任务**续跑（同一 session）。
+/// 任务归属 / 摘要命名 / 分类判定都在 CLI 侧；壳只转发意图。
+/// 不存在的任务返回 `404 not_found`；非法状态转移返回 `500 internal`。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TaskContinue {
+    #[serde(flatten)]
+    pub meta: RequestMeta,
+    pub task_id: String,
+    /// 追加进该任务对话的用户消息。
+    pub message: String,
+}
+
+/// `task.session.clear` —— 删除某任务的对话 session JSONL（崩溃恢复记录）。
+/// 任务行 / 审计 / 状态不动；`running` 任务拒绝（会话是它的恢复单位）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TaskSessionClear {
+    #[serde(flatten)]
+    pub meta: RequestMeta,
+    pub task_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TaskSessionCleared {
+    pub task_id: String,
+    pub cleared: bool,
+}
+
+/// `task.chat` —— 聊天闭环入口：CLI 决定并入已有任务还是新建任务。
+/// `bot_id` 由壳按会话归属传入；`title` 只在新建时作为可选初始名。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TaskChat {
+    #[serde(flatten)]
+    pub meta: RequestMeta,
+    pub prompt: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bot_id: Option<String>,
+    pub title: Option<String>,
+}
+
+/// `task.chat` 的响应：`continued` 表示这条消息被并入已有任务。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TaskChatResult {
+    pub continued: bool,
+    pub task: TaskView,
+}
+
 /// `task.list` / `task.show`
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TaskList {

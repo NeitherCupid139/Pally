@@ -387,6 +387,109 @@ pub fn offline_provider(replies: Vec<String>) -> (ModelProvider, rpi_ai::Model) 
     (provider as ModelProvider, model)
 }
 
+/// 单轮补全：一次「无工具、单消息」的模型调用，返回 assistant 文本。
+///
+/// 供任务命名 / 消息分类等**轻量判定**复用——它们只需要一次问答，
+/// 不需要完整的 Agent Loop（工具、审批、事件泵）。`rpi_ai` 类型仍只在本模块
+/// 出现（ADR-0006）：上层只看见 [`ModelProvider`] / [`ModelDescriptor`]。
+pub async fn complete_once(
+    provider: &ModelProvider,
+    model: &ModelDescriptor,
+    system: &str,
+    user: &str,
+) -> Result<String> {
+    let user_msg =
+        rpi_ai::types::UserMessage::new(user.to_string(), chrono::Utc::now().timestamp_millis());
+    let ctx = rpi_ai::types::Context {
+        system_prompt: Some(system.to_string()),
+        messages: vec![rpi_ai::types::Message::User(user_msg)],
+        tools: Vec::new(),
+    };
+    let opts = rpi_ai::SimpleStreamOptions::default();
+    let stream = provider.stream_simple(model, &ctx, &opts).await;
+    // `result()` 丢弃中间事件，直接等终局消息（Done / Error）。
+    let msg = stream
+        .result()
+        .await
+        .map_err(|e| Error::agent(format!("补全流读取失败：{e}")))?;
+    if let Some(err) = &msg.error_message {
+        return Err(Error::agent(format!("补全失败：{err}")));
+    }
+    let text = rpi_ai::types::Content::text_only(&msg.content, "\n");
+    if text.trim().is_empty() {
+        return Err(Error::agent("模型未返回任何文本"));
+    }
+    Ok(text)
+}
+
+/// 续跑上下文：把**历史 transcript + 新消息**作为初始对话喂给 agent，
+/// 实现同一任务内的多轮（`task.continue`）。历史由调用方从 session JSONL 读出。
+pub struct ContinueConfig {
+    pub model: ModelSpec,
+    pub model_id: ModelDescriptor,
+    pub provider: ModelProvider,
+    pub system_prompt: String,
+    pub tools: Vec<Arc<dyn ToolRunner>>,
+    /// 历史对话（(role, text)，按时间升序）。
+    pub history: Vec<(String, String)>,
+    /// 本轮追加的用户消息。
+    pub message: String,
+    pub observer: Arc<dyn Fn(LoopEvent) + Send + Sync>,
+    pub signal: CancellationToken,
+}
+
+/// 续跑一次任务：历史 + 新消息一次性入 transcript，复用 [`run`] 的循环骨架
+///（工具经 `build_tool` → 调用方 `Executor`，事件泵 / 取消 / 用量口径一致）。
+pub async fn run_continue(config: ContinueConfig) -> Result<Vec<(String, String)>> {
+    let tools: Vec<Arc<dyn AgentTool>> =
+        config.tools.iter().map(|t| build_tool(t.clone())).collect();
+    let stream = stream_fn_for(Arc::clone(&config.provider));
+
+    // 历史 → 初始消息。只取 base 角色（user / assistant 文本；custom 一并忽略），
+    // 与 `append_transcript` 的落盘口径对称。
+    let now = chrono::Utc::now().timestamp_millis();
+    let mut initial: Vec<rpi_agent::AgentMessage> = Vec::new();
+    for (role, text) in &config.history {
+        match role.as_str() {
+            "user" => initial.push(rpi_agent::AgentMessage::User(
+                rpi_ai::types::UserMessage::new(text.clone(), now),
+            )),
+            "assistant" => initial.push(rpi_agent::AgentMessage::Assistant(std::boxed::Box::new(
+                assistant_text_message(text, now),
+            ))),
+            _ => {}
+        }
+    }
+    initial.push(rpi_agent::AgentMessage::User(
+        rpi_ai::types::UserMessage::new(config.message.clone(), now),
+    ));
+
+    let agent = rpi_agent::AgentBuilder::new()
+        .model(config.model_id.clone())
+        .system_prompt(config.system_prompt.clone())
+        .tools(tools)
+        .stream_fn(stream)
+        .messages(initial)
+        .session_id(format!("pally-{}", uuid::Uuid::now_v7()))
+        .build()
+        .map_err(|e| Error::agent(e.to_string()))?;
+
+    run_agent(agent, None, config.observer, config.signal).await
+}
+
+/// 用文本构造一条 assistant 历史消息（`run_continue` 注入历史用）。
+fn assistant_text_message(text: &str, timestamp_ms: i64) -> rpi_ai::types::AssistantMessage {
+    let mut m = rpi_ai::types::AssistantMessage::empty(
+        rpi_ai::types::Api::Other("pally-history".into()),
+        "pally",
+        "history",
+        timestamp_ms,
+    );
+    m.stop_reason = rpi_ai::types::StopReason::Stop;
+    m.content = vec![rpi_ai::types::Content::text(text)];
+    m
+}
+
 /// 驱动一次完整任务。返回本次运行产生的 transcript（供 session 落盘）。
 pub async fn run(config: RunConfig) -> Result<Vec<(String, String)>> {
     let tools: Vec<Arc<dyn AgentTool>> =
@@ -400,19 +503,33 @@ pub async fn run(config: RunConfig) -> Result<Vec<(String, String)>> {
         .session_id(format!("pally-{}", uuid::Uuid::now_v7()))
         .build()
         .map_err(|e| Error::agent(e.to_string()))?;
+    run_agent(
+        agent,
+        Some(config.model.prompt),
+        config.observer,
+        config.signal,
+    )
+    .await
+}
 
+/// 共享的循环骨架：事件泵 + transcript 收集 + 取消 + 终局判定。
+/// [`run`] 与 [`run_continue`] 都从这里走（口径一致，不留两份）。
+async fn run_agent(
+    agent: rpi_agent::Agent,
+    prompt: Option<String>,
+    observer: Arc<dyn Fn(LoopEvent) + Send + Sync>,
+    signal: CancellationToken,
+) -> Result<Vec<(String, String)>> {
     let mut rx = agent.subscribe();
-    let signal = config.signal.clone();
-
     // transcript：本次运行产出的 (role, text)，由调用方写进 session JSONL。
     let transcript: Arc<std::sync::Mutex<Vec<(String, String)>>> =
         Arc::new(std::sync::Mutex::new(Vec::new()));
     let last_error: Arc<std::sync::Mutex<Option<String>>> = Arc::new(std::sync::Mutex::new(None));
     let sink = Arc::clone(&transcript);
     let err_sink = Arc::clone(&last_error);
-    let down = Arc::clone(&config.observer);
+    let down = Arc::clone(&observer);
     // 送到调用方的观察者：先顺便记一份 transcript。
-    let observer: Arc<dyn Fn(LoopEvent) + Send + Sync> = Arc::new(move |ev: LoopEvent| {
+    let wrapped: Arc<dyn Fn(LoopEvent) + Send + Sync> = Arc::new(move |ev: LoopEvent| {
         match &ev {
             LoopEvent::Message { role, text } => {
                 if let Ok(mut t) = sink.lock() {
@@ -428,10 +545,9 @@ pub async fn run(config: RunConfig) -> Result<Vec<(String, String)>> {
         }
         down(ev)
     });
-
     // 事件泵：把 rpi 事件翻译成 LoopEvent。
     let pump = {
-        let observer = Arc::clone(&observer);
+        let observer = Arc::clone(&wrapped);
         tokio::spawn(async move {
             let f = Forwarder::new();
             loop {
@@ -443,11 +559,15 @@ pub async fn run(config: RunConfig) -> Result<Vec<(String, String)>> {
             }
         })
     };
-
-    (observer)(LoopEvent::Started);
-
     let abort = tokio::select! {
-        out = agent.prompt(config.model.prompt.clone()) => {
+        out = async {
+            match prompt {
+                Some(text) => agent.prompt(text).await,
+                // 续跑：历史 + 新消息已作为初始 transcript 注入，
+                // 从最后一条 user 消息继续（不能再 prompt 一遍，否则重复）。
+                None => agent.continue_run().await,
+            }
+        } => {
             match out {
                 Ok(()) => None,
                 Err(e) => Some(format!("{e}")),
@@ -458,28 +578,26 @@ pub async fn run(config: RunConfig) -> Result<Vec<(String, String)>> {
             Some("已取消".to_string())
         }
     };
-
     // 冲刷尾部事件：channel 在 agent drop 后关闭，pump 收完存量即退出
     // （确定性，不靠固定 sleep 猜时间）。
     drop(agent);
     let _ = tokio::time::timeout(std::time::Duration::from_secs(2), pump).await;
-
     let transcript_out = transcript.lock().map(|t| t.clone()).unwrap_or_default();
     let err = abort.or_else(|| last_error.lock().ok().and_then(|e| e.clone()));
     match err {
         Some(e) => {
-            (observer)(LoopEvent::Failed { error: e.clone() });
+            (wrapped)(LoopEvent::Failed { error: e.clone() });
             Err(Error::agent(e))
         }
         None => {
             if transcript_out.is_empty() {
                 let err_msg = "模型未返回任何响应".to_string();
-                (observer)(LoopEvent::Failed {
+                (wrapped)(LoopEvent::Failed {
                     error: err_msg.clone(),
                 });
                 Err(Error::agent(err_msg))
             } else {
-                (observer)(LoopEvent::Finished {
+                (wrapped)(LoopEvent::Finished {
                     turns: transcript_out.len(),
                 });
                 Ok(transcript_out)
@@ -690,7 +808,7 @@ pub mod harness {
     pub use rpi_harness::session::session::{DefaultIdGenerator, Session};
     pub use rpi_harness::session::sqlite::SqliteSessionRepo;
     pub use rpi_harness::session::types::{
-        EntryQuery, IdGenerator, SessionCreateOptions, SessionRepo, SessionStorage,
+        EntryOrder, EntryQuery, IdGenerator, SessionCreateOptions, SessionRepo, SessionStorage,
     };
 }
 

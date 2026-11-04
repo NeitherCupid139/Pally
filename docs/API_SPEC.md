@@ -138,7 +138,7 @@ sequenceDiagram
 | --- | --- | --- |
 | （无前缀） | `GET /v1/health`、`GET /v1/ws/echo` | 需鉴权；`ws` 为桥接样板端点（收到什么回什么，文本/二进制均可） |
 | `conversation.*` | —— | 无端点：会话正文默认本地、不上云（`ARCHITECTURE.md` §3.5） |
-| `task.*` | `POST /v1/task/create`、`POST /v1/task/run`、`GET /v1/task/list`、`GET /v1/task/show`、`POST /v1/task/cancel`、`POST /v1/task/steer`、`POST /v1/task/resume`、`POST /v1/task/abandon`、`POST /v1/task/dep`、`POST /v1/task/schedule`、`GET /v1/task/graph` | 写操作带 `RequestMeta`；`resume` / `abandon` 面向 `interrupted` 任务（非法转移按 `500 internal` 返回，错误文本 `非法状态转移：{from} -> {to}`）；`dep` 建边（拒自依赖与环）；`schedule` 只跑一轮准入判定与失败传播，**不执行**任务 |
+| `task.*` | `POST /v1/task/create`、`POST /v1/task/run`、`POST /v1/task/chat`、`POST /v1/task/continue`、`POST /v1/task/session/clear`、`GET /v1/task/list`、`GET /v1/task/show`、`POST /v1/task/cancel`、`POST /v1/task/steer`、`POST /v1/task/resume`、`POST /v1/task/abandon`、`POST /v1/task/dep`、`POST /v1/task/schedule`、`GET /v1/task/graph` | 写操作带 `RequestMeta`；`chat` 由 **CLI** 判定消息并入已有任务还是新建（模型判定 + 离线/失败确定性回落），并在新任务首轮成功后生成摘要名；`continue` 把消息并入指定 `queued` / `running` 任务续跑（审批 / 中断任务不参与）；`session/clear` 只允许终态任务；`resume` / `abandon` 面向 `interrupted` 任务（非法转移按 `500 internal` 返回，错误文本 `非法状态转移：{from} -> {to}`）；`dep` 建边（拒自依赖与环）；`schedule` 只跑一轮准入判定与失败传播，**不执行**任务 |
 | `approval.*` | `GET /v1/approval/list`、`POST /v1/approval/decide` | `decide` 原生专用；批准后**真正执行**待决请求 |
 | `policy.*` | `POST /v1/policy/evaluate` | **纯预览**：只回风险/原因/哈希，不写审计事件——它不是一次动作 |
 | `grant.*` | —— | **不新增该方法族**：范围有限、可撤销、有期限的授权由 `federation.rule` / `federation.permit` 提供（判定见 `federation::authorize_share`）；签发与撤销入口是 CLI（`pally fed permit\|rule`），`federation.share` 只按已有授权逐字段放行；`PERMISSIONS.md` G-6 |
@@ -268,6 +268,12 @@ sequenceDiagram
 
 `POST /v1/task/run`（需鉴权，非原生专用）——创建并**后台执行**。请求体与 `task/create` 相同（`TaskRun`）。执行事件**不推送**给壳；壳用 `task.list` 轮询（宿主桥 2s 周期，见 §9）。任务停在 `waiting_approval` 时，决定必须走原生 `approval.decide`。DAG 上游依赖未满足或插件准入拒绝时不进入 Agent Loop（准入闸门在 `runtime::run_task`；后台执行失败只记日志，任务状态不被推进）。响应同 `TaskCreated`。
 
+`POST /v1/task/chat`（需鉴权）——壳的聊天闭环入口。请求 `{meta, prompt, bot_id?, title?}`。
+CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息属于哪个任务的延续（判定结果落审计 note；
+离线 / Key 缺失 / 模型失败回落「最近一条同 bot 可续任务」）。命中 → 后台 `continue_task`，
+响应 `{continued:true, task}`；未命中 → 新建并后台执行，响应 `{continued:false, task}`。
+新任务首轮成功后 CLI 用模型生成 ≤20 字摘要名（保留 `bot:<id>:` 前缀），失败保留 prompt 前 40 字。
+
 `GET /v1/task/list`（需鉴权）——响应 `data = { "tasks": [TaskView...] }`，最多 200 行（按 `created_at` 倒序）。
 可选查询参数 `?brief=1`：`result` 截为预览（`util::truncate(r, 160)`，超长补 `…`），
 列表轮询用（桌面宿主桥默认走 brief），完整 `result` 用 `task/show` 按 id 取。
@@ -277,6 +283,15 @@ sequenceDiagram
 `POST /v1/task/cancel`（需鉴权）——请求 `{ "task_id": "..." }`。取消任务：排队中直接转 `cancelled`；**运行中的任务会真正被中止**（进程内 `CancellationToken` 通知运行中的 agent loop，工具调用收到取消信号；已产生的副作用不回滚）。取消后任务保持 `cancelled`，不再被标 `failed`。响应 = `TaskView`。已是终态的任务不能取消（按非法转移失败，`500 internal`）。
 
 `POST /v1/task/steer`（需鉴权）——请求 `{ "task_id": "..." }`；把任务标题打上 `[steer]` 标记（`bot:<id>:…` 前缀的任务保留前缀，标题已含 `[steer]` 时不重复插入）。响应 = `TaskView`。
+
+`POST /v1/task/continue`（需鉴权）——请求 `{task_id, message}`；只有 `queued` / `running` 任务可续。
+读回 session transcript（user / assistant 文本）后与新消息一起注入同一任务续跑（同一行、同一 session）；
+`waiting_approval` / `interrupted` / 终态任务拒绝（不能绕过审批闸门或人工恢复）。响应 `TaskCreated`。
+`steer` 仍只改标题标记；带消息的续跑走 `continue` / `chat`。
+
+`POST /v1/task/session/clear`（需鉴权）——请求 `{task_id}`；只有**终态**任务可清
+（`running` / `waiting_approval` / `interrupted` 拒绝——会话是崩溃恢复单位）。删除
+`<data_dir>/sessions/<task_id>.jsonl`；任务行、审计与状态不动。响应 `{task_id, cleared}`，重复清除幂等。
 
 `POST /v1/task/resume`（需鉴权）——请求 `{ "task_id": "..." }`；人工恢复 `interrupted` 任务（转 `running`，显式动作、不自动重放）。响应 = `TaskView`。任务不在 `interrupted` 时按非法转移失败（`500 internal`，文本 `非法状态转移：{from} -> {to}`）。
 
@@ -639,7 +654,7 @@ flowchart LR
 
 ### 9.1 事件（宿主 → 模块）
 
-组件：`PallyBridge`（`nativeComponent`，`shared/ui/src/bridge.tsx`），声明事件 `snapshot` / `heartbeat` / `modelImports` / `modelImportDone` / `taskDetail` / `connectorResult`，载荷均为 **JSON 字符串**（模块侧 `JSON.parse`，坏帧丢弃）。
+组件：`PallyBridge`（`nativeComponent`，`shared/ui/src/bridge.tsx`），声明事件 `snapshot` / `heartbeat` / `modelImports` / `modelImportDone` / `taskDetail` / `connectorResult` / `accountResult` / `sessionCleared`，载荷均为 **JSON 字符串**（模块侧 `JSON.parse`，坏帧丢弃）。
 
 | 事件 | 载荷 | 说明 |
 | --- | --- | --- |
@@ -649,6 +664,7 @@ flowchart LR
 | `modelImportDone` | `{ "ok": boolean, "id": string, "provider"?: string, "model"?: string, "error"?: string }` | 一次导入的结果（桌面壳当前只回 `ok` / `id` / `error`） |
 | `taskDetail` | `{ "ok": boolean, "detail": { task: TaskView, events: EventView[] } \| null, "error"?: string }` | `task/show` 全量 + `audit/list` 事件 |
 | `connectorResult` | `{ "ok": boolean, "id": string, "action": "connect" \| "disconnect", "error"?: string }` | 连接 / 断开命令的异步结果；失败时 UI 显示真实系统错误 |
+| `sessionCleared` | `{ "ok": boolean, "id": string, "cleared"?: boolean, "error"?: string }` | `clearSession` 的异步结果；失败时任务详情页显示真实错误 |
 
 - `LiveTask`：`id`、`title`、`state`、`needs_human`、`updated_at`（可含 `created_at` / `last_error` / `result`），对应 `task.list` 行的子集。
 - `LiveApproval`：`id`、`task_id`、`action`、`resource`、`risk`、`requires_second_factor`、`expires_at`，对应 `approval.list` 行的子集。
@@ -663,11 +679,12 @@ flowchart LR
 
 | 命令 | 参数 | 宿主动作 |
 | --- | --- | --- |
-| `createTask` | `{ prompt, botId?, mode? }` | `POST /v1/task/run`（`botId` 存在时标题前缀 `bot:<id>:`，`mode = steer` 时插 `[steer]`） |
+| `createTask` | `{ prompt, botId?, mode? }` | `POST /v1/task/chat`（`botId` 存在时标题前缀 `bot:<id>:`，`mode = steer` 时插 `[steer]`）。CLI 判定并入已有任务还是新建；新任务摘要命名在 CLI 首轮成功后完成 |
 | `decideApproval` | `{ id }` | 取该审批详情后回主线程弹**原生确认面板**；实际决定在宿主原生路径完成 |
 | `modelImportScan` | 无 | `GET /v1/model/import/scan`，结果经 `modelImports` 回模块 |
 | `modelImportApply` | `{ id }` | `POST /v1/model/import/apply`，结果经 `modelImportDone` 回模块 |
 | `cancelTask` | `{ taskId }` | `POST /v1/task/cancel` |
+| `clearSession` | `{ taskId }` | `POST /v1/task/session/clear`（仅终态任务），结果经 `sessionCleared` 回模块 |
 | `steerTask` | `{ taskId }` | `POST /v1/task/steer` |
 | `taskDetail` | `{ taskId }` | `GET /v1/task/show?id=` + `GET /v1/audit/list?id=`，经 `taskDetail` 回模块 |
 | `suggestDecide` | `{ id, decision }` | `POST /v1/suggest/decide`（原生专用头） |

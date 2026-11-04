@@ -3,6 +3,8 @@
 // 端点清单（v1，只增不改）：
 //   GET  /v1/health
 //   POST /v1/task/create | /v1/task/run | /v1/task/cancel | /v1/task/steer
+//   POST /v1/task/continue | /v1/task/session/clear
+//   POST /v1/task/chat
 //   POST /v1/task/resume | /v1/task/abandon
 //   POST /v1/task/dep | /v1/task/schedule
 //   GET  /v1/task/list | /v1/task/show | /v1/task/graph
@@ -51,6 +53,36 @@ export interface TaskView {
   created_at: number
   updated_at: number
   last_error?: string | null
+}
+/** task.continue —— 并入已有任务续跑；task.session.clear —— 清除对话 session */
+export interface TaskContinue {
+  schema_version: 1
+  idempotency_key?: string
+  client?: string
+  task_id: string
+  message: string
+}
+export interface TaskSessionClear {
+  schema_version: 1
+  idempotency_key?: string
+  client?: string
+  task_id: string
+}
+export interface TaskSessionCleared {
+  task_id: string
+  cleared: boolean
+}
+export interface TaskChat {
+  schema_version: 1
+  idempotency_key?: string
+  client?: string
+  prompt: string
+  bot_id?: string
+  title?: string
+}
+export interface TaskChatResult {
+  continued: boolean
+  task: TaskView
 }
 
 export interface ApprovalView {

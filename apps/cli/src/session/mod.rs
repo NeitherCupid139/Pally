@@ -15,8 +15,9 @@ use std::sync::Arc;
 
 use crate::engine::env::{FileContent, FileSystem, OsExecutionEnv};
 use crate::engine::harness::{
-    Clock, DefaultIdGenerator, EntryQuery, HeaderKind, IdGenerator, JsonlSessionStorage,
-    JsonlV4Header, Session, SessionCreateOptions, SessionRepo, SessionStorage, SystemClock,
+    Clock, DefaultIdGenerator, EntryOrder, EntryQuery, HeaderKind, IdGenerator,
+    JsonlSessionStorage, JsonlV4Header, Session, SessionCreateOptions, SessionRepo, SessionStorage,
+    SystemClock,
 };
 use crate::error::{Error, Result};
 
@@ -122,6 +123,62 @@ impl Sessions {
             .await
             .map_err(|e| Error::store(format!("读取 session 失败：{e}")))?;
         Ok(!entries.is_empty())
+    }
+
+    /// 读取会话的**文本 transcript**（(role, text) 升序；只取 user / assistant
+    /// 文本帧，custom 条目与工具帧忽略）。供 `task.continue` 注入历史。
+    pub async fn read_transcript(&self, session: &Session) -> Result<Vec<(String, String)>> {
+        let entries = session
+            .find_entries(&EntryQuery {
+                order: Some(EntryOrder::OldestFirst),
+                ..Default::default()
+            })
+            .await
+            .map_err(|e| Error::store(format!("读取 session 失败：{e}")))?;
+        let mut out = Vec::new();
+        for e in entries {
+            if let Some(m) = e.as_message() {
+                match m {
+                    rpi_agent::AgentMessage::User(u) => {
+                        if let rpi_ai::types::UserContent::Text(t) = &u.content {
+                            out.push(("user".into(), t.clone()));
+                        }
+                    }
+                    rpi_agent::AgentMessage::Assistant(a) => {
+                        let text = rpi_ai::types::Content::text_only(&a.content, "\n");
+                        if !text.trim().is_empty() {
+                            out.push(("assistant".into(), text));
+                        }
+                    }
+                    _ => {}
+                }
+                continue;
+            }
+            // assistant 侧落盘是 `pally.transcript` custom 条目（见
+            // `append_transcript`），续跑历史必须把它读回来。
+            let flat = e.to_flat_json();
+            if flat.get("customType").and_then(|v| v.as_str()) == Some("pally.transcript") {
+                let Some(d) = flat.get("data") else { continue };
+                let role = d.get("role").and_then(|v| v.as_str()).unwrap_or("");
+                let text = d.get("text").and_then(|v| v.as_str()).unwrap_or("");
+                if !text.trim().is_empty() {
+                    out.push((role.to_string(), text.to_string()));
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// 删除某任务的 session 文件（存在才删；幂等）。
+    /// `running` 任务不得调用——会话是它的崩溃恢复单位（NFR-REL-1）。
+    pub fn remove(&self, task_id: &str) -> Result<bool> {
+        let path = self.path_for(task_id);
+        if std::path::Path::new(&path).exists() {
+            std::fs::remove_file(&path)?;
+            Ok(true)
+        } else {
+            Ok(false)
+        }
     }
 
     /// 显式新建（丢弃同名旧文件）。

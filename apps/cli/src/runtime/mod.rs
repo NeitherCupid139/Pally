@@ -49,6 +49,8 @@ pub struct Runtime {
     pub instance_token: String,
     /// 模型配置导入 / `pally model use` 的免重启覆盖（None = 用 config.toml）。
     pub model_override: std::sync::Mutex<Option<crate::model::ModelSelection>>,
+    /// 运行中任务收到的后续消息（`task.chat` 在任务忙时排队，不另起并发轮次）。
+    pending_messages: std::sync::Mutex<HashMap<String, Vec<String>>>,
 }
 
 /// 连接票据有效期。短期：泄露窗口以分钟计，撤销靠 `device revoke`。
@@ -115,6 +117,7 @@ impl Runtime {
             signals,
             instance_token: uuid::Uuid::now_v7().to_string(),
             model_override: std::sync::Mutex::new(None),
+            pending_messages: std::sync::Mutex::new(HashMap::new()),
         })
     }
 
@@ -449,7 +452,9 @@ impl Runtime {
         match result {
             Ok(transcript) => {
                 for (role, text) in &transcript {
-                    let _ = crate::session::append_transcript(&session, role, text).await;
+                    if !text.trim().is_empty() {
+                        let _ = crate::session::append_transcript(&session, role, text).await;
+                    }
                 }
                 let assistant_reply = transcript
                     .iter()
@@ -463,6 +468,17 @@ impl Runtime {
                     if self.config.log_body {
                         tracing::debug!(target: "pally::runtime", task_id, "assistant 回复：{assistant_reply}");
                     }
+                }
+                // 首轮成功后给任务起一个「任务名」：模型总结一次，落审计 note；
+                // 失败 / 离线回落 prompt 前 40 字（create_task 的缺省已是它）。
+                self.summarize_title(task_id, &task.title, &assistant_reply)
+                    .await;
+                // 运行期间收到的后续消息（task.chat 排队）在这里串行续跑，
+                // 仍是同一任务 / 同一 session，不并发两个 agent 轮次。
+                let queued = self.take_queued_messages(task_id);
+                if !queued.is_empty() {
+                    let message = queued.join("\n\n");
+                    return self.continue_task(task_id, &message, offline).await;
                 }
                 let task = self.store.transition(task_id, TaskState::Succeeded)?;
                 Ok(task)
@@ -677,6 +693,32 @@ impl Runtime {
         }
     }
 
+    /// 任务是否有正在执行的 agent 轮次（`run_task` / `continue_task` 注册过信号）。
+    fn has_active_run(&self, task_id: &str) -> bool {
+        self.signals
+            .lock()
+            .map(|m| m.contains_key(task_id))
+            .unwrap_or(false)
+    }
+
+    /// 把后续消息排进运行中任务的队列（由当前轮次结束后消费）。
+    fn queue_message(&self, task_id: &str, message: &str) {
+        if let Ok(mut m) = self.pending_messages.lock() {
+            m.entry(task_id.to_string())
+                .or_default()
+                .push(message.to_string());
+        }
+    }
+
+    /// 取出并清空某任务的排队消息（按到达顺序）。
+    fn take_queued_messages(&self, task_id: &str) -> Vec<String> {
+        self.pending_messages
+            .lock()
+            .ok()
+            .and_then(|mut m| m.remove(task_id))
+            .unwrap_or_default()
+    }
+
     /// 引导一个任务（标记或提升为 steer 模式）。
     pub fn steer_task(&self, task_id: &str) -> Result<Task> {
         let task = self
@@ -698,6 +740,363 @@ impl Runtime {
             task.title
         };
         self.store.update_title(task_id, &new_title)
+    }
+
+    /// 给任务起「任务名」：用助手首轮回复做一次轻量模型总结（≤20 字），
+    /// 写回 title 并落审计 note（可回溯）。失败 / faux 离线静默回落——
+    /// title 保持 create_task 的缺省（prompt 前 40 字），不打断任务流。
+    async fn summarize_title(&self, task_id: &str, current_title: &str, reply: &str) {
+        // 只给聊天建的单（`bot:<id>:`）自动命名；终端显式标题不覆盖。
+        if !current_title.starts_with("bot:") || reply.trim().is_empty() {
+            return;
+        }
+        let sel = self.model_selection();
+        let spec = crate::model::ModelSpec {
+            provider: sel.provider,
+            id: sel.id,
+            base_url: sel.base_url,
+            prompt: reply.chars().take(800).collect(),
+            max_tokens: Some(48),
+            temperature: None,
+        };
+        let res = match model::resolve(&spec, &self.secrets) {
+            Ok(r) if !r.offline => r,
+            _ => return, // faux / Key 缺失：保持缺省名。
+        };
+        let prompt = format!(
+            "把这段助手回复总结成一个不超过 20 字的任务名（名词短语、不带句号、不带引号，直接输出名字本身）：\n\n{}",
+            reply.chars().take(600).collect::<String>()
+        );
+        if let Ok(name) = crate::engine::complete_once(&res.provider, &res.model, "", &prompt).await
+        {
+            let name = name
+                .trim()
+                .trim_matches(['"', '「', '」', '。', '.'])
+                .to_string();
+            if name.is_empty() || name.chars().count() > 30 {
+                return;
+            }
+            // `bot:<id>:` 前缀是三端共用的任务↔会话绑定（iOS 明确依赖它），
+            // 改名只能替换名字部分；前缀丢了，下一条消息就找不到归属任务。
+            let title = match current_title
+                .strip_prefix("bot:")
+                .and_then(|rest| rest.find(':').map(|i| format!("bot:{}:", &rest[..i])))
+            {
+                Some(prefix) => format!("{prefix}{name}"),
+                None => name.clone(),
+            };
+            if self.store.update_title(task_id, &title).is_ok() {
+                let _ = self.store.append_event(
+                    task_id,
+                    EventKind::Note {
+                        text: format!("任务名：{name}（原名：{current_title}）"),
+                    },
+                );
+            }
+        }
+    }
+
+    /// 记录一次任务归类判定（任务内 note；新任务落系统事件流）。
+    fn note_classification(&self, task_id: Option<&str>, text: &str) {
+        match task_id {
+            Some(id) => {
+                let _ = self.store.append_event(
+                    id,
+                    EventKind::Note {
+                        text: text.to_string(),
+                    },
+                );
+            }
+            None => {
+                let _ = self.store.append_system_note(text);
+            }
+        }
+    }
+
+    /// 分类判定：这条新消息应该并入哪个已有任务（或开新任务）。
+    ///
+    /// 交给模型做一次轻量判定（`engine::complete_once`），答案落审计 note 可回溯；
+    /// 模型不可用 / 离线 / faux 时回落确定性规则：同 bot 前缀且处于
+    /// `queued | running` 的任务 → 并入最近一条。`waiting_approval` 不参与
+    /// （续跑不能绕过审批闸门）。判定只挑任务、不执行任何动作。
+    pub async fn classify_message(
+        &self,
+        bot_id: Option<&str>,
+        message: &str,
+    ) -> Result<Option<String>> {
+        // 候选：同 bot（或无前缀任务）且未终态，按更新时间取最近几条给模型挑。
+        let candidates: Vec<Task> = self
+            .store
+            .list_tasks(Some(20))?
+            .into_iter()
+            .filter(|t| {
+                // 审批闸门不能被续跑绕过；interrupted 也需人工处理。
+                if !matches!(t.state, TaskState::Queued | TaskState::Running) {
+                    return false;
+                }
+                match bot_id {
+                    Some(bid) => t.title.starts_with(&format!("bot:{bid}:")),
+                    // 没有归属的终端消息只匹配无前缀任务。
+                    None => !t.title.starts_with("bot:"),
+                }
+            })
+            .collect();
+        if candidates.is_empty() {
+            return Ok(None);
+        }
+        if candidates.len() == 1 {
+            let id = candidates[0].id.clone();
+            self.note_classification(Some(&id), "消息归类：并入任务（唯一可续任务）");
+            return Ok(Some(id));
+        }
+
+        // 多个候选 → 模型判定。失败 / 离线回落「最近一条未终态任务」。
+        let fallback = || {
+            let id = candidates[0].id.clone();
+            self.note_classification(Some(&id), "消息归类：并入任务（确定性回落）");
+            Some(id)
+        };
+
+        let sel = self.model_selection();
+        let spec = crate::model::ModelSpec {
+            provider: sel.provider,
+            id: sel.id,
+            base_url: sel.base_url,
+            prompt: message.chars().take(500).collect(),
+            max_tokens: Some(64),
+            temperature: None,
+        };
+        // faux（--offline serve）或 Key 缺失 = 判定不可用，确定性回落。
+        let Ok(res) = model::resolve(&spec, &self.secrets) else {
+            return Ok(fallback());
+        };
+        if res.offline {
+            return Ok(fallback());
+        }
+        let list = candidates
+            .iter()
+            .enumerate()
+            .map(|(i, t)| format!("{}. [{}] {}", i + 1, t.id, t.title))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let prompt = format!(
+            "现有进行中的任务：\n{list}\n\n新消息：「{}」\n\n这条消息属于上面哪个任务的延续？只回答任务方括号里的 id，若都不属于回答 NONE。",
+            message.chars().take(300).collect::<String>()
+        );
+        match crate::engine::complete_once(&res.provider, &res.model, "", &prompt).await {
+            Ok(answer) => {
+                let id = answer.trim();
+                if id.eq_ignore_ascii_case("none") {
+                    self.note_classification(None, "消息归类：新任务（模型判定）");
+                    Ok(None)
+                } else if candidates.iter().any(|t| t.id == id) {
+                    self.note_classification(Some(id), "消息归类：并入任务（模型判定）");
+                    Ok(Some(id.to_string()))
+                } else {
+                    Ok(fallback())
+                }
+            }
+            Err(_) => Ok(fallback()),
+        }
+    }
+
+    /// 把一条新消息并入已有任务续跑（`task.continue`）。
+    ///
+    /// 状态约束：只有 `queued / running` 可续；`waiting_approval` 必须先审批、
+    /// `interrupted` 需人工处理，终态 / 不存在一律拒绝。同一 session 续写，
+    /// transcript（历史 + 新消息）作为初始对话喂给 agent。
+    pub async fn continue_task(&self, task_id: &str, message: &str, offline: bool) -> Result<Task> {
+        let task = self
+            .store
+            .get_task(task_id)?
+            .ok_or_else(|| Error::store(format!("任务不存在：{task_id}")))?;
+        if task.state.is_terminal() {
+            return Err(Error::store(format!(
+                "任务 {task_id} 已终态（{}），不能续跑；请新建任务",
+                task.state.as_str()
+            )));
+        }
+
+        // 只允许 queued / running：waiting_approval 必须先走审批，
+        // interrupted 需人工 resume / abandon（不能靠续跑绕过闸门）。
+        if !matches!(task.state, TaskState::Queued | TaskState::Running) {
+            return Err(Error::store(format!(
+                "任务 {task_id} 处于 {}，不能续跑；先处理审批或恢复任务",
+                task.state.as_str()
+            )));
+        }
+
+        // 任务已在跑（或尚未开始）：消息排队，由当前轮次结束 / run_task 首轮后
+        // 统一消费，避免同一任务上并发两个 agent 轮次。
+        if task.state == TaskState::Queued || self.has_active_run(task_id) {
+            self.queue_message(task_id, message);
+            return Ok(task);
+        }
+
+        // session 历史先读出来（续跑要把历史喂回模型）。
+        let session = self.sessions.open_or_create(&task.id).await?;
+        let history = self.sessions.read_transcript(&session).await?;
+        crate::session::append_transcript(&session, "user", message).await?;
+
+        // 取消令牌与步数计数：口径与 run_task 一致。
+        let signal = CancellationToken::new();
+        self.register_signal(task_id, signal.clone());
+        let max_steps = self.config.max_steps as usize;
+        let steps = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let step_limit_hit = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let usage_store = self.store.clone();
+        let usage_task = task_id.to_string();
+        let steps2 = Arc::clone(&steps);
+        let step_signal = signal.clone();
+        let limit_flag = Arc::clone(&step_limit_hit);
+        let counting: Arc<dyn Fn(LoopEvent) + Send + Sync> = Arc::new(move |ev: LoopEvent| {
+            // 用量落库（与 run_task 同一口径：只落数字，不落正文）。
+            if let LoopEvent::Usage {
+                provider,
+                model,
+                input,
+                output,
+                cache_read,
+                cache_write,
+                total,
+                cost_usd,
+            } = &ev
+            {
+                let _ = usage_store.record_usage(
+                    &usage_task,
+                    provider,
+                    model,
+                    *input,
+                    *output,
+                    *cache_read,
+                    *cache_write,
+                    *total,
+                    *cost_usd,
+                    now_ms(),
+                );
+            }
+            if let LoopEvent::ToolStarted { .. } = &ev {
+                let n = steps2.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                if n > max_steps {
+                    limit_flag.store(true, std::sync::atomic::Ordering::SeqCst);
+                    step_signal.cancel();
+                }
+            }
+        });
+
+        // queued → running；waiting_approval 不动（审批闸门优先）。
+        if task.state == TaskState::Queued {
+            self.store.transition(task_id, TaskState::Running)?;
+        }
+
+        let mut spec = ModelSpec::new(message);
+        if offline {
+            spec.provider = "faux".into();
+            spec.id = "faux".into();
+        } else {
+            let sel = self.model_selection();
+            spec.provider = sel.provider;
+            spec.id = sel.id;
+            spec.base_url = sel.base_url;
+        }
+        let resolved = model::resolve(&spec, &self.secrets)?;
+
+        let run = crate::engine::run_continue(crate::engine::ContinueConfig {
+            model: spec,
+            model_id: resolved.model.clone(),
+            provider: resolved.provider.clone(),
+            system_prompt: system_prompt(),
+            tools: self.guarded_toolset(task_id),
+            history,
+            message: message.to_string(),
+            observer: counting,
+            signal: signal.clone(),
+        });
+        let result = if self.config.task_timeout_secs > 0 {
+            match tokio::time::timeout(
+                std::time::Duration::from_secs(self.config.task_timeout_secs),
+                run,
+            )
+            .await
+            {
+                Ok(r) => r,
+                Err(_) => {
+                    let _ = self.store.append_event(
+                        task_id,
+                        EventKind::Note {
+                            text: "续跑超过墙钟上限，已中止".into(),
+                        },
+                    );
+                    self.remove_signal(task_id);
+                    return self.store.transition(task_id, TaskState::TimedOut);
+                }
+            }
+        } else {
+            run.await
+        };
+        self.remove_signal(task_id);
+        if step_limit_hit.load(std::sync::atomic::Ordering::SeqCst) {
+            let _ = self.store.append_event(
+                task_id,
+                EventKind::Note {
+                    text: format!("达到步数上限（{max_steps} 次工具调用），已中止"),
+                },
+            );
+            return self.store.transition(task_id, TaskState::Failed);
+        }
+        match result {
+            Ok(transcript) => {
+                for (role, text) in &transcript {
+                    if !text.trim().is_empty() {
+                        let _ = crate::session::append_transcript(&session, role, text).await;
+                    }
+                }
+                let reply = transcript
+                    .iter()
+                    .filter(|(r, _)| r == "assistant")
+                    .map(|(_, t)| t.as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n\n");
+                if !reply.is_empty() {
+                    // 续跑结果**追加**进 result（保留首轮回复）。
+                    let merged = match self.store.get_task(task_id)?.and_then(|t| t.result) {
+                        Some(prev) => format!("{prev}\n\n{reply}"),
+                        None => reply,
+                    };
+                    let _ = self.store.set_result(task_id, Some(&merged));
+                }
+                // 本轮运行期间又有消息排队 → 串行续跑同一任务，完成后再终结。
+                let queued = self.take_queued_messages(task_id);
+                if !queued.is_empty() {
+                    return Box::pin(self.continue_task(task_id, &queued.join("\n\n"), offline))
+                        .await;
+                }
+                self.store.transition(task_id, TaskState::Succeeded)
+            }
+            Err(e) => {
+                let msg = e.to_string();
+                let _ = self.store.set_error(task_id, Some(&msg));
+                let _ = self.store.transition(task_id, TaskState::Failed);
+                Err(e)
+            }
+        }
+    }
+
+    /// 清除某任务的对话 session（删 JSONL；任务行 / 审计 / 状态不动）。
+    /// 只允许终态任务：`running` / `waiting_approval` 的会话是崩溃恢复单位，
+    /// `interrupted` 还可能被 resume——删了就是静默丢上下文（NFR-REL-1 / CR-1）。
+    pub fn clear_task_session(&self, task_id: &str) -> Result<bool> {
+        let task = self
+            .store
+            .get_task(task_id)?
+            .ok_or_else(|| Error::store(format!("任务不存在：{task_id}")))?;
+        if !task.state.is_terminal() {
+            return Err(Error::store(format!(
+                "任务 {task_id} 仍是 {}，不能清除会话；等它结束或先取消",
+                task.state.as_str()
+            )));
+        }
+        self.sessions.remove(task_id)
     }
 
     /// 模型 Key 状态（永不返回明文）。
@@ -1061,5 +1460,138 @@ mod cross_task_tests {
         // 任务 B 状态没有任何变化（不受该审批影响）。
         let b_state = rt.store.get_task(&b.id).expect("get B").expect("B exists");
         assert_eq!(b_state.state, crate::runtime::task::TaskState::Running);
+    }
+}
+
+#[cfg(test)]
+mod task_continuation_tests {
+    use super::*;
+    use crate::config::Config;
+    use crate::runtime::task::TaskState;
+
+    fn runtime() -> Arc<Runtime> {
+        let cfg = Config {
+            data_dir: std::env::temp_dir()
+                .join(format!("pally-cont-{}", uuid::Uuid::now_v7().simple())),
+            model_provider: "faux".into(),
+            ..Config::default()
+        };
+        Arc::new(Runtime::open(cfg).expect("runtime"))
+    }
+
+    // 同一任务内的后续消息：复用同一 session，历史 + 新消息都喂给模型，
+    // 任务保持同一行（不是每条消息各建一个任务）。
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn continuation_appends_to_same_session_and_task() {
+        let rt = runtime();
+        let task = rt
+            .create_task("第一问", Some("bot:b1:第一问"))
+            .expect("task");
+        rt.store
+            .transition(&task.id, TaskState::Running)
+            .expect("running");
+        // 首轮已落盘的对话（正常由 run_task 写入；这里直接种下）。
+        let session = rt.sessions.open_or_create(&task.id).await.expect("session");
+        crate::session::append_transcript(&session, "user", "第一问")
+            .await
+            .expect("seed");
+        let done = rt
+            .continue_task(&task.id, "第二问", true)
+            .await
+            .expect("continue");
+        assert_eq!(done.id, task.id, "续跑必须复用同一任务行");
+        assert_eq!(done.state, TaskState::Succeeded);
+
+        // session 里两条用户消息都在（历史 + 本轮）；faux 的 assistant 回复也落盘。
+        let session = rt.sessions.open_or_create(&task.id).await.expect("session");
+        let entries = rt.sessions.read_transcript(&session).await.expect("read");
+        let asks: Vec<&str> = entries
+            .iter()
+            .filter(|(role, _)| role == "user")
+            .map(|(_, text)| text.as_str())
+            .collect();
+        assert_eq!(asks, vec!["第一问", "第二问"]);
+        assert!(
+            entries.iter().any(|(role, _)| role == "assistant"),
+            "续跑必须产生 assistant 回复"
+        );
+    }
+
+    // 分类回落：离线（faux）时选最近的未终态同 bot 任务，不调模型。
+    #[tokio::test]
+    async fn classify_falls_back_to_active_bot_task_offline() {
+        let rt = runtime();
+        let task = rt.create_task("hi", Some("bot:b1:hi")).expect("task");
+        rt.store
+            .transition(&task.id, TaskState::Running)
+            .expect("running");
+
+        let picked = rt
+            .classify_message(Some("b1"), "继续")
+            .await
+            .expect("classify");
+        assert_eq!(picked.as_deref(), Some(task.id.as_str()));
+
+        let other = rt
+            .classify_message(Some("b2"), "另一个 bot")
+            .await
+            .expect("classify other");
+        assert_eq!(other, None, "不同 bot 的任务不得串线");
+    }
+
+    // session 清除：非终态拒绝；终态删文件（幂等），任务行与审计保留。
+    #[tokio::test]
+    async fn clear_session_requires_terminal_and_is_idempotent() {
+        let rt = runtime();
+        let task = rt.create_task("hi", Some("bot:b1:hi")).expect("task");
+        rt.store
+            .transition(&task.id, TaskState::Running)
+            .expect("running");
+        let session = rt.sessions.open_or_create(&task.id).await.expect("session");
+        crate::session::append_transcript(&session, "user", "hi")
+            .await
+            .expect("seed");
+        assert!(
+            rt.clear_task_session(&task.id).is_err(),
+            "运行中的任务不得清会话（崩溃恢复单位）"
+        );
+
+        rt.store
+            .transition(&task.id, TaskState::Succeeded)
+            .expect("succeeded");
+        assert!(rt.clear_task_session(&task.id).expect("clear"));
+        assert!(
+            !rt.clear_task_session(&task.id).expect("clear again"),
+            "重复清除是幂等的（文件不存在 = false）"
+        );
+        assert!(
+            rt.store.get_task(&task.id).expect("get").is_some(),
+            "任务行必须保留"
+        );
+    }
+
+    // `run_task` 首轮结束后消费运行期间排队的后续消息：同一任务、同一 session。
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn run_task_consumes_queued_followups_in_same_task() {
+        let rt = runtime();
+        let task = rt
+            .create_task("第一问", Some("bot:b1:第一问"))
+            .expect("task");
+        rt.queue_message(&task.id, "第二问");
+        let observer: Arc<dyn Fn(LoopEvent) + Send + Sync> = Arc::new(|_| {});
+        let done = rt.run_task(&task.id, true, observer).await.expect("run");
+        assert_eq!(done.id, task.id, "后续消息不得另建任务");
+        assert_eq!(done.state, TaskState::Succeeded);
+        let session = rt.sessions.open_or_create(&task.id).await.expect("session");
+        let asks: Vec<String> = rt
+            .sessions
+            .read_transcript(&session)
+            .await
+            .expect("read")
+            .into_iter()
+            .filter(|(role, _)| role == "user")
+            .map(|(_, text)| text)
+            .collect();
+        assert_eq!(asks, vec!["第一问", "第二问"]);
     }
 }

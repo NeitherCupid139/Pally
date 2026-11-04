@@ -23,6 +23,11 @@ pub enum TaskCmd {
     Abandon {
         id: String,
     },
+    /// 清除某任务的对话 session（删 JSONL；任务行与审计不动）。
+    /// 只允许终态任务；running / waiting_approval / interrupted 拒绝。
+    ClearSession {
+        id: String,
+    },
     /// 建立 DAG 依赖边（父 → 子）。会拒绝自依赖与环（P3.2）。
     Dep {
         /// 父任务 id（或前缀）。
@@ -87,6 +92,16 @@ pub async fn run(cfg: Config, cmd: TaskCmd) -> Result<()> {
             let id = resolve_id(&rt, &id)?;
             let t = rt.abandon(&id)?;
             println!("任务 {} 已 {}", short(&t.id), t.state);
+            Ok(())
+        }
+        TaskCmd::ClearSession { id } => {
+            let id = resolve_id(&rt, &id)?;
+            let cleared = rt.clear_task_session(&id)?;
+            if cleared {
+                println!("任务 {} 的会话已清除", short(&id));
+            } else {
+                println!("任务 {} 没有会话文件（无需清除）", short(&id));
+            }
             Ok(())
         }
         TaskCmd::Dep {
