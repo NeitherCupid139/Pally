@@ -74,3 +74,143 @@ test("点侧栏条目换页", async () => {
 	const texts = app.texts();
 	expect(texts.some((line) => line.includes("日历：252 宽月网格"))).toBe(true);
 });
+
+test("ActionNode 页：卡片收起时按钮藏在角内，悬停展开后四个操作可按", async () => {
+	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
+	// ActionNode 是 common 档，先切到「共通」再进页
+	await app.press("平台过滤");
+	await app.press("共通");
+	await app.press("ActionNode");
+
+	const texts = app.texts();
+	expect(texts).toContain("Node 07");
+	expect(texts).toContain("+3");
+	expect(texts.some((line) => line.includes("Reads the thread"))).toBe(true);
+	// 四个弹簧常驻，四个动作也常驻（收起时藏在卡片后面）
+	expect(app.count("label:Connect")).toBe(1);
+	expect(app.count("label:Add a step")).toBe(1);
+	expect(app.count("label:Duplicate")).toBe(1);
+	expect(app.count("label:Settings")).toBe(1);
+
+	// 悬停触发展开；让 rAF 弹簧与错峰 setTimeout 跑完
+	await app.hover("id:nod");
+	await app.wait(1200);
+	await app.press("label:Connect");
+	expect(app.texts().some((line) => line.includes("最后操作：link"))).toBe(true);
+
+	// 触屏没有 hover：点卡片开合扇，四个操作同样可按
+	const touch = await open("./App.tsx", { platform: "ios" });
+	await touch.press("平台过滤");
+	await touch.press("共通");
+	await touch.press("ActionNode");
+	await touch.press("text:Node 07");
+	await touch.wait(1200);
+	await touch.press("label:Connect");
+	expect(touch.texts().some((line) => line.includes("最后操作：link"))).toBe(true);
+});
+
+test("EmojiReactions 页：点开选择器，点 emoji 落进反应条，按 chip 进出", async () => {
+	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
+	await app.press("平台过滤");
+	await app.press("共通");
+	await app.press("EmojiReactions");
+
+	const texts = app.texts();
+	expect(texts.some((l) => l.includes("Shipped the new onboarding flow"))).toBe(true);
+	expect(texts).toContain("Work");
+	expect(texts).toContain("Classic");
+	expect(texts).toContain("Hearts");
+	expect(app.count("label:Add a reaction")).toBe(1);
+	expect(app.count("label:Nice")).toBe(0);
+
+	// 点开：消息变宽成一排 emoji
+	await app.press("label:Add a reaction");
+	await app.wait(700);
+	expect(app.count("label:Nice")).toBe(1);
+	expect(app.count("label:Ship it")).toBe(1);
+	expect(app.texts()).toContain("🎉");
+
+	// 选 👍：picker 收起，新 chip 落进反应条
+	await app.press("label:Nice");
+	await app.wait(1400);
+	expect(app.count("label:Nice")).toBe(0);
+	expect(app.texts()).toContain("👍");
+
+	// 按 chip 把自己加进去再退出
+	await app.press("text:🚀");
+	await app.wait(400);
+	expect(app.texts()).toContain("🚀");
+	await app.press("text:🚀");
+	await app.wait(400);
+	expect(app.texts()).toContain("🚀");
+});
+
+test("MagneticSelect 页：挂载即选中中心，点另一颗改选", async () => {
+	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
+	await app.press("平台过滤");
+	await app.press("共通");
+	await app.press("MagneticSelect");
+
+	expect(app.texts().some((l) => l.includes("当前选择：Option 1"))).toBe(true);
+	expect(app.count("label:Option 1")).toBe(1);
+	expect(app.count("label:Option 7")).toBe(1);
+
+	await app.press("label:Option 7");
+	expect(app.texts().some((l) => l.includes("当前选择：Option 7"))).toBe(true);
+});
+
+test("OneTimeCode 页：填满 4 位融成 Verified，切 Reject 后错码排空", async () => {
+	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
+	await app.press("平台过滤");
+	await app.press("共通");
+	await app.press("OneTimeCode");
+
+	await app.type("label:4-digit code", "1234");
+	await app.wait(1600);
+	expect(app.shows("label:Verified. Press to enter a new code")).toBe(true);
+	expect(app.value("label:Verified. Press to enter a new code")).toBe("1234");
+
+	// 点胶囊拆回空格；切 Reject + 6 位，错码抖完把数字排空
+	await app.press("label:Enter a new code");
+	await app.press("label:Reject answer");
+	await app.press("label:Toggle code length");
+	await app.type("label:6-digit code", "123456");
+	await app.wait(1900);
+	expect(app.value("label:6-digit code")).toBe("");
+});
+
+test("StepPlayer 页：无播放按钮与自动播放，按一下走一步，走满后回到第一颗", async () => {
+	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
+	await app.press("平台过滤");
+	await app.press("共通");
+	await app.press("StepPlayer");
+
+	// 没有右侧播放按钮（改造要求）
+	expect(app.count("label:Play")).toBe(0);
+	expect(app.count("label:Pause")).toBe(0);
+
+	// 初始停在第 1 步，且静置不会自动播放
+	expect(app.texts().some((l) => l.includes("当前：第 1 步"))).toBe(true);
+	expect(app.shows("label:Step 1 of 5")).toBe(true);
+	await app.wait(600);
+	expect(app.texts().some((l) => l.includes("当前：第 1 步"))).toBe(true);
+
+	// 按一下走一步
+	await app.press("label:Next step");
+	await app.wait(600);
+	expect(app.texts().some((l) => l.includes("当前：第 2 步"))).toBe(true);
+	expect(app.shows("label:Step 2 of 5")).toBe(true);
+
+	// 连走 4 步（到第 5 步满格，再按一次跨越整排回到第 1 步）
+	await app.press("label:Next step");
+	await app.press("label:Next step");
+	await app.press("label:Next step");
+	await app.wait(600);
+	expect(app.texts().some((l) => l.includes("当前：第 5 步"))).toBe(true);
+	expect(app.shows("label:Step 5 of 5")).toBe(true);
+
+	await app.press("label:Next step");
+	await app.wait(600);
+	expect(app.texts().some((l) => l.includes("当前：第 1 步"))).toBe(true);
+	expect(app.shows("label:Step 1 of 5")).toBe(true);
+});

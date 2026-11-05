@@ -90,6 +90,15 @@ export const CATEGORY_NAV: NavGroup[] = [
 		items: [
 			{ id: "kit-slider", label: "Slider", mono: true, mobile: "m-slider" },
 			{ id: "kit-switch", label: "Switch", mono: true, mobile: "m-switch" },
+			/* Bencho 的 Action node（MIT）：折进角里的四个操作，见 src/ActionNode.tsx。
+			   只有一份实现、桌面/移动同一张页，故标 common、不出形态 tab。 */
+			{ id: "action-node", label: "ActionNode", mono: true, platform: "common" },
+			/* Bencho 的 Magnetic select（MIT）见 src/MagneticSelect.tsx。 */
+			{ id: "magnetic-select", label: "MagneticSelect", mono: true, platform: "common" },
+			/* Bencho 的 One-time code（MIT）见 src/OneTimeCode.tsx。 */
+			{ id: "one-time-code", label: "OneTimeCode", mono: true, platform: "common" },
+			/* Bencho 的 Step player（MIT）见 src/StepPlayer.tsx。 */
+			{ id: "step-player", label: "StepPlayer", mono: true, platform: "common" },
 		],
 	},
 		{
@@ -202,6 +211,8 @@ export const CATEGORY_NAV: NavGroup[] = [
 			{ id: "kit-timer", label: "Timer", mono: true },
 			{ id: "kit-celebration", label: "Celebration", mono: true },
 			{ id: "kit-map", label: "Map", mono: true },
+			/* Bencho 的 Emoji reactions（MIT）见 src/EmojiReactions.tsx，标 common。 */
+			{ id: "emoji-reactions", label: "EmojiReactions", mono: true, platform: "common" },
 		],
 	},
 	{

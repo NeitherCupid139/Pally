@@ -114,6 +114,11 @@ import { CarouselDemo, CelebrationDemo, FlashcardDemo, TimerDemo } from "../../.
 import { MapDemo } from "../../../shared/components/src/kit/kit-map";
 import { IntelligentUIDemo } from "../../../shared/components/src/intelligent-ui";
 import { IconsDemo } from "./demos-icons";
+import { ActionNodeDemo } from "./ActionNode";
+import { EmojiReactionsDemo } from "./EmojiReactions";
+import { MagneticSelectDemo } from "./MagneticSelect";
+import { OneTimeCodeDemo } from "./OneTimeCode";
+import { StepPlayerDemo } from "./StepPlayer";
 
 // ---------------------------------------------------------------------------
 // Button（kit-button / m-button 共用）
@@ -638,6 +643,16 @@ function AccordionDemo() {
 // ---------------------------------------------------------------------------
 
 const DEMOS: Record<string, () => JSX.Element> = {
+	// ---- Bencho 的 Action node（MIT，见 src/ActionNode.tsx） ----
+	"action-node": ActionNodeDemo,
+	// ---- Bencho 的 Emoji reactions（MIT，见 src/EmojiReactions.tsx） ----
+	"emoji-reactions": EmojiReactionsDemo,
+	// ---- Bencho 的 Magnetic select（MIT，见 src/MagneticSelect.tsx） ----
+	"magnetic-select": MagneticSelectDemo,
+	// ---- Bencho 的 One-time code（MIT，见 src/OneTimeCode.tsx） ----
+	"one-time-code": OneTimeCodeDemo,
+	// ---- Bencho 的 Step player（MIT，见 src/StepPlayer.tsx） ----
+	"step-player": StepPlayerDemo,
 	// ---- Kit（桌面） ----
 	"kit-button": ButtonDemo,
 	"kit-button-group": ButtonGroupDemo,
