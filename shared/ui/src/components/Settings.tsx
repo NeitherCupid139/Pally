@@ -3,7 +3,7 @@
 // 平台差异（编号见 COMPAT.md）：
 // - 二选一由 App 按 `useIsDesktop()` 渲染（组件本身不感知断点）。
 // - 分组分隔线用 `Row` 的 `divider` 属性（无 CSS `divide-y`，C-16）。
-// - 桌面设置的遮罩 / 居中 / ESC 由画廊 Modal 承载；入场动画用内置近似（C-1）。
+// - 桌面设置的遮罩 / 居中 / ESC 由画廊 Modal 承载；状态过渡统一走 kit/motion。
 // - 控件自 2026-10-26 起全部用组件画廊的 Kit 套件（人工指示：UI 全部换画廊
 //   组件，不再用自绘版）——开关是 Kit Switch（覆盖 C-32 的 NSSwitch 定案）、
 //   分段是 Kit Tabs（画廊导航族 Tabs，带滑动白胶囊与文本过渡动画）、进度条是 Kit Track、按钮是 Kit StyledButton、
@@ -22,6 +22,7 @@ import { Avatar as KitAvatar, Badge, Card as KitCard } from "../../../components
 import { Track } from "../../../components/src/kit/kit-feedback"
 import { CloseButton } from "../../../components/src/kit/kit-buttons"
 import { AlertDialog, Modal } from "../../../components/src/kit/kit-overlays"
+import { FOCUS_RING, MOTION_FEEDBACK } from "../../../components/src/kit/motion"
 import { Input as MaskedInput } from "nsh/base"
 import type { AppId, Bot, Prefs } from "../data"
 import { APP_SCOPES, APP_VERSION, APPS, CONNECTOR_APPS, initialsOf, MAX_PINS, USER } from "../data"
@@ -74,17 +75,8 @@ const SECTIONS: {
 const label = (id: SectionId) =>
   id === "account" ? "账户" : SECTIONS.find((s) => s.id === id)!.label
 
-/** 设置左栏（侧边栏）行的动效：悬停淡底 / 按下再深一档并微缩。
- *  宿主侧的 `transition*` 是**唯一**能插值的开关——`hoverStyle` / `activeStyle`
- *  只给末值，不写 `transitionProperty` 就是直切（2026-10-27 人工报「设置里的
- *  侧边栏没有悬浮动画」）。`background-color` + `transform` 同走一档时长。 */
-const NAV_MOTION = {
-  transitionProperty: "background-color, transform",
-  transitionDuration: 140,
-  transitionTimingFunction: "ease-out",
-} as const
-
 /** 选中行的悬停色要比未选中深一档，否则悬停看不到变化（选中 0.06 / 未选 0）。 */
+
 const navHoverBg = (selected: boolean) =>
   selected ? "rgba(0,0,0,0.095)" : "rgba(0,0,0,0.035)"
 const NAV_ACTIVE: ViewStyle = {
@@ -1113,10 +1105,11 @@ export function SettingsDialog(props: SettingsProps & { onClose: () => void }) {
               paddingVertical: 10,
               marginBottom: 8,
               backgroundColor: sec() === "account" ? "rgba(0,0,0,0.06)" : "transparent",
-              ...NAV_MOTION,
+              ...MOTION_FEEDBACK,
             }}
             hoverStyle={{ backgroundColor: navHoverBg(sec() === "account") }}
             activeStyle={NAV_ACTIVE}
+            focusStyle={{ boxShadow: FOCUS_RING }}
           >
             <Initials size={34} name={props.prefs().userName} />
             <View style={{ minWidth: 0 }}>
@@ -1141,10 +1134,11 @@ export function SettingsDialog(props: SettingsProps & { onClose: () => void }) {
                   paddingHorizontal: 10,
                   paddingVertical: 8,
                   backgroundColor: sec() === id ? "rgba(0,0,0,0.06)" : "transparent",
-                  ...NAV_MOTION,
+                  ...MOTION_FEEDBACK,
                 }}
                 hoverStyle={{ backgroundColor: navHoverBg(sec() === id) }}
                 activeStyle={NAV_ACTIVE}
+                focusStyle={{ boxShadow: FOCUS_RING }}
               >
                 <Tile tint={tint}>
                   <Icons name={icon} size={16} strokeWidth={2} color="#fff" />

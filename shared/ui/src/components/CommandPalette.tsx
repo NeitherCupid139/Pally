@@ -9,6 +9,7 @@
 import { Scroll, Text, View, computed, keymap, signal, type JSX } from "nsh"
 import { Button, Dialog, Input } from "nsh/base"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
+import { FOCUS_RING, MOTION_FEEDBACK, MOTION_REVEAL } from "../../../components/src/kit/motion"
 import { Icons, type IconsName } from "../../../components/src/Icons"
 import type { Bot } from "../data"
 import Avatar from "./Avatar"
@@ -41,6 +42,9 @@ export interface CommandPaletteProps {
 export default function CommandPalette(props: CommandPaletteProps) {
   const q = signal("")
   const highlight = signal(0)
+  /** 指针停在某一行时由它领选，键盘一动就交回 highlight。 */
+  const pointer = signal(-1)
+  const selected = () => (pointer() >= 0 ? pointer() : highlight())
 
   // 快捷键绑定：全局 ⌘K / Ctrl+K 切换面板
   keymap.bind("mod+k", () => {
@@ -59,11 +63,13 @@ export default function CommandPalette(props: CommandPaletteProps) {
 
   keymap.bind("up", () => {
     if (!props.open()) return
+    pointer.set(-1)
     highlight.update((i) => Math.max(0, i - 1))
   })
 
   keymap.bind("down", () => {
     if (!props.open()) return
+    pointer.set(-1)
     const max = Math.max(0, filtered().length - 1)
     highlight.update((i) => Math.min(max, i + 1))
   })
@@ -71,7 +77,7 @@ export default function CommandPalette(props: CommandPaletteProps) {
   keymap.bind("enter", () => {
     if (!props.open()) return
     const items = filtered()
-    const idx = Math.min(highlight(), Math.max(0, items.length - 1))
+    const idx = Math.min(selected(), Math.max(0, items.length - 1))
     const picked = items[idx]
     if (picked) picked.action()
   })
@@ -194,6 +200,7 @@ export default function CommandPalette(props: CommandPaletteProps) {
           onChange={({ value }: { value: string }) => {
             q.set(value)
             highlight.set(0)
+            pointer.set(-1)
           }}
           autoFocus
           placeholder="搜索 Bot、会话、操作命令或快捷功能…"
@@ -217,7 +224,7 @@ export default function CommandPalette(props: CommandPaletteProps) {
       </View>
 
       {/* 结果清单 */}
-      <ScrollShadow height={380} contentStyle={{ padding: 8, gap: 2 }}>
+      <ScrollShadow height={380} contentStyle={{ padding: 8, gap: 6 }}>
         <If when={filtered().length === 0}>
           <View style={{ paddingVertical: 40, alignItems: "center", gap: 8 }}>
             <Icons name="search" size={24} color="rgba(0,0,0,0.2)" />
@@ -228,11 +235,15 @@ export default function CommandPalette(props: CommandPaletteProps) {
         </If>
 
         {filtered().map((item, index) => {
-          const isHighlighted = () => highlight() === index
+          const isHighlighted = () => selected() === index
           return (
-            <Button
-              onPress={item.action}
-              accessibilityLabel={item.title}
+            <View
+              onMouseEnter={() => pointer.set(index)}
+              onMouseLeave={() => pointer.set(-1)}
+            >
+              <Button
+                onPress={item.action}
+                accessibilityLabel={item.title}
               style={{
                 flexDirection: "row",
                 alignItems: "center",
@@ -241,8 +252,11 @@ export default function CommandPalette(props: CommandPaletteProps) {
                 paddingVertical: 10,
                 borderRadius: 14,
                 backgroundColor: isHighlighted() ? "rgba(0,0,0,0.05)" : "transparent",
+                ...MOTION_FEEDBACK,
               }}
               hoverStyle={{ backgroundColor: "rgba(0,0,0,0.05)" }}
+              activeStyle={{ backgroundColor: "rgba(0,0,0,0.09)", transform: [{ scale: 0.99 }] }}
+              focusStyle={{ boxShadow: FOCUS_RING }}
             >
               <If when={item.kind === "bot" && !!item.bot}>
                 <Avatar look={item.bot!} size={30} />
@@ -288,11 +302,10 @@ export default function CommandPalette(props: CommandPaletteProps) {
                     {item.category}
                   </Text>
                 </View>
-                <If when={isHighlighted()}>
-                  <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.35)", fontWeight: "500" }}>↵</Text>
-                </If>
+                <Text style={[MOTION_REVEAL, { opacity: isHighlighted() ? 1 : 0, fontSize: 12, color: "rgba(0,0,0,0.35)", fontWeight: "500" }]}>↵</Text>
               </View>
-            </Button>
+              </Button>
+            </View>
           )
         })}
       </ScrollShadow>

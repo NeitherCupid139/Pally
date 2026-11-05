@@ -2,7 +2,7 @@
 
 import { PanResponder, Scroll, Text, View, signal, type JSX } from "nsh"
 import type { AppId } from "../../data"
-import { glass } from "../../theme"
+import { FOCUS_RING, MOTION_FEEDBACK } from "../../../../components/src/kit/motion"
 import Avatar, { AppTile } from "../Avatar"
 import { Icons, type IconsName } from "../../../../components/src/Icons"
 import { Spinner } from "../Spinner"
@@ -47,9 +47,16 @@ export function Tile(props: {
         padding: 18,
         minHeight: TILE_HEIGHT,
         backgroundColor: props.tint ?? "#F4F4F1",
+        // tintRing 之前声明却从未读取：这里给成真描边，与圆角同轮廓（C-43）。
+        borderWidth: props.tintRing ? 1 : 0,
+        borderColor: props.tintRing ?? "transparent",
+        ...MOTION_FEEDBACK,
         flex: 1,
         ...props.style,
       }}
+      hoverStyle={props.onPress ? { backgroundColor: "#EDEDE9" } : {}}
+      activeStyle={props.onPress ? { transform: [{ scale: 0.99 }] } : {}}
+      focusStyle={props.onPress ? { boxShadow: FOCUS_RING } : {}}
     >
       <View style={{ marginBottom: 12, height: 28, flexDirection: "row", alignItems: "center", gap: 8 }}>
         {props.app ? <AppTile app={props.app} size={22} /> : props.icon}
@@ -83,18 +90,20 @@ export function Count(props: { n: number; tone?: keyof typeof COUNT_TONES }) {
   return (
     <View
       style={{
-        height: 24,
-        minWidth: 24,
+        height: 28,
+        minWidth: 28,
         alignItems: "center",
         justifyContent: "center",
         borderRadius: 999,
-        paddingHorizontal: 8,
+        paddingHorizontal: 10,
+        paddingVertical: 6,
         backgroundColor: tone.bg,
       }}
     >
       <Text
         style={{
-          fontSize: 12.5,
+          fontSize: 12,
+          lineHeight: 16,
           fontWeight: "600",
           color: tone.fg,
           fontVariant: ["tabular-nums"],

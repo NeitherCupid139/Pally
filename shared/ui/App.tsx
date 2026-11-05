@@ -10,7 +10,7 @@
 //   真正的确认走宿主 → `pally` CLI 的 `approval.*`（契约见 apps/cli/src/api/）。
 // - 类型来自 apps/cli 导出的 Typed Client API（`src/api.ts`），不得手写。
 
-import { computed, effect, setColorScheme, signal, View, type JSX } from "nsh"
+import { LayoutAnimation, computed, effect, setColorScheme, signal, View, type JSX } from "nsh"
 import { Modal } from "../components/src/kit/kit-overlays"
 import {
   PallyBridgeView,
@@ -237,13 +237,20 @@ export function App(): JSX.Element {
   const update = (id: string, fn: (b: Bot) => Bot) =>
     bots.update((bs) => bs.map((b) => (b.id === id ? fn(b) : b)))
 
-  const push = (id: string, msg: Message) =>
+  const push = (id: string, msg: Message) => {
+    // 新消息入列是唯一有因的布局变化：新行淡入、下面的行一起让位。
+    LayoutAnimation.configureNext({
+      duration: 260,
+      create: { type: "easeInEaseOut", property: "opacity" },
+      update: { type: "spring", springDamping: 0.85 },
+    })
     update(id, (b) => ({
       ...b,
       messages: [...b.messages, msg.sentAt ? msg : { ...msg, sentAt: Date.now() }],
       time: clock(),
       unread: b.unread || id !== activeId(),
     }))
+  }
 
   const patch = (id: string, msgId: string, fn: (m: Message) => Message) =>
     update(id, (b) => ({

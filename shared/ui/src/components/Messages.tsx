@@ -7,13 +7,14 @@
 //
 // 差异：React 的 `useState` → NSH 的 `signal`。
 
-import { Clipboard, Text, View, signal, type JSX } from "nsh"
+import { Clipboard, Text, View, createMotion, effect, signal, type JSX, type ViewStyle } from "nsh"
 import { Button, TextView } from "nsh/base"
 import type { Bot, Message } from "../data"
 import { msgTime } from "../lib"
 import Avatar from "./Avatar"
 import { IntelligentUI } from "../../../components/src/intelligent-ui"
 import { Icons } from "../../../components/src/Icons"
+import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK, enterMotion, loopValue } from "../../../components/src/kit/motion"
 
 export interface Actions {
   /** 编辑用户消息：把正文回填进输入框（会话页持有 Composer 状态）。
@@ -28,6 +29,8 @@ function MetaAction(props: {
   label: string
   icon: "copy" | "check" | "pencil"
   color?: () => string
+  /** 结果反馈（复制成功 / 失败）挂在同一颗按钮的图标上，不换按钮。 */
+  iconStyle?: ViewStyle
   onPress: () => void
 }) {
   const fg = () => props.color?.() ?? "rgba(0,0,0,0.45)"
@@ -42,33 +45,40 @@ function MetaAction(props: {
         justifyContent: "center",
         borderRadius: 11,
         backgroundColor: "transparent",
+        ...MOTION_FEEDBACK,
       }}
       hoverStyle={{ backgroundColor: "rgba(0,0,0,0.06)" }}
       activeStyle={{ backgroundColor: "rgba(0,0,0,0.1)" }}
+      focusStyle={{ boxShadow: FOCUS_RING }}
     >
-      <Icons name={props.icon} size={13} color={fg()} />
+      <View style={props.iconStyle}>
+        <Icons name={props.icon} size={13} color={fg()} />
+      </View>
     </Button>
   )
 }
 
-/** 复制：写入系统剪贴板，1.2 秒内显示「已复制」。 */
+/** 复制：成功 / 失败都在同一颗按钮上可见；不伪造成功。 */
 function CopyAction(props: { text: () => string }) {
-  const done = signal(false)
+  const state = signal<"idle" | "done" | "failed">("idle")
+  const feedback = createMotion()
+  effect(() => {
+    if (state() === "idle") return
+    void feedback.play("pulse", { duration: 260, easing: EASE_ARRIVAL })
+    const t = setTimeout(() => state.set("idle"), 1400)
+    return () => clearTimeout(t)
+  })
   const copy = () => {
     void Clipboard.writeText(props.text())
-      .then(() => {
-        done.set(true)
-        setTimeout(() => done.set(false), 1200)
-      })
-      .catch(() => {
-        /* 宿主未授 clipboard 时静默（不编造成功） */
-      })
+      .then(() => state.set("done"))
+      .catch(() => state.set("failed"))
   }
   return (
     <MetaAction
-      label={done() ? "已复制" : "复制"}
-      icon={done() ? "check" : "copy"}
-      color={() => (done() ? "#1F8A47" : "rgba(0,0,0,0.45)")}
+      label={state() === "done" ? "已复制" : state() === "failed" ? "重试复制" : "复制"}
+      icon={state() === "done" ? "check" : "copy"}
+      color={() => (state() === "done" ? "#1F8A47" : state() === "failed" ? "#D14343" : "rgba(0,0,0,0.45)")}
+      iconStyle={feedback.style}
       onPress={copy}
     />
   )
@@ -129,46 +139,51 @@ function BotCardRow(props: { bot: Bot; children: JSX.Element }) {
   )
 }
 
-/** 「正在输入」三点。 */
+/** 「正在输入」三点：逐根错开相位的呼吸（同起同止，不会在可见处回卷）。 */
 export function Typing(props?: { bot?: Bot }) {
+  const enter = enterMotion(6, 240)
   return (
     <View
-      style={{
-        width: "100%",
-        flexDirection: "row",
-        justifyContent: "flex-start",
-        alignItems: "flex-end",
-        gap: 10,
-      }}
+      style={[{ width: "100%" }, enter.style]}
     >
-      {props?.bot && <Avatar look={props.bot} size={32} />}
       <View
         style={{
-          alignSelf: "flex-start",
           flexDirection: "row",
-          alignItems: "center",
-          gap: 4,
-          borderRadius: 20,
-          borderTopLeftRadius: 6,
-          backgroundColor: "#F4F4F1",
-          paddingHorizontal: 16,
-          paddingVertical: 14,
+          justifyContent: "flex-start",
+          alignItems: "flex-end",
+          gap: 10,
         }}
       >
-        {[0, 1, 2].map((i) => (
-          <View
-            style={{
-              width: 7,
-              height: 7,
-              borderRadius: 999,
-              backgroundColor: "rgba(0,0,0,0.35)",
-              animationName: "bounce",
-              animationDuration: "1.1s",
-              animationIterationCount: "infinite",
-              animationDelay: `${i * 150}ms`,
-            }}
-          />
-        ))}
+        {props?.bot && <Avatar look={props.bot} size={32} />}
+        <View
+          style={{
+            alignSelf: "flex-start",
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 4,
+            borderRadius: 20,
+            borderTopLeftRadius: 6,
+            backgroundColor: "#F4F4F1",
+            paddingHorizontal: 16,
+            paddingVertical: 14,
+          }}
+        >
+          {[0, 1, 2].map((i) => {
+            const v = loopValue(i, { from: 0.45, to: 1, duration: 900, delay: i * 140 })
+            return (
+              <View
+                style={{
+                  width: 7,
+                  height: 7,
+                  borderRadius: 999,
+                  backgroundColor: "rgba(0,0,0,0.35)",
+                  opacity: v,
+                  transform: [{ scale: v }],
+                }}
+              />
+            )
+          })}
+        </View>
       </View>
     </View>
   )

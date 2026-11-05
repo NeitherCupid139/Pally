@@ -11,6 +11,7 @@
 import { PanResponder, Text, View, computed, effect, signal, type Align, type ViewRef } from "nsh"
 import { Button } from "nsh/base"
 import { KitPopover, StyledButton } from "../../../components/src/kit/kit"
+import { FOCUS_RING, MOTION_FEEDBACK } from "../../../components/src/kit/motion"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { AlertDialog } from "../../../components/src/kit/kit-overlays"
 import { MenuBody, type MenuEntry } from "../../../components/src/kit/kit-navigation"
@@ -443,6 +444,7 @@ export default function Sidebar(props: {
                           borderWidth: 1,
                           borderColor: "rgba(0,0,0,0.12)",
                           boxShadow: "0 1px 2px rgba(0,0,0,0.06)",
+                          ...MOTION_FEEDBACK,
                         }}
                         hoverStyle={{
                           backgroundColor: "#F5F5F5",
@@ -451,6 +453,7 @@ export default function Sidebar(props: {
                         activeStyle={{
                           backgroundColor: "#EAEAEA",
                         }}
+                        focusStyle={{ boxShadow: FOCUS_RING }}
                       >
                         <Icons name="ellipsis" size={13} color="rgba(0,0,0,0.7)" />
                       </Button>
@@ -565,6 +568,7 @@ export default function Sidebar(props: {
                         borderWidth: 1,
                         borderColor: "rgba(0,0,0,0.12)",
                         boxShadow: "0 1px 2px rgba(0,0,0,0.06)",
+                        ...MOTION_FEEDBACK,
                       }}
                       hoverStyle={{
                         backgroundColor: "#F5F5F5",
@@ -573,6 +577,7 @@ export default function Sidebar(props: {
                       activeStyle={{
                         backgroundColor: "#EAEAEA",
                       }}
+                      focusStyle={{ boxShadow: FOCUS_RING }}
                     >
                       <Icons name="ellipsis" size={14} color="rgba(0,0,0,0.7)" />
                     </Button>
@@ -621,15 +626,14 @@ export default function Sidebar(props: {
               borderRadius: 12,
               paddingHorizontal: 6,
               paddingVertical: 6,
-              transitionProperty: "background-color, transform",
-              transitionDuration: 140,
-              transitionTimingFunction: "ease-out",
+              ...MOTION_FEEDBACK,
             }}
             hoverStyle={{ backgroundColor: "rgba(0,0,0,0.04)" }}
             activeStyle={{
               backgroundColor: "rgba(0,0,0,0.075)",
               transform: [{ scale: 0.985 }],
             }}
+            focusStyle={{ boxShadow: FOCUS_RING }}
           >
             <View
               style={{

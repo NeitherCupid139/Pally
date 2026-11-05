@@ -2,17 +2,30 @@
 // 2026-11-02 按人工指示收口示例数据：消费 / 运动 / 心情三行没有任何数据源，整行删除；
 // 邮件 / 日程只显示真数据（`liveMails` / `liveCalendarEvents`），空了如实说，不再回落本地示例。
 
-import { Text, View, computed, openUrl, type JSX, type TextStyle } from "nsh"
+import { Text, View, computed, openUrl, type JSX, type TextStyle, type ViewStyle } from "nsh"
 import { KitTooltip } from "../../../../components/src/kit/kit"
-import { glass } from "../../theme"
 import { AppTile } from "../Avatar"
 import { Icons } from "../../../../components/src/Icons"
 import { liveCalendarEvents, liveMails, liveMailUnreadCount } from "../../bridge"
 import type { Task } from "../Tasks"
+import { FOCUS_RING, MOTION_FEEDBACK } from "../../../../components/src/kit/motion"
 
 export const greet = (h: number) =>
   h < 5 ? "夜深了" : h < 12 ? "早上好" : h < 18 ? "下午好" : h >= 21 ? "夜深了" : "晚上好"
 
+
+/** 悬浮明细的一张微卡：不透明表面 + 一条真描边（无半透明叠层、无双重阴影）。 */
+const MICRO_CARD: ViewStyle = {
+  flexDirection: "row",
+  alignItems: "center",
+  gap: 8,
+  backgroundColor: "#FFFFFF",
+  borderRadius: 12,
+  borderWidth: 1,
+  borderColor: "rgba(0,0,0,0.06)",
+  paddingHorizontal: 12,
+  paddingVertical: 10,
+}
 /** 待办悬浮卡片：复刻 RemindersTile 圆圈选择框与紧迫标签。 */
 export function TasksTooltipCard(props: {
   tasks: Task[]
@@ -24,7 +37,7 @@ export function TasksTooltipCard(props: {
 
   return (
     <View style={{ width: 280, gap: 5 }}>
-        <If when={() => displayTasks().length === 0}>
+        <If when={displayTasks().length === 0}>
           <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.45)", paddingVertical: 6 }}>
             今天没有待办。
           </Text>
@@ -33,20 +46,7 @@ export function TasksTooltipCard(props: {
           const isDone = t.kind === "done"
           const isNeeds = t.kind === "needs"
           return (
-            <View
-              style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 8,
-                backgroundColor: "rgba(255,255,255,0.92)",
-                borderRadius: 12,
-                borderWidth: 1,
-                borderColor: "rgba(0,0,0,0.05)",
-                paddingHorizontal: 11,
-                paddingVertical: 9,
-                boxShadow: "0 4 14 rgba(0,0,0,0.06)",
-              }}
-            >
+            <View style={MICRO_CARD}>
               <View
                 style={{
                   width: 16,
@@ -75,7 +75,7 @@ export function TasksTooltipCard(props: {
                 >
                   {t.title}
                 </Text>
-                <Text style={{ numberOfLines: 1, fontSize: 10.5, color: isNeeds ? "#D9640F" : "rgba(0,0,0,0.42)", marginTop: 1 }}>
+                <Text style={{ numberOfLines: 1, fontSize: 12, lineHeight: 16, color: isNeeds ? "#D9640F" : "rgba(0,0,0,0.55)", marginTop: 2 }}>
                   {"detail" in t && typeof t.detail === "string" ? t.detail : "bot" in t && t.bot ? t.bot.name : "助理"}
                 </Text>
               </View>
@@ -105,26 +105,13 @@ export function MailTooltipCard(props: { unread: number }) {
 
   return (
     <View style={{ width: 280, gap: 5 }}>
-        <If when={() => mailList().length === 0}>
+        <If when={mailList().length === 0}>
           <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.45)", paddingVertical: 6 }}>
             收件箱是空的。
           </Text>
         </If>
         {mailList().map((m) => (
-          <View
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 8,
-              backgroundColor: "rgba(255,255,255,0.92)",
-              borderRadius: 12,
-              borderWidth: 1,
-              borderColor: "rgba(0,0,0,0.05)",
-              paddingHorizontal: 11,
-              paddingVertical: 9,
-              boxShadow: "0 4 14 rgba(0,0,0,0.06)",
-            }}
-          >
+          <View style={MICRO_CARD}>
             <View
               style={{
                 width: 6,
@@ -136,10 +123,10 @@ export function MailTooltipCard(props: { unread: number }) {
             />
             <View style={{ flex: 1, minWidth: 0 }}>
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                <Text style={{ numberOfLines: 1, fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.7)" }}>
+                <Text style={{ numberOfLines: 1, fontSize: 12, lineHeight: 16, fontWeight: "600", color: "rgba(0,0,0,0.7)" }}>
                   {m.sender}
                 </Text>
-                <Text style={{ fontSize: 10.5, color: "rgba(0,0,0,0.35)", fontVariant: ["tabular-nums"] }}>
+                <Text style={{ fontSize: 12, lineHeight: 16, color: "rgba(0,0,0,0.45)", fontVariant: ["tabular-nums"] }}>
                   {m.time}
                 </Text>
               </View>
@@ -179,32 +166,19 @@ export function CalendarTooltipCard() {
 
   return (
     <View style={{ width: 280, gap: 5 }}>
-      <If when={() => events().length === 0}>
+      <If when={events().length === 0}>
         <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.45)", paddingVertical: 6 }}>
           今天没有日程。
         </Text>
       </If>
       {events().map((e) => (
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 8,
-            backgroundColor: "rgba(255,255,255,0.92)",
-            borderRadius: 12,
-            borderWidth: 1,
-            borderColor: "rgba(0,0,0,0.05)",
-            paddingHorizontal: 11,
-            paddingVertical: 9,
-            boxShadow: "0 4 14 rgba(0,0,0,0.06)",
-          }}
-        >
+        <View style={MICRO_CARD}>
           <View style={{ width: 3.5, height: 26, borderRadius: 999, backgroundColor: e.color, flexShrink: 0 }} />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={{ numberOfLines: 1, fontSize: 12.5, fontWeight: "500", color: "#141414" }}>
               {e.title}
             </Text>
-            <Text style={{ numberOfLines: 1, fontSize: 11, color: "rgba(0,0,0,0.45)", marginTop: 1 }}>
+            <Text style={{ numberOfLines: 1, fontSize: 12, lineHeight: 16, color: "rgba(0,0,0,0.55)", marginTop: 2 }}>
               {e.time} · {e.loc}
             </Text>
           </View>
@@ -229,11 +203,25 @@ export function SummaryRow(props: {
   /** 桌面档字号大一档（桌面两列，每列只有半屏宽）。 */
   desktop: boolean
 }) {
+  const clickable = () => !!props.onOpenAll
   return (
     <View
       role={props.onOpenAll ? "button" : undefined}
       onPress={props.onOpenAll}
-      style={{ flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44 }}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 10,
+        minHeight: 48,
+        borderRadius: 14,
+        // 悬浮面外扩 8pt，行内文字位置不变。
+        marginHorizontal: -8,
+        paddingHorizontal: 8,
+        ...MOTION_FEEDBACK,
+      }}
+      hoverStyle={clickable() ? { backgroundColor: "rgba(0,0,0,0.035)" } : {}}
+      activeStyle={clickable() ? { backgroundColor: "rgba(0,0,0,0.06)", transform: [{ scale: 0.995 }] } : {}}
+      focusStyle={clickable() ? { boxShadow: FOCUS_RING } : {}}
     >
       {props.icon}
       <KitTooltip
@@ -251,9 +239,9 @@ export function SummaryRow(props: {
       >
         <Text
           style={{ numberOfLines: 2, fontSize: props.desktop ? 17 : 15.5,
-            lineHeight: props.desktop ? 25 : 23,
+            lineHeight: props.desktop ? 28 : 26,
             letterSpacing: -0.15,
-            color: "rgba(0,0,0,0.42)",
+            color: "rgba(0,0,0,0.58)",
           }}
         >
           {props.label}
@@ -263,10 +251,9 @@ export function SummaryRow(props: {
   )
 }
 
-/** 顶部六行要点：待办 / 邮件 / 日程 / 消费 / 运动 / 心情。
- *  桌面两列（左三条「外面的事」：待办 / 邮件 / 日程；右三条「自己的状态」：
- *  消费 / 运动 / 心情），移动一列六行（2026-10-28 人工指示「左边三条右边三条」）。
- *  每行的明细靠悬停这句话弹气泡（见 `SummaryRow`），不再占行尾。 */
+
+/** 顶部三行要点：待办 / 邮件 / 日程（单列，只保留有真实数据源的行，C-70）。
+ *  数字是一眼里唯一的大字，其余是句子；明细靠悬停这句话弹气泡，不占行尾。 */
 export function TodaySummary(props: {
   tasks: () => Task[]
   needs: () => number
@@ -278,7 +265,9 @@ export function TodaySummary(props: {
   const size = () => (props.desktop ? 21 : 19)
   const strong = (color?: string): TextStyle => ({
     color: color ?? "rgba(0,0,0,0.8)",
-    fontWeight: "600",
+    fontSize: 18,
+    lineHeight: 24,
+    fontWeight: "700",
     fontVariant: ["tabular-nums"],
   })
   const mailUnread = () => liveMailUnreadCount() ?? 0
@@ -301,10 +290,10 @@ export function TodaySummary(props: {
         paddingHorizontal: 4,
         // 单列三行（2026-11-02 起只保留有真实数据源的待办 / 邮件 / 日程）。
         flexDirection: "column",
-        gap: 6,
+        gap: 8,
       }}
     >
-      <View style={{ flex: 1, minWidth: 0, flexDirection: "column", gap: 6 }}>
+      <View style={{ flex: 1, minWidth: 0, flexDirection: "column", gap: 8 }}>
         <SummaryRow
           icon={<AppTile app="reminders" size={size()} />}
           desktop={props.desktop}

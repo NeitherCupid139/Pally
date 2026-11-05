@@ -4,6 +4,7 @@
 // 这里只留 Spinner，别再往这个文件塞图标。
 
 import { Canvas, Path2D, View } from "nsh"
+import { SPIN_DURATION } from "../../../components/src/kit/motion"
 
 /** 静态 Path2D 预先构造，避免动画旋转时每帧重复分配与计算 */
 const SPINNER_BG = new Path2D()
@@ -22,7 +23,7 @@ export function Spinner(props: { size?: number; color?: string; className?: stri
         width: size(),
         height: size(),
         animationName: "spin",
-        animationDuration: "0.9s",
+        animationDuration: SPIN_DURATION,
         animationTimingFunction: "linear",
         animationIterationCount: "infinite",
       }}

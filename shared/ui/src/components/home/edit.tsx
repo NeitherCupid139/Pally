@@ -3,6 +3,7 @@
 import { PanResponder, Text, View, signal, type JSX } from "nsh"
 import { StyledButton } from "../../../../components/src/kit/kit"
 import { glass } from "../../theme"
+import { FOCUS_RING } from "../../../../components/src/kit/motion"
 import { Icons } from "../../../../components/src/Icons"
 import { WIDGETS, type Size, type Slot } from "./widgets"
 
@@ -50,6 +51,9 @@ export function FrameResizeHandle(props: {
         ...glass,
         transform: dragging() ? [{ scale: 1.08 }] : undefined,
       }}
+      hoverStyle={{ backgroundColor: "#F7F7F7" }}
+      activeStyle={{ backgroundColor: "#F0F0F0", transform: [{ scale: 1.08 }] }}
+      focusStyle={{ boxShadow: FOCUS_RING }}
     >
       <Icons name="scaling" size={15} strokeWidth={2.2} color="rgba(0,0,0,0.7)" />
     </View>
@@ -118,11 +122,14 @@ export function Frame(props: {
             zIndex: 20,
             flexDirection: "row",
             alignItems: "center",
-            gap: 2,
+            gap: 8,
             borderRadius: 999,
             padding: 4,
             ...glass,
           }}
+          hoverStyle={{ backgroundColor: "#F7F7F7" }}
+          activeStyle={{ backgroundColor: "#F0F0F0" }}
+          focusStyle={{ boxShadow: FOCUS_RING }}
         >
           {/* 排序箭头：画廊 Ghost 图标钮，到头就 `disabled`（访问器，不挂载时定死）。 */}
           <StyledButton

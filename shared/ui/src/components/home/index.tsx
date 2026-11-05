@@ -12,13 +12,13 @@ import {
 } from "nsh"
 import { StyledButton } from "../../../../components/src/kit/kit"
 import { ScrollShadow } from "../../../../components/src/kit/kit-controls"
+import { FOCUS_RING, MOTION_FEEDBACK } from "../../../../components/src/kit/motion"
 import { CloseButton } from "../../../../components/src/kit/kit-buttons"
 import { Modal } from "../../../../components/src/kit/kit-overlays"
 import { Icons } from "../../../../components/src/Icons"
 import type { AppId } from "../../data"
 import { useIsDesktop } from "../../lib"
 import { getItem, setItem } from "../../store"
-import { glass } from "../../theme"
 import Avatar, { AppTile } from "../Avatar"
 import { CLI_BOT, type Task } from "../Tasks"
 import { liveMails, liveMailUnreadCount } from "../../bridge"
@@ -189,7 +189,7 @@ export default function Home(props: {
         style={{
           zIndex: 10,
           flexShrink: 0,
-          backgroundColor: "rgba(255,255,255,0.85)",
+          backgroundColor: "#FFFFFF",
         }}
       >
         <View
@@ -263,60 +263,15 @@ export default function Home(props: {
               <View style={{ flex: 1, minWidth: 0 }} />
               <If when={!editing()}>
                 <View style={{ marginBottom: desktop ? 8 : 6, flexDirection: "row", alignItems: "center", gap: 8 }}>
-                  {props.onTasks ? (
-                    <View
-                      onPress={() => props.onTasks?.()}
-                      role="button"
-                      accessibilityLabel="打开任务"
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 5,
-                        paddingHorizontal: 10,
-                        paddingVertical: 5,
-                        borderRadius: 999,
-                        backgroundColor: "rgba(0,0,0,0.05)",
-                      }}
-                    >
-                      <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.62)" }}>任务</Text>
-                    </View>
-                  ) : null}
-                  {props.onNewBot ? (
-                    <View
-                      onPress={() => props.onNewBot?.()}
-                      role="button"
-                      accessibilityLabel="新建 bot"
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 5,
-                        paddingHorizontal: 10,
-                        paddingVertical: 5,
-                        borderRadius: 999,
-                        backgroundColor: "rgba(0,0,0,0.05)",
-                      }}
-                    >
-                      <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.62)" }}>新建</Text>
-                    </View>
-                  ) : null}
-                  {props.onSettings ? (
-                    <View
-                      onPress={() => props.onSettings?.()}
-                      role="button"
-                      accessibilityLabel="打开设置"
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 5,
-                        paddingHorizontal: 10,
-                        paddingVertical: 5,
-                        borderRadius: 999,
-                        backgroundColor: "rgba(0,0,0,0.05)",
-                      }}
-                    >
-                      <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.62)" }}>设置</Text>
-                    </View>
-                  ) : null}
+                  <If when={!!props.onTasks}>
+                    <StyledButton label="任务" variant={2} size="sm" onPress={() => props.onTasks?.()} />
+                  </If>
+                  <If when={!!props.onNewBot}>
+                    <StyledButton label="新建" variant={2} size="sm" onPress={() => props.onNewBot?.()} />
+                  </If>
+                  <If when={!!props.onSettings}>
+                    <StyledButton label="设置" variant={2} size="sm" onPress={() => props.onSettings?.()} />
+                  </If>
                 </View>
               </If>
             </View>
@@ -372,19 +327,13 @@ export default function Home(props: {
         ) : (
           <View
             style={{
-              marginTop: 20,
+              marginTop: 24,
               flexDirection: "column",
               alignItems: "center",
               gap: 12,
-              borderRadius: 24,
-              borderWidth: 1,
-              borderStyle: "dashed",
-              borderColor: "rgba(0,0,0,0.15)",
-              paddingHorizontal: 24,
-              paddingVertical: 48,
             }}
           >
-            <Text style={{ fontSize: 15, textAlign: "center", color: "rgba(0,0,0,0.5)" }}>
+            <Text style={{ fontSize: 15, lineHeight: 22, textAlign: "center", color: "rgba(0,0,0,0.58)" }}>
               主页还是空的，加几个组件开始吧。
             </Text>
             {!editing() && (
@@ -405,7 +354,7 @@ export default function Home(props: {
         {/* 添加组件 / 完成：人工指示「设置按钮应该在这个卡片的最底部」——
             2026-10-28 从页头右上角那块挪到内容最底下，单独一行居中。编辑态在
             「完成」旁加一枚带文案的「添加组件」钮（点开画廊 Modal 选择，可连着加），
-            浏览态仍是那枚 glass「自定义主页」。 */}
+            浏览态仍是那枚 Kit「自定义主页」玻璃档钮。 */}
         <View style={{ marginTop: 28, flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 8 }}>
           {editing() ? (
             <>
@@ -487,7 +436,11 @@ export default function Home(props: {
                         borderRadius: 16,
                         backgroundColor: "#F4F4F1",
                         padding: 12,
+                        ...MOTION_FEEDBACK,
                       }}
+                      hoverStyle={{ backgroundColor: "#EAEAE7" }}
+                      activeStyle={{ backgroundColor: "#E2E2DF", transform: [{ scale: 0.99 }] }}
+                      focusStyle={{ boxShadow: FOCUS_RING }}
                     >
                       <View
                         style={{
@@ -519,7 +472,9 @@ export default function Home(props: {
                           alignItems: "center",
                           justifyContent: "center",
                           borderRadius: 999,
-                          ...glass,
+                          backgroundColor: "#FFFFFF",
+                          borderWidth: 1,
+                          borderColor: "rgba(0,0,0,0.08)",
                         }}
                       >
                         <Icons name="plus" size={16} strokeWidth={2.2} color="rgba(0,0,0,0.7)" />

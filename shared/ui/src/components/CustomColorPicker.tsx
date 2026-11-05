@@ -5,6 +5,7 @@ import { KitPopover, TShadow } from "../../../components/src/kit/kit"
 import { ColorArea, ColorSlider, hexToHsv, hsvToHex } from "../../../components/src/kit/kit-colors"
 import { COLORS } from "../data"
 import { Icons } from "../../../components/src/Icons"
+import { FOCUS_RING, MOTION_FEEDBACK } from "../../../components/src/kit/motion"
 
 export interface CustomColorPickerProps {
   color: () => string
@@ -66,10 +67,11 @@ export function CustomColorPicker(props: CustomColorPickerProps) {
           boxShadow: isSelected()
             ? props.activeShadow ?? "0 0 0 2px #fff, 0 0 0 4px #141414"
             : undefined,
-          transitionProperty: "transform, box-shadow",
-          transitionDuration: 140,
+          ...MOTION_FEEDBACK,
         }}
+        hoverStyle={{ transform: [{ scale: 1.04 }] }}
         activeStyle={{ transform: [{ scale: 0.92 }] }}
+        focusStyle={{ boxShadow: FOCUS_RING }}
       >
         <If when={isCustom()}>
           {/* 若当前选中的是自定义颜色，在中心显示当前颜色色块 */}
