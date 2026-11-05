@@ -412,10 +412,17 @@ impl NativeComponent for PallyBridge {
                 std::thread::spawn(move || {
                     let done = |ok: bool, data: serde_json::Value, error: Option<String>| {
                         let payload = json!({ "ok": ok, "error": error, "results": data["results"], "delivered": data["delivered"] });
-                        ctx.emit("fedShareResult", serde_json::Value::String(payload.to_string()));
+                        ctx.emit(
+                            "fedShareResult",
+                            serde_json::Value::String(payload.to_string()),
+                        );
                     };
                     let Ok(ep) = ipc::Endpoint::discover() else {
-                        done(false, serde_json::Value::Null, Some("pally CLI 未运行".into()));
+                        done(
+                            false,
+                            serde_json::Value::Null,
+                            Some("pally CLI 未运行".into()),
+                        );
                         return;
                     };
                     let body = json!({
