@@ -4,7 +4,7 @@
 // - 输入用 `<Input multiline>`（NSH 的原生输入，自动换行与键盘行为由系统给，C-4）。
 // - 自动增高有原生行为，无 `scrollHeight` 可读（C-4）。
 // - 滚到底用 `ref.scrollToEnd()`，不是 `scrollTo({top: scrollHeight})`。
-// - 录音波形 40 根 `pulse` 柱（无逐根相位偏移的自定义 keyframe，C-3）。
+// - 录音波形 40 根按相位错开的原生 keyframes（C-3：呼吸感，不是均匀脉动）。
 // - Composer 的「添加」菜单是画廊 KitPopover + MenuBody（C-8 已解除：点外部 / ESC 收起）。
 
 import { Button, Input } from "nsh/base"
@@ -22,6 +22,7 @@ import { buildEntries, nowHHMM, AUTOMATIONS, type Automation } from "./timeline/
 import { liveCalendarEvents } from "../bridge"
 import type { Task } from "./Tasks"
 import { STATUS } from "../theme"
+import { FOCUS_RING, MOTION_FEEDBACK, loopValue } from "../../../components/src/kit/motion"
 import Avatar from "./Avatar"
 import { Icons } from "../../../components/src/Icons"
 import MessageView, { Typing, type Actions } from "./Messages"
@@ -292,6 +293,10 @@ function Composer(props: {
   const anchor = signal<ViewRef | null>(null)
   /** 一次性提示（几秒后自动消失）；语音转写未接入时用它说清楚。 */
   const notice = signal("")
+  /** 发送键三态共用一颗按钮：状态只在自己身上改变，不换节点。 */
+  const mode = computed(() => (rec() ? "stop" : text().trim() ? "send" : "mic"))
+  const SEND_LABEL = { stop: "停止录音", send: "发送", mic: "语音输入" } as const
+  const SEND_ICON = { stop: "square", send: "arrow-up", mic: "mic" } as const
 
   effect(() => {
     if (!rec()) return
@@ -315,7 +320,7 @@ function Composer(props: {
 
   // 桥掉线时仍允许发送（消息进本地排队镜像，恢复后可重发意图由任务系统承载），
   // 但要在 composer 里明说「任务建不出去」，不能静默。
-  const offline = () => bridgeStatus() === "offline"
+  const unconnected = () => bridgeStatus() !== "online"
   const send = () => {
     if (!text().trim()) return
     // 默认就是 queue，自动处理
@@ -358,7 +363,7 @@ function Composer(props: {
       }}
     >
       {/* 一次性提示（语音转写未接入等真实状态） */}
-      <If when={offline()}>
+      <If when={unconnected()}>
         <View
           style={{
             marginBottom: 8,
@@ -477,21 +482,21 @@ function Composer(props: {
                 overflow: "hidden",
               }}
             >
-              {Array.from({ length: 40 }).map((_, i) => (
-                <View
-                  style={{
-                    width: 3,
-                    height: "100%",
-                    flexShrink: 0,
-                    borderRadius: 999,
-                    backgroundColor: "rgba(0,0,0,0.7)",
-                    animationName: "pulse",
-                    animationDuration: "0.9s",
-                    animationIterationCount: "infinite",
-                    animationDelay: `${(i * 97) % 900}ms`,
-                  }}
-                />
-              ))}
+              {Array.from({ length: 40 }).map((_, i) => {
+                const v = loopValue(i, { from: 0.3, to: 1, duration: 900, delay: (i * 97) % 900 })
+                return (
+                  <View
+                    style={{
+                      width: 3,
+                      height: "100%",
+                      flexShrink: 0,
+                      borderRadius: 999,
+                      backgroundColor: "rgba(0,0,0,0.7)",
+                      transform: [{ scaleY: v }],
+                    }}
+                  />
+                )
+              })}
             </View>
           </View>
         ) : (
@@ -521,35 +526,18 @@ function Composer(props: {
           </View>
         )}
 
-        {/* 发送键（录音 / 禁用 / 发送）。默认自动为 queue，不再需要外部模式选择器 */}
-        <If
-          when={rec()}
-          else={
-            <If
-              when={!!text().trim()}
-              else={
-                <StyledButton
-                  label="语音输入"
-                  icon="mic"
-                  iconOnly
-                  size="lg"
-                  disabled
-                  onPress={() => rec.set(true)}
-                />
-              }
-            >
-              <StyledButton
-                label="发送"
-                icon="arrow-up"
-                iconOnly
-                size="lg"
-                onPress={send}
-              />
-            </If>
-          }
-        >
-          <StyledButton label="停止录音" icon="square" iconOnly size="lg" onPress={stopRec} />
-        </If>
+        {/* 发送键：一颗按钮承载录音 / 发送 / 停止三态（C-33）。 */}
+        <StyledButton
+          label={() => SEND_LABEL[mode()]}
+          icon={() => SEND_ICON[mode()]}
+          iconOnly
+          size="lg"
+          onPress={() => {
+            if (mode() === "stop") stopRec()
+            else if (mode() === "send") send()
+            else rec.set(true)
+          }}
+        />
       </View>
     </View>
   )
@@ -587,6 +575,8 @@ export default function Chat(props: {
   onSelectBot?: (id: string) => void
 }) {
   const scroller = signal<{ scrollToEnd: (o?: { animated?: boolean }) => void } | null>(null)
+  /** 底栏实测高度：排队消息 / 运行任务 / 提示变高时，消息流要让出同样的空间。 */
+  const composerH = signal(144)
 
   // NSH：props 不能解构（解构即快照），动态值一律经 `props.` 读（COMPAT C-28）。
   const bot = () => props.bot()
@@ -610,11 +600,12 @@ export default function Chat(props: {
   const hasMore = () => bot().messages.length > windowLimit()
   const remainingCount = () => Math.max(0, bot().messages.length - windowLimit())
 
-  // 新消息或打字状态变化时滚到底（用 `ref.scrollToEnd()`）。
+  // 新消息、打字状态或底栏高度变化时滚到底（用 `ref.scrollToEnd()`）。
   effect(() => {
     void bot().id
     void bot().messages.length
     void props.typing()
+    void composerH()
     const s = scroller()
     if (!s) return
     const t = setTimeout(() => s.scrollToEnd({ animated: true }), 30)
@@ -721,9 +712,11 @@ export default function Chat(props: {
                   paddingVertical: 6,
                   paddingHorizontal: 12,
                   cursor: "pointer",
+                  ...MOTION_FEEDBACK,
                 }}
                 hoverStyle={{ backgroundColor: "rgba(0,0,0,0.08)" }}
                 activeStyle={{ backgroundColor: "rgba(0,0,0,0.11)" }}
+                focusStyle={{ boxShadow: FOCUS_RING }}
               >
                 <Avatar look={bot()} size={26} />
                 <Text
@@ -915,7 +908,7 @@ export default function Chat(props: {
           width: "100%",
           alignSelf: "center",
           paddingHorizontal: 16,
-          paddingBottom: 144,
+          paddingBottom: composerH(),
           paddingTop: 24,
           gap: 16,
         }}
@@ -931,7 +924,11 @@ export default function Chat(props: {
               borderRadius: 14,
               backgroundColor: "rgba(0,0,0,0.05)",
               cursor: "pointer",
+              ...MOTION_FEEDBACK,
             }}
+            hoverStyle={{ backgroundColor: "rgba(0,0,0,0.09)" }}
+            activeStyle={{ backgroundColor: "rgba(0,0,0,0.12)", transform: [{ scale: 0.97 }] }}
+            focusStyle={{ boxShadow: FOCUS_RING }}
           >
             <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.55)", fontWeight: "500" }}>
               {`加载更早的消息（还有 ${remainingCount()} 条）`}
@@ -946,7 +943,10 @@ export default function Chat(props: {
         </If>
       </ScrollShadow>
 
-      <View style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}>
+      <View
+        style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}
+        onLayout={({ bounds }) => composerH.set(Math.max(144, bounds.size.height + 24))}
+      >
         <View
           style={{ height: 40, backgroundImage: "linear-gradient(to bottom, transparent, #fff)", pointerEvents: "none" }}
         />
