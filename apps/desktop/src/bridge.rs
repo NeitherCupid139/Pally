@@ -82,6 +82,10 @@ impl NativeComponent for PallyBridge {
                 let Some(id) = args["id"].as_str().map(str::to_string) else {
                     return;
                 };
+                if id == "health" {
+                    // HealthKit 仅 iOS（macOS 无此框架）：这里没有数据源，不做也不报错。
+                    return;
+                }
                 let body = args.clone();
                 let ctx = self.ctx.clone();
                 std::thread::spawn(move || {

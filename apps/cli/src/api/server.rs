@@ -212,6 +212,7 @@ impl Server {
             .route("/v1/connectors", get(connector_status))
             .route("/v1/connector/connect", post(connector_connect))
             .route("/v1/connector/disconnect", post(connector_disconnect))
+            .route("/v1/connector/health/sync", post(connector_health_sync))
             .route("/v1/account/session", get(account_session))
             .route("/v1/account/device/start", post(account_device_start))
             .route("/v1/account/logout", post(account_logout))
@@ -1791,6 +1792,70 @@ async fn connector_status(
         }));
     }
     api_ok(serde_json::json!({ "connectors": out }))
+}
+
+/// `connector.health.sync`：iOS 壳把 HealthKit 读到的 HRV 样本推给 CLI 入库。
+/// 原生专用（健康数据只能由宿主壳发起）；只收数字对，越界/超量即拒——
+/// 这里是信任边界，格式校验不能省。同时间戳重复推送幂等覆盖。
+async fn connector_health_sync(
+    _auth: NativeOnly,
+    State(st): State<Arc<ApiState>>,
+    Json(req): Json<serde_json::Value>,
+) -> ApiResult {
+    const MAX_SAMPLES: usize = 400;
+    // SDNN 的生理合理范围外拒收（坏数据不如没数据）。
+    const VALUE_MIN_MS: f64 = 5.0;
+    const VALUE_MAX_MS: f64 = 350.0;
+    let now = crate::util::now_ms();
+    let Some(arr) = req["samples"].as_array() else {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "缺少 samples 数组",
+        ));
+    };
+    if arr.len() > MAX_SAMPLES {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "too_many",
+            &format!("一次最多 {MAX_SAMPLES} 条样本"),
+        ));
+    }
+    let mut samples = Vec::with_capacity(arr.len());
+    for s in arr {
+        let (Some(ts), Some(v)) = (
+            s.get(0).and_then(|x| x.as_i64()),
+            s.get(1).and_then(|x| x.as_f64()),
+        ) else {
+            return Err(err_json(
+                StatusCode::BAD_REQUEST,
+                "bad_request",
+                "样本必须是 [时间戳毫秒, SDNN 毫秒] 的数字对",
+            ));
+        };
+        if ts > now + 86_400_000 || ts < now - 40 * 86_400_000 {
+            return Err(err_json(
+                StatusCode::BAD_REQUEST,
+                "bad_timestamp",
+                "样本时间戳超出 40 天回看窗口或来自未来",
+            ));
+        }
+        if !(VALUE_MIN_MS..=VALUE_MAX_MS).contains(&v) {
+            return Err(err_json(
+                StatusCode::BAD_REQUEST,
+                "bad_value",
+                &format!("SDNN 值 {v} 超出生理合理范围（{VALUE_MIN_MS}–{VALUE_MAX_MS} 毫秒）"),
+            ));
+        }
+        samples.push((ts, v));
+    }
+    let received = samples.len();
+    let inserted = db({
+        let store = st.runtime.store.clone();
+        move || store.upsert_health_samples(&samples, now)
+    })
+    .await?;
+    api_ok(serde_json::json!({ "received": received, "stored": inserted }))
 }
 
 async fn connector_connect(

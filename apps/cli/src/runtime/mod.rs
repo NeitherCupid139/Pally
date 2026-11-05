@@ -92,7 +92,7 @@ impl Runtime {
         // 取消令牌表：run_task 注册、cancel_task 唤醒；Executor 借用同一份。
         let signals: Arc<SignalMap> = Arc::new(std::sync::Mutex::new(HashMap::new()));
         let connectors = Arc::new(crate::connectors::Connectors::load(&config.data_dir)?);
-        let registry = Arc::new(Self::build_registry(&config, &connectors));
+        let registry = Arc::new(Self::build_registry(&config, &connectors, &store));
         let policy = Engine::permissive_local().with_work_dir(&config.work_dir);
         let executor = Arc::new(Executor::new(
             Arc::clone(&registry),
@@ -168,6 +168,7 @@ impl Runtime {
     fn build_registry(
         config: &Config,
         connectors: &Arc<crate::connectors::Connectors>,
+        store: &crate::store::Store,
     ) -> Registry {
         let mut reg = Registry::new();
         for runner in crate::engine::builtin_toolset(&config.work_dir) {
@@ -180,6 +181,8 @@ impl Runtime {
         reg.register(Arc::new(crate::tools::photos::PhotosRecentTool), true);
         reg.register(Arc::new(crate::tools::music::MusicNowPlayingTool), true);
         reg.register(Arc::new(crate::tools::notes::NotesListTool), true);
+        // 心情参考（P1.12）：读 health_samples 对照个人基线；数据由 iOS 壳推。R1。
+        reg.register(Arc::new(crate::tools::health::MoodTool::new(store)), true);
         for runner in crate::tools::mail::mail_toolset(Arc::clone(connectors)) {
             reg.register(
                 Arc::new(crate::tools::ConnectorGate {

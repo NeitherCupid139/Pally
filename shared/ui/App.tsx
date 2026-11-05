@@ -140,7 +140,8 @@ export function App(): JSX.Element {
   /** 连接/断开走 CLI 真连接；未接入的应用仍只落本机偏好。 */
   const setConnection = (app: AppId, on: boolean) => {
     connectorError.set(null)
-    if (app === "mail" || app === "calendar" || app === "reminders") {
+    if (app === "mail" || app === "calendar" || app === "reminders" || app === "health") {
+      // health：HealthKit 在 iOS 壳里读（P1.12），桌面壳对 health 无操作。
       bridgeCommand(on ? "connectorConnect" : "connectorDisconnect", { id: app })
       return
     }

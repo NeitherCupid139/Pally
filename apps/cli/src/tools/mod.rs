@@ -26,6 +26,7 @@ use crate::store::Store;
 use crate::util::now_ms;
 
 pub mod calendar;
+pub mod health;
 pub mod mail;
 pub mod music;
 pub mod notes;
@@ -125,6 +126,7 @@ impl Registry {
             "read" | "ls" | "grep" | "find" | "mail_list" | "mail_read" => Risk::R0,
             "write" | "edit" => Risk::R1,
             "weather_fetch" => Risk::R1, // 只读 GET：与 BASE_RULES `weather.read` 同级
+            "mood_check" => Risk::R1,    // 本库健康样本只读：与 connector.read 同级
             // Apple 本机连接器读（照片 / 音乐 / 备忘录）：映射 `connector.read`（R1
             // 自动放行留审计）。只读元数据，不取图像 / 音频内容，不写任何东西。
             "photos_recent" | "music_now_playing" | "notes_list" => Risk::R1,
@@ -618,6 +620,7 @@ pub fn tool_action(tool: &str) -> String {
         // Apple 本机连接器读（照片 / 音乐 / 备忘录）：与 mail/calendar/reminders
         // 同族，统一按「连接器读」判级（R1，在自动放行白名单内）。
         "photos_recent" | "music_now_playing" | "notes_list" => "connector.read",
+        "mood_check" => "connector.read",
         // 外部 MCP 工具统一按一类判风险（宿主不知道它到底能干什么）。
         other if other.starts_with("mcp__") => "mcp.call",
         other => other,

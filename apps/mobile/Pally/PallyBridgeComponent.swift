@@ -52,6 +52,24 @@ final class PallyBridgeComponent: NSObject, NshComponent {
             }
         case "connectorConnect", "connectorDisconnect":
             guard let args else { return }
+            // health：HealthKit 在本壳读取并推送 CLI（P1.12），不经 CLI 的 Mac 连接器。
+            if (args["id"] as? String) == "health" {
+                if name == "connectorConnect" {
+                    HealthSync.shared.enable()
+                } else {
+                    HealthSync.shared.disable()
+                }
+                let payload: [String: Any] = [
+                    "ok": true,
+                    "id": "health",
+                    "action": name == "connectorConnect" ? "connect" : "disconnect",
+                ]
+                if let d = try? JSONSerialization.data(withJSONObject: payload),
+                   let json = String(data: d, encoding: .utf8) {
+                    self.ctx.emit("connectorResult", json)
+                }
+                return
+            }
             let connect = name == "connectorConnect"
             let done: (Result<[String: Any], IPCError>) -> Void = { [weak self] result in
                 guard let self else { return }
@@ -253,6 +271,8 @@ final class PallyBridgeComponent: NSObject, NshComponent {
     private func poll() {
         guard !polling else { return }
         polling = true
+        // P1.12：启用健康连接时按节流间隔把 HRV 推给 CLI（内部自带节流）。
+        HealthSync.shared.syncIfNeeded()
         IPCClient.shared.syncProbe { [weak self] probe in
             guard let self else { return }
             switch probe {

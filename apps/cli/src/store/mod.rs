@@ -265,6 +265,16 @@ const MIGRATIONS: &[&str] = &[
         sent_at     INTEGER
     );
     "#,
+    // v16：健康样本（P1.12「心情 ← HRV」）。iOS 壳经 HealthKit 授权读取后经
+    // 原生专用端点推送；只存数字（时间戳毫秒 + SDNN 毫秒），不落任何正文。
+    // recorded_at 主键 → 重复推送幂等覆盖（同一样本同时间戳）。
+    r#"
+    CREATE TABLE IF NOT EXISTS health_samples (
+        recorded_at  INTEGER PRIMARY KEY,   -- 样本结束时间（epoch 毫秒）
+        value_ms     REAL NOT NULL,         -- HRV SDNN（毫秒）
+        synced_at    INTEGER NOT NULL       -- 最近一次入库时间（epoch 毫秒）
+    );
+    "#,
 ];
 
 impl Store {
@@ -1601,6 +1611,42 @@ impl Store {
                         revoked_at: r.get(4)?,
                     })
                 })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+    }
+
+    // ---------- 健康样本（P1.12「心情 ← HRV」）----------
+
+    /// 批量登记健康样本（同 recorded_at 幂等覆盖，iOS 壳重复推送无害）。
+    /// 返回本次新写入（含更新）的条数。
+    pub fn upsert_health_samples(&self, samples: &[(i64, f64)], now_ms: i64) -> Result<usize> {
+        let mut n = 0;
+        self.with_mut(|conn| {
+            let tx = conn.transaction()?;
+            {
+                let mut stmt = tx.prepare(
+                    "INSERT INTO health_samples (recorded_at, value_ms, synced_at)
+                     VALUES (?1, ?2, ?3)
+                     ON CONFLICT(recorded_at) DO UPDATE SET value_ms = ?2, synced_at = ?3",
+                )?;
+                for (ts, v) in samples {
+                    n += stmt.execute(params![ts, v, now_ms])?;
+                }
+            }
+            tx.commit()?;
+            Ok(())
+        })?;
+        Ok(n)
+    }
+
+    /// 某时间点之后的样本，按时间升序。
+    pub fn list_health_samples_since(&self, since_ms: i64) -> Result<Vec<(i64, f64)>> {
+        self.with(|conn| {
+            let mut stmt =
+                conn.prepare("SELECT recorded_at, value_ms FROM health_samples WHERE recorded_at >= ?1 ORDER BY recorded_at")?;
+            let rows = stmt
+                .query_map(params![since_ms], |r| Ok((r.get(0)?, r.get(1)?)))?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
             Ok(rows)
         })

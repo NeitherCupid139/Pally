@@ -58,6 +58,7 @@
 | `federation_rules` | 跨 Bot 授权 | 持续规则（peer + scope + mode + expires_at + revoked_at） | `pally fed rule`；撤销即时生效 |
 | `federation_receipts` | 跨 Bot 回执 | 投递确认（`message_id` 唯一，幂等） | `pally fed receipt/acks` |
 | `federation_seen` | 跨 Bot 防重放 | 已见 `message_id`（唯一约束 = 防重放） | `receive()` 先验签后登记 |
+| `HealthSample` | P1.12「心情 ← HRV」 | `health_samples`（只存数字：样本结束时间毫秒主键 + SDNN 毫秒 + 同步时间；无正文） | iOS 壳经 HealthKit 授权读取后经 `POST /v1/connector/health/sync`（原生专用）推送；同时间戳幂等覆盖 |
 | `federation_inbox` | 跨 Bot 收件 | 收件箱（白名单字段原样 JSON，按不可信输入处理） | `pally fed inbox` |
 | `federation_outbox` | 跨 Bot 出站 | 待发 / 已发信封（`sent_at` 为空 = 待发） | `/v1/federation/send` 落队 |
 | `UsageRecord` | PRD §7.1 | `usage_records` | 每次模型调用一条：provider/model/input/output/cache/total/cost（只存数字，不落正文）；`pally usage` 与 `GET /v1/usage` 聚合 |
@@ -400,6 +401,18 @@ AND expires_at > now AND EXISTS (SELECT 1 FROM json_each(fields) WHERE value = ?
 无许可也无规则覆盖 = 拒绝出站（**默认不分享**）。撤销只写 `revoked_at`，不删行。
 
 ---
+
+### 3.14 `health_samples`（v16）
+
+`P1.12「心情 ← HRV」`：iOS 壳经 HealthKit 授权读取的 HRV（SDNN）样本，`POST /v1/connector/health/sync`（原生专用，iOS only）推送入库。
+
+| 列 | 类型 | 说明 |
+| --- | --- | --- |
+| `recorded_at` | `INTEGER PRIMARY KEY` | 样本结束时间（epoch 毫秒）；主键 → 同一样本重复推送幂等覆盖 |
+| `value_ms` | `REAL NOT NULL` | SDNN 毫秒；端点侧限 5–350 ms（生理合理范围，越界拒收） |
+| `synced_at` | `INTEGER NOT NULL` | 最近一次入库时间（epoch 毫秒） |
+
+消费方：`mood_check` 内建工具（`tools/health.rs`）读 30 天窗口对照个人基线给三档参考；数据最小化——只存数字，无正文（`NFR-PRIV-1`）。
 
 ## 4. 事件模型
 

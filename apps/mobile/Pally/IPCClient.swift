@@ -703,6 +703,25 @@ final class IPCClient {
         }
     }
 
+    /// HRV 样本推送（P1.12 心情 ← HRV；端点原生专用）：[[样本结束时间毫秒, SDNN 毫秒], ...]。
+    func healthSync(
+        samples: [[Double]],
+        completion: @escaping (Result<[String: Any], IPCError>) -> Void
+    ) {
+        let body: [String: Any] = [
+            "schema_version": 1,
+            "idempotency_key": "health-sync-\(nowMs())",
+            "client": "ios-bridge",
+            "samples": samples,
+        ]
+        request("POST", "v1/connector/health/sync", body: body, nativeOnly: true) { result in
+            switch result {
+            case .failure(let e): completion(.failure(e))
+            case .success(let obj): completion(.success((obj["data"] as? [String: Any]) ?? [:]))
+            }
+        }
+    }
+
     /// 快照（任务 + 待审批）的 JSON 字符串——宿主桥 `emit("snapshot", …)` 的载荷。
     /// 任一请求失败都返回失败；CLI 未运行时轮询方静默跳过。
     func snapshot(completion: @escaping (Result<String, IPCError>) -> Void) {
