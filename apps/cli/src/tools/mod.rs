@@ -28,6 +28,7 @@ use crate::util::now_ms;
 pub mod calendar;
 pub mod mail;
 pub mod reminders;
+pub mod weather;
 
 /// 工具的元信息（注册表里存的东西）。
 pub struct ToolSpec {
@@ -120,8 +121,9 @@ impl Registry {
         let declared_risk = match name.as_str() {
             "read" | "ls" | "grep" | "find" | "mail_list" | "mail_read" => Risk::R0,
             "write" | "edit" => Risk::R1,
-            "mail_send" => Risk::R2, // 对外通信：与 BASE_RULES `mail.send` 同级
-            "bash" => Risk::R2,      // 任意命令：与 BASE_RULES `shell.exec` 同级
+            "weather_fetch" => Risk::R1, // 只读 GET：与 BASE_RULES `weather.read` 同级
+            "mail_send" => Risk::R2,     // 对外通信：与 BASE_RULES `mail.send` 同级
+            "bash" => Risk::R2,          // 任意命令：与 BASE_RULES `shell.exec` 同级
             _ => Risk::R1,
         }
         .max(floor);
@@ -606,6 +608,7 @@ pub fn tool_action(tool: &str) -> String {
         "write" => "fs.write",
         "edit" => "fs.edit",
         "bash" => "shell.exec",
+        "weather_fetch" => "weather.read",
         // 外部 MCP 工具统一按一类判风险（宿主不知道它到底能干什么）。
         other if other.starts_with("mcp__") => "mcp.call",
         other => other,

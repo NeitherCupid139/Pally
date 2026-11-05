@@ -221,6 +221,7 @@ const BASE_RULES: &[(&str, Risk)] = &[
     ("fs.edit", Risk::R1),
     ("shell.exec", Risk::R2), // 任意命令：不是「可逆本地操作」，默认要确认
     ("connector.read", Risk::R1),
+    ("weather.read", Risk::R1), // 按需取天气（只读 GET，城市名外发 open-meteo.com）
     ("connector.write", Risk::R2),
     ("mcp.call", Risk::R2), // 外部 MCP 工具：宿主不可知其副作用，逐次确认
     ("net.share", Risk::R2),

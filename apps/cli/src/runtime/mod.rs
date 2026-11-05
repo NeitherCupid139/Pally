@@ -174,6 +174,8 @@ impl Runtime {
             reg.register(runner, true);
         }
         reg.register(Arc::new(EchoTool), true);
+        // 天气按需查询（P1.12 首片）：只读 GET、免 Key，R1 自动放行留审计。
+        reg.register(Arc::new(crate::tools::weather::WeatherTool), true);
         for runner in crate::tools::mail::mail_toolset(Arc::clone(connectors)) {
             reg.register(
                 Arc::new(crate::tools::ConnectorGate {

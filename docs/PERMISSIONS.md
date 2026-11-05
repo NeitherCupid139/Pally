@@ -151,6 +151,7 @@ pub fn is_expired(&self, now: i64) -> bool {
 | `fs.write` / `fs.edit` | R1 | 可逆本地写 |
 | `shell.exec` | **R2** | 任意命令，默认逐次确认 |
 | `connector.read` | R1 | 连接器读 |
+| `weather.read` | R1 | 按需取天气（只读 GET；城市名发往 open-meteo.com，免 Key，无后台轮询） |
 | `connector.write` | R2 | 连接器写 |
 | `mcp.call` | R2 | 外部 MCP 工具，宿主不可知其副作用 |
 | `net.share` | R2 | 对外共享 |
@@ -162,7 +163,7 @@ pub fn is_expired(&self, now: i64) -> bool {
 | `federation.grant` | R3 | 跨 Bot 授权 |
 
 工具名到动作类别的映射（`tools::tool_action`）：`read`→`fs.read`、`ls`→`fs.list`、`grep`→`fs.grep`、
-`find`→`fs.find`、`write`→`fs.write`、`edit`→`fs.edit`、`bash`→`shell.exec`、`mcp__*`→`mcp.call`，
+`find`→`fs.find`、`write`→`fs.write`、`edit`→`fs.edit`、`bash`→`shell.exec`、`weather_fetch`→`weather.read`、`mcp__*`→`mcp.call`，
 其余工具名即动作类别。
 
 三个必须知道的口径问题：
@@ -170,7 +171,7 @@ pub fn is_expired(&self, now: i64) -> bool {
 1. **`shell.exec` 是 R2。** 任意命令不是「可逆本地操作」，也不属于「高影响副作用」；命中敏感 /
    不可逆标记时才上调 R3。`pally policy show` 的文案与此一致，判定永远以 `BASE_RULES` + 上调为准。
 2. `Registry` 按工具名推导 `declared_risk`（`read`/`ls`/`grep`/`find`/`mail_list`/`mail_read` = R0，
-   `write`/`edit` = R1，`bash`/`mail_send` = R2，其余 = R1），它是判定的**下限**，只能抬不能压，详见 §4.4。
+   `write`/`edit`/`weather_fetch` = R1，`bash`/`mail_send` = R2，其余 = R1），它是判定的**下限**，只能抬不能压，详见 §4.4。
 3. 前缀匹配意味着**新增动作必须显式分级**：任何以 `fs.read` 开头的新动作都会被当成 R0，
    任何以 `audit.` 开头的新动作同理。新增工具或动作类别时，先补 `BASE_RULES` 再加工具。
 
