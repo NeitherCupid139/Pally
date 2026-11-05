@@ -9,6 +9,7 @@ import { Button, Tooltip } from "nsh/base";
 import { Canvas, Path2D } from "nsh";
 import { space, text } from "./tokens";
 import { Icons, type IconsName } from "../Icons";
+import { FOCUS_RING, MOTION_FEEDBACK, SPIN_DURATION } from "./motion";
 
 /** 套件主题色板（对照源：`@heroui/styles` themes/default/variables.css，light 档）。 */
 export const T = {
@@ -118,12 +119,13 @@ export const BUTTON_SIZES = {
  * 输入了名字，创建钮还是灰的」，根因即此。所以禁用相关的三处（opacity /
  * onPress / hoverStyle）都在 JSX 表达式里**当场读** `off()`，由信号驱动重算。 */
 export function StyledButton(props: {
-	label: string;
+	/** 静态文案，或随状态变化的访问器（同一颗按钮换文案，不换节点）。 */
+	label: string | (() => string);
 	/** `BUTTON_VARIANTS` 下标，默认 primary。 */
 	variant?: number;
 	size?: "sm" | "md" | "lg";
-	/** lucide 图标名，与文案并排。 */
-	icon?: IconsName;
+	/** lucide 图标名，与文案并排；也收访问器。 */
+	icon?: IconsName | (() => IconsName | undefined);
 	/** 自定义行首节点（品牌徽标等），有则顶替 `icon`。 */
 	lead?: JSX.Element;
 	/** 内容块定宽：各行行首（图标）对齐，整块仍居中。 */
@@ -143,6 +145,8 @@ export function StyledButton(props: {
 	const fg = props.fg ?? variant.fg;
 	/** 每次读都重新求值（JSX 表达式里现读现得，不是挂载快照）。 */
 	const off = () => (typeof props.disabled === "function" ? props.disabled() : !!props.disabled);
+	const label = () => (typeof props.label === "function" ? props.label() : props.label);
+	const icon = () => (typeof props.icon === "function" ? props.icon() : props.icon);
 	const style: ViewStyle = {
 		flexDirection: "row",
 		alignItems: "center",
@@ -153,10 +157,8 @@ export function StyledButton(props: {
 		paddingHorizontal: props.iconOnly ? 0 : dims.px,
 		borderRadius: 999,
 		backgroundColor: variant.bg,
-		// transform 250ms ease（bg 的 100ms 近似为直切——NSH 只有单一时长档）
-		transitionProperty: "transform",
-		transitionDuration: 250,
-		transitionTimingFunction: "ease",
+		// 反馈先于结果：底色、按压缩放、禁用透明度同走 140ms（C-2 三层）。
+		...MOTION_FEEDBACK,
 	};
 	if (variant.border) {
 		style.borderWidth = 1;
@@ -168,13 +170,14 @@ export function StyledButton(props: {
 			onPress={() => {
 				if (!off()) props.onPress?.();
 			}}
-			accessibilityLabel={props.label}
+			accessibilityLabel={label()}
 			style={[style, { opacity: off() ? 0.5 : 1 }]}
 			hoverStyle={off() ? {} : { backgroundColor: variant.hover }}
-			activeStyle={{
+			activeStyle={off() ? {} : {
 				backgroundColor: variant.pressed,
 				transform: [{ scale: dims.scale }],
 			}}
+			focusStyle={off() ? {} : { boxShadow: FOCUS_RING }}
 		>
 			<View
 				style={{
@@ -185,17 +188,17 @@ export function StyledButton(props: {
 				}}
 			>
 				<If when={!!props.lead}>{props.lead}</If>
-				<If when={!props.lead && !!props.icon}>
+				<If when={!props.lead && !!icon()}>
 					<If
-						when={props.icon === "loader-circle"}
-						else={<Icons name={props.icon ?? "check"} size={16} color={fg} />}
+						when={icon() === "loader-circle"}
+						else={<Icons name={icon() ?? "check"} size={16} color={fg} />}
 					>
 						<Spinner size={16} color={fg} />
 					</If>
 				</If>
 				<If when={!props.iconOnly}>
 					<Text style={{ fontSize: dims.fontSize, fontWeight: "500", color: fg }}>
-						{props.label}
+						{label()}
 					</Text>
 				</If>
 			</View>
@@ -218,7 +221,7 @@ export function Spinner(props: { size?: number; color?: string }) {
 				alignItems: "center",
 				justifyContent: "center",
 				animationName: "spin",
-				animationDuration: "0.75s",
+				animationDuration: SPIN_DURATION,
 				animationIterationCount: "infinite",
 				animationTimingFunction: "linear",
 			}}

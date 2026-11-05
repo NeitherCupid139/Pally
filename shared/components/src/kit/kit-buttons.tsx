@@ -11,6 +11,7 @@ import { Button } from "nsh/base";
 import { space, text } from "./tokens";
 import { Icons, type IconsName } from "../Icons";
 import { BUTTON_SIZES, BUTTON_VARIANTS, DemoBlock, KitPopover, StyledButton, T, TShadow } from "./kit";
+import { FOCUS_RING, MOTION_FEEDBACK } from "./motion";
 
 // ---------------------------------------------------------------------------
 // ButtonGroup
@@ -49,6 +50,7 @@ function GroupButton(props: GroupSpec & {
 		backgroundColor: variant.bg,
 		opacity: props.disabled ? 0.5 : 1,
 		flex: props.stretch ? 1 : undefined,
+		...MOTION_FEEDBACK,
 	};
 	if (props.vertical) {
 		style.borderTopLeftRadius = props.first ? cap : 0;
@@ -72,6 +74,7 @@ function GroupButton(props: GroupSpec & {
 			style={style}
 			hoverStyle={props.disabled ? {} : { backgroundColor: variant.hover }}
 			activeStyle={{ backgroundColor: variant.pressed }}
+			focusStyle={props.disabled ? {} : { boxShadow: FOCUS_RING }}
 		>
 			<If when={!!props.icon}>
 				<Icons name={props.icon ?? "check"} size={16} color={variant.fg} />
@@ -393,12 +396,11 @@ function CloseButton(props: {
 				padding: 4,
 				backgroundColor: T.defaultBg,
 				opacity: off() ? 0.5 : 1,
-				transitionProperty: "transform",
-				transitionDuration: 250,
-				transitionTimingFunction: "ease",
+				...MOTION_FEEDBACK,
 			}}
 			hoverStyle={off() ? {} : { backgroundColor: T.defaultHover }}
-			activeStyle={{ backgroundColor: T.defaultHover, transform: [{ scale: 0.93 }] }}
+			activeStyle={off() ? {} : { backgroundColor: T.defaultHover, transform: [{ scale: 0.93 }] }}
+			focusStyle={off() ? {} : { boxShadow: FOCUS_RING }}
 		>
 			<Icons name={props.icon ?? "x"} size={16} color={T.muted} />
 		</Button>
@@ -443,7 +445,8 @@ function CloseButtonDemo() {
 // ToggleButton / ToggleButtonGroup
 // ---------------------------------------------------------------------------
 
-/** ToggleButton：未选 default 底 / 选中 accent-soft 底——静态双实例 + If 切换。 */
+/** ToggleButton：选中态在同一颗按钮上换底色与前景，不再换整节点。
+ *  状态色、按压缩放和焦点环共走 MOTION_FEEDBACK（C-2 三层）。 */
 function ToggleButton(props: {
 	id?: string;
 	label?: string;
@@ -461,64 +464,54 @@ function ToggleButton(props: {
 }) {
 	const dims = BUTTON_SIZES[props.size ?? "md"];
 	const scale = props.inGroup ? 1 : dims.scale;
-	const button = (on: boolean) => {
-		const bg = on
-			? T.accentSoft
-			: props.ghost
-				? "transparent"
-				: T.defaultBg;
-		const hover = on ? T.accentSoftHover : props.ghost ? T.defaultBg : T.defaultHover;
-		const fg = on ? T.accentSoftFg : T.foreground;
-		const style: ViewStyle = {
-			flexDirection: "row",
-			alignItems: "center",
-			justifyContent: "center",
-			gap: space.x2,
-			height: dims.height,
-			width: props.iconOnly ? dims.height : undefined,
-			paddingHorizontal: props.iconOnly ? 0 : dims.px,
-			backgroundColor: bg,
-			opacity: props.disabled ? 0.5 : 1,
-		};
-		if (props.inGroup) {
-			const cap = 999;
-			if (props.vertical) {
-				style.borderTopLeftRadius = props.first ? cap : 0;
-				style.borderTopRightRadius = props.first ? cap : 0;
-				style.borderBottomLeftRadius = props.last ? cap : 0;
-				style.borderBottomRightRadius = props.last ? cap : 0;
-			} else {
-				style.borderTopLeftRadius = props.first ? cap : 0;
-				style.borderBottomLeftRadius = props.first ? cap : 0;
-				style.borderTopRightRadius = props.last ? cap : 0;
-				style.borderBottomRightRadius = props.last ? cap : 0;
-			}
-		} else {
-			style.borderRadius = 999;
-		}
-		return (
-			<Button
-				onPress={props.disabled ? () => {} : props.onToggle}
-				accessibilityLabel={props.label ?? props.icon ?? "toggle"}
-				style={style}
-				hoverStyle={props.disabled ? {} : { backgroundColor: hover }}
-				activeStyle={{ backgroundColor: hover, transform: scale === 1 ? undefined : [{ scale }] }}
-			>
-				<If when={!!props.icon}>
-					<Icons name={props.icon ?? "check"} size={16} color={fg} />
-				</If>
-				<If when={!props.iconOnly}>
-					<Text style={{ fontSize: dims.fontSize, fontWeight: "500", color: fg }}>
-						{props.label}
-					</Text>
-				</If>
-			</Button>
-		);
+	const on = () => props.selected?.() ?? false;
+	const bg = () => (on() ? T.accentSoft : props.ghost ? "transparent" : T.defaultBg);
+	const hover = () => (on() ? T.accentSoftHover : props.ghost ? T.defaultBg : T.defaultHover);
+	const fg = () => (on() ? T.accentSoftFg : T.foreground);
+	const style: ViewStyle = {
+		flexDirection: "row",
+		alignItems: "center",
+		justifyContent: "center",
+		gap: space.x2,
+		height: dims.height,
+		width: props.iconOnly ? dims.height : undefined,
+		paddingHorizontal: props.iconOnly ? 0 : dims.px,
+		...MOTION_FEEDBACK,
 	};
+	if (props.inGroup) {
+		const cap = 999;
+		if (props.vertical) {
+			style.borderTopLeftRadius = props.first ? cap : 0;
+			style.borderTopRightRadius = props.first ? cap : 0;
+			style.borderBottomLeftRadius = props.last ? cap : 0;
+			style.borderBottomRightRadius = props.last ? cap : 0;
+		} else {
+			style.borderTopLeftRadius = props.first ? cap : 0;
+			style.borderBottomLeftRadius = props.first ? cap : 0;
+			style.borderTopRightRadius = props.last ? cap : 0;
+			style.borderBottomRightRadius = props.last ? cap : 0;
+		}
+	} else {
+		style.borderRadius = 999;
+	}
 	return (
-		<If when={props.selected?.() ?? false} else={button(false)}>
-			{button(true)}
-		</If>
+		<Button
+			onPress={props.disabled ? () => {} : props.onToggle}
+			accessibilityLabel={props.label ?? props.icon ?? "toggle"}
+			style={[style, { backgroundColor: bg(), opacity: props.disabled ? 0.5 : 1 }]}
+			hoverStyle={props.disabled ? {} : { backgroundColor: hover() }}
+			activeStyle={props.disabled ? {} : { backgroundColor: hover(), transform: scale === 1 ? undefined : [{ scale }] }}
+			focusStyle={props.disabled ? {} : { boxShadow: FOCUS_RING }}
+		>
+			<If when={!!props.icon}>
+				<Icons name={props.icon ?? "check"} size={16} color={fg()} />
+			</If>
+			<If when={!props.iconOnly}>
+				<Text style={{ fontSize: dims.fontSize, fontWeight: "500", color: fg() }}>
+					{props.label}
+				</Text>
+			</If>
+		</Button>
 	);
 }
 
