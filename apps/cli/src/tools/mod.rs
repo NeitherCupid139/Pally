@@ -27,6 +27,9 @@ use crate::util::now_ms;
 
 pub mod calendar;
 pub mod mail;
+pub mod music;
+pub mod notes;
+pub mod photos;
 pub mod reminders;
 pub mod weather;
 
@@ -122,8 +125,11 @@ impl Registry {
             "read" | "ls" | "grep" | "find" | "mail_list" | "mail_read" => Risk::R0,
             "write" | "edit" => Risk::R1,
             "weather_fetch" => Risk::R1, // 只读 GET：与 BASE_RULES `weather.read` 同级
-            "mail_send" => Risk::R2,     // 对外通信：与 BASE_RULES `mail.send` 同级
-            "bash" => Risk::R2,          // 任意命令：与 BASE_RULES `shell.exec` 同级
+            // Apple 本机连接器读（照片 / 音乐 / 备忘录）：映射 `connector.read`（R1
+            // 自动放行留审计）。只读元数据，不取图像 / 音频内容，不写任何东西。
+            "photos_recent" | "music_now_playing" | "notes_list" => Risk::R1,
+            "mail_send" => Risk::R2, // 对外通信：与 BASE_RULES `mail.send` 同级
+            "bash" => Risk::R2,      // 任意命令：与 BASE_RULES `shell.exec` 同级
             _ => Risk::R1,
         }
         .max(floor);
@@ -609,6 +615,9 @@ pub fn tool_action(tool: &str) -> String {
         "edit" => "fs.edit",
         "bash" => "shell.exec",
         "weather_fetch" => "weather.read",
+        // Apple 本机连接器读（照片 / 音乐 / 备忘录）：与 mail/calendar/reminders
+        // 同族，统一按「连接器读」判级（R1，在自动放行白名单内）。
+        "photos_recent" | "music_now_playing" | "notes_list" => "connector.read",
         // 外部 MCP 工具统一按一类判风险（宿主不知道它到底能干什么）。
         other if other.starts_with("mcp__") => "mcp.call",
         other => other,

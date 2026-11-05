@@ -176,6 +176,10 @@ impl Runtime {
         reg.register(Arc::new(EchoTool), true);
         // 天气按需查询（P1.12 首片）：只读 GET、免 Key，R1 自动放行留审计。
         reg.register(Arc::new(crate::tools::weather::WeatherTool), true);
+        // Apple 本机连接器按需读（P1.12）：照片 / 音乐 / 备忘录元数据，R1。
+        reg.register(Arc::new(crate::tools::photos::PhotosRecentTool), true);
+        reg.register(Arc::new(crate::tools::music::MusicNowPlayingTool), true);
+        reg.register(Arc::new(crate::tools::notes::NotesListTool), true);
         for runner in crate::tools::mail::mail_toolset(Arc::clone(connectors)) {
             reg.register(
                 Arc::new(crate::tools::ConnectorGate {
