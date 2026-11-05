@@ -275,6 +275,20 @@ const MIGRATIONS: &[&str] = &[
         synced_at    INTEGER NOT NULL       -- 最近一次入库时间（epoch 毫秒）
     );
     "#,
+    // v17：消费记录（P1.12「消费」）。用户在会话里发账单，模型提取后经
+    // `spend_log` 工具记账——没有系统数据源，账本内容全部来自用户主动提供。
+    // 只存数字与用户给的分类/备注文本，不碰任何支付通道。
+    r#"
+    CREATE TABLE IF NOT EXISTS spend_records (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        amount      REAL NOT NULL,          -- 支出金额（正数，货币单位随用户语境）
+        category    TEXT,                   -- 用户/模型给的分类，可空
+        note        TEXT,                   -- 用户/模型给的备注，可空
+        spent_at    INTEGER NOT NULL,       -- 消费发生时间（epoch 毫秒）
+        created_at  INTEGER NOT NULL        -- 记账时间（epoch 毫秒）
+    );
+    CREATE INDEX IF NOT EXISTS idx_spend_spent_at ON spend_records(spent_at);
+    "#,
 ];
 
 impl Store {
@@ -1647,6 +1661,46 @@ impl Store {
                 conn.prepare("SELECT recorded_at, value_ms FROM health_samples WHERE recorded_at >= ?1 ORDER BY recorded_at")?;
             let rows = stmt
                 .query_map(params![since_ms], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+    }
+
+    // ---------- 消费记录（P1.12「消费」）----------
+
+    /// 记一笔支出（正数金额；返回行 id）。
+    pub fn insert_spend_record(
+        &self,
+        amount: f64,
+        category: Option<&str>,
+        note: Option<&str>,
+        spent_at: i64,
+        created_at: i64,
+    ) -> Result<i64> {
+        self.with(|conn| {
+            conn.execute(
+                "INSERT INTO spend_records (amount, category, note, spent_at, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![amount, category, note, spent_at, created_at],
+            )?;
+            Ok(conn.last_insert_rowid())
+        })
+    }
+
+    /// 某时间点之后的支出，按时间升序。
+    pub fn list_spend_records_since(
+        &self,
+        since_ms: i64,
+    ) -> Result<Vec<(i64, f64, Option<String>, Option<String>)>> {
+        self.with(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT spent_at, amount, category, note FROM spend_records
+                 WHERE spent_at >= ?1 ORDER BY spent_at",
+            )?;
+            let rows = stmt
+                .query_map(params![since_ms], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+                })?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
             Ok(rows)
         })

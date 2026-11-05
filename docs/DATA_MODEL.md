@@ -59,6 +59,7 @@
 | `federation_receipts` | 跨 Bot 回执 | 投递确认（`message_id` 唯一，幂等） | `pally fed receipt/acks` |
 | `federation_seen` | 跨 Bot 防重放 | 已见 `message_id`（唯一约束 = 防重放） | `receive()` 先验签后登记 |
 | `HealthSample` | P1.12「心情 ← HRV」 | `health_samples`（只存数字：样本结束时间毫秒主键 + SDNN 毫秒 + 同步时间；无正文） | iOS 壳经 HealthKit 授权读取后经 `POST /v1/connector/health/sync`（原生专用）推送；同时间戳幂等覆盖 |
+| `SpendRecord` | P1.12「消费」 | `spend_records`（金额 + 分类/备注 + 消费/记账时间） | 用户在会话里发账单，模型提取后经 `spend_log` 工具记账；无系统数据源，不碰支付通道 |
 | `federation_inbox` | 跨 Bot 收件 | 收件箱（白名单字段原样 JSON，按不可信输入处理） | `pally fed inbox` |
 | `federation_outbox` | 跨 Bot 出站 | 待发 / 已发信封（`sent_at` 为空 = 待发） | `/v1/federation/send` 落队 |
 | `UsageRecord` | PRD §7.1 | `usage_records` | 每次模型调用一条：provider/model/input/output/cache/total/cost（只存数字，不落正文）；`pally usage` 与 `GET /v1/usage` 聚合 |
@@ -413,6 +414,20 @@ AND expires_at > now AND EXISTS (SELECT 1 FROM json_each(fields) WHERE value = ?
 | `synced_at` | `INTEGER NOT NULL` | 最近一次入库时间（epoch 毫秒） |
 
 消费方：`mood_check` 内建工具（`tools/health.rs`）读 30 天窗口对照个人基线给三档参考；数据最小化——只存数字，无正文（`NFR-PRIV-1`）。
+
+### 3.15 `spend_records`（v17）
+
+`P1.12「消费」`：账本内容全部来自**用户主动发来的账单**（会话里说一句或粘贴文本），`spend_log` 内建工具（`spend.log`=R1）由模型提取字段后写入；无系统数据源、不碰支付通道。
+
+| 列 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | `INTEGER PRIMARY KEY AUTOINCREMENT` | 行号 |
+| `amount` | `REAL NOT NULL` | 支出金额（正数；端侧限 `(0, 1e6]`） |
+| `category` / `note` | `TEXT` | 分类 / 备注原文，可空 |
+| `spent_at` | `INTEGER NOT NULL` | 消费发生时间（epoch 毫秒；日期缺省=现在，给 `YYYY-MM-DD` 按本地午间落点） |
+| `created_at` | `INTEGER NOT NULL` | 记账时间（epoch 毫秒） |
+
+消费方：`spend_summary` 内建工具（`spend.read`=R1）按天数窗聚合总额/分类小计/最大单笔。
 
 ## 4. 事件模型
 

@@ -183,6 +183,15 @@ impl Runtime {
         reg.register(Arc::new(crate::tools::notes::NotesListTool), true);
         // 心情参考（P1.12）：读 health_samples 对照个人基线；数据由 iOS 壳推。R1。
         reg.register(Arc::new(crate::tools::health::MoodTool::new(store)), true);
+        // 消费记账（P1.12）：账本内容全部来自用户发的账单。R1。
+        reg.register(
+            Arc::new(crate::tools::spend::SpendLogTool::new(store)),
+            true,
+        );
+        reg.register(
+            Arc::new(crate::tools::spend::SpendSummaryTool::new(store)),
+            true,
+        );
         for runner in crate::tools::mail::mail_toolset(Arc::clone(connectors)) {
             reg.register(
                 Arc::new(crate::tools::ConnectorGate {
