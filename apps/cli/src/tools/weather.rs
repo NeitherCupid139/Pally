@@ -178,8 +178,8 @@ async fn fetch_forecast(
         }
         _ => lines.push("当前实况：接口未提供".to_string()),
     }
-    for i in 0..dates.len() {
-        let date = dates[i].as_str().unwrap_or("?");
+    for (i, d) in dates.iter().enumerate() {
+        let date = d.as_str().unwrap_or("?");
         let hi = tmax.get(i).and_then(|x| x.as_f64());
         let lo = tmin.get(i).and_then(|x| x.as_f64());
         let code = dcodes.get(i).and_then(|x| x.as_i64());

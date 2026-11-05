@@ -1688,6 +1688,7 @@ impl Store {
     }
 
     /// 某时间点之后的支出，按时间升序。
+    #[allow(clippy::type_complexity)]
     pub fn list_spend_records_since(
         &self,
         since_ms: i64,
