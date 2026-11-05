@@ -53,7 +53,8 @@ impl ToolRunner for MoodTool {
     }
 
     fn description(&self) -> &str {
-        "根据 Apple Watch 同步到健康的 HRV（心率变异性）样本，对照用户自己的近期基线，\
+        "根据苹果健康里的 HRV（心率变异性）样本——Apple Watch 直接记录，或佳明/Polar/\
+         Zepp 等手表经各自官方 App 的「同步到苹果健康」进来——对照用户自己的近期基线，\
          给出状态参考（放松/平稳/偏低）。只在用户问状态或心情时调用；样本不足时如实说明。"
     }
 
@@ -85,7 +86,8 @@ impl ToolRunner for MoodTool {
 
         let text = if samples.is_empty() {
             "还没有 HRV 样本。在 iPhone 上打开 Pally、于设置里开启「Apple 健康」连接并授权后，\
-             Apple Watch 的 HRV 会自动同步过来。"
+             Apple Watch 记录的 HRV 会自动同步过来；佳明/Polar/Zepp 等手表先在它们的 App 里\
+             打开「同步到苹果健康」，数据同样会进这条管线。"
                 .to_string()
         } else if baseline.len() < BASELINE_MIN {
             let last_ts = samples.last().map(|(t, _)| *t).unwrap_or(now);
