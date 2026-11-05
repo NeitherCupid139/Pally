@@ -64,10 +64,11 @@ Pally/
 | 中转层（可选） | Node + `pnpm` + Cloudflare `wrangler` | `wrangler dev` 可本地跑通 |
 
 > **工作区命令路由**：仓库提供 `./nsh` 路由器。执行一次 `./nsh setup`（写入 `~/.zshrc` 拦截函数）后，在仓库内可直接执行：
+> - `nsh run cli [subcommand]`（启动本地 Agent CLI 运行时 / IPC 服务，无参等价 `pally serve`）
+> - `nsh run server`（启动云端中转层 Hono / Cloudflare Workers，`wrangler dev`）
 > - `nsh run desktop`（运行桌面宿主壳）
-> - `nsh run cli [subcommand]` 或 `nsh run serve`（运行 Agent CLI 运行时 / IPC 服务）
 > - `nsh run ui` / `nsh run gallery`（运行 TSX 界面 / 组件画廊）
-> - `nsh check all` / `nsh test cli`（一键检查与测试）
+> - `nsh check all` / `nsh test all`（一键检查与测试）
 
 ### 1) 先跑 CLI（推荐起点）
 
@@ -121,6 +122,10 @@ nsh run                    # 在开发宿主里跑
 ### 5) 中转层（可选）
 
 ```bash
+# 方式 1：走仓库 nsh 路由器
+nsh run server
+
+# 方式 2：进入目录手动启动
 cd apps/server
 pnpm install && pnpm check # tsc --noEmit
 pnpm dev                   # wrangler dev，http://localhost:8787

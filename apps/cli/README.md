@@ -22,9 +22,9 @@ cargo run -p pally -- run "帮我把这周的日程整理一下"
 # 或进 crate 目录
 cd apps/cli && cargo run -- task list
 
-# 或走仓库的 nsh 路由器
-./nsh run cli task list
-./nsh run serve                      # 等价 pally serve
+# 或走仓库的 nsh 路由器（cli 对应 apps/cli 本地后端，无参即启动 serve）
+./nsh run cli                         # 启动本地后端 IPC 服务（等价 pally serve）
+./nsh run cli task list               # 执行 CLI 子命令
 ```
 
 MSRV 1.78（`apps/cli/Cargo.toml` 的 `rust-version`）。无子命令时打印帮助。

@@ -5,19 +5,20 @@
 # 在 Pally 仓库中统一扩展 nsh 命令，将 desktop、cli 等非纯 TSX 目标智能路由至
 # 对应的 Cargo 与环境命令，同时完全保留并透传系统 NativeShell 的所有原生能力。
 #
-# 用法：
+# 用法（与 apps/ 目录 1:1 对应，彻底消除歧义）：
+#   nsh run cli                       启动本地后端 = pally serve（Rust，业务真源）
+#   nsh run cli <子命令…>             运行 CLI 子命令（如 nsh run cli task list）
+#   nsh run server [args...]          启动云端中转 = Hono (apps/server, wrangler dev)
 #   nsh run desktop [args...]         运行 macOS 桌面壳 (apps/desktop)
-#   nsh run cli [args...]             运行 Agent CLI 运行时 (apps/cli)
-#   nsh run serve [args...]           启动 CLI 本地 IPC 监听服务 (快捷方式)
 #   nsh run ui [args...]              在开发宿主中运行主应用界面 (shared/ui)
 #   nsh run gallery [args...]         在开发宿主中运行组件画廊 (apps/gallery)
 #
 # 辅助与检查：
-#   nsh check [cli|desktop|ui|gallery|all] 编译与类型检查
-#   nsh build [cli|desktop|ui|gallery]     构建目标
-#   nsh test [cli|gallery|all]             运行测试
-#   nsh setup                              一键将 nsh 路由函数配置进 ~/.zshrc
-#   nsh <other...>                         原样透传给 NativeShell (nsh.dev)
+#   nsh check [cli|server|desktop|ui|gallery|all] 编译与类型检查
+#   nsh build [cli|desktop|ui|gallery]            构建目标
+#   nsh test [cli|server|gallery|all]             运行测试
+#   nsh setup                                     一键将 nsh 路由函数配置进 ~/.zshrc
+#   nsh <other...>                                原样透传给 NativeShell (nsh.dev)
 # ==============================================================================
 
 set -eo pipefail
@@ -88,7 +89,39 @@ EOF
 }
 
 # 4. 路由处理
+show_help() {
+  cat << 'EOF'
+==============================================================================
+Pally NSH Workspace Command Router (nsh.dev)
+==============================================================================
+
+目标运行（与 apps/ 目录 1:1 对应，消除前后端与中转歧义）：
+  nsh run cli [args...]             启动本地 Rust Agent 运行时 (pally serve)
+                                    或执行 CLI 子命令 (如 nsh run cli task list)
+  nsh run server [args...]          启动云端中转层 (apps/server, Hono on Workers)
+  nsh run desktop [args...]         运行 macOS 桌面宿主壳 (apps/desktop)
+  nsh run ui [args...]              在开发宿主中运行主应用界面 (shared/ui)
+  nsh run gallery [args...]         在开发宿主中运行组件画廊 (apps/gallery)
+
+辅助与检查：
+  nsh check [cli|server|desktop|ui|gallery|all]  编译与类型检查
+  nsh build [cli|desktop|ui|gallery]             构建目标产物
+  nsh test [cli|server|gallery|all]              运行测试与冒烟
+  nsh setup                                      一键配置 ~/.zshrc 路由函数
+
+口径约定（消除歧义）：
+  - 本地 Agent (Rust, 业务真源) ：nsh run cli
+  - 云端中转 (Hono, 身份与转发) ：nsh run server
+  - 其他原生 nsh 命令直接原样透传 NativeShell。
+EOF
+}
+
 case "$1" in
+  ""|help|--help|-h)
+    show_help
+    exit 0
+    ;;
+
   setup|--setup|--install-alias)
     setup_zsh
     exit 0
@@ -98,6 +131,23 @@ case "$1" in
     shift
     target="$1"
     case "$target" in
+      ""|help|--help|-h)
+        cat << 'EOF'
+用法：nsh run <target> [args...]
+
+目标列表（与 apps/ 目录 1:1 对应，消除歧义）：
+  cli       启动本地 Rust Agent 运行时 (无参启动 pally serve，有参透传子命令)
+  server    启动云端中转层 (apps/server, Hono on Workers → wrangler dev)
+  desktop   运行 macOS 桌面宿主壳 (apps/desktop)
+  ui        在开发宿主中运行主应用界面 (shared/ui)
+  gallery   在开发宿主中运行组件画廊 (apps/gallery)
+
+口径约定：
+  - nsh run cli    → 本地 Rust Agent（业务真源，无参等价 pally serve）
+  - nsh run server → 云端 Hono 中转（apps/server，仅做转发与身份，不做业务决策）
+EOF
+        exit 0
+        ;;
       desktop)
         shift
         cargo_args=()
@@ -143,15 +193,35 @@ case "$1" in
         done
 
         if [ ${#bin_args[@]} -gt 0 ]; then
+          # 带子命令：`nsh run cli task list` = `pally task list`
           exec cargo run --manifest-path "$REPO_ROOT/apps/cli/Cargo.toml" "${cargo_args[@]}" -- "${bin_args[@]}"
-        else
-          exec cargo run --manifest-path "$REPO_ROOT/apps/cli/Cargo.toml" "${cargo_args[@]}"
         fi
+        # 无参 = 启动本地后端（pally serve）。命名口径：cli=本地后端（Rust，
+        # 业务真源），server=云端中转（Hono）——消除「后端」一词的歧义。
+        echo "🌐 启动本地后端 (pally serve)..."
+        exec cargo run --manifest-path "$REPO_ROOT/apps/cli/Cargo.toml" "${cargo_args[@]}" -- serve
+        ;;
+
+      server)
+        shift
+        echo "☁️  启动云端中转 (apps/server, Hono on Workers → wrangler dev)..."
+        exec pnpm --dir "$REPO_ROOT/apps/server" dev "$@"
+        ;;
+
+      sever)
+        # 容错：常见拼写错误（漏输入 r）
+        shift
+        echo "💡 提示：识别为 'nsh run server'（云端中转 Hono）..."
+        exec pnpm --dir "$REPO_ROOT/apps/server" dev "$@"
         ;;
 
       serve)
+        # 兼容与引导：明确指出推荐使用 nsh run cli
         shift
-        echo "🌐 启动 Pally CLI 本地 IPC 监听 (apps/cli serve)..."
+        echo "⚠️  提示：为消除 'serve' 与 'server' 的歧义，建议直接使用："
+        echo "   - 启动本地 Rust 运行时：nsh run cli"
+        echo "   - 启动 Hono 云端中转：  nsh run server"
+        echo "🌐 正在按本地运行时启动 (pally serve)..."
         exec cargo run --manifest-path "$REPO_ROOT/apps/cli/Cargo.toml" -- serve "$@"
         ;;
 
@@ -181,6 +251,10 @@ case "$1" in
         echo "🔍 [1/1] 检查 apps/cli (cargo clippy & check)..."
         (cd "$REPO_ROOT/apps/cli" && cargo clippy && cargo check)
         ;;
+      server)
+        echo "🔍 [1/1] 检查 apps/server (pnpm check)..."
+        (cd "$REPO_ROOT/apps/server" && pnpm check)
+        ;;
       desktop)
         echo "🔍 [1/1] 检查 apps/desktop (cargo check)..."
         (cd "$REPO_ROOT/apps/desktop" && cargo check)
@@ -203,6 +277,8 @@ case "$1" in
         (cd "$REPO_ROOT/shared/ui" && "$REAL_NSH" check)
         echo "4. apps/gallery..."
         (cd "$REPO_ROOT/apps/gallery" && "$REAL_NSH" check)
+        echo "5. apps/server..."
+        (cd "$REPO_ROOT/apps/server" && pnpm check)
         echo "✓ 全部检查通过！"
         ;;
       *)
@@ -245,15 +321,22 @@ case "$1" in
         shift
         exec cargo test --manifest-path "$REPO_ROOT/apps/cli/Cargo.toml" "$@"
         ;;
+      server)
+        shift
+        echo "🧪 [1/1] 运行 apps/server 本机端到端冒烟..."
+        exec "$REPO_ROOT/apps/server/scripts/smoke-local.sh" "$@"
+        ;;
       gallery)
         shift
         exec "$REAL_NSH" test "$REPO_ROOT/apps/gallery" "$@"
         ;;
       all)
-        echo "🧪 [1/2] 运行 CLI 单元测试..."
+        echo "🧪 [1/3] 运行 CLI 单元测试..."
         cargo test --manifest-path "$REPO_ROOT/apps/cli/Cargo.toml"
-        echo "🧪 [2/2] 运行画廊无头测试..."
+        echo "🧪 [2/3] 运行画廊无头测试..."
         "$REAL_NSH" test "$REPO_ROOT/apps/gallery"
+        echo "🧪 [3/3] 运行 apps/server 本地冒烟..."
+        "$REPO_ROOT/apps/server/scripts/smoke-local.sh"
         echo "✓ 测试完毕！"
         ;;
       *)

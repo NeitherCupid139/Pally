@@ -122,8 +122,13 @@ Workers edition 不做主动停读，限流靠 256 在途计数。
 步骤与远程实测见 [`docs/DEPLOYMENT.md`]](../../docs/DEPLOYMENT.md) §5。
 
 ### 本地跑通（不需要 Cloudflare 账号）
-
 ```bash
+# 方式 1：走仓库 nsh 路由器（server 对应 apps/server 云端中转）
+nsh run server                                  # 启动 Hono (wrangler dev，http://localhost:8787)
+nsh check server                                # 类型检查 (pnpm check)
+nsh test server                                 # 本地端到端冒烟
+
+# 方式 2：进入目录手动执行
 pnpm install && pnpm check                      # tsc --noEmit
 ./node_modules/.bin/wrangler d1 execute pally-control --local --file=schema.sql
 pnpm dev                                        # wrangler dev，http://localhost:8787
