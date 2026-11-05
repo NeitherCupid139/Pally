@@ -15,10 +15,14 @@ use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use crate::engine::{ToolOutcome, ToolRunner};
-use crate::error::Result;
+use crate::error::{Error, Result};
+use chrono::TimeZone;
+
 use crate::store::Store;
 
 const DAY_MS: i64 = 86_400_000;
+/// 单次导入上限（行数），防手滑喂一个超大文件。
+const IMPORT_MAX_LINES: usize = 10_000;
 const HOUR_MS: i64 = 3_600_000;
 /// 回看窗口。
 const WINDOW_DAYS: i64 = 30;
@@ -29,6 +33,166 @@ const BASELINE_MIN: usize = 3;
 #[derive(Clone)]
 pub struct MoodTool {
     store: Store,
+}
+
+/// `health_import`：从文件导入 HRV 样本（佳明/华米等厂商导出的 CSV）。
+/// 路径必须在 work_dir 内（与 fs 工具同一道边界——不能让模型借导入之名读任意文件）。
+#[derive(Clone)]
+pub struct HealthImportTool {
+    store: Store,
+    work_dir: std::path::PathBuf,
+}
+
+impl HealthImportTool {
+    pub fn new(store: &Store, work_dir: std::path::PathBuf) -> Self {
+        Self {
+            store: store.clone(),
+            work_dir,
+        }
+    }
+}
+
+/// 解析一行「时间戳,值」。时间戳支持 epoch 毫秒 / 秒 / `YYYY-MM-DD[ HH:MM[:SS]]`
+/// （纯日期按本地午间落点，与 spend_log 同口径）；两列顺序自动识别。
+fn parse_sample_line(line: &str, now: i64) -> Option<(i64, f64)> {
+    let parts: Vec<&str> = line.split(',').map(str::trim).collect();
+    if parts.len() < 2 {
+        return None;
+    }
+    let a = parts[0];
+    let b = parts[1];
+    let as_ts = |s: &str| -> Option<i64> {
+        if let Ok(v) = s.parse::<i64>() {
+            // 量级判别：>1e12 当毫秒，>1e9 当秒；日期字符串走解析。
+            if v > 1_000_000_000_000 {
+                return Some(v);
+            }
+            if v > 1_000_000_000 {
+                return Some(v * 1000);
+            }
+            return None;
+        }
+        if let Ok(d) = chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d") {
+            let dt = d.and_hms_opt(12, 0, 0)?;
+            return Some(
+                chrono::Local
+                    .from_local_datetime(&dt)
+                    .single()?
+                    .timestamp_millis(),
+            );
+        }
+        if let Ok(dt) = chrono::NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S") {
+            return Some(
+                chrono::Local
+                    .from_local_datetime(&dt)
+                    .single()?
+                    .timestamp_millis(),
+            );
+        }
+        None
+    };
+    let as_val = |s: &str| -> Option<f64> {
+        let v = s.parse::<f64>().ok()?;
+        (5.0..=350.0).contains(&v).then_some(v)
+    };
+    // 时间戳别来自未来太远（>1 天视为解析错位）。
+    let sane = |ts: i64, v: f64| -> Option<(i64, f64)> { (ts <= now + DAY_MS).then_some((ts, v)) };
+    if let (Some(ts), Some(v)) = (as_ts(a), as_val(b)) {
+        return sane(ts, v);
+    }
+    if let (Some(ts), Some(v)) = (as_ts(b), as_val(a)) {
+        return sane(ts, v);
+    }
+    None
+}
+
+#[async_trait]
+impl ToolRunner for HealthImportTool {
+    fn name(&self) -> &str {
+        "health_import"
+    }
+
+    fn description(&self) -> &str {
+        "从 CSV 文件导入 HRV（SDNN）样本到健康账本——用于佳明/华米等厂商的导出文件。\
+         每行两列「时间戳,毫秒值」（时间戳支持 epoch 毫秒/秒或 YYYY-MM-DD[ HH:MM[:SS]]，\
+         两列顺序可互换）；无法识别的行跳过并计数。文件必须放在工作目录内。"
+    }
+
+    fn schema(&self) -> Value {
+        serde_json::json!({
+            "type": "object",
+            "properties": {
+                "path": {
+                    "type": "string",
+                    "description": "CSV 文件路径（工作目录内的相对路径或绝对路径）"
+                }
+            },
+            "required": ["path"]
+        })
+    }
+
+    async fn run(
+        &self,
+        _call_id: &str,
+        params: Value,
+        _signal: CancellationToken,
+        _on_update: Arc<dyn Fn(String) + Send + Sync>,
+    ) -> Result<ToolOutcome> {
+        use tokio::io::AsyncReadExt;
+        let raw = params["path"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| Error::tool("health_import", "缺少 path 参数"))?;
+        let path = std::path::Path::new(raw);
+        let path = if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            self.work_dir.join(path)
+        };
+        // 信任边界：与 fs 工具同一道越界检查，防止借导入之名读任意路径。
+        crate::tools::ensure_inside(&self.work_dir, &path)
+            .map_err(|e| Error::tool("health_import", format!("路径必须在工作目录内：{e}")))?;
+        let mut f = tokio::fs::File::open(&path).await.map_err(|e| {
+            Error::tool(
+                "health_import",
+                format!("打不开文件 {}：{e}", path.display()),
+            )
+        })?;
+        let mut buf = Vec::new();
+        f.read_to_end(&mut buf)
+            .await
+            .map_err(|e| Error::tool("health_import", format!("读取失败：{e}")))?;
+        let text = String::from_utf8_lossy(&buf);
+        let now = crate::util::now_ms();
+        let mut samples: Vec<(i64, f64)> = Vec::new();
+        let mut skipped = 0usize;
+        for line in text.lines().take(IMPORT_MAX_LINES) {
+            let line = line.trim();
+            if line.is_empty() {
+                continue;
+            }
+            match parse_sample_line(line, now) {
+                Some(sv) => samples.push(sv),
+                None => skipped += 1,
+            }
+        }
+        if samples.is_empty() {
+            return Err(Error::tool(
+                "health_import",
+                format!(
+                    "文件里没有可识别的 HRV 样本（跳过 {skipped} 行）。每行应为「时间戳,毫秒值」两列，值需在 5–350 毫秒内。"
+                ),
+            ));
+        }
+        let inserted = self.store.upsert_health_samples(&samples, now)?;
+        Ok(ToolOutcome {
+            text: format!("导入 {} 条 HRV 样本（{} 行跳过）。", inserted, skipped),
+            details: serde_json::json!({ "inserted": inserted, "skipped": skipped }),
+            is_error: false,
+            terminate: false,
+        })
+    }
 }
 
 impl MoodTool {

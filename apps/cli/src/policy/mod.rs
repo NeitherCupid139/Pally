@@ -224,6 +224,7 @@ const BASE_RULES: &[(&str, Risk)] = &[
     ("weather.read", Risk::R1), // 按需取天气（只读 GET，城市名外发 open-meteo.com）
     ("spend.log", Risk::R1),    // 消费账本写（本地记录，不碰支付通道）
     ("spend.read", Risk::R1),   // 消费账本读
+    ("health.write", Risk::R1), // 健康样本导入（本地记录，文件须在 work_dir 内）
     ("connector.write", Risk::R2),
     ("mcp.call", Risk::R2), // 外部 MCP 工具：宿主不可知其副作用，逐次确认
     ("net.share", Risk::R2),

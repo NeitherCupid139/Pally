@@ -183,6 +183,14 @@ impl Runtime {
         reg.register(Arc::new(crate::tools::notes::NotesListTool), true);
         // 心情参考（P1.12）：读 health_samples 对照个人基线；数据由 iOS 壳推。R1。
         reg.register(Arc::new(crate::tools::health::MoodTool::new(store)), true);
+        // 健康样本文件导入（P1.12）：佳明/华米等厂商导出 CSV，路径限 work_dir。R1。
+        reg.register(
+            Arc::new(crate::tools::health::HealthImportTool::new(
+                store,
+                config.work_dir.clone(),
+            )),
+            true,
+        );
         // 消费记账（P1.12）：账本内容全部来自用户发的账单。R1。
         reg.register(
             Arc::new(crate::tools::spend::SpendLogTool::new(store)),

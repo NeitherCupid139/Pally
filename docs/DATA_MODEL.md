@@ -413,7 +413,7 @@ AND expires_at > now AND EXISTS (SELECT 1 FROM json_each(fields) WHERE value = ?
 | `value_ms` | `REAL NOT NULL` | SDNN 毫秒；端点侧限 5–350 ms（生理合理范围，越界拒收） |
 | `synced_at` | `INTEGER NOT NULL` | 最近一次入库时间（epoch 毫秒） |
 
-消费方：`mood_check` 内建工具（`tools/health.rs`）读 30 天窗口对照个人基线给三档参考；数据最小化——只存数字，无正文（`NFR-PRIV-1`）。
+消费方：`mood_check` 内建工具（`tools/health.rs`）读 30 天窗口对照个人基线给三档参考；`health_import` 工具（`health.write`=R1，路径限 work_dir、策略对 work_dir 外路径另行抬 R2）从佳明/华米等厂商导出的 CSV 导入——每行「时间戳,毫秒值」，值限 5–350 ms；数据最小化——只存数字，无正文（`NFR-PRIV-1`）。
 
 ### 3.15 `spend_records`（v17）
 
