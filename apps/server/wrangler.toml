@@ -20,6 +20,13 @@ bindings = [{ name = "TUNNEL", class_name = "TunnelDO" }]
 tag = "v1"
 new_sqlite_classes = ["TunnelDO"]
 
+# 订阅与充值（Dodo Payments，ADR-0016）：dashboard 创建的静态 Payment Link。
+# 空值 = 未配置，checkout 端点 fail closed（503）。
+# 另需 `wrangler secret put DODO_WEBHOOK_SECRET`（webhook 验签，whsec_ 开头）。
+[vars]
+DODO_CHECKOUT_URL = ""
+DODO_PLAN = "pro"
+
 [[d1_databases]]
 binding = "DB"
 database_name = "pally-control"

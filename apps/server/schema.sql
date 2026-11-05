@@ -89,3 +89,27 @@ CREATE TABLE IF NOT EXISTS "deviceCode" (
     scope           TEXT
 );
 CREATE UNIQUE INDEX IF NOT EXISTS "deviceCode_deviceCode_unique" ON "deviceCode" (deviceCode);
+
+-- ---------------------------------------------------------------------------
+-- 订阅与充值（Dodo Payments，ADR-0016）。
+-- 只存订单事实与权益状态；不存卡号/支付凭据（卡在 Dodo 托管收银台，PCI 红线）。
+-- 权益按邮箱对齐 Better Auth 账户（同邮箱 = 同一人）。
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE IF NOT EXISTS billing_orders (
+    webhook_id     TEXT PRIMARY KEY,   -- 幂等键 = Dodo webhook-id（重投递只记一条）
+    event_type     TEXT NOT NULL,      -- payment.succeeded / subscription.active / …
+    customer_email TEXT,
+    product_id     TEXT,
+    amount         REAL,
+    currency       TEXT,
+    status         TEXT NOT NULL,
+    occurred_at    INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS billing_entitlements (
+    email      TEXT PRIMARY KEY,       -- 对齐 Better Auth 的 user.email
+    plan       TEXT NOT NULL,          -- free / pro（DODO_PLAN）
+    status     TEXT NOT NULL,          -- active / canceled
+    updated_at INTEGER NOT NULL
+);

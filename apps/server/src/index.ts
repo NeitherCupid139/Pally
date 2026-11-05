@@ -20,6 +20,7 @@
 import { Hono } from "hono"
 import { TunnelDO, authorizeDevice } from "./tunnel"
 import { createAuth } from "./auth"
+import { billingEntitlements, dodoCheckout, dodoWebhook } from "./billing"
 import { devicePage } from "./device-page"
 
 // 环境绑定类型由 `wrangler types --env-interface RelayEnv` 生成
@@ -160,6 +161,12 @@ app.on(["GET", "POST"], "/api/auth/*", (c) =>
 app.get("/device", (c) => c.html(devicePage(c.env)))
 
 app.get("/v1/health", (c) => ok({ contract_version: SCHEMA_VERSION, control_plane: "d1" }))
+
+// 订阅与充值（Dodo Payments，ADR-0016）：收银台是 Dodo 托管页（本服务只跳转），
+// 事实经 webhook 回传并按邮箱对齐 Better Auth 账户；CLI 侧不碰任何动钱端点。
+app.get("/api/billing/checkout", (c) => dodoCheckout(c))
+app.post("/api/billing/webhook", (c) => dodoWebhook(c))
+app.get("/api/billing/entitlements", (c) => billingEntitlements(c))
 
 /** 设备心跳（P1.1）：票据持有者打自己的；owner 打指定设备。 */
 app.post("/v1/device/heartbeat", async (c) => {
