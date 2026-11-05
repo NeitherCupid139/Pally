@@ -21,15 +21,15 @@ import type { Signal } from "nsh"
 // 第 1 步内容（自 Onboarding.tsx 拆出，纯搬移）。
 
 export function StepL1(props: {
-  accountEmail: string
+  accountEmail: () => string
   desktop: boolean
   signIn: Signal<{ provider: SignInProviderId | null; email: string } | null>
   signInWith: (id: SignInProviderId) => void
-  pending: boolean
-  error: string | null
+  pending: () => boolean
+  error: () => string | null
 }) {
   // 纯展示块：块内不建信号，读 props 访问器保持响应式（C-28）
-  const { accountEmail, desktop, signIn, signInWith, pending, error } = props
+  const { desktop, signIn, signInWith } = props
   return (
     <>
   <View style={{ flex: 1, gap: 8 }}>
@@ -52,41 +52,54 @@ export function StepL1(props: {
         占满标题之下的剩余高度并垂直居中，三颗按钮落在左栏视觉中心 */}
     <View style={{ flex: 1, justifyContent: "center", gap: 12 }}>
       <View style={{ gap: 8 }}>
-        {SIGN_IN_PROVIDERS.map((p) => {
-          const active = () => signIn()?.provider === p.id
-          return (
-            <StyledButton
-              variant={active() ? 2 : 3}
-              size="lg"
-              stretch
-              disabled={pending}
-              label={
-                pending
-                  ? "在浏览器中完成登录…"
-                  : active()
-                    ? `${PROVIDER_NAME[p.id]} · 已登录`
-                    : p.label
-              }
-              contentWidth={180}
-              lead={providerBadge(p)}
-              onPress={() => signInWith(p.id)}
-            />
-          )
-        })}
+        <Each of={SIGN_IN_PROVIDERS} key={(p) => p.id}>
+          {(p) => {
+            const provider = p()
+            const active = () => signIn()?.provider === provider.id
+            return (
+              <If
+                when={props.pending()}
+                else={
+                  <StyledButton
+                    variant={active() ? 2 : 3}
+                    size="lg"
+                    stretch
+                    disabled={() => props.pending()}
+                    label={active() ? `${PROVIDER_NAME[provider.id]} · 已登录` : provider.label}
+                    contentWidth={180}
+                    lead={providerBadge(provider)}
+                    onPress={() => signInWith(provider.id)}
+                  />
+                }
+              >
+                <StyledButton
+                  variant={active() ? 2 : 3}
+                  size="lg"
+                  stretch
+                  disabled={() => props.pending()}
+                  label="在浏览器中完成登录…"
+                  contentWidth={180}
+                  lead={providerBadge(provider)}
+                  onPress={() => signInWith(provider.id)}
+                />
+              </If>
+            )
+          }}
+        </Each>
       </View>
       <If when={signIn() !== null}>
         <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.5)", textAlign: "center" }}>
-          {accountEmail}
+          {props.accountEmail()}
         </Text>
       </If>
-      <If when={pending}>
+      <If when={props.pending()}>
         <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.5)", textAlign: "center" }}>
           已在浏览器打开 Pally 登录页；完成授权后自动继续。
         </Text>
       </If>
-      <If when={error !== null}>
+      <If when={props.error() !== null}>
         <Text style={{ fontSize: 12.5, color: "#B42318", textAlign: "center" }}>
-          {error ?? ""}
+          {props.error() ?? ""}
         </Text>
       </If>
     </View>

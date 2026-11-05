@@ -95,14 +95,14 @@ export function StepL5(props: {
 }
 
 export function StepR5(props: {
-  accountEmail: string
-  apps: AppId[]
+  accountEmail: () => string
+  apps: () => AppId[]
   bot: () => { name: string; desc: string } & Look
-  currentTier: SubscriptionTier
+  currentTier: () => SubscriptionTier
   desktop: boolean
 }) {
   // 纯展示块：块内不建信号，读 props 访问器保持响应式（C-28）
-  const { accountEmail, apps, bot, currentTier, desktop } = props
+  const { bot, desktop } = props
   return (
     <>
   <View style={{ gap: 24 }}>
@@ -112,10 +112,10 @@ export function StepR5(props: {
 
     {/* SpaceXSI 原版复刻：可以 3D 翻转的专属工牌卡片（FlippableBadgeCard） */}
     <FlippableBadgeCard
-      tier={currentTier}
-      email={accountEmail}
+      tier={props.currentTier()}
+      email={props.accountEmail()}
       bot={bot()}
-      apps={apps}
+      apps={props.apps()}
       desktop={desktop}
     />
   </View>

@@ -20,15 +20,15 @@ import { FlippableBadgeCard, SIGN_IN_PROVIDERS, PROVIDER_NAME, providerBadge, IM
 // 第 2 步内容（自 Onboarding.tsx 拆出，纯搬移）。
 
 export function StepL2(props: {
-  accountEmail: string
-  apps: AppId[]
+  accountEmail: () => string
+  apps: () => AppId[]
   desktop: boolean
   signIn: import("nsh").Signal<{ provider: SignInProviderId | null; email: string } | null>
-  signInNote: string
+  signInNote: () => string
   signOut: () => void
 }) {
   // 纯展示块：块内不建信号，读 props 访问器保持响应式（C-28）
-  const { accountEmail, apps, desktop, signIn, signInNote, signOut } = props
+  const { desktop, signIn, signOut } = props
   return (
     <>
   <View style={{ gap: 8 }}>
@@ -61,7 +61,7 @@ export function StepL2(props: {
         已连接的应用
       </Text>
       <Text style={{ fontSize: 20, fontWeight: "600", fontVariant: ["tabular-nums"] }}>
-        {apps.length}{" "}
+        {props.apps().length}{" "}
         <Text style={{ fontSize: 13, fontWeight: "normal", color: "rgba(0,0,0,0.45)" }}>
           / {CHOICES.length} 个应用已连接
         </Text>
@@ -85,10 +85,10 @@ export function StepL2(props: {
           当前登录账户
         </Text>
         <Text style={{ fontSize: 15, fontWeight: "600", color: "#050505" }}>
-          {accountEmail}
+          {props.accountEmail()}
         </Text>
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 2 }}>
-          <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.45)" }}>{signInNote}</Text>
+          <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.45)" }}>{props.signInNote()}</Text>
           <StyledButton label="切换账户" variant={4} size="sm" onPress={signOut} />
         </View>
       </View>
@@ -99,13 +99,13 @@ export function StepL2(props: {
 }
 
 export function StepR2(props: {
-  accountEmail: string
-  apps: AppId[]
+  accountEmail: () => string
+  apps: () => AppId[]
   name: import("nsh").Signal<string>
   toggleApp: (id: AppId) => void
 }) {
   // 纯展示块：块内不建信号，读 props 访问器保持响应式（C-28）
-  const { accountEmail, apps, name, toggleApp } = props
+  const { name, toggleApp } = props
   return (
     <>
   <View style={{ gap: 20 }}>
@@ -114,70 +114,76 @@ export function StepR2(props: {
         连接你的应用
       </Text>
       <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.45)" }}>
-        已连接 {apps.length} 个应用
+        已连接 {props.apps().length} 个应用
       </Text>
     </View>
 
     {/* 应用卡片清单（SpaceXSI 经典连接账户行布局） */}
     <View style={{ gap: 10 }}>
-      {CHOICES.map((id) => {
-        const isConn = () => apps.includes(id)
-        return (
-          <View
-            onPress={() => toggleApp(id)}
-            role="button"
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 16,
-              borderRadius: 16,
-              backgroundColor: "#fff",
-              borderWidth: 1,
-              borderColor: isConn() ? "rgba(0,0,0,0.18)" : "rgba(0,0,0,0.06)",
-              paddingHorizontal: 18,
-              paddingVertical: 14,
-            }}
-          >
-            <AppTile app={id} size={42} />
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <Text style={{ fontSize: 15, fontWeight: "600", color: "#050505" }}>
-                  {APPS[id].name}
-                </Text>
-              </View>
-              <Text style={{ numberOfLines: 1, marginTop: 2, fontSize: 13, color: "rgba(0,0,0,0.45)" }}>
-                已关联 {accountEmail} · {APP_SCOPES[id]}
-              </Text>
-            </View>
-
-            {/* SpaceXSI 胶囊状态药丸 */}
+      <Each of={CHOICES} key={(id) => id}>
+        {(id) => {
+          const appId = id()
+          const isConn = () => props.apps().includes(appId)
+          return (
             <View
+              onPress={() => toggleApp(appId)}
+              role="button"
               style={{
                 flexDirection: "row",
                 alignItems: "center",
-                gap: 5,
-                paddingHorizontal: 12,
-                paddingVertical: 6,
-                borderRadius: 999,
-                backgroundColor: isConn() ? "#050505" : "transparent",
-                borderWidth: isConn() ? 0 : 1,
-                borderColor: "rgba(0,0,0,0.12)",
+                gap: 16,
+                borderRadius: 16,
+                backgroundColor: "#fff",
+                borderWidth: 1,
+                borderColor: isConn() ? "rgba(0,0,0,0.18)" : "rgba(0,0,0,0.06)",
+                paddingHorizontal: 18,
+                paddingVertical: 14,
               }}
             >
-              {isConn() ? (
-                <>
-                  <Icons name="check" size={13} color="#fff" strokeWidth={2.4} />
-                  <Text style={{ fontSize: 13, fontWeight: "500", color: "#fff" }}>已连接</Text>
-                </>
-              ) : (
-                <Text style={{ fontSize: 13, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>
-                  + 连接
+              <AppTile app={appId} size={42} />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                  <Text style={{ fontSize: 15, fontWeight: "600", color: "#050505" }}>
+                    {APPS[appId].name}
+                  </Text>
+                </View>
+                <Text style={{ numberOfLines: 1, marginTop: 2, fontSize: 13, color: "rgba(0,0,0,0.45)" }}>
+                  已关联 {props.accountEmail()} · {APP_SCOPES[appId]}
                 </Text>
-              )}
+              </View>
+
+              {/* SpaceXSI 胶囊状态药丸 */}
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 5,
+                  paddingHorizontal: 12,
+                  paddingVertical: 6,
+                  borderRadius: 999,
+                  backgroundColor: isConn() ? "#050505" : "transparent",
+                  borderWidth: isConn() ? 0 : 1,
+                  borderColor: "rgba(0,0,0,0.12)",
+                }}
+              >
+                <If
+                  when={isConn()}
+                  else={
+                    <Text style={{ fontSize: 13, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>
+                      + 连接
+                    </Text>
+                  }
+                >
+                  <>
+                    <Icons name="check" size={13} color="#fff" strokeWidth={2.4} />
+                    <Text style={{ fontSize: 13, fontWeight: "500", color: "#fff" }}>已连接</Text>
+                  </>
+                </If>
+              </View>
             </View>
-          </View>
-        )
-      })}
+          )
+        }}
+      </Each>
     </View>
 
     {/* 底部钥匙串安全提示 */}

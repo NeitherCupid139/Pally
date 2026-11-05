@@ -21,13 +21,13 @@ import { FlippableBadgeCard, SIGN_IN_PROVIDERS, PROVIDER_NAME, providerBadge, IM
 
 export function StepL3(props: {
   billingInterval: import("nsh").Signal<"monthly" | "yearly">
-  currentTier: SubscriptionTier
+  currentTier: () => SubscriptionTier
   desktop: boolean
   lk: import("nsh").Signal<Look>
   name: import("nsh").Signal<string>
 }) {
   // 纯展示块：块内不建信号，读 props 访问器保持响应式（C-28）
-  const { billingInterval, currentTier, desktop, lk, name } = props
+  const { billingInterval, desktop, lk, name } = props
   return (
     <>
   <View style={{ gap: 8 }}>
@@ -64,7 +64,7 @@ export function StepL3(props: {
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={{ fontSize: 14, fontWeight: "600" }}>{name()}</Text>
           <Text style={{ numberOfLines: 1, fontSize: 12, color: "rgba(0,0,0,0.45)" }}>
-            {currentTier.title} · US${billingInterval() === "monthly" ? currentTier.monthlyPrice : currentTier.annualEquivalentMonthlyPrice}/月
+            {props.currentTier().title} · US${billingInterval() === "monthly" ? props.currentTier().monthlyPrice : props.currentTier().annualEquivalentMonthlyPrice}/月
           </Text>
         </View>
       </View>

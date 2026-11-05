@@ -331,21 +331,21 @@ export default function Onboarding(props: {
           <View style={{ flex: 1, gap: 12 }}>
 {step() === 0 && (
               <StepL1
-                accountEmail={accountEmail()}
+                accountEmail={() => accountEmail()}
                 desktop={desktop}
                 signIn={signIn}
                 signInWith={signInWith}
-                pending={accountLoginPending()}
-                error={accountError()}
+                pending={() => accountLoginPending()}
+                error={() => accountError()}
               />
             )}
 
 {step() === 1 && (
-              <StepL2 accountEmail={accountEmail()} apps={apps()} desktop={desktop} signIn={signIn} signInNote={signInNote()} signOut={signOut} />
+              <StepL2 accountEmail={() => accountEmail()} apps={() => apps()} desktop={desktop} signIn={signIn} signInNote={() => signInNote()} signOut={signOut} />
             )}
 
 {step() === 2 && (
-              <StepL3 billingInterval={billingInterval} currentTier={currentTier()} desktop={desktop} lk={lk} name={name} />
+              <StepL3 billingInterval={billingInterval} currentTier={() => currentTier()} desktop={desktop} lk={lk} name={name} />
             )}
 
 {step() === 3 && (
@@ -517,7 +517,7 @@ export default function Onboarding(props: {
 
             {/* ----------------- 第 2 步：连接你的应用 ----------------- */}
 {step() === 1 && (
-              <StepR2 accountEmail={accountEmail()} apps={apps()} name={name} toggleApp={toggleApp} />
+              <StepR2 accountEmail={() => accountEmail()} apps={() => apps()} name={name} toggleApp={toggleApp} />
             )}
 
             {/* ----------------- 第 3 步：选择套餐 ----------------- */}
@@ -532,7 +532,7 @@ export default function Onboarding(props: {
 
             {/* ----------------- 第 5 步：创建您的助理与 3D 翻转工牌 ----------------- */}
 {step() === 4 && (
-              <StepR5 accountEmail={accountEmail()} apps={apps()} bot={bot} currentTier={currentTier()} desktop={desktop} />
+              <StepR5 accountEmail={() => accountEmail()} apps={() => apps()} bot={bot} currentTier={() => currentTier()} desktop={desktop} />
             )}
           </ScrollShadow>
         </View>
