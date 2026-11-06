@@ -20,7 +20,7 @@
 //     「三个裸数字」（`fillOnRgb`），仅用于拼串。
 //  5. MARKS 指向本仓库的本地图片（`shared/ui/src/assets/apps/` 的 7 张 PNG，`import`
 //     进 bundle），不用 Bencho 的图片、也不用远程图；FILE ORDER 即簇的顺序，第一张是中心。
-//  6. 不进生产路径：与另外两份 Bencho 复刻并列放在 `apps/gallery/src/`。
+//  6. 不进生产路径：与同一批 Bencho 复刻并列放在 `apps/gallery/src/`。
 //
 // 下面所有来自 Bencho 的注释均原样保留；标 `[Pally]` 的是本次移植加的说明。
 

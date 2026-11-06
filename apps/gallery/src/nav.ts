@@ -95,8 +95,10 @@ export const CATEGORY_NAV: NavGroup[] = [
 			{ id: "action-node", label: "ActionNode", mono: true, platform: "common" },
 			/* Bencho 的 Magnetic select（MIT）见 src/MagneticSelect.tsx。 */
 			{ id: "magnetic-select", label: "MagneticSelect", mono: true, platform: "common" },
-			/* Bencho 的 One-time code（MIT）见 src/OneTimeCode.tsx。 */
-			{ id: "one-time-code", label: "OneTimeCode", mono: true, platform: "common" },
+			/* Bencho 的 Dynamic island（MIT）见 src/DynamicIsland.tsx。 */
+			{ id: "dynamic-island", label: "DynamicIsland", mono: true, platform: "common" },
+			/* Bencho 的 Context meter（MIT）见 src/ContextMeter.tsx。 */
+			{ id: "context-meter", label: "ContextMeter", mono: true, platform: "common" },
 			/* Bencho 的 Step player（MIT）见 src/StepPlayer.tsx。 */
 			{ id: "step-player", label: "StepPlayer", mono: true, platform: "common" },
 		],

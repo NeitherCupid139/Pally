@@ -84,8 +84,8 @@ export function IconsDemo() {
 							>
 								<AllIcons name={item()} size={18} color={color.icon} />
 								<Text
-									numberOfLines={1}
 									style={{
+										numberOfLines: 1,
 										flex: 1,
 										fontSize: text.xs.size,
 										lineHeight: text.xs.line,

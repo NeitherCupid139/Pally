@@ -18,9 +18,8 @@ test("首屏 = 桌面过滤的清单 + 首个桌面专属组件页（AlertDialog
 	expect(texts).not.toContain("PallyGlassSurface");
 	expect(texts).not.toContain("PallySFSymbol");
 
-	// 组件页：描述、来源导语
-	expect(texts.some((line) => line.includes("确认对话框：Overlay 模态"))).toBe(true);
-	expect(texts.some((line) => line.includes("Pally 组件套件：套件内组件用"))).toBe(true);
+	// 组件页：描述（来源导语已按 2026-10-26 人工指示整体移除）
+	expect(texts.some((line) => line.includes("确认对话框：执行删除等关键操作前"))).toBe(true);
 	// 活示例区：可交互的真渲染
 	expect(texts).toContain("示例");
 	expect(texts).toContain("复制");
@@ -38,7 +37,7 @@ test("平台过滤换档：移动 / 共通的清单与双形态组件的 桌面/
 	// 移动专属组件页没有形态 tab
 	await app.press("LinkButton");
 	texts = app.texts();
-	expect(texts.some((line) => line.includes("链接按钮：按钮形态的链接"))).toBe(true);
+	expect(texts.some((line) => line.includes("链接按钮：长得像按钮的链接"))).toBe(true);
 	expect(texts).not.toContain("桌面");
 
 	// 共通档：双形态组件（Button）同列，页面右上角出 桌面/移动 tab
@@ -46,13 +45,12 @@ test("平台过滤换档：移动 / 共通的清单与双形态组件的 桌面/
 	await app.press("共通");
 	await app.press("Button");
 	texts = app.texts();
-	expect(texts.some((line) => line.includes("七档变体"))).toBe(true);
+	expect(texts.some((line) => line.includes("按钮：触发操作最常用的控件"))).toBe(true);
 	expect(texts).toContain("桌面");
 	expect(texts).toContain("移动");
 	await app.press("移动");
 	const mobileTexts = app.texts();
-	expect(mobileTexts.some((line) => line.includes("Pally 组件套件（移动）"))).toBe(true);
-	expect(mobileTexts.some((line) => line.includes("七档变体"))).toBe(true);
+	expect(mobileTexts.some((line) => line.includes("按钮：触发操作最常用的控件"))).toBe(true);
 });
 
 test("搜索面板能打开并跳到选中项", async () => {
@@ -65,14 +63,14 @@ test("搜索面板能打开并跳到选中项", async () => {
 	expect(texts).toContain("打开");
 	await app.press("ButtonGroup >> nth=1");
 	const after = app.texts();
-	expect(after.some((line) => line.includes("按钮组：attached"))).toBe(true);
+	expect(after.some((line) => line.includes("按钮组：把一组相关操作并排放置"))).toBe(true);
 });
 
 test("点侧栏条目换页", async () => {
 	const app = await open("./App.tsx");
 	await app.press("Calendar");
 	const texts = app.texts();
-	expect(texts.some((line) => line.includes("日历：252 宽月网格"))).toBe(true);
+	expect(texts.some((line) => line.includes("日历：按月查看与挑选日期"))).toBe(true);
 });
 
 test("ActionNode 页：卡片收起时按钮藏在角内，悬停展开后四个操作可按", async () => {
@@ -159,11 +157,102 @@ test("MagneticSelect 页：挂载即选中中心，点另一颗改选", async ()
 	expect(app.texts().some((l) => l.includes("当前选择：Option 7"))).toBe(true);
 });
 
-test("OneTimeCode 页：填满 4 位融成 Verified，切 Reject 后错码排空", async () => {
+test("ContextMeter 页：Compact 折叠与 Undo、点分类大数字滚到占比", async () => {
 	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
 	await app.press("平台过滤");
 	await app.press("共通");
-	await app.press("OneTimeCode");
+	await app.press("ContextMeter");
+
+	// 初始：总用量 175.6K，五枚分类芯片
+	expect(app.count("label:175.6K of 200K")).toBe(1);
+	expect(app.count("label:System")).toBe(1);
+	expect(app.count("label:Chat")).toBe(1);
+	expect(app.count("label:Compact")).toBe(1);
+
+	// 点 Chat 芯片：大数字滚到它的占比
+	await app.press("label:Chat");
+	await app.wait(900);
+	expect(app.count("label:108.6K Chat")).toBe(1);
+	await app.press("label:Chat");
+	await app.wait(600);
+
+	// Compact：对话折叠（数字落 97.4K），按钮翻成 Undo；Undo 回来
+	await app.press("label:Compact");
+	await app.wait(1200);
+	expect(app.count("label:97.4K of 200K")).toBe(1);
+	expect(app.count("label:Undo")).toBe(1);
+	await app.press("label:Undo");
+	await app.wait(1200);
+	expect(app.count("label:175.6K of 200K")).toBe(1);
+});
+
+test("DynamicIsland 页：点胶囊开合，内层按钮不收岛，换活动可按", async () => {
+	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
+	await app.press("平台过滤");
+	await app.press("共通");
+	await app.press("DynamicIsland");
+
+	// 默认展开（Timer）：胶囊标签是 Close，内层有暂停钮
+	expect(app.count("label:Close Timer")).toBe(1);
+	expect(app.count("label:Pause")).toBe(1);
+
+	// 内层按钮不吃掉胶囊的按压（最内层 pressable 胜出）
+	await app.press("label:Pause");
+	await app.wait(400);
+	expect(app.count("label:Close Timer")).toBe(1);
+
+	// 点胶囊收起 → 标签翻成 Open；再点展开
+	await app.press("label:Close Timer");
+	await app.wait(500);
+	expect(app.count("label:Open Timer")).toBe(1);
+	await app.press("label:Open Timer");
+	await app.wait(500);
+	expect(app.count("label:Close Timer")).toBe(1);
+
+	// 换活动（收着换会鼓一下）与黑白档可按；档位钮的标签是当前态
+	await app.press("label:Close Timer");
+	await app.wait(400);
+	await app.press("label:Music");
+	await app.wait(400);
+	await app.press("label:黑岛");
+	await app.wait(300);
+	expect(app.count("label:白岛")).toBe(1);
+});
+
+test("Carousel 页：Bencho 转盘挂五张卡，步进钮与自转可按", async () => {
+	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
+	// kit-carousel 无移动页，桌面档直接进
+	await app.press("Carousel");
+
+	// 五张占位卡（按名字给的无障碍标签）与轨道
+	expect(app.count("label:海")).toBe(1);
+	expect(app.count("label:林")).toBe(1);
+	expect(app.count("label:城")).toBe(1);
+	expect(app.count("label:港")).toBe(1);
+	expect(app.count("label:野")).toBe(1);
+	expect(app.count("label:卡片转盘")).toBe(1);
+
+	// 步进钮与自转 / 漂浮开关可按（环的转动是视觉态，无头断言只保可交互、不炸）
+	await app.press("label:下一张");
+	await app.wait(900);
+	await app.press("label:上一张");
+	await app.wait(900);
+	await app.press("label:自转 关");
+	await app.wait(300);
+	await app.press("label:自转 开");
+	await app.wait(300);
+	// 漂浮关到 0 再开回 15（振幅节点按活值重建）
+	await app.press("label:漂浮 开");
+	await app.wait(300);
+	await app.press("label:漂浮 关");
+	await app.wait(300);
+});
+
+test("InputOTP 页：Bencho 变体填满 4 位融成 Verified，切 Reject 后错码排空", async () => {
+	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
+	await app.press("平台过滤");
+	await app.press("共通");
+	await app.press("InputOTP");
 
 	await app.type("label:4-digit code", "1234");
 	await app.wait(1600);

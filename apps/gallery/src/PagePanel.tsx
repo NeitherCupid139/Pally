@@ -52,8 +52,7 @@ function Breadcrumb(props: { group: () => string; page: () => DocPage }) {
 			<Text style={{ fontSize: text.sm.size, color: color.mutedForeground }}>{props.group()}</Text>
 			<Text style={{ fontSize: text.sm.size, color: "rgba(204,204,204,0.9)" }}>/</Text>
 			<Text
-				numberOfLines={1}
-				style={{ fontSize: text.sm.size, fontWeight: "500", color: color.foreground }}
+				style={{ numberOfLines: 1, fontSize: text.sm.size, fontWeight: "500", color: color.foreground }}
 			>
 				{props.page().title}
 			</Text>
@@ -174,8 +173,8 @@ export function PagePanel(props: PageProps) {
 		>
 			{/* 顶栏：绝对定位，渐变遮住滚动内容 */}
 			<View
-				pointerEvents="box-none"
 				style={{
+					pointerEvents: "box-none",
 					position: "absolute",
 					left: 0,
 					right: 0,

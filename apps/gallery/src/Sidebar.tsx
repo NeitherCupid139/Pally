@@ -9,7 +9,7 @@
 //
 // 行为：平台过滤（清单按档过滤）、当前页切换、⌘K 打开搜索。
 
-import { Scroll, Text, View, signal, type JSX, type YNode } from "nsh";
+import { Scroll, Text, View, signal, type JSX, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import { color, layout, radius, shadow, space, text } from "../../../shared/components/src/kit/tokens";
 import { Icons, type IconsName } from "../../../shared/components/src/Icons";
@@ -210,7 +210,7 @@ export function Sidebar(props: SidebarProps) {
 	// 后面的导航 Scroll 盖住），且点面板与触发器以外的任意区域、ESC 都收起
 	// （触发器本身不算「外部」，再按触发钮仍是开合）。
 	const menuOpen = signal(false);
-	const pickerNode = signal<YNode | null>(null);
+	const pickerNode = signal<ViewRef | null>(null);
 
 	return (
 		<View

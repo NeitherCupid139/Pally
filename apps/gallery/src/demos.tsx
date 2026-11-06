@@ -115,6 +115,9 @@ import { MapDemo } from "../../../shared/components/src/kit/kit-map";
 import { IntelligentUIDemo } from "../../../shared/components/src/intelligent-ui";
 import { IconsDemo } from "./demos-icons";
 import { ActionNodeDemo } from "./ActionNode";
+import { CarouselDemo as BenchoCarouselDemo } from "./Carousel";
+import { ContextMeterDemo } from "./ContextMeter";
+import { DynamicIslandDemo } from "./DynamicIsland";
 import { EmojiReactionsDemo } from "./EmojiReactions";
 import { MagneticSelectDemo } from "./MagneticSelect";
 import { OneTimeCodeDemo } from "./OneTimeCode";
@@ -639,18 +642,52 @@ function AccordionDemo() {
 }
 
 // ---------------------------------------------------------------------------
+// InputOTP —— 套件全量示例（kit-forms 的 HeroUI 对照）+ 页尾一枚 Bencho 的
+// One-time code 动效变体（2026-11-06 人工指示两页合一；本体见 src/OneTimeCode.tsx）
+// ---------------------------------------------------------------------------
+
+function InputOTPPageDemo() {
+	return (
+		<View style={{ gap: space.x5 }}>
+			<InputOTPDemo />
+			<DemoBlock title="动效变体（Bencho，MIT）">
+				<OneTimeCodeDemo />
+			</DemoBlock>
+		</View>
+	);
+}
+
+// ---------------------------------------------------------------------------
+// Carousel —— 套件示例（kit-interactive 的 HeroUI 对照）+ 页尾一枚 Bencho 的
+// 转盘变体（2026-11-06 随 InputOTP 页先例并入；本体见 src/Carousel.tsx）
+// ---------------------------------------------------------------------------
+
+function CarouselPageDemo() {
+	return (
+		<View style={{ gap: space.x5 }}>
+			<CarouselDemo />
+			<DemoBlock title="动效变体（Bencho，MIT）">
+				<BenchoCarouselDemo />
+			</DemoBlock>
+		</View>
+	);
+}
+
+// ---------------------------------------------------------------------------
 // 挂载点
 // ---------------------------------------------------------------------------
 
 const DEMOS: Record<string, () => JSX.Element> = {
 	// ---- Bencho 的 Action node（MIT，见 src/ActionNode.tsx） ----
 	"action-node": ActionNodeDemo,
+	// ---- Bencho 的 Context meter（MIT，见 src/ContextMeter.tsx） ----
+	"context-meter": ContextMeterDemo,
+	// ---- Bencho 的 Dynamic island（MIT，见 src/DynamicIsland.tsx） ----
+	"dynamic-island": DynamicIslandDemo,
 	// ---- Bencho 的 Emoji reactions（MIT，见 src/EmojiReactions.tsx） ----
 	"emoji-reactions": EmojiReactionsDemo,
 	// ---- Bencho 的 Magnetic select（MIT，见 src/MagneticSelect.tsx） ----
 	"magnetic-select": MagneticSelectDemo,
-	// ---- Bencho 的 One-time code（MIT，见 src/OneTimeCode.tsx） ----
-	"one-time-code": OneTimeCodeDemo,
 	// ---- Bencho 的 Step player（MIT，见 src/StepPlayer.tsx） ----
 	"step-player": StepPlayerDemo,
 	// ---- Kit（桌面） ----
@@ -665,7 +702,7 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	"kit-search-field": SearchFieldDemo,
 	"kit-number-field": NumberFieldDemo,
 	"kit-input-group": InputGroupDemo,
-	"kit-input-otp": InputOTPDemo,
+	"kit-input-otp": InputOTPPageDemo,
 	"kit-label": LabelDemo,
 	"kit-description": DescriptionDemo,
 	"kit-field-error": FieldErrorDemo,
@@ -693,7 +730,7 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	"kit-avatar": AvatarDemo,
 	"kit-avatar-group": AvatarGroupDemo,
 	"kit-chart": ChartDemo,
-	"kit-carousel": CarouselDemo,
+	"kit-carousel": CarouselPageDemo,
 	"kit-flashcard": FlashcardDemo,
 	"kit-timer": TimerDemo,
 	"kit-celebration": CelebrationDemo,
@@ -748,7 +785,7 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	"m-search-field": SearchFieldDemo,
 	"m-select": SelectDemo,
 	"m-input-group": InputGroupDemo,
-	"m-input-otp": InputOTPDemo,
+	"m-input-otp": InputOTPPageDemo,
 	"m-label": LabelDemo,
 	"m-description": DescriptionDemo,
 	"m-field-error": FieldErrorDemo,

@@ -72,7 +72,7 @@ export function CommandPalette(props: PaletteProps) {
 				<Icons name="search" size={16} color={color.iconMuted} />
 				<Input
 					value={props.query()}
-					onChange={props.setQuery}
+					onChange={({ value }) => props.setQuery(value)}
 					autoFocus
 					placeholder="搜索文档…"
 					style={{
@@ -240,14 +240,12 @@ export function PlatformMenu(props: {
 					</View>
 					<View style={{ flex: 1, flexDirection: "column" }}>
 						<Text
-							numberOfLines={1}
-							style={{ fontSize: text.sm.size, fontWeight: "500", color: color.foreground }}
+							style={{ numberOfLines: 1, fontSize: text.sm.size, fontWeight: "500", color: color.foreground }}
 						>
 							{option.name}
 						</Text>
 						<Text
-							numberOfLines={1}
-							style={{ fontSize: text.xs.size, color: color.mutedForeground }}
+							style={{ numberOfLines: 1, fontSize: text.xs.size, color: color.mutedForeground }}
 						>
 							{option.description}
 						</Text>

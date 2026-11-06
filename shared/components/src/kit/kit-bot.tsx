@@ -908,8 +908,8 @@ export function Bot(props: {
 				<Canvas style={{ width: size, height: Math.round((size * H) / W) }} draw={draw} />
 				{/* 铭牌文字：字体交给平台，比在 Canvas 里写 font 稳 */}
 				<View
-					pointerEvents="none"
 					style={{
+						pointerEvents: "none",
 						position: "absolute",
 						left: "31.875%",
 						top: "84.47%",

@@ -24,20 +24,21 @@ nsh build gallery      # = cd apps/gallery && nsh build        产出 bundle
 nsh test gallery       # = cd apps/gallery && nsh test         无头测试（文字与层级，不做视觉验证）
 ```
 
-`nsh test` 跑同目录的 `App.test.tsx`（9 项：首屏清单与页面、平台过滤换档与双形态 tab、
+`nsh test` 跑同目录的 `App.test.tsx`（12 项：首屏清单与页面、平台过滤换档与双形态 tab、
 ⌘K 跳转、点侧栏换页、ActionNode 悬停展开、EmojiReactions 选择器与反应条、
-MagneticSelect 改选、OneTimeCode 验证码两条路径、StepPlayer 走步与回卷）。
+MagneticSelect 改选、ContextMeter 折叠与占比、DynamicIsland 开合与内层按钮、
+Carousel 页 Bencho 转盘、InputOTP 页 Bencho 变体的两条路径、StepPlayer 走步与回卷）。
 
 ## 套件分层
 
-侧栏是**一份合并清单**（`src/nav.ts` 的 `CATEGORY_NAV`，95 条 / 15 个分类），摊平后
+侧栏是**一份合并清单**（`src/nav.ts` 的 `CATEGORY_NAV`，96 条 / 15 个分类），摊平后
 **不分组、按 label 字母序**：
 
 | 分类 | 条数 |
 | --- | --- |
 | Buttons | 6 |
 | Forms | 20 |
-| Controls | 6 |
+| Controls | 7 |
 | Data Display | 4 |
 | Layout | 5 |
 | Media | 3 |
@@ -56,8 +57,8 @@ MagneticSelect 改选、OneTimeCode 验证码两条路径、StepPlayer 走步与
 - **双形态组件**（桌面与移动同一颗组件）只占一条，页面右上角出「桌面 / 移动」tab；
   条目的 `mobile` 指针指向它的 `m-*` 移动页。这类共 31 条。
 - **移动专属**（`m-*`，共 7 条：LinkButton / ControlField / ListGroup / SkeletonGroup /
-  BottomSheet / Text / PressableFeedback）与**桌面专属**（其余 57 条）各自单条出现，不出 tab。
-- **Icons、ActionNode、EmojiReactions、MagneticSelect、OneTimeCode 与 StepPlayer** 是桌面与移动同一张页（`platform: "common"`），标「共通」但不出形态 tab。
+  BottomSheet / Text / PressableFeedback）与**桌面专属**（其余 58 条）各自单条出现，不出 tab。
+- **Icons、ActionNode、ContextMeter、DynamicIsland、EmojiReactions、MagneticSelect 与 StepPlayer** 是桌面与移动同一张页（`platform: "common"`），标「共通」但不出形态 tab。
 
 侧栏顶部是**平台过滤选择器**（桌面 / 移动 / 共通）：选哪档，清单就只剩该档条目，行尾
 badge 与过滤同源（`platformOf`：`m-*` = 移动、有 `mobile` 指针 = 共通、显式 `platform`
@@ -119,14 +120,17 @@ src/pages.ts              # 组件文档页（按 id 生成：描述）
 src/demos.tsx             # 示例注册表（套件页从 shared/components/src/kit/ 导入 *Demo）
 src/demos-icons.tsx       # Icons 页：全量字形总表（点一格复制图标名）
 src/ActionNode.tsx        # Bencho 的 Action node（MIT）：折进角里的四个操作 + 活示例
+src/Carousel.tsx          # Bencho 的 Carousel（MIT）：转盘卡片环 / 拖转与惯性（CarouselDemo 挂在 Carousel 页尾）
+src/ContextMeter.tsx      # Bencho 的 Context meter（MIT）：上下文点阵 / 涟漪折叠（含 ContextMeterDemo）
+src/DynamicIsland.tsx     # Bencho 的 Dynamic island（MIT）：灵动岛胶囊开合 / 四张活活动（含 DynamicIslandDemo）
 src/EmojiReactions.tsx    # Bencho 的 Emoji reactions（MIT）：消息变选择器 + 反应飞行 + 活示例
 src/MagneticSelect.tsx    # Bencho 的 Magnetic select（MIT）：选中项把周围圆盘推开（含 MagneticSelectDemo）
-src/OneTimeCode.tsx       # Bencho 的 One-time code（MIT）：验证码融成胶囊 / 错码排空（含 OneTimeCodeDemo）
+src/OneTimeCode.tsx       # Bencho 的 One-time code（MIT）：验证码融成胶囊 / 错码排空（OneTimeCodeDemo 挂在 InputOTP 页尾）
 src/StepPlayer.tsx        # Bencho 的 Step player（MIT）：圆点步进长条 / 单步推进与尾波（含 StepPlayerDemo）
 src/Sidebar.tsx           # 左栏
 src/PagePanel.tsx         # 中间面板（面包屑顶栏 + 正文 + 形态 tab）
 src/overlays.tsx          # ⌘K 面板、平台过滤选择器
-App.test.tsx              # 无头测试（9 项）
+App.test.tsx              # 无头测试（12 项）
 tsconfig.json             # extends .nsh/tsconfig.json（生成物）
 nsh.json                  # app 元数据（id dev.pally.gallery，锁浅色外观；clipboard 供复制按钮，network.hosts 供演示图源，openUrl 供演示外链）
 ```
