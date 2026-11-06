@@ -461,7 +461,7 @@ export default function TasksPage(props: {
         {working().length} 件进行中
       </Text>
 
-      <If when={() => liveTasks().length > 0}>
+      <If when={liveTasks().length > 0}>
         <Section title="本机任务（pally CLI）" count={() => liveTasks().length}>
           <Each of={liveTasks()} key={(t: LiveTask) => t.id}>
             {(t: import("nsh").Accessor<LiveTask>) => {
@@ -517,7 +517,7 @@ export default function TasksPage(props: {
       
       </If>
 
-      <If when={() => liveSuggestions().length > 0}>
+      <If when={liveSuggestions().length > 0}>
         <Section
           title="主动建议"
           count={() =>
@@ -592,7 +592,7 @@ export default function TasksPage(props: {
 
       {/* 只列**未撤销**的对端：`federation/peers` 会连同 `revoked_at` 一起回，
           撤销后仍显示分享按钮会让人以为还能发（CLI 侧必然拒绝）。 */}
-      <If when={() => activeFedPeers().length > 0}>
+      <If when={activeFedPeers().length > 0}>
         <Section title="共享给其他 Bot" count={() => activeFedPeers().length}>
           <Each of={activeFedPeers()} key={(p) => p.device_id}>
             {(p: import("nsh").Accessor<import("../bridge").LiveFedPeer>) => {
@@ -642,7 +642,7 @@ export default function TasksPage(props: {
       
       </If>
 
-      <If when={() => liveFedInbox().length > 0}>
+      <If when={liveFedInbox().length > 0}>
         <Section title="来自其他 Bot" count={() => liveFedInbox().length}>
           <Each of={liveFedInbox()} key={(f) => f.message_id}>
             {(f: import("nsh").Accessor<import("../bridge").LiveFedEnvelope>) => {
@@ -717,7 +717,7 @@ export default function TasksPage(props: {
         )}
       </Section>
 
-      <If when={() => working().length > 0}>
+      <If when={working().length > 0}>
         <Section title="进行中" count={() => working().length}>
           <Each of={working()} key={(t: Task) => `${t.bot.id}-${t.title}`}>
             {(t: import("nsh").Accessor<Task>) => card(t())}

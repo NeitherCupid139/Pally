@@ -10,7 +10,7 @@
 import { Button, Input } from "nsh/base"
 import { Text, View, computed, effect, keymap, signal, type ViewRef } from "nsh"
 import { TEMPLATES, type Bot } from "../data"
-import { KitPopover, Spinner, StyledButton, TShadow } from "../../../components/src/kit/kit"
+import { KitPopover, StyledButton, TShadow } from "../../../components/src/kit/kit"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { MenuBody, Tabs } from "../../../components/src/kit/kit-navigation"
 import { AlertDialog } from "../../../components/src/kit/kit-overlays"
@@ -35,7 +35,7 @@ export interface QueuedItem {
   mode: "queue" | "steer"
   status: "queued" | "running"
 }
-/** 当前正在执行的 CLI 任务（聊天里给进度与「停止」入口）。 */
+/** 当前正在执行的 CLI 任务（输入框为空时发送键变成「停止」）。 */
 export interface RunningTask {
   taskId: string
   text: string
@@ -228,62 +228,15 @@ function QueuedMessagesBar(props: {
   )
 }
 
-/** 正在执行的任务条：显示当前任务文本 + 「停止」。
- *  停止只转发意图（`cancelTask` → 宿主桥 → CLI `task.cancel`），无业务判定。 */
-function RunningTaskBar(props: { task: () => RunningTask | null; onStop: (taskId: string) => void }) {
-  return (
-    <If when={!!props.task()}>
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 8,
-          paddingHorizontal: 12,
-          paddingVertical: 7,
-          marginBottom: 8,
-          borderRadius: 14,
-          backgroundColor: "rgba(47, 107, 234, 0.06)",
-          borderWidth: 1,
-          borderColor: "rgba(47, 107, 234, 0.25)",
-        }}
-      >
-        <Spinner size={13} color="#2F6BEA" />
-        <Text
-          style={{ numberOfLines: 1, flex: 1, minWidth: 0, fontSize: 12.5, color: "rgba(0,0,0,0.7)" }}
-        >
-          {props.task()!.text}
-        </Text>
-        <Button
-          accessibilityLabel="停止任务"
-          onPress={() => props.onStop(props.task()!.taskId)}
-          style={{
-            height: 26,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 4,
-            paddingHorizontal: 8,
-            borderRadius: 13,
-            backgroundColor: "rgba(0,0,0,0.05)",
-            borderWidth: 1,
-            borderColor: "rgba(0,0,0,0.08)",
-          }}
-          hoverStyle={{ backgroundColor: "rgba(239, 68, 68, 0.12)", borderColor: "rgba(239, 68, 68, 0.3)" }}
-          activeStyle={{ backgroundColor: "rgba(239, 68, 68, 0.2)" }}
-        >
-          <Icons name="square" size={10} color="rgba(0,0,0,0.55)" />
-          <Text style={{ fontSize: 11, fontWeight: "500", color: "rgba(0,0,0,0.65)" }}>停止</Text>
-        </Button>
-      </View>
-    </If>
-  )
-}
-
 function Composer(props: {
   bot: () => Bot
   enterToSend: () => boolean
   onSend: (text: string, mode?: "queue" | "steer") => void
   /** 「编辑消息」的回填草稿：nonce 变化时把正文放进输入框一次。 */
   draft?: () => { text: string; nonce: number } | null
+  /** 任务在跑且输入框为空时，发送键变成停止（不再单独占一行）。 */
+  runningTask?: () => RunningTask | null
+  onStopTask?: (taskId: string) => void
 }) {
   const text = signal("")
   const rec = signal(false)
@@ -293,10 +246,10 @@ function Composer(props: {
   const anchor = signal<ViewRef | null>(null)
   /** 一次性提示（几秒后自动消失）；语音转写未接入时用它说清楚。 */
   const notice = signal("")
-  /** 发送键三态共用一颗按钮：状态只在自己身上改变，不换节点。 */
-  const mode = computed(() => (rec() ? "stop" : text().trim() ? "send" : "mic"))
-  const SEND_LABEL = { stop: "停止录音", send: "发送", mic: "语音输入" } as const
-  const SEND_ICON = { stop: "square", send: "arrow-up", mic: "mic" } as const
+  /** 发送键四态共用一颗按钮：录音 / 发送 / 停止任务 / 语音；不换节点。 */
+  const mode = computed(() => (rec() ? "stop" : text().trim() ? "send" : props.runningTask?.() ? "cancel" : "mic"))
+  const SEND_LABEL = { stop: "停止录音", send: "发送", mic: "语音输入", cancel: "停止任务" } as const
+  const SEND_ICON = { stop: "square", send: "arrow-up", mic: "mic", cancel: "square" } as const
 
   effect(() => {
     if (!rec()) return
@@ -533,9 +486,13 @@ function Composer(props: {
           iconOnly
           size="lg"
           onPress={() => {
-            if (mode() === "stop") stopRec()
-            else if (mode() === "send") send()
-            else rec.set(true)
+            const m = mode()
+            if (m === "stop") stopRec()
+            else if (m === "send") send()
+            else if (m === "cancel") {
+              const t = props.runningTask?.()
+              if (t) props.onStopTask?.(t.taskId)
+            } else rec.set(true)
           }}
         />
       </View>
@@ -565,7 +522,7 @@ export default function Chat(props: {
   queue?: () => QueuedItem[]
   onSteerQueue?: (id: string) => void
   onDeleteQueue?: (id: string) => void
-  /** 当前正在执行的 CLI 任务（第一条未完成消息）；给进度与「停止」入口。 */
+  /** 当前正在执行的 CLI 任务：发送键在输入框为空时变成「停止」。 */
   runningTask?: () => RunningTask | null
   /** 停止该任务（转发 `cancelTask` 意图）。 */
   onStopTask?: (taskId: string) => void
@@ -575,7 +532,7 @@ export default function Chat(props: {
   onSelectBot?: (id: string) => void
 }) {
   const scroller = signal<{ scrollToEnd: (o?: { animated?: boolean }) => void } | null>(null)
-  /** 底栏实测高度：排队消息 / 运行任务 / 提示变高时，消息流要让出同样的空间。 */
+  /** 底栏实测高度：排队消息 / 提示变高时，消息流要让出同样的空间。 */
   const composerH = signal(144)
 
   // NSH：props 不能解构（解构即快照），动态值一律经 `props.` 读（COMPAT C-28）。
@@ -953,10 +910,6 @@ export default function Chat(props: {
         <View style={{ backgroundColor: "#fff", paddingHorizontal: 12, paddingBottom: 12 }}>
           {/* 输入框列宽与消息流解耦：恢复原来的 780pt 上限（人工指示）。 */}
           <View style={{ maxWidth: 780, width: "100%", alignSelf: "center" }}>
-            <RunningTaskBar
-              task={props.runningTask ?? (() => null)}
-              onStop={props.onStopTask ?? (() => {})}
-            />
             <QueuedMessagesBar
               items={props.queue ?? (() => [])}
               onSteer={props.onSteerQueue ?? (() => {})}
@@ -968,6 +921,8 @@ export default function Chat(props: {
               enterToSend={props.enterToSend}
               onSend={props.onSend}
               draft={props.draft}
+              runningTask={props.runningTask}
+              onStopTask={props.onStopTask}
             />
           </View>
         </View>

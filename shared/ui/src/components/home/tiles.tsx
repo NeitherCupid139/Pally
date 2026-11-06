@@ -62,7 +62,7 @@ export function CalendarTile(props: {
       }
     >
       <View style={{ flex: 1, flexDirection: "column", justifyContent: "space-between", gap: 8 }}>
-        <If when={() => events().length > 0}>
+        <If when={events().length > 0}>
           <Each of={events()} key={(e) => e.id}>
             {(item) => {
               const e = item()
@@ -92,7 +92,7 @@ export function CalendarTile(props: {
             }}
           </Each>
         </If>
-        <If when={() => events().length === 0}>
+        <If when={events().length === 0}>
           <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 4 }}>
             <Icons name="calendar-days" size={16} color="rgba(0,0,0,0.3)" />
             <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.4)" }}>今天没有日程</Text>
@@ -151,13 +151,13 @@ export function RemindersTile(props: {
       }
     >
       <View style={{ flex: 1, flexDirection: "column", justifyContent: "space-between", gap: 8 }}>
-        <If when={() => reminderItems().length === 0}>
+        <If when={reminderItems().length === 0}>
           <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 4 }}>
             <Icons name="list-checks" size={16} color="rgba(0,0,0,0.3)" />
             <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.4)" }}>没有提醒事项</Text>
           </View>
         </If>
-        <If when={() => reminderItems().length > 0}>
+        <If when={reminderItems().length > 0}>
         <Each of={reminderItems()} key={(it) => it.id}>
           {(item) => {
             const it = item()
@@ -267,13 +267,13 @@ export function MailTile(props: {
       }
     >
       <View style={{ flex: 1, flexDirection: "column", justifyContent: "space-between", gap: 8 }}>
-        <If when={() => mailList().length === 0}>
+        <If when={mailList().length === 0}>
           <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 4 }}>
             <Icons name="inbox" size={16} color="rgba(0,0,0,0.3)" />
             <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.4)" }}>收件箱是空的</Text>
           </View>
         </If>
-        <If when={() => mailList().length > 0}>
+        <If when={mailList().length > 0}>
         <Each of={mailList()} key={(m) => m.id}>
           {(item) => {
             const m = item()

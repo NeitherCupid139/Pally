@@ -49,6 +49,15 @@ test("右侧工作面板不出现时间线，只保留本机 / 资源", async ()
   for (const gone of ["Northwind Traders", "Globex", "salesforce"]) {
     expect(texts.includes(gone)).toBe(false)
   }
+  // 「资源」页只列交付文件：没有模型 / 插件 / 受控工具清单（那是「本机」页的事）。
+  await app.press("资源")
+  await app.waitFor("交付文件不可用")
+  const resources = app.texts().join(" ")
+  expect(resources.includes("交付文件不可用")).toBe(true)
+  expect(resources.includes("还没有交付文件")).toBe(false)
+  for (const gone of ["受控工具", "未装插件", "本机数据目录"]) {
+    expect(resources.includes(gone)).toBe(false)
+  }
 })
 
 test("时间线仍可从对话页顶部的助理弹层查看", async () => {

@@ -89,7 +89,7 @@ apps/mobile/scripts/drill-signing.sh
 | --- | --- |
 | 启动 | 出现窗口、无崩溃；首屏是 Home（或引导页，取决于是不是首次运行） |
 | 顶栏按钮（Kit，C-29） | Secondary 档胶囊 / 圆形按钮观感正常；侧栏主页选中态 `ToggleButton` 有 accent-soft 选中底 |
-| composer 发送键（Kit Primary，C-33） | 强调色底的正圆 / 胶囊，与其它 Secondary 按钮可区分；三态（录音 / 发送 / 语音）切换正常 |
+| composer 发送键（Kit Primary，C-33） | 强调色底的正圆 / 胶囊，与其它 Secondary 按钮可区分；四态（录音 / 发送 / 停止任务 / 语音）切换正常；任务在跑且输入框为空时显示「停止任务」，输入框上方没有单独的任务条 |
 | 桥数据 | 任务页「本机任务」的条数与 `pally task list` 一致；新建任务后 ≤2s 内界面更新（壳 2s 一拍、先探 `sync/latest`，`shared/ui/src/bridge.tsx`） |
 | 掉线提示 | 空闲 **不应**出现横幅（宿主每 2s 发 `heartbeat`）；`kill` 掉 `pally serve` → 8s 内出现横幅「未连接本机 pally——消息会排队，但任务无法执行。确认 `pally serve` 在跑。」（`shared/ui/src/components/BridgeBanner.tsx`，`bridgeStatus` 8s 无快照/心跳判 offline）；重启 CLI → 横幅自动消失（也可点「知道了」手动关掉） |
 | 空态 | 用新 data dir 起 CLI（`PALLY_DATA_DIR=$(mktemp -d) ./target/debug/pally serve`）→ 各页面不空白、不崩。注意桌面壳只读 `~/.pally/ipc.json`（`apps/desktop/src/ipc.rs`，不认 `PALLY_DATA_DIR`），换 data dir 时先把该文件换成新实例写出的那份 |

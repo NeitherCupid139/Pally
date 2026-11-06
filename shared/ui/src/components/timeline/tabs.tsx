@@ -54,7 +54,7 @@ export function ComputerTab(props: { bot: () => Bot }) {
       </View>
 
       <If
-        when={() => res() == null}
+        when={res() == null}
         else={
           <View style={{ flex: 1, minHeight: 0, gap: 10 }}>
             <View style={{ flexDirection: "row", gap: 8, paddingTop: 4 }}>
