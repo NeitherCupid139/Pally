@@ -135,6 +135,9 @@ export function App(): JSX.Element {
       reminders: !!live.reminders,
       gmail: !!live.gmail,
       outlook: !!live.outlook,
+      // health 不是 CLI 连接器：iOS 壳把 HealthSync 标记注进快照 connectors 段，
+      // 桌面（无该数据源）回落本地偏好（恒为未连接）。
+      health: (live as Record<string, boolean | undefined>).health ?? connections().health,
     }
   })
   /** 连接/断开走 CLI 真连接；未接入的应用仍只落本机偏好。 */

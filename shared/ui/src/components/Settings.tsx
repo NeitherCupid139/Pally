@@ -24,6 +24,7 @@ import { CloseButton } from "../../../components/src/kit/kit-buttons"
 import { AlertDialog, Modal } from "../../../components/src/kit/kit-overlays"
 import { FOCUS_RING, MOTION_FEEDBACK } from "../../../components/src/kit/motion"
 import { Input as MaskedInput } from "nsh/base"
+import { platform } from "nsh"
 import type { AppId, Bot, Prefs } from "../data"
 import { APP_SCOPES, APP_VERSION, APPS, CONNECTOR_APPS, initialsOf, MAX_PINS, USER } from "../data"
 import Avatar, { AppTile } from "./Avatar"
@@ -814,10 +815,13 @@ function RemoteConnectDialog(props: { id: AppId; onClose: () => void }) {
 }
 
 function AppsSection(props: SettingsProps) {
-    const ids = CONNECTOR_APPS
+    // health 是 iOS 壳专属连接器（HealthKit 只在 iOS）：桌面不显示，iOS 追加在
+    // 名单尾部；断/连走同一 connectorConnect/Disconnect 命令（App.setConnection 分流）。
+    const ids = () =>
+      platform.os === "ios" ? [...CONNECTOR_APPS, "health" as AppId] : [...CONNECTOR_APPS]
     // 名单也当场读：断/连一个应用后两组要立刻换位（算进 const 就是挂载快照）。
-    const on = () => ids.filter((a) => props.connections()[a])
-    const off = () => ids.filter((a) => !props.connections()[a])
+    const on = () => ids().filter((a) => props.connections()[a])
+    const off = () => ids().filter((a) => !props.connections()[a])
     // 断开要过二次确认；第三方邮箱的连接先弹「授权方式」对话框。
     const asking = signal<AppId | null>(null)
     const remote = signal<AppId | null>(null)
@@ -1047,7 +1051,7 @@ function AboutSection(props: SettingsProps) {
 }
 function summary(id: SectionId, p: SettingsProps) {
   if (id === "apps")
-    return `已连接 ${CONNECTOR_APPS.filter((a) => p.connections()[a]).length} 个`
+    return `已连接 ${(platform.os === "ios" ? [...CONNECTOR_APPS, "health" as AppId] : [...CONNECTOR_APPS]).filter((a) => p.connections()[a]).length} 个`
   if (id === "bots") return `已置顶 ${p.bots().filter((b) => b.pinned).length} 个`
   if (id === "notifications")
     return p.prefs().notifyNeeds || p.prefs().notifyDone ? "开" : "关"

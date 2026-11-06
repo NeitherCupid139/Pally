@@ -1794,19 +1794,32 @@ async fn connector_status(
     api_ok(serde_json::json!({ "connectors": out }))
 }
 
-/// `connector.health.sync`：iOS 壳把 HealthKit 读到的 HRV 样本推给 CLI 入库。
-/// 原生专用（健康数据只能由宿主壳发起）；只收数字对，越界/超量即拒——
-/// 这里是信任边界，格式校验不能省。同时间戳重复推送幂等覆盖。
+/// `connector.health.sync`：iOS 壳把 HealthKit 读到的健康样本推给 CLI 入库。
+/// 原生专用（健康数据只能由宿主壳发起）；按指标推送（`metric`，缺省 HRV 兼容
+/// 旧壳），只收数字对，越界/超量即拒——这里是信任边界，格式校验不能省。
+/// 同指标同时间戳重复推送幂等覆盖。
 async fn connector_health_sync(
     _auth: NativeOnly,
     State(st): State<Arc<ApiState>>,
     Json(req): Json<serde_json::Value>,
 ) -> ApiResult {
+    use crate::tools::health::{metric_range, METRIC_HRV_SDNN};
     const MAX_SAMPLES: usize = 400;
-    // SDNN 的生理合理范围外拒收（坏数据不如没数据）。
-    const VALUE_MIN_MS: f64 = 5.0;
-    const VALUE_MAX_MS: f64 = 350.0;
     let now = crate::util::now_ms();
+    let metric = req["metric"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(METRIC_HRV_SDNN)
+        .to_owned();
+    // 指标必须在册，数值范围按指标给（SDNN 毫秒 / 静息心率 bpm / 睡眠分钟）。
+    let Some((value_min, value_max, unit)) = metric_range(&metric) else {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            &format!("未知指标 {metric}，支持：hrv_sdnn / resting_hr / sleep_minutes"),
+        ));
+    };
     let Some(arr) = req["samples"].as_array() else {
         return Err(err_json(
             StatusCode::BAD_REQUEST,
@@ -1830,7 +1843,7 @@ async fn connector_health_sync(
             return Err(err_json(
                 StatusCode::BAD_REQUEST,
                 "bad_request",
-                "样本必须是 [时间戳毫秒, SDNN 毫秒] 的数字对",
+                &format!("样本必须是 [时间戳毫秒, 数值] 的数字对（{metric}）"),
             ));
         };
         if ts > now + 86_400_000 || ts < now - 40 * 86_400_000 {
@@ -1840,11 +1853,11 @@ async fn connector_health_sync(
                 "样本时间戳超出 40 天回看窗口或来自未来",
             ));
         }
-        if !(VALUE_MIN_MS..=VALUE_MAX_MS).contains(&v) {
+        if !(value_min..=value_max).contains(&v) {
             return Err(err_json(
                 StatusCode::BAD_REQUEST,
                 "bad_value",
-                &format!("SDNN 值 {v} 超出生理合理范围（{VALUE_MIN_MS}–{VALUE_MAX_MS} 毫秒）"),
+                &format!("{metric} 值 {v} 超出生理合理范围（{value_min}–{value_max} {unit}）"),
             ));
         }
         samples.push((ts, v));
@@ -1852,7 +1865,7 @@ async fn connector_health_sync(
     let received = samples.len();
     let inserted = db({
         let store = st.runtime.store.clone();
-        move || store.upsert_health_samples(&samples, now)
+        move || store.upsert_health_samples(&metric, &samples, now)
     })
     .await?;
     api_ok(serde_json::json!({ "received": received, "stored": inserted }))

@@ -703,8 +703,11 @@ final class IPCClient {
         }
     }
 
-    /// HRV 样本推送（P1.12 心情 ← HRV；端点原生专用）：[[样本结束时间毫秒, SDNN 毫秒], ...]。
+    /// 健康样本推送（P1.12 心情 ← HRV + 心率 / 睡眠同一管线；端点原生专用）：
+    /// metric 指明指标（hrv_sdnn / resting_hr / sleep_minutes），
+    /// samples = [[样本结束时间毫秒, 数值], ...]。
     func healthSync(
+        metric: String,
         samples: [[Double]],
         completion: @escaping (Result<[String: Any], IPCError>) -> Void
     ) {
@@ -712,6 +715,7 @@ final class IPCClient {
             "schema_version": 1,
             "idempotency_key": "health-sync-\(nowMs())",
             "client": "ios-bridge",
+            "metric": metric,
             "samples": samples,
         ]
         request("POST", "v1/connector/health/sync", body: body, nativeOnly: true) { result in

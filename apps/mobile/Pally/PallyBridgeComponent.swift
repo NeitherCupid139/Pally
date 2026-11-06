@@ -53,20 +53,28 @@ final class PallyBridgeComponent: NSObject, NshComponent {
         case "connectorConnect", "connectorDisconnect":
             guard let args else { return }
             // health：HealthKit 在本壳读取并推送 CLI（P1.12），不经 CLI 的 Mac 连接器。
+            // 结果帧按授权真实结果回（ok=false 时带 error，模块会亮错误条）。
             if (args["id"] as? String) == "health" {
-                if name == "connectorConnect" {
-                    HealthSync.shared.enable()
-                } else {
-                    HealthSync.shared.disable()
+                let connect = name == "connectorConnect"
+                let emit: (Bool) -> Void = { ok in
+                    var payload: [String: Any] = [
+                        "ok": ok,
+                        "id": "health",
+                        "action": connect ? "connect" : "disconnect",
+                        "data": ["connected": ok && connect],
+                    ]
+                    if !ok {
+                        payload["error"] = "健康授权未通过（此设备没有 HealthKit 或授权被拒绝）"
+                    }
+                    if let d = try? JSONSerialization.data(withJSONObject: payload),
+                       let json = String(data: d, encoding: .utf8) {
+                        self.ctx.emit("connectorResult", json)
+                    }
                 }
-                let payload: [String: Any] = [
-                    "ok": true,
-                    "id": "health",
-                    "action": name == "connectorConnect" ? "connect" : "disconnect",
-                ]
-                if let d = try? JSONSerialization.data(withJSONObject: payload),
-                   let json = String(data: d, encoding: .utf8) {
-                    self.ctx.emit("connectorResult", json)
+                if connect {
+                    HealthSync.shared.enable(emit)
+                } else {
+                    HealthSync.shared.disable(emit)
                 }
                 return
             }
@@ -301,6 +309,10 @@ final class PallyBridgeComponent: NSObject, NshComponent {
             guard let self else { return }
             self.polling = false
             if case .success(let json) = result {
+                // health 连接器不是 CLI 的数据源（HealthKit 在本壳），把它的真实
+                // 连接态（HealthSync 标记）注进快照的 connectors 段，模块重启后
+                // 也能看到正确状态。解析失败就原样透传。
+                let json = Self.injectHealthConnector(json)
                 if json != self.lastSnapshot {
                     self.lastSnapshot = json
                     self.ctx.emit("snapshot", json)
@@ -312,5 +324,27 @@ final class PallyBridgeComponent: NSObject, NshComponent {
                 }
             }
         }
+    }
+
+    /// 快照 connectors 段注入/覆盖 `health` 项（连接态以本壳的 HealthSync 标记为准）。
+    private static func injectHealthConnector(_ json: String) -> String {
+        guard
+            var obj = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any]
+        else { return json }
+        var connectors = (obj["connectors"] as? [String: Any]) ?? [:]
+        var list = (connectors["connectors"] as? [[String: Any]]) ?? []
+        let entry: [String: Any] = [
+            "id": "health",
+            "connected": HealthSync.shared.isEnabled,
+        ]
+        if let idx = list.firstIndex(where: { ($0["id"] as? String) == "health" }) {
+            list[idx] = entry
+        } else {
+            list.append(entry)
+        }
+        connectors["connectors"] = list
+        obj["connectors"] = connectors
+        guard let data = try? JSONSerialization.data(withJSONObject: obj) else { return json }
+        return String(data: data, encoding: .utf8) ?? json
     }
 }

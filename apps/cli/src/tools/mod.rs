@@ -127,7 +127,7 @@ impl Registry {
             "read" | "ls" | "grep" | "find" | "mail_list" | "mail_read" => Risk::R0,
             "write" | "edit" => Risk::R1,
             "weather_fetch" => Risk::R1, // 只读 GET：与 BASE_RULES `weather.read` 同级
-            "mood_check" => Risk::R1,    // 本库健康样本只读：与 connector.read 同级
+            "mood_check" | "heart_rate_check" | "sleep_check" => Risk::R1, // 本库健康样本只读：与 connector.read 同级
             "spend_log" | "spend_summary" => Risk::R1, // 本库账本读写：R1，与 BASE_RULES spend.* 同级
             "health_import" => Risk::R1, // 本库健康样本写：与 BASE_RULES `health.write` 同级
             // Apple 本机连接器读（照片 / 音乐 / 备忘录）：映射 `connector.read`（R1
@@ -623,7 +623,7 @@ pub fn tool_action(tool: &str) -> String {
         // Apple 本机连接器读（照片 / 音乐 / 备忘录）：与 mail/calendar/reminders
         // 同族，统一按「连接器读」判级（R1，在自动放行白名单内）。
         "photos_recent" | "music_now_playing" | "notes_list" => "connector.read",
-        "mood_check" => "connector.read",
+        "mood_check" | "heart_rate_check" | "sleep_check" => "connector.read",
         "spend_log" => "spend.log",
         "spend_summary" => "spend.read",
         "health_import" => "health.write",

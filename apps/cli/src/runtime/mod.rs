@@ -183,6 +183,13 @@ impl Runtime {
         reg.register(Arc::new(crate::tools::notes::NotesListTool), true);
         // 心情参考（P1.12）：读 health_samples 对照个人基线；数据由 iOS 壳推。R1。
         reg.register(Arc::new(crate::tools::health::MoodTool::new(store)), true);
+        // 静息心率 / 睡眠时长参考（P1.12 余项「心率 / 睡眠同一管线」）：同一张
+        // health_samples 表按指标读，对照个人基线。R1。
+        reg.register(
+            Arc::new(crate::tools::health::RestingHrTool::new(store)),
+            true,
+        );
+        reg.register(Arc::new(crate::tools::health::SleepTool::new(store)), true);
         // 健康样本文件导入（P1.12）：佳明/华米等厂商导出 CSV，路径限 work_dir。R1。
         reg.register(
             Arc::new(crate::tools::health::HealthImportTool::new(

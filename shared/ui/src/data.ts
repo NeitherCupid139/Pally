@@ -318,7 +318,7 @@ export const TEMPLATES: (Look & { name: string; desc: string })[] = [
 export const APP_SCOPES: Record<AppId, string> = {
   reminders: "待办事项、定时与位置提醒",
   calendar: "日程安排与空闲时段",
-  health: "步数、活动与体征数据",
+  health: "心率变异性、静息心率与睡眠时长",
   photos: "照片与视频读取、回忆相册访问",
   home: "智能配件控制与家庭场景联动",
   music: "音乐播放与资料库访问",

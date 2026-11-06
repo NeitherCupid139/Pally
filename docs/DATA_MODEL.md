@@ -58,7 +58,7 @@
 | `federation_rules` | 跨 Bot 授权 | 持续规则（peer + scope + mode + expires_at + revoked_at） | `pally fed rule`；撤销即时生效 |
 | `federation_receipts` | 跨 Bot 回执 | 投递确认（`message_id` 唯一，幂等） | `pally fed receipt/acks` |
 | `federation_seen` | 跨 Bot 防重放 | 已见 `message_id`（唯一约束 = 防重放） | `receive()` 先验签后登记 |
-| `HealthSample` | P1.12「心情 ← HRV」 | `health_samples`（只存数字：样本结束时间毫秒主键 + SDNN 毫秒 + 同步时间；无正文） | iOS 壳经 HealthKit 授权读取后经 `POST /v1/connector/health/sync`（原生专用）推送；同时间戳幂等覆盖 |
+| `HealthSample` | P1.12「心情 ← HRV」+ 心率 / 睡眠同一管线 | `health_samples`（只存数字：`(metric, recorded_at)` 主键 + 按指标的数值 + 同步时间；无正文） | iOS 壳经 HealthKit 授权读取后按指标经 `POST /v1/connector/health/sync`（原生专用）推送；同指标同时间戳幂等覆盖；厂商 CSV 走 `health_import` 进同一张表 |
 | `SpendRecord` | P1.12「消费」 | `spend_records`（金额 + 分类/备注 + 消费/记账时间） | 用户在会话里发账单，模型提取后经 `spend_log` 工具记账；无系统数据源，不碰支付通道 |
 | `federation_inbox` | 跨 Bot 收件 | 收件箱（白名单字段原样 JSON，按不可信输入处理） | `pally fed inbox` |
 | `federation_outbox` | 跨 Bot 出站 | 待发 / 已发信封（`sent_at` 为空 = 待发） | `/v1/federation/send` 落队 |
@@ -403,17 +403,20 @@ AND expires_at > now AND EXISTS (SELECT 1 FROM json_each(fields) WHERE value = ?
 
 ---
 
-### 3.14 `health_samples`（v16）
+### 3.14 `health_samples`（v18）
 
-`P1.12「心情 ← HRV」`：iOS 壳经 HealthKit 授权读取的 HRV（SDNN）样本，`POST /v1/connector/health/sync`（原生专用，iOS only）推送入库。
+`P1.12「心情 ← HRV」+ 余项「心率 / 睡眠同一管线」`：iOS 壳经 HealthKit 授权读取的健康样本，`POST /v1/connector/health/sync`（原生专用，iOS only）**按指标**推送入库；`health_import` 工具从厂商 CSV 导入走同一张表。
 
 | 列 | 类型 | 说明 |
 | --- | --- | --- |
-| `recorded_at` | `INTEGER PRIMARY KEY` | 样本结束时间（epoch 毫秒）；主键 → 同一样本重复推送幂等覆盖 |
-| `value_ms` | `REAL NOT NULL` | SDNN 毫秒；端点侧限 5–350 ms（生理合理范围，越界拒收） |
+| `metric` | `TEXT NOT NULL`（主键之一） | 指标：`hrv_sdnn` / `resting_hr` / `sleep_minutes`（未知指标在端点与导入工具两侧拒收） |
+| `recorded_at` | `INTEGER NOT NULL`（主键之一） | 样本结束时间（epoch 毫秒）；主键 `(metric, recorded_at)` → 同指标同样本重复推送幂等覆盖，不同指标同刻度不互踩 |
+| `value` | `REAL NOT NULL` | 按 `metric` 的数值；范围（生理合理区间，越界拒收）：`hrv_sdnn` 5–350 ms、`resting_hr` 20–250 bpm、`sleep_minutes` 1–1440 分钟 |
 | `synced_at` | `INTEGER NOT NULL` | 最近一次入库时间（epoch 毫秒） |
 
-消费方：`mood_check` 内建工具（`tools/health.rs`）读 30 天窗口对照个人基线给三档参考；`health_import` 工具（`health.write`=R1，路径限 work_dir、策略对 work_dir 外路径另行抬 R2）从佳明/华米等厂商导出的 CSV 导入——每行「时间戳,毫秒值」，值限 5–350 ms；数据最小化——只存数字，无正文（`NFR-PRIV-1`）。
+v16→v18：原表主键只有 `recorded_at`，多指标会同刻度相撞，且 `value_ms` 列名绑死 HRV 单位——v18 重建表为主键 `(metric, recorded_at)` + 通用 `value` 列，存量行全部归属 `hrv_sdnn`（v16 时代只有 HRV 一种指标）。
+
+消费方：`mood_check`（HRV）/ `heart_rate_check`（静息心率）/ `sleep_check`（睡眠时长）三个内建工具（`tools/health.rs`）各按自己的指标读 30 天窗口对照个人基线给参考提示；`health_import` 工具（`health.write`=R1，路径限 work_dir、策略对 work_dir 外路径另行抬 R2）从佳明/华米等厂商导出的 CSV 导入——每行「时间戳,数值」，范围按指标校验；数据最小化——只存数字，无正文（`NFR-PRIV-1`）。
 
 ### 3.15 `spend_records`（v17）
 

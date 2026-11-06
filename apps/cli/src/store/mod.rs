@@ -289,6 +289,23 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX IF NOT EXISTS idx_spend_spent_at ON spend_records(spent_at);
     "#,
+    // v18：健康样本扩指标（P1.12 余项「心率 / 睡眠同一管线」）。原表主键只有
+    // recorded_at，多指标会在同一刻度相撞，且 `value_ms` 列名绑死 HRV 单位——
+    // 重建为主键 (metric, recorded_at) + 通用 `value` 列。存量行全部归属
+    // `hrv_sdnn`（v16 时代只有 HRV 一种指标），数值原样搬移。
+    r#"
+    CREATE TABLE health_samples_v18 (
+        recorded_at  INTEGER NOT NULL,   -- 样本结束时间（epoch 毫秒）
+        metric       TEXT NOT NULL,      -- 指标：hrv_sdnn / resting_hr / sleep_minutes
+        value        REAL NOT NULL,      -- 按 metric 的数值（毫秒 / bpm / 分钟）
+        synced_at    INTEGER NOT NULL,   -- 最近一次入库时间（epoch 毫秒）
+        PRIMARY KEY (metric, recorded_at)
+    );
+    INSERT INTO health_samples_v18 (recorded_at, metric, value, synced_at)
+        SELECT recorded_at, 'hrv_sdnn', value_ms, synced_at FROM health_samples;
+    DROP TABLE health_samples;
+    ALTER TABLE health_samples_v18 RENAME TO health_samples;
+    "#,
 ];
 
 impl Store {
@@ -1630,22 +1647,28 @@ impl Store {
         })
     }
 
-    // ---------- 健康样本（P1.12「心情 ← HRV」）----------
+    // ---------- 健康样本（P1.12「心情 ← HRV」+ 余项「心率 / 睡眠」）----------
 
-    /// 批量登记健康样本（同 recorded_at 幂等覆盖，iOS 壳重复推送无害）。
+    /// 批量登记健康样本（同 metric + recorded_at 幂等覆盖，iOS 壳重复推送无害）。
+    /// 指标取值与数值范围由调用方（端点 / 导入工具）校验，这里只管落库。
     /// 返回本次新写入（含更新）的条数。
-    pub fn upsert_health_samples(&self, samples: &[(i64, f64)], now_ms: i64) -> Result<usize> {
+    pub fn upsert_health_samples(
+        &self,
+        metric: &str,
+        samples: &[(i64, f64)],
+        now_ms: i64,
+    ) -> Result<usize> {
         let mut n = 0;
         self.with_mut(|conn| {
             let tx = conn.transaction()?;
             {
                 let mut stmt = tx.prepare(
-                    "INSERT INTO health_samples (recorded_at, value_ms, synced_at)
-                     VALUES (?1, ?2, ?3)
-                     ON CONFLICT(recorded_at) DO UPDATE SET value_ms = ?2, synced_at = ?3",
+                    "INSERT INTO health_samples (recorded_at, metric, value, synced_at)
+                     VALUES (?1, ?2, ?3, ?4)
+                     ON CONFLICT(metric, recorded_at) DO UPDATE SET value = ?3, synced_at = ?4",
                 )?;
                 for (ts, v) in samples {
-                    n += stmt.execute(params![ts, v, now_ms])?;
+                    n += stmt.execute(params![ts, metric, v, now_ms])?;
                 }
             }
             tx.commit()?;
@@ -1654,13 +1677,19 @@ impl Store {
         Ok(n)
     }
 
-    /// 某时间点之后的样本，按时间升序。
-    pub fn list_health_samples_since(&self, since_ms: i64) -> Result<Vec<(i64, f64)>> {
+    /// 某指标在某时间点之后的样本，按时间升序。
+    pub fn list_health_samples_since(
+        &self,
+        metric: &str,
+        since_ms: i64,
+    ) -> Result<Vec<(i64, f64)>> {
         self.with(|conn| {
-            let mut stmt =
-                conn.prepare("SELECT recorded_at, value_ms FROM health_samples WHERE recorded_at >= ?1 ORDER BY recorded_at")?;
+            let mut stmt = conn.prepare(
+                "SELECT recorded_at, value FROM health_samples
+                 WHERE metric = ?1 AND recorded_at >= ?2 ORDER BY recorded_at",
+            )?;
             let rows = stmt
-                .query_map(params![since_ms], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .query_map(params![metric, since_ms], |r| Ok((r.get(0)?, r.get(1)?)))?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
             Ok(rows)
         })
