@@ -175,7 +175,8 @@ export function accountLogout() {
  * 判定为 offline 后再不更新，横幅永远挂着）。
  * 心跳在**第一次收到快照时**才启动：无宿主环境（画廊/预览/headless 测试）
  * 不会留下定时器。 */
-const nowTick = signal(Date.now())
+/** 2s 一跳的桥时钟：给需要「随时间自己走」的派生值挂依赖（如日程「现在」线）。 */
+export const nowTick = signal(Date.now())
 let tickerStarted = false
 function ensureClock() {
   if (tickerStarted) return
@@ -196,11 +197,14 @@ export const bridgeStatus = computed<"online" | "offline" | "none">(() => {
   return nowTick() - lastSnapshotAt() < 8000 ? "online" : "offline"
 })
 
-/** 快照或心跳都算「桥还活着」；先记时刻再置在线（见下）。 */
+/** 快照或心跳都算「桥还活着」；先记时刻再置在线（见下）。
+ *  心跳每 2s 一拍且值必变——距上次记时还新鲜就跳过 set，免得每拍都推一次
+ *  bridgeStatus 重算（在线判定窗口 8s，4s 内的新鲜值不动不漏判）。 */
 function markBridgeAlive() {
-  lastSnapshotAt.set(Date.now())
+  const now = Date.now()
+  if (now - lastSnapshotAt() > 4000) lastSnapshotAt.set(now)
   ensureClock()
-  bridgeOnline.set(true)
+  if (!bridgeOnline()) bridgeOnline.set(true)
 }
 
 // ---------- Apple Mail 真实连接数据 ----------
@@ -563,21 +567,34 @@ export function PallyBridgeView() {
             }
           }
         }
+        // 慢变四段与 tasks 段同纪律：内容没变不 set（快照里任意一段变化都会
+        // 重发整包，这几段若是新数组身份就会白白带动首页磁贴 / 时间线重算）。
+        // 量都小（≤10 条 / 单对象），stringify 比较即可。
         if (s.reminders && Array.isArray(s.reminders.items)) {
-          liveReminders.set(s.reminders.items)
+          const next = s.reminders.items
+          if (JSON.stringify(liveReminders()) !== JSON.stringify(next)) {
+            liveReminders.set(next)
+          }
         }
         if (s.calendar && Array.isArray(s.calendar.events)) {
-          liveCalendarEvents.set(s.calendar.events)
+          const next = s.calendar.events
+          if (JSON.stringify(liveCalendarEvents()) !== JSON.stringify(next)) {
+            liveCalendarEvents.set(next)
+          }
         }
         if (s.account) {
-          liveAccount.set(s.account)
+          if (JSON.stringify(liveAccount()) !== JSON.stringify(s.account)) {
+            liveAccount.set(s.account)
+          }
           if (s.account.authenticated) {
             accountLoginPending.set(false)
             accountError.set(null)
           }
         }
         if (s.resources) {
-          liveResources.set(s.resources)
+          if (JSON.stringify(liveResources()) !== JSON.stringify(s.resources)) {
+            liveResources.set(s.resources)
+          }
         }
         if (s.deliverables === null) {
           liveDeliverables.set(null)

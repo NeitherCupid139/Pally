@@ -894,7 +894,9 @@ fn build_snapshot(ep: &ipc::Endpoint) -> Result<String, String> {
         Err(_) => serde_json::Value::Null,
     };
     // 交付文件（最近任务最终回复里引用、且在工作区产出的文件）：右侧面板「资源」页。
-    let deliverables_data = match ipc::request(ep, "GET", "/v1/deliverables", None, false) {
+    // 列表页也只取最近 20 个，快照里不带无界的历史。
+    let deliverables_data = match ipc::request(ep, "GET", "/v1/deliverables?limit=20", None, false)
+    {
         Ok(mut res) => res["data"].take(),
         Err(_) => serde_json::Value::Null,
     };

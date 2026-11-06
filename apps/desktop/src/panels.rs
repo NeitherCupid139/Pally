@@ -4,6 +4,10 @@
 //! 用**宿主原生组件**渲染，不经 TSX 沙箱；R3 的二次认证也在这里采集。
 //! 壳只展示 CLI 给出的事实、收集用户的决定；风险等级、哈希校验、
 //! 状态转移全部在 `pally` CLI，壳里没有任何一处业务判定。
+//!
+//! 线程纪律：IPC（discover / request）一律在后台线程跑，主线程只画
+//! `NSAlert`（与 `bridge.rs` 的 `decideApproval` 同一模式）——同步 IPC 的
+//! 超时上限是 10s，留在主线程会把整个 AppKit 事件循环（含动画）冻住。
 
 use nsh_platform_macos::objc2::rc::Retained;
 use nsh_platform_macos::objc2::{MainThreadMarker, MainThreadOnly};
@@ -12,46 +16,60 @@ use nsh_platform_macos::objc2_app_kit::{
 };
 use nsh_platform_macos::objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
-use crate::ipc::{self, Endpoint};
+use crate::ipc::{self};
 
 /// 审批入口（菜单「审批…」）：逐条原生强确认。
 ///
 /// 每条待审批一个 `NSAlert`：显示 action / resource / 风险等级 /
 /// 参数哈希（CLI 给什么展示什么，壳不算哈希）/ 剩余有效期；
 /// R3 追加原生安全输入采集二次认证。决定发回 `/v1/approval/decide`。
-pub(crate) fn run_approval_flow(mtm: MainThreadMarker) {
-    let ep = match Endpoint::discover() {
-        Ok(ep) => ep,
-        Err(msg) => return info_alert(mtm, "pally 未在运行", &msg),
-    };
-    let resp = match ipc::request(&ep, "GET", "/v1/approval/list?id=%25", None, false) {
-        Ok(v) => v,
-        Err(e) => return info_alert(mtm, "取待审批失败", &e),
-    };
-    let Some(items) = resp["data"].as_array() else {
-        return info_alert(mtm, "取待审批失败", "响应缺少 data 字段");
-    };
-    if items.is_empty() {
-        return info_alert(mtm, "审批", "没有待审批。");
-    }
-    for item in items {
-        decide_one(mtm, &ep, item);
-    }
+pub(crate) fn run_approval_flow(_mtm: MainThreadMarker) {
+    // 取列表在后台；弹窗回主线程。
+    std::thread::spawn(|| {
+        let ep = match ipc::Endpoint::discover() {
+            Ok(ep) => ep,
+            Err(msg) => {
+                info_alert_async("pally 未在运行", msg);
+                return;
+            }
+        };
+        let resp = match ipc::request(&ep, "GET", "/v1/approval/list?id=%25", None, false) {
+            Ok(v) => v,
+            Err(e) => {
+                info_alert_async("取待审批失败", e);
+                return;
+            }
+        };
+        let Some(items) = resp["data"].as_array() else {
+            info_alert_async("取待审批失败", "响应缺少 data 字段".into());
+            return;
+        };
+        let empty = items.is_empty();
+        let items = items.clone();
+        dispatch2::DispatchQueue::main().exec_async(move || {
+            if let Some(mtm) = MainThreadMarker::new() {
+                if empty {
+                    info_alert(mtm, "审批", "没有待审批。");
+                    return;
+                }
+                for item in items {
+                    decide_one(mtm, &item);
+                }
+            }
+        });
+    });
 }
 
-/// 桥命令 `decideApproval {id}` 的落点：取该条的详情，走同一条原生确认流程。
+/// 桥命令 `decideApproval {id}` 的落点：详情已由桥在后台取好，走同一条原生
+/// 确认流程（本函数只在主线程被调）。
 ///
 /// 2026-10-27 随宿主桥一起被删，2026-10-28 随桥恢复（审批决定仍然只由原生
 /// 界面做，模块只转发「我要审批这一条」的意图）。
 pub(crate) fn decide_item(mtm: MainThreadMarker, item: &serde_json::Value) {
-    let ep = match Endpoint::discover() {
-        Ok(ep) => ep,
-        Err(msg) => return info_alert(mtm, "pally 未在运行", &msg),
-    };
-    decide_one(mtm, &ep, item);
+    decide_one(mtm, item);
 }
 
-fn decide_one(mtm: MainThreadMarker, ep: &Endpoint, item: &serde_json::Value) {
+fn decide_one(mtm: MainThreadMarker, item: &serde_json::Value) {
     let id = item["id"].as_str().unwrap_or_default().to_string();
     let action = item["action"].as_str().unwrap_or("?").to_string();
     let resource = item["resource"].as_str().unwrap_or("(无资源)").to_string();
@@ -99,6 +117,7 @@ fn decide_one(mtm: MainThreadMarker, ep: &Endpoint, item: &serde_json::Value) {
     alert.addButtonWithTitle(&NSString::from_str("拒绝"));
     let clicked = alert.runModal();
 
+    // 决定已采集：POST 挪后台线程，主线程不再等网络。
     if clicked == NSAlertFirstButtonReturn {
         let second_factor = field
             .as_ref()
@@ -112,11 +131,10 @@ fn decide_one(mtm: MainThreadMarker, ep: &Endpoint, item: &serde_json::Value) {
             "approved": true,
             "second_factor": second_factor,
         });
-        let result = ipc::request(ep, "POST", "/v1/approval/decide", Some(&body), true);
-        match result {
-            Ok(_) => {}
-            Err(e) => info_alert(mtm, "批准失败", &e),
-        }
+        std::thread::spawn(move || match decide_request(&body) {
+            Ok(()) => {}
+            Err(e) => info_alert_async("批准失败", e),
+        });
     } else if clicked == NSAlertSecondButtonReturn {
         let body = serde_json::json!({
             "schema_version": 1,
@@ -126,22 +144,47 @@ fn decide_one(mtm: MainThreadMarker, ep: &Endpoint, item: &serde_json::Value) {
             "approved": false,
             "reason": "用户在原生审批界面拒绝",
         });
-        if let Err(e) = ipc::request(ep, "POST", "/v1/approval/decide", Some(&body), true) {
-            info_alert(mtm, "拒绝失败", &e);
-        }
+        std::thread::spawn(move || match decide_request(&body) {
+            Ok(()) => {}
+            Err(e) => info_alert_async("拒绝失败", e),
+        });
     }
 }
 
+/// `/v1/approval/decide` 的后台执行（每次自己 discover，端点可能中途更新）。
+fn decide_request(body: &serde_json::Value) -> Result<(), String> {
+    let ep = ipc::Endpoint::discover().map_err(|e| format!("pally 未在运行：{e}"))?;
+    ipc::request(&ep, "POST", "/v1/approval/decide", Some(body), true)?;
+    Ok(())
+}
+
 /// 密钥设置入口（菜单「密钥设置…」）：原生安全输入，永不回显明文。
-pub(crate) fn run_secret_flow(mtm: MainThreadMarker) {
-    let ep = match Endpoint::discover() {
-        Ok(ep) => ep,
-        Err(msg) => return info_alert(mtm, "pally 未在运行", &msg),
-    };
-    let status = match ipc::request(&ep, "GET", "/v1/secret/status", None, false) {
-        Ok(v) => v,
-        Err(e) => return info_alert(mtm, "读取密钥状态失败", &e),
-    };
+pub(crate) fn run_secret_flow(_mtm: MainThreadMarker) {
+    // 状态读取在后台；弹窗回主线程。
+    std::thread::spawn(|| {
+        let ep = match ipc::Endpoint::discover() {
+            Ok(ep) => ep,
+            Err(msg) => {
+                info_alert_async("pally 未在运行", msg);
+                return;
+            }
+        };
+        let status = match ipc::request(&ep, "GET", "/v1/secret/status", None, false) {
+            Ok(v) => v,
+            Err(e) => {
+                info_alert_async("读取密钥状态失败", e);
+                return;
+            }
+        };
+        dispatch2::DispatchQueue::main().exec_async(move || {
+            if let Some(mtm) = MainThreadMarker::new() {
+                secret_alert(mtm, &status);
+            }
+        });
+    });
+}
+
+fn secret_alert(mtm: MainThreadMarker, status: &serde_json::Value) {
     let configured = status["data"]["configured"].as_bool().unwrap_or(false);
     let backend = status["data"]["backend"]
         .as_str()
@@ -189,16 +232,16 @@ pub(crate) fn run_secret_flow(mtm: MainThreadMarker) {
             "client": "desktop-native",
             "value": value,
         });
-        match ipc::request(&ep, "POST", "/v1/secret/set", Some(&body), true) {
-            Ok(_) => info_alert(mtm, "已保存", "API Key 已写入 OS Keychain。"),
-            Err(e) => info_alert(mtm, "保存失败", &e),
-        }
+        std::thread::spawn(move || match secret_request("/v1/secret/set", &body) {
+            Ok(()) => info_alert_async("已保存", "API Key 已写入 OS Keychain。".into()),
+            Err(e) => info_alert_async("保存失败", e),
+        });
     } else if clicked == NSAlertSecondButtonReturn {
-        confirm_clear(mtm, &ep, configured);
+        confirm_clear(mtm, configured);
     }
 }
 
-fn confirm_clear(mtm: MainThreadMarker, ep: &Endpoint, configured: bool) {
+fn confirm_clear(mtm: MainThreadMarker, configured: bool) {
     if !configured {
         return info_alert(mtm, "清除", "本来就没有配置。");
     }
@@ -218,13 +261,30 @@ fn confirm_clear(mtm: MainThreadMarker, ep: &Endpoint, configured: bool) {
         "idempotency_key": format!("secret-clear-{}", now_ms()),
         "client": "desktop-native",
     });
-    match ipc::request(ep, "POST", "/v1/secret/clear", Some(&body), true) {
-        Ok(_) => info_alert(mtm, "已删除", "API Key 已从 Keychain 移除。"),
-        Err(e) => info_alert(mtm, "删除失败", &e),
-    }
+    std::thread::spawn(move || match secret_request("/v1/secret/clear", &body) {
+        Ok(()) => info_alert_async("已删除", "API Key 已从 Keychain 移除。".into()),
+        Err(e) => info_alert_async("删除失败", e),
+    });
+}
+
+/// secret 写接口的后台执行（每次自己 discover）。
+fn secret_request(path: &str, body: &serde_json::Value) -> Result<(), String> {
+    let ep = ipc::Endpoint::discover().map_err(|e| format!("pally 未在运行：{e}"))?;
+    ipc::request(&ep, "POST", path, Some(body), true)?;
+    Ok(())
 }
 
 // ---------- 小工具 ----------
+
+/// 后台线程完成后的提示回主线程（NSAlert 必须主线程）。
+/// `title` 收 `&'static str`：要跨进 dispatch 闭包，调用点全是字面量。
+fn info_alert_async(title: &'static str, message: String) {
+    dispatch2::DispatchQueue::main().exec_async(move || {
+        if let Some(mtm) = MainThreadMarker::new() {
+            info_alert(mtm, title, &message);
+        }
+    });
+}
 
 fn info_alert(mtm: MainThreadMarker, title: &str, message: &str) {
     let alert = NSAlert::new(mtm);

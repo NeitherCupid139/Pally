@@ -142,6 +142,20 @@ export default function Sidebar(props: {
   })
 
   let startWidth = DEFAULT_SIDEBAR_WIDTH
+  // 拖宽合帧：pan move 一秒能来上百次，宽度又是一列 Yoga 重排——这里只记
+  // 目标值，requestAnimationFrame 每帧最多提交一次（松手/卸载清掉挂着的帧）。
+  let dragFrame = 0
+  let dragTarget = DEFAULT_SIDEBAR_WIDTH
+  const commitDragFrame = () => {
+    dragFrame = 0
+    width.set(dragTarget)
+  }
+  const cancelDragFrame = () => {
+    if (dragFrame) {
+      cancelAnimationFrame(dragFrame)
+      dragFrame = 0
+    }
+  }
   const resizePan = PanResponder.create({
     onStartShouldSetPanResponder: () => desktop,
     onMoveShouldSetPanResponder: () => desktop,
@@ -150,16 +164,18 @@ export default function Sidebar(props: {
       startWidth = width()
     },
     onPanResponderMove: (_e, gs) => {
-      const next = Math.round(
+      dragTarget = Math.round(
         Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, startWidth + gs.dx))
       )
-      width.set(next)
+      if (!dragFrame) dragFrame = requestAnimationFrame(commitDragFrame)
     },
     onPanResponderRelease: () => {
+      cancelDragFrame()
       isDragging.set(false)
       void setItem("pally.sidebar_width", String(width())).catch(() => {})
     },
     onPanResponderTerminate: () => {
+      cancelDragFrame()
       isDragging.set(false)
       void setItem("pally.sidebar_width", String(width())).catch(() => {})
     },

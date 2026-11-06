@@ -28,7 +28,7 @@ import { importSource } from "./onboarding/badge-card"
 import { DayStrip } from "./timeline/day-strip"
 import { AgendaHead, EntryList } from "./timeline/rows"
 import { buildEntries, nowHHMM, AUTOMATIONS, type Automation } from "./timeline/model"
-import { liveCalendarEvents } from "../bridge"
+import { liveCalendarEvents, nowTick } from "../bridge"
 import type { Task } from "./Tasks"
 import { STATUS } from "../theme"
 import { FOCUS_RING, MOTION_FEEDBACK, loopValue } from "../../../components/src/kit/motion"
@@ -835,6 +835,9 @@ export default function Chat(props: {
     buildEntries(props.tasks ? props.tasks() : [], automations(), liveCalendarEvents(), timelineDay(), now)
   )
   const nowIdx = computed(() => {
+    // 读桥的 2s 时钟，让「现在」线随时间自己走（nowHHMM() 本身不响应式，
+    // 不挂时钟的话它只在日程数据变化时才刷新位置）。
+    void nowTick()
     if (timelineDay() !== 0) return -1
     const t = nowHHMM()
     return timelineEntries().findIndex((e) => e.at > t)

@@ -10,7 +10,7 @@
 //   真正的确认走宿主 → `pally` CLI 的 `approval.*`（契约见 apps/cli/src/api/）。
 // - 类型来自 apps/cli 导出的 Typed Client API（`src/api.ts`），不得手写。
 
-import { LayoutAnimation, computed, effect, setColorScheme, signal, View, type JSX } from "nsh"
+import { computed, effect, setColorScheme, signal, View, type JSX } from "nsh"
 import { Modal } from "../components/src/kit/kit-overlays"
 import {
   PallyBridgeView,
@@ -194,13 +194,17 @@ export function App(): JSX.Element {
       connsLoaded.set(true)
     })
     .catch(() => connsLoaded.set(true))
+  // 持久化三件套：effect 里只读 signal 注册依赖，JSON.stringify 挪进 500ms
+  // debounce 回调——长会话里每条消息都会变 bots，全量序列化若在 effect 内同步
+  // 跑，就是「每条消息 O(全部历史)」的固定税；挪进回调后中间态完全不再付费，
+  // 落盘的也总是最后一次变化的最新状态（COMPAT C-60）。
   let botsTimer: any
   effect(() => {
-    const snapshot = JSON.stringify(bots())
+    void bots()
     if (!botsLoaded()) return
     if (botsTimer) clearTimeout(botsTimer)
     botsTimer = setTimeout(() => {
-      void setItem("pally.bots", snapshot).catch(() => {})
+      void setItem("pally.bots", JSON.stringify(bots())).catch(() => {})
     }, 500)
     return () => {
       if (botsTimer) clearTimeout(botsTimer)
@@ -208,11 +212,11 @@ export function App(): JSX.Element {
   })
   let prefsTimer: any
   effect(() => {
-    const snapshot = JSON.stringify(prefs())
+    void prefs()
     if (!prefsLoaded()) return
     if (prefsTimer) clearTimeout(prefsTimer)
     prefsTimer = setTimeout(() => {
-      void setItem(PREFS_KEY, snapshot).catch(() => {
+      void setItem(PREFS_KEY, JSON.stringify(prefs())).catch(() => {
         /* 写满 5 MB 才会失败；prefs 是很小的字符串 */
       })
     }, 500)
@@ -222,11 +226,11 @@ export function App(): JSX.Element {
   })
   let connsTimer: any
   effect(() => {
-    const snapshot = JSON.stringify(connections())
+    void connections()
     if (!connsLoaded()) return
     if (connsTimer) clearTimeout(connsTimer)
     connsTimer = setTimeout(() => {
-      void setItem(CONN_KEY, snapshot).catch(() => {})
+      void setItem(CONN_KEY, JSON.stringify(connections())).catch(() => {})
     }, 500)
     return () => {
       if (connsTimer) clearTimeout(connsTimer)
@@ -241,12 +245,10 @@ export function App(): JSX.Element {
     bots.update((bs) => bs.map((b) => (b.id === id ? fn(b) : b)))
 
   const push = (id: string, msg: Message) => {
-    // 新消息入列是唯一有因的布局变化：新行淡入、下面的行一起让位。
-    LayoutAnimation.configureNext({
-      duration: 260,
-      create: { type: "easeInEaseOut", property: "opacity" },
-      update: { type: "spring", springDamping: 0.85 },
-    })
+    // 新行的入场动画走气泡自己的原生 enterMotion（Messages.tsx）；这里不再配
+    // 全局 LayoutAnimation——它会补间整个窗口的布局（消息越长补的行越多），
+    // 且把补间窗口内的其他布局变化（composer 高度 / 排队条）卷进同一个 spring，
+    // 是长会话掉帧的主要来源（COMPAT C-60）。
     update(id, (b) => ({
       ...b,
       messages: [...b.messages, msg.sentAt ? msg : { ...msg, sentAt: Date.now() }],

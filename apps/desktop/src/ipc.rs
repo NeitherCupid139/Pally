@@ -71,12 +71,17 @@ pub fn request(
 ) -> Result<serde_json::Value, String> {
     // 本机优先（loopback 直连）；连不上且有云端 Relay 配置 → 走 HTTPS 回退
     // （P1.1 壳切云端端点：远端 agent 经 TunnelDO 暴露同一契约）。
-    if let Err(local_err) = TcpStream::connect(&ep.addr) {
-        if let Some(relay) = &ep.relay {
-            return request_relay(relay, method, path, body, native_only);
+    // 探测用的连接不复扔：直接拿它发请求（每请求少一次 TCP 握手——轮询一拍
+    // 最多 12 个端点，翻倍的开销全在这；COMPAT C-60）。
+    let mut stream = match TcpStream::connect(&ep.addr) {
+        Ok(s) => s,
+        Err(local_err) => {
+            if let Some(relay) = &ep.relay {
+                return request_relay(relay, method, path, body, native_only);
+            }
+            return Err(format!("连不上 {}：{local_err}", ep.addr));
         }
-        return Err(format!("连不上 {}：{local_err}", ep.addr));
-    }
+    };
     let body = body.map(|b| b.to_string()).unwrap_or_default();
     let mut req = format!(
         "{method} {path} HTTP/1.1\r\nHost: {addr}\r\nContent-Type: application/json\r\nx-pally-token: {token}\r\nContent-Length: {}\r\nConnection: close\r\n",
@@ -90,8 +95,6 @@ pub fn request(
     req.push_str("\r\n");
     req.push_str(&body);
 
-    let mut stream =
-        TcpStream::connect(&ep.addr).map_err(|e| format!("连不上 {}：{e}", ep.addr))?;
     stream
         .set_read_timeout(Some(Duration::from_secs(10)))
         .and_then(|()| stream.set_write_timeout(Some(Duration::from_secs(10))))
