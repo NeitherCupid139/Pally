@@ -248,10 +248,10 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 
 1. `Runtime::run_task` 构造 `ModelSpec`（默认 `provider = anthropic`、`id = claude-3-5-sonnet-latest`）。
 2. `offline = true` 时，`provider` / `id` 都置为 `faux`。
-3. 非离线时，`Runtime::model_selection` 优先取运行时覆盖（`pally model use` / 导入），否则回落 `config.toml` 的 `model_provider` / `model_id` / `model_base_url`。
+3. 非离线时按**任务级模型**解析（`Runtime::model_source_for`）：任务行钉扎了 `model_profile`（创建时经 `task.create` / `task.run` / `task.chat` 的可选字段写入，v19）则走对应 `model_profiles` 行；否则走全局默认——`Runtime::model_selection` 优先取运行时覆盖（`pally model use` / 导入），再回落 `config.toml` 的 `model_provider` / `model_id` / `model_base_url`。续跑（`continue_task`，含排队消息递归）沿用任务创建时的钉扎。
 4. `model::resolve`：
    - `faux` / `offline` → `engine::offline_provider`，无需 Key。
-   - 其他 provider → 从 `SecretStore` 取 `ModelApiKey`；**缺失时显式报错**，不会静默降级到 `faux`。
+   - 其他 provider → 从传入的 `SecretStore` 取 Key（全局默认 = `model-api-key` 主槽；任务级 profile = 具名条目 `model-api-key:<profile_id>`）；**缺失时显式报错**（含 profile 不存在），不会静默降级到 `faux` 或默认模型。
 5. `engine::provider_from_spec` 按 provider 名选择 wire 协议与端点。
 6. 从 provider 的模型列表里按 id 查找；找不到则报「provider X 不提供模型 Y」。
 7. `engine::run` 用该 provider 构造 `StreamFn`。
@@ -269,7 +269,7 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 
 ### 6.3 BYOK 与密钥纪律
 
-- Key 只存 `SecretStore`：`keyring` 服务名 `dev.pally.runtime`，account `model-api-key`。
+- Key 只存 `SecretStore`：`keyring` 服务名 `dev.pally.runtime`，account `model-api-key`（全局默认）；各模型 Profile 的 Key 在具名条目 `model-api-key:<profile_id>`（`Store::open_named`，与连接器凭据同机制）。
 - `SecretStore::get` 是唯一把明文交给 Model Gateway 的入口；`ModelSpec` **没有** Key 字段，Key 也不会写入 SQLite、session JSONL 或日志。
 - `Runtime::secret_status` 只返回 `configured`、`length`、`backend`（`keychain` / `memory`），永不返回明文。
 - `secret.clear` 删除条目；`model.import.apply` 的密钥路径是「来源配置重读 → 直写 Keychain」，`scan` 结果只带 `has_key`，不含密钥（`model/import.rs`）。

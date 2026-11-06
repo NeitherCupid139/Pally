@@ -205,6 +205,7 @@ async fn contract_skeleton_lists_current_endpoints() {
         "/v1/resources",
         "/v1/deliverables",
         "/v1/connectors",
+        "/v1/model/profiles",
     ] {
         assert!(skeleton.contains(path), "契约骨架缺端点 {path}");
     }

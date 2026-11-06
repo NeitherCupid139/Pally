@@ -87,7 +87,7 @@
 
 ### 3.1 `tasks`
 
-来源：`MIGRATIONS` v1（`result` 列由 v5 追加）。行 → 结构体映射见 `runtime/task.rs` 的 `Task`。
+来源：`MIGRATIONS` v1（`result` 列由 v5 追加，`model_profile` 列由 v19 追加）。行 → 结构体映射见 `runtime/task.rs` 的 `Task`。
 
 | 列 | 类型 | 约束 | 含义 |
 | --- | --- | --- | --- |
@@ -100,6 +100,7 @@
 | `session_id` | `TEXT` | 可空 | 绑定的 session id；当前运行时写为 `task.id` |
 | `last_error` | `TEXT` | 可空 | 最近错误摘要（**不含正文**） |
 | `result` | `TEXT` | 可空 | 任务产出（助手回复或工具执行输出），由 `set_result` 写入 |
+| `model_profile` | `TEXT` | 可空 | 创建时钉扎的模型 Profile id（→ `model_profiles.id`；NULL = 全局默认）。续跑 / 排队消息沿用，改助理的模型只影响之后的对话 |
 | `created_at` | `INTEGER` | `NOT NULL` | Unix epoch **毫秒**（`timestamp_millis`） |
 | `updated_at` | `INTEGER` | `NOT NULL` | 同上 |
 
@@ -216,7 +217,8 @@ R1 = 1800s、R2 = 900s、R3 = 300s、R0 = 0（无窗口）。
 
 - 逻辑外键：`task_events.task_id`、`approvals.task_id`、`pending_exec.task_id`、`usage_records.task_id`
   → `tasks.id`；`pending_exec.approval_id` → `approvals.id`；
-  `task_deps.parent_id` / `task_deps.child_id` → `tasks.id`。
+  `task_deps.parent_id` / `task_deps.child_id` → `tasks.id`；
+  `tasks.model_profile` / 指派关系里的 profile id → `model_profiles.id`（解析失败显式报错，不级联）。
 - 联邦各表的 `peer` / `sender` / `device_id` 列存对端 `device_id`，但**不要求该对端已登记**
   （`federation_permits` / `federation_outbox` 允许先签发后登记；只有收信验签时要求公钥存在且未撤销）。
 - **DDL 中未声明任何 `FOREIGN KEY`**：即使 `PRAGMA foreign_keys = ON` 已开启，当前也没有 FK 生效。
@@ -231,6 +233,7 @@ R1 = 1800s、R2 = 900s、R3 = 300s、R0 = 0（无窗口）。
 
 - 模型 API Key、`DeviceKey`、`RelayTicket` → OS Keychain（`secret/mod.rs`，service `dev.pally.runtime`）；
   不可用时**显式降级**为进程内内存并告警，**绝不静默写明文文件**。
+  各模型 Profile 的 Key 是具名条目 `model-api-key:<profile_id>`（`Store::open_named`，连接器凭据同机制）。
 - 实例密钥 → `data_dir/ipc.key`（0600）。
 - 联邦身份（Ed25519 + X25519 私钥）→ `data_dir/federation.json`（0600）。
 - 模型选择（`model_provider` / `model_id` / `model_base_url`）→ `data_dir/config.toml`。密钥不入该文件。
@@ -432,6 +435,21 @@ v16→v18：原表主键只有 `recorded_at`，多指标会同刻度相撞，且
 
 消费方：`spend_summary` 内建工具（`spend.read`=R1）按天数窗聚合总额/分类小计/最大单笔。
 
+### 3.16 `model_profiles`（v19）
+
+**每个助理可绑各自的模型**：可指派的命名模型清单。导入（`POST /v1/model/import/apply`）总是建档；指派关系不在本表——存在壳侧 Bot 的 `model` 字段（profile id）与任务行的 `tasks.model_profile`（创建时钉扎）。**不含密钥**——每个 profile 的 Key 在 OS Keychain 具名条目 `model-api-key:<profile_id>`（`secret::Store::open_named`，与连接器凭据同机制），永不入库、不进 API 响应。
+
+| 列 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | `TEXT PRIMARY KEY` | profile id，复用导入候选 id（如 `pi:openai` / `codex:openai`），upsert 天然去重 |
+| `provider` | `TEXT NOT NULL` | wire 协议口径：`anthropic` / `openai-compatible` |
+| `model` | `TEXT NOT NULL` | 模型 id（如 `gpt-4o`） |
+| `base_url` | `TEXT` | 自定义端点，可空 |
+| `label` | `TEXT` | 展示名（导入来源给的 `model_label`），可空 |
+| `created_at` | `INTEGER NOT NULL` | 建档时间（epoch 毫秒）；upsert 不改 |
+
+「跟随全局默认」（未指派）不走本表：全局默认仍是 config.toml 三行 + 运行时覆盖 + 主 Key 槽（`model-api-key`），解析路径零变化。
+
 ## 4. 事件模型
 
 ### 4.1 字段与不变量
@@ -498,7 +516,7 @@ v16→v18：原表主键只有 `recorded_at`，多指标会同刻度相撞，且
 - **向前兼容**：旧库能跑到新版本；读取侧对未知状态**报错而非静默降级**（如 `TaskState::parse`
   遇到未知值返回错误）。
 - **不支持隐式降级**：不支持用新版本二进制打开的库回退到旧版本；也不做自动 down-migration。
-- **当前版本**：`MIGRATIONS.len() == 15` → `user_version = 15`。`Store::schema_version()` 返回该值。
+- **当前版本**：`MIGRATIONS.len() == 19` → `user_version = 19`。`Store::schema_version()` 返回该值。
 - **列级补齐守卫**：`migrate()` 末尾的 `ensure_column` 按 `PRAGMA table_info` 判存在性后补
   `ALTER TABLE … ADD COLUMN`（幂等，缺列才补），当前只覆盖 `federation_inbox.read_at`。
   **新加列的正道是追加一条 `ALTER TABLE … ADD COLUMN` 迁移**，不要往 `ensure_column` 里堆。

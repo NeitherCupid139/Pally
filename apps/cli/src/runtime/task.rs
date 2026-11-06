@@ -152,6 +152,10 @@ pub struct Task {
     pub step_seq: u64,
     /// 任务执行产出（助手回复或工具执行输出）。
     pub result: Option<String>,
+    /// 创建时钉扎的模型 Profile id（`model_profiles.id`；None = 全局默认）。
+    /// 续跑 / 排队消息沿用同一 profile——改助理的模型只影响之后的对话。
+    #[serde(default)]
+    pub model_profile: Option<String>,
 }
 
 impl Task {
@@ -169,6 +173,7 @@ impl Task {
             last_error: None,
             step_seq: 0,
             result: None,
+            model_profile: None,
         }
     }
 

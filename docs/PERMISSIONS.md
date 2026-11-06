@@ -398,6 +398,7 @@ hash       = SHA-256( action ‖ 0x00 ‖ resource ‖ 0x00 ‖ normalized )  //
 | `secret.set` / `secret.clear` | 写入/删除模型 Key | 不生成审批请求；原生界面的人工操作即确认 | `NativeOnly` |
 | `device.register` / `list` / `revoke` / `pubkey` | 设备身份与票据；撤销即时生效 | 不经过 Policy | `NativeOnly` |
 | `model.import.scan` / `apply` | 读取他工具配置中的密钥并写入 Keychain | 不经过 Policy | `NativeOnly`（`scan` 同样强制） |
+| `model.profiles` | 读自己实例的模型建档（全局默认 + 各助理可指派的清单） | 不经过 Policy | 仅会话鉴权，**不要求**原生头（均不含密钥） |
 | `federation.send` / `share` / `mark-read` | 对外共享与投递 | 授权判定在 `federation::authorize_share`（§9），不经过 Policy | `NativeOnly` |
 | `approval.list` / `secret.status` / `federation.inbox` / `peers` / `device.heartbeat` | 只读：审批元数据、密钥「是否配置 + 长度 + 后端」、收件箱、对端清单 | 不改变任何状态 | 仅会话鉴权，**不要求**原生头 |
 | `federation.deliver` | 接收对端信封 | 不依赖 IPC token：验投递证明（发送方签名） | 投递证明校验 |
@@ -406,7 +407,8 @@ hash       = SHA-256( action ‖ 0x00 ‖ resource ‖ 0x00 ‖ normalized )  //
 `pally fed rule|permit`（§9），实现时沿用同一纪律：原生专用，且不得授予任何可下发模块。
 
 注意 `secret.*` **不是整族强制**：只有 `set` / `clear`（写）要求原生头；`status` 是只读例外，仅会话鉴权。
-`model.import.*` 的 `scan` 与 `apply` 都要求原生头（读其他工具配置属敏感读）。
+`model.import.*` 的 `scan` 与 `apply` 都要求原生头（读其他工具配置属敏感读）；
+`model.profiles` 是只读例外——读的是自己实例的建档而非他人配置，仅会话鉴权，响应均不含密钥。
 
 ### 8.2 三层边界（由强到弱）
 

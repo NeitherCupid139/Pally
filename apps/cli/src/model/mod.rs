@@ -106,6 +106,20 @@ pub struct ModelSelection {
     pub base_url: Option<String>,
 }
 
+/// 模型 Profile：可指派给单个助理的命名模型（v19 `model_profiles` 表）。
+/// **不含密钥**——Key 在 Keychain 命名条目 `model-api-key:<profile_id>`，
+/// 永不进内存快照 / 日志 / API 响应。id 复用导入候选 id（如 `pi:openai`），
+/// upsert 天然去重。
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ModelProfile {
+    pub id: String,
+    pub provider: String,
+    pub model: String,
+    pub base_url: Option<String>,
+    pub label: Option<String>,
+    pub created_at: i64,
+}
+
 /// 用量统计（写 `usage` 事件；成本口径见 NFR-COST-1，未实测前不对外承诺）。
 #[derive(Debug, Clone, Default, serde::Serialize)]
 pub struct Usage {

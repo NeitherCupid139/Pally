@@ -123,6 +123,10 @@ import { MagneticSelectDemo } from "./MagneticSelect";
 import { OneTimeCodeDemo } from "./OneTimeCode";
 import { StepPlayerDemo } from "./StepPlayer";
 import { WeatherCardDemo } from "./WeatherCardDemo";
+import { CryptoChartDemo } from "./CryptoChartDemo";
+import { SnapshotToolbarDemo } from "./SnapshotToolbarDemo";
+import { BoardingPassDemo } from "./BoardingPassDemo";
+import { JapaneseReceiptDemo } from "./JapaneseReceiptDemo";
 
 // ---------------------------------------------------------------------------
 // Button（kit-button / m-button 共用）
@@ -693,6 +697,13 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	"step-player": StepPlayerDemo,
 	// ---- transitions.dev Community 的 Weather Day Switcher（见 src/WeatherCardDemo.tsx） ----
 	"weather-card": WeatherCardDemo,
+	// ---- transitions.dev Community 的 Crypto Candle Chart（见 src/CryptoChartDemo.tsx） ----
+	"crypto-chart": CryptoChartDemo,
+	// ---- transitions.dev Community 的 Snapshot Toolbar（见 src/SnapshotToolbarDemo.tsx） ----
+	"snapshot-toolbar": SnapshotToolbarDemo,
+	// ---- transitions.dev Community 的 Boarding Pass Check-in（见 src/BoardingPassDemo.tsx） ----
+	"boarding-pass": BoardingPassDemo,
+	"japanese-receipt": JapaneseReceiptDemo,
 	// ---- Kit（桌面） ----
 	"kit-button": ButtonDemo,
 	"kit-button-group": ButtonGroupDemo,

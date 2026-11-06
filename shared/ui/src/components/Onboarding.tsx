@@ -30,6 +30,7 @@ import {
 import { sleep, useIsDesktop } from "../lib"
 import { StyledButton } from "../../../components/src/kit/kit"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
+import { StepPlayer } from "../../../components/src/kit/kit-step-player"
 import Avatar from "./Avatar"
 import { CustomColorPicker } from "./CustomColorPicker"
 import { Icons } from "../../../components/src/Icons"
@@ -242,7 +243,9 @@ export default function Onboarding(props: {
           </If>
         </View>
 
-        {/* 中间：进度药丸 + 圆点（视觉居中：与右侧内容大画幅对齐，非全窗口绝对居中） */}
+        {/* 中间：StepPlayer 步进指示（画廊复刻落 kit）。纯指示——前进 / 后退仍由
+            返回 / 继续按钮驱动，指示条不接按压，避免绕过步进门槛（如条款勾选）。
+            视觉居中：与右侧内容大画幅对齐，非全窗口绝对居中。 */}
         <View
           style={{
             position: "absolute",
@@ -255,63 +258,12 @@ export default function Onboarding(props: {
             justifyContent: "center",
           }}
         >
-          <View
-            style={{
-              position: "relative",
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 4,
-              height: 24,
-            }}
-          >
-            {/* 蓝色药丸：宽度 = 已到达的最后一个点，步进时宿主原生 spring 增长 */}
-            <View
-              style={{
-                position: "absolute",
-                left: 1,
-                top: 6,
-                height: 12,
-                width: step() * 18 + 12,
-                borderRadius: 999,
-                backgroundColor: "#0890ff",
-                pointerEvents: "none",
-              }}
-            />
-            {Array.from({ length: STEPS }).map((_, i) => {
-              const canGo = () => i <= Math.max(step(), maxStep())
-              return (
-                <View
-                  onPress={() => {
-                    if (canGo()) goStep(i)
-                  }}
-                  role="button"
-                  accessibilityLabel={`第 ${i + 1} 步`}
-                  style={{
-                    width: 14,
-                    height: 24,
-                    alignItems: "center",
-                    justifyContent: "center",
-                    transitionProperty: "transform",
-                    transitionDuration: 180,
-                    transitionTimingFunction: "ease",
-                  }}
-                  hoverStyle={canGo() ? { transform: [{ scale: 1.35 }] } : {}}
-                  activeStyle={canGo() ? { transform: [{ scale: 0.9 }] } : {}}
-                >
-                  <View
-                    style={{
-                      width: 8,
-                      height: 8,
-                      borderRadius: 999,
-                      backgroundColor: i <= step() ? "#fff" : "#d4d4d4",
-                      transitionProperty: "backgroundColor",
-                      transitionDuration: 200,
-                    }}
-                  />
-                </View>
-              )
-            })}
-          </View>
+          <StepPlayer
+            steps={STEPS}
+            step={() => step()}
+            interactive={false}
+            accessibilityLabel={`第 ${step() + 1} 步，共 ${STEPS} 步`}
+          />
         </View>
 
         {/* 右侧：跳过按钮（到「接入你的模型」那一步就不再给——继续本身就是「不导入，用内置默认模型」） */}

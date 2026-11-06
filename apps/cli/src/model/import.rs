@@ -298,8 +298,17 @@ fn parse_codex(raw: &str, openai_key: bool) -> Vec<ImportCandidate> {
 // apply
 // ---------------------------------------------------------------------------
 
+/// wire 协议口径：anthropic 走官方协议，其余一律 openai-compatible。
+/// 导入建档（runtime）与全局切换共用，避免两处口径漂移。
+pub(crate) fn wire_provider(api: &str) -> &'static str {
+    match api {
+        "anthropic" => "anthropic",
+        _ => "openai-compatible",
+    }
+}
+
 /// apply 时从来源配置重读密钥（scan 结果不带 key）。
-fn resolve_key(cand: &ImportCandidate) -> Result<String> {
+pub(crate) fn resolve_key(cand: &ImportCandidate) -> Result<String> {
     let (source, pid) = cand
         .id
         .split_once(':')
@@ -364,10 +373,7 @@ pub fn apply(cand: &ImportCandidate, data_dir: &std::path::Path) -> Result<Model
     let store = crate::secret::Store::open(SecretKind::ModelApiKey)?;
     store.set(SecretKind::ModelApiKey, &key)?;
 
-    let provider_label = match cand.api.as_str() {
-        "anthropic" => "anthropic",
-        _ => "openai-compatible",
-    };
+    let provider_label = wire_provider(&cand.api);
     Config::save_model_selection(data_dir, provider_label, &cand.model, &cand.base_url)?;
 
     Ok(ModelSelection {

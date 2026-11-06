@@ -43,7 +43,7 @@ pub fn run(cfg: Config, cmd: ModelCmd) -> Result<()> {
             Ok(())
         }
         ModelCmd::Use { id } => {
-            let sel = rt.apply_model_import(&id)?;
+            let sel = rt.apply_model_import(&id, true)?;
             println!(
                 "已导入：{} @ {}（{}）",
                 sel.id,

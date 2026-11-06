@@ -51,6 +51,9 @@ pub struct TaskCreate {
     pub meta: RequestMeta,
     pub prompt: String,
     pub title: Option<String>,
+    /// 创建时钉扎的模型 Profile id（`model_profiles.id`；缺省/None = 全局默认）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_profile: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -67,6 +70,9 @@ pub struct TaskRun {
     pub meta: RequestMeta,
     pub prompt: String,
     pub title: Option<String>,
+    /// 创建时钉扎的模型 Profile id（缺省 = 全局默认）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_profile: Option<String>,
 }
 
 /// `task.continue` —— 把一条新消息并入**已有任务**续跑（同一 session）。
@@ -97,7 +103,8 @@ pub struct TaskSessionCleared {
 }
 
 /// `task.chat` —— 聊天闭环入口：CLI 决定并入已有任务还是新建任务。
-/// `bot_id` 由壳按会话归属传入；`title` 只在新建时作为可选初始名。
+/// `bot_id` 由壳按会话归属传入；`title` 只在新建时作为可选初始名；
+/// `model_profile` 只在新建时钉扎（并入已有任务沿用该任务创建时的选择）。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TaskChat {
     #[serde(flatten)]
@@ -106,6 +113,8 @@ pub struct TaskChat {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bot_id: Option<String>,
     pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_profile: Option<String>,
 }
 
 /// `task.chat` 的响应：`continued` 表示这条消息被并入已有任务。
@@ -480,6 +489,10 @@ pub struct ModelImportApply {
     #[serde(flatten)]
     pub meta: RequestMeta,
     pub id: String,
+    /// 是否同时切换全局默认模型（缺省 true = 原行为，引导流程无感）；
+    /// `false` 只建档不动全局——单个助理在卡片里导入自己的模型用。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub set_default: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -487,6 +500,31 @@ pub struct ModelImported {
     pub provider: String,
     pub id: String,
     pub base_url: Option<String>,
+}
+
+/// `model.profiles` —— 全局默认 + 可指派给各助理的模型 Profile 清单。
+/// **不含任何密钥**（Key 在 Keychain，永不进 API 响应）。
+#[derive(Debug, Clone, Serialize)]
+pub struct ModelSelectionView {
+    pub provider: String,
+    pub id: String,
+    pub base_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ModelProfilesView {
+    pub default: ModelSelectionView,
+    pub profiles: Vec<crate::model::ModelProfile>,
+}
+
+impl From<&crate::model::ModelSelection> for ModelSelectionView {
+    fn from(s: &crate::model::ModelSelection) -> Self {
+        Self {
+            provider: s.provider.clone(),
+            id: s.id.clone(),
+            base_url: s.base_url.clone(),
+        }
+    }
 }
 
 /// `policy.evaluate` —— 只判定不执行，供 UI 预览。

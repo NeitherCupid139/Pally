@@ -277,6 +277,7 @@ mod tests {
             last_error: None,
             step_seq: 0,
             result: Some(result.into()),
+            model_profile: None,
         }
     }
 

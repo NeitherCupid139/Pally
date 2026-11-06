@@ -293,13 +293,35 @@ export const modelImportState = signal<{
   error: string | null
 }>({ busy: false, appliedId: null, error: null })
 
+/** `GET /v1/model/profiles` 的返回：全局默认 + 各助理可指派的模型。均不含密钥。 */
+export interface ModelProfilesData {
+  default: { provider: string; id: string; base_url: string | null }
+  profiles: {
+    id: string
+    provider: string
+    model: string
+    base_url: string | null
+    label: string | null
+    created_at: number
+  }[]
+}
+
+/** 全局默认模型 + 已导入的模型清单（宿主桥异步拉取后回填）。 */
+export const modelProfiles = signal<ModelProfilesData | null>(null)
+
+export function requestModelProfiles() {
+  bridgeCommand("modelProfiles")
+}
+
 export function requestModelImportScan() {
   bridgeCommand("modelImportScan")
 }
 
-export function applyModelImport(id: string) {
+/** 应用一条导入。`setDefault` 缺省 true = 同时切全局默认（引导流程原行为）；
+ *  false 只建档不动全局——单个助理在卡片里导入自己的模型用。 */
+export function applyModelImport(id: string, setDefault = true) {
   modelImportState.set({ busy: true, appliedId: null, error: null })
-  bridgeCommand("modelImportApply", { id })
+  bridgeCommand("modelImportApply", { id, setDefault })
 }
 
 /** 宿主桥拉回的任务详情（`task.show` 全量 + `audit.list` 事件）。 */
@@ -372,6 +394,7 @@ const PallyBridge = nativeComponent<
     snapshot: string
     heartbeat: string
     modelImports: string
+    modelProfiles: string
     modelImportDone: string
     taskDetail: string
     connectorResult: string
@@ -381,7 +404,7 @@ const PallyBridge = nativeComponent<
   }
 >("PallyBridge", {
   props: [],
-  events: ["snapshot", "heartbeat", "modelImports", "modelImportDone", "taskDetail", "connectorResult", "accountResult", "sessionCleared", "fedShareResult"],
+  events: ["snapshot", "heartbeat", "modelImports", "modelProfiles", "modelImportDone", "taskDetail", "connectorResult", "accountResult", "sessionCleared", "fedShareResult"],
 })
 
 type BridgeRef = { command?: (name: string, args?: unknown) => void }
@@ -722,6 +745,16 @@ export function PallyBridgeView() {
         /* 坏帧丢弃 */
       }
     },
+    onModelProfiles: (data: string) => {
+      try {
+        const items = JSON.parse(data) as ModelProfilesData
+        modelProfiles.set(
+          items && Array.isArray(items.profiles) ? items : null,
+        )
+      } catch {
+        /* 坏帧丢弃 */
+      }
+    },
     onModelImportDone: (data: string) => {
       try {
         const r = JSON.parse(data) as {
@@ -767,6 +800,7 @@ export function bridgeCommand(
     | "decideApproval"
     | "modelImportScan"
     | "modelImportApply"
+    | "modelProfiles"
     | "cancelTask"
     | "steerTask"
     | "clearSession"

@@ -23,6 +23,7 @@
 //   GET  /v1/account/session
 //   POST /v1/account/login/start { provider } | /v1/account/login/cancel | /v1/account/logout   （原生专用）
 //   GET  /v1/model/import/scan  POST /v1/model/import/apply
+//   GET  /v1/model/profiles   （全局默认 + 各助理可指派的模型 Profile，不含密钥）
 //   POST /v1/policy/evaluate
 //   GET  /v1/connectors   POST /v1/connector/connect | /v1/connector/disconnect
 //        connect 请求体：{ id, auth?: "oauth-browser"|"oauth"|"password", email?,
@@ -82,6 +83,8 @@ export interface TaskChat {
   prompt: string
   bot_id?: string
   title?: string
+  /** 新建时钉扎的模型 Profile id；并入已有任务时沿用该任务创建时的选择 */
+  model_profile?: string
 }
 export interface TaskChatResult {
   continued: boolean
@@ -187,8 +190,18 @@ export interface SyncAcked {
  *
  * 模型配置一键导入（原生专用）：
  *   GET  /v1/model/import/scan                 -> ModelImportCandidate[]
- *   POST /v1/model/import/apply { id }         -> { provider, id, base_url }
- * scan 结果不含密钥（只有 has_key）；apply 时密钥直写 Keychain。
+ *   POST /v1/model/import/apply { id, set_default? } -> { provider, id, base_url }
+ * scan 结果不含密钥（只有 has_key）；apply 时密钥直写 Keychain，且总是建档
+ * （model_profiles 行 + 命名 Key 条目）；set_default 缺省 true = 同时切全局默认，
+ * false 只建档不动全局（单个助理在卡片里导入自己的模型）。
+ *
+ * 模型 Profile（需鉴权，不强制原生专用；均不含密钥）：
+ *   GET  /v1/model/profiles                    -> { default: { provider, id, base_url },
+ *                                                 profiles: ModelProfile[] }
+ *        ModelProfile = { id, provider, model, base_url: string | null,
+ *                         label: string | null, created_at }
+ *        task.create / task.run / task.chat 请求体带 model_profile?: string
+ *        在任务创建时钉扎；续跑沿用，改助理的模型只影响之后的对话。
  *
  * 同步续传（P1.3，鉴权同普通接口；游标按客户端隔离）：
  *   GET  /v1/sync/events?after=&limit=  -> { after, events: EventView[] }

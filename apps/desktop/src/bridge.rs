@@ -196,6 +196,9 @@ impl NativeComponent for PallyBridge {
                 }
                 let bot_id = args["botId"].as_str().map(str::to_string);
                 let mode = args["mode"].as_str().unwrap_or("queue").to_string();
+                // 该助理绑定的模型 Profile（缺省 None = 全局默认）。只透传，
+                // 钉扎与解析都在 CLI 侧（铁律 1）。
+                let model_profile = args["modelProfile"].as_str().map(str::to_string);
                 // 稳定幂等键：同一（bot, prompt, mode）重试必须复用，
                 // 否则网络抖动会建出两个任务（AGENTS.md §3 幂等纪律）。
                 let idempotency_key = format!(
@@ -233,6 +236,7 @@ impl NativeComponent for PallyBridge {
                         "bot_id": bot_id,
                         "title": title,
                         "mode": mode,
+                        "model_profile": model_profile,
                     });
                     if let Err(e) = ipc::request(&ep, "POST", "/v1/task/chat", Some(&body), false) {
                         eprintln!("pally: 发消息失败：{e}");
@@ -287,10 +291,31 @@ impl NativeComponent for PallyBridge {
                     }
                 });
             }
+            "modelProfiles" => {
+                let ctx = self.ctx.clone();
+                std::thread::spawn(move || {
+                    let Ok(ep) = ipc::Endpoint::discover() else {
+                        eprintln!("pally: CLI 未运行，无法读取模型列表");
+                        return;
+                    };
+                    match ipc::request(&ep, "GET", "/v1/model/profiles", None, true) {
+                        Ok(resp) => {
+                            let items = resp["data"].clone();
+                            ctx.emit(
+                                "modelProfiles",
+                                serde_json::Value::String(items.to_string()),
+                            );
+                        }
+                        Err(e) => eprintln!("pally: 读取模型列表失败：{e}"),
+                    }
+                });
+            }
             "modelImportApply" => {
                 let Some(id) = args["id"].as_str().map(str::to_string) else {
                     return;
                 };
+                // 缺省 true（切全局默认，引导流程原行为）；助理卡片传 false 只建档。
+                let set_default = args["setDefault"].as_bool().unwrap_or(true);
                 let ctx = self.ctx.clone();
                 std::thread::spawn(move || {
                     let done = |ok: bool, error: Option<String>| {
@@ -306,9 +331,10 @@ impl NativeComponent for PallyBridge {
                     };
                     let body = json!({
                         "schema_version": 1,
-                        "idempotency_key": format!("model-import-{id}-{}", now_ms()),
+                        "idempotency_key": format!("model-import-{id}-{set_default}-{}", now_ms()),
                         "client": "desktop-bridge",
                         "id": id,
+                        "set_default": set_default,
                     });
                     match ipc::request(&ep, "POST", "/v1/model/import/apply", Some(&body), true) {
                         Ok(_) => done(true, None),

@@ -112,8 +112,13 @@ export const CATEGORY_NAV: NavGroup[] = [
 			{ id: "kit-chip", label: "Chip", mono: true, mobile: "m-chip" },
 			{ id: "kit-tag-group", label: "TagGroup", mono: true, mobile: "m-tag-group" },
 			{ id: "kit-table", label: "Table", mono: true },
-		],
-	},
+				/* transitions.dev Community 的 Crypto Candle Chart，见 src/CryptoChartDemo.tsx。 */
+				{ id: "crypto-chart", label: "CryptoChart", mono: true, platform: "common" },
+				/* transitions.dev Community 的 Boarding Pass Check-in，见 src/BoardingPassDemo.tsx。 */
+				{ id: "boarding-pass", label: "BoardingPass", mono: true, platform: "common" },
+				{ id: "japanese-receipt", label: "JapaneseReceipt", mono: true, platform: "common" },
+			],
+		},
 	{
 		title: "Layout",
 		items: [
@@ -122,6 +127,8 @@ export const CATEGORY_NAV: NavGroup[] = [
 			{ id: "kit-separator", label: "Separator", mono: true, mobile: "m-separator" },
 			{ id: "kit-surface", label: "Surface", mono: true, mobile: "m-surface" },
 			{ id: "kit-toolbar", label: "Toolbar", mono: true },
+			/* transitions.dev Community 的 Snapshot Toolbar，见 src/SnapshotToolbarDemo.tsx。 */
+			{ id: "snapshot-toolbar", label: "SnapshotToolbar", mono: true, platform: "common" },
 		],
 	},
 	{

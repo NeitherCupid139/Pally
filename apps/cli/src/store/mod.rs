@@ -306,6 +306,22 @@ const MIGRATIONS: &[&str] = &[
     DROP TABLE health_samples;
     ALTER TABLE health_samples_v18 RENAME TO health_samples;
     "#,
+    // v19：模型 Profile（每个助理可用各自的模型）。`model_profiles` 存
+    // provider/model/端点（不含密钥——Key 在 Keychain 命名条目
+    // `model-api-key:<profile_id>`）；id 复用导入候选 id（如 `pi:openai`）。
+    // 同时给任务行加 `model_profile` 列：创建任务时钉扎，续跑沿用同一
+    // profile（改助理的模型只影响之后的对话）。
+    r#"
+    CREATE TABLE IF NOT EXISTS model_profiles (
+        id          TEXT PRIMARY KEY,
+        provider    TEXT NOT NULL,
+        model       TEXT NOT NULL,
+        base_url    TEXT,
+        label       TEXT,
+        created_at  INTEGER NOT NULL
+    );
+    ALTER TABLE tasks ADD COLUMN model_profile TEXT;
+    "#,
 ];
 
 impl Store {
@@ -802,8 +818,8 @@ impl Store {
         self.with_mut(|conn| {
             let tx = conn.transaction()?;
             tx.execute(
-                "INSERT INTO tasks (id,title,prompt,state,seq,step_seq,session_id,last_error,result,created_at,updated_at)
-                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+                "INSERT INTO tasks (id,title,prompt,state,seq,step_seq,session_id,last_error,result,model_profile,created_at,updated_at)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
                 params![
                     task.id,
                     task.title,
@@ -814,6 +830,7 @@ impl Store {
                     task.session_id,
                     task.last_error,
                     task.result,
+                    task.model_profile,
                     task.created_at,
                     task.updated_at,
                 ],
@@ -828,7 +845,7 @@ impl Store {
         self.with(|conn| {
             let row = conn
                 .query_row(
-                    "SELECT id,title,prompt,state,seq,step_seq,session_id,last_error,created_at,updated_at,result
+                    "SELECT id,title,prompt,state,seq,step_seq,session_id,last_error,created_at,updated_at,result,model_profile
                      FROM tasks WHERE id = ?1",
                     params![id],
                     |r| {
@@ -850,6 +867,7 @@ impl Store {
                             created_at: r.get(8)?,
                             updated_at: r.get(9)?,
                             result: r.get(10)?,
+                            model_profile: r.get(11)?,
                         })
                     },
                 )
@@ -881,6 +899,7 @@ impl Store {
             created_at: r.get(8)?,
             updated_at: r.get(9)?,
             result: r.get(10)?,
+            model_profile: r.get(11)?,
         })
     }
 
@@ -890,10 +909,10 @@ impl Store {
         self.with(|conn| {
             let sql = match limit {
                 Some(n) => format!(
-                    "SELECT id,title,prompt,state,seq,step_seq,session_id,last_error,created_at,updated_at,result
+                    "SELECT id,title,prompt,state,seq,step_seq,session_id,last_error,created_at,updated_at,result,model_profile
                      FROM tasks ORDER BY created_at DESC LIMIT {n}"
                 ),
-                None => "SELECT id,title,prompt,state,seq,step_seq,session_id,last_error,created_at,updated_at,result
+                None => "SELECT id,title,prompt,state,seq,step_seq,session_id,last_error,created_at,updated_at,result,model_profile
                      FROM tasks ORDER BY created_at DESC"
                 .to_string(),
             };
@@ -2053,6 +2072,72 @@ impl Store {
                 })?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
             Ok(rows)
+        })
+    }
+
+    // ---------- 模型 Profile（v19：每个助理可绑各自的模型）----------
+
+    /// 新建或更新一条模型 Profile（id 冲突即覆盖；**密钥不进这张表**，
+    /// 由调用方写 Keychain 命名条目）。
+    pub fn upsert_model_profile(&self, p: &crate::model::ModelProfile) -> Result<()> {
+        self.with(|conn| {
+            conn.execute(
+                "INSERT INTO model_profiles (id,provider,model,base_url,label,created_at)
+                 VALUES (?1,?2,?3,?4,?5,?6)
+                 ON CONFLICT(id) DO UPDATE SET
+                     provider=excluded.provider,
+                     model=excluded.model,
+                     base_url=excluded.base_url,
+                     label=excluded.label",
+                params![p.id, p.provider, p.model, p.base_url, p.label, p.created_at],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// 全部模型 Profile（按创建时间从新到旧；不含密钥）。
+    pub fn list_model_profiles(&self) -> Result<Vec<crate::model::ModelProfile>> {
+        self.with(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT id,provider,model,base_url,label,created_at
+                 FROM model_profiles ORDER BY created_at DESC",
+            )?;
+            let rows = stmt
+                .query_map([], |r| {
+                    Ok(crate::model::ModelProfile {
+                        id: r.get(0)?,
+                        provider: r.get(1)?,
+                        model: r.get(2)?,
+                        base_url: r.get(3)?,
+                        label: r.get(4)?,
+                        created_at: r.get(5)?,
+                    })
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+    }
+
+    /// 按 id 取一条模型 Profile。
+    pub fn get_model_profile(&self, id: &str) -> Result<Option<crate::model::ModelProfile>> {
+        self.with(|conn| {
+            conn.query_row(
+                "SELECT id,provider,model,base_url,label,created_at
+                 FROM model_profiles WHERE id = ?1",
+                params![id],
+                |r| {
+                    Ok(crate::model::ModelProfile {
+                        id: r.get(0)?,
+                        provider: r.get(1)?,
+                        model: r.get(2)?,
+                        base_url: r.get(3)?,
+                        label: r.get(4)?,
+                        created_at: r.get(5)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(Into::into)
         })
     }
 

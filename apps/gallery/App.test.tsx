@@ -90,9 +90,8 @@ test("ActionNode 页：卡片收起时按钮藏在角内，悬停展开后四个
 	expect(app.count("label:Duplicate")).toBe(1);
 	expect(app.count("label:Settings")).toBe(1);
 
-	// 悬停触发展开；让 rAF 弹簧与错峰 setTimeout 跑完
+	// 悬停触发展开：hover 步骤本身会等到弹簧与错峰 setTimeout 静默
 	await app.hover("id:nod");
-	await app.wait(1200);
 	await app.press("label:Connect");
 	expect(app.texts().some((line) => line.includes("最后操作：link"))).toBe(true);
 
@@ -102,7 +101,6 @@ test("ActionNode 页：卡片收起时按钮藏在角内，悬停展开后四个
 	await touch.press("共通");
 	await touch.press("ActionNode");
 	await touch.press("text:Node 07");
-	await touch.wait(1200);
 	await touch.press("label:Connect");
 	expect(touch.texts().some((line) => line.includes("最后操作：link"))).toBe(true);
 });
@@ -123,23 +121,23 @@ test("EmojiReactions 页：点开选择器，点 emoji 落进反应条，按 chi
 
 	// 点开：消息变宽成一排 emoji
 	await app.press("label:Add a reaction");
-	await app.wait(700);
+	await app.waitFor("label:Nice");
 	expect(app.count("label:Nice")).toBe(1);
 	expect(app.count("label:Ship it")).toBe(1);
 	expect(app.texts()).toContain("🎉");
 
 	// 选 👍：picker 收起，新 chip 落进反应条
 	await app.press("label:Nice");
-	await app.wait(1400);
+	await app.waitUntil(() => app.count("label:Nice") === 0 && app.texts().includes("👍"));
 	expect(app.count("label:Nice")).toBe(0);
 	expect(app.texts()).toContain("👍");
 
 	// 按 chip 把自己加进去再退出
 	await app.press("text:🚀");
-	await app.wait(400);
+	await app.waitUntil(() => app.texts().includes("🚀"));
 	expect(app.texts()).toContain("🚀");
 	await app.press("text:🚀");
-	await app.wait(400);
+	await app.waitUntil(() => app.texts().includes("🚀"));
 	expect(app.texts()).toContain("🚀");
 });
 
@@ -171,18 +169,18 @@ test("ContextMeter 页：Compact 折叠与 Undo、点分类大数字滚到占比
 
 	// 点 Chat 芯片：大数字滚到它的占比
 	await app.press("label:Chat");
-	await app.wait(900);
+	await app.waitFor("label:108.6K Chat");
 	expect(app.count("label:108.6K Chat")).toBe(1);
 	await app.press("label:Chat");
-	await app.wait(600);
+	await app.waitFor("label:175.6K of 200K");
 
 	// Compact：对话折叠（数字落 97.4K），按钮翻成 Undo；Undo 回来
 	await app.press("label:Compact");
-	await app.wait(1200);
+	await app.waitFor("label:97.4K of 200K");
 	expect(app.count("label:97.4K of 200K")).toBe(1);
 	expect(app.count("label:Undo")).toBe(1);
 	await app.press("label:Undo");
-	await app.wait(1200);
+	await app.waitFor("label:175.6K of 200K");
 	expect(app.count("label:175.6K of 200K")).toBe(1);
 });
 
@@ -198,24 +196,23 @@ test("DynamicIsland 页：点胶囊开合，内层按钮不收岛，换活动可
 
 	// 内层按钮不吃掉胶囊的按压（最内层 pressable 胜出）
 	await app.press("label:Pause");
-	await app.wait(400);
+	await app.waitFor("label:Close Timer");
 	expect(app.count("label:Close Timer")).toBe(1);
 
 	// 点胶囊收起 → 标签翻成 Open；再点展开
 	await app.press("label:Close Timer");
-	await app.wait(500);
+	await app.waitFor("label:Open Timer");
 	expect(app.count("label:Open Timer")).toBe(1);
 	await app.press("label:Open Timer");
-	await app.wait(500);
+	await app.waitFor("label:Close Timer");
 	expect(app.count("label:Close Timer")).toBe(1);
 
 	// 换活动（收着换会鼓一下）与黑白档可按；档位钮的标签是当前态
 	await app.press("label:Close Timer");
-	await app.wait(400);
+	await app.waitFor("label:Music");
 	await app.press("label:Music");
-	await app.wait(400);
 	await app.press("label:黑岛");
-	await app.wait(300);
+	await app.waitFor("label:白岛");
 	expect(app.count("label:白岛")).toBe(1);
 });
 
@@ -234,18 +231,12 @@ test("Carousel 页：Bencho 转盘挂五张卡，步进钮与自转可按", asyn
 
 	// 步进钮与自转 / 漂浮开关可按（环的转动是视觉态，无头断言只保可交互、不炸）
 	await app.press("label:下一张");
-	await app.wait(900);
 	await app.press("label:上一张");
-	await app.wait(900);
 	await app.press("label:自转 关");
-	await app.wait(300);
 	await app.press("label:自转 开");
-	await app.wait(300);
 	// 漂浮关到 0 再开回 15（振幅节点按活值重建）
 	await app.press("label:漂浮 开");
-	await app.wait(300);
 	await app.press("label:漂浮 关");
-	await app.wait(300);
 });
 
 test("InputOTP 页：Bencho 变体填满 4 位融成 Verified，切 Reject 后错码排空", async () => {
@@ -255,7 +246,7 @@ test("InputOTP 页：Bencho 变体填满 4 位融成 Verified，切 Reject 后�
 	await app.press("InputOTP");
 
 	await app.type("label:4-digit code", "1234");
-	await app.wait(1600);
+	await app.waitFor("label:Verified. Press to enter a new code");
 	expect(app.shows("label:Verified. Press to enter a new code")).toBe(true);
 	expect(app.value("label:Verified. Press to enter a new code")).toBe("1234");
 
@@ -264,7 +255,8 @@ test("InputOTP 页：Bencho 变体填满 4 位融成 Verified，切 Reject 后�
 	await app.press("label:Reject answer");
 	await app.press("label:Toggle code length");
 	await app.type("label:6-digit code", "123456");
-	await app.wait(1900);
+	// 错码抖完会排空：等输入框真的从 123456 回到空
+	await app.waitUntil(() => app.value("label:6-digit code") === "");
 	expect(app.value("label:6-digit code")).toBe("");
 });
 
@@ -286,7 +278,7 @@ test("StepPlayer 页：无播放按钮与自动播放，按一下走一步，走
 
 	// 按一下走一步
 	await app.press("label:Next step");
-	await app.wait(600);
+	await app.waitUntil(() => app.texts().some((l) => l.includes("当前：第 2 步")));
 	expect(app.texts().some((l) => l.includes("当前：第 2 步"))).toBe(true);
 	expect(app.shows("label:Step 2 of 5")).toBe(true);
 
@@ -294,12 +286,12 @@ test("StepPlayer 页：无播放按钮与自动播放，按一下走一步，走
 	await app.press("label:Next step");
 	await app.press("label:Next step");
 	await app.press("label:Next step");
-	await app.wait(600);
+	await app.waitUntil(() => app.texts().some((l) => l.includes("当前：第 5 步")));
 	expect(app.texts().some((l) => l.includes("当前：第 5 步"))).toBe(true);
 	expect(app.shows("label:Step 5 of 5")).toBe(true);
 
 	await app.press("label:Next step");
-	await app.wait(600);
+	await app.waitUntil(() => app.texts().some((l) => l.includes("当前：第 1 步")));
 	expect(app.texts().some((l) => l.includes("当前：第 1 步"))).toBe(true);
 	expect(app.shows("label:Step 1 of 5")).toBe(true);
 });
@@ -322,7 +314,7 @@ test("WeatherCard 页：天空卡渲染并可在预报日之间切换", async ()
 
 	// 点周四：切到雷暴那天，温度与描述都换掉
 	await app.press("label:Thursday，Thunderstorms");
-	await app.wait(400);
+	await app.waitUntil(() => app.texts().join(" ").includes("当前：Thursday（第 4 天）"));
 	const fourth = app.texts();
 	const fourthWords = fourth.join(" ");
 	const fourthDigits = fourth.join("");
@@ -334,4 +326,116 @@ test("WeatherCard 页：天空卡渲染并可在预报日之间切换", async ()
 	expect(fourthWords).toContain("当前：Thursday（第 4 天）");
 	expect(fourthWords).not.toContain("Sunny");
 	expect(fourthWords).not.toContain("Monday");
+});
+
+test("CryptoChart 页：切周期时说明与涨跌幅换字，徽标符号跟着变", async () => {
+	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
+	await app.press("平台过滤");
+	await app.press("共通");
+	await app.press("CryptoChart");
+
+	// 初始 1D：名称 / 交易对 / 末价 / 说明 / 涨幅
+	const first = app.texts().join(" ");
+	expect(first).toContain("Nova");
+	expect(first).toContain("NVA / USD");
+	expect(first).toContain("$4,812.40");
+	expect(first).toContain("Past day");
+	expect(first).toContain("+2.40%");
+
+	// 切 1W：说明与涨跌幅原地换字，徽标转负
+	await app.press("1W");
+	await app.waitUntil(() => app.texts().join(" ").includes("Past week"));
+	const week = app.texts().join(" ");
+	expect(week).toContain("Past week");
+	expect(week).toContain("−3.10%");
+	expect(week).not.toContain("Past day");
+
+	// 切 1M
+	await app.press("1M");
+	await app.waitUntil(() => app.texts().join(" ").includes("Past month"));
+	const month = app.texts().join(" ");
+	expect(month).toContain("Past month");
+	expect(month).toContain("+12.80%");
+});
+
+test("SnapshotToolbar 页：Options 菜单开关选项，Snap 变形为 Snapped!", async () => {
+	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
+	await app.press("平台过滤");
+	await app.press("共通");
+	await app.press("SnapshotToolbar");
+
+	// 工具条初始态：Capture 钮是 Snap，Options 可展开
+	const first = app.texts().join(" ");
+	expect(first).toContain("Snap");
+	expect(first).toContain("Options");
+	expect(app.shows("label:Snap")).toBe(true);
+
+	// Options：Timer 默认勾选，点一下取消（菜单项的无障碍名带上状态）
+	await app.press("label:Options");
+	await app.waitFor("label:Timer 已开启");
+	expect(app.shows("label:Timer 已开启")).toBe(true);
+	await app.press("label:Timer 已开启");
+	await app.waitFor("label:Timer 已关闭");
+	expect(app.shows("label:Timer 已关闭")).toBe(true);
+
+	// Snap：文字逐字变形 + 图标交换；1.6s 后自动复原
+	await app.press("label:Snap");
+	// 以 CTA 的无障碍名（状态真源）为准；页说明里也有 Snapped! 三个字，不能用全文匹配
+	await app.waitFor("label:Snapped");
+	expect(app.shows("label:Snapped")).toBe(true);
+	// 1.6s 后自动复原：等到无障碍名回到 Snap，而不是睡满 1.8s
+	await app.waitFor("label:Snap", { timeout: 3000 });
+	expect(app.shows("label:Snap")).toBe(true);
+});
+
+test("BoardingPass 页：徽标切换换三处时间，Check in 走 loading 到 Checked in", async () => {
+	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
+	await app.press("平台过滤");
+	await app.press("共通");
+	await app.press("BoardingPass");
+
+	// 初始：On time，08:45 / 17:05 / 08:05
+	const first = app.texts();
+	expect(first.join(" ")).toContain("SFO");
+	expect(first.join(" ")).toContain("JFK");
+	expect(first.join(" ")).toContain("On time");
+	expect(first.join("")).toContain("08:45");
+	expect(first.join("")).toContain("17:05");
+
+	// 切 Delayed：三个时间一起改，徽标换字
+	await app.press("label:On time，切换航班状态");
+	await app.waitUntil(() => app.texts().join("").includes("09:25"));
+	const late = app.texts();
+	expect(late.join(" ")).toContain("Delayed");
+	expect(late.join("")).toContain("09:25");
+	expect(late.join("")).toContain("17:45");
+	expect(late.join("")).toContain("08:45");
+
+	// Check in → Checking in（图标槽展开）→ 1.6s 后 Checked in
+	await app.press("label:Check in");
+	// CTA 的无障碍名是状态真源；页说明里同样有 Checking in / Checked in，全文匹配会误判
+	await app.waitFor("label:Checking in");
+	expect(app.shows("label:Checking in")).toBe(true);
+	// 1.6s 的 loading 结束后进入 done
+	await app.waitFor("label:Checked in", { timeout: 3000 });
+	expect(app.shows("label:Checked in")).toBe(true);
+	expect(app.shows("label:Checked in")).toBe(true);
+});
+
+test("JapaneseReceipt 页：小票渲染商品、税档、合计与条码", async () => {
+	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
+	await app.press("平台过滤");
+	await app.press("共通");
+	await app.press("JapaneseReceipt");
+
+	const text = app.texts().join(" ");
+	expect(text).toContain("さくら商店");
+	expect(text).toContain("東京都渋谷区神南1-23-4");
+	expect(text).toContain("おにぎり（鮭）");
+	expect(text).toContain("¥148");
+	expect(text).toContain("【10%対象】¥1,280 （消費税 ¥128）");
+	expect(text).toContain("¥2,134");
+	expect(text).toContain("¥2,330");
+	expect(text).toContain("¥7,670");
+	expect(text).toContain("4901234567894");
 });

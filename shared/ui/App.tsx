@@ -295,7 +295,14 @@ export function App(): JSX.Element {
     ])
     // 真实闭环：同一句话建一个 CLI 任务并附带 botId（宿主桥转发；桥未连时 no-op）。
     // 进度与结果在 Tasks 页「本机任务」/终端 `pally task list`；完成时由桥回填到会话。
-    bridgeCommand("createTask", { prompt: text, botId: id, mode })
+    // 该助理绑定了自己的模型就一并带上（创建时钉扎；缺省 = 全局默认）。
+    const bot = bots().find((b) => b.id === id)
+    bridgeCommand("createTask", {
+      prompt: text,
+      botId: id,
+      mode,
+      modelProfile: bot?.model ?? null,
+    })
   }
 
   const steerQueueItem = (id: string) => {
@@ -856,6 +863,9 @@ export function App(): JSX.Element {
           sideOpen={() => sideOpen()}
           tasks={derivedTasks}
           onSelectBot={select}
+          onSetBotModel={(botId, model) =>
+            update(botId, (b) => ({ ...b, model: model ?? undefined }))
+          }
           queue={() => {
             const list = queuedMessages().filter((q) => !q.botId || q.botId === bot()?.id)
             // 第一条消息是当前正在执行的消息，不在队列栏中展示；

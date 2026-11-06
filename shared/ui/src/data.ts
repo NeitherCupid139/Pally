@@ -68,6 +68,8 @@ export interface Bot extends Look {
   unread?: boolean
   pinned?: boolean
   messages: Message[]
+  /** 该助理绑定的模型（模型 id；缺省 = 跟随全局默认模型）。 */
+  model?: string
 }
 
 export const APPS: Record<AppId, {

@@ -139,14 +139,62 @@ impl Runtime {
         }
     }
 
+    /// 任务级模型来源：`profile = None` 走全局默认（config.toml / 运行时覆盖 +
+    /// 主 Key 槽）；`Some(id)` 走对应模型 Profile（v19 `model_profiles` 表，
+    /// Key 在 Keychain 命名条目 `model-api-key:<id>`）。
+    ///
+    /// profile 不存在或缺 Key 都**显式失败**、不静默回落默认——回落会让
+    /// 「这个助理明明换了模型」悄悄跑在默认模型上（与 `model::resolve` 同纪律）。
+    fn model_source_for(
+        &self,
+        profile: Option<&str>,
+    ) -> Result<(crate::model::ModelSelection, SecretStore)> {
+        match profile {
+            None => Ok((
+                self.model_selection(),
+                SecretStore::open(SecretKind::ModelApiKey)?,
+            )),
+            Some(id) => {
+                let p = self
+                    .store
+                    .get_model_profile(id)?
+                    .ok_or_else(|| Error::config(format!("模型 Profile「{id}」不存在")))?;
+                let slot = SecretStore::open_named(&format!("model-api-key:{id}"))?;
+                Ok((
+                    crate::model::ModelSelection {
+                        provider: p.provider,
+                        id: p.model,
+                        base_url: p.base_url,
+                    },
+                    slot,
+                ))
+            }
+        }
+    }
+
+    /// 全部模型 Profile + 当前全局默认（API 视图；均不含密钥）。
+    pub fn model_profiles(&self) -> Result<crate::api::ModelProfilesView> {
+        Ok(crate::api::ModelProfilesView {
+            default: (&self.model_selection()).into(),
+            profiles: self.store.list_model_profiles()?,
+        })
+    }
+
     /// 模型配置一键导入：扫本机其他工具（pi / OpenCode / Codex）的模型配置。
     /// 结果**不含密钥**，可安全展示。
     pub fn scan_model_imports(&self) -> Result<Vec<crate::model::import::ImportCandidate>> {
         Ok(crate::model::import::scan())
     }
 
-    /// 应用一条导入：密钥入 Keychain、选择写 config.toml 并设置运行时覆盖。
-    pub fn apply_model_import(&self, id: &str) -> Result<crate::model::ModelSelection> {
+    /// 应用一条导入：**总是**建档（Key 入命名条目 + upsert `model_profiles` 行），
+    /// 供各助理各自指派；`set_default = true` 时再走原有全局切换（Key 入主槽、
+    /// 写 config.toml 三行、设运行时覆盖）。`false` 只建档不动全局——
+    /// 助理卡片里「给这个助理加模型」用的就是它。
+    pub fn apply_model_import(
+        &self,
+        id: &str,
+        set_default: bool,
+    ) -> Result<crate::model::ModelSelection> {
         let cand = crate::model::import::scan()
             .into_iter()
             .find(|c| c.id == id)
@@ -157,11 +205,33 @@ impl Runtime {
                 cand.source, cand.provider
             )));
         }
-        let sel = crate::model::import::apply(&cand, &self.config.data_dir)?;
-        if let Ok(mut g) = self.model_override.lock() {
-            *g = Some(sel.clone());
+
+        // 建档：Key 写命名条目（`model-api-key:<profile_id>`）+ upsert 表行。
+        let key = crate::model::import::resolve_key(&cand)?;
+        let slot = SecretStore::open_named(&format!("model-api-key:{}", cand.id))?;
+        slot.set_named(&key)?;
+        let sel = crate::model::ModelSelection {
+            provider: crate::model::import::wire_provider(&cand.api).to_string(),
+            id: cand.model.clone(),
+            base_url: Some(cand.base_url.clone()),
+        };
+        self.store
+            .upsert_model_profile(&crate::model::ModelProfile {
+                id: cand.id.clone(),
+                provider: sel.provider.clone(),
+                model: cand.model.clone(),
+                base_url: Some(cand.base_url.clone()),
+                label: cand.model_label.clone(),
+                created_at: now_ms(),
+            })?;
+
+        if set_default {
+            let applied = crate::model::import::apply(&cand, &self.config.data_dir)?;
+            if let Ok(mut g) = self.model_override.lock() {
+                *g = Some(applied);
+            }
         }
-        tracing::info!(target: "pally::runtime", source = %cand.source, model = %sel.id, "已导入模型配置（BYOK 口径）");
+        tracing::info!(target: "pally::runtime", source = %cand.source, model = %sel.id, set_default, "已导入模型配置（BYOK 口径）");
         Ok(sel)
     }
     /// 注册内建工具集（read/write/edit/bash/grep/find/ls）——经 `loop/` 适配。
@@ -251,6 +321,17 @@ impl Runtime {
 
     /// 创建任务并入队。
     pub fn create_task(&self, prompt: &str, title: Option<&str>) -> Result<Task> {
+        self.create_task_model(prompt, title, None)
+    }
+
+    /// 创建任务并入队（完整版）：`model_profile` 创建时钉扎到任务行，
+    /// 续跑 / 排队消息沿用——改助理的模型只影响之后的对话。
+    pub fn create_task_model(
+        &self,
+        prompt: &str,
+        title: Option<&str>,
+        model_profile: Option<&str>,
+    ) -> Result<Task> {
         let title: String = match title {
             Some(t) => t.to_string(),
             None => {
@@ -279,7 +360,8 @@ impl Runtime {
             ));
             return Err(Error::plugin_denied(d.plugin, d.code, d.reason));
         }
-        let task = Task::new(title, prompt);
+        let mut task = Task::new(title, prompt);
+        task.model_profile = model_profile.map(str::to_string);
         self.store.insert_task(&task)?;
         Ok(task)
     }
@@ -350,17 +432,36 @@ impl Runtime {
         }
 
         let mut spec = ModelSpec::new(&task.prompt);
-        if offline {
+        // 开跑前的失败（模型 / Key / Profile 解析）不能把任务留在 `running`：
+        // 与上面插件准入拒绝同型——错误摘要落行 + 转 failed，再向上报。
+        let before_loop_fail = |rt: &Runtime, task_id: &str, e: crate::error::Error| {
+            let msg = e.to_string();
+            let _ = rt.store.set_error(task_id, Some(&msg));
+            let _ = rt.store.transition(task_id, TaskState::Failed);
+            e
+        };
+        let resolved = if offline {
             spec.provider = "faux".into();
             spec.id = "faux".into();
+            match model::resolve(&spec, &self.secrets) {
+                Ok(r) => r,
+                Err(e) => return Err(before_loop_fail(self, task_id, e)),
+            }
         } else {
-            let sel = self.model_selection();
+            // 任务级模型：优先任务行钉扎的 profile，没有则全局默认。
+            let source = self.model_source_for(task.model_profile.as_deref());
+            let (sel, store) = match source {
+                Ok(v) => v,
+                Err(e) => return Err(before_loop_fail(self, task_id, e)),
+            };
             spec.provider = sel.provider;
             spec.id = sel.id;
             spec.base_url = sel.base_url;
-        }
-
-        let resolved = model::resolve(&spec, &self.secrets)?;
+            match model::resolve(&spec, &store) {
+                Ok(r) => r,
+                Err(e) => return Err(before_loop_fail(self, task_id, e)),
+            }
+        };
 
         let tools = self.guarded_toolset(task_id);
 
@@ -1023,16 +1124,35 @@ impl Runtime {
         }
 
         let mut spec = ModelSpec::new(message);
-        if offline {
+        // 与 run_task 同纪律：开跑前的失败把任务转 failed，不留在 running。
+        let before_loop_fail = |rt: &Runtime, task_id: &str, e: crate::error::Error| {
+            let msg = e.to_string();
+            let _ = rt.store.set_error(task_id, Some(&msg));
+            let _ = rt.store.transition(task_id, TaskState::Failed);
+            e
+        };
+        let resolved = if offline {
             spec.provider = "faux".into();
             spec.id = "faux".into();
+            match model::resolve(&spec, &self.secrets) {
+                Ok(r) => r,
+                Err(e) => return Err(before_loop_fail(self, task_id, e)),
+            }
         } else {
-            let sel = self.model_selection();
+            // 续跑沿用任务创建时钉扎的 profile（改助理的模型不影响进行中的对话）。
+            let source = self.model_source_for(task.model_profile.as_deref());
+            let (sel, store) = match source {
+                Ok(v) => v,
+                Err(e) => return Err(before_loop_fail(self, task_id, e)),
+            };
             spec.provider = sel.provider;
             spec.id = sel.id;
             spec.base_url = sel.base_url;
-        }
-        let resolved = model::resolve(&spec, &self.secrets)?;
+            match model::resolve(&spec, &store) {
+                Ok(r) => r,
+                Err(e) => return Err(before_loop_fail(self, task_id, e)),
+            }
+        };
 
         let run = crate::engine::run_continue(crate::engine::ContinueConfig {
             model: spec,

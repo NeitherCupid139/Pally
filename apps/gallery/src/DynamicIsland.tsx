@@ -294,19 +294,27 @@ export function DynamicIsland(props: {
         void swell.spring(1, { stiffness: 500, damping: 18 });
       }
     }
-  });
-
-  /* [Pally] 活动数字：原实现的 1s setInterval 原样保留
-     （NSH QuickJS 的全局计时器）；paused / playing 由信号读。 */
-  effect(() => {
-    const id = setInterval(() => {
-      if (!paused()) left.update((s) => (s <= 0 ? 299 : s - 1));
-      flown.update((m) => (m >= FLIGHT_MIN ? 0 : m + 1));
-      talk.update((s) => s + 1);
-      if (playing()) at.update((s) => (s >= 214 ? 0 : s + 1));
-    }, 1000);
-    return () => clearInterval(id);
-  });
+  });	/* [Pally] 活动数字：原实现的 1s setInterval 保留（NSH QuickJS 的全局计时器）。
+	   只推进当前活动、且只在该活动可见时推进：否则一个隐形计数器每秒改信号，
+	   界面永远不会「静默」（无头测试的每步都要等满静默窗口）。 */
+	effect(() => {
+		const k = kind();
+		const visible = open();
+		const halted = paused();
+		const playingNow = playing();
+		const id = setInterval(() => {
+			if (k === "Timer") {
+				if (!halted) left.update((s) => (s <= 0 ? 299 : s - 1));
+			} else if (k === "Flight") {
+				if (visible) flown.update((m) => (m >= FLIGHT_MIN ? 0 : m + 1));
+			} else if (k === "Call") {
+				if (visible) talk.update((s) => s + 1);
+			} else if (k === "Music") {
+				if (visible && playingNow) at.update((s) => (s >= 214 ? 0 : s + 1));
+			}
+		}, 1000);
+		return () => clearInterval(id);
+	});
 
   /* [Pally] the swell 的载体：NSH 有原生 spring（transform 可绑），
      framer 的 500/18 照抄；still 时不放。 */
@@ -343,10 +351,10 @@ export function DynamicIsland(props: {
     { duration: 800, delay: 0 },
   ];
   const barsOn = signal(playing());
-  const barVs = BARS.map(() => createAnimatedValue(0.25));
-  effect(() => {
-    const on = barsOn();
-    barVs.forEach((av, i) => {
+  const barVs = BARS.map(() => createAnimatedValue(0.25));	effect(() => {
+		/* 律动条只在音乐活动里可见：定时器 / 航班 / 通话时不该有隐形常驻动画。 */
+		const on = barsOn() && playing() && kind() === "Music";
+		barVs.forEach((av, i) => {
       if (on && !still) {
         void av.keyframes([0.25, 1], {
           duration: BARS[i]!.duration,

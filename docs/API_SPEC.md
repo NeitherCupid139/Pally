@@ -147,7 +147,7 @@ sequenceDiagram
 | --- | --- | --- |
 | （无前缀） | `GET /v1/health`、`GET /v1/ws/echo` | 需鉴权；`ws` 为桥接样板端点（收到什么回什么，文本/二进制均可） |
 | `conversation.*` | —— | 无端点：会话正文默认本地、不上云（`ARCHITECTURE.md` §3.5） |
-| `task.*` | `POST /v1/task/create`、`POST /v1/task/run`、`POST /v1/task/chat`、`POST /v1/task/continue`、`POST /v1/task/session/clear`、`GET /v1/task/list`、`GET /v1/task/show`、`POST /v1/task/cancel`、`POST /v1/task/steer`、`POST /v1/task/resume`、`POST /v1/task/abandon`、`POST /v1/task/dep`、`POST /v1/task/schedule`、`GET /v1/task/graph` | 写操作带 `RequestMeta`；`chat` 由 **CLI** 判定消息并入已有任务还是新建（模型判定 + 离线/失败确定性回落），并在新任务首轮成功后生成摘要名；`continue` 把消息并入指定 `queued` / `running` 任务续跑（审批 / 中断任务不参与）；`session/clear` 只允许终态任务；`resume` / `abandon` 面向 `interrupted` 任务（非法转移按 `500 internal` 返回，错误文本 `非法状态转移：{from} -> {to}`）；`dep` 建边（拒自依赖与环）；`schedule` 只跑一轮准入判定与失败传播，**不执行**任务 |
+| `task.*` | `POST /v1/task/create`、`POST /v1/task/run`、`POST /v1/task/chat`、`POST /v1/task/continue`、`POST /v1/task/session/clear`、`GET /v1/task/list`、`GET /v1/task/show`、`POST /v1/task/cancel`、`POST /v1/task/steer`、`POST /v1/task/resume`、`POST /v1/task/abandon`、`POST /v1/task/dep`、`POST /v1/task/schedule`、`GET /v1/task/graph` | 写操作带 `RequestMeta`；`create` / `run` / `chat` 支持可选 `model_profile`（创建时钉扎模型，见 `model.profiles` 行）；`chat` 由 **CLI** 判定消息并入已有任务还是新建（模型判定 + 离线/失败确定性回落），并在新任务首轮成功后生成摘要名；`continue` 把消息并入指定 `queued` / `running` 任务续跑（审批 / 中断任务不参与）；`session/clear` 只允许终态任务；`resume` / `abandon` 面向 `interrupted` 任务（非法转移按 `500 internal` 返回，错误文本 `非法状态转移：{from} -> {to}`）；`dep` 建边（拒自依赖与环）；`schedule` 只跑一轮准入判定与失败传播，**不执行**任务 |
 | `approval.*` | `GET /v1/approval/list`、`POST /v1/approval/decide` | `decide` 原生专用；批准后**真正执行**待决请求 |
 | `policy.*` | `POST /v1/policy/evaluate` | **纯预览**：只回风险/原因/哈希，不写审计事件——它不是一次动作 |
 | `grant.*` | —— | **不新增该方法族**：范围有限、可撤销、有期限的授权由 `federation.rule` / `federation.permit` 提供（判定见 `federation::authorize_share`）；签发与撤销入口是 CLI（`pally fed permit\|rule`），`federation.share` 只按已有授权逐字段放行；`PERMISSIONS.md` G-6 |
@@ -158,7 +158,8 @@ sequenceDiagram
 | `auth.ticket` | `POST /v1/auth/ticket` | 唯一无鉴权端点；响应附 E2E 根。设备票据与账户登录是两回事（前者只用于接回本机 CLI） |
 | `account.*` | `GET /v1/account/session`、`POST /v1/account/login/start`、`POST /v1/account/login/cancel`、`POST /v1/account/logout` | 账户登录（Better Auth，ADR-0017）。`session` 只回身份事实（`authenticated` / `email` / `name` / `expires_at`），**不含 token**；`login/start` 建本机回环监听并返回 provider 授权页地址，浏览器授权后一次性令牌回到本机，CLI 换会话写 Keychain；`login/cancel` 关掉监听。三者均原生专用；订阅 / 配额不在这一层 |
 | `secret.*` | `GET /v1/secret/status`、`POST /v1/secret/set`、`POST /v1/secret/clear` | 永不回明文；`set` / `clear` 原生专用 |
-| `model.import.*` | `GET /v1/model/import/scan`、`POST /v1/model/import/apply` | 两个端点都原生专用；`scan` 结果不含密钥 |
+| `model.import.*` | `GET /v1/model/import/scan`、`POST /v1/model/import/apply` | 两个端点都原生专用；`scan` 结果不含密钥。`apply` **总是建档**（`model_profiles` 行 + 具名 Key 条目 `model-api-key:<profile_id>`），`set_default` 缺省 `true` 时再切全局默认（写 config.toml 三行 + 运行时覆盖）；`false` 只建档不动全局——单个助理在对话页助理卡片里导入自己的模型用 |
+| `model.profiles` | `GET /v1/model/profiles` | 全局默认 + 各助理可指派的模型 Profile 清单：`{ default: { provider, id, base_url }, profiles: [{ id, provider, model, base_url, label, created_at }] }`；**均不含密钥**（Key 在 Keychain 具名条目）。需鉴权、不强制原生专用（读的是自己实例的建档，非他人配置）。指派不落本端点——壳侧 Bot 存 profile id，任务创建时经 `task.create` / `task.run` / `task.chat` 的 `model_profile` 字段钉扎到任务行；续跑沿用，改指派只影响之后的对话 |
 | `audit.*` | `GET /v1/audit/list` | 只读，按任务内 `seq` 升序 |
 | `sync.*` | `GET /v1/sync/events`（返回 `after` / `next_position` / 每事件 `position`）、`GET /v1/sync/latest`（最新 `event_id`，**探测用**）、`POST /v1/sync/ack`（ack 的是**全局 `position`**，兼容旧字段名 `seq`） | 游标是全局位置而非任务内 `seq`；`latest` 用于「没变就不重拉」的轻量探测（`events?limit=1` 给的是最旧一条） |
 | `suggest.*` | `GET /v1/suggest/list`、`POST /v1/suggest/decide` | 主动服务；`decide` 原生专用（`accept` 只建任务，R2+ 照常停审批闸门） |
@@ -460,16 +461,31 @@ CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息�
 - `id` 形如 `"{source}:{provider_id}"`，`apply` 时用它回查。
 - `source` ∈ `pi|opencode|codex`；`api` ∈ `anthropic|openai-compatible`。
 
-`POST /v1/model/import/apply`（需鉴权 **+ 原生专用**）——应用一条导入：从来源**重读密钥**直写 Keychain + 更新 `config.toml` 三行 + 设置运行时覆盖（免重启）。响应 `data = ModelImported`：
+`POST /v1/model/import/apply`（需鉴权 **+ 原生专用**）——应用一条导入：**总是建档**（`model_profiles` 表 upsert 一行 + 密钥写 Keychain 具名条目 `model-api-key:<id>`），`set_default` 缺省 `true` 时再做原有全局切换：从来源**重读密钥**直写主 Key 槽 + 更新 `config.toml` 三行 + 设置运行时覆盖（免重启）。`set_default: false` 只建档不动全局（对话页助理卡片「给这个助理导入模型」的路径）。响应 `data = ModelImported`：
 
 ```json
 // 请求（ModelImportApply）
-{ "schema_version": 1, "client": "desktop", "id": "codex:openai" }
+{ "schema_version": 1, "client": "desktop", "id": "codex:openai", "set_default": false }
 // 响应
 { "status": "ok", "schema_version": 1, "data": {
   "provider": "openai-compatible", "id": "gpt-5",
   "base_url": "https://api.openai.com/v1" } }
 ```
+
+#### 6.3.7a `model.profiles`
+
+`GET /v1/model/profiles`（需鉴权，**不强制原生专用**）——全局默认 + 各助理可指派的模型清单，**均不含密钥**：
+
+```json
+{ "status": "ok", "schema_version": 1, "data": {
+  "default": { "provider": "openai-compatible", "id": "gpt-5", "base_url": "https://api.openai.com/v1" },
+  "profiles": [
+    { "id": "codex:openai", "provider": "openai-compatible", "model": "gpt-5",
+      "base_url": "https://api.openai.com/v1", "label": "OpenAI（官方档）",
+      "created_at": 1761000000000 } ] } }
+```
+
+指派关系不在本端点：壳侧 Bot 存 profile id；任务创建时经 `task.create` / `task.run` / `task.chat` 请求体的可选 `model_profile` 字段钉扎到任务行（`tasks.model_profile`，v19），`run_task` / `continue_task`（含排队消息递归续跑）按它解析——profile 不存在或缺 Key 显式失败、**不静默回落默认**。未指派（缺省/`null`）走全局默认，解析路径与历史版本零差异。
 
 #### 6.3.8 `audit.*`
 
