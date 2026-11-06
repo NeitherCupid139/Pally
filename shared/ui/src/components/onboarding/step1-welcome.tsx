@@ -13,6 +13,7 @@ import {
   modelImportState,
   modelImports,
   requestModelImportScan,
+  type AccountLoginPrompt,
 } from "../../bridge"
 import { TIERS, type TierId, type SubscriptionTier, CHOICES } from "./tiers"
 import { FlippableBadgeCard, SIGN_IN_PROVIDERS, PROVIDER_NAME, providerBadge, IMPORT_SOURCES, importSource, type SignInProviderId } from "./badge-card"
@@ -27,6 +28,9 @@ export function StepL1(props: {
   signInWith: (id: SignInProviderId) => void
   pending: () => boolean
   error: () => string | null
+  prompt: () => AccountLoginPrompt | null
+  onReopen: () => void
+  onCancel: () => void
 }) {
   // 纯展示块：块内不建信号，读 props 访问器保持响应式（C-28）
   const { desktop, signIn, signInWith } = props
@@ -93,9 +97,17 @@ export function StepL1(props: {
         </Text>
       </If>
       <If when={props.pending()}>
-        <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.5)", textAlign: "center" }}>
-          已在浏览器打开 Pally 登录页；完成授权后自动继续。
-        </Text>
+        <View style={{ gap: 8 }}>
+          <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.5)", textAlign: "center" }}>
+            已在浏览器打开 Pally 登录页；完成授权后自动继续。
+          </Text>
+          <If when={props.prompt() !== null}>
+            <View style={{ flexDirection: "row", gap: 8, justifyContent: "center" }}>
+              <StyledButton label="重新打开浏览器" variant={3} size="sm" onPress={props.onReopen} />
+              <StyledButton label="取消登录" variant={4} size="sm" onPress={props.onCancel} />
+            </View>
+          </If>
+        </View>
       </If>
       <If when={props.error() !== null}>
         <Text style={{ fontSize: 12.5, color: "#B42318", textAlign: "center" }}>

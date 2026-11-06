@@ -121,6 +121,50 @@ fn dirs_home() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
+/// 把 `<data_dir>/.env` 里**进程环境尚未设置**的键补进环境变量。
+///
+/// 语法：`KEY=VALUE` / `export KEY=VALUE`，值可用单/双引号包裹，`#` 开头为注释；
+/// 非法行忽略。真实环境变量永远优先（不覆盖）。只在启动配置阶段单线程调用，
+/// 此时没有其他线程读环境变量，`set_var` 安全。
+fn load_env_file(data_dir: &Path) {
+    let Ok(text) = std::fs::read_to_string(data_dir.join(".env")) else {
+        return;
+    };
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let key = key.trim();
+        let key = key.strip_prefix("export ").map(str::trim).unwrap_or(key);
+        let valid = !key.is_empty() && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        if !valid || std::env::var_os(key).is_some() {
+            continue;
+        }
+        let value = value.trim();
+        let value = value
+            .strip_prefix('"')
+            .and_then(|v| v.strip_suffix('"'))
+            .or_else(|| value.strip_prefix('\'').and_then(|v| v.strip_suffix('\'')))
+            .unwrap_or(value);
+        std::env::set_var(key, value);
+    }
+}
+
+/// 启动早期预热 `<data_dir>/.env`：`--data-dir` > `PALLY_DATA_DIR` > `~/.pally`。
+///
+/// 必须在 `init_tracing` 之前调用——`PALLY_LOG` 这类只读一次的值才来得及生效。
+/// 之后 `Config::load` 会再按最终 data_dir 调一次（幂等：只补缺失键）。
+pub fn prime_env(data_dir: Option<PathBuf>) {
+    let dir = data_dir
+        .or_else(|| std::env::var_os("PALLY_DATA_DIR").map(PathBuf::from))
+        .unwrap_or_else(|| dirs_home().join(".pally"));
+    load_env_file(&dir);
+}
+
 impl Config {
     /// 从环境变量 + 配置文件加载；`data_dir` 不存在时创建。
     pub fn load(data_dir: Option<PathBuf>) -> Result<Self> {
@@ -131,6 +175,11 @@ impl Config {
         if let Ok(v) = std::env::var("PALLY_DATA_DIR") {
             cfg.data_dir = PathBuf::from(v);
         }
+        // `.env` 先注入（只补缺失键）→ 与真实环境变量同级，优先于 config.toml。
+        load_env_file(&cfg.data_dir);
+        // 先读文件再读环境变量：约定的优先级是「命令行 > 环境变量 > config.toml」，
+        // 反过来会让 `PALLY_ACCOUNT_URL` / `PALLY_MODEL_*` 被同一份 config.toml 静默覆盖。
+        cfg.load_file()?;
         if let Ok(v) = std::env::var("PALLY_WORK_DIR") {
             cfg.work_dir = PathBuf::from(v);
         }
@@ -161,7 +210,6 @@ impl Config {
         if let Ok(v) = std::env::var("PALLY_ACCOUNT_URL") {
             cfg.account.base_url = v.trim().to_string();
         }
-        cfg.load_file()?;
         cfg.validate()?;
         Ok(cfg)
     }
@@ -398,5 +446,40 @@ mod tests {
             "my-google-client"
         );
         assert!(!cfg.connectors.oauth.contains_key("outlook"));
+    }
+
+    // 配置优先级契约：进程环境 > `<data_dir>/.env` > config.toml
+    // （此前 load_file 在 env 之后执行，config.toml 会反向覆盖环境变量）。
+    #[test]
+    fn env_and_env_file_beat_config_file() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(
+            dir.path().join("config.toml"),
+            "[account]\nbase_url = \"http://from-file:1\"\n",
+        )
+        .expect("write config");
+        std::fs::write(
+            dir.path().join(".env"),
+            "# 注释与 export 前缀都应被支持\nexport PALLY_ACCOUNT_URL=\"http://from-envfile:3\"\nPALLY_MAX_STEPS=7\n",
+        )
+        .expect("write env");
+
+        std::env::remove_var("PALLY_ACCOUNT_URL");
+        std::env::remove_var("PALLY_MAX_STEPS");
+        let from_env_file = Config::load(Some(dir.path().to_path_buf())).expect("load");
+        assert_eq!(
+            from_env_file.account_base().as_deref(),
+            Some("http://from-envfile:3")
+        );
+        assert_eq!(from_env_file.max_steps, 7);
+
+        std::env::set_var("PALLY_ACCOUNT_URL", "http://from-env:2/");
+        let from_env = Config::load(Some(dir.path().to_path_buf())).expect("load");
+        std::env::remove_var("PALLY_ACCOUNT_URL");
+        std::env::remove_var("PALLY_MAX_STEPS");
+        assert_eq!(
+            from_env.account_base().as_deref(),
+            Some("http://from-env:2")
+        );
     }
 }

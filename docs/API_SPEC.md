@@ -110,19 +110,27 @@ sequenceDiagram
 - 设备 `device_secret` 只在 `POST /v1/device/register` 的响应里出现一次；服务端只存 SHA-256 哈希。
 - 撤销一台设备后，它已签发的票据在**下一次校验时**立刻失效（`pally device revoke`）。
 
-### 3.4 账户登录（设备授权码，ADR-0015）
+### 3.4 账户登录（直连 OAuth + 本机回环，ADR-0017）
 
-- CLI 是 public client（无 client secret）：`POST /v1/account/device/start` 由 CLI 调账户服务
-  `/api/auth/device/code`，返回 `device_code` / `user_code` / `verification_uri(_complete)` /
-  `expires_in` / `interval`，并在后台按 `interval` 轮询到用户批准。
-- 用户在浏览器打开 `verification_uri_complete`，登录后批准；会话 token 由
-  `apps/cli` 写入 Keychain（`account-session`），**不落配置、不进日志、不回给模块**。
+- CLI 是 public client（无 client secret）：`POST /v1/account/login/start { provider }`
+  会让 CLI 在 `127.0.0.1` 随机端口开一次性回调监听，返回
+  `<账户服务>/desktop/login?provider=…&port=…&state=…`。
+- 宿主用浏览器打开该地址：页面在账户服务同源下调 Better Auth 的
+  `/api/auth/sign-in/social`，**直接跳 provider 授权页**（没有设备码、没有批准页）；
+  授权完成后 `/desktop/complete` 用浏览器会话生成一次性令牌（5 分钟、哈希存库、用后即废），
+  302 回 `127.0.0.1:<port>/callback?token=…&state=…`。
+- CLI 校验 `state` 后用 `POST /api/auth/one-time-token/verify { token }` 换会话 token，
+  写入 Keychain（`account-session`），**不落配置、不进日志、不回给模块**。
+- `POST /v1/account/login/cancel`（原生专用）关掉本机回环监听；浏览器里没完成的授权自然过期。
 - `GET /v1/account/session` 只读本机缓存，返回 `{authenticated, email?, name?, image?,
   user_id?, expires_at?, base?}`；未登录为 `{authenticated:false}`。
 - `POST /v1/account/logout` 先调账户服务 `sign-out` 再删除本机条目；会话失效后
   `session` 回到未登录。
 - 账户服务未配置（`PALLY_ACCOUNT_URL` / `[account] base_url` 为空）时，
-  `device/start` 返回 `400 account_not_configured`，**不做本地假登录**。
+  `login/start` 返回 `400 account_not_configured`，**不做本地假登录**。
+- 账户服务另有公开端点 `GET /v1/auth/providers` → `{providers:[{id,label}]}`：
+  只列出**真正配置好的**第三方 OAuth 方式（未配置的不出现）。登录不提供邮箱口令入口；
+  环境变量取值见 [`apps/server/.env.example`](../apps/server/.env.example)。
 
 ---
 
@@ -144,9 +152,10 @@ sequenceDiagram
 | `grant.*` | —— | **不新增该方法族**：范围有限、可撤销、有期限的授权由 `federation.rule` / `federation.permit` 提供（判定见 `federation::authorize_share`）；签发与撤销入口是 CLI（`pally fed permit\|rule`），`federation.share` 只按已有授权逐字段放行；`PERMISSIONS.md` G-6 |
 | `connector.*` | `GET /v1/connectors`、`POST /v1/connector/connect`、`POST /v1/connector/disconnect`、`GET /v1/connector/mail/list` / `reminders/list` / `calendar/list`、`POST /v1/connector/health/sync` | 连接器授权与只读列表：授权落 `<data_dir>/connectors.json`，凭据只进 Keychain；未连接时列表端点返回 `403 connector_not_connected`。macOS Apple Mail / Calendar / Reminders + Gmail / Outlook（OAuth 2.0 设备码或 IMAP 账号密码；日历 / 提醒仍只有原生来源）。`health/sync` 原生专用、仅 iOS 壳调用：把 HealthKit 读到的数字对 `[[样本结束时间毫秒, 数值], …]` 按指标写入 `health_samples`（v18）——`metric` 缺省 `hrv_sdnn`（兼容旧壳），在册指标 `hrv_sdnn`（5–350 ms）/ `resting_hr`（20–250 bpm）/ `sleep_minutes`（1–1440 分钟），未知指标 400；≤400 条、40 天回看窗。供 `mood_check` / `heart_rate_check` / `sleep_check` 工具对照个人基线给参考 |
 | `resources` | `GET /v1/resources` | 本机资源**只读事实**：`{ model: {provider, model, base_url, offline}, plugins, tools: [{name, declared_risk, retryable}], storage: {data_dir, db_bytes, retention_days}, relay }`；不含密钥、不碰 Keychain（有没有 Key 走 `secret/status`），右侧工作面板「资源」页数据源（`shared/ui/COMPAT.md` C-70） |
+| `deliverables` | `GET /v1/deliverables?limit=` | 最近任务**交付的文件**（只读）：只收任务最终回复里引用、任务期间在工作区（`work_dir`）里产出的文件；生成脚本 / 中间产物等过程文件不列。右侧工作面板「资源」页数据源（`shared/ui/COMPAT.md` C-62） |
 | `device.*` | `POST /v1/device/register`、`GET /v1/device/list`、`POST /v1/device/revoke`、`POST /v1/device/heartbeat`、`POST /v1/device/pubkey` | 心跳与 Ed25519 公钥是控制面一部分；除 `heartbeat` 外均原生专用 |
 | `auth.ticket` | `POST /v1/auth/ticket` | 唯一无鉴权端点；响应附 E2E 根。设备票据与账户登录是两回事（前者只用于接回本机 CLI） |
-| `account.*` | `GET /v1/account/session`、`POST /v1/account/device/start`、`POST /v1/account/logout` | 账户登录（Better Auth，ADR-0015）。`session` 只回身份事实（`authenticated` / `email` / `name` / `expires_at`），**不含 token**；`device/start` 返回设备码与验证地址，CLI 在后台轮询并把会话写进 Keychain；`device/start` / `logout` 原生专用。订阅 / 配额不在这一层 |
+| `account.*` | `GET /v1/account/session`、`POST /v1/account/login/start`、`POST /v1/account/login/cancel`、`POST /v1/account/logout` | 账户登录（Better Auth，ADR-0017）。`session` 只回身份事实（`authenticated` / `email` / `name` / `expires_at`），**不含 token**；`login/start` 建本机回环监听并返回 provider 授权页地址，浏览器授权后一次性令牌回到本机，CLI 换会话写 Keychain；`login/cancel` 关掉监听。三者均原生专用；订阅 / 配额不在这一层 |
 | `secret.*` | `GET /v1/secret/status`、`POST /v1/secret/set`、`POST /v1/secret/clear` | 永不回明文；`set` / `clear` 原生专用 |
 | `model.import.*` | `GET /v1/model/import/scan`、`POST /v1/model/import/apply` | 两个端点都原生专用；`scan` 结果不含密钥 |
 | `audit.*` | `GET /v1/audit/list` | 只读，按任务内 `seq` 升序 |
@@ -598,8 +607,8 @@ CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息�
 | --- | --- | --- | --- |
 | `unauthorized` | 401 | `Authed` / `Synced` / `NativeOnly` 鉴权失败（除换票端点与 `federation/deliver` 外的所有端点） | `缺少或错误的 x-pally-token` |
 | `native_only` | 403 | `NativeOnly` 缺 `x-pally-native: 1` | `此接口只允许宿主原生界面调用（approval.*/secret.* 不对模块开放）` |
-| `account_not_configured` | 400 | `POST /v1/account/device/start` 未配置 `PALLY_ACCOUNT_URL` / `[account] base_url` | `未配置账户服务（…）` |
-| `account_unreachable` | 502 | `POST /v1/account/device/start` 调账户服务 `/api/auth/device/code` 失败 | 透出账户服务错误 |
+| `account_not_configured` | 400 | `POST /v1/account/login/start` 未配置账户服务（pally 进程环境 / `<data_dir>/.env` / `[account] base_url`；`apps/server/.env` 只给 wrangler dev 用） | `未配置账户服务：在 pally 进程环境设 PALLY_ACCOUNT_URL，或在 <data_dir>/.env 写 PALLY_ACCOUNT_URL=…，或在 <config.toml> 写 [account] base_url = "https://…"` |
+| `account_unreachable` | 502 | `POST /v1/account/login/start` 绑定本机回环端口失败（浏览器授权失败会由回环回调返回 HTML 错误） | 透出原因 |
 | `invalid_device_credentials` | 401 | `POST /v1/auth/ticket` 凭据无效（不区分不存在 / 凭据错 / 已撤销） | `设备凭据无效` |
 | `second_factor_required` | 400 | `approval.decide` 批准 R3 但缺 `second_factor` | `R3 动作需要二次认证` |
 | `not_found` | 404 | 目标不存在：`task.show`（`任务不存在`）、`approval.decide`（`审批请求不存在`）、`suggest.decide`（`建议不存在或已决定`）、`federation.deliver`（`发送方未登记或已撤销`）、`federation.mark-read`（`收件箱条目不存在`）、`device.heartbeat` / `device.pubkey`（`设备不存在或已撤销`） | 见括号 |

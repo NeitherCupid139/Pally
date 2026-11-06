@@ -80,9 +80,10 @@ export function StepR3(props: {
   name: import("nsh").Signal<string>
   pickTier: (id: TierId) => void
   selectedTierId: () => TierId
+  signedIn: () => boolean
 }) {
   // 纯展示块：块内不建信号，读 props 访问器保持响应式（C-28）
-  const { billingInterval, desktop, name, pickTier, selectedTierId } = props
+  const { billingInterval, desktop, name, pickTier, selectedTierId, signedIn } = props
   return (
     <>
   <View style={{ gap: 24 }}>
@@ -146,6 +147,12 @@ export function StepR3(props: {
       </View>
     </View>
 
+    <If when={!signedIn()}>
+      <Text style={{ fontSize: 13, lineHeight: 19, color: "#B42318" }}>
+        未登录：只能选择 Free。付费套餐需要登录后选择（点付费卡片会回到第 1 步登录）。
+      </Text>
+    </If>
+
     {/* 4 套餐卡片横向网格（SpaceXSI 经典 4 卡结构：Free / Go / Plus / Max） */}
     <View
       style={{
@@ -156,6 +163,8 @@ export function StepR3(props: {
     >
       {TIERS.map((t) => {
         const isSel = () => selectedTierId() === t.id
+        // 付费档挂账户：未登录只开放 Free（扣费与权益归属都在账户上）
+        const locked = () => !signedIn() && t.id !== "free"
         const price = () =>
           billingInterval() === "monthly"
             ? t.monthlyPrice
@@ -164,7 +173,9 @@ export function StepR3(props: {
           <View
             onPress={() => pickTier(t.id)}
             role="button"
+            accessibilityLabel={`${t.title} 套餐`}
             style={{
+              opacity: locked() ? 0.55 : 1,
               borderRadius: 20,
               backgroundColor: "#fff",
               borderWidth: isSel() ? 2 : 1,
@@ -224,6 +235,12 @@ export function StepR3(props: {
             <Text style={{ fontSize: 13, lineHeight: 18, color: "rgba(0,0,0,0.55)" }}>
               {t.subtitle}
             </Text>
+
+            <If when={locked()}>
+              <Text style={{ fontSize: 12.5, fontWeight: "500", color: "#B42318" }}>
+                需要登录
+              </Text>
+            </If>
 
             <View style={{ height: 1, backgroundColor: "rgba(0,0,0,0.06)" }} />
 

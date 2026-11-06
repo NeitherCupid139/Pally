@@ -96,3 +96,23 @@ test("本机任务按 bot 前缀显示真实助理名，且冒号不截断标题
   expect(tasks[1].bot.name).toBe("本机 pally")
   expect(tasks[1].title).toBe("临时任务")
 })
+
+test("未登录可以跳过登录继续，但套餐页只开放 Free", async () => {
+  const app = await open(ENTRY, { network: {} })
+  await app.waitFor("使用 Google 登录")
+
+  // 第 1 步：不登录也能继续（登录只是可选）
+  await app.press("跳过登录，继续")
+  await app.waitFor("连接你的应用")
+  await app.press("跳过，不连应用")
+  await app.waitFor("选择订阅套餐")
+
+  // 未登录：提示只有 Free，且默认档位不是付费档
+  expect(app.texts().join(" ")).toContain("只能选择 Free")
+  expect(app.shows("继续使用 Free")).toBe(true)
+
+  // 点付费档 → 回第 1 步登录，档位不被选中
+  await app.press("Plus 套餐")
+  await app.waitFor("使用 Google 登录")
+  expect(app.shows("继续使用 Plus")).toBe(false)
+})

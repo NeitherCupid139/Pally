@@ -1,74 +1,29 @@
 //! 账户与登录（Better Auth，服务端见 `apps/server/src/auth.ts`）。
 //!
 //! 只做**身份**：谁登录了、会话 token 与用户资料。订阅档位 / 配额不在这一层，
-//! 那属于私有插件（ADR-0014）。登录用 RFC 8628 设备授权码：
+//! 那属于私有插件（ADR-0014）。登录是「浏览器直连 OAuth + 本机回环一次性令牌」
+//! （ADR-0017）：
 //!
-//! 1. `POST /api/auth/device/code` 拿 `device_code` + `user_code`；
-//! 2. 用户在浏览器里登录并批准（`/device`）；
-//! 3. `POST /api/auth/device/token` 轮询到短期会话 token；
-//! 4. token 只进 OS Keychain（[`crate::secret`]），不落配置文件、不进日志。
+//! 1. CLI 在 `127.0.0.1` 随机端口开一个一次性回调监听，生成 state；
+//! 2. 浏览器打开 `<账户服务>/desktop/login?provider=…&port=…&state=…`，直接进
+//!    provider 的授权页；
+//! 3. 授权完成后服务端 `/desktop/complete` 生成一次性令牌并 302 回本机回环；
+//! 4. CLI 校验 state、用令牌换会话 token，写进 OS Keychain（[`crate::secret`]）。
 //!
-//! CLI 是 public client：不需要、也不保存 client secret。
+//! 没有设备码、没有人工批准页；token 不落配置文件、不进日志。
 
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
 
 use crate::config::Config;
 use crate::error::{Error, Result};
 use crate::secret::{SecretKind, Store};
 
-/// Better Auth 的 device grant 类型（RFC 8628）。
-const DEVICE_GRANT: &str = "urn:ietf:params:oauth:grant-type:device_code";
-/// CLI 的 public client id（与 `apps/server/src/auth.ts` 的 `CLI_CLIENT_ID` 一致）。
-pub const CLIENT_ID: &str = "pally-cli";
-
-/// 设备授权码请求的响应。
-#[derive(Debug, Clone, Deserialize)]
-pub struct DeviceStart {
-    pub device_code: String,
-    pub user_code: String,
-    pub verification_uri: String,
-    #[serde(default)]
-    pub verification_uri_complete: Option<String>,
-    #[serde(default = "default_expires_in")]
-    pub expires_in: u64,
-    #[serde(default = "default_interval")]
-    pub interval: u64,
-}
-
-fn default_expires_in() -> u64 {
-    1800
-}
-fn default_interval() -> u64 {
-    5
-}
-
-impl DeviceStart {
-    /// 用户在浏览器里打开的地址（优先带 code 的完整地址）。
-    pub fn open_url(&self) -> &str {
-        self.verification_uri_complete
-            .as_deref()
-            .unwrap_or(&self.verification_uri)
-    }
-}
-
-/// 轮询一次的结局。
-#[derive(Debug, Clone)]
-pub enum Poll {
-    /// 用户还没批准，按 interval 继续。
-    Pending,
-    /// 轮询太快：把间隔 +5 秒继续。
-    SlowDown,
-    /// 用户拒绝。
-    Denied,
-    /// 设备码过期。
-    Expired,
-    /// 其他错误（网络 / 服务端）。
-    Failed(String),
-    /// 已批准：拿到会话 token。
-    Granted { access_token: String },
-}
+/// 等浏览器完成授权的上限。
+const LOGIN_TIMEOUT_SECS: u64 = 300;
 
 /// 已登录会话（整段 JSON 存 Keychain 的 `account-session` 条目）。
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -134,9 +89,12 @@ fn require_base(cfg: &Config, override_base: Option<&str>) -> Result<String> {
         .map(str::to_string)
         .or_else(|| cfg.account_base());
     let Some(base) = raw else {
-        return Err(Error::config(
-            "未配置账户服务：设置 PALLY_ACCOUNT_URL，或在 config.toml 写 [account] base_url = \"https://…\"",
-        ));
+        return Err(Error::config(format!(
+            "未配置账户服务：在 pally 进程环境设 PALLY_ACCOUNT_URL，或在 {} 写 PALLY_ACCOUNT_URL=…，\
+             或在 {} 写 [account] base_url = \"https://…\"（apps/server/.env 只给 wrangler dev 用）",
+            cfg.data_dir.join(".env").display(),
+            cfg.config_file().display()
+        )));
     };
     let parsed = reqwest::Url::parse(&base)
         .map_err(|_| Error::config(format!("账户服务地址不是合法 URL：{base}")))?;
@@ -175,53 +133,173 @@ async fn post_json(
     Ok((status, value))
 }
 
-/// 请求设备码。
-pub async fn start(base: &str) -> Result<DeviceStart> {
+/// 发起一次直连 OAuth 登录：开本机回环监听，返回浏览器应打开的地址。
+pub async fn begin(
+    cfg: &Config,
+    base_override: Option<&str>,
+    provider: &str,
+) -> Result<PendingLogin> {
+    let base = require_base(cfg, base_override)?;
+    let listener = TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .map_err(|e| Error::config(format!("登录回环端口绑定失败：{e}")))?;
+    let port = listener
+        .local_addr()
+        .map_err(|e| Error::config(format!("登录回环端口读取失败：{e}")))?
+        .port();
+    let state = uuid::Uuid::new_v4().simple().to_string();
+    let url = format!("{base}/desktop/login?provider={provider}&port={port}&state={state}");
+    Ok(PendingLogin {
+        url,
+        state,
+        base,
+        listener,
+    })
+}
+
+/// 在途登录：浏览器完成授权后经回环回调交来一次性令牌。
+pub struct PendingLogin {
+    /// 交给宿主 / 终端打开的地址（已带 provider / port / state）。
+    pub url: String,
+    state: String,
+    base: String,
+    listener: TcpListener,
+}
+
+impl PendingLogin {
+    /// 等到浏览器回调（或超时），成功时把会话写进 Keychain。
+    pub async fn wait(self) -> Result<AccountSession> {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(LOGIN_TIMEOUT_SECS);
+        loop {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                return Err(Error::config("登录超时（浏览器未完成授权）"));
+            }
+            let (mut stream, _) = tokio::time::timeout(remaining, self.listener.accept())
+                .await
+                .map_err(|_| Error::config("登录超时（浏览器未完成授权）"))?
+                .map_err(|e| Error::config(format!("登录回调连接失败：{e}")))?;
+            let mut buf = vec![0u8; 8192];
+            let Ok(Ok(n)) =
+                tokio::time::timeout(Duration::from_secs(5), stream.read(&mut buf)).await
+            else {
+                continue;
+            };
+            let req = String::from_utf8_lossy(&buf[..n]).to_string();
+            let path = req
+                .lines()
+                .next()
+                .and_then(|line| line.split_whitespace().nth(1))
+                .unwrap_or("")
+                .to_string();
+            let Some(query) = path.split_once("/callback?").map(|(_, q)| q) else {
+                respond(&mut stream, 404, "无效的回调").await;
+                continue;
+            };
+            let params = parse_query(query);
+            if params.get("state").map(String::as_str) != Some(self.state.as_str()) {
+                respond(&mut stream, 400, "state 不匹配，已拒绝").await;
+                continue;
+            }
+            let Some(token) = params.get("token") else {
+                respond(&mut stream, 400, "缺少一次性令牌").await;
+                continue;
+            };
+            match verify_token(&self.base, token).await {
+                Ok(session) => {
+                    respond(&mut stream, 200, "登录完成，可以关闭此页回到 Pally。").await;
+                    return Ok(session);
+                }
+                Err(e) => {
+                    respond(&mut stream, 400, "登录未完成，请回到 Pally 重试。").await;
+                    return Err(e);
+                }
+            }
+        }
+    }
+}
+
+fn parse_query(query: &str) -> std::collections::HashMap<String, String> {
+    query
+        .split('&')
+        .filter_map(|pair| pair.split_once('='))
+        .map(|(k, v)| (pct_decode(k), pct_decode(v)))
+        .collect()
+}
+
+/// `%XX` / `+` 解码（回调只带 URL-safe 值，够用且不引依赖）。
+fn pct_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'%' if i + 2 < bytes.len() => {
+                let hex = std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("");
+                if let Ok(v) = u8::from_str_radix(hex, 16) {
+                    out.push(v);
+                    i += 3;
+                    continue;
+                }
+                out.push(b'%');
+                i += 1;
+            }
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            b => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+async fn respond(stream: &mut tokio::net::TcpStream, status: u16, message: &str) {
+    let body =
+        format!("<!doctype html><meta charset=\"utf-8\"><title>Pally</title><p>{message}</p>");
+    let head = format!(
+        "HTTP/1.1 {status} Error\r\ncontent-type: text/html; charset=utf-8\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+        body.len()
+    );
+    let _ = stream.write_all(head.as_bytes()).await;
+    let _ = stream.write_all(body.as_bytes()).await;
+    let _ = stream.shutdown().await;
+}
+
+/// 用一次性令牌换会话 token（Better Auth `one-time-token/verify`，令牌用后即废）。
+async fn verify_token(base: &str, token: &str) -> Result<AccountSession> {
     let client = http_client()?;
-    let url = format!("{base}/api/auth/device/code");
-    let body = serde_json::json!({
-        "client_id": CLIENT_ID,
-        "scope": "openid profile email",
-    });
-    let (status, value) = post_json(&client, &url, &body).await?;
+    let url = format!("{base}/api/auth/one-time-token/verify");
+    let (status, value) = post_json(&client, &url, &serde_json::json!({ "token": token })).await?;
     if !status.is_success() {
         let msg = value["message"]
             .as_str()
             .or_else(|| value["error"].as_str())
-            .unwrap_or("设备码签发失败");
-        return Err(Error::config(format!("账户服务拒绝：{msg}")));
+            .unwrap_or("一次性令牌无效或已过期");
+        return Err(Error::config(format!("登录失败：{msg}")));
     }
-    serde_json::from_value(value).map_err(|e| Error::config(format!("设备码响应格式不符：{e}")))
-}
-
-/// 轮询一次令牌端点。
-pub async fn poll(base: &str, device_code: &str) -> Result<Poll> {
-    let client = http_client()?;
-    let url = format!("{base}/api/auth/device/token");
-    let body = serde_json::json!({
-        "grant_type": DEVICE_GRANT,
-        "device_code": device_code,
-        "client_id": CLIENT_ID,
-    });
-    let (status, value) = post_json(&client, &url, &body).await?;
-    if status.is_success() {
-        let token = value["access_token"]
+    let user = &value["user"];
+    let session_token = value["session"]["token"]
+        .as_str()
+        .ok_or_else(|| Error::config("登录响应缺少会话 token"))?
+        .to_string();
+    let s = AccountSession {
+        base: base.to_string(),
+        token: session_token,
+        user_id: user["id"].as_str().unwrap_or_default().to_string(),
+        email: user["email"].as_str().unwrap_or_default().to_string(),
+        name: user["name"].as_str().unwrap_or_default().to_string(),
+        image: user["image"].as_str().map(str::to_string),
+        expires_at: value["session"]["expiresAt"]
             .as_str()
-            .ok_or_else(|| Error::config("设备授权响应缺少 access_token"))?;
-        return Ok(Poll::Granted {
-            access_token: token.to_string(),
-        });
-    }
-    Ok(match value["error"].as_str().unwrap_or("") {
-        "authorization_pending" => Poll::Pending,
-        "slow_down" => Poll::SlowDown,
-        "access_denied" => Poll::Denied,
-        "expired_token" => Poll::Expired,
-        other => {
-            let desc = value["error_description"].as_str().unwrap_or(other);
-            Poll::Failed(format!("{other}: {desc}"))
-        }
-    })
+            .unwrap_or_default()
+            .to_string(),
+    };
+    save(&s)?;
+    Ok(s)
 }
 
 /// 用 session token 取当前用户；失效返回 `Ok(None)`。
@@ -250,67 +328,23 @@ async fn fetch_user(base: &str, token: &str) -> Result<Option<serde_json::Value>
     Ok(Some(value))
 }
 
-async fn session_from_token(base: &str, access_token: String) -> Result<AccountSession> {
-    let Some(value) = fetch_user(base, &access_token).await? else {
-        return Err(Error::config("设备已批准，但会话查询失败（token 无效）"));
-    };
-    let user = &value["user"];
-    let s = AccountSession {
-        base: base.to_string(),
-        token: access_token,
-        user_id: user["id"].as_str().unwrap_or_default().to_string(),
-        email: user["email"].as_str().unwrap_or_default().to_string(),
-        name: user["name"].as_str().unwrap_or_default().to_string(),
-        image: user["image"].as_str().map(str::to_string),
-        expires_at: value["session"]["expiresAt"]
-            .as_str()
-            .unwrap_or_default()
-            .to_string(),
-    };
-    save(&s)?;
-    Ok(s)
-}
-
-/// 终端登录：打印设备码、打开浏览器、轮询到批准。
+/// 终端登录：打开浏览器（provider 授权页），等回环回调后写 Keychain。
 pub async fn login(
     cfg: &Config,
     base_override: Option<&str>,
+    provider: &str,
     open_browser: bool,
 ) -> Result<AccountSession> {
-    let base = require_base(cfg, base_override)?;
-    let start = start(&base).await?;
-    println!("在浏览器打开：{}", start.verification_uri);
-    println!("输入设备码：{}", start.user_code);
+    let pending = begin(cfg, base_override, provider).await?;
+    println!("在浏览器打开：{}", pending.url);
     if open_browser {
-        if let Err(e) = open_in_browser(start.open_url()) {
+        if let Err(e) = open_in_browser(&pending.url) {
             eprintln!("（无法自动打开浏览器：{e}；请手动访问上面的地址）");
         }
     }
-    let s = wait_for_approval(&base, &start).await?;
+    let s = pending.wait().await?;
     println!("已登录：{}（{}）", s.email, s.base);
     Ok(s)
-}
-
-/// 轮询到用户批准（或失败），成功时写 Keychain。IPC 的 `device/start` 用它在后台完成。
-pub async fn wait_for_approval(base: &str, start: &DeviceStart) -> Result<AccountSession> {
-    let deadline = std::time::Instant::now() + Duration::from_secs(start.expires_in.max(60));
-    let mut interval = start.interval.max(1);
-    loop {
-        if std::time::Instant::now() >= deadline {
-            return Err(Error::config("设备码已过期，请重新登录"));
-        }
-        tokio::time::sleep(Duration::from_secs(interval)).await;
-        match poll(base, &start.device_code).await? {
-            Poll::Granted { access_token } => {
-                return session_from_token(base, access_token).await;
-            }
-            Poll::Pending => {}
-            Poll::SlowDown => interval += 5,
-            Poll::Denied => return Err(Error::config("登录被拒绝")),
-            Poll::Expired => return Err(Error::config("设备码已过期，请重新登录")),
-            Poll::Failed(msg) => return Err(Error::config(format!("登录失败：{msg}"))),
-        }
-    }
 }
 
 /// 核对当前会话：读 Keychain → 服务端验一次；失效则清掉本机条目。
@@ -380,16 +414,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn device_start_prefers_complete_url() {
-        let start = DeviceStart {
-            device_code: "dc".into(),
-            user_code: "ABCD".into(),
-            verification_uri: "http://x/device".into(),
-            verification_uri_complete: Some("http://x/device?user_code=ABCD".into()),
-            expires_in: 1800,
-            interval: 5,
-        };
-        assert_eq!(start.open_url(), "http://x/device?user_code=ABCD");
+    fn callback_query_is_parsed_and_decoded() {
+        let params = parse_query("state=abc-123&token=xy%2Fz%2Bq&empty=");
+        assert_eq!(params.get("state").map(String::as_str), Some("abc-123"));
+        assert_eq!(params.get("token").map(String::as_str), Some("xy/z+q"));
+        assert_eq!(params.get("empty").map(String::as_str), Some(""));
     }
 
     #[test]

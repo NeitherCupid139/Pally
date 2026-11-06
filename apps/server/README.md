@@ -33,12 +33,15 @@
 | `POST /v1/device/heartbeat` | `{ device_ticket?, device_id? }` | 刷新 `last_seen`；带票据时票据即鉴权，否则按 owner 路径传 `device_id` |
 | `POST /v1/device/pubkey` | `{ device_id, pubkey }` | 写 Ed25519 公钥；`pubkey` 必须是 64 hex（32 字节） |
 | `POST /v1/auth/ticket` | `{ device_id, device_secret }` | 唯一无鉴权端点（凭据即鉴权）；返回 `ticket` / `expires_at`（毫秒）/ `e2e_root` |
-| `ANY /api/auth/*` | Better Auth | 账户登录（OAuth）、会话、`/device/code` 与 `/device/token`（RFC 8628，供 CLI 轮询）；见 ADR-0015 |
-| `GET /device` | — | 设备授权验证页：已登录用户确认设备码后批准 / 拒绝 |
+| `ANY /api/auth/*` | Better Auth | 账户登录（OAuth）、会话、`one-time-token`（直连登录的一次性令牌）；见 ADR-0017 |
+| `GET /v1/auth/providers` | — | `data: { providers: [{ id, label }] }`：已配置的 OAuth 登录方式（公开端点，供客户端只渲染真实可用的入口） |
+| `GET /desktop/login` | `provider` / `port` / `state` | 直连 OAuth 落地页：跳到 provider 授权页，完全授权后回到 `/desktop/complete` |
+| `GET /desktop/complete` | `port` / `state` | 生成一次性令牌并 302 回 `127.0.0.1:<port>/callback`（CLI 用它换会话） |
 
 - 注册携带已存在的 `device_id` 不覆盖旧凭据（INSERT 冲突即失败）。
 - 换票失败统一 401，不区分「不存在 / 凭据错 / 已撤销」，避免给探测者喂信息。
 - 错误码：`bad_request` 400、`unauthorized` 401、`not_found` 404、`internal` 500。
+- 环境变量清单与取值见 [`.env.example`](.env.example)（本地 `cp .env.example .env` 后 `wrangler dev` 自动读取）。
 
 ### 票据
 

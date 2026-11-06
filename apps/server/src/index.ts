@@ -19,9 +19,9 @@
 
 import { Hono } from "hono"
 import { TunnelDO, authorizeDevice } from "./tunnel"
-import { createAuth } from "./auth"
+import { configuredProviders, createAuth } from "./auth"
 import { billingEntitlements, dodoCheckout, dodoWebhook } from "./billing"
-import { devicePage } from "./device-page"
+import { completePage, loginPage } from "./desktop-login"
 
 // 环境绑定类型由 `wrangler types --env-interface RelayEnv` 生成
 // （worker-configuration.d.ts）：DB（D1 控制面）+ TUNNEL（DO 数据面）。
@@ -154,11 +154,46 @@ async function issueTicket(
 const app = new Hono<{ Bindings: RelayEnv }>()
 
 // 账户与登录（Better Auth）：身份层，不做订阅 / 配额判定。
-// `/api/auth/*` 是 Better Auth 自己的端点族；`/device` 是设备授权验证页。
+// `/api/auth/*` 是 Better Auth 自己的端点族；`/desktop/{login,complete}` 是
+// 「浏览器直连 OAuth + 本机回环一次性令牌」的落地页（ADR-0017）。
 app.on(["GET", "POST"], "/api/auth/*", (c) =>
   createAuth(c.env, c.req.url).handler(c.req.raw),
 )
-app.get("/device", (c) => c.html(devicePage(c.env)))
+
+/** `port` / `state` 只接受固定形状，避免被当成开放重定向或注入点。 */
+function desktopCallbackParams(
+  portRaw: string | undefined,
+  stateRaw: string | undefined,
+): { port: number; state: string } | null {
+  const port = Number(portRaw)
+  const state = stateRaw ?? ""
+  const okPort = Number.isInteger(port) && port >= 1024 && port <= 65535
+  const okState = /^[A-Za-z0-9_-]{16,128}$/.test(state)
+  return okPort && okState ? { port, state } : null
+}
+
+app.get("/desktop/login", (c) => {
+  const params = desktopCallbackParams(c.req.query("port"), c.req.query("state"))
+  const provider = c.req.query("provider") ?? ""
+  if (!params || !/^[a-z0-9-]{1,32}$/.test(provider)) {
+    return err("bad_request", "登录参数不合法", 400)
+  }
+  if (!configuredProviders(c.env).some((p) => p.id === provider)) {
+    return err("bad_request", "未配置的登录方式", 400)
+  }
+  return c.html(loginPage(provider, params.port, params.state))
+})
+
+app.get("/desktop/complete", (c) => {
+  const params = desktopCallbackParams(c.req.query("port"), c.req.query("state"))
+  if (!params) return err("bad_request", "登录参数不合法", 400)
+  return c.html(completePage(params.port, params.state))
+})
+
+/** 登录方式发现（公开端点）：模块 / 自建客户端据此只显示真实可用的登录入口。 */
+app.get("/v1/auth/providers", (c) => {
+  return ok({ providers: configuredProviders(c.env) })
+})
 
 app.get("/v1/health", (c) => ok({ contract_version: SCHEMA_VERSION, control_plane: "d1" }))
 

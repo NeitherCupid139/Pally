@@ -400,13 +400,15 @@ final class IPCClient {
         }
     }
 
-    // ---------- 账户（Better Auth 设备授权码）----------
+    // ---------- 账户（Better Auth，直连 OAuth）----------
 
-    /// 发起登录：CLI 向账户服务要设备码，并在后台等用户批准。
-    func accountDeviceStart(
+    /// 发起登录：CLI 建本机回环监听并返回 provider 授权页地址。
+    func accountLoginStart(
+        provider: String,
         completion: @escaping (Result<[String: Any], IPCError>) -> Void
     ) {
-        request("POST", "v1/account/device/start", body: [:], nativeOnly: true) { result in
+        request("POST", "v1/account/login/start", body: ["provider": provider], nativeOnly: true) {
+            result in
             switch result {
             case .failure(let e): completion(.failure(e))
             case .success(let obj):
@@ -415,7 +417,16 @@ final class IPCClient {
         }
     }
 
-    /// 登出：撤销服务端会话并删除 CLI 的 Keychain 条目。
+    /// 取消在途登录：关掉 CLI 的回环监听（已写入的会话不动）。
+    func accountLoginCancel(completion: @escaping (Result<Void, IPCError>) -> Void) {
+        request("POST", "v1/account/login/cancel", body: [:], nativeOnly: true) { result in
+            switch result {
+            case .failure(let e): completion(.failure(e))
+            case .success: completion(.success(()))
+            }
+        }
+    }
+
     func accountLogout(completion: @escaping (Result<Void, IPCError>) -> Void) {
         request("POST", "v1/account/logout", body: [:], nativeOnly: true) { result in
             switch result {

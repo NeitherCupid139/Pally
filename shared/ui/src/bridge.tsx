@@ -117,19 +117,50 @@ export interface LiveAccount {
 }
 
 export const liveAccount = signal<LiveAccount | null>(null)
-/** 登录流程在途（已拉起浏览器，等用户批准）。 */
+/** 登录流程在途（已打开浏览器，等授权回调）。 */
 export const accountLoginPending = signal(false)
-/** 登录失败原因（设备码过期 / 服务未配置 / 用户拒绝）。 */
+/** 登录失败原因（未配置 / 回调超时 / 用户取消）。 */
 export const accountError = signal<string | null>(null)
+/** 本次登录的授权页地址：浏览器没弹出来 / 被关掉时由用户手动重开。 */
+export interface AccountLoginPrompt {
+  uri: string
+  expiresIn: number
+}
+export const accountLoginPrompt = signal<AccountLoginPrompt | null>(null)
+let loginTimer = 0
+const clearLoginTimer = () => {
+  clearTimeout(loginTimer)
+  loginTimer = 0
+}
 
-/** 发起设备授权码登录：宿主打开浏览器，CLI 后台轮询到批准后快照会更新。 */
-export function accountLogin() {
+/** 发起直连 OAuth 登录：宿主打开 provider 授权页，授权完成后 CLI 收到回调。 */
+export function accountLogin(provider: string) {
+  clearLoginTimer()
   accountLoginPending.set(true)
+  accountLoginPrompt.set(null)
   accountError.set(null)
-  bridgeCommand("accountLogin")
+  bridgeCommand("accountLogin", { provider })
+}
+
+/** 重新打开浏览器（浏览器被关掉 / 没自动弹出时由宿主再打开一次）。 */
+export function accountReopenLogin() {
+  if (!accountLoginPrompt()) return
+  accountError.set(null)
+  bridgeCommand("accountReopenLogin")
+}
+
+/** 取消这次登录：中止 CLI 的后台轮询，并清掉本地在途状态。 */
+export function accountLoginCancel() {
+  clearLoginTimer()
+  bridgeCommand("accountLoginCancel")
+  accountLoginPending.set(false)
+  accountLoginPrompt.set(null)
+  accountError.set(null)
 }
 
 export function accountLogout() {
+  clearLoginTimer()
+  accountLoginPrompt.set(null)
   bridgeCommand("accountLogout")
 }
 
@@ -578,10 +609,56 @@ export function PallyBridgeView() {
     },
     onAccountResult: (data: string) => {
       try {
-        const r = JSON.parse(data) as { ok?: boolean; error?: string | null }
+        const r = JSON.parse(data) as {
+          ok?: boolean
+          pending?: boolean
+          cancelled?: boolean
+          verification_uri?: string
+          expires_in?: number
+          browser_opened?: boolean
+          error?: string | null
+        }
+        if (r.cancelled) {
+          clearLoginTimer()
+          accountLoginPending.set(false)
+          accountLoginPrompt.set(null)
+          accountError.set(null)
+          return
+        }
+        if (r.pending && !r.verification_uri) {
+          // 重新打开失败：保持在途，只刷新错误提示。
+          accountLoginPending.set(true)
+          accountError.set(r.error || "无法打开浏览器，请点「重新打开浏览器」")
+          return
+        }
+        if (r.pending && r.verification_uri) {
+          const prompt = {
+            uri: r.verification_uri,
+            expiresIn: r.expires_in ?? 600,
+          }
+          accountLoginPrompt.set(prompt)
+          accountLoginPending.set(true)
+          // 宿主负责打开浏览器；打不开时如实说，并留「重新打开浏览器」按钮。
+          accountError.set(
+            r.browser_opened === false ? "无法自动打开浏览器，请点「重新打开浏览器」" : null,
+          )
+          clearLoginTimer()
+          loginTimer = setTimeout(
+            () => {
+              if (!accountLoginPending()) return
+              accountLoginPending.set(false)
+              accountError.set("登录超时（授权页没有完成），请重试")
+            },
+            prompt.expiresIn * 1000,
+          )
+          return
+        }
+        clearLoginTimer()
         accountLoginPending.set(false)
+        if (r.ok) accountLoginPrompt.set(null)
         accountError.set(r.ok ? null : r.error || "登录失败")
       } catch {
+        clearLoginTimer()
         accountLoginPending.set(false)
         accountError.set("登录失败")
       }
@@ -674,6 +751,8 @@ export function bridgeCommand(
     | "connectorConnect"
     | "connectorDisconnect"
     | "accountLogin"
+    | "accountReopenLogin"
+    | "accountLoginCancel"
     | "accountLogout",
   args?: unknown,
 ) {

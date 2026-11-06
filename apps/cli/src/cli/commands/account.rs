@@ -10,11 +10,14 @@ use crate::error::Result;
 
 #[derive(Subcommand)]
 pub enum AccountCmd {
-    /// 设备授权码登录：终端显示设备码，浏览器里完成 OAuth 并批准
+    /// 直连 OAuth 登录：浏览器打开 provider 授权页，授权后自动回到终端
     Login {
         /// 覆盖账户服务基址（默认取 PALLY_ACCOUNT_URL / config.toml [account]）
         #[arg(long)]
         base: Option<String>,
+        /// 登录方式（服务端已配置的 provider id，如 github / google / microsoft）
+        #[arg(long, default_value = "github")]
+        provider: String,
         /// 不自动打开浏览器（无桌面环境 / 远程终端）
         #[arg(long)]
         no_open: bool,
@@ -27,8 +30,12 @@ pub enum AccountCmd {
 
 pub async fn run(cfg: Config, cmd: AccountCmd) -> Result<()> {
     match cmd {
-        AccountCmd::Login { base, no_open } => {
-            account::login(&cfg, base.as_deref(), !no_open).await?;
+        AccountCmd::Login {
+            base,
+            provider,
+            no_open,
+        } => {
+            account::login(&cfg, base.as_deref(), &provider, !no_open).await?;
             Ok(())
         }
         AccountCmd::Status => match account::refresh().await? {

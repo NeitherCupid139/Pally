@@ -63,7 +63,7 @@
 | `federation_inbox` | 跨 Bot 收件 | 收件箱（白名单字段原样 JSON，按不可信输入处理） | `pally fed inbox` |
 | `federation_outbox` | 跨 Bot 出站 | 待发 / 已发信封（`sent_at` 为空 = 待发） | `/v1/federation/send` 落队 |
 | `UsageRecord` | PRD §7.1 | `usage_records` | 每次模型调用一条：provider/model/input/output/cache/total/cost（只存数字，不落正文）；`pally usage` 与 `GET /v1/usage` 聚合 |
-| `user` / `session` / `account` / `verification` / `deviceCode` | ADR-0015（Better Auth） | `apps/server/schema.sql`（D1）；日期存 ISO-8601 文本，布尔存 0/1 | 登录身份与设备授权码；**不含**订阅 / 配额 / 计费字段 |
+| `user` / `session` / `account` / `verification` / `deviceCode` | ADR-0015 / ADR-0017（Better Auth） | `apps/server/schema.sql`（D1）；日期存 ISO-8601 文本，布尔存 0/1 | 登录身份（OAuth 会话 + 一次性令牌）；`deviceCode` 表随设备码流程停用而保留（不再写入）；**不含**订阅 / 配额 / 计费字段 |
 
 > 说明：`AuditRecord` 没有独立表，`pally audit` / `audit.list` 直接读 `task_events`
 > （见 `apps/cli/src/api/mod.rs` 的 `EventView`）。这是有意的复用，不是遗漏。

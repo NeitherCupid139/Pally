@@ -14,13 +14,14 @@
 //   GET  /v1/usage
 //   GET  /v1/plugins
 //   GET  /v1/resources
+//   GET  /v1/deliverables
 //   GET  /v1/approval/list   POST /v1/approval/decide
 //   GET  /v1/secret/status   POST /v1/secret/set | /v1/secret/clear
 //   POST /v1/device/register | /v1/device/revoke | /v1/device/heartbeat | /v1/device/pubkey
 //   GET  /v1/device/list
 //   POST /v1/auth/ticket
 //   GET  /v1/account/session
-//   POST /v1/account/device/start | /v1/account/logout   （原生专用）
+//   POST /v1/account/login/start { provider } | /v1/account/login/cancel | /v1/account/logout   （原生专用）
 //   GET  /v1/model/import/scan  POST /v1/model/import/apply
 //   POST /v1/policy/evaluate
 //   GET  /v1/connectors   POST /v1/connector/connect | /v1/connector/disconnect

@@ -12,7 +12,7 @@
 //! CLI 未运行时轮询静默失败，模块保持 mock 演示。
 
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
 use nsh_platform_macos::objc2::rc::Retained;
@@ -38,8 +38,16 @@ pub fn register(components: &nsh_platform_macos::Components) {
                 NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(0.0, 0.0)),
             );
             let stop = Arc::new(AtomicBool::new(false));
+            let login_gen = Arc::new(AtomicU64::new(0));
+            let login_url = Arc::new(std::sync::Mutex::new(None::<String>));
             spawn_poll(ctx.clone(), Arc::clone(&stop));
-            Box::new(PallyBridge { ctx, view, stop })
+            Box::new(PallyBridge {
+                ctx,
+                view,
+                stop,
+                login_gen,
+                login_url,
+            })
         }),
     );
 }
@@ -49,6 +57,10 @@ pub struct PallyBridge {
     view: Retained<NSView>,
     /// 组件卸载（Drop）时让轮询线程退出。
     stop: Arc<AtomicBool>,
+    /// 登录轮次：`accountLogin` 每次 +1，旧的在途线程看到代数不一致就退出。
+    login_gen: Arc<AtomicU64>,
+    /// 本次登录的验证地址（页面被关掉后「重新打开浏览器」用）。
+    login_url: Arc<std::sync::Mutex<Option<String>>>,
 }
 
 impl Drop for PallyBridge {
@@ -443,33 +455,69 @@ impl NativeComponent for PallyBridge {
                     }
                 });
             }
-            // 账户登录（Better Auth 设备授权码）：CLI 发起并后台轮询，
-            // 宿主只负责打开浏览器与等待状态（模块不接触 token）。
+            // 账户登录：CLI 建本机回环监听并返回 provider 授权页地址；宿主打开
+            // 浏览器、等回调（模块不接触 token，也不具备 openUrl 能力）。
             "accountLogin" => {
+                let provider = args["provider"].as_str().unwrap_or("github").to_string();
                 let ctx = self.ctx.clone();
+                let gen = self.login_gen.fetch_add(1, Ordering::Relaxed) + 1;
+                let login_gen = Arc::clone(&self.login_gen);
+                let login_url = Arc::clone(&self.login_url);
                 std::thread::spawn(move || {
-                    let result = (|| -> Result<(), String> {
+                    // Ok(true) = 已登录；Ok(false) = 被取消（静默退出）；Err = 失败。
+                    let result = (|| -> Result<bool, String> {
                         let ep = ipc::Endpoint::discover()?;
-                        let resp =
-                            ipc::request(&ep, "POST", "/v1/account/device/start", None, true)?;
-                        let url = resp["data"]["verification_uri_complete"]
+                        let body = json!({ "provider": provider });
+                        let resp = ipc::request(
+                            &ep,
+                            "POST",
+                            "/v1/account/login/start",
+                            Some(&body),
+                            true,
+                        )?;
+                        let url = resp["data"]["url"]
                             .as_str()
-                            .or_else(|| resp["data"]["verification_uri"].as_str())
-                            .ok_or("设备授权响应缺少验证地址")?
+                            .ok_or("登录响应缺少授权地址")?
                             .to_string();
-                        let _ = std::process::Command::new("open").arg(&url).spawn();
-                        for _ in 0..300 {
+                        let expires = 300;
+                        if let Ok(mut slot) = login_url.lock() {
+                            *slot = Some(url.clone());
+                        }
+                        let opened = std::process::Command::new("open")
+                            .arg(&url)
+                            .status()
+                            .map(|s| s.success())
+                            .unwrap_or(false);
+                        ctx.emit(
+                            "accountResult",
+                            serde_json::Value::String(
+                                json!({
+                                    "ok": true,
+                                    "pending": true,
+                                    "verification_uri": url,
+                                    "expires_in": expires,
+                                    "browser_opened": opened,
+                                    "error": null,
+                                })
+                                .to_string(),
+                            ),
+                        );
+                        for _ in 0..expires / 2 {
                             std::thread::sleep(std::time::Duration::from_secs(2));
+                            if login_gen.load(Ordering::Relaxed) != gen {
+                                return Ok(false);
+                            }
                             let s = ipc::request(&ep, "GET", "/v1/account/session", None, false)?;
                             if s["data"]["authenticated"].as_bool() == Some(true) {
-                                return Ok(());
+                                return Ok(true);
                             }
                         }
-                        Err("登录超时（设备码可能已过期，请重试）".to_string())
+                        Err("登录超时（未完成授权，请重试）".to_string())
                     })();
                     let payload = match result {
-                        Ok(()) => json!({ "ok": true, "error": null }),
-                        Err(e) => json!({ "ok": false, "error": e }),
+                        Ok(true) => json!({ "ok": true, "pending": false, "error": null }),
+                        Ok(false) => return, // 取消由 `accountLoginCancel` 上报
+                        Err(e) => json!({ "ok": false, "pending": false, "error": e }),
                     };
                     ctx.emit(
                         "accountResult",
@@ -480,6 +528,53 @@ impl NativeComponent for PallyBridge {
                             ctx.emit("snapshot", serde_json::Value::String(snap));
                         }
                     }
+                });
+            }
+            // 重新打开登录页：浏览器被关掉 / 没弹出来时，用同一地址再开一次。
+            "accountReopenLogin" => {
+                let Some(url) = self.login_url.lock().ok().and_then(|g| g.clone()) else {
+                    return;
+                };
+                let ctx = self.ctx.clone();
+                std::thread::spawn(move || {
+                    let ok = std::process::Command::new("open")
+                        .arg(&url)
+                        .status()
+                        .map(|s| s.success())
+                        .unwrap_or(false);
+                    if !ok {
+                        let payload = json!({
+                            "ok": false,
+                            "pending": true,
+                            "error": format!("无法打开浏览器，请手动访问 {url}"),
+                        });
+                        ctx.emit(
+                            "accountResult",
+                            serde_json::Value::String(payload.to_string()),
+                        );
+                    }
+                });
+            }
+            // 取消在途登录：让轮询线程退出，并让 CLI 关掉本机回环监听。
+            // （浏览器里没完成的授权会自然过期。）
+            "accountLoginCancel" => {
+                self.login_gen.fetch_add(1, Ordering::Relaxed);
+                let ctx = self.ctx.clone();
+                std::thread::spawn(move || {
+                    let result = ipc::Endpoint::discover().and_then(|ep| {
+                        ipc::request(&ep, "POST", "/v1/account/login/cancel", None, true)
+                            .map(|_| ())
+                    });
+                    let payload = match result {
+                        Ok(()) => {
+                            json!({ "ok": true, "pending": false, "cancelled": true, "error": null })
+                        }
+                        Err(e) => json!({ "ok": false, "pending": false, "error": e }),
+                    };
+                    ctx.emit(
+                        "accountResult",
+                        serde_json::Value::String(payload.to_string()),
+                    );
                 });
             }
             "accountLogout" => {

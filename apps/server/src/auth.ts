@@ -17,11 +17,11 @@
  * - `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET`、`GOOGLE_CLIENT_ID` /
  *   `GOOGLE_CLIENT_SECRET`、`MICROSOFT_CLIENT_ID` / `MICROSOFT_CLIENT_SECRET`：
  *   未配置的 provider 不出现在登录页。
- * - `PALLY_AUTH_DEV_LOGIN=1`：仅本地联调用，放开邮箱口令注册/登录；生产不得设置。
+ * 登录方式只有第三方 OAuth：邮箱口令入口不提供（也不再有本地开发开关）。
  */
 
 import { betterAuth, type Auth, type BetterAuthOptions } from "better-auth"
-import { bearer, deviceAuthorization } from "better-auth/plugins"
+import { bearer, oneTimeToken } from "better-auth/plugins"
 
 declare global {
   interface RelayEnv {
@@ -34,14 +34,11 @@ declare global {
     GOOGLE_CLIENT_SECRET?: string
     MICROSOFT_CLIENT_ID?: string
     MICROSOFT_CLIENT_SECRET?: string
-    PALLY_AUTH_DEV_LOGIN?: string
   }
 }
 
-/** CLI 的 public client id（设备授权码用；没有 client secret）。 */
-export const CLI_CLIENT_ID = "pally-cli"
-
 export type { Auth }
+
 /** 环境绑定的可读别名（`RelayEnv` 是全局声明合并）。 */
 export type AuthEnv = RelayEnv
 
@@ -65,7 +62,6 @@ export function createAuth(env: RelayEnv, requestURL: string): Auth {
   if (cached) return cached
 
   const secret = env.BETTER_AUTH_SECRET || devSecret(baseURL)
-  const devLogin = env.PALLY_AUTH_DEV_LOGIN === "1"
 
   const socialProviders: SocialProviders = {}
   if (env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET) {
@@ -103,7 +99,7 @@ export function createAuth(env: RelayEnv, requestURL: string): Auth {
     secret,
     trustedOrigins,
     socialProviders,
-    emailAndPassword: devLogin ? { enabled: true, autoSignIn: true } : { enabled: false },
+    emailAndPassword: { enabled: false },
     session: {
       expiresIn: 60 * 60 * 24 * 30,
       updateAge: 60 * 60 * 24,
@@ -111,11 +107,9 @@ export function createAuth(env: RelayEnv, requestURL: string): Auth {
     plugins: [
       // CLI 用 `Authorization: Bearer <session token>` 调 get-session / sign-out。
       bearer(),
-      // RFC 8628：CLI 无浏览器回调，显示 user code，由浏览器里的已登录用户批准。
-      deviceAuthorization({
-        verificationUri: "/device",
-        validateClient: (clientId) => clientId === CLI_CLIENT_ID,
-      }),
+      // 浏览器直连 OAuth 后，把一次性令牌交给本机回环回调，CLI 用它换会话。
+      // 令牌一次性、短 TTL、哈希存库（verify 后即被消费）。
+      oneTimeToken({ expiresIn: 5, storeToken: "hashed" }),
     ],
   }
   const auth = betterAuth(options)
@@ -149,3 +143,4 @@ export function configuredProviders(env: RelayEnv): { id: string; label: string 
   }
   return out
 }
+

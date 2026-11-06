@@ -187,8 +187,10 @@ enum Cmd {
 
 /// 发行版入口：装插件、解析参数、分发。开源 `main.rs` 传 `Vec::new()`。
 pub fn main(plugins: Vec<Box<dyn Plugin>>) -> Result<()> {
-    init_tracing();
     let cli = Cli::parse();
+    // `<data_dir>/.env` 可能定义了 `PALLY_LOG` 这类只读一次的值：先注入，再初始化日志。
+    crate::config::prime_env(cli.data_dir.clone());
+    init_tracing();
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()

@@ -45,20 +45,37 @@ MSRV 1.78（`apps/cli/Cargo.toml` 的 `rust-version`）。无子命令时打印�
 
 | 变量 | 作用 |
 | --- | --- |
+| `PALLY_ACCOUNT_URL` | 账户服务基址（桌面 / 移动端点登录用；未设 = 登录不可用） |
 | `PALLY_DATA_DIR` / `PALLY_WORK_DIR` | 数据目录 / 工作目录 |
 | `PALLY_MODEL_PROVIDER` / `PALLY_MODEL_ID` | 模型 provider 与 id |
 | `PALLY_BIND` | 本地 IPC 监听地址 |
 | `PALLY_RELAY_URL` | Relay 基址（与 `serve --relay` 同效） |
 | `PALLY_MAX_STEPS` / `PALLY_RETENTION_DAYS` | 单任务步数上限 / 事件与幂等保留天数 |
 | `PALLY_LOG` | `tracing` 过滤器（缺省 `pally=info,warn`） |
+| `PALLY_SECRET_BACKEND` | `memory` = 进程内密钥后端（无头 / 测试；默认 OS Keychain） |
 | `PALLY_CONFIG` | `pally cost` 读价目表用的 config.toml 路径 |
 | `PALLY_PRICING_JSON` | 价目表 JSON，优先级高于 `[pricing]` 段 |
 | `PALLY_FAUX_TOOL` / `PALLY_FAUX_TOOL_ARGS` / `PALLY_FAUX_STEPS` / `PALLY_FAUX_TEXT` | 离线脚本化（见「离线模式」） |
+
+### 环境变量文件（`.env`）
+
+启动时自动读取 `<data_dir>/.env`（默认 `~/.pally/.env`；`--data-dir` 优先，
+其次 `PALLY_DATA_DIR`）。模板：[`apps/cli/.env.example`](.env.example)。
+
+```bash
+cp apps/cli/.env.example ~/.pally/.env   # 然后按需改值
+```
+
+优先级：命令行参数 > 进程环境变量 > `.env` > `config.toml` > 内置默认。
+`.env` 只补「进程里没有」的键，不会覆盖真实环境变量；`PALLY_LOG` / `PALLY_DATA_DIR`
+这类启动期只读一次的值也在初始化日志前注入。**`apps/server/.env` 是另一回事**：
+它只喂 `wrangler dev` 里的 Worker，CLI 不读它。
 
 配置文件是 `<data_dir>/config.toml`，可写字段：`model_provider`、`model_id`、
 `model_base_url`、`bind`、`max_steps`（缺省 24）、`task_timeout_secs`（缺省 900）、
 `log_body`（缺省 false）、`retention_days`（缺省 30，0 = 永久）、`relay`、
 `[proactive]`、`[plugins]`、`[pricing]`。
+
 
 ## 子命令
 

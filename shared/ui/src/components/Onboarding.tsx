@@ -14,8 +14,11 @@ import { APPS, COLORS, TEMPLATES, INITIAL_CONNECTIONS } from "../data"
 import {
   accountError,
   accountLogin,
+  accountLoginCancel,
   accountLoginPending,
+  accountLoginPrompt,
   accountLogout,
+  accountReopenLogin,
   applyModelImport,
   bridgeOnline,
   liveAccount,
@@ -53,7 +56,8 @@ export default function Onboarding(props: {
   const step = signal(0)
   const maxStep = signal(0)
   const apps = signal<AppId[]>(DEFAULT_APPS)
-  const selectedTierId = signal<TierId>("plus")
+  // 付费档位需要登录：未登录默认 Free，登录后由用户自己选（不自动跳付费档）
+  const selectedTierId = signal<TierId>("free")
   const billingInterval = signal<"monthly" | "yearly">("monthly")
 
   // 助理自定义：最后一步左栏的卡片（不再是 popover）
@@ -71,7 +75,7 @@ export default function Onboarding(props: {
   const signInWith = (id: SignInProviderId) => {
     if (accountLoginPending()) return
     awaitingLogin.set(true)
-    accountLogin()
+    accountLogin(id)
   }
   const signOut = () => {
     accountLogout()
@@ -94,6 +98,11 @@ export default function Onboarding(props: {
     } else if (!a?.authenticated && signIn() !== null) {
       signIn.set(null)
     }
+  })
+
+  // 未登录只能停在 Free（登出 / 授权失效都会把付费档位收回）
+  effect(() => {
+    if (!signIn() && selectedTierId() !== "free") selectedTierId.set("free")
   })
 
   // 右栏视口高度（onLayout 实测）——第 1 步的「使用方式」整块在视口里垂直居中，
@@ -136,9 +145,12 @@ export default function Onboarding(props: {
   })
 
   const pickTier = (id: TierId) => {
+    // 付费档必须先登录（账号归属与扣费都挂在账户上）：未登录时把人送回第 1 步登录
+    if (id !== "free" && !signIn()) {
+      goStep(0)
+      return
+    }
     selectedTierId.set(id)
-    // 换套餐不改助理：套餐只影响额度与权益
-    void id
   }
 
   const toggleApp = (id: AppId) => {
@@ -183,11 +195,11 @@ export default function Onboarding(props: {
 
   const skip = () => props.onFinish({ apps: apps() })
 
-  const currentTier = () => TIERS.find((t) => t.id === selectedTierId()) ?? TIERS[2]
+  const currentTier = () => TIERS.find((t) => t.id === selectedTierId()) ?? TIERS[0]
 
   const primaryLabel = () => {
     const s = step()
-    if (s === 0) return signIn() ? "开始" : "请先登录"
+    if (s === 0) return signIn() ? "开始" : "跳过登录，继续"
     if (s === 1) return apps().length ? `使用 ${apps().length} 个账户继续` : "跳过，不连应用"
     if (s === 2) return `继续使用 ${currentTier().title}`
     if (s === 3) return modelImportState().appliedId ? "完成导入，继续" : "继续"
@@ -195,7 +207,7 @@ export default function Onboarding(props: {
   }
 
   const canProceed = () => {
-    if (step() === 0) return signIn() !== null && agreeTerms() && agreeThirdParty()
+    if (step() === 0) return agreeTerms() && agreeThirdParty()
     return true
   }
 
@@ -266,7 +278,7 @@ export default function Onboarding(props: {
               }}
             />
             {Array.from({ length: STEPS }).map((_, i) => {
-              const canGo = () => (i === 0 || signIn() !== null) && i <= Math.max(step(), maxStep())
+              const canGo = () => i <= Math.max(step(), maxStep())
               return (
                 <View
                   onPress={() => {
@@ -337,6 +349,9 @@ export default function Onboarding(props: {
                 signInWith={signInWith}
                 pending={() => accountLoginPending()}
                 error={() => accountError()}
+                prompt={() => accountLoginPrompt()}
+                onReopen={accountReopenLogin}
+                onCancel={accountLoginCancel}
               />
             )}
 
@@ -522,7 +537,7 @@ export default function Onboarding(props: {
 
             {/* ----------------- 第 3 步：选择套餐 ----------------- */}
 {step() === 2 && (
-              <StepR3 billingInterval={billingInterval} desktop={desktop} name={name} pickTier={pickTier} selectedTierId={selectedTierId} />
+              <StepR3 billingInterval={billingInterval} desktop={desktop} name={name} pickTier={pickTier} selectedTierId={selectedTierId} signedIn={() => signIn() !== null} />
             )}
 
             {/* ----------------- 第 4 步：接入你的模型（导入本机 Agent 配置） ----------------- */}

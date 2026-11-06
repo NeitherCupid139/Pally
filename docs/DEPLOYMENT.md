@@ -258,12 +258,33 @@ iOS「连接」页仍可手填 base / agent / token 三项（`UserDefaults` 的 
 
 ```bash
 cd apps/server
-pnpm install && pnpm check                       # tsc --noEmit
+bun install && bun run check                     # wrangler types + tsc --noEmit
+cp .env.example .env                             # 填 BETTER_AUTH_SECRET 等；wrangler dev 自动读取
 ./node_modules/.bin/wrangler d1 execute pally-control --local --file=schema.sql
-pnpm dev                                        # wrangler dev
+bun run dev                                     # wrangler dev
 curl -s localhost:8787/v1/health                # { status, data.contract_version, data.control_plane:"d1" }
 ./scripts/smoke-local.sh                        # 端到端冒烟（控制面全链 + 数据面路由与帧转发）
 ```
+
+**登录的另一半在 CLI 侧**：`apps/server/.env` 只喂 wrangler dev 里的 Worker；桌面壳 / `pally serve`
+进程要自己知道账户服务地址，否则登录会报 `未配置账户服务`：
+
+```bash
+# 推荐：CLI 的 .env（GUI 从 Finder 启动也生效，无需 shell 环境）
+cp apps/cli/.env.example ~/.pally/.env     # 改 PALLY_ACCOUNT_URL
+
+# 临时覆盖（只对这条命令生效）
+PALLY_ACCOUNT_URL=http://localhost:8787 pally serve
+
+# 或写 config.toml（键名与 .env 不同）
+mkdir -p ~/.pally && cat >~/.pally/config.toml <<'EOF'
+[account]
+base_url = "http://localhost:8787"
+EOF
+```
+
+优先级：`--base` / 进程环境变量 > `<data_dir>/.env` > `~/.pally/config.toml` 的 `[account] base_url`。
+模板与全部变量见 [`apps/cli/.env.example`](../apps/cli/.env.example)、[`apps/cli/README.md`](../apps/cli/README.md) §环境变量。
 
 ### 5.2 网络与运营事实
 
@@ -287,9 +308,9 @@ curl -s localhost:8787/v1/health                # { status, data.contract_versio
 | `POST /v1/device/heartbeat` | 心跳刷新 `last_seen`（票据即鉴权，或 owner 指定 `device_id`） |
 | `POST /v1/device/pubkey` | 设备 Ed25519 公钥（64 hex，落 D1） |
 | `POST /v1/auth/ticket` | 设备凭据 → 短期票据（TTL 15 分钟）+ E2E 根；唯一无鉴权端点，失败统一 401 |
-| `ANY /api/auth/*`（Better Auth） | 账户登录 / 会话 / 设备授权码；`POST /api/auth/device/code` 与 `/device/token` 供 CLI 轮询 |
-| `GET /device` | 设备授权验证页（已登录用户批准 CLI）；只渲染 `configuredProviders` 里的 provider |
-| `GET /v1/account/*`（CLI 本地） | 不是 server 路由：登录态与设备码由 `apps/cli` 的 IPC 提供（ADR-0015） |
+| `ANY /api/auth/*`（Better Auth） | 账户登录 / 会话 / 一次性令牌（`one-time-token`）；见 ADR-0017 |
+| `GET /desktop/login` · `GET /desktop/complete` | 直连 OAuth 中转页：跳 provider 授权页，完成后把一次性令牌送回本机回环。只接受 `configuredProviders` 里的 provider |
+| `GET /v1/account/*`（CLI 本地） | 不是 server 路由：登录态、回环监听与令牌兑换由 `apps/cli` 的 IPC 提供（ADR-0017） |
 | `GET /agent?device=dev_…`（WSS） | CLI agent 出站注册隧道；非 WS **426**，设备 id 非法 **400** |
 | `ANY /c/<device_id>/…` | 数据面隧道（HTTP 与 WSS 升级都转发；agent 离线 **502**） |
 | `GET /v1/health` | 控制面存活 + 契约版本（`control_plane: "d1"`） |

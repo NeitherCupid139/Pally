@@ -156,6 +156,7 @@ impl Server {
         let state = Arc::new(ApiState {
             runtime: self.runtime,
             offline: self.offline,
+            login_task: tokio::sync::Mutex::new(None),
         });
         Router::new()
             .route("/v1/health", get(health))
@@ -214,7 +215,8 @@ impl Server {
             .route("/v1/connector/disconnect", post(connector_disconnect))
             .route("/v1/connector/health/sync", post(connector_health_sync))
             .route("/v1/account/session", get(account_session))
-            .route("/v1/account/device/start", post(account_device_start))
+            .route("/v1/account/login/start", post(account_login_start))
+            .route("/v1/account/login/cancel", post(account_login_cancel))
             .route("/v1/account/logout", post(account_logout))
             .merge(plugin_routes())
             .with_state(state)
@@ -225,6 +227,8 @@ impl Server {
 pub struct ApiState {
     pub runtime: Arc<Runtime>,
     pub offline: bool,
+    /// 正在等待用户批准的后台登录任务；`device/cancel` 直接 abort（不写会话）。
+    login_task: tokio::sync::Mutex<Option<tokio::task::AbortHandle>>,
 }
 
 // ---------------------------------------------------------------------------
@@ -511,41 +515,76 @@ async fn account_session(_auth: Authed) -> ApiResult {
     }
 }
 
-/// `POST /v1/account/device/start` —— 发起设备授权码登录。
+#[derive(serde::Deserialize)]
+struct LoginStartBody {
+    provider: String,
+}
+
+/// `POST /v1/account/login/start { provider }` —— 发起直连 OAuth 登录。
 ///
-/// 返回设备码给宿主（由宿主打开浏览器 / 展示），并在后台轮询到批准后把
-/// 会话写进 Keychain。`x-pally-native: 1`：登录是宿主原生界面的动作。
-async fn account_device_start(_native: NativeOnly, State(st): State<Arc<ApiState>>) -> ApiResult {
+/// 返回要由宿主用浏览器打开的地址（provider 授权页）；授权完成后服务端把一次性
+/// 令牌回送到本机回环端口，本机换会话并写 Keychain。`x-pally-native: 1`。
+async fn account_login_start(
+    _native: NativeOnly,
+    State(st): State<Arc<ApiState>>,
+    Json(body): Json<LoginStartBody>,
+) -> ApiResult {
+    let provider = body.provider.trim();
+    let valid = !provider.is_empty()
+        && provider
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    if !valid {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "provider 不合法",
+        ));
+    }
     let Some(base) = st.runtime.config.account_base() else {
         return Err(err_json(
             StatusCode::BAD_REQUEST,
             "account_not_configured",
-            "未配置账户服务（PALLY_ACCOUNT_URL / config.toml [account] base_url）",
+            &format!(
+                "未配置账户服务：在 pally 进程环境设 PALLY_ACCOUNT_URL，或在 {} 写 PALLY_ACCOUNT_URL=…，或在 {} 写 [account] base_url = \"https://…\"（apps/server/.env 只给 wrangler dev 用）",
+                st.runtime.config.data_dir.join(".env").display(),
+                st.runtime.config.config_file().display()
+            ),
         ));
     };
-    let start = crate::account::start(&base).await.map_err(|e| {
-        err_json(
-            StatusCode::BAD_GATEWAY,
-            "account_unreachable",
-            &e.to_string(),
-        )
-    })?;
-    let device_code = start.device_code.clone();
-    let base_bg = base.clone();
-    let start_bg = start.clone();
-    tokio::spawn(async move {
-        if let Err(e) = crate::account::wait_for_approval(&base_bg, &start_bg).await {
-            tracing::warn!(target: "pally::account", "后台等待设备授权失败：{e}");
+    let pending = crate::account::begin(&st.runtime.config, Some(&base), provider)
+        .await
+        .map_err(|e| {
+            err_json(
+                StatusCode::BAD_GATEWAY,
+                "account_unreachable",
+                &e.to_string(),
+            )
+        })?;
+    let url = pending.url.clone();
+    // 重复发起 = 取消上一次等待，避免两个回环监听抢着写 Keychain。
+    if let Some(prev) = st.login_task.lock().await.take() {
+        prev.abort();
+    }
+    let handle = tokio::spawn(async move {
+        if let Err(e) = pending.wait().await {
+            tracing::warn!(target: "pally::account", "后台等待登录回调失败：{e}");
         }
     });
-    api_ok(serde_json::json!({
-        "device_code": device_code,
-        "user_code": start.user_code,
-        "verification_uri": start.verification_uri,
-        "verification_uri_complete": start.verification_uri_complete,
-        "expires_in": start.expires_in,
-        "interval": start.interval,
-    }))
+    *st.login_task.lock().await = Some(handle.abort_handle());
+    api_ok(serde_json::json!({ "url": url }))
+}
+
+/// `POST /v1/account/login/cancel` —— 放弃这次登录（原生专用）。
+///
+/// 只中止本机回环等待；浏览器里没完成的授权会自然过期。已写入的会话不动。
+async fn account_login_cancel(_native: NativeOnly, State(st): State<Arc<ApiState>>) -> ApiResult {
+    let pending = st.login_task.lock().await.take();
+    let cancelled = pending.is_some();
+    if let Some(h) = pending {
+        h.abort();
+    }
+    api_ok(serde_json::json!({ "cancelled": cancelled }))
 }
 
 /// `POST /v1/account/logout` —— 撤销服务端会话并删除本机 token（原生专用）。
@@ -2240,13 +2279,14 @@ pub fn contract_skeleton() -> &'static str {
 //   GET  /v1/usage
 //   GET  /v1/plugins
 //   GET  /v1/resources
+//   GET  /v1/deliverables
 //   GET  /v1/approval/list   POST /v1/approval/decide
 //   GET  /v1/secret/status   POST /v1/secret/set | /v1/secret/clear
 //   POST /v1/device/register | /v1/device/revoke | /v1/device/heartbeat | /v1/device/pubkey
 //   GET  /v1/device/list
 //   POST /v1/auth/ticket
 //   GET  /v1/account/session
-//   POST /v1/account/device/start | /v1/account/logout   （原生专用）
+//   POST /v1/account/login/start { provider } | /v1/account/login/cancel | /v1/account/logout   （原生专用）
 //   GET  /v1/model/import/scan  POST /v1/model/import/apply
 //   POST /v1/policy/evaluate
 //   GET  /v1/connectors   POST /v1/connector/connect | /v1/connector/disconnect

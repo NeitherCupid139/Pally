@@ -30,7 +30,8 @@ NSH 指 [nsh.dev](https://nsh.dev/) 的 Native Shell。
 | [ADR-0012](ADR-0012-mcp-external-tools.md) | 以 MCP 作外部工具接入协议（仅 stdio 客户端，风险按 R2 兜底） | 已采纳 | `AGENT_RUNTIME.md` §7、§7.6；`PERMISSIONS.md` §4；`ARCHITECTURE.md` §3.2 |
 | [ADR-0013](ADR-0013-relay-wire-protocol.md) | 数据面线路协议采用反向隧道帧 + 每设备一个 Durable Object | 已采纳 | `PRD.md` §6.2、§6.4；`PROTOCOL.md`；ADR-0004、ADR-0010 |
 | [ADR-0014](ADR-0014-plugin-boundary-open-core.md) | 开源核心 + 闭源插件——边界放在 Rust crate 层，插件只能收紧不能放行 | 已采纳 | `PRD.md` §2；`PERMISSIONS.md` §13；`ARCHITECTURE.md` §3；ADR-0002、ADR-0006、ADR-0012 |
-| [ADR-0015](ADR-0015-account-login-better-auth.md) | 登录用 Better Auth：身份在服务端，CLI 走设备授权码，本地只存短期会话 | 已采纳 | `API_SPEC.md` §3；`DEPLOYMENT.md` §5；`DATA_MODEL.md` §3；ADR-0004、ADR-0014 |
+| [ADR-0015](ADR-0015-account-login-better-auth.md) | 登录用 Better Auth：身份在服务端，本地只存短期会话 | 被 ADR-0017 取代（登录传输） | `API_SPEC.md` §3；`DEPLOYMENT.md` §5；`DATA_MODEL.md` §3；ADR-0004、ADR-0014 |
+| [ADR-0017](ADR-0017-direct-oauth-loopback.md) | 登录直连 OAuth：浏览器进 provider 授权页，本机回环接收一次性令牌 | 已采纳 | `API_SPEC.md` §3.4；`DEPLOYMENT.md` §5；`DATA_MODEL.md` §3；ADR-0015 |
 
 `0008` 为空号，不再分配。
 

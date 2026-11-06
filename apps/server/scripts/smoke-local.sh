@@ -4,7 +4,7 @@
 # 用 wrangler 的本地模拟（Miniflare）跑真实 worker 代码：
 #   D1（设备表）+ Durable Object 绑定 + Hono 路由，全部是真实执行路径。
 #
-# 覆盖：健康、注册、列表、换票、心跳、公钥、撤销后换票被拒、数据面路由语义。
+# 覆盖：健康、登录方式发现、注册、列表、换票、心跳、公钥、撤销后换票被拒、数据面路由语义。
 # 失败即非零退出。用法：apps/server/scripts/smoke-local.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -52,6 +52,14 @@ curl -fsS "$B/v1/health" >/dev/null 2>&1 || fail "worker 没起来"
 
 echo "== 3. 健康 =="
 curl -s "$B/v1/health" | grep -q '"control_plane":"d1"' || fail "health 形状不对"
+
+# 账户登录只走第三方 OAuth，本地冒烟没有凭据；这里只校验登录方式发现端点不泄漏
+# 开发登录开关（邮箱口令入口已移除）。
+echo "== 3b. 登录方式发现 =="
+PROV=$(curl -s "$B/v1/auth/providers")
+echo "$PROV" | grep -q '"providers":\[' || fail "providers 形状不对：$PROV"
+if echo "$PROV" | grep -q 'dev_login'; then fail "不应再暴露 dev_login：$PROV"; fi
+curl -s "$B/device?user_code=ABCD" | grep -q 'dev-login' && fail "/device 仍有开发登录表单"
 
 echo '== 4. 注册（这一步曾因 c.env.DB 为 undefined 全线 500）=='
 REG=$(curl -s -X POST "$B/v1/device/register" -H 'content-type: application/json' -d '{"name":"smoke"}')

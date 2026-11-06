@@ -19,6 +19,8 @@ final class PallyBridgeComponent: NSObject, NshComponent {
     private var timer: Timer?
     private var lastSnapshot = ""
     private var polling = false
+    /// 本次登录的验证地址（浏览器关掉后「重新打开」用）。
+    private var loginURL: URL?
 
     var view: UIView { container }
 
@@ -135,27 +137,56 @@ final class PallyBridgeComponent: NSObject, NshComponent {
                 }
             }
         case "accountLogin":
-            IPCClient.shared.accountDeviceStart { [weak self] result in
+            let provider = (args?["provider"] as? String) ?? "github"
+            IPCClient.shared.accountLoginStart(provider: provider) { [weak self] result in
                 guard let self else { return }
-                func emitResult(ok: Bool, error: String?) {
-                    let payload: [String: Any] = ["ok": ok, "error": error ?? NSNull()]
-                    if let data = try? JSONSerialization.data(withJSONObject: payload),
-                       let json = String(data: data, encoding: .utf8) {
-                        self.ctx.emit("accountResult", json)
+                func emit(_ payload: [String: Any]) {
+                    if let json = try? JSONSerialization.data(withJSONObject: payload),
+                       let text = String(data: json, encoding: .utf8) {
+                        self.ctx.emit("accountResult", text)
                     }
                 }
                 switch result {
                 case .failure(let e):
-                    emitResult(ok: false, error: e.message)
+                    emit(["ok": false, "pending": false, "error": e.message])
                 case .success(let data):
-                    let raw = (data["verification_uri_complete"] as? String)
-                        ?? (data["verification_uri"] as? String)
-                    guard let raw, let url = URL(string: raw) else {
-                        emitResult(ok: false, error: "账户服务未返回登录地址")
+                    guard let raw = data["url"] as? String, let url = URL(string: raw) else {
+                        emit(["ok": false, "pending": false, "error": "账户服务未返回登录地址"])
                         return
                     }
-                    // 只在成功发起时打开浏览器；CLI 在后台轮询，批准后快照更新。
-                    DispatchQueue.main.async { UIApplication.shared.open(url) }
+                    // 宿主负责打开浏览器（模块没有 openUrl 能力）。
+                    self.loginURL = url
+                    DispatchQueue.main.async {
+                        UIApplication.shared.open(url, options: [:]) { opened in
+                            emit([
+                                "ok": true,
+                                "pending": true,
+                                "verification_uri": raw,
+                                "expires_in": 300,
+                                "browser_opened": opened,
+                                "error": NSNull(),
+                            ])
+                        }
+                    }
+                }
+            }
+        case "accountReopenLogin":
+            guard let url = loginURL else { return }
+            DispatchQueue.main.async {
+                UIApplication.shared.open(url, options: [:]) { _ in }
+            }
+        case "accountLoginCancel":
+            IPCClient.shared.accountLoginCancel { [weak self] result in
+                guard let self else { return }
+                var payload: [String: Any] = ["ok": true, "pending": false, "cancelled": true]
+                if case .failure(let e) = result {
+                    payload["ok"] = false
+                    payload["cancelled"] = false
+                    payload["error"] = e.message
+                }
+                if let data = try? JSONSerialization.data(withJSONObject: payload),
+                   let json = String(data: data, encoding: .utf8) {
+                    self.ctx.emit("accountResult", json)
                 }
             }
         case "accountLogout":
