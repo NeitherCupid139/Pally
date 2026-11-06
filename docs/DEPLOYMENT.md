@@ -332,6 +332,7 @@ EOF
 | `sessions/` | 会话 JSONL（对话正文） | `0700` |
 | `ipc.json` | 发现文件（地址 + 本机 token + 可选 `relay`） | `0600` |
 | `ipc.key` | 实例密钥（票据 HMAC、E2E 根派生） | `0600` |
+| `ipc.lock` | 单实例锁（`flock`，进程退出即释放；文件本身不含敏感信息） | `0600` |
 | `relay_agent.json` | 出站 agent 身份（device_id） | 默认（非敏感） |
 
 **不落盘的内容**：模型 API Key（OS Keychain）、E2E 帧密钥（内存 + 换票响应）、日志里的凭据（`logging` 脱敏层）。

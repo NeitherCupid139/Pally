@@ -62,6 +62,7 @@
 
 - 实例密钥单独落在 `<data_dir>/ipc.key`（0600，32 字节 hex），用于签发/校验连接票据（`apps/cli/src/device/mod.rs`）。它与 `ipc.json` 的 `token` 互相独立。
 - 客户端读取顺序：`$PALLY_DATA_DIR/ipc.json`，否则 `~/.pally/ipc.json`（`apps/cli/src/ipc_client.rs`）。
+- 单实例：`pally serve` 在 `<data_dir>/ipc.lock`（0600）上持有 `flock` 独占锁。同一数据目录的第二个实例启动即失败（报出占用者的 `addr`），避免它覆盖 `ipc.json` 后先退出、留下指向死端口的发现文件——宿主壳会因此永远显示「本机运行时不可用」。锁随进程退出（含崩溃）由内核释放。
 
 ---
 

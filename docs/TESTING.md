@@ -312,4 +312,4 @@
 | 正文默认不落 | `Config::log_body` 默认 `false`；审计表不含正文 | `apps/cli/src/config.rs`；`store/mod.rs` 头注 |
 | 记录不含密钥 | `pally model scan` 结果**不含密钥**；apply 时密钥直写 Keychain | `apps/cli/README.md`「能力要点」 |
 | 测试数据不含真实个人数据 | fixture 用中性假数据；不得使用真实姓名/邮箱/路径 | NFR-PRIV-1 数据最小化 |
-| 清理 | 用例结束删除临时 `--data-dir` 与 `ipc.json` | §3.2 隔离存储 |
+| 清理 | 用例结束删除临时 `--data-dir`（含 `ipc.json` / `ipc.lock`） | §3.2 隔离存储 |

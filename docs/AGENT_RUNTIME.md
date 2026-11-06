@@ -485,6 +485,7 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 | session | `<data_dir>/sessions/` |
 | IPC 发现文件 | `<data_dir>/ipc.json`（0600，含地址、token、`contract_version`） |
 | 实例密钥 | `<data_dir>/ipc.key`（0600，32 字节 hex） |
+| 实例锁 | `<data_dir>/ipc.lock`（0600，`flock` 独占：同一数据目录只允许一个 `serve`） |
 | MCP server 配置 | `<data_dir>/mcp.json`（见 §7.6；不存在 = 不启用） |
 
 数据目录在 `validate()` 里按 0700 建（库里有任务正文与会话 JSONL）。

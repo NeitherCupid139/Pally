@@ -229,6 +229,7 @@ pally audit <task-id>                # 事件 seq 1..N：approval → tool → s
 | `sessions/` | `rpi-harness` session 树 + 每帧一行的 JSONL（崩溃恢复单位） |
 | `ipc.key` | 实例密钥（0600，32 字节 hex），签发/校验连接票据 |
 | `ipc.json` | `serve` 写入的发现文件（0600）：`addr` / `token` / `contract_version`，配置 Relay 时多 `relay` 段 |
+| `ipc.lock` | `serve` 持有进程生命周期的 `flock` 独占锁（0600）：同一数据目录只允许一个实例 |
 | `mcp.json` | 外部 MCP server 配置（不存在 = 不启用） |
 | `plugins/` | `rpi-extensions` 动态工具插件目录 |
 | `federation.json` | Federation 身份（0600，Ed25519 + X25519 密钥） |
@@ -238,7 +239,7 @@ pally audit <task-id>                # 事件 seq 1..N：approval → tool → s
 
 表清单与字段见 [`docs/DATA_MODEL.md`](../../docs/DATA_MODEL.md)。`port export` 覆盖 17 张表，
 `task_deps` 不在导出列表；`config.toml`、`mcp.json`、`federation.json`、`relay_agent.json`、
-`sessions/`、`ipc.key` 不随快照导出。
+`sessions/`、`ipc.key`、`ipc.lock` 不随快照导出。
 
 ## 模型与 BYOK
 
@@ -268,6 +269,9 @@ UDS 形态未实现。启动时写 `<data_dir>/ipc.json`（0600）：
 
 配置 Relay 时多一个 `relay` 段（`base` / `agent_device_id` / `token`），供壳在本机不可达时
 走 `https://<base>/c/<agent_device_id>/…` 回退到同一契约。
+同一数据目录只允许一个 `pally serve`：第二个实例在 `flock(ipc.lock)` 上失败并退出
+（报出占用者的 `addr`）。没有这道锁时，后来者会覆盖 `ipc.json`，一旦它先退出，
+发现文件就指向死端口，壳的界面会一直停在「本机运行时不可用」。
 
 ### 鉴权
 

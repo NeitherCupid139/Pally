@@ -1,10 +1,12 @@
 //! `pally serve` 与 `pally contract` —— 本地 IPC 启动与契约打印。
 
+use std::fs::File;
+use std::path::Path;
 use std::sync::Arc;
 
 use crate::api;
 use crate::config::Config;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::runtime::Runtime;
 
 /// 启动本地 IPC（**仅 loopback TCP**；UDS 是 PRD 允许的另一形态，当前未实现）；
@@ -24,6 +26,11 @@ pub async fn run(
         cfg.relay = relay.clone();
     }
     let bind = cfg.bind.clone();
+
+    // 实例锁必须在开运行时、写发现文件之前拿到：`data_dir/ipc.json` 是单槽的，
+    // 同一数据目录的第二个 `pally serve` 会把地址覆盖成自己的端口；它一退出
+    // （崩溃 / Ctrl-C），文件就指向死端口，宿主壳永远连不上。
+    let _instance = lock_instance(&cfg.data_dir)?;
     let rt = Arc::new(Runtime::open(cfg)?);
 
     // Relay 出站端（P1.2）：CLI 主动出站连 Relay，把远端客户端的请求
@@ -62,6 +69,72 @@ pub async fn run(
         .serve(&bind)
         .await?;
     Ok(())
+}
+
+/// 独占实例锁：同一 `data_dir` 只允许一个 `pally serve`。
+///
+/// 发现文件 `ipc.json` 只有一份：第二个实例覆盖后若先退出，宿主壳读到的
+/// 就是死端口——界面停在「本机运行时不可用」，真正活着的实例无人知道。
+/// 锁在进程存活期间一直持有（`flock`，随 fd 关闭自动释放，崩溃也不会残留）。
+#[cfg(unix)]
+fn lock_instance(data_dir: &Path) -> Result<Option<File>> {
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::os::unix::io::AsRawFd;
+
+    std::fs::create_dir_all(data_dir)
+        .map_err(|e| Error::config(format!("无法创建数据目录 {}：{e}", data_dir.display())))?;
+    let path = data_dir.join("ipc.lock");
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(&path)
+        .map_err(|e| Error::config(format!("无法打开实例锁 {}：{e}", path.display())))?;
+    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+        return Ok(Some(file));
+    }
+    let err = std::io::Error::last_os_error();
+    if err.kind() != std::io::ErrorKind::WouldBlock {
+        return Err(Error::config(format!(
+            "实例锁 {} 加锁失败：{err}",
+            path.display()
+        )));
+    }
+    // 占用者地址：发现文件由持有锁的实例写，正常情况下就是它。
+    let holder = std::fs::read_to_string(data_dir.join("ipc.json"))
+        .ok()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .and_then(|v| v["addr"].as_str().map(str::to_string));
+    Err(Error::config(match holder {
+        Some(addr) => format!(
+            "同一数据目录已有一个 `pally serve` 在跑（{addr}）；先停掉它，或用 PALLY_DATA_DIR 另起一个数据目录"
+        ),
+        None => "同一数据目录已有一个 `pally serve` 在跑；先停掉它，或用 PALLY_DATA_DIR 另起一个数据目录"
+            .to_string(),
+    }))
+}
+
+/// 非 Unix 平台没有 `flock`：不提供实例互斥（发现文件仍会被覆盖）。
+#[cfg(not(unix))]
+fn lock_instance(_data_dir: &Path) -> Result<Option<File>> {
+    Ok(None)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn second_serve_on_the_same_data_dir_is_refused() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let first = lock_instance(dir.path()).expect("first lock");
+        let err = lock_instance(dir.path()).expect_err("second lock must fail");
+        assert!(err.to_string().contains("已有一个 `pally serve`"), "{err}");
+        drop(first);
+        lock_instance(dir.path()).expect("lock released with its holder");
+    }
 }
 
 /// 打印 Typed Client API 契约（TS 侧类型来源）。
