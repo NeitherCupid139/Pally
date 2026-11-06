@@ -1,0 +1,7 @@
+# cargo 在 `CI=true` 的环境里会关掉增量编译（本机 shell 常常全局导出了 CI，
+# 典型来自各种 agent / CI 辅助工具）。关掉之后每改一个文件都是整 crate 重编：
+# 实测同一处改动 `CI=true` 18.7s、未设 2.9s。
+# 仓库显式要求增量编译，不受外部 `CI` 影响；本仓库不跑 CI（见 AGENTS.md §5），
+# 没有「CI 环境必须干净全量构建」的需求。
+[build]
+incremental = true
