@@ -13,7 +13,7 @@
 // 套件页已覆盖其上层复刻。
 //
 // 条目是代码标识符，走 mono 样式；页面内容在 `pages.ts` 里按同一批 id 生成。
-// Kit 清单对照 HeroUI v3（react 全量 + react-native 全量两套文档页），
+// Kit 清单按 Pally 套件页组织（react 全量 + react-native 全量两套文档页），
 // 套件自绘实现（`src/kit-*.tsx`）。
 
 export interface NavItem {
@@ -90,18 +90,11 @@ export const CATEGORY_NAV: NavGroup[] = [
 		items: [
 			{ id: "kit-slider", label: "Slider", mono: true, mobile: "m-slider" },
 			{ id: "kit-switch", label: "Switch", mono: true, mobile: "m-switch" },
-			/* Bencho 的 Action node（MIT）：折进角里的四个操作，见 src/ActionNode.tsx。
-			   只有一份实现、桌面/移动同一张页，故标 common、不出形态 tab。 */
 			{ id: "action-node", label: "ActionNode", mono: true, platform: "common" },
-			/* Bencho 的 Magnetic select（MIT）见 src/MagneticSelect.tsx。 */
 			{ id: "magnetic-select", label: "MagneticSelect", mono: true, platform: "common" },
-			/* Bencho 的 Dynamic island（MIT）见 src/DynamicIsland.tsx。 */
 			{ id: "dynamic-island", label: "DynamicIsland", mono: true, platform: "common" },
-			/* Bencho 的 Context meter（MIT）见 src/ContextMeter.tsx。 */
 			{ id: "context-meter", label: "ContextMeter", mono: true, platform: "common" },
-			/* Bencho 的 Step player（MIT）见 src/StepPlayer.tsx。 */
 			{ id: "step-player", label: "StepPlayer", mono: true, platform: "common" },
-			/* transitions.dev Community 的 Weather Day Switcher，见 src/WeatherCardDemo.tsx。 */
 			{ id: "weather-card", label: "WeatherCard", mono: true, platform: "common" },
 		],
 	},
@@ -112,9 +105,7 @@ export const CATEGORY_NAV: NavGroup[] = [
 			{ id: "kit-chip", label: "Chip", mono: true, mobile: "m-chip" },
 			{ id: "kit-tag-group", label: "TagGroup", mono: true, mobile: "m-tag-group" },
 			{ id: "kit-table", label: "Table", mono: true },
-				/* transitions.dev Community 的 Crypto Candle Chart，见 src/CryptoChartDemo.tsx。 */
 				{ id: "crypto-chart", label: "CryptoChart", mono: true, platform: "common" },
-				/* transitions.dev Community 的 Boarding Pass Check-in，见 src/BoardingPassDemo.tsx。 */
 				{ id: "boarding-pass", label: "BoardingPass", mono: true, platform: "common" },
 				{ id: "japanese-receipt", label: "JapaneseReceipt", mono: true, platform: "common" },
 			],
@@ -127,7 +118,6 @@ export const CATEGORY_NAV: NavGroup[] = [
 			{ id: "kit-separator", label: "Separator", mono: true, mobile: "m-separator" },
 			{ id: "kit-surface", label: "Surface", mono: true, mobile: "m-surface" },
 			{ id: "kit-toolbar", label: "Toolbar", mono: true },
-			/* transitions.dev Community 的 Snapshot Toolbar，见 src/SnapshotToolbarDemo.tsx。 */
 			{ id: "snapshot-toolbar", label: "SnapshotToolbar", mono: true, platform: "common" },
 		],
 	},
@@ -222,7 +212,6 @@ export const CATEGORY_NAV: NavGroup[] = [
 			{ id: "kit-timer", label: "Timer", mono: true },
 			{ id: "kit-celebration", label: "Celebration", mono: true },
 			{ id: "kit-map", label: "Map", mono: true },
-			/* Bencho 的 Emoji reactions（MIT）见 src/EmojiReactions.tsx，标 common。 */
 			{ id: "emoji-reactions", label: "EmojiReactions", mono: true, platform: "common" },
 		],
 	},

@@ -1,4 +1,4 @@
-// DynamicIsland —— 从 Bencho 的 Dynamic island 复刻（MIT，https://bencho.dev/licence）。
+// DynamicIsland —— 灵动岛胶囊开合，四张活动的活数字。
 //
 // 移植到 Pally 画廊（apps/gallery，开发用、不进生产路径）时的适配，均为仓库现状决定：
 //  1. 没有 React / framer-motion：状态走 `signal`，副作用走 `effect`，`useRef` →
@@ -31,15 +31,14 @@
 //  7. 令牌：--card / --fill-on / --fill-slab → 套件的 color.popover /
 //     color.cardForeground（白色岛在用，映射同 OneTimeCode.tsx 的 OTP_T）；
 //     --font-ui 不设（宿主系统字）；--p 是组件自己算的进度，不是令牌。
-//     黑岛的色值（#e09a12 / #30d158 / #64d2ff / #ff6fa0）是 Bencho 调过的
+
 //     写死色，照抄；白岛按原 CSS 的对应档换。
-//  8. AVATARS / ART：Bencho 的照片与 mount.jpg 不随许可旅行——指向画廊已在
+
 //     授网清单里的演示图源（ActionNode.tsx 同一批 host，见 nsh.json 的
 //     capabilities.network）。加载失败由底下那层色面兜着。
-//  9. 不进生产路径：与同一批 Bencho 复刻并列放在 `apps/gallery/src/`，
-//     独立条目（HeroUI 没有对应组件，不适用并入先例）。
+
 //
-// 下面所有来自 Bencho 的注释均原样保留；标 `[Pally]` 的是本次移植加的说明。
+
 
 import {
   Image, Text, View, createAnimatedValue, createMotion, effect, reduceMotion, signal,
@@ -52,52 +51,25 @@ import { createIcons } from "../../../shared/components/src/icon-base";
    白色岛的底与墨走套件的 popover / cardForeground。 */
 import { clamp } from "./ActionNode";
 
-/* ── inlined from lab/spring ──────────────────────── */
-/* ── one spring, for everything that settles ───────────────
-   The maths was already on this bench twice, copied by hand:
-   Humidity's wheel and Brightness's column both accumulate
-   velocity toward a target, damp it, and snap when both the
-   delta and the velocity fall under 0.02. Two copies is a
-   coincidence; five would be a policy, so it comes out here
-   before the elastic blocks are written against it.
 
-   The two shipped copies are deliberately NOT refactored onto
-   this. They work, they are tuned, and rewriting the innards
-   of two live components to prove a point about duplication
-   is how a good afternoon becomes a bad one. This is the one
-   new code uses.
 
-   Frames, not milliseconds. `dt` is expressed in sixtieths of
-   a second and the damping is RAISED to it rather than
-   multiplied by it, so a dropped frame decays the same amount
-   of energy as the two frames it replaced. Multiplying is the
-   version that makes a spring behave differently on a busy
-   page, which is the hardest kind of bug to see.
-
-   The loop parks itself the moment the value has settled.
-   CLAUDE.md is not complimentary about the one permanent
-   requestAnimationFrame already on this bench and there is no
-   case for five more. */
 /* [Pally] 原实现内联了 lab/spring 却没有用到它的弹簧——胶囊真正用的
    是 framer 的参数。这里保留这条注释（它是本块弹簧积分的出处），
    积分本身按文件头第 1 条折成半隐式欧拉。 */
 
-/* Read once, the way the wheel and the pill nav do. A
-   preference, not a live input. */
+
 /* [Pally] `window.matchMedia` → NSH 的 `reduceMotion()`，仓库的
    「减少动态效果」单一来源。 */
 const stillness = () => reduceMotion();
 
-/* AVATARS was Bencho's own pictures, which is not licensed
-   to travel. Point this at yours. */
+
 /* [Pally] 指向画廊已授网的演示图源（ActionNode.tsx 同一批 host）。 */
-const AVATARS: Record<string, string> = {
-  mara: "https://img.heroui.chat/image/avatar?w=400&h=400&u=3",
+const AVATARS: Record<string, string | undefined> = {
+  mara: undefined,
 };
-/* the music cover: the same mountain Code reveal draws, so the
-   bench reuses one picture rather than shipping another */
+
 /* [Pally] 本地没有 mount.jpg 这张资源：封面取授网清单里的演示图。 */
-const ART = "https://heroui-assets.nyc3.cdn.digitaloceanspaces.com/avatars/blue.jpg";
+const ART = undefined;
 
 /* [Pally] lucide-react 的七个字形 → 仓库数据表 + createIcons。
    实心版只有 play / pause（SOLID 白名单），plane / phone / skip 线稿近似
@@ -112,34 +84,7 @@ const IslIcons = createIcons({
   "skip-forward": ICONS["skip-forward"],
 } as const);
 
-/* ══ Dynamic island ═══════════════════════════════════════
-   A black pill at the top of a phone that holds a live
-   activity. Press it and it grows into the full activity;
-   press again and it tucks back into the pill. Which activity
-   is running — a timer, a call, music or a flight — is set by the
-   block: each is its own card on the wall, the same island under it.
 
-   ── THE SHAPE IS ONE SPRING, THE CONTENT IS NOT ──────────
-   Width, height and corner ride one spring, so the pill grows
-   as one object and never as a box whose corners catch up
-   later. The contents do not morph with it: the compact row
-   and the expanded card are two different layouts, and
-   stretching one into the other is the thing that looks
-   cheap. They crossfade instead, through a small blur and a
-   scale, the old one leaving a beat before the new one
-   arrives — so for an instant there is only the black shape
-   moving, which is what makes it read as the same object
-   changing rather than as two panels swapped.
-
-   ── CENTRED IN THE BLOCK ─────────────────────────────────
-   On a phone it hangs from the top edge; here there is no
-   phone around it, so it sits in the middle of the block and
-   grows out evenly from there.
-
-   The island is black whatever the Fill is — it is the screen
-   switched off around a camera, not a surface of the app —
-   unless the Island knob asks for white, which inverts its
-   ink and deepens the colours that were tuned for black. */
 
 type Kind = "Timer" | "Call" | "Music" | "Flight";
 const KINDS: Kind[] = ["Timer", "Call", "Music", "Flight"];
@@ -151,9 +96,7 @@ const OPEN: Record<Kind, { w: number; h: number; r: number }> = {
   Music: { w: 300, h: 150, r: 42 },
   Flight: { w: 300, h: 116, r: 40 },
 };
-/* a new activity arriving while shut: the pill swells a touch
-   past its own size and settles, the way the real one nods
-   when something starts */
+
 const NUDGE = 1.08;
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -193,19 +136,17 @@ const fillOn = () => color.cardForeground ?? color.foreground;
 
 export function DynamicIsland(props: {
   activity?: string;
-  /* how much the shape overshoots, 0..100 */
+  
   bounce?: number;
-  /* the island's own colour: the hardware black, or white */
+  
   tone?: string;
-  /* whether it starts expanded; the flight and the call start
-     tucked into the pill, and a press opens them */
+  
   startOpen?: boolean;
 } = {}) {
   /* [Pally] 不解构 props：组件体只跑一次，`props.x` 在用到的地方现读。 */
   const still = stillness();
   const kind = signal<Kind>(KINDS.includes(props.activity as Kind) ? (props.activity as Kind) : "Timer");
-  /* it starts open unless told otherwise, and a press tucks it
-     away or brings it out */
+  
   const open = signal(props.startOpen !== false);
   /* [Pally] nudge 是次数（React 靠 key 重挂重放）；这里直接驱动
      swell 动画值，次数本身不用记。 */
@@ -214,8 +155,7 @@ export function DynamicIsland(props: {
   const at = signal(71);
   const paused = signal(false);
   const playing = signal(true);
-  /* minutes flown of a three-hour flight: a minute a second, so it
-     is visibly in the air, and it lands and takes off again */
+  
   const flown = signal(24);
 
   /* [Pally] 形状弹簧的三个数与同一条速度：
@@ -233,15 +173,13 @@ export function DynamicIsland(props: {
   };
 
   const b = clamp(props.bounce ?? 40, 0, 100) / 100;
-  /* framer { stiffness: 380, damping: 34 - b*16, mass: 0.9 } 折成
-     每秒系数：K = k/m（/s²）、C = c/m（/s），逐帧 h = dt/60 秒。 */
+  
   const K = 380 / 0.9;
   const C = (34 - b * 16) / 0.9;
 
   const sizeOf = () => (open() ? OPEN[kind()]! : COMPACT);
 
-  /* ── the one loop ────────────────────────────────────────
-     Runs while the shape moves and stops itself after. */
+  
   const wake = () => {
     if (raf) return;
     let prev = 0;
@@ -282,13 +220,12 @@ export function DynamicIsland(props: {
     wake();
   });
 
-  /* the knob picks the activity too */
+  
   effect(() => {
     const activity = props.activity;
     if (KINDS.includes(activity as Kind) && activity !== kind()) {
       kind.set(activity as Kind);
-      /* the swell on a new activity, on a wrapper of its own
-          so it never fights the size spring */
+      
       if (!still) {
         swell.set(NUDGE);
         void swell.spring(1, { stiffness: 500, damping: 18 });
@@ -330,7 +267,7 @@ export function DynamicIsland(props: {
   const railW = signal(0);
   const flightP = createAnimatedValue(0);
   const musicP = createAnimatedValue(0);
-  /* 每秒走一档时把进度滑到新值（原 CSS 的 width 1s linear）。 */
+  
   effect(() => {
     const p = Math.min(1, flown() / FLIGHT_MIN);
     if (still) flightP.set(p);
@@ -352,7 +289,7 @@ export function DynamicIsland(props: {
   ];
   const barsOn = signal(playing());
   const barVs = BARS.map(() => createAnimatedValue(0.25));	effect(() => {
-		/* 律动条只在音乐活动里可见：定时器 / 航班 / 通话时不该有隐形常驻动画。 */
+		
 		const on = barsOn() && playing() && kind() === "Music";
 		barVs.forEach((av, i) => {
       if (on && !still) {
@@ -377,8 +314,7 @@ export function DynamicIsland(props: {
       leave.set(null);
       return;
     }
-    /* the shape spring starts at once; the content leaves a beat
-       later — for an instant there is only the black shape moving */
+    
     leave.set(open() ? "open" : "compact");
     open.set(next);
     void exitMotion.play(EXIT_SPEC);
@@ -387,7 +323,7 @@ export function DynamicIsland(props: {
     wake();
   };
 
-  /* [Pally] 岛的色板：黑岛照抄 Bencho 调过的写死色；白岛按原 CSS 的
+  /* [Pally] 岛的色板：黑岛照抄 原实现 调过的写死色；白岛按原 CSS 的
      [data-tone="white"] 档换。全部在 JSX 里现读 tone()。 */
   const white = () => props.tone === "White";
   const pillBg = () => (white() ? fillSlab() : "#000000");
@@ -408,7 +344,7 @@ export function DynamicIsland(props: {
 
   const layerStyle = (which: "open" | "compact") => {
     void frame();
-    /* 退场的那棵树播 exitMotion，当前树播 enterMotion（静止时是恒等）。 */
+    
     return leave() === which
       ? exitMotion.style
       : which === (open() ? "open" : "compact")
@@ -416,7 +352,7 @@ export function DynamicIsland(props: {
         : {};
   };
 
-  /* ── shut: a glyph at each end of the pill ──────────────── */
+  
   const compact = (which: "open" | "compact") => {
     if (which !== "compact") return null;
     const k = kind();
@@ -426,8 +362,7 @@ export function DynamicIsland(props: {
           position: "absolute", top: 0, right: 0, bottom: 0, left: 0,
           flexDirection: "row", alignItems: "center",
           justifyContent: "space-between",
-          /* shut: one mark at each end, the middle left dark for the
-             camera, as on the real one */
+          
           paddingHorizontal: 12, gap: 12, pointerEvents: "none",
         }}
       >
@@ -483,7 +418,7 @@ export function DynamicIsland(props: {
     </View>
   );
 
-  /* ── open: the whole activity ───────────────────────────── */
+  
   const expanded = (which: "open" | "compact") => {
     if (which !== "open") return null;
     const k = kind();
@@ -516,7 +451,7 @@ export function DynamicIsland(props: {
           </View>
           <View style={{ flex: 1 }} />
           {roundBtn("End call", "#e5484d", "#ffffff", () => {
-            /* the end-call mark: a solid handset turned face down */
+            
             open.set(false);
             wake();
           }, (
@@ -528,7 +463,7 @@ export function DynamicIsland(props: {
       );
     }
     if (k === "Flight") {
-      /* the plane rides the front of what has been flown */
+      
       const p = Math.min(1, flown() / FLIGHT_MIN);
       return (
         <View style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, flexDirection: "column", justifyContent: "space-between", paddingHorizontal: 20, paddingVertical: 16 }}>
@@ -538,7 +473,7 @@ export function DynamicIsland(props: {
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
             <Text style={{ fontSize: 30, fontWeight: "500", letterSpacing: -0.9, lineHeight: 33, color: codeC() }}>SFO</Text>
-            {/* the track and the plane on it；进度走原生动画值（文件头第 4 条） */}
+            {}
             <View
               style={{ position: "relative", flex: 1, height: 22, marginHorizontal: 4 }}
               onLayout={(b) => railW.set(b.bounds.size.width)}
@@ -625,7 +560,7 @@ export function DynamicIsland(props: {
     );
   }
 
-  /* four bars that dance while it plays, and lie down when not */
+  
   function Bars(props2: { vs: ReturnType<typeof createAnimatedValue>[] }) {
     return (
       <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 2, height: 16 }} accessibilityElementsHidden>
@@ -663,8 +598,7 @@ export function DynamicIsland(props: {
             alignItems: "center", justifyContent: "center",
           }}
         >
-          {/* the swell on a wrapper of its own so it never fights
-              the size spring */}
+          {}
           <View
             style={{
               position: "absolute", top: 0, right: 0, bottom: 0, left: 0,

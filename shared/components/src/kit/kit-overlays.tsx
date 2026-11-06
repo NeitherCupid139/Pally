@@ -52,7 +52,7 @@ function OverlayCard(props: {
 
 // ---------------------------------------------------------------------------
 // Modal（Overlay 原语承载——旧实现用 nsh/base Dialog + alignSelf center，
-// 只水平居中、垂直贴顶；配方同 AlertDialog：背景幕满幅列居中。HeroUI Modal
+// 只水平居中、垂直贴顶；配方同 AlertDialog：背景幕满幅列居中。原规格 Modal
 // 默认点背景幕 / ESC 可关：ESC 走 Overlay 的 onCancel；背景幕按压关闭暂不
 // 做——背景幕 View 挂 onPress 后卡内空白区的按压是否会连带触发未验证，
 // 宁缺勿误关，有 Cancel 钮 + ESC 兜底）
@@ -143,15 +143,15 @@ const ALERT_DIALOG_WIDTH: Record<AlertDialogSize, number | null> = {
 	cover: null,
 };
 
-/** AlertDialog（对照 HeroUI v3 alert-dialog.css）：背景幕满幅（opaque/blur =
- *  --backdrop；blur 的模糊 NSH 表达不了，实底近似；transparent 全透明）+
- *  内容列 alignItems center、p 40（桌面档），placement auto/center 垂直居中、
- *  top 顶、bottom 底；对话框白底圆角 24 p 24 + overlay 影，宽 xs 320 / sm
- *  384 / md 448 / lg 512 / cover 满幅；header = 40 图标徽章（圆角 20 软底
- *  soft 前景、默认图标按状态）+ 16 medium 标题（gap 12）；body 14/20 muted
- *  （header→body 8）；footer 行尾 gap 8（header/body→footer 20）；右上角
- *  CloseButton 绝对定位 (16,16)。需显式动作关闭（HeroUI isDismissable 默认
- *  false：点背景幕 / ESC 不关）。 */
+/** AlertDialog：背景幕满幅（opaque/blur =
+ * --backdrop；blur 的模糊 NSH 表达不了，实底近似；transparent 全透明）+
+ * 内容列 alignItems center、p 40（桌面档），placement auto/center 垂直居中、
+ * top 顶、bottom 底；对话框白底圆角 24 p 24 + overlay 影，宽 xs 320 / sm
+ * 384 / md 448 / lg 512 / cover 满幅；header = 40 图标徽章（圆角 20 软底
+ * soft 前景、默认图标按状态）+ 16 medium 标题（gap 12）；body 14/20 muted
+ * （header→body 8）；footer 行尾 gap 8（header/body→footer 20）；右上角
+ * CloseButton 绝对定位 (16,16)。需显式动作关闭（原规格 isDismissable 默认
+ * false：点背景幕 / ESC 不关）。 */
 function AlertDialog(props: {
 	open: () => boolean;
 	onOpenChange: (open: boolean) => void;
@@ -630,19 +630,19 @@ function DrawerDemo() {
 
 // ---------------------------------------------------------------------------
 // BottomSheet（Overlay 原语承载——旧实现是静态把手卡预览（2026-10-26 人工
-// 报「不能拖动、不能调高、没有关闭钮」）。对照 HeroUI Native bottom-sheet：
+// 报「不能拖动、不能调高、没有关闭钮」）。对照 原规格 Native bottom-sheet：
 // Trigger + Portal(背景幕 + 手势内容卡)，手势拖拽 / snap points / 关闭钮 /
 // 背景幕点击关 / 下滑超阈关闭都是标配）
 // ---------------------------------------------------------------------------
 
 /** 真交互的底部面板：无锚 Overlay + 满幅 box-none 容器，兄弟两层——背景幕
- *  View（onPress 关，姊妹不嵌套所以点卡片体不会误触它）+ 停靠卡片（absolute
- *  底部、高 = 最高档，`translateY` 动画值驱动「上下调高」）。把手/标题区挂
- *  PanResponder（onMoveShouldSet 才接管——按钮的点按不受影响；用
- *  gestureState.dy 位移增量，不碰 locationX 的 target 陷阱）：松手弹到最近
- *  档（AnimatedValue.spring 原生弹簧）、越过最低档 +60 关闭。把手卡圆角
- *  24、把手 36×4、标题 16 medium、描述 14 muted、右上角 CloseButton。
- *  ESC / Android 返回走 Overlay onCancel。 */
+ * View（onPress 关，姊妹不嵌套所以点卡片体不会误触它）+ 停靠卡片（absolute
+ * 底部、高 = 最高档，`translateY` 动画值驱动「上下调高」）。把手/标题区挂
+ * PanResponder（onMoveShouldSet 才接管——按钮的点按不受影响；用
+ * gestureState.dy 位移增量，不碰 locationX 的 target 陷阱）：松手弹到最近
+ * 档（AnimatedValue.spring 原生弹簧）、越过最低档 +60 关闭。把手卡圆角
+ * 24、把手 36×4、标题 16 medium、描述 14 muted、右上角 CloseButton。
+ * ESC / Android 返回走 Overlay onCancel。 */
 function BottomSheet(props: {
 	open: () => boolean;
 	onOpenChange: (open: boolean) => void;
@@ -865,13 +865,13 @@ function PopoverDemo() {
 	);
 }
 
-/** Tooltip（对照 HeroUI v3 tooltip.mdx 的 Examples）：Basic / Placement / With
- *  Arrow / Custom Triggers + Customization 的 Custom Styles；Render Function 是
- *  DOM render 按既定口径跳过。全部**悬浮触发**——KitTooltip 把 nsh/base
- *  `Tooltip` 挂在触发器包壳的 `tooltip` 属性上，桌面端指针停上即现、离开或按下
- *  即收，demo 一律 `delay={0}`（文档示例同）。气泡 = 白底 overlay 影圆角 12 p 8
- *  12px 字（不是深底浅字——那是 v2 / shadcn 的样子，v3 的 `.tooltip` 是
- *  `bg-overlay`）。 */
+/** Tooltip：Basic / Placement / With
+ * Arrow / Custom Triggers + Customization 的 Custom Styles；Render Function 是
+ * DOM render 按既定口径跳过。全部**悬浮触发**——KitTooltip 把 nsh/base
+ * `Tooltip` 挂在触发器包壳的 `tooltip` 属性上，桌面端指针停上即现、离开或按下
+ * 即收，demo 一律 `delay={0}`（文档示例同）。气泡 = 白底 overlay 影圆角 12 p 8
+ * 12px 字（不是深底浅字——那是 v2 / shadcn 的样子，v3 的 `.tooltip` 是
+ * `bg-overlay`）。 */
 function TooltipDemo() {
 	return (
 		<View style={{ gap: space.x5 }}>
@@ -887,8 +887,8 @@ function TooltipDemo() {
 			</DemoBlock>
 			<DemoBlock title="方向">
 				{/* 文档是 grid-cols-3 gap-4：上中 Top、中行 Left / 「Hover buttons」/
-				    Right、下中 Bottom，按钮 w-full tertiary、全部带箭头。格子用
-				    flex: 1 等分，空格子占位。 */}
+				  Right、下中 Bottom，按钮 w-full tertiary、全部带箭头。格子用
+				  flex: 1 等分，空格子占位。 */}
 				<View style={{ gap: space.x4 }}>
 					<View style={{ flexDirection: "row", gap: space.x4 }}>
 						<View style={{ flex: 1 }} />
@@ -943,7 +943,7 @@ function TooltipDemo() {
 							</View>
 						}
 					>
-						<Avatar size="sm" src="https://img.heroui.chat/image/avatar?w=400&h=400&u=4" alt="Jane Doe">
+						<Avatar size="sm" alt="Jane Doe">
 							王
 						</Avatar>
 					</KitTooltip>
@@ -979,7 +979,7 @@ function TooltipDemo() {
 						</Chip>
 					</KitTooltip>
 					{/* 问号图标：accent-soft 圆底 p-2 + 16px accent-soft-foreground 图标；气泡
-					    max-w-xs px-1 py-1.5，标题 semibold mb-1 + 14/20 muted 说明。 */}
+					  max-w-xs px-1 py-1.5，标题 semibold mb-1 + 14/20 muted 说明。 */}
 					<KitTooltip
 						arrow
 						content={
@@ -1009,7 +1009,7 @@ function TooltipDemo() {
 			</DemoBlock>
 			<DemoBlock title="自定义样式">
 				{/* className：rounded-lg border border-border/80 bg-surface px-2.5 py-1
-				    text-xs text-foreground shadow-sm。 */}
+				  text-xs text-foreground shadow-sm。 */}
 				<KitTooltip
 					content="已复制到剪贴板"
 					style={{
@@ -1032,7 +1032,7 @@ function TooltipDemo() {
 // ---------------------------------------------------------------------------
 // Toast（Overlay 原语承载——旧实现「absolute + zIndex + raised」就近浮签，
 // 2026-10-26 人工报「被遮挡 + 位置不对」：zIndex 只在兄弟节点间比较会被
-// 后续示例块盖住；且 HeroUI 的 toast 不在按钮旁边，是 fixed 停靠区域、
+// 后续示例块盖住；且 原规格的 toast 不在按钮旁边，是 fixed 停靠区域、
 // 默认底部居中。Overlay 渲染在根 surface 顶层，遮挡类问题整体消失）
 // ---------------------------------------------------------------------------
 
@@ -1046,7 +1046,7 @@ type ToastPlacement =
 	| "bottom end";
 
 /** 各 variant 的指示图标与配色（toast.css：标题/指示默认 overlay-foreground，
- *  success/warning/danger 连指示一起换 soft-foreground，accent 只换标题色）。 */
+ * success/warning/danger 连指示一起换 soft-foreground，accent 只换标题色）。 */
 const TOAST_STYLE: Record<ToastVariant, { icon: IconsName; title: string; indicator: string }> = {
 	default: { icon: "info", title: T.foreground, indicator: T.foreground },
 	accent: { icon: "info", title: T.accentSoftFg, indicator: T.foreground },
@@ -1062,13 +1062,13 @@ type ToastItem = {
 	variant?: ToastVariant;
 	/** 自定义指示图标（lucide 名）；缺省按 variant 映射。 */
 	indicator?: IconsName;
-	/** 动作钮（tertiary 档）。HeroUI 语义：按动作不自动关，要关就在 onPress
-	 *  里拿 id 自行调 close。 */
+	/** 动作钮（tertiary 档）。原规格语义：按动作不自动关，要关就在 onPress
+	 * 里拿 id 自行调 close。 */
 	action?: { label: string; onPress?: (id: number) => void };
 };
 
-/** 演示用 toast 队列：入队即计时（HeroUI 默认 timeout 4000ms），最多同显
- *  3 条（maxVisibleToasts 默认 3，超出丢最旧）。 */
+/** 演示用 toast 队列：入队即计时（原规格默认 timeout 4000ms），最多同显
+ * 3 条（maxVisibleToasts 默认 3，超出丢最旧）。 */
 function mkToastQueue() {
 	let nextId = 0;
 	const items = signal<ToastItem[]>([]);
@@ -1084,9 +1084,9 @@ function mkToastQueue() {
 }
 
 /** 单条卡片（.toast）：行 [指示图标 p4 + 内容列(grow) + 动作钮（tertiary、
- *  顶对齐）] gap 6、px 16 py 12、圆角 24、bg-surface + overlay 影；标题
- *  14/20 medium（variant 色）、描述 14/20 muted；右上角 CloseButton 出角
- *  (−4,−4)、悬停卡片才显（onMouseEnter/Out + 信号 + If）。 */
+ * 顶对齐）] gap 6、px 16 py 12、圆角 24、bg-surface + overlay 影；标题
+ * 14/20 medium（variant 色）、描述 14/20 muted；右上角 CloseButton 出角
+ * (−4,−4)、悬停卡片才显（onMouseEnter/Out + 信号 + If）。 */
 function ToastCard(props: { item: ToastItem; width: number; onDismiss: (id: number) => void }) {
 	const hovered = signal(false);
 	const style = TOAST_STYLE[props.item.variant ?? "default"];
@@ -1136,10 +1136,10 @@ function ToastCard(props: { item: ToastItem; width: number; onDismiss: (id: numb
 }
 
 /** 停靠区域（.toast-region）：无锚 Overlay = 根 surface 的 fixed 盒；满幅
- *  容器 `pointerEvents: "box-none"` 自己不吃触摸（无背景幕、页面照常可点），
- *  只有卡片可按。placement 默认 bottom，边距 16（bottom-4）、条间 12、
- *  宽 min(460, 视口−32)（Provider width 默认 460）；新条贴边——bottom 停靠
- *  最新在最下、top 最新在最上。 */
+ * 容器 `pointerEvents: "box-none"` 自己不吃触摸（无背景幕、页面照常可点），
+ * 只有卡片可按。placement 默认 bottom，边距 16（bottom-4）、条间 12、
+ * 宽 min(460, 视口−32)（Provider width 默认 460）；新条贴边——bottom 停靠
+ * 最新在最下、top 最新在最上。 */
 function ToastRegion(props: {
 	placement?: ToastPlacement;
 	items: () => ToastItem[];
@@ -1200,7 +1200,7 @@ function ToastDemo() {
 					onPress={() =>
 						queue.push({
 							title: "你已收到加入团队的邀请",
-							description: "李雷邀请你加入 HeroUI 团队",
+							description: "李雷邀请你加入 原规格 团队",
 							indicator: "users",
 							action: { label: "忽略", onPress: (id) => queue.close(id) },
 						})
@@ -1215,7 +1215,7 @@ function ToastDemo() {
 						onPress={() =>
 							queue.push({
 								title: "你已收到加入团队的邀请",
-								description: "李雷邀请你加入 HeroUI 团队",
+								description: "李雷邀请你加入 原规格 团队",
 								indicator: "users",
 								action: { label: "忽略", onPress: (id) => queue.close(id) },
 							})
@@ -1240,7 +1240,7 @@ function ToastDemo() {
 							queue.push({
 								variant: "success",
 								title: "你已升级套餐",
-								description: "你可以继续使用 HeroUI Chat",
+								description: "你可以继续使用 原规格 Chat",
 								action: { label: "账单", onPress: (id) => queue.close(id) },
 							})
 						}

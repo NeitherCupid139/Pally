@@ -1,38 +1,37 @@
-// WeatherCard —— transitions.dev Community 的 "Weather Day Switcher" 复刻
-// （https://transitions.dev/studio.html?id=cWqA5gXWQV9）。
+// WeatherCard —— 大天气卡：切预报日时天空 / 图标 / 温度 / 描述一起过渡（网页动效组件的 NSH 复刻）。
 //
 // 移植到 Pally 的 NSH（[nsh.dev](https://nsh.dev/)）TSX 时，下面这些是仓库现状
 // 决定的适配，不是对原组件动效的简化：
-//  1. 没有 CSS / DOM：AGENTS.md 铁律 3 / 7。原样式的每一条规则翻成内联
-//     `ViewStyle`，类名只作索引；`@keyframes` 翻成 `createAnimatedValue().keyframes()`
-//     的原生循环与 `.timing()`，`transition` 翻成绑定同一批动画值的样式。
-//  2. `prefers-reduced-motion` 走 NSH 自己的 `reduceMotion()`（响应式），替代
-//     `window.matchMedia`；开启时所有循环停在终态、切换直切、雨/闪电不渲染、
-//     雨滴常显、按下不缩放——与原 CSS `@media (prefers-reduced-motion: reduce)`
-//     的行为逐条对应。
-//  3. `--stage-*` 是原组件外部舞台的主题变量。它们映射到 Pally 自己的令牌
-//     （`WX_STAGE`，见下）；卡片上的半透明层由映射后的令牌派生，而不是再写
-//     一份白色常量。天空渐变是天气自身的颜色，不属于主题，保留原值。
-//  4. NSH 的 `filter` 不参与原生过渡（`transition_properties` 里是 0 位），
-//     所以 blur 的渐变用「清晰层 + 模糊层交叉淡入」实现，曲线与时长不变；
-//     `width` 也不能绑定动画节点，日名变形的宽度交给宿主 `LayoutAnimation`
-//     （240ms；具名曲线只有 easeInEaseOut，时长保留）。这两处是 NSH 能力边界，
-//     不是删掉的动效。
-//  5. 图标用本仓库的 lucide 图标表（`Icons`），不内联 SVG：sun / cloud / zap
-//     三个名字已在 `icons-used.ts`，rain 沿用原组件的做法（cloud + 三滴雨）。
-//  6. 组件只渲染，不取数：`days` 由调用方给真实数据。OpenUI Lang 里模型用
-//     `WeatherCard(城市, 预报数组)` 一次调用把工具结果填进来，不再用通用
-//     Card / Text 拼天气卡。画廊的示例数据只存在于 `apps/gallery`。
+// 1. 没有 CSS / DOM：AGENTS.md 铁律 3 / 7。原样式的每一条规则翻成内联
+//   `ViewStyle`，类名只作索引；`@keyframes` 翻成 `createAnimatedValue().keyframes()`
+//   的原生循环与 `.timing()`，`transition` 翻成绑定同一批动画值的样式。
+// 2. `prefers-reduced-motion` 走 NSH 自己的 `reduceMotion()`（响应式），替代
+//   `window.matchMedia`；开启时所有循环停在终态、切换直切、雨/闪电不渲染、
+//   雨滴常显、按下不缩放——与原 CSS `@media (prefers-reduced-motion: reduce)`
+//   的行为逐条对应。
+// 3. `--stage-*` 是原组件外部舞台的主题变量。它们映射到 Pally 自己的令牌
+//   （`WX_STAGE`，见下）；卡片上的半透明层由映射后的令牌派生，而不是再写
+//   一份白色常量。天空渐变是天气自身的颜色，不属于主题，保留原值。
+// 4. NSH 的 `filter` 不参与原生过渡（`transition_properties` 里是 0 位），
+//   所以 blur 的渐变用「清晰层 + 模糊层交叉淡入」实现，曲线与时长不变；
+//   `width` 也不能绑定动画节点，日名变形的宽度交给宿主 `LayoutAnimation`
+//   （240ms；具名曲线只有 easeInEaseOut，时长保留）。这两处是 NSH 能力边界，
+//   不是删掉的动效。
+// 5. 图标用本仓库的 lucide 图标表（`Icons`），不内联 SVG：sun / cloud / zap
+//   三个名字已在 `icons-used.ts`，rain 沿用原组件的做法（cloud + 三滴雨）。
+// 6. 组件只渲染，不取数：`days` 由调用方给真实数据。OpenUI Lang 里模型用
+//   `WeatherCard(城市, 预报数组)` 一次调用把工具结果填进来，不再用通用
+//   Card / Text 拼天气卡。画廊的示例数据只存在于 `apps/gallery`。
 //
 // 原 CSS 的 `@motion` 契约（数值逐条落地在 WX_MOTION）：
-//   [Tabs sliding] 250ms / cubic-bezier(0.22,1,0.36,1)
-//   [Weather icon swap] 250ms / ease-in-out / scale .25 / blur 2px
-//   [Temperature pop-in] 500ms / cubic-bezier(0.34,1.45,0.64,1) / 8px / 70ms / 2px / dir(0,1)
-//   [Condition swap] 150ms / ease-in-out / 4px / 2px
-//   [Day morph] 180ms + resize 240ms / cubic-bezier(0.22,1,0.36,1) / 2px
-//   [Sky backdrop] fade 700ms / ease-in-out；drift 16s / 18px；rain 800ms；flash 7s
-//   [Icon idle] spin 30s；float 4s / 3px；drop 1100ms
-//   [Tab press] scale .99 / 150ms / cubic-bezier(0.22,1,0.36,1)
+//  [Tabs sliding] 250ms / cubic-bezier(0.22,1,0.36,1)
+//  [Weather icon swap] 250ms / ease-in-out / scale .25 / blur 2px
+//  [Temperature pop-in] 500ms / cubic-bezier(0.34,1.45,0.64,1) / 8px / 70ms / 2px / dir(0,1)
+//  [Condition swap] 150ms / ease-in-out / 4px / 2px
+//  [Day morph] 180ms + resize 240ms / cubic-bezier(0.22,1,0.36,1) / 2px
+//  [Sky backdrop] fade 700ms / ease-in-out；drift 16s / 18px；rain 800ms；flash 7s
+//  [Icon idle] spin 30s；float 4s / 3px；drop 1100ms
+//  [Tab press] scale .99 / 150ms / cubic-bezier(0.22,1,0.36,1)
 
 import {
 	LayoutAnimation,
@@ -116,7 +115,7 @@ export const WX_MOTION = {
 // ---------------------------------------------------------------------------
 
 /**
- * 原组件外部的七个舞台主题变量，映射到 `kit/kit.tsx::T`（HeroUI light 档）。
+ * 原组件外部的七个舞台主题变量，映射到 `kit/kit.tsx::T`。
  * 卡片是深色天空，所以「前景」用 `--stage-on-accent` 那档（雪白），并由它
  * 派生半透明层；`--stage-fg` 只用来派生深色描边/阴影。
  */

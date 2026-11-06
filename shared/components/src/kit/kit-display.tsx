@@ -1,11 +1,11 @@
 // 套件 · 展示族 —— Badge / Chip / TagGroup / Avatar(-Group) / Card / Separator /
 // Surface / Toolbar / Kbd / Typography / Text / Table / ListBox / ListGroup。
 //
-// 视觉规格（桌面档，对照 HeroUI v3 badge.css）：Badge = Anchor 锚定 + 四角
+// 视觉规格（桌面档）：Badge = Anchor 锚定 + 四角
 // placement 外抛 min/4、primary/secondary/soft × 五色、sm 16 / md 28 / lg 32
 // 胶囊或圆点 + 1px background 描边；Chip 圆角 16、px 8 py 2、
 // 12 medium（soft 档 = soft 底 + soft-foreground，solid = 实底）；Avatar
-// 对照 HeroUI v3 avatar.css：sm 32 / md 40 / lg 48 圆形（CSS rounded-2xl/3xl
+// 对照 原规格 avatar.css：sm 32 / md 40 / lg 48 圆形（CSS rounded-2xl/3xl
 // 落在方形上被夹成半边）、fallback 满幅 bg-default + color 的 soft-foreground
 // 文字色、soft 档透明容器 + soft 底、图片 absolute 满幅 cover 盖 fallback；
 // AvatarGroup 对照 avatar-group.css：-8 负边距重叠、clip 新月缝 = radial mask
@@ -16,7 +16,7 @@
 // tertiary=surface-tertiary，header 无内距、title 14/24 medium、
 // description 14/20 muted、content gap 4、footer row；ListBox 白卡 p 8、
 // 条目 min-h 36 圆角 16、
-// hover default、选中 accent-soft；Table 对照 HeroUI v3 table.css：primary
+// hover default、选中 accent-soft；Table 对照 原规格 table.css：primary
 // 灰底容器（圆角 20、overflow hidden = root 的 overflow-clip）+ 白卡表体（圆角
 // 16、行 hover surface/40、选中 surface/10）、secondary 透明行 + 圆角灰表头卡，
 // th 12 medium muted 带列间 1×16 竖线、单元格 px 16 py 12、格内文字 flexShrink
@@ -212,7 +212,7 @@ const BADGE_PALETTE: Record<BadgeColor, Record<BadgeVariant, [string, string]>> 
 };
 
 /** min 高与圆角：CSS 原值（sm 12 / md 24 / lg 16）都 ≥ min 高的一半，渲染时
- *  被夹成胶囊或圆，这里直接落夹后的值。 */
+ * 被夹成胶囊或圆，这里直接落夹后的值。 */
 const BADGE_SIZES: Record<BadgeSize, { min: number; font: number; line: number; radius: number }> = {
 	sm: { min: 16, font: 10, line: 13, radius: 8 },
 	md: { min: 28, font: 12, line: 16, radius: 14 },
@@ -228,11 +228,11 @@ function BadgeAnchor(props: { children: JSX.Element | JSX.Element[] }) {
 	);
 }
 
-/** Badge（对照 HeroUI v3）：min 高胶囊/圆 + 1px background 描边；无内容 = 圆点。
- *  placement 默认 top-right（HeroUI 的 placement class 恒为 absolute，须配
- *  BadgeAnchor 用）——CSS 的 translate(±25%) 按自身宽高算，NSH transform 只收
- *  数字，这里按 min 高的四分之一外抛：高度恰为 min（精确），宽文字档横向差
- *  ≤2px。 */
+/** Badge：min 高胶囊/圆 + 1px background 描边；无内容 = 圆点。
+ * placement 默认 top-right（原规格的 placement class 恒为 absolute，须配
+ * BadgeAnchor 用）——CSS 的 translate(±25%) 按自身宽高算，NSH transform 只收
+ * 数字，这里按 min 高的四分之一外抛：高度恰为 min（精确），宽文字档横向差
+ * ≤2px。 */
 function Badge(props: {
 	children?: string | number;
 	/** lucide 图标档（With Content 的 Bell）。 */
@@ -389,7 +389,7 @@ function BadgeDemo() {
 }
 
 // ---------------------------------------------------------------------------
-// Avatar / AvatarGroup（对照 HeroUI v3 avatar.css）
+// Avatar / AvatarGroup
 // ---------------------------------------------------------------------------
 
 type AvatarColor = "default" | "accent" | "success" | "warning" | "danger";
@@ -420,22 +420,16 @@ const AVATAR_FONT = {
 	lg: text.base.size,
 } as const;
 
-/** 文档示例用的图源（heroui.chat 与官方 CDN）。 */
+/** 文档示例头像不再挂外链图源：src 缺省走首字母 fallback（中性占位）。 */
 const AVATAR_IMG = {
-	john: "https://img.heroui.chat/image/avatar?w=400&h=400&u=3",
-	blue: "https://heroui-assets.nyc3.cdn.digitaloceanspaces.com/avatars/blue.jpg",
-	green: "https://heroui-assets.nyc3.cdn.digitaloceanspaces.com/avatars/green.jpg",
-	purple: "https://heroui-assets.nyc3.cdn.digitaloceanspaces.com/avatars/purple.jpg",
-	orange: "https://heroui-assets.nyc3.cdn.digitaloceanspaces.com/avatars/orange.jpg",
-	red: "https://heroui-assets.nyc3.cdn.digitaloceanspaces.com/avatars/red.jpg",
-	/** Variants 的 img 行：u=3/4/5/8/16。 */
-	row: [
-		"https://img.heroui.chat/image/avatar?w=400&h=400&u=3",
-		"https://img.heroui.chat/image/avatar?w=400&h=400&u=4",
-		"https://img.heroui.chat/image/avatar?w=400&h=400&u=5",
-		"https://img.heroui.chat/image/avatar?w=400&h=400&u=8",
-		"https://img.heroui.chat/image/avatar?w=400&h=400&u=16",
-	],
+	john: undefined,
+	blue: undefined,
+	green: undefined,
+	purple: undefined,
+	orange: undefined,
+	red: undefined,
+	/** Variants 的 img 行。 */
+	row: [undefined, undefined, undefined, undefined, undefined],
 	/** Fallback with delay：故意无效的地址。 */
 	broken: "https://invalid-url-to-show-fallback.com/image.jpg",
 } as const;
@@ -447,18 +441,18 @@ const avatarInitials = (name: string) =>
 		.map((part) => part[0])
 		.join("");
 
-/** Avatar（对照 HeroUI v3）：容器 overflow hidden 圆形——CSS 的 rounded-2xl/3xl
- *  （16/24）落在方形上被夹成半边（16 = 32/2、24 → 20 = 40/2、24 = 48/2），
- *  三档都是圆；fallback 满幅居中，default 档底 bg-default、文字取 color 的
- *  soft-foreground，soft 档容器透明、fallback 用 soft 底。
+/** Avatar：容器 overflow hidden 圆形——CSS 的 rounded-2xl/3xl
+ * （16/24）落在方形上被夹成半边（16 = 32/2、24 → 20 = 40/2、24 = 48/2），
+ * 三档都是圆；fallback 满幅居中，default 档底 bg-default、文字取 color 的
+ * soft-foreground，soft 档容器透明、fallback 用 soft 底。
  *
- *  有 src 时叠 Image（absolute 满幅 cover，加载成功盖住 fallback，失败留
- *  fallback；CSS 的 250ms 透明度渐变 NSH 表达不了，直接切换）；delayMs 拖迟
- *  fallback 出现（快速加载防闪——时限内没 loaded 才放行）。
+ * 有 src 时叠 Image（absolute 满幅 cover，加载成功盖住 fallback，失败留
+ * fallback；CSS 的 250ms 透明度渐变 NSH 表达不了，直接切换）；delayMs 拖迟
+ * fallback 出现（快速加载防闪——时限内没 loaded 才放行）。
  *
- *  radius 对应 HeroUI 的 className 定制（NSH 无 class 机制落成 prop）；ring
- *  只给 AvatarGroup 用——组在 CSS 里给每个成员补 2px background 缝环，NSH
- *  无法从外部给子视图加样式，落成成员自己的 prop。 */
+ * radius 对应 原规格的 className 定制（NSH 无 class 机制落成 prop）；ring
+ * 只给 AvatarGroup 用——组在 CSS 里给每个成员补 2px background 缝环，NSH
+ * 无法从外部给子视图加样式，落成成员自己的 prop。 */
 function Avatar(props: {
 	/** 文字 fallback（Avatar.Fallback 的文本）。 */
 	children?: string;
@@ -478,7 +472,7 @@ function Avatar(props: {
 	radius?: number;
 	/** AvatarGroup 缝环（0 0 0 2px background）。 */
 	ring?: boolean;
-	/** 自定义像素尺寸（HeroUI 走 className；NSH 落成 prop，卡内 16/20/56 用）。 */
+	/** 自定义像素尺寸（原规格走 className；NSH 落成 prop，卡内 16/20/56 用）。 */
 	sizePx?: number;
 	/** 配合 sizePx 的字号（缺省 ≤20 取 12、其余 14）。 */
 	fontPx?: number;
@@ -656,7 +650,7 @@ function AvatarDemo() {
 					<Avatar icon="user" />
 					<Avatar src={AVATAR_IMG.broken} alt="Delayed Avatar" delayMs={600}>NA</Avatar>
 					{/* Custom styled fallback：渐变（pink→purple）NSH 表达不了，
-					    取尾色 purple-500 实底近似。 */}
+					  取尾色 purple-500 实底近似。 */}
 					<View
 						style={{
 							width: 40,
@@ -684,18 +678,18 @@ const AVATAR_GROUP_USERS = [
 	{ id: 5, name: "林芳", image: AVATAR_IMG.red },
 ] as const;
 
-/** AvatarGroup（对照 HeroUI v3 avatar-group.css）：行内条状堆叠，兄弟间
- *  -overlapGap（默认 8 = 0.5rem）负边距重叠；overlap="clip"（默认）= 新月缝
- *  —— CSS 用 radial mask 把非末位子级在「下一颗圆心、半径 size/2+2px」内
- *  裁掉，NSH 无 mask，改为在该处垫一枚底色圆（后一颗头像盖住圆心部分，露出
- *  2px 弧缝；垫片颜色须与组身后实际底色一致，见 seamColor）；overlap="ring"
- *  = 每颗 0 0 0 2px background 缝环（Avatar.ring）；grid = flex-wrap gap 12、
- *  无重叠无缝。max 截断成员并自动补 +N 计数；count 显式计数不被 max 截、
- *  出现即压制自动计数。size/color/variant 是成员与计数的缺省档（对应
- *  React Context 只下传直接子级）。 */
+/** AvatarGroup：行内条状堆叠，兄弟间
+ * -overlapGap（默认 8 = 0.5rem）负边距重叠；overlap="clip"（默认）= 新月缝
+ * —— CSS 用 radial mask 把非末位子级在「下一颗圆心、半径 size/2+2px」内
+ * 裁掉，NSH 无 mask，改为在该处垫一枚底色圆（后一颗头像盖住圆心部分，露出
+ * 2px 弧缝；垫片颜色须与组身后实际底色一致，见 seamColor）；overlap="ring"
+ * = 每颗 0 0 0 2px background 缝环（Avatar.ring）；grid = flex-wrap gap 12、
+ * 无重叠无缝。max 截断成员并自动补 +N 计数；count 显式计数不被 max 截、
+ * 出现即压制自动计数。size/color/variant 是成员与计数的缺省档（对应
+ * React Context 只下传直接子级）。 */
 function AvatarGroup(props: {
 	/** 成员（直接 Avatar 子级的扁平化）：src 图片 / fallback 文字 / icon 图标，
-	 *  未给档位的成员吃组的缺省档。 */
+	 * 未给档位的成员吃组的缺省档。 */
 	items: Array<{
 		alt?: string;
 		color?: AvatarColor;
@@ -763,7 +757,7 @@ function AvatarGroup(props: {
 						</Avatar>
 						<If when={!props.grid && props.overlap !== "ring" && index < total - 1}>
 							{/* 新月缝垫片：圆心=下一颗圆心（本格坐标 size-gap+size/2）、
-							    半径 size/2+2（比头像大出缝宽 2px）。 */}
+							  半径 size/2+2（比头像大出缝宽 2px）。 */}
 							<View
 								style={{
 									position: "absolute",
@@ -823,7 +817,7 @@ function AvatarGroupDemo() {
 								{overlap === "clip" ? "新月缝" : "缝环"}
 							</Text>
 							{/* 条纹底（repeating-linear-gradient）NSH 表达不了，取
-							    color-mix(danger 6%, surface) 的实底近似 #fff3f3。 */}
+							  color-mix(danger 6%, surface) 的实底近似 #fff3f3。 */}
 							<View style={{ borderRadius: 12, padding: space.x6, backgroundColor: "#fff3f3" }}>
 								<AvatarGroup
 									size="lg"
@@ -844,7 +838,7 @@ function AvatarGroupDemo() {
 			</DemoBlock>
 			<DemoBlock title="自定义样式">
 				{/* Assignees 胶囊：rounded-full、1px border/70、surface/95 底、
-				    shadow-sm + ring-1 black/4；重叠距离 0.7rem = 11px。 */}
+				  shadow-sm + ring-1 black/4；重叠距离 0.7rem = 11px。 */}
 				<View
 					style={{
 						flexDirection: "row",
@@ -882,22 +876,22 @@ function AvatarGroupDemo() {
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
-// Card（对照 HeroUI v3 card.css）
+// Card
 // ---------------------------------------------------------------------------
 
 const CARD_IMG = {
-	cherries: "https://heroui-assets.nyc3.cdn.digitaloceanspaces.com/docs/cherries.jpeg",
-	demo1: "https://heroui-assets.nyc3.cdn.digitaloceanspaces.com/docs/demo1.jpg",
-	demo2: "https://heroui-assets.nyc3.cdn.digitaloceanspaces.com/docs/demo2.jpg",
-	neo1: "https://heroui-assets.nyc3.cdn.digitaloceanspaces.com/docs/neo1.jpeg",
-	neo2: "https://heroui-assets.nyc3.cdn.digitaloceanspaces.com/docs/neo2.jpeg",
-	robot: "https://heroui-assets.nyc3.cdn.digitaloceanspaces.com/docs/robot1.jpeg",
-	avocado: "https://heroui-assets.nyc3.cdn.digitaloceanspaces.com/docs/avocado.jpeg",
-	oranges: "https://heroui-assets.nyc3.cdn.digitaloceanspaces.com/docs/oranges.jpeg",
+	cherries: undefined,
+	demo1: undefined,
+	demo2: undefined,
+	neo1: undefined,
+	neo2: undefined,
+	robot: undefined,
+	avocado: undefined,
+	oranges: undefined,
 } as const;
 
 /** 四档语义底色（card.css 为准：default = surface 白——文档散文的
- *  「default=surface-secondary」是笔误）。 */
+ * 「default=surface-secondary」是笔误）。 */
 const CARD_BG = {
 	transparent: "transparent",
 	default: T.surface,
@@ -905,9 +899,9 @@ const CARD_BG = {
 	tertiary: T.surfaceTertiary,
 } as const;
 
-/** Card（对照 HeroUI v3）：flex col gap 12 p 16、圆角 min(32, radius-3xl)=24、
- *  surface 影（transparent 档无底无影）；row = 横向布局（md:flex-row）；图片
- *  卡需要裁切时由演示传 style.overflow。 */
+/** Card：flex col gap 12 p 16、圆角 min(32, radius-3xl)=24、
+ * surface 影（transparent 档无底无影）；row = 横向布局（md:flex-row）；图片
+ * 卡需要裁切时由演示传 style.overflow。 */
 function Card(props: {
 	children?: JSX.Element | JSX.Element[];
 	variant?: "transparent" | "default" | "secondary" | "tertiary";
@@ -1005,10 +999,9 @@ function CardDemo() {
 	const banner = (width: number) => (
 		<Card row width={width}>
 			<View style={{ width: 120, height: 120, borderRadius: 16, overflow: "hidden", flexShrink: 0 }}>
-				<Image
-					src={CARD_IMG.cherries}
+				<View
 					accessibilityLabel="Cherries"
-					style={{ objectFit: "cover", width: 120, height: 120 }}
+					style={{ width: 120, height: 120, backgroundImage: "linear-gradient(135deg, #e879a6, #f97316)" }}
 				/>
 			</View>
 			<View style={{ flex: 1, gap: space.x3, justifyContent: "space-between" }}>
@@ -1137,10 +1130,14 @@ function CardDemo() {
 						},
 					].map((item) => (
 						<Card width={200} gap={space.x2}>
-							<Image
-								src={item.img}
+							<View
 								accessibilityLabel={item.alt}
-								style={{ objectFit: "cover", width: 56, height: 56, borderRadius: 16 }}
+								style={{
+									width: 56,
+									height: 56,
+									borderRadius: 16,
+									backgroundImage: "linear-gradient(135deg, #60a5fa, #a855f7)",
+								}}
 							/>
 							<CardHeader>
 								<CardTitle>{item.name}</CardTitle>
@@ -1228,10 +1225,16 @@ function CardDemo() {
 							</View>
 						</View>
 						<Card style={{ flex: 1, minHeight: 200, overflow: "hidden", alignSelf: "stretch" }}>
-							<Image
-								src={CARD_IMG.neo2}
+							<View
 								accessibilityLabel="NEO Home Robot"
-								style={{ objectFit: "cover", position: "absolute", left: 0, top: 0, width: "100%", height: "100%" }}
+								style={{
+									position: "absolute",
+									left: 0,
+									top: 0,
+									width: "100%",
+									height: "100%",
+									backgroundImage: "linear-gradient(160deg, #c7d2fe, #e0e7ff 55%, #fde68a)",
+								}}
 							/>
 							<View style={{ flex: 1, justifyContent: "space-between" }}>
 								<CardHeader>
@@ -1258,10 +1261,16 @@ function CardDemo() {
 					</View>
 					<View style={{ flexDirection: "row", gap: space.x4, alignSelf: "stretch" }}>
 						<Card style={{ width: 437, height: 350, overflow: "hidden" }}>
-							<Image
-								src={CARD_IMG.neo1}
+							<View
 								accessibilityLabel="NEO Home Robot"
-								style={{ objectFit: "cover", position: "absolute", left: 0, top: 0, width: "100%", height: "100%" }}
+								style={{
+									position: "absolute",
+									left: 0,
+									top: 0,
+									width: "100%",
+									height: "100%",
+									backgroundImage: "linear-gradient(200deg, #bae6fd, #e0f2fe 55%, #ddd6fe)",
+								}}
 							/>
 							<View style={{ flex: 1, justifyContent: "flex-end" }}>
 								<CardFooter style={{ justifyContent: "space-between", alignSelf: "stretch", alignItems: "flex-end" }}>
@@ -1333,7 +1342,7 @@ function CardDemo() {
 			</DemoBlock>
 			<DemoBlock title="自定义样式">
 				{/* 渐变（accent/12 → surface → surface-secondary）与两枚模糊光斑
-				    NSH 表达不了——取浅 accent 实底近似，光斑省略。 */}
+				  NSH 表达不了——取浅 accent 实底近似，光斑省略。 */}
 				<Card
 					width={448}
 					style={{
@@ -1709,7 +1718,7 @@ function TextKitDemo() {
 }
 
 // ---------------------------------------------------------------------------
-// Table（对照 HeroUI v3 table.css）
+// Table
 // ---------------------------------------------------------------------------
 
 type TableVariant = "primary" | "secondary";
@@ -1717,7 +1726,7 @@ type TableSortDirection = "ascending" | "descending";
 type TableSort = { column: string; direction: TableSortDirection };
 
 /** 列规格：flex 分配（默认 1）或定宽；sortable 带排序箭头；align 文本对齐；
- *  header 自定义表头内容（全选 Checkbox 列）；paddingEnd 收窄表头右内边。 */
+ * header 自定义表头内容（全选 Checkbox 列）；paddingEnd 收窄表头右内边。 */
 type TableColumnSpec = {
 	id: string;
 	label?: string;
@@ -1730,7 +1739,7 @@ type TableColumnSpec = {
 };
 
 /** 行分隔线 = --separator-tertiary/50；行 hover / 选中 = 半透明白——CSS 把行内
- *  单元格底色换成 surface/40 与 surface/10，白卡上呈「变灰」。 */
+ * 单元格底色换成 surface/40 与 surface/10，白卡上呈「变灰」。 */
 const TABLE_ROW_LINE = "rgba(212,212,216,0.5)";
 const TABLE_HOVER_BG = "rgba(255,255,255,0.4)";
 const TABLE_SELECTED_BG = "rgba(255,255,255,0.1)";
@@ -1739,8 +1748,8 @@ const TABLE_ROOT_RADIUS = 20;
 const TABLE_CARD_RADIUS = 16;
 
 /** 表头格：12 medium muted、px 16 py 10、右缘 1×16 竖线（末列无）；
- *  可排序 = hover 时前景 muted→foreground（onMouseEnter/Out 切双实例）；
- *  secondary 变体 = 独立灰卡（首末格 16 圆角），primary 融入根底。 */
+ * 可排序 = hover 时前景 muted→foreground（onMouseEnter/Out 切双实例）；
+ * secondary 变体 = 独立灰卡（首末格 16 圆角），primary 融入根底。 */
 function TableHeaderCell(props: {
 	column: TableColumnSpec;
 	variant?: TableVariant;
@@ -1900,8 +1909,8 @@ function TableCell(props: {
 }
 
 /** 表体行：primary 白底 + hover surface/40；选中走宿主 selectedStyle
- *  surface/10（无派生冻结）；末行无下边线并带白卡底部圆角；secondary 行
- *  透明、hover default/50。 */
+ * surface/10（无派生冻结）；末行无下边线并带白卡底部圆角；secondary 行
+ * 透明、hover default/50。 */
 function TableRow(props: {
 	variant?: TableVariant;
 	selected?: () => boolean;
@@ -1937,15 +1946,15 @@ function TableRow(props: {
 }
 
 /** 表根：primary = 灰底容器（水平 / 底部内边 4、圆角 20），secondary 无底；
- *  footer 渲染在内容之后。根 `overflow: hidden` 对照 `.table-root { overflow-clip }`
- *  ——任何残余溢出都在圆角边界内裁掉，不会压到页面上。
+ * footer 渲染在内容之后。根 `overflow: hidden` 对照 `.table-root { overflow-clip }`
+ * ——任何残余溢出都在圆角边界内裁掉，不会压到页面上。
  *
- *  minWidth 对照 HeroUI 的 `Table.ScrollContainer` + `Table.Content min-w-*`：
- *  给了就把表头与表体装进横向 Scroll，内层 View 至少这么宽（contentStyle
- *  flexGrow 1 让它在视口更宽时撑满），容器比它窄时**横向滚动**而不是溢出；
- *  footer 留在 Scroll 外满宽（HeroUI：wrapper and footer remain at full
- *  width）。文档每个表格示例都带 min-w（600 / 520 / 700 / 800）；这里只给
- *  超过页面内容列（最宽 760）的表用，600 档的在桌面画廊里本就放得下。 */
+ * minWidth 对照 原规格的 `Table.ScrollContainer` + `Table.Content min-w-*`：
+ * 给了就把表头与表体装进横向 Scroll，内层 View 至少这么宽（contentStyle
+ * flexGrow 1 让它在视口更宽时撑满），容器比它窄时**横向滚动**而不是溢出；
+ * footer 留在 Scroll 外满宽（原规格：wrapper and footer remain at full
+ * width）。文档每个表格示例都带 min-w（600 / 520 / 700 / 800）；这里只给
+ * 超过页面内容列（最宽 760）的表用，600 档的在桌面画廊里本就放得下。 */
 function TableRoot(props: {
 	variant?: TableVariant;
 	footer?: JSX.Element;
@@ -1975,10 +1984,10 @@ function TableRoot(props: {
 }
 
 /** 可滚动表体：固定高度的纵向 Scroll 装进 16 圆角 + overflow hidden 的裁切盒
- *  （nsh 的 overflow hidden 按圆角形状裁掉子树）。圆角属于**视口**而不是首末行：
- *  滚到哪一行，白卡的上下四角都保持圆角，行自身不再带 first 圆角，末行只在
- *  全部加载完后去掉底线。HeroUI 这里是表头 sticky 在滚动容器内、表体顶边被
- *  表头直切——2026-10-26 人工指示滚动时上下圆角都要保留，故改为视口裁切。 */
+ * （nsh 的 overflow hidden 按圆角形状裁掉子树）。圆角属于**视口**而不是首末行：
+ * 滚到哪一行，白卡的上下四角都保持圆角，行自身不再带 first 圆角，末行只在
+ * 全部加载完后去掉底线。原规格 这里是表头 sticky 在滚动容器内、表体顶边被
+ * 表头直切——2026-10-26 人工指示滚动时上下圆角都要保留，故改为视口裁切。 */
 function TableScrollBody(props: {
 	height: number;
 	onScroll?: (e: ScrollEvent) => void;
@@ -2045,7 +2054,7 @@ const userRow = (
 	</TableRow>
 );
 
-/** 各演示的数据集 —— 与 HeroUI 文档示例逐条相同。 */
+/** 各演示的数据集 —— 与 原规格 文档示例逐条相同。 */
 const TABLE_ALL_USERS = [
 	{ email: "kate@acme.com", id: 1, name: "李静", role: "首席执行官", status: "在职" },
 	{ email: "john@acme.com", id: 2, name: "张伟", role: "首席技术官", status: "在职" },
@@ -2171,13 +2180,13 @@ const TABLE_WORKERS = [
 	},
 ];
 
-/** Custom Cells 的列宽。HeroUI 该示例给 Table.Content `min-w-[800px]`、Role
- *  `min-w-52`（208）、Status `min-w-25`（100），其余列由内容撑开（HTML 表格
- *  自动布局）；Yoga 没有按内容分配列宽这一说，所以全部落成定宽：select 32、
- *  Worker ID = 「#4586932」+ 复制钮 32 + 间距 + 内边 ≈ 148、Member = 头像 32 +
- *  间距 12 + 两行文字 + 内边 ≈ 200、Actions = 三颗 32 的钮 + 两个 4 间距 +
- *  内边 32 = 136。表体总宽 = 各列之和（824），比页面内容列（最宽 760）宽，
- *  必然横向滚动——文档预览里这张表同样是滚动的。 */
+/** Custom Cells 的列宽。原规格 该示例给 Table.Content `min-w-[800px]`、Role
+ * `min-w-52`（208）、Status `min-w-25`（100），其余列由内容撑开（HTML 表格
+ * 自动布局）；Yoga 没有按内容分配列宽这一说，所以全部落成定宽：select 32、
+ * Worker ID = 「#4586932」+ 复制钮 32 + 间距 + 内边 ≈ 148、Member = 头像 32 +
+ * 间距 12 + 两行文字 + 内边 ≈ 200、Actions = 三颗 32 的钮 + 两个 4 间距 +
+ * 内边 32 = 136。表体总宽 = 各列之和（824），比页面内容列（最宽 760）宽，
+ * 必然横向滚动——文档预览里这张表同样是滚动的。 */
 const WORKER_COL = { select: 32, id: 148, name: 200, role: 208, status: 100, actions: 136 } as const;
 const WORKER_TABLE_WIDTH =
 	WORKER_COL.select + WORKER_COL.id + WORKER_COL.name + WORKER_COL.role + WORKER_COL.status + WORKER_COL.actions;
@@ -2567,8 +2576,8 @@ function TableDemo() {
 							</TableRow>
 						))}
 					</TableRoot>
-					{/* HeroUI 这里是拖列边调宽（指针拖拽）；画廊暂未实现，列宽按默认等分。
-					    说明文案只讲现状，不讲实现（2026-10-26 人工指示界面文案不写实现细节）。 */}
+					{/* 原规格 这里是拖列边调宽（指针拖拽）；画廊暂未实现，列宽按默认等分。
+					  说明文案只讲现状，不讲实现（2026-10-26 人工指示界面文案不写实现细节）。 */}
 					<Text style={{ fontSize: text.xs.size, color: T.muted }}>
 						列宽为默认等分，暂不支持拖拽调整。
 					</Text>
@@ -2592,9 +2601,9 @@ function TableDemo() {
 			</DemoBlock>
 			<DemoBlock title="自定义单元格">
 				{/* 六列定宽（WORKER_COL）+ 表体 minWidth = 列宽之和，装进 TableRoot 的横向
-				    Scroll：2026-10-26 人工报「有些地方溢出」——此前六列 flex 硬塞 760 的内容
-				    列，Worker ID（编号 + 复制钮）、Role 长职称、Actions 三颗钮都装不下，
-				    往右溢出白卡。 */}
+				  Scroll：2026-10-26 人工报「有些地方溢出」——此前六列 flex 硬塞 760 的内容
+				  列，Worker ID（编号 + 复制钮）、Role 长职称、Actions 三颗钮都装不下，
+				  往右溢出白卡。 */}
 				<TableRoot minWidth={WORKER_TABLE_WIDTH}>
 					<TableHeader
 						columns={[

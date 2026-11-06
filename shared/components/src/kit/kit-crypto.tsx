@@ -1,34 +1,33 @@
-// CryptoChart —— transitions.dev Community 的 "Crypto Candle Chart" 复刻
-// （https://transitions.dev/studio.html?id=cZuiBEY7Ogh）。
+// CryptoChart —— 深色行情卡：蜡烛变形、涨跌幅与说明交叉模糊换字（网页动效组件的 NSH 复刻）。
 //
 // 移植到 Pally 的 NSH（[nsh.dev](https://nsh.dev/)）TSX 时，下面这些是仓库现状决定的
 // 适配（与 `kit-weather.tsx` 同一条路径），不是对原组件动效的简化：
-//  1. 没有 CSS / DOM：样式是内联 `ViewStyle`，`transition` 换成
-//     `createAnimatedValue().timing()` 与 `transitionProperty`（按下那一档）；
-//     `prefers-reduced-motion` 走 NSH 的 `reduceMotion()`，替代 `window.matchMedia`。
-//  2. 蜡烛的 `top` / `height` 过渡在 NSH 落不了地：`height` 不接受动画节点，`top` 只对
-//     `position: "sticky"` 生效。图表改成 `<Canvas>` 逐帧自绘（仓库 `kit-lanyard.tsx`
-//     已是这条路径）：每根蜡烛的 wick / body 由 `from` → `to` 两组几何按 morph 进度插值，
-//     颜色走同一条 400ms 曲线。reduced motion 下几何直落、颜色按原样式的
-//     `background-color 400ms linear` 保留。
-//  3. `filter` 不参与原生过渡（`transition_properties` 里 0 位），`t-text-soft` 的交叉
-//     模糊用「清晰字 + 模糊光晕 + 旧字」三层叠出来；宽度重排交给宿主 `LayoutAnimation`
-//     （240ms；NSH 只有具名曲线，用 `easeInEaseOut`——这是唯一与
-//     `--text-soft-resize-ease` 的差异，同 COMPAT C-74 的先例）。
-//  4. 周期胶囊的 `width` 不绑动画节点，但四个 tab 是等宽（`flex: 1`），宽度恒定，
-//     所以只补间 `translateX`，与原样式在等宽 tab 上的效果一致。
-//  5. `--stage-*` 是外部舞台主题，映射到 Pally 令牌（`CC_STAGE`）。卡片自身的
-//     `--cc-*` 深色盘由同一批令牌派生（`CC`）：底取 `foreground`（eclipse）、文字取
-//     `accent-foreground`（snow）、涨跌取 `success` / `danger`。
-//  6. 组件只渲染、不造数：周期、蜡烛、说明与逐根时间标签都由调用方给（同 WeatherCard），
-//     画廊的示例数据只存在于 `apps/gallery/src/CryptoChartDemo.tsx`。
+// 1. 没有 CSS / DOM：样式是内联 `ViewStyle`，`transition` 换成
+//   `createAnimatedValue().timing()` 与 `transitionProperty`（按下那一档）；
+//   `prefers-reduced-motion` 走 NSH 的 `reduceMotion()`，替代 `window.matchMedia`。
+// 2. 蜡烛的 `top` / `height` 过渡在 NSH 落不了地：`height` 不接受动画节点，`top` 只对
+//   `position: "sticky"` 生效。图表改成 `<Canvas>` 逐帧自绘（仓库 `kit-lanyard.tsx`
+//   已是这条路径）：每根蜡烛的 wick / body 由 `from` → `to` 两组几何按 morph 进度插值，
+//   颜色走同一条 400ms 曲线。reduced motion 下几何直落、颜色按原样式的
+//   `background-color 400ms linear` 保留。
+// 3. `filter` 不参与原生过渡（`transition_properties` 里 0 位），`t-text-soft` 的交叉
+//   模糊用「清晰字 + 模糊光晕 + 旧字」三层叠出来；宽度重排交给宿主 `LayoutAnimation`
+//   （240ms；NSH 只有具名曲线，用 `easeInEaseOut`——这是唯一与
+//   `--text-soft-resize-ease` 的差异，同 COMPAT C-74 的先例）。
+// 4. 周期胶囊的 `width` 不绑动画节点，但四个 tab 是等宽（`flex: 1`），宽度恒定，
+//   所以只补间 `translateX`，与原样式在等宽 tab 上的效果一致。
+// 5. `--stage-*` 是外部舞台主题，映射到 Pally 令牌（`CC_STAGE`）。卡片自身的
+//   `--cc-*` 深色盘由同一批令牌派生（`CC`）：底取 `foreground`（eclipse）、文字取
+//   `accent-foreground`（snow）、涨跌取 `success` / `danger`。
+// 6. 组件只渲染、不造数：周期、蜡烛、说明与逐根时间标签都由调用方给（同 WeatherCard），
+//   画廊的示例数据只存在于 `apps/gallery/src/CryptoChartDemo.tsx`。
 //
 // 原 CSS 的 `@motion` 契约（数值逐条落地在 `CC_MOTION` / `CC_EASE`）：
-//   [Chart morph] 400ms / cubic-bezier(0.22,1,0.36,1)
-//   [Tabs sliding] 250ms / cubic-bezier(0.22,1,0.36,1)
-//   [Value swap] 200ms / ease-in-out / blur 2px；resize 240ms / cubic-bezier(0.22,1,0.36,1)
-//   [Button press] scale .99（tab .97）/ 150ms / cubic-bezier(0.22,1,0.36,1)
-//   [Scrub focus] 150ms / cubic-bezier(0.22,1,0.36,1)
+//  [Chart morph] 400ms / cubic-bezier(0.22,1,0.36,1)
+//  [Tabs sliding] 250ms / cubic-bezier(0.22,1,0.36,1)
+//  [Value swap] 200ms / ease-in-out / blur 2px；resize 240ms / cubic-bezier(0.22,1,0.36,1)
+//  [Button press] scale .99（tab .97）/ 150ms / cubic-bezier(0.22,1,0.36,1)
+//  [Scrub focus] 150ms / cubic-bezier(0.22,1,0.36,1)
 
 import {
 	Canvas,
@@ -60,7 +59,7 @@ type CcBezier = [number, number, number, number];
 
 export const CC_EASE = {
 	/** cubic-bezier(0.22, 1, 0.36, 1) —— --chart-morph-ease / --tabs-ease /
-	 *  --text-soft-resize-ease / --ease-smooth-out */
+	 * --text-soft-resize-ease / --ease-smooth-out */
 	smoothOut: [0.22, 1, 0.36, 1] as CcBezier,
 	/** CSS ease-in-out —— --text-soft-ease */
 	easeInOut: [0.42, 0, 0.58, 1] as CcBezier,
@@ -92,7 +91,7 @@ export const CC_MOTION = {
 // 主题映射：--stage-* → Pally 令牌
 // ---------------------------------------------------------------------------
 
-/** 原组件外部的七个舞台变量，映射到 `kit.tsx::T`（HeroUI light 档）。 */
+/** 原组件外部的七个舞台变量，映射到 `kit.tsx::T`。 */
 export const CC_STAGE = {
 	/** --stage-bg */
 	bg: T.background,
@@ -351,7 +350,7 @@ const subNum = (a: CcNum, b: CcNum): CcNum =>
 			: a.sub(b);
 
 /** 圆角矩形（Canvas 的 `Path2D` 没有 roundRect，按 kit-charts 的画法拼弧）。
- *  `x` / `y` / `h` 可以是动画节点，几何随 morph 逐帧重放。 */
+ * `x` / `y` / `h` 可以是动画节点，几何随 morph 逐帧重放。 */
 function roundedRect(
 	ctx: CanvasRenderingContext2D,
 	x: CcNum,

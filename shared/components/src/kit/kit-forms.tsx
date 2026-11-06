@@ -12,13 +12,13 @@
 // 选中 accent + 白点；Switch 轨 40×20、滑块 22×16，拇指 300ms 滑动 / 轨道
 // 250ms 染色（悬停变色同曲线，见 SWITCH_*_MOTION）。InputOTP 对照 input-otp.css：
 // 格 38×40 圆角 12 白底 field 影、活动格 2px accent 圈 + 闪烁光标、分隔线 6×2，
-// **输入靠一枚透明真 Input 盖满整排格子**（见 InputOTP 注释）。Select（对照 HeroUI v3
+// **输入靠一枚透明真 Input 盖满整排格子**（见 InputOTP 注释）。Select（对照 原规格
 // select.css + list-box.css）：触发器=字段规格、右缘留 28 给 16px 指示箭头；
 // 浮层=白底圆角 24 + overlay 影、listbox 内边 6、节间 4；条目 min-h 36 圆角 16、
 // px 10 py 6、hover default、按下 scale 0.98、选中右缘 10px 勾（前景色）。
 
 import { Input as NshInput } from "nsh/base";
-import { Text, View, effect, signal, type Align, type JSX, type ViewStyle, type ViewRef  } from "nsh";
+import { Text, View, effect, signal, type Align, type JSX, type ViewStyle, type ViewRef } from "nsh";
 import { createAnimatedValue, type Easing } from "nsh";
 import { Button } from "nsh/base";
 import { space, text } from "./tokens";
@@ -107,7 +107,7 @@ function Input(props: {
 // ---------------------------------------------------------------------------
 
 function InputDemo() {
-	const value = signal("heroui.com");
+	const value = signal("pally.dev");
 	return (
 		<View style={{ gap: space.x5, alignItems: "flex-start" }}>
 			<DemoBlock title="形态">
@@ -280,7 +280,7 @@ function TextFieldDemo() {
 					</View>
 					<View style={{ gap: space.x1 }}>
 						<FieldLabel>网站</FieldLabel>
-						<Input placeholder="https://heroui.com" />
+						<Input placeholder="https://pally.dev" />
 					</View>
 				</View>
 			</DemoBlock>
@@ -459,7 +459,7 @@ function SearchFieldDemo() {
 }
 
 /** SearchField：白底字段框 + 放大镜起端 + 有值时的清除钮；secondary 档灰底
- *  无影（Autocomplete 弹层内嵌搜索框用的就是它）。 */
+ * 无影（Autocomplete 弹层内嵌搜索框用的就是它）。 */
 function SearchField(props: {
 	value?: () => string;
 	onChange?: (next: string) => void;
@@ -738,7 +738,7 @@ function NumberFieldDemo() {
 				<View style={{ gap: space.x1 }}>
 					<FieldLabel>纵向箭头</FieldLabel>
 					{/* CSS 档把两枚 chevron 叠在字段末端；NSH 步进钮结构不同，取
-					    chevron-up/down 分列两端的近似形态。 */}
+					  chevron-up/down 分列两端的近似形态。 */}
 					<NumberField
 						value={() => eur()}
 						onChange={(n) => eur.set(n)}
@@ -797,7 +797,7 @@ function NumberFieldDemo() {
 }
 
 /** NumberField：字段框 + 起末两端 −/+ 步进钮；step/min/max、secondary 无影档、
- *  自定义步进图标与格式化（Format Options 档）按「prop 落成」带进来。 */
+ * 自定义步进图标与格式化（Format Options 档）按「prop 落成」带进来。 */
 function NumberField(props: {
 	value: () => number;
 	onChange: (n: number) => void;
@@ -952,19 +952,19 @@ function InputGroupDemo() {
 				</View>
 			</DemoBlock>
 			<DemoBlock title="文本前缀">
-				{field("网站", <InputGroup start={muted("https://")} value={() => "heroui.com"} />)}
+				{field("网站", <InputGroup start={muted("https://")} value={() => "pally.dev"} />)}
 			</DemoBlock>
 			<DemoBlock title="文本后缀">
-				{field("网站", <InputGroup value={() => "heroui"} end={muted(".com")} />)}
+				{field("网站", <InputGroup value={() => "pally"} end={muted(".dev")} />)}
 			</DemoBlock>
 			<DemoBlock title="图标前缀与文本后缀">
-				{field("网站", <InputGroup start={icon("globe")} value={() => "heroui"} end={muted(".com")} />)}
+				{field("网站", <InputGroup start={icon("globe")} value={() => "pally"} end={muted(".dev")} />)}
 			</DemoBlock>
 			<DemoBlock title="复制钮后缀">
 				{field(
 					"网站",
 					<InputGroup
-						value={() => "heroui.com"}
+						value={() => "pally.dev"}
 						end={iconButton(copied() ? "check" : "copy", "Copy", () => {
 							copied.set(true);
 							setTimeout(() => copied.set(false), 1600);
@@ -977,7 +977,7 @@ function InputGroupDemo() {
 					"网站",
 					<InputGroup
 						start={icon("globe")}
-						value={() => "heroui.com"}
+						value={() => "pally.dev"}
 						end={iconButton("copy", "Copy", () => {})}
 					/>,
 				)}
@@ -1096,7 +1096,7 @@ function InputGroupDemo() {
 }
 
 /** InputGroup：字段框 + 起末 addon；secondary 无影档、disabled / invalid
- *  与 fullWidth（无 width 时自然撑满）。 */
+ * 与 fullWidth（无 width 时自然撑满）。 */
 function InputGroup(props: {
 	start?: JSX.Element;
 	end?: JSX.Element;
@@ -1164,36 +1164,36 @@ function InputGroup(props: {
 }
 
 // ---------------------------------------------------------------------------
-// InputOTP（对照 HeroUI v3 input-otp.css；行为对照它底下的 input-otp 库）
+// InputOTP
 // ---------------------------------------------------------------------------
 
-/** 单字符白名单（HeroUI 导出的 REGEXP_ONLY_DIGITS / REGEXP_ONLY_CHARS 的逐字符版）。 */
+/** 单字符白名单（原规格 导出的 REGEXP_ONLY_DIGITS / REGEXP_ONLY_CHARS 的逐字符版）。 */
 const OTP_ONLY_DIGITS = /^[0-9]$/;
 const OTP_ONLY_CHARS = /^[a-zA-Z]$/;
 
-/** 一次性验证码输入（对照 HeroUI v3 InputOTP）。**能点格子直接打字，靠的是一枚
- *  透明的真 Input 绝对定位盖满整排格子**——这正是 input-otp 库的做法（真
- *  <input> 铺在 slots 上、文字与光标透明）：点任何格子点到的都是它，聚焦后键盘
- *  直接打进去、Backspace 删末位，不需要逐格 Input；格子只是 value 的投影：第 i
- *  格显示 value[i]，活动格 = 聚焦时的 value.length（满了停在末格），活动空格里
- *  画闪烁光标（2×16 圆角 2、field-placeholder = muted；CSS 的 caret-blink 关键帧
- *  NSH 没有，用 effect + setInterval 530ms 翻一个信号切 If）。2026-10-26 前是静态
- *  格子 + 下方一枚普通输入框喂值，人工报「不能在格子里点击输入」后重做。
+/** 一次性验证码输入。**能点格子直接打字，靠的是一枚
+ * 透明的真 Input 绝对定位盖满整排格子**——这正是 input-otp 库的做法（真
+ * <input> 铺在 slots 上、文字与光标透明）：点任何格子点到的都是它，聚焦后键盘
+ * 直接打进去、Backspace 删末位，不需要逐格 Input；格子只是 value 的投影：第 i
+ * 格显示 value[i]，活动格 = 聚焦时的 value.length（满了停在末格），活动空格里
+ * 画闪烁光标（2×16 圆角 2、field-placeholder = muted；CSS 的 caret-blink 关键帧
+ * NSH 没有，用 effect + setInterval 530ms 翻一个信号切 If）。2026-10-26 前是静态
+ * 格子 + 下方一枚普通输入框喂值，人工报「不能在格子里点击输入」后重做。
  *
- *  格子规格（input-otp.css）：w 38 h 40（w-9.5 h-10）、min-w 0 可缩、rounded-field
- *  12、白底（--field）+ field 影、字 18/24 semibold 字距 −0.27（slot-value 的
- *  text-lg tracking）；活动格 = 2px accent 外圈（status-focused-field）；filled /
- *  active 底 = --field-focus = 白，与常态同色；invalid = 1px danger 外圈
- *  （status-invalid-field，CSS 里声明在 active 之后，所以与活动态并存时盖过
- *  accent 圈——这里也是 invalid 一档压过 active）；secondary 档 = default 底、无影
- *  （hover / active / filled 都仍是 default 系）；分隔线 6×2 圆角 2 bg-separator；
- *  disabled = 容器 0.5 + 不渲染 Input（无法聚焦）。活动圈 / invalid 圈是样式级
- *  状态，走静态三实例 + If 切换（style 派生值会冻结）。
+ * 格子规格（input-otp.css）：w 38 h 40（w-9.5 h-10）、min-w 0 可缩、rounded-field
+ * 12、白底（--field）+ field 影、字 18/24 semibold 字距 −0.27（slot-value 的
+ * text-lg tracking）；活动格 = 2px accent 外圈（status-focused-field）；filled /
+ * active 底 = --field-focus = 白，与常态同色；invalid = 1px danger 外圈
+ * （status-invalid-field，CSS 里声明在 active 之后，所以与活动态并存时盖过
+ * accent 圈——这里也是 invalid 一档压过 active）；secondary 档 = default 底、无影
+ * （hover / active / filled 都仍是 default 系）；分隔线 6×2 圆角 2 bg-separator；
+ * disabled = 容器 0.5 + 不渲染 Input（无法聚焦）。活动圈 / invalid 圈是样式级
+ * 状态，走静态三实例 + If 切换（style 派生值会冻结）。
  *
- *  没做：slot-value-in 入场动画（translateY 8 + scale .8，NSH 无对应关键帧）；
- *  格子 hover 底色（格子被 Input 盖住收不到 hover，HeroUI 也是整排一起亮）；
- *  点中间格把光标挪过去（原生光标落在透明串里的位置就是插入点，一般点格子
- *  都落在串尾之后，边角情形略）。 */
+ * 没做：slot-value-in 入场动画（translateY 8 + scale .8，NSH 无对应关键帧）；
+ * 格子 hover 底色（格子被 Input 盖住收不到 hover，原规格 也是整排一起亮）；
+ * 点中间格把光标挪过去（原生光标落在透明串里的位置就是插入点，一般点格子
+ * 都落在串尾之后，边角情形略）。 */
 function InputOTP(props: {
 	maxLength: number;
 	/** 分组：如 [3, 3] 两组、组间一条分隔线；缺省一组。 */
@@ -1208,7 +1208,7 @@ function InputOTP(props: {
 	disabled?: boolean;
 	/** 无效态（信号读取器——Form Example 里提交后才亮）。 */
 	invalid?: () => boolean;
-	/** 单字符白名单；缺省不限（HeroUI 默认 pattern 为空、只是 inputMode numeric）。 */
+	/** 单字符白名单；缺省不限（原规格默认 pattern 为空、只是 inputMode numeric）。 */
 	pattern?: RegExp;
 	/** Customization：格子 / 活动格 / 分隔线的覆盖样式（className 落成 prop）。 */
 	slotStyle?: ViewStyle;
@@ -1350,7 +1350,7 @@ function InputOTP(props: {
 			{groupNodes}
 			<If when={!props.disabled}>
 				{/* 透明的真输入框：铺满整排，文字透明 + 不画光标；focusStyle /
-				    hoverStyle 清空，宿主默认的聚焦圈 / 悬浮底不要画在这层上。 */}
+				  hoverStyle 清空，宿主默认的聚焦圈 / 悬浮底不要画在这层上。 */}
 				<NshInput
 					value={value()}
 					onChange={({ value }) => commit(value)}
@@ -1661,9 +1661,9 @@ function InputOTPDemo() {
 			</DemoBlock>
 			<DemoBlock title="自定义样式">
 				{/* slotClass = rounded-lg border-border/80 bg-default data-[active]:border-accent/40
-				    data-[active]:bg-accent-soft；格子边框宽是主题的 0，border 色改了也不可见，
-				    所以落成：圆角 8、default 底、活动格 accent-soft 底（accent 圈照旧）；
-				    分隔线 bg-border。 */}
+				  data-[active]:bg-accent-soft；格子边框宽是主题的 0，border 色改了也不可见，
+				  所以落成：圆角 8、default 底、活动格 accent-soft 底（accent 圈照旧）；
+				  分隔线 bg-border。 */}
 				<View style={{ width: 288, gap: space.x2 }}>
 					<FieldLabel>验证账号</FieldLabel>
 					<InputOTP
@@ -1685,22 +1685,22 @@ function InputOTPDemo() {
 // ---------------------------------------------------------------------------
 
 /** Checkbox 动效（checkbox.css 的 transition 声明）：选中/半选的 accent 底
- *  是 ::before 色层绽开——scale 0.7→1 100ms linear、opacity 200ms linear，
- *  选中态悬停染 hover 色 200ms ease-out；未选中悬停的浅边框与 invalid 红圈
- *  = 1px 内圈层淡入（border-color 200ms ease-out 的等价画法）；勾/杠画入取
- *  stroke-dashoffset 150ms linear 15ms 的近似——Icon 画不了 stroke，指示
- *  子树持久挂载走 opacity 淡入（进入方向带 15ms 延迟）。切换由动画值驱动
- *  单棵持久子树完成（If 双实例换的是新节点、建不出过渡），与 Switch 同路数。 */
+ * 是 ::before 色层绽开——scale 0.7→1 100ms linear、opacity 200ms linear，
+ * 选中态悬停染 hover 色 200ms ease-out；未选中悬停的浅边框与 invalid 红圈
+ * = 1px 内圈层淡入（border-color 200ms ease-out 的等价画法）；勾/杠画入取
+ * stroke-dashoffset 150ms linear 15ms 的近似——Icon 画不了 stroke，指示
+ * 子树持久挂载走 opacity 淡入（进入方向带 15ms 延迟）。切换由动画值驱动
+ * 单棵持久子树完成（If 双实例换的是新节点、建不出过渡），与 Switch 同路数。 */
 const CHECK_BLOOM_MOTION: { duration: number; easing: Easing } = { duration: 100, easing: "linear" };
 const CHECK_BLOOM_FADE: { duration: number; easing: Easing } = { duration: 200, easing: "linear" };
 const CHECK_EDGE_MOTION: { duration: number; easing: Easing } = { duration: 200, easing: "easeOut" };
 
-/** 复选框（对照 HeroUI v3 checkbox.css）：控件 16 圆角 6，未选中白底 +
- *  field 影（hover 淡入 1px 浅边框——hover 变边框走外层 View 收 hover +
- *  动画值内圈层），选中/半选 accent 底绽开 + 白勾（10、stroke 2.5）/白杠 12
- *  淡入；invalid 未选 = danger 内圈、选中/半选 = danger 底白指示；secondary
- *  档无影。Full Rounded 的尺寸/圆角/勾尺寸、Custom Indicator 的指示图标、
- *  Custom Styles 的 success 色调都按「className 落成 prop」带进来。 */
+/** 复选框：控件 16 圆角 6，未选中白底 +
+ * field 影（hover 淡入 1px 浅边框——hover 变边框走外层 View 收 hover +
+ * 动画值内圈层），选中/半选 accent 底绽开 + 白勾（10、stroke 2.5）/白杠 12
+ * 淡入；invalid 未选 = danger 内圈、选中/半选 = danger 底白指示；secondary
+ * 档无影。Full Rounded 的尺寸/圆角/勾尺寸、Custom Indicator 的指示图标、
+ * Custom Styles 的 success 色调都按「className 落成 prop」带进来。 */
 function Checkbox(props: {
 	selected?: () => boolean;
 	indeterminate?: boolean;
@@ -2091,7 +2091,7 @@ function CheckboxDemo() {
 }
 
 /** 复选框组（对照 checkbox-group.css：flex col gap 8 + 字段排布）——扁平组合：
- *  FieldLabel + FieldDescription + 各 Checkbox（条目可带自己的描述，缩进 28）。 */
+ * FieldLabel + FieldDescription + 各 Checkbox（条目可带自己的描述，缩进 28）。 */
 function CheckboxGroupDemo() {
 	// Usage / In Surface / Disabled / Controlled / Validation 的信号（body 只跑
 	// 一次，信号都建在这里）。
@@ -2276,7 +2276,7 @@ function CheckboxGroupDemo() {
 			</DemoBlock>
 			<DemoBlock title="增值功能示例">
 				{/* 文档用 className 重排的 secondary checkbox：全宽白卡圆角 24、
-				    20 圆控制钮落在右上角 (16,12)、选中卡底 accent/10。 */}
+				  20 圆控制钮落在右上角 (16,12)、选中卡底 accent/10。 */}
 				<View style={{ width: 360, gap: space.x2 }}>
 					<FieldLabel>通知偏好</FieldLabel>
 					<FieldDescription>选择接收动态的方式</FieldDescription>
@@ -2329,7 +2329,7 @@ function CheckboxGroupDemo() {
 			</DemoBlock>
 			<DemoBlock title="自定义样式">
 				{/* 文档的 success 色调（bg-success-soft / before:bg-success）——
-				    Checkbox 的 tone prop。组内 gap 12。 */}
+				  Checkbox 的 tone prop。组内 gap 12。 */}
 				<View style={{ gap: space.x3 }}>
 					<FieldLabel>通知渠道</FieldLabel>
 					<FieldDescription>选择我们通过哪些渠道向你发送账号动态。</FieldDescription>
@@ -2351,8 +2351,8 @@ function CheckboxGroupDemo() {
 }
 
 /** Features and Add-ons 的行卡（文档用 className 重排的 secondary checkbox）：
- *  全宽白底圆角 24 px 20 py 16、20 圆控制钮落在右上角 (16,12)、选中卡底
- *  accent/10——整体 If 双实例（选中底色随信号变）。 */
+ * 全宽白底圆角 24 px 20 py 16、20 圆控制钮落在右上角 (16,12)、选中卡底
+ * accent/10——整体 If 双实例（选中底色随信号变）。 */
 function AddonRow(props: {
 	icon: IconsName;
 	title: string;
@@ -2389,9 +2389,9 @@ function AddonRow(props: {
 	return <If when={props.selected()} else={body(false)}>{body(true)}</If>;
 }
 
-/** 单选（对照 HeroUI v3 radio.css）：16 圆、未选中白底 + field 影、选中
- *  accent 底白点 6；secondary 档无影；indicatorCheck = ✓ 字符指示
- *  （Custom Indicator 档，text-background 色）。 */
+/** 单选：16 圆、未选中白底 + field 影、选中
+ * accent 底白点 6；secondary 档无影；indicatorCheck = ✓ 字符指示
+ * （Custom Indicator 档，text-background 色）。 */
 function Radio(props: {
 	selected?: () => boolean;
 	onSelect?: () => void;
@@ -2679,7 +2679,7 @@ function RadioGroupDemo() {
 }
 
 /** Select 浮层内容的一节：分节（可选标题，节内条目无间距）或分隔线
- *  （HeroUI 的 flat 列表 = 无标题 section，条目间由浮层 4px gap 分隔）。 */
+ * （原规格的 flat 列表 = 无标题 section，条目间由浮层 4px gap 分隔）。 */
 type SelectItem = { id: string; label: string; disabled?: boolean };
 type SelectSection =
 	| { kind: "section"; header?: string; items: SelectItem[] }
@@ -2688,17 +2688,17 @@ type SelectSection =
 /** 平铺条目 → 无标题单节。 */
 const selectFlat = (items: SelectItem[]): SelectSection[] => [{ kind: "section", items }];
 
-/** Select（对照 HeroUI v3 select.css + list-box.css）：触发器=字段规格
- *  （min-h 36、圆角 12、px 12、右缘留 28 给指示箭头；primary 白底 field 影 /
- *  secondary default 底无影；hover 字段 hover 色、focus 内圈 accent）；
- *  浮层=白底圆角 24 + overlay 影、listbox 内边 6、子项间 4、分隔线 94% 居中；
- *  条目=min-h 36 圆角 16、px 10、右缘留 28、py 6、hover default 底、按下
- *  scale 0.98、选中右缘 10px 勾（default-foreground 色，非 accent）、disabled
- *  0.5；节标题 12 medium muted（px 8 pt 6 pb 4）。指示箭头 16 muted、展开转
- *  180°（If 切静态双实例）；清空钮 20×20（icon 14、hover default-hover、按下
- *  scale 0.93、无值时占位隐藏）。浮层由 `KitPopover`（层 1 Overlay）承载：
- *  渲染在根 surface 顶层不跨块压盖，点外部 / ESC / 再按触发器都收起，单选
- *  选中即收起；面板宽随触发器（stretch 的按所在容器传 panelWidth 定值）。 */
+/** Select：触发器=字段规格
+ * （min-h 36、圆角 12、px 12、右缘留 28 给指示箭头；primary 白底 field 影 /
+ * secondary default 底无影；hover 字段 hover 色、focus 内圈 accent）；
+ * 浮层=白底圆角 24 + overlay 影、listbox 内边 6、子项间 4、分隔线 94% 居中；
+ * 条目=min-h 36 圆角 16、px 10、右缘留 28、py 6、hover default 底、按下
+ * scale 0.98、选中右缘 10px 勾（default-foreground 色，非 accent）、disabled
+ * 0.5；节标题 12 medium muted（px 8 pt 6 pb 4）。指示箭头 16 muted、展开转
+ * 180°（If 切静态双实例）；清空钮 20×20（icon 14、hover default-hover、按下
+ * scale 0.93、无值时占位隐藏）。浮层由 `KitPopover`（层 1 Overlay）承载：
+ * 渲染在根 surface 顶层不跨块压盖，点外部 / ESC / 再按触发器都收起，单选
+ * 选中即收起；面板宽随触发器（stretch 的按所在容器传 panelWidth 定值）。 */
 function Select(props: {
 	sections: SelectSection[];
 	/** 选中 id 集合（单选 0/1 个、多选多个）。 */
@@ -2714,9 +2714,9 @@ function Select(props: {
 	/** 面板宽（锚定 Overlay 不继承触发器宽；stretch 时按所在容器给定值）。 */
 	panelWidth?: number;
 	/** 面板与触发器在水平方向的对齐（默认 `center` = 面板的左右中心对准触发器的中心，
-	 *  面板比触发器宽时两侧同时外扩、两边留白相等）。需要贴左/贴右时再传 `start` / `end`。 */
+	 * 面板比触发器宽时两侧同时外扩、两边留白相等）。需要贴左/贴右时再传 `start` / `end`。 */
 	align?: Align;
-	/** 显示清空钮（有选中值时可见，无值时占位隐藏——HeroUI 同款 opacity 0）。 */
+	/** 显示清空钮（有选中值时可见，无值时占位隐藏——原规格同款 opacity 0）。 */
 	clearable?: boolean;
 	onClear?: () => void;
 	/** 受控开合（Controlled Open State）；不传自持。 */
@@ -3040,7 +3040,7 @@ function SelectDemo() {
 	return (
 		<View style={{ gap: space.x5 }}>
 			{/* 各块的浮层都由 KitPopover（Overlay）承载：根 surface 顶层、互不压盖，
-			    点外部 / ESC 收起——不再需要 raised 递减 zIndex（2026-10-25）。 */}
+			  点外部 / ESC 收起——不再需要 raised 递减 zIndex（2026-10-25）。 */}
 			<DemoBlock title="基本用法">
 				<View style={{ gap: space.x1 }}>
 					<FieldLabel>州</FieldLabel>
@@ -3276,8 +3276,8 @@ function SelectDemo() {
 }
 
 /** Switch 动效（switch.css 的 transition 声明）：拇指位移 300ms
- *  `--ease-out-fluid`、轨道底色 250ms `--ease-smooth`（= ease）——悬停变色
- *  走同一条 transition，用同一参数。 */
+ * `--ease-out-fluid`、轨道底色 250ms `--ease-smooth`（= ease）——悬停变色
+ * 走同一条 transition，用同一参数。 */
 const SWITCH_THUMB_MOTION: { duration: number; easing: Easing } = {
 	duration: 300,
 	easing: [0.32, 0.72, 0, 1],
@@ -3285,20 +3285,20 @@ const SWITCH_THUMB_MOTION: { duration: number; easing: Easing } = {
 const SWITCH_TINT_MOTION: { duration: number; easing: Easing } = { duration: 250, easing: "ease" };
 
 /** Switch 三档尺寸（switch.css 桌面档）：轨 32×16 / 40×20 / 48×24，
- *  拇指 19×14 / 22×16 / 26×20。 */
+ * 拇指 19×14 / 22×16 / 26×20。 */
 const SWITCH_SIZE = {
 	sm: { track: [32, 16] as const, radius: 8, thumb: [19, 14] as const, thumbRadius: 7, icon: 10 },
 	md: { track: [40, 20] as const, radius: 10, thumb: [22, 16] as const, thumbRadius: 8, icon: 12 },
 	lg: { track: [48, 24] as const, radius: 12, thumb: [26, 20] as const, thumbRadius: 10, icon: 12 },
 };
 
-/** 开关（对照 HeroUI v3 switch.css）：轨底 accent / default、白拇指 +
- *  field 影；size 三档、标签可在轨道前后（labelBefore）、拇指内可放开/关
- *  图标（With Icons）、选中轨道底色可覆盖（彩色档）。
- *  切换是动画值驱动的单棵持久子树——If 双实例切换换的是新节点、建不出
- *  过渡，style 派生值又会冻结：拇指 translateX 300ms、轨道染色 250ms；
- *  悬停色 = 轨内两张 absolute 色层的动画 opacity（hover 事件只有 View 有，
- *  所以外包一层 View 收 onMouseEnter/Out）。 */
+/** 开关：轨底 accent / default、白拇指 +
+ * field 影；size 三档、标签可在轨道前后（labelBefore）、拇指内可放开/关
+ * 图标（With Icons）、选中轨道底色可覆盖（彩色档）。
+ * 切换是动画值驱动的单棵持久子树——If 双实例切换换的是新节点、建不出
+ * 过渡，style 派生值又会冻结：拇指 translateX 300ms、轨道染色 250ms；
+ * 悬停色 = 轨内两张 absolute 色层的动画 opacity（hover 事件只有 View 有，
+ * 所以外包一层 View 收 onMouseEnter/Out）。 */
 function Switch(props: {
 	checked: () => boolean;
 	onChange: (next: boolean) => void;

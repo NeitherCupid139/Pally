@@ -1,7 +1,7 @@
 // 套件 · 日期时间族 —— Calendar / RangeCalendar / DateField / DatePicker /
 // DateRangePicker / TimeField。
 //
-// 视觉规格：Calendar 对照 HeroUI v3 calendar.css——容器 252 宽；头部 = 两侧
+// 视觉规格：Calendar 对照 原规格 calendar.css——容器 252 宽；头部 = 两侧
 // 24 圆导航钮（chevron 16 accent-soft-foreground、hover default、按 0.95、
 // 到界禁用）+ flex-1 月份 14 medium；星期行 12 muted（short 三字母）；日期格
 // 36 圆 14 medium——当日 accent-soft 底 accent-soft-foreground 字、选中 accent
@@ -139,7 +139,7 @@ function CalendarHeader(props: { title: string }) {
 }
 
 // ---------------------------------------------------------------------------
-// Calendar（对照 HeroUI v3 calendar.css + calendar-year-picker.css）
+// Calendar
 // ---------------------------------------------------------------------------
 
 /** 本地时区纯日期（m: 0-11）；Date 构造统一给正午 12 点，避开 DST 偏移。 */
@@ -194,11 +194,11 @@ const isWeekendYmd = (v: YMD) => {
 const monthTitle = (v: YMD) => `${CAL_MONTHS[v.m]} ${v.y}`;
 
 /** 日期格（.calendar__cell）：36 圆、14 medium。外月 / 当日 / min-max 禁用 /
- *  不可用在一次渲染内是**静态档**（换月整树重建），只有「选中」随信号变——
- *  走 If 双实例（body(selected) 两个分支各自纯静态样式），全程不做 style
- *  对象派生（nsh-reactivity 教训）。CSS 细节：选中+月外 = 后写的 outside
- *  规则赢（default 底 + muted 半透明）；按压 0.95；指示点 3×3 bottom 4、
- *  选中时换 accent-foreground。 */
+ * 不可用在一次渲染内是**静态档**（换月整树重建），只有「选中」随信号变——
+ * 走 If 双实例（body(selected) 两个分支各自纯静态样式），全程不做 style
+ * 对象派生（nsh-reactivity 教训）。CSS 细节：选中+月外 = 后写的 outside
+ * 规则赢（default 底 + muted 半透明）；按压 0.95；指示点 3×3 bottom 4、
+ * 选中时换 accent-foreground。 */
 function CalendarCell(props: {
 	day: YMD;
 	outside: boolean;
@@ -285,7 +285,7 @@ function CalendarCell(props: {
 }
 
 /** 月网格（.calendar__grid）：7 列等宽、星期头 12 muted pb 8、首行日期 mt 4；
- *  weeksInMonth 固定周数（默认按月实际、首尾用相邻月补位）。 */
+ * weeksInMonth 固定周数（默认按月实际、首尾用相邻月补位）。 */
 function CalendarMonth(props: {
 	/** 该格渲染的月份锚点（访问器——换月整树重建）。 */
 	month: () => YMD;
@@ -358,7 +358,7 @@ function CalendarMonth(props: {
 }
 
 /** 导航钮（.calendar__nav-button）：24 圆、chevron 16 accent-soft-foreground、
- *  hover default、按压 0.95、min/max 到界禁用（status-disabled 0.5）。 */
+ * hover default、按压 0.95、min/max 到界禁用（status-disabled 0.5）。 */
 function CalendarNavButton(props: {
 	direction: -1 | 1;
 	disabled?: boolean;
@@ -394,7 +394,7 @@ function CalendarNavButton(props: {
 }
 
 /** 年格（.calendar-year-picker__year-cell）：h 32 圆、14 medium；选中 accent、
- *  hover default。 */
+ * hover default。 */
 function CalendarYearCell(props: {
 	year: number;
 	selected: () => boolean;
@@ -422,14 +422,14 @@ function CalendarYearCell(props: {
 	return <If when={props.selected()} else={body(false)}>{body(true)}</If>;
 }
 
-/** Calendar（对照 HeroUI v3）：w-63（252）容器；头 = [导航钮][flex-1 标题
- *  14 medium][导航钮]（px 0.5 pb 4）；年选择器 = trigger（flex-1 左对齐 +
- *  chevron 12 accent-soft-foreground，展开转 90°、标题换 accent-soft-foreground）
- *  + 20 年滑窗三列网格覆盖层（此间导航钮隐藏）。选中集合统一走 Set（单选至多
- *  一个、可再点取消）；受控传 selected/focused 访问器，否则内部信号。
- *  disabled 整体禁交互、readonly 只禁选择（翻页仍可用）。
- *  未做：Week/Day View（visibleDuration 滚动窗）、International（I18nProvider
- *  非公历体系——NSH Intl 限制），见演示末注。 */
+/** Calendar：w-63（252）容器；头 = [导航钮][flex-1 标题
+ * 14 medium][导航钮]（px 0.5 pb 4）；年选择器 = trigger（flex-1 左对齐 +
+ * chevron 12 accent-soft-foreground，展开转 90°、标题换 accent-soft-foreground）
+ * + 20 年滑窗三列网格覆盖层（此间导航钮隐藏）。选中集合统一走 Set（单选至多
+ * 一个、可再点取消）；受控传 selected/focused 访问器，否则内部信号。
+ * disabled 整体禁交互、readonly 只禁选择（翻页仍可用）。
+ * 未做：Week/Day View（visibleDuration 滚动窗）、International（I18nProvider
+ * 非公历体系——NSH Intl 限制），见演示末注。 */
 function Calendar(props: {
 	defaultSelected?: string[];
 	/** 受控选中（ISO 键集合访问器）；不传走内部信号。 */
@@ -842,7 +842,7 @@ function CalendarDemo() {
 			</DemoBlock>
 			<DemoBlock title="自定义样式">
 				{/* Tailwind 定制档：w-63 + rounded-2xl(16) border-border/80 白卡
-				    p-3 + shadow-sm + ring-accent/5；其余状态样式与默认档一致。 */}
+				  p-3 + shadow-sm + ring-accent/5；其余状态样式与默认档一致。 */}
 				<Calendar
 					cellSize={32}
 					style={{
@@ -957,7 +957,7 @@ function DatePickerDemo() {
 		<View style={{ gap: space.x5 }}>
 			<DemoBlock title="基础">
 				{/* 包壳 View 兼作 Overlay 锚点（ref 存信号）；点外部 / ESC / 再按
-				    触发器都收起。 */}
+				  触发器都收起。 */}
 				<View ref={(node) => anchorNode.set(node)} style={{ alignSelf: "flex-start" }}>
 					<FieldTrigger
 						value="18/09/2025"

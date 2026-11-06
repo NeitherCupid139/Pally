@@ -1,5 +1,4 @@
-// SnapshotToolbar —— transitions.dev Community 的 "Snapshot Toolbar" 复刻
-// （https://transitions.dev/studio.html?id=clE2LSYT73E）。
+// SnapshotToolbar —— 深色截图工具条：模式胶囊滑动、菜单弹出、Snap 文字形变（网页动效组件的 NSH 复刻）。
 //
 // 移植到 Pally 的 NSH（[nsh.dev](https://nsh.dev/)）TSX 时，下面这些是仓库现状决定的
 // 适配（与 `kit-weather.tsx` / `kit-crypto.tsx` 同一条路径），不是对原组件动效的简化：

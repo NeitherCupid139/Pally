@@ -1,7 +1,7 @@
 // 实心品牌标 / 文档来源的实心图形 —— 手写的一小撮，不进 lucide 全量表。
 //
 // 这些不是 lucide 图标：GitHub 标是品牌图形（`fill=currentColor`），其余四条
-// 抄自 HeroUI 文档示例自带的 SVG（Breadcrumbs 分隔符、Calendar 自定义导航、
+// 抄自 原规格 文档示例自带的 SVG（Breadcrumbs 分隔符、Calendar 自定义导航、
 // Checkbox 自定义指示器）。值同样是单个 `d`，与 `icons-data.ts` 同一套渲染。
 
 export const BRAND = {

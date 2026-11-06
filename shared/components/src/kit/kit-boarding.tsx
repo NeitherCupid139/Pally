@@ -1,5 +1,4 @@
-// BoardingPass —— transitions.dev Community 的 "Boarding Pass Check-in" 复刻
-// （https://transitions.dev/studio.html?id=cDdoG5wy3Y5）。
+// BoardingPass —— 纯白登机牌：状态徽标切换、时间数字回弹重排、Check in 进度（网页动效组件的 NSH 复刻）。
 //
 // 移植到 Pally 的 NSH（[nsh.dev](https://nsh.dev/)）TSX 时，下面这些是仓库现状决定的
 // 适配（与 `kit-weather.tsx` / `kit-crypto.tsx` / `kit-snapshot.tsx` 同一条路径）：

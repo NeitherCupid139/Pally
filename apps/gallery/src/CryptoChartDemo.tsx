@@ -1,7 +1,7 @@
 // 画廊里的 Crypto Candle Chart 活示例。
 //
 // 数据只放在画廊（开发用、不进生产路径）：`shared/components/src/kit/kit-crypto.tsx`
-// 的组件只负责渲染。生成器与 transitions.dev 原示例同一套（固定种子，四个周期各自
+// 的组件只负责渲染。生成器按原示例同一套参数（固定种子，四个周期各自
 // 可复现）：1H / 1D / 1W / 1M，各 24 根，末价同为 4812.40。
 
 import { Text, View, signal } from "nsh";

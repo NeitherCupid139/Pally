@@ -27,7 +27,7 @@ nsh test gallery       # = cd apps/gallery && nsh test         无头测试（�
 `nsh test` 跑同目录的 `App.test.tsx`（17 项：首屏清单与页面、平台过滤换档与双形态 tab、
 ⌘K 跳转、点侧栏换页、ActionNode 悬停展开、EmojiReactions 选择器与反应条、
 MagneticSelect 改选、ContextMeter 折叠与占比、DynamicIsland 开合与内层按钮、
-Carousel 页 Bencho 转盘、InputOTP 页 Bencho 变体的两条路径、StepPlayer 走步与回卷、
+Carousel 页转盘、InputOTP 页动效变体的两条路径、StepPlayer 走步与回卷、
 WeatherCard 预报日切换、CryptoChart 周期切换、SnapshotToolbar 菜单与 Snap 变形、
 BoardingPass 状态切换与值机状态机、JapaneseReceipt 票面数据）。
 
@@ -109,7 +109,7 @@ badge 与过滤同源（`platformOf`：`m-*` = 移动、有 `mobile` 指针 = �
 | 图标总表 | `src/demos-icons.tsx`（侧栏「Icons」） | 铺开 `shared/components/src/icons-data.ts` 的全部 1908 个字形 + 实心品牌标（按名字字母序），点一格 `Clipboard.writeText` 复制图标名，1.6s 高亮后还原；宿主注册了 `PallySFSymbol` 时命中的那批显示系统符号（分流同 `Icons`）。网格交给 `<List>` 原生虚拟化（列数按窗口宽 4 / 3 / 2，`estimatedItemSize` 38，自己的滚动框 320–560 高）：只有视口附近的 cell 真的挂载 / 有 `<Canvas>`，格子复用后按 `item()` 现读重绘 |
 | 复制 | `PagePanel.tsx` | `Clipboard.writeText`（标题 / 描述 / 导语拼成 markdown），1.6s 后标签从「已复制」回到「复制」 |
 | 取色 | `shared/components/src/kit/kit-colors.tsx` | ColorPicker 弹层里三段是**同一份 HSV 状态**：点色板把该 hex 反解回 `hue/sat/val`（`hexToHsv`），拖色域改 `sat` 与 `val`，拖色带改 `hue`；色域 / 色带走 `PanResponder` 真拖拽（拇指 `pointerEvents: "none"`），选中态与拇指位置一律传访问器 |
-| 组件示例 | `src/demos.tsx` + `shared/components/src/kit/kit-*.tsx` | 组件页内嵌**活示例**（真渲染、可交互）。**示例区不套背景卡，直接渲染组件本体**（卡的底色与 `overflow: hidden` 会限制浮层 / 阴影 / 自撑高度组件的展示）。**Kit / Kit Mobile 两档是 Pally 组件套件**：视觉对照 HeroUI v3 全量文档（react 64 篇 + react-native 40 篇，色值 = 其 light 主题 oklch 精确换算，尺寸按组件 css 桌面档）；命名不挂来源名，出处只写在注释与 README |
+| 组件示例 | `src/demos.tsx` + `shared/components/src/kit/kit-*.tsx` | 组件页内嵌**活示例**（真渲染、可交互）。**示例区不套背景卡，直接渲染组件本体**（卡的底色与 `overflow: hidden` 会限制浮层 / 阴影 / 自撑高度组件的展示）。**Kit / Kit Mobile 两档是 Pally 组件套件**：视觉规格按自己的设计档（色值按 oklch 主题变量精确换算成 sRGB，尺寸按桌面档） |
 | 浮层 | `shared/components/src/kit/kit.tsx` | **全部自绘浮层（下拉 / 菜单 / 气泡 / 日历 / 取色）由 `KitPopover`（层 1 `Overlay`）承载**：渲染在根 surface 顶层——不被后面的示例块盖住、不随父布局裁切、随触发器滚动移动；点外部（`onPressOutside`，触发器不算外部）、ESC（`onCancel`）、选中条目、再按触发器都收起。锚定 Overlay **不继承触发器宽度**，面板宽由调用方给定 |
 
 ## 结构
@@ -121,15 +121,15 @@ src/nav.ts                # 套件合并清单（双形态条目带 mobile 指�
 src/pages.ts              # 组件文档页（按 id 生成：描述）
 src/demos.tsx             # 示例注册表（套件页从 shared/components/src/kit/ 导入 *Demo）
 src/demos-icons.tsx       # Icons 页：全量字形总表（点一格复制图标名）
-src/ActionNode.tsx        # Bencho 的 Action node（MIT）：折进角里的四个操作 + 活示例
-src/Carousel.tsx          # Bencho 的 Carousel（MIT）：转盘卡片环 / 拖转与惯性（CarouselDemo 挂在 Carousel 页尾）
-src/ContextMeter.tsx      # Bencho 的 Context meter（MIT）：上下文点阵 / 涟漪折叠（含 ContextMeterDemo）
-src/DynamicIsland.tsx     # Bencho 的 Dynamic island（MIT）：灵动岛胶囊开合 / 四张活活动（含 DynamicIslandDemo）
-src/EmojiReactions.tsx    # Bencho 的 Emoji reactions（MIT）：消息变选择器 + 反应飞行 + 活示例
-src/CryptoChartDemo.tsx   # transitions.dev 的 Crypto Candle Chart：种子数据 + 活示例
-src/MagneticSelect.tsx    # Bencho 的 Magnetic select（MIT）：选中项把周围圆盘推开（含 MagneticSelectDemo）
-src/OneTimeCode.tsx       # Bencho 的 One-time code（MIT）：验证码融成胶囊 / 错码排空（OneTimeCodeDemo 挂在 InputOTP 页尾）
-src/StepPlayer.tsx        # Bencho 的 Step player（MIT）：圆点步进长条 / 单步推进与尾波（含 StepPlayerDemo）
+src/ActionNode.tsx        # 折进角里的四个操作 + 活示例
+src/Carousel.tsx          # 转盘卡片环 / 拖转与惯性（CarouselDemo 挂在 Carousel 页尾）
+src/ContextMeter.tsx      # 上下文点阵 / 涟漪折叠（含 ContextMeterDemo）
+src/DynamicIsland.tsx     # 灵动岛胶囊开合 / 四张活活动（含 DynamicIslandDemo）
+src/EmojiReactions.tsx    # 消息变选择器 + 反应飞行 + 活示例
+src/CryptoChartDemo.tsx   # 种子数据 + 活示例
+src/MagneticSelect.tsx    # 选中项把周围圆盘推开（含 MagneticSelectDemo）
+src/OneTimeCode.tsx       # 验证码融成胶囊 / 错码排空（OneTimeCodeDemo 挂在 InputOTP 页尾）
+src/StepPlayer.tsx        # 圆点步进长条 / 单步推进与尾波（含 StepPlayerDemo）
 src/Sidebar.tsx           # 左栏
 src/PagePanel.tsx         # 中间面板（面包屑顶栏 + 正文 + 形态 tab）
 src/overlays.tsx          # ⌘K 面板、平台过滤选择器

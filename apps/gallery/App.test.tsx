@@ -216,7 +216,7 @@ test("DynamicIsland 页：点胶囊开合，内层按钮不收岛，换活动可
 	expect(app.count("label:白岛")).toBe(1);
 });
 
-test("Carousel 页：Bencho 转盘挂五张卡，步进钮与自转可按", async () => {
+test("Carousel 页：转盘挂五张卡，步进钮与自转可按", async () => {
 	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
 	// kit-carousel 无移动页，桌面档直接进
 	await app.press("Carousel");
@@ -239,7 +239,7 @@ test("Carousel 页：Bencho 转盘挂五张卡，步进钮与自转可按", asyn
 	await app.press("label:漂浮 关");
 });
 
-test("InputOTP 页：Bencho 变体填满 4 位融成 Verified，切 Reject 后错码排空", async () => {
+test("InputOTP 页：动效变体填满 4 位融成 Verified，切 Reject 后错码排空", async () => {
 	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
 	await app.press("平台过滤");
 	await app.press("共通");

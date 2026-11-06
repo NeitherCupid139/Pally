@@ -22,13 +22,13 @@ import { Icons, type IconsName } from "../Icons";
 import { DemoBlock, KitPopover, StyledButton, T, TShadow } from "./kit";
 
 // ---------------------------------------------------------------------------
-// Breadcrumbs（对照 HeroUI v3 breadcrumbs.css）
+// Breadcrumbs
 // ---------------------------------------------------------------------------
 
 /** 面包屑链接（.breadcrumbs__link）：14/20 medium muted、hover 下划线
- *  （CSS data-hovered，无色变）；hover 换字色/加下划线 = 外层 View 收
- *  onMouseEnter/Out + 信号 + 双 Text 实例（hoverFg 供定制档把 hover 色换成
- *  accent）。isDisabled 在 CSS 无视觉降级，只去掉 hover 与按压。 */
+ * （CSS data-hovered，无色变）；hover 换字色/加下划线 = 外层 View 收
+ * onMouseEnter/Out + 信号 + 双 Text 实例（hoverFg 供定制档把 hover 色换成
+ * accent）。isDisabled 在 CSS 无视觉降级，只去掉 hover 与按压。 */
 function BreadcrumbLink(props: { label: string; disabled?: boolean; hoverFg?: string }) {
 	const hover = signal(false);
 	return (
@@ -63,9 +63,9 @@ function BreadcrumbLink(props: { label: string; disabled?: boolean; hoverFg?: st
 	);
 }
 
-/** Breadcrumbs（对照 HeroUI v3）：行距 6 的行内条；链接 hover 下划线；末项
- *  （无 href 的当前页）= text-link——主题里 `--link: var(--foreground)`，
- *  即前景色；分隔符 size-3（12）muted，默认 chevron-right，可换图标档。 */
+/** Breadcrumbs：行距 6 的行内条；链接 hover 下划线；末项
+ * （无 href 的当前页）= text-link——主题里 `--link: var(--foreground)`，
+ * 即前景色；分隔符 size-3（12）muted，默认 chevron-right，可换图标档。 */
 function Breadcrumbs(props: {
 	items: string[];
 	/** 自定义分隔符（lucide/填充图标名，默认 chevron-right）。 */
@@ -112,13 +112,13 @@ function BreadcrumbsDemo() {
 			</DemoBlock>
 			<DemoBlock title="自定义分隔符">
 				{/* 文档的 separator 是实心 caret SVG（viewBox 0 0 256 512）——
-				    FILLED 补了 caret-right（路径换算到 24 视框），Icon 按填充画。 */}
+				  FILLED 补了 caret-right（路径换算到 24 视框），Icon 按填充画。 */}
 				<Breadcrumbs items={["首页", "产品", "电子产品", "笔记本电脑"]} separator="caret-right" />
 			</DemoBlock>
 			<DemoBlock title="自定义样式">
 				{/* Tailwind 定制档：rounded-lg（8）bg-default-soft px-3 py-2 容器；
-				    条目 hover 换 accent + 下划线；末项 font-medium foreground
-				    （覆盖默认 text-link——Tailwind 工具类在组件类之后生效）。 */}
+				  条目 hover 换 accent + 下划线；末项 font-medium foreground
+				  （覆盖默认 text-link——Tailwind 工具类在组件类之后生效）。 */}
 				<View
 					style={{
 						flexDirection: "row",
@@ -311,31 +311,31 @@ function PaginationDemo() {
 }
 
 // ---------------------------------------------------------------------------
-// Tabs（对照 HeroUI v3 tabs.css）
+// Tabs
 // ---------------------------------------------------------------------------
 
 /** 过渡参数（tabs.css）：指示器 translate 250ms `--ease-out-fluid`；tab 的
- *  color / opacity 150ms `--ease-smooth`（= ease）。 */
+ * color / opacity 150ms `--ease-smooth`（= ease）。 */
 const INDICATOR_MOTION: { duration: number; easing: Easing } = {
 	duration: 250,
 	easing: [0.32, 0.72, 0, 1],
 };
 const TAB_MOTION: { duration: number; easing: Easing } = { duration: 150, easing: "ease" };
 
-/** Tabs（对照 HeroUI v3 tabs.css）：根 w-full max-w-md（448）gap 8；
- *  list-container default 底、圆角 radius×2.5 = 20；list p 4；tab `w-full`
- *  在 inline-flex 里等分 → **等宽段** h 32 px 16、14 medium muted、选中
- *  segment-foreground（= foreground）、非选中 hover opacity .7；指示器 =
- *  选中段 size-full 的白胶囊（segment 底 + surface 影，圆角 24 落夹后 16），
- *  translate 过渡 250ms ease-out-fluid，文字色 150ms ease。secondary 档：
- *  容器去底去圆角、border-b border，list p 0，tab 方角，指示器 = 段底 2px
- *  accent 条，选中字 foreground。面板 mt 16 + p 8（demo 另加 pt 16）。
+/** Tabs：根 w-full max-w-md（448）gap 8；
+ * list-container default 底、圆角 radius×2.5 = 20；list p 4；tab `w-full`
+ * 在 inline-flex 里等分 → **等宽段** h 32 px 16、14 medium muted、选中
+ * segment-foreground（= foreground）、非选中 hover opacity .7；指示器 =
+ * 选中段 size-full 的白胶囊（segment 底 + surface 影，圆角 24 落夹后 16），
+ * translate 过渡 250ms ease-out-fluid，文字色 150ms ease。secondary 档：
+ * 容器去底去圆角、border-b border，list p 0，tab 方角，指示器 = 段底 2px
+ * accent 条，选中字 foreground。面板 mt 16 + p 8（demo 另加 pt 16）。
  *
- *  实现：每段 flex 1 等分；指示器是**首段内 absolute inset 0 的持久 View**
- *  （宽高跟段走，不碰 width），`translateX` 动画值 = 目标段 x − 首段 x
- *  （各段 onLayout 实测，不按段宽乘序号——Yoga 像素取整会让段宽差 0.5）；
- *  文字色（muted→foreground 插值）与 hover 透明度各绑动画值——style 里的
- *  派生值会冻结，动画值是唯一连续通道。 */
+ * 实现：每段 flex 1 等分；指示器是**首段内 absolute inset 0 的持久 View**
+ * （宽高跟段走，不碰 width），`translateX` 动画值 = 目标段 x − 首段 x
+ * （各段 onLayout 实测，不按段宽乘序号——Yoga 像素取整会让段宽差 0.5）；
+ * 文字色（muted→foreground 插值）与 hover 透明度各绑动画值——style 里的
+ * 派生值会冻结，动画值是唯一连续通道。 */
 function Tabs(props: {
 	tabs: string[];
 	panels?: string[];
@@ -477,8 +477,8 @@ function Tabs(props: {
 	);
 
 	/** 标签的可见宽（字宽单位）：CJK / 全角算 2，其余算 1。
-	 *  原判据是 `t.length > 4`——中文 4 字（「新联系人」）按 4 个码元算，被归进窄档，
-	 *  每段 70 装不下 4×12pt 的字，标签换行、胶囊被撑破（2026-10-28 人工报）。 */
+	 * 原判据是 `t.length > 4`——中文 4 字（「新联系人」）按 4 个码元算，被归进窄档，
+	 * 每段 70 装不下 4×12pt 的字，标签换行、胶囊被撑破（2026-10-28 人工报）。 */
 	const wideLabel = (s: string) => {
 		let w = 0;
 		for (const ch of s) w += ch.charCodeAt(0) > 0x2e7f ? 2 : 1;
@@ -560,15 +560,15 @@ export interface MenuEntry {
 	description?: string;
 	/** 置灰不响应（0.4 透明度、无 hover 底）。 */
 	disabled?: boolean;
-	/** 起端勾选态；不传时按 `picked()` 与 label 相等判定（HeroUI 的单项选择档）。
-	 *  动作类菜单（置顶 / 标未读）传默认值即可，让图标自己说话。 */
+	/** 起端勾选态；不传时按 `picked()` 与 label 相等判定（原规格的单项选择档）。
+	 * 动作类菜单（置顶 / 标未读）传默认值即可，让图标自己说话。 */
 	checked?: boolean;
 }
 
 /** 菜单浮层体：白卡 p 4、条目 min-h 36 圆角 16、hover default、勾起端。
  *
- *  app 可直接复用（`shared/ui` 的侧边栏 bot 菜单就是它）：配 `KitPopover`
- *  当浮层体、`AlertDialog` 收尾危险动作。 */
+ * app 可直接复用（`shared/ui` 的侧边栏 bot 菜单就是它）：配 `KitPopover`
+ * 当浮层体、`AlertDialog` 收尾危险动作。 */
 export function MenuBody(props: { items: MenuEntry[]; picked: () => string; onPick: (label: string) => void; width?: number }) {
 	return (
 		<View
@@ -639,7 +639,7 @@ function MenuDemo() {
 		<View style={{ gap: space.x5 }}>
 			<DemoBlock title="基础">
 				{/* 包壳 View 兼作 Overlay 锚点（ref 存信号）；点外部 / ESC / 再按
-				    触发器都收起。 */}
+				  触发器都收起。 */}
 				<View ref={(node) => anchorNode.set(node)} style={{ alignSelf: "flex-start" }}>
 					<StyledButton label="打开菜单" icon="chevron-down" onPress={() => open.update((v) => !v)} />
 				</View>

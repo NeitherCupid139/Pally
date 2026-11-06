@@ -1,7 +1,7 @@
 // 套件 · 反馈族 —— Alert / Meter / ProgressBar / ProgressCircle / Skeleton(-Group) /
 // Spinner。
 //
-// 视觉规格（桌面档）：Alert（对照 HeroUI v3 alert.css）白底 px 16 py 12
+// 视觉规格（桌面档）：Alert白底 px 16 py 12
 // gap 16、**圆角 24**（min(32, --radius-3xl)）+ surface 影；indicator 容器
 // p 4、图标 16（色 = 各档 soft-foreground；default/accent = info、success =
 // circle-check、warning = triangle-alert、danger = circle-x）；title 14/24
@@ -33,10 +33,10 @@ const ALERT_STATUS: Record<AlertStatus, { icon: IconsName; fg: string }> = {
 	danger: { icon: "circle-x", fg: T.dangerSoftFg },
 };
 
-/** Alert（对照 HeroUI v3 alert.css）：白底 px 16 py 12、行内 gap 16、圆角
- *  24 + surface 影；indicator = 图标 16（容器 p 4，可换 Spinner 或自定义
- *  图标）；title 14/24 medium、description 14/20 muted（之间无间距，soft
- *  前景色只上 indicator 与 title）；动作钮 / 关闭钮挂在行尾（顶部对齐）。 */
+/** Alert：白底 px 16 py 12、行内 gap 16、圆角
+ * 24 + surface 影；indicator = 图标 16（容器 p 4，可换 Spinner 或自定义
+ * 图标）；title 14/24 medium、description 14/20 muted（之间无间距，soft
+ * 前景色只上 indicator 与 title）；动作钮 / 关闭钮挂在行尾（顶部对齐）。 */
 function Alert(props: {
 	status?: AlertStatus;
 	title: string;
@@ -105,7 +105,7 @@ function Alert(props: {
 function AlertDemo() {
 	return (
 		<View style={{ gap: space.x5 }}>
-			{/* 结构与文案照 HeroUI 文档 Usage（六条一组，max-w-xl = 576）。 */}
+			{/* 结构与文案照原规格文档 Usage（六条一组，max-w-xl = 576）。 */}
 			<DemoBlock title="基本用法">
 				<View style={{ gap: space.x4 }}>
 					<Alert
@@ -151,8 +151,8 @@ function AlertDemo() {
 				</View>
 			</DemoBlock>
 			<DemoBlock title="自定义">
-				{/* HeroUI 示例的渐变底与模糊光斑（bg-linear / blur）NSH 表达不了，
-				    以 warning 10% 实底 + 1px warning/20 边框近似，圆角按示例 12。 */}
+				{/* 原示例的渐变底与模糊光斑（bg-linear / blur）NSH 表达不了，
+				  以 warning 10% 实底 + 1px warning/20 边框近似，圆角按示例 12。 */}
 				<Alert
 					status="warning"
 					title="支付方式即将过期"

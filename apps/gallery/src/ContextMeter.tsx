@@ -1,4 +1,4 @@
-// ContextMeter —— 从 Bencho 的 Context meter 复刻（MIT，https://bencho.dev/licence）。
+// ContextMeter —— 上下文窗点阵计量条：分类高亮、大数字滚动、Compact 涟漪排空。
 //
 // 移植到 Pally 画廊（apps/gallery，开发用、不进生产路径）时的适配，均为仓库现状决定：
 //  1. 没有 React / framer-motion：状态走 `signal`，副作用走 `effect`，`useRef` →
@@ -23,15 +23,14 @@
 //     （映射同 OneTimeCode.tsx / DynamicIsland.tsx）；--card / --ink 是它们的
 //     兜底，随映射一并吸收。color-mix(...) 全部折成显式混合（mixHex：ink 向
 //     slab 按 α 插值出实色，叠在浅色卡上与 color-mix in srgb 同结果）。
-//     五个 k-色是 Bencho 调过的写死色，照抄；--pane-edge / --signal 只服务
+
 //     focus 圈，NSH 没有 focus 事件，随之舍弃；--font-ui 不设（宿主系统字）。
 //  4. 网格 = NSH 的 display: "grid"（gridTemplateColumns / Rows / gap /
 //     gridAutoFlow 都在），`repeat(20, 11px)` 原样落——固定轨道防亚像素的
 //     那条注释照旧成立。
-//  5. 不进生产路径：与同一批 Bencho 复刻并列放在 `apps/gallery/src/`，
-//     独立条目（HeroUI 没有对应组件）。
+
 //
-// 下面所有来自 Bencho 的注释均原样保留；标 `[Pally]` 的是本次移植加的说明。
+
 
 import {
   Text, View, createMotion, effect, reduceMotion, signal,
@@ -39,33 +38,11 @@ import {
 } from "nsh";
 import { color } from "../../../shared/components/src/kit/tokens";
 
-/* Read once, the way the wheel and the pill nav do. A
-   preference, not a live input. */
+
 /* [Pally] `window.matchMedia` → NSH 的 `reduceMotion()`。 */
 const stillness = () => reduceMotion();
 
-/* ══ Context meter ════════════════════════════════════════
-   A model's context window as a field of dots, one per thousand
-   tokens. Each kind of content fills its own band, column by column,
-   in its own strength of ink, and the empty room is a faint grid.
-   Point at a chip, or at any dot, and that kind lights while the rest
-   fall back, and the big number rolls to its share. Compact folds the
-   conversation down: its dots go out in a ripple from the far end,
-   the bands after it close up, and the count rolls down with them.
 
-   ── EVERY DOT IS AN INDEX ───────────────────────────────
-   Dot i belongs to whichever kind's running total it falls inside,
-   so a dot never moves: compacting changes which kind each index
-   belongs to, and the colour change is the animation. A delay that
-   grows along the indices that changed makes it a ripple rather
-   than a cut.
-
-   ── THE FIGURE POPS IN ──────────────────────────────────
-   The Price flow block's number pop-in, recycled: a digit that
-   changes rises a hair out of a 2px blur and lands a touch past
-   its mark, left to right 70ms apart — from below when the figure
-   grows, from above when it shrinks. Every digit is keyed by its
-   place and its value, so one that did not change never moves. */
 
 type Kind = { id: string; name: string; k: number };
 const KINDS: Kind[] = [
@@ -77,8 +54,7 @@ const KINDS: Kind[] = [
 ];
 const CHAT_COMPACT = 30.4;
 const WINDOW = 200;
-/* 200 dots, one per thousand: 20 across, 10 down, each an exact
-   11 by 11 on a 3px gap, so every one is the same true square */
+
 const COLS = 20;
 const ROWS = 10;
 const DOT_W = 11;
@@ -98,14 +74,10 @@ const rollSpec = (up: boolean): MotionSpec => ({
   ] satisfies MotionFrame[],
 });
 
-/* biggest first, as it stands before compacting: the order of the
-   field, the bar and the chips alike. Fixed, so Compact shrinks the
-   chat in place rather than reshuffling the bands */
+
 const ORDER = KINDS.map((_, i) => i).sort((a, b) => KINDS[b]!.k - KINDS[a]!.k);
 
-/* which kind each dot is, before and after compacting: running
-   totals, a dot per thousand. Both are fixed, so the dots that
-   differ between them — and so the ripple's delays — are too */
+
 const ownersFor = (sizes: number[]) => {
   const out: (number | null)[] = [];
   ORDER.forEach((ci) => {
@@ -120,14 +92,11 @@ const OWNERS = [
 ];
 const FIRST = OWNERS[0]!.findIndex((o, i) => o !== OWNERS[1]![i]);
 const LAST = OWNERS[0]!.reduce<number>((l, o, i) => (o !== OWNERS[1]![i] ? i : l), FIRST);
-/* the whole ripple fits inside the compact sound's squeeze: every dot
-   that changes has started by RIPPLE ms, so the swap lands with the
-   knock at ~280 rather than trailing on for a second after it.
-   1 rather than 0 for the first, since 0 reads as "unchanged" */
+
 const RIPPLE = 220;
 const DELAY = OWNERS[0]!.map((o, i) => (o !== OWNERS[1]![i] ? 1 + Math.round(((i - FIRST) / (LAST - FIRST || 1)) * RIPPLE) : 0));
 
-/* the bar's corners: OUTER at its two ends, INNER where pieces meet */
+
 const OUTER = 6;
 const INNER = 2;
 const corners = (first: boolean, last: boolean): ViewStyle => ({
@@ -213,9 +182,7 @@ const mixHex = (a: string, b: string, t: number) => {
   const f = (x: number, y: number) => Math.round(x * t + y * (1 - t));
   return `#${[f(r1, r2), f(g1, g2), f(b1, b2)].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
 };
-/* the cool half of the wheel only, rose round through blue to green:
-   no orange or yellow, so the set stays one family, but each step is
-   a clear jump in hue so no two kinds can be mistaken */
+
 const KIND_COLOR: Record<string, string> = {
   sys: "#ec4f8c",
   tools: "#9a5cf6",
@@ -223,19 +190,19 @@ const KIND_COLOR: Record<string, string> = {
   chat: "#1db4cc",
   mem: "#2ccb7e",
 };
-/* mono: the kinds as strengths of the ink, strongest first */
+
 const monoColor = (id: string) => {
   const a = id === "sys" ? 1 : id === "tools" ? 0.76 : id === "files" ? 0.54 : id === "chat" ? 0.36 : 0.22;
   return mixHex(INK(), SLAB(), a);
 };
 const kindColor = (id: string, mono: boolean) => (mono ? monoColor(id) : KIND_COLOR[id]!);
-/* --ctx-empty：fill-on 8% 调进 fill-slab */
+
 const EMPTY = () => mixHex(INK(), SLAB(), 0.08);
 
 export function ContextMeter(props: {
-  /* a field of dots, or one stacked bar */
+  
   style?: MeterStyle;
-  /* the five hues, or strengths of the ink */
+  
   colour?: "Colour" | "Mono";
 } = {}) {
   /* [Pally] 不解构 props；style / colour 在 JSX 里现读（示例的旋钮活）。 */
@@ -243,8 +210,7 @@ export function ContextMeter(props: {
 
   const compact = signal(false);
   const hot = signal<string | null>(null);
-  /* the swap only plays once Compact has been pressed: on first paint
-     there is nothing to swap from */
+  
   const moved = signal(false);
 
   /* [Pally] bar 宽补间：显示尺寸数组（flexGrow 的来源）+ 0..1 进度；
@@ -276,8 +242,7 @@ export function ContextMeter(props: {
   const targetSizes = () => KINDS.map((c) => (c.id === "chat" && compact() ? CHAT_COMPACT : c.k));
   const used = () => targetSizes().reduce((a, b) => a + b, 0);
 
-  /* ── the one loop ────────────────────────────────────────
-     条宽补间进行中、或点阵 swap 未落定，就逐帧推导；其余时刻停车。 */
+  
   const wake = () => {
     if (raf) return;
     const tick = () => {
@@ -306,32 +271,22 @@ export function ContextMeter(props: {
   const setCompact = (next: boolean) => {
     moved.set(true);
     compact.set(next);
-    /* the bar: one segment per kind, as wide as its share, and the
-       room left as a faint tail. Compact eases the chat's width */
-    /* ── COMPACT SQUEEZES, IT DOES NOT RESHUFFLE ──────────
-       The order is the uncompacted one, biggest first, and it
-       never changes: re-sorting made the chat and the files
-       cross each other mid-move. The widths are real flex-grow
-       transitions rather than a layout scale, so the corners
-       stay true every frame; the chat gives a squeeze as it
-       folds, and a softer one runs down the bar after it.
-       `data-wave` flips a/b on every press, which is what
-       restarts the keyframes. */
+    
+    
     /* [Pally] a/b 翻转不需要：重新 play 天然重启（文件头第 1 条）。 */
     tween.from = barSizes();
     tween.to = targetSizes();
     tween.t0 = performance.now();
     tween.on = !still;
     if (still) barSizes.set(tween.to);
-    /* the field gives under the press as the bar does, its
-       floor on the sound's knock */
+    
     if (!still) {
       void pressMotion.play(PRESS_SPEC);
       giveMotions.forEach(({ m, give }, n) => {
         void m.play(giveSpec(give), { delay: n * GIVE_STEP });
       });
     }
-    /* 点阵：涟漪换挡（收 = drain 旧色缩掉，回 = fill 新色长满）。 */
+    
     swapT0.current = performance.now();
     swapping.set(still ? null : next ? "drain" : "fill");
     if (!still) {
@@ -352,7 +307,7 @@ export function ContextMeter(props: {
     const hotId = hot();
     const hotKind = hotId ? KINDS.findIndex((c) => c.id === hotId) : -1;
     const target = hotKind >= 0 ? targetSizes()[hotKind]! : used();
-    /* which way the wheels turn: up for more, down for less */
+    
     if (target !== rollState.last) {
       rollState.up = target > rollState.last;
       rollState.last = target;
@@ -396,7 +351,7 @@ export function ContextMeter(props: {
     return colorOf(owner()[i]!);
   };
 
-  /* ── the field ─────────────────────────────────────────── */
+  
   const fieldNode = () => {
     /* [Pally] swap 期间本体色按时间判：读 frame 让整格逐帧重推导。 */
     void frame();
@@ -408,8 +363,7 @@ export function ContextMeter(props: {
         gridTemplateColumns: `repeat(${COLS}, ${DOT_W}px)`,
         gridTemplateRows: `repeat(${ROWS}, ${DOT_H}px)`,
         gap: GAP,
-        /* the field gives under the press as the bar does, its
-           floor on the sound's knock */
+        
         transform: pressMotion.transform,
       }}
     >
@@ -418,8 +372,7 @@ export function ContextMeter(props: {
         const showOverlay = () => !!sw && moved() && swapping() !== null;
         return (
           <View style={{ width: DOT_W, height: DOT_H, borderRadius: 2, backgroundColor: dotBase(i), position: "relative" }}>
-            {/* a dot changing kind is a new element, so its swap
-               animation starts again; the rest keep theirs */}
+            {}
             <If when={showOverlay()}>
               <View
                 style={[
@@ -438,7 +391,7 @@ export function ContextMeter(props: {
     );
   };
 
-  /* ── the bar ───────────────────────────────────────────── */
+  
   const barNode = () => (
     <View
       style={{ flexDirection: "row", gap: 3, height: 40, transform: pressMotion.transform }}
@@ -457,8 +410,7 @@ export function ContextMeter(props: {
                 flexGrow: barSizes()[ci]!,
                 flexBasis: 0,
                 minWidth: 3,
-                /* the bar is one rounded shape cut into pieces: round at
-                   its two ends, nearly square where two pieces meet */
+                
                 ...corners(n === 0, false),
                 backgroundColor: kindColor(c.id, mono()),
                 opacity: hot() !== null && c.id !== hot() ? 0.22 : 1,
@@ -488,12 +440,10 @@ export function ContextMeter(props: {
   return (
     /* [Pally] .ctx 卡：slab 底、ink 字；user-select / focus 圈无对应。 */
     <View style={{ width: 309, padding: 16, borderRadius: 20, backgroundColor: SLAB() }}>
-      {/* only what reads at a glance: the name, and the one action */}
+      {}
       <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
         <Text style={{ fontSize: 16, lineHeight: 20, fontWeight: "500", letterSpacing: -0.16, color: INK() }}>Context</Text>
-        {/* Undo is the way back, not the action: quieter than Compact in
-            either fill — a fainter wash, and on a light card muted words
-            （dark 卡的实心胶囊档没有 dark 卡，落成同一灰洗） */}
+        {}
         <View
           role="button"
           accessibilityLabel={compact() ? "Undo" : "Compact"}
@@ -518,13 +468,12 @@ export function ContextMeter(props: {
       >
         <View style={{ flexDirection: "row" }} accessibilityElementsHidden>
           {figure().text.split("").map((c, i) => {
-            {/* places counted from the right, so a new leading digit does not
-               shift the keys of the ones already there */}
+            {}
             const place = figure().text.length - 1 - i;
             if (!/[0-9]/.test(c)) {
               return <Text style={{ fontSize: 30, lineHeight: 34, fontWeight: "500", letterSpacing: -0.9, color: INK() }}>{c}</Text>;
             }
-            {/* the odometer: each digit a wheel, a window one line tall */}
+            {}
             return (
               <View style={{ height: 34, overflow: "hidden" }}>
                 <Text
@@ -557,9 +506,7 @@ export function ContextMeter(props: {
               style={{
                 flexDirection: "row", alignItems: "center", gap: 8, height: 32, paddingHorizontal: 12, borderRadius: 999,
                 backgroundColor: on() ? mixHex(INK(), SLAB(), 0.12) : mixHex(INK(), SLAB(), 0.06),
-                /* the chip gives a little under the pointer; keyed to
-                   data-on rather than :hover, so hovering a kind in the
-                   field presses its chip too */
+                
                 transform: on() && !still ? [{ scale: 0.975 }] : [],
               }}
             >

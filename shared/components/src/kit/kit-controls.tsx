@@ -1,7 +1,7 @@
 // 套件 · 其余控件 —— Slider / Autocomplete / ComboBox / ScrollShadow /
 // PressableFeedback。
 //
-// 视觉规格：Slider（对照 HeroUI v3 slider.css）——轨 h 20 圆角 10 default 底、
+// 视觉规格：Slider——轨 h 20 圆角 10 default 底、
 // 填充 accent（左缘原点 scaleX）、拇指=28px 触摸盒内 24×16 白胶囊（accent 环
 // + field 影，拖动缩 0.9）、两端各留 12px 让拇指悬出、填充触及哪端哪端的
 // 12px 条染 accent（= 其 border-s/e-accent）；label/output 14 medium（output
@@ -15,7 +15,7 @@
 // 渐变层 opacity），visibility 可强制、onVisibilityChange 汇报。PressableFeedback = 按下缩放反馈的卡片。
 
 import { Input } from "nsh/base";
-import { Scroll, Text, View, effect, signal, type JSX, type Signal, type ViewRef  } from "nsh";
+import { Scroll, Text, View, effect, signal, type JSX, type Signal, type ViewRef } from "nsh";
 import { createAnimatedValue, type AnimatedValue } from "nsh";
 import { PanResponder } from "nsh";
 import { Button } from "nsh/base";
@@ -31,17 +31,17 @@ import { FieldDescription, FieldLabel, SearchField } from "./kit-forms";
 
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 
-/** Slider（对照 HeroUI v3 slider.css）：轨 h 20 圆角 10 default 底、填充
- *  accent、拇指=28px 盒内 24×16 白胶囊（accent 环 + field 影、拖动 scale
- *  0.9）。几何同 HeroUI 的 border 方案：内容区两端各内缩 12（拇指悬出行），
- *  填充在内容区内、**触及哪端哪端的 12px 条染 accent**（= 其 border-s/e-accent：
- *  单值 > min 即染起点，区间起点=min 且有长度才染，到 max 染终点）。
- *  交互 = PanResponder 真拖拽（点轨道/拇指即拖），值经 onChange 上抛；
- *  视觉由动画值驱动（填充=左缘/底缘原点 scale，区间另加位移；拇指=位移），
- *  外部值与轨道尺寸变化经 effect 重同步。填充/帽/拇指全部 `pointerEvents
- *  "none"`——locationX/Y 是「手指落下的视图」内坐标，按在拇指上时 target
- *  会是拇指盒（0..28），换算恒 ≈0 → 拖不动（2026-10-26 人工报），遮住后
- *  target 恒为轨道，按下与拖动同口径。 */
+/** Slider：轨 h 20 圆角 10 default 底、填充
+ * accent、拇指=28px 盒内 24×16 白胶囊（accent 环 + field 影、拖动 scale
+ * 0.9）。几何同原规格的 border 方案：内容区两端各内缩 12（拇指悬出行），
+ * 填充在内容区内、**触及哪端哪端的 12px 条染 accent**（= 其 border-s/e-accent：
+ * 单值 > min 即染起点，区间起点=min 且有长度才染，到 max 染终点）。
+ * 交互 = PanResponder 真拖拽（点轨道/拇指即拖），值经 onChange 上抛；
+ * 视觉由动画值驱动（填充=左缘/底缘原点 scale，区间另加位移；拇指=位移），
+ * 外部值与轨道尺寸变化经 effect 重同步。填充/帽/拇指全部 `pointerEvents
+ * "none"`——locationX/Y 是「手指落下的视图」内坐标，按在拇指上时 target
+ * 会是拇指盒（0..28），换算恒 ≈0 → 拖不动（2026-10-26 人工报），遮住后
+ * target 恒为轨道，按下与拖动同口径。 */
 function Slider(props: {
 	value: () => number | number[];
 	onChange?: (next: number | number[]) => void;
@@ -429,7 +429,7 @@ function SuggestPopover(props: {
 }
 
 /** Autocomplete 弹层内容的一节（同 Select：节内条目无间距、平铺由外层 4px
- *  gap 分隔；分隔线 94% 居中）。 */
+ * gap 分隔；分隔线 94% 居中）。 */
 type AutocompleteItem = { id: string; label: string; disabled?: boolean };
 type AutocompleteSection =
 	| { kind: "section"; header?: string; items: AutocompleteItem[] }
@@ -440,15 +440,15 @@ const acFlat = (items: AutocompleteItem[]): AutocompleteSection[] => [{ kind: "s
 
 const AC_FOCUS_RING = `inset 0 0 0 2px ${T.accent}`;
 
-/** Autocomplete（对照 HeroUI v3 autocomplete.css）：触发器=字段规格（同
- *  Select——min-h 36、圆角 12、右缘留 28、primary 白底 field 影 / secondary
- *  default 底；单选=文本、多选=可移除 Tag（Chip sm））；清空钮 20×20（无值
- *  占位，清全部选中）；弹层=白底圆角 24 + overlay 影、**p 0 顶 8**，内嵌
- *  SearchField（secondary 灰底，px 12 py 4）+ listbox（p 6、max-h 320 滚动、
- *  条目同 Select、分隔线 94%）；过滤=不区分大小写 contains，滤空节自动收，
- *  全空时空态居中（前景 60%）；单选选中即收起、多选保持展开。浮层由
- *  `KitPopover`（层 1 Overlay）承载：不跨块压盖、点外部 / ESC / 再按触发器
- *  收起；面板宽随触发器（stretch 按所在容器传 panelWidth 定值）。 */
+/** Autocomplete：触发器=字段规格（同
+ * Select——min-h 36、圆角 12、右缘留 28、primary 白底 field 影 / secondary
+ * default 底；单选=文本、多选=可移除 Tag（Chip sm））；清空钮 20×20（无值
+ * 占位，清全部选中）；弹层=白底圆角 24 + overlay 影、**p 0 顶 8**，内嵌
+ * SearchField（secondary 灰底，px 12 py 4）+ listbox（p 6、max-h 320 滚动、
+ * 条目同 Select、分隔线 94%）；过滤=不区分大小写 contains，滤空节自动收，
+ * 全空时空态居中（前景 60%）；单选选中即收起、多选保持展开。浮层由
+ * `KitPopover`（层 1 Overlay）承载：不跨块压盖、点外部 / ESC / 再按触发器
+ * 收起；面板宽随触发器（stretch 按所在容器传 panelWidth 定值）。 */
 function Autocomplete(props: {
 	sections: AutocompleteSection[];
 	selected: () => Set<string>;
@@ -875,7 +875,7 @@ function AutocompleteDemo() {
 	return (
 		<View style={{ gap: space.x5 }}>
 			{/* 各块的浮层都由 KitPopover（Overlay）承载：根 surface 顶层、互不压盖，
-			    点外部 / ESC 收起——不再需要 raised 递减 zIndex（2026-10-25）。 */}
+			  点外部 / ESC 收起——不再需要 raised 递减 zIndex（2026-10-25）。 */}
 			<DemoBlock title="基本用法">
 				<View style={{ gap: space.x1 }}>
 					<FieldLabel>想去的州</FieldLabel>
@@ -1121,7 +1121,7 @@ function ComboBoxDemo() {
 		<View style={{ gap: space.x5 }}>
 			<DemoBlock title="基础">
 				{/* 包壳 View 兼作 Overlay 锚点（ref 存信号）；浮层由 KitPopover
-				    承载——点外部 / ESC / 再按触发器都收起（2026-10-25）。 */}
+				  承载——点外部 / ESC / 再按触发器都收起（2026-10-25）。 */}
 				<View ref={(node) => anchorNode.set(node)} style={{ alignSelf: "flex-start" }}>
 					<Button
 						onPress={() => open.update((v) => !v)}
@@ -1194,14 +1194,14 @@ function ComboBoxDemo() {
 const LOREM =
 	"Lorem ipsum dolor sit amet, consectetur adipiscing elit. Nullam pulvinar risus non risus hendrerit venenatis. Pellentesque sit amet hendrerit risus, sed porttitor quam. Morbi accumsan cursus enim, sed ultricies sapien.";
 
-/** 渐隐滚动区（对照 HeroUI scroll-shadow.css / ScrollShadow）：四向渐隐**随
- *  滚动显隐**——起始端渐入于滚离起点的头 `size` px（默认 40），末端渐隐于
- *  逼近结尾的头 `size` px，无溢出时两端全灭（onLayout 量内容/视口，
- *  onScroll 供偏移，effect 汇总成动画值绑渐变层 opacity——style 派生冻结，
- *  动画值是连续通道）；visibility 可强制某端恒亮/恒灭，onVisibilityChange
- *  汇报当前态。渐变层 pointerEvents none 不吃触摸（target 陷阱教训）。
- *  模糊 NSH 表达不了，HeroUI 的 mask 渐隐以纯色渐变近似；宿主底色不是
- *  surface 时传 `edge` 指定渐隐层颜色（如看板列的浅色调底）。 */
+/** 渐隐滚动区：四向渐隐**随
+ * 滚动显隐**——起始端渐入于滚离起点的头 `size` px（默认 40），末端渐隐于
+ * 逼近结尾的头 `size` px，无溢出时两端全灭（onLayout 量内容/视口，
+ * onScroll 供偏移，effect 汇总成动画值绑渐变层 opacity——style 派生冻结，
+ * 动画值是连续通道）；visibility 可强制某端恒亮/恒灭，onVisibilityChange
+ * 汇报当前态。渐变层 pointerEvents none 不吃触摸（target 陷阱教训）。
+ * 模糊 NSH 表达不了，原规格的 mask 渐隐以纯色渐变近似；宿主底色不是
+ * surface 时传 `edge` 指定渐隐层颜色（如看板列的浅色调底）。 */
 function ScrollShadow(props: {
 	height?: import("nsh").DimensionValue;
 	style?: import("nsh").ViewStyle;

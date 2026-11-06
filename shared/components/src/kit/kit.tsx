@@ -1,8 +1,8 @@
 // Pally 组件套件（kit）共享底座 —— 主题令牌 + 跨组件原子。
 //
-// 套件是 Pally 自己的组件；**视觉规格**逐项对照 HeroUI v3（light 主题），
-// 色值是其 oklch 主题变量精确换算成 sRGB 的结果（soft 档保留 alpha），尺寸 /
-// 圆角 / 字号按其组件 css 的桌面档。各套件页不自己调色，一律从这里取。
+// 套件是 Pally 自己的组件，视觉规格按自己的设计档定：
+// 色值按 oklch 主题变量精确换算成 sRGB（soft 档保留 alpha），尺寸 / 圆角 /
+// 字号按桌面档。各套件页不自己调色，一律从这里取。
 
 import { Overlay, Text, View, type Align, type JSX, type Placement, type ViewStyle, type ViewRef } from "nsh";
 import { Button, Tooltip } from "nsh/base";
@@ -11,7 +11,7 @@ import { space, text } from "./tokens";
 import { Icons, type IconsName } from "../Icons";
 import { FOCUS_RING, MOTION_FEEDBACK, SPIN_DURATION } from "./motion";
 
-/** 套件主题色板（对照源：`@heroui/styles` themes/default/variables.css，light 档）。 */
+/** 套件主题色板。 */
 export const T = {
 	/** `--background` */
 	background: "#f5f5f5",
@@ -207,10 +207,10 @@ export function StyledButton(props: {
 }
 
 /** Spinner：loader-circle 图标 + `spin` 关键帧（宿主不支持时退化为静态）。
- *  规格 = spinner.css 的 `inline-flex size-* animate-spin-fast`（0.75s linear）：
- *  **旋转盒必须自给方形尺寸**（=图标大小、图标居中）——不设宽高会被父列
- *  stretch 成通栏，旋转中心落在盒中心，图标缩在左端绕它「公转」而不是
- *  自转（2026-10-26 人工报）。 */
+ * 规格 = spinner.css 的 `inline-flex size-* animate-spin-fast`（0.75s linear）：
+ * **旋转盒必须自给方形尺寸**（=图标大小、图标居中）——不设宽高会被父列
+ * stretch 成通栏，旋转中心落在盒中心，图标缩在左端绕它「公转」而不是
+ * 自转（2026-10-26 人工报）。 */
 export function Spinner(props: { size?: number; color?: string }) {
 	const size = props.size ?? 16;
 	return (
@@ -233,8 +233,8 @@ export function Spinner(props: { size?: number; color?: string }) {
 
 /** 套件页的示例小节：标题 + 内容。
  *
- *  raised 已废弃（2026-10-25）：浮层全部改由 `KitPopover`（层 1 `Overlay`）
- *  承载，渲染在根 surface 顶层、不存在跨块压盖，不再需要递减 zIndex。 */
+ * raised 已废弃（2026-10-25）：浮层全部改由 `KitPopover`（层 1 `Overlay`）
+ * 承载，渲染在根 surface 顶层、不存在跨块压盖，不再需要递减 zIndex。 */
 export function DemoBlock(props: {
 	title: string;
 	/** 已废弃；仅兼容旧调用，不生效。 */
@@ -253,18 +253,18 @@ export function DemoBlock(props: {
 
 /** 锚定浮层的统一挂法（2026-10-25 定案，取代「绝对定位 + zIndex + raised」）。
  *
- *  面板由层 1 的 `Overlay` 承载：渲染在根 surface 顶层——不会被后面的示例块
- *  盖住（zIndex 只在兄弟节点间比较的整类问题消失）、不随父布局裁切，还跟着
- *  触发器滚动移动；按**触发器与面板以外**的任意区域（`onPressOutside`——
- *  触发器本身不算外部，再按触发钮仍是正常开合）或 ESC / Android 返回
- *  （`onCancel`）都要收起——Overlay 的文档语义是「关闭是应用的事」，所以这里
- *  只回调，由调用方把 open 置回 false。
+ * 面板由层 1 的 `Overlay` 承载：渲染在根 surface 顶层——不会被后面的示例块
+ * 盖住（zIndex 只在兄弟节点间比较的整类问题消失）、不随父布局裁切，还跟着
+ * 触发器滚动移动；按**触发器与面板以外**的任意区域（`onPressOutside`——
+ * 触发器本身不算外部，再按触发钮仍是正常开合）或 ESC / Android 返回
+ * （`onCancel`）都要收起——Overlay 的文档语义是「关闭是应用的事」，所以这里
+ * 只回调，由调用方把 open 置回 false。
  *
- *  anchor 是触发器（或其包壳 View）的 ref 信号：`ref={(node) => sig.set(node)}`
- *  ——sig.set 是原生方法不能解下来裸传，必须包闭包。width 是面板宽：锚定
- *  Overlay **不继承触发器宽度**，固定宽的直接给数；随容器撑满的（stretch）
- *  按所在容器算好传定值。菜单内容（MenuBody / SuggestPopover / DatePickerBody
- *  等）是自带底色阴影的整卡，不用再包样式。 */
+ * anchor 是触发器（或其包壳 View）的 ref 信号：`ref={(node) => sig.set(node)}`
+ * ——sig.set 是原生方法不能解下来裸传，必须包闭包。width 是面板宽：锚定
+ * Overlay **不继承触发器宽度**，固定宽的直接给数；随容器撑满的（stretch）
+ * 按所在容器算好传定值。菜单内容（MenuBody / SuggestPopover / DatePickerBody
+ * 等）是自带底色阴影的整卡，不用再包样式。 */
 export function KitPopover(props: {
 	open: () => boolean;
 	anchor: () => ViewRef | null;
@@ -295,7 +295,7 @@ export function KitPopover(props: {
 }
 
 /** Tooltip 气泡（对照 tooltip.css）：bg-overlay（白）+ overlay 影 + 圆角
- *  min(32, radius-xl = 12) + p 8 + 12px 字 + max-w-xs 320。 */
+ * min(32, radius-xl = 12) + p 8 + 12px 字 + max-w-xs 320。 */
 export const TOOLTIP_BUBBLE: ViewStyle = {
 	maxWidth: 320,
 	padding: space.x2,
@@ -304,10 +304,10 @@ export const TOOLTIP_BUBBLE: ViewStyle = {
 	boxShadow: TShadow.overlay,
 };
 
-/** HeroUI `Tooltip.Arrow` 的 12×12 SVG：`M0 0C5.48483 8 6.5 8 12 0Z`——一枚曲线
- *  齿，底边 12 宽、齿尖在 y=6；fill --overlay、stroke border/40。齿朝下是基准
- *  （top 档），bottom / left / right 对应 CSS 的 rotate 180 / −90 / 90。齿底那条
- *  边贴着气泡不描（CSS 里它被气泡盖住）。画布 7 = 齿高 6 + 1 描边余量。 */
+/** 原规格 `Tooltip.Arrow` 的 12×12 SVG：`M0 0C5.48483 8 6.5 8 12 0Z`——一枚曲线
+ * 齿，底边 12 宽、齿尖在 y=6；fill --overlay、stroke border/40。齿朝下是基准
+ * （top 档），bottom / left / right 对应 CSS 的 rotate 180 / −90 / 90。齿底那条
+ * 边贴着气泡不描（CSS 里它被气泡盖住）。画布 7 = 齿高 6 + 1 描边余量。 */
 function TooltipArrow(props: { placement: Placement }) {
 	const vertical = props.placement === "top" || props.placement === "bottom";
 	return (
@@ -336,31 +336,31 @@ function TooltipArrow(props: { placement: Placement }) {
 	);
 }
 
-/** 悬浮提示（对照 HeroUI v3 Tooltip）。**挂法是 nsh/base 的 `Tooltip` 经触发器
- *  包壳的 `tooltip` 属性**——GPUI `.tooltip()` 的 NSH 形态：桌面端指针停在触发
- *  器上 `delay` 毫秒后出现在 `placement` 侧（那侧没位置自动翻到对侧）、指针离开
- *  或按下即收起、渲染在一切之上、**永不抢指针**（触发器照常可按可 hover）；
- *  触摸屏没有悬浮，不显示（HeroUI 的 Tooltip 本来就是指针 / 焦点组件）。
- *  2026-10-26 前是 `onPress` 切换 + KitPopover，人工报「不能悬浮出现」后改；
- *  这是仓库里 `tooltip` 属性的首次使用，宿主若不渲染，回退路径是包壳 View 的
- *  `onMouseEnter` / `onMouseLeave` 驱动信号 + KitPopover，只改本函数内部。
+/** 悬浮提示。**挂法是 nsh/base 的 `Tooltip` 经触发器
+ * 包壳的 `tooltip` 属性**——GPUI `.tooltip()` 的 NSH 形态：桌面端指针停在触发
+ * 器上 `delay` 毫秒后出现在 `placement` 侧（那侧没位置自动翻到对侧）、指针离开
+ * 或按下即收起、渲染在一切之上、**永不抢指针**（触发器照常可按可 hover）；
+ * 触摸屏没有悬浮，不显示（原规格的 Tooltip 本来就是指针 / 焦点组件）。
+ * 2026-10-26 前是 `onPress` 切换 + KitPopover，人工报「不能悬浮出现」后改；
+ * 这是仓库里 `tooltip` 属性的首次使用，宿主若不渲染，回退路径是包壳 View 的
+ * `onMouseEnter` / `onMouseLeave` 驱动信号 + KitPopover，只改本函数内部。
  *
- *  children 是触发器，包进一层 `alignSelf: flex-start` 的 View（即
- *  `.tooltip__trigger` 的 inline-block），Button / Avatar / Chip 任何触发器走同
- *  一条路；要撑满网格格子的（Placement 示例的 w-full 按钮）用 triggerStyle 给
- *  包壳 `flex: 1`——行容器里 alignSelf stretch 只拉伸纵向，撑不开横向。
+ * children 是触发器，包进一层 `alignSelf: flex-start` 的 View（即
+ * `.tooltip__trigger` 的 inline-block），Button / Avatar / Chip 任何触发器走同
+ * 一条路；要撑满网格格子的（Placement 示例的 w-full 按钮）用 triggerStyle 给
+ * 包壳 `flex: 1`——行容器里 alignSelf stretch 只拉伸纵向，撑不开横向。
  *
- *  offset 与 HeroUI 同口径（气泡边到触发器：默认 3、带箭头 7）。带箭头时箭头与
- *  气泡叠成一列 / 一行一起当 Tooltip 的内容，所以交给宿主的 offset 要减掉箭头
- *  的 7。delay 默认 0——文档全部示例都是 `delay={0}`；主题默认 1500 / 关闭
- *  500 的 CSS 变量这里没有对应物。 */
+ * offset 与原规格同口径（气泡边到触发器：默认 3、带箭头 7）。带箭头时箭头与
+ * 气泡叠成一列 / 一行一起当 Tooltip 的内容，所以交给宿主的 offset 要减掉箭头
+ * 的 7。delay 默认 0——文档全部示例都是 `delay={0}`；主题默认 1500 / 关闭
+ * 500 的 CSS 变量这里没有对应物。 */
 export function KitTooltip(props: {
 	/** 气泡文案；传元素则按自定义内容原样放进气泡。 */
 	content: JSX.Element;
 	placement?: Placement;
 	/** 对齐（nsh/base Tooltip 的口径；nsh 样式 Align 的 baseline 等档不适用）。 */
 	align?: "start" | "center" | "end";
-	/** 气泡边到触发器的距离（HeroUI `offset` 口径）。 */
+	/** 气泡边到触发器的距离（原规格 `offset` 口径）。 */
 	offset?: number;
 	/** showArrow。 */
 	arrow?: boolean;

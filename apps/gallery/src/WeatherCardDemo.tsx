@@ -9,7 +9,7 @@ import { Text, View, signal } from "nsh";
 import { WeatherCard, type WeatherDay } from "../../../shared/components/src/kit/kit-weather";
 import { color } from "../../../shared/components/src/kit/tokens";
 
-/** transitions.dev 原示例的 San Francisco 五天预报，仅作画廊演示。 */
+/** 演示用的 San Francisco 五天预报，仅作画廊演示。 */
 const DAYS: WeatherDay[] = [
 	{ day: "Monday", tab: "Mon", icon: "sun", sky: "clear", cond: "Sunny", t: 24, hi: 26, lo: 17 },
 	{ day: "Tuesday", tab: "Tue", icon: "cloud", sky: "cloudy", cond: "Cloudy", t: 19, hi: 21, lo: 14 },

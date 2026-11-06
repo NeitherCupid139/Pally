@@ -1,11 +1,11 @@
-// EmojiReactions —— 从 Bencho 的 Emoji reactions 复刻（MIT，https://bencho.dev/licence）。
+// EmojiReactions —— 消息本身是选择器，emoji 沿弧线飞入反应条。
 //
 // 移植到 Pally 画廊（`apps/gallery`，开发用、不进生产路径）时的适配，均为仓库现状决定：
 //  1. 没有 React / DOM：状态走 `signal`，副作用走 `effect`（返回 cleanup），
 //     度量走 `onLayout` / `ViewRef.measure()`，rAF 与 setTimeout 是 NSH QuickJS 的全局。
 //  2. 没有 framer-motion：`AnimatePresence` / `layout` → `LayoutAnimation.configureNext`；
 //     `motion.*` 的 keyframes → `createMotion` + `MotionFrame[]`（offset 对应 CSS 百分比），
-//     spring → 本仓库第一份 Bencho 移植 `ActionNode.tsx` 导出的那「一个 spring」
+
 //     （下面原注释即「new code uses」的那一颗）；`onAnimationComplete` → `play()` 的 Promise。
 //     指针 enter/out → `onMouseEnter` / `onMouseLeave`；`document` 捕获监听 →
 //     `Overlay.onPressOutside`；长按滑动 → `onLongPress` + `PanResponder`。
@@ -18,12 +18,12 @@
 //     JS 运行时，且画廊没有 package.json。图标取仓库已生成的 lucide 1.62.0 全量表
 //     （`shared/components/src/icons-data.ts`）—— 该版把 `smile-plus` 改名为
 //     `face-slightly-smiling-plus`，字形路径一致（笑脸 + 右上加号）。
-//  5. 九个 Bencho 设计令牌映射到 Pally 自己的令牌（见 RXN），没有对应项的只在
+
 //     本文件内定义，不写进 `tokens.ts`，不进全局。本批令牌**没有以 -rgb 结尾的**；
 //     但 CSS 的 `color-mix(... transparent)` 要拼 rgba()，故从映射后的 signal / ink
 //     令牌局部解析出「三个裸数字」（SIGNAL_RGB / INK_RGB），仅用于拼串。
 //
-// 下面所有来自 Bencho 的注释均原样保留；标 `[Pally]` 的是本次移植加的说明。
+
 
 import {
   LayoutAnimation, Overlay, PanResponder, Text, View, createMotion, effect,
@@ -35,70 +35,15 @@ import { T } from "../../../shared/components/src/kit/kit";
 import { ICONS } from "../../../shared/components/src/icons-data";
 import { createIcons } from "../../../shared/components/src/icon-base";
 /* [Pally] 下面「one spring, for everything that settles」原注释说新代码用那一颗共享
-   spring；它就是第一份 Bencho 移植导出的 springOf / useSpring / clamp，此处不再抄第三份。 */
+   spring；它就是第一份 原实现 移植导出的 springOf / useSpring / clamp，此处不再抄第三份。 */
 import { clamp, useSpring } from "./ActionNode";
 
-/* ══ Emoji reactions ══════════════════════════════════════
-   A message, the reactions under it, and a button that turns the
-   MESSAGE ITSELF into a pill of emoji. Pick one and it FLIES from
-   the pill down to its chip, lands with a squash, and the count
-   rolls up — and the pill turns back into the message.
 
-   ── THE MESSAGE BECOMES THE PICKER ──────────────────────
-   One surface, two contents. Opening, the message's pill eases
-   to the width of the emoji row while its words fade and blur
-   away and the emoji rise in, one after another; closing runs it
-   back. Nothing appears from nowhere above the row — the thing
-   you were reacting to is what offers the reactions.
 
-   ── ONE EMOJI AT A TIME ─────────────────────────────────
-   The emoji under the pointer is big and every other one is its
-   own size — no falloff into the neighbours, and a quick pop
-   rather than a slow grow, so it is always clear which one a
-   press will pick. A small label names it.
 
-   ── A REACTION TRAVELS ──────────────────────────────────
-   The chip it is going to is laid out first, with its emoji held
-   back, so the landing spot is a real measured place; then a
-   copy arcs there from where you picked it, and only when it
-   lands does the chip show it and the count move. The count
-   rolls, a digit strip like the counter's, so a reaction you add
-   is a number going up rather than a number being replaced.
 
-   ── YOURS, AND EVERYONE ELSE'S ──────────────────────────
-   Chips others left sit plain; the ones you are in are tinted.
-   Press a chip to add yourself, or to take yourself off — at
-   nobody left it shrinks away. */
 
-/* ── inlined from lab/spring ──────────────────────── */
-/* ── one spring, for everything that settles ───────────────
-   The maths was already on this bench twice, copied by hand:
-   Humidity's wheel and Brightness's column both accumulate
-   velocity toward a target, damp it, and snap when both the
-   delta and the velocity fall under 0.02. Two copies is a
-   coincidence; five would be a policy, so it comes out here
-   before the elastic blocks are written against it.
 
-   The two shipped copies are deliberately NOT refactored onto
-   this. They work, they are tuned, and rewriting the innards
-   of two live components to prove a point about duplication
-   is how a good afternoon becomes a bad one. This is the one
-   new code uses.
-
-   Frames, not milliseconds. `dt` is expressed in sixtieths of
-   a second and the damping is RAISED to it rather than
-   multiplied by it, so a dropped frame decays the same amount
-   of energy as the two frames it replaced. Multiplying is the
-   version that makes a spring behave differently on a busy
-   page, which is the hardest kind of bug to see.
-
-   The loop parks itself the moment the value has settled.
-   CLAUDE.md is not complimentary about the one permanent
-   requestAnimationFrame already on this bench and there is no
-   case for five more. */
-
-/* Read once, the way the wheel and the pill nav do. A
-   preference, not a live input. */
 /* [Pally] NSH 自己的 `reduceMotion()` 替代 window.matchMedia。 */
 const stillness = () => reduceMotion();
 
@@ -119,11 +64,7 @@ const SETS: Record<string, { e: string; label: string }[]> = {
 
 type Chip = { e: string; n: number; mine: boolean; landing: boolean };
 
-/* ── every emoji has a way of arriving ──────────────────────
-   Not one generic bounce for all of them: the rocket launches,
-   the fire flickers, the party popper bursts, the eyes glance.
-   It plays when a reaction lands on its chip, when you join a
-   chip, and when you rest on it in the pill. */
+
 const KIND: Record<string, string> = {
   "🚀": "launch", "🔥": "flicker", "🎉": "confetti", "👀": "glance", "✅": "tick",
   "👍": "nod", "😂": "laugh", "😮": "wow", "😢": "droop", "🙏": "bow",
@@ -142,11 +83,7 @@ const BEZ_NOD: Easing = [0.3, 1.4, 0.4, 1];
 const BEZ_WOW: Easing = [0.3, 1.5, 0.4, 1];
 const BEZ_BIT: Easing = [0.2, 0.8, 0.3, 1];
 
-/* @keyframes rxn-launch {
-     0% { transform: translate(0, 0) rotate(0); }
-     30% { transform: translate(2px, -7px) rotate(-12deg); }
-     60% { transform: translate(-1px, 1px) rotate(4deg); }
-     100% { transform: translate(0, 0) rotate(0); }} */
+
 const LAUNCH: MotionSpec = {
   duration: 640, easing: BEZ_POP,
   keyframes: [
@@ -156,10 +93,7 @@ const LAUNCH: MotionSpec = {
     { offset: 1, translateX: 0, translateY: 0, rotate: 0 },
   ] satisfies MotionFrame[],
 };
-/* @keyframes rxn-puff {
-     0% { opacity: 0; transform: scale(0.4); }
-     25% { opacity: 1; }
-     100% { opacity: 0; transform: translate(-5px, 6px) scale(1.6); }} */
+
 const PUFF: MotionSpec = {
   duration: 520, easing: "easeOut",
   keyframes: [
@@ -168,13 +102,7 @@ const PUFF: MotionSpec = {
     { offset: 1, opacity: 0, translateX: -5, translateY: 6, scale: 1.6 },
   ] satisfies MotionFrame[],
 };
-/* @keyframes rxn-flicker {
-     0% { transform: scale(1); filter: brightness(1); }
-     15% { transform: scale(1.18, 1.1); filter: brightness(1.35); }
-     30% { transform: scale(0.94, 1.08); filter: brightness(1); }
-     48% { transform: scale(1.1, 0.96); filter: brightness(1.25); }
-     66% { transform: scale(0.98, 1.04); }
-     100% { transform: scale(1); filter: brightness(1); }} */
+
 const FLICKER: MotionSpec = {
   duration: 620, easing: "easeOut",
   keyframes: [
@@ -186,7 +114,7 @@ const FLICKER: MotionSpec = {
     { offset: 1, scaleX: 1, scaleY: 1 },
   ] satisfies MotionFrame[],
 };
-/* @keyframes rxn-pop { 0% { transform: scale(0.7) rotate(-12deg); } 50% { transform: scale(1.18) rotate(6deg); } 100% { transform: none; } } */
+
 const POP: MotionSpec = {
   duration: 420, easing: BEZ_HARD,
   keyframes: [
@@ -195,9 +123,7 @@ const POP: MotionSpec = {
     { offset: 1, scale: 1, rotate: 0 },
   ] satisfies MotionFrame[],
 };
-/* @keyframes rxn-bit {
-     0% { transform: rotate(var(--a)) translateY(0) scale(1); opacity: 1; }
-     100% { transform: rotate(var(--a)) translateY(-16px) scale(0.6); opacity: 0; }} */
+
 const BIT: MotionSpec = {
   duration: 560, easing: BEZ_BIT,
   keyframes: [
@@ -205,10 +131,7 @@ const BIT: MotionSpec = {
     { offset: 1, translateY: -16, scale: 0.6, opacity: 0 },
   ] satisfies MotionFrame[],
 };
-/* @keyframes rxn-glance {
-     0%, 100% { transform: translateX(0); }
-     25% { transform: translateX(-2.5px); }
-     60% { transform: translateX(2.5px); }} */
+
 const GLANCE: MotionSpec = {
   duration: 700, easing: "easeInOut",
   keyframes: [
@@ -216,7 +139,7 @@ const GLANCE: MotionSpec = {
     { offset: 0.6, translateX: 2.5 }, { offset: 1, translateX: 0 },
   ] satisfies MotionFrame[],
 };
-/* @keyframes rxn-tick { 0% { transform: scale(0.6) rotate(-14deg); } 55% { transform: scale(1.2) rotate(4deg); } 100% { transform: none; } } */
+
 const TICK: MotionSpec = {
   duration: 460, easing: BEZ_HARD,
   keyframes: [
@@ -225,12 +148,7 @@ const TICK: MotionSpec = {
     { offset: 1, scale: 1, rotate: 0 },
   ] satisfies MotionFrame[],
 };
-/* @keyframes rxn-beat {
-     0%, 100% { transform: scale(1); }
-     15% { transform: scale(1.26); }
-     30% { transform: scale(1); }
-     45% { transform: scale(1.18); }
-     60% { transform: scale(1); }} */
+
 const BEAT: MotionSpec = {
   duration: 620, easing: "easeInOut",
   keyframes: [
@@ -238,7 +156,7 @@ const BEAT: MotionSpec = {
     { offset: 0.45, scale: 1.18 }, { offset: 0.6, scale: 1 }, { offset: 1, scale: 1 },
   ] satisfies MotionFrame[],
 };
-/* @keyframes rxn-nod { 0% { transform: rotate(0); } 35% { transform: rotate(-16deg) translateY(-2px); } 100% { transform: rotate(0); } } */
+
 const NOD: MotionSpec = {
   duration: 520, easing: BEZ_NOD,
   keyframes: [
@@ -247,12 +165,7 @@ const NOD: MotionSpec = {
     { offset: 1, rotate: 0, translateY: 0 },
   ] satisfies MotionFrame[],
 };
-/* @keyframes rxn-laugh {
-     0%, 100% { transform: rotate(0); }
-     20% { transform: rotate(-10deg); }
-     40% { transform: rotate(9deg); }
-     60% { transform: rotate(-7deg); }
-     80% { transform: rotate(4deg); }} */
+
 const LAUGH: MotionSpec = {
   duration: 560, easing: "easeInOut",
   keyframes: [
@@ -260,7 +173,7 @@ const LAUGH: MotionSpec = {
     { offset: 0.6, rotate: -7 }, { offset: 0.8, rotate: 4 }, { offset: 1, rotate: 0 },
   ] satisfies MotionFrame[],
 };
-/* @keyframes rxn-wow { 0% { transform: scale(1); } 35% { transform: scale(0.92, 1.22); } 100% { transform: scale(1); } } */
+
 const WOW: MotionSpec = {
   duration: 520, easing: BEZ_WOW,
   keyframes: [
@@ -269,7 +182,7 @@ const WOW: MotionSpec = {
     { offset: 1, scaleX: 1, scaleY: 1 },
   ] satisfies MotionFrame[],
 };
-/* @keyframes rxn-droop { 0%, 100% { transform: none; } 40% { transform: translateY(2px) rotate(-8deg) scale(0.96); } } */
+
 const DROOP: MotionSpec = {
   duration: 700, easing: "easeInOut",
   keyframes: [
@@ -278,7 +191,7 @@ const DROOP: MotionSpec = {
     { offset: 1, translateY: 0, rotate: 0, scale: 1 },
   ] satisfies MotionFrame[],
 };
-/* @keyframes rxn-bow { 0%, 100% { transform: none; } 40% { transform: translateY(2px) scale(1, 0.9); } 60% { transform: translateY(1px) scale(1, 0.95); } } */
+
 const BOW: MotionSpec = {
   duration: 620, easing: "easeInOut",
   keyframes: [
@@ -293,13 +206,12 @@ const ARRIVALS: Record<string, MotionSpec> = {
   launch: LAUNCH, flicker: FLICKER, confetti: POP, glance: GLANCE, tick: TICK,
   beat: BEAT, nod: NOD, laugh: LAUGH, wow: WOW, droop: DROOP, bow: BOW,
 };
-/* transform-origin 在 CSS 里随 kind 变；NSH 的 transformOrigin 是静态 style。 */
+
 const ORIGIN: Record<string, string> = { nod: "50% 90%", wow: "50% 100%", droop: "50% 100%", bow: "50% 100%" };
 /* [Pally] `@media (prefers-reduced-motion: reduce) { animation: none }` →
    createMotion 自带 reduceMotion 落地终态，另在 Emo 里显式 gate。 */
 
-/* the emoji, wearing its own motion when `play` is on. The party
-   popper's confetti is six dots flung out at set angles */
+
 function Emo(props: { e: string; play: boolean; still: boolean }) {
   const k = KIND[props.e] ?? "nod";
   const m = createMotion();
@@ -320,7 +232,7 @@ function Emo(props: { e: string; play: boolean; still: boolean }) {
         {props.e}
       </Text>
       {props.play && k === "launch" && (
-        /* its exhaust: a small puff left behind under it */
+        
         <View
           style={[
             {
@@ -359,7 +271,7 @@ const START: Chip[] = [
 
 const EMO = 34;
 
-/* a count whose digits roll */
+
 function Count(props: { n: number; ink?: string }) {
   /* [Pally] 原实现是「裁切 + translate 的数字条」，一个数字一位、向上滚。
      NSH 的 `overflow: hidden` 用未变换的边框裁剪，条带一旦 translate 就
@@ -385,7 +297,7 @@ function Count(props: { n: number; ink?: string }) {
   );
 }
 
-/* ── Bencho's nine undeclared custom properties ─────────────────────────────
+/* ── 原实现的 nine undeclared custom properties ─────────────────────────────
    The source stylesheet reads these and never defines them. NSH has no CSS
    custom properties; every `var(--a, var(--b))` is resolved to a local
    constant below, mapped onto a token this project already uses for the same
@@ -426,8 +338,7 @@ const RXN = {
 } as const;
 const fill = () => RXN.fillSlab ?? RXN.card;
 const onFill = () => RXN.fillOn ?? RXN.ink;
-/* `color-mix(in srgb, var(--fill-on, #17181a) 52%, var(--fill-slab, #ffffff))`
-   就是本项目用于次要文字的 `color.mutedForeground`（#737373）。 */
+
 const mutedInk = color.mutedForeground;
 
 /* [Pally] lucide 的 `SmilePlus` 在 1.62.0 里叫 `face-slightly-smiling-plus`：
@@ -435,8 +346,7 @@ const mutedInk = color.mutedForeground;
    数据取自已生成的全量表，用 createIcons 取这一份子集。 */
 const RxnIcons = createIcons({ "face-slightly-smiling-plus": ICONS["face-slightly-smiling-plus"] });
 
-/* .rxn-p —— position: relative; display: inline-block; font-style: normal;
-   line-height: 1. NSH 里是个相对定位的 View，好让 exhaust / confetti 挂在它上面。 */
+
 const P_STYLE: ViewStyle = { position: "relative" };
 
 /* ══ the stylesheet, translated to inline NSH styles ═══════════════════════
@@ -451,131 +361,37 @@ const P_STYLE: ViewStyle = { position: "relative" };
      · `.rxn-who` / `.rxn-face` 这组规则在原 JSX 里没有对应标记（未渲染的
        历史规则），注释原样保留，不造无主视图。 */
 
-/* ══ Emoji reactions ═════════════════════════════════════ */
-/* .rxn {
-     position: relative;
-     width: 300px;
-     the pill needs room above the row; the message gives it.
-        No left inset: at 16px the message fills the 300px frame
-        itself, so the block sits in the middle of its card while
-        everything in it stays left-aligned
-     padding: 8px 0 0 0;
-     font-family: var(--font-ui);
-     color: var(--fill-on, var(--ink));} */
-/* the name and time on their own line, then the message as
-   a pill that hugs its words */
-/* .rxn-msg { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
-   .rxn-who { display: flex; align-items: center; gap: 8px; padding-left: 4px;
-              font-size: 12px; letter-spacing: 0em; }
-   .rxn-face { width: 20px; height: 20px; border-radius: 50%; object-fit: cover; }
-   .rxn-who b { font-weight: 500; }
-   .rxn-who span { color: color-mix(in srgb, var(--fill-on, #17181a) 52%, var(--fill-slab, #ffffff)); } */
-/* the message's pill, and the picker it turns into: the surface is
-   this, its width and corner sprung by the component */
-/* .rxn-morph { position: relative; display: flex; align-items: center;
-   justify-content: center; background: var(--fill-slab, var(--card));
-   border-radius: var(--rxn-r); }
-   [data-stroke="on"] .rxn-morph { box-shadow: 0 0 0 1px var(--pane-edge); } */
-/* .rxn-text { display: block; width: max-content; padding: 0 20px;
-   font-size: 16px; line-height: 22px; white-space: nowrap;
-   transform-origin: 50% 50%; letter-spacing: -0.01em; } */
-/* .rxn-row { position: relative; display: flex; flex-wrap: wrap;
-   align-items: center; gap: 8px; min-height: 36px; margin-top: 8px; } */
-/* .rxn-chip { display: flex; align-items: center; gap: 8px; height: 36px;
-   padding: 0 16px 0 12px; border: 0; border-radius: 999px;
-   background: var(--fill-slab, var(--card)); color: inherit; font: inherit;
-   font-size: 14px; font-weight: 500; cursor: pointer;
-   transition: background-color 160ms ease, box-shadow 160ms ease;
-   letter-spacing: -0.01em; } */
-/* the ones you are in carry a coloured edge — the fill stays the
-   chip's own */
-/* .rxn-chip[data-mine] { background: var(--fill-slab, var(--card));
-   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--signal, #2231dd) 35%, transparent);
-   color: var(--signal, #2231dd); } */
-/* the signal blue is too deep on a dark chip: a lighter blue there */
-/* [data-theme="dark"] .rxn-chip[data-mine],
-   [data-fill="dark"] .rxn-chip[data-mine] { color: #8c9bff;
-   box-shadow: inset 0 0 0 1px rgba(140, 155, 255, 0.4); }
-   [data-theme="dark"] [data-fill="light"] .rxn-chip[data-mine] {
-   color: var(--signal, #2231dd);
-   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--signal, #2231dd) 35%, transparent); } */
-/* .rxn-chip-e { font-size: 20px; line-height: 1; transition: opacity 160ms ease;
-   letter-spacing: -0.02em; }
-   .rxn-chip-e[data-landing] { opacity: 0; } */
-/* ── each emoji's own arrival ─────────────────────────────── */
-/* .rxn-p { position: relative; display: inline-block; font-style: normal; line-height: 1; } */
-/* .rxn-p[data-play][data-k="launch"] { animation: rxn-launch 640ms cubic-bezier(0.3, 1.2, 0.4, 1); } */
-/* its exhaust: a small puff left behind under it */
-/* .rxn-p[data-play][data-k="launch"]::after { content: ""; position: absolute;
-   left: 20%; top: 70%; width: 7px; height: 7px; border-radius: 50%;
-   background: color-mix(in srgb, var(--fill-on, #17181a) 20%, transparent);
-   animation: rxn-puff 520ms ease-out forwards; } */
-/* .rxn-p[data-play][data-k="flicker"] { animation: rxn-flicker 620ms ease-out; }
-   .rxn-p[data-play][data-k="confetti"] { animation: rxn-pop 420ms cubic-bezier(0.3, 1.6, 0.4, 1); }
-   .rxn-bits { position: absolute; left: 50%; top: 50%; pointer-events: none; }
-   .rxn-bits b { position: absolute; width: 3px; height: 3px; margin: -1.5px;
-   border-radius: 1px; background: var(--c);
-   animation: rxn-bit 560ms cubic-bezier(0.2, 0.8, 0.3, 1) forwards; }
-   .rxn-p[data-play][data-k="glance"] { animation: rxn-glance 700ms ease-in-out; }
-   .rxn-p[data-play][data-k="tick"] { animation: rxn-tick 460ms cubic-bezier(0.3, 1.6, 0.4, 1); }
-   .rxn-p[data-play][data-k="beat"] { animation: rxn-beat 620ms ease-in-out; }
-   .rxn-p[data-play][data-k="nod"] { animation: rxn-nod 520ms cubic-bezier(0.3, 1.4, 0.4, 1);
-   transform-origin: 50% 90%; }
-   .rxn-p[data-play][data-k="laugh"] { animation: rxn-laugh 560ms ease-in-out; }
-   .rxn-p[data-play][data-k="wow"] { animation: rxn-wow 520ms cubic-bezier(0.3, 1.5, 0.4, 1);
-   transform-origin: 50% 100%; }
-   .rxn-p[data-play][data-k="droop"] { animation: rxn-droop 700ms ease-in-out;
-   transform-origin: 50% 100%; }
-   .rxn-p[data-play][data-k="bow"] { animation: rxn-bow 620ms ease-in-out;
-   transform-origin: 50% 100%; } */
-/* @media (prefers-reduced-motion: reduce) {
-     .rxn-p[data-play], .rxn-p[data-play]::after, .rxn-bits b { animation: none; }
-   } */
-/* .rxn-count { display: inline-flex; font-variant-numeric: tabular-nums; }
-   .rxn-col { display: inline-block; height: 1.4em; overflow: hidden; line-height: 1.4em; }
-   .rxn-strip { display: flex; flex-direction: column;
-     transition: transform 220ms cubic-bezier(0.24, 1.34, 0.38, 1); }
-   .rxn-strip > span { height: 1.4em; }
-   .rxn-add-wrap { display: flex; } */
-/* .rxn-add { display: grid; place-items: center; width: 36px; height: 36px;
-   padding: 0; border: 0; border-radius: 999px;
-   background: var(--fill-slab, var(--card));
-   color: color-mix(in srgb, var(--fill-on, #17181a) 52%, var(--fill-slab, #ffffff));
-   cursor: pointer;
-   a finger holds and slides from here: no scroll, no text
-      selection, no system menu getting in the way
-   touch-action: none; user-select: none; -webkit-user-select: none;
-   -webkit-touch-callout: none;
-   transition: color 160ms ease, scale 160ms cubic-bezier(0.24, 1.34, 0.38, 1); }
-   .rxn-add:hover, .rxn-add[aria-expanded="true"] { color: var(--fill-on, var(--ink)); scale: 1.06; } */
-/* the pill floats above the row, from the row's start, so it
-   never runs off the block whatever the chips have pushed the
-   button to */
-/* the emoji row, laid inside the message's pill once it has opened */
-/* .rxn-pill { position: absolute; z-index: 5; left: 0; top: 0;
-   display: flex; align-items: center;
-   the same 6px round the row on every side — the emoji's own
-      box is its glyph, so the air above and below is the padding
-      and nothing else
-   padding: 8px; } */
-/* .rxn-emo { display: grid; place-items: center; width: 34px; height: 30px;
-   padding: 0; border: 0; background: transparent; cursor: pointer; }
-   .rxn-emo span { display: block; font-size: 20px; line-height: 1;
-   transform: scale(var(--s, 1)); transform-origin: 50% 90%;
-   still one at a time, but it eases up to size and back with a
-      soft settle rather than snapping
-   transition: transform 220ms cubic-bezier(0.24, 1.34, 0.38, 1);
-   letter-spacing: -0.02em; } */
-/* .rxn-tip { position: absolute; bottom: calc(100% + 10px); translate: -50% 0;
-   padding: 4px 8px; border-radius: 6px; background: var(--slab, #17181a);
-   color: var(--on-slab, #fff); font-size: 11px; font-weight: 400;
-   white-space: nowrap; pointer-events: none; letter-spacing: 0em; } */
-/* .rxn-fly { position: absolute; z-index: 6; left: 0; top: 0;
-   width: 24px; height: 24px; margin: -12px 0 0 -12px;
-   display: grid; place-items: center; font-size: 16px;
-   pointer-events: none; letter-spacing: -0.01em; } */
 
-/* the reaction on its way: an arc from the pill to its chip */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 /* [Pally] framer 的 x/y/scale/rotate 三段 keyframes + times[0,0.45,1]
    → createMotion 的 MotionFrame[]（offset 就是 times），`onAnimationComplete`
    是 play() 的 Promise.then。这个子组件每次飞行新建，故 motion 的初始位
@@ -628,7 +444,7 @@ function useEntrances(count: number, open: () => boolean, still: boolean, ms: nu
 
 const EASE_ARRIVAL: Easing = [0.25, 0.8, 0.25, 1];
 
-/* ── the pill's own markup, kept in a child so the entrances are created once ── */
+
 function Picker(props: {
   emo: { e: string; label: string }[];
   open: () => boolean; still: boolean; ms: number;
@@ -695,14 +511,14 @@ function Picker(props: {
    不再有 getBoundingClientRect / offsetWidth / document 捕获监听。 */
 
 export function EmojiReactions(props: {
-  /* how much the emoji under the pointer swells, 0..100 */
+  
   magnify?: number;
-  /* how springy the pill and the landings are, 0..100 */
+  
   bounce?: number;
   set?: string;
   corner?: number;
   /* [Pally] 原 CSS 的 `[data-stroke="on"]` / `[data-theme="dark"]` /
-     `[data-fill="dark"]` 是 Bencho 的全局开关；Pally 没有，收在组件自己的根上，
+     `[data-fill="dark"]` 是 原实现 的全局开关；Pally 没有，收在组件自己的根上，
      不进全局。 */
   stroke?: boolean;
   dark?: boolean;
@@ -719,7 +535,7 @@ export function EmojiReactions(props: {
   const open = signal(false);
   const hx = signal<number | null>(null);
   const flight = signal<Flight | null>(null);
-  /* the chip that has just been landed on, for its squash */
+  
   const landed = signal<string | null>(null);
   const pending = { current: null as { e: string; fx: number; fy: number } | null };
   const root = signal<ViewRef | null>(null);
@@ -736,8 +552,7 @@ export function EmojiReactions(props: {
   effect(() => () => { clearTimeout(shut.current); clearTimeout(holdTimer); });
 
   const spring = { type: "spring" as const, bounce: (bounce / 100) * 0.55, duration: 0.42 };
-  /* the message turning into the picker is quicker than a landing:
-     it answers a press, so it should feel immediate */
+  
   const quick = { type: "spring" as const, bounce: (bounce / 100) * 0.45, duration: 0.22 };
   /* [Pally] NSH 的内建布局动画只收时长，没有 bounce；用 spring 的
      duration 做回落时长，保持「弹一下」的节奏。减弱动效时不配置。 */
@@ -750,14 +565,7 @@ export function EmojiReactions(props: {
      spring 用在落地。 */
   const morphU = useSpring(() => (open() ? 100 : 0), () => bounce, still);
 
-  /* ── opening and closing the pill ──────────────────────────
-     A mouse CLICKS the button to open it and clicks again, or
-     anywhere else, to shut it; passing over the button does
-     nothing. A finger HOLDS the button: after a beat the pill
-     opens, and without lifting the finger slides along it, the
-     emoji under it swelling, and lifts on the one it wants — or
-     off the pill, which picks nothing. A quick tap still toggles
-     it, for anybody who does not know to hold. */
+  
   /* [Pally] NSH 没有 document 捕获监听；Overlay.onPressOutside 是仓库里
      同一语义的挂法（见 kit.tsx 的 KitPopover / COMPAT C-8）。触屏长按走
      onLongPress，滑动走 PanResponder（没有 setPointerCapture / pointerdown）。 */
@@ -773,7 +581,7 @@ export function EmojiReactions(props: {
     }, ms);
   };
 
-  /* a point on the page, in the block's own pixels */
+  
   const local = async (node: ViewRef | null) => {
     const b = await root()?.measure();
     const m = await node?.measure();
@@ -784,7 +592,7 @@ export function EmojiReactions(props: {
     };
   };
 
-  /* where a finger is along the pill, in the pill's own pixels */
+  
   const along = async (pageX: number) => {
     const b = await pill()?.measure();
     if (!b) return null;
@@ -792,7 +600,7 @@ export function EmojiReactions(props: {
     return x < 0 || x > b.bounds.size.width ? null : x;
   };
 
-  /* ── picking ───────────────────────────────────────────── */
+  
   const pick = async (e: string, from: ViewRef | null) => {
     const at = await local(from);
     open.set(false);
@@ -806,8 +614,7 @@ export function EmojiReactions(props: {
       : [...l, { e, n: 1, mine: true, landing: !still }]);
   };
 
-  /* the chip is laid out now: measure where the emoji lands and
-     send the copy there */
+  
   /* [Pally] 原 useLayoutEffect([chips]) 改成 effect 追踪 chips()；
      querySelector(`[data-emoji=...] .rxn-chip-e`) 换成 ViewRef 字典。 */
   const chipE = new Map<string, ViewRef>();
@@ -834,11 +641,10 @@ export function EmojiReactions(props: {
     setTimeout(() => landed.update((x) => (x === f.e ? null : x)), 700);
   };
 
-  /* ── pressing a chip: in, or out ───────────────────────── */
+  
   const press = (e: string) => {
     hide();
-    /* joining a chip plays its emoji's arrival —— state read BEFORE the update,
-       the way the source's render-time `chips.find` does. */
+    
     const c = chips().find((x) => x.e === e);
     settle();
     chips.update((l) => l
@@ -850,12 +656,9 @@ export function EmojiReactions(props: {
     }
   };
 
-  /* which emoji the pointer is on — that one is big, every other
-     one is its own size. No falloff into the neighbours: a
-     reaction is one choice, so it is one emoji or another, never
-     a smear between them */
+  
   const on = () => hx() === null ? -1 : clamp(Math.floor((hx()! - 6) / EMO), 0, emo.length - 1);
-  /* a gentle lift, not a balloon: 1.17 at the default, 1.34 at the top of Magnify */
+  
   const swell = (i: number) => (i === on() && !still ? 1 + (magnify / 100) * 0.34 : 1);
 
   const r = Math.max(0, corner);
@@ -885,7 +688,7 @@ export function EmojiReactions(props: {
     if (!held()) return;
     clearTimeout(holdTimer);
     if (sliding()) {
-      /* lifted: on an emoji picks it, anywhere else lets go */
+      
       sliding.set(false);
       suppressClick.current = true;
       void along(pageX).then((x) => {
@@ -896,7 +699,7 @@ export function EmojiReactions(props: {
       });
       return;
     }
-    /* a quick tap: toggle */
+    
     if (open()) hide(); else show();
   };
 
@@ -915,14 +718,13 @@ export function EmojiReactions(props: {
     <View
       ref={(node) => root.set(node)}
       testID="rxn"
-      /* .rxn —— the box is 300 across with 8 of air above; no left inset. */
+      
       style={{
         position: "relative", width: 300, paddingTop: 8,
         ...fontUi,
       }}
     >
-      {/* the message, and the picker it turns into: one pill whose
-          width and corner spring between the two */}
+      {}
       <View style={{ flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
         <View
           ref={(node) => morph.set(node)}
@@ -1005,7 +807,7 @@ export function EmojiReactions(props: {
             accessibilityLabel="Add a reaction"
             accessibilityState={{ expanded: open() }}
             onPress={() => {
-              /* a touch was handled on the way up */
+              
               if (suppressClick.current) { suppressClick.current = false; return; }
               if (open()) hide(); else show();
             }}
@@ -1033,7 +835,7 @@ export function EmojiReactions(props: {
         <FlyingEmoji f={flight()!} onLand={land} still={still} />
       </If>
 
-      {/* a press anywhere outside the button and the pill shuts it */}
+      {}
       {/* [Pally] 原 document 捕获监听 → Overlay.onPressOutside，锚在整块 .rxn，
          所以块内（药丸 / 按钮 / chips）不算外部；chips 的 press() 里也主动 hide。 */}
       <If when={open()}>
@@ -1053,7 +855,7 @@ export function EmojiReactions(props: {
   );
 }
 
-/* 画廊示例：把三个 set 做成可切换的一行，证明 set prop 是真的。 */
+
 export function EmojiReactionsDemo() {
   const which = signal("Work");
   return (

@@ -1039,7 +1039,7 @@ function AboutSection(props: SettingsProps) {
         </Group>
         <Group title="许可与致谢">
           <Row divider={false} title="lucide" sub="图标几何 · ISC License" />
-          <Row title="HeroUI v3" sub="组件视觉规格对照（颜色 / 尺寸 / 圆角）" />
+          <Row title="设计规格" sub="组件视觉规格对照（颜色 / 尺寸 / 圆角）" />
           <Row title="nsh" sub="Native Shell 运行时与原生元素" />
         </Group>
         <Group

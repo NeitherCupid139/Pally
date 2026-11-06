@@ -115,7 +115,7 @@ import { MapDemo } from "../../../shared/components/src/kit/kit-map";
 import { IntelligentUIDemo } from "../../../shared/components/src/intelligent-ui";
 import { IconsDemo } from "./demos-icons";
 import { ActionNodeDemo } from "./ActionNode";
-import { CarouselDemo as BenchoCarouselDemo } from "./Carousel";
+import { CarouselDemo as TurntableDemo } from "./Carousel";
 import { ContextMeterDemo } from "./ContextMeter";
 import { DynamicIslandDemo } from "./DynamicIsland";
 import { EmojiReactionsDemo } from "./EmojiReactions";
@@ -201,7 +201,7 @@ function ButtonDemo() {
 }
 
 // ---------------------------------------------------------------------------
-// Accordion —— 1:1 对照 HeroUI 的 Accordion 文档（kit-accordion / m-accordion 共用）
+// Accordion（kit-accordion / m-accordion 共用）
 // ---------------------------------------------------------------------------
 
 // nsh/base 没有现成的折叠面板；用 Button + <If> 自绘复刻，样式照
@@ -438,11 +438,11 @@ function AccordionDemo() {
 					items={[
 						{
 							title: "Getting Started",
-							body: "Learn the basics of HeroUI and how to integrate it into your React project. This section covers installation, setup, and your first component.",
+							body: "Learn the basics of Pally and how to integrate it into your project. This section covers installation, setup, and your first component.",
 						},
 						{
 							title: "Core Concepts",
-							body: "Understand the fundamental concepts behind HeroUI, including the compound component pattern, styling with Tailwind CSS, and accessibility features.",
+							body: "Understand the fundamental concepts behind Pally, including the compound component pattern, styling with tokens, and accessibility features.",
 						},
 						{
 							title: "Advanced Usage",
@@ -450,7 +450,7 @@ function AccordionDemo() {
 						},
 						{
 							title: "Best Practices",
-							body: "Follow our recommended best practices for building performant, accessible, and maintainable applications with HeroUI components.",
+							body: "Follow our recommended best practices for building performant, accessible, and maintainable applications with Pally components.",
 						},
 					]}
 				/>
@@ -546,12 +546,12 @@ function AccordionDemo() {
 							{
 								id: "getting-started",
 								title: "Getting Started",
-								body: "Learn the basics of HeroUI and how to integrate it into your React project. This section covers installation, setup, and your first component.",
+								body: "Learn the basics of Pally and how to integrate it into your project. This section covers installation, setup, and your first component.",
 							},
 							{
 								id: "core-concepts",
 								title: "Core Concepts",
-								body: "Understand the fundamental concepts behind HeroUI, including the compound component pattern, styling with Tailwind CSS, and accessibility features.",
+								body: "Understand the fundamental concepts behind Pally, including the compound component pattern, styling with tokens, and accessibility features.",
 							},
 							{
 								id: "advanced-usage",
@@ -647,7 +647,7 @@ function AccordionDemo() {
 }
 
 // ---------------------------------------------------------------------------
-// InputOTP —— 套件全量示例（kit-forms 的 HeroUI 对照）+ 页尾一枚 Bencho 的
+// InputOTP —— 套件全量示例 + 页尾动效变体
 // One-time code 动效变体（2026-11-06 人工指示两页合一；本体见 src/OneTimeCode.tsx）
 // ---------------------------------------------------------------------------
 
@@ -655,7 +655,7 @@ function InputOTPPageDemo() {
 	return (
 		<View style={{ gap: space.x5 }}>
 			<InputOTPDemo />
-			<DemoBlock title="动效变体（Bencho，MIT）">
+			<DemoBlock title="动效变体">
 				<OneTimeCodeDemo />
 			</DemoBlock>
 		</View>
@@ -663,7 +663,7 @@ function InputOTPPageDemo() {
 }
 
 // ---------------------------------------------------------------------------
-// Carousel —— 套件示例（kit-interactive 的 HeroUI 对照）+ 页尾一枚 Bencho 的
+// Carousel —— 套件示例 + 页尾转盘变体
 // 转盘变体（2026-11-06 随 InputOTP 页先例并入；本体见 src/Carousel.tsx）
 // ---------------------------------------------------------------------------
 
@@ -671,8 +671,8 @@ function CarouselPageDemo() {
 	return (
 		<View style={{ gap: space.x5 }}>
 			<CarouselDemo />
-			<DemoBlock title="动效变体（Bencho，MIT）">
-				<BenchoCarouselDemo />
+			<DemoBlock title="动效变体">
+				<TurntableDemo />
 			</DemoBlock>
 		</View>
 	);
@@ -683,25 +683,25 @@ function CarouselPageDemo() {
 // ---------------------------------------------------------------------------
 
 const DEMOS: Record<string, () => JSX.Element> = {
-	// ---- Bencho 的 Action node（MIT，见 src/ActionNode.tsx） ----
+	// ---- Action node ----
 	"action-node": ActionNodeDemo,
-	// ---- Bencho 的 Context meter（MIT，见 src/ContextMeter.tsx） ----
+	// ---- Context meter ----
 	"context-meter": ContextMeterDemo,
-	// ---- Bencho 的 Dynamic island（MIT，见 src/DynamicIsland.tsx） ----
+	// ---- Dynamic island ----
 	"dynamic-island": DynamicIslandDemo,
-	// ---- Bencho 的 Emoji reactions（MIT，见 src/EmojiReactions.tsx） ----
+	// ---- Emoji reactions ----
 	"emoji-reactions": EmojiReactionsDemo,
-	// ---- Bencho 的 Magnetic select（MIT，见 src/MagneticSelect.tsx） ----
+	// ---- Magnetic select ----
 	"magnetic-select": MagneticSelectDemo,
-	// ---- Bencho 的 Step player（MIT，见 src/StepPlayer.tsx） ----
+	// ---- Step player ----
 	"step-player": StepPlayerDemo,
-	// ---- transitions.dev Community 的 Weather Day Switcher（见 src/WeatherCardDemo.tsx） ----
+	// ---- Weather Day Switcher ----
 	"weather-card": WeatherCardDemo,
-	// ---- transitions.dev Community 的 Crypto Candle Chart（见 src/CryptoChartDemo.tsx） ----
+	// ---- Crypto Candle Chart ----
 	"crypto-chart": CryptoChartDemo,
-	// ---- transitions.dev Community 的 Snapshot Toolbar（见 src/SnapshotToolbarDemo.tsx） ----
+	// ---- Snapshot Toolbar ----
 	"snapshot-toolbar": SnapshotToolbarDemo,
-	// ---- transitions.dev Community 的 Boarding Pass Check-in（见 src/BoardingPassDemo.tsx） ----
+	// ---- Boarding Pass Check-in ----
 	"boarding-pass": BoardingPassDemo,
 	"japanese-receipt": JapaneseReceiptDemo,
 	// ---- Kit（桌面） ----
