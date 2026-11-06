@@ -367,18 +367,24 @@ impl Config {
         let mut seen = [false; 3];
         let mut out = String::with_capacity(existing.len() + 128);
         for line in existing.lines() {
-            let mut replaced = false;
-            for (i, k) in keys.iter().enumerate() {
-                if line.trim_start().starts_with(&format!("{k}=")) {
-                    out.push_str(&format!("{k} = \"{}\"\n", values[i]));
+            // 按「键」而不是按字面前缀匹配：此前要求 `model_provider=` 紧贴等号，
+            // 而下面的写入格式是 `model_provider = "…"`（等号前有空格），于是第二次
+            // 保存认不出自己写的行，直接再追加三行 → 重复键，整个 config.toml 解析失败。
+            // 同一个键出现多次时只保留第一次的替换结果，其余重复行丢弃（自愈旧文件）。
+            let key = line
+                .split_once('=')
+                .map(|(k, _)| k.trim())
+                .filter(|k| !k.starts_with('#'));
+            match key.and_then(|k| keys.iter().position(|want| *want == k)) {
+                Some(i) if !seen[i] => {
+                    out.push_str(&format!("{} = \"{}\"\n", keys[i], values[i]));
                     seen[i] = true;
-                    replaced = true;
-                    break;
                 }
-            }
-            if !replaced {
-                out.push_str(line);
-                out.push('\n');
+                Some(_) => {}
+                None => {
+                    out.push_str(line);
+                    out.push('\n');
+                }
             }
         }
         for (i, k) in keys.iter().enumerate() {
@@ -481,5 +487,50 @@ mod tests {
             from_env.account_base().as_deref(),
             Some("http://from-env:2")
         );
+    }
+
+    // 保存模型选择必须幂等、且能自愈重复键：写入格式是 `key = "…"`（等号前有空格），
+    // 曾经的匹配器只认 `key=`，第二次保存认不出自己写的行，追加出重复键让整份
+    // config.toml 解析失败（serve 起不来）。
+    #[test]
+    fn save_model_selection_is_idempotent() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("config.toml");
+        std::fs::write(
+            &path,
+            "# 保留这行注释\n[account]\nbase_url = \"http://a:1\"\n",
+        )
+        .expect("write config");
+        for _ in 0..3 {
+            Config::save_model_selection(dir.path(), "openai-compatible", "m-1", "http://x/v1")
+                .expect("save");
+        }
+        let text = std::fs::read_to_string(&path).expect("read");
+        assert_eq!(text.matches("model_provider").count(), 1, "{text}");
+        assert_eq!(text.matches("model_id").count(), 1, "{text}");
+        assert_eq!(text.matches("model_base_url").count(), 1, "{text}");
+        assert!(text.contains("# 保留这行注释"), "{text}");
+        assert!(text.contains("base_url = \"http://a:1\""), "{text}");
+
+        // 已经是重复键的旧文件：保存一次就该收敛成单份。
+        std::fs::write(
+            &path,
+            "model_id = \"old\"\nmodel_provider = \"p\"\nmodel_id = \"dup\"\nmodel_provider = \"p\"\n",
+        )
+        .expect("write dup");
+        Config::save_model_selection(dir.path(), "openai-compatible", "m-2", "http://y/v1")
+            .expect("save");
+        let text = std::fs::read_to_string(&path).expect("read");
+        assert_eq!(text.matches("model_provider").count(), 1, "{text}");
+        assert_eq!(text.matches("model_id").count(), 1, "{text}");
+        assert!(text.contains("model_id = \"m-2\""), "{text}");
+
+        let mut cfg = Config {
+            data_dir: dir.path().to_path_buf(),
+            ..Config::default()
+        };
+        cfg.load_file().expect("保存后的文件必须能被解析");
+        assert_eq!(cfg.model_provider, "openai-compatible");
+        assert_eq!(cfg.model_id, "m-2");
     }
 }
