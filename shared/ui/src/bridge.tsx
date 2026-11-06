@@ -252,6 +252,23 @@ export interface LiveResources {
 }
 
 export const liveResources = signal<LiveResources | null>(null)
+
+/** `GET /v1/deliverables` 的一行（最近任务交付的文件；不含过程脚本）。 */
+export interface LiveDeliverable {
+  /** 绝对路径（CLI 已 canonicalize）。 */
+  path: string
+  name: string
+  /** 相对工作区的父目录；根下为空串。 */
+  dir: string
+  bytes: number
+  task_id: string
+  task_title: string
+  created_at: number
+}
+
+/** null = 还没有宿主 / 端点失败；[] = 确实没有交付文件。 */
+export const liveDeliverables = signal<LiveDeliverable[] | null>(null)
+
 // ---------- 模型配置一键导入（P0.13）----------
 
 /** `model.import.scan` 的一行（不含密钥）。 */
@@ -406,6 +423,7 @@ export function PallyBridgeView() {
           }
           resources?: LiveResources
           account?: LiveAccount
+          deliverables?: { files?: LiveDeliverable[] } | LiveDeliverable[] | null
           connectors?: { connectors?: { id?: string; connected?: boolean }[] }
         }
         const rawTasks = s.tasks
@@ -534,6 +552,21 @@ export function PallyBridgeView() {
         }
         if (s.resources) {
           liveResources.set(s.resources)
+        }
+        if (s.deliverables === null) {
+          liveDeliverables.set(null)
+        } else if (s.deliverables) {
+          const files = Array.isArray(s.deliverables) ? s.deliverables : s.deliverables.files
+          if (
+            Array.isArray(files) &&
+            (!Array.isArray(liveDeliverables()) ||
+              liveDeliverables()!.length !== files.length ||
+              liveDeliverables()!.some(
+                (f, i) => f.path !== files[i]?.path || f.created_at !== files[i]?.created_at,
+              ))
+          ) {
+            liveDeliverables.set(files)
+          }
         }
         const connectorList = Array.isArray(s.connectors?.connectors)
           ? s.connectors.connectors

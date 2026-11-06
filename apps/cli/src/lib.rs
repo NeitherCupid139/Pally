@@ -33,6 +33,7 @@ pub mod approval;
 pub mod cli;
 pub mod config;
 pub mod connectors;
+pub mod deliverables;
 pub mod device;
 pub mod e2e;
 #[path = "loop/mod.rs"]

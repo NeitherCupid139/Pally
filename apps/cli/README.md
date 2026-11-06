@@ -297,7 +297,7 @@ UDS 形态未实现。启动时写 `<data_dir>/ipc.json`（0600）：
 | `model.import.*` | `GET /v1/model/import/scan`、`POST /v1/model/import/apply` | `model scan/use` |
 | `federation.*` | `POST /v1/federation/send`、`/deliver`、`/share`、`/mark-read`；`GET /v1/federation/inbox`、`/peers` | `fed` |
 | `suggest.*` | `GET /v1/suggest/list`、`POST /v1/suggest/decide` | 主动服务建议 |
-| `usage` / `plugins` / `resources` | `GET /v1/usage`、`/plugins`、`/resources` | `usage`、`plugins` |
+| `usage` / `plugins` / `resources` / `deliverables` | `GET /v1/usage`、`/plugins`、`/resources`、`/deliverables` | `usage`、`plugins` |
 | `connector.*` | `GET /v1/connector/mail/list`、`/reminders/list`、`/calendar/list` | 只读列表 |
 | 无方法族 | `GET /v1/health`、`GET /v1/ws/echo` | 探活 / 桥接样板 |
 

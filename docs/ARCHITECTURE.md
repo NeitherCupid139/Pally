@@ -387,7 +387,7 @@ biometrics     · keychain       · deepLink    · updater
 | `sync.*` | 事件续传：游标查询、ack、最新位置 | 低 |
 | `suggest.*` | 主动服务建议的列出与处置（accept 只建任务，不执行） | 中 |
 | `federation.*` | 跨 Bot 投递、收件箱、对端与规则 | **高** |
-| `usage` / `plugins` / `resources` | 用量汇总、已装插件与功能开关、本机资源只读事实 | 低（只读） |
+| `usage` / `plugins` / `resources` / `deliverables` | 用量汇总、已装插件与功能开关、本机资源只读事实、任务交付文件 | 低（只读） |
 | `audit.*` | 审计查询 | 低（只读） |
 
 ### 4.2 契约约束

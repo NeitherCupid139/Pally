@@ -803,6 +803,11 @@ fn build_snapshot(ep: &ipc::Endpoint) -> Result<String, String> {
         Ok(mut res) => res["data"].take(),
         Err(_) => serde_json::Value::Null,
     };
+    // 交付文件（最近任务最终回复里引用、且在工作区产出的文件）：右侧面板「资源」页。
+    let deliverables_data = match ipc::request(ep, "GET", "/v1/deliverables", None, false) {
+        Ok(mut res) => res["data"].take(),
+        Err(_) => serde_json::Value::Null,
+    };
     // 账户登录态（只给身份事实，token 不下发模块）。
     let account_data = match ipc::request(ep, "GET", "/v1/account/session", None, false) {
         Ok(mut res) => res["data"].take(),
@@ -826,6 +831,7 @@ fn build_snapshot(ep: &ipc::Endpoint) -> Result<String, String> {
         "resources": resources_data,
         "account": account_data,
         "connectors": connectors_data,
+        "deliverables": deliverables_data,
     })
     .to_string())
 }
@@ -868,7 +874,7 @@ fn now_ms() -> u128 {
 #[cfg(test)]
 mod bridge_tests {
     //! 桥的快照映射（**不依赖窗口/显示器**）：用本地假 HTTP 服务模拟 CLI 的
-    //! 八个端点，断言 `build_snapshot` 产出的键与值。
+    //! 十二个端点，断言 `build_snapshot` 产出的键与值。
     //!
     //! 这层此前完全没有测试——壳是否真的把 CLI 数据正确映射成界面快照，
     //! 只能靠肉眼。假服务让映射契约可以被钉住。
@@ -973,6 +979,7 @@ mod bridge_tests {
                 "storage": { "data_dir": "/tmp/x", "db_bytes": 1, "retention_days": 30 },
                 "relay": null,
             }),
+            "/v1/deliverables" => json!({ "files": [{ "name": "report.pdf", "bytes": 3 }] }),
             _ => json!({ "unexpected": p }),
         };
         json!({ "status": "ok", "data": data, "schema_version": 1 }).to_string()
@@ -1000,7 +1007,7 @@ mod bridge_tests {
 
     #[test]
     fn snapshot_maps_every_endpoint_into_the_ui_contract() {
-        let (addr, handle) = serve_canned(11);
+        let (addr, handle) = serve_canned(12);
         let ep = ipc::Endpoint {
             addr,
             token: "test-token".into(),
@@ -1010,7 +1017,7 @@ mod bridge_tests {
         let raw = build_snapshot(&ep).expect("snapshot");
         let snap: serde_json::Value = serde_json::from_str(&raw).expect("json");
 
-        // 十一段的键必须都在（少一个 = 界面某段永远空着）。
+        // 十二段的键必须都在（少一个 = 界面某段永远空着）。
         for key in [
             "tasks",
             "approvals",
@@ -1021,6 +1028,7 @@ mod bridge_tests {
             "reminders",
             "calendar",
             "resources",
+            "deliverables",
             "connectors",
             "account",
         ] {
@@ -1036,8 +1044,9 @@ mod bridge_tests {
         assert_eq!(snap["resources"]["tools"][0]["name"], "read");
         assert_eq!(snap["connectors"]["connectors"][0]["id"], "mail", "{snap}");
 
+        assert_eq!(snap["deliverables"]["files"][0]["name"], "report.pdf");
         let seen = handle.join().expect("server thread");
-        assert_eq!(seen.len(), 11, "应请求十一个端点：{seen:?}");
+        assert_eq!(seen.len(), 12, "应请求十二个端点：{seen:?}");
         assert!(
             seen.iter().any(|p| p.starts_with("/v1/task/list?brief=1")),
             "任务列表必须用 brief=1（轮询不为快照拖整段正文）：{seen:?}"

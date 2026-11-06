@@ -505,7 +505,7 @@ CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息�
 
 - 游标按客户端隔离（owner 一份、每台设备一份），**只前进**：同值重放幂等放行；严格回退 `409 cursor_regressed`；超过事件总数 `409 cursor_ahead`（只可能来自实现 bug 或伪造）。
 
-#### 6.3.10 `usage` / `plugins` / `resources`
+#### 6.3.10 `usage` / `plugins` / `resources` / `deliverables`
 
 `GET /v1/usage?days=<n>`（需鉴权）——按 provider+model 聚合，`days` 缺省 30 且钳到 `1..=3650`。响应：
 
@@ -542,6 +542,18 @@ CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息�
 ```
 
 `db_bytes` 取不到时为 `null`；`relay` 为出站 Relay 基址，无则 `null`。此端点**不碰 Keychain**、不含密钥（有没有 Key 走 `secret/status`）。
+
+`GET /v1/deliverables?limit=<n>`（需鉴权）——最近任务交付的文件（`limit` 缺省 100、钳到 300；扫描最近 80 个任务）：
+
+```json
+{ "status": "ok", "schema_version": 1, "data": {
+  "files": [ { "path": "/Users/u/work/report.pdf", "name": "report.pdf",
+               "dir": "", "bytes": 20480,
+               "task_id": "01a1…", "task_title": "bot:…:季度报表",
+               "created_at": 1761000000000 } ] } }
+```
+
+**“交付”口径**（`apps/cli/src/deliverables.rs`）：路径来自任务 `result` 文本（Markdown 链接 / 行内代码 / 裸路径），必须能解析到 `work_dir` 内的普通文件、修改时间不早于任务创建时间、且不在数据目录里；同一路径只保留最新任务。生成报表用的脚本、中间 JSON 等过程文件通常不会出现在最终回复里，因此不列。该端点只读、不含正文与密钥。
 
 #### 6.3.11 `suggest.*`
 
@@ -667,7 +679,7 @@ flowchart LR
 
 | 事件 | 载荷 | 说明 |
 | --- | --- | --- |
-| `snapshot` | `{ tasks, approvals, suggestions, federation_inbox, federation_peers, mail, reminders, calendar, resources, account, connectors }` | **十一段快照**：`tasks` 走 `task/list`（桌面加 `?brief=1`，iOS 取全量），`approvals` 走 `approval/list?id=%`，`connectors` 走 `GET /v1/connectors`（只带授权状态，不探测），`account` 走 `account/session`；前两段失败即整份失败，其余为可选段（失败退化为 `null`，不影响整份快照） |
+| `snapshot` | `{ tasks, approvals, suggestions, federation_inbox, federation_peers, mail, reminders, calendar, resources, deliverables, account, connectors }` | **十二段快照**：`tasks` 走 `task/list`（桌面加 `?brief=1`，iOS 取全量），`approvals` 走 `approval/list?id=%`，`connectors` 走 `GET /v1/connectors`（只带授权状态，不探测），`account` 走 `account/session`，`deliverables` 走 `deliverables?limit=`；前两段失败即整份失败，其余为可选段（失败退化为 `null`，不影响整份快照） |
 | `heartbeat` | 毫秒时间戳字符串 | 轮询探测成功但没有新快照（空闲）时由宿主发出；模块只更新「最近在线时刻」，让 8s 存活判定区分空闲与掉线 |
 | `modelImports` | `ModelImportCandidate[]` | 模型候选（**不含密钥**，只有 `has_key`） |
 | `modelImportDone` | `{ "ok": boolean, "id": string, "provider"?: string, "model"?: string, "error"?: string }` | 一次导入的结果（桌面壳当前只回 `ok` / `id` / `error`） |
@@ -679,7 +691,7 @@ flowchart LR
 - `LiveApproval`：`id`、`task_id`、`action`、`resource`、`risk`、`requires_second_factor`、`expires_at`，对应 `approval.list` 行的子集。
 - `ModelImportCandidate` 字段同 §6.3.7。
 - 收到至少一次 `snapshot` 后，模块置 `bridgeOnline = true`；之后 `heartbeat` 也会推进 `lastSnapshotAt`（不是数据快照）。空数组表示「CLI 没跑或没任务」。
-- 轮询节奏：桌面壳 **2s** 一次，先打 `GET /v1/sync/latest` 做探测，`event_id` 未变就不重拉十一段并发 `heartbeat`（CLI 缺席时退避到 10s 封顶）；iOS 壳 `Timer` 2s，同样先探测 `sync/latest`，事件表为空时只拉一次全量，空闲时发 `heartbeat`。
+- 轮询节奏：桌面壳 **2s** 一次，先打 `GET /v1/sync/latest` 做探测，`event_id` 未变就不重拉十二段并发 `heartbeat`（CLI 缺席时退避到 10s 封顶）；iOS 壳 `Timer` 2s，同样先探测 `sync/latest`，事件表为空时只拉一次全量，空闲时发 `heartbeat`。
 - 桌面壳在建议决定后还会 `emit("suggestDecided", {ok, id, error})`；模块当前未在事件声明里列出该事件。
 
 ### 9.2 命令（模块 → 宿主）

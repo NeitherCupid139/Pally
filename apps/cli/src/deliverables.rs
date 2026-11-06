@@ -1,0 +1,360 @@
+//! 交付文件（右侧「资源」页）：任务最终回复里引用、且确实在工作区里产出的文件。
+//!
+//! 为什么从**最终回复**取路径，而不是记录所有 `write` / `edit`：
+//! 过程文件（生成报表用的临时脚本、中间 JSON）也是写出来的，但用户只把
+//! 最终交付物当结果。模型通常会在最终回复里给出交付文件路径，而不会给
+//! 它用完即弃的脚本——用这个信号做过滤，不引入另一套「重要文件」标注。
+//!
+//! 约束（宁缺勿滥）：路径必须落在 `work_dir` 内、是普通文件、修改时间不早于
+//! 任务创建时间，且不落在数据目录（`~/.pally`）里。都不满足就不列。
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+
+use serde::Serialize;
+
+use crate::runtime::task::{Task, TaskState};
+
+/// 一条交付文件事实（只读；不含正文与密钥）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Deliverable {
+    /// 绝对路径（已 `canonicalize`）。
+    pub path: String,
+    /// 文件名。
+    pub name: String,
+    /// 相对 `work_dir` 的父目录；工作区根下为空串。
+    pub dir: String,
+    /// 字节数。
+    pub bytes: u64,
+    /// 产出该文件的任务。
+    pub task_id: String,
+    pub task_title: String,
+    /// 文件修改时间（毫秒时间戳）——即交付时刻。
+    pub created_at: i64,
+}
+
+/// 从最近的任务里收集交付文件（新任务优先，同一路径只保留一次）。
+///
+/// `tasks` 必须已按 `created_at` 降序排列（`Store::list_tasks` 就是这样）。
+/// `limit` 是返回条数上限（调用方负责钳制）。
+pub fn list(tasks: &[Task], work_dir: &Path, data_dir: &Path, limit: usize) -> Vec<Deliverable> {
+    let work = work_dir
+        .canonicalize()
+        .unwrap_or_else(|_| work_dir.to_path_buf());
+    let data = data_dir
+        .canonicalize()
+        .unwrap_or_else(|_| data_dir.to_path_buf());
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+
+    let mut seen: HashSet<PathBuf> = HashSet::new();
+    let mut out = Vec::new();
+    for task in tasks {
+        if task.state != TaskState::Succeeded {
+            continue;
+        }
+        let Some(text) = task.result.as_deref() else {
+            continue;
+        };
+        for raw in referenced_paths(text) {
+            let Some(path) = resolve(&raw, &work, home.as_deref()) else {
+                continue;
+            };
+            if path.starts_with(&data) || !path.starts_with(&work) {
+                continue;
+            }
+            let Ok(meta) = std::fs::metadata(&path) else {
+                continue;
+            };
+            if !meta.is_file() {
+                continue;
+            }
+            let Ok(modified) = meta.modified() else {
+                continue;
+            };
+            let Ok(modified) = modified.duration_since(std::time::UNIX_EPOCH) else {
+                continue;
+            };
+            let created_at = modified.as_millis() as i64;
+            // 只收任务期间（含同一毫秒）产出的文件；之前就存在的同名文件不是交付物。
+            if created_at + 1_000 < task.created_at {
+                continue;
+            }
+            if !seen.insert(path.clone()) {
+                continue;
+            }
+            out.push(Deliverable {
+                name: path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+                dir: path
+                    .parent()
+                    .and_then(|p| p.strip_prefix(&work).ok())
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+                path: path.to_string_lossy().into_owned(),
+                bytes: meta.len(),
+                task_id: task.id.clone(),
+                task_title: task.title.clone(),
+                created_at,
+            });
+            if out.len() >= limit {
+                return out;
+            }
+        }
+    }
+    out
+}
+
+/// 从一段回复文本里抽取可能指向文件的路径：Markdown 链接、行内代码、裸路径。
+fn referenced_paths(text: &str) -> Vec<String> {
+    let mut raw = Vec::new();
+
+    // Markdown 链接目标：`](target)`。
+    let mut rest = text;
+    while let Some(i) = rest.find("](") {
+        let after = &rest[i + 2..];
+        let end = after.find(')').unwrap_or(after.len());
+        raw.push(&after[..end]);
+        if end >= after.len() {
+            break;
+        }
+        rest = &after[end + 1..];
+    }
+
+    // 行内代码：`...`（跨行的围栏代码块不是路径声明，跳过）。
+    let mut span_start: Option<usize> = None;
+    for (idx, ch) in text.char_indices() {
+        if ch != '`' {
+            continue;
+        }
+        match span_start.take() {
+            Some(start) => {
+                let span = &text[start..idx];
+                if !span.contains('\n') {
+                    raw.push(span);
+                }
+            }
+            None => span_start = Some(idx + 1),
+        }
+    }
+
+    // 裸路径：以 `/` 或 `~/` 开头、前面是空白 / 开括号 / 冒号的 token。
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let (offset, ch) = chars[i];
+        let starts =
+            ch == '/' || (ch == '~' && chars.get(i + 1).is_some_and(|(_, next)| *next == '/'));
+        let boundary = i == 0
+            || chars[i - 1].1.is_whitespace()
+            || matches!(
+                chars[i - 1].1,
+                '(' | '[' | '<' | '"' | '\'' | '`' | '（' | '【' | '「' | '：' | ':'
+            );
+        if !starts || !boundary {
+            i += 1;
+            continue;
+        }
+        let mut j = i;
+        while j < chars.len() && !is_delimiter(chars[j].1) {
+            j += 1;
+        }
+        let end = chars.get(j).map_or(text.len(), |(idx, _)| *idx);
+        raw.push(&text[offset..end]);
+        i = j;
+    }
+
+    raw.into_iter().filter_map(normalize).collect()
+}
+
+fn is_delimiter(ch: char) -> bool {
+    ch.is_whitespace()
+        || matches!(
+            ch,
+            ')' | ']'
+                | '}'
+                | '>'
+                | '"'
+                | '\''
+                | '`'
+                | '，'
+                | '。'
+                | '；'
+                | '：'
+                | '、'
+                | '（'
+                | '）'
+                | '【'
+                | '】'
+                | '「'
+                | '」'
+                | '|'
+                | ','
+                | ';'
+        )
+}
+
+/// 去掉包裹字符与句末标点，挡掉 URL；编码过的空格还原。
+fn normalize(raw: &str) -> Option<String> {
+    let raw = raw.trim();
+    // Markdown 链接可能带标题：`path "title"`，只取第一个 token。
+    let raw = raw.split_whitespace().next().unwrap_or("");
+    let raw = raw.trim_matches(|c: char| {
+        matches!(
+            c,
+            '"' | '\'' | '`' | '<' | '>' | '(' | ')' | '[' | ']' | '{' | '}'
+        )
+    });
+    let raw = raw.trim_end_matches([
+        '.', ',', ';', ':', '!', '?', '。', '，', '；', '：', '、', '）', '】', '」',
+    ]);
+    if raw.is_empty() {
+        return None;
+    }
+    let lower = raw.to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("mailto:")
+    {
+        return None;
+    }
+    let raw = raw.strip_prefix("file://").unwrap_or(raw);
+    Some(percent_decode(raw))
+}
+
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(hi), Some(lo)) = (hex(bytes[i + 1]), hex(bytes[i + 2])) {
+                out.push(hi * 16 + lo);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn hex(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// 把候选解析成工作区里真实存在的绝对路径。
+fn resolve(raw: &str, work: &Path, home: Option<&Path>) -> Option<PathBuf> {
+    let path = if let Some(rest) = raw.strip_prefix("~/") {
+        home?.join(rest)
+    } else if raw.starts_with('/') {
+        PathBuf::from(raw)
+    } else {
+        work.join(raw)
+    };
+    path.canonicalize().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn task(id: &str, created_at: i64, result: &str) -> Task {
+        Task {
+            id: id.into(),
+            title: format!("bot:test:{id}"),
+            prompt: String::new(),
+            state: TaskState::Succeeded,
+            seq: 1,
+            created_at,
+            updated_at: created_at,
+            session_id: None,
+            last_error: None,
+            step_seq: 0,
+            result: Some(result.into()),
+        }
+    }
+
+    fn now_ms() -> i64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_millis() as i64
+    }
+
+    #[test]
+    fn extracts_links_inline_code_and_bare_paths() {
+        let text = "报告已生成：[季度报告](/tmp/work/q3.pdf)\n\
+                    过程文件 `scripts/gen.py`，日志 /tmp/work/run.log。";
+        let got = referenced_paths(text);
+        assert!(got.contains(&"/tmp/work/q3.pdf".to_string()), "{got:?}");
+        assert!(got.contains(&"scripts/gen.py".to_string()), "{got:?}");
+        assert!(got.contains(&"/tmp/work/run.log".to_string()), "{got:?}");
+    }
+
+    #[test]
+    fn lists_only_files_the_final_reply_delivers() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let work = dir.path().join("work");
+        let data = dir.path().join("data");
+        std::fs::create_dir_all(&work).expect("work");
+        std::fs::create_dir_all(&data).expect("data");
+        // 交付物与生成它的脚本都在任务期间写出——只有被最终回复引用的才算交付。
+        std::fs::write(work.join("report.pdf"), b"pdf").expect("report");
+        std::fs::write(work.join("gen.py"), b"print()").expect("script");
+
+        let tasks = vec![task("t1", now_ms() - 60_000, "已生成 `report.pdf`")];
+        let files = list(&tasks, &work, &data, 10);
+        assert_eq!(files.len(), 1, "{files:?}");
+        assert_eq!(files[0].name, "report.pdf");
+        assert_eq!(files[0].dir, "");
+        assert_eq!(files[0].bytes, 3);
+    }
+
+    #[test]
+    fn ignores_old_files_outside_the_task_or_workspace() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let work = dir.path().join("work");
+        let data = dir.path().join("data");
+        std::fs::create_dir_all(&work).expect("work");
+        std::fs::create_dir_all(&data).expect("data");
+        std::fs::write(work.join("old.txt"), b"old").expect("old");
+        let outside = dir.path().join("outside.txt");
+        std::fs::write(&outside, b"out").expect("outside");
+
+        // 文件早于任务创建 → 不是本任务的交付物。
+        let tasks = vec![task("t1", now_ms() + 60_000, "`old.txt`")];
+        assert!(list(&tasks, &work, &data, 10).is_empty());
+
+        // 工作区之外的路径一律不列。
+        let tasks = vec![task(
+            "t2",
+            now_ms() - 60_000,
+            &format!("`{}`", outside.display()),
+        )];
+        assert!(list(&tasks, &work, &data, 10).is_empty());
+    }
+
+    #[test]
+    fn dedupes_same_path_across_tasks() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let work = dir.path().join("work");
+        let data = dir.path().join("data");
+        std::fs::create_dir_all(&work).expect("work");
+        std::fs::create_dir_all(&data).expect("data");
+        std::fs::write(work.join("report.pdf"), b"pdf").expect("report");
+
+        let tasks = vec![
+            task("new", now_ms() - 10_000, "`report.pdf`"),
+            task("old", now_ms() - 60_000, "`report.pdf`"),
+        ];
+        let files = list(&tasks, &work, &data, 10);
+        assert_eq!(files.len(), 1, "{files:?}");
+        assert_eq!(files[0].task_id, "new");
+    }
+}

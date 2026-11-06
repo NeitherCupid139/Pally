@@ -147,6 +147,16 @@ export interface TicketIssued {
   expires_at: number
 }
 
+export interface Deliverable {
+  path: string
+  name: string
+  dir: string
+  bytes: number
+  task_id: string
+  task_title: string
+  created_at: number
+}
+
 /** sync.* —— P1.3 连接恢复：断线续传游标
  *
  * 游标是**全局位置**（`sync/events` 里每条事件的 `position`，从 1 起），
@@ -201,6 +211,10 @@ export interface SyncAcked {
  *        ToolInfo = { name, declared_risk: Risk, retryable }
  *        storage  = { data_dir, db_bytes: number | null, retention_days }
  *        relay    = string | null                         // 出站 Relay 基址，无则 null
+ *
+ * 交付文件（最近任务最终回复里引用、且在工作区里产出的文件；生成脚本等过程文件不列）：
+ *   GET  /v1/deliverables?limit=           -> { files: Deliverable[] }
+ *        Deliverable = { path, name, dir, bytes, task_id, task_title, created_at }
  *
  * 主动服务建议（P1.4/P1.5，仅 [proactive] enabled 时有内容）：
  *   GET  /v1/suggest/list?limit=             -> SuggestionView[]

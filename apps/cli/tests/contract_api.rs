@@ -203,6 +203,7 @@ async fn contract_skeleton_lists_current_endpoints() {
         "/v1/federation/send",
         "/v1/federation/inbox",
         "/v1/resources",
+        "/v1/deliverables",
         "/v1/connectors",
     ] {
         assert!(skeleton.contains(path), "契约骨架缺端点 {path}");
@@ -244,6 +245,46 @@ async fn resources_view_reports_machine_facts_without_secrets() {
     }
     // 无鉴权必须拒。
     let (status, _) = http(&addr, "GET", "/v1/resources", "wrong", None, false).await;
+    assert_eq!(status, 401);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn deliverables_list_only_files_the_final_reply_delivers() {
+    use pally::runtime::task::{Task, TaskState};
+
+    let (rt, addr, _tmp) = serve().await;
+    let token = rt.instance_token.clone();
+    let work = rt.config.work_dir.clone();
+    // 交付物与生成它的脚本都写在任务期间；只有最终回复引用的那个算交付。
+    std::fs::write(work.join("report.pdf"), b"pdf").expect("report");
+    std::fs::write(work.join("gen.py"), b"print()").expect("script");
+
+    let created_at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("clock")
+        .as_millis() as i64
+        - 60_000;
+    let mut task = Task::new("bot:test:季度报表", "生成季度报表");
+    task.state = TaskState::Succeeded;
+    task.created_at = created_at;
+    task.result = Some("已生成 `report.pdf`".into());
+    rt.store.insert_task(&task).expect("insert task");
+
+    let (status, v) = http(&addr, "GET", "/v1/deliverables", &token, None, false).await;
+    assert_eq!(status, 200, "{v}");
+    let files = v["data"]["files"].as_array().expect("files");
+    assert_eq!(files.len(), 1, "{v}");
+    assert_eq!(files[0]["name"], "report.pdf");
+    assert_eq!(files[0]["dir"], "");
+    assert_eq!(files[0]["bytes"], 3);
+    assert_eq!(files[0]["task_id"], task.id);
+    assert!(
+        !v.to_string().contains("gen.py"),
+        "过程脚本不应出现在交付文件里：{v}"
+    );
+
+    // 无鉴权必须拒。
+    let (status, _) = http(&addr, "GET", "/v1/deliverables", "wrong", None, false).await;
     assert_eq!(status, 401);
 }
 

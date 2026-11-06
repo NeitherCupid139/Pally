@@ -190,6 +190,7 @@ impl Server {
             .route("/v1/usage", get(usage_summary))
             .route("/v1/plugins", get(plugins_list))
             .route("/v1/resources", get(resources_view))
+            .route("/v1/deliverables", get(deliverables_view))
             .route("/v1/approval/list", get(approval_list))
             .route("/v1/approval/decide", post(approval_decide))
             .route("/v1/secret/status", get(secret_status))
@@ -500,6 +501,34 @@ async fn resources_view(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiRe
         },
         "relay": cfg.relay,
     }))
+}
+
+#[derive(serde::Deserialize)]
+struct DeliverablesQuery {
+    limit: Option<usize>,
+}
+
+/// `GET /v1/deliverables` —— 最近任务交付的文件（只读）。
+///
+/// 「交付」判定在 [`crate::deliverables`]：只收任务最终回复里引用的、任务期间
+/// 在工作区里产出的文件；生成脚本等过程文件不在这里。
+async fn deliverables_view(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Query(q): Query<DeliverablesQuery>,
+) -> ApiResult {
+    let store = st.runtime.store.clone();
+    let work_dir = st.runtime.config.work_dir.clone();
+    let data_dir = st.runtime.config.data_dir.clone();
+    let limit = q.limit.unwrap_or(100).clamp(1, 300);
+    let files = db(move || {
+        let tasks = store.list_tasks(Some(80))?;
+        Ok(crate::deliverables::list(
+            &tasks, &work_dir, &data_dir, limit,
+        ))
+    })
+    .await?;
+    api_ok(serde_json::json!({ "files": files }))
 }
 
 // ---------------------------------------------------------------------------
@@ -2412,6 +2441,16 @@ export interface TicketIssued {
   expires_at: number
 }
 
+export interface Deliverable {
+  path: string
+  name: string
+  dir: string
+  bytes: number
+  task_id: string
+  task_title: string
+  created_at: number
+}
+
 /** sync.* —— P1.3 连接恢复：断线续传游标
  *
  * 游标是**全局位置**（`sync/events` 里每条事件的 `position`，从 1 起），
@@ -2466,6 +2505,10 @@ export interface SyncAcked {
  *        ToolInfo = { name, declared_risk: Risk, retryable }
  *        storage  = { data_dir, db_bytes: number | null, retention_days }
  *        relay    = string | null                         // 出站 Relay 基址，无则 null
+ *
+ * 交付文件（最近任务最终回复里引用、且在工作区里产出的文件；生成脚本等过程文件不列）：
+ *   GET  /v1/deliverables?limit=           -> { files: Deliverable[] }
+ *        Deliverable = { path, name, dir, bytes, task_id, task_title, created_at }
  *
  * 主动服务建议（P1.4/P1.5，仅 [proactive] enabled 时有内容）：
  *   GET  /v1/suggest/list?limit=             -> SuggestionView[]

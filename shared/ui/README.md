@@ -33,7 +33,7 @@ src/
   data.ts                # 中性静态素材（不含 mock 演示数据，见 COMPAT C-26）
   bridge.tsx             # 宿主桥客户端：快照订阅 + createTask / decideApproval / modelImport* /
                          #   taskDetail / cancelTask / live* 信号（tasks / approvals / mails /
-                         #   reminders / calendarEvents / resources / fed*）
+                         #   reminders / calendarEvents / resources / deliverables / fed*）
   ui-program.ts          # 回答拆分：正文 + ```ui 程序块（校验走 ui-program-lang.ts）
   ui-program-lang.ts     # OpenUI Lang 解析器（智能 UI 卡的语言真源）
   assets/apps/           # 应用图标与品牌 mark（`import` 进来的本地资源）
@@ -80,7 +80,7 @@ src/
 ## 视觉验收口径
 
 - 按约定**不做自动视觉验证**：`nsh check` 管类型，`nsh test tests/ui.test.tsx` 只管
-  headless 引擎下的可达性与布局契约（2 项：引导页渲染 + 跳过进主界面；首页三行要点）。
+  headless 引擎下的可达性与布局契约（6 项，清单见 [`docs/TESTING.md`](../../docs/TESTING.md) §2.2）。
 - 视觉由人工逐条对照 [COMPAT.md](COMPAT.md) §2 判定接受与否；界面改动或 NSH 升级后按
   [`docs/ACCEPTANCE-RUNBOOK.md`](../../docs/ACCEPTANCE-RUNBOOK.md) §1 的复验清单重跑
   （macOS 窗口观感、原生面板、顶栏 / 发送键、红绿灯与双击缩放不抖动）。
