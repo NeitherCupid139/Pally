@@ -108,6 +108,27 @@ export function ComputerTab(props: { bot: () => Bot }) {
   )
 }
 
+/** 面板空态：在可用高度里垂直居中（面板只剩一条空白时内容贴着顶栏会显得像没加载完）。 */
+function EmptyBlock(props: { icon: IconsName; title: string; body: string }) {
+  return (
+    <View style={{ flex: 1, minHeight: 0, alignItems: "center", justifyContent: "center", gap: 6, paddingVertical: 36 }}>
+      <Icons name={props.icon} size={22} color="rgba(0,0,0,0.35)" />
+      <Text style={{ fontSize: 13, fontWeight: "600" }}>{props.title}</Text>
+      <Text
+        style={{
+          textAlign: "center",
+          fontSize: 11.5,
+          lineHeight: 16,
+          color: "rgba(0,0,0,0.45)",
+          paddingHorizontal: 12,
+        }}
+      >
+        {props.body}
+      </Text>
+    </View>
+  )
+}
+
 /** 资源：最近任务**交付的文件**（最终回复里引用、且在工作区里产出的文件）。
  *  生成脚本、中间产物这类过程文件不列；数据来自桥的 `deliverables` 段
  *  （`GET /v1/deliverables`）。 */
@@ -118,46 +139,27 @@ export function ResourcesTab(props: { full: () => boolean }) {
     return `${(n / 1024 / 1024).toFixed(1)} MB`
   }
   return (
-    <ScrollShadow
-      style={{ flex: 1, minHeight: 0 }}
-      edge={PANEL}
-      contentStyle={{ paddingHorizontal: 16, paddingBottom: 28, gap: 10 }}
-    >
+    <View style={{ flex: 1, minHeight: 0 }}>
       <If when={liveDeliverables() == null}>
-        <View style={{ paddingTop: 18, alignItems: "center", gap: 6 }}>
-          <Icons name="plug" size={22} color="rgba(0,0,0,0.35)" />
-          <Text style={{ fontSize: 13, fontWeight: "600" }}>交付文件不可用</Text>
-          <Text
-            style={{
-              textAlign: "center",
-              fontSize: 11.5,
-              lineHeight: 16,
-              color: "rgba(0,0,0,0.45)",
-              paddingHorizontal: 12,
-            }}
-          >
-            `pally serve` 未连接或还没有返回数据。这里不填充示例数据，连接恢复后自动显示。
-          </Text>
-        </View>
+        <EmptyBlock
+          icon="plug"
+          title="交付文件不可用"
+          body="`pally serve` 未连接或还没有返回数据。这里不填充示例数据，连接恢复后自动显示。"
+        />
       </If>
       <If when={liveDeliverables()?.length === 0}>
-        <View style={{ paddingTop: 18, alignItems: "center", gap: 6 }}>
-          <Icons name="file" size={22} color="rgba(0,0,0,0.35)" />
-          <Text style={{ fontSize: 13, fontWeight: "600" }}>还没有交付文件</Text>
-          <Text
-            style={{
-              textAlign: "center",
-              fontSize: 11.5,
-              lineHeight: 16,
-              color: "rgba(0,0,0,0.45)",
-              paddingHorizontal: 12,
-            }}
-          >
-            任务完成且最终回复引用了文件时，会出现在这里；生成用的脚本等过程文件不列出。
-          </Text>
-        </View>
+        <EmptyBlock
+          icon="file"
+          title="还没有交付文件"
+          body="任务完成且最终回复引用了文件时，会出现在这里；生成用的脚本等过程文件不列出。"
+        />
       </If>
       <If when={(liveDeliverables()?.length ?? 0) > 0}>
+        <ScrollShadow
+          style={{ flex: 1, minHeight: 0 }}
+          edge={PANEL}
+          contentStyle={{ paddingHorizontal: 16, paddingBottom: 28, gap: 10 }}
+        >
         <View style={{ flex: 1, minHeight: 0, gap: 10 }}>
           <Each of={liveDeliverables() ?? []} key={(f) => f.path}>
             {(f) => (
@@ -211,7 +213,8 @@ export function ResourcesTab(props: { full: () => boolean }) {
             只列任务最终回复里引用到的文件；脚本与中间产物属于过程文件，不在这里。
           </Text>
         </View>
+        </ScrollShadow>
       </If>
-    </ScrollShadow>
+    </View>
   )
 }

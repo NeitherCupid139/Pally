@@ -174,6 +174,9 @@ export default function NewBotDialog(props: {
             onChange={(next) => desc.set(next)}
             placeholder="用一两句话描述这份工作"
           />
+          <Text style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}>
+            这是给助理看的职能说明，不会自动发成第一条消息；想让它开工自己发一条即可。
+          </Text>
         </View>
 
         {/* 模板建议 */}

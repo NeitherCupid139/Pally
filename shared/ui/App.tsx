@@ -518,7 +518,7 @@ export function App(): JSX.Element {
     update(id, (b) => ({ ...b, unread: false }))
   }
 
-  /** NewBotDialog / Onboarding 的收尾：建 Bot 并发第一条消息 + 权限卡。 */
+  /** NewBotDialog / Onboarding 的收尾：建 Bot（不再替用户发第一条消息）+ 权限卡。 */
   const create = async (d: {
     name: string
     desc: string
@@ -535,10 +535,9 @@ export function App(): JSX.Element {
       shape: d.shape,
       face: d.face,
       time: clock(),
-      messages: [
-        { id: uid(), kind: "system", text: `你创建了 ${d.name}` },
-        ...(d.desc ? [{ id: uid(), kind: "user" as const, text: d.desc }] : []),
-      ],
+      // 创建即完成：只留一条「你创建了 X」的记录，不替用户把招募描述发成第一条消息。
+      // 描述留在 `desc`（侧栏副标题 / 助理卡片），发不发第一条由用户自己决定。
+      messages: [{ id: uid(), kind: "system", text: `你创建了 ${d.name}` }],
     }
     bots.update((bs) => [nb, ...bs])
     activeId.set(id)
