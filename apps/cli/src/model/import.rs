@@ -204,26 +204,34 @@ fn scan_codex() -> Vec<ImportCandidate> {
         Ok(h) => h.join(".codex"),
         Err(_) => return Vec::new(),
     };
-    let raw = match std::fs::read_to_string(dir.join("config.toml")) {
-        Ok(r) => r,
-        Err(_) => return Vec::new(),
-    };
-    let Ok(cfg) = raw.parse::<toml::Value>() else {
+    let Ok(raw) = std::fs::read_to_string(dir.join("config.toml")) else {
         return Vec::new();
     };
-    let model = cfg["model"].as_str().unwrap_or("").to_string();
-    let active = cfg["model_provider"]
-        .as_str()
-        .unwrap_or("openai")
-        .to_string();
     // OpenAI 官方档的密钥兜底：auth.json 的 OPENAI_API_KEY / 环境变量
     let openai_key = read_json(&dir.join("auth.json"))
         .and_then(|a| a["OPENAI_API_KEY"].as_str().map(is_secretish))
         .unwrap_or(false)
         || std::env::var_os("OPENAI_API_KEY").is_some_and(|v| is_secretish(&v.to_string_lossy()));
+    parse_codex(&raw, openai_key)
+}
+
+/// 解析 Codex `config.toml`。`toml::Value` 的 Index 在缺键时会 panic，一律用 `get`。
+fn parse_codex(raw: &str, openai_key: bool) -> Vec<ImportCandidate> {
+    let Ok(cfg) = raw.parse::<toml::Value>() else {
+        return Vec::new();
+    };
+    let model = cfg
+        .get("model")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let active = cfg
+        .get("model_provider")
+        .and_then(|v| v.as_str())
+        .unwrap_or("openai")
+        .to_string();
 
     let mut out = Vec::new();
-    // toml::Value 的 Index 在缺键时会 panic，必须用 get。
     let providers: BTreeMap<String, toml::Value> = cfg
         .get("model_providers")
         .and_then(|v| v.as_table())
@@ -248,6 +256,10 @@ fn scan_codex() -> Vec<ImportCandidate> {
             .and_then(|v| v.as_str())
             .map(|e| std::env::var_os(e).is_some_and(|v| is_secretish(&v.to_string_lossy())))
             .unwrap_or(false);
+        // 没有 model 的配置导入后不可用，不列出来。
+        if model.is_empty() {
+            continue;
+        }
         out.push(ImportCandidate {
             id: format!("codex:{pid}"),
             source: "codex".into(),
@@ -262,7 +274,7 @@ fn scan_codex() -> Vec<ImportCandidate> {
         });
     }
     // OpenAI 官方档（无 [model_providers] 条目时才列）
-    if active == "openai" && !providers.contains_key("openai") {
+    if active == "openai" && !providers.contains_key("openai") && !model.is_empty() {
         let base = cfg
             .get("openai_base_url")
             .and_then(|v| v.as_str())
@@ -363,4 +375,35 @@ pub fn apply(cand: &ImportCandidate, data_dir: &std::path::Path) -> Result<Model
         id: cand.model.clone(),
         base_url: Some(cand.base_url.clone()),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // 回归：Codex 配置缺 `model` / `model_providers` 时，旧实现用 `toml::Value` 的
+    // Index 直接 panic（首启「接入你的模型」整页扫不到任何东西）。
+    #[test]
+    fn codex_config_without_model_keys_does_not_panic() {
+        let out = parse_codex(
+            "[mcp_servers.exa]\nurl = \"https://mcp.exa.ai/mcp\"\n",
+            false,
+        );
+        assert!(out.is_empty(), "没有 model 的配置不应产生候选");
+    }
+
+    #[test]
+    fn codex_config_reads_provider_and_model() {
+        let raw = "model = \"gpt-4o\"\n\
+                   model_provider = \"mygw\"\n\
+                   [model_providers.mygw]\n\
+                   base_url = \"https://gw.example/v1\"\n\
+                   name = \"My GW\"\n";
+        let out = parse_codex(raw, false);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].id, "codex:mygw");
+        assert_eq!(out[0].model, "gpt-4o");
+        assert_eq!(out[0].base_url, "https://gw.example/v1");
+        assert!(!out[0].has_key);
+    }
 }
