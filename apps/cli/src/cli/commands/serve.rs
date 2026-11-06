@@ -21,9 +21,9 @@ pub async fn run(
         cfg.bind = b;
     }
     // Relay 基址先落进 config（联邦投递要用同一条隧道），再开 Runtime。
-    let relay = relay.or_else(|| std::env::var("PALLY_RELAY_URL").ok());
-    if relay.is_some() {
-        cfg.relay = relay.clone();
+    let relay = resolve_relay(relay, std::env::var("PALLY_RELAY_URL").ok());
+    if let Some(url) = &relay {
+        cfg.relay = Some(url.clone());
     }
     let bind = cfg.bind.clone();
 
@@ -69,6 +69,18 @@ pub async fn run(
         .serve(&bind)
         .await?;
     Ok(())
+}
+
+/// Relay 基址：命令行优先于环境变量；空串一律当「未配置」。
+///
+/// `.env` 模板里通常留着 `PALLY_RELAY_URL=`（空值 = 不启用），当它是普通字符串
+/// 就会起一条连向空 URL 的出站端，日志里刷「Relay URL 非法」并无限重试。
+fn resolve_relay(cli: Option<String>, env: Option<String>) -> Option<String> {
+    let clean = |v: String| {
+        let trimmed = v.trim().to_string();
+        (!trimmed.is_empty()).then_some(trimmed)
+    };
+    cli.and_then(clean).or_else(|| env.and_then(clean))
 }
 
 /// 独占实例锁：同一 `data_dir` 只允许一个 `pally serve`。
@@ -134,6 +146,28 @@ mod tests {
         assert!(err.to_string().contains("已有一个 `pally serve`"), "{err}");
         drop(first);
         lock_instance(dir.path()).expect("lock released with its holder");
+    }
+
+    // `.env` 里留空的 `PALLY_RELAY_URL=` 不能当成「配了空地址」：那会起一条连向
+    // 空 URL 的出站端，日志刷「Relay URL 非法」并无限重试。
+    #[test]
+    fn empty_relay_means_disabled() {
+        assert_eq!(resolve_relay(None, Some(String::new())), None);
+        assert_eq!(resolve_relay(None, Some("   ".into())), None);
+        assert_eq!(resolve_relay(Some(String::new()), None), None);
+        assert_eq!(
+            resolve_relay(None, Some(" wss://relay ".into())).as_deref(),
+            Some("wss://relay")
+        );
+        // 命令行优先；命令行是空值时回落到环境变量。
+        assert_eq!(
+            resolve_relay(Some("wss://cli".into()), Some("wss://env".into())).as_deref(),
+            Some("wss://cli")
+        );
+        assert_eq!(
+            resolve_relay(Some(String::new()), Some("wss://env".into())).as_deref(),
+            Some("wss://env")
+        );
     }
 }
 
