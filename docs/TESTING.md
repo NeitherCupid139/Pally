@@ -40,13 +40,13 @@
 
 | 事实 | 结论 | 依据 |
 | --- | --- | --- |
-| `apps/cli` 的 `#[cfg(test)]` 用例 | **119 项**（`cargo test -p pally --lib`） | `federation`（20）、`store`（16）、`runtime`（20，含状态机 / 审批恢复 / 任务续跑 / 排队消息消费 / session 清除）、`policy`（15）、`secret`（6）、`approval`（5）、`proactive`（5）、`reconnect`（4）、`tools`（3）、`deliverables`（4：路径抽取 / 只收最终回复引用的文件 / 旧文件与越界过滤 / 跨任务去重）、`e2e`（2）、`config`（3，含「环境变量 > config.toml」优先级）、`model`（2，Codex 配置缺键不 panic / 读取 provider）、`logging`（1，写出路径脱敏）、`session`（1，撕裂尾帧恢复）、`connectors`（8：授权状态、凭据与 OAuth 端点）、`serve`（1：同数据目录第二个实例被实例锁拒绝） |
+| `apps/cli` 的 `#[cfg(test)]` 用例 | **125 项**（`cargo test -p pally --lib`） | `federation`（20）、`store`（16）、`runtime`（20，含状态机 / 审批恢复 / 任务续跑 / 排队消息消费 / session 清除）、`policy`（15）、`secret`（6）、`approval`（5）、`proactive`（5）、`reconnect`（4）、`tools`（3）、`deliverables`（4：路径抽取 / 只收最终回复引用的文件 / 旧文件与越界过滤 / 跨任务去重）、`e2e`（2）、`config`（4，含「环境变量 > config.toml」优先级 / 模型选择保存幂等且自愈重复键）、`model`（2，Codex 配置缺键不 panic / 读取 provider）、`logging`（1，写出路径脱敏）、`session`（1，撕裂尾帧恢复）、`connectors`（8：授权状态、凭据与 OAuth 端点）、`oauth`（4：PKCE S256 / 授权页参数 / 回调查询解析 / id_token 取邮箱）、`serve`（2：同数据目录第二个实例被实例锁拒绝 / 空 `PALLY_RELAY_URL` 视为未配置） |
 | `apps/cli/tests/` 集成 + 契约用例 | **18 项** | `e2e_task.rs`（5）、`contract_api.rs`（12）、`contract_snapshot.rs`（1） |
 | `apps/desktop` 的 `#[cfg(test)]` 用例 | **9 项**（`cargo test`） | `limits.rs`（分档护栏）、`packages.rs`（离线吊销策略、缺失资源回退）、`grant_tests`（模块 grant 无 loopback/高危能力）、`bridge_tests`（快照映射十二段键齐 + 值来自对应端点 + `task/list` 用 `brief=1`；连接器失败退化为 null 而整份快照仍产出）、`url_tests`（Relay URL 必须带 `/c/<agent>` 前缀；**端到端**：本机不可达 → 回退请求真的走到数据面路径且带 `device`/`token`/`native` 头） |
 | NFR 专项用例 | **SEC-2 / REL-2 已落地** | 审批完整性 `approval`（5：哈希/过期/重放/绑定复用/R3 风险序）+ 状态机 `runtime::task`（7）+ 事件序号与非法转移 `store::consistency_tests`（4）+ DAG 准入与失败传播 `runtime::scheduler`（7） |
 | `apps/cli/tests/` 集成测试目录 | **存在**（3 个文件、18 项用例） | `tests/e2e_task.rs`（5：离线任务到成功 / R2 闸门→批准→执行 / 越界拒绝不执行 / 幂等重试返回缓存 / DAG 准入闸门与失败传播）、`tests/contract_api.rs`（12：信封形状 / 错误信封与错误码 / TaskView 字段与状态枚举 / 契约骨架端点清单 / resources 视图不泄密 / deliverables 只列最终回复引用的文件 / connector 授权门槛 / R3 二次认证 / sync latest 与 resume / serve 离线走 faux provider / schedule 报告已结算任务）、`tests/contract_snapshot.rs`（1：骨架逐字比对） |
 | 其它语言的测试 | Swift：`apps/mobile/PallyUITests`（XCUITest）；TS：`shared/ui/tests/ui.test.tsx`；Kotlin：**不存在**（Android 壳未建） | 目录实况 |
-| 画廊的界面逻辑测试 | `apps/gallery/App.test.tsx`（4 项，`nsh test apps/gallery`，headless） | 目录实况；**未纳入提交前门禁** |
+| 画廊的界面逻辑测试 | `apps/gallery/App.test.tsx`（13 项，`nsh test apps/gallery`，headless） | 目录实况；**未纳入提交前门禁** |
 | `apps/web` | **不存在**（未建） | `apps/` 下只有 `cli` / `desktop` / `gallery` / `mobile` / `server` |
 | CI 配置 | **不存在**：仓库不运行 GitHub Actions；门禁全部由本地命令执行（§4.3） | 目录实况 |
 
@@ -58,11 +58,11 @@
 
 | 层 | 职责 | 投放位置 | 运行方式 | 当前状态 |
 | --- | --- | --- | --- | --- |
-| 单元 | 纯逻辑：policy 分级/哈希、approval 绑定、store 迁移与幂等、runtime 状态机、连接器授权与凭据、任务续跑 / 排队消息 / 分类回落 / session 清除、serve 实例锁、交付文件过滤 | `apps/cli/src/**/mod.rs` 的 `#[cfg(test)]`（就近） | `cargo test -p pally --lib` | **已实现**（119 项，覆盖见 §2.1） |
+| 单元 | 纯逻辑：policy 分级/哈希、approval 绑定、store 迁移与幂等、runtime 状态机、连接器授权与凭据、任务续跑 / 排队消息 / 分类回落 / session 清除、serve 实例锁与空 Relay 视为未配置、交付文件过滤、模型选择保存幂等 | `apps/cli/src/**/mod.rs` 的 `#[cfg(test)]`（就近） | `cargo test -p pally --lib` | **已实现**（125 项，覆盖见 §2.1） |
 | 集成 | CLI 端到端：一条任务从创建到终态，含审批闸门与恢复 | `apps/cli/tests/e2e_task.rs` | `cargo test -p pally --test e2e_task` | **已实现**（5 项） |
 | 契约（形状/错误码） | Typed Client API v1 的请求/响应形状与错误码 | `apps/cli/tests/contract_api.rs` | `cargo test -p pally --test contract_api` | **已实现**（12 项：信封字段固定、错误信封与错误码、TaskView 字段与状态枚举、契约骨架端点清单、resources 视图、deliverables 交付文件过滤、connector 授权门槛、R3 二次认证、sync latest/resume、离线 provider、schedule 报告） |
 | 契约（快照） | `pally contract` 骨架的**逐字**比对，防止 v1 静默漂移 | `apps/cli/tests/contract_snapshot.rs` + `tests/fixtures/contract-v1.ts` | `cargo test --workspace` 自动带上 | **已实现**：骨架 == 快照；有意新增时 `PALLY_UPDATE_CONTRACT=1` 重生成，评审 diff 只允许增加行；任一字符差异都报出**首个**不一致行号 |
-| 跨端 UI（逻辑） | `shared/ui` 的界面逻辑与可达性（与宿主无关） | `shared/ui/tests/ui.test.tsx`（`nsh test`，headless 引擎） | `nsh test tests/ui.test.tsx`（本地门禁） | **已实现**：6 项——引导页渲染 + 跳过进入主界面；未登录可跳过登录继续且套餐页仅开放 Free（点付费档回第 1 步登录）；首页三行要点布局契约（待办/邮件/日程；含「示例数据不得回流」反向断言）；右侧工作面板不含时间线；时间线仍可从对话页顶部助理弹层查看；本机任务按 `bot:<id>:` 前缀显示真实助理名且冒号不截断标题 |
+| 跨端 UI（逻辑） | `shared/ui` 的界面逻辑与可达性（与宿主无关） | `shared/ui/tests/ui.test.tsx`（`nsh test`，headless 引擎） | `nsh test tests/ui.test.tsx`（本地门禁） | **已实现**：7 项——引导页渲染 + 跳过进入主界面；未登录可跳过登录继续且套餐页仅开放 Free（点付费档回第 1 步登录）；首页三行要点布局契约（待办/邮件/日程；含「示例数据不得回流」反向断言）；右侧工作面板不含时间线；时间线仍可从对话页顶部助理弹层查看；本机任务按 `bot:<id>:` 前缀显示真实助理名且冒号不截断标题；`WeatherCard` 程序渲染天气卡且切日后文字 / 温度跟着变（`tests/weather-app.tsx`） |
 | 跨端 UI（宿主） | `shared/ui` 在真实宿主壳上的行为一致 | `apps/mobile/PallyUITests/`（XCUITest）+ `nsh check`（静态） | `xcodebuild test`（本地门禁） | **已实现（iOS）**：13 项——10 项结构性用例（`PallyUITests`：启动渲染出可读文本、四个原生入口「审批/密钥/连接/组件」可达且可关闭、审批面板有内容、密钥面板有内容、任务页打开并返回、设置入口可达、画廊打开并有内容、新建 bot 对话框、新建 bot 端到端、首屏截图存档）+ 3 项实时用例（`LiveApprovalTests` 条目或空态均可、`LiveChatTests` 聊天发送 → 桥建任务、`LiveTaskDetailTests` 抽屉打开且审计事件来自 CLI）。实时用例需运行中的 `pally serve`，缺失时 `XCTSkip`；**仍是补充而非替代**——配色/间距/质感需人眼 |
 | 人工验收 | 视觉、窗口实跑、真机安全能力、跨网可达性 | 见 §7、`ACCEPTANCE-RUNBOOK.md` | 人工 | **不可自动化部分的唯一手段** |
 
@@ -149,7 +149,7 @@
 | `cargo fmt --all --check` | Rust 格式 | 工作区（`apps/cli`、`apps/desktop`） | 可运行（rustfmt 已随 toolchain 锁定） |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Rust lint | 同上 | 可运行（clippy 已随 toolchain 锁定；警告即失败） |
 | `cargo check` | Rust 类型检查 | 同上 | 可运行 |
-| `cargo test -p pally` | Rust 单元 + 集成 + 契约 | `apps/cli` | 可运行（137 项 = 119 单元 + 18 集成/契约，见 §2.1） |
+| `cargo test -p pally` | Rust 单元 + 集成 + 契约 | `apps/cli` | 可运行（143 项 = 125 单元 + 18 集成/契约，见 §2.1） |
 | `nsh check App.tsx` | TSX 类型与类名校验 | `shared/ui`（单入口 App.tsx） | 可运行（需 `nsh 0.3.1`） |
 | `nsh test tests/ui.test.tsx` | 界面逻辑（headless 引擎） | `shared/ui` | 可运行 |
 | `tsc --noEmit` | TS 类型检查（先 `wrangler types` 生成绑定类型） | `apps/server`（`bun run check`） | 可运行 |
@@ -174,6 +174,8 @@
 - 桌面壳（`apps/desktop`）与 iOS 壳（`apps/mobile`）**各自在本机构建**（`TECH_STACK.md` §2），无交叉编译路径；`cargo check` 在非 macOS 上对 `nsh-platform-macos` 为空实现，**不能**替代实机构建。
 - 涉及真机 Keychain / Face ID / 系统玻璃的用例**不自动化**，一律留人工（§7）。
 - 不自动化：桌面窗口视觉验收、五端真机矩阵、真云部署与成本账单、签名包**真机**装包演练。
+- 构建速度：仓库根的 `.cargo/config.toml` 显式打开 `build.incremental`。cargo 在有 `CI=true` 的环境里会静默关掉增量编译（本机 shell 常被各种工具全局导出 `CI`），届时每改一个文件都是整 crate 重编：实测 `apps/cli` 同一处改动 `CI=true` 18.7s、未设 2.9s。改的是构建环境，不是产物语义。
+
 
 ---
 
