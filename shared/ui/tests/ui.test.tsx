@@ -125,3 +125,33 @@ test("未登录可以跳过登录继续，但套餐页只开放 Free", async () 
   await app.waitFor("使用 Google 登录")
   expect(app.shows("继续使用 Plus")).toBe(false)
 })
+
+test("WeatherCard 程序渲染天气卡，切换预报日后文字与温度跟着变", async () => {
+  const entry = new URL("./weather-app.tsx", import.meta.url).pathname
+  const app = await open(entry, { network: {}, width: 900, height: 800 })
+  await app.waitFor("San Francisco")
+
+  const first = app.texts()
+  const firstWords = first.join(" ")
+  const firstDigits = first.join("")
+  expect(firstWords).toContain("San Francisco")
+  expect(firstWords).toContain("Monday")
+  expect(firstWords).toContain("Sunny")
+  expect(firstDigits).toContain("24")
+  expect(firstDigits).toContain("26")
+  expect(firstDigits).toContain("17")
+
+  // 点「Wed」：日名、天气描述、温度都换成第三天；旧值不再出现在屏幕上。
+  await app.press("label:Wednesday，Light rain")
+  await app.wait(400)
+  const third = app.texts()
+  const thirdWords = third.join(" ")
+  const thirdDigits = third.join("")
+  expect(thirdWords).toContain("Wednesday")
+  expect(thirdWords).toContain("Light rain")
+  expect(thirdDigits).toContain("16")
+  expect(thirdDigits).toContain("18")
+  expect(thirdDigits).toContain("12")
+  expect(thirdWords).not.toContain("Sunny")
+  expect(thirdWords).not.toContain("Monday")
+})

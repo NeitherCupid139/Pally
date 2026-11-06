@@ -26,6 +26,7 @@ import { StyledButton, T, TShadow } from "./kit/kit";
 import { Chart, type ChartRow, type ChartType, type FormatKind } from "./kit/kit-charts";
 import { MapView, type MapMarkerData } from "./kit/kit-map";
 import { Carousel, Celebration, Flashcard } from "./kit/kit-interactive";
+import { WeatherCard, type WeatherDay, type WxIcon, type WxSky } from "./kit/kit-weather";
 import { Badge, Kbd } from "./kit/kit-display";
 import { Checkbox, Input, Select, type SelectSection } from "./kit/kit-forms";
 import { Slider } from "./kit/kit-controls";
@@ -467,6 +468,8 @@ function RenderComponent(props: {
 			return <UIChart node={props.node} runtime={props.runtime} scope={props.scope} />;
 		case "Map":
 			return <UIMap node={props.node} runtime={props.runtime} scope={props.scope} />;
+		case "WeatherCard":
+			return <UIWeatherCard node={props.node} runtime={props.runtime} scope={props.scope} />;
 		case "MapMarker":
 			// 单独出现时只展示标题（正常由 Map 消费）。
 			return <UITextComp node={props.node} runtime={props.runtime} scope={props.scope} />;
@@ -1477,6 +1480,44 @@ function UIChart(props: { node: CallNode; runtime: UIRuntime; scope?: UIScope })
 			height={220}
 		/>
 	);
+}
+
+/** `WeatherCard(城市, 预报数组)`：天气专用卡片，数组逐项必须是真实工具结果。 */
+const WX_ICON_NAMES: WxIcon[] = ["sun", "cloud", "rain", "bolt"];
+const WX_SKY_NAMES: WxSky[] = ["clear", "cloudy", "rain", "storm"];
+
+function UIWeatherCard(props: { node: CallNode; runtime: UIRuntime; scope?: UIScope }) {
+	const a = props.node.args;
+	const place = evStr(props.runtime, a[0], props.scope).trim();
+	const rows = ev(props.runtime, a[1], props.scope);
+
+	const days: WeatherDay[] = [];
+	if (Array.isArray(rows)) {
+		for (const row of rows) {
+			if (!row || typeof row !== "object" || Array.isArray(row)) continue;
+			const o = row as Record<string, unknown>;
+			const icon = String(o.icon ?? "") as WxIcon;
+			const sky = String(o.sky ?? "") as WxSky;
+			const t = Number(o.t);
+			const hi = Number(o.hi);
+			const lo = Number(o.lo);
+			// 只在字段齐全、且数字来自真实值时收下；不替模型补数。
+			if (!WX_ICON_NAMES.includes(icon) || !WX_SKY_NAMES.includes(sky)) continue;
+			if (![t, hi, lo].every((n) => Number.isFinite(n))) continue;
+			days.push({
+				day: String(o.day ?? ""),
+				tab: String(o.tab ?? ""),
+				icon,
+				sky,
+				cond: String(o.cond ?? ""),
+				t,
+				hi,
+				lo,
+			});
+		}
+	}
+	if (!place || days.length === 0) return <UIFallbackText text="天气数据不可用" />;
+	return <WeatherCard place={place} days={days} />;
 }
 
 interface RawMarker {

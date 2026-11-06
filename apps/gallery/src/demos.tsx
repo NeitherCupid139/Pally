@@ -122,6 +122,7 @@ import { EmojiReactionsDemo } from "./EmojiReactions";
 import { MagneticSelectDemo } from "./MagneticSelect";
 import { OneTimeCodeDemo } from "./OneTimeCode";
 import { StepPlayerDemo } from "./StepPlayer";
+import { WeatherCardDemo } from "./WeatherCardDemo";
 
 // ---------------------------------------------------------------------------
 // Button（kit-button / m-button 共用）
@@ -690,6 +691,8 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	"magnetic-select": MagneticSelectDemo,
 	// ---- Bencho 的 Step player（MIT，见 src/StepPlayer.tsx） ----
 	"step-player": StepPlayerDemo,
+	// ---- transitions.dev Community 的 Weather Day Switcher（见 src/WeatherCardDemo.tsx） ----
+	"weather-card": WeatherCardDemo,
 	// ---- Kit（桌面） ----
 	"kit-button": ButtonDemo,
 	"kit-button-group": ButtonGroupDemo,

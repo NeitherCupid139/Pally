@@ -1317,6 +1317,7 @@ const UI_PROGRAM: &str = r#"# 回答的呈现（OpenUI Lang）
 - `Map([MapMarker(标题, 纬度, 经度, 分类), ...], 连线?)`
 - `Image(url, 圆角?)`、`Icon(图标名, size?, color?)` size: `sm` `md` `lg` `xl`
 - `Flashcard(正面, 背面, 标签?, 提示?, 计数?)`
+- `WeatherCard(城市, 预报数组)`：天气专用卡片，一次调用就带天空、图标、温度与逐日切换。数组每项形如 `{day: "星期一", tab: "周一", icon: "sun", sky: "clear", cond: "晴", t: 24, hi: 26, lo: 17}`；`icon` 取 `sun` / `cloud` / `rain` / `bolt`，`sky` 取 `clear` / `cloudy` / `rain` / `storm`（按 WMO 代码归类：无降水→sun/cloud，有降水→rain，雷暴→bolt/storm）。**`t` / `hi` / `lo` 必须是 `weather_fetch` 给的真实数字**：当天用实况温度，未来几天只有最高/最低温时 `t` 用当天最高温；拿不到就少写一天，不要编。查天气的回答只用这一个组件，不要自己用 `Card` / `Text` / `Table` 拼天气卡。
 
 颜色：`ink` `muted` `faint` `surface` `info` `success` `warning` `danger` `purple` `pink` `chart1`…`chart6`，也可直接写 `#RRGGBB`。圆角：`sm` `md` `lg` `xl` `full`。
 
@@ -1354,7 +1355,16 @@ rows = [
 foot = Row([Button("把这两封标为已读", @ToAssistant("把这两封邮件标为已读"), "outline", null, "sm", "check"), Spacer(), Button("回复第一封", @ToAssistant("回复第一封邮件"), "solid", null, "sm", "send")], 2, null, null, true)
 ```
 
-注意：`rows` 里放**真实邮件**的标题 / 发件人 / 时间；真实数据只有 2 封就只写 2 条。数据不齐或写不出程序时，直接给普通文字回答，不要硬凑程序块。"#;
+## 例子（查天气）
+
+```ui
+root = WeatherCard("上海", [
+  {day: "11 月 6 日", tab: "今天", icon: "sun", sky: "clear", cond: "晴", t: 24, hi: 26, lo: 17},
+  {day: "11 月 7 日", tab: "周五", icon: "rain", sky: "rain", cond: "小雨", t: 18, hi: 18, lo: 12}
+])
+```
+
+注意：`rows` 里放**真实邮件**的标题 / 发件人 / 时间，天气卡里放**真实预报**；真实数据只有 2 封 / 2 天就只写 2 条。数据不齐或写不出程序时，直接给普通文字回答，不要硬凑程序块。"#;
 
 fn system_prompt() -> String {
     format!("{}\n\n{}", AGENT_RULES, UI_PROGRAM)

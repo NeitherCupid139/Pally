@@ -303,3 +303,35 @@ test("StepPlayer 页：无播放按钮与自动播放，按一下走一步，走
 	expect(app.texts().some((l) => l.includes("当前：第 1 步"))).toBe(true);
 	expect(app.shows("label:Step 1 of 5")).toBe(true);
 });
+
+test("WeatherCard 页：天空卡渲染并可在预报日之间切换", async () => {
+	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
+	await app.press("平台过滤");
+	await app.press("共通");
+	await app.press("WeatherCard");
+
+	// 活示例：城市 + 第一天的数据（数字按位拆成多个 Text）
+	const first = app.texts();
+	const firstWords = first.join(" ");
+	const firstDigits = first.join("");
+	expect(firstWords).toContain("San Francisco");
+	expect(firstWords).toContain("Monday");
+	expect(firstWords).toContain("Sunny");
+	expect(firstDigits).toContain("24");
+	expect(app.shows("label:Tuesday，Cloudy")).toBe(true);
+
+	// 点周四：切到雷暴那天，温度与描述都换掉
+	await app.press("label:Thursday，Thunderstorms");
+	await app.wait(400);
+	const fourth = app.texts();
+	const fourthWords = fourth.join(" ");
+	const fourthDigits = fourth.join("");
+	expect(fourthWords).toContain("Thursday");
+	expect(fourthWords).toContain("Thunderstorms");
+	expect(fourthDigits).toContain("15");
+	expect(fourthDigits).toContain("17");
+	expect(fourthDigits).toContain("11");
+	expect(fourthWords).toContain("当前：Thursday（第 4 天）");
+	expect(fourthWords).not.toContain("Sunny");
+	expect(fourthWords).not.toContain("Monday");
+});

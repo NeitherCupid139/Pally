@@ -301,6 +301,7 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 
 - 语言层 `shared/ui/src/ui-program-lang.ts`、渲染器 `shared/components/src/intelligent-ui.tsx`；白名单组件之外的名字显示为「未实现的组件」，`apps/gallery` 的 `intelligent-ui` 演示用的是同一份渲染器；
 - 模型不认识这门语言时不会输出程序块——路径相同，回落到文字气泡；
+- 天气回答用专用组件 `WeatherCard(城市, 预报数组)`（`shared/components/src/kit/kit-weather.tsx`，渲染适配在 `intelligent-ui.tsx::UIWeatherCard`）：模型从 `weather_fetch` 的真实结果里填 `day / tab / icon / sky / cond / t / hi / lo`，一次调用出整张卡片；字段不全或数字非有限值的那一行会被丢弃，全部丢弃时显示「天气数据不可用」，不补数。组件只渲染、不取数，首页没有天气小部件（C-70）。
 - 这不是结构化契约：`task.result` 仍是字符串，`API_SPEC.md` 的 `TaskView` 字段没有变化。
 
 ---

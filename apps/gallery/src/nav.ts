@@ -101,6 +101,8 @@ export const CATEGORY_NAV: NavGroup[] = [
 			{ id: "context-meter", label: "ContextMeter", mono: true, platform: "common" },
 			/* Bencho 的 Step player（MIT）见 src/StepPlayer.tsx。 */
 			{ id: "step-player", label: "StepPlayer", mono: true, platform: "common" },
+			/* transitions.dev Community 的 Weather Day Switcher，见 src/WeatherCardDemo.tsx。 */
+			{ id: "weather-card", label: "WeatherCard", mono: true, platform: "common" },
 		],
 	},
 		{

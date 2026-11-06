@@ -68,6 +68,7 @@ const KIT_DESCRIPTIONS: Record<string, string> = {
 	"dynamic-island": "DynamicIsland：一枚黑色胶囊灵动岛，点开长成整张活动卡、再点收回；计时 / 通话 / 音乐 / 航班四张活动都是活数字，换活动时胶囊会鼓一下（Bencho，MIT）。",
 	"context-meter": "ContextMeter：模型的上下文窗画成一片点阵，一类内容占一段、空余是淡格；点分类亮那一类、大数字滚到它的占比，Compact 把对话从远端涟漪排空（Bencho，MIT）。",
 	"step-player": "StepPlayer：圆点步进指示长条，当前步拉长为胶囊状圆角条；点长条走下一步并激起尾波动效，最后一步再点跨越整排回到第一颗（Bencho，MIT）。",
+	"weather-card": "WeatherCard：iOS 风格的大天气卡，切换预报日时天空渐变、大图标、温度与天气描述一起过渡；支持减少动态效果（transitions.dev Community）。",
 	"kit-badge": "徽标：挂在其他元素角上的小状态或计数，如未读数、在线状态。",
 	"kit-chip": "小标签：标记一个状态或筛选项，可带关闭。",
 	"kit-tag-group": "标签组：一组可增删的标签，如收件人、兴趣标签。",
