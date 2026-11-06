@@ -25,9 +25,11 @@
 //   GET  /v1/model/import/scan  POST /v1/model/import/apply
 //   POST /v1/policy/evaluate
 //   GET  /v1/connectors   POST /v1/connector/connect | /v1/connector/disconnect
-//        connect 请求体：{ id, auth?: "oauth"|"password", email?, password?,
-//        imap_host?, imap_port?, device_code? }；oauth 分两步（先拿 user_code /
-//        device_code，用户批准后带 device_code 再 POST 一次）。
+//        connect 请求体：{ id, auth?: "oauth-browser"|"oauth"|"password", email?,
+//        password?, imap_host?, imap_port?, device_code? }；oauth 分两步（先拿
+//        user_code / device_code，用户批准后带 device_code 再 POST 一次）。
+//        oauth-browser 不需要 email：CLI 起 127.0.0.1 回环监听并打开系统浏览器，
+//        用户在官方授权页点「允许」即完成，回调落地后连接器列表里就是 connected。
 //   GET  /v1/connector/mail/list | /v1/connector/reminders/list | /v1/connector/calendar/list
 //   GET  /v1/federation/inbox | /v1/federation/peers
 //   POST /v1/federation/send | /v1/federation/deliver | /v1/federation/share

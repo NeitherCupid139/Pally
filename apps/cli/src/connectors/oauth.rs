@@ -154,6 +154,10 @@ pub struct TokenResponse {
     pub expires_in: Option<u64>,
     #[serde(default)]
     pub token_type: Option<String>,
+    /// OpenID 身份令牌（浏览器授权码流程带 `openid` scope 时返回）：
+    /// 从它的载荷里取邮箱地址，用户不必再手填。
+    #[serde(default)]
+    pub id_token: Option<String>,
 }
 
 /// 凭据（写进 Keychain 的那一段 JSON）。
@@ -209,6 +213,156 @@ pub fn scope_for(id: &str) -> &'static str {
         OUTLOOK => "offline_access https://outlook.office.com/IMAP.AccessAsUser.All",
         _ => "",
     }
+}
+
+/// 浏览器授权码流程（RFC 6749 §4.1 + RFC 7636 PKCE + RFC 8252 §7.3 回环回调）。
+///
+/// 这条路的体验是「点一下授权」：CLI 起一个 127.0.0.1 的临时监听，打开系统
+/// 浏览器跳到 provider 官方授权页，用户登录并点「允许」后浏览器被重定向回
+/// 本机回调，CLI 用一次性 code 换 token。用户不需要填邮箱，也不需要手抄码。
+///
+/// 设备码流程（RFC 8628）保留给老 UI / 老壳；Google 的设备码流程根本不接受
+/// Gmail 的 IMAP scope，桌面端本来也该走这条。
+pub fn browser_scope(id: &str) -> String {
+    format!("{} openid email", scope_for(id))
+}
+
+/// PKCE 的 code_verifier / code_challenge（S256）。
+pub fn pkce_pair() -> (String, String) {
+    let verifier = format!(
+        "{}{}",
+        uuid::Uuid::now_v7().simple(),
+        uuid::Uuid::now_v7().simple()
+    );
+    (verifier.clone(), s256_challenge(&verifier))
+}
+
+fn s256_challenge(verifier: &str) -> String {
+    use base64::Engine as _;
+    use sha2::{Digest, Sha256};
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
+}
+
+/// 授权页地址（provider 官方页面；用户在页面上点「允许」即完成）。
+pub fn auth_code_url(
+    client: &OAuthClient,
+    id: &str,
+    redirect_uri: &str,
+    challenge: &str,
+    scope: &str,
+    state: &str,
+) -> String {
+    let mut url = format!(
+        "{}?client_id={}&redirect_uri={}&response_type=code&scope={}&state={}&code_challenge={}&code_challenge_method=S256",
+        client.auth_url,
+        encode(client.client_id.trim()),
+        encode(redirect_uri),
+        encode(scope),
+        encode(state),
+        encode(challenge),
+    );
+    match id {
+        // Google 只对「离线」授权发 refresh token。
+        GMAIL => url.push_str("&access_type=offline"),
+        // Microsoft 的回环回调不带 fragment，显式走 query。
+        OUTLOOK => url.push_str("&response_mode=query"),
+        _ => {}
+    }
+    url
+}
+
+/// 回调查询串 → 一次性授权码 / state。
+pub fn parse_auth_callback(query: &str) -> std::result::Result<(String, String), String> {
+    let params = crate::account::parse_query(query);
+    if let Some(err) = params.get("error") {
+        let desc = params
+            .get("error_description")
+            .map(String::as_str)
+            .unwrap_or("");
+        return Err(if desc.is_empty() {
+            format!("授权未完成（{err}）")
+        } else {
+            format!("授权未完成（{err}：{desc}）")
+        });
+    }
+    let code = params
+        .get("code")
+        .cloned()
+        .ok_or_else(|| "授权回调缺少一次性 code".to_string())?;
+    let state = params
+        .get("state")
+        .cloned()
+        .ok_or_else(|| "授权回调缺少 state".to_string())?;
+    Ok((code, state))
+}
+
+/// 用一次性 code + PKCE verifier 换令牌。
+pub async fn auth_code_exchange(
+    client: &OAuthClient,
+    code: &str,
+    verifier: &str,
+    redirect_uri: &str,
+) -> Result<TokenResponse> {
+    let http = http_client()?;
+    let resp = http
+        .post(&client.token_url)
+        .form(&[
+            ("client_id", client.client_id.trim().to_string()),
+            ("code", code.to_string()),
+            ("code_verifier", verifier.to_string()),
+            ("redirect_uri", redirect_uri.to_string()),
+            ("grant_type", "authorization_code".to_string()),
+        ])
+        .send()
+        .await
+        .map_err(|e| Error::config(format!("换取令牌失败：{e}")))?;
+    let status = resp.status();
+    let text = resp
+        .text()
+        .await
+        .map_err(|e| Error::config(format!("读取令牌响应失败：{e}")))?;
+    if !status.is_success() {
+        return Err(Error::config(format!(
+            "授权服务拒绝换取令牌（{status}）：{}",
+            text.chars().take(200).collect::<String>()
+        )));
+    }
+    serde_json::from_str(&text).map_err(|e| Error::config(format!("令牌响应格式不符：{e}")))
+}
+
+/// 从 id_token 载荷取邮箱（`email` → `preferred_username` → `upn`）。
+///
+/// id_token 是 token 端点经 TLS 直接返回的，不经过浏览器，直接读载荷即可；
+/// 这里只做身份识别，不做签名校验（令牌不是本机签发的东西的凭据）。
+pub fn email_from_id_token(id_token: &str) -> Option<String> {
+    use base64::Engine as _;
+    let payload = id_token.split('.').nth(1)?;
+    let raw = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(payload)
+        .ok()?;
+    let v: serde_json::Value = serde_json::from_slice(&raw).ok()?;
+    for key in ["email", "preferred_username", "upn"] {
+        if let Some(s) = v.get(key).and_then(|x| x.as_str()) {
+            if !s.trim().is_empty() {
+                return Some(s.trim().to_string());
+            }
+        }
+    }
+    None
+}
+
+/// 查询串转义（RFC 3986 unreserved 之外全部 %XX）。
+fn encode(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 8);
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                out.push(b as char)
+            }
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
 }
 
 fn http_client() -> Result<reqwest::Client> {
@@ -787,5 +941,102 @@ mod tests {
         assert!(load_credentials(GMAIL, "user@example.com")
             .expect("load after delete")
             .is_none());
+    }
+
+    // PKCE：challenge 必须是 verifier 的 S256（RFC 7636 §4.2），否则 provider 退 400。
+    #[test]
+    fn pkce_challenge_is_s256_of_verifier() {
+        use base64::Engine as _;
+        use sha2::{Digest, Sha256};
+        // RFC 7636 附录 B 的参考值。
+        assert_eq!(
+            s256_challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+        );
+        let (verifier, challenge) = pkce_pair();
+        assert_eq!(verifier.len(), 64, "verifier 长度需在 43..128 内");
+        assert_eq!(
+            challenge,
+            base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .encode(Sha256::digest(verifier.as_bytes()))
+        );
+        assert_ne!(pkce_pair().0, verifier, "每次发起都要新的 verifier");
+    }
+
+    #[test]
+    fn auth_url_carries_pkce_state_and_provider_extras() {
+        let client = with_presets(
+            GMAIL,
+            OAuthClient {
+                client_id: "gid.apps.googleusercontent.com".into(),
+                ..Default::default()
+            },
+        );
+        let url = auth_code_url(
+            &client,
+            GMAIL,
+            "http://127.0.0.1:49152/callback",
+            "challenge-1",
+            &browser_scope(GMAIL),
+            "state-1",
+        );
+        assert!(url.starts_with("https://accounts.google.com/o/oauth2/v2/auth?"));
+        assert!(url.contains("client_id=gid.apps.googleusercontent.com"));
+        assert!(url.contains("redirect_uri=http%3A%2F%2F127.0.0.1%3A49152%2Fcallback"));
+        assert!(url.contains("response_type=code"));
+        assert!(url.contains("code_challenge=challenge-1"));
+        assert!(url.contains("code_challenge_method=S256"));
+        assert!(url.contains("state=state-1"));
+        assert!(url.contains("access_type=offline"), "{url}");
+        // scope 里的空格必须转义，否则 provider 只看到第一个 scope。
+        assert!(
+            url.contains("scope=https%3A%2F%2Fmail.google.com%2F%20openid%20email"),
+            "{url}"
+        );
+
+        let ms = with_presets(
+            OUTLOOK,
+            OAuthClient {
+                client_id: "ms-id".into(),
+                ..Default::default()
+            },
+        );
+        let murl = auth_code_url(&ms, OUTLOOK, "http://127.0.0.1:1/callback", "c", "s", "st");
+        assert!(murl.contains("response_mode=query"), "{murl}");
+    }
+
+    // 回调解析：正常带 code+state；用户点「取消」时 provider 回的 error 要变成人话。
+    #[test]
+    fn auth_callback_parses_code_and_denials() {
+        assert_eq!(
+            parse_auth_callback("code=abc%2F123&state=st"),
+            Ok(("abc/123".to_string(), "st".to_string()))
+        );
+        let denied = parse_auth_callback("error=access_denied&error_description=user%20said%20no")
+            .expect_err("拒绝必须报错");
+        assert!(denied.contains("access_denied"), "{denied}");
+        assert!(denied.contains("user said no"), "{denied}");
+        assert!(parse_auth_callback("state=only").is_err());
+    }
+
+    // 邮箱从 id_token 载荷里取：用户不该为了连邮箱再手打一遍地址。
+    #[test]
+    fn email_is_read_from_id_token() {
+        use base64::Engine as _;
+        let payload =
+            |json: &str| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(json.as_bytes());
+        let token = format!(
+            "header.{}.sig",
+            payload(r#"{"email":"Leo@Example.com","preferred_username":"leo"}"#)
+        );
+        assert_eq!(
+            email_from_id_token(&token).as_deref(),
+            Some("Leo@Example.com")
+        );
+        let token = format!("h.{}.s", payload(r#"{"preferred_username":"leo@corp"}"#));
+        assert_eq!(email_from_id_token(&token).as_deref(), Some("leo@corp"));
+        assert_eq!(email_from_id_token("not-a-jwt"), None);
+        assert_eq!(email_from_id_token("a.!!!.c"), None);
+        assert_eq!(email_from_id_token(&format!("h.{}.s", payload("{}"))), None);
     }
 }

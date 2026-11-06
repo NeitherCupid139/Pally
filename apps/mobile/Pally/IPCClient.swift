@@ -589,6 +589,24 @@ final class IPCClient {
         }
     }
 
+    /// 某个连接器是否已连接（浏览器授权流程的轮询用）。
+    ///
+    /// CLI 那边是「先返回授权页地址、后台等回环回调」：宿主只能反复查
+    /// `GET /v1/connectors` 来判断回调是否落地，不能把一次请求挂 300s。
+    func connectorConnected(
+        id: String, completion: @escaping (Result<Bool, IPCError>) -> Void
+    ) {
+        request("GET", "v1/connectors", nativeOnly: false) { result in
+            switch result {
+            case .failure(let e): completion(.failure(e))
+            case .success(let data):
+                let list = (data["connectors"] as? [[String: Any]]) ?? []
+                let row = list.first { ($0["id"] as? String) == id }
+                completion(.success((row?["connected"] as? Bool) ?? false))
+            }
+        }
+    }
+
     /// 断开连接器授权（UI `connectorDisconnect`）。
     func connectorDisconnect(
         _ args: [String: Any], completion: @escaping (Result<[String: Any], IPCError>) -> Void

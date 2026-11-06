@@ -157,6 +157,7 @@ impl Server {
             runtime: self.runtime,
             offline: self.offline,
             login_task: tokio::sync::Mutex::new(None),
+            oauth_task: tokio::sync::Mutex::new(None),
         });
         Router::new()
             .route("/v1/health", get(health))
@@ -230,6 +231,9 @@ pub struct ApiState {
     pub offline: bool,
     /// 正在等待用户批准的后台登录任务；`device/cancel` 直接 abort（不写会话）。
     login_task: tokio::sync::Mutex<Option<tokio::task::AbortHandle>>,
+    /// 正在等待浏览器回环回调的第三方邮箱授权任务（`oauth-browser`）。
+    /// 重新发起 = 取消上一次等待，避免两个回环监听抢着写 Keychain。
+    oauth_task: tokio::sync::Mutex<Option<tokio::task::AbortHandle>>,
 }
 
 // ---------------------------------------------------------------------------
@@ -1981,7 +1985,9 @@ async fn connect_apple(st: &Arc<ApiState>, id: &str) -> ApiResult {
 async fn connect_remote(st: &Arc<ApiState>, body: &ConnectorIdBody) -> ApiResult {
     let id = body.id.as_str();
     let email = body.email.trim();
-    if email.is_empty() {
+    // 浏览器授权码流程（`auth: "oauth-browser"`）从 id_token 里取登录名，
+    // 不要求预填邮箱；设备码与 IMAP 密码路径仍必须有邮箱。
+    if body.auth != "oauth-browser" && email.is_empty() {
         return Err(err_json(
             StatusCode::BAD_REQUEST,
             "connector_email_required",
@@ -2050,13 +2056,219 @@ async fn connect_remote(st: &Arc<ApiState>, body: &ConnectorIdBody) -> ApiResult
                 "email": email,
             }))
         }
+        "oauth-browser" => oauth_browser_start(st, body).await,
         "oauth" => oauth_connect_step(st, body).await,
         _ => Err(err_json(
             StatusCode::BAD_REQUEST,
             "connector_auth_required",
-            "请选择授权方式（oauth / password）",
+            "请选择授权方式（oauth-browser / oauth / password）",
         )),
     }
+}
+/// 浏览器授权码流程：起回环监听、打开官方授权页，等回调、换令牌、真读一次 IMAP。
+///
+/// 体验是「点一下授权」：宿主（或终端）打开这个地址，用户在 provider 官方
+/// 页面登录并点「允许」，浏览器被重定向到 `http://127.0.0.1:<port>/callback?…`，
+/// CLI 换到令牌、真读一次 IMAP、写 Keychain。用户不用填邮箱，也不用抄码。
+///
+/// 为什么要「先返回地址、再后台等」：宿主 IPC 的读写超时是 10s，而用户在
+/// provider 页面上的停留远不止 10s。授权页地址必须**立刻**返回给宿主去打开，
+/// 回环等待放到后台任务里（同 `account/login/start` 的做法）。
+async fn oauth_browser_start(st: &Arc<ApiState>, body: &ConnectorIdBody) -> ApiResult {
+    let id = body.id.as_str();
+    let Some(raw_client) = st.runtime.config.connectors.oauth.get(id) else {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "connector_oauth_not_configured",
+            &format!(
+                "{} 未配置 OAuth 客户端：在 config.toml 的 [connectors.oauth.{id}] 填 client_id",
+                crate::connectors::label(id)
+            ),
+        ));
+    };
+    // 浏览器流程还需要 auth_url；只配了设备码端点的配置走不了这条路。
+    let client = crate::connectors::oauth::with_presets(id, raw_client.clone());
+    if !client.configured() || client.auth_url.trim().is_empty() {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "connector_oauth_not_configured",
+            "OAuth 客户端缺 client_id（在 config.toml 的 [connectors.oauth.<provider>] 填）",
+        ));
+    }
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .map_err(|e| internal(crate::error::Error::config(format!("回调监听失败：{e}"))))?;
+    let port = listener
+        .local_addr()
+        .map_err(|e| internal(crate::error::Error::config(e.to_string())))?
+        .port();
+    let redirect_uri = format!("http://127.0.0.1:{port}/callback");
+    let state = uuid::Uuid::new_v4().simple().to_string();
+    let (verifier, challenge) = crate::connectors::oauth::pkce_pair();
+    let scope = crate::connectors::oauth::browser_scope(id);
+    let url = crate::connectors::oauth::auth_code_url(
+        &client,
+        id,
+        &redirect_uri,
+        &challenge,
+        &scope,
+        &state,
+    );
+
+    // 浏览器由 CLI 自己打开：`pally serve` 永远跑在用户这台机器上，
+    // 宿主壳（桌面 / iOS）可能连的是同一台 Mac，回调地址也在这台机器。
+    // 打不开时不让宿主代劳，直接返回地址让用户手动点。
+    let opened = crate::account::open_in_browser(&url).is_ok();
+    if !opened {
+        tracing::warn!(target: "pally::connector", %url, "无法自动打开浏览器，请手动访问授权地址");
+    }
+
+    // 重新发起 = 取消上一次等待，避免两个回环监听抢着写 Keychain。
+    if let Some(prev) = st.oauth_task.lock().await.take() {
+        prev.abort();
+    }
+    let st2 = Arc::clone(st);
+    let id = id.to_string();
+    let id_out = id.clone();
+    let email_hint = body.email.trim().to_string();
+    let imap_host = body.imap_host.trim().to_string();
+    let imap_port = body.imap_port;
+    let handle = tokio::spawn(async move {
+        if let Err(e) = await_oauth_callback(
+            st2,
+            client,
+            id,
+            email_hint,
+            imap_host,
+            imap_port,
+            listener,
+            redirect_uri,
+            state,
+            verifier,
+        )
+        .await
+        {
+            tracing::warn!(target: "pally::connector", "浏览器授权未完成：{e}");
+        }
+    });
+    *st.oauth_task.lock().await = Some(handle.abort_handle());
+    api_ok(serde_json::json!({
+        "id": id_out,
+        "connected": false,
+        "pending": true,
+        "verification_uri": url,
+    }))
+}
+
+/// 后台等浏览器回调 → 换令牌 → 真读一次 IMAP → 写 Keychain。
+///
+/// 返回 `Err(msg)` 是给人看的失败原因（记进日志）；成功即已落授权。
+#[allow(clippy::too_many_arguments)]
+async fn await_oauth_callback(
+    st: Arc<ApiState>,
+    client: crate::connectors::oauth::OAuthClient,
+    id: String,
+    email_hint: String,
+    imap_host: String,
+    imap_port: u16,
+    listener: tokio::net::TcpListener,
+    redirect_uri: String,
+    state: String,
+    verifier: String,
+) -> crate::error::Result<()> {
+    use tokio::io::AsyncReadExt as _;
+    // 等回调（300s 上限，与账户登录一致）。每条连接读一次请求行：
+    // 浏览器预取 / 图标请求也会连进来，只认 path 带 /callback 的那条。
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(300);
+    let code = loop {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return Err(crate::error::Error::config("授权超时（浏览器未完成回调）"));
+        }
+        let (mut stream, _) = match tokio::time::timeout(remaining, listener.accept()).await {
+            Ok(v) => v.map_err(|e| crate::error::Error::config(format!("回调连接失败：{e}")))?,
+            Err(_) => return Err(crate::error::Error::config("授权超时（浏览器未完成回调）")),
+        };
+        let mut buf = vec![0u8; 8192];
+        let Ok(Ok(n)) =
+            tokio::time::timeout(std::time::Duration::from_secs(5), stream.read(&mut buf)).await
+        else {
+            continue;
+        };
+        let req = String::from_utf8_lossy(&buf[..n]).to_string();
+        let Some(path) = req.lines().next().and_then(|l| l.split_whitespace().nth(1)) else {
+            continue;
+        };
+        let Some((_, query)) = path.split_once("/callback?") else {
+            crate::account::respond(&mut stream, 404, "无效的回调").await;
+            continue;
+        };
+        match crate::connectors::oauth::parse_auth_callback(query) {
+            Ok((code, got_state)) => {
+                if got_state != state {
+                    crate::account::respond(&mut stream, 400, "state 不匹配，已拒绝").await;
+                    return Err(crate::error::Error::config(
+                        "state 不匹配（可能跨站伪造），授权已拒绝",
+                    ));
+                }
+                crate::account::respond(&mut stream, 200, "授权完成，可以关闭此页回到 Pally。")
+                    .await;
+                break code;
+            }
+            Err(msg) => {
+                crate::account::respond(&mut stream, 400, "授权未完成，请回到 Pally 重试。").await;
+                return Err(crate::error::Error::config(msg));
+            }
+        }
+    };
+    let tok =
+        crate::connectors::oauth::auth_code_exchange(&client, &code, &verifier, &redirect_uri)
+            .await?;
+    // 登录名：id_token 里的邮箱优先（用户零输入）；带 email 的旧客户端仍被尊重。
+    let email = tok
+        .id_token
+        .as_deref()
+        .and_then(crate::connectors::oauth::email_from_id_token)
+        .unwrap_or(email_hint);
+    if email.is_empty() {
+        return Err(crate::error::Error::config(
+            "授权成功但令牌里没有邮箱（scope 需含 openid email）；请重试",
+        ));
+    }
+    let account = crate::connectors::oauth::RemoteAccount {
+        id: id.clone(),
+        email: email.clone(),
+        auth: "oauth".into(),
+        imap_host,
+        imap_port,
+    };
+    let creds = crate::connectors::oauth::Credentials {
+        email: email.clone(),
+        auth: "oauth".into(),
+        access_token: Some(tok.access_token),
+        refresh_token: tok.refresh_token,
+        password: None,
+    };
+    let (host, port) = crate::connectors::oauth::imap_host_for(&id, &account);
+    let creds2 = creds.clone();
+    let task = tokio::task::spawn_blocking(move || {
+        crate::connectors::oauth::imap_probe(&creds2, &host, port)
+    });
+    match tokio::time::timeout(std::time::Duration::from_secs(20), task).await {
+        Ok(Ok(Ok(()))) => {}
+        Ok(Ok(Err(e))) => return Err(e),
+        Ok(Err(e)) => return Err(crate::error::Error::config(e.to_string())),
+        Err(_) => return Err(crate::error::Error::config("IMAP 验证超时")),
+    }
+    crate::connectors::oauth::save_credentials(&id, &creds)?;
+    st.runtime.connectors.set_remote(&id, &account, true)?;
+    let _ = st.runtime.store.append_system_note(&format!(
+        "连接器已连接：{}（{}）",
+        crate::connectors::label(&id),
+        account.email
+    ));
+    tracing::info!(target: "pally::connector", id = %id, "浏览器授权完成，连接器已连接");
+    Ok(())
 }
 
 async fn oauth_connect_step(st: &Arc<ApiState>, body: &ConnectorIdBody) -> ApiResult {
@@ -2319,9 +2531,11 @@ pub fn contract_skeleton() -> &'static str {
 //   GET  /v1/model/import/scan  POST /v1/model/import/apply
 //   POST /v1/policy/evaluate
 //   GET  /v1/connectors   POST /v1/connector/connect | /v1/connector/disconnect
-//        connect 请求体：{ id, auth?: "oauth"|"password", email?, password?,
-//        imap_host?, imap_port?, device_code? }；oauth 分两步（先拿 user_code /
-//        device_code，用户批准后带 device_code 再 POST 一次）。
+//        connect 请求体：{ id, auth?: "oauth-browser"|"oauth"|"password", email?,
+//        password?, imap_host?, imap_port?, device_code? }；oauth 分两步（先拿
+//        user_code / device_code，用户批准后带 device_code 再 POST 一次）。
+//        oauth-browser 不需要 email：CLI 起 127.0.0.1 回环监听并打开系统浏览器，
+//        用户在官方授权页点「允许」即完成，回调落地后连接器列表里就是 connected。
 //   GET  /v1/connector/mail/list | /v1/connector/reminders/list | /v1/connector/calendar/list
 //   GET  /v1/federation/inbox | /v1/federation/peers
 //   POST /v1/federation/send | /v1/federation/deliver | /v1/federation/share

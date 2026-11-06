@@ -90,16 +90,19 @@ export const suggestionsMergeDigest = signal(false)
 export const liveConnectors = signal<Record<string, boolean>>({})
 /** 最近一次连接/断开失败的原因；成功或再次操作时清空。 */
 export const connectorError = signal<string | null>(null)
-/** OAuth 设备码授权的中间状态（`user_code` 等；`device_code` 只在本机内存里）。 */
-export interface ConnectorAuth {
-  id: string
-  user_code: string
-  verification_uri: string
-  verification_uri_complete?: string | null
-  device_code: string
-  interval: number
+// 设备码授权（CLI 的 `auth: "oauth"`）在当前界面里已无入口：设置里的第三方
+// 邮箱改走浏览器授权（点「允许」即完成）。CLI 侧那条路保留给旧壳，模块不再
+// 持有 `user_code` / `device_code` 的中间状态。
+/** 正在等浏览器授权的连接器 id（点「授权」后到宿主的连接结果回来之前）。 */
+export const connectorPending = signal<string | null>(null)
+
+/** 浏览器授权码流程（点击即授权，不需要邮箱与授权码）。 */
+export function connectConnectorViaBrowser(id: string) {
+  connectorError.set(null)
+  connectorPending.set(id)
+  bridgeCommand("connectorConnect", { id, auth: "oauth-browser" })
 }
-export const connectorAuth = signal<ConnectorAuth | null>(null)
+
 /** 宿主桥是否已连上（收到过快照或心跳）。 */
 export const bridgeOnline = signal(false)
 /** 最近一次收到快照或心跳的时刻（`Date.now()`）；0 = 从未收到。 */
@@ -614,27 +617,17 @@ export function PallyBridgeView() {
             interval?: number
           }
         }
+        const d0 = r.data ?? {}
+        // 浏览器授权在途：中间帧（ok + pending）不动「等待授权」状态。
+        if (!(d0.pending && r.ok)) connectorPending.set(null)
         if (!r.ok) {
           connectorError.set(r.error || "连接失败")
           return
         }
         const d = r.data ?? {}
-        if (d.pending && d.user_code) {
-          connectorAuth.set({
-            id: r.id!,
-            user_code: d.user_code,
-            verification_uri: d.verification_uri ?? "",
-            verification_uri_complete: d.verification_uri_complete ?? null,
-            device_code: d.device_code ?? "",
-            interval: d.interval ?? 5,
-          })
-          connectorError.set(null)
-          return
-        }
         if (d.connected !== undefined && r.id) {
           liveConnectors.update((m) => ({ ...m, [r.id!]: d.connected === true }))
         }
-        connectorAuth.set(null)
         connectorError.set(null)
       } catch {
         /* 坏帧丢弃 */

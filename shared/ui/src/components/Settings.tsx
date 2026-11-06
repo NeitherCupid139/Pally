@@ -30,7 +30,12 @@ import { APP_SCOPES, APP_VERSION, APPS, CONNECTOR_APPS, initialsOf, MAX_PINS, US
 import Avatar, { AppTile } from "./Avatar"
 import SidebarBgPicker from "./SidebarBgPicker"
 import { Icons, type IconsName } from "../../../components/src/Icons"
-import { bridgeCommand, connectorAuth, connectorError } from "../bridge"
+import {
+  bridgeCommand,
+  connectorError,
+  connectorPending,
+  connectConnectorViaBrowser,
+} from "../bridge"
 
 export type SectionId =
   | "account"
@@ -159,9 +164,18 @@ function Row(props: {
           </View>
         )}
       </View>
-      {props.below && <View style={{ paddingHorizontal: 16, paddingBottom: 14 }}>{props.below}</View>}
+      {props.below}
     </View>
   )
+}
+
+/** 行内附加块（控件 / 说明）的统一内距。
+ *
+ * 原先这层内距挂在 `Row` 的 `below` 外层 View 上：条件块用 `<If>` 传进来时，
+ * 块即使不显示也留着 14px 底距，整行看起来「贴顶」，卡片底部多出一条空白。
+ * 现在内距跟着内容走——`<If>` 不成立时它一起消失，行内容回到垂直居中。 */
+function Below(props: { children?: JSX.Element | JSX.Element[] }) {
+  return <View style={{ paddingHorizontal: 16, paddingBottom: 14 }}>{props.children}</View>
 }
 
 function Segmented<T extends string>(props: {
@@ -346,11 +360,13 @@ function AccountSection(props: SettingsProps) {
             }
             below={
               <If when={editing()}>
-                <KitInput
-                  value={() => draft()}
-                  onChange={(next) => draft.set(next)}
-                  placeholder="你的名字"
-                />
+                <Below>
+                  <KitInput
+                    value={() => draft()}
+                    onChange={(next) => draft.set(next)}
+                    placeholder="你的名字"
+                  />
+                </Below>
               </If>
             }
           />
@@ -390,7 +406,11 @@ function AccountSection(props: SettingsProps) {
                 {pins()} / {MAX_PINS}
               </Text>
             }
-            below={<PinMeter value={() => pins() / MAX_PINS} />}
+            below={
+              <Below>
+                <PinMeter value={() => pins() / MAX_PINS} />
+              </Below>
+            }
           />
         </Group>
       </>
@@ -425,10 +445,12 @@ function GeneralSection(props: SettingsProps) {
             title="侧栏背景"
             sub="只改左侧栏的底色，主内容区不变"
             below={
-              <SidebarBgPicker
-                value={() => props.prefs().sidebarBg}
-                onChange={(v) => props.setPref("sidebarBg", v)}
-              />
+              <Below>
+                <SidebarBgPicker
+                  value={() => props.prefs().sidebarBg}
+                  onChange={(v) => props.setPref("sidebarBg", v)}
+                />
+              </Below>
             }
           />
         </Group>
@@ -583,16 +605,18 @@ function NotificationsSection(props: SettingsProps) {
             divider={false}
             title="把助理当天做的事合并成一条消息"
             below={
-              <Segmented
-                value={props.prefs().digest}
-                onChange={(v) => props.setPref("digest", v)}
-                options={[
-                  ["off", "关闭"],
-                  ["8am", "8:00"],
-                  ["12pm", "12:00"],
-                  ["6pm", "18:00"],
-                ]}
-              />
+              <Below>
+                <Segmented
+                  value={props.prefs().digest}
+                  onChange={(v) => props.setPref("digest", v)}
+                  options={[
+                    ["off", "关闭"],
+                    ["8am", "8:00"],
+                    ["12pm", "12:00"],
+                    ["6pm", "18:00"],
+                  ]}
+                />
+              </Below>
             }
           />
         </Group>
@@ -608,30 +632,32 @@ function NotificationsSection(props: SettingsProps) {
                 />
             }
             below={
-              <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-                <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.45)" }}>从</Text>
-                <Segmented
-                  value={props.prefs().quietStart}
-                  onChange={(v) => props.setPref("quietStart", v)}
-                  options={[
-                    ["20:00", "20:00"],
-                    ["21:00", "21:00"],
-                    ["22:00", "22:00"],
-                    ["23:00", "23:00"],
-                  ]}
-                />
-                <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.45)" }}>到</Text>
-                <Segmented
-                  value={props.prefs().quietEnd}
-                  onChange={(v) => props.setPref("quietEnd", v)}
-                  options={[
-                    ["06:00", "6:00"],
-                    ["07:00", "7:00"],
-                    ["08:00", "8:00"],
-                    ["09:00", "9:00"],
-                  ]}
-                />
-              </View>
+              <Below>
+                <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+                  <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.45)" }}>从</Text>
+                  <Segmented
+                    value={props.prefs().quietStart}
+                    onChange={(v) => props.setPref("quietStart", v)}
+                    options={[
+                      ["20:00", "20:00"],
+                      ["21:00", "21:00"],
+                      ["22:00", "22:00"],
+                      ["23:00", "23:00"],
+                    ]}
+                  />
+                  <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.45)" }}>到</Text>
+                  <Segmented
+                    value={props.prefs().quietEnd}
+                    onChange={(v) => props.setPref("quietEnd", v)}
+                    options={[
+                      ["06:00", "6:00"],
+                      ["07:00", "7:00"],
+                      ["08:00", "8:00"],
+                      ["09:00", "9:00"],
+                    ]}
+                  />
+                </View>
+              </Below>
             }
           />
         </Group>
@@ -648,30 +674,34 @@ function ApprovalsSection(props: SettingsProps) {
             divider={false}
             title="发送前先问我"
             below={
-              <Segmented
-                value={props.prefs().approvalEmail}
-                onChange={(v) => props.setPref("approvalEmail", v)}
-                options={[
-                  ["always", "每次"],
-                  ["new", "新联系人"],
-                  ["never", "从不"],
-                ]}
-              />
+              <Below>
+                <Segmented
+                  value={props.prefs().approvalEmail}
+                  onChange={(v) => props.setPref("approvalEmail", v)}
+                  options={[
+                    ["always", "每次"],
+                    ["new", "新联系人"],
+                    ["never", "从不"],
+                  ]}
+                />
+              </Below>
             }
           />
           <Row
             title="撤回时限"
             sub="批准之后，你还有多久能撤回这条消息"
             below={
-              <Segmented
-                value={props.prefs().undoWindow}
-                onChange={(v) => props.setPref("undoWindow", v)}
-                options={[
-                  ["off", "关闭"],
-                  ["30s", "30 秒"],
-                  ["10m", "10 分钟"],
-                ]}
-              />
+              <Below>
+                <Segmented
+                  value={props.prefs().undoWindow}
+                  onChange={(v) => props.setPref("undoWindow", v)}
+                  options={[
+                    ["off", "关闭"],
+                    ["30s", "30 秒"],
+                    ["10m", "10 分钟"],
+                  ]}
+                />
+              </Below>
             }
           />
         </Group>
@@ -680,15 +710,17 @@ function ApprovalsSection(props: SettingsProps) {
             divider={false}
             title="免确认额度"
             below={
-              <Segmented
-                value={props.prefs().spendLimit}
-                onChange={(v) => props.setPref("spendLimit", v)}
-                options={[
-                  ["0", "不设"],
-                  ["100", "$100 以内"],
-                  ["500", "$500 以内"],
-                ]}
-              />
+              <Below>
+                <Segmented
+                  value={props.prefs().spendLimit}
+                  onChange={(v) => props.setPref("spendLimit", v)}
+                  options={[
+                    ["0", "不设"],
+                    ["100", "$100 以内"],
+                    ["500", "$500 以内"],
+                  ]}
+                />
+              </Below>
             }
           />
         </Group>
@@ -711,34 +743,13 @@ function ApprovalsSection(props: SettingsProps) {
     )
 }
 
-/** 第三方邮箱连接：OAuth 设备码（Google / Microsoft）或 IMAP 账号密码。 */
+/** 第三方邮箱连接：浏览器里点「授权」（Google / Microsoft 官方页）或 IMAP 账号密码。 */
 function RemoteConnectDialog(props: { id: AppId; onClose: () => void }) {
   const tab = signal(0)
   const email = signal("")
   const password = signal("")
   const host = signal("")
-  const auth = () => (connectorAuth()?.id === props.id ? connectorAuth() : null)
-  const beginOauth = () => {
-    if (!email().trim()) {
-      connectorError.set("请先填写邮箱地址")
-      return
-    }
-    bridgeCommand("connectorConnect", {
-      id: props.id,
-      auth: "oauth",
-      email: email().trim(),
-    })
-  }
-  const finishOauth = () => {
-    const a = auth()
-    if (!a) return
-    bridgeCommand("connectorConnect", {
-      id: props.id,
-      auth: "oauth",
-      email: email().trim(),
-      device_code: a.device_code,
-    })
-  }
+  const awaiting = () => connectorPending() === props.id
   const connectPassword = () => {
     if (!email().trim() || !password()) {
       connectorError.set("请填写邮箱地址与密码 / 应用专用密码")
@@ -756,10 +767,9 @@ function RemoteConnectDialog(props: { id: AppId; onClose: () => void }) {
     <Modal open={() => true} onClose={props.onClose} width={460} padding={0}>
       <View style={{ padding: 20, gap: 12 }}>
         <Text style={{ fontSize: 18, fontWeight: "600" }}>{`连接 ${APPS[props.id].name}`}</Text>
-        <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.45)" }}>
-          真实授权：OAuth 走设备码（在浏览器里输入下面的代码）；IMAP 用邮箱地址与应用专用密码。
+        <Text style={{ fontSize: 12, lineHeight: 17, color: "rgba(0,0,0,0.45)" }}>
+          「授权」会在浏览器打开官方登录页；登录后点一次「允许」即可，不用填邮箱，也不用抄授权码。
         </Text>
-        <KitInput value={() => email()} onChange={(v) => email.set(v)} placeholder="邮箱地址" />
         <Tabs
           size="sm"
           tabs={["浏览器授权", "IMAP 密码"]}
@@ -768,30 +778,15 @@ function RemoteConnectDialog(props: { id: AppId; onClose: () => void }) {
           width={200}
         />
         <If when={tab() === 0}>
-          <View style={{ gap: 8 }}>
-            {auth() ? (
-              <View style={{ gap: 6, padding: 10, borderRadius: 10, backgroundColor: "#F4F4F1" }}>
-                <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.55)" }}>
-                  在浏览器打开下面的地址，输入代码：
-                </Text>
-                <Text style={{ fontSize: 18, fontWeight: "700", letterSpacing: 1 }}>
-                  {auth()!.user_code}
-                </Text>
-                <Text style={{ fontSize: 12, color: "#2457C5" }}>
-                  {auth()!.verification_uri_complete ?? auth()!.verification_uri}
-                </Text>
-              </View>
-            ) : null}
-            <View style={{ flexDirection: "row", gap: 8 }}>
-              <StyledButton label="开始授权" variant={0} size="sm" onPress={beginOauth} />
-              {auth() ? (
-                <StyledButton label="我已授权" variant={2} size="sm" onPress={finishOauth} />
-              ) : null}
-            </View>
-          </View>
+          <Text style={{ fontSize: 12.5, lineHeight: 17, color: "rgba(0,0,0,0.55)" }}>
+            {awaiting()
+              ? "已打开浏览器，等你完成登录并在授权页点「允许」…"
+              : "连接成功后邮箱地址会自动填入，不需要手写。"}
+          </Text>
         </If>
         <If when={tab() === 1}>
           <View style={{ gap: 8 }}>
+            <KitInput value={() => email()} onChange={(v) => email.set(v)} placeholder="邮箱地址" />
             <MaskedInput
               value={password()}
               onChange={({ value }: { value: string }) => password.set(value)}
@@ -803,10 +798,16 @@ function RemoteConnectDialog(props: { id: AppId; onClose: () => void }) {
               onChange={(v) => host.set(v)}
               placeholder="IMAP 服务器（可空，默认按 provider）"
             />
-            <StyledButton label="连接" variant={0} size="sm" onPress={connectPassword} />
           </View>
         </If>
-        <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+          <StyledButton
+            label={tab() === 0 ? "授权" : "连接"}
+            variant={0}
+            size="sm"
+            disabled={tab() === 0 && awaiting()}
+            onPress={() => (tab() === 0 ? connectConnectorViaBrowser(props.id) : connectPassword())}
+          />
           <StyledButton label="关闭" variant={4} size="sm" onPress={props.onClose} />
         </View>
       </View>
@@ -924,25 +925,27 @@ function BotsSection(props: SettingsProps) {
                 sub={renamingId() === b.id ? undefined : `最近活跃 ${b.time}`}
                 below={
                   <If when={renamingId() === b.id}>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                      <View style={{ flex: 1, minWidth: 0 }}>
-                        <KitInput
-                          value={() => draft()}
-                          onChange={(next) => draft.set(next)}
-                          placeholder="新名字"
+                    <Below>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <KitInput
+                            value={() => draft()}
+                            onChange={(next) => draft.set(next)}
+                            placeholder="新名字"
+                          />
+                        </View>
+                        <StyledButton label="取消" variant={4} size="sm" onPress={() => renamingId.set(null)} />
+                        <StyledButton
+                          label="保存"
+                          variant={0}
+                          size="sm"
+                          onPress={() => {
+                            props.onRename(b.id, draft())
+                            renamingId.set(null)
+                          }}
                         />
                       </View>
-                      <StyledButton label="取消" variant={4} size="sm" onPress={() => renamingId.set(null)} />
-                      <StyledButton
-                        label="保存"
-                        variant={0}
-                        size="sm"
-                        onPress={() => {
-                          props.onRename(b.id, draft())
-                          renamingId.set(null)
-                        }}
-                      />
-                    </View>
+                    </Below>
                   </If>
                 }
                 right={

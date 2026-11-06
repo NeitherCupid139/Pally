@@ -99,7 +99,21 @@ final class PallyBridgeComponent: NSObject, NshComponent {
                     self.ctx.emit("connectorResult", json)
                 }
             }
-            if connect {
+            if connect && (args["auth"] as? String) == "oauth-browser" {
+                // 浏览器授权：CLI 立刻返回地址并自己打开浏览器（回调监听在跑
+                // `pally serve` 的那台机器上），这里只轮询连接器状态等回调落地。
+                IPCClient.shared.connectorConnect(args) { [weak self] result in
+                    guard let self else { return }
+                    switch result {
+                    case .failure(let e):
+                        done(.failure(e))
+                    case .success(let data):
+                        done(.success(data))
+                        if data["connected"] as? Bool == true { return }
+                        self.pollConnectorConnected(id: args["id"] as? String ?? "", remaining: 150)
+                    }
+                }
+            } else if connect {
                 IPCClient.shared.connectorConnect(args, completion: done)
             } else {
                 IPCClient.shared.connectorDisconnect(args, completion: done)
@@ -307,6 +321,34 @@ final class PallyBridgeComponent: NSObject, NshComponent {
 
     /// P1.3：先发**轻量探测**，与桌面桥同语义——
     /// 没有新事件就不重拉十二段；事件表为空时也只拉一次（`nil == nil` 视为无变化）。
+    /// 浏览器授权在途：每 2s 查一次连接器状态（CLI 侧等待上限 300s）。
+    private func pollConnectorConnected(id: String, remaining: Int) {
+        guard remaining > 0 else {
+            emitConnector(["ok": false, "id": id, "action": "connect",
+                           "error": "授权超时（未在浏览器里完成授权）"])
+            return
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 2) { [weak self] in
+            guard let self else { return }
+            IPCClient.shared.connectorConnected(id: id) { result in
+                switch result {
+                case .success(true):
+                    self.emitConnector(["ok": true, "id": id, "action": "connect",
+                                        "data": ["pending": false, "connected": true]])
+                case .success(false), .failure:
+                    self.pollConnectorConnected(id: id, remaining: remaining - 1)
+                }
+            }
+        }
+    }
+
+    /// 发一帧连接器结果给模块（与 `connectorResult` 同形）。
+    private func emitConnector(_ payload: [String: Any]) {
+        guard let data = try? JSONSerialization.data(withJSONObject: payload),
+              let json = String(data: data, encoding: .utf8) else { return }
+        ctx.emit("connectorResult", json)
+    }
+
     private func poll() {
         guard !polling else { return }
         polling = true

@@ -233,17 +233,18 @@ pally serve --relay wss://pally-server.<account>.workers.dev
 - `--relay` / `PALLY_RELAY_URL` **只作用于本次进程**，不写 `config.toml`；要常驻就把 `relay = "wss://…"` 写进 `config.toml` 的对应字段。
 - 启动 Relay 出站端前会先把 agent 身份落到 `~/.pally/relay_agent.json`（字段 `device_id`），出站端与发现文件用的是同一个 id。
 
-第三方邮箱（Gmail / Outlook）走 OAuth 2.0 设备码时，需要在 `~/.pally/config.toml` 配自己的 OAuth 客户端 id（public client，不保密）：
+第三方邮箱（Gmail / Outlook）走浏览器授权（官方页面点一次「允许」）时，需要在 `~/.pally/config.toml` 配自己的 OAuth 客户端 id（public client，不保密）：
 
 ```toml
 [connectors.oauth.gmail]
-client_id = "<Google Cloud 里注册的 Desktop / TV 类型 client id>"
+client_id = "<Google Cloud 里注册的 Desktop 类型 client id>"
 
 [connectors.oauth.outlook]
-client_id = "<Microsoft Entra 里注册的 public client id>"
+client_id = "<Microsoft Entra 里注册、平台勾「移动和桌面应用程序」的 client id>"
 ```
 
-端点由 CLI 内置补齐；令牌 / 应用专用密码只进 OS Keychain。`auth = "password"` 的 IMAP 路径不需要 client id。
+- 两种 client 都不需要填密码：`pally` 用授权码 + PKCE，重定向到 `http://127.0.0.1:<随机端口>/callback`（Google Desktop client 免登记重定向；Microsoft 的「移动和桌面应用程序」平台天然放行回环地址），浏览器由 CLI 自己打开。
+- 端点由 CLI 内置补齐；令牌 / 应用专用密码只进 OS Keychain。`auth = "password"` 的 IMAP 路径不需要 client id。
 
 壳走云端回退（本机 CLI 不在时）：**不用手填**——`pally serve --relay …` 启动监听时会把云端入口一并写进 `~/.pally/ipc.json`：
 

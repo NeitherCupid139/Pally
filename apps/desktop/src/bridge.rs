@@ -99,6 +99,7 @@ impl NativeComponent for PallyBridge {
                     return;
                 }
                 let body = args.clone();
+                let auth = args["auth"].as_str().unwrap_or("").to_string();
                 let ctx = self.ctx.clone();
                 std::thread::spawn(move || {
                     let mut payload = json!({
@@ -107,16 +108,79 @@ impl NativeComponent for PallyBridge {
                         "action": action,
                         "error": null,
                     });
-                    match ipc::Endpoint::discover() {
-                        Ok(ep) => match ipc::request(&ep, "POST", path, Some(&body), false) {
+                    let ep = match ipc::Endpoint::discover() {
+                        Ok(ep) => ep,
+                        Err(e) => {
+                            payload["error"] = json!(e);
+                            ctx.emit(
+                                "connectorResult",
+                                serde_json::Value::String(payload.to_string()),
+                            );
+                            return;
+                        }
+                    };
+                    if auth != "oauth-browser" {
+                        match ipc::request(&ep, "POST", path, Some(&body), false) {
                             Ok(v) => {
                                 payload["ok"] = json!(true);
                                 payload["data"] = v["data"].clone();
                             }
                             Err(e) => payload["error"] = json!(e),
-                        },
-                        Err(e) => payload["error"] = json!(e),
+                        }
+                        ctx.emit(
+                            "connectorResult",
+                            serde_json::Value::String(payload.to_string()),
+                        );
+                        return;
                     }
+                    // 浏览器授权：CLI 立刻返回地址并自己打开浏览器，宿主只轮询
+                    // 连接器状态等回调落地（用户可能要在页面上停留很久，不能用
+                    // 一次 IPC 请求把它等住——IPC 读超时只有 10s）。
+                    let started = ipc::request(&ep, "POST", path, Some(&body), false);
+                    match started {
+                        Ok(v) => {
+                            payload["ok"] = json!(true);
+                            payload["data"] = v["data"].clone();
+                        }
+                        Err(e) => {
+                            payload["error"] = json!(e);
+                            ctx.emit(
+                                "connectorResult",
+                                serde_json::Value::String(payload.to_string()),
+                            );
+                            return;
+                        }
+                    }
+                    ctx.emit(
+                        "connectorResult",
+                        serde_json::Value::String(payload.to_string()),
+                    );
+                    // 等回调（CLI 侧上限 300s）：每 2s 查一次连接器状态。
+                    for _ in 0..150 {
+                        std::thread::sleep(std::time::Duration::from_secs(2));
+                        let Ok(list) = ipc::request(&ep, "GET", "/v1/connectors", None, false)
+                        else {
+                            continue;
+                        };
+                        let connected = list["data"]["connectors"]
+                            .as_array()
+                            .and_then(|arr| {
+                                arr.iter()
+                                    .find(|c| c["id"].as_str() == Some(id.as_str()))
+                                    .and_then(|c| c["connected"].as_bool())
+                            })
+                            .unwrap_or(false);
+                        if connected {
+                            payload["ok"] = json!(true);
+                            payload["data"] = json!({ "pending": false, "connected": true });
+                            ctx.emit(
+                                "connectorResult",
+                                serde_json::Value::String(payload.to_string()),
+                            );
+                            return;
+                        }
+                    }
+                    payload["error"] = json!("授权超时（未在浏览器里完成授权）");
                     ctx.emit(
                         "connectorResult",
                         serde_json::Value::String(payload.to_string()),

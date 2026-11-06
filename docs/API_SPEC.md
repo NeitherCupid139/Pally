@@ -151,7 +151,7 @@ sequenceDiagram
 | `approval.*` | `GET /v1/approval/list`、`POST /v1/approval/decide` | `decide` 原生专用；批准后**真正执行**待决请求 |
 | `policy.*` | `POST /v1/policy/evaluate` | **纯预览**：只回风险/原因/哈希，不写审计事件——它不是一次动作 |
 | `grant.*` | —— | **不新增该方法族**：范围有限、可撤销、有期限的授权由 `federation.rule` / `federation.permit` 提供（判定见 `federation::authorize_share`）；签发与撤销入口是 CLI（`pally fed permit\|rule`），`federation.share` 只按已有授权逐字段放行；`PERMISSIONS.md` G-6 |
-| `connector.*` | `GET /v1/connectors`、`POST /v1/connector/connect`、`POST /v1/connector/disconnect`、`GET /v1/connector/mail/list` / `reminders/list` / `calendar/list`、`POST /v1/connector/health/sync` | 连接器授权与只读列表：授权落 `<data_dir>/connectors.json`，凭据只进 Keychain；未连接时列表端点返回 `403 connector_not_connected`。macOS Apple Mail / Calendar / Reminders + Gmail / Outlook（OAuth 2.0 设备码或 IMAP 账号密码；日历 / 提醒仍只有原生来源）。`health/sync` 原生专用、仅 iOS 壳调用：把 HealthKit 读到的数字对 `[[样本结束时间毫秒, 数值], …]` 按指标写入 `health_samples`（v18）——`metric` 缺省 `hrv_sdnn`（兼容旧壳），在册指标 `hrv_sdnn`（5–350 ms）/ `resting_hr`（20–250 bpm）/ `sleep_minutes`（1–1440 分钟），未知指标 400；≤400 条、40 天回看窗。供 `mood_check` / `heart_rate_check` / `sleep_check` 工具对照个人基线给参考 |
+| `connector.*` | `GET /v1/connectors`、`POST /v1/connector/connect`、`POST /v1/connector/disconnect`、`GET /v1/connector/mail/list` / `reminders/list` / `calendar/list`、`POST /v1/connector/health/sync` | 连接器授权与只读列表：授权落 `<data_dir>/connectors.json`，凭据只进 Keychain；未连接时列表端点返回 `403 connector_not_connected`。macOS Apple Mail / Calendar / Reminders + Gmail / Outlook（OAuth 2.0 浏览器授权码（点「允许」即完成）或 IMAP 账号密码；日历 / 提醒仍只有原生来源）。`health/sync` 原生专用、仅 iOS 壳调用：把 HealthKit 读到的数字对 `[[样本结束时间毫秒, 数值], …]` 按指标写入 `health_samples`（v18）——`metric` 缺省 `hrv_sdnn`（兼容旧壳），在册指标 `hrv_sdnn`（5–350 ms）/ `resting_hr`（20–250 bpm）/ `sleep_minutes`（1–1440 分钟），未知指标 400；≤400 条、40 天回看窗。供 `mood_check` / `heart_rate_check` / `sleep_check` 工具对照个人基线给参考 |
 | `resources` | `GET /v1/resources` | 本机资源**只读事实**：`{ model: {provider, model, base_url, offline}, plugins, tools: [{name, declared_risk, retryable}], storage: {data_dir, db_bytes, retention_days}, relay }`；不含密钥、不碰 Keychain（有没有 Key 走 `secret/status`），右侧工作面板「资源」页数据源（`shared/ui/COMPAT.md` C-70） |
 | `deliverables` | `GET /v1/deliverables?limit=` | 最近任务**交付的文件**（只读）：只收任务最终回复里引用、任务期间在工作区（`work_dir`）里产出的文件；生成脚本 / 中间产物等过程文件不列。右侧工作面板「资源」页数据源（`shared/ui/COMPAT.md` C-62） |
 | `device.*` | `POST /v1/device/register`、`GET /v1/device/list`、`POST /v1/device/revoke`、`POST /v1/device/heartbeat`、`POST /v1/device/pubkey` | 心跳与 Ed25519 公钥是控制面一部分；除 `heartbeat` 外均原生专用 |
@@ -593,7 +593,7 @@ CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息�
 | 端点 | 查询 / 请求体 | 响应 |
 | --- | --- | --- |
 | `GET /v1/connectors` | `probe`（可选，`true` 时对已连接项真读一次） | `{ connectors: [{ id, label, connected, available, error }] }` |
-| `POST /v1/connector/connect` | Apple：`{ id: "mail" \| "calendar" \| "reminders" }`；第三方：`{ id: "gmail" \| "outlook", auth: "oauth" \| "password", email, password?, imap_host?, imap_port?, device_code? }` | 成功 `{ id, connected: true, pending: false }`；OAuth 第一步 `{ id, connected: false, pending: true, user_code, verification_uri, device_code, interval, expires_in }` |
+| `POST /v1/connector/connect` | Apple：`{ id: "mail" \| "calendar" \| "reminders" }`；第三方：`{ id: "gmail" \| "outlook", auth: "oauth-browser" \| "oauth" \| "password", email?, password?, imap_host?, imap_port?, device_code? }` | 成功 `{ id, connected: true, pending: false }`；`oauth-browser` 立即回 `{ id, connected: false, pending: true, verification_uri }`（CLI 自己打开浏览器，回调落地后 `GET /v1/connectors` 变 `connected: true`）；设备码第一步 `{ id, connected: false, pending: true, user_code, verification_uri, device_code, interval, expires_in }` |
 | `POST /v1/connector/disconnect` | 同上（第三方可省略 `email`，断开该 provider 的全部账号） | `{ id, connected: false }` |
 | `GET /v1/connector/mail/list` | `limit`（缺省 5，钳 `1..=30`）、`unread_only`（缺省 `true`） | `{ unread_count, messages: [{ id, sender, subject, date, unread }] }`；来源 = `mail_source()`（Apple Mail 或首个可用第三方邮箱） |
 | `GET /v1/connector/reminders/list` | `limit`（缺省 20，钳 `1..=50`） | `{ total_pending, items: [{ id, title, due, priority, list, completed }] }` |
@@ -603,7 +603,8 @@ CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息�
 
 - **系统原生**（`mail` / `calendar` / `reminders`）：macOS AppleScript，`connect` 触发系统权限弹窗；无 GUI 会话时失败并返回 `connector_unavailable`。
 - **第三方邮箱**（`gmail` / `outlook`）：
-  - `auth: "oauth"` 走 RFC 8628 设备授权码，两步：第一次 POST 返回 `user_code` 与 `device_code`，用户在浏览器批准后再带 `device_code` POST 一次；成功后真跑一次 IMAP `XOAUTH2` 才落授权。
+  - `auth: "oauth-browser"`（桌面 / iOS 设置里的「授权」按钮）走授权码 + PKCE（RFC 6749 §4.1 / RFC 7636）+ 回环回调（RFC 8252 §7.3）：API 起 `127.0.0.1` 临时监听并**由 CLI 打开系统浏览器**，用户在 provider 官方页面登录后点一次「允许」即完成，**不需要填邮箱、不需要抄授权码**；登录名从 `id_token` 的 `email` / `preferred_username` 读取。回调落地后真跑一次 IMAP `XOAUTH2` 才落授权，`GET /v1/connectors` 随即变 `connected: true`。
+  - `auth: "oauth"`（设备码，保留给旧壳）走 RFC 8628，两步：第一次 POST 返回 `user_code` 与 `device_code`，用户在浏览器批准后再带 `device_code` POST 一次；成功后真跑一次 IMAP `XOAUTH2` 才落授权。
   - `auth: "password"` 走 IMAP `LOGIN`（Gmail 的应用专用密码 / 任意 IMAP 服务器），真登录 + `SELECT INBOX` 成功后才落授权。主机 / 端口可覆盖，缺省 `imap.gmail.com:993` / `outlook.office365.com:993`。
   - 令牌 / 密码只进 OS Keychain（`connector-<id>-<email>`），不进配置文件、不进日志；`connectors.json` 只存邮箱地址与授权方式。
   - OAuth 客户端在 `config.toml` 的 `[connectors.oauth.<provider>]` 配 `client_id`（公开值，不保密）；官方端点由 CLI 内置补齐，未配就返回 `connector_oauth_not_configured`。
@@ -643,7 +644,7 @@ CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息�
 | `connector_unavailable` | 400 | `connector/connect` 的真读失败（系统权限 / IMAP 登录 / 超时） | 系统错误文本 |
 | `unsupported_connector` | 400 | id 不在 `mail` / `calendar` / `reminders` / `gmail` / `outlook` | `不支持的连接器：{id}` |
 | `connector_oauth_not_configured` | 400 | 第三方 provider 缺 OAuth `client_id` | `未配置 OAuth 客户端：…` |
-| `connector_oauth_failed` / `connector_oauth_denied` | 400 | 设备码请求失败 / 用户拒绝 | 服务错误文本 |
+| `connector_oauth_failed` / `connector_oauth_denied` | 400 | 授权页打开失败 / 回调超时 / `state` 不匹配 / 用户拒绝 | 服务错误文本 |
 | `connector_email_required` / `connector_password_required` / `connector_auth_required` | 400 | 第三方连接缺字段 | 见消息 |
 | `connector_timeout` | 502 | 读邮箱超时 | `读取邮箱超时` |
 

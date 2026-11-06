@@ -219,7 +219,7 @@ impl PendingLogin {
     }
 }
 
-fn parse_query(query: &str) -> std::collections::HashMap<String, String> {
+pub(crate) fn parse_query(query: &str) -> std::collections::HashMap<String, String> {
     query
         .split('&')
         .filter_map(|pair| pair.split_once('='))
@@ -257,7 +257,7 @@ fn pct_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).to_string()
 }
 
-async fn respond(stream: &mut tokio::net::TcpStream, status: u16, message: &str) {
+pub(crate) async fn respond(stream: &mut tokio::net::TcpStream, status: u16, message: &str) {
     let body =
         format!("<!doctype html><meta charset=\"utf-8\"><title>Pally</title><p>{message}</p>");
     let head = format!(
