@@ -5,15 +5,16 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "check": "tsc --noEmit"
+    "types": "wrangler types --env-interface RelayEnv",
+    "check": "wrangler types --env-interface RelayEnv && tsc --noEmit"
   },
   "dependencies": {
     "better-auth": "^1.7.15",
     "hono": "^4"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^4",
     "typescript": "^5",
-    "wrangler": "^3"
-  }
+    "wrangler": "^4"
+  },
+  "packageManager": "bun@1.4.4"
 }

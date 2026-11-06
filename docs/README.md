@@ -109,7 +109,7 @@ cd apps/desktop && cargo check
 # NSH TSX 模块
 cd shared/ui && nsh check App.tsx && nsh test tests/ui.test.tsx
 # 中转骨架（TypeScript）
-cd apps/server && pnpm check && ./scripts/smoke-local.sh
+cd apps/server && bun install && bun run check && ./scripts/smoke-local.sh
 ```
 
 文档本身无自动校验；链接与代码事实靠提交前人工核对。

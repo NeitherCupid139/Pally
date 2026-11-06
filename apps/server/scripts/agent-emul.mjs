@@ -3,10 +3,10 @@
 // 用途：`apps/server/scripts/smoke-local.sh` 用它验证**数据面**（帧转发），
 // 不需要真的跑 `pally serve --relay`。
 //
-// 用法：node agent-emul.mjs <port> <device_id> <ticket>
+// 用法：bun agent-emul.mjs <port> <device_id> <ticket>
 const [port, device, ticket] = process.argv.slice(2)
 if (!port || !device || !ticket) {
-  console.error("用法：node agent-emul.mjs <port> <device_id> <ticket>")
+  console.error("用法：bun agent-emul.mjs <port> <device_id> <ticket>")
   process.exit(2)
 }
 

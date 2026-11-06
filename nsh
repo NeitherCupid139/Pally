@@ -205,14 +205,14 @@ EOF
       server)
         shift
         echo "☁️  启动云端中转 (apps/server, Hono on Workers → wrangler dev)..."
-        exec pnpm --dir "$REPO_ROOT/apps/server" dev "$@"
+        exec bun run --cwd "$REPO_ROOT/apps/server" dev "$@"
         ;;
 
       sever)
         # 容错：常见拼写错误（漏输入 r）
         shift
         echo "💡 提示：识别为 'nsh run server'（云端中转 Hono）..."
-        exec pnpm --dir "$REPO_ROOT/apps/server" dev "$@"
+        exec bun run --cwd "$REPO_ROOT/apps/server" dev "$@"
         ;;
 
       serve)
@@ -252,8 +252,8 @@ EOF
         (cd "$REPO_ROOT/apps/cli" && cargo clippy && cargo check)
         ;;
       server)
-        echo "🔍 [1/1] 检查 apps/server (pnpm check)..."
-        (cd "$REPO_ROOT/apps/server" && pnpm check)
+        echo "🔍 [1/1] 检查 apps/server (bun run check)..."
+        (cd "$REPO_ROOT/apps/server" && bun run check)
         ;;
       desktop)
         echo "🔍 [1/1] 检查 apps/desktop (cargo check)..."
@@ -278,7 +278,7 @@ EOF
         echo "4. apps/gallery..."
         (cd "$REPO_ROOT/apps/gallery" && "$REAL_NSH" check)
         echo "5. apps/server..."
-        (cd "$REPO_ROOT/apps/server" && pnpm check)
+        (cd "$REPO_ROOT/apps/server" && bun run check)
         echo "✓ 全部检查通过！"
         ;;
       *)

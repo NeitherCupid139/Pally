@@ -78,7 +78,7 @@ cd apps/desktop && cargo check            # 需 PATH 上有 nsh（build.rs 嵌�
 cd shared/ui && nsh check App.tsx && nsh test tests/ui.test.tsx
 
 # 中转骨架（TypeScript）—— 提交前本地门禁
-cd apps/server && pnpm check && ./scripts/smoke-local.sh
+cd apps/server && bun install && bun run check && ./scripts/smoke-local.sh
 
 # macOS 专属（本地门禁，需 Xcode / 模拟器）
 cd apps/mobile && xcodegen generate && xcodebuild test -project Pally.xcodeproj -scheme Pally \

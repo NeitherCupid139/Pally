@@ -140,7 +140,7 @@
 
 - `rust-toolchain.toml`：`channel = "stable"`，`components = ["rustfmt", "clippy"]`。
 - `nsh` 版本单一真源是仓库根 `.nsh-version`（`0.3.1`）：`apps/desktop/Cargo.toml` 的 `nsh-engine` / `nsh-platform-macos` 以 `=0.3.1` 锁定，`apps/desktop/build.rs` 有版本闸门，版本不等直接构建失败；`apps/mobile/scripts/sync.sh` 读同一份（`TECH_STACK.md` §7、`adr/ADR-0011-nsh-version-locking.md`）。
-- Node / 包管理：pnpm 9；`apps/server` **未提交 lockfile**（本地门禁直接 `pnpm install`；仓库无 lockfile，`--frozen-lockfile` 会失败）；根 `Cargo.lock` 提交入库。
+- Node / 包管理：Bun 1.4（`apps/server`）；`apps/server/bun.lock` 提交入库，本地门禁用 `bun install`（`--frozen-lockfile` 可用）；根 `Cargo.lock` 提交入库。
 
 ### 4.2 静态检查清单
 
@@ -165,7 +165,7 @@
 | --- | --- |
 | 任意 | `cargo fmt --all --check` → `cargo clippy --workspace --all-targets -- -D warnings` → `cargo test --workspace`（单元 + 集成 + 契约 + 快照） |
 | 需 `nsh` | `cd shared/ui && nsh check App.tsx && nsh test tests/ui.test.tsx`；改了画廊时 `cd apps/gallery && nsh check && nsh test` |
-| 需 pnpm | `cd apps/server && pnpm check` → `./scripts/smoke-local.sh`（真实执行路径：D1 + DO + 路由） |
+| 需 Bun | `cd apps/server && bun install && bun run check` → `./scripts/smoke-local.sh`（真实执行路径：D1 + DO + 路由） |
 | macOS + Xcode | `apps/mobile` 的 `xcodegen generate` → `xcodebuild test`（XCUITest）→ `./scripts/drill-signing.sh`（签名下发 → 验签加载 → 吊销拒绝） |
 | macOS + nsh | `cargo build --workspace` → `./apps/desktop/scripts/observe-bridge.sh --assert 16` |
 

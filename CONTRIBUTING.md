@@ -14,7 +14,7 @@
 | CLI、桌面壳 | Rust | `stable`；`rust-toolchain.toml` 已锁 `rustfmt` + `clippy`，MSRV ≥ 1.78 |
 | UI、桌面壳与画廊构建 | `nsh` CLI | 版本以仓库根 `.nsh-version` 为准（`curl -fsSL https://nsh.dev/install.sh \| NSH_VERSION=v$(cat .nsh-version) sh`） |
 | iOS 壳 | Xcode + iOS Simulator + `xcodegen` | 最低 iOS 15.0 |
-| 中转层 | Node + `pnpm` + Cloudflare `wrangler` | `wrangler dev` 可本地跑通 |
+| 中转层 | Bun + Cloudflare `wrangler` | `wrangler dev` 可本地跑通 |
 | Android 壳 | Android SDK + JDK | **未实现**，见 [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) §4.4 |
 
 > `nsh` 版本在 `.nsh-version`（`apps/desktop/build.rs` 与 `apps/mobile/scripts/sync.sh` 同读）与 `apps/desktop/Cargo.toml`（`nsh-engine` / `nsh-platform-macos`）中锁定为同一版本，升级需一起动（ADR-0011）。
@@ -68,7 +68,7 @@ chore: nsh 版本升级
 - [ ] `cd apps/desktop && cargo check`（需 PATH 上有版本匹配的 `nsh`）
 - [ ] `cd shared/ui && nsh check && nsh test tests/ui.test.tsx`（改了 TSX 时）
 - [ ] `cd apps/gallery && nsh check && nsh test`（改了画廊时）
-- [ ] `cd apps/server && pnpm check && ./scripts/smoke-local.sh`（改了 server 时）
+- [ ] `cd apps/server && bun install && bun run check && ./scripts/smoke-local.sh`（改了 server 时）
 - [ ] 相关文档已同步（见 §6）
 - [ ] 未提交密钥、`.env`、证书、签名产物
 
@@ -100,7 +100,7 @@ chore: nsh 版本升级
 
 ### 4.3 TypeScript（`apps/server`）
 
-- `pnpm check`（`tsc --noEmit`）必须通过。
+- `bun run check`（`wrangler types` 生成绑定类型 + `tsc --noEmit`）必须通过。
 - 只做身份、设备、票据、加密帧转发与限额；**不写业务语义**。
 
 ---
@@ -151,6 +151,6 @@ chore: nsh 版本升级
 
 - 产品版本与交付阶段的映射见 [`docs/ROADMAP.md`](docs/ROADMAP.md) §5；升 `1.0.0` 的条件是七个边界全部有结论且 NFR 关键项（SEC / REL / COST）完成验收。
 - NSH 版本锁在 `.nsh-version`，`apps/desktop/Cargo.toml` 的 `nsh-*` 依赖用精确版本（`=…`）锁定，升级必须四处同改（ADR-0011）。
-- 入库：`Cargo.lock`、`apps/server/wrangler.toml`、`apps/mobile/project.yml`。server 未提交 pnpm lockfile，按 `package.json` 范围解析。
+- 入库：`Cargo.lock`、`apps/server/bun.lock`、`apps/server/wrangler.toml`、`apps/mobile/project.yml`。
 - 不入库的生成物：`.xcodeproj`、`build/`、`target/`、`node_modules/`、`Frameworks/`。
 - 发布前必须满足对应阶段的退出标准（Exit Criteria），不按日期顺延。

@@ -128,30 +128,35 @@ Workers edition 不做主动停读，限流靠 256 在途计数。
 ```bash
 # 方式 1：走仓库 nsh 路由器（server 对应 apps/server 云端中转）
 nsh run server                                  # 启动 Hono (wrangler dev，http://localhost:8787)
-nsh check server                                # 类型检查 (pnpm check)
+nsh check server                                # 类型检查 (bun run check)
 nsh test server                                 # 本地端到端冒烟
 
 # 方式 2：进入目录手动执行
-pnpm install && pnpm check                      # tsc --noEmit
+bun install && bun run check                    # wrangler types + tsc --noEmit
+cp .env.example .env                            # 填 BETTER_AUTH_SECRET / provider；wrangler dev 自动读取
 ./node_modules/.bin/wrangler d1 execute pally-control --local --file=schema.sql
-pnpm dev                                        # wrangler dev，http://localhost:8787
-# 本地联调邮箱口令登录时加：pnpm exec wrangler dev --var PALLY_AUTH_DEV_LOGIN:1
+bun run dev                                     # wrangler dev，http://localhost:8787
+curl -s localhost:8787/v1/auth/providers          # 当前可用的登录方式
 curl -s localhost:8787/v1/health                # 冒烟入口
-curl -s localhost:8787/device                   # 设备授权验证页
+# 直连登录：桌面 / 移动端会打开 /desktop/login，不用手工拼参数
 ./scripts/smoke-local.sh                        # 端到端冒烟：控制面全链 + 数据面路由与帧转发
 ```
 
-`scripts/smoke-local.sh` 用 wrangler 本地模拟（D1 + DO + 真实路由）跑真实执行路径；
-`scripts/agent-emul.mjs` 模拟一个只回 200 的 agent 验证帧转发。
+`scripts/smoke-local.sh` 用 wrangler 本地模拟（D1 + DO + 真实路由）跑真实执行路径：
+控制面全链、登录方式发现、数据面路由与帧转发。
+
+`.env` 只喂 Worker。CLI / 桌面壳要自己知道账户服务，否则登录报「未配置账户服务」：
+`PALLY_ACCOUNT_URL=http://localhost:8787 pally serve`，或在 `~/.pally/config.toml` 写
+`[account] base_url = "http://localhost:8787"`（优先级：命令行 / 环境变量 > config.toml）。
 
 ### 换账号重部署
 
 ```bash
 wrangler d1 create pally-control                 # 回填 database_id 到 wrangler.toml
 wrangler d1 execute pally-control --remote --file=schema.sql
-wrangler secret put BETTER_AUTH_SECRET
-wrangler secret put TICKET_SECRET < ~/.pally/ipc.key   # 多实例改用 TICKET_SECRETS
-# 另配 GITHUB_CLIENT_ID/SECRET（或 GOOGLE_* / MICROSOFT_*）
+wrangler secret put BETTER_AUTH_SECRET                  # 非密钥项写 wrangler.toml [vars]
+wrangler secret put TICKET_SECRET < ~/.pally/ipc.key    # 多实例改用 TICKET_SECRETS
+# 另配 GITHUB_CLIENT_ID/SECRET（或 GOOGLE_* / MICROSOFT_*），回调地址见 .env.example
 wrangler deploy
 ```
 

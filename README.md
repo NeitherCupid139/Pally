@@ -61,7 +61,7 @@ Pally/
 | CLI 与桌面壳 | Rust | `stable`（`rust-toolchain.toml` 锁 `rustfmt` + `clippy`），MSRV ≥ 1.78 |
 | UI、桌面壳与画廊构建 | `nsh` CLI | 版本以仓库根 `.nsh-version` 为准；`curl -fsSL https://nsh.dev/install.sh \| NSH_VERSION=v$(cat .nsh-version) sh` |
 | iOS 壳 | Xcode + iOS Simulator + `xcodegen` | 最低 iOS 15.0 |
-| 中转层（可选） | Node + `pnpm` + Cloudflare `wrangler` | `wrangler dev` 可本地跑通 |
+| 中转层（可选） | Bun + Cloudflare `wrangler` | `wrangler dev` 可本地跑通 |
 
 > **工作区命令路由**：仓库提供 `./nsh` 路由器。执行一次 `./nsh setup`（写入 `~/.zshrc` 拦截函数）后，在仓库内可直接执行：
 > - `nsh run cli [subcommand]`（启动本地 Agent CLI 运行时 / IPC 服务，无参等价 `pally serve`）
@@ -127,8 +127,9 @@ nsh run server
 
 # 方式 2：进入目录手动启动
 cd apps/server
-pnpm install && pnpm check # tsc --noEmit
-pnpm dev                   # wrangler dev，http://localhost:8787
+bun install && bun run check # wrangler types + tsc --noEmit
+cp .env.example .env        # 登录 / 密钥配置，见 apps/server/.env.example
+bun run dev                 # wrangler dev，http://localhost:8787
 ```
 
 详见 [`apps/server/README.md`](apps/server/README.md)。
@@ -144,7 +145,7 @@ pnpm dev                   # wrangler dev，http://localhost:8787
 | 桌面 `.app` | `cd apps/desktop && ./make-app.sh release` | `apps/desktop/build/Pally.app` |
 | TSX 模块 | `nsh build shared/ui` / `nsh build apps/gallery` | `bundle.nshc` |
 | iOS 壳 | `cd apps/mobile && ./scripts/sync.sh && xcodegen generate`，再 `xcodebuild build` | 模拟器 / 真机 app |
-| 中转层 | `cd apps/server && pnpm install && pnpm run deploy`（`wrangler deploy`） | Workers + D1 + Durable Object |
+| 中转层 | `cd apps/server && bun install && bun run deploy`（`wrangler deploy`） | Workers + D1 + Durable Object |
 
 打包、部署与升级细节见 [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)。
 

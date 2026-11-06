@@ -274,7 +274,7 @@ Platform.select({ ios: "a", android: "b", desktop: "c" });
 | 缓存 / 非强一致配置 | KV——**未绑定** |
 | 鉴权 | 设备注册 / 公钥 / 心跳 / 撤销 + 短期连接票据（`tk1.<payload>.<hmac>`，HMAC-SHA256，TTL 15 分钟）；唯一无鉴权端点是 `POST /v1/auth/ticket` |
 | 计费 / 订阅 | **未实现**（开源核心不含计费；商业能力走插件，`ARCHITECTURE.md` §1.3） |
-| 语言工具链 | TypeScript 5 + `@cloudflare/workers-types` + `wrangler`；`tsc --noEmit` 做类型检查 |
+| 语言工具链 | TypeScript 5 + `wrangler` 4（`wrangler types` 生成 workerd 运行时与绑定类型）+ `tsc --noEmit` 做类型检查 |
 
 **明确不做**：任务语义、审批判定、策略求值、会话正文落盘、模型 Key 存储。
 
@@ -287,7 +287,7 @@ Platform.select({ ios: "a", android: "b", desktop: "c" });
 | `nsh` CLI | 构建/运行/打包/签名 TSX 与 Rust app；`embed/ios/` 自带 `NativeShell*.xcframework`（iOS 壳的 SDK 来源） | 锁 `nsh` 版本（`0.3.1`，采用 `NeitherCupid139/nsh` fork 预编译发行包）；版本号单一真源为根目录 `.nsh-version`，`apps/desktop/Cargo.toml` 的 `nsh-engine` / `nsh-platform-macos` 用精确版本 `=0.3.1`（ADR-0011：严格相等，不等即构建失败） |
 | Rust toolchain | CLI 与桌面壳 | `rust-toolchain.toml`（`stable` + `rustfmt` + `clippy`） |
 | Cargo 依赖 | `rpi-*`、`tokio`、`axum` 等 | 根 `Cargo.lock`（workspace 单一锁）提交入库；`apps/cli/Cargo.lock` 是残留的单 crate 锁、与依赖树不一致，不作为解析依据 |
-| Node / 包管理 | `apps/server`（`shared/ui`、`apps/gallery` 无 `package.json`，依赖由 NSH 工具链与 `.nsh/` 类型提供） | pnpm 9；仓库未提交 lockfile，按 `apps/server/package.json` 范围解析 |
+| Bun / 包管理 | `apps/server`（`shared/ui`、`apps/gallery` 无 `package.json`，依赖由 NSH 工具链与 `.nsh/` 类型提供） | Bun 1.4；`apps/server/bun.lock` 提交入库 |
 | `xcodegen` | iOS 壳的 Xcode 工程生成 | `apps/mobile/project.yml` 入库；`.xcodeproj` 生成不入库 |
 | Xcode | iOS 构建 | 本地 Xcode 大版本按约定记录、各机保持一致 |
 | Android SDK / JDK | Android 构建 | 目标 `compileSdk 35` + 固定 JDK 大版本；**未落地**（Android 壳未建） |

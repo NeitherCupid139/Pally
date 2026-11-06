@@ -68,7 +68,7 @@
 | `rpi-*` 底座 | 核心五件 `0.7.1`（`rpi-agent` / `rpi-ai` / `rpi-tools` / `rpi-harness` / `rpi-extensions`）；扩展件各自版本 | `apps/cli/Cargo.toml` |
 | Cargo 依赖（CLI + 桌面） | 单一 workspace 锁 | 根 `Cargo.lock`（**入库**；`apps/cli` 与 `apps/desktop` 共享同一份 `target/` 与依赖锁） |
 | iOS 工程 | `project.yml`（`.xcodeproj` 为生成物，不入库） | `apps/mobile/project.yml`；`xcodegen` 生成 |
-| Node 包管理（server） | pnpm 安装（仓库未提交 lockfile，按 `package.json` 范围解析） | `apps/server/package.json` |
+| Bun 包管理（server） | `bun install`（`apps/server/bun.lock` 入库） | `apps/server/package.json` |
 | Cloudflare Worker | `wrangler.toml`（**入库**：Worker 名、`compatibility_date`、D1 绑定、DO 迁移标签） | `apps/server/wrangler.toml` |
 | Xcode | 记录大版本，各机保持一致 | 约定，见 `TECH_STACK.md` §7 |
 | Android SDK / JDK | 目标 `compileSdk 35` + 固定 JDK 大版本 | **未落地**（Android 未实现，见 §4.4） |
@@ -182,33 +182,36 @@ xcodebuild -project Pally.xcodeproj -scheme Pally \
 
 ```bash
 cd apps/server
-pnpm install
+bun install
 
 # 1) 建 D1 库，把返回的 database_id 回填到 apps/server/wrangler.toml
 #    注意：Workers Free 每账号最多 10 个 D1（API 错误码 7406「databases per account」），
 #    满了会直接拒绝，要先腾出一个或升级计划。
-npx wrangler d1 create pally-control
+bunx wrangler d1 create pally-control
 
 # 2) 建表（远程）
-npx wrangler d1 execute pally-control --remote --file=schema.sql
+bunx wrangler d1 execute pally-control --remote --file=schema.sql
 
-# 3) 账户登录（ADR-0015）：Better Auth 的签名密钥 + 至少一家 OAuth provider。
-#    BETTER_AUTH_URL 可留空（取请求 origin）；生产建议显式设置。
-npx wrangler secret put BETTER_AUTH_SECRET
-npx wrangler secret put GITHUB_CLIENT_ID
-npx wrangler secret put GITHUB_CLIENT_SECRET
+# 3) 账户登录（ADR-0015）：Better Auth 签名密钥 + 至少一家 OAuth provider。
+#    完整清单与取值见 apps/server/.env.example。回调地址统一为
+#    <BETTER_AUTH_URL>/api/auth/callback/<provider>（github / google / microsoft），
+#    必须在对应 OAuth 应用里登记，否则登录跳转会报 redirect_uri_mismatch。
+bunx wrangler secret put BETTER_AUTH_SECRET        # openssl rand -base64 32
+#    BETTER_AUTH_URL 不是密钥：写进 wrangler.toml [vars]（本地放 .env）
+bunx wrangler secret put GITHUB_CLIENT_ID
+bunx wrangler secret put GITHUB_CLIENT_SECRET
 #    Google / Microsoft 同理：GOOGLE_CLIENT_ID/SECRET、MICROSOFT_CLIENT_ID/SECRET。
-#    未配置的 provider 不会出现在登录页。`PALLY_AUTH_DEV_LOGIN=1` 只用于本地联调，
-#    会放开邮箱口令注册，**不得**在生产设置。
+#    未配置的 provider 不会出现在登录页；`GET /v1/auth/providers` 可查当前生效项。
+#    登录只有第三方 OAuth；邮箱口令入口不提供。
 
 # 4) 数据面验票密钥 = 签发 agent 票据的 CLI 实例密钥（hex，见 ~/.pally/ipc.key；
 #    该文件由 CLI 首次启动生成，先在本机跑一次 `pally` 或 `pally serve`）
 #    缺失时数据面一律报「Relay has no ticket secret」，agent 注册永远失败。
-npx wrangler secret put TICKET_SECRET < ~/.pally/ipc.key
+bunx wrangler secret put TICKET_SECRET < ~/.pally/ipc.key
 #    多实例共用一个 Relay：改用逗号分隔的 TICKET_SECRETS，把各实例的 ipc.key 都列进去。
 
 # 5) 发布
-npx wrangler deploy        # 打印 https://pally-server.<account>.workers.dev
+bunx wrangler deploy        # 打印 https://pally-server.<account>.workers.dev
 ```
 
 **两套票据密钥的边界**（`src/index.ts` 与 `src/tunnel.ts`）：
@@ -218,7 +221,7 @@ npx wrangler deploy        # 打印 https://pally-server.<account>.workers.dev
 - 常规形态是 CLI agent 用本机 `ipc.key` 自签票据，所以 `TICKET_SECRET` 必须等于该 `ipc.key`（见上一步）。
 - 若 agent 用的是**控制面换来的**票据（例如 `apps/server/scripts/agent-emul.mjs` 那种），两边必须对齐：
   建表后把 `instance_key` 预置成 `~/.pally/ipc.key` 的内容，或把 D1 的 `instance_key` 一并列进 `TICKET_SECRETS`
-  （取法：`npx wrangler d1 execute pally-control --remote --command "SELECT v FROM kv WHERE k='instance_key'"`）。
+  （取法：`bunx wrangler d1 execute pally-control --remote --command "SELECT v FROM kv WHERE k='instance_key'"`）。
 
 本机 CLI 接回云端：
 

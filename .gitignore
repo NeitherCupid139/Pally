@@ -5,7 +5,6 @@ build/
 target/
 target-*/
 *.log
-.pnpm-store/
 .wrangler/
 worker-configuration.d.ts
 
@@ -27,6 +26,8 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+.dev.vars
+.dev.vars.*
 *.pem
 *.secret
 keys/

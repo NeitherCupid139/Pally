@@ -39,7 +39,7 @@ cargo test --workspace            # CLI 单测 + 集成 + 契约 + 快照 + desk
 (cd shared/ui && nsh check App.tsx && nsh test tests/ui.test.tsx)
 
 # 0.3 server 类型检查与本机端到端冒烟（提交前本地门禁，无需云账号）
-(cd apps/server && pnpm install && pnpm check && ./scripts/smoke-local.sh)
+(cd apps/server && bun install && bun run check && ./scripts/smoke-local.sh)
 
 # 0.4 iOS 模拟器（渲染 + 原生入口 + 面板内容 + 任务页 + 设置 + 画廊 + 新建 bot）
 (cd apps/mobile && ./scripts/sync.sh && xcodegen generate && \
@@ -57,7 +57,7 @@ apps/mobile/scripts/drill-signing.sh
 
 以上全绿才进入人工验收。任何一项红，先修，不要靠肉眼掩盖。
 
-`apps/server` 没有提交 `pnpm-lock.yaml`，因此 §0.3 用 `pnpm install`（`--frozen-lockfile` 因无 lockfile 会失败，别加）。
+`apps/server` 提交了 `bun.lock`，因此 §0.3 用 `bun install`（需要严格复现时加 `--frozen-lockfile`）。
 `apps/mobile` 的 `sync.sh` 前置是已安装的 nsh（版本等于 `.nsh-version`，`NativeShell.xcframework` 在 `~/.nsh/embed/ios`，或用 `PALLY_NSH_EMBED` 指过去）与 `xcodegen`；`xcodegen generate` 产出的 `.xcodeproj` 是生成物，不入库。
 
 无头环境（容器 / SSH）跑任何会碰密钥的命令时设 `PALLY_SECRET_BACKEND=memory`，否则 Keychain 读取会阻塞等待系统授权。
@@ -140,19 +140,19 @@ apps/mobile/scripts/drill-signing.sh
 **前置**：Cloudflare 账号与 `wrangler`；本机 `~/.pally/ipc.key` 已存在（由 CLI 首次启动生成，先跑一次 `pally` 或 `pally serve`）。
 
 ```bash
-cd apps/server && pnpm install
+cd apps/server && bun install
 
 # 1) 建 D1 库，把返回的 database_id 回填到 apps/server/wrangler.toml
-npx wrangler d1 create pally-control
+bunx wrangler d1 create pally-control
 
 # 2) 远程建表
-npx wrangler d1 execute pally-control --remote --file=schema.sql
+bunx wrangler d1 execute pally-control --remote --file=schema.sql
 
 # 3) 数据面验票密钥 = 签发 agent 票据的 CLI 实例密钥；多实例用 TICKET_SECRETS（逗号分隔）
-npx wrangler secret put TICKET_SECRET < ~/.pally/ipc.key
+bunx wrangler secret put TICKET_SECRET < ~/.pally/ipc.key
 
 # 4) 发布（打印 https://pally-server.<account>.workers.dev）
-npx wrangler deploy
+bunx wrangler deploy
 
 # 5) 壳侧：pally serve --relay <url> 会把 relay 字段自动写进 ipc.json；iOS「连接」页可手填同三项
 ```

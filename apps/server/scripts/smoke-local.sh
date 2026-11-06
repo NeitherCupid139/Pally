@@ -25,7 +25,7 @@ trap cleanup EXIT
 
 fail() { echo "FAIL: $*" >&2; echo "--- wrangler log ---" >&2; tail -30 "$LOG" >&2 || true; exit 1; }
 
-[ -x "$WRANGLER" ] || { echo "缺少 wrangler：先在 apps/server 里 pnpm install" >&2; exit 1; }
+[ -x "$WRANGLER" ] || { echo "缺少 wrangler：先在 apps/server 里 bun install" >&2; exit 1; }
 
 echo "== 1. 建本地 D1 并导入 schema =="
 "$WRANGLER" d1 execute pally-control --local --persist-to "$PERSIST" --file=schema.sql >/dev/null 2>&1 \
@@ -105,7 +105,7 @@ TS=$(echo "$TUN" | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"
 TT=$(curl -s -X POST "$B/v1/auth/ticket" -H 'content-type: application/json'     -d "{\"device_id\":\"$TD\",\"device_secret\":\"$TS\"}" \
     | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["ticket"])') || fail "隧道票据获取失败"
 
-node scripts/agent-emul.mjs "$PORT" "$TD" "$TT" >"$PERSIST/agent.log" 2>&1 &
+bun scripts/agent-emul.mjs "$PORT" "$TD" "$TT" >"$PERSIST/agent.log" 2>&1 &
 EMU_PID=$!
 disown "$EMU_PID" 2>/dev/null || true
 sleep 3
