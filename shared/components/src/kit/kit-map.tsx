@@ -293,7 +293,7 @@ export function MapDemo() {
 	const sfStops: MapMarkerData[] = [
 		{
 			id: "s1",
-			title: "渡轮大厦市场 (Ferry Building)",
+			title: "渡轮大厦市场",
 			category: "美食与集市",
 			x: 90,
 			y: 60,
@@ -311,7 +311,7 @@ export function MapDemo() {
 		},
 		{
 			id: "s3",
-			title: "九曲花街 (Lombard St)",
+			title: "九曲花街",
 			category: "特色街区",
 			x: 180,
 			y: 80,

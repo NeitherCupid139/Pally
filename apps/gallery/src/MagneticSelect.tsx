@@ -14,28 +14,17 @@
 //     「the stylesheet, translated」段原样保留原 CSS 的全部注释与规则，逐条翻成
 //     ViewStyle；CSS 自定义属性 / `color-mix()` / `[data-*]` 选择器 / `@media` 用
 //     局部常量、rgba() 拼串、`stroke` prop 与 `reduceMotion` 分支落地。
-
-//     内定义，不写进 `tokens.ts`，不进全局。本批令牌**没有以 -rgb 结尾的**；但 CSS 的
-//     `color-mix(... transparent)` 要拼 rgba()，故从映射后的 `--fill-on` 令牌局部解析出
-//     「三个裸数字」（`fillOnRgb`），仅用于拼串。
-//  5. MARKS 指向本仓库的本地图片（`shared/ui/src/assets/apps/` 的 7 张 PNG，`import`
-
-
+//  4. 圆盘里的品牌标来自 LobeHub 静态 SVG（构建期生成 path 数据），不放
+//     PNG，也不给模块网络授权。
 //
 
 
 import {
-  Image, Text, View, createAnimatedValue, effect, reduceMotion, signal,
-  type AnimatedValue, type ImageAsset, type MouseEvent, type ViewStyle,
+  Text, View, createAnimatedValue, effect, reduceMotion, signal,
+  type AnimatedValue, type MouseEvent, type ViewStyle,
 } from "nsh";
 import { color } from "../../../shared/components/src/kit/tokens";
-import applePhotosPng from "../../../shared/ui/src/assets/apps/apple-photos.png";
-import appleMusicPng from "../../../shared/ui/src/assets/apps/apple-music.png";
-import appleWeatherPng from "../../../shared/ui/src/assets/apps/apple-weather.png";
-import appleMapsPng from "../../../shared/ui/src/assets/apps/apple-maps.png";
-import appleCalendarPng from "../../../shared/ui/src/assets/apps/apple-calendar.png";
-import appleRemindersPng from "../../../shared/ui/src/assets/apps/apple-reminders.png";
-import appleNotesPng from "../../../shared/ui/src/assets/apps/apple-notes.png";
+import { AgentIcon, type AgentIconName } from "../../../shared/components/src/agent-icon";
 /* [Pally] 「one spring, for everything that settles」在 Pally 的真源是
    `./ActionNode` 导出的 springOf / useSpring / clamp。这里只复用 clamp：
    本组件的弹簧是 framer-motion 那组 stiffness/damping/mass，NSH 原生
@@ -51,18 +40,29 @@ import { clamp } from "./ActionNode";
 const stillness = () => reduceMotion();
 
 
-/* [Pally] 指向 Pally 自己的图片：shared/ui 已在用的 7 张本地应用图标。
-   `import` 的 .png 由 NSH 编进 bundle（原注释里 scripts/marks.sh 内联的
-   理由在此同样成立：一张外链图离开这台机器就是死方块），不需要 network 授权。
-   顺序即簇的顺序，第一张是中心（见 CLUSTER）。 */
-const MARKS: ImageAsset[] = [
-  applePhotosPng,
-  appleMusicPng,
-  appleWeatherPng,
-  appleMapsPng,
-  appleCalendarPng,
-  appleRemindersPng,
-  appleNotesPng,
+/* [Pally] 圆盘里是 LobeHub 的 AI 品牌标（Claude Code / Codex / OpenCode /
+   Gemini CLI / Cursor / Copilot / Windsurf）。图标数据在
+   `shared/components/src/icons-agents.ts`（构建期从 MIT 授权的静态 SVG
+   摘 path），运行时由 `AgentIcon` 用 Canvas/Path2D 画——不用 React、不引
+   SVG 元素、不需要网络授权。顺序即簇的顺序，第一颗是中心。 */
+const AGENTS: AgentIconName[] = [
+  "claudecode",
+  "codex",
+  "opencode",
+  "geminicli",
+  "cursor",
+  "copilot",
+  "windsurf",
+];
+
+const NAMES = [
+  "Claude Code",
+  "Codex",
+  "OpenCode",
+  "Gemini CLI",
+  "Cursor",
+  "Copilot",
+  "Windsurf",
 ];
 
 
@@ -72,7 +72,7 @@ const MARKS: ImageAsset[] = [
 
 
 
-const NAMES = MARKS.map((_, i) => `Option ${i + 1}`);
+const N = AGENTS.length;
 
 const CHIP = 44;
 const H_PAD = 26;
@@ -181,13 +181,14 @@ const MAG_HOVER = (on: boolean): ViewStyle => ({
 
 
 const MAG_MARK = (on: boolean): ViewStyle => ({
-  opacity: on ? 1 : 0,
+  opacity: on ? 1 : 0.58,
   transitionProperty: "opacity",
   transitionDuration: 220,
   transitionTimingFunction: "ease",
   width: "100%",
   height: "100%",
-  objectFit: "cover",
+  alignItems: "center",
+  justifyContent: "center",
 });
 
 
@@ -223,7 +224,7 @@ export function MagneticSelect(props: {
   /* [Pally] 不解构 props：NSH 的组件体只跑一次，`props.x` 要在用到的地方现读，
      knobs 才会跟着变（同 shared/components/src/kit/kit-lanyard.tsx 的注释）。
      默认值随读取点走；`size` 决定几何，按挂载时读一次（原实现 的「read once」偏好）。 */
-  const n = Math.min(SIZES[props.size ?? "Large"] ?? 7, MARKS.length);
+  const n = Math.min(SIZES[props.size ?? "Large"] ?? 7, N);
   const pts = CLUSTER[n];
   const still = stillness();
 
@@ -415,7 +416,7 @@ export function MagneticSelect(props: {
           height: H,
         }}
         role="radiogroup"
-        accessibilityLabel="Shape"
+        accessibilityLabel="智能体"
       >
         {pts.map(([px, py], i) => {
           const on = i === at();
@@ -454,13 +455,13 @@ export function MagneticSelect(props: {
                 style={MAG_SKIN(lean().x, lean().y, still, props.stroke ?? false)}
                 hoverStyle={MAG_HOVER(on)}
               >
-                <Image
-                  src={MARKS[i]}
-                  /* [Pally] `draggable={false}`：NSH 没有 DOM 原生图片拖拽，
-                     原注释里「拖起图片会掐断 pointer 序列」的隐患不存在；
-                     alt="" 同理，chip 的 accessibilityLabel 已承担无障碍名。 */
-                  style={MAG_MARK(on)}
-                />
+                <View style={MAG_MARK(on)}>
+                  <AgentIcon
+                    name={AGENTS[i]}
+                    size={28}
+                    color={on ? onFill() : MAG.ink}
+                  />
+                </View>
               </View>
             </View>
           );
@@ -472,10 +473,10 @@ export function MagneticSelect(props: {
 
 /* [Pally] 画廊示例：把选择接到一行文字上，证明这一簇真的能点。 */
 export function MagneticSelectDemo() {
-  const chosen = signal("Option 1");
+  const chosen = signal(NAMES[0]);
   return (
     <View style={{ gap: 12, alignSelf: "flex-start" }}>
-      <MagneticSelect onSelect={(i) => chosen.set(`Option ${i + 1}`)} />
+      <MagneticSelect onSelect={(i) => chosen.set(NAMES[i])} />
       <Text style={{ fontSize: 12, color: color.mutedForeground }}>
         {`点一个圆盘，周围会被推开。当前选择：${chosen()}`}
       </Text>

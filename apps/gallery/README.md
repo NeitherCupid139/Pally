@@ -28,31 +28,31 @@ nsh test gallery       # = cd apps/gallery && nsh test         无头测试（�
 ⌘K 跳转、点侧栏换页、ActionNode 悬停展开、EmojiReactions 选择器与反应条、
 MagneticSelect 改选、ContextMeter 折叠与占比、DynamicIsland 开合与内层按钮、
 Carousel 页转盘、InputOTP 页动效变体的两条路径、StepPlayer 走步与回卷、
-WeatherCard 预报日切换、CryptoChart 周期切换、SnapshotToolbar 菜单与 Snap 变形、
+WeatherCard 预报日切换、CryptoChart 周期切换、SnapshotToolbar 菜单与截图变形、
 BoardingPass 状态切换与值机状态机、JapaneseReceipt 票面数据）。
 
 ## 套件分层
 
-侧栏是**一份合并清单**（`src/nav.ts` 的 `CATEGORY_NAV`，101 条 / 15 个分类），摊平后
+侧栏是**一份合并清单**（`src/nav.ts` 的 `CATEGORY_NAV`，100 条 / 15 个分类），摊平后
 **不分组、按 label 字母序**：
 
 | 分类 | 条数 |
 | --- | --- |
-| Buttons | 6 |
-| Forms | 20 |
-| Controls | 8 |
-| Data Display | 7 |
-| Layout | 6 |
-| Media | 3 |
-| Navigation | 10 |
-| Feedback | 7 |
-| Overlays | 7 |
-| Collections | 1 |
-| Date and Time | 6 |
-| Colors | 6 |
-| Icons | 1 |
-| Intelligent UI | 8 |
-| Typography and Utilities | 5 |
+| 按钮 | 6 |
+| 表单 | 20 |
+| 控件 | 8 |
+| 数据展示 | 7 |
+| 布局 | 6 |
+| 媒体 | 3 |
+| 导航 | 10 |
+| 反馈 | 7 |
+| 浮层 | 7 |
+| 集合 | 1 |
+| 日期与时间 | 6 |
+| 颜色 | 6 |
+| 图标 | 1 |
+| 交互 | 7 |
+| 排版与工具 | 5 |
 
 每个条目一个文档页（`src/pages.ts` 按同一批 id 生成一句话描述，正文只有内嵌的活示例）：
 

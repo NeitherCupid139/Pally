@@ -49,18 +49,21 @@ const stillness = () => reduceMotion();
 
 const SETS: Record<string, { e: string; label: string }[]> = {
   Work: [
-    { e: "👍", label: "Nice" }, { e: "🎉", label: "Celebrate" }, { e: "👀", label: "Looking" },
-    { e: "✅", label: "Done" }, { e: "🚀", label: "Ship it" }, { e: "🔥", label: "Fire" },
+    { e: "👍", label: "赞" }, { e: "🎉", label: "庆祝" }, { e: "👀", label: "围观" },
+    { e: "✅", label: "完成" }, { e: "🚀", label: "发布" }, { e: "🔥", label: "火" },
   ],
   Classic: [
-    { e: "👍", label: "Like" }, { e: "❤️", label: "Love" }, { e: "😂", label: "Haha" },
-    { e: "😮", label: "Wow" }, { e: "😢", label: "Sad" }, { e: "🙏", label: "Thanks" },
+    { e: "👍", label: "赞" }, { e: "❤️", label: "爱心" }, { e: "😂", label: "哈哈" },
+    { e: "😮", label: "哇" }, { e: "😢", label: "难过" }, { e: "🙏", label: "谢谢" },
   ],
   Hearts: [
-    { e: "❤️", label: "Red" }, { e: "🧡", label: "Orange" }, { e: "💛", label: "Yellow" },
-    { e: "💚", label: "Green" }, { e: "💙", label: "Blue" }, { e: "💜", label: "Purple" },
+    { e: "❤️", label: "红色" }, { e: "🧡", label: "橙色" }, { e: "💛", label: "黄色" },
+    { e: "💚", label: "绿色" }, { e: "💙", label: "蓝色" }, { e: "💜", label: "紫色" },
   ],
 };
+
+/* [Pally] SETS 的键同时是查找键与展示名：键保持不变，只在渲染处翻译。 */
+const SET_LABEL: Record<string, string> = { Work: "工作", Classic: "经典", Hearts: "爱心" };
 
 type Chip = { e: string; n: number; mine: boolean; landing: boolean };
 
@@ -744,7 +747,7 @@ export function EmojiReactions(props: {
               scale: 1 - 0.04 * u(), transformOrigin: "50% 50%",
             }}
           >
-            Shipped the new onboarding flow
+            新的引导流程已上线
           </Text>
           <If when={open() || u() > 0.01}>
             <Picker
@@ -804,7 +807,7 @@ export function EmojiReactions(props: {
         <View ref={(node) => addWrap.set(node)} style={{ flexDirection: "row" }} {...pan.panHandlers}>
           <View
             role="button"
-            accessibilityLabel="Add a reaction"
+            accessibilityLabel="添加回应"
             accessibilityState={{ expanded: open() }}
             onPress={() => {
               
@@ -864,7 +867,7 @@ export function EmojiReactionsDemo() {
         {["Work", "Classic", "Hearts"].map((name) => (
           <View
             role="button"
-            accessibilityLabel={`${name} set`}
+            accessibilityLabel={`切换${SET_LABEL[name] ?? name}组`}
             onPress={() => which.set(name)}
             style={{
               paddingTop: 6, paddingBottom: 6, paddingLeft: 12, paddingRight: 12,
@@ -873,7 +876,7 @@ export function EmojiReactionsDemo() {
               /* [Pally] color 是 TextStyle，不是 ViewStyle；文字色在下面的 Text 上。 */
             }}
           >
-            <Text style={{ fontSize: 12, color: which() === name ? color.primaryForeground : color.foreground }}>{name}</Text>
+            <Text style={{ fontSize: 12, color: which() === name ? color.primaryForeground : color.foreground }}>{SET_LABEL[name] ?? name}</Text>
           </View>
         ))}
       </View>

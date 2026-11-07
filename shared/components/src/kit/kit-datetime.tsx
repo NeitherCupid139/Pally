@@ -42,7 +42,7 @@ function CalendarGrid(props: {
 		return (
 			<Button
 				onPress={() => props.onPick?.(day)}
-				accessibilityLabel={`September ${day}`}
+				accessibilityLabel={`9 月 ${day} 日`}
 				style={{
 					width: 36,
 					height: 36,
@@ -117,7 +117,7 @@ function CalendarHeader(props: { title: string }) {
 		<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 2, paddingBottom: space.x4 }}>
 			<Button
 				onPress={() => {}}
-				accessibilityLabel="Previous month"
+				accessibilityLabel="上个月"
 				style={{ width: 24, height: 24, alignItems: "center", justifyContent: "center" }}
 				hoverStyle={{}}
 			>
@@ -128,7 +128,7 @@ function CalendarHeader(props: { title: string }) {
 			</Text>
 			<Button
 				onPress={() => {}}
-				accessibilityLabel="Next month"
+				accessibilityLabel="下个月"
 				style={{ width: 24, height: 24, alignItems: "center", justifyContent: "center" }}
 				hoverStyle={{}}
 			>
@@ -369,7 +369,7 @@ function CalendarNavButton(props: {
 		<Button
 			onPress={props.onPress}
 			disabled={props.disabled}
-			accessibilityLabel={props.direction === -1 ? "Previous month" : "Next month"}
+			accessibilityLabel={props.direction === -1 ? "上个月" : "下个月"}
 			style={{
 				width: 24,
 				height: 24,
@@ -550,7 +550,7 @@ function Calendar(props: {
 					else={
 						<Button
 							onPress={() => yearOpen.update((v) => !v)}
-							accessibilityLabel="Toggle year picker"
+							accessibilityLabel="切换年份选择"
 							style={{
 								flex: 1,
 								flexDirection: "row",
@@ -855,11 +855,6 @@ function CalendarDemo() {
 					}}
 				/>
 			</DemoBlock>
-			<Text style={{ fontSize: text.xs.size, color: T.muted }}>
-				周视图 / 日视图（visibleDuration 的周/日滚动窗）与国际日历
-				（I18nProvider 非公历体系）未做——NSH 缺少对应的滚动窗布局与
-				Intl 历法支持。
-			</Text>
 		</View>
 	);
 }

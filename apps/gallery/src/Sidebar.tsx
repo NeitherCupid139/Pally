@@ -177,7 +177,7 @@ function SearchTrigger(props: { onPress: () => void }) {
 	return (
 		<Button
 			onPress={props.onPress}
-			accessibilityLabel="Search"
+			accessibilityLabel="搜索"
 			style={{
 				flex: 1,
 				height: 40,
@@ -194,7 +194,7 @@ function SearchTrigger(props: { onPress: () => void }) {
 			hoverStyle={{ backgroundColor: color.accent }}
 		>
 			<Icons name="search" size={16} color={color.iconMuted} />
-			<Text style={{ fontSize: text.sm.size, color: color.mutedForeground }}>Search</Text>
+			<Text style={{ fontSize: text.sm.size, color: color.mutedForeground }}>搜索</Text>
 			<View style={{ flex: 1 }} />
 			<View style={{ flexDirection: "row", gap: space.x0_5 }}>
 				<Kbd>⌘</Kbd>

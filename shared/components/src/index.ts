@@ -7,6 +7,7 @@ export * from "./icons-used";
 export * from "./icons-brand";
 export * from "./sf-symbols";
 export * from "./icon-base";
+export * from "./agent-icon";
 export * from "./catalog";
 export * from "./GlassSurface";
 export * from "./GlassPanel";

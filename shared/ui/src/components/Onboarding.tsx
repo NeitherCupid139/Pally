@@ -7,7 +7,7 @@
 // 4. 接入你的模型（一键导入本机 pi / OpenCode / Codex）
 // 5. 创建您的助理（3D 翻转工牌 + 条款勾选与最终确认）
 
-import { Text, View, effect, signal, LayoutAnimation } from "nsh"
+import { Text, View, effect, signal, LayoutAnimation, createAnimatedValue } from "nsh"
 import { Input } from "nsh/base"
 import type { AppId, Look } from "../data"
 import { APPS, COLORS, TEMPLATES, INITIAL_CONNECTIONS } from "../data"
@@ -55,6 +55,10 @@ export default function Onboarding(props: {
   const desktop = useIsDesktop()
   const step = signal(0)
   const maxStep = signal(0)
+  // 换步入场：两栏步骤内容共用一个值，每次换步从 0 弹回 1（淡入 + 轻微上浮）
+  const enterAnim = createAnimatedValue(1)
+  const enterOpacity = enterAnim.interpolate({ inputRange: [0, 1], outputRange: [0, 1] })
+  const enterRise = enterAnim.interpolate({ inputRange: [0, 1], outputRange: [12, 0] })
   const apps = signal<AppId[]>(DEFAULT_APPS)
   // 付费档位需要登录：未登录默认 Free，登录后由用户自己选（不自动跳付费档）
   const selectedTierId = signal<TierId>("free")
@@ -167,8 +171,11 @@ export default function Onboarding(props: {
     ...lk(),
   })
 
-  /** 步进：先声明下一次提交的 frame 变化由宿主原生动画（进度药丸的宽度就靠它）。 */
+  /** 步进：先声明下一次提交的 frame 变化由宿主原生动画（进度药丸的宽度就靠它），
+   *  步骤内容同时归零再弹回入场。 */
   const goStep = (n: number) => {
+    enterAnim.set(0)
+    void enterAnim.spring(1, { stiffness: 210, damping: 24 })
     LayoutAnimation.configureNext(LayoutAnimation.create(320, "spring"))
     const target = Math.max(0, Math.min(STEPS - 1, n))
     maxStep.update((m) => Math.max(m, target))
@@ -214,7 +221,7 @@ export default function Onboarding(props: {
   return (
     <View style={{ flex: 1, backgroundColor: "#fff" }}>
       {/* 顶部全局导航栏（SpaceXSI 经典：左「返回」、中「第 X 步，共 5 步」、右「跳过」）
-          桌面端左侧预留 82pt 留白，确保返回按钮完全位于 macOS 原生红绿灯（x≈70）右侧 */}
+          桌面端左侧预留 96pt 留白，返回按钮与 macOS 原生红绿灯（x≈70）之间留出呼吸距离 */}
       <View
         desktop={{ windowDrag: true }}
         style={{
@@ -223,7 +230,7 @@ export default function Onboarding(props: {
           flexDirection: "row",
           alignItems: "center",
           justifyContent: "space-between",
-          paddingLeft: desktop ? 82 : 16,
+          paddingLeft: desktop ? 96 : 16,
           paddingRight: desktop ? 24 : 16,
           position: "relative",
           zIndex: 20,
@@ -291,6 +298,8 @@ export default function Onboarding(props: {
                     height: 24,
                     alignItems: "center",
                     justifyContent: "center",
+                    // 当前步的点常驻放大，换步时随 transform 过渡弹到新位置
+                    transform: [{ scale: i === step() ? 1.3 : 1 }],
                     transitionProperty: "transform",
                     transitionDuration: 180,
                     transitionTimingFunction: "ease",
@@ -339,8 +348,8 @@ export default function Onboarding(props: {
             borderBottomColor: "rgba(0,0,0,0.06)",
           }}
         >
-          {/* 上半段：标题与阶段信息 */}
-          <View style={{ flex: 1, gap: 12 }}>
+          {/* 上半段：标题与阶段信息（换步入场动画） */}
+          <View style={{ flex: 1, gap: 12, opacity: enterOpacity, transform: [{ translateY: enterRise }] }}>
 {step() === 0 && (
               <StepL1
                 accountEmail={() => accountEmail()}
@@ -525,6 +534,8 @@ export default function Onboarding(props: {
               alignSelf: "center",
             }}
           >
+            {/* 换步入场动画（与左栏共用 enterAnim） */}
+            <View style={{ opacity: enterOpacity, transform: [{ translateY: enterRise }] }}>
             {/* ----------------- 第 1 步：使用方式 1-2-3 ----------------- */}
 {step() === 0 && (
               <StepR1 agreeTerms={agreeTerms} agreeThirdParty={agreeThirdParty} agreeUpdates={agreeUpdates} name={name} paneH={paneH} panePadV={panePadV} />
@@ -549,6 +560,7 @@ export default function Onboarding(props: {
 {step() === 4 && (
               <StepR5 accountEmail={() => accountEmail()} apps={() => apps()} bot={bot} currentTier={() => currentTier()} desktop={desktop} />
             )}
+            </View>
           </ScrollShadow>
         </View>
       </View>

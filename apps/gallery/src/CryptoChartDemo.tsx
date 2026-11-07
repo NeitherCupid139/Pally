@@ -12,8 +12,8 @@ import { color } from "../../../shared/components/src/kit/tokens";
 const END = 4812.4;
 /** 每个周期的蜡烛数。 */
 const N = 24;
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS = ["1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月"];
+const DAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
 /** 原示例的固定「现在」：2025-03-31 12:00（周一）。 */
 const END_DATE = new Date(2025, 2, 31, 12, 0);
 
@@ -29,10 +29,10 @@ interface Spec {
 }
 
 const SPECS: Record<string, Spec> = {
-	"1H": { chg: 0.0062, vol: 0.0016, span: 36e5, caption: "Past hour", seed: 3 },
-	"1D": { chg: 0.024, vol: 0.006, span: 864e5, caption: "Past day", seed: 7 },
-	"1W": { chg: -0.031, vol: 0.014, span: 6048e5, caption: "Past week", seed: 11 },
-	"1M": { chg: 0.128, vol: 0.03, span: 2592e6, caption: "Past month", seed: 19 },
+	"1H": { chg: 0.0062, vol: 0.0016, span: 36e5, caption: "过去一小时", seed: 3 },
+	"1D": { chg: 0.024, vol: 0.006, span: 864e5, caption: "过去一天", seed: 7 },
+	"1W": { chg: -0.031, vol: 0.014, span: 6048e5, caption: "过去一周", seed: 11 },
+	"1M": { chg: 0.128, vol: 0.03, span: 2592e6, caption: "过去一个月", seed: 19 },
 };
 
 /** mulberry32：与原示例逐位一致的确定性随机。 */

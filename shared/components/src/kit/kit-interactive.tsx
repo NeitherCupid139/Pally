@@ -587,7 +587,7 @@ export function CarouselDemo() {
 	];
 
 	return (
-		<DemoBlock title="Carousel 走马灯">
+		<DemoBlock title="走马灯">
 			<Carousel
 				items={sampleCards}
 				itemWidth={260}
@@ -622,10 +622,10 @@ export function CarouselDemo() {
 
 export function FlashcardDemo() {
 	return (
-		<DemoBlock title="Flashcard 翻转闪卡">
+		<DemoBlock title="翻转闪卡">
 			<View style={{ flexDirection: "row", gap: space.x4, flexWrap: "wrap" }}>
 				<Flashcard
-					front="什么是 GDP 中的消费（Consumption）支出？"
+					front="什么是 GDP 中的消费支出？"
 					back="个人和家庭在耐用品、非耐用品以及服务上的支出总和，通常占现代经济体产出的大部分。"
 					tag="宏观经济学"
 					counter="卡片 1 / 10"
@@ -637,7 +637,7 @@ export function FlashcardDemo() {
 
 export function TimerDemo() {
 	return (
-		<DemoBlock title="Timer 倒计时器">
+		<DemoBlock title="倒计时器">
 			<Timer seconds={180} label="意面烹饪计时器" />
 		</DemoBlock>
 	);
@@ -645,7 +645,7 @@ export function TimerDemo() {
 
 export function CelebrationDemo() {
 	return (
-		<DemoBlock title="Celebration 庆祝彩屑">
+		<DemoBlock title="庆祝彩屑">
 			<Celebration height={160} />
 		</DemoBlock>
 	);

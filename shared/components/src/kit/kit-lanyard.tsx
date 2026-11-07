@@ -405,7 +405,7 @@ export function LanyardBadge(props: {
 								textAlign: "center",
 							}}
 						>
-							{props.role ?? "AI PARTNER"}
+							{props.role ?? "AI 伙伴"}
 						</Text>
 
 						<View style={{ flex: 1 }} />
@@ -431,10 +431,10 @@ export function LanyardBadge(props: {
 										color: "rgba(255,255,255,0.5)",
 									}}
 								>
-									NO. 0001 · ON DUTY
+									工号 0001 · 在岗
 								</Text>
 								<Text style={{ fontSize: 8, color: "rgba(255,255,255,0.3)" }}>
-									PALLY DESKTOP AGENT
+									PALLY 桌面助理
 								</Text>
 							</View>
 							<View

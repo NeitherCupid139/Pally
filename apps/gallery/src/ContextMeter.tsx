@@ -46,11 +46,11 @@ const stillness = () => reduceMotion();
 
 type Kind = { id: string; name: string; k: number };
 const KINDS: Kind[] = [
-  { id: "sys", name: "System", k: 4.2 },
-  { id: "tools", name: "Tools", k: 12.8 },
-  { id: "files", name: "Files", k: 46.1 },
-  { id: "chat", name: "Chat", k: 108.6 },
-  { id: "mem", name: "Memory", k: 3.9 },
+  { id: "sys", name: "系统", k: 4.2 },
+  { id: "tools", name: "工具", k: 12.8 },
+  { id: "files", name: "文件", k: 46.1 },
+  { id: "chat", name: "对话", k: 108.6 },
+  { id: "mem", name: "记忆", k: 3.9 },
 ];
 const CHAT_COMPACT = 30.4;
 const WINDOW = 200;
@@ -314,8 +314,8 @@ export function ContextMeter(props: {
     }
     return {
       text: fmt(target),
-      of: hotKind >= 0 ? KINDS[hotKind]!.name : `of ${WINDOW}K`,
-      label: `${fmt(target)} ${hotKind >= 0 ? KINDS[hotKind]!.name : `of ${WINDOW}K`}`,
+      of: hotKind >= 0 ? KINDS[hotKind]!.name : `/ ${WINDOW}K`,
+      label: hotKind >= 0 ? `${fmt(target)} ${KINDS[hotKind]!.name}` : `已用 ${fmt(target)} / ${WINDOW}K`,
     };
   };
 
@@ -442,11 +442,11 @@ export function ContextMeter(props: {
     <View style={{ width: 309, padding: 16, borderRadius: 20, backgroundColor: SLAB() }}>
       {}
       <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-        <Text style={{ fontSize: 16, lineHeight: 20, fontWeight: "500", letterSpacing: -0.16, color: INK() }}>Context</Text>
+        <Text style={{ fontSize: 16, lineHeight: 20, fontWeight: "500", letterSpacing: -0.16, color: INK() }}>上下文</Text>
         {}
         <View
           role="button"
-          accessibilityLabel={compact() ? "Undo" : "Compact"}
+          accessibilityLabel={compact() ? "撤销" : "折叠"}
           onPress={() => setCompact(!compact())}
           activeStyle={{ transform: [{ scale: 0.96 }] }}
           style={{
@@ -455,7 +455,7 @@ export function ContextMeter(props: {
           }}
         >
           <Text style={{ fontSize: 13, fontWeight: "500", color: compact() ? mixHex(INK(), SLAB(), 0.64) : INK() }}>
-            {compact() ? "Undo" : "Compact"}
+            {compact() ? "撤销" : "折叠"}
           </Text>
         </View>
       </View>
@@ -549,7 +549,7 @@ export function ContextMeterDemo() {
       </View>
       <ContextMeter style={style()} colour={colour()} />
       <Text style={{ fontSize: 12, color: color.mutedForeground }}>
-        点分类芯片或条段亮那一类，大数字滚到它的占比；Compact 把对话折起来，点阵从远端涟漪排空。
+        点分类芯片或条段亮那一类，大数字滚到它的占比；点折叠把对话折起来，点阵从远端涟漪排空。
       </Text>
     </View>
   );

@@ -11,9 +11,10 @@ import { Button, Input } from "nsh/base"
 import { Text, View, computed, effect, keymap, signal, type ViewRef } from "nsh"
 import { TEMPLATES, type Bot } from "../data"
 import { KitPopover, StyledButton, TShadow } from "../../../components/src/kit/kit"
+import { CloseButton } from "../../../components/src/kit/kit-buttons"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { MenuBody, Tabs } from "../../../components/src/kit/kit-navigation"
-import { AlertDialog } from "../../../components/src/kit/kit-overlays"
+import { AlertDialog, Modal } from "../../../components/src/kit/kit-overlays"
 import { getItem } from "../store"
 import { bridgeStatus } from "../bridge"
 import {
@@ -122,7 +123,7 @@ function QueuedMessagesBar(props: {
                       }}
                     >
                       {isSteer()
-                        ? "STEER"
+                        ? "引导"
                         : `排队 #${index() + 1}`}
                     </Text>
                   </View>
@@ -149,7 +150,7 @@ function QueuedMessagesBar(props: {
                 >
                   {/* steer 按钮 */}
                   <Button
-                    accessibilityLabel="引导 (STEER)"
+                    accessibilityLabel="引导"
                     onPress={() => props.onSteer(item().id)}
                     style={{
                       height: 26,
@@ -808,8 +809,13 @@ export default function Chat(props: {
 
   const st = () => STATUS[props.typing() ? "working" : "idle"]
 
-  // 助理详情 & 时间线 Popover：点击顶栏中间助理按钮打开
+  // 助理详情 & 时间线 Popover：点击顶栏中间助理按钮打开；「全屏」切到满幅 Modal（同一份内容）
   const botInfoOpen = signal(false)
+  const botInfoFull = signal(false)
+  const closeBotInfo = () => {
+    botInfoOpen.set(false)
+    botInfoFull.set(false)
+  }
   const botAnchor = signal<ViewRef | null>(null)
   const popoverTab = signal<"timeline" | "details">("timeline")
   const timelineDay = signal(0)
@@ -849,6 +855,143 @@ export default function Chat(props: {
     if (t?.desc) return t.desc
     return "智能体本地助理 · 协助处理日常任务与自动化协同"
   }
+
+  // 助理信息面板：popover 与满幅 Modal 共用；每处调用各建一棵树（JSX 子树不能跨位复用）
+  const botInfoBody = (full: boolean) => (
+    <>
+      {/* 顶栏：头像 + 名字 + 状态与角色 + 右侧「全屏」与「关闭」按钮 */}
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1, minWidth: 0 }}>
+          <Avatar look={bot()} size={40} />
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <Text style={{ numberOfLines: 1, fontSize: 16, fontWeight: "600", color: "#050505" }}>
+              {bot().name}
+            </Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <View style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: st().color }} />
+              <Text style={{ fontSize: 11.5, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>
+                {st().label}
+              </Text>
+              <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.25)" }}>·</Text>
+              <Text style={{ numberOfLines: 1, fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}>
+                独立助理
+              </Text>
+            </View>
+          </View>
+        </View>
+
+        {/* 右上角操作按钮：全屏 / 退出全屏 + 关闭（都用 Kit CloseButton 的圆钮，成对一致） */}
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          {full ? (
+            <CloseButton
+              label="退出全屏"
+              icon="minimize-2"
+              onPress={() => {
+                botInfoFull.set(false)
+                botInfoOpen.set(true)
+              }}
+            />
+          ) : (
+            <CloseButton
+              label="全屏"
+              icon="maximize-2"
+              onPress={() => {
+                botInfoOpen.set(false)
+                botInfoFull.set(true)
+              }}
+            />
+          )}
+          <CloseButton label="关闭" onPress={closeBotInfo} />
+        </View>
+      </View>
+
+      {/* 分段标签切换：时间线 / 详情 */}
+      <Tabs
+        size="sm"
+        tabs={["时间线", "详情"]}
+        active={() => (popoverTab() === "timeline" ? 0 : 1)}
+        onChange={(idx) => popoverTab.set(idx === 0 ? "timeline" : "details")}
+        width={180}
+      />
+
+      {/* 选项卡 1：时间线（日程 + 当日安排 + 5天切换）；全屏时撑满卡片余高 */}
+      <If when={popoverTab() === "timeline"}>
+        <View style={full ? { gap: 8, flex: 1, minHeight: 0 } : { gap: 8 }}>
+          <DayStrip now={now} day={() => timelineDay()} onSelect={(d) => timelineDay.set(d)} />
+          <ScrollShadow
+            style={full ? { flex: 1, minHeight: 0 } : { maxHeight: 260, minHeight: 120 }}
+            edge="#fff"
+            contentStyle={{ paddingHorizontal: 4, paddingBottom: 8 }}
+          >
+            <AgendaHead now={now} day={timelineDay()} count={timelineEntries().length} />
+            <EntryList
+              entries={timelineEntries}
+              nowIdx={() => nowIdx()}
+              onOpenBot={(id) => {
+                closeBotInfo()
+                props.onSelectBot?.(id)
+              }}
+
+            />
+          </ScrollShadow>
+        </View>
+      </If>
+
+      {/* 选项卡 2：详情（模型 / 职责 / 记录与沙箱） */}
+      <If when={popoverTab() === "details"}>
+        <View style={{ gap: 10 }}>
+          {/* 模型：查看与指派（每个助理可各用各的模型） */}
+          <ModelSection
+            bot={() => bot()}
+            onSetModel={(model) => props.onSetBotModel?.(bot().id, model)}
+          />
+
+          {/* 职能职责 */}
+          <View
+            style={{
+              padding: 10,
+              borderRadius: 12,
+              backgroundColor: "#F7F7F6",
+              borderWidth: 1,
+              borderColor: "rgba(0,0,0,0.05)",
+              gap: 3,
+            }}
+          >
+            <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
+              职能职责
+            </Text>
+            <Text style={{ fontSize: 12.5, lineHeight: 17, color: "rgba(0,0,0,0.7)" }}>
+              {botDesc()}
+            </Text>
+          </View>
+
+          {/* 底部属性与运行指标 */}
+          <View
+            style={{
+              flexDirection: "row",
+              gap: 12,
+              paddingTop: 8,
+              borderTopWidth: 1,
+              borderTopColor: "rgba(0,0,0,0.06)",
+            }}
+          >
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={{ fontSize: 11, color: "rgba(0,0,0,0.45)" }}>消息记录</Text>
+              <Text style={{ fontSize: 12.5, fontWeight: "600", color: "#050505" }}>
+                {bot().messages.length} 条对话
+              </Text>
+            </View>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={{ fontSize: 11, color: "rgba(0,0,0,0.45)" }}>安全沙箱</Text>
+              <Text style={{ fontSize: 12.5, fontWeight: "600", color: "#22A355" }}>
+                ✓ 本地隔离运行
+              </Text>
+            </View>
+          </View>
+        </View>
+      </If>
+    </>
+  )
 
   return (
     <If when={props.visible()}>
@@ -979,126 +1122,11 @@ export default function Chat(props: {
             gap: 12,
           }}
         >
-          {/* 顶栏：头像 + 名字 + 状态与角色 + 右侧「全屏」与「关闭」按钮 */}
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1, minWidth: 0 }}>
-              <Avatar look={bot()} size={40} />
-              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                <Text style={{ numberOfLines: 1, fontSize: 16, fontWeight: "600", color: "#050505" }}>
-                  {bot().name}
-                </Text>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                  <View style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: st().color }} />
-                  <Text style={{ fontSize: 11.5, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>
-                    {st().label}
-                  </Text>
-                  <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.25)" }}>·</Text>
-                  <Text style={{ numberOfLines: 1, fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}>
-                    独立助理
-                  </Text>
-                </View>
-              </View>
-            </View>
-
-            {/* 右上角操作按钮：关闭 */}
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-              <StyledButton
-                label="关闭"
-                icon="x"
-                iconOnly
-                variant={4}
-                size="sm"
-                onPress={() => botInfoOpen.set(false)}
-              />
-            </View>
-          </View>
-
-          {/* 分段标签切换：时间线 / 详情 */}
-          <Tabs
-            size="sm"
-            tabs={["时间线", "详情"]}
-            active={() => (popoverTab() === "timeline" ? 0 : 1)}
-            onChange={(idx) => popoverTab.set(idx === 0 ? "timeline" : "details")}
-            width={180}
-          />
-
-          {/* 选项卡 1：时间线（日程 + 当日安排 + 5天切换） */}
-          <If when={popoverTab() === "timeline"}>
-            <View style={{ gap: 8 }}>
-              <DayStrip now={now} day={() => timelineDay()} onSelect={(d) => timelineDay.set(d)} />
-              <ScrollShadow
-                style={{ maxHeight: 260, minHeight: 120 }}
-                edge="#fff"
-                contentStyle={{ paddingHorizontal: 4, paddingBottom: 8 }}
-              >
-                <AgendaHead now={now} day={timelineDay()} count={timelineEntries().length} />
-                <EntryList
-                  entries={timelineEntries}
-                  nowIdx={() => nowIdx()}
-                  onOpenBot={(id) => {
-                    botInfoOpen.set(false)
-                    props.onSelectBot?.(id)
-                  }}
-
-                />
-              </ScrollShadow>
-            </View>
-          </If>
-
-          {/* 选项卡 2：详情（模型 / 职责 / 记录与沙箱） */}
-          <If when={popoverTab() === "details"}>
-            <View style={{ gap: 10 }}>
-              {/* 模型：查看与指派（每个助理可各用各的模型） */}
-              <ModelSection
-                bot={() => bot()}
-                onSetModel={(model) => props.onSetBotModel?.(bot().id, model)}
-              />
-
-              {/* 职能职责 */}
-              <View
-                style={{
-                  padding: 10,
-                  borderRadius: 12,
-                  backgroundColor: "#F7F7F6",
-                  borderWidth: 1,
-                  borderColor: "rgba(0,0,0,0.05)",
-                  gap: 3,
-                }}
-              >
-                <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
-                  职能职责
-                </Text>
-                <Text style={{ fontSize: 12.5, lineHeight: 17, color: "rgba(0,0,0,0.7)" }}>
-                  {botDesc()}
-                </Text>
-              </View>
-
-              {/* 底部属性与运行指标 */}
-              <View
-                style={{
-                  flexDirection: "row",
-                  gap: 12,
-                  paddingTop: 8,
-                  borderTopWidth: 1,
-                  borderTopColor: "rgba(0,0,0,0.06)",
-                }}
-              >
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text style={{ fontSize: 11, color: "rgba(0,0,0,0.45)" }}>消息记录</Text>
-                  <Text style={{ fontSize: 12.5, fontWeight: "600", color: "#050505" }}>
-                    {bot().messages.length} 条对话
-                  </Text>
-                </View>
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text style={{ fontSize: 11, color: "rgba(0,0,0,0.45)" }}>安全沙箱</Text>
-                  <Text style={{ fontSize: 12.5, fontWeight: "600", color: "#22A355" }}>
-                    ✓ 本地隔离运行
-                  </Text>
-                </View>
-              </View>
-            </View>
-          </If>
+          {botInfoBody(false)}
         </KitPopover>
+        <Modal open={() => botInfoFull()} onClose={() => botInfoFull.set(false)} cover>
+          <View style={{ flex: 1, minHeight: 0, gap: 12 }}>{botInfoBody(true)}</View>
+        </Modal>
       </View>
 
       <ScrollShadow

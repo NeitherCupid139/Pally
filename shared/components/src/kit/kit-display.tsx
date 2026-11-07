@@ -88,7 +88,7 @@ function Chip(props: {
 			<If when={props.closable}>
 				<Button
 					onPress={() => props.onClose?.()}
-					accessibilityLabel={`Remove ${props.children}`}
+					accessibilityLabel={`移除 ${props.children}`}
 					style={{ width: 16, height: 16, alignItems: "center", justifyContent: "center", borderRadius: 8 }}
 					hoverStyle={{}}
 				>
@@ -589,15 +589,15 @@ function AvatarDemo() {
 			<DemoBlock title="基本用法">
 				<View style={{ flexDirection: "row", alignItems: "center", gap: space.x4 }}>
 					<Avatar src={AVATAR_IMG.john} alt="John Doe">张</Avatar>
-					<Avatar src={AVATAR_IMG.blue} alt="Blue">B</Avatar>
+					<Avatar src={AVATAR_IMG.blue} alt="蓝色">B</Avatar>
 					<Avatar>JR</Avatar>
 				</View>
 			</DemoBlock>
 			<DemoBlock title="尺寸">
 				<View style={{ flexDirection: "row", alignItems: "center", gap: space.x4 }}>
-					<Avatar size="sm" src={AVATAR_IMG.blue} alt="Small Avatar">SM</Avatar>
-					<Avatar size="md" src={AVATAR_IMG.purple} alt="Medium Avatar">MD</Avatar>
-					<Avatar size="lg" src={AVATAR_IMG.red} alt="Large Avatar">LG</Avatar>
+					<Avatar size="sm" src={AVATAR_IMG.blue} alt="小头像">SM</Avatar>
+					<Avatar size="md" src={AVATAR_IMG.purple} alt="中头像">MD</Avatar>
+					<Avatar size="lg" src={AVATAR_IMG.red} alt="大头像">LG</Avatar>
 				</View>
 			</DemoBlock>
 			<DemoBlock title="颜色">
@@ -648,7 +648,7 @@ function AvatarDemo() {
 				<View style={{ flexDirection: "row", alignItems: "center", gap: space.x4 }}>
 					<Avatar>张</Avatar>
 					<Avatar icon="user" />
-					<Avatar src={AVATAR_IMG.broken} alt="Delayed Avatar" delayMs={600}>NA</Avatar>
+					<Avatar src={AVATAR_IMG.broken} alt="延迟头像" delayMs={600}>NA</Avatar>
 					{/* Custom styled fallback：渐变（pink→purple）NSH 表达不了，
 					  取尾色 purple-500 实底近似。 */}
 					<View
@@ -1000,7 +1000,7 @@ function CardDemo() {
 		<Card row width={width}>
 			<View style={{ width: 120, height: 120, borderRadius: 16, overflow: "hidden", flexShrink: 0 }}>
 				<View
-					accessibilityLabel="Cherries"
+					accessibilityLabel="樱桃"
 					style={{ width: 120, height: 120, backgroundImage: "linear-gradient(135deg, #e879a6, #f97316)" }}
 				/>
 			</View>
@@ -1012,7 +1012,7 @@ function CardDemo() {
 						多行内容依然保持整齐。
 					</CardDescription>
 					<View style={{ position: "absolute", right: 12, top: 12 }}>
-						<CloseButton label="Close banner" />
+						<CloseButton label="关闭横幅" />
 					</View>
 				</CardHeader>
 				<CardFooter style={{ justifyContent: "space-between", alignSelf: "stretch" }}>
@@ -1112,7 +1112,7 @@ function CardDemo() {
 					{[
 						{
 							img: CARD_IMG.demo1,
-							alt: "Indie Hackers community",
+							alt: "Indie Hackers 社区",
 							name: "Indie Hackers",
 							members: "148 名成员",
 							avatar: AVATAR_IMG.red,
@@ -1121,7 +1121,7 @@ function CardDemo() {
 						},
 						{
 							img: CARD_IMG.demo2,
-							alt: "AI Builders community",
+							alt: "AI Builders 社区",
 							name: "AI Builders",
 							members: "362 名成员",
 							avatar: AVATAR_IMG.blue,
@@ -1158,7 +1158,7 @@ function CardDemo() {
 						<View style={{ flex: 1, gap: space.x4 }}>
 							<Card>
 								<View style={{ position: "absolute", right: 12, top: 12 }}>
-									<CloseButton label="Close notification" />
+									<CloseButton label="关闭通知" />
 								</View>
 								<CardHeader style={{ flexDirection: "row", alignItems: "center", gap: space.x3, paddingRight: 32 }}>
 									<Icons name="circle-dollar-sign" size={32} color={T.accent} />
@@ -1226,7 +1226,7 @@ function CardDemo() {
 						</View>
 						<Card style={{ flex: 1, minHeight: 200, overflow: "hidden", alignSelf: "stretch" }}>
 							<View
-								accessibilityLabel="NEO Home Robot"
+								accessibilityLabel="NEO 家用机器人"
 								style={{
 									position: "absolute",
 									left: 0,
@@ -1262,7 +1262,7 @@ function CardDemo() {
 					<View style={{ flexDirection: "row", gap: space.x4, alignSelf: "stretch" }}>
 						<Card style={{ width: 437, height: 350, overflow: "hidden" }}>
 							<View
-								accessibilityLabel="NEO Home Robot"
+								accessibilityLabel="NEO 家用机器人"
 								style={{
 									position: "absolute",
 									left: 0,
@@ -1533,10 +1533,10 @@ function ToolbarDemo() {
 	const iconRow = (
 		<>
 			{([
-				{ icon: "bold", label: "Bold" },
-				{ icon: "italic", label: "Italic" },
-				{ icon: "underline", label: "Underline" },
-				{ icon: "strikethrough", label: "Strikethrough" },
+				{ icon: "bold", label: "粗体" },
+				{ icon: "italic", label: "斜体" },
+				{ icon: "underline", label: "下划线" },
+				{ icon: "strikethrough", label: "删除线" },
 			] as const).map((item, index) => (
 				<View style={{ flexDirection: "row", alignItems: "center" }}>
 					<Button
@@ -1587,9 +1587,9 @@ function ToolbarDemo() {
 					}}
 				>
 					{([
-						{ icon: "bold", label: "Bold" },
-						{ icon: "italic", label: "Italic" },
-						{ icon: "underline", label: "Underline" },
+						{ icon: "bold", label: "粗体" },
+						{ icon: "italic", label: "斜体" },
+						{ icon: "underline", label: "下划线" },
 					] as const).map((item, index) => (
 						<View style={{ flexDirection: "column", alignItems: "center" }}>
 							<Button
@@ -1806,7 +1806,7 @@ function TableHeaderCell(props: {
 			>
 				<Button
 					onPress={() => props.onSortPress?.(column.id)}
-					accessibilityLabel={`Sort by ${column.label ?? column.id}`}
+					accessibilityLabel={`按 ${column.label ?? column.id} 排序`}
 					style={{ flexDirection: "row", alignItems: "stretch", flexGrow: 1 }}
 					hoverStyle={{}}
 				>
@@ -1925,7 +1925,7 @@ function TableRow(props: {
 		<Button
 			onPress={props.onPress}
 			selected={props.selected?.() ?? false}
-			accessibilityLabel={props.label ?? "table row"}
+			accessibilityLabel={props.label ?? "表格行"}
 			style={{
 				flexDirection: "row",
 				alignItems: "stretch",
@@ -2453,7 +2453,7 @@ function TableDemo() {
 													iconOnly
 													icon="chevron-right"
 													fg={T.muted}
-													label="Toggle row"
+													label="切换行"
 													onPress={toggleExpand(row.node.id)}
 												/>
 											}
@@ -2464,7 +2464,7 @@ function TableDemo() {
 												iconOnly
 												icon="chevron-down"
 												fg={T.muted}
-												label="Toggle row"
+												label="切换行"
 												onPress={toggleExpand(row.node.id)}
 											/>
 										</If>
@@ -2492,7 +2492,7 @@ function TableDemo() {
 									disabled={page() <= 1}
 									disabledStyle={{ opacity: 0.5 }}
 									onPress={() => page.set(Math.max(page() - 1, 1))}
-									accessibilityLabel="Previous page"
+									accessibilityLabel="上一页"
 									style={{
 										flexDirection: "row",
 										alignItems: "center",
@@ -2509,7 +2509,7 @@ function TableDemo() {
 								{Array.from({ length: pageCount }, (_, i) => i + 1).map((n) => (
 									<Button
 										onPress={goToPage(n)}
-										accessibilityLabel={`Page ${n}`}
+										accessibilityLabel={`第 ${n} 页`}
 										selected={page() === n}
 										selectedStyle={{ backgroundColor: T.defaultBg }}
 										style={{
@@ -2530,7 +2530,7 @@ function TableDemo() {
 									disabled={page() >= pageCount}
 									disabledStyle={{ opacity: 0.5 }}
 									onPress={() => page.set(Math.min(page() + 1, pageCount))}
-									accessibilityLabel="Next page"
+									accessibilityLabel="下一页"
 									style={{
 										flexDirection: "row",
 										alignItems: "center",
@@ -2654,7 +2654,7 @@ function TableDemo() {
 										iconOnly
 										icon="copy"
 										fg={T.muted}
-										label={`Copy ID #${String(user.id)}`}
+										label={`复制工号 #${String(user.id)}`}
 									/>
 								</View>
 							</TableCell>
@@ -2675,14 +2675,14 @@ function TableDemo() {
 							</TableCell>
 							<TableCell width={WORKER_COL.actions} align="end" paddingEnd={space.x4}>
 								<View style={{ flexDirection: "row", alignItems: "center", gap: space.x1 }}>
-									<StyledButton variant={2} size="sm" iconOnly icon="eye" label={`View ${user.name}`} />
-									<StyledButton variant={2} size="sm" iconOnly icon="pencil" label={`Edit ${user.name}`} />
+									<StyledButton variant={2} size="sm" iconOnly icon="eye" label={`查看 ${user.name}`} />
+									<StyledButton variant={2} size="sm" iconOnly icon="pencil" label={`编辑 ${user.name}`} />
 									<StyledButton
 										variant={6}
 										size="sm"
 										iconOnly
 										icon="trash"
-										label={`Delete ${user.name}`}
+										label={`删除 ${user.name}`}
 									/>
 								</View>
 							</TableCell>

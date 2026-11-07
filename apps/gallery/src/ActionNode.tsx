@@ -147,10 +147,10 @@ const BEAT = 90;
 
 /* [Pally] lucide 组件换成生成数据里的字形名（kebab），由 NodeIcons 画。 */
 const ACTS = [
-  { id: "link", label: "Connect", icon: "link-2" },
-  { id: "add", label: "Add a step", icon: "plus" },
-  { id: "copy", label: "Duplicate", icon: "copy" },
-  { id: "settings", label: "Settings", icon: "settings-2" },
+  { id: "link", label: "连接", icon: "link-2" },
+  { id: "add", label: "添加步骤", icon: "plus" },
+  { id: "copy", label: "复制", icon: "copy" },
+  { id: "settings", label: "设置", icon: "settings-2" },
 ] as const;
 
 
@@ -167,7 +167,7 @@ const initials = (n: string) =>
   n.split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 
 
-const NODE = "Node 07";
+const NODE = "节点 07";
 
 
 const NOD = {
@@ -419,8 +419,7 @@ export function ActionNode(props: {
           
           style={{ marginTop: 13, fontSize: 13, lineHeight: 19.5, color: NOD.ink3, ...fontUi }}
         >
-          Reads the thread, writes a summary, and posts it back to the channel it
-          came from.
+          读取讨论串，写出一份摘要，再发回它来源的那个频道。
         </Text>
 
         {}
@@ -559,11 +558,12 @@ function CrewFace(props: { person: { id: string; name: string } }) {
 
 export function ActionNodeDemo() {
   const last = signal("—");
+
   return (
     <View style={{ gap: 12, alignSelf: "flex-start" }}>
       <ActionNode onAction={(id) => last.set(id)} />
       <Text style={{ fontSize: 12, color: color.mutedForeground }}>
-        {`把指针移到卡片上，四个操作会从右上角沿弧线展开。最后操作：${last()}`}
+        {`把指针移到卡片上，四个操作会从右上角沿弧线展开。最后操作：${ACTS.find((a) => a.id === last())?.label ?? last()}`}
       </Text>
     </View>
   );

@@ -162,7 +162,7 @@ function InputDemo() {
 						onChange={(next) => value.set(next)}
 					/>
 					<Text style={{ fontSize: text.sm.size, color: T.muted }}>
-						{`https://${value() || "your-domain"}`}
+						{`https://${value() || "你的域名"}`}
 					</Text>
 				</View>
 			</DemoBlock>
@@ -519,7 +519,7 @@ function SearchField(props: {
 			<If when={!!props.value?.()}>
 				<Button
 					onPress={() => props.onChange?.("")}
-					accessibilityLabel="Clear search"
+					accessibilityLabel="清除搜索"
 					style={{ width: 20, height: 20, alignItems: "center", justifyContent: "center", borderRadius: 6 }}
 					hoverStyle={{ backgroundColor: T.defaultBg }}
 				>
@@ -824,7 +824,7 @@ function NumberField(props: {
 	const stepper = (dir: -1 | 1, icon: IconsName, first: boolean) => (
 		<Button
 			onPress={props.disabled ? () => {} : () => props.onChange(clamp(props.value() + dir * (props.step ?? 1)))}
-			accessibilityLabel={dir === -1 ? "Decrease" : "Increase"}
+			accessibilityLabel={dir === -1 ? "减少" : "增加"}
 			style={{
 				width: 36,
 				height: 36,
@@ -965,7 +965,7 @@ function InputGroupDemo() {
 					"网站",
 					<InputGroup
 						value={() => "pally.dev"}
-						end={iconButton(copied() ? "check" : "copy", "Copy", () => {
+						end={iconButton(copied() ? "check" : "copy", "复制", () => {
 							copied.set(true);
 							setTimeout(() => copied.set(false), 1600);
 						})}
@@ -978,7 +978,7 @@ function InputGroupDemo() {
 					<InputGroup
 						start={icon("globe")}
 						value={() => "pally.dev"}
-						end={iconButton("copy", "Copy", () => {})}
+						end={iconButton("copy", "复制", () => {})}
 					/>,
 				)}
 			</DemoBlock>
@@ -989,7 +989,7 @@ function InputGroupDemo() {
 						value={() => (visible() ? "87$2h.3diua" : "••••••••")}
 						end={iconButton(
 							visible() ? "eye-off" : "eye",
-							visible() ? "Hide password" : "Show password",
+							visible() ? "隐藏密码" : "显示密码",
 							() => visible.update((v) => !v),
 						)}
 					/>,
@@ -1534,7 +1534,7 @@ function InputOTPDemo() {
 							<Text style={{ fontSize: text.xs.size, color: T.muted }}>
 								{`已输入：${controlled()} (${controlled().length}/6) •`}
 							</Text>
-							<Button onPress={() => controlled.set("")} accessibilityLabel="Clear" style={{}} hoverStyle={{}}>
+							<Button onPress={() => controlled.set("")} accessibilityLabel="清除" style={{}} hoverStyle={{}}>
 								<Text
 									style={{
 										fontSize: text.xs.size,
@@ -2798,7 +2798,7 @@ function Select(props: {
 				onPress={props.disabled ? () => {} : () => setOpen(!isOpen())}
 				disabled={props.disabled}
 				disabledStyle={{ opacity: 0.5 }}
-				accessibilityLabel="Select"
+				accessibilityLabel="选择"
 				style={{
 					flexDirection: "row",
 					alignItems: "center",
@@ -2834,7 +2834,7 @@ function Select(props: {
 					<If when={hasValue()} else={<View style={{ width: 20, height: 20 }} />}>
 						<Button
 							onPress={() => props.onClear?.()}
-							accessibilityLabel="Clear selection"
+							accessibilityLabel="清除选择"
 							style={{
 								width: 20,
 								height: 20,
@@ -3683,7 +3683,7 @@ function FieldErrorDemo() {
 						else={
 							<Button
 								onPress={() => show.set(true)}
-								accessibilityLabel="Show error"
+								accessibilityLabel="显示错误"
 								style={{ alignSelf: "flex-start", paddingVertical: space.x1 }}
 								hoverStyle={{}}
 							>
@@ -3770,7 +3770,7 @@ function FormDemo() {
 					</View>
 					<Button
 						onPress={() => submitted.set(`${name()} <${email()}>`)}
-						accessibilityLabel="Submit"
+						accessibilityLabel="提交"
 						style={{
 							alignSelf: "flex-start",
 							height: 36,

@@ -292,7 +292,7 @@ const TIME_STYLE: TextStyle = { fontSize: 13, lineHeight: 20, color: BP.fg };
 type CheckState = "idle" | "loading" | "done";
 
 function labelFor(state: CheckState): string {
-	return state === "idle" ? "Check in" : state === "loading" ? "Checking in" : "Checked in";
+	return state === "idle" ? "值机" : state === "loading" ? "正在值机" : "已值机";
 }
 
 // ---------------------------------------------------------------------------
@@ -389,14 +389,14 @@ export function BoardingPass(props: {
 	const delayed = () => props.delayed ?? internalDelayed();
 
 	// -- 徽标文字：150ms 退出（上移 4px / blur），换字后从下 4px 进入。
-	const badgeText = signal(delayed() ? "Delayed" : "On time");
+	const badgeText = signal(delayed() ? "延误" : "准点");
 	const badgeP = createAnimatedValue(1);
 	const badgeY = createAnimatedValue(0);
 	let badgeTimer = 0;
 
 	// -- CTA 标签：共同前后缀原位，只有差异段交叉淡入 / 淡出。
-	const labPrefix = signal("Check");
-	const labSuffix = signal(" in");
+	const labPrefix = signal("值机");
+	const labSuffix = signal("");
 	const labOld = signal("");
 	const labNew = signal("");
 	const labGen = signal(0);
@@ -477,7 +477,7 @@ export function BoardingPass(props: {
 		const next = !delayed();
 		if (props.delayed === undefined) internalDelayed.set(next);
 		props.onToggleStatus?.(next);
-		swapBadge(next ? "Delayed" : "On time");
+		swapBadge(next ? "延误" : "准点");
 	};
 
 	// -- CTA 标签 morph
@@ -588,15 +588,15 @@ export function BoardingPass(props: {
 		<View
 			testID={props.testID ?? "boarding-pass"}
 			role="group"
-			accessibilityLabel="Boarding pass, San Francisco to New York"
+			accessibilityLabel="登机牌，旧金山到纽约"
 			style={BP_CARD}
 		>
 			<View style={BP_TOP}>
 				<View style={BP_HEAD}>
-					<Text style={BP_FLIGHT}>TA 482 · Wed, Jun 12</Text>
+					<Text style={BP_FLIGHT}>TA 482 · 6月12日 周三</Text>
 					<Button
 						onPress={toggleStatus}
-						accessibilityLabel={`${delayed() ? "Delayed" : "On time"}，切换航班状态`}
+						accessibilityLabel={`${delayed() ? "延误" : "准点"}，切换航班状态`}
 						style={{
 							...BP_BADGE,
 							backgroundColor: badgeFill,
@@ -621,7 +621,7 @@ export function BoardingPass(props: {
 				<View style={BP_ROUTE}>
 					<View style={BP_END}>
 						<Text style={BP_CODE}>SFO</Text>
-						<Text style={BP_CITY}>San Francisco</Text>
+						<Text style={BP_CITY}>旧金山</Text>
 						<View style={{ marginTop: 8 }}>
 							<Digits value={dep} style={TIME_STYLE} />
 						</View>
@@ -648,7 +648,7 @@ export function BoardingPass(props: {
 
 					<View style={BP_END_RIGHT}>
 						<Text style={BP_CODE}>JFK</Text>
-						<Text style={BP_CITY}>New York</Text>
+						<Text style={BP_CITY}>纽约</Text>
 						<View style={{ marginTop: 8 }}>
 							<Digits value={arr} style={TIME_STYLE} />
 						</View>
@@ -669,19 +669,19 @@ export function BoardingPass(props: {
 			<View style={BP_BOTTOM}>
 				<View style={BP_GRID}>
 					<View style={BP_GRID_CELL}>
-						<Text style={BP_DT}>Gate</Text>
+						<Text style={BP_DT}>登机口</Text>
 						<Text style={BP_DD}>B12</Text>
 					</View>
 					<View style={BP_GRID_CELL}>
-						<Text style={BP_DT}>Seat</Text>
+						<Text style={BP_DT}>座位</Text>
 						<Text style={BP_DD}>14A</Text>
 					</View>
 					<View style={BP_GRID_CELL}>
-						<Text style={BP_DT}>Boards</Text>
+						<Text style={BP_DT}>登机</Text>
 						<Digits value={boards} style={BP_DD} />
 					</View>
 					<View style={BP_GRID_CELL}>
-						<Text style={BP_DT}>Zone</Text>
+						<Text style={BP_DT}>区域</Text>
 						<Text style={BP_DD}>2</Text>
 					</View>
 				</View>
@@ -694,7 +694,7 @@ export function BoardingPass(props: {
 					</View>
 					<View style={BP_PASS_TXT}>
 						<Text style={BP_NAME}>Maya Chen</Text>
-						<Text style={BP_META}>Economy</Text>
+						<Text style={BP_META}>经济舱</Text>
 					</View>
 
 					<Button

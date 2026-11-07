@@ -367,7 +367,7 @@ function ColorPickerDemo() {
 				<View ref={(node) => anchorNode.set(node)} style={{ alignSelf: "flex-start" }}>
 					<Button
 						onPress={() => open.update((v) => !v)}
-						accessibilityLabel="Open color picker"
+						accessibilityLabel="打开颜色选择器"
 						style={{
 							flexDirection: "row",
 							alignItems: "center",

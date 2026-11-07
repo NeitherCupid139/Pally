@@ -278,13 +278,13 @@ function Pagination(props: { total: number; size?: "sm" | "md" | "lg" }) {
 	return (
 		<View style={{ gap: space.x3, width: 448 }}>
 			<View style={{ flexDirection: "row", alignItems: "center", gap: space.x1 }}>
-				{navLink("chevron-left", "Previous page", page() - 1, page() <= 1)}
+				{navLink("chevron-left", "上一页", page() - 1, page() <= 1)}
 				{[1, 2, 3, 4, 5].map((n) => link(String(n), n, page() === n))}
 				<View style={{ width: dims.box, height: dims.box, alignItems: "center", justifyContent: "center" }}>
 					<Text style={{ fontSize: dims.font, color: T.muted }}>…</Text>
 				</View>
 				{link(String(props.total), props.total, page() === props.total)}
-				{navLink("chevron-right", "Next page", page() + 1, page() >= props.total)}
+				{navLink("chevron-right", "下一页", page() + 1, page() >= props.total)}
 			</View>
 			<Text style={{ fontSize: text.sm.size, color: T.muted }}>
 				{`第 ${page()} / ${props.total} 页`}
@@ -625,7 +625,7 @@ export function MenuBody(props: { items: MenuEntry[]; picked: () => string; onPi
 function MenuDemo() {
 	const open = signal(false);
 	const anchorNode = signal<ViewRef | null>(null);
-	const picked = signal("Account Settings");
+	const picked = signal("账户设置");
 	const items: MenuEntry[] = [
 		{ label: "个人资料", icon: "user" },
 		{ label: "账单", icon: "credit-card" },
@@ -764,8 +764,8 @@ function DisclosureDemo() {
 		<View style={{ gap: space.x5 }}>
 			<DemoBlock title="基础">
 				<Disclosure
-					title="什么是 Disclosure？"
-					body="Disclosure 是一个可切换展开与收起的区块，用于显示或隐藏内容。"
+					title="什么是折叠项？"
+					body="折叠项是一个可切换展开与收起的区块，用于显示或隐藏内容。"
 					open={() => open()}
 					onToggle={() => open.update((v) => !v)}
 				/>

@@ -33,12 +33,15 @@ function OverlayCard(props: {
 	children: JSX.Element | JSX.Element[];
 	width?: number;
 	padding?: number;
+	/** 满幅：占满背景幕内容区（背景幕边距保留），同 AlertDialog 的 cover 档。 */
+	cover?: boolean;
 }) {
 	return (
 		<View
 			style={{
 				gap: space.x2,
-				width: props.width,
+				width: props.cover ? "100%" : props.width,
+				height: props.cover ? "100%" : undefined,
 				padding: props.padding ?? space.x6,
 				borderRadius: 24,
 				backgroundColor: T.surface,
@@ -68,6 +71,8 @@ function Modal(props: {
 	width?: number;
 	/** 卡片内边距，默认 space.x6；自管布局的满贴卡（表单 / 设置）传 0。 */
 	padding?: number;
+	/** 满幅卡（忽略 width）。 */
+	cover?: boolean;
 	children: JSX.Element | JSX.Element[];
 }) {
 	return (
@@ -84,7 +89,7 @@ function Modal(props: {
 						backgroundColor: T.backdrop,
 					}}
 				>
-					<OverlayCard width={props.width} padding={props.padding}>
+					<OverlayCard width={props.width} padding={props.padding} cover={props.cover}>
 						{props.children}
 					</OverlayCard>
 				</View>
@@ -141,6 +146,14 @@ const ALERT_DIALOG_WIDTH: Record<AlertDialogSize, number | null> = {
 	md: 448,
 	lg: 512,
 	cover: null,
+};
+
+const ALERT_DIALOG_SIZE_LABEL: Record<AlertDialogSize, string> = {
+	xs: "超小",
+	sm: "小",
+	md: "中",
+	lg: "大",
+	cover: "满幅",
 };
 
 /** AlertDialog：背景幕满幅（opaque/blur =
@@ -477,11 +490,11 @@ function AlertDialogDemo() {
 					size={size}
 					status="default"
 					icon="rocket"
-					heading={`尺寸：${size.charAt(0).toUpperCase()}${size.slice(1)}`}
+					heading={`尺寸：${ALERT_DIALOG_SIZE_LABEL[size]}`}
 					body={
 						size === "cover"
-							? "此对话框使用 cover（满幅）尺寸档，占满全屏并保留边距：移动端 16px、桌面端 40px，圆角与标准内边距不变，适合需要最大宽度的关键确认场景。"
-							: `此对话框使用 ${size} 尺寸档。移动端各尺寸自适应为接近全宽以优化阅读；桌面端各档提供不同最大宽度，以适配不同内容需求。`
+							? "此对话框使用「满幅」尺寸档，占满全屏并保留边距：移动端 16px、桌面端 40px，圆角与标准内边距不变，适合需要最大宽度的关键确认场景。"
+							: `此对话框使用「${ALERT_DIALOG_SIZE_LABEL[size]}」尺寸档。移动端各尺寸自适应为接近全宽以优化阅读；桌面端各档提供不同最大宽度，以适配不同内容需求。`
 					}
 					cancel="取消"
 					confirm="确认"
@@ -585,7 +598,7 @@ function DrawerPreview(props: { side: "left" | "right" | "top" | "bottom"; label
 				抽屉标题
 			</Text>
 			<Text style={{ fontSize: text.sm.size, color: T.muted }}>
-				抽屉内容放这里（{props.side} 侧）。
+				抽屉内容放这里（{props.side === "left" ? "左" : props.side === "right" ? "右" : props.side === "top" ? "上" : "下"} 侧）。
 			</Text>
 		</View>
 	);
@@ -1045,6 +1058,15 @@ type ToastPlacement =
 	| "bottom"
 	| "bottom end";
 
+const PLACEMENT_LABEL: Record<ToastPlacement, string> = {
+	"top start": "左上",
+	top: "上",
+	"top end": "右上",
+	"bottom start": "左下",
+	bottom: "下",
+	"bottom end": "右下",
+};
+
 /** 各 variant 的指示图标与配色（toast.css：标题/指示默认 overlay-foreground，
  * success/warning/danger 连指示一起换 soft-foreground，accent 只换标题色）。 */
 const TOAST_STYLE: Record<ToastVariant, { icon: IconsName; title: string; indicator: string }> = {
@@ -1277,7 +1299,7 @@ function ToastDemo() {
 				<View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.x2 }}>
 					{placementQueues.map(([placement, q]) => (
 						<StyledButton
-							label={placement}
+							label={PLACEMENT_LABEL[placement]}
 							variant={1}
 							onPress={() => q.push({ title: "日程已创建", description: "日程创建成功" })}
 						/>

@@ -50,7 +50,7 @@ export interface NavGroup {
 
 export const CATEGORY_NAV: NavGroup[] = [
 	{
-		title: "Buttons",
+		title: "按钮",
 		items: [
 			{ id: "kit-button", label: "Button", mono: true, mobile: "m-button" },
 			{ id: "kit-button-group", label: "ButtonGroup", mono: true },
@@ -61,7 +61,7 @@ export const CATEGORY_NAV: NavGroup[] = [
 		],
 	},
 	{
-		title: "Forms",
+		title: "表单",
 		items: [
 			{ id: "kit-input", label: "Input", mono: true, mobile: "m-input" },
 			{ id: "kit-text-field", label: "TextField", mono: true, mobile: "m-text-field" },
@@ -86,7 +86,7 @@ export const CATEGORY_NAV: NavGroup[] = [
 		],
 	},
 	{
-		title: "Controls",
+		title: "控件",
 		items: [
 			{ id: "kit-slider", label: "Slider", mono: true, mobile: "m-slider" },
 			{ id: "kit-switch", label: "Switch", mono: true, mobile: "m-switch" },
@@ -99,7 +99,7 @@ export const CATEGORY_NAV: NavGroup[] = [
 		],
 	},
 		{
-			title: "Data Display",
+			title: "数据展示",
 			items: [
 				{ id: "kit-badge", label: "Badge", mono: true },
 			{ id: "kit-chip", label: "Chip", mono: true, mobile: "m-chip" },
@@ -111,7 +111,7 @@ export const CATEGORY_NAV: NavGroup[] = [
 			],
 		},
 	{
-		title: "Layout",
+		title: "布局",
 		items: [
 			{ id: "kit-card", label: "Card", mono: true, mobile: "m-card" },
 			{ id: "kit-prismatic-background", label: "PrismaticBackground", mono: true },
@@ -122,7 +122,7 @@ export const CATEGORY_NAV: NavGroup[] = [
 		],
 	},
 	{
-		title: "Media",
+		title: "媒体",
 		items: [
 			{ id: "kit-bot", label: "Bot", mono: true },
 			{ id: "kit-avatar", label: "Avatar", mono: true, mobile: "m-avatar" },
@@ -130,7 +130,7 @@ export const CATEGORY_NAV: NavGroup[] = [
 		],
 	},
 	{
-		title: "Navigation",
+		title: "导航",
 		items: [
 			{ id: "kit-accordion", label: "Accordion", mono: true, mobile: "m-accordion" },
 			{ id: "kit-breadcrumbs", label: "Breadcrumbs", mono: true },
@@ -145,7 +145,7 @@ export const CATEGORY_NAV: NavGroup[] = [
 		],
 	},
 	{
-		title: "Feedback",
+		title: "反馈",
 		items: [
 			{ id: "kit-alert", label: "Alert", mono: true, mobile: "m-alert" },
 			{ id: "kit-meter", label: "Meter", mono: true },
@@ -157,7 +157,7 @@ export const CATEGORY_NAV: NavGroup[] = [
 		],
 	},
 	{
-		title: "Overlays",
+		title: "浮层",
 		items: [
 			{ id: "kit-modal", label: "Modal", mono: true },
 			{ id: "kit-drawer", label: "Drawer", mono: true },
@@ -169,13 +169,13 @@ export const CATEGORY_NAV: NavGroup[] = [
 		],
 	},
 	{
-		title: "Collections",
+		title: "集合",
 		items: [
 			{ id: "kit-list-box", label: "ListBox", mono: true },
 		],
 	},
 	{
-		title: "Date and Time",
+		title: "日期与时间",
 		items: [
 			{ id: "kit-calendar", label: "Calendar", mono: true },
 			{ id: "kit-range-calendar", label: "RangeCalendar", mono: true },
@@ -186,7 +186,7 @@ export const CATEGORY_NAV: NavGroup[] = [
 		],
 	},
 	{
-		title: "Colors",
+		title: "颜色",
 		items: [
 			{ id: "kit-color-area", label: "ColorArea", mono: true },
 			{ id: "kit-color-field", label: "ColorField", mono: true },
@@ -197,15 +197,14 @@ export const CATEGORY_NAV: NavGroup[] = [
 		],
 	},
 	{
-		title: "Icons",
+		title: "图标",
 		// 图标是同一张页在桌面与移动都用（移动端同样有图标），所以是**共通**档，
 		// 但没有「桌面 / 移动」两种形态 → 只给 `platform`，不给 `mobile` 指针（不出形态 tab）。
 		items: [{ id: "icons", label: "Icons", mono: true, platform: "common" }],
 	},
 	{
-		title: "Intelligent UI",
+		title: "交互",
 		items: [
-			{ id: "intelligent-ui", label: "IntelligentUI", mono: true },
 			{ id: "kit-chart", label: "Chart", mono: true },
 			{ id: "kit-carousel", label: "Carousel", mono: true },
 			{ id: "kit-flashcard", label: "Flashcard", mono: true },
@@ -216,7 +215,7 @@ export const CATEGORY_NAV: NavGroup[] = [
 		],
 	},
 	{
-		title: "Typography and Utilities",
+		title: "排版与工具",
 		items: [
 			{ id: "kit-typography", label: "Typography", mono: true },
 			{ id: "kit-kbd", label: "Kbd", mono: true },

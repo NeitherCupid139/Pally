@@ -927,7 +927,7 @@ export function Bot(props: {
 							color: "#6b5232",
 						}}
 					>
-						MONA · BOT
+						蒙娜丽莎 · Bot
 					</Text>
 				</View>
 			</Button>

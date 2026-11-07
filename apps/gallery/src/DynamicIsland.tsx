@@ -88,6 +88,7 @@ const IslIcons = createIcons({
 
 type Kind = "Timer" | "Call" | "Music" | "Flight";
 const KINDS: Kind[] = ["Timer", "Call", "Music", "Flight"];
+const KIND_LABEL: Record<Kind, string> = { Timer: "计时", Call: "通话", Music: "音乐", Flight: "航班" };
 
 const COMPACT = { w: 150, h: 36, r: 18 };
 const OPEN: Record<Kind, { w: number; h: number; r: number }> = {
@@ -103,7 +104,7 @@ const pad = (n: number) => String(n).padStart(2, "0");
 const FLIGHT_MIN = 180; // SFO 21:59 to YEG 00:59
 const ahead = (m: number) => {
   const r = FLIGHT_MIN - m;
-  if (r <= 0) return "Landed";
+  if (r <= 0) return "已降落";
   return `${Math.floor(r / 60) ? `${Math.floor(r / 60)}h ` : ""}${r % 60}m`;
 };
 const clock = (s: number) => `${Math.floor(s / 60)}:${pad(s % 60)}`;
@@ -425,11 +426,11 @@ export function DynamicIsland(props: {
     if (k === "Timer") {
       return (
         <View style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16 }}>
-          {roundBtn(paused() ? "Resume" : "Pause", white() ? "rgba(255, 149, 0, 0.16)" : "rgba(255, 159, 10, 0.24)", amber(), () => paused.update((p) => !p), (
+          {roundBtn(paused() ? "继续" : "暂停", white() ? "rgba(255, 149, 0, 0.16)" : "rgba(255, 159, 10, 0.24)", amber(), () => paused.update((p) => !p), (
             <IslIcons name={paused() ? "play" : "pause"} size={18} color={amber()} />
           ))}
           <View style={{ flex: 1 }} />
-          <Text style={{ fontSize: 12, color: labelC() }}>Timer</Text>
+          <Text style={{ fontSize: 12, color: labelC() }}>计时器</Text>
           <Text style={{ fontSize: 30, fontWeight: "500", letterSpacing: -0.9, fontVariant: ["tabular-nums"], lineHeight: 30, color: amber() }}>
             {clock(left())}
           </Text>
@@ -447,10 +448,10 @@ export function DynamicIsland(props: {
           </If>
           <View style={{ gap: 2 }}>
             <Text style={{ fontSize: 14, color: labelC() }}>{`Mara · ${clock(talk())}`}</Text>
-            <Text style={{ fontSize: 16, fontWeight: "500", letterSpacing: -0.16, color: ink() }}>On a call</Text>
+            <Text style={{ fontSize: 16, fontWeight: "500", letterSpacing: -0.16, color: ink() }}>通话中</Text>
           </View>
           <View style={{ flex: 1 }} />
-          {roundBtn("End call", "#e5484d", "#ffffff", () => {
+          {roundBtn("挂断", "#e5484d", "#ffffff", () => {
             
             open.set(false);
             wake();
@@ -468,8 +469,8 @@ export function DynamicIsland(props: {
       return (
         <View style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, flexDirection: "column", justifyContent: "space-between", paddingHorizontal: 20, paddingVertical: 16 }}>
           <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-            <Text style={{ fontSize: 14, color: labelC() }}>San Francisco</Text>
-            <Text style={{ fontSize: 14, color: labelC() }}>Edmonton</Text>
+            <Text style={{ fontSize: 14, color: labelC() }}>旧金山</Text>
+            <Text style={{ fontSize: 14, color: labelC() }}>埃德蒙顿</Text>
           </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
             <Text style={{ fontSize: 30, fontWeight: "500", letterSpacing: -0.9, lineHeight: 33, color: codeC() }}>SFO</Text>
@@ -500,7 +501,7 @@ export function DynamicIsland(props: {
           </View>
           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
             <Text style={{ fontSize: 11, fontVariant: ["tabular-nums"], color: dimC() }}>21:59</Text>
-            <Text style={{ fontSize: 14, color: cyan() }}>{p >= 1 ? "Landed" : `Arrives in ${ahead(flown())}`}</Text>
+            <Text style={{ fontSize: 14, color: cyan() }}>{p >= 1 ? "已降落" : `预计 ${ahead(flown())} 后到达`}</Text>
             <Text style={{ fontSize: 11, fontVariant: ["tabular-nums"], color: dimC() }}>00:59</Text>
           </View>
         </View>
@@ -512,8 +513,8 @@ export function DynamicIsland(props: {
         <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
           <ArtBox side={46} radius={10} />
           <View style={{ gap: 2 }}>
-            <Text style={{ fontSize: 16, fontWeight: "500", letterSpacing: -0.16, color: ink() }}>Soft Focus</Text>
-            <Text style={{ fontSize: 14, color: labelC() }}>Lumen Park</Text>
+            <Text style={{ fontSize: 16, fontWeight: "500", letterSpacing: -0.16, color: ink() }}>柔焦</Text>
+            <Text style={{ fontSize: 14, color: labelC() }}>流明公园</Text>
           </View>
           <View style={{ flex: 1 }} />
           <Bars vs={barVs} />
@@ -537,7 +538,7 @@ export function DynamicIsland(props: {
         </View>
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 32 }}>
           <IslIcons name="skip-back" size={20} strokeWidth={2} color={ink()} />
-          {roundBtn(playing() ? "Pause" : "Play", "transparent", ink(), () => {
+          {roundBtn(playing() ? "暂停" : "播放", "transparent", ink(), () => {
             playing.update((p) => !p);
             barsOn.set(playing());
           }, (
@@ -584,7 +585,7 @@ export function DynamicIsland(props: {
       <View style={{ height: 150, justifyContent: "center", alignItems: "center" }}>
         <View
           role="button"
-          accessibilityLabel={open() ? `Close ${kind()}` : `Open ${kind()}`}
+          accessibilityLabel={open() ? `关闭${KIND_LABEL[kind()]}` : `展开${KIND_LABEL[kind()]}`}
           onPress={toggle}
           activeStyle={still ? {} : { transform: [{ scale: 0.97 }] }}
           style={{
@@ -644,7 +645,7 @@ export function DynamicIslandDemo() {
   return (
     <View style={{ gap: 12, alignSelf: "flex-start" }}>
       <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-        {KINDS.map((k) => pill(k, () => activity.set(k), activity() === k))}
+        {KINDS.map((k) => pill(KIND_LABEL[k], () => activity.set(k), activity() === k))}
         {pill(tone() === "Black" ? "黑岛" : "白岛", () => tone.update((t) => (t === "Black" ? "White" : "Black")))}
       </View>
       <DynamicIsland activity={activity()} tone={tone()} />

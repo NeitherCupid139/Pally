@@ -796,7 +796,7 @@ function RemoteConnectDialog(props: { id: AppId; onClose: () => void }) {
             <KitInput
               value={() => host()}
               onChange={(v) => host.set(v)}
-              placeholder="IMAP 服务器（可空，默认按 provider）"
+              placeholder="IMAP 服务器（可空，默认按邮箱服务商）"
             />
           </View>
         </If>

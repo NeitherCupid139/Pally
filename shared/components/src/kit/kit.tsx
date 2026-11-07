@@ -96,13 +96,13 @@ export const BUTTON_VARIANTS: {
 	pressed: string;
 	border?: boolean;
 }[] = [
-	{ name: "Primary", fg: T.accentFg, bg: T.accent, hover: T.accentHover, pressed: T.accentHover },
-	{ name: "Secondary", fg: T.accentSoftFg, bg: T.defaultBg, hover: T.defaultHover, pressed: T.defaultHover },
-	{ name: "Tertiary", fg: T.foreground, bg: T.defaultBg, hover: T.defaultHover, pressed: T.defaultHover },
-	{ name: "Outline", fg: T.foreground, bg: "transparent", hover: "rgba(235,235,236,0.6)", pressed: T.defaultBg, border: true },
-	{ name: "Ghost", fg: T.foreground, bg: "transparent", hover: T.defaultBg, pressed: T.defaultBg },
-	{ name: "Danger", fg: T.dangerFg, bg: T.danger, hover: T.dangerHover, pressed: T.dangerHover },
-	{ name: "Danger Soft", fg: T.dangerSoftFg, bg: T.dangerSoft, hover: T.dangerSoftHover, pressed: T.dangerSoftHover },
+	{ name: "主要", fg: T.accentFg, bg: T.accent, hover: T.accentHover, pressed: T.accentHover },
+	{ name: "次要", fg: T.accentSoftFg, bg: T.defaultBg, hover: T.defaultHover, pressed: T.defaultHover },
+	{ name: "三级", fg: T.foreground, bg: T.defaultBg, hover: T.defaultHover, pressed: T.defaultHover },
+	{ name: "描边", fg: T.foreground, bg: "transparent", hover: "rgba(235,235,236,0.6)", pressed: T.defaultBg, border: true },
+	{ name: "幽灵", fg: T.foreground, bg: "transparent", hover: T.defaultBg, pressed: T.defaultBg },
+	{ name: "危险", fg: T.dangerFg, bg: T.danger, hover: T.dangerHover, pressed: T.dangerHover },
+	{ name: "柔和危险", fg: T.dangerSoftFg, bg: T.dangerSoft, hover: T.dangerSoftHover, pressed: T.dangerSoftHover },
 ];
 
 /** Button 三档尺寸（桌面档）+ 各自的按压缩放系数。 */

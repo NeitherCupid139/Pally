@@ -11,32 +11,32 @@ export type ChartDatum = Record<string, string | number>;
 
 /** 六个月访客（chart-area-* / chart-bar-* / chart-line-* 的主数据集）。 */
 export const MONTHS_ROW: ChartDatum[] = [
-  { month: "January", desktop: 186, mobile: 80, other: 45 },
-  { month: "February", desktop: 305, mobile: 200, other: 100 },
-  { month: "March", desktop: 237, mobile: 120, other: 150 },
-  { month: "April", desktop: 73, mobile: 190, other: 50 },
-  { month: "May", desktop: 209, mobile: 130, other: 100 },
-  { month: "June", desktop: 214, mobile: 140, other: 160 },
+  { month: "1月", desktop: 186, mobile: 80, other: 45 },
+  { month: "2月", desktop: 305, mobile: 200, other: 100 },
+  { month: "3月", desktop: 237, mobile: 120, other: 150 },
+  { month: "4月", desktop: 73, mobile: 190, other: 50 },
+  { month: "5月", desktop: 209, mobile: 130, other: 100 },
+  { month: "6月", desktop: 214, mobile: 140, other: 160 },
 ];
 
 /** 六个月 桌面 / 移动（chart-radar-multiple / label-custom）。 */
 export const RADAR_ROW: ChartDatum[] = [
-  { month: "January", desktop: 186, mobile: 80 },
-  { month: "February", desktop: 305, mobile: 200 },
-  { month: "March", desktop: 237, mobile: 120 },
-  { month: "April", desktop: 73, mobile: 190 },
-  { month: "May", desktop: 209, mobile: 130 },
-  { month: "June", desktop: 214, mobile: 140 },
+  { month: "1月", desktop: 186, mobile: 80 },
+  { month: "2月", desktop: 305, mobile: 200 },
+  { month: "3月", desktop: 237, mobile: 120 },
+  { month: "4月", desktop: 73, mobile: 190 },
+  { month: "5月", desktop: 209, mobile: 130 },
+  { month: "6月", desktop: 214, mobile: 140 },
 ];
 
 /** 六个月单系列（chart-radar-default 等，四月是 273 而不是 73）。 */
 export const RADAR_SINGLE_ROW: ChartDatum[] = [
-  { month: "January", desktop: 186 },
-  { month: "February", desktop: 305 },
-  { month: "March", desktop: 237 },
-  { month: "April", desktop: 273 },
-  { month: "May", desktop: 209 },
-  { month: "June", desktop: 214 },
+  { month: "1月", desktop: 186 },
+  { month: "2月", desktop: 305 },
+  { month: "3月", desktop: 237 },
+  { month: "4月", desktop: 273 },
+  { month: "5月", desktop: 209 },
+  { month: "6月", desktop: 214 },
 ];
 
 /** 五个浏览器份额（chart-pie-* / chart-line-dots-* / chart-radial-*）。 */
@@ -59,12 +59,12 @@ export const BAR_ACTIVE_ROW: ChartDatum[] = [
 
 /** chart-bar-negative：三月与五月为负。 */
 export const BAR_NEG_ROW: ChartDatum[] = [
-  { month: "January", visitors: 186 },
-  { month: "February", visitors: 205 },
-  { month: "March", visitors: -207 },
-  { month: "April", visitors: 173 },
-  { month: "May", visitors: -209 },
-  { month: "June", visitors: 214 },
+  { month: "1月", visitors: 186 },
+  { month: "2月", visitors: 205 },
+  { month: "3月", visitors: -207 },
+  { month: "4月", visitors: 173 },
+  { month: "5月", visitors: -209 },
+  { month: "6月", visitors: 214 },
 ];
 
 /** 一周运动消耗（chart-tooltip-* 全族）。 */
@@ -187,4 +187,4 @@ export const RADIAL_SHAPE_ROW: ChartDatum[] = [
 ];
 
 /** chart-radial-stacked：桌面 1,260 + 移动 570。 */
-export const RADIAL_STACK_ROW: ChartDatum[] = [{ month: "january", desktop: 1260, mobile: 570 }];
+export const RADIAL_STACK_ROW: ChartDatum[] = [{ month: "1月", desktop: 1260, mobile: 570 }];

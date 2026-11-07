@@ -571,7 +571,7 @@ function Autocomplete(props: {
 				onPress={props.disabled ? () => {} : () => setOpen(!isOpen())}
 				disabled={props.disabled}
 				disabledStyle={{ opacity: 0.5 }}
-				accessibilityLabel="Autocomplete"
+				accessibilityLabel="自动补全"
 				style={{
 					flexDirection: "row",
 					alignItems: "center",
@@ -630,7 +630,7 @@ function Autocomplete(props: {
 				<If when={hasValue()} else={<View style={{ width: 20, height: 20 }} />}>
 					<Button
 						onPress={clear}
-						accessibilityLabel="Clear selection"
+						accessibilityLabel="清除选择"
 						style={{
 							width: 20,
 							height: 20,
@@ -1125,7 +1125,7 @@ function ComboBoxDemo() {
 				<View ref={(node) => anchorNode.set(node)} style={{ alignSelf: "flex-start" }}>
 					<Button
 						onPress={() => open.update((v) => !v)}
-						accessibilityLabel="Combo box"
+						accessibilityLabel="组合框"
 						style={{
 							flexDirection: "row",
 							alignItems: "center",
@@ -1164,7 +1164,7 @@ function ComboBoxDemo() {
 					<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>水果</Text>
 					<Button
 						onPress={() => {}}
-						accessibilityLabel="Combo box"
+						accessibilityLabel="组合框"
 						style={{
 							flexDirection: "row",
 							alignItems: "center",
@@ -1192,7 +1192,7 @@ function ComboBoxDemo() {
 // ---------------------------------------------------------------------------
 
 const LOREM =
-	"Lorem ipsum dolor sit amet, consectetur adipiscing elit. Nullam pulvinar risus non risus hendrerit venenatis. Pellentesque sit amet hendrerit risus, sed porttitor quam. Morbi accumsan cursus enim, sed ultricies sapien.";
+	"这是一段示例正文，用于演示滚动区的渐隐效果。重复填充以产生足够的可滚动内容，滚动时两端会随位置渐入或渐隐。";
 
 /** 渐隐滚动区：四向渐隐**随
  * 滚动显隐**——起始端渐入于滚离起点的头 `size` px（默认 40），末端渐隐于
@@ -1491,7 +1491,7 @@ function PressableFeedbackDemo() {
 			<DemoBlock title="基础">
 				<Button
 					onPress={() => {}}
-					accessibilityLabel="Pressable card"
+					accessibilityLabel="可按压卡片"
 					style={{
 						width: 288,
 						padding: space.x4,

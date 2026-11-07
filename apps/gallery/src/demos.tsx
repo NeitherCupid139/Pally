@@ -112,7 +112,6 @@ import { BotDemo } from "../../../shared/components/src/kit/kit-bot";
 import { ChartDemo } from "../../../shared/components/src/kit/kit-charts";
 import { CarouselDemo, CelebrationDemo, FlashcardDemo, TimerDemo } from "../../../shared/components/src/kit/kit-interactive";
 import { MapDemo } from "../../../shared/components/src/kit/kit-map";
-import { IntelligentUIDemo } from "../../../shared/components/src/intelligent-ui";
 import { IconsDemo } from "./demos-icons";
 import { ActionNodeDemo } from "./ActionNode";
 import { CarouselDemo as TurntableDemo } from "./Carousel";
@@ -142,54 +141,54 @@ function ButtonDemo() {
 	};
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Variants">
+			<DemoBlock title="变体">
 				<View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.x2 }}>
 					{BUTTON_VARIANTS.map((variant, index) => (
 						<StyledButton label={variant.name} variant={index} />
 					))}
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Sizes">
+			<DemoBlock title="尺寸">
 				<View style={{ flexDirection: "row", alignItems: "center", gap: space.x2 }}>
-					<StyledButton label="Small" size="sm" />
-					<StyledButton label="Medium" size="md" />
-					<StyledButton label="Large" size="lg" />
+					<StyledButton label="小" size="sm" />
+					<StyledButton label="中" size="md" />
+					<StyledButton label="大" size="lg" />
 				</View>
 			</DemoBlock>
-			<DemoBlock title="With Icons">
+			<DemoBlock title="带图标">
 				<View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.x2 }}>
-					<StyledButton label="Search" icon="globe" />
-					<StyledButton label="Add Member" variant={1} icon="plus" />
-					<StyledButton label="Email" variant={2} icon="mail" />
-					<StyledButton label="Delete" variant={5} icon="trash" />
+					<StyledButton label="搜索" icon="globe" />
+					<StyledButton label="添加成员" variant={1} icon="plus" />
+					<StyledButton label="邮件" variant={2} icon="mail" />
+					<StyledButton label="删除" variant={5} icon="trash" />
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Icon Only">
+			<DemoBlock title="仅图标">
 				<View style={{ flexDirection: "row", gap: space.x2 }}>
-					<StyledButton label="More options" variant={2} icon="ellipsis" iconOnly />
-					<StyledButton label="Settings" variant={1} icon="settings" iconOnly />
-					<StyledButton label="Delete" variant={5} icon="trash" iconOnly />
+					<StyledButton label="更多选项" variant={2} icon="ellipsis" iconOnly />
+					<StyledButton label="设置" variant={1} icon="settings" iconOnly />
+					<StyledButton label="删除" variant={5} icon="trash" iconOnly />
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Loading">
-				<StyledButton label="Uploading..." icon="loader-circle" />
+			<DemoBlock title="加载中">
+				<StyledButton label="上传中…" icon="loader-circle" />
 			</DemoBlock>
-			<DemoBlock title="Loading State">
+			<DemoBlock title="加载态">
 				{/* 点击进 2 秒加载态再弹回：静态双实例 + If 切换（派生样式会冻结）。 */}
 				<If
 					when={pending()}
-					else={<StyledButton label="Upload File" icon="paperclip" onPress={startUpload} />}
+					else={<StyledButton label="上传文件" icon="paperclip" onPress={startUpload} />}
 				>
-					<StyledButton label="Uploading..." icon="loader-circle" />
+					<StyledButton label="上传中…" icon="loader-circle" />
 				</If>
 			</DemoBlock>
-			<DemoBlock title="Full Width">
+			<DemoBlock title="全宽">
 				<View style={{ width: 400, gap: space.x3 }}>
-					<StyledButton label="Primary Button" stretch />
-					<StyledButton label="With Icon" icon="plus" stretch />
+					<StyledButton label="主要按钮" stretch />
+					<StyledButton label="带图标" icon="plus" stretch />
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Disabled State">
+			<DemoBlock title="禁用态">
 				<View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.x2 }}>
 					{BUTTON_VARIANTS.slice(0, 6).map((variant, index) => (
 						<StyledButton label={variant.name} variant={index} disabled />
@@ -371,41 +370,41 @@ function Accordion(props: {
 /** 文档 Usage 一节的六条 FAQ（图标对位 gravity-ui 的六个）。 */
 const FAQ_ITEMS: AccordionEntry[] = [
 	{
-		title: "How do I place an order?",
+		title: "如何下单？",
 		icon: "shopping-bag",
-		body: "Browse our products, add items to your cart, and proceed to checkout. You'll need to provide shipping and payment information to complete your purchase.",
+		body: "浏览商品、加入购物车后前往结算，填写收货与支付信息即可完成购买。",
 	},
 	{
-		title: "Can I modify or cancel my order?",
+		title: "可以修改或取消订单吗？",
 		icon: "receipt",
-		body: "Yes, you can modify or cancel your order before it's shipped. Once your order is processed, you can't make changes.",
+		body: "发货前可以修改或取消订单；订单进入处理流程后就无法再更改。",
 	},
 	{
-		title: "What payment methods do you accept?",
+		title: "支持哪些支付方式？",
 		icon: "credit-card",
-		body: "We accept all major credit cards, including Visa, Mastercard, and American Express.",
+		body: "支持主流银行卡与常见的移动支付方式。",
 	},
 	{
-		title: "How much does shipping cost?",
+		title: "运费怎么算？",
 		icon: "box",
-		body: "Shipping costs vary based on your location and the size of your order. We offer free shipping for orders over $50.",
+		body: "运费取决于收货地址与订单大小，订单满 ¥99 免运费。",
 	},
 	{
-		title: "Do you ship internationally?",
+		title: "支持海外配送吗？",
 		icon: "globe",
-		body: "Yes, we ship to most countries. Please check our shipping rates and policies for more information.",
+		body: "支持配送到大多数国家和地区，具体运费与政策请查看配送说明。",
 	},
 	{
-		title: "How do I request a refund?",
+		title: "如何申请退款？",
 		icon: "rotate-ccw",
-		body: "If you're not satisfied with your purchase, you can request a refund within 30 days of purchase. Please contact our customer support team for assistance.",
+		body: "如对商品不满意，可在购买后 30 天内申请退款，联系客服即可协助处理。",
 	},
 ];
 
 function AccordionDemo() {
-	// Controlled 一节：受控展开集合 + 上一个/下一个（docs 的 useDisclosureGroupNavigation）。
-	const order = ["getting-started", "core-concepts", "advanced-usage"];
-	const keys = signal<Set<string>>(new Set(["getting-started"]));
+	// Controlled 一节：受控展开集合 + 上一个/下一个；id 直接用标题（「已展开」行要显示它）。
+	const order = ["入门", "核心概念", "进阶用法"];
+	const keys = signal<Set<string>>(new Set(["入门"]));
 	const current = () => {
 		const open = keys();
 		for (let i = 0; i < order.length; i++) if (open.has(order[i])) return i;
@@ -422,56 +421,56 @@ function AccordionDemo() {
 		});
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="Basic">
+			<DemoBlock title="基础">
 				<Accordion items={FAQ_ITEMS} width={448} />
 			</DemoBlock>
-			<DemoBlock title="Surface">
+			<DemoBlock title="面板样式">
 				<Accordion items={FAQ_ITEMS} variant="surface" width={448} />
 			</DemoBlock>
-			<DemoBlock title="Without Separator">
+			<DemoBlock title="无分隔线">
 				<Accordion items={FAQ_ITEMS.slice(0, 3)} hideSeparator width={448} />
 			</DemoBlock>
-			<DemoBlock title="Multiple Expanded">
+			<DemoBlock title="多项展开">
 				<Accordion
 					multiple
 					width={448}
 					items={[
 						{
-							title: "Getting Started",
-							body: "Learn the basics of Pally and how to integrate it into your project. This section covers installation, setup, and your first component.",
+							title: "入门",
+							body: "了解 Pally 的基础用法，以及如何接入你的项目：安装、配置与第一个组件。",
 						},
 						{
-							title: "Core Concepts",
-							body: "Understand the fundamental concepts behind Pally, including the compound component pattern, styling with tokens, and accessibility features.",
+							title: "核心概念",
+							body: "理解 Pally 背后的基本概念：组合式组件、用令牌定样式，以及无障碍能力。",
 						},
 						{
-							title: "Advanced Usage",
-							body: "Explore advanced features like custom variants, theme customization, and integration with other libraries in your React ecosystem.",
+							title: "进阶用法",
+							body: "探索自定义变体、主题定制，以及与其他库的集成。",
 						},
 						{
-							title: "Best Practices",
-							body: "Follow our recommended best practices for building performant, accessible, and maintainable applications with Pally components.",
+							title: "最佳实践",
+							body: "按推荐做法用 Pally 组件构建高性能、无障碍、易维护的应用。",
 						},
 					]}
 				/>
 			</DemoBlock>
-			<DemoBlock title="Disabled State">
+			<DemoBlock title="禁用态">
 				<View style={{ gap: space.x3 }}>
 					<View style={{ gap: space.x1_5 }}>
 						<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.muted }}>
-							Entire accordion disabled
+							整组禁用
 						</Text>
 						<Accordion
 							width={448}
 							items={[
 								{
-									title: "Disabled Item 1",
-									body: "This content cannot be accessed when the accordion is disabled.",
+									title: "禁用项 1",
+									body: "整组禁用时无法展开这里的内容。",
 									disabled: true,
 								},
 								{
-									title: "Disabled Item 2",
-									body: "This content cannot be accessed when the accordion is disabled.",
+									title: "禁用项 2",
+									body: "整组禁用时无法展开这里的内容。",
 									disabled: true,
 								},
 							]}
@@ -479,41 +478,41 @@ function AccordionDemo() {
 					</View>
 					<View style={{ gap: space.x1_5 }}>
 						<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.muted }}>
-							Individual items disabled
+							单项禁用
 						</Text>
 						<Accordion
 							width={448}
 							items={[
-								{ title: "Active Item", body: "This item is active and can be toggled normally." },
+								{ title: "可用项", body: "这一项可用，可以正常展开收起。" },
 								{
-									title: "Disabled Item",
-									body: "This content cannot be accessed when the item is disabled.",
+									title: "禁用项",
+									body: "这一项被禁用，无法展开。",
 									disabled: true,
 								},
-								{ title: "Another Active Item", body: "This item is also active and can be toggled." },
+								{ title: "另一可用项", body: "这一项同样可用，可以展开收起。" },
 							]}
 						/>
 					</View>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Controlled">
+			<DemoBlock title="受控">
 				<View style={{ gap: space.x3 }}>
 					<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
 						<View style={{ flexDirection: "row", gap: space.x1 }}>
-							<Text style={{ fontSize: text.sm.size, color: T.muted }}>Expanded: </Text>
+							<Text style={{ fontSize: text.sm.size, color: T.muted }}>已展开：</Text>
 							<Text style={{ fontSize: text.sm.size, fontWeight: "600", color: T.foreground }}>
-								{[...keys()].join(", ") || "none"}
+								{[...keys()].join("、") || "无"}
 							</Text>
 						</View>
 						<View style={{ flexDirection: "row", gap: space.x2 }}>
 							<If
 								when={current() > 0}
 								else={
-									<StyledButton label="Previous item" variant={1} size="sm" iconOnly icon="chevron-up" disabled />
+									<StyledButton label="上一项" variant={1} size="sm" iconOnly icon="chevron-up" disabled />
 								}
 							>
 								<StyledButton
-									label="Previous item"
+									label="上一项"
 									variant={1}
 									size="sm"
 									iconOnly
@@ -524,11 +523,11 @@ function AccordionDemo() {
 							<If
 								when={current() < order.length - 1}
 								else={
-									<StyledButton label="Next item" variant={1} size="sm" iconOnly icon="chevron-down" disabled />
+									<StyledButton label="下一项" variant={1} size="sm" iconOnly icon="chevron-down" disabled />
 								}
 							>
 								<StyledButton
-									label="Next item"
+									label="下一项"
 									variant={1}
 									size="sm"
 									iconOnly
@@ -544,25 +543,25 @@ function AccordionDemo() {
 						onToggleItem={toggle}
 						items={[
 							{
-								id: "getting-started",
-								title: "Getting Started",
-								body: "Learn the basics of Pally and how to integrate it into your project. This section covers installation, setup, and your first component.",
+								id: "入门",
+								title: "入门",
+								body: "了解 Pally 的基础用法，以及如何接入你的项目：安装、配置与第一个组件。",
 							},
 							{
-								id: "core-concepts",
-								title: "Core Concepts",
-								body: "Understand the fundamental concepts behind Pally, including the compound component pattern, styling with tokens, and accessibility features.",
+								id: "核心概念",
+								title: "核心概念",
+								body: "理解 Pally 背后的基本概念：组合式组件、用令牌定样式，以及无障碍能力。",
 							},
 							{
-								id: "advanced-usage",
-								title: "Advanced Usage",
-								body: "Explore advanced features like custom variants, theme customization, and integration with other libraries in your React ecosystem.",
+								id: "进阶用法",
+								title: "进阶用法",
+								body: "探索自定义变体、主题定制，以及与其他库的集成。",
 							},
 						]}
 					/>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="Custom Indicator">
+			<DemoBlock title="自定义指示器">
 				<Accordion
 					variant="surface"
 					width={448}
@@ -570,58 +569,58 @@ function AccordionDemo() {
 						{
 							id: "1",
 							indicator: "plusminus",
-							title: "Using Plus/Minus Icon",
-							body: "This accordion uses a plus icon that transforms when expanded. The icon automatically rotates 45 degrees to form an X.",
+							title: "加号 / 减号",
+							body: "收起时是加号，展开后换成减号。",
 						},
 						{
 							id: "2",
 							indicator: "circle",
-							title: "Using Caret Icon",
-							body: "This item uses a caret icon for the indicator. The rotation animation is applied automatically.",
+							title: "圆圈箭头",
+							body: "展开后圆圈里的箭头翻转朝上。",
 						},
 						{
 							id: "3",
 							indicator: "chevrons",
-							title: "Using Arrow Icon",
-							body: "This item uses an arrow icon. Any icon you pass will receive the rotation animation when the item expands.",
+							title: "双箭头",
+							body: "展开后双箭头翻转朝上。",
 						},
 					]}
 				/>
 			</DemoBlock>
-			<DemoBlock title="FAQ Layout">
+			<DemoBlock title="常见问题版式">
 				<View style={{ gap: space.x6 }}>
 					<View style={{ gap: space.x1 }}>
 						<Text style={{ fontSize: 24, fontWeight: "700", color: T.foreground }}>
-							Frequently Asked Questions
+							常见问题
 						</Text>
 						<Text style={{ fontSize: text.lg.size, fontWeight: "500", color: T.muted }}>
-							Everything you need to know about licensing and usage.
+							关于授权与使用，你需要知道的都在这里。
 						</Text>
 					</View>
 					{[
 						{
-							title: "General",
+							title: "通用",
 							items: FAQ_ITEMS.slice(0, 2).map(({ title, body }) => ({ title, body })),
 						},
 						{
-							title: "Licensing",
+							title: "授权",
 							items: [
 								{
-									title: "How do I purchase a license?",
-									body: "You can purchase a license directly from our website. Select the license type that fits your needs and proceed to checkout.",
+									title: "如何购买授权？",
+									body: "可以直接在官网购买，选好适合你的授权类型后前往结算。",
 								},
 								{
-									title: "What is the difference between a standard and a pro license?",
-									body: "A standard license is for personal use or small projects, while a pro license includes commercial use rights and priority support.",
+									title: "标准版和专业版授权有什么区别？",
+									body: "标准版适用于个人或小型项目；专业版包含商业使用权和优先支持。",
 								},
 							],
 						},
 						{
-							title: "Support",
+							title: "支持",
 							items: [
 								{
-									title: "How do I get support?",
-									body: "You can reach our support team through the contact form on our website, or email us directly at support@example.com.",
+									title: "如何获得支持？",
+									body: "可以通过官网的联系表单联系支持团队，或直接发邮件到 support@example.com。",
 								},
 							],
 						},
@@ -749,7 +748,6 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	"kit-timer": TimerDemo,
 	"kit-celebration": CelebrationDemo,
 	"kit-map": MapDemo,
-	"intelligent-ui": IntelligentUIDemo,
 	"kit-accordion": AccordionDemo,
 	"kit-breadcrumbs": BreadcrumbsDemo,
 	"kit-disclosure": DisclosureDemo,

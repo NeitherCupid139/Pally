@@ -168,7 +168,7 @@ function ButtonGroupDemo() {
 				<View ref={(node) => anchorNode.set(node)} style={{ alignSelf: "flex-start" }}>
 					<ButtonGroup
 						items={[
-							{ label: "合并 Pull Request" },
+							{ label: "合并拉取请求" },
 							{
 								icon: "chevron-down",
 								iconOnly: true,
@@ -233,7 +233,7 @@ function ButtonGroupDemo() {
 						<ButtonGroup
 							variant={2}
 							items={[
-								{ icon: "git-fork", label: "Fork", chip: "24" },
+								{ icon: "git-fork", label: "复刻", chip: "24" },
 								{ icon: "chevron-down", iconOnly: true },
 							]}
 						/>
@@ -386,7 +386,7 @@ function CloseButton(props: {
 			onPress={() => {
 				if (!off()) props.onPress?.();
 			}}
-			accessibilityLabel={props.label ?? "Close"}
+			accessibilityLabel={props.label ?? "关闭"}
 			style={{
 				width: 24,
 				height: 24,
@@ -417,7 +417,7 @@ function CloseButtonDemo() {
 			<DemoBlock title="交互">
 				<View style={{ gap: space.x4, alignItems: "center" }}>
 					<CloseButton
-						label={`Close (clicked ${count()} times)`}
+						label={`关闭（已点击 ${count()} 次）`}
 						onPress={() => count.update((n) => n + 1)}
 					/>
 					<Text style={{ fontSize: text.sm.size, color: T.muted }}>
@@ -428,11 +428,11 @@ function CloseButtonDemo() {
 			<DemoBlock title="自定义图标">
 				<View style={{ flexDirection: "row", gap: space.x4 }}>
 					<View style={{ gap: space.x2, alignItems: "center" }}>
-						<CloseButton icon="circle-x" label="Custom Icon" />
+						<CloseButton icon="circle-x" label="自定义图标" />
 						<Text style={{ fontSize: text.xs.size, color: T.muted }}>自定义图标</Text>
 					</View>
 					<View style={{ gap: space.x2, alignItems: "center" }}>
-						<CloseButton icon="x" label="Alternative Icon" />
+						<CloseButton icon="x" label="替代图标" />
 						<Text style={{ fontSize: text.xs.size, color: T.muted }}>替代图标</Text>
 					</View>
 				</View>
@@ -497,7 +497,7 @@ function ToggleButton(props: {
 	return (
 		<Button
 			onPress={props.disabled ? () => {} : props.onToggle}
-			accessibilityLabel={props.label ?? props.icon ?? "toggle"}
+			accessibilityLabel={props.label ?? props.icon ?? "切换"}
 			style={[style, { backgroundColor: bg(), opacity: props.disabled ? 0.5 : 1 }]}
 			hoverStyle={props.disabled ? {} : { backgroundColor: hover() }}
 			activeStyle={props.disabled ? {} : { backgroundColor: hover(), transform: scale === 1 ? undefined : [{ scale }] }}
@@ -657,10 +657,10 @@ function ToggleButtonGroupDemo() {
 			<DemoBlock title="基本用法">
 				<ToggleButtonGroup
 					items={[
-						{ id: "bold", icon: "bold", iconOnly: true, label: "Bold" },
-						{ id: "italic", icon: "italic", iconOnly: true, label: "Italic" },
-						{ id: "underline", icon: "underline", iconOnly: true, label: "Underline" },
-						{ id: "strikethrough", icon: "strikethrough", iconOnly: true, label: "Strikethrough" },
+						{ id: "bold", icon: "bold", iconOnly: true, label: "加粗" },
+						{ id: "italic", icon: "italic", iconOnly: true, label: "斜体" },
+						{ id: "underline", icon: "underline", iconOnly: true, label: "下划线" },
+						{ id: "strikethrough", icon: "strikethrough", iconOnly: true, label: "删除线" },
 					]}
 				/>
 			</DemoBlock>
@@ -683,10 +683,10 @@ function ToggleButtonGroupDemo() {
 						<ToggleButtonGroup
 							defaultSelected={["bold", "underline"]}
 							items={[
-								{ id: "bold", icon: "bold", iconOnly: true, label: "Bold" },
-								{ id: "italic", icon: "italic", iconOnly: true, label: "Italic" },
-								{ id: "underline", icon: "underline", iconOnly: true, label: "Underline" },
-								{ id: "strikethrough", icon: "strikethrough", iconOnly: true, label: "Strikethrough" },
+								{ id: "bold", icon: "bold", iconOnly: true, label: "加粗" },
+								{ id: "italic", icon: "italic", iconOnly: true, label: "斜体" },
+								{ id: "underline", icon: "underline", iconOnly: true, label: "下划线" },
+								{ id: "strikethrough", icon: "strikethrough", iconOnly: true, label: "删除线" },
 							]}
 						/>
 					</View>
@@ -698,10 +698,10 @@ function ToggleButtonGroupDemo() {
 						<Text style={{ fontSize: text.sm.size, color: T.muted }}>连体（默认）</Text>
 						<ToggleButtonGroup
 							items={[
-								{ id: "bold", icon: "bold", iconOnly: true, label: "Bold" },
-								{ id: "italic", icon: "italic", iconOnly: true, label: "Italic" },
-								{ id: "underline", icon: "underline", iconOnly: true, label: "Underline" },
-								{ id: "strikethrough", icon: "strikethrough", iconOnly: true, label: "Strikethrough" },
+								{ id: "bold", icon: "bold", iconOnly: true, label: "加粗" },
+								{ id: "italic", icon: "italic", iconOnly: true, label: "斜体" },
+								{ id: "underline", icon: "underline", iconOnly: true, label: "下划线" },
+								{ id: "strikethrough", icon: "strikethrough", iconOnly: true, label: "删除线" },
 							]}
 						/>
 					</View>
@@ -710,10 +710,10 @@ function ToggleButtonGroupDemo() {
 						<ToggleButtonGroup
 							detached
 							items={[
-								{ id: "bold", icon: "bold", iconOnly: true, label: "Bold" },
-								{ id: "italic", icon: "italic", iconOnly: true, label: "Italic" },
-								{ id: "underline", icon: "underline", iconOnly: true, label: "Underline" },
-								{ id: "strikethrough", icon: "strikethrough", iconOnly: true, label: "Strikethrough" },
+								{ id: "bold", icon: "bold", iconOnly: true, label: "加粗" },
+								{ id: "italic", icon: "italic", iconOnly: true, label: "斜体" },
+								{ id: "underline", icon: "underline", iconOnly: true, label: "下划线" },
+								{ id: "strikethrough", icon: "strikethrough", iconOnly: true, label: "删除线" },
 							]}
 						/>
 					</View>
@@ -725,9 +725,9 @@ function ToggleButtonGroupDemo() {
 						<Text style={{ fontSize: text.sm.size, color: T.muted }}>横向</Text>
 						<ToggleButtonGroup
 							items={[
-								{ id: "bold", icon: "bold", iconOnly: true, label: "Bold" },
-								{ id: "italic", icon: "italic", iconOnly: true, label: "Italic" },
-								{ id: "underline", icon: "underline", iconOnly: true, label: "Underline" },
+								{ id: "bold", icon: "bold", iconOnly: true, label: "加粗" },
+								{ id: "italic", icon: "italic", iconOnly: true, label: "斜体" },
+								{ id: "underline", icon: "underline", iconOnly: true, label: "下划线" },
 							]}
 						/>
 					</View>
@@ -736,9 +736,9 @@ function ToggleButtonGroupDemo() {
 						<ToggleButtonGroup
 							vertical
 							items={[
-								{ id: "bold", icon: "bold", iconOnly: true, label: "Bold" },
-								{ id: "italic", icon: "italic", iconOnly: true, label: "Italic" },
-								{ id: "underline", icon: "underline", iconOnly: true, label: "Underline" },
+								{ id: "bold", icon: "bold", iconOnly: true, label: "加粗" },
+								{ id: "italic", icon: "italic", iconOnly: true, label: "斜体" },
+								{ id: "underline", icon: "underline", iconOnly: true, label: "下划线" },
 							]}
 						/>
 					</View>
@@ -749,10 +749,10 @@ function ToggleButtonGroupDemo() {
 					<ToggleButtonGroup
 						stretch
 						items={[
-							{ id: "bold", icon: "bold", iconOnly: true, label: "Bold" },
-							{ id: "italic", icon: "italic", iconOnly: true, label: "Italic" },
-							{ id: "underline", icon: "underline", iconOnly: true, label: "Underline" },
-							{ id: "strikethrough", icon: "strikethrough", iconOnly: true, label: "Strikethrough" },
+							{ id: "bold", icon: "bold", iconOnly: true, label: "加粗" },
+							{ id: "italic", icon: "italic", iconOnly: true, label: "斜体" },
+							{ id: "underline", icon: "underline", iconOnly: true, label: "下划线" },
+							{ id: "strikethrough", icon: "strikethrough", iconOnly: true, label: "删除线" },
 						]}
 					/>
 					<ToggleButtonGroup

@@ -642,7 +642,7 @@ export function OneTimeCode(props: {
           }}
         >
           <OtpIcons name="check" size={14} strokeWidth={2} color={onFill()} />
-          <Text style={OTP_OK_TEXT}>Verified</Text>
+          <Text style={OTP_OK_TEXT}>已验证</Text>
         </View>
 
         <Input
@@ -664,8 +664,8 @@ export function OneTimeCode(props: {
           maxLength={state().count}
           accessibilityLabel={
             phase() === "ok"
-              ? "Verified. Press to enter a new code"
-              : `${state().count}-digit code`
+              ? "已验证。点按输入新验证码"
+              : `${state().count} 位验证码`
           }
         />
         {/* [Pally] `onPointerDown` + `preventDefault()` 拦截 ok 态点击 → 盖一层
@@ -673,7 +673,7 @@ export function OneTimeCode(props: {
             原 CSS 的 `cursor: pointer` 没有 NSH 对应样式。 */}
         <View
           role="button"
-          accessibilityLabel={phase() === "ok" ? "Enter a new code" : undefined}
+          accessibilityLabel={phase() === "ok" ? "输入新验证码" : undefined}
           style={{
             position: "absolute", top: 0, right: 0, bottom: 0, left: 0,
             pointerEvents: phase() === "ok" ? "auto" : "none",
@@ -696,7 +696,7 @@ export function OneTimeCodeDemo() {
       <View style={{ flexDirection: "row", gap: 8 }}>
         <View
           role="button"
-          accessibilityLabel="Accept answer"
+          accessibilityLabel="接受答案"
           onPress={() => answer.set("Accept")}
           style={{
             paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8,
@@ -704,12 +704,12 @@ export function OneTimeCodeDemo() {
           }}
         >
           <Text style={{ fontSize: 12, color: answer() === "Accept" ? color.primaryForeground : color.secondaryForeground }}>
-            Accept
+            接受
           </Text>
         </View>
         <View
           role="button"
-          accessibilityLabel="Reject answer"
+          accessibilityLabel="拒绝答案"
           onPress={() => answer.set("Reject")}
           style={{
             paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8,
@@ -717,12 +717,12 @@ export function OneTimeCodeDemo() {
           }}
         >
           <Text style={{ fontSize: 12, color: answer() === "Reject" ? color.primaryForeground : color.secondaryForeground }}>
-            Reject
+            拒绝
           </Text>
         </View>
         <View
           role="button"
-          accessibilityLabel="Toggle code length"
+          accessibilityLabel="切换码长"
           onPress={() => length.set(length() === 4 ? 6 : 4)}
           style={{
             paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8,
@@ -736,7 +736,7 @@ export function OneTimeCodeDemo() {
       </View>
       <OneTimeCode answer={answer()} length={length()} />
       <Text style={{ fontSize: 12, color: color.mutedForeground }}>
-        {`输入满 ${length()} 位后，${answer() === "Reject" ? "错码会抖一下并把数字排空" : "格子会融成一枚 Verified 胶囊"}。`}
+        {`输入满 ${length()} 位后，${answer() === "Reject" ? "错码会抖一下并把数字排空" : "格子会融成一枚「已验证」胶囊"}。`}
       </Text>
     </View>
   );

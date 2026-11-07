@@ -179,9 +179,9 @@ interface SnMode {
 }
 
 const MODES: SnMode[] = [
-	{ label: "Entire Screen", icon: "monitor" },
-	{ label: "Selected Window", icon: "square" },
-	{ label: "Selected Portion", icon: "focus" },
+	{ label: "整个屏幕", icon: "monitor" },
+	{ label: "所选窗口", icon: "square" },
+	{ label: "所选区域", icon: "focus" },
 ];
 
 interface SnOption {
@@ -190,9 +190,9 @@ interface SnOption {
 }
 
 const OPTIONS: SnOption[] = [
-	{ label: "Timer", icon: "clock" },
-	{ label: "Cursor", icon: "pointer" },
-	{ label: "Thumbnail", icon: "image" },
+	{ label: "计时器", icon: "clock" },
+	{ label: "光标", icon: "pointer" },
+	{ label: "缩略图", icon: "image" },
 ];
 
 // ---------------------------------------------------------------------------
@@ -377,8 +377,8 @@ export function SnapshotToolbar(props: {
 	// Snap
 	const snapped = signal(false);
 	const snapIcon = createAnimatedValue(0);
-	const labelCur = signal("Snap");
-	const labPrefix = signal("Snap");
+	const labelCur = signal("截图");
+	const labPrefix = signal("截图");
 	const labSuffix = signal("");
 	const labOld = signal("");
 	const labNew = signal("");
@@ -575,12 +575,12 @@ export function SnapshotToolbar(props: {
 		busy = true;
 		snapped.set(true);
 		setSnapIcon(true);
-		morphLabel("Snapped!");
+		morphLabel("已截图！");
 		props.onSnap?.();
 		holdTimer = setTimeout(() => {
 			snapped.set(false);
 			setSnapIcon(false);
-			morphLabel("Snap");
+			morphLabel("截图");
 			holdTimer = setTimeout(() => {
 				busy = false;
 			}, SN_MOTION.iconSwapDur + 40);
@@ -727,7 +727,7 @@ export function SnapshotToolbar(props: {
 			<View style={SN_WRAP}>
 				<Button
 					onPress={() => props.onClose?.()}
-					accessibilityLabel="Close"
+					accessibilityLabel="关闭"
 					style={SN_CLOSE}
 					activeStyle={press(0.95)}
 					focusStyle={FOCUS_ON_DARK}
@@ -736,7 +736,7 @@ export function SnapshotToolbar(props: {
 				</Button>
 
 				<View style={SN_BAR}>
-					<View style={SN_MODES} role="tablist" accessibilityLabel="Capture mode" onMouseLeave={hideTip}>
+					<View style={SN_MODES} role="tablist" accessibilityLabel="截图模式" onMouseLeave={hideTip}>
 						<View style={{ ...SN_PILL, width: tabW(), transform: [{ translateX: pillX }] }} />
 						{MODES.map((m, i) => (
 							<View
@@ -812,7 +812,7 @@ export function SnapshotToolbar(props: {
 					<View style={SN_OPT_WRAP}>
 						<Button
 							onPress={() => (menuOpen() ? closeMenu() : openMenu())}
-							accessibilityLabel="Options"
+							accessibilityLabel="选项"
 							style={{
 								...SN_OPT,
 								backgroundColor: menuOpen() ? SN.segFill : "transparent",
@@ -821,7 +821,7 @@ export function SnapshotToolbar(props: {
 							activeStyle={press(0.97)}
 							focusStyle={FOCUS_ON_DARK}
 						>
-							<Text style={SN_LABEL}>Options</Text>
+							<Text style={SN_LABEL}>选项</Text>
 							<Icons name="chevron-down" size={16} color={SN.muted} weight={2} />
 						</Button>
 
@@ -871,7 +871,7 @@ export function SnapshotToolbar(props: {
 
 					<Button
 						onPress={snap}
-						accessibilityLabel={snapped() ? "Snapped" : "Snap"}
+						accessibilityLabel={snapped() ? "已截图" : "截图"}
 						style={SN_CAP}
 						hoverStyle={{ backgroundColor: SN.accentHover }}
 						activeStyle={press(0.97)}

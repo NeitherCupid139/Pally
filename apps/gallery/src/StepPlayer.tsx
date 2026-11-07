@@ -457,14 +457,14 @@ export function StepPlayer(props: {
     <View
       testID={props.testID ?? "spl"}
       role="group"
-      accessibilityLabel={`Step ${at() + 1} of ${n}`}
+      accessibilityLabel={`第 ${at() + 1} 步，共 ${n} 步`}
       style={SPL_ROOT}
     >
       <View style={SPL_ROW}>
         <View
           testID="spl-next"
           role="button"
-          accessibilityLabel="Next step"
+          accessibilityLabel="下一步"
           onPress={next}
           hitSlop={DOT_HIT}
           focusStyle={{ boxShadow: FOCUS_RING }}
