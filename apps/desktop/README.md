@@ -39,7 +39,8 @@ Rust + AppKit。主窗口嵌入 NSH（[https://nsh.dev/](https://nsh.dev/)）的
    `~/.pally/ipc.json`（CLI 启动时写入，0600）；本机 TCP 优先，连不上且
    `ipc.json` 配了 `relay: { base, agent_device_id, token }` 时回退
    `{base}/c/{agent_device_id}/…` 的 HTTPS 数据面，带 `x-pally-token` /
-   `x-pally-device`，原生请求透传 `x-pally-native: 1`。读写超时各 10s。
+   `x-pally-device`，原生请求透传 `x-pally-native: 1`。读写超时默认各 10s；
+   语音转写 / 流式收尾走 `request_with_timeout`（最长 70s / 30s，等上游）。
 6. **宿主原生组件：只注册 `PallyBridge`**（`src/bridge.rs`）。它是 `0×0`
    隐形视图，也是 `native_components()` 里唯一的注册项。
    - 宿主 → 模块：后台线程每 2s 探测 `GET /v1/sync/latest`，事件 id 前进才
@@ -48,9 +49,12 @@ Rust + AppKit。主窗口嵌入 NSH（[https://nsh.dev/](https://nsh.dev/)）的
      连续失败退避到 10s。
    - 模块 → 宿主：`createTask`、`modelImportScan`、`modelImportApply`、
      `decideApproval`、`cancelTask`、`clearSession`、`taskDetail`、`steerTask`、
-     `suggestDecide`、`fedMarkRead`、`fedShare`、`connectorConnect`、`connectorDisconnect`；回推
+     `suggestDecide`、`fedMarkRead`、`fedShare`、`connectorConnect`、`connectorDisconnect`、
+     `settingsApi`（op 白名单含 `mcp.*` / `skills.*` / `asr.status` / `asr.config` /
+     `asr.key.set` / `asr.key.clear`）、`voiceStart` / `voiceStop`（语音输入，
+     ADR-0024：采集在本壳 `asr.rs`，转写在 CLI，回推
      `modelImports` / `modelImportDone` / `taskDetail` / `suggestDecided` / `connectorResult` /
-     `sessionCleared` / `fedShareResult`。`createTask` 走 `POST /v1/task/chat`：并入当前任务还是新建由 CLI 判定。
+     `sessionCleared` / `fedShareResult` / `voiceResult`）。`createTask` 走 `POST /v1/task/chat`：并入当前任务还是新建由 CLI 判定。
    - 审批决定只进原生界面：`decideApproval` 取该条详情后走 `panels.rs`。
    - 玻璃按钮、开关、搜索框、SF Symbol 等原生控件**不注册**。模块侧这些
      元素是空视图、`hasNative(...)` 为 false，图标由 `<Canvas>` 画 lucide、

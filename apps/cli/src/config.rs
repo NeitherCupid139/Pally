@@ -43,6 +43,8 @@ pub struct Config {
     pub connectors: ConnectorsConfig,
     /// 插件开关（ADR-0014）：编排者不重编也能关掉某个编译进来的插件。
     pub plugins: PluginsConfig,
+    /// 语音识别 provider 选择（ADR-0024）。Key 不在这里（Keychain）。
+    pub asr: crate::asr::AsrSettings,
 }
 
 /// `[connectors]` 配置段。
@@ -111,6 +113,7 @@ impl Default for Config {
             account: AccountConfig::default(),
             connectors: ConnectorsConfig::default(),
             plugins: PluginsConfig::default(),
+            asr: crate::asr::AsrSettings::default(),
         }
     }
 }
@@ -236,6 +239,7 @@ impl Config {
             account: Option<AccountConfig>,
             connectors: Option<ConnectorsConfig>,
             plugins: Option<PluginsConfig>,
+            asr: Option<crate::asr::AsrSettings>,
         }
         let fc: FileConfig = toml::from_str(&text)
             .map_err(|e| Error::config(format!("config.toml 解析失败：{e}")))?;
@@ -279,6 +283,9 @@ impl Config {
         }
         if let Some(v) = fc.plugins {
             self.plugins = v;
+        }
+        if let Some(v) = fc.asr {
+            self.asr = v;
         }
         Ok(())
     }
@@ -387,6 +394,65 @@ impl Config {
                 }
             }
         }
+        for (i, k) in keys.iter().enumerate() {
+            if !seen[i] {
+                out.push_str(&format!("{k} = \"{}\"\n", values[i]));
+            }
+        }
+        std::fs::write(&path, out)?;
+        Ok(())
+    }
+
+    /// 持久化语音识别选择（`POST /v1/asr/config`，ADR-0024）。
+    ///
+    /// 行级改写 `[asr]` 段内的 `provider` / `model` / `app_id` 三键，其余内容
+    /// （含注释）原样保留；没有 `[asr]` 段就在文件末尾追加一段。
+    /// Key 不落这里（只在 Keychain，`asr-api-key:<provider>`）。
+    pub fn save_asr(data_dir: &Path, provider: &str, model: &str, app_id: &str) -> Result<()> {
+        let path = data_dir.join("config.toml");
+        let existing = std::fs::read_to_string(&path).unwrap_or_default();
+        let keys = ["provider", "model", "app_id"];
+        let values = [provider.to_string(), model.to_string(), app_id.to_string()];
+        let mut seen = [false; 3];
+        let mut in_asr = false;
+        let mut section_seen = false;
+        let mut out = String::with_capacity(existing.len() + 128);
+        for line in existing.lines() {
+            let trimmed = line.trim();
+            if trimmed.starts_with('[') && trimmed.ends_with(']') {
+                // 离开 [asr] 段：把还没落过的键补在段尾。
+                if in_asr {
+                    for (i, k) in keys.iter().enumerate() {
+                        if !seen[i] {
+                            out.push_str(&format!("{k} = \"{}\"\n", values[i]));
+                            seen[i] = true;
+                        }
+                    }
+                }
+                in_asr = trimmed == "[asr]";
+                section_seen |= in_asr;
+            } else if in_asr {
+                let key = line
+                    .split_once('=')
+                    .map(|(k, _)| k.trim())
+                    .filter(|k| !k.starts_with('#'));
+                match key.and_then(|k| keys.iter().position(|want| *want == k)) {
+                    Some(i) if !seen[i] => {
+                        out.push_str(&format!("{} = \"{}\"\n", keys[i], values[i]));
+                        seen[i] = true;
+                        continue;
+                    }
+                    Some(_) => continue, // 重复键自愈：丢弃后写的
+                    None => {}
+                }
+            }
+            out.push_str(line);
+            out.push('\n');
+        }
+        if !section_seen {
+            out.push_str("\n[asr]\n");
+        }
+        // [asr] 是文件最后一段时，缺的键直接补到末尾（位置正确）。
         for (i, k) in keys.iter().enumerate() {
             if !seen[i] {
                 out.push_str(&format!("{k} = \"{}\"\n", values[i]));

@@ -24,8 +24,9 @@
 //   POST /v1/account/login/start { provider } | /v1/account/login/cancel | /v1/account/logout   （原生专用）
 //   GET  /v1/model/import/scan  POST /v1/model/import/apply
 //   GET  /v1/model/profiles   （全局默认 + 各助理可指派的模型 Profile，不含密钥）
-//   GET  /v1/asr/status   POST /v1/asr/model/download | /v1/asr/model/cancel
-//        | /v1/asr/model/delete | /v1/asr/transcribe   （原生专用）
+//   GET  /v1/asr/status   POST /v1/asr/config | /v1/asr/key/set | /v1/asr/key/clear
+//        | /v1/asr/session | /v1/asr/session/append | /v1/asr/session/finish
+//        | /v1/asr/session/cancel | /v1/asr/transcribe   （原生专用）
 //   GET  /v1/mcp/servers   POST /v1/mcp/server/save | /v1/mcp/server/remove | /v1/mcp/test
 //   GET  /v1/skills   POST /v1/skills/save | /v1/skills/remove | /v1/skills/toggle
 //   POST /v1/policy/evaluate
@@ -224,17 +225,27 @@ export interface SyncAcked {
  *        FeatureFlag = { plugin, id, label, enabled }   // 只影响壳 / UI 展示，不参与判定
  *        插件自己的端点在 /v1/x/<plugin_id>/…，不在本骨架内
  *
- * 本地语音识别（ADR-0024；原生专用——录音在壳侧采集，模块无音频 API）：
+ * 语音识别（云端多 provider，ADR-0024；原生专用——录音在壳侧采集，模块无音频 API）：
  *   GET  /v1/asr/status                -> AsrStatus
- *        AsrStatus = { state: "not_installed" | "downloading" | "ready" | "failed",
- *                      bytes?: number, total?: number, model_bytes?: number, error?: string }
- *   POST /v1/asr/model/download        -> AsrStatus   （幂等；已在下载 / 已就绪原样返回）
- *   POST /v1/asr/model/cancel          -> AsrStatus
- *   POST /v1/asr/model/delete          -> AsrStatus   （幂等）
+ *        AsrStatus = { provider: string | null, model: string | null, app_id: string,
+ *                      key_configured: boolean, catalog: AsrProviderInfo[] }
+ *        AsrProviderInfo = { id, label, default_model, needs_app_id, realtime, key_configured }
+ *        catalog 顺序即设置页展示顺序；provider 为 null = 未选择服务商。
+ *   POST /v1/asr/config   { provider, model?, app_id? } -> AsrStatus
+ *        切换服务商（写 config.toml [asr] 段 + 运行时覆盖，免重启）；provider 传空串
+ *        = 清除选择。未知 provider 500 internal。
+ *   POST /v1/asr/key/set   { provider, key } -> { ok }   // Key 只进 OS Keychain
+ *   POST /v1/asr/key/clear { provider } -> { ok }
+ *   POST /v1/asr/session                -> { session_id }   // 开流式会话
+ *        未配置 409 asr_not_configured；所选 provider 不支持流式 409
+ *        asr_realtime_unsupported（壳侧应改走 /v1/asr/transcribe）。
+ *   POST /v1/asr/session/append  { session_id, audio_base64 } -> { ok }
+ *        audio_base64：一批 16kHz 单声道 f32（[-1,1] 小端）样本（建议 ~100ms 一批）。
+ *   POST /v1/asr/session/finish  { session_id } -> { text }   // 20s 内收最终文本
+ *   POST /v1/asr/session/cancel  { session_id } -> { ok }
  *   POST /v1/asr/transcribe { audio_base64, sample_rate } -> { text }
- *        audio_base64：16kHz 单声道 f32（[-1,1] 小端）样本；模型未就绪 409
- *        asr_model_missing，采样率非 16000 / 非法 base64 400 asr_audio_invalid。
- *        音频只在内存转写，不落盘、不进日志。
+ *        整段文件转写（录完再转）；未配置 409 asr_not_configured，非法 base64
+ *        400 asr_audio_invalid。音频只发所选 provider：不落盘、不进日志。
  *
  * 本机资源（右侧工作面板「资源」页的只读事实；不含密钥，不碰 Keychain）：
  *   GET  /v1/resources                     -> { model, plugins: PluginInfo[], tools: ToolInfo[], storage, relay }

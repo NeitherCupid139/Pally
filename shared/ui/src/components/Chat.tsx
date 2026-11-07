@@ -24,8 +24,8 @@ import { type Bot } from "../data"
 import { KitPopover, StyledButton } from "../../../components/src/kit/kit"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { MenuBody } from "../../../components/src/kit/kit-navigation"
-import { bridgeStatus, liveTasks, type LiveTask } from "../bridge"
-import { requestTaskDetail, taskDetail, taskDetailLoading } from "../bridge"
+import { bridgeCommand, bridgeStatus, liveTasks, type LiveTask } from "../bridge"
+import { requestTaskDetail, taskDetail, taskDetailLoading, voiceResult } from "../bridge"
 import ActivityFeed from "./ActivityFeed"
 import { parseCliTaskTitle } from "./Tasks"
 import TaskDetailSheet from "./TaskDetailSheet"
@@ -350,12 +350,37 @@ function Composer(props: {
     props.onSend(text().trim(), "queue")
     text.set("")
   }
+  const startRec = () => {
+    voiceResult.set(null)
+    // 采集在宿主壳（麦克风），传输与转写在 CLI；这里是纯意图。
+    bridgeCommand("voiceStart")
+    rec.set(true)
+  }
   const stopRec = () => {
     rec.set(false)
-    // 语音转写要宿主听写能力（nsh 无录音/ASR API，P0 也没有）。这里**不编造
-    // 转写结果**，只说明真实状态——录音时长本身是真的。
-    notice.set(`已录制 ${secs()} 秒，但语音转写尚未接入，可以直接打字。`)
+    bridgeCommand("voiceStop") // 结果走 voiceResult 事件（见下）。
   }
+
+  // 转写结果回填输入框；失败如实提示，不编造文本。
+  effect(() => {
+    const r = voiceResult()
+    if (!r) return
+    if (r.phase === "start") {
+      if (!r.ok) {
+        rec.set(false)
+        notice.set(r.error || "无法开始录音")
+      }
+      return
+    }
+    if (!r.ok) {
+      notice.set(r.error || "转写失败")
+      return
+    }
+    const t = (r.text ?? "").trim()
+    if (t) text.update((cur) => (cur ? `${cur} ${t}` : t))
+    else notice.set("没有识别到内容，可以直接打字。")
+    voiceResult.set(null)
+  })
   // 「添加附件」已随假数据清理移除（2026-10-27）：NSH Picker 目前只有
   // 图片档且会话附件没有上传后端（conversation.* 未实现，见 COMPAT）。
   const pick = (k: "app" | "schedule") => {
@@ -562,7 +587,7 @@ function Composer(props: {
             else if (m === "cancel") {
               const t = props.runningTask?.()
               if (t) props.onStopTask?.(t.taskId)
-            } else rec.set(true)
+            } else startRec()
           }}
         />
       </View>

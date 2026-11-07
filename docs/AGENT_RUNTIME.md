@@ -336,6 +336,23 @@ base 的构建产物入口），或在后台启动本地 dev server（显式 `12
 
 **不改变契约**：`task.result` 仍是字符串，`TaskView` 字段没有变化；结构化数据只经任务结果流动。
 
+### 6.6 语音识别：云端多 provider（ADR-0024）
+
+录音采集在宿主壳（桌面 `apps/desktop/src/asr.rs`，AVAudioEngine tap → 16kHz 单声道），
+provider 选择、转写与流式会话都在 CLI（`apps/cli/src/asr/`）。本地 SenseVoice 推理已移除
+（连带全仓恢复「无 C 依赖」构建口径）。
+
+- **11 家 provider**（`asr/providers.rs` 常量表）：11 家文件转写（录完再转），其中 OpenAI /
+  SenseAudio / Deepgram / 火山引擎另支持流式（边录边转）。当前选择写 config.toml `[asr]` 段，
+  运行时覆盖免重启生效。
+- **Key 纪律**：API Key 只进 OS Keychain 具名条目 `asr-api-key:<provider>`，界面只写不读；
+  音频只发所选 provider，不落盘、不进日志；失败如实报错，不重试、不静默换 provider。
+- **端点**（全部 NativeOnly）：`GET /v1/asr/status`（配置 + catalog）、`POST /v1/asr/config`、
+  `POST /v1/asr/key/set | key/clear`、流式会话 `POST /v1/asr/session | session/append |
+  session/finish | session/cancel`、整段 `POST /v1/asr/transcribe`。
+- **壳侧降级**：`voiceStart` 时探能力位——支持流式开流式会话，否则照常录音、停止时整段转写；
+  同一个发送键无感切换，流式中途断掉同样降级。iOS 麦克风接线未做（桌面先行）。
+
 ---
 
 ## 7. Tool Registry / ToolExecutor

@@ -125,6 +125,7 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | P1.17 | 会话富卡片（ADR-0022） | 已完成（待人工验收） | 判据：任务结果里的 `map` / `stock` / `event` / `calendar` / `boarding` / `receipt` / `heart` / `focus` 围栏被 UI 严格解析为 `kind:"card"` 消息并渲染对应套件组件。地图（OSM Nominatim）与股市（Yahoo Finance chart）由 CLI 在落库前确定性补全，失败如实说明；日程 / 活动 / 登机牌 / 小票 / 心率只认真实来源，专注只带分钟数。地图底图瓦片放行 `tile.openstreetmap.org`；无新增工具 / 端点 / 桥命令 |
 
 | P1.18 | Bot 头像换几何 3D 动物（ADR-0023） | 已完成（待人工验收） | 判据：`Look` 改 `{ entity, color }`，头像数据由 `scripts/avatar-bake/bake.ts` 从 oneworks-ai/avatar（MIT）管线离线烘焙（10 只动物 × 睁眼 / 闭眼 / 思考三姿势，矩阵仿射进路径坐标归一化 420 stage 空间，产物 `shared/ui/src/avatars/data.ts` 约 350KB），运行时 `avatars/painter.tsx` 只做 `scale(size/420)` + 平色填充 + 裁剪 + 整身投影；眨眼与思考浮动走 AnimatedValue 原生通道，只在侧栏与聊天 typing 行启用，消息流保持静态。新建助理与引导第 5 步换动物选择网格（EntityPicker），氛围色语义入设置；存量 `pally.bots` 读入时确定性迁移（`normalizeLook`）。验证：`nsh check ui` 通过、headless 套件除既有失败例外全部通过、桌面壳重编通过；观感（尺寸矩阵 20–72px、动效节奏）留人工验收 |
+| P1.19 | 语音识别走云端多 Provider（ADR-0024） | 已完成（待人工验收） | 判据：设置 →「语音识别」里 11 家 provider（OpenAI / SenseAudio / Qwen / 火山 / Deepgram / Gemini / Groq / Fireworks / Mistral / ElevenLabs / OpenRouter）可选可配——Key 写进 CLI Keychain 具名条目 `asr-api-key:<provider>`、当前选择写 config.toml `[asr]` 段（运行时覆盖免重启），全部端点 NativeOnly。聊天发送键录音是真链路：桌面壳 AVAudioEngine tap 采集（16kHz），支持流式的 4 家（OpenAI / SenseAudio / Deepgram Flux / 火山 v3 sauc）边说边转，其余录完整段转写，失败/空结果如实提示；音频不落盘不进日志。本地 SenseVoice（sherpa-onnx C 绑定 + 239MB 模型下载）整体移除，全仓恢复「无 C 依赖」构建口径。**余项**：火山流式二进制协议待真实凭证联调（字段序按官方文档推得）；iOS 麦克风接线（桌面先行）；各家云端转写质量与延迟留人工实测 |
 
 ### 2.2 退出标准
 

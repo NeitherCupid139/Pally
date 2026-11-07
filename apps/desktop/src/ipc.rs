@@ -69,6 +69,18 @@ pub fn request(
     body: Option<&serde_json::Value>,
     native_only: bool,
 ) -> Result<serde_json::Value, String> {
+    request_with_timeout(ep, method, path, body, native_only, Duration::from_secs(10))
+}
+
+/// 同 [`request`]，但读写超时可调——语音转写 / 流式收尾要等上游，10s 不够。
+pub fn request_with_timeout(
+    ep: &Endpoint,
+    method: &str,
+    path: &str,
+    body: Option<&serde_json::Value>,
+    native_only: bool,
+    timeout: Duration,
+) -> Result<serde_json::Value, String> {
     // 本机优先（loopback 直连）；连不上且有云端 Relay 配置 → 走 HTTPS 回退
     // （P1.1 壳切云端端点：远端 agent 经 TunnelDO 暴露同一契约）。
     // 探测用的连接不复扔：直接拿它发请求（每请求少一次 TCP 握手——轮询一拍
@@ -96,8 +108,8 @@ pub fn request(
     req.push_str(&body);
 
     stream
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .and_then(|()| stream.set_write_timeout(Some(Duration::from_secs(10))))
+        .set_read_timeout(Some(timeout))
+        .and_then(|()| stream.set_write_timeout(Some(timeout)))
         .map_err(|e| e.to_string())?;
     stream
         .write_all(req.as_bytes())

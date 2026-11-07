@@ -742,6 +742,12 @@ impl NativeComponent for PallyBridge {
                     "skills.save" => ("POST", "/v1/skills/save".into()),
                     "skills.remove" => ("POST", "/v1/skills/remove".into()),
                     "skills.toggle" => ("POST", "/v1/skills/toggle".into()),
+                    // 语音识别（ADR-0024）：provider 配置 + 密钥（Key 仍只进 CLI 的
+                    // Keychain，本壳不落任何明文）。
+                    "asr.status" => ("GET", "/v1/asr/status".into()),
+                    "asr.config" => ("POST", "/v1/asr/config".into()),
+                    "asr.key.set" => ("POST", "/v1/asr/key/set".into()),
+                    "asr.key.clear" => ("POST", "/v1/asr/key/clear".into()),
                     _ => {
                         let payload = json!({
                             "ok": false,
@@ -778,9 +784,184 @@ impl NativeComponent for PallyBridge {
                     });
                 });
             }
+            // 语音输入（ADR-0024）：麦克风采集在本壳（asr.rs），传输与转写在
+            // CLI。先探流式能力：支持 → 开流式会话边录边喂；不支持/未配置 →
+            // 照常录音，停止时整段转写（CLI 的错误到时如实带回模块）。
+            "voiceStart" => {
+                if let Err(e) = crate::asr::start() {
+                    let payload = json!({ "ok": false, "phase": "start", "error": e });
+                    ctx_emit(&self.ctx, "voiceResult", &payload);
+                    return;
+                }
+                // 先占位：stop 若先到（极端快），按文件路径收尾，不留孤儿。
+                *VOICE.lock().expect("voice state") = Some(VoiceState::default());
+                let ctx = self.ctx.clone();
+                std::thread::spawn(move || {
+                    let ep = ipc::Endpoint::discover().ok();
+                    // 探当前 provider 的流式能力并开会话（两步都失败就回落文件转写）。
+                    let mut streaming = false;
+                    let mut session_id: Option<String> = None;
+                    if let Some(ep) = &ep {
+                        if let Ok(v) = ipc::request(ep, "GET", "/v1/asr/status", None, true) {
+                            let provider = v["data"]["provider"].as_str().unwrap_or("").to_string();
+                            let realtime = v["data"]["catalog"]
+                                .as_array()
+                                .and_then(|a| {
+                                    a.iter()
+                                        .find(|p| p["id"].as_str() == Some(provider.as_str()))
+                                        .and_then(|p| p["realtime"].as_bool())
+                                })
+                                .unwrap_or(false);
+                            if realtime && !provider.is_empty() {
+                                if let Ok(v) =
+                                    ipc::request(ep, "POST", "/v1/asr/session", None, true)
+                                {
+                                    session_id =
+                                        v["data"]["session_id"].as_str().map(str::to_string);
+                                    streaming = session_id.is_some();
+                                }
+                            }
+                        }
+                    }
+                    *VOICE.lock().expect("voice state") = Some(VoiceState {
+                        session_id: session_id.clone(),
+                    });
+                    // 泵：~100ms 一批喂增量；录音满 60s 自动收尾。
+                    loop {
+                        std::thread::sleep(std::time::Duration::from_millis(100));
+                        if !crate::asr::is_recording() {
+                            return; // 用户已停：voiceStop 的线程负责收尾。
+                        }
+                        if crate::asr::elapsed().is_some_and(|d| d >= crate::asr::MAX_DURATION) {
+                            let payload = voice_stop_sequence();
+                            ctx_emit(&ctx, "voiceResult", &payload);
+                            return;
+                        }
+                        if streaming {
+                            let Some(sid) = session_id.clone() else {
+                                continue;
+                            };
+                            let samples = crate::asr::drain_pending();
+                            if samples.is_empty() {
+                                continue;
+                            }
+                            let Some(ep) = &ep else { continue };
+                            let body = json!({
+                                "session_id": sid,
+                                "audio_base64": b64_samples(&samples),
+                            });
+                            if ipc::request(ep, "POST", "/v1/asr/session/append", Some(&body), true)
+                                .is_err()
+                            {
+                                // 流断了：降级为「录完再转」，别让录音白录。
+                                streaming = false;
+                                *VOICE.lock().expect("voice state") =
+                                    Some(VoiceState { session_id: None });
+                            }
+                        }
+                    }
+                });
+            }
+            "voiceStop" => {
+                let ctx = self.ctx.clone();
+                std::thread::spawn(move || {
+                    let payload = voice_stop_sequence();
+                    ctx_emit(&ctx, "voiceResult", &payload);
+                });
+            }
             _ => {}
         }
     }
+}
+
+// ---------- 语音输入（voiceStart / voiceStop） ----------
+
+/// 一次语音会话的壳侧状态：`session_id` 非空 = 正走 CLI 流式会话
+///（流式中途断掉即清空，收尾自动走整段转写）。
+#[derive(Default)]
+struct VoiceState {
+    session_id: Option<String>,
+}
+
+static VOICE: std::sync::Mutex<Option<VoiceState>> = std::sync::Mutex::new(None);
+
+/// f32 样本 → base64（16kHz 单声道小端），CLI 音频通道的统一口径。
+fn b64_samples(samples: &[f32]) -> String {
+    use base64::Engine as _;
+    let mut bytes = Vec::with_capacity(samples.len() * 4);
+    for s in samples {
+        bytes.extend_from_slice(&s.to_le_bytes());
+    }
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
+/// 在后台线程执行「停止录音 → 转写 → 组结果 payload」。
+/// 流式会话：补发残余样本再 finish；否则整段 `/v1/asr/transcribe`。
+/// 两者的错误都如实放进 `error`（不静默降级重试）。
+fn voice_stop_sequence() -> serde_json::Value {
+    let state = VOICE.lock().expect("voice state").take();
+    let mut payload = json!({ "ok": false, "phase": "stop" });
+    let samples = match crate::asr::stop_and_collect() {
+        Ok(s) => s,
+        Err(e) => {
+            payload["error"] = json!(e);
+            return payload;
+        }
+    };
+    let Ok(ep) = ipc::Endpoint::discover() else {
+        payload["error"] = json!("本机 pally 未连接（先启动 pally serve）");
+        return payload;
+    };
+    let streaming = state.and_then(|s| s.session_id);
+    if let Some(sid) = streaming {
+        let rest = crate::asr::drain_pending();
+        if !rest.is_empty() {
+            let body = json!({ "session_id": sid, "audio_base64": b64_samples(&rest) });
+            let _ = ipc::request(&ep, "POST", "/v1/asr/session/append", Some(&body), true);
+        }
+        match ipc::request_with_timeout(
+            &ep,
+            "POST",
+            "/v1/asr/session/finish",
+            Some(&json!({ "session_id": sid })),
+            true,
+            std::time::Duration::from_secs(30),
+        ) {
+            Ok(v) => {
+                payload["ok"] = json!(true);
+                payload["text"] = v["data"]["text"].clone();
+            }
+            Err(e) => payload["error"] = json!(e),
+        }
+    } else {
+        let Some(samples) = samples else {
+            payload["error"] = json!("没有录到音频");
+            return payload;
+        };
+        match ipc::request_with_timeout(
+            &ep,
+            "POST",
+            "/v1/asr/transcribe",
+            Some(&json!({
+                "audio_base64": b64_samples(&samples),
+                "sample_rate": 16000
+            })),
+            true,
+            std::time::Duration::from_secs(70),
+        ) {
+            Ok(v) => {
+                payload["ok"] = json!(true);
+                payload["text"] = v["data"]["text"].clone();
+            }
+            Err(e) => payload["error"] = json!(e),
+        }
+    }
+    payload
+}
+
+/// emit 统一包成 JSON 字符串（桥事件的既有约定）。
+fn ctx_emit(ctx: &ComponentContext, event: &str, payload: &serde_json::Value) {
+    ctx.emit(event, serde_json::Value::String(payload.to_string()));
 }
 
 // ---------- 轮询 ----------

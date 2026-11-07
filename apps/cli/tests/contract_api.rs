@@ -583,14 +583,19 @@ async fn schedule_reports_settled_tasks() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn asr_endpoints_shape_and_model_gate() {
+async fn asr_endpoints_shape_and_config_gate() {
     let (rt, addr, _tmp) = serve().await;
     let token = rt.instance_token.clone();
 
-    // 未下载模型：状态 not_installed，转写明确拒绝（asr_model_missing）。
+    // 默认未配置：provider 为 null、catalog 11 家；转写明确拒绝（asr_not_configured）。
     let (status, v) = http(&addr, "GET", "/v1/asr/status", &token, None, true).await;
     assert_eq!(status, 200, "{v}");
-    assert_eq!(v["data"]["state"], "not_installed", "{v}");
+    assert_eq!(v["data"]["provider"], serde_json::Value::Null, "{v}");
+    assert_eq!(
+        v["data"]["catalog"].as_array().map(|a| a.len()),
+        Some(11),
+        "{v}"
+    );
 
     let body = serde_json::json!({
         "audio_base64": base64::Engine::encode(
@@ -599,26 +604,71 @@ async fn asr_endpoints_shape_and_model_gate() {
         ),
         "sample_rate": 16000,
     });
-    let (status, v) =
-        http(&addr, "POST", "/v1/asr/transcribe", &token, Some(&body), true).await;
+    let (status, v) = http(
+        &addr,
+        "POST",
+        "/v1/asr/transcribe",
+        &token,
+        Some(&body),
+        true,
+    )
+    .await;
     assert_eq!(status, 409, "{v}");
-    assert_eq!(v["error"]["code"], "asr_model_missing", "{v}");
+    assert_eq!(v["error"]["code"], "asr_not_configured", "{v}");
 
-    // delete 幂等：未安装时删除也返回 ok + not_installed。
-    let (status, v) = http(&addr, "POST", "/v1/asr/model/delete", &token, None, true).await;
+    // 切换 provider（不写 Key，避免碰真实 Keychain）：状态反映选择，转写仍在闸门被拦。
+    let (status, v) = http(
+        &addr,
+        "POST",
+        "/v1/asr/config",
+        &token,
+        Some(&serde_json::json!({"provider": "openai"})),
+        true,
+    )
+    .await;
     assert_eq!(status, 200, "{v}");
-    assert_eq!(v["data"]["state"], "not_installed", "{v}");
+    assert_eq!(v["data"]["provider"], "openai", "{v}");
+    assert_eq!(v["data"]["key_configured"], false, "{v}");
+    let (status, v) = http(
+        &addr,
+        "POST",
+        "/v1/asr/transcribe",
+        &token,
+        Some(&body),
+        true,
+    )
+    .await;
+    assert_eq!(status, 409, "{v}");
+    assert_eq!(v["error"]["code"], "asr_not_configured", "{v}");
+
+    // 未知 provider：明确报错（Error::config → 500 internal 信封）。
+    let (status, v) = http(
+        &addr,
+        "POST",
+        "/v1/asr/config",
+        &token,
+        Some(&serde_json::json!({"provider": "nope"})),
+        true,
+    )
+    .await;
+    assert_eq!(status, 500, "{v}");
 
     // 原生专用：模块直连（无 native 头）→ 403 native_only。
     let (status, v) = http(&addr, "GET", "/v1/asr/status", &token, None, false).await;
     assert_eq!(status, 403, "{v}");
     assert_eq!(v["error"]["code"], "native_only", "{v}");
 
-    // 非法采样率在模型就绪前被状态闸门拦下（不触达解码）——这里只验证
-    // 非法 base64 在模型就绪前同样走 asr_model_missing（顺序：先状态后解码）。
+    // 非法 base64 在配置闸门之后才检查：未配 Key 时同样走 asr_not_configured。
     let bad = serde_json::json!({ "audio_base64": "不是base64!!", "sample_rate": 16000 });
-    let (status, v) =
-        http(&addr, "POST", "/v1/asr/transcribe", &token, Some(&bad), true).await;
+    let (status, v) = http(
+        &addr,
+        "POST",
+        "/v1/asr/transcribe",
+        &token,
+        Some(&bad),
+        true,
+    )
+    .await;
     assert_eq!(status, 409, "{v}");
-    assert_eq!(v["error"]["code"], "asr_model_missing", "{v}");
+    assert_eq!(v["error"]["code"], "asr_not_configured", "{v}");
 }

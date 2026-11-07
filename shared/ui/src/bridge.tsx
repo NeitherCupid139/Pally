@@ -433,9 +433,9 @@ export type SettingsOp =
   | "skills.remove"
   | "skills.toggle"
   | "asr.status"
-  | "asr.download"
-  | "asr.cancel"
-  | "asr.delete"
+  | "asr.config"
+  | "asr.key.set"
+  | "asr.key.clear"
 
 /** 设置页展示用的 MCP server（env / header 只给键名，值不外泄）。 */
 export interface McpServerInfo {
@@ -448,12 +448,40 @@ export interface McpServerInfo {
   header_keys?: string[]
 }
 
-/** 本地语音识别状态（`GET /v1/asr/status` 的 `data`，ADR-0024）。 */
-export type AsrStatus =
-  | { state: "not_installed" }
-  | { state: "downloading"; bytes: number; total: number }
-  | { state: "ready"; model_bytes: number }
-  | { state: "failed"; error: string }
+/** 一家语音识别 provider（`GET /v1/asr/status` 的 catalog 行，ADR-0024）。 */
+export interface AsrProviderInfo {
+  id: string
+  label: string
+  default_model: string
+  /** 除 API Key 外还需要 App ID（火山引擎）。 */
+  needs_app_id: boolean
+  /** 支持流式（边说边出字）；否则录完再转。 */
+  realtime: boolean
+  key_configured: boolean
+}
+
+/** 语音识别配置状态（`GET /v1/asr/status` 的 `data`；不含任何密钥明文）。 */
+export interface AsrStatus {
+  /** 当前选中的 provider；null = 未选择。 */
+  provider: string | null
+  /** 自定义模型；null = 用 provider 默认。 */
+  model: string | null
+  /** 火山引擎的 App ID（公开值）。 */
+  app_id: string
+  key_configured: boolean
+  catalog: AsrProviderInfo[]
+}
+
+/** 一次录音会话的结果（壳 `voiceResult` 事件；text 为空 = 没识别到内容）。 */
+export interface VoiceResult {
+  ok: boolean
+  phase: "start" | "stop"
+  text?: string
+  error?: string
+}
+
+/** 最近一次录音会话的结果（Chat 消费；读后可置回 null）。 */
+export const voiceResult = signal<VoiceResult | null>(null)
 
 /** Skill 指令包。 */
 export interface SkillInfo {
@@ -513,10 +541,11 @@ const PallyBridge = nativeComponent<
     sessionCleared: string
     fedShareResult: string
     settingsResult: string
+    voiceResult: string
   }
 >("PallyBridge", {
   props: [],
-  events: ["snapshot", "heartbeat", "modelImports", "modelProfiles", "modelImportDone", "taskDetail", "connectorResult", "accountResult", "sessionCleared", "fedShareResult", "settingsResult"],
+  events: ["snapshot", "heartbeat", "modelImports", "modelProfiles", "modelImportDone", "taskDetail", "connectorResult", "accountResult", "sessionCleared", "fedShareResult", "settingsResult", "voiceResult"],
 })
 
 type BridgeRef = { command?: (name: string, args?: unknown) => void }
@@ -945,6 +974,14 @@ export function PallyBridgeView() {
         /* 坏帧丢弃 */
       }
     },
+    onVoiceResult: (data: string) => {
+      try {
+        const r = JSON.parse(data) as VoiceResult
+        voiceResult.set(r && typeof r === "object" ? r : null)
+      } catch {
+        /* 坏帧丢弃 */
+      }
+    },
     style: { position: "absolute", width: 0, height: 0, opacity: 0 },
   })
 }
@@ -971,7 +1008,9 @@ export function bridgeCommand(
     | "accountLoginCancel"
     | "accountLogout"
     | "previewArtifact"
-    | "settingsApi",
+    | "settingsApi"
+    | "voiceStart"
+    | "voiceStop",
   args?: unknown,
 ) {
   ref?.command?.(name, args)

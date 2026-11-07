@@ -43,7 +43,7 @@ pub struct Runtime {
     pub connectors: Arc<crate::connectors::Connectors>,
     /// 运行中任务的取消令牌表。
     pub signals: Arc<SignalMap>,
-    /// 本地语音识别（SenseVoice-small，ADR-0024）：模型管理与转写。
+    /// 语音识别（云端多 provider，ADR-0024）：转写与流式会话。
     pub asr: Arc<crate::asr::AsrManager>,
     /// 实例密钥：签发/校验连接票据（P0.12）。与 ipc.token 互相独立。
     instance_key: Vec<u8>,
@@ -129,8 +129,11 @@ impl Runtime {
             config.log_body,
         ));
 
-        // 先取 data_dir 再移动 config：ASR 模型管理器也依赖 data_dir。
-        let asr = Arc::new(crate::asr::AsrManager::new(&config.data_dir));
+        // 先取 data_dir 再移动 config：ASR 管理器要 data_dir（写 [asr] 段）与配置。
+        let asr = Arc::new(crate::asr::AsrManager::new(
+            &config.data_dir,
+            config.asr.clone(),
+        ));
         Ok(Self {
             // 先取 data_dir 再移动 config（字段求值按书写顺序）。
             instance_key: crate::device::load_or_create_instance_key(&config.data_dir)?,
