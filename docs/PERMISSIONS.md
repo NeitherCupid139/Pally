@@ -163,7 +163,7 @@ pub fn is_expired(&self, now: i64) -> bool {
 | `federation.grant` | R3 | 跨 Bot 授权 |
 
 工具名到动作类别的映射（`tools::tool_action`）：`read`→`fs.read`、`ls`→`fs.list`、`grep`→`fs.grep`、
-`find`→`fs.find`、`write`→`fs.write`、`edit`→`fs.edit`、`bash`→`shell.exec`、`weather_fetch`→`weather.read`、
+`find`→`fs.find`、`write`→`fs.write`、`edit`→`fs.edit`、`bash`→`shell.exec`、
 `photos_recent`/`music_now_playing`/`notes_list`/`mood_check`/`heart_rate_check`/`sleep_check`→`connector.read`、`spend_log`→`spend.log`、`spend_summary`→`spend.read`、`health_import`→`health.write`、`mcp__*`→`mcp.call`，其余工具名即动作类别。
 
 三个必须知道的口径问题：
@@ -171,7 +171,7 @@ pub fn is_expired(&self, now: i64) -> bool {
 1. **`shell.exec` 是 R2。** 任意命令不是「可逆本地操作」，也不属于「高影响副作用」；命中敏感 /
    不可逆标记时才上调 R3。`pally policy show` 的文案与此一致，判定永远以 `BASE_RULES` + 上调为准。
 2. `Registry` 按工具名推导 `declared_risk`（`read`/`ls`/`grep`/`find`/`mail_list`/`mail_read` = R0，
-   `write`/`edit`/`weather_fetch`/`photos_recent`/`music_now_playing`/`notes_list`/`mood_check`/`heart_rate_check`/`sleep_check`/`spend_log`/`spend_summary`/`health_import` = R1，`bash`/`mail_send` = R2，其余 = R1），它是判定的**下限**，只能抬不能压，详见 §4.4。
+   `write`/`edit`/`photos_recent`/`music_now_playing`/`notes_list`/`mood_check`/`heart_rate_check`/`sleep_check`/`spend_log`/`spend_summary`/`health_import` = R1，`bash`/`mail_send` = R2，其余 = R1），它是判定的**下限**，只能抬不能压，详见 §4.4。
 3. 前缀匹配意味着**新增动作必须显式分级**：任何以 `fs.read` 开头的新动作都会被当成 R0，
    任何以 `audit.` 开头的新动作同理。新增工具或动作类别时，先补 `BASE_RULES` 再加工具。
 

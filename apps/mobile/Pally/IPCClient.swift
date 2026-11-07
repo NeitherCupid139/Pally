@@ -299,7 +299,7 @@ final class IPCClient {
         completion: @escaping (Result<Void, IPCError>) -> Void
     ) {
         var body: [String: Any] = [
-            "schema_version": 1,
+            "schema_version": 2,
             "idempotency_key": "decide-\(approvalId)-\(approved ? "approve" : "deny")",
             "client": "ios-native",
             "approval_id": approvalId,
@@ -341,7 +341,7 @@ final class IPCClient {
 
     func setSecret(_ value: String, completion: @escaping (Result<Void, IPCError>) -> Void) {
         let body: [String: Any] = [
-            "schema_version": 1,
+            "schema_version": 2,
             "idempotency_key": "secret-set-\(Int(Date().timeIntervalSince1970 * 1000))",
             "client": "ios-native",
             "value": value,
@@ -356,7 +356,7 @@ final class IPCClient {
 
     func clearSecret(completion: @escaping (Result<Void, IPCError>) -> Void) {
         let body: [String: Any] = [
-            "schema_version": 1,
+            "schema_version": 2,
             "idempotency_key": "secret-clear-\(Int(Date().timeIntervalSince1970 * 1000))",
             "client": "ios-native",
         ]
@@ -386,7 +386,7 @@ final class IPCClient {
         id: String, completion: @escaping (Result<[String: Any], IPCError>) -> Void
     ) {
         let body: [String: Any] = [
-            "schema_version": 1,
+            "schema_version": 2,
             "idempotency_key": "model-import-\(id)-\(Int(Date().timeIntervalSince1970 * 1000))",
             "client": "ios-bridge",
             "id": id,
@@ -480,7 +480,7 @@ final class IPCClient {
             title = prompt
         }
         let body: [String: Any] = [
-            "schema_version": 1,
+            "schema_version": 2,
             // 稳定幂等键：同一（bot, prompt, mode）重试复用，避免重复建任务。
             "idempotency_key": "bridge-chat-\(Int(Date().timeIntervalSince1970 / 60))-\(stableHash("\(botId ?? ""):\(prompt):\(mode)"))",
             "client": "ios-bridge",
@@ -510,7 +510,7 @@ final class IPCClient {
     /// 清除某任务的对话 session（UI `clearSession`）。
     func clearSession(_ taskId: String, completion: @escaping (Result<Void, IPCError>) -> Void) {
         let body: [String: Any] = [
-            "schema_version": 1,
+            "schema_version": 2,
             "idempotency_key": "clear-session-\(taskId)",
             "client": "ios-bridge",
             "task_id": taskId,
@@ -547,7 +547,7 @@ final class IPCClient {
     /// 取消任务（UI `cancelTask`）。
     func cancelTask(_ taskId: String, completion: @escaping (Result<Void, IPCError>) -> Void) {
         let body: [String: Any] = [
-            "schema_version": 1,
+            "schema_version": 2,
             "idempotency_key": "cancel-\(taskId)-\(nowMs())",
             "client": "ios-bridge",
             "task_id": taskId,
@@ -563,7 +563,7 @@ final class IPCClient {
     /// 引导运行中的任务（UI `steerTask`）。
     func steerTask(_ taskId: String, completion: @escaping (Result<Void, IPCError>) -> Void) {
         let body: [String: Any] = [
-            "schema_version": 1,
+            "schema_version": 2,
             "idempotency_key": "steer-\(taskId)-\(nowMs())",
             "client": "ios-bridge",
             "task_id": taskId,
@@ -667,7 +667,7 @@ final class IPCClient {
         id: String, decision: String, completion: @escaping (Result<Void, IPCError>) -> Void
     ) {
         let body: [String: Any] = [
-            "schema_version": 1,
+            "schema_version": 2,
             "idempotency_key": "suggest-\(id)-\(nowMs())",
             "client": "ios-native",
             "id": id,
@@ -684,7 +684,7 @@ final class IPCClient {
     /// 联邦收件箱条目标记已读（UI `fedMarkRead`；不删除数据）。
     func fedMarkRead(_ messageId: String, completion: @escaping (Result<Void, IPCError>) -> Void) {
         let body: [String: Any] = [
-            "schema_version": 1,
+            "schema_version": 2,
             "idempotency_key": "fed-mark-\(messageId)-\(nowMs())",
             "client": "ios-bridge",
             "message_id": messageId,
@@ -716,7 +716,7 @@ final class IPCClient {
         completion: @escaping (Result<[String: Any], IPCError>) -> Void
     ) {
         let body: [String: Any] = [
-            "schema_version": 1,
+            "schema_version": 2,
             "idempotency_key": "fed-share-\(nowMs())",
             "client": "ios-bridge",
             "peers": peers,
@@ -741,7 +741,7 @@ final class IPCClient {
         completion: @escaping (Result<[String: Any], IPCError>) -> Void
     ) {
         let body: [String: Any] = [
-            "schema_version": 1,
+            "schema_version": 2,
             "idempotency_key": "health-sync-\(nowMs())",
             "client": "ios-bridge",
             "metric": metric,
@@ -766,20 +766,19 @@ final class IPCClient {
         }
     }
 
-    /// `GET /v1/weather?city=&days=` —— 只读天气事实（CLI 侧聚合 open-meteo）。
-    /// 会话鉴权即可（非原生专用）：模块要看的天气数据没有特权。
-    func weather(
-        city: String,
-        days: Int,
-        completion: @escaping (Result<[String: Any], IPCError>) -> Void
+    /// 设置页 MCP / 技能配置的通用通道：宿主把 op 映射成 v1 端点与 body，
+    /// 原样取回 `data`（数组 / 对象皆可），失败如实带回 message。
+    /// 与桌面桥同纪律：nativeOnly = true（模块本身没有 loopback 能力）。
+    func settingsRequest(
+        method: String,
+        path: String,
+        body: [String: Any]?,
+        completion: @escaping (Result<Any, IPCError>) -> Void
     ) {
-        // 城市名可能是中文或带空格：只留 ASCII 字母数字，其余按 UTF-8 百分号编码。
-        let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
-        let encoded = city.addingPercentEncoding(withAllowedCharacters: allowed) ?? city
-        request("GET", "v1/weather?city=\(encoded)&days=\(days)", nativeOnly: false) { result in
+        request(method, path, body: body, nativeOnly: true) { result in
             switch result {
             case .failure(let e): completion(.failure(e))
-            case .success(let obj): completion(.success((obj["data"] as? [String: Any]) ?? [:]))
+            case .success(let obj): completion(.success(obj["data"] ?? NSNull()))
             }
         }
     }

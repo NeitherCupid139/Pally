@@ -44,7 +44,7 @@ export type WeatherIcon = "sun" | "cloud" | "rain" | "bolt"
 /** 天空档（CLI `weather` 端点的 `sky` 字段；按 WMO 代码归类）。 */
 export type WeatherSky = "clear" | "cloudy" | "rain" | "storm"
 
-/** 一天的预报（`GET /v1/weather` 的 `days[i]`；数字都是真实工具结果）。 */
+/** 一天的预报（模型搜索后产出的 `days[i]`；数字都是真实结果）。 */
 export interface WeatherDayView {
   /** 日名全称（「11 月 7 日」）。 */
   day: string
@@ -60,7 +60,7 @@ export interface WeatherDayView {
   lo: number
 }
 
-/** 实况（`GET /v1/weather` 的 `current`；拿不到的数值是 null，不补数）。 */
+/** 实况（模型产出的 `current`；拿不到的数值是 null，不补数）。 */
 export interface WeatherCurrent {
   temp: number | null
   feels_like: number | null
@@ -71,7 +71,7 @@ export interface WeatherCurrent {
   text: string
 }
 
-/** `GET /v1/weather` 的返回数据（宿主桥原样递进来）。 */
+/** 天气卡的数据（```weather 围栏内由模型产出的结构化对象）。 */
 export interface WeatherView {
   place: string
   source: string
@@ -88,8 +88,14 @@ type MessageBody = {
   id: string
   kind: "bot"
   text: string
-} | { id: string; kind: "system"; text: string } | {
-  /** 天气卡：宿主取回的真实天气（CLI `GET /v1/weather`）。 */
+} | {
+  id: string
+  kind: "system"
+  text: string
+  /** 失败任务可重试：携带原始 prompt，点击「重试」据此重发一次任务。 */
+  retry?: { text: string }
+} | {
+  /** 天气卡：模型经搜索产出的结构化天气数据（```weather 围栏）。 */
   id: string
   kind: "weather"
   /** 请求的城市（模型原话里的名字）。 */

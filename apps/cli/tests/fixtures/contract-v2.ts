@@ -15,7 +15,6 @@
 //   GET  /v1/plugins
 //   GET  /v1/resources
 //   GET  /v1/deliverables
-//   GET  /v1/weather?city=&days=            （天气；只读，需鉴权，非原生专用）
 //   GET  /v1/approval/list   POST /v1/approval/decide
 //   GET  /v1/secret/status   POST /v1/secret/set | /v1/secret/clear
 //   POST /v1/device/register | /v1/device/revoke | /v1/device/heartbeat | /v1/device/pubkey
@@ -25,6 +24,8 @@
 //   POST /v1/account/login/start { provider } | /v1/account/login/cancel | /v1/account/logout   （原生专用）
 //   GET  /v1/model/import/scan  POST /v1/model/import/apply
 //   GET  /v1/model/profiles   （全局默认 + 各助理可指派的模型 Profile，不含密钥）
+//   GET  /v1/mcp/servers   POST /v1/mcp/server/save | /v1/mcp/server/remove | /v1/mcp/test
+//   GET  /v1/skills   POST /v1/skills/save | /v1/skills/remove | /v1/skills/toggle
 //   POST /v1/policy/evaluate
 //   GET  /v1/connectors   POST /v1/connector/connect | /v1/connector/disconnect
 //        connect 请求体：{ id, auth?: "oauth-browser"|"oauth"|"password", email?,
@@ -44,7 +45,7 @@ export type TaskState =
   | "rejected" | "interrupted"
 
 export interface RequestMeta {
-  schema_version: 1
+  schema_version: 2
   idempotency_key?: string
   client?: string
 }
@@ -61,14 +62,14 @@ export interface TaskView {
 }
 /** task.continue —— 并入已有任务续跑；task.session.clear —— 清除对话 session */
 export interface TaskContinue {
-  schema_version: 1
+  schema_version: 2
   idempotency_key?: string
   client?: string
   task_id: string
   message: string
 }
 export interface TaskSessionClear {
-  schema_version: 1
+  schema_version: 2
   idempotency_key?: string
   client?: string
   task_id: string
@@ -78,7 +79,7 @@ export interface TaskSessionCleared {
   cleared: boolean
 }
 export interface TaskChat {
-  schema_version: 1
+  schema_version: 2
   idempotency_key?: string
   client?: string
   prompt: string
@@ -172,43 +173,6 @@ export interface SyncAcked {
   position: number
 }
 
-/** 天气（`GET /v1/weather`）—— 只读，需鉴权，非原生专用；数据源 Open-Meteo，免 Key */
-export type WeatherIcon = "sun" | "cloud" | "rain" | "bolt"
-export type WeatherSky = "clear" | "cloudy" | "rain" | "storm"
-
-export interface WeatherCurrent {
-  /** 数值缺失为 null（不编造） */
-  temp: number | null
-  feels_like: number | null
-  humidity: number | null
-  wind_kph: number | null
-  /** WMO 天气码 */
-  code: number | null
-  /** 中文短描述，如「雷阵雨」 */
-  text: string
-}
-
-export interface WeatherDay {
-  /** 「11 月 7 日」 */
-  day: string
-  /** 「今天」/「周五」 */
-  tab: string
-  icon: WeatherIcon
-  sky: WeatherSky
-  cond: string
-  /** 当天用实况温度（缺省用当日最高），未来天用 hi */
-  t: number
-  hi: number
-  lo: number
-}
-
-export interface WeatherView {
-  place: string
-  source: "open-meteo"
-  current: WeatherCurrent
-  days: WeatherDay[]
-}
-
 /**
  * 原生专用接口（宿主壳请求时带 `x-pally-native: 1`）：
  *   POST /v1/approval/decide   ApprovalDecide  -> ApprovalView
@@ -275,13 +239,6 @@ export interface WeatherView {
  *        DevServer = { url, task_id, task_title, created_at }
  *        dev_servers 只收任务最终回复里的回环字面地址（http://127.0.0.1:<port>/ 或
  *        http://[::1]:<port>/，显式端口）；localhost / 0.0.0.0 / 局域网 / https 不列。
- *
- * 天气（只读，需鉴权，非原生专用；数据源 Open-Meteo，免 Key）：
- *   GET  /v1/weather?city=<urlencoded>&days=<1..7>   -> WeatherView
- *        缺 days = 1；超出 1..=7 钳到边界；city 为空 → 400 bad_request；
- *        查不到城市 / 网络失败 → err（internal，message 如实带原因）；
- *        形状见上方 WeatherView / WeatherCurrent / WeatherDay 三个 interface
- *        （数值缺失一律 null，不编造）。
  *
  * 主动服务建议（P1.4/P1.5，仅 [proactive] enabled 时有内容）：
  *   GET  /v1/suggest/list?limit=             -> SuggestionView[]

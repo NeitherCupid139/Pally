@@ -19,7 +19,6 @@ import {
 import {
 	CheckboxDemo,
 	CheckboxGroupDemo,
-	ControlFieldDemo,
 	DescriptionDemo,
 	ErrorMessageDemo,
 	FieldErrorDemo,
@@ -27,7 +26,6 @@ import {
 	FormDemo,
 	InputDemo as KitInputDemo,
 	InputGroupDemo,
-	InputOTPDemo,
 	LabelDemo,
 	NumberFieldDemo,
 	RadioGroupDemo,
@@ -94,11 +92,9 @@ import {
 } from "../../../shared/components/src/kit/kit-datetime";
 import {
 	ColorAreaDemo,
-	ColorFieldDemo,
 	ColorPickerDemo,
 	ColorSliderDemo,
 	ColorSwatchDemo,
-	ColorSwatchPickerDemo,
 } from "../../../shared/components/src/kit/kit-colors";
 import {
 	AutocompleteDemo,
@@ -645,22 +641,6 @@ function AccordionDemo() {
 }
 
 // ---------------------------------------------------------------------------
-// InputOTP —— 套件全量示例 + 页尾动效变体
-// One-time code 动效变体（2026-11-06 人工指示两页合一；本体见 src/OneTimeCode.tsx）
-// ---------------------------------------------------------------------------
-
-function InputOTPPageDemo() {
-	return (
-		<View style={{ gap: space.x5 }}>
-			<InputOTPDemo />
-			<DemoBlock title="动效变体">
-				<OneTimeCodeDemo />
-			</DemoBlock>
-		</View>
-	);
-}
-
-// ---------------------------------------------------------------------------
 // 挂载点
 // ---------------------------------------------------------------------------
 
@@ -698,7 +678,8 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	"kit-search-field": SearchFieldDemo,
 	"kit-number-field": NumberFieldDemo,
 	"kit-input-group": InputGroupDemo,
-	"kit-input-otp": InputOTPPageDemo,
+	// InputOTP 页只上动效版（本体见 src/OneTimeCode.tsx）；不上静态格子示例
+	"kit-input-otp": OneTimeCodeDemo,
 	"kit-label": LabelDemo,
 	"kit-description": DescriptionDemo,
 	"kit-field-error": FieldErrorDemo,
@@ -760,10 +741,8 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	"kit-date-range-picker": DateRangePickerDemo,
 	"kit-time-field": TimeFieldDemo,
 	"kit-color-area": ColorAreaDemo,
-	"kit-color-field": ColorFieldDemo,
 	"kit-color-slider": ColorSliderDemo,
 	"kit-color-swatch": ColorSwatchDemo,
-	"kit-color-swatch-picker": ColorSwatchPickerDemo,
 	"kit-color-picker": ColorPickerDemo,
 	"kit-typography": TypographyDemo,
 	"kit-kbd": KbdDemo,
@@ -780,11 +759,10 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	"m-search-field": SearchFieldDemo,
 	"m-select": SelectDemo,
 	"m-input-group": InputGroupDemo,
-	"m-input-otp": InputOTPPageDemo,
+	"m-input-otp": OneTimeCodeDemo,
 	"m-label": LabelDemo,
 	"m-description": DescriptionDemo,
 	"m-field-error": FieldErrorDemo,
-	"m-control-field": ControlFieldDemo,
 	"m-checkbox": CheckboxDemo,
 	"m-radio-group": RadioGroupDemo,
 	"m-slider": SliderDemo,

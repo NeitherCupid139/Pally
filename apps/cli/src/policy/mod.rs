@@ -221,7 +221,6 @@ const BASE_RULES: &[(&str, Risk)] = &[
     ("fs.edit", Risk::R1),
     ("shell.exec", Risk::R2), // 任意命令：不是「可逆本地操作」，默认要确认
     ("connector.read", Risk::R1),
-    ("weather.read", Risk::R1), // 按需取天气（只读 GET，城市名外发 open-meteo.com）
     ("spend.log", Risk::R1),    // 消费账本写（本地记录，不碰支付通道）
     ("spend.read", Risk::R1),   // 消费账本读
     ("health.write", Risk::R1), // 健康样本导入（本地记录，文件须在 work_dir 内）

@@ -1,6 +1,6 @@
 // 套件 · 表单族 —— Input / TextField / TextArea / SearchField / NumberField /
 // InputGroup / InputOTP / Label / Description / FieldError / ErrorMessage /
-// Fieldset / Form / Checkbox(-Group) / RadioGroup / Select / Switch / ControlField。
+// Fieldset / Form / Checkbox(-Group) / RadioGroup / Select / Switch。
 //
 // 视觉规格（桌面档）：字段框 h 36、圆角 12、白底 + field 影、px 12、字号 14；
 // hover #fafafa；focus = 2px accent 描边（inset boxShadow，见下）；secondary 档
@@ -3309,6 +3309,8 @@ function Switch(props: {
 	label?: string;
 	/** 标签放在轨道前（Label Position 的 before 档）。 */
 	labelBefore?: boolean;
+	/** 标签下方的说明（原 ControlField 的包裹形态）。 */
+	description?: string;
 	/** 拇指内图标（开/关各一个 lucide 名；关态 0.7 透明度）。 */
 	iconOn?: string;
 	iconOff?: string;
@@ -3417,24 +3419,27 @@ function Switch(props: {
 	return (
 		<View
 			style={{
-				flexDirection: "row",
-				alignItems: "center",
-				gap: space.x3,
+				gap: 2,
 				alignSelf: props.style?.alignSelf ?? (props.label ? "flex-start" : undefined),
 				opacity: props.disabled ? 0.5 : 1,
 				...props.style,
 			}}
 		>
-			<If when={!!props.label && props.labelBefore === true}>
-				<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>
-					{props.label ?? ""}
-				</Text>
-			</If>
-			{track}
-			<If when={!!props.label && props.labelBefore !== true}>
-				<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>
-					{props.label ?? ""}
-				</Text>
+			<View style={{ flexDirection: "row", alignItems: "center", gap: space.x3 }}>
+				<If when={!!props.label && props.labelBefore === true}>
+					<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>
+						{props.label ?? ""}
+					</Text>
+				</If>
+				{track}
+				<If when={!!props.label && props.labelBefore !== true}>
+					<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>
+						{props.label ?? ""}
+					</Text>
+				</If>
+			</View>
+			<If when={!!props.description}>
+				<Text style={{ fontSize: text.xs.size, color: T.muted }}>{props.description ?? ""}</Text>
 			</If>
 		</View>
 	);
@@ -3458,6 +3463,8 @@ function SwitchDemo() {
 	const sizes = [signal(false), signal(true), signal(false)];
 	const position = signal(false);
 	const defaultSelected = signal(true);
+	const described = signal(false);
+	const describedOther = signal(true);
 	return (
 		<View style={{ gap: space.x5, alignItems: "flex-start" }}>
 			<DemoBlock title="基本用法">
@@ -3604,27 +3611,10 @@ function SwitchDemo() {
 					</Text>
 				</View>
 			</DemoBlock>
-		</View>
-	);
-}
-
-/** ControlField：控件 + label / description 的包裹形态（移动端表单）。 */
-function ControlFieldDemo() {
-	const on = signal(false);
-	return (
-		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="基本用法">
-				<View style={{ gap: space.x1 }}>
-					<FieldLabel>飞行模式</FieldLabel>
-					<Switch checked={() => on()} onChange={(next) => on.set(next)} />
-					<FieldDescription>关闭所有无线连接。</FieldDescription>
-				</View>
-			</DemoBlock>
-			<DemoBlock title="开关（禁用）">
-				<View style={{ gap: space.x1 }}>
-					<FieldLabel disabled>飞行模式</FieldLabel>
-					<Switch disabled checked={() => true} onChange={() => {}} />
-					<FieldDescription disabled>关闭所有无线连接。</FieldDescription>
+			<DemoBlock title="标签与说明">
+				<View style={{ gap: space.x4 }}>
+					<Switch label="飞行模式" description="关闭所有无线连接。" checked={() => described()} onChange={(next) => described.set(next)} />
+					<Switch label="蓝牙" description="连接附近的耳机与键盘。" checked={() => describedOther()} onChange={(next) => describedOther.set(next)} />
 				</View>
 			</DemoBlock>
 		</View>
@@ -3818,7 +3808,6 @@ export {
 	Switch,
 	SwitchDemo,
 	CheckboxGroupDemo,
-	ControlFieldDemo,
 	DescriptionDemo,
 	ErrorMessageDemo,
 	FieldErrorDemo,

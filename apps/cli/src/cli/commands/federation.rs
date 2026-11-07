@@ -590,7 +590,7 @@ pub fn run(cfg: Config, cmd: FedCmd) -> Result<()> {
                         let ep = crate::ipc_client::discover()
                             .map_err(|e| Error::config(format!("找不到本机 CLI：{e}")))?;
                         let body = serde_json::json!({
-                            "schema_version": 1,
+                            "schema_version": 2,
                             "peer": r.peer,
                             "envelope": serde_json::to_string(env)?,
                         });
@@ -643,7 +643,7 @@ pub fn run(cfg: Config, cmd: FedCmd) -> Result<()> {
             let ep = crate::ipc_client::discover()
                 .map_err(|e| Error::config(format!("找不到本机 CLI（先跑 pally serve）：{e}")))?;
             let body = serde_json::json!({
-                "schema_version": 1,
+                "schema_version": 2,
                 "peer": to,
                 "envelope": raw,
             });

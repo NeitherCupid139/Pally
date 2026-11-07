@@ -33,7 +33,6 @@ pub mod notes;
 pub mod photos;
 pub mod reminders;
 pub mod spend;
-pub mod weather;
 
 /// 工具的元信息（注册表里存的东西）。
 pub struct ToolSpec {
@@ -126,7 +125,6 @@ impl Registry {
         let declared_risk = match name.as_str() {
             "read" | "ls" | "grep" | "find" | "mail_list" | "mail_read" => Risk::R0,
             "write" | "edit" => Risk::R1,
-            "weather_fetch" => Risk::R1, // 只读 GET：与 BASE_RULES `weather.read` 同级
             "mood_check" | "heart_rate_check" | "sleep_check" => Risk::R1, // 本库健康样本只读：与 connector.read 同级
             "spend_log" | "spend_summary" => Risk::R1, // 本库账本读写：R1，与 BASE_RULES spend.* 同级
             "health_import" => Risk::R1, // 本库健康样本写：与 BASE_RULES `health.write` 同级
@@ -619,7 +617,6 @@ pub fn tool_action(tool: &str) -> String {
         "write" => "fs.write",
         "edit" => "fs.edit",
         "bash" => "shell.exec",
-        "weather_fetch" => "weather.read",
         // Apple 本机连接器读（照片 / 音乐 / 备忘录）：与 mail/calendar/reminders
         // 同族，统一按「连接器读」判级（R1，在自动放行白名单内）。
         "photos_recent" | "music_now_playing" | "notes_list" => "connector.read",

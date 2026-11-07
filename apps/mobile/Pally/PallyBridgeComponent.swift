@@ -360,22 +360,33 @@ final class PallyBridgeComponent: NSObject, NshComponent {
                     }
                 }
             }
-        case "weather":
-            // 天气是 CLI 侧的结构化事实（open-meteo）：模块发指令，宿主取数，
-            // 结果按 `weatherResult` 事件回给模块。
+        case "settingsApi":
+            // 设置页 MCP / 技能配置：op → v1 端点，结果经 settingsResult 回模块。
+            // 与桌面桥同样的 op 表；未知 op 当场回错，不让模块等超时。
             let requestId = (args?["requestId"] as? String) ?? ""
-            guard let city = args?["city"] as? String, !city.isEmpty else {
-                emitWeather(["ok": false, "requestId": requestId, "error": "缺少城市名"])
+            let op = (args?["op"] as? String) ?? ""
+            let body = args?["body"] as? [String: Any]
+            let mapping: [String: (String, String)] = [
+                "mcp.list": ("GET", "v1/mcp/servers"),
+                "mcp.save": ("POST", "v1/mcp/server/save"),
+                "mcp.remove": ("POST", "v1/mcp/server/remove"),
+                "mcp.test": ("POST", "v1/mcp/test"),
+                "skills.list": ("GET", "v1/skills"),
+                "skills.save": ("POST", "v1/skills/save"),
+                "skills.remove": ("POST", "v1/skills/remove"),
+                "skills.toggle": ("POST", "v1/skills/toggle"),
+            ]
+            guard let (method, path) = mapping[op] else {
+                emitSettings(["ok": false, "requestId": requestId, "error": "未知的设置操作：\(op)"])
                 return
             }
-            let days = ((args?["days"] as? NSNumber)?.intValue).map { min(max($0, 1), 7) } ?? 1
-            IPCClient.shared.weather(city: city, days: days) { [weak self] result in
+            IPCClient.shared.settingsRequest(method: method, path: path, body: body) { [weak self] result in
                 guard let self else { return }
                 switch result {
                 case .failure(let e):
-                    self.emitWeather(["ok": false, "requestId": requestId, "error": e.message])
+                    self.emitSettings(["ok": false, "requestId": requestId, "error": e.message])
                 case .success(let data):
-                    self.emitWeather(["ok": true, "requestId": requestId, "data": data])
+                    self.emitSettings(["ok": true, "requestId": requestId, "data": data])
                 }
             }
         default:
@@ -417,11 +428,11 @@ final class PallyBridgeComponent: NSObject, NshComponent {
         ctx.emit("connectorResult", json)
     }
 
-    /// 回一帧天气结果给模块（`weatherResult` 事件，JSON 字符串）。
-    private func emitWeather(_ payload: [String: Any]) {
+    /// 回一帧设置配置结果（`settingsResult` 事件，JSON 字符串）。
+    private func emitSettings(_ payload: [String: Any]) {
         guard let data = try? JSONSerialization.data(withJSONObject: payload),
               let json = String(data: data, encoding: .utf8) else { return }
-        ctx.emit("weatherResult", json)
+        ctx.emit("settingsResult", json)
     }
 
     /// 预览文件的四道校验：绝对路径 → canonicalize 后落在 `work_dir` 内 →

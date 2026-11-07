@@ -115,7 +115,7 @@
 不持有任何 CLI 凭据（ADR-0019）。
 
 **结构化回答的呈现**同样收敛：模型不再输出任何 UI 程序；富渲染类型走「CLI 结构化端点 + 首方组件」，
-当前样板是天气（`GET /v1/weather` + `WeatherCard`）。详见 `ADR-0018` 与 `AGENT_RUNTIME.md` §6.5。
+当前样板是天气（模型经搜索产出结构化数据，`shared/ui` 解析 ```weather 围栏后由 `WeatherCard` 渲染；专用端点/工具已移除，见 ADR-0020）。详见 `ADR-0018`、`ADR-0020` 与 `AGENT_RUNTIME.md` §6。
 
 ### 3.3 高风险界面的宿主化
 
@@ -400,7 +400,7 @@ P1 内的两项交付物（见 `ROADMAP.md` §2.1）：
 
 | 交付物 | 需求落点 | 结论 |
 | --- | --- | --- |
-| 天气走结构化消息 | §3.2 | CLI 提供 `GET /v1/weather`（需鉴权、只读）返回结构化天气；模型只附一个 `weather` 指令块；UI 渲染首方 `WeatherCard`。**模型不再输出任何 UI 程序**（ADR-0018） |
+| 天气走结构化消息 | §3.2 | 模型经搜索工具拿到真实数据后按 `WeatherView` 结构产出一个 `weather` 围栏块；UI 解析后渲染首方 `WeatherCard`。**无专用天气工具/端点**，模型不输出任何 UI 程序（ADR-0018 / ADR-0020） |
 | 产物预览 | §3.2 | 宿主原生 WKWebView 打开 `work_dir` 内的 `.html` / `.htm` 产物，或 agent 起的本地 dev server URL（`previewArtifact { url }`，ADR-0019）；模块不授予 `webview` 能力（ADR-0018） |
 
 ---

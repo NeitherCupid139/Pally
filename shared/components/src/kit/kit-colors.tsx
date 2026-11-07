@@ -1,23 +1,35 @@
-// 套件 · 颜色族 —— ColorArea / ColorField / ColorSlider / ColorSwatch /
-// ColorSwatchPicker / ColorPicker。
+// 套件 · 颜色族 —— ColorArea / ColorSlider / ColorSwatch / ColorPicker。
+//
+// ColorSwatch 合并了原来的 ColorSwatch 与 ColorSwatchPicker：传 `color` 是
+// 一枚小圆片，传 `colors` 就是一组可单选的小圆片（原色板选择器）。
+// 选中环与悬停缩放都走动画值：选中态不能靠 `<If>` 换树（换的是新节点，
+// 建不出过渡），也不能把 `value() === color` 先算成布尔塞进 style
+// （组件体只跑一次，那是挂载快照）——一律在 JSX 里现读。
+//
+// ColorPicker 合并了原来的 ColorField：弹层外的「直接输入」把色值写回同一份
+// HSV 三元组，和色板 / 色域 / 色带共用一处真源。
 //
 // 视觉规格：Swatch 32 圆（sm 16 / md 24 / lg 36）；Slider 轨 h 20 圆角 16、
 // 白描边 3px 的圆角拇指；Area 224 方形圆角 16、白→hue 横向 × 透明→黑纵向 +
 // 拇指；Picker = 浮层组合（swatch 行 + area + slider）。
 //
-// 交互（2026-10-27 补齐，人工报「无法选择颜色」）：颜色由 **HSV 三元组**
-// （hue 0..360 / sat 0..1 / val 0..1）驱动——拖 Area 改 sat 与 val、拖 Slider
-// 改 hue、点色板把该 hex 反解回 HSV 再喂给两者，三处是同一份状态。
-// 拖动走 `PanResponder`（与 kit-controls 的 Slider 同款）：`locationX/Y` 是
-// 「手指落下的视图」内坐标，所以拇指必须 `pointerEvents "none"`，否则按在
-// 拇指上时 target 是拇指盒、换算恒偏。
-// **选中态 / 位置一律传访问器、在 JSX 里当场读**（`selected={() => …}`、
-// `left: frac() * span`）：画廊组件体只跑一次，把 `picked() === color` 先算成
-// 布尔当 prop、或把 `frac()` 算进 const 再喂样式，都是挂载时拍下的快照——
-// 点色板圆环不动、拖色域拇指不动，就是这次报的「无法选择颜色」。
+// 交互：颜色由 **HSV 三元组**（hue 0..360 / sat 0..1 / val 0..1）驱动——拖
+// Area 改 sat 与 val、拖 Slider 改 hue、点色板把该 hex 反解回 HSV 再喂给两者，
+// 三处是同一份状态。拖动走 `PanResponder`：`locationX/Y` 是「手指落下的视图」
+// 内坐标，所以拇指必须 `pointerEvents "none"`，否则按在拇指上时 target 是
+// 拇指盒、换算恒偏。
 
-import { PanResponder, Text, View, signal, type ViewRef } from "nsh";
-import { Button } from "nsh/base";
+import {
+	PanResponder,
+	Text,
+	View,
+	createAnimatedValue,
+	effect,
+	signal,
+	type Easing,
+	type ViewRef,
+} from "nsh";
+import { Button, Input as NshInput } from "nsh/base";
 import { space, text } from "./tokens";
 import { DemoBlock, KitPopover, T, TShadow } from "./kit";
 
@@ -31,6 +43,12 @@ const HUE_RAMP = "#ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000"
 
 /** 拇指边长（Area 与 Slider 共用）：也是两端内缩量的一半（= 8）。 */
 const THUMB = 16;
+
+/** 选中环 / 悬停反馈：与套件的反馈一档（先于结果发生）。 */
+const SWATCH_MOTION: { duration: number; easing: Easing } = {
+	duration: 180,
+	easing: [0.32, 0.72, 0, 1],
+};
 
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 
@@ -69,72 +87,160 @@ function hexToHsv(hex: string): { h: number; s: number; v: number } {
 	return { h: (h + 360) % 360, s: max === 0 ? 0 : d / max, v: max };
 }
 
-/** 选中态：布尔或**访问器**（动态态必须传访问器，见文件头）。 */
+/** 输入框里的色值：补 `#`，支持 3 / 6 位。 */
+function normalizeHex(raw: string): string | null {
+	const body = raw.trim().replace(/^#/, "");
+	if (/^[0-9a-fA-F]{6}$/.test(body)) return `#${body.toLowerCase()}`;
+	if (/^[0-9a-fA-F]{3}$/.test(body)) {
+		return `#${body.split("").map((char) => char + char).join("").toLowerCase()}`;
+	}
+	return null;
+}
+
+/** 选中态：布尔或**访问器**（动态态必须传访问器）。 */
 type Selected = boolean | (() => boolean);
 
-/** Swatch：色块圆 + 选中白描边。 */
-function ColorSwatch(props: {
+/** 一枚圆片：选中环由动画值淡入 + 缩放，悬停时圆片轻微放大。 */
+function SwatchDot(props: {
 	color: string;
-	size?: "sm" | "md" | "lg";
-	selected?: Selected;
+	size: "sm" | "md" | "lg";
+	selected: () => boolean;
 	onPress?: () => void;
+	label?: string;
 }) {
 	const box = props.size === "sm" ? 16 : props.size === "lg" ? 36 : 32;
-	// 每次读都重新求值（JSX 里现读现得，不是挂载快照）。
-	const sel = () => (typeof props.selected === "function" ? props.selected() : !!props.selected);
+	const ringBox = box + 8;
+	const ring = createAnimatedValue(props.selected() ? 1 : 0);
+	const hover = createAnimatedValue(0);
+	const hovered = signal(false);
+	effect(() => {
+		ring.timing(props.selected() ? 1 : 0, SWATCH_MOTION);
+		hover.timing(hovered() ? 1 : 0, SWATCH_MOTION);
+	});
 	return (
-		<Button
-			onPress={() => props.onPress?.()}
-			accessibilityLabel={props.color}
-			style={{
-				width: box,
-				height: box,
-				borderRadius: box / 2,
-				backgroundColor: props.color,
-				borderWidth: sel() ? 2 : 0,
-				borderColor: T.foreground,
-			}}
-			hoverStyle={{}}
+		<View onMouseEnter={() => hovered.set(true)} onMouseLeave={() => hovered.set(false)}>
+			<Button
+				onPress={() => props.onPress?.()}
+				accessibilityLabel={props.label ?? props.color}
+				style={{
+					width: ringBox,
+					height: ringBox,
+					alignItems: "center",
+					justifyContent: "center",
+					borderRadius: ringBox / 2,
+				}}
+				hoverStyle={{}}
+			>
+				{/* 选中环是圆片的兄弟节点：贴边不被裁，且只动 opacity / scale。 */}
+				<View
+					style={{
+						pointerEvents: "none",
+						position: "absolute",
+						width: ringBox,
+						height: ringBox,
+						borderRadius: ringBox / 2,
+						borderWidth: 2,
+						borderColor: T.foreground,
+						opacity: ring,
+						transform: [
+							{
+								scale: ring.interpolate({
+									inputRange: [0, 1],
+									outputRange: [0.72, 1],
+								}),
+							},
+						],
+					}}
+				/>
+				<View
+					style={{
+						pointerEvents: "none",
+						width: box,
+						height: box,
+						borderRadius: box / 2,
+						backgroundColor: props.color,
+						transform: [
+							{
+								scale: hover.interpolate({
+									inputRange: [0, 1],
+									outputRange: [1, 1.08],
+								}),
+							},
+						],
+					}}
+				/>
+			</Button>
+		</View>
+	);
+}
+
+/** 色板：`color` 是单枚圆片；`colors` 是一组可单选的小圆片。 */
+function ColorSwatch(props: {
+	/** 单枚色块。 */
+	color?: string;
+	/** 一组候选色（与 `value` / `onSelect` 搭配）。 */
+	colors?: string[];
+	/** 当前选中的色值（访问器）。 */
+	value?: () => string;
+	onSelect?: (color: string) => void;
+	size?: "sm" | "md" | "lg";
+	/** 单枚时的选中态。 */
+	selected?: Selected;
+	/** 单枚时的点按回调。 */
+	onPress?: () => void;
+}) {
+	const size = props.size ?? "md";
+	if (props.colors) {
+		return (
+			<View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.x1 }}>
+				{props.colors.map((color) => (
+					<SwatchDot
+						color={color}
+						size={size}
+						selected={() => props.value?.() === color}
+						onPress={() => props.onSelect?.(color)}
+					/>
+				))}
+			</View>
+		);
+	}
+	const selected = () => (typeof props.selected === "function" ? props.selected() : !!props.selected);
+	return (
+		<SwatchDot
+			color={props.color ?? "#000000"}
+			size={size}
+			selected={selected}
+			onPress={props.onPress}
 		/>
 	);
 }
 
 function ColorSwatchDemo() {
+	const picked = signal(SWATCH_COLORS[3]);
 	return (
 		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="基础">
-				<View style={{ flexDirection: "row", gap: space.x2 }}>
+			<DemoBlock title="单个">
+				<View style={{ flexDirection: "row", gap: space.x1 }}>
 					{SWATCH_COLORS.slice(0, 5).map((color) => (
 						<ColorSwatch color={color} />
 					))}
 				</View>
 			</DemoBlock>
-			<DemoBlock title="尺寸">
-				<View style={{ flexDirection: "row", gap: space.x2, alignItems: "center" }}>
-					<ColorSwatch color={T.accent} size="sm" />
+			<DemoBlock title="尺寸与选中">
+				<View style={{ flexDirection: "row", gap: space.x1, alignItems: "center" }}>
+					<ColorSwatch color={T.accent} size="sm" selected />
+					<ColorSwatch color={T.accent} size="md" selected />
+					<ColorSwatch color={T.accent} size="lg" selected />
 					<ColorSwatch color={T.accent} size="md" />
-					<ColorSwatch color={T.accent} size="lg" />
 				</View>
 			</DemoBlock>
-		</View>
-	);
-}
-
-function ColorSwatchPickerDemo() {
-	const picked = signal(SWATCH_COLORS[3]);
-	return (
-		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="基础">
+			<DemoBlock title="一组（选择）">
 				<View style={{ gap: space.x2 }}>
-					<View style={{ flexDirection: "row", gap: space.x2, flexWrap: "wrap", width: 224 }}>
-						{SWATCH_COLORS.map((color) => (
-							<ColorSwatch
-								color={color}
-								selected={() => picked() === color}
-								onPress={() => picked.set(color)}
-							/>
-						))}
-					</View>
+					<ColorSwatch
+						colors={SWATCH_COLORS}
+						value={() => picked()}
+						onSelect={(color) => picked.set(color)}
+					/>
 					<Text style={{ fontSize: text.sm.size, color: T.muted }}>{`已选：${picked()}`}</Text>
 				</View>
 			</DemoBlock>
@@ -144,10 +250,9 @@ function ColorSwatchPickerDemo() {
 
 /** ColorArea：224 方形色域。底色 = 横向 `白 → hue`（= 饱和度 0→1），
  *  上叠纵向 `透明 → 黑`（= 明度 1→0），两层线性叠加正好是 HSV 的
- *  `sat×val` 那一套，所以拇指处的颜色就是 `hsvToHex(hue, sat, val)`——
- *  拖哪里取哪里，不会和看到的对不上。拇指 16 白描边 3，两端内缩 8 让圆点
- *  整颗落在面板里；拇指与底色是**两层兄弟**（几何层自己裁圆角），贴角时
- *  才不会连拇指一起被 `overflow: hidden` 切掉。 */
+ *  `sat×val` 那一套，所以拇指处的颜色就是 `hsvToHex(hue, sat, val)`。
+ *  拇指 16 白描边 3，两端内缩 8；拇指与底色是**两层兄弟**（几何层自己裁
+ *  圆角），贴角时才不会连拇指一起被 `overflow: hidden` 切掉。 */
 function ColorArea(props: {
 	hue: () => number;
 	sat: () => number;
@@ -237,8 +342,7 @@ function hueAt(hue: number): number {
 }
 
 /** ColorSlider：h 20 圆角 16 的色相带（`HUE_RAMP` 六段，首尾绕回），拇指
- *  16 白描边 3。横向左 0 → 右 360°，纵向下 0 → 上 360°（与 kit-controls 的
- *  纵向 Slider 同口径：min 在底）。两端内缩 8，拇指整颗可见。 */
+ *  16 白描边 3。横向左 0 → 右 360°，纵向下 0 → 上 360°；两端内缩 8。 */
 function ColorSlider(props: {
 	/** 0..1 的位置（= hue / 360）。 */
 	value: () => number;
@@ -320,44 +424,25 @@ function ColorSliderDemo() {
 	);
 }
 
-function ColorFieldDemo() {
-	return (
-		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="基础">
-				<View
-					style={{
-						flexDirection: "row",
-						alignItems: "center",
-						gap: space.x2,
-						height: 36,
-						width: 240,
-						paddingHorizontal: space.x2,
-						borderRadius: 12,
-						backgroundColor: T.surface,
-						boxShadow: TShadow.field,
-					}}
-				>
-					<View style={{ width: 20, height: 20, borderRadius: 6, backgroundColor: "#ff383c" }} />
-					<Text style={{ flex: 1, fontSize: text.sm.size, color: T.foreground }}>#FF383C</Text>
-				</View>
-			</DemoBlock>
-		</View>
-	);
-}
-
+/** 取色器：触发器（色块 + 色值）+ 浮层（色板组 / 色域 / 色带），
+ *  页面里再给一条直接输入色值的通道——三处共用同一份 HSV 状态。 */
 function ColorPickerDemo() {
 	const open = signal(false);
 	const anchorNode = signal<ViewRef | null>(null);
-	// 唯一真源是 HSV 三元组：hex 每次现算，色板点选反解回三元组。
 	const hue = signal(208);
 	const sat = signal(0.98);
 	const val = signal(0.97);
+	const typed = signal(hsvToHex(208, 0.98, 0.97).toUpperCase());
 	const hex = () => hsvToHex(hue(), sat(), val());
+	const applyHsv = (h: number, s: number, v: number) => {
+		hue.set(h);
+		sat.set(s);
+		val.set(v);
+		typed.set(hsvToHex(h, s, v).toUpperCase());
+	};
 	const takeSwatch = (color: string) => {
 		const hsv = hexToHsv(color);
-		hue.set(hsv.h);
-		sat.set(hsv.s);
-		val.set(hsv.v);
+		applyHsv(hsv.h, hsv.s, hsv.v);
 	};
 	return (
 		<View style={{ gap: space.x5 }}>
@@ -397,26 +482,53 @@ function ColorPickerDemo() {
 						boxShadow: TShadow.overlay,
 					}}
 				>
-					<View style={{ flexDirection: "row", gap: space.x2, flexWrap: "wrap" }}>
-						{SWATCH_COLORS.map((color) => (
-							<ColorSwatch
-								color={color}
-								selected={() => hex() === color}
-								onPress={() => takeSwatch(color)}
-							/>
-						))}
-					</View>
+					<ColorSwatch
+						colors={SWATCH_COLORS}
+						value={() => hex().toLowerCase()}
+						onSelect={takeSwatch}
+					/>
 					<ColorArea
 						hue={hue}
 						sat={sat}
 						val={val}
-						onPick={(s, v) => {
-							sat.set(s);
-							val.set(v);
-						}}
+						onPick={(s, v) => applyHsv(hue(), s, v)}
 					/>
-					<ColorSlider value={() => hue() / 360} onPick={(f) => hue.set(f * 360)} />
+					<ColorSlider value={() => hue() / 360} onPick={(f) => applyHsv(f * 360, sat(), val())} />
 				</KitPopover>
+			</DemoBlock>
+			<DemoBlock title="直接输入色值">
+				<View style={{ flexDirection: "row", alignItems: "center", gap: space.x2 }}>
+					<View style={{ width: 20, height: 20, borderRadius: 6, backgroundColor: hex() }} />
+					<NshInput
+						value={typed()}
+						onChange={(event) => {
+							const next = event.value;
+							typed.set(next.toUpperCase());
+							const parsed = normalizeHex(next);
+							if (parsed) {
+								const hsv = hexToHsv(parsed);
+								hue.set(hsv.h);
+								sat.set(hsv.s);
+								val.set(hsv.v);
+							}
+						}}
+						placeholder="#RRGGBB"
+						accessibilityLabel="输入色值"
+						style={{
+							width: 132,
+							height: 36,
+							paddingHorizontal: space.x2,
+							borderRadius: 12,
+							backgroundColor: T.surface,
+							boxShadow: TShadow.field,
+							fontSize: text.sm.size,
+							color: T.foreground,
+						}}
+						hoverStyle={{ backgroundColor: T.surfaceSecondary }}
+						focusStyle={{ boxShadow: `inset 0 0 0 2px ${T.accent}` }}
+					/>
+					<Text style={{ fontSize: text.sm.size, color: T.muted }}>{hex().toUpperCase()}</Text>
+				</View>
 			</DemoBlock>
 		</View>
 	);
@@ -429,9 +541,7 @@ export {
 	hsvToHex,
 	hexToHsv,
 	ColorAreaDemo,
-	ColorFieldDemo,
 	ColorPickerDemo,
 	ColorSliderDemo,
 	ColorSwatchDemo,
-	ColorSwatchPickerDemo,
 };

@@ -40,29 +40,29 @@
 
 | 事实 | 结论 | 依据 |
 | --- | --- | --- |
-| `apps/cli` 的 `#[cfg(test)]` 用例 | **136 项**（`cargo test -p pally --lib`） | 口径：`federation`（20）、`store`（16）、`runtime`（20，含状态机 / 审批恢复 / 任务续跑 / 排队消息消费 / session 清除）、`policy`（15）、`secret`（6）、`approval`（5）、`proactive`（5）、`reconnect`（4）、`tools`（3）、`tools/weather`（9：WMO 分类、日期→日名/短名、缺字段、实况/预报温度选择、JSON 形状）、`deliverables`（6：交付文件过滤 + 回环 dev server URL 抽取 / 去重 / 上限）、`e2e`（2）、`config`（4）、`model`（2）、`logging`（1）、`session`（1）、`connectors`（8）、`oauth`（4）、`serve`（2） |
-| `apps/cli/tests/` 集成 + 契约用例 | **21 项**：`e2e_task.rs` 5、`contract_api.rs` 15（含 `/v1/weather` 形状 / days 钳制 / 错误码 / `resources.storage.work_dir`）、`contract_snapshot.rs` 1 | `cargo test -p pally` 实测 |
+| `apps/cli` 的 `#[cfg(test)]` 用例 | **127 项**（`cargo test -p pally --lib`） | 口径：`federation`（20）、`store`（16）、`runtime`（20，含状态机 / 审批恢复 / 任务续跑 / 排队消息消费 / session 清除）、`policy`（15）、`secret`（6）、`approval`（5）、`proactive`（5）、`reconnect`（4）、`tools`（3）、`deliverables`（6：交付文件过滤 + 回环 dev server URL 抽取 / 去重 / 上限）、`e2e`（2）、`config`（4）、`model`（2）、`logging`（1）、`session`（1）、`connectors`（8）、`oauth`（4）、`serve`（2） |
+| `apps/cli/tests/` 集成 + 契约用例 | **18 项**：`e2e_task.rs` 5、`contract_api.rs` 12（含 `resources.storage.work_dir`、MCP / 技能端点）、`contract_snapshot.rs` 1 | `cargo test -p pally` 实测 |
 | `apps/desktop` 的 `#[cfg(test)]` 用例 | **21 项**（`cargo test`） | 沙箱限额分档、签名包离线吊销、模块 grant 无 loopback/高危能力、桥快照映射、Relay 回退 URL，以及 `preview.rs` 12 项闸门（文件 7：相对路径 / 越界 / 非 HTML / 目录 / 超 20 MiB / 缺失文件 / 合法 HTML；URL 5：回环字面地址 / 非 http / 非回环主机 / 端口 / userinfo 与其它） |
 | NFR 专项用例 | **SEC-2 / REL-2 已落地** | 审批完整性 `approval`（5：哈希/过期/重放/绑定复用/R3 风险序）+ 状态机 `runtime::task`（7）+ 事件序号与非法转移 `store::consistency_tests`（4）+ DAG 准入与失败传播 `runtime::scheduler`（7） |
-| `apps/cli/tests/` 集成测试目录 | **存在**（3 个文件；21 项） | `tests/e2e_task.rs`（5）、`tests/contract_api.rs`（15：信封 / 错误码 / TaskView / 契约骨架 / resources / deliverables / connector 门槛 / R3 二次认证 / sync / 离线 provider / schedule / 天气端点三例）、`tests/contract_snapshot.rs`（1：骨架逐字比对） |
+| `apps/cli/tests/` 集成测试目录 | **存在**（3 个文件；18 项） | `tests/e2e_task.rs`（5）、`tests/contract_api.rs`（12：信封 / 错误码 / TaskView / 契约骨架 / resources / deliverables / connector 门槛 / R3 二次认证 / sync / 离线 provider / schedule）、`tests/contract_snapshot.rs`（1：骨架逐字比对） |
 | 其它语言的测试 | Swift：`apps/mobile/PallyUITests`（XCUITest）；TS：`shared/ui/tests/ui.test.tsx`；Kotlin：**不存在**（Android 壳未建） | 目录实况 |
 | 画廊的界面逻辑测试 | `apps/gallery/App.test.tsx`（**17 项**，`nsh test apps/gallery`，headless；侧栏是一份合并清单，覆盖预览尺寸切换与双形态页） | 目录实况；**未纳入提交前门禁** |
 | `apps/web` | **不存在**（未建） | `apps/` 下只有 `cli` / `desktop` / `gallery` / `mobile` / `server` |
 | CI 配置 | **不存在**：仓库不运行 GitHub Actions；门禁全部由本地命令执行（§4.3） | 目录实况 |
 
 > 结论：自动化测试覆盖了**业务核心**（策略分级、审批完整性、任务状态机与事件序号、幂等键、路径边界、主动服务流水线、E2E 帧加密、退避重连、沙箱限额分档、签名包离线吊销）；
-> **跨端 UI 的宿主层有 iOS 自动化**（`apps/mobile/PallyUITests`，见 §2.2）与 `shared/ui` 逻辑层（`nsh test`），macOS 窗口与美感判断仍需人工；门禁全部在本地执行（§4.3）；集成层与契约层落在 `apps/cli/tests/`（21 项）。
+> **跨端 UI 的宿主层有 iOS 自动化**（`apps/mobile/PallyUITests`，见 §2.2）与 `shared/ui` 逻辑层（`nsh test`），macOS 窗口与美感判断仍需人工；门禁全部在本地执行（§4.3）；集成层与契约层落在 `apps/cli/tests/`（18 项）。
 > 离线能力（`faux` provider + `PALLY_FAUX_TOOL`）支撑本地跑端到端用例（见 `apps/cli/README.md`）。
 
 ### 2.2 分层总表
 
 | 层 | 职责 | 投放位置 | 运行方式 | 当前状态 |
 | --- | --- | --- | --- | --- |
-| 单元 | 纯逻辑：policy 分级/哈希、approval 绑定、store 迁移与幂等、runtime 状态机、连接器授权与凭据、任务续跑 / 排队消息 / 分类回落 / session 清除、serve 实例锁与空 Relay 视为未配置、交付文件与回环 dev server URL 过滤、模型选择保存幂等、天气取数与 WMO 归类 | `apps/cli/src/**/mod.rs` 的 `#[cfg(test)]`（就近） | `cargo test -p pally --lib` | **已实现**（136 项，覆盖见 §2.1） |
+| 单元 | 纯逻辑：policy 分级/哈希、approval 绑定、store 迁移与幂等、runtime 状态机、连接器授权与凭据、任务续跑 / 排队消息 / 分类回落 / session 清除、serve 实例锁与空 Relay 视为未配置、交付文件与回环 dev server URL 过滤、模型选择保存幂等 | `apps/cli/src/**/mod.rs` 的 `#[cfg(test)]`（就近） | `cargo test -p pally --lib` | **已实现**（127 项，覆盖见 §2.1） |
 | 集成 | CLI 端到端：一条任务从创建到终态，含审批闸门与恢复 | `apps/cli/tests/e2e_task.rs` | `cargo test -p pally --test e2e_task` | **已实现**（5 项） |
-| 契约（形状/错误码） | Typed Client API v1 的请求/响应形状与错误码 | `apps/cli/tests/contract_api.rs` | `cargo test -p pally --test contract_api` | **已实现**（15 项：信封字段固定、错误信封与错误码、TaskView 字段与状态枚举、契约骨架端点清单、resources 视图、deliverables 过滤与 `dev_servers`、connector 授权门槛、R3 二次认证、sync latest/resume、离线 provider、schedule 报告、`/v1/weather` 形状 / days 钳制 / 上游失败） |
+| 契约（形状/错误码） | Typed Client API v2 的请求/响应形状与错误码 | `apps/cli/tests/contract_api.rs` | `cargo test -p pally --test contract_api` | **已实现**（12 项：信封字段固定、错误信封与错误码、TaskView 字段与状态枚举、契约骨架端点清单、resources 视图、deliverables 过滤与 `dev_servers`、connector 授权门槛、R3 二次认证、sync latest/resume、离线 provider、schedule 报告） |
 | 契约（快照） | `pally contract` 骨架的**逐字**比对，防止 v1 静默漂移 | `apps/cli/tests/contract_snapshot.rs` + `tests/fixtures/contract-v1.ts` | `cargo test --workspace` 自动带上 | **已实现**：骨架 == 快照；本轮契约加法已重生成快照，有意新增时 `PALLY_UPDATE_CONTRACT=1` 重生成，评审 diff 只允许增加行；任一字符差异都报出**首个**不一致行号 |
-| 跨端 UI（逻辑） | `shared/ui` 的界面逻辑与可达性（与宿主无关） | `shared/ui/tests/ui.test.tsx`（`nsh test`，headless 引擎） | `nsh test tests/ui.test.tsx`（本地门禁） | **已实现**（8 项：引导页渲染 + 跳过进入主界面；未登录可跳过登录继续且套餐页仅开放 Free；首页三行要点布局契约；右侧工作面板不含时间线；时间线仍可从对话页顶部助理弹层查看；本机任务按 `bot:<id>:` 前缀显示真实助理名；`weather` 围栏 → weather 消息 + 桥命令；省略 days / 非法围栏回落正文） |
+| 跨端 UI（逻辑） | `shared/ui` 的界面逻辑与可达性（与宿主无关） | `shared/ui/tests/ui.test.tsx`（`nsh test`，headless 引擎） | `nsh test tests/ui.test.tsx`（本地门禁） | **已实现**（8 项：引导页渲染 + 跳过进入主界面；未登录可跳过登录继续且套餐页仅开放 Free；首页三行要点布局契约；右侧工作面板不含时间线；对话页助理弹层只保留详情、不含时间线；本机任务按 `bot:<id>:` 前缀显示真实助理名；`weather` 结构化围栏 → ready 天气消息（带 `data`）；非法结构整段回落正文） |
 | 跨端 UI（宿主） | `shared/ui` 在真实宿主壳上的行为一致 | `apps/mobile/PallyUITests/`（XCUITest）+ `nsh check`（静态） | `xcodebuild test`（本地门禁） | **已实现（iOS）**：13 项——10 项结构性用例（`PallyUITests`：启动渲染出可读文本、四个原生入口「审批/密钥/连接/组件」可达且可关闭、审批面板有内容、密钥面板有内容、任务页打开并返回、设置入口可达、画廊打开并有内容、新建 bot 对话框、新建 bot 端到端、首屏截图存档）+ 3 项实时用例（`LiveApprovalTests` 条目或空态均可、`LiveChatTests` 聊天发送 → 桥建任务、`LiveTaskDetailTests` 抽屉打开且审计事件来自 CLI）。实时用例需运行中的 `pally serve`，缺失时 `XCTSkip`；本轮未新增（产物预览的宿主行为暂留人工验收）。**仍是补充而非替代**——配色/间距/质感需人眼 |
 | 人工验收 | 视觉、窗口实跑、真机安全能力、跨网可达性 | 见 §7、`ACCEPTANCE-RUNBOOK.md` | 人工 | **不可自动化部分的唯一手段** |
 
@@ -80,7 +80,7 @@
 
 - 用 `--offline`（`faux` provider）在**不联网**条件下跑通完整任务（§3）。
 - 每条用例用**独立 `--data-dir`**（`tempfile` 已在 `[dev-dependencies]`）隔离 SQLite 与 session JSONL，避免互相污染。
-- **实时 UI 用例要自带前置**：`LiveChatTests` 先新建一个助理再在其会话发消息，不依赖「时间线里第一条会话」这类前序用例留下的状态。
+- **实时 UI 用例要自带前置**：`LiveChatTests` 先新建一个助理再在其会话发消息，不依赖前序用例留下的会话状态。
 - **无头环境**（容器 / SSH）跑任何会碰密钥的命令时设 `PALLY_SECRET_BACKEND=memory`：否则 Keychain 读取可能阻塞等待系统授权（`pally secret check` 会挂住）。
 - 断言以 **CLI 可观察输出 + SQLite 表**为准（`tasks` / `task_events` / `approvals` / `idempotency` / `pending_exec`），不依赖内部函数调用。
 
@@ -149,7 +149,7 @@
 | `cargo fmt --all --check` | Rust 格式 | 工作区（`apps/cli`、`apps/desktop`） | 可运行（rustfmt 已随 toolchain 锁定） |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Rust lint | 同上 | 可运行（clippy 已随 toolchain 锁定；警告即失败） |
 | `cargo check` | Rust 类型检查 | 同上 | 可运行 |
-| `cargo test -p pally` | Rust 单元 + 集成 + 契约 | `apps/cli` | 可运行（157 项 = 136 单元 + 21 集成/契约，见 §2.1） |
+| `cargo test -p pally` | Rust 单元 + 集成 + 契约 | `apps/cli` | 可运行（145 项 = 127 单元 + 18 集成/契约，见 §2.1） |
 | `nsh check App.tsx` | TSX 类型与类名校验 | `shared/ui`（单入口 App.tsx） | 可运行（需 `nsh 0.3.1`） |
 | `nsh test tests/ui.test.tsx` | 界面逻辑（headless 引擎） | `shared/ui` | 可运行 |
 | `tsc --noEmit` | TS 类型检查（先 `wrangler types` 生成绑定类型） | `apps/server`（`bun run check`） | 可运行 |

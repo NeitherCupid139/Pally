@@ -68,8 +68,8 @@
 > 说明：`AuditRecord` 没有独立表，`pally audit` / `audit.list` 直接读 `task_events`
 > （见 `apps/cli/src/api/mod.rs` 的 `EventView`）。这是有意的复用，不是遗漏。
 >
-> 天气与产物预览都**不新增表**：`GET /v1/weather` 是只读取数（结果不落库，随 `kind:"weather"`
-> 消息留在会话内存态）；产物预览只读 `work_dir` 内的 HTML 文件，或打开 agent 经 bash 启动的回环
+> 天气与产物预览都**不新增表**：天气由模型经搜索产出结构化数据，随 `kind:"weather"` 消息留在
+> 会话内存态（专用天气端点/工具已移除，ADR-0020）；产物预览只读 `work_dir` 内的 HTML 文件，或打开 agent 经 bash 启动的回环
 > dev server（URL 随 `GET /v1/deliverables` 的 `dev_servers` 列出，不落库；ADR-0018 / ADR-0019）；
 > `tasks.result` 仍是字符串，不含结构化天气字段。
 

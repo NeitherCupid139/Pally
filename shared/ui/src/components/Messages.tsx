@@ -19,6 +19,8 @@ import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK, enterMotion, loopValue } fro
 export interface Actions {
   /** 编辑用户消息：把正文回填进输入框（会话页持有 Composer 状态）。 */
   edit: (msgId: string, text: string) => void
+  /** 失败任务重试：按原 prompt 给该助理重发一次任务。 */
+  retry?: (botId: string, text: string) => void
 }
 
 // ---------- 消息底部的时间与操作（复制 / 编辑）----------
@@ -26,7 +28,7 @@ export interface Actions {
 /** 消息元信息条上的一颗小按钮（纯图标，透明底，悬停出浅底）。 */
 function MetaAction(props: {
   label: string
-  icon: "copy" | "check" | "pencil"
+  icon: "copy" | "check" | "pencil" | "rotate-ccw"
   color?: () => string
   /** 结果反馈（复制成功 / 失败）挂在同一颗按钮的图标上，不换按钮。 */
   iconStyle?: ViewStyle
@@ -201,7 +203,7 @@ export function Typing(props?: { bot?: Bot }) {
   )
 }
 
-// 天气卡 —— 任务结果里的 ```weather 指令 → 宿主 `GET /v1/weather` 的真实数据。
+// 天气卡 —— 任务结果里的 ```weather 围栏（模型搜索后产出的结构化数据）。
 // loading / error 如实显示（不拿示例数据顶替）；ready 才渲染套件 WeatherCard。
 function WeatherMessage(props: { m: () => Extract<Message, { kind: "weather" }> }) {
   const m = props.m
@@ -256,7 +258,7 @@ export default function MessageView(props: {
     case "user":
       return <UserView m={() => m() as Extract<Message, { kind: "user" }>} a={props.a} />
     case "system":
-      return <SystemView m={() => m() as Extract<Message, { kind: "system" }>} />
+      return <SystemView m={() => m() as Extract<Message, { kind: "system" }>} bot={props.bot} a={props.a} />
     case "bot":
       return <BotView m={() => m() as Extract<Message, { kind: "bot" }>} bot={props.bot} />
     case "weather":
@@ -343,7 +345,11 @@ function UserView(props: {
   )
 }
 
-function SystemView(props: { m: () => Extract<Message, { kind: "system" }> }) {
+function SystemView(props: {
+  m: () => Extract<Message, { kind: "system" }>
+  bot: Bot
+  a: Actions
+}) {
   return (
     <View
       style={{
@@ -351,6 +357,7 @@ function SystemView(props: { m: () => Extract<Message, { kind: "system" }> }) {
         paddingVertical: 8,
         alignItems: "center",
         justifyContent: "center",
+        gap: 2,
       }}
     >
       <View
@@ -365,6 +372,17 @@ function SystemView(props: { m: () => Extract<Message, { kind: "system" }> }) {
           {props.m().text}
         </Text>
       </View>
+      <If when={!!props.m().retry}>
+        <MetaAction
+          label="重试"
+          icon="rotate-ccw"
+          color={() => "#2F6BEA"}
+          onPress={() => {
+            const r = props.m().retry
+            if (r) props.a.retry?.(props.bot.id, r.text)
+          }}
+        />
+      </If>
     </View>
   )
 }

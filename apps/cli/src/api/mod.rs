@@ -18,7 +18,7 @@ use crate::policy::{Decision, Risk};
 use crate::runtime::task::{Task, TaskEvent, TaskState};
 
 /// 契约版本。**只增不改**；不兼容变更必须升主版本。
-pub const CONTRACT_VERSION: u32 = 1;
+pub const CONTRACT_VERSION: u32 = 2;
 
 /// 所有请求的公共头。
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -561,74 +561,8 @@ impl PolicyResult {
 }
 
 // ---------------------------------------------------------------------------
-// 天气（`GET /v1/weather`）—— 唯一真源；`shared/ui` 的类型由这里导出。
+// 统一错误响应。
 // ---------------------------------------------------------------------------
-
-/// 天气数据源标识（Open-Meteo，免 Key）。
-pub const WEATHER_SOURCE: &str = "open-meteo";
-
-/// 天气图标（卡片用的四态图标，不表达完整 WMO 码）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum WeatherIcon {
-    Sun,
-    Cloud,
-    Rain,
-    Bolt,
-}
-
-/// 天空状况（卡片底色用的四态）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum WeatherSky {
-    Clear,
-    Cloudy,
-    Rain,
-    Storm,
-}
-
-/// 当前实况。数值缺失一律 `null`（不编造）；`text` 是中文短描述。
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct WeatherCurrent {
-    pub temp: Option<f64>,
-    pub feels_like: Option<f64>,
-    pub humidity: Option<f64>,
-    pub wind_kph: Option<f64>,
-    /// WMO 天气码（缺失为 `null`）。
-    pub code: Option<i64>,
-    pub text: String,
-}
-
-/// 逐日预报。
-///
-/// - `day`：「11 月 7 日」；`tab`：「今天」/「周五」；
-/// - `t`：当天用实况温度（缺省用当日最高），未来天用当日最高；
-/// - `icon` / `sky`：`WMO` 码归类后的四态。
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct WeatherDay {
-    pub day: String,
-    pub tab: String,
-    pub icon: WeatherIcon,
-    pub sky: WeatherSky,
-    /// 中文短描述（如「雷阵雨」）。
-    pub cond: String,
-    pub t: f64,
-    pub hi: f64,
-    pub lo: f64,
-}
-
-/// `GET /v1/weather` 的数据。
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct WeatherView {
-    /// 展示用地名（地理编码结果；缺省回退用户输入）。
-    pub place: String,
-    /// 数据源（当前恒为 `open-meteo`）。
-    pub source: String,
-    pub current: WeatherCurrent,
-    pub days: Vec<WeatherDay>,
-}
-
-/// 统一错误响应。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ApiError {
     pub code: String,

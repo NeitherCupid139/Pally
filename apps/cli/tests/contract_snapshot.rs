@@ -1,6 +1,6 @@
 //! 契约快照比对（`TESTING.md` §2.2「契约」层的快照部分）。
 //!
-//! `pally contract` 输出的 TS 骨架是 **Typed Client API v1 的唯一形状真源**，
+//! `pally contract` 输出的 TS 骨架是 **Typed Client API v2 的唯一形状真源**，
 //! 壳与 `shared/ui` 按它写。契约规则是**只增不改**（`AGENTS.md`、`API_SPEC.md`
 //! §1）——所以任何意外变更都必须在评审里显式出现，而不是静默漂移。
 //!
@@ -11,7 +11,7 @@
 //! ```
 //!
 //! 然后 review fixture 的 diff：只允许**增加**行；删改行必须在 PR/commit 里说明
-//! 为什么（v1 不兼容变更应升主版本）。
+//! 为什么（不兼容变更应升主版本并新增骨架文件）。
 
 use std::path::PathBuf;
 
@@ -19,7 +19,7 @@ fn fixture_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
         .join("fixtures")
-        .join("contract-v1.ts")
+        .join("contract-v2.ts")
 }
 
 #[test]
@@ -68,9 +68,9 @@ fn contract_skeleton_matches_fixture() {
     let (line, want, got) = first.expect("内容不同却没有差异行（换行差异）");
     panic!(
         "契约骨架与快照不一致（第 {line} 行）。\n  快照: {want}\n  当前: {got}\n\n\
-         契约 v1 **只增不改**（API_SPEC §1）。\n\
+         契约 **只增不改**（API_SPEC §1）。\n\
          - 若是**有意新增**能力：`PALLY_UPDATE_CONTRACT=1 cargo test --test contract_snapshot`，\
          并在提交信息里说明新增了什么。\n\
-         - 若是不兼容变更：v1 不允许；应升主版本（ADR + 新骨架文件）。"
+         - 若是不兼容变更：应升主版本并新增骨架文件。"
     );
 }

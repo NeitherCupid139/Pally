@@ -60,11 +60,11 @@ src/
     kit-overlays.tsx        # AlertDialog / BottomSheet / Modal / ToastRegion + mkToastQueue
     kit-navigation.tsx      # Breadcrumbs / Disclosure / Link / Pagination / Tabs / MenuBody
     kit-datetime.tsx        # Calendar
-    kit-colors.tsx          # ColorArea / ColorSlider / ColorSwatch / hexToHsv / hsvToHex
+    kit-colors.tsx          # ColorArea / ColorSlider / ColorSwatch（单个 / 成组）/ hexToHsv / hsvToHex
     kit-controls.tsx        # Slider / Autocomplete / ScrollShadow
     kit-interactive.tsx     # Carousel / Flashcard / Timer / Celebration
     kit-charts.tsx          # ChartFrame / CartesianChart / RadarChart / RadialChart /
-                            #   ShadcnPieChart + 70 款具名 shadcn 图表导出
+                            #   ShadcnPieChart（画廊每种图一款）
     kit-charts-data.ts      # 图表基础数据集
     kit-bot.tsx             # Bot 形象组件（+ BOT_EXPRESSIONS）
     kit-map.tsx             # MapView

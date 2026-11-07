@@ -65,22 +65,26 @@ test("右侧工作面板不出现时间线，只保留本机 / 资源", async ()
   }
 })
 
-test("时间线仍可从对话页顶部的助理弹层查看", async () => {
-  const app = await open(ENTRY, { network: {} })
+test("对话页助理弹层只保留详情，不再有时间线", async () => {
+  // 首页已移除「任务 / 新建 / 设置」快捷钮；助理改从侧栏「招募助理」进，
+  // 侧栏只在桌面视口常驻，所以这一例显式开桌面尺寸。
+  const app = await open(ENTRY, { width: 1440, height: 900, network: {} })
   await app.waitFor("使用 Google 登录")
   await app.press("跳过")
   await app.waitFor(HOME_MARK)
 
-  await app.press("新建")
+  await app.press("招募助理")
   await app.waitFor("招募新助理")
   await app.press("Alex")
   await app.press("确认招募")
   await app.waitFor("Alex")
 
-  await app.press("Alex")
-  await app.waitFor("详情")
+  // 桌面侧栏也有一个 Alex 条目；顶栏那枚才是助理详情弹层。
+  await app.press("Alex >> nth=1")
+  await app.waitFor("职能职责")
   const texts = app.texts().join(" ")
-  expect(texts.includes("时间线")).toBe(true)
+  expect(texts.includes("职能职责")).toBe(true)
+  expect(texts.includes("时间线")).toBe(false)
 })
 
 test("本机任务按 bot 前缀显示真实助理名，且冒号不截断标题", () => {
@@ -131,37 +135,47 @@ test("未登录可以跳过登录继续，但套餐页只开放 Free", async () 
   expect(app.shows("继续使用 Plus")).toBe(false)
 })
 
-test("task.result 里的 ```weather 围栏 → 天气消息 + weather 桥命令", () => {
-  const raw = "上海今天多云。\n\n```weather\n{\"city\":\"上海\",\"days\":3}\n```"
+const WEATHER_VIEW = {
+  place: "上海",
+  source: "search",
+  current: { temp: 22, feels_like: 21, humidity: 60, wind_kph: 9, code: 0, text: "晴" },
+  days: [
+    { day: "11 月 7 日", tab: "今天", icon: "sun", sky: "clear", cond: "晴", t: 22, hi: 25, lo: 15 },
+  ],
+}
+
+test("task.result 里的 ```weather 围栏 → 直接的 ready 天气消息（带 data）", () => {
+  const raw = `上海今天晴。\n\n\`\`\`weather\n${JSON.stringify(WEATHER_VIEW)}\n\`\`\``
   const plan = planWeatherReply(raw, () => "w-test")
 
   // 正文只留围栏外的文字：围栏本身不再出现在气泡里。
-  expect(plan.text).toBe("上海今天多云。")
-  expect(plan.dispatches.length).toBe(1)
+  expect(plan.text).toBe("上海今天晴。")
+  expect(plan.messages.length).toBe(1)
 
-  // 每条请求 = 一条 loading 态的天气消息 + 一条宿主命令（消息 id 就是 requestId）。
-  const item = plan.dispatches[0]
-  expect(item.message).toMatchObject({
-    id: "w-test",
-    kind: "weather",
-    city: "上海",
-    days: 3,
-    state: "loading",
-  })
-  expect(item.command).toEqual({
-    name: "weather",
-    args: { requestId: "w-test", city: "上海", days: 3 },
-  })
+  // 模型产出的结构化数据直接成为一条 ready 天气消息（不再发宿主命令、不再等回执）。
+  const msg = plan.messages[0] as {
+    id: string
+    kind: string
+    city: string
+    days: number
+    state: string
+    data?: { place: string; days: { icon: string }[] }
+  }
+  expect(msg).toMatchObject({ id: "w-test", kind: "weather", city: "上海", days: 1, state: "ready" })
+  expect(msg.data?.place).toBe("上海")
+  expect(msg.data?.days[0]?.icon).toBe("sun")
 })
 
-test("weather 围栏省略 days 按 1 天；非法围栏整段回落正文", () => {
-  const solo = parseWeatherReply("```weather\n{\"city\":\"北京\"}\n```")
-  expect(solo.text).toBe("")
-  expect(solo.requests).toEqual([{ city: "北京", days: 1 }])
+test("天气围栏结构非法时整段回落正文", () => {
+  const ok = parseWeatherReply("```weather\n" + JSON.stringify(WEATHER_VIEW) + "\n```")
+  expect(ok.text).toBe("")
+  expect(ok.views.length).toBe(1)
+  expect(ok.views[0]?.place).toBe("上海")
 
-  // 坏 JSON / 字段不对 / 超过 4 KiB：都当普通文字，不生成天气消息（不猜）。
-  const broken = "上海今天多云。\n```weather\n{\"city\": }\n```"
-  expect(parseWeatherReply(broken)).toEqual({ text: broken, requests: [] })
-  const huge = `\`\`\`weather\n{"city":"${"上".repeat(MAX_WEATHER_DIRECTIVE)}"}\n\`\`\``
-  expect(parseWeatherReply(huge)).toEqual({ text: huge, requests: [] })
+  // 坏 JSON / 字段类型不对 / 超过体积上限：都当普通文字，不生成天气视图（不猜）。
+  const broken = "上海今天晴。\n```weather\n{\"place\": }\n```"
+  expect(parseWeatherReply(broken)).toEqual({ text: broken, views: [] })
+  const hugeView = JSON.stringify({ ...WEATHER_VIEW, place: "上".repeat(MAX_WEATHER_DIRECTIVE) })
+  const huge = `\`\`\`weather\n${hugeView}\n\`\`\``
+  expect(parseWeatherReply(huge)).toEqual({ text: huge, views: [] })
 })

@@ -9,7 +9,7 @@
 | 上游 | `PRD.md` §3.4、§6.3；`ARCHITECTURE.md` §2.4、§2.4.1、§4；ADR-0014 |
 | 下游 | `shared/ui/`（类型由本契约生成，不手写）、`apps/desktop` / `apps/mobile`（宿主壳按本规格接入）、`apps/server`（云端控制面与数据面） |
 
-> **本文写什么**：Typed Client API v1 的**逐端点契约**（传输、鉴权、请求/响应、错误码、版本规则）与**宿主桥 PallyBridge v1** 的事件/命令。
+> **本文写什么**：Typed Client API v2 的**逐端点契约**（传输、鉴权、请求/响应、错误码、版本规则）与**宿主桥 PallyBridge v2** 的事件/命令。
 >
 > **事实口径**：字段、路径、错误码、常量一律以源码为准（`apps/cli/src/api/`、`apps/cli/src/runtime/`、`apps/cli/src/device/`、`apps/cli/src/secret/`、`apps/cli/src/model/import.rs`、`shared/ui/src/bridge.tsx`、`apps/server/src/`）。源码与本文冲突时以源码为准并回改本文。
 >
@@ -21,7 +21,7 @@
 
 | | 内容 |
 | --- | --- |
-| **负责** | Typed Client API 的**线级契约**：传输与发现、鉴权、`/v1/*` 逐端点、请求/响应字段、错误码、`CONTRACT_VERSION` 规则、原生专用边界、宿主桥 `PallyBridge` v1 的事件与命令。 |
+| **负责** | Typed Client API 的**线级契约**：传输与发现、鉴权、`/v1/*` 逐端点、请求/响应字段、错误码、`CONTRACT_VERSION` 规则、原生专用边界、宿主桥 `PallyBridge` v2 的事件与命令。 |
 | **不负责** | ① 类型定义本身——唯一真源在 `apps/cli/src/api/`（本文只摘录关键字段，**不复制完整类型表**）；② 业务语义（任务状态机、风险分级、策略求值、审批绑定规则）分别见 `PRD.md` §4.4、`PRD.md` §5、`ARCHITECTURE.md` §3；③ 云侧 Relay 数据面线协议（见 [`PROTOCOL.md`](PROTOCOL.md)；控制面语义见 `ARCHITECTURE.md` §5）；④ 各端宿主壳的原生界面实现。 |
 
 **契约与实现的关系**（`ARCHITECTURE.md` §2.4）：契约的**唯一真源在 `apps/cli/src/api/`**；`shared/ui` 的 TS 类型由这里导出，**不得手写**。本文是它的**规范说明**，不是第二真源——两者冲突时以 `apps/cli/src/api/` 为准。
@@ -138,7 +138,7 @@ sequenceDiagram
 ## 4. 方法族总览
 
 **快照锁定**：`pally contract` 的骨架由 `apps/cli/tests/contract_snapshot.rs` 与
-`apps/cli/tests/fixtures/contract-v1.ts` 逐字比对——任何改动都会让本地门禁失败，必须在评审里显式
+`apps/cli/tests/fixtures/contract-v2.ts` 逐字比对——任何改动都会让本地门禁失败，必须在评审里显式
 出现（只允许**增加**行；不兼容变更须升主版本）。
 
 风险分级口径见 [`ARCHITECTURE.md` §4.1](ARCHITECTURE.md)（不在此复制）。所有路径均以 `/v1` 为前缀。
@@ -154,7 +154,8 @@ sequenceDiagram
 | `connector.*` | `GET /v1/connectors`、`POST /v1/connector/connect`、`POST /v1/connector/disconnect`、`GET /v1/connector/mail/list` / `reminders/list` / `calendar/list`、`POST /v1/connector/health/sync` | 连接器授权与只读列表：授权落 `<data_dir>/connectors.json`，凭据只进 Keychain；未连接时列表端点返回 `403 connector_not_connected`。macOS Apple Mail / Calendar / Reminders + Gmail / Outlook（OAuth 2.0 浏览器授权码（点「允许」即完成）或 IMAP 账号密码；日历 / 提醒仍只有原生来源）。`health/sync` 原生专用、仅 iOS 壳调用：把 HealthKit 读到的数字对 `[[样本结束时间毫秒, 数值], …]` 按指标写入 `health_samples`（v18）——`metric` 缺省 `hrv_sdnn`（兼容旧壳），在册指标 `hrv_sdnn`（5–350 ms）/ `resting_hr`（20–250 bpm）/ `sleep_minutes`（1–1440 分钟），未知指标 400；≤400 条、40 天回看窗。供 `mood_check` / `heart_rate_check` / `sleep_check` 工具对照个人基线给参考 |
 | `resources` | `GET /v1/resources` | 本机资源**只读事实**：`{ model: {provider, model, base_url, offline}, plugins, tools: [{name, declared_risk, retryable}], storage: {data_dir, db_bytes, retention_days, work_dir}, relay }`；`storage.work_dir` 是 CLI 的工作区根目录（绝对路径，宿主用它校验 `previewArtifact` 的路径边界）；不含密钥、不碰 Keychain（有没有 Key 走 `secret/status`），右侧工作面板「资源」页数据源（`shared/ui/COMPAT.md` C-70） |
 | `deliverables` | `GET /v1/deliverables?limit=` | 最近任务**交付的文件**与**本地 dev server**（只读）：文件只收任务最终回复里引用、任务期间在工作区（`work_dir`）里产出的文件，生成脚本 / 中间产物等过程文件不列；`dev_servers` 收最终回复里出现的回环 dev server URL（`http` + 字面地址 `127.0.0.1` / `[::1]` + 显式端口，见 §6.3.10；ADR-0019）。右侧工作面板「资源」页数据源（`shared/ui/COMPAT.md` C-62 / C-80） |
-| `weather` | `GET /v1/weather?city=&days=` | 只读天气（Open-Meteo，免 Key）：需鉴权、**非**原生专用；缺 `city` → `400 bad_request`；`days` 缺省 1 且钳到 `1..7`；`data = WeatherView`（见 §6.3.14）。查不到城市 / 上游网络失败 → `500 internal`，`message` 为真实原因（`Error::tool`）。宿主桥命令 `weather` 代取，见 §9.2 |
+| `mcp.*` | `GET /v1/mcp/servers`、`POST /v1/mcp/server/save` / `server/remove` / `test` | 设置页 MCP 配置（v2 加法）：读写 `<data_dir>/mcp.json`（`mcpServers`，与 Claude / Cursor 同形）。`servers` 回 `McpServerInfo[]`——**env / header 只给键名，值不回传**；`save` 收 `{name, command?, args?, env?, url?, headers?}`，`command` 与 `url` 必须且只能给一个；`remove` 收 `{name}`；`test` 收 `{name}`，真连 server 拉 `tools/list` 回 `{tools: [name, desc][]}`。`url`(HTTP/SSE) 目前仅保存配置，工具连接走 stdio |
+| `skills.*` | `GET /v1/skills`、`POST /v1/skills/save` / `skills/remove` / `skills/toggle` | 设置页技能（全局 Skill 指令包，v2 加法）：读写 `<data_dir>/skills.json`（`[{id,name,instructions,enabled}]`）。`save` 收 `{id?, name, instructions, enabled}`（`id` 省略则新建），`remove` 收 `{id}`，`toggle` 收 `{id, enabled}`；写操作均回完整列表。启用的指令拼进系统提示词，只影响提示词、不授予工具、不改策略 |
 | `device.*` | `POST /v1/device/register`、`GET /v1/device/list`、`POST /v1/device/revoke`、`POST /v1/device/heartbeat`、`POST /v1/device/pubkey` | 心跳与 Ed25519 公钥是控制面一部分；除 `heartbeat` 外均原生专用 |
 | `auth.ticket` | `POST /v1/auth/ticket` | 唯一无鉴权端点；响应附 E2E 根。设备票据与账户登录是两回事（前者只用于接回本机 CLI） |
 | `account.*` | `GET /v1/account/session`、`POST /v1/account/login/start`、`POST /v1/account/login/cancel`、`POST /v1/account/logout` | 账户登录（Better Auth，ADR-0017）。`session` 只回身份事实（`authenticated` / `email` / `name` / `expires_at`），**不含 token**；`login/start` 建本机回环监听并返回 provider 授权页地址，浏览器授权后一次性令牌回到本机，CLI 换会话写 Keychain；`login/cancel` 关掉监听。三者均原生专用；订阅 / 配额不在这一层 |
@@ -166,8 +167,8 @@ sequenceDiagram
 | `suggest.*` | `GET /v1/suggest/list`、`POST /v1/suggest/decide` | 主动服务；`decide` 原生专用（`accept` 只建任务，R2+ 照常停审批闸门） |
 | `federation.*` | `POST /v1/federation/send`（投递到对端隧道，未送达入待发队列）、`POST /v1/federation/deliver`（对端 agent 收信：验投递证明 → 解密 → 白名单校验 → 落箱）、`GET /v1/federation/inbox`、`POST /v1/federation/mark-read`（只标已读不删数据）、`GET /v1/federation/peers`（对端 + 有效规则）、`POST /v1/federation/share`（多接收方逐字段授权判定 + 尝试投递） | `send` / `mark-read` / `share` 原生专用；`deliver` **不走 IPC token**——用发送方联邦私钥签的投递证明（Attestation），接收方以已登记公钥验签 |
 | `usage` | `GET /v1/usage` | 用量记账：按 provider+model 聚合，只含数字与模型标识 |
-| `plugins` | `GET /v1/plugins`（已装插件 + 功能开关；`features` 只影响壳 / UI 展示，不参与判定；开源发行版为空） | 契约 v1 加法（ADR-0014） |
-| `x.*`（插件端点） | `/v1/x/<plugin_id>/…`，由编入的插件各自提供（router 以 `format!("/v1/x/{id}")` 挂载） | 鉴权与核心同一套（`Authed` / `NativeOnly` 提取器）、响应同包裹；**不进契约 v1 骨架**（`pally contract` 不含），插件自带契约。开源发行版没有任何此类端点 |
+| `plugins` | `GET /v1/plugins`（已装插件 + 功能开关；`features` 只影响壳 / UI 展示，不参与判定；开源发行版为空） | 契约 v2 加法（ADR-0014） |
+| `x.*`（插件端点） | `/v1/x/<plugin_id>/…`，由编入的插件各自提供（router 以 `format!("/v1/x/{id}")` 挂载） | 鉴权与核心同一套（`Authed` / `NativeOnly` 提取器）、响应同包裹；**不进契约 v2 骨架**（`pally contract` 不含），插件自带契约。开源发行版没有任何此类端点 |
 
 > `apps/server` 的云端实现分两段：控制面（D1：设备 / 票据 / 心跳 / 公钥，`GET /healthz` 返回 `data_plane: true`）
 > 与数据面（每设备一个 TunnelDO，帧协议见 [`PROTOCOL.md`](PROTOCOL.md)）；部署见 [`DEPLOYMENT.md`](DEPLOYMENT.md) §5。
@@ -632,31 +633,6 @@ CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息�
   - 邮件读取 / 发送走 IMAP / SMTP（TLS：rustls + 系统证书）；`mail_read` 的 ID 形如 `imap-<uid>`。
   - 日历 / 提醒目前只有 macOS 原生数据源；Google / Microsoft 日历未列入可连接名单。
 
-#### 6.3.14 `weather`
-
-`GET /v1/weather?city=<urlencoded>&days=<1..7>`（需鉴权、**非**原生专用）——结构化天气事实（只读），天气卡片的数据源：
-
-```json
-{ "status": "ok", "schema_version": 1, "data": {
-  "place": "上海",
-  "source": "open-meteo",
-  "current": { "temp": 18.4, "feels_like": 17.9, "humidity": 72,
-               "wind_kph": 11.2, "code": 3, "text": "阴" },
-  "days": [ { "day": "11 月 7 日", "tab": "今天", "icon": "cloud",
-              "sky": "cloudy", "cond": "阴", "t": 18.4,
-              "hi": 21.0, "lo": 14.2 } ] } }
-```
-
-- `days` 缺省 **1**，钳到 `1..7`（`apps/cli/src/tools/weather.rs::MAX_DAYS`）；缺 `city` → `400 bad_request`（`缺少 city 参数`）。
-- `place` 是地理编码结果（查不到时回退用户输入）；`source` 当前恒为 `open-meteo`。
-- `current` 的四个数值与 `code` 缺失时一律 `null`（不编造），`text` 是中文短描述。
-- `days[]`：`day` 形如「11 月 7 日」，`tab` 形如「今天 / 周五」；`icon ∈ {sun,cloud,rain,bolt}`、`sky ∈ {clear,cloudy,rain,storm}`（WMO 码归类：无降水 → sun/clear 或 cloud/cloudy；雨 → rain/rain；雷暴 → bolt/storm）；`t` 当天用实况温度（缺省用当日最高），未来天用 `hi`。
-- 查不到城市 / 上游网络失败 → `500 internal`，`message` 为真实原因（工具侧同样报 `Error::tool`）；**不补数、不猜、不回落假数据**。
-- 只把城市名发给 `open-meteo.com`，不带 Key、不带身份；无后台轮询（`ROADMAP.md` P1.12 的「按需取」口径）。
-- 消费方：宿主桥命令 `weather` 代取后经 `weatherResult` 回模块（§9.1 / §9.2），由首方 `WeatherCard` 渲染；模型侧只产出 `weather` 围栏指令，不产出 UI 程序（`ADR-0018`）。
-
----
-
 ## 7. 错误码表
 
 以 `apps/cli/src/api/server.rs` 的实现为准。`retryable` 均为 `false`。
@@ -698,17 +674,18 @@ CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息�
 
 ## 8. 契约版本规则
 
-- `CONTRACT_VERSION = 1`（`apps/cli/src/api/mod.rs`；`apps/cli/src/lib.rs` 再导出同名常量）。
+- `CONTRACT_VERSION = 2`（`apps/cli/src/api/mod.rs`；`apps/cli/src/lib.rs` 再导出同名常量）。
+- **v2 变更**：移除了 `GET /v1/weather` 与宿主桥 `weather` / `weatherResult`（天气改由模型经搜索产出的结构化 `weather` 围栏渲染，见 `AGENT_RUNTIME.md`）；同版新增 `mcp.*` / `skills.*` 配置端点与 `settingsApi` / `settingsResult` 桥通道（加法）。详见 `adr/ADR-0020-weather-endpoint-removal.md`。
 - **只增不改**：加法变更（新端点、新可选字段）在同版本内追加；**只有不兼容变更才升主版本**（`ARCHITECTURE.md` §2.4）。
 - 版本校验是**等值**判定：`assert_compatible(peer)` 在 `peer != CONTRACT_VERSION` 时直接报错（`契约版本不匹配：客户端 {peer}，运行时 {CONTRACT_VERSION}`）——不是「>=」或最小兼容。
 - 发现文件 `ipc.json` 携带 `contract_version`，客户端应在连接时对表（见 §2.2）。
 - 每个请求带 `schema_version`，每个响应回 `schema_version`；事件另有自己的 `schema_version`（`EventView.schema_version`）。
 - **类型的唯一真源在 `apps/cli/src/api/`**；`shared/ui` 的 TS 类型由此导出，**不手写**（`ARCHITECTURE.md` §1.1 / §4）。`pally contract` 打印的骨架（`contract_skeleton()`）是给 TSX 侧的参照，非真源。
-- 任意契约变更的流程：升版本（或加法追加）→ 同步两端类型 → 更新契约快照（`apps/cli/tests/fixtures/contract-v1.ts`，由 `contract_snapshot` 测试逐字锁定；更新命令 `PALLY_UPDATE_CONTRACT=1 cargo test --test contract_snapshot`，review 只允许新增行）→ 回改本文与引用它的文档。
+- 任意契约变更的流程：升版本（或加法追加）→ 同步两端类型 → 更新契约快照（`apps/cli/tests/fixtures/contract-v2.ts`，由 `contract_snapshot` 测试逐字锁定；更新命令 `PALLY_UPDATE_CONTRACT=1 cargo test --test contract_snapshot`，review 只允许新增行）→ 回改本文与引用它的文档。
 
 ---
 
-## 9. 宿主桥（PallyBridge v1）
+## 9. 宿主桥（PallyBridge v2）
 
 模块与 CLI 之间的**唯一通道**（`ARCHITECTURE.md` §2.4.1）：TSX 模块**不直接**连 CLI 的 IPC（宿主 `grantCapabilities` 不含 loopback 网络）；数据由宿主原生代码取来，经 NSH 原生组件桥递进模块。
 
@@ -721,7 +698,7 @@ flowchart LR
 
 ### 9.1 事件（宿主 → 模块）
 
-组件：`PallyBridge`（`nativeComponent`，`shared/ui/src/bridge.tsx`），声明事件 `snapshot` / `heartbeat` / `modelImports` / `modelImportDone` / `taskDetail` / `connectorResult` / `accountResult` / `sessionCleared` / `weatherResult`，载荷均为 **JSON 字符串**（模块侧 `JSON.parse`，坏帧丢弃）。
+组件：`PallyBridge`（`nativeComponent`，`shared/ui/src/bridge.tsx`），声明事件 `snapshot` / `heartbeat` / `modelImports` / `modelImportDone` / `taskDetail` / `connectorResult` / `accountResult` / `sessionCleared`，载荷均为 **JSON 字符串**（模块侧 `JSON.parse`，坏帧丢弃）。
 
 | 事件 | 载荷 | 说明 |
 | --- | --- | --- |
@@ -732,7 +709,7 @@ flowchart LR
 | `taskDetail` | `{ "ok": boolean, "detail": { task: TaskView, events: EventView[] } \| null, "error"?: string }` | `task/show` 全量 + `audit/list` 事件 |
 | `connectorResult` | `{ "ok": boolean, "id": string, "action": "connect" \| "disconnect", "error"?: string }` | 连接 / 断开命令的异步结果；失败时 UI 显示真实系统错误 |
 | `sessionCleared` | `{ "ok": boolean, "id": string, "cleared"?: boolean, "error"?: string }` | `clearSession` 的异步结果；失败时任务详情页显示真实错误 |
-| `weatherResult` | `{ "ok": boolean, "requestId": string, "data"?: WeatherView, "error"?: string }` | 对 `weather` 命令的异步结果：`data` 即 `GET /v1/weather` 的 `data`（§6.3.14），`requestId` 原样回传供模块对应到那条 `kind:"weather"` 消息；失败时 `error` 是真实原因，卡片显示错误态 |
+| `settingsResult` | `{ "ok": boolean, "requestId": string, "data"?: unknown, "error"?: string }` | 对 `settingsApi` 命令的异步结果：`data` 随 op 不同（list → 数组、test → `{tools}`、写操作 → 列表或 `{ok}`），`requestId` 原样回传；失败时 `error` 是真实原因 |
 
 - `LiveTask`：`id`、`title`、`state`、`needs_human`、`updated_at`（可含 `created_at` / `last_error` / `result`），对应 `task.list` 行的子集。
 - `LiveApproval`：`id`、`task_id`、`action`、`resource`、`risk`、`requires_second_factor`、`expires_at`，对应 `approval.list` 行的子集。
@@ -758,7 +735,7 @@ flowchart LR
 | `suggestDecide` | `{ id, decision }` | `POST /v1/suggest/decide`（原生专用头） |
 | `fedMarkRead` | `{ id }` | `POST /v1/federation/mark-read`（原生专用头） |
 | `fedShare` | `{ peers, fields, ttl? }` | `POST /v1/federation/share`（原生专用头），结果（实际发出 / 被跳过字段）经 `fedShareResult` 回模块 |
-| `weather` | `{ requestId, city, days? }` | `GET /v1/weather?city=&days=`（`days` 缺省 1、钳 `1..7`），结果经 `weatherResult` 回模块。只读，不触发工具、不产生审批 |
+| `settingsApi` | `{ requestId, op, body? }` | 设置页 MCP / 技能配置：`op` 为 `mcp.list` / `mcp.save` / `mcp.remove` / `mcp.test` / `skills.list` / `skills.save` / `skills.remove` / `skills.toggle` 之一，宿主映射到 §5 对应端点（`GET` 或 `POST`，带原生头）；结果经 `settingsResult` 回模块。未知 op 直接回 `ok:false` |
 | `previewArtifact` | `{ path }` 或 `{ url }`（互斥） | **宿主原生**打开产物预览。文件模式：校验绝对路径 canonicalize 后落在 `GET /v1/resources` 的 `data.storage.work_dir` 内、普通文件、扩展名 `.html`/`.htm`、≤ 20 MiB，然后原生 WKWebView（macOS 独立窗口 / iOS 模态）载入，只授予该文件所在目录读权限并拒绝一切非 `file:` 导航。URL 模式（本地 dev server，ADR-0019）：只收 `http` + 字面回环地址（`127.0.0.1` / `[::1]`）+ 显式端口（1–65535）、无 userinfo，载入只放行与目标 origin 完全一致的导航。失败只记宿主日志，**无回执**；模块不校验、不读文件 |
 
 **硬约束**（`ARCHITECTURE.md` §2.4.1）：`approval.*` / `secret.*` / `model.import.apply` 的**决定与密钥**只在宿主原生路径与 CLI 之间流动；桥只转发**数据与意图**。`createTask` / `decideApproval` 的命令参数形状由宿主壳约定，桥只透传（`shared/ui` 不解释业务）。

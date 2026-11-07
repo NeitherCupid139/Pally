@@ -225,7 +225,7 @@ export function SummaryRow(props: {
     >
       {props.icon}
       <KitTooltip
-        placement="bottom"
+        placement="right"
         align="start"
         content={props.tooltip}
         style={{

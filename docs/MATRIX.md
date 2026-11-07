@@ -28,7 +28,7 @@
 | 沙箱限额分档 | 通过（`limits.rs`：主 app 768MB / 400k 节点；画廊 512MB / 600k） | 通过（`HomeViewController`：384MB / 400k；`GalleryViewController`：256MB / 600k） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
 | 云端 Relay 回退 | 通过（`ipc.rs` 的 `relay` 字段 + ureq HTTPS；`relay_url()` 拼 `/c/<agent><path>`，单测锁定） | 通过（`IPCClient.fireRelay` + 「连接」页三项配置；本机不可达自动回退，语义同 macOS） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
 | 签名包验签 + 离线吊销 | 通过（`packages.rs`，含回滚拒绝单测） | 通过（`TrustedPackages.swift`；加载 → 吊销拒绝的演练脚本见 `DEPLOYMENT.md` §9.1） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
-| 天气结构化消息（`weather` → `weatherResult` → `WeatherCard`） | 未验（CLI `/v1/weather` 契约、`weather` 指令解析、桥命令与 `WeatherCard` 组件均有测试；窗口实跑待验收） | 未验（同一桥命令与事件在 `PallyBridgeComponent` 实现，`nsh check` 通过；模拟器实跑待验收） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
+| 天气结构化消息（模型产 `weather` 围栏 → `WeatherCard`） | 未验（围栏解析与 `WeatherCard` 有测试；无专用端点/桥命令，ADR-0020；窗口实跑待验收） | 未验（同一份 `shared/ui` 解析与渲染；模拟器实跑待验收） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
 | 产物预览（宿主原生 WKWebView） | 未验（`apps/desktop/src/preview.rs` 的文件四闸 + URL 闸门有单测；打开窗口与导航拦截待人工验收） | 未验（`PreviewViewController` 与 `previewArtifact` 命令已就位，文件 / URL 校验同构；模拟器实跑待验收） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
 
 ## 2. 跨端一致性与已知差异
@@ -44,7 +44,7 @@
 | 断网恢复 | 一致 | CLI 侧 `ReconnectState` + Relay 在途重放（与端无关） |
 | 主模块外链（`openUrl`） | **不支持** | 宿主 grant 无 `openUrl`（`shared/host-capabilities.json`），主模块的外链打开被 `nsh-core` 的 `Access::each`（声明 ∩ 授予）拦下；`COMPAT.md` 记录该缺口 |
 | 产物预览 | **已知差异** | 文件模式校验两端同构（绝对路径 / `work_dir` 内 / 普通文件 / `.html`·`.htm` / ≤ 20 MiB）；URL 模式（ADR-0019）同构（`http` + 字面回环地址 + 显式端口 + 同 origin 导航）；呈现形态不同：macOS 独立 `NSWindow`，iOS 模态 `PreviewViewController` |
-| 天气消息 | 一致 | 同一份 `shared/ui` 解析 `weather` 围栏指令、同一条 `weather` / `weatherResult` 桥契约；卡片由同一份 `WeatherCard` 渲染 |
+| 天气消息 | 一致 | 同一份 `shared/ui` 解析模型产出的 `weather` 围栏并渲染 `WeatherCard`；天气专用端点/桥命令已移除（ADR-0020） |
 
 ## 3. 未实现端的前提
 

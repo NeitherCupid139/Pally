@@ -79,6 +79,10 @@ ADR-0003 定下「NSH（[Native Shell](https://nsh.dev/)）是唯一 UI 运行�
   - 查不到城市 / 上游网络失败时，工具侧按现有 `Error::tool` 如实报错；端点侧回统一错误信封
     （`{ status: "err", error: { code, message, retryable } }`），不补数、不猜、不回落假数据。
 
+> **天气这一实现实例已被 ADR-0020 取代**：专用工具 `weather_fetch`、`GET /v1/weather` 与桥
+> `weather` / `weatherResult` 已移除；天气改由模型经搜索产出结构化围栏，再由 `WeatherCard` 渲染。
+> 本 ADR 关于「结构化数据 + 首方组件」的原则不变。
+
 ### D4 仍然只有一个**业务** JavaScript 环境
 
 - 业务逻辑只有 NSH 的 QuickJS（CLI 侧无 JS）；这是 ADR-0003 的结论，**保留**。

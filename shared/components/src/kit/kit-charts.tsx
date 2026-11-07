@@ -1,32 +1,14 @@
-// 套件 · 图表 —— 对照 shadcn/ui Charts 全量复刻，共 68 款。
+// 套件 · 图表 —— 六种基础形态：面积 / 柱状 / 折线 / 饼 / 雷达 / 径向。
 //
-// 上游：https://ui.shadcn.com/charts —— 七个系列（area / bar / line / pie / radar /
-// radial / tooltip），每个系列的每一款都对应本文件里的一个 `<Xxx/>` 演示组件：
+// 画廊每种只留一款：渐变、堆叠、百分比、数据点、图例位置、提示框样式等都只是
+// 同一种图的变体，不再逐款铺开。引擎仍在本文：NSH 没有 SVG / WebGL（AGENTS.md
+// 铁律 7），坐标换算、曲线插值（natural / monotone / linear / step）、堆叠、
+// 圆角柱、雷达多边形、径向环带与提示浮层全部用 `<Canvas>` + `Path2D` 手绘。
+// `ChartFrame` 对应上游 `<Card>` 外壳（Header / Content / Footer / Legend），
+// 数据来自 `kit-charts-data.ts`。
 //
-//   Area（10）：Default / Axes / Gradient / Icons / Interactive / Legend / Linear /
-//               Stacked / Stacked Expanded / Step
-//   Bar（10） ：Default / Active / Horizontal / Interactive / Label / Label Custom /
-//               Mixed / Multiple / Negative / Stacked
-//   Line（10）：Default / Dots / Dots Colors / Dots Custom / Interactive / Label /
-//               Label Custom / Linear / Multiple / Step
-//   Pie（11） ：Simple / Separator None / Label / Label Custom / Label List / Legend /
-//               Donut / Donut Active / Donut with Text / Stacked / Interactive
-//   Radar（12）：Default / Dots / Grid Circle / Grid Circle Filled /
-//               Grid Circle No Lines / Grid Custom / Grid Filled / Grid None /
-//               Label Custom / Legend / Lines Only / Multiple
-//   Radial（6）：Simple / Grid / Label / Shape / Stacked / Text
-//   Tooltip（9）：Default / Advanced / Formatter / Icons / Line Indicator /
-//               No Indicator / Custom Label / Label Formatter / No Label
-//
-// 复刻方式：NSH 没有 SVG / WebGL（AGENTS.md 铁律 7：不引第二个运行时、不加图表依赖），
-// 所以全部用 `<Canvas>` + `Path2D` 逐路径自绘，坐标换算、曲线插值（natural /
-// monotone / linear / step）、堆叠、圆角柱、雷达多边形、径向环带、提示浮层都在
-// 本文件里手算。上游 `<Card>` 外壳由 `ChartFrame` 对应（Header / Content / Footer
-// 三段与图例），数据全都来自 `kit-charts-data.ts`（逐条照抄上游示例）。
-//
-// 向下兼容：`Chart` 原语（bar / line / area / pie / donut / scatter 六形态）仍在文件
-// 末尾，`intelligent-ui.tsx` 的 `chart(...)` 语句继续走它；饼图 / 环形图分支内部
-// 已换成新版 `ShadcnPieChart`。
+// 向下兼容：通用 `Chart` 原语（bar / line / area / pie / donut / scatter 六形态）
+// 仍在文件末尾，`intelligent-ui.tsx` 的 `chart(...)` 语句继续走它。
 
 import {
 	Canvas,
@@ -40,20 +22,13 @@ import {
 	type ViewStyle,
 } from "nsh";
 import { space } from "./tokens";
-import { DemoBlock, StyledButton, T, TShadow } from "./kit";
+import { DemoBlock, T, TShadow } from "./kit";
 import { Icons, type IconsName } from "../Icons";
 import {
 	ACTIVITY_ROW,
-	BAR_ACTIVE_ROW,
-	BAR_NEG_ROW,
 	BROWSER_ROW,
-	DAILY_ROW,
-	DONUT_TEXT_ROW,
 	MONTHS_ROW,
 	RADAR_ROW,
-	RADAR_SINGLE_ROW,
-	RADIAL_SHAPE_ROW,
-	RADIAL_STACK_ROW,
 	type ChartDatum,
 } from "./kit-charts-data";
 
@@ -504,7 +479,8 @@ export function CartesianChart(props: CartesianChartProps) {
 	const padTop = padded.top ?? 12;
 	const padRight = padded.right ?? 12;
 	const padBottom = padded.bottom ?? (props.axis?.x === false ? 12 : 28);
-	const padLeft = padded.left ?? (props.axis?.y ? 36 : 12);
+	// 数值轴刻度可能到五位数：给左侧留够「1,260」这一档的宽度，避免贴边截断。
+	const padLeft = padded.left ?? (props.axis?.y ? 44 : 12);
 
 	const hoverIndex = () => {
 		const a = props.activeIndex ? props.activeIndex() : -1;
@@ -636,7 +612,10 @@ export function CartesianChart(props: CartesianChartProps) {
 							ctx.textBaseline = "top";
 							for (let i = 0; i < n; i++) {
 								const cx = padLeft + i * band + band / 2;
-								ctx.fillText(labelFor(props.rows[i], i), cx, padTop + plotH + 8);
+								const label = labelFor(props.rows[i], i);
+								// 首末类目贴着画布时把文字夹回可视区，否则会被裁掉半个字。
+								const half = ctx.measureText(label).width / 2;
+								ctx.fillText(label, clamp(cx, half + 2, w - half - 2), padTop + plotH + 8);
 							}
 						}
 					}
@@ -883,7 +862,9 @@ export function CartesianChart(props: CartesianChartProps) {
 								ctx.fillText(String(row[labels.categoryFrom] ?? ""), padLeft + 8, cy);
 								ctx.fillStyle = T.foreground;
 								ctx.textAlign = "left";
-								ctx.fillText(fmtNum(valueOf(row, s.key)), end + 8, cy);
+								const valueLabel = fmtNum(valueOf(row, s.key));
+								const valueRight = w - ctx.measureText(valueLabel).width - 4;
+								ctx.fillText(valueLabel, clamp(end + 8, 4, Math.max(4, valueRight)), cy);
 							}
 						}
 					}
@@ -1471,6 +1452,8 @@ export function RadialChart(props: RadialChartProps) {
 // ---------------------------------------------------------------------------
 // 饼图 / 环形图引擎（pie 系列，11 款共用）
 // ---------------------------------------------------------------------------
+// 饼图 / 环形图引擎（pie 系列，11 款共用）
+// ---------------------------------------------------------------------------
 
 export interface PieSlice {
 	label: string;
@@ -1736,1567 +1719,6 @@ export function ShadcnPieChart(props: ShadcnPieChartProps) {
 	);
 }
 
-/** 月份类目直接显示（数据已是「1月」式短名，不做字符截断）。 */
-const shortMonth = (v: string) => v;
-/** 日期 → 「4月1日」。 */
-const shortDate = (v: string) => {
-	const d = new Date(v);
-	return Number.isNaN(d.getTime())
-		? v
-		: d.toLocaleDateString("zh-CN", { month: "short", day: "numeric" });
-};
-/** 日期 → 「周一」（tooltip 系列的星期短名）。 */
-const weekday = (v: string) => {
-	const d = new Date(v);
-	return Number.isNaN(d.getTime()) ? v : d.toLocaleDateString("zh-CN", { weekday: "short" });
-};
-/** 日期 → 「2024年7月16日」。 */
-const longDate = (v: string) => {
-	const d = new Date(v);
-	return Number.isNaN(d.getTime())
-		? v
-		: d.toLocaleDateString("zh-CN", { day: "numeric", month: "long", year: "numeric" });
-};
-
-// ---------------------------------------------------------------------------
-// 小控件：时间范围药丸 / 合计切换钮（interactive 档的 headerRight）
-// ---------------------------------------------------------------------------
-
-function RangePills(props: {
-	options: Array<{ id: string; label: string }>;
-	value: () => string;
-	onChange: (id: string) => void;
-	width?: number;
-}) {
-	return (
-		<View style={{ flexDirection: "row", gap: 4, flexWrap: "wrap", width: props.width }}>
-			{props.options.map((opt) => {
-				const selected = () => props.value() === opt.id;
-				return (
-					<View
-						role="button"
-						onPress={() => props.onChange(opt.id)}
-						style={{
-							paddingHorizontal: 8,
-							paddingVertical: 4,
-							borderRadius: 8,
-							borderWidth: 1,
-							borderColor: selected() ? T.border : "transparent",
-							backgroundColor: selected() ? T.surfaceSecondary : "transparent",
-						}}
-					>
-						<Text
-							style={{
-								fontSize: 11,
-								fontWeight: selected() ? "600" : "400",
-								color: selected() ? T.foreground : T.muted,
-							}}
-						>
-							{opt.label}
-						</Text>
-					</View>
-				);
-			})}
-		</View>
-	);
-}
-
-/** interactive 档右上角的「合计 + 切换」按钮（上游 header 里的两个大数字）。 */
-function TotalButtons(props: {
-	items: Array<{ key: string; label: string; total: number; color: string }>;
-	value: () => string;
-	onChange: (id: string) => void;
-}) {
-	return (
-		<View style={{ flexDirection: "row", gap: 0 }}>
-			{props.items.map((item) => {
-				const active = () => props.value() === item.key;
-				return (
-					<View
-						role="button"
-						onPress={() => props.onChange(item.key)}
-						style={{
-							gap: 2,
-							paddingHorizontal: space.x3,
-							paddingVertical: space.x2,
-							borderLeftWidth: 1,
-							borderLeftColor: T.border,
-							backgroundColor: active() ? T.surfaceSecondary : "transparent",
-						}}
-					>
-						<Text style={{ fontSize: 11, color: T.muted }}>{item.label}</Text>
-						<View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-							<View
-								style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: item.color }}
-							/>
-							<Text style={{ fontSize: 18, fontWeight: "700", color: T.foreground }}>
-								{item.total.toLocaleString("en-US")}
-							</Text>
-						</View>
-					</View>
-				);
-			})}
-		</View>
-	);
-}
-
-// ---------------------------------------------------------------------------
-// Area（10 款）
-// ---------------------------------------------------------------------------
-
-const AREA_SERIES_DESKTOP: SeriesSpec = {
-	key: "desktop",
-	label: "桌面端",
-	color: SHADCN_CHART_COLORS[0],
-};
-const AREA_SERIES_MOBILE: SeriesSpec = {
-	key: "mobile",
-	label: "移动端",
-	color: SHADCN_CHART_COLORS[1],
-};
-const AREA_SERIES_OTHER: SeriesSpec = {
-	key: "other",
-	label: "其他",
-	color: SHADCN_CHART_COLORS[2],
-};
-const AREA_SUB = "近 6 个月的访客总数";
-const MONTH_SUB = "2024 年 1 月至 6 月";
-
-/** chart-area-default */
-export function AreaChartDefault() {
-	return (
-		<ChartFrame title="面积图" description={AREA_SUB} footer={{ sub: MONTH_SUB }}>
-			<CartesianChart
-				kind="area"
-				rows={MONTHS_ROW}
-				xKey="month"
-				series={[{ ...AREA_SERIES_DESKTOP, fillOpacity: 0.4 }]}
-				curve="natural"
-				axis={{ xTick: shortMonth }}
-				tooltip={{ indicator: "line" }}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-area-axes：X 轴线 + Y 轴三档刻度 */
-export function AreaChartAxes() {
-	return (
-		<ChartFrame title="面积图 - 坐标轴" description={AREA_SUB} footer={{ sub: MONTH_SUB }}>
-			<CartesianChart
-				kind="area"
-				rows={MONTHS_ROW}
-				xKey="month"
-				series={[
-					{ ...AREA_SERIES_MOBILE, fillOpacity: 0.4 },
-					{ ...AREA_SERIES_DESKTOP, fillOpacity: 0.4 },
-				]}
-				curve="natural"
-				stack="normal"
-				axis={{ xTick: shortMonth, y: true, yTickCount: 3 }}
-				tooltip={{}}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-area-gradient：竖向渐变填充 */
-export function AreaChartGradient() {
-	return (
-		<ChartFrame title="面积图 - 渐变" description={AREA_SUB} footer={{ sub: MONTH_SUB }}>
-			<CartesianChart
-				kind="area"
-				rows={MONTHS_ROW}
-				xKey="month"
-				series={[
-					{ ...AREA_SERIES_MOBILE, gradient: true },
-					{ ...AREA_SERIES_DESKTOP, gradient: true },
-				]}
-				curve="natural"
-				stack="normal"
-				axis={{ xTick: shortMonth }}
-				tooltip={{}}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-area-icons：图例带图标 */
-export function AreaChartIcons() {
-	return (
-		<ChartFrame
-			title="面积图 - 图标"
-			description={AREA_SUB}
-			footer={{ sub: MONTH_SUB }}
-			legend={[
-				{ ...AREA_SERIES_DESKTOP, icon: "trending-down" },
-				{ ...AREA_SERIES_MOBILE, icon: "trending-up" },
-			]}
-		>
-			<CartesianChart
-				kind="area"
-				rows={MONTHS_ROW}
-				xKey="month"
-				series={[
-					{ ...AREA_SERIES_MOBILE, fillOpacity: 0.4 },
-					{ ...AREA_SERIES_DESKTOP, fillOpacity: 0.4 },
-				]}
-				curve="natural"
-				stack="normal"
-				axis={{ xTick: shortMonth }}
-				tooltip={{ indicator: "line" }}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-area-interactive：时间范围（90 / 30 / 7 天）联动 */
-export function AreaChartInteractive() {
-	const range = signal("90d");
-	const filtered = () => {
-		const days = range() === "30d" ? 30 : range() === "7d" ? 7 : 90;
-		const start = new Date("2024-06-30");
-		start.setDate(start.getDate() - days);
-		return DAILY_ROW.filter((row) => new Date(String(row.date)) >= start);
-	};
-
-	return (
-		<ChartFrame
-			title="面积图 - 可交互"
-			description="近 3 个月的访客总数"
-			headerRight={
-				<RangePills
-					options={[
-						{ id: "90d", label: "近 3 个月" },
-						{ id: "30d", label: "近 30 天" },
-						{ id: "7d", label: "近 7 天" },
-					]}
-					value={range}
-					onChange={(id) => range.set(id)}
-				/>
-			}
-			headerDivider={true}
-			footer={false}
-			legend={[AREA_SERIES_DESKTOP, AREA_SERIES_MOBILE]}
-		>
-			<CartesianChart
-				kind="area"
-				rows={filtered()}
-				xKey="date"
-				series={[
-					{ ...AREA_SERIES_MOBILE, gradient: true },
-					{ ...AREA_SERIES_DESKTOP, gradient: true },
-				]}
-				curve="natural"
-				stack="normal"
-				axis={{ xTick: shortDate }}
-				tooltip={{ indicator: "dot", labelFormatter: shortDate }}
-				height={250}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-area-legend：图内图例 */
-export function AreaChartLegend() {
-	return (
-		<ChartFrame
-			title="面积图 - 图例"
-			description={AREA_SUB}
-			footer={{ sub: MONTH_SUB }}
-			legend={[AREA_SERIES_DESKTOP, AREA_SERIES_MOBILE]}
-		>
-			<CartesianChart
-				kind="area"
-				rows={MONTHS_ROW}
-				xKey="month"
-				series={[
-					{ ...AREA_SERIES_MOBILE, fillOpacity: 0.4 },
-					{ ...AREA_SERIES_DESKTOP, fillOpacity: 0.4 },
-				]}
-				curve="natural"
-				stack="normal"
-				axis={{ xTick: shortMonth }}
-				tooltip={{ indicator: "line" }}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-area-linear：直线插值 */
-export function AreaChartLinear() {
-	return (
-		<ChartFrame title="面积图 - 线性" description={AREA_SUB} footer={{ sub: MONTH_SUB }}>
-			<CartesianChart
-				kind="area"
-				rows={MONTHS_ROW}
-				xKey="month"
-				series={[{ ...AREA_SERIES_DESKTOP, fillOpacity: 0.4 }]}
-				curve="linear"
-				axis={{ xTick: shortMonth }}
-				tooltip={{ indicator: "dot", hideLabel: true }}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-area-stacked：双系列堆叠 */
-export function AreaChartStacked() {
-	return (
-		<ChartFrame title="面积图 - 堆叠" description={AREA_SUB} footer={{ sub: MONTH_SUB }}>
-			<CartesianChart
-				kind="area"
-				rows={MONTHS_ROW}
-				xKey="month"
-				series={[
-					{ ...AREA_SERIES_MOBILE, fillOpacity: 0.4 },
-					{ ...AREA_SERIES_DESKTOP, fillOpacity: 0.4 },
-				]}
-				curve="natural"
-				stack="normal"
-				axis={{ xTick: shortMonth }}
-				tooltip={{ indicator: "dot" }}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-area-stacked-expand：归一化到 100% */
-export function AreaChartStackedExpand() {
-	return (
-		<ChartFrame
-			title="面积图 - 百分比堆叠"
-			description="近 6 个月的访客总数"
-			footer={{ sub: MONTH_SUB }}
-		>
-			<CartesianChart
-				kind="area"
-				rows={MONTHS_ROW}
-				xKey="month"
-				series={[
-					{ ...AREA_SERIES_OTHER, fillOpacity: 0.1 },
-					{ ...AREA_SERIES_MOBILE, fillOpacity: 0.4 },
-					{ ...AREA_SERIES_DESKTOP, fillOpacity: 0.4 },
-				]}
-				curve="natural"
-				stack="expand"
-				axis={{ xTick: shortMonth, y: false }}
-				tooltip={{ indicator: "line" }}
-				margin={{ top: 12 }}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-area-step：阶梯插值 */
-export function AreaChartStep() {
-	return (
-		<ChartFrame title="面积图 - 阶梯" description={AREA_SUB} footer={{ sub: MONTH_SUB }}>
-			<CartesianChart
-				kind="area"
-				rows={MONTHS_ROW}
-				xKey="month"
-				series={[{ ...AREA_SERIES_DESKTOP, fillOpacity: 0.4 }]}
-				curve="step"
-				axis={{ xTick: shortMonth }}
-				tooltip={{ hideLabel: true }}
-			/>
-		</ChartFrame>
-	);
-}
-
-// ---------------------------------------------------------------------------
-// Bar（10 款）
-// ---------------------------------------------------------------------------
-
-const BAR_FOOTER = { sub: "近 6 个月的访客总数" };
-
-/** chart-bar-default */
-export function BarChartDefault() {
-	return (
-		<ChartFrame title="柱状图" description={MONTH_SUB} footer={BAR_FOOTER}>
-			<CartesianChart
-				kind="bar"
-				rows={MONTHS_ROW}
-				xKey="month"
-				series={[{ ...AREA_SERIES_DESKTOP, radius: 8 }]}
-				axis={{ xTick: shortMonth }}
-				tooltip={{ hideLabel: true }}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-bar-active：叮住的活跃柱 + 虚线描边 */
-export function BarChartActive() {
-	const active = signal(2);
-	return (
-		<ChartFrame title="柱状图 - 高亮" description={MONTH_SUB} footer={BAR_FOOTER}>
-			<CartesianChart
-				kind="bar"
-				rows={BAR_ACTIVE_ROW}
-				xKey="browser"
-				series={[{ key: "visitors", label: "访客", radius: 8, rowFill: true }]}
-				axis={{ xTickFromSeries: true, y: false }}
-				activeIndex={() => active()}
-				onSelectIndex={(i) => active.set(i)}
-				tooltip={{ hideLabel: true, defaultIndex: 2 }}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-bar-horizontal：横向柱 */
-export function BarChartHorizontal() {
-	return (
-		<ChartFrame title="柱状图 - 横向" description={MONTH_SUB} footer={BAR_FOOTER}>
-			<CartesianChart
-				kind="bar"
-				rows={MONTHS_ROW}
-				xKey="month"
-				horizontal={true}
-				series={[{ ...AREA_SERIES_DESKTOP, radius: 5 }]}
-				axis={{ xTick: shortMonth, y: false }}
-				tooltip={{ hideLabel: true }}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-bar-interactive：合计切换 + 单系列柱 */
-export function BarChartInteractive() {
-	const active = signal("desktop");
-	const totalOf = (key: string) =>
-		DAILY_ROW.reduce((sum, row) => sum + (Number(row[key]) || 0), 0);
-	const series = () => (active() === "desktop" ? AREA_SERIES_DESKTOP : AREA_SERIES_MOBILE);
-
-	return (
-		<ChartFrame
-			title="柱状图 - 可交互"
-			description="近 3 个月的访客总数"
-			headerRight={
-				<TotalButtons
-					items={[
-						{
-							key: "desktop",
-							label: "桌面端",
-							total: totalOf("desktop"),
-							color: SHADCN_CHART_COLORS[0],
-						},
-						{
-							key: "mobile",
-							label: "移动端",
-							total: totalOf("mobile"),
-							color: SHADCN_CHART_COLORS[1],
-						},
-					]}
-					value={active}
-					onChange={(id) => active.set(id)}
-				/>
-			}
-			headerDivider={true}
-			footer={false}
-		>
-			<CartesianChart
-				kind="bar"
-				rows={DAILY_ROW}
-				xKey="date"
-				series={[series()]}
-				axis={{ xTick: shortDate }}
-				barCategoryGap={0.1}
-				tooltip={{
-					labelFromConfig: "views",
-					labelFormatter: (v) => {
-						const d = new Date(v);
-						return Number.isNaN(d.getTime())
-							? v
-							: d.toLocaleDateString("zh-CN", {
-									month: "short",
-									day: "numeric",
-									year: "numeric",
-								});
-					},
-					width: 150,
-				}}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-bar-label：柱顶数值 */
-export function BarChartLabel() {
-	return (
-		<ChartFrame title="柱状图 - 标签" description={MONTH_SUB} footer={BAR_FOOTER}>
-			<CartesianChart
-				kind="bar"
-				rows={MONTHS_ROW}
-				xKey="month"
-				series={[{ ...AREA_SERIES_DESKTOP, radius: 8 }]}
-				axis={{ xTick: shortMonth }}
-				labels={{ kind: "value-top" }}
-				margin={{ top: 20 }}
-				tooltip={{ hideLabel: true }}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-bar-label-custom：横向柱，条内类目 + 条外数值 */
-export function BarChartLabelCustom() {
-	return (
-		<ChartFrame title="柱状图 - 自定义标签" description={MONTH_SUB} footer={BAR_FOOTER}>
-			<CartesianChart
-				kind="bar"
-				rows={MONTHS_ROW}
-				xKey="month"
-				horizontal={true}
-				series={[{ ...AREA_SERIES_DESKTOP, radius: 4 }]}
-				grid={{ horizontal: false, vertical: true }}
-				axis={{ x: false, y: false }}
-				labels={{ kind: "bar-horizontal", categoryFrom: "month", valueFrom: "desktop" }}
-				margin={{ right: 40 }}
-				tooltip={{ indicator: "line" }}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-bar-mixed：每根柱取自己那一行的颜色 */
-export function BarChartMixed() {
-	return (
-		<ChartFrame title="柱状图 - 混合" description={MONTH_SUB} footer={BAR_FOOTER}>
-			<CartesianChart
-				kind="bar"
-				rows={BAR_ACTIVE_ROW}
-				xKey="browser"
-				horizontal={true}
-				series={[{ key: "visitors", label: "访客", radius: 5, rowFill: true }]}
-				axis={{ xTickFromSeries: true, y: false }}
-				tooltip={{ hideLabel: true }}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-bar-multiple：双系列并排 */
-export function BarChartMultiple() {
-	return (
-		<ChartFrame title="柱状图 - 多系列" description={MONTH_SUB} footer={BAR_FOOTER}>
-			<CartesianChart
-				kind="bar"
-				rows={MONTHS_ROW}
-				xKey="month"
-				series={[
-					{ ...AREA_SERIES_DESKTOP, radius: 4 },
-					{ ...AREA_SERIES_MOBILE, radius: 4 },
-				]}
-				axis={{ xTick: shortMonth }}
-				tooltip={{ indicator: "dashed" }}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-bar-negative：正负分色 + 类目标签 */
-export function BarChartNegative() {
-	return (
-		<ChartFrame title="柱状图 - 负值" description={MONTH_SUB} footer={BAR_FOOTER}>
-			<CartesianChart
-				kind="bar"
-				rows={BAR_NEG_ROW}
-				xKey="month"
-				series={[{ key: "visitors", label: "访客", signFill: true }]}
-				axis={{ x: false }}
-				labels={{ kind: "category-top", from: "month" }}
-				tooltip={{ hideLabel: true, indicator: "none" }}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-bar-stacked：堆叠加图例 */
-export function BarChartStacked() {
-	return (
-		<ChartFrame
-			title="柱状图 - 堆叠 + 图例"
-			description={MONTH_SUB}
-			footer={BAR_FOOTER}
-			legend={[AREA_SERIES_DESKTOP, AREA_SERIES_MOBILE]}
-		>
-			<CartesianChart
-				kind="bar"
-				rows={MONTHS_ROW}
-				xKey="month"
-				stack="normal"
-				series={[
-					{ ...AREA_SERIES_DESKTOP, radius: [0, 0, 4, 4] },
-					{ ...AREA_SERIES_MOBILE, radius: [4, 4, 0, 0] },
-				]}
-				axis={{ xTick: shortMonth }}
-				tooltip={{ hideLabel: true }}
-			/>
-		</ChartFrame>
-	);
-}
-
-// ---------------------------------------------------------------------------
-// Line（10 款）
-// ---------------------------------------------------------------------------
-
-/** chart-line-default */
-export function LineChartDefault() {
-	return (
-		<ChartFrame title="折线图" description={MONTH_SUB} footer={BAR_FOOTER}>
-			<CartesianChart
-				kind="line"
-				rows={MONTHS_ROW}
-				xKey="month"
-				series={[{ ...AREA_SERIES_DESKTOP, dots: false }]}
-				curve="natural"
-				axis={{ xTick: shortMonth }}
-				tooltip={{ hideLabel: true }}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-line-dots：实心圆点（悬浮放大） */
-export function LineChartDots() {
-	return (
-		<ChartFrame title="折线图 - 数据点" description={MONTH_SUB} footer={BAR_FOOTER}>
-			<CartesianChart
-				kind="line"
-				rows={MONTHS_ROW}
-				xKey="month"
-				series={[{ ...AREA_SERIES_DESKTOP, dots: "solid" }]}
-				curve="natural"
-				axis={{ xTick: shortMonth }}
-				tooltip={{ hideLabel: true }}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-line-dots-colors：每点取自己那一行的颜色 */
-export function LineChartDotsColors() {
-	return (
-		<ChartFrame title="折线图 - 彩色数据点" description={MONTH_SUB} footer={BAR_FOOTER}>
-			<CartesianChart
-				kind="line"
-				rows={BROWSER_ROW}
-				xKey="browser"
-				series={[
-					{ key: "visitors", label: "访客", color: SHADCN_CHART_COLORS[1], dots: "row" },
-				]}
-				curve="natural"
-				axis={{ x: false, y: false }}
-				grid={false}
-				margin={{ top: 24, left: 24, right: 24, bottom: 24 }}
-				tooltip={{
-					indicator: "line",
-					labelFromConfig: "visitors",
-					hideLabel: true,
-				}}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-line-dots-custom：十字标记当圆点 */
-export function LineChartDotsCustom() {
-	return (
-		<ChartFrame title="折线图 - 自定义数据点" description={MONTH_SUB} footer={BAR_FOOTER}>
-			<CartesianChart
-				kind="line"
-				rows={MONTHS_ROW}
-				xKey="month"
-				series={[{ ...AREA_SERIES_DESKTOP, dots: "commit" }]}
-				curve="natural"
-				axis={{ xTick: shortMonth }}
-				tooltip={{ hideLabel: true }}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-line-interactive：合计切换 + 单系列折线 */
-export function LineChartInteractive() {
-	const active = signal("desktop");
-	const totalOf = (key: string) =>
-		DAILY_ROW.reduce((sum, row) => sum + (Number(row[key]) || 0), 0);
-
-	return (
-		<ChartFrame
-			title="折线图 - 可交互"
-			description="近 3 个月的访客总数"
-			headerRight={
-				<TotalButtons
-					items={[
-						{
-							key: "desktop",
-							label: "桌面端",
-							total: totalOf("desktop"),
-							color: SHADCN_CHART_COLORS[0],
-						},
-						{
-							key: "mobile",
-							label: "移动端",
-							total: totalOf("mobile"),
-							color: SHADCN_CHART_COLORS[1],
-						},
-					]}
-					value={active}
-					onChange={(id) => active.set(id)}
-				/>
-			}
-			headerDivider={true}
-			footer={false}
-		>
-			<CartesianChart
-				kind="line"
-				rows={DAILY_ROW}
-				xKey="date"
-				series={[
-					{
-						key: active(),
-						label: active() === "desktop" ? "桌面端" : "移动端",
-						color: active() === "desktop" ? SHADCN_CHART_COLORS[0] : SHADCN_CHART_COLORS[1],
-						dots: false,
-					},
-				]}
-				curve="monotone"
-				axis={{ xTick: shortDate }}
-				tooltip={{
-					labelFromConfig: "views",
-					labelFormatter: longDate,
-					width: 150,
-				}}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-line-label：点上数值 */
-export function LineChartLabel() {
-	return (
-		<ChartFrame title="折线图 - 标签" description={MONTH_SUB} footer={BAR_FOOTER}>
-			<CartesianChart
-				kind="line"
-				rows={MONTHS_ROW}
-				xKey="month"
-				series={[{ ...AREA_SERIES_DESKTOP, dots: "solid" }]}
-				curve="natural"
-				axis={{ xTick: shortMonth }}
-				labels={{ kind: "value-top", offset: 10 }}
-				margin={{ top: 20 }}
-				tooltip={{ indicator: "line" }}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-line-label-custom：点上类目名（取自配置标签） */
-export function LineChartLabelCustom() {
-	return (
-		<ChartFrame title="折线图 - 自定义标签" description={MONTH_SUB} footer={BAR_FOOTER}>
-			<CartesianChart
-				kind="line"
-				rows={BROWSER_ROW}
-				xKey="browser"
-				series={[
-					{ key: "visitors", label: "访客", color: SHADCN_CHART_COLORS[1], dots: "solid" },
-				]}
-				curve="natural"
-				axis={{ x: false, y: false }}
-				grid={false}
-				margin={{ top: 24, left: 24, right: 24, bottom: 24 }}
-				labels={{
-					kind: "point-category",
-					from: "browser",
-					resolve: { chrome: "Chrome", safari: "Safari", firefox: "Firefox", edge: "Edge", other: "Other" },
-				}}
-				tooltip={{ indicator: "line", labelFromConfig: "visitors", hideLabel: true }}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-line-linear：直线插值 */
-export function LineChartLinear() {
-	return (
-		<ChartFrame title="折线图 - 线性" description={MONTH_SUB} footer={BAR_FOOTER}>
-			<CartesianChart
-				kind="line"
-				rows={MONTHS_ROW}
-				xKey="month"
-				series={[{ ...AREA_SERIES_DESKTOP, dots: false }]}
-				curve="linear"
-				axis={{ xTick: shortMonth }}
-				tooltip={{ hideLabel: true }}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-line-multiple：双线 */
-export function LineChartMultiple() {
-	return (
-		<ChartFrame title="折线图 - 多系列" description={MONTH_SUB} footer={BAR_FOOTER}>
-			<CartesianChart
-				kind="line"
-				rows={MONTHS_ROW}
-				xKey="month"
-				series={[
-					{ ...AREA_SERIES_DESKTOP, dots: false },
-					{ ...AREA_SERIES_MOBILE, dots: false },
-				]}
-				curve="monotone"
-				axis={{ xTick: shortMonth }}
-				tooltip={{}}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-line-step：阶梯插值 */
-export function LineChartStep() {
-	return (
-		<ChartFrame title="折线图 - 阶梯" description={MONTH_SUB} footer={BAR_FOOTER}>
-			<CartesianChart
-				kind="line"
-				rows={MONTHS_ROW}
-				xKey="month"
-				series={[{ ...AREA_SERIES_DESKTOP, dots: false }]}
-				curve="step"
-				axis={{ xTick: shortMonth }}
-				tooltip={{ hideLabel: true }}
-			/>
-		</ChartFrame>
-	);
-}
-
-// ---------------------------------------------------------------------------
-// Pie（11 款）
-// ---------------------------------------------------------------------------
-
-const BROWSER_SLICES: PieSlice[] = slicesFrom(BROWSER_ROW, "browser", "visitors");
-
-/** chart-pie-simple */
-export function PieChartSimple() {
-	return (
-		<ChartFrame title="饼图" description={MONTH_SUB} align="center">
-			<ShadcnPieChart data={BROWSER_SLICES} strokeWidth={2} />
-		</ChartFrame>
-	);
-}
-
-/** chart-pie-separator-none */
-export function PieChartSeparatorNone() {
-	return (
-		<ChartFrame title="饼图 - 无分隔" description={MONTH_SUB} align="center">
-			<ShadcnPieChart data={BROWSER_SLICES} strokeWidth={0} />
-		</ChartFrame>
-	);
-}
-
-/** chart-pie-label：外部折线标签 */
-export function PieChartLabel() {
-	return (
-		<ChartFrame title="饼图 - 标签" description={MONTH_SUB} align="center">
-			<ShadcnPieChart
-				data={BROWSER_SLICES}
-				outerRadius={70}
-				strokeWidth={2}
-				labelType="outer"
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-pie-label-custom：扇区内数值 */
-export function PieChartLabelCustom() {
-	return (
-		<ChartFrame title="饼图 - 自定义标签" description={MONTH_SUB} align="center">
-			<ShadcnPieChart data={BROWSER_SLICES} strokeWidth={2} labelType="custom" />
-		</ChartFrame>
-	);
-}
-
-/** chart-pie-label-list：扇区内名称 */
-export function PieChartLabelList() {
-	return (
-		<ChartFrame title="饼图 - 标签列表" description={MONTH_SUB} align="center">
-			<ShadcnPieChart data={BROWSER_SLICES} strokeWidth={2} labelType="list" />
-		</ChartFrame>
-	);
-}
-
-/** chart-pie-legend：底部图例 */
-export function PieChartLegend() {
-	return (
-		<ChartFrame
-			title="饼图 - 图例"
-			description={MONTH_SUB}
-			align="center"
-			footer={false}
-			legend={BROWSER_SLICES.map((s, i) => ({
-				key: s.label,
-				label: s.label,
-				color: s.fill ?? seriesColor(i),
-			}))}
-		>
-			<ShadcnPieChart data={BROWSER_SLICES} outerRadius={84} strokeWidth={2} />
-		</ChartFrame>
-	);
-}
-
-/** chart-pie-donut */
-export function PieChartDonut() {
-	return (
-		<ChartFrame title="饼图 - 环形" description={MONTH_SUB} align="center">
-			<ShadcnPieChart data={BROWSER_SLICES} innerRadius={60} strokeWidth={2} />
-		</ChartFrame>
-	);
-}
-
-/** chart-pie-donut-active：活跃扇区外凸 */
-export function PieChartDonutActive() {
-	const active = signal(0);
-	return (
-		<ChartFrame title="饼图 - 环形高亮" description={MONTH_SUB} align="center">
-			<ShadcnPieChart
-				data={BROWSER_SLICES}
-				innerRadius={60}
-				strokeWidth={4}
-				activeIndex={() => active()}
-				onSelectSlice={(i) => active.set(i)}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-pie-donut-text：环心汇总 1,125 */
-export function PieChartDonutText() {
-	const slices = slicesFrom(DONUT_TEXT_ROW, "browser", "visitors");
-	const total = slices.reduce((sum, s) => sum + s.value, 0);
-	return (
-		<ChartFrame title="饼图 - 环形带文字" description={MONTH_SUB} align="center">
-			<ShadcnPieChart
-				data={slices}
-				innerRadius={60}
-				strokeWidth={4}
-				centerText={{ value: total.toLocaleString("en-US"), label: "访客" }}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-pie-stacked：双环同心堆叠 */
-export function PieChartStacked() {
-	return (
-		<ChartFrame
-			title="饼图 - 堆叠"
-			description={MONTH_SUB}
-			align="center"
-			footer={{ sub: "近 6 个月的桌面端与移动端访客总数" }}
-		>
-			<ShadcnPieChart
-				data={slicesFrom(MONTHS_ROW, "month", "desktop")}
-				outerRadius={58}
-				strokeWidth={2}
-				stackedOuterData={slicesFrom(MONTHS_ROW, "month", "mobile")}
-				stackedOuterRadius={{ inner: 68, outer: 92 }}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-pie-interactive：月份联动高亮 + 环心数值 */
-export function PieChartInteractive() {
-	const month = signal("1月");
-	const months = MONTHS_ROW.map((row) => String(row.month));
-	const activeIdx = () => Math.max(0, months.indexOf(month()));
-	const slices = slicesFrom(MONTHS_ROW, "month", "desktop");
-	const visitorsOf = (i: number) => slices[i]?.value ?? 0;
-
-	return (
-		<ChartFrame
-			title="饼图 - 可交互"
-			description={MONTH_SUB}
-			align="start"
-			headerRight={
-				<RangePills
-					options={slices.map((s, i) => ({ id: months[i], label: s.label }))}
-					value={month}
-					onChange={(id) => month.set(id)}
-					width={150}
-				/>
-			}
-			footer={false}
-		>
-			<ShadcnPieChart
-				data={slices}
-				innerRadius={60}
-				outerRadius={90}
-				strokeWidth={4}
-				activeIndex={activeIdx}
-				activeHalo={true}
-				onSelectSlice={(i) => month.set(months[i])}
-				centerText={{ value: visitorsOf(activeIdx()).toLocaleString("en-US"), label: "访客" }}
-			/>
-		</ChartFrame>
-	);
-}
-
-// ---------------------------------------------------------------------------
-// Radar（12 款）
-// ---------------------------------------------------------------------------
-
-const RADAR_SERIES_DESKTOP: SeriesSpec = { ...AREA_SERIES_DESKTOP, fillOpacity: 0.6 };
-const RADAR_SERIES_MOBILE: SeriesSpec = { ...AREA_SERIES_MOBILE, fillOpacity: 0.6 };
-
-/** chart-radar-default */
-export function RadarChartDefault() {
-	return (
-		<ChartFrame
-			title="雷达图"
-			description={DEFAULT_SUB}
-			align="center"
-			footer={{ sub: MONTH_SUB, center: true }}
-		>
-			<RadarChart
-				rows={RADAR_SINGLE_ROW}
-				xKey="month"
-				series={[RADAR_SERIES_DESKTOP]}
-				grid="polygon"
-				tooltip={{}}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-radar-dots */
-export function RadarChartDots() {
-	return (
-		<ChartFrame
-			title="雷达图 - 数据点"
-			description={DEFAULT_SUB}
-			align="center"
-			footer={{ sub: MONTH_SUB, center: true }}
-		>
-			<RadarChart
-				rows={RADAR_SINGLE_ROW}
-				xKey="month"
-				series={[{ ...RADAR_SERIES_DESKTOP, dots: "solid" }]}
-				grid="polygon"
-				tooltip={{}}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-radar-grid-circle */
-export function RadarChartGridCircle() {
-	return (
-		<ChartFrame
-			title="雷达图 - 圆形网格"
-			description={DEFAULT_SUB}
-			align="center"
-			footer={{ sub: MONTH_SUB, center: true }}
-		>
-			<RadarChart
-				rows={RADAR_SINGLE_ROW}
-				xKey="month"
-				series={[{ ...RADAR_SERIES_DESKTOP, dots: "solid" }]}
-				grid="circle"
-				tooltip={{ hideLabel: true }}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-radar-grid-circle-fill */
-export function RadarChartGridCircleFilled() {
-	return (
-		<ChartFrame
-			title="雷达图 - 圆形网格填充"
-			description={DEFAULT_SUB}
-			align="center"
-			footer={{ sub: MONTH_SUB, center: true }}
-		>
-			<RadarChart
-				rows={RADAR_SINGLE_ROW}
-				xKey="month"
-				series={[{ ...RADAR_SERIES_DESKTOP, fillOpacity: 0.5 }]}
-				grid="circle"
-				gridFill={`${SHADCN_CHART_COLORS[0]}33`}
-				tooltip={{}}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-radar-grid-circle-no-lines：圆网格去掉径向线 */
-export function RadarChartGridCircleNoLines() {
-	return (
-		<ChartFrame
-			title="雷达图 - 圆形网格无径向线"
-			description={DEFAULT_SUB}
-			align="center"
-			footer={{ sub: MONTH_SUB, center: true }}
-		>
-			<RadarChart
-				rows={RADAR_SINGLE_ROW}
-				xKey="month"
-				series={[{ ...RADAR_SERIES_DESKTOP, dots: "solid" }]}
-				grid="circle"
-				radialLines={false}
-				tooltip={{ hideLabel: true }}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-radar-grid-custom：只留一圈 90px 的环 */
-export function RadarChartGridCustom() {
-	return (
-		<ChartFrame
-			title="雷达图 - 自定义网格"
-			description={DEFAULT_SUB}
-			align="center"
-			footer={{ sub: MONTH_SUB, center: true }}
-		>
-			<RadarChart
-				rows={RADAR_SINGLE_ROW}
-				xKey="month"
-				series={[{ ...RADAR_SERIES_DESKTOP, fillOpacity: 0.6 }]}
-				grid="custom"
-				rings={[90]}
-				radialLines={false}
-				size={250}
-				tooltip={{ hideLabel: true }}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-radar-grid-fill：多边形网格填充 */
-export function RadarChartGridFilled() {
-	return (
-		<ChartFrame
-			title="雷达图 - 填充网格"
-			description={DEFAULT_SUB}
-			align="center"
-			footer={{ sub: MONTH_SUB, center: true }}
-		>
-			<RadarChart
-				rows={RADAR_SINGLE_ROW}
-				xKey="month"
-				series={[{ ...RADAR_SERIES_DESKTOP, fillOpacity: 0.5 }]}
-				grid="polygon"
-				gridFill={`${SHADCN_CHART_COLORS[0]}33`}
-				tooltip={{ hideLabel: true }}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-radar-grid-none */
-export function RadarChartGridNone() {
-	return (
-		<ChartFrame
-			title="雷达图 - 无网格"
-			description={DEFAULT_SUB}
-			align="center"
-			footer={{ sub: MONTH_SUB, center: true }}
-		>
-			<RadarChart
-				rows={RADAR_SINGLE_ROW}
-				xKey="month"
-				series={[{ ...RADAR_SERIES_DESKTOP, dots: "solid" }]}
-				grid="none"
-				tooltip={{ hideLabel: true }}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-radar-label-custom：轴上写「桌面/移动 + 月份」 */
-export function RadarChartLabelCustom() {
-	return (
-		<ChartFrame
-			title="雷达图 - 自定义标签"
-			description={DEFAULT_SUB}
-			align="center"
-			footer={{ sub: MONTH_SUB, center: true }}
-		>
-			<RadarChart
-				rows={RADAR_ROW}
-				xKey="month"
-				series={[RADAR_SERIES_DESKTOP, RADAR_SERIES_MOBILE]}
-				grid="polygon"
-				labels="values"
-				labelSpace={42}
-				tooltip={{ indicator: "line" }}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-radar-legend */
-export function RadarChartLegend() {
-	return (
-		<ChartFrame
-			title="雷达图 - 图例"
-			description={DEFAULT_SUB}
-			align="center"
-			footer={{ sub: MONTH_SUB, center: true }}
-			legend={[RADAR_SERIES_DESKTOP, RADAR_SERIES_MOBILE]}
-		>
-			<RadarChart
-				rows={RADAR_ROW}
-				xKey="month"
-				series={[RADAR_SERIES_DESKTOP, RADAR_SERIES_MOBILE]}
-				grid="polygon"
-				tooltip={{ indicator: "line" }}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-radar-lines-only：只描边不填充 */
-export function RadarChartLinesOnly() {
-	return (
-		<ChartFrame
-			title="雷达图 - 仅线条"
-			description={DEFAULT_SUB}
-			align="center"
-			footer={{ sub: MONTH_SUB, center: true }}
-		>
-			<RadarChart
-				rows={RADAR_ROW}
-				xKey="month"
-				series={[
-					{ ...AREA_SERIES_DESKTOP, fillOpacity: 0, strokeWidth: 2 },
-					{ ...AREA_SERIES_MOBILE, fillOpacity: 0, strokeWidth: 2 },
-				]}
-				grid="polygon"
-				radialLines={false}
-				tooltip={{ indicator: "line" }}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-radar-multiple */
-export function RadarChartMultiple() {
-	return (
-		<ChartFrame
-			title="雷达图 - 多系列"
-			description={DEFAULT_SUB}
-			align="center"
-			footer={{ sub: MONTH_SUB, center: true }}
-		>
-			<RadarChart
-				rows={RADAR_ROW}
-				xKey="month"
-				series={[RADAR_SERIES_DESKTOP, RADAR_SERIES_MOBILE]}
-				grid="polygon"
-				tooltip={{ indicator: "line" }}
-			/>
-		</ChartFrame>
-	);
-}
-
-// ---------------------------------------------------------------------------
-// Radial（6 款）
-// ---------------------------------------------------------------------------
-
-const RADIAL_SUB_FOOTER = { sub: "近 6 个月的访客总数", center: true };
-
-/** chart-radial-simple */
-export function RadialChartSimple() {
-	return (
-		<ChartFrame
-			title="径向图"
-			description={MONTH_SUB}
-			align="center"
-			footer={RADIAL_SUB_FOOTER}
-		>
-			<RadialChart
-				rows={BROWSER_ROW}
-				valueKey="visitors"
-				series={[{ key: "visitors", label: "访客" }]}
-				innerRadius={30}
-				outerRadius={110}
-				background={true}
-				tooltip={{ hideLabel: true }}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-radial-grid：环网格 */
-export function RadialChartGrid() {
-	return (
-		<ChartFrame
-			title="径向图 - 网格"
-			description={MONTH_SUB}
-			align="center"
-			footer={RADIAL_SUB_FOOTER}
-		>
-			<RadialChart
-				rows={BROWSER_ROW}
-				valueKey="visitors"
-				series={[{ key: "visitors", label: "访客" }]}
-				innerRadius={30}
-				outerRadius={100}
-				circleGrid={true}
-				tooltip={{ hideLabel: true }}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-radial-label：环起始处写浏览器名 */
-export function RadialChartLabel() {
-	return (
-		<ChartFrame
-			title="径向图 - 标签"
-			description={MONTH_SUB}
-			align="center"
-			footer={RADIAL_SUB_FOOTER}
-		>
-			<RadialChart
-				rows={BROWSER_ROW}
-				valueKey="visitors"
-				series={[{ key: "visitors", label: "访客" }]}
-				startAngle={-90}
-				endAngle={380}
-				innerRadius={30}
-				outerRadius={110}
-				background={true}
-				insideLabels={true}
-				tooltip={{ hideLabel: true }}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-radial-shape：单条弧 + 双层细环网格 + 环心 1,260 */
-export function RadialChartShape() {
-	const visitors = Number(RADIAL_SHAPE_ROW[0].visitors);
-	return (
-		<ChartFrame
-			title="径向图 - 形状"
-			description={MONTH_SUB}
-			align="center"
-			footer={RADIAL_SUB_FOOTER}
-		>
-			<RadialChart
-				rows={RADIAL_SHAPE_ROW}
-				valueKey="visitors"
-				series={[{ key: "visitors", label: "访客" }]}
-				endAngle={100}
-				innerRadius={80}
-				outerRadius={140}
-				background={true}
-				circleGrid={true}
-				centerText={{ value: visitors.toLocaleString("en-US"), label: "访客" }}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-radial-stacked：桌面 + 移动同环分段 */
-export function RadialChartStacked() {
-	const row = RADIAL_STACK_ROW[0];
-	const total = Number(row.desktop) + Number(row.mobile);
-	return (
-		<ChartFrame
-			title="径向图 - 堆叠"
-			description={MONTH_SUB}
-			align="center"
-			footer={RADIAL_SUB_FOOTER}
-		>
-			<RadialChart
-				rows={RADIAL_STACK_ROW}
-				valueKey="desktop"
-				series={[AREA_SERIES_DESKTOP, AREA_SERIES_MOBILE]}
-				endAngle={180}
-				innerRadius={80}
-				outerRadius={130}
-				cornerRadius={5}
-				centerText={{ value: total.toLocaleString("en-US"), label: "访客" }}
-				tooltip={{ hideLabel: true }}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-radial-text：单条弧 + 环心 200 */
-export function RadialChartText() {
-	const visitors = Number(BROWSER_ROW[1].visitors);
-	return (
-		<ChartFrame
-			title="径向图 - 文字"
-			description={MONTH_SUB}
-			align="center"
-			footer={RADIAL_SUB_FOOTER}
-		>
-			<RadialChart
-				rows={[BROWSER_ROW[1]]}
-				valueKey="visitors"
-				series={[{ key: "visitors", label: "访客" }]}
-				startAngle={0}
-				endAngle={250}
-				innerRadius={80}
-				outerRadius={110}
-				background={true}
-				cornerRadius={10}
-				circleGrid={true}
-				centerText={{ value: visitors.toLocaleString("en-US"), label: "访客" }}
-			/>
-		</ChartFrame>
-	);
-}
-
-// ---------------------------------------------------------------------------
-// Tooltip（9 款）：同一张堆叠柱，只换提示浮层的形态
-// ---------------------------------------------------------------------------
-
-const TOOLTIP_SERIES: SeriesSpec[] = [
-	{ key: "running", label: "跑步", color: SHADCN_CHART_COLORS[0], radius: [0, 0, 4, 4] },
-	{ key: "swimming", label: "游泳", color: SHADCN_CHART_COLORS[1], radius: [4, 4, 0, 0] },
-];
-
-function ActivityBar(props: { tooltip: TooltipSpec; title: string; description: string }) {
-	return (
-		<ChartFrame title={props.title} description={props.description} footer={false}>
-			<CartesianChart
-				kind="bar"
-				rows={ACTIVITY_ROW}
-				xKey="date"
-				series={TOOLTIP_SERIES}
-				stack="normal"
-				axis={{ xTick: weekday, y: false }}
-				grid={false}
-				tooltip={props.tooltip}
-				height={250}
-			/>
-		</ChartFrame>
-	);
-}
-
-/** chart-tooltip-default */
-export function TooltipDefault() {
-	return (
-		<ActivityBar
-			title="提示框 - 默认"
-			description="默认样式的提示框。"
-			tooltip={{ defaultIndex: 1 }}
-		/>
-	);
-}
-
-/** chart-tooltip-advanced：自定义 formatter + 合计行 */
-export function TooltipAdvanced() {
-	return (
-		<ActivityBar
-			title="提示框 - 进阶"
-			description="自定义数值格式，并附合计行。"
-			tooltip={{
-				hideLabel: true,
-				valueSuffix: "kcal",
-				width: 180,
-				defaultIndex: 1,
-				total: { label: "总计", suffix: "kcal", keys: ["running", "swimming"] },
-			}}
-		/>
-	);
-}
-
-/** chart-tooltip-formatter：只留名字与数值 + 单位 */
-export function TooltipFormatter() {
-	return (
-		<ActivityBar
-			title="提示框 - 格式化"
-			description="自定义数值格式。"
-			tooltip={{
-				hideLabel: true,
-				valueSuffix: "kcal",
-				defaultIndex: 1,
-			}}
-		/>
-	);
-}
-
-/** chart-tooltip-icons：图例位换成图标 */
-export function TooltipIcons() {
-	return (
-		<ActivityBar
-			title="提示框 - 图标"
-			description="系列名前带图标。"
-			tooltip={{ hideLabel: true, defaultIndex: 1 }}
-		/>
-	);
-}
-
-/** chart-tooltip-indicator-line：竖线指示物 */
-export function TooltipIndicatorLine() {
-	return (
-		<ActivityBar
-			title="提示框 - 线形指示"
-			description="用竖线标出各系列。"
-			tooltip={{ indicator: "line", defaultIndex: 1 }}
-		/>
-	);
-}
-
-/** chart-tooltip-indicator-none：不画指示物 */
-export function TooltipIndicatorNone() {
-	return (
-		<ActivityBar
-			title="提示框 - 无指示"
-			description="不画系列指示物。"
-			tooltip={{ hideIndicator: true, defaultIndex: 1 }}
-		/>
-	);
-}
-
-/** chart-tooltip-label-custom：标签取配置里某一条 */
-export function TooltipLabelCustom() {
-	return (
-		<ActivityBar
-			title="提示框 - 自定义标签"
-			description="标题换成自定义文案。"
-			tooltip={{ fixedLabel: "活动", indicator: "line", defaultIndex: 1 }}
-		/>
-	);
-}
-
-/** chart-tooltip-label-formatter：标签走日期格式化 */
-export function TooltipLabelFormatter() {
-	return (
-		<ActivityBar
-			title="提示框 - 标签格式化"
-			description="标题显示完整日期。"
-			tooltip={{ labelFormatter: longDate, defaultIndex: 1 }}
-		/>
-	);
-}
-
-/** chart-tooltip-label-none：标签与指示物都不画 */
-export function TooltipLabelNone() {
-	return (
-		<ActivityBar
-			title="提示框 - 无标签"
-			description="不显示标题与指示物。"
-			tooltip={{ hideLabel: true, hideIndicator: true, defaultIndex: 1 }}
-		/>
-	);
-}
-
 // ---------------------------------------------------------------------------
 // 向下兼容的通用 `Chart` 原语（intelligent-ui 的 chart(...) 语句仍在用）
 // ---------------------------------------------------------------------------
@@ -3435,208 +1857,191 @@ export function Chart(props: ChartProps) {
 }
 
 // ---------------------------------------------------------------------------
-// 画廊页：68 款全量清单 + 系列切换
+// 画廊页：每种图只留一款基础形态
 // ---------------------------------------------------------------------------
 
-type ChartFamily = "area" | "bar" | "line" | "pie" | "radar" | "radial" | "tooltip";
+const MONTH_TICK = (value: string) => value;
 
-interface ChartEntry {
-	id: string;
-	label: string;
-	render: () => JSX.Element;
+/** 日期 → 「4月1日」。 */
+const DAY_TICK = (value: string) => {
+	const date = new Date(value);
+	return Number.isNaN(date.getTime())
+		? value
+		: date.toLocaleDateString("zh-CN", { month: "short", day: "numeric" });
+};
+
+const SERIES_DESKTOP: SeriesSpec = { key: "desktop", label: "桌面端" };
+const SERIES_MOBILE: SeriesSpec = { key: "mobile", label: "移动端" };
+
+const BROWSER_LABELS: Record<string, string> = {
+	chrome: "Chrome",
+	safari: "Safari",
+	firefox: "Firefox",
+	edge: "Edge",
+	other: "其他",
+};
+
+const BROWSER_TOTAL = BROWSER_ROW.reduce((sum, row) => sum + Number(row.visitors ?? 0), 0);
+const BROWSER_SLICES = slicesFrom(BROWSER_ROW, "browser", "visitors").map((slice) => ({
+	...slice,
+	label: BROWSER_LABELS[slice.label] ?? slice.label,
+}));
+
+function ChartTile(props: { children: JSX.Element }) {
+	return (
+		<View style={{ flexGrow: 1, flexBasis: 340, minWidth: 320, maxWidth: 560 }}>
+			{props.children}
+		</View>
+	);
 }
 
-const CHART_FAMILIES: Array<{ id: ChartFamily; label: string; items: ChartEntry[] }> = [
-	{
-		id: "area",
-		label: "面积图",
-		items: [
-			{ id: "area-default", label: "默认", render: () => <AreaChartDefault /> },
-			{ id: "area-axes", label: "坐标轴", render: () => <AreaChartAxes /> },
-			{ id: "area-gradient", label: "渐变", render: () => <AreaChartGradient /> },
-			{ id: "area-icons", label: "图标", render: () => <AreaChartIcons /> },
-			{ id: "area-interactive", label: "可交互", render: () => <AreaChartInteractive /> },
-			{ id: "area-legend", label: "图例", render: () => <AreaChartLegend /> },
-			{ id: "area-linear", label: "线性", render: () => <AreaChartLinear /> },
-			{ id: "area-stacked", label: "堆叠", render: () => <AreaChartStacked /> },
-			{
-				id: "area-stacked-expand",
-				label: "百分比堆叠",
-				render: () => <AreaChartStackedExpand />,
-			},
-			{ id: "area-step", label: "阶梯", render: () => <AreaChartStep /> },
-		],
-	},
-	{
-		id: "bar",
-		label: "柱状图",
-		items: [
-			{ id: "bar-default", label: "默认", render: () => <BarChartDefault /> },
-			{ id: "bar-active", label: "高亮", render: () => <BarChartActive /> },
-			{ id: "bar-horizontal", label: "横向", render: () => <BarChartHorizontal /> },
-			{ id: "bar-interactive", label: "可交互", render: () => <BarChartInteractive /> },
-			{ id: "bar-label", label: "标签", render: () => <BarChartLabel /> },
-			{ id: "bar-label-custom", label: "自定义标签", render: () => <BarChartLabelCustom /> },
-			{ id: "bar-mixed", label: "混合", render: () => <BarChartMixed /> },
-			{ id: "bar-multiple", label: "多系列", render: () => <BarChartMultiple /> },
-			{ id: "bar-negative", label: "负值", render: () => <BarChartNegative /> },
-			{ id: "bar-stacked", label: "堆叠", render: () => <BarChartStacked /> },
-		],
-	},
-	{
-		id: "line",
-		label: "折线图",
-		items: [
-			{ id: "line-default", label: "默认", render: () => <LineChartDefault /> },
-			{ id: "line-dots", label: "数据点", render: () => <LineChartDots /> },
-			{ id: "line-dots-colors", label: "彩色数据点", render: () => <LineChartDotsColors /> },
-			{ id: "line-dots-custom", label: "自定义数据点", render: () => <LineChartDotsCustom /> },
-			{ id: "line-interactive", label: "可交互", render: () => <LineChartInteractive /> },
-			{ id: "line-label", label: "标签", render: () => <LineChartLabel /> },
-			{ id: "line-label-custom", label: "自定义标签", render: () => <LineChartLabelCustom /> },
-			{ id: "line-linear", label: "线性", render: () => <LineChartLinear /> },
-			{ id: "line-multiple", label: "多系列", render: () => <LineChartMultiple /> },
-			{ id: "line-step", label: "阶梯", render: () => <LineChartStep /> },
-		],
-	},
-	{
-		id: "pie",
-		label: "饼图",
-		items: [
-			{ id: "pie-simple", label: "默认", render: () => <PieChartSimple /> },
-			{ id: "pie-separator-none", label: "无分隔", render: () => <PieChartSeparatorNone /> },
-			{ id: "pie-label", label: "标签", render: () => <PieChartLabel /> },
-			{ id: "pie-label-custom", label: "自定义标签", render: () => <PieChartLabelCustom /> },
-			{ id: "pie-label-list", label: "标签列表", render: () => <PieChartLabelList /> },
-			{ id: "pie-legend", label: "图例", render: () => <PieChartLegend /> },
-			{ id: "pie-donut", label: "环形", render: () => <PieChartDonut /> },
-			{ id: "pie-donut-active", label: "环形高亮", render: () => <PieChartDonutActive /> },
-			{ id: "pie-donut-text", label: "环形带文字", render: () => <PieChartDonutText /> },
-			{ id: "pie-stacked", label: "堆叠", render: () => <PieChartStacked /> },
-			{ id: "pie-interactive", label: "可交互", render: () => <PieChartInteractive /> },
-		],
-	},
-	{
-		id: "radar",
-		label: "雷达图",
-		items: [
-			{ id: "radar-default", label: "默认", render: () => <RadarChartDefault /> },
-			{ id: "radar-dots", label: "数据点", render: () => <RadarChartDots /> },
-			{ id: "radar-grid-circle", label: "圆形网格", render: () => <RadarChartGridCircle /> },
-			{
-				id: "radar-grid-circle-filled",
-				label: "圆形网格填充",
-				render: () => <RadarChartGridCircleFilled />,
-			},
-			{
-				id: "radar-grid-circle-no-lines",
-				label: "圆形网格无径向线",
-				render: () => <RadarChartGridCircleNoLines />,
-			},
-			{ id: "radar-grid-custom", label: "自定义网格", render: () => <RadarChartGridCustom /> },
-			{ id: "radar-grid-filled", label: "填充网格", render: () => <RadarChartGridFilled /> },
-			{ id: "radar-grid-none", label: "无网格", render: () => <RadarChartGridNone /> },
-			{ id: "radar-label-custom", label: "自定义标签", render: () => <RadarChartLabelCustom /> },
-			{ id: "radar-legend", label: "图例", render: () => <RadarChartLegend /> },
-			{ id: "radar-lines-only", label: "仅线条", render: () => <RadarChartLinesOnly /> },
-			{ id: "radar-multiple", label: "多系列", render: () => <RadarChartMultiple /> },
-		],
-	},
-	{
-		id: "radial",
-		label: "径向图",
-		items: [
-			{ id: "radial-simple", label: "默认", render: () => <RadialChartSimple /> },
-			{ id: "radial-grid", label: "网格", render: () => <RadialChartGrid /> },
-			{ id: "radial-label", label: "标签", render: () => <RadialChartLabel /> },
-			{ id: "radial-shape", label: "形状", render: () => <RadialChartShape /> },
-			{ id: "radial-stacked", label: "堆叠", render: () => <RadialChartStacked /> },
-			{ id: "radial-text", label: "文字", render: () => <RadialChartText /> },
-		],
-	},
-	{
-		id: "tooltip",
-		label: "提示框",
-		items: [
-			{ id: "tooltip-default", label: "默认", render: () => <TooltipDefault /> },
-			{ id: "tooltip-advanced", label: "进阶", render: () => <TooltipAdvanced /> },
-			{ id: "tooltip-formatter", label: "格式化", render: () => <TooltipFormatter /> },
-			{ id: "tooltip-icons", label: "图标", render: () => <TooltipIcons /> },
-			{ id: "tooltip-indicator-line", label: "线形指示", render: () => <TooltipIndicatorLine /> },
-			{ id: "tooltip-indicator-none", label: "无指示", render: () => <TooltipIndicatorNone /> },
-			{ id: "tooltip-label-custom", label: "自定义标签", render: () => <TooltipLabelCustom /> },
-			{ id: "tooltip-label-formatter", label: "标签格式化", render: () => <TooltipLabelFormatter /> },
-			{ id: "tooltip-label-none", label: "无标签", render: () => <TooltipLabelNone /> },
-		],
-	},
+function AreaChartDemo() {
+	return (
+		<ChartFrame title="面积图" description="近 6 个月访客" footer={{ sub: "2024 年 1 月至 6 月" }}>
+			<CartesianChart
+				kind="area"
+				rows={MONTHS_ROW}
+				xKey="month"
+				series={[
+					{ ...SERIES_DESKTOP, fillOpacity: 0.35 },
+					{ ...SERIES_MOBILE, fillOpacity: 0.25 },
+				]}
+				curve="natural"
+				axis={{ xTick: MONTH_TICK }}
+				tooltip={{ indicator: "line" }}
+			/>
+		</ChartFrame>
+	);
+}
+
+function BarChartDemo() {
+	return (
+		<ChartFrame title="柱状图" description="近 6 个月访客" footer={{ sub: "2024 年 1 月至 6 月" }}>
+			<CartesianChart
+				kind="bar"
+				rows={MONTHS_ROW}
+				xKey="month"
+				series={[
+					{ ...SERIES_DESKTOP, radius: [4, 4, 0, 0] },
+					{ ...SERIES_MOBILE, radius: [4, 4, 0, 0] },
+				]}
+				axis={{ xTick: MONTH_TICK, y: true, yTickCount: 4 }}
+				tooltip={{}}
+			/>
+		</ChartFrame>
+	);
+}
+
+function LineChartDemo() {
+	return (
+		<ChartFrame title="折线图" description="一周运动消耗" footer={{ sub: "2024 年 7 月 15 日至 20 日" }}>
+			<CartesianChart
+				kind="line"
+				rows={ACTIVITY_ROW}
+				xKey="date"
+				series={[
+					{ key: "running", label: "跑步", dots: "solid" },
+					{ key: "swimming", label: "游泳", dots: "solid" },
+				]}
+				curve="monotone"
+				axis={{ xTick: DAY_TICK, y: true, yTickCount: 4 }}
+				tooltip={{ indicator: "line" }}
+			/>
+		</ChartFrame>
+	);
+}
+
+function PieChartDemo() {
+	return (
+		<ChartFrame
+			title="饼图"
+			description="浏览器份额"
+			align="center"
+			footer={false}
+			legend={BROWSER_SLICES.map((slice, index) => ({
+				key: slice.label,
+				label: slice.label,
+				color: seriesColor(index),
+			}))}
+		>
+			<ShadcnPieChart data={BROWSER_SLICES} labelType="list" />
+		</ChartFrame>
+	);
+}
+
+function RadarChartDemo() {
+	return (
+		<ChartFrame
+			title="雷达图"
+			description="六个月桌面端与移动端"
+			align="center"
+			footer={false}
+			legend={[
+				{ key: "desktop", label: "桌面端", color: seriesColor(0) },
+				{ key: "mobile", label: "移动端", color: seriesColor(1) },
+			]}
+		>
+			<RadarChart
+				rows={RADAR_ROW}
+				xKey="month"
+				series={[
+					{ key: "desktop", label: "桌面端", fillOpacity: 0.25, dots: "solid" },
+					{ key: "mobile", label: "移动端", fillOpacity: 0.15 },
+				]}
+			/>
+		</ChartFrame>
+	);
+}
+
+function RadialChartDemo() {
+	return (
+		<ChartFrame
+			title="径向图"
+			description="浏览器份额"
+			align="center"
+			footer={false}
+			legend={BROWSER_SLICES.map((slice, index) => ({
+				key: slice.label,
+				label: slice.label,
+				color: seriesColor(index),
+			}))}
+		>
+			<RadialChart
+				rows={BROWSER_SLICES.map((slice) => ({
+					browser: slice.label,
+					visitors: slice.value,
+				}))}
+				series={[{ key: "visitors", label: "访客" }]}
+				valueKey="visitors"
+				innerRadius={36}
+				outerRadius={96}
+				background
+				centerText={{ value: BROWSER_TOTAL.toLocaleString("en-US"), label: "访客" }}
+			/>
+		</ChartFrame>
+	);
+}
+
+const CHART_TILES: Array<() => JSX.Element> = [
+	AreaChartDemo,
+	BarChartDemo,
+	LineChartDemo,
+	PieChartDemo,
+	RadarChartDemo,
+	RadialChartDemo,
 ];
 
-const CHART_TOTAL = CHART_FAMILIES.reduce((sum, family) => sum + family.items.length, 0);
-
 export function ChartDemo() {
-	const family = signal<ChartFamily | "all">("all");
-
-	const shown = () =>
-		family() === "all"
-			? CHART_FAMILIES.flatMap((f) => f.items.map((item) => ({ ...item, family: f.id })))
-			: (CHART_FAMILIES.find((f) => f.id === family())?.items ?? []).map((item) => ({
-					...item,
-					family: family() as ChartFamily,
-				}));
-
 	return (
-		<View style={{ gap: space.x6, width: "100%" }}>
-			<DemoBlock title={`图表全族（${CHART_TOTAL} 款）`}>
-				<View style={{ gap: space.x4, width: "100%" }}>
-					<View style={{ flexDirection: "row", gap: space.x2, flexWrap: "wrap" }}>
-						<StyledButton
-							label={`全部 (${CHART_TOTAL})`}
-							variant={family() === "all" ? 0 : 1}
-							size="sm"
-							onPress={() => family.set("all")}
-						/>
-						{CHART_FAMILIES.map((f) => (
-							<StyledButton
-								label={`${f.label} (${f.items.length})`}
-								variant={family() === f.id ? 0 : 1}
-								size="sm"
-								onPress={() => family.set(f.id)}
-							/>
-						))}
-					</View>
-
-					<View
-						style={{
-							flexDirection: "row",
-							flexWrap: "wrap",
-							gap: space.x4,
-							width: "100%",
-						}}
-					>
-						{shown().map((item) => (
-							<View
-								style={{
-									flexGrow: 1,
-									flexBasis:
-										item.family === "area" || item.family === "bar" || item.family === "line" || item.family === "tooltip"
-											? 420
-											: 300,
-									minWidth:
-										item.family === "area" || item.family === "bar" || item.family === "line" || item.family === "tooltip"
-											? 380
-											: 280,
-									maxWidth:
-										item.family === "area" || item.family === "bar" || item.family === "line" || item.family === "tooltip"
-											? 620
-											: 420,
-								}}
-							>
-								{item.render()}
-							</View>
-						))}
-					</View>
-				</View>
-			</DemoBlock>
+		<View style={{ gap: space.x4, width: "100%" }}>
+			<Text style={{ fontSize: 12, color: T.muted }}>
+				六种基础形态各一款；渐变、堆叠、数据点、提示框样式等都是同一种图的变体。
+			</Text>
+			<View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.x4, width: "100%" }}>
+				{CHART_TILES.map((render) => (
+					<ChartTile>{render()}</ChartTile>
+				))}
+			</View>
 		</View>
 	);
 }

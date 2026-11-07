@@ -229,7 +229,7 @@ impl NativeComponent for PallyBridge {
                     // `task.chat`：CLI 自己判定并入当前任务还是开新任务，
                     // 并给新任务起摘要名。壳不做业务判定（铁律 1）。
                     let body = json!({
-                        "schema_version": 1,
+                        "schema_version": 2,
                         "idempotency_key": idempotency_key,
                         "client": "desktop-bridge",
                         "prompt": prompt,
@@ -252,7 +252,7 @@ impl NativeComponent for PallyBridge {
                     let mut payload = json!({ "ok": false, "id": task_id, "error": null });
                     match ipc::Endpoint::discover() {
                         Ok(ep) => {
-                            let body = json!({ "schema_version": 1, "task_id": task_id });
+                            let body = json!({ "schema_version": 2, "task_id": task_id });
                             match ipc::request(
                                 &ep,
                                 "POST",
@@ -330,7 +330,7 @@ impl NativeComponent for PallyBridge {
                         return;
                     };
                     let body = json!({
-                        "schema_version": 1,
+                        "schema_version": 2,
                         "idempotency_key": format!("model-import-{id}-{set_default}-{}", now_ms()),
                         "client": "desktop-bridge",
                         "id": id,
@@ -367,7 +367,7 @@ impl NativeComponent for PallyBridge {
                         return;
                     };
                     let body = json!({
-                        "schema_version": 1,
+                        "schema_version": 2,
                         "task_id": task_id,
                     });
                     if let Err(e) = ipc::request(&ep, "POST", "/v1/task/cancel", Some(&body), false)
@@ -431,7 +431,7 @@ impl NativeComponent for PallyBridge {
                         return;
                     };
                     let body = json!({
-                        "schema_version": 1,
+                        "schema_version": 2,
                         "task_id": task_id,
                     });
                     if let Err(e) = ipc::request(&ep, "POST", "/v1/task/steer", Some(&body), false)
@@ -461,7 +461,7 @@ impl NativeComponent for PallyBridge {
                         return;
                     };
                     let body = json!({
-                        "schema_version": 1,
+                        "schema_version": 2,
                         "idempotency_key": format!("suggest-{id}-{}", now_ms()),
                         "client": "desktop-bridge",
                         "id": id,
@@ -485,7 +485,7 @@ impl NativeComponent for PallyBridge {
                         return;
                     };
                     let body = json!({
-                        "schema_version": 1,
+                        "schema_version": 2,
                         "idempotency_key": format!("fed-mark-{id}-{}", now_ms()),
                         "client": "desktop-bridge",
                         "message_id": id,
@@ -532,7 +532,7 @@ impl NativeComponent for PallyBridge {
                         return;
                     };
                     let body = json!({
-                        "schema_version": 1,
+                        "schema_version": 2,
                         "idempotency_key": format!("fed-share-{}", now_ms()),
                         "client": "desktop-bridge",
                         "peers": peers,
@@ -722,38 +722,57 @@ impl NativeComponent for PallyBridge {
                     _ => eprintln!("[preview] previewArtifact 必须且只能给出 path 或 url"),
                 }
             }
-            // 天气（P2.x）：模块附的 ` ```weather {"city":"上海","days":3} ``` `
-            // 指令落到这里。壳只转发查询、原样回数据；查不到 / 网络失败都
-            // 按 `ok:false` + CLI 的真实错误文本回填（不静默）。
-            "weather" => {
+            // 设置页 MCP / 技能配置：把 op 映射到 v1 端点，结果经 settingsResult 回模块。
+            // 与 modelProfiles 同纪律：命令在主线程到达，IPC 在后台线程做，回主线程 emit。
+            "settingsApi" => {
                 let Some(request_id) = args["requestId"].as_str().map(str::to_string) else {
-                    eprintln!("[weather] 缺少 requestId：事件无法配对，丢弃");
                     return;
                 };
-                let Some(city) = args["city"].as_str().map(str::to_string) else {
-                    let payload = json!({
-                        "ok": false,
-                        "requestId": request_id,
-                        "error": "缺少 city 参数",
-                    });
-                    self.ctx.emit(
-                        "weatherResult",
-                        serde_json::Value::String(payload.to_string()),
-                    );
+                let Some(op) = args["op"].as_str().map(str::to_string) else {
                     return;
                 };
-                let days = args["days"].as_u64().unwrap_or(1).clamp(1, 7);
+                let body = args.get("body").cloned().unwrap_or(serde_json::Value::Null);
                 let ctx = self.ctx.clone();
+                let (method, path): (&str, String) = match op.as_str() {
+                    "mcp.list" => ("GET", "/v1/mcp/servers".into()),
+                    "mcp.save" => ("POST", "/v1/mcp/server/save".into()),
+                    "mcp.remove" => ("POST", "/v1/mcp/server/remove".into()),
+                    "mcp.test" => ("POST", "/v1/mcp/test".into()),
+                    "skills.list" => ("GET", "/v1/skills".into()),
+                    "skills.save" => ("POST", "/v1/skills/save".into()),
+                    "skills.remove" => ("POST", "/v1/skills/remove".into()),
+                    "skills.toggle" => ("POST", "/v1/skills/toggle".into()),
+                    _ => {
+                        let payload = json!({
+                            "ok": false,
+                            "requestId": request_id,
+                            "error": format!("未知的设置操作：{op}"),
+                        });
+                        ctx.emit(
+                            "settingsResult",
+                            serde_json::Value::String(payload.to_string()),
+                        );
+                        return;
+                    }
+                };
                 std::thread::spawn(move || {
-                    let payload = match fetch_weather(&city, days) {
-                        Ok(data) => json!({ "ok": true, "requestId": request_id, "data": data }),
+                    let payload = match ipc::Endpoint::discover() {
+                        Ok(ep) => {
+                            let body_opt = if method == "POST" { Some(&body) } else { None };
+                            match ipc::request(&ep, method, &path, body_opt, true) {
+                                Ok(resp) => {
+                                    json!({ "ok": true, "requestId": request_id, "data": resp["data"].clone() })
+                                }
+                                Err(e) => {
+                                    json!({ "ok": false, "requestId": request_id, "error": e })
+                                }
+                            }
+                        }
                         Err(e) => json!({ "ok": false, "requestId": request_id, "error": e }),
                     };
-                    // 命令在主线程到达、请求在后台线程做：结果回主线程 emit，
-                    // 与其它命令的「事件只从主线程发」保持一致。
                     dispatch2::DispatchQueue::main().exec_async(move || {
                         ctx.emit(
-                            "weatherResult",
+                            "settingsResult",
                             serde_json::Value::String(payload.to_string()),
                         );
                     });
@@ -1014,30 +1033,6 @@ fn fetch_approval(id: &str) -> Option<serde_json::Value> {
         .cloned()
 }
 
-/// `GET /v1/weather?city=…&days=…` —— 只转发查询，天气数据由 CLI 取
-/// （open-meteo）并整理成 `WeatherView`；壳不解释温度、不猜单位。
-fn fetch_weather(city: &str, days: u64) -> Result<serde_json::Value, String> {
-    let ep = ipc::Endpoint::discover()?;
-    let path = format!("/v1/weather?city={}&days={days}", encode_query(city));
-    let mut res = ipc::request(&ep, "GET", &path, None, false)?;
-    Ok(res["data"].take())
-}
-
-/// query 参数的最小百分号编码：`city` 是任意用户文本（中文、空格、`&`、`#`
-/// 都可能出现），原样拼进 URL 会把参数切断。
-fn encode_query(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    for byte in raw.as_bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(*byte as char);
-            }
-            _ => out.push_str(&format!("%{byte:02X}")),
-        }
-    }
-    out
-}
-
 /// 稳定字符串哈希（DefaultHasher 算法在同一 Rust 版本内确定）。
 /// 只用于**幂等键**命名，不用作安全凭证。
 fn stable_hash(s: &str) -> u64 {
@@ -1175,7 +1170,7 @@ mod bridge_tests {
             }),
             _ => json!({ "unexpected": p }),
         };
-        json!({ "status": "ok", "data": data, "schema_version": 1 }).to_string()
+        json!({ "status": "ok", "data": data, "schema_version": 2 }).to_string()
     }
 
     #[test]
@@ -1280,7 +1275,7 @@ mod bridge_tests {
                         json!({
                             "status": "err",
                             "error": { "code": "internal", "message": "x", "retryable": false },
-                            "schema_version": 1
+                            "schema_version": 2
                         })
                         .to_string(),
                     )

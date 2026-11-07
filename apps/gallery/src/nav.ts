@@ -67,7 +67,6 @@ export const CATEGORY_NAV: NavGroup[] = [
 			{ id: "kit-checkbox-group", label: "CheckboxGroup", mono: true },
 			{ id: "kit-radio-group", label: "RadioGroup", mono: true, mobile: "m-radio-group" },
 			{ id: "kit-select", label: "Select", mono: true, mobile: "m-select" },
-			{ id: "m-control-field", label: "ControlField", mono: true },
 			{ id: "kit-combo-box", label: "ComboBox", mono: true },
 			{ id: "kit-autocomplete", label: "Autocomplete", mono: true },
 		],
@@ -175,10 +174,8 @@ export const CATEGORY_NAV: NavGroup[] = [
 		title: "颜色",
 		items: [
 			{ id: "kit-color-area", label: "ColorArea", mono: true },
-			{ id: "kit-color-field", label: "ColorField", mono: true },
 			{ id: "kit-color-slider", label: "ColorSlider", mono: true },
 			{ id: "kit-color-swatch", label: "ColorSwatch", mono: true },
-			{ id: "kit-color-swatch-picker", label: "ColorSwatchPicker", mono: true },
 			{ id: "kit-color-picker", label: "ColorPicker", mono: true },
 		],
 	},

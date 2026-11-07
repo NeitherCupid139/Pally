@@ -1,4 +1,4 @@
-// SidePanel —— 右侧停靠工作面板（本机 / 资源）。时间线只在对话页顶部的助理弹层里。
+// SidePanel —— 右侧停靠工作面板（本机 / 资源）。
 
 export type SidePanelTab = "computer" | "resources"
 
@@ -10,10 +10,7 @@ export const SIDE_PANEL_TABS: { id: SidePanelTab; label: string }[] = [
 import { View, signal, type JSX } from "nsh"
 import { StyledButton } from "../../../components/src/kit/kit"
 import { Tabs } from "../../../components/src/kit/kit-navigation"
-import type { Bot } from "../data"
-import { CLI_BOT } from "./Tasks"
-import { PANEL } from "./timeline/model"
-import { ComputerTab, ResourcesTab } from "./timeline/tabs"
+import { PANEL, ComputerTab, ResourcesTab } from "./SidePanelTabs"
 
 /* ------------------------------------------------------------------ 面板 */
 
@@ -32,8 +29,6 @@ export default function SidePanel(props: {
   /** 侧栏多标签选中页：本机 / 资源。 */
   tab?: () => SidePanelTab
   onTabChange?: (t: SidePanelTab) => void
-  /** 当前 Bot 身份（本机运行时页的身份行）。 */
-  bot?: () => Bot | null
 }) {
   const internalTab = signal<SidePanelTab>("computer")
   const curTab = () => (props.tab ? props.tab() : internalTab())
@@ -42,7 +37,6 @@ export default function SidePanel(props: {
     internalTab.set(t)
   }
   const isDesk = () => (typeof props.desktop === "function" ? (props.desktop as () => boolean)() : !!props.desktop)
-  const currentBot = () => (props.bot ? props.bot() : null) ?? CLI_BOT
 
   return (
     <If when={props.visible()}>
@@ -117,7 +111,7 @@ export default function SidePanel(props: {
         </View>
 
         <If when={curTab() === "computer"}>
-          <ComputerTab bot={currentBot} />
+          <ComputerTab />
         </If>
 
         <If when={curTab() === "resources"}>

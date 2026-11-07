@@ -284,32 +284,32 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 
 模型**不生成界面**。系统提示词（`runtime/mod.rs::system_prompt`）只返回 `AGENT_RULES`
 （行事规矩：只产出意图与参数、不判定风险、不假装已执行、不编造工具结果、数据不出本机），
-并在其中说明天气指令的写法。旧的声明式 UI 程序块路线已退役（`ADR-0018`）。
+并在其中写明天气的输出形态。旧的声明式 UI 程序块路线已退役（`ADR-0018`）。
 
-**约定的输出形态**（天气）：一两句结论 + 末尾一个围栏块：
+**约定的输出形态**（天气）：用搜索类工具（如已接入的搜索 MCP）查到真实数据后，**由模型按
+`WeatherView` 结构直接产出**，正文末尾附一个 ```weather 围栏块：
 
 ````
 ```weather
-{"city":"上海","days":3}
+{"place":"上海","source":"search","current":{"temp":22,"feels_like":21,"humidity":60,"wind_kph":9,"code":0,"text":"晴"},"days":[{"day":"11 月 7 日","tab":"今天","icon":"sun","sky":"clear","cond":"晴","t":22,"hi":25,"lo":15}]}
 ```
 ````
 
-`days` 省略 = 1（钳到 `1..7`）。城市与天数只能来自用户意图，不能编造天气数值——数值由 CLI 取。
+**专用天气工具与端点已移除**（`adr/ADR-0020-weather-endpoint-removal.md`）：`weather_fetch`、`weather.read`
+规则与 `GET /v1/weather` 都不再存在。拿不到的数值用 `null`，
+搜索也拿不到就如实说明、不输出假围栏。**不编造数据**。
 
 **渲染侧**（`shared/ui`）：
 
-- `src/weather-directive.ts` 把任务 `result` 解析成 `{ text, requests }`：围栏块之外的正文仍是
-  普通文字；每个合法请求（`city` 非空、`days` 为 1..7 的整数）成为一个请求。
-  严格解析：围栏标记必须是 `weather`、块体 ≤ 4 KiB、JSON 结构合法；任何一项不满足即
-  **整段回落正文**（不猜、不半解析）。
-- `App.tsx` 把正文写成 `kind: "bot"` 文字气泡；每个请求生成一条 `kind: "weather"` 消息
-  （字段 `city` / `days` / `state: loading | ready | error` / `data?` / `error?`），并向宿主发命令
-  `weather { requestId, city, days? }`。
-- 宿主 `GET /v1/weather?city=&days=` 取结构化数据，经事件 `weatherResult` 回模块
-  （`{ ok, requestId, data?, error? }`，见 `API_SPEC.md` §9.1 / §9.2）。
+- `src/weather-directive.ts` 把任务 `result` 解析成 `{ text, views }`：围栏块之外的正文仍是
+  普通文字；每个合法视图（`place` 非空、`current` / `days[]` 字段类型正确、块体 ≤ 8 KiB）直接成为
+  一条 `kind:"weather"` 的 **ready** 消息（带 `data`），不再发桥命令、不再等回执。
+  严格解析：围栏标记必须是 `weather`、JSON 结构合法；任何一项不满足即 **整段回落正文**
+  （不猜、不半解析）。
+- `App.tsx` 把正文写成 `kind: "bot"` 文字气泡，每个视图 push 一条 `kind:"weather"` 消息。
 - 渲染用首方组件 `WeatherCard`（`shared/components/src/kit/kit-weather.tsx`）：
   `day` / `tab` / `icon` / `sky` / `cond` / `t` / `hi` / `lo` 全部来自 `WeatherView.days`；
-  组件只渲染、不取数。失败时卡片显示错误态与真实原因，不补数、不猜。
+  组件只渲染、不取数。
 - 首页没有天气小部件（C-70）。
 
 **Web 项目交付**（ADR-0019）：`AGENT_RULES` 要求模型二选一——直接可打开的 `.html`（单文件或相对
@@ -318,10 +318,10 @@ base 的构建产物入口），或在后台启动本地 dev server（显式 `12
 `dev_servers`；dev server 生命周期由 agent / 用户负责，CLI 与宿主都不托管进程。预览通道见
 `ADR-0019` 与 `API_SPEC.md` §9.2 的 `previewArtifact`。
 
-**数据真源**：`GET /v1/weather`（`API_SPEC.md` §6.3.14）。工具侧另保留 `weather_fetch`
-（`weather.read` = R1，只读）供 Agent 在任务内直接取数；两者共用同一份 Open-Meteo 取数实现。
+**数据真源**：模型经搜索工具产出的结构化围栏数据（在 `task.result` 字符串里）。
+天气专用端点 `GET /v1/weather` 与工具 `weather_fetch` 已移除（`adr/ADR-0020-weather-endpoint-removal.md`）。
 
-**不改变契约**：`task.result` 仍是字符串，`TaskView` 字段没有变化；结构化数据只经宿主桥流动。
+**不改变契约**：`task.result` 仍是字符串，`TaskView` 字段没有变化；结构化数据只经任务结果流动。
 
 ---
 
@@ -403,8 +403,8 @@ base 的构建产物入口），或在后台启动本地 dev server（显式 `12
 
 | 项 | 实现 |
 | --- | --- |
-| 配置 | `<data_dir>/mcp.json`，键 `mcpServers`（与 Claude / Cursor 同形）；文件不存在 = 不启用 |
-| 传输 | 仅 stdio + 换行分隔 JSON-RPC（`2024-11-05`），零新增依赖 |
+| 配置 | `<data_dir>/mcp.json`，键 `mcpServers`（与 Claude / Cursor 同形）；文件不存在 = 不启用。`command`(stdio) 与 `url`(HTTP) 二选一，设置页「MCP」分段可增删改与测试连通（`GET /v1/mcp/servers` 等，见 `API_SPEC.md` §5）。**`url` 目前仅保存配置，工具连接仍走 stdio** |
+| 传输 | stdio + 换行分隔 JSON-RPC（`2024-11-05`），零新增依赖；HTTP/SSE 传输待接入 |
 | 协议面 | `initialize` → `notifications/initialized` → `tools/list` / `tools/call` |
 | 工具名 | `mcp__<server>__<tool>`：非字母数字一律转 `_`，**不截断**（provider 侧名字上限由工具名本身承担）；`tools::tool_action` 把它映射为 `mcp.call` |
 | 风险 | `BASE_RULES` 里 `mcp.call` = **R2**：外部工具能干什么宿主不可知，不按 server 自报的 `readOnlyHint` 降级 |
@@ -414,7 +414,15 @@ base 的构建产物入口），或在后台启动本地 dev server（显式 `12
 
 **安全闭环**：通过 `GuardedRunner`，模型在 `pally run` / `run_task` 里调用的 `mcp__*` 工具同样强制穿透 `Executor`。因 `mcp.call` 定为 R2，模型发起 MCP 工具调用时会自动停在审批闸门，任务转为 `waiting_approval`，待用户在终端或原生 UI 批准后方才执行。
 
-**验证路径**（不依赖模型）：`pally mcp list` 打印已连接 server 的工具。
+**验证路径**（不依赖模型）：`pally mcp list` 打印已连接 server 的工具；设置页「测试」按钮走 `POST /v1/mcp/test`，真连一次并列出 tools。
+
+### 7.7 技能（全局 Skill 指令包）
+
+代码落点：`src/skills.rs` + `runtime::system_prompt(data_dir)`。存储 `<data_dir>/skills.json`
+（`[{id,name,instructions,enabled}]`），设置页「技能」分段经 `GET /v1/skills` 等端点增删改启停
+（见 `API_SPEC.md` §5）。启用的指令在拼系统提示词时追加到 `AGENT_RULES` 之后，总量上限 16 KiB；
+**只影响模型看到的文字**，不注册工具、不改 `BASE_RULES`、不碰审批与任务状态机。技能正文是用户
+本机数据，不落日志正文。文件不存在 / 坏数据按空列表处理，不改变默认行为。
 
 ---
 
@@ -588,7 +596,7 @@ base 的构建产物入口），或在后台启动本地 dev server（显式 `12
 | P1.9 签名下发 | 发布链与设备端验签接线已实现；真机装包与吊销演练未验 | `apps/desktop/src/packages.rs`、`apps/mobile/Pally/TrustedPackages.swift`、`DEPLOYMENT.md` §9、`ACCEPTANCE-RUNBOOK.md` §3 |
 | P1.10 沙箱限额分档 | 已实现 | `apps/desktop/src/limits.rs`、`apps/mobile/Pally/HomeViewController.swift` |
 | P1.11 插件边界 | 已实现（ADR-0014） | `apps/cli/src/plugin/mod.rs`、`PERMISSIONS.md` §13 |
-| P1.12 外围连接器 | 进行中：天气（`weather_fetch` + `GET /v1/weather`）/ 照片 / 音乐 / 备忘录 / 心情←HRV / 静息心率 / 睡眠 / 消费已落；余项见 `ROADMAP.md` P1.12 | `apps/cli/src/tools/weather.rs`、`api/server.rs`；`shared/ui/COMPAT.md` C-70 |
+| P1.12 外围连接器 | 进行中：天气（模型经搜索产出结构化围栏，专用工具/端点已移除，ADR-0020）/ 照片 / 音乐 / 备忘录 / 心情←HRV / 静息心率 / 睡眠 / 消费已落；余项见 `ROADMAP.md` P1.12 | `shared/ui/src/weather-directive.ts`、`runtime/mod.rs`；`shared/ui/COMPAT.md` C-70 |
 | Connector Host（独立目录） | 无独立 `connectors/` 目录；连接器能力由 `tools/`（mail / reminders / calendar）承担，并经 `connector/*/list` 端点上浮 | `apps/cli/src/tools/` |
 | Federation（跨 Bot） | 已实现：Ed25519 身份 + 信封 + 防重放 + 字段白名单 + 许可/规则 + 回执 + 编排 | `apps/cli/src/federation/mod.rs`；`docs/MULTI_AGENT.md` |
 | `grant.*` 对外接口（授权与撤销） | **不新增该方法族**：范围有限、可撤销、有期限的授权由 `federation.rule` / `federation.permit` 提供（判定见 `federation::authorize_share`），入口是 CLI 与原生面板 | `API_SPEC.md` §4；`PERMISSIONS.md` §9 |

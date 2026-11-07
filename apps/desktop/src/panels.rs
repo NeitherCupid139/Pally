@@ -124,7 +124,7 @@ fn decide_one(mtm: MainThreadMarker, item: &serde_json::Value) {
             .map(|f| f.stringValue().to_string())
             .filter(|v| !v.is_empty());
         let body = serde_json::json!({
-            "schema_version": 1,
+            "schema_version": 2,
             "idempotency_key": format!("decide-{id}-approve"),
             "client": "desktop-native",
             "approval_id": id,
@@ -137,7 +137,7 @@ fn decide_one(mtm: MainThreadMarker, item: &serde_json::Value) {
         });
     } else if clicked == NSAlertSecondButtonReturn {
         let body = serde_json::json!({
-            "schema_version": 1,
+            "schema_version": 2,
             "idempotency_key": format!("decide-{id}-deny"),
             "client": "desktop-native",
             "approval_id": id,
@@ -227,7 +227,7 @@ fn secret_alert(mtm: MainThreadMarker, status: &serde_json::Value) {
             return info_alert(mtm, "保存失败", "Key 为空。");
         }
         let body = serde_json::json!({
-            "schema_version": 1,
+            "schema_version": 2,
             "idempotency_key": format!("secret-set-{}", now_ms()),
             "client": "desktop-native",
             "value": value,
@@ -257,7 +257,7 @@ fn confirm_clear(mtm: MainThreadMarker, configured: bool) {
         return;
     }
     let body = serde_json::json!({
-        "schema_version": 1,
+        "schema_version": 2,
         "idempotency_key": format!("secret-clear-{}", now_ms()),
         "client": "desktop-native",
     });

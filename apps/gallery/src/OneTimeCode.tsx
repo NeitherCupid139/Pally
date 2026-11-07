@@ -29,8 +29,8 @@
 //     原 CSS 也不拼 rgba()；若以后要拼，仓库口径是「三个裸数字」（见
 //     ActionNode.tsx 的 `inkRgb` / EmojiReactions.tsx 的 `INK_RGB`）。
 
-//     没有独立页（2026-11-06 人工指示与套件 InputOTP 两页合一）—— `OneTimeCodeDemo`
-//     挂在套件 InputOTP 页（kit-input-otp / m-input-otp）页尾的「动效变体」块。
+//     InputOTP 页（kit-input-otp / m-input-otp）只上这一颗动效版（2026-11-07 人工
+//     指示）：所有验证码示例都用它，不再另挂「动效变体」块、也不上静态格子示例。
 //
 
 
@@ -688,9 +688,9 @@ export function OneTimeCode(props: {
   );
 }
 
-/* [Pally] 画廊示例：Accept / Reject 两颗按钮就是原注释里的「THE ANSWER IS A
-   KNOB」，另带 4/6 位切换。两条路径都能真跑。挂载点见文件头第 7 条
-   （套件 InputOTP 页的「动效变体」块）。 */
+/* [Pally] InputOTP 页的全部示例：Accept / Reject 两颗按钮就是原注释里的
+   「THE ANSWER IS A KNOB」，另带 4/6 位切换。两条路径都能真跑。挂载点见
+   文件头第 7 条（kit-input-otp / m-input-otp 直接指向这里）。 */
 export function OneTimeCodeDemo() {
   const answer = signal("Accept");
   const length = signal(4);

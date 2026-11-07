@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 
@@ -37,19 +37,27 @@ const TIMEOUT: Duration = Duration::from_secs(60);
 
 // ---------- 配置 ----------
 
-#[derive(Deserialize, Default)]
+#[derive(Deserialize, Serialize, Default)]
 struct ConfigFile {
     #[serde(rename = "mcpServers", default)]
     servers: BTreeMap<String, ServerCfg>,
 }
 
-#[derive(Deserialize)]
-struct ServerCfg {
-    command: String,
-    #[serde(default)]
-    args: Vec<String>,
-    #[serde(default)]
-    env: BTreeMap<String, String>,
+/// 一个外部 MCP server 的配置。传输二选一：
+/// - stdio：`command` + `args` + `env`；
+/// - HTTP/SSE：`url` + `headers`（暂仅做配置存储与展示）。
+#[derive(Deserialize, Serialize, Clone, Default)]
+pub struct ServerCfg {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub env: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub headers: BTreeMap<String, String>,
 }
 
 /// 读 `<data_dir>/mcp.json`。文件不存在 = 不启用 MCP（默认零行为变化）。
@@ -62,6 +70,110 @@ fn read_config(data_dir: &std::path::Path) -> ConfigFile {
         tracing::warn!(target: "pally::mcp", path = %path.display(), error = %e, "mcp.json 解析失败，按未配置处理");
         ConfigFile::default()
     })
+}
+
+fn write_config(data_dir: &std::path::Path, config: &ConfigFile) -> Result<()> {
+    let path = data_dir.join("mcp.json");
+    let text = serde_json::to_string_pretty(config)
+        .map_err(|e| Error::config(format!("序列化 mcp.json 失败：{e}")))?;
+    std::fs::create_dir_all(data_dir)
+        .map_err(|e| Error::config(format!("创建数据目录失败：{e}")))?;
+    std::fs::write(&path, text)
+        .map_err(|e| Error::config(format!("写入 mcp.json 失败：{e}")))
+}
+
+/// 设置页展示用的 server 概览（env / header 的**值不外泄**，只给键名）。
+#[derive(Serialize)]
+pub struct ServerInfo {
+    pub name: String,
+    /// `stdio` 或 `http`。
+    pub transport: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub env_keys: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub header_keys: Vec<String>,
+}
+
+/// 列出全部 MCP server（按名字排序）。
+pub fn list_servers(data_dir: &std::path::Path) -> Vec<ServerInfo> {
+    read_config(data_dir)
+        .servers
+        .into_iter()
+        .map(|(name, cfg)| ServerInfo {
+            name,
+            transport: if cfg.url.is_some() { "http" } else { "stdio" },
+            command: cfg.command,
+            args: cfg.args,
+            env_keys: cfg.env.keys().cloned().collect(),
+            url: cfg.url,
+            header_keys: cfg.headers.keys().cloned().collect(),
+        })
+        .collect()
+}
+
+/// 新增/更新一个 server。`command` 与 `url` 必须二选一。
+pub fn save_server(
+    data_dir: &std::path::Path,
+    name: &str,
+    cfg: ServerCfg,
+) -> Result<()> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(Error::config("server 名称不能为空"));
+    }
+    if cfg.command.is_some() == cfg.url.is_some() {
+        return Err(Error::config("server 必须且只能配置 command(stdio) 或 url(http) 之一"));
+    }
+    let mut config = read_config(data_dir);
+    config.servers.insert(name.to_string(), cfg);
+    write_config(data_dir, &config)
+}
+
+/// 删除一个 server；返回是否真的删掉了。
+pub fn remove_server(data_dir: &std::path::Path, name: &str) -> Result<bool> {
+    let mut config = read_config(data_dir);
+    let removed = config.servers.remove(name).is_some();
+    if removed {
+        write_config(data_dir, &config)?;
+    }
+    Ok(removed)
+}
+
+/// 测试连通：真的连上该 server 并拉 `tools/list`，返回 `(工具名, 说明)`。
+pub fn test_server(
+    data_dir: &std::path::Path,
+    name: &str,
+) -> Result<Vec<(String, String)>> {
+    let config = read_config(data_dir);
+    let cfg = config
+        .servers
+        .get(name)
+        .ok_or_else(|| Error::config(format!("找不到 MCP server：{name}")))?;
+    let client = connect(name, cfg)?;
+    let listed = {
+        let mut c = client;
+        c.request("tools/list", json!({}))?
+    };
+    let mut out = Vec::new();
+    for tool in listed
+        .get("tools")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let wire = tool.get("name").and_then(Value::as_str).unwrap_or("");
+        let desc = tool.get("description").and_then(Value::as_str).unwrap_or("");
+        if !wire.is_empty() {
+            out.push((wire.to_string(), desc.to_string()));
+        }
+    }
+    Ok(out)
 }
 
 // ---------- JSON-RPC over stdio ----------
@@ -78,7 +190,11 @@ struct Client {
 
 impl Client {
     fn spawn(name: &str, cfg: &ServerCfg) -> Result<Self> {
-        let mut child = Command::new(&cfg.command)
+        let command = cfg
+            .command
+            .as_deref()
+            .ok_or_else(|| Error::tool(name, "该 MCP server 未配置 command（HTTP/url 传输暂未接入）"))?;
+        let mut child = Command::new(command)
             .args(&cfg.args)
             .envs(&cfg.env)
             .stdin(Stdio::piped())
@@ -87,7 +203,7 @@ impl Client {
             .stderr(Stdio::null())
             .spawn()
             .map_err(|e| {
-                Error::tool(name, format!("启动 MCP server `{}` 失败：{e}", cfg.command))
+                Error::tool(name, format!("启动 MCP server `{command}` 失败：{e}"))
             })?;
         let stdin = child
             .stdin

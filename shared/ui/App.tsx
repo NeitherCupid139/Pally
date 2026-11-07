@@ -21,7 +21,6 @@ import {
   liveTasks,
   requestTaskDetail,
   taskDetail,
-  weatherResults,
 } from "./src/bridge"
 import Chat, { type QueuedItem } from "./src/components/Chat"
 import BridgeBanner from "./src/components/BridgeBanner"
@@ -168,23 +167,7 @@ export function App(): JSX.Element {
         try {
           const parsed = JSON.parse(raw) as Bot[]
           if (Array.isArray(parsed) && parsed.length > 0) {
-            // 天气请求的回执只在当前进程内（`weatherResults` 不落盘）：上次
-            // 退出时还停在 loading 的消息，重启后不会再有宿主回执，改为如实
-            // 报「请求已结束」，避免永远显示「正在获取…」。
-            const cleaned = parsed
-              .filter((b) => !SAMPLE_BOT_IDS.includes(b.id))
-              .map((b) => ({
-                ...b,
-                messages: b.messages.map((m) =>
-                  m.kind === "weather" && m.state === "loading"
-                    ? {
-                        ...m,
-                        state: "error" as const,
-                        error: "应用已重启，天气请求已结束；请重新提问",
-                      }
-                    : m,
-                ),
-              }))
+            const cleaned = parsed.filter((b) => !SAMPLE_BOT_IDS.includes(b.id))
             if (cleaned.length > 0) {
               bots.set(cleaned)
               if (!cleaned.some((b) => b.id === activeId())) {
@@ -286,6 +269,8 @@ export function App(): JSX.Element {
     edit: (_msgId, text) => {
       composerDraft.set({ text, nonce: Date.now() })
     },
+    // 失败任务重试：按原 prompt 给该助理重发一次（走同一条发送 → 建任务链路）。
+    retry: (botId, text) => sendTo(botId, text, "queue"),
   }
 
   const queuedMessages = signal<QueuedItem[]>([])
@@ -297,16 +282,15 @@ export function App(): JSX.Element {
   /** 「编辑消息」的草稿：nonce 变化即触发输入框回填一次（同一文本可重复编辑）。 */
   const composerDraft = signal<{ text: string; nonce: number } | null>(null)
 
-  const send = (text: string, mode: "queue" | "steer" = "queue") => {
-    const id = activeId()
+  const sendTo = (botId: string, text: string, mode: "queue" | "steer" = "queue") => {
     const msgId = uid()
-    push(id, { id: msgId, kind: "user", text, mode })
+    push(botId, { id: msgId, kind: "user", text, mode })
     // 排队消息呈现在输入框上方
     queuedMessages.update((q) => [
       ...q,
       {
         id: msgId,
-        botId: id,
+        botId,
         text,
         mode,
         status: "queued",
@@ -315,14 +299,15 @@ export function App(): JSX.Element {
     // 真实闭环：同一句话建一个 CLI 任务并附带 botId（宿主桥转发；桥未连时 no-op）。
     // 进度与结果在 Tasks 页「本机任务」/终端 `pally task list`；完成时由桥回填到会话。
     // 该助理绑定了自己的模型就一并带上（创建时钉扎；缺省 = 全局默认）。
-    const bot = bots().find((b) => b.id === id)
+    const bot = bots().find((b) => b.id === botId)
     bridgeCommand("createTask", {
       prompt: text,
-      botId: id,
+      botId,
       mode,
       modelProfile: bot?.model ?? null,
     })
   }
+  const send = (text: string, mode: "queue" | "steer" = "queue") => sendTo(activeId(), text, mode)
 
   const steerQueueItem = (id: string) => {
     let targetTaskId: string | undefined
@@ -390,14 +375,11 @@ export function App(): JSX.Element {
     pendingBotResults.delete(id)
     const result = (d.task.result ?? "").trim()
     if (result) {
-      // 回答可能是「正文 + ```weather 天气指令块」：正文走文字气泡，每个天气
-      // 请求生成一条 kind:"weather" 消息，并把真实取数交给宿主（回执见下）。
+      // 天气由模型搜索后按 WeatherCard 的数据格式产出（```weather 围栏），
+      // 直接生成为 ready 态的天气消息渲染卡片，不再向宿主发命令、不再等回执。
       const plan = planWeatherReply(result, () => uid("w"))
       if (plan.text) push(pending.botId, { id: uid(), kind: "bot", text: plan.text })
-      for (const item of plan.dispatches) {
-        push(pending.botId, item.message)
-        bridgeCommand(item.command.name, item.command.args)
-      }
+      for (const item of plan.messages) push(pending.botId, item)
     } else {
       push(pending.botId, {
         id: uid(),
@@ -405,40 +387,6 @@ export function App(): JSX.Element {
         text: "任务已完成，但未返回文本回复。",
       })
     }
-  })
-
-  // 天气回执：宿主按 requestId 回 `weatherResult`，把对应消息（id === requestId）
-  // 从 loading 换成 ready（有真数据）或 error（如实的原因）。同一条结果只落一次。
-  effect(() => {
-    const results = weatherResults()
-    const ids = Object.keys(results)
-    if (ids.length === 0) return
-    const applied = new Set<string>()
-    bots.update((bs) =>
-      bs.map((b) => {
-        let changed = false
-        const messages = b.messages.map((m) => {
-          if (m.kind !== "weather") return m
-          const r = results[m.id]
-          if (!r) return m
-          applied.add(m.id)
-          changed = true
-          return {
-            ...m,
-            state: r.ok ? ("ready" as const) : ("error" as const),
-            data: r.ok && r.data ? r.data : undefined,
-            error: r.ok ? undefined : r.error || "天气数据不可用",
-          }
-        })
-        return changed ? { ...b, messages } : b
-      }),
-    )
-    if (applied.size === 0) return
-    weatherResults.update((all) => {
-      const next = { ...all }
-      for (const id of applied) delete next[id]
-      return next
-    })
   })
 
   effect(() => {
@@ -545,6 +493,7 @@ export function App(): JSX.Element {
               id: uid(),
               kind: "system",
               text: `任务失败：${t.last_error || "执行出错"}`,
+              ...(promptText ? { retry: { text: promptText } } : {}),
             })
           }
         }
@@ -643,7 +592,6 @@ export function App(): JSX.Element {
   const closeSearch = () => searchOpen.set(false)
 
   /** 右侧多标签工作面板（本机 / 资源）：首页与对话页右上角共用同一个面板。
-   *  时间线不在这里——它只在对话页顶部的助理弹层里。
    *  `sideFull`：展开态——占满整个主内容区（Home / Chat 同帧隐藏）。 */
   const sideOpen = signal(false)
   const sideFull = signal(false)
@@ -681,7 +629,6 @@ export function App(): JSX.Element {
     for (const k of [
       OB_KEY,
       "bots.home.widgets",
-      "pally.automations",
       "pally.bots",
       "pally.connections",
       "pally.prefs",
@@ -725,7 +672,7 @@ export function App(): JSX.Element {
   }
 
   const unreadCount = () => bots().filter((b) => b.unread).length
-  // 派生任务全仓算一次：TabBar 徽标 / 对话页时间线弹层 / 首页看板各自全扫太浪费（C-47）。
+  // 派生任务全仓算一次：TabBar 徽标 / 首页看板各自全扫太浪费（C-47）。
   // 本机 CLI 任务（宿主桥快照）与 bot 派生任务同表：本机任务排前面（它们是真的）。
   const derivedTasks = computed<Task[]>(() => [
     ...cliTasks(liveTasks(), (id) => bots().find((b) => b.id === id)),
@@ -834,7 +781,9 @@ export function App(): JSX.Element {
     >
       <Sidebar
         bots={bots}
-        activeId={activeId}
+        // 回到主页时不保留助理选中态：Sidebar 的 activeId 只用于行高亮，
+        // 传空串即可（Chat 当前助理仍读上面的 activeId，不受影响）。
+        activeId={() => (desktop() && deskHome() ? "" : activeId())}
         typing={typing}
         visible={() => desktop() || (onList() && tab() === "bots")}
         onSearch={openSearch}
@@ -863,12 +812,9 @@ export function App(): JSX.Element {
         }
         onConnect={(app) => setConnection(app, true)}
         onOpen={select}
-        onNew={() => openDialog("new-bot")}
         onSidePanel={() => toggleSidePanel("computer")}
         sideOpen={() => sideOpen()}
         onTasks={() => tab.set("tasks")}
-        onSettings={() => openDialog("settings")}
-        onNewBot={() => openDialog("new-bot")}
       />
 
       {/* 移动端右侧面板占满整行：任务页同帧隐藏（与 Home / Chat 同款，C-39）。 */}
@@ -915,8 +861,6 @@ export function App(): JSX.Element {
           onSend={send}
           onSidePanel={() => toggleSidePanel("computer")}
           sideOpen={() => sideOpen()}
-          tasks={derivedTasks}
-          onSelectBot={select}
           onSetBotModel={(botId, model) =>
             update(botId, (b) => ({ ...b, model: model ?? undefined }))
           }
@@ -951,7 +895,6 @@ export function App(): JSX.Element {
           desktop={desktop}
           tab={() => sideTab()}
           onTabChange={(t) => sideTab.set(t)}
-          bot={() => bot()}
         />
       </If>
     </View>

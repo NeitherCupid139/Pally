@@ -5,7 +5,8 @@
 // - Carousel：横向滚动卡片组，带步进箭头与指示圆点；
 // - Flashcard：正面提问 / 背面解答翻转卡，带卡片计数与双面切换；
 // - Timer：带环形/线条进度的倒计时组件，支持播放 / 暂停 / 重置；
-// - Celebration：Canvas 物理模拟彩屑迸发与飘落动效。
+// - Celebration：Canvas 物理模拟彩屑迸发与飘落动效（画面中心迸发；粒子留在
+//   普通数组里按 dt 积分，重绘只由一份 `frame` 信号扳机——不进 JSX 树）。
 
 import { Canvas, Path2D, Scroll, Text, View, effect, signal, type CanvasRenderingContext2D, type DimensionValue, type JSX } from "nsh";
 import { space, text } from "./tokens";
@@ -431,30 +432,75 @@ export interface CelebrationProps {
 
 export function Celebration(props: CelebrationProps) {
 	const height = () => props.height ?? 160;
-	const count = props.count ?? 50;
+	const count = () => props.count ?? 50;
 
 	const colors = ["#0285ff", "#17a34a", "#eab308", "#f97316", "#a855f7", "#ec4899", "#22d3ee"];
 
-	const particles = signal<ConfettiParticle[]>([]);
-	const running = signal(false);
+	/* 粒子留在普通数组里逐帧积分：不进 signal、不进 JSX 树。之前每 30ms
+	   `particles.set(新数组)` 会连同整棵演示树一起重渲染，是卡顿的主因；
+	   现在重绘只由下面的 `frame` 信号扳机。 */
+	let particles: ConfettiParticle[] = [];
+	/** 画布实测尺寸：draw 里写、迸发时读——位置按画布中心算，不写死像素。 */
+	const box = { w: 0, h: 0 };
+	const frame = signal(0);
+	let last = 0;
+	let timer = 0;
+
+	/** 停表并清空粒子（结束时多踢一帧，把画布抹干净）。 */
+	const stop = () => {
+		if (timer) clearInterval(timer);
+		timer = 0;
+		last = 0;
+		particles = [];
+		frame.update((n) => n + 1);
+	};
+
+	/** 从可视区偏下的中心迸发，左右对称散开。 */
+	const spawn = () => {
+		const cx = (box.w || 320) / 2;
+		const cy = (box.h || height()) * 0.62;
+		particles = Array.from({ length: count() }, () => ({
+			x: cx + (Math.random() - 0.5) * 24,
+			y: cy + (Math.random() - 0.5) * 8,
+			vx: (Math.random() - 0.5) * 11,
+			vy: -(Math.random() * 6 + 4),
+			size: Math.random() * 5 + 4,
+			color: colors[Math.floor(Math.random() * colors.length)],
+			rotation: Math.random() * Math.PI * 2,
+			vRot: (Math.random() - 0.5) * 0.24,
+			shape: Math.random() > 0.4 ? "rect" : "circle",
+		}));
+	};
 
 	const burst = () => {
-		const list: ConfettiParticle[] = [];
-		for (let i = 0; i < count; i++) {
-			list.push({
-				x: 150 + (Math.random() - 0.5) * 40,
-				y: 30 + Math.random() * 20,
-				vx: (Math.random() - 0.5) * 8,
-				vy: -(Math.random() * 6 + 3),
-				size: Math.random() * 5 + 4,
-				color: colors[Math.floor(Math.random() * colors.length)],
-				rotation: Math.random() * Math.PI * 2,
-				vRot: (Math.random() - 0.5) * 0.2,
-				shape: Math.random() > 0.4 ? "rect" : "circle",
-			});
-		}
-		particles.set(list);
-		running.set(true);
+		spawn();
+		frame.update((n) => n + 1);
+		if (timer) clearInterval(timer);
+		last = 0;
+
+		/* 16ms 一帧、按真实 dt 积分：定时器抖动不改速度，慢帧也不会穿地。 */
+		timer = setInterval(() => {
+			const now = performance.now();
+			const dt = last ? Math.min(2.5, Math.max(0.2, (now - last) / 16.67)) : 1;
+			last = now;
+
+			const limit = (box.h || height()) + 24;
+			let alive = false;
+			for (const p of particles) {
+				p.vy += 0.25 * dt; // 重力加速度
+				p.vx *= Math.pow(0.986, dt); // 空气阻力
+				p.x += p.vx * dt;
+				p.y += p.vy * dt;
+				p.rotation += p.vRot * dt;
+				if (p.y < limit) alive = true;
+			}
+
+			if (!alive) {
+				stop();
+				return;
+			}
+			frame.update((n) => n + 1);
+		}, 16);
 	};
 
 	// 初始或 props 激活时触发
@@ -463,40 +509,10 @@ export function Celebration(props: CelebrationProps) {
 		if (act) burst();
 	});
 
-	// 动画物理演进循环
-	effect(() => {
-		if (!running()) return;
-		const timer = setInterval(() => {
-			const curr = particles();
-			if (curr.length === 0) {
-				running.set(false);
-				return;
-			}
-
-			let alive = false;
-			const nextList = curr.map((p) => {
-				const nextY = p.y + p.vy;
-				const nextVy = p.vy + 0.25; // 重力加速度
-				const nextX = p.x + p.vx * 0.98; // 空气阻力
-				if (nextY < height() + 20) alive = true;
-				return {
-					...p,
-					x: nextX,
-					y: nextY,
-					vy: nextVy,
-					rotation: p.rotation + p.vRot,
-				};
-			});
-
-			if (!alive) {
-				running.set(false);
-				particles.set([]);
-			} else {
-				particles.set(nextList);
-			}
-		}, 30);
-
-		return () => clearInterval(timer);
+	// 卸载停表（重播时 burst 自己会先清上一轮）
+	effect(() => () => {
+		if (timer) clearInterval(timer);
+		timer = 0;
 	});
 
 	return (
@@ -521,10 +537,13 @@ export function Celebration(props: CelebrationProps) {
 				draw={(ctx) => {
 					const w = ctx.canvas.width;
 					const h = ctx.canvas.height;
+					// 画布实测尺寸留给迸发用；`frame()` 是逐帧重绘的扳机。
+					box.w = w;
+					box.h = h;
+					frame();
 					ctx.clearRect(0, 0, w, h);
 
-					const list = particles();
-					for (const p of list) {
+					for (const p of particles) {
 						ctx.save();
 						ctx.translate(p.x, p.y);
 						ctx.rotate(p.rotation);

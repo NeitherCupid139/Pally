@@ -36,8 +36,6 @@ pub struct Server {
     /// 离线模式（`pally serve --offline`）：IPC 触发的任务用 faux provider。
     /// 之前这个全局标志被 `serve` 丢掉了，标志写着「使用 faux provider」却毫无作用。
     pub offline: bool,
-    /// 天气数据源（`None` = 默认 Open-Meteo）；测试可注入假实现。
-    weather_fetcher: Option<crate::tools::weather::WeatherFetcher>,
 }
 
 impl Server {
@@ -48,7 +46,6 @@ impl Server {
             runtime,
             token,
             offline: false,
-            weather_fetcher: None,
         }
     }
 
@@ -56,20 +53,6 @@ impl Server {
     pub fn with_offline(mut self, offline: bool) -> Self {
         self.offline = offline;
         self
-    }
-
-    /// 注入天气数据源（测试用；生产走 Open-Meteo）。
-    ///
-    /// 有了它，契约测试可以在**不联网**的前提下断言 `/v1/weather` 的形状。
-    pub fn with_weather_fetcher(mut self, fetcher: crate::tools::weather::WeatherFetcher) -> Self {
-        self.weather_fetcher = Some(fetcher);
-        self
-    }
-
-    fn weather_fetcher(&self) -> crate::tools::weather::WeatherFetcher {
-        self.weather_fetcher
-            .clone()
-            .unwrap_or_else(crate::tools::weather::default_fetcher)
     }
 
     /// 启动监听。返回实际地址（端口可能由内核分配）。
@@ -170,13 +153,11 @@ impl Server {
     }
 
     pub fn router(self) -> Router {
-        let weather_fetcher = self.weather_fetcher();
         let state = Arc::new(ApiState {
             runtime: self.runtime,
             offline: self.offline,
             login_task: tokio::sync::Mutex::new(None),
             oauth_task: tokio::sync::Mutex::new(None),
-            weather_fetcher,
         });
         Router::new()
             .route("/v1/health", get(health))
@@ -225,7 +206,14 @@ impl Server {
             .route("/v1/model/import/scan", get(model_import_scan))
             .route("/v1/model/import/apply", post(model_import_apply))
             .route("/v1/model/profiles", get(model_profiles))
-            .route("/v1/weather", get(weather_view))
+            .route("/v1/mcp/servers", get(mcp_servers))
+            .route("/v1/mcp/server/save", post(mcp_server_save))
+            .route("/v1/mcp/server/remove", post(mcp_server_remove))
+            .route("/v1/mcp/test", post(mcp_test))
+            .route("/v1/skills", get(skills_list))
+            .route("/v1/skills/save", post(skill_save))
+            .route("/v1/skills/remove", post(skill_remove))
+            .route("/v1/skills/toggle", post(skill_toggle))
             .route("/v1/policy/evaluate", post(policy_evaluate))
             .route("/v1/connector/mail/list", get(connector_mail_list))
             .route(
@@ -255,8 +243,6 @@ pub struct ApiState {
     /// 正在等待浏览器回环回调的第三方邮箱授权任务（`oauth-browser`）。
     /// 重新发起 = 取消上一次等待，避免两个回环监听抢着写 Keychain。
     oauth_task: tokio::sync::Mutex<Option<tokio::task::AbortHandle>>,
-    /// 天气数据源（`GET /v1/weather` 用；默认 Open-Meteo，测试可注入假实现）。
-    pub weather_fetcher: crate::tools::weather::WeatherFetcher,
 }
 
 // ---------------------------------------------------------------------------
@@ -542,41 +528,6 @@ fn absolute_path_string(p: &std::path::Path) -> String {
             .join(p)
     };
     abs.to_string_lossy().to_string()
-}
-
-#[derive(serde::Deserialize)]
-struct WeatherQuery {
-    /// 城市名（URL 编码）。
-    city: Option<String>,
-    /// 预报天数；钳到 `1..=7`。
-    days: Option<i64>,
-}
-
-/// `GET /v1/weather?city=&days=` —— 天气的结构化事实（天气卡片的数据源）。
-///
-/// **只读**：城市名只发给 `open-meteo.com`（地理编码 + 预报），不带 Key、
-/// 不带身份。查不到城市 / 网络不可达都**如实报错**，不编造数据。
-///
-/// 鉴权同普通接口（非原生专用）：宿主壳与模块都可读。
-async fn weather_view(
-    _auth: Authed,
-    State(st): State<Arc<ApiState>>,
-    Query(q): Query<WeatherQuery>,
-) -> ApiResult {
-    let city = q.city.as_deref().map(str::trim).unwrap_or("").to_string();
-    if city.is_empty() {
-        return Err(err_json(
-            StatusCode::BAD_REQUEST,
-            "bad_request",
-            "缺少 city 参数",
-        ));
-    }
-    let days = q
-        .days
-        .unwrap_or(1)
-        .clamp(1, crate::tools::weather::MAX_DAYS);
-    let view = (st.weather_fetcher)(city, days).await.map_err(internal)?;
-    api_ok(view)
 }
 
 #[derive(serde::Deserialize)]
@@ -1505,6 +1456,149 @@ async fn model_profiles(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiRe
     api_ok(st.runtime.model_profiles().map_err(internal)?)
 }
 
+// ---- MCP 配置 + 技能（设置页；契约 v1 加法）----
+
+#[derive(serde::Deserialize)]
+struct McpServerSaveBody {
+    name: String,
+    #[serde(default)]
+    command: Option<String>,
+    #[serde(default)]
+    args: Vec<String>,
+    #[serde(default)]
+    env: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    url: Option<String>,
+    #[serde(default)]
+    headers: std::collections::BTreeMap<String, String>,
+}
+
+#[derive(serde::Deserialize)]
+struct McpNameBody {
+    name: String,
+}
+
+fn bad_request(e: crate::error::Error) -> ApiErr {
+    err_json(StatusCode::BAD_REQUEST, "bad_request", &e.to_string())
+}
+
+async fn mcp_servers(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResult {
+    api_ok(crate::mcp::list_servers(&st.runtime.config.data_dir))
+}
+
+async fn mcp_server_save(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Json(b): Json<McpServerSaveBody>,
+) -> ApiResult {
+    let cfg = crate::mcp::ServerCfg {
+        command: b.command,
+        args: b.args,
+        env: b.env,
+        url: b.url,
+        headers: b.headers,
+    };
+    crate::mcp::save_server(&st.runtime.config.data_dir, &b.name, cfg).map_err(bad_request)?;
+    api_ok(serde_json::json!({ "ok": true }))
+}
+
+async fn mcp_server_remove(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Json(b): Json<McpNameBody>,
+) -> ApiResult {
+    let removed = crate::mcp::remove_server(&st.runtime.config.data_dir, &b.name)
+        .map_err(bad_request)?;
+    api_ok(serde_json::json!({ "removed": removed }))
+}
+
+async fn mcp_test(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Json(b): Json<McpNameBody>,
+) -> ApiResult {
+    let tools = crate::mcp::test_server(&st.runtime.config.data_dir, &b.name).map_err(internal)?;
+    api_ok(serde_json::json!({ "tools": tools }))
+}
+
+#[derive(serde::Deserialize)]
+struct SkillSaveBody {
+    #[serde(default)]
+    id: Option<String>,
+    name: String,
+    #[serde(default)]
+    instructions: String,
+    #[serde(default)]
+    enabled: bool,
+}
+
+#[derive(serde::Deserialize)]
+struct SkillIdBody {
+    id: String,
+}
+
+#[derive(serde::Deserialize)]
+struct SkillToggleBody {
+    id: String,
+    enabled: bool,
+}
+
+async fn skills_list(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResult {
+    api_ok(crate::skills::load(&st.runtime.config.data_dir))
+}
+
+async fn skill_save(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Json(b): Json<SkillSaveBody>,
+) -> ApiResult {
+    let dir = &st.runtime.config.data_dir;
+    let mut list = crate::skills::load(dir);
+    let id = b.id.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| {
+        uuid::Uuid::new_v4().to_string()
+    });
+    let skill = crate::skills::Skill {
+        id: id.clone(),
+        name: b.name,
+        instructions: b.instructions,
+        enabled: b.enabled,
+    };
+    match list.iter_mut().find(|s| s.id == id) {
+        Some(slot) => *slot = skill,
+        None => list.push(skill),
+    }
+    crate::skills::save(dir, &list).map_err(bad_request)?;
+    api_ok(list)
+}
+
+async fn skill_remove(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Json(b): Json<SkillIdBody>,
+) -> ApiResult {
+    let dir = &st.runtime.config.data_dir;
+    let list: Vec<crate::skills::Skill> = crate::skills::load(dir)
+        .into_iter()
+        .filter(|s| s.id != b.id)
+        .collect();
+    crate::skills::save(dir, &list).map_err(bad_request)?;
+    api_ok(list)
+}
+
+async fn skill_toggle(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Json(b): Json<SkillToggleBody>,
+) -> ApiResult {
+    let dir = &st.runtime.config.data_dir;
+    let mut list = crate::skills::load(dir);
+    if let Some(s) = list.iter_mut().find(|s| s.id == b.id) {
+        s.enabled = b.enabled;
+    }
+    crate::skills::save(dir, &list).map_err(bad_request)?;
+    api_ok(list)
+}
+
 // ---------- 跨 Bot 共享传输（P2.2 / P2.4）----------
 
 /// `federation.send`：把已签名的信封投给对端 agent 的隧道。
@@ -1742,7 +1836,7 @@ async fn deliver_to_peer(st: &Arc<ApiState>, peer: &str, envelope: &str, message
         Err(_) => return false,
     };
     let body = serde_json::json!({
-        "schema_version": 1,
+        "schema_version": 2,
         "envelope": envelope,
         "attestation": serde_json::to_string(&attestation).unwrap_or_default(),
     });
@@ -2617,7 +2711,6 @@ pub fn contract_skeleton() -> &'static str {
 //   GET  /v1/plugins
 //   GET  /v1/resources
 //   GET  /v1/deliverables
-//   GET  /v1/weather?city=&days=            （天气；只读，需鉴权，非原生专用）
 //   GET  /v1/approval/list   POST /v1/approval/decide
 //   GET  /v1/secret/status   POST /v1/secret/set | /v1/secret/clear
 //   POST /v1/device/register | /v1/device/revoke | /v1/device/heartbeat | /v1/device/pubkey
@@ -2627,6 +2720,8 @@ pub fn contract_skeleton() -> &'static str {
 //   POST /v1/account/login/start { provider } | /v1/account/login/cancel | /v1/account/logout   （原生专用）
 //   GET  /v1/model/import/scan  POST /v1/model/import/apply
 //   GET  /v1/model/profiles   （全局默认 + 各助理可指派的模型 Profile，不含密钥）
+//   GET  /v1/mcp/servers   POST /v1/mcp/server/save | /v1/mcp/server/remove | /v1/mcp/test
+//   GET  /v1/skills   POST /v1/skills/save | /v1/skills/remove | /v1/skills/toggle
 //   POST /v1/policy/evaluate
 //   GET  /v1/connectors   POST /v1/connector/connect | /v1/connector/disconnect
 //        connect 请求体：{ id, auth?: "oauth-browser"|"oauth"|"password", email?,
@@ -2646,7 +2741,7 @@ export type TaskState =
   | "rejected" | "interrupted"
 
 export interface RequestMeta {
-  schema_version: 1
+  schema_version: 2
   idempotency_key?: string
   client?: string
 }
@@ -2663,14 +2758,14 @@ export interface TaskView {
 }
 /** task.continue —— 并入已有任务续跑；task.session.clear —— 清除对话 session */
 export interface TaskContinue {
-  schema_version: 1
+  schema_version: 2
   idempotency_key?: string
   client?: string
   task_id: string
   message: string
 }
 export interface TaskSessionClear {
-  schema_version: 1
+  schema_version: 2
   idempotency_key?: string
   client?: string
   task_id: string
@@ -2680,7 +2775,7 @@ export interface TaskSessionCleared {
   cleared: boolean
 }
 export interface TaskChat {
-  schema_version: 1
+  schema_version: 2
   idempotency_key?: string
   client?: string
   prompt: string
@@ -2774,43 +2869,6 @@ export interface SyncAcked {
   position: number
 }
 
-/** 天气（`GET /v1/weather`）—— 只读，需鉴权，非原生专用；数据源 Open-Meteo，免 Key */
-export type WeatherIcon = "sun" | "cloud" | "rain" | "bolt"
-export type WeatherSky = "clear" | "cloudy" | "rain" | "storm"
-
-export interface WeatherCurrent {
-  /** 数值缺失为 null（不编造） */
-  temp: number | null
-  feels_like: number | null
-  humidity: number | null
-  wind_kph: number | null
-  /** WMO 天气码 */
-  code: number | null
-  /** 中文短描述，如「雷阵雨」 */
-  text: string
-}
-
-export interface WeatherDay {
-  /** 「11 月 7 日」 */
-  day: string
-  /** 「今天」/「周五」 */
-  tab: string
-  icon: WeatherIcon
-  sky: WeatherSky
-  cond: string
-  /** 当天用实况温度（缺省用当日最高），未来天用 hi */
-  t: number
-  hi: number
-  lo: number
-}
-
-export interface WeatherView {
-  place: string
-  source: "open-meteo"
-  current: WeatherCurrent
-  days: WeatherDay[]
-}
-
 /**
  * 原生专用接口（宿主壳请求时带 `x-pally-native: 1`）：
  *   POST /v1/approval/decide   ApprovalDecide  -> ApprovalView
@@ -2877,13 +2935,6 @@ export interface WeatherView {
  *        DevServer = { url, task_id, task_title, created_at }
  *        dev_servers 只收任务最终回复里的回环字面地址（http://127.0.0.1:<port>/ 或
  *        http://[::1]:<port>/，显式端口）；localhost / 0.0.0.0 / 局域网 / https 不列。
- *
- * 天气（只读，需鉴权，非原生专用；数据源 Open-Meteo，免 Key）：
- *   GET  /v1/weather?city=<urlencoded>&days=<1..7>   -> WeatherView
- *        缺 days = 1；超出 1..=7 钳到边界；city 为空 → 400 bad_request；
- *        查不到城市 / 网络失败 → err（internal，message 如实带原因）；
- *        形状见上方 WeatherView / WeatherCurrent / WeatherDay 三个 interface
- *        （数值缺失一律 null，不编造）。
  *
  * 主动服务建议（P1.4/P1.5，仅 [proactive] enabled 时有内容）：
  *   GET  /v1/suggest/list?limit=             -> SuggestionView[]

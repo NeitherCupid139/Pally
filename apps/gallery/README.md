@@ -21,8 +21,12 @@
 都是读取时求值的 Proxy，所以内联样式会跟着当前档走。
 
 美术化组件保持自己的固定设计，不随主题变色：`WeatherCard` 的天空、
-`JapaneseReceipt` 的纸张、`BoardingPass` 的票面、`StockCard` 的深色行情卡、
-`SnapshotToolbar` 的深色舞台。
+`JapaneseReceipt` 的纸张、`BoardingPass` 的票面、`StockCard` 的深色行情卡。
+
+`SnapshotToolbar` 例外：它跟随深浅色。白天档是浅灰舞台 + 白色工具条 / 菜单 / 提示 +
+黑色文字与图标；深色档保留原网页示例的纯黑舞台 + `#151515` chrome + 白色前景。
+Snap 按钮在两档里都是 accent 蓝底白字。配色与 `T` 一样是读取时求值的 Proxy，
+所以点日 / 月按钮时整块工具条会跟着翻。
 
 ## 命令
 
@@ -38,19 +42,19 @@ nsh test gallery       # = cd apps/gallery && nsh test         无头测试（�
 `nsh test` 跑同目录的 `App.test.tsx`（17 项：首屏清单与页面、预览尺寸切换与双形态页、
 ⌘K 跳转、点侧栏换页、ActionNode 悬停展开、EmojiReactions 选择器与反应条、
 MagneticSelect 改选、ContextMeter 折叠与占比、DynamicIsland 开合与内层按钮、
-Carousel 页转盘、InputOTP 页动效变体的两条路径、StepPlayer 走步与回卷、
+Carousel 页转盘、InputOTP 页动效变体的接受 / 拒绝两条路径、StepPlayer 走步与回卷、
 WeatherCard 预报日切换、StockCard 周期切换、SnapshotToolbar 菜单与截图变形、
 BoardingPass 状态切换与值机状态机、JapaneseReceipt 消费账单按日期重算商品 / 合计 / 结语 / 条码）。
 
 ## 套件分层
 
-侧栏是**一份合并清单**（`src/nav.ts` 的 `CATEGORY_NAV`，99 条 / 15 个分类），摊平后
+侧栏是**一份合并清单**（`src/nav.ts` 的 `CATEGORY_NAV`，96 条 / 15 个分类），摊平后
 **不分组、按 label 字母序**：
 
 | 分类 | 条数 |
 | --- | --- |
 | 按钮 | 6 |
-| 表单 | 20 |
+| 表单 | 19 |
 | 控件 | 8 |
 | 数据展示 | 7 |
 | 布局 | 5 |
@@ -60,7 +64,7 @@ BoardingPass 状态切换与值机状态机、JapaneseReceipt 消费账单按日
 | 浮层 | 7 |
 | 集合 | 1 |
 | 日期与时间 | 6 |
-| 颜色 | 6 |
+| 颜色 | 4 |
 | 图标 | 1 |
 | 交互 | 7 |
 | 排版与工具 | 5 |
@@ -115,7 +119,7 @@ BoardingPass 状态切换与值机状态机、JapaneseReceipt 消费账单按日
 | ⌘K 搜索 | `overlays.tsx` | `Dialog` 模态层，输入过滤（整份清单，不按平台收窄），↑↓ 选择、↵ 打开、esc 关闭；点背景幕也关闭（Dialog 默认行为） |
 | 图标总表 | `src/demos-icons.tsx`（侧栏「Icons」） | 铺开 `shared/components/src/icons-data.ts` 的全部 1908 个字形 + 实心品牌标（按名字字母序），点一格 `Clipboard.writeText` 复制图标名，1.6s 高亮后还原；宿主注册了 `PallySFSymbol` 时命中的那批显示系统符号（分流同 `Icons`）。网格交给 `<List>` 原生虚拟化（列数按窗口宽 4 / 3 / 2，`estimatedItemSize` 38，自己的滚动框 320–560 高）：只有视口附近的 cell 真的挂载 / 有 `<Canvas>`，格子复用后按 `item()` 现读重绘 |
 | 复制 | `PagePanel.tsx` | `Clipboard.writeText`（标题 / 描述 / 导语拼成 markdown），1.6s 后标签从「已复制」回到「复制」 |
-| 取色 | `shared/components/src/kit/kit-colors.tsx` | ColorPicker 弹层里三段是**同一份 HSV 状态**：点色板把该 hex 反解回 `hue/sat/val`（`hexToHsv`），拖色域改 `sat` 与 `val`，拖色带改 `hue`；色域 / 色带走 `PanResponder` 真拖拽（拇指 `pointerEvents: "none"`），选中态与拇指位置一律传访问器 |
+| 取色 | `shared/components/src/kit/kit-colors.tsx` | ColorPicker 弹层里的色板组 / 色域 / 色带与页内的「直接输入色值」是**同一份 HSV 状态**：点色板把该 hex 反解回 `hue/sat/val`（`hexToHsv`），拖色域改 `sat` 与 `val`，拖色带改 `hue`，输入框写字也回解成同一份三元组；色域 / 色带走 `PanResponder` 真拖拽（拇指 `pointerEvents: "none"`），选中态与拇指位置一律传访问器，色板选中环走动画值淡入 + 缩放 |
 | 组件示例 | `src/demos.tsx` + `shared/components/src/kit/kit-*.tsx` | 组件页内嵌**活示例**（真渲染、可交互）。**示例区不套背景卡，直接渲染组件本体**（卡的底色与 `overflow: hidden` 会限制浮层 / 阴影 / 自撑高度组件的展示）。**Kit / Kit Mobile 两档是 Pally 组件套件**：视觉规格按自己的设计档（色值按 oklch 主题变量精确换算成 sRGB，尺寸按桌面档） |
 | 浮层 | `shared/components/src/kit/kit.tsx` | **全部自绘浮层（下拉 / 菜单 / 气泡 / 日历 / 取色）由 `KitPopover`（层 1 `Overlay`）承载**：渲染在根 surface 顶层——不被后面的示例块盖住、不随父布局裁切、随触发器滚动移动；点外部（`onPressOutside`，触发器不算外部）、ESC（`onCancel`）、选中条目、再按触发器都收起。锚定 Overlay **不继承触发器宽度**，面板宽由调用方给定 |
 
@@ -135,7 +139,7 @@ src/DynamicIsland.tsx     # 灵动岛胶囊开合 / 四张活活动（含 Dynami
 src/EmojiReactions.tsx    # 消息变选择器 + 反应飞行 + 活示例
 src/StockCardDemo.tsx   # 种子数据 + 活示例
 src/MagneticSelect.tsx    # 选中项把周围圆盘推开（含 MagneticSelectDemo）
-src/OneTimeCode.tsx       # 验证码融成胶囊 / 错码排空（OneTimeCodeDemo 挂在 InputOTP 页尾）
+src/OneTimeCode.tsx       # 验证码融成胶囊 / 错码排空（InputOTP 页只上这个动效版）
 src/StepPlayer.tsx        # 圆点步进长条 / 单步推进与尾波（含 StepPlayerDemo）
 src/Sidebar.tsx           # 左栏（整份清单 + 预览尺寸切换）
 src/PagePanel.tsx         # 中间面板（面包屑顶栏 + 正文，宽度按预览尺寸）
@@ -165,11 +169,11 @@ import { Avatar, Card } from "../../../shared/components/src/kit/kit-display";
 - `kit-overlays.tsx`：AlertDialog、BottomSheet、Modal、ToastRegion（+ `mkToastQueue`）；
 - `kit-datetime.tsx`：Calendar（+ `YMD`）；
 - `kit-controls.tsx`：Slider、Autocomplete、ScrollShadow（+ `AutocompleteItem` / `AutocompleteSection`）；
-- `kit-colors.tsx`：ColorArea、ColorSlider、ColorSwatch、`hexToHsv` / `hsvToHex`；
+- `kit-colors.tsx`：ColorArea、ColorSlider、ColorSwatch（单个 / 成组选择）、`hexToHsv` / `hsvToHex`；
 - `kit-interactive.tsx`：Carousel、Flashcard、Timer、Celebration；
-- `kit-charts.tsx`：ChartFrame、CartesianChart、RadarChart、RadialChart、ShadcnPieChart，以及对齐 shadcn/ui 的 70 款具名图表导出（`AreaChart*` / `BarChart*` / `LineChart*` / `PieChart*` / `RadarChart*` / `RadialChart*` / `Tooltip*`）；
+- `kit-charts.tsx`：ChartFrame、CartesianChart、RadarChart、RadialChart、ShadcnPieChart（画廊每种图只留一款基础形态）；
 - `kit-stock.tsx`：StockCard（+ `StockCandle` / `StockPeriod`）；
-- `kit-snapshot.tsx`：SnapshotToolbar（+ `SN_MOTION` / `SN_EASE` / `SN_STAGE`）；
+- `kit-snapshot.tsx`：SnapshotToolbar（+ `SN_MOTION` / `SN_EASE` / `SN_STAGE`）；配色 `SN` 是随 `colorScheme()` 求值的浅 / 深双档，Snap 文字走整串交叉淡入
 - `kit-boarding.tsx`：BoardingPass（+ `BP_MOTION` / `BP_EASE` / `BP_STAGE`）；
 - `kit-receipt.tsx`：JapaneseReceipt（+ `RcData` / `RcItem` / `RcTax` / `RcLabels`；日文票面用本地打包的 DotGothic16 网点字，消费账单用等宽字族；`data` 可传对象或访问器，传访问器时票面随数据源重算）；
 - `kit-charts-data.ts`：MONTHS_ROW、RADAR_ROW、BROWSER_ROW、DAILY_ROW、ACTIVITY_ROW 等基础数据集；
@@ -178,7 +182,7 @@ import { Avatar, Card } from "../../../shared/components/src/kit/kit-display";
 - `kit-lanyard.tsx`：LanyardBadge；
 - `tokens.ts`：颜色 / 间距 / 圆角 / 字号 / 布局 / 阴影 / `MONO`。
 
-**演示内组合、没有独立组件**（要复用先提炼）：ListBox、ListGroup、Menu / Dropdown（= `MenuBody` + `KitPopover`）、Meter / ProgressBar（= `Track` 组合）、Drawer、Dialog / Popover / Tooltip 的 demo 包装、DisclosureGroup、ComboBox、Date(Time)Field / Picker、RangeCalendar、ColorField / ColorPicker / ColorSwatchPicker、Accordion、TagGroup、Separator、Surface、Toolbar、Typography、Spinner、SkeletonGroup、ButtonGroup 之外的 CheckboxGroup / RadioGroup / TextField / TextArea / Fieldset / Form / Label / Description / ErrorMessage / ControlField、LinkButton。演示脚手架（`DemoBlock` / `StyledButton` / `BUTTON_*`）随 `kit.tsx` 导出。
+**演示内组合、没有独立组件**（要复用先提炼）：ListBox、ListGroup、Menu / Dropdown（= `MenuBody` + `KitPopover`）、Meter / ProgressBar（= `Track` 组合）、Drawer、Dialog / Popover / Tooltip 的 demo 包装、DisclosureGroup、ComboBox、Date(Time)Field / Picker、RangeCalendar、ColorPicker 的演示组合、Accordion、TagGroup、Separator、Surface、Toolbar、Typography、Spinner、SkeletonGroup、ButtonGroup 之外的 CheckboxGroup / RadioGroup / TextField / TextArea / Fieldset / Form / Label / Description / ErrorMessage、LinkButton。演示脚手架（`DemoBlock` / `StyledButton` / `BUTTON_*`）随 `kit.tsx` 导出。
 
 ## 在 Pally 宿主里打开
 

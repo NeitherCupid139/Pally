@@ -13,10 +13,9 @@ import { TEMPLATES, type Bot } from "../data"
 import { KitPopover, StyledButton, TShadow } from "../../../components/src/kit/kit"
 import { CloseButton } from "../../../components/src/kit/kit-buttons"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
-import { MenuBody, Tabs } from "../../../components/src/kit/kit-navigation"
+import { MenuBody } from "../../../components/src/kit/kit-navigation"
 import { AlertDialog, Modal } from "../../../components/src/kit/kit-overlays"
-import { getItem } from "../store"
-import { bridgeStatus } from "../bridge"
+import { bridgeStatus, liveTasks, type LiveTask } from "../bridge"
 import {
   applyModelImport,
   modelImportState,
@@ -26,11 +25,8 @@ import {
   requestModelProfiles,
 } from "../bridge"
 import { importSource } from "./onboarding/badge-card"
-import { DayStrip } from "./timeline/day-strip"
-import { AgendaHead, EntryList } from "./timeline/rows"
-import { buildEntries, nowHHMM, AUTOMATIONS, type Automation } from "./timeline/model"
-import { liveCalendarEvents, nowTick } from "../bridge"
-import type { Task } from "./Tasks"
+import { parseCliTaskTitle } from "./Tasks"
+import TaskDetailSheet from "./TaskDetailSheet"
 import { STATUS } from "../theme"
 import { FOCUS_RING, MOTION_FEEDBACK, loopValue } from "../../../components/src/kit/motion"
 import Avatar from "./Avatar"
@@ -50,6 +46,68 @@ export interface RunningTask {
   taskId: string
   text: string
   state: "queued" | "running"
+}
+
+/** 任务状态 → 中文标签与色调（与任务页 / TaskDetailSheet 同口径）。 */
+const TASK_STATE_META: Record<string, { label: string; fg: string; bg: string }> = {
+  queued: { label: "排队中", fg: "#2F6BEA", bg: "#DEEBFA" },
+  running: { label: "运行中", fg: "#2F6BEA", bg: "#DEEBFA" },
+  waiting_approval: { label: "等你确认", fg: "#B45309", bg: "#FBEBDD" },
+  succeeded: { label: "已完成", fg: "#1F8A47", bg: "#DFF0E4" },
+  failed: { label: "运行失败", fg: "#B91C1C", bg: "#FDE8E8" },
+  cancelled: { label: "已取消", fg: "rgba(0,0,0,0.5)", bg: "rgba(0,0,0,0.06)" },
+  timed_out: { label: "已超时", fg: "#B91C1C", bg: "#FDE8E8" },
+  rejected: { label: "被拒绝", fg: "#B91C1C", bg: "#FDE8E8" },
+  interrupted: { label: "被中断", fg: "rgba(0,0,0,0.5)", bg: "rgba(0,0,0,0.06)" },
+}
+
+const ACTIVE_TASK_STATES = ["queued", "running", "waiting_approval"]
+
+/** 助理弹层里的一条任务：状态点 + 标题 + 状态胶囊 + chevron，整行可点进详情。 */
+function TaskRow(props: { t: LiveTask; onOpen: (t: LiveTask) => void }) {
+  const meta = TASK_STATE_META[props.t.state] ?? {
+    label: props.t.state,
+    fg: "rgba(0,0,0,0.5)",
+    bg: "rgba(0,0,0,0.06)",
+  }
+  const title = parseCliTaskTitle(props.t.title).text || "(未命名任务)"
+  return (
+    <View
+      role="button"
+      accessibilityLabel={`查看任务 ${title}`}
+      onPress={() => props.onOpen(props.t)}
+      hoverStyle={{ backgroundColor: "rgba(0,0,0,0.04)" }}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
+        paddingHorizontal: 10,
+        paddingVertical: 8,
+        borderRadius: 10,
+        backgroundColor: "#FFFFFF",
+        borderWidth: 1,
+        borderColor: "rgba(0,0,0,0.06)",
+        cursor: "pointer",
+      }}
+    >
+      <View style={{ width: 8, height: 8, borderRadius: 999, backgroundColor: meta.fg, flexShrink: 0 }} />
+      <Text style={{ flex: 1, minWidth: 0, numberOfLines: 1, fontSize: 12.5, fontWeight: "500" }}>
+        {title}
+      </Text>
+      <View
+        style={{
+          flexShrink: 0,
+          borderRadius: 999,
+          backgroundColor: meta.bg,
+          paddingHorizontal: 7,
+          paddingVertical: 2,
+        }}
+      >
+        <Text style={{ fontSize: 10.5, fontWeight: "600", color: meta.fg }}>{meta.label}</Text>
+      </View>
+      <Icons name="chevron-right" size={13} color="rgba(0,0,0,0.3)" />
+    </View>
+  )
 }
 
 
@@ -538,10 +596,10 @@ function ModelSection(props: {
   const defaultSel = () => modelProfiles()?.default ?? null
   const defaultLabel = () => {
     const d = defaultSel()
-    return d ? `${d.provider} · ${d.id}` : ""
+    return d ? d.id : ""
   }
   const labelOf = (p: { label: string | null; provider: string; model: string }) =>
-    p.label && p.label.length > 0 ? p.label : `${p.provider} · ${p.model}`
+    p.label && p.label.length > 0 ? p.label : p.model
   const importState = () => modelImportState()
   const candidates = () => modelImports().filter((c) => c.has_key)
   const pickImport = (id: string) => {
@@ -649,11 +707,6 @@ function ModelSection(props: {
                   <Text style={{ numberOfLines: 1, fontSize: 13, fontWeight: "600" }}>
                     {labelOf(p())}
                   </Text>
-                  <If when={!!p().base_url}>
-                    <Text style={{ numberOfLines: 1, fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}>
-                      {p().base_url ?? ""}
-                    </Text>
-                  </If>
                 </View>
                 <CheckMark picked={current() === p().id} />
               </View>
@@ -706,10 +759,7 @@ function ModelSection(props: {
                       </View>
                       <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
                         <Text style={{ numberOfLines: 1, fontSize: 13, fontWeight: "600" }}>
-                          {c().source} · {c().model || "默认模型"}
-                        </Text>
-                        <Text style={{ numberOfLines: 1, fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}>
-                          {c().base_url}
+                          {c().model || c().source || "默认模型"}
                         </Text>
                       </View>
                       <If when={busy()}>
@@ -764,8 +814,6 @@ export default function Chat(props: {
   onStopTask?: (taskId: string) => void
   /** 「编辑消息」的草稿（App 持有，回填到 Composer）。 */
   draft?: () => { text: string; nonce: number } | null
-  tasks?: () => Task[]
-  onSelectBot?: (id: string) => void
   /** 给某个助理绑定/解绑模型（null = 跟随全局默认；持久化由 App 负责）。 */
   onSetBotModel?: (botId: string, model: string | null) => void
 }) {
@@ -809,7 +857,7 @@ export default function Chat(props: {
 
   const st = () => STATUS[props.typing() ? "working" : "idle"]
 
-  // 助理详情 & 时间线 Popover：点击顶栏中间助理按钮打开；「全屏」切到满幅 Modal（同一份内容）
+  // 助理详情 Popover：点击顶栏中间助理按钮打开；「全屏」切到满幅 Modal（同一份内容）
   const botInfoOpen = signal(false)
   const botInfoFull = signal(false)
   const closeBotInfo = () => {
@@ -817,37 +865,28 @@ export default function Chat(props: {
     botInfoFull.set(false)
   }
   const botAnchor = signal<ViewRef | null>(null)
-  const popoverTab = signal<"timeline" | "details">("timeline")
-  const timelineDay = signal(0)
-  const now = new Date()
-  const automations = signal<Automation[]>(AUTOMATIONS)
-  // 历史版本种下的示例自动化按固定 id 清掉（与已撤下的右侧时间线同一口径）。
-  const SAMPLE_AUTO_IDS = ["a-brief", "a-photos", "a-rent", "a-mail"]
-  getItem("pally.automations")
-    .then((raw) => {
-      if (raw) {
-        try {
-          const parsed = JSON.parse(raw) as Automation[]
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            const cleaned = parsed.filter((a) => !SAMPLE_AUTO_IDS.includes(a.id))
-            if (cleaned.length > 0) automations.set(cleaned)
-          }
-        } catch {}
-      }
-    })
-    .catch(() => {})
-
-  const timelineEntries = computed(() =>
-    buildEntries(props.tasks ? props.tasks() : [], automations(), liveCalendarEvents(), timelineDay(), now)
-  )
-  const nowIdx = computed(() => {
-    // 读桥的 2s 时钟，让「现在」线随时间自己走（nowHHMM() 本身不响应式，
-    // 不挂时钟的话它只在日程数据变化时才刷新位置）。
-    void nowTick()
-    if (timelineDay() !== 0) return -1
-    const t = nowHHMM()
-    return timelineEntries().findIndex((e) => e.at > t)
-  })
+  /** 点击任务行打开的任务详情（null = 关闭）。 */
+  const detailTarget = signal<LiveTask | null>(null)
+  /** 该助理名下的 CLI 任务（按标题 `bot:<id>:` 前缀归属），最近更新的在前。 */
+  const botTasks = () => {
+    const bid = bot().id
+    return liveTasks()
+      .filter((t) => parseCliTaskTitle(t.title).botId === bid)
+      .sort((a, b) => (b.updated_at || 0) - (a.updated_at || 0))
+  }
+  const activeTask = () => botTasks().find((t) => ACTIVE_TASK_STATES.includes(t.state)) ?? null
+  const activeTasks = () => {
+    const a = activeTask()
+    return a ? [a] : []
+  }
+  const historyTasks = () => botTasks().filter((t) => t.id !== activeTask()?.id)
+  /** 打开任务详情：先收起弹层——弹层 Overlay 常驻根 surface 顶层，不收起会盖住详情抽屉。
+   *  收起后返回即回到对话历史。 */
+  const openTaskDetail = (t: LiveTask) => {
+    botInfoOpen.set(false)
+    botInfoFull.set(false)
+    detailTarget.set(t)
+  }
   const botDesc = () => {
     const b = bot()
     if (b.desc) return b.desc
@@ -871,10 +910,6 @@ export default function Chat(props: {
               <View style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: st().color }} />
               <Text style={{ fontSize: 11.5, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>
                 {st().label}
-              </Text>
-              <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.25)" }}>·</Text>
-              <Text style={{ numberOfLines: 1, fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}>
-                独立助理
               </Text>
             </View>
           </View>
@@ -905,41 +940,12 @@ export default function Chat(props: {
         </View>
       </View>
 
-      {/* 分段标签切换：时间线 / 详情 */}
-      <Tabs
-        size="sm"
-        tabs={["时间线", "详情"]}
-        active={() => (popoverTab() === "timeline" ? 0 : 1)}
-        onChange={(idx) => popoverTab.set(idx === 0 ? "timeline" : "details")}
-        width={180}
-      />
-
-      {/* 选项卡 1：时间线（日程 + 当日安排 + 5天切换）；全屏时撑满卡片余高 */}
-      <If when={popoverTab() === "timeline"}>
-        <View style={full ? { gap: 8, flex: 1, minHeight: 0 } : { gap: 8 }}>
-          <DayStrip now={now} day={() => timelineDay()} onSelect={(d) => timelineDay.set(d)} />
-          <ScrollShadow
-            style={full ? { flex: 1, minHeight: 0 } : { maxHeight: 260, minHeight: 120 }}
-            edge="#fff"
-            contentStyle={{ paddingHorizontal: 4, paddingBottom: 8 }}
-          >
-            <AgendaHead now={now} day={timelineDay()} count={timelineEntries().length} />
-            <EntryList
-              entries={timelineEntries}
-              nowIdx={() => nowIdx()}
-              onOpenBot={(id) => {
-                closeBotInfo()
-                props.onSelectBot?.(id)
-              }}
-
-            />
-          </ScrollShadow>
-        </View>
-      </If>
-
-      {/* 选项卡 2：详情（模型 / 职责 / 记录与沙箱） */}
-      <If when={popoverTab() === "details"}>
-        <View style={{ gap: 10 }}>
+      {/* 详情：任务 / 模型 / 职责；弹层里限高滚动，保证头部（含关闭钮）始终可见 */}
+      <ScrollShadow
+        style={full ? { flex: 1, minHeight: 0 } : { maxHeight: 380 }}
+        edge="#fff"
+        contentStyle={{ gap: 10, paddingRight: 2 }}
+      >
           {/* 模型：查看与指派（每个助理可各用各的模型） */}
           <ModelSection
             bot={() => bot()}
@@ -965,31 +971,45 @@ export default function Chat(props: {
             </Text>
           </View>
 
-          {/* 底部属性与运行指标 */}
+          {/* 任务：当前 + 历史，点击进任务详情 */}
           <View
             style={{
-              flexDirection: "row",
-              gap: 12,
-              paddingTop: 8,
-              borderTopWidth: 1,
-              borderTopColor: "rgba(0,0,0,0.06)",
+              padding: 10,
+              borderRadius: 12,
+              backgroundColor: "#F7F7F6",
+              borderWidth: 1,
+              borderColor: "rgba(0,0,0,0.05)",
+              gap: 8,
             }}
           >
-            <View style={{ flex: 1, gap: 2 }}>
-              <Text style={{ fontSize: 11, color: "rgba(0,0,0,0.45)" }}>消息记录</Text>
-              <Text style={{ fontSize: 12.5, fontWeight: "600", color: "#050505" }}>
-                {bot().messages.length} 条对话
-              </Text>
-            </View>
-            <View style={{ flex: 1, gap: 2 }}>
-              <Text style={{ fontSize: 11, color: "rgba(0,0,0,0.45)" }}>安全沙箱</Text>
-              <Text style={{ fontSize: 12.5, fontWeight: "600", color: "#22A355" }}>
-                ✓ 本地隔离运行
-              </Text>
-            </View>
+            <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>任务</Text>
+            <If
+              when={botTasks().length === 0}
+              else={
+                <View style={{ gap: 8 }}>
+                  <If when={activeTasks().length > 0}>
+                    <View style={{ gap: 4 }}>
+                      <Text style={{ fontSize: 11, color: "rgba(0,0,0,0.4)" }}>当前任务</Text>
+                      <Each of={activeTasks()} key={(t) => `active:${t.id}`}>
+                        {(t) => <TaskRow t={t()} onOpen={openTaskDetail} />}
+                      </Each>
+                    </View>
+                  </If>
+                  <If when={historyTasks().length > 0}>
+                    <View style={{ gap: 4 }}>
+                      <Text style={{ fontSize: 11, color: "rgba(0,0,0,0.4)" }}>历史任务</Text>
+                      <Each of={historyTasks()} key={(t) => `hist:${t.id}`}>
+                        {(t) => <TaskRow t={t()} onOpen={openTaskDetail} />}
+                      </Each>
+                    </View>
+                  </If>
+                </View>
+              }
+            >
+              <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.4)" }}>还没有任务</Text>
+            </If>
           </View>
-        </View>
-      </If>
+        </ScrollShadow>
     </>
   )
 
@@ -1105,7 +1125,7 @@ export default function Chat(props: {
           </View>
         </View>
 
-        {/* 助理详情 & 时间线 Popover（宽度设为 420，宽敞容纳时间线日程与助理完整信息） */}
+        {/* 助理详情 Popover（宽度设为 420，容纳助理完整信息） */}
         <KitPopover
           open={botInfoOpen}
           anchor={botAnchor}
@@ -1201,6 +1221,9 @@ export default function Chat(props: {
           </View>
         </View>
       </View>
+
+      {/* 任务详情抽屉：点击弹层里的任务行打开 */}
+      <TaskDetailSheet target={() => detailTarget()} onClose={() => detailTarget.set(null)} />
     </View>
     </If>
   )

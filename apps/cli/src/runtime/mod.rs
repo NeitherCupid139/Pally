@@ -245,8 +245,6 @@ impl Runtime {
             reg.register(runner, true);
         }
         reg.register(Arc::new(EchoTool), true);
-        // 天气按需查询（P1.12 首片）：只读 GET、免 Key，R1 自动放行留审计。
-        reg.register(Arc::new(crate::tools::weather::WeatherTool), true);
         // Apple 本机连接器按需读（P1.12）：照片 / 音乐 / 备忘录元数据，R1。
         reg.register(Arc::new(crate::tools::photos::PhotosRecentTool), true);
         reg.register(Arc::new(crate::tools::music::MusicNowPlayingTool), true);
@@ -539,7 +537,7 @@ impl Runtime {
             model: spec,
             model_id: resolved.model.clone(),
             provider: resolved.provider.clone(),
-            system_prompt: system_prompt(),
+            system_prompt: system_prompt(&self.config.data_dir),
             tools,
             observer: counting,
             signal: signal.clone(),
@@ -1158,7 +1156,7 @@ impl Runtime {
             model: spec,
             model_id: resolved.model.clone(),
             provider: resolved.provider.clone(),
-            system_prompt: system_prompt(),
+            system_prompt: system_prompt(&self.config.data_dir),
             tools: self.guarded_toolset(task_id),
             history,
             message: message.to_string(),
@@ -1388,13 +1386,17 @@ const AGENT_RULES: &str = r#"你是 pally —— 一个跑在用户自己机器�
 
 ## 查天气
 
-查天气时，先用一两句话给结论，再在回答末尾附一段 ```weather 围栏块，内容是一行 JSON：
+天气不使用专用工具：用搜索类工具（如已接入的搜索 MCP）查到真实数据后，**由你按下面的结构直接产出**，
+在正文末尾附一段 ```weather 围栏块（一行 JSON）：
 
 ```weather
-{"city": "上海", "days": 3}
+{"place":"上海","source":"search","current":{"temp":22,"feels_like":21,"humidity":60,"wind_kph":9,"code":0,"text":"晴"},"days":[{"day":"11 月 7 日","tab":"今天","icon":"sun","sky":"clear","cond":"晴","t":22,"hi":25,"lo":15}]}
 ```
 
-`city` 写用户说的城市名（原样，不要翻译）；`days` 是预报天数，1–7，省略即 1 天。界面会据此取回真实天气并渲染天气卡——不要在正文里自己编温度或天气描述，也不要输出其它界面程序或代码块。
+字段说明：`place` 城市名；`current` 实况（`temp`/`feels_like`/`humidity`/`wind_kph`/`code` 为数字或 null，`text` 中文短描述）；
+`days` 是逐日数组，每项 `day`（如「11 月 7 日」）、`tab`（「今天」/「周五」）、`icon`（sun/cloud/rain/bolt）、
+`sky`（clear/cloudy/rain/storm）、`cond`、`t`/`hi`/`lo`（数字）。拿不到的数值用 null，**不要编造**；
+搜索也拿不到就如实说明，不要输出假的围栏块，也不要输出其它界面程序或代码块。界面会把该围栏渲染成天气卡。
 
 ## 交付 Web 页面
 
@@ -1404,8 +1406,13 @@ const AGENT_RULES: &str = r#"你是 pally —— 一个跑在用户自己机器�
 
 预览只认回环字面地址 127.0.0.1（或 [::1]）加显式端口：不要用 localhost、0.0.0.0 或局域网地址。不要把只有源码、没有可访问入口的目录当交付物。"#;
 
-fn system_prompt() -> String {
-    AGENT_RULES.to_string()
+fn system_prompt(data_dir: &std::path::Path) -> String {
+    let mut prompt = AGENT_RULES.to_string();
+    let extra = crate::skills::enabled_prompt(data_dir);
+    if !extra.is_empty() {
+        prompt.push_str(&extra);
+    }
+    prompt
 }
 
 /// 从已有审批服务拿到一个新的同 store 句柄。

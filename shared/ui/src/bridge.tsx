@@ -10,10 +10,9 @@
 // 这个意图）；这里没有任何一处业务判定。未注册组件的宿主（含无宿主的
 // 预览环境）里，桥是空视图、命令是 no-op，不影响渲染。
 
-import type { WeatherView } from "./data"
 import { computed, nativeComponent, signal } from "nsh"
 
-/** CLI `task.list` 的行（契约 v1，来自 apps/cli/src/api）。 */
+/** CLI `task.list` 的行（契约 v2，来自 apps/cli/src/api）。 */
 export interface LiveTask {
   id: string
   title: string
@@ -411,21 +410,83 @@ export function requestFedShare(
   bridgeCommand("fedShare", { peers, fields, ttl })
 }
 
-// ---------- 天气（宿主取数，模块侧渲染）----------
+// ---------- 设置页：MCP / 技能配置（宿主转 IPC，结果经 settingsResult 回）----------
 
-/** 宿主回执 `weatherResult` 的载荷（JSON 字符串解析后）。命令参数是
- *  `{ requestId, city, days? }`（days 省略 = 1，宿主夹到 1..7）。 */
-export interface WeatherResult {
+/** `settingsResult` 事件载荷。`data` 随 op 不同（list → 数组；save/remove/toggle → 数组或 {ok}；test → {tools}）。 */
+export interface SettingsResult {
   ok: boolean
   requestId: string
-  /** `ok` 时为 `GET /v1/weather` 的 `data`。 */
-  data?: WeatherView
-  /** `ok === false` 时的真实原因（连不上 / 城市查不到…）。 */
+  data?: unknown
   error?: string
 }
 
-/** 已回执、尚未落到消息上的天气结果（按 `requestId` 索引；App 的 effect 消费后清掉）。 */
-export const weatherResults = signal<Record<string, WeatherResult>>({})
+/** 设置页配置结果（按 requestId 索引；Settings 组件按自身发起的 id 消费）。 */
+export const settingsResults = signal<Record<string, SettingsResult>>({})
+
+export type SettingsOp =
+  | "mcp.list"
+  | "mcp.save"
+  | "mcp.remove"
+  | "mcp.test"
+  | "skills.list"
+  | "skills.save"
+  | "skills.remove"
+  | "skills.toggle"
+
+/** 设置页展示用的 MCP server（env / header 只给键名，值不外泄）。 */
+export interface McpServerInfo {
+  name: string
+  transport: string
+  command?: string
+  args?: string[]
+  env_keys?: string[]
+  url?: string
+  header_keys?: string[]
+}
+
+/** Skill 指令包。 */
+export interface SkillInfo {
+  id: string
+  name: string
+  instructions: string
+  enabled: boolean
+}
+
+let settingsSeq = 0
+/** 发一条设置类请求；返回 requestId，调用方据此在 `settingsResults` 里取回执。 */
+export function settingsApi(op: SettingsOp, body?: unknown): string {
+  settingsSeq += 1
+  const requestId = `s${settingsSeq}`
+  bridgeCommand("settingsApi", { requestId, op, body: body ?? null })
+  return requestId
+}
+
+const settingsWaiters = new Map<string, (r: SettingsResult) => void>()
+
+/** 设置类请求的 Promise 版：回执到达即 resolve；桥没接通时 12s 后如实报错。 */
+export function settingsCall(op: SettingsOp, body?: unknown): Promise<SettingsResult> {
+  const id = settingsApi(op, body)
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      if (settingsWaiters.delete(id)) {
+        resolve({ ok: false, requestId: id, error: "本机 pally 未连接或没有响应" })
+      }
+    }, 12000)
+    settingsWaiters.set(id, (r) => {
+      clearTimeout(timer)
+      resolve(r)
+    })
+  })
+}
+
+/** 供 `PallyBridgeView` 在 `settingsResult` 事件里调用。 */
+export function settleSettingsResult(r: SettingsResult) {
+  const cb = settingsWaiters.get(r.requestId)
+  if (cb) {
+    settingsWaiters.delete(r.requestId)
+    cb(r)
+  }
+}
 
 const PallyBridge = nativeComponent<
   { ref?: unknown },
@@ -440,11 +501,11 @@ const PallyBridge = nativeComponent<
     accountResult: string
     sessionCleared: string
     fedShareResult: string
-    weatherResult: string
+    settingsResult: string
   }
 >("PallyBridge", {
   props: [],
-  events: ["snapshot", "heartbeat", "modelImports", "modelProfiles", "modelImportDone", "taskDetail", "connectorResult", "accountResult", "sessionCleared", "fedShareResult", "weatherResult"],
+  events: ["snapshot", "heartbeat", "modelImports", "modelProfiles", "modelImportDone", "taskDetail", "connectorResult", "accountResult", "sessionCleared", "fedShareResult", "settingsResult"],
 })
 
 type BridgeRef = { command?: (name: string, args?: unknown) => void }
@@ -607,7 +668,7 @@ export function PallyBridgeView() {
           }
         }
         // 慢变四段与 tasks 段同纪律：内容没变不 set（快照里任意一段变化都会
-        // 重发整包，这几段若是新数组身份就会白白带动首页磁贴 / 时间线重算）。
+        // 重发整包，这几段若是新数组身份就会白白带动首页磁贴重算）。
         // 量都小（≤10 条 / 单对象），stringify 比较即可。
         if (s.reminders && Array.isArray(s.reminders.items)) {
           const next = s.reminders.items
@@ -863,11 +924,12 @@ export function PallyBridgeView() {
         taskDetailLoading.set(false)
       }
     },
-    onWeatherResult: (data: string) => {
+    onSettingsResult: (data: string) => {
       try {
-        const r = JSON.parse(data) as WeatherResult
+        const r = JSON.parse(data) as SettingsResult
         if (!r || typeof r.requestId !== "string" || r.requestId === "") return
-        weatherResults.update((m) => ({ ...m, [r.requestId]: { ...r, ok: r.ok === true } }))
+        settingsResults.update((m) => ({ ...m, [r.requestId]: { ...r, ok: r.ok === true } }))
+        settleSettingsResult(r)
       } catch {
         /* 坏帧丢弃 */
       }
@@ -897,8 +959,8 @@ export function bridgeCommand(
     | "accountReopenLogin"
     | "accountLoginCancel"
     | "accountLogout"
-    | "weather"
-    | "previewArtifact",
+    | "previewArtifact"
+    | "settingsApi",
   args?: unknown,
 ) {
   ref?.command?.(name, args)

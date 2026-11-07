@@ -2,8 +2,8 @@ import XCTest
 
 /// 端到端：iOS 聊天输入 → 桥 `createTask` → CLI 建任务。
 ///
-/// 路径确定性：**先新建一个助理**再在它的会话里发消息——不依赖时间线里
-/// 「第一条会话」是哪个（早先版本那样做，全量跑时会因前序用例留下的状态而偶发失败）。
+/// 路径确定性：**先新建一个助理**再在它的会话里发消息——不依赖前序用例
+/// 「第一条会话」这类前序状态（早先版本那样做，全量跑时会因前序用例留下的状态而偶发失败）。
 final class LiveChatTests: XCTestCase {
     func testSendingFromChatCreatesTask() throws {
         let health = URL(string: "http://127.0.0.1:8787/v1/health")!

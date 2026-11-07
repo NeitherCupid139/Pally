@@ -33,8 +33,7 @@ src/
   data.ts                # 中性静态素材（不含 mock 演示数据，见 COMPAT C-26）
   bridge.tsx             # 宿主桥客户端：快照订阅 + createTask / decideApproval / modelImport* /
                          #   taskDetail / cancelTask / live* 信号（tasks / approvals / mails /
-                         #   reminders / calendarEvents / resources / deliverables / devServers / fed* /
-                         #   weather / weatherResult）
+                         #   reminders / calendarEvents / resources / deliverables / devServers / fed* / settingsResult）
   weather-directive.ts   # 回答拆分：正文 + ```weather 天气指令（结构见文首注释）
   assets/apps/           # 应用图标与品牌 mark（`import` 进来的本地资源）
   assets/brands/
@@ -56,11 +55,11 @@ src/
     CommandPalette.tsx   # ⌘K 命令面板
     CustomColorPicker.tsx# 外观取色（Kit 取色组件）
     ComputerScreen.tsx   # Bot 的电脑画面（Wallpaper / Login / Accounts）
-    SidePanel.tsx        # 右侧工作面板（本机 / 资源；时间线在 Chat 顶部弹层）
+    SidePanel.tsx        # 右侧工作面板（本机 / 资源）
+    SidePanelTabs.tsx    # 面板两页：本机（空态占位）/ 交付资源
     Spinner.tsx          # 加载环形（Canvas + `spin` 动画）
     home/                # common / tiles / widgets / edit / board / summary + index
     onboarding/          # tiers / badge-card + step1…step5（左栏与右栏各自的内容块）
-    timeline/            # model / day-strip / rows / tabs
 ```
 
 **Kit 组件套件不在本目录**，在 `shared/components/src/kit/`（合法同向依赖：

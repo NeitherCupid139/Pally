@@ -1,43 +1,65 @@
 // weather-directive.ts —— 任务结果里的天气指令（````weather` JSON 围栏）。
 //
-// 模型查完天气后，在正文末尾附一段围栏块：
+// 天气不再有专用工具 / 宿主取数端点：模型通过搜索（如 Exa MCP）查完后，**自己**
+// 按 `WeatherView` 的结构产出数据，附在正文末尾的围栏块里：
 //
 //   ```weather
-//   {"city":"上海","days":3}
+//   {"place":"上海","source":"search",
+//    "current":{"temp":22,"feels_like":21,"humidity":60,"wind_kph":9,"code":0,"text":"晴"},
+//    "days":[{"day":"11 月 7 日","tab":"今天","icon":"sun","sky":"clear","cond":"晴","t":22,"hi":25,"lo":15}]}
 //   ```
 //
-// 这里把它拆成「正文 + 天气请求」：正文照旧走文字气泡，每个请求生成一条
-// `kind: "weather"` 消息，并向宿主发 `weather` 命令（宿主去 `GET /v1/weather`
-// 取真实数据，回 `weatherResult` 后由 App 回填）。
+// 这里把它拆成「正文 + 天气视图」：正文照旧走文字气泡，每个合法视图直接生成一条
+// `kind:"weather"` 的 **ready** 消息（带 `data`），由首方 `WeatherCard` 渲染，
+// 不再向宿主发命令、不再等回执。
 //
-// 严格解析：围栏标记必须是 `weather`、块体 ≤ 4 KiB、JSON 结构合法（`city` 是
-// 非空字符串，`days` 可选整数 1..7、省略即 1）。任何一项不满足 → **整段回落
-// 正文**（不猜、不半解析：宁可把原文给用户看，也不显示一张错的天气卡）。
+// 严格解析：围栏标记必须是 `weather`、块体 ≤ 8 KiB、JSON 结构合法且字段类型正确。
+// 任何一项不满足 → **整段回落正文**（不猜、不半解析：宁可把原文给用户看，也不显示
+// 一张错的天气卡）。
 
-import type { Message } from "./data"
-
-export interface WeatherRequest {
-  /** 城市名（模型原话里给的名字）。 */
-  city: string
-  /** 预报天数（1..7；省略即 1）。 */
-  days: number
-}
-
-export interface WeatherReply {
-  /** 去掉合法天气围栏后的正文（trim）；围栏非法时是原文。 */
-  text: string
-  /** 解析出的天气请求，按出现顺序。 */
-  requests: WeatherRequest[]
-}
+import type { Message, WeatherView, WeatherDayView, WeatherIcon, WeatherSky } from "./data"
 
 /** 单块体积上限：异常输出不拖垮解析与消息流。 */
-export const MAX_WEATHER_DIRECTIVE = 4 * 1024
+export const MAX_WEATHER_DIRECTIVE = 8 * 1024
 
 /** 围栏：语言标记必须正好是 `weather`（后面只允许空白）。 */
 const FENCE = /```weather[ \t]*\r?\n([\s\S]*?)```/g
 
-/** 一段围栏体 → 天气请求；不合法返回 null。 */
-function parseOne(body: string): WeatherRequest | null {
+const ICONS: WeatherIcon[] = ["sun", "cloud", "rain", "bolt"]
+const SKIES: WeatherSky[] = ["clear", "cloudy", "rain", "storm"]
+
+const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v)
+const isNumOrNull = (v: unknown): v is number | null => v === null || isNum(v)
+
+function parseDay(v: unknown): WeatherDayView | null {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return null
+  const d = v as Record<string, unknown>
+  if (
+    typeof d.day !== "string" ||
+    typeof d.tab !== "string" ||
+    typeof d.cond !== "string" ||
+    !ICONS.includes(d.icon as WeatherIcon) ||
+    !SKIES.includes(d.sky as WeatherSky) ||
+    !isNum(d.t) ||
+    !isNum(d.hi) ||
+    !isNum(d.lo)
+  ) {
+    return null
+  }
+  return {
+    day: d.day,
+    tab: d.tab,
+    icon: d.icon as WeatherIcon,
+    sky: d.sky as WeatherSky,
+    cond: d.cond,
+    t: d.t,
+    hi: d.hi,
+    lo: d.lo,
+  }
+}
+
+/** 一段围栏体 → 天气视图；不合法返回 null。 */
+function parseOne(body: string): WeatherView | null {
   const raw = body.trim()
   if (raw === "" || raw.length > MAX_WEATHER_DIRECTIVE) return null
   let value: unknown
@@ -48,36 +70,74 @@ function parseOne(body: string): WeatherRequest | null {
   }
   if (typeof value !== "object" || value === null || Array.isArray(value)) return null
   const rec = value as Record<string, unknown>
-  const city = rec.city
-  if (typeof city !== "string" || city.trim() === "") return null
-  let days = 1
-  if (rec.days !== undefined) {
-    const d = rec.days
-    if (typeof d !== "number" || !Number.isInteger(d) || d < 1 || d > 7) return null
-    days = d
+
+  const place = rec.place
+  if (typeof place !== "string" || place.trim() === "") return null
+
+  const cur = rec.current
+  if (typeof cur !== "object" || cur === null || Array.isArray(cur)) return null
+  const c = cur as Record<string, unknown>
+  if (
+    typeof c.text !== "string" ||
+    !isNumOrNull(c.temp) ||
+    !isNumOrNull(c.feels_like) ||
+    !isNumOrNull(c.humidity) ||
+    !isNumOrNull(c.wind_kph) ||
+    !isNumOrNull(c.code)
+  ) {
+    return null
   }
-  return { city: city.trim(), days }
+
+  const rawDays = rec.days
+  if (!Array.isArray(rawDays) || rawDays.length === 0) return null
+  const days: WeatherDayView[] = []
+  for (const item of rawDays) {
+    const d = parseDay(item)
+    if (!d) return null
+    days.push(d)
+  }
+
+  return {
+    place: place.trim(),
+    source: typeof rec.source === "string" && rec.source.trim() ? rec.source : "search",
+    current: {
+      temp: c.temp as number | null,
+      feels_like: c.feels_like as number | null,
+      humidity: c.humidity as number | null,
+      wind_kph: c.wind_kph as number | null,
+      code: c.code as number | null,
+      text: c.text,
+    },
+    days,
+  }
+}
+
+export interface WeatherReply {
+  /** 去掉合法天气围栏后的正文（trim）；围栏非法时是原文。 */
+  text: string
+  /** 解析出的天气视图，按出现顺序。 */
+  views: WeatherView[]
 }
 
 /**
  * 拆分一条任务结果。
- * - 没有天气围栏 → `text` 是原文、`requests` 为空（照常显示文字）。
- * - 有合法围栏 → `text` 是块外正文（可能为空串）、`requests` 非空。
+ * - 没有天气围栏 → `text` 是原文、`views` 为空（照常显示文字）。
+ * - 有合法围栏 → `text` 是块外正文（可能为空串）、`views` 非空。
  * - 有围栏但不合法（坏 JSON / 体积超限 / 字段不对）→ 整段回落原文。
  */
 export function parseWeatherReply(raw: string): WeatherReply {
-  const requests: WeatherRequest[] = []
+  const views: WeatherView[] = []
   const spans: { start: number; end: number }[] = []
 
   FENCE.lastIndex = 0
   for (let m = FENCE.exec(raw); m !== null; m = FENCE.exec(raw)) {
-    const req = parseOne(m[1] ?? "")
-    if (!req) return { text: raw, requests: [] }
-    requests.push(req)
+    const view = parseOne(m[1] ?? "")
+    if (!view) return { text: raw, views: [] }
+    views.push(view)
     spans.push({ start: m.index, end: m.index + m[0].length })
   }
 
-  if (requests.length === 0) return { text: raw, requests: [] }
+  if (views.length === 0) return { text: raw, views: [] }
 
   let text = ""
   let cursor = 0
@@ -87,43 +147,28 @@ export function parseWeatherReply(raw: string): WeatherReply {
   }
   text += raw.slice(cursor)
 
-  return { text: text.trim(), requests }
-}
-
-/** 一条天气请求的落地形状：消息 + 要发的宿主命令。 */
-export interface WeatherDispatch {
-  /** 消息 id 同时用作桥命令的 `requestId`（宿主回执按它找回消息）。 */
-  requestId: string
-  /** 推进会话的天气消息（loading 态，等宿主回填）。 */
-  message: Message
-  /** 发给宿主的桥命令。 */
-  command: { name: "weather"; args: { requestId: string; city: string; days: number } }
+  return { text: text.trim(), views }
 }
 
 export interface WeatherPlan {
   /** 正文气泡（空串 = 不出气泡）。 */
   text: string
-  dispatches: WeatherDispatch[]
+  /** 直接可渲染的 weather 消息（ready 态，带 data）。 */
+  messages: Message[]
 }
 
-/** 任务结果 → 正文 + 天气消息/命令（纯函数；App 负责实际 push 与发命令）。 */
-export function planWeatherReply(raw: string, newRequestId: () => string): WeatherPlan {
+/** 任务结果 → 正文 + 天气消息（纯函数；App 负责实际 push）。 */
+export function planWeatherReply(raw: string, newId: () => string): WeatherPlan {
   const reply = parseWeatherReply(raw)
   return {
     text: reply.text,
-    dispatches: reply.requests.map((req) => {
-      const requestId = newRequestId()
-      return {
-        requestId,
-        message: {
-          id: requestId,
-          kind: "weather",
-          city: req.city,
-          days: req.days,
-          state: "loading",
-        },
-        command: { name: "weather", args: { requestId, city: req.city, days: req.days } },
-      }
-    }),
+    messages: reply.views.map((view) => ({
+      id: newId(),
+      kind: "weather",
+      city: view.place,
+      days: view.days.length,
+      state: "ready",
+      data: view,
+    })),
   }
 }

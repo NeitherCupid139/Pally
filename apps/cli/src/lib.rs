@@ -12,6 +12,7 @@
 //! | [`approval`] | 审批绑定 / 参数哈希 / 过期 | 不做动作执行 |
 //! | [`tools`] | Tool Registry + ToolExecutor | 策略前置 + 幂等 + 审计 |
 //! | [`mcp`] | MCP 客户端（stdio JSON-RPC） | 外挂工具仍走 `tools` 的策略/幂等/审计 |
+//! | [`skills`] | 全局技能指令包（`<data_dir>/skills.json`） | 只拼提示词，不授予工具、不改策略 |
 //! | [`store`] | SQLite：任务 / 事件 / 审计 / 审批 | 不落密钥与正文 |
 //! | [`device`] | 设备注册 + 连接票据（P0.12 最小控制面） | 只存 secret 哈希；票据短期 |
 //! | [`session`] | `rpi-harness` session 树与 JSONL | session ≠ 任务状态机 |
@@ -53,6 +54,7 @@ pub mod relay_agent;
 pub mod runtime;
 pub mod secret;
 pub mod session;
+pub mod skills;
 pub mod store;
 pub mod tools;
 pub mod util;

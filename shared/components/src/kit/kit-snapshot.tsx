@@ -1,30 +1,32 @@
-// SnapshotToolbar —— 深色截图工具条：模式胶囊滑动、菜单弹出、Snap 文字形变（网页动效组件的 NSH 复刻）。
+// SnapshotToolbar —— 截图工具条（浅 / 深双档）：模式胶囊滑动、菜单弹出、Snap 文字形变（网页动效组件的 NSH 复刻）。
 //
 // 移植到 Pally 的 NSH（[nsh.dev](https://nsh.dev/)）TSX 时，下面这些是仓库现状决定的
-// 适配（与 `kit-weather.tsx` / `kit-stock.tsx` 同一条路径），不是对原组件动效的简化：
+// 适配（与 `kit-weather.tsx` / `kit-stock.tsx` 同一条路径）：
 //  1. 没有 CSS / DOM：样式是内联 `ViewStyle`；一次性过渡换成
 //     `createAnimatedValue().timing()`，按下 / 悬停走 `activeStyle` / `hoverStyle` 与
 //     `transitionProperty`；`prefers-reduced-motion` 走 NSH 的 `reduceMotion()`。
-//  2. `filter` 不参与原生过渡（`transition_properties` 里 0 位）：图标交换与字母变形的
-//     blur 用「清晰层 + 模糊层交叉淡入」叠出来；颜色过渡用两枚静态色图标交叉淡入
+//  2. `filter` 不参与原生过渡（`transition_properties` 里 0 位）：图标交换的 blur 用
+//     「清晰层 + 模糊层交叉淡入」叠出来；颜色过渡用两枚静态色图标交叉淡入
 //     （`Icons.color` 是静态字符串，不能补间），与 kit-weather 的标签图标同一做法。
 //  3. `width` 不能绑动画节点：模式胶囊的三个 tab 等宽 40，宽度恒定、只补间
-//     `translateX`；文字变形的宽度交给宿主 `LayoutAnimation`（240ms，带 shrink delay）。
+//     `translateX`；文字宽度交给宿主 `LayoutAnimation`（240ms）。
 //  4. 工具提示的宽度/位移：外层补间 `translateX`（160ms），内层用 `translate: "-50% 0"`
 //     以自身宽度居中，宽度变化交给 `LayoutAnimation`（160ms 具名曲线，同 C-74 的先例）。
-//  5. `--stage-*` 映射到 Pally 令牌（`SN_STAGE`）。工具条的深色 chrome（#151515 底、
-//     白色前景、蓝色 Snap）由同一批令牌派生（`SN`）；黑色 backdrop 是原示例的舞台，
-//     在这里落成一块局部深色舞台（不是全屏 fixed），画廊才能正常展示。
+//  5. `--stage-*` 映射到 Pally 令牌（`SN_STAGE`）。配色 `SN` 与 `T` 一样是读取时求值的
+//     浅 / 深双档 Proxy：白天档浅灰舞台 + 白色面板 + 黑色前景，深色档保留原示例的
+//     纯黑 backdrop + #151515 chrome + 白色前景；Snap 按钮两档都是 accent 蓝底白字。
 //  6. 图标用仓库已钉住的 lucide 子集（`icons-used.ts`，140 个）。原示例的
 //     app-window / square-dashed / scan 等字形不在其中，而重跑图标生成器需要联网；
 //     这里取最接近的 monitor / square / focus / maximize-2 / pointer，形状语义不变。
-//  7. 组件只做展示与本地状态；`onSnap` / `onModeChange` / `onClose` 交给调用方。
+//  7. Snap 文字用整串交叉淡入，不按字拆：原 CSS 的逐字 stagger 会让中文前后段叠在
+//     同一位置糊成乱字；宽度变化仍由 `LayoutAnimation` 补间。
+//  8. 组件只做展示与本地状态；`onSnap` / `onModeChange` / `onClose` 交给调用方。
 //
 // 原 CSS 的 `@motion` 契约（数值逐条落地在 `SN_MOTION` / `SN_EASE`）：
 //   [Mode pill] 250ms / cubic-bezier(0.22,1,0.36,1)
 //   [Menu open] 250ms / 同曲线 / scale .97→1；[Menu close] 150ms / scale .99
 //   [Label morph] 180ms / 同曲线 / rise 3px / blur 2px / stagger 35ms / resize 240ms /
-//                 shrink lag 60ms
+//                 shrink lag 60ms（NSH 落地为 240ms 整串淡入，见第 7 条）
 //   [Icon swap] 250ms / ease-in-out / start scale .25 / blur 2px
 //   [Tooltip] in 150ms ease-out delay 80ms / out 50ms ease-out / scale .98 / travel 160ms
 //   [Button press] 150ms / cubic-bezier(0.22,1,0.36,1)（close .95 / mode .95 / opt .97 / cap .97）
@@ -33,6 +35,7 @@ import {
 	LayoutAnimation,
 	Text,
 	View,
+	colorScheme,
 	createAnimatedValue,
 	effect,
 	reduceMotion,
@@ -98,23 +101,23 @@ export const SN_MOTION = {
 // 主题映射：--stage-* → Pally 令牌
 // ---------------------------------------------------------------------------
 
-/** 原组件外部的七个舞台变量，映射到 `kit.tsx::T`。 */
+/** 原组件外部的七个舞台变量，映射到 `kit.tsx::T`（读取时求值，随深浅色翻）。 */
 export const SN_STAGE = {
 	/** --stage-bg */
-	bg: T.background,
+	get bg() { return T.background; },
 	/** --stage-fg */
-	fg: T.foreground,
+	get fg() { return T.foreground; },
 	/** --stage-muted */
-	muted: T.muted,
+	get muted() { return T.muted; },
 	/** --stage-border */
-	border: T.border,
+	get border() { return T.border; },
 	/** --stage-surface */
-	surface: T.surface,
+	get surface() { return T.surface; },
 	/** --stage-accent */
-	accent: T.accent,
+	get accent() { return T.accent; },
 	/** --stage-on-accent */
-	onAccent: T.accentFg,
-} as const;
+	get onAccent() { return T.accentFg; },
+};
 
 function hexRgb(hex: string): [number, number, number] {
 	const h = hex.replace("#", "");
@@ -135,39 +138,78 @@ function mix(a: string, b: string, t: number): string {
 	return `#${[c(ar, br), c(ag, bg), c(ab, bb)].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
 }
 
-/** 工具条 chrome 的配色（原 CSS 的深色常量，全部换成令牌派生）。 */
-const SN = {
-	/** 原 `.backdrop` 的纯黑舞台 */
+/** 工具条 chrome 的配色：白天档翻成白底黑字，深色档保留原网页示例的深色舞台。 */
+interface SnPalette {
+	stage: string;
+	bar: string;
+	fg: string;
+	capFg: string;
+	muted: string;
+	mutedHot: string;
+	faint: string;
+	segFill: string;
+	optHover: string;
+	itemHover: string;
+	menu: string;
+	tip: string;
+	accent: string;
+	accentHover: string;
+	glow: string;
+	shadow: string;
+	panelShadow: string;
+}
+
+/** 浅色档：舞台用背景灰、面板用纯白，文字与图标用前景黑。 */
+const SN_LIGHT: SnPalette = {
+	get stage() { return T.background; },
+	get bar() { return T.surface; },
+	get fg() { return T.foreground; },
+	get capFg() { return T.accentFg; },
+	get muted() { return alpha(T.foreground, 0.5); },
+	get mutedHot() { return alpha(T.foreground, 0.8); },
+	get faint() { return alpha(T.foreground, 0.14); },
+	get segFill() { return alpha(T.foreground, 0.06); },
+	get optHover() { return alpha(T.foreground, 0.03); },
+	get itemHover() { return alpha(T.foreground, 0.06); },
+	get menu() { return T.surface; },
+	get tip() { return T.surface; },
+	get accent() { return T.accent; },
+	get accentHover() { return T.accentHover; },
+	get glow() { return `0 0 18px ${alpha(T.accent, 0.22)}`; },
+	shadow: "0 8px 32px -4px rgba(0,0,0,0.14)",
+	get panelShadow() {
+		return `inset 0 1px 0 ${alpha(T.foreground, 0.03)}, inset 0 0 0 1px ${alpha(T.foreground, 0.08)}, 0 8px 24px rgba(0,0,0,0.14)`;
+	},
+};
+
+/** 深色档：原 `.backdrop` 纯黑舞台 + #151515 chrome + 白色前景。 */
+const SN_DARK: SnPalette = {
 	stage: "#000000",
-	/** `.bar` / `.close` 的 #151515 → 固定深色（舞台不随外观翻白） */
 	bar: "#151515",
-	/** 工具条前景 #fff → snow */
-	fg: T.accentFg,
-	/** rgba(255,255,255,.5) */
-	muted: alpha(T.accentFg, 0.5),
-	/** rgba(255,255,255,.8)（mode hover） */
-	mutedHot: alpha(T.accentFg, 0.8),
-	/** rgba(255,255,255,.14)：分隔线与描边 */
-	faint: alpha(T.accentFg, 0.14),
-	/** `--seg-fill: rgba(255,255,255,.08)` */
-	segFill: alpha(T.accentFg, 0.08),
-	/** `--opt-hover-fill: rgba(255,255,255,.03)` */
-	optHover: alpha(T.accentFg, 0.03),
-	/** 菜单项 hover rgba(255,255,255,.07) */
-	itemHover: alpha(T.accentFg, 0.07),
-	/** `.menu` 的 #1d1d1d */
+	get fg() { return T.accentFg; },
+	get capFg() { return T.accentFg; },
+	get muted() { return alpha(T.accentFg, 0.5); },
+	get mutedHot() { return alpha(T.accentFg, 0.8); },
+	get faint() { return alpha(T.accentFg, 0.14); },
+	get segFill() { return alpha(T.accentFg, 0.08); },
+	get optHover() { return alpha(T.accentFg, 0.03); },
+	get itemHover() { return alpha(T.accentFg, 0.07); },
 	menu: "#1d1d1d",
-	/** `--tt-bg: #262626` */
 	tip: "#262626",
-	/** Snap 蓝 #0a8cff → 设计系统 accent */
-	accent: T.accent,
-	/** hover #2398ff → accent-hover */
-	accentHover: T.accentHover,
-	/** `0 0 18px rgba(10,140,255,.35)` */
-	glow: `0 0 18px ${alpha(T.accent, 0.35)}`,
-	/** 工具条 / 关闭钮 / 菜单的投影 */
+	get accent() { return T.accent; },
+	get accentHover() { return T.accentHover; },
+	get glow() { return `0 0 18px ${alpha(T.accent, 0.35)}`; },
 	shadow: "0 8px 32px -4px rgba(0,0,0,0.4)",
-} as const;
+	get panelShadow() {
+		return `inset 0 1px 0 ${alpha(T.accentFg, 0.04)}, inset 0 0 0 1px rgba(196,196,196,0.08), 0 8px 24px rgba(0,0,0,0.4)`;
+	},
+};
+
+/** 读取时按当前 appearance 取浅 / 深档（与 `T` 同一条响应式路径）。 */
+const SN: SnPalette = new Proxy({} as SnPalette, {
+	get: (_target, key) =>
+		(colorScheme() === "dark" ? SN_DARK : SN_LIGHT)[key as keyof SnPalette],
+});
 
 // ---------------------------------------------------------------------------
 // 数据
@@ -199,7 +241,7 @@ const OPTIONS: SnOption[] = [
 // 样式
 // ---------------------------------------------------------------------------
 
-const SN_STAGE_BOX: ViewStyle = {
+const SN_STAGE_BOX = (): ViewStyle => ({
 	position: "relative",
 	width: "100%",
 	maxWidth: 520,
@@ -212,10 +254,10 @@ const SN_STAGE_BOX: ViewStyle = {
 	justifyContent: "flex-end",
 	alignItems: "center",
 	overflow: "visible",
-};
+});
 
 const SN_WRAP: ViewStyle = { flexDirection: "row", alignItems: "center", gap: 12, zIndex: 3 };
-const SN_BAR: ViewStyle = {
+const SN_BAR = (): ViewStyle => ({
 	flexDirection: "row",
 	alignItems: "center",
 	gap: 8,
@@ -224,8 +266,8 @@ const SN_BAR: ViewStyle = {
 	backgroundColor: SN.bar,
 	boxShadow: `inset 0 0 0 0.5px ${SN.faint}, ${SN.shadow}`,
 	zIndex: 3,
-};
-const SN_CLOSE: ViewStyle = {
+});
+const SN_CLOSE = (): ViewStyle => ({
 	width: 47,
 	height: 47,
 	borderRadius: 24,
@@ -237,7 +279,7 @@ const SN_CLOSE: ViewStyle = {
 	transitionDuration: SN_MOTION.pressDur,
 	transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
 	cursor: "pointer",
-};
+});
 const SN_MODES: ViewStyle = { position: "relative", flexDirection: "row", gap: 4 };
 const SN_MODE_SLOT: ViewStyle = { width: 40, height: 40 };
 const SN_MODE: ViewStyle = {
@@ -251,7 +293,7 @@ const SN_MODE: ViewStyle = {
 	transitionDuration: SN_MOTION.pressDur,
 	transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
 };
-const SN_PILL: ViewStyle = {
+const SN_PILL = (): ViewStyle => ({
 	position: "absolute",
 	left: 0,
 	top: 0,
@@ -259,8 +301,8 @@ const SN_PILL: ViewStyle = {
 	borderRadius: 20,
 	backgroundColor: SN.segFill,
 	pointerEvents: "none",
-};
-const SN_SEP: ViewStyle = { width: 2, height: 16, borderRadius: 2, backgroundColor: SN.faint };
+});
+const SN_SEP = (): ViewStyle => ({ width: 2, height: 16, borderRadius: 2, backgroundColor: SN.faint });
 const SN_OPT_WRAP: ViewStyle = { position: "relative" };
 const SN_OPT: ViewStyle = {
 	height: 40,
@@ -275,9 +317,11 @@ const SN_OPT: ViewStyle = {
 	transitionDuration: SN_MOTION.pressDur,
 	transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
 };
-const SN_LABEL: TextStyle = { fontSize: 13, lineHeight: 20, fontWeight: "500", color: SN.fg };
-const SN_ITEM_LABEL: TextStyle = { fontSize: 13, lineHeight: 20, color: SN.fg };
-const SN_MENU: ViewStyle = {
+const SN_LABEL = (): TextStyle => ({ fontSize: 13, lineHeight: 20, fontWeight: "500", color: SN.fg });
+/** Snap 按钮是 accent 底，文字恒用 accent 前景，不跟工具条文字翻黑。 */
+const SN_CAP_LABEL = (): TextStyle => ({ fontSize: 13, lineHeight: 20, fontWeight: "500", color: SN.capFg });
+const SN_ITEM_LABEL = (): TextStyle => ({ fontSize: 13, lineHeight: 20, color: SN.fg });
+const SN_MENU = (): ViewStyle => ({
 	position: "absolute",
 	bottom: "100%",
 	left: "50%",
@@ -287,9 +331,9 @@ const SN_MENU: ViewStyle = {
 	padding: 6,
 	borderRadius: 22,
 	backgroundColor: SN.menu,
-	boxShadow: `inset 0 1px 0 ${alpha(T.accentFg, 0.04)}, inset 0 0 0 1px rgba(196,196,196,0.08), 0 8px 24px rgba(0,0,0,0.4)`,
+	boxShadow: SN.panelShadow,
 	zIndex: 4,
-};
+});
 const SN_ITEM: ViewStyle = {
 	width: "100%",
 	height: 32,
@@ -301,7 +345,7 @@ const SN_ITEM: ViewStyle = {
 	gap: 8,
 	cursor: "pointer",
 };
-const SN_CAP: ViewStyle = {
+const SN_CAP = (): ViewStyle => ({
 	height: 40,
 	paddingLeft: 10,
 	paddingRight: 12,
@@ -316,14 +360,14 @@ const SN_CAP: ViewStyle = {
 	transitionProperty: "transform, background-color, color",
 	transitionDuration: SN_MOTION.pressDur,
 	transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
-};
-const SN_TIP_TEXT: TextStyle = {
+});
+const SN_TIP_TEXT = (): TextStyle => ({
 	fontSize: 12,
 	lineHeight: 16,
 	color: SN.fg,
 	numberOfLines: 1,
-};
-const SN_TIP_BOX: ViewStyle = {
+});
+const SN_TIP_BOX = (): ViewStyle => ({
 	flexDirection: "row",
 	alignItems: "center",
 	justifyContent: "center",
@@ -331,12 +375,12 @@ const SN_TIP_BOX: ViewStyle = {
 	paddingHorizontal: 12,
 	borderRadius: 8,
 	backgroundColor: SN.tip,
-	boxShadow: `inset 0 1px 0 ${alpha(T.accentFg, 0.04)}, inset 0 0 0 1px rgba(196,196,196,0.08), 0 8px 24px rgba(0,0,0,0.4)`,
-};
+	boxShadow: SN.panelShadow,
+});
 
-const FOCUS_ON_DARK: ViewStyle = {
+const SN_FOCUS = (): ViewStyle => ({
 	boxShadow: `0 0 0 2px ${SN.bar}, 0 0 0 4px ${SN.fg}`,
-};
+});
 
 // ---------------------------------------------------------------------------
 // 组件
@@ -378,12 +422,9 @@ export function SnapshotToolbar(props: {
 	const snapped = signal(false);
 	const snapIcon = createAnimatedValue(0);
 	const labelCur = signal("截图");
-	const labPrefix = signal("截图");
-	const labSuffix = signal("");
-	const labOld = signal("");
-	const labNew = signal("");
-	const labGen = signal(0);
-	let labTimer = 0;
+	const labelPrev = signal("");
+	const morphP = createAnimatedValue(1);
+	let morphTimer = 0;
 	let holdTimer = 0;
 	let busy = false;
 
@@ -424,7 +465,7 @@ export function SnapshotToolbar(props: {
 	});
 
 	effect(() => () => {
-		clearTimeout(labTimer);
+		clearTimeout(morphTimer);
 		clearTimeout(holdTimer);
 	});
 
@@ -527,52 +568,22 @@ export function SnapshotToolbar(props: {
 	const morphLabel = (next: string) => {
 		const prev = labelCur();
 		if (prev === next) return;
-		let a = 0;
-		while (a < prev.length && a < next.length && prev[a] === next[a]) a++;
-		let b = 0;
-		while (b < prev.length - a && b < next.length - a && prev[prev.length - 1 - b] === next[next.length - 1 - b]) b++;
-		const oldSeg = prev.slice(a, prev.length - b);
-		const newSeg = next.slice(a, next.length - b);
-		const shrinking = newSeg.length < oldSeg.length;
-		const shrinkDelay = shrinking
-			? Math.min(
-					SN_MOTION.morphShrinkLag,
-					SN_MOTION.morphDur + SN_MOTION.morphStagger * Math.max(oldSeg.length - 1, 0),
-				)
-			: 0;
-		clearTimeout(labTimer);
+		clearTimeout(morphTimer);
 		labelCur.set(next);
 		if (still()) {
-			labPrefix.set(next);
-			labSuffix.set("");
-			labOld.set("");
-			labNew.set("");
+			labelPrev.set("");
+			morphP.set(1);
 			return;
 		}
-		const total =
-			Math.max(
-				SN_MOTION.morphDur + SN_MOTION.morphStagger * Math.max(Math.max(oldSeg.length, newSeg.length) - 1, 0),
-				SN_MOTION.morphResizeDur,
-			) +
-			shrinkDelay +
-			40;
-		// 先注册再改布局：新段撑开宽度要与这一帧同时提交，否则宽度会先跳到终值再补间。
+		labelPrev.set(prev);
+		morphP.set(0);
+		// 新旧两串只做整串交叉淡入：按字拆分会让中文前后段叠在同一位置，变成乱字。
 		LayoutAnimation.configureNext({
 			duration: SN_MOTION.morphResizeDur,
-			update: { type: "easeInEaseOut", delay: shrinkDelay },
+			update: { type: "easeInEaseOut" },
 		});
-		labPrefix.set(next.slice(0, a));
-		labSuffix.set(next.slice(next.length - b));
-		labOld.set(oldSeg);
-		labNew.set(newSeg);
-		labGen.set(labGen() + 1);
-		labTimer = setTimeout(() => {
-			// 变化段只是动画图层；结束后把完整文字并回前后缀，否则按钮文字会少一截。
-			labPrefix.set(next);
-			labSuffix.set("");
-			labOld.set("");
-			labNew.set("");
-		}, total);
+		void morphP.timing(1, { duration: SN_MOTION.morphResizeDur, easing: SN_MOTION.morphEase });
+		morphTimer = setTimeout(() => labelPrev.set(""), SN_MOTION.morphResizeDur + 40);
 	};
 
 	const snap = () => {
@@ -593,104 +604,24 @@ export function SnapshotToolbar(props: {
 		}, SN_MOTION.snapHold);
 	};
 
-	// -- 变形文字：共同前缀/后缀留在原位，只有变化段逐字进出。
+	// -- 变形文字：在流里始终是一整串，旧串只作为淡出的绝对层叠一次，不按字拆。
 	const labelView = () => (
 		<View style={{ flexDirection: "row", alignItems: "baseline" }}>
-			<Text style={SN_LABEL}>{labPrefix()}</Text>
-			<If when={labOld() !== "" || labNew() !== ""}>
-				<View style={{ position: "relative" }}>
-					{/* 在流里的是新段：它撑开宽度，LayoutAnimation 才有东西可补间。 */}
-					<Each of={[labGen()]} key={(g) => g}>
-						{() => {
-							const oldChars = labOld().split("");
-							const newChars = labNew().split("");
-							const pNew = newChars.map((_, i) => {
-								const v = createAnimatedValue(0);
-								if (!still()) {
-									void v.timing(1, {
-										duration: SN_MOTION.morphDur,
-										delay: i * SN_MOTION.morphStagger,
-										easing: SN_MOTION.morphEase,
-									});
-								}
-								return v;
-							});
-							const pOld = oldChars.map((_, i) => {
-								const v = createAnimatedValue(0);
-								if (!still()) {
-									void v.timing(1, {
-										duration: SN_MOTION.morphDur,
-										delay: i * SN_MOTION.morphStagger,
-										easing: SN_MOTION.morphEase,
-									});
-								}
-								return v;
-							});
-							return (
-								<View>
-									<View style={{ flexDirection: "row", alignItems: "baseline" }}>
-										{newChars.map((ch, i) => (
-											<Text
-												style={{
-													...SN_LABEL,
-													opacity: pNew[i],
-													transform: [
-														{ translateY: pNew[i].sub(1).mul(-SN_MOTION.morphRise) },
-													],
-												}}
-											>
-												{ch}
-											</Text>
-										))}
-									</View>
-									{newChars.length > 0 && (
-										<View
-											accessibilityElementsHidden
-											style={{ position: "absolute", left: 0, top: 0, flexDirection: "row" }}
-										>
-											{newChars.map((ch, i) => (
-												<Text
-													style={{
-														...SN_LABEL,
-														opacity: pNew[i].sub(1).mul(-1),
-														filter: `blur(${SN_MOTION.morphBlur}px)`,
-														transform: [
-															{ translateY: pNew[i].sub(1).mul(-SN_MOTION.morphRise) },
-														],
-													}}
-												>
-													{ch}
-												</Text>
-											))}
-										</View>
-									)}
-									<If when={oldChars.length > 0}>
-										<View
-											accessibilityElementsHidden
-											style={{ position: "absolute", left: 0, top: 0, flexDirection: "row" }}
-										>
-											{oldChars.map((ch, i) => (
-												<Text
-													style={{
-														...SN_LABEL,
-														opacity: pOld[i].sub(1).mul(-1),
-														transform: [
-															{ translateY: pOld[i].sub(1).mul(SN_MOTION.morphRise) },
-														],
-													}}
-												>
-													{ch}
-												</Text>
-											))}
-										</View>
-									</If>
-								</View>
-							);
+			<Text style={{ ...SN_CAP_LABEL(), opacity: morphP }}>{labelCur()}</Text>
+			<If when={labelPrev() !== ""}>
+				<View accessibilityElementsHidden style={{ position: "absolute", left: 0, top: 0 }}>
+					<Text
+						style={{
+							...SN_CAP_LABEL(),
+							opacity: morphP.sub(1).mul(-1),
+							filter: `blur(${SN_MOTION.morphBlur}px)`,
+							transform: [{ translateY: morphP.sub(1).mul(SN_MOTION.morphRise) }],
 						}}
-					</Each>
+					>
+						{labelPrev()}
+					</Text>
 				</View>
 			</If>
-			<Text style={SN_LABEL}>{labSuffix()}</Text>
 		</View>
 	);
 
@@ -701,7 +632,7 @@ export function SnapshotToolbar(props: {
 		return (
 			<View style={{ width: 20, height: 20 }}>
 				<View style={{ position: "absolute", left: 0, top: 0, opacity: p, transform: [{ scale }] }}>
-					<Icons name={name} size={20} color={SN.fg} weight={2.2} />
+					<Icons name={name} size={20} color={SN.capFg} weight={2.2} />
 				</View>
 				<View
 					accessibilityElementsHidden
@@ -714,14 +645,14 @@ export function SnapshotToolbar(props: {
 						transform: [{ scale }],
 					}}
 				>
-					<Icons name={name} size={20} color={SN.fg} weight={2.2} />
+					<Icons name={name} size={20} color={SN.capFg} weight={2.2} />
 				</View>
 			</View>
 		);
 	};
 
 	return (
-		<View testID={props.testID ?? "snapshot-toolbar"} style={SN_STAGE_BOX} role="group" accessibilityLabel="截图工具条">
+		<View testID={props.testID ?? "snapshot-toolbar"} style={SN_STAGE_BOX()} role="group" accessibilityLabel="截图工具条">
 			{/* 点菜单以外的舞台区域收起菜单（原 document click 的局部等价）。 */}
 			<If when={menuOpen()}>
 				<View
@@ -734,16 +665,16 @@ export function SnapshotToolbar(props: {
 				<Button
 					onPress={() => props.onClose?.()}
 					accessibilityLabel="关闭"
-					style={SN_CLOSE}
+					style={SN_CLOSE()}
 					activeStyle={press(0.95)}
-					focusStyle={FOCUS_ON_DARK}
+					focusStyle={SN_FOCUS()}
 				>
 					<Icons name="x" size={18} color={SN.fg} weight={1.8} />
 				</Button>
 
-				<View style={SN_BAR}>
+				<View style={SN_BAR()}>
 					<View style={SN_MODES} role="tablist" accessibilityLabel="截图模式" onMouseLeave={hideTip}>
-						<View style={{ ...SN_PILL, width: tabW(), transform: [{ translateX: pillX }] }} />
+						<View style={{ ...SN_PILL(), width: tabW(), transform: [{ translateX: pillX }] }} />
 						{MODES.map((m, i) => (
 							<View
 								style={SN_MODE_SLOT}
@@ -767,7 +698,7 @@ export function SnapshotToolbar(props: {
 									accessibilityLabel={m.label}
 									style={SN_MODE}
 									activeStyle={press(0.95)}
-									focusStyle={FOCUS_ON_DARK}
+									focusStyle={SN_FOCUS()}
 								>
 									<View style={{ width: 20, height: 20 }}>
 										<View
@@ -802,18 +733,18 @@ export function SnapshotToolbar(props: {
 						>
 							<View
 								style={{
-									...SN_TIP_BOX,
+									...SN_TIP_BOX(),
 									translate: "-50% 0",
 									opacity: tipP,
 									transform: [{ scale: tipS }],
 								}}
 							>
-								<Text style={SN_TIP_TEXT}>{tipLabel()}</Text>
+								<Text style={SN_TIP_TEXT()}>{tipLabel()}</Text>
 							</View>
 						</View>
 					</View>
 
-					<View style={SN_SEP} />
+					<View style={SN_SEP()} />
 
 					<View style={SN_OPT_WRAP}>
 						<Button
@@ -825,16 +756,16 @@ export function SnapshotToolbar(props: {
 							}}
 							hoverStyle={menuOpen() ? {} : { backgroundColor: SN.optHover }}
 							activeStyle={press(0.97)}
-							focusStyle={FOCUS_ON_DARK}
+							focusStyle={SN_FOCUS()}
 						>
-							<Text style={SN_LABEL}>选项</Text>
+							<Text style={SN_LABEL()}>选项</Text>
 							<Icons name="chevron-down" size={16} color={SN.muted} weight={2} />
 						</Button>
 
 						<View
 							role="menu"
 							style={{
-								...SN_MENU,
+								...SN_MENU(),
 								opacity: menuP,
 								transform: [{ scale: menuS }],
 								pointerEvents: menuOpen() ? "auto" : "none",
@@ -851,12 +782,12 @@ export function SnapshotToolbar(props: {
 										style={SN_ITEM}
 										hoverStyle={{ backgroundColor: SN.itemHover }}
 										activeStyle={press(0.99)}
-										focusStyle={FOCUS_ON_DARK}
+										focusStyle={SN_FOCUS()}
 									>
 										<View style={{ width: 16, height: 16 }}>
 											<Icons name={o.icon} size={16} color={SN.muted} weight={2.25} />
 										</View>
-										<Text style={{ ...SN_ITEM_LABEL, flex: 1 }}>{o.label}</Text>
+										<Text style={{ ...SN_ITEM_LABEL(), flex: 1 }}>{o.label}</Text>
 										<View
 											style={{
 												width: 16,
@@ -878,10 +809,10 @@ export function SnapshotToolbar(props: {
 					<Button
 						onPress={snap}
 						accessibilityLabel={snapped() ? "已截图" : "截图"}
-						style={SN_CAP}
+						style={SN_CAP()}
 						hoverStyle={{ backgroundColor: SN.accentHover }}
 						activeStyle={press(0.97)}
-						focusStyle={FOCUS_ON_DARK}
+						focusStyle={SN_FOCUS()}
 					>
 						<View style={{ width: 20, height: 20 }}>
 							{captureIcon(0)}

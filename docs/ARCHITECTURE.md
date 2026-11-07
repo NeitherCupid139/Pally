@@ -148,6 +148,7 @@ apps/cli/
 │   ├── model/          # Model Gateway（rpi-ai StreamFn 适配）+ import.rs（模型配置一键导入）
 │   ├── tools/          # Tool Registry、Executor 受控包装、内建工具与连接器（mail / reminders / calendar）
 │   ├── mcp/            # MCP 客户端（stdio JSON-RPC），外挂工具仍走 tools 的策略 / 幂等 / 审计
+│   ├── skills.rs       # 全局技能指令包（`<data_dir>/skills.json`），启用后拼进系统提示词
 │   ├── session/        # rpi-harness 接入：session 树、JSONL、崩溃恢复
 │   ├── account/        # 账户登录（Better Auth 直连 OAuth + 本机回环一次性令牌、会话缓存、登出；ADR-0017）
 │   ├── device/         # 设备注册与短期连接票据（最小控制面，本地承载）

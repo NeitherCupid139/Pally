@@ -40,18 +40,12 @@ export default function Home(props: {
   visible: () => boolean
   onConnect: (app: AppId) => void
   onOpen: (botId: string) => void
-  onNew: () => void
   /** 打开右侧工作面板（App 持有开关）。 */
   onSidePanel: () => void
   /** 右侧面板是否开着——开着时右上角那枚入口钮自行隐藏（人工指示）。 */
   sideOpen: () => boolean
-  /** 打开「任务」页（本机任务 / 建议 / 联邦面板都在那一页）。
-   *  两端都没有原生入口，只能由 Home 给；不给 = 不显示该钮。 */
+  /** 打开「任务」页（顶部摘要的待办行用；首页不再放快捷钮）。 */
   onTasks?: () => void
-  /** 打开设置。移动端侧栏不可见、导航栏也没有入口——不给就等于设置页不可达。 */
-  onSettings?: () => void
-  /** 新建 bot（对话框）。移动端同样无侧栏入口；会话的基本前提。 */
-  onNewBot?: () => void
 }) {
   // 布局先以默认值渲染，存量（`nsh` 0.3 `Storage`，异步）读到即替换。
   const layout = signal<Slot[]>(DEFAULT_LAYOUT)
@@ -236,8 +230,7 @@ export default function Home(props: {
             <Text style={{ fontSize: 13.5, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
               {date}
             </Text>
-            {/* 问候语靠左；「此刻」贴这一行的最右（建议在左、天气在右，人工指示）。
-                中间用 flex 撑开；窄屏放不下时整块换到下一行。 */}
+            {/* 问候语独占一行（任务 / 新建 / 设置的快捷钮已按人工指示移除）。 */}
             <View
               style={{
                 flexDirection: "row",
@@ -259,21 +252,6 @@ export default function Home(props: {
                   ? "自定义主页"
                   : `${greet(now.getHours())}！${props.userName()}`}
               </Text>
-              {/* 撑开中间，把「此刻」顶到最右。 */}
-              <View style={{ flex: 1, minWidth: 0 }} />
-              <If when={!editing()}>
-                <View style={{ marginBottom: desktop ? 8 : 6, flexDirection: "row", alignItems: "center", gap: 8 }}>
-                  <If when={!!props.onTasks}>
-                    <StyledButton label="任务" variant={2} size="sm" onPress={() => props.onTasks?.()} />
-                  </If>
-                  <If when={!!props.onNewBot}>
-                    <StyledButton label="新建" variant={2} size="sm" onPress={() => props.onNewBot?.()} />
-                  </If>
-                  <If when={!!props.onSettings}>
-                    <StyledButton label="设置" variant={2} size="sm" onPress={() => props.onSettings?.()} />
-                  </If>
-                </View>
-              </If>
             </View>
           </View>
         </View>

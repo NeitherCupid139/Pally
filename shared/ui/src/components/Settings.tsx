@@ -13,7 +13,7 @@
 //   汇总时间可调；Bot 可改名 / 删除（画廊 AlertDialog）；断开应用二次确认；
 //   新增「关于」。偏好与已连应用经 `src/store.ts` 跨启动保留（App.tsx）。
 
-import { Text, View, signal, type JSX, type ViewStyle } from "nsh"
+import { Text, View, effect, signal, type JSX, type ViewStyle } from "nsh"
 import { Tabs } from "../../../components/src/kit/kit-navigation"
 import { Input as KitInput, Select, selectFlat, Switch } from "../../../components/src/kit/kit-forms"
 import { StyledButton } from "../../../components/src/kit/kit"
@@ -32,9 +32,13 @@ import SidebarBgPicker from "./SidebarBgPicker"
 import { Icons, type IconsName } from "../../../components/src/Icons"
 import {
   bridgeCommand,
+  bridgeReady,
   connectorError,
   connectorPending,
   connectConnectorViaBrowser,
+  settingsCall,
+  type McpServerInfo,
+  type SkillInfo,
 } from "../bridge"
 
 export type SectionId =
@@ -43,6 +47,8 @@ export type SectionId =
   | "notifications"
   | "approvals"
   | "apps"
+  | "mcp"
+  | "skills"
   | "bots"
   | "about"
 
@@ -75,6 +81,8 @@ const SECTIONS: {
   { id: "notifications", label: "通知", tint: "#FF3B30", icon: "bell" },
   { id: "approvals", label: "审批与安全", tint: "#22A355", icon: "shield" },
   { id: "apps", label: "连接器", tint: "#1F6FF2", icon: "plug" },
+  { id: "mcp", label: "MCP", tint: "#5B54C4", icon: "terminal" },
+  { id: "skills", label: "技能", tint: "#B4520F", icon: "layers" },
   { id: "bots", label: "助理", tint: "#F7953B", icon: "sparkle" },
   { id: "about", label: "关于", tint: "#7C7C86", icon: "circle-question-mark" },
 ]
@@ -301,6 +309,12 @@ export function SectionBody(props: { id: SectionId; p: SettingsProps }) {
       </If>
       <If when={props.id === "apps"}>
         <AppsSection {...props.p} />
+      </If>
+      <If when={props.id === "mcp"}>
+        <McpSection />
+      </If>
+      <If when={props.id === "skills"}>
+        <SkillsSection />
       </If>
       <If when={props.id === "bots"}>
         <BotsSection {...props.p} />
@@ -1052,6 +1066,339 @@ function AboutSection(props: SettingsProps) {
       </>
     )
 }
+
+/** 把 "K=V" 多行文本解析成 env / headers 对象；坏行跳过，不猜。 */
+function parsePairs(text: string): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const line of text.split("\n")) {
+    const i = line.indexOf("=")
+    if (i <= 0) continue
+    const k = line.slice(0, i).trim()
+    const v = line.slice(i + 1).trim()
+    if (k) out[k] = v
+  }
+  return out
+}
+
+/** MCP server 配置（设置 → MCP）：列表 + 新增/删除 + 测试连通。
+ *  值都写到本机 `<data_dir>/mcp.json`，env / header 的值不回传到界面。 */
+function McpSection() {
+  const servers = signal<McpServerInfo[]>([])
+  const notice = signal("")
+  const busy = signal(false)
+  const adding = signal(false)
+  const name = signal("")
+  const mode = signal<"stdio" | "http">("stdio")
+  const command = signal("")
+  const argsText = signal("")
+  const envText = signal("")
+  const url = signal("")
+  const headersText = signal("")
+
+  const refresh = () => {
+    void settingsCall("mcp.list").then((r) => {
+      if (r.ok && Array.isArray(r.data)) servers.set(r.data as McpServerInfo[])
+      else notice.set(r.error || "读取 MCP 配置失败")
+    })
+  }
+  effect(() => {
+    void bridgeReady()
+    refresh()
+  })
+
+  const fillExa = (kind: "stdio" | "http") => {
+    name.set("exa")
+    mode.set(kind)
+    if (kind === "stdio") {
+      command.set("npx")
+      argsText.set("-y\nexa-mcp-server")
+      envText.set("EXA_API_KEY=")
+      url.set("")
+      headersText.set("")
+    } else {
+      url.set("https://mcp.exa.ai/mcp")
+      headersText.set("")
+      command.set("")
+      argsText.set("")
+      envText.set("")
+    }
+    adding.set(true)
+    notice.set("")
+  }
+
+  const save = () => {
+    const n = name().trim()
+    if (!n) {
+      notice.set("请填写名称")
+      return
+    }
+    const body = mode() === "stdio"
+      ? {
+          name: n,
+          command: command().trim() || null,
+          args: argsText().split("\n").map((s) => s.trim()).filter(Boolean),
+          env: parsePairs(envText()),
+          url: null,
+          headers: {},
+        }
+      : {
+          name: n,
+          command: null,
+          args: [],
+          env: {},
+          url: url().trim() || null,
+          headers: parsePairs(headersText()),
+        }
+    busy.set(true)
+    void settingsCall("mcp.save", body).then((r) => {
+      busy.set(false)
+      if (!r.ok) {
+        notice.set(r.error || "保存失败")
+        return
+      }
+      notice.set("")
+      adding.set(false)
+      name.set("")
+      command.set("")
+      argsText.set("")
+      envText.set("")
+      url.set("")
+      headersText.set("")
+      refresh()
+    })
+  }
+
+  const remove = (n: string) => {
+    busy.set(true)
+    void settingsCall("mcp.remove", { name: n }).then((r) => {
+      busy.set(false)
+      notice.set(r.ok ? "" : r.error || "删除失败")
+      refresh()
+    })
+  }
+
+  const test = (n: string) => {
+    notice.set(`正在测试 ${n} …`)
+    void settingsCall("mcp.test", { name: n }).then((r) => {
+      if (!r.ok) {
+        notice.set(`${n}：${r.error || "连接失败"}`)
+        return
+      }
+      const tools = (r.data as { tools?: [string, string][] } | undefined)?.tools ?? []
+      notice.set(`${n}：已连接，提供 ${tools.length} 个工具${tools.length ? `（${tools.slice(0, 3).map((t) => t[0]).join("、")}${tools.length > 3 ? "…" : ""}）` : ""}`)
+    })
+  }
+
+  return (
+    <>
+      <Group
+        title="MCP 服务器"
+        footer="配置写在本机 <data_dir>/mcp.json，与 Claude / Cursor 的 mcpServers 同形。外部工具统一按 R2 判风险，调用时会停在审批闸门；env / header 的值只在 CLI 侧保存，不回传到界面。远程 url 目前仅保存配置，工具连接走 stdio。"
+      >
+        <Each of={servers()} key={(s) => s.name}>
+          {(s) => (
+            <Row
+              title={s().name}
+              sub={`${s().transport === "http" ? `HTTP · ${s().url ?? ""}` : `stdio · ${s().command ?? ""} ${(s().args ?? []).join(" ")}`.trim()}${(s().env_keys?.length ?? 0) ? ` · env ${s().env_keys!.length} 项` : ""}`}
+              right={
+                <View style={{ flexDirection: "row", gap: 6 }}>
+                  <StyledButton label="测试" variant={2} size="sm" disabled={() => busy()} onPress={() => test(s().name)} />
+                  <StyledButton label="删除" variant={4} size="sm" disabled={() => busy()} onPress={() => remove(s().name)} />
+                </View>
+              }
+            />
+          )}
+        </Each>
+        <If when={servers().length === 0}>
+          <Row divider={false} title="还没有 MCP 服务器" sub="用下面的 Exa 模板或手动添加" />
+        </If>
+      </Group>
+
+      <If when={notice() !== ""}>
+        <Text style={{ paddingHorizontal: 4, fontSize: 12.5, color: "rgba(0,0,0,0.55)" }}>{notice()}</Text>
+      </If>
+
+      <Group title="添加服务器">
+        <Row
+          divider={false}
+          title="Exa 搜索"
+          sub="官方提供 stdio 与远程 HTTP 两种 MCP"
+          right={
+            <View style={{ flexDirection: "row", gap: 6 }}>
+              <StyledButton label="stdio 模板" variant={2} size="sm" onPress={() => fillExa("stdio")} />
+              <StyledButton label="远程模板" variant={2} size="sm" onPress={() => fillExa("http")} />
+            </View>
+          }
+        />
+        <Row
+          title="手动添加"
+          right={<StyledButton label={adding() ? "收起" : "展开"} variant={2} size="sm" onPress={() => adding.update((v) => !v)} />}
+          below={
+            <If when={adding()}>
+              <Below>
+                <View style={{ gap: 10 }}>
+                  <Segmented
+                    value={mode()}
+                    onChange={(v) => mode.set(v)}
+                    options={[["stdio", "stdio（本机进程）"], ["http", "HTTP（远程）"]]}
+                  />
+                  <KitInput value={() => name()} onChange={(v) => name.set(v)} placeholder="名称（如 exa）" />
+                  <If when={mode() === "stdio"}>
+                    <View style={{ gap: 10 }}>
+                      <KitInput value={() => command()} onChange={(v) => command.set(v)} placeholder="command（如 npx）" />
+                      <KitInput value={() => argsText()} onChange={(v) => argsText.set(v)} placeholder="args，每行一个" multiline />
+                      <KitInput value={() => envText()} onChange={(v) => envText.set(v)} placeholder="env，每行 K=V（如 EXA_API_KEY=…）" multiline />
+                    </View>
+                  </If>
+                  <If when={mode() === "http"}>
+                    <View style={{ gap: 10 }}>
+                      <KitInput value={() => url()} onChange={(v) => url.set(v)} placeholder="url（如 https://mcp.exa.ai/mcp）" />
+                      <KitInput value={() => headersText()} onChange={(v) => headersText.set(v)} placeholder="headers，每行 K=V" multiline />
+                    </View>
+                  </If>
+                  <View style={{ flexDirection: "row", gap: 6 }}>
+                    <StyledButton label="保存" variant={0} size="sm" disabled={() => busy()} onPress={save} />
+                    <StyledButton label="取消" variant={4} size="sm" onPress={() => adding.set(false)} />
+                  </View>
+                </View>
+              </Below>
+            </If>
+          }
+        />
+      </Group>
+    </>
+  )
+}
+
+/** 技能（Skill 指令包）：启用的技能指令全局拼进系统提示词。
+ *  存储 `<data_dir>/skills.json`；只影响提示词，不授予工具、不改策略。 */
+function SkillsSection() {
+  const skills = signal<SkillInfo[]>([])
+  const notice = signal("")
+  const editing = signal<string | null>(null)
+  const draftName = signal("")
+  const draftBody = signal("")
+  const draftEnabled = signal(true)
+
+  const refresh = () => {
+    void settingsCall("skills.list").then((r) => {
+      if (r.ok && Array.isArray(r.data)) skills.set(r.data as SkillInfo[])
+      else notice.set(r.error || "读取技能失败")
+    })
+  }
+  effect(() => {
+    void bridgeReady()
+    refresh()
+  })
+
+  const startNew = () => {
+    editing.set("new")
+    draftName.set("")
+    draftBody.set("")
+    draftEnabled.set(true)
+    notice.set("")
+  }
+  const startEdit = (s: SkillInfo) => {
+    editing.set(s.id)
+    draftName.set(s.name)
+    draftBody.set(s.instructions)
+    draftEnabled.set(s.enabled)
+    notice.set("")
+  }
+  const save = () => {
+    const n = draftName().trim()
+    if (!n) {
+      notice.set("请填写名称")
+      return
+    }
+    const body = {
+      id: editing() === "new" ? null : editing(),
+      name: n,
+      instructions: draftBody(),
+      enabled: draftEnabled(),
+    }
+    void settingsCall("skills.save", body).then((r) => {
+      if (!r.ok) {
+        notice.set(r.error || "保存失败")
+        return
+      }
+      editing.set(null)
+      notice.set("")
+      refresh()
+    })
+  }
+  const toggle = (s: SkillInfo) => {
+    void settingsCall("skills.toggle", { id: s.id, enabled: !s.enabled }).then((r) => {
+      notice.set(r.ok ? "" : r.error || "切换失败")
+      refresh()
+    })
+  }
+  const remove = (s: SkillInfo) => {
+    void settingsCall("skills.remove", { id: s.id }).then((r) => {
+      notice.set(r.ok ? "" : r.error || "删除失败")
+      refresh()
+    })
+  }
+
+  return (
+    <>
+      <Group
+        title="技能"
+        footer="启用中的技能指令会全局拼进系统提示词。只影响模型看到的文字，不授予新工具、不改变风险与审批。指令属于本机数据，不落日志正文。"
+      >
+        <Each of={skills()} key={(s) => s.id}>
+          {(s) => (
+            <Row
+              title={s().name}
+              sub={s().instructions.trim() ? s().instructions.trim().slice(0, 60) : "（空指令）"}
+              right={
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <Switch checked={() => s().enabled} onChange={() => toggle(s())} />
+                  <StyledButton label="编辑" variant={2} size="sm" onPress={() => startEdit(s())} />
+                  <StyledButton label="删除" variant={4} size="sm" onPress={() => remove(s())} />
+                </View>
+              }
+            />
+          )}
+        </Each>
+        <If when={skills().length === 0}>
+          <Row divider={false} title="还没有技能" sub="新建一段可复用的指令包" />
+        </If>
+      </Group>
+
+      <If when={notice() !== ""}>
+        <Text style={{ paddingHorizontal: 4, fontSize: 12.5, color: "rgba(0,0,0,0.55)" }}>{notice()}</Text>
+      </If>
+
+      <Group title="新建 / 编辑">
+        <Row
+          divider={false}
+          title={editing() ? "编辑技能" : "新建技能"}
+          right={<StyledButton label={editing() ? "收起" : "新建"} variant={2} size="sm" onPress={() => editing() ? editing.set(null) : startNew()} />}
+          below={
+            <If when={editing() !== null}>
+              <Below>
+                <View style={{ gap: 10 }}>
+                  <KitInput value={() => draftName()} onChange={(v) => draftName.set(v)} placeholder="技能名称" />
+                  <KitInput value={() => draftBody()} onChange={(v) => draftBody.set(v)} placeholder="指令内容（会拼进系统提示词）" multiline />
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                    <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.55)" }}>启用</Text>
+                    <Switch checked={() => draftEnabled()} onChange={(v) => draftEnabled.set(v)} />
+                  </View>
+                  <View style={{ flexDirection: "row", gap: 6 }}>
+                    <StyledButton label="保存" variant={0} size="sm" onPress={save} />
+                    <StyledButton label="取消" variant={4} size="sm" onPress={() => editing.set(null)} />
+                  </View>
+                </View>
+              </Below>
+            </If>
+          }
+        />
+      </Group>
+    </>
+  )
+}
+
 function summary(id: SectionId, p: SettingsProps) {
   if (id === "apps")
     return `已连接 ${(platform.os === "ios" ? [...CONNECTOR_APPS, "health" as AppId] : [...CONNECTOR_APPS]).filter((a) => p.connections()[a]).length} 个`
