@@ -33,6 +33,18 @@ pub struct Deliverable {
     pub created_at: i64,
 }
 
+/// 一条本地 dev server 地址（只读；来自任务最终回复里的回环 URL）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DevServer {
+    /// 归一化后的地址（`reqwest::Url` 序列化，末尾带 `/`）。
+    pub url: String,
+    /// 产出该地址的任务。
+    pub task_id: String,
+    pub task_title: String,
+    /// 任务创建时间（毫秒时间戳）。
+    pub created_at: i64,
+}
+
 /// 从最近的任务里收集交付文件（新任务优先，同一路径只保留一次）。
 ///
 /// `tasks` 必须已按 `created_at` 降序排列（`Store::list_tasks` 就是这样）。
@@ -106,6 +118,42 @@ pub fn list(tasks: &[Task], work_dir: &Path, data_dir: &Path, limit: usize) -> V
     out
 }
 
+/// 从最近的任务里收集本地 dev server 地址（新任务优先，同一 URL 只保留一次）。
+///
+/// 只认回环**字面**地址 + 显式端口：`http://127.0.0.1:<port>/` 或
+/// `http://[::1]:<port>/`。`localhost` / `0.0.0.0` / 局域网地址 / `https`
+/// 一律不列——宿主预览只放行回环 dev server。
+pub fn list_dev_servers(tasks: &[Task], limit: usize) -> Vec<DevServer> {
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut out = Vec::new();
+    for task in tasks {
+        if task.state != TaskState::Succeeded {
+            continue;
+        }
+        let Some(text) = task.result.as_deref() else {
+            continue;
+        };
+        for raw in dev_server_candidates(text) {
+            let Some(url) = loopback_url(&raw) else {
+                continue;
+            };
+            if !seen.insert(url.clone()) {
+                continue;
+            }
+            out.push(DevServer {
+                url,
+                task_id: task.id.clone(),
+                task_title: task.title.clone(),
+                created_at: task.created_at,
+            });
+            if out.len() >= limit {
+                return out;
+            }
+        }
+    }
+    out
+}
+
 /// 从一段回复文本里抽取可能指向文件的路径：Markdown 链接、行内代码、裸路径。
 fn referenced_paths(text: &str) -> Vec<String> {
     let mut raw = Vec::new();
@@ -168,6 +216,61 @@ fn referenced_paths(text: &str) -> Vec<String> {
     raw.into_iter().filter_map(normalize).collect()
 }
 
+/// 句末标点（含全角 / CJK）——URL 常被它粘在句子里。
+const TRAILING_PUNCT: [char; 14] = [
+    '.', ',', ';', ':', '!', '?', '。', '，', '；', '：', '、', '）', '】', '」',
+];
+
+/// 从一段回复文本里抽取 `http://` 开头的候选地址：Markdown 链接、行内代码、
+/// 裸地址都收；扫描 token 直到分隔符，再去掉句末标点。
+fn dev_server_candidates(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    while let Some(i) = text[start..].find("http://") {
+        let begin = start + i;
+        // `]` 是通用分隔符，但 `[::1]` 的右括号属于地址本身——按括号深度放行。
+        let mut depth = 0usize;
+        let mut end = text.len();
+        for (off, ch) in text[begin..].char_indices() {
+            match ch {
+                '[' => depth += 1,
+                ']' if depth > 0 => depth -= 1,
+                _ if depth == 0 && is_delimiter(ch) => {
+                    end = begin + off;
+                    break;
+                }
+                _ => {}
+            }
+        }
+        let token = text[begin..end].trim_end_matches(TRAILING_PUNCT);
+        if token.len() > "http://".len() {
+            out.push(token.to_string());
+        }
+        start = end;
+    }
+    out
+}
+
+/// 归一化回环 dev server 地址：限 `http` 方案、回环字面 host、显式端口（1–65535）、
+/// 无 userinfo；其余（`localhost` / `0.0.0.0` / 局域网 / `https` / 缺端口）返回 `None`。
+fn loopback_url(raw: &str) -> Option<String> {
+    let url = reqwest::Url::parse(raw).ok()?;
+    if url.scheme() != "http" {
+        return None;
+    }
+    if !matches!(url.host_str(), Some("127.0.0.1" | "[::1]")) {
+        return None;
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return None;
+    }
+    // `Url::port` 只在显式且非默认端口时返回 Some；0 不是可连的端口。
+    if !matches!(url.port(), Some(port) if port != 0) {
+        return None;
+    }
+    Some(url.as_str().to_string())
+}
+
 fn is_delimiter(ch: char) -> bool {
     ch.is_whitespace()
         || matches!(
@@ -206,9 +309,7 @@ fn normalize(raw: &str) -> Option<String> {
             '"' | '\'' | '`' | '<' | '>' | '(' | ')' | '[' | ']' | '{' | '}'
         )
     });
-    let raw = raw.trim_end_matches([
-        '.', ',', ';', ':', '!', '?', '。', '，', '；', '：', '、', '）', '】', '」',
-    ]);
+    let raw = raw.trim_end_matches(TRAILING_PUNCT);
     if raw.is_empty() {
         return None;
     }
@@ -357,5 +458,67 @@ mod tests {
         let files = list(&tasks, &work, &data, 10);
         assert_eq!(files.len(), 1, "{files:?}");
         assert_eq!(files[0].task_id, "new");
+    }
+
+    #[test]
+    fn extracts_only_loopback_dev_server_urls() {
+        let text = "预览：\n\
+            - [本地预览](http://127.0.0.1:5173/)\n\
+            - 行内 `http://[::1]:8080/`\n\
+            - 裸地址 http://127.0.0.1:3000/app，直接打开。\n\
+            不算：https://127.0.0.1:5173/、http://localhost:5173/、http://0.0.0.0:5173/、\
+            http://10.0.0.5:5173/、http://example.com:5173/、http://127.0.0.1/、\
+            http://127.0.0.1:0/、http://u:p@127.0.0.1:5173/、http://127.0.0.1:70000/";
+        let got = list_dev_servers(&[task("t1", 1_700_000_000_000, text)], 10);
+        let urls: Vec<&str> = got.iter().map(|s| s.url.as_str()).collect();
+        assert_eq!(
+            urls,
+            vec![
+                "http://127.0.0.1:5173/",
+                "http://[::1]:8080/",
+                "http://127.0.0.1:3000/app"
+            ],
+            "{got:?}"
+        );
+        assert_eq!(got[0].task_id, "t1");
+        assert_eq!(got[0].task_title, "bot:test:t1");
+        assert_eq!(got[0].created_at, 1_700_000_000_000);
+
+        // 方案 / 端口 / userinfo 的直接判定（扫描器本身只起步于 `http://`）。
+        assert_eq!(loopback_url("https://127.0.0.1:5173/"), None);
+        assert_eq!(
+            loopback_url("http://127.0.0.1:5173"),
+            Some("http://127.0.0.1:5173/".into())
+        );
+        assert_eq!(loopback_url("http://127.0.0.1:80/"), None);
+        assert_eq!(loopback_url("http://u:p@127.0.0.1:5173/"), None);
+        // 句末标点由扫描器去掉，URL 本体不受污染。
+        assert_eq!(
+            dev_server_candidates("见 http://127.0.0.1:5173/。"),
+            vec!["http://127.0.0.1:5173/".to_string()]
+        );
+    }
+
+    #[test]
+    fn dedupes_and_caps_dev_servers() {
+        let mut failed = task("failed", 9_000, "http://127.0.0.1:9999/");
+        failed.state = TaskState::Failed;
+        let tasks = vec![
+            task("newer", 3_000, "https://127.0.0.1:8080/"),
+            task("new", 2_000, "http://127.0.0.1:5173/"),
+            task(
+                "old",
+                1_000,
+                "http://127.0.0.1:5173/ 和 http://127.0.0.1:3000/",
+            ),
+            failed,
+        ];
+        let got = list_dev_servers(&tasks, 10);
+        assert_eq!(got.len(), 2, "{got:?}");
+        assert_eq!(got[0].task_id, "new");
+        assert_eq!(got[0].url, "http://127.0.0.1:5173/");
+        assert_eq!(got[1].task_id, "old");
+        assert_eq!(got[1].url, "http://127.0.0.1:3000/");
+        assert_eq!(list_dev_servers(&tasks, 1).len(), 1);
     }
 }

@@ -310,6 +310,56 @@ final class PallyBridgeComponent: NSObject, NshComponent {
                     self.ctx.emit("fedShareResult", json)
                 }
             }
+        case "previewArtifact":
+            // 宿主原生预览（模块拿不到 `webview` 能力，只能请宿主打开）：
+            // `{ path }` = 工作区里的 HTML 产物；`{ url }` = agent 本地 dev server
+            // （loopback http）。两者只能给一个；校验全在宿主侧做，失败只记日志不崩。
+            let rawURL = args?["url"] as? String
+            let rawPath = args?["path"] as? String
+            if rawURL != nil, rawPath != nil {
+                NSLog("pally: previewArtifact 只能二选一（path / url）")
+                return
+            }
+            if let rawURL {
+                do {
+                    let url = try Self.validatedPreviewOrigin(rawURL)
+                    DispatchQueue.main.async {
+                        self.presenter?.present(
+                            PreviewViewController(url: url), animated: true
+                        )
+                    }
+                } catch {
+                    NSLog("pally: previewArtifact 失败：\(error.localizedDescription)")
+                }
+                return
+            }
+            guard let raw = rawPath, !raw.isEmpty else {
+                NSLog("pally: previewArtifact 缺少 path")
+                return
+            }
+            IPCClient.shared.resources { [weak self] result in
+                guard let self else { return }
+                switch result {
+                case .failure(let e):
+                    NSLog("pally: previewArtifact 取 work_dir 失败：\(e.message)")
+                case .success(let data):
+                    let storage = (data["storage"] as? [String: Any]) ?? [:]
+                    guard let workDir = storage["work_dir"] as? String, !workDir.isEmpty else {
+                        NSLog("pally: previewArtifact 失败：CLI 未提供 storage.work_dir")
+                        return
+                    }
+                    do {
+                        let url = try Self.validatedPreviewURL(path: raw, workDir: workDir)
+                        DispatchQueue.main.async {
+                            self.presenter?.present(
+                                PreviewViewController(fileURL: url), animated: true
+                            )
+                        }
+                    } catch {
+                        NSLog("pally: previewArtifact 失败：\(error.localizedDescription)")
+                    }
+                }
+            }
         case "weather":
             // 天气是 CLI 侧的结构化事实（open-meteo）：模块发指令，宿主取数，
             // 结果按 `weatherResult` 事件回给模块。
@@ -373,6 +423,90 @@ final class PallyBridgeComponent: NSObject, NshComponent {
               let json = String(data: data, encoding: .utf8) else { return }
         ctx.emit("weatherResult", json)
     }
+
+    /// 预览文件的四道校验：绝对路径 → canonicalize 后落在 `work_dir` 内 →
+    /// 普通文件 → `.html`/`.htm` → ≤20 MiB。任何一条不满足就抛错，
+    /// 调用方只记日志（不崩、不给模块反馈）。
+    private static func validatedPreviewURL(path: String, workDir: String) throws -> URL {
+        let fail: (String) -> NSError = { NSError(
+            domain: "dev.pally.preview",
+            code: 1,
+            userInfo: [NSLocalizedDescriptionKey: $0]
+        ) }
+        guard path.hasPrefix("/") else {
+            throw fail("路径必须是绝对路径：\(path)")
+        }
+        let url = URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath()
+        let base = URL(fileURLWithPath: workDir).standardizedFileURL.resolvingSymlinksInPath()
+        guard isInside(url, of: base) else {
+            throw fail("路径不在工作区（\(base.path)）内：\(path)")
+        }
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir),
+              !isDir.boolValue
+        else {
+            throw fail("不是普通文件：\(path)")
+        }
+        let ext = url.pathExtension.lowercased()
+        guard ext == "html" || ext == "htm" else {
+            throw fail("只支持 .html/.htm（收到 .\(ext)）：\(path)")
+        }
+        let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
+        let size = (attrs[.size] as? NSNumber)?.intValue ?? 0
+        let limit = 20 * 1024 * 1024
+        guard size <= limit else {
+            throw fail("文件超过 20 MiB（\(size) 字节）：\(path)")
+        }
+        return url
+    }
+
+    /// URL 模式的校验：`http`（不是 https）→ host 必须是 loopback **字面量**
+    /// （`127.0.0.1` / `::1`；拒绝 `localhost`、`0.0.0.0`、局域网 IP、DNS 名）
+    /// → 端口显式且 1...65535 → 不允许 user/password。任何一条不满足就抛错，
+    /// 调用方只记日志（不崩、不给模块反馈）。
+    private static func validatedPreviewOrigin(_ raw: String) throws -> URL {
+        let fail: (String) -> NSError = { NSError(
+            domain: "dev.pally.preview",
+            code: 2,
+            userInfo: [NSLocalizedDescriptionKey: $0]
+        ) }
+        guard let comps = URLComponents(string: raw) else {
+            throw fail("不是合法的 URL：\(raw)")
+        }
+        guard comps.scheme?.lowercased() == "http" else {
+            throw fail("只支持 http loopback（收到 \(comps.scheme ?? "无 scheme")）：\(raw)")
+        }
+        guard comps.user == nil, comps.password == nil else {
+            throw fail("URL 不允许带 user/password：\(raw)")
+        }
+        // URLComponents 的 IPv6 host 带方括号（`[::1]`），去掉再比字面量。
+        var host = (comps.host ?? "").lowercased()
+        if host.hasPrefix("["), host.hasSuffix("]") {
+            host = String(host.dropFirst().dropLast())
+        }
+        guard host == "127.0.0.1" || host == "::1" else {
+            throw fail("只允许 loopback 地址（127.0.0.1 / ::1）：\(raw)")
+        }
+        guard let port = comps.port, (1...65535).contains(port) else {
+            throw fail("端口必须显式给出（1...65535）：\(raw)")
+        }
+        var canonical = comps
+        canonical.scheme = "http"
+        canonical.port = port
+        guard let url = canonical.url else {
+            throw fail("URL 无法规范化：\(raw)")
+        }
+        return url
+    }
+
+    /// `url` 是否落在目录 `dir` 内（不含 dir 本身）。
+    private static func isInside(_ url: URL, of dir: URL) -> Bool {
+        let file = url.standardizedFileURL.resolvingSymlinksInPath().pathComponents
+        let base = dir.standardizedFileURL.resolvingSymlinksInPath().pathComponents
+        guard file.count > base.count else { return false }
+        return Array(file.prefix(base.count)) == base
+    }
+
     private func poll() {
         guard !polling else { return }
         polling = true

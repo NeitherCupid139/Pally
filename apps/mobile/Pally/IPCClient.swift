@@ -755,6 +755,17 @@ final class IPCClient {
         }
     }
 
+    /// `GET /v1/resources` —— 这台机器上的资源事实（只读）。
+    /// `storage.work_dir` 是宿主预览产物时的工作区边界（CLI 侧新增字段）。
+    func resources(completion: @escaping (Result<[String: Any], IPCError>) -> Void) {
+        request("GET", "v1/resources", nativeOnly: false) { result in
+            switch result {
+            case .failure(let e): completion(.failure(e))
+            case .success(let obj): completion(.success((obj["data"] as? [String: Any]) ?? [:]))
+            }
+        }
+    }
+
     /// `GET /v1/weather?city=&days=` —— 只读天气事实（CLI 侧聚合 open-meteo）。
     /// 会话鉴权即可（非原生专用）：模块要看的天气数据没有特权。
     func weather(

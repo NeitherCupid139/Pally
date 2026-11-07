@@ -255,7 +255,13 @@ export interface LiveResources {
   model: { provider: string; model: string; base_url: string | null; offline: boolean }
   plugins: { id: string; version: string; requires: string[]; provides: string[]; hooks: string[]; disabled: boolean }[]
   tools: { name: string; declared_risk: string; retryable: boolean }[]
-  storage: { data_dir: string; db_bytes: number | null; retention_days: number }
+  storage: {
+    data_dir: string
+    /** 工作区绝对路径：宿主侧 `previewArtifact` 用它做路径校验（模块不读）。 */
+    work_dir: string
+    db_bytes: number | null
+    retention_days: number
+  }
   relay: string | null
 }
 
@@ -276,6 +282,18 @@ export interface LiveDeliverable {
 
 /** null = 还没有宿主 / 端点失败；[] = 确实没有交付文件。 */
 export const liveDeliverables = signal<LiveDeliverable[] | null>(null)
+/** CLI `GET /v1/deliverables` 的 `dev_servers` 段：任务起的本机预览服务
+ *  （`pally` 在任务里跑起 dev server 时登记；url 是 loopback 地址）。 */
+export interface LiveDevServer {
+  /** 本机预览地址（是否放行由宿主校验，模块只转发）。 */
+  url: string
+  task_id: string
+  task_title: string
+  created_at: number
+}
+
+/** null = 还没有宿主 / 端点失败；[] = 确实没有开发预览服务。 */
+export const liveDevServers = signal<LiveDevServer[] | null>(null)
 
 // ---------- 模型配置一键导入（P0.13）----------
 
@@ -471,7 +489,10 @@ export function PallyBridgeView() {
           }
           resources?: LiveResources
           account?: LiveAccount
-          deliverables?: { files?: LiveDeliverable[] } | LiveDeliverable[] | null
+          deliverables?:
+            | { files?: LiveDeliverable[]; dev_servers?: LiveDevServer[] }
+            | LiveDeliverable[]
+            | null
           connectors?: { connectors?: { id?: string; connected?: boolean }[] }
         }
         const rawTasks = s.tasks
@@ -615,9 +636,14 @@ export function PallyBridgeView() {
           }
         }
         if (s.deliverables === null) {
-          liveDeliverables.set(null)
+          if (liveDeliverables() !== null) liveDeliverables.set(null)
+          if (liveDevServers() !== null) liveDevServers.set(null)
         } else if (s.deliverables) {
-          const files = Array.isArray(s.deliverables) ? s.deliverables : s.deliverables.files
+          // 旧快照的 `deliverables` 是裸数组（只有文件）；新形状带 `dev_servers`。
+          const rawDeliverables = s.deliverables
+          const files: LiveDeliverable[] | undefined = Array.isArray(rawDeliverables)
+            ? rawDeliverables
+            : rawDeliverables.files
           if (
             Array.isArray(files) &&
             (!Array.isArray(liveDeliverables()) ||
@@ -627,6 +653,19 @@ export function PallyBridgeView() {
               ))
           ) {
             liveDeliverables.set(files)
+          }
+          const servers: LiveDevServer[] | undefined = Array.isArray(rawDeliverables)
+            ? []
+            : rawDeliverables.dev_servers
+          if (
+            Array.isArray(servers) &&
+            (!Array.isArray(liveDevServers()) ||
+              liveDevServers()!.length !== servers.length ||
+              liveDevServers()!.some(
+                (d, i) => d.url !== servers[i]?.url || d.created_at !== servers[i]?.created_at,
+              ))
+          ) {
+            liveDevServers.set(servers)
           }
         }
         const connectorList = Array.isArray(s.connectors?.connectors)
@@ -858,7 +897,8 @@ export function bridgeCommand(
     | "accountReopenLogin"
     | "accountLoginCancel"
     | "accountLogout"
-    | "weather",
+    | "weather"
+    | "previewArtifact",
   args?: unknown,
 ) {
   ref?.command?.(name, args)

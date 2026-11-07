@@ -262,12 +262,19 @@ export interface WeatherView {
  *   GET  /v1/resources                     -> { model, plugins: PluginInfo[], tools: ToolInfo[], storage, relay }
  *        model    = { provider, model, base_url: string | null, offline }
  *        ToolInfo = { name, declared_risk: Risk, retryable }
- *        storage  = { data_dir, db_bytes: number | null, retention_days }
+ *        storage  = { data_dir, work_dir, db_bytes: number | null, retention_days }
+ *                   work_dir 是绝对路径（宿主 previewArtifact 校验「预览文件必须
+ *                   落在工作区内」就用它；模块侧不需要读）
  *        relay    = string | null                         // 出站 Relay 基址，无则 null
  *
  * 交付文件（最近任务最终回复里引用、且在工作区里产出的文件；生成脚本等过程文件不列）：
  *   GET  /v1/deliverables?limit=           -> { files: Deliverable[] }
  *        Deliverable = { path, name, dir, bytes, task_id, task_title, created_at }
+ *        v1 加法：响应同时带 dev_servers，完整形状是
+ *        { files: Deliverable[], dev_servers: DevServer[] }
+ *        DevServer = { url, task_id, task_title, created_at }
+ *        dev_servers 只收任务最终回复里的回环字面地址（http://127.0.0.1:<port>/ 或
+ *        http://[::1]:<port>/，显式端口）；localhost / 0.0.0.0 / 局域网 / https 不列。
  *
  * 天气（只读，需鉴权，非原生专用；数据源 Open-Meteo，免 Key）：
  *   GET  /v1/weather?city=<urlencoded>&days=<1..7>   -> WeatherView

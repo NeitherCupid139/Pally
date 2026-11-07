@@ -22,9 +22,28 @@ objc2 = "0.6"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
 	"std",
 	"NSToolbar",
+	"NSWindow",
 	"objc2-core-foundation",
 ] }
 objc2-core-foundation = "0.3.2"
+# 宿主侧预览窗口（`preview.rs`）：任务产物的 HTML 走**宿主原生** WKWebView，
+# 模块侧不授予 `webview` 能力（`shared/host-capabilities.json` 不动）。
+# 只开后缀用得到的 feature，`default-features = false`：默认集会拉
+# DOM / WebViewLegacy / objc2-javascript-core 一整片（宿主一个都用不上）。
+objc2-web-kit = { version = "0.3.2", default-features = false, features = [
+	"std",
+	"block2",
+	"objc2-app-kit",
+	"objc2-core-foundation",
+	"WKNavigation",
+	"WKNavigationAction",
+	"WKNavigationDelegate",
+	"WKWebView",
+	"WKWebViewConfiguration",
+] }
+# 预览窗口的导航决策块（`WKNavigationDelegate` 的 decisionHandler 是 block2
+# 的 `DynBlock`）：与 objc2-web-kit 的 `block2` 依赖同版本（>=0.6.1, <0.8）。
+block2 = "0.6"
 dispatch2 = "0.3"
 serde_json = "1"
 ureq = { version = "2", default-features = false, features = ["tls"] }

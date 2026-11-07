@@ -16,6 +16,9 @@ mod ipc;
 mod limits;
 mod packages;
 mod panels;
+// 宿主侧 HTML 预览（原生 WKWebView）：模块只有「请宿主预览这个文件」的意图
+// （`bridge.rs` 的 `previewArtifact`），不授予 `webview` 能力。
+mod preview;
 
 use nsh_engine::{parse_capabilities, App, Bundle, Policy};
 use nsh_platform_macos::objc2::rc::Retained;

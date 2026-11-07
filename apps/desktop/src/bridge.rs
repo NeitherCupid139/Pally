@@ -22,7 +22,7 @@ use nsh_platform_macos::objc2_foundation::{NSPoint, NSRect, NSSize};
 use nsh_platform_macos::{ComponentContext, NativeComponent};
 use serde_json::json;
 
-use crate::{ipc, panels};
+use crate::{ipc, panels, preview};
 
 const COMPONENT_NAME: &str = "PallyBridge";
 
@@ -691,6 +691,74 @@ impl NativeComponent for PallyBridge {
                     }
                 });
             }
+            // 任务产物预览：模块只表达「请宿主预览这个文件 / 这个本机 dev
+            // server」，判定与开窗都在宿主（`preview.rs`：文件四道闸；URL 只
+            // 放行回环 http + 同 origin 导航）。失败**只记日志**：模块既拿不到
+            // webview 能力，也不需要一条错误气泡（它本来就只发了一次意图）。
+            "previewArtifact" => {
+                // `path` 与 `url` 二选一：两个都给（谁优先说不清）或都不给，
+                // 都算坏意图，直接丢弃。
+                match (args["path"].as_str(), args["url"].as_str()) {
+                    (Some(path), None) => {
+                        let path = path.to_string();
+                        // 校验要读 CLI（work_dir）与文件系统，不能在主线程跑；
+                        // 窗口创建由 `preview::open` 自己派发回主线程。
+                        std::thread::spawn(move || {
+                            if let Err(e) = preview::open(&path) {
+                                eprintln!("[preview] 拒绝预览 {path}：{e}");
+                            }
+                        });
+                    }
+                    (None, Some(url)) => {
+                        let url = url.to_string();
+                        // 校验是纯函数，但开窗仍是主线程动作；保持与文件模式
+                        // 同一姿势（后台线程进、主线程开窗）。
+                        std::thread::spawn(move || {
+                            if let Err(e) = preview::open_url(&url) {
+                                eprintln!("[preview] 拒绝预览 {url}：{e}");
+                            }
+                        });
+                    }
+                    _ => eprintln!("[preview] previewArtifact 必须且只能给出 path 或 url"),
+                }
+            }
+            // 天气（P2.x）：模块附的 ` ```weather {"city":"上海","days":3} ``` `
+            // 指令落到这里。壳只转发查询、原样回数据；查不到 / 网络失败都
+            // 按 `ok:false` + CLI 的真实错误文本回填（不静默）。
+            "weather" => {
+                let Some(request_id) = args["requestId"].as_str().map(str::to_string) else {
+                    eprintln!("[weather] 缺少 requestId：事件无法配对，丢弃");
+                    return;
+                };
+                let Some(city) = args["city"].as_str().map(str::to_string) else {
+                    let payload = json!({
+                        "ok": false,
+                        "requestId": request_id,
+                        "error": "缺少 city 参数",
+                    });
+                    self.ctx.emit(
+                        "weatherResult",
+                        serde_json::Value::String(payload.to_string()),
+                    );
+                    return;
+                };
+                let days = args["days"].as_u64().unwrap_or(1).clamp(1, 7);
+                let ctx = self.ctx.clone();
+                std::thread::spawn(move || {
+                    let payload = match fetch_weather(&city, days) {
+                        Ok(data) => json!({ "ok": true, "requestId": request_id, "data": data }),
+                        Err(e) => json!({ "ok": false, "requestId": request_id, "error": e }),
+                    };
+                    // 命令在主线程到达、请求在后台线程做：结果回主线程 emit，
+                    // 与其它命令的「事件只从主线程发」保持一致。
+                    dispatch2::DispatchQueue::main().exec_async(move || {
+                        ctx.emit(
+                            "weatherResult",
+                            serde_json::Value::String(payload.to_string()),
+                        );
+                    });
+                });
+            }
             _ => {}
         }
     }
@@ -946,6 +1014,30 @@ fn fetch_approval(id: &str) -> Option<serde_json::Value> {
         .cloned()
 }
 
+/// `GET /v1/weather?city=…&days=…` —— 只转发查询，天气数据由 CLI 取
+/// （open-meteo）并整理成 `WeatherView`；壳不解释温度、不猜单位。
+fn fetch_weather(city: &str, days: u64) -> Result<serde_json::Value, String> {
+    let ep = ipc::Endpoint::discover()?;
+    let path = format!("/v1/weather?city={}&days={days}", encode_query(city));
+    let mut res = ipc::request(&ep, "GET", &path, None, false)?;
+    Ok(res["data"].take())
+}
+
+/// query 参数的最小百分号编码：`city` 是任意用户文本（中文、空格、`&`、`#`
+/// 都可能出现），原样拼进 URL 会把参数切断。
+fn encode_query(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for byte in raw.as_bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(*byte as char);
+            }
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
+}
+
 /// 稳定字符串哈希（DefaultHasher 算法在同一 Rust 版本内确定）。
 /// 只用于**幂等键**命名，不用作安全凭证。
 fn stable_hash(s: &str) -> u64 {
@@ -1071,7 +1163,16 @@ mod bridge_tests {
                 "storage": { "data_dir": "/tmp/x", "db_bytes": 1, "retention_days": 30 },
                 "relay": null,
             }),
-            "/v1/deliverables" => json!({ "files": [{ "name": "report.pdf", "bytes": 3 }] }),
+            // 交付段是 `{ files, dev_servers }` 整包透传（CLI 负责判定口径）。
+            "/v1/deliverables" => json!({
+                "files": [{ "name": "report.pdf", "bytes": 3 }],
+                "dev_servers": [{
+                    "url": "http://127.0.0.1:5173/",
+                    "task_id": "t1",
+                    "task_title": "示例",
+                    "created_at": 1761000000000_i64,
+                }],
+            }),
             _ => json!({ "unexpected": p }),
         };
         json!({ "status": "ok", "data": data, "schema_version": 1 }).to_string()
@@ -1137,6 +1238,13 @@ mod bridge_tests {
         assert_eq!(snap["connectors"]["connectors"][0]["id"], "mail", "{snap}");
 
         assert_eq!(snap["deliverables"]["files"][0]["name"], "report.pdf");
+        // `dev_servers` 与 `files` 同段透传：宿主不重判 URL（CLI 已按回环闸门
+        // 过滤），界面点开时再经 `previewArtifact { url }` 过宿主闸门。
+        assert_eq!(
+            snap["deliverables"]["dev_servers"][0]["url"],
+            "http://127.0.0.1:5173/"
+        );
+        assert_eq!(snap["deliverables"]["dev_servers"][0]["task_id"], "t1");
         let seen = handle.join().expect("server thread");
         assert_eq!(seen.len(), 12, "应请求十二个端点：{seen:?}");
         assert!(

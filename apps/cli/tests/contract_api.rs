@@ -248,6 +248,12 @@ async fn resources_view_reports_machine_facts_without_secrets() {
         assert!(t["retryable"].is_boolean());
     }
     assert!(d["storage"]["data_dir"].is_string());
+    // 宿主 previewArtifact 用绝对 work_dir 校验「预览文件必须落在工作区内」。
+    let work_dir = d["storage"]["work_dir"].as_str().expect("work_dir 字符串");
+    assert!(
+        std::path::Path::new(work_dir).is_absolute(),
+        "work_dir 必须是绝对路径：{work_dir}"
+    );
     assert!(d["storage"]["retention_days"].is_number());
     let text = v.to_string();
     for forbidden in ["api_key", "secret", "token"] {
@@ -280,7 +286,12 @@ async fn deliverables_list_only_files_the_final_reply_delivers() {
     let mut task = Task::new("bot:test:季度报表", "生成季度报表");
     task.state = TaskState::Succeeded;
     task.created_at = created_at;
-    task.result = Some("已生成 `report.pdf`".into());
+    // 最终回复同时给出回环 dev server 地址与应被排除的变体。
+    task.result = Some(
+        "已生成 `report.pdf`，本地预览：[打开](http://127.0.0.1:5173/)\
+         （http://localhost:5173/ 与 https://127.0.0.1:8443/ 不算）"
+            .into(),
+    );
     rt.store.insert_task(&task).expect("insert task");
 
     let (status, v) = http(&addr, "GET", "/v1/deliverables", &token, None, false).await;
@@ -295,6 +306,17 @@ async fn deliverables_list_only_files_the_final_reply_delivers() {
         !v.to_string().contains("gen.py"),
         "过程脚本不应出现在交付文件里：{v}"
     );
+
+    // dev_servers：只留回环字面地址 + 显式端口的那一条。
+    let servers = v["data"]["dev_servers"].as_array().expect("dev_servers");
+    assert_eq!(servers.len(), 1, "{v}");
+    assert_eq!(servers[0]["url"], "http://127.0.0.1:5173/");
+    assert_eq!(servers[0]["task_id"], task.id);
+    assert_eq!(servers[0]["task_title"], task.title);
+    assert_eq!(servers[0]["created_at"], created_at);
+    let text = v.to_string();
+    assert!(!text.contains("localhost"), "localhost 不应列：{v}");
+    assert!(!text.contains("https://"), "https 地址不应列：{v}");
 
     // 无鉴权必须拒。
     let (status, _) = http(&addr, "GET", "/v1/deliverables", "wrong", None, false).await;
