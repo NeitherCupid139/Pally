@@ -36,6 +36,8 @@ pub struct Server {
     /// 离线模式（`pally serve --offline`）：IPC 触发的任务用 faux provider。
     /// 之前这个全局标志被 `serve` 丢掉了，标志写着「使用 faux provider」却毫无作用。
     pub offline: bool,
+    /// 天气数据源（`None` = 默认 Open-Meteo）；测试可注入假实现。
+    weather_fetcher: Option<crate::tools::weather::WeatherFetcher>,
 }
 
 impl Server {
@@ -46,6 +48,7 @@ impl Server {
             runtime,
             token,
             offline: false,
+            weather_fetcher: None,
         }
     }
 
@@ -53,6 +56,20 @@ impl Server {
     pub fn with_offline(mut self, offline: bool) -> Self {
         self.offline = offline;
         self
+    }
+
+    /// 注入天气数据源（测试用；生产走 Open-Meteo）。
+    ///
+    /// 有了它，契约测试可以在**不联网**的前提下断言 `/v1/weather` 的形状。
+    pub fn with_weather_fetcher(mut self, fetcher: crate::tools::weather::WeatherFetcher) -> Self {
+        self.weather_fetcher = Some(fetcher);
+        self
+    }
+
+    fn weather_fetcher(&self) -> crate::tools::weather::WeatherFetcher {
+        self.weather_fetcher
+            .clone()
+            .unwrap_or_else(crate::tools::weather::default_fetcher)
     }
 
     /// 启动监听。返回实际地址（端口可能由内核分配）。
@@ -153,11 +170,13 @@ impl Server {
     }
 
     pub fn router(self) -> Router {
+        let weather_fetcher = self.weather_fetcher();
         let state = Arc::new(ApiState {
             runtime: self.runtime,
             offline: self.offline,
             login_task: tokio::sync::Mutex::new(None),
             oauth_task: tokio::sync::Mutex::new(None),
+            weather_fetcher,
         });
         Router::new()
             .route("/v1/health", get(health))
@@ -206,6 +225,7 @@ impl Server {
             .route("/v1/model/import/scan", get(model_import_scan))
             .route("/v1/model/import/apply", post(model_import_apply))
             .route("/v1/model/profiles", get(model_profiles))
+            .route("/v1/weather", get(weather_view))
             .route("/v1/policy/evaluate", post(policy_evaluate))
             .route("/v1/connector/mail/list", get(connector_mail_list))
             .route(
@@ -235,6 +255,8 @@ pub struct ApiState {
     /// 正在等待浏览器回环回调的第三方邮箱授权任务（`oauth-browser`）。
     /// 重新发起 = 取消上一次等待，避免两个回环监听抢着写 Keychain。
     oauth_task: tokio::sync::Mutex<Option<tokio::task::AbortHandle>>,
+    /// 天气数据源（`GET /v1/weather` 用；默认 Open-Meteo，测试可注入假实现）。
+    pub weather_fetcher: crate::tools::weather::WeatherFetcher,
 }
 
 // ---------------------------------------------------------------------------
@@ -506,6 +528,41 @@ async fn resources_view(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiRe
         },
         "relay": cfg.relay,
     }))
+}
+
+#[derive(serde::Deserialize)]
+struct WeatherQuery {
+    /// 城市名（URL 编码）。
+    city: Option<String>,
+    /// 预报天数；钳到 `1..=7`。
+    days: Option<i64>,
+}
+
+/// `GET /v1/weather?city=&days=` —— 天气的结构化事实（天气卡片的数据源）。
+///
+/// **只读**：城市名只发给 `open-meteo.com`（地理编码 + 预报），不带 Key、
+/// 不带身份。查不到城市 / 网络不可达都**如实报错**，不编造数据。
+///
+/// 鉴权同普通接口（非原生专用）：宿主壳与模块都可读。
+async fn weather_view(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Query(q): Query<WeatherQuery>,
+) -> ApiResult {
+    let city = q.city.as_deref().map(str::trim).unwrap_or("").to_string();
+    if city.is_empty() {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            "缺少 city 参数",
+        ));
+    }
+    let days = q
+        .days
+        .unwrap_or(1)
+        .clamp(1, crate::tools::weather::MAX_DAYS);
+    let view = (st.weather_fetcher)(city, days).await.map_err(internal)?;
+    api_ok(view)
 }
 
 #[derive(serde::Deserialize)]
@@ -2545,6 +2602,7 @@ pub fn contract_skeleton() -> &'static str {
 //   GET  /v1/plugins
 //   GET  /v1/resources
 //   GET  /v1/deliverables
+//   GET  /v1/weather?city=&days=            （天气；只读，需鉴权，非原生专用）
 //   GET  /v1/approval/list   POST /v1/approval/decide
 //   GET  /v1/secret/status   POST /v1/secret/set | /v1/secret/clear
 //   POST /v1/device/register | /v1/device/revoke | /v1/device/heartbeat | /v1/device/pubkey
@@ -2701,6 +2759,43 @@ export interface SyncAcked {
   position: number
 }
 
+/** 天气（`GET /v1/weather`）—— 只读，需鉴权，非原生专用；数据源 Open-Meteo，免 Key */
+export type WeatherIcon = "sun" | "cloud" | "rain" | "bolt"
+export type WeatherSky = "clear" | "cloudy" | "rain" | "storm"
+
+export interface WeatherCurrent {
+  /** 数值缺失为 null（不编造） */
+  temp: number | null
+  feels_like: number | null
+  humidity: number | null
+  wind_kph: number | null
+  /** WMO 天气码 */
+  code: number | null
+  /** 中文短描述，如「雷阵雨」 */
+  text: string
+}
+
+export interface WeatherDay {
+  /** 「11 月 7 日」 */
+  day: string
+  /** 「今天」/「周五」 */
+  tab: string
+  icon: WeatherIcon
+  sky: WeatherSky
+  cond: string
+  /** 当天用实况温度（缺省用当日最高），未来天用 hi */
+  t: number
+  hi: number
+  lo: number
+}
+
+export interface WeatherView {
+  place: string
+  source: "open-meteo"
+  current: WeatherCurrent
+  days: WeatherDay[]
+}
+
 /**
  * 原生专用接口（宿主壳请求时带 `x-pally-native: 1`）：
  *   POST /v1/approval/decide   ApprovalDecide  -> ApprovalView
@@ -2760,6 +2855,13 @@ export interface SyncAcked {
  * 交付文件（最近任务最终回复里引用、且在工作区里产出的文件；生成脚本等过程文件不列）：
  *   GET  /v1/deliverables?limit=           -> { files: Deliverable[] }
  *        Deliverable = { path, name, dir, bytes, task_id, task_title, created_at }
+ *
+ * 天气（只读，需鉴权，非原生专用；数据源 Open-Meteo，免 Key）：
+ *   GET  /v1/weather?city=<urlencoded>&days=<1..7>   -> WeatherView
+ *        缺 days = 1；超出 1..=7 钳到边界；city 为空 → 400 bad_request；
+ *        查不到城市 / 网络失败 → err（internal，message 如实带原因）；
+ *        形状见上方 WeatherView / WeatherCurrent / WeatherDay 三个 interface
+ *        （数值缺失一律 null，不编造）。
  *
  * 主动服务建议（P1.4/P1.5，仅 [proactive] enabled 时有内容）：
  *   GET  /v1/suggest/list?limit=             -> SuggestionView[]

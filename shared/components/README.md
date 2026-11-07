@@ -47,7 +47,6 @@ src/
   GlassMenu.tsx             # 玻璃菜单
   GlassSheet.tsx            # 玻璃底部面板
   PrismaticBackground.tsx   # 全息棱镜 WGSL 着色器背景（+ `shaderSupported`）
-  intelligent-ui.tsx        # 智能 UI 卡渲染层（OpenUI Lang 声明的组件组合）
   index.ts                  # 统一出口
 
   kit/                      # Pally Kit 组件套件

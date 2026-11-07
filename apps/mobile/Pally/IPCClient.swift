@@ -755,6 +755,24 @@ final class IPCClient {
         }
     }
 
+    /// `GET /v1/weather?city=&days=` —— 只读天气事实（CLI 侧聚合 open-meteo）。
+    /// 会话鉴权即可（非原生专用）：模块要看的天气数据没有特权。
+    func weather(
+        city: String,
+        days: Int,
+        completion: @escaping (Result<[String: Any], IPCError>) -> Void
+    ) {
+        // 城市名可能是中文或带空格：只留 ASCII 字母数字，其余按 UTF-8 百分号编码。
+        let allowed = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
+        let encoded = city.addingPercentEncoding(withAllowedCharacters: allowed) ?? city
+        request("GET", "v1/weather?city=\(encoded)&days=\(days)", nativeOnly: false) { result in
+            switch result {
+            case .failure(let e): completion(.failure(e))
+            case .success(let obj): completion(.success((obj["data"] as? [String: Any]) ?? [:]))
+            }
+        }
+    }
+
     /// 快照（任务 + 待审批）的 JSON 字符串——宿主桥 `emit("snapshot", …)` 的载荷。
     /// 任一请求失败都返回失败；CLI 未运行时轮询方静默跳过。
     func snapshot(completion: @escaping (Result<String, IPCError>) -> Void) {

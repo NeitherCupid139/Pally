@@ -310,6 +310,24 @@ final class PallyBridgeComponent: NSObject, NshComponent {
                     self.ctx.emit("fedShareResult", json)
                 }
             }
+        case "weather":
+            // 天气是 CLI 侧的结构化事实（open-meteo）：模块发指令，宿主取数，
+            // 结果按 `weatherResult` 事件回给模块。
+            let requestId = (args?["requestId"] as? String) ?? ""
+            guard let city = args?["city"] as? String, !city.isEmpty else {
+                emitWeather(["ok": false, "requestId": requestId, "error": "缺少城市名"])
+                return
+            }
+            let days = ((args?["days"] as? NSNumber)?.intValue).map { min(max($0, 1), 7) } ?? 1
+            IPCClient.shared.weather(city: city, days: days) { [weak self] result in
+                guard let self else { return }
+                switch result {
+                case .failure(let e):
+                    self.emitWeather(["ok": false, "requestId": requestId, "error": e.message])
+                case .success(let data):
+                    self.emitWeather(["ok": true, "requestId": requestId, "data": data])
+                }
+            }
         default:
             NSLog("pally: 未知桥命令 \(name)（UI 与壳不一致）")
         }
@@ -349,6 +367,12 @@ final class PallyBridgeComponent: NSObject, NshComponent {
         ctx.emit("connectorResult", json)
     }
 
+    /// 回一帧天气结果给模块（`weatherResult` 事件，JSON 字符串）。
+    private func emitWeather(_ payload: [String: Any]) {
+        guard let data = try? JSONSerialization.data(withJSONObject: payload),
+              let json = String(data: data, encoding: .utf8) else { return }
+        ctx.emit("weatherResult", json)
+    }
     private func poll() {
         guard !polling else { return }
         polling = true

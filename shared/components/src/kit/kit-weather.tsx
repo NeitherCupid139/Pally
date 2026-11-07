@@ -19,9 +19,9 @@
 //   不是删掉的动效。
 // 5. 图标用本仓库的 lucide 图标表（`Icons`），不内联 SVG：sun / cloud / zap
 //   三个名字已在 `icons-used.ts`，rain 沿用原组件的做法（cloud + 三滴雨）。
-// 6. 组件只渲染，不取数：`days` 由调用方给真实数据。OpenUI Lang 里模型用
-//   `WeatherCard(城市, 预报数组)` 一次调用把工具结果填进来，不再用通用
-//   Card / Text 拼天气卡。画廊的示例数据只存在于 `apps/gallery`。
+// 6. 组件只渲染，不取数：`days` 由调用方给真实数据。任务结果里的
+//   `weather` 指令由宿主的 `GET /v1/weather` 换成 `WeatherView`，再直接
+//   交给本组件；画廊的示例数据只存在于 `apps/gallery`。
 //
 // 原 CSS 的 `@motion` 契约（数值逐条落地在 WX_MOTION）：
 //  [Tabs sliding] 250ms / cubic-bezier(0.22,1,0.36,1)
@@ -233,7 +233,7 @@ const WX_DAY: TextStyle = { fontSize: 12, lineHeight: 16, color: WX.muted, numbe
 const WX_TEMP: TextStyle = { fontSize: 60, lineHeight: 70, fontWeight: "500", color: WX.fg };
 const WX_COND: TextStyle = { fontSize: 13, lineHeight: 20, color: WX.fg };
 const WX_HL: TextStyle = { fontSize: 12, lineHeight: 16, color: WX.muted };
-const WX_TAB_LABEL: TextStyle = { fontSize: 12, lineHeight: 16, fontWeight: "500" };
+const WX_TAB_LABEL: TextStyle = { fontSize: 12, lineHeight: 16, fontWeight: "500", maxWidth: "100%", numberOfLines: 1 };
 
 // ---------------------------------------------------------------------------
 // 小工具
@@ -287,6 +287,8 @@ export function WeatherCard(props: {
 }) {
 	const days = props.days;
 	if (days.length === 0) return <View testID={props.testID} style={WX_CARD} />;
+	// 只有一天时没有可切换的内容，不渲染标签条。
+	const tabbed = days.length > 1;
 
 	const initial = Math.min(Math.max(props.initial ?? 0, 0), days.length - 1);
 	const active = signal(initial);
@@ -445,7 +447,6 @@ export function WeatherCard(props: {
 	let morphTimer = 0;
 
 	const origins = days.map(() => signal<number | null>(null));
-	const tabWidth = signal(0);
 	const pillX = createAnimatedValue(0);
 	const tone = days.map((_, i) => createAnimatedValue(i === initial ? 1 : 0));
 	let pillMounted = false;
@@ -477,7 +478,7 @@ export function WeatherCard(props: {
 		const i = active();
 		const xs = origins.map((o) => o());
 		const allMeasured = xs.every((x) => x !== null);
-		if (allMeasured && tabWidth() > 0) {
+		if (allMeasured) {
 			const x = xs[i]! - xs[0]!;
 			if (!pillMounted) {
 				pillX.set(x);
@@ -747,12 +748,28 @@ export function WeatherCard(props: {
 			</View>
 		);
 	};
+	// 胶囊挂在首个标签内（inset 0 + translateX，同 kit Tabs），与标签同一原点。
+	// 挂在标签条上会差一个内边距：absolute 的 left 从 padding 盒算起，标签却从内容盒开始。
+	const pill = (
+		<View
+			style={{
+				position: "absolute",
+				left: 0,
+				right: 0,
+				top: 0,
+				bottom: 0,
+				borderRadius: 12,
+				backgroundColor: WX.tabPill,
+				transform: [{ translateX: pillX }],
+				pointerEvents: "none",
+			}}
+		/>
+	);
 	const tab = (d: WeatherDay, i: number) => (
 		<View
 			style={{ flex: 1, position: "relative" }}
 			onLayout={({ bounds }) => {
 				if (origins[i]() !== bounds.origin.x) origins[i].set(bounds.origin.x);
-				if (tabWidth() !== bounds.size.width) tabWidth.set(bounds.size.width);
 			}}
 			onMouseEnter={() => {
 				if (active() !== i && !still) void tone[i].timing(1, { duration: WX_MOTION.tabsDur, easing: WX_MOTION.tabsEase });
@@ -761,6 +778,7 @@ export function WeatherCard(props: {
 				if (active() !== i && !still) void tone[i].timing(0, { duration: WX_MOTION.tabsDur, easing: WX_MOTION.tabsEase });
 			}}
 		>
+			{i === 0 && pill}
 			<Button
 				onPress={() => select(i)}
 				accessibilityLabel={`${d.day}，${d.cond}`}
@@ -793,7 +811,7 @@ export function WeatherCard(props: {
 				{WX_SKY_ORDER.map((key, k) => skyLayer(key, k))}
 			</View>
 
-			<View style={WX_BODY} role="group" accessibilityLabel={`${props.place} 天气预报`}>
+			<View style={tabbed ? WX_BODY : { ...WX_BODY, paddingBottom: 24 }} role="group" accessibilityLabel={`${props.place} 天气预报`}>
 				<Text style={WX_PLACE}>{props.place}</Text>
 				<View style={{ height: 16 }}>{dayName}</View>
 				<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, marginTop: 8 }}>
@@ -815,22 +833,11 @@ export function WeatherCard(props: {
 				</View>
 			</View>
 
-			<View style={WX_TABS} role="tablist">
-				<View
-					style={{
-						position: "absolute",
-						left: 0,
-						top: 3,
-						height: 48,
-						width: tabWidth(),
-						borderRadius: 12,
-						backgroundColor: WX.tabPill,
-						transform: [{ translateX: pillX }],
-						pointerEvents: "none",
-					}}
-				/>
-				{days.map((d, i) => tab(d, i))}
-			</View>
+			{tabbed && (
+				<View style={WX_TABS} role="tablist">
+					{days.map((d, i) => tab(d, i))}
+				</View>
+			)}
 		</View>
 	);
 }

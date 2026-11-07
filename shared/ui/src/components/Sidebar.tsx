@@ -32,8 +32,13 @@ export function preview(m?: Message): string {
     case "bot":
     case "system":
       return m.text
-    case "intelligent":
-      return m.title ?? "给你做了一张可交互的界面"
+    case "weather":
+      // 天气摘要是宿主回填后的真数据；没回来 / 失败时如实说。
+      if (m.state === "error") return `天气：${m.error ?? "获取失败"}`
+      if (m.state === "ready" && m.data) {
+        return `${m.data.place} · ${m.data.current.text || m.data.days[0]?.cond || "天气"}`
+      }
+      return `正在获取${m.city}的天气…`
   }
 }
 

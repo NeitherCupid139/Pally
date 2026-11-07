@@ -39,6 +39,46 @@ export interface Look {
   face: Face
 }
 
+/** 天气图标（CLI `weather` 端点的 `icon` 字段）。 */
+export type WeatherIcon = "sun" | "cloud" | "rain" | "bolt"
+/** 天空档（CLI `weather` 端点的 `sky` 字段；按 WMO 代码归类）。 */
+export type WeatherSky = "clear" | "cloudy" | "rain" | "storm"
+
+/** 一天的预报（`GET /v1/weather` 的 `days[i]`；数字都是真实工具结果）。 */
+export interface WeatherDayView {
+  /** 日名全称（「11 月 7 日」）。 */
+  day: string
+  /** 标签短名（「今天」/「周五」）。 */
+  tab: string
+  icon: WeatherIcon
+  sky: WeatherSky
+  /** 天气描述。 */
+  cond: string
+  /** 主显示温度：当天用实况（缺省用当日最高），未来天用当天最高。 */
+  t: number
+  hi: number
+  lo: number
+}
+
+/** 实况（`GET /v1/weather` 的 `current`；拿不到的数值是 null，不补数）。 */
+export interface WeatherCurrent {
+  temp: number | null
+  feels_like: number | null
+  humidity: number | null
+  wind_kph: number | null
+  /** WMO 天气代码。 */
+  code: number | null
+  text: string
+}
+
+/** `GET /v1/weather` 的返回数据（宿主桥原样递进来）。 */
+export interface WeatherView {
+  place: string
+  source: string
+  current: WeatherCurrent
+  days: WeatherDayView[]
+}
+
 type MessageBody = {
   id: string
   kind: "user"
@@ -49,12 +89,17 @@ type MessageBody = {
   kind: "bot"
   text: string
 } | { id: string; kind: "system"; text: string } | {
-  /** Intelligent UI：模型输出的一段 OpenUI 声明式程序，渲染成可交互界面。 */
+  /** 天气卡：宿主取回的真实天气（CLI `GET /v1/weather`）。 */
   id: string
-  kind: "intelligent"
-  program: string
-  title?: string
-  note?: string
+  kind: "weather"
+  /** 请求的城市（模型原话里的名字）。 */
+  city: string
+  /** 预报天数（1..7；指令省略时按 1）。 */
+  days: number
+  /** loading = 等宿主回数据；ready = 有真数据；error = 失败（如实显示原因）。 */
+  state: "loading" | "ready" | "error"
+  data?: WeatherView
+  error?: string
 }
 
 /** 消息的公共字段：每种消息都带发送时间戳（毫秒，缺失则不显示时间）。 */

@@ -1,24 +1,23 @@
 // Messages —— 会话消息的渲染分发。
 //
 // 类型（全部有真实来源）：user · system · bot（CLI 任务回填）·
-// intelligent（模型输出的 OpenUI 程序块，经 parseReply 校验后进来）。
+// weather（任务结果里的 ```weather 指令 → 宿主取回的真实天气）。
 // mock 时代的九种剧情卡（computer / progress / approval / permission /
 // report / hotels / ride / pr / deploy）没有任何创建方，2026-11-05 整体删除。
 //
 // 差异：React 的 `useState` → NSH 的 `signal`。
 
-import { Clipboard, Text, View, createMotion, effect, signal, type JSX, type ViewStyle } from "nsh"
+import { Clipboard, Text, View, createAnimatedValue, createMotion, effect, signal, type AnimatedValue, type JSX, type ViewStyle } from "nsh"
 import { Button, TextView } from "nsh/base"
 import type { Bot, Message } from "../data"
-import { msgTime } from "../lib"
+import { isDesktop, msgTime } from "../lib"
 import Avatar from "./Avatar"
-import { IntelligentUI } from "../../../components/src/intelligent-ui"
+import { WeatherCard } from "../../../components/src/kit/kit-weather"
 import { Icons } from "../../../components/src/Icons"
 import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK, enterMotion, loopValue } from "../../../components/src/kit/motion"
 
 export interface Actions {
-  /** 编辑用户消息：把正文回填进输入框（会话页持有 Composer 状态）。
-   *  intelligent 卡的 @ToAssistant 也走这里。 */
+  /** 编辑用户消息：把正文回填进输入框（会话页持有 Composer 状态）。 */
   edit: (msgId: string, text: string) => void
 }
 
@@ -84,10 +83,22 @@ function CopyAction(props: { text: () => string }) {
   )
 }
 
+/** 时间 + 操作的显隐：有鼠标的宿主平时隐藏、悬停整条消息时淡入；触屏没有悬停，常显。
+ *  只动透明度不卸载，悬停时消息列表不跳动。 */
+function createMetaReveal() {
+  const hoverable = isDesktop()
+  const opacity = createAnimatedValue(hoverable ? 0 : 1)
+  const fade = (to: number) => () => {
+    if (hoverable) void opacity.timing(to, { duration: 160, easing: "ease" })
+  }
+  return { opacity, onMouseEnter: fade(1), onMouseLeave: fade(0) }
+}
+
 /** 气泡下方的一行：时间 + 复制 / 编辑（左→右，整行贴着气泡那一侧对齐）。 */
 function MsgMeta(props: {
   at: () => number | undefined
   text: () => string
+  opacity: AnimatedValue
   onEdit?: () => void
 }) {
   return (
@@ -98,6 +109,7 @@ function MsgMeta(props: {
         gap: 2,
         marginTop: 2,
         paddingHorizontal: 2,
+        opacity: props.opacity,
       }}
     >
       <If when={!!msgTime(props.at())}>
@@ -189,48 +201,44 @@ export function Typing(props?: { bot?: Bot }) {
   )
 }
 
-// Intelligent UI —— 模型输出的声明式程序（OpenUI Lang）直接渲染成可交互界面。
-// 交互产生的 @ToAssistant 走 assistant 动作（回填输入框由 Chat 决定）；
-// @OpenUrl / @CopyToClipboard 就地执行。
-function IntelligentCard(props: {
-  m: () => Extract<Message, { kind: "intelligent" }>
-  a: Actions
-}) {
+// 天气卡 —— 任务结果里的 ```weather 指令 → 宿主 `GET /v1/weather` 的真实数据。
+// loading / error 如实显示（不拿示例数据顶替）；ready 才渲染套件 WeatherCard。
+function WeatherMessage(props: { m: () => Extract<Message, { kind: "weather" }> }) {
+  const m = props.m
+  const bubble: ViewStyle = {
+    alignSelf: "flex-start",
+    borderRadius: 20,
+    borderTopLeftRadius: 6,
+    backgroundColor: "#F4F4F1",
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  }
   return (
-    <View
-      style={{
-        width: "100%",
-        borderRadius: 20,
-        backgroundColor: "#FCFCFD",
-        borderWidth: 1,
-        borderColor: "rgba(0,0,0,0.06)",
-        padding: 14,
-        boxShadow: "0 1px 3px rgba(0,0,0,0.04)",
-        gap: 10,
-      }}
-    >
-      <If when={Boolean(props.m().title || props.m().note)}>
-        <View style={{ gap: 2 }}>
-          <If when={Boolean(props.m().title)}>
-            <Text style={{ fontSize: 14, fontWeight: "600", color: "rgba(0,0,0,0.88)" }}>
-              {props.m().title ?? ""}
-            </Text>
-          </If>
-          <If when={Boolean(props.m().note)}>
-            <Text style={{ fontSize: 11, color: "rgba(0,0,0,0.45)" }}>
-              {props.m().note ?? ""}
-            </Text>
-          </If>
+    <View style={{ width: "100%", gap: 10 }}>
+      <If when={m().state === "loading"}>
+        <View style={bubble}>
+          <Text style={{ fontSize: 14, lineHeight: 21, color: "rgba(0,0,0,0.6)" }}>
+            {`正在获取${m().city}的天气…`}
+          </Text>
         </View>
       </If>
-      <IntelligentUI
-        program={props.m().program}
-        onAction={(action) => {
-          if (action.type === "assistant") {
-            props.a.edit(props.m().id, action.message)
-          }
-        }}
-      />
+      <If when={m().state === "error"}>
+        <View style={bubble}>
+          <Text style={{ fontSize: 14, lineHeight: 21, color: "rgba(0,0,0,0.75)" }}>
+            {`天气获取失败：${m().error ?? "原因未知"}`}
+          </Text>
+        </View>
+      </If>
+      <If when={m().state === "ready" && (m().data?.days.length ?? 0) === 0}>
+        <View style={bubble}>
+          <Text style={{ fontSize: 14, lineHeight: 21, color: "rgba(0,0,0,0.6)" }}>
+            天气数据不可用
+          </Text>
+        </View>
+      </If>
+      <If when={(m().data?.days.length ?? 0) > 0 ? m().data : undefined}>
+        {(d) => <WeatherCard place={d().place} days={d().days} />}
+      </If>
     </View>
   )
 }
@@ -251,10 +259,10 @@ export default function MessageView(props: {
       return <SystemView m={() => m() as Extract<Message, { kind: "system" }>} />
     case "bot":
       return <BotView m={() => m() as Extract<Message, { kind: "bot" }>} bot={props.bot} />
-    case "intelligent":
+    case "weather":
       return (
         <BotCardRow bot={props.bot}>
-          <IntelligentCard m={() => m() as Extract<Message, { kind: "intelligent" }>} a={props.a} />
+          <WeatherMessage m={() => m() as Extract<Message, { kind: "weather" }>} />
         </BotCardRow>
       )
   }
@@ -264,8 +272,11 @@ function UserView(props: {
   m: () => Extract<Message, { kind: "user" }>
   a: Actions
 }) {
+  const reveal = createMetaReveal()
   return (
     <View
+      onMouseEnter={reveal.onMouseEnter}
+      onMouseLeave={reveal.onMouseLeave}
       style={{
         width: "100%",
         flexDirection: "row",
@@ -296,7 +307,7 @@ function UserView(props: {
               >
                 <Icons name="zap" size={11} color="#F59E0B" />
                 <Text style={{ fontSize: 11, fontWeight: "700", color: "#F59E0B", letterSpacing: 0.5 }}>
-                  STEER 引导
+                  引导
                 </Text>
               </View>
             </If>
@@ -305,10 +316,11 @@ function UserView(props: {
             </Text>
           </View>
         )}
-        {/* 时间 + 复制 / 编辑（人工指示：用户消息下方要有这三样） */}
+        {/* 时间 + 复制 / 编辑（人工指示：用户消息下方要有这三样；悬停整条消息才淡入） */}
         <MsgMeta
           at={() => props.m().sentAt}
           text={() => props.m().text}
+          opacity={reveal.opacity}
           onEdit={() => props.a.edit(props.m().id, props.m().text)}
         />
       </View>
@@ -361,8 +373,11 @@ function BotView(props: {
   m: () => Extract<Message, { kind: "bot" }>
   bot: Bot
 }) {
+  const reveal = createMetaReveal()
   return (
     <View
+      onMouseEnter={reveal.onMouseEnter}
+      onMouseLeave={reveal.onMouseLeave}
       style={{
         width: "100%",
         flexDirection: "row",
@@ -395,8 +410,8 @@ function BotView(props: {
             }}
           />
         </View>
-        {/* 时间 + 复制（人工指示：助手回复也要有这两样） */}
-        <MsgMeta at={() => props.m().sentAt} text={() => props.m().text} />
+        {/* 时间 + 复制（人工指示：助手回复也要有这两样；悬停整条消息才淡入） */}
+        <MsgMeta at={() => props.m().sentAt} text={() => props.m().text} opacity={reveal.opacity} />
       </View>
     </View>
   )

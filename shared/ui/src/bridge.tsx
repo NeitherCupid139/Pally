@@ -10,6 +10,7 @@
 // 这个意图）；这里没有任何一处业务判定。未注册组件的宿主（含无宿主的
 // 预览环境）里，桥是空视图、命令是 no-op，不影响渲染。
 
+import type { WeatherView } from "./data"
 import { computed, nativeComponent, signal } from "nsh"
 
 /** CLI `task.list` 的行（契约 v1，来自 apps/cli/src/api）。 */
@@ -392,6 +393,22 @@ export function requestFedShare(
   bridgeCommand("fedShare", { peers, fields, ttl })
 }
 
+// ---------- 天气（宿主取数，模块侧渲染）----------
+
+/** 宿主回执 `weatherResult` 的载荷（JSON 字符串解析后）。命令参数是
+ *  `{ requestId, city, days? }`（days 省略 = 1，宿主夹到 1..7）。 */
+export interface WeatherResult {
+  ok: boolean
+  requestId: string
+  /** `ok` 时为 `GET /v1/weather` 的 `data`。 */
+  data?: WeatherView
+  /** `ok === false` 时的真实原因（连不上 / 城市查不到…）。 */
+  error?: string
+}
+
+/** 已回执、尚未落到消息上的天气结果（按 `requestId` 索引；App 的 effect 消费后清掉）。 */
+export const weatherResults = signal<Record<string, WeatherResult>>({})
+
 const PallyBridge = nativeComponent<
   { ref?: unknown },
   {
@@ -405,10 +422,11 @@ const PallyBridge = nativeComponent<
     accountResult: string
     sessionCleared: string
     fedShareResult: string
+    weatherResult: string
   }
 >("PallyBridge", {
   props: [],
-  events: ["snapshot", "heartbeat", "modelImports", "modelProfiles", "modelImportDone", "taskDetail", "connectorResult", "accountResult", "sessionCleared", "fedShareResult"],
+  events: ["snapshot", "heartbeat", "modelImports", "modelProfiles", "modelImportDone", "taskDetail", "connectorResult", "accountResult", "sessionCleared", "fedShareResult", "weatherResult"],
 })
 
 type BridgeRef = { command?: (name: string, args?: unknown) => void }
@@ -806,6 +824,15 @@ export function PallyBridgeView() {
         taskDetailLoading.set(false)
       }
     },
+    onWeatherResult: (data: string) => {
+      try {
+        const r = JSON.parse(data) as WeatherResult
+        if (!r || typeof r.requestId !== "string" || r.requestId === "") return
+        weatherResults.update((m) => ({ ...m, [r.requestId]: { ...r, ok: r.ok === true } }))
+      } catch {
+        /* 坏帧丢弃 */
+      }
+    },
     style: { position: "absolute", width: 0, height: 0, opacity: 0 },
   })
 }
@@ -830,7 +857,8 @@ export function bridgeCommand(
     | "accountLogin"
     | "accountReopenLogin"
     | "accountLoginCancel"
-    | "accountLogout",
+    | "accountLogout"
+    | "weather",
   args?: unknown,
 ) {
   ref?.command?.(name, args)

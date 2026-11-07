@@ -21,6 +21,7 @@ import {
   liveTasks,
   requestTaskDetail,
   taskDetail,
+  weatherResults,
 } from "./src/bridge"
 import Chat, { type QueuedItem } from "./src/components/Chat"
 import BridgeBanner from "./src/components/BridgeBanner"
@@ -37,7 +38,7 @@ import TasksPage, { cliTasks, deriveTasks, parseCliTaskTitle, type Task, type Ta
 import type { AppId, Bot, Message, Prefs } from "./src/data"
 import { DEFAULT_PREFS, INITIAL_CONNECTIONS, MAX_PINS } from "./src/data"
 import { clock, uid, useIsDesktop } from "./src/lib"
-import { parseReply } from "./src/ui-program"
+import { planWeatherReply } from "./src/weather-directive"
 import { CANVAS_BG } from "./src/theme"
 
 /** 引导完成标记经 `src/store.ts`（`nsh` 0.3 `Storage`）跨启动持久。 */
@@ -167,7 +168,23 @@ export function App(): JSX.Element {
         try {
           const parsed = JSON.parse(raw) as Bot[]
           if (Array.isArray(parsed) && parsed.length > 0) {
-            const cleaned = parsed.filter((b) => !SAMPLE_BOT_IDS.includes(b.id))
+            // 天气请求的回执只在当前进程内（`weatherResults` 不落盘）：上次
+            // 退出时还停在 loading 的消息，重启后不会再有宿主回执，改为如实
+            // 报「请求已结束」，避免永远显示「正在获取…」。
+            const cleaned = parsed
+              .filter((b) => !SAMPLE_BOT_IDS.includes(b.id))
+              .map((b) => ({
+                ...b,
+                messages: b.messages.map((m) =>
+                  m.kind === "weather" && m.state === "loading"
+                    ? {
+                        ...m,
+                        state: "error" as const,
+                        error: "应用已重启，天气请求已结束；请重新提问",
+                      }
+                    : m,
+                ),
+              }))
             if (cleaned.length > 0) {
               bots.set(cleaned)
               if (!cleaned.some((b) => b.id === activeId())) {
@@ -263,7 +280,7 @@ export function App(): JSX.Element {
       messages: b.messages.map((m) => (m.id === msgId ? fn(m) : m)),
     }))
 
-  // 会话卡只剩一个动作：编辑/回填输入框（intelligent 卡的 @ToAssistant 同路）。
+  // 会话卡只剩一个动作：编辑/回填输入框。
   // 高风险决定（审批/授权）走宿主原生界面 → `pally` CLI，不在会话卡里。
   const actions: Actions = {
     edit: (_msgId, text) => {
@@ -373,12 +390,13 @@ export function App(): JSX.Element {
     pendingBotResults.delete(id)
     const result = (d.task.result ?? "").trim()
     if (result) {
-      // 回答可能是「正文 + ```ui 程序块」：正文走文字气泡，校验通过的程序块走
-      // kind:"intelligent"（渲染成可交互卡片）。
-      const reply = parseReply(result)
-      if (reply.text) push(pending.botId, { id: uid(), kind: "bot", text: reply.text })
-      for (const program of reply.programs) {
-        push(pending.botId, { id: uid(), kind: "intelligent", program })
+      // 回答可能是「正文 + ```weather 天气指令块」：正文走文字气泡，每个天气
+      // 请求生成一条 kind:"weather" 消息，并把真实取数交给宿主（回执见下）。
+      const plan = planWeatherReply(result, () => uid("w"))
+      if (plan.text) push(pending.botId, { id: uid(), kind: "bot", text: plan.text })
+      for (const item of plan.dispatches) {
+        push(pending.botId, item.message)
+        bridgeCommand(item.command.name, item.command.args)
       }
     } else {
       push(pending.botId, {
@@ -387,6 +405,40 @@ export function App(): JSX.Element {
         text: "任务已完成，但未返回文本回复。",
       })
     }
+  })
+
+  // 天气回执：宿主按 requestId 回 `weatherResult`，把对应消息（id === requestId）
+  // 从 loading 换成 ready（有真数据）或 error（如实的原因）。同一条结果只落一次。
+  effect(() => {
+    const results = weatherResults()
+    const ids = Object.keys(results)
+    if (ids.length === 0) return
+    const applied = new Set<string>()
+    bots.update((bs) =>
+      bs.map((b) => {
+        let changed = false
+        const messages = b.messages.map((m) => {
+          if (m.kind !== "weather") return m
+          const r = results[m.id]
+          if (!r) return m
+          applied.add(m.id)
+          changed = true
+          return {
+            ...m,
+            state: r.ok ? ("ready" as const) : ("error" as const),
+            data: r.ok && r.data ? r.data : undefined,
+            error: r.ok ? undefined : r.error || "天气数据不可用",
+          }
+        })
+        return changed ? { ...b, messages } : b
+      }),
+    )
+    if (applied.size === 0) return
+    weatherResults.update((all) => {
+      const next = { ...all }
+      for (const id of applied) delete next[id]
+      return next
+    })
   })
 
   effect(() => {

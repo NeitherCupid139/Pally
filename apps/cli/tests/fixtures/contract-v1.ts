@@ -15,6 +15,7 @@
 //   GET  /v1/plugins
 //   GET  /v1/resources
 //   GET  /v1/deliverables
+//   GET  /v1/weather?city=&days=            （天气；只读，需鉴权，非原生专用）
 //   GET  /v1/approval/list   POST /v1/approval/decide
 //   GET  /v1/secret/status   POST /v1/secret/set | /v1/secret/clear
 //   POST /v1/device/register | /v1/device/revoke | /v1/device/heartbeat | /v1/device/pubkey
@@ -171,6 +172,43 @@ export interface SyncAcked {
   position: number
 }
 
+/** 天气（`GET /v1/weather`）—— 只读，需鉴权，非原生专用；数据源 Open-Meteo，免 Key */
+export type WeatherIcon = "sun" | "cloud" | "rain" | "bolt"
+export type WeatherSky = "clear" | "cloudy" | "rain" | "storm"
+
+export interface WeatherCurrent {
+  /** 数值缺失为 null（不编造） */
+  temp: number | null
+  feels_like: number | null
+  humidity: number | null
+  wind_kph: number | null
+  /** WMO 天气码 */
+  code: number | null
+  /** 中文短描述，如「雷阵雨」 */
+  text: string
+}
+
+export interface WeatherDay {
+  /** 「11 月 7 日」 */
+  day: string
+  /** 「今天」/「周五」 */
+  tab: string
+  icon: WeatherIcon
+  sky: WeatherSky
+  cond: string
+  /** 当天用实况温度（缺省用当日最高），未来天用 hi */
+  t: number
+  hi: number
+  lo: number
+}
+
+export interface WeatherView {
+  place: string
+  source: "open-meteo"
+  current: WeatherCurrent
+  days: WeatherDay[]
+}
+
 /**
  * 原生专用接口（宿主壳请求时带 `x-pally-native: 1`）：
  *   POST /v1/approval/decide   ApprovalDecide  -> ApprovalView
@@ -230,6 +268,13 @@ export interface SyncAcked {
  * 交付文件（最近任务最终回复里引用、且在工作区里产出的文件；生成脚本等过程文件不列）：
  *   GET  /v1/deliverables?limit=           -> { files: Deliverable[] }
  *        Deliverable = { path, name, dir, bytes, task_id, task_title, created_at }
+ *
+ * 天气（只读，需鉴权，非原生专用；数据源 Open-Meteo，免 Key）：
+ *   GET  /v1/weather?city=<urlencoded>&days=<1..7>   -> WeatherView
+ *        缺 days = 1；超出 1..=7 钳到边界；city 为空 → 400 bad_request；
+ *        查不到城市 / 网络失败 → err（internal，message 如实带原因）；
+ *        形状见上方 WeatherView / WeatherCurrent / WeatherDay 三个 interface
+ *        （数值缺失一律 null，不编造）。
  *
  * 主动服务建议（P1.4/P1.5，仅 [proactive] enabled 时有内容）：
  *   GET  /v1/suggest/list?limit=             -> SuggestionView[]

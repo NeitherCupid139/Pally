@@ -3,6 +3,11 @@
 import { expect, open, test } from "nsh/test"
 import { cliTasks, parseCliTaskTitle } from "../src/components/Tasks"
 import type { Bot } from "../src/data"
+import {
+  MAX_WEATHER_DIRECTIVE,
+  parseWeatherReply,
+  planWeatherReply,
+} from "../src/weather-directive"
 
 const ENTRY = new URL("../App.tsx", import.meta.url).pathname
 const HOME_MARK = "等待处理"
@@ -126,32 +131,37 @@ test("未登录可以跳过登录继续，但套餐页只开放 Free", async () 
   expect(app.shows("继续使用 Plus")).toBe(false)
 })
 
-test("WeatherCard 程序渲染天气卡，切换预报日后文字与温度跟着变", async () => {
-  const entry = new URL("./weather-app.tsx", import.meta.url).pathname
-  const app = await open(entry, { network: {}, width: 900, height: 800 })
-  await app.waitFor("San Francisco")
+test("task.result 里的 ```weather 围栏 → 天气消息 + weather 桥命令", () => {
+  const raw = "上海今天多云。\n\n```weather\n{\"city\":\"上海\",\"days\":3}\n```"
+  const plan = planWeatherReply(raw, () => "w-test")
 
-  const first = app.texts()
-  const firstWords = first.join(" ")
-  const firstDigits = first.join("")
-  expect(firstWords).toContain("San Francisco")
-  expect(firstWords).toContain("Monday")
-  expect(firstWords).toContain("Sunny")
-  expect(firstDigits).toContain("24")
-  expect(firstDigits).toContain("26")
-  expect(firstDigits).toContain("17")
+  // 正文只留围栏外的文字：围栏本身不再出现在气泡里。
+  expect(plan.text).toBe("上海今天多云。")
+  expect(plan.dispatches.length).toBe(1)
 
-  // 点「Wed」：日名、天气描述、温度都换成第三天；旧值不再出现在屏幕上。
-  await app.press("label:Wednesday，Light rain")
-  await app.wait(400)
-  const third = app.texts()
-  const thirdWords = third.join(" ")
-  const thirdDigits = third.join("")
-  expect(thirdWords).toContain("Wednesday")
-  expect(thirdWords).toContain("Light rain")
-  expect(thirdDigits).toContain("16")
-  expect(thirdDigits).toContain("18")
-  expect(thirdDigits).toContain("12")
-  expect(thirdWords).not.toContain("Sunny")
-  expect(thirdWords).not.toContain("Monday")
+  // 每条请求 = 一条 loading 态的天气消息 + 一条宿主命令（消息 id 就是 requestId）。
+  const item = plan.dispatches[0]
+  expect(item.message).toMatchObject({
+    id: "w-test",
+    kind: "weather",
+    city: "上海",
+    days: 3,
+    state: "loading",
+  })
+  expect(item.command).toEqual({
+    name: "weather",
+    args: { requestId: "w-test", city: "上海", days: 3 },
+  })
+})
+
+test("weather 围栏省略 days 按 1 天；非法围栏整段回落正文", () => {
+  const solo = parseWeatherReply("```weather\n{\"city\":\"北京\"}\n```")
+  expect(solo.text).toBe("")
+  expect(solo.requests).toEqual([{ city: "北京", days: 1 }])
+
+  // 坏 JSON / 字段不对 / 超过 4 KiB：都当普通文字，不生成天气消息（不猜）。
+  const broken = "上海今天多云。\n```weather\n{\"city\": }\n```"
+  expect(parseWeatherReply(broken)).toEqual({ text: broken, requests: [] })
+  const huge = `\`\`\`weather\n{"city":"${"上".repeat(MAX_WEATHER_DIRECTIVE)}"}\n\`\`\``
+  expect(parseWeatherReply(huge)).toEqual({ text: huge, requests: [] })
 })

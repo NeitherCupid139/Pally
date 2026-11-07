@@ -16,6 +16,14 @@ async fn serve() -> (Arc<Runtime>, String, tempfile::TempDir) {
 
 /// 同 [`serve`]，但可开启离线模式（`pally serve --offline` 的等价物）。
 async fn serve_with(offline: bool) -> (Arc<Runtime>, String, tempfile::TempDir) {
+    serve_full(offline, None).await
+}
+
+/// 同 [`serve_with`]，但可注入天气数据源（契约测试不联网）。
+async fn serve_full(
+    offline: bool,
+    weather: Option<pally::tools::weather::WeatherFetcher>,
+) -> (Arc<Runtime>, String, tempfile::TempDir) {
     let tmp = tempfile::tempdir().expect("tempdir");
     let cfg = Config {
         data_dir: tmp.path().join("data"),
@@ -26,7 +34,10 @@ async fn serve_with(offline: bool) -> (Arc<Runtime>, String, tempfile::TempDir) 
     };
     std::fs::create_dir_all(&cfg.work_dir).expect("work dir");
     let rt = Arc::new(Runtime::open(cfg.clone()).expect("runtime"));
-    let server = pally::api::server::Server::new(Arc::clone(&rt)).with_offline(offline);
+    let mut server = pally::api::server::Server::new(Arc::clone(&rt)).with_offline(offline);
+    if let Some(fetcher) = weather {
+        server = server.with_weather_fetcher(fetcher);
+    }
     // serve 阻塞到进程结束——放到后台任务，另起一个探针绑固定端口拿地址。
     // 做法：先绑 127.0.0.1:0 拿到端口，再让 server 绑它（避免端口竞态）。
     let probe = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -206,6 +217,7 @@ async fn contract_skeleton_lists_current_endpoints() {
         "/v1/deliverables",
         "/v1/connectors",
         "/v1/model/profiles",
+        "/v1/weather",
     ] {
         assert!(skeleton.contains(path), "契约骨架缺端点 {path}");
     }
@@ -550,4 +562,182 @@ async fn schedule_reports_settled_tasks() {
         "终态子任务应出现在 settled：{v}"
     );
     assert_eq!(v["data"]["admitted"].as_array().map(|a| a.len()), Some(0));
+}
+
+/// 假天气源调用记录：`(city, days)`。
+type WeatherCalls = Arc<std::sync::Mutex<Vec<(String, i64)>>>;
+
+/// 假天气源：不联网，记录每次被调用的 `(city, days)`，返回固定视图。
+fn fake_weather() -> (pally::tools::weather::WeatherFetcher, WeatherCalls) {
+    let seen: WeatherCalls = Arc::new(std::sync::Mutex::new(vec![]));
+    let log = Arc::clone(&seen);
+    let fetcher: pally::tools::weather::WeatherFetcher =
+        Arc::new(move |city: String, days: i64| {
+            let log = Arc::clone(&log);
+            Box::pin(async move {
+                log.lock().expect("log").push((city.clone(), days));
+                Ok(pally::api::WeatherView {
+                    place: city,
+                    source: pally::api::WEATHER_SOURCE.to_string(),
+                    current: pally::api::WeatherCurrent {
+                        temp: Some(12.5),
+                        feels_like: None,
+                        humidity: Some(60.0),
+                        wind_kph: Some(9.9),
+                        code: Some(3),
+                        text: "阴".to_string(),
+                    },
+                    days: vec![pally::api::WeatherDay {
+                        day: "11 月 7 日".to_string(),
+                        tab: "今天".to_string(),
+                        icon: pally::api::WeatherIcon::Cloud,
+                        sky: pally::api::WeatherSky::Cloudy,
+                        cond: "阴".to_string(),
+                        t: 12.5,
+                        hi: 15.0,
+                        lo: 8.0,
+                    }],
+                })
+            })
+        });
+    (fetcher, seen)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn weather_endpoint_returns_the_contract_shape() {
+    // 天气卡片的数据源：形状是跨端契约，漂移即静默破窗。数据源注入假实现，
+    // **不联网**——`/v1/weather` 的路由、鉴权、Query 解析、信封与字段名都真跑。
+    let (fetcher, seen) = fake_weather();
+    let (rt, addr, _tmp) = serve_full(false, Some(fetcher)).await;
+    let token = rt.instance_token.clone();
+
+    let (status, v) = http(
+        &addr,
+        "GET",
+        "/v1/weather?city=%E4%B8%8A%E6%B5%B7&days=3",
+        &token,
+        None,
+        false,
+    )
+    .await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["status"], "ok");
+    assert_eq!(v["schema_version"], 1);
+    let d = &v["data"];
+    // 字段集固定（客户端按固定形状读；多一个字段就是契约漂移）。
+    let keys = |j: &serde_json::Value| {
+        let mut k: Vec<String> = j.as_object().expect("object").keys().cloned().collect();
+        k.sort();
+        k
+    };
+    assert_eq!(keys(d), vec!["current", "days", "place", "source"]);
+    assert_eq!(d["place"], "上海", "URL 编码的 city 要解码后原样透传");
+    assert_eq!(d["source"], "open-meteo");
+    assert_eq!(
+        seen.lock().expect("seen").clone(),
+        vec![("上海".to_string(), 3)]
+    );
+
+    let cur = &d["current"];
+    assert_eq!(
+        keys(cur),
+        vec!["code", "feels_like", "humidity", "temp", "text", "wind_kph"]
+    );
+    assert!(cur["temp"].is_number());
+    assert!(cur["feels_like"].is_null(), "缺项必须是 null，不是 0");
+    assert!(cur["humidity"].is_number());
+    assert!(cur["wind_kph"].is_number());
+    assert!(cur["code"].is_number());
+    assert!(cur["text"].is_string());
+
+    let day = &d["days"][0];
+    assert_eq!(
+        keys(day),
+        vec!["cond", "day", "hi", "icon", "lo", "sky", "t", "tab"]
+    );
+    assert!(day["day"].is_string());
+    assert!(day["tab"].is_string());
+    assert_eq!(day["icon"], "cloud");
+    assert_eq!(day["sky"], "cloudy");
+    assert!(day["cond"].is_string());
+    assert!(day["t"].is_number());
+    assert!(day["hi"].is_number());
+    assert!(day["lo"].is_number());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn weather_endpoint_clamps_days_and_requires_city() {
+    let (fetcher, seen) = fake_weather();
+    let (rt, addr, _tmp) = serve_full(false, Some(fetcher)).await;
+    let token = rt.instance_token.clone();
+
+    // days 钳到 1..=7（缺省 1）。
+    for (query, want) in [
+        ("?city=%E4%B8%8A%E6%B5%B7", 1),
+        ("?city=%E4%B8%8A%E6%B5%B7&days=0", 1),
+        ("?city=%E4%B8%8A%E6%B5%B7&days=99", 7),
+    ] {
+        let (status, v) = http(
+            &addr,
+            "GET",
+            &format!("/v1/weather{query}"),
+            &token,
+            None,
+            false,
+        )
+        .await;
+        assert_eq!(status, 200, "{query}: {v}");
+        let last = seen.lock().expect("seen").last().cloned().expect("called");
+        assert_eq!(last.1, want, "{query} 应钳到 {want} 天");
+    }
+
+    // 缺 city / 空 city → 400（JSON 信封，不联网）。
+    for query in ["", "?city=", "?city=%20&days=2"] {
+        let (status, v) = http(
+            &addr,
+            "GET",
+            &format!("/v1/weather{query}"),
+            &token,
+            None,
+            false,
+        )
+        .await;
+        assert_eq!(status, 400, "{query}: {v}");
+        assert_eq!(v["status"], "err");
+        assert_eq!(v["error"]["code"], "bad_request");
+    }
+
+    // 无鉴权必须拒（普通接口，非原生专用）。
+    let (status, _) = http(&addr, "GET", "/v1/weather?city=x", "wrong", None, false).await;
+    assert_eq!(status, 401);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn weather_endpoint_reports_upstream_failure_honestly() {
+    // 查不到城市 / 网络失败：错误信封如实带原因（不编造一条假天气）。
+    let fetcher: pally::tools::weather::WeatherFetcher = Arc::new(|city: String, _days: i64| {
+        Box::pin(async move {
+            Err(pally::error::Error::tool(
+                "weather_fetch",
+                format!("查不到城市「{city}」"),
+            ))
+        })
+    });
+    let (rt, addr, _tmp) = serve_full(false, Some(fetcher)).await;
+    let token = rt.instance_token.clone();
+
+    let (status, v) = http(
+        &addr,
+        "GET",
+        "/v1/weather?city=%E4%B8%8D%E5%AD%98%E5%9C%A8",
+        &token,
+        None,
+        false,
+    )
+    .await;
+    assert_eq!(status, 500, "{v}");
+    assert_eq!(v["status"], "err");
+    assert_eq!(v["error"]["code"], "internal");
+    let msg = v["error"]["message"].as_str().unwrap_or_default();
+    assert!(msg.contains("查不到城市"), "错误要如实带原因：{msg}");
 }
