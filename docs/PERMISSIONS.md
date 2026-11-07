@@ -427,6 +427,44 @@ hash       = SHA-256( action ‖ 0x00 ‖ resource ‖ 0x00 ‖ normalized )  //
 - 凭据类型只决定「能否调用 IPC」，不决定「能否做决定」：宿主原生代码（含已配对设备上的原生壳）
   可以带原生头；沙箱模块两者都拿不到。
 
+### 8.3 产物预览的权限边界（ADR-0018 / ADR-0019）
+
+预览是**宿主原生行为**，不是模块能力：模块只发宿主桥命令 `previewArtifact`（参数 `{ path }` 或
+`{ url }`，互斥），不读文件、不做路径校验、也不获得 `webview`。文件模式的权限结论由四道宿主侧
+校验决定（顺序即实现顺序）：
+
+| # | 校验 | 拒绝后的效果 |
+| --- | --- | --- |
+| 1 | 路径必须是绝对路径，canonicalize 后**严格落在** `work_dir` 内（`work_dir` 取自 `GET /v1/resources` 的 `data.storage.work_dir`） | 只记宿主日志，模块无 UI 反馈 |
+| 2 | 必须是**普通文件**（不是目录 / 管道 / 符号链接绕过） | 同上 |
+| 3 | 扩展名只允许 `.html` / `.htm`（大小写不敏感） | 同上 |
+| 4 | 文件大小 ≤ 20 MiB（20 × 1024 × 1024 字节） | 同上 |
+
+URL 模式（`{ url }`，本地 dev server；ADR-0019）：
+
+| # | 校验 | 拒绝后的效果 |
+| --- | --- | --- |
+| 1 | 可解析的 URL，scheme 恰为 `http`（不收 `https` / `file:` / 自定义 scheme） | 只记宿主日志，模块无 UI 反馈 |
+| 2 | host 恰为字面回环地址 `127.0.0.1` 或 `[::1]`（拒 `localhost` / `0.0.0.0` / 局域网地址 / 域名） | 同上 |
+| 3 | 显式端口 1–65535、无 userinfo（`user:pass@`） | 同上 |
+
+URL 模式载入用 `load(NSURLRequest)`，不放宽目录读权限；导航只放行与目标 origin 完全一致的请求。
+
+渲染侧边界：
+
+- 文件模式载入用 `loadFileURL:allowingReadAccessToURL:`，读权限**只授予该文件所在目录**（不是 `work_dir` 根）。
+- 文件模式：`WKNavigationDelegate` 拒绝一切非 `file:` 导航（`http` / `https` / `about` / `data` /
+  自定义 scheme 一律取消）；URL 模式只放行与目标 origin 完全一致的 `http` 导航；
+  不给新窗口（`createWebViewWith` 返回 `nil`）。
+- 预览页 JS 启用，但跑在 WKWebView 自己的进程与数据存储里：**没有** `x-pally-token`，读不到
+  `<data_dir>/ipc.json`；文件模式预览页不访问 loopback；dev server 模式页面由回环服务提供，但仍不
+  持有任何 CLI 凭据、不以已鉴权身份访问 loopback API（ADR-0019）。
+- `shared/host-capabilities.json` 与 `shared/ui/nsh.json` 均不含 `webview`；`grant_tests` 仍断言它缺席。
+  预览能力只存在于宿主原生路径，不进入 NSH 能力授予面。
+
+**这与「高风险界面不进 TSX 沙箱」同源**：预览展示的是任务产物（不可信 HTML），由宿主在沙箱外
+用系统 WebView 打开，路径与导航都由宿主把关；模块无法借它发起任何 IPC 或读到密钥。
+
 ---
 
 ## 9. 跨 Bot 共享权限
@@ -532,6 +570,7 @@ tool_started.params_hash
 | T-11 | 密钥明文外泄（接口/日志/落盘） | 永不回明文 | 成立：`secret.status` 只回 `configured/length/backend`；Keychain（或显式内存降级）；日志脱敏 | `NFR-PRIV-1` |
 | T-12 | 未授权跨 Bot 外发 | 默认不分享，只传白名单字段 | **成立**：`authorize_share` 默认不分享（无一次性许可且无覆盖规则即拒）；`validate_fields` 白名单 8 字段 + 大小上限 + 禁嵌套；接收方按对端公钥隔离、许可/规则按 peer 绑定。用户确认发生在签发许可/规则时（不逐次确认，也不走审批闸门，见 §12 缺口 9） | `federation::authorize_share` / `validate_fields` |
 | T-13 | 本机 IPC 被局域网访问 | 仅 loopback | 默认 `127.0.0.1:0`；`config.validate()` 只拒绝 `0.0.0.0` / `[::]`（黑名单，不是白名单），配成其它非 loopback 地址可绕过；无请求限流实现 | `PRD.md` §6.3 |
+| T-14 | 借产物预览读越界文件 / 发起网络请求 / 窃取 token | 预览只读 `work_dir` 内的 HTML 或打开 agent 起的回环 dev server，且与 CLI / 沙箱隔离 | **成立**（宿主侧）：文件模式路径 canonicalize 后必须严格落在 `work_dir` 内 + 普通文件 + 只收 `.html`/`.htm` + ≤ 20 MiB；只授予该文件所在目录读权限；拒绝一切非 `file:` 导航。URL 模式只收 `http` + 字面回环地址 + 显式端口，导航限于同 origin——页面可向本机其它端口发起无凭据请求（响应受 CORS 限制），但拿不到 token / `ipc.json`（ADR-0019）。模块无 `webview` 能力（§8.3） | `apps/desktop/src/preview.rs`、`apps/mobile/Pally/PreviewViewController.swift` |
 
 补充说明：
 
@@ -591,5 +630,6 @@ tool_started.params_hash
 | 契约约束、原生专用清单、安全边界 | [`ARCHITECTURE.md` §4.2](ARCHITECTURE.md)、[`ARCHITECTURE.md` §7](ARCHITECTURE.md) |
 | 接口字段、错误码、`x-pally-native` 头矩阵 | [`API_SPEC.md` §5](API_SPEC.md)、[`API_SPEC.md` §6](API_SPEC.md) |
 | 执行器顺序、审批后执行、结果未知语义 | [`AGENT_RUNTIME.md` §7](AGENT_RUNTIME.md)、[`AGENT_RUNTIME.md` §8](AGENT_RUNTIME.md) |
+| 产物预览为什么由宿主承担、边界在哪 | [`ADR-0018`](adr/ADR-0018-host-side-artifact-preview.md)、[`PERMISSIONS.md` §8.3](PERMISSIONS.md) |
 | 数据库表、事件 schema、待执行请求的生命周期 | [`DATA_MODEL.md` §3](DATA_MODEL.md)、[`DATA_MODEL.md` §4](DATA_MODEL.md) |
 | 必须覆盖的用例族（AP / ID / PI / SM） | [`TESTING.md` §5](TESTING.md) |

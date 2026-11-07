@@ -4,7 +4,7 @@
 | --- | --- |
 | 编号 | ADR-0007 |
 | 状态 | 已采纳 |
-| 关联 | `ARCHITECTURE.md` §2、§8（ARCH-Q1）；`ROADMAP.md` P0.10、P1.9；`DEPLOYMENT.md` §9；ADR-0003（NSH 跨端 UI）、ADR-0011（NSH 版本锁定） |
+| 关联 | `ARCHITECTURE.md` §2、§8（ARCH-Q1）；`ROADMAP.md` P0.10、P1.9；`DEPLOYMENT.md` §9；ADR-0003（NSH 跨端 UI）、ADR-0011（NSH 版本锁定）、ADR-0018（宿主侧产物预览，不改变本 ADR 的打包结论） |
 
 ## 背景
 

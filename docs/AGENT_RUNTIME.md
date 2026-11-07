@@ -280,29 +280,48 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 - HTTP 共用同一个进程级 `reqwest::Client`（600 秒超时、连接池复用）；**没有重试循环**。`model::Usage` 类型已定义（`input_tokens` / `output_tokens` / `cost_usd`），运行路径未使用它；真实用量由 `LoopEvent::Usage` 落 `usage_records`（`pally usage` / `GET /v1/usage`），成本数值不对外承诺。
 - Model Gateway 自身不调用 Tool Registry；工具由 Agent Loop 通过 `ToolRunner` 适配器调用，并通过 `GuardedRunner` 穿透 `Executor`（见 §7.5）。
 
-### 6.5 回答的呈现：OpenUI 程序块
+### 6.5 回答的呈现：天气结构化指令与 Web 交付约定
 
-结构化数据（邮件 / 日程 / 待办 / 流水 / 对比表 / 时间线）**不应该只以文字回答**。系统提示词（`runtime/mod.rs::system_prompt`）由两部分拼成，契约落在代码里：
+模型**不生成界面**。系统提示词（`runtime/mod.rs::system_prompt`）只返回 `AGENT_RULES`
+（行事规矩：只产出意图与参数、不判定风险、不假装已执行、不编造工具结果、数据不出本机），
+并在其中说明天气指令的写法。旧的声明式 UI 程序块路线已退役（`ADR-0018`）。
 
-| 部分 | 常量 | 内容 |
-| --- | --- | --- |
-| 行事规矩 | `AGENT_RULES` | 只产出意图与参数、不判定风险、不假装已执行、不编造工具结果、数据不出本机 |
-| 回答呈现 | `UI_PROGRAM` | 何时出界面、OpenUI Lang 语法、组件清单、内置函数、动作、一个示例 |
+**约定的输出形态**（天气）：一两句结论 + 末尾一个围栏块：
 
-**约定的输出形态**：一两句结论 + 末尾一段以 ```` ```ui ```` 开头的代码块。程序块里的每个数值都必须来自真实工具结果；数据不齐时给普通文字，不硬凑。
+````
+```weather
+{"city":"上海","days":3}
+```
+````
+
+`days` 省略 = 1（钳到 `1..7`）。城市与天数只能来自用户意图，不能编造天气数值——数值由 CLI 取。
 
 **渲染侧**（`shared/ui`）：
 
-- `src/ui-program.ts::parseReply` 用 `parseUI` 校验围栏块（能解析 + 有 `root` + 体积 ≤ 32KB），通过的才升格为程序；
-- `App.tsx` 把任务 `result` 拆成两类消息：块外正文 → `kind: "bot"` 文字气泡，每个合法程序 → `kind: "intelligent"` 卡片（`shared/components/src/intelligent-ui.tsx` 渲染）；
-- 校验失败**不做降级渲染**，原文整体当文字气泡（宁可显示原文，也不显示红的解析错误框）。
+- `src/weather-directive.ts` 把任务 `result` 解析成 `{ text, requests }`：围栏块之外的正文仍是
+  普通文字；每个合法请求（`city` 非空、`days` 为 1..7 的整数）成为一个请求。
+  严格解析：围栏标记必须是 `weather`、块体 ≤ 4 KiB、JSON 结构合法；任何一项不满足即
+  **整段回落正文**（不猜、不半解析）。
+- `App.tsx` 把正文写成 `kind: "bot"` 文字气泡；每个请求生成一条 `kind: "weather"` 消息
+  （字段 `city` / `days` / `state: loading | ready | error` / `data?` / `error?`），并向宿主发命令
+  `weather { requestId, city, days? }`。
+- 宿主 `GET /v1/weather?city=&days=` 取结构化数据，经事件 `weatherResult` 回模块
+  （`{ ok, requestId, data?, error? }`，见 `API_SPEC.md` §9.1 / §9.2）。
+- 渲染用首方组件 `WeatherCard`（`shared/components/src/kit/kit-weather.tsx`）：
+  `day` / `tab` / `icon` / `sky` / `cond` / `t` / `hi` / `lo` 全部来自 `WeatherView.days`；
+  组件只渲染、不取数。失败时卡片显示错误态与真实原因，不补数、不猜。
+- 首页没有天气小部件（C-70）。
 
-**保真边界**：
+**Web 项目交付**（ADR-0019）：`AGENT_RULES` 要求模型二选一——直接可打开的 `.html`（单文件或相对
+base 的构建产物入口），或在后台启动本地 dev server（显式 `127.0.0.1` 与端口）并在最终回复给出
+`http://127.0.0.1:<端口>/`。CLI 只从最终回复抽取满足回环闸门的 URL 进 `GET /v1/deliverables` 的
+`dev_servers`；dev server 生命周期由 agent / 用户负责，CLI 与宿主都不托管进程。预览通道见
+`ADR-0019` 与 `API_SPEC.md` §9.2 的 `previewArtifact`。
 
-- 语言层 `shared/ui/src/ui-program-lang.ts`、渲染器 `shared/components/src/intelligent-ui.tsx`；白名单组件之外的名字显示为「未实现的组件」，`apps/gallery` 的 `intelligent-ui` 演示用的是同一份渲染器；
-- 模型不认识这门语言时不会输出程序块——路径相同，回落到文字气泡；
-- 天气回答用专用组件 `WeatherCard(城市, 预报数组)`（`shared/components/src/kit/kit-weather.tsx`，渲染适配在 `intelligent-ui.tsx::UIWeatherCard`）：模型从 `weather_fetch` 的真实结果里填 `day / tab / icon / sky / cond / t / hi / lo`，一次调用出整张卡片；字段不全或数字非有限值的那一行会被丢弃，全部丢弃时显示「天气数据不可用」，不补数。组件只渲染、不取数，首页没有天气小部件（C-70）。
-- 这不是结构化契约：`task.result` 仍是字符串，`API_SPEC.md` 的 `TaskView` 字段没有变化。
+**数据真源**：`GET /v1/weather`（`API_SPEC.md` §6.3.14）。工具侧另保留 `weather_fetch`
+（`weather.read` = R1，只读）供 Agent 在任务内直接取数；两者共用同一份 Open-Meteo 取数实现。
+
+**不改变契约**：`task.result` 仍是字符串，`TaskView` 字段没有变化；结构化数据只经宿主桥流动。
 
 ---
 
@@ -569,7 +588,7 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 | P1.9 签名下发 | 发布链与设备端验签接线已实现；真机装包与吊销演练未验 | `apps/desktop/src/packages.rs`、`apps/mobile/Pally/TrustedPackages.swift`、`DEPLOYMENT.md` §9、`ACCEPTANCE-RUNBOOK.md` §3 |
 | P1.10 沙箱限额分档 | 已实现 | `apps/desktop/src/limits.rs`、`apps/mobile/Pally/HomeViewController.swift` |
 | P1.11 插件边界 | 已实现（ADR-0014） | `apps/cli/src/plugin/mod.rs`、`PERMISSIONS.md` §13 |
-| P1.12 外围连接器 | 未开始：天气 / 健康 / 音乐 / 便签 / 相册 / 消费 / 心情无真实数据源 | `ROADMAP.md` P1.12；`shared/ui/COMPAT.md` C-70 |
+| P1.12 外围连接器 | 进行中：天气（`weather_fetch` + `GET /v1/weather`）/ 照片 / 音乐 / 备忘录 / 心情←HRV / 静息心率 / 睡眠 / 消费已落；余项见 `ROADMAP.md` P1.12 | `apps/cli/src/tools/weather.rs`、`api/server.rs`；`shared/ui/COMPAT.md` C-70 |
 | Connector Host（独立目录） | 无独立 `connectors/` 目录；连接器能力由 `tools/`（mail / reminders / calendar）承担，并经 `connector/*/list` 端点上浮 | `apps/cli/src/tools/` |
 | Federation（跨 Bot） | 已实现：Ed25519 身份 + 信封 + 防重放 + 字段白名单 + 许可/规则 + 回执 + 编排 | `apps/cli/src/federation/mod.rs`；`docs/MULTI_AGENT.md` |
 | `grant.*` 对外接口（授权与撤销） | **不新增该方法族**：范围有限、可撤销、有期限的授权由 `federation.rule` / `federation.permit` 提供（判定见 `federation::authorize_share`），入口是 CLI 与原生面板 | `API_SPEC.md` §4；`PERMISSIONS.md` §9 |

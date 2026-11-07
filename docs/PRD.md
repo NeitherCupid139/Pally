@@ -23,7 +23,7 @@
 
 1. **BYOM = Bring Your Own Machine**（用户自己的机器：本地设备或自托管服务器）；BYOK（自带模型 API Key）分别定义，不混用，二者可组合。**不设 BYOS**——自托管部署只是 BYOM 换一台主机。→ ADR-0001
 2. **Rust 是运行时与安全边界的核心**；LLM 框架只作为模型/工具抽象，不把任务状态机、权限系统和持久化完全交给框架。→ ADR-0002、ADR-0006
-3. **NSH = [Native Shell](https://nsh.dev/)** 作为唯一跨端 UI 运行时：TSX 模块 + Rust runtime，在各平台用原生控件绘制（UIKit / Android View / AppKit / Win32+Direct2D / GTK4 / GPUI / HTML）。UI 只在宿主壳里渲染，**不自带浏览器内核、不引 WebView 壳栈**。→ ADR-0003
+3. **NSH = [Native Shell](https://nsh.dev/)** 作为主 UI 与唯一**业务** JS 运行时：TSX 模块 + Rust runtime，在各平台用原生控件绘制（UIKit / Android View / AppKit / Win32+Direct2D / GTK4 / GPUI / HTML）。**不自带浏览器内核、不引 WebView 壳栈**；产物预览另由宿主原生 WKWebView 承担（ADR-0018），不进入模块的能力授予面。→ ADR-0003、ADR-0018
    - 由此直接用上 NSH 自带的三件事，不需要自研：**Ed25519 签名包（`.nshpkg`）**、**QuickJS per-view 沙箱 + `grantCapabilities`**、**能力白名单与吊销检查**（见 §3.4）。
    - **不采用** Tauri / Electron / React Native 类壳：与 NSH 定位重叠，同时会引入第二个 Web 运行时（理由见 §3.2）。
 4. **中继分层可替换**：控制面管理身份、设备、授权和连接协商；数据面负责加密连接转发。→ ADR-0004
@@ -105,6 +105,17 @@
 | React Native | 自带另一套渲染映射，与 NSH 的模块化/沙箱/签名机制不兼容，也盖不到 GPUI |
 
 选择 NSH 的主要收益是：它直接提供了本项目本来要自研的签名下发、沙箱与能力授权（§3.4）。
+
+**产物预览是唯一例外**：任务产出的 HTML 报表、以及 agent 在本地起的 React / Vite dev server
+要在应用内直接看，而这需要浏览器内核。取舍是：**预览由宿主原生 WKWebView 承担，不把 `webview`
+能力授予可下发 / 首方 TSX 模块**（ADR-0018 / ADR-0019）：模块只发一条 `previewArtifact` 命令，
+宿主校验后打开——文件模式（绝对路径、落在 `work_dir` 内、普通文件、`.html` / `.htm`、≤ 20 MiB，
+拒绝一切非 `file:` 导航）或本地 dev server 模式（`http` + 字面回环地址 `127.0.0.1` / `[::1]` +
+显式端口，导航限于同 origin）。预览页与 CLI 进程、NSH 沙箱完全隔离：不携带 token、读不到 `ipc.json`，
+不持有任何 CLI 凭据（ADR-0019）。
+
+**结构化回答的呈现**同样收敛：模型不再输出任何 UI 程序；富渲染类型走「CLI 结构化端点 + 首方组件」，
+当前样板是天气（`GET /v1/weather` + `WeatherCard`）。详见 `ADR-0018` 与 `AGENT_RUNTIME.md` §6.5。
 
 ### 3.3 高风险界面的宿主化
 
@@ -385,6 +396,13 @@ flowchart LR
 
 阶段划分、交付物编号、退出标准与状态的**唯一权威**是 [`ROADMAP.md`](ROADMAP.md)；本文不重复。
 
+P1 内的两项交付物（见 `ROADMAP.md` §2.1）：
+
+| 交付物 | 需求落点 | 结论 |
+| --- | --- | --- |
+| 天气走结构化消息 | §3.2 | CLI 提供 `GET /v1/weather`（需鉴权、只读）返回结构化天气；模型只附一个 `weather` 指令块；UI 渲染首方 `WeatherCard`。**模型不再输出任何 UI 程序**（ADR-0018） |
+| 产物预览 | §3.2 | 宿主原生 WKWebView 打开 `work_dir` 内的 `.html` / `.htm` 产物，或 agent 起的本地 dev server URL（`previewArtifact { url }`，ADR-0019）；模块不授予 `webview` 能力（ADR-0018） |
+
 ---
 
 ## 10. 上线前必须回答的问题
@@ -412,6 +430,6 @@ flowchart LR
 已明确的**技术选型边界**：
 
 - 不引入 Tauri / Electron / React Native（理由见 §3.2）。
-- 不允许第二个 JavaScript 运行时（NSH 的 QuickJS 是唯一 JS 环境，CLI 侧无 JS）。
+- **业务 UI 只有一个 JS 环境**：NSH 的 QuickJS 是唯一业务 JS 环境，CLI 侧无 JS。宿主可**仅**为产物预览嵌入原生 WKWebView（ADR-0018）——预览页是被展示的文档内容，与业务运行时进程级隔离，不进入模块的能力授予面。
 - **业务逻辑不得下沉到 server**；server 只做身份、设备、票据、转发与限额。
 - **`rpi-*` 不得接管状态机与权限**：`ToolExecutor`/`TaskStore`/`PolicyEngine`/`ApprovalService` 必须自研（ADR-0006）。

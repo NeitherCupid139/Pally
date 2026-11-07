@@ -12,7 +12,7 @@
 
 **为什么是 MCP**：它已是外部工具接入的事实标准（Claude Desktop / Cursor / VS Code 都有 server 生态），用户可以把现成的 server 直接接进来，宿主不必逐个写连接器。
 
-**与铁律的冲突点**：`AGENTS.md` 铁律 7 禁止「第二个 JavaScript 运行时」，而 MCP server 生态里大量是 `npx` 起的 Node 进程。判定口径：该条约束的是**宿主内嵌的 JS 环境**（NSH（[nsh.dev](https://nsh.dev/)）的 QuickJS 是唯一一个）。MCP server 是用户自己安装、宿主只按配置 spawn 的**独立进程**，宿主不打包、不内置、不发布任何 server，因此不构成第二个内嵌运行时。
+**与铁律的冲突点**：`AGENTS.md` 铁律 7 禁止「第二个 JavaScript 运行时」，而 MCP server 生态里大量是 `npx` 起的 Node 进程。判定口径：该条约束的是**业务 UI 内嵌的 JS 环境**（NSH（[nsh.dev](https://nsh.dev/)）的 QuickJS 是唯一一个；宿主为产物预览嵌入的原生 WKWebView 承载的是文档内容，不是业务运行时，见 ADR-0018）。MCP server 是用户自己安装、宿主只按配置 spawn 的**独立进程**，宿主不打包、不内置、不发布任何 server，因此不构成第二个内嵌运行时。
 
 ## 决策
 

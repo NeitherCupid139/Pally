@@ -31,7 +31,7 @@
 5. **高危接口不可下发**：`approval.*` / `grant.*` / `device.*` / `secret.*` / `model.import.apply` **永不授予**可下发 TSX 模块，只能由宿主原生界面发起。
    真正的边界是宿主 `grantCapabilities`；`x-pally-native: 1` 头只是纵深防御。
 6. **本地 API 默认只监听 loopback / UDS**，不得暴露公网。
-7. **不引入** Tauri / Electron / React Native；**不允许第二个 JavaScript 运行时**（NSH 的 QuickJS 是唯一 JS 环境，CLI 侧无 JS）。
+7. **不引入** Tauri / Electron / React Native；NSH 仍是主 UI 与唯一**业务** JS 环境（QuickJS；CLI 侧无 JS）。**仅宿主原生**可为产物预览嵌入 WKWebView（ADR-0018）：CLI 侧仍无 JS，模块仍不授予 `webview`，预览页不得访问 loopback / 密钥。
 8. **模型 Key 与正文默认不出本机**；日志与持久化**不落密钥与正文**。
 9. **未实测的性能 / 成本 / 并发 / 开通时间不得写成承诺值**。
 10. **生态复用优先，禁止重复自研（Reuse-First）**：凡是 `rpi-*` 生态或成熟开源已有标准实现的能力（如规划模式、目标跟踪、会话待办、外部检索、MCP 等），一律优先通过 `loop/` 接入现成实现并经 `wrap_builtin` / `ToolExecutor` 挂载策略，严禁从零重新发明轮子。自身只保留极薄的粘合层（注册与策略透传）。
@@ -86,7 +86,11 @@ cd apps/mobile && xcodegen generate && xcodebuild test -project Pally.xcodeproj 
 ./apps/desktop/scripts/observe-bridge.sh --assert 16
 ```
 
-**测试计数**：`apps/cli` **143** 项——125 项 `#[cfg(test)]` 单测（`policy` / `approval` 的 NFR-SEC-2 审批完整性 / `runtime::task` 与 `store` 的 NFR-REL-2 任务一致性 / `runtime::task_continuation_tests` 的任务续跑、排队消息消费、分类回落与 session 清除 / `tools` 幂等 / `federation` / `scheduler` / `proactive` / `reconnect` / `secret` 脱敏 / `session` 撕裂帧恢复 / `connectors` OAuth 与凭据 / `config` 第三方连接器配置与优先级、模型选择保存幂等 / `oauth` PKCE 与回调解析 / `model` 导入扫描 / `deliverables` 交付文件过滤 / `serve` 实例锁与空 Relay 视为未配置） + `apps/cli/tests/` **18** 项集成与契约用例（`e2e_task` 5 / `contract_api` 12 / `contract_snapshot` 1，骨架逐字比对，`PALLY_UPDATE_CONTRACT=1` 重生成）；`apps/desktop` 9 项（沙箱限额分档、签名包离线吊销、桥快照映射、Relay 回退 URL）；`shared/ui` 7 项 headless（`nsh test tests/ui.test.tsx`，含 `WeatherCard` 程序的渲染与切日）；iOS 13 项 XCUITest（`apps/mobile/PallyUITests`，其中 `LiveApprovalTests` / `LiveChatTests` / `LiveTaskDetailTests` 需运行中的 `pally serve` 与设备凭据，探测不到 `/v1/health` 即 `XCTSkip`）。本仓库**不运行 GitHub Actions CI**，提交前按上面的本地检查清单执行。
+**测试计数**（2026-11-07 实测）：
+`apps/cli` **157** 项 = 136 项 `#[cfg(test)]` 单测（`policy` / `approval` 的 NFR-SEC-2 审批完整性 / `runtime::task` 与 `store` 的 NFR-REL-2 任务一致性 / `runtime::task_continuation_tests` 的任务续跑、排队消息消费、分类回落与 session 清除 / `tools` 幂等 / `tools/weather` 9 项（WMO 分类、日期→日名/短名、缺字段、实况/预报温度选择、JSON 形状）/ `federation` / `scheduler` / `proactive` / `reconnect` / `secret` 脱敏 / `session` 撕裂帧恢复 / `connectors` OAuth 与凭据 / `config` 第三方连接器配置与优先级、模型选择保存幂等 / `oauth` PKCE 与回调解析 / `model` 导入扫描 / `deliverables` 交付文件过滤与回环 dev server URL 抽取 / `serve` 实例锁与空 Relay 视为未配置）+ `apps/cli/tests/` 21 项集成与契约用例（`e2e_task` 5 / `contract_api` 15（含 `/v1/weather` 形状、days 钳制、错误码、`resources.storage.work_dir`、`deliverables.dev_servers`）/ `contract_snapshot` 1，骨架逐字比对，`PALLY_UPDATE_CONTRACT=1` 重生成）。
+`apps/desktop` **21** 项——沙箱限额分档、签名包离线吊销、桥快照映射、Relay 回退 URL，以及 `preview.rs` 的 12 项闸门单测（文件 7：相对路径 / 越界 / 非 HTML / 目录 / 超 20 MiB / 缺失文件 / 合法 HTML；URL 5：回环字面地址 / 非 http / 非回环主机 / 端口 / userinfo 与其它）。
+`shared/ui` **8** 项 headless（`nsh test tests/ui.test.tsx`）——引导、首页、右侧面板、时间线、标题解析、登录降级，以及 `weather` 指令解析 2 项（合法围栏 → 消息 + 命令；省略 days / 非法围栏回落正文）。OpenUI 场景已随 ADR-0018 删除。
+iOS **13** 项 XCUITest（`apps/mobile/PallyUITests`，其中 `LiveApprovalTests` / `LiveChatTests` / `LiveTaskDetailTests` 需运行中的 `pally serve` 与设备凭据，探测不到 `/v1/health` 即 `XCTSkip`）——本轮**未新增**（产物预览的宿主行为暂留人工验收）。
 
 自动化只覆盖逻辑层；视觉、窗口观感、真机能力仍靠人工（`docs/ACCEPTANCE-RUNBOOK.md`）。改动的验证主线仍是上面的静态检查 + 纯终端实测（`--offline`），策略与门禁见 [`docs/TESTING.md`](docs/TESTING.md)。
 

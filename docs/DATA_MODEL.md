@@ -67,6 +67,11 @@
 
 > 说明：`AuditRecord` 没有独立表，`pally audit` / `audit.list` 直接读 `task_events`
 > （见 `apps/cli/src/api/mod.rs` 的 `EventView`）。这是有意的复用，不是遗漏。
+>
+> 天气与产物预览都**不新增表**：`GET /v1/weather` 是只读取数（结果不落库，随 `kind:"weather"`
+> 消息留在会话内存态）；产物预览只读 `work_dir` 内的 HTML 文件，或打开 agent 经 bash 启动的回环
+> dev server（URL 随 `GET /v1/deliverables` 的 `dev_servers` 列出，不落库；ADR-0018 / ADR-0019）；
+> `tasks.result` 仍是字符串，不含结构化天气字段。
 
 ---
 
@@ -81,6 +86,7 @@
 | 连接模型 | 单 `Connection` + `Arc<Mutex<..>>`（单进程运行时） | `store/mod.rs` `Store` |
 | PRAGMA | `journal_mode=WAL`、`foreign_keys=ON`、`synchronous=NORMAL`、`busy_timeout=5000ms`、`cache_size=-64000`（64 MiB）、`temp_store=MEMORY`、`mmap_size=268435456` | `store/mod.rs` `Store::open` |
 | 版本记录 | `PRAGMA user_version` | `store/mod.rs` `migrate()` / `schema_version()` |
+| 工作区根目录 `work_dir` | 配置项（`--work-dir` / `PALLY_WORK_DIR`），缺省为进程当前目录；**不落表**，`GET /v1/resources` 的 `data.storage.work_dir` 回其绝对路径 | `config.rs`；宿主用它校验产物预览的路径边界（`ADR-0018`） |
 
 关于 `WAL` + `synchronous=NORMAL`：按 SQLite 语义，崩溃不会损坏数据库，但掉电可能丢失最近若干**已提交**事务。
 这是显式选择，不是缺陷；需要更强持久性时应评估该 PRAGMA。
@@ -629,6 +635,6 @@ v16→v18：原表主键只有 `recorded_at`，多指标会同刻度相撞，且
 - `apps/cli/src/proactive.rs` —— `Suggestion`、去重键、流水线
 - `apps/cli/src/tools/mod.rs` —— 幂等键与「结果未知」标记（`unknown_key`）
 - `apps/cli/src/session/mod.rs` —— session JSONL 落盘与崩溃恢复
-- `apps/cli/src/secret/mod.rs`、`apps/cli/src/config.rs` —— 密钥落点与 `data_dir`/`db_path`/`retention_days`
+- `apps/cli/src/secret/mod.rs`、`apps/cli/src/config.rs` —— 密钥落点与 `data_dir`/`db_path`/`retention_days`/`work_dir`
 - `apps/cli/src/api/mod.rs` —— `EventView`（审计视图复用 `task_events`）
 - `apps/cli/src/api/server.rs` —— `sync_events` / `sync_ack`（游标与 409 错误码）、`usage_summary`、联邦端点

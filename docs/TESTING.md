@@ -40,30 +40,30 @@
 
 | 事实 | 结论 | 依据 |
 | --- | --- | --- |
-| `apps/cli` 的 `#[cfg(test)]` 用例 | **125 项**（`cargo test -p pally --lib`） | `federation`（20）、`store`（16）、`runtime`（20，含状态机 / 审批恢复 / 任务续跑 / 排队消息消费 / session 清除）、`policy`（15）、`secret`（6）、`approval`（5）、`proactive`（5）、`reconnect`（4）、`tools`（3）、`deliverables`（4：路径抽取 / 只收最终回复引用的文件 / 旧文件与越界过滤 / 跨任务去重）、`e2e`（2）、`config`（4，含「环境变量 > config.toml」优先级 / 模型选择保存幂等且自愈重复键）、`model`（2，Codex 配置缺键不 panic / 读取 provider）、`logging`（1，写出路径脱敏）、`session`（1，撕裂尾帧恢复）、`connectors`（8：授权状态、凭据与 OAuth 端点）、`oauth`（4：PKCE S256 / 授权页参数 / 回调查询解析 / id_token 取邮箱）、`serve`（2：同数据目录第二个实例被实例锁拒绝 / 空 `PALLY_RELAY_URL` 视为未配置） |
-| `apps/cli/tests/` 集成 + 契约用例 | **18 项** | `e2e_task.rs`（5）、`contract_api.rs`（12）、`contract_snapshot.rs`（1） |
-| `apps/desktop` 的 `#[cfg(test)]` 用例 | **9 项**（`cargo test`） | `limits.rs`（分档护栏）、`packages.rs`（离线吊销策略、缺失资源回退）、`grant_tests`（模块 grant 无 loopback/高危能力）、`bridge_tests`（快照映射十二段键齐 + 值来自对应端点 + `task/list` 用 `brief=1`；连接器失败退化为 null 而整份快照仍产出）、`url_tests`（Relay URL 必须带 `/c/<agent>` 前缀；**端到端**：本机不可达 → 回退请求真的走到数据面路径且带 `device`/`token`/`native` 头） |
+| `apps/cli` 的 `#[cfg(test)]` 用例 | **136 项**（`cargo test -p pally --lib`） | 口径：`federation`（20）、`store`（16）、`runtime`（20，含状态机 / 审批恢复 / 任务续跑 / 排队消息消费 / session 清除）、`policy`（15）、`secret`（6）、`approval`（5）、`proactive`（5）、`reconnect`（4）、`tools`（3）、`tools/weather`（9：WMO 分类、日期→日名/短名、缺字段、实况/预报温度选择、JSON 形状）、`deliverables`（6：交付文件过滤 + 回环 dev server URL 抽取 / 去重 / 上限）、`e2e`（2）、`config`（4）、`model`（2）、`logging`（1）、`session`（1）、`connectors`（8）、`oauth`（4）、`serve`（2） |
+| `apps/cli/tests/` 集成 + 契约用例 | **21 项**：`e2e_task.rs` 5、`contract_api.rs` 15（含 `/v1/weather` 形状 / days 钳制 / 错误码 / `resources.storage.work_dir`）、`contract_snapshot.rs` 1 | `cargo test -p pally` 实测 |
+| `apps/desktop` 的 `#[cfg(test)]` 用例 | **21 项**（`cargo test`） | 沙箱限额分档、签名包离线吊销、模块 grant 无 loopback/高危能力、桥快照映射、Relay 回退 URL，以及 `preview.rs` 12 项闸门（文件 7：相对路径 / 越界 / 非 HTML / 目录 / 超 20 MiB / 缺失文件 / 合法 HTML；URL 5：回环字面地址 / 非 http / 非回环主机 / 端口 / userinfo 与其它） |
 | NFR 专项用例 | **SEC-2 / REL-2 已落地** | 审批完整性 `approval`（5：哈希/过期/重放/绑定复用/R3 风险序）+ 状态机 `runtime::task`（7）+ 事件序号与非法转移 `store::consistency_tests`（4）+ DAG 准入与失败传播 `runtime::scheduler`（7） |
-| `apps/cli/tests/` 集成测试目录 | **存在**（3 个文件、18 项用例） | `tests/e2e_task.rs`（5：离线任务到成功 / R2 闸门→批准→执行 / 越界拒绝不执行 / 幂等重试返回缓存 / DAG 准入闸门与失败传播）、`tests/contract_api.rs`（12：信封形状 / 错误信封与错误码 / TaskView 字段与状态枚举 / 契约骨架端点清单 / resources 视图不泄密 / deliverables 只列最终回复引用的文件 / connector 授权门槛 / R3 二次认证 / sync latest 与 resume / serve 离线走 faux provider / schedule 报告已结算任务）、`tests/contract_snapshot.rs`（1：骨架逐字比对） |
+| `apps/cli/tests/` 集成测试目录 | **存在**（3 个文件；21 项） | `tests/e2e_task.rs`（5）、`tests/contract_api.rs`（15：信封 / 错误码 / TaskView / 契约骨架 / resources / deliverables / connector 门槛 / R3 二次认证 / sync / 离线 provider / schedule / 天气端点三例）、`tests/contract_snapshot.rs`（1：骨架逐字比对） |
 | 其它语言的测试 | Swift：`apps/mobile/PallyUITests`（XCUITest）；TS：`shared/ui/tests/ui.test.tsx`；Kotlin：**不存在**（Android 壳未建） | 目录实况 |
-| 画廊的界面逻辑测试 | `apps/gallery/App.test.tsx`（13 项，`nsh test apps/gallery`，headless） | 目录实况；**未纳入提交前门禁** |
+| 画廊的界面逻辑测试 | `apps/gallery/App.test.tsx`（**17 项**，`nsh test apps/gallery`，headless；本轮无删改，演示页只换了分组标题） | 目录实况；**未纳入提交前门禁** |
 | `apps/web` | **不存在**（未建） | `apps/` 下只有 `cli` / `desktop` / `gallery` / `mobile` / `server` |
 | CI 配置 | **不存在**：仓库不运行 GitHub Actions；门禁全部由本地命令执行（§4.3） | 目录实况 |
 
 > 结论：自动化测试覆盖了**业务核心**（策略分级、审批完整性、任务状态机与事件序号、幂等键、路径边界、主动服务流水线、E2E 帧加密、退避重连、沙箱限额分档、签名包离线吊销）；
-> **跨端 UI 的宿主层有 iOS 自动化**（`apps/mobile/PallyUITests`，见 §2.2）与 `shared/ui` 逻辑层（`nsh test`），macOS 窗口与美感判断仍需人工；门禁全部在本地执行（§4.3）；集成层与契约层落在 `apps/cli/tests/`（18 项用例）。
+> **跨端 UI 的宿主层有 iOS 自动化**（`apps/mobile/PallyUITests`，见 §2.2）与 `shared/ui` 逻辑层（`nsh test`），macOS 窗口与美感判断仍需人工；门禁全部在本地执行（§4.3）；集成层与契约层落在 `apps/cli/tests/`（21 项）。
 > 离线能力（`faux` provider + `PALLY_FAUX_TOOL`）支撑本地跑端到端用例（见 `apps/cli/README.md`）。
 
 ### 2.2 分层总表
 
 | 层 | 职责 | 投放位置 | 运行方式 | 当前状态 |
 | --- | --- | --- | --- | --- |
-| 单元 | 纯逻辑：policy 分级/哈希、approval 绑定、store 迁移与幂等、runtime 状态机、连接器授权与凭据、任务续跑 / 排队消息 / 分类回落 / session 清除、serve 实例锁与空 Relay 视为未配置、交付文件过滤、模型选择保存幂等 | `apps/cli/src/**/mod.rs` 的 `#[cfg(test)]`（就近） | `cargo test -p pally --lib` | **已实现**（125 项，覆盖见 §2.1） |
+| 单元 | 纯逻辑：policy 分级/哈希、approval 绑定、store 迁移与幂等、runtime 状态机、连接器授权与凭据、任务续跑 / 排队消息 / 分类回落 / session 清除、serve 实例锁与空 Relay 视为未配置、交付文件与回环 dev server URL 过滤、模型选择保存幂等、天气取数与 WMO 归类 | `apps/cli/src/**/mod.rs` 的 `#[cfg(test)]`（就近） | `cargo test -p pally --lib` | **已实现**（136 项，覆盖见 §2.1） |
 | 集成 | CLI 端到端：一条任务从创建到终态，含审批闸门与恢复 | `apps/cli/tests/e2e_task.rs` | `cargo test -p pally --test e2e_task` | **已实现**（5 项） |
-| 契约（形状/错误码） | Typed Client API v1 的请求/响应形状与错误码 | `apps/cli/tests/contract_api.rs` | `cargo test -p pally --test contract_api` | **已实现**（12 项：信封字段固定、错误信封与错误码、TaskView 字段与状态枚举、契约骨架端点清单、resources 视图、deliverables 交付文件过滤、connector 授权门槛、R3 二次认证、sync latest/resume、离线 provider、schedule 报告） |
-| 契约（快照） | `pally contract` 骨架的**逐字**比对，防止 v1 静默漂移 | `apps/cli/tests/contract_snapshot.rs` + `tests/fixtures/contract-v1.ts` | `cargo test --workspace` 自动带上 | **已实现**：骨架 == 快照；有意新增时 `PALLY_UPDATE_CONTRACT=1` 重生成，评审 diff 只允许增加行；任一字符差异都报出**首个**不一致行号 |
-| 跨端 UI（逻辑） | `shared/ui` 的界面逻辑与可达性（与宿主无关） | `shared/ui/tests/ui.test.tsx`（`nsh test`，headless 引擎） | `nsh test tests/ui.test.tsx`（本地门禁） | **已实现**：7 项——引导页渲染 + 跳过进入主界面；未登录可跳过登录继续且套餐页仅开放 Free（点付费档回第 1 步登录）；首页三行要点布局契约（待办/邮件/日程；含「示例数据不得回流」反向断言）；右侧工作面板不含时间线；时间线仍可从对话页顶部助理弹层查看；本机任务按 `bot:<id>:` 前缀显示真实助理名且冒号不截断标题；`WeatherCard` 程序渲染天气卡且切日后文字 / 温度跟着变（`tests/weather-app.tsx`） |
-| 跨端 UI（宿主） | `shared/ui` 在真实宿主壳上的行为一致 | `apps/mobile/PallyUITests/`（XCUITest）+ `nsh check`（静态） | `xcodebuild test`（本地门禁） | **已实现（iOS）**：13 项——10 项结构性用例（`PallyUITests`：启动渲染出可读文本、四个原生入口「审批/密钥/连接/组件」可达且可关闭、审批面板有内容、密钥面板有内容、任务页打开并返回、设置入口可达、画廊打开并有内容、新建 bot 对话框、新建 bot 端到端、首屏截图存档）+ 3 项实时用例（`LiveApprovalTests` 条目或空态均可、`LiveChatTests` 聊天发送 → 桥建任务、`LiveTaskDetailTests` 抽屉打开且审计事件来自 CLI）。实时用例需运行中的 `pally serve`，缺失时 `XCTSkip`；**仍是补充而非替代**——配色/间距/质感需人眼 |
+| 契约（形状/错误码） | Typed Client API v1 的请求/响应形状与错误码 | `apps/cli/tests/contract_api.rs` | `cargo test -p pally --test contract_api` | **已实现**（15 项：信封字段固定、错误信封与错误码、TaskView 字段与状态枚举、契约骨架端点清单、resources 视图、deliverables 过滤与 `dev_servers`、connector 授权门槛、R3 二次认证、sync latest/resume、离线 provider、schedule 报告、`/v1/weather` 形状 / days 钳制 / 上游失败） |
+| 契约（快照） | `pally contract` 骨架的**逐字**比对，防止 v1 静默漂移 | `apps/cli/tests/contract_snapshot.rs` + `tests/fixtures/contract-v1.ts` | `cargo test --workspace` 自动带上 | **已实现**：骨架 == 快照；本轮契约加法已重生成快照，有意新增时 `PALLY_UPDATE_CONTRACT=1` 重生成，评审 diff 只允许增加行；任一字符差异都报出**首个**不一致行号 |
+| 跨端 UI（逻辑） | `shared/ui` 的界面逻辑与可达性（与宿主无关） | `shared/ui/tests/ui.test.tsx`（`nsh test`，headless 引擎） | `nsh test tests/ui.test.tsx`（本地门禁） | **已实现**（8 项：引导页渲染 + 跳过进入主界面；未登录可跳过登录继续且套餐页仅开放 Free；首页三行要点布局契约；右侧工作面板不含时间线；时间线仍可从对话页顶部助理弹层查看；本机任务按 `bot:<id>:` 前缀显示真实助理名；`weather` 围栏 → weather 消息 + 桥命令；省略 days / 非法围栏回落正文） |
+| 跨端 UI（宿主） | `shared/ui` 在真实宿主壳上的行为一致 | `apps/mobile/PallyUITests/`（XCUITest）+ `nsh check`（静态） | `xcodebuild test`（本地门禁） | **已实现（iOS）**：13 项——10 项结构性用例（`PallyUITests`：启动渲染出可读文本、四个原生入口「审批/密钥/连接/组件」可达且可关闭、审批面板有内容、密钥面板有内容、任务页打开并返回、设置入口可达、画廊打开并有内容、新建 bot 对话框、新建 bot 端到端、首屏截图存档）+ 3 项实时用例（`LiveApprovalTests` 条目或空态均可、`LiveChatTests` 聊天发送 → 桥建任务、`LiveTaskDetailTests` 抽屉打开且审计事件来自 CLI）。实时用例需运行中的 `pally serve`，缺失时 `XCTSkip`；本轮未新增（产物预览的宿主行为暂留人工验收）。**仍是补充而非替代**——配色/间距/质感需人眼 |
 | 人工验收 | 视觉、窗口实跑、真机安全能力、跨网可达性 | 见 §7、`ACCEPTANCE-RUNBOOK.md` | 人工 | **不可自动化部分的唯一手段** |
 
 ### 2.3 各层要点
@@ -94,7 +94,7 @@
 
 - `shared/ui` 只做**展示与意图收集**，不含业务判定（`shared/ui/COMPAT.md` §3 铁律 1）。因此跨端测试的重点是**渲染与平台分流**，而非业务正确性。
 - **静态**：`nsh check`（类型与类名校验，见 `COMPAT.md` §1）。
-- **人工**：视觉过关 + 差异逐条确认（`COMPAT.md` §2 的 C-1…C-70，编号不连续）。按约定**不做自动视觉验证**。
+- **人工**：视觉过关 + 差异逐条确认（`COMPAT.md` §2 的 C-1…C-80，编号不连续）。按约定**不做自动视觉验证**。
 
 ---
 
@@ -149,7 +149,7 @@
 | `cargo fmt --all --check` | Rust 格式 | 工作区（`apps/cli`、`apps/desktop`） | 可运行（rustfmt 已随 toolchain 锁定） |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Rust lint | 同上 | 可运行（clippy 已随 toolchain 锁定；警告即失败） |
 | `cargo check` | Rust 类型检查 | 同上 | 可运行 |
-| `cargo test -p pally` | Rust 单元 + 集成 + 契约 | `apps/cli` | 可运行（143 项 = 125 单元 + 18 集成/契约，见 §2.1） |
+| `cargo test -p pally` | Rust 单元 + 集成 + 契约 | `apps/cli` | 可运行（157 项 = 136 单元 + 21 集成/契约，见 §2.1） |
 | `nsh check App.tsx` | TSX 类型与类名校验 | `shared/ui`（单入口 App.tsx） | 可运行（需 `nsh 0.3.1`） |
 | `nsh test tests/ui.test.tsx` | 界面逻辑（headless 引擎） | `shared/ui` | 可运行 |
 | `tsc --noEmit` | TS 类型检查（先 `wrangler types` 生成绑定类型） | `apps/server`（`bun run check`） | 可运行 |
@@ -264,7 +264,7 @@
 
 ### 6.2 填写口径（每端每个交互）
 
-每格取值限定为：**通过 / 已知差异 / 不支持 / 未验**（`ROADMAP.md` §2.2，与 `MATRIX.md` 的结论口径一致），并指向 `shared/ui/COMPAT.md` 中的差异编号（C-1…C-70，编号不连续）或 `ACCEPTANCE-RUNBOOK.md` 的人工项。
+每格取值限定为：**通过 / 已知差异 / 不支持 / 未验**（`ROADMAP.md` §2.2，与 `MATRIX.md` 的结论口径一致），并指向 `shared/ui/COMPAT.md` 中的差异编号（C-1…C-80，编号不连续）或 `ACCEPTANCE-RUNBOOK.md` 的人工项。
 
 | 交互维度 | 检查点 | 差异记录位置 |
 | --- | --- | --- |
@@ -287,7 +287,7 @@
 
 | # | 项 | 内容 | 状态 / 依据 |
 | --- | --- | --- | --- |
-| M-1 | 视觉 | 全部界面的视觉过关；`COMPAT.md` 的 C-1…C-70（编号不连续）差异逐条确认接受（按约定不做自动视觉验证，`COMPAT.md` §2） | 已通过；NSH 升级或界面改动后复验（`ACCEPTANCE-RUNBOOK.md` §1） |
+| M-1 | 视觉 | 全部界面的视觉过关；`COMPAT.md` 的 C-1…C-80（编号不连续）差异逐条确认接受（按约定不做自动视觉验证，`COMPAT.md` §2） | 已通过；NSH 升级或界面改动后复验（`ACCEPTANCE-RUNBOOK.md` §1） |
 | M-2 | 窗口实跑 | macOS 主窗 + 原生面板实跑；红绿灯位置与双击缩放不抖动 | 已通过（`COMPAT.md` C-24；复验清单见 `ACCEPTANCE-RUNBOOK.md` §1） |
 | M-3 | 模拟器实跑 | iOS 模拟器上跑通与 CLI 相同的闭环 | 已通过（`MATRIX.md` §1；自动化部分见 §2.2） |
 | M-4 | 真机 Keychain | `pally secret set` / 启动时首次 Keychain 授权弹窗；密钥只显示「已配置 + 长度 + 后端」 | 已通过（真机实跑） |
@@ -299,8 +299,9 @@
 | M-10 | 真机装包与吊销 | `.nshpkg` 装进真机下载目录 → 运行下发包；吊销后拒绝加载并回退内置模块；清单序列回滚被拒 | **未验**（模拟器已脚本化，真机留人工；`ACCEPTANCE-RUNBOOK.md` §3、`DEPLOYMENT.md` §9） |
 | M-11 | 成本账单（NFR-COST-1） | 真实 provider 账单 + 真云 Relay 账单 + 托管开销，跑满一个计费周期 | **未验**（`ACCEPTANCE-RUNBOOK.md` §4.2、`COST-MODEL.md` §4） |
 | M-12 | 第二网络 NAT 与打洞 | 第二个网络的 NAT 分类 + 两端互连成功率（本地数字不可外推） | **未验**（`ACCEPTANCE-RUNBOOK.md` §5） |
+| M-13 | 产物预览 | 「资源」页点 `.html` 交付文件或 agent 起的本地 dev server 行 → 宿主原生 WKWebView 打开（macOS 独立窗口 / iOS 模态）；文件模式：外链与 http(s) 导航被取消，非 `work_dir` / 非 HTML / > 20 MiB 的文件不打开；URL 模式：只收 `http` + 字面回环地址 + 显式端口，跨 origin 导航被取消 | **未验**（ADR-0018 / ADR-0019；文件闸门单测见 `apps/desktop/src/preview.rs`，URL 抽取单测见 `apps/cli/src/deliverables.rs`） |
 
-> 未验项只列 M-10 / M-11 / M-12；其余为复验项（界面或 NSH 升级后按 `ACCEPTANCE-RUNBOOK.md` 重跑）。
+> 未验项只列 M-10 / M-11 / M-12 / M-13；其余为复验项（界面或 NSH 升级后按 `ACCEPTANCE-RUNBOOK.md` 重跑）。
 
 ---
 

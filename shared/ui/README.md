@@ -33,15 +33,15 @@ src/
   data.ts                # 中性静态素材（不含 mock 演示数据，见 COMPAT C-26）
   bridge.tsx             # 宿主桥客户端：快照订阅 + createTask / decideApproval / modelImport* /
                          #   taskDetail / cancelTask / live* 信号（tasks / approvals / mails /
-                         #   reminders / calendarEvents / resources / deliverables / fed*）
-  ui-program.ts          # 回答拆分：正文 + ```ui 程序块（校验走 ui-program-lang.ts）
-  ui-program-lang.ts     # OpenUI Lang 解析器（智能 UI 卡的语言真源）
+                         #   reminders / calendarEvents / resources / deliverables / devServers / fed* /
+                         #   weather / weatherResult）
+  weather-directive.ts   # 回答拆分：正文 + ```weather 天气指令（结构见文首注释）
   assets/apps/           # 应用图标与品牌 mark（`import` 进来的本地资源）
   assets/brands/
   components/
     Avatar.tsx           # blob/drop/round/group + AppTile
     ui.tsx               # Pill / Card / Btn / Resolved（Kit 适配后的基础件）
-    Messages.tsx         # 消息卡（审批 / 权限 / 进度 / 报告；GenUI 四卡与智能 UI 卡经此分发）
+    Messages.tsx         # 消息卡（user / system / bot 文字 / weather 天气卡，经此分发）
     GenUI.tsx            # hotels / ride / pr / deploy 四张流程卡（Canvas 地图）
     Chat.tsx             # 会话：头部（助理信息 Popover）/ 消息流（尾部窗口化）/ Composer
     Sidebar.tsx          # Bot 列表：搜索 / 置顶网格 / 更多菜单 / 侧栏背景
@@ -66,7 +66,7 @@ src/
 
 **Kit 组件套件不在本目录**，在 `shared/components/src/kit/`（合法同向依赖：
 `shared/ui` → `shared/components`）；`shared/components/src/` 另有 `Icons.tsx`、
-`PrismaticBackground.tsx` 与智能 UI 卡 `intelligent-ui.tsx`。
+`PrismaticBackground.tsx`。
 
 第三方邮箱的真授权 / 读取在 `apps/cli/src/connectors/`（OAuth 2.0 设备码、IMAP / SMTP、TLS），本目录只负责连接对话框与状态展示。
 

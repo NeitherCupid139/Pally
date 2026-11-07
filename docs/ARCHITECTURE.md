@@ -105,7 +105,7 @@ Pally/
 │   ├── gallery/    # 组件画廊：Fumadocs 版式（独立 app，不进生产路径）
 │   └── server/     # 仅中转：控制面（D1）+ 数据面（TunnelDO）
 ├── shared/
-│   ├── components/ # Layer 3 组件库：液态玻璃外壳 + Kit 组件套件（kit/）+ 图标 + 智能 UI 卡
+│   ├── components/ # Layer 3 组件库：液态玻璃外壳 + Kit 组件套件（kit/）+ 图标
 │   ├── host-capabilities.json # 宿主授予模块的能力清单（单一真源，两端同读）
 │   └── ui/         # NSH TSX 模块（nsh + nsh/*；禁 react/react-dom）
 └── docs/
@@ -209,6 +209,14 @@ apps/cli/
 
 - 首方模块随包内置（不签名下载），扩展模块走签名下发。
 - 宿主启动时调用 `grantCapabilities` 授予最小能力集，按屏回收。
+- **产物预览由宿主原生 WKWebView 承担**（ADR-0018 / ADR-0019）：模块发 `previewArtifact` 命令，
+  宿主校验后打开：
+  - 文件模式（`{ path }`）：绝对路径、canonicalize 后落在 `work_dir` 内、普通文件、扩展名
+    `.html`/`.htm`、≤ 20 MiB；载入只授予该文件所在目录的读权限，并拒绝一切非 `file:` 导航。
+  - URL 模式（`{ url }`，本地 dev server）：`http` + 字面回环地址 `127.0.0.1` / `[::1]` + 显式端口、
+    无 userinfo；载入只放行与目标 origin 完全一致的导航。
+  `webview` **不进入**模块的能力授予面（`shared/host-capabilities.json` 不含它，`grant_tests` 仍断言缺席）。
+  预览页与 CLI 进程、NSH 沙箱完全隔离：不携带 `x-pally-token`、不读 `ipc.json`、不持有任何 CLI 凭据。
 
 ### 2.1.1 宿主 grant 清单（当前授予项）
 
@@ -228,6 +236,9 @@ iOS 由 `apps/mobile/scripts/sync.sh` 拷同一份进应用资源）。当前内
 后果（源码级）：`nsh-core` 的 `Access::each` 取「声明 ∩ 授予」，未授予的 scheme 会被
 `deny` → `access_denied`。因此 `shared/ui` 里对 `openUrl` 的调用当前被拒——这是已知缺口
 （见 `adr/ADR-0007` 与 `shared/ui/COMPAT.md`）。
+
+`webview` 缺席是刻意的（ADR-0018）：产物预览由宿主原生 WKWebView 承担，模块**没有**浏览器能力；
+预览校验与导航策略也只在宿主侧，模块发一条 `previewArtifact` 命令即可，失败不回 UI。
 
 ### 2.2 能力与边界
 
@@ -486,6 +497,7 @@ flowchart TB
 | Connector | 外部数据 | 最小权限、路径/Schema 校验、防穿越注入 |
 | Federation | 对方 Bot 消息 | 全量不可信输入、白名单、大小限制、防重放 |
 | 动态 UI | 下发 TSX 模块 | NSH Ed25519 验签 + 吊销 + 回滚保护 + QuickJS 沙箱 + `grantCapabilities` 最小集 |
+| 产物预览 | `work_dir` 内的 HTML 文件 / agent 起的回环 dev server URL | 宿主原生 WKWebView。文件模式：绝对路径 canonicalize 后必须在 `work_dir` 内 + 普通文件 + 只收 `.html`/`.htm` + ≤ 20 MiB；只授予该文件所在目录读权限；拒绝一切非 `file:` 导航。URL 模式（ADR-0019）：只收 `http` + 字面回环地址 + 显式端口，导航限于目标 origin。预览页无 token / 无 CLI 凭据（ADR-0018 / ADR-0019） |
 | 日志 | 全链路 | 不落密钥与正文 |
 
 ---

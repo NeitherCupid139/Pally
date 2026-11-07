@@ -19,7 +19,7 @@ NSH 指 [nsh.dev](https://nsh.dev/) 的 Native Shell。
 | --- | --- | --- | --- |
 | [ADR-0001](ADR-0001-byom-byok.md) | BYOM / BYOK 分别定义，不设 BYOS（自托管即 BYOM） | 已采纳 | `PRD.md` §0-1、§2.1 |
 | [ADR-0002](ADR-0002-rust-runtime-boundary.md) | `apps/cli` 是唯一的业务层，UI 与 server 只是外围 | 已采纳 | `PRD.md` §0-2、§4；`ARCHITECTURE.md` §0、§1、§3 |
-| [ADR-0003](ADR-0003-nsh-cross-platform-ui.md) | UI 层采用 Native Shell (NSH)，不自建跨端 UI 框架 | 已采纳 | `PRD.md` §0-3、§3；`ARCHITECTURE.md` §2；ADR-0011、ADR-0007 |
+| [ADR-0003](ADR-0003-nsh-cross-platform-ui.md) | UI 层采用 Native Shell (NSH)，不自建跨端 UI 框架 | 被 ADR-0018 取代（「唯一 UI 运行时」结论部分） | `PRD.md` §0-3、§3；`ARCHITECTURE.md` §2；ADR-0011、ADR-0007、ADR-0018 |
 | [ADR-0004](ADR-0004-relay-control-data-plane.md) | 中继控制面与数据面分层，数据面可替换 | 已采纳 | `PRD.md` §0-4、§6；`ARCHITECTURE.md` §5；ADR-0010、ADR-0013 |
 | [ADR-0005](ADR-0005-cross-bot-sharing-defaults.md) | 跨 Bot 默认不共享，风险等级由策略引擎判定 | 已采纳 | `PRD.md` §0-5、§5、§7；`ARCHITECTURE.md` §6 |
 | [ADR-0006](ADR-0006-llm-framework-as-adapter.md) | 以 `rpi` 作 Agent Loop 底座，状态机与权限自持 | 已采纳 | `PRD.md` §0-2、§4.2、§4.3；`ARCHITECTURE.md` §1.1、§3；ADR-0002、ADR-0014 |
@@ -32,6 +32,8 @@ NSH 指 [nsh.dev](https://nsh.dev/) 的 Native Shell。
 | [ADR-0014](ADR-0014-plugin-boundary-open-core.md) | 开源核心 + 闭源插件——边界放在 Rust crate 层，插件只能收紧不能放行 | 已采纳 | `PRD.md` §2；`PERMISSIONS.md` §13；`ARCHITECTURE.md` §3；ADR-0002、ADR-0006、ADR-0012 |
 | [ADR-0015](ADR-0015-account-login-better-auth.md) | 登录用 Better Auth：身份在服务端，本地只存短期会话 | 被 ADR-0017 取代（登录传输） | `API_SPEC.md` §3；`DEPLOYMENT.md` §5；`DATA_MODEL.md` §3；ADR-0004、ADR-0014 |
 | [ADR-0017](ADR-0017-direct-oauth-loopback.md) | 登录直连 OAuth：浏览器进 provider 授权页，本机回环接收一次性令牌 | 已采纳 | `API_SPEC.md` §3.4；`DEPLOYMENT.md` §5；`DATA_MODEL.md` §3；ADR-0015 |
+| [ADR-0018](ADR-0018-host-side-artifact-preview.md) | 产物预览由宿主原生 WKWebView 承担；结构化数据走 CLI 端点 + 首方组件 | 已采纳 | `PRD.md` §3.2；`ARCHITECTURE.md` §2.1、§2.1.1、§7；`API_SPEC.md` §6.3、§9.1、§9.2；`PERMISSIONS.md` §8；ADR-0003、ADR-0007 |
+| [ADR-0019](ADR-0019-dev-server-preview.md) | 本地 dev server 预览：回环 URL 预览通道（修正 ADR-0018 的 loopback 约束） | 已采纳 | `PRD.md` §3.2；`ARCHITECTURE.md` §2.1、§7；`API_SPEC.md` §4、§6.3.10、§9.2；`PERMISSIONS.md` §8.3；`shared/ui/COMPAT.md` C-80；ADR-0012、ADR-0018 |
 
 `0008` 为空号，不再分配。
 

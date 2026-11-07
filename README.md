@@ -22,7 +22,7 @@
 
 - **BYOM**（Bring Your Own Machine，自带机器）与 **BYOK**（自带模型 API Key）分别定义、可组合；**不设 BYOS**（自托管部署并入 BYOM，ADR-0001）。
 - UI 用 **NSH（[Native Shell](https://nsh.dev/)）**：TSX 模块跑在 Rust runtime 上，由各平台**原生控件**绘制，一套代码覆盖 iOS / Android / macOS / Windows / Linux / GPUI / Web。
-- **不引入** Tauri / Electron / React Native，也**不允许第二个 JavaScript 运行时**。
+- **不引入** Tauri / Electron / React Native；**业务 UI 不允许第二个 JavaScript 运行时**（NSH 的 QuickJS 是唯一业务 JS 环境，CLI 侧无 JS）。产物预览由宿主原生 WKWebView 承担，不给模块 `webview` 能力；天气等结构化数据走 CLI 端点 + 首方组件（ADR-0018）。
 
 ---
 

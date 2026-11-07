@@ -151,9 +151,12 @@ pally x <plugin_id> ...            # 插件子命令透传
 要点：
 
 - **桌面宿主是 Rust，不是 Swift/C#/Vala**。NSH 的桌面 SDK 就是 Rust crate，直接用 `cargo` 构建。
-- 当前仓库只链 macOS 后端：`nsh-engine` / `nsh-platform-macos` 精确锁 `0.3.1`，另有 `objc2` 0.6、`objc2-app-kit` 0.3.2（补 `NSToolbar` 等 feature）、`objc2-core-foundation` 0.3.2、`dispatch2` 0.3、`serde_json` 1、`ureq` 2（`tls`，Relay 回退）；Windows / Linux / GPUI 各自在本机构建，无交叉编译路径。
+- 当前仓库只链 macOS 后端：`nsh-engine` / `nsh-platform-macos` 精确锁 `0.3.1`，另有 `objc2` 0.6、`objc2-app-kit` 0.3.2（补 `NSToolbar` 等 feature）、`objc2-core-foundation` 0.3.2、`dispatch2` 0.3、`serde_json` 1、`ureq` 2（`tls`，Relay 回退）；产物预览另用 `objc2-web-kit` 0.3.2（`WKWebView`）；Windows / Linux / GPUI 各自在本机构建，无交叉编译路径。
 - 桌面 `AppView` 的默认能力集与限额由我们授予（`shared/host-capabilities.json`，`include_str!` 进二进制）；它加载 bundle 从应用自身资源，不走签名下载。
 - 首方模块在**构建期**由 `build.rs` 调 `nsh build --release` 编译进二进制（`include_bytes!`），不运行时下载；画廊包同法内嵌，供开发菜单打开。
+- 产物预览：宿主原生 `WKWebView`（独立 `NSWindow`）——文件模式只打开 `work_dir` 内 ≤ 20 MiB 的
+  `.html` / `.htm`；URL 模式（ADR-0019）打开 agent 起的回环 dev server（`http` + `127.0.0.1` /
+  `[::1]` + 显式端口，导航限于同 origin）；`webview` 能力仍**不授予** TSX 模块（ADR-0018）。
 
 **尚未接入的宿主侧能力**：托盘与通知（不引入 `tauri-plugin`）、单实例（文件锁）、应用更新。
 
@@ -176,7 +179,9 @@ pally x <plugin_id> ...            # 插件子命令透传
 | 沙箱限额 | `NshLimits`（主 app 档 384 MB / 400k 节点） |
 
 已实现的原生侧件：高风险原生界面（`ApprovalsViewController` / `SecretsViewController` / `ConnectionViewController`，
-R3 二次认证走 `LocalAuthentication`）、宿主桥 `PallyBridgeComponent`、Layer 3 玻璃组件注册（`PallyGlassComponents`）。
+R3 二次认证走 `LocalAuthentication`）、宿主桥 `PallyBridgeComponent`（含 `weather` / `previewArtifact`
+命令，`previewArtifact` 支持文件与回环 dev server URL 两种参数）、产物预览模态 `PreviewViewController`
+（原生 `WKWebView`，ADR-0018 / ADR-0019）、Layer 3 玻璃组件注册（`PallyGlassComponents`）。
 尚未接入：通知中心投递与 APNs 注册、后台刷新、文件选择器。
 
 ### 3.2 Android
@@ -225,7 +230,7 @@ R3 二次认证走 `LocalAuthentication`）、宿主桥 `PallyBridgeComponent`�
 | 项 | 选型 |
 | --- | --- |
 | 语言 | TSX（TypeScript + JSX） |
-| 元素 | NSH 原语：`View`、`Text`、`Scroll`、`List`、`Overlay`、`Canvas`、`Shader`、`WebView`、`Image`；`If` / `Each` 是全局（无需 import） |
+| 元素 | NSH 原语：`View`、`Text`、`Scroll`、`List`、`Overlay`、`Canvas`、`Shader`、`Image`；`If` / `Each` 是全局（无需 import）。**不用 `WebView`**：产物预览由宿主原生 WKWebView 承担，模块不声明 / 不授予 `webview`（ADR-0018） |
 | 基础组件 | `nsh/base`（Button / Checkbox / Radio / Switch / Dialog / Sheet / Menu / Tooltip …） |
 | 组件库 | `nsh/mobile`（`TabBar` / `BackHandler` / `InputAccessoryView`；类型见 `.nsh/types/nsh/mobile.d.ts`，当前仓库未引用） |
 | 业务外壳 | `shared/components`（Layer 3 液态玻璃外壳 + Kit 套件 + 图标），见 §5.1 |
@@ -252,7 +257,7 @@ Platform.select({ ios: "a", android: "b", desktop: "c" });
 
 | 目录 | 内容 |
 | --- | --- |
-| `shared/components/src/` | 液态玻璃外壳（`GlassSurface` / `GlassPanel` / `GlassBar` / `Toolbar` / `GlassButton` / `GlassMenu` / `GlassSidebar` / `GlassSwitch` / `GlassPopover` / `GlassSheet` / `GlassSegmentedControl` / `GlassSearchField` / `PrismaticBackground`）、`native.tsx` 原生适配层、`intelligent-ui.tsx` 智能 UI 卡、`tokens.ts` |
+| `shared/components/src/` | 液态玻璃外壳（`GlassSurface` / `GlassPanel` / `GlassBar` / `Toolbar` / `GlassButton` / `GlassMenu` / `GlassSidebar` / `GlassSwitch` / `GlassPopover` / `GlassSheet` / `GlassSegmentedControl` / `GlassSearchField` / `PrismaticBackground`）、`native.tsx` 原生适配层、`tokens.ts` |
 | `shared/components/src/kit/` | Kit 组件套件（按钮 / 控件 / 表单 / 导航 / 浮层 / 反馈 / 图表 / 地图 / 日期时间 / 色板 / 机器人卡片 + 自有 `tokens.ts`） |
 | `shared/components/src/icons*.ts` | 图标：lucide 1.62.0 全量字形（`icons-data.ts`）、实际用到子集（`icons-used.ts`）、品牌图标、`sf-symbols.ts` 白名单；`Icons` 组件按平台分流（苹果 SF Symbol / 其它画 lucide） |
 | `apps/gallery` | 组件画廊：Fumadocs 文档站版式（侧栏 + 文档面板），开发用；`nsh run` 独立打开，桌面 / iOS 编进二进制由开发菜单打开；不进生产路径 |
