@@ -10,6 +10,7 @@
 //! SF Symbol（`PallySFSymbol`）都不再注册——界面 100% 是 TSX + 画廊 Kit。
 //! 任务状态机、策略、审批判定仍在 `apps/cli`（`pally`）。
 
+mod asr;
 mod bridge;
 mod gallery;
 mod ipc;
@@ -42,8 +43,9 @@ const BUNDLE_NSHC: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/nsh/bundle.
 
 /// 宿主授予的**最小能力集**（ADR-0003 安全约束 3：默认最小集，按需放开）。
 ///
-/// `shared/ui` 只加载 `images.unsplash.com` 的远程图片，另用 `clipboard` 做
-/// 消息「复制」（2026-10-28，纯本机写入、用户主动触发）；webview / statusBar 不授。
+/// `shared/ui` 只加载 `images.unsplash.com` 的远程图片与 `tile.openstreetmap.org`
+/// 的地图底图（ADR-0022），另用 `clipboard` 做消息「复制」（纯本机写入、用户主动触发）；
+/// webview / statusBar 不授。
 /// **特别注意**：绝不授予 loopback 网络——否则 TSX 模块就有机会摸到本地 IPC（P0.11 的边界）。
 /// 授予内容单一真源是 `shared/host-capabilities.json`（iOS 侧由 sync.sh 拷贝到
 /// Pally 资源里同读一份）；这里是 `include_str!`，改 JSON 即两端同步。

@@ -36,6 +36,7 @@ NSH 指 [nsh.dev](https://nsh.dev/) 的 Native Shell。
 | [ADR-0019](ADR-0019-dev-server-preview.md) | 本地 dev server 预览：回环 URL 预览通道（修正 ADR-0018 的 loopback 约束） | 已采纳 | `PRD.md` §3.2；`ARCHITECTURE.md` §2.1、§7；`API_SPEC.md` §4、§6.3.10、§9.2；`PERMISSIONS.md` §8.3；`shared/ui/COMPAT.md` C-80；ADR-0012、ADR-0018 |
 | [ADR-0020](ADR-0020-weather-endpoint-removal.md) | 移除专用天气工具与 `/v1/weather`，天气改由搜索产出的结构化围栏渲染（契约 v2） | 已采纳（D2 被 ADR-0021 调整） | `AGENT_RUNTIME.md` §6、§7.6；`API_SPEC.md` §5、§8、§9；`shared/ui/COMPAT.md` C-79；ADR-0012、ADR-0018 |
 | [ADR-0021](ADR-0021-weather-local-fill.md) | 天气围栏由 CLI 在结果落库前确定性补全（Open-Meteo + 本机城市表），模型只写 `{city,days}` | 已采纳 | `AGENT_RUNTIME.md` §6.5；`apps/cli/src/weather.rs`；`shared/ui/src/weather-directive.ts`；ADR-0020 |
+| [ADR-0022](ADR-0022-rich-card-fences.md) | 会话富卡片围栏：地图 / 股市由 CLI 补全，个人数据卡只认真实来源 | 已采纳 | `AGENT_RUNTIME.md` §6.5；`apps/cli/src/map.rs`、`stock.rs`；`shared/ui/src/card-directive.ts`；ADR-0012、ADR-0018、ADR-0021 |
 
 `0008` 为空号，不再分配。
 

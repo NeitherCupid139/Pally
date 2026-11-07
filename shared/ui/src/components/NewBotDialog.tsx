@@ -1,4 +1,4 @@
-// NewBotDialog —— 新建 bot 的表单（颜色 / 形状 / 模板 / 表单）。
+// NewBotDialog —— 新建 bot 的表单（动物 / 氛围色 / 模板 / 表单）。
 // 遮罩 / 居中 / ESC 由画廊 Modal 承载（2026-10-27 起弹窗不走宿主原生窗口，
 // 桌面与移动同一张居中卡）。
 //
@@ -8,43 +8,35 @@
 // - 底部安全区用固定 padding，真实安全区归宿主壳。
 // - 控件自 2026-10-26 起用组件画廊的 Kit 套件（人工指示）：输入框 Kit Input、
 //   标签 Kit FieldLabel、模板建议与提交钮 Kit StyledButton、关闭钮 Kit
-//   CloseButton。bot 外形选择器是专属身份绘制（颜色/形状/表情），保留自绘。
+//   CloseButton。动物选择网格与 Onboarding 共用 EntityPicker。
 
 import { Scroll, Text, View, signal } from "nsh"
 import { CloseButton } from "../../../components/src/kit/kit-buttons"
 import { StyledButton } from "../../../components/src/kit/kit"
 import { FieldLabel, Input as KitInput } from "../../../components/src/kit/kit-forms"
 import { FOCUS_RING, MOTION_FEEDBACK } from "../../../components/src/kit/motion"
-import type { Face, Look, Shape } from "../data"
+import type { Look, OwEntity } from "../data"
 import { COLORS, TEMPLATES } from "../data"
 import Avatar from "./Avatar"
+import EntityPicker from "./EntityPicker"
 import { CustomColorPicker } from "./CustomColorPicker"
 
 export default function NewBotDialog(props: {
   onClose: () => void
-  onCreate: (b: Look & { name: string; desc: string }) => void
+  onCreate: (b: { name: string; desc: string; look: Look }) => void
 }) {
   const name = signal("")
   const desc = signal("")
   const color = signal(COLORS[6])
-  const shape = signal<Shape>("round")
-  const face = signal<Face>("dots")
+  const entity = signal<OwEntity>("cat")
 
   const ok = () => name().trim().length > 0
-  const looks: [Shape, Face][] = [
-    ["round", "dots"],
-    ["round", "dash"],
-    ["blob", "dash"],
-    ["drop", "dots"],
-  ]
   const submit = () => {
     if (!ok()) return
     props.onCreate({
       name: name().trim(),
       desc: desc().trim(),
-      color: color(),
-      shape: shape(),
-      face: face(),
+      look: { entity: entity(), color: color() },
     })
   }
 
@@ -77,7 +69,7 @@ export default function NewBotDialog(props: {
           </View>
         </View>
 
-        {/* 外形预览 + 颜色 / 形状选择 */}
+        {/* 形象预览 + 动物 / 氛围色选择 */}
         <View
           style={{
             marginTop: 20,
@@ -100,7 +92,7 @@ export default function NewBotDialog(props: {
               boxShadow: "0 0 0 1px rgba(0,0,0,.05)",
             }}
           >
-            <Avatar look={{ color: color(), shape: shape(), face: face() }} size={52} />
+            <Avatar look={{ entity: entity(), color: color() }} size={52} animated />
           </View>
           <View style={{ flex: 1, gap: 12 }}>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
@@ -133,33 +125,12 @@ export default function NewBotDialog(props: {
                 activeShadow="0 0 0 2px #F4F4F1, 0 0 0 4px #141414"
               />
             </View>
-            <View style={{ flexDirection: "row", gap: 6 }}>
-              {looks.map(([s, f]) => (
-                <View
-                  onPress={() => {
-                    shape.set(s)
-                    face.set(f)
-                  }}
-                  role="button"
-                  accessibilityLabel={`${s} 外形`}
-                  style={{
-                    width: 36,
-                    height: 36,
-                    alignItems: "center",
-                    justifyContent: "center",
-                    borderRadius: 11,
-                    backgroundColor:
-                      s === shape() && f === face() ? "#fff" : "transparent",
-                    boxShadow:
-                      s === shape() && f === face()
-                        ? "0 0 0 1.5px #141414"
-                        : undefined,
-                  }}
-                >
-                  <Avatar look={{ color: color(), shape: s, face: f }} size={24} />
-                </View>
-              ))}
-            </View>
+            <EntityPicker
+              entity={() => entity()}
+              accent={() => color()}
+              onChange={(next) => entity.set(next)}
+              size={40}
+            />
           </View>
         </View>
 
@@ -184,7 +155,7 @@ export default function NewBotDialog(props: {
           </Text>
         </View>
 
-        {/* 模板建议 */}
+        {/* 模板建议（名字与职能 + 形象一并回填） */}
         <View style={{ marginTop: 12, flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
           {TEMPLATES.map((t) => (
             <StyledButton
@@ -194,6 +165,8 @@ export default function NewBotDialog(props: {
               onPress={() => {
                 name.set(t.name)
                 desc.set(t.desc)
+                entity.set(t.entity)
+                color.set(t.color)
               }}
             />
           ))}

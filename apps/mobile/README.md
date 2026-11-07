@@ -16,7 +16,8 @@ Swift + UIKit。主界面嵌入 NSH（[https://nsh.dev/](https://nsh.dev/)）的
 2. **能力授予**：启动时读包资源里的 `host-capabilities.json`（由
    `scripts/sync.sh` 从 `shared/host-capabilities.json` 拷入，与桌面壳同源）。
    当前授予集只有 `clipboard`（消息「复制」）与
-   `network.hosts: ["images.unsplash.com"]`；webview / statusBar 不授，
+   `network.hosts: ["images.unsplash.com", "tile.openstreetmap.org"]`（后者为地图底图，
+   ADR-0022）；webview / statusBar 不授，
    **loopback 网络绝不授**。UI 声明再多也拿不到授予集之外的能力。
 3. **模块加载**：从 mainBundle 的 `nsh/` 目录加载 `bundle.js`（源码，随包内置，
    不走签名下载），沙箱限额 `NshLimits(memoryMB: 384, maxNodes: 400_000)`。

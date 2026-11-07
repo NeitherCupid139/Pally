@@ -388,6 +388,30 @@ const CITIES: &[(&str, f64, f64)] = &[
     ("约翰内斯堡", -26.2041, 28.0473),
 ];
 
+/// 本机城市坐标（地图卡片兜底；与天气共用同一张表）。
+/// 英文常用别名走 `CITY_ALIASES`。
+pub fn city_coords(name: &str) -> Option<(f64, f64)> {
+    let key = name.trim();
+    let canonical = CITY_ALIASES
+        .iter()
+        .find(|(alias, _)| alias.eq_ignore_ascii_case(key))
+        .map(|(_, city)| *city)
+        .unwrap_or(key);
+    CITIES
+        .iter()
+        .find(|(city, _, _)| *city == canonical)
+        .map(|(_, lat, lon)| (*lat, *lon))
+}
+
+/// 名字里最长的本机城市前缀（「上海外滩」→「上海」）；要求后面还有内容。
+pub fn city_prefix(name: &str) -> Option<&'static str> {
+    CITIES
+        .iter()
+        .map(|(city, _, _)| *city)
+        .filter(|city| name.len() > city.len() && name.starts_with(city))
+        .max_by_key(|city| city.len())
+}
+
 /// 英文常用别名 → 中文规范名（走同一张坐标表）。
 const CITY_ALIASES: &[(&str, &str)] = &[
     ("beijing", "北京"),

@@ -21,7 +21,7 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 壳存在 | 通过（Rust + AppKit；`cargo build` + 21 项单测） | 通过（Swift + UIKit；`xcodebuild` 成功，13 项 XCUITest） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
 | 首方模块随包内置 | 通过（`build.rs` 构建期把 `shared/ui` 编成字节码并嵌入） | 通过（`scripts/sync.sh` 把同一份产物拷入 `Pally/nsh/`） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
-| 最小 grant（网络仅 `images.unsplash.com` + `clipboard`；webview / statusBar / openUrl / keychain / fs / process 不授） | 通过（`shared/host-capabilities.json` 为唯一真源，编译期 `include_str!` 嵌入） | 通过（`sync.sh` 拷贝同一份 grant） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
+| 最小 grant（网络仅 `images.unsplash.com` / `tile.openstreetmap.org` + `clipboard`；webview / statusBar / openUrl / keychain / fs / process 不授） | 通过（`shared/host-capabilities.json` 为唯一真源，编译期 `include_str!` 嵌入） | 通过（`sync.sh` 拷贝同一份 grant） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
 | 原生高风险界面（审批 / 密钥 / 连接） | 通过（`panels.rs`，NSAlert 原生流） | 通过（`ApprovalsViewController` / `SecretsViewController` / `ConnectionViewController`） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
 | 桥：snapshot 轮询 + 命令 | 通过（运行时抓包）：`apps/desktop/scripts/observe-bridge.sh` 起日志代理并启动壳，首轮 `sync/latest` 探测 + **十二段**请求（`task/list?brief=1`、`approval/list`、mail / reminders / calendar、`suggest/list`、federation inbox / peers、`resources`、`deliverables`、`account/session`、`connectors`），此后静止状态只发 2s 一次的 `sync/latest` 探测；新事件到达才全量刷新快照；单段失败（如 calendar 超时 500）只让该段为空，不影响其余段；`bridge` 模块 3 项单测断言首轮/空表判定、十二段映射与降级为 null | 通过（同一契约，**十二段齐全**；审批列表与任务页取到 CLI 的真实数据）：静止时只发 `sync/latest` 探测，与桌面同形；首轮并发请求经单飞合并为一次换票 | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
 | 主动建议卡（采纳 / 忽略） | 通过（窗口实跑：采纳 → CLI `status=accepted` 并建任务；`nsh check App.tsx` 过） | 通过（同一条链路：采纳 → CLI `status=accepted` 并建任务；`[proactive] merge_digest = true` 且同源多条建议时合并为 1 张卡，`detail` 前缀「N 条同类未处理」；忽略与采纳走同一判定路径） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
@@ -29,6 +29,7 @@
 | 云端 Relay 回退 | 通过（`ipc.rs` 的 `relay` 字段 + ureq HTTPS；`relay_url()` 拼 `/c/<agent><path>`，单测锁定） | 通过（`IPCClient.fireRelay` + 「连接」页三项配置；本机不可达自动回退，语义同 macOS） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
 | 签名包验签 + 离线吊销 | 通过（`packages.rs`，含回滚拒绝单测） | 通过（`TrustedPackages.swift`；加载 → 吊销拒绝的演练脚本见 `DEPLOYMENT.md` §9.1） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
 | 天气结构化消息（模型写 `weather` 请求围栏 → CLI 补全 → `WeatherCard`） | 未验（围栏补全已本机实测；无专用端点/桥命令，ADR-0021；窗口实跑待验收） | 未验（同一份 `shared/ui` 解析与渲染；模拟器实跑待验收） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
+| 富卡片（地图 / 股市 / 日程 / 活动 / 登机牌 / 小票 / 心率 / 专注，ADR-0022） | 未验（地图 / 股市由 CLI 补全；窗口实跑待验收） | 未验（同一份 `shared/ui` 解析与渲染；模拟器实跑待验收） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
 | 产物预览（宿主原生 WKWebView） | 未验（`apps/desktop/src/preview.rs` 的文件四闸 + URL 闸门有单测；打开窗口与导航拦截待人工验收） | 未验（`PreviewViewController` 与 `previewArtifact` 命令已就位，文件 / URL 校验同构；模拟器实跑待验收） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
 
 ## 2. 跨端一致性与已知差异
@@ -45,6 +46,7 @@
 | 主模块外链（`openUrl`） | **不支持** | 宿主 grant 无 `openUrl`（`shared/host-capabilities.json`），主模块的外链打开被 `nsh-core` 的 `Access::each`（声明 ∩ 授予）拦下；`COMPAT.md` 记录该缺口 |
 | 产物预览 | **已知差异** | 文件模式校验两端同构（绝对路径 / `work_dir` 内 / 普通文件 / `.html`·`.htm` / ≤ 20 MiB）；URL 模式（ADR-0019）同构（`http` + 字面回环地址 + 显式端口 + 同 origin 导航）；呈现形态不同：macOS 独立 `NSWindow`，iOS 模态 `PreviewViewController` |
 | 天气消息 | 一致 | 同一份 `shared/ui` 解析 `weather` 围栏并渲染 `WeatherCard`；模型只写请求形状，CLI 在落库前确定性补全（ADR-0021）；天气专用端点/桥命令仍不存在（ADR-0020） |
+| 富卡片消息 | 一致 | 同一份 `shared/ui` 解析 `map` / `stock` / `event` / `calendar` / `boarding` / `receipt` / `heart` / `focus` 围栏并渲染对应套件组件；地图 / 股市由 CLI 补全，个人数据卡只认真实来源（ADR-0022）；底图瓦片走 `tile.openstreetmap.org`（局域 grant 已放行） |
 
 ## 3. 未实现端的前提
 

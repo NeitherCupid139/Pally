@@ -432,6 +432,10 @@ export type SettingsOp =
   | "skills.save"
   | "skills.remove"
   | "skills.toggle"
+  | "asr.status"
+  | "asr.download"
+  | "asr.cancel"
+  | "asr.delete"
 
 /** 设置页展示用的 MCP server（env / header 只给键名，值不外泄）。 */
 export interface McpServerInfo {
@@ -443,6 +447,13 @@ export interface McpServerInfo {
   url?: string
   header_keys?: string[]
 }
+
+/** 本地语音识别状态（`GET /v1/asr/status` 的 `data`，ADR-0024）。 */
+export type AsrStatus =
+  | { state: "not_installed" }
+  | { state: "downloading"; bytes: number; total: number }
+  | { state: "ready"; model_bytes: number }
+  | { state: "failed"; error: string }
 
 /** Skill 指令包。 */
 export interface SkillInfo {

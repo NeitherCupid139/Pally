@@ -58,7 +58,7 @@ export function StepL5(props: {
               onPress={() => {
                 name.set(t.name)
                 desc.set(t.desc)
-                lk.set({ color: t.color, shape: t.shape, face: t.face })
+                lk.set({ entity: t.entity, color: t.color })
               }}
               role="button"
               accessibilityLabel={t.name}
@@ -74,7 +74,7 @@ export function StepL5(props: {
                 borderColor: active() ? "#0890ff" : "rgba(0,0,0,0.08)",
               }}
             >
-              <Avatar look={{ color: t.color, shape: t.shape, face: t.face }} size={28} />
+              <Avatar look={{ entity: t.entity, color: t.color }} size={28} animated />
               <Text
                 style={{ numberOfLines: 1, fontSize: 12, fontWeight: active() ? "600" : "500", color: "#050505" }}
               >
@@ -97,7 +97,7 @@ export function StepL5(props: {
 export function StepR5(props: {
   accountEmail: () => string
   apps: () => AppId[]
-  bot: () => { name: string; desc: string } & Look
+  bot: () => { name: string; desc: string; look: Look }
   currentTier: () => SubscriptionTier
   desktop: boolean
 }) {
@@ -114,7 +114,7 @@ export function StepR5(props: {
     <FlippableBadgeCard
       tier={props.currentTier()}
       email={props.accountEmail()}
-      bot={bot()}
+      bot={{ ...bot().look, name: bot().name, desc: bot().desc }}
       apps={props.apps()}
       desktop={desktop}
     />

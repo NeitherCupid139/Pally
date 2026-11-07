@@ -457,7 +457,7 @@ apps/mobile/scripts/drill-signing.sh
 - [ ] **原生专用接口**：`approval.*` / `secret.*` / `device.*` / `model.import.apply` 只接受带 `x-pally-native: 1` 头的请求；
       缺头返回 `native_only`。真正的边界是**宿主能力授予**，此头为纵深防御。
 - [x] **能力授予最小集**：TSX 模块**永不**授予 loopback 网络；desktop 与 iOS 共用同一份 `shared/host-capabilities.json`
-      （网络仅 `images.unsplash.com`，`clipboard` 授给模块，`webview` / `statusBar` 缺省拒绝）；`grant_tests` 自动断言（ADR-0003）。
+      （网络仅 `images.unsplash.com` / `tile.openstreetmap.org`，`clipboard` 授给模块，`webview` / `statusBar` 缺省拒绝）；`grant_tests` 自动断言（ADR-0003）。
 - [ ] **高危界面不进沙箱**：审批 / 密钥 / R3 二次认证由**宿主原生组件**渲染。
 - [ ] **审批完整性**：绑定 `action + resource + normalized_parameters_hash + expiry`，参数变化或过期即失效（NFR-SEC-2）。
 - [ ] **未实测成本不对外承诺**：单用户月成本（NFR-COST-1）实测前，定价与「无限中继/无限任务」类表述一律不得对外（`PRD.md` §2.2、`ROADMAP.md` §2.3）。

@@ -34,10 +34,10 @@ import { SettingsDialog, SettingsPage } from "./src/components/Settings"
 import Sidebar from "./src/components/Sidebar"
 import SidePanel, { type SidePanelTab } from "./src/components/SidePanel"
 import TasksPage, { cliTasks, deriveTasks, parseCliTaskTitle, type Task, type Tab } from "./src/components/Tasks"
-import type { AppId, Bot, Message, Prefs } from "./src/data"
-import { DEFAULT_PREFS, INITIAL_CONNECTIONS, MAX_PINS } from "./src/data"
+import type { AppId, Bot, Look, Message, Prefs, Reaction } from "./src/data"
+import { DEFAULT_PREFS, INITIAL_CONNECTIONS, MAX_PINS, normalizeLook } from "./src/data"
 import { clock, uid, useIsDesktop } from "./src/lib"
-import { planWeatherReply } from "./src/weather-directive"
+import { planCardReply } from "./src/card-directive"
 import { CANVAS_BG } from "./src/theme"
 
 /** 引导完成标记经 `src/store.ts`（`nsh` 0.3 `Storage`）跨启动持久。 */
@@ -167,7 +167,11 @@ export function App(): JSX.Element {
         try {
           const parsed = JSON.parse(raw) as Bot[]
           if (Array.isArray(parsed) && parsed.length > 0) {
-            const cleaned = parsed.filter((b) => !SAMPLE_BOT_IDS.includes(b.id))
+            const cleaned = parsed
+              .filter((b) => !SAMPLE_BOT_IDS.includes(b.id))
+              // 头像模型迁移：旧 Look（shape/face）一次性补 entity，随后由
+              // 下面的 debounce effect 自然写回存储（颜色原样保留为氛围色）。
+              .map((b) => ({ ...b, ...normalizeLook(b) }))
             if (cleaned.length > 0) {
               bots.set(cleaned)
               if (!cleaned.some((b) => b.id === activeId())) {
@@ -265,12 +269,40 @@ export function App(): JSX.Element {
 
   // 会话卡只剩一个动作：编辑/回填输入框。
   // 高风险决定（审批/授权）走宿主原生界面 → `pally` CLI，不在会话卡里。
+  const withReaction = (m: Message, emoji: string): Message => {
+    const list = m.reactions ?? []
+    const had = list.find((r) => r.e === emoji)
+    let next: Reaction[]
+    if (!had) {
+      next = [...list, { e: emoji, n: 1, mine: true }]
+    } else if (had.mine) {
+      next = list
+        .map((r) => (r.e === emoji ? { ...r, n: r.n - 1, mine: false } : r))
+        .filter((r) => r.n > 0)
+    } else {
+      next = list.map((r) => (r.e === emoji ? { ...r, n: r.n + 1, mine: true } : r))
+    }
+    return { ...m, reactions: next }
+  }
   const actions: Actions = {
     edit: (_msgId, text) => {
       composerDraft.set({ text, nonce: Date.now() })
     },
     // 失败任务重试：按原 prompt 给该助理重发一次（走同一条发送 → 建任务链路）。
     retry: (botId, text) => sendTo(botId, text, "queue"),
+    // 表情回应：按消息 id 全局找一次（消息只属于一个 bot），改完随 bots 持久化。
+    react: (msgId, emoji) => {
+      bots.update((bs) =>
+        bs.map((b) =>
+          b.messages.some((m) => m.id === msgId)
+            ? {
+                ...b,
+                messages: b.messages.map((m) => (m.id === msgId ? withReaction(m, emoji) : m)),
+              }
+            : b,
+        ),
+      )
+    },
   }
 
   const queuedMessages = signal<QueuedItem[]>([])
@@ -393,9 +425,9 @@ export function App(): JSX.Element {
     clearPending(id)
     const result = (d.task.result ?? "").trim()
     if (result) {
-      // 天气由模型搜索后按 WeatherCard 的数据格式产出（```weather 围栏），
-      // 直接生成为 ready 态的天气消息渲染卡片，不再向宿主发命令、不再等回执。
-      const plan = planWeatherReply(result, () => uid("w"))
+      // 任务结果里的结构化围栏（天气 / 地图 / 股市 / 日程 / 活动 / 登机牌 /
+      // 小票 / 心率 / 专注）直接生成为 ready 态卡片消息，不再向宿主发命令。
+      const plan = planCardReply(result, () => uid("c"))
       if (plan.text) push(pending.botId, { id: uid(), kind: "bot", text: plan.text })
       for (const item of plan.messages) push(pending.botId, item)
     } else {
@@ -581,18 +613,14 @@ export function App(): JSX.Element {
   const create = async (d: {
     name: string
     desc: string
-    color: string
-    shape: Bot["shape"]
-    face: Bot["face"]
+    look: Look
   }) => {
     const id = uid("b")
     const nb: Bot = {
       id,
       name: d.name,
       desc: d.desc,
-      color: d.color,
-      shape: d.shape,
-      face: d.face,
+      ...d.look,
       time: clock(),
       // 创建即完成：只留一条「你创建了 X」的记录，不替用户把招募描述发成第一条消息。
       // 描述留在 `desc`（侧栏副标题 / 助理卡片），发不发第一条由用户自己决定。
@@ -737,6 +765,9 @@ export function App(): JSX.Element {
   // NSH 组件体只运行一次（Solid 式）：条件与派生值必须写成 accessor /
   // `<If>`，否则挂载后再改信号不会重渲染（见 COMPAT C-28）。
   const bot = () => activeBot()
+  /** 给助理绑定/解绑模型（null = 跟随全局默认）；对话页与右侧「本机」共用。 */
+  const setBotModel = (botId: string, model: string | null) =>
+    update(botId, (b) => ({ ...b, model: model ?? undefined }))
 
   return (
     <View style={{ flex: 1, backgroundColor: CANVAS_BG }}>
@@ -910,9 +941,6 @@ export function App(): JSX.Element {
           onSend={send}
           onSidePanel={() => toggleSidePanel("computer")}
           sideOpen={() => sideOpen()}
-          onSetBotModel={(botId, model) =>
-            update(botId, (b) => ({ ...b, model: model ?? undefined }))
-          }
           queue={() => {
             const list = queuedMessages().filter((q) => !q.botId || q.botId === bot()?.id)
             // 第一条消息是当前正在执行的消息，不在队列栏中展示；
@@ -944,6 +972,8 @@ export function App(): JSX.Element {
           desktop={desktop}
           tab={() => sideTab()}
           onTabChange={(t) => sideTab.set(t)}
+          bot={() => bot()}
+          onSetBotModel={setBotModel}
         />
       </If>
     </View>

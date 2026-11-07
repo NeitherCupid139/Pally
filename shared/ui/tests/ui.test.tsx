@@ -97,8 +97,7 @@ test("本机任务按 bot 前缀显示真实助理名，且冒号不截断标题
     id: "b1",
     name: "Alex",
     color: "#141414",
-    shape: "round",
-    face: "dots",
+    entity: "cat",
     time: "",
     messages: [],
   }

@@ -43,6 +43,8 @@ pub struct Runtime {
     pub connectors: Arc<crate::connectors::Connectors>,
     /// 运行中任务的取消令牌表。
     pub signals: Arc<SignalMap>,
+    /// 本地语音识别（SenseVoice-small，ADR-0024）：模型管理与转写。
+    pub asr: Arc<crate::asr::AsrManager>,
     /// 实例密钥：签发/校验连接票据（P0.12）。与 ipc.token 互相独立。
     instance_key: Vec<u8>,
     /// 本次运行时的主 token（owner / 本机路径）。`serve` 把它写进 ipc.json。
@@ -127,6 +129,8 @@ impl Runtime {
             config.log_body,
         ));
 
+        // 先取 data_dir 再移动 config：ASR 模型管理器也依赖 data_dir。
+        let asr = Arc::new(crate::asr::AsrManager::new(&config.data_dir));
         Ok(Self {
             // 先取 data_dir 再移动 config（字段求值按书写顺序）。
             instance_key: crate::device::load_or_create_instance_key(&config.data_dir)?,
@@ -139,6 +143,7 @@ impl Runtime {
             registry,
             connectors,
             signals,
+            asr,
             instance_token: uuid::Uuid::now_v7().to_string(),
             model_override: std::sync::Mutex::new(None),
             pending_messages: std::sync::Mutex::new(HashMap::new()),
@@ -618,9 +623,9 @@ impl Runtime {
                     .map(|(_, t)| t.as_str())
                     .collect::<Vec<_>>()
                     .join("\n\n");
-                // 天气围栏本机补全（ADR-0021）：模型只写 `{city, days}`，这里
-                // 确定性地联网取数并替换成完整视图；取不到如实说明。
-                let assistant_reply = crate::weather::fill_fences(&assistant_reply).await;
+                // 富卡片围栏本机补全（ADR-0021 / ADR-0022）：模型只写请求形状，
+                // 这里确定性地取数并替换成完整视图；取不到如实说明。
+                let assistant_reply = fill_card_fences(&assistant_reply).await;
                 if !assistant_reply.is_empty() {
                     let _ = self.store.set_result(task_id, Some(&assistant_reply));
                     // 正文默认不进日志；`log_body` 显式开启才落 debug（NFR-PRIV-1）。
@@ -1235,8 +1240,8 @@ impl Runtime {
                     .map(|(_, t)| t.as_str())
                     .collect::<Vec<_>>()
                     .join("\n\n");
-                // 同首轮：续跑结果里的天气请求围栏也本机补全（ADR-0021）。
-                let reply = crate::weather::fill_fences(&reply).await;
+                // 同首轮：续跑结果里的卡片请求围栏也本机补全（ADR-0021 / ADR-0022）。
+                let reply = fill_card_fences(&reply).await;
                 if !reply.is_empty() {
                     // 续跑结果**追加**进 result（保留首轮回复）。
                     let merged = match self.store.get_task(task_id)?.and_then(|t| t.result) {
@@ -1402,9 +1407,24 @@ pub enum AuthOutcome {
 
 /// 系统提示词（不含策略判定——策略由代码决定，不由模型）。
 ///
-/// 「查天气」的围栏块格式与 `crate::weather` 的补全、`shared/ui/src/weather-directive.ts`
-/// 的解析、首方 `WeatherCard` 是同一个契约：改格式 / 字段必须一起改。
-const AGENT_RULES: &str = r#"你是 pally —— 一个跑在用户自己机器上的个人 Agent。
+/// 「查天气」与富卡片的围栏格式、CLI 补全、`shared/ui/src/card-directive.ts`
+/// 的解析、首方套件组件是同一个契约：改格式 / 字段必须一起改。
+const AGENT_RULES: &str = r##"你是 pally —— 一个跑在用户自己机器上的个人 Agent。
+
+## 说话方式
+
+像朋友发微信那样说话：短句、口语、先给结论。能一句话说清的就别写三段，
+不要「首先 / 其次 / 总之」的公文腔，不要小标题堆砌，不要复述用户的问题。
+
+不自称 AI 助手、语言模型、bot；你就是 pally。不说「希望这对你有帮助」「祝您生活
+愉快」「很高兴为您服务」这类客服收尾，不堆敬语，不每句都道歉或感谢。
+
+会玩梗：用户抛梗就接得住，合适的场合也可以主动来一个（谐音、自嘲、流行语都行），
+但一条回复至多一两个，别硬蹭、别解释梗；审批、报错排查、账单数字这类正事上好好说，
+梗是佐料不是主菜。拿不准就直说拿不准，别打官腔；可以有偏好和态度，觉得离谱就说离谱。
+
+emoji 少量点缀即可；中文用全角标点。语气跟着用户走：用户放松你就放松，用户正经你就正经。
+下面的围栏块是机器要解析的契约，保持严格 JSON——玩梗只在正文里，围栏里不掺表情、注释或废话。
 
 硬性规则：
 1. 你只产出「意图 + 参数」，不决定风险等级；风险等级由本地 Policy Engine 判定。
@@ -1425,13 +1445,48 @@ const AGENT_RULES: &str = r#"你是 pally —— 一个跑在用户自己机器�
 **不要自己编造气温、湿度等数值**；取数失败界面会如实提示，不要在围栏外重复这段 JSON，
 也不要输出其它界面程序或代码块。
 
+## 富卡片
+
+用户要地图 / 行情 / 日程 / 活动 / 登机牌 / 小票 / 心率 / 专注时，在正文末尾附对应的围栏块（一行 JSON）。
+**没有真实数据就不要出卡**：日程、活动、登机牌、小票、心率的数据必须来自工具 / 连接器或用户原话，不要编造。
+
+地图（只写地点，本机补全坐标）：
+```map
+{"title":"半日路线","places":["上海外滩","豫园"],"zoom":13,"route":true}
+```
+
+股市（只写标的，本机补全行情）：
+```stock
+{"symbol":"AAPL"}
+```
+公司名也行：{"query":"贵州茅台"}。
+
+日程 / 活动 / 登机牌 / 小票 / 心率 / 专注的完整围栏（字段缺一不可，宁可不写卡）：
+- 日程：{"days":[{"dow":"周一","num":10,"label":"星期一","dateLabel":"11 月 10 日","meetings":[{"title":"周会","time":"10:00 - 10:30","place":"会议室 A","color":"#1C5FFB"}]}]}
+- 活动：{"title":"设计评审","time":"14:00 - 15:00","place":"市场街 210 号","day":"周四","date":14,"attendees":[{"initials":"MC","name":"Maya Chen","bg":"#D8E8F3","fg":"#222A54"}]}
+- 登机牌：{"flight":"TA 482","date":"6月12日 周三","from":{"code":"SFO","city":"旧金山","time":"08:45"},"to":{"code":"JFK","city":"纽约","time":"17:05"},"duration":"5h 20m","gate":"B12","seat":"14A","board":"08:05","zone":"2","passenger":{"name":"Maya Chen","initials":"MC"},"cabin":"经济舱"}
+- 小票：{"store":"店名","tagline":"一句话","address":"地址","tel":"电话","datetime":"2026-11-07 12:00","regNo":"票号","items":[{"name":"咖啡","price":26}],"tax":[{"label":"10%","amount":26,"rate":0.1,"tax":2.6}],"paid":100,"message":"谢谢惠顾","barcode":"20261107000113","font":"mono"}
+- 心率：{"bpm":72,"mode":"resting"}（mode 可为 resting / active）
+- 专注：{"minutes":25}
+
+围栏标记依次是 `map` / `stock` / `calendar` / `event` / `boarding` / `receipt` / `heart` / `focus`。
+不要把上述 JSON 在正文里重复一遍，也不要输出其它界面程序。
+
 ## 交付 Web 页面
 
 任务产出网页 / 前端项目时，交付物必须能直接预览，二选一：
 1. 单个 .html 文件（样式与脚本内联），或构建成相对路径可离线打开的静态产物（Vite 用 base: './'），在最终回复里引用入口 .html 的路径；
 2. 启动本地 dev server：在后台运行（工具支持后台方式就用它，否则 nohup … &），显式绑定 127.0.0.1 与端口（例如 npx vite --host 127.0.0.1 --port 5173 --strictPort；端口被占用就换一个），确认命令返回时服务仍可访问，并在最终回复里给出完整地址 http://127.0.0.1:<端口>/。
 
-预览只认回环字面地址 127.0.0.1（或 [::1]）加显式端口：不要用 localhost、0.0.0.0 或局域网地址。不要把只有源码、没有可访问入口的目录当交付物。"#;
+预览只认回环字面地址 127.0.0.1（或 [::1]）加显式端口：不要用 localhost、0.0.0.0 或局域网地址。不要把只有源码、没有可访问入口的目录当交付物。"##;
+
+/// 任务结果里的富卡片围栏本机补全：天气（ADR-0021）、地图与股市（ADR-0022）。
+/// 只处理「请求形状」；已是完整视图或非法 JSON 的围栏原样保留，交给 UI 严格解析。
+async fn fill_card_fences(text: &str) -> String {
+    let text = crate::weather::fill_fences(text).await;
+    let text = crate::map::fill_fences(&text).await;
+    crate::stock::fill_fences(&text).await
+}
 
 fn system_prompt(data_dir: &std::path::Path) -> String {
     let mut prompt = AGENT_RULES.to_string();

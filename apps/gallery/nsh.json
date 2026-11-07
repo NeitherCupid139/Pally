@@ -11,7 +11,8 @@
 		},
 		"network": {
 			"hosts": [
-				"images.unsplash.com"
+				"images.unsplash.com",
+				"tile.openstreetmap.org"
 			]
 		}
 	}

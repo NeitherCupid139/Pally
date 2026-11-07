@@ -291,6 +291,52 @@ const TIME_STYLE: TextStyle = { fontSize: 13, lineHeight: 20, color: BP.fg };
 
 type CheckState = "idle" | "loading" | "done";
 
+/** 航段（登机牌上的起 / 降机场）。 */
+export interface BoardingStop {
+	code: string;
+	city: string;
+	time: string;
+}
+
+/** 登机牌票面数据；画廊不传时用下面这张演示票。 */
+export interface BoardingData {
+	/** 航班号（TA 482）。 */
+	flight: string;
+	/** 日期文案（6月12日 周三）。 */
+	date: string;
+	from: BoardingStop;
+	to: BoardingStop;
+	/** 飞行时长（5h 20m）。 */
+	duration: string;
+	gate: string;
+	seat: string;
+	/** 登机时间。 */
+	board: string;
+	/** 登机区域。 */
+	zone: string;
+	passenger: { name: string; initials: string };
+	/** 舱位（经济舱）。 */
+	cabin: string;
+	/** 延误时的时刻（未提供则沿用原时刻）。 */
+	delayedTimes?: { dep: string; arr: string; boards: string };
+	/** 初始状态。 */
+	status?: "on-time" | "delayed";
+}
+
+const BP_DEFAULT_DATA: BoardingData = {
+	flight: "TA 482",
+	date: "6月12日 周三",
+	from: { code: "SFO", city: "旧金山", time: "08:45" },
+	to: { code: "JFK", city: "纽约", time: "17:05" },
+	duration: "5h 20m",
+	gate: "B12",
+	seat: "14A",
+	board: "08:05",
+	zone: "2",
+	passenger: { name: "Maya Chen", initials: "MC" },
+	cabin: "经济舱",
+};
+
 function labelFor(state: CheckState): string {
 	return state === "idle" ? "值机" : state === "loading" ? "正在值机" : "已值机";
 }
@@ -374,6 +420,8 @@ function Digits(props: { value: () => string; style?: TextStyle }) {
 // ---------------------------------------------------------------------------
 
 export function BoardingPass(props: {
+	/** 票面数据；缺省用画廊演示票。 */
+	data?: BoardingData;
 	/** 初始状态。 */
 	initialState?: CheckState;
 	/** 起飞延误状态（受控可选：不传则组件自己切）。 */
@@ -383,9 +431,10 @@ export function BoardingPass(props: {
 	onCheckIn?: () => void;
 	testID?: string;
 }) {
+	const d = props.data ?? BP_DEFAULT_DATA;
 	const initial = props.initialState ?? "idle";
 	const state = signal<CheckState>(initial);
-	const internalDelayed = signal(false);
+	const internalDelayed = signal(d.status === "delayed");
 	const delayed = () => props.delayed ?? internalDelayed();
 
 	// -- 徽标文字：150ms 退出（上移 4px / blur），换字后从下 4px 进入。
@@ -533,9 +582,9 @@ export function BoardingPass(props: {
 	};
 
 	// -- 时间（Delayed 时三处一起换）
-	const dep = () => (delayed() ? "09:25" : "08:45");
-	const arr = () => (delayed() ? "17:45" : "17:05");
-	const boards = () => (delayed() ? "08:45" : "08:05");
+	const dep = () => (delayed() ? (d.delayedTimes?.dep ?? d.from.time) : d.from.time);
+	const arr = () => (delayed() ? (d.delayedTimes?.arr ?? d.to.time) : d.to.time);
+	const boards = () => (delayed() ? (d.delayedTimes?.boards ?? d.board) : d.board);
 
 	const badgeFill = delayed() ? BP.lateFill : BP.okFill;
 	const badgeInk = delayed() ? BP.lateInk : BP.okInk;
@@ -588,12 +637,12 @@ export function BoardingPass(props: {
 		<View
 			testID={props.testID ?? "boarding-pass"}
 			role="group"
-			accessibilityLabel="登机牌，旧金山到纽约"
+			accessibilityLabel={`登机牌，${d.from.city}到${d.to.city}`}
 			style={BP_CARD}
 		>
 			<View style={BP_TOP}>
 				<View style={BP_HEAD}>
-					<Text style={BP_FLIGHT}>TA 482 · 6月12日 周三</Text>
+					<Text style={BP_FLIGHT}>{`${d.flight} · ${d.date}`}</Text>
 					<Button
 						onPress={toggleStatus}
 						accessibilityLabel={`${delayed() ? "延误" : "准点"}，切换航班状态`}
@@ -620,8 +669,8 @@ export function BoardingPass(props: {
 
 				<View style={BP_ROUTE}>
 					<View style={BP_END}>
-						<Text style={BP_CODE}>SFO</Text>
-						<Text style={BP_CITY}>旧金山</Text>
+						<Text style={BP_CODE}>{d.from.code}</Text>
+						<Text style={BP_CITY}>{d.from.city}</Text>
 						<View style={{ marginTop: 8 }}>
 							<Digits value={dep} style={TIME_STYLE} />
 						</View>
@@ -643,12 +692,12 @@ export function BoardingPass(props: {
 							</View>
 							<View style={BP_DOT} />
 						</View>
-						<Text style={BP_DUR}>5h 20m</Text>
+						<Text style={BP_DUR}>{d.duration}</Text>
 					</View>
 
 					<View style={BP_END_RIGHT}>
-						<Text style={BP_CODE}>JFK</Text>
-						<Text style={BP_CITY}>纽约</Text>
+						<Text style={BP_CODE}>{d.to.code}</Text>
+						<Text style={BP_CITY}>{d.to.city}</Text>
 						<View style={{ marginTop: 8 }}>
 							<Digits value={arr} style={TIME_STYLE} />
 						</View>
@@ -670,11 +719,11 @@ export function BoardingPass(props: {
 				<View style={BP_GRID}>
 					<View style={BP_GRID_CELL}>
 						<Text style={BP_DT}>登机口</Text>
-						<Text style={BP_DD}>B12</Text>
+						<Text style={BP_DD}>{d.gate}</Text>
 					</View>
 					<View style={BP_GRID_CELL}>
 						<Text style={BP_DT}>座位</Text>
-						<Text style={BP_DD}>14A</Text>
+						<Text style={BP_DD}>{d.seat}</Text>
 					</View>
 					<View style={BP_GRID_CELL}>
 						<Text style={BP_DT}>登机</Text>
@@ -682,19 +731,19 @@ export function BoardingPass(props: {
 					</View>
 					<View style={BP_GRID_CELL}>
 						<Text style={BP_DT}>区域</Text>
-						<Text style={BP_DD}>2</Text>
+						<Text style={BP_DD}>{d.zone}</Text>
 					</View>
 				</View>
 
 				<View style={BP_DIVIDER} />
 
 				<View style={BP_PASS}>
-					<View style={BP_AVATAR} accessibilityLabel="Maya Chen">
-						<Text style={BP_AVATAR_TEXT}>MC</Text>
+					<View style={BP_AVATAR} accessibilityLabel={d.passenger.name}>
+						<Text style={BP_AVATAR_TEXT}>{d.passenger.initials}</Text>
 					</View>
 					<View style={BP_PASS_TXT}>
-						<Text style={BP_NAME}>Maya Chen</Text>
-						<Text style={BP_META}>经济舱</Text>
+						<Text style={BP_NAME}>{d.passenger.name}</Text>
+						<Text style={BP_META}>{d.cabin}</Text>
 					</View>
 
 					<Button

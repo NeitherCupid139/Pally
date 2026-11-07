@@ -5,7 +5,7 @@ import { INITIAL_CONNECTIONS } from "../../data"
 
 export interface OnboardingResult {
   apps: AppId[]
-  bot?: Look & { name: string; desc: string }
+  bot?: { name: string; desc: string; look: Look }
 }
 
 export const CHOICES: AppId[] = ["mail", "calendar", "reminders"]
@@ -101,5 +101,5 @@ export const TIERS: SubscriptionTier[] = [
 export const DEFAULT_ASSISTANT = {
   name: "Nova",
   desc: "本地个人智能体 · 日程、邮件与待办都交给它",
-  look: { color: "#8B5CF6", shape: "drop", face: "dash" } as Look,
+  look: { entity: "cat", color: "#8B5CF6" } as Look,
 }

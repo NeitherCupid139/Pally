@@ -206,6 +206,17 @@ impl Server {
             .route("/v1/model/import/scan", get(model_import_scan))
             .route("/v1/model/import/apply", post(model_import_apply))
             .route("/v1/model/profiles", get(model_profiles))
+            .route("/v1/asr/status", get(asr_status))
+            .route("/v1/asr/model/download", post(asr_model_download))
+            .route("/v1/asr/model/cancel", post(asr_model_cancel))
+            .route("/v1/asr/model/delete", post(asr_model_delete))
+            .route(
+                "/v1/asr/transcribe",
+                post(asr_transcribe).layer(axum::extract::DefaultBodyLimit::max(
+                    // base64 一分钟语音 ≈ 5.1MB；48MiB ≈ 12.5 分钟上限（16kHz 单声道 f32）
+                    48 * 1024 * 1024,
+                )),
+            )
             .route("/v1/mcp/servers", get(mcp_servers))
             .route("/v1/mcp/server/save", post(mcp_server_save))
             .route("/v1/mcp/server/remove", post(mcp_server_remove))
@@ -1454,6 +1465,83 @@ async fn model_import_apply(
 /// 均不含密钥；需鉴权（读自己实例的配置，不强制原生专用）。
 async fn model_profiles(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResult {
     api_ok(st.runtime.model_profiles().map_err(internal)?)
+}
+
+// ---- 本地语音识别（ADR-0024；宿主专用：录音在壳侧采集，模块无音频 API）----
+// 音频只在内存转写，不落盘、不进日志（与密钥同款口径）。
+
+async fn asr_status(_auth: NativeOnly, State(st): State<Arc<ApiState>>) -> ApiResult {
+    api_ok(st.runtime.asr.status())
+}
+
+/// 启动模型下载（幂等：已在下载 / 已就绪时原样返回当前状态）。
+async fn asr_model_download(_auth: NativeOnly, State(st): State<Arc<ApiState>>) -> ApiResult {
+    let client = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(15))
+        .timeout(std::time::Duration::from_secs(30 * 60))
+        .user_agent("pally-asr/1")
+        .build()
+        .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, "internal", &e.to_string()))?;
+    st.runtime.asr.start_download(client).map_err(internal)?;
+    api_ok(st.runtime.asr.status())
+}
+
+async fn asr_model_cancel(_auth: NativeOnly, State(st): State<Arc<ApiState>>) -> ApiResult {
+    st.runtime.asr.cancel_download();
+    api_ok(st.runtime.asr.status())
+}
+
+async fn asr_model_delete(_auth: NativeOnly, State(st): State<Arc<ApiState>>) -> ApiResult {
+    let mgr = Arc::clone(&st.runtime.asr);
+    db(move || mgr.delete()).await?;
+    api_ok(st.runtime.asr.status())
+}
+
+#[derive(serde::Deserialize)]
+struct AsrTranscribeBody {
+    /// 16kHz 单声道 f32（[-1,1]，小端）样本的 base64。
+    audio_base64: String,
+    sample_rate: i32,
+}
+
+async fn asr_transcribe(
+    _auth: NativeOnly,
+    State(st): State<Arc<ApiState>>,
+    Json(req): Json<AsrTranscribeBody>,
+) -> ApiResult {
+    if !st.runtime.asr.status().is_ready() {
+        return Err(err_json(
+            StatusCode::CONFLICT,
+            "asr_model_missing",
+            "语音模型未下载，请在设置里下载",
+        ));
+    }
+    let bytes = base64::Engine::decode(
+        &base64::engine::general_purpose::STANDARD,
+        &req.audio_base64,
+    )
+    .map_err(|_| {
+        err_json(
+            StatusCode::BAD_REQUEST,
+            "asr_audio_invalid",
+            "音频 base64 无法解码",
+        )
+    })?;
+    if bytes.len() % 4 != 0 {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "asr_audio_invalid",
+            "音频字节长度不是 f32 对齐",
+        ));
+    }
+    let samples: Vec<f32> = bytes
+        .chunks_exact(4)
+        .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+        .collect();
+    let rate = req.sample_rate;
+    let mgr = Arc::clone(&st.runtime.asr);
+    let text = db(move || mgr.transcribe(samples, rate)).await?;
+    api_ok(serde_json::json!({ "text": text }))
 }
 
 // ---- MCP 配置 + 技能（设置页；契约 v1 加法）----
@@ -2720,6 +2808,8 @@ pub fn contract_skeleton() -> &'static str {
 //   POST /v1/account/login/start { provider } | /v1/account/login/cancel | /v1/account/logout   （原生专用）
 //   GET  /v1/model/import/scan  POST /v1/model/import/apply
 //   GET  /v1/model/profiles   （全局默认 + 各助理可指派的模型 Profile，不含密钥）
+//   GET  /v1/asr/status   POST /v1/asr/model/download | /v1/asr/model/cancel
+//        | /v1/asr/model/delete | /v1/asr/transcribe   （原生专用）
 //   GET  /v1/mcp/servers   POST /v1/mcp/server/save | /v1/mcp/server/remove | /v1/mcp/test
 //   GET  /v1/skills   POST /v1/skills/save | /v1/skills/remove | /v1/skills/toggle
 //   POST /v1/policy/evaluate
@@ -2917,6 +3007,18 @@ export interface SyncAcked {
  *        PluginInfo  = { id, version, requires: string[], provides: string[], hooks: string[], disabled }
  *        FeatureFlag = { plugin, id, label, enabled }   // 只影响壳 / UI 展示，不参与判定
  *        插件自己的端点在 /v1/x/<plugin_id>/…，不在本骨架内
+ *
+ * 本地语音识别（ADR-0024；原生专用——录音在壳侧采集，模块无音频 API）：
+ *   GET  /v1/asr/status                -> AsrStatus
+ *        AsrStatus = { state: "not_installed" | "downloading" | "ready" | "failed",
+ *                      bytes?: number, total?: number, model_bytes?: number, error?: string }
+ *   POST /v1/asr/model/download        -> AsrStatus   （幂等；已在下载 / 已就绪原样返回）
+ *   POST /v1/asr/model/cancel          -> AsrStatus
+ *   POST /v1/asr/model/delete          -> AsrStatus   （幂等）
+ *   POST /v1/asr/transcribe { audio_base64, sample_rate } -> { text }
+ *        audio_base64：16kHz 单声道 f32（[-1,1] 小端）样本；模型未就绪 409
+ *        asr_model_missing，采样率非 16000 / 非法 base64 400 asr_audio_invalid。
+ *        音频只在内存转写，不落盘、不进日志。
  *
  * 本机资源（右侧工作面板「资源」页的只读事实；不含密钥，不碰 Keychain）：
  *   GET  /v1/resources                     -> { model, plugins: PluginInfo[], tools: ToolInfo[], storage, relay }

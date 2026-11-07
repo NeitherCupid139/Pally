@@ -1,21 +1,34 @@
 // 套件 · 地图与路线 —— MapView / MapMarker。
 //
-// 对应 open-intelligent-ui 的 Map / MapMarker 原语：
-// - 支持城市街区、公园绿地、水系与路线的 Canvas 高性能矢量绘制；
-// - 支持交互式钉子（Pin）、分类标记、选中高亮与地点信息卡；
-// - 路线连线与途经点序列展示，适用于一日游行程规划、周边导览与出行路线。
+// 底图是 OpenStreetMap 的真实瓦片（`tile.openstreetmap.org` 的 Web Mercator XYZ）：
+// 经纬度投影成世界像素，按视口裁出瓦片网格，钉子与路线叠在同一套像素坐标上。
+// 遵循 OSM 瓦片使用政策：只取视口内的少量瓦片、交给宿主缓存，右下角常驻
+// © OpenStreetMap contributors 署名。底图只是展示数据，不进 CLI 业务层。
+//
+// 宿主必须在 `capabilities.network.hosts` 里放行 `tile.openstreetmap.org`，
+// 否则 `<Image>` 以 ERR_ACCESS_DENIED 失败，卡片回落到纸色底（钉子仍可读）。
 
-import { Canvas, Path2D, Text, View, signal, type CanvasRenderingContext2D, type DimensionValue, type JSX } from "nsh";
+import {
+	Canvas,
+	Image,
+	Path2D,
+	Text,
+	View,
+	signal,
+	type CanvasRenderingContext2D,
+	type CanvasSize,
+} from "nsh";
 import { space, text } from "./tokens";
 import { DemoBlock, StyledButton, T, TShadow } from "./kit";
-import { Icons, type IconsName } from "../Icons";
 
 export interface MapMarkerData {
 	id: string;
 	title: string;
 	category?: string;
-	x: number; // 0 - 400 相对坐标
-	y: number; // 0 - 200 相对坐标
+	/** 纬度（WGS84）。 */
+	lat: number;
+	/** 经度（WGS84）。 */
+	lon: number;
 	color?: string;
 	note?: string;
 	rating?: string;
@@ -24,16 +37,127 @@ export interface MapMarkerData {
 
 export interface MapViewProps {
 	markers: MapMarkerData[];
+	/** 地图中心；缺省取所有钉子经纬度的均值。 */
+	center?: { lat: number; lon: number };
+	/** Web Mercator 缩放级别，缺省 12（城区街道）。 */
+	zoom?: number;
 	showRoute?: boolean;
 	activeId?: string;
 	onSelect?: (marker: MapMarkerData) => void;
 	height?: number;
-	width?: number | DimensionValue;
+	width?: number;
 	title?: string;
+}
+
+const TILE = 256;
+const OSM_TILES = "https://tile.openstreetmap.org";
+
+/** WGS84 → Web Mercator 世界像素（1 瓦片 = 256 px）。 */
+function project(lat: number, lon: number, zoom: number): { x: number; y: number } {
+	const size = TILE * 2 ** zoom;
+	const x = ((lon + 180) / 360) * size;
+	const s = Math.sin((lat * Math.PI) / 180);
+	const y = (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * size;
+	return { x, y };
+}
+
+/** 视口覆盖的瓦片；横向绕世界一圈，纵向越界丢弃。 */
+function tilesFor(
+	zoom: number,
+	left: number,
+	top: number,
+	width: number,
+	height: number,
+): { key: string; src: string; left: number; top: number }[] {
+	const count = 2 ** zoom;
+	const x0 = Math.floor(left / TILE);
+	const x1 = Math.floor((left + width - 1) / TILE);
+	const y0 = Math.max(0, Math.floor(top / TILE));
+	const y1 = Math.min(count - 1, Math.floor((top + height - 1) / TILE));
+	const tiles: { key: string; src: string; left: number; top: number }[] = [];
+	for (let ty = y0; ty <= y1; ty++) {
+		for (let tx = x0; tx <= x1; tx++) {
+			const wx = ((tx % count) + count) % count;
+			tiles.push({
+				key: `${zoom}/${tx}/${ty}`,
+				src: `${OSM_TILES}/${zoom}/${wx}/${ty}.png`,
+				left: Math.round(tx * TILE - left),
+				top: Math.round(ty * TILE - top),
+			});
+		}
+	}
+	return tiles;
+}
+
+// 钉子（36 × 46）：圆头直径 26，尖脚落在 (18, 45)；白描边与柔和投影由 Canvas 画。
+const PIN_W = 36;
+const PIN_H = 46;
+const PIN_CX = PIN_W / 2;
+const PIN_CY = 17;
+const PIN_TIP = 45;
+const PIN_R = 13;
+
+/** `#rrggbb` → `rgba(r, g, b, a)`，选中光晕从钉子颜色派生。 */
+function pinAlpha(hex: string, a: number): string {
+	const h = hex.replace("#", "");
+	const full = h.length === 3 ? h.split("").map((c) => c + c).join("") : h.slice(0, 6);
+	const n = parseInt(full, 16) || 0;
+	return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
+}
+
+/** 标准地图水滴钉：圆头收成尖脚，白边压在彩色填充外。 */
+function drawPin(color: string) {
+	return (ctx: CanvasRenderingContext2D) => {
+		const pin = new Path2D();
+		pin.moveTo(PIN_CX, PIN_TIP);
+		pin.bezierCurveTo(PIN_CX - 2.5, PIN_TIP - 9, PIN_CX - PIN_R, PIN_CY + 12, PIN_CX - PIN_R, PIN_CY);
+		pin.arc(PIN_CX, PIN_CY, PIN_R, Math.PI, 0);
+		pin.bezierCurveTo(PIN_CX + PIN_R, PIN_CY + 12, PIN_CX + 2.5, PIN_TIP - 9, PIN_CX, PIN_TIP);
+		pin.closePath();
+
+		ctx.save();
+		ctx.shadowColor = "rgba(0,0,0,0.34)";
+		ctx.shadowBlur = 8;
+		ctx.shadowOffsetY = 3;
+		ctx.fillStyle = color;
+		ctx.fill(pin);
+		ctx.restore();
+
+		ctx.lineJoin = "round";
+		ctx.lineWidth = 2.5;
+		ctx.strokeStyle = "#FFFFFF";
+		ctx.stroke(pin);
+	};
 }
 
 export function MapView(props: MapViewProps) {
 	const height = () => props.height ?? 240;
+	const width = () => props.width ?? 360;
+	const zoom = () => props.zoom ?? 12;
+	const center = () => {
+		if (props.center) return props.center;
+		const list = props.markers;
+		if (list.length === 0) return { lat: 37.7749, lon: -122.4194 };
+		let lat = 0;
+		let lon = 0;
+		for (const m of list) {
+			lat += m.lat;
+			lon += m.lon;
+		}
+		return { lat: lat / list.length, lon: lon / list.length };
+	};
+	/** 视口左上角的世界像素。 */
+	const origin = () => {
+		const p = project(center().lat, center().lon, zoom());
+		return { x: p.x - width() / 2, y: p.y - height() / 2 };
+	};
+	/** 经纬度 → 卡片内像素。 */
+	const toScreen = (lat: number, lon: number) => {
+		const p = project(lat, lon, zoom());
+		const o = origin();
+		return { x: p.x - o.x, y: p.y - o.y };
+	};
+
 	const active = signal<string>(props.activeId ?? (props.markers[0]?.id ?? ""));
 	const activeMarker = () => props.markers.find((m) => m.id === active()) ?? props.markers[0];
 
@@ -42,10 +166,36 @@ export function MapView(props: MapViewProps) {
 		props.onSelect?.(m);
 	};
 
+	const drawRoute = (ctx: CanvasRenderingContext2D, size: CanvasSize) => {
+		if (props.showRoute === false || props.markers.length < 2) return;
+		const scale = size.width / width();
+		if (!(scale > 0)) return;
+		const points = props.markers.map((m) => toScreen(m.lat, m.lon));
+
+		ctx.save();
+		ctx.scale(scale, scale);
+		ctx.lineCap = "round";
+		ctx.lineJoin = "round";
+		ctx.beginPath();
+		for (let i = 0; i < points.length; i++) {
+			const p = points[i];
+			if (i === 0) ctx.moveTo(p.x, p.y);
+			else ctx.lineTo(p.x, p.y);
+		}
+		// 半透明外晕 + 实线
+		ctx.strokeStyle = "rgba(2,133,255,0.22)";
+		ctx.lineWidth = 8;
+		ctx.stroke();
+		ctx.strokeStyle = "#0285FF";
+		ctx.lineWidth = 3.5;
+		ctx.stroke();
+		ctx.restore();
+	};
+
 	return (
 		<View
 			style={{
-				width: props.width ?? "100%",
+				width: width(),
 				borderRadius: 18,
 				borderWidth: 1,
 				borderColor: T.border,
@@ -55,15 +205,34 @@ export function MapView(props: MapViewProps) {
 				gap: 0,
 			}}
 		>
-			{/* 地图 Canvas 与钉子覆盖层 */}
+			{/* 底图瓦片、路线与钉子层 */}
 			<View
 				style={{
 					width: "100%",
 					height: height(),
 					position: "relative",
+					backgroundColor: "#F2EFE9",
 				}}
 			>
-				{/* 底图 Canvas */}
+				<Each
+					of={tilesFor(zoom(), origin().x, origin().y, width(), height())}
+					key={(t) => t.key}
+				>
+					{(t) => (
+						<Image
+							src={t().src}
+							style={{
+								position: "absolute",
+								left: t().left,
+								top: t().top,
+								width: TILE,
+								height: TILE,
+							}}
+						/>
+					)}
+				</Each>
+
+				{/* 路线覆盖层（Canvas 背景透明，只画折线） */}
 				<Canvas
 					style={{
 						position: "absolute",
@@ -72,165 +241,111 @@ export function MapView(props: MapViewProps) {
 						width: "100%",
 						height: height(),
 					}}
-					draw={(ctx) => {
-						const w = ctx.canvas.width;
-						const h = ctx.canvas.height;
-						if (w <= 0 || h <= 0) return;
-
-						ctx.save();
-						// 将 400×200 标准坐标缩放至实际画布
-						ctx.scale(w / 400, h / 200);
-
-						// 陆地底色
-						ctx.fillStyle = "#F3EFE6";
-						ctx.fillRect(0, 0, 400, 200);
-
-						// 街区街块
-						ctx.fillStyle = "#E8E4DA";
-						const blocks = [
-							[16, 20, 46, 44],
-							[72, 20, 52, 44],
-							[134, 20, 40, 44],
-							[16, 76, 46, 52],
-							[72, 76, 52, 52],
-							[134, 76, 40, 52],
-							[186, 20, 36, 44],
-							[232, 20, 44, 44],
-							[186, 76, 36, 52],
-							[232, 76, 44, 52],
-							[16, 140, 60, 44],
-							[88, 140, 70, 44],
-							[170, 140, 50, 44],
-						];
-						for (const [bx, by, bw, bh] of blocks) {
-							const p = new Path2D();
-							p.roundRect(bx, by, bw, bh, 4);
-							ctx.fill(p);
-						}
-
-						// 公园绿地
-						ctx.fillStyle = "#DDEACD";
-						const p1 = new Path2D();
-						p1.roundRect(288, 20, 96, 60, 12);
-						ctx.fill(p1);
-
-						const p2 = new Path2D();
-						p2.roundRect(296, 110, 88, 70, 10);
-						ctx.fill(p2);
-
-						// 水体河流
-						ctx.fillStyle = "#BAE6FD";
-						const river = new Path2D();
-						river.moveTo(278, -10);
-						river.bezierCurveTo(270, 50, 290, 100, 280, 150);
-						river.bezierCurveTo(274, 180, 285, 205, 280, 220);
-						river.lineTo(300, 220);
-						river.bezierCurveTo(305, 205, 294, 180, 300, 150);
-						river.bezierCurveTo(310, 100, 290, 50, 298, -10);
-						river.closePath();
-						ctx.fill(river);
-
-						// 主干道（底色 + 浅色面层）
-						const mainRoads = "M-10 70H410M-10 134H410M68 -10V210M180 -10V210M284 -10V210";
-						ctx.strokeStyle = "#DDD8CD";
-						ctx.lineWidth = 8;
-						ctx.stroke(new Path2D(mainRoads));
-
-						ctx.strokeStyle = "#FFFFFF";
-						ctx.lineWidth = 5.5;
-						ctx.stroke(new Path2D(mainRoads));
-
-						// 次干道
-						ctx.strokeStyle = "#FFFFFF";
-						ctx.lineWidth = 2.5;
-						ctx.stroke(new Path2D("M-10 20H280M-10 180H410M130 -10V210M228 -10V210"));
-
-						// 路线轨迹连线
-						if (props.showRoute !== false && props.markers.length > 1) {
-							ctx.strokeStyle = "#0285FF";
-							ctx.lineWidth = 3.5;
-							ctx.lineCap = "round";
-							ctx.lineJoin = "round";
-							ctx.beginPath();
-							for (let i = 0; i < props.markers.length; i++) {
-								const m = props.markers[i];
-								if (i === 0) ctx.moveTo(m.x, m.y);
-								else ctx.lineTo(m.x, m.y);
-							}
-							ctx.stroke();
-
-							// 路线半透明外晕
-							ctx.strokeStyle = "rgba(2,133,255,0.2)";
-							ctx.lineWidth = 8;
-							ctx.stroke();
-						}
-
-						ctx.restore();
-					}}
+					draw={drawRoute}
 				/>
 
 				{/* 交互钉子层 */}
 				<Each of={props.markers} key={(m) => m.id}>
 					{(item, idx) => {
 						const m = item();
+						const p = toScreen(m.lat, m.lon);
 						const isSel = () => active() === m.id;
 						const pinColor = m.color ?? T.accent;
 						return (
 							<View
 								role="button"
+								accessibilityLabel={m.title}
+								tooltip={m.title}
 								onPress={() => select(m)}
+								hoverStyle={{ transform: [{ scale: 1.06 }] }}
+								activeStyle={{ transform: [{ scale: 0.96 }] }}
+								focusStyle={{ transform: [{ scale: 1.06 }] }}
 								style={{
 									position: "absolute",
-									left: `${(m.x / 400) * 100}%`,
-									top: `${(m.y / 200) * 100}%`,
-									marginLeft: -14,
-									marginTop: -28,
+									left: p.x,
+									top: p.y,
+									marginLeft: -PIN_CX,
+									marginTop: -PIN_TIP,
+									width: PIN_W,
+									height: PIN_H,
 									alignItems: "center",
 									zIndex: isSel() ? 10 : 2,
 								}}
 							>
-								{/* 钉子外形 */}
+								{/* 选中光晕 */}
 								<View
 									style={{
-										width: isSel() ? 30 : 24,
-										height: isSel() ? 30 : 24,
-										borderRadius: 15,
-										backgroundColor: isSel() ? "#18181B" : pinColor,
-										borderWidth: 2,
-										borderColor: "#FFFFFF",
-										boxShadow: "0 2px 6px rgba(0,0,0,0.25)",
+										position: "absolute",
+										left: PIN_CX - 23,
+										top: PIN_CY - 23,
+										width: 46,
+										height: 46,
+										borderRadius: 23,
+										backgroundColor: pinAlpha(pinColor, 0.22),
+										opacity: isSel() ? 1 : 0,
+										transitionProperty: "opacity",
+										transitionDuration: 160,
+										transitionTimingFunction: "ease-out",
+										pointerEvents: "none",
+									}}
+								/>
+								{/* 水滴钉（白描边 + 投影） */}
+								<Canvas
+									style={{
+										position: "absolute",
+										left: 0,
+										top: 0,
+										width: PIN_W,
+										height: PIN_H,
+									}}
+									draw={drawPin(pinColor)}
+								/>
+								{/* 圆头里的序号 */}
+								<View
+									style={{
+										position: "absolute",
+										left: 0,
+										right: 0,
+										top: PIN_CY - 8,
+										height: 16,
 										alignItems: "center",
 										justifyContent: "center",
+										pointerEvents: "none",
 									}}
 								>
 									<Text
 										style={{
-											fontSize: isSel() ? 12 : 10,
+											fontSize: 11,
+											lineHeight: 16,
 											fontWeight: "700",
 											color: "#FFFFFF",
+											fontVariant: ["tabular-nums"],
 										}}
 									>
 										{String(idx() + 1)}
 									</Text>
 								</View>
-								{/* 下方小三角倒钩 */}
-								<View
-									style={{
-										width: 0,
-										height: 0,
-										borderLeftWidth: 4,
-										borderRightWidth: 4,
-										borderTopWidth: 5,
-										borderLeftColor: "transparent",
-										borderRightColor: "transparent",
-										borderTopColor: isSel() ? "#18181B" : pinColor,
-										marginTop: -1,
-									}}
-								/>
 							</View>
 						);
 					}}
 				</Each>
+
+				{/* OSM 署名（瓦片使用政策要求常驻可见） */}
+				<View
+					style={{
+						position: "absolute",
+						right: 6,
+						bottom: 6,
+						paddingHorizontal: 5,
+						paddingVertical: 2,
+						borderRadius: 4,
+						backgroundColor: "rgba(255,255,255,0.88)",
+					}}
+				>
+					<Text style={{ fontSize: 9, color: "rgba(0,0,0,0.6)" }}>
+						© OpenStreetMap contributors
+					</Text>
+				</View>
 			</View>
 
 			{/* 底部当前选中地点卡 */}
@@ -295,8 +410,8 @@ export function MapDemo() {
 			id: "s1",
 			title: "渡轮大厦市场",
 			category: "美食与集市",
-			x: 90,
-			y: 60,
+			lat: 37.7955,
+			lon: -122.3937,
 			color: "#0285FF",
 			note: "品尝旧金山本土精品咖啡与烘焙手作点心。",
 		},
@@ -304,8 +419,8 @@ export function MapDemo() {
 			id: "s2",
 			title: "渔人码头与 39 号码头",
 			category: "地标",
-			x: 150,
-			y: 40,
+			lat: 37.8087,
+			lon: -122.4098,
 			color: "#17A34A",
 			note: "看海狮晒太阳、品尝酸面包海鲜浓汤。",
 		},
@@ -313,8 +428,8 @@ export function MapDemo() {
 			id: "s3",
 			title: "九曲花街",
 			category: "特色街区",
-			x: 180,
-			y: 80,
+			lat: 37.8021,
+			lon: -122.4187,
 			color: "#F59E0B",
 			note: "世界上最弯曲的街道，两侧绣球花锦簇。",
 		},
@@ -322,8 +437,8 @@ export function MapDemo() {
 			id: "s4",
 			title: "金门大桥观景台",
 			category: "壮丽全景",
-			x: 290,
-			y: 110,
+			lat: 37.8078,
+			lon: -122.475,
 			color: "#EC4899",
 			note: "眺望海湾与橘红色钢梁斜拉锁的绝佳角度。",
 		},
@@ -331,9 +446,11 @@ export function MapDemo() {
 
 	return (
 		<View style={{ gap: space.x6, width: "100%" }}>
-			<DemoBlock title="一日路线与地图交互">
+			<DemoBlock title="一日路线与地图交互（OpenStreetMap 底图）">
 				<MapView
 					markers={sfStops}
+					center={{ lat: 37.802, lon: -122.434 }}
+					zoom={12}
 					showRoute={true}
 					height={240}
 				/>

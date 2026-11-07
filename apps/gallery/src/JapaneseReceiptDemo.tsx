@@ -6,12 +6,15 @@
 // 这张票演示「按日期生成的消费账单」：切日期时商品行、件数、合计、结语与
 // 条码都从当天的交易重算，没有一段文案是写死在票面上的。消费账单用
 // `font: "mono"` 走等宽字，简体中文不会掉回普通界面字体，金额也保持列对齐。
-// 票面放在固定的浅色台面上，深色外观下也不会垫一块黑底。
+// 点阵字（DotGothic16）由应用自己持有——NSH 只服务应用根目录下的 `/assets/`——
+// 导入后当作 `dotFont` 交给票面，日文票种才有网点字。票面放在固定的浅色台面上，
+// 深色外观下也不会垫一块黑底。
 
 import { Text, View, computed, signal } from "nsh";
 import { Button } from "nsh/base";
 import { JapaneseReceipt, type RcData } from "../../../shared/components/src/kit/kit-receipt";
 import { color, radius, space, text } from "../../../shared/components/src/kit/tokens";
+import DotGothic16 from "./assets/fonts/DotGothic16-Regular.ttf";
 
 interface Spend {
 	label: string;
@@ -157,7 +160,7 @@ export function JapaneseReceiptDemo() {
 			</View>
 
 			<View style={STAGE}>
-				<JapaneseReceipt data={bill} testID="japanese-receipt-bill" />
+				<JapaneseReceipt data={bill} dotFont={DotGothic16} testID="japanese-receipt-bill" />
 			</View>
 		</View>
 	);

@@ -8,27 +8,25 @@
 // - Composer 的「添加」菜单是画廊 KitPopover + MenuBody（C-8 已解除：点外部 / ESC 收起）。
 
 import { Button, Input } from "nsh/base"
-import { Text, View, computed, effect, keymap, signal, type ViewRef } from "nsh"
-import { TEMPLATES, type Bot } from "../data"
+import {
+  Text,
+  View,
+  computed,
+  createAnimatedValue,
+  effect,
+  keymap,
+  reduceMotion,
+  signal,
+  windowSize,
+  type ViewRef,
+} from "nsh"
+import { type Bot } from "../data"
 import { KitPopover, StyledButton } from "../../../components/src/kit/kit"
-import { CloseButton } from "../../../components/src/kit/kit-buttons"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { MenuBody } from "../../../components/src/kit/kit-navigation"
-import { AlertDialog, Modal } from "../../../components/src/kit/kit-overlays"
 import { bridgeStatus, liveTasks, type LiveTask } from "../bridge"
-import {
-  applyModelImport,
-  modelImportState,
-  modelImports,
-  modelProfiles,
-  requestModelImportScan,
-  requestModelProfiles,
-  requestTaskDetail,
-  taskDetail,
-  taskDetailLoading,
-} from "../bridge"
+import { requestTaskDetail, taskDetail, taskDetailLoading } from "../bridge"
 import ActivityFeed from "./ActivityFeed"
-import { importSource } from "./onboarding/badge-card"
 import { parseCliTaskTitle } from "./Tasks"
 import TaskDetailSheet from "./TaskDetailSheet"
 import { STATUS } from "../theme"
@@ -572,224 +570,6 @@ function Composer(props: {
   )
 }
 
-/** 助理卡片「详情」里的模型区块：查看当前模型、指派给该助理的模型、
- *  从本机已有配置导入新模型（只对这个助理生效，不动全局默认）。 */
-function ModelSection(props: {
-  bot: () => Bot
-  onSetModel: (model: string | null) => void
-}) {
-  const open = signal(false)
-  // 挂载即拉取（本块只在详情 tab 打开时挂载）：已导入的模型 + 本机可导入配置。
-  effect(() => {
-    requestModelProfiles()
-    requestModelImportScan()
-  })
-  // 本块发起的导入成功后，自动把新模型指派给当前助理。
-  const pendingImport = signal<string | null>(null)
-  effect(() => {
-    const st = modelImportState()
-    const wanted = pendingImport()
-    if (!wanted || st.busy) return
-    if (st.appliedId === wanted) {
-      pendingImport.set(null)
-      props.onSetModel(wanted)
-    }
-  })
-  const current = () => props.bot().model ?? null
-  const profiles = () => modelProfiles()?.profiles ?? []
-  const defaultSel = () => modelProfiles()?.default ?? null
-  const defaultLabel = () => {
-    const d = defaultSel()
-    return d ? d.id : ""
-  }
-  const labelOf = (p: { label: string | null; provider: string; model: string }) =>
-    p.label && p.label.length > 0 ? p.label : p.model
-  const importState = () => modelImportState()
-  const candidates = () => modelImports().filter((c) => c.has_key)
-  const pickImport = (id: string) => {
-    if (importState().busy) return
-    pendingImport.set(id)
-    applyModelImport(id, false)
-  }
-  const rowStyle = (picked: boolean) => ({
-    flexDirection: "row" as const,
-    alignItems: "center" as const,
-    gap: 10,
-    borderRadius: 10,
-    backgroundColor: picked ? "#EFF7FF" : "#FFFFFF",
-    borderWidth: 1.5,
-    borderColor: picked ? "#0890ff" : "rgba(0,0,0,0.06)",
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    cursor: "pointer" as const,
-  })
-  const CheckMark = (p: { picked: boolean }) => (
-    <View
-      style={{
-        width: 20,
-        height: 20,
-        borderRadius: 999,
-        borderWidth: p.picked ? 0 : 1.5,
-        borderColor: "rgba(0,0,0,0.2)",
-        backgroundColor: p.picked ? "#0890ff" : "transparent",
-        alignItems: "center",
-        justifyContent: "center",
-        flexShrink: 0,
-      }}
-    >
-      <If when={p.picked}>
-        <Icons name="check" size={12} color="#fff" strokeWidth={3} />
-      </If>
-    </View>
-  )
-
-  return (
-    <View
-      style={{
-        padding: 10,
-        borderRadius: 12,
-        backgroundColor: "#F7F7F6",
-        borderWidth: 1,
-        borderColor: "rgba(0,0,0,0.05)",
-        gap: 8,
-      }}
-    >
-      {/* 收起态行：当前模型 + 展开开关 */}
-      <View
-        role="button"
-        onPress={() => open.update((v) => !v)}
-        accessibilityLabel={`当前模型，点击${open() ? "收起" : "展开"}模型列表`}
-        style={{ flexDirection: "row", alignItems: "center", gap: 8, cursor: "pointer" }}
-      >
-        <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>模型</Text>
-        <Text style={{ numberOfLines: 1, fontSize: 12.5, fontWeight: "600", color: "#050505", flex: 1 }}>
-          {current()
-            ? labelOf(
-                profiles().find((p) => p.id === current()) ?? {
-                  label: null,
-                  provider: "",
-                  model: current()!,
-                },
-              )
-            : defaultLabel() || "跟随全局默认"}
-        </Text>
-        <Icons name={open() ? "chevron-up" : "chevron-down"} size={14} color="rgba(0,0,0,0.4)" />
-      </View>
-
-      <If when={open()}>
-        <View style={{ gap: 6 }}>
-          {/* 跟随全局默认 */}
-          <View
-            role="button"
-            onPress={() => props.onSetModel(null)}
-            accessibilityLabel="跟随全局默认模型"
-            style={rowStyle(current() === null)}
-          >
-            <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-              <Text style={{ numberOfLines: 1, fontSize: 13, fontWeight: "600" }}>
-                跟随全局默认
-              </Text>
-              <If when={defaultLabel() !== ""}>
-                <Text style={{ numberOfLines: 1, fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}>
-                  {defaultLabel()}
-                </Text>
-              </If>
-            </View>
-            <CheckMark picked={current() === null} />
-          </View>
-
-          {/* 已导入的模型 */}
-          <Each of={profiles()} key={(p) => p.id}>
-            {(p) => (
-              <View
-                role="button"
-                onPress={() => props.onSetModel(p().id)}
-                accessibilityLabel={`模型 ${labelOf(p())}`}
-                style={rowStyle(current() === p().id)}
-              >
-                <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-                  <Text style={{ numberOfLines: 1, fontSize: 13, fontWeight: "600" }}>
-                    {labelOf(p())}
-                  </Text>
-                </View>
-                <CheckMark picked={current() === p().id} />
-              </View>
-            )}
-          </Each>
-
-          {/* 本机检测到的可导入配置：导入后即指派给这个助理（不动全局默认） */}
-          <If when={candidates().length > 0}>
-            <View style={{ gap: 6, paddingTop: 2 }}>
-              <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
-                本机检测到的其他模型
-              </Text>
-              <Each of={candidates()} key={(c) => c.id}>
-                {(c) => {
-                  const src = importSource(c().source)
-                  const busy = () => importState().busy && pendingImport() === c().id
-                  return (
-                    <View
-                      role="button"
-                      onPress={() => pickImport(c().id)}
-                      accessibilityLabel={`导入 ${c().source} 的模型`}
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 10,
-                        borderRadius: 10,
-                        backgroundColor: "#FFFFFF",
-                        borderWidth: 1,
-                        borderColor: "rgba(0,0,0,0.06)",
-                        paddingHorizontal: 10,
-                        paddingVertical: 8,
-                        cursor: "pointer",
-                        opacity: importState().busy && pendingImport() !== c().id ? 0.55 : 1,
-                      }}
-                    >
-                      <View
-                        style={{
-                          width: 24,
-                          height: 24,
-                          borderRadius: 7,
-                          backgroundColor: src.color,
-                          alignItems: "center",
-                          justifyContent: "center",
-                          flexShrink: 0,
-                        }}
-                      >
-                        <Text style={{ fontSize: 10, fontWeight: "700", color: "#fff", letterSpacing: -0.2 }}>
-                          {src.mono}
-                        </Text>
-                      </View>
-                      <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-                        <Text style={{ numberOfLines: 1, fontSize: 13, fontWeight: "600" }}>
-                          {c().model || c().source || "默认模型"}
-                        </Text>
-                      </View>
-                      <If when={busy()}>
-                        <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}>导入中…</Text>
-                      </If>
-                    </View>
-                  )
-                }}
-              </Each>
-            </View>
-          </If>
-
-          {/* 导入失败原因（行内展示，不打断） */}
-          <If when={!!importState().error}>
-            <Text style={{ fontSize: 11.5, color: "#D14343" }}>{importState().error ?? ""}</Text>
-          </If>
-
-          <Text style={{ fontSize: 11, color: "rgba(0,0,0,0.45)" }}>
-            切换对这里之后的对话生效，进行中的任务不受影响
-          </Text>
-        </View>
-      </If>
-    </View>
-  )
-}
-
 export default function Chat(props: {
   /** 数据一律走访问器：值传进来就冻在挂载那一刻（COMPAT C-28）。 */
   bot: () => Bot
@@ -818,8 +598,6 @@ export default function Chat(props: {
   onStopTask?: (taskId: string) => void
   /** 「编辑消息」的草稿（App 持有，回填到 Composer）。 */
   draft?: () => { text: string; nonce: number } | null
-  /** 给某个助理绑定/解绑模型（null = 跟随全局默认；持久化由 App 负责）。 */
-  onSetBotModel?: (botId: string, model: string | null) => void
 }) {
   const scroller = signal<{ scrollToEnd: (o?: { animated?: boolean }) => void } | null>(null)
   /** 底栏实测高度：排队消息 / 提示变高时，消息流要让出同样的空间。 */
@@ -861,9 +639,8 @@ export default function Chat(props: {
 
   const st = () => STATUS[props.typing() ? "working" : "idle"]
 
-  // 助理详情：点击顶栏中间助理按钮打开满幅 Modal。
-  const botInfoOpen = signal(false)
-  const closeBotInfo = () => botInfoOpen.set(false)
+  // 顶部助理区 = 灵动岛：紧凑态显示助理与状态，点开展成当前任务 + 执行记录。
+  const islandOpen = signal(false)
   /** 点击任务行打开的任务详情（null = 关闭）。 */
   const detailTarget = signal<LiveTask | null>(null)
   /** 该助理名下的 CLI 任务（按标题 `bot:<id>:` 前缀归属），最近更新的在前。 */
@@ -874,16 +651,105 @@ export default function Chat(props: {
       .sort((a, b) => (b.updated_at || 0) - (a.updated_at || 0))
   }
   const activeTask = () => botTasks().find((t) => ACTIVE_TASK_STATES.includes(t.state)) ?? null
+  /** 打开任务详情：先收起灵动岛，避免浮层盖住抽屉。 */
+  const openTaskDetail = (t: LiveTask) => {
+    islandOpen.set(false)
+    detailTarget.set(t)
+  }
+
+  /* 岛的尺寸弹簧：NSH 的原生 spring 绑不了 width / height / borderRadius，
+     这里按画廊 DynamicIsland 的口径在 JS 里逐帧积分（同一组系数驱动三个数）。 */
+  const still = reduceMotion()
+  const ISLAND_COMPACT_H = 36
+  const ISLAND_COMPACT_R = 18
+  const ISLAND_OPEN_R = 26
+  const textW = (s: string) =>
+    Array.from(s).reduce((n, ch) => n + (/[\x00-\x7F]/.test(ch) ? 8.5 : 15), 0)
+  const compactW = () => Math.min(240, Math.max(140, 76 + textW(bot().name)))
+  const openW = () => Math.min(440, windowSize().width - 24)
+  const openH = () => Math.min(360, windowSize().height * 0.55)
+  const islandFrame = signal(performance.now())
+  const islandShape = {
+    w: compactW(),
+    h: ISLAND_COMPACT_H,
+    r: ISLAND_COMPACT_R,
+    vw: 0,
+    vh: 0,
+    vr: 0,
+  }
+  let islandRaf = 0
+  const islandTarget = () =>
+    islandOpen()
+      ? { w: openW(), h: openH(), r: ISLAND_OPEN_R }
+      : { w: compactW(), h: ISLAND_COMPACT_H, r: ISLAND_COMPACT_R }
+  const wakeIsland = () => {
+    if (islandRaf) return
+    const K = 380 / 0.9
+    const C = 34 / 0.9
+    let prev = 0
+    const tick = (t: number) => {
+      const dt = prev ? Math.min(2.5, Math.max(0, (t - prev) / 16.67)) : 1
+      prev = t
+      const h = dt / 60
+      const target = islandTarget()
+      let busy = false
+      const step = (cur: number, v: number, to: number): [number, number, boolean] => {
+        if (still) return [to, 0, false]
+        const nv = v + ((to - cur) * K - v * C) * h
+        const nc = cur + nv * h
+        if (Math.abs(to - nc) < 0.02 && Math.abs(nv) < 0.02) return [to, 0, false]
+        return [nc, nv, true]
+      }
+      const [w, vw, bw] = step(islandShape.w, islandShape.vw, target.w)
+      const [hh, vh, bh] = step(islandShape.h, islandShape.vh, target.h)
+      const [r, vr, br] = step(islandShape.r, islandShape.vr, target.r)
+      islandShape.w = w
+      islandShape.vw = vw
+      islandShape.h = hh
+      islandShape.vh = vh
+      islandShape.r = r
+      islandShape.vr = vr
+      if (bw || bh || br) busy = true
+      islandFrame.set(performance.now())
+      islandRaf = busy ? requestAnimationFrame(tick) : 0
+    }
+    islandRaf = requestAnimationFrame(tick)
+  }
+  effect(() => () => {
+    cancelAnimationFrame(islandRaf)
+    islandRaf = 0
+  })
+  effect(() => {
+    islandOpen()
+    wakeIsland()
+  })
+  /** 内容交叉淡化：紧凑层退、展开层进（两棵树常挂，高度裁掉多余部分）。 */
+  const compactFade = createAnimatedValue(1)
+  const openFade = createAnimatedValue(0)
+  effect(() => {
+    const o = islandOpen()
+    if (still) {
+      compactFade.set(o ? 0 : 1)
+      openFade.set(o ? 1 : 0)
+      return
+    }
+    void compactFade.timing(o ? 0 : 1, { duration: 150, easing: "easeOut" })
+    void openFade.timing(o ? 1 : 0, { duration: 220, easing: "easeOut" })
+  })
+  const islandSize = () => {
+    void islandFrame()
+    return islandShape
+  }
+  const closeIsland = () => islandOpen.set(false)
+  // 换助理时收起，并把紧凑态宽度重新对准新名字。
+  effect(() => {
+    void bot().id
+    islandOpen.set(false)
+    wakeIsland()
+  })
   const activeTasks = () => {
     const a = activeTask()
     return a ? [a] : []
-  }
-  const historyTasks = () => botTasks().filter((t) => t.id !== activeTask()?.id)
-  /** 打开任务详情：先收起助理详情 Modal——Modal 在根 surface 顶层，不收起会盖住详情抽屉。
-   *  收起后返回即回到对话历史。 */
-  const openTaskDetail = (t: LiveTask) => {
-    botInfoOpen.set(false)
-    detailTarget.set(t)
   }
   /** 执行记录的来源任务：正在跑的任务优先，否则最近一次任务。 */
   const traceTask = () => activeTask() ?? botTasks()[0] ?? null
@@ -896,173 +762,117 @@ export default function Chat(props: {
   const traceLoading = () => taskDetailLoading() && traceEvents().length === 0
   let traceRequestedId = ""
   effect(() => {
-    if (!botInfoOpen()) {
+    if (!islandOpen()) {
       traceRequestedId = ""
       return
     }
     const t = traceTask()
     if (!t) return
-    // 开卡片 / 换任务 / 任务仍在推进时刷新；同任务的终态只拉一次。
+    // 开岛 / 换任务 / 任务仍在推进时刷新；同任务的终态只拉一次。
     if (t.id !== traceRequestedId || ACTIVE_TASK_STATES.includes(t.state)) {
       traceRequestedId = t.id
       requestTaskDetail(t.id)
     }
   })
-  const botDesc = () => {
-    const b = bot()
-    if (b.desc) return b.desc
-    const t = TEMPLATES.find((x) => x.name === b.name)
-    if (t?.desc) return t.desc
-    return "智能体本地助理 · 协助处理日常任务与自动化协同"
-  }
 
-  // 详情区（任务 / 模型 / 职责）。
-  const botInfoSections = () => (
-    <>
-      {/* 模型：查看与指派（每个助理可各用各的模型） */}
-      <ModelSection
-        bot={() => bot()}
-        onSetModel={(model) => props.onSetBotModel?.(bot().id, model)}
-      />
-
-      {/* 职能职责 */}
-      <View
+  /** 紧凑态：头像 + 名字 + 状态灯。 */
+  const islandCompact = () => (
+    <View
+      style={{
+        position: "absolute", top: 0, right: 0, bottom: 0, left: 0,
+        flexDirection: "row", alignItems: "center", justifyContent: "center",
+        gap: 7, paddingHorizontal: 12, pointerEvents: "none",
+      }}
+    >
+      <Avatar look={bot()} size={22} />
+      <Text
         style={{
-          padding: 10,
-          borderRadius: 12,
-          backgroundColor: "#F7F7F6",
-          borderWidth: 1,
-          borderColor: "rgba(0,0,0,0.05)",
-          gap: 3,
+          numberOfLines: 1, flexShrink: 1,
+          fontSize: 14, fontWeight: "600", letterSpacing: -0.14, color: "#050505",
         }}
       >
-        <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
-          职能职责
-        </Text>
-        <Text style={{ fontSize: 12.5, lineHeight: 17, color: "rgba(0,0,0,0.7)" }}>
-          {botDesc()}
-        </Text>
-      </View>
+        {bot().name}
+      </Text>
+      <View style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: st().color, flexShrink: 0 }} />
+    </View>
+  )
 
-      {/* 任务：当前 + 历史，点击进任务详情 */}
-      <View
-        style={{
-          padding: 10,
-          borderRadius: 12,
-          backgroundColor: "#F7F7F6",
-          borderWidth: 1,
-          borderColor: "rgba(0,0,0,0.05)",
-          gap: 8,
-        }}
-      >
-        <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>任务</Text>
-        <If
-          when={botTasks().length === 0}
-          else={
-            <View style={{ gap: 8 }}>
-              <If when={activeTasks().length > 0}>
-                <View style={{ gap: 4 }}>
-                  <Text style={{ fontSize: 11, color: "rgba(0,0,0,0.4)" }}>当前任务</Text>
-                  <Each of={activeTasks()} key={(t) => `active:${t.id}`}>
-                    {(t) => <TaskRow t={t()} onOpen={openTaskDetail} />}
-                  </Each>
-                </View>
-              </If>
-              <If when={historyTasks().length > 0}>
-                <View style={{ gap: 4 }}>
-                  <Text style={{ fontSize: 11, color: "rgba(0,0,0,0.4)" }}>历史任务</Text>
-                  <Each of={historyTasks()} key={(t) => `hist:${t.id}`}>
-                    {(t) => <TaskRow t={t()} onOpen={openTaskDetail} />}
-                  </Each>
-                </View>
-              </If>
-            </View>
-          }
-        >
-          <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.4)" }}>还没有任务</Text>
-        </If>
-      </View>
-
-      {/* 执行记录：正在跑 / 最近一次任务里助理做过什么（工具与 MCP 调用、等待确认）；
-          工具参数与结果正文不在审计载荷里，这里不臆造。 */}
-      <View
-        style={{
-          padding: 10,
-          borderRadius: 12,
-          backgroundColor: "#F7F7F6",
-          borderWidth: 1,
-          borderColor: "rgba(0,0,0,0.05)",
-          gap: 6,
-        }}
-      >
-        <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
-          <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
-            执行记录
+  /** 展开态：当前任务 + 执行记录（工具与 MCP 调用、等待确认）。 */
+  const islandExpanded = () => (
+    <View
+      style={{
+        position: "absolute", top: 0, right: 0, bottom: 0, left: 0,
+        flexDirection: "column", padding: 14, gap: 10,
+      }}
+    >
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+        <Avatar look={bot()} size={32} />
+        <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+          <Text style={{ numberOfLines: 1, fontSize: 15, fontWeight: "600", letterSpacing: -0.15, color: "#050505" }}>
+            {bot().name}
           </Text>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <View style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: st().color }} />
+            <Text style={{ fontSize: 11.5, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>{st().label}</Text>
+          </View>
+        </View>
+        <StyledButton label="收起" icon="chevron-up" iconOnly variant={2} size="sm" onPress={closeIsland} />
+      </View>
+
+      <If
+        when={activeTasks().length > 0}
+        else={
+          <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
+            当前空闲，没有正在执行的任务。
+          </Text>
+        }
+      >
+        <Each of={activeTasks()} key={(t) => t.id}>
+          {(t) => <TaskRow t={t()} onOpen={openTaskDetail} />}
+        </Each>
+      </If>
+
+      <View style={{ flex: 1, minHeight: 0, gap: 6 }}>
+        <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
+          <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>执行记录</Text>
           <If when={!!traceTask()}>
-            <Text
-              style={{
-                numberOfLines: 1,
-                flex: 1,
-                fontSize: 11,
-                color: "rgba(0,0,0,0.35)",
-              }}
-            >
+            <Text style={{ numberOfLines: 1, flex: 1, fontSize: 11, color: "rgba(0,0,0,0.35)" }}>
               {parseCliTaskTitle(traceTask()!.title).text || traceTask()!.title}
             </Text>
           </If>
         </View>
-        <If
-          when={!!traceTask()}
-          else={
-            <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.4)", paddingVertical: 6 }}>
-              还没有任务记录。
-            </Text>
-          }
+        <ScrollShadow
+          style={{ flex: 1, minHeight: 0 }}
+          edge="#fff"
+          contentStyle={{ paddingRight: 2 }}
         >
-          <ActivityFeed events={traceEvents} loading={traceLoading} />
-        </If>
-      </View>
-    </>
-  )
-
-  // 助理信息面板：满幅 Modal 的内容。
-  const botInfoBody = () => (
-    <>
-      {/* 顶栏：头像 + 名字 + 状态与角色 + 右侧「关闭」按钮 */}
-      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1, minWidth: 0 }}>
-          <Avatar look={bot()} size={40} />
-          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-            <Text style={{ numberOfLines: 1, fontSize: 16, fontWeight: "600", color: "#050505" }}>
-              {bot().name}
-            </Text>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-              <View style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: st().color }} />
-              <Text style={{ fontSize: 11.5, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>
-                {st().label}
+          <If
+            when={!!traceTask()}
+            else={
+              <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.4)", paddingVertical: 6 }}>
+                还没有任务记录。
               </Text>
-            </View>
-          </View>
-        </View>
-
-        <CloseButton label="关闭" onPress={closeBotInfo} />
+            }
+          >
+            <ActivityFeed events={traceEvents} loading={traceLoading} />
+          </If>
+        </ScrollShadow>
       </View>
-
-      {/* 详情：任务 / 模型 / 职责；撑满卡片余高，内容超出滚动。 */}
-      <ScrollShadow
-        style={{ flex: 1, minHeight: 0 }}
-        edge="#fff"
-        contentStyle={{ gap: 10, paddingRight: 2 }}
-      >
-        {botInfoSections()}
-      </ScrollShadow>
-    </>
+    </View>
   )
 
   return (
     <If when={props.visible()}>
     <View style={{ minWidth: 0, flex: 1, flexDirection: "column", backgroundColor: "#fff" }}>
+      {/* 岛展开时的透明收起层：点在岛外任意处即收回。 */}
+      <If when={islandOpen()}>
+        <View
+          role="button"
+          accessibilityLabel="收起助理动态"
+          onPress={closeIsland}
+          style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 9 }}
+        />
+      </If>
       <View
         style={{
           zIndex: 10,
@@ -1070,7 +880,7 @@ export default function Chat(props: {
           backgroundColor: "rgba(255,255,255,0.85)",
         }}
       >
-        {/* 顶部导航行：左返回 ｜ 居中 bot 信息卡 ｜ 右查看电脑 */}
+        {/* 顶部导航行：左返回 ｜ 居中助理灵动岛 ｜ 右查看电脑 */}
         <View
           style={{
             height: 56,
@@ -1092,54 +902,60 @@ export default function Chat(props: {
             />
           </View>
 
-          {/* 中：头像 + 名称 + 状态指示灯，绝对居中，圆角卡片。
-              点击打开助理详情 Modal。 */}
+          {/* 中：助理灵动岛——紧凑态是头像 + 名字 + 状态灯，点开向下展开
+              当前任务与执行记录；展开时由全屏透明层负责收起。 */}
           <View
             style={{
               position: "absolute",
+              top: 10,
               left: 0,
               right: 0,
-              top: 0,
-              bottom: 0,
               alignItems: "center",
-              justifyContent: "center",
               pointerEvents: "box-none",
             }}
           >
-            <Button
-              onPress={() => botInfoOpen.set(true)}
-              accessibilityLabel={`${bot().name}，当前状态：${st().label}，点击查看助理信息`}
+            <View
+              role={islandOpen() ? undefined : "button"}
+              accessibilityLabel={
+                islandOpen()
+                  ? `${bot().name} 的动态`
+                  : `${bot().name}，当前状态：${st().label}，点击查看当前任务与执行记录`
+              }
+              onPress={islandOpen() ? undefined : () => islandOpen.set(true)}
               style={{
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 8,
-                backgroundColor: "rgba(0,0,0,0.05)",
-                borderRadius: 20,
-                paddingVertical: 6,
-                paddingHorizontal: 12,
-                cursor: "pointer",
+                width: islandSize().w,
+                height: islandSize().h,
+                borderRadius: islandSize().r,
+                backgroundColor: "#FFFFFF",
+                borderWidth: 1,
+                borderColor: "rgba(0,0,0,0.07)",
+                boxShadow: "0 10px 34px -12px rgba(0,0,0,0.22), 0 2px 8px rgba(0,0,0,0.05)",
+                overflow: "hidden",
+                position: "relative",
                 ...MOTION_FEEDBACK,
               }}
-              hoverStyle={{ backgroundColor: "rgba(0,0,0,0.08)" }}
-              activeStyle={{ backgroundColor: "rgba(0,0,0,0.11)" }}
-              focusStyle={{ boxShadow: FOCUS_RING }}
+              hoverStyle={islandOpen() ? {} : { backgroundColor: "#FCFCFC" }}
+              activeStyle={islandOpen() ? {} : { transform: [{ scale: 0.98 }] }}
+              focusStyle={islandOpen() ? {} : { boxShadow: FOCUS_RING }}
             >
-              <Avatar look={bot()} size={26} />
-              <Text
-                style={{ numberOfLines: 1, fontSize: 15, fontWeight: "600", letterSpacing: -0.15, color: "#050505" }}
-              >
-                {bot().name}
-              </Text>
-              {/* 仅保留状态指示灯，不显示文字 */}
               <View
                 style={{
-                  width: 7,
-                  height: 7,
-                  borderRadius: 999,
-                  backgroundColor: st().color,
+                  position: "absolute", top: 0, right: 0, bottom: 0, left: 0,
+                  opacity: compactFade,
                 }}
-              />
-            </Button>
+              >
+                {islandCompact()}
+              </View>
+              <View
+                style={{
+                  position: "absolute", top: 0, right: 0, bottom: 0, left: 0,
+                  opacity: openFade,
+                  pointerEvents: islandOpen() ? "auto" : "none",
+                }}
+              >
+                {islandExpanded()}
+              </View>
+            </View>
           </View>
 
           {/* 右：打开/收起右侧工作面板（推到最右） */}
@@ -1155,11 +971,6 @@ export default function Chat(props: {
             />
           </View>
         </View>
-
-        {/* 助理详情：满幅 Modal；ESC 或卡内关闭钮收起。 */}
-        <Modal open={botInfoOpen} onClose={closeBotInfo} cover>
-          <View style={{ flex: 1, minHeight: 0, gap: 12 }}>{botInfoBody()}</View>
-        </Modal>
       </View>
 
       <ScrollShadow

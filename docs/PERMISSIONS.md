@@ -413,7 +413,8 @@ hash       = SHA-256( action ‖ 0x00 ‖ resource ‖ 0x00 ‖ normalized )  //
 ### 8.2 三层边界（由强到弱）
 
 1. **宿主能力授予（真正的边界）**：`grantCapabilities` 不给 TSX 模块 loopback 网络能力，模块
-   **根本连不到**本端口（`shared/host-capabilities.json` 的网络仅 `images.unsplash.com`；
+   **根本连不到**本端口（`shared/host-capabilities.json` 的网络仅 `images.unsplash.com` 与
+   `tile.openstreetmap.org`（地图底图，ADR-0022）；
    `ARCHITECTURE.md` §2.4.1 的桥只转发数据与意图）。
 2. **进程与文件边界**：IPC 只监听 loopback；每个请求要 `x-pally-token`（owner token 或有效设备票据）；
    发现文件 `ipc.json` 权限 0600；模块在 QuickJS 沙箱里没有文件系统能力。

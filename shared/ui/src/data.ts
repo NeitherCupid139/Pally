@@ -1,4 +1,11 @@
 import type { SidebarBgId } from "./theme"
+import type { MapMarkerData } from "../../components/src/kit/kit-map"
+import type { StockPeriod } from "../../components/src/kit/kit-stock"
+import type { EventAttendee } from "../../components/src/kit/kit-event"
+import type { CalendarDay } from "../../components/src/kit/kit-calendar-day"
+import type { BoardingData } from "../../components/src/kit/kit-boarding"
+import type { RcData } from "../../components/src/kit/kit-receipt"
+import type { HeartRange } from "../../components/src/kit/kit-heart"
 
 export type AppId =
   | "reminders"
@@ -33,11 +40,57 @@ export type AppId =
 export type Shape = "round" | "blob" | "drop"
 export type Face = "dash" | "dots"
 
+/** 头像动物 id（烘焙数据源，见 avatars/data.ts）。 */
+export type { OwEntity } from "./avatars/data"
+
+import type { OwEntity } from "./avatars/data"
+
+/**
+ * 头像外观：动物决定形象（毛色跟动物走），color 降级为氛围色
+ * （头像底板混色、工牌光晕等点缀）。
+ */
 export interface Look {
+  entity: OwEntity
   color: string
-  shape: Shape
-  face: Face
 }
+
+/** 动物中文名（选择器与列表用）。 */
+export const ENTITY_LABELS: Record<OwEntity, string> = {
+  cat: "猫咪",
+  dog: "狗狗",
+  fox: "狐狸",
+  bear: "棕熊",
+  rabbit: "兔子",
+  owl: "猫头鹰",
+  penguin: "企鹅",
+  duck: "鸭子",
+  tiger: "老虎",
+  capybara: "水豚",
+}
+
+/** 选择器顺序的动物清单。 */
+export const ENTITY_LIST: OwEntity[] = Object.keys(ENTITY_LABELS) as OwEntity[]
+
+/** 旧版 blob 头像（shape/face/color）到动物的确定性映射：同一条数据永远落同一只。 */
+const LEGACY_ENTITIES: OwEntity[] = [
+  "cat", "fox", "bear", "owl", "penguin",
+  "rabbit", "dog", "duck", "tiger", "capybara",
+]
+
+export const legacyLookEntity = (shape: string | undefined, face: string | undefined, color: string | undefined): OwEntity => {
+  const shapeIdx = ["round", "blob", "drop"].indexOf(shape ?? "round")
+  const faceIdx = ["dash", "dots"].indexOf(face ?? "dots")
+  const colorSum = (color ?? "").split("").reduce((n, c) => n + c.charCodeAt(0), 0)
+  return LEGACY_ENTITIES[((shapeIdx < 0 ? 0 : shapeIdx) * 7 + (faceIdx < 0 ? 1 : faceIdx) * 3 + colorSum) % LEGACY_ENTITIES.length]!
+}
+
+/** 存量数据归一化：旧 Look（shape/face）补 entity 字段，颜色原样保留为氛围色。 */
+export const normalizeLook = (raw: { entity?: string; color?: string; shape?: string; face?: string }): Look => ({
+  entity: LEGACY_ENTITIES.includes(raw.entity as OwEntity)
+    ? (raw.entity as OwEntity)
+    : legacyLookEntity(raw.shape, raw.face, raw.color),
+  color: raw.color ?? "#8B5CF6",
+})
 
 /** 天气图标（CLI `weather` 端点的 `icon` 字段）。 */
 export type WeatherIcon = "sun" | "cloud" | "rain" | "bolt"
@@ -79,6 +132,70 @@ export interface WeatherView {
   days: WeatherDayView[]
 }
 
+/** 地图卡（```map 围栏；坐标由 CLI 地理编码补全）。 */
+export interface MapCardView {
+  title?: string
+  center?: { lat: number; lon: number }
+  zoom?: number
+  route?: boolean
+  markers: MapMarkerData[]
+}
+
+/** 股市卡（```stock 围栏；行情由 CLI 取数补全）。 */
+export interface StockCardView {
+  name: string
+  pair: string
+  price: number
+  periods: StockPeriod[]
+  initial?: string
+}
+
+/** 活动卡（```event 围栏；数据须来自工具 / 连接器或用户原话）。 */
+export interface EventCardView {
+  day?: string
+  date?: number
+  title: string
+  time: string
+  place: string
+  attendees?: EventAttendee[]
+}
+
+/** 日历日卡（```calendar 围栏）。 */
+export interface CalendarCardView {
+  days: CalendarDay[]
+  defaultIndex?: number
+}
+
+/** 登机牌（```boarding 围栏）。 */
+export type BoardingCardView = BoardingData
+
+/** 日式小票（```receipt 围栏）。 */
+export type ReceiptCardView = RcData
+
+/** 心率卡（```heart 围栏；bpm 必须是真实读数）。 */
+export interface HeartCardView {
+  bpm: number
+  mode?: HeartRange
+}
+
+/** 专注卡（```focus 围栏）。 */
+export interface FocusCardView {
+  minutes: number
+  min?: number
+  max?: number
+}
+
+/** 任务结果里的富卡片（每种卡的数据都已校验，直接交给首方组件渲染）。 */
+export type CardView =
+  | { type: "map"; data: MapCardView }
+  | { type: "stock"; data: StockCardView }
+  | { type: "event"; data: EventCardView }
+  | { type: "calendar"; data: CalendarCardView }
+  | { type: "boarding"; data: BoardingCardView }
+  | { type: "receipt"; data: ReceiptCardView }
+  | { type: "heart"; data: HeartCardView }
+  | { type: "focus"; data: FocusCardView }
+
 type MessageBody = {
   id: string
   kind: "user"
@@ -95,6 +212,11 @@ type MessageBody = {
   /** 失败任务可重试：携带原始 prompt，点击「重试」据此重发一次任务。 */
   retry?: { text: string }
 } | {
+  /** 富卡片：任务结果里的结构化围栏，数据已通过严格校验。 */
+  id: string
+  kind: "card"
+  card: CardView
+} | {
   /** 天气卡：模型经搜索产出的结构化天气数据（```weather 围栏）。 */
   id: string
   kind: "weather"
@@ -108,8 +230,15 @@ type MessageBody = {
   error?: string
 }
 
-/** 消息的公共字段：每种消息都带发送时间戳（毫秒，缺失则不显示时间）。 */
-export type Message = MessageBody & { sentAt?: number }
+/** 一条消息上的表情回应：同一个 emoji 聚合计数，`mine` = 当前用户点过。 */
+export interface Reaction {
+  e: string
+  n: number
+  mine: boolean
+}
+
+/** 消息的公共字段：每种消息都带发送时间戳（毫秒，缺失则不显示时间）与表情回应。 */
+export type Message = MessageBody & { sentAt?: number; reactions?: Reaction[] }
 
 export interface Bot extends Look {
   id: string
@@ -349,22 +478,19 @@ export const TEMPLATES: (Look & { name: string; desc: string })[] = [
     name: "Alex",
     desc: "招聘与团队协调 · 安排面试，准备候选人材料",
     color: "#8B5CF6",
-    shape: "drop",
-    face: "dash",
+    entity: "fox",
   },
   {
     name: "Nova",
     desc: "数据与指标周报 · 每周自动汇总关键业务数据",
     color: "#1F6FF2",
-    shape: "round",
-    face: "dots",
+    entity: "cat",
   },
   {
     name: "Leo",
     desc: "客户与商务跟进 · 整理沟通记录并跟进联系人",
     color: "#2DB39A",
-    shape: "blob",
-    face: "dash",
+    entity: "bear",
   },
 ]
 

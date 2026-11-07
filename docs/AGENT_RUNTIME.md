@@ -280,11 +280,12 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 - HTTP 共用同一个进程级 `reqwest::Client`（600 秒超时、连接池复用）；**没有重试循环**。`model::Usage` 类型已定义（`input_tokens` / `output_tokens` / `cost_usd`），运行路径未使用它；真实用量由 `LoopEvent::Usage` 落 `usage_records`（`pally usage` / `GET /v1/usage`），成本数值不对外承诺。
 - Model Gateway 自身不调用 Tool Registry；工具由 Agent Loop 通过 `ToolRunner` 适配器调用，并通过 `GuardedRunner` 穿透 `Executor`（见 §7.5）。
 
-### 6.5 回答的呈现：天气结构化指令与 Web 交付约定
+### 6.5 回答的呈现：结构化卡片围栏与 Web 交付约定
 
 模型**不生成界面**。系统提示词（`runtime/mod.rs::system_prompt`）只返回 `AGENT_RULES`
-（行事规矩：只产出意图与参数、不判定风险、不假装已执行、不编造工具结果、数据不出本机），
-并在其中写明天气的输出形态。旧的声明式 UI 程序块路线已退役（`ADR-0018`）。
+（行事规矩：只产出意图与参数、不判定风险、不假装已执行、不编造工具结果、数据不出本机；
+开头另有「说话方式」人设——像朋友聊天、短句口语、可以适度玩梗，客服腔与 AI 腔是明确禁项），
+并在其中写明天气与富卡片的输出形态。旧的声明式 UI 程序块路线已退役（`ADR-0018`）。
 
 **约定的输出形态**（天气）：模型在正文末尾只写**请求形状**的 ```weather 围栏块（一行 JSON）：
 
@@ -304,17 +305,24 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 **专用天气工具与端点仍不存在**（`adr/ADR-0020-weather-endpoint-removal.md` 的 D1）：`weather_fetch`、
 `weather.read` 规则与 `GET /v1/weather` 都不再有；补全只是任务结果的后处理，不新增工具、端点或桥命令。
 
+**其余富卡片**（ADR-0022）：模型在正文末尾附 `map` / `stock` / `event` / `calendar` / `boarding` /
+`receipt` / `heart` / `focus` 围栏。地图与股市仍是「请求形状」——`map` 只写地点清单、`stock` 只写标的，
+由 CLI 在结果落库前确定性取数补全（`map.rs` 走 OSM Nominatim 地理编码，`stock.rs` 走 Yahoo Finance
+chart）；取不到换成如实说明。日程 / 活动 / 登机牌 / 小票 / 心率没有公共数据源，**数据必须来自工具 /
+连接器或用户原话**；专注卡只带分钟数。模型若已产出完整视图（例如经高德 / 百度 / 搜索 MCP），原样保留。
+
 **渲染侧**（`shared/ui`）：
 
-- `src/weather-directive.ts` 把任务 `result` 解析成 `{ text, views }`：围栏块之外的正文仍是
-  普通文字；每个合法视图（`place` 非空、`current` / `days[]` 字段类型正确、块体 ≤ 8 KiB）直接成为
-  一条 `kind:"weather"` 的 **ready** 消息（带 `data`），不再发桥命令、不再等回执。
-  严格解析：围栏标记必须是 `weather`、JSON 结构合法；任何一项不满足即 **整段回落正文**
-  （不猜、不半解析）。
-- `App.tsx` 把正文写成 `kind: "bot"` 文字气泡，每个视图 push 一条 `kind:"weather"` 消息。
-- 渲染用首方组件 `WeatherCard`（`shared/components/src/kit/kit-weather.tsx`）：
-  `day` / `tab` / `icon` / `sky` / `cond` / `t` / `hi` / `lo` 全部来自 `WeatherView.days`；
-  组件只渲染、不取数。
+- `src/card-directive.ts` 把任务 `result` 解析成 `{ text, cards }`：围栏块之外的正文仍是普通文字；
+  `weather` 沿用 `src/weather-directive.ts` 的严格校验，其余卡片各自校验字段类型与体积（≤ 32 KiB）。
+  任一围栏不合法即 **整段回落正文**（不猜、不半解析）。
+- 合法视图直接成为 ready 态消息：天气是 `kind:"weather"`，其余是 `kind:"card"`（带 `card.type` 与 `data`）。
+  不发桥命令、不等回执。
+- `App.tsx` 把正文写成 `kind: "bot"` 文字气泡，每个视图 push 一条卡片消息。
+- 渲染全部用首方套件组件（`shared/components/src/kit/`）：`WeatherCard` / `MapView` / `StockCard` /
+  `EventCard` / `CalendarDayCard` / `BoardingPass` / `JapaneseReceipt` / `HeartRateCard` / `FocusTimeCard`；
+  组件只渲染、不取数。地图瓦片由 UI 直接向 `tile.openstreetmap.org` 取（宿主 `nsh.json` 已放行），
+  其余卡片数据都经任务结果流动。
 - 首页没有天气小部件（C-70）。
 
 **Web 项目交付**（ADR-0019）：`AGENT_RULES` 要求模型二选一——直接可打开的 `.html`（单文件或相对
@@ -323,7 +331,7 @@ base 的构建产物入口），或在后台启动本地 dev server（显式 `12
 `dev_servers`；dev server 生命周期由 agent / 用户负责，CLI 与宿主都不托管进程。预览通道见
 `ADR-0019` 与 `API_SPEC.md` §9.2 的 `previewArtifact`。
 
-**数据真源**：任务结果里的完整 `weather` 围栏（`task.result` 字符串；由 CLI 在落库前补全）。
+**数据真源**：任务结果里的完整卡片围栏（`task.result` 字符串；天气 / 地图 / 股市由 CLI 在落库前补全）。
 天气专用端点 `GET /v1/weather` 与工具 `weather_fetch` 仍然不存在（`adr/ADR-0020-weather-endpoint-removal.md`）。
 
 **不改变契约**：`task.result` 仍是字符串，`TaskView` 字段没有变化；结构化数据只经任务结果流动。

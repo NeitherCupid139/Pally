@@ -1,0 +1,450 @@
+// card-directive.ts —— 任务结果里的富卡片围栏。
+//
+// 天气（```weather）沿用 ADR-0021 的契约；地图 / 股市由 CLI 在结果落库前
+// 确定性补全（`apps/cli/src/map.rs` / `stock.rs`），其余卡片的数据必须来自
+// 工具 / 连接器或用户原话。UI 只做**严格解析**，不补数、不猜字段：
+//
+//   地图    ```map      {"title":"半日路线","places":[...]} → CLI 补全坐标
+//   股市    ```stock    {"symbol":"AAPL"} → CLI 补全周期蜡烛
+//   活动    ```event    {"title":"...","time":"...","place":"...",...}
+//   日程    ```calendar {"days":[...]}
+//   登机牌  ```boarding {...}
+//   小票    ```receipt {...}
+//   心率    ```heart    {"bpm":72,"mode":"resting"}
+//   专注    ```focus    {"minutes":25}
+//
+// 任一围栏不合法 → **整段回落正文**（宁可显示原文，也不显示一张错卡）。
+
+import type {
+  CardView,
+  Message,
+  WeatherView,
+  MapCardView,
+  StockCardView,
+  EventCardView,
+  CalendarCardView,
+  BoardingCardView,
+  ReceiptCardView,
+  HeartCardView,
+  FocusCardView,
+} from "./data"
+import type { MapMarkerData } from "../../components/src/kit/kit-map"
+import type { StockCandle, StockPeriod } from "../../components/src/kit/kit-stock"
+import type { EventAttendee } from "../../components/src/kit/kit-event"
+import type { CalendarAttendee, CalendarDay, CalendarMeeting } from "../../components/src/kit/kit-calendar-day"
+import type { RcData, RcItem, RcLabels, RcTax } from "../../components/src/kit/kit-receipt"
+import type { HeartRange } from "../../components/src/kit/kit-heart"
+import { parseWeatherView } from "./weather-directive"
+
+/** 单块体积上限：异常输出不拖垮解析与消息流。 */
+export const MAX_CARD_DIRECTIVE = 32 * 1024
+
+const LANGS = ["weather", "map", "stock", "event", "calendar", "boarding", "receipt", "heart", "focus"] as const
+const FENCE = new RegExp(String.raw`\`\`\`(${LANGS.join("|")})[ \t]*\r?\n([\s\S]*?)\`\`\``, "g")
+
+const isObj = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v)
+const isStr = (v: unknown): v is string => typeof v === "string"
+const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v)
+const isBool = (v: unknown): v is boolean => typeof v === "boolean"
+
+const optStr = (v: unknown): v is string | undefined => v === undefined || isStr(v)
+const optNum = (v: unknown): v is number | undefined => v === undefined || isNum(v)
+const optBool = (v: unknown): v is boolean | undefined => v === undefined || isBool(v)
+
+function parseMap(v: unknown): MapCardView | null {
+  if (!isObj(v)) return null
+  const rawMarkers = v.markers
+  if (!Array.isArray(rawMarkers) || rawMarkers.length === 0) return null
+  const markers: MapMarkerData[] = []
+  for (const item of rawMarkers) {
+    if (!isObj(item)) return null
+    if (!isStr(item.id) || !isStr(item.title) || !isNum(item.lat) || !isNum(item.lon)) return null
+    if (!optStr(item.category) || !optStr(item.color) || !optStr(item.note) || !optStr(item.rating) || !optStr(item.image)) {
+      return null
+    }
+    markers.push({
+      id: item.id,
+      title: item.title,
+      lat: item.lat,
+      lon: item.lon,
+      category: item.category,
+      color: item.color,
+      note: item.note,
+      rating: item.rating,
+      image: item.image,
+    })
+  }
+  if (!optStr(v.title) || !optNum(v.zoom) || !optBool(v.route)) return null
+  let center: { lat: number; lon: number } | undefined
+  if (v.center !== undefined) {
+    if (!isObj(v.center) || !isNum(v.center.lat) || !isNum(v.center.lon)) return null
+    center = { lat: v.center.lat, lon: v.center.lon }
+  }
+  return {
+    title: v.title,
+    center,
+    zoom: v.zoom,
+    route: v.route,
+    markers,
+  }
+}
+
+function parseCandle(v: unknown): StockCandle | null {
+  if (!isObj(v)) return null
+  if (!isNum(v.o) || !isNum(v.c) || !isNum(v.h) || !isNum(v.l)) return null
+  return { o: v.o, c: v.c, h: v.h, l: v.l }
+}
+
+function parseStockPeriod(v: unknown): StockPeriod | null {
+  if (!isObj(v)) return null
+  if (!isStr(v.key) || !isStr(v.label) || !isStr(v.caption) || !isNum(v.change)) return null
+  if (!Array.isArray(v.candles) || v.candles.length === 0) return null
+  const candles: StockCandle[] = []
+  for (const item of v.candles) {
+    const candle = parseCandle(item)
+    if (!candle) return null
+    candles.push(candle)
+  }
+  let labels: string[] | undefined
+  if (v.labels !== undefined) {
+    if (!Array.isArray(v.labels) || v.labels.some((x) => !isStr(x))) return null
+    labels = v.labels
+  }
+  return {
+    key: v.key,
+    label: v.label,
+    caption: v.caption,
+    change: v.change,
+    candles,
+    labels,
+  }
+}
+
+function parseStock(v: unknown): StockCardView | null {
+  if (!isObj(v)) return null
+  if (!isStr(v.name) || !isStr(v.pair) || !isNum(v.price)) return null
+  if (!Array.isArray(v.periods) || v.periods.length === 0) return null
+  const periods: StockPeriod[] = []
+  for (const item of v.periods) {
+    const period = parseStockPeriod(item)
+    if (!period) return null
+    periods.push(period)
+  }
+  if (!optStr(v.initial)) return null
+  return { name: v.name, pair: v.pair, price: v.price, periods, initial: v.initial }
+}
+
+function parseAttendee(v: unknown): EventAttendee | null {
+  if (!isObj(v)) return null
+  if (!isStr(v.initials) || !isStr(v.name) || !isStr(v.bg) || !isStr(v.fg)) return null
+  return { initials: v.initials, name: v.name, bg: v.bg, fg: v.fg }
+}
+
+function parseEvent(v: unknown): EventCardView | null {
+  if (!isObj(v)) return null
+  if (!isStr(v.title) || !isStr(v.time) || !isStr(v.place)) return null
+  if (!optStr(v.day) || !optNum(v.date)) return null
+  let attendees: EventAttendee[] | undefined
+  if (v.attendees !== undefined) {
+    if (!Array.isArray(v.attendees)) return null
+    attendees = []
+    for (const item of v.attendees) {
+      const person = parseAttendee(item)
+      if (!person) return null
+      attendees.push(person)
+    }
+  }
+  return { day: v.day, date: v.date, title: v.title, time: v.time, place: v.place, attendees }
+}
+
+function parsePerson(v: unknown): CalendarAttendee | null {
+  if (!isObj(v)) return null
+  if (!isStr(v.initials) || !isStr(v.name) || !isStr(v.bg) || !isStr(v.fg)) return null
+  return { initials: v.initials, name: v.name, bg: v.bg, fg: v.fg }
+}
+
+function parseMeeting(v: unknown): CalendarMeeting | null {
+  if (!isObj(v)) return null
+  if (!isStr(v.title) || !isStr(v.time) || !isStr(v.place) || !isStr(v.color)) return null
+  let people: CalendarAttendee[] | undefined
+  if (v.people !== undefined) {
+    if (!Array.isArray(v.people)) return null
+    people = []
+    for (const item of v.people) {
+      const person = parsePerson(item)
+      if (!person) return null
+      people.push(person)
+    }
+  }
+  return { title: v.title, time: v.time, place: v.place, color: v.color, people }
+}
+
+function parseDay(v: unknown): CalendarDay | null {
+  if (!isObj(v)) return null
+  if (!isStr(v.dow) || !isNum(v.num) || !isStr(v.label) || !isStr(v.dateLabel)) return null
+  if (!Array.isArray(v.meetings)) return null
+  const meetings: CalendarMeeting[] = []
+  for (const item of v.meetings) {
+    const meeting = parseMeeting(item)
+    if (!meeting) return null
+    meetings.push(meeting)
+  }
+  return { dow: v.dow, num: v.num, label: v.label, dateLabel: v.dateLabel, meetings }
+}
+
+function parseCalendar(v: unknown): CalendarCardView | null {
+  if (!isObj(v)) return null
+  if (!Array.isArray(v.days) || v.days.length === 0) return null
+  const days: CalendarDay[] = []
+  for (const item of v.days) {
+    const day = parseDay(item)
+    if (!day) return null
+    days.push(day)
+  }
+  if (!optNum(v.defaultIndex)) return null
+  return { days, defaultIndex: v.defaultIndex }
+}
+
+function parseStop(v: unknown): { code: string; city: string; time: string } | null {
+  if (!isObj(v)) return null
+  if (!isStr(v.code) || !isStr(v.city) || !isStr(v.time)) return null
+  return { code: v.code, city: v.city, time: v.time }
+}
+
+function parseBoarding(v: unknown): BoardingCardView | null {
+  if (!isObj(v)) return null
+  if (!isStr(v.flight) || !isStr(v.date) || !isStr(v.duration)) return null
+  if (!isStr(v.gate) || !isStr(v.seat) || !isStr(v.board) || !isStr(v.zone)) return null
+  if (!isStr(v.cabin)) return null
+  const from = parseStop(v.from)
+  const to = parseStop(v.to)
+  if (!from || !to) return null
+  if (v.passenger === undefined || !isObj(v.passenger)) return null
+  if (!isStr(v.passenger.name) || !isStr(v.passenger.initials)) return null
+  let delayedTimes: BoardingCardView["delayedTimes"]
+  if (v.delayedTimes !== undefined) {
+    if (!isObj(v.delayedTimes) || !isStr(v.delayedTimes.dep) || !isStr(v.delayedTimes.arr) || !isStr(v.delayedTimes.boards)) {
+      return null
+    }
+    delayedTimes = { dep: v.delayedTimes.dep, arr: v.delayedTimes.arr, boards: v.delayedTimes.boards }
+  }
+  if (v.status !== undefined && v.status !== "on-time" && v.status !== "delayed") return null
+  return {
+    flight: v.flight,
+    date: v.date,
+    from,
+    to,
+    duration: v.duration,
+    gate: v.gate,
+    seat: v.seat,
+    board: v.board,
+    zone: v.zone,
+    passenger: { name: v.passenger.name, initials: v.passenger.initials },
+    cabin: v.cabin,
+    delayedTimes,
+    status: v.status,
+  }
+}
+
+function parseItem(v: unknown): RcItem | null {
+  if (!isObj(v) || !isStr(v.name) || !isNum(v.price)) return null
+  return { name: v.name, price: v.price }
+}
+
+function parseTax(v: unknown): RcTax | null {
+  if (!isObj(v)) return null
+  if (!isStr(v.label) || !isNum(v.amount) || !isNum(v.rate) || !isNum(v.tax)) return null
+  return { label: v.label, amount: v.amount, rate: v.rate, tax: v.tax }
+}
+
+function parseReceipt(v: unknown): ReceiptCardView | null {
+  if (!isObj(v)) return null
+  for (const key of ["store", "tagline", "address", "tel", "datetime", "regNo", "message", "barcode"]) {
+    if (!isStr(v[key])) return null
+  }
+  if (v.font !== undefined && v.font !== "dot" && v.font !== "mono") return null
+  if (!Array.isArray(v.items) || v.items.length === 0) return null
+  const items: RcItem[] = []
+  for (const item of v.items) {
+    const row = parseItem(item)
+    if (!row) return null
+    items.push(row)
+  }
+  if (!Array.isArray(v.tax)) return null
+  const tax: RcTax[] = []
+  for (const row of v.tax) {
+    const parsed = parseTax(row)
+    if (!parsed) return null
+    tax.push(parsed)
+  }
+  if (!optNum(v.paid)) return null
+  let labels: RcLabels | undefined
+  if (v.labels !== undefined) {
+    if (!isObj(v.labels)) return null
+    for (const key of ["subtotal", "total", "paid", "change"]) {
+      if (!optStr(v.labels[key])) return null
+    }
+    labels = {
+      subtotal: v.labels.subtotal as string | undefined,
+      total: v.labels.total as string | undefined,
+      paid: v.labels.paid as string | undefined,
+      change: v.labels.change as string | undefined,
+    }
+  }
+  const data: RcData = {
+    font: v.font as RcData["font"],
+    store: v.store as string,
+    tagline: v.tagline as string,
+    address: v.address as string,
+    tel: v.tel as string,
+    datetime: v.datetime as string,
+    regNo: v.regNo as string,
+    items,
+    tax,
+    paid: v.paid,
+    message: v.message as string,
+    barcode: v.barcode as string,
+    labels,
+  }
+  return data
+}
+
+function parseHeart(v: unknown): HeartCardView | null {
+  if (!isObj(v) || !isNum(v.bpm)) return null
+  if (v.mode !== undefined && v.mode !== "resting" && v.mode !== "active") return null
+  return { bpm: v.bpm, mode: v.mode as HeartRange | undefined }
+}
+
+function parseFocus(v: unknown): FocusCardView | null {
+  if (!isObj(v) || !isNum(v.minutes)) return null
+  if (!optNum(v.min) || !optNum(v.max)) return null
+  return { minutes: v.minutes, min: v.min, max: v.max }
+}
+
+function parseCardValue(lang: string, value: unknown): CardView | null {
+  switch (lang) {
+    case "map": {
+      const data = parseMap(value)
+      return data ? { type: "map", data } : null
+    }
+    case "stock": {
+      const data = parseStock(value)
+      return data ? { type: "stock", data } : null
+    }
+    case "event": {
+      const data = parseEvent(value)
+      return data ? { type: "event", data } : null
+    }
+    case "calendar": {
+      const data = parseCalendar(value)
+      return data ? { type: "calendar", data } : null
+    }
+    case "boarding": {
+      const data = parseBoarding(value)
+      return data ? { type: "boarding", data } : null
+    }
+    case "receipt": {
+      const data = parseReceipt(value)
+      return data ? { type: "receipt", data } : null
+    }
+    case "heart": {
+      const data = parseHeart(value)
+      return data ? { type: "heart", data } : null
+    }
+    case "focus": {
+      const data = parseFocus(value)
+      return data ? { type: "focus", data } : null
+    }
+    default:
+      return null
+  }
+}
+
+export type CardFence =
+  | { kind: "weather"; view: WeatherView }
+  | { kind: "card"; card: CardView }
+
+function parseFence(lang: string, body: string): CardFence | null {
+  if (lang === "weather") {
+    const view = parseWeatherView(body)
+    return view ? { kind: "weather", view } : null
+  }
+  const raw = body.trim()
+  if (raw === "" || raw.length > MAX_CARD_DIRECTIVE) return null
+  let value: unknown
+  try {
+    value = JSON.parse(raw)
+  } catch {
+    return null
+  }
+  const card = parseCardValue(lang, value)
+  return card ? { kind: "card", card } : null
+}
+
+export interface CardReply {
+  /** 去掉合法卡片围栏后的正文（trim）；任一围栏非法时是原文。 */
+  text: string
+  /** 解析出的卡片，按出现顺序。 */
+  cards: CardFence[]
+}
+
+/**
+ * 拆分一条任务结果。
+ * - 没有围栏 → `text` 是原文、`cards` 为空。
+ * - 全部围栏合法 → `text` 是块外正文（可能为空串）、`cards` 非空。
+ * - 任一块不合法（坏 JSON / 体积超限 / 字段不对）→ 整段回落原文。
+ */
+export function parseCardReply(raw: string): CardReply {
+  const cards: CardFence[] = []
+  const spans: { start: number; end: number }[] = []
+
+  FENCE.lastIndex = 0
+  for (let m = FENCE.exec(raw); m !== null; m = FENCE.exec(raw)) {
+    const lang = m[1] ?? ""
+    const fence = parseFence(lang, m[2] ?? "")
+    if (!fence) return { text: raw, cards: [] }
+    cards.push(fence)
+    spans.push({ start: m.index, end: m.index + m[0].length })
+  }
+
+  if (cards.length === 0) return { text: raw, cards: [] }
+
+  let text = ""
+  let cursor = 0
+  for (const span of spans) {
+    text += raw.slice(cursor, span.start)
+    cursor = span.end
+  }
+  text += raw.slice(cursor)
+
+  return { text: text.trim(), cards }
+}
+
+export interface CardPlan {
+  /** 正文气泡（空串 = 不出气泡）。 */
+  text: string
+  /** 直接可渲染的消息（weather 卡沿用 `kind:"weather"`，其余为 `kind:"card"`）。 */
+  messages: Message[]
+}
+
+/** 任务结果 → 正文 + 卡片消息（纯函数；App 负责实际 push）。 */
+export function planCardReply(raw: string, newId: () => string): CardPlan {
+  const reply = parseCardReply(raw)
+  return {
+    text: reply.text,
+    messages: reply.cards.map((fence) => {
+      if (fence.kind === "weather") {
+        return {
+          id: newId(),
+          kind: "weather",
+          city: fence.view.place,
+          days: fence.view.days.length,
+          state: "ready",
+          data: fence.view,
+        } as Message
+      }
+      return { id: newId(), kind: "card", card: fence.card } as Message
+    }),
+  }
+}

@@ -294,7 +294,7 @@
 | M-5 | 真机 Face ID | R3 二次认证走 LocalAuthentication（Face ID / Touch ID / 锁屏密码） | 已通过（真机实跑） |
 | M-6 | 原生审批面板 | desktop 菜单「审批…」（⇧⌘A）+ iOS 原生 `ApprovalsViewController` 逐条强确认 | 已通过（`ACCEPTANCE-RUNBOOK.md` §2） |
 | M-7 | 跨网可达性 | 本地 API 受 loopback 限制，真机跨设备不可达；跨设备中继是 Relay（`PROTOCOL.md`）；Relay 不可用时 CLI 本地闭环不降级 | 本地闭环成立（Relay 不可用时 CLI 不降级）；跨网场景见 M-12 |
-| M-8 | 能力授予一致性 | desktop `GRANTED` 与 mobile `grantCapabilities` 两份最小集保持一致（仅放行 `images.unsplash.com`；loopback 永不授） | 已通过（`grant_tests` 自动断言，`MATRIX.md` §1） |
+| M-8 | 能力授予一致性 | desktop `GRANTED` 与 mobile `grantCapabilities` 两份最小集保持一致（仅放行 `images.unsplash.com` / `tile.openstreetmap.org`；loopback 永不授） | 已通过（`grant_tests` 自动断言，`MATRIX.md` §1） |
 | M-9 | 顶栏 / 发送键视觉 | 顶栏按钮与 composer 发送键按现行 Kit 视觉判定（`COMPAT.md` C-29 / C-33） | 已通过（`ACCEPTANCE-RUNBOOK.md` §1） |
 | M-10 | 真机装包与吊销 | `.nshpkg` 装进真机下载目录 → 运行下发包；吊销后拒绝加载并回退内置模块；清单序列回滚被拒 | **未验**（模拟器已脚本化，真机留人工；`ACCEPTANCE-RUNBOOK.md` §3、`DEPLOYMENT.md` §9） |
 | M-11 | 成本账单（NFR-COST-1） | 真实 provider 账单 + 真云 Relay 账单 + 托管开销，跑满一个计费周期 | **未验**（`ACCEPTANCE-RUNBOOK.md` §4.2、`COST-MODEL.md` §4） |

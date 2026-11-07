@@ -127,7 +127,7 @@ const KIT_DESCRIPTIONS: Record<string, string> = {
 	"kit-timer": "倒计时卡：环形进度显示剩余时间，可暂停与重置。",
 	"kit-focus": "专注计时：拖动分钟刻度选择时长，数字逐位弹入，开始后进入专注状态。",
 	"kit-celebration": "庆祝动效：彩屑迸发，用于达成时刻。",
-	"kit-map": "地图：街区底图与可点选的地点。",
+	"kit-map": "地图：OpenStreetMap 真实底图与可点选的地点。",
 	"emoji-reactions": "表情回应：点开选择器给消息加表情。",
 	"kit-typography": "排版：标题与正文的字阶。",
 	"kit-kbd": "键帽：展示键盘快捷键。",

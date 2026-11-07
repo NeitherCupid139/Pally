@@ -581,3 +581,44 @@ async fn schedule_reports_settled_tasks() {
     );
     assert_eq!(v["data"]["admitted"].as_array().map(|a| a.len()), Some(0));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn asr_endpoints_shape_and_model_gate() {
+    let (rt, addr, _tmp) = serve().await;
+    let token = rt.instance_token.clone();
+
+    // 未下载模型：状态 not_installed，转写明确拒绝（asr_model_missing）。
+    let (status, v) = http(&addr, "GET", "/v1/asr/status", &token, None, true).await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["data"]["state"], "not_installed", "{v}");
+
+    let body = serde_json::json!({
+        "audio_base64": base64::Engine::encode(
+            &base64::engine::general_purpose::STANDARD,
+            [0u8; 16],
+        ),
+        "sample_rate": 16000,
+    });
+    let (status, v) =
+        http(&addr, "POST", "/v1/asr/transcribe", &token, Some(&body), true).await;
+    assert_eq!(status, 409, "{v}");
+    assert_eq!(v["error"]["code"], "asr_model_missing", "{v}");
+
+    // delete 幂等：未安装时删除也返回 ok + not_installed。
+    let (status, v) = http(&addr, "POST", "/v1/asr/model/delete", &token, None, true).await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["data"]["state"], "not_installed", "{v}");
+
+    // 原生专用：模块直连（无 native 头）→ 403 native_only。
+    let (status, v) = http(&addr, "GET", "/v1/asr/status", &token, None, false).await;
+    assert_eq!(status, 403, "{v}");
+    assert_eq!(v["error"]["code"], "native_only", "{v}");
+
+    // 非法采样率在模型就绪前被状态闸门拦下（不触达解码）——这里只验证
+    // 非法 base64 在模型就绪前同样走 asr_model_missing（顺序：先状态后解码）。
+    let bad = serde_json::json!({ "audio_base64": "不是base64!!", "sample_rate": 16000 });
+    let (status, v) =
+        http(&addr, "POST", "/v1/asr/transcribe", &token, Some(&bad), true).await;
+    assert_eq!(status, 409, "{v}");
+    assert_eq!(v["error"]["code"], "asr_model_missing", "{v}");
+}

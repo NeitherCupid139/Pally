@@ -13,14 +13,25 @@ import type { Bot, Message } from "../data"
 import { isDesktop, msgTime } from "../lib"
 import Avatar from "./Avatar"
 import { WeatherCard } from "../../../components/src/kit/kit-weather"
+import { MapView } from "../../../components/src/kit/kit-map"
+import { StockCard } from "../../../components/src/kit/kit-stock"
+import { EventCard } from "../../../components/src/kit/kit-event"
+import { CalendarDayCard } from "../../../components/src/kit/kit-calendar-day"
+import { BoardingPass } from "../../../components/src/kit/kit-boarding"
+import { JapaneseReceipt } from "../../../components/src/kit/kit-receipt"
+import { HeartRateCard } from "../../../components/src/kit/kit-heart"
+import { FocusTimeCard } from "../../../components/src/kit/kit-focus"
 import { Icons } from "../../../components/src/Icons"
 import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK, enterMotion, loopValue } from "../../../components/src/kit/motion"
+import { MessageReactions, ReactionAddButton } from "./MessageReactions"
 
 export interface Actions {
   /** 编辑用户消息：把正文回填进输入框（会话页持有 Composer 状态）。 */
   edit: (msgId: string, text: string) => void
   /** 失败任务重试：按原 prompt 给该助理重发一次任务。 */
   retry?: (botId: string, text: string) => void
+  /** 表情回应：同一个人再点一次即取消。 */
+  react: (msgId: string, emoji: string) => void
 }
 
 // ---------- 消息底部的时间与操作（复制 / 编辑）----------
@@ -102,6 +113,10 @@ function MsgMeta(props: {
   text: () => string
   opacity: AnimatedValue
   onEdit?: () => void
+  /** 表情回应：打开选择器并落一条回应。 */
+  onReact: (emoji: string) => void
+  /** 选择器贴哪一侧展开（用户消息在右、助手在左）。 */
+  align: "start" | "end"
 }) {
   return (
     <View
@@ -126,6 +141,7 @@ function MsgMeta(props: {
           {msgTime(props.at())}
         </Text>
       </If>
+      <ReactionAddButton onReact={props.onReact} align={props.align} />
       <CopyAction text={props.text} />
       <If when={!!props.onEdit}>
         <MetaAction label="编辑" icon="pencil" onPress={() => props.onEdit?.()} />
@@ -168,7 +184,7 @@ export function Typing(props?: { bot?: Bot }) {
           gap: 10,
         }}
       >
-        {props?.bot && <Avatar look={props.bot} size={32} />}
+        {props?.bot && <Avatar look={props.bot} size={32} pose="thinking" animated />}
         <View
           style={{
             alignSelf: "flex-start",
@@ -209,6 +225,8 @@ function WeatherMessage(props: { m: () => Extract<Message, { kind: "weather" }> 
   const m = props.m
   const bubble: ViewStyle = {
     alignSelf: "flex-start",
+    maxWidth: "100%",
+    flexShrink: 1,
     borderRadius: 20,
     borderTopLeftRadius: 6,
     backgroundColor: "#F4F4F1",
@@ -245,6 +263,82 @@ function WeatherMessage(props: { m: () => Extract<Message, { kind: "weather" }> 
   )
 }
 
+/** 富卡片 —— 任务结果里的 ```map / stock / event / calendar / boarding /
+ *  receipt / heart / focus 围栏；数据已在 `card-directive` 严格校验。 */
+function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
+  const c = props.m().card
+  const shell = { alignSelf: "flex-start", maxWidth: "100%" } as const
+  switch (c.type) {
+    case "map":
+      return (
+        <View style={shell}>
+          <MapView
+            markers={c.data.markers}
+            center={c.data.center}
+            zoom={c.data.zoom}
+            showRoute={c.data.route}
+            title={c.data.title}
+          />
+        </View>
+      )
+    case "stock":
+      return (
+        <View style={shell}>
+          <StockCard
+            name={c.data.name}
+            pair={c.data.pair}
+            price={c.data.price}
+            periods={c.data.periods}
+            initial={c.data.initial}
+          />
+        </View>
+      )
+    case "event":
+      return (
+        <View style={shell}>
+          <EventCard
+            day={c.data.day}
+            date={c.data.date}
+            title={c.data.title}
+            time={c.data.time}
+            place={c.data.place}
+            attendees={c.data.attendees ?? []}
+          />
+        </View>
+      )
+    case "calendar":
+      return (
+        <View style={shell}>
+          <CalendarDayCard days={c.data.days} defaultIndex={c.data.defaultIndex} />
+        </View>
+      )
+    case "boarding":
+      return (
+        <View style={shell}>
+          <BoardingPass data={c.data} />
+        </View>
+      )
+    case "receipt":
+      return (
+        <View style={shell}>
+          <JapaneseReceipt data={c.data} />
+        </View>
+      )
+    case "heart":
+      return (
+        <View style={shell}>
+          <HeartRateCard initialMode={c.data.mode} defaultBpm={c.data.bpm} />
+        </View>
+      )
+    case "focus":
+      return (
+        <View style={shell}>
+          <FocusTimeCard min={c.data.min} max={c.data.max} defaultValue={c.data.minutes} />
+        </View>
+      )
+  }
+}
+
 export default function MessageView(props: {
   /** 访问器：消息状态随时在变（由各卡片内部通过 m() 访问器响应）。 */
   m: () => Message
@@ -260,11 +354,17 @@ export default function MessageView(props: {
     case "system":
       return <SystemView m={() => m() as Extract<Message, { kind: "system" }>} bot={props.bot} a={props.a} />
     case "bot":
-      return <BotView m={() => m() as Extract<Message, { kind: "bot" }>} bot={props.bot} />
+      return <BotView m={() => m() as Extract<Message, { kind: "bot" }>} bot={props.bot} a={props.a} />
     case "weather":
       return (
         <BotCardRow bot={props.bot}>
           <WeatherMessage m={() => m() as Extract<Message, { kind: "weather" }>} />
+        </BotCardRow>
+      )
+    case "card":
+      return (
+        <BotCardRow bot={props.bot}>
+          <CardMessage m={() => m() as Extract<Message, { kind: "card" }>} />
         </BotCardRow>
       )
   }
@@ -287,10 +387,12 @@ function UserView(props: {
         gap: 10,
       }}
     >
-      <View style={{ maxWidth: "78%", alignItems: "flex-end", gap: 6 }}>
+      <View style={{ width: "78%", maxWidth: 620, minWidth: 0, alignItems: "flex-end", gap: 6 }}>
         {props.m().text && (
           <View
             style={{
+              maxWidth: "100%",
+              flexShrink: 1,
               borderRadius: 20,
               borderTopRightRadius: 6,
               backgroundColor: "#141414",
@@ -313,17 +415,32 @@ function UserView(props: {
                 </Text>
               </View>
             </If>
-            <Text style={{ fontSize: 15, lineHeight: 22.5, color: "#fff" }}>
+            <Text
+              style={{
+                fontSize: 15,
+                lineHeight: 22.5,
+                color: "#fff",
+                maxWidth: "100%",
+                flexShrink: 1,
+              }}
+            >
               {props.m().text}
             </Text>
           </View>
         )}
-        {/* 时间 + 复制 / 编辑（人工指示：用户消息下方要有这三样；悬停整条消息才淡入） */}
+        {/* 时间 + 表情回应 / 复制 / 编辑（人工指示：用户消息下方要有这三样；悬停整条消息才淡入） */}
+        <MessageReactions
+          reactions={() => props.m().reactions ?? []}
+          onToggle={(emoji) => props.a.react(props.m().id, emoji)}
+          align="end"
+        />
         <MsgMeta
           at={() => props.m().sentAt}
           text={() => props.m().text}
           opacity={reveal.opacity}
           onEdit={() => props.a.edit(props.m().id, props.m().text)}
+          onReact={(emoji) => props.a.react(props.m().id, emoji)}
+          align="end"
         />
       </View>
       <View
@@ -362,13 +479,21 @@ function SystemView(props: {
     >
       <View
         style={{
+          maxWidth: "100%",
           borderRadius: 999,
           backgroundColor: "rgba(0,0,0,0.04)",
           paddingHorizontal: 12,
           paddingVertical: 4,
         }}
       >
-        <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
+        <Text
+          style={{
+            fontSize: 12.5,
+            color: "rgba(0,0,0,0.45)",
+            maxWidth: "100%",
+            textAlign: "center",
+          }}
+        >
           {props.m().text}
         </Text>
       </View>
@@ -390,6 +515,7 @@ function SystemView(props: {
 function BotView(props: {
   m: () => Extract<Message, { kind: "bot" }>
   bot: Bot
+  a: Actions
 }) {
   const reveal = createMetaReveal()
   return (
@@ -405,9 +531,11 @@ function BotView(props: {
       }}
     >
       <Avatar look={props.bot} size={32} />
-      <View style={{ maxWidth: "78%", alignItems: "flex-start", gap: 4 }}>
+      <View style={{ width: "78%", maxWidth: 620, minWidth: 0, alignItems: "flex-start", gap: 4 }}>
         <View
           style={{
+            maxWidth: "100%",
+            flexShrink: 1,
             borderRadius: 20,
             borderTopLeftRadius: 6,
             backgroundColor: "#F4F4F1",
@@ -419,17 +547,30 @@ function BotView(props: {
             markdown={props.m().text}
             selectable
             links="open"
+            style={{ maxWidth: "100%", flexShrink: 1 }}
             styles={{
               root: {
                 fontSize: 15,
                 lineHeight: 22.5,
                 color: "rgba(0,0,0,0.9)",
+                maxWidth: "100%",
               },
             }}
           />
         </View>
-        {/* 时间 + 复制（人工指示：助手回复也要有这两样；悬停整条消息才淡入） */}
-        <MsgMeta at={() => props.m().sentAt} text={() => props.m().text} opacity={reveal.opacity} />
+        {/* 时间 + 表情回应 / 复制（人工指示：助手回复也要有这两样；悬停整条消息才淡入） */}
+        <MessageReactions
+          reactions={() => props.m().reactions ?? []}
+          onToggle={(emoji) => props.a.react(props.m().id, emoji)}
+          align="start"
+        />
+        <MsgMeta
+          at={() => props.m().sentAt}
+          text={() => props.m().text}
+          opacity={reveal.opacity}
+          onReact={(emoji) => props.a.react(props.m().id, emoji)}
+          align="start"
+        />
       </View>
     </View>
   )

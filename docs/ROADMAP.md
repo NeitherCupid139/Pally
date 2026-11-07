@@ -64,7 +64,7 @@
 | 编号 | 交付物 | 状态 | 验收方式 |
 | --- | --- | --- | --- |
 | P0.9 | NSH 最小 UI：会话、任务、审批卡、设置（`shared/ui/`，导入 `nsh`） | 已完成 | macOS + iOS 跑通与 CLI 相同的闭环（`PallyBridge` 推 snapshot、模块出 `createTask`/`decideApproval` 命令；审批决定走原生面板；应用从空状态起步，只显示真实任务与真实连接器数据）；逐项差异见 `shared/ui/COMPAT.md` |
-| P0.10 | 宿主壳最小实现：`AppView`(macOS) + `NshAppView`(iOS) 嵌入 + `grantCapabilities` | 已完成 | 首方模块随包内置，不走签名下载；两端同一份最小 grant（`shared/host-capabilities.json`：网络仅放行 `images.unsplash.com`、`clipboard` 授给模块，无 loopback / 无 `webview` / 无 `statusBar`） |
+| P0.10 | 宿主壳最小实现：`AppView`(macOS) + `NshAppView`(iOS) 嵌入 + `grantCapabilities` | 已完成 | 首方模块随包内置，不走签名下载；两端同一份最小 grant（`shared/host-capabilities.json`：网络仅放行 `images.unsplash.com` / `tile.openstreetmap.org`、`clipboard` 授给模块，无 loopback / 无 `webview` / 无 `statusBar`） |
 | P0.11 | 原生高风险界面：审批 / 密钥设置（不经 TSX 沙箱） | 已完成 | `approval.*` 不由模块发起——模块三重不可达（grant 无 loopback 网络 + `x-pally-native` 头 + 契约标注）；R3 走宿主二次认证（macOS NSAlert、iOS LocalAuthentication） |
 
 **C. 中转层（`apps/server`，无业务决策）**
@@ -122,6 +122,9 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | P1.14 | 天气走结构化消息（ADR-0018 / ADR-0020 / ADR-0021） | 已完成（行为口径已随 ADR-0021 更新） | 判据：模型在回答末尾只写请求形状的 `weather` 围栏（`{"city","days"}`），CLI 在结果落库前用 Open-Meteo 确定性补全成完整 `WeatherView`（本机城市表兜底地理编码，ADR-0021）；模块解析为正文 + `kind:"weather"` 消息（ready 态、带 `data`），由首方 `WeatherCard` 渲染。**仍无专用天气工具 / `/v1/weather` 端点 / 桥命令**（ADR-0020 D1 有效）；模型不生成任何 UI 程序。取不到就如实说明，不补数 |
 | P1.15 | 产物预览（ADR-0018） | 已完成（两端运行行为待验收） | 判据：任务交付的 `.html` / `.htm` 文件在「资源」页可点 → 发 `previewArtifact { path }` → 宿主原生 WKWebView 打开（macOS 独立窗口、iOS 模态）。宿主校验四件：绝对路径 canonicalize 后落在 `GET /v1/resources` 的 `data.storage.work_dir` 内、普通文件、扩展名 `.html`/`.htm`、≤ 20 MiB；失败只记日志。载入只授予该文件所在目录读权限，`WKNavigationDelegate` 拒绝一切非 `file:` 导航；预览页与 CLI / NSH 沙箱隔离。`shared/host-capabilities.json` 不改，模块仍无 `webview` |
 | P1.16 | 本地 dev server 预览（ADR-0019） | 已完成（两端运行行为待验收） | 判据：任务最终回复给出回环 dev server URL → `GET /v1/deliverables` 的 `dev_servers` 列出 → 「资源」页点开 → 发 `previewArtifact { url }` → 宿主原生 WKWebView 载入。URL 闸门两端同构：`http` + 字面回环地址 `127.0.0.1` / `[::1]` + 显式端口（1–65535）、无 userinfo；导航只放行同 origin。dev server 由 agent 经 bash 启动，CLI 不托管进程；模块仍无 `webview` 能力，预览页不携带 token |
+| P1.17 | 会话富卡片（ADR-0022） | 已完成（待人工验收） | 判据：任务结果里的 `map` / `stock` / `event` / `calendar` / `boarding` / `receipt` / `heart` / `focus` 围栏被 UI 严格解析为 `kind:"card"` 消息并渲染对应套件组件。地图（OSM Nominatim）与股市（Yahoo Finance chart）由 CLI 在落库前确定性补全，失败如实说明；日程 / 活动 / 登机牌 / 小票 / 心率只认真实来源，专注只带分钟数。地图底图瓦片放行 `tile.openstreetmap.org`；无新增工具 / 端点 / 桥命令 |
+
+| P1.18 | Bot 头像换几何 3D 动物（ADR-0023） | 已完成（待人工验收） | 判据：`Look` 改 `{ entity, color }`，头像数据由 `scripts/avatar-bake/bake.ts` 从 oneworks-ai/avatar（MIT）管线离线烘焙（10 只动物 × 睁眼 / 闭眼 / 思考三姿势，矩阵仿射进路径坐标归一化 420 stage 空间，产物 `shared/ui/src/avatars/data.ts` 约 350KB），运行时 `avatars/painter.tsx` 只做 `scale(size/420)` + 平色填充 + 裁剪 + 整身投影；眨眼与思考浮动走 AnimatedValue 原生通道，只在侧栏与聊天 typing 行启用，消息流保持静态。新建助理与引导第 5 步换动物选择网格（EntityPicker），氛围色语义入设置；存量 `pally.bots` 读入时确定性迁移（`normalizeLook`）。验证：`nsh check ui` 通过、headless 套件除既有失败例外全部通过、桌面壳重编通过；观感（尺寸矩阵 20–72px、动效节奏）留人工验收 |
 
 ### 2.2 退出标准
 

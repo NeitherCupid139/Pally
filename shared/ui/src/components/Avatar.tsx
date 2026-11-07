@@ -1,11 +1,12 @@
-// Avatar / AppTile —— 分层的 blob / drop / round 头像与 App 图标瓷片。
+// Avatar / AppTile —— 几何 3D 动物头像（烘焙数据 + 画笔，见 avatars/）与应用图标瓷片。
 //
-// 画法：`<Canvas>` + `Path2D`（径向高光 + 路径填充 + 白色眼睛），
-// 几何数据是固定的 path 字符串，与 `Look`（color / shape / face）三维度独立组合。
+// 头像本体走 `<OwAvatar>`（avatars/painter.tsx）：动物决定形象、color 只作氛围色；
+// 这里负责 Look → 动物的映射与旧数据兜底。AppTile 保持原有画法。
 
 import { Canvas, Path2D } from "nsh"
 import { View, Text, Image } from "nsh"
-import { APPS, type AppId, type Look } from "../data"
+import { APPS, type AppId, type Look, type OwEntity, normalizeLook } from "../data"
+import { OwAvatar } from "../avatars/painter"
 
 import appleCalendarPng from "../assets/apps/apple-calendar.png"
 import appleHealthPng from "../assets/apps/apple-health.png"
@@ -49,28 +50,6 @@ const SVG_ICONS: Partial<Record<AppId | string, typeof appleMailPng>> = {
   "apple-weather": appleWeatherPng,
 }
 
-const PATHS: Record<string, string> = {
-  round: "M20 2a18 18 0 1 1 0 36a18 18 0 1 1 0-36z",
-  blob: "M21.5 3C30.8 3 37 9.6 37 18.5S30.6 35 21.3 35c-3 0-5.6-.6-7.9-1.7l-8.2 3.5c-1.1.5-2.2-.6-1.7-1.7l3-7.2C5 25.5 4 22.6 4 19.5 4 10.2 12.2 3 21.5 3z",
-  drop: "M23 3.5c8.2 0 14 5.8 14 14.6C37 28.6 29.2 36 19.3 36 10 36 3 30.3 3 22.4 3 11.6 12.4 3.5 23 3.5z",
-}
-
-/** 静态 Path2D 对象预先实例化，避免每次 Avatar 重绘时重复构造与解析 SVG 路径 */
-const BODY_PATHS: Record<string, Path2D> = {
-  round: new Path2D(PATHS.round),
-  blob: new Path2D(PATHS.blob),
-  drop: new Path2D(PATHS.drop),
-}
-
-const EYE1 = new Path2D()
-EYE1.ellipse(21.5, 18, 2.4, 3.6, 0, 0, Math.PI * 2)
-
-const EYE2 = new Path2D()
-EYE2.ellipse(29, 17, 2.4, 3.6, 0, 0, Math.PI * 2)
-
-const DASH_PILL = new Path2D()
-DASH_PILL.roundRect(-1.5, -3.7, 3, 7.4, 1.5)
-
 const HEART_PATH = new Path2D(
   "M12 20.5s-8-4.9-8-10.9A4.6 4.6 0 0 1 12 7a4.6 4.6 0 0 1 8 2.6c0 6-8 10.9-8 10.9Z",
 )
@@ -79,51 +58,27 @@ const NOTE_PATH = new Path2D(
   "M9 17.2V6.3l10-2.1v10.9a2.9 2.9 0 1 1-1.8-2.7V7.9l-6.4 1.4v7.9a2.9 2.9 0 1 1-1.8-2.7V17.2Z",
 )
 
-function drawDashEye(ctx: import("nsh").CanvasRenderingContext2D, cx: number, cy: number) {
-  ctx.save()
-  ctx.translate(cx, cy)
-  ctx.rotate((-28 * Math.PI) / 180)
-  ctx.fill(DASH_PILL)
-  ctx.restore()
-}
-
-function Single(props: Look & { size: number }) {
-  const body = BODY_PATHS[props.shape] ?? BODY_PATHS.round
-  const k = props.size / 40
-  return (
-    <Canvas
-      style={{ width: props.size, height: props.size, flexShrink: 0 }}
-      draw={(ctx) => {
-        ctx.save()
-        ctx.scale(k, k)
-        ctx.fillStyle = props.color
-        ctx.fill(body)
-        const g = ctx.createRadialGradient(12, 8.8, 0, 12, 8.8, 32)
-        g.addColorStop(0, "rgba(255,255,255,0.32)")
-        g.addColorStop(0.55, "rgba(255,255,255,0)")
-        g.addColorStop(1, "rgba(0,0,0,0.08)")
-        ctx.fillStyle = g
-        ctx.fill(body)
-        ctx.fillStyle = "#fff"
-        if (props.face === "dash") {
-          drawDashEye(ctx, 23.7, 12.3)
-          drawDashEye(ctx, 29.7, 14.1)
-        } else {
-          ctx.fill(EYE1)
-          ctx.fill(EYE2)
-        }
-        ctx.restore()
-      }}
-    />
-  )
-}
-
 export default function Avatar(props: {
   look: Look
   size?: number
+  /** 眨眼 / 思考浮动（原生通道）；只在侧栏、typing 行等「活」位置开 */
+  animated?: boolean
+  /** 助理思考中的偏头姿势 */
+  pose?: "idle" | "thinking"
 }) {
   const size = () => props.size ?? 40
-  return <Single {...props.look} size={size()} />
+  // 旧数据兜底：无 entity 的存量 Look 现场映射（读入时也会归一化，这里是双保险）
+  const look = props.look as Look & { shape?: string; face?: string }
+  const entity: OwEntity = look.entity ?? normalizeLook(look).entity
+  return (
+    <OwAvatar
+      entity={entity}
+      accent={look.color}
+      size={size()}
+      animated={props.animated}
+      pose={props.pose}
+    />
+  )
 }
 
 /** 应用角标（内联矢量图标或字母）。 */

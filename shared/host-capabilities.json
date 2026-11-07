@@ -1,6 +1,6 @@
 {
   "clipboard": true,
   "network": {
-    "hosts": ["images.unsplash.com"]
+    "hosts": ["images.unsplash.com", "tile.openstreetmap.org"]
   }
 }

@@ -9,11 +9,12 @@
 //  1. CSS 的 `repeating-linear-gradient` 锯齿撕边与 CSS 条码在 NSH 里没有等价
 //     背景图，改用 `<Canvas>` 画三角齿与竖条（一次性绘制，不跑时钟）。
 //     `drop-shadow` 在 NSH 的 `filter` 里支持，保留原值。
-//  2. 日文票面用随仓库本地打包的 DotGothic16（Google Fonts 的 16px 网点字，
-//     OFL 许可，见 assets/DotGothic16-OFL.txt）：`import` .ttf 由 NSH 在首帧前
-//     注册字族，不走网络，复刻热敏打印机的点阵效果。消费账单含简体中文，
-//     点阵字缺字会回落到普通字体，故 `data.font = "mono"` 切到等宽字族：
-//     中文等宽、数字对齐，仍是一张打印机小票。
+//  2. 日文票面用 DotGothic16（Google Fonts 的 16px 网点字，OFL 许可随附在
+//     应用侧，见 `apps/gallery/src/assets/fonts/`），复刻热敏打印机的点阵效果。
+//     NSH 只从应用根目录提供 `/assets/`，外部路径在开发宿主与打包产物里都取不到，
+//     所以 .ttf 由消费方应用持有并经 `dotFont` 传入（`import` 时 NSH 在首帧前
+//     注册字族，不走网络）；不传则回落到等宽字族。消费账单含简体中文，点阵字
+//     缺字会回落，故 `data.font = "mono"` 切到等宽字族：中文等宽、数字对齐。
 //  3. 小票是「纸张」主题，颜色来自纸本身（米白 / 墨色），不属于设计系统的
 //     `--stage-*` 舞台变量；这里作为内容色保留（同 kit-weather 的天空渐变）。
 //  4. 点线引导行用 `borderBottom` 的 `dotted` 档，虚线分隔用 `dashed` 档；
@@ -29,7 +30,6 @@ import {
 	type TextStyle,
 	type ViewStyle,
 } from "nsh";
-import DotGothic16 from "./assets/DotGothic16-Regular.ttf";
 
 // ---------------------------------------------------------------------------
 // 数据类型
@@ -93,7 +93,6 @@ const RC = {
 	bar: "#222222",
 } as const;
 
-const FONT = DotGothic16;
 const MONO_FONT = "monospace";
 const ZAG_H = 11;
 const ZAG_STEP = 12;
@@ -247,10 +246,15 @@ const drawBarcode = (cx: CanvasRenderingContext2D, size: CanvasSize) => {
 
 export type RcDataInput = RcData | (() => RcData);
 
-export function JapaneseReceipt(props: { data: RcDataInput; testID?: string }) {
+export function JapaneseReceipt(props: {
+	data: RcDataInput;
+	/** 点阵字族（由消费方 `import` .ttf 得到）；缺省等宽。 */
+	dotFont?: string;
+	testID?: string;
+}) {
 	/** 访问器让票面随数据源重算；静态调用方传对象即可。 */
 	const data = () => (typeof props.data === "function" ? props.data() : props.data);
-	const S = makeStyles(data().font === "mono" ? MONO_FONT : FONT);
+	const S = makeStyles(data().font === "mono" ? MONO_FONT : (props.dotFont ?? MONO_FONT));
 	const labels = () => data().labels ?? {};
 	const subtotal = () => data().items.reduce((sum, item) => sum + item.price, 0);
 	const taxTotal = () => data().tax.reduce((sum, row) => sum + row.tax, 0);

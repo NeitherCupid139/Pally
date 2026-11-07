@@ -201,8 +201,7 @@ export const CLI_BOT: Bot = {
   id: "__pally_cli__",
   name: "本机 pally",
   color: "#141414",
-  shape: "round",
-  face: "dots",
+  entity: "capybara",
   time: "",
   messages: [],
 }

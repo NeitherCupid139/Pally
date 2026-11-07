@@ -39,6 +39,27 @@ export function preview(m?: Message): string {
         return `${m.data.place} · ${m.data.current.text || m.data.days[0]?.cond || "天气"}`
       }
       return `正在获取${m.city}的天气…`
+    case "card": {
+      const c = m.card
+      switch (c.type) {
+        case "map":
+          return `地图：${c.data.title ?? `${c.data.markers.length} 个地点`}`
+        case "stock":
+          return `${c.data.name} · ${c.data.pair}`
+        case "event":
+          return `活动：${c.data.title}`
+        case "calendar":
+          return `日程：${c.data.days.length} 天安排`
+        case "boarding":
+          return `${c.data.flight} · ${c.data.from.code} → ${c.data.to.code}`
+        case "receipt":
+          return `小票：${c.data.store}`
+        case "heart":
+          return `心率 ${c.data.bpm} bpm`
+        case "focus":
+          return `专注 ${c.data.minutes} 分钟`
+      }
+    }
   }
 }
 
@@ -416,7 +437,7 @@ export default function Sidebar(props: {
                   >
                     {bubbleFor(b()) && <Bubble bot={b()} bubble={bubbleFor(b()) as string} />}
                     <View style={{ position: "relative" }}>
-                      <Avatar look={b()} size={desktop ? 54 : 68} />
+                      <Avatar look={b()} size={desktop ? 54 : 68} animated />
                       {b().unread && (
                         <View
                           style={{
@@ -517,7 +538,7 @@ export default function Sidebar(props: {
                   }}
                 >
                   <View style={{ position: "relative" }}>
-                    <Avatar look={b()} size={46} />
+                    <Avatar look={b()} size={46} animated />
                     {b().unread && (
                       <View
                         style={{

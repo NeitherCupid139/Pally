@@ -10,6 +10,7 @@ export const SIDE_PANEL_TABS: { id: SidePanelTab; label: string }[] = [
 import { View, signal, type JSX } from "nsh"
 import { StyledButton } from "../../../components/src/kit/kit"
 import { Tabs } from "../../../components/src/kit/kit-navigation"
+import type { Bot } from "../data"
 import { PANEL, ComputerTab, ResourcesTab } from "./SidePanelTabs"
 
 /* ------------------------------------------------------------------ 面板 */
@@ -29,6 +30,9 @@ export default function SidePanel(props: {
   /** 侧栏多标签选中页：本机 / 资源。 */
   tab?: () => SidePanelTab
   onTabChange?: (t: SidePanelTab) => void
+  /** 当前助理（「本机」页的模型选择作用对象）。 */
+  bot?: () => Bot | undefined
+  onSetBotModel?: (botId: string, model: string | null) => void
 }) {
   const internalTab = signal<SidePanelTab>("computer")
   const curTab = () => (props.tab ? props.tab() : internalTab())
@@ -111,7 +115,7 @@ export default function SidePanel(props: {
         </View>
 
         <If when={curTab() === "computer"}>
-          <ComputerTab />
+          <ComputerTab bot={props.bot} onSetBotModel={props.onSetBotModel} />
         </If>
 
         <If when={curTab() === "resources"}>

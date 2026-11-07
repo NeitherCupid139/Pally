@@ -50,7 +50,8 @@ ADR-0003 定下「NSH（[Native Shell](https://nsh.dev/)）是唯一 UI 运行�
 
 ### D2 不把 `webview` 授予可下发 / 首方 TSX 模块
 
-- `shared/host-capabilities.json` **不改**：仍只有 `clipboard` 与 `network.hosts = ["images.unsplash.com"]`。
+- `shared/host-capabilities.json` **不为预览改动**：`clipboard` 与 `network.hosts` 保持最小集
+  （`images.unsplash.com`；地图底图 `tile.openstreetmap.org` 是 ADR-0022 的独立放行）。
 - `apps/desktop/src/main.rs` 的 `grant_tests` 仍断言 `webview` / `statusBar` / `openUrl` / `keychain` / `fs` / `process`
   必须缺席，且网络白名单不含 loopback。
 - `shared/ui/nsh.json` **不改**：模块不声明 `webview`；`shared/ui` 里不出现 `<WebView>`。

@@ -49,8 +49,9 @@ final class HomeViewController: UIViewController {
         ])
 
         // 宿主授予的**最小能力集**（ADR-0003 安全约束 3：默认最小集，按需放开）。
-        // `shared/ui` 只加载 images.unsplash.com 的远程图片，另用 `clipboard` 做消息
-        // 「复制」（纯本机写入、用户主动触发）；webview / statusBar 仍不授。
+        // `shared/ui` 只加载 images.unsplash.com 的远程图片与 tile.openstreetmap.org
+        // 的地图底图（ADR-0022），另用 `clipboard` 做消息「复制」（纯本机写入、用户主动触发）；
+        // webview / statusBar 仍不授。
         // **绝不授予 loopback 网络**——否则 TSX 模块就有机会摸到本地 IPC（P0.11 的边界）。
         // 内容单一真源是 `shared/host-capabilities.json`；scripts/sync.sh 把它拷进
         // Pally 资源，这里读那份文件（与 apps/desktop 的 include_str! 同源同步）。

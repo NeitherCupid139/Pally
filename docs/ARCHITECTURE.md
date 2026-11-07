@@ -228,7 +228,7 @@ iOS 由 `apps/mobile/scripts/sync.sh` 拷同一份进应用资源）。当前内
 | 项 | 值 | 说明 |
 | --- | --- | --- |
 | `clipboard` | `true` | 允许剪贴板读写 |
-| `network.hosts` | `["images.unsplash.com"]` | 显式主机白名单；**不含** loopback |
+| `network.hosts` | `["images.unsplash.com", "tile.openstreetmap.org"]` | 显式主机白名单（地图底图瓦片，ADR-0022）；**不含** loopback |
 
 **明确未授予的高危项**（缺省即拒绝，`apps/desktop/src/main.rs` 的 `grant_tests` 逐项断言）：
 `webview`、`statusBar`、`openUrl`、`keychain`、`fs`、`process`；网络白名单不得含

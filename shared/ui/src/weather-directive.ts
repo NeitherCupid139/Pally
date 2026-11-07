@@ -58,8 +58,9 @@ function parseDay(v: unknown): WeatherDayView | null {
   }
 }
 
-/** 一段围栏体 → 天气视图；不合法返回 null。 */
-function parseOne(body: string): WeatherView | null {
+/** 一段围栏体 → 天气视图；不合法返回 null。
+ *  通用卡片围栏（`card-directive.ts`）复用同一套严格校验。 */
+export function parseWeatherView(body: string): WeatherView | null {
   const raw = body.trim()
   if (raw === "" || raw.length > MAX_WEATHER_DIRECTIVE) return null
   let value: unknown
@@ -131,7 +132,7 @@ export function parseWeatherReply(raw: string): WeatherReply {
 
   FENCE.lastIndex = 0
   for (let m = FENCE.exec(raw); m !== null; m = FENCE.exec(raw)) {
-    const view = parseOne(m[1] ?? "")
+    const view = parseWeatherView(m[1] ?? "")
     if (!view) return { text: raw, views: [] }
     views.push(view)
     spans.push({ start: m.index, end: m.index + m[0].length })

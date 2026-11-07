@@ -69,7 +69,7 @@ export const importSource = (source: string) =>
 export function FlippableBadgeCard(props: {
   tier: SubscriptionTier
   email: string
-  bot: { name: string; desc: string; color: string; shape: Look["shape"]; face: Look["face"] }
+  bot: { name: string; desc: string } & Look
   apps: AppId[]
   desktop: boolean
 }) {

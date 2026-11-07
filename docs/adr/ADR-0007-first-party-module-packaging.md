@@ -51,7 +51,8 @@
 - 声明与授予是**两者都放行**（`nsh-core` 的 `Access::each`）。`nsh build` 同时写出 `capabilities.json`（来自 `nsh.json` 的 `capabilities`）与 `app.json`（`id`）：
   iOS 的 `loadBundle` 把同目录的 `capabilities.json` 读成模块声明；macOS 侧走 `Bundle::bytecode` + `Policy { granted }`，
   声明为空（不额外收紧），由 `shared/host-capabilities.json` 的授予做上界。签名包则从包内读声明。
-- 主窗口模块的 grant 是同一份 `shared/host-capabilities.json`（`clipboard` + 网络仅 `images.unsplash.com`），
+- 主窗口模块的 grant 是同一份 `shared/host-capabilities.json`（`clipboard` + 网络仅 `images.unsplash.com`
+  与地图底图 `tile.openstreetmap.org`，后者见 ADR-0022），
   iOS 侧由 `sync.sh` 拷贝、macOS 侧 `include_str!` 编译进二进制。
 - 画廊窗口是另一条加载路径：iOS `GalleryViewController` 授予 `{ "network": { "hosts": [] } }`；
   macOS `gallery.rs` 不改 `Policy`（用默认值）。画廊不进生产路径。

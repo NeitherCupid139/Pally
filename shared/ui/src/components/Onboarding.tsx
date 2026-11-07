@@ -32,6 +32,7 @@ import { StyledButton } from "../../../components/src/kit/kit"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { FOCUS_RING, MOTION_FEEDBACK } from "../../../components/src/kit/motion"
 import Avatar from "./Avatar"
+import EntityPicker from "./EntityPicker"
 import { CustomColorPicker } from "./CustomColorPicker"
 import { Icons } from "../../../components/src/Icons"
 import {
@@ -169,7 +170,7 @@ export default function Onboarding(props: {
   const bot = () => ({
     name: name().trim() || "Pally 助理",
     desc: desc().trim() || "本地个人智能体",
-    ...lk(),
+    look: lk(),
   })
 
   /** 步进：先声明下一次提交的 frame 变化由宿主原生动画（进度药丸的宽度就靠它），
@@ -447,7 +448,17 @@ export default function Onboarding(props: {
                 </View>
 
                 <View style={{ gap: 8 }}>
-                  <Text style={{ fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>主题色</Text>
+                  <Text style={{ fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>形象</Text>
+                  <EntityPicker
+                    entity={() => lk().entity}
+                    accent={() => lk().color}
+                    onChange={(next) => lk.update((l) => ({ ...l, entity: next }))}
+                    size={38}
+                  />
+                </View>
+
+                <View style={{ gap: 8 }}>
+                  <Text style={{ fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>氛围色</Text>
                   <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
                     {COLORS.map((c) => (
                       <View
