@@ -1,13 +1,13 @@
 // Pally 组件画廊 —— 版式与交互 1:1 对照 Fumadocs 文档站的「Manual Installation」页。
 //
 // 两栏：
-//   左 268  侧栏（平台过滤 / 当前页高亮 / ⌘K）
+//   左 268  侧栏（合并清单 / 当前页高亮 / 预览尺寸 / ⌘K）
 //   中  自适应  文档面板（面包屑顶栏 + 页面，正文占满面板宽；右栏 TOC 已移除）
 //
 // 交互（全部为真行为，不是空壳）：
-//   平台过滤（桌面 / 移动 / 共通——侧栏清单按档过滤并跳到该档首个组件；
-//   套件是合并清单，双形态组件页面右上角以 桌面 / 移动 tab 切形态，专属
-//   组件单条展示不出 tab；Native 分类档 2026-10-25 按人工指示整体移除）、
+//   预览尺寸（桌面 / 移动——只切右侧文档面板的渲染宽度：桌面档正文上限 760、
+//   移动档 402 的窄栏。同一页按宽度换形态：条目有 `mobile` 指针时换到它的移动
+//   页，其余就按窄版渲染；清单、当前页与高亮都不动）、
 //   切页、⌘K 搜索（↑↓ 选择 / ↵ 打开 / esc 关闭）、复制到系统剪贴板。
 //   （侧栏折叠与折叠按钮已按人工指示整体移除，2026-10-25。）
 //
@@ -18,10 +18,10 @@ import { Clipboard } from "nsh";
 import { windowSize } from "nsh";
 import { keymap } from "nsh";
 import { color, layout, space } from "../../shared/components/src/kit/tokens";
-import { CATEGORY_NAV, type Platform, flatten, itemsOfPlatform, navItemOf } from "./src/nav";
+import { CATEGORY_NAV, flatten, navItemOf, sidebarItems, type Preview } from "./src/nav";
 import { pageFor } from "./src/pages";
+import { MOBILE_PREVIEW_WIDTH, PagePanel } from "./src/PagePanel";
 import { Sidebar } from "./src/Sidebar";
-import { PagePanel } from "./src/PagePanel";
 import { CommandPalette } from "./src/overlays";
 import { ComponentsCapabilityView } from "../../shared/components/src/native";
 
@@ -38,13 +38,12 @@ function groupOf(id: string): string {
 
 function App() {
 	// ---- 状态 ----
-	// 平台过滤档（桌面 / 移动 / 共通）与形态（0=桌面 / 1=移动）分开放。current
-	// 永远是侧栏条目的规范 id；双形态组件切到移动 tab 时页面内容换 m-* 页
-	// （pageId = item.mobile），侧栏高亮不动。
-	const platform = signal<Platform>("desktop");
-	const current = signal<string>(itemsOfPlatform(platform())[0]?.id ?? "");
+	// 预览尺寸（桌面 / 移动）与当前页分开放：current 永远是侧栏条目的规范 id；
+	// 移动档下面板换窄栏，双形态组件换到 m-* 页（pageId = item.mobile），
+	// 侧栏清单与高亮不动。
+	const viewport = signal<Preview>("desktop");
+	const current = signal<string>(sidebarItems()[0]?.id ?? "");
 	const expanded = signal<Record<string, boolean>>({});
-	const variant = signal(0);
 	const copied = signal(false);
 
 	const paletteOpen = signal(false);
@@ -54,7 +53,7 @@ function App() {
 	const pageId = computed(() => {
 		const id = current();
 		const item = navItemOf(id);
-		return variant() === 1 && item?.mobile ? item.mobile : id;
+		return viewport() === "mobile" && item?.mobile ? item.mobile : id;
 	});
 
 	const page = computed(() => {
@@ -62,10 +61,11 @@ function App() {
 		return pageFor(pageId(), entry?.label ?? pageId());
 	});
 
-	/** 正文的左右内边距：面板宽减去正文上限 760 后居中分摊（至少 24）。 */
+	/** 正文的左右内边距：面板宽减去当前档正文宽度后居中分摊（至少 24）。 */
 	const contentInset = computed(() => {
 		const panel = windowSize().width - layout.sidebarWidth - layout.panelInset - 2;
-		return Math.max(space.x6, (panel - layout.pageWidth) / 2);
+		const limit = viewport() === "mobile" ? MOBILE_PREVIEW_WIDTH : layout.pageWidth;
+		return Math.max(space.x6, (panel - limit) / 2);
 	});
 
 	// ---- 行为 ----
@@ -107,11 +107,8 @@ function App() {
 	});
 	keymap.bind("enter", () => {
 		if (!paletteOpen()) return;
-		const results = flatten().filter(
-			(entry) =>
-				entry.platform === platform() &&
-				entry.label.toLowerCase().includes(query().trim().toLowerCase()),
-		);
+		const q = query().trim().toLowerCase();
+		const results = flatten().filter((entry) => entry.label.toLowerCase().includes(q));
 		const picked = results[Math.min(highlight(), Math.max(0, results.length - 1))];
 		if (picked) select(picked.key);
 	});
@@ -126,13 +123,8 @@ function App() {
 			<View style={{ flex: 1, flexDirection: "row", minHeight: 0 }}>
 				<Sidebar
 					current={current}
-					platform={platform}
-					onPlatform={(next) => {
-						platform.set(next);
-						// 换档后跳到该档首个组件（字母序首个）；形态记忆保留（双形态组件直接落在移动）。
-						const first = itemsOfPlatform(next)[0];
-						if (first) navigate(first.id);
-					}}
+					viewport={viewport}
+					onViewport={(next) => viewport.set(next)}
 					open={(id) => expanded()[id] === true}
 					toggle={(id) =>
 						expanded.update((map) => ({ ...map, [id]: map[id] !== true }))
@@ -148,13 +140,7 @@ function App() {
 					onCopy={copyPage}
 					onNavigate={navigate}
 					contentInset={contentInset}
-					// 双形态组件（item.mobile 存在）右上角才有 桌面 / 移动 tab；
-					// 切形态只换页面内容（pageId → m-*），侧栏与高亮不动。
-					showVariant={() => !!navItemOf(current())?.mobile}
-					variant={variant}
-					// 信号 set/update 是原生方法：解下来裸传（onX={sig.set}）会丢
-					// 接收者，调用时报 "not a live signal"——必须包闭包调用。
-					onVariant={(v) => variant.set(v)}
+					viewport={viewport}
 				/>
 			</View>
 
@@ -169,7 +155,7 @@ function App() {
 				setHighlight={(value) => highlight.set(value)}
 				onClose={() => paletteOpen.set(false)}
 				onSelect={select}
-				entries={() => flatten().filter((entry) => entry.platform === platform())}
+				entries={() => flatten()}
 			/>
 		</View>
 	);

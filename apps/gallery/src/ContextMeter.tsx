@@ -191,21 +191,15 @@ const KIND_COLOR: Record<string, string> = {
   mem: "#2ccb7e",
 };
 
-const monoColor = (id: string) => {
-  const a = id === "sys" ? 1 : id === "tools" ? 0.76 : id === "files" ? 0.54 : id === "chat" ? 0.36 : 0.22;
-  return mixHex(INK(), SLAB(), a);
-};
-const kindColor = (id: string, mono: boolean) => (mono ? monoColor(id) : KIND_COLOR[id]!);
+const kindColor = (id: string) => KIND_COLOR[id]!;
 
 const EMPTY = () => mixHex(INK(), SLAB(), 0.08);
 
 export function ContextMeter(props: {
-  
+
   style?: MeterStyle;
-  
-  colour?: "Colour" | "Mono";
 } = {}) {
-  /* [Pally] 不解构 props；style / colour 在 JSX 里现读（示例的旋钮活）。 */
+  /* [Pally] 不解构 props；style 在 JSX 里现读（示例的旋钮活）。 */
   const still = stillness();
 
   const compact = signal(false);
@@ -335,10 +329,9 @@ export function ContextMeter(props: {
     }
   }
 
-  const mono = () => props.colour === "Mono";
   const owner = () => OWNERS[compact() ? 1 : 0]!;
   const was = () => OWNERS[compact() ? 0 : 1]!;
-  const colorOf = (o: number | null) => (o === null ? EMPTY() : kindColor(KINDS[o]!.id, mono()));
+  const colorOf = (o: number | null) => (o === null ? EMPTY() : kindColor(KINDS[o]!.id));
 
   /* [Pally] 点的本体色：fill 期间 = was（新色从覆盖层长出来），
      其余（drain 期间 / 完成 / 未动）= 当前 owner 色。 */
@@ -412,7 +405,7 @@ export function ContextMeter(props: {
                 minWidth: 3,
                 
                 ...corners(n === 0, false),
-                backgroundColor: kindColor(c.id, mono()),
+                backgroundColor: kindColor(c.id),
                 opacity: hot() !== null && c.id !== hot() ? 0.22 : 1,
               },
               ...(gm ? [gm.style] : []),
@@ -510,7 +503,7 @@ export function ContextMeter(props: {
                 transform: on() && !still ? [{ scale: 0.975 }] : [],
               }}
             >
-              <View style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: kindColor(c.id, mono()) }} />
+              <View style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: kindColor(c.id) }} />
               <Text style={{ fontSize: 13, color: INK() }}>{c.name}</Text>
             </View>
           );
@@ -520,11 +513,10 @@ export function ContextMeter(props: {
   );
 }
 
-/* [Pally] 画廊示例：两颗旋钮（形态 Field/Bar、彩色/单色）。
+/* [Pally] 画廊示例：一颗旋钮（形态 Field/Bar）。
    chips 与条段点按亮该类、再点收回；Compact 折叠对话。 */
 export function ContextMeterDemo() {
   const style = signal<MeterStyle>("Bar");
-  const colour = signal<"Colour" | "Mono">("Colour");
   const pill = (label: string, onPress: () => void, active = false) => (
     <View
       role="button"
@@ -545,9 +537,8 @@ export function ContextMeterDemo() {
       <View style={{ flexDirection: "row", gap: 8 }}>
         {pill("条形", () => style.set("Bar"), style() === "Bar")}
         {pill("点阵", () => style.set("Field"), style() === "Field")}
-        {pill(colour() === "Colour" ? "彩色" : "单色", () => colour.update((c) => (c === "Colour" ? "Mono" : "Colour")))}
       </View>
-      <ContextMeter style={style()} colour={colour()} />
+      <ContextMeter style={style()} />
       <Text style={{ fontSize: 12, color: color.mutedForeground }}>
         点分类芯片或条段亮那一类，大数字滚到它的占比；点折叠把对话折起来，点阵从远端涟漪排空。
       </Text>

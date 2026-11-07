@@ -243,11 +243,11 @@ export function Tag(props: {
 	const look = () => {
 		switch (props.tone) {
 			case "primary":
-				return { bg: "rgba(23,23,23,0.10)", fg: color.primary };
+				return { bg: color.rowActive, fg: color.primary };
 			case "ok":
-				return { bg: "rgba(14,138,99,0.12)", fg: "#0e8a63" };
+				return { bg: "rgba(14,138,99,0.12)", fg: color.successFg };
 			case "warn":
-				return { bg: "rgba(180,83,9,0.12)", fg: "#b45309" };
+				return { bg: "rgba(180,83,9,0.12)", fg: color.warningFg };
 			default:
 				return { bg: color.secondary, fg: color.mutedForeground };
 		}
@@ -334,7 +334,7 @@ export function CodeBlock(props: {
 									fontSize: text.code.size,
 									lineHeight: text.code.line,
 									fontFamily: "monospace",
-									color: "#4c4f69",
+									color: color.prose,
 								}}
 							>
 								{props.code}

@@ -2,6 +2,7 @@ import { Text, View, Image, signal, type JSX } from "nsh"
 import { Input } from "nsh/base"
 import { StyledButton } from "../../../../components/src/kit/kit"
 import { ScrollShadow } from "../../../../components/src/kit/kit-controls"
+import { Tabs } from "../../../../components/src/kit/kit-navigation"
 import Avatar, { AppTile } from "../Avatar"
 import { CustomColorPicker } from "../CustomColorPicker"
 import { Icons } from "../../../../components/src/Icons"
@@ -92,59 +93,13 @@ export function StepR3(props: {
         选择订阅套餐
       </Text>
 
-      {/* SpaceXSI 经典「每月 / 年度」切换药丸 */}
-      <View
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          backgroundColor: "rgba(0,0,0,0.06)",
-          borderRadius: 999,
-          padding: 3,
-        }}
-      >
-        <View
-          onPress={() => billingInterval.set("monthly")}
-          role="button"
-          style={{
-            paddingHorizontal: 16,
-            paddingVertical: 6,
-            borderRadius: 999,
-            backgroundColor: billingInterval() === "monthly" ? "#fff" : "transparent",
-            boxShadow: billingInterval() === "monthly" ? "0 1px 3px rgba(0,0,0,0.1)" : undefined,
-          }}
-        >
-          <Text
-            style={{
-              fontSize: 13,
-              fontWeight: "600",
-              color: billingInterval() === "monthly" ? "#050505" : "rgba(0,0,0,0.5)",
-            }}
-          >
-            每月
-          </Text>
-        </View>
-        <View
-          onPress={() => billingInterval.set("yearly")}
-          role="button"
-          style={{
-            paddingHorizontal: 16,
-            paddingVertical: 6,
-            borderRadius: 999,
-            backgroundColor: billingInterval() === "yearly" ? "#fff" : "transparent",
-            boxShadow: billingInterval() === "yearly" ? "0 1px 3px rgba(0,0,0,0.1)" : undefined,
-          }}
-        >
-          <Text
-            style={{
-              fontSize: 13,
-              fontWeight: "600",
-              color: billingInterval() === "yearly" ? "#050505" : "rgba(0,0,0,0.5)",
-            }}
-          >
-            年度
-          </Text>
-        </View>
-      </View>
+      {/* Kit Tabs：滑动白胶囊 + 文字色过渡（同 Settings 分段） */}
+      <Tabs
+        size="sm"
+        tabs={["每月", "年度"]}
+        active={() => (billingInterval() === "monthly" ? 0 : 1)}
+        onChange={(index) => billingInterval.set(index === 0 ? "monthly" : "yearly")}
+      />
     </View>
 
     <If when={!signedIn()}>

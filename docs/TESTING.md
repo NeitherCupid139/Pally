@@ -46,7 +46,7 @@
 | NFR 专项用例 | **SEC-2 / REL-2 已落地** | 审批完整性 `approval`（5：哈希/过期/重放/绑定复用/R3 风险序）+ 状态机 `runtime::task`（7）+ 事件序号与非法转移 `store::consistency_tests`（4）+ DAG 准入与失败传播 `runtime::scheduler`（7） |
 | `apps/cli/tests/` 集成测试目录 | **存在**（3 个文件；21 项） | `tests/e2e_task.rs`（5）、`tests/contract_api.rs`（15：信封 / 错误码 / TaskView / 契约骨架 / resources / deliverables / connector 门槛 / R3 二次认证 / sync / 离线 provider / schedule / 天气端点三例）、`tests/contract_snapshot.rs`（1：骨架逐字比对） |
 | 其它语言的测试 | Swift：`apps/mobile/PallyUITests`（XCUITest）；TS：`shared/ui/tests/ui.test.tsx`；Kotlin：**不存在**（Android 壳未建） | 目录实况 |
-| 画廊的界面逻辑测试 | `apps/gallery/App.test.tsx`（**17 项**，`nsh test apps/gallery`，headless；本轮无删改，演示页只换了分组标题） | 目录实况；**未纳入提交前门禁** |
+| 画廊的界面逻辑测试 | `apps/gallery/App.test.tsx`（**17 项**，`nsh test apps/gallery`，headless；侧栏是一份合并清单，覆盖预览尺寸切换与双形态页） | 目录实况；**未纳入提交前门禁** |
 | `apps/web` | **不存在**（未建） | `apps/` 下只有 `cli` / `desktop` / `gallery` / `mobile` / `server` |
 | CI 配置 | **不存在**：仓库不运行 GitHub Actions；门禁全部由本地命令执行（§4.3） | 目录实况 |
 

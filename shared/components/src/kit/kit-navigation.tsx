@@ -344,10 +344,29 @@ function Tabs(props: {
 	width?: import("nsh").DimensionValue;
 	active?: number | (() => number);
 	onChange?: (index: number) => void;
+	/** 深色底上用的配色（暗卡内部等）；默认浅色档。 */
+	tone?: "light" | "dark";
+	/** tablist 的无障碍名。 */
+	label?: string;
 	style?: ViewStyle;
 }) {
 	const secondary = props.secondary === true;
 	const isSm = props.size === "sm";
+	const palette = () => props.tone === "dark"
+		? {
+				bar: "rgba(252,252,252,0.07)",
+				pill: "rgba(252,252,252,0.12)",
+				pillShadow: "inset 0 1px 0 0 rgba(252,252,252,0.06)",
+				muted: "rgba(252,252,252,0.7)",
+				fg: "#fcfcfc",
+			}
+		: {
+				bar: T.defaultBg,
+				pill: T.surface,
+				pillShadow: TShadow.surface,
+				muted: T.muted,
+				fg: T.foreground,
+			};
 	const isControlled = props.active !== undefined;
 	const internalActive = signal(0);
 	const getActive = () => {
@@ -427,8 +446,8 @@ function Tabs(props: {
 							top: 0,
 							bottom: 0,
 							borderRadius: isSm ? 12 : 16,
-							backgroundColor: T.surface,
-							boxShadow: TShadow.surface,
+							backgroundColor: palette().pill,
+							boxShadow: palette().pillShadow,
 							transform: [{ translateX: shift }],
 						}),
 			}}
@@ -466,7 +485,7 @@ function Tabs(props: {
 						fontSize: isSm ? text.xs.size : text.sm.size,
 						fontWeight: "500",
 						numberOfLines: 1,
-						color: tone[index].interpolate({ inputRange: [0, 1], outputRange: [T.muted, T.foreground] }),
+						color: tone[index].interpolate({ inputRange: [0, 1], outputRange: [palette().muted, palette().fg] }),
 						opacity: dim[index],
 					}}
 				>
@@ -500,10 +519,14 @@ function Tabs(props: {
 				style={
 					secondary
 						? { borderBottomWidth: 1, borderColor: T.border }
-						: { borderRadius: isSm ? 16 : 20, backgroundColor: T.defaultBg }
+						: { borderRadius: isSm ? 16 : 20, backgroundColor: palette().bar }
 				}
 			>
-				<View role="tablist" style={{ flexDirection: "row", padding: secondary ? 0 : (isSm ? 2 : space.x1) }}>
+				<View
+					role="tablist"
+					accessibilityLabel={props.label}
+					style={{ flexDirection: "row", padding: secondary ? 0 : (isSm ? 2 : space.x1) }}
+				>
 					{props.tabs.map(tab)}
 				</View>
 			</View>

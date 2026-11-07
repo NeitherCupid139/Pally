@@ -240,7 +240,7 @@ function Emo(props: { e: string; play: boolean; still: boolean }) {
           style={[
             {
               position: "absolute", left: "20%", top: "70%", width: 7, height: 7,
-              borderRadius: 999, backgroundColor: `rgba(${INK_RGB}, 0.2)`,
+              borderRadius: 999, backgroundColor: `rgba(${inkRgb()}, 0.2)`,
             },
             puff.style,
           ]}
@@ -273,6 +273,10 @@ const START: Chip[] = [
 ];
 
 const EMO = 34;
+/* 选择器内边距同时决定药丸总宽、命中测试与气泡里的提示位置——只留一处，
+   免得三者各写一个数导致差 2px / 最后一颗贴边。 */
+const PICKER_PAD = 8;
+const BUBBLE_H = 48;
 
 
 function Count(props: { n: number; ink?: string }) {
@@ -325,10 +329,10 @@ function Count(props: { n: number; ink?: string }) {
    且只在本文件内定义，不进全局。 */
 const rgbTriplet = (hex: string) =>
   [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ");
-const INK_RGB = rgbTriplet(color.cardForeground);
-const SIGNAL_RGB = rgbTriplet(T.accent);
+const inkRgb = () => rgbTriplet(color.cardForeground);
+const signalRgb = () => rgbTriplet(T.accent);
 
-const RXN = {
+const rxnPalette = () => ({
   card: color.card,
   fillSlab: color.popover,
   fillOn: color.cardForeground,
@@ -338,11 +342,14 @@ const RXN = {
   paneEdge: color.border,
   signal: T.accent,
   slab: color.primary,
-} as const;
+});
+const RXN = new Proxy({} as ReturnType<typeof rxnPalette>, {
+  get: (_target, key) => rxnPalette()[key as keyof ReturnType<typeof rxnPalette>],
+});
 const fill = () => RXN.fillSlab ?? RXN.card;
 const onFill = () => RXN.fillOn ?? RXN.ink;
 
-const mutedInk = color.mutedForeground;
+const mutedInk = () => color.mutedForeground;
 
 /* [Pally] lucide 的 `SmilePlus` 在 1.62.0 里叫 `face-slightly-smiling-plus`：
    同一个笑脸 + 右上加号，路径 `M13.267 2.08a10 10 0 108.653 8.653|…|M16 5h6|M19 2v6`。
@@ -425,7 +432,7 @@ function FlyingEmoji(props: { f: Flight; onLand: () => void; still: boolean }) {
         m.style,
       ]}
     >
-      <Text style={{ fontSize: 16, letterSpacing: -0.16 }}>{f.e}</Text>
+      <Text style={{ fontSize: 20, lineHeight: 20, letterSpacing: -0.16 }}>{f.e}</Text>
     </View>
   );
 }
@@ -434,13 +441,16 @@ function FlyingEmoji(props: { f: Flight; onLand: () => void; still: boolean }) {
    错峰）用同一颗共享 spring 之外的一次性 createMotion 落地，时长取 quick。 */
 function useEntrances(count: number, open: () => boolean, still: boolean, ms: number) {
   const motions = Array.from({ length: count }, () => createMotion({ initial: { opacity: 0, translateY: 8, scale: 0.5 } }));
+  let played = false;
   effect(() => {
-    if (open() && !still) {
-      motions.forEach((m, i) => void m.play({
-        duration: ms, easing: EASE_ARRIVAL, delay: (0.02 + i * 0.018) * 1000,
-        keyframes: { opacity: [0, 1], translateY: [8, 0], scale: [0.5, 1] },
-      }));
-    } else motions.forEach((mm) => mm.reset());
+    // 减少动态效果时这些 motion 不绑到样式上（见 Picker），否则 reset 会停在
+    // initial 的 opacity 0，选择器看起来是空的。
+    if (still || !open() || played) return;
+    played = true;
+    motions.forEach((m, i) => void m.play({
+      duration: ms, easing: EASE_ARRIVAL, delay: (0.02 + i * 0.018) * 1000,
+      keyframes: { opacity: [0, 1], translateY: [8, 0], scale: [0.5, 1] },
+    }));
   });
   return motions;
 }
@@ -456,7 +466,8 @@ function Picker(props: {
   onPick: (e: string, node: ViewRef) => void;
   nodes: Map<number, ViewRef>;
   pillRef: (node: ViewRef) => void;
-  RXN_SLAB: string; RXN_ON_SLAB: string;
+  /** 气泡展开进度：展开时淡入，收起时跟着气泡一起淡出（不瞬间消失）。 */
+  u: () => number;
 }) {
   const entrances = useEntrances(props.emo.length, props.open, props.still, props.ms);
   return (
@@ -466,7 +477,9 @@ function Picker(props: {
       onMouseLeave={props.onLeave}
       style={{
         position: "absolute", zIndex: 5, left: 0, top: 0,
-        flexDirection: "row", alignItems: "center", padding: 8,
+        width: "100%", height: BUBBLE_H,
+        flexDirection: "row", alignItems: "center", justifyContent: "center",
+        padding: PICKER_PAD, overflow: "hidden", opacity: props.u(),
       }}
     >
       <Each of={props.emo} key={(m, i) => i}>
@@ -483,32 +496,20 @@ function Picker(props: {
                 transitionProperty: "transform", transitionDuration: 220,
                 transitionTimingFunction: "cubic-bezier(0.24, 1.34, 0.38, 1)",
               },
-              entrances[index()].style,
+              props.still ? {} : entrances[index()].style,
             ]}
           >
             <Emo e={m().e} play={index() === props.on() && props.open()} still={props.still} />
           </View>
         )}
       </Each>
-      <If when={props.on() >= 0}>
-        <View
-          style={{
-            position: "absolute", bottom: "100%", marginBottom: 10,
-            left: 6 + props.on() * EMO + EMO / 2, translate: "-50% 0",
-            paddingTop: 4, paddingBottom: 4, paddingLeft: 8, paddingRight: 8,
-            borderRadius: 6, backgroundColor: props.RXN_SLAB, pointerEvents: "none",
-          }}
-        >
-          <Text style={{ fontSize: 11, fontWeight: "400", color: props.RXN_ON_SLAB }}>{props.emo[props.on()].label}</Text>
-        </View>
-      </If>
     </View>
   );
 }
 /* ══ the component ═════════════════════════════════════════════════════════
    [Pally] framer-motion 的 `motion.*` + `AnimatePresence` + `layout` 在 NSH
-   里由三层落地：布局变化（chips 增删 / 药丸变宽）走 LayoutAnimation；
-   逐帧的 width / corner / opacity 走那颗共享 spring 的 signal；
+   里由三层落地：chips 增删走 LayoutAnimation；气泡宽度 / 圆角 / 选择器淡入
+   走那颗共享 spring 的 signal（同一帧不再同时挂 LayoutAnimation）；
    fly / 入场这类一次性曲线走 createMotion。`onAnimationComplete` 是
    `play()` 的 Promise。度量走 ViewRef.measure()（异步，返回 pagePosition），
    不再有 getBoundingClientRect / offsetWidth / document 捕获监听。 */
@@ -574,12 +575,13 @@ export function EmojiReactions(props: {
      onLongPress，滑动走 PanResponder（没有 setPointerCapture / pointerdown）。 */
   const show = () => {
     clearTimeout(shut.current);
-    if (!open()) { settle(); open.set(true); }
+    // 气泡宽度只由 morphU 的 spring 驱动；这里再挂 LayoutAnimation 会让两套
+    // 布局动画抢同一帧，展开时会抖一下。
+    if (!open()) { hx.set(null); open.set(true); }
   };
   const hide = (ms = 0) => {
     clearTimeout(shut.current);
     shut.current = setTimeout(() => {
-      settle();
       open.set(false); hx.set(null);
     }, ms);
   };
@@ -611,7 +613,7 @@ export function EmojiReactions(props: {
     const had = chips().find((c) => c.e === e);
     if (had?.mine) { return; }
     pending.current = { e, fx: at?.x ?? 0, fy: at?.y ?? 0 };
-    settle();
+    // 气泡正在收起时不要再挂布局动画（同上，会与 spring 抢宽度）。
     chips.update((l) => had
       ? l.map((c) => (c.e === e ? { ...c, n: c.n + 1, mine: true, landing: !still } : c))
       : [...l, { e, n: 1, mine: true, landing: !still }]);
@@ -646,10 +648,12 @@ export function EmojiReactions(props: {
 
   
   const press = (e: string) => {
+    const wasOpen = open();
     hide();
     
     const c = chips().find((x) => x.e === e);
-    settle();
+    // 只在气泡不参与形变时补间 chips 的增删。
+    if (!wasOpen) settle();
     chips.update((l) => l
       .map((x) => (x.e !== e ? x : x.mine ? { ...x, n: x.n - 1, mine: false } : { ...x, n: x.n + 1, mine: true }))
       .filter((x) => x.n > 0));
@@ -660,25 +664,37 @@ export function EmojiReactions(props: {
   };
 
   
-  const on = () => hx() === null ? -1 : clamp(Math.floor((hx()! - 6) / EMO), 0, emo.length - 1);
+  const on = () => {
+    const x = hx();
+    if (x === null) return -1;
+    const i = Math.floor((x - PICKER_PAD) / EMO);
+    return i >= 0 && i < emo.length ? i : -1;
+  };
   
   const swell = (i: number) => (i === on() && !still ? 1 + (magnify / 100) * 0.34 : 1);
 
   const r = Math.max(0, corner);
   const u = () => clamp(morphU() / 100, 0, 1);
-  const pillW = EMO * emo.length + 12;
-  const width = () => textW() + (pillW - textW()) * u();
+  const pillW = EMO * emo.length + PICKER_PAD * 2;
+  // 短消息展开成选择器；长消息不缩回去（只展开到「文字宽」与选择器宽的较大者）。
+  const width = () => textW() + (Math.max(textW(), pillW) - textW()) * u();
   const radius = () => r + (24 - r) * u();
+  /** 气泡左上角（贴尾巴那一角）：收起时是小圆角，展开时回到整卡圆角。 */
+  const tailCorner = () => 6 + 18 * u();
   const fontUi = RXN.fontUi ? { fontFamily: RXN.fontUi } : {};
   const hairline = `0 0 0 1px ${RXN.paneEdge}`;
   /* [Pally] `color-mix(in srgb, var(--signal) 35%, transparent)` →
      rgba(三个裸数字, 0.35)；dark 分支用原 CSS 的浅蓝（局部常量）。 */
-  const mineEdge = dark
-    ? "inset 0 0 0 1px rgba(140, 155, 255, 0.4)"
-    : `inset 0 0 0 1px rgba(${SIGNAL_RGB}, 0.35)`;
-  const mineInk = dark ? "#8c9bff" : RXN.signal;
+  const mineEdge = () =>
+    dark
+      ? "inset 0 0 0 1px rgba(140, 155, 255, 0.4)"
+      : `inset 0 0 0 1px rgba(${signalRgb()}, 0.35)`;
+  const mineInk = () => (dark ? "#8c9bff" : RXN.signal);
 
-  const onPillMove = (pageX: number) => { void along(pageX).then((x) => hx.set(x)); };
+  const onPillMove = (pageX: number) => {
+    if (!open()) return;
+    void along(pageX).then((x) => hx.set(x));
+  };
   const onAddDown = () => {
     const touch = platform.os === "ios" || platform.os === "android";
     held.set(touch);
@@ -694,8 +710,10 @@ export function EmojiReactions(props: {
       
       sliding.set(false);
       suppressClick.current = true;
+      // 指针抬起后平台不一定补发 click；超时自动放行，免得吞掉下一次点击。
+      setTimeout(() => { suppressClick.current = false; }, 350);
       void along(pageX).then((x) => {
-        const i = x === null ? -1 : Math.floor((x - 6) / EMO);
+        const i = x === null ? -1 : Math.floor((x - PICKER_PAD) / EMO);
         const node = i >= 0 ? emoNodes.get(i) ?? null : null;
         if (node && emo[i]) void pick(emo[i].e, node);
         else hide();
@@ -727,109 +745,149 @@ export function EmojiReactions(props: {
         ...fontUi,
       }}
     >
-      {}
-      <View style={{ flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
+      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 10, width: "100%" }}>
+        {/* 对话里的对方头像：有头像、名字和时间，才像一条消息而不是一张孤立的卡片。 */}
         <View
-          ref={(node) => morph.set(node)}
           style={{
-            position: "relative", flexDirection: "row", alignItems: "center",
-            justifyContent: "center", width: width(), height: 48,
-            borderRadius: radius(), backgroundColor: fill(),
+            width: 30, height: 30, borderRadius: 15,
+            alignItems: "center", justifyContent: "center",
+            backgroundColor: fill(),
             ...(stroke ? { boxShadow: hairline } : {}),
           }}
         >
-          <Text
-            onLayout={({ bounds }) => textW.set(bounds.size.width)}
+          <Text style={{ fontSize: 12, fontWeight: "600", color: onFill() }}>林</Text>
+        </View>
+
+        <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+          <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
+            <Text style={{ fontSize: 12, fontWeight: "600", color: RXN.ink }}>林小满</Text>
+            <Text style={{ fontSize: 11, color: mutedInk() }}>10:24</Text>
+          </View>
+
+          <View
+            ref={(node) => morph.set(node)}
             style={{
-              width: "max-content", paddingLeft: 20, paddingRight: 20,
-              fontSize: 16, lineHeight: 22, letterSpacing: -0.16,
-              color: onFill(), opacity: 1 - u(), filter: `blur(${4 * u()}px)`,
-              scale: 1 - 0.04 * u(), transformOrigin: "50% 50%",
+              position: "relative", flexDirection: "row", alignItems: "center",
+              justifyContent: "center", width: width(), height: BUBBLE_H,
+              borderRadius: radius(), borderTopLeftRadius: tailCorner(),
+              backgroundColor: fill(),
+              ...(stroke ? { boxShadow: hairline } : {}),
             }}
           >
-            新的引导流程已上线
-          </Text>
-          <If when={open() || u() > 0.01}>
-            <Picker
-              emo={emo}
-              open={open}
-              still={still}
-              ms={Math.round(quick.duration * 1000)}
-              on={on}
-              swell={swell}
-              onMove={onPillMove}
-              onLeave={() => hx.set(null)}
-              onPick={(e, node) => void pick(e, node)}
-              nodes={emoNodes}
-              pillRef={(node) => pill.set(node)}
-              RXN_SLAB={RXN.slab}
-              RXN_ON_SLAB={RXN.onSlab}
-            />
-          </If>
-        </View>
-      </View>
-
-      <View
-        style={{
-          position: "relative", flexDirection: "row", flexWrap: "wrap",
-          alignItems: "center", gap: 8, minHeight: 36, marginTop: 8,
-        }}
-      >
-        <Each of={chips()} key={(c) => c.e}>
-          {(c) => (
+            {/* 气泡尾巴：旋转方块被气泡盖住一半，只露左侧的尖；展开成选择器时淡出。 */}
             <View
-              role="button"
-              accessibilityLabel={`${c().e} ${c().n}`}
-              accessibilityState={{ pressed: c().mine }}
-              onPress={() => press(c().e)}
-              activeStyle={{ scale: 0.92 }}
               style={{
-                flexDirection: "row", alignItems: "center", gap: 8,
-                height: 36, paddingLeft: 12, paddingRight: 16,
-                borderRadius: 999, backgroundColor: fill(),
-                ...(c().mine ? { boxShadow: mineEdge } : {}),
-                transitionProperty: "colors, shadow", transitionDuration: 160,
+                position: "absolute", left: -3, top: 18, width: 10, height: 10,
+                borderRadius: 2, backgroundColor: fill(),
+                transform: [{ rotate: "45deg" }],
+                opacity: 1 - u(), pointerEvents: "none",
+              }}
+            />
+            <Text
+              onLayout={({ bounds }) => textW.set(bounds.size.width)}
+              style={{
+                width: "max-content", paddingLeft: 20, paddingRight: 20,
+                fontSize: 16, lineHeight: 22, letterSpacing: -0.16,
+                color: onFill(), opacity: 1 - u(),
+                scale: 1 - 0.04 * u(), transformOrigin: "50% 50%",
               }}
             >
+              新的引导流程已上线
+            </Text>
+            <If when={open() || u() > 0.01}>
+              <Picker
+                emo={emo}
+                open={open}
+                still={still}
+                ms={Math.round(quick.duration * 1000)}
+                on={on}
+                swell={swell}
+                onMove={onPillMove}
+                onLeave={() => hx.set(null)}
+                onPick={(e, node) => void pick(e, node)}
+                nodes={emoNodes}
+                pillRef={(node) => pill.set(node)}
+                u={u}
+              />
+            </If>
+            <If when={open() && on() >= 0}>
               <View
-                ref={(node) => chipE.set(c().e, node)}
                 style={{
-                  opacity: c().landing ? 0 : 1,
-                  transitionProperty: "opacity", transitionDuration: 160,
+                  position: "absolute", bottom: "100%", marginBottom: 10,
+                  left: PICKER_PAD + on() * EMO + EMO / 2, translate: "-50% 0",
+                  paddingTop: 4, paddingBottom: 4, paddingLeft: 8, paddingRight: 8,
+                  borderRadius: 6, backgroundColor: RXN.slab, pointerEvents: "none",
+                  zIndex: 6,
                 }}
               >
-                <Emo e={c().e} play={landed() === c().e} still={still} />
+                <Text style={{ fontSize: 11, fontWeight: "400", color: RXN.onSlab }}>{emo[on()].label}</Text>
               </View>
-              <Count n={c().landing ? c().n - 1 : c().n} ink={c().mine ? mineInk : onFill()} />
-            </View>
-          )}
-        </Each>
-        <View ref={(node) => addWrap.set(node)} style={{ flexDirection: "row" }} {...pan.panHandlers}>
+            </If>
+          </View>
+
           <View
-            role="button"
-            accessibilityLabel="添加回应"
-            accessibilityState={{ expanded: open() }}
-            onPress={() => {
-              
-              if (suppressClick.current) { suppressClick.current = false; return; }
-              if (open()) hide(); else show();
-            }}
-            hoverStyle={{ scale: 1.06 }}
-            activeStyle={{ scale: 0.92 }}
             style={{
-              width: 36, height: 36, alignItems: "center", justifyContent: "center",
-              borderRadius: 999, backgroundColor: fill(),
-              scale: open() ? 1.06 : 1,
-              userSelect: "none",
-              transitionProperty: "colors, transform", transitionDuration: 160,
+              position: "relative", flexDirection: "row", flexWrap: "wrap",
+              alignItems: "center", gap: 8, minHeight: 36, marginTop: 4,
             }}
           >
-            <RxnIcons
-              name="face-slightly-smiling-plus"
-              size={18}
-              weight={2}
-              color={open() ? onFill() : mutedInk}
-            />
+            <Each of={chips()} key={(c) => c.e}>
+              {(c) => (
+                <View
+                  role="button"
+                  accessibilityLabel={`${c().e} ${c().n}`}
+                  accessibilityState={{ pressed: c().mine }}
+                  onPress={() => press(c().e)}
+                  activeStyle={{ scale: 0.92 }}
+                  style={{
+                    flexDirection: "row", alignItems: "center", gap: 8,
+                    height: 36, paddingLeft: 12, paddingRight: 16,
+                    borderRadius: 999, backgroundColor: fill(),
+                    ...(c().mine ? { boxShadow: mineEdge() } : {}),
+                    transitionProperty: "colors, shadow", transitionDuration: 160,
+                  }}
+                >
+                  <View
+                    ref={(node) => chipE.set(c().e, node)}
+                    style={{
+                      opacity: c().landing ? 0 : 1,
+                      transitionProperty: "opacity", transitionDuration: 160,
+                    }}
+                  >
+                    <Emo e={c().e} play={landed() === c().e} still={still} />
+                  </View>
+                  <Count n={c().n} ink={c().mine ? mineInk() : onFill()} />
+                </View>
+              )}
+            </Each>
+            <View ref={(node) => addWrap.set(node)} style={{ flexDirection: "row" }} {...pan.panHandlers}>
+              <View
+                role="button"
+                accessibilityLabel="添加回应"
+                accessibilityState={{ expanded: open() }}
+                onPress={() => {
+                  
+                  if (suppressClick.current) { suppressClick.current = false; return; }
+                  if (open()) hide(); else show();
+                }}
+                hoverStyle={{ scale: 1.06 }}
+                activeStyle={{ scale: 0.92 }}
+                style={{
+                  width: 36, height: 36, alignItems: "center", justifyContent: "center",
+                  borderRadius: 999, backgroundColor: fill(),
+                  scale: open() ? 1.06 : 1,
+                  userSelect: "none",
+                  transitionProperty: "colors, transform", transitionDuration: 160,
+                }}
+              >
+                <RxnIcons
+                  name="face-slightly-smiling-plus"
+                  size={18}
+                  weight={2}
+                  color={open() ? onFill() : mutedInk()}
+                />
+              </View>
+            </View>
           </View>
         </View>
       </View>

@@ -14,6 +14,7 @@ import { Scroll, Text, View, signal } from "nsh"
 import { CloseButton } from "../../../components/src/kit/kit-buttons"
 import { StyledButton } from "../../../components/src/kit/kit"
 import { FieldLabel, Input as KitInput } from "../../../components/src/kit/kit-forms"
+import { FOCUS_RING, MOTION_FEEDBACK } from "../../../components/src/kit/motion"
 import type { Face, Look, Shape } from "../data"
 import { COLORS, TEMPLATES } from "../data"
 import Avatar from "./Avatar"
@@ -117,7 +118,11 @@ export default function NewBotDialog(props: {
                       c === color()
                         ? "0 0 0 2px #F4F4F1, 0 0 0 4px #141414"
                         : undefined,
+                    ...MOTION_FEEDBACK,
                   }}
+                  hoverStyle={{ transform: [{ scale: 1.04 }] }}
+                  activeStyle={{ transform: [{ scale: 0.92 }] }}
+                  focusStyle={{ boxShadow: FOCUS_RING }}
                 />
               ))}
               {/* 自由选择颜色（带 ColorArea 与 ColorSlider 色相条） */}

@@ -25,13 +25,19 @@ import { CloseButton } from "./kit-buttons";
 type AlertStatus = "default" | "accent" | "success" | "warning" | "danger";
 
 /** 各档的默认图标与前景（indicator 与 title 同色，逐条对照 alert.css）。 */
-const ALERT_STATUS: Record<AlertStatus, { icon: IconsName; fg: string }> = {
-	default: { icon: "info", fg: T.foreground },
-	accent: { icon: "info", fg: T.accentSoftFg },
-	success: { icon: "circle-check", fg: T.successSoftFg },
-	warning: { icon: "triangle-alert", fg: T.warningSoftFg },
-	danger: { icon: "circle-x", fg: T.dangerSoftFg },
-};
+const ALERT_STATUS: Record<AlertStatus, { icon: IconsName; fg: string }> = new Proxy(
+	{} as Record<AlertStatus, { icon: IconsName; fg: string }>,
+	{
+		get: (_target, key) =>
+			({
+				default: { icon: "info", fg: T.foreground },
+				accent: { icon: "info", fg: T.accentSoftFg },
+				success: { icon: "circle-check", fg: T.successSoftFg },
+				warning: { icon: "triangle-alert", fg: T.warningSoftFg },
+				danger: { icon: "circle-x", fg: T.dangerSoftFg },
+			})[key as AlertStatus],
+	},
+);
 
 /** Alert：白底 px 16 py 12、行内 gap 16、圆角
  * 24 + surface 影；indicator = 图标 16（容器 p 4，可换 Spinner 或自定义
@@ -57,7 +63,7 @@ function Alert(props: {
 	width?: number;
 }) {
 	const status = props.status ?? "default";
-	const palette = ALERT_STATUS[status];
+	const palette = () => ALERT_STATUS[status];
 	return (
 		<View
 			style={{
@@ -78,13 +84,13 @@ function Alert(props: {
 			<View style={{ padding: space.x1 }}>
 				<If
 					when={props.loading === true}
-					else={<Icons name={props.indicator ?? palette.icon} size={16} color={palette.fg} />}
+					else={<Icons name={props.indicator ?? palette().icon} size={16} color={palette().fg} />}
 				>
-					<Spinner size={16} color={palette.fg} />
+					<Spinner size={16} color={palette().fg} />
 				</If>
 			</View>
 			<View style={{ flex: 1, alignItems: "flex-start" }}>
-				<Text style={{ fontSize: text.sm.size, lineHeight: 24, fontWeight: "500", color: palette.fg }}>
+				<Text style={{ fontSize: text.sm.size, lineHeight: 24, fontWeight: "500", color: palette().fg }}>
 					{props.title}
 				</Text>
 				<If when={props.description !== undefined}>
@@ -175,13 +181,15 @@ function AlertDemo() {
 // Meter / ProgressBar
 // ---------------------------------------------------------------------------
 
-const TRACK_COLORS: Record<string, string> = {
-	default: T.foreground,
-	accent: T.accent,
-	success: T.success,
-	warning: T.warning,
-	danger: T.danger,
-};
+const TRACK_KEYS = ["default", "accent", "success", "warning", "danger"];
+const trackColor = (name?: string): string =>
+	({
+		default: T.foreground,
+		accent: T.accent,
+		success: T.success,
+		warning: T.warning,
+		danger: T.danger,
+	})[name ?? "accent"] ?? T.accent;
 
 const TRACK_LABELS: Record<string, string> = {
 	default: "默认",
@@ -200,7 +208,7 @@ function Track(props: {
 	label?: string;
 	showValue?: boolean;
 }) {
-	const fill = TRACK_COLORS[props.color ?? "accent"];
+	const fill = () => trackColor(props.color);
 	const height = props.height ?? 8;
 	const value = props.value ?? 0;
 	return (
@@ -228,7 +236,7 @@ function Track(props: {
 								width: `${Math.min(100, Math.max(0, value * 100))}%`,
 								height,
 								borderRadius: 2,
-								backgroundColor: fill,
+								backgroundColor: fill(),
 							}}
 						/>
 					}
@@ -238,7 +246,7 @@ function Track(props: {
 							width: "40%",
 							height,
 							borderRadius: 2,
-							backgroundColor: fill,
+							backgroundColor: fill(),
 							animationName: "pulse",
 							animationDuration: "1.2s",
 							animationIterationCount: "infinite",
@@ -260,7 +268,7 @@ function MeterDemo() {
 			</DemoBlock>
 			<DemoBlock title="颜色">
 				<View style={{ width: 320, gap: space.x4 }}>
-					{Object.keys(TRACK_COLORS).map((color) => (
+					{TRACK_KEYS.map((color) => (
 						<Track value={0.7} color={color} label={TRACK_LABELS[color]} showValue />
 					))}
 				</View>
@@ -291,7 +299,7 @@ function ProgressBarDemo() {
 			</DemoBlock>
 			<DemoBlock title="颜色">
 				<View style={{ width: 320, gap: space.x4 }}>
-					{Object.keys(TRACK_COLORS).map((color) => (
+					{TRACK_KEYS.map((color) => (
 						<Track value={0.8} color={color} label={TRACK_LABELS[color]} showValue />
 					))}
 				</View>
@@ -306,7 +314,7 @@ function ProgressBarDemo() {
 
 function ProgressCircle(props: { value: number; size?: number; color?: string }) {
 	const size = props.size ?? 28;
-	const stroke = TRACK_COLORS[props.color ?? "accent"];
+	const stroke = trackColor(props.color);
 	const draw = (ctx: CanvasRenderingContext2D) => {
 		const r = size / 2 - 2;
 		ctx.lineWidth = 3;
@@ -338,7 +346,7 @@ function ProgressCircleDemo() {
 			</DemoBlock>
 			<DemoBlock title="颜色">
 				<View style={{ flexDirection: "row", gap: space.x4, alignItems: "center" }}>
-					{Object.keys(TRACK_COLORS).map((color) => (
+					{TRACK_KEYS.map((color) => (
 						<ProgressCircle value={0.7} color={color} />
 					))}
 				</View>
@@ -357,8 +365,7 @@ function Skeleton(props: { width?: number; height: number; circle?: boolean }) {
 			style={{
 				width: props.circle ? props.height : props.width,
 				height: props.height,
-				borderRadius: props.circle ? props.height / 2 : 4,
-				backgroundColor: "rgba(234,234,235,0.7)",
+				borderRadius: props.circle ? props.height / 2 : 4,								backgroundColor: T.defaultSoft,
 				animationName: "pulse",
 				animationDuration: "1.5s",
 				animationIterationCount: "infinite",

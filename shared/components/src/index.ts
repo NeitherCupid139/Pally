@@ -21,4 +21,3 @@ export * from "./GlassSwitch";
 export * from "./GlassPopover";
 export * from "./GlassMenu";
 export * from "./GlassSheet";
-export * from "./PrismaticBackground";

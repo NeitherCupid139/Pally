@@ -30,6 +30,7 @@ import {
 import { sleep, useIsDesktop } from "../lib"
 import { StyledButton } from "../../../components/src/kit/kit"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
+import { FOCUS_RING, MOTION_FEEDBACK } from "../../../components/src/kit/motion"
 import Avatar from "./Avatar"
 import { CustomColorPicker } from "./CustomColorPicker"
 import { Icons } from "../../../components/src/Icons"
@@ -452,6 +453,7 @@ export default function Onboarding(props: {
                       <View
                         onPress={() => lk.update((l) => ({ ...l, color: c }))}
                         role="button"
+                        accessibilityLabel={`颜色 ${c}`}
                         style={{
                           width: 22,
                           height: 22,
@@ -459,7 +461,11 @@ export default function Onboarding(props: {
                           backgroundColor: c,
                           borderWidth: c === lk().color ? 2 : 0,
                           borderColor: "#050505",
+                          ...MOTION_FEEDBACK,
                         }}
+                        hoverStyle={{ transform: [{ scale: 1.04 }] }}
+                        activeStyle={{ transform: [{ scale: 0.92 }] }}
+                        focusStyle={{ boxShadow: FOCUS_RING }}
                       />
                     ))}
                     <CustomColorPicker

@@ -170,23 +170,27 @@ const initials = (n: string) =>
 const NODE = "节点 07";
 
 
-const NOD = {
+const nodPalette = () => ({
   card: color.card,
   fillSlab: color.popover,
   fillOn: color.cardForeground,
-  
+
   fontUi: undefined as string | undefined,
   ink: color.foreground,
   ink3: color.popoverForeground,
   ink4: color.mutedForeground,
-  
-  inkRgb: [1, 3, 5].map((i) => parseInt(color.foreground.slice(i, i + 2), 16)).join(", "),
+
   paneEdge: color.border,
   wash: 0.06,
-} as const;
+});
+const NOD = new Proxy({} as ReturnType<typeof nodPalette>, {
+  get: (_target, key) => nodPalette()[key as keyof ReturnType<typeof nodPalette>],
+});
+const inkRgb = () =>
+  [1, 3, 5].map((i) => parseInt(color.foreground.slice(i, i + 2), 16)).join(", ");
 const fill = () => NOD.fillSlab ?? NOD.card;
 const onFill = () => NOD.fillOn ?? NOD.ink;
-const inkWash = (alpha: number) => `rgba(${NOD.inkRgb}, ${alpha})`;
+const inkWash = (alpha: number) => `rgba(${inkRgb()}, ${alpha})`;
 
 /* [Pally] 只取这五个字形，数据来自已生成的全量表；与 demos-icons.tsx 的
    `createIcons(ICONS)` 同一套画法（Canvas + Path2D / 苹果宿主走 SF Symbol）。 */
@@ -348,8 +352,8 @@ export function ActionNode(props: {
   const by = Math.min(ph, py + c);
 
   const put = (a: number, b: number, u: number) => a + (b - a) * u;
-  const hairline = `0 0 0 1px ${NOD.paneEdge}`;
-  const fontUi = NOD.fontUi ? { fontFamily: NOD.fontUi } : {};
+  const hairline = () => `0 0 0 1px ${NOD.paneEdge}`;
+  const fontUi = () => (NOD.fontUi ? { fontFamily: NOD.fontUi } : {});
 
   return (
     <View
@@ -360,7 +364,7 @@ export function ActionNode(props: {
         width: "max-content",
         paddingTop: AIR,
         paddingBottom: AIR,
-        ...fontUi,
+        ...fontUi(),
       }}
       onMouseEnter={() => on.set(true)}
       
@@ -386,7 +390,7 @@ export function ActionNode(props: {
           transitionDuration: 220,
           transitionTimingFunction: "cubic-bezier(0.24, 1.34, 0.38, 1)",
           
-          ...(stroke ? { boxShadow: hairline } : {}),
+          ...(stroke ? { boxShadow: hairline() } : {}),
         }}
       >
         <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
@@ -408,7 +412,7 @@ export function ActionNode(props: {
           </View>
           <Text
             
-            style={{ fontSize: 16, fontWeight: 500, letterSpacing: -0.16, color: onFill(), ...fontUi }}
+            style={{ fontSize: 16, fontWeight: 500, letterSpacing: -0.16, color: onFill(), ...fontUi() }}
           >
             {NODE}
           </Text>
@@ -417,7 +421,7 @@ export function ActionNode(props: {
 
         <Text
           
-          style={{ marginTop: 13, fontSize: 13, lineHeight: 19.5, color: NOD.ink3, ...fontUi }}
+          style={{ marginTop: 13, fontSize: 13, lineHeight: 19.5, color: NOD.ink3, ...fontUi() }}
         >
           读取讨论串，写出一份摘要，再发回它来源的那个频道。
         </Text>
@@ -446,7 +450,7 @@ export function ActionNode(props: {
               <CrewFace person={person} />
             </View>
           ))}
-          <Text style={{ marginLeft: 8, fontSize: 11, fontWeight: 500, color: NOD.ink4, ...fontUi }}>
+          <Text style={{ marginLeft: 8, fontSize: 11, fontWeight: 500, color: NOD.ink4, ...fontUi() }}>
             {`+${ON_STEP - CREW.length}`}
           </Text>
         </View>
@@ -519,7 +523,7 @@ export function ActionNode(props: {
                   borderRadius: 999,
                   backgroundColor: fill(),
                   cursor: "pointer",
-                  ...(stroke ? { boxShadow: hairline } : {}),
+                  ...(stroke ? { boxShadow: hairline() } : {}),
                   transitionProperty: "transform",
                   transitionDuration: 160,
                   transitionTimingFunction: "cubic-bezier(0.24, 1.34, 0.38, 1)",

@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 const VERSION = "1.102.0";
 const BASE = `https://unpkg.com/@lobehub/icons-static-svg@${VERSION}/icons`;
 
-/** 只收「智能体 / 模型厂商」这一组；MagneticSelect 当前用前七个。 */
+/** 只收「智能体 / 模型厂商」这一组；MagneticSelect 当前用前十九个。 */
 const IDS = [
 	"claudecode",
 	"codex",

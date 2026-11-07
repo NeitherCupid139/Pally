@@ -9,9 +9,11 @@
 //  1. CSS 的 `repeating-linear-gradient` 锯齿撕边与 CSS 条码在 NSH 里没有等价
 //     背景图，改用 `<Canvas>` 画三角齿与竖条（一次性绘制，不跑时钟）。
 //     `drop-shadow` 在 NSH 的 `filter` 里支持，保留原值。
-//  2. 原页面字体 DotGothic16 是 Google Fonts 的网点字，仓库不引入外部字体
-//     （AGENTS.md 铁律 7）：票面用系统日文字族 `Hiragino Sans`，字号 / 字距 /
-//     字重按原样式保留。
+//  2. 日文票面用随仓库本地打包的 DotGothic16（Google Fonts 的 16px 网点字，
+//     OFL 许可，见 assets/DotGothic16-OFL.txt）：`import` .ttf 由 NSH 在首帧前
+//     注册字族，不走网络，复刻热敏打印机的点阵效果。消费账单含简体中文，
+//     点阵字缺字会回落到普通字体，故 `data.font = "mono"` 切到等宽字族：
+//     中文等宽、数字对齐，仍是一张打印机小票。
 //  3. 小票是「纸张」主题，颜色来自纸本身（米白 / 墨色），不属于设计系统的
 //     `--stage-*` 舞台变量；这里作为内容色保留（同 kit-weather 的天空渐变）。
 //  4. 点线引导行用 `borderBottom` 的 `dotted` 档，虚线分隔用 `dashed` 档；
@@ -27,6 +29,7 @@ import {
 	type TextStyle,
 	type ViewStyle,
 } from "nsh";
+import DotGothic16 from "./assets/DotGothic16-Regular.ttf";
 
 // ---------------------------------------------------------------------------
 // 数据类型
@@ -48,7 +51,19 @@ export interface RcTax {
 	tax: number;
 }
 
+/** 票面固定文案的覆写（缺省为日文原件）；结账单等场景可整体换成中文。 */
+export interface RcLabels {
+	subtotal?: string;
+	total?: string;
+	paid?: string;
+	change?: string;
+	/** 税档行，缺省 `【label】amount （消費税 tax）`。 */
+	taxLine?: (row: RcTax) => string;
+}
+
 export interface RcData {
+	/** 票面字体：`dot`（默认，日文点阵）/ `mono`（等宽，中文账单）。 */
+	font?: "dot" | "mono";
 	store: string;
 	tagline: string;
 	address: string;
@@ -57,11 +72,12 @@ export interface RcData {
 	regNo: string;
 	items: RcItem[];
 	tax: RcTax[];
-	/** お預り（收受金额）。 */
-	paid: number;
+	/** お預り（收受金额）；省略时不渲染实收 / 找零段（消费汇总账单）。 */
+	paid?: number;
 	/** 结语，`\n` 分行。 */
 	message: string;
 	barcode: string;
+	labels?: RcLabels;
 }
 
 // ---------------------------------------------------------------------------
@@ -77,7 +93,8 @@ const RC = {
 	bar: "#222222",
 } as const;
 
-const FONT = "Hiragino Sans";
+const FONT = DotGothic16;
+const MONO_FONT = "monospace";
 const ZAG_H = 11;
 const ZAG_STEP = 12;
 
@@ -112,30 +129,54 @@ const RC_SHADE: ViewStyle = {
 };
 
 const RC_TEXT: TextStyle = {
-	fontFamily: FONT,
 	fontSize: 13,
 	lineHeight: 21,
 	letterSpacing: 0.5,
+	fontVariant: ["tabular-nums"],
 	color: RC.ink,
 };
 
+/** 字体按票种切换：日文原件用点阵字，消费账单用等宽字（CJK 覆盖全、数字对齐）。 */
+function makeStyles(fontFamily: string) {
+	const text: TextStyle = { ...RC_TEXT, fontFamily };
+	const sub: TextStyle = {
+		...text,
+		fontSize: 11,
+		lineHeight: 18,
+		opacity: 0.85,
+		textAlign: "center",
+	};
+	const store: TextStyle = {
+		...text,
+		fontSize: 20,
+		lineHeight: 30,
+		fontWeight: "bold",
+		letterSpacing: 2,
+		textAlign: "center",
+	};
+	const leftSub: TextStyle = { ...sub, textAlign: "left" };
+	const price: TextStyle = { ...text, textAlign: "right" };
+	const total: TextStyle = { ...text, fontSize: 17, lineHeight: 26, fontWeight: "bold" };
+	const bold: TextStyle = { ...text, fontWeight: "bold" };
+	const stars: TextStyle = {
+		...text,
+		fontSize: 10,
+		lineHeight: 16,
+		letterSpacing: 6,
+		opacity: 0.7,
+		textAlign: "center",
+	};
+	const barcodeNo: TextStyle = {
+		...text,
+		fontSize: 12,
+		lineHeight: 18,
+		letterSpacing: 6,
+		textAlign: "center",
+	};
+	return { text, store, sub, leftSub, price, total, bold, stars, barcodeNo };
+}
+
 const RC_CENTER: ViewStyle = { alignItems: "center" };
-const RC_STORE: TextStyle = {
-	...RC_TEXT,
-	fontSize: 20,
-	lineHeight: 30,
-	fontWeight: "bold",
-	letterSpacing: 4,
-	textAlign: "center",
-};
-const RC_SUB: TextStyle = {
-	...RC_TEXT,
-	fontSize: 11,
-	lineHeight: 18,
-	opacity: 0.85,
-	textAlign: "center",
-};
-const RC_LEFT_SUB: TextStyle = { ...RC_SUB, textAlign: "left" };
 
 const RC_DASHED: ViewStyle = {
 	height: 1.5,
@@ -153,27 +194,8 @@ const RC_LEADER: ViewStyle = {
 	borderBottomColor: RC.dotInk,
 	borderStyle: "dotted",
 };
-const RC_PRICE: TextStyle = { ...RC_TEXT, textAlign: "right" };
-const RC_TOTAL: TextStyle = { ...RC_TEXT, fontSize: 17, lineHeight: 26, fontWeight: "bold" };
-const RC_BOLD: TextStyle = { ...RC_TEXT, fontWeight: "bold" };
-
-const RC_STARS: TextStyle = {
-	...RC_TEXT,
-	fontSize: 10,
-	lineHeight: 16,
-	letterSpacing: 6,
-	opacity: 0.7,
-	textAlign: "center",
-};
 
 const RC_BARCODE: ViewStyle = { width: "100%", height: 52, marginTop: 12, marginBottom: 4 };
-const RC_BARCODE_NO: TextStyle = {
-	...RC_TEXT,
-	fontSize: 12,
-	lineHeight: 18,
-	letterSpacing: 6,
-	textAlign: "center",
-};
 
 // ---------------------------------------------------------------------------
 // Canvas：锯齿撕边与条码（原 CSS 的 repeating-linear-gradient）
@@ -223,19 +245,27 @@ const drawBarcode = (cx: CanvasRenderingContext2D, size: CanvasSize) => {
 // 组件
 // ---------------------------------------------------------------------------
 
-export function JapaneseReceipt(props: { data: RcData; testID?: string }) {
-	const data = props.data;
-	const subtotal = data.items.reduce((sum, item) => sum + item.price, 0);
-	const taxTotal = data.tax.reduce((sum, row) => sum + row.tax, 0);
-	const total = subtotal + taxTotal;
-	const change = data.paid - total;
-	const messageLines = data.message.split("\n");
+export type RcDataInput = RcData | (() => RcData);
+
+export function JapaneseReceipt(props: { data: RcDataInput; testID?: string }) {
+	/** 访问器让票面随数据源重算；静态调用方传对象即可。 */
+	const data = () => (typeof props.data === "function" ? props.data() : props.data);
+	const S = makeStyles(data().font === "mono" ? MONO_FONT : FONT);
+	const labels = () => data().labels ?? {};
+	const subtotal = () => data().items.reduce((sum, item) => sum + item.price, 0);
+	const taxTotal = () => data().tax.reduce((sum, row) => sum + row.tax, 0);
+	const total = () => subtotal() + taxTotal();
+	const change = () => (data().paid ?? 0) - total();
+	const taxLine = (row: RcTax) =>
+		(labels().taxLine ??
+			((r: RcTax) => `【${r.label}】${yen(r.amount)} （消費税 ${yen(r.tax)}）`))(row);
+	const messageLines = () => data().message.split("\n");
 
 	return (
 		<View
 			testID={props.testID ?? "japanese-receipt"}
 			role="group"
-			accessibilityLabel={`${data.store} 的收据`}
+			accessibilityLabel={`${data().store} 的收据`}
 			style={RC_WRAP}
 		>
 			<Canvas style={{ width: "100%", height: ZAG_H }} draw={drawZagTop} />
@@ -244,66 +274,64 @@ export function JapaneseReceipt(props: { data: RcData; testID?: string }) {
 				<View style={RC_SHADE} />
 
 				<View style={RC_CENTER}>
-					<Text style={RC_STORE}>{data.store}</Text>
-					<Text style={RC_SUB}>{data.tagline}</Text>
-					<Text style={RC_SUB}>{data.address}</Text>
-					<Text style={RC_SUB}>{data.tel}</Text>
+					<Text style={S.store}>{data().store}</Text>
+					<Text style={S.sub}>{data().tagline}</Text>
+					<Text style={S.sub}>{data().address}</Text>
+					<Text style={S.sub}>{data().tel}</Text>
 				</View>
 
 				<View style={RC_DASHED} />
-				<Text style={RC_LEFT_SUB}>{data.datetime}</Text>
-				<Text style={RC_LEFT_SUB}>{data.regNo}</Text>
+				<Text style={S.leftSub}>{data().datetime}</Text>
+				<Text style={S.leftSub}>{data().regNo}</Text>
 				<View style={RC_DASHED} />
 
-				<Each of={data.items} key={(item, i) => `${item.name}-${i}`}>
+				<Each of={data().items} key={(item, i) => `${item.name}-${i}`}>
 					{(item) => (
 						<View style={RC_ROW}>
-							<Text style={RC_TEXT}>{item().name}</Text>
+							<Text style={S.text}>{item().name}</Text>
 							<View style={RC_LEADER} />
-							<Text style={RC_PRICE}>{yen(item().price)}</Text>
+							<Text style={S.price}>{yen(item().price)}</Text>
 						</View>
 					)}
 				</Each>
 
 				<View style={RC_DASHED} />
 				<View style={RC_ROW}>
-					<Text style={RC_TEXT}>小計</Text>
+					<Text style={S.text}>{labels().subtotal ?? "小計"}</Text>
 					<View style={RC_LEADER} />
-					<Text style={RC_PRICE}>{yen(subtotal)}</Text>
+					<Text style={S.price}>{yen(subtotal())}</Text>
 				</View>
-				<Each of={data.tax} key={(row) => row.label}>
-					{(row) => (
-						<Text style={RC_SUB}>
-							{`【${row().label}】${yen(row().amount)} （消費税 ${yen(row().tax)}）`}
-						</Text>
-					)}
+				<Each of={data().tax} key={(row) => row.label}>
+					{(row) => <Text style={S.sub}>{taxLine(row())}</Text>}
 				</Each>
 				<View style={RC_ROW}>
-					<Text style={RC_TOTAL}>合計</Text>
+					<Text style={S.total}>{labels().total ?? "合計"}</Text>
 					<View style={RC_LEADER} />
-					<Text style={RC_TOTAL}>{yen(total)}</Text>
+					<Text style={S.total}>{yen(total())}</Text>
 				</View>
 
-				<View style={RC_DASHED} />
-				<View style={RC_ROW}>
-					<Text style={RC_TEXT}>お預り</Text>
-					<View style={RC_LEADER} />
-					<Text style={RC_PRICE}>{yen(data.paid)}</Text>
-				</View>
-				<View style={RC_ROW}>
-					<Text style={RC_TEXT}>お釣り</Text>
-					<View style={RC_LEADER} />
-					<Text style={RC_BOLD}>{yen(change)}</Text>
-				</View>
+				<If when={data().paid !== undefined}>
+					<View style={RC_DASHED} />
+					<View style={RC_ROW}>
+						<Text style={S.text}>{labels().paid ?? "お預り"}</Text>
+						<View style={RC_LEADER} />
+						<Text style={S.price}>{yen(data().paid ?? 0)}</Text>
+					</View>
+					<View style={RC_ROW}>
+						<Text style={S.text}>{labels().change ?? "お釣り"}</Text>
+						<View style={RC_LEADER} />
+						<Text style={S.bold}>{yen(change())}</Text>
+					</View>
+				</If>
 
-				<Text style={{ ...RC_STARS, marginTop: 10, marginBottom: 10 }}>★ ★ ★ ★ ★ ★ ★ ★</Text>
+				<Text style={{ ...S.stars, marginTop: 10, marginBottom: 10 }}>★ ★ ★ ★ ★ ★ ★ ★</Text>
 
-				<Each of={messageLines} key="index">
-					{(line) => <Text style={RC_SUB}>{line()}</Text>}
+				<Each of={messageLines()} key="index">
+					{(line) => <Text style={S.sub}>{line()}</Text>}
 				</Each>
 
 				<Canvas style={RC_BARCODE} draw={drawBarcode} />
-				<Text style={RC_BARCODE_NO}>{data.barcode}</Text>
+				<Text style={S.barcodeNo}>{data().barcode}</Text>
 			</View>
 
 			<Canvas style={{ width: "100%", height: ZAG_H }} draw={drawZagBottom} />

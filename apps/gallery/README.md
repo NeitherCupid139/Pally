@@ -13,6 +13,17 @@
 画廊本身**不是套件**：套件本体在 [`shared/components/src/kit/`](../../shared/components/src/kit/)，
 这里只是它的文档与展示壳。示例从新位置导入。
 
+## 深浅色
+
+侧栏顶行搜索框右侧有日 / 月按钮：按一下在白天（浅色）与晚上（深色）之间切换，
+所有组件与画廊外壳一起变。主题真源是 NSH 的 `colorScheme()`，切换走
+`setColorScheme`；`tokens.ts` 的 `color` 与套件 `kit.tsx` 的 `T` / `TShadow`
+都是读取时求值的 Proxy，所以内联样式会跟着当前档走。
+
+美术化组件保持自己的固定设计，不随主题变色：`WeatherCard` 的天空、
+`JapaneseReceipt` 的纸张、`BoardingPass` 的票面、`StockCard` 的深色行情卡、
+`SnapshotToolbar` 的深色舞台。
+
 ## 命令
 
 在仓库根（`./nsh` 路由器）或本目录里跑：
@@ -24,16 +35,16 @@ nsh build gallery      # = cd apps/gallery && nsh build        产出 bundle
 nsh test gallery       # = cd apps/gallery && nsh test         无头测试（文字与层级，不做视觉验证）
 ```
 
-`nsh test` 跑同目录的 `App.test.tsx`（17 项：首屏清单与页面、平台过滤换档与双形态 tab、
+`nsh test` 跑同目录的 `App.test.tsx`（17 项：首屏清单与页面、预览尺寸切换与双形态页、
 ⌘K 跳转、点侧栏换页、ActionNode 悬停展开、EmojiReactions 选择器与反应条、
 MagneticSelect 改选、ContextMeter 折叠与占比、DynamicIsland 开合与内层按钮、
 Carousel 页转盘、InputOTP 页动效变体的两条路径、StepPlayer 走步与回卷、
-WeatherCard 预报日切换、CryptoChart 周期切换、SnapshotToolbar 菜单与截图变形、
-BoardingPass 状态切换与值机状态机、JapaneseReceipt 票面数据）。
+WeatherCard 预报日切换、StockCard 周期切换、SnapshotToolbar 菜单与截图变形、
+BoardingPass 状态切换与值机状态机、JapaneseReceipt 消费账单按日期重算商品 / 合计 / 结语 / 条码）。
 
 ## 套件分层
 
-侧栏是**一份合并清单**（`src/nav.ts` 的 `CATEGORY_NAV`，100 条 / 15 个分类），摊平后
+侧栏是**一份合并清单**（`src/nav.ts` 的 `CATEGORY_NAV`，99 条 / 15 个分类），摊平后
 **不分组、按 label 字母序**：
 
 | 分类 | 条数 |
@@ -42,7 +53,7 @@ BoardingPass 状态切换与值机状态机、JapaneseReceipt 票面数据）。
 | 表单 | 20 |
 | 控件 | 8 |
 | 数据展示 | 7 |
-| 布局 | 6 |
+| 布局 | 5 |
 | 媒体 | 3 |
 | 导航 | 10 |
 | 反馈 | 7 |
@@ -56,24 +67,22 @@ BoardingPass 状态切换与值机状态机、JapaneseReceipt 票面数据）。
 
 每个条目一个文档页（`src/pages.ts` 按同一批 id 生成一句话描述，正文只有内嵌的活示例）：
 
-- **双形态组件**（桌面与移动同一颗组件）只占一条，页面右上角出「桌面 / 移动」tab；
-  条目的 `mobile` 指针指向它的 `m-*` 移动页。这类共 31 条。
-- **移动专属**（`m-*`，共 7 条：LinkButton / ControlField / ListGroup / SkeletonGroup /
-  BottomSheet / Text / PressableFeedback）与**桌面专属**（其余 58 条）各自单条出现，不出 tab。
-- **Icons、ActionNode、ContextMeter、DynamicIsland、EmojiReactions、MagneticSelect、StepPlayer、WeatherCard 与 CryptoChart** 是桌面与移动同一张页（`platform: "common"`），标「共通」但不出形态 tab。
+清单**不按平台分档**：桌面专属（`kit-*` 里的单形态组件）、移动专属（`m-*`）与双形态
+组件**都在同一份清单里**，没有平台 badge，也没有平台过滤。
 
-侧栏顶部是**平台过滤选择器**（桌面 / 移动 / 共通）：选哪档，清单就只剩该档条目，行尾
-badge 与过滤同源（`platformOf`：`m-*` = 移动、有 `mobile` 指针 = 共通、显式 `platform`
-优先、其余 = 桌面）。
+- **双形态组件**（桌面与移动同一颗组件，共 31 条）只占一条，条目的 `mobile` 指针指向
+  它的 `m-*` 移动页：侧栏切到「移动」时页面换到那张移动页，切回「桌面」换回来。
+- 没有 `mobile` 指针的条目（单形态组件、Icons 这类两平台同一张页的）在同一页上
+  按窄栏重排。
 
 ## 两栏从哪来
 
 | 区域 | 宽度 | 内容 |
 | --- | --- | --- |
-| 侧栏 `src/Sidebar.tsx` | 268 | 顶行 ⌘K 搜索（铺满）、平台过滤选择器、过滤后的组件清单（行尾带平台档 badge） |
-| 面板 `src/PagePanel.tsx` | 自适应，正文上限 760 | 面包屑顶栏、h1、操作行、导语、示例、链接卡片 |
+| 侧栏 `src/Sidebar.tsx` | 268 | 顶行 ⌘K 搜索（铺满）、预览尺寸切换（桌面 / 移动）、整份组件清单 |
+| 面板 `src/PagePanel.tsx` | 自适应，桌面档正文上限 760 / 移动档 402 | 面包屑顶栏、h1、操作行、导语、示例、链接卡片 |
 
-正文左右内边距：面板宽 − 760 后居中分摊（至少 24，见 `App.tsx` 的 `contentInset`）。
+正文左右内边距：面板宽 − 当前档正文宽度后居中分摊（至少 24，见 `App.tsx` 的 `contentInset`）。
 
 ## 图标：苹果宿主用 SF Symbols，其余画 lucide
 
@@ -101,11 +110,9 @@ badge 与过滤同源（`platformOf`：`m-*` = 移动、有 `mobile` 指针 = �
 
 | 交互 | 在哪 | 行为 |
 | --- | --- | --- |
-| 平台过滤 | `Sidebar.tsx` + `App.tsx` | 选择器换档（桌面 / 移动 / 共通）→ 侧栏清单只留该档条目、页面跳到该档首个组件（字母序首个），面包屑跟着换组名 |
-| 桌面 / 移动切换 | `PagePanel.tsx` + `App.tsx` | **双形态组件页右上角**的自绘分段 tab（静态双树 + `<If>`）：条目的 `mobile` 指针（nav.ts）指到 `m-*` 移动页，切形态只换页面内容、侧栏高亮不动；移动 / 桌面专属组件没有这个 tab |
+| 预览尺寸（桌面 / 移动） | `Sidebar.tsx` + `App.tsx` | 侧栏顶部的自绘分段 tab：只换右侧文档面板的渲染宽度（桌面档正文上限 760、移动档 402 窄栏）——清单、当前页与高亮都不动；有 `mobile` 指针的条目换到它的 `m-*` 移动页，其余在同一页上按窄栏重排 |
 | 切页 | `App.tsx` | 侧栏、⌘K 都走同一个 `navigate` |
-| ⌘K 搜索 | `overlays.tsx` | `Dialog` 模态层，输入过滤（当前平台档的条目），↑↓ 选择、↵ 打开、esc 关闭；点背景幕也关闭（Dialog 默认行为） |
-| 平台过滤选择器 | `overlays.tsx` + `Sidebar.tsx` | **自绘下拉**：触发钮与条目全是 `Button.onPress`；菜单由 `KitPopover`（层 1 `Overlay`）承载——根 surface 顶层、点面板与触发器以外的区域或 ESC 都收起（再点触发钮仍是开合），选中项打勾 |
+| ⌘K 搜索 | `overlays.tsx` | `Dialog` 模态层，输入过滤（整份清单，不按平台收窄），↑↓ 选择、↵ 打开、esc 关闭；点背景幕也关闭（Dialog 默认行为） |
 | 图标总表 | `src/demos-icons.tsx`（侧栏「Icons」） | 铺开 `shared/components/src/icons-data.ts` 的全部 1908 个字形 + 实心品牌标（按名字字母序），点一格 `Clipboard.writeText` 复制图标名，1.6s 高亮后还原；宿主注册了 `PallySFSymbol` 时命中的那批显示系统符号（分流同 `Icons`）。网格交给 `<List>` 原生虚拟化（列数按窗口宽 4 / 3 / 2，`estimatedItemSize` 38，自己的滚动框 320–560 高）：只有视口附近的 cell 真的挂载 / 有 `<Canvas>`，格子复用后按 `item()` 现读重绘 |
 | 复制 | `PagePanel.tsx` | `Clipboard.writeText`（标题 / 描述 / 导语拼成 markdown），1.6s 后标签从「已复制」回到「复制」 |
 | 取色 | `shared/components/src/kit/kit-colors.tsx` | ColorPicker 弹层里三段是**同一份 HSV 状态**：点色板把该 hex 反解回 `hue/sat/val`（`hexToHsv`），拖色域改 `sat` 与 `val`，拖色带改 `hue`；色域 / 色带走 `PanResponder` 真拖拽（拇指 `pointerEvents: "none"`），选中态与拇指位置一律传访问器 |
@@ -117,22 +124,22 @@ badge 与过滤同源（`platformOf`：`m-*` = 移动、有 `mobile` 指针 = �
 ```
 App.tsx                   # 两栏装配 + 状态 + 快捷键（⌘K / ↑↓ / ↵ / esc）
 src/ui.tsx                # 按钮 / 卡片 / kbd / 分隔线 / 徽章
-src/nav.ts                # 套件合并清单（双形态条目带 mobile 指针；platformOf 推导平台档与过滤）
+src/nav.ts                # 套件合并清单（双形态条目带 mobile 指针；Preview = 预览尺寸）
 src/pages.ts              # 组件文档页（按 id 生成：描述）
 src/demos.tsx             # 示例注册表（套件页从 shared/components/src/kit/ 导入 *Demo）
 src/demos-icons.tsx       # Icons 页：全量字形总表（点一格复制图标名）
 src/ActionNode.tsx        # 折进角里的四个操作 + 活示例
-src/Carousel.tsx          # 转盘卡片环 / 拖转与惯性（CarouselDemo 挂在 Carousel 页尾）
+src/Carousel.tsx          # 转盘卡片环 / 拖转与惯性（Carousel 页只上这个转盘变体）
 src/ContextMeter.tsx      # 上下文点阵 / 涟漪折叠（含 ContextMeterDemo）
 src/DynamicIsland.tsx     # 灵动岛胶囊开合 / 四张活活动（含 DynamicIslandDemo）
 src/EmojiReactions.tsx    # 消息变选择器 + 反应飞行 + 活示例
-src/CryptoChartDemo.tsx   # 种子数据 + 活示例
+src/StockCardDemo.tsx   # 种子数据 + 活示例
 src/MagneticSelect.tsx    # 选中项把周围圆盘推开（含 MagneticSelectDemo）
 src/OneTimeCode.tsx       # 验证码融成胶囊 / 错码排空（OneTimeCodeDemo 挂在 InputOTP 页尾）
 src/StepPlayer.tsx        # 圆点步进长条 / 单步推进与尾波（含 StepPlayerDemo）
-src/Sidebar.tsx           # 左栏
-src/PagePanel.tsx         # 中间面板（面包屑顶栏 + 正文 + 形态 tab）
-src/overlays.tsx          # ⌘K 面板、平台过滤选择器
+src/Sidebar.tsx           # 左栏（整份清单 + 预览尺寸切换）
+src/PagePanel.tsx         # 中间面板（面包屑顶栏 + 正文，宽度按预览尺寸）
+src/overlays.tsx          # ⌘K 面板
 App.test.tsx              # 无头测试（17 项）
 tsconfig.json             # extends .nsh/tsconfig.json（生成物）
 nsh.json                  # app 元数据（id dev.pally.gallery，锁浅色外观；clipboard 供复制按钮，network.hosts 供演示图源，openUrl 供演示外链）
@@ -161,10 +168,10 @@ import { Avatar, Card } from "../../../shared/components/src/kit/kit-display";
 - `kit-colors.tsx`：ColorArea、ColorSlider、ColorSwatch、`hexToHsv` / `hsvToHex`；
 - `kit-interactive.tsx`：Carousel、Flashcard、Timer、Celebration；
 - `kit-charts.tsx`：ChartFrame、CartesianChart、RadarChart、RadialChart、ShadcnPieChart，以及对齐 shadcn/ui 的 70 款具名图表导出（`AreaChart*` / `BarChart*` / `LineChart*` / `PieChart*` / `RadarChart*` / `RadialChart*` / `Tooltip*`）；
-- `kit-crypto.tsx`：CryptoChart（+ `CcCandle` / `CcPeriod`）；
+- `kit-stock.tsx`：StockCard（+ `StockCandle` / `StockPeriod`）；
 - `kit-snapshot.tsx`：SnapshotToolbar（+ `SN_MOTION` / `SN_EASE` / `SN_STAGE`）；
 - `kit-boarding.tsx`：BoardingPass（+ `BP_MOTION` / `BP_EASE` / `BP_STAGE`）；
-- `kit-receipt.tsx`：JapaneseReceipt（+ `RcData` / `RcItem` / `RcTax`）；
+- `kit-receipt.tsx`：JapaneseReceipt（+ `RcData` / `RcItem` / `RcTax` / `RcLabels`；日文票面用本地打包的 DotGothic16 网点字，消费账单用等宽字族；`data` 可传对象或访问器，传访问器时票面随数据源重算）；
 - `kit-charts-data.ts`：MONTHS_ROW、RADAR_ROW、BROWSER_ROW、DAILY_ROW、ACTIVITY_ROW 等基础数据集；
 - `kit-bot.tsx`：Bot（矢量画的形象组件，待机动画与固定表情档）（+ `BOT_EXPRESSIONS`）；
 - `kit-map.tsx`：MapView（+ `MapMarkerData`）；

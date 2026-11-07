@@ -34,7 +34,6 @@ import { CloseButton } from "./kit-buttons";
 import { Alert } from "./kit-feedback";
 import { Checkbox, FieldLabel, Input } from "./kit-forms";
 import { Link } from "./kit-navigation";
-import { PrismaticBackground, shaderSupported } from "../PrismaticBackground";
 
 // ---------------------------------------------------------------------------
 // Chip / TagGroup / Badge
@@ -42,12 +41,15 @@ import { PrismaticBackground, shaderSupported } from "../PrismaticBackground";
 
 type ChipColor = "accent" | "success" | "warning" | "danger" | "default";
 
-const CHIP_PALETTE: Record<ChipColor, { solid: [string, string]; softBg: string; fg: string }> = {
-	accent: { solid: [T.accent, T.accentFg], softBg: T.accentSoft, fg: T.accentSoftFg },
-	success: { solid: [T.success, T.foreground], softBg: T.successSoft, fg: T.successSoftFg },
-	warning: { solid: [T.warning, T.foreground], softBg: T.warningSoft, fg: T.warningSoftFg },
-	danger: { solid: [T.danger, T.dangerFg], softBg: T.dangerSoft, fg: T.dangerSoftFg },
-	default: { solid: [T.defaultBg, T.foreground], softBg: T.defaultSoft, fg: T.foreground },
+const chipPalette = (name: ChipColor): { solid: [string, string]; softBg: string; fg: string } => {
+	const palette: Record<ChipColor, { solid: [string, string]; softBg: string; fg: string }> = {
+		accent: { solid: [T.accent, T.accentFg], softBg: T.accentSoft, fg: T.accentSoftFg },
+		success: { solid: [T.success, T.foreground], softBg: T.successSoft, fg: T.successSoftFg },
+		warning: { solid: [T.warning, T.foreground], softBg: T.warningSoft, fg: T.warningSoftFg },
+		danger: { solid: [T.danger, T.dangerFg], softBg: T.dangerSoft, fg: T.dangerSoftFg },
+		default: { solid: [T.defaultBg, T.foreground], softBg: T.defaultSoft, fg: T.foreground },
+	};
+	return palette[name];
 };
 
 /** chip：圆角 16、px 8 py 2、12 medium；soft 档 soft 底 + soft-foreground。 */
@@ -62,8 +64,12 @@ function Chip(props: {
 	closable?: boolean;
 	onClose?: () => void;
 }) {
-	const entry = CHIP_PALETTE[props.color ?? "default"];
-	const [bg, fg] = props.solid ? entry.solid : [props.soft ? entry.softBg : T.defaultBg, entry.fg];
+	const entry = () => chipPalette(props.color ?? "default");
+	const bg = () => {
+		const palette = entry();
+		return props.solid ? palette.solid[0] : props.soft ? palette.softBg : T.defaultBg;
+	};
+	const fg = () => (props.solid ? entry().solid[1] : entry().fg);
 	const px = props.size === "sm" ? 4 : props.size === "lg" ? 12 : 8;
 	const font = props.size === "lg" ? text.sm.size : text.xs.size;
 	return (
@@ -75,14 +81,14 @@ function Chip(props: {
 				borderRadius: 16,
 				paddingHorizontal: px,
 				paddingVertical: props.size === "lg" ? 4 : 2,
-				backgroundColor: bg,
+				backgroundColor: bg(),
 				alignSelf: "flex-start",
 			}}
 		>
 			<If when={!!props.icon}>
-				<Icons name={props.icon ?? "check"} size={12} color={fg} />
+				<Icons name={props.icon ?? "check"} size={12} color={fg()} />
 			</If>
-			<Text style={{ fontSize: font, fontWeight: "500", lineHeight: 20, color: fg }}>
+			<Text style={{ fontSize: font, fontWeight: "500", lineHeight: 20, color: fg() }}>
 				{props.children}
 			</Text>
 			<If when={props.closable}>
@@ -92,7 +98,7 @@ function Chip(props: {
 					style={{ width: 16, height: 16, alignItems: "center", justifyContent: "center", borderRadius: 8 }}
 					hoverStyle={{}}
 				>
-					<Icons name="x" size={12} color={fg} />
+					<Icons name="x" size={12} color={fg()} />
 				</Button>
 			</If>
 		</View>
@@ -183,32 +189,35 @@ type BadgeSize = "sm" | "md" | "lg";
 type BadgePlacement = "top-right" | "top-left" | "bottom-right" | "bottom-left";
 
 /** color × variant → [bg, fg]，逐条对照 badge.css 的 compound variants。 */
-const BADGE_PALETTE: Record<BadgeColor, Record<BadgeVariant, [string, string]>> = {
-	accent: {
-		primary: [T.accent, T.accentFg],
-		secondary: [T.defaultBg, T.accentSoftFg],
-		soft: [T.accentSoft, T.accentSoftFg],
-	},
-	default: {
-		primary: [T.defaultBg, T.foreground],
-		secondary: [T.defaultBg, T.foreground],
-		soft: [T.defaultSoft, T.foreground],
-	},
-	success: {
-		primary: [T.success, T.successFg],
-		secondary: [T.defaultBg, T.successSoftFg],
-		soft: [T.successSoft, T.successSoftFg],
-	},
-	warning: {
-		primary: [T.warning, T.warningFg],
-		secondary: [T.defaultBg, T.warningSoftFg],
-		soft: [T.warningSoft, T.warningSoftFg],
-	},
-	danger: {
-		primary: [T.danger, T.dangerFg],
-		secondary: [T.defaultBg, T.dangerSoftFg],
-		soft: [T.dangerSoft, T.dangerSoftFg],
-	},
+const badgePair = (color: BadgeColor, variant: BadgeVariant): [string, string] => {
+	const palette: Record<BadgeColor, Record<BadgeVariant, [string, string]>> = {
+		accent: {
+			primary: [T.accent, T.accentFg],
+			secondary: [T.defaultBg, T.accentSoftFg],
+			soft: [T.accentSoft, T.accentSoftFg],
+		},
+		default: {
+			primary: [T.defaultBg, T.foreground],
+			secondary: [T.defaultBg, T.foreground],
+			soft: [T.defaultSoft, T.foreground],
+		},
+		success: {
+			primary: [T.success, T.successFg],
+			secondary: [T.defaultBg, T.successSoftFg],
+			soft: [T.successSoft, T.successSoftFg],
+		},
+		warning: {
+			primary: [T.warning, T.warningFg],
+			secondary: [T.defaultBg, T.warningSoftFg],
+			soft: [T.warningSoft, T.warningSoftFg],
+		},
+		danger: {
+			primary: [T.danger, T.dangerFg],
+			secondary: [T.defaultBg, T.dangerSoftFg],
+			soft: [T.dangerSoft, T.dangerSoftFg],
+		},
+	};
+	return palette[color][variant];
 };
 
 /** min 高与圆角：CSS 原值（sm 12 / md 24 / lg 16）都 ≥ min 高的一半，渲染时
@@ -245,49 +254,53 @@ function Badge(props: {
 	style?: ViewStyle;
 }) {
 	const dims = BADGE_SIZES[props.size ?? "md"];
-	const [bg, fg] = BADGE_PALETTE[props.color ?? "default"][props.variant ?? "primary"];
+	const bg = () => badgePair(props.color ?? "default", props.variant ?? "primary")[0];
+	const fg = () => badgePair(props.color ?? "default", props.variant ?? "primary")[1];
 	const dot = props.children === undefined && !props.icon;
 	const placement = props.placement ?? "top-right";
 	const quarter = dims.min / 4;
-	const style: ViewStyle = {
-		position: props.standalone ? "relative" : "absolute",
-		zIndex: 1,
-		flexDirection: "row",
-		alignItems: "center",
-		justifyContent: "center",
-		gap: 2,
-		borderRadius: dot ? dims.min / 2 : dims.radius,
-		borderWidth: 1,
-		borderColor: T.background,
-		backgroundColor: bg,
-		...props.style,
+	const style = (): ViewStyle => {
+		const next: ViewStyle = {
+			position: props.standalone ? "relative" : "absolute",
+			zIndex: 1,
+			flexDirection: "row",
+			alignItems: "center",
+			justifyContent: "center",
+			gap: 2,
+			borderRadius: dot ? dims.min / 2 : dims.radius,
+			borderWidth: 1,
+			borderColor: T.background,
+			backgroundColor: bg(),
+			...props.style,
+		};
+		if (!props.standalone && !props.style?.position) {
+			if (placement.startsWith("top")) next.top = -quarter;
+			else next.bottom = -quarter;
+			if (placement.endsWith("right")) next.right = -quarter;
+			else next.left = -quarter;
+		}
+		if (dot) {
+			next.width = dims.min;
+			next.height = dims.min;
+		} else {
+			next.minWidth = dims.min;
+			next.minHeight = dims.min;
+			next.paddingHorizontal = 2;
+		}
+		return next;
 	};
-	if (!props.standalone && !props.style?.position) {
-		if (placement.startsWith("top")) style.top = -quarter;
-		else style.bottom = -quarter;
-		if (placement.endsWith("right")) style.right = -quarter;
-		else style.left = -quarter;
-	}
-	if (dot) {
-		style.width = dims.min;
-		style.height = dims.min;
-	} else {
-		style.minWidth = dims.min;
-		style.minHeight = dims.min;
-		style.paddingHorizontal = 2;
-	}
 	return (
-		<View style={style}>
+		<View style={style()}>
 			<If when={!dot}>
 				<If
 					when={!!props.icon}
 					else={
-						<Text style={{ fontSize: dims.font, fontWeight: "500", lineHeight: dims.line, color: fg }}>
+						<Text style={{ fontSize: dims.font, fontWeight: "500", lineHeight: dims.line, color: fg() }}>
 							{props.children ?? ""}
 						</Text>
 					}
 				>
-					<Icons name={props.icon ?? "bell"} size={dims.font} color={fg} />
+					<Icons name={props.icon ?? "bell"} size={dims.font} color={fg()} />
 				</If>
 			</If>
 		</View>
@@ -395,22 +408,34 @@ function BadgeDemo() {
 type AvatarColor = "default" | "accent" | "success" | "warning" | "danger";
 
 /** color → fallback 文字色（`--{color}-soft-foreground`；default = eclipse 前景）。 */
-const AVATAR_FG: Record<AvatarColor, string> = {
-	default: T.foreground,
-	accent: T.accentSoftFg,
-	success: T.successSoftFg,
-	warning: T.warningSoftFg,
-	danger: T.dangerSoftFg,
-};
+const AVATAR_FG: Record<AvatarColor, string> = new Proxy(
+	{} as Record<AvatarColor, string>,
+	{
+		get: (_target, key) =>
+			({
+				default: T.foreground,
+				accent: T.accentSoftFg,
+				success: T.successSoftFg,
+				warning: T.warningSoftFg,
+				danger: T.dangerSoftFg,
+			})[key as AvatarColor],
+	},
+);
 
 /** soft 档 fallback 底色（`--{color}-soft`）。 */
-const AVATAR_SOFT_BG: Record<AvatarColor, string> = {
-	default: T.defaultSoft,
-	accent: T.accentSoft,
-	success: T.successSoft,
-	warning: T.warningSoft,
-	danger: T.dangerSoft,
-};
+const AVATAR_SOFT_BG: Record<AvatarColor, string> = new Proxy(
+	{} as Record<AvatarColor, string>,
+	{
+		get: (_target, key) =>
+			({
+				default: T.defaultSoft,
+				accent: T.accentSoft,
+				success: T.successSoft,
+				warning: T.warningSoft,
+				danger: T.dangerSoft,
+			})[key as AvatarColor],
+	},
+);
 
 /** 三档尺寸（size-8/10/12）与 fallback 字号（text-xs/sm/base）。 */
 const AVATAR_SIZE = { sm: 32, md: 40, lg: 48 } as const;
@@ -485,7 +510,7 @@ function Avatar(props: {
 				? text.xs.size
 				: text.sm.size
 			: AVATAR_FONT[props.size ?? "md"]);
-	const fg = AVATAR_FG[props.color ?? "default"];
+	const fg = () => AVATAR_FG[props.color ?? "default"];
 	const soft = props.variant === "soft";
 	// 图片加载态只服务 delayMs 的放行判断（无延迟时 fallback 恒在、被图盖住）。
 	const loaded = signal(false);
@@ -531,7 +556,7 @@ function Avatar(props: {
 									style={{
 										fontSize: AVATAR_FONT[props.size ?? "md"],
 										fontWeight: "500",
-										color: fg,
+										color: fg(),
 									}}
 								>
 									{props.children ?? ""}
@@ -539,7 +564,7 @@ function Avatar(props: {
 							</If>
 						}
 					>
-						<Icons name={props.icon ?? "user"} size={16} color={fg} />
+						<Icons name={props.icon ?? "user"} size={16} color={fg()} />
 					</If>
 				</View>
 			</If>
@@ -892,12 +917,18 @@ const CARD_IMG = {
 
 /** 四档语义底色（card.css 为准：default = surface 白——文档散文的
  * 「default=surface-secondary」是笔误）。 */
-const CARD_BG = {
-	transparent: "transparent",
-	default: T.surface,
-	secondary: T.surfaceSecondary,
-	tertiary: T.surfaceTertiary,
-} as const;
+const CARD_BG = new Proxy(
+	{} as Record<"transparent" | "default" | "secondary" | "tertiary", string>,
+	{
+		get: (_target, key) =>
+			({
+				transparent: "transparent",
+				default: T.surface,
+				secondary: T.surfaceSecondary,
+				tertiary: T.surfaceTertiary,
+			})[key as "transparent" | "default" | "secondary" | "tertiary"],
+	},
+);
 
 /** Card：flex col gap 12 p 16、圆角 min(32, radius-3xl)=24、
  * surface 影（transparent 档无底无影）；row = 横向布局（md:flex-row）；图片
@@ -928,8 +959,8 @@ function Card(props: {
 				borderRadius: 24,
 				backgroundColor: CARD_BG[variant],
 				borderWidth: variant === "transparent" ? undefined : 1,
-				borderColor: variant === "transparent" ? undefined : "rgba(0,0,0,0.05)",
-				boxShadow: variant === "transparent" ? undefined : "0 0 1px 0 rgba(0,0,0,0.06)",
+				borderColor: variant === "transparent" ? undefined : T.surfaceSeparator,
+				boxShadow: variant === "transparent" ? undefined : TShadow.surface,
 				alignSelf: "flex-start",
 				...props.style,
 			}}
@@ -1459,76 +1490,6 @@ function SurfaceDemo() {
 	);
 }
 
-function PrismaticBackgroundDemo() {
-	const speed = signal(1.0);
-	const intensity = signal(1.0);
-	const paused = signal(false);
-
-	return (
-		<View style={{ gap: space.x5 }}>
-			<DemoBlock title="全息棱镜着色器背景（纯 WGSL GPU 着色器）">
-				<View style={{ gap: space.x4 }}>
-					{/* 运行时拦截：没有 `<Shader>` 元素时着色器根本不执行，先说清楚再给空框 */}
-					<If when={!shaderSupported}>
-						<Alert
-							status="warning"
-							title="当前 NSH 运行时没有 <Shader> 元素"
-							description="v0.3.0 发布版早于 PR #517；需用 nsh.dev/install.sh 的 --source 从 main 构建运行后，WGSL 才会真正下发 GPU。"
-						/>
-					</If>
-					{/* 控制行 */}
-					<View style={{ flexDirection: "row", alignItems: "center", gap: space.x3, flexWrap: "wrap" }}>
-						<Text style={{ fontSize: text.sm.size, color: T.muted, fontWeight: "500" }}>流速:</Text>
-						{[0.5, 1.0, 2.0].map((s) => (
-							<StyledButton
-								size="sm"
-								variant={speed() === s ? 0 : 1}
-								label={`${s}x`}
-								onPress={() => speed.set(s)}
-							/>
-						))}
-						<View style={{ width: 1, height: 16, backgroundColor: T.border }} />
-						<Text style={{ fontSize: text.sm.size, color: T.muted, fontWeight: "500" }}>光强:</Text>
-						{[0.6, 1.0, 1.4].map((i) => (
-							<StyledButton
-								size="sm"
-								variant={intensity() === i ? 0 : 1}
-								label={`${i}x`}
-								onPress={() => intensity.set(i)}
-							/>
-						))}
-						<View style={{ width: 1, height: 16, backgroundColor: T.border }} />
-						<StyledButton
-							size="sm"
-							variant={paused() ? 0 : 1}
-							label={paused() ? "继续播放" : "暂停"}
-							onPress={() => paused.set(!paused())}
-						/>
-					</View>
-
-					{/* 效果展示视口（纯粹着色器背景，无前景卡片干扰） */}
-					<View
-						style={{
-							width: "100%",
-							height: 380,
-							borderRadius: 24,
-							overflow: "hidden",
-							boxShadow: TShadow.overlay,
-						}}
-					>
-						<PrismaticBackground
-							speed={speed}
-							intensity={intensity}
-							paused={paused}
-							style={{ width: "100%", height: 380 }}
-						/>
-					</View>
-				</View>
-			</DemoBlock>
-		</View>
-	);
-}
-
 function ToolbarDemo() {
 	const iconRow = (
 		<>
@@ -1738,11 +1699,8 @@ type TableColumnSpec = {
 	paddingEnd?: number;
 };
 
-/** 行分隔线 = --separator-tertiary/50；行 hover / 选中 = 半透明白——CSS 把行内
- * 单元格底色换成 surface/40 与 surface/10，白卡上呈「变灰」。 */
-const TABLE_ROW_LINE = "rgba(212,212,216,0.5)";
-const TABLE_HOVER_BG = "rgba(255,255,255,0.4)";
-const TABLE_SELECTED_BG = "rgba(255,255,255,0.1)";
+/** 行分隔线 = --separator-tertiary；行 hover / 选中 = 半透明前景——深浅两档
+ * 都由令牌给，白卡与深卡上分别呈「变灰 / 变亮」。 */
 /** 圆角：根 = min(32px, --radius(8px)×2.5)；白卡与次级表头 = min(32px, --radius-2xl)。 */
 const TABLE_ROOT_RADIUS = 20;
 const TABLE_CARD_RADIUS = 16;
@@ -1931,14 +1889,14 @@ function TableRow(props: {
 				alignItems: "stretch",
 				backgroundColor: secondary ? "transparent" : T.surface,
 				borderBottomWidth: props.last ? 0 : 1,
-				borderBottomColor: TABLE_ROW_LINE,
+				borderBottomColor: T.separatorTertiary,
 				borderTopLeftRadius: !secondary && props.first ? TABLE_CARD_RADIUS : 0,
 				borderTopRightRadius: !secondary && props.first ? TABLE_CARD_RADIUS : 0,
 				borderBottomLeftRadius: !secondary && props.last ? TABLE_CARD_RADIUS : 0,
 				borderBottomRightRadius: !secondary && props.last ? TABLE_CARD_RADIUS : 0,
 			}}
-			hoverStyle={{ backgroundColor: secondary ? T.defaultSoft : TABLE_HOVER_BG }}
-			selectedStyle={{ backgroundColor: TABLE_SELECTED_BG }}
+			hoverStyle={{ backgroundColor: secondary ? T.defaultSoft : T.hoverTint }}
+			selectedStyle={{ backgroundColor: T.defaultSoft }}
 		>
 			{props.children}
 		</Button>
@@ -2834,7 +2792,6 @@ export {
 	KbdDemo,
 	ListBoxDemo,
 	ListGroupDemo,
-	PrismaticBackgroundDemo,
 	SeparatorDemo,
 	SurfaceDemo,
 	TableDemo,

@@ -1,4 +1,4 @@
-// CryptoChart —— 深色行情卡：蜡烛变形、涨跌幅与说明交叉模糊换字（网页动效组件的 NSH 复刻）。
+// StockCard —— 深色股市卡：蜡烛变形、涨跌幅与说明交叉模糊换字（网页动效组件的 NSH 复刻）。
 //
 // 移植到 Pally 的 NSH（[nsh.dev](https://nsh.dev/)）TSX 时，下面这些是仓库现状决定的
 // 适配（与 `kit-weather.tsx` 同一条路径），不是对原组件动效的简化：
@@ -14,19 +14,18 @@
 //   模糊用「清晰字 + 模糊光晕 + 旧字」三层叠出来；宽度重排交给宿主 `LayoutAnimation`
 //   （240ms；NSH 只有具名曲线，用 `easeInEaseOut`——这是唯一与
 //   `--text-soft-resize-ease` 的差异，同 COMPAT C-74 的先例）。
-// 4. 周期胶囊的 `width` 不绑动画节点，但四个 tab 是等宽（`flex: 1`），宽度恒定，
-//   所以只补间 `translateX`，与原样式在等宽 tab 上的效果一致。
-// 5. `--stage-*` 是外部舞台主题，映射到 Pally 令牌（`CC_STAGE`）。卡片自身的
-//   `--cc-*` 深色盘由同一批令牌派生（`CC`）：底取 `foreground`（eclipse）、文字取
+// 4. 周期切换复用套件 `Tabs`（`tone="dark"` 适配深色卡面）：指示器位置由 tab
+//   外层的 `onLayout` 实测、只补间 `translateX`；tab 文案由调用方给本地化标签。
+// 5. `--stage-*` 是外部舞台主题，映射到 Pally 令牌（`SC_STAGE`）。卡片自身的
+//   `--cc-*` 深色盘由同一批令牌派生（`SC`）：底取 `foreground`（eclipse）、文字取
 //   `accent-foreground`（snow）、涨跌取 `success` / `danger`。
 // 6. 组件只渲染、不造数：周期、蜡烛、说明与逐根时间标签都由调用方给（同 WeatherCard），
-//   画廊的示例数据只存在于 `apps/gallery/src/CryptoChartDemo.tsx`。
+//   画廊的示例数据只存在于 `apps/gallery/src/StockCardDemo.tsx`。
 //
-// 原 CSS 的 `@motion` 契约（数值逐条落地在 `CC_MOTION` / `CC_EASE`）：
+// 原 CSS 的 `@motion` 契约（数值逐条落地在 `SC_MOTION` / `SC_EASE`）：
 //  [Chart morph] 400ms / cubic-bezier(0.22,1,0.36,1)
-//  [Tabs sliding] 250ms / cubic-bezier(0.22,1,0.36,1)
+//  [Tabs sliding] 套件 Tabs 的 250ms / ease-out-fluid（指示器 translateX）
 //  [Value swap] 200ms / ease-in-out / blur 2px；resize 240ms / cubic-bezier(0.22,1,0.36,1)
-//  [Button press] scale .99（tab .97）/ 150ms / cubic-bezier(0.22,1,0.36,1)
 //  [Scrub focus] 150ms / cubic-bezier(0.22,1,0.36,1)
 
 import {
@@ -47,42 +46,36 @@ import {
 	type TextStyle,
 	type ViewStyle,
 } from "nsh";
-import { Button } from "nsh/base";
 import { T } from "./kit";
+import { Tabs } from "./kit-navigation";
 
 // ---------------------------------------------------------------------------
 // 动效常量：CSS 自定义属性逐一落地
 // ---------------------------------------------------------------------------
 
 /** 贝塞尔控制点：NSH `Easing` 吃的四元组。 */
-type CcBezier = [number, number, number, number];
+type StockBezier = [number, number, number, number];
 
-export const CC_EASE = {
-	/** cubic-bezier(0.22, 1, 0.36, 1) —— --chart-morph-ease / --tabs-ease /
+export const SC_EASE = {
+	/** cubic-bezier(0.22, 1, 0.36, 1) —— --chart-morph-ease /
 	 * --text-soft-resize-ease / --ease-smooth-out */
-	smoothOut: [0.22, 1, 0.36, 1] as CcBezier,
+	smoothOut: [0.22, 1, 0.36, 1] as StockBezier,
 	/** CSS ease-in-out —— --text-soft-ease */
-	easeInOut: [0.42, 0, 0.58, 1] as CcBezier,
+	easeInOut: [0.42, 0, 0.58, 1] as StockBezier,
 } as const;
 
-export const CC_MOTION = {
+export const SC_MOTION = {
 	/** [Chart morph] 蜡烛几何与颜色 */
 	morphDur: 400,
-	morphEase: CC_EASE.smoothOut,
-	/** [Tabs sliding] 周期胶囊 */
-	tabsDur: 250,
-	tabsEase: CC_EASE.smoothOut,
+	morphEase: SC_EASE.smoothOut,
 	/** [Value swap] 涨跌幅与说明文字 */
 	softDur: 200,
 	softBlur: 2,
-	softEase: CC_EASE.easeInOut,
+	softEase: SC_EASE.easeInOut,
 	softResizeDur: 240,
-	softResizeEase: CC_EASE.smoothOut,
-	/** [Button press] 周期 tab（--press-scale 在 .t-tab 上是 .97） */
-	pressScale: 0.99,
-	tabPressScale: 0.97,
-	pressDur: 150,
-	pressEase: CC_EASE.smoothOut,
+	softResizeEase: SC_EASE.smoothOut,
+	/** [Scrub focus] 的缓动（沿用原 --ease-smooth-out） */
+	pressEase: SC_EASE.smoothOut,
 	/** [Scrub focus] 十字线与蜡烛变暗 */
 	quickDur: 150,
 } as const;
@@ -92,7 +85,7 @@ export const CC_MOTION = {
 // ---------------------------------------------------------------------------
 
 /** 原组件外部的七个舞台变量，映射到 `kit.tsx::T`。 */
-export const CC_STAGE = {
+export const SC_STAGE = {
 	/** --stage-bg */
 	bg: T.background,
 	/** --stage-fg */
@@ -136,9 +129,9 @@ const CANDLE_UP = T.success;
 const CANDLE_DOWN = T.danger;
 
 /** 卡片 chrome 的配色（原 CSS 的 --cc-* 深色盘，全部换成令牌派生）。 */
-const CC = {
-	/** `--cc-bg: #161616` → Pally 最深的表面（eclipse） */
-	bg: T.foreground,
+const SC = {
+	/** `--cc-bg: #161616` → 固定深色（行情卡是深色美术件，不随外观翻白） */
+	bg: "#18181b",
 	/** `--cc-fg: #f2f2f2` → snow */
 	fg: T.accentFg,
 	/** `--cc-muted: rgba(202,202,202,.7)` */
@@ -147,12 +140,6 @@ const CC = {
 	divider: alpha(T.accentFg, 0.06),
 	/** `.cc-chart { background: rgba(0,0,0,.02) }` 在深底上的等价 */
 	chartBg: alpha(T.accentFg, 0.03),
-	/** `--tabs-bar-bg: rgba(255,255,255,.07)` */
-	tabsBar: alpha(T.accentFg, 0.07),
-	/** `--tabs-pill-bg: rgba(255,255,255,.12)` */
-	tabsPill: alpha(T.accentFg, 0.12),
-	/** `--tabs-text-muted: rgba(202,202,202,.7)` */
-	tabsMuted: alpha(T.accentFg, 0.7),
 	/** 卡片阴影（原样式的四层，深底上把黑色阴影加重一档） */
 	shadow: `0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.28), 0 1px 3px 0 rgba(0,0,0,0.24), inset 0 0 0 1px ${alpha(T.accentFg, 0.06)}`,
 } as const;
@@ -166,7 +153,7 @@ const BADGE_INK = [T.success, mix(T.danger, T.accentFg, 0.35)] as const;
 // ---------------------------------------------------------------------------
 
 /** 一根蜡烛：开 / 收 / 高 / 低。 */
-export interface CcCandle {
+export interface StockCandle {
 	o: number;
 	c: number;
 	h: number;
@@ -174,25 +161,27 @@ export interface CcCandle {
 }
 
 /** 一个周期的数据。 */
-export interface CcPeriod {
-	/** tab 文案，也是周期键（1H / 1D / 1W / 1M）。 */
+export interface StockPeriod {
+	/** 周期键（1H / 1D / 1W / 1M），只作内部标识。 */
 	key: string;
-	/** 未擦洗时的说明（Past day…）。 */
+	/** tab 上显示的本地化文案（1时 / 1日 / 1周 / 1月）。 */
+	label: string;
+	/** 未擦洗时的说明（过去一天…）。 */
 	caption: string;
 	/** 涨跌幅的**比例**（0.024 = +2.40%）。 */
 	change: number;
 	/** 蜡烛，按时间正序。 */
-	candles: CcCandle[];
+	candles: StockCandle[];
 	/** 擦洗时逐根的时间标签；缺省用 caption。 */
 	labels?: string[];
 }
 
 /** 图表高度（原 `.cc-chart { height: 120px }`）。 */
-const CC_CHART_H = 120;
+const SC_CHART_H = 120;
 /** 上下留白（原 `PAD = 6`）。 */
-const CC_PAD = 6;
+const SC_PAD = 6;
 /** 蜡烛实体宽度（原 `.cc-body { width: 6px }`）。 */
-const CC_BODY_W = 6;
+const SC_BODY_W = 6;
 
 interface CandleGeom {
 	/** 蜡烛左缘（图表坐标）。 */
@@ -206,7 +195,7 @@ interface CandleGeom {
 }
 
 /** 一个周期的蜡烛 → 像素几何。 */
-function geomOf(period: CcPeriod, w: number): CandleGeom[] {
+function geomOf(period: StockPeriod, w: number): CandleGeom[] {
 	const n = period.candles.length;
 	if (n === 0 || w <= 0) return [];
 	let max = -Infinity;
@@ -216,13 +205,13 @@ function geomOf(period: CcPeriod, w: number): CandleGeom[] {
 		if (k.l < min) min = k.l;
 	}
 	const span = max - min || 1;
-	const y = (v: number) => CC_PAD + ((max - v) / span) * (CC_CHART_H - CC_PAD * 2);
+	const y = (v: number) => SC_PAD + ((max - v) / span) * (SC_CHART_H - SC_PAD * 2);
 	const step = w / n;
 	return period.candles.map((k, i) => {
 		const top = y(Math.max(k.o, k.c));
 		const bottom = y(Math.min(k.o, k.c));
 		return {
-			x: i * step + (step - CC_BODY_W) / 2,
+			x: i * step + (step - SC_BODY_W) / 2,
 			wickTop: y(k.h),
 			wickH: Math.max(1, y(k.l) - y(k.h)),
 			bodyTop: top,
@@ -255,7 +244,7 @@ const changeText = (ratio: number): string =>
 /** 0 = 涨、1 = 跌（徽标 `data-tone`）。 */
 const toneOf = (ratio: number): number => (ratio >= 0 ? 0 : 1);
 
-interface CcSwap {
+interface StockSwap {
 	cur: Signal<string>;
 	prev: Signal<string>;
 	p: AnimatedValue;
@@ -267,7 +256,7 @@ interface CcSwap {
 }
 
 /** `t-text-soft` 的状态机：旧字退出、新字进入，容器宽度交给 LayoutAnimation。 */
-function makeSoftSwap(initial: string): CcSwap {
+function makeSoftSwap(initial: string): StockSwap {
 	const cur = signal(initial);
 	const prev = signal("");
 	const p = createAnimatedValue(1);
@@ -275,7 +264,7 @@ function makeSoftSwap(initial: string): CcSwap {
 	const settle = () => {
 		timer = setTimeout(
 			() => prev.set(""),
-			Math.max(CC_MOTION.softDur, CC_MOTION.softResizeDur) + 40,
+			Math.max(SC_MOTION.softDur, SC_MOTION.softResizeDur) + 40,
 		);
 	};
 	const instant = (next: string) => {
@@ -293,13 +282,13 @@ function makeSoftSwap(initial: string): CcSwap {
 		}
 		// 容器宽度 240ms 重排：NSH 的 width 不能绑动画节点，交给宿主补间。
 		LayoutAnimation.configureNext({
-			duration: CC_MOTION.softResizeDur,
+			duration: SC_MOTION.softResizeDur,
 			update: { type: "easeInEaseOut" },
 		});
 		prev.set(cur());
 		cur.set(next);
 		p.set(0);
-		void p.timing(1, { duration: CC_MOTION.softDur, easing: CC_MOTION.softEase });
+		void p.timing(1, { duration: SC_MOTION.softDur, easing: SC_MOTION.softEase });
 		settle();
 	};
 	const dispose = () => clearTimeout(timer);
@@ -310,7 +299,7 @@ function makeSoftSwap(initial: string): CcSwap {
  * `t-text-soft` 的渲染：新字在流里撑开宽度；旧字绝对定位淡出；模糊光晕在新字
  * 后面按 `p·(1-p)` 的峰值出现——`filter` 不能过渡，这是交叉模糊的等价画法。
  */
-function CcSoftText(props: { swap: CcSwap; style: TextStyle; testID?: string }) {
+function StockSoftText(props: { swap: StockSwap; style: TextStyle; testID?: string }) {
 	const { cur, prev, p } = props.swap;
 	const oldFade = p.sub(1).mul(-1);
 	const halo = p.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, 0.35, 0] });
@@ -320,7 +309,7 @@ function CcSoftText(props: { swap: CcSwap; style: TextStyle; testID?: string }) 
 				accessibilityElementsHidden
 				style={{ position: "absolute", left: 0, top: 0, opacity: halo }}
 			>
-				<Text style={{ ...props.style, filter: `blur(${CC_MOTION.softBlur}px)` }}>{cur()}</Text>
+				<Text style={{ ...props.style, filter: `blur(${SC_MOTION.softBlur}px)` }}>{cur()}</Text>
 			</View>
 			<Text style={{ ...props.style, opacity: p }}>{cur()}</Text>
 			<If when={prev() !== ""}>
@@ -336,11 +325,11 @@ function CcSoftText(props: { swap: CcSwap; style: TextStyle; testID?: string }) 
 }
 
 /** Canvas 参数：数字，或原生动画节点（节点由平台逐帧求值）。 */
-type CcNum = number | AnimatedNode;
+type StockNum = number | AnimatedNode;
 
-const addNum = (a: CcNum, b: CcNum): CcNum =>
+const addNum = (a: StockNum, b: StockNum): StockNum =>
 	typeof a === "number" ? (typeof b === "number" ? a + b : b.add(a)) : a.add(b);
-const subNum = (a: CcNum, b: CcNum): CcNum =>
+const subNum = (a: StockNum, b: StockNum): StockNum =>
 	typeof b === "number"
 		? typeof a === "number"
 			? a - b
@@ -353,10 +342,10 @@ const subNum = (a: CcNum, b: CcNum): CcNum =>
  * `x` / `y` / `h` 可以是动画节点，几何随 morph 逐帧重放。 */
 function roundedRect(
 	ctx: CanvasRenderingContext2D,
-	x: CcNum,
-	y: CcNum,
+	x: StockNum,
+	y: StockNum,
 	w: number,
-	h: CcNum,
+	h: StockNum,
 	r: number,
 ) {
 	const right = addNum(x, w);
@@ -379,21 +368,21 @@ function roundedRect(
 // 样式
 // ---------------------------------------------------------------------------
 
-const CC_CARD: ViewStyle = {
+const SC_CARD: ViewStyle = {
 	width: 300,
 	maxWidth: "100%",
 	padding: 24,
 	borderRadius: 24,
-	backgroundColor: CC.bg,
+	backgroundColor: SC.bg,
 	gap: 16,
-	boxShadow: CC.shadow,
+	boxShadow: SC.shadow,
 };
 
-const CC_HEAD: ViewStyle = { flexDirection: "row", alignItems: "flex-start", gap: 12 };
-const CC_ID: ViewStyle = { flex: 1, minWidth: 0 };
-const CC_NAME: TextStyle = { fontSize: 16, lineHeight: 22, fontWeight: "500", color: CC.fg };
-const CC_PAIR: TextStyle = { fontSize: 12, lineHeight: 16, color: CC.muted };
-const CC_BADGE: ViewStyle = {
+const SC_HEAD: ViewStyle = { flexDirection: "row", alignItems: "flex-start", gap: 12 };
+const SC_ID: ViewStyle = { flex: 1, minWidth: 0 };
+const SC_NAME: TextStyle = { fontSize: 16, lineHeight: 22, fontWeight: "500", color: SC.fg };
+const SC_PAIR: TextStyle = { fontSize: 12, lineHeight: 16, color: SC.muted };
+const SC_BADGE: ViewStyle = {
 	flex: "none",
 	height: 18,
 	paddingHorizontal: 6,
@@ -403,66 +392,39 @@ const CC_BADGE: ViewStyle = {
 	justifyContent: "center",
 	boxShadow: `0 1px 3px rgba(0,0,0,0.04), inset 0 0 0 1px ${alpha(T.accentFg, 0.1)}, inset 0 -1px 0 0 ${alpha(T.accentFg, 0.08)}`,
 };
-const CC_BADGE_TEXT: TextStyle = {
+const SC_BADGE_TEXT: TextStyle = {
 	fontSize: 11,
 	lineHeight: 16,
 	fontWeight: "500",
 	fontVariant: ["tabular-nums"],
 };
-const CC_PRICE_BLOCK: ViewStyle = { gap: 0 };
-const CC_PRICE: TextStyle = {
+const SC_PRICE_BLOCK: ViewStyle = { gap: 0 };
+const SC_PRICE: TextStyle = {
 	fontSize: 28,
 	lineHeight: 34,
 	fontWeight: "500",
-	color: CC.fg,
+	color: SC.fg,
 	fontVariant: ["tabular-nums"],
 };
-const CC_CAPTION: TextStyle = {
+const SC_CAPTION: TextStyle = {
 	fontSize: 12,
 	lineHeight: 16,
-	color: CC.muted,
+	color: SC.muted,
 	fontVariant: ["tabular-nums"],
 };
-const CC_CHART: ViewStyle = {
+const SC_CHART: ViewStyle = {
 	position: "relative",
-	height: CC_CHART_H,
+	height: SC_CHART_H,
 	borderRadius: 12,
-	backgroundColor: CC.chartBg,
+	backgroundColor: SC.chartBg,
 	overflow: "hidden",
 	cursor: "crosshair",
 };
-const CC_TABS: ViewStyle = {
-	position: "relative",
-	flexDirection: "row",
-	alignItems: "center",
-	gap: 3,
-	padding: 3,
-	borderRadius: 48,
-	backgroundColor: CC.tabsBar,
-};
-const CC_TAB: ViewStyle = {
-	height: 30,
-	paddingHorizontal: 12,
-	paddingVertical: 4,
-	borderRadius: 48,
-	alignItems: "center",
-	justifyContent: "center",
-	zIndex: 1,
-	transitionProperty: "transform",
-	transitionDuration: CC_MOTION.pressDur,
-	transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
-};
-const CC_TAB_TEXT: TextStyle = {
-	fontSize: 13,
-	lineHeight: 20,
-	fontWeight: "500",
-};
-
 // ---------------------------------------------------------------------------
 // 组件
 // ---------------------------------------------------------------------------
 
-export function CryptoChart(props: {
+export function StockCard(props: {
 	/** 资产名（Nova）。 */
 	name: string;
 	/** 交易对（NVA / USD）。 */
@@ -470,7 +432,7 @@ export function CryptoChart(props: {
 	/** 未擦洗时的大价格。 */
 	price: number;
 	/** 四个周期的数据。 */
-	periods: CcPeriod[];
+	periods: StockPeriod[];
 	/** 初始周期键；缺省优先 1D，再退回第一项。 */
 	initial?: string;
 	/** 用户切周期时回调。 */
@@ -478,9 +440,9 @@ export function CryptoChart(props: {
 	testID?: string;
 }) {
 	const periods = props.periods;
-	if (periods.length === 0) return <View testID={props.testID} style={CC_CARD} />;
+	if (periods.length === 0) return <View testID={props.testID} style={SC_CARD} />;
 
-	const periodOf = (key: string): CcPeriod => periods.find((p) => p.key === key) ?? periods[0];
+	const periodOf = (key: string): StockPeriod => periods.find((p) => p.key === key) ?? periods[0];
 	const initialKey = props.initial && periods.some((p) => p.key === props.initial)
 		? props.initial
 		: (periods.find((p) => p.key === "1D") ?? periods[0]).key;
@@ -488,7 +450,6 @@ export function CryptoChart(props: {
 
 	const activeKey = signal(initialKey);
 	const hoverIdx = signal(-1);
-	const hoveredTab = signal<string | null>(null);
 	const chartW = signal(0);
 	// 几何是对 Canvas 录制时烘进绘制指令的，换周期后要 bump 一次让 draw 重录。
 	const geomVersion = signal(0);
@@ -499,11 +460,6 @@ export function CryptoChart(props: {
 	const morph = createAnimatedValue(1);
 	const colorP = createAnimatedValue(1);
 	const dim = createAnimatedValue(0);
-	const tones = periods.map((p) => createAnimatedValue(p.key === initialKey ? 1 : 0));
-	const origins = periods.map(() => signal<number | null>(null));
-	const tabW = signal(0);
-	const pillX = createAnimatedValue(0);
-	let pillMounted = false;
 
 	let fromGeom: CandleGeom[] = [];
 	let toGeom: CandleGeom[] = [];
@@ -533,11 +489,11 @@ export function CryptoChart(props: {
 			const still = reduceMotion();
 			morph.set(0);
 			colorP.set(0);
-			void morph.timing(1, { duration: CC_MOTION.morphDur, easing: CC_MOTION.morphEase });
+			void morph.timing(1, { duration: SC_MOTION.morphDur, easing: SC_MOTION.morphEase });
 			// 原样式的 reduced-motion 分支：几何直落，颜色保留 400ms 线性。
 			void colorP.timing(1, {
-				duration: CC_MOTION.morphDur,
-				easing: still ? "linear" : CC_MOTION.morphEase,
+				duration: SC_MOTION.morphDur,
+				easing: still ? "linear" : SC_MOTION.morphEase,
 			});
 		}
 		lastKey = key;
@@ -548,41 +504,9 @@ export function CryptoChart(props: {
 		const period = periodOf(key);
 		const target = toneOf(period.change);
 		if (reduceMotion()) toneP.set(target);
-		else void toneP.timing(target, { duration: CC_MOTION.softDur, easing: CC_MOTION.softEase });
+		else void toneP.timing(target, { duration: SC_MOTION.softDur, easing: SC_MOTION.softEase });
 		change.swap(changeText(period.change));
 		caption.swap(period.caption);
-	});
-
-	// tab 文字色：选中 / 悬停走 250ms 的颜色枕木，不占用按下的 150ms。
-	effect(() => {
-		const key = activeKey();
-		const hot = hoveredTab();
-		const still = reduceMotion();
-		periods.forEach((p, i) => {
-			const target = p.key === key || hot === p.key ? 1 : 0;
-			if (still) tones[i].set(target);
-			else void tones[i].timing(target, { duration: CC_MOTION.tabsDur, easing: CC_MOTION.tabsEase });
-		});
-	});
-
-	// 周期胶囊：等宽 tab 只需补间 translateX。
-	effect(() => {
-		const key = activeKey();
-		const w = tabW();
-		const xs = origins.map((o) => o());
-		if (w <= 0 || xs.some((x) => x === null)) return;
-		const i = Math.max(0, periods.findIndex((p) => p.key === key));
-		const first = xs[0];
-		const here = xs[i];
-		if (first === null || here === null) return;
-		const x = here - first;
-		if (!pillMounted) {
-			pillX.set(x);
-			pillMounted = true;
-			return;
-		}
-		if (reduceMotion()) pillX.set(x);
-		else void pillX.timing(x, { duration: CC_MOTION.tabsDur, easing: CC_MOTION.tabsEase });
 	});
 
 	effect(() => () => {
@@ -611,7 +535,7 @@ export function CryptoChart(props: {
 			caption.instant(p.labels?.[i] ?? p.caption);
 		}
 		if (reduceMotion()) dim.set(1);
-		else void dim.timing(1, { duration: CC_MOTION.quickDur, easing: CC_MOTION.pressEase });
+		else void dim.timing(1, { duration: SC_MOTION.quickDur, easing: SC_MOTION.pressEase });
 	};
 
 	const release = () => {
@@ -621,7 +545,7 @@ export function CryptoChart(props: {
 		shownPrice.set(money(props.price));
 		caption.instant(p.caption);
 		if (reduceMotion()) dim.set(0);
-		else void dim.timing(0, { duration: CC_MOTION.quickDur, easing: CC_MOTION.pressEase });
+		else void dim.timing(0, { duration: SC_MOTION.quickDur, easing: SC_MOTION.pressEase });
 	};
 
 	const select = (key: string) => {
@@ -630,7 +554,7 @@ export function CryptoChart(props: {
 			hoverIdx.set(-1);
 			shownPrice.set(money(props.price));
 			if (reduceMotion()) dim.set(0);
-			else void dim.timing(0, { duration: CC_MOTION.quickDur, easing: CC_MOTION.pressEase });
+			else void dim.timing(0, { duration: SC_MOTION.quickDur, easing: SC_MOTION.pressEase });
 		}
 		activeKey.set(key);
 		props.onPeriodChange?.(key);
@@ -651,14 +575,14 @@ export function CryptoChart(props: {
 		const w = chartW();
 		// 读一次版本信号：几何变了要重录，否则重放的还是旧系数。
 		if (geomVersion() < 0 || w <= 0) return;
-		const h = CC_CHART_H;
+		const h = SC_CHART_H;
 		ctx.clearRect(0, 0, w, h);
 
 		// 三条网格：左右两端透明（原 `.cc-grid` 的 linear-gradient）。
 		const grad = ctx.createLinearGradient(0, 0, w, 0);
 		grad.addColorStop(0, "rgba(255,255,255,0)");
-		grad.addColorStop(0.2, CC.divider);
-		grad.addColorStop(0.8, CC.divider);
+		grad.addColorStop(0.2, SC.divider);
+		grad.addColorStop(0.8, SC.divider);
 		grad.addColorStop(1, "rgba(255,255,255,0)");
 		ctx.strokeStyle = grad;
 		ctx.lineWidth = 1;
@@ -695,7 +619,7 @@ export function CryptoChart(props: {
 				ctx,
 				x,
 				p.mul(b.bodyTop - a.bodyTop).add(a.bodyTop),
-				CC_BODY_W,
+				SC_BODY_W,
 				p.mul(b.bodyH - a.bodyH).add(a.bodyH),
 				2,
 			);
@@ -704,7 +628,7 @@ export function CryptoChart(props: {
 		if (active >= 0) {
 			const step = w / Math.max(1, n);
 			ctx.globalAlpha = dim.mul(0.18);
-			ctx.fillStyle = CC.fg;
+			ctx.fillStyle = SC.fg;
 			ctx.fillRect(active * step + step / 2 - 0.5, -4, 1, h + 8);
 			ctx.globalAlpha = 1;
 		}
@@ -721,34 +645,34 @@ export function CryptoChart(props: {
 
 	return (
 		<View
-			testID={props.testID ?? "crypto-chart"}
+			testID={props.testID ?? "stock-card"}
 			role="group"
 			accessibilityLabel={`${props.name} 价格图表`}
-			style={CC_CARD}
+			style={SC_CARD}
 		>
-			<View style={CC_HEAD}>
-				<View style={CC_ID}>
-					<Text style={CC_NAME}>{props.name}</Text>
-					<Text style={CC_PAIR}>{props.pair}</Text>
+			<View style={SC_HEAD}>
+				<View style={SC_ID}>
+					<Text style={SC_NAME}>{props.name}</Text>
+					<Text style={SC_PAIR}>{props.pair}</Text>
 				</View>
-				<View style={{ ...CC_BADGE, backgroundColor: badgeFill }}>
-					<CcSoftText
+				<View style={{ ...SC_BADGE, backgroundColor: badgeFill }}>
+					<StockSoftText
 						swap={change}
-						style={{ ...CC_BADGE_TEXT, color: badgeInk }}
-						testID="crypto-change"
+						style={{ ...SC_BADGE_TEXT, color: badgeInk }}
+						testID="stock-change"
 					/>
 				</View>
 			</View>
 
-			<View style={CC_PRICE_BLOCK}>
-				<Text style={CC_PRICE} testID="crypto-price">
+			<View style={SC_PRICE_BLOCK}>
+				<Text style={SC_PRICE} testID="stock-price">
 					{shownPrice()}
 				</Text>
-				<CcSoftText swap={caption} style={CC_CAPTION} testID="crypto-caption" />
+				<StockSoftText swap={caption} style={SC_CAPTION} testID="stock-caption" />
 			</View>
 
 			<View
-				style={CC_CHART}
+				style={SC_CHART}
 				accessibilityElementsHidden
 				onLayout={({ bounds }) => {
 					if (chartW() !== bounds.size.width) chartW.set(bounds.size.width);
@@ -757,60 +681,18 @@ export function CryptoChart(props: {
 				onMouseLeave={() => release()}
 				{...pan.panHandlers}
 			>
-				<Canvas style={{ width: "100%", height: CC_CHART_H }} draw={draw} />
+				<Canvas style={{ width: "100%", height: SC_CHART_H }} draw={draw} />
 			</View>
 
-			<View style={CC_TABS} role="tablist" accessibilityLabel="周期">
-				<View
-					style={{
-						position: "absolute",
-						left: 0,
-						top: 3,
-						height: 30,
-						width: tabW(),
-						borderRadius: 48,
-						backgroundColor: CC.tabsPill,
-						boxShadow: `inset 0 1px 0 0 ${alpha(T.accentFg, 0.06)}`,
-						transform: [{ translateX: pillX }],
-						pointerEvents: "none",
-					}}
-				/>
-				{periods.map((p, i) => (
-					<View
-						style={{ flex: 1 }}
-						onMouseEnter={() => hoveredTab.set(p.key)}
-						onMouseLeave={() => {
-							if (hoveredTab() === p.key) hoveredTab.set(null);
-						}}
-					>
-						<Button
-							role="tab"
-							selected={activeKey() === p.key}
-							onPress={() => select(p.key)}
-							accessibilityLabel={p.key}
-							focusStyle={{ boxShadow: `0 0 0 2px ${CC.bg}, 0 0 0 4px ${CC.fg}` }}
-							activeStyle={{ transform: [{ scale: CC_MOTION.tabPressScale }] }}
-							onLayout={({ bounds }) => {
-								if (origins[i]() !== bounds.origin.x) origins[i].set(bounds.origin.x);
-								if (tabW() !== bounds.size.width) tabW.set(bounds.size.width);
-							}}
-							style={CC_TAB}
-						>
-							<Text
-								style={{
-									...CC_TAB_TEXT,
-									color: tones[i].interpolate({
-										inputRange: [0, 1],
-										outputRange: [CC.tabsMuted, CC.fg],
-									}),
-								}}
-							>
-								{p.key}
-							</Text>
-						</Button>
-					</View>
-				))}
-			</View>
+			<Tabs
+				size="sm"
+				tone="dark"
+				label="周期"
+				width="100%"
+				tabs={periods.map((p) => p.label)}
+				active={() => Math.max(0, periods.findIndex((p) => p.key === activeKey()))}
+				onChange={(i) => select(periods[i].key)}
+			/>
 		</View>
 	);
 }

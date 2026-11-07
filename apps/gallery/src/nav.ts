@@ -1,14 +1,13 @@
-// 导航树 —— 侧栏内容 = 平台过滤后的套件（Kit）合并清单。
+// 导航树 —— 侧栏内容 = 套件的**一份合并清单**（不分桌面 / 移动）。
 //
-// 单棵树：既有桌面又有移动形态的组件（如 Button）只占一条，`mobile` 指到它的
-// 移动页 id（m-*），页面右上角「桌面 / 移动」tab 由此切换；移动专属
-// （LinkButton / BottomSheet…）与桌面专属（Calendar / Modal…）的组件各自
-// 单条出现在清单里，不出 tab。
+// 每个组件只占一条：双形态的（如 Button）条目带 `mobile` 指针，指到它的移动页
+// id（m-*）。侧栏顶部的「桌面 / 移动」只切右侧文档面板的渲染宽度——桌面档正文
+// 上限 760，移动档 402 的窄栏；同一页按宽度换形态（有 m-* 页的换到移动页，
+// 其余就按窄版渲染），清单、当前页与高亮都不动。清单里没有平台档 badge，
+// 也没有平台过滤：所有组件永远同列。
 //
-// 侧栏顶部是**平台过滤选择器**（桌面 / 移动 / 共通，2026-10-25 人工指示）：
-// 选哪档，清单就只显示 `platformOf` 等于该档的条目——行尾 badge 与它同源。
-// Native（宿主注册原生组件）档同日按人工指示整体移除（清单与示例删净，历史
-// 见 git）；图标的宿主探针分流仍在，套件图标在 Pally 宿主里照样切 SF Symbol。
+// Native（宿主注册原生组件）档 2026-10-25 按人工指示整体移除（清单与示例删净，
+// 历史见 git）；图标的宿主探针分流仍在，套件图标在 Pally 宿主里照样切 SF Symbol。
 // 更早的 Primitive（nsh 层 1 原语）/ Base（nsh/base）两档也是同日移除的——
 // 套件页已覆盖其上层复刻。
 //
@@ -22,26 +21,14 @@ export interface NavItem {
 	label: string;
 	/** 子项。 */
 	children?: NavItem[];
-	/** 移动形态的页面 id（m-*）；双形态组件才有，页面右上角 tab 用它切。 */
+	/** 移动形态的页面 id（m-*）；双形态组件才有，预览尺寸切到移动时用它。 */
 	mobile?: string;
-	/** 显式平台档。**双平台同一张页、但没有桌面/移动两种形态**的条目用它
-	 *  （如 Icons：桌面和移动是同一页，标`共通`但不出形态 tab）；不写则按
-	 *  `platformOf` 的推导规则走。 */
-	platform?: Platform;
 	/** 侧栏里 `text-[0.8125rem]` 的代码样式标签。 */
 	mono?: boolean;
 }
 
-/** 平台档：桌面 / 移动专属，或双平台共通（行尾 badge 与顶部过滤共用）。 */
-export type Platform = "desktop" | "mobile" | "common";
-
-/** 条目的平台档：显式 `platform` 优先；否则 `m-*` 移动专属、有 `mobile` 指针的
- *  双形态共通、其余桌面专属。 */
-export function platformOf(item: NavItem): Platform {
-	if (item.platform) return item.platform;
-	if (item.id.startsWith("m-")) return "mobile";
-	return item.mobile ? "common" : "desktop";
-}
+/** 右侧文档面板的预览尺寸：桌面宽栏 / 移动窄栏（侧栏顶部切换）。 */
+export type Preview = "desktop" | "mobile";
 
 export interface NavGroup {
 	title: string;
@@ -90,12 +77,12 @@ export const CATEGORY_NAV: NavGroup[] = [
 		items: [
 			{ id: "kit-slider", label: "Slider", mono: true, mobile: "m-slider" },
 			{ id: "kit-switch", label: "Switch", mono: true, mobile: "m-switch" },
-			{ id: "action-node", label: "ActionNode", mono: true, platform: "common" },
-			{ id: "magnetic-select", label: "MagneticSelect", mono: true, platform: "common" },
-			{ id: "dynamic-island", label: "DynamicIsland", mono: true, platform: "common" },
-			{ id: "context-meter", label: "ContextMeter", mono: true, platform: "common" },
-			{ id: "step-player", label: "StepPlayer", mono: true, platform: "common" },
-			{ id: "weather-card", label: "WeatherCard", mono: true, platform: "common" },
+			{ id: "action-node", label: "ActionNode", mono: true },
+			{ id: "magnetic-select", label: "MagneticSelect", mono: true },
+			{ id: "dynamic-island", label: "DynamicIsland", mono: true },
+			{ id: "context-meter", label: "ContextMeter", mono: true },
+			{ id: "step-player", label: "StepPlayer", mono: true },
+			{ id: "weather-card", label: "WeatherCard", mono: true },
 		],
 	},
 		{
@@ -105,20 +92,19 @@ export const CATEGORY_NAV: NavGroup[] = [
 			{ id: "kit-chip", label: "Chip", mono: true, mobile: "m-chip" },
 			{ id: "kit-tag-group", label: "TagGroup", mono: true, mobile: "m-tag-group" },
 			{ id: "kit-table", label: "Table", mono: true },
-				{ id: "crypto-chart", label: "CryptoChart", mono: true, platform: "common" },
-				{ id: "boarding-pass", label: "BoardingPass", mono: true, platform: "common" },
-				{ id: "japanese-receipt", label: "JapaneseReceipt", mono: true, platform: "common" },
+				{ id: "stock-card", label: "StockCard", mono: true },
+				{ id: "boarding-pass", label: "BoardingPass", mono: true },
+				{ id: "japanese-receipt", label: "JapaneseReceipt", mono: true },
 			],
 		},
 	{
 		title: "布局",
 		items: [
 			{ id: "kit-card", label: "Card", mono: true, mobile: "m-card" },
-			{ id: "kit-prismatic-background", label: "PrismaticBackground", mono: true },
 			{ id: "kit-separator", label: "Separator", mono: true, mobile: "m-separator" },
 			{ id: "kit-surface", label: "Surface", mono: true, mobile: "m-surface" },
 			{ id: "kit-toolbar", label: "Toolbar", mono: true },
-			{ id: "snapshot-toolbar", label: "SnapshotToolbar", mono: true, platform: "common" },
+			{ id: "snapshot-toolbar", label: "SnapshotToolbar", mono: true },
 		],
 	},
 	{
@@ -198,9 +184,8 @@ export const CATEGORY_NAV: NavGroup[] = [
 	},
 	{
 		title: "图标",
-		// 图标是同一张页在桌面与移动都用（移动端同样有图标），所以是**共通**档，
-		// 但没有「桌面 / 移动」两种形态 → 只给 `platform`，不给 `mobile` 指针（不出形态 tab）。
-		items: [{ id: "icons", label: "Icons", mono: true, platform: "common" }],
+		// 图标桌面与移动同一张页（没有两种形态）→ 不给 `mobile` 指针。
+		items: [{ id: "icons", label: "Icons", mono: true }],
 	},
 	{
 		title: "交互",
@@ -211,7 +196,7 @@ export const CATEGORY_NAV: NavGroup[] = [
 			{ id: "kit-timer", label: "Timer", mono: true },
 			{ id: "kit-celebration", label: "Celebration", mono: true },
 			{ id: "kit-map", label: "Map", mono: true },
-			{ id: "emoji-reactions", label: "EmojiReactions", mono: true, platform: "common" },
+			{ id: "emoji-reactions", label: "EmojiReactions", mono: true },
 		],
 	},
 	{
@@ -233,11 +218,6 @@ export function sidebarItems(): NavItem[] {
 	);
 }
 
-/** 平台过滤后的侧栏清单（与行尾 badge 同一推导）。 */
-export function itemsOfPlatform(platform: Platform): NavItem[] {
-	return sidebarItems().filter((item) => platformOf(item) === platform);
-}
-
 /** 在树里按 id 找条目（查双形态组件的 `mobile` 页 id 用）。 */
 export function navItemOf(id: string): NavItem | undefined {
 	for (const group of CATEGORY_NAV) {
@@ -255,30 +235,19 @@ export interface FlatEntry {
 	label: string;
 	/** 上级条目（子项才有）。 */
 	parent?: string;
-	/** 平台档（⌘K 结果按当前过滤档收窄）。 */
-	platform: Platform;
 }
 
 export function flatten(): FlatEntry[] {
 	const out: FlatEntry[] = [];
 	for (const group of CATEGORY_NAV) {
 		for (const item of group.items) {
-			out.push({
-				key: item.id,
-				label: item.label,
-				platform: platformOf(item),
-			});
+			out.push({ key: item.id, label: item.label });
 			for (const child of item.children ?? []) {
-				out.push({
-					key: child.id,
-					label: child.label,
-					parent: group.title,
-					platform: platformOf(child),
-				});
+				out.push({ key: child.id, label: child.label, parent: group.title });
 			}
 		}
 	}
-	// 与侧栏同序（按 label 字母序，2026-10-25 人工指示）：⌘K 结果与
-	// 「换档跳首个组件」的次序跟侧栏看到的一致。
+	// 与侧栏同序（按 label 字母序，2026-10-25 人工指示）：⌘K 结果与首屏
+	// 落点的次序跟侧栏看到的一致。
 	return out.sort((a, b) => (a.label < b.label ? -1 : a.label > b.label ? 1 : 0));
 }

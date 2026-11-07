@@ -27,7 +27,7 @@ import { DemoBlock, KitPopover, Spinner, StyledButton, T, TShadow } from "./kit"
 
 // focus 圈用 inset 画在框内：外圈（非 inset）会伸到边界外，被原生输入框
 // 宿主的水平裁切（文字滚动用）切掉左右两段——宽度设死时外圈没有留位。
-const FIELD_FOCUS_RING = `inset 0 0 0 2px ${T.accent}`;
+const fieldFocusRing = () => `inset 0 0 0 2px ${T.accent}`;
 
 /** Label：14 medium 前景；required 拖红 *；disabled 0.5。 */
 function FieldLabel(props: { children: string; required?: boolean; disabled?: boolean; invalid?: boolean }) {
@@ -76,7 +76,7 @@ function Input(props: {
 	disabled?: boolean;
 	invalid?: boolean;
 }) {
-	const frame = {
+	const frame = () => ({
 		height: props.multiline ? 72 : 36,
 		width: props.width,
 		paddingHorizontal: space.x3,
@@ -86,17 +86,17 @@ function Input(props: {
 		opacity: props.disabled ? 0.5 : 1,
 		fontSize: text.sm.size,
 		color: T.foreground,
-	};
+	});
 	return (
 		<NshInput
 			value={props.value?.() ?? ""}
 			onChange={({ value }) => props.onChange?.(value)}
 			placeholder={props.placeholder}
-			style={frame}
-			hoverStyle={{ backgroundColor: props.secondary ? T.defaultHover : "#fafafa" }}
+			style={frame()}
+			hoverStyle={{ backgroundColor: props.secondary ? T.defaultHover : T.surfaceSecondary }}
 			focusStyle={{
 				backgroundColor: props.secondary ? T.defaultBg : T.surface,
-				boxShadow: FIELD_FOCUS_RING,
+				boxShadow: fieldFocusRing(),
 			}}
 		/>
 	);
@@ -836,7 +836,7 @@ function NumberField(props: {
 				borderTopRightRadius: first ? 0 : 12,
 				borderBottomRightRadius: first ? 0 : 12,
 			}}
-			hoverStyle={{ backgroundColor: "#fafafa" }}
+			hoverStyle={{ backgroundColor: T.surfaceSecondary }}
 		>
 			<Icons name={icon} size={16} color={T.muted} />
 		</Button>
@@ -1724,10 +1724,11 @@ function Checkbox(props: {
 }) {
 	const hovered = signal(false);
 	const tone = props.tone ?? "accent";
-	const activeBg = props.invalid ? T.danger : tone === "success" ? T.success : T.accent;
-	const activeFg = props.invalid ? T.dangerFg : tone === "success" ? T.successFg : T.accentFg;
+	const activeBg = () => (props.invalid ? T.danger : tone === "success" ? T.success : T.accent);
+	const activeFg = () => (props.invalid ? T.dangerFg : tone === "success" ? T.successFg : T.accentFg);
 	// invalid 选中悬停不换色（css 里 invalid+selected 的 ::before 压过 hover 档）。
-	const hoverBg = props.invalid ? activeBg : tone === "success" ? T.successHover : T.accentHover;
+	const hoverBg = () =>
+		props.invalid ? activeBg() : tone === "success" ? T.successHover : T.accentHover;
 	const size = props.size ?? 16;
 	const radius = props.radius ?? 6;
 	// 0=未选中 1=选中/半选；初值按当次落位（组件体只跑一次）。
@@ -1787,7 +1788,7 @@ function Checkbox(props: {
 							borderRadius: radius,
 							backgroundColor: hoverTint.interpolate({
 								inputRange: [0, 1],
-								outputRange: [activeBg, hoverBg],
+								outputRange: [activeBg(), hoverBg()],
 							}),
 							opacity: bloomOpa,
 							transform: [
@@ -1832,20 +1833,20 @@ function Checkbox(props: {
 									width: Math.min(12, size - 4),
 									height: 2,
 									borderRadius: 1,
-									backgroundColor: activeFg,
+									backgroundColor: activeFg(),
 								}}
 							/>
 						</If>
 						<If when={props.indeterminate !== true}>
 							<If
 								when={props.indicatorIcon !== undefined}
-								else={<Icons name="check" size={props.checkSize ?? 10} weight={2.5} color={activeFg} />}
+								else={<Icons name="check" size={props.checkSize ?? 10} weight={2.5} color={activeFg()} />}
 							>
 								<Icons
 									name={props.indicatorIcon ?? "check"}
 									size={props.checkSize ?? 10}
 									weight={props.indicatorWeight ?? 2.5}
-									color={activeFg}
+									color={activeFg()}
 								/>
 							</If>
 						</If>
@@ -2814,9 +2815,9 @@ function Select(props: {
 				hoverStyle={
 					props.disabled
 						? {}
-						: { backgroundColor: props.secondary ? T.defaultHover : "#fafafa" }
+						: { backgroundColor: props.secondary ? T.defaultHover : T.surfaceSecondary }
 				}
-				focusStyle={{ boxShadow: FIELD_FOCUS_RING }}
+				focusStyle={{ boxShadow: fieldFocusRing() }}
 			>
 				<If
 					when={hasValue()}

@@ -257,7 +257,7 @@ Platform.select({ ios: "a", android: "b", desktop: "c" });
 
 | 目录 | 内容 |
 | --- | --- |
-| `shared/components/src/` | 液态玻璃外壳（`GlassSurface` / `GlassPanel` / `GlassBar` / `Toolbar` / `GlassButton` / `GlassMenu` / `GlassSidebar` / `GlassSwitch` / `GlassPopover` / `GlassSheet` / `GlassSegmentedControl` / `GlassSearchField` / `PrismaticBackground`）、`native.tsx` 原生适配层、`tokens.ts` |
+| `shared/components/src/` | 液态玻璃外壳（`GlassSurface` / `GlassPanel` / `GlassBar` / `Toolbar` / `GlassButton` / `GlassMenu` / `GlassSidebar` / `GlassSwitch` / `GlassPopover` / `GlassSheet` / `GlassSegmentedControl` / `GlassSearchField`）、`native.tsx` 原生适配层、`tokens.ts` |
 | `shared/components/src/kit/` | Kit 组件套件（按钮 / 控件 / 表单 / 导航 / 浮层 / 反馈 / 图表 / 地图 / 日期时间 / 色板 / 机器人卡片 + 自有 `tokens.ts`） |
 | `shared/components/src/icons*.ts` | 图标：lucide 1.62.0 全量字形（`icons-data.ts`）、实际用到子集（`icons-used.ts`）、品牌图标、`sf-symbols.ts` 白名单；`Icons` 组件按平台分流（苹果 SF Symbol / 其它画 lucide） |
 | `apps/gallery` | 组件画廊：Fumadocs 文档站版式（侧栏 + 文档面板），开发用；`nsh run` 独立打开，桌面 / iOS 编进二进制由开发菜单打开；不进生产路径 |

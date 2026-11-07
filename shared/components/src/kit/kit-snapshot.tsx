@@ -1,7 +1,7 @@
 // SnapshotToolbar —— 深色截图工具条：模式胶囊滑动、菜单弹出、Snap 文字形变（网页动效组件的 NSH 复刻）。
 //
 // 移植到 Pally 的 NSH（[nsh.dev](https://nsh.dev/)）TSX 时，下面这些是仓库现状决定的
-// 适配（与 `kit-weather.tsx` / `kit-crypto.tsx` 同一条路径），不是对原组件动效的简化：
+// 适配（与 `kit-weather.tsx` / `kit-stock.tsx` 同一条路径），不是对原组件动效的简化：
 //  1. 没有 CSS / DOM：样式是内联 `ViewStyle`；一次性过渡换成
 //     `createAnimatedValue().timing()`，按下 / 悬停走 `activeStyle` / `hoverStyle` 与
 //     `transitionProperty`；`prefers-reduced-motion` 走 NSH 的 `reduceMotion()`。
@@ -139,8 +139,8 @@ function mix(a: string, b: string, t: number): string {
 const SN = {
 	/** 原 `.backdrop` 的纯黑舞台 */
 	stage: "#000000",
-	/** `.bar` / `.close` 的 #151515 → eclipse */
-	bar: T.foreground,
+	/** `.bar` / `.close` 的 #151515 → 固定深色（舞台不随外观翻白） */
+	bar: "#151515",
 	/** 工具条前景 #fff → snow */
 	fg: T.accentFg,
 	/** rgba(255,255,255,.5) */
@@ -155,10 +155,10 @@ const SN = {
 	optHover: alpha(T.accentFg, 0.03),
 	/** 菜单项 hover rgba(255,255,255,.07) */
 	itemHover: alpha(T.accentFg, 0.07),
-	/** `.menu` 的 #1d1d1d → eclipse 提亮 3% */
-	menu: mix(T.foreground, T.accentFg, 0.03),
+	/** `.menu` 的 #1d1d1d */
+	menu: "#1d1d1d",
 	/** `--tt-bg: #262626` */
-	tip: mix(T.foreground, T.accentFg, 0.06),
+	tip: "#262626",
 	/** Snap 蓝 #0a8cff → 设计系统 accent */
 	accent: T.accent,
 	/** hover #2398ff → accent-hover */
@@ -542,20 +542,13 @@ export function SnapshotToolbar(props: {
 			: 0;
 		clearTimeout(labTimer);
 		labelCur.set(next);
-		labPrefix.set(next.slice(0, a));
-		labSuffix.set(next.slice(next.length - b));
 		if (still()) {
+			labPrefix.set(next);
+			labSuffix.set("");
 			labOld.set("");
 			labNew.set("");
 			return;
 		}
-		labOld.set(oldSeg);
-		labNew.set(newSeg);
-		LayoutAnimation.configureNext({
-			duration: SN_MOTION.morphResizeDur,
-			update: { type: "easeInEaseOut", delay: shrinkDelay },
-		});
-		labGen.set(labGen() + 1);
 		const total =
 			Math.max(
 				SN_MOTION.morphDur + SN_MOTION.morphStagger * Math.max(Math.max(oldSeg.length, newSeg.length) - 1, 0),
@@ -563,7 +556,20 @@ export function SnapshotToolbar(props: {
 			) +
 			shrinkDelay +
 			40;
+		// 先注册再改布局：新段撑开宽度要与这一帧同时提交，否则宽度会先跳到终值再补间。
+		LayoutAnimation.configureNext({
+			duration: SN_MOTION.morphResizeDur,
+			update: { type: "easeInEaseOut", delay: shrinkDelay },
+		});
+		labPrefix.set(next.slice(0, a));
+		labSuffix.set(next.slice(next.length - b));
+		labOld.set(oldSeg);
+		labNew.set(newSeg);
+		labGen.set(labGen() + 1);
 		labTimer = setTimeout(() => {
+			// 变化段只是动画图层；结束后把完整文字并回前后缀，否则按钮文字会少一截。
+			labPrefix.set(next);
+			labSuffix.set("");
 			labOld.set("");
 			labNew.set("");
 		}, total);

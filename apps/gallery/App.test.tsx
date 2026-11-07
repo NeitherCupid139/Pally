@@ -2,55 +2,61 @@
 
 import { expect, open, test } from "nsh/test";
 
-test("首屏 = 桌面过滤的清单 + 首个桌面专属组件页（AlertDialog）", async () => {
+test("首屏 = 一份合并清单 + 首个组件页（Accordion）", async () => {
 	// 默认视口 390pt（手机），右栏 TOC 在窄窗下隐藏；这里按桌面宽度开。
 	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
 	const texts = app.texts();
 
-	// 侧栏：平台过滤选择器（默认 桌面）、搜索键帽、当前档的组件清单
+	// 侧栏：预览尺寸切换（默认 桌面）、搜索键帽、整份组件清单
 	expect(texts).toContain("桌面");
+	expect(texts).toContain("移动");
 	expect(texts).toContain("搜索");
 	expect(texts).toContain("⌘");
 	expect(texts).toContain("K");
+	// 清单不按平台分档：桌面专属（Calendar）与移动专属（BottomSheet）同列
 	expect(texts).toContain("AlertDialog");
+	expect(texts).toContain("Calendar");
+	expect(texts).toContain("BottomSheet");
 	// Native 分类档已整体移除（2026-10-25）：原生组件不再出现在任何一屏
 	expect(texts).not.toContain("Native");
 	expect(texts).not.toContain("PallyGlassSurface");
 	expect(texts).not.toContain("PallySFSymbol");
 
 	// 组件页：描述（来源导语已按 2026-10-26 人工指示整体移除）
-	expect(texts.some((line) => line.includes("确认对话框：执行关键操作前先确认"))).toBe(true);
+	expect(texts.some((line) => line.includes("折叠面板：多块内容各自展开收起"))).toBe(true);
 	// 活示例区：可交互的真渲染
 	expect(texts).toContain("示例");
 	expect(texts).toContain("复制");
 });
 
-test("平台过滤换档：移动 / 共通的清单与双形态组件的 桌面/移动 tab", async () => {
+test("预览尺寸切换：只换右侧面板的渲染宽度，清单与当前页都不动", async () => {
 	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
-	await app.press("平台过滤");
-	await app.press("移动");
-	let texts = app.texts();
-	// 移动档：只剩移动专属（LinkButton / BottomSheet…），桌面专属（Calendar）不在列
-	expect(texts).toContain("LinkButton");
-	expect(texts).toContain("BottomSheet");
-	expect(texts).not.toContain("Calendar");
-	// 移动专属组件页没有形态 tab
-	await app.press("LinkButton");
-	texts = app.texts();
-	expect(texts.some((line) => line.includes("链接按钮：长得像按钮的链接"))).toBe(true);
-	expect(texts).not.toContain("桌面");
 
-	// 共通档：双形态组件（Button）同列，页面右上角出 桌面/移动 tab
-	await app.press("平台过滤");
-	await app.press("共通");
+	// 一份清单：桌面专属（Calendar）、移动专属（BottomSheet）、双形态（Button）同列
+	let texts = app.texts();
+	expect(texts).toContain("Calendar");
+	expect(texts).toContain("BottomSheet");
+	expect(texts).toContain("Button");
+
+	// 进双形态组件页（桌面档：桌面预览）
 	await app.press("Button");
 	texts = app.texts();
 	expect(texts.some((line) => line.includes("按钮：触发一个操作"))).toBe(true);
-	expect(texts).toContain("桌面");
-	expect(texts).toContain("移动");
+	expect(texts).toContain("桌面预览");
+
+	// 切移动：页面不换、侧栏不清空，只换成窄栏与移动形态
 	await app.press("移动");
-	const mobileTexts = app.texts();
-	expect(mobileTexts.some((line) => line.includes("按钮：触发一个操作"))).toBe(true);
+	texts = app.texts();
+	expect(texts.some((line) => line.includes("按钮：触发一个操作"))).toBe(true);
+	expect(texts).toContain("移动预览");
+	expect(texts).toContain("Calendar");
+	expect(texts).toContain("BottomSheet");
+
+	// 切回桌面
+	await app.press("桌面");
+	texts = app.texts();
+	expect(texts.some((line) => line.includes("按钮：触发一个操作"))).toBe(true);
+	expect(texts).toContain("桌面预览");
 });
 
 test("搜索面板能打开并跳到选中项", async () => {
@@ -58,12 +64,12 @@ test("搜索面板能打开并跳到选中项", async () => {
 	// 侧栏的搜索按钮
 	await app.press("搜索 >> nth=0");
 	const texts = app.texts();
-	// 空查询给前 8 条（当前平台档）；点条目打开（侧栏与面板各有一份同名条目，取第二处）
+	// 空查询给整份清单的前 8 条；点条目打开（侧栏与面板各有一份同名条目，取第二处）
 	expect(texts).toContain("选择");
 	expect(texts).toContain("打开");
-	await app.press("ButtonGroup >> nth=1");
+	await app.press("AvatarGroup >> nth=1");
 	const after = app.texts();
-	expect(after.some((line) => line.includes("按钮组：并排放置一组相关操作"))).toBe(true);
+	expect(after.some((line) => line.includes("头像组：堆叠展示一组成员"))).toBe(true);
 });
 
 test("点侧栏条目换页", async () => {
@@ -75,9 +81,6 @@ test("点侧栏条目换页", async () => {
 
 test("ActionNode 页：卡片收起时按钮藏在角内，悬停展开后四个操作可按", async () => {
 	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
-	// ActionNode 是 common 档，先切到「共通」再进页
-	await app.press("平台过滤");
-	await app.press("共通");
 	await app.press("ActionNode");
 
 	const texts = app.texts();
@@ -97,8 +100,6 @@ test("ActionNode 页：卡片收起时按钮藏在角内，悬停展开后四个
 
 	// 触屏没有 hover：点卡片开合扇，四个操作同样可按
 	const touch = await open("./App.tsx", { platform: "ios" });
-	await touch.press("平台过滤");
-	await touch.press("共通");
 	await touch.press("ActionNode");
 	await touch.press("text:节点 07");
 	await touch.press("label:连接");
@@ -107,8 +108,6 @@ test("ActionNode 页：卡片收起时按钮藏在角内，悬停展开后四个
 
 test("EmojiReactions 页：点开选择器，点 emoji 落进反应条，按 chip 进出", async () => {
 	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
-	await app.press("平台过滤");
-	await app.press("共通");
 	await app.press("EmojiReactions");
 
 	const texts = app.texts();
@@ -143,8 +142,6 @@ test("EmojiReactions 页：点开选择器，点 emoji 落进反应条，按 chi
 
 test("MagneticSelect 页：挂载即选中中心，点另一颗改选", async () => {
 	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
-	await app.press("平台过滤");
-	await app.press("共通");
 	await app.press("MagneticSelect");
 
 	expect(app.texts().some((l) => l.includes("当前选择：Claude Code"))).toBe(true);
@@ -157,8 +154,6 @@ test("MagneticSelect 页：挂载即选中中心，点另一颗改选", async ()
 
 test("ContextMeter 页：折叠与撤销、点分类大数字滚到占比", async () => {
 	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
-	await app.press("平台过滤");
-	await app.press("共通");
 	await app.press("ContextMeter");
 
 	// 初始：总用量 175.6K，五枚分类芯片
@@ -186,8 +181,6 @@ test("ContextMeter 页：折叠与撤销、点分类大数字滚到占比", asyn
 
 test("DynamicIsland 页：点胶囊开合，内层按钮不收岛，换活动可按", async () => {
 	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
-	await app.press("平台过滤");
-	await app.press("共通");
 	await app.press("DynamicIsland");
 
 	// 默认展开（Timer）：胶囊标签是「关闭计时」，内层有暂停钮
@@ -241,8 +234,6 @@ test("Carousel 页：转盘挂五张卡，步进钮与自转可按", async () =>
 
 test("InputOTP 页：动效变体填满 4 位融成已验证，切到拒绝后错码排空", async () => {
 	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
-	await app.press("平台过滤");
-	await app.press("共通");
 	await app.press("InputOTP");
 
 	await app.type("label:4 位验证码", "1234");
@@ -262,8 +253,6 @@ test("InputOTP 页：动效变体填满 4 位融成已验证，切到拒绝后�
 
 test("StepPlayer 页：无播放按钮与自动播放，按一下走一步，走满后回到第一颗", async () => {
 	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
-	await app.press("平台过滤");
-	await app.press("共通");
 	await app.press("StepPlayer");
 
 	// 没有右侧播放按钮（改造要求）
@@ -298,8 +287,6 @@ test("StepPlayer 页：无播放按钮与自动播放，按一下走一步，走
 
 test("WeatherCard 页：天空卡渲染并可在预报日之间切换", async () => {
 	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
-	await app.press("平台过滤");
-	await app.press("共通");
 	await app.press("WeatherCard");
 
 	// 活示例：城市 + 第一天的数据（数字按位拆成多个 Text）
@@ -328,11 +315,9 @@ test("WeatherCard 页：天空卡渲染并可在预报日之间切换", async ()
 	expect(fourthWords).not.toContain("星期一");
 });
 
-test("CryptoChart 页：切周期时说明与涨跌幅换字，徽标符号跟着变", async () => {
+test("StockCard 页：切周期时说明与涨跌幅换字，徽标符号跟着变", async () => {
 	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
-	await app.press("平台过滤");
-	await app.press("共通");
-	await app.press("CryptoChart");
+	await app.press("StockCard");
 
 	// 初始 1D：名称 / 交易对 / 末价 / 说明 / 涨幅
 	const first = app.texts().join(" ");
@@ -342,16 +327,16 @@ test("CryptoChart 页：切周期时说明与涨跌幅换字，徽标符号跟�
 	expect(first).toContain("过去一天");
 	expect(first).toContain("+2.40%");
 
-	// 切 1W：说明与涨跌幅原地换字，徽标转负
-	await app.press("1W");
+	// 切 1周：说明与涨跌幅原地换字，徽标转负（周期 tab 已本地化）
+	await app.press("1周");
 	await app.waitUntil(() => app.texts().join(" ").includes("过去一周"));
 	const week = app.texts().join(" ");
 	expect(week).toContain("过去一周");
 	expect(week).toContain("−3.10%");
 	expect(week).not.toContain("过去一天");
 
-	// 切 1M
-	await app.press("1M");
+	// 切 1月
+	await app.press("1月");
 	await app.waitUntil(() => app.texts().join(" ").includes("过去一个月"));
 	const month = app.texts().join(" ");
 	expect(month).toContain("过去一个月");
@@ -360,8 +345,6 @@ test("CryptoChart 页：切周期时说明与涨跌幅换字，徽标符号跟�
 
 test("SnapshotToolbar 页：选项菜单开关各选项，截图按钮变形为已截图", async () => {
 	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
-	await app.press("平台过滤");
-	await app.press("共通");
 	await app.press("SnapshotToolbar");
 
 	// 工具条初始态：截图钮的无障碍名是「截图」，选项菜单可展开
@@ -383,6 +366,9 @@ test("SnapshotToolbar 页：选项菜单开关各选项，截图按钮变形为�
 	// 以 CTA 的无障碍名（状态真源）为准；页说明里也有「已截图」三个字，不能用全文匹配
 	await app.waitFor("label:已截图");
 	expect(app.shows("label:已截图")).toBe(true);
+	// 变形动画结束后变化段要并回完整文字，不能只剩空白（带感叹号，避开页说明）
+	await app.wait(700);
+	expect(app.texts().join(" ")).toContain("已截图！");
 	// 1.6s 后自动复原：等到无障碍名回到「截图」，而不是睡满 1.8s
 	await app.waitFor("label:截图", { timeout: 3000 });
 	expect(app.shows("label:截图")).toBe(true);
@@ -390,8 +376,6 @@ test("SnapshotToolbar 页：选项菜单开关各选项，截图按钮变形为�
 
 test("BoardingPass 页：徽标切换换三处时间，值机从加载中到已值机", async () => {
 	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
-	await app.press("平台过滤");
-	await app.press("共通");
 	await app.press("BoardingPass");
 
 	// 初始：准点，08:45 / 17:05 / 08:05
@@ -422,20 +406,28 @@ test("BoardingPass 页：徽标切换换三处时间，值机从加载中到已�
 	expect(app.shows("label:已值机")).toBe(true);
 });
 
-test("JapaneseReceipt 页：小票渲染商品、税档、合计与条码", async () => {
+test("JapaneseReceipt 页：消费账单随日期重算商品、合计与结语", async () => {
 	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
-	await app.press("平台过滤");
-	await app.press("共通");
 	await app.press("JapaneseReceipt");
 
-	const text = app.texts().join(" ");
-	expect(text).toContain("さくら商店");
-	expect(text).toContain("東京都渋谷区神南1-23-4");
-	expect(text).toContain("おにぎり（鮭）");
-	expect(text).toContain("¥148");
-	expect(text).toContain("【10%対象】¥1,280 （消費税 ¥128）");
-	expect(text).toContain("¥2,134");
-	expect(text).toContain("¥2,330");
-	expect(text).toContain("¥7,670");
-	expect(text).toContain("4901234567894");
+	let text = app.texts().join(" ");
+	expect(text).toContain("消费账单");
+	expect(text).toContain("2026年11月06日（金）");
+	expect(text).toContain("早餐 · 便利店");
+	expect(text).toContain("¥32");
+	expect(text).toContain("小计");
+	expect(text).toContain("¥191");
+	expect(text).toContain("比前天少花了 ¥23。");
+	expect(text).toContain("20261106000191");
+
+	// 切到「今天」：商品、日期、合计、对比结语与条码一起换掉
+	await app.press("今天");
+	text = app.texts().join(" ");
+	expect(text).toContain("2026年11月07日（土）");
+	expect(text).toContain("午餐 · 食堂");
+	expect(text).toContain("共 5 笔支出");
+	expect(text).toContain("¥181");
+	expect(text).toContain("比昨天少花了 ¥10。");
+	expect(text).toContain("20261107000113");
+	expect(text).not.toContain("午餐 · 外卖");
 });

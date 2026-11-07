@@ -4,7 +4,6 @@ import { Text, View, effect, signal, type ViewRef } from "nsh"
 import { KitPopover, TShadow } from "../../../components/src/kit/kit"
 import { ColorArea, ColorSlider, hexToHsv, hsvToHex } from "../../../components/src/kit/kit-colors"
 import { COLORS } from "../data"
-import { Icons } from "../../../components/src/Icons"
 import { FOCUS_RING, MOTION_FEEDBACK } from "../../../components/src/kit/motion"
 
 export interface CustomColorPickerProps {
@@ -85,20 +84,6 @@ export function CustomColorPicker(props: CustomColorPickerProps) {
               borderColor: "#ffffff",
             }}
           />
-        </If>
-        <If when={!isCustom()}>
-          <View
-            style={{
-              width: size() - 10,
-              height: size() - 10,
-              borderRadius: 999,
-              backgroundColor: "rgba(255,255,255,0.85)",
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <Icons name="plus" size={size() > 24 ? 12 : 10} color="#141414" strokeWidth={2.5} />
-          </View>
         </If>
       </View>
 

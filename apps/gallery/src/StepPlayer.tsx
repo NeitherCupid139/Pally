@@ -108,22 +108,25 @@ type Dot = { l: Edge; r: Edge; ink: number };
 
 const rgbTriple = (hex: string) =>
   [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ");
-const SPL = {
+const splPalette = () => ({
   card: color.card,
   fillSlab: color.popover,
   fillOn: color.cardForeground,
   fillOnRgb: rgbTriple(color.cardForeground),
-  
+
   fontUi: undefined as string | undefined,
   ink: color.foreground,
   ink2: color.secondaryForeground,
   inkRgb: rgbTriple(color.foreground),
   paneEdge: color.border,
-} as const;
-const fill = SPL.fillSlab ?? SPL.card;
-const onFill = SPL.fillOn ?? SPL.ink;
-const onFillRgb = SPL.fillOnRgb ?? SPL.inkRgb;
-const fontUi = SPL.fontUi ? { fontFamily: SPL.fontUi } : {};
+});
+const SPL = new Proxy({} as ReturnType<typeof splPalette>, {
+  get: (_target, key) => splPalette()[key as keyof ReturnType<typeof splPalette>],
+});
+const fill = () => SPL.fillSlab ?? SPL.card;
+const onFill = () => SPL.fillOn ?? SPL.ink;
+const onFillRgb = () => SPL.fillOnRgb ?? SPL.inkRgb;
+const fontUi = () => (SPL.fontUi ? { fontFamily: SPL.fontUi } : {});
 
 /* [Pally] NSH 没有 color-mix()。原注释要的是「one solid grey, mixed rather
    than an alpha」—— 一个不透明灰，不是 alpha，这样 wake 把圆点拉过邻居时两层
@@ -135,11 +138,11 @@ const mixSolid = (ink: string, ground: string, t: number) => {
   const b = rgbChannels(ground);
   return `rgb(${a.map((v, i) => Math.round(v * t + b[i] * (1 - t))).join(", ")})`;
 };
-const DOT_GREY = mixSolid(onFill, fill, 0.16);
+const dotGrey = () => mixSolid(onFill(), fill(), 0.16);
 /* [Pally] `rgba(var(--fill-on-rgb, var(--ink-rgb)), 0.45)`：三个裸数字直接拼进
    rgba()，这正是 -rgb 结尾的两个令牌必须是 "10, 10, 10" 的原因。 */
-const FOCUS_RING = `0 0 0 2px ${fill}, 0 0 0 4px rgba(${onFillRgb}, 0.45)`;
-const HAIRLINE = `0 0 0 1px ${SPL.paneEdge}`;
+const focusRing = () => `0 0 0 2px ${fill()}, 0 0 0 4px rgba(${onFillRgb()}, 0.45)`;
+const hairline = () => `0 0 0 1px ${SPL.paneEdge}`;
 
 /* ══ the stylesheet, translated to inline NSH styles ═══════════════════
    [Pally] 仓库 0 个 .css 文件，没有「项目的 stylesheet」可写；下面是原 CSS 的
@@ -162,14 +165,14 @@ const HAIRLINE = `0 0 0 1px ${SPL.paneEdge}`;
    fontFamily 就是「用宿主系统 UI 字族」，且不会把新令牌漏到全局。Pally 没有
    canvas 的 grab halo，也没有右边的播放按钮，`position: relative` 保留给
    slab 的定位上下文。 */
-const SPL_ROOT: ViewStyle = {
+const splRoot = (): ViewStyle => ({
   position: "relative",
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
   gap: 16,
-  ...fontUi,
-};
+  ...fontUi(),
+});
 
 
 /* [Pally] 右边的 .spl-tool 移除后，这一行只剩装圆点的那块 slab；gap 8 照留。 */
@@ -183,14 +186,14 @@ const SPL_ROW: ViewStyle = {
 
 /* [Pally] `padding: PAD, borderRadius: H / 2` 原实现写在 JSX 的 inline style 上，
    这里与 CSS 规则合成一个 style 对象。整块 slab 现在是唯一的「下一步」按钮。 */
-const SPL_SLAB: ViewStyle = {
+const splSlab = (): ViewStyle => ({
   display: "flex",
   flexDirection: "row",
   alignItems: "center",
   justifyContent: "center",
-  backgroundColor: fill,
+  backgroundColor: fill(),
   cursor: "pointer",
-};
+});
 
 
 /* [Pally] 全局开关 → 组件自己根上的局部 stroke prop。 */
@@ -201,14 +204,14 @@ const SPL_TRACK: ViewStyle = { position: "relative", flex: "none" };
 
 
 /* [Pally] `color-mix(...)` → DOT_GREY（见上，不透明灰，不是 alpha）。 */
-const SPL_DOT: ViewStyle = {
+const splDot = (): ViewStyle => ({
   position: "absolute",
   left: 0,
   top: 0,
   height: "100%",
   borderRadius: 999,
-  backgroundColor: DOT_GREY,
-};
+  backgroundColor: dotGrey(),
+});
 
 
 
@@ -228,14 +231,14 @@ const DOT_HIT: Partial<{ top: number; right: number; bottom: number; left: numbe
    也没有 outline，焦点圈只在真正拿到焦点时画。 */
 
 
-const SPL_INK: ViewStyle = {
+const splInk = (): ViewStyle => ({
   position: "absolute",
   left: 0,
   top: 0,
   height: "100%",
   borderRadius: 999,
-  backgroundColor: onFill,
-};
+  backgroundColor: onFill(),
+});
 
 
 
@@ -431,7 +434,7 @@ export function StepPlayer(props: {
   const dotStyle = (d: Dot, i: number): ViewStyle => {
     const now = frame();
     return {
-      ...SPL_DOT,
+      ...splDot(),
       width: Math.max(0, d.r.x - d.l.x),
       transform: shape(d, i, now),
     };
@@ -441,7 +444,7 @@ export function StepPlayer(props: {
     frame();
     const w = Math.max(0, d.r.x - d.l.x);
     return {
-      ...SPL_INK,
+      ...splInk(),
       
       width: d.ink > 0.001 ? Math.max(Math.min(DOT, w), w * d.ink) : 0,
       
@@ -458,7 +461,7 @@ export function StepPlayer(props: {
       testID={props.testID ?? "spl"}
       role="group"
       accessibilityLabel={`第 ${at() + 1} 步，共 ${n} 步`}
-      style={SPL_ROOT}
+      style={splRoot()}
     >
       <View style={SPL_ROW}>
         <View
@@ -467,13 +470,13 @@ export function StepPlayer(props: {
           accessibilityLabel="下一步"
           onPress={next}
           hitSlop={DOT_HIT}
-          focusStyle={{ boxShadow: FOCUS_RING }}
+          focusStyle={{ boxShadow: focusRing() }}
           /* [Pally] `data-playing={playing}` 没有对应项，且改造后没有 playing 态。 */
           style={{
-            ...SPL_SLAB,
+            ...splSlab(),
             padding: PAD,
             borderRadius: H / 2,
-            ...(stroke ? { boxShadow: HAIRLINE } : {}),
+            ...(stroke ? { boxShadow: hairline() } : {}),
           }}
         >
           <View accessibilityElementsHidden style={{ ...SPL_TRACK, width, height: DOT }}>

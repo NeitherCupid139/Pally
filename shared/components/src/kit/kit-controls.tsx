@@ -438,7 +438,7 @@ type AutocompleteSection =
 /** 平铺条目 → 无标题单节。 */
 const acFlat = (items: AutocompleteItem[]): AutocompleteSection[] => [{ kind: "section", items }];
 
-const AC_FOCUS_RING = `inset 0 0 0 2px ${T.accent}`;
+const acFocusRing = () => `inset 0 0 0 2px ${T.accent}`;
 
 /** Autocomplete：触发器=字段规格（同
  * Select——min-h 36、圆角 12、右缘留 28、primary 白底 field 影 / secondary
@@ -587,9 +587,9 @@ function Autocomplete(props: {
 				hoverStyle={
 					props.disabled
 						? {}
-						: { backgroundColor: props.secondary ? T.defaultHover : "#fafafa" }
+						: { backgroundColor: props.secondary ? T.defaultHover : T.surfaceSecondary }
 				}
-				focusStyle={{ boxShadow: AC_FOCUS_RING }}
+				focusStyle={{ boxShadow: acFocusRing() }}
 			>
 				<If
 					when={props.multiple === true}
@@ -695,7 +695,7 @@ function Autocomplete(props: {
 							style={{
 								textAlign: "center",
 								fontSize: text.sm.size,
-								color: "rgba(24,24,27,0.6)",
+								color: T.muted,
 								padding: space.x3,
 							}}
 						>
@@ -871,7 +871,7 @@ function AutocompleteDemo() {
 	const openState = signal(false);
 	const customIndicator = mk();
 	const surface = mk();
-	const variantTitle = { fontSize: text.base.size, fontWeight: "600", color: T.foreground } as const;
+
 	return (
 		<View style={{ gap: space.x5 }}>
 			{/* 各块的浮层都由 KitPopover（Overlay）承载：根 surface 顶层、互不压盖，
@@ -891,7 +891,7 @@ function AutocompleteDemo() {
 			<DemoBlock title="变体">
 				<View style={{ gap: space.x8 }}>
 					<View style={{ gap: space.x4 }}>
-						<Text style={variantTitle}>单选变体</Text>
+						<Text style={{ fontSize: text.base.size, fontWeight: "600", color: T.foreground }}>单选变体</Text>
 						<View style={{ gap: space.x4 }}>
 							<View style={{ gap: space.x1 }}>
 								<FieldLabel>主要变体</FieldLabel>
@@ -915,7 +915,7 @@ function AutocompleteDemo() {
 						</View>
 					</View>
 					<View style={{ gap: space.x4 }}>
-						<Text style={variantTitle}>多选变体</Text>
+						<Text style={{ fontSize: text.base.size, fontWeight: "600", color: T.foreground }}>多选变体</Text>
 						<View style={{ gap: space.x4 }}>
 							<View style={{ gap: space.x1 }}>
 								<FieldLabel>主要变体</FieldLabel>
@@ -1137,7 +1137,7 @@ function ComboBoxDemo() {
 							backgroundColor: T.surface,
 							boxShadow: TShadow.field,
 						}}
-						hoverStyle={{ backgroundColor: "#fafafa" }}
+						hoverStyle={{ backgroundColor: T.surfaceSecondary }}
 					>
 						<Text style={{ flex: 1, fontSize: text.sm.size, color: T.foreground }}>{picked()}</Text>
 						<Icons
@@ -1176,7 +1176,7 @@ function ComboBoxDemo() {
 							backgroundColor: T.surface,
 							boxShadow: TShadow.field,
 						}}
-						hoverStyle={{ backgroundColor: "#fafafa" }}
+						hoverStyle={{ backgroundColor: T.surfaceSecondary }}
 					>
 						<Text style={{ flex: 1, fontSize: text.sm.size, color: T.foreground }}>{picked()}</Text>
 						<Icons name="chevron-down" size={16} color={T.muted} />
@@ -1224,9 +1224,9 @@ function ScrollShadow(props: {
 }) {
 	const vertical = props.orientation !== "horizontal";
 	const fade = props.size ?? 40;
-	const edge = props.edge ?? T.surface;
-	const edgeTop = props.edgeTop ?? edge;
-	const edgeBottom = props.edgeBottom ?? edge;
+	const edge = () => props.edge ?? T.surface;
+	const edgeTop = () => props.edgeTop ?? edge();
+	const edgeBottom = () => props.edgeBottom ?? edge();
 	const offset = signal(0);
 	const viewLen = signal(0);
 	const contentLen = signal(0);
@@ -1307,7 +1307,7 @@ function ScrollShadow(props: {
 							left: 0,
 							right: 0,
 							height: fade,
-							backgroundImage: `linear-gradient(to bottom, ${edgeTop}, ${edgeTop}00)`,
+							backgroundImage: `linear-gradient(to bottom, ${edgeTop()}, ${edgeTop()}00)`,
 							opacity: startFade,
 						}}
 					/>
@@ -1319,7 +1319,7 @@ function ScrollShadow(props: {
 							left: 0,
 							right: 0,
 							height: fade,
-							backgroundImage: `linear-gradient(to top, ${edgeBottom}, ${edgeBottom}00)`,
+							backgroundImage: `linear-gradient(to top, ${edgeBottom()}, ${edgeBottom()}00)`,
 							opacity: endFade,
 						}}
 					/>
@@ -1334,7 +1334,7 @@ function ScrollShadow(props: {
 							bottom: 0,
 							left: 0,
 							width: fade,
-							backgroundImage: `linear-gradient(to right, ${edge}, ${edge}00)`,
+							backgroundImage: `linear-gradient(to right, ${edge()}, ${edge()}00)`,
 							opacity: startFade,
 						}}
 					/>
@@ -1346,7 +1346,7 @@ function ScrollShadow(props: {
 							bottom: 0,
 							right: 0,
 							width: fade,
-							backgroundImage: `linear-gradient(to left, ${edge}, ${edge}00)`,
+							backgroundImage: `linear-gradient(to left, ${edge()}, ${edge()}00)`,
 							opacity: endFade,
 						}}
 					/>
@@ -1504,7 +1504,7 @@ function PressableFeedbackDemo() {
 						transitionDuration: 150,
 						transitionTimingFunction: "ease",
 					}}
-					hoverStyle={{ backgroundColor: "#fafafa" }}
+					hoverStyle={{ backgroundColor: T.surfaceSecondary }}
 					activeStyle={{ transform: [{ scale: 0.97 }] }}
 				>
 					<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>

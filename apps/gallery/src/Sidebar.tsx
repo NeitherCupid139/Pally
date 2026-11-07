@@ -3,26 +3,26 @@
 //   宽 268
 //   顶行（高 56，上下各 8）：搜索（铺满；折叠按钮与折叠功能已按人工指示
 //     整体移除，2026-10-25；品牌行更早移除）
-//   平台过滤选择器（px-12）：桌面 / 移动 / 共通
-//   滚动区：当前过滤档的组件清单——**不分组、按 label 字母序**（2026-10-25
+//   预览尺寸切换（px-12）：桌面 / 移动——只换右侧文档面板的渲染宽度
+//   滚动区：组件清单——**一份合并清单、不分组、按 label 字母序**（2026-10-25
 //     人工指示；条目 36 高、圆角 8），当前页：主色 10% 底 + 主色文字
 //
-// 行为：平台过滤（清单按档过滤）、当前页切换、⌘K 打开搜索。
+// 行为：预览尺寸切换、当前页切换、⌘K 打开搜索。清单不按平台过滤——所有组件
+// 永远同列（桌面专属、移动专属、双形态都在里面）。
 
-import { Scroll, Text, View, signal, type JSX, type ViewRef } from "nsh";
+import { Scroll, Text, View, colorScheme, setColorScheme } from "nsh";
 import { Button } from "nsh/base";
-import { color, layout, radius, shadow, space, text } from "../../../shared/components/src/kit/tokens";
-import { Icons, type IconsName } from "../../../shared/components/src/Icons";
+import { color, layout, radius, space, text } from "../../../shared/components/src/kit/tokens";
+import { Icons } from "../../../shared/components/src/Icons";
+import { Tabs } from "../../../shared/components/src/kit/kit-navigation";
 import { Kbd } from "./ui";
-import { KitPopover } from "../../../shared/components/src/kit/kit";
-import { PlatformMenu, PlatformPicker } from "./overlays";
-import { itemsOfPlatform, platformOf, type NavItem, type Platform } from "./nav";
+import { sidebarItems, type NavItem, type Preview } from "./nav";
 
 export interface SidebarProps {
 	current: () => string;
-	/** 当前平台过滤档（desktop / mobile / common）；清单只显示该档条目。 */
-	platform: () => Platform;
-	onPlatform: (platform: Platform) => void;
+	/** 右侧文档面板的预览尺寸（桌面宽栏 / 移动窄栏）。 */
+	viewport: () => Preview;
+	onViewport: (viewport: Preview) => void;
 	open: (id: string) => boolean;
 	toggle: (id: string) => void;
 	onSelect: (id: string) => void;
@@ -37,8 +37,6 @@ function NavRow(props: {
 	expandable?: boolean;
 	expanded?: boolean;
 	depth?: number;
-	/** 平台档（`platformOf`）：行尾出「桌面 / 移动 / 共通」badge。 */
-	platform?: Platform;
 	onPress: () => void;
 }) {
 	return (
@@ -54,7 +52,7 @@ function NavRow(props: {
 				paddingHorizontal: space.x2_5,
 				paddingVertical: space.x2,
 				borderRadius: radius.lg,
-				backgroundColor: props.active ? "rgba(23,23,23,0.10)" : "transparent",
+				backgroundColor: props.active ? color.rowActive : "transparent",
 			}}
 			hoverStyle={{ backgroundColor: color.accent }}
 			activeStyle={{ backgroundColor: color.accent, opacity: 0.9 }}
@@ -71,31 +69,6 @@ function NavRow(props: {
 				>
 					{props.label}
 				</Text>
-			</If>
-			{/* 平台档 badge（行尾：桌面 / 移动专属、双平台共通） */}
-			<If when={!!props.platform}>
-				<View
-					style={{
-						paddingHorizontal: space.x1_5,
-						paddingVertical: 1,
-						borderRadius: radius.full,
-						backgroundColor: color.secondary,
-					}}
-				>
-					<Text
-						style={{
-							fontSize: text.xs.size,
-							lineHeight: text.xs.line,
-							color: color.mutedForeground,
-						}}
-					>
-						{props.platform === "mobile"
-							? "移动"
-							: props.platform === "common"
-								? "共通"
-								: "桌面"}
-					</Text>
-				</View>
 			</If>
 			<If when={props.expandable === true}>
 				<View
@@ -136,7 +109,6 @@ function NavEntry(props: {
 				expandable={hasChildren()}
 				expanded={expanded()}
 				depth={props.depth}
-				platform={platformOf(props.item)}
 				onPress={() => {
 					if (hasChildren()) {
 						props.toggle(props.item.id);
@@ -189,7 +161,7 @@ function SearchTrigger(props: { onPress: () => void }) {
 				borderWidth: 1,
 				borderColor: color.border,
 				borderRadius: radius.xl,
-				backgroundColor: "rgba(237,237,237,0.5)",
+				backgroundColor: color.fieldBg,
 			}}
 			hoverStyle={{ backgroundColor: color.accent }}
 		>
@@ -204,14 +176,44 @@ function SearchTrigger(props: { onPress: () => void }) {
 	);
 }
 
-export function Sidebar(props: SidebarProps) {
-	// 平台过滤菜单由 KitPopover（层 1 Overlay）承载：面板渲染在根 surface
-	// 顶层（不再需要挂 DOM 末尾 + zIndex——旧自绘面板嵌在触发钮容器里会被
-	// 后面的导航 Scroll 盖住），且点面板与触发器以外的任意区域、ESC 都收起
-	// （触发器本身不算「外部」，再按触发钮仍是开合）。
-	const menuOpen = signal(false);
-	const pickerNode = signal<ViewRef | null>(null);
+/** 深浅色切换：唯一入口 `setColorScheme`，图标按当前档取日 / 月。 */
+function ThemeToggle() {
+	return (
+		<Button
+			onPress={() => setColorScheme(colorScheme() === "dark" ? "light" : "dark")}
+			accessibilityLabel={colorScheme() === "dark" ? "切换到浅色" : "切换到深色"}
+			style={{
+				width: 40,
+				height: 40,
+				alignItems: "center",
+				justifyContent: "center",
+				borderWidth: 1,
+				borderColor: color.border,
+				borderRadius: radius.xl,
+				backgroundColor: color.fieldBg,
+			}}
+			hoverStyle={{ backgroundColor: color.accent }}
+		>
+			<Icons name={colorScheme() === "dark" ? "sun" : "moon"} size={16} color={color.iconMuted} />
+		</Button>
+	);
+}
 
+/** 预览尺寸（桌面 / 移动）：只换右侧文档面板的渲染宽度，清单与当前页都不动。 */
+function ViewportSwitch(props: { viewport: () => Preview; onViewport: (next: Preview) => void }) {
+	return (
+		<Tabs
+			tabs={["桌面", "移动"]}
+			size="sm"
+			width="100%"
+			label="预览尺寸"
+			active={() => (props.viewport() === "mobile" ? 1 : 0)}
+			onChange={(index) => props.onViewport(index === 1 ? "mobile" : "desktop")}
+		/>
+	);
+}
+
+export function Sidebar(props: SidebarProps) {
 	return (
 		<View
 			style={{
@@ -230,23 +232,19 @@ export function Sidebar(props: SidebarProps) {
 						paddingHorizontal: space.x3,
 						flexDirection: "row",
 						alignItems: "center",
+						gap: space.x2,
 					}}
 				>
 					<SearchTrigger onPress={props.onSearch} />
+					<ThemeToggle />
 				</View>
 
-				{/* 平台过滤选择器（包壳 View 的 ref 兼作 Overlay 锚点） */}
+				{/* 预览尺寸：桌面宽栏 / 移动窄栏（不换清单、不换页） */}
 				<View style={{ paddingHorizontal: space.x3 }}>
-					<View ref={(node) => pickerNode.set(node)}>
-						<PlatformPicker
-							selected={props.platform}
-							open={menuOpen}
-							onToggle={() => menuOpen.update((value) => !value)}
-						/>
-					</View>
+					<ViewportSwitch viewport={props.viewport} onViewport={props.onViewport} />
 				</View>
 
-				{/* 导航：当前过滤档的组件清单（不分组、字母序；换档时整列换） */}
+				{/* 导航：整份组件清单（不分组、字母序；与预览尺寸无关） */}
 				<Scroll
 					style={{ flex: 1, marginTop: space.x2 }}
 					contentStyle={{
@@ -256,7 +254,7 @@ export function Sidebar(props: SidebarProps) {
 					}}
 				>
 					<View style={{ gap: space.x0_5 }}>
-						{itemsOfPlatform(props.platform()).map((item) => (
+						{sidebarItems().map((item) => (
 							<NavEntry
 								item={item}
 								depth={0}
@@ -269,31 +267,6 @@ export function Sidebar(props: SidebarProps) {
 					</View>
 				</Scroll>
 			</View>
-
-			{/* 平台过滤菜单：KitPopover（Overlay）承载，点外部 / ESC 收起。
-			    面板宽 = 侧栏 268 − 左右 12 内边。 */}
-			<KitPopover
-				open={menuOpen}
-				anchor={pickerNode}
-				width={layout.sidebarWidth - space.x3 * 2}
-				onClose={() => menuOpen.set(false)}
-				style={{
-					padding: space.x1,
-					borderWidth: 1,
-					borderColor: color.border,
-					borderRadius: radius.xxl,
-					backgroundColor: color.popover,
-					boxShadow: shadow.lg,
-				}}
-			>
-				<PlatformMenu
-					selected={props.platform}
-					onSelect={(platform) => {
-						props.onPlatform(platform);
-						menuOpen.set(false);
-					}}
-				/>
-			</KitPopover>
 		</View>
 	);
 }

@@ -46,7 +46,6 @@ import {
 	KbdDemo,
 	ListBoxDemo,
 	ListGroupDemo,
-	PrismaticBackgroundDemo,
 	SeparatorDemo,
 	SurfaceDemo,
 	TableDemo,
@@ -110,7 +109,7 @@ import {
 } from "../../../shared/components/src/kit/kit-controls";
 import { BotDemo } from "../../../shared/components/src/kit/kit-bot";
 import { ChartDemo } from "../../../shared/components/src/kit/kit-charts";
-import { CarouselDemo, CelebrationDemo, FlashcardDemo, TimerDemo } from "../../../shared/components/src/kit/kit-interactive";
+import { CelebrationDemo, FlashcardDemo, TimerDemo } from "../../../shared/components/src/kit/kit-interactive";
 import { MapDemo } from "../../../shared/components/src/kit/kit-map";
 import { IconsDemo } from "./demos-icons";
 import { ActionNodeDemo } from "./ActionNode";
@@ -122,7 +121,7 @@ import { MagneticSelectDemo } from "./MagneticSelect";
 import { OneTimeCodeDemo } from "./OneTimeCode";
 import { StepPlayerDemo } from "./StepPlayer";
 import { WeatherCardDemo } from "./WeatherCardDemo";
-import { CryptoChartDemo } from "./CryptoChartDemo";
+import { StockCardDemo } from "./StockCardDemo";
 import { SnapshotToolbarDemo } from "./SnapshotToolbarDemo";
 import { BoardingPassDemo } from "./BoardingPassDemo";
 import { JapaneseReceiptDemo } from "./JapaneseReceiptDemo";
@@ -238,11 +237,11 @@ function AccordionIndicator(props: {
 				: props.kind === "chevrons"
 					? "chevrons-down"
 					: "chevron-down";
-	const icon = <Icons name={name} size={16} color={T.muted} />;
+	const icon = () => <Icons name={name} size={16} color={T.muted} />;
 	if (props.expanded && props.kind !== "plusminus") {
-		return <View style={{ transform: [{ rotate: "180deg" }] }}>{icon}</View>;
+		return <View style={{ transform: [{ rotate: "180deg" }] }}>{icon()}</View>;
 	}
-	return icon;
+	return icon();
 }
 
 /** 单条：收起 / 展开两棵静态树由 `<If>` 切换——展开态 trigger 不吃 hover（css 的 :not([aria-expanded=true])）、面板与旋转指示器都在树里。 */
@@ -255,7 +254,7 @@ function AccordionItem(props: {
 	separator: boolean;
 }) {
 	const surface = props.variant === "surface";
-	const hoverBg = surface ? T.defaultBg : T.hoverTint;
+	const hoverBg = () => (surface ? T.defaultBg : T.hoverTint);
 	const tree = (expanded: boolean) => (
 		<View>
 			<Button
@@ -269,7 +268,7 @@ function AccordionItem(props: {
 					paddingVertical: space.x4,
 					opacity: props.entry.disabled ? 0.5 : 1,
 				}}
-				hoverStyle={expanded || props.entry.disabled ? {} : { backgroundColor: hoverBg }}
+				hoverStyle={expanded || props.entry.disabled ? {} : { backgroundColor: hoverBg() }}
 			>
 				<If when={!!props.entry.icon}>
 					<Icons name={props.entry.icon ?? "check"} size={16} color={T.muted} />
@@ -662,22 +661,6 @@ function InputOTPPageDemo() {
 }
 
 // ---------------------------------------------------------------------------
-// Carousel —— 套件示例 + 页尾转盘变体
-// 转盘变体（2026-11-06 随 InputOTP 页先例并入；本体见 src/Carousel.tsx）
-// ---------------------------------------------------------------------------
-
-function CarouselPageDemo() {
-	return (
-		<View style={{ gap: space.x5 }}>
-			<CarouselDemo />
-			<DemoBlock title="动效变体">
-				<TurntableDemo />
-			</DemoBlock>
-		</View>
-	);
-}
-
-// ---------------------------------------------------------------------------
 // 挂载点
 // ---------------------------------------------------------------------------
 
@@ -696,8 +679,8 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	"step-player": StepPlayerDemo,
 	// ---- Weather Day Switcher ----
 	"weather-card": WeatherCardDemo,
-	// ---- Crypto Candle Chart ----
-	"crypto-chart": CryptoChartDemo,
+	// ---- Stock Candle Chart ----
+	"stock-card": StockCardDemo,
 	// ---- Snapshot Toolbar ----
 	"snapshot-toolbar": SnapshotToolbarDemo,
 	// ---- Boarding Pass Check-in ----
@@ -736,14 +719,14 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	"kit-tag-group": TagGroupDemo,
 	"kit-table": TableDemo,
 	"kit-card": CardDemo,
-	"kit-prismatic-background": PrismaticBackgroundDemo,
 	"kit-separator": SeparatorDemo,
 	"kit-surface": SurfaceDemo,
 	"kit-toolbar": ToolbarDemo,
 	"kit-avatar": AvatarDemo,
 	"kit-avatar-group": AvatarGroupDemo,
 	"kit-chart": ChartDemo,
-	"kit-carousel": CarouselPageDemo,
+	// 只上转盘变体（本体见 src/Carousel.tsx）；套件的普通横向轮播不上这一页
+	"kit-carousel": TurntableDemo,
 	"kit-flashcard": FlashcardDemo,
 	"kit-timer": TimerDemo,
 	"kit-celebration": CelebrationDemo,

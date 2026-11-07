@@ -58,15 +58,13 @@ src/
     ComputerScreen.tsx   # Bot 的电脑画面（Wallpaper / Login / Accounts）
     SidePanel.tsx        # 右侧工作面板（本机 / 资源；时间线在 Chat 顶部弹层）
     Spinner.tsx          # 加载环形（Canvas + `spin` 动画）
-    PrismaticBackground.tsx  # 兼容重导出：真实实现在 shared/components/src/PrismaticBackground.tsx
     home/                # common / tiles / widgets / edit / board / summary + index
     onboarding/          # tiers / badge-card + step1…step5（左栏与右栏各自的内容块）
     timeline/            # model / day-strip / rows / tabs
 ```
 
 **Kit 组件套件不在本目录**，在 `shared/components/src/kit/`（合法同向依赖：
-`shared/ui` → `shared/components`）；`shared/components/src/` 另有 `Icons.tsx`、
-`PrismaticBackground.tsx`。
+`shared/ui` → `shared/components`）；`shared/components/src/` 另有 `Icons.tsx`。
 
 第三方邮箱的真授权 / 读取在 `apps/cli/src/connectors/`（OAuth 2.0 设备码、IMAP / SMTP、TLS），本目录只负责连接对话框与状态展示。
 

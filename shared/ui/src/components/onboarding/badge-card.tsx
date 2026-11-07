@@ -63,8 +63,8 @@ export const importSource = (source: string) =>
   }
 
 /** SpaceXSI 风格的 3D 翻转工牌卡片（FlippableBadgeCard）。
- *  正面：深海蓝经典工牌，显示自定义助理 Avatar、姓名、职能、工号与产品矩阵；
- *  反面：白底权益卡，显示具体套餐核心权益清单与已连接应用；
+ *  正面：深海蓝经典工牌，显示自定义助理 Avatar、姓名、职能与工号；
+ *  反面：白底，显示方案名与已连接应用；
  *  支持点击整卡进行 3D 翻转。 */
 export function FlippableBadgeCard(props: {
   tier: SubscriptionTier
@@ -172,38 +172,8 @@ export function FlippableBadgeCard(props: {
             </Text>
           </View>
 
-          {/* 底部：终极 AI 订阅 + 图标行 + 工牌标 */}
-          <View style={{ width: "100%", gap: 14, alignItems: "center" }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 10, width: "100%" }}>
-              <View style={{ height: 1, flex: 1, backgroundColor: "rgba(255,255,255,0.18)" }} />
-              <Text style={{ fontSize: 13, color: "rgba(255,255,255,0.6)", fontWeight: "500" }}>
-                终极 AI 订阅
-              </Text>
-              <View style={{ height: 1, flex: 1, backgroundColor: "rgba(255,255,255,0.18)" }} />
-            </View>
-
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
-              {[
-                { icon: "bot" as const, name: "Grok" },
-                { icon: "square-terminal" as const, name: "Cursor" },
-                { icon: "sparkle" as const, name: "Pally" },
-                { icon: "shield" as const, name: "Sandbox" },
-              ].map(({ icon }) => (
-                <View
-                  style={{
-                    width: 36,
-                    height: 36,
-                    borderRadius: 999,
-                    backgroundColor: "rgba(255,255,255,0.12)",
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
-                >
-                  <Icons name={icon} size={18} color="#fff" />
-                </View>
-              ))}
-            </View>
-
+          {/* 底部：工牌标 */}
+          <View style={{ width: "100%", alignItems: "center" }}>
             <View
               style={{
                 paddingHorizontal: 10,
@@ -242,79 +212,10 @@ export function FlippableBadgeCard(props: {
           }}
         >
           {/* 顶栏 */}
-          <View style={{ alignItems: "center", gap: 4 }}>
+          <View style={{ alignItems: "center" }}>
             <Text style={{ fontSize: 22, fontWeight: "700", color: "#050505" }}>
               {props.tier.title} 方案
             </Text>
-            <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.5)" }}>
-              权益在全部三个平台上通用
-            </Text>
-          </View>
-
-          {/* 3 张权益卡 */}
-          <View style={{ gap: 10 }}>
-            <View
-              style={{
-                borderRadius: 16,
-                backgroundColor: "#F8F8F7",
-                borderWidth: 1,
-                borderColor: "rgba(0,0,0,0.04)",
-                padding: 12,
-                gap: 4,
-              }}
-            >
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <Icons name="circle-check" size={16} color="#0890ff" />
-                <Text style={{ fontSize: 13.5, fontWeight: "600", color: "#050505" }}>
-                  一个账户畅享 Cursor、Grok 和 Pally
-                </Text>
-              </View>
-              <Text style={{ paddingLeft: 24, fontSize: 12, color: "rgba(0,0,0,0.5)", lineHeight: 16 }}>
-                在全部三个平台上使用同一登录方式
-              </Text>
-            </View>
-
-            <View
-              style={{
-                borderRadius: 16,
-                backgroundColor: "#F8F8F7",
-                borderWidth: 1,
-                borderColor: "rgba(0,0,0,0.04)",
-                padding: 12,
-                gap: 4,
-              }}
-            >
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <Icons name="lock" size={16} color="#0890ff" />
-                <Text style={{ fontSize: 13.5, fontWeight: "600", color: "#050505" }}>
-                  您的数据始终归您所有
-                </Text>
-              </View>
-              <Text style={{ paddingLeft: 24, fontSize: 12, color: "rgba(0,0,0,0.5)", lineHeight: 16 }}>
-                您的对话、项目和设置都将保留在新账户中。
-              </Text>
-            </View>
-
-            <View
-              style={{
-                borderRadius: 16,
-                backgroundColor: "#F8F8F7",
-                borderWidth: 1,
-                borderColor: "rgba(0,0,0,0.04)",
-                padding: 12,
-                gap: 4,
-              }}
-            >
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <Icons name="sparkles" size={16} color="#0890ff" />
-                <Text style={{ fontSize: 13.5, fontWeight: "600", color: "#050505" }}>
-                  其他 AI 模型单独计费
-                </Text>
-              </View>
-              <Text style={{ paddingLeft: 24, fontSize: 12, color: "rgba(0,0,0,0.5)", lineHeight: 16 }}>
-                Opus 和 GPT 等第三方模型可在空间中按用量单独计费。
-              </Text>
-            </View>
           </View>
 
           {/* 底部：已连接应用数 */}

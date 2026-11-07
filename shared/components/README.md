@@ -46,7 +46,6 @@ src/
   GlassPopover.tsx          # 玻璃浮层
   GlassMenu.tsx             # 玻璃菜单
   GlassSheet.tsx            # 玻璃底部面板
-  PrismaticBackground.tsx   # 全息棱镜 WGSL 着色器背景（+ `shaderSupported`）
   index.ts                  # 统一出口
 
   kit/                      # Pally Kit 组件套件

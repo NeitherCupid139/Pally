@@ -4,15 +4,15 @@
 // 色值按 oklch 主题变量精确换算成 sRGB（soft 档保留 alpha），尺寸 / 圆角 /
 // 字号按桌面档。各套件页不自己调色，一律从这里取。
 
-import { Overlay, Text, View, type Align, type JSX, type Placement, type ViewStyle, type ViewRef } from "nsh";
+import { Overlay, Text, View, colorScheme, type Align, type JSX, type Placement, type ViewStyle, type ViewRef } from "nsh";
 import { Button, Tooltip } from "nsh/base";
 import { Canvas, Path2D } from "nsh";
 import { space, text } from "./tokens";
 import { Icons, type IconsName } from "../Icons";
 import { FOCUS_RING, MOTION_FEEDBACK, SPIN_DURATION } from "./motion";
 
-/** 套件主题色板。 */
-export const T = {
+/** 浅色档：套件主题色板。 */
+const T_LIGHT = {
 	/** `--background` */
 	background: "#f5f5f5",
 	/** `--foreground`（eclipse） */
@@ -75,35 +75,123 @@ export const T = {
 	hoverTint: "rgba(24,24,27,0.03)",
 	/** surface 档面板分隔线：`surface-foreground/6`。 */
 	surfaceSeparator: "rgba(24,24,27,0.06)",
-} as const;
+};
 
-/** 主题阴影（`--surface-shadow` / `--overlay-shadow` / `--field-shadow`）。 */
-export const TShadow = {
+/** 深色档：surface 抬到背景之上，soft 前景提亮以保住对比。 */
+const T_DARK: { [K in keyof typeof T_LIGHT]: string } = {
+	background: "#0a0a0a",
+	foreground: "#fafafa",
+	muted: "#a1a1a1",
+	surface: "#171717",
+	surfaceSecondary: "#1f1f1f",
+	surfaceTertiary: "#262626",
+	defaultBg: "#262626",
+	defaultHover: "#303030",
+	accent: "#3b9eff",
+	accentHover: "#63aefc",
+	accentFg: "#fcfcfc",
+	accentSoft: "rgba(59,158,255,0.18)",
+	accentSoftHover: "rgba(59,158,255,0.26)",
+	accentSoftFg: "#8ec5ff",
+	success: "#30d158",
+	successHover: "#4ade80",
+	successFg: "#0a0a0a",
+	successSoft: "rgba(48,209,88,0.18)",
+	successSoftHover: "rgba(48,209,88,0.26)",
+	successSoftFg: "#6ee7a5",
+	warning: "#ffb340",
+	warningHover: "#ffc266",
+	warningFg: "#0a0a0a",
+	warningSoft: "rgba(255,179,64,0.18)",
+	warningSoftHover: "rgba(255,179,64,0.26)",
+	warningSoftFg: "#fbbf6e",
+	danger: "#ff5b5f",
+	dangerHover: "#ff7a7d",
+	dangerFg: "#fcfcfc",
+	dangerSoft: "rgba(255,91,95,0.2)",
+	dangerSoftHover: "rgba(255,91,95,0.28)",
+	dangerSoftFg: "#ff8b8d",
+	separator: "#2a2a2a",
+	separatorTertiary: "#3a3a3a",
+	border: "#333333",
+	defaultSoft: "rgba(38,38,38,0.6)",
+	defaultSoftHover: "rgba(38,38,38,0.8)",
+	backdrop: "rgba(0,0,0,0.6)",
+	hoverTint: "rgba(250,250,250,0.05)",
+	surfaceSeparator: "rgba(250,250,250,0.08)",
+};
+
+/** 套件主题色板（响应式）：读取时按当前 appearance 取浅色 / 深色。 */
+export const T: { [K in keyof typeof T_LIGHT]: string } = new Proxy(
+	{} as { [K in keyof typeof T_LIGHT]: string },
+	{
+		get: (_target, key) =>
+			(colorScheme() === "dark" ? T_DARK : T_LIGHT)[
+				key as keyof typeof T_LIGHT
+			],
+	},
+);
+
+const TShadow_LIGHT = {
 	surface:
 		"0 2px 4px 0 rgba(0,0,0,0.04), 0 1px 2px 0 rgba(0,0,0,0.06), 0 0 1px 0 rgba(0,0,0,0.06)",
 	overlay:
 		"0 2px 8px 0 rgba(0,0,0,0.06), 0 -6px 12px 0 rgba(0,0,0,0.03), 0 14px 28px 0 rgba(0,0,0,0.08)",
 	field:
 		"0 2px 4px 0 rgba(0,0,0,0.04), 0 1px 2px 0 rgba(0,0,0,0.06), 0 0 1px 0 rgba(0,0,0,0.06)",
-} as const;
+};
 
-/** Button 的七档变体（bg / hover / pressed / 前景，outline 另有 1px 边框）。 */
-export const BUTTON_VARIANTS: {
+const TShadow_DARK: { [K in keyof typeof TShadow_LIGHT]: string } = {
+	surface:
+		"0 2px 4px 0 rgba(0,0,0,0.4), 0 1px 2px 0 rgba(0,0,0,0.4), 0 0 1px 0 rgba(0,0,0,0.6)",
+	overlay:
+		"0 2px 8px 0 rgba(0,0,0,0.45), 0 -6px 12px 0 rgba(0,0,0,0.3), 0 14px 28px 0 rgba(0,0,0,0.55)",
+	field:
+		"0 2px 4px 0 rgba(0,0,0,0.4), 0 1px 2px 0 rgba(0,0,0,0.4), 0 0 1px 0 rgba(0,0,0,0.6)",
+};
+
+/** 主题阴影（`--surface-shadow` / `--overlay-shadow` / `--field-shadow`）。 */
+export const TShadow: { [K in keyof typeof TShadow_LIGHT]: string } = new Proxy(
+	{} as { [K in keyof typeof TShadow_LIGHT]: string },
+	{
+		get: (_target, key) =>
+			(colorScheme() === "dark" ? TShadow_DARK : TShadow_LIGHT)[
+				key as keyof typeof TShadow_LIGHT
+			],
+	},
+);
+
+export interface ButtonVariant {
 	name: string;
 	fg: string;
 	bg: string;
 	hover: string;
 	pressed: string;
 	border?: boolean;
-}[] = [
+}
+
+/** Button 的七档变体（bg / hover / pressed / 前景，outline 另有 1px 边框）。
+ * 每次读取按当前主题重算，避免在切主题时留下旧色。 */
+const buttonVariants = (): ButtonVariant[] => [
 	{ name: "主要", fg: T.accentFg, bg: T.accent, hover: T.accentHover, pressed: T.accentHover },
 	{ name: "次要", fg: T.accentSoftFg, bg: T.defaultBg, hover: T.defaultHover, pressed: T.defaultHover },
 	{ name: "三级", fg: T.foreground, bg: T.defaultBg, hover: T.defaultHover, pressed: T.defaultHover },
-	{ name: "描边", fg: T.foreground, bg: "transparent", hover: "rgba(235,235,236,0.6)", pressed: T.defaultBg, border: true },
+	{ name: "描边", fg: T.foreground, bg: "transparent", hover: T.defaultSoftHover, pressed: T.defaultBg, border: true },
 	{ name: "幽灵", fg: T.foreground, bg: "transparent", hover: T.defaultBg, pressed: T.defaultBg },
 	{ name: "危险", fg: T.dangerFg, bg: T.danger, hover: T.dangerHover, pressed: T.dangerHover },
 	{ name: "柔和危险", fg: T.dangerSoftFg, bg: T.dangerSoft, hover: T.dangerSoftHover, pressed: T.dangerSoftHover },
 ];
+
+export const BUTTON_VARIANTS: ButtonVariant[] = new Proxy(
+	[] as ButtonVariant[],
+	{
+		get(_target, key) {
+			const list = buttonVariants();
+			const value = Reflect.get(list, key);
+			return typeof value === "function" ? value.bind(list) : value;
+		},
+	},
+);
 
 /** Button 三档尺寸（桌面档）+ 各自的按压缩放系数。 */
 export const BUTTON_SIZES = {
@@ -140,41 +228,45 @@ export function StyledButton(props: {
 	/** 强制前景色（个别组件要 currentColor 语义时用）。 */
 	fg?: string;
 }) {
-	const variant = BUTTON_VARIANTS[props.variant ?? 0];
+	const variantOf = () => BUTTON_VARIANTS[props.variant ?? 0];
 	const dims = BUTTON_SIZES[props.size ?? "md"];
-	const fg = props.fg ?? variant.fg;
+	const fg = () => props.fg ?? variantOf().fg;
 	/** 每次读都重新求值（JSX 表达式里现读现得，不是挂载快照）。 */
 	const off = () => (typeof props.disabled === "function" ? props.disabled() : !!props.disabled);
 	const label = () => (typeof props.label === "function" ? props.label() : props.label);
 	const icon = () => (typeof props.icon === "function" ? props.icon() : props.icon);
-	const style: ViewStyle = {
-		flexDirection: "row",
-		alignItems: "center",
-		justifyContent: "center",
-		gap: space.x2,
-		height: dims.height,
-		width: props.iconOnly ? dims.height : undefined,
-		paddingHorizontal: props.iconOnly ? 0 : dims.px,
-		borderRadius: 999,
-		backgroundColor: variant.bg,
-		// 反馈先于结果：底色、按压缩放、禁用透明度同走 140ms（C-2 三层）。
-		...MOTION_FEEDBACK,
+	const style = (): ViewStyle => {
+		const variant = variantOf();
+		const next: ViewStyle = {
+			flexDirection: "row",
+			alignItems: "center",
+			justifyContent: "center",
+			gap: space.x2,
+			height: dims.height,
+			width: props.iconOnly ? dims.height : undefined,
+			paddingHorizontal: props.iconOnly ? 0 : dims.px,
+			borderRadius: 999,
+			backgroundColor: variant.bg,
+			// 反馈先于结果：底色、按压缩放、禁用透明度同走 140ms（C-2 三层）。
+			...MOTION_FEEDBACK,
+		};
+		if (variant.border) {
+			next.borderWidth = 1;
+			next.borderColor = T.border;
+		}
+		if (props.stretch) next.alignSelf = "stretch";
+		return next;
 	};
-	if (variant.border) {
-		style.borderWidth = 1;
-		style.borderColor = T.border;
-	}
-	if (props.stretch) style.alignSelf = "stretch";
 	return (
 		<Button
 			onPress={() => {
 				if (!off()) props.onPress?.();
 			}}
 			accessibilityLabel={label()}
-			style={[style, { opacity: off() ? 0.5 : 1 }]}
-			hoverStyle={off() ? {} : { backgroundColor: variant.hover }}
+			style={[style(), { opacity: off() ? 0.5 : 1 }]}
+			hoverStyle={off() ? {} : { backgroundColor: variantOf().hover }}
 			activeStyle={off() ? {} : {
-				backgroundColor: variant.pressed,
+				backgroundColor: variantOf().pressed,
 				transform: [{ scale: dims.scale }],
 			}}
 			focusStyle={off() ? {} : { boxShadow: FOCUS_RING }}
@@ -191,13 +283,13 @@ export function StyledButton(props: {
 				<If when={!props.lead && !!icon()}>
 					<If
 						when={icon() === "loader-circle"}
-						else={<Icons name={icon() ?? "check"} size={16} color={fg} />}
+						else={<Icons name={icon() ?? "check"} size={16} color={fg()} />}
 					>
-						<Spinner size={16} color={fg} />
+						<Spinner size={16} color={fg()} />
 					</If>
 				</If>
 				<If when={!props.iconOnly}>
-					<Text style={{ fontSize: dims.fontSize, fontWeight: "500", color: fg }}>
+					<Text style={{ fontSize: dims.fontSize, fontWeight: "500", color: fg() }}>
 						{label()}
 					</Text>
 				</If>
@@ -296,13 +388,13 @@ export function KitPopover(props: {
 
 /** Tooltip 气泡（对照 tooltip.css）：bg-overlay（白）+ overlay 影 + 圆角
  * min(32, radius-xl = 12) + p 8 + 12px 字 + max-w-xs 320。 */
-export const TOOLTIP_BUBBLE: ViewStyle = {
+export const tooltipBubble = (): ViewStyle => ({
 	maxWidth: 320,
 	padding: space.x2,
 	borderRadius: 12,
 	backgroundColor: T.surface,
 	boxShadow: TShadow.overlay,
-};
+});
 
 /** 原规格 `Tooltip.Arrow` 的 12×12 SVG：`M0 0C5.48483 8 6.5 8 12 0Z`——一枚曲线
  * 齿，底边 12 宽、齿尖在 y=6；fill --overlay、stroke border/40。齿朝下是基准
@@ -328,7 +420,7 @@ function TooltipArrow(props: { placement: Placement }) {
 				ctx.fillStyle = T.surface;
 				ctx.fill(new Path2D("M0 0C5.48483 8 6.5 8 12 0Z"));
 				ctx.lineWidth = 1;
-				ctx.strokeStyle = "rgba(222,222,224,0.4)";
+				ctx.strokeStyle = T.border;
 				ctx.stroke(new Path2D("M0 0C5.48483 8 6.5 8 12 0"));
 				ctx.restore();
 			}}
@@ -394,7 +486,7 @@ export function KitTooltip(props: {
 					<If when={arrow && arrowFirst}>
 						<TooltipArrow placement={placement} />
 					</If>
-					<View style={{ ...TOOLTIP_BUBBLE, ...(props.style ?? {}) }}>
+					<View style={{ ...tooltipBubble(), ...(props.style ?? {}) }}>
 						<If when={typeof props.content === "string"} else={props.content}>
 							<Text style={{ fontSize: text.xs.size, lineHeight: text.xs.line, color: T.foreground }}>
 								{props.content}

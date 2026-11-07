@@ -2,7 +2,7 @@
 //
 // 截图里的主面板：
 //   顶栏（绝对定位，高 56，左侧面包屑）
-//   滚动区：页面宽 760，居中
+//   滚动区：桌面档正文宽 760、移动档 402 窄栏（侧栏切预览尺寸），居中
 //     h1 1.75em/600
 //     副标题 18pt 灰
 //     操作行 + 分隔线
@@ -14,9 +14,12 @@ import { Scroll, Text, View, type JSX } from "nsh";
 import { color, layout, radius, shadow, space, text } from "../../../shared/components/src/kit/tokens";
 import { Icons, type IconsName } from "../../../shared/components/src/Icons";
 import { type DocPage } from "./pages";
+import { type Preview } from "./nav";
 import { Card, UIButton } from "./ui";
 import { DemoSection } from "./demos";
-import { Tabs } from "../../../shared/components/src/kit/kit-navigation";
+
+/** 移动档预览的栏宽（iPhone 16 Pro 逻辑宽 402pt）：同一页按这个宽度重排。 */
+export const MOBILE_PREVIEW_WIDTH = 402;
 
 export interface PageProps {
 	page: () => DocPage;
@@ -25,12 +28,10 @@ export interface PageProps {
 	copied: () => boolean;
 	onCopy: () => void;
 	onNavigate: (id: string) => void;
-	/** 面板内容的左右内边距：面板宽减去正文上限 760 后居中分摊（至少 24）。 */
+	/** 面板内容的左右内边距：面板宽减去正文上限后居中分摊（至少 24）。 */
 	contentInset?: () => number;
-	/** 双形态组件的形态（0=桌面 / 1=移动）；showVariant()（有 m-* 移动页）为真才显示切换 tab。 */
-	variant?: () => number;
-	onVariant?: (variant: number) => void;
-	showVariant?: () => boolean;
+	/** 预览尺寸：桌面档正文宽 760、移动档 402 窄栏（页面内容按宽度换形态）。 */
+	viewport?: () => Preview;
 }
 
 /** 面包屑（组名 / 页名）。 */
@@ -50,7 +51,7 @@ function Breadcrumb(props: { group: () => string; page: () => DocPage }) {
 				<Icons name="wrench" size={14} color={color.iconMuted} />
 			</View>
 			<Text style={{ fontSize: text.sm.size, color: color.mutedForeground }}>{props.group()}</Text>
-			<Text style={{ fontSize: text.sm.size, color: "rgba(204,204,204,0.9)" }}>/</Text>
+			<Text style={{ fontSize: text.sm.size, color: color.mutedForeground, opacity: 0.5 }}>/</Text>
 			<Text
 				style={{ numberOfLines: 1, fontSize: text.sm.size, fontWeight: "500", color: color.foreground }}
 			>
@@ -186,22 +187,15 @@ export function PagePanel(props: PageProps) {
 					gap: space.x1_5,
 					paddingLeft: space.x6,
 					paddingRight: space.x4,
-					backgroundImage:
-						"linear-gradient(to bottom, #f5f5f5 50%, rgba(245,245,245,0))",
+					backgroundImage: `linear-gradient(to bottom, ${color.background} 50%, ${color.backgroundFade})`,
 				}}
 			>
 				<Breadcrumb group={props.group} page={props.page} />
 				<View style={{ flex: 1 }} />
-				{/* 双形态组件的 桌面 / 移动 tab（右上角；专属组件页不显示） */}
-				<If when={props.showVariant?.() ?? false}>
-					<Tabs
-						tabs={["桌面", "移动"]}
-						size="sm"
-						width={130}
-						active={props.variant ?? (() => 0)}
-						onChange={props.onVariant}
-					/>
-				</If>
+				{/* 当前预览尺寸（侧栏切；桌面档正文宽 760、移动档 402 窄栏） */}
+				<Text style={{ fontSize: text.sm.size, color: color.mutedForeground }}>
+					{(props.viewport?.() ?? "desktop") === "mobile" ? "移动预览" : "桌面预览"}
+				</Text>
 			</View>
 
 			{/* 滚动内容：顶部让开 56 */}
@@ -215,7 +209,17 @@ export function PagePanel(props: PageProps) {
 					paddingHorizontal: (props.contentInset ?? (() => space.x6))(),
 				}}
 			>
-				<View style={{ flex: 1, minWidth: 0, maxWidth: layout.pageWidth, gap: space.x4 }}>
+				<View
+					style={{
+						flex: 1,
+						minWidth: 0,
+						maxWidth:
+							(props.viewport?.() ?? "desktop") === "mobile"
+								? MOBILE_PREVIEW_WIDTH
+								: layout.pageWidth,
+						gap: space.x4,
+					}}
+				>
 					<Text style={{ fontSize: 28, fontWeight: "600", color: color.foreground }}>
 						{props.page().title}
 					</Text>

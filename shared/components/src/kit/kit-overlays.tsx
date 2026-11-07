@@ -131,13 +131,19 @@ type AlertDialogStatus = "default" | "accent" | "success" | "warning" | "danger"
 type AlertDialogSize = "xs" | "sm" | "md" | "lg" | "cover";
 
 /** 各状态的图标徽章（对照 alert-dialog.css 的 icon--* 档）。 */
-const ALERT_DIALOG_ICON: Record<AlertDialogStatus, { icon: IconsName; bg: string; fg: string }> = {
-	default: { icon: "info", bg: T.defaultBg, fg: T.foreground },
-	accent: { icon: "info", bg: T.accentSoft, fg: T.accentSoftFg },
-	success: { icon: "circle-check", bg: T.successSoft, fg: T.successSoftFg },
-	warning: { icon: "triangle-alert", bg: T.warningSoft, fg: T.warningSoftFg },
-	danger: { icon: "circle-x", bg: T.dangerSoft, fg: T.dangerSoftFg },
-};
+const ALERT_DIALOG_ICON: Record<AlertDialogStatus, { icon: IconsName; bg: string; fg: string }> = new Proxy(
+	{} as Record<AlertDialogStatus, { icon: IconsName; bg: string; fg: string }>,
+	{
+		get: (_target, key) =>
+			({
+				default: { icon: "info", bg: T.defaultBg, fg: T.foreground },
+				accent: { icon: "info", bg: T.accentSoft, fg: T.accentSoftFg },
+				success: { icon: "circle-check", bg: T.successSoft, fg: T.successSoftFg },
+				warning: { icon: "triangle-alert", bg: T.warningSoft, fg: T.warningSoftFg },
+				danger: { icon: "circle-x", bg: T.dangerSoft, fg: T.dangerSoftFg },
+			})[key as AlertDialogStatus],
+	},
+);
 
 /** 尺寸档 → 对话框宽（cover = 满幅减容器 padding）。 */
 const ALERT_DIALOG_WIDTH: Record<AlertDialogSize, number | null> = {
@@ -185,7 +191,7 @@ function AlertDialog(props: {
 	const status = props.status ?? "danger";
 	const size = props.size ?? "md";
 	const placement = props.placement ?? "auto";
-	const palette = ALERT_DIALOG_ICON[status];
+	const palette = () => ALERT_DIALOG_ICON[status];
 	const width = ALERT_DIALOG_WIDTH[size];
 	const dimmed = props.backdrop !== "transparent";
 	return (
@@ -224,10 +230,10 @@ function AlertDialog(props: {
 									borderRadius: 20,
 									alignItems: "center",
 									justifyContent: "center",
-									backgroundColor: palette.bg,
+									backgroundColor: palette().bg,
 								}}
 							>
-								<Icons name={props.icon ?? palette.icon} size={20} color={palette.fg} />
+								<Icons name={props.icon ?? palette().icon} size={20} color={palette().fg} />
 							</View>
 							<Text style={{ fontSize: text.base.size, fontWeight: "500", color: T.foreground }}>
 								{props.heading}
@@ -1028,7 +1034,7 @@ function TooltipDemo() {
 					style={{
 						borderRadius: 8,
 						borderWidth: 1,
-						borderColor: "rgba(222,222,224,0.8)",
+						borderColor: T.border,
 						backgroundColor: T.surface,
 						paddingHorizontal: space.x2_5,
 						paddingVertical: space.x1,
@@ -1069,13 +1075,19 @@ const PLACEMENT_LABEL: Record<ToastPlacement, string> = {
 
 /** 各 variant 的指示图标与配色（toast.css：标题/指示默认 overlay-foreground，
  * success/warning/danger 连指示一起换 soft-foreground，accent 只换标题色）。 */
-const TOAST_STYLE: Record<ToastVariant, { icon: IconsName; title: string; indicator: string }> = {
-	default: { icon: "info", title: T.foreground, indicator: T.foreground },
-	accent: { icon: "info", title: T.accentSoftFg, indicator: T.foreground },
-	success: { icon: "circle-check", title: T.successSoftFg, indicator: T.successSoftFg },
-	warning: { icon: "triangle-alert", title: T.warningSoftFg, indicator: T.warningSoftFg },
-	danger: { icon: "circle-x", title: T.dangerSoftFg, indicator: T.dangerSoftFg },
-};
+const TOAST_STYLE: Record<ToastVariant, { icon: IconsName; title: string; indicator: string }> = new Proxy(
+	{} as Record<ToastVariant, { icon: IconsName; title: string; indicator: string }>,
+	{
+		get: (_target, key) =>
+			({
+				default: { icon: "info", title: T.foreground, indicator: T.foreground },
+				accent: { icon: "info", title: T.accentSoftFg, indicator: T.foreground },
+				success: { icon: "circle-check", title: T.successSoftFg, indicator: T.successSoftFg },
+				warning: { icon: "triangle-alert", title: T.warningSoftFg, indicator: T.warningSoftFg },
+				danger: { icon: "circle-x", title: T.dangerSoftFg, indicator: T.dangerSoftFg },
+			})[key as ToastVariant],
+	},
+);
 
 type ToastItem = {
 	id: number;
@@ -1111,7 +1123,7 @@ function mkToastQueue() {
  * (−4,−4)、悬停卡片才显（onMouseEnter/Out + 信号 + If）。 */
 function ToastCard(props: { item: ToastItem; width: number; onDismiss: (id: number) => void }) {
 	const hovered = signal(false);
-	const style = TOAST_STYLE[props.item.variant ?? "default"];
+	const style = () => TOAST_STYLE[props.item.variant ?? "default"];
 	return (
 		<View
 			onMouseEnter={() => hovered.set(true)}
@@ -1129,10 +1141,10 @@ function ToastCard(props: { item: ToastItem; width: number; onDismiss: (id: numb
 			}}
 		>
 			<View style={{ padding: 4 }}>
-				<Icons name={props.item.indicator ?? style.icon} size={16} color={style.indicator} />
+				<Icons name={props.item.indicator ?? style().icon} size={16} color={style().indicator} />
 			</View>
 			<View style={{ flexGrow: 1 }}>
-				<Text style={{ fontSize: text.sm.size, lineHeight: 20, fontWeight: "500", color: style.title }}>
+				<Text style={{ fontSize: text.sm.size, lineHeight: 20, fontWeight: "500", color: style().title }}>
 					{props.item.title}
 				</Text>
 				<If when={props.item.description !== undefined}>

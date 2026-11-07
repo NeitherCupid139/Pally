@@ -4,12 +4,14 @@
 // 变量（light 档），间距/圆角来自 Tailwind 的默认刻度，字号来自它的
 // `--text-*`。改这里之前先看一眼对照表（README.md §结构）。
 //
-// 只做浅色：截图是 light 主题，深色档的 `--color-fd-*` 不在这里出现。
-// 宿主用 `nsh.json` 的 `appearance: "light"` 锁住，避免系统深色时
-// 半透明边框与玻璃材质变味。
+// 深浅两档并存：`color` 是读取时求值的 Proxy，访问时看宿主当前的
+// `colorScheme()`，所以同一份内联样式在主题切换后会跟着变。画廊顶栏的
+// 日/月按钮就是 `setColorScheme` 的唯一入口。
 
-/** 主题色板：名字与 Fumadocs 的 CSS 变量一一对应。 */
-export const color = {
+import { colorScheme } from "nsh";
+
+/** 浅色档：名字与 Fumadocs 的 CSS 变量一一对应。 */
+const LIGHT = {
 	/** `--color-fd-background` */
 	background: "#f5f5f5",
 	/** `--color-fd-foreground` */
@@ -52,7 +54,55 @@ export const color = {
 	icon: "#0a0a0a",
 	/** 次级图标：等同 `mutedForeground`。 */
 	iconMuted: "#737373",
-} as const;
+	/** 侧栏当前行的 10% 主色底。 */
+	rowActive: "rgba(23,23,23,0.10)",
+	/** 搜索框 / 平台选择器的半透明底。 */
+	fieldBg: "rgba(237,237,237,0.5)",
+	/** 顶栏渐变的透明端（与 `background` 同色、alpha 0）。 */
+	backgroundFade: "rgba(245,245,245,0)",
+	/** 成功态文字（Tag 等）。 */
+	successFg: "#0e8a63",
+	/** 警告态文字（Tag 等）。 */
+	warningFg: "#b45309",
+};
+
+/** 深色档：Fumadocs 深色主题的 `--color-fd-*`，前景色按深底提亮。 */
+const DARK: Record<keyof typeof LIGHT, string> = {
+	background: "#0a0a0a",
+	foreground: "#fafafa",
+	muted: "#262626",
+	mutedForeground: "#a1a1a1",
+	popover: "#171717",
+	popoverForeground: "#e5e5e5",
+	card: "#171717",
+	cardForeground: "#fafafa",
+	border: "rgba(255,255,255,0.12)",
+	primary: "#fafafa",
+	primaryForeground: "#171717",
+	secondary: "#262626",
+	secondaryForeground: "#e5e5e5",
+	accent: "rgba(255,255,255,0.1)",
+	accentForeground: "#fafafa",
+	ring: "#737373",
+	overlay: "rgba(0,0,0,0.5)",
+	prose: "rgba(250,250,250,0.9)",
+	icon: "#fafafa",
+	iconMuted: "#a1a1a1",
+	rowActive: "rgba(250,250,250,0.10)",
+	fieldBg: "rgba(255,255,255,0.06)",
+	backgroundFade: "rgba(10,10,10,0)",
+	successFg: "#6ee7a5",
+	warningFg: "#fbbf6e",
+};
+
+/** 主题色板（响应式）：读取时按当前 appearance 取浅色 / 深色。 */
+export const color: { [K in keyof typeof LIGHT]: string } = new Proxy(
+	{} as { [K in keyof typeof LIGHT]: string },
+	{
+		get: (_target, key) =>
+			(colorScheme() === "dark" ? DARK : LIGHT)[key as keyof typeof LIGHT],
+	},
+);
 
 /** 间距：Tailwind 的 `--spacing` = 4pt。 */
 export const space = {

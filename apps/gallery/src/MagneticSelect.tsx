@@ -24,7 +24,7 @@ import {
   type AnimatedValue, type MouseEvent, type ViewStyle,
 } from "nsh";
 import { color } from "../../../shared/components/src/kit/tokens";
-import { AgentIcon, type AgentIconName } from "../../../shared/components/src/agent-icon";
+import { AgentIcon, AGENT_ICONS, type AgentIconName } from "../../../shared/components/src/agent-icon";
 /* [Pally] 「one spring, for everything that settles」在 Pally 的真源是
    `./ActionNode` 导出的 springOf / useSpring / clamp。这里只复用 clamp：
    本组件的弹簧是 framer-motion 那组 stiffness/damping/mass，NSH 原生
@@ -40,8 +40,10 @@ import { clamp } from "./ActionNode";
 const stillness = () => reduceMotion();
 
 
-/* [Pally] 圆盘里是 LobeHub 的 AI 品牌标（Claude Code / Codex / OpenCode /
-   Gemini CLI / Cursor / Copilot / Windsurf）。图标数据在
+/* [Pally] 圆盘里是 LobeHub 的 AI 品牌标（前 19 个：Claude Code / Codex /
+   OpenCode / Gemini CLI / Cursor / Copilot / Windsurf / Cline / RooCode /
+   V0 / Lovable / Manus / Replit / Devin / Qwen / Claude / OpenAI /
+   Anthropic / DeepSeek）。图标数据在
    `shared/components/src/icons-agents.ts`（构建期从 MIT 授权的静态 SVG
    摘 path），运行时由 `AgentIcon` 用 Canvas/Path2D 画——不用 React、不引
    SVG 元素、不需要网络授权。顺序即簇的顺序，第一颗是中心。 */
@@ -53,17 +55,35 @@ const AGENTS: AgentIconName[] = [
   "cursor",
   "copilot",
   "windsurf",
+  "cline",
+  "roocode",
+  "v0",
+  "lovable",
+  "manus",
+  "replit",
+  "devin",
+  "qwen",
+  "claude",
+  "openai",
+  "anthropic",
+  "deepseek",
 ];
 
-const NAMES = [
-  "Claude Code",
-  "Codex",
-  "OpenCode",
-  "Gemini CLI",
-  "Cursor",
-  "Copilot",
-  "Windsurf",
-];
+const NAMES = AGENTS.map((a) => AGENT_ICONS[a].title);
+
+/* 品牌色只写有把握的；Codex / Cursor / Copilot / OpenCode / V0 等本来就是
+   单色品牌，回落 MAG.ink，不替品牌瞎编颜色。 */
+const BRAND: Partial<Record<AgentIconName, string>> = {
+  claudecode: "#D97757",
+  geminicli: "#4285F4",
+  windsurf: "#09B6A2",
+  replit: "#F26207",
+  qwen: "#615CED",
+  claude: "#D97757",
+  openai: "#10A37F",
+  anthropic: "#CC7C5E",
+  deepseek: "#4D6BFE",
+};
 
 
 
@@ -78,22 +98,28 @@ const CHIP = 44;
 const H_PAD = 26;
 
 
+/* 六方密排簇：10 = 3/4/3 三行；19 = 中心 + 内环 6 + 外环 12
+   （外环顶点距 90、边中点距 45√3≈77.9，与内环间距同为 PITCH）。 */
 const CLUSTER: Record<number, [number, number][]> = {
   3: [[0, -26], [22.5, 13], [-22.5, 13]],
   7: [[0, 0], [45, 0], [22.5, -39], [-22.5, -39], [-45, 0], [-22.5, 39], [22.5, 39]],
+  10: [[-22.5, 0], [22.5, 0], [-45, -39], [0, -39], [45, -39], [-67.5, 0], [67.5, 0], [-45, 39], [0, 39], [45, 39]],
+  19: [[0, 0], [45, 0], [22.5, -39], [-22.5, -39], [-45, 0], [-22.5, 39], [22.5, 39],
+    [90, 0], [67.5, 39], [45, 77.9], [0, 77.9], [-45, 77.9], [-67.5, 39],
+    [-90, 0], [-67.5, -39], [-45, -77.9], [0, -77.9], [45, -77.9], [67.5, -39]],
 };
 
 
 const PITCH = 45;
 
 
-const SIZES: Record<string, number> = { Small: 3, Large: 7 };
+const SIZES: Record<string, number> = { Small: 3, Medium: 7, Large: 10, Huge: 19 };
 
 
 const SPREAD = 2.8;
 
 
-const MAG = {
+const magPalette = () => ({
   card: color.card,
   fillSlab: color.popover,
   fillOn: color.cardForeground,
@@ -103,12 +129,16 @@ const MAG = {
   fontUi: undefined as string | undefined,
   ink: color.foreground,
   paneEdge: color.border,
-} as const;
+});
+const MAG = new Proxy({} as ReturnType<typeof magPalette>, {
+  get: (_target, key) => magPalette()[key as keyof ReturnType<typeof magPalette>],
+});
 const fill = () => MAG.fillSlab ?? MAG.card;
 const onFill = () => MAG.fillOn ?? MAG.ink;
 
-const fillOnRgb = [1, 3, 5].map((i) => parseInt(onFill().slice(i, i + 2), 16)).join(", ");
-const inkWash = (alpha: number) => `rgba(${fillOnRgb}, ${alpha})`;
+const fillOnRgb = () =>
+  [1, 3, 5].map((i) => parseInt(onFill().slice(i, i + 2), 16)).join(", ");
+const inkWash = (alpha: number) => `rgba(${fillOnRgb()}, ${alpha})`;
 
 /* ══ the stylesheet, translated to inline NSH styles ═══════════════════
    [Pally] 仓库 0 个 .css 文件，没有「项目的 stylesheet」可写；下面是原 CSS 的
@@ -143,12 +173,13 @@ const MAG_CHIP: ViewStyle = { position: "absolute" };
 
 
 
-/* [Pally] --lx / --ly 换成 transform: [{translateX}, {translateY}]；
-   NSH 一个视图只有一条 transitionTimingFunction，故 background-color / color
-   的 220ms ease 与 transform 的 220ms cubic-bezier 合为一条 220ms 曲线。
+/* [Pally] --lx / --ly 的整组轻倾由 AnimatedValue 弹簧直接驱动（挂在 .mag
+   根的 transform 上）：指针每帧重定标弹簧即可，不能走 signal + CSS
+   transition——那会每帧重渲染整簇并重启 220ms 过渡，追着指针 stutter。
+   skin 的 transition 只留给 hover 底色（colors）。
    border-radius: 50% → CHIP / 2（22pt，正好整圆）。
    @media (prefers-reduced-motion: reduce) 的 160ms 走 still 分支。 */
-const MAG_SKIN = (lx: number, ly: number, still: boolean, stroke: boolean): ViewStyle => ({
+const MAG_SKIN = (still: boolean, stroke: boolean): ViewStyle => ({
   position: "absolute",
   top: 0, right: 0, bottom: 0, left: 0,
   alignItems: "center",
@@ -156,8 +187,7 @@ const MAG_SKIN = (lx: number, ly: number, still: boolean, stroke: boolean): View
   borderRadius: CHIP / 2,
   backgroundColor: fill(),
   overflow: "hidden",
-  transform: [{ translateX: lx }, { translateY: ly }],
-  transitionProperty: "transform, colors",
+  transitionProperty: "colors",
   transitionDuration: still ? 160 : 220,
   transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
   /* [data-stroke="on"] .mag-skin { box-shadow: inset 0 0 0 1px var(--pane-edge); }
@@ -181,7 +211,7 @@ const MAG_HOVER = (on: boolean): ViewStyle => ({
 
 
 const MAG_MARK = (on: boolean): ViewStyle => ({
-  opacity: on ? 1 : 0.58,
+  opacity: on ? 1 : 0.85,
   transitionProperty: "opacity",
   transitionDuration: 220,
   transitionTimingFunction: "ease",
@@ -260,7 +290,12 @@ export function MagneticSelect(props: {
      它的 bounds 比 .mag 每边多 FADE，故指针走出簇之后仍能按 FADE 衰减。 */
   
   const hub = { x: 0, y: 0, r: 1 };
-  const lean = signal({ x: 0, y: 0 });
+  /* 整组轻倾：原生弹簧逐帧重定标，不占 JS 渲染（见 MAG_SKIN 注释）。
+     阻尼近临界（ζ≈0.9），跟手不震荡。 */
+  const leanX = createAnimatedValue(0);
+  const leanY = createAnimatedValue(0);
+  const LEAN_SPRING = { stiffness: 300, damping: 26, mass: 0.7 };
+  const hovered = signal<number | null>(null);
 
   
   const xs = pts.map((q) => q[0]);
@@ -317,7 +352,7 @@ export function MagneticSelect(props: {
   const p0 = clamp(props.pull ?? 55, 0, 100) / 100;
   const g0 = geometry(p0);
   const field0 = fieldFor(0, g0);
-  const CHIPS: ChipValues[] = Array.from({ length: 7 }, (_, i) => {
+  const CHIPS: ChipValues[] = Array.from({ length: N }, (_, i) => {
     const f = field0[i];
     return {
       x: createAnimatedValue(f ? f.ux * f.push : 0),
@@ -385,11 +420,15 @@ export function MagneticSelect(props: {
     const away = d <= r ? 1 : Math.max(0, 1 - (d - r) / FADE);
     
     const drawn = rise * away * (2 + (clamp(props.give ?? 50, 0, 100) / 100) * 5);
-    lean.set(drawn > 0
-      ? { x: (dx / (d || 1)) * drawn, y: (dy / (d || 1)) * drawn }
-      : { x: 0, y: 0 });
+    const tx = drawn > 0 ? (dx / (d || 1)) * drawn : 0;
+    const ty = drawn > 0 ? (dy / (d || 1)) * drawn : 0;
+    void leanX.spring(tx, LEAN_SPRING);
+    void leanY.spring(ty, LEAN_SPRING);
   };
-  const gone = () => lean.set({ x: 0, y: 0 });
+  const gone = () => {
+    void leanX.spring(0, LEAN_SPRING);
+    void leanY.spring(0, LEAN_SPRING);
+  };
 
   return (
     <View
@@ -414,6 +453,7 @@ export function MagneticSelect(props: {
           top: FADE,
           width: W,
           height: H,
+          transform: [{ translateX: leanX }, { translateY: leanY }],
         }}
         role="radiogroup"
         accessibilityLabel="智能体"
@@ -421,6 +461,7 @@ export function MagneticSelect(props: {
         {pts.map(([px, py], i) => {
           const on = i === at();
           const v = CHIPS[i];
+          const brand = BRAND[AGENTS[i]] ?? MAG.ink;
 
           return (
             <View
@@ -434,32 +475,35 @@ export function MagneticSelect(props: {
                 top: py - minY + H_PAD,
                 width: CHIP,
                 height: CHIP,
-                
+
                 transform: [
                   { translateX: v.x },
                   { translateY: v.y },
-                  
+
                   { scaleX: v.sx },
                   { scaleY: v.sy },
-                  
+
                   { rotate: v.rot },
                 ],
               }}
               onPress={() => choose(i)}
+              onMouseEnter={() => hovered.set(i)}
+              onMouseLeave={() => hovered.set(null)}
             >
               {}
               {}
-              {/* [Pally] 原实现把 --lx / --ly 写成 React.CSSProperties 自定义属性；
-                  NSH 没有自定义属性，直接把 lean 写进 skin 的 transform。 */}
+              {/* [Pally] 整组轻倾在 .mag 根的弹簧 transform 上；skin 只管
+                  hover 底色。选中项 hover 成深底，图标反白（AgentIcon 的
+                  color 是 prop，不吃 CSS 继承，故用 hovered 信号显式换色）。 */}
               <View
-                style={MAG_SKIN(lean().x, lean().y, still, props.stroke ?? false)}
+                style={MAG_SKIN(still, props.stroke ?? false)}
                 hoverStyle={MAG_HOVER(on)}
               >
                 <View style={MAG_MARK(on)}>
                   <AgentIcon
                     name={AGENTS[i]}
                     size={28}
-                    color={on ? onFill() : MAG.ink}
+                    color={on && hovered() === i ? fill() : brand}
                   />
                 </View>
               </View>
@@ -476,7 +520,7 @@ export function MagneticSelectDemo() {
   const chosen = signal(NAMES[0]);
   return (
     <View style={{ gap: 12, alignSelf: "flex-start" }}>
-      <MagneticSelect onSelect={(i) => chosen.set(NAMES[i])} />
+      <MagneticSelect size="Huge" onSelect={(i) => chosen.set(NAMES[i])} />
       <Text style={{ fontSize: 12, color: color.mutedForeground }}>
         {`点一个圆盘，周围会被推开。当前选择：${chosen()}`}
       </Text>

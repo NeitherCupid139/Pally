@@ -121,14 +121,17 @@ type Phase = "type" | "check" | "ok" | "no";
 
    `fill()` / `onFill()` 就是 `var(--fill-slab, var(--card))` /
    `var(--fill-on, var(--ink))`：--card 与 --ink 仍是兜底，与原 CSS 一致。 */
-const OTP_T = {
+const otpPalette = () => ({
   card: color.card,
   fillSlab: color.popover,
   fillOn: color.cardForeground,
-  
+
   fontUi: undefined as string | undefined,
   ink: color.foreground,
-} as const;
+});
+const OTP_T = new Proxy({} as ReturnType<typeof otpPalette>, {
+  get: (_target, key) => otpPalette()[key as keyof ReturnType<typeof otpPalette>],
+});
 const fill = () => OTP_T.fillSlab ?? OTP_T.card;
 const onFill = () => OTP_T.fillOn ?? OTP_T.ink;
 
@@ -178,13 +181,13 @@ const OTP_GOO: ViewStyle = {
 
 
 
-const OTP_CELL: ViewStyle = {
+const otpCell = (): ViewStyle => ({
   position: "absolute",
   left: 0,
   top: 0,
   height: "100%",
   backgroundColor: fill(),
-};
+});
 
 
 const OTP_SLOT: ViewStyle = {
@@ -201,24 +204,24 @@ const OTP_SLOT: ViewStyle = {
 /* [Pally] `letter-spacing: -0.02em` 在 20px 上是 -0.4pt；`line-height: 1`
    是 20pt；`font-variant-numeric` → TextStyle 的 `fontVariant`。
    `animation` 见下面 OTP_IN；`[data-phase="no"]` 直接读 `phase()`。 */
-const OTP_DIGIT: TextStyle = {
+const otpDigit = (): TextStyle => ({
   fontSize: 20,
   fontWeight: 500,
   lineHeight: 20,
   letterSpacing: -0.4,
   fontVariant: ["tabular-nums"],
-  
+
   fontFamily: OTP_T.fontUi,
   color: onFill(),
   transitionProperty: "colors",
   transitionDuration: 160,
   transitionTimingFunction: "ease",
-};
+});
 
 
 /* [Pally] 外层给 0/1 的 160ms 淡入淡出，内层给 breathe 的 opacity 动画：
    两层 opacity 相乘，与 CSS 的「opacity + animation」同一结果，互不打架。 */
-const OTP_CARET: ViewStyle = {
+const otpCaret = (): ViewStyle => ({
   position: "absolute",
   left: 0,
   top: "50%",
@@ -232,7 +235,7 @@ const OTP_CARET: ViewStyle = {
   transitionProperty: "opacity",
   transitionDuration: 160,
   transitionTimingFunction: "ease",
-};
+});
 
 
 const OTP_OK: ViewStyle = {
@@ -244,13 +247,13 @@ const OTP_OK: ViewStyle = {
   pointerEvents: "none",
 };
 /* [Pally] `letter-spacing: -0.01em` 在 14px 上是 -0.14pt。 */
-const OTP_OK_TEXT: TextStyle = {
+const otpOkText = (): TextStyle => ({
   fontSize: 14,
   fontWeight: 400,
   letterSpacing: -0.14,
   fontFamily: OTP_T.fontUi,
   color: onFill(),
-};
+});
 
 
 
@@ -531,7 +534,7 @@ export function OneTimeCode(props: {
             <If when={i < state().count}>
               <View
                 style={{
-                  ...OTP_CELL,
+                  ...otpCell(),
                   width: W,
                   borderRadius: state().cellR,
                   transform: [
@@ -553,7 +556,7 @@ export function OneTimeCode(props: {
               <If when={i < s.count - 1 && gap > 0 && h > 0.5}>
                 <View
                   style={{
-                    ...OTP_CELL,
+                    ...otpCell(),
                     left: s.cellX(i) + W,
                     width: gap,
                     height: h,
@@ -568,7 +571,7 @@ export function OneTimeCode(props: {
             <View
               
               style={{
-                ...OTP_CELL,
+                ...otpCell(),
                 width: state().capW,
                 borderRadius: H / 2,
                 transform: [
@@ -604,7 +607,7 @@ export function OneTimeCode(props: {
                   >
                     <Text
                       style={[
-                        OTP_DIGIT,
+                        otpDigit(),
                         digitMotions[i]!.style,
                         phase() === "no" ? { color: REJECT } : {},
                       ]}
@@ -622,7 +625,7 @@ export function OneTimeCode(props: {
         <View
           
           style={{
-            ...OTP_CARET,
+            ...otpCaret(),
             opacity: state().typing && code().length < state().count && state().m < 0.08 ? 1 : 0,
             transform: [
               { translateX: caret.x - 1 },
@@ -642,7 +645,7 @@ export function OneTimeCode(props: {
           }}
         >
           <OtpIcons name="check" size={14} strokeWidth={2} color={onFill()} />
-          <Text style={OTP_OK_TEXT}>已验证</Text>
+          <Text style={otpOkText()}>已验证</Text>
         </View>
 
         <Input

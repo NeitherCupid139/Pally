@@ -1,7 +1,7 @@
 // BoardingPass —— 纯白登机牌：状态徽标切换、时间数字回弹重排、Check in 进度（网页动效组件的 NSH 复刻）。
 //
 // 移植到 Pally 的 NSH（[nsh.dev](https://nsh.dev/)）TSX 时，下面这些是仓库现状决定的
-// 适配（与 `kit-weather.tsx` / `kit-crypto.tsx` / `kit-snapshot.tsx` 同一条路径）：
+// 适配（与 `kit-weather.tsx` / `kit-stock.tsx` / `kit-snapshot.tsx` 同一条路径）：
 //  1. 没有 CSS / DOM：样式是内联 `ViewStyle`；一次性过渡换成
 //     `createAnimatedValue().timing()`，持续旋转（spinner）用 `.keyframes()` 的原生
 //     无限循环；按下 / 悬停走 `activeStyle` / `hoverStyle`；`prefers-reduced-motion`
