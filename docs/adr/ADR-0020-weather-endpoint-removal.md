@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 编号 | ADR-0020 |
-| 状态 | 已采纳（契约升 v2） |
+| 状态 | 已采纳（契约升 v2；**D2 的输出形态已被 ADR-0021 调整**） |
 | 关联 | ADR-0012（MCP 外部工具）、ADR-0018（结构化数据 + 首方组件）；`AGENT_RUNTIME.md` §6、§7.6；`API_SPEC.md` §5、§8、§9；`shared/ui/COMPAT.md` C-79；`apps/cli/src/api/mod.rs` |
 
 ## 背景
@@ -25,6 +25,10 @@
 模型经搜索工具（用户配置的 MCP，如 Exa）拿到真实数据后，**按 `WeatherView` 的形状自己产出**，在正文末尾附一段 ```weather 围栏；前端 `weather-directive.ts` 严格校验后直接生成 `ready` 态、带 `data` 的天气消息，交给 `WeatherCard` 渲染。不再有宿主取数、不再有回执。
 
 拿不到的数据字段用 `null`，搜索也拿不到就如实说明、不输出假围栏（`AGENT_RULES` 已写明）。
+
+> **D2 已被 [ADR-0021](ADR-0021-weather-local-fill.md) 调整**：模型只写请求形状
+> `{"city":"舟山","days":5}`，CLI 在结果落库前用 Open-Meteo 确定性补全成完整 `WeatherView`。
+> 仍然没有专用工具 / 端点 / 桥命令（本 ADR 的 D1、D3 继续有效）。
 
 ### D3 契约升 v2
 

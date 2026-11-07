@@ -84,9 +84,9 @@ BoardingPass 状态切换与值机状态机、JapaneseReceipt 消费账单按日
 | 区域 | 宽度 | 内容 |
 | --- | --- | --- |
 | 侧栏 `src/Sidebar.tsx` | 268 | 顶行 ⌘K 搜索（铺满）、预览尺寸切换（桌面 / 移动）、整份组件清单 |
-| 面板 `src/PagePanel.tsx` | 自适应，桌面档正文上限 760 / 移动档 402 | 面包屑顶栏、h1、操作行、导语、示例、链接卡片 |
+| 面板 `src/PagePanel.tsx` | 自适应，正文上限固定 760；移动档只把示例缩到 402 | 面包屑顶栏、h1、操作行、导语、示例、链接卡片 |
 
-正文左右内边距：面板宽 − 当前档正文宽度后居中分摊（至少 24，见 `App.tsx` 的 `contentInset`）。
+正文左右内边距：面板宽 − 桌面正文宽度后居中分摊（至少 24，见 `App.tsx` 的 `contentInset`）。
 
 ## 图标：苹果宿主用 SF Symbols，其余画 lucide
 
@@ -114,7 +114,7 @@ BoardingPass 状态切换与值机状态机、JapaneseReceipt 消费账单按日
 
 | 交互 | 在哪 | 行为 |
 | --- | --- | --- |
-| 预览尺寸（桌面 / 移动） | `Sidebar.tsx` + `App.tsx` | 侧栏顶部的自绘分段 tab：只换右侧文档面板的渲染宽度（桌面档正文上限 760、移动档 402 窄栏）——清单、当前页与高亮都不动；有 `mobile` 指针的条目换到它的 `m-*` 移动页，其余在同一页上按窄栏重排 |
+| 预览尺寸（桌面 / 移动） | `Sidebar.tsx` + `App.tsx` | 侧栏顶部的自绘分段 tab：**只换页面里的活示例**——有 `mobile` 指针的条目换到它的 `m-*` 演示（没有的沿用原演示），并把示例放在 402 手机宽度里；文档标题 / 描述 / 复制 / 正文栏宽、清单、当前页与高亮都不动 |
 | 切页 | `App.tsx` | 侧栏、⌘K 都走同一个 `navigate` |
 | ⌘K 搜索 | `overlays.tsx` | `Dialog` 模态层，输入过滤（整份清单，不按平台收窄），↑↓ 选择、↵ 打开、esc 关闭；点背景幕也关闭（Dialog 默认行为） |
 | 图标总表 | `src/demos-icons.tsx`（侧栏「Icons」） | 铺开 `shared/components/src/icons-data.ts` 的全部 1908 个字形 + 实心品牌标（按名字字母序），点一格 `Clipboard.writeText` 复制图标名，1.6s 高亮后还原；宿主注册了 `PallySFSymbol` 时命中的那批显示系统符号（分流同 `Icons`）。网格交给 `<List>` 原生虚拟化（列数按窗口宽 4 / 3 / 2，`estimatedItemSize` 38，自己的滚动框 320–560 高）：只有视口附近的 cell 真的挂载 / 有 `<Canvas>`，格子复用后按 `item()` 现读重绘 |
@@ -142,7 +142,7 @@ src/MagneticSelect.tsx    # 选中项把周围圆盘推开（含 MagneticSelectD
 src/OneTimeCode.tsx       # 验证码融成胶囊 / 错码排空（InputOTP 页只上这个动效版）
 src/StepPlayer.tsx        # 圆点步进长条 / 单步推进与尾波（含 StepPlayerDemo）
 src/Sidebar.tsx           # 左栏（整份清单 + 预览尺寸切换）
-src/PagePanel.tsx         # 中间面板（面包屑顶栏 + 正文，宽度按预览尺寸）
+src/PagePanel.tsx         # 中间面板（面包屑顶栏 + 固定栏宽正文；移动档只缩示例）
 src/overlays.tsx          # ⌘K 面板
 App.test.tsx              # 无头测试（17 项）
 tsconfig.json             # extends .nsh/tsconfig.json（生成物）

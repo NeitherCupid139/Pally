@@ -157,8 +157,8 @@ flowchart TB
 | 非法转移一律拒绝 | `TaskState::transition` 返回 `Error::IllegalTransition { task, from, to }` | `Store::transition` 只在合法时写库并追加 `state_changed`；**被拒的转移不会产生事件**，错误交由调用方处理 |
 | `waiting_approval` 不可跳过 | 转移表没有 `waiting_approval → succeeded / failed / timed_out` | 只允许回到 `running`，或转 `rejected` / `cancelled` / `interrupted`；即使调用方误把该状态送进 `run_task`，最终 `succeeded` 转移也会被拒 |
 | `waiting_approval` 不可超时自动通过 | `ApprovalRequest.expires_at`；`ApprovalService::decide` 对过期请求置 `Expired`；`sweep_expired` 在启动时清理；`execute_approved` 执行前复核有效期 | 过期审批无法执行，且会落一条 Note 说明「批准后未在有效期内执行」 |
-| `waiting_approval` 跨进程保留 | `Runtime::open` 的恢复扫描只处理 `running` | 代码注释明确：把 `waiting_approval` 当崩溃会导致「重启即丢审批」，违反 NFR-REL-2 |
-| `interrupted` 不盲目重放 | `open` 只把 `running` 转 `interrupted`；`resume` / `abandon` 是显式人工动作 | 启动后不会自动调用 `run_task`；重跑时副作用受 `Executor` 幂等表保护（§7.3、§8） |
+| `waiting_approval` 跨进程保留 | `Runtime::open` 的恢复扫描只处理 `running` 与无父依赖的 `queued`，不动 `waiting_approval` | 代码注释明确：把 `waiting_approval` 当崩溃会导致「重启即丢审批」，违反 NFR-REL-2 |
+| `interrupted` 不盲目重放 | `open` 把 `running` 转 `interrupted`；`resume` / `abandon` 是显式人工动作 | 启动后不会自动调用 `run_task`；重跑时副作用受 `Executor` 幂等表保护（§7.3、§8） |
 | `interrupted` 不是终态 | `TaskState::is_terminal` 不包含它；`needs_human` 包含 `waiting_approval` 与 `interrupted` | 必须经 `resume`（→ `running`）或 `abandon`（→ `cancelled`）离开 |
 | 终态集合 | `succeeded`、`failed`、`cancelled`、`timed_out`、`rejected` | 终态不再发生转移 |
 
@@ -182,8 +182,8 @@ flowchart TB
 1. 打开 SQLite（WAL、`foreign_keys=ON`、`synchronous=NORMAL`）并跑迁移。
 2. 建 session 目录与文件系统句柄。
 3. `ApprovalService::sweep_expired(now)`：把已过期的 `pending` 审批标记为 `expired`（不允许「挂着永远有效」）。
-4. 遍历任务：**只有 `running`** 被转成 `interrupted`；`waiting_approval` 原样保留。
-5. 有中断任务时打 `warn` 日志，提示需人工 `pally task resume` 或 `pally task abandon`。
+4. 遍历任务：`running` 转 `interrupted`；**无 DAG 父依赖**的 `queued` 转 `timed_out`（排队超时——执行是进程内显式调用 `run_task`，没有跨进程队列 runner，孤儿排队行永远不会被拾起，不能冒充「排队中」）；有父依赖的 `queued`（合法跨进程等待）与 `waiting_approval` 原样保留。
+5. 有中断任务时打 `warn` 日志，提示需人工 `pally task resume` 或 `pally task abandon`；有孤儿排队任务时同样打 `warn`（已标 `timed_out`，不自动重放）。
 6. 构造 registry、`Engine::permissive_local()`、`Executor`、Secret Store、实例密钥与主 token。
 
 ---
@@ -286,18 +286,23 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 （行事规矩：只产出意图与参数、不判定风险、不假装已执行、不编造工具结果、数据不出本机），
 并在其中写明天气的输出形态。旧的声明式 UI 程序块路线已退役（`ADR-0018`）。
 
-**约定的输出形态**（天气）：用搜索类工具（如已接入的搜索 MCP）查到真实数据后，**由模型按
-`WeatherView` 结构直接产出**，正文末尾附一个 ```weather 围栏块：
+**约定的输出形态**（天气）：模型在正文末尾只写**请求形状**的 ```weather 围栏块（一行 JSON）：
 
 ````
 ```weather
-{"place":"上海","source":"search","current":{"temp":22,"feels_like":21,"humidity":60,"wind_kph":9,"code":0,"text":"晴"},"days":[{"day":"11 月 7 日","tab":"今天","icon":"sun","sky":"clear","cond":"晴","t":22,"hi":25,"lo":15}]}
+{"city":"舟山","days":5}
 ```
 ````
 
-**专用天气工具与端点已移除**（`adr/ADR-0020-weather-endpoint-removal.md`）：`weather_fetch`、`weather.read`
-规则与 `GET /v1/weather` 都不再存在。拿不到的数值用 `null`，
-搜索也拿不到就如实说明、不输出假围栏。**不编造数据**。
+`days` 为 1–7（缺省 5）；`place` 与 `city` 等价。模型不负责气温、湿度与逐日数据。
+
+**CLI 确定性补全**（`apps/cli/src/weather.rs::fill_fences`，ADR-0021）：首轮与续跑两条任务完成路径在
+结果落库前识别请求围栏——本机城市坐标表优先，未命中再走 Open-Meteo 地理编码；用 Open-Meteo 预报取
+真实数据，把围栏体替换成完整 `WeatherView`（`place` / `source` / `current` / `days[]`）。取数失败替换成
+一句如实说明，**不补假数据**；模型若已产出完整视图（例如经搜索 MCP），原样保留。
+
+**专用天气工具与端点仍不存在**（`adr/ADR-0020-weather-endpoint-removal.md` 的 D1）：`weather_fetch`、
+`weather.read` 规则与 `GET /v1/weather` 都不再有；补全只是任务结果的后处理，不新增工具、端点或桥命令。
 
 **渲染侧**（`shared/ui`）：
 
@@ -318,8 +323,8 @@ base 的构建产物入口），或在后台启动本地 dev server（显式 `12
 `dev_servers`；dev server 生命周期由 agent / 用户负责，CLI 与宿主都不托管进程。预览通道见
 `ADR-0019` 与 `API_SPEC.md` §9.2 的 `previewArtifact`。
 
-**数据真源**：模型经搜索工具产出的结构化围栏数据（在 `task.result` 字符串里）。
-天气专用端点 `GET /v1/weather` 与工具 `weather_fetch` 已移除（`adr/ADR-0020-weather-endpoint-removal.md`）。
+**数据真源**：任务结果里的完整 `weather` 围栏（`task.result` 字符串；由 CLI 在落库前补全）。
+天气专用端点 `GET /v1/weather` 与工具 `weather_fetch` 仍然不存在（`adr/ADR-0020-weather-endpoint-removal.md`）。
 
 **不改变契约**：`task.result` 仍是字符串，`TaskView` 字段没有变化；结构化数据只经任务结果流动。
 

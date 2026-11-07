@@ -1,17 +1,17 @@
 // weather-directive.ts —— 任务结果里的天气指令（````weather` JSON 围栏）。
 //
-// 天气不再有专用工具 / 宿主取数端点：模型通过搜索（如 Exa MCP）查完后，**自己**
-// 按 `WeatherView` 的结构产出数据，附在正文末尾的围栏块里：
+// 模型在正文末尾只写**请求形状**的围栏（城市 + 天数）；CLI 在结果落库前用
+// Open-Meteo 确定性取数并替换成完整 `WeatherView`（`apps/cli/src/weather.rs`，
+// ADR-0021）。这里只做严格解析，不取数：
 //
 //   ```weather
-//   {"place":"上海","source":"search",
-//    "current":{"temp":22,"feels_like":21,"humidity":60,"wind_kph":9,"code":0,"text":"晴"},
-//    "days":[{"day":"11 月 7 日","tab":"今天","icon":"sun","sky":"clear","cond":"晴","t":22,"hi":25,"lo":15}]}
+//   {"place":"舟山","source":"open-meteo",
+//    "current":{"temp":18.6,"feels_like":16.1,"humidity":62,"wind_kph":19.5,"code":3,"text":"阴"},
+//    "days":[{"day":"11 月 7 日","tab":"今天","icon":"rain","sky":"rain","cond":"小毛毛雨","t":18.6,"hi":19.8,"lo":17.5}]}
 //   ```
 //
-// 这里把它拆成「正文 + 天气视图」：正文照旧走文字气泡，每个合法视图直接生成一条
-// `kind:"weather"` 的 **ready** 消息（带 `data`），由首方 `WeatherCard` 渲染，
-// 不再向宿主发命令、不再等回执。
+// 解析结果拆成「正文 + 天气视图」：正文照旧走文字气泡，每个合法视图直接生成一条
+// `kind:"weather"` 的 **ready** 消息（带 `data`），由首方 `WeatherCard` 渲染。
 //
 // 严格解析：围栏标记必须是 `weather`、块体 ≤ 8 KiB、JSON 结构合法且字段类型正确。
 // 任何一项不满足 → **整段回落正文**（不猜、不半解析：宁可把原文给用户看，也不显示

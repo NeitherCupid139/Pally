@@ -191,6 +191,9 @@ export interface Task {
   kind: Kind
   title: string
   detail: string
+  /** 任务最近一次状态变更时刻（毫秒；来自 CLI `updated_at`）。
+   *  主页「今日完成」按它过滤当天；会话侧派生任务（typing）没有，缺省即可。 */
+  updatedAt?: number
 }
 
 /** 本机 `pally` 任务的展示外观：它们没有对应的 bot 会话，用一个中性身份。 */
@@ -242,7 +245,7 @@ export function parseCliTaskTitle(title: string): { botId: string | null; steer:
  *  `findBot` 按 `bot:<id>` 前缀回查真实助理：任务卡显示助理名而不是
  *  统一的中性身份「本机 pally」，看板卡也能点进对应会话。 */
 export function cliTasks(
-  tasks: { id: string; title: string; state: string; needs_human: boolean }[],
+  tasks: { id: string; title: string; state: string; needs_human: boolean; updated_at?: number }[],
   findBot?: (id: string) => Bot | undefined,
 ): Task[] {
   return tasks.map((t) => {
@@ -256,6 +259,7 @@ export function cliTasks(
       kind: meta.kind,
       title: parsed.text || "(未命名任务)",
       detail: meta.detail,
+      updatedAt: t.updated_at,
     }
   })
 }

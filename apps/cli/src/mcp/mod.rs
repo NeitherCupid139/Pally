@@ -78,8 +78,7 @@ fn write_config(data_dir: &std::path::Path, config: &ConfigFile) -> Result<()> {
         .map_err(|e| Error::config(format!("序列化 mcp.json 失败：{e}")))?;
     std::fs::create_dir_all(data_dir)
         .map_err(|e| Error::config(format!("创建数据目录失败：{e}")))?;
-    std::fs::write(&path, text)
-        .map_err(|e| Error::config(format!("写入 mcp.json 失败：{e}")))
+    std::fs::write(&path, text).map_err(|e| Error::config(format!("写入 mcp.json 失败：{e}")))
 }
 
 /// 设置页展示用的 server 概览（env / header 的**值不外泄**，只给键名）。
@@ -118,17 +117,15 @@ pub fn list_servers(data_dir: &std::path::Path) -> Vec<ServerInfo> {
 }
 
 /// 新增/更新一个 server。`command` 与 `url` 必须二选一。
-pub fn save_server(
-    data_dir: &std::path::Path,
-    name: &str,
-    cfg: ServerCfg,
-) -> Result<()> {
+pub fn save_server(data_dir: &std::path::Path, name: &str, cfg: ServerCfg) -> Result<()> {
     let name = name.trim();
     if name.is_empty() {
         return Err(Error::config("server 名称不能为空"));
     }
     if cfg.command.is_some() == cfg.url.is_some() {
-        return Err(Error::config("server 必须且只能配置 command(stdio) 或 url(http) 之一"));
+        return Err(Error::config(
+            "server 必须且只能配置 command(stdio) 或 url(http) 之一",
+        ));
     }
     let mut config = read_config(data_dir);
     config.servers.insert(name.to_string(), cfg);
@@ -146,10 +143,7 @@ pub fn remove_server(data_dir: &std::path::Path, name: &str) -> Result<bool> {
 }
 
 /// 测试连通：真的连上该 server 并拉 `tools/list`，返回 `(工具名, 说明)`。
-pub fn test_server(
-    data_dir: &std::path::Path,
-    name: &str,
-) -> Result<Vec<(String, String)>> {
+pub fn test_server(data_dir: &std::path::Path, name: &str) -> Result<Vec<(String, String)>> {
     let config = read_config(data_dir);
     let cfg = config
         .servers
@@ -168,7 +162,10 @@ pub fn test_server(
         .flatten()
     {
         let wire = tool.get("name").and_then(Value::as_str).unwrap_or("");
-        let desc = tool.get("description").and_then(Value::as_str).unwrap_or("");
+        let desc = tool
+            .get("description")
+            .and_then(Value::as_str)
+            .unwrap_or("");
         if !wire.is_empty() {
             out.push((wire.to_string(), desc.to_string()));
         }
@@ -190,10 +187,12 @@ struct Client {
 
 impl Client {
     fn spawn(name: &str, cfg: &ServerCfg) -> Result<Self> {
-        let command = cfg
-            .command
-            .as_deref()
-            .ok_or_else(|| Error::tool(name, "该 MCP server 未配置 command（HTTP/url 传输暂未接入）"))?;
+        let command = cfg.command.as_deref().ok_or_else(|| {
+            Error::tool(
+                name,
+                "该 MCP server 未配置 command（HTTP/url 传输暂未接入）",
+            )
+        })?;
         let mut child = Command::new(command)
             .args(&cfg.args)
             .envs(&cfg.env)
@@ -202,9 +201,7 @@ impl Client {
             // stderr 丢掉：server 往 stderr 写日志是常态，不能污染协议流。
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|e| {
-                Error::tool(name, format!("启动 MCP server `{command}` 失败：{e}"))
-            })?;
+            .map_err(|e| Error::tool(name, format!("启动 MCP server `{command}` 失败：{e}")))?;
         let stdin = child
             .stdin
             .take()

@@ -6,12 +6,12 @@
 //
 // 展示内容（全部来自 CLI 契约，无本地推断）：
 // - 状态、创建/更新时间、失败原因（last_error）、结果（result）；
-// - 审计事件时间线：policy_evaluated（风险与理由）/ tool_started / tool_finished /
-//   approval_requested / approval_decided / state_changed；
+// - 执行记录：助理中途说过什么、调用了哪些工具（含 MCP）、哪一步在等确认
+//   （`ActivityFeed`，用户视角；状态流转 / 策略判定等审计细节不在其中）；
 // - 待审批行：动作 + 资源 + 风险 + 过期时间，并给「去审批」入口
 //   （真正的确认仍走宿主原生面板，P0.11）。
 
-import { Text, View, computed, signal, effect, type Accessor } from "nsh"
+import { Text, View, computed, signal, effect } from "nsh"
 import { AlertDialog, BottomSheet } from "../../../components/src/kit/kit-overlays"
 import { StyledButton } from "../../../components/src/kit/kit"
 import { Icons } from "../../../components/src/Icons"
@@ -26,9 +26,7 @@ import {
   taskDetailLoading,
   type LiveTask,
 } from "../bridge"
-
-/** 审计事件行（`audit.list` 的 EventView）。 */
-type AuditEvent = { event_id: string; seq: number; created_at: number; kind: string; payload: unknown }
+import ActivityFeed from "./ActivityFeed"
 import { msgTime } from "../lib"
 
 /** 任务状态 → 中文标签与色调（与 Tasks 页 `CLI_KIND` 同口径）。 */
@@ -42,41 +40,6 @@ const STATE_LABEL: Record<string, { label: string; fg: string; bg: string }> = {
   timed_out: { label: "已超时", fg: "#B91C1C", bg: "#FDE8E8" },
   rejected: { label: "被拒绝", fg: "#B91C1C", bg: "#FDE8E8" },
   interrupted: { label: "被中断", fg: "rgba(0,0,0,0.5)", bg: "rgba(0,0,0,0.06)" },
-}
-
-/** 审计事件 kind → 一行摘要（结构化载荷不含密钥与正文，见契约）。 */
-function eventLine(kind: string, payload: unknown): { title: string; sub?: string } {
-  const p = (payload ?? {}) as Record<string, unknown>
-  switch (kind) {
-    case "task_created":
-      return { title: "任务创建" }
-    case "state_changed":
-      return { title: `状态 ${p.from} → ${p.to}` }
-    case "policy_evaluated": {
-      const allowed = p.allowed === true
-      return {
-        title: `策略判定 · 风险 ${p.risk} ${allowed ? "放行" : "需审批"}`,
-        sub: typeof p.reason === "string" ? p.reason : undefined,
-      }
-    }
-    case "approval_requested":
-      return { title: "发起审批请求" }
-    case "approval_decided":
-      return {
-        title: p.approved ? "审批通过" : "审批拒绝",
-        sub: typeof p.reason === "string" && p.reason ? p.reason : undefined,
-      }
-    case "tool_started":
-      return { title: `调用工具 ${p.tool}`, sub: `幂等键 ${p.idempotency_key}` }
-    case "tool_finished":
-      return { title: `工具完成 ${p.tool}`, sub: p.ok ? "成功" : "失败" }
-    case "agent_message":
-      return { title: `助理消息（${p.role}）`, sub: typeof p.preview === "string" ? p.preview : undefined }
-    case "note":
-      return { title: "备注", sub: typeof p.text === "string" ? p.text : undefined }
-    default:
-      return { title: kind }
-  }
 }
 
 /** 时间戳（毫秒）→ 摘要时间文案；无效值给空串。 */
@@ -258,69 +221,11 @@ export default function TaskDetailSheet(props: {
               </View>
             </If>
 
-            {/* 审计时间线 */}
+            {/* 执行记录（用户视角：助理发言 / 工具与 MCP 调用 / 等待确认） */}
             <Text style={{ fontSize: 12.5, fontWeight: "600", color: "rgba(0,0,0,0.5)" }}>
-              审计记录
+              执行记录
             </Text>
-            <If
-              when={loading()}
-              else={
-                <If when={events().length > 0} else={
-                  <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.4)" }}>
-                    暂无审计事件。
-                  </Text>
-                }>
-                  <View style={{ gap: 0 }}>
-                    <Each of={events()} key={(e: AuditEvent) => e.event_id}>
-                      {(e: Accessor<AuditEvent>) => {
-                        const line = eventLine(e().kind, e().payload)
-                        return (
-                          <View
-                            style={{
-                              flexDirection: "row",
-                              gap: 10,
-                              paddingVertical: 7,
-                              borderBottomWidth: 1,
-                              borderBottomColor: "rgba(0,0,0,0.05)",
-                            }}
-                          >
-                            <Text
-                              style={{
-                                width: 44,
-                                fontSize: 11,
-                                color: "rgba(0,0,0,0.35)",
-                                fontVariant: ["tabular-nums"],
-                              }}
-                            >
-                              {at(e().created_at) || "—"}
-                            </Text>
-                            <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-                              <Text style={{ fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.8)" }}>
-                                {line.title}
-                              </Text>
-                              <If when={!!line.sub}>
-                                <Text
-                                  style={{
-                                    numberOfLines: 2,
-                                    fontSize: 11.5,
-                                    lineHeight: 16,
-                                    color: "rgba(0,0,0,0.45)",
-                                  }}
-                                >
-                                  {line.sub}
-                                </Text>
-                              </If>
-                            </View>
-                          </View>
-                        )
-                      }}
-                    </Each>
-                  </View>
-                </If>
-              }
-            >
-              <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.4)" }}>加载中…</Text>
-            </If>
+            <ActivityFeed events={events} loading={loading} />
           </View>
         </If>
       </BottomSheet>

@@ -1507,8 +1507,8 @@ async fn mcp_server_remove(
     State(st): State<Arc<ApiState>>,
     Json(b): Json<McpNameBody>,
 ) -> ApiResult {
-    let removed = crate::mcp::remove_server(&st.runtime.config.data_dir, &b.name)
-        .map_err(bad_request)?;
+    let removed =
+        crate::mcp::remove_server(&st.runtime.config.data_dir, &b.name).map_err(bad_request)?;
     api_ok(serde_json::json!({ "removed": removed }))
 }
 
@@ -1554,9 +1554,9 @@ async fn skill_save(
 ) -> ApiResult {
     let dir = &st.runtime.config.data_dir;
     let mut list = crate::skills::load(dir);
-    let id = b.id.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| {
-        uuid::Uuid::new_v4().to_string()
-    });
+    let id =
+        b.id.filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let skill = crate::skills::Skill {
         id: id.clone(),
         name: b.name,

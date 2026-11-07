@@ -72,13 +72,19 @@ export default function Home(props: {
   // （原来是 needs/working/done 各自 filter 全表 = 每读一遍扫三遍）。
   const tasks = () => props.tasks()
   const buckets = computed(() => {
+    // 「今日完成」只收**当天**终结的任务（CLI `updated_at` ≥ 本地零点）——
+    // 历史完成不再冒充今日。等待 / 进行中不做日期过滤：它们的真实性由 CLI
+    // 状态机保证（启动时清扫孤儿排队任务，见 runtime/mod.rs 恢复扫描）。
+    const dayStart = new Date()
+    dayStart.setHours(0, 0, 0, 0)
+    const cutoff = dayStart.getTime()
     const needs: Task[] = []
     const working: Task[] = []
     const done: Task[] = []
     for (const t of tasks()) {
       if (t.kind === "needs") needs.push(t)
       else if (t.kind === "working") working.push(t)
-      else done.push(t)
+      else if (t.updatedAt !== undefined && t.updatedAt >= cutoff) done.push(t)
     }
     done.reverse()
     return { needs, working, done }

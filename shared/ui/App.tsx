@@ -362,8 +362,26 @@ export function App(): JSX.Element {
    *  `task/list?brief=1` 的 `result` 截到 160 字（桌面桥用它省流量），
    *  直接拿它渲染会把回答截断、并可能丢掉末尾的 ```ui 程序块。 */
   const pendingBotResults = new Map<string, { botId: string; promptText: string }>()
+  /** 回复还没推进会话的助理：任务状态已结束，但详情仍在路上（卡片尚未出现）。
+   *  这些助理继续按「工作中」展示，否则会出现「先空闲、卡片后到」的错位。 */
+  const replyingBots = signal<Record<string, boolean>>({})
+  const pendingTimers = new Map<string, any>()
   let initialTasksSeeded = false
   const sessionStartTime = Date.now()
+
+  const syncReplying = () => {
+    const map: Record<string, boolean> = {}
+    for (const v of pendingBotResults.values()) map[v.botId] = true
+    replyingBots.set(map)
+  }
+  const clearPending = (taskId: string) => {
+    const timer = pendingTimers.get(taskId)
+    if (timer) {
+      clearTimeout(timer)
+      pendingTimers.delete(taskId)
+    }
+    pendingBotResults.delete(taskId)
+  }
 
   // 任务详情的全文结果 → 回填到会话（见 pendingBotResults）。
   effect(() => {
@@ -372,7 +390,7 @@ export function App(): JSX.Element {
     const id = d.task.id
     const pending = pendingBotResults.get(id)
     if (!pending) return
-    pendingBotResults.delete(id)
+    clearPending(id)
     const result = (d.task.result ?? "").trim()
     if (result) {
       // 天气由模型搜索后按 WeatherCard 的数据格式产出（```weather 围栏），
@@ -387,6 +405,8 @@ export function App(): JSX.Element {
         text: "任务已完成，但未返回文本回复。",
       })
     }
+    // 回复已入会话才收掉「工作中」，与卡片出现的时刻对齐。
+    syncReplying()
   })
 
   effect(() => {
@@ -416,7 +436,6 @@ export function App(): JSX.Element {
       }
     }
 
-    const typingMap: Record<string, boolean> = {}
     let queueItems = queuedMessages()
     let queueChanged = false
 
@@ -429,7 +448,6 @@ export function App(): JSX.Element {
         const promptText = parsed.text
 
         if (t.state === "running" || t.state === "queued") {
-          typingMap[botId] = true
           // 关联排队项的状态和 taskId（仅在有变化时更新）
           const updated = queueItems.map((item) => {
             if (
@@ -468,7 +486,22 @@ export function App(): JSX.Element {
             queueChanged = true
           }
           // 拉全量详情再回填（`brief` 的 result 只有 160 字）。
+          // 详情回来之前该助理仍算「工作中」：卡片/正文还没进会话。
           pendingBotResults.set(t.id, { botId, promptText })
+          syncReplying()
+          pendingTimers.set(
+            t.id,
+            setTimeout(() => {
+              if (!pendingBotResults.has(t.id)) return
+              clearPending(t.id)
+              push(botId, {
+                id: uid(),
+                kind: "system",
+                text: "任务已完成，但拉取回复超时。",
+              })
+              syncReplying()
+            }, 10000),
+          )
           requestTaskDetail(t.id)
         } else if (
           (t.state === "failed" ||
@@ -503,21 +536,37 @@ export function App(): JSX.Element {
     if (queueChanged) {
       queuedMessages.set(queueItems)
     }
+  })
 
+  // 「工作中」= 还有 running / queued 的 CLI 任务，或任务已结束但回复尚未进会话。
+  effect(() => {
+    const tasks = liveTasks()
+    if (!Array.isArray(tasks)) return
+    const map: Record<string, boolean> = {}
+    const replying = replyingBots()
+    for (const botId of Object.keys(replying)) {
+      if (replying[botId]) map[botId] = true
+    }
+    for (const t of tasks) {
+      if (!t.title || !t.title.startsWith("bot:")) continue
+      if (t.state !== "running" && t.state !== "queued") continue
+      const botId = parseCliTaskTitle(t.title).botId
+      if (botId) map[botId] = true
+    }
     const prevTyping = typing()
     const keysA = Object.keys(prevTyping)
-    const keysB = Object.keys(typingMap)
+    const keysB = Object.keys(map)
     let typingChanged = keysA.length !== keysB.length
     if (!typingChanged) {
       for (const k of keysB) {
-        if (prevTyping[k] !== typingMap[k]) {
+        if (prevTyping[k] !== map[k]) {
           typingChanged = true
           break
         }
       }
     }
     if (typingChanged) {
-      typing.set(typingMap)
+      typing.set(map)
     }
   })
 

@@ -10,7 +10,7 @@
 import { Button, Input } from "nsh/base"
 import { Text, View, computed, effect, keymap, signal, type ViewRef } from "nsh"
 import { TEMPLATES, type Bot } from "../data"
-import { KitPopover, StyledButton, TShadow } from "../../../components/src/kit/kit"
+import { KitPopover, StyledButton } from "../../../components/src/kit/kit"
 import { CloseButton } from "../../../components/src/kit/kit-buttons"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { MenuBody } from "../../../components/src/kit/kit-navigation"
@@ -23,7 +23,11 @@ import {
   modelProfiles,
   requestModelImportScan,
   requestModelProfiles,
+  requestTaskDetail,
+  taskDetail,
+  taskDetailLoading,
 } from "../bridge"
+import ActivityFeed from "./ActivityFeed"
 import { importSource } from "./onboarding/badge-card"
 import { parseCliTaskTitle } from "./Tasks"
 import TaskDetailSheet from "./TaskDetailSheet"
@@ -857,14 +861,9 @@ export default function Chat(props: {
 
   const st = () => STATUS[props.typing() ? "working" : "idle"]
 
-  // 助理详情 Popover：点击顶栏中间助理按钮打开；「全屏」切到满幅 Modal（同一份内容）
+  // 助理详情：点击顶栏中间助理按钮打开满幅 Modal。
   const botInfoOpen = signal(false)
-  const botInfoFull = signal(false)
-  const closeBotInfo = () => {
-    botInfoOpen.set(false)
-    botInfoFull.set(false)
-  }
-  const botAnchor = signal<ViewRef | null>(null)
+  const closeBotInfo = () => botInfoOpen.set(false)
   /** 点击任务行打开的任务详情（null = 关闭）。 */
   const detailTarget = signal<LiveTask | null>(null)
   /** 该助理名下的 CLI 任务（按标题 `bot:<id>:` 前缀归属），最近更新的在前。 */
@@ -880,13 +879,35 @@ export default function Chat(props: {
     return a ? [a] : []
   }
   const historyTasks = () => botTasks().filter((t) => t.id !== activeTask()?.id)
-  /** 打开任务详情：先收起弹层——弹层 Overlay 常驻根 surface 顶层，不收起会盖住详情抽屉。
+  /** 打开任务详情：先收起助理详情 Modal——Modal 在根 surface 顶层，不收起会盖住详情抽屉。
    *  收起后返回即回到对话历史。 */
   const openTaskDetail = (t: LiveTask) => {
     botInfoOpen.set(false)
-    botInfoFull.set(false)
     detailTarget.set(t)
   }
+  /** 执行记录的来源任务：正在跑的任务优先，否则最近一次任务。 */
+  const traceTask = () => activeTask() ?? botTasks()[0] ?? null
+  /** 只认当前记录任务的详情，避免与任务抽屉的 `taskDetail` 串台。 */
+  const traceEvents = computed(() => {
+    const d = taskDetail()
+    const t = traceTask()
+    return d && t && d.task && d.task.id === t.id ? d.events : []
+  })
+  const traceLoading = () => taskDetailLoading() && traceEvents().length === 0
+  let traceRequestedId = ""
+  effect(() => {
+    if (!botInfoOpen()) {
+      traceRequestedId = ""
+      return
+    }
+    const t = traceTask()
+    if (!t) return
+    // 开卡片 / 换任务 / 任务仍在推进时刷新；同任务的终态只拉一次。
+    if (t.id !== traceRequestedId || ACTIVE_TASK_STATES.includes(t.state)) {
+      traceRequestedId = t.id
+      requestTaskDetail(t.id)
+    }
+  })
   const botDesc = () => {
     const b = bot()
     if (b.desc) return b.desc
@@ -895,10 +916,120 @@ export default function Chat(props: {
     return "智能体本地助理 · 协助处理日常任务与自动化协同"
   }
 
-  // 助理信息面板：popover 与满幅 Modal 共用；每处调用各建一棵树（JSX 子树不能跨位复用）
-  const botInfoBody = (full: boolean) => (
+  // 详情区（任务 / 模型 / 职责）。
+  const botInfoSections = () => (
     <>
-      {/* 顶栏：头像 + 名字 + 状态与角色 + 右侧「全屏」与「关闭」按钮 */}
+      {/* 模型：查看与指派（每个助理可各用各的模型） */}
+      <ModelSection
+        bot={() => bot()}
+        onSetModel={(model) => props.onSetBotModel?.(bot().id, model)}
+      />
+
+      {/* 职能职责 */}
+      <View
+        style={{
+          padding: 10,
+          borderRadius: 12,
+          backgroundColor: "#F7F7F6",
+          borderWidth: 1,
+          borderColor: "rgba(0,0,0,0.05)",
+          gap: 3,
+        }}
+      >
+        <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
+          职能职责
+        </Text>
+        <Text style={{ fontSize: 12.5, lineHeight: 17, color: "rgba(0,0,0,0.7)" }}>
+          {botDesc()}
+        </Text>
+      </View>
+
+      {/* 任务：当前 + 历史，点击进任务详情 */}
+      <View
+        style={{
+          padding: 10,
+          borderRadius: 12,
+          backgroundColor: "#F7F7F6",
+          borderWidth: 1,
+          borderColor: "rgba(0,0,0,0.05)",
+          gap: 8,
+        }}
+      >
+        <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>任务</Text>
+        <If
+          when={botTasks().length === 0}
+          else={
+            <View style={{ gap: 8 }}>
+              <If when={activeTasks().length > 0}>
+                <View style={{ gap: 4 }}>
+                  <Text style={{ fontSize: 11, color: "rgba(0,0,0,0.4)" }}>当前任务</Text>
+                  <Each of={activeTasks()} key={(t) => `active:${t.id}`}>
+                    {(t) => <TaskRow t={t()} onOpen={openTaskDetail} />}
+                  </Each>
+                </View>
+              </If>
+              <If when={historyTasks().length > 0}>
+                <View style={{ gap: 4 }}>
+                  <Text style={{ fontSize: 11, color: "rgba(0,0,0,0.4)" }}>历史任务</Text>
+                  <Each of={historyTasks()} key={(t) => `hist:${t.id}`}>
+                    {(t) => <TaskRow t={t()} onOpen={openTaskDetail} />}
+                  </Each>
+                </View>
+              </If>
+            </View>
+          }
+        >
+          <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.4)" }}>还没有任务</Text>
+        </If>
+      </View>
+
+      {/* 执行记录：正在跑 / 最近一次任务里助理做过什么（工具与 MCP 调用、等待确认）；
+          工具参数与结果正文不在审计载荷里，这里不臆造。 */}
+      <View
+        style={{
+          padding: 10,
+          borderRadius: 12,
+          backgroundColor: "#F7F7F6",
+          borderWidth: 1,
+          borderColor: "rgba(0,0,0,0.05)",
+          gap: 6,
+        }}
+      >
+        <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
+          <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
+            执行记录
+          </Text>
+          <If when={!!traceTask()}>
+            <Text
+              style={{
+                numberOfLines: 1,
+                flex: 1,
+                fontSize: 11,
+                color: "rgba(0,0,0,0.35)",
+              }}
+            >
+              {parseCliTaskTitle(traceTask()!.title).text || traceTask()!.title}
+            </Text>
+          </If>
+        </View>
+        <If
+          when={!!traceTask()}
+          else={
+            <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.4)", paddingVertical: 6 }}>
+              还没有任务记录。
+            </Text>
+          }
+        >
+          <ActivityFeed events={traceEvents} loading={traceLoading} />
+        </If>
+      </View>
+    </>
+  )
+
+  // 助理信息面板：满幅 Modal 的内容。
+  const botInfoBody = () => (
+    <>
+      {/* 顶栏：头像 + 名字 + 状态与角色 + 右侧「关闭」按钮 */}
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1, minWidth: 0 }}>
           <Avatar look={bot()} size={40} />
@@ -915,101 +1046,17 @@ export default function Chat(props: {
           </View>
         </View>
 
-        {/* 右上角操作按钮：全屏 / 退出全屏 + 关闭（都用 Kit CloseButton 的圆钮，成对一致） */}
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          {full ? (
-            <CloseButton
-              label="退出全屏"
-              icon="minimize-2"
-              onPress={() => {
-                botInfoFull.set(false)
-                botInfoOpen.set(true)
-              }}
-            />
-          ) : (
-            <CloseButton
-              label="全屏"
-              icon="maximize-2"
-              onPress={() => {
-                botInfoOpen.set(false)
-                botInfoFull.set(true)
-              }}
-            />
-          )}
-          <CloseButton label="关闭" onPress={closeBotInfo} />
-        </View>
+        <CloseButton label="关闭" onPress={closeBotInfo} />
       </View>
 
-      {/* 详情：任务 / 模型 / 职责；弹层里限高滚动，保证头部（含关闭钮）始终可见 */}
+      {/* 详情：任务 / 模型 / 职责；撑满卡片余高，内容超出滚动。 */}
       <ScrollShadow
-        style={full ? { flex: 1, minHeight: 0 } : { maxHeight: 380 }}
+        style={{ flex: 1, minHeight: 0 }}
         edge="#fff"
         contentStyle={{ gap: 10, paddingRight: 2 }}
       >
-          {/* 模型：查看与指派（每个助理可各用各的模型） */}
-          <ModelSection
-            bot={() => bot()}
-            onSetModel={(model) => props.onSetBotModel?.(bot().id, model)}
-          />
-
-          {/* 职能职责 */}
-          <View
-            style={{
-              padding: 10,
-              borderRadius: 12,
-              backgroundColor: "#F7F7F6",
-              borderWidth: 1,
-              borderColor: "rgba(0,0,0,0.05)",
-              gap: 3,
-            }}
-          >
-            <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
-              职能职责
-            </Text>
-            <Text style={{ fontSize: 12.5, lineHeight: 17, color: "rgba(0,0,0,0.7)" }}>
-              {botDesc()}
-            </Text>
-          </View>
-
-          {/* 任务：当前 + 历史，点击进任务详情 */}
-          <View
-            style={{
-              padding: 10,
-              borderRadius: 12,
-              backgroundColor: "#F7F7F6",
-              borderWidth: 1,
-              borderColor: "rgba(0,0,0,0.05)",
-              gap: 8,
-            }}
-          >
-            <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>任务</Text>
-            <If
-              when={botTasks().length === 0}
-              else={
-                <View style={{ gap: 8 }}>
-                  <If when={activeTasks().length > 0}>
-                    <View style={{ gap: 4 }}>
-                      <Text style={{ fontSize: 11, color: "rgba(0,0,0,0.4)" }}>当前任务</Text>
-                      <Each of={activeTasks()} key={(t) => `active:${t.id}`}>
-                        {(t) => <TaskRow t={t()} onOpen={openTaskDetail} />}
-                      </Each>
-                    </View>
-                  </If>
-                  <If when={historyTasks().length > 0}>
-                    <View style={{ gap: 4 }}>
-                      <Text style={{ fontSize: 11, color: "rgba(0,0,0,0.4)" }}>历史任务</Text>
-                      <Each of={historyTasks()} key={(t) => `hist:${t.id}`}>
-                        {(t) => <TaskRow t={t()} onOpen={openTaskDetail} />}
-                      </Each>
-                    </View>
-                  </If>
-                </View>
-              }
-            >
-              <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.4)" }}>还没有任务</Text>
-            </If>
-          </View>
-        </ScrollShadow>
+        {botInfoSections()}
+      </ScrollShadow>
     </>
   )
 
@@ -1046,7 +1093,7 @@ export default function Chat(props: {
           </View>
 
           {/* 中：头像 + 名称 + 状态指示灯，绝对居中，圆角卡片。
-              点击展开助理信息 Popover（宽度 360，宽敞容纳职责与运行信息）。 */}
+              点击打开助理详情 Modal。 */}
           <View
             style={{
               position: "absolute",
@@ -1059,47 +1106,45 @@ export default function Chat(props: {
               pointerEvents: "box-none",
             }}
           >
-            <View ref={(node) => botAnchor.set(node)}>
-              <Button
-                onPress={() => botInfoOpen.update((v) => !v)}
-                accessibilityLabel={`${bot().name}，当前状态：${st().label}，点击查看助理信息`}
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 8,
-                  backgroundColor: "rgba(0,0,0,0.05)",
-                  borderRadius: 20,
-                  paddingVertical: 6,
-                  paddingHorizontal: 12,
-                  cursor: "pointer",
-                  ...MOTION_FEEDBACK,
-                }}
-                hoverStyle={{ backgroundColor: "rgba(0,0,0,0.08)" }}
-                activeStyle={{ backgroundColor: "rgba(0,0,0,0.11)" }}
-                focusStyle={{ boxShadow: FOCUS_RING }}
+            <Button
+              onPress={() => botInfoOpen.set(true)}
+              accessibilityLabel={`${bot().name}，当前状态：${st().label}，点击查看助理信息`}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 8,
+                backgroundColor: "rgba(0,0,0,0.05)",
+                borderRadius: 20,
+                paddingVertical: 6,
+                paddingHorizontal: 12,
+                cursor: "pointer",
+                ...MOTION_FEEDBACK,
+              }}
+              hoverStyle={{ backgroundColor: "rgba(0,0,0,0.08)" }}
+              activeStyle={{ backgroundColor: "rgba(0,0,0,0.11)" }}
+              focusStyle={{ boxShadow: FOCUS_RING }}
+            >
+              <Avatar look={bot()} size={26} />
+              <Text
+                style={{ numberOfLines: 1, fontSize: 15, fontWeight: "600", letterSpacing: -0.15, color: "#050505" }}
               >
-                <Avatar look={bot()} size={26} />
-                <Text
-                  style={{ numberOfLines: 1, fontSize: 15, fontWeight: "600", letterSpacing: -0.15, color: "#050505" }}
-                >
-                  {bot().name}
-                </Text>
-                {/* 仅保留状态指示灯，不显示文字 */}
-                <View
-                  style={{
-                    width: 7,
-                    height: 7,
-                    borderRadius: 999,
-                    backgroundColor: st().color,
-                  }}
-                />
-              </Button>
-            </View>
+                {bot().name}
+              </Text>
+              {/* 仅保留状态指示灯，不显示文字 */}
+              <View
+                style={{
+                  width: 7,
+                  height: 7,
+                  borderRadius: 999,
+                  backgroundColor: st().color,
+                }}
+              />
+            </Button>
           </View>
 
           {/* 右：打开/收起右侧工作面板（推到最右） */}
           <View style={{ flex: 1 }} />
-          <View style={{ position: "relative", zIndex: 10 }}>
+          <View style={{ zIndex: 10 }}>
             <StyledButton
               label={props.sideOpen() ? "收起右侧面板" : "打开右侧面板"}
               icon="panel-right"
@@ -1108,44 +1153,12 @@ export default function Chat(props: {
               size="lg"
               onPress={props.onSidePanel}
             />
-            {/* 工作指示灯：Kit 按钮没有 badge 槽位，叠在右上角。 */}
-            <If when={props.typing()}>
-              <View
-                style={{
-                  position: "absolute",
-                  right: 2,
-                  top: 2,
-                  width: 8,
-                  height: 8,
-                  borderRadius: 999,
-                  backgroundColor: "#0890ff",
-                }}
-              />
-            </If>
           </View>
         </View>
 
-        {/* 助理详情 Popover（宽度设为 420，容纳助理完整信息） */}
-        <KitPopover
-          open={botInfoOpen}
-          anchor={botAnchor}
-          width={420}
-          placement="bottom"
-          align="center"
-          offset={8}
-          onClose={() => botInfoOpen.set(false)}
-          style={{
-            borderRadius: 20,
-            backgroundColor: "#fff",
-            boxShadow: TShadow.overlay,
-            padding: 16,
-            gap: 12,
-          }}
-        >
-          {botInfoBody(false)}
-        </KitPopover>
-        <Modal open={() => botInfoFull()} onClose={() => botInfoFull.set(false)} cover>
-          <View style={{ flex: 1, minHeight: 0, gap: 12 }}>{botInfoBody(true)}</View>
+        {/* 助理详情：满幅 Modal；ESC 或卡内关闭钮收起。 */}
+        <Modal open={botInfoOpen} onClose={closeBotInfo} cover>
+          <View style={{ flex: 1, minHeight: 0, gap: 12 }}>{botInfoBody()}</View>
         </Modal>
       </View>
 

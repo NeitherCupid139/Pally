@@ -5,9 +5,9 @@
 //   中  自适应  文档面板（面包屑顶栏 + 页面，正文占满面板宽；右栏 TOC 已移除）
 //
 // 交互（全部为真行为，不是空壳）：
-//   预览尺寸（桌面 / 移动——只切右侧文档面板的渲染宽度：桌面档正文上限 760、
-//   移动档 402 的窄栏。同一页按宽度换形态：条目有 `mobile` 指针时换到它的移动
-//   页，其余就按窄版渲染；清单、当前页与高亮都不动）、
+//   预览尺寸（桌面 / 移动——**只换页面里的活示例**：移动档优先渲染条目的
+//   `mobile` 演示（m-*），并把它放在手机宽度里；文档标题 / 描述 / 复制 / 章节
+//   与正文栏宽都不变。清单、当前页与高亮也不动）、
 //   切页、⌘K 搜索（↑↓ 选择 / ↵ 打开 / esc 关闭）、复制到系统剪贴板。
 //   （侧栏折叠与折叠按钮已按人工指示整体移除，2026-10-25。）
 //
@@ -20,7 +20,7 @@ import { keymap } from "nsh";
 import { color, layout, space } from "../../shared/components/src/kit/tokens";
 import { CATEGORY_NAV, flatten, navItemOf, sidebarItems, type Preview } from "./src/nav";
 import { pageFor } from "./src/pages";
-import { MOBILE_PREVIEW_WIDTH, PagePanel } from "./src/PagePanel";
+import { PagePanel } from "./src/PagePanel";
 import { Sidebar } from "./src/Sidebar";
 import { CommandPalette } from "./src/overlays";
 import { ComponentsCapabilityView } from "../../shared/components/src/native";
@@ -38,9 +38,9 @@ function groupOf(id: string): string {
 
 function App() {
 	// ---- 状态 ----
-	// 预览尺寸（桌面 / 移动）与当前页分开放：current 永远是侧栏条目的规范 id；
-	// 移动档下面板换窄栏，双形态组件换到 m-* 页（pageId = item.mobile），
-	// 侧栏清单与高亮不动。
+	// 预览尺寸（桌面 / 移动）与当前页分开放：current 永远是侧栏条目的规范 id。
+	// 文档页永远按 current 取（预览尺寸不改文案）；移动档只把活示例换成
+	// 条目的 `mobile` 演示（m-*），再按手机宽度渲染。
 	const viewport = signal<Preview>("desktop");
 	const current = signal<string>(sidebarItems()[0]?.id ?? "");
 	const expanded = signal<Record<string, boolean>>({});
@@ -50,7 +50,8 @@ function App() {
 	const query = signal("");
 	const highlight = signal(0);
 
-	const pageId = computed(() => {
+	/** 活示例的演示 id：移动档优先用双形态条目的 `mobile` 页。 */
+	const demoId = computed(() => {
 		const id = current();
 		const item = navItemOf(id);
 		return viewport() === "mobile" && item?.mobile ? item.mobile : id;
@@ -58,14 +59,13 @@ function App() {
 
 	const page = computed(() => {
 		const entry = flatten().find((item) => item.key === current());
-		return pageFor(pageId(), entry?.label ?? pageId());
+		return pageFor(current(), entry?.label ?? current());
 	});
 
-	/** 正文的左右内边距：面板宽减去当前档正文宽度后居中分摊（至少 24）。 */
+	/** 正文的左右内边距：面板宽减去桌面正文宽度后居中分摊（至少 24）。 */
 	const contentInset = computed(() => {
 		const panel = windowSize().width - layout.sidebarWidth - layout.panelInset - 2;
-		const limit = viewport() === "mobile" ? MOBILE_PREVIEW_WIDTH : layout.pageWidth;
-		return Math.max(space.x6, (panel - limit) / 2);
+		return Math.max(space.x6, (panel - layout.pageWidth) / 2);
 	});
 
 	// ---- 行为 ----
@@ -135,6 +135,7 @@ function App() {
 
 				<PagePanel
 					page={page}
+					demoId={demoId}
 					group={() => groupOf(current())}
 					copied={copied}
 					onCopy={copyPage}

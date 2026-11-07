@@ -1362,7 +1362,13 @@ function SkillsSection() {
           )}
         </Each>
         <If when={skills().length === 0}>
-          <Row divider={false} title="还没有技能" sub="新建一段可复用的指令包" />
+          <Row
+            divider={false}
+            title="还没有技能"
+            sub="技能从本机 skills.json 读取；新建一段可复用的指令包"
+            right={<StyledButton label="新建" variant={2} size="sm" onPress={startNew} />}
+            onClick={startNew}
+          />
         </If>
       </Group>
 

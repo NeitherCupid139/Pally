@@ -1,13 +1,13 @@
-// 中间那一列：面包屑顶栏 + 文档面板（rounded-2xl + border + shadow-sm）。
+// 中心列：面包屑顶栏 + 文档面板（rounded-2xl + border + shadow-sm）。
 //
 // 截图里的主面板：
 //   顶栏（绝对定位，高 56，左侧面包屑）
-//   滚动区：桌面档正文宽 760、移动档 402 窄栏（侧栏切预览尺寸），居中
+//   滚动区：文档正文固定桌面宽 760（预览尺寸不缩文档，只缩活示例），居中
 //     h1 1.75em/600
 //     副标题 18pt 灰
 //     操作行 + 分隔线
 //     正文（16/28）
-//     活示例（demos.tsx）
+//     活示例（demos.tsx）：移动档换成条目的 `mobile` 演示，并放在手机宽度里
 //     2 列链接卡片
 
 import { Scroll, Text, View, type JSX } from "nsh";
@@ -18,19 +18,21 @@ import { type Preview } from "./nav";
 import { Card, UIButton } from "./ui";
 import { DemoSection } from "./demos";
 
-/** 移动档预览的栏宽（iPhone 16 Pro 逻辑宽 402pt）：同一页按这个宽度重排。 */
-export const MOBILE_PREVIEW_WIDTH = 402;
+/** 移动档活示例的栏宽（iPhone 16 Pro 逻辑宽 402pt）：只横向约束示例，文档不缩。 */
+const MOBILE_PREVIEW_WIDTH = 402;
 
 export interface PageProps {
 	page: () => DocPage;
+	/** 活示例 id：移动档优先用条目的 `mobile` 演示（m-*）。 */
+	demoId: () => string;
 	/** 面包屑的组名。 */
 	group: () => string;
 	copied: () => boolean;
 	onCopy: () => void;
 	onNavigate: (id: string) => void;
-	/** 面板内容的左右内边距：面板宽减去正文上限后居中分摊（至少 24）。 */
+	/** 面板内容的左右内边距：面板宽减去桌面正文上限后居中分摊（至少 24）。 */
 	contentInset?: () => number;
-	/** 预览尺寸：桌面档正文宽 760、移动档 402 窄栏（页面内容按宽度换形态）。 */
+	/** 预览尺寸：只影响活示例的形态与顶栏标注，文档栏宽固定桌面档。 */
 	viewport?: () => Preview;
 }
 
@@ -155,6 +157,7 @@ function Sections(props: { page: () => DocPage }) {
 
 
 export function PagePanel(props: PageProps) {
+	const isMobile = () => (props.viewport?.() ?? "desktop") === "mobile";
 	return (
 		<View
 			style={{
@@ -192,9 +195,9 @@ export function PagePanel(props: PageProps) {
 			>
 				<Breadcrumb group={props.group} page={props.page} />
 				<View style={{ flex: 1 }} />
-				{/* 当前预览尺寸（侧栏切；桌面档正文宽 760、移动档 402 窄栏） */}
+				{/* 当前预览尺寸（侧栏切；只换活示例，文档栏宽不变） */}
 				<Text style={{ fontSize: text.sm.size, color: color.mutedForeground }}>
-					{(props.viewport?.() ?? "desktop") === "mobile" ? "移动预览" : "桌面预览"}
+					{isMobile() ? "移动预览" : "桌面预览"}
 				</Text>
 			</View>
 
@@ -213,10 +216,9 @@ export function PagePanel(props: PageProps) {
 					style={{
 						flex: 1,
 						minWidth: 0,
-						maxWidth:
-							(props.viewport?.() ?? "desktop") === "mobile"
-								? MOBILE_PREVIEW_WIDTH
-								: layout.pageWidth,
+						// 文档永远是桌面栏宽：预览尺寸不改文字 / 复制 / 介绍的排版，
+						// 只把下面的活示例缩到手机宽度。
+						maxWidth: layout.pageWidth,
 						gap: space.x4,
 					}}
 				>
@@ -255,7 +257,15 @@ export function PagePanel(props: PageProps) {
 						/>
 					</View>
 
-					<DemoSection id={() => props.page().id} />
+					<View
+						style={{
+							width: isMobile() ? MOBILE_PREVIEW_WIDTH : undefined,
+							alignSelf: isMobile() ? "flex-start" : "stretch",
+							minWidth: 0,
+						}}
+					>
+						<DemoSection id={props.demoId} />
+					</View>
 					<Cards page={props.page} onNavigate={props.onNavigate} wide={() => layout.pageWidth > 0} />
 
 					<Sections page={props.page} />

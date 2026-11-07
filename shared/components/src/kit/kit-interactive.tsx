@@ -4,11 +4,13 @@
 // 对应 open-intelligent-ui 的交互原语：
 // - Carousel：横向滚动卡片组，带步进箭头与指示圆点；
 // - Flashcard：正面提问 / 背面解答翻转卡，带卡片计数与双面切换；
-// - Timer：带环形/线条进度的倒计时组件，支持播放 / 暂停 / 重置；
+// - Timer：深色倒计时卡（卡面语言同 WeatherCard / StockCard），环形进度 + 播放 /
+//   暂停 / 重置；
 // - Celebration：Canvas 物理模拟彩屑迸发与飘落动效（画面中心迸发；粒子留在
 //   普通数组里按 dt 积分，重绘只由一份 `frame` 信号扳机——不进 JSX 树）。
 
-import { Canvas, Path2D, Scroll, Text, View, effect, signal, type CanvasRenderingContext2D, type DimensionValue, type JSX } from "nsh";
+import { Canvas, Path2D, Scroll, Text, View, effect, signal, type CanvasRenderingContext2D, type DimensionValue, type JSX, type TextStyle, type ViewStyle } from "nsh";
+import { Button } from "nsh/base";
 import { space, text } from "./tokens";
 import { DemoBlock, StyledButton, T, TShadow } from "./kit";
 import { Icons, type IconsName } from "../Icons";
@@ -269,6 +271,71 @@ export interface TimerProps {
 	width?: number | DimensionValue;
 }
 
+/** `#rrggbb` → `rgba(r, g, b, a)`；深色卡面的半透明层从令牌派生。 */
+function timerAlpha(hex: string, a: number): string {
+	const h = hex.replace("#", "");
+	const full = h.length === 3 ? h.split("").map((c) => c + c).join("") : h.slice(0, 6);
+	const n = parseInt(full, 16) || 0;
+	return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
+}
+
+/** 计时卡色板：固定深底盘（同 StockCard），文字取 snow，进度环取 accent。 */
+const TM = {
+	bg: "#18181b",
+	fg: T.accentFg,
+	track: timerAlpha(T.accentFg, 0.1),
+	glow: `radial-gradient(circle at 80% 8%, ${timerAlpha(T.accent, 0.26)}, rgba(0,0,0,0) 62%)`,
+	shadow: `0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.28), 0 1px 3px 0 rgba(0,0,0,0.24), inset 0 0 0 1px ${timerAlpha(T.accentFg, 0.06)}`,
+	focus: `0 0 0 2px ${T.accent}`,
+} as const;
+
+const TIMER_RING = 176;
+const TIMER_CARD: ViewStyle = {
+	position: "relative",
+	width: 300,
+	maxWidth: "100%",
+	padding: 24,
+	borderRadius: 24,
+	backgroundColor: TM.bg,
+	overflow: "hidden",
+	boxShadow: TM.shadow,
+};
+const TIMER_GLOW: ViewStyle = {
+	position: "absolute",
+	left: 0,
+	right: 0,
+	top: 0,
+	height: 200,
+	backgroundImage: TM.glow,
+	pointerEvents: "none",
+};
+const TIMER_BODY: ViewStyle = { width: "100%", alignItems: "center", gap: 16 };
+const TIMER_LABEL: TextStyle = {
+	alignSelf: "flex-start",
+	fontSize: 16,
+	lineHeight: 22,
+	fontWeight: "500",
+	color: TM.fg,
+	numberOfLines: 1,
+};
+const TIMER_TIME: TextStyle = {
+	fontSize: 42,
+	lineHeight: 50,
+	fontWeight: "500",
+	fontFamily: "monospace",
+	fontVariant: ["tabular-nums"],
+};
+const TIMER_CONTROL: ViewStyle = {
+	width: 48,
+	height: 48,
+	borderRadius: 24,
+	alignItems: "center",
+	justifyContent: "center",
+	transitionProperty: "background-color, transform",
+	transitionDuration: 140,
+	transitionTimingFunction: "ease-out",
+};
+
 export function Timer(props: TimerProps) {
 	const initial = props.seconds || 60;
 	const timeLeft = signal(initial);
@@ -296,112 +363,117 @@ export function Timer(props: TimerProps) {
 		`${String(minutes()).padStart(2, "0")}:${String(seconds()).padStart(2, "0")}`;
 
 	const progress = () => (initial > 0 ? timeLeft() / initial : 0);
+	const tone = () => (running() ? TM.fg : timeLeft() < 10 ? T.danger : TM.fg);
+
+	const toggle = () => {
+		if (timeLeft() === 0) {
+			timeLeft.set(initial);
+			running.set(true);
+		} else {
+			running.set(!running());
+		}
+	};
 
 	return (
 		<View
-			style={{
-				width: props.width ?? 280,
-				borderRadius: 16,
-				borderWidth: 1,
-				borderColor: T.border,
-				backgroundColor: T.surface,
-				padding: space.x4,
-				boxShadow: TShadow.surface,
-				alignItems: "center",
-				gap: space.x3,
-			}}
+			role="group"
+			accessibilityLabel={props.label ?? "倒计时器"}
+			style={{ ...TIMER_CARD, width: props.width ?? 300 }}
 		>
-			<If when={Boolean(props.label)}>
-				<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.muted }}>
-					{props.label ?? ""}
-				</Text>
-			</If>
+			<View style={TIMER_GLOW} accessibilityElementsHidden />
 
-			{/* 环形进度与剩余时间 */}
-			<View
-				style={{
-					width: 120,
-					height: 120,
-					position: "relative",
-					alignItems: "center",
-					justifyContent: "center",
-				}}
-			>
-				<Canvas
+			<View style={TIMER_BODY}>
+				<If when={Boolean(props.label)}>
+					<Text style={TIMER_LABEL}>{props.label ?? ""}</Text>
+				</If>
+
+				{/* 环形进度与剩余时间 */}
+				<View
 					style={{
-						position: "absolute",
-						left: 0,
-						top: 0,
-						width: 120,
-						height: 120,
-					}}
-					draw={(ctx) => {
-						const w = ctx.canvas.width;
-						const h = ctx.canvas.height;
-						const cx = w / 2;
-						const cy = h / 2;
-						const r = cx - 8;
-
-						ctx.clearRect(0, 0, w, h);
-
-						// 背景底环
-						ctx.strokeStyle = T.defaultBg;
-						ctx.lineWidth = 6;
-						ctx.beginPath();
-						ctx.arc(cx, cy, r, 0, Math.PI * 2);
-						ctx.stroke();
-
-						// 进度环
-						const p = progress();
-						if (p > 0) {
-							ctx.strokeStyle = p < 0.2 ? T.danger : T.accent;
-							ctx.lineWidth = 6;
-							ctx.lineCap = "round";
-							ctx.beginPath();
-							ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + p * Math.PI * 2, false);
-							ctx.stroke();
-						}
-					}}
-				/>
-
-				<Text
-					style={{
-						fontSize: 26,
-						fontWeight: "700",
-						fontFamily: "monospace",
-						color: timeLeft() < 10 ? T.danger : T.foreground,
+						width: TIMER_RING,
+						height: TIMER_RING,
+						position: "relative",
+						alignItems: "center",
+						justifyContent: "center",
 					}}
 				>
-					{formatted()}
-				</Text>
-			</View>
+					<Canvas
+						style={{
+							position: "absolute",
+							left: 0,
+							top: 0,
+							width: TIMER_RING,
+							height: TIMER_RING,
+						}}
+						draw={(ctx) => {
+							const w = ctx.canvas.width;
+							const h = ctx.canvas.height;
+							const cx = w / 2;
+							const cy = h / 2;
+							const r = cx - 10;
 
-			{/* 控制按钮组 */}
-			<View style={{ flexDirection: "row", gap: space.x2 }}>
-				<StyledButton
-					label={running() ? "暂停" : timeLeft() === 0 ? "重新开始" : "开始"}
-					icon={running() ? "pause" : "play"}
-					variant={running() ? 1 : 0}
-					size="sm"
-					onPress={() => {
-						if (timeLeft() === 0) {
+							ctx.clearRect(0, 0, w, h);
+
+							// 背景底环
+							ctx.strokeStyle = TM.track;
+							ctx.lineWidth = 8;
+							ctx.beginPath();
+							ctx.arc(cx, cy, r, 0, Math.PI * 2);
+							ctx.stroke();
+
+							// 进度环：剩余时间越少越靠危险色
+							const p = progress();
+							if (p > 0) {
+								ctx.strokeStyle = p < 0.2 ? T.danger : T.accent;
+								ctx.lineWidth = 8;
+								ctx.lineCap = "round";
+								ctx.beginPath();
+								ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + p * Math.PI * 2, false);
+								ctx.stroke();
+							}
+						}}
+					/>
+
+					<View style={{ alignItems: "center", gap: 2 }}>
+						<Text style={{ ...TIMER_TIME, color: tone() }}>{formatted()}</Text>
+					</View>
+				</View>
+
+				{/* 控制纽：主操作实心，重置半透明 */}
+				<View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
+					<Button
+						onPress={toggle}
+						accessibilityLabel={running() ? "暂停" : timeLeft() === 0 ? "重新开始" : "开始"}
+						focusStyle={{ boxShadow: TM.focus }}
+						style={{ ...TIMER_CONTROL, backgroundColor: T.accent }}
+						hoverStyle={{ backgroundColor: T.accentHover }}
+						activeStyle={{ transform: [{ scale: 0.96 }] }}
+					>
+						<Icons
+							name={running() ? "pause" : "play"}
+							size={20}
+							color={T.accentFg}
+							weight={2.25}
+						/>
+					</Button>
+					<Button
+						onPress={() => {
+							running.set(false);
 							timeLeft.set(initial);
-							running.set(true);
-						} else {
-							running.set(!running());
-						}
-					}}
-				/>
-				<StyledButton
-					label="重置"
-					icon="rotate-ccw"
-					variant={4}
-					size="sm"
-					onPress={() => {
-						running.set(false);
-						timeLeft.set(initial);
-					}}
-				/>
+						}}
+						accessibilityLabel="重置"
+						focusStyle={{ boxShadow: TM.focus }}
+						style={{
+							...TIMER_CONTROL,
+							backgroundColor: timerAlpha(T.accentFg, 0.1),
+							boxShadow: `inset 0 0 0 1px ${timerAlpha(T.accentFg, 0.08)}`,
+						}}
+						hoverStyle={{ backgroundColor: timerAlpha(T.accentFg, 0.16) }}
+						activeStyle={{ transform: [{ scale: 0.96 }] }}
+					>
+						<Icons name="rotate-ccw" size={20} color={TM.fg} weight={2.25} />
+					</Button>
+				</View>
 			</View>
 		</View>
 	);

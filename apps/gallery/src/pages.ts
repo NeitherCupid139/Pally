@@ -121,7 +121,7 @@ const KIT_DESCRIPTIONS: Record<string, string> = {
 	"kit-chart": "图表：面积、柱状、折线、饼、雷达与径向，每种一款。",
 	"kit-carousel": "走马灯：横向轮播一组卡片。",
 	"kit-flashcard": "翻转闪卡：正面提问，翻面看答案。",
-	"kit-timer": "倒计时器：带环形进度的计时器。",
+	"kit-timer": "倒计时卡：环形进度显示剩余时间，可暂停与重置。",
 	"kit-celebration": "庆祝动效：彩屑迸发，用于达成时刻。",
 	"kit-map": "地图：街区底图与可点选的地点。",
 	"emoji-reactions": "表情回应：点开选择器给消息加表情。",

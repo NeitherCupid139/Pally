@@ -69,16 +69,33 @@ impl Runtime {
             tracing::info!(target: "pally::runtime", count = swept, "启动时清理过期审批");
         }
 
-        // 恢复扫描：**只有 `running`** 才算上一进程的崩溃残留，转 `interrupted`。
+        // 恢复扫描：上一进程的残留分两类处理，都不自动重放副作用。
+        //
+        // - `running` → `interrupted`（崩溃残留，需人工 `pally task resume|abandon`）。
+        // - **无 DAG 父依赖**的 `queued` → `timed_out`（排队超时）：执行是进程内
+        //   显式调用（`run_task`），没有跨进程的持久队列 runner——队列随进程消亡，
+        //   这些行永远不会被拾起，不能永远挂在任务列表里冒充「排队中」。
+        //   有父依赖的 queued 子任务是合法的跨进程等待（上游 interrupted 不传播，
+        //   见 scheduler），原样保留。
         //
         // `waiting_approval` 是合法的跨进程持久状态（等人审批），必须原样保留；
         // 把它当崩溃处理会导致「重启即丢审批」（违反 NFR-REL-2）。
         let mut interrupted = 0usize;
+        let mut queue_orphaned = 0usize;
         for task in store.list_tasks(None)? {
-            if task.state == TaskState::Running
-                && store.transition(&task.id, TaskState::Interrupted).is_ok()
-            {
-                interrupted += 1;
+            match task.state {
+                TaskState::Running => {
+                    if store.transition(&task.id, TaskState::Interrupted).is_ok() {
+                        interrupted += 1;
+                    }
+                }
+                TaskState::Queued => {
+                    let orphaned = store.task_parents(&task.id)?.is_empty();
+                    if orphaned && store.transition(&task.id, TaskState::TimedOut).is_ok() {
+                        queue_orphaned += 1;
+                    }
+                }
+                _ => {}
             }
         }
         if interrupted > 0 {
@@ -86,6 +103,13 @@ impl Runtime {
                 target: "pally::runtime",
                 count = interrupted,
                 "有任务在上次运行中被中断；不会自动重放，需人工 `pally task resume|abandon`"
+            );
+        }
+        if queue_orphaned > 0 {
+            tracing::warn!(
+                target: "pally::runtime",
+                count = queue_orphaned,
+                "上次进程遗留的孤儿排队任务已标记 timed_out（队列随进程消亡，不会自动重放）"
             );
         }
 
@@ -594,6 +618,9 @@ impl Runtime {
                     .map(|(_, t)| t.as_str())
                     .collect::<Vec<_>>()
                     .join("\n\n");
+                // 天气围栏本机补全（ADR-0021）：模型只写 `{city, days}`，这里
+                // 确定性地联网取数并替换成完整视图；取不到如实说明。
+                let assistant_reply = crate::weather::fill_fences(&assistant_reply).await;
                 if !assistant_reply.is_empty() {
                     let _ = self.store.set_result(task_id, Some(&assistant_reply));
                     // 正文默认不进日志；`log_body` 显式开启才落 debug（NFR-PRIV-1）。
@@ -1208,6 +1235,8 @@ impl Runtime {
                     .map(|(_, t)| t.as_str())
                     .collect::<Vec<_>>()
                     .join("\n\n");
+                // 同首轮：续跑结果里的天气请求围栏也本机补全（ADR-0021）。
+                let reply = crate::weather::fill_fences(&reply).await;
                 if !reply.is_empty() {
                     // 续跑结果**追加**进 result（保留首轮回复）。
                     let merged = match self.store.get_task(task_id)?.and_then(|t| t.result) {
@@ -1373,8 +1402,8 @@ pub enum AuthOutcome {
 
 /// 系统提示词（不含策略判定——策略由代码决定，不由模型）。
 ///
-/// 「查天气」的围栏块格式与 `shared/ui/src/weather-directive.ts` 的解析、
-/// 首方 `WeatherCard` 是同一个契约：改格式 / 字段必须三处一起改。
+/// 「查天气」的围栏块格式与 `crate::weather` 的补全、`shared/ui/src/weather-directive.ts`
+/// 的解析、首方 `WeatherCard` 是同一个契约：改格式 / 字段必须一起改。
 const AGENT_RULES: &str = r#"你是 pally —— 一个跑在用户自己机器上的个人 Agent。
 
 硬性规则：
@@ -1386,17 +1415,15 @@ const AGENT_RULES: &str = r#"你是 pally —— 一个跑在用户自己机器�
 
 ## 查天气
 
-天气不使用专用工具：用搜索类工具（如已接入的搜索 MCP）查到真实数据后，**由你按下面的结构直接产出**，
-在正文末尾附一段 ```weather 围栏块（一行 JSON）：
+用户问天气时，在正文末尾附一段 ```weather 围栏块（一行 JSON），只写城市与天数：
 
 ```weather
-{"place":"上海","source":"search","current":{"temp":22,"feels_like":21,"humidity":60,"wind_kph":9,"code":0,"text":"晴"},"days":[{"day":"11 月 7 日","tab":"今天","icon":"sun","sky":"clear","cond":"晴","t":22,"hi":25,"lo":15}]}
+{"city":"舟山","days":5}
 ```
 
-字段说明：`place` 城市名；`current` 实况（`temp`/`feels_like`/`humidity`/`wind_kph`/`code` 为数字或 null，`text` 中文短描述）；
-`days` 是逐日数组，每项 `day`（如「11 月 7 日」）、`tab`（「今天」/「周五」）、`icon`（sun/cloud/rain/bolt）、
-`sky`（clear/cloudy/rain/storm）、`cond`、`t`/`hi`/`lo`（数字）。拿不到的数值用 null，**不要编造**；
-搜索也拿不到就如实说明，不要输出假的围栏块，也不要输出其它界面程序或代码块。界面会把该围栏渲染成天气卡。
+本机会联网取真实数据并补全这段围栏，界面会把它渲染成天气卡。
+**不要自己编造气温、湿度等数值**；取数失败界面会如实提示，不要在围栏外重复这段 JSON，
+也不要输出其它界面程序或代码块。
 
 ## 交付 Web 页面
 
@@ -1418,6 +1445,88 @@ fn system_prompt(data_dir: &std::path::Path) -> String {
 /// 从已有审批服务拿到一个新的同 store 句柄。
 fn approval_handle(svc: &ApprovalService) -> ApprovalService {
     ApprovalService::new(svc.handle())
+}
+
+#[cfg(test)]
+mod recovery_sweep_tests {
+    use super::*;
+    use crate::config::Config;
+    use crate::runtime::task::TaskState;
+
+    // 启动恢复扫描：孤儿 queued（无父依赖）随进程消亡，重启转 timed_out；
+    // 有父依赖的 queued 子任务、waiting_approval 闸门原样保留（NFR-REL-2）。
+
+    fn cfg() -> Config {
+        Config {
+            data_dir: std::env::temp_dir()
+                .join(format!("pally-sweep-{}", uuid::Uuid::now_v7().simple())),
+            model_provider: "faux".into(),
+            ..Config::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn orphaned_queued_tasks_time_out_on_restart() {
+        let cfg = cfg();
+        let rt = Runtime::open(cfg.clone()).expect("open");
+        let orphan = rt.create_task("孤儿排队", None).expect("task");
+        assert_eq!(orphan.state, TaskState::Queued);
+        drop(rt);
+
+        let rt = Runtime::open(cfg).expect("reopen");
+        let after = rt.store.get_task(&orphan.id).expect("get").expect("exists");
+        assert_eq!(
+            after.state,
+            TaskState::TimedOut,
+            "无父依赖的 queued 残留必须转 timed_out，不能永远冒充「排队中」"
+        );
+    }
+
+    #[tokio::test]
+    async fn dag_children_and_approval_gates_survive_restart() {
+        let cfg = cfg();
+        let rt = Runtime::open(cfg.clone()).expect("open");
+        let parent = rt.create_task("父", None).expect("parent");
+        let child = rt.create_task("子", None).expect("child");
+        rt.store
+            .add_task_dep(&parent.id, &child.id, "fanout", 1_000)
+            .expect("dep");
+        let gated = rt.create_task("等审批", None).expect("gated");
+        rt.store
+            .transition(&gated.id, TaskState::Running)
+            .expect("run");
+        rt.store
+            .transition(&gated.id, TaskState::WaitingApproval)
+            .expect("gate");
+        let crashed = rt.create_task("崩溃残留", None).expect("crashed");
+        rt.store
+            .transition(&crashed.id, TaskState::Running)
+            .expect("run crashed");
+        drop(rt);
+
+        let rt = Runtime::open(cfg).expect("reopen");
+        let state = |id: &str| rt.store.get_task(id).expect("get").expect("exists").state;
+        assert_eq!(
+            state(&child.id),
+            TaskState::Queued,
+            "有父依赖的 queued 子任务保留"
+        );
+        assert_eq!(
+            state(&parent.id),
+            TaskState::TimedOut,
+            "父任务自身是孤儿 queued"
+        );
+        assert_eq!(
+            state(&gated.id),
+            TaskState::WaitingApproval,
+            "审批是跨进程持久状态，重启即丢审批违反 NFR-REL-2"
+        );
+        assert_eq!(
+            state(&crashed.id),
+            TaskState::Interrupted,
+            "running 残留转 interrupted"
+        );
+    }
 }
 
 #[cfg(test)]

@@ -29,7 +29,7 @@ test("首屏 = 一份合并清单 + 首个组件页（Accordion）", async () =>
 	expect(texts).toContain("复制");
 });
 
-test("预览尺寸切换：只换右侧面板的渲染宽度，清单与当前页都不动", async () => {
+test("预览尺寸切换：只换页面里的活示例，文档文案与清单都不动", async () => {
 	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
 
 	// 一份清单：桌面专属（Calendar）、移动专属（BottomSheet）、双形态（Button）同列
@@ -44,7 +44,7 @@ test("预览尺寸切换：只换右侧面板的渲染宽度，清单与当前�
 	expect(texts.some((line) => line.includes("按钮：触发一个操作"))).toBe(true);
 	expect(texts).toContain("桌面预览");
 
-	// 切移动：页面不换、侧栏不清空，只换成窄栏与移动形态
+	// 切移动：页面文案不换、侧栏不清空，只换成移动演示与手机宽度
 	await app.press("移动");
 	texts = app.texts();
 	expect(texts.some((line) => line.includes("按钮：触发一个操作"))).toBe(true);

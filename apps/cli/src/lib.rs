@@ -58,6 +58,7 @@ pub mod skills;
 pub mod store;
 pub mod tools;
 pub mod util;
+pub mod weather;
 
 /// 版本号（`pally --version` 与契约声明共用）。
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

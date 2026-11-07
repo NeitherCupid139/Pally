@@ -2,11 +2,11 @@ import XCTest
 
 /// 端到端：任务详情抽屉（桥 `taskDetail` → CLI `task/show` + `audit/list`）。
 ///
-/// 无实时任务时 `XCTSkip`——只有「有任务却打不开抽屉 / 读不到审计」才失败。
+/// 无实时任务时 `XCTSkip`——只有「有任务却打不开抽屉 / 读不到执行记录」才失败。
 /// 这正是 2026-11-02 修的两处：抽屉被 `display:none` 包住（iOS 不出）；
-/// iOS 只回 `task` 不回 `events`（审计永远空）。
+/// iOS 只回 `task` 不回 `events`（执行记录永远空）。
 final class LiveTaskDetailTests: XCTestCase {
-    func testTaskDetailShowsAuditTrail() throws {
+    func testTaskDetailShowsActivityTrace() throws {
         let health = URL(string: "http://127.0.0.1:8787/v1/health")!
         let sem = DispatchSemaphore(value: 0)
         var reachable = false
@@ -41,12 +41,10 @@ final class LiveTaskDetailTests: XCTestCase {
             "任务详情抽屉应打开"
         )
         XCTAssertTrue(
-            app.staticTexts["审计记录"].waitForExistence(timeout: 10),
-            "抽屉应包含审计段"
+            app.staticTexts["执行记录"].waitForExistence(timeout: 10),
+            "抽屉应包含执行记录段"
         )
-        let hasAudit = app.staticTexts.containing(
-            NSPredicate(format: "label CONTAINS %@", "任务创建")
-        ).firstMatch.waitForExistence(timeout: 10)
-        XCTAssertTrue(hasAudit, "审计段应列出 CLI 的真实事件（task_created）")
+        let hasTrace = app.staticTexts["开始处理"].waitForExistence(timeout: 10)
+        XCTAssertTrue(hasTrace, "执行记录应列出 CLI 的真实事件（task_created → 开始处理）")
     }
 }
