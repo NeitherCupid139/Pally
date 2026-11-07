@@ -171,6 +171,10 @@ import { Avatar, Card } from "../../../shared/components/src/kit/kit-display";
 - `kit-controls.tsx`：Slider、Autocomplete、ScrollShadow（+ `AutocompleteItem` / `AutocompleteSection`）；
 - `kit-colors.tsx`：ColorArea、ColorSlider、ColorSwatch（单个 / 成组选择）、`hexToHsv` / `hsvToHex`；
 - `kit-interactive.tsx`：Carousel、Flashcard、Timer、Celebration；
+- `kit-focus.tsx`：FocusTimeCard（+ `FO_MOTION` / `FO_EASE` / `FO_STAGE`）；分钟刻度滑杆 + 数字逐位弹入 + 文案交叉模糊换字；
+- `kit-heart.tsx`：HeartRateCard（+ `HR_MOTION` / `HR_EASE` / `HR_STAGE`）；Canvas 心电扫掠 + bpm 数字弹入 + 区间下拉菜单；
+- `kit-event.tsx`：EventCard（+ `EV_MOTION` / `EV_EASE` / `EV_STAGE`）；Canvas 地图头 + 日期牌 + 参会者手风琴 / 头像悬停 + 加入 / 拒绝形变；
+- `kit-calendar-day.tsx`：CalendarDayCard（+ `CD_MOTION` / `CD_EASE` / `CD_STAGE`）；周条滑动药丸 + 日程滑入 / 交叉模糊 + 会议块头像悬停；
 - `kit-charts.tsx`：ChartFrame、CartesianChart、RadarChart、RadialChart、ShadcnPieChart（画廊每种图只留一款基础形态）；
 - `kit-stock.tsx`：StockCard（+ `StockCandle` / `StockPeriod`）；
 - `kit-snapshot.tsx`：SnapshotToolbar（+ `SN_MOTION` / `SN_EASE` / `SN_STAGE`）；配色 `SN` 是随 `colorScheme()` 求值的浅 / 深双档，Snap 文字走整串交叉淡入

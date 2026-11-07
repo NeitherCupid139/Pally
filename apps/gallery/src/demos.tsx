@@ -106,6 +106,10 @@ import {
 import { BotDemo } from "../../../shared/components/src/kit/kit-bot";
 import { ChartDemo } from "../../../shared/components/src/kit/kit-charts";
 import { CelebrationDemo, FlashcardDemo, TimerDemo } from "../../../shared/components/src/kit/kit-interactive";
+import { FocusTimeDemo } from "../../../shared/components/src/kit/kit-focus";
+import { HeartRateCardDemo } from "../../../shared/components/src/kit/kit-heart";
+import { EventCardDemo } from "../../../shared/components/src/kit/kit-event";
+import { CalendarDayCardDemo } from "../../../shared/components/src/kit/kit-calendar-day";
 import { MapDemo } from "../../../shared/components/src/kit/kit-map";
 import { IconsDemo } from "./demos-icons";
 import { ActionNodeDemo } from "./ActionNode";
@@ -661,6 +665,9 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	"weather-card": WeatherCardDemo,
 	// ---- Stock Candle Chart ----
 	"stock-card": StockCardDemo,
+	"heart-rate-card": HeartRateCardDemo,
+	"event-card": EventCardDemo,
+	"calendar-day-card": CalendarDayCardDemo,
 	// ---- Snapshot Toolbar ----
 	"snapshot-toolbar": SnapshotToolbarDemo,
 	// ---- Boarding Pass Check-in ----
@@ -710,6 +717,7 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	"kit-carousel": TurntableDemo,
 	"kit-flashcard": FlashcardDemo,
 	"kit-timer": TimerDemo,
+	"kit-focus": FocusTimeDemo,
 	"kit-celebration": CelebrationDemo,
 	"kit-map": MapDemo,
 	"kit-accordion": AccordionDemo,

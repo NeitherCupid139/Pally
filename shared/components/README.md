@@ -63,6 +63,10 @@ src/
     kit-colors.tsx          # ColorArea / ColorSlider / ColorSwatch（单个 / 成组）/ hexToHsv / hsvToHex
     kit-controls.tsx        # Slider / Autocomplete / ScrollShadow
     kit-interactive.tsx     # Carousel / Flashcard / Timer / Celebration
+    kit-focus.tsx           # FocusTimeCard（分钟刻度滑杆 + 数字弹入 + 文案换字）
+    kit-heart.tsx           # HeartRateCard（Canvas 心电扫掠 + bpm 弹入 + 区间菜单）
+    kit-event.tsx           # EventCard（地图头 + 日期牌 + 参会者手风琴 + 加入 / 拒绝）
+    kit-calendar-day.tsx    # CalendarDayCard（周条药丸 + 日程滑入 + 会议块头像悬停）
     kit-charts.tsx          # ChartFrame / CartesianChart / RadarChart / RadialChart /
                             #   ShadcnPieChart（画廊每种图一款）
     kit-charts-data.ts      # 图表基础数据集
