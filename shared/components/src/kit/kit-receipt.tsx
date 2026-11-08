@@ -23,13 +23,21 @@
 
 import {
 	Canvas,
+	LayoutAnimation,
 	Text,
 	View,
+	createAnimatedValue,
+	createMotion,
+	effect,
+	reduceMotion,
+	signal,
 	type CanvasRenderingContext2D,
 	type CanvasSize,
 	type TextStyle,
 	type ViewStyle,
 } from "nsh";
+import { Button } from "nsh/base";
+import { EASE_ARRIVAL } from "./motion";
 
 // ---------------------------------------------------------------------------
 // 数据类型
@@ -336,6 +344,307 @@ export function JapaneseReceipt(props: {
 
 				<Canvas style={RC_BARCODE} draw={drawBarcode} />
 				<Text style={S.barcodeNo}>{data().barcode}</Text>
+			</View>
+
+			<Canvas style={{ width: "100%", height: ZAG_H }} draw={drawZagBottom} />
+		</View>
+	);
+}
+
+// ---------------------------------------------------------------------------
+// 消费账单（SpendReceipt）—— WeatherCard 式的「活」小票
+// ---------------------------------------------------------------------------
+
+// 数据契约与 WeatherCard 同构（`days` 进、`onSelect` 出、日期切换在卡片自己
+// 里面），换一天时整票重印；纸感 / 锯齿撕边 / 点线引导 / 等宽打印字 / 条码
+// 是小票的特色，原样保留。中文账单固定走等宽字（`MONO_FONT`）：点阵字缺
+// 简体字形会回落，反而破坏列对齐（同静态票 `font: "mono"` 的理由）。
+//
+// 动效契约（数值逐条落地在 RC_MOTION）：
+//  [Feed header]   220ms / EASE_ARRIVAL / 票头自上进纸
+//  [Print rows]    260ms / EASE_ARRIVAL / 55ms 逐行错峰（热敏打印头）
+//  [Totals roll]   行印完接续；结语与条码再错一拍
+//  [Tab pill]      250ms / cubic-bezier(0.22,1,0.36,1)（同 WeatherCard 标签）
+//  [Paper resize]  240ms / easeInEaseOut（宿主 LayoutAnimation 补纸张长度）
+//  [Tab press]     scale .99 / 150ms
+
+/** 一天的账单。所有数字都必须来自真实数据，组件不造数；合计 / 对比结语 /
+ * 条码由组件从 `items` 算出。 */
+export interface RcBillItem {
+	/** 支出名（早餐 · 便利店）。 */
+	label: string;
+	/** 金额（日元）。 */
+	price: number;
+}
+
+export interface RcBillDay {
+	/** 切换标签短名（今天 / 昨天）。 */
+	tab: string;
+	/** 日期全称（2026年11月07日）。 */
+	date: string;
+	/** 星期字（土）；缺省不显示括注。 */
+	weekday?: string;
+	/** 账单编号；缺省按日期数字 + 合计推出。 */
+	billNo?: string;
+	/** 当天支出。 */
+	items: RcBillItem[];
+	/** 对比基准（前一天）的合计与称呼，都给了才出「比昨天少花…」结语。 */
+	prevTotal?: number;
+	prevLabel?: string;
+}
+
+const RC_MOTION = {
+	feedDur: 220,
+	printDur: 260,
+	printStagger: 55,
+	printTravel: 8,
+	pillDur: 250,
+	pillEase: [0.22, 1, 0.36, 1] as [number, number, number, number],
+	resizeDur: 240,
+	pressScale: 0.99,
+	pressDur: 150,
+} as const;
+
+/** 标签条：纸面里凹进去的一条控制带，墨色胶囊滑动指示。 */
+const RC_TABS: ViewStyle = {
+	position: "relative",
+	flexDirection: "row",
+	alignItems: "center",
+	gap: 3,
+	padding: 3,
+	marginBottom: 14,
+	borderRadius: 12,
+	backgroundColor: "rgba(0,0,0,0.06)",
+};
+
+const RC_TAB_MUTED: TextStyle = {
+	fontSize: 12,
+	lineHeight: 16,
+	fontWeight: "600",
+	letterSpacing: 1,
+	fontFamily: MONO_FONT,
+	fontVariant: ["tabular-nums"],
+	color: RC.softInk,
+};
+const RC_TAB_ACTIVE: TextStyle = { ...RC_TAB_MUTED, color: RC.paper };
+
+export function SpendReceipt(props: {
+	/** 逐日账单（真实数据）。 */
+	days: RcBillDay[];
+	/** 初始选中的下标。 */
+	initial?: number;
+	/** 用户切到某天时回调。 */
+	onSelect?: (index: number) => void;
+	testID?: string;
+}) {
+	const days = props.days;
+	if (days.length === 0) return <View testID={props.testID} style={RC_WRAP} />;
+	// 只有一天时没有可切换的内容，不渲染标签条。
+	const tabbed = days.length > 1;
+	const still = reduceMotion();
+	const initial = Math.min(Math.max(props.initial ?? 0, 0), days.length - 1);
+	const active = signal(initial);
+	const S = makeStyles(MONO_FONT);
+	const tabLabel = (d: RcBillDay) => `${d.date}${d.weekday ? `（${d.weekday}）` : ""}`;
+
+	// 胶囊指示器：挂在首个标签内（inset 0 + translateX，与标签同一原点——
+	// absolute 的 left 从 padding 盒算起，挂标签条上会差一个内边距）。
+	const origins = days.map(() => signal<number | null>(null));
+	const pillX = createAnimatedValue(0);
+	const tone = days.map((_, i) => createAnimatedValue(i === initial ? 1 : 0));
+	let pillMounted = false;
+
+	// 换一天 = 整票重印：gen 单调递增，Each 按 key 重建票面内容、动画随挂载起播。
+	const gen = signal(0);
+	let genCounter = 0;
+	let current = initial;
+
+	effect(() => {
+		const i = active();
+		const xs = origins.map((o) => o());
+		if (xs.every((x) => x !== null)) {
+			const x = xs[i]! - xs[0]!;
+			if (!pillMounted) {
+				pillX.set(x);
+				pillMounted = true;
+			} else if (still) pillX.set(x);
+			else void pillX.timing(x, { duration: RC_MOTION.pillDur, easing: RC_MOTION.pillEase });
+		}
+		if (i === current) return;
+		const previous = current;
+		current = i;
+		[previous, i].forEach((k) => {
+			const target = k === i ? 1 : 0;
+			if (still) tone[k].set(target);
+			else void tone[k].timing(target, { duration: RC_MOTION.pillDur, easing: RC_MOTION.pillEase });
+		});
+		if (!still) {
+			LayoutAnimation.configureNext({ duration: RC_MOTION.resizeDur, update: { type: "easeInEaseOut" } });
+		}
+		gen.set(++genCounter);
+	});
+
+	const billTotal = (d: RcBillDay) => d.items.reduce((sum, item) => sum + item.price, 0);
+	const billNo = (d: RcBillDay, total: number) =>
+		d.billNo ?? `${d.date.replace(/\D/g, "").slice(0, 8)}${String(total).padStart(4, "0")}`;
+	const compareLine = (d: RcBillDay, total: number) => {
+		if (d.prevTotal === undefined || !d.prevLabel) return null;
+		const diff = total - d.prevTotal;
+		if (diff === 0) return `与${d.prevLabel}持平。`;
+		return `比${d.prevLabel}${diff < 0 ? "少" : "多"}花了 ${yen(Math.abs(diff))}。`;
+	};
+
+	const select = (i: number) => {
+		if (i === active()) return;
+		active.set(i);
+		props.onSelect?.(i);
+	};
+
+	// -- 标签条（常驻）：胶囊滑动 + 墨色 / 纸色文字交叉淡入 --
+	const tab = (d: RcBillDay, i: number) => (
+		<View
+			style={{ flex: 1, position: "relative" }}
+			onLayout={({ bounds }) => {
+				if (origins[i]() !== bounds.origin.x) origins[i].set(bounds.origin.x);
+			}}
+		>
+			{i === 0 && (
+				<View
+					style={{
+						position: "absolute",
+						left: 0,
+						right: 0,
+						top: 0,
+						bottom: 0,
+						borderRadius: 9,
+						backgroundColor: RC.ink,
+						transform: [{ translateX: pillX }],
+						pointerEvents: "none",
+					}}
+				/>
+			)}
+			<Button
+				onPress={() => select(i)}
+				accessibilityLabel={tabLabel(d)}
+				role="tab"
+				selected={active() === i}
+				activeStyle={still ? {} : { transform: [{ scale: RC_MOTION.pressScale }] }}
+				style={{
+					height: 30,
+					alignItems: "center",
+					justifyContent: "center",
+					borderRadius: 9,
+					transitionProperty: "transform",
+					transitionDuration: RC_MOTION.pressDur,
+				}}
+			>
+				<View style={{ position: "relative" }}>
+					<Text style={RC_TAB_MUTED}>{d.tab}</Text>
+					<Text
+						accessibilityElementsHidden
+						style={[RC_TAB_ACTIVE, { position: "absolute", left: 0, top: 0, opacity: tone[i] }]}
+					>
+						{d.tab}
+					</Text>
+				</View>
+			</Button>
+		</View>
+	);
+
+	return (
+		<View
+			testID={props.testID ?? "spend-receipt"}
+			role="group"
+			accessibilityLabel={`${tabLabel(days[active()])} 的消费账单`}
+			style={RC_WRAP}
+		>
+			<Canvas style={{ width: "100%", height: ZAG_H }} draw={drawZagTop} />
+
+			<View style={RC_BODY}>
+				<View style={RC_SHADE} />
+
+				{tabbed && <View style={RC_TABS} role="tablist">{days.map(tab)}</View>}
+
+				<Each of={[gen()]} key={(g) => g}>
+					{() => {
+						const d = days[active()];
+						const total = billTotal(d);
+						const cmp = compareLine(d, total);
+						const no = billNo(d, total);
+
+						// 热敏打印：一段内容 = 一次自上进纸；商品行逐行错峰。
+						const feed = (delay: number) => {
+							const m = createMotion();
+							if (!still) {
+								void m.play({
+									duration: RC_MOTION.printDur,
+									delay,
+									easing: EASE_ARRIVAL,
+									keyframes: { opacity: [0, 1], translateY: [-RC_MOTION.printTravel, 0] },
+								});
+							}
+							return m.style;
+						};
+						const headerStyle = feed(0);
+						const rowStyles = d.items.map((_, i) => feed(RC_MOTION.printStagger * (i + 1) + 40));
+						const totalsDelay = 40 + RC_MOTION.printStagger * (d.items.length + 1);
+						const totalsStyle = feed(totalsDelay);
+						const footerStyle = feed(totalsDelay + RC_MOTION.printStagger);
+
+						return (
+							<View>
+								<View style={headerStyle}>
+									<View style={RC_CENTER}>
+										<Text style={S.store}>消费账单</Text>
+										<Text style={S.sub}>PALLY · 消费汇总</Text>
+										<Text style={S.sub}>{tabLabel(d)}</Text>
+										<Text style={S.sub}>{`共 ${d.items.length} 笔支出`}</Text>
+									</View>
+
+									<View style={RC_DASHED} />
+									<Text style={S.leftSub}>统计区间 00:00 – 23:59</Text>
+									<Text style={S.leftSub}>{`账单编号 ${no}`}</Text>
+									<View style={RC_DASHED} />
+								</View>
+
+								<Each of={d.items} key={(item, i) => `${item.label}-${i}`}>
+									{(item, index) => (
+										<View style={[RC_ROW, rowStyles[index()]]}>
+											<Text style={S.text}>{item().label}</Text>
+											<View style={RC_LEADER} />
+											<Text style={S.price}>{yen(item().price)}</Text>
+										</View>
+									)}
+								</Each>
+
+								<View style={totalsStyle}>
+									<View style={RC_DASHED} />
+									<View style={RC_ROW}>
+										<Text style={S.text}>小计</Text>
+										<View style={RC_LEADER} />
+										<Text style={S.price}>{yen(total)}</Text>
+									</View>
+									<View style={RC_ROW}>
+										<Text style={S.total}>合计</Text>
+										<View style={RC_LEADER} />
+										<Text style={S.total}>{yen(total)}</Text>
+									</View>
+								</View>
+
+								<View style={footerStyle}>
+									<Text style={{ ...S.stars, marginTop: 10, marginBottom: 10 }}>★ ★ ★ ★ ★ ★ ★ ★</Text>
+									<Text style={S.sub}>{`以上是${d.tab}的全部支出。`}</Text>
+									<If when={!!cmp}>
+										<Text style={S.sub}>{cmp}</Text>
+									</If>
+
+									<Canvas style={RC_BARCODE} draw={drawBarcode} />
+									<Text style={S.barcodeNo}>{`${no}${String(total).padStart(4, "0")}`}</Text>
+								</View>
+							</View>
+						);
+					}}
+				</Each>
 			</View>
 
 			<Canvas style={{ width: "100%", height: ZAG_H }} draw={drawZagBottom} />

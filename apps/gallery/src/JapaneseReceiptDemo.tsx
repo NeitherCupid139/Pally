@@ -1,39 +1,19 @@
-// 画廊里的日式小票活示例。
+// 画廊里的消费账单小票活示例。
 //
-// 组件本体在 `shared/components/src/kit/kit-receipt.tsx`；示例数据只在这里
-// （开发用、不进生产路径），组件本身只负责渲染。
+// 组件本体在 `shared/components/src/kit/kit-receipt.tsx` 的 `SpendReceipt`：
+// 数据契约与 WeatherCard 同构——日期切换在小票自己的标签条里（胶囊滑动），
+// 换一天整票重印：商品行像热敏打印头一样逐行错峰进纸，合计与结语接续，
+// 纸张高度随行数补间；纸感、锯齿撕边、点线引导、等宽打印字与条码保留。
+// 示例数据只在这里（开发用、不进生产路径），组件本身只负责算与渲染。
 //
-// 这张票演示「按日期生成的消费账单」：切日期时商品行、件数、合计、结语与
-// 条码都从当天的交易重算，没有一段文案是写死在票面上的。消费账单用
-// `font: "mono"` 走等宽字，简体中文不会掉回普通界面字体，金额也保持列对齐。
-// 点阵字（DotGothic16）由应用自己持有——NSH 只服务应用根目录下的 `/assets/`——
-// 导入后当作 `dotFont` 交给票面，日文票种才有网点字。票面放在固定的浅色台面上，
-// 深色外观下也不会垫一块黑底。
+// 票面放在固定的浅色台面上，深色外观下也不会垫一块黑底。
 
-import { Text, View, computed, signal } from "nsh";
-import { Button } from "nsh/base";
-import { JapaneseReceipt, type RcData } from "../../../shared/components/src/kit/kit-receipt";
-import { color, radius, space, text } from "../../../shared/components/src/kit/tokens";
-import DotGothic16 from "./assets/fonts/DotGothic16-Regular.ttf";
+import { Text, View, signal } from "nsh";
+import { SpendReceipt, type RcBillDay } from "../../../shared/components/src/kit/kit-receipt";
+import { color } from "../../../shared/components/src/kit/tokens";
 
-interface Spend {
-	label: string;
-	price: number;
-}
-
-interface SpendDay {
-	/** 日期切换按钮的文案。 */
-	tab: string;
-	date: string;
-	weekday: string;
-	billNo: string;
-	items: Spend[];
-	/** 对比基准（前一天）的合计与称呼。 */
-	prevTotal: number;
-	prevLabel: string;
-}
-
-const DAYS: SpendDay[] = [
+/** 演示用的三天消费账单，仅作画廊演示；合计 / 对比结语 / 条码由组件算出。 */
+const DAYS: RcBillDay[] = [
 	{
 		tab: "今天",
 		date: "2026年11月07日",
@@ -79,32 +59,6 @@ const DAYS: SpendDay[] = [
 	},
 ];
 
-const yen = (n: number): string => `¥${String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}`;
-
-/** 把一天的交易拼成票面数据：商品、件数、合计、对比结语、条码都由数据算。 */
-function billOf(day: SpendDay): RcData {
-	const total = day.items.reduce((sum, item) => sum + item.price, 0);
-	const diff = total - day.prevTotal;
-	const compare =
-		diff === 0
-			? `与${day.prevLabel}持平。`
-			: `比${day.prevLabel}${diff < 0 ? "少" : "多"}花了 ${yen(Math.abs(diff))}。`;
-	return {
-		font: "mono",
-		store: "消费账单",
-		tagline: "PALLY · 消费汇总",
-		address: `${day.date}（${day.weekday}）`,
-		tel: `共 ${day.items.length} 笔支出`,
-		datetime: "统计区间 00:00 – 23:59",
-		regNo: `账单编号 ${day.billNo}`,
-		items: day.items.map((item) => ({ name: item.label, price: item.price })),
-		tax: [],
-		message: `以上是${day.tab}的全部支出。\n${compare}`,
-		barcode: `${day.billNo}${String(total).padStart(4, "0")}`,
-		labels: { subtotal: "小计", total: "合计" },
-	};
-}
-
 /** 票面台面：固定浅色（纸 / 桌面），铺满示例区，不随外观变黑。 */
 const STAGE = {
 	alignSelf: "stretch",
@@ -117,51 +71,15 @@ const STAGE = {
 } as const;
 
 export function JapaneseReceiptDemo() {
-	const active = signal(1);
-	const bill = computed(() => billOf(DAYS[active()]));
-
+	const picked = signal(0);
 	return (
-		<View
-			style={{
-				alignItems: "stretch",
-				gap: space.x5,
-				paddingTop: 32,
-				paddingBottom: 48,
-				paddingHorizontal: 32,
-			}}
-		>
-			<View style={{ flexDirection: "row", gap: space.x2 }}>
-				{DAYS.map((day, index) => (
-					<Button
-						onPress={() => active.set(index)}
-						accessibilityLabel={day.tab}
-						selected={active() === index}
-						style={{
-							height: 32,
-							paddingHorizontal: space.x3_5,
-							borderWidth: 1,
-							borderRadius: radius.full,
-							borderColor: active() === index ? color.primary : color.border,
-							backgroundColor: active() === index ? color.primary : "transparent",
-						}}
-						hoverStyle={{ backgroundColor: color.accent }}
-					>
-						<Text
-							style={{
-								fontSize: text.sm.size,
-								fontWeight: "500",
-								color: active() === index ? color.primaryForeground : color.mutedForeground,
-							}}
-						>
-							{day.tab}
-						</Text>
-					</Button>
-				))}
-			</View>
-
+		<View style={{ gap: 12, alignSelf: "stretch" }}>
 			<View style={STAGE}>
-				<JapaneseReceipt data={bill} dotFont={DotGothic16} testID="japanese-receipt-bill" />
+				<SpendReceipt days={DAYS} onSelect={(i) => picked.set(i)} testID="japanese-receipt-bill" />
 			</View>
+			<Text style={{ fontSize: 12, color: color.mutedForeground }}>
+				{`当前：${DAYS[picked()].date} · ${DAYS[picked()].items.length} 笔支出`}
+			</Text>
 		</View>
 	);
 }

@@ -31,7 +31,7 @@
 5. **高危接口不可下发**：`approval.*` / `grant.*` / `device.*` / `secret.*` / `model.import.apply` **永不授予**可下发 TSX 模块，只能由宿主原生界面发起。
    真正的边界是宿主 `grantCapabilities`；`x-pally-native: 1` 头只是纵深防御。
 6. **本地 API 默认只监听 loopback / UDS**，不得暴露公网。
-7. **不引入** Tauri / Electron / React Native；NSH 仍是主 UI 与唯一**业务** JS 环境（QuickJS；CLI 侧无 JS）。**仅宿主原生**可为产物预览嵌入 WKWebView（ADR-0018）：CLI 侧仍无 JS，模块仍不授予 `webview`，预览页不得访问 loopback / 密钥。
+7. **不引入** Tauri / Electron / React Native；NSH 仍是主 UI 与唯一**业务** JS 环境（QuickJS；CLI 侧无 JS）。**仅宿主原生**可为产物预览（ADR-0018）与地图卡这类富交互媒体（ADR-0026，页面限壳内 vendored 资源 + 公共瓦片）嵌入 WKWebView：CLI 侧仍无 JS，模块仍不授予 `webview`，页面不得访问 loopback / 密钥。
 8. **模型 Key 与正文默认不出本机**；日志与持久化**不落密钥与正文**。
 9. **未实测的性能 / 成本 / 并发 / 开通时间不得写成承诺值**。
 10. **生态复用优先，禁止重复自研（Reuse-First）**：凡是 `rpi-*` 生态或成熟开源已有标准实现的能力（如规划模式、目标跟踪、会话待办、外部检索、MCP 等），一律优先通过 `loop/` 接入现成实现并经 `wrap_builtin` / `ToolExecutor` 挂载策略，严禁从零重新发明轮子。自身只保留极薄的粘合层（注册与策略透传）。

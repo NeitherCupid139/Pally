@@ -37,8 +37,10 @@ NSH 指 [nsh.dev](https://nsh.dev/) 的 Native Shell。
 | [ADR-0020](ADR-0020-weather-endpoint-removal.md) | 移除专用天气工具与 `/v1/weather`，天气改由搜索产出的结构化围栏渲染（契约 v2） | 已采纳（D2 被 ADR-0021 调整） | `AGENT_RUNTIME.md` §6、§7.6；`API_SPEC.md` §5、§8、§9；`shared/ui/COMPAT.md` C-79；ADR-0012、ADR-0018 |
 | [ADR-0021](ADR-0021-weather-local-fill.md) | 天气围栏由 CLI 在结果落库前确定性补全（Open-Meteo + 本机城市表），模型只写 `{city,days}` | 已采纳 | `AGENT_RUNTIME.md` §6.5；`apps/cli/src/weather.rs`；`shared/ui/src/weather-directive.ts`；ADR-0020 |
 | [ADR-0022](ADR-0022-rich-card-fences.md) | 会话富卡片围栏：地图 / 股市由 CLI 补全，个人数据卡只认真实来源 | 已采纳 | `AGENT_RUNTIME.md` §6.5；`apps/cli/src/map.rs`、`stock.rs`；`shared/ui/src/card-directive.ts`；ADR-0012、ADR-0018、ADR-0021 |
-| [ADR-0023](ADR-0023-bot-avatar-baked-pipeline.md) | Bot 头像 = OneWorks 几何 3D 离线烘焙管线，运行时画笔只渲染 | 已采纳 | `apps/gallery`；`shared/ui/scripts/avatar-bake/`、`shared/ui/src/avatars/` |
+| [ADR-0023](ADR-0023-bot-avatar-baked-pipeline.md) | Bot 头像 = OneWorks 几何 3D 离线烘焙管线，运行时画笔只渲染 | 被 ADR-0025 取代 | `shared/ui/scripts/avatar-bake/`、`shared/ui/src/avatars/`（已删除，历史见 git） |
+| [ADR-0025](ADR-0025-canvas-2d-avatars.md) | 动物头像改 Canvas 2D 手绘（参数化物种表），3D 烘焙管线删除 | 已采纳 | `shared/ui/src/avatars/species.ts`、`avatars/painter.tsx`；ADR-0023 |
 | [ADR-0024](ADR-0024-cloud-asr-providers.md) | 语音识别走云端多 Provider（用户自带 Key），本地 SenseVoice 移除 | 已采纳 | `AGENT_RUNTIME.md` §6.6；`apps/cli/src/asr/`；`apps/desktop/src/asr.rs`、`bridge.rs`；`shared/ui/src/components/Settings.tsx` |
+| [ADR-0026](ADR-0026-map-host-webview.md) | 地图卡平移 / 缩放走宿主 WKWebView（vendored Leaflet 页面，探针分流 + TSX 兜底）；扩展 ADR-0018 的 WKWebView 适用面 | 已采纳 | `apps/desktop/src/mapview.rs`、`src/map_page/`；`shared/components/src/kit/kit-map.tsx`；铁律 7；COMPAT C-92 |
 
 `0008` 为空号，不再分配。
 

@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<!-- Leaflet 1.9.4（vendored，见同目录 README.md）；瓦片只拉 tile.openstreetmap.org -->
+<style>/*__LEAFLET_CSS__*/</style>
+<style>
+	html, body { margin: 0; height: 100%; background: #F2EFE9; overflow: hidden; }
+	#map { width: 100%; height: 100%; border-radius: 18px; }
+	.leaflet-container { background: #F2EFE9; font-family: -apple-system, "PingFang SC", sans-serif; }
+	.pally-pin { background: none; border: none; }
+	.pally-pin svg { display: block; filter: drop-shadow(0 3px 3px rgba(0, 0, 0, 0.3)); }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<script>__LEAFLET_JS__</script>
+<script>
+(function () {
+	"use strict";
+	// 页面 → 宿主唯一的出口：script message（一律 JSON 字符串）。
+	var post = function (msg) {
+		var h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.pally;
+		if (h) { h.postMessage(JSON.stringify(msg)); }
+	};
+
+	var map = L.map("map", {
+		zoomControl: true,
+		attributionControl: true,
+		zoomSnap: 0.25,
+		wheelPxPerZoomLevel: 120,
+	});
+	map.attributionControl.setPrefix(false);
+	L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+		maxZoom: 19,
+		attribution: "© OpenStreetMap contributors",
+	}).addTo(map);
+
+	// 水滴钉：与 kit-map 的 Canvas 钉同形（圆头 r13 @ (18,17)，尖脚 (18,45)）。
+	function pinIcon(m, idx, sel) {
+		var color = m.color || "#0285FF";
+		var halo = sel ? '<circle cx="18" cy="17" r="23" fill="' + color + '" fill-opacity="0.22"/>' : "";
+		var body = '<path d="M18 45 C 15.5 36 5 29 5 17 A 13 13 0 0 1 31 17 C 31 29 20.5 36 18 45 Z" fill="' + color + '" stroke="#FFFFFF" stroke-width="2.5" stroke-linejoin="round"/>';
+		var num = '<text x="18" y="21" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">' + idx + "</text>";
+		return L.divIcon({
+			className: "pally-pin",
+			html: '<svg width="36" height="46" viewBox="0 0 36 46">' + halo + body + num + "</svg>",
+			iconSize: [36, 46],
+			iconAnchor: [18, 45],
+		});
+	}
+
+	var markerLayer = null;
+	var routeGlow = null;
+	var routeLine = null;
+	var lastView = "";
+
+	// 宿主 → 页面的唯一入口（evaluateJavaScript 调用）。
+	window.pallyRender = function (state) {
+		state = state || {};
+		var list = state.markers || [];
+
+		if (routeGlow) { map.removeLayer(routeGlow); routeGlow = null; }
+		if (routeLine) { map.removeLayer(routeLine); routeLine = null; }
+		if (state.route && list.length > 1) {
+			var pts = list.map(function (m) { return [m.lat, m.lon]; });
+			routeGlow = L.polyline(pts, { color: state.routeColor || "#0285FF", weight: 8, opacity: 0.22, interactive: false }).addTo(map);
+			routeLine = L.polyline(pts, { color: state.routeColor || "#0285FF", weight: 3.5, opacity: 0.95, interactive: false }).addTo(map);
+		}
+
+		if (markerLayer) { map.removeLayer(markerLayer); }
+		markerLayer = L.layerGroup(list.map(function (m, i) {
+			var sel = state.activeId === m.id;
+			return L.marker([m.lat, m.lon], {
+				icon: pinIcon(m, i + 1, sel),
+				keyboard: false,
+				zIndexOffset: sel ? 1000 : 0,
+			}).on("click", function () { post({ type: "select", marker: m }); });
+		})).addTo(map);
+
+		// 只在 center/zoom 真的变了才 setView：用户拖动缩放由 Leaflet 自己管。
+		var view = JSON.stringify([state.center, state.zoom]);
+		if (state.center && view !== lastView) {
+			lastView = view;
+			map.setView([state.center.lat, state.center.lon], state.zoom || 12, { animate: false });
+		}
+	};
+
+	post({ type: "ready" });
+})();
+</script>
+</body>
+</html>

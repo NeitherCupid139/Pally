@@ -3,13 +3,15 @@
 //
 // 对应 open-intelligent-ui 的交互原语：
 // - Carousel：横向滚动卡片组，带步进箭头与指示圆点；
-// - Flashcard：正面提问 / 背面解答翻转卡，带卡片计数与双面切换；
+// - Flashcard：正面提问 / 背面解答翻转卡，两段式 3D 翻面（转到侧棱才换面，
+//   文字永不镜像）；牌组模式内置上一张 / 下一张——换卡像真牌组，下一张整卡
+//   从侧缘滑入盖住旧卡，不走翻转；
 // - Timer：深色倒计时卡（卡面语言同 WeatherCard / StockCard），环形进度 + 播放 /
 //   暂停 / 重置；
 // - Celebration：Canvas 物理模拟彩屑迸发与飘落动效（画面中心迸发；粒子留在
 //   普通数组里按 dt 积分，重绘只由一份 `frame` 信号扳机——不进 JSX 树）。
 
-import { Canvas, Path2D, Scroll, Text, View, effect, signal, type CanvasRenderingContext2D, type DimensionValue, type JSX, type TextStyle, type ViewStyle } from "nsh";
+import { Canvas, Path2D, Scroll, Text, View, createAnimatedValue, effect, reduceMotion, signal, type CanvasRenderingContext2D, type DimensionValue, type JSX, type TextStyle, type ViewStyle } from "nsh";
 import { Button } from "nsh/base";
 import { space, text } from "./tokens";
 import { DemoBlock, StyledButton, T, TShadow } from "./kit";
@@ -113,9 +115,24 @@ export function Carousel<T = unknown>(props: CarouselProps<T>) {
 // Flashcard（翻转闪卡）
 // ---------------------------------------------------------------------------
 
-export interface FlashcardProps {
+export interface FlashcardCard {
 	front: string | JSX.Element;
 	back: string | JSX.Element;
+	tag?: string;
+}
+
+export interface FlashcardProps {
+	/** 单卡模式：正面 / 背面内容。 */
+	front?: string | JSX.Element;
+	back?: string | JSX.Element;
+	/** 牌组模式：给了 cards 就内置上一张 / 下一张切换（同 WeatherCard 的
+	 * 单日 / 多日两档）。换卡不走翻面——像真牌组，下一张整卡从侧缘滑入盖住
+	 * 旧卡；翻面只属于当前卡。 */
+	cards?: FlashcardCard[];
+	/** 牌组初始下标。 */
+	initial?: number;
+	/** 切到某张时回调。 */
+	onChange?: (index: number) => void;
 	tag?: string;
 	hint?: string;
 	counter?: string;
@@ -125,135 +142,266 @@ export interface FlashcardProps {
 	height?: number;
 }
 
-export function Flashcard(props: FlashcardProps) {
-	const internalFlipped = signal(false);
+// 动效契约：
+//  [Flip]  两段式 3D 翻面：0 → ±90（150ms easeIn，转到侧棱）→ 侧棱换面 →
+//          ∓90 → 0（200ms easeOut）；去背面与回正面方向相反，文字永不镜像。
+//  [Deal]  换卡不走翻面——像真牌组：下一张整卡从右侧（上一张从左侧）滑入
+//          盖住旧卡（260ms cubic-bezier(0.22,1,0.36,1)），旧卡被拖带 8px 回位。
+const FC_FLIP_IN = 150;
+const FC_FLIP_OUT = 200;
+const FC_DEAL = 260;
+const FC_DEAL_DRAG = 8;
+const FC_DEAL_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
-	const isFlipped = () => {
-		if (typeof props.flipped === "function") return props.flipped();
-		if (typeof props.flipped === "boolean") return props.flipped;
-		return internalFlipped();
+const FC_FRONT_TEXT: TextStyle = {
+	fontSize: text.lg.size,
+	fontWeight: "600",
+	color: T.foreground,
+	textAlign: "center",
+	lineHeight: 26,
+};
+const FC_BACK_TEXT: TextStyle = {
+	fontSize: text.base.size,
+	color: T.foreground,
+	textAlign: "center",
+	lineHeight: 24,
+};
+
+export function Flashcard(props: FlashcardProps) {
+	const still = reduceMotion();
+	const deck = props.cards && props.cards.length > 0 ? props.cards : null;
+	// 滑牌位移按像素算，牌组模式的卡宽必须是数值；百分比宽回落到默认值。
+	const W = typeof props.width === "number" ? props.width : 340;
+	const index = signal(Math.min(Math.max(props.initial ?? 0, 0), (deck?.length ?? 1) - 1));
+
+	// face = 当前卡亮出的面。rotY 只属于当前卡的翻面；slideX 是换卡时
+	// 新卡从侧缘滑入的位移（旧卡按同一节点缩小比例被拖带）。
+	const face = signal<"front" | "back">("front");
+	const rotY = createAnimatedValue(0);
+	const rotYDeg = rotY.interpolate({ inputRange: [-90, 0, 90], outputRange: ["-90deg", "0deg", "90deg"] });
+	const slideX = createAnimatedValue(0);
+	// 换卡瞬间被盖住的旧卡快照（下标 + 当时亮的面），新卡落位后移除。
+	const exiting = signal<{ i: number; back: boolean } | null>(null);
+	const busy = { current: false };
+	let turnTimer = 0;
+	let dealTimer = 0;
+
+	const card = () =>
+		deck
+			? deck[Math.min(index(), deck.length - 1)]!
+			: { front: props.front, back: props.back, tag: props.tag };
+
+	/** 翻到目标面（只换当前卡的面，不动下标）。 */
+	const turnTo = (to: "front" | "back") => {
+		if (busy.current) return;
+		if (to === face()) return;
+		if (still) {
+			face.set(to);
+			return;
+		}
+		busy.current = true;
+		const dir = to === "back" ? 1 : -1;
+		void rotY.timing(dir * 90, { duration: FC_FLIP_IN, easing: "easeIn" });
+		turnTimer = setTimeout(() => {
+			face.set(to);
+			rotY.set(-dir * 90);
+			void rotY.timing(0, { duration: FC_FLIP_OUT, easing: "easeOut" });
+			turnTimer = setTimeout(() => {
+				busy.current = false;
+			}, FC_FLIP_OUT + 20);
+		}, FC_FLIP_IN + 10);
 	};
+
+	// 受控模式：外部 flipped 一变就转过去；内部模式由 toggle 直接转。
+	const controlled = props.flipped !== undefined;
+	effect(() => {
+		if (!controlled) return;
+		const v = typeof props.flipped === "function" ? props.flipped() : (props.flipped as boolean);
+		turnTo(v ? "back" : "front");
+	});
+	effect(() => () => {
+		clearTimeout(turnTimer);
+		clearTimeout(dealTimer);
+	});
 
 	const toggle = () => {
-		if (props.onFlip) {
-			props.onFlip();
-		} else {
-			internalFlipped.set(!internalFlipped());
+		if (controlled) {
+			props.onFlip?.();
+			return;
 		}
+		turnTo(face() === "front" ? "back" : "front");
 	};
 
-	return (
-		<View
-			role="button"
-			onPress={toggle}
-			style={{
-				width: props.width ?? 340,
-				height: props.height ?? 210,
-				borderRadius: 20,
-				borderWidth: 1.5,
-				borderColor: isFlipped() ? T.accent : T.border,
-				backgroundColor: isFlipped() ? "#fafcff" : T.surface,
-				padding: space.x5,
-				boxShadow: TShadow.overlay,
-				justifyContent: "space-between",
-				alignItems: "stretch",
-			}}
-		>
-			{/* 顶栏：标签与计数 / 状态指示 */}
-			<View
-				style={{
-					flexDirection: "row",
-					justifyContent: "space-between",
-					alignItems: "center",
-					width: "100%",
-				}}
-			>
-				<View
-					style={{
-						paddingHorizontal: 8,
-						paddingVertical: 3,
-						borderRadius: 6,
-						backgroundColor: isFlipped() ? T.accentSoft : T.defaultBg,
-					}}
-				>
-					<Text
-						style={{
-							fontSize: text.xs.size,
-							fontWeight: "600",
-							color: isFlipped() ? T.accentSoftFg : T.muted,
-						}}
-					>
-						{isFlipped() ? "解答" : props.tag ?? "问题"}
-					</Text>
-				</View>
+	/** 换卡（到端点不动，箭头变暗同 Carousel）：旧卡快照留在原地，新卡滑入。 */
+	const step = (delta: 1 | -1) => {
+		if (!deck || busy.current) return;
+		const next = index() + delta;
+		if (next < 0 || next >= deck.length) return;
+		busy.current = true;
+		exiting.set({ i: index(), back: face() === "back" });
+		index.set(next);
+		face.set("front");
+		if (still) {
+			exiting.set(null);
+			busy.current = false;
+			return;
+		}
+		slideX.set(delta * W);
+		void slideX.timing(0, { duration: FC_DEAL, easing: FC_DEAL_EASE });
+		dealTimer = setTimeout(() => {
+			exiting.set(null);
+			slideX.set(0);
+			busy.current = false;
+		}, FC_DEAL + 30);
+	};
 
-				<If when={Boolean(props.counter)}>
-					<Text style={{ fontSize: text.xs.size, color: T.muted }}>
-						{props.counter ?? ""}
-					</Text>
-				</If>
+	const flipped = () => face() === "back";
+	const counterText = () => (deck ? `${index() + 1} / ${deck.length}` : props.counter ?? "");
+
+	/** 卡面内容：一面的正文（字符串走打印样式，元素原样）。 */
+	const faceContent = (c: { front?: string | JSX.Element; back?: string | JSX.Element }, back: boolean) =>
+		back
+			? typeof c.back === "string" ? <Text style={FC_BACK_TEXT}>{c.back}</Text> : (c.back as JSX.Element)
+			: typeof c.front === "string" ? <Text style={FC_FRONT_TEXT}>{c.front}</Text> : (c.front as JSX.Element);
+
+	const chrome = (back: boolean): ViewStyle => ({
+		borderRadius: 20,
+		borderWidth: 1.5,
+		borderColor: back ? T.accent : T.border,
+		backgroundColor: back ? "#fafcff" : T.surface,
+		padding: space.x5,
+		boxShadow: TShadow.overlay,
+		justifyContent: "space-between",
+		alignItems: "stretch",
+	});
+
+	const tagRow = (cTag: string | undefined, back: boolean, counter: string) => (
+		<View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", width: "100%" }}>
+			<View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, backgroundColor: back ? T.accentSoft : T.defaultBg }}>
+				<Text style={{ fontSize: text.xs.size, fontWeight: "600", color: back ? T.accentSoftFg : T.muted }}>
+					{back ? "解答" : cTag ?? "问题"}
+				</Text>
 			</View>
+			<If when={counter !== ""}>
+				<Text style={{ fontSize: text.xs.size, color: T.muted }}>{counter}</Text>
+			</If>
+		</View>
+	);
 
-			{/* 正中内容 */}
+	const deckArrow = (dir: -1 | 1) => {
+		const atEnd = dir < 0 ? index() === 0 : index() === deck!.length - 1;
+		return (
 			<View
+				role="button"
+				accessibilityLabel={dir < 0 ? "上一张" : "下一张"}
+				onPress={() => step(dir)}
 				style={{
-					flex: 1,
-					justifyContent: "center",
+					width: 26,
+					height: 26,
+					borderRadius: 13,
 					alignItems: "center",
-					paddingHorizontal: space.x2,
+					justifyContent: "center",
+					backgroundColor: "transparent",
+					opacity: atEnd ? 0.35 : 1,
+					transitionProperty: "opacity, background-color, transform",
+					transitionDuration: 140,
 				}}
+				hoverStyle={{ backgroundColor: T.defaultHover }}
+				activeStyle={{ transform: [{ scale: 0.9 }] }}
 			>
-				<If
-					when={isFlipped()}
-					else={
-						typeof props.front === "string" ? (
-							<Text
-								style={{
-									fontSize: text.lg.size,
-									fontWeight: "600",
-									color: T.foreground,
-									textAlign: "center",
-									lineHeight: 26,
-								}}
-							>
-								{props.front}
-							</Text>
-						) : (
-							(props.front as JSX.Element)
-						)
-					}
-				>
-					{typeof props.back === "string" ? (
-						<Text
-							style={{
-								fontSize: text.base.size,
-								color: T.foreground,
-								textAlign: "center",
-								lineHeight: 24,
-							}}
-						>
-							{props.back}
-						</Text>
-					) : (
-						(props.back as JSX.Element)
-					)}
-				</If>
+				<Icons name={dir < 0 ? "chevron-left" : "chevron-right"} size={15} weight={2.2} color={T.foreground} />
 			</View>
+		);
+	};
 
-			{/* 底栏：翻转提示 */}
-			<View
-				style={{
-					flexDirection: "row",
-					justifyContent: "center",
-					alignItems: "center",
-					gap: 6,
-					width: "100%",
-				}}
-			>
+	const hintRow = (back: boolean, withArrows: boolean) => (
+		<View style={{ flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 6, width: "100%" }}>
+			<If when={withArrows}>{deckArrow(-1)}</If>
+			<View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
 				<Icons name="rotate-ccw" size={13} color={T.muted} />
 				<Text style={{ fontSize: text.xs.size, color: T.muted }}>
-					{isFlipped() ? "点击翻回正面" : props.hint ?? "点击查看解答"}
+					{back ? "点击翻回正面" : props.hint ?? "点击查看解答"}
 				</Text>
+			</View>
+			<If when={withArrows}>{deckArrow(1)}</If>
+		</View>
+	);
+
+	// 旧卡被拖带的位移：slideX 从 ±W 收回 0，旧卡按 8/W 比例反向挪一点回位。
+	const exitX = slideX.mul(-FC_DEAL_DRAG / W);
+
+	return (
+		<View style={{ width: W, height: props.height ?? 210, position: "relative" }}>
+			{/* 被盖住的旧卡（换卡期间存在）：整卡静态快照，不可交互。 */}
+			<If when={!!exiting()}>
+				{(() => {
+					const e = exiting()!;
+					const ec = deck![Math.min(e.i, deck!.length - 1)]!;
+					return (
+						<View
+							accessibilityElementsHidden
+							style={[
+								chrome(e.back),
+								{
+									position: "absolute",
+									left: 0,
+									right: 0,
+									top: 0,
+									bottom: 0,
+									transform: [{ translateX: exitX }],
+								},
+							]}
+						>
+							{tagRow(ec.tag, e.back, `${e.i + 1} / ${deck!.length}`)}
+							<View style={{ flex: 1, justifyContent: "center", alignItems: "center", paddingHorizontal: space.x2 }}>
+								{faceContent(ec, e.back)}
+							</View>
+							{hintRow(e.back, false)}
+						</View>
+					);
+				})()}
+			</If>
+
+			{/* 当前卡：翻面（rotateY）与滑入（translateX）共用这一层。 */}
+			<View
+				style={[
+					chrome(flipped()),
+					{
+						position: "absolute",
+						left: 0,
+						right: 0,
+						top: 0,
+						bottom: 0,
+						transform: [{ perspective: 900 }, { rotateY: rotYDeg }, { translateX: slideX }],
+					},
+				]}
+			>
+				{/* 可按区（标签 + 正文）：翻面不含底栏，箭头点击不会带翻卡。 */}
+				<View
+					role="button"
+					accessibilityLabel={flipped() ? "翻回正面" : "查看解答"}
+					onPress={toggle}
+					style={{ flex: 1, justifyContent: "space-between", alignItems: "stretch" }}
+				>
+					{tagRow(card().tag ?? props.tag, flipped(), counterText())}
+
+					{/* 正中内容：按（卡下标 × 面）整体重建——换卡在滑入开始时换、
+					    翻面在侧棱处换，永远不会看到镜像文字。 */}
+					<View
+						style={{
+							flex: 1,
+							justifyContent: "center",
+							alignItems: "center",
+							paddingHorizontal: space.x2,
+						}}
+					>
+						<Each of={[index() * 2 + (flipped() ? 1 : 0)]} key={(g) => g}>
+							{() => faceContent(card(), flipped())}
+						</Each>
+					</View>
+				</View>
+
+				{hintRow(flipped(), !!deck)}
 			</View>
 		</View>
 	);
@@ -711,16 +859,44 @@ export function CarouselDemo() {
 	);
 }
 
+/** 演示用的一副牌（五张），计数由组件按真实下标生成。 */
+const FLASHCARD_DECK: FlashcardCard[] = [
+	{
+		tag: "宏观经济学",
+		front: "什么是 GDP 中的消费支出？",
+		back: "个人和家庭在耐用品、非耐用品以及服务上的支出总和，通常占现代经济体产出的大部分。",
+	},
+	{
+		tag: "物理学",
+		front: "为什么天空是蓝色的？",
+		back: "瑞利散射：波长越短散射越强，蓝光被大气分子散射到四面八方，进入眼睛的蓝光远多于其他颜色。",
+	},
+	{
+		tag: "天文学",
+		front: "光年衡量的是什么？",
+		back: "距离——光在真空中走一年的路程，约 9.46 万亿公里，不是时间。",
+	},
+	{
+		tag: "计算机",
+		front: "TCP 和 UDP 最核心的区别？",
+		back: "TCP 面向连接、可靠有序、有拥塞控制；UDP 无连接、不保证送达，换来更低的延迟与开销。",
+	},
+	{
+		tag: "语言学",
+		front: "Hurricane 一词源自哪里？",
+		back: "来自 Taíno 语的 Hurakán——加勒比原住民对风暴之神的称呼，经西班牙语进入英语。",
+	},
+];
+
 export function FlashcardDemo() {
+	const picked = signal(0);
 	return (
 		<DemoBlock title="翻转闪卡">
-			<View style={{ flexDirection: "row", gap: space.x4, flexWrap: "wrap" }}>
-				<Flashcard
-					front="什么是 GDP 中的消费支出？"
-					back="个人和家庭在耐用品、非耐用品以及服务上的支出总和，通常占现代经济体产出的大部分。"
-					tag="宏观经济学"
-					counter="卡片 1 / 10"
-				/>
+			<View style={{ gap: space.x4, alignSelf: "flex-start" }}>
+				<Flashcard cards={FLASHCARD_DECK} initial={0} onChange={(i) => picked.set(i)} width={380} height={230} />
+				<Text style={{ fontSize: text.sm.size, color: T.muted }}>
+					{`当前第 ${picked() + 1} 张（共 ${FLASHCARD_DECK.length} 张）· 点卡面翻面，箭头换卡`}
+				</Text>
 			</View>
 		</DemoBlock>
 	);

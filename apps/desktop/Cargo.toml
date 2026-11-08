@@ -52,6 +52,8 @@ objc2-avf-audio = { version = "0.3.2", default-features = false, features = [
 ] }
 # 宿主侧预览窗口（`preview.rs`）：任务产物的 HTML 走**宿主原生** WKWebView，
 # 模块侧不授予 `webview` 能力（`shared/host-capabilities.json` 不动）。
+# 2026-11-08 加 `mapview.rs`（ADR-0026）：地图卡也走宿主 WKWebView，
+# 页面是壳内 vendored 资源，边界同预览（不碰 loopback / 密钥）。
 # 只开后缀用得到的 feature，`default-features = false`：默认集会拉
 # DOM / WebViewLegacy / objc2-javascript-core 一整片（宿主一个都用不上）。
 objc2-web-kit = { version = "0.3.2", default-features = false, features = [
@@ -62,6 +64,9 @@ objc2-web-kit = { version = "0.3.2", default-features = false, features = [
 	"WKNavigation",
 	"WKNavigationAction",
 	"WKNavigationDelegate",
+	"WKScriptMessage",
+	"WKScriptMessageHandler",
+	"WKUserContentController",
 	"WKWebView",
 	"WKWebViewConfiguration",
 ] }

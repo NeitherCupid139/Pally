@@ -7,19 +7,37 @@
 //
 // 宿主必须在 `capabilities.network.hosts` 里放行 `tile.openstreetmap.org`，
 // 否则 `<Image>` 以 ERR_ACCESS_DENIED 失败，卡片回落到纸色底（钉子仍可读）。
+//
+// 可拖动：PanResponder 的 dx/dy 驱动世界层 transform（动画值，拖动帧零重排，
+// 同 Slider）；累计位移过半瓦片就并入锚点信号重锚（瓦片网格按 ±1 瓦片外扩
+// 兜住余量），瓦片 / 钉子 / 路线坐标只在重锚帧重排一次。
+//
+// 2026-11-08 人工否掉纯 TSX 拖拽（效果不佳），平移 / 缩放 / 惯性改由宿主
+// WKWebView（ADR-0026，`PallyMap` 组件）承担：探针 `PallyComponentsCapability`
+// 报了 `PallyMap` 就分流过去，否则保持下面的 TSX 兜底（dev host / 老系统）。
 
 import {
 	Canvas,
 	Image,
+	PanResponder,
 	Path2D,
 	Text,
 	View,
+	createAnimatedValue,
+	nativeComponent,
 	signal,
 	type CanvasRenderingContext2D,
 	type CanvasSize,
 } from "nsh";
+import { hasNative } from "../native";
 import { space, text } from "./tokens";
 import { DemoBlock, StyledButton, T, TShadow } from "./kit";
+
+/** 宿主 WebView 地图（ADR-0026）：整份状态走单一 `state` prop，点钉子回 `select`。 */
+const PallyMapHost = nativeComponent<
+	{ state: string },
+	{ select: string }
+>("PallyMap", { props: ["state"], events: ["select"] });
 
 export interface MapMarkerData {
 	id: string;
@@ -146,17 +164,50 @@ export function MapView(props: MapViewProps) {
 		}
 		return { lat: lat / list.length, lon: lon / list.length };
 	};
-	/** 视口左上角的世界像素。 */
-	const origin = () => {
-		const p = project(center().lat, center().lon, zoom());
-		return { x: p.x - width() / 2, y: p.y - height() / 2 };
-	};
-	/** 经纬度 → 卡片内像素。 */
+	/** 视口锚点：世界像素里视口左上角的当前位置。拖动把累计位移并进来重锚，
+	 *  瓦片 / 钉子 / 路线坐标都挂在它上，只在重锚帧重排。 */
+	const c0 = project(center().lat, center().lon, zoom());
+	const base = signal({ x: c0.x - width() / 2, y: c0.y - height() / 2 });
+	/** 经纬度 → 世界层内像素（拖动位移由世界层 transform 统一承担）。 */
 	const toScreen = (lat: number, lon: number) => {
 		const p = project(lat, lon, zoom());
-		const o = origin();
-		return { x: p.x - o.x, y: p.y - o.y };
+		const b = base();
+		return { x: p.x - b.x, y: p.y - b.y };
 	};
+
+	// 拖动平移：PanResponder 的 dx/dy 写进世界层的 transform 动画值（连续值驱动
+	// 样式的正解）；装饰层 pointerEvents none，瓦片 / 路线上起手也能拖。
+	const offX = createAnimatedValue(0);
+	const offY = createAnimatedValue(0);
+	const pan = { x: 0, y: 0 };
+	const dragStart = { x: 0, y: 0 };
+	const rebase = () => {
+		base.set({ x: base().x + pan.x, y: base().y + pan.y });
+		dragStart.x -= pan.x;
+		dragStart.y -= pan.y;
+		pan.x = 0;
+		pan.y = 0;
+		offX.set(0);
+		offY.set(0);
+	};
+	const panResponder = PanResponder.create({
+		// 只在移动后认领（不抢起始触摸）：点钉子仍是 onPress，动起来才平移。
+		onMoveShouldSetPanResponder: () => true,
+		onPanResponderGrant: () => {
+			dragStart.x = pan.x;
+			dragStart.y = pan.y;
+		},
+		onPanResponderMove: (_e, g) => {
+			pan.x = dragStart.x + g.dx;
+			pan.y = dragStart.y + g.dy;
+			if (Math.abs(pan.x) >= TILE / 2 || Math.abs(pan.y) >= TILE / 2) {
+				rebase();
+			} else {
+				offX.set(pan.x);
+				offY.set(pan.y);
+			}
+		},
+	});
 
 	const active = signal<string>(props.activeId ?? (props.markers[0]?.id ?? ""));
 	const activeMarker = () => props.markers.find((m) => m.id === active()) ?? props.markers[0];
@@ -165,6 +216,16 @@ export function MapView(props: MapViewProps) {
 		active.set(m.id);
 		props.onSelect?.(m);
 	};
+
+	/** 宿主态载荷（ADR-0026）：activeId 跟随选中信号，选中变化也推给页面。 */
+	const hostState = () =>
+		JSON.stringify({
+			markers: props.markers,
+			center: center(),
+			zoom: zoom(),
+			route: props.showRoute !== false,
+			activeId: active(),
+		});
 
 	const drawRoute = (ctx: CanvasRenderingContext2D, size: CanvasSize) => {
 		if (props.showRoute === false || props.markers.length < 2) return;
@@ -205,148 +266,190 @@ export function MapView(props: MapViewProps) {
 				gap: 0,
 			}}
 		>
-			{/* 底图瓦片、路线与钉子层 */}
-			<View
-				style={{
-					width: "100%",
-					height: height(),
-					position: "relative",
-					backgroundColor: "#F2EFE9",
-				}}
-			>
-				<Each
-					of={tilesFor(zoom(), origin().x, origin().y, width(), height())}
-					key={(t) => t.key}
-				>
-					{(t) => (
-						<Image
-							src={t().src}
+			{/* 宿主有 WebView 地图（ADR-0026）就走它，否则 TSX 瓦片兜底 */}
+			<If
+				when={hasNative("PallyMap")}
+				else={
+					<View
+						style={{
+							width: "100%",
+							height: height(),
+							position: "relative",
+							backgroundColor: "#F2EFE9",
+							overflow: "hidden",
+						}}
+						{...panResponder.panHandlers}
+					>
+					{/* 世界层：瓦片 + 路线 + 钉子同一坐标系，整体吃拖动位移 */}
+					<View
+						style={{
+							position: "absolute",
+							left: 0,
+							top: 0,
+							width: "100%",
+							height: "100%",
+							transform: [{ translateX: offX }, { translateY: offY }],
+						}}
+					>
+						<Each
+							of={tilesFor(
+								zoom(),
+								base().x - TILE,
+								base().y - TILE,
+								width() + TILE * 2,
+								height() + TILE * 2,
+							)}
+							key={(t) => t.key}
+						>
+							{(t) => (
+								<Image
+									src={t().src}
+									style={{
+										position: "absolute",
+										left: t().left,
+										top: t().top,
+										width: TILE,
+										height: TILE,
+										pointerEvents: "none",
+									}}
+								/>
+							)}
+						</Each>
+	
+						{/* 路线覆盖层（Canvas 背景透明，只画折线） */}
+						<Canvas
 							style={{
 								position: "absolute",
-								left: t().left,
-								top: t().top,
-								width: TILE,
-								height: TILE,
+								left: 0,
+								top: 0,
+								width: "100%",
+								height: "100%",
+								pointerEvents: "none",
 							}}
+							draw={drawRoute}
 						/>
-					)}
-				</Each>
-
-				{/* 路线覆盖层（Canvas 背景透明，只画折线） */}
-				<Canvas
-					style={{
-						position: "absolute",
-						left: 0,
-						top: 0,
-						width: "100%",
-						height: height(),
-					}}
-					draw={drawRoute}
-				/>
-
-				{/* 交互钉子层 */}
-				<Each of={props.markers} key={(m) => m.id}>
-					{(item, idx) => {
-						const m = item();
-						const p = toScreen(m.lat, m.lon);
-						const isSel = () => active() === m.id;
-						const pinColor = m.color ?? T.accent;
-						return (
-							<View
-								role="button"
-								accessibilityLabel={m.title}
-								tooltip={m.title}
-								onPress={() => select(m)}
-								hoverStyle={{ transform: [{ scale: 1.06 }] }}
-								activeStyle={{ transform: [{ scale: 0.96 }] }}
-								focusStyle={{ transform: [{ scale: 1.06 }] }}
-								style={{
-									position: "absolute",
-									left: p.x,
-									top: p.y,
-									marginLeft: -PIN_CX,
-									marginTop: -PIN_TIP,
-									width: PIN_W,
-									height: PIN_H,
-									alignItems: "center",
-									zIndex: isSel() ? 10 : 2,
-								}}
-							>
-								{/* 选中光晕 */}
-								<View
-									style={{
-										position: "absolute",
-										left: PIN_CX - 23,
-										top: PIN_CY - 23,
-										width: 46,
-										height: 46,
-										borderRadius: 23,
-										backgroundColor: pinAlpha(pinColor, 0.22),
-										opacity: isSel() ? 1 : 0,
-										transitionProperty: "opacity",
-										transitionDuration: 160,
-										transitionTimingFunction: "ease-out",
-										pointerEvents: "none",
-									}}
-								/>
-								{/* 水滴钉（白描边 + 投影） */}
-								<Canvas
-									style={{
-										position: "absolute",
-										left: 0,
-										top: 0,
-										width: PIN_W,
-										height: PIN_H,
-									}}
-									draw={drawPin(pinColor)}
-								/>
-								{/* 圆头里的序号 */}
-								<View
-									style={{
-										position: "absolute",
-										left: 0,
-										right: 0,
-										top: PIN_CY - 8,
-										height: 16,
-										alignItems: "center",
-										justifyContent: "center",
-										pointerEvents: "none",
-									}}
-								>
-									<Text
+	
+						{/* 交互钉子层 */}
+						<Each of={props.markers} key={(m) => m.id}>
+							{(item, idx) => {
+								const m = item();
+								const p = toScreen(m.lat, m.lon);
+								const isSel = () => active() === m.id;
+								const pinColor = m.color ?? T.accent;
+								return (
+									<View
+										role="button"
+										accessibilityLabel={m.title}
+										tooltip={m.title}
+										onPress={() => select(m)}
+										hoverStyle={{ transform: [{ scale: 1.06 }] }}
+										activeStyle={{ transform: [{ scale: 0.96 }] }}
+										focusStyle={{ transform: [{ scale: 1.06 }] }}
 										style={{
-											fontSize: 11,
-											lineHeight: 16,
-											fontWeight: "700",
-											color: "#FFFFFF",
-											fontVariant: ["tabular-nums"],
+											position: "absolute",
+											left: p.x,
+											top: p.y,
+											marginLeft: -PIN_CX,
+											marginTop: -PIN_TIP,
+											width: PIN_W,
+											height: PIN_H,
+											alignItems: "center",
+											zIndex: isSel() ? 10 : 2,
 										}}
 									>
-										{String(idx() + 1)}
-									</Text>
-								</View>
-							</View>
-						);
+										{/* 选中光晕 */}
+										<View
+											style={{
+												position: "absolute",
+												left: PIN_CX - 23,
+												top: PIN_CY - 23,
+												width: 46,
+												height: 46,
+												borderRadius: 23,
+												backgroundColor: pinAlpha(pinColor, 0.22),
+												opacity: isSel() ? 1 : 0,
+												transitionProperty: "opacity",
+												transitionDuration: 160,
+												transitionTimingFunction: "ease-out",
+												pointerEvents: "none",
+											}}
+										/>
+										{/* 水滴钉（白描边 + 投影） */}
+										<Canvas
+											style={{
+												position: "absolute",
+												left: 0,
+												top: 0,
+												width: PIN_W,
+												height: PIN_H,
+											}}
+											draw={drawPin(pinColor)}
+										/>
+										{/* 圆头里的序号 */}
+										<View
+											style={{
+												position: "absolute",
+												left: 0,
+												right: 0,
+												top: PIN_CY - 8,
+												height: 16,
+												alignItems: "center",
+												justifyContent: "center",
+												pointerEvents: "none",
+											}}
+										>
+											<Text
+												style={{
+													fontSize: 11,
+													lineHeight: 16,
+													fontWeight: "700",
+													color: "#FFFFFF",
+													fontVariant: ["tabular-nums"],
+												}}
+											>
+												{String(idx() + 1)}
+											</Text>
+										</View>
+									</View>
+								);
+							}}
+							</Each>
+					</View>
+	
+					{/* OSM 署名（瓦片使用政策要求常驻可见），不随地图拖动 */}
+					<View
+						style={{
+							position: "absolute",
+							right: 6,
+							bottom: 6,
+							paddingHorizontal: 5,
+							paddingVertical: 2,
+							borderRadius: 4,
+							backgroundColor: "rgba(255,255,255,0.88)",
+							pointerEvents: "none",
+						}}
+					>
+						<Text style={{ fontSize: 9, color: "rgba(0,0,0,0.6)" }}>
+							© OpenStreetMap contributors
+						</Text>
+					</View>
+					</View>
+				}
+			>
+				<PallyMapHost
+					state={hostState()}
+					onSelect={(data: string) => {
+						try {
+							const m = JSON.parse(data) as MapMarkerData;
+							active.set(m.id);
+							props.onSelect?.(m);
+						} catch {
+							// 非法负载忽略（页面是我们自己的，不该发生）
+						}
 					}}
-				</Each>
-
-				{/* OSM 署名（瓦片使用政策要求常驻可见） */}
-				<View
-					style={{
-						position: "absolute",
-						right: 6,
-						bottom: 6,
-						paddingHorizontal: 5,
-						paddingVertical: 2,
-						borderRadius: 4,
-						backgroundColor: "rgba(255,255,255,0.88)",
-					}}
-				>
-					<Text style={{ fontSize: 9, color: "rgba(0,0,0,0.6)" }}>
-						© OpenStreetMap contributors
-					</Text>
-				</View>
-			</View>
+					style={{ width: "100%", height: height() }}
+				/>
+			</If>
 
 			{/* 底部当前选中地点卡 */}
 			<If when={Boolean(activeMarker())}>

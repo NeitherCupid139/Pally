@@ -121,6 +121,7 @@ import { MagneticSelectDemo } from "./MagneticSelect";
 import { OneTimeCodeDemo } from "./OneTimeCode";
 import { StepPlayerDemo } from "./StepPlayer";
 import { WeatherCardDemo } from "./WeatherCardDemo";
+import { OwAvatarDemo } from "./OwAvatarDemo";
 import { StockCardDemo } from "./StockCardDemo";
 import { SnapshotToolbarDemo } from "./SnapshotToolbarDemo";
 import { BoardingPassDemo } from "./BoardingPassDemo";
@@ -703,6 +704,7 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	"kit-switch": KitSwitchDemo,
 	"kit-badge": BadgeDemo,
 	"kit-bot": BotDemo,
+	"bot-avatar": OwAvatarDemo,
 	"kit-chip": ChipDemo,
 	"kit-tag-group": TagGroupDemo,
 	"kit-table": TableDemo,

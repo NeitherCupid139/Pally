@@ -23,7 +23,7 @@ import { HeartRateCard } from "../../../components/src/kit/kit-heart"
 import { FocusTimeCard } from "../../../components/src/kit/kit-focus"
 import { Icons } from "../../../components/src/Icons"
 import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK, enterMotion, loopValue } from "../../../components/src/kit/motion"
-import { MessageReactions, ReactionAddButton } from "./MessageReactions"
+import { MessageReactions, ReactionAddButton, type ReactionPick } from "./MessageReactions"
 
 export interface Actions {
   /** 编辑用户消息：把正文回填进输入框（会话页持有 Composer 状态）。 */
@@ -113,8 +113,8 @@ function MsgMeta(props: {
   text: () => string
   opacity: AnimatedValue
   onEdit?: () => void
-  /** 表情回应：打开选择器并落一条回应。 */
-  onReact: (emoji: string) => void
+  /** 表情回应：打开选择器并落一条回应；origin = 选中 emoji 的页面坐标（飞行起点）。 */
+  onReact: (emoji: string, origin?: ReactionPick) => void
   /** 选择器贴哪一侧展开（用户消息在右、助手在左）。 */
   align: "start" | "end"
 }) {
@@ -375,6 +375,8 @@ function UserView(props: {
   a: Actions
 }) {
   const reveal = createMetaReveal()
+  // 选择器里刚点下的那颗（飞行起点）：加回应钮与回应条是兄弟节点，经它传递。
+  const pickFlight = signal<ReactionPick | null>(null)
   return (
     <View
       onMouseEnter={reveal.onMouseEnter}
@@ -433,13 +435,19 @@ function UserView(props: {
           reactions={() => props.m().reactions ?? []}
           onToggle={(emoji) => props.a.react(props.m().id, emoji)}
           align="end"
+          pick={pickFlight}
         />
         <MsgMeta
           at={() => props.m().sentAt}
           text={() => props.m().text}
           opacity={reveal.opacity}
           onEdit={() => props.a.edit(props.m().id, props.m().text)}
-          onReact={(emoji) => props.a.react(props.m().id, emoji)}
+          onReact={(emoji, origin) => {
+            // 点自己已点过的表情是取消：不飞，直接交给 react 的 toggle。
+            const had = props.m().reactions?.find((r) => r.e === emoji)
+            if (!had?.mine) pickFlight.set(origin ?? null)
+            props.a.react(props.m().id, emoji)
+          }}
           align="end"
         />
       </View>
@@ -518,6 +526,8 @@ function BotView(props: {
   a: Actions
 }) {
   const reveal = createMetaReveal()
+  // 选择器里刚点下的那颗（飞行起点）：加回应钮与回应条是兄弟节点，经它传递。
+  const pickFlight = signal<ReactionPick | null>(null)
   return (
     <View
       onMouseEnter={reveal.onMouseEnter}
@@ -563,12 +573,18 @@ function BotView(props: {
           reactions={() => props.m().reactions ?? []}
           onToggle={(emoji) => props.a.react(props.m().id, emoji)}
           align="start"
+          pick={pickFlight}
         />
         <MsgMeta
           at={() => props.m().sentAt}
           text={() => props.m().text}
           opacity={reveal.opacity}
-          onReact={(emoji) => props.a.react(props.m().id, emoji)}
+          onReact={(emoji, origin) => {
+            // 点自己已点过的表情是取消：不飞，直接交给 react 的 toggle。
+            const had = props.m().reactions?.find((r) => r.e === emoji)
+            if (!had?.mine) pickFlight.set(origin ?? null)
+            props.a.react(props.m().id, emoji)
+          }}
           align="start"
         />
       </View>

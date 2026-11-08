@@ -15,6 +15,7 @@ mod bridge;
 mod gallery;
 mod ipc;
 mod limits;
+mod mapview;
 mod packages;
 mod panels;
 // 宿主侧 HTML 预览（原生 WKWebView）：模块只有「请宿主预览这个文件」的意图
@@ -182,9 +183,11 @@ fn build_main_window(mtm: MainThreadMarker) -> Retained<NSWindow> {
 /// 数据桥不是控件（0×0 隐形视图，只转发 CLI 快照与意图），当时随批一起删掉
 /// 导致模块与 `pally` CLI 的通道整个断开（任务页「本机任务」、模型导入、
 /// 会话发送全部空转）。2026-10-28 恢复这一个，其余原生控件仍不注册。
+/// 2026-11-08 加 `PallyMap`（ADR-0026，宿主 WebView 地图，模块经探针分流）。
 fn native_components() -> Components {
     let components = Components::default();
     bridge::register(&components);
+    mapview::register(&components);
     components
 }
 

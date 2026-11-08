@@ -40,10 +40,10 @@ export type AppId =
 export type Shape = "round" | "blob" | "drop"
 export type Face = "dash" | "dots"
 
-/** 头像动物 id（烘焙数据源，见 avatars/data.ts）。 */
-export type { OwEntity } from "./avatars/data"
+/** 头像动物 id（物种表见 avatars/species.ts）。 */
+export type { OwEntity } from "./avatars/species"
 
-import type { OwEntity } from "./avatars/data"
+import type { OwEntity } from "./avatars/species"
 
 /**
  * 头像外观：动物决定形象（毛色跟动物走），color 降级为氛围色
@@ -54,18 +54,37 @@ export interface Look {
   color: string
 }
 
-/** 动物中文名（选择器与列表用）。 */
+/** 动物中文名（选择器与列表用）。顺序即 EntityPicker 展示顺序。 */
 export const ENTITY_LABELS: Record<OwEntity, string> = {
   cat: "猫咪",
   dog: "狗狗",
-  fox: "狐狸",
   bear: "棕熊",
   rabbit: "兔子",
-  owl: "猫头鹰",
-  penguin: "企鹅",
-  duck: "鸭子",
-  tiger: "老虎",
+  fox: "狐狸",
+  hamster: "仓鼠",
   capybara: "水豚",
+  otter: "水獭",
+  pig: "猪猪",
+  deer: "小鹿",
+  sheep: "绵羊",
+  alpaca: "羊驼",
+  cow: "奶牛",
+  squirrel: "松鼠",
+  tiger: "老虎",
+  lion: "狮子",
+  hedgehog: "刺猬",
+  seal: "海豹",
+  beaver: "河狸",
+  "guinea-pig": "豚鼠",
+  chinchilla: "龙猫",
+  ferret: "雪貂",
+  monkey: "猴子",
+  chick: "小鸡",
+  duck: "鸭子",
+  penguin: "企鹅",
+  owl: "猫头鹰",
+  parrot: "鹦鹉",
+  goose: "鹅鹅",
 }
 
 /** 选择器顺序的动物清单。 */

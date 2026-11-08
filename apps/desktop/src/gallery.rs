@@ -4,6 +4,8 @@
 //!
 //! 2026-10-27 起宿主原生组件整批撤销（见 `main.rs` 的说明），廊里不再注册
 //! 玻璃外壳 / SF Symbol，全部由模块自己画——画廊看到的就是 TSX 的真样子。
+//! 2026-11-08 唯一例外：`PallyMap`（ADR-0026，宿主 WebView 地图；模块靠
+//! 能力探针分流，宿主没注册的 dev host 里照旧走 TSX 兜底）。
 //!
 //! 窗口策略：一个窗口，关闭即清引用，下次重建。
 
@@ -19,7 +21,7 @@ use nsh_platform_macos::objc2_app_kit::{
 use nsh_platform_macos::objc2_foundation::{
     NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString,
 };
-use nsh_platform_macos::{AppOptions, AppView, Bundle};
+use nsh_platform_macos::{AppOptions, AppView, Bundle, Components};
 
 /// 画廊包：`build.rs` 从 `apps/gallery` 编译，嵌入预编译 QuickJS 字节码。
 const GALLERY_NSHC: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/nsh-gallery/bundle.nshc"));
@@ -61,6 +63,9 @@ pub fn open(mtm: MainThreadMarker) {
     window.setTitle(&NSString::from_str("组件"));
     window.center();
 
+    let components = Components::default();
+    // ADR-0026：画廊里只注册 WebView 地图（组件 + 能力探针），其余仍纯 TSX。
+    crate::mapview::register(&components);
     let view = AppView::new(
         mtm,
         AppOptions {
@@ -68,6 +73,7 @@ pub fn open(mtm: MainThreadMarker) {
             size: (width as i32, height as i32),
             // P1.10：画廊档（512 MB / 600k 节点 / 3s 调用预算）。
             limits: crate::limits::gallery(),
+            components,
             ..AppOptions::default()
         },
     );
