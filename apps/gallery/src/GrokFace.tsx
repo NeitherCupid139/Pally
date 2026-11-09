@@ -7,8 +7,10 @@
 //   1. 先按头部圆心镜像 x：原版整体看右 → 看左；
 //   2. 每套按球面经度旋转，令双眼中心落在固定左向经度 LOOK_YAW；
 //   3. 每只眼按 cos(转后经度)/cos(原经度) 横向透视缩放（原站 app.js 同款）；
-//   4. 纵向把双眼中心统一到 CY，消掉上下的位置漂移。
-// 归一化只在模块加载时算一次；之后 25 套之间逐点插值，变换过程中位置不动。
+//   4. 纵向把双眼中心统一到 CY，消掉上下的位置漂移；
+//   5. 残留 ±6.5°~16.2° 且正负交替的双眼连线倾角，绕固定双眼中心刚体旋到水平；
+//      统一角度由 PAIR_ROLL_DEG 给，EXPR_ROLL_DEG 按序号单独微调某几套。
+// 归一化只在模块加载时算一次；之后 25 套之间逐点插值，变换过程中位置与角度都不动。
 // 身体 / 部件 / 配饰 / 状态动作 / 眨眼 / 跟手视线全部不取。
 //
 // 肖像只作底图：每张按自己的脸框把归一化眼廓整体缩放平移（不做逐表情重定位），
@@ -22,6 +24,7 @@ import {
 	Text,
 	View,
 	effect,
+	untracked,
 	reduceMotion,
 	signal,
 	type CanvasRenderingContext2D,
@@ -47,6 +50,13 @@ const PORTRAIT_INK = "#2a1a12"; // 肖像固定浅色纸面，眼睛用固定深
 const FACE_ANCHOR_X = 0.47; // 双眼中心落在脸框的横向位置，略偏左保留看左
 const FACE_ANCHOR_Y = 0.42; // 眼线高度（脸框内）
 const FACE_EYE_SCALE = 1.15; // 229 视框映射到脸框后的放大系数
+
+const DEG = Math.PI / 180;
+const PAIR_ROLL_DEG = 0; // 统一的双眼连线角度（度，0 = 水平）；整体调角度改这里
+/** 逐套角度微调（度，0 = 水平）：键 = 表情序号，如 { 3: -4, 11: 3 }。 */
+const EXPR_ROLL_DEG: Readonly<Record<number, number>> = {};
+/** 演示里可点的角度档位，按当前表情单独生效。 */
+const ANGLE_STEPS = [-6, -4, -2, 0, 2, 4, 6] as const;
 
 const clamp = (v: number, a: number, b: number) => (v < a ? a : v > b ? b : v);
 
@@ -91,10 +101,23 @@ function atFixedAngle(expr: GrokExpression): GrokExpression {
 		mc1 = centroid(moved[1]);
 	const dx = PAIR_CX - (mc0[0] + mc1[0]) / 2;
 	const dy = PAIR_CY - (mc0[1] + mc1[1]) / 2;
-	return [
-		moved[0].map(([x, y]) => [x + dx, y + dy] as GrokPoint),
-		moved[1].map(([x, y]) => [x + dx, y + dy] as GrokPoint),
-	];
+	// 原始数据在球面上取样，每套双眼连线还歪 ±6.5°~16.2° 且正负交替；刚体旋到
+	// 水平，旋转中心是钉死的 (PAIR_CX, PAIR_CY)。具体角度留到绘制时逐套施加。
+	const tilt = Math.atan2(mc1[1] - mc0[1], Math.abs(mc1[0] - mc0[0]));
+	const rad = tilt;
+	const cos = Math.cos(rad),
+		sin = Math.sin(rad);
+	const out: GrokRing[] = [];
+	for (const ring of moved) {
+		const turned: GrokRing = [];
+		for (const [x, y] of ring) {
+			const ax = x + dx - PAIR_CX,
+				ay = y + dy - PAIR_CY;
+			turned.push([PAIR_CX + ax * cos - ay * sin, PAIR_CY + ax * sin + ay * cos] as GrokPoint);
+		}
+		out.push(turned);
+	}
+	return [out[0]!, out[1]!];
 }
 
 /** 25 套归一化后的表情：位置与角度一律相同，只有眼廓形状不同。 */
@@ -106,10 +129,18 @@ export function GrokFace(props: { size?: number; expression?: number; controls?:
 	const start = clamp(Math.trunc(props.expression ?? 0), 0, GROK_FACES.length - 1);
 	// 0 = 原样（只画眼廓），1..N = PORTRAITS[i-1]
 	const portrait = signal(1);
+	// 每套表情的双眼连线角度（度，0 = 水平）；EXPR_ROLL_DEG 是代码里的初值，
+	// 演示里那排角度药丸可逐套现场调，调好的数值抄回 EXPR_ROLL_DEG 即可固化。
+	const roll = signal<number[]>(
+		GROK_FACES.map((_, i) => PAIR_ROLL_DEG + (EXPR_ROLL_DEG[i] ?? 0)),
+	);
+	const initialRoll = roll()[start]!;
 
 	const S = {
 		from: GROK_FACES[start]!,
 		to: GROK_FACES[start]!,
+		rollFrom: initialRoll,
+		rollTo: initialRoll,
 		morph: 1,
 		velocity: 0,
 	};
@@ -174,6 +205,8 @@ export function GrokFace(props: { size?: number; expression?: number; controls?:
 		}
 		S.from = snapshot();
 		S.to = GROK_FACES[i]!;
+		S.rollFrom = S.rollFrom + (S.rollTo - S.rollFrom) * clamp(S.morph, 0, 1);
+		S.rollTo = untracked(() => roll()[i]!);
 		S.morph = 0;
 		S.velocity = 0;
 		if (still) {
@@ -210,6 +243,11 @@ export function GrokFace(props: { size?: number; expression?: number; controls?:
 			cx.fillStyle = color.foreground;
 		}
 		const t = clamp(S.morph, 0, 1);
+		// 绕固定双眼中心施加目标角度；与形状一起按 morph 插值，切表情不跳角度。
+		const rollDeg = S.rollFrom + (S.rollTo - S.rollFrom) * t;
+		cx.translate(PAIR_CX, PAIR_CY);
+		cx.rotate(-rollDeg * DEG);
+		cx.translate(-PAIR_CX, -PAIR_CY);
 		for (let e = 0; e < 2; e++) {
 			const a = S.from[e]!,
 				b = S.to[e]!;
@@ -258,6 +296,15 @@ export function GrokFace(props: { size?: number; expression?: number; controls?:
 		frame.set(performance.now());
 	};
 
+	const pickRoll = (deg: number) => {
+		const next = roll().slice();
+		next[expr()] = deg;
+		roll.set(next);
+		S.rollFrom = deg;
+		S.rollTo = deg;
+		frame.set(performance.now());
+	};
+
 	return (
 		<View style={{ gap: 12, alignSelf: "flex-start" }}>
 			<View style={{ width: size, height: size, position: "relative" }}>
@@ -293,6 +340,11 @@ export function GrokFace(props: { size?: number; expression?: number; controls?:
 					<View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
 						{GROK_FACES.map((_, i) =>
 							pill(String(i).padStart(2, "0"), () => expr.set(i), expr() === i),
+						)}
+					</View>
+					<View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
+						{ANGLE_STEPS.map((deg) =>
+							pill(`${deg > 0 ? "+" : ""}${deg}°`, () => pickRoll(deg), roll()[expr()] === deg),
 						)}
 					</View>
 				</View>
