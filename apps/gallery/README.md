@@ -48,17 +48,17 @@ BoardingPass 状态切换与值机状态机、JapaneseReceipt 消费账单按日
 
 ## 套件分层
 
-侧栏是**一份合并清单**（`src/nav.ts` 的 `CATEGORY_NAV`，98 条 / 15 个分类），摊平后
+侧栏是**一份合并清单**（`src/nav.ts` 的 `CATEGORY_NAV`，101 条 / 15 个分类），摊平后
 **不分组、按 label 字母序**：
 
 | 分类 | 条数 |
 | --- | --- |
 | 按钮 | 6 |
 | 表单 | 19 |
-| 控件 | 8 |
-| 数据展示 | 7 |
-| 布局 | 8 |
-| 媒体 | 3 |
+| 控件 | 9 |
+| 数据展示 | 10 |
+| 布局 | 6 |
+| 媒体 | 2 |
 | 导航 | 10 |
 | 反馈 | 7 |
 | 浮层 | 7 |
@@ -66,7 +66,7 @@ BoardingPass 状态切换与值机状态机、JapaneseReceipt 消费账单按日
 | 日期与时间 | 6 |
 | 颜色 | 4 |
 | 图标 | 1 |
-| 交互 | 7 |
+| 交互 | 8 |
 | 排版与工具 | 5 |
 
 每个条目一个文档页（`src/pages.ts` 按同一批 id 生成一句话描述，正文只有内嵌的活示例）：
@@ -137,6 +137,10 @@ src/Carousel.tsx          # 转盘卡片环 / 拖转与惯性（Carousel 页只�
 src/ContextMeter.tsx      # 上下文点阵 / 涟漪折叠（含 ContextMeterDemo）
 src/DynamicIsland.tsx     # 灵动岛胶囊开合 / 四张活活动（含 DynamicIslandDemo）
 src/EmojiReactions.tsx    # 消息变选择器 + 反应飞行 + 活示例
+src/GrokFace.tsx          # 固定左视角的表情渲染（含 GrokFaceDemo）
+src/GrokFaceData.ts       # GrokBot 25 套原始眼廓（MIT，见文件头许可与来源）
+src/GrokFacePortraits.ts  # 12 张空白脸肖像的注册与脸框标定
+src/assets/portraits/     # 肖像底图（用户提供）
 src/StockCardDemo.tsx   # 种子数据 + 活示例
 src/MagneticSelect.tsx    # 选中项把周围圆盘推开（含 MagneticSelectDemo）
 src/OneTimeCode.tsx       # 验证码融成胶囊 / 错码排空（InputOTP 页只上这个动效版）
@@ -148,6 +152,14 @@ App.test.tsx              # 无头测试（17 项）
 tsconfig.json             # extends .nsh/tsconfig.json（生成物）
 nsh.json                  # app 元数据（id dev.pally.gallery，锁浅色外观；clipboard 供复制按钮，network.hosts 供演示图源，openUrl 供演示外链）
 ```
+
+`src/GrokFaceData.ts` 的眼廓数据取自 [zhulin025/LaoA-GrokBot](https://github.com/zhulin025/LaoA-GrokBot)
+（`original-data.js`，MIT，作者：老A玩AI）；文件头保留完整版权声明与许可文本。画廊只取 25 套表情，
+颜色 / 形状 / 身体部件 / 配饰 / 状态动作一律不带。
+
+`src/assets/portraits/` 的 12 张空白脸肖像是用户提供的本地演示素材（未附许可证文件），
+`src/GrokFacePortraits.ts` 里每张按像素肤色量出空白脸的归一化矩形；表情按该矩形整体缩放落位，
+换表情不换位置，切肖像只改这一个仿射变换。原样（不叠底图）仍可单独查看眼廓。
 
 ## 可复用导出
 

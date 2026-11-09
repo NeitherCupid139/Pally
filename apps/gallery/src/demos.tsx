@@ -116,7 +116,7 @@ import { CarouselDemo as TurntableDemo } from "./Carousel";
 import { ContextMeterDemo } from "./ContextMeter";
 import { DynamicIslandDemo } from "./DynamicIsland";
 import { EmojiReactionsDemo } from "./EmojiReactions";
-import { ProgBotDemo } from "./ProgBot";
+import { GrokFaceDemo } from "./GrokFace";
 import { MagneticSelectDemo } from "../../../shared/components/src/kit/kit-magnetic-select";
 import { OneTimeCodeDemo } from "./OneTimeCode";
 import { StepPlayerDemo } from "./StepPlayer";
@@ -658,8 +658,8 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	"dynamic-island": DynamicIslandDemo,
 	// ---- Emoji reactions ----
 	"emoji-reactions": EmojiReactionsDemo,
-	// ---- ProgBot（程序化头像引擎） ----
-	"prog-bot": ProgBotDemo,
+	// ---- GrokFace（固定左视角的 25 套表情） ----
+	"grok-face": GrokFaceDemo,
 	// ---- Magnetic select ----
 	"magnetic-select": MagneticSelectDemo,
 	// ---- Step player ----
