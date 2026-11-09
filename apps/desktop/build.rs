@@ -155,12 +155,14 @@ fn main() {
             )
         });
     assert!(status.success(), "nsh build shared/ui 失败");
-    copy_assets(&dest.join("assets"), &manifest.join("assets"));
+    let assets = manifest.join("assets");
+    copy_assets(&dest.join("assets"), &assets, true);
 
     // 组件画廊（Layer 3）：独立的 `apps/gallery`，同样编进二进制；
     // 菜单「开发 → 组件画廊…」打开一个独立窗口。
     let gallery = manifest.join("../../apps/gallery");
     let gallery_dest = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("nsh-gallery");
+    watch_dir_recursive(&gallery);
     println!("cargo:rerun-if-changed={}", gallery.display());
     let status = Command::new(&nsh)
         .arg("build")
@@ -171,6 +173,8 @@ fn main() {
         .status()
         .expect("nsh build 失败：画廊包与主包同源，CLI 存在性已在上一步验证");
     assert!(status.success(), "nsh build apps/gallery 失败");
+    // 画廊底图与主包资源同目录，合并不清空。
+    copy_assets(&gallery_dest.join("assets"), &assets, false);
 }
 
 /// 版本不对时直接失败，别让壳链着一个版本的运行时、加载另一个版本产出的 bundle。
@@ -195,11 +199,12 @@ fn check_version(nsh: &str) {
 /// 宿主 `Bundle::bytecode` 只嵌字节码，`Image` 的 `asset:/…` 仍需一个
 /// 真实目录作为 `asset_base`。`cargo run` 用源码树这份；打包时把它放在
 /// 可执行文件旁边即可（`main.rs` 的 `asset_dir()` 先找 exe 目录）。
-fn copy_assets(from: &std::path::Path, to: &std::path::Path) {
+/// `clear` 只给第一个来源（主包）用，画廊资源随后并入同一棵树。
+fn copy_assets(from: &std::path::Path, to: &std::path::Path, clear: bool) {
     if !from.is_dir() {
         return;
     }
-    if to.exists() {
+    if clear && to.exists() {
         let _ = std::fs::remove_dir_all(to);
     }
     fn walk(src: &std::path::Path, dst: &std::path::Path) {

@@ -200,7 +200,7 @@ fn native_components() -> Components {
 /// `asset:/…` 的根目录：`build.rs` 把 `nsh build` 的 `assets/` 复制到
 /// `apps/desktop/assets`。查找顺序：`PALLY_ASSETS_DIR` → 可执行文件旁的
 /// `assets/`（打包产物）→ 源码树（`cargo run`）。
-fn asset_dir() -> std::path::PathBuf {
+pub(crate) fn asset_dir() -> std::path::PathBuf {
     if let Some(dir) = std::env::var_os("PALLY_ASSETS_DIR") {
         let path = std::path::PathBuf::from(dir);
         if path.is_dir() {

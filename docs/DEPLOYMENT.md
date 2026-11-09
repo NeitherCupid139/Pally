@@ -109,9 +109,10 @@ cargo build             # 开发构建；build.rs 先跑 nsh build shared/ui 与
 
 - **构建期内嵌**：`build.rs` 调 `nsh build --release` 把两个模块编成**两份 bundle**——
   `shared/ui` 主包（`nsh/bundle.nshc`）与 `apps/gallery` 画廊包（`nsh-gallery/bundle.nshc`），
-  经 `include_bytes!` 进入二进制。`nsh build` 产出的 `assets/` 复制到 `apps/desktop/assets/`，
-  作为 `Image` 的 `asset:/…` 基准目录（`asset_dir()` 查找顺序：`PALLY_ASSETS_DIR` → 可执行文件旁的 `assets/` → 源码树）。
-  **首方模块随包内置，不走签名下载**。
+  经 `include_bytes!` 进入二进制。两个包产出的 `assets/` 合并复制到 `apps/desktop/assets/`
+  （主包先清空目录，画廊包随后并入，互不覆盖），作为 `Image` 的 `asset:/…` 基准目录
+  （`asset_dir()` 查找顺序：`PALLY_ASSETS_DIR` → 可执行文件旁的 `assets/` → 源码树）；
+  主窗口与画廊窗口都用这个 `asset_base`。**首方模块随包内置，不走签名下载**。
 - 改 `shared/ui` 的 TSX 后**必须重跑 `cargo build`**：主包是 `include_bytes!` 进二进制的，只跑 `nsh build` 不会更新壳。
 - **打包**：`./make-app.sh release` 从 `apps/desktop/target/<profile>/pally-desktop` 取二进制、写 `Info.plist`，产出 `apps/desktop/build/Pally.app`。workspace 构建默认落在仓库根 `target/`，两条命令对齐如下：
 

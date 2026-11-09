@@ -21,7 +21,7 @@ use nsh_platform_macos::objc2_app_kit::{
 use nsh_platform_macos::objc2_foundation::{
     NSNotification, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString,
 };
-use nsh_platform_macos::{AppOptions, AppView, Bundle, Components};
+use nsh_platform_macos::{AppOptions, AppView, AssetBase, Bundle, Components};
 
 /// 画廊包：`build.rs` 从 `apps/gallery` 编译，嵌入预编译 QuickJS 字节码。
 const GALLERY_NSHC: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/nsh-gallery/bundle.nshc"));
@@ -71,6 +71,8 @@ pub fn open(mtm: MainThreadMarker) {
         AppOptions {
             title: "组件".to_owned(),
             size: (width as i32, height as i32),
+            // 画廊底图（`asset:/src/assets/portraits/…`）与主包共用同一资源根。
+            asset_base: Some(AssetBase::Directory(crate::asset_dir())),
             // P1.10：画廊档（512 MB / 600k 节点 / 3s 调用预算）。
             limits: crate::limits::gallery(),
             components,
