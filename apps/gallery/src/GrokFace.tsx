@@ -52,8 +52,8 @@ const FACE_ANCHOR_Y = 0.42; // 眼线高度（脸框内）
 const FACE_EYE_SCALE = 1.15; // 229 视框映射到脸框后的放大系数
 
 const DEG = Math.PI / 180;
-const PAIR_ROLL_DEG = 0; // 统一的双眼连线角度（度，0 = 水平）；整体调角度改这里
-/** 逐套角度微调（度，0 = 水平）：键 = 表情序号，如 { 3: -4, 11: 3 }。 */
+const PAIR_ROLL_DEG = -6; // 统一的双眼连线角度（度，负数 = 顺时针歪）；整体调角度改这里
+/** 逐套角度微调（度，叠加在统一角度上）：键 = 表情序号，如 { 3: -4, 11: 3 }。 */
 const EXPR_ROLL_DEG: Readonly<Record<number, number>> = {};
 /** 演示里可点的角度档位，按当前表情单独生效。 */
 const ANGLE_STEPS = [-6, -4, -2, 0, 2, 4, 6] as const;
