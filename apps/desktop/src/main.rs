@@ -17,13 +17,16 @@ mod gallery;
 mod instance;
 mod ipc;
 mod limits;
+mod notify;
 mod mapview;
 mod packages;
 mod panels;
+mod tray;
 // 宿主侧 HTML 预览（原生 WKWebView）：模块只有「请宿主预览这个文件」的意图
 // （`bridge.rs` 的 `previewArtifact`），不授予 `webview` 能力。
 mod preview;
 
+use std::cell::RefCell;
 use nsh_engine::{parse_capabilities, App, Bundle, Policy};
 use nsh_platform_macos::objc2::rc::Retained;
 use nsh_platform_macos::objc2::runtime::ProtocolObject;
@@ -76,6 +79,15 @@ define_class!(
     unsafe impl NSApplicationDelegate for HostDelegate {
         #[unsafe(method(applicationShouldTerminateAfterLastWindowClosed:))]
         fn should_terminate_after_last_window_closed(&self, _app: &NSApplication) -> bool {
+            // 关窗驻留：窗口关掉后 App 仍在菜单栏跑通知 / 审批。
+            false
+        }
+
+        #[unsafe(method(applicationShouldHandleReopen:hasVisibleWindows:))]
+        fn reopen(&self, _app: &NSApplication, _has_visible: bool) -> bool {
+            if let Some(mtm) = MainThreadMarker::new() {
+                show_main_window(mtm);
+            }
             true
         }
     }
@@ -96,6 +108,13 @@ define_class!(
             }
         }
 
+        #[unsafe(method(showMainWindow:))]
+        fn show_main_window(&self, _sender: Option<&NSObject>) {
+            if let Some(mtm) = MainThreadMarker::new() {
+                show_main_window(mtm);
+            }
+        }
+
         // Layer 3：组件画廊（开发用，独立窗口）。
         #[unsafe(method(openGallery:))]
         fn open_gallery(&self, _sender: Option<&NSObject>) {
@@ -105,6 +124,21 @@ define_class!(
         }
     }
 );
+
+thread_local! {
+    static MAIN_WINDOW: RefCell<Option<Retained<NSWindow>>> = const { RefCell::new(None) };
+}
+
+/// 把主窗口带到前台（托盘 / Dock 点击 / 通知点击共用）。
+pub(crate) fn show_main_window(mtm: MainThreadMarker) {
+    MAIN_WINDOW.with(|slot| {
+        if let Some(window) = slot.borrow().as_ref() {
+            window.makeKeyAndOrderFront(None);
+        }
+    });
+    #[allow(deprecated)]
+    NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
+}
 
 fn main() -> std::process::ExitCode {
     // 单实例：第二个 Pally.app 只激活已有实例，不再起第二份桥/轮询/通知。
@@ -145,6 +179,8 @@ fn main() -> std::process::ExitCode {
     let delegate: Retained<HostDelegate> = unsafe { msg_send![HostDelegate::alloc(mtm), init] };
     app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
     app.setMainMenu(Some(&build_menu(mtm, &delegate)));
+    notify::install(mtm);
+    tray::install(mtm, &delegate);
 
     let window = build_main_window(mtm);
     let view = load_module(mtm);

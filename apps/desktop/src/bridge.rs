@@ -1002,6 +1002,7 @@ fn spawn_poll(ctx: ComponentContext, stop: Arc<AtomicBool>) {
                 PollOutcome::Updated(snap) => {
                     backoff = 0;
                     last = snap.clone();
+                    crate::notify::observe(&snap);
                     ctx.emit("snapshot", serde_json::Value::String(snap));
                 }
                 PollOutcome::Unchanged => {
@@ -1191,6 +1192,16 @@ fn build_snapshot(ep: &ipc::Endpoint) -> Result<String, String> {
         Ok(mut res) => res["data"].take(),
         Err(_) => serde_json::Value::Null,
     };
+    // 桌面通知 feed（CLI 已按免打扰/频率上限判定）；原生专用。
+    // 快照里只放数组，模块/通知层不关心端点信封。
+    let notifications_data =
+        match ipc::request(ep, "GET", "/v1/notifications/pending?limit=20", None, true) {
+            Ok(mut res) => match res["data"]["notifications"].take() {
+                serde_json::Value::Array(arr) => serde_json::Value::Array(arr),
+                _ => serde_json::Value::Array(Vec::new()),
+            },
+            Err(_) => serde_json::Value::Null,
+        };
     Ok(json!({
         "tasks": tasks_data,
         "approvals": approvals_data,
@@ -1204,6 +1215,7 @@ fn build_snapshot(ep: &ipc::Endpoint) -> Result<String, String> {
         "account": account_data,
         "connectors": connectors_data,
         "deliverables": deliverables_data,
+        "notifications": notifications_data,
     })
     .to_string())
 }
@@ -1361,6 +1373,9 @@ mod bridge_tests {
                     "created_at": 1761000000000_i64,
                 }],
             }),
+            "/v1/notifications/pending" => json!({
+                "notifications": [{ "id": "n1", "kind": "suggestion", "title": "新建议", "body": "来自 mail" }]
+            }),
             _ => json!({ "unexpected": p }),
         };
         json!({ "status": "ok", "data": data, "schema_version": 2 }).to_string()
@@ -1388,7 +1403,7 @@ mod bridge_tests {
 
     #[test]
     fn snapshot_maps_every_endpoint_into_the_ui_contract() {
-        let (addr, handle) = serve_canned(12);
+        let (addr, handle) = serve_canned(13);
         let ep = ipc::Endpoint {
             addr,
             token: "test-token".into(),
@@ -1398,7 +1413,7 @@ mod bridge_tests {
         let raw = build_snapshot(&ep).expect("snapshot");
         let snap: serde_json::Value = serde_json::from_str(&raw).expect("json");
 
-        // 十二段的键必须都在（少一个 = 界面某段永远空着）。
+        // 十三段的键必须都在（少一个 = 界面某段永远空着）。
         for key in [
             "tasks",
             "approvals",
@@ -1412,6 +1427,7 @@ mod bridge_tests {
             "deliverables",
             "connectors",
             "account",
+            "notifications",
         ] {
             assert!(snap.get(key).is_some(), "快照缺段 {key}: {snap}");
         }
@@ -1434,7 +1450,7 @@ mod bridge_tests {
         );
         assert_eq!(snap["deliverables"]["dev_servers"][0]["task_id"], "t1");
         let seen = handle.join().expect("server thread");
-        assert_eq!(seen.len(), 12, "应请求十二个端点：{seen:?}");
+        assert_eq!(seen.len(), 13, "应请求十三个端点：{seen:?}");
         assert!(
             seen.iter().any(|p| p.starts_with("/v1/task/list?brief=1")),
             "任务列表必须用 brief=1（轮询不为快照拖整段正文）：{seen:?}"

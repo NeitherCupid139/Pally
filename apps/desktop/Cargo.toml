@@ -22,7 +22,12 @@ objc2 = "0.6"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = [
 	"std",
 	"NSToolbar",
+	"NSButton",
+	"NSDockTile",
 	"NSRunningApplication",
+	"NSStatusBar",
+	"NSStatusBarButton",
+	"NSStatusItem",
 	"NSWorkspace",
 	"NSWindow",
 	"objc2-core-foundation",
@@ -39,6 +44,7 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
 	"NSValue",
 	"NSError",
 	"NSArray",
+	"NSBundle",
 ] }
 objc2-avf-audio = { version = "0.3.2", default-features = false, features = [
 	"std",
@@ -81,6 +87,17 @@ serde_json = "1"
 base64 = "0.22"
 ureq = { version = "2", default-features = false, features = ["tls"] }
 libc = "0.2"
+# 原生通知（ADR-0024 之后的桌面宿主能力）：待审批 / 任务中断 / 终态。
+objc2-user-notifications = { version = "=0.3.2", default-features = false, features = [
+	"UNUserNotificationCenter",
+	"UNNotification",
+	"UNNotificationContent",
+	"UNNotificationRequest",
+	"UNNotificationResponse",
+	"UNNotificationSound",
+	"UNNotificationTrigger",
+	"block2",
+] }
 
 [[bin]]
 name = "pally-desktop"
