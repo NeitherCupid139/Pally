@@ -31,14 +31,16 @@ src/
   lib.ts                 # cn / sleep / clock / msgTime / uid / isWide / isDesktop / useIsDesktop / px
   store.ts               # 本地持久化（`nsh` 的 `Storage`，异步接口；读到前不回写）
   data.ts                # 中性静态素材（不含 mock 演示数据，见 COMPAT C-26）
+  face-assets.ts         # 肖像 id → src/assets/portraits/*.webp 的映射（脸框标定在 shared/components）
   bridge.tsx             # 宿主桥客户端：快照订阅 + createTask / decideApproval / modelImport* /
                          #   taskDetail / cancelTask / live* 信号（tasks / approvals / mails /
                          #   reminders / calendarEvents / resources / deliverables / devServers / fed* / settingsResult）
   weather-directive.ts   # 回答拆分：正文 + ```weather 天气指令（结构见文首注释）
   assets/apps/           # 应用图标与品牌 mark（`import` 进来的本地资源）
   assets/brands/
+  assets/portraits/      # 12 张空白脸底图（本地静态资源）
   components/
-    Avatar.tsx           # blob/drop/round/group + AppTile
+    Avatar.tsx           # 助理头像（GrokFace 表情脸）+ AppTile
     ui.tsx               # Pill / Card / Btn / Resolved（Kit 适配后的基础件）
     Messages.tsx         # 消息卡（user / system / bot 文字 / weather 天气卡，经此分发）
     GenUI.tsx            # hotels / ride / pr / deploy 四张流程卡（Canvas 地图）
@@ -53,7 +55,8 @@ src/
     Onboarding.tsx       # 引导流程入口（实现拆在 onboarding/）
     NewBotDialog.tsx     # 新建 Bot 表单（画廊 Modal 卡）
     CommandPalette.tsx   # ⌘K 命令面板
-    CustomColorPicker.tsx# 外观取色（Kit 取色组件）
+    FacePicker.tsx       # 空白脸肖像选择网格（新建助理 / 引导共用）
+    ExpressionPicker.tsx # 眼廓表情药丸（20 套，原站序号）
     ComputerScreen.tsx   # Bot 的电脑画面（Wallpaper / Login / Accounts）
     SidePanel.tsx        # 右侧工作面板（本机 / 资源）
     SidePanelTabs.tsx    # 面板两页：本机（空态占位）/ 交付资源

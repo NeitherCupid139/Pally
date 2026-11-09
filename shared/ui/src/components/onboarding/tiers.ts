@@ -1,7 +1,7 @@
 // onboarding/tiers.ts —— 引导流程的共享类型与套餐/素材常量（自 Onboarding.tsx 拆出，纯搬移）。
 
 import type { AppId, Look } from "../../data"
-import { INITIAL_CONNECTIONS } from "../../data"
+import { DEFAULT_LOOK, INITIAL_CONNECTIONS } from "../../data"
 
 export interface OnboardingResult {
   apps: AppId[]
@@ -101,5 +101,5 @@ export const TIERS: SubscriptionTier[] = [
 export const DEFAULT_ASSISTANT = {
   name: "Nova",
   desc: "本地个人智能体 · 日程、邮件与待办都交给它",
-  look: { entity: "cat", color: "#8B5CF6" } as Look,
+  look: DEFAULT_LOOK,
 }

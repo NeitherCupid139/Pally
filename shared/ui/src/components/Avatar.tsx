@@ -1,12 +1,13 @@
-// Avatar / AppTile —— 几何 3D 动物头像（烘焙数据 + 画笔，见 avatars/）与应用图标瓷片。
+// Avatar / AppTile —— 助理头像（GrokBot 表情脸）与应用图标瓷片。
 //
-// 头像本体走 `<OwAvatar>`（avatars/painter.tsx）：动物决定形象、color 只作氛围色；
-// 这里负责 Look → 动物的映射与旧数据兜底。AppTile 保持原有画法。
+// 头像本体走 shared/components 的 `<GrokFace>`：12 张空白脸肖像之一 + 20 套表情
+// 之一的眼廓；这里只负责 Look → 底图 / 表情的映射与旧数据兜底。AppTile 保持原有画法。
 
 import { Canvas, Path2D } from "nsh"
 import { View, Text, Image } from "nsh"
-import { APPS, type AppId, type Look, type OwEntity, normalizeLook } from "../data"
-import { OwAvatar } from "../avatars/painter"
+import { APPS, type AppId, type Look, normalizeLook } from "../data"
+import { GrokFace } from "../../../components/src/kit/grok-face"
+import { facePortrait } from "../face-assets"
 
 import appleCalendarPng from "../assets/apps/apple-calendar.png"
 import appleHealthPng from "../assets/apps/apple-health.png"
@@ -61,24 +62,11 @@ const NOTE_PATH = new Path2D(
 export default function Avatar(props: {
   look: Look
   size?: number
-  /** 眨眼 / 思考浮动（原生通道）；只在侧栏、typing 行等「活」位置开 */
-  animated?: boolean
-  /** 助理思考中的偏头姿势 */
-  pose?: "idle" | "thinking"
 }) {
   const size = () => props.size ?? 40
-  // 旧数据兜底：无 entity 的存量 Look 现场映射（读入时也会归一化，这里是双保险）
-  const look = props.look as Look & { shape?: string; face?: string }
-  const entity: OwEntity = look.entity ?? normalizeLook(look).entity
-  return (
-    <OwAvatar
-      entity={entity}
-      accent={look.color}
-      size={size()}
-      animated={props.animated}
-      pose={props.pose}
-    />
-  )
+  // 旧数据兜底：存量 bot 可能还是 { entity, color }（读入时也会归一化，这里是双保险）
+  const look = normalizeLook(props.look)
+  return <GrokFace size={size()} expression={look.expression} portrait={facePortrait(look.face)} />
 }
 
 /** 应用角标（内联矢量图标或字母）。 */

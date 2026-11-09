@@ -184,7 +184,7 @@ export function Typing(props?: { bot?: Bot }) {
           gap: 10,
         }}
       >
-        {props?.bot && <Avatar look={props.bot} size={32} pose="thinking" animated />}
+        {props?.bot && <Avatar look={props.bot} size={32} />}
         <View
           style={{
             alignSelf: "flex-start",

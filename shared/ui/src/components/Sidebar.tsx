@@ -437,7 +437,7 @@ export default function Sidebar(props: {
                   >
                     {bubbleFor(b()) && <Bubble bot={b()} bubble={bubbleFor(b()) as string} />}
                     <View style={{ position: "relative" }}>
-                      <Avatar look={b()} size={desktop ? 54 : 68} animated />
+                      <Avatar look={b()} size={desktop ? 54 : 68} />
                       {b().unread && (
                         <View
                           style={{
@@ -538,7 +538,7 @@ export default function Sidebar(props: {
                   }}
                 >
                   <View style={{ position: "relative" }}>
-                    <Avatar look={b()} size={46} animated />
+                    <Avatar look={b()} size={46} />
                     {b().unread && (
                       <View
                         style={{

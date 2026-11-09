@@ -200,8 +200,8 @@ export interface Task {
 export const CLI_BOT: Bot = {
   id: "__pally_cli__",
   name: "本机 pally",
-  color: "#141414",
-  entity: "capybara",
+  face: "monalisa",
+  expression: 0,
   time: "",
   messages: [],
 }

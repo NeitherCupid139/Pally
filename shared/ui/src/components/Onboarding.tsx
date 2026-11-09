@@ -10,7 +10,7 @@
 import { Text, View, effect, signal, LayoutAnimation, createAnimatedValue } from "nsh"
 import { Input } from "nsh/base"
 import type { AppId, Look } from "../data"
-import { APPS, COLORS, TEMPLATES, INITIAL_CONNECTIONS } from "../data"
+import { APPS, TEMPLATES, INITIAL_CONNECTIONS } from "../data"
 import {
   accountError,
   accountLogin,
@@ -31,11 +31,9 @@ import { sleep, useIsDesktop } from "../lib"
 import { StyledButton } from "../../../components/src/kit/kit"
 import { GradientBackground } from "../../../components/src/kit/kit-gradient"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
-import { FOCUS_RING, MOTION_FEEDBACK } from "../../../components/src/kit/motion"
 import Avatar from "./Avatar"
-import EntityPicker from "./EntityPicker"
-import { CustomColorPicker } from "./CustomColorPicker"
-import { Icons } from "../../../components/src/Icons"
+import FacePicker from "./FacePicker"
+import ExpressionPicker from "./ExpressionPicker"
 import {
   DEFAULT_APPS,
   STEPS,
@@ -440,43 +438,19 @@ export default function Onboarding(props: {
 
                 <View style={{ gap: 8 }}>
                   <Text style={{ fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>形象</Text>
-                  <EntityPicker
-                    entity={() => lk().entity}
-                    accent={() => lk().color}
-                    onChange={(next) => lk.update((l) => ({ ...l, entity: next }))}
+                  <FacePicker
+                    face={() => lk().face}
+                    onChange={(next) => lk.update((l) => ({ ...l, face: next }))}
                     size={38}
                   />
                 </View>
 
                 <View style={{ gap: 8 }}>
-                  <Text style={{ fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>氛围色</Text>
-                  <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-                    {COLORS.map((c) => (
-                      <View
-                        onPress={() => lk.update((l) => ({ ...l, color: c }))}
-                        role="button"
-                        accessibilityLabel={`颜色 ${c}`}
-                        style={{
-                          width: 22,
-                          height: 22,
-                          borderRadius: 999,
-                          backgroundColor: c,
-                          borderWidth: c === lk().color ? 2 : 0,
-                          borderColor: "#050505",
-                          ...MOTION_FEEDBACK,
-                        }}
-                        hoverStyle={{ transform: [{ scale: 1.04 }] }}
-                        activeStyle={{ transform: [{ scale: 0.92 }] }}
-                        focusStyle={{ boxShadow: FOCUS_RING }}
-                      />
-                    ))}
-                    <CustomColorPicker
-                      color={() => lk().color}
-                      onChange={(c) => lk.update((l) => ({ ...l, color: c }))}
-                      size={22}
-                      activeShadow="0 0 0 2px #fff, 0 0 0 4px #050505"
-                    />
-                  </View>
+                  <Text style={{ fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>表情</Text>
+                  <ExpressionPicker
+                    expression={() => lk().expression}
+                    onChange={(next) => lk.update((l) => ({ ...l, expression: next }))}
+                  />
                 </View>
               </View>
             </If>

@@ -1,4 +1,4 @@
-// NewBotDialog —— 新建 bot 的表单（动物 / 氛围色 / 模板 / 表单）。
+// NewBotDialog —— 新建 bot 的表单（肖像 / 表情 / 模板 / 表单）。
 // 遮罩 / 居中 / ESC 由画廊 Modal 承载（2026-10-27 起弹窗不走宿主原生窗口，
 // 桌面与移动同一张居中卡）。
 //
@@ -8,18 +8,17 @@
 // - 底部安全区用固定 padding，真实安全区归宿主壳。
 // - 控件自 2026-10-26 起用组件画廊的 Kit 套件（人工指示）：输入框 Kit Input、
 //   标签 Kit FieldLabel、提交钮 Kit StyledButton、关闭钮 Kit
-//   CloseButton。动物选择网格与 Onboarding 共用 EntityPicker。
+//   CloseButton。肖像网格与表情药丸与 Onboarding 共用 FacePicker / ExpressionPicker。
 
 import { Scroll, Text, View, signal } from "nsh"
 import { CloseButton } from "../../../components/src/kit/kit-buttons"
 import { StyledButton } from "../../../components/src/kit/kit"
 import { FieldLabel, Input as KitInput } from "../../../components/src/kit/kit-forms"
-import { FOCUS_RING, MOTION_FEEDBACK } from "../../../components/src/kit/motion"
-import type { Look, OwEntity } from "../data"
-import { COLORS } from "../data"
+import type { FaceId, Look } from "../data"
+import { DEFAULT_LOOK } from "../data"
 import Avatar from "./Avatar"
-import EntityPicker from "./EntityPicker"
-import { CustomColorPicker } from "./CustomColorPicker"
+import FacePicker from "./FacePicker"
+import ExpressionPicker from "./ExpressionPicker"
 
 export default function NewBotDialog(props: {
   onClose: () => void
@@ -27,8 +26,8 @@ export default function NewBotDialog(props: {
 }) {
   const name = signal("")
   const desc = signal("")
-  const color = signal(COLORS[6])
-  const entity = signal<OwEntity>("cat")
+  const face = signal<FaceId>(DEFAULT_LOOK.face)
+  const expression = signal(DEFAULT_LOOK.expression)
 
   const ok = () => name().trim().length > 0
   const submit = () => {
@@ -36,7 +35,7 @@ export default function NewBotDialog(props: {
     props.onCreate({
       name: name().trim(),
       desc: desc().trim(),
-      look: { entity: entity(), color: color() },
+      look: { face: face(), expression: expression() },
     })
   }
 
@@ -69,7 +68,7 @@ export default function NewBotDialog(props: {
           </View>
         </View>
 
-        {/* 形象预览 + 动物 / 氛围色选择 */}
+        {/* 形象预览 + 肖像 / 表情选择 */}
         <View
           style={{
             marginTop: 20,
@@ -90,46 +89,16 @@ export default function NewBotDialog(props: {
               borderRadius: 20,
               backgroundColor: "#fff",
               boxShadow: "0 0 0 1px rgba(0,0,0,.05)",
+              flexShrink: 0,
             }}
           >
-            <Avatar look={{ entity: entity(), color: color() }} size={52} animated />
+            <Avatar look={{ face: face(), expression: expression() }} size={52} />
           </View>
           <View style={{ flex: 1, gap: 12 }}>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-              {COLORS.map((c) => (
-                <View
-                  onPress={() => color.set(c)}
-                  role="button"
-                  accessibilityLabel={`颜色 ${c}`}
-                  style={{
-                    width: 24,
-                    height: 24,
-                    borderRadius: 999,
-                    backgroundColor: c,
-                    boxShadow:
-                      c === color()
-                        ? "0 0 0 2px #F4F4F1, 0 0 0 4px #141414"
-                        : undefined,
-                    ...MOTION_FEEDBACK,
-                  }}
-                  hoverStyle={{ transform: [{ scale: 1.04 }] }}
-                  activeStyle={{ transform: [{ scale: 0.92 }] }}
-                  focusStyle={{ boxShadow: FOCUS_RING }}
-                />
-              ))}
-              {/* 自由选择颜色（带 ColorArea 与 ColorSlider 色相条） */}
-              <CustomColorPicker
-                color={() => color()}
-                onChange={(c) => color.set(c)}
-                size={24}
-                activeShadow="0 0 0 2px #F4F4F1, 0 0 0 4px #141414"
-              />
-            </View>
-            <EntityPicker
-              entity={() => entity()}
-              accent={() => color()}
-              onChange={(next) => entity.set(next)}
-              size={40}
+            <FacePicker face={() => face()} onChange={(next) => face.set(next)} size={40} />
+            <ExpressionPicker
+              expression={() => expression()}
+              onChange={(next) => expression.set(next)}
             />
           </View>
         </View>

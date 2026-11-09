@@ -3,10 +3,9 @@ import { Input } from "nsh/base"
 import { StyledButton } from "../../../../components/src/kit/kit"
 import { ScrollShadow } from "../../../../components/src/kit/kit-controls"
 import Avatar, { AppTile } from "../Avatar"
-import { CustomColorPicker } from "../CustomColorPicker"
 import { Icons } from "../../../../components/src/Icons"
 import type { AppId, Look } from "../../data"
-import { APP_SCOPES, APPS, COLORS, TEMPLATES, INITIAL_CONNECTIONS } from "../../data"
+import { APP_SCOPES, APPS, TEMPLATES, INITIAL_CONNECTIONS } from "../../data"
 import {
   applyModelImport,
   bridgeOnline,
@@ -58,7 +57,7 @@ export function StepL5(props: {
               onPress={() => {
                 name.set(t.name)
                 desc.set(t.desc)
-                lk.set({ entity: t.entity, color: t.color })
+                lk.set({ face: t.face, expression: t.expression })
               }}
               role="button"
               accessibilityLabel={t.name}
@@ -74,7 +73,7 @@ export function StepL5(props: {
                 borderColor: active() ? "#0890ff" : "rgba(0,0,0,0.08)",
               }}
             >
-              <Avatar look={{ entity: t.entity, color: t.color }} size={28} animated />
+              <Avatar look={t} size={28} />
               <Text
                 style={{ numberOfLines: 1, fontSize: 12, fontWeight: active() ? "600" : "500", color: "#050505" }}
               >

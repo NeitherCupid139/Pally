@@ -6,6 +6,9 @@ import type { CalendarDay } from "../../components/src/kit/kit-calendar-day"
 import type { BoardingData } from "../../components/src/kit/kit-boarding"
 import type { RcData } from "../../components/src/kit/kit-receipt"
 import type { HeartRange } from "../../components/src/kit/kit-heart"
+import { FACE_IDS, type FaceId } from "../../components/src/kit/grok-face-portraits"
+import { GROK_FACE_IDS } from "../../components/src/kit/grok-face-data"
+export type { FaceId } from "../../components/src/kit/grok-face-portraits"
 
 export type AppId =
   | "reminders"
@@ -37,79 +40,45 @@ export type AppId =
   | "cloudflare"
   | "booking"
   | "uber"
-export type Shape = "round" | "blob" | "drop"
-export type Face = "dash" | "dots"
 
-/** 头像动物 id（物种表见 avatars/species.ts）。 */
-export type { OwEntity } from "./avatars/species"
-
-import type { OwEntity } from "./avatars/species"
-
-/**
- * 头像外观：动物决定形象（毛色跟动物走），color 降级为氛围色
- * （头像底板混色、工牌光晕等点缀）。
- */
+/** 头像：12 张空白脸肖像之一 + 20 套表情之一的原站序号。 */
 export interface Look {
-  entity: OwEntity
-  color: string
+  face: FaceId
+  expression: number
 }
 
-/** 动物中文名（选择器与列表用）。顺序即 EntityPicker 展示顺序。 */
-export const ENTITY_LABELS: Record<OwEntity, string> = {
-  cat: "猫咪",
-  dog: "狗狗",
-  bear: "棕熊",
-  rabbit: "兔子",
-  fox: "狐狸",
-  hamster: "仓鼠",
-  capybara: "水豚",
-  otter: "水獭",
-  pig: "猪猪",
-  deer: "小鹿",
-  sheep: "绵羊",
-  alpaca: "羊驼",
-  cow: "奶牛",
-  squirrel: "松鼠",
-  tiger: "老虎",
-  lion: "狮子",
-  hedgehog: "刺猬",
-  seal: "海豹",
-  beaver: "河狸",
-  "guinea-pig": "豚鼠",
-  chinchilla: "龙猫",
-  ferret: "雪貂",
-  monkey: "猴子",
-  chick: "小鸡",
-  duck: "鸭子",
-  penguin: "企鹅",
-  owl: "猫头鹰",
-  parrot: "鹦鹉",
-  goose: "鹅鹅",
+/** 默认头像：蒙娜丽莎 + 第一套保留表情。 */
+export const DEFAULT_LOOK: Look = { face: "monalisa", expression: GROK_FACE_IDS[0]! }
+
+const FACE_SET: ReadonlySet<string> = new Set(FACE_IDS)
+
+/** 旧 Look（动物 / 颜色 / shape-face）到肖像的确定性映射：同一份旧数据永远落同一张脸。 */
+const legacyFace = (raw: {
+  entity?: string
+  color?: string
+  shape?: string
+  face?: string
+}): FaceId => {
+  const seed = [raw.entity, raw.color, raw.shape, raw.face].filter(Boolean).join("")
+  let sum = 0
+  for (const ch of seed) sum = (sum + ch.charCodeAt(0)) % 100000
+  return FACE_IDS[sum % FACE_IDS.length]!
 }
 
-/** 选择器顺序的动物清单。 */
-export const ENTITY_LIST: OwEntity[] = Object.keys(ENTITY_LABELS) as OwEntity[]
-
-/** 旧版 blob 头像（shape/face/color）到动物的确定性映射：同一条数据永远落同一只。 */
-const LEGACY_ENTITIES: OwEntity[] = [
-  "cat", "fox", "bear", "owl", "penguin",
-  "rabbit", "dog", "duck", "tiger", "capybara",
-]
-
-export const legacyLookEntity = (shape: string | undefined, face: string | undefined, color: string | undefined): OwEntity => {
-  const shapeIdx = ["round", "blob", "drop"].indexOf(shape ?? "round")
-  const faceIdx = ["dash", "dots"].indexOf(face ?? "dots")
-  const colorSum = (color ?? "").split("").reduce((n, c) => n + c.charCodeAt(0), 0)
-  return LEGACY_ENTITIES[((shapeIdx < 0 ? 0 : shapeIdx) * 7 + (faceIdx < 0 ? 1 : faceIdx) * 3 + colorSum) % LEGACY_ENTITIES.length]!
+/** 存量数据归一化：旧的 entity/color/shape/face 一律映射成 { face, expression }。 */
+export const normalizeLook = (raw: {
+  face?: string
+  expression?: number
+  entity?: string
+  color?: string
+  shape?: string
+}): Look => {
+  const expression = Math.trunc(raw.expression ?? GROK_FACE_IDS[0]!)
+  return {
+    face: raw.face && FACE_SET.has(raw.face) ? (raw.face as FaceId) : legacyFace(raw),
+    expression: GROK_FACE_IDS.includes(expression) ? expression : GROK_FACE_IDS[0]!,
+  }
 }
-
-/** 存量数据归一化：旧 Look（shape/face）补 entity 字段，颜色原样保留为氛围色。 */
-export const normalizeLook = (raw: { entity?: string; color?: string; shape?: string; face?: string }): Look => ({
-  entity: LEGACY_ENTITIES.includes(raw.entity as OwEntity)
-    ? (raw.entity as OwEntity)
-    : legacyLookEntity(raw.shape, raw.face, raw.color),
-  color: raw.color ?? "#8B5CF6",
-})
 
 /** 天气图标（CLI `weather` 端点的 `icon` 字段）。 */
 export type WeatherIcon = "sun" | "cloud" | "rain" | "bolt"
@@ -480,36 +449,24 @@ export const INITIAL_CONNECTIONS: Record<AppId, boolean> = {
   uber: false,
 }
 
-/** 新建助理的预设配色。 */
-export const COLORS = [
-  "#F7953B",
-  "#2DB39A",
-  "#5865F2",
-  "#8B5CF6",
-  "#1F6FF2",
-  "#F4602D",
-  "#E8467C",
-  "#111111",
-]
-
 export const TEMPLATES: (Look & { name: string; desc: string })[] = [
   {
     name: "Alex",
     desc: "招聘与团队协调 · 安排面试，准备候选人材料",
-    color: "#8B5CF6",
-    entity: "fox",
+    face: "napoleon",
+    expression: GROK_FACE_IDS[0]!,
   },
   {
     name: "Nova",
     desc: "数据与指标周报 · 每周自动汇总关键业务数据",
-    color: "#1F6FF2",
-    entity: "cat",
+    face: "meisje",
+    expression: GROK_FACE_IDS[1]!,
   },
   {
     name: "Leo",
     desc: "客户与商务跟进 · 整理沟通记录并跟进联系人",
-    color: "#2DB39A",
-    entity: "bear",
+    face: "zeus",
+    expression: GROK_FACE_IDS[2]!,
   },
 ]
 

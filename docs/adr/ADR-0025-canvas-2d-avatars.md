@@ -3,8 +3,8 @@
 | 字段 | 值 |
 | --- | --- |
 | 编号 | ADR-0025 |
-| 状态 | 已采纳 |
-| 关联 | ADR-0023（3D 烘焙管线，被本 ADR 取代）；`shared/ui/src/avatars/species.ts`、`avatars/painter.tsx`；`shared/ui/src/data.ts`（Look/迁移语义不变） |
+| 状态 | 被 ADR-0027 取代（GrokBot 表情脸；动物物种表与画笔已删除，历史见 git） |
+| 关联 | ADR-0023（3D 烘焙管线，被本 ADR 取代）；ADR-0027（取代本 ADR）；`shared/ui/src/avatars/`（已删除） |
 
 ## 背景
 

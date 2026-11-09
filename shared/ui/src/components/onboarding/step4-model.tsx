@@ -6,9 +6,8 @@ import { Icons } from "../../../../components/src/Icons"
 import { FOCUS_RING, MOTION_FEEDBACK } from "../../../../components/src/kit/motion"
 import { ScrollShadow } from "../../../../components/src/kit/kit-controls"
 import Avatar, { AppTile } from "../Avatar"
-import { CustomColorPicker } from "../CustomColorPicker"
 import type { AppId, Look } from "../../data"
-import { APP_SCOPES, APPS, COLORS, TEMPLATES, INITIAL_CONNECTIONS } from "../../data"
+import { APP_SCOPES, APPS, TEMPLATES, INITIAL_CONNECTIONS } from "../../data"
 import {
   applyModelImport,
   bridgeOnline,
