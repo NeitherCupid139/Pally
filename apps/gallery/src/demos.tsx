@@ -658,7 +658,7 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	"dynamic-island": DynamicIslandDemo,
 	// ---- Emoji reactions ----
 	"emoji-reactions": EmojiReactionsDemo,
-	// ---- GrokFace（固定左视角的 20 套表情） ----
+	// ---- 表情（固定左视角的 20 套眼廓） ----
 	"grok-face": GrokFaceDemo,
 	// ---- Magnetic select ----
 	"magnetic-select": MagneticSelectDemo,

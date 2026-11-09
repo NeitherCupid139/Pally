@@ -81,7 +81,7 @@ export const CATEGORY_NAV: NavGroup[] = [
 			{ id: "context-meter", label: "ContextMeter", mono: true },
 			{ id: "step-player", label: "StepPlayer", mono: true },
 			{ id: "weather-card", label: "WeatherCard", mono: true },
-			{ id: "grok-face", label: "GrokFace", mono: true },
+			{ id: "grok-face", label: "表情" },
 		],
 	},
 		{

@@ -137,7 +137,7 @@ src/Carousel.tsx          # 转盘卡片环 / 拖转与惯性（Carousel 页只�
 src/ContextMeter.tsx      # 上下文点阵 / 涟漪折叠（含 ContextMeterDemo）
 src/DynamicIsland.tsx     # 灵动岛胶囊开合 / 四张活活动（含 DynamicIslandDemo）
 src/EmojiReactions.tsx    # 消息变选择器 + 反应飞行 + 活示例
-src/GrokFace.tsx          # 固定左视角的表情渲染（含 GrokFaceDemo）
+src/GrokFace.tsx          # 页面名「表情」：固定左视角的眼廓渲染（含 GrokFaceDemo）
 src/GrokFaceData.ts       # GrokBot 25 套原始眼廓（MIT，见文件头许可与来源）
 src/GrokFacePortraits.ts  # 12 张空白脸肖像的注册与脸框标定
 src/assets/portraits/     # 肖像底图（用户提供）
