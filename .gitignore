@@ -58,4 +58,6 @@ tmp/
 .nsh/
 # 桌面壳构建期从 shared/ui 产物复制的资源目录（build.rs 生成）
 apps/desktop/assets/
+# Sparkle framework / 签名工具（scripts/fetch-sparkle.sh 下载，不入库）
+apps/desktop/vendor/
 .freebuff/

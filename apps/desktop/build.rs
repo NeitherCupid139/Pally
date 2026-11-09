@@ -91,6 +91,29 @@ fn watch_dir_recursive(dir: &std::path::Path) {
 
 fn main() {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    // 应用更新（ADR-0028）：vendor/Sparkle.framework 存在时链接并写 rpath；
+    // 不存在时保留可构建的开发壳（更新菜单会提示未编入）。
+    println!("cargo:rustc-check-cfg=cfg(pally_sparkle)");
+    println!(
+        "cargo:rerun-if-changed={}",
+        manifest.join("vendor/Sparkle.framework").display()
+    );
+    let sparkle = manifest.join("vendor/Sparkle.framework");
+    if sparkle.is_dir() {
+        println!(
+            "cargo:rustc-link-search=framework={}",
+            manifest.join("vendor").display()
+        );
+        println!("cargo:rustc-link-lib=framework=Sparkle");
+        println!("cargo:rustc-link-arg=-Wl,-rpath,@executable_path/../Frameworks");
+        // cargo test / cargo run 的二进制不在 .app 里，额外用 vendor 绝对路径兜底；
+        // 发布包仍走 @executable_path/../Frameworks。
+        println!(
+            "cargo:rustc-link-arg=-Wl,-rpath,{}",
+            manifest.join("vendor").display()
+        );
+        println!("cargo:rustc-cfg=pally_sparkle");
+    }
     let ui = manifest.join("../../shared/ui");
     let dest = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("nsh");
     let gallery_dest = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("nsh-gallery");

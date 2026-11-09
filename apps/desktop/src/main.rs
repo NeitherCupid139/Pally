@@ -25,6 +25,7 @@ mod tray;
 // 宿主侧 HTML 预览（原生 WKWebView）：模块只有「请宿主预览这个文件」的意图
 // （`bridge.rs` 的 `previewArtifact`），不授予 `webview` 能力。
 mod preview;
+mod updater;
 
 use std::cell::RefCell;
 use nsh_engine::{parse_capabilities, App, Bundle, Policy};
@@ -115,6 +116,11 @@ define_class!(
             }
         }
 
+        #[unsafe(method(checkForUpdates:))]
+        fn check_for_updates(&self, _sender: Option<&NSObject>) {
+            updater::check_for_updates();
+        }
+
         // Layer 3：组件画廊（开发用，独立窗口）。
         #[unsafe(method(openGallery:))]
         fn open_gallery(&self, _sender: Option<&NSObject>) {
@@ -181,6 +187,7 @@ fn main() -> std::process::ExitCode {
     app.setMainMenu(Some(&build_menu(mtm, &delegate)));
     notify::install(mtm);
     tray::install(mtm, &delegate);
+    updater::install(mtm);
 
     let window = build_main_window(mtm);
     let view = load_module(mtm);
@@ -344,6 +351,16 @@ fn build_menu(mtm: MainThreadMarker, delegate: &HostDelegate) -> Retained<NSMenu
         "",
         None,
     );
+    let update = unsafe_item(
+        &app_menu,
+        mtm,
+        "检查更新…",
+        Some(sel!(checkForUpdates:)),
+        "",
+        None,
+    );
+    // SAFETY: target 只指向本壳的 HostDelegate（app.run 期间存活）。
+    unsafe { update.setTarget(Some(delegate)) };
     app_menu.addItem(&NSMenuItem::separatorItem(mtm));
     unsafe_item(
         &app_menu,
