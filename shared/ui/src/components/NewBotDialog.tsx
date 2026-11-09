@@ -7,7 +7,7 @@
 // - 输入框无 `focus:` 描边与 `hover:` 态（NSH 无伪类，C-2）。
 // - 底部安全区用固定 padding，真实安全区归宿主壳。
 // - 控件自 2026-10-26 起用组件画廊的 Kit 套件（人工指示）：输入框 Kit Input、
-//   标签 Kit FieldLabel、模板建议与提交钮 Kit StyledButton、关闭钮 Kit
+//   标签 Kit FieldLabel、提交钮 Kit StyledButton、关闭钮 Kit
 //   CloseButton。动物选择网格与 Onboarding 共用 EntityPicker。
 
 import { Scroll, Text, View, signal } from "nsh"
@@ -16,7 +16,7 @@ import { StyledButton } from "../../../components/src/kit/kit"
 import { FieldLabel, Input as KitInput } from "../../../components/src/kit/kit-forms"
 import { FOCUS_RING, MOTION_FEEDBACK } from "../../../components/src/kit/motion"
 import type { Look, OwEntity } from "../data"
-import { COLORS, TEMPLATES } from "../data"
+import { COLORS } from "../data"
 import Avatar from "./Avatar"
 import EntityPicker from "./EntityPicker"
 import { CustomColorPicker } from "./CustomColorPicker"
@@ -150,26 +150,6 @@ export default function NewBotDialog(props: {
             onChange={(next) => desc.set(next)}
             placeholder="用一两句话描述这份工作"
           />
-          <Text style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}>
-            这是给助理看的职能说明，不会自动发成第一条消息；想让它开工自己发一条即可。
-          </Text>
-        </View>
-
-        {/* 模板建议（名字与职能 + 形象一并回填） */}
-        <View style={{ marginTop: 12, flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-          {TEMPLATES.map((t) => (
-            <StyledButton
-              label={t.name}
-              variant={3}
-              size="sm"
-              onPress={() => {
-                name.set(t.name)
-                desc.set(t.desc)
-                entity.set(t.entity)
-                color.set(t.color)
-              }}
-            />
-          ))}
         </View>
 
         <View style={{ marginTop: 24 }}>

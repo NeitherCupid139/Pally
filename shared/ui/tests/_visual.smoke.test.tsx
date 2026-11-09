@@ -18,7 +18,7 @@ test("视觉冒烟：会话页", async () => {
   await app.waitFor("等待处理")
   await app.press("招募助理")
   await app.waitFor("招募新助理")
-  await app.press("Alex")
+  await app.type("text:例如：Alex", "Alex")
   await app.waitFor("确认招募")
   await app.press("确认招募")
   await app.waitFor("你创建了 Alex")

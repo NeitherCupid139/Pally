@@ -73,6 +73,7 @@ src/
     kit-bot.tsx             # Bot 形象组件（+ BOT_EXPRESSIONS）
     kit-map.tsx             # MapView
     kit-lanyard.tsx         # LanyardBadge
+    kit-gradient.tsx        # GradientBackground（粉彩虹光 / 柔光渐变 / 薄荷暖橙三档）
     tokens.ts               # 套件设计令牌（与 HeroUI v3 light 主题同值）
 ```
 

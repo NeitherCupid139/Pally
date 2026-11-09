@@ -81,6 +81,8 @@ export const CATEGORY_NAV: NavGroup[] = [
 			{ id: "context-meter", label: "ContextMeter", mono: true },
 			{ id: "step-player", label: "StepPlayer", mono: true },
 			{ id: "weather-card", label: "WeatherCard", mono: true },
+			{ id: "status-picker", label: "StatusPicker", mono: true },
+			{ id: "prog-bot", label: "ProgBot", mono: true },
 		],
 	},
 		{
@@ -105,6 +107,11 @@ export const CATEGORY_NAV: NavGroup[] = [
 			{ id: "kit-separator", label: "Separator", mono: true, mobile: "m-separator" },
 			{ id: "kit-surface", label: "Surface", mono: true, mobile: "m-surface" },
 			{ id: "kit-toolbar", label: "Toolbar", mono: true },
+			{ id: "gradient-background", label: "GradientBackground", mono: true },
+			{ id: "soft-glow", label: "SoftGlow", mono: true },
+			{ id: "mint-orange", label: "MintOrange", mono: true },
+			{ id: "spectral", label: "Spectral", mono: true },
+			{ id: "iridescent-glow", label: "IridescentGlow", mono: true },
 			{ id: "snapshot-toolbar", label: "SnapshotToolbar", mono: true },
 		],
 	},
@@ -112,7 +119,6 @@ export const CATEGORY_NAV: NavGroup[] = [
 		title: "媒体",
 		items: [
 			{ id: "kit-bot", label: "Bot", mono: true },
-			{ id: "bot-avatar", label: "OwAvatar", mono: true },
 			{ id: "kit-avatar", label: "Avatar", mono: true, mobile: "m-avatar" },
 			{ id: "kit-avatar-group", label: "AvatarGroup", mono: true },
 		],

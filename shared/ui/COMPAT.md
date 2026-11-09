@@ -26,7 +26,7 @@
 | 输入是 `nsh/base` 的 `Input`（多行加 `multiline`） | 键盘行为由系统给；`onChange` 收 `{ value }`，`onSubmit` 收 `{ text }` |
 | 图标是 `Canvas` + `Path2D` | SVG path 数据由平台解析；几何与组件在 `shared/components/src/Icons.tsx`（吃子集表 `icons-used.ts`，全量表 `icons-data.ts` 只有画廊的 Icons 页用），名字是 lucide 原名 |
 | 事件与属性口径 | 悬停用 `onMouseEnter` / `onMouseLeave`；`numberOfLines` 与 `pointerEvents` 写在 `style` 里；占位色 `style.placeholderColor`；滚动条 `scrollbar={false}`；列表内容容器 `contentStyle`；密码 `masked`；只读 `readonly`；布局事件 `onLayout={({ bounds }) => …}` |
-| 模块与导入 | 原语和行为在 `nsh`，交互组件与 `Input` 在 `nsh/base`，桌面窗口 API 在 `nsh/desktop`；`SafeAreaView` 不在 0.3.1（安全区用样式 `env(safe-area-inset-*)`）；`Tooltip` 收元素而非字符串 |
+| 模块与导入 | 原语和行为在 `nsh`，交互组件与 `Input` 在 `nsh/base`，桌面窗口 API 在 `nsh/desktop`；`SafeAreaView` 不在 0.4.0（安全区用样式 `env(safe-area-inset-*)`）；`Tooltip` 收元素而非字符串 |
 | 响应式断点 | `platform.idiom === "desktop"` / `platform.desktop` + `windowSize()`（响应式访问器）与 `isWide()`（≥768pt），不读 `matchMedia` |
 | 存储 | `src/store.ts` 包 `nsh` 的 `Storage`（异步、键值上限 5 MB、跨启动保留）；读取一律「先渲染默认值 → 异步回填 → 读到前不回写」 |
 | 动态 props 传**访问器** | `disabled={() => !ok()}`、`checked={() => …}`、`value={() => text()}`、`hovered={() => …}`；`StyledButton` / `CloseButton` 的 `disabled` 同时收布尔与访问器 |

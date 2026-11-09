@@ -117,15 +117,23 @@ import { CarouselDemo as TurntableDemo } from "./Carousel";
 import { ContextMeterDemo } from "./ContextMeter";
 import { DynamicIslandDemo } from "./DynamicIsland";
 import { EmojiReactionsDemo } from "./EmojiReactions";
+import { StatusPickerDemo } from "./StatusPicker";
+import { ProgBotDemo } from "./ProgBot";
 import { MagneticSelectDemo } from "./MagneticSelect";
 import { OneTimeCodeDemo } from "./OneTimeCode";
 import { StepPlayerDemo } from "./StepPlayer";
 import { WeatherCardDemo } from "./WeatherCardDemo";
-import { OwAvatarDemo } from "./OwAvatarDemo";
 import { StockCardDemo } from "./StockCardDemo";
 import { SnapshotToolbarDemo } from "./SnapshotToolbarDemo";
 import { BoardingPassDemo } from "./BoardingPassDemo";
 import { JapaneseReceiptDemo } from "./JapaneseReceiptDemo";
+import {
+	GradientBackgroundDemo,
+	IridescentGlowDemo,
+	MintOrangeDemo,
+	SoftGlowDemo,
+	SpectralDemo,
+} from "../../../shared/components/src/kit/kit-gradient";
 
 // ---------------------------------------------------------------------------
 // Button（kit-button / m-button 共用）
@@ -658,6 +666,10 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	"dynamic-island": DynamicIslandDemo,
 	// ---- Emoji reactions ----
 	"emoji-reactions": EmojiReactionsDemo,
+	// ---- Status picker ----
+	"status-picker": StatusPickerDemo,
+	// ---- ProgBot（程序化头像引擎） ----
+	"prog-bot": ProgBotDemo,
 	// ---- Magnetic select ----
 	"magnetic-select": MagneticSelectDemo,
 	// ---- Step player ----
@@ -674,6 +686,12 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	// ---- Boarding Pass Check-in ----
 	"boarding-pass": BoardingPassDemo,
 	"japanese-receipt": JapaneseReceiptDemo,
+	// ---- Gradient background ----
+	"gradient-background": GradientBackgroundDemo,
+	"soft-glow": SoftGlowDemo,
+	"mint-orange": MintOrangeDemo,
+	"spectral": SpectralDemo,
+	"iridescent-glow": IridescentGlowDemo,
 	// ---- Kit（桌面） ----
 	"kit-button": ButtonDemo,
 	"kit-button-group": ButtonGroupDemo,
@@ -704,7 +722,6 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	"kit-switch": KitSwitchDemo,
 	"kit-badge": BadgeDemo,
 	"kit-bot": BotDemo,
-	"bot-avatar": OwAvatarDemo,
 	"kit-chip": ChipDemo,
 	"kit-tag-group": TagGroupDemo,
 	"kit-table": TableDemo,

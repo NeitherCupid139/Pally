@@ -48,7 +48,7 @@ BoardingPass 状态切换与值机状态机、JapaneseReceipt 消费账单按日
 
 ## 套件分层
 
-侧栏是**一份合并清单**（`src/nav.ts` 的 `CATEGORY_NAV`，96 条 / 15 个分类），摊平后
+侧栏是**一份合并清单**（`src/nav.ts` 的 `CATEGORY_NAV`，98 条 / 15 个分类），摊平后
 **不分组、按 label 字母序**：
 
 | 分类 | 条数 |
@@ -57,7 +57,7 @@ BoardingPass 状态切换与值机状态机、JapaneseReceipt 消费账单按日
 | 表单 | 19 |
 | 控件 | 8 |
 | 数据展示 | 7 |
-| 布局 | 5 |
+| 布局 | 8 |
 | 媒体 | 3 |
 | 导航 | 10 |
 | 反馈 | 7 |
@@ -184,6 +184,7 @@ import { Avatar, Card } from "../../../shared/components/src/kit/kit-display";
 - `kit-bot.tsx`：Bot（矢量画的形象组件，待机动画与固定表情档）（+ `BOT_EXPRESSIONS`）；
 - `kit-map.tsx`：MapView（+ `MapMarkerData`）；底图取 OpenStreetMap XYZ 瓦片（`tile.openstreetmap.org`，WGS84 经 Web Mercator 投影），钉子与路线用 `lat` / `lon`，右下角常驻 OSM 署名；
 - `kit-lanyard.tsx`：LanyardBadge；
+- `kit-gradient.tsx`：GradientBackground（Canvas 复刻 WebGL shader 的三档背景：默认粉彩虹光，`variant="softGlow"` 柔光渐变，`variant="mintOrange"` 薄荷暖橙；`animated` 控制极缓慢漂移）；
 - `tokens.ts`：颜色 / 间距 / 圆角 / 字号 / 布局 / 阴影 / `MONO`。
 
 **演示内组合、没有独立组件**（要复用先提炼）：ListBox、ListGroup、Menu / Dropdown（= `MenuBody` + `KitPopover`）、Meter / ProgressBar（= `Track` 组合）、Drawer、Dialog / Popover / Tooltip 的 demo 包装、DisclosureGroup、ComboBox、Date(Time)Field / Picker、RangeCalendar、ColorPicker 的演示组合、Accordion、TagGroup、Separator、Surface、Toolbar、Typography、Spinner、SkeletonGroup、ButtonGroup 之外的 CheckboxGroup / RadioGroup / TextField / TextArea / Fieldset / Form / Label / Description / ErrorMessage、LinkButton。演示脚手架（`DemoBlock` / `StyledButton` / `BUTTON_*`）随 `kit.tsx` 导出。

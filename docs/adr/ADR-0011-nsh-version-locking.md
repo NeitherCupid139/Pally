@@ -12,9 +12,9 @@ ADR-0003 把 UI 运行时押在 NSH（[nsh.dev](https://nsh.dev/)）上，随之
 
 | 位置 | 机制 | 本 ADR 要求的量 |
 | --- | --- | --- |
-| `.nsh-version`（仓库根） | 记录 CLI 版本（`0.3.1`），`apps/desktop/build.rs` 与 `apps/mobile/scripts/sync.sh` 都读它 | 它是**唯一真源**：其余锁定点必须与它相等，不得另设版本来源 |
-| `apps/desktop/Cargo.toml` | `nsh-engine = "=0.3.1"`、`nsh-platform-macos = "=0.3.1"` | 用 `=` 精确锁定；`^` 语义会允许 0.3.x 任意补丁，补丁升级可能改变字节码格式 |
-| `apps/desktop/build.rs` `check_version()` | 跑 `nsh --version`，取语义版本号与 `.nsh-version` 比对，不等即 panic | 必须**精确相等**，不放宽到前缀（0.3.0 的 CLI 配 0.3.1 的运行时 = 加载失败或未定义行为） |
+| `.nsh-version`（仓库根） | 记录 CLI 版本（`0.4.0`），`apps/desktop/build.rs` 与 `apps/mobile/scripts/sync.sh` 都读它 | 它是**唯一真源**：其余锁定点必须与它相等，不得另设版本来源 |
+| `apps/desktop/Cargo.toml` | `nsh-engine = "=0.4.0"`、`nsh-platform-macos = "=0.4.0"` | 用 `=` 精确锁定；`^` 语义会允许 0.4.x 任意补丁，补丁升级可能改变字节码格式 |
+| `apps/desktop/build.rs` `check_version()` | 跑 `nsh --version`，取语义版本号与 `.nsh-version` 比对，不等即 panic | 必须**精确相等**，不放宽到前缀（0.3.1 的 CLI 配 0.4.0 的运行时 = 加载失败或未定义行为） |
 | `apps/desktop/build.rs` `resolve_nsh()` | 依次试 `NSH` 环境变量、PATH 上的 `nsh`、`~/.local/bin/nsh`、`~/.nsh/bin/nsh`，取第一个版本对得上的 | 找不到时**默认失败**，不得降级为空占位 bundle |
 
 两个真问题：
@@ -28,8 +28,8 @@ ADR-0003 把 UI 运行时押在 NSH（[nsh.dev](https://nsh.dev/)）上，随之
 
 `nsh` CLI 版本、`nsh-engine` crate 版本、`nsh-platform-*` crate 版本三者**必须严格相等**于 `.nsh-version`：
 
-- `check_version()` 精确匹配 `.nsh-version` 的字符串；`nsh --version` 的实际输出形如 `nsh 0.3.1 (28e817a)`，比对对象是其中的**语义版本号**，commit 后缀不参与比较（`parse_version()` 负责提取）；
-- `Cargo.toml` 的 nsh 依赖用 `=0.3.1`（精确）而非 `^0.3.1`；
+- `check_version()` 精确匹配 `.nsh-version` 的字符串；`nsh --version` 的实际输出形如 `nsh 0.4.0 (e626a8d)`，比对对象是其中的**语义版本号**，commit 后缀不参与比较（`parse_version()` 负责提取）；
+- `Cargo.toml` 的 nsh 依赖用 `=0.4.0`（精确）而非 `^0.4.0`；
 - `.nsh-version` 是**唯一真源**：改版本 = 改这一个文件 + 同步 `Cargo.toml` + `cargo update` + 重新签发/验签全部 `.nshpkg`（第三方包的签名与 bundle 版本相关）。
 
 ### 2. 构建不得静默降级
@@ -54,14 +54,14 @@ NSH 的 crate 是**单一版本**的（ADR-0006 的 `rpi-*` 同理）：升级�
 
 ### 4. 兼容窗口
 
-NSH 走 **0.x 语义**：minor 版本（0.3 → 0.4）视为**破坏性变更**，必须走上述完整流程并重新签名；patch 版本（0.3.1 → 0.3.2）也走完整流程，但可免真机视觉验收（若 `nsh` 未声明行为变更）。
+NSH 走 **0.x 语义**：minor 版本（0.4 → 0.5）视为**破坏性变更**，必须走上述完整流程并重新签名；patch 版本（0.4.0 → 0.4.1）也走完整流程，但可免真机视觉验收（若 `nsh` 未声明行为变更）。
 
 ## 备选与否决理由
 
 | 备选 | 不采纳理由 |
 | --- | --- |
-| 依赖 `^0.3.1`，让 Cargo 自动收补丁 | 补丁可能改变字节码格式；升级是决策，不是自动行为 |
-| 版本比对放宽到前缀（`0.3.`） | 0.3.0 的 CLI 配 0.3.1 的运行时 = 加载失败或未定义行为 |
+| 依赖 `^0.4.0`，让 Cargo 自动收补丁 | 补丁可能改变字节码格式；升级是决策，不是自动行为 |
+| 版本比对放宽到前缀（`0.4.`） | 0.4.0 的 CLI 配 0.4.1 的运行时 = 加载失败或未定义行为 |
 | 找不到 `nsh` 时降级为空占位 bundle | 构建「成功」但界面空白，比构建失败更难发现 |
 | 只升 CLI 或只升 runtime | 三处版本必须严格相等，部分升级必然错配 |
 | 每次升级不重签 `.nshpkg` | 签名包与 bundle 版本绑定是 NSH 机制本身的要求，旧签名包在新运行时下不可用 |

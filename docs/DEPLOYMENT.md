@@ -62,7 +62,7 @@
 
 | 组件 | 锁定值 | 锁定位置（仓库真源） |
 | --- | --- | --- |
-| NSH（[Native Shell](https://nsh.dev/)）CLI | `0.3.1` | 仓库根 `.nsh-version`（唯一真源）；`apps/desktop/build.rs` 与 `apps/mobile/scripts/sync.sh` 都读这份；`apps/desktop/Cargo.toml` 的 `nsh-engine` / `nsh-platform-macos` 用 `=0.3.1` 精确锁定 |
+| NSH（[Native Shell](https://nsh.dev/)）CLI | `0.4.0` | 仓库根 `.nsh-version`（唯一真源）；`apps/desktop/build.rs` 与 `apps/mobile/scripts/sync.sh` 都读这份；`apps/desktop/Cargo.toml` 的 `nsh-engine` / `nsh-platform-macos` 用 `=0.4.0` 精确锁定 |
 | iOS SDK（`NativeShell.xcframework`） | 随 `nsh` 发行包 | `~/.nsh/embed/ios/`（`install.sh` 布局）；Homebrew cellar 的 `libexec/embed/ios` 为回退；`sync.sh` 拷进 `apps/mobile/Frameworks/`（生成物，不入库），可用 `PALLY_NSH_EMBED` 显式指定 |
 | Rust toolchain | `stable`（含 `rustfmt`、`clippy`） | 根 `rust-toolchain.toml` |
 | `rpi-*` 底座 | 核心五件 `0.7.1`（`rpi-agent` / `rpi-ai` / `rpi-tools` / `rpi-harness` / `rpi-extensions`）；扩展件各自版本 | `apps/cli/Cargo.toml` |

@@ -3,8 +3,8 @@
 一套 TSX 跑 iOS / Android / macOS / Windows / Linux / GPUI / Web；打包后由宿主壳
 （`apps/desktop` · `apps/mobile`）嵌入。**零业务逻辑**。
 
-NSH 见 <https://nsh.dev/>；仓库锁的版本以根目录 `.nsh-version` 为准（当前 `0.3.1`），
-`apps/desktop/Cargo.toml` 的 `nsh-engine` / `nsh-platform-macos` 用精确版本 `=0.3.1`，
+NSH 见 <https://nsh.dev/>；仓库锁的版本以根目录 `.nsh-version` 为准（当前 `0.4.0`），
+`apps/desktop/Cargo.toml` 的 `nsh-engine` / `nsh-platform-macos` 用精确版本 `=0.4.0`，
 `apps/desktop/build.rs` 要求 `nsh --version` 与 `.nsh-version` 严格相等，否则构建失败。
 
 ## 命令
