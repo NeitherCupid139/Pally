@@ -124,8 +124,27 @@ CARGO_TARGET_DIR=target cargo build --release   # 产物：apps/desktop/target/r
 
 - `Info.plist` 字段：`CFBundleIdentifier = dev.pally.desktop`、`CFBundleExecutable = pally-desktop`、
   `LSMinimumSystemVersion = 14.0`、`NSPrincipalClass = NSApplication`；
-  `CFBundleShortVersionString` 由 `make-app.sh` 写死（当前 `0.3.0`，与 `apps/desktop/Cargo.toml` 的 `0.3.1` 尚未对齐）；
-  `Resources` 为空（模块已嵌在二进制里）。
+  `CFBundleShortVersionString` 从 `Cargo.toml` 读取（不再写死），`CFBundleVersion` 可用
+  `PALLY_BUILD_NUMBER` 覆盖。打包同时把 `assets/` 与 `trust/` 拷到可执行文件旁——
+  `Image` 的 `asset:/…` 与签名包信任材料是真实目录，缺了会在 `.app` 里掉图。
+- **应用更新**（Sparkle 2，ADR-0028）：先 `./scripts/fetch-sparkle.sh` 下载固定版本到
+  `vendor/`（不入库）；`make-app.sh` 把 `Sparkle.framework` 放进 `Contents/Frameworks`，
+  并把 `PALLY_UPDATE_FEED_URL` / `PALLY_SPARKLE_PUBLIC_KEY` 写进 Info.plist。
+  发布用 `scripts/release.sh`（`PALLY_CODESIGN_IDENTITY` + 可选 `PALLY_NOTARY_PROFILE`
+  + `PALLY_UPDATE_ARCHIVE_URL`）；EdDSA 私钥不进仓库。没有 Developer ID 时只能验证接线，
+  不能宣称自动更新已验收。
+
+  环境变量清单：
+
+  | 变量 | 必需 | 用途 |
+  | --- | --- | --- |
+  | `PALLY_CODESIGN_IDENTITY` | 发布链 | Developer ID Application 证书名；不设则 `.app` 不签名 |
+  | `PALLY_NOTARY_PROFILE` | 否 | `notarytool` keychain profile；不设则跳过公证（仅内部分发） |
+  | `PALLY_UPDATE_FEED_URL` | 更新发布 | appcast 地址，写进 `SUFeedURL` |
+  | `PALLY_SPARKLE_PUBLIC_KEY` | 更新发布 | Sparkle EdDSA **公钥**，写进 `SUPublicEDKey` |
+  | `PALLY_UPDATE_ARCHIVE_URL` | 更新发布 | 更新包公网地址，写进 appcast |
+  | `SPARKLE_ED_PRIVATE_KEY_FILE` | 否 | EdDSA 私钥文件；不设则用 Keychain 的 `ed25519` 账号 |
+  | `PALLY_BUILD_NUMBER` | 否 | `CFBundleVersion`；默认 `1` |
 - **界面热更新（开发路径）**：另起 `cd shared/ui && nsh dev --server-only`（打印 `ws://127.0.0.1:8790/ws`），
   壳用 `PALLY_DEV_UI=1 cargo run --features dev-ui` 启动——界面改由 nsh 的开发宿主推送热更新，改 TSX 无需重编壳。
   这条路径走 `nsh-platform-macos` 的 `AppSource::DevServer`（cargo feature `dev-ui`，默认关，release 包不带开发宿主客户端）；
@@ -452,7 +471,7 @@ apps/mobile/scripts/drill-signing.sh
 
 上线（或对外提供 Self-hosted 指引）前逐项确认；未打勾项不得对外宣传为「已具备」。
 
-- [ ] **本地 API 仅 loopback**：`config.validate()` 拒绝 `0.0.0.0` / `[::]`；安全扫描确认无公网监听（NFR-SEC-1）。UDS 未实现（`API_SPEC.md` §2）。
+- [ ] **本地 API 仅 loopback**：`Config::validate_bind` 白名单只允许 `127.0.0.0/8`、`::1`、`localhost`（UDS 路径保留），`--bind` 覆盖后再校验；安全扫描确认无公网监听（NFR-SEC-1）。UDS 未实现（`API_SPEC.md` §2）。
 - [ ] **不存模型 Key**：server / Relay 不存模型 Key；Key 只在本地 OS Keychain（`PRD.md` §6.1）。
 - [ ] **不默认存会话正文**：事件/审计**不含正文与密钥**；`log_body` 默认关（NFR-PRIV-1）。
 - [ ] **原生专用接口**：`approval.*` / `secret.*` / `device.*` / `model.import.apply` 只接受带 `x-pally-native: 1` 头的请求；

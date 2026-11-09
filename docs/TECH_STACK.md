@@ -151,14 +151,14 @@ pally x <plugin_id> ...            # 插件子命令透传
 要点：
 
 - **桌面宿主是 Rust，不是 Swift/C#/Vala**。NSH 的桌面 SDK 就是 Rust crate，直接用 `cargo` 构建。
-- 当前仓库只链 macOS 后端：`nsh-engine` / `nsh-platform-macos` 精确锁 `0.4.0`，另有 `objc2` 0.6、`objc2-app-kit` 0.3.2（补 `NSToolbar` 等 feature）、`objc2-core-foundation` 0.3.2、`dispatch2` 0.3、`serde_json` 1、`ureq` 2（`tls`，Relay 回退）；产物预览另用 `objc2-web-kit` 0.3.2（`WKWebView`）；Windows / Linux / GPUI 各自在本机构建，无交叉编译路径。
+- 当前仓库只链 macOS 后端：`nsh-engine` / `nsh-platform-macos` 精确锁 `0.4.0`，另有 `objc2` 0.6、`objc2-app-kit` 0.3.2（窗口 / 状态栏 / Dock / NSWorkspace 等 feature）、`objc2-foundation` 0.3.2、`objc2-user-notifications` 0.3.2（原生通知）、`objc2-core-foundation` 0.3.2、`dispatch2` 0.3、`serde_json` 1、`ureq` 2（`tls`，Relay 回退）、`libc` 0.2（单实例 flock）；产物预览另用 `objc2-web-kit` 0.3.2（`WKWebView`）；应用更新用 Sparkle 2（`vendor/`，ADR-0028）。Windows / Linux / GPUI 各自在本机构建，无交叉编译路径。
 - 桌面 `AppView` 的默认能力集与限额由我们授予（`shared/host-capabilities.json`，`include_str!` 进二进制）；它加载 bundle 从应用自身资源，不走签名下载。
 - 首方模块在**构建期**由 `build.rs` 调 `nsh build --release` 编译进二进制（`include_bytes!`），不运行时下载；画廊包同法内嵌，供开发菜单打开。
 - 产物预览：宿主原生 `WKWebView`（独立 `NSWindow`）——文件模式只打开 `work_dir` 内 ≤ 20 MiB 的
   `.html` / `.htm`；URL 模式（ADR-0019）打开 agent 起的回环 dev server（`http` + `127.0.0.1` /
   `[::1]` + 显式端口，导航限于同 origin）；`webview` 能力仍**不授予** TSX 模块（ADR-0018）。
 
-**尚未接入的宿主侧能力**：托盘与通知（不引入 `tauri-plugin`）、单实例（文件锁）、应用更新。
+**宿主侧能力**：原生通知 + Dock 徽标（审批 / 任务中断 / 终态）、菜单栏托盘与关窗驻留、单实例 flock、窗口位置记忆、`openExternal` 宿主外链白名单、Sparkle 2 应用更新（需要签名/公证）。移动端 iOS 的通知 / APNs 仍未接入（backlog）。
 
 ---
 

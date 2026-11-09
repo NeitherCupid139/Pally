@@ -95,6 +95,13 @@ apps/mobile/scripts/drill-signing.sh
 | 空态 | 用新 data dir 起 CLI（`PALLY_DATA_DIR=$(mktemp -d) ./target/debug/pally serve`）→ 各页面不空白、不崩。注意桌面壳只读 `~/.pally/ipc.json`（`apps/desktop/src/ipc.rs`，不认 `PALLY_DATA_DIR`），换 data dir 时先把该文件换成新实例写出的那份 |
 | 监听面（LO-2） | `lsof -nP -iTCP -sTCP:LISTEN` 里 pally 相关条目只有 `127.0.0.1`，无 `0.0.0.0` / `*` |
 | 文件权限（LO-3） | `stat -f '%Sp %N' ~/.pally/ipc.json ~/.pally/ipc.key ~/.pally/pally.db` → `0600`；目录 `0700` |
+| 原生通知 | 制造一条 R2 待审批：通知横幅出现（标题含任务/动作，不含 prompt/回复正文）；点通知进原生审批面板；审批完成后徽标减少 |
+| Dock / 托盘计数 | Dock 徽标与菜单栏 `P n` 一致 = 待审批 + `interrupted` 任务；清零后徽标消失、标题回 `P` |
+| 关窗驻留 | 关闭主窗口 → App 未退出、菜单栏仍有 `P`；点「显示主窗口」或 Dock 图标恢复；托盘「退出 Pally」结束进程 |
+| 单实例 | 从 Finder 再启动一次 `Pally.app` → 第二个实例不出现窗口，已有实例被激活 |
+| 窗口记忆 | 调整窗口位置/尺寸 → 退出重启 → 恢复上次位置（`PallyMainWindow`） |
+| 外链 | 首页邮件 / 日历 / 提醒事项卡片点击 → 系统 App 打开；`file:` / `javascript:` 不打开（宿主日志拒绝） |
+| 更新接线 | `./scripts/fetch-sparkle.sh` 后 `.app` 内有 `Contents/Frameworks/Sparkle.framework`；菜单「检查更新…」可打开 Sparkle 窗口（无 feed 时如实提示） |
 
 **判过**：上表全部符合；**判不过**：任一处与期望不符（截图 + 复现步骤记录到 issue）。
 
