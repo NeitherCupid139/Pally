@@ -127,6 +127,9 @@ fn main() {
         manifest.join("build.rs").display()
     );
     println!("cargo:rerun-if-env-changed=NSH");
+    // 逃生口也必须被追踪：不重跑构建脚本时，上一次的 stub 产物会被当成
+    // 正式产物继续用（界面为空、桥不挂载，看起来像「壳没在工作」）。
+    println!("cargo:rerun-if-env-changed=NSH_ALLOW_STUB");
 
     let nsh = match resolve_nsh() {
         Some(bin) => bin,
