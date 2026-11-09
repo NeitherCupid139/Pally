@@ -3,6 +3,7 @@
 //! 优先级：命令行参数 > 环境变量 > `~/.pally/config.toml` > 内置默认值。
 //! 密钥**永远**不放这里，只走 `secret/`（OS Keychain）。
 
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 
 use crate::error::{Error, Result};
@@ -290,14 +291,34 @@ impl Config {
         Ok(())
     }
 
+    /// 本地 API 绑定校验：只允许 loopback TCP 或 UDS 路径。
+    ///
+    /// 黑名单（只拒 `0.0.0.0` / `[::]`）会让 `192.168.x.x` 这类局域网地址
+    /// 直接绕过「仅 loopback」的安全口径（`PERMISSIONS.md` T-13）。这里改成
+    /// 白名单：主机必须是 literal loopback 或 `localhost`；UDS 路径继续放行
+    /// （PRD §6.3 允许，`serve` 当前仍未实现，落到 bind 时会报错）。
+    pub fn validate_bind(bind: &str) -> Result<()> {
+        if bind.starts_with('/') {
+            return Ok(());
+        }
+        let host = bind.rsplit_once(':').map(|(h, _)| h).unwrap_or(bind);
+        let host = host.trim_start_matches('[').trim_end_matches(']');
+        let loopback = host.eq_ignore_ascii_case("localhost")
+            || host
+                .parse::<IpAddr>()
+                .map(|ip| ip.is_loopback())
+                .unwrap_or(false);
+        if !loopback {
+            return Err(Error::config(
+                "本地 API 只允许 loopback（127.0.0.0/8、::1、localhost）；UDS 未实现",
+            ));
+        }
+        Ok(())
+    }
     fn validate(&self) -> Result<()> {
         // 安全硬约束：本地 API 只允许 loopback（PRD §6.3 允许 loopback 或 UDS；
         // 当前实现只做 loopback TCP，UDS 见 `API_SPEC.md` §2）。
-        if self.bind.starts_with("0.0.0.0") || self.bind.starts_with("[::]") {
-            return Err(Error::config(
-                "本地 API 禁止监听公网地址（PRD §6.3：仅 loopback；UDS 未实现）",
-            ));
-        }
+        Self::validate_bind(&self.bind)?;
         std::fs::create_dir_all(&self.data_dir)?;
         std::fs::create_dir_all(self.sessions_dir())?;
         // 数据目录只给本用户：库里是任务正文与会话 JSONL（NFR-PRIV-1）。
@@ -480,17 +501,31 @@ mod tests {
     // LO-1（P0 退出标准）：本地 API 只允许 loopback（UDS 未实现）。
     #[test]
     fn public_binds_are_rejected() {
-        for bind in ["0.0.0.0:8787", "[::]:8787", "0.0.0.0:0"] {
+        for bind in [
+            "0.0.0.0:8787",
+            "[::]:8787",
+            "0.0.0.0:0",
+            "192.168.1.10:8787",
+            "10.0.0.1:8787",
+            "example.com:8787",
+        ] {
             let cfg = Config {
                 bind: bind.to_string(),
                 data_dir: std::env::temp_dir().join("pally-cfg-test"),
                 ..Config::default()
             };
-            let err = cfg.validate().expect_err("公网绑定必须拒绝");
-            assert!(err.to_string().contains("禁止监听公网"), "{err}");
+            let err = cfg.validate().expect_err("非 loopback 绑定必须拒绝");
+            assert!(err.to_string().contains("只允许 loopback"), "{err}");
         }
-        // loopback 与 UDS 允许。
-        for bind in ["127.0.0.1:0", "127.0.0.1:8787", "/tmp/pally.sock"] {
+        // literal loopback、localhost 与 UDS 路径允许。
+        for bind in [
+            "127.0.0.1:0",
+            "127.0.0.1:8787",
+            "127.0.0.2:8787",
+            "[::1]:8787",
+            "localhost:8787",
+            "/tmp/pally.sock",
+        ] {
             let cfg = Config {
                 bind: bind.to_string(),
                 data_dir: std::env::temp_dir().join("pally-cfg-test"),

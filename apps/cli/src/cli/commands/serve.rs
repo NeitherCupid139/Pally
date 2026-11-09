@@ -20,6 +20,9 @@ pub async fn run(
     if let Some(b) = bind {
         cfg.bind = b;
     }
+    // `Config::load` 校验的是默认 bind；`--bind` 覆盖后必须再校验一次，
+    // 否则 `pally serve --bind 192.168.1.10:8787` 会绕过 loopback 白名单。
+    crate::config::Config::validate_bind(&cfg.bind)?;
     // Relay 基址先落进 config（联邦投递要用同一条隧道），再开 Runtime。
     let relay = resolve_relay(relay, std::env::var("PALLY_RELAY_URL").ok());
     if let Some(url) = &relay {
