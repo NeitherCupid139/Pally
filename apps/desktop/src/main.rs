@@ -14,6 +14,7 @@ mod asr;
 mod bridge;
 mod external;
 mod gallery;
+mod instance;
 mod ipc;
 mod limits;
 mod mapview;
@@ -106,6 +107,18 @@ define_class!(
 );
 
 fn main() -> std::process::ExitCode {
+    // 单实例：第二个 Pally.app 只激活已有实例，不再起第二份桥/轮询/通知。
+    let _instance = match instance::acquire() {
+        Ok(Some(lock)) => lock,
+        Ok(None) => {
+            instance::activate_existing();
+            return std::process::ExitCode::SUCCESS;
+        }
+        Err(e) => {
+            eprintln!("pally-desktop: 单实例锁失败：{e}");
+            return std::process::ExitCode::FAILURE;
+        }
+    };
     let Some(mtm) = MainThreadMarker::new() else {
         eprintln!("pally-desktop 必须在主线程运行");
         return std::process::ExitCode::FAILURE;
@@ -175,6 +188,13 @@ fn build_main_window(mtm: MainThreadMarker) -> Retained<NSWindow> {
         NSToolbar::initWithIdentifier(NSToolbar::alloc(mtm), &NSString::from_str("pally.titlebar"));
     window.setToolbar(Some(&toolbar));
     window.setToolbarStyle(NSWindowToolbarStyle::Unified);
+
+    // 窗口位置/尺寸跨启动记忆：有保存值就恢复，没有才居中。
+    let autosave = NSString::from_str("PallyMainWindow");
+    if !window.setFrameUsingName(&autosave) {
+        window.center();
+    }
+    window.setFrameAutosaveName(&autosave);
     window
 }
 
