@@ -116,7 +116,7 @@ import { CarouselDemo as TurntableDemo } from "./Carousel";
 import { ContextMeterDemo } from "./ContextMeter";
 import { DynamicIslandDemo } from "./DynamicIsland";
 import { EmojiReactionsDemo } from "./EmojiReactions";
-import { GrokFaceDemo } from "./GrokFace";
+import { GrokFaceDemo } from "./GrokFaceDemo";
 import { MagneticSelectDemo } from "../../../shared/components/src/kit/kit-magnetic-select";
 import { OneTimeCodeDemo } from "./OneTimeCode";
 import { StepPlayerDemo } from "./StepPlayer";

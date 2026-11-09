@@ -137,9 +137,8 @@ src/Carousel.tsx          # 转盘卡片环 / 拖转与惯性（Carousel 页只�
 src/ContextMeter.tsx      # 上下文点阵 / 涟漪折叠（含 ContextMeterDemo）
 src/DynamicIsland.tsx     # 灵动岛胶囊开合 / 四张活活动（含 DynamicIslandDemo）
 src/EmojiReactions.tsx    # 消息变选择器 + 反应飞行 + 活示例
-src/GrokFace.tsx          # 页面名「表情」：固定左视角的眼廓渲染（含 GrokFaceDemo）
-src/GrokFaceData.ts       # GrokBot 25 套原始眼廓（MIT，见文件头许可与来源）
-src/GrokFacePortraits.ts  # 12 张空白脸肖像的注册与脸框标定
+src/GrokFaceDemo.tsx      # 页面名「表情」：渲染 shared/components 的 GrokFace（含 GrokFaceDemo）
+src/GrokFacePortraits.ts  # 画廊肖像底图映射（id → src/assets/portraits/*.webp）
 src/assets/portraits/     # 肖像底图（用户提供）
 src/StockCardDemo.tsx   # 种子数据 + 活示例
 src/MagneticSelect.tsx    # 选中项把周围圆盘推开（含 MagneticSelectDemo）
@@ -153,19 +152,19 @@ tsconfig.json             # extends .nsh/tsconfig.json（生成物）
 nsh.json                  # app 元数据（id dev.pally.gallery，锁浅色外观；clipboard 供复制按钮，network.hosts 供演示图源，openUrl 供演示外链）
 ```
 
-`src/GrokFaceData.ts` 的眼廓数据取自 [zhulin025/LaoA-GrokBot](https://github.com/zhulin025/LaoA-GrokBot)
+`shared/components/src/kit/grok-face-data.ts` 的眼廓数据取自 [zhulin025/LaoA-GrokBot](https://github.com/zhulin025/LaoA-GrokBot)
 （`original-data.js`，MIT，作者：老A玩AI）；文件头保留完整版权声明与许可文本。原始 25 套中
 按人工指定剔除 03 / 09 / 11 / 12 / 21，留 20 套，颜色 / 形状 / 身体部件 / 配饰 / 状态动作一律不带。
 药丸标签保留原站序号（03 / 09 / 11 / 12 / 21 不再出现），不重排。
 
 `src/assets/portraits/` 的 12 张空白脸肖像是用户提供的本地演示素材（未附许可证文件），
-`src/GrokFacePortraits.ts` 里每张按像素肤色量出空白脸的归一化矩形；表情按该矩形整体缩放落位，
-换表情不换位置，切肖像只改这一个仿射变换。原样（不叠底图）仍可单独查看眼廓。
+`shared/components/src/kit/grok-face-portraits.ts` 里每张按像素肤色量出空白脸的归一化矩形；
+表情按该矩形整体缩放落位，换表情不换位置，切肖像只改这一个仿射变换。
 
-眼廓原始数据每套的双眼连线还歪 ±6.5°~16.2° 且正负交替，`GrokFace.tsx` 先绕钉死的双眼中心
-刚体旋到水平；统一角度由 `PAIR_ROLL_DEG` 设（默认 −6°），个别表情用 `EXPR_ROLL_DEG` 叠加微调。
-演示里有 −6°~+6° 的角度药丸，按当前表情单独调，切表情时角度与形状一起插值、不会跳；
-调好的数值抄回 `EXPR_ROLL_DEG` 即固化。
+眼廓原始数据每套的双眼连线还歪 ±6.5°~16.2° 且正负交替，`shared/components/src/kit/grok-face.tsx`
+先绕钉死的双眼中心刚体旋到水平；统一角度由 `PAIR_ROLL_DEG` 设（默认 −6°），个别表情用
+`EXPR_ROLL_DEG` 叠加微调。演示里有 −6°~+6° 的角度药丸，按当前表情单独调，切表情时角度与形状
+一起插值、不会跳；调好的数值抄回 `EXPR_ROLL_DEG` 即固化。
 
 ## 可复用导出
 
@@ -202,6 +201,7 @@ import { Avatar, Card } from "../../../shared/components/src/kit/kit-display";
 - `kit-map.tsx`：MapView（+ `MapMarkerData`）；底图取 OpenStreetMap XYZ 瓦片（`tile.openstreetmap.org`，WGS84 经 Web Mercator 投影），钉子与路线用 `lat` / `lon`，右下角常驻 OSM 署名；
 - `kit-lanyard.tsx`：LanyardBadge；
 - `kit-gradient.tsx`：GradientBackground（Canvas 复刻 WebGL shader 的三档背景：默认粉彩虹光，`variant="softGlow"` 柔光渐变，`variant="mintOrange"` 薄荷暖橙；`animated` 控制极缓慢漂移）；
+- `grok-face.tsx`：GrokFace（+ `GrokFacePortrait`）；12 张空白脸肖像 + 20 套眼廓的 Canvas 头像，`expression` / `portrait` / `size`，外加可选的肖像 / 表情 / 滚转药丸。
 - `tokens.ts`：颜色 / 间距 / 圆角 / 字号 / 布局 / 阴影 / `MONO`。
 
 **演示内组合、没有独立组件**（要复用先提炼）：ListBox、ListGroup、Menu / Dropdown（= `MenuBody` + `KitPopover`）、Meter / ProgressBar（= `Track` 组合）、Drawer、Dialog / Popover / Tooltip 的 demo 包装、DisclosureGroup、ComboBox、Date(Time)Field / Picker、RangeCalendar、ColorPicker 的演示组合、Accordion、TagGroup、Separator、Surface、Toolbar、Typography、Spinner、SkeletonGroup、ButtonGroup 之外的 CheckboxGroup / RadioGroup / TextField / TextArea / Fieldset / Form / Label / Description / ErrorMessage、LinkButton。演示脚手架（`DemoBlock` / `StyledButton` / `BUTTON_*`）随 `kit.tsx` 导出。

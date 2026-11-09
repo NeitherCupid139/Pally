@@ -1,9 +1,9 @@
-// GrokFace —— 只留表情：GrokBot 眼廓（原始 25 套中留 20 套），固定左视角、原地过渡，可套在空白脸肖像上。
+// GrokFace —— 只留表情：GrokBot 眼廓（原始 25 套中留 20 套），固定左视角、原地过渡。
 //
-// 数据见 ./GrokFaceData.ts（zhulin025/LaoA-GrokBot，MIT，作者：老A玩AI）。
-// 底图见 ./GrokFacePortraits.ts（用户提供的空白脸肖像，脸框按像素肤色量得）。
-// 原站 25 套眼廓（这里取其中 20 套）散在 229×229 头部的不同位置与角度（有的偏右上、有的偏左下），
-// 切表情就等于切位置。这里按「头是球体、可以转」的口径把它们对齐到同一视角：
+// 数据见 ./grok-face-data.ts（zhulin025/LaoA-GrokBot，MIT，作者：老A玩AI）。
+// 肖像标定见 ./grok-face-portraits.ts；具体底图由各宿主自己 import 后传入。
+// 原站 25 套眼廓（这里取其中 20 套）散在 229×229 头部的不同位置与角度，这里按
+// 「头是球体、可以转」的口径把它们对齐到同一视角：
 //   1. 先按头部圆心镜像 x：原版整体看右 → 看左；
 //   2. 每套按球面经度旋转，令双眼中心落在固定左向经度 LOOK_YAW；
 //   3. 每只眼按 cos(转后经度)/cos(原经度) 横向透视缩放（原站 app.js 同款）；
@@ -24,19 +24,20 @@ import {
 	Text,
 	View,
 	effect,
-	untracked,
 	reduceMotion,
 	signal,
+	untracked,
 	type CanvasRenderingContext2D,
+	type ImageAsset,
 } from "nsh";
-import { color } from "../../../shared/components/src/kit/tokens";
+import { color } from "./tokens";
 import {
 	GROK_EXPRESSIONS,
+	GROK_FACE_IDS,
 	type GrokExpression,
 	type GrokPoint,
 	type GrokRing,
-} from "./GrokFaceData";
-import { PORTRAITS } from "./GrokFacePortraits";
+} from "./grok-face-data";
 
 const VB = 229; // 原站 viewBox
 const CX = 114.2705; // 球面中心 x（原站 app.js）
@@ -104,9 +105,8 @@ function atFixedAngle(expr: GrokExpression): GrokExpression {
 	// 原始数据在球面上取样，每套双眼连线还歪 ±6.5°~16.2° 且正负交替；刚体旋到
 	// 水平，旋转中心是钉死的 (PAIR_CX, PAIR_CY)。具体角度留到绘制时逐套施加。
 	const tilt = Math.atan2(mc1[1] - mc0[1], Math.abs(mc1[0] - mc0[0]));
-	const rad = tilt;
-	const cos = Math.cos(rad),
-		sin = Math.sin(rad);
+	const cos = Math.cos(tilt),
+		sin = Math.sin(tilt);
 	const out: GrokRing[] = [];
 	for (const ring of moved) {
 		const turned: GrokRing = [];
@@ -120,27 +120,43 @@ function atFixedAngle(expr: GrokExpression): GrokExpression {
 	return [out[0]!, out[1]!];
 }
 
-/** 人工指定剔除的原站表情序号：03 / 09 / 11 / 12 / 21。 */
-const EXCLUDED_EXPR = new Set([3, 9, 11, 12, 21]);
-
-/** 保留表情的原站序号；药丸标签与 EXPR_ROLL_DEG 的键都用它，不重排。 */
-export const GROK_FACE_IDS: number[] = GROK_EXPRESSIONS.map((_, i) => i).filter(
-	(i) => !EXCLUDED_EXPR.has(i),
-);
-
 /** 20 套归一化后的表情：位置与角度一律相同，只有眼廓形状不同。 */
 export const GROK_FACES: GrokExpression[] = GROK_FACE_IDS.map((i) =>
 	atFixedAngle(GROK_EXPRESSIONS[i]!),
 );
 
-/** `expression` 用原站序号指定起始表情；已剔除的 03/09/11/12/21 会回落到第一套。 */
-export function GrokFace(props: { size?: number; expression?: number; controls?: boolean } = {}) {
+/** 一张肖像底图：`face` 是空白脸在本图内的归一化矩形。 */
+export interface GrokFacePortrait {
+	label: string;
+	src: ImageAsset;
+	face: readonly [number, number, number, number];
+}
+
+/**
+ * `expression` 用原站序号指定表情；已剔除的 03/09/11/12/21 会回落到第一套。
+ * `portrait` 给底图；不给就只画眼廓。`controls` 只给展厅用，需要同时给 `portraits`。
+ */
+export function GrokFace(
+	props: {
+		size?: number;
+		expression?: number;
+		portrait?: GrokFacePortrait;
+		controls?: boolean;
+		portraits?: readonly GrokFacePortrait[];
+	} = {},
+) {
 	const size = props.size ?? 320;
 	const still = reduceMotion();
 	const wanted = Math.trunc(props.expression ?? GROK_FACE_IDS[0]!);
 	const start = Math.max(0, GROK_FACE_IDS.indexOf(wanted));
-	// 0 = 原样（只画眼廓），1..N = PORTRAITS[i-1]
-	const portrait = signal(1);
+	// 0 = 原样（只画眼廓），1..N = props.portraits[i-1]
+	const portrait = signal(props.portraits?.length ? 1 : 0);
+	const activePortrait = (): GrokFacePortrait | undefined =>
+		props.portraits
+			? portrait() > 0
+				? props.portraits[portrait() - 1]
+				: undefined
+			: props.portrait;
 	// 每套表情的双眼连线角度（度，0 = 水平）；EXPR_ROLL_DEG 是代码里的初值，
 	// 演示里那排角度药丸可逐套现场调，调好的数值抄回 EXPR_ROLL_DEG 即可固化。
 	const roll = signal<number[]>(
@@ -233,11 +249,22 @@ export function GrokFace(props: { size?: number; expression?: number; controls?:
 			raf = 0;
 		};
 	});
+	// 外部只传 `expression`（助理头像）：值一变就切到对应表情。
+	effect(() => {
+		const next = props.expression;
+		if (next === undefined) return;
+		expr.set(Math.max(0, GROK_FACE_IDS.indexOf(Math.trunc(next))));
+	});
+	// 换底图 / 换肖像时重绘（展厅里的肖像药丸改的是 signal，这里覆盖外部 prop）。
+	effect(() => {
+		void props.portrait;
+		void portrait();
+		frame.set(performance.now());
+	});
 
 	const draw = (cx: CanvasRenderingContext2D, box: { width: number; height: number }) => {
 		void frame(); // 逐帧重算
-		const p = portrait();
-		const spec = p > 0 ? PORTRAITS[p - 1] : undefined;
+		const spec = activePortrait();
 		cx.clearRect(0, 0, box.width, box.height);
 		cx.save();
 		if (spec) {
@@ -320,11 +347,11 @@ export function GrokFace(props: { size?: number; expression?: number; controls?:
 	return (
 		<View style={{ gap: 12, alignSelf: "flex-start" }}>
 			<View style={{ width: size, height: size, position: "relative" }}>
-				<If when={portrait()}>
-					{(i) => (
+				<If when={activePortrait()}>
+					{(p) => (
 						<Image
-							src={PORTRAITS[i() - 1]!.src}
-							accessibilityLabel={PORTRAITS[i() - 1]!.label}
+							src={p().src}
+							accessibilityLabel={p().label}
 							style={{
 								position: "absolute",
 								left: 0,
@@ -341,11 +368,11 @@ export function GrokFace(props: { size?: number; expression?: number; controls?:
 					draw={draw}
 				/>
 			</View>
-			{props.controls ? (
+			{props.controls && props.portraits ? (
 				<View style={{ gap: 8, width: size }}>
 					<View style={{ flexDirection: "row", gap: 6, flexWrap: "wrap" }}>
 						{pill("原样", () => pickPortrait(0), portrait() === 0)}
-						{PORTRAITS.map((p, i) =>
+						{props.portraits.map((p, i) =>
 							pill(p.label, () => pickPortrait(i + 1), portrait() === i + 1),
 						)}
 					</View>
@@ -363,8 +390,4 @@ export function GrokFace(props: { size?: number; expression?: number; controls?:
 			) : null}
 		</View>
 	);
-}
-
-export function GrokFaceDemo() {
-	return <GrokFace controls />;
 }

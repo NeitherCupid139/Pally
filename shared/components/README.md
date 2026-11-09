@@ -73,6 +73,9 @@ src/
     kit-map.tsx             # MapView
     kit-lanyard.tsx         # LanyardBadge
     kit-gradient.tsx        # GradientBackground（粉彩虹光 / 柔光渐变 / 薄荷暖橙三档）
+    grok-face-data.ts       # GrokBot 20 套保留眼廓几何（MIT，来源与许可见文件头）
+    grok-face-portraits.ts  # 12 张空白脸肖像的归一化脸框（底图由各 app 提供）
+    grok-face.tsx           # GrokFace：肖像 + 眼廓 Canvas 渲染，表情 / 肖像 / 滚转药丸
     tokens.ts               # 套件设计令牌（与 HeroUI v3 light 主题同值）
 ```
 
