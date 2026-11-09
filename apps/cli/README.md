@@ -301,6 +301,7 @@ UDS 形态未实现。启动时写 `<data_dir>/ipc.json`（0600）：
 | `model.import.*` | `GET /v1/model/import/scan`、`POST /v1/model/import/apply` | `model scan/use` |
 | `federation.*` | `POST /v1/federation/send`、`/deliver`、`/share`、`/mark-read`；`GET /v1/federation/inbox`、`/peers` | `fed` |
 | `suggest.*` | `GET /v1/suggest/list`、`POST /v1/suggest/decide` | 主动服务建议 |
+| `notifications.*` | `GET /v1/notifications/pending`、`POST /v1/notifications/ack` | 桌面通知 feed（原生专用）；免打扰与频率上限在 `proactive` 判定 |
 | `usage` / `plugins` / `resources` / `deliverables` | `GET /v1/usage`、`/plugins`、`/resources`、`/deliverables` | `usage`、`plugins` |
 | `connector.*` | `GET /v1/connector/mail/list`、`/reminders/list`、`/calendar/list` | 只读列表 |
 | 无方法族 | `GET /v1/health`、`GET /v1/ws/echo` | 探活 / 桥接样板 |
@@ -439,8 +440,7 @@ PALLY_UPDATE_CONTRACT=1 cargo test -p pally --test contract_snapshot
 - `run --yes` 只被解析，不能跳过审批闸门。
 - 缺 Key 时的错误文案提示「设置 `PALLY_OFFLINE=1` 使用离线 provider」，但代码里**没有**
   读这个环境变量：离线只能由 `--offline` 触发。
-- 每小时通知上限目前只做判定并记 debug 日志，不裁剪已落库建议；免打扰窗口判定不改变
-  「建议一律落库、由壳拉取」的行为。
+- 通知 feed 只覆盖主动建议；审批 / 任务中断 / 终态通知由桌面快照 diff 产生。免打扰窗口内建议仍落库，窗口结束后由下一轮 `run_cycle` 补写 `notifications` 行；每小时上限只限制通知行，不裁剪已落库建议。
 - NAT 探测只测映射行为，打洞成功率与第二网络的分类仍缺实测数据；
   `relay assess` 的 C1 在缺真云账单时返回「缺数据」。
 - `pally cost` 的单价必须用户自填，输出是估算而非账单；单用户月成本与真云 Relay 账单

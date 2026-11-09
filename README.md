@@ -155,10 +155,10 @@ bun run dev                 # wrangler dev，http://localhost:8787
 
 | 范围 | 数量 | 命令 |
 | --- | --- | --- |
-| `apps/cli` lib 单测 | 119 | `cargo test -p pally --lib` |
-| `apps/cli` 集成与契约 | 18（`e2e_task` 5 / `contract_api` 12 / `contract_snapshot` 1） | `cargo test -p pally`（契约快照有意变更时 `PALLY_UPDATE_CONTRACT=1` 重生成） |
-| `apps/desktop` | 9 | `cd apps/desktop && cargo test` |
-| `shared/ui` | 5（headless） | `cd shared/ui && nsh test tests/ui.test.tsx` |
+| `apps/cli` lib 单测 | 132 | `cargo test -p pally --lib` |
+| `apps/cli` 集成与契约 | 20（`e2e_task` 5 / `contract_api` 14 / `contract_snapshot` 1） | `cargo test -p pally`（契约快照有意变更时 `PALLY_UPDATE_CONTRACT=1` 重生成） |
+| `apps/desktop` | 26 | `cd apps/desktop && cargo test` |
+| `shared/ui` | 8（headless） | `cd shared/ui && nsh test tests/ui.test.tsx` |
 | iOS 壳 | 13（XCUITest；3 项实时用例需运行中的 `pally serve`，缺失即跳过） | `cd apps/mobile && xcodebuild -project Pally.xcodeproj -scheme Pally -sdk iphonesimulator -destination 'platform=iOS Simulator,name=iPhone 17' test` |
 | server | 本机端到端冒烟 | `cd apps/server && ./scripts/smoke-local.sh` |
 

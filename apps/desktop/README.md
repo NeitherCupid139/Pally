@@ -16,15 +16,15 @@ Rust + AppKit。主窗口嵌入 NSH（[https://nsh.dev/](https://nsh.dev/)）的
    `nsh` 缺失或版本不等于 `.nsh-version` 时构建直接失败；`NSH_ALLOW_STUB=1`
    只用于无 `nsh` 环境跑 Rust 单测，产物带 `PALLY_NSH_STUB` 标记，不能运行界面。
 2. **主窗口与菜单**（`src/main.rs`）：`1200×800` 的 `NSWindow`，标题 `Pally`，
-   内容视图是 `AppView`（会话 / 任务 / 设置等低风险界面）。菜单栏由本壳自持：
-   `Pally`（关于 / 退出）、`高风险`（审批… ⇧⌘A、密钥设置… ⌘,）、
-   `开发`（组件画廊… ⌥⌘G）、`编辑`、`窗口`。
+   内容视图是 `AppView`（会话 / 任务 / 设置等低风险界面）。窗口位置/尺寸跨启动
+   记忆（`setFrameAutosaveName`）。菜单栏由本壳自持：
+   `Pally`（关于 / 检查更新… / 退出）、`高风险`（审批… ⇧⌘A、密钥设置… ⌘,）、
+   `开发`（组件画廊… ⌥⌘G）、`编辑`、`窗口`。关窗不退出：App 驻留菜单栏。
 3. **能力授予**：`GRANTED` 是 `shared/host-capabilities.json` 的 `include_str!`，
-   当前授予 `clipboard`（消息「复制」，纯本机写入、用户主动触发）与
-   `network.hosts: ["images.unsplash.com"]`。webview / statusBar 不授，
-   **loopback 网络绝不授**（否则模块可能摸到本地 IPC）。该 JSON 是两端单一真源，
-   iOS 由 `apps/mobile/scripts/sync.sh` 拷进包资源。`grant_tests` 断言白名单
-   不含 loopback，且不含 webview / statusBar / openUrl / keychain / fs / process。
+   当前授予 `clipboard`（消息「复制」）与 `network.hosts`（`images.unsplash.com` /
+   `tile.openstreetmap.org`）。webview / statusBar 不授，**loopback 网络绝不授**。
+   外链不再走模块 `openUrl`（`shared/ui/nsh.json` 已移除声明），改由宿主
+   `openExternal` 命令 + `src/external.rs` 的 scheme 白名单打开。
 4. **原生高风险界面**（`src/panels.rs`，不经 TSX 沙箱）：
    - 「审批…」：`GET /v1/approval/list` 逐条 `NSAlert` 强确认，展示 action /
      resource / 风险等级 / 参数哈希（CLI 给什么展示什么，壳不算哈希）/
@@ -44,12 +44,13 @@ Rust + AppKit。主窗口嵌入 NSH（[https://nsh.dev/](https://nsh.dev/)）的
 6. **宿主原生组件：只注册 `PallyBridge`**（`src/bridge.rs`）。它是 `0×0`
    隐形视图，也是 `native_components()` 里唯一的注册项。
    - 宿主 → 模块：后台线程每 2s 探测 `GET /v1/sync/latest`，事件 id 前进才
-     重拉十一段列表（任务 / 审批 / 建议 / 联邦收件箱 / 联邦对端 / 邮件 / 提醒 /
-     日历 / 本机资源 / 账户登录态 / 连接器），内容变化时 `emit("snapshot", JSON 字符串)`；
-     连续失败退避到 10s。
+     重拉十三段列表（任务 / 审批 / 建议 / 通知 feed / 联邦收件箱 / 联邦对端 /
+     邮件 / 提醒 / 日历 / 本机资源 / 交付文件 / 账户登录态 / 连接器），内容变化时
+     `emit("snapshot", JSON 字符串)`；连续失败退避到 10s。
    - 模块 → 宿主：`createTask`、`modelImportScan`、`modelImportApply`、
      `decideApproval`、`cancelTask`、`clearSession`、`taskDetail`、`steerTask`、
      `suggestDecide`、`fedMarkRead`、`fedShare`、`connectorConnect`、`connectorDisconnect`、
+     `openExternal`、`previewArtifact`、
      `settingsApi`（op 白名单含 `mcp.*` / `skills.*` / `asr.status` / `asr.config` /
      `asr.key.set` / `asr.key.clear`）、`voiceStart` / `voiceStop`（语音输入，
      ADR-0024：采集在本壳 `asr.rs`，转写在 CLI，回推
@@ -77,6 +78,16 @@ Rust + AppKit。主窗口嵌入 NSH（[https://nsh.dev/](https://nsh.dev/)）的
    不注册宿主组件；窗口关闭即释放，下次重建。限额按屏分档：主 app
    768 MB / 400k 节点；画廊 512 MB / 600k 节点 / 单次调用预算 3s。
 
+10. **桌面存在感**（`src/notify.rs` / `src/tray.rs` / `src/instance.rs`）：
+    - 原生通知：待审批、任务中断 / 终态；任务标题可出现，prompt/正文不出现。
+    - Dock 徽标与菜单栏计数 = 待审批 + `interrupted` 任务。
+    - 关窗驻留菜单栏；Dock 点击 / 菜单「显示主窗口」恢复；「退出 Pally」结束进程。
+    - 单实例：`~/Library/Application Support/Pally/desktop.lock`，第二个实例只激活已有 App。
+11. **应用更新**（`src/updater.rs` + Sparkle 2，ADR-0028）：
+    `scripts/fetch-sparkle.sh` 下载固定版本到 `vendor/`；`release.sh` 负责签名、
+    公证、zip、EdDSA 签名与 appcast。没有 Apple Developer 证书时只能验证框架
+    接线，不能宣称自动更新已验收。
+
 风险等级、参数哈希、任务状态全部由 `pally` CLI 决定；壳只展示事实、收集决定。
 CLI 未运行时菜单项会弹「先启动 `pally serve`」。
 
@@ -95,6 +106,10 @@ PALLY_DEV_UI=1 cargo run --features dev-ui
 
 # 无 GUI 环境下验证桥的 IPC 流量（--assert 供本地门禁用）
 ./scripts/observe-bridge.sh --assert
+
+# 应用更新（可选；发布环境需要 Apple Developer 证书）
+./scripts/fetch-sparkle.sh
+PALLY_CODESIGN_IDENTITY="Developer ID Application: …" ./scripts/release.sh
 ```
 
 前置：`nsh` CLI 在 PATH 上（`curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v$(cat .nsh-version) sh`，
