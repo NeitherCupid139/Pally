@@ -1,11 +1,11 @@
 // home/tiles.tsx —— 主页 8 张小部件卡（自 Home.tsx 拆出，纯搬移）。
 
-import { PanResponder, Scroll, Text, View, openUrl, signal, type JSX } from "nsh"
+import { PanResponder, Scroll, Text, View, signal, type JSX } from "nsh"
 import type { AppId } from "../../data"
 import { glass } from "../../theme"
 import Avatar, { AppTile } from "../Avatar"
 import { Icons, type IconsName } from "../../../../components/src/Icons"
-import { liveCalendarEvents, liveMails, liveMailUnreadCount, liveReminders } from "../../bridge"
+import { liveCalendarEvents, liveMails, liveMailUnreadCount, liveReminders, openExternal } from "../../bridge"
 import { StyledButton } from "../../../../components/src/kit/kit"
 import { TILE_HEIGHT, Tile, Count, MetricIcon, TaskRow, ConnectHint } from "./common"
 
@@ -279,7 +279,7 @@ export function MailTile(props: {
             const m = item()
             return (
               <View
-                onPress={() => void openUrl("message://")}
+                onPress={() => openExternal("message://")}
                 role="button"
                 style={{
                   flexDirection: "row",

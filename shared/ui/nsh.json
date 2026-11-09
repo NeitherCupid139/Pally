@@ -10,17 +10,6 @@
         "images.unsplash.com",
         "tile.openstreetmap.org"
       ]
-    },
-    "openUrl": {
-      "schemes": [
-        "https",
-        "message",
-        "music",
-        "ical",
-        "x-apple-reminderkit",
-        "notes",
-        "photos-redirect"
-      ]
     }
   }
 }

@@ -722,6 +722,18 @@ impl NativeComponent for PallyBridge {
                     _ => eprintln!("[preview] previewArtifact 必须且只能给出 path 或 url"),
                 }
             }
+            // 外链：模块只发意图，scheme 白名单与打开动作都在宿主（`external.rs`）。
+            // 模块没有 `openUrl` 能力，也不接触 `NSWorkspace`。
+            "openExternal" => {
+                let Some(url) = args["url"].as_str().map(str::to_string) else {
+                    return;
+                };
+                std::thread::spawn(move || {
+                    if let Err(e) = crate::external::open(&url) {
+                        eprintln!("[openExternal] 拒绝打开 {url}：{e}");
+                    }
+                });
+            }
             // 设置页 MCP / 技能配置：把 op 映射到 v1 端点，结果经 settingsResult 回模块。
             // 与 modelProfiles 同纪律：命令在主线程到达，IPC 在后台线程做，回主线程 emit。
             "settingsApi" => {

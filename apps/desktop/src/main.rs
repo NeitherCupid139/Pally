@@ -12,6 +12,7 @@
 
 mod asr;
 mod bridge;
+mod external;
 mod gallery;
 mod ipc;
 mod limits;

@@ -5,7 +5,6 @@ import {
   View,
   computed,
   effect,
-  openUrl,
   signal,
   windowSize,
   type JSX,
@@ -21,7 +20,7 @@ import { useIsDesktop } from "../../lib"
 import { getItem, setItem } from "../../store"
 import Avatar, { AppTile } from "../Avatar"
 import { CLI_BOT, type Task } from "../Tasks"
-import { liveMails, liveMailUnreadCount } from "../../bridge"
+import { liveMails, liveMailUnreadCount, openExternal } from "../../bridge"
 import { Tile } from "./common"
 import { CalendarTile, MailTile, RemindersTile } from "./tiles"
 import { DEFAULT_LAYOUT, LAYOUT_KEY, parseLayout, WIDGETS, type Slot, type WidgetId } from "./widgets"
@@ -137,7 +136,7 @@ export default function Home(props: {
             title={title}
             on={() => props.connections().calendar || props.connections().gcal || props.connections()["outlook-calendar"]}
             onConnect={props.onConnect}
-            onPress={() => void openUrl(url)}
+            onPress={() => openExternal(url)}
           />
         )
       }
@@ -146,7 +145,7 @@ export default function Home(props: {
           <RemindersTile
             on={() => props.connections().reminders}
             onConnect={props.onConnect}
-            onPress={() => void openUrl("x-apple-reminderkit://")}
+            onPress={() => openExternal("x-apple-reminderkit://")}
           />
         )
       case "mail":
@@ -154,7 +153,7 @@ export default function Home(props: {
           <MailTile
             on={() => props.connections().mail}
             onConnect={props.onConnect}
-            onPress={() => void openUrl("message://")}
+            onPress={() => openExternal("message://")}
           />
         )
     }

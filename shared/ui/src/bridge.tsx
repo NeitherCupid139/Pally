@@ -985,6 +985,10 @@ export function PallyBridgeView() {
     style: { position: "absolute", width: 0, height: 0, opacity: 0 },
   })
 }
+/** 打开外链：校验与打开都在宿主侧（模块没有 openUrl 能力）。 */
+export function openExternal(url: string) {
+  bridgeCommand("openExternal", { url })
+}
 
 /** 发一条命令给宿主（未连宿主时 no-op，无宿主环境里全部安全空转）。 */
 export function bridgeCommand(
@@ -1008,6 +1012,7 @@ export function bridgeCommand(
     | "accountLoginCancel"
     | "accountLogout"
     | "previewArtifact"
+    | "openExternal"
     | "settingsApi"
     | "voiceStart"
     | "voiceStop",

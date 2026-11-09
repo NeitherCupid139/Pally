@@ -4,10 +4,10 @@
 // 明细卡只在桌面档渲染：移动端没有悬浮，此前也看不到这份明细，句子即全部。
 // 三行都只消费真实数据源（CLI 任务 / liveMails / liveCalendarEvents），无本地示例。
 
-import { Text, View, computed, openUrl, type JSX, type TextStyle, type ViewStyle } from "nsh"
+import { Text, View, computed, type JSX, type TextStyle, type ViewStyle } from "nsh"
 import { AppTile } from "../Avatar"
 import { Icons } from "../../../../components/src/Icons"
-import { liveCalendarEvents, liveMails, liveMailUnreadCount } from "../../bridge"
+import { liveCalendarEvents, liveMails, liveMailUnreadCount, openExternal } from "../../bridge"
 import type { Task } from "../Tasks"
 import { FOCUS_RING, MOTION_FEEDBACK } from "../../../../components/src/kit/motion"
 
@@ -313,7 +313,7 @@ export function TodaySummary(props: {
         <SummaryRow
           icon={<AppTile app="mail" size={size()} />}
           desktop={props.desktop}
-          onOpenAll={() => void openUrl("message://")}
+          onOpenAll={() => openExternal("message://")}
           aside={<MailAsideCard />}
           label={
             <If
