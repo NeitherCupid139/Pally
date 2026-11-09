@@ -363,20 +363,42 @@ pub async fn run_cycle(rt: &Arc<Runtime>, sources: &[Box<dyn Source>]) -> Result
         }
     }
 
-    // 频率上限：本轮产出后如超限，裁掉多余 pending（保留最新的）。
-    // 免打扰窗口内不投递（建议仍累积，投递由壳在窗口外拉取）。
-    let _ = in_quiet_hours(cfg, now);
-    if cfg.max_notifications_per_hour > 0 {
-        let recent = rt.store.recent_suggestion_count(now - 3_600_000)?;
-        if recent > cfg.max_notifications_per_hour {
-            tracing::debug!(
-                target: "pally::proactive",
-                "频率上限：过去一小时 {recent} 条，超过 {}",
-                cfg.max_notifications_per_hour
-            );
-        }
-    }
+    // 通知投递：免打扰窗口内只累积；窗口外按频率上限补发未投递的建议。
+    publish_pending_notifications(rt, now)?;
     Ok(out)
+}
+
+/// 把尚未投递的 pending 建议写进通知 feed。
+///
+/// 这是 P1.5「Notify」阶段的业务判定点：什么时候可以打扰由 CLI 决定，
+/// 桌面只负责取 `GET /v1/notifications/pending` 并弹系统通知。
+fn publish_pending_notifications(rt: &Runtime, now_ms: i64) -> Result<()> {
+    let cfg = &rt.config.proactive;
+    if in_quiet_hours(cfg, now_ms / 1000) {
+        return Ok(());
+    }
+    let recent = rt.store.recent_notification_count(now_ms - 3_600_000)?;
+    // `max_notifications_per_hour = 0` = 不限；单轮仍只取有限条，避免一次性灌爆。
+    let budget = if cfg.max_notifications_per_hour == 0 {
+        20
+    } else {
+        cfg.max_notifications_per_hour.saturating_sub(recent) as usize
+    };
+    if budget == 0 {
+        tracing::debug!(target: "pally::proactive", "频率上限：本轮不投递通知");
+        return Ok(());
+    }
+    for s in rt.store.unnotified_pending_suggestions(budget)? {
+        let _ = rt.store.insert_notification(
+            &format!("suggestion:{}", s.id),
+            "suggestion",
+            Some(&s.id),
+            "新建议",
+            &format!("来自 {}", s.source),
+            now_ms,
+        )?;
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -450,6 +472,106 @@ mod tests {
             when: None,
         };
         assert!(!classify(&unread).worth_suggesting);
+    }
+
+    fn runtime_with(cfg_proactive: ProactiveConfig) -> crate::runtime::Runtime {
+        let cfg = crate::config::Config {
+            data_dir: std::env::temp_dir()
+                .join(format!("pally-notif-{}", uuid::Uuid::now_v7().simple())),
+            model_provider: "faux".into(),
+            proactive: cfg_proactive,
+            ..crate::config::Config::default()
+        };
+        crate::runtime::Runtime::open(cfg).expect("runtime")
+    }
+
+    fn seed_suggestion(rt: &crate::runtime::Runtime, id: &str) {
+        let now = crate::util::now_ms();
+        let s = Suggestion {
+            id: id.to_string(),
+            source: "reminders".into(),
+            ext_id: format!("ext-{id}"),
+            title: "提醒".into(),
+            detail: "到期".into(),
+            risk: "R1".into(),
+            reason: "到期提醒".into(),
+            status: "pending".into(),
+            created_at: now,
+        };
+        rt.store
+            .insert_suggestion_dedup(&s, &format!("reminders:ext-{id}"), now)
+            .expect("seed");
+    }
+
+    #[test]
+    fn notifications_are_published_only_outside_quiet_hours() {
+        let base = ProactiveConfig {
+            enabled: true,
+            poll_interval_secs: 300,
+            quiet_hours: None,
+            max_notifications_per_hour: 5,
+            merge_digest: true,
+            mail_watch: vec![],
+        };
+        let rt = runtime_with(base.clone());
+        seed_suggestion(&rt, "s1");
+        publish_pending_notifications(&rt, crate::util::now_ms()).expect("publish");
+        assert_eq!(
+            rt.store.pending_notifications(10).expect("pending").len(),
+            1
+        );
+
+        // 免打扰窗口内：只累积建议，不写通知。
+        let quiet = ProactiveConfig {
+            quiet_hours: Some((0, 24)),
+            ..base
+        };
+        let rt_quiet = runtime_with(quiet);
+        seed_suggestion(&rt_quiet, "s2");
+        publish_pending_notifications(&rt_quiet, crate::util::now_ms()).expect("quiet");
+        assert!(
+            rt_quiet
+                .store
+                .pending_notifications(10)
+                .expect("pending")
+                .is_empty(),
+            "免打扰窗口内不得投递通知"
+        );
+        // 建议本身仍然落库（界面照常可见）。
+        assert_eq!(
+            rt_quiet
+                .store
+                .list_suggestions("pending", 10)
+                .expect("suggestions")
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn hourly_cap_limits_published_notifications() {
+        let rt = runtime_with(ProactiveConfig {
+            enabled: true,
+            poll_interval_secs: 300,
+            quiet_hours: None,
+            max_notifications_per_hour: 1,
+            merge_digest: true,
+            mail_watch: vec![],
+        });
+        seed_suggestion(&rt, "a");
+        seed_suggestion(&rt, "b");
+        publish_pending_notifications(&rt, crate::util::now_ms()).expect("publish");
+        assert_eq!(
+            rt.store.pending_notifications(10).expect("pending").len(),
+            1,
+            "每小时上限只放行一条通知"
+        );
+        // 重复发布不产生新通知（dedupe_key 唯一）。
+        publish_pending_notifications(&rt, crate::util::now_ms()).expect("again");
+        assert_eq!(
+            rt.store.pending_notifications(10).expect("pending").len(),
+            1
+        );
     }
 }
 

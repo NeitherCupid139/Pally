@@ -322,7 +322,36 @@ const MIGRATIONS: &[&str] = &[
     );
     ALTER TABLE tasks ADD COLUMN model_profile TEXT;
     "#,
+    // v20：桌面通知 feed（P1.22）。CLI 决定「什么时候可以打扰」——
+    // 主动建议在免打扰窗口内只累积，窗口外且未超频率上限才写一行；
+    // 桌面按 `/v1/notifications/pending` 取、弹原生通知、再 ack。
+    // 通知不是正文：只存标题/短句与引用 id；不落 prompt / 回复 / 邮件正文。
+    r#"
+    CREATE TABLE IF NOT EXISTS notifications (
+        id          TEXT PRIMARY KEY,
+        dedupe_key  TEXT NOT NULL UNIQUE,
+        kind        TEXT NOT NULL,
+        ref_id      TEXT,
+        title       TEXT NOT NULL,
+        body        TEXT NOT NULL,
+        created_at  INTEGER NOT NULL,
+        ack_at      INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_notifications_pending
+        ON notifications(ack_at, created_at);
+    "#,
 ];
+
+/// 一条待投递通知（桌面 feed）。不含正文/密钥。
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Notification {
+    pub id: String,
+    pub kind: String,
+    pub ref_id: Option<String>,
+    pub title: String,
+    pub body: String,
+    pub created_at: i64,
+}
 
 impl Store {
     /// 去重表登记 + 建议落库（单事务：要么都成要么都不成）。
@@ -447,6 +476,113 @@ impl Store {
                 [since_ms],
                 |r| r.get::<_, i64>(0),
             )? as u32)
+        })
+    }
+    // ---------- 桌面通知 feed（v20） ----------
+
+    /// 写一条通知；`dedupe_key` 唯一（重复即静默跳过）。返回是否新插入。
+    pub fn insert_notification(
+        &self,
+        dedupe_key: &str,
+        kind: &str,
+        ref_id: Option<&str>,
+        title: &str,
+        body: &str,
+        now_ms: i64,
+    ) -> Result<bool> {
+        let id = format!("ntf_{}", uuid::Uuid::now_v7().simple());
+        self.with(|conn| {
+            let n = conn.execute(
+                "INSERT OR IGNORE INTO notifications
+                 (id, dedupe_key, kind, ref_id, title, body, created_at)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7)",
+                rusqlite::params![id, dedupe_key, kind, ref_id, title, body, now_ms],
+            )?;
+            Ok(n > 0)
+        })
+    }
+
+    /// 未 ack 的通知（旧→新；桌面按顺序弹）。
+    pub fn pending_notifications(&self, limit: usize) -> Result<Vec<Notification>> {
+        self.with(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT id, kind, ref_id, title, body, created_at
+                 FROM notifications WHERE ack_at IS NULL
+                 ORDER BY created_at ASC LIMIT ?1",
+            )?;
+            let rows = stmt
+                .query_map([limit as i64], |r| {
+                    Ok(Notification {
+                        id: r.get(0)?,
+                        kind: r.get(1)?,
+                        ref_id: r.get(2)?,
+                        title: r.get(3)?,
+                        body: r.get(4)?,
+                        created_at: r.get(5)?,
+                    })
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+    }
+
+    /// 标记通知已投递（桌面弹完才 ack）。重复 ack 幂等，返回本次影响行数。
+    pub fn ack_notifications(&self, ids: &[String], now_ms: i64) -> Result<usize> {
+        self.with_mut(|conn| {
+            let tx = conn.transaction()?;
+            let mut n = 0;
+            for id in ids {
+                n += tx.execute(
+                    "UPDATE notifications SET ack_at = ?1 WHERE id = ?2 AND ack_at IS NULL",
+                    rusqlite::params![now_ms, id],
+                )?;
+            }
+            tx.commit()?;
+            Ok(n)
+        })
+    }
+
+    /// 过去一小时已创建的通知条数（频率上限预算）。
+    pub fn recent_notification_count(&self, since_ms: i64) -> Result<u32> {
+        self.with(|conn| {
+            Ok(conn.query_row(
+                "SELECT COUNT(*) FROM notifications WHERE created_at >= ?1",
+                [since_ms],
+                |r| r.get::<_, i64>(0),
+            )? as u32)
+        })
+    }
+
+    /// 尚未投递通知的 pending 建议（免打扰窗口结束后补发用）。
+    pub fn unnotified_pending_suggestions(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<crate::proactive::Suggestion>> {
+        self.with(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT s.id, s.source, s.ext_id, s.title, s.detail, s.risk, s.reason,
+                        s.status, s.created_at
+                 FROM suggestions s
+                 LEFT JOIN notifications n ON n.dedupe_key = 'suggestion:' || s.id
+                 WHERE s.status = 'pending' AND n.id IS NULL
+                 ORDER BY s.created_at ASC LIMIT ?1",
+            )?;
+            let rows = stmt
+                .query_map([limit as i64], |r| {
+                    Ok(crate::proactive::Suggestion {
+                        id: r.get(0)?,
+                        source: r.get(1)?,
+                        ext_id: r.get(2)?,
+                        title: r.get(3)?,
+                        detail: r.get(4)?,
+                        risk: r.get(5)?,
+                        reason: r.get(6)?,
+                        status: r.get(7)?,
+                        created_at: r.get(8)?,
+                    })
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
         })
     }
 }
@@ -2813,5 +2949,56 @@ mod dag_cycle_tests {
         // 无关新节点不拒。
         let e = task(&store, "E");
         store.add_task_dep(&ids[3], &e, "fanout", now).expect("d→e");
+    }
+}
+
+#[cfg(test)]
+mod notification_tests {
+    use super::*;
+
+    #[test]
+    fn notifications_dedupe_pending_and_ack() {
+        let store = Store::in_memory().expect("memory store");
+        let now = 1_700_000_000_000i64;
+        assert!(store
+            .insert_notification(
+                "suggestion:s1",
+                "suggestion",
+                Some("s1"),
+                "新建议",
+                "来自 mail",
+                now,
+            )
+            .expect("insert"));
+        // 同一 dedupe_key 静默跳过。
+        assert!(!store
+            .insert_notification(
+                "suggestion:s1",
+                "suggestion",
+                Some("s1"),
+                "新建议",
+                "来自 mail",
+                now + 1,
+            )
+            .expect("dedupe"));
+        let pending = store.pending_notifications(10).expect("pending");
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].ref_id.as_deref(), Some("s1"));
+        assert_eq!(store.recent_notification_count(now - 1).expect("count"), 1);
+
+        let id = pending[0].id.clone();
+        assert_eq!(
+            store
+                .ack_notifications(std::slice::from_ref(&id), now + 2)
+                .expect("ack"),
+            1
+        );
+        assert_eq!(
+            store
+                .ack_notifications(std::slice::from_ref(&id), now + 3)
+                .expect("idempotent"),
+            0
+        );
+        assert!(store.pending_notifications(10).expect("empty").is_empty());
     }
 }

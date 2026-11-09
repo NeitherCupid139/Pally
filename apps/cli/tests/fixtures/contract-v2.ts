@@ -11,6 +11,7 @@
 //   GET  /v1/audit/list
 //   GET  /v1/sync/events | /v1/sync/latest   POST /v1/sync/ack
 //   GET  /v1/suggest/list    POST /v1/suggest/decide
+//   GET  /v1/notifications/pending   POST /v1/notifications/ack   （原生专用）
 //   GET  /v1/usage
 //   GET  /v1/plugins
 //   GET  /v1/resources
@@ -269,6 +270,12 @@ export interface SyncAcked {
  *   GET  /v1/suggest/list?limit=             -> SuggestionView[]
  *   POST /v1/suggest/decide { id, decision } -> SuggestDecided
  *        accept 建任务（R2+ 照常停审批闸门）；dismiss 忽略。原生专用。
+ *
+ * 桌面通知 feed（P1.22；免打扰/频率由 CLI 判定，原生专用）：
+ *   GET  /v1/notifications/pending?limit= -> { notifications: NotificationView[] }
+ *   POST /v1/notifications/ack { ids }     -> { acked: number }
+ *        NotificationView = { id, kind, ref_id, title, body, created_at }
+ *        ack 表示宿主已弹通知；重复 ack 幂等。
  *
  * export interface SuggestionView {
  *   id: string; source: string; ext_id: string

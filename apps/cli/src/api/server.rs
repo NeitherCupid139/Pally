@@ -182,6 +182,8 @@ impl Server {
             .route("/v1/sync/ack", post(sync_ack))
             .route("/v1/suggest/list", get(suggest_list))
             .route("/v1/suggest/decide", post(suggest_decide))
+            .route("/v1/notifications/pending", get(notifications_pending))
+            .route("/v1/notifications/ack", post(notifications_ack))
             .route("/v1/federation/send", post(federation_send))
             .route("/v1/federation/inbox", get(federation_inbox))
             .route("/v1/federation/deliver", post(federation_deliver))
@@ -1235,6 +1237,43 @@ async fn suggest_list(
 ///
 /// **外部事件不能直接触发 R2/R3 工具**（PRD §7.2）：accept 只创建任务
 /// （queued），任务执行照常过策略引擎——R2+ 停在 `waiting_approval`。
+/// `notifications.pending`：桌面待投递通知（原生专用；模块拿不到）。
+///
+/// 免打扰与频率上限已在 `proactive.rs` 落库时判定，这里只读。
+async fn notifications_pending(
+    _auth: NativeOnly,
+    State(st): State<Arc<ApiState>>,
+    Query(q): Query<LimitQuery>,
+) -> ApiResult {
+    let limit = q.limit.unwrap_or(20).clamp(1, 200);
+    let list = db({
+        let store = st.runtime.store.clone();
+        move || store.pending_notifications(limit)
+    })
+    .await?;
+    api_ok(serde_json::json!({ "notifications": list }))
+}
+
+#[derive(serde::Deserialize)]
+struct AckNotifications {
+    ids: Vec<String>,
+}
+
+/// `notifications.ack`：桌面弹完通知后确认投递；重复 ack 幂等。
+async fn notifications_ack(
+    _auth: NativeOnly,
+    State(st): State<Arc<ApiState>>,
+    Json(req): Json<AckNotifications>,
+) -> ApiResult {
+    let acked = db({
+        let store = st.runtime.store.clone();
+        let ids = req.ids.clone();
+        move || store.ack_notifications(&ids, crate::util::now_ms())
+    })
+    .await?;
+    api_ok(serde_json::json!({ "acked": acked }))
+}
+
 async fn suggest_decide(
     _auth: NativeOnly,
     State(st): State<Arc<ApiState>>,
@@ -2916,6 +2955,7 @@ pub fn contract_skeleton() -> &'static str {
 //   GET  /v1/audit/list
 //   GET  /v1/sync/events | /v1/sync/latest   POST /v1/sync/ack
 //   GET  /v1/suggest/list    POST /v1/suggest/decide
+//   GET  /v1/notifications/pending   POST /v1/notifications/ack   （原生专用）
 //   GET  /v1/usage
 //   GET  /v1/plugins
 //   GET  /v1/resources
@@ -3174,6 +3214,12 @@ export interface SyncAcked {
  *   GET  /v1/suggest/list?limit=             -> SuggestionView[]
  *   POST /v1/suggest/decide { id, decision } -> SuggestDecided
  *        accept 建任务（R2+ 照常停审批闸门）；dismiss 忽略。原生专用。
+ *
+ * 桌面通知 feed（P1.22；免打扰/频率由 CLI 判定，原生专用）：
+ *   GET  /v1/notifications/pending?limit= -> { notifications: NotificationView[] }
+ *   POST /v1/notifications/ack { ids }     -> { acked: number }
+ *        NotificationView = { id, kind, ref_id, title, body, created_at }
+ *        ack 表示宿主已弹通知；重复 ack 幂等。
  *
  * export interface SuggestionView {
  *   id: string; source: string; ext_id: string

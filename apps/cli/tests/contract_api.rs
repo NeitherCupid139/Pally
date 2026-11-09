@@ -672,3 +672,85 @@ async fn asr_endpoints_shape_and_config_gate() {
     assert_eq!(status, 409, "{v}");
     assert_eq!(v["error"]["code"], "asr_not_configured", "{v}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn notifications_pending_is_native_only_and_ack_is_idempotent() {
+    let (rt, addr, _tmp) = serve().await;
+    let token = rt.instance_token.clone();
+    rt.store
+        .insert_notification(
+            "suggestion:s1",
+            "suggestion",
+            Some("s1"),
+            "新建议",
+            "来自 mail",
+            1_700_000_000_000,
+        )
+        .expect("insert notification");
+
+    // 模块直连（无 native 头）→ 403；桌面宿主带原生头可读。
+    let (status, v) = http(
+        &addr,
+        "GET",
+        "/v1/notifications/pending",
+        &token,
+        None,
+        false,
+    )
+    .await;
+    assert_eq!(status, 403, "{v}");
+    assert_eq!(v["error"]["code"], "native_only", "{v}");
+
+    let (status, v) = http(
+        &addr,
+        "GET",
+        "/v1/notifications/pending",
+        &token,
+        None,
+        true,
+    )
+    .await;
+    assert_eq!(status, 200, "{v}");
+    let list = v["data"]["notifications"].as_array().expect("array");
+    assert_eq!(list.len(), 1, "{v}");
+    let id = list[0]["id"].as_str().expect("id").to_string();
+
+    let body = serde_json::json!({ "ids": [id.clone()] });
+    let (status, v) = http(
+        &addr,
+        "POST",
+        "/v1/notifications/ack",
+        &token,
+        Some(&body),
+        true,
+    )
+    .await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["data"]["acked"], 1, "{v}");
+
+    // 重复 ack 幂等，pending 为空。
+    let (status, v) = http(
+        &addr,
+        "POST",
+        "/v1/notifications/ack",
+        &token,
+        Some(&body),
+        true,
+    )
+    .await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["data"]["acked"], 0, "{v}");
+    let (_, v) = http(
+        &addr,
+        "GET",
+        "/v1/notifications/pending",
+        &token,
+        None,
+        true,
+    )
+    .await;
+    assert!(
+        v["data"]["notifications"].as_array().unwrap().is_empty(),
+        "{v}"
+    );
+}
