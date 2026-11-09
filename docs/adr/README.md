@@ -42,6 +42,7 @@ NSH 指 [nsh.dev](https://nsh.dev/) 的 Native Shell。
 | [ADR-0024](ADR-0024-cloud-asr-providers.md) | 语音识别走云端多 Provider（用户自带 Key），本地 SenseVoice 移除 | 已采纳 | `AGENT_RUNTIME.md` §6.6；`apps/cli/src/asr/`；`apps/desktop/src/asr.rs`、`bridge.rs`；`shared/ui/src/components/Settings.tsx` |
 | [ADR-0026](ADR-0026-map-host-webview.md) | 地图卡平移 / 缩放走宿主 WKWebView（vendored Leaflet 页面，探针分流 + TSX 兜底）；扩展 ADR-0018 的 WKWebView 适用面 | 已采纳 | `apps/desktop/src/mapview.rs`、`src/map_page/`；`shared/components/src/kit/kit-map.tsx`；铁律 7；COMPAT C-92 |
 | [ADR-0027](ADR-0027-grokbot-expression-avatars.md) | 助理头像改 GrokBot 表情脸：12 张空白脸肖像 + 20 套眼廓，动物头像管线删除 | 已采纳 | `shared/components/src/kit/grok-face*.ts(x)`；`shared/ui/src/components/Avatar.tsx`、`FacePicker.tsx`、`ExpressionPicker.tsx`；`shared/ui/COMPAT.md` C-93；ADR-0025 |
+| [ADR-0028](ADR-0028-desktop-updater-sparkle.md) | 桌面应用更新走 Sparkle 2（EdDSA appcast，不自研替换逻辑） | 已采纳 | `TECH_STACK.md` §2；`DEPLOYMENT.md` §4.2；`apps/desktop/scripts/fetch-sparkle.sh`、`release.sh` |
 
 `0008` 为空号，不再分配。
 

@@ -457,6 +457,22 @@ v16→v18：原表主键只有 `recorded_at`，多指标会同刻度相撞，且
 
 「跟随全局默认」（未指派）不走本表：全局默认仍是 config.toml 三行 + 运行时覆盖 + 主 Key 槽（`model-api-key`），解析路径零变化。
 
+### 3.17 `notifications`（v20）
+
+桌面通知 feed。**投递时机是业务判定**：主动建议在免打扰窗口内只累积；窗口外且未超 `max_notifications_per_hour` 才写一行。桌面只取未 ack 的行并弹原生通知，不自行判断作息。
+
+| 列 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | `TEXT PRIMARY KEY` | `ntf_<uuid>` |
+| `dedupe_key` | `TEXT NOT NULL UNIQUE` | 幂等键：本轮为 `suggestion:<id>` |
+| `kind` | `TEXT NOT NULL` | `suggestion`（审批/任务通知当前由桌面快照 diff 产生） |
+| `ref_id` | `TEXT` | 关联对象 id（建议 id） |
+| `title` / `body` | `TEXT NOT NULL` | 短句；不落 prompt / 回复 / 邮件正文 |
+| `created_at` | `INTEGER NOT NULL` | 写入时间（epoch 毫秒） |
+| `ack_at` | `INTEGER` | 宿主已弹通知的时间；NULL = 待投递 |
+
+索引：`idx_notifications_pending ON notifications(ack_at, created_at)`。该表是投递状态，不进入 `pally port export/import` 的业务表快照。
+
 ## 4. 事件模型
 
 ### 4.1 字段与不变量
@@ -523,7 +539,7 @@ v16→v18：原表主键只有 `recorded_at`，多指标会同刻度相撞，且
 - **向前兼容**：旧库能跑到新版本；读取侧对未知状态**报错而非静默降级**（如 `TaskState::parse`
   遇到未知值返回错误）。
 - **不支持隐式降级**：不支持用新版本二进制打开的库回退到旧版本；也不做自动 down-migration。
-- **当前版本**：`MIGRATIONS.len() == 19` → `user_version = 19`。`Store::schema_version()` 返回该值。
+- **当前版本**：`MIGRATIONS.len() == 20` → `user_version = 20`。`Store::schema_version()` 返回该值。
 - **列级补齐守卫**：`migrate()` 末尾的 `ensure_column` 按 `PRAGMA table_info` 判存在性后补
   `ALTER TABLE … ADD COLUMN`（幂等，缺列才补），当前只覆盖 `federation_inbox.read_at`。
   **新加列的正道是追加一条 `ALTER TABLE … ADD COLUMN` 迁移**，不要往 `ensure_column` 里堆。

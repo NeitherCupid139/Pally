@@ -33,7 +33,7 @@
 ### 2.1 监听与地址
 
 - 载体：**最薄的 HTTP/JSON**（axum 0.7）。路由前缀固定 `/v1`，全部路由定义在 `apps/cli/src/api/server.rs` 的 `Server::router`。
-- 仅 **loopback**：`Config::validate` 硬拒以 `0.0.0.0` 或 `[::]` 开头的地址（`PRD.md` §6.3「本地 API 暴露面」：默认只监听 loopback / UDS）。违反时报 `本地 API 禁止监听公网地址（PRD §6.3：仅 loopback；UDS 未实现）`。
+- 仅 **loopback**：`Config::validate_bind` 白名单只允许 `127.0.0.0/8`、`::1`、`localhost`（UDS 路径保留；PRD §6.3 允许的 UDS 仍未实现）。`pally serve --bind` 覆盖后再校验一次。非 loopback 地址 / DNS 域名报 `本地 API 只允许 loopback（127.0.0.0/8、::1、localhost）；UDS 未实现`。
 - 监听地址来自 `Config.bind`（`apps/cli/src/config.rs`）：
   - **内置默认值 `127.0.0.1:0`** —— `:0` 表示端口由内核分配，**实际端口在启动后才确定**，写在发现文件里。
   - 覆盖优先级：命令行 `pally serve --bind <addr>` > `~/.pally/config.toml` 的 `bind` > 环境变量 `PALLY_BIND` > 内置默认值（`Config::load` 先读环境变量、再由 `load_file` 覆盖，`serve::run` 最后用 `--bind` 覆盖）。
@@ -165,6 +165,7 @@ sequenceDiagram
 | `audit.*` | `GET /v1/audit/list` | 只读，按任务内 `seq` 升序 |
 | `sync.*` | `GET /v1/sync/events`（返回 `after` / `next_position` / 每事件 `position`）、`GET /v1/sync/latest`（最新 `event_id`，**探测用**）、`POST /v1/sync/ack`（ack 的是**全局 `position`**，兼容旧字段名 `seq`） | 游标是全局位置而非任务内 `seq`；`latest` 用于「没变就不重拉」的轻量探测（`events?limit=1` 给的是最旧一条） |
 | `suggest.*` | `GET /v1/suggest/list`、`POST /v1/suggest/decide` | 主动服务；`decide` 原生专用（`accept` 只建任务，R2+ 照常停审批闸门） |
+| `notifications.*` | `GET /v1/notifications/pending`、`POST /v1/notifications/ack` | 桌面待投递通知（原生专用）。免打扰 / 频率上限在 CLI 落库时判定；`ack` 只表示宿主已弹通知，重复幂等。 |
 | `federation.*` | `POST /v1/federation/send`（投递到对端隧道，未送达入待发队列）、`POST /v1/federation/deliver`（对端 agent 收信：验投递证明 → 解密 → 白名单校验 → 落箱）、`GET /v1/federation/inbox`、`POST /v1/federation/mark-read`（只标已读不删数据）、`GET /v1/federation/peers`（对端 + 有效规则）、`POST /v1/federation/share`（多接收方逐字段授权判定 + 尝试投递） | `send` / `mark-read` / `share` 原生专用；`deliver` **不走 IPC token**——用发送方联邦私钥签的投递证明（Attestation），接收方以已登记公钥验签 |
 | `usage` | `GET /v1/usage` | 用量记账：按 provider+model 聚合，只含数字与模型标识 |
 | `plugins` | `GET /v1/plugins`（已装插件 + 功能开关；`features` 只影响壳 / UI 展示，不参与判定；开源发行版为空） | 契约 v2 加法（ADR-0014） |
@@ -191,6 +192,8 @@ sequenceDiagram
 | `POST /v1/device/revoke` | 是 | `device_revoke` |
 | `POST /v1/device/pubkey` | 是 | `device_set_pubkey` |
 | `POST /v1/suggest/decide` | 是 | `suggest_decide` |
+| `GET /v1/notifications/pending` | 是 | `notifications_pending` |
+| `POST /v1/notifications/ack` | 是 | `notifications_ack` |
 | `GET /v1/model/import/scan` | 是 | `model_import_scan` |
 | `POST /v1/model/import/apply` | 是 | `model_import_apply` |
 | `POST /v1/federation/send` | 是 | `federation_send` |
@@ -595,6 +598,19 @@ CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息�
 
 `POST /v1/suggest/decide`（需鉴权 **+ 原生专用**）——请求 `{ "id": "...", "decision": "accept" | "dismiss" }`；其他取值 `400 bad_decision`。响应 `{ id, status, task? }`：`accept` 只建 `queued` 任务（R2+ 照常停审批闸门），任务创建失败为 `500 task_create`；建议不存在或已决定 → `404 not_found`。
 
+#### 6.3.11.1 `notifications.*`
+
+`GET /v1/notifications/pending?limit=<n>`（需鉴权 **+ 原生专用**）——桌面待投递通知，`limit` 缺省 20 且钳到 1–200。响应：
+
+```json
+{ "status": "ok", "schema_version": 1, "data": {
+  "notifications": [ { "id": "ntf_...", "kind": "suggestion", "ref_id": "sug_...",
+                       "title": "新建议", "body": "来自 mail",
+                       "created_at": 1761000000000 } ] } }
+```
+
+`POST /v1/notifications/ack`（需鉴权 **+ 原生专用**）——请求 `{ "ids": ["ntf_..."] }`；宿主弹完通知后确认，响应 `{ "acked": 1 }`。重复 ack 幂等；`pending` 只返回 `ack_at IS NULL` 的行。免打扰窗口、每小时上限、建议投递时机全部在 `apps/cli/src/proactive.rs` 判定；壳不做业务判断。
+
 #### 6.3.12 `federation.*`
 
 | 端点 | 鉴权 | 请求 | 响应 |
@@ -702,7 +718,7 @@ flowchart LR
 
 | 事件 | 载荷 | 说明 |
 | --- | --- | --- |
-| `snapshot` | `{ tasks, approvals, suggestions, federation_inbox, federation_peers, mail, reminders, calendar, resources, deliverables, account, connectors }` | **十二段快照**：`tasks` 走 `task/list`（桌面加 `?brief=1`，iOS 取全量），`approvals` 走 `approval/list?id=%`，`connectors` 走 `GET /v1/connectors`（只带授权状态，不探测），`account` 走 `account/session`，`deliverables` 走 `deliverables?limit=`；前两段失败即整份失败，其余为可选段（失败退化为 `null`，不影响整份快照） |
+| `snapshot` | `{ tasks, approvals, suggestions, notifications, federation_inbox, federation_peers, mail, reminders, calendar, resources, deliverables, account, connectors }` | **十三段快照（桌面）**：`tasks` 走 `task/list`（桌面加 `?brief=1`，iOS 取全量），`approvals` 走 `approval/list?id=%`，`notifications` 走 `notifications/pending`（原生专用），`connectors` 走 `GET /v1/connectors`，`account` 走 `account/session`，`deliverables` 走 `deliverables?limit=`；前两段失败即整份失败，其余为可选段（失败退化为 `null`）。iOS 仍为十二段（通知 backlog）。 |
 | `heartbeat` | 毫秒时间戳字符串 | 轮询探测成功但没有新快照（空闲）时由宿主发出；模块只更新「最近在线时刻」，让 8s 存活判定区分空闲与掉线 |
 | `modelImports` | `ModelImportCandidate[]` | 模型候选（**不含密钥**，只有 `has_key`） |
 | `modelImportDone` | `{ "ok": boolean, "id": string, "provider"?: string, "model"?: string, "error"?: string }` | 一次导入的结果（桌面壳当前只回 `ok` / `id` / `error`） |
@@ -715,7 +731,7 @@ flowchart LR
 - `LiveApproval`：`id`、`task_id`、`action`、`resource`、`risk`、`requires_second_factor`、`expires_at`，对应 `approval.list` 行的子集。
 - `ModelImportCandidate` 字段同 §6.3.7。
 - 收到至少一次 `snapshot` 后，模块置 `bridgeOnline = true`；之后 `heartbeat` 也会推进 `lastSnapshotAt`（不是数据快照）。空数组表示「CLI 没跑或没任务」。
-- 轮询节奏：桌面壳 **2s** 一次，先打 `GET /v1/sync/latest` 做探测，`event_id` 未变就不重拉十二段并发 `heartbeat`（CLI 缺席时退避到 10s 封顶）；iOS 壳 `Timer` 2s，同样先探测 `sync/latest`，事件表为空时只拉一次全量，空闲时发 `heartbeat`。
+- 轮询节奏：桌面壳 **2s** 一次，先打 `GET /v1/sync/latest` 做探测，`event_id` 未变就不重拉十三段并发 `heartbeat`（CLI 缺席时退避到 10s 封顶）；iOS 壳 `Timer` 2s，同样先探测 `sync/latest`，事件表为空时只拉一次全量，空闲时发 `heartbeat`。
 - 桌面壳在建议决定后还会 `emit("suggestDecided", {ok, id, error})`；模块当前未在事件声明里列出该事件。
 
 ### 9.2 命令（模块 → 宿主）
@@ -737,6 +753,7 @@ flowchart LR
 | `fedShare` | `{ peers, fields, ttl? }` | `POST /v1/federation/share`（原生专用头），结果（实际发出 / 被跳过字段）经 `fedShareResult` 回模块 |
 | `settingsApi` | `{ requestId, op, body? }` | 设置页 MCP / 技能配置：`op` 为 `mcp.list` / `mcp.save` / `mcp.remove` / `mcp.test` / `skills.list` / `skills.save` / `skills.remove` / `skills.toggle` 之一，宿主映射到 §5 对应端点（`GET` 或 `POST`，带原生头）；结果经 `settingsResult` 回模块。未知 op 直接回 `ok:false` |
 | `previewArtifact` | `{ path }` 或 `{ url }`（互斥） | **宿主原生**打开产物预览。文件模式：校验绝对路径 canonicalize 后落在 `GET /v1/resources` 的 `data.storage.work_dir` 内、普通文件、扩展名 `.html`/`.htm`、≤ 20 MiB，然后原生 WKWebView（macOS 独立窗口 / iOS 模态）载入，只授予该文件所在目录读权限并拒绝一切非 `file:` 导航。URL 模式（本地 dev server，ADR-0019）：只收 `http` + 字面回环地址（`127.0.0.1` / `[::1]`）+ 显式端口（1–65535）、无 userinfo，载入只放行与目标 origin 完全一致的导航。失败只记宿主日志，**无回执**；模块不校验、不读文件 |
+| `openExternal` | `{ url }` | 宿主白名单外链：`apps/desktop/src/external.rs` 校验 scheme（`https` / `message` / `music` / `ical` / `x-apple-reminderkit` / `notes` / `photos-redirect`）、长度、无 userinfo，再 `NSWorkspace.openURL`；拒绝 `file:` / `javascript:` / `data:` / `http:`。失败只记宿主日志 |
 
 **硬约束**（`ARCHITECTURE.md` §2.4.1）：`approval.*` / `secret.*` / `model.import.apply` 的**决定与密钥**只在宿主原生路径与 CLI 之间流动；桥只转发**数据与意图**。`createTask` / `decideApproval` 的命令参数形状由宿主壳约定，桥只透传（`shared/ui` 不解释业务）。
 

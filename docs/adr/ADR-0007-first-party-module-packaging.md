@@ -46,7 +46,7 @@
 | macOS（`apps/desktop`） | `build.rs` 调 `nsh build shared/ui --release --out $OUT_DIR/nsh`（另有 `apps/gallery` → `$OUT_DIR/nsh-gallery`），`main.rs` / `gallery.rs` 用 `Bundle::bytecode(include_bytes!(…/bundle.nshc))` 加载；`grant` 由 `include_str!("shared/host-capabilities.json")` 注入 `Policy::granted` | `PackageTrust::open` → `load_downloaded`：`~/Library/Application Support/Pally/packages/*.nshpkg` 里最新一个，验签通过则优先运行；否则回退内嵌模块（签名是增强项，不是启动前提） |
 | iOS（`apps/mobile`） | `scripts/sync.sh` 调同一条 `nsh build` 命令，产物进 `Pally/nsh/` 与 `Pally/nsh-gallery/`（folder reference，随 `.app` 打包）；`HomeViewController` / `GalleryViewController` 读资源里的 `bundle.js`，grant 读 `sync.sh` 拷入的 `host-capabilities.json` | `TrustedPackages.openDownloaded()`：`Application Support/Pally/packages/*.nshpkg`，`NshTrust` 验签后 `app.run(pkg)`；失败回退内置模块 |
 
-- 模块清单：`shared/ui/nsh.json`（`id: dev.pally.app`、`version 1.0.0`、`capabilities` 含 `clipboard` 与 `openUrl.schemes`：`https` / `message` / `music` / `ical` / `x-apple-reminderkit` / `notes` / `photos-redirect`）、
+- 模块清单：`shared/ui/nsh.json`（`id: dev.pally.app`、`version 1.0.0`、`capabilities` 含 `clipboard` 与 `network`；**不含 `openUrl`**——外链走宿主 `openExternal`）、
   `apps/gallery/nsh.json`（`id: dev.pally.gallery`、`version 0.2.0`）。
 - 声明与授予是**两者都放行**（`nsh-core` 的 `Access::each`）。`nsh build` 同时写出 `capabilities.json`（来自 `nsh.json` 的 `capabilities`）与 `app.json`（`id`）：
   iOS 的 `loadBundle` 把同目录的 `capabilities.json` 读成模块声明；macOS 侧走 `Bundle::bytecode` + `Policy { granted }`，
@@ -56,11 +56,10 @@
   iOS 侧由 `sync.sh` 拷贝、macOS 侧 `include_str!` 编译进二进制。
 - 画廊窗口是另一条加载路径：iOS `GalleryViewController` 授予 `{ "network": { "hosts": [] } }`；
   macOS `gallery.rs` 不改 `Policy`（用默认值）。画廊不进生产路径。
-- **已知缺口**：宿主 grant 未列 `openUrl`，而 `shared/ui` 调用 `openUrl`（`nsh.json` 也声明了 schemes）；
-  按 NSH「声明 ∩ 授予」语义（`nsh-core` 的 `Access::each`）该调用当前被拒（`openUrl: … are not granted`）。
-  修复在宿主侧：把用到的 scheme 加进 `shared/host-capabilities.json`（模块自解不了），
-  或把外链收敛到宿主原生入口；注意 `apps/desktop/src/main.rs` 的 `grant_tests` 目前把 `openUrl` 钉成「必须缺席」，
-  改动须同时更新该断言。
+- **外链缺口已收口**：`shared/ui` 调用宿主 `openExternal`（`shared/ui/src/bridge.tsx`），
+  macOS 由 `apps/desktop/src/external.rs` 做 scheme 白名单后调 `NSWorkspace`；
+  `shared/host-capabilities.json` 仍不含 `openUrl`，`grant_tests` 继续断言它缺席。
+  iOS 尚未处理 `openExternal`（移动端 backlog），不改变本 ADR 的权限结论。
 
 ## 备选与否决理由
 

@@ -235,8 +235,9 @@ iOS 由 `apps/mobile/scripts/sync.sh` 拷同一份进应用资源）。当前内
 `127.0.0.1` / `localhost` / `::1`。
 
 后果（源码级）：`nsh-core` 的 `Access::each` 取「声明 ∩ 授予」，未授予的 scheme 会被
-`deny` → `access_denied`。因此 `shared/ui` 里对 `openUrl` 的调用当前被拒——这是已知缺口
-（见 `adr/ADR-0007` 与 `shared/ui/COMPAT.md`）。
+`deny` → `access_denied`。`shared/ui` 已移除 `openUrl` 声明，外链改走宿主
+`openExternal` 命令：`apps/desktop/src/external.rs` 做 scheme 白名单后调 `NSWorkspace`，
+不把 `openUrl` 能力授予模块（ADR-0007）。
 
 `webview` 缺席是刻意的（ADR-0018）：产物预览由宿主原生 WKWebView 承担，模块**没有**浏览器能力；
 预览校验与导航策略也只在宿主侧，模块发一条 `previewArtifact` 命令即可，失败不回 UI。
@@ -304,8 +305,7 @@ biometrics     · keychain       · deepLink    · updater
   `ApprovalsViewController` / `SecretsViewController`（R3 走 LocalAuthentication 二次认证）。
 - 平台能力缺失时必须**显式降级**，不允许静默失败。
 
-当前已落地的宿主能力是审批/密钥原生面板与本机 IPC（含 Relay 回退）；通知、后台、
-推送、文件、生物识别（除 R3 二次认证外）、deepLink、updater 尚无实现。
+当前已落地：审批 / 密钥原生面板、本机 IPC（含 Relay 回退）、macOS 原生通知 + Dock 徽标、菜单栏托盘 / 关窗驻留、单实例、`openExternal` 外链、Sparkle 更新接线（ADR-0028）。后台、APNs 推送、文件选择器、deepLink、iOS 通知仍无实现（移动端 backlog）。
 
 ---
 
