@@ -81,9 +81,10 @@ test("对话页助理弹层只保留详情，不再有时间线", async () => {
 
   // 桌面侧栏也有一个 Alex 条目；顶栏那枚才是助理详情弹层。
   await app.press("Alex >> nth=1")
-  await app.waitFor("职能职责")
+  await app.waitFor("执行记录")
   const texts = app.texts().join(" ")
-  expect(texts.includes("职能职责")).toBe(true)
+  expect(texts.includes("执行记录")).toBe(true)
+  expect(texts.includes("当前空闲")).toBe(true)
   expect(texts.includes("时间线")).toBe(false)
 })
 
