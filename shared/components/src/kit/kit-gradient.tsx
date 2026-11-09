@@ -594,26 +594,54 @@ const DEMO_CARD: ViewStyle = {
 	alignItems: "center",
 };
 
-/** 画廊示例：一块背景舞台 + 极缓慢漂移 / 静止两档。 */
+/** 画廊示例：五档背景同页切换 + 极缓慢漂移 / 静止两档。 */
+const DEMO_VARIANTS: {
+	id: GradientVariant;
+	label: string;
+	tagline: string;
+	ink: string;
+	inkSoft: string;
+}[] = [
+	{ id: "iridescence", label: "粉彩虹光", tagline: "Pastel Iridescence", ink: "#434366", inkSoft: "rgba(67,67,102,0.72)" },
+	{ id: "softGlow", label: "柔光渐变", tagline: "Soft Glow", ink: "#2f3d57", inkSoft: "rgba(47,61,87,0.72)" },
+	{ id: "mintOrange", label: "薄荷暖橙", tagline: "Mint & Amber", ink: "#4a5240", inkSoft: "rgba(74,82,64,0.72)" },
+	{ id: "spectral", label: "柔光色散", tagline: "Soft Dispersion", ink: "#4c4a52", inkSoft: "rgba(76,74,82,0.72)" },
+	{ id: "iridescentGlow", label: "虹彩柔光", tagline: "Iridescent Glow", ink: "#554768", inkSoft: "rgba(85,71,104,0.72)" },
+];
+
 export function GradientBackgroundDemo() {
+	const current = signal<GradientVariant>("iridescence");
 	const moving = signal(!reduceMotion());
-	const stage = (animated: boolean) => (
-		<GradientBackground height={DEMO_STAGE} radius={20} animated={animated}>
+	const stage = (v: (typeof DEMO_VARIANTS)[number], animated: boolean) => (
+		<GradientBackground height={DEMO_STAGE} radius={20} variant={v.id} animated={animated}>
 			<View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}>
 				<View style={DEMO_CARD}>
-					<Text style={{ fontSize: 22, fontWeight: "600", color: "#434366" }}>渐变背景</Text>
-					<Text style={{ fontSize: 13, color: "rgba(67,67,102,0.72)" }}>
-						Pastel Iridescence
-					</Text>
+					<Text style={{ fontSize: 22, fontWeight: "600", color: v.ink }}>{v.label}</Text>
+					<Text style={{ fontSize: 13, color: v.inkSoft }}>{v.tagline}</Text>
 				</View>
 			</View>
 		</GradientBackground>
 	);
 	return (
 		<View style={{ gap: 12, alignSelf: "stretch" }}>
-			<If when={moving()} else={stage(false)}>
-				{stage(true)}
-			</If>
+			<View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+				{DEMO_VARIANTS.map((v) => (
+					<StyledButton
+						label={v.label}
+						size="sm"
+						variant={current() === v.id ? 0 : 1}
+						onPress={() => current.set(v.id)}
+					/>
+				))}
+			</View>
+			{/* variant / animated 都是挂载时求值：切换档位或漂移档都整块重挂载。 */}
+			{DEMO_VARIANTS.map((v) => (
+				<If when={current() === v.id}>
+					<If when={moving()} else={stage(v, false)}>
+						{stage(v, true)}
+					</If>
+				</If>
+			))}
 			<View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
 				<StyledButton
 					label={moving() ? "静止" : "漂移"}
@@ -627,61 +655,5 @@ export function GradientBackgroundDemo() {
 				</Text>
 			</View>
 		</View>
-	);
-}
-
-/** 画廊示例：柔光渐变档（原 shader 没有时间项，这里保持静止）。 */
-export function SoftGlowDemo() {
-	return (
-		<GradientBackground height={DEMO_STAGE} radius={20} variant="softGlow" animated={false}>
-			<View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}>
-				<View style={DEMO_CARD}>
-					<Text style={{ fontSize: 22, fontWeight: "600", color: "#2f3d57" }}>柔光渐变</Text>
-					<Text style={{ fontSize: 13, color: "rgba(47,61,87,0.72)" }}>Soft Glow</Text>
-				</View>
-			</View>
-		</GradientBackground>
-	);
-}
-
-/** 画廊示例：薄荷暖橙档（原 shader 同样没有时间项）。 */
-export function MintOrangeDemo() {
-	return (
-		<GradientBackground height={DEMO_STAGE} radius={20} variant="mintOrange" animated={false}>
-			<View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}>
-				<View style={DEMO_CARD}>
-					<Text style={{ fontSize: 22, fontWeight: "600", color: "#4a5240" }}>薄荷暖橙</Text>
-					<Text style={{ fontSize: 13, color: "rgba(74,82,64,0.72)" }}>Mint & Amber</Text>
-				</View>
-			</View>
-		</GradientBackground>
-	);
-}
-
-/** 画廊示例：柔光色散档（原 shader 没有时间项；织纹与颗粒按需求去掉）。 */
-export function SpectralDemo() {
-	return (
-		<GradientBackground height={DEMO_STAGE} radius={20} variant="spectral" animated={false}>
-			<View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}>
-				<View style={DEMO_CARD}>
-					<Text style={{ fontSize: 22, fontWeight: "600", color: "#4c4a52" }}>柔光色散</Text>
-					<Text style={{ fontSize: 13, color: "rgba(76,74,82,0.72)" }}>Soft Dispersion</Text>
-				</View>
-			</View>
-		</GradientBackground>
-	);
-}
-
-/** 画廊示例：虹彩柔光档（原 shader 没有时间项；织纹与颗粒按需求去掉）。 */
-export function IridescentGlowDemo() {
-	return (
-		<GradientBackground height={DEMO_STAGE} radius={20} variant="iridescentGlow" animated={false}>
-			<View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}>
-				<View style={DEMO_CARD}>
-					<Text style={{ fontSize: 22, fontWeight: "600", color: "#554768" }}>虹彩柔光</Text>
-					<Text style={{ fontSize: 13, color: "rgba(85,71,104,0.72)" }}>Iridescent Glow</Text>
-				</View>
-			</View>
-		</GradientBackground>
 	);
 }

@@ -103,7 +103,6 @@ import {
 	ScrollShadowDemo,
 	SliderDemo,
 } from "../../../shared/components/src/kit/kit-controls";
-import { BotDemo } from "../../../shared/components/src/kit/kit-bot";
 import { ChartDemo } from "../../../shared/components/src/kit/kit-charts";
 import { CelebrationDemo, FlashcardDemo, TimerDemo } from "../../../shared/components/src/kit/kit-interactive";
 import { FocusTimeDemo } from "../../../shared/components/src/kit/kit-focus";
@@ -117,9 +116,8 @@ import { CarouselDemo as TurntableDemo } from "./Carousel";
 import { ContextMeterDemo } from "./ContextMeter";
 import { DynamicIslandDemo } from "./DynamicIsland";
 import { EmojiReactionsDemo } from "./EmojiReactions";
-import { StatusPickerDemo } from "./StatusPicker";
 import { ProgBotDemo } from "./ProgBot";
-import { MagneticSelectDemo } from "./MagneticSelect";
+import { MagneticSelectDemo } from "../../../shared/components/src/kit/kit-magnetic-select";
 import { OneTimeCodeDemo } from "./OneTimeCode";
 import { StepPlayerDemo } from "./StepPlayer";
 import { WeatherCardDemo } from "./WeatherCardDemo";
@@ -127,13 +125,7 @@ import { StockCardDemo } from "./StockCardDemo";
 import { SnapshotToolbarDemo } from "./SnapshotToolbarDemo";
 import { BoardingPassDemo } from "./BoardingPassDemo";
 import { JapaneseReceiptDemo } from "./JapaneseReceiptDemo";
-import {
-	GradientBackgroundDemo,
-	IridescentGlowDemo,
-	MintOrangeDemo,
-	SoftGlowDemo,
-	SpectralDemo,
-} from "../../../shared/components/src/kit/kit-gradient";
+import { GradientBackgroundDemo } from "../../../shared/components/src/kit/kit-gradient";
 
 // ---------------------------------------------------------------------------
 // Button（kit-button / m-button 共用）
@@ -666,8 +658,6 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	"dynamic-island": DynamicIslandDemo,
 	// ---- Emoji reactions ----
 	"emoji-reactions": EmojiReactionsDemo,
-	// ---- Status picker ----
-	"status-picker": StatusPickerDemo,
 	// ---- ProgBot（程序化头像引擎） ----
 	"prog-bot": ProgBotDemo,
 	// ---- Magnetic select ----
@@ -688,10 +678,6 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	"japanese-receipt": JapaneseReceiptDemo,
 	// ---- Gradient background ----
 	"gradient-background": GradientBackgroundDemo,
-	"soft-glow": SoftGlowDemo,
-	"mint-orange": MintOrangeDemo,
-	"spectral": SpectralDemo,
-	"iridescent-glow": IridescentGlowDemo,
 	// ---- Kit（桌面） ----
 	"kit-button": ButtonDemo,
 	"kit-button-group": ButtonGroupDemo,
@@ -721,7 +707,6 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	"kit-slider": SliderDemo,
 	"kit-switch": KitSwitchDemo,
 	"kit-badge": BadgeDemo,
-	"kit-bot": BotDemo,
 	"kit-chip": ChipDemo,
 	"kit-tag-group": TagGroupDemo,
 	"kit-table": TableDemo,

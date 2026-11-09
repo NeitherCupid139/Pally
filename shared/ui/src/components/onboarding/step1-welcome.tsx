@@ -4,7 +4,6 @@ import { StyledButton } from "../../../../components/src/kit/kit"
 import { ScrollShadow } from "../../../../components/src/kit/kit-controls"
 import Avatar, { AppTile } from "../Avatar"
 import { CustomColorPicker } from "../CustomColorPicker"
-import { Icons } from "../../../../components/src/Icons"
 import type { AppId, Look } from "../../data"
 import { APP_SCOPES, APPS, COLORS, TEMPLATES, INITIAL_CONNECTIONS } from "../../data"
 import {
@@ -121,27 +120,23 @@ export function StepL1(props: {
 }
 
 export function StepR1(props: {
-  agreeTerms: import("nsh").Signal<boolean>
-  agreeThirdParty: import("nsh").Signal<boolean>
-  agreeUpdates: import("nsh").Signal<boolean>
-  name: import("nsh").Signal<string>
   paneH: { (v: number): void; (): number }
   panePadV: () => number
 }) {
   // 纯展示块：块内不建信号，读 props 访问器保持响应式（C-28）
-  const { agreeTerms, agreeThirdParty, agreeUpdates, name, paneH, panePadV } = props
+  const { paneH, panePadV } = props
   return (
     <>
   <View
     style={{
-      // 内容比视口矮时撑满视口：上段在视口里居中，条款卡片贴底
+      // 内容比视口矮时撑满视口，让「使用方式」整块在视口里垂直居中
       minHeight: paneH() > 0 ? Math.max(0, paneH() - panePadV() * 2) : undefined,
       justifyContent: "space-between",
       gap: 24,
     }}
   >
     <View style={{ flex: 1, justifyContent: "center", gap: 24 }}>
-    <Text style={{ fontSize: 19, fontWeight: "600", letterSpacing: -0.3, color: "#050505" }}>
+    <Text style={{ fontSize: 19, fontWeight: "600", letterSpacing: -0.3, color: "#fff" }}>
       使用方式
     </Text>
 
@@ -296,93 +291,6 @@ export function StepR1(props: {
         </View>
       </View>
     </View>
-    </View>
-
-    {/* 订阅条款同意（原来在第 5 步，现挪到第一页右侧区域底部） */}
-    <View
-      style={{
-        borderRadius: 20,
-        backgroundColor: "#fff",
-        borderWidth: 1,
-        borderColor: "rgba(0,0,0,0.08)",
-        padding: 20,
-        gap: 14,
-      }}
-    >
-      <View
-        onPress={() => agreeTerms.update((v) => !v)}
-        role="checkbox"
-        style={{ flexDirection: "row", alignItems: "flex-start", gap: 12 }}
-      >
-        <View
-          style={{
-            marginTop: 2,
-            width: 18,
-            height: 18,
-            borderRadius: 5,
-            backgroundColor: agreeTerms() ? "#050505" : "#fff",
-            borderWidth: agreeTerms() ? 0 : 1.5,
-            borderColor: "rgba(0,0,0,0.25)",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          {agreeTerms() && <Icons name="check" size={12} color="#fff" strokeWidth={3} />}
-        </View>
-        <Text style={{ flex: 1, fontSize: 13.5, lineHeight: 20, color: "rgba(0,0,0,0.7)" }}>
-          我同意 订阅条款、Pally 消费者服务条款、隐私政策 和 Cookie 政策，并同意订阅将自动续订，直至您取消。可随时取消。
-        </Text>
-      </View>
-
-      <View
-        onPress={() => agreeThirdParty.update((v) => !v)}
-        role="checkbox"
-        style={{ flexDirection: "row", alignItems: "flex-start", gap: 12 }}
-      >
-        <View
-          style={{
-            marginTop: 2,
-            width: 18,
-            height: 18,
-            borderRadius: 5,
-            backgroundColor: agreeThirdParty() ? "#050505" : "#fff",
-            borderWidth: agreeThirdParty() ? 0 : 1.5,
-            borderColor: "rgba(0,0,0,0.25)",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          {agreeThirdParty() && <Icons name="check" size={12} color="#fff" strokeWidth={3} />}
-        </View>
-        <Text style={{ flex: 1, fontSize: 13.5, lineHeight: 20, color: "rgba(0,0,0,0.7)" }}>
-          我了解 Cursor 与 Pally 中的第三方模型（例如 Claude、GPT）将按使用量单独计费，不包含在月度或年度价格中。
-        </Text>
-      </View>
-
-      <View
-        onPress={() => agreeUpdates.update((v) => !v)}
-        role="checkbox"
-        style={{ flexDirection: "row", alignItems: "flex-start", gap: 12 }}
-      >
-        <View
-          style={{
-            marginTop: 2,
-            width: 18,
-            height: 18,
-            borderRadius: 5,
-            backgroundColor: agreeUpdates() ? "#050505" : "#fff",
-            borderWidth: agreeUpdates() ? 0 : 1.5,
-            borderColor: "rgba(0,0,0,0.25)",
-            alignItems: "center",
-            justifyContent: "center",
-          }}
-        >
-          {agreeUpdates() && <Icons name="check" size={12} color="#fff" strokeWidth={3} />}
-        </View>
-        <Text style={{ flex: 1, fontSize: 13.5, lineHeight: 20, color: "rgba(0,0,0,0.7)" }}>
-          接收有关新功能的邮件与系统通知更新。
-        </Text>
-      </View>
     </View>
   </View>
     </>

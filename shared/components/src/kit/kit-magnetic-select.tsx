@@ -1,6 +1,6 @@
 // MagneticSelect —— 圆盘簇选择器：选中膨胀推开邻居、整组朝指针轻倾。
 //
-// 移植到 Pally 画廊（apps/gallery，开发用、不进生产路径）时的适配，均为仓库现状决定：
+// 从网页组件移植到 NSH 时的适配，均为仓库现状决定：
 //  1. 没有 React / DOM：状态走 `signal`，副作用走 `effect`（返回 cleanup），指针走
 //     `onMouseMove` / `onMouseLeave`（NSH 的 `MouseEvent.position` 已是视图内坐标，
 //     且每帧至多一次），`reduceMotion` 代替 `window.matchMedia`。
@@ -23,13 +23,10 @@ import {
   Text, View, createAnimatedValue, effect, reduceMotion, signal,
   type AnimatedValue, type MouseEvent, type ViewStyle,
 } from "nsh";
-import { color } from "../../../shared/components/src/kit/tokens";
-import { AgentIcon, AGENT_ICONS, type AgentIconName } from "../../../shared/components/src/agent-icon";
-/* [Pally] 「one spring, for everything that settles」在 Pally 的真源是
-   `./ActionNode` 导出的 springOf / useSpring / clamp。这里只复用 clamp：
-   本组件的弹簧是 framer-motion 那组 stiffness/damping/mass，NSH 原生
-   `AnimatedValue.spring` 直接吃同样三个数，不必再抄第三份 rAF 循环。 */
-import { clamp } from "./ActionNode";
+import { color } from "./tokens";
+import { AgentIcon, AGENT_ICONS, type AgentIconName } from "../agent-icon";
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 
 
@@ -40,13 +37,15 @@ import { clamp } from "./ActionNode";
 const stillness = () => reduceMotion();
 
 
-/* [Pally] 圆盘里是 LobeHub 的 AI 品牌标（前 19 个：Claude Code / Codex /
-   OpenCode / Gemini CLI / Cursor / Copilot / Windsurf / Cline / RooCode /
-   V0 / Lovable / Manus / Replit / Devin / Qwen / Claude / OpenAI /
-   Anthropic / DeepSeek）。图标数据在
+/* [Pally] 圆盘里是 AI 品牌标（前 37 个：Claude Code / Codex / OpenCode /
+   Gemini CLI / Cursor / Copilot / Windsurf / Cline / RooCode / V0 /
+   Lovable / Manus / Replit / Devin / Qwen / Claude / OpenAI / Anthropic /
+   DeepSeek / omp / Droid / Amp / Pi / Goose / Kilo Code / OpenHands /
+   Qoder / Trae / Kimi / Grok / Zencoder / Kiro / Junie / Antigravity /
+   CodeBuddy / OpenClaw / Hermes）。图标数据在
    `shared/components/src/icons-agents.ts`（构建期从 MIT 授权的静态 SVG
-   摘 path），运行时由 `AgentIcon` 用 Canvas/Path2D 画——不用 React、不引
-   SVG 元素、不需要网络授权。顺序即簇的顺序，第一颗是中心。 */
+   与官方资产摘 path），运行时由 `AgentIcon` 用 Canvas/Path2D 画——不用
+   React、不引 SVG 元素、不需要网络授权。顺序即簇的顺序，第一颗是中心。 */
 const AGENTS: AgentIconName[] = [
   "claudecode",
   "codex",
@@ -67,6 +66,24 @@ const AGENTS: AgentIconName[] = [
   "openai",
   "anthropic",
   "deepseek",
+  "omp",
+  "droid",
+  "amp",
+  "pi",
+  "goose",
+  "kilocode",
+  "openhands",
+  "qoder",
+  "trae",
+  "kimi",
+  "grok",
+  "zencoder",
+  "kiro",
+  "junie",
+  "antigravity",
+  "codebuddy",
+  "openclaw",
+  "hermesagent",
 ];
 
 const NAMES = AGENTS.map((a) => AGENT_ICONS[a].title);
@@ -87,19 +104,15 @@ const BRAND: Partial<Record<AgentIconName, string>> = {
 
 
 
-/* [Pally] `clamp` 从 ./ActionNode 复用（同一颗共享 spring 所在的文件），
-   不在本文件再抄第四份。 */
-
-
-
 const N = AGENTS.length;
 
 const CHIP = 44;
 const H_PAD = 26;
 
 
-/* 六方密排簇：10 = 3/4/3 三行；19 = 中心 + 内环 6 + 外环 12
-   （外环顶点距 90、边中点距 45√3≈77.9，与内环间距同为 PITCH）。 */
+/* 六方密排簇：10 = 3/4/3 三行；19 = 中心 + 内环 6 + 外环 12；
+   37 = 再加第三环 18（环上顶点距 135、边中点距 45√3≈77.9 的同类六方环，
+   相邻间距同为 PITCH）。 */
 const CLUSTER: Record<number, [number, number][]> = {
   3: [[0, -26], [22.5, 13], [-22.5, 13]],
   7: [[0, 0], [45, 0], [22.5, -39], [-22.5, -39], [-45, 0], [-22.5, 39], [22.5, 39]],
@@ -107,13 +120,19 @@ const CLUSTER: Record<number, [number, number][]> = {
   19: [[0, 0], [45, 0], [22.5, -39], [-22.5, -39], [-45, 0], [-22.5, 39], [22.5, 39],
     [90, 0], [67.5, 39], [45, 77.9], [0, 77.9], [-45, 77.9], [-67.5, 39],
     [-90, 0], [-67.5, -39], [-45, -77.9], [0, -77.9], [45, -77.9], [67.5, -39]],
+  37: [[0, 0], [45, 0], [22.5, -39], [-22.5, -39], [-45, 0], [-22.5, 39], [22.5, 39],
+    [90, 0], [67.5, 39], [45, 77.9], [0, 77.9], [-45, 77.9], [-67.5, 39],
+    [-90, 0], [-67.5, -39], [-45, -77.9], [0, -77.9], [45, -77.9], [67.5, -39],
+    [135, 0], [112.5, 39], [90, 77.9], [67.5, 116.9], [22.5, 116.9], [-22.5, 116.9],
+    [-67.5, 116.9], [-90, 77.9], [-112.5, 39], [-135, 0], [-112.5, -39], [-90, -77.9],
+    [-67.5, -116.9], [-22.5, -116.9], [22.5, -116.9], [67.5, -116.9], [90, -77.9], [112.5, -39]],
 };
 
 
 const PITCH = 45;
 
 
-const SIZES: Record<string, number> = { Small: 3, Medium: 7, Large: 10, Huge: 19 };
+const SIZES: Record<string, number> = { Small: 3, Medium: 7, Large: 10, Huge: 37 };
 
 
 const SPREAD = 2.8;

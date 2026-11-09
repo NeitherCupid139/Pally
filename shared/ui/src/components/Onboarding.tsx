@@ -29,6 +29,7 @@ import {
 } from "../bridge"
 import { sleep, useIsDesktop } from "../lib"
 import { StyledButton } from "../../../components/src/kit/kit"
+import { GradientBackground } from "../../../components/src/kit/kit-gradient"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { FOCUS_RING, MOTION_FEEDBACK } from "../../../components/src/kit/motion"
 import Avatar from "./Avatar"
@@ -135,11 +136,6 @@ export default function Onboarding(props: {
   const desc = signal(DEFAULT_ASSISTANT.desc)
   const lk = signal<Look>(DEFAULT_ASSISTANT.look)
 
-  // 最后一步交互条款勾选（SpaceXSI 经典 3 项）
-  const agreeTerms = signal(true)
-  const agreeThirdParty = signal(true)
-  const agreeUpdates = signal(true)
-
   // 状态
   const finalizing = signal(false)
 
@@ -213,11 +209,6 @@ export default function Onboarding(props: {
     if (s === 2) return `继续使用 ${currentTier().title}`
     if (s === 3) return modelImportState().appliedId ? "完成导入，继续" : "继续"
     return finalizing() ? "正在启动…" : "开始使用"
-  }
-
-  const canProceed = () => {
-    if (step() === 0) return agreeTerms() && agreeThirdParty()
-    return true
   }
 
   return (
@@ -495,7 +486,6 @@ export default function Onboarding(props: {
               variant={0}
               size="lg"
               stretch
-              disabled={() => !canProceed()}
               onPress={handleNext}
             />
 
@@ -519,12 +509,18 @@ export default function Onboarding(props: {
           style={{
             flex: 1,
             minWidth: 0,
-            backgroundColor: "#FAF9F6",
             borderTopLeftRadius: desktop ? 18 : 0,
             overflow: "hidden",
           }}
           onLayout={({ bounds }) => paneH.set(bounds.size.height)}
         >
+          {/* 薄荷暖橙背景（装饰层，不参与命中测试） */}
+          <View
+            accessibilityElementsHidden
+            style={{ position: "absolute", left: 0, top: 0, right: 0, bottom: 0, pointerEvents: "none" }}
+          >
+            <GradientBackground variant="mintOrange" animated={false} />
+          </View>
           {/* 1px 描边：`borderTopWidth` / `borderLeftWidth` 只画直线、圆角处那道弧是空的（人工报「圆角这块边框没显示」），
               所以改成 inset 描边环；环往右/下各外扑 2pt，被父级 overflow 裁掉，视觉上只剩顶边、左边与左上弧 */}
           <If when={desktop}>
@@ -555,7 +551,7 @@ export default function Onboarding(props: {
             <View style={{ opacity: enterOpacity, transform: [{ translateY: enterRise }] }}>
             {/* ----------------- 第 1 步：使用方式 1-2-3 ----------------- */}
 {step() === 0 && (
-              <StepR1 agreeTerms={agreeTerms} agreeThirdParty={agreeThirdParty} agreeUpdates={agreeUpdates} name={name} paneH={paneH} panePadV={panePadV} />
+              <StepR1 paneH={paneH} panePadV={panePadV} />
             )}
 
             {/* ----------------- 第 2 步：连接你的应用 ----------------- */}

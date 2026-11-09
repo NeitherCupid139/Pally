@@ -181,7 +181,6 @@ import { Avatar, Card } from "../../../shared/components/src/kit/kit-display";
 - `kit-boarding.tsx`：BoardingPass（+ `BP_MOTION` / `BP_EASE` / `BP_STAGE`）；
 - `kit-receipt.tsx`：JapaneseReceipt（+ `RcData` / `RcItem` / `RcTax` / `RcLabels`；日文票面用 DotGothic16 网点字，由本应用 `src/assets/fonts/` 持有并当 `dotFont` 传入（NSH 只服务应用根目录下的资源），消费账单用等宽字族；`data` 可传对象或访问器，传访问器时票面随数据源重算）；
 - `kit-charts-data.ts`：MONTHS_ROW、RADAR_ROW、BROWSER_ROW、DAILY_ROW、ACTIVITY_ROW 等基础数据集；
-- `kit-bot.tsx`：Bot（矢量画的形象组件，待机动画与固定表情档）（+ `BOT_EXPRESSIONS`）；
 - `kit-map.tsx`：MapView（+ `MapMarkerData`）；底图取 OpenStreetMap XYZ 瓦片（`tile.openstreetmap.org`，WGS84 经 Web Mercator 投影），钉子与路线用 `lat` / `lon`，右下角常驻 OSM 署名；
 - `kit-lanyard.tsx`：LanyardBadge；
 - `kit-gradient.tsx`：GradientBackground（Canvas 复刻 WebGL shader 的三档背景：默认粉彩虹光，`variant="softGlow"` 柔光渐变，`variant="mintOrange"` 薄荷暖橙；`animated` 控制极缓慢漂移）；

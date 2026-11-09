@@ -89,7 +89,7 @@ export function StepR3(props: {
     <>
   <View style={{ gap: 24 }}>
     <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
-      <Text style={{ fontSize: 19, fontWeight: "600", letterSpacing: -0.3, color: "#050505" }}>
+      <Text style={{ fontSize: 19, fontWeight: "600", letterSpacing: -0.3, color: "#fff" }}>
         选择订阅套餐
       </Text>
 

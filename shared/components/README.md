@@ -70,7 +70,6 @@ src/
     kit-charts.tsx          # ChartFrame / CartesianChart / RadarChart / RadialChart /
                             #   ShadcnPieChart（画廊每种图一款）
     kit-charts-data.ts      # 图表基础数据集
-    kit-bot.tsx             # Bot 形象组件（+ BOT_EXPRESSIONS）
     kit-map.tsx             # MapView
     kit-lanyard.tsx         # LanyardBadge
     kit-gradient.tsx        # GradientBackground（粉彩虹光 / 柔光渐变 / 薄荷暖橙三档）

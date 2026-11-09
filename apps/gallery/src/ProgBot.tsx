@@ -6,15 +6,14 @@
 // 数据**（原文用的提取数据 grok-recipes.json 并不公开），缓动超界、洗牌、
 // 三颗装饰弹簧的参数按文章给出的 ω/ζ 原值。
 //
-//  1. 身体 = r(θ) 径向采样：向 N=128 个基准角度发射线，与形状轮廓求交得半径
-//     表（模块初始化时离线算好）；morph = 两张表逐角度线性插值，插值权重由
-//     弹簧驱动（ω=10）——形变自带物理感。射线求交是这套方案的本体，所以
-//     star / heart / drop 都从轮廓点集反推，不手写极坐标。
-//  2. 眼睛不是贴在身上的形状，是「挖出来的洞」：眼廓子路径并进身体 path，
+//  1. 身体 = 一个圆，不做形状 morph：只有 squash / zoom / poke 三种整体形变。
+//  2. 眼睛不是贴在身上的形状，是「挖出来的洞」：眼廓子路径并进圆的 path，
 //     `fill(path, "evenodd")` 一次成型——洞里透出的是卡面背景。眼廓点在球面
 //     切平面上采样 → 随头部姿态旋转（pitch/yaw 两级旋转）→ 正交投影回屏幕；
 //     转到 z≤0 的点沿轮廓圆贴平（地平线弧），整只眼转到背面（z < 阈值）就
 //     消失。靠近边缘的眼被球面几何自然压窄——深度系数是投影的产物，不是手调。
+//     表情全部由眼廓参数给出（宽/高/圆度/倾角/眼睑/闭合弧/心形/叉形/视线
+//     偏置），换表情时旧眼闭合、新眼再睁开，任意两种眼神之间都能平滑过场。
 //  3. 编排 = 手工关键帧 clip：y / rot / squash / zoom / lids 五条轨道，相邻
 //     关键帧各带一条独立三次贝塞尔缓动（牛顿迭代解 x(t) 再取 y；y 允许超出
 //     [0,1]——起点下潜、终点过冲的「肉感」正来自超界）。idle 池种子化洗牌 +
@@ -100,83 +99,157 @@ const stepSpring = (s: Spring, dt: number) => {
 	return false;
 };
 
-/* ══ 形状注册表：向 N 个角度发射线，与轮廓求交得 r(θ) ═══════════════════ */
+/* ══ 表情注册表：全部表情都是眼廓参数的组合 ═════════════════════════════ */
 
-const N = 128;
 type Pt = [number, number];
 
-/** 轮廓点集 → r(θ) 表：先质心归零、最大半径归一，再逐角度射线求交。 */
-const rasterize = (pts: Pt[]) => {
-	const n = pts.length;
-	let gx = 0,
-		gy = 0;
-	for (const p of pts) {
-		gx += p[0];
-		gy += p[1];
-	}
-	gx /= n;
-	gy /= n;
-	let maxR = 0;
-	const c = pts.map(([x, y]) => {
-		const dx = x - gx,
-			dy = y - gy;
-		maxR = Math.max(maxR, Math.hypot(dx, dy));
-		return [dx, dy] as Pt;
-	});
-	const out = new Float64Array(N);
-	for (let k = 0; k < N; k++) {
-		const th = (k / N) * TAU;
-		const d: Pt = [Math.cos(th), Math.sin(th)];
-		let best = 0;
-		for (let i = 0; i < n; i++) {
-			const a = c[i]!;
-			const b = c[(i + 1) % n]!;
-			const ex = b[0] - a[0],
-				ey = b[1] - a[1];
-			const den = d[0] * ey - d[1] * ex;
-			if (Math.abs(den) < 1e-9) continue;
-			const t = (a[0] * ey - a[1] * ex) / den;
-			const u = (a[0] * d[1] - a[1] * d[0]) / den;
-			if (t > best && u >= -1e-9 && u <= 1 + 1e-9) best = t;
-		}
-		out[k] = best / maxR;
-	}
-	return out;
+/** 单只眼的切平面参数。w/h 单位是 R；tilt 为切平面内旋转，dx/dy 为平移。 */
+type EyeStyle = {
+	kind: "lens" | "arc" | "heart" | "cross";
+	w: number;
+	h: number;
+	round?: number;
+	thick?: number;
+	tilt?: number;
+	dx?: number;
+	dy?: number;
+	lid?: number;
 };
 
-/** 参数轮廓采样成闭合点集。 */
-const sample = (f: (t: number) => Pt, m: number) =>
-	Array.from({ length: m }, (_, i) => f((i / m) * TAU));
+const EXPR_LIST = [
+	["calm", "平静"],
+	["happy", "开心"],
+	["surprised", "惊讶"],
+	["thinking", "思考"],
+	["suspicious", "狐疑"],
+	["angry", "生气"],
+	["sleepy", "困倦"],
+	["wink", "俏皮"],
+	["loved", "心动"],
+	["dizzy", "发晕"],
+	["smug", "竖眼"],
+] as const;
+type ExprName = (typeof EXPR_LIST)[number][0];
 
-/** 正多边形 / 星形的顶点集。 */
-const ngon = (spikes: number, rOut: number, rIn: number, phase: number): Pt[] =>
-	Array.from({ length: spikes * 2 }, (_, i) => {
-		const th = phase + (i / (spikes * 2)) * TAU;
-		const r = i % 2 === 0 ? rOut : rIn;
-		return [Math.cos(th) * r, Math.sin(th) * r] as Pt;
-	});
-
-const SHAPES: Record<string, Float64Array> = {
-	blob: new Float64Array(N).fill(1),
-	hexagon: rasterize(ngon(6, 1, 1, Math.PI / 6)),
-	star: rasterize(ngon(6, 1, 0.52, 0)),
-	heart: rasterize(
-		sample((t) => {
-			// 经典心形参数曲线，缩放归一并 y 翻转成「尖朝下」的常见朝向由绘制端处理
-			const x = 16 * Math.pow(Math.sin(t), 3);
-			const y = 13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t);
-			return [x / 17, -y / 17] as Pt;
-		}, 96),
-	),
-	drop: rasterize(
-		// 极坐标水滴：r = sin(θ/2)^1.4，尖角在 θ=0，再转到尖朝上
-		sample((t) => {
-			const r = Math.pow(Math.sin(t / 2), 1.4);
-			return [r * Math.cos(t + Math.PI / 2), r * Math.sin(t + Math.PI / 2)] as Pt;
-		}, 96),
-	),
+/** side=1 是右眼。倾角取 ±，保证左右镜像：正值 = 内眼角下压。 */
+const EXPRESSIONS: Record<ExprName, (side: 1 | -1) => EyeStyle> = {
+	calm: () => ({ kind: "lens", w: 0.155, h: 0.1, round: 0.65 }),
+	happy: () => ({ kind: "arc", w: 0.135, h: 0.062, thick: 0.04 }),
+	surprised: () => ({ kind: "lens", w: 0.115, h: 0.132, round: 1, dy: 0.012 }),
+	thinking: (s) => ({ kind: "lens", w: 0.145, h: 0.08, round: 0.6, lid: 0.55, dx: -s * 0.008, dy: 0.018 }),
+	suspicious: (s) => ({ kind: "lens", w: 0.14, h: 0.075, round: 0.55, tilt: -s * 0.1, lid: 0.45, dx: -0.012 }),
+	angry: (s) => ({ kind: "lens", w: 0.145, h: 0.072, round: 0.5, tilt: s * 0.3, dy: 0.008 }),
+	sleepy: (s) => ({ kind: "lens", w: 0.15, h: 0.095, round: 0.6, tilt: -s * 0.07, lid: 0.2, dy: -0.012 }),
+	wink: (s) =>
+		s > 0 ? { kind: "arc", w: 0.13, h: 0.05, thick: 0.038 } : { kind: "lens", w: 0.155, h: 0.1, round: 0.65 },
+	loved: () => ({ kind: "heart", w: 0.125, h: 0.115 }),
+	dizzy: () => ({ kind: "cross", w: 0.115, h: 0.115, thick: 0.042 }),
+	smug: (s) => ({ kind: "lens", w: 0.062, h: 0.155, round: 0.85, tilt: -s * 0.22 }),
 };
-type ShapeName = keyof typeof SHAPES;
+
+/* 心形眼：经典心形参数曲线归一成单位心（尖朝下），再按 w/h 缩放。 */
+const HEART_PTS = (() => {
+	const raw: Pt[] = [];
+	const M = 48;
+	for (let i = 0; i < M; i++) {
+		const t = (i / M) * TAU;
+		raw.push([
+			16 * Math.pow(Math.sin(t), 3),
+			13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t),
+		]);
+	}
+	let minX = Infinity,
+		maxX = -Infinity,
+		minY = Infinity,
+		maxY = -Infinity;
+	for (const [x, y] of raw) {
+		minX = Math.min(minX, x);
+		maxX = Math.max(maxX, x);
+		minY = Math.min(minY, y);
+		maxY = Math.max(maxY, y);
+	}
+	const mx = (minX + maxX) / 2,
+		my = (minY + maxY) / 2;
+	const s = 1 / Math.max((maxX - minX) / 2, (maxY - minY) / 2);
+	return raw.map(([x, y]) => [(x - mx) * s, (y - my) * s] as Pt);
+})();
+
+/** 叉形眼：把 12 点的十字轮廓转 45°。 */
+const crossOutline = (arm: number, thick: number) => {
+	const c = Math.SQRT1_2;
+	return (
+		[
+			[thick, arm],
+			[thick, thick],
+			[arm, thick],
+			[arm, -thick],
+			[thick, -thick],
+			[thick, -arm],
+			[-thick, -arm],
+			[-thick, -thick],
+			[-arm, -thick],
+			[-arm, thick],
+			[-thick, thick],
+			[-thick, arm],
+		] as Pt[]
+	).map(([x, y]) => [(x - y) * c, (x + y) * c] as Pt);
+};
+
+const EYE_PTS = 22;
+
+/** 圆润透镜（squircle，round=1 退化成椭圆）；lids 把它纵向压成细 stadium。 */
+const lensOutline = (halfW: number, halfH: number, round: number, lids: number) => {
+	const h = halfH * (0.14 + 0.86 * lids); // 闭合 ≠ 捏没
+	return Array.from({ length: EYE_PTS }, (_, j) => {
+		const a = (j / EYE_PTS) * TAU;
+		const cu = Math.cos(a),
+			si = Math.sin(a);
+		const sgn = (v: number) => (v < 0 ? -1 : 1);
+		return [
+			halfW * sgn(cu) * Math.pow(Math.abs(cu), round),
+			h * sgn(si) * Math.pow(Math.abs(si), round),
+		] as Pt;
+	});
+};
+
+/** 闭合眼：沿抛物线上缘跑一条中间厚、两端收尖的带子。 */
+const arcOutline = (halfW: number, amp: number, thick: number) => {
+	const M = 14;
+	const top: Pt[] = [];
+	const bot: Pt[] = [];
+	for (let j = 0; j <= M; j++) {
+		const u = -1 + (2 * j) / M;
+		const x = u * halfW;
+		const y = amp * (1 - u * u);
+		const t = (thick * Math.sqrt(Math.max(0, 1 - u * u))) / 2;
+		top.push([x, y + t]);
+		bot.push([x, y - t]);
+	}
+	return [...top, ...bot.reverse()];
+};
+
+/** 表情 → 切平面眼廓点（单位 R）。倾角先转形状，再平移到表情给的位置。 */
+const eyePoints = (eye: (side: 1 | -1) => EyeStyle, side: 1 | -1, R: number, lids: number) => {
+	const s = eye(side);
+	const l = clamp01(lids * (s.lid ?? 1));
+	const v = 0.14 + 0.86 * l; // 闭合时纵向压扁（心形 / 叉形也适用）
+	const w = s.w * R;
+	const h = s.h * R;
+	const raw =
+		s.kind === "arc"
+			? arcOutline(w, h, (s.thick ?? 0.035) * R * l)
+			: s.kind === "heart"
+				? HEART_PTS.map(([x, y]) => [x * w, y * h * v] as Pt)
+				: s.kind === "cross"
+					? crossOutline(w, (s.thick ?? 0.04) * R).map(([x, y]) => [x, y * v] as Pt)
+					: lensOutline(w, h, s.round ?? 0.65, l);
+	const tilt = s.tilt ?? 0;
+	const ct = Math.cos(tilt),
+		st = Math.sin(tilt);
+	const dx = (s.dx ?? 0) * R;
+	const dy = (s.dy ?? 0) * R;
+	return raw.map(([x, y]) => [x * ct - y * st + dx, x * st + y * ct + dy] as Pt);
+};
 
 /* ══ 关键帧 clip：五条轨道，段间独立贝塞尔 ═══════════════════════════════ */
 
@@ -330,25 +403,9 @@ const eyeBase = (side: 1 | -1) => {
 	const e0 = norm3([Math.sin(AZ * side), 0.04, Math.cos(AZ * side)]);
 	const tx = norm3(cross([0, 1, 0], e0));
 	const ty = norm3(cross(e0, tx));
-	return { e0, tx, ty };
+	return { side, e0, tx, ty };
 };
-const EYES = [eyeBase(1), eyeBase(-1)];
-
-/** 眼廓：切平面上的圆润透镜（squircle 指数 0.65）， lids 把它压成细 stadium。 */
-const EYE_PTS = 22;
-const eyeOutline = (halfW: number, halfH: number, lids: number) => {
-	const h = halfH * (0.14 + 0.86 * lids); // 闭合 ≠ 捏没：压成细 stadium
-	return Array.from({ length: EYE_PTS }, (_, j) => {
-		const a = (j / EYE_PTS) * TAU;
-		const cu = Math.cos(a),
-			si = Math.sin(a);
-		const sgn = (v: number) => (v < 0 ? -1 : 1);
-		return [
-			halfW * sgn(cu) * Math.pow(Math.abs(cu), 0.65),
-			h * sgn(si) * Math.pow(Math.abs(si), 0.65),
-		] as Pt;
-	});
-};
+const EYES = ([1, -1] as const).map(eyeBase);
 
 /* ══ 状态表：功能状态 = 身体让位 + 程序化装饰 ════════════════════════════ */
 
@@ -378,10 +435,10 @@ export function ProgBot(props: { size?: number; controls?: boolean } = {}) {
 
 	/* 引擎状态（组件体只跑一次，全部收进普通对象）。 */
 	const S = {
-		/* 形状 morph：from 快照 → to 目标，权重弹簧 ω=10。 */
-		from: SHAPES.blob as Float64Array,
-		to: SHAPES.blob as Float64Array,
-		morph: spring(0, 10, 1),
+		/* 表情：旧 → 新，换表情时先闭眼再睁眼（260ms）。 */
+		expr: "calm" as ExprName,
+		exprPrev: "calm" as ExprName,
+		exprAt: 0,
 		/* 装饰三弹簧（原值：amount ω=14、swap ω=11、spin ω=14）。 */
 		amount: spring(0, 14, 1),
 		swap: spring(1, 11, 1),
@@ -442,21 +499,6 @@ export function ProgBot(props: { size?: number; controls?: boolean } = {}) {
 		if (poolFor(s) !== S.pool) playPool(poolFor(s), performance.now());
 	});
 
-	/* —— 形状切换：快照当前插值表做 from —— */
-	const currentTable = () => {
-		const w = clamp01(S.morph.x);
-		const out = new Float64Array(N);
-		for (let k = 0; k < N; k++) out[k] = lerp(S.from[k]!, S.to[k]!, w);
-		return out;
-	};
-	const setShape = (name: ShapeName) => {
-		S.from = currentTable();
-		S.to = SHAPES[name]!;
-		S.morph.x = 0;
-		S.morph.v = 0;
-		S.morph.target = 1;
-	};
-
 	/* —— 命令式交互 —— */
 	const blink = () => {
 		S.blinkAt = performance.now();
@@ -476,7 +518,7 @@ export function ProgBot(props: { size?: number; controls?: boolean } = {}) {
 		const nowMs = performance.now();
 		const dt = lastMs ? Math.min(0.05, (nowMs - lastMs) / 1000) : 1 / 60;
 		lastMs = nowMs;
-		for (const s of [S.morph, S.amount, S.swap, S.spin, S.yaw, S.pitch, S.poke]) stepSpring(s, dt);
+		for (const s of [S.amount, S.swap, S.spin, S.yaw, S.pitch, S.poke]) stepSpring(s, dt);
 		frame.set(nowMs);
 		raf = requestAnimationFrame(tick); // idle clip 永远在播：连续循环就是设计
 	};
@@ -492,6 +534,17 @@ export function ProgBot(props: { size?: number; controls?: boolean } = {}) {
 			cancelAnimationFrame(raf);
 			raf = 0;
 		};
+	});
+
+	/* —— 表情切换：记下起播时刻，draw 里闭眼 → 换形 → 睁眼；静态模式直接重绘 —— */
+	const expr = signal<ExprName>("calm");
+	effect(() => {
+		const next = expr();
+		if (next === S.expr) return;
+		S.exprPrev = S.expr;
+		S.expr = next;
+		S.exprAt = performance.now();
+		if (still) frame.set(performance.now());
 	});
 
 	/* —— 指针 → 视线目标（NSH 没有 hover-move：跟手靠 onMouseMove） —— */
@@ -565,13 +618,13 @@ export function ProgBot(props: { size?: number; controls?: boolean } = {}) {
 	};
 
 	/* —— 画一帧 —— */
-	const draw = (cx: import("nsh").CanvasRenderingContext2D, box: { width: number; height: number }) => {
+	const draw = (cx: CanvasRenderingContext2D, box: { width: number; height: number }) => {
 		const p = pose();
 		const W = box.width,
 			H = box.height;
 		const cxp = W / 2;
 		const cyp = H / 2 + 10;
-		const R = Math.min(W, H) * 0.30;
+		const R = Math.min(W, H) * 0.3;
 		const ink = color.foreground;
 
 		cx.clearRect(0, 0, W, H);
@@ -585,37 +638,46 @@ export function ProgBot(props: { size?: number; controls?: boolean } = {}) {
 		const rot = (p.rot * Math.PI) / 180 + S.yaw.x * 0.12; // 身体随视线轻微带动
 		const oy = p.y + S.pitch.x * 6;
 
-		/* 身体 path（morph 插值表）+ 眼洞，evenodd 一次成型 */
-		const w = clamp01(S.morph.x);
+		/* 表情切场：旧眼闭到一半，新眼再睁开；任意两种眼神之间都能过 */
+		const et = still ? 1 : clamp01((p.nowMs - S.exprAt) / 260);
+		let look = EXPRESSIONS[S.expr]!;
+		let exprLid = 1;
+		if (et < 1) {
+			const e = easeOf(E_IO)(et);
+			if (e < 0.5) {
+				look = EXPRESSIONS[S.exprPrev]!;
+				exprLid = 1 - e * 2;
+			} else exprLid = e * 2 - 1;
+		}
+		/* 功能状态入场时眼睛「退场」（压闭） */
+		const eyeVis = 1 - clamp01(S.amount.x) * 0.96;
+		const lids = p.lids * eyeVis * exprLid;
+
+		/* 身体：一个圆 + 眼洞，evenodd 一次成型 */
 		const path = new Path2D();
-		for (let k = 0; k <= N; k++) {
-			const i = k % N;
-			const r = lerp(S.from[i]!, S.to[i]!, w);
-			const th = (i / N) * TAU;
-			const px0 = Math.cos(th) * r * R * sx;
-			const py0 = -Math.sin(th) * r * R * sy; // y-down
-			const px = px0 * Math.cos(rot) - py0 * Math.sin(rot) + cxp;
-			const py = px0 * Math.sin(rot) + py0 * Math.cos(rot) + cyp + oy;
-			if (k === 0) path.moveTo(px, py);
-			else path.lineTo(px, py);
+		for (let k = 0; k <= 64; k++) {
+			const th = (k / 64) * TAU;
+			const x = Math.cos(th) * R,
+				y = Math.sin(th) * R;
+			if (k === 0) path.moveTo(x, y);
+			else path.lineTo(x, y);
 		}
 		path.closePath();
 
-		/* 眼睛：球面投影 + 地平线裁剪；功能状态入场时眼睛「退场」（压闭） */
-		const eyeVis = 1 - clamp01(S.amount.x) * 0.96;
+		/* 眼睛：球面投影 + 地平线裁剪 */
 		const yaw = S.yaw.x,
 			pitch = S.pitch.x;
 		for (const base of EYES) {
 			const c3 = rotZY(base.e0, yaw, pitch);
 			if (c3[2] < 0.1) continue; // 转到背面：沿地平线消失
-			const pts = eyeOutline(R * 0.155, R * 0.1, p.lids * eyeVis);
+			const pts = eyePoints(look, base.side, R, lids);
 			let started = false;
 			for (const [lx, ly] of pts) {
 				// 切平面 → 单位球 → 头部旋转 → 正交投影
 				const d = norm3([
-					base.e0[0] + base.tx[0] * (lx / R) + base.ty[0] * (ly / R),
-					base.e0[1] + base.tx[1] * (lx / R) + base.ty[1] * (ly / R),
-					base.e0[2] + base.tx[2] * (lx / R) + base.ty[2] * (ly / R),
+					base.e0[0] + base.tx[0] * lx + base.ty[0] * ly,
+					base.e0[1] + base.tx[1] * lx + base.ty[1] * ly,
+					base.e0[2] + base.tx[2] * lx + base.ty[2] * ly,
 				]);
 				const q = rotZY(d, yaw, pitch);
 				let px = q[0],
@@ -626,8 +688,8 @@ export function ProgBot(props: { size?: number; controls?: boolean } = {}) {
 					px /= n;
 					py /= n;
 				}
-				const X = cxp + px * R * sx;
-				const Y = cyp + oy - py * R * sy;
+				const X = px * R,
+					Y = -py * R;
 				if (!started) {
 					path.moveTo(X, Y);
 					started = true;
@@ -635,8 +697,13 @@ export function ProgBot(props: { size?: number; controls?: boolean } = {}) {
 			}
 			path.closePath();
 		}
+		cx.save();
+		cx.translate(cxp, cyp + oy);
+		cx.rotate(rot);
+		cx.scale(sx, sy);
 		cx.fillStyle = ink;
 		cx.fill(path, "evenodd");
+		cx.restore();
 
 		/* 装饰图元：spin 转身 + swap 交叉淡化（旧 ×(1−swap)，新 ×swap） */
 		const amt = clamp01(S.amount.x);
@@ -747,33 +814,19 @@ export function ProgBot(props: { size?: number; controls?: boolean } = {}) {
 				<View style={{ gap: 10, width: size }}>
 					<View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
 						{STATE_LIST.map(([id, label]) => pill(label, () => state.set(id), state() === id))}
-					</View>
-					<View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-						{(["blob", "star", "heart", "drop", "hexagon"] as ShapeName[]).map((name) =>
-							pill(
-								SHAPE_LABEL[name]!,
-								() => setShape(name),
-								false,
-							),
-						)}
 						{pill("戳一下", poke, false)}
 					</View>
+					<View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
+						{EXPR_LIST.map(([id, label]) => pill(label, () => expr.set(id), expr() === id))}
+					</View>
 					<Text style={{ fontSize: 12, color: color.mutedForeground }}>
-						动一动鼠标，它会看你；待机的 clip 洗牌轮换不重复。身体是 r(θ) 采样算出的 path，眼睛是从身体上挖出来的洞。
+						动一动鼠标，它会看你；待机 clip 洗牌轮换不重复。身体只有一个圆，眼睛是从圆上挖出来的洞——表情全靠眼廓参数。
 					</Text>
 				</View>
 			) : null}
 		</View>
 	);
 }
-
-const SHAPE_LABEL: Record<ShapeName, string> = {
-	blob: "圆",
-	star: "星",
-	heart: "心",
-	drop: "水滴",
-	hexagon: "六边",
-};
 
 /* ══ 演示 ════════════════════════════════════════════════════════════════ */
 

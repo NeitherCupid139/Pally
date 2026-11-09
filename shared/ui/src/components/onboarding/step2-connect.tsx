@@ -110,10 +110,10 @@ export function StepR2(props: {
     <>
   <View style={{ gap: 20 }}>
     <View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between" }}>
-      <Text style={{ fontSize: 19, fontWeight: "600", letterSpacing: -0.3, color: "#050505" }}>
+      <Text style={{ fontSize: 19, fontWeight: "600", letterSpacing: -0.3, color: "#fff" }}>
         连接你的应用
       </Text>
-      <Text style={{ fontSize: 13, color: "rgba(0,0,0,0.45)" }}>
+      <Text style={{ fontSize: 13, color: "rgba(255,255,255,0.75)" }}>
         已连接 {props.apps().length} 个应用
       </Text>
     </View>
@@ -184,14 +184,6 @@ export function StepR2(props: {
           )
         }}
       </Each>
-    </View>
-
-    {/* 底部钥匙串安全提示 */}
-    <View style={{ marginTop: 8, flexDirection: "row", alignItems: "flex-start", gap: 8 }}>
-      <Icons name="lock" size={15} color="rgba(0,0,0,0.45)" />
-      <Text style={{ flex: 1, fontSize: 13, lineHeight: 18, color: "rgba(0,0,0,0.45)" }}>
-        为了设置和管理统一计划，智能体在本地安全沙箱中读写必要数据。无需单独设置。账户关联是永久性的。
-      </Text>
     </View>
   </View>
     </>

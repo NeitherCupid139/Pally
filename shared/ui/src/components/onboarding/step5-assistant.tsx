@@ -106,7 +106,7 @@ export function StepR5(props: {
   return (
     <>
   <View style={{ gap: 24 }}>
-    <Text style={{ fontSize: 19, fontWeight: "600", letterSpacing: -0.3, color: "#050505" }}>
+    <Text style={{ fontSize: 19, fontWeight: "600", letterSpacing: -0.3, color: "#fff" }}>
       创建您的助理
     </Text>
 
