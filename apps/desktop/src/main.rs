@@ -17,8 +17,8 @@ mod gallery;
 mod instance;
 mod ipc;
 mod limits;
-mod notify;
 mod mapview;
+mod notify;
 mod packages;
 mod panels;
 mod tray;
@@ -27,7 +27,6 @@ mod tray;
 mod preview;
 mod updater;
 
-use std::cell::RefCell;
 use nsh_engine::{parse_capabilities, App, Bundle, Policy};
 use nsh_platform_macos::objc2::rc::Retained;
 use nsh_platform_macos::objc2::runtime::ProtocolObject;
@@ -43,6 +42,7 @@ use nsh_platform_macos::objc2_foundation::{
 #[cfg(feature = "dev-ui")]
 use nsh_platform_macos::{run_app, AppSource};
 use nsh_platform_macos::{AppOptions, AppView, AssetBase, Components};
+use std::cell::RefCell;
 
 /// 首方模块：构建期由 `build.rs` 从 `shared/ui` 编译并嵌入本二进制。
 /// 直接嵌入 QuickJS 预编译字节码（bundle.nshc），跳过启动时繁重的 JS 源码解析。
