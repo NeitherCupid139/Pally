@@ -46,29 +46,34 @@ pub mod plugins {
 }
 
 /// 扫描并加载插件目录（`.dylib` / `.so`），将生态插件工具转换为我方的 [`ToolRunner`]。
+///
+/// 生命周期关键：适配器必须持有**本次加载会话**的 `PluginKeepalive`（它拥有
+/// 全部 `libloading::Library` 句柄）。用 `PluginKeepalive::empty()` 或直接借
+/// `load_dir` 返回的 `LoadedPlugin` 都会在本函数返回后卸载 cdylib——工具的
+/// 函数指针从此悬空，调用即 use-after-free。`load_session` 把 keepalive 与
+/// 快照一起交出来，正好是上游为这个用途设计的接口。
 pub fn load_extension_tools(plugins_dir: &std::path::Path) -> Vec<Arc<dyn ToolRunner>> {
-    use rpi_extensions::{load_dir, NullDiagnostics, PluginKeepalive, PluginToolAdapter};
+    use rpi_extensions::{load_session, NullDiagnostics, PluginToolAdapter};
 
     if !plugins_dir.exists() {
         return Vec::new();
     }
 
     let diag = Arc::new(NullDiagnostics);
-    let plugins = load_dir(plugins_dir, diag, None);
-    let keepalive = PluginKeepalive::empty();
-
+    let session = load_session(&[plugins_dir.to_path_buf()], diag, None);
+    let keepalive = session.keepalive();
+    let Some(snapshot) = session.snapshot() else {
+        return Vec::new();
+    };
     let mut runners = Vec::new();
-    for plugin in plugins {
-        let tools = plugin.registry.snapshot().into_tools();
-        for tool in tools {
-            let handle = tool.handle();
-            let adapter = Arc::new(PluginToolAdapter::new(
-                tool.tool,
-                handle,
-                Arc::clone(&keepalive),
-            ));
-            runners.push(wrap_builtin(adapter));
-        }
+    for tool in snapshot.tools().to_vec() {
+        let handle = tool.handle();
+        let adapter = Arc::new(PluginToolAdapter::new(
+            tool.tool,
+            handle,
+            Arc::clone(&keepalive),
+        ));
+        runners.push(wrap_builtin(adapter));
     }
     runners
 }
