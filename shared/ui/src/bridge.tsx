@@ -941,8 +941,8 @@ export function PallyBridgeView() {
         }
         if (r.ok) {
           modelImportState.set({ busy: false, appliedId: r.id, error: null })
-          // 导入成功后把该条从待选里移除（下次扫描自然刷新）。
-          modelImports.update((xs) => xs.filter((x) => x.id !== r.id))
+          // 导入后保留待选条目：引导页的卡片要继续留在原位（以「已导入」标注），
+          // 重新扫描也仍会从源头配置里读到它。
         } else {
           modelImportState.set({
             busy: false,

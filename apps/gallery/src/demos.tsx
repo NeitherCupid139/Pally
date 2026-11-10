@@ -125,7 +125,14 @@ import { StockCardDemo } from "./StockCardDemo";
 import { SnapshotToolbarDemo } from "./SnapshotToolbarDemo";
 import { BoardingPassDemo } from "./BoardingPassDemo";
 import { JapaneseReceiptDemo } from "./JapaneseReceiptDemo";
+import { MailCardDemo } from "./MailCardDemo";
+import { RecommendationCardDemo } from "./RecommendationCardDemo";
+import { AskCardDemo } from "../../../shared/components/src/kit/kit-ask-card";
+import { AgentScreenDemo } from "../../../shared/components/src/kit/kit-agent-screen";
 import { GradientBackgroundDemo } from "../../../shared/components/src/kit/kit-gradient";
+import { ThinkingTraceDemo } from "../../../shared/components/src/kit/kit-thinking";
+import { TaskRowsDemo } from "../../../shared/components/src/kit/kit-taskrows";
+import { ToolChipsDemo } from "../../../shared/components/src/kit/kit-toolchips";
 
 // ---------------------------------------------------------------------------
 // Button（kit-button / m-button 共用）
@@ -664,6 +671,12 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	"magnetic-select": MagneticSelectDemo,
 	// ---- Step player ----
 	"step-player": StepPlayerDemo,
+	// ---- Thinking trace ----
+	"kit-thinking": ThinkingTraceDemo,
+	// ---- Task rows ----
+	"kit-taskrows": TaskRowsDemo,
+	// ---- Tool chips ----
+	"kit-toolchips": ToolChipsDemo,
 	// ---- Weather Day Switcher ----
 	"weather-card": WeatherCardDemo,
 	// ---- Stock Candle Chart ----
@@ -676,6 +689,10 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	// ---- Boarding Pass Check-in ----
 	"boarding-pass": BoardingPassDemo,
 	"japanese-receipt": JapaneseReceiptDemo,
+	"mail-card": MailCardDemo,
+	"recommendation-card": RecommendationCardDemo,
+	"ask-card": AskCardDemo,
+	"agent-screen": AgentScreenDemo,
 	// ---- Gradient background ----
 	"gradient-background": GradientBackgroundDemo,
 	// ---- Kit（桌面） ----

@@ -119,7 +119,7 @@ export default function Onboarding(props: {
     applyingId.set(id)
     applyModelImport(id)
   }
-  // 导入结束（成功或失败）收起行内 loading；成功的那条会被宿主从待选里摘掉
+  // 导入结束（成功或失败）收起行内 loading；卡片保留，成功的那条标为「已导入」
   effect(() => {
     if (applyingId() && !modelImportState().busy) applyingId.set(null)
   })

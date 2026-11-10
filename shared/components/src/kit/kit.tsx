@@ -227,8 +227,13 @@ export function StyledButton(props: {
 	stretch?: boolean;
 	/** 强制前景色（个别组件要 currentColor 语义时用）。 */
 	fg?: string;
+	/** 覆盖档位色（success 等不在七档里的语义色；只给要换的键）。 */
+	override?: Partial<ButtonVariant>;
 }) {
-	const variantOf = () => BUTTON_VARIANTS[props.variant ?? 0];
+	const variantOf = () => {
+		const base = BUTTON_VARIANTS[props.variant ?? 0];
+		return props.override ? { ...base, ...props.override } : base;
+	};
 	const dims = BUTTON_SIZES[props.size ?? "md"];
 	const fg = () => props.fg ?? variantOf().fg;
 	/** 每次读都重新求值（JSX 表达式里现读现得，不是挂载快照）。 */

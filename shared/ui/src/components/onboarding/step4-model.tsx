@@ -75,10 +75,11 @@ export function StepR4(props: {
         modelImports().map((c) => {
           const src = importSource(c.source)
           const applying = () => applyingId() === c.id
+          const imported = () => modelImportState().appliedId === c.id
           return (
             <View
               onPress={() => {
-                if (!c.has_key || modelImportState().busy) return
+                if (!c.has_key || imported() || modelImportState().busy) return
                 onImport(c.id)
               }}
               role="button"
@@ -148,11 +149,24 @@ export function StepR4(props: {
                     flexShrink: 0,
                   }}
                 >
-                  <If when={applying()} else={
-                    <Text style={{ fontSize: 13, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>
-                      + 导入
-                    </Text>
-                  }>
+                  <If
+                    when={applying()}
+                    else={
+                      <If
+                        when={imported()}
+                        else={
+                          <Text style={{ fontSize: 13, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>
+                            + 导入
+                          </Text>
+                        }
+                      >
+                        <>
+                          <Icons name="check" size={12} color="#1F8A47" strokeWidth={2.6} />
+                          <Text style={{ fontSize: 13, fontWeight: "500", color: "#1F8A47" }}>已导入</Text>
+                        </>
+                      </If>
+                    }
+                  >
                     <>
                       <Icons name="loader-circle" size={13} color="#fff" strokeWidth={2.2} />
                       <Text style={{ fontSize: 13, fontWeight: "500", color: "#fff" }}>导入中…</Text>

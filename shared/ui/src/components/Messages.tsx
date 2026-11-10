@@ -13,8 +13,12 @@ import { Clipboard, Text, View, computed, createAnimatedValue, createMotion, eff
 import { Button, TextView } from "nsh/base"
 import type { Bot, Message } from "../data"
 import { isDesktop, msgTime } from "../lib"
-import { bridgeCommand, liveApprovals, liveTasks } from "../bridge"
-import { StyledButton } from "../../../components/src/kit/kit"
+import { bridgeCommand, liveApprovals, liveTasks, type LiveApproval } from "../bridge"
+import { T } from "../../../components/src/kit/kit"
+import {
+  RecommendationCard,
+  type RecommendationOption,
+} from "../../../components/src/kit/kit-recommendation"
 import Avatar from "./Avatar"
 import { WeatherCard } from "../../../components/src/kit/kit-weather"
 import { MapView } from "../../../components/src/kit/kit-map"
@@ -223,71 +227,62 @@ export function Typing(props?: { bot?: Bot; state?: () => string | null }) {
   )
 }
 
-/** 审批卡 —— 任务停在审批闸门时由 App 推入。卡片只展示 CLI 给出的事实并转发
- *  「去审批」意图；真正的确认仍由宿主原生面板完成（P0.11）。 */
+/** 审批风险 R0–R3 → 信号条点亮格数。 */
+const RISK_BARS: Record<string, number> = { R0: 0, R1: 1, R2: 2, R3: 3 }
+
+/** 审批卡 —— 任务停在审批闸门时由 App 推入。卡片用推荐卡的语言只展示 CLI
+ *  给出的事实并转发「去审批」意图；真正的确认仍由宿主原生面板完成（P0.11）。
+ *  审批没有候选方案，所以卡上不出备选抽屉；风险等级落在信号条与档位名上。 */
 function ApprovalMessage(props: { m: () => Extract<Message, { kind: "approval" }> }) {
   const approval = computed(() =>
     liveApprovals().find((a) => a.id === props.m().approvalId),
   )
   const task = computed(() => liveTasks().find((t) => t.id === props.m().taskId))
-  const tone = computed(() => {
-    if (approval()) {
-      return {
-        icon: "triangle-alert" as const,
-        title: `需要你确认 · 风险 ${approval()!.risk}`,
-        fg: "#B45309",
-        bg: "#FDF2E3",
-        border: "rgba(180, 83, 9, 0.3)",
-      }
-    }
-    const s = task()?.state
-    if (s === "rejected") {
-      return { icon: "shield" as const, title: "已拒绝", fg: "#B42318", bg: "#FDE8E8", border: "rgba(180, 35, 24, 0.25)" }
-    }
-    if (s === "cancelled") {
-      return { icon: "shield" as const, title: "已取消", fg: "rgba(0,0,0,0.5)", bg: "rgba(0,0,0,0.04)", border: "rgba(0,0,0,0.08)" }
-    }
-    if (s === "waiting_approval") {
-      return { icon: "triangle-alert" as const, title: "审批已失效", fg: "#B45309", bg: "#FBEBDD", border: "rgba(180, 83, 9, 0.25)" }
-    }
-    return { icon: "shield" as const, title: "已批准", fg: "#1F8A47", bg: "#EAF6EE", border: "rgba(31, 138, 71, 0.3)" }
-  })
-  return (
-    <View
-      style={{
-        maxWidth: "100%",
-        borderRadius: 20,
-        borderTopLeftRadius: 6,
-        borderWidth: 1,
-        borderColor: tone().border,
-        backgroundColor: tone().bg,
-        paddingHorizontal: 14,
-        paddingVertical: 10,
-        gap: 6,
-      }}
-    >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-        <Icons name={tone().icon} size={13} color={tone().fg} />
-        <Text style={{ fontSize: 12.5, fontWeight: "600", color: tone().fg }}>{tone().title}</Text>
-      </View>
-      <If when={!!approval()}>
-        <Text style={{ fontSize: 12.5, lineHeight: 18, color: "#92400E" }}>
-          {`${approval()!.action} · ${approval()!.resource}`}
-        </Text>
-        <Text style={{ fontSize: 11.5, color: "rgba(146, 64, 14, 0.75)" }}>
-          {`过期 ${msgTime(approval()!.expires_at) || "—"}`}
-          {approval()!.requires_second_factor ? " · 需二次认证" : ""}
-        </Text>
-        <View style={{ alignSelf: "flex-start" }}>
-          <StyledButton
-            label="去审批"
-            variant={0}
-            size="sm"
-            onPress={() => bridgeCommand("decideApproval", { id: approval()!.id })}
-          />
+
+  const optionOf = (a: LiveApproval): RecommendationOption => {
+    const detail = `${a.action} · ${a.resource}`
+    return {
+      key: a.id,
+      body: (
+        <View style={{ gap: 4 }}>
+          <Text style={{ fontSize: 13, lineHeight: 21, color: T.foreground, opacity: 0.75 }}>
+            {detail}
+          </Text>
+          <Text style={{ fontSize: 12, lineHeight: 17, color: T.foreground, opacity: 0.55 }}>
+            {`过期 ${msgTime(a.expires_at) || "—"}`}
+            {a.requires_second_factor ? " · 需二次认证" : ""}
+          </Text>
         </View>
-      </If>
-    </View>
+      ),
+      short: detail,
+      signal: RISK_BARS[a.risk] ?? 1,
+      tone: a.risk === "R3" ? "danger" : a.risk === "R2" ? "warning" : "muted",
+      label: `风险 ${a.risk}`,
+      cta: "去审批",
+    }
+  }
+
+  const settledOf = () => {
+    const s = task()?.state
+    if (s === "rejected") return { title: "已拒绝", note: "这次操作没有执行。" }
+    if (s === "cancelled") return { title: "已取消", note: "任务已取消。" }
+    if (s === "waiting_approval") return { title: "审批已失效", note: "审批已过期，需要重新发起。" }
+    return { title: "已批准", note: "已确认，任务继续执行。" }
+  }
+
+  return (
+    <If
+      when={!!approval()}
+      else={<RecommendationCard title={settledOf().title} note={settledOf().note} testID="approval-card" />}
+    >
+      <RecommendationCard
+        title={`需要你确认 · 风险 ${approval()!.risk}`}
+        options={[optionOf(approval()!)]}
+        onAccept={() => bridgeCommand("decideApproval", { id: approval()!.id })}
+        markAccepted={false}
+        testID="approval-card"
+      />
+    </If>
   )
 }
 
@@ -474,7 +469,9 @@ function UserView(props: {
           <View
             style={{
               maxWidth: "100%",
+              minWidth: 0,
               flexShrink: 1,
+              overflow: "hidden",
               borderRadius: 20,
               borderTopRightRadius: 6,
               backgroundColor: "#141414",
@@ -503,6 +500,7 @@ function UserView(props: {
                 lineHeight: 22.5,
                 color: "#fff",
                 maxWidth: "100%",
+                minWidth: 0,
                 flexShrink: 1,
               }}
             >
@@ -626,7 +624,11 @@ function BotView(props: {
         <View
           style={{
             maxWidth: "100%",
+            minWidth: 0,
             flexShrink: 1,
+            // 宽度必须封顶：CoreText 只在拿到确定宽度时才硬断长 URL / 长路径，
+            // 内容把气泡顶开时反而只会被 overflow 裁掉。
+            overflow: "hidden",
             borderRadius: 20,
             borderTopLeftRadius: 6,
             backgroundColor: "#F4F4F1",
@@ -638,14 +640,21 @@ function BotView(props: {
             markdown={props.m().text}
             selectable
             links="open"
-            style={{ maxWidth: "100%", flexShrink: 1 }}
+            style={{ maxWidth: "100%", minWidth: 0, flexShrink: 1 }}
             styles={{
               root: {
                 fontSize: 15,
                 lineHeight: 22.5,
                 color: "rgba(0,0,0,0.9)",
                 maxWidth: "100%",
+                minWidth: 0,
               },
+              // 宽块在各自的气泡内滚动：minWidth 0 压掉内容固有宽度，
+              // 否则宽表格 / 长代码行会把气泡撑到栏宽之外。
+              table: { maxWidth: "100%", minWidth: 0 },
+              tableScroll: { maxWidth: "100%", minWidth: 0 },
+              codeBlock: { maxWidth: "100%", minWidth: 0 },
+              codeBlockScroll: { maxWidth: "100%", minWidth: 0 },
             }}
           />
         </View>

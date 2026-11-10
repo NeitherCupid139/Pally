@@ -43,6 +43,7 @@ Pally/
 │   ├── ui/         # NSH TSX 模块（主 app；禁 react/react-dom）
 │   ├── components/ # Layer 3 组件库：外壳组件 + Kit 套件 + 图标
 │   └── host-capabilities.json  # 宿主能力授予清单（模块 grant 的唯一真源）
+├── vendor/         # 需要本地补丁的第三方 crate（目前只有 imap-proto）
 └── docs/           # 文档中心（入口：docs/README.md）
 ```
 

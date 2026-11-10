@@ -7,11 +7,12 @@
 // 展示内容（全部来自 CLI 契约，无本地推断）：
 // - 状态、创建/更新时间、失败原因（last_error）、结果（result）；
 // - 执行记录：助理中途说过什么、调用了哪些工具（含 MCP）、哪一步在等确认
-//   （`ActivityFeed`，用户视角；状态流转 / 策略判定等审计细节不在其中）；
+//   （`ThoughtTrace` 的思考轨迹，用户视角；状态流转 / 策略判定等审计细节不在其中）；
 // - 待审批行：动作 + 资源 + 风险 + 过期时间，并给「去审批」入口
 //   （真正的确认仍走宿主原生面板，P0.11）。
 
 import { Text, View, computed, signal, effect } from "nsh"
+import { TextView } from "nsh/base"
 import { AlertDialog, BottomSheet } from "../../../components/src/kit/kit-overlays"
 import { StyledButton } from "../../../components/src/kit/kit"
 import { Icons } from "../../../components/src/Icons"
@@ -26,7 +27,7 @@ import {
   taskDetailLoading,
   type LiveTask,
 } from "../bridge"
-import ActivityFeed from "./ActivityFeed"
+import ThoughtTrace from "./ThoughtTrace"
 import { msgTime } from "../lib"
 
 /** 任务状态 → 中文标签与色调（与 Tasks 页 `CLI_KIND` 同口径）。 */
@@ -72,6 +73,11 @@ export default function TaskDetailSheet(props: {
     liveApprovals().find((a) => props.target() !== null && a.task_id === props.target()!.id),
   )
   const cancellable = computed(() => {
+    const s = task()?.state
+    return s === "queued" || s === "running" || s === "waiting_approval"
+  })
+  /** 轨迹表头：任务仍在推进 → 流式「思考中」，否则定格成状态名。 */
+  const working = computed(() => {
     const s = task()?.state
     return s === "queued" || s === "running" || s === "waiting_approval"
   })
@@ -171,6 +177,8 @@ export default function TaskDetailSheet(props: {
               <View
                 style={{
                   borderRadius: 12,
+                  minWidth: 0,
+                  overflow: "hidden",
                   backgroundColor: "rgba(0,0,0,0.04)",
                   padding: 12,
                   gap: 4,
@@ -179,9 +187,27 @@ export default function TaskDetailSheet(props: {
                 <Text style={{ fontSize: 12, fontWeight: "600", color: "rgba(0,0,0,0.5)" }}>
                   结果
                 </Text>
-                <Text style={{ fontSize: 12.5, lineHeight: 18, color: "rgba(0,0,0,0.8)" }}>
-                  {task()?.result}
-                </Text>
+                {/* 结果正文与会话同源（CLI 的任务结果），按 Markdown 渲染：
+                    表格 / 代码块在面板内滚动，不再退化成一行行竖线。 */}
+                <TextView
+                  markdown={task()?.result}
+                  selectable
+                  links="open"
+                  style={{ maxWidth: "100%", minWidth: 0 }}
+                  styles={{
+                    root: {
+                      fontSize: 12.5,
+                      lineHeight: 18,
+                      color: "rgba(0,0,0,0.8)",
+                      maxWidth: "100%",
+                      minWidth: 0,
+                    },
+                    table: { maxWidth: "100%", minWidth: 0 },
+                    tableScroll: { maxWidth: "100%", minWidth: 0 },
+                    codeBlock: { maxWidth: "100%", minWidth: 0 },
+                    codeBlockScroll: { maxWidth: "100%", minWidth: 0 },
+                  }}
+                />
               </View>
             </If>
 
@@ -221,11 +247,13 @@ export default function TaskDetailSheet(props: {
               </View>
             </If>
 
-            {/* 执行记录（用户视角：助理发言 / 工具与 MCP 调用 / 等待确认） */}
-            <Text style={{ fontSize: 12.5, fontWeight: "600", color: "rgba(0,0,0,0.5)" }}>
-              执行记录
-            </Text>
-            <ActivityFeed events={events} loading={loading} />
+            {/* 执行记录：思考轨迹自带状态表头（思考中 / 已完成），不再另加标题。 */}
+            <ThoughtTrace
+              events={events}
+              working={working}
+              doneLabel={() => stateMeta().label}
+              loading={loading}
+            />
           </View>
         </If>
       </BottomSheet>

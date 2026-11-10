@@ -48,15 +48,15 @@ BoardingPass 状态切换与值机状态机、JapaneseReceipt 消费账单按日
 
 ## 套件分层
 
-侧栏是**一份合并清单**（`src/nav.ts` 的 `CATEGORY_NAV`，101 条 / 15 个分类），摊平后
+侧栏是**一份合并清单**（`src/nav.ts` 的 `CATEGORY_NAV`，108 条 / 15 个分类），摊平后
 **不分组、按 label 字母序**：
 
 | 分类 | 条数 |
 | --- | --- |
 | 按钮 | 6 |
 | 表单 | 19 |
-| 控件 | 9 |
-| 数据展示 | 10 |
+| 控件 | 12 |
+| 数据展示 | 14 |
 | 布局 | 6 |
 | 媒体 | 2 |
 | 导航 | 10 |
@@ -141,6 +141,8 @@ src/GrokFaceDemo.tsx      # 页面名「表情」：渲染 shared/components 的
 src/GrokFacePortraits.ts  # 画廊肖像底图映射（id → src/assets/portraits/*.webp）
 src/assets/portraits/     # 肖像底图（用户提供）
 src/StockCardDemo.tsx   # 种子数据 + 活示例
+src/MailCardDemo.tsx    # 收件箱种子数据 + 活示例
+src/RecommendationCardDemo.tsx  # 补货候选种子数据 + 活示例
 src/MagneticSelect.tsx    # 选中项把周围圆盘推开（含 MagneticSelectDemo）
 src/OneTimeCode.tsx       # 验证码融成胶囊 / 错码排空（InputOTP 页只上这个动效版）
 src/StepPlayer.tsx        # 圆点步进长条 / 单步推进与尾波（含 StepPlayerDemo）
@@ -194,6 +196,10 @@ import { Avatar, Card } from "../../../shared/components/src/kit/kit-display";
 - `kit-calendar-day.tsx`：CalendarDayCard（+ `CD_MOTION` / `CD_EASE` / `CD_STAGE`）；周条滑动药丸 + 日程滑入 / 交叉模糊 + 会议块头像悬停；
 - `kit-charts.tsx`：ChartFrame、CartesianChart、RadarChart、RadialChart、ShadcnPieChart（画廊每种图只留一款基础形态）；
 - `kit-stock.tsx`：StockCard（+ `StockCandle` / `StockPeriod`）；
+- `kit-mail.tsx`：MailCard（+ `MailItem` / `MailAttachment`）；收件箱列表，行内展开正文与附件；
+- `kit-recommendation.tsx`：RecommendationCard（+ `RecommendationOption` / `RecommendationTone` / `RecommendationLabels`）；一条推荐 + 列表可换候选的备选抽屉 + 三格信号条，主动作确认后可进「已采纳」态；候选清空时只出标题与一句话（审批卡即此形态）；
+- `kit-ask-card.tsx`：AskCard（+ `AskQuestion` / `AskLabels` / `AskCardProps`）；一次一题，题干随题号上下滑入并让卡片高度跟着变，题号是里程表滚动数字，选项 hover 药丸滑动跟随，单选 480ms 自动前进、多选等「继续」，可填其他答案（⏎ 提交），末题发送后进「答案已发送」态；
+- `kit-agent-screen.tsx`：AgentScreen（+ `AgentScreenProps`）；收起是带框画面（给 `src` 铺图，否则一张仿真 macOS 窗口）、悬停出「打开」药丸，展开成全屏查看器（教它一个任务 / 录制计时 / 结束 / 收起），ESC 走 `Overlay` 的 `onCancel`；
 - `kit-snapshot.tsx`：SnapshotToolbar（+ `SN_MOTION` / `SN_EASE` / `SN_STAGE`）；配色 `SN` 是随 `colorScheme()` 求值的浅 / 深双档，Snap 文字走整串交叉淡入
 - `kit-boarding.tsx`：BoardingPass（+ `BP_MOTION` / `BP_EASE` / `BP_STAGE`）；
 - `kit-receipt.tsx`：JapaneseReceipt（+ `RcData` / `RcItem` / `RcTax` / `RcLabels`；日文票面用 DotGothic16 网点字，由本应用 `src/assets/fonts/` 持有并当 `dotFont` 传入（NSH 只服务应用根目录下的资源），消费账单用等宽字族；`data` 可传对象或访问器，传访问器时票面随数据源重算）；

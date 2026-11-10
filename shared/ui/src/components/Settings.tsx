@@ -1061,6 +1061,7 @@ function AboutSection(props: SettingsProps) {
           <Row divider={false} title="lucide" sub="图标几何 · ISC License" />
           <Row title="LobeHub Icons" sub="AI 品牌图标 · MIT" />
           <Row title="GrokBot" sub="头像眼廓与肖像 · MIT · 老A玩AI" />
+          <Row title="imap / imap-proto" sub="邮件连接器 · MIT / Apache-2.0" />
           <Row title="Leaflet" sub="地图交互 · BSD-2-Clause" />
           <Row title="OpenStreetMap" sub="地图底图 · © OpenStreetMap contributors" />
           <Row title="设计规格" sub="组件视觉规格对照（颜色 / 尺寸 / 圆角）" />

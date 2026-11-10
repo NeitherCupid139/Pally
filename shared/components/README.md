@@ -67,6 +67,13 @@ src/
     kit-heart.tsx           # HeartRateCard（Canvas 心电扫掠 + bpm 弹入 + 区间菜单）
     kit-event.tsx           # EventCard（地图头 + 日期牌 + 参会者手风琴 + 加入 / 拒绝）
     kit-calendar-day.tsx    # CalendarDayCard（周条药丸 + 日程滑入 + 会议块头像悬停）
+    kit-mail.tsx            # MailCard（收件箱列表 + 行内展开正文 / 附件）
+    kit-recommendation.tsx  # RecommendationCard（一条推荐 + 备选抽屉 + 三格信号条）
+    kit-ask-card.tsx        # AskCard（逐题问答 + 里程表题号 + 滑动高亮 + 单选自动前进）
+    kit-thinking.tsx        # ThinkingTrace（思考轨迹：表头状态 + 可折叠步骤流，四档行）
+    kit-taskrows.tsx        # TaskRows（任务行：状态圆环 / 徽标 + 结果胶囊 + 可展开明细）
+    kit-toolchips.tsx       # ToolChips（工具调用紧凑行 + 文件差异 chips 与 diff 预览）
+    kit-agent-screen.tsx    # AgentScreen（带框画面 + 全屏查看器 + 录制计时）
     kit-charts.tsx          # ChartFrame / CartesianChart / RadarChart / RadialChart /
                             #   ShadcnPieChart（画廊每种图一款）
     kit-charts-data.ts      # 图表基础数据集

@@ -26,9 +26,10 @@ import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { MenuBody } from "../../../components/src/kit/kit-navigation"
 import { bridgeCommand, bridgeStatus, liveTasks, type LiveTask } from "../bridge"
 import { requestTaskDetail, taskDetail, taskDetailLoading, voiceResult } from "../bridge"
-import ActivityFeed from "./ActivityFeed"
 import { parseCliTaskTitle } from "./Tasks"
 import TaskDetailSheet from "./TaskDetailSheet"
+import TaskList from "./TaskList"
+import ToolRun from "./ToolRun"
 import { STATUS } from "../theme"
 import { FOCUS_RING, MOTION_FEEDBACK, loopValue } from "../../../components/src/kit/motion"
 import Avatar from "./Avatar"
@@ -50,67 +51,7 @@ export interface RunningTask {
   state: "queued" | "running"
 }
 
-/** 任务状态 → 中文标签与色调（与任务页 / TaskDetailSheet 同口径）。 */
-const TASK_STATE_META: Record<string, { label: string; fg: string; bg: string }> = {
-  queued: { label: "排队中", fg: "#2F6BEA", bg: "#DEEBFA" },
-  running: { label: "运行中", fg: "#2F6BEA", bg: "#DEEBFA" },
-  waiting_approval: { label: "等你确认", fg: "#B45309", bg: "#FBEBDD" },
-  succeeded: { label: "已完成", fg: "#1F8A47", bg: "#DFF0E4" },
-  failed: { label: "运行失败", fg: "#B91C1C", bg: "#FDE8E8" },
-  cancelled: { label: "已取消", fg: "rgba(0,0,0,0.5)", bg: "rgba(0,0,0,0.06)" },
-  timed_out: { label: "已超时", fg: "#B91C1C", bg: "#FDE8E8" },
-  rejected: { label: "被拒绝", fg: "#B91C1C", bg: "#FDE8E8" },
-  interrupted: { label: "被中断", fg: "rgba(0,0,0,0.5)", bg: "rgba(0,0,0,0.06)" },
-}
-
 const ACTIVE_TASK_STATES = ["queued", "running", "waiting_approval"]
-
-/** 助理弹层里的一条任务：状态点 + 标题 + 状态胶囊 + chevron，整行可点进详情。 */
-function TaskRow(props: { t: LiveTask; onOpen: (t: LiveTask) => void }) {
-  const meta = TASK_STATE_META[props.t.state] ?? {
-    label: props.t.state,
-    fg: "rgba(0,0,0,0.5)",
-    bg: "rgba(0,0,0,0.06)",
-  }
-  const title = parseCliTaskTitle(props.t.title).text || "(未命名任务)"
-  return (
-    <View
-      role="button"
-      accessibilityLabel={`查看任务 ${title}`}
-      onPress={() => props.onOpen(props.t)}
-      hoverStyle={{ backgroundColor: "rgba(0,0,0,0.04)" }}
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 8,
-        paddingHorizontal: 10,
-        paddingVertical: 8,
-        borderRadius: 10,
-        backgroundColor: "#FFFFFF",
-        borderWidth: 1,
-        borderColor: "rgba(0,0,0,0.06)",
-        cursor: "pointer",
-      }}
-    >
-      <View style={{ width: 8, height: 8, borderRadius: 999, backgroundColor: meta.fg, flexShrink: 0 }} />
-      <Text style={{ flex: 1, minWidth: 0, numberOfLines: 1, fontSize: 12.5, fontWeight: "500" }}>
-        {title}
-      </Text>
-      <View
-        style={{
-          flexShrink: 0,
-          borderRadius: 999,
-          backgroundColor: meta.bg,
-          paddingHorizontal: 7,
-          paddingVertical: 2,
-        }}
-      >
-        <Text style={{ fontSize: 10.5, fontWeight: "600", color: meta.fg }}>{meta.label}</Text>
-      </View>
-      <Icons name="chevron-right" size={13} color="rgba(0,0,0,0.3)" />
-    </View>
-  )
-}
 
 
 function QueuedMessagesBar(props: {
@@ -625,8 +566,8 @@ export default function Chat(props: {
   draft?: () => { text: string; nonce: number } | null
 }) {
   const scroller = signal<{ scrollToEnd: (o?: { animated?: boolean }) => void } | null>(null)
-  /** 底栏实测高度：排队消息 / 提示变高时，消息流要让出同样的空间。 */
-  const composerH = signal(144)
+  /** 底栏浮层（40pt 渐变 + 白区）实测高度：消息流底部按它留白，滚到底时最后一条正好停在渐变上沿。 */
+  const composerH = signal(144) // 首帧兜底，onLayout 量到后替换
 
   // NSH：props 不能解构（解构即快照），动态值一律经 `props.` 读（COMPAT C-28）。
   const bot = () => props.bot()
@@ -780,6 +721,11 @@ export default function Chat(props: {
   }
   /** 执行记录的来源任务：正在跑的任务优先，否则最近一次任务。 */
   const traceTask = () => activeTask() ?? botTasks()[0] ?? null
+  /** 灵动岛「当前任务」的行：活跃任务优先；空闲时留最近一条，好让终态徽标可见。 */
+  const islandTasks = () => {
+    const a = activeTasks()
+    return a.length > 0 ? a : botTasks().slice(0, 1)
+  }
   /** 只认当前记录任务的详情，避免与任务抽屉的 `taskDetail` 串台。 */
   const traceEvents = computed(() => {
     const d = taskDetail()
@@ -847,16 +793,18 @@ export default function Chat(props: {
       </View>
 
       <If
-        when={activeTasks().length > 0}
+        when={islandTasks().length > 0}
         else={
           <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
             当前空闲，没有正在执行的任务。
           </Text>
         }
       >
-        <Each of={activeTasks()} key={(t) => t.id}>
-          {(t) => <TaskRow t={t()} onOpen={openTaskDetail} />}
-        </Each>
+        <TaskList
+          tasks={islandTasks}
+          title={(t) => parseCliTaskTitle(t.title).text || t.title}
+          onOpen={openTaskDetail}
+        />
       </If>
 
       <View style={{ flex: 1, minHeight: 0, gap: 6 }}>
@@ -881,7 +829,7 @@ export default function Chat(props: {
               </Text>
             }
           >
-            <ActivityFeed events={traceEvents} loading={traceLoading} />
+            <ToolRun events={traceEvents} loading={traceLoading} />
           </If>
         </ScrollShadow>
       </View>
@@ -1045,9 +993,11 @@ export default function Chat(props: {
         </If>
       </ScrollShadow>
 
+      {/* 底栏浮层：消息流 contentStyle 的 paddingBottom 与它的实测高度严格相等，
+          滚到底时最后一条消息的下沿正好落在渐变上沿（透明端），不多留空白。 */}
       <View
         style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}
-        onLayout={({ bounds }) => composerH.set(Math.max(144, bounds.size.height + 24))}
+        onLayout={({ bounds }) => composerH.set(Math.ceil(bounds.size.height))}
       >
         <View
           style={{ height: 40, backgroundImage: "linear-gradient(to bottom, transparent, #fff)", pointerEvents: "none" }}

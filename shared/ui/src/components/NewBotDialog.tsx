@@ -26,6 +26,13 @@ export default function NewBotDialog(props: {
   const name = signal("")
   const desc = signal("")
   const face = signal<FaceId>(DEFAULT_LOOK.face)
+  /** 表单内容实测高度（含内容内边距），用于给滚动视口定尺寸。 */
+  const contentH = signal(0)
+  /** 视口高度 = min(内容实测高, 窗口余量)，560 只在窗口够高时生效。 */
+  const viewportH = () => {
+    const cap = Math.min(560, Math.max(240, windowSize().height - 80))
+    return contentH() > 0 ? Math.min(contentH(), cap) : cap
+  }
 
   const ok = () => name().trim().length > 0
   const submit = () => {
@@ -38,17 +45,20 @@ export default function NewBotDialog(props: {
   }
 
   return (
-    // 滚动区高度跟窗口走：Modal 背景幕上下各留 space.x10（40），560 只在
-    // 窗口够高时生效；否则卡片会超出可视区且滚不到底部。
-    <Scroll
-      bounces={false}
-      style={{ width: "100%", maxHeight: Math.min(560, Math.max(240, windowSize().height - 80)) }}
-      contentStyle={{
-        paddingTop: 20,
-        paddingHorizontal: 24,
-        paddingBottom: 20,
-      }}
-    >
+    // 滚动视口必须在滚动轴上有确定尺寸（flex: 1 或 height，见
+    // nsh.dev/docs/scrolling）；Modal 卡片自高，只给 maxHeight 等于没给——
+    // 内容不满也能滚出空白、滚动条越出卡片。故量出内容高再定视口：不超高
+    // 时视口与内容同高（无滚动余量），超高时停在窗口余量内滚动。
+    // contentStyle 换成内层 View：需要 onLayout 量内容，contentStyle 无法挂事件。
+    <Scroll bounces={false} style={{ width: "100%", height: viewportH() }}>
+      <View
+        onLayout={({ bounds }) => contentH.set(Math.ceil(bounds.size.height))}
+        style={{
+          paddingTop: 20,
+          paddingHorizontal: 24,
+          paddingBottom: 20,
+        }}
+      >
         <View
           style={{
             flexDirection: "row",
@@ -128,6 +138,7 @@ export default function NewBotDialog(props: {
             onPress={submit}
           />
         </View>
+      </View>
     </Scroll>
   )
 }

@@ -29,3 +29,9 @@ opt-level = 1
 [profile.dev.package."*"]
 opt-level = 3
 
+# imap 2.4 的依赖约束是 imap-proto ^0.10，而 0.10.2 的 nom 宏尾分号会触发
+# Rust future-incompat（上游 0.11 重写后才消失）。补丁只去掉宏体分号，
+# 接口与行为不变；说明见 vendor/imap-proto/README.md。
+[patch.crates-io]
+imap-proto = { path = "vendor/imap-proto" }
+

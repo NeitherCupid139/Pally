@@ -15,6 +15,7 @@ import {
 import { parseCliTaskTitle } from "./Tasks"
 import { Text, View, effect, signal } from "nsh"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
+import { AgentScreen } from "../../../components/src/kit/kit-agent-screen"
 import { Card as KitCard, Chip } from "../../../components/src/kit/kit-display"
 import type { Bot } from "../data"
 import Avatar from "./Avatar"
@@ -46,6 +47,9 @@ export function ComputerTab(props: {
           edge={PANEL}
           contentStyle={{ paddingHorizontal: 16, paddingBottom: 28, gap: 10 }}
         >
+          <View style={{ alignItems: "center" }}>
+            <AgentScreen agentName={() => bot()!.name} testID="panel-agent-screen" />
+          </View>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <Avatar look={bot()!} size={22} />
             <Text style={{ numberOfLines: 1, fontSize: 13.5, fontWeight: "600" }}>
