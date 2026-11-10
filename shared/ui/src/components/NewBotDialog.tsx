@@ -1,4 +1,4 @@
-// NewBotDialog —— 新建 bot 的表单（肖像 / 表情 / 模板 / 表单）。
+// NewBotDialog —— 新建 bot 的表单（肖像 / 表单）。
 // 遮罩 / 居中 / ESC 由画廊 Modal 承载（2026-10-27 起弹窗不走宿主原生窗口，
 // 桌面与移动同一张居中卡）。
 //
@@ -8,9 +8,9 @@
 // - 底部安全区用固定 padding，真实安全区归宿主壳。
 // - 控件自 2026-10-26 起用组件画廊的 Kit 套件（人工指示）：输入框 Kit Input、
 //   标签 Kit FieldLabel、提交钮 Kit StyledButton、关闭钮 Kit
-//   CloseButton。肖像网格与表情药丸与 Onboarding 共用 FacePicker / ExpressionPicker。
+//   CloseButton。肖像网格与 Onboarding 共用 FacePicker；表情取默认值，创建时不选。
 
-import { Scroll, Text, View, signal } from "nsh"
+import { Scroll, Text, View, signal, windowSize } from "nsh"
 import { CloseButton } from "../../../components/src/kit/kit-buttons"
 import { StyledButton } from "../../../components/src/kit/kit"
 import { FieldLabel, Input as KitInput } from "../../../components/src/kit/kit-forms"
@@ -18,7 +18,6 @@ import type { FaceId, Look } from "../data"
 import { DEFAULT_LOOK } from "../data"
 import Avatar from "./Avatar"
 import FacePicker from "./FacePicker"
-import ExpressionPicker from "./ExpressionPicker"
 
 export default function NewBotDialog(props: {
   onClose: () => void
@@ -27,7 +26,6 @@ export default function NewBotDialog(props: {
   const name = signal("")
   const desc = signal("")
   const face = signal<FaceId>(DEFAULT_LOOK.face)
-  const expression = signal(DEFAULT_LOOK.expression)
 
   const ok = () => name().trim().length > 0
   const submit = () => {
@@ -35,13 +33,16 @@ export default function NewBotDialog(props: {
     props.onCreate({
       name: name().trim(),
       desc: desc().trim(),
-      look: { face: face(), expression: expression() },
+      look: { face: face(), expression: DEFAULT_LOOK.expression },
     })
   }
 
   return (
+    // 滚动区高度跟窗口走：Modal 背景幕上下各留 space.x10（40），560 只在
+    // 窗口够高时生效；否则卡片会超出可视区且滚不到底部。
     <Scroll
-      style={{ width: "100%", maxHeight: 560 }}
+      bounces={false}
+      style={{ width: "100%", maxHeight: Math.min(560, Math.max(240, windowSize().height - 80)) }}
       contentStyle={{
         paddingTop: 20,
         paddingHorizontal: 24,
@@ -68,7 +69,7 @@ export default function NewBotDialog(props: {
           </View>
         </View>
 
-        {/* 形象预览 + 肖像 / 表情选择 */}
+        {/* 形象预览 + 肖像选择 */}
         <View
           style={{
             marginTop: 20,
@@ -92,14 +93,10 @@ export default function NewBotDialog(props: {
               flexShrink: 0,
             }}
           >
-            <Avatar look={{ face: face(), expression: expression() }} size={52} />
+            <Avatar look={{ face: face(), expression: DEFAULT_LOOK.expression }} size={52} />
           </View>
-          <View style={{ flex: 1, gap: 12 }}>
+          <View style={{ flex: 1 }}>
             <FacePicker face={() => face()} onChange={(next) => face.set(next)} size={40} />
-            <ExpressionPicker
-              expression={() => expression()}
-              onChange={(next) => expression.set(next)}
-            />
           </View>
         </View>
 

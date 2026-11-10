@@ -5,7 +5,7 @@ import { ScrollShadow } from "../../../../components/src/kit/kit-controls"
 import Avatar, { AppTile } from "../Avatar"
 import { Icons } from "../../../../components/src/Icons"
 import type { AppId, Look } from "../../data"
-import { APP_SCOPES, APPS, TEMPLATES, INITIAL_CONNECTIONS } from "../../data"
+import { APP_SCOPES, APPS } from "../../data"
 import {
   applyModelImport,
   bridgeOnline,

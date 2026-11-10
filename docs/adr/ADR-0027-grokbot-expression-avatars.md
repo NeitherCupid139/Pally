@@ -4,7 +4,7 @@
 | --- | --- |
 | 编号 | ADR-0027 |
 | 状态 | 已采纳（取代 ADR-0025；动物头像管线整体删除） |
-| 关联 | ADR-0025（被本 ADR 取代）、ADR-0023（更早的烘焙管线）；`shared/components/src/kit/grok-face*.ts(x)`、`shared/ui/src/components/Avatar.tsx`、`shared/ui/src/components/FacePicker.tsx`、`shared/ui/src/components/ExpressionPicker.tsx`、`shared/ui/src/face-assets.ts`、`shared/ui/src/data.ts`；COMPAT C-93 |
+| 关联 | ADR-0025（被本 ADR 取代）、ADR-0023（更早的烘焙管线）；`shared/components/src/kit/grok-face*.ts(x)`、`shared/ui/src/components/Avatar.tsx`、`shared/ui/src/components/FacePicker.tsx`、`shared/ui/src/face-assets.ts`、`shared/ui/src/data.ts`；COMPAT C-93 |
 
 ## 背景
 
@@ -50,5 +50,5 @@ ADR-0025 的 29 只 Canvas 2D 动物头像已交付，但用户明确要求改�
 ## 后果
 
 - 新增两份 MIT 数据 / 素材说明；`shared/ui` 构建产物增 12 张 webp。
-- 删除 `shared/ui/src/avatars/`、`EntityPicker.tsx`、`CustomColorPicker.tsx`；新建助理与引导页改用 `FacePicker` + `ExpressionPicker`。
+- 删除 `shared/ui/src/avatars/`、`EntityPicker.tsx`、`CustomColorPicker.tsx`；新建助理与引导页都改用 `FacePicker`（表情取默认值，不在创建时选）。
 - 旧 bot 首次加载会换形象（按哈希落肖像），属于预期迁移；不做回滚开关。

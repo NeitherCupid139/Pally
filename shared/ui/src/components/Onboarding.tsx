@@ -10,7 +10,6 @@
 import { Text, View, effect, signal, LayoutAnimation, createAnimatedValue } from "nsh"
 import { Input } from "nsh/base"
 import type { AppId, Look } from "../data"
-import { APPS, TEMPLATES, INITIAL_CONNECTIONS } from "../data"
 import {
   accountError,
   accountLogin,
@@ -33,7 +32,6 @@ import { GradientBackground } from "../../../components/src/kit/kit-gradient"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import Avatar from "./Avatar"
 import FacePicker from "./FacePicker"
-import ExpressionPicker from "./ExpressionPicker"
 import {
   DEFAULT_APPS,
   STEPS,
@@ -130,6 +128,8 @@ export default function Onboarding(props: {
   const name = signal(DEFAULT_ASSISTANT.name)
   const desc = signal(DEFAULT_ASSISTANT.desc)
   const lk = signal<Look>(DEFAULT_ASSISTANT.look)
+  // 职能职责输入框：随内容增高，上限 5 行（5×lineHeight 20 + 上下内边距 16 = 116）。
+  const descH = signal(58)
 
   // 状态
   const finalizing = signal(false)
@@ -365,13 +365,9 @@ export default function Onboarding(props: {
             )}
 
 {step() === 4 && (
-              <StepL5 desc={desc} desktop={desktop} lk={lk} name={name} />
+              <StepL5 desktop={desktop} />
             )}
-          </View>
-
-          {/* 下半段：自定义助理卡片 + 主操作按钮 + 免责条款（SpaceXSI 标志性底栏） */}
-          <View style={{ marginTop: 24, gap: 12 }}>
-            {/* 最后一步：助理自定义卡片就摊在「开始使用」上方，不走浮层 */}
+            {/* 最后一步：助理自定义卡片直接排在标题下方。 */}
             <If when={step() === STEPS - 1}>
               <View
                 style={{
@@ -418,9 +414,12 @@ export default function Onboarding(props: {
                     multiline
                     value={desc()}
                     onChange={({ value }: { value: string }) => desc.set(value)}
+                    onContentSizeChange={({ size }) =>
+                      descH.set(Math.min(116, Math.max(58, size.height + 16)))
+                    }
                     placeholder="例如：日程与邮件管家 · 梳理待办并主动提醒"
                     style={{
-                      height: 58,
+                      height: descH(),
                       paddingTop: 8,
                       paddingBottom: 8,
                       paddingHorizontal: 12,
@@ -439,19 +438,15 @@ export default function Onboarding(props: {
                     face={() => lk().face}
                     onChange={(next) => lk.update((l) => ({ ...l, face: next }))}
                     size={38}
-                  />
-                </View>
-
-                <View style={{ gap: 8 }}>
-                  <Text style={{ fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>表情</Text>
-                  <ExpressionPicker
-                    expression={() => lk().expression}
-                    onChange={(next) => lk.update((l) => ({ ...l, expression: next }))}
+                    center
                   />
                 </View>
               </View>
             </If>
+          </View>
 
+          {/* 下半段：主操作按钮 + 免责条款（SpaceXSI 标志性底栏） */}
+          <View style={{ marginTop: 24, gap: 12 }}>
             <StyledButton
               label={primaryLabel()}
               variant={0}

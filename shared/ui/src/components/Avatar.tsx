@@ -64,9 +64,15 @@ export default function Avatar(props: {
   size?: number
 }) {
   const size = () => props.size ?? 40
-  // 旧数据兜底：存量 bot 可能还是 { entity, color }（读入时也会归一化，这里是双保险）
-  const look = normalizeLook(props.look)
-  return <GrokFace size={size()} expression={look.expression} portrait={facePortrait(look.face)} />
+  // 旧数据兜底：存量 bot 可能还是 { entity, color }（读入时也会归一化，这里是双保险）。
+  // 归一化留在 JSX 表达式里：组件体只求值一次（C-28），先快照住 look 会让换脸不重绘。
+  return (
+    <GrokFace
+      size={size()}
+      expression={normalizeLook(props.look).expression}
+      portrait={facePortrait(normalizeLook(props.look).face)}
+    />
+  )
 }
 
 /** 应用角标（内联矢量图标或字母）。 */

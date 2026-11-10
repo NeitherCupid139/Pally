@@ -345,7 +345,7 @@ export function GrokFace(
 	};
 
 	return (
-		<View style={{ gap: 12, alignSelf: "flex-start" }}>
+		<View style={{ gap: 12 }}>
 			<View style={{ width: size, height: size, position: "relative" }}>
 				<If when={activePortrait()}>
 					{(p) => (

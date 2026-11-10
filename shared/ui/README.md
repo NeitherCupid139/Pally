@@ -56,7 +56,6 @@ src/
     NewBotDialog.tsx     # 新建 Bot 表单（画廊 Modal 卡）
     CommandPalette.tsx   # ⌘K 命令面板
     FacePicker.tsx       # 空白脸肖像选择网格（新建助理 / 引导共用）
-    ExpressionPicker.tsx # 眼廓表情药丸（20 套，原站序号）
     ComputerScreen.tsx   # Bot 的电脑画面（Wallpaper / Login / Accounts）
     SidePanel.tsx        # 右侧工作面板（本机 / 资源）
     SidePanelTabs.tsx    # 面板两页：本机（空态占位）/ 交付资源

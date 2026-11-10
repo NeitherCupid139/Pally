@@ -449,27 +449,6 @@ export const INITIAL_CONNECTIONS: Record<AppId, boolean> = {
   uber: false,
 }
 
-export const TEMPLATES: (Look & { name: string; desc: string })[] = [
-  {
-    name: "Alex",
-    desc: "招聘与团队协调 · 安排面试，准备候选人材料",
-    face: "napoleon",
-    expression: GROK_FACE_IDS[0]!,
-  },
-  {
-    name: "Nova",
-    desc: "数据与指标周报 · 每周自动汇总关键业务数据",
-    face: "meisje",
-    expression: GROK_FACE_IDS[1]!,
-  },
-  {
-    name: "Leo",
-    desc: "客户与商务跟进 · 整理沟通记录并跟进联系人",
-    face: "zeus",
-    expression: GROK_FACE_IDS[2]!,
-  },
-]
-
 export const APP_SCOPES: Record<AppId, string> = {
   reminders: "待办事项、定时与位置提醒",
   calendar: "日程安排与空闲时段",

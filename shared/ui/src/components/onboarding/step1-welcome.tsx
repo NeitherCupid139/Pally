@@ -4,7 +4,6 @@ import { StyledButton } from "../../../../components/src/kit/kit"
 import { ScrollShadow } from "../../../../components/src/kit/kit-controls"
 import Avatar, { AppTile } from "../Avatar"
 import type { AppId, Look } from "../../data"
-import { APP_SCOPES, APPS, TEMPLATES, INITIAL_CONNECTIONS } from "../../data"
 import {
   applyModelImport,
   bridgeOnline,
