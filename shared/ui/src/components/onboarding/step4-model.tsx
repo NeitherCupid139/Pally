@@ -1,22 +1,10 @@
-import { Text, View, Image, signal, type JSX } from "nsh"
-import { Input } from "nsh/base"
-import { StyledButton } from "../../../../components/src/kit/kit"
+import { Text, View } from "nsh"
 import { MagneticSelect } from "../../../../components/src/kit/kit-magnetic-select"
 import { Icons } from "../../../../components/src/Icons"
+import { AgentIcon } from "../../../../components/src/agent-icon"
 import { FOCUS_RING, MOTION_FEEDBACK } from "../../../../components/src/kit/motion"
-import { ScrollShadow } from "../../../../components/src/kit/kit-controls"
-import Avatar, { AppTile } from "../Avatar"
-import type { AppId, Look } from "../../data"
-import { APP_SCOPES, APPS, TEMPLATES, INITIAL_CONNECTIONS } from "../../data"
-import {
-  applyModelImport,
-  bridgeOnline,
-  modelImportState,
-  modelImports,
-  requestModelImportScan,
-} from "../../bridge"
-import { TIERS, type TierId, type SubscriptionTier, CHOICES } from "./tiers"
-import { FlippableBadgeCard, SIGN_IN_PROVIDERS, PROVIDER_NAME, providerBadge, IMPORT_SOURCES, importSource, type SignInProviderId } from "./badge-card"
+import { bridgeOnline, modelImportState, modelImports } from "../../bridge"
+import { importSource } from "./badge-card"
 
 // 第 4 步内容（自 Onboarding.tsx 拆出，纯搬移）。
 
@@ -51,13 +39,11 @@ export function StepL4(props: {
 }
 
 export function StepR4(props: {
-  importLabel: () => string
-  name: import("nsh").Signal<string>
-  pickedCandidate: () => { id: string } | null
-  pickedImport: import("nsh").Signal<string | null>
+  applyingId: () => string | null
+  onImport: (id: string) => void
 }) {
   // 纯展示块：块内不建信号，读 props 访问器保持响应式（C-28）
-  const { importLabel, name, pickedCandidate, pickedImport } = props
+  const { applyingId, onImport } = props
   return (
     <>
   <View style={{ gap: 24 }}>
@@ -88,15 +74,15 @@ export function StepR4(props: {
       ) : (
         modelImports().map((c) => {
           const src = importSource(c.source)
-          const picked = () => pickedImport() === c.id
+          const applying = () => applyingId() === c.id
           return (
             <View
               onPress={() => {
                 if (!c.has_key || modelImportState().busy) return
-                pickedImport.set(picked() ? null : c.id)
+                onImport(c.id)
               }}
               role="button"
-              accessibilityLabel={`${c.source} · ${c.provider}`}
+              accessibilityLabel={`导入 ${c.source} · ${c.provider}`}
               style={{
                 flexDirection: "row",
                 alignItems: "center",
@@ -104,7 +90,7 @@ export function StepR4(props: {
                 borderRadius: 16,
                 backgroundColor: "#fff",
                 borderWidth: 1,
-                borderColor: picked() ? "rgba(0,0,0,0.18)" : "rgba(0,0,0,0.06)",
+                borderColor: "rgba(0,0,0,0.06)",
                 paddingHorizontal: 18,
                 paddingVertical: 14,
                 opacity: c.has_key ? 1 : 0.55,
@@ -114,21 +100,28 @@ export function StepR4(props: {
               activeStyle={c.has_key ? { opacity: 0.7 } : {}}
               focusStyle={c.has_key ? { boxShadow: FOCUS_RING } : {}}
             >
-              {/* 源头图标（pi / OpenCode / Codex …） */}
+              {/* 源头品牌标（pi / OpenCode / Codex）：AGENT_ICONS 的 path 数据画出来的图标，
+                  没有品牌标的源回落字母徽标 */}
               <View
                 style={{
                   width: 42,
                   height: 42,
                   borderRadius: 12,
-                  backgroundColor: src.color,
+                  backgroundColor: "#F7F7F6",
+                  borderWidth: 1,
+                  borderColor: "rgba(0,0,0,0.06)",
                   alignItems: "center",
                   justifyContent: "center",
                   flexShrink: 0,
                 }}
               >
-                <Text style={{ fontSize: 13, fontWeight: "700", color: "#fff", letterSpacing: -0.2 }}>
-                  {src.mono}
-                </Text>
+                {src.icon ? (
+                  <AgentIcon name={src.icon} size={22} color="#050505" />
+                ) : (
+                  <Text style={{ fontSize: 13, fontWeight: "700", color: "#050505", letterSpacing: -0.2 }}>
+                    {src.mono}
+                  </Text>
+                )}
               </View>
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={{ numberOfLines: 1, fontSize: 15, fontWeight: "600", color: "#050505" }}>
@@ -139,7 +132,7 @@ export function StepR4(props: {
                 </Text>
               </View>
 
-              {/* 胶囊状态药丸（同「+ 连接 / 已连接」） */}
+              {/* 胶囊状态药丸（同「+ 连接」）：点一下这张卡就把它的配置导入成当前使用的模型 */}
               {c.has_key ? (
                 <View
                   style={{
@@ -149,57 +142,35 @@ export function StepR4(props: {
                     paddingHorizontal: 12,
                     paddingVertical: 6,
                     borderRadius: 999,
-                    backgroundColor: picked() ? "#050505" : "transparent",
-                    borderWidth: picked() ? 0 : 1,
+                    backgroundColor: applying() ? "#050505" : "transparent",
+                    borderWidth: applying() ? 0 : 1,
                     borderColor: "rgba(0,0,0,0.12)",
                     flexShrink: 0,
                   }}
                 >
-                  <If when={picked()} else={
+                  <If when={applying()} else={
                     <Text style={{ fontSize: 13, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>
-                      + 选择
+                      + 导入
                     </Text>
                   }>
                     <>
-                      <Icons name="check" size={13} color="#fff" strokeWidth={2.4} />
-                      <Text style={{ fontSize: 13, fontWeight: "500", color: "#fff" }}>已选</Text>
+                      <Icons name="loader-circle" size={13} color="#fff" strokeWidth={2.2} />
+                      <Text style={{ fontSize: 13, fontWeight: "500", color: "#fff" }}>导入中…</Text>
                     </>
                   </If>
                 </View>
               ) : (
-                <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.45)" }}>无密钥</Text>
+                <Text style={{ flexShrink: 0, fontSize: 12, color: "rgba(0,0,0,0.45)" }}>无密钥</Text>
               )}
             </View>
           )
         })
       )}
 
-      {modelImports().length > 0 && (
-        <>
-          {/* 只导一份：apply 会把选中的那份设成当前使用的模型 */}
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginTop: 4 }}>
-            <StyledButton
-              label={importLabel()}
-              icon={modelImportState().busy ? "loader-circle" : "check"}
-              variant={0}
-              size="sm"
-              disabled={() => !pickedCandidate() || modelImportState().busy}
-              onPress={() => {
-                const c = pickedCandidate()
-                if (c) applyModelImport(c.id)
-              }}
-            />
-            <Text style={{ flex: 1, fontSize: 12, lineHeight: 16, color: "rgba(255,255,255,0.75)" }}>
-              选中一份，导入后它就是当前使用的模型
-            </Text>
-          </View>
-
-          {modelImportState().appliedId && (
-            <Text style={{ fontSize: 13, color: "#22A355" }}>
-              ✓ 模型与密钥已成功导入本机钥匙串，立即生效
-            </Text>
-          )}
-        </>
+      {modelImportState().appliedId && (
+        <Text style={{ fontSize: 13, color: "#22A355" }}>
+          ✓ 模型与密钥已成功导入本机钥匙串，立即生效
+        </Text>
       )}
     </View>
   </View>

@@ -7,6 +7,7 @@ import outlookSvg from "../../assets/brands/outlook.svg"
 import Avatar from "../Avatar"
 import { AppTile } from "../Avatar"
 import { Icons } from "../../../../components/src/Icons"
+import type { AgentIconName } from "../../../../components/src/agent-icon"
 import { StyledButton } from "../../../../components/src/kit/kit"
 import { TIERS, type SubscriptionTier, CHOICES } from "./tiers"
 import type { AppId, Look } from "../../data"
@@ -50,11 +51,11 @@ export const providerBadge = (p: (typeof SIGN_IN_PROVIDERS)[number]) => {
   )
 }
 
-/** 本机 Agent 源的图标：没有品牌标可引，用字母徽标兜底（与登录方式那排同口径）。 */
-export const IMPORT_SOURCES: Record<string, { mono: string; color: string }> = {
-  pi: { mono: "π", color: "#1F6FF2" },
-  opencode: { mono: "OC", color: "#111111" },
-  codex: { mono: "CX", color: "#8B5CF6" },
+/** 本机 Agent 源的图标：有品牌标的用 AGENT_ICONS 的 path 数据，其余回落字母徽标。 */
+export const IMPORT_SOURCES: Record<string, { mono: string; color: string; icon?: AgentIconName }> = {
+  pi: { mono: "π", color: "#1F6FF2", icon: "pi" },
+  opencode: { mono: "OC", color: "#111111", icon: "opencode" },
+  codex: { mono: "CX", color: "#8B5CF6", icon: "codex" },
 }
 export const importSource = (source: string) =>
   IMPORT_SOURCES[source.toLowerCase()] ?? {

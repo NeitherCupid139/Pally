@@ -115,18 +115,15 @@ export default function Onboarding(props: {
   const paneH = signal(0)
   const panePadV = () => (desktop ? 40 : 24)
 
-  // 接入模型：本机扫到的配置只选一份——apply 会把它设成当前使用的模型，多选没有意义
-  const pickedImport = signal<string | null>(null)
-  const pickedCandidate = () => modelImports().find((c) => c.id === pickedImport()) ?? null
-  const importLabel = () => {
-    if (modelImportState().busy) return "导入中…"
-    const c = pickedCandidate()
-    return c ? `导入 ${c.source} 的配置` : "选择一份配置导入"
+  // 接入模型：卡片上的「导入」直接把该条设成当前使用的模型（只导一份，多选没有意义）
+  const applyingId = signal<string | null>(null)
+  const importModel = (id: string) => {
+    applyingId.set(id)
+    applyModelImport(id)
   }
-  // 导入成功后宿主会把该条从待选里摘掉，选中态随之失效
+  // 导入结束（成功或失败）收起行内 loading；成功的那条会被宿主从待选里摘掉
   effect(() => {
-    const id = pickedImport()
-    if (id && !modelImports().some((c) => c.id === id)) pickedImport.set(null)
+    if (applyingId() && !modelImportState().busy) applyingId.set(null)
   })
 
   // 助理属性：与订阅档解绑——套餐只决定额度与权益，助理是用户自己的那一个。
@@ -540,7 +537,7 @@ export default function Onboarding(props: {
 
             {/* ----------------- 第 4 步：接入你的模型（导入本机 Agent 配置） ----------------- */}
 {step() === 3 && (
-              <StepR4 importLabel={importLabel} name={name} pickedCandidate={pickedCandidate} pickedImport={pickedImport} />
+              <StepR4 applyingId={applyingId} onImport={importModel} />
             )}
 
             {/* ----------------- 第 5 步：创建您的助理与 3D 翻转工牌 ----------------- */}
