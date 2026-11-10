@@ -128,9 +128,14 @@ impl Registry {
             "mood_check" | "heart_rate_check" | "sleep_check" => Risk::R1, // 本库健康样本只读：与 connector.read 同级
             "spend_log" | "spend_summary" => Risk::R1, // 本库账本读写：R1，与 BASE_RULES spend.* 同级
             "health_import" => Risk::R1, // 本库健康样本写：与 BASE_RULES `health.write` 同级
-            // Apple 本机连接器读（照片 / 音乐 / 备忘录）：映射 `connector.read`（R1
-            // 自动放行留审计）。只读元数据，不取图像 / 音频内容，不写任何东西。
-            "photos_recent" | "music_now_playing" | "notes_list" => Risk::R1,
+            // Apple 本机连接器读（照片 / 音乐 / 备忘录 / 提醒 / 日历）：映射
+            // `connector.read`（R1 自动放行留审计）。只读元数据，不取图像 /
+            // 音频内容。
+            "photos_recent" | "music_now_playing" | "notes_list" | "reminders_list"
+            | "calendar_today" => Risk::R1,
+            // Apple 本机连接器写（新建提醒 / 日程）：R2，与 BASE_RULES
+            // `connector.write` / `calendar.write` 同级；不可自动重试（G-3）。
+            "reminder_add" | "calendar_add" => Risk::R2,
             "mail_send" => Risk::R2, // 对外通信：与 BASE_RULES `mail.send` 同级
             "bash" => Risk::R2,      // 任意命令：与 BASE_RULES `shell.exec` 同级
             _ => Risk::R1,
@@ -617,10 +622,16 @@ pub fn tool_action(tool: &str) -> String {
         "write" => "fs.write",
         "edit" => "fs.edit",
         "bash" => "shell.exec",
-        // Apple 本机连接器读（照片 / 音乐 / 备忘录）：与 mail/calendar/reminders
-        // 同族，统一按「连接器读」判级（R1，在自动放行白名单内）。
-        "photos_recent" | "music_now_playing" | "notes_list" => "connector.read",
+        // Apple 本机连接器读（照片 / 音乐 / 备忘录 / 提醒 / 日历）：与
+        // mail/calendar/reminders 同族，统一按「连接器读」判级（R1，在自动
+        // 放行白名单内）。
+        "photos_recent" | "music_now_playing" | "notes_list" | "reminders_list"
+        | "calendar_today" => "connector.read",
         "mood_check" | "heart_rate_check" | "sleep_check" => "connector.read",
+        // Apple 本机连接器写（新建提醒 / 日程）：R2 逐次确认。BASE_RULES 的
+        // `connector.write` / `calendar.write` 槽位首次有工具使用。
+        "reminder_add" => "connector.write",
+        "calendar_add" => "calendar.write",
         "spend_log" => "spend.log",
         "spend_summary" => "spend.read",
         "health_import" => "health.write",
@@ -707,8 +718,8 @@ pub fn extract_resource(tool: &str, params: &Value) -> String {
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_string(),
-        "mail_read" => params
-            .get("id")
+        "reminder_add" | "calendar_add" => params
+            .get("title")
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_string(),

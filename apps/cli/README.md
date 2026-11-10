@@ -99,6 +99,11 @@ cp apps/cli/.env.example ~/.pally/.env   # 然后按需改值
 
 `--yes` 只被解析，当前不影响执行：R2/R3 仍照常停审批闸门。
 
+Apple 本机连接器工具（全部过 `ConnectorGate`，设置里没连接就拿不到）：
+`photos_recent` / `music_now_playing` / `notes_list` / `reminders_list` / `calendar_today`
+（`connector.read`，R1 自动放行留审计）与 `reminder_add` / `calendar_add`（R2，
+`connector.write` / `calendar.write`，逐次审批，写目标缺省取第一个列表/日历并回显）。
+
 ### 审批与审计
 
 | 命令 | 行为 |

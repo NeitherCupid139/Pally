@@ -317,6 +317,42 @@ impl Runtime {
                 false,
             );
         }
+        // 提醒事项 / 日历按需读 + 受控写（P1.12）：读 R1（connector.read），
+        // 写 R2（connector.write / calendar.write，首次用上这两个策略槽位）。
+        // 写工具 retryable=false——结果未知不自动重放（G-3），与 mail 同口径。
+        // 全部过 ConnectorGate：用户没在设置里连接器就拿不到工具。
+        reg.register(
+            Arc::new(crate::tools::ConnectorGate {
+                inner: Arc::new(crate::tools::reminders::RemindersListTool),
+                connectors: Arc::clone(connectors),
+                connector: "reminders",
+            }),
+            true,
+        );
+        reg.register(
+            Arc::new(crate::tools::ConnectorGate {
+                inner: Arc::new(crate::tools::calendar::CalendarTodayTool),
+                connectors: Arc::clone(connectors),
+                connector: "calendar",
+            }),
+            true,
+        );
+        reg.register(
+            Arc::new(crate::tools::ConnectorGate {
+                inner: Arc::new(crate::tools::reminders::ReminderAddTool),
+                connectors: Arc::clone(connectors),
+                connector: "reminders",
+            }),
+            false,
+        );
+        reg.register(
+            Arc::new(crate::tools::ConnectorGate {
+                inner: Arc::new(crate::tools::calendar::CalendarAddTool),
+                connectors: Arc::clone(connectors),
+                connector: "calendar",
+            }),
+            false,
+        );
         // 生态扩展插件（复用优先）：从 <data_dir>/plugins 加载现成插件
         let plugins_dir = config.data_dir.join("plugins");
         for runner in crate::engine::load_extension_tools(&plugins_dir) {
