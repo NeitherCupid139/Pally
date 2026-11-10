@@ -3,10 +3,9 @@
 //
 // 为什么不在运行时用 `@lobehub/icons`：它是 React 组件库，而 NSH 没有 DOM /
 // SVG 元素，AGENTS.md 铁律 3 / 7 也禁止把 React 或第二个 JS 运行时带进模块。
-// 所以只把 MIT 授权的 SVG path 数据在构建期摘出来，运行时仍由 `Path2D` 画。
+// 所以只把 SVG path 数据在构建期摘出来，运行时仍由 `Path2D` 画。
 //
 // 用法：node gen-agent-icons.mjs
-// 数据来源：@lobehub/icons-static-svg（MIT, https://lobehub.com/icons）
 
 import { writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
@@ -126,7 +125,6 @@ const body = entries
 
 const file = `// AI 品牌图标数据 —— 生成物，别手改（${new Date().toISOString().slice(0, 10)}）。
 //
-// 来源：@lobehub/icons-static-svg@${VERSION}（MIT，https://lobehub.com/icons）。
 // NSH 没有 SVG 元素；这里只存 24 视框的 path 数据，运行时由 \`AgentIcon\` 用
 // Path2D + evenodd 填充。新增图标：改 gen-agent-icons.mjs 的 IDS 后重跑。
 export const AGENT_ICONS = {

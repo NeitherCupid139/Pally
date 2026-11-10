@@ -51,6 +51,21 @@ const SVG_ICONS: Partial<Record<AppId | string, typeof appleMailPng>> = {
   "apple-weather": appleWeatherPng,
 }
 
+/** 任务状态 → 表情序号：纯展示映射（取自原站 idle / working / happy / sad 表情池，
+ *  剔除序号换成保留集里最接近的）。状态本身仍由 CLI 决定，这里只查表。 */
+const STATE_EXPRESSION: Record<string, number> = {
+  idle: 0,
+  queued: 8,
+  running: 16,
+  waiting_approval: 23,
+  succeeded: 2,
+  failed: 4,
+  timed_out: 4,
+  rejected: 4,
+  cancelled: 0,
+  interrupted: 0,
+}
+
 const HEART_PATH = new Path2D(
   "M12 20.5s-8-4.9-8-10.9A4.6 4.6 0 0 1 12 7a4.6 4.6 0 0 1 8 2.6c0 6-8 10.9-8 10.9Z",
 )
@@ -62,6 +77,8 @@ const NOTE_PATH = new Path2D(
 export default function Avatar(props: {
   look: Look
   size?: number
+  /** 该助理当前任务状态（访问器，空闲传 "idle" 或 null）。有值时覆盖 look.expression。 */
+  state?: () => string | null
 }) {
   const size = () => props.size ?? 40
   // 旧数据兜底：存量 bot 可能还是 { entity, color }（读入时也会归一化，这里是双保险）。
@@ -69,7 +86,10 @@ export default function Avatar(props: {
   return (
     <GrokFace
       size={size()}
-      expression={normalizeLook(props.look).expression}
+      expression={
+        (props.state ? STATE_EXPRESSION[props.state() ?? "idle"] : undefined) ??
+        normalizeLook(props.look).expression
+      }
       portrait={facePortrait(normalizeLook(props.look).face)}
     />
   )

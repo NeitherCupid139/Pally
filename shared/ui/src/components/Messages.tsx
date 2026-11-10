@@ -1,16 +1,20 @@
 // Messages —— 会话消息的渲染分发。
 //
 // 类型（全部有真实来源）：user · system · bot（CLI 任务回填）·
-// weather（任务结果里的 ```weather 指令 → 宿主取回的真实天气）。
+// approval（任务停在审批闸门时的会话卡）· weather（任务结果里的
+// ```weather 指令 → 宿主取回的真实天气）。
 // mock 时代的九种剧情卡（computer / progress / approval / permission /
-// report / hotels / ride / pr / deploy）没有任何创建方，2026-11-05 整体删除。
+// report / hotels / ride / pr / deploy）没有任何创建方，2026-11-05 整体删除；
+// 其中的 approval 于 2026-11-10 按真实审批快照重建（C-95）。
 //
 // 差异：React 的 `useState` → NSH 的 `signal`。
 
-import { Clipboard, Text, View, createAnimatedValue, createMotion, effect, signal, type AnimatedValue, type JSX, type ViewStyle } from "nsh"
+import { Clipboard, Text, View, computed, createAnimatedValue, createMotion, effect, signal, type AnimatedValue, type JSX, type ViewStyle } from "nsh"
 import { Button, TextView } from "nsh/base"
 import type { Bot, Message } from "../data"
 import { isDesktop, msgTime } from "../lib"
+import { bridgeCommand, liveApprovals, liveTasks } from "../bridge"
+import { StyledButton } from "../../../components/src/kit/kit"
 import Avatar from "./Avatar"
 import { WeatherCard } from "../../../components/src/kit/kit-weather"
 import { MapView } from "../../../components/src/kit/kit-map"
@@ -150,7 +154,7 @@ function MsgMeta(props: {
   )
 }
 
-function BotCardRow(props: { bot: Bot; children: JSX.Element }) {
+function BotCardRow(props: { bot: Bot; state?: () => string | null; children: JSX.Element }) {
   return (
     <View
       style={{
@@ -161,7 +165,7 @@ function BotCardRow(props: { bot: Bot; children: JSX.Element }) {
         gap: 10,
       }}
     >
-      <Avatar look={props.bot} size={32} />
+      <Avatar look={props.bot} size={32} state={props.state} />
       <View style={{ flex: 1, maxWidth: 620, minWidth: 0 }}>
         {props.children}
       </View>
@@ -170,7 +174,7 @@ function BotCardRow(props: { bot: Bot; children: JSX.Element }) {
 }
 
 /** 「正在输入」三点：逐根错开相位的呼吸（同起同止，不会在可见处回卷）。 */
-export function Typing(props?: { bot?: Bot }) {
+export function Typing(props?: { bot?: Bot; state?: () => string | null }) {
   const enter = enterMotion(6, 240)
   return (
     <View
@@ -184,7 +188,7 @@ export function Typing(props?: { bot?: Bot }) {
           gap: 10,
         }}
       >
-        {props?.bot && <Avatar look={props.bot} size={32} />}
+        {props?.bot && <Avatar look={props.bot} size={32} state={props.state} />}
         <View
           style={{
             alignSelf: "flex-start",
@@ -215,6 +219,74 @@ export function Typing(props?: { bot?: Bot }) {
           })}
         </View>
       </View>
+    </View>
+  )
+}
+
+/** 审批卡 —— 任务停在审批闸门时由 App 推入。卡片只展示 CLI 给出的事实并转发
+ *  「去审批」意图；真正的确认仍由宿主原生面板完成（P0.11）。 */
+function ApprovalMessage(props: { m: () => Extract<Message, { kind: "approval" }> }) {
+  const approval = computed(() =>
+    liveApprovals().find((a) => a.id === props.m().approvalId),
+  )
+  const task = computed(() => liveTasks().find((t) => t.id === props.m().taskId))
+  const tone = computed(() => {
+    if (approval()) {
+      return {
+        icon: "triangle-alert" as const,
+        title: `需要你确认 · 风险 ${approval()!.risk}`,
+        fg: "#B45309",
+        bg: "#FDF2E3",
+        border: "rgba(180, 83, 9, 0.3)",
+      }
+    }
+    const s = task()?.state
+    if (s === "rejected") {
+      return { icon: "shield" as const, title: "已拒绝", fg: "#B42318", bg: "#FDE8E8", border: "rgba(180, 35, 24, 0.25)" }
+    }
+    if (s === "cancelled") {
+      return { icon: "shield" as const, title: "已取消", fg: "rgba(0,0,0,0.5)", bg: "rgba(0,0,0,0.04)", border: "rgba(0,0,0,0.08)" }
+    }
+    if (s === "waiting_approval") {
+      return { icon: "triangle-alert" as const, title: "审批已失效", fg: "#B45309", bg: "#FBEBDD", border: "rgba(180, 83, 9, 0.25)" }
+    }
+    return { icon: "shield" as const, title: "已批准", fg: "#1F8A47", bg: "#EAF6EE", border: "rgba(31, 138, 71, 0.3)" }
+  })
+  return (
+    <View
+      style={{
+        maxWidth: "100%",
+        borderRadius: 20,
+        borderTopLeftRadius: 6,
+        borderWidth: 1,
+        borderColor: tone().border,
+        backgroundColor: tone().bg,
+        paddingHorizontal: 14,
+        paddingVertical: 10,
+        gap: 6,
+      }}
+    >
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+        <Icons name={tone().icon} size={13} color={tone().fg} />
+        <Text style={{ fontSize: 12.5, fontWeight: "600", color: tone().fg }}>{tone().title}</Text>
+      </View>
+      <If when={!!approval()}>
+        <Text style={{ fontSize: 12.5, lineHeight: 18, color: "#92400E" }}>
+          {`${approval()!.action} · ${approval()!.resource}`}
+        </Text>
+        <Text style={{ fontSize: 11.5, color: "rgba(146, 64, 14, 0.75)" }}>
+          {`过期 ${msgTime(approval()!.expires_at) || "—"}`}
+          {approval()!.requires_second_factor ? " · 需二次认证" : ""}
+        </Text>
+        <View style={{ alignSelf: "flex-start" }}>
+          <StyledButton
+            label="去审批"
+            variant={0}
+            size="sm"
+            onPress={() => bridgeCommand("decideApproval", { id: approval()!.id })}
+          />
+        </View>
+      </If>
     </View>
   )
 }
@@ -343,6 +415,8 @@ export default function MessageView(props: {
   /** 访问器：消息状态随时在变（由各卡片内部通过 m() 访问器响应）。 */
   m: () => Message
   bot: Bot
+  /** 该助理当前任务状态（表情随之切换；不传则用 Look 自带表情）。 */
+  state?: () => string | null
   a: Actions
 }): JSX.Element {
   // 消息的 kind 在生成后固定不变。按 kind 直接分发，避免为每条消息挂载多余的 If 响应节点。
@@ -354,16 +428,22 @@ export default function MessageView(props: {
     case "system":
       return <SystemView m={() => m() as Extract<Message, { kind: "system" }>} bot={props.bot} a={props.a} />
     case "bot":
-      return <BotView m={() => m() as Extract<Message, { kind: "bot" }>} bot={props.bot} a={props.a} />
+      return <BotView m={() => m() as Extract<Message, { kind: "bot" }>} bot={props.bot} state={props.state} a={props.a} />
+    case "approval":
+      return (
+        <BotCardRow bot={props.bot} state={props.state}>
+          <ApprovalMessage m={() => m() as Extract<Message, { kind: "approval" }>} />
+        </BotCardRow>
+      )
     case "weather":
       return (
-        <BotCardRow bot={props.bot}>
+        <BotCardRow bot={props.bot} state={props.state}>
           <WeatherMessage m={() => m() as Extract<Message, { kind: "weather" }>} />
         </BotCardRow>
       )
     case "card":
       return (
-        <BotCardRow bot={props.bot}>
+        <BotCardRow bot={props.bot} state={props.state}>
           <CardMessage m={() => m() as Extract<Message, { kind: "card" }>} />
         </BotCardRow>
       )
@@ -523,6 +603,7 @@ function SystemView(props: {
 function BotView(props: {
   m: () => Extract<Message, { kind: "bot" }>
   bot: Bot
+  state?: () => string | null
   a: Actions
 }) {
   const reveal = createMetaReveal()
@@ -540,7 +621,7 @@ function BotView(props: {
         gap: 10,
       }}
     >
-      <Avatar look={props.bot} size={32} />
+      <Avatar look={props.bot} size={32} state={props.state} />
       <View style={{ width: "78%", maxWidth: 620, minWidth: 0, alignItems: "flex-start", gap: 4 }}>
         <View
           style={{

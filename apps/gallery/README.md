@@ -153,7 +153,7 @@ nsh.json                  # app 元数据（id dev.pally.gallery，锁浅色外�
 ```
 
 `shared/components/src/kit/grok-face-data.ts` 的眼廓数据取自 [zhulin025/LaoA-GrokBot](https://github.com/zhulin025/LaoA-GrokBot)
-（`original-data.js`，MIT，作者：老A玩AI）；文件头保留完整版权声明与许可文本。原始 25 套中
+（`original-data.js`，MIT，作者：老A玩AI）；署名与许可写在产品「设置 → 关于」，代码文件头不重复。原始 25 套中
 按人工指定剔除 03 / 09 / 11 / 12 / 21，留 20 套，颜色 / 形状 / 身体部件 / 配饰 / 状态动作一律不带。
 药丸标签保留原站序号（03 / 09 / 11 / 12 / 21 不再出现），不重排。
 

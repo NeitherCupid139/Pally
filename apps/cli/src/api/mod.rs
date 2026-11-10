@@ -502,6 +502,43 @@ pub struct ModelImported {
     pub base_url: Option<String>,
 }
 
+/// 跨 agent 扩展导入（skill / MCP）候选。scan 结果**不含密钥值**（MCP 只有
+/// `has_secret`），可安全展示；apply 才从来源重读：skill 软链迁移到
+/// `<data_dir>/skills/`，MCP 合并进 `mcp.json`，都只增不覆盖。
+/// 与模型导入同纪律：只由宿主原生界面或终端发起。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExtImportCandidateView {
+    /// `"skill:<name>"` / `"mcp:<name>"`。
+    pub id: String,
+    /// `skill` / `mcp`。
+    pub kind: String,
+    pub name: String,
+    /// 来源 agent（claude / codex / gemini / opencode / cursor / agents）。
+    pub sources: Vec<String>,
+    /// skill：SKILL.md 描述；MCP：`stdio` / `http`。
+    pub description: String,
+    /// Pally 是否已生效（已识别 / 已配置）。
+    pub installed: bool,
+    /// 仅 MCP：env / header 是否带值。
+    pub has_secret: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExtImportApply {
+    #[serde(flatten)]
+    pub meta: RequestMeta,
+    pub id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ExtImported {
+    pub id: String,
+    pub kind: String,
+    pub name: String,
+    /// `linked`（软链已建）/ `merged`（已写 mcp.json）/ `exists`（同名已在，跳过）。
+    pub action: String,
+}
+
 /// `model.profiles` —— 全局默认 + 可指派给各助理的模型 Profile 清单。
 /// **不含任何密钥**（Key 在 Keychain，永不进 API 响应）。
 #[derive(Debug, Clone, Serialize)]

@@ -1,26 +1,4 @@
 // GrokBot 原始 25 套表情眼廓数据（229×229 viewBox，每套 2 只眼、每只 48 点）。
-// 来源：https://github.com/zhulin025/LaoA-GrokBot · original-data.js
-// 作者：老A玩AI · MIT License · Copyright (c) 2026 老A玩AI
-//
-// MIT License
-//
-// Permission is hereby granted, free of charge, to any person obtaining a copy
-// of this software and associated documentation files (the "Software"), to deal
-// in the Software without restriction, including without limitation the rights
-// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-// copies of the Software, and to permit persons to whom the Software is
-// furnished to do so, subject to the following conditions:
-//
-// The above copyright notice and this permission notice shall be included in all
-// copies or substantial portions of the Software.
-//
-// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-// SOFTWARE.
 //
 // 只取 EXPRESSIONS：状态池 / 眨眼节奏 / 颜色 / 形状 / 身体部件 / 配饰 / 快捷动作
 // 一概不带（表情脸与助理头像只用眼廓）。坐标与点数逐字保留，供逐点插值。

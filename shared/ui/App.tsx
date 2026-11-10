@@ -18,6 +18,7 @@ import {
   connectorError,
   bridgeStatus,
   liveConnectors,
+  liveApprovals,
   liveTasks,
   requestTaskDetail,
   taskDetail,
@@ -390,6 +391,8 @@ export function App(): JSX.Element {
 
   // 真实闭环：监听 liveTasks()，当带有 bot:<id>: 标记的 CLI 任务完成时，将结果回填到对应 bot 的会话中
   const handledTaskIds = new Set<string>()
+  /** 已推进会话的审批卡（按审批 id 去重；同一任务再次停在闸门会有新 id）。 */
+  const handledApprovalIds = new Set<string>()
   /** 完成但**结果被 brief 截断**的 bot 任务：等 `taskDetail` 拿全文再回填。
    *  `task/list?brief=1` 的 `result` 截到 160 字（桌面桥用它省流量），
    *  直接拿它渲染会把回答截断、并可能丢掉末尾的 ```ui 程序块。 */
@@ -398,7 +401,6 @@ export function App(): JSX.Element {
    *  这些助理继续按「工作中」展示，否则会出现「先空闲、卡片后到」的错位。 */
   const replyingBots = signal<Record<string, boolean>>({})
   const pendingTimers = new Map<string, any>()
-  let initialTasksSeeded = false
   const sessionStartTime = Date.now()
 
   const syncReplying = () => {
@@ -444,27 +446,39 @@ export function App(): JSX.Element {
   effect(() => {
     const tasks = liveTasks()
     if (!Array.isArray(tasks)) return
-
-    if (!initialTasksSeeded) {
-      for (const t of tasks) {
-        if (
-          (t.state === "succeeded" ||
-            t.state === "failed" ||
-            t.state === "rejected" ||
-            t.state === "timed_out") &&
-          (!t.created_at || t.created_at < sessionStartTime)
-        ) {
-          handledTaskIds.add(t.id)
-        }
-      }
-      initialTasksSeeded = true
-    }
+    // 审批快照与任务快照可能先后到达：这里一并订阅，审批到达后重新推进会话。
+    const approvals = liveApprovals()
 
     if (handledTaskIds.size > 500) {
       const arr = Array.from(handledTaskIds)
       handledTaskIds.clear()
       for (const id of arr.slice(arr.length - 200)) {
         handledTaskIds.add(id)
+      }
+    }
+    if (handledApprovalIds.size > 500) {
+      const arr = Array.from(handledApprovalIds)
+      handledApprovalIds.clear()
+      for (const id of arr.slice(arr.length - 200)) {
+        handledApprovalIds.add(id)
+      }
+    }
+
+    // 本轮会话开始前就已结束的任务 = 历史，不归本模块回填。
+    // **每次快照都重新登记**（且排在裁剪之后）：模块启动时 `liveTasks` 还是
+    // 初始空数组（宿主桥的首个快照还没到），一次性播种会把这次空数组当成
+    // 「已播种」，等真实快照带着历史任务到达时不再播种 → 每次启动都把旧的
+    // succeeded / failed 任务当新任务回填，同一条回答在会话里重复出现
+    // （实测一条回复被推了三次）。
+    for (const t of tasks) {
+      if (
+        (t.state === "succeeded" ||
+          t.state === "failed" ||
+          t.state === "rejected" ||
+          t.state === "timed_out") &&
+        (!t.created_at || t.created_at < sessionStartTime)
+      ) {
+        handledTaskIds.add(t.id)
       }
     }
 
@@ -502,6 +516,29 @@ export function App(): JSX.Element {
           })
           if (queueChanged) {
             queueItems = updated
+          }
+        }
+
+        if (t.state === "waiting_approval") {
+          const approval = approvals.find((a) => a.task_id === t.id)
+          if (approval && !handledApprovalIds.has(approval.id)) {
+            handledApprovalIds.add(approval.id)
+            // 停在闸门时不再显示为「排队中」：会话里给审批卡。
+            const filtered = queueItems.filter((item) => {
+              if (item.taskId === t.id) return false
+              if (item.botId === botId && item.text === promptText) return false
+              return true
+            })
+            if (filtered.length !== queueItems.length) {
+              queueItems = filtered
+              queueChanged = true
+            }
+            push(botId, {
+              id: uid(),
+              kind: "approval",
+              approvalId: approval.id,
+              taskId: t.id,
+            })
           }
         }
 

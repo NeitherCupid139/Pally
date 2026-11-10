@@ -21,11 +21,13 @@ use serde::Serialize;
 use crate::api::{
     ApiResponse, ApprovalDecide, ApprovalView, DeviceHeartbeat, DeviceHeartbeatAck, DeviceRegister,
     DeviceRegistered, DeviceRevoke, DeviceSetPubkey, DeviceTicketRequest, DeviceView, EventView,
-    FederationDeliver, FederationQueued, FederationSend, ModelImportApply, ModelImported,
-    PolicyProbe, PolicyResult, SecretSet, SuggestDecide, SuggestDecided, SuggestionView, SyncAck,
-    SyncAcked, TaskChat, TaskChatResult, TaskContinue, TaskCreate, TaskCreated, TaskList, TaskRun,
-    TaskSessionClear, TaskSessionCleared, TaskView, TicketIssued, CONTRACT_VERSION,
+    ExtImportApply, FederationDeliver, FederationQueued, FederationSend, ModelImportApply,
+    ModelImported, PolicyProbe, PolicyResult, SecretSet, SuggestDecide, SuggestDecided,
+    SuggestionView, SyncAck, SyncAcked, TaskChat, TaskChatResult, TaskContinue, TaskCreate,
+    TaskCreated, TaskList, TaskRun, TaskSessionClear, TaskSessionCleared, TaskView, TicketIssued,
+    CONTRACT_VERSION,
 };
+use crate::error::Error;
 use crate::runtime::Runtime;
 
 /// 服务句柄。
@@ -235,6 +237,8 @@ impl Server {
             .route("/v1/skills/save", post(skill_save))
             .route("/v1/skills/remove", post(skill_remove))
             .route("/v1/skills/toggle", post(skill_toggle))
+            .route("/v1/import/scan", get(import_scan))
+            .route("/v1/import/apply", post(import_apply))
             .route("/v1/policy/evaluate", post(policy_evaluate))
             .route("/v1/connector/mail/list", get(connector_mail_list))
             .route(
@@ -1514,6 +1518,32 @@ async fn model_profiles(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiRe
     api_ok(st.runtime.model_profiles().map_err(internal)?)
 }
 
+/// 跨 agent 扩展导入扫描：读本机其他工具的 skill 目录与 MCP 配置（fs 阻塞），
+/// 挪出 async 线程。结果不含密钥值，原生专用（同模型导入纪律）。
+async fn import_scan(_auth: NativeOnly, State(st): State<Arc<ApiState>>) -> ApiResult {
+    let items = db({
+        let rt = Arc::clone(&st.runtime);
+        move || rt.scan_ext_imports()
+    })
+    .await?;
+    api_ok(items)
+}
+
+/// 应用一条扩展导入：skill 软链迁移 / MCP 合并进 mcp.json；只增不覆盖。
+async fn import_apply(
+    _auth: NativeOnly,
+    State(st): State<Arc<ApiState>>,
+    Json(req): Json<ExtImportApply>,
+) -> ApiResult {
+    let applied = db({
+        let rt = Arc::clone(&st.runtime);
+        let id = req.id.clone();
+        move || rt.apply_ext_import(&id)
+    })
+    .await?;
+    api_ok(applied)
+}
+
 // ---- 语音识别（云端多 provider，ADR-0024；宿主专用：录音在壳侧采集，模块无音频 API）----
 // 音频只发往所选 provider：不落盘、不进日志（与密钥同款口径）；Key 只进 Keychain。
 
@@ -1792,7 +1822,7 @@ struct SkillToggleBody {
 }
 
 async fn skills_list(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResult {
-    api_ok(crate::skills::load(&st.runtime.config.data_dir))
+    api_ok(crate::skills::load_all(&st.runtime.config.data_dir))
 }
 
 async fn skill_save(
@@ -1800,6 +1830,11 @@ async fn skill_save(
     State(st): State<Arc<ApiState>>,
     Json(b): Json<SkillSaveBody>,
 ) -> ApiResult {
+    if b.id.as_deref().is_some_and(|s| s.starts_with("dir:")) {
+        return Err(bad_request(Error::config(
+            "目录技能（dir:）由软链管理，不能存为指令包",
+        )));
+    }
     let dir = &st.runtime.config.data_dir;
     let mut list = crate::skills::load(dir);
     let id =
@@ -1816,7 +1851,7 @@ async fn skill_save(
         None => list.push(skill),
     }
     crate::skills::save(dir, &list).map_err(bad_request)?;
-    api_ok(list)
+    api_ok(crate::skills::load_all(dir))
 }
 
 async fn skill_remove(
@@ -1825,12 +1860,22 @@ async fn skill_remove(
     Json(b): Json<SkillIdBody>,
 ) -> ApiResult {
     let dir = &st.runtime.config.data_dir;
+    // 目录技能：只解除 Pally 自有的迁移软链；共享目录与真实目录不归 Pally 管。
+    if let Some(name) = b.id.strip_prefix("dir:") {
+        let removed = crate::skills::unlink_dir_skill(dir, name).map_err(bad_request)?;
+        if !removed {
+            return Err(bad_request(Error::config(
+                "只能移除软链迁移的技能；共享目录与真实目录请到文件系统管理",
+            )));
+        }
+        return api_ok(crate::skills::load_all(dir));
+    }
     let list: Vec<crate::skills::Skill> = crate::skills::load(dir)
         .into_iter()
         .filter(|s| s.id != b.id)
         .collect();
     crate::skills::save(dir, &list).map_err(bad_request)?;
-    api_ok(list)
+    api_ok(crate::skills::load_all(dir))
 }
 
 async fn skill_toggle(
@@ -1838,13 +1883,18 @@ async fn skill_toggle(
     State(st): State<Arc<ApiState>>,
     Json(b): Json<SkillToggleBody>,
 ) -> ApiResult {
+    if b.id.starts_with("dir:") {
+        return Err(bad_request(Error::config(
+            "目录技能（dir:）恒启用；不想要请移除软链",
+        )));
+    }
     let dir = &st.runtime.config.data_dir;
     let mut list = crate::skills::load(dir);
     if let Some(s) = list.iter_mut().find(|s| s.id == b.id) {
         s.enabled = b.enabled;
     }
     crate::skills::save(dir, &list).map_err(bad_request)?;
-    api_ok(list)
+    api_ok(crate::skills::load_all(dir))
 }
 
 // ---------- 跨 Bot 共享传输（P2.2 / P2.4）----------
@@ -2974,6 +3024,7 @@ pub fn contract_skeleton() -> &'static str {
 //        | /v1/asr/session/cancel | /v1/asr/transcribe   （原生专用）
 //   GET  /v1/mcp/servers   POST /v1/mcp/server/save | /v1/mcp/server/remove | /v1/mcp/test
 //   GET  /v1/skills   POST /v1/skills/save | /v1/skills/remove | /v1/skills/toggle
+//   GET  /v1/import/scan   POST /v1/import/apply   （原生专用；跨 agent skill / MCP 迁移）
 //   POST /v1/policy/evaluate
 //   GET  /v1/connectors   POST /v1/connector/connect | /v1/connector/disconnect
 //        connect 请求体：{ id, auth?: "oauth-browser"|"oauth"|"password", email?,
@@ -3144,6 +3195,21 @@ export interface SyncAcked {
  * scan 结果不含密钥（只有 has_key）；apply 时密钥直写 Keychain，且总是建档
  * （model_profiles 行 + 命名 Key 条目）；set_default 缺省 true = 同时切全局默认，
  * false 只建档不动全局（单个助理在卡片里导入自己的模型）。
+ *
+ * 跨 agent 扩展导入（原生专用；skill 软链迁移 / MCP 配置合并）：
+ *   GET  /v1/import/scan                 -> ExtImportCandidate[]
+ *        ExtImportCandidate = { id, kind: "skill"|"mcp", name, sources: string[],
+ *                               description, installed, has_secret }
+ *        id 形如 "skill:<name>" / "mcp:<name>"；sources 是来源 agent
+ *        （claude / codex / gemini / opencode / cursor / agents）。
+ *        scan 只读对方配置，结果不含密钥值（MCP 只有 has_secret）。
+ *   POST /v1/import/apply { id }         -> { id, kind, name, action }
+ *        action: "linked"（skill 软链进 <data_dir>/skills/）/ "merged"（MCP 并入
+ *        mcp.json）/ "exists"（同名已在，跳过）。只增不覆盖；apply 才重读来源，
+ *        MCP 的 env / header 值直写 mcp.json，不经过界面与日志。
+ *        skills.list 同时回 skills.json 与 SKILL.md 目录技能（id 形如 "dir:<name>"，
+ *        来自 <data_dir>/skills/ 与 ~/.agents/skills，恒启用）；目录技能不能
+ *        save / toggle，skills.remove 对 dir: id 只解除 Pally 自有的迁移软链。
  *
  * 模型 Profile（需鉴权，不强制原生专用；均不含密钥）：
  *   GET  /v1/model/profiles                    -> { default: { provider, id, base_url },

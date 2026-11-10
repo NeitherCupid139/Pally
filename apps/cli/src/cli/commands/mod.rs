@@ -10,6 +10,7 @@ pub mod audit;
 pub mod cost;
 pub mod device;
 pub mod federation;
+pub mod import;
 pub mod mcp;
 pub mod model;
 pub mod plugins;

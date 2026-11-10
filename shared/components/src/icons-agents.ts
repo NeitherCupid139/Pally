@@ -1,6 +1,5 @@
 // AI 品牌图标数据 —— 生成物，别手改（2026-11-09）。
 //
-// 来源：@lobehub/icons-static-svg@1.102.0（MIT，https://lobehub.com/icons）。
 // NSH 没有 SVG 元素；这里只存 24 视框的 path 数据，运行时由 `AgentIcon` 用
 // Path2D + evenodd 填充。新增图标：改 gen-agent-icons.mjs 的 IDS 后重跑。
 export const AGENT_ICONS = {

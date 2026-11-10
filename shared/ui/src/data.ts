@@ -205,6 +205,12 @@ type MessageBody = {
   kind: "card"
   card: CardView
 } | {
+  /** 审批卡：任务停在审批闸门时由 App 推入，内容实时读宿主快照。 */
+  id: string
+  kind: "approval"
+  approvalId: string
+  taskId: string
+} | {
   /** 天气卡：模型经搜索产出的结构化天气数据（```weather 围栏）。 */
   id: string
   kind: "weather"

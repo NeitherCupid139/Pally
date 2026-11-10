@@ -43,7 +43,7 @@ const stillness = () => reduceMotion();
    DeepSeek / omp / Droid / Amp / Pi / Goose / Kilo Code / OpenHands /
    Qoder / Trae / Kimi / Grok / Zencoder / Kiro / Junie / Antigravity /
    CodeBuddy / OpenClaw / Hermes）。图标数据在
-   `shared/components/src/icons-agents.ts`（构建期从 MIT 授权的静态 SVG
+   `shared/components/src/icons-agents.ts`（构建期从静态 SVG
    与官方资产摘 path），运行时由 `AgentIcon` 用 Canvas/Path2D 画——不用
    React、不引 SVG 元素、不需要网络授权。顺序即簇的顺序，第一颗是中心。 */
 const AGENTS: AgentIconName[] = [

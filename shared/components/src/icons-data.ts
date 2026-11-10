@@ -1,6 +1,5 @@
 // 图标数据 —— **生成物，不要手改**。
 //
-// 来源：lucide 1.62.0（ISC License, https://lucide.dev），
 // 由 `shared/components/gen-icons.mjs` 把 `icon-nodes.json` 折成 SVG path。
 // 重跑：`node shared/components/gen-icons.mjs`。
 //

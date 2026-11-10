@@ -40,9 +40,9 @@ src/
   assets/brands/
   assets/portraits/      # 12 张空白脸底图（本地静态资源）
   components/
-    Avatar.tsx           # 助理头像（GrokFace 表情脸）+ AppTile
+    Avatar.tsx           # 助理头像（GrokFace 表情脸，可随任务状态切换）+ AppTile
     ui.tsx               # Pill / Card / Btn / Resolved（Kit 适配后的基础件）
-    Messages.tsx         # 消息卡（user / system / bot 文字 / weather 天气卡，经此分发）
+    Messages.tsx         # 消息卡（user / system / bot 文字 / approval 审批卡 / weather 天气卡，经此分发）
     GenUI.tsx            # hotels / ride / pr / deploy 四张流程卡（Canvas 地图）
     Chat.tsx             # 会话：头部（助理信息 Popover）/ 消息流（尾部窗口化）/ Composer
     Sidebar.tsx          # Bot 列表：搜索 / 置顶网格 / 更多菜单 / 侧栏背景

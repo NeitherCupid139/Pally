@@ -7625,18 +7625,3 @@ checksum = "27bc9d5b815bc103f142aa054f561d9187d191692ec7c2d1e2b4737f8dbd7296"
 dependencies = [
  "zune-core",
 ]
-
-[[patch.unused]]
-name = "nsh-core"
-version = "0.3.1"
-source = "git+https://github.com/NeitherCupid139/nsh.git?branch=main#28e817a0a4c2a84328cabc5409a7b841c2bf14b9"
-
-[[patch.unused]]
-name = "nsh-engine"
-version = "0.3.1"
-source = "git+https://github.com/NeitherCupid139/nsh.git?branch=main#28e817a0a4c2a84328cabc5409a7b841c2bf14b9"
-
-[[patch.unused]]
-name = "nsh-platform-macos"
-version = "0.3.1"
-source = "git+https://github.com/NeitherCupid139/nsh.git?branch=main#28e817a0a4c2a84328cabc5409a7b841c2bf14b9"

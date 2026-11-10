@@ -1,6 +1,6 @@
 // GrokFace —— 只留表情：GrokBot 眼廓（原始 25 套中留 20 套），固定左视角、原地过渡。
 //
-// 数据见 ./grok-face-data.ts（zhulin025/LaoA-GrokBot，MIT，作者：老A玩AI）。
+// 数据见 ./grok-face-data.ts。
 // 肖像标定见 ./grok-face-portraits.ts；具体底图由各宿主自己 import 后传入。
 // 原站 25 套眼廓（这里取其中 20 套）散在 229×229 头部的不同位置与角度，这里按
 // 「头是球体、可以转」的口径把它们对齐到同一视角：

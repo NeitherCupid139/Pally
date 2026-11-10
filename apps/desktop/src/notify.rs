@@ -8,6 +8,7 @@
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use nsh_platform_macos::objc2::rc::Retained;
@@ -27,6 +28,10 @@ use crate::ipc;
 thread_local! {
     static DELEGATE: RefCell<Option<Retained<NotifyDelegate>>> = const { RefCell::new(None) };
 }
+
+/// 通知中心只有在 `.app` 里可用：无 bundle id 的裸二进制调用
+/// `currentNotificationCenter` 会抛 NSInternalInconsistencyException。
+static AVAILABLE: AtomicBool = AtomicBool::new(false);
 
 #[derive(Default)]
 struct NotifyState {
@@ -91,6 +96,7 @@ pub fn install(_mtm: MainThreadMarker) {
         eprintln!("pally: 无 bundle id，原生通知未启用（请从 Pally.app 运行）");
         return;
     }
+    AVAILABLE.store(true, Ordering::Release);
 
     let center = UNUserNotificationCenter::currentNotificationCenter();
     let delegate: Retained<NotifyDelegate> = unsafe { msg_send![NotifyDelegate::class(), new] };
@@ -123,15 +129,16 @@ pub fn observe(snapshot: &str) {
         diff(&mut st, &v)
     };
 
-    for (kind, id, title, body) in posts {
-        post(&kind, &id, &title, &body);
+    if AVAILABLE.load(Ordering::Acquire) {
+        for (kind, id, title, body) in posts {
+            post(&kind, &id, &title, &body);
+        }
+        if !ack.is_empty() {
+            ack_feed(&ack);
+        }
     }
     update_badge(badge);
     crate::tray::set_count(badge);
-
-    if !ack.is_empty() {
-        ack_feed(&ack);
-    }
 }
 
 /// 一条待弹的通知：`(kind, id, title, body)`。

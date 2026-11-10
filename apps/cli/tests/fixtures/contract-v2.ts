@@ -30,6 +30,7 @@
 //        | /v1/asr/session/cancel | /v1/asr/transcribe   （原生专用）
 //   GET  /v1/mcp/servers   POST /v1/mcp/server/save | /v1/mcp/server/remove | /v1/mcp/test
 //   GET  /v1/skills   POST /v1/skills/save | /v1/skills/remove | /v1/skills/toggle
+//   GET  /v1/import/scan   POST /v1/import/apply   （原生专用；跨 agent skill / MCP 迁移）
 //   POST /v1/policy/evaluate
 //   GET  /v1/connectors   POST /v1/connector/connect | /v1/connector/disconnect
 //        connect 请求体：{ id, auth?: "oauth-browser"|"oauth"|"password", email?,
@@ -200,6 +201,21 @@ export interface SyncAcked {
  * scan 结果不含密钥（只有 has_key）；apply 时密钥直写 Keychain，且总是建档
  * （model_profiles 行 + 命名 Key 条目）；set_default 缺省 true = 同时切全局默认，
  * false 只建档不动全局（单个助理在卡片里导入自己的模型）。
+ *
+ * 跨 agent 扩展导入（原生专用；skill 软链迁移 / MCP 配置合并）：
+ *   GET  /v1/import/scan                 -> ExtImportCandidate[]
+ *        ExtImportCandidate = { id, kind: "skill"|"mcp", name, sources: string[],
+ *                               description, installed, has_secret }
+ *        id 形如 "skill:<name>" / "mcp:<name>"；sources 是来源 agent
+ *        （claude / codex / gemini / opencode / cursor / agents）。
+ *        scan 只读对方配置，结果不含密钥值（MCP 只有 has_secret）。
+ *   POST /v1/import/apply { id }         -> { id, kind, name, action }
+ *        action: "linked"（skill 软链进 <data_dir>/skills/）/ "merged"（MCP 并入
+ *        mcp.json）/ "exists"（同名已在，跳过）。只增不覆盖；apply 才重读来源，
+ *        MCP 的 env / header 值直写 mcp.json，不经过界面与日志。
+ *        skills.list 同时回 skills.json 与 SKILL.md 目录技能（id 形如 "dir:<name>"，
+ *        来自 <data_dir>/skills/ 与 ~/.agents/skills，恒启用）；目录技能不能
+ *        save / toggle，skills.remove 对 dir: id 只解除 Pally 自有的迁移软链。
  *
  * 模型 Profile（需鉴权，不强制原生专用；均不含密钥）：
  *   GET  /v1/model/profiles                    -> { default: { provider, id, base_url },

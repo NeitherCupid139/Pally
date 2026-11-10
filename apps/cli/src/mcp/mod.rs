@@ -2,7 +2,8 @@
 //!
 //! 传输只做 **stdio + 换行分隔 JSON-RPC**（MCP 2024-11-05 基线），不加 HTTP/SSE，
 //! 也不加新依赖。server 是用户自己装在自己机器上的独立进程，配置在
-//! `<data_dir>/mcp.json`（与 Claude / Cursor 的 `mcpServers` 同形，可直接拷过来）：
+//! `<data_dir>/mcp.json`（与 Claude / Cursor 的 `mcpServers` 同形，可直接拷过来，
+//! 或用 [`crate::ext_import`] 从其他 agent 的配置自动扫描合并）：
 //!
 //! ```json
 //! {
@@ -140,6 +141,31 @@ pub fn remove_server(data_dir: &std::path::Path, name: &str) -> Result<bool> {
         write_config(data_dir, &config)?;
     }
     Ok(removed)
+}
+
+/// 合并一个 server（跨 agent 导入用）：同名已存在则不动，返回是否写入。
+pub fn merge_server(data_dir: &std::path::Path, name: &str, cfg: ServerCfg) -> Result<bool> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(Error::config("server 名称不能为空"));
+    }
+    if cfg.command.is_some() == cfg.url.is_some() {
+        return Err(Error::config(
+            "server 必须且只能配置 command(stdio) 或 url(http) 之一",
+        ));
+    }
+    let mut config = read_config(data_dir);
+    if config.servers.contains_key(name) {
+        return Ok(false);
+    }
+    config.servers.insert(name.to_string(), cfg);
+    write_config(data_dir, &config)?;
+    Ok(true)
+}
+
+/// 已配置的 server 名字（跨 agent 导入去重用）。
+pub fn configured_names(data_dir: &std::path::Path) -> Vec<String> {
+    read_config(data_dir).servers.into_keys().collect()
 }
 
 /// 测试连通：真的连上该 server 并拉 `tools/list`，返回 `(工具名, 说明)`。

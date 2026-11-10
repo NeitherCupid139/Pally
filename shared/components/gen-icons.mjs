@@ -20,8 +20,6 @@
 // 连接；带 `fill` 的子图形前置 `*`（描边 + 填充同色）。这样宿主只需
 // `new Path2D(d)`，不用再处理五种图形的分支（历史 bug：只画 path，circle /
 // rect / line 全丢）。
-//
-// 数据来源：lucide（ISC License, https://lucide.dev）。
 
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
@@ -149,7 +147,6 @@ const body = entries.map(([name, d]) => `\t"${name}": "${d}",`).join("\n");
 
 const file = `// 图标数据 —— **生成物，不要手改**。
 //
-// 来源：lucide ${LUCIDE_VERSION}（ISC License, https://lucide.dev），
 // 由 \`shared/components/gen-icons.mjs\` 把 \`icon-nodes.json\` 折成 SVG path。
 // 重跑：\`node shared/components/gen-icons.mjs\`。
 //

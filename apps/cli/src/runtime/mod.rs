@@ -266,6 +266,18 @@ impl Runtime {
         tracing::info!(target: "pally::runtime", source = %cand.source, model = %sel.id, set_default, "已导入模型配置（BYOK 口径）");
         Ok(sel)
     }
+
+    /// 跨 agent 扩展导入：扫本机其他 agent 装的 skill / MCP 配置。
+    /// 结果**不含密钥值**，可安全展示。
+    pub fn scan_ext_imports(&self) -> Result<Vec<crate::ext_import::Candidate>> {
+        Ok(crate::ext_import::scan(&self.config.data_dir))
+    }
+
+    /// 应用一条扩展导入：skill 软链迁移 / MCP 合并进 mcp.json；只增不覆盖。
+    pub fn apply_ext_import(&self, id: &str) -> Result<crate::ext_import::Applied> {
+        crate::ext_import::apply(&self.config.data_dir, id)
+    }
+
     /// 注册内建工具集（read/write/edit/bash/grep/find/ls）——经 `loop/` 适配。
     fn build_registry(
         config: &Config,

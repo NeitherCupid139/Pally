@@ -27,7 +27,7 @@ ADR-0025 的 29 只 Canvas 2D 动物头像已交付，但用户明确要求改�
 
 眼廓渲染、脸框标定与数据表放 `shared/components/src/kit/`：
 
-- `grok-face-data.ts`：20 套眼廓几何（MIT 许可与来源写在文件头）。
+- `grok-face-data.ts`：20 套眼廓几何（版权与来源写在产品「设置 → 关于 · 许可与致谢」，代码不重复许可文本）。
 - `grok-face-portraits.ts`：12 张肖像的归一化脸框；底图由各 app 自己 import 后传入。
 - `grok-face.tsx`：`<GrokFace size expression portrait />` 与可选的肖像 / 表情 / 滚转药丸。
 
@@ -41,6 +41,8 @@ ADR-0025 的 29 只 Canvas 2D 动物头像已交付，但用户明确要求改�
 
 表情切换是同一个 Canvas 内的仿射变换，切脸只换底图。没有眨眼 / 浮动 / 逐帧循环；`reduceMotion` 不再是头像分支条件。
 
+会话页的头像表情由任务状态驱动（空闲 / 排队 / 执行 / 等待确认 / 完成 / 失败，映射见 COMPAT C-96），仍走同一 Canvas 内的表情切换，不引入逐帧循环。
+
 ## 备选与否决
 
 - **保留动物头像**：与用户明确的视觉要求冲突。
@@ -49,6 +51,6 @@ ADR-0025 的 29 只 Canvas 2D 动物头像已交付，但用户明确要求改�
 
 ## 后果
 
-- 新增两份 MIT 数据 / 素材说明；`shared/ui` 构建产物增 12 张 webp。
+- 第三方署名统一收口到「设置 → 关于 · 许可与致谢」，代码文件头只留技术说明；`shared/ui` 构建产物增 12 张 webp。
 - 删除 `shared/ui/src/avatars/`、`EntityPicker.tsx`、`CustomColorPicker.tsx`；新建助理与引导页都改用 `FacePicker`（表情取默认值，不在创建时选）。
 - 旧 bot 首次加载会换形象（按哈希落肖像），属于预期迁移；不做回滚开关。

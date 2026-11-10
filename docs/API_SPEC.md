@@ -155,7 +155,8 @@ sequenceDiagram
 | `resources` | `GET /v1/resources` | 本机资源**只读事实**：`{ model: {provider, model, base_url, offline}, plugins, tools: [{name, declared_risk, retryable}], storage: {data_dir, db_bytes, retention_days, work_dir}, relay }`；`storage.work_dir` 是 CLI 的工作区根目录（绝对路径，宿主用它校验 `previewArtifact` 的路径边界）；不含密钥、不碰 Keychain（有没有 Key 走 `secret/status`），右侧工作面板「资源」页数据源（`shared/ui/COMPAT.md` C-70） |
 | `deliverables` | `GET /v1/deliverables?limit=` | 最近任务**交付的文件**与**本地 dev server**（只读）：文件只收任务最终回复里引用、任务期间在工作区（`work_dir`）里产出的文件，生成脚本 / 中间产物等过程文件不列；`dev_servers` 收最终回复里出现的回环 dev server URL（`http` + 字面地址 `127.0.0.1` / `[::1]` + 显式端口，见 §6.3.10；ADR-0019）。右侧工作面板「资源」页数据源（`shared/ui/COMPAT.md` C-62 / C-80） |
 | `mcp.*` | `GET /v1/mcp/servers`、`POST /v1/mcp/server/save` / `server/remove` / `test` | 设置页 MCP 配置（v2 加法）：读写 `<data_dir>/mcp.json`（`mcpServers`，与 Claude / Cursor 同形）。`servers` 回 `McpServerInfo[]`——**env / header 只给键名，值不回传**；`save` 收 `{name, command?, args?, env?, url?, headers?}`，`command` 与 `url` 必须且只能给一个；`remove` 收 `{name}`；`test` 收 `{name}`，真连 server 拉 `tools/list` 回 `{tools: [name, desc][]}`。`url`(HTTP/SSE) 目前仅保存配置，工具连接走 stdio |
-| `skills.*` | `GET /v1/skills`、`POST /v1/skills/save` / `skills/remove` / `skills/toggle` | 设置页技能（全局 Skill 指令包，v2 加法）：读写 `<data_dir>/skills.json`（`[{id,name,instructions,enabled}]`）。`save` 收 `{id?, name, instructions, enabled}`（`id` 省略则新建），`remove` 收 `{id}`，`toggle` 收 `{id, enabled}`；写操作均回完整列表。启用的指令拼进系统提示词，只影响提示词、不授予工具、不改策略 |
+| `skills.*` | `GET /v1/skills`、`POST /v1/skills/save` / `skills/remove` / `skills/toggle` | 设置页技能（全局 Skill 指令包，v2 加法）：读写 `<data_dir>/skills.json`（`[{id,name,instructions,enabled}]`）。`save` 收 `{id?, name, instructions, enabled}`（`id` 省略则新建），`remove` 收 `{id}`，`toggle` 收 `{id, enabled}`；写操作均回完整列表。列表同时含 SKILL.md 目录技能（`<data_dir>/skills/` 与 `~/.agents/skills` 自动识别，id 形如 `dir:<目录名>`，恒启用，正文去 frontmatter）；目录技能不能 `save` / `toggle`（400），`remove` 对 `dir:` id 只解除 Pally 自有的迁移软链。启用的指令拼进系统提示词，只影响提示词、不授予工具、不改策略 |
+| `import.*` | `GET /v1/import/scan`、`POST /v1/import/apply` | 跨 agent 扩展导入（v2 加法），两个端点都原生专用；终端同路 `pally import scan\|apply`。`scan` 只读本机其他 agent 的 skill 目录（claude / codex / gemini / opencode / cursor / `~/.agents/skills`）与 MCP 配置（`~/.claude.json` / `~/.cursor/mcp.json` / `~/.gemini/settings.json` 的 `mcpServers`、opencode.json 的 `mcp`、Codex config.toml 的 `[mcp_servers.*]`），回 `ExtImportCandidate[]`（`{id, kind, name, sources, description, installed, has_secret}`），**不含密钥值**。`apply` 收 `{id}`：skill 软链进 `<data_dir>/skills/`（`linked`），MCP 条目并入 `mcp.json`（`merged`，env / header 值此时才重读直写），同名已在回 `exists`——只增不覆盖 |
 | `device.*` | `POST /v1/device/register`、`GET /v1/device/list`、`POST /v1/device/revoke`、`POST /v1/device/heartbeat`、`POST /v1/device/pubkey` | 心跳与 Ed25519 公钥是控制面一部分；除 `heartbeat` 外均原生专用 |
 | `auth.ticket` | `POST /v1/auth/ticket` | 唯一无鉴权端点；响应附 E2E 根。设备票据与账户登录是两回事（前者只用于接回本机 CLI） |
 | `account.*` | `GET /v1/account/session`、`POST /v1/account/login/start`、`POST /v1/account/login/cancel`、`POST /v1/account/logout` | 账户登录（Better Auth，ADR-0017）。`session` 只回身份事实（`authenticated` / `email` / `name` / `expires_at`），**不含 token**；`login/start` 建本机回环监听并返回 provider 授权页地址，浏览器授权后一次性令牌回到本机，CLI 换会话写 Keychain；`login/cancel` 关掉监听。三者均原生专用；订阅 / 配额不在这一层 |
@@ -196,6 +197,8 @@ sequenceDiagram
 | `POST /v1/notifications/ack` | 是 | `notifications_ack` |
 | `GET /v1/model/import/scan` | 是 | `model_import_scan` |
 | `POST /v1/model/import/apply` | 是 | `model_import_apply` |
+| `GET /v1/import/scan` | 是 | `import_scan` |
+| `POST /v1/import/apply` | 是 | `import_apply` |
 | `POST /v1/federation/send` | 是 | `federation_send` |
 | `POST /v1/federation/mark-read` | 是 | `federation_mark_read` |
 | `POST /v1/federation/share` | 是 | `federation_share` |
@@ -491,6 +494,35 @@ CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息�
 ```
 
 指派关系不在本端点：壳侧 Bot 存 profile id；任务创建时经 `task.create` / `task.run` / `task.chat` 请求体的可选 `model_profile` 字段钉扎到任务行（`tasks.model_profile`，v19），`run_task` / `continue_task`（含排队消息递归续跑）按它解析——profile 不存在或缺 Key 显式失败、**不静默回落默认**。未指派（缺省/`null`）走全局默认，解析路径与历史版本零差异。
+
+#### 6.3.7b `import.*`（跨 agent skill / MCP 迁移）
+
+`GET /v1/import/scan`（需鉴权 **+ 原生专用**）——只读扫描本机其他 agent 装的 skill 与 MCP 配置，绝不改对方文件。**结果不含密钥值**（MCP 只有 `has_secret`）。响应 `data = ExtImportCandidate[]`：
+
+```json
+{ "status": "ok", "schema_version": 2, "data": [
+  { "id": "skill:grill-me", "kind": "skill", "name": "grill-me",
+    "sources": ["codex", "opencode"], "description": "A relentless interview…",
+    "installed": false, "has_secret": false },
+  { "id": "mcp:exa", "kind": "mcp", "name": "exa", "sources": ["opencode", "codex"],
+    "description": "http", "installed": false, "has_secret": false } ] }
+```
+
+- skill 来源目录：`~/.claude/skills`、`~/.codex/skills`、`~/.gemini/skills`、`~/.config/opencode/skills`、`~/.cursor/skills`、`~/.agents/skills`（含 SKILL.md 的子目录算一个；隐藏目录跳过）。
+- MCP 来源：`~/.claude.json` / `~/.cursor/mcp.json` / `~/.gemini/settings.json` 的 `mcpServers`、`~/.config/opencode/opencode.json` 的 `mcp`（JSONC）、`~/.codex/config.toml` 的 `[mcp_servers.<name>]`。项目级配置不在范围。
+- 同名按名字去重，`sources` 列全部来源、第一个为迁移源；`installed` = Pally 已生效（技能已识别 / MCP 已配置）。
+
+`POST /v1/import/apply`（需鉴权 **+ 原生专用**）——应用一条导入，**只增不覆盖**。skill 把源目录软链进 `<data_dir>/skills/`（源留在原 agent，更新自动跟随；源本身是软链时解析到真实路径）；MCP 从来源**重读**条目（含 env / header 值）直写 `mcp.json`，值不经过界面与日志。响应 `data = ExtImported`：
+
+```json
+// 请求（ExtImportApply）
+{ "schema_version": 2, "client": "desktop", "id": "skill:grill-me" }
+// 响应
+{ "status": "ok", "schema_version": 2, "data": {
+  "id": "skill:grill-me", "kind": "skill", "name": "grill-me", "action": "linked" } }
+```
+
+`action` ∈ `linked`（软链已建）/ `merged`（已写 mcp.json）/ `exists`（同名已在，跳过）。迁移来的技能经 `skills.*` 列表可见（id `dir:<name>`），解除走 `skills.remove`；`~/.agents/skills` 共享目录无需迁移即自动识别。终端同路：`pally import scan|apply <id>`。
 
 #### 6.3.8 `audit.*`
 

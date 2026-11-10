@@ -676,6 +676,8 @@ export default function Chat(props: {
       .sort((a, b) => (b.updated_at || 0) - (a.updated_at || 0))
   }
   const activeTask = () => botTasks().find((t) => ACTIVE_TASK_STATES.includes(t.state)) ?? null
+  /** 头像表情的驱动状态：正在跑的任务优先，否则最近一次任务（完成 / 失败会停在对应表情），都没有 = 空闲。 */
+  const botState = () => activeTask()?.state ?? botTasks()[0]?.state ?? "idle"
   /** 打开任务详情：先收起灵动岛，避免浮层盖住抽屉。 */
   const openTaskDetail = (t: LiveTask) => {
     islandOpen.set(false)
@@ -809,7 +811,7 @@ export default function Chat(props: {
         gap: 7, paddingHorizontal: 12, pointerEvents: "none",
       }}
     >
-      <Avatar look={bot()} size={22} />
+      <Avatar look={bot()} size={22} state={botState} />
       <Text
         style={{
           numberOfLines: 1, flexShrink: 1,
@@ -831,7 +833,7 @@ export default function Chat(props: {
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-        <Avatar look={bot()} size={32} />
+        <Avatar look={bot()} size={32} state={botState} />
         <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
           <Text style={{ numberOfLines: 1, fontSize: 15, fontWeight: "600", letterSpacing: -0.15, color: "#050505" }}>
             {bot().name}
@@ -1036,10 +1038,10 @@ export default function Chat(props: {
           </View>
         </If>
         <Each of={visibleMessages()} key={(m) => m.id}>
-          {(m) => <MessageView m={m} bot={bot()} a={props.actions} />}
+          {(m) => <MessageView m={m} bot={bot()} state={botState} a={props.actions} />}
         </Each>
         <If when={props.typing()}>
-          <Typing bot={bot()} />
+          <Typing bot={bot()} state={botState} />
         </If>
       </ScrollShadow>
 

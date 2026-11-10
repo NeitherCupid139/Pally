@@ -94,7 +94,7 @@ Android、Windows、Linux、GPUI、Web 端尚未建壳。
 
 ```
 Pally/
-├── Cargo.toml      # 顶层 workspace（members: apps/cli + apps/desktop；profile 与 [patch.crates-io] 收在根）
+├── Cargo.toml      # 顶层 workspace（members: apps/cli + apps/desktop；profile 收在根）
 ├── Cargo.lock      # workspace 依赖锁（入库）
 ├── .nsh-version    # nsh 版本锁单一真源（apps/desktop/build.rs 与 apps/mobile/scripts/sync.sh 同读）
 ├── nsh             # 仓库级 nsh 命令路由脚本（run / check / build / test）

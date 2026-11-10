@@ -14,6 +14,7 @@
 //! pally secret set|check|clear
 //! pally device register|list|revoke   # 设备注册与连接票据（P0.12）
 //! pally model scan|use|show           # 模型与 BYOK 配置导入（P0.13）
+//! pally import scan|apply             # 跨 agent skill / MCP 扫描与迁移
 //! pally mcp list                      # 外部 MCP server 提供的工具
 //! pally serve                 # 启动本地 IPC（供 NSH 壳连接）
 //! pally contract              # 打印 Typed Client API 契约（TS 侧生成用）
@@ -33,8 +34,8 @@ use crate::error::Result;
 use crate::plugin::Plugin;
 
 use commands::{
-    account, approval, cost, device, federation, mcp, model, policy, port, relay, secret, task,
-    usage,
+    account, approval, cost, device, federation, import, mcp, model, policy, port, relay, secret,
+    task, usage,
 };
 
 #[derive(Parser)]
@@ -131,6 +132,11 @@ enum Cmd {
     Mcp {
         #[command(subcommand)]
         cmd: mcp::McpCmd,
+    },
+    /// 跨 agent 扩展导入：扫描其他 agent 的 skill / MCP，软链迁移或合并
+    Import {
+        #[command(subcommand)]
+        cmd: import::ImportCmd,
     },
     /// 启动本地 IPC（仅 loopback TCP；UDS 未实现）
     Serve {
@@ -231,6 +237,7 @@ async fn dispatch(cli: Cli, plugins: Vec<Box<dyn Plugin>>) -> Result<()> {
         Some(Cmd::Device { cmd }) => device::run(cfg, cmd),
         Some(Cmd::Model { cmd }) => model::run(cfg, cmd),
         Some(Cmd::Mcp { cmd }) => mcp::run(cfg, cmd),
+        Some(Cmd::Import { cmd }) => import::run(cfg, cmd),
         Some(Cmd::Serve { bind, relay }) => commands::serve::run(cfg, bind, relay, offline).await,
         Some(Cmd::Relay { cmd }) => relay::run(cfg, cmd).await,
         Some(Cmd::Cost { cmd }) => cost::run(cfg, cmd),

@@ -130,6 +130,7 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | P1.21 | 桌面宿主完善：通知 / 托盘 / 单实例 / 窗口记忆 / `openExternal` | 已完成（待人工验收） | 判据：原生通知只展示 CLI 事实（待审批 / 任务中断 / 终态，任务标题可出现）；Dock 徽标与菜单栏计数 = 待审批 + `interrupted`；关窗驻留菜单栏、Dock 重开、托盘退出；单实例 flock + 激活已有实例；窗口位置跨启动记忆；模块外链改走宿主 `openExternal`（scheme 白名单，模块不再声明 `openUrl`）。验证：`cargo check` / desktop 单测 / `observe-bridge.sh`；通知与托盘观感留人工 |
 | P1.22 | 主动通知 feed（CLI `notifications` 表 + 端点 + 桌面消费） | 已完成（待人工验收） | 判据：`notifications`（v20）按免打扰窗口与每小时上限写入；`GET /v1/notifications/pending` / `POST /v1/notifications/ack` 原生专用；桌面快照第 13 段消费并弹通知、ack 幂等。建议通知正文只写「新建议 / 来源」，不落邮件正文；免打扰结束后下一轮补发 |
 | P1.23 | 桌面应用更新（Sparkle 2，ADR-0028） | 已接线（待签名 / 公证验收） | 判据：`scripts/fetch-sparkle.sh` 固定版本 + SHA256；`build.rs` 条件链接；`make-app.sh` 打包 framework 与 `SUFeedURL` / `SUPublicEDKey`；`release.sh` 签名 / 公证 / zip / `sign_update` / appcast。没有 Developer ID 时只能验证接线，不能宣称自动更新已验收 |
+| P1.24 | 跨 agent skill / MCP 迁移（扫描 + 软连接 / 配置合并） | 已完成 | 判据：`pally import scan` 只读扫描 Claude Code / Codex / Gemini / opencode / Cursor / `~/.agents/skills` 的 SKILL.md 技能与各 agent 的 MCP 配置，结果不含密钥值（只有 `has_secret`）；`pally import apply <id>` 技能软连接进 `<data_dir>/skills/`（源 canonicalize、只增不覆盖），MCP 合并进 `mcp.json`（同名不覆盖，密钥从源重读直写不过 UI）；端点 `GET /v1/import/scan` / `POST /v1/import/apply` 原生专用（`API_SPEC.md` §6.3.7b）；目录技能进 `skills.list` 且随任务注入提示词（frontmatter 剥离），`skills.remove` 只解 Pally 建的软连接。终端 + loopback API 实测：去重 / 已装识别 / 不覆盖 / 原生头 403 闸门均通过；设置页接入为余项 |
 
 ### 2.2 退出标准
 

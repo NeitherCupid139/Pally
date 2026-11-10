@@ -30,7 +30,7 @@ else
   REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 fi
 
-# 2. 寻找真实的系统 NSH 可执行文件 (优先锁定 0.3.0)
+# 2. 寻找真实的系统 NSH 可执行文件
 resolve_real_nsh() {
   if [ -n "$NSH_BIN" ] && [ -x "$NSH_BIN" ]; then
     echo "$NSH_BIN"

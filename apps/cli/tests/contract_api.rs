@@ -214,6 +214,8 @@ async fn contract_skeleton_lists_current_endpoints() {
         "/v1/skills/save",
         "/v1/skills/remove",
         "/v1/skills/toggle",
+        "/v1/import/scan",
+        "/v1/import/apply",
     ] {
         assert!(skeleton.contains(path), "契约骨架缺端点 {path}");
     }
