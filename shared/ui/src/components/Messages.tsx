@@ -227,12 +227,9 @@ export function Typing(props?: { bot?: Bot; state?: () => string | null }) {
   )
 }
 
-/** 审批风险 R0–R3 → 信号条点亮格数。 */
-const RISK_BARS: Record<string, number> = { R0: 0, R1: 1, R2: 2, R3: 3 }
-
 /** 审批卡 —— 任务停在审批闸门时由 App 推入。卡片用推荐卡的语言只展示 CLI
  *  给出的事实并转发「去审批」意图；真正的确认仍由宿主原生面板完成（P0.11）。
- *  审批没有候选方案，所以卡上不出备选抽屉；风险等级落在信号条与档位名上。 */
+ *  审批没有候选方案，所以卡上不出备选抽屉；风险等级写在标题里。 */
 function ApprovalMessage(props: { m: () => Extract<Message, { kind: "approval" }> }) {
   const approval = computed(() =>
     liveApprovals().find((a) => a.id === props.m().approvalId),
@@ -255,9 +252,6 @@ function ApprovalMessage(props: { m: () => Extract<Message, { kind: "approval" }
         </View>
       ),
       short: detail,
-      signal: RISK_BARS[a.risk] ?? 1,
-      tone: a.risk === "R3" ? "danger" : a.risk === "R2" ? "warning" : "muted",
-      label: `风险 ${a.risk}`,
       cta: "去审批",
     }
   }

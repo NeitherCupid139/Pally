@@ -1,26 +1,4 @@
-// JapaneseReceipt —— 日式小票复刻（レシート）。
-//
-// 这是一个纯静态的展示组件：纸质底、上下锯齿撕边、虚线分隔、点线引导的价格行、
-// 含税小计 / 合计 / 找零、星级分隔与条码。没有过渡动效契约，故不引入动画常量；
-// 斜放（-1.2deg）与纸张阴影是静态样式。
-//
-// 移植到 Pally 的 NSH（[nsh.dev](https://nsh.dev/)）TSX 时，下面这些是仓库现状
-// 决定的适配：
-//  1. CSS 的 `repeating-linear-gradient` 锯齿撕边与 CSS 条码在 NSH 里没有等价
-//     背景图，改用 `<Canvas>` 画三角齿与竖条（一次性绘制，不跑时钟）。
-//     `drop-shadow` 在 NSH 的 `filter` 里支持，保留原值。
-//  2. 日文票面用 DotGothic16（Google Fonts 的 16px 网点字，OFL 许可随附在
-//     应用侧，见 `apps/gallery/src/assets/fonts/`），复刻热敏打印机的点阵效果。
-//     NSH 只从应用根目录提供 `/assets/`，外部路径在开发宿主与打包产物里都取不到，
-//     所以 .ttf 由消费方应用持有并经 `dotFont` 传入（`import` 时 NSH 在首帧前
-//     注册字族，不走网络）；不传则回落到等宽字族。消费账单含简体中文，点阵字
-//     缺字会回落，故 `data.font = "mono"` 切到等宽字族：中文等宽、数字对齐。
-//  3. 小票是「纸张」主题，颜色来自纸本身（米白 / 墨色），不属于设计系统的
-//     `--stage-*` 舞台变量；这里作为内容色保留（同 kit-weather 的天空渐变）。
-//  4. 点线引导行用 `borderBottom` 的 `dotted` 档，虚线分隔用 `dashed` 档；
-//     它们都是 NSH `ViewStyle` 支持的原生边框样式，不是用字面量拼出来的。
-//  5. 组件只渲染：票面数据由调用方给（画廊的示例数据只存在于 `apps/gallery`）。
-
+// JapaneseReceipt / SpendReceipt —— Kit surface 卡里的收据与消费账单。
 import {
 	Canvas,
 	LayoutAnimation,
@@ -33,15 +11,15 @@ import {
 	signal,
 	type CanvasRenderingContext2D,
 	type CanvasSize,
+	type DimensionValue,
 	type TextStyle,
 	type ViewStyle,
 } from "nsh";
 import { Button } from "nsh/base";
-import { EASE_ARRIVAL } from "./motion";
+import { T, TShadow } from "./kit";
+import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK } from "./motion";
 
-// ---------------------------------------------------------------------------
 // 数据类型
-// ---------------------------------------------------------------------------
 
 export interface RcItem {
 	name: string;
@@ -88,51 +66,28 @@ export interface RcData {
 	labels?: RcLabels;
 }
 
-// ---------------------------------------------------------------------------
-// 纸张配色 / 排版
-// ---------------------------------------------------------------------------
-
-const RC = {
-	paper: "#fbf7ec",
-	paper2: "#f5efdf",
-	ink: "#2b2b2b",
-	softInk: "rgba(0,0,0,0.55)",
-	dotInk: "rgba(0,0,0,0.4)",
-	bar: "#222222",
-} as const;
+// 样式
 
 const MONO_FONT = "monospace";
-const ZAG_H = 11;
-const ZAG_STEP = 12;
-
 const yen = (n: number): string => `¥${String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}`;
 
-// ---------------------------------------------------------------------------
-// 样式
-// ---------------------------------------------------------------------------
-
-const RC_WRAP: ViewStyle = {
-	width: 360,
-	rotate: "-1.2deg",
-	filter: "drop-shadow(0 12px 18px rgba(60,45,20,0.35))",
+const RC_CARD: ViewStyle = {
+	maxWidth: "100%",
+	borderRadius: 24,
+	overflow: "hidden",
 };
+
+const surfaceCard = (width: DimensionValue = 360): ViewStyle => ({
+	...RC_CARD,
+	width,
+	backgroundColor: T.surface,
+	boxShadow: TShadow.surface,
+});
 
 const RC_BODY: ViewStyle = {
-	position: "relative",
-	paddingTop: 26,
-	paddingHorizontal: 22,
-	paddingBottom: 30,
-	backgroundImage: `linear-gradient(180deg, ${RC.paper}, ${RC.paper2})`,
-};
-
-const RC_SHADE: ViewStyle = {
-	position: "absolute",
-	left: 0,
-	right: 0,
-	top: 0,
-	bottom: 0,
-	backgroundImage: "radial-gradient(ellipse, rgba(0,0,0,0.035), rgba(0,0,0,0) 60%)",
-	pointerEvents: "none",
+	paddingHorizontal: 16,
+	paddingTop: 16,
+	paddingBottom: 20,
 };
 
 const RC_TEXT: TextStyle = {
@@ -140,19 +95,15 @@ const RC_TEXT: TextStyle = {
 	lineHeight: 21,
 	letterSpacing: 0.5,
 	fontVariant: ["tabular-nums"],
-	color: RC.ink,
 };
 
-/** 字体按票种切换：日文原件用点阵字，消费账单用等宽字（CJK 覆盖全、数字对齐）。 */
+const ink = (style: TextStyle): TextStyle => ({ ...style, color: T.foreground });
+const soft = (style: TextStyle): TextStyle => ({ ...style, color: T.muted });
+const inverse = (style: TextStyle): TextStyle => ({ ...style, color: T.background });
+
 function makeStyles(fontFamily: string) {
 	const text: TextStyle = { ...RC_TEXT, fontFamily };
-	const sub: TextStyle = {
-		...text,
-		fontSize: 11,
-		lineHeight: 18,
-		opacity: 0.85,
-		textAlign: "center",
-	};
+	const sub: TextStyle = { ...text, fontSize: 11, lineHeight: 18, textAlign: "center" };
 	const store: TextStyle = {
 		...text,
 		fontSize: 20,
@@ -170,7 +121,6 @@ function makeStyles(fontFamily: string) {
 		fontSize: 10,
 		lineHeight: 16,
 		letterSpacing: 6,
-		opacity: 0.7,
 		textAlign: "center",
 	};
 	const barcodeNo: TextStyle = {
@@ -190,48 +140,23 @@ const RC_DASHED: ViewStyle = {
 	marginVertical: 10,
 	borderTopWidth: 1.5,
 	borderStyle: "dashed",
-	borderTopColor: RC.softInk,
 };
 
+const dashed = (): ViewStyle => ({ ...RC_DASHED, borderTopColor: T.surfaceSeparator });
+
 const RC_ROW: ViewStyle = { flexDirection: "row", alignItems: "flex-end", gap: 4 };
+
 const RC_LEADER: ViewStyle = {
 	flex: 1,
 	marginBottom: 5,
 	borderBottomWidth: 1,
-	borderBottomColor: RC.dotInk,
 	borderStyle: "dotted",
 };
 
+const leader = (): ViewStyle => ({ ...RC_LEADER, borderBottomColor: T.separator });
+
 const RC_BARCODE: ViewStyle = { width: "100%", height: 52, marginTop: 12, marginBottom: 4 };
 
-// ---------------------------------------------------------------------------
-// Canvas：锯齿撕边与条码（原 CSS 的 repeating-linear-gradient）
-// ---------------------------------------------------------------------------
-
-/** 锯齿：三角齿朝上（顶部）或朝下（底部），纸色填充，缝隙透出舞台。 */
-const drawZag = (up: boolean) => (cx: CanvasRenderingContext2D, size: CanvasSize) => {
-	cx.clearRect(0, 0, size.width, size.height);
-	cx.fillStyle = RC.paper;
-	for (let x = 0; x < size.width + ZAG_STEP; x += ZAG_STEP) {
-		cx.beginPath();
-		if (up) {
-			cx.moveTo(x, ZAG_H);
-			cx.lineTo(x + ZAG_STEP / 2, 0);
-			cx.lineTo(x + ZAG_STEP, ZAG_H);
-		} else {
-			cx.moveTo(x, 0);
-			cx.lineTo(x + ZAG_STEP / 2, ZAG_H);
-			cx.lineTo(x + ZAG_STEP, 0);
-		}
-		cx.closePath();
-		cx.fill();
-	}
-};
-
-const drawZagTop = drawZag(true);
-const drawZagBottom = drawZag(false);
-
-/** 条码：原样式的五段实线宽度，26px 一个循环。 */
 const BAR_SEGMENTS: [number, number][] = [
 	[0, 2],
 	[4, 7],
@@ -242,7 +167,7 @@ const BAR_SEGMENTS: [number, number][] = [
 
 const drawBarcode = (cx: CanvasRenderingContext2D, size: CanvasSize) => {
 	cx.clearRect(0, 0, size.width, size.height);
-	cx.fillStyle = RC.bar;
+	cx.fillStyle = T.foreground;
 	for (let base = 0; base < size.width + 26; base += 26) {
 		for (const [a, b] of BAR_SEGMENTS) cx.fillRect(base + a, 0, b - a, size.height);
 	}
@@ -258,9 +183,10 @@ export function JapaneseReceipt(props: {
 	data: RcDataInput;
 	/** 点阵字族（由消费方 `import` .ttf 得到）；缺省等宽。 */
 	dotFont?: string;
+	/** 卡片宽度，默认 360。 */
+	width?: DimensionValue;
 	testID?: string;
 }) {
-	/** 访问器让票面随数据源重算；静态调用方传对象即可。 */
 	const data = () => (typeof props.data === "function" ? props.data() : props.data);
 	const S = makeStyles(data().font === "mono" ? MONO_FONT : (props.dotFont ?? MONO_FONT));
 	const labels = () => data().labels ?? {};
@@ -278,98 +204,76 @@ export function JapaneseReceipt(props: {
 			testID={props.testID ?? "japanese-receipt"}
 			role="group"
 			accessibilityLabel={`${data().store} 的收据`}
-			style={RC_WRAP}
+			style={surfaceCard(props.width)}
 		>
-			<Canvas style={{ width: "100%", height: ZAG_H }} draw={drawZagTop} />
-
 			<View style={RC_BODY}>
-				<View style={RC_SHADE} />
-
 				<View style={RC_CENTER}>
-					<Text style={S.store}>{data().store}</Text>
-					<Text style={S.sub}>{data().tagline}</Text>
-					<Text style={S.sub}>{data().address}</Text>
-					<Text style={S.sub}>{data().tel}</Text>
+					<Text style={ink(S.store)}>{data().store}</Text>
+					<Text style={soft(S.sub)}>{data().tagline}</Text>
+					<Text style={soft(S.sub)}>{data().address}</Text>
+					<Text style={soft(S.sub)}>{data().tel}</Text>
 				</View>
 
-				<View style={RC_DASHED} />
-				<Text style={S.leftSub}>{data().datetime}</Text>
-				<Text style={S.leftSub}>{data().regNo}</Text>
-				<View style={RC_DASHED} />
+				<View style={dashed()} />
+				<Text style={soft(S.leftSub)}>{data().datetime}</Text>
+				<Text style={soft(S.leftSub)}>{data().regNo}</Text>
+				<View style={dashed()} />
 
 				<Each of={data().items} key={(item, i) => `${item.name}-${i}`}>
 					{(item) => (
 						<View style={RC_ROW}>
-							<Text style={S.text}>{item().name}</Text>
-							<View style={RC_LEADER} />
-							<Text style={S.price}>{yen(item().price)}</Text>
+							<Text style={ink(S.text)}>{item().name}</Text>
+							<View style={leader()} />
+							<Text style={ink(S.price)}>{yen(item().price)}</Text>
 						</View>
 					)}
 				</Each>
 
-				<View style={RC_DASHED} />
+				<View style={dashed()} />
 				<View style={RC_ROW}>
-					<Text style={S.text}>{labels().subtotal ?? "小計"}</Text>
-					<View style={RC_LEADER} />
-					<Text style={S.price}>{yen(subtotal())}</Text>
+					<Text style={ink(S.text)}>{labels().subtotal ?? "小計"}</Text>
+					<View style={leader()} />
+					<Text style={ink(S.price)}>{yen(subtotal())}</Text>
 				</View>
 				<Each of={data().tax} key={(row) => row.label}>
-					{(row) => <Text style={S.sub}>{taxLine(row())}</Text>}
+					{(row) => <Text style={soft(S.sub)}>{taxLine(row())}</Text>}
 				</Each>
 				<View style={RC_ROW}>
-					<Text style={S.total}>{labels().total ?? "合計"}</Text>
-					<View style={RC_LEADER} />
-					<Text style={S.total}>{yen(total())}</Text>
+					<Text style={ink(S.total)}>{labels().total ?? "合計"}</Text>
+					<View style={leader()} />
+					<Text style={ink(S.total)}>{yen(total())}</Text>
 				</View>
 
 				<If when={data().paid !== undefined}>
-					<View style={RC_DASHED} />
+					<View style={dashed()} />
 					<View style={RC_ROW}>
-						<Text style={S.text}>{labels().paid ?? "お預り"}</Text>
-						<View style={RC_LEADER} />
-						<Text style={S.price}>{yen(data().paid ?? 0)}</Text>
+						<Text style={ink(S.text)}>{labels().paid ?? "お預り"}</Text>
+						<View style={leader()} />
+						<Text style={ink(S.price)}>{yen(data().paid ?? 0)}</Text>
 					</View>
 					<View style={RC_ROW}>
-						<Text style={S.text}>{labels().change ?? "お釣り"}</Text>
-						<View style={RC_LEADER} />
-						<Text style={S.bold}>{yen(change())}</Text>
+						<Text style={ink(S.text)}>{labels().change ?? "お釣り"}</Text>
+						<View style={leader()} />
+						<Text style={ink(S.bold)}>{yen(change())}</Text>
 					</View>
 				</If>
 
-				<Text style={{ ...S.stars, marginTop: 10, marginBottom: 10 }}>★ ★ ★ ★ ★ ★ ★ ★</Text>
+				<Text style={{ ...soft(S.stars), marginTop: 10, marginBottom: 10 }}>★ ★ ★ ★ ★ ★ ★ ★</Text>
 
 				<Each of={messageLines()} key="index">
-					{(line) => <Text style={S.sub}>{line()}</Text>}
+					{(line) => <Text style={soft(S.sub)}>{line()}</Text>}
 				</Each>
 
 				<Canvas style={RC_BARCODE} draw={drawBarcode} />
-				<Text style={S.barcodeNo}>{data().barcode}</Text>
+				<Text style={soft(S.barcodeNo)}>{data().barcode}</Text>
 			</View>
-
-			<Canvas style={{ width: "100%", height: ZAG_H }} draw={drawZagBottom} />
 		</View>
 	);
 }
 
-// ---------------------------------------------------------------------------
-// 消费账单（SpendReceipt）—— WeatherCard 式的「活」小票
-// ---------------------------------------------------------------------------
+// 消费账单（SpendReceipt）
 
-// 数据契约与 WeatherCard 同构（`days` 进、`onSelect` 出、日期切换在卡片自己
-// 里面），换一天时整票重印；纸感 / 锯齿撕边 / 点线引导 / 等宽打印字 / 条码
-// 是小票的特色，原样保留。中文账单固定走等宽字（`MONO_FONT`）：点阵字缺
-// 简体字形会回落，反而破坏列对齐（同静态票 `font: "mono"` 的理由）。
-//
-// 动效契约（数值逐条落地在 RC_MOTION）：
-//  [Feed header]   220ms / EASE_ARRIVAL / 票头自上进纸
-//  [Print rows]    260ms / EASE_ARRIVAL / 55ms 逐行错峰（热敏打印头）
-//  [Totals roll]   行印完接续；结语与条码再错一拍
-//  [Tab pill]      250ms / cubic-bezier(0.22,1,0.36,1)（同 WeatherCard 标签）
-//  [Paper resize]  240ms / easeInEaseOut（宿主 LayoutAnimation 补纸张长度）
-//  [Tab press]     scale .99 / 150ms
-
-/** 一天的账单。所有数字都必须来自真实数据，组件不造数；合计 / 对比结语 /
- * 条码由组件从 `items` 算出。 */
+/** 一天的账单。所有数字都必须来自真实数据，组件不造数；合计 / 对比结语 / 条码由组件从 `items` 算出。 */
 export interface RcBillItem {
 	/** 支出名（早餐 · 便利店）。 */
 	label: string;
@@ -405,7 +309,6 @@ const RC_MOTION = {
 	pressDur: 150,
 } as const;
 
-/** 标签条：纸面里凹进去的一条控制带，墨色胶囊滑动指示。 */
 const RC_TABS: ViewStyle = {
 	position: "relative",
 	flexDirection: "row",
@@ -414,7 +317,6 @@ const RC_TABS: ViewStyle = {
 	padding: 3,
 	marginBottom: 14,
 	borderRadius: 12,
-	backgroundColor: "rgba(0,0,0,0.06)",
 };
 
 const RC_TAB_MUTED: TextStyle = {
@@ -424,9 +326,8 @@ const RC_TAB_MUTED: TextStyle = {
 	letterSpacing: 1,
 	fontFamily: MONO_FONT,
 	fontVariant: ["tabular-nums"],
-	color: RC.softInk,
 };
-const RC_TAB_ACTIVE: TextStyle = { ...RC_TAB_MUTED, color: RC.paper };
+const RC_TAB_ACTIVE: TextStyle = { ...RC_TAB_MUTED };
 
 export function SpendReceipt(props: {
 	/** 逐日账单（真实数据）。 */
@@ -435,11 +336,12 @@ export function SpendReceipt(props: {
 	initial?: number;
 	/** 用户切到某天时回调。 */
 	onSelect?: (index: number) => void;
+	/** 卡片宽度，默认 360。 */
+	width?: DimensionValue;
 	testID?: string;
 }) {
 	const days = props.days;
-	if (days.length === 0) return <View testID={props.testID} style={RC_WRAP} />;
-	// 只有一天时没有可切换的内容，不渲染标签条。
+	if (days.length === 0) return <View testID={props.testID} style={surfaceCard(props.width)} />;
 	const tabbed = days.length > 1;
 	const still = reduceMotion();
 	const initial = Math.min(Math.max(props.initial ?? 0, 0), days.length - 1);
@@ -447,8 +349,7 @@ export function SpendReceipt(props: {
 	const S = makeStyles(MONO_FONT);
 	const tabLabel = (d: RcBillDay) => `${d.date}${d.weekday ? `（${d.weekday}）` : ""}`;
 
-	// 胶囊指示器：挂在首个标签内（inset 0 + translateX，与标签同一原点——
-	// absolute 的 left 从 padding 盒算起，挂标签条上会差一个内边距）。
+	// 胶囊指示器挂在首个标签内，absolute 的 left 从 padding 盒算起。
 	const origins = days.map(() => signal<number | null>(null));
 	const pillX = createAnimatedValue(0);
 	const tone = days.map((_, i) => createAnimatedValue(i === initial ? 1 : 0));
@@ -500,7 +401,6 @@ export function SpendReceipt(props: {
 		props.onSelect?.(i);
 	};
 
-	// -- 标签条（常驻）：胶囊滑动 + 墨色 / 纸色文字交叉淡入 --
 	const tab = (d: RcBillDay, i: number) => (
 		<View
 			style={{ flex: 1, position: "relative" }}
@@ -517,7 +417,7 @@ export function SpendReceipt(props: {
 						top: 0,
 						bottom: 0,
 						borderRadius: 9,
-						backgroundColor: RC.ink,
+						backgroundColor: T.foreground,
 						transform: [{ translateX: pillX }],
 						pointerEvents: "none",
 					}}
@@ -528,21 +428,26 @@ export function SpendReceipt(props: {
 				accessibilityLabel={tabLabel(d)}
 				role="tab"
 				selected={active() === i}
-				activeStyle={still ? {} : { transform: [{ scale: RC_MOTION.pressScale }] }}
 				style={{
+					...MOTION_FEEDBACK,
 					height: 30,
 					alignItems: "center",
 					justifyContent: "center",
 					borderRadius: 9,
-					transitionProperty: "transform",
 					transitionDuration: RC_MOTION.pressDur,
 				}}
+				hoverStyle={{ backgroundColor: T.hoverTint }}
+				activeStyle={still ? {} : { transform: [{ scale: RC_MOTION.pressScale }] }}
+				focusStyle={{ boxShadow: FOCUS_RING }}
 			>
 				<View style={{ position: "relative" }}>
-					<Text style={RC_TAB_MUTED}>{d.tab}</Text>
+					<Text style={soft(RC_TAB_MUTED)}>{d.tab}</Text>
 					<Text
 						accessibilityElementsHidden
-						style={[RC_TAB_ACTIVE, { position: "absolute", left: 0, top: 0, opacity: tone[i] }]}
+						style={[
+							inverse(RC_TAB_ACTIVE),
+							{ position: "absolute", left: 0, top: 0, opacity: tone[i] },
+						]}
 					>
 						{d.tab}
 					</Text>
@@ -556,14 +461,14 @@ export function SpendReceipt(props: {
 			testID={props.testID ?? "spend-receipt"}
 			role="group"
 			accessibilityLabel={`${tabLabel(days[active()])} 的消费账单`}
-			style={RC_WRAP}
+			style={surfaceCard(props.width)}
 		>
-			<Canvas style={{ width: "100%", height: ZAG_H }} draw={drawZagTop} />
-
 			<View style={RC_BODY}>
-				<View style={RC_SHADE} />
-
-				{tabbed && <View style={RC_TABS} role="tablist">{days.map(tab)}</View>}
+				{tabbed && (
+					<View style={{ ...RC_TABS, backgroundColor: T.defaultBg }} role="tablist">
+						{days.map(tab)}
+					</View>
+				)}
 
 				<Each of={[gen()]} key={(g) => g}>
 					{() => {
@@ -595,59 +500,59 @@ export function SpendReceipt(props: {
 							<View>
 								<View style={headerStyle}>
 									<View style={RC_CENTER}>
-										<Text style={S.store}>消费账单</Text>
-										<Text style={S.sub}>PALLY · 消费汇总</Text>
-										<Text style={S.sub}>{tabLabel(d)}</Text>
-										<Text style={S.sub}>{`共 ${d.items.length} 笔支出`}</Text>
+										<Text style={ink(S.store)}>消费账单</Text>
+										<Text style={soft(S.sub)}>PALLY · 消费汇总</Text>
+										<Text style={soft(S.sub)}>{tabLabel(d)}</Text>
+										<Text style={soft(S.sub)}>{`共 ${d.items.length} 笔支出`}</Text>
 									</View>
 
-									<View style={RC_DASHED} />
-									<Text style={S.leftSub}>统计区间 00:00 – 23:59</Text>
-									<Text style={S.leftSub}>{`账单编号 ${no}`}</Text>
-									<View style={RC_DASHED} />
+									<View style={dashed()} />
+									<Text style={soft(S.leftSub)}>统计区间 00:00 – 23:59</Text>
+									<Text style={soft(S.leftSub)}>{`账单编号 ${no}`}</Text>
+									<View style={dashed()} />
 								</View>
 
 								<Each of={d.items} key={(item, i) => `${item.label}-${i}`}>
 									{(item, index) => (
 										<View style={[RC_ROW, rowStyles[index()]]}>
-											<Text style={S.text}>{item().label}</Text>
-											<View style={RC_LEADER} />
-											<Text style={S.price}>{yen(item().price)}</Text>
+											<Text style={ink(S.text)}>{item().label}</Text>
+											<View style={leader()} />
+											<Text style={ink(S.price)}>{yen(item().price)}</Text>
 										</View>
 									)}
 								</Each>
 
 								<View style={totalsStyle}>
-									<View style={RC_DASHED} />
+									<View style={dashed()} />
 									<View style={RC_ROW}>
-										<Text style={S.text}>小计</Text>
-										<View style={RC_LEADER} />
-										<Text style={S.price}>{yen(total)}</Text>
+										<Text style={ink(S.text)}>小计</Text>
+										<View style={leader()} />
+										<Text style={ink(S.price)}>{yen(total)}</Text>
 									</View>
 									<View style={RC_ROW}>
-										<Text style={S.total}>合计</Text>
-										<View style={RC_LEADER} />
-										<Text style={S.total}>{yen(total)}</Text>
+										<Text style={ink(S.total)}>合计</Text>
+										<View style={leader()} />
+										<Text style={ink(S.total)}>{yen(total)}</Text>
 									</View>
 								</View>
 
 								<View style={footerStyle}>
-									<Text style={{ ...S.stars, marginTop: 10, marginBottom: 10 }}>★ ★ ★ ★ ★ ★ ★ ★</Text>
-									<Text style={S.sub}>{`以上是${d.tab}的全部支出。`}</Text>
+									<Text style={{ ...soft(S.stars), marginTop: 10, marginBottom: 10 }}>
+										★ ★ ★ ★ ★ ★ ★ ★
+									</Text>
+									<Text style={soft(S.sub)}>{`以上是${d.tab}的全部支出。`}</Text>
 									<If when={!!cmp}>
-										<Text style={S.sub}>{cmp}</Text>
+										<Text style={soft(S.sub)}>{cmp}</Text>
 									</If>
 
 									<Canvas style={RC_BARCODE} draw={drawBarcode} />
-									<Text style={S.barcodeNo}>{`${no}${String(total).padStart(4, "0")}`}</Text>
+									<Text style={soft(S.barcodeNo)}>{`${no}${String(total).padStart(4, "0")}`}</Text>
 								</View>
 							</View>
 						);
 					}}
 				</Each>
 			</View>
-
-			<Canvas style={{ width: "100%", height: ZAG_H }} draw={drawZagBottom} />
 		</View>
 	);
 }

@@ -29,7 +29,7 @@ import { useIsDesktop } from "../lib"
 import Avatar from "./Avatar"
 import { Icons } from "../../../components/src/Icons"
 import { Spinner } from "./Spinner"
-import TaskDetailSheet from "./TaskDetailSheet"
+import TaskDetailPage from "./TaskDetailPage"
 
 type Kind = "needs" | "working" | "done"
 
@@ -338,7 +338,7 @@ export default function TasksPage(props: {
 }) {
   /** 未撤销的对端（分享段与计数都用它）。 */
   const activeFedPeers = () => liveFedPeers().filter((p) => !p.revoked_at)
-  /** 点开的本机任务（详情抽屉目标）；null = 抽屉关着。 */
+  /** 点开的本机任务（详情页目标）；null = 详情页关着。 */
   const detailTarget = signal<LiveTask | null>(null)
   /** 正在共享的对端（共享预览卡目标）；null = 卡关着。 */
   const sharePeer = signal<string | null>(null)
@@ -735,8 +735,8 @@ export default function TasksPage(props: {
         </Each>
       </Section>
       </ScrollShadow>
-      {/* 本机任务详情抽屉（目标为 null 时不渲染内容）。 */}
-      <TaskDetailSheet target={() => detailTarget()} onClose={() => detailTarget.set(null)} />
+      {/* 本机任务详情页：铺满本页推入（目标为 null 时不渲染内容）。 */}
+      <TaskDetailPage target={() => detailTarget()} onClose={() => detailTarget.set(null)} />
       {/* 共享预览卡：挂在 If 里，关闭即卸载（表单态不保留，每次从空开始）。 */}
       <If when={sharePeer() !== null}>
         <FedShareSheet peer={sharePeer()!} onClose={() => sharePeer.set(null)} />

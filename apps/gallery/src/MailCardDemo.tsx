@@ -1,22 +1,26 @@
 // 画廊里的 MailCard 活示例。
 //
 // 数据只放在画廊（开发用、不进生产路径）：`shared/components/src/kit/kit-mail.tsx`
-// 的组件只负责渲染，发件人、正文与附件都由这里给。默认展开第一封，
-// 其余邮件留在卡内的滚动列表里。
+// 的组件只负责渲染，发件人、正文与附件都由这里给。两段示例是同一份数据、同一颗
+// 组件：窄版固定 360，宽版交给容器（文档栏宽），到 620 以上自己切成双栏。
 
 import { View } from "nsh";
+import { DemoBlock } from "../../../shared/components/src/kit/kit";
 import { MailCard, type MailItem } from "../../../shared/components/src/kit/kit-mail";
 
 const MAILS: MailItem[] = [
 	{
 		id: "figma-review",
 		from: "Figma",
+		address: "notifications@figma.com",
 		initials: "F",
 		color: "#7C3AED",
 		subject: "设计评审已排期：周四 14:00",
 		preview: "评审将覆盖邮件卡与设置页改版，请提前在文件里标注待决议项。",
 		body: [
-			"评审集中在两个议题：邮件卡的信息层级，以及设置页的分组方式。请在周四上午前把意见写进文件批注。",
+			"周四 14:00 的评审集中在两个议题：邮件卡的信息层级，以及设置页的分组方式。请在周四上午前把意见写进文件批注，没写批注的条目按默认方案处理。",
+			"邮件卡这边，窄宽度下只保留一行摘要，展开后正文与附件压在行内；宽度到 620 以上换成左边的收件箱列表加右边的阅读区，右侧正文列有可读宽度上限，再宽也不会拉成一行长字。请重点看这个切换点够不够自然。",
+			"设置页这边只改分组标题与间距，控件本身不动。",
 			"会议链接在日程邀请里，评审结束后我会把结论同步到这条邮件。",
 		],
 		time: "09:41",
@@ -27,6 +31,7 @@ const MAILS: MailItem[] = [
 	{
 		id: "vercel-deploy",
 		from: "Vercel",
+		address: "notifications@vercel.com",
 		initials: "V",
 		color: "#3F3F46",
 		subject: "Production deployment completed",
@@ -42,6 +47,7 @@ const MAILS: MailItem[] = [
 	{
 		id: "linear-sprint",
 		from: "Linear",
+		address: "no-reply@linear.app",
 		initials: "L",
 		color: "#5E6AD2",
 		subject: "本周冲刺进度已更新",
@@ -57,6 +63,7 @@ const MAILS: MailItem[] = [
 	{
 		id: "standup-move",
 		from: "产品团队",
+		address: "team@pally.dev",
 		initials: "产",
 		color: "#0E7490",
 		subject: "周一站会改到 10:30",
@@ -68,6 +75,7 @@ const MAILS: MailItem[] = [
 	{
 		id: "finance-reimburse",
 		from: "财务部",
+		address: "finance@pally.dev",
 		initials: "财",
 		color: "#047857",
 		subject: "11 月报销单已通过",
@@ -79,6 +87,7 @@ const MAILS: MailItem[] = [
 	{
 		id: "github-advisory",
 		from: "GitHub",
+		address: "notifications@github.com",
 		initials: "G",
 		color: "#3F3F46",
 		subject: "Security advisory resolved",
@@ -93,6 +102,7 @@ const MAILS: MailItem[] = [
 	{
 		id: "stripe-invoice",
 		from: "Stripe",
+		address: "invoice+stripe@stripe.com",
 		initials: "S",
 		color: "#635BFF",
 		subject: "Your November invoice is ready",
@@ -108,6 +118,7 @@ const MAILS: MailItem[] = [
 	{
 		id: "notion-weekly",
 		from: "Notion",
+		address: "team@makenotion.com",
 		initials: "N",
 		color: "#B45309",
 		subject: "本周编辑回顾",
@@ -119,12 +130,13 @@ const MAILS: MailItem[] = [
 	{
 		id: "design-mail-card",
 		from: "设计团队",
+		address: "design@pally.dev",
 		initials: "设",
 		color: "#BE123C",
 		subject: "组件库邮件卡定稿",
 		preview: "邮件卡规格已定稿，附 Figma 源文件，改样式前先看命名。",
 		body: [
-			"邮件卡规格已定稿：卡片宽 360，行高按内容自适应，展开区展示正文与附件。",
+			"邮件卡规格已定稿：窄版行内展开正文与附件，卡宽到 620 以上换成列表加阅读双栏。",
 			"附件是 Figma 源文件，改样式前先看一眼命名。",
 		],
 		time: "周一",
@@ -138,8 +150,15 @@ const MAILS: MailItem[] = [
 
 export function MailCardDemo() {
 	return (
-		<View style={{ alignItems: "flex-start" }}>
-			<MailCard items={MAILS} initialOpen={0} testID="mail-card" />
+		<View style={{ gap: 24, alignSelf: "stretch" }}>
+			<DemoBlock title="窄版：行内展开">
+				<View style={{ alignSelf: "flex-start" }}>
+					<MailCard items={MAILS} initialOpen={0} testID="mail-card" />
+				</View>
+			</DemoBlock>
+			<DemoBlock title="宽版：收件箱 + 阅读双栏">
+				<MailCard items={MAILS} initialOpen={0} width="100%" testID="mail-card-wide" />
+			</DemoBlock>
 		</View>
 	);
 }

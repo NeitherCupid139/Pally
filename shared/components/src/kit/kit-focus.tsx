@@ -35,6 +35,8 @@ import {
 	type ViewStyle,
 } from "nsh";
 import { Button } from "nsh/base";
+import { Icons } from "../Icons";
+import { space } from "./tokens";
 import { DemoBlock } from "./kit";
 
 // ---------------------------------------------------------------------------
@@ -485,13 +487,295 @@ export function FocusTimeCard(props: FocusTimeProps) {
 	);
 }
 
-/** 画廊示例：一张卡即可，卡片自带舞台底色。 */
+// 倒计时：与 FocusTimeCard 共舞台，选完时长真的倒数。
+const FOCUS_TIME_TEXT: TextStyle = {
+	fontSize: 48,
+	lineHeight: 60,
+	fontWeight: "500",
+	color: FO_STAGE.fg,
+	fontVariant: ["tabular-nums"],
+};
+
+export interface FocusCountdownProps {
+	/** 可选时长（分钟）的下界，默认 15。 */
+	min?: number;
+	/** 上界，默认 60。 */
+	max?: number;
+	/** 初始分钟数，默认 25。 */
+	defaultValue?: number;
+	width?: number;
+	onStart?: (minutes: number) => void;
+	onPause?: () => void;
+	onFinish?: () => void;
+	onReset?: () => void;
+}
+
+export function FocusCountdownCard(props: FocusCountdownProps) {
+	const min = props.min ?? 15;
+	const max = props.max ?? 60;
+	const span = max - min;
+	const value = signal(Math.min(max, Math.max(min, props.defaultValue ?? 25)));
+	const started = signal(false);
+	const running = signal(false);
+	const remaining = signal(0);
+	const pressed = signal(false);
+	const trackW = signal(0);
+	const still = () => reduceMotion();
+
+	const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+	const total = () => value() * 60;
+	const done = () => started() && remaining() === 0;
+	const fraction = () =>
+		started()
+			? total() > 0
+				? remaining() / total()
+				: 0
+			: span > 0
+				? (value() - min) / span
+				: 0;
+	const caption = () =>
+		done()
+			? "倒计时结束"
+			: running()
+				? "倒计时进行中"
+				: started()
+					? "已暂停"
+					: "选择倒计时时长";
+	const startLabel = () =>
+		done() ? "再计一次" : running() ? "暂停" : started() ? "继续" : "开始倒计时";
+	const unit = () => (started() ? "剩余" : "分钟");
+	const formatted = () => {
+		const s = remaining();
+		return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+	};
+
+	const setFromX = (x: number) => {
+		const w = trackW();
+		if (w <= 4 || started()) return;
+		const frac = clamp01((x - 2) / (w - 4));
+		const next = Math.min(max, Math.max(min, Math.round(min + frac * span)));
+		if (next !== value()) value.set(next);
+	};
+
+	const pan = PanResponder.create({
+		onStartShouldSetPanResponder: () => !started(),
+		onMoveShouldSetPanResponder: () => !started(),
+		onPanResponderGrant: (e) => {
+			pressed.set(true);
+			setFromX(e.locationX);
+		},
+		onPanResponderMove: (e) => setFromX(e.locationX),
+		onPanResponderRelease: () => pressed.set(false),
+		onPanResponderTerminate: () => pressed.set(false),
+	});
+
+	effect(() => {
+		if (!running()) return;
+		const timer = setInterval(() => {
+			if (remaining() <= 1) {
+				remaining.set(0);
+				running.set(false);
+				clearInterval(timer);
+				props.onFinish?.();
+			} else remaining.update((s) => s - 1);
+		}, 1000);
+		return () => clearInterval(timer);
+	});
+
+	const toggle = () => {
+		if (!started() || done()) {
+			remaining.set(total());
+			started.set(true);
+			running.set(true);
+			props.onStart?.(value());
+		} else if (running()) {
+			running.set(false);
+			props.onPause?.();
+		} else {
+			running.set(true);
+		}
+	};
+
+	const reset = () => {
+		running.set(false);
+		started.set(false);
+		remaining.set(0);
+		props.onReset?.();
+	};
+
+	const ticks = () => Array.from({ length: span + 1 }, (_, i) => i);
+	const tickLeft = (i: number) => 2 + (trackW() - 4) * (i / span);
+	const thumbLeft = () => 2 + (trackW() - 4) * fraction() - 2;
+
+	return (
+		<View style={{ ...FOCUS_CARD, width: props.width ?? 296 }}>
+			<View style={FOCUS_HEAD}>
+				<Text style={FOCUS_TITLE}>倒计时</Text>
+				<FocusSwapText text={caption} style={FOCUS_CAPTION} still={still} />
+			</View>
+
+			<View style={FOCUS_READOUT}>
+				<If when={!started()} else={<Text style={FOCUS_TIME_TEXT}>{formatted()}</Text>}>
+					<FocusDigits value={value} still={still} />
+				</If>
+				<FocusSwapText
+					text={unit}
+					style={{ ...FOCUS_UNIT, marginBottom: 10 }}
+					still={still}
+				/>
+			</View>
+
+			<View
+				{...pan.panHandlers}
+				accessibilityLabel={`倒计时时长 ${value()} 分钟`}
+				onLayout={({ bounds }) => trackW.set(bounds.size.width)}
+				style={{ position: "relative", height: 40, cursor: started() ? "default" : "grab" }}
+			>
+				<View
+					style={{
+						position: "absolute",
+						left: 0,
+						right: 0,
+						top: 6,
+						height: 28,
+						pointerEvents: "none",
+					}}
+				>
+					<If when={trackW() > 0}>
+						<Each of={ticks()} key={(i) => i}>
+							{(i) => (
+								<View
+									style={{
+										position: "absolute",
+										top: 4,
+										left: tickLeft(i()),
+										width: 2,
+										height: 20,
+										marginLeft: -1,
+										borderRadius: 2,
+										backgroundColor:
+											i() / span <= fraction() + 0.001 ? FO_TICK_ON : FO_TICK_OFF,
+										...(still()
+											? {}
+											: {
+													transitionProperty: "background-color",
+													transitionDuration: FO_MOTION.sliderDur,
+													transitionTimingFunction:
+														"cubic-bezier(0.22, 1, 0.36, 1)",
+												}),
+									}}
+								/>
+							)}
+						</Each>
+					</If>
+				</View>
+				<If when={trackW() > 0}>
+					<View
+						style={{
+							position: "absolute",
+							top: 2,
+							left: thumbLeft(),
+							width: 4,
+							height: 36,
+							borderRadius: 2,
+							pointerEvents: "none",
+							backgroundColor: FO_STAGE.accent,
+							boxShadow: FO_CTA_SHADOW,
+							transform: [{ scale: pressed() && !still() ? FO_MOTION.thumbScale : 1 }],
+							...(still()
+								? {}
+								: {
+										transitionProperty: "transform, box-shadow",
+										transitionDuration: FO_MOTION.sliderDur,
+										transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+									}),
+						}}
+					/>
+				</If>
+			</View>
+
+			<View style={{ flexDirection: "row", gap: 8, alignItems: "center" }}>
+				<Button
+					onPress={toggle}
+					accessibilityLabel={startLabel()}
+					focusStyle={{ boxShadow: `0 0 0 2px ${FO_STAGE.accent}` }}
+					style={{
+						flex: 1,
+						height: 36,
+						borderRadius: 40,
+						paddingHorizontal: 12,
+						alignItems: "center",
+						justifyContent: "center",
+						backgroundColor: running() ? FO_STAGE.chip : FO_STAGE.accent,
+						boxShadow: running() ? "none" : FO_CTA_SHADOW,
+						...(still()
+							? {}
+							: {
+									transitionProperty: "transform, background-color, box-shadow",
+									transitionDuration: FO_MOTION.pressDur,
+									transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+								}),
+					}}
+					hoverStyle={running() ? { backgroundColor: FO_STAGE.chipHover } : undefined}
+					activeStyle={{ transform: [{ scale: still() ? 1 : FO_MOTION.pressScale }] }}
+				>
+					<FocusSwapText
+						text={startLabel}
+						style={{
+							fontSize: 13,
+							lineHeight: 20,
+							fontWeight: "500",
+							color: running() ? FO_STAGE.fg : FO_STAGE.onAccent,
+						}}
+						still={still}
+						align="center"
+					/>
+				</Button>
+				<If when={started()}>
+					<Button
+						onPress={reset}
+						accessibilityLabel="重置"
+						focusStyle={{ boxShadow: `0 0 0 2px ${FO_STAGE.accent}` }}
+						style={{
+							width: 44,
+							height: 36,
+							borderRadius: 40,
+							alignItems: "center",
+							justifyContent: "center",
+							backgroundColor: FO_STAGE.chip,
+							...(still()
+								? {}
+								: {
+										transitionProperty: "transform, background-color",
+										transitionDuration: FO_MOTION.pressDur,
+										transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)",
+									}),
+						}}
+						hoverStyle={{ backgroundColor: FO_STAGE.chipHover }}
+						activeStyle={{ transform: [{ scale: still() ? 1 : FO_MOTION.pressScale }] }}
+					>
+						<Icons name="rotate-ccw" size={16} color={FO_STAGE.fg} />
+					</Button>
+				</If>
+			</View>
+		</View>
+	);
+}
+
+/** 画廊示例：专注卡与倒计时卡同页，两张卡自带舞台底色。 */
 export function FocusTimeDemo() {
 	return (
-		<DemoBlock title="专注计时">
-			<View style={{ alignSelf: "flex-start" }}>
-				<FocusTimeCard />
-			</View>
-		</DemoBlock>
+		<View style={{ gap: space.x6, alignItems: "flex-start" }}>
+			<DemoBlock title="专注计时">
+				<View style={{ alignSelf: "flex-start" }}>
+					<FocusTimeCard />
+				</View>
+			</DemoBlock>
+			<DemoBlock title="倒计时">
+				<View style={{ alignSelf: "flex-start" }}>
+					<FocusCountdownCard />
+				</View>
+			</DemoBlock>
+		</View>
 	);
 }

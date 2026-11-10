@@ -27,7 +27,7 @@ import { MenuBody } from "../../../components/src/kit/kit-navigation"
 import { bridgeCommand, bridgeStatus, liveTasks, type LiveTask } from "../bridge"
 import { requestTaskDetail, taskDetail, taskDetailLoading, voiceResult } from "../bridge"
 import { parseCliTaskTitle } from "./Tasks"
-import TaskDetailSheet from "./TaskDetailSheet"
+import TaskDetailPage from "./TaskDetailPage"
 import TaskList from "./TaskList"
 import ToolRun from "./ToolRun"
 import { STATUS } from "../theme"
@@ -726,7 +726,7 @@ export default function Chat(props: {
     const a = activeTasks()
     return a.length > 0 ? a : botTasks().slice(0, 1)
   }
-  /** 只认当前记录任务的详情，避免与任务抽屉的 `taskDetail` 串台。 */
+  /** 只认当前记录任务的详情，避免与任务详情页的 `taskDetail` 串台。 */
   const traceEvents = computed(() => {
     const d = taskDetail()
     const t = traceTask()
@@ -838,7 +838,18 @@ export default function Chat(props: {
 
   return (
     <If when={props.visible()}>
-    <View style={{ minWidth: 0, flex: 1, flexDirection: "column", backgroundColor: "#fff" }}>
+    {/* `position: relative` + `overflow: hidden` 是任务详情页的落点：详情页铺满
+        本列（不越到侧栏 / 右侧面板），进场滑动由本列裁切。 */}
+    <View
+      style={{
+        position: "relative",
+        minWidth: 0,
+        flex: 1,
+        flexDirection: "column",
+        overflow: "hidden",
+        backgroundColor: "#fff",
+      }}
+    >
       {/* 岛展开时的透明收起层：点在岛外任意处即收回。 */}
       <If when={islandOpen()}>
         <View
@@ -1023,8 +1034,8 @@ export default function Chat(props: {
         </View>
       </View>
 
-      {/* 任务详情抽屉：点击弹层里的任务行打开 */}
-      <TaskDetailSheet target={() => detailTarget()} onClose={() => detailTarget.set(null)} />
+      {/* 任务详情页：点击弹层里的任务行推入（铺满本列，返回回到同一会话） */}
+      <TaskDetailPage target={() => detailTarget()} onClose={() => detailTarget.set(null)} />
     </View>
     </If>
   )

@@ -10,11 +10,10 @@
 // 4. 正文里的行内小标签（原稿的 EntityChip / ValuePill）由调用方用 Kit 的
 //    `Chip` 自己组合；本组件只管卡、抽屉与脚注。开「减少动态效果」时全部直切。
 //
-// 规格（桌面档）：卡宽上限 380、圆角 24、surface 底 + surface 影；
+// 规格（桌面档）：卡宽铺满所在列、上限 380（`width` / `maxWidth` 可覆盖）、圆角 24、surface 底 + surface 影；
 // 正文区 p 16，标题 14/20 medium，正文 13/21、前景 75%、最小高 44；
-// 抽屉一条 border-top 分隔线 + p 8，行最小高 32、圆角 16、悬停 defaultSoft；
-// 脚注 px 16 pb 16：左「三格信号条 + 档位名」，右「备选钮 + 主动作」。
-// 信号条三格各宽 4 高 10 圆角 999 间距 2，点亮数 = signal（0–3）。
+// 抽屉 p 8，行最小高 32、圆角 16、悬停 defaultSoft；
+// 脚注 px 16 pb 16：右侧「备选钮 + 主动作」，卡上不画置信度 / 信号条。
 
 import {
 	LayoutAnimation,
@@ -22,27 +21,15 @@ import {
 	View,
 	reduceMotion,
 	signal,
+	type DimensionValue,
 	type JSX,
+	type LengthValue,
 	type TextStyle,
 	type ViewStyle,
 } from "nsh";
 import { Button } from "nsh/base";
-import { enterMotion, FOCUS_RING, MOTION_COLOR, MOTION_FEEDBACK } from "./motion";
+import { enterMotion, FOCUS_RING, MOTION_FEEDBACK } from "./motion";
 import { StyledButton, T } from "./kit";
-
-/** 信号条的语义色档；实际色值在读取时按当前主题解析。 */
-export type RecommendationTone = "success" | "warning" | "danger" | "accent" | "muted";
-
-const toneOf = (tone: RecommendationTone): string => {
-	const palette: Record<RecommendationTone, string> = {
-		success: T.success,
-		warning: T.warning,
-		danger: T.danger,
-		accent: T.accent,
-		muted: T.muted,
-	};
-	return palette[tone];
-};
 
 export interface RecommendationOption {
 	/** 候选标识（换选中项时正文重挂的 key）。 */
@@ -51,12 +38,6 @@ export interface RecommendationOption {
 	body: JSX.Element | string;
 	/** 抽屉里的一行短句。 */
 	short: string;
-	/** 信号强度 0–3，点亮几格。 */
-	signal: number;
-	/** 信号条色档，缺省 muted。 */
-	tone?: RecommendationTone;
-	/** 档位名（高置信 / 待复核 / 无信号）。 */
-	label: string;
 	/** 主动作文案。 */
 	cta: string;
 	/** 主动作档位（`BUTTON_VARIANTS` 下标），缺省 0「主要」。 */
@@ -89,6 +70,10 @@ export interface RecommendationCardProps {
 	onAccept?: (option: RecommendationOption) => void;
 	/** 主动作点后是否进入「已采纳」态；结果由宿主处置时传 false。 */
 	markAccepted?: boolean;
+	/** 卡片宽度，默认铺满所在列（100%）。 */
+	width?: DimensionValue;
+	/** 宽度上限；缺省跟 width（数字宽度就是它本身，否则 380）。 */
+	maxWidth?: LengthValue;
 	initialSelected?: number;
 	testID?: string;
 }
@@ -98,13 +83,16 @@ export interface RecommendationCardProps {
 // ---------------------------------------------------------------------------
 
 const RC_CARD: ViewStyle = {
-	width: "100%",
-	maxWidth: 380,
 	borderRadius: 24,
 	overflow: "hidden",
 	boxShadow:
 		"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)",
 };
+
+/** 卡宽：默认铺满所在列并锁 380 上限；给数字宽度时上限跟着它走。 */
+function cardStyle(width: DimensionValue, maxWidth: LengthValue): ViewStyle {
+	return { ...RC_CARD, width, maxWidth };
+}
 
 const RC_BODY: ViewStyle = { padding: 16, gap: 6 };
 const RC_MIN: ViewStyle = { minHeight: 44 };
@@ -112,7 +100,6 @@ const RC_TITLE: TextStyle = { fontSize: 14, lineHeight: 20, fontWeight: "500" };
 const RC_TEXT: TextStyle = { fontSize: 13, lineHeight: 21 };
 const RC_NOTE: TextStyle = { fontSize: 13, lineHeight: 20 };
 
-const RC_DIVIDER: ViewStyle = { height: 1 };
 const RC_DRAWER: ViewStyle = { paddingHorizontal: 8, paddingVertical: 8 };
 const RC_DRAWER_TITLE: TextStyle = {
 	fontSize: 11,
@@ -134,46 +121,15 @@ const RC_ROW: ViewStyle = {
 };
 
 const RC_ROW_TEXT: TextStyle = { flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 17, numberOfLines: 1 };
-const RC_ROW_TAG: TextStyle = { fontSize: 11, lineHeight: 15, flexShrink: 0 };
 
 const RC_FOOTER: ViewStyle = {
 	flexDirection: "row",
 	alignItems: "center",
-	justifyContent: "space-between",
-	gap: 12,
+	justifyContent: "flex-end",
+	gap: 8,
 	paddingHorizontal: 16,
 	paddingBottom: 16,
 };
-
-const RC_FOOT_LEFT: ViewStyle = { flexDirection: "row", alignItems: "center", gap: 8 };
-const RC_FOOT_LABEL: TextStyle = { fontSize: 12.5, lineHeight: 17, fontWeight: "500" };
-const RC_FOOT_RIGHT: ViewStyle = { flexDirection: "row", alignItems: "center", gap: 8 };
-
-const RC_METER: ViewStyle = { flexDirection: "row", alignItems: "flex-end", gap: 2 };
-const RC_BAR: ViewStyle = { width: 4, height: 10, borderRadius: 999 };
-
-// ---------------------------------------------------------------------------
-// 三格信号条
-// ---------------------------------------------------------------------------
-
-/** 点亮数 = signal（0–3）；未点亮那几格走分隔线色。 */
-function Meter(props: { signal: number; tone: RecommendationTone }) {
-	return (
-		<View style={RC_METER}>
-			<Each of={[0, 1, 2]} key={(bar) => bar}>
-				{(bar) => (
-					<View
-						style={{
-							...RC_BAR,
-							...MOTION_COLOR,
-							backgroundColor: bar() < props.signal ? toneOf(props.tone) : T.separatorTertiary,
-						}}
-					/>
-				)}
-			</Each>
-		</View>
-	);
-}
 
 // ---------------------------------------------------------------------------
 // 组件
@@ -214,7 +170,13 @@ export function RecommendationCard(props: RecommendationCardProps) {
 			testID={props.testID ?? "recommendation-card"}
 			role="group"
 			accessibilityLabel={props.title}
-			style={{ ...RC_CARD, backgroundColor: T.surface }}
+			style={{
+				...cardStyle(
+					props.width ?? "100%",
+					props.maxWidth ?? (typeof props.width === "number" ? props.width : 380),
+				),
+				backgroundColor: T.surface,
+			}}
 		>
 			<View style={RC_BODY}>
 				<Text style={{ ...RC_TITLE, color: T.foreground }}>{props.title}</Text>
@@ -251,7 +213,6 @@ export function RecommendationCard(props: RecommendationCardProps) {
 
 			{/* 备选抽屉：多于一个候选才有；展开高度交给 LayoutAnimation */}
 			<If when={options.length > 1}>
-				<View style={{ ...RC_DIVIDER, backgroundColor: T.surfaceSeparator }} />
 				<If when={open()}>
 					<View style={{ ...RC_DRAWER, backgroundColor: T.surface }}>
 						<Text style={{ ...RC_DRAWER_TITLE, color: T.muted }}>{labels.otherOptions}</Text>
@@ -263,17 +224,15 @@ export function RecommendationCard(props: RecommendationCardProps) {
 									<View style={enter.style}>
 										<Button
 											onPress={() => pick(entry().i)}
-											accessibilityLabel={`${option().short}，${option().label}`}
+											accessibilityLabel={option().short}
 											style={{ ...RC_ROW, ...MOTION_FEEDBACK }}
 											hoverStyle={{ backgroundColor: T.defaultSoft }}
 											activeStyle={still ? {} : { transform: [{ scale: 0.995 }] }}
 											focusStyle={{ boxShadow: FOCUS_RING }}
 										>
-											<Meter signal={option().signal} tone={option().tone ?? "muted"} />
 											<Text style={{ ...RC_ROW_TEXT, color: T.foreground }}>
 												{option().short}
 											</Text>
-											<Text style={{ ...RC_ROW_TAG, color: T.muted }}>{option().label}</Text>
 										</Button>
 									</View>
 								);
@@ -285,39 +244,30 @@ export function RecommendationCard(props: RecommendationCardProps) {
 
 			<If when={options.length > 0}>
 				<View style={RC_FOOTER}>
-					<View style={RC_FOOT_LEFT}>
-						<Meter signal={active().signal} tone={active().tone ?? "muted"} />
-						<Text style={{ ...RC_FOOT_LABEL, color: T.foreground, opacity: 0.75 }}>
-							{active().label}
-						</Text>
-					</View>
-
-					<View style={RC_FOOT_RIGHT}>
-						<If when={options.length > 1}>
-							<StyledButton
-								label={labels.alternatives}
-								variant={2}
-								size="sm"
-								onPress={toggleOpen}
-							/>
-						</If>
+					<If when={options.length > 1}>
 						<StyledButton
-							label={() => (accepted() ? labels.accepted : active().cta)}
-							variant={active().ctaVariant ?? 0}
-							override={
-								accepted()
-									? {
-											fg: T.successFg,
-											bg: T.success,
-											hover: T.successHover,
-											pressed: T.successHover,
-										}
-									: undefined
-							}
+							label={labels.alternatives}
+							variant={2}
 							size="sm"
-							onPress={confirm}
+							onPress={toggleOpen}
 						/>
-					</View>
+					</If>
+					<StyledButton
+						label={() => (accepted() ? labels.accepted : active().cta)}
+						variant={active().ctaVariant ?? 0}
+						override={
+							accepted()
+								? {
+										fg: T.successFg,
+										bg: T.success,
+										hover: T.successHover,
+										pressed: T.successHover,
+									}
+								: undefined
+						}
+						size="sm"
+						onPress={confirm}
+					/>
 				</View>
 			</If>
 		</View>

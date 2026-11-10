@@ -623,7 +623,7 @@ final class IPCClient {
 
     /// 任务详情（UI `taskDetail`）：`{task, events}`——与桌面桥同形。
     ///
-    /// `TaskDetailSheet` 同时读任务视图与审计事件；只回 `task` 会让「审计记录」
+    /// `TaskDetailPage` 同时读任务视图与审计事件；只回 `task` 会让「审计记录」
     /// 永远显示「暂无审计事件。」（实测）。
     func taskDetail(
         _ taskId: String, completion: @escaping (Result<[String: Any], IPCError>) -> Void

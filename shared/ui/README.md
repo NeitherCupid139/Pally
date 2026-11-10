@@ -48,7 +48,7 @@ src/
     Sidebar.tsx          # Bot 列表：搜索 / 置顶网格 / 更多菜单 / 侧栏背景
     SidebarBgPicker.tsx  # 侧栏背景档位选择器（花瓣 / 薄雾 / 草地 / 黄昏 / 纯色）
     Tasks.tsx            # 任务页（需你 / 进行中 / 已完成）+ 本机任务段 + deriveTasks
-    TaskDetailSheet.tsx  # 本机任务详情抽屉（状态 / 结果 / 执行记录 / 取消）
+    TaskDetailPage.tsx   # 本机任务详情页（状态 / 结果 / 执行记录 / 取消；会话区与任务页里推入）
     BridgeBanner.tsx     # 桥掉线横幅（online / offline / none 三态）
     Home.tsx             # 主页入口（实现拆在 home/，见下）
     Settings.tsx         # 设置：移动端 Page / 桌面端 Modal（SettingsDialog）

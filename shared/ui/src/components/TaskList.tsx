@@ -2,7 +2,7 @@
 //
 // 状态映射：排队 → pending、运行 / 等你确认 → running、已完成 → done、
 // 失败 / 超时 / 被拒绝 → failed、取消 / 中断 → stopped。整行点击交给调用方
-// （灵动岛里 = 打开任务详情抽屉），明细留在抽屉里看，所以这里不给行内明细。
+// （灵动岛里 = 推入任务详情页），明细留在详情页里看，所以这里不给行内明细。
 
 import { computed, type JSX } from "nsh"
 import { TaskRows, type TaskRowItem, type TaskRowStatus } from "../../../components/src/kit/kit-taskrows"

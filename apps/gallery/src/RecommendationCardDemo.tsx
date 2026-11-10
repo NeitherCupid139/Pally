@@ -25,9 +25,6 @@ const OPTIONS: RecommendationOption[] = [
 			</View>
 		),
 		short: "Cone King 补货 · 7 天交期",
-		signal: 3,
-		tone: "success",
-		label: "高置信",
 		cta: "采纳",
 	},
 	{
@@ -39,26 +36,27 @@ const OPTIONS: RecommendationOption[] = [
 			</View>
 		),
 		short: "换成 Vanilla Madagascar",
-		signal: 2,
-		tone: "warning",
-		label: "待复核",
 		cta: "去配置",
 	},
 	{
 		key: "full-restock",
 		body: "退回全量补货：所有 SKU 一起下单。",
 		short: "全量补货 · 所有 SKU",
-		signal: 0,
-		tone: "muted",
-		label: "无信号",
 		cta: "采纳全量补货",
 	},
 ];
 
 export function RecommendationCardDemo() {
 	return (
-		<View style={{ alignItems: "flex-start" }}>
+		<View style={{ alignItems: "flex-start", gap: 16 }}>
 			<RecommendationCard title="要我下这张补货单吗？" options={OPTIONS} testID="recommendation-card" />
+			<RecommendationCard
+				title="要我下这张补货单吗？"
+				options={OPTIONS}
+				width={520}
+				maxWidth={560}
+				testID="recommendation-card-wide"
+			/>
 		</View>
 	);
 }

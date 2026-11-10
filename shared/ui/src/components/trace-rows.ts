@@ -1,7 +1,7 @@
 // trace-rows —— CLI 审计事件 → 各运行视图的行数据（纯数据，无 JSX）。
 //
 // 三个视图同源（`taskDetail` 的 `audit.list`，CLI 契约 `EventView`）：
-// - `thinkingRows` → `ThinkingTrace`（思考轨迹，任务详情抽屉）
+// - `thinkingRows` → `ThinkingTrace`（思考轨迹，任务详情）
 // - `toolRunRows` / `toolRunHeader` → `ToolChips`（工具调用，灵动岛执行记录）
 // - 任务行的明细（灵动岛任务列表）也用它拼
 //

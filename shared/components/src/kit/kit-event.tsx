@@ -579,7 +579,16 @@ export function EventCard(props: EventCardProps) {
 			{/* 地图头：淡色插图 + 限位针 */}
 			<View style={{ position: "relative", height: MAP_H, overflow: "hidden" }} accessibilityElementsHidden>
 				<View style={{ opacity: 0.5 }}>
-					<Canvas style={{ width: MAP_W, height: MAP_H }} draw={drawMap} />
+					{/* 卡变宽时地图横向铺满：按实际绘制宽拉伸 300 宽的原图，高度不动。 */}
+					<Canvas
+						style={{ width: "100%", height: MAP_H }}
+						draw={(cx, box) => {
+							cx.save();
+							cx.scale(box.width / MAP_W, 1);
+							drawMap(cx);
+							cx.restore();
+						}}
+					/>
 				</View>
 				<View
 					style={{
@@ -891,8 +900,9 @@ export function EventCard(props: EventCardProps) {
 export function EventCardDemo() {
 	return (
 		<DemoBlock title="活动卡">
-			<View style={{ alignSelf: "flex-start" }}>
+			<View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", gap: 20 }}>
 				<EventCard />
+				<EventCard width={400} />
 			</View>
 		</DemoBlock>
 	);

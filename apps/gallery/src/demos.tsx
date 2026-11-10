@@ -104,7 +104,7 @@ import {
 	SliderDemo,
 } from "../../../shared/components/src/kit/kit-controls";
 import { ChartDemo } from "../../../shared/components/src/kit/kit-charts";
-import { CelebrationDemo, FlashcardDemo, TimerDemo } from "../../../shared/components/src/kit/kit-interactive";
+import { CelebrationDemo, FlashcardDemo } from "../../../shared/components/src/kit/kit-interactive";
 import { FocusTimeDemo } from "../../../shared/components/src/kit/kit-focus";
 import { HeartRateCardDemo } from "../../../shared/components/src/kit/kit-heart";
 import { EventCardDemo } from "../../../shared/components/src/kit/kit-event";
@@ -737,7 +737,6 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	// 只上转盘变体（本体见 src/Carousel.tsx）；套件的普通横向轮播不上这一页
 	"kit-carousel": TurntableDemo,
 	"kit-flashcard": FlashcardDemo,
-	"kit-timer": TimerDemo,
 	"kit-focus": FocusTimeDemo,
 	"kit-celebration": CelebrationDemo,
 	"kit-map": MapDemo,

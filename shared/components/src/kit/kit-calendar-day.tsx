@@ -682,8 +682,9 @@ export function CalendarDayCard(props: CalendarDayCardProps) {
 export function CalendarDayCardDemo() {
 	return (
 		<DemoBlock title="日历日卡">
-			<View style={{ alignSelf: "flex-start" }}>
+			<View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", gap: 20 }}>
 				<CalendarDayCard />
+				<CalendarDayCard width={400} />
 			</View>
 		</DemoBlock>
 	);

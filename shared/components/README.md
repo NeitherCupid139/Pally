@@ -62,13 +62,13 @@ src/
     kit-datetime.tsx        # Calendar
     kit-colors.tsx          # ColorArea / ColorSlider / ColorSwatch（单个 / 成组）/ hexToHsv / hsvToHex
     kit-controls.tsx        # Slider / Autocomplete / ScrollShadow
-    kit-interactive.tsx     # Carousel / Flashcard / Timer / Celebration
-    kit-focus.tsx           # FocusTimeCard（分钟刻度滑杆 + 数字弹入 + 文案换字）
+    kit-interactive.tsx     # Carousel / Flashcard / Celebration
+    kit-focus.tsx           # FocusTimeCard / FocusCountdownCard（分钟刻度 + 数字弹入 + 文案换字）
     kit-heart.tsx           # HeartRateCard（Canvas 心电扫掠 + bpm 弹入 + 区间菜单）
     kit-event.tsx           # EventCard（地图头 + 日期牌 + 参会者手风琴 + 加入 / 拒绝）
     kit-calendar-day.tsx    # CalendarDayCard（周条药丸 + 日程滑入 + 会议块头像悬停）
-    kit-mail.tsx            # MailCard（收件箱列表 + 行内展开正文 / 附件）
-    kit-recommendation.tsx  # RecommendationCard（一条推荐 + 备选抽屉 + 三格信号条）
+    kit-mail.tsx            # MailCard（收件箱列表；窄版行内展开，宽版列表 + 阅读双栏）
+    kit-recommendation.tsx  # RecommendationCard（一条推荐 + 备选抽屉 + 主动作）
     kit-ask-card.tsx        # AskCard（逐题问答 + 里程表题号 + 滑动高亮 + 单选自动前进）
     kit-thinking.tsx        # ThinkingTrace（思考轨迹：表头状态 + 可折叠步骤流，四档行）
     kit-taskrows.tsx        # TaskRows（任务行：状态圆环 / 徽标 + 结果胶囊 + 可展开明细）

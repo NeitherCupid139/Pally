@@ -21,7 +21,7 @@
 都是读取时求值的 Proxy，所以内联样式会跟着当前档走。
 
 美术化组件保持自己的固定设计，不随主题变色：`WeatherCard` 的天空、
-`JapaneseReceipt` 的纸张、`BoardingPass` 的票面、`StockCard` 的深色行情卡。
+`BoardingPass` 的票面、`StockCard` 的深色行情卡。`JapaneseReceipt` 与其它 Kit 卡片一样跟随 `T.surface` / `T.foreground`。
 
 `SnapshotToolbar` 例外：它跟随深浅色。白天档是浅灰舞台 + 白色工具条 / 菜单 / 提示 +
 黑色文字与图标；深色档保留原网页示例的纯黑舞台 + `#151515` chrome + 白色前景。
@@ -48,7 +48,7 @@ BoardingPass 状态切换与值机状态机、JapaneseReceipt 消费账单按日
 
 ## 套件分层
 
-侧栏是**一份合并清单**（`src/nav.ts` 的 `CATEGORY_NAV`，108 条 / 15 个分类），摊平后
+侧栏是**一份合并清单**（`src/nav.ts` 的 `CATEGORY_NAV`，107 条 / 15 个分类），摊平后
 **不分组、按 label 字母序**：
 
 | 分类 | 条数 |
@@ -66,7 +66,7 @@ BoardingPass 状态切换与值机状态机、JapaneseReceipt 消费账单按日
 | 日期与时间 | 6 |
 | 颜色 | 4 |
 | 图标 | 1 |
-| 交互 | 8 |
+| 交互 | 7 |
 | 排版与工具 | 5 |
 
 每个条目一个文档页（`src/pages.ts` 按同一批 id 生成一句话描述，正文只有内嵌的活示例）：
@@ -189,20 +189,20 @@ import { Avatar, Card } from "../../../shared/components/src/kit/kit-display";
 - `kit-datetime.tsx`：Calendar（+ `YMD`）；
 - `kit-controls.tsx`：Slider、Autocomplete、ScrollShadow（+ `AutocompleteItem` / `AutocompleteSection`）；
 - `kit-colors.tsx`：ColorArea、ColorSlider、ColorSwatch（单个 / 成组选择）、`hexToHsv` / `hsvToHex`；
-- `kit-interactive.tsx`：Carousel、Flashcard、Timer、Celebration；
-- `kit-focus.tsx`：FocusTimeCard（+ `FO_MOTION` / `FO_EASE` / `FO_STAGE`）；分钟刻度滑杆 + 数字逐位弹入 + 文案交叉模糊换字；
+- `kit-interactive.tsx`：Carousel、Flashcard、Celebration；
+- `kit-focus.tsx`：FocusTimeCard / FocusCountdownCard（+ `FO_MOTION` / `FO_EASE` / `FO_STAGE`）；分钟刻度滑杆 + 数字逐位弹入 + 文案交叉模糊换字；倒计时卡共舞台，选完时长按 mm:ss 倒数，刻度随剩余比例熄灭，支持暂停 / 继续 / 重置；
 - `kit-heart.tsx`：HeartRateCard（+ `HR_MOTION` / `HR_EASE` / `HR_STAGE`）；Canvas 心电扫掠 + bpm 数字弹入 + 区间下拉菜单；
-- `kit-event.tsx`：EventCard（+ `EV_MOTION` / `EV_EASE` / `EV_STAGE`）；Canvas 地图头 + 日期牌 + 参会者手风琴 / 头像悬停 + 加入 / 拒绝形变；
-- `kit-calendar-day.tsx`：CalendarDayCard（+ `CD_MOTION` / `CD_EASE` / `CD_STAGE`）；周条滑动药丸 + 日程滑入 / 交叉模糊 + 会议块头像悬停；
+- `kit-event.tsx`：EventCard（+ `EV_MOTION` / `EV_EASE` / `EV_STAGE` / `width`）；Canvas 地图头 + 日期牌 + 参会者手风琴 / 头像悬停 + 加入 / 拒绝形变；
+- `kit-calendar-day.tsx`：CalendarDayCard（+ `CD_MOTION` / `CD_EASE` / `CD_STAGE` / `width`）；周条滑动药丸 + 日程滑入 / 交叉模糊 + 会议块头像悬停；
 - `kit-charts.tsx`：ChartFrame、CartesianChart、RadarChart、RadialChart、ShadcnPieChart（画廊每种图只留一款基础形态）；
 - `kit-stock.tsx`：StockCard（+ `StockCandle` / `StockPeriod`）；
-- `kit-mail.tsx`：MailCard（+ `MailItem` / `MailAttachment`）；收件箱列表，行内展开正文与附件；
-- `kit-recommendation.tsx`：RecommendationCard（+ `RecommendationOption` / `RecommendationTone` / `RecommendationLabels`）；一条推荐 + 列表可换候选的备选抽屉 + 三格信号条，主动作确认后可进「已采纳」态；候选清空时只出标题与一句话（审批卡即此形态）；
+- `kit-mail.tsx`：MailCard（+ `MailItem` / `MailAttachment` / `width` / `height` / `maxHeight`）；收件箱列表，窄版行内展开正文与附件，卡内宽度到 620 自动切成列表 + 阅读双栏；
+- `kit-recommendation.tsx`：RecommendationCard（+ `RecommendationOption` / `RecommendationLabels` / `width` / `maxWidth`）；一条推荐 + 列表可换候选的备选抽屉，主动作确认后可进「已采纳」态；候选清空时只出标题与一句话（审批卡即此形态）；
 - `kit-ask-card.tsx`：AskCard（+ `AskQuestion` / `AskLabels` / `AskCardProps`）；一次一题，题干随题号上下滑入并让卡片高度跟着变，题号是里程表滚动数字，选项 hover 药丸滑动跟随，单选 480ms 自动前进、多选等「继续」，可填其他答案（⏎ 提交），末题发送后进「答案已发送」态；
 - `kit-agent-screen.tsx`：AgentScreen（+ `AgentScreenProps`）；收起是带框画面（给 `src` 铺图，否则一张仿真 macOS 窗口）、悬停出「打开」药丸，展开成全屏查看器（教它一个任务 / 录制计时 / 结束 / 收起），ESC 走 `Overlay` 的 `onCancel`；
 - `kit-snapshot.tsx`：SnapshotToolbar（+ `SN_MOTION` / `SN_EASE` / `SN_STAGE`）；配色 `SN` 是随 `colorScheme()` 求值的浅 / 深双档，Snap 文字走整串交叉淡入
 - `kit-boarding.tsx`：BoardingPass（+ `BP_MOTION` / `BP_EASE` / `BP_STAGE`）；
-- `kit-receipt.tsx`：JapaneseReceipt（+ `RcData` / `RcItem` / `RcTax` / `RcLabels`；日文票面用 DotGothic16 网点字，由本应用 `src/assets/fonts/` 持有并当 `dotFont` 传入（NSH 只服务应用根目录下的资源），消费账单用等宽字族；`data` 可传对象或访问器，传访问器时票面随数据源重算）；
+- `kit-receipt.tsx`：JapaneseReceipt / SpendReceipt（+ `RcData` / `RcItem` / `RcTax` / `RcLabels` / `RcBillDay` / `width`）；统一 Kit surface 卡壳，按日期切换消费账单，保留等宽数字、点线引导与条码；日文票面可经 `dotFont` 用 DotGothic16 网点字（由本应用 `src/assets/fonts/` 持有），`data` 可传对象或访问器，传访问器时票面随数据源重算；
 - `kit-charts-data.ts`：MONTHS_ROW、RADAR_ROW、BROWSER_ROW、DAILY_ROW、ACTIVITY_ROW 等基础数据集；
 - `kit-map.tsx`：MapView（+ `MapMarkerData`）；底图取 OpenStreetMap XYZ 瓦片（`tile.openstreetmap.org`，WGS84 经 Web Mercator 投影），钉子与路线用 `lat` / `lon`，右下角常驻 OSM 署名；
 - `kit-lanyard.tsx`：LanyardBadge；
