@@ -163,12 +163,15 @@ sequenceDiagram
 | `secret.*` | `GET /v1/secret/status`、`POST /v1/secret/set`、`POST /v1/secret/clear` | 永不回明文；`set` / `clear` 原生专用 |
 | `model.import.*` | `GET /v1/model/import/scan`、`POST /v1/model/import/apply` | 两个端点都原生专用；`scan` 结果不含密钥。`apply` **总是建档**（`model_profiles` 行 + 具名 Key 条目 `model-api-key:<profile_id>`），`set_default` 缺省 `true` 时再切全局默认（写 config.toml 三行 + 运行时覆盖）；`false` 只建档不动全局——单个助理在对话页助理卡片里导入自己的模型用 |
 | `model.profiles` | `GET /v1/model/profiles` | 全局默认 + 各助理可指派的模型 Profile 清单：`{ default: { provider, id, base_url }, profiles: [{ id, provider, model, base_url, label, created_at }] }`；**均不含密钥**（Key 在 Keychain 具名条目）。需鉴权、不强制原生专用（读的是自己实例的建档，非他人配置）。指派不落本端点——壳侧 Bot 存 profile id，任务创建时经 `task.create` / `task.run` / `task.chat` 的 `model_profile` 字段钉扎到任务行；续跑沿用，改指派只影响之后的对话 |
+| `soul` | `GET /v1/soul?bot=<id>`、`POST /v1/soul/set` | 助理 Soul 人格底稿（P1.26）：读回 `{ bot, content: string \| null }`；`set` 全文覆盖、空串清空。需鉴权、不强制原生专用。模型的自我追加走任务内 `soul_note` 工具，不经本端点；run 时按任务标题前缀注入「## 你的 Soul」段（详见 §6.3.7a-2） |
 | `audit.*` | `GET /v1/audit/list` | 只读，按任务内 `seq` 升序 |
 | `sync.*` | `GET /v1/sync/events`（返回 `after` / `next_position` / 每事件 `position`）、`GET /v1/sync/latest`（最新 `event_id`，**探测用**）、`POST /v1/sync/ack`（ack 的是**全局 `position`**，兼容旧字段名 `seq`） | 游标是全局位置而非任务内 `seq`；`latest` 用于「没变就不重拉」的轻量探测（`events?limit=1` 给的是最旧一条） |
 | `suggest.*` | `GET /v1/suggest/list`、`POST /v1/suggest/decide` | 主动服务；`decide` 原生专用（`accept` 只建任务，R2+ 照常停审批闸门） |
 | `notifications.*` | `GET /v1/notifications/pending`、`POST /v1/notifications/ack` | 桌面待投递通知（原生专用）。免打扰 / 频率上限在 CLI 落库时判定；`ack` 只表示宿主已弹通知，重复幂等。 |
 | `federation.*` | `POST /v1/federation/send`（投递到对端隧道，未送达入待发队列）、`POST /v1/federation/deliver`（对端 agent 收信：验投递证明 → 解密 → 白名单校验 → 落箱）、`GET /v1/federation/inbox`、`POST /v1/federation/mark-read`（只标已读不删数据）、`GET /v1/federation/peers`（对端 + 有效规则）、`POST /v1/federation/share`（多接收方逐字段授权判定 + 尝试投递） | `send` / `mark-read` / `share` 原生专用；`deliver` **不走 IPC token**——用发送方联邦私钥签的投递证明（Attestation），接收方以已登记公钥验签 |
-| `usage` | `GET /v1/usage` | 用量记账：按 provider+model 聚合，只含数字与模型标识 |
+| `usage` | `GET /v1/usage`、`GET /v1/usage/daily`（按本地自然日聚合，`bot=<id>` 过滤单个助理） | 用量记账：只含数字（前者按 provider+model 聚合、后者按天，均不含提示词/正文） |
+| `browser` | `GET /v1/browser/status`、`GET /v1/browser/sessions` | agent-browser 观察面（ADR-0029）：安装状态 + 活跃会话与最新帧路径；帧字节不过 API，浏览器操作本身走 agent-browser 的 MCP server（R2 闸门） |
+| `desktop` | `GET /v1/desktop/status`、`GET /v1/desktop/sessions` | agent-desktop 观察面（ADR-0030）：安装/权限状态 + 活跃目标与最新帧路径；形状同 browser，宿主合并双源 |
 | `plugins` | `GET /v1/plugins`（已装插件 + 功能开关；`features` 只影响壳 / UI 展示，不参与判定；开源发行版为空） | 契约 v2 加法（ADR-0014） |
 | `x.*`（插件端点） | `/v1/x/<plugin_id>/…`，由编入的插件各自提供（router 以 `format!("/v1/x/{id}")` 挂载） | 鉴权与核心同一套（`Authed` / `NativeOnly` 提取器）、响应同包裹；**不进契约 v2 骨架**（`pally contract` 不含），插件自带契约。开源发行版没有任何此类端点 |
 
@@ -495,6 +498,20 @@ CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息�
 
 指派关系不在本端点：壳侧 Bot 存 profile id；任务创建时经 `task.create` / `task.run` / `task.chat` 请求体的可选 `model_profile` 字段钉扎到任务行（`tasks.model_profile`，v19），`run_task` / `continue_task`（含排队消息递归续跑）按它解析——profile 不存在或缺 Key 显式失败、**不静默回落默认**。未指派（缺省/`null`）走全局默认，解析路径与历史版本零差异。
 
+#### 6.3.7a-2 `soul`（助理 Soul 底稿，P1.26）
+
+`GET /v1/soul?bot=<id>`（需鉴权）——读一个助理的人格底稿；没有 = `content: null`：
+
+```json
+{ "status": "ok", "schema_version": 1, "data": {
+  "bot": "b_abc123",
+  "content": "说话短、直接；用户赶时间，先给结论再给依据。\n- 回复别堆 emoji，用户提过嫌吵" } }
+```
+
+`POST /v1/soul/set`（需鉴权）——请求 `{ "bot": "<id>", "content": "全文覆盖" }`，响应 `{ ok, bot }`；`content` 空串 = 清空（删行，回到无人格底稿）。桌面上 UI 编辑器经宿主桥 `soulGet` / `soulSet` 命令转发到这两个端点。
+
+写入方有两个，口径见 [`DATA_MODEL.md`](DATA_MODEL.md) §3.19：用户全文覆盖走本端点；模型自我追加（自进化）走任务内 `soul_note` 工具（R1 `soul.write`，append-only，任务级实例构造时钉住当前助理，仍过 `GuardedRunner` 全管线）。run 时（首跑与续跑同口径）按任务标题前缀 `bot:<id>:` 归属注入系统提示词「## 你的 Soul」段；没有底稿 = 与全局 `AGENT_RULES` 无差别。
+
 #### 6.3.7b `import.*`（跨 agent skill / MCP 迁移）
 
 `GET /v1/import/scan`（需鉴权 **+ 原生专用**）——只读扫描本机其他 agent 装的 skill 与 MCP 配置，绝不改对方文件。**结果不含密钥值**（MCP 只有 `has_secret`）。响应 `data = ExtImportCandidate[]`：
@@ -571,6 +588,34 @@ CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息�
 ```
 
 只含数字与模型标识，不含提示词/正文；按 `cost_usd` 降序。
+
+`GET /v1/usage/daily?days=<n>&bot=<id>`（需鉴权）——按**本地自然日**聚合（含今天；`days` 缺省 105 = 15 周，钳到 `1..=3650`；窗口起点对齐本地 0 点）。`bot` 给定时只算标题以 `bot:<id>:` 开头的任务，缺省 = 全部任务。响应：
+
+```json
+{ "status": "ok", "schema_version": 1, "data": { "days": 105, "bot": "default", "daily": [
+  { "date": "2026-11-10", "calls": 3, "tokens": 1500, "cost_usd": 0.015 } ],
+  "context": { "tokens": 12345, "model": "glm-4.6", "updated_at": 1762700000000,
+               "recent": [9100, 10400, 12345] } } }
+```
+
+`date` 是本地时区的 `YYYY-MM-DD`，升序；**没有调用的日子不出行**（消费方自行补零）。只含数字，不含提示词/正文、不含模型标识。`context`（v1 加法）= 最近一次调用的上下文占用（`input + cache_read + cache_write`，即该次调用时对话已占用的上下文）与最近 12 次走势（`recent` 旧 → 新，末位 = 当前值）；没有调用记录 = `null`。会话页灵动岛的热力图（Token / 活跃度 / 上下文三档）吃这个端点（宿主桥按需拉取，不进周期快照）。
+
+`GET /v1/browser/status`（需鉴权）——本机是否装了 agent-browser（ADR-0029）：`{ "installed": true, "version": "…" }`（`--version` 探测，3s 超时；未装 `{ "installed": false, "version": null }`）。设置页「浏览器」启用块吃这份。
+
+`GET /v1/desktop/status`（需鉴权）——agent-desktop 观察面（ADR-0030）：`{ "installed": true, "version": "…", "permissions": { "accessibility": true, "screen_recording": false } }`（`--version` + `status --json` 探测；权限键解析不到 = `null` 未知，诚实呈现）。设置页「桌面」启用块吃这份。
+
+`GET /v1/desktop/sessions`（需鉴权）——agent-desktop 观察面的活跃目标，形状与 `/v1/browser/sessions` 完全一致（`name` = 目标 app 名，`frame_path` = `<data_dir>/desktop-frames/` 下最新帧）；未装 / 最近 120s 内没有桌面工具调用 = 空数组。目标来自 MCP 客户层瞬时通报（审计只存哈希，不落参数）。宿主把 browser + desktop 两个来源**合并**进同一个 `browserSessions` 事件（按 `updated_at` 降序），模块与画中画零改动。
+
+`GET /v1/browser/sessions`（需鉴权）——agent-browser 观察面的活跃会话（最近活跃在前；未装 / 没开会话 = 空数组）：
+
+```json
+{ "status": "ok", "schema_version": 1, "data": { "sessions": [
+  { "name": "pally", "url": "https://example.com",
+    "frame_path": "/home/u/.pally/browser-frames/pally-42.jpg",
+    "frame_rev": 42, "updated_at": 1762700000000 } ] } }
+```
+
+`frame_path` 是 CLI 观察面落盘的最新帧**绝对路径**（每帧新文件名，消费方换名即破缓存；`<data_dir>/browser-frames/` 下每会话只留最新 3 张）。只含路径与元数据，**帧字节不过 API**；帧不进日志与审计正文。浏览器操作本身不走这两个端点——它走 agent-browser 自己的 MCP server（ADR-0012 的 R2 闸门）。消费方：右侧面板「本机」页屏幕卡（经宿主桥 `browserSessions` 事件，元数据 1s 一拍）与宿主画中画浮窗。
 
 `GET /v1/plugins`（需鉴权）——响应：
 

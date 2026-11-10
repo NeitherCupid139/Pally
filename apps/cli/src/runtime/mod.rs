@@ -319,6 +319,20 @@ impl Runtime {
             Arc::new(crate::tools::spend::SpendSummaryTool::new(store)),
             true,
         );
+        // 长期记忆（P1.23）：用户级、跨助理共享，存本库 memories 表；
+        // 提取 / 修正由模型在对话里主动调（引导在 AGENT_RULES）。R1。
+        reg.register(
+            Arc::new(crate::tools::memory::MemorySaveTool::new(store)),
+            true,
+        );
+        reg.register(
+            Arc::new(crate::tools::memory::MemorySearchTool::new(store)),
+            true,
+        );
+        reg.register(
+            Arc::new(crate::tools::memory::MemoryDeleteTool::new(store)),
+            true,
+        );
         for runner in crate::tools::mail::mail_toolset(Arc::clone(connectors)) {
             reg.register(
                 Arc::new(crate::tools::ConnectorGate {
@@ -395,6 +409,41 @@ impl Runtime {
                 }) as Arc<dyn crate::engine::ToolRunner>
             })
             .collect()
+    }
+
+    /// 任务级工具集 = 全局注册表 + （有助理归属时）`soul_note`——工具实例
+    /// 在构造时钉住当前 bot（全局 Registry 拿不到任务上下文），仍包
+    /// `GuardedRunner` 过策略 / 幂等 / 审计。
+    fn guarded_toolset_for(
+        &self,
+        task_id: &str,
+        title: &str,
+    ) -> Vec<Arc<dyn crate::engine::ToolRunner>> {
+        let mut tools = self.guarded_toolset(task_id);
+        if let Some(bid) = bot_id_from_title(title) {
+            tools.push(Arc::new(crate::tools::GuardedRunner {
+                inner: Arc::new(crate::tools::soul::SoulNoteTool::new(&self.store, &bid)),
+                executor: Arc::clone(&self.executor),
+                task_id: task_id.to_string(),
+            }));
+        }
+        tools
+    }
+
+    /// 带 Soul 的系统提示词：按标题前缀归属助理，有底稿才拼「## 你的 Soul」段
+    /// （无人格底稿 = 与全局 AGENT_RULES 无差别）。
+    fn system_prompt_for(&self, title: &str) -> String {
+        let mut sp = system_prompt(&self.config.data_dir);
+        if let Some(bid) = bot_id_from_title(title) {
+            if let Ok(Some(soul)) = self.store.soul_get(&bid) {
+                if !soul.trim().is_empty() {
+                    sp.push_str(&format!(
+                        "\n\n## 你的 Soul（人格底稿；对我的长期调整用 soul_note 记录）\n\n{soul}"
+                    ));
+                }
+            }
+        }
+        sp
     }
 
     /// 创建任务并入队。
@@ -541,7 +590,7 @@ impl Runtime {
             }
         };
 
-        let tools = self.guarded_toolset(task_id);
+        let tools = self.guarded_toolset_for(task_id, &task.title);
 
         // 取消令牌：注册进运行表，`cancel_task` 据此真正中止运行中的 agent
         //（过去只改 DB 状态，信号从未接线，任务停不下来）。
@@ -617,7 +666,7 @@ impl Runtime {
             model: spec,
             model_id: resolved.model.clone(),
             provider: resolved.provider.clone(),
-            system_prompt: system_prompt(&self.config.data_dir),
+            system_prompt: self.system_prompt_for(&task.title),
             tools,
             observer: counting,
             signal: signal.clone(),
@@ -1239,8 +1288,8 @@ impl Runtime {
             model: spec,
             model_id: resolved.model.clone(),
             provider: resolved.provider.clone(),
-            system_prompt: system_prompt(&self.config.data_dir),
-            tools: self.guarded_toolset(task_id),
+            system_prompt: self.system_prompt_for(&task.title),
+            tools: self.guarded_toolset_for(task_id, &task.title),
             history,
             message: message.to_string(),
             observer: counting,
@@ -1484,6 +1533,26 @@ emoji 少量点缀即可；中文用全角标点。语气跟着用户走：用�
 4. 不编造工具结果。拿不到就说拿不到。
 5. 用户的数据默认不出本机。
 
+## 长期记忆
+
+你有一个跨对话、跨助理的长期记忆库（memory_save / memory_search / memory_delete，
+都在本机，自动执行不用确认）：
+
+- 对话里出现「以后还会有用」的用户事实——身份、偏好、长期约定、常用项目与人名、
+  用户明确说「记住」的事——就主动 memory_save，一次一条、一句话一个事实。
+- 接到任务时若可能涉及用户的偏好或以往交代过的事，先 memory_search 再动手。
+- 记忆过时或用户要求「忘掉」就 memory_delete。
+- 不存闲聊、一次性任务细节，不存密码 / 密钥等敏感凭据；存之前可以顺口告诉用户
+  「这条我记下了」。
+
+## 你的 Soul
+
+如果你的系统提示末尾有「## 你的 Soul」段，那是这份助理的人格底稿（用户在设置里
+写下的期望，也可能有你自己追加的调整），照着它说话做事。用户对你的说话方式、
+做事风格给出明确反馈，或你自己意识到某个长期有效的调整时，调 soul_note 把它记进
+Soul（一句话一条），并顺口说一声「已记进我的 Soul」。Soul 只收长期有效的调整；
+一次性任务细节、用户的个人事实请走 memory_save，不要混进来。
+
 ## 查天气
 
 用户问天气时，在正文末尾附一段 ```weather 围栏块（一行 JSON），只写城市与天数：
@@ -1537,6 +1606,19 @@ async fn fill_card_fences(text: &str) -> String {
     let text = crate::weather::fill_fences(text).await;
     let text = crate::map::fill_fences(&text).await;
     crate::stock::fill_fences(&text).await
+}
+
+/// 按任务标题前缀解析所属助理 id（`bot:<id>:…`；无前缀 / 空 id = None）。
+/// 标题由桌面桥拼装（bridge.rs createTask），CLI 侧解析口径与
+/// `classify_message` 的 `starts_with("bot:{bid}:")` 一致。
+fn bot_id_from_title(title: &str) -> Option<String> {
+    let rest = title.strip_prefix("bot:")?;
+    let bid = rest.split(':').next().unwrap_or("");
+    if bid.is_empty() {
+        None
+    } else {
+        Some(bid.to_string())
+    }
 }
 
 fn system_prompt(data_dir: &std::path::Path) -> String {

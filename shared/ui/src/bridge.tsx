@@ -346,9 +346,90 @@ export function applyModelImport(id: string, setDefault = true) {
   bridgeCommand("modelImportApply", { id, setDefault })
 }
 
+/** `GET /v1/usage/daily` 的一行：一个本地自然日的聚合（没有调用的日子缺席）。 */
+export interface UsageDailyRow {
+  date: string
+  calls: number
+  tokens: number
+  cost_usd: number
+}
+
+/** 宿主桥按需拉回的按天用量（灵动岛热力图）。`botId` 供消费方核对归属
+ *  ——切了助理之后回来的旧数据要靠它识别并丢弃（纪律同 traceEvents）。 */
+export interface UsageDailyData {
+  days: number
+  bot: string | null
+  daily: UsageDailyRow[]
+  /** 当前上下文占用（v1 加法）：最近一次调用的 prompt 侧 token 与最近 12 次
+   *  走势（旧 → 新）；没有调用记录 = null。 */
+  context: UsageContextData | null
+}
+
+export interface UsageContextData {
+  tokens: number
+  model: string
+  updated_at: number
+  recent: number[]
+}
+
+export const usageDaily = signal<(UsageDailyData & { botId: string }) | null>(null)
+
+/** 请求某助理最近 N 天的按天用量（宿主桥异步拉取，`usageDaily` 收到即填充）。 */
+export function requestUsageDaily(botId: string, days = 105) {
+  bridgeCommand("usageDaily", { botId, days })
+}
+
+// ---------- 助理 Soul（P1.26）----------
+
+/** 最近一次 Soul 读写的结果（`soulResult` 事件）。`content` 仅 soulGet 成功时
+ *  有值；`botId` 供消费方核对归属（切了助理后回来的旧包要靠它丢弃）。 */
+export interface SoulResult {
+  ok: boolean
+  botId: string
+  content?: string | null
+  error?: string
+}
+
+export const soulResult = signal<SoulResult | null>(null)
+
+/** 拉取某助理的 Soul 全文（编辑器打开时用；模型的 soul_note 追加只落在 CLI，
+ *  UI 的本地镜像会过期，必须现取）。 */
+export function requestSoul(botId: string) {
+  bridgeCommand("soulGet", { botId })
+}
+
+/** 保存某助理的 Soul 全文（空串 = 清空，回到无人格底稿）。 */
+export function saveSoul(botId: string, content: string) {
+  bridgeCommand("soulSet", { botId, content })
+}
+
+// ---------- 浏览器观察面（ADR-0027）----------
+
+/** CLI 观察面的一个活跃浏览器会话（`GET /v1/browser/sessions` 的行）。
+ *  帧字节不过桥：`frame_path` 是 CLI 落盘的绝对路径，`<Image>` 直接吃路径
+ *  （每帧新文件名，换名即破缓存）。 */
+export interface BrowserSessionView {
+  name: string
+  url: string
+  frame_path: string
+  frame_rev: number
+  updated_at: number
+}
+
+/** 活跃浏览器会话（宿主 1s 轮询 CLI、变化才推，空转时 3s 一拍）。 */
+export const browserSessions = signal<BrowserSessionView[]>([])
+
+/** 画中画浮窗被关掉（用户点 X 或会话消失宿主自动收）：收到即记「手动关」。 */
+export const browserPipClosed = signal<string | null>(null)
+
+/** 画中画意图：把「此刻想要哪几个会话」全量发给宿主（宿主 diff 现开浮窗）。
+ *  面板开着且停在本机页 = 空数组 = 全收起。 */
+export function sendBrowserPip(want: { name: string; label: string }[]) {
+  bridgeCommand("browserPip", { sessions: want })
+}
+
 /** 宿主桥拉回的任务详情（`task.show` 全量 + `audit.list` 事件）。 */
-export interface TaskDetail {
-  task: LiveTask & { seq?: number; created_at?: number }
+export interface TaskDetail {  task: LiveTask & { seq?: number; created_at?: number }
   events: {
     event_id: string
     seq: number
@@ -428,6 +509,8 @@ export type SettingsOp =
   | "mcp.save"
   | "mcp.remove"
   | "mcp.test"
+  | "browser.status"
+  | "desktop.status"
   | "skills.list"
   | "skills.save"
   | "skills.remove"
@@ -534,6 +617,10 @@ const PallyBridge = nativeComponent<
     heartbeat: string
     modelImports: string
     modelProfiles: string
+    usageDaily: string
+    soulResult: string
+    browserSessions: string
+    browserPipClosed: string
     modelImportDone: string
     taskDetail: string
     connectorResult: string
@@ -545,7 +632,7 @@ const PallyBridge = nativeComponent<
   }
 >("PallyBridge", {
   props: [],
-  events: ["snapshot", "heartbeat", "modelImports", "modelProfiles", "modelImportDone", "taskDetail", "connectorResult", "accountResult", "sessionCleared", "fedShareResult", "settingsResult", "voiceResult"],
+  events: ["snapshot", "heartbeat", "modelImports", "modelProfiles", "usageDaily", "soulResult", "browserSessions", "browserPipClosed", "modelImportDone", "taskDetail", "connectorResult", "accountResult", "sessionCleared", "fedShareResult", "settingsResult", "voiceResult"],
 })
 
 type BridgeRef = { command?: (name: string, args?: unknown) => void }
@@ -930,6 +1017,46 @@ export function PallyBridgeView() {
         /* 坏帧丢弃 */
       }
     },
+    onUsageDaily: (data: string) => {
+      try {
+        const r = JSON.parse(data) as {
+          ok: boolean
+          botId?: string
+          data?: UsageDailyData | null
+        }
+        if (!r.ok || !r.botId || !r.data || !Array.isArray(r.data.daily)) {
+          usageDaily.set(null)
+          return
+        }
+        usageDaily.set({ ...r.data, botId: r.botId })
+      } catch {
+        /* 坏帧丢弃 */
+      }
+    },
+    onBrowserSessions: (data: string) => {
+      try {
+        const r = JSON.parse(data) as { sessions?: BrowserSessionView[] | null }
+        browserSessions.set(Array.isArray(r.sessions) ? r.sessions : [])
+      } catch {
+        /* 坏帧丢弃 */
+      }
+    },
+    onBrowserPipClosed: (data: string) => {
+      try {
+        const r = JSON.parse(data) as { name?: string | null }
+        browserPipClosed.set(typeof r.name === "string" ? r.name : null)
+      } catch {
+        /* 坏帧丢弃 */
+      }
+    },
+    onSoulResult: (data: string) => {
+      try {
+        const r = JSON.parse(data) as SoulResult
+        soulResult.set(r && typeof r === "object" ? r : null)
+      } catch {
+        /* 坏帧丢弃 */
+      }
+    },
     onModelImportDone: (data: string) => {
       try {
         const r = JSON.parse(data) as {
@@ -998,6 +1125,10 @@ export function bridgeCommand(
     | "modelImportScan"
     | "modelImportApply"
     | "modelProfiles"
+    | "usageDaily"
+    | "soulGet"
+    | "soulSet"
+    | "browserPip"
     | "cancelTask"
     | "steerTask"
     | "clearSession"

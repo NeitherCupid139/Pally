@@ -193,6 +193,11 @@ impl Server {
             .route("/v1/federation/peers", get(federation_peers))
             .route("/v1/federation/share", post(federation_share))
             .route("/v1/usage", get(usage_summary))
+            .route("/v1/usage/daily", get(usage_daily))
+            .route("/v1/browser/status", get(browser_status))
+            .route("/v1/browser/sessions", get(browser_sessions))
+            .route("/v1/desktop/status", get(desktop_status))
+            .route("/v1/desktop/sessions", get(desktop_sessions))
             .route("/v1/plugins", get(plugins_list))
             .route("/v1/resources", get(resources_view))
             .route("/v1/deliverables", get(deliverables_view))
@@ -210,6 +215,8 @@ impl Server {
             .route("/v1/model/import/scan", get(model_import_scan))
             .route("/v1/model/import/apply", post(model_import_apply))
             .route("/v1/model/profiles", get(model_profiles))
+            .route("/v1/soul", get(soul_get))
+            .route("/v1/soul/set", post(soul_set))
             .route("/v1/asr/status", get(asr_status))
             .route("/v1/asr/config", post(asr_config))
             .route("/v1/asr/key/set", post(asr_key_set))
@@ -1214,6 +1221,111 @@ async fn usage_summary(
     api_ok(serde_json::json!({ "days": days, "models": rows }))
 }
 
+#[derive(serde::Deserialize)]
+struct UsageDailyQuery {
+    /// 统计最近 N 个本地自然日，含今天（默认 105 = 15 周）。
+    days: Option<u32>,
+    /// 只算这个助理名下的任务（标题前缀 `bot:<id>:`）；缺省 = 全部任务。
+    bot: Option<String>,
+}
+
+/// 本地「今天往前数 `days_back` 天」那一天 0 点的毫秒时间戳。按天聚合的窗口
+/// 要落在自然日边界上，否则最早一天只算到半天。
+fn local_day_start_ms(days_back: u32) -> i64 {
+    use chrono::TimeZone;
+    let today = chrono::Local::now().date_naive();
+    let day = today
+        .checked_sub_days(chrono::Days::new(u64::from(days_back)))
+        .unwrap_or(today);
+    chrono::Local
+        .from_local_datetime(&day.and_time(chrono::NaiveTime::MIN))
+        .earliest()
+        .map(|dt| dt.timestamp_millis())
+        // 本地 0 点不存在（夏令时跳变）时退回滚动窗口，多取不少取。
+        .unwrap_or_else(|| crate::util::now_ms() - i64::from(days_back + 1) * 86_400_000)
+}
+
+/// `GET /v1/usage/daily?days=N&bot=<id>` —— 按本地自然日聚合的用量（调用数 /
+/// tokens / 供应商自报成本），日期升序；没有调用的日子不出行。
+/// 只含数字（不含提示词/正文、不含模型标识）。
+///
+/// 响应另带 `context`（v1 加法）：该助理最近一次调用的上下文占用与最近
+/// 12 次走势（`input + cache_read + cache_write`）；没有调用记录 = null。
+async fn usage_daily(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Query(q): Query<UsageDailyQuery>,
+) -> ApiResult {
+    let days = q.days.unwrap_or(105).clamp(1, 3650);
+    let since = local_day_start_ms(days - 1);
+    let bot = q.bot.filter(|b| !b.is_empty());
+    let prefix = bot.as_ref().map(|b| format!("bot:{b}:"));
+    let rows = db({
+        let store = st.runtime.store.clone();
+        let prefix = prefix.clone();
+        move || store.usage_daily(since, prefix.as_deref())
+    })
+    .await?;
+    let ctx_rows = db({
+        let store = st.runtime.store.clone();
+        let prefix = prefix.clone();
+        move || store.usage_context_recent(12, prefix.as_deref())
+    })
+    .await?;
+    let context = ctx_rows.first().map(|latest| {
+        serde_json::json!({
+            "tokens": latest.context_tokens,
+            "model": latest.model,
+            "updated_at": latest.created_at,
+            // 旧 → 新，末位即当前值（走势条直接按序画）。
+            "recent": ctx_rows
+                .iter()
+                .rev()
+                .map(|r| r.context_tokens)
+                .collect::<Vec<_>>(),
+        })
+    });
+    api_ok(serde_json::json!({ "days": days, "bot": bot, "daily": rows, "context": context }))
+}
+
+// ---------- agent-browser 观察面（ADR-0027）----------
+
+/// `GET /v1/browser/status` —— 本机是否装了 agent-browser 及版本
+/// （`--version` 探测，3s 超时）。设置页「浏览器」启用块吃这份。
+async fn browser_status(_auth: Authed) -> ApiResult {
+    let (installed, version) = crate::browser::installed_status().await;
+    api_ok(serde_json::json!({ "installed": installed, "version": version }))
+}
+
+/// `GET /v1/browser/sessions` —— 活跃浏览器会话与最新帧（观察面注册表快照，
+/// 最近活跃在前；未安装 = 空数组）。`frame_path` 是 CLI 落盘的绝对路径，
+/// 消费方（面板屏幕卡 / 宿主画中画）换名即破缓存。只含路径与元数据，帧字节不过 API。
+async fn browser_sessions(_auth: Authed) -> ApiResult {
+    api_ok(serde_json::json!({ "sessions": crate::browser::snapshot() }))
+}
+
+// ---------- agent-desktop 观察面（ADR-0030）----------
+
+/// `GET /v1/desktop/status`（需鉴权）——本机是否装了 agent-desktop、版本与两个
+/// macOS 权限（辅助功能 / 屏幕录制；权限键解析不到 = null 未知，诚实呈现）。
+/// 设置页「桌面」启用块吃这份。
+async fn desktop_status(_auth: Authed) -> ApiResult {
+    let (installed, version, accessibility, screen_recording) =
+        crate::desktop::installed_status().await;
+    api_ok(serde_json::json!({
+        "installed": installed,
+        "version": version,
+        "permissions": { "accessibility": accessibility, "screen_recording": screen_recording },
+    }))
+}
+
+/// `GET /v1/desktop/sessions`（需鉴权）——agent-desktop 观察面的活跃目标
+/// （最近活跃在前；未装 / 最近没有桌面工具调用 = 空数组）。形状与
+/// `/v1/browser/sessions` 一致，宿主把两个来源合并进同一个 `browserSessions` 事件。
+async fn desktop_sessions(_auth: Authed) -> ApiResult {
+    api_ok(serde_json::json!({ "sessions": crate::desktop::snapshot() }))
+}
+
 // ---------- 主动服务建议（P1.4/P1.5）----------
 
 async fn suggest_list(
@@ -1516,6 +1628,54 @@ async fn model_import_apply(
 /// 均不含密钥；需鉴权（读自己实例的配置，不强制原生专用）。
 async fn model_profiles(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResult {
     api_ok(st.runtime.model_profiles().map_err(internal)?)
+}
+
+#[derive(serde::Deserialize)]
+struct SoulQuery {
+    /// 助理 id（标题前缀 `bot:<id>:` 的归属口径）。
+    bot: String,
+}
+
+/// `GET /v1/soul?bot=<id>` —— 读一个助理的 Soul 底稿；没有 = `content: null`。
+async fn soul_get(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Query(q): Query<SoulQuery>,
+) -> ApiResult {
+    let content = db({
+        let store = st.runtime.store.clone();
+        let bot = q.bot.clone();
+        move || store.soul_get(&bot)
+    })
+    .await?;
+    api_ok(serde_json::json!({ "bot": q.bot, "content": content }))
+}
+
+#[derive(serde::Deserialize)]
+struct SoulSet {
+    bot: String,
+    /// 全文覆盖（UI 编辑器保存）；空串 = 清空（删行，回到无人格底稿）。
+    content: String,
+}
+
+/// `POST /v1/soul/set { bot, content }` —— 写 / 覆盖 / 清空一个助理的 Soul。
+/// 模型的自我追加走任务内的 `soul_note` 工具，不经本端点。
+async fn soul_set(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Json(req): Json<SoulSet>,
+) -> ApiResult {
+    let bot = req.bot.trim().to_string();
+    if bot.is_empty() {
+        return Err(err_json(StatusCode::BAD_REQUEST, "bad_request", "缺少 bot"));
+    }
+    db({
+        let store = st.runtime.store.clone();
+        let bot = bot.clone();
+        move || store.soul_set(&bot, &req.content)
+    })
+    .await?;
+    api_ok(serde_json::json!({ "ok": true, "bot": bot }))
 }
 
 /// 跨 agent 扩展导入扫描：读本机其他工具的 skill 目录与 MCP 配置（fs 阻塞），
@@ -3007,6 +3167,9 @@ pub fn contract_skeleton() -> &'static str {
 //   GET  /v1/suggest/list    POST /v1/suggest/decide
 //   GET  /v1/notifications/pending   POST /v1/notifications/ack   （原生专用）
 //   GET  /v1/usage
+//   GET  /v1/usage/daily   （按本地自然日聚合；bot=<id> 过滤单个助理）
+//   GET  /v1/browser/status | /v1/browser/sessions   （agent-browser 观察面，ADR-0027）
+//   GET  /v1/desktop/status | /v1/desktop/sessions   （agent-desktop 观察面，ADR-0030）
 //   GET  /v1/plugins
 //   GET  /v1/resources
 //   GET  /v1/deliverables
@@ -3019,6 +3182,7 @@ pub fn contract_skeleton() -> &'static str {
 //   POST /v1/account/login/start { provider } | /v1/account/login/cancel | /v1/account/logout   （原生专用）
 //   GET  /v1/model/import/scan  POST /v1/model/import/apply
 //   GET  /v1/model/profiles   （全局默认 + 各助理可指派的模型 Profile，不含密钥）
+//   GET  /v1/soul?bot=<id>   POST /v1/soul/set { bot, content }   （助理 Soul 底稿）
 //   GET  /v1/asr/status   POST /v1/asr/config | /v1/asr/key/set | /v1/asr/key/clear
 //        | /v1/asr/session | /v1/asr/session/append | /v1/asr/session/finish
 //        | /v1/asr/session/cancel | /v1/asr/transcribe   （原生专用）
@@ -3219,6 +3383,12 @@ export interface SyncAcked {
  *        task.create / task.run / task.chat 请求体带 model_profile?: string
  *        在任务创建时钉扎；续跑沿用，改助理的模型只影响之后的对话。
  *
+ * 助理 Soul（P1.26，需鉴权；人格底稿，模型经任务内 soul_note 工具自我追加）：
+ *   GET  /v1/soul?bot=<id>                     -> { bot, content: string | null }
+ *   POST /v1/soul/set  { bot, content }        -> { ok, bot }
+ *        content 全文覆盖；空串 = 清空（删行）。run 时按任务标题前缀归属注入
+ *        提示词（「## 你的 Soul」段），没有底稿 = 与全局 AGENT_RULES 无差别。
+ *
  * 同步续传（P1.3，鉴权同普通接口；游标按客户端隔离）：
  *   GET  /v1/sync/events?after=&limit=  -> { after, events: EventView[] }
  *        after 缺省 = 服务端该客户端游标；事件按 event_id 去重消费
@@ -3229,6 +3399,26 @@ export interface SyncAcked {
  *   GET  /v1/usage?days=30                 -> { days, models: UsageSummary[] }
  *        UsageSummary = { provider, model, calls, input, output, cache_read,
  *                         cache_write, total, cost_usd }
+ *   GET  /v1/usage/daily?days=105&bot=<id> -> { days, bot, daily: UsageDaily[], context }
+ *        按本地自然日聚合（含今天；没有调用的日子不出行）；bot 缺省 = 全部任务
+ *        UsageDaily   = { date, calls, tokens, cost_usd }
+ *        context（v1 加法）= { tokens, model, updated_at, recent: number[] } | null
+ *        最近一次调用的上下文占用（input+cache_read+cache_write）与最近 12 次
+ *        走势（旧 → 新，末位 = 当前值）；没有调用记录 = null
+ *
+ * 浏览器观察面（ADR-0027；agent-browser 未安装 = sessions 空数组）：
+ *   GET  /v1/browser/status                -> { installed, version: string | null }
+ *   GET  /v1/browser/sessions              -> { sessions: BrowserSession[] }
+ *        BrowserSession = { name, url, frame_path, frame_rev, updated_at }
+ *        frame_path 是 CLI 落盘的最新帧绝对路径（每帧新文件名，换名即破缓存）；
+ *        帧字节不过 API。浏览器操作本身走 agent-browser 的 MCP server（R2 闸门）
+ *
+ * 桌面观察面（ADR-0030；agent-desktop 未装 / 最近无桌面工具调用 = 空数组）：
+ *   GET  /v1/desktop/status                -> { installed, version, permissions }
+ *        permissions = { accessibility: bool | null, screen_recording: bool | null }
+ *   GET  /v1/desktop/sessions              -> { sessions: BrowserSession[] }（同形）
+ *        目标（app / 窗口）来自 MCP 客户层瞬时通报；宿主把 browser+desktop 两个
+ *        来源合并进同一个 browserSessions 事件，模块与画中画零改动
  *
  * 插件与功能开关（ADR-0014；开源发行版两个数组为空）：
  *   GET  /v1/plugins                       -> { plugins: PluginInfo[], features: FeatureFlag[] }

@@ -21,6 +21,7 @@ mod mapview;
 mod notify;
 mod packages;
 mod panels;
+mod pip;
 mod tray;
 // 宿主侧 HTML 预览（原生 WKWebView）：模块只有「请宿主预览这个文件」的意图
 // （`bridge.rs` 的 `previewArtifact`），不授予 `webview` 能力。

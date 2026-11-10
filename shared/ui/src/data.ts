@@ -244,6 +244,9 @@ export interface Bot extends Look {
   messages: Message[]
   /** 该助理绑定的模型（模型 id；缺省 = 跟随全局默认模型）。 */
   model?: string
+  /** Soul 人格底稿镜像（真源在 CLI souls 表；模型的 soul_note 追加会使
+   *  本镜像过期，编辑时必须经 requestSoul 现取）。 */
+  soul?: string
 }
 
 export const APPS: Record<AppId, {

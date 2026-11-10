@@ -473,6 +473,28 @@ v16→v18：原表主键只有 `recorded_at`，多指标会同刻度相撞，且
 
 索引：`idx_notifications_pending ON notifications(ack_at, created_at)`。该表是投递状态，不进入 `pally port export/import` 的业务表快照。
 
+### 3.18 `memories`（v21）
+
+助理长期记忆（P1.23）。**用户级**：跨对话、跨助理共享，不按助理分域。内容是模型在对话里主动存下的「以后还会有用」的事实 / 偏好（`AGENT_RULES` 引导，`tools/memory.rs`），不是对话正文落库；哪次任务存的由任务事件（工具调用带 args）溯源，表里不重复存。检索用 LIKE 子串——FTS5 unicode61 把连续中文当整句一个 token 查不回，个人记忆库（千条内）全表扫描无感（升级路径见 store v21 注释）。
+
+| 列 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | `TEXT PRIMARY KEY` | UUIDv7 |
+| `content` | `TEXT NOT NULL` | 一句话一个事实；同内容重复保存 = 幂等（只刷新 `updated_at`） |
+| `created_at` / `updated_at` | `INTEGER NOT NULL` | epoch 毫秒 |
+
+写入只经 `memory_save` / `memory_delete` 工具，读取经 `memory_search`（均 R1，自动放行留审计 → [`PERMISSIONS.md`](PERMISSIONS.md)）。
+
+### 3.19 `souls`（v22）
+
+助理 Soul（P1.26）——按助理的**人格底稿**（OpenClaw SOUL.md / Letta core-memory 的本库化）。真源在 CLI：用户经 `POST /v1/soul/set` 编辑（桌面桥 `soulGet`/`soulSet` 转发），模型经任务内 `soul_note` 工具自我追加（自进化；任务级工具实例构造时钉住 bot，仍过 `GuardedRunner` 全管线）。run 时按任务标题前缀归属注入提示词（「## 你的 Soul」段）；没有底稿 = 与全局 `AGENT_RULES` 无差别。
+
+| 列 | 类型 | 说明 |
+| --- | --- | --- |
+| `bot_id` | `TEXT PRIMARY KEY` | 助理 id（UI 侧 `uid("b")`，与任务标题前缀同口径） |
+| `content` | `TEXT NOT NULL` | 底稿全文；`soul_note` = 末尾追加 `- 一条调整`；空串写 = 删行 |
+| `updated_at` | `INTEGER NOT NULL` | epoch 毫秒 |
+
 ## 4. 事件模型
 
 ### 4.1 字段与不变量

@@ -37,6 +37,9 @@ import {
   connectorPending,
   connectConnectorViaBrowser,
   settingsCall,
+  requestSoul,
+  saveSoul,
+  soulResult,
   type AsrStatus,
   type McpServerInfo,
   type SkillInfo,
@@ -930,6 +933,30 @@ function BotsSection(props: SettingsProps) {
     const draft = signal("")
     const deletingId = signal<string | null>(null)
     const deleting = () => props.bots().find((b) => b.id === deletingId())
+    // Soul 编辑（P1.26）：行内展开多行编辑器。CLI 侧是唯一真源（模型的
+    // soul_note 追加随时发生），打开时先摆本地镜像、再 requestSoul 拉最新
+    // 覆盖；保存 saveSoul 全文覆盖（空串 = 清空）。读写共用 `soulResult`
+    // 回执：savingBotId 非空 = 在等保存回执（成功收起编辑器，失败留在原地）；
+    // 否则 = 打开编辑器后在等读取回执（content 回填草稿）。
+    const soulingId = signal<string | null>(null)
+    const soulDraft = signal("")
+    const savingBotId = signal<string | null>(null)
+    effect(() => {
+      const r = soulResult()
+      if (!r || !r.ok) {
+        if (r) savingBotId.set(null) // 失败回执：留在编辑器里，让用户重试
+        return
+      }
+      if (savingBotId() === r.botId) {
+        savingBotId.set(null)
+        // 只收当前还开着的那个编辑器：保存 A 后又点开了 B，A 的回执不关 B。
+        if (soulingId() === r.botId) soulingId.set(null)
+        return
+      }
+      if (soulingId() === r.botId && typeof r.content === "string") {
+        soulDraft.set(r.content)
+      }
+    })
     return (
       <>
         <Group
@@ -944,7 +971,7 @@ function BotsSection(props: SettingsProps) {
                 title={b.name}
                 sub={renamingId() === b.id ? undefined : `最近活跃 ${b.time}`}
                 below={
-                  <If when={renamingId() === b.id}>
+                  renamingId() === b.id ? (
                     <Below>
                       <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                         <View style={{ flex: 1, minWidth: 0 }}>
@@ -966,7 +993,39 @@ function BotsSection(props: SettingsProps) {
                         />
                       </View>
                     </Below>
-                  </If>
+                  ) : soulingId() === b.id ? (
+                    <Below>
+                      <View style={{ gap: 6 }}>
+                        <KitInput
+                          multiline
+                          value={() => soulDraft()}
+                          onChange={(next) => soulDraft.set(next)}
+                          placeholder="它是个什么样的助理？说话风格、做事习惯、你希望它记住的原则"
+                        />
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, justifyContent: "flex-end" }}>
+                          <Text style={{ fontSize: 11, color: "rgba(0,0,0,0.45)", marginRight: "auto" }}>
+                            助理自己也会随你的反馈往这里追加调整
+                          </Text>
+                          <StyledButton
+                            label="取消"
+                            variant={4}
+                            size="sm"
+                            onPress={() => soulingId.set(null)}
+                          />
+                          <StyledButton
+                            label={savingBotId() === b.id ? "保存中…" : "保存 Soul"}
+                            variant={0}
+                            size="sm"
+                            disabled={() => savingBotId() === b.id}
+                            onPress={() => {
+                              savingBotId.set(b.id)
+                              saveSoul(b.id, soulDraft())
+                            }}
+                          />
+                        </View>
+                      </View>
+                    </Below>
+                  ) : undefined
                 }
                 right={
                   <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
@@ -977,6 +1036,17 @@ function BotsSection(props: SettingsProps) {
                       onPress={() => {
                         draft.set(b.name)
                         renamingId.set(b.id)
+                      }}
+                    />
+                    <StyledButton
+                      label="Soul"
+                      variant={4}
+                      size="sm"
+                      onPress={() => {
+                        renamingId.set(null)
+                        soulDraft.set(b.soul ?? "")
+                        soulingId.set(b.id)
+                        requestSoul(b.id)
                       }}
                     />
                     <StyledButton
@@ -1105,6 +1175,16 @@ function McpSection() {
   const envText = signal("")
   const url = signal("")
   const headersText = signal("")
+  // 浏览器（agent-browser）启用块：本机装没装 + 版本（ADR-0027）。
+  const browser = signal<{ installed: boolean; version: string | null } | null>(null)
+  const browserBusy = signal(false)
+  // 桌面（agent-desktop）启用块：装没装 + 版本 + 两个 macOS 权限（ADR-0030）。
+  const desktop = signal<{
+    installed: boolean
+    version: string | null
+    permissions: { accessibility: boolean | null; screen_recording: boolean | null }
+  } | null>(null)
+  const desktopBusy = signal(false)
 
   const refresh = () => {
     void settingsCall("mcp.list").then((r) => {
@@ -1115,7 +1195,71 @@ function McpSection() {
   effect(() => {
     void bridgeReady()
     refresh()
+    void settingsCall("browser.status").then((r) => {
+      if (r.ok && r.data && typeof r.data === "object") {
+        browser.set(r.data as { installed: boolean; version: string | null })
+      }
+    })
+    void settingsCall("desktop.status").then((r) => {
+      if (r.ok && r.data && typeof r.data === "object") {
+        desktop.set(
+          r.data as {
+            installed: boolean
+            version: string | null
+            permissions: { accessibility: boolean | null; screen_recording: boolean | null }
+          },
+        )
+      }
+    })
   })
+
+  /** 一键写入 agent-browser 的 MCP 配置（env 钉 Pally 会话名）。
+   *  工具集是进程内一次加载：改完要重启 pally serve 才生效（文案里写明）。 */
+  const enableBrowser = () => {
+    browserBusy.set(true)
+    void settingsCall("mcp.save", {
+      name: "agent-browser",
+      command: "agent-browser",
+      args: ["mcp"],
+      env: { AGENT_BROWSER_SESSION: "pally" },
+      url: null,
+      headers: {},
+    }).then((r) => {
+      browserBusy.set(false)
+      if (!r.ok) {
+        notice.set(r.error || "启用失败")
+        return
+      }
+      notice.set("已写入配置；重启 pally serve 后浏览器工具生效。")
+      refresh()
+    })
+  }
+  const enabledBrowser = () => servers().some((s) => s.name === "agent-browser")
+
+  /** 一键写入 agent-desktop 的 MCP 配置（env 钉 Pally 会话名）。生效条件同上。 */
+  const enableDesktop = () => {
+    desktopBusy.set(true)
+    void settingsCall("mcp.save", {
+      name: "agent-desktop",
+      command: "agent-desktop",
+      args: ["mcp"],
+      env: { AGENT_DESKTOP_SESSION: "pally" },
+      url: null,
+      headers: {},
+    }).then((r) => {
+      desktopBusy.set(false)
+      if (!r.ok) {
+        notice.set(r.error || "启用失败")
+        return
+      }
+      notice.set("已写入配置；重启 pally serve 后桌面工具生效。")
+      refresh()
+    })
+  }
+  const enabledDesktop = () => servers().some((s) => s.name === "agent-desktop")
+  /** 权限文案：true=已授权、false=未授权、null=未知（agent-desktop 版本不报）。 */
+  const permLabel = (v: boolean | null, label: string) =>
+    v === null ? "" : v ? "" : `${label}未授权；`
 
   const fillExa = (kind: "stdio" | "http") => {
     name.set("exa")
@@ -1227,6 +1371,68 @@ function McpSection() {
 
       <If when={notice() !== ""}>
         <Text style={{ paddingHorizontal: 4, fontSize: 12.5, color: "rgba(0,0,0,0.55)" }}>{notice()}</Text>
+      </If>
+
+      <If when={!!browser()}>
+        <Group title="浏览器">
+          <Row
+            divider={false}
+            title="agent-browser（浏览器自动化）"
+            sub={
+              browser()!.installed
+                ? enabledBrowser()
+                  ? "已启用；重启 pally serve 后工具生效"
+                  : `已安装${browser()!.version ? ` ${browser()!.version}` : ""} · 启用后助理可在浏览器里执行任务`
+                : "未安装：brew install agent-browser（或 npm i -g agent-browser）"
+            }
+            right={
+              browser()!.installed ? (
+                <StyledButton
+                  label={enabledBrowser() ? "已启用" : "启用"}
+                  variant={enabledBrowser() ? 2 : 0}
+                  size="sm"
+                  disabled={() => enabledBrowser() || browserBusy()}
+                  onPress={enableBrowser}
+                />
+              ) : undefined
+            }
+          />
+        </Group>
+      </If>
+
+      <If when={!!desktop()}>
+        <Group title="桌面">
+          <Row
+            divider={false}
+            title="agent-desktop（桌面自动化）"
+            sub={
+              desktop()!.installed
+                ? enabledDesktop()
+                  ? (() => {
+                      const p = desktop()!.permissions
+                      const warn =
+                        (p.accessibility === false ? "辅助功能未授权；" : "") +
+                        (p.screen_recording === false ? "屏幕录制未授权（画面不可用）；" : "")
+                      return warn
+                        ? `已启用 · ${warn}系统设置里给 Pally 授权（agent-desktop permissions --guide）`
+                        : "已启用；重启 pally serve 后工具生效"
+                    })()
+                  : `已安装${desktop()!.version ? ` ${desktop()!.version}` : ""} · 启用后助理可操作本机桌面应用（需辅助功能与屏幕录制权限）`
+                : "未安装：brew install agent-desktop（或 npm i -g agent-desktop）"
+            }
+            right={
+              desktop()!.installed ? (
+                <StyledButton
+                  label={enabledDesktop() ? "已启用" : "启用"}
+                  variant={enabledDesktop() ? 2 : 0}
+                  size="sm"
+                  disabled={() => enabledDesktop() || desktopBusy()}
+                  onPress={enableDesktop}
+                />
+              ) : undefined
+            }
+          />
+        </Group>
       </If>
 
       <Group title="添加服务器">

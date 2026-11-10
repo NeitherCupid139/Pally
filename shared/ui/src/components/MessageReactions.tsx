@@ -39,11 +39,19 @@ const LABELS: Record<string, string> = Object.fromEntries(
   REACTION_EMOJIS.map((m) => [m.e, m.label]),
 )
 
-const EMOJI_SIZE = 34
-const PICKER_PAD = 6
+/** 一颗 emoji 的点击格 / 字号 / 间距 / 卡片内边距与描边。 */
+const EMOJI_SIZE = 38
+const EMOJI_FONT = 24
+const PICKER_GAP = 4
+const PICKER_PAD = 8
+const PICKER_BORDER = 1
 
-/** 选择器卡片的定宽（6 颗 emoji + 两侧内边距）。 */
-const REACTION_PICKER_WIDTH = EMOJI_SIZE * REACTION_EMOJIS.length + PICKER_PAD * 2
+/** 选择器卡片的定宽（border-box：6 格 + 5 个间距 + 左右内边距与描边）。
+ *  公式必须和卡片样式共用同一组常量，漏掉 gap / 描边会把末位 emoji 挤出浮层。 */
+const REACTION_PICKER_WIDTH =
+  EMOJI_SIZE * REACTION_EMOJIS.length +
+  PICKER_GAP * (REACTION_EMOJIS.length - 1) +
+  (PICKER_PAD + PICKER_BORDER) * 2
 
 /** 选择器里刚点下的一颗：emoji + 页面坐标原点（飞行起点）；`at` 用于丢弃
  * 一直没等到目标胶囊的过期事件（比如点的是自己已点过的表情，语义是取消）。 */
@@ -211,13 +219,14 @@ function ReactionPicker(props: { onPick: (emoji: string, node: ViewRef | null) =
     <View
       style={{
         width: REACTION_PICKER_WIDTH,
+        boxSizing: "border-box",
         flexDirection: "row",
         alignItems: "center",
-        gap: 2,
+        gap: PICKER_GAP,
         padding: PICKER_PAD,
-        borderRadius: 16,
+        borderRadius: 999,
         backgroundColor: "#FFFFFF",
-        borderWidth: 1,
+        borderWidth: PICKER_BORDER,
         borderColor: "rgba(0,0,0,0.06)",
         boxShadow: TShadow.overlay,
       }}
@@ -236,7 +245,7 @@ function ReactionPicker(props: { onPick: (emoji: string, node: ViewRef | null) =
                 height: EMOJI_SIZE,
                 alignItems: "center",
                 justifyContent: "center",
-                borderRadius: 10,
+                borderRadius: 999,
                 backgroundColor: "transparent",
                 transformOrigin: "50% 90%",
                 ...MOTION_FEEDBACK,
@@ -245,7 +254,7 @@ function ReactionPicker(props: { onPick: (emoji: string, node: ViewRef | null) =
               activeStyle={{ scale: 0.92 }}
               focusStyle={{ boxShadow: FOCUS_RING }}
             >
-              <Text style={{ fontSize: 20, lineHeight: 24 }}>{m().e}</Text>
+              <Text style={{ fontSize: EMOJI_FONT, lineHeight: EMOJI_FONT + 4 }}>{m().e}</Text>
             </Button>
           </View>
         )}

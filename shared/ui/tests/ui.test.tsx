@@ -65,7 +65,7 @@ test("右侧工作面板不出现时间线，只保留本机 / 资源", async ()
   }
 })
 
-test("对话页助理弹层只保留详情，不再有时间线", async () => {
+test("对话页灵动岛展开是用量热力图（任务与执行记录已迁「本机」页）", async () => {
   // 首页已移除「任务 / 新建 / 设置」快捷钮；助理改从侧栏「招募助理」进，
   // 侧栏只在桌面视口常驻，所以这一例显式开桌面尺寸。
   const app = await open(ENTRY, { width: 1440, height: 900, network: {} })
@@ -79,13 +79,16 @@ test("对话页助理弹层只保留详情，不再有时间线", async () => {
   await app.press("确认招募")
   await app.waitFor("Alex")
 
-  // 桌面侧栏也有一个 Alex 条目；顶栏那枚才是助理详情弹层。
+  // 桌面侧栏也有一个 Alex 条目；顶栏那枚才是助理灵动岛（C-51：展开 = 用量
+  // 热力图三档 + 摘要；「当前任务 + 执行记录」在右侧面板「本机」页）。
   await app.press("Alex >> nth=1")
-  await app.waitFor("执行记录")
+  await app.waitFor("Token")
   const texts = app.texts().join(" ")
-  expect(texts.includes("执行记录")).toBe(true)
-  expect(texts.includes("当前空闲")).toBe(true)
+  expect(texts.includes("活跃度")).toBe(true)
+  expect(texts.includes("上下文")).toBe(true)
+  expect(texts.includes("暂无用量数据")).toBe(true)
   expect(texts.includes("时间线")).toBe(false)
+  expect(texts.includes("执行记录")).toBe(false)
 })
 
 test("本机任务按 bot 前缀显示真实助理名，且冒号不截断标题", () => {

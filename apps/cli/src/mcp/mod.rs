@@ -355,6 +355,9 @@ impl ToolRunner for McpTool {
     ) -> Result<ToolOutcome> {
         let client = Arc::clone(&self.client);
         let (wire, name) = (self.wire.clone(), self.name.clone());
+        // 桌面观察面（ADR-0030）：agent-desktop 的调用把原始参数瞬时通报给
+        // 观察面（目标 app / 窗口，只存本进程内存——审计仍只存哈希，NFR-PRIV-1）。
+        crate::desktop::note_call(&name, &params);
         // 客户端是阻塞 stdio IO：丢到阻塞线程，别占住 async worker。
         tokio::task::spawn_blocking(move || call_tool(&client, &wire, params))
             .await

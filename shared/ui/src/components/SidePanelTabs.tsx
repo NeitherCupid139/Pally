@@ -4,34 +4,58 @@ import { Icons, type IconsName } from "../../../components/src/Icons"
 import {
   applyModelImport,
   bridgeCommand,
+  browserSessions,
   liveDeliverables,
   liveDevServers,
+  liveTasks,
   modelImportState,
   modelImports,
   modelProfiles,
   requestModelImportScan,
   requestModelProfiles,
+  requestTaskDetail,
+  taskDetail,
+  taskDetailLoading,
+  type BrowserSessionView,
+  type LiveTask,
 } from "../bridge"
 import { parseCliTaskTitle } from "./Tasks"
-import { Text, View, effect, signal } from "nsh"
+import { Text, View, computed, effect, signal } from "nsh"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
+import { Select, selectFlat } from "../../../components/src/kit/kit-forms"
 import { AgentScreen } from "../../../components/src/kit/kit-agent-screen"
 import { Card as KitCard, Chip } from "../../../components/src/kit/kit-display"
 import type { Bot } from "../data"
-import Avatar from "./Avatar"
+import TaskList from "./TaskList"
+import TaskDetailPage from "./TaskDetailPage"
+import ToolRun from "./ToolRun"
 import { importSource } from "./onboarding/badge-card"
 
 /** 右侧面板底色。`ScrollShadow` 的渐隐层只吃单色，面板与工作区同源。 */
 export const PANEL = "#FAFAF9"
 
-/** 本机页：当前助理使用的模型（查看 / 切换 / 从本机配置导入）。 */
+/** 进行中的任务态（与会话页灵动岛同一份口径）。 */
+const ACTIVE_TASK_STATES = ["queued", "running", "waiting_approval"]
+
+/** 画中画要展示的会话：browser + desktop 两个观察面合成一个列表，CLI 侧已按
+ *  最近活跃降序——直接取第一条（谁在动显示谁）。 */
+export function preferredBrowserSession(): BrowserSessionView | null {
+  return browserSessions()[0] ?? null
+}
+
+/** 本机页：当前助理的模型 + 任务区（当前任务 / 执行记录，2026-11-10 从灵动岛迁入）。 */
 export function ComputerTab(props: {
   bot?: () => Bot | undefined
   onSetBotModel?: (botId: string, model: string | null) => void
 }) {
   const bot = () => props.bot?.()
+  /** 点任务行在本列推入的任务详情（null = 关闭）。 */
+  const detailTarget = signal<LiveTask | null>(null)
+  // 屏幕卡吃 CLI 观察面的实时帧：有活跃会话就是真画面，没有回落 FauxWindow
+  // 假窗（kit 组件自己的空态）。每帧新文件名 → `<Image>` 换名即换图。
+  const liveFrame = () => preferredBrowserSession()?.frame_path
   return (
-    <View style={{ flex: 1, minHeight: 0 }}>
+    <View style={{ flex: 1, minHeight: 0, position: "relative", overflow: "hidden" }}>
       <If
         when={!!bot()}
         else={
@@ -48,13 +72,11 @@ export function ComputerTab(props: {
           contentStyle={{ paddingHorizontal: 16, paddingBottom: 28, gap: 10 }}
         >
           <View style={{ alignItems: "center" }}>
-            <AgentScreen agentName={() => bot()!.name} testID="panel-agent-screen" />
-          </View>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <Avatar look={bot()!} size={22} />
-            <Text style={{ numberOfLines: 1, fontSize: 13.5, fontWeight: "600" }}>
-              {bot()!.name}
-            </Text>
+            <AgentScreen
+              agentName={() => bot()!.name}
+              testID="panel-agent-screen"
+              src={liveFrame()}
+            />
           </View>
           <ModelSection
             bot={() => bot()!}
@@ -63,19 +85,25 @@ export function ComputerTab(props: {
               if (b) props.onSetBotModel?.(b.id, model)
             }}
           />
+          <BotTaskSection
+            bot={() => bot()!}
+            onOpenTask={(t) => detailTarget.set(t)}
+          />
         </ScrollShadow>
       </If>
+      {/* 任务详情页：铺满本列的一层页面（返回回到模型 / 任务区） */}
+      <TaskDetailPage target={() => detailTarget()} onClose={() => detailTarget.set(null)} />
     </View>
   )
 }
 
 /** 当前助理的模型区块：查看当前模型、指派模型、从本机已有配置导入
- *  （只对这个助理生效，不动全局默认）。 */
+ *  （只对这个助理生效，不动全局默认）。选择用画廊 Kit `Select`
+ *  （2026-11-10 人工指示：不再用自绘展开列表）。 */
 function ModelSection(props: {
   bot: () => Bot
   onSetModel: (model: string | null) => void
 }) {
-  const open = signal(false)
   // 挂载即拉取（本块只在「本机」页打开时挂载）：已导入的模型 + 本机可导入配置。
   effect(() => {
     requestModelProfiles()
@@ -92,6 +120,7 @@ function ModelSection(props: {
       props.onSetModel(wanted)
     }
   })
+  const DEFAULT_ID = "__default__"
   const current = () => props.bot().model ?? null
   const profiles = () => modelProfiles()?.profiles ?? []
   const defaultSel = () => modelProfiles()?.default ?? null
@@ -108,37 +137,11 @@ function ModelSection(props: {
     pendingImport.set(id)
     applyModelImport(id, false)
   }
-  const rowStyle = (picked: boolean) => ({
-    flexDirection: "row" as const,
-    alignItems: "center" as const,
-    gap: 10,
-    borderRadius: 10,
-    backgroundColor: picked ? "#EFF7FF" : "#FFFFFF",
-    borderWidth: 1.5,
-    borderColor: picked ? "#0890ff" : "rgba(0,0,0,0.06)",
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    cursor: "pointer" as const,
-  })
-  const CheckMark = (p: { picked: boolean }) => (
-    <View
-      style={{
-        width: 20,
-        height: 20,
-        borderRadius: 999,
-        borderWidth: p.picked ? 0 : 1.5,
-        borderColor: "rgba(0,0,0,0.2)",
-        backgroundColor: p.picked ? "#0890ff" : "transparent",
-        alignItems: "center",
-        justifyContent: "center",
-        flexShrink: 0,
-      }}
-    >
-      <If when={p.picked}>
-        <Icons name="check" size={12} color="#fff" strokeWidth={3} />
-      </If>
-    </View>
-  )
+  // Select 单选按已选中项也会回调（toggle-off 语义）：保持原选择，不动作。
+  const onToggle = (id: string) => {
+    if (id === (current() ?? DEFAULT_ID)) return
+    props.onSetModel(id === DEFAULT_ID ? null : id)
+  }
 
   return (
     <View
@@ -151,138 +154,183 @@ function ModelSection(props: {
         gap: 8,
       }}
     >
-      {/* 收起态行：当前模型 + 展开开关 */}
-      <View
-        role="button"
-        onPress={() => open.update((v) => !v)}
-        accessibilityLabel={`当前模型，点击${open() ? "收起" : "展开"}模型列表`}
-        style={{ flexDirection: "row", alignItems: "center", gap: 8, cursor: "pointer" }}
-      >
-        <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>模型</Text>
-        <Text style={{ numberOfLines: 1, fontSize: 12.5, fontWeight: "600", color: "#050505", flex: 1 }}>
-          {current()
-            ? labelOf(
-                profiles().find((p) => p.id === current()) ?? {
-                  label: null,
-                  provider: "",
-                  model: current()!,
-                },
-              )
-            : defaultLabel() || "跟随全局默认"}
-        </Text>
-        <Icons name={open() ? "chevron-up" : "chevron-down"} size={14} color="rgba(0,0,0,0.4)" />
-      </View>
+      <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>模型</Text>
+      {/* 跟随全局默认也作为一个选项（带默认档名）；未指派时它就是选中项。 */}
+      <Select
+        stretch
+        panelWidth={344}
+        sections={selectFlat([
+          {
+            id: DEFAULT_ID,
+            label:
+              defaultLabel() !== "" ? `跟随全局默认 · ${defaultLabel()}` : "跟随全局默认",
+          },
+          ...profiles().map((p) => ({ id: p.id, label: labelOf(p) })),
+        ])}
+        selected={() => new Set([current() ?? DEFAULT_ID])}
+        onToggle={onToggle}
+      />
 
-      <If when={open()}>
-        <View style={{ gap: 6 }}>
-          {/* 跟随全局默认 */}
-          <View
-            role="button"
-            onPress={() => props.onSetModel(null)}
-            accessibilityLabel="跟随全局默认模型"
-            style={rowStyle(current() === null)}
-          >
-            <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-              <Text style={{ numberOfLines: 1, fontSize: 13, fontWeight: "600" }}>
-                跟随全局默认
-              </Text>
-              <If when={defaultLabel() !== ""}>
-                <Text style={{ numberOfLines: 1, fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}>
-                  {defaultLabel()}
-                </Text>
-              </If>
-            </View>
-            <CheckMark picked={current() === null} />
-          </View>
-
-          {/* 已导入的模型 */}
-          <Each of={profiles()} key={(p) => p.id}>
-            {(p) => (
-              <View
-                role="button"
-                onPress={() => props.onSetModel(p().id)}
-                accessibilityLabel={`模型 ${labelOf(p())}`}
-                style={rowStyle(current() === p().id)}
-              >
-                <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-                  <Text style={{ numberOfLines: 1, fontSize: 13, fontWeight: "600" }}>
-                    {labelOf(p())}
-                  </Text>
-                </View>
-                <CheckMark picked={current() === p().id} />
-              </View>
-            )}
-          </Each>
-
-          {/* 本机检测到的可导入配置：导入后即指派给这个助理（不动全局默认） */}
-          <If when={candidates().length > 0}>
-            <View style={{ gap: 6, paddingTop: 2 }}>
-              <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
-                本机检测到的其他模型
-              </Text>
-              <Each of={candidates()} key={(c) => c.id}>
-                {(c) => {
-                  const src = importSource(c().source)
-                  const busy = () => importState().busy && pendingImport() === c().id
-                  return (
-                    <View
-                      role="button"
-                      onPress={() => pickImport(c().id)}
-                      accessibilityLabel={`导入 ${c().source} 的模型`}
-                      style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: 10,
-                        borderRadius: 10,
-                        backgroundColor: "#FFFFFF",
-                        borderWidth: 1,
-                        borderColor: "rgba(0,0,0,0.06)",
-                        paddingHorizontal: 10,
-                        paddingVertical: 8,
-                        cursor: "pointer",
-                        opacity: importState().busy && pendingImport() !== c().id ? 0.55 : 1,
-                      }}
-                    >
-                      <View
-                        style={{
-                          width: 24,
-                          height: 24,
-                          borderRadius: 7,
-                          backgroundColor: src.color,
-                          alignItems: "center",
-                          justifyContent: "center",
-                          flexShrink: 0,
-                        }}
-                      >
-                        <Text style={{ fontSize: 10, fontWeight: "700", color: "#fff", letterSpacing: -0.2 }}>
-                          {src.mono}
-                        </Text>
-                      </View>
-                      <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-                        <Text style={{ numberOfLines: 1, fontSize: 13, fontWeight: "600" }}>
-                          {c().model || c().source || "默认模型"}
-                        </Text>
-                      </View>
-                      <If when={busy()}>
-                        <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}>导入中…</Text>
-                      </If>
-                    </View>
-                  )
-                }}
-              </Each>
-            </View>
-          </If>
-
-          {/* 导入失败原因（行内展示，不打断） */}
-          <If when={!!importState().error}>
-            <Text style={{ fontSize: 11.5, color: "#D14343" }}>{importState().error ?? ""}</Text>
-          </If>
-
-          <Text style={{ fontSize: 11, color: "rgba(0,0,0,0.45)" }}>
-            切换对这里之后的对话生效，进行中的任务不受影响
+      {/* 本机检测到的可导入配置：导入后即指派给这个助理（不动全局默认） */}
+      <If when={candidates().length > 0}>
+        <View style={{ gap: 6, paddingTop: 2 }}>
+          <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
+            本机检测到的其他模型
           </Text>
+          <Each of={candidates()} key={(c) => c.id}>
+            {(c) => {
+              const src = importSource(c().source)
+              const busy = () => importState().busy && pendingImport() === c().id
+              return (
+                <View
+                  role="button"
+                  onPress={() => pickImport(c().id)}
+                  accessibilityLabel={`导入 ${c().source} 的模型`}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 10,
+                    borderRadius: 10,
+                    backgroundColor: "#FFFFFF",
+                    borderWidth: 1,
+                    borderColor: "rgba(0,0,0,0.06)",
+                    paddingHorizontal: 10,
+                    paddingVertical: 8,
+                    cursor: "pointer",
+                    opacity: importState().busy && pendingImport() !== c().id ? 0.55 : 1,
+                  }}
+                >
+                  <View
+                    style={{
+                      width: 24,
+                      height: 24,
+                      borderRadius: 7,
+                      backgroundColor: src.color,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flexShrink: 0,
+                    }}
+                  >
+                    <Text style={{ fontSize: 10, fontWeight: "700", color: "#fff", letterSpacing: -0.2 }}>
+                      {src.mono}
+                    </Text>
+                  </View>
+                  <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                    <Text style={{ numberOfLines: 1, fontSize: 13, fontWeight: "600" }}>
+                      {c().model || c().source || "默认模型"}
+                    </Text>
+                  </View>
+                  <If when={busy()}>
+                    <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}>导入中…</Text>
+                  </If>
+                </View>
+              )
+            }}
+          </Each>
         </View>
       </If>
+
+      {/* 导入失败原因（行内展示，不打断） */}
+      <If when={!!importState().error}>
+        <Text style={{ fontSize: 11.5, color: "#D14343" }}>{importState().error ?? ""}</Text>
+      </If>
+
+      <Text style={{ fontSize: 11, color: "rgba(0,0,0,0.45)" }}>
+        切换对这里之后的对话生效，进行中的任务不受影响
+      </Text>
+    </View>
+  )
+}
+
+/** 当前助理的任务区：「当前任务」行 + 「执行记录」。
+ *  2026-11-10 从会话页灵动岛整体迁入（人工指示）；归属过滤与取数逻辑原样搬来。
+ *  点任务行经 `onOpenTask` 在本列推入 `TaskDetailPage`。 */
+function BotTaskSection(props: {
+  bot: () => Bot
+  onOpenTask: (t: LiveTask) => void
+}) {
+  /** 该助理名下的 CLI 任务（按标题 `bot:<id>:` 前缀归属），最近更新的在前。 */
+  const botTasks = () => {
+    const bid = props.bot().id
+    return liveTasks()
+      .filter((t) => parseCliTaskTitle(t.title).botId === bid)
+      .sort((a, b) => (b.updated_at || 0) - (a.updated_at || 0))
+  }
+  const activeTask = () => botTasks().find((t) => ACTIVE_TASK_STATES.includes(t.state)) ?? null
+  /** 「当前任务」的行：活跃任务优先；空闲时留最近一条，好让终态徽标可见。 */
+  const shownTasks = () => {
+    const a = activeTask()
+    return a ? [a] : botTasks().slice(0, 1)
+  }
+  /** 执行记录的来源任务：正在跑的任务优先，否则最近一次任务。 */
+  const traceTask = () => activeTask() ?? botTasks()[0] ?? null
+  /** 只认当前记录任务的详情，避免与任务详情页的 `taskDetail` 串台。 */
+  const traceEvents = computed(() => {
+    const d = taskDetail()
+    const t = traceTask()
+    return d && t && d.task && d.task.id === t.id ? d.events : []
+  })
+  const traceLoading = () => taskDetailLoading() && traceEvents().length === 0
+  let traceRequestedId = ""
+  effect(() => {
+    const t = traceTask()
+    if (!t) return
+    // 页面挂着时：换任务 / 任务仍在推进就刷新；同任务的终态只拉一次。
+    if (t.id !== traceRequestedId || ACTIVE_TASK_STATES.includes(t.state)) {
+      traceRequestedId = t.id
+      requestTaskDetail(t.id)
+    }
+  })
+  // 任务详情页与执行记录打开的是同一个任务（行只来自 shownTasks），共用
+  // `taskDetail` 信号不会串台；关详情后无需重拉。
+
+  return (
+    <View
+      style={{
+        padding: 10,
+        borderRadius: 12,
+        backgroundColor: "#F7F7F6",
+        borderWidth: 1,
+        borderColor: "rgba(0,0,0,0.05)",
+        gap: 8,
+      }}
+    >
+      <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>任务</Text>
+      <If
+        when={shownTasks().length > 0}
+        else={
+          <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
+            当前空闲，没有正在执行的任务。
+          </Text>
+        }
+      >
+        <TaskList
+          tasks={shownTasks}
+          title={(t) => parseCliTaskTitle(t.title).text || t.title}
+          onOpen={props.onOpenTask}
+        />
+      </If>
+
+      <View style={{ gap: 6 }}>
+        <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
+          <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>执行记录</Text>
+          <If when={!!traceTask()}>
+            <Text style={{ numberOfLines: 1, flex: 1, fontSize: 11, color: "rgba(0,0,0,0.35)" }}>
+              {parseCliTaskTitle(traceTask()!.title).text || traceTask()!.title}
+            </Text>
+          </If>
+        </View>
+        <If
+          when={!!traceTask()}
+          else={
+            <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.4)", paddingVertical: 6 }}>
+              还没有任务记录。
+            </Text>
+          }
+        >
+          <ToolRun events={traceEvents} loading={traceLoading} />
+        </If>
+      </View>
     </View>
   )
 }

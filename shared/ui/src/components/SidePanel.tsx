@@ -59,7 +59,7 @@ export default function SidePanel(props: {
           overflow: "hidden",
         }}
       >
-        {/* 头：2 个 Tab 切换 + 全屏/收起 + 关闭 */}
+        {/* 头：2 个 Tab 切换 + 全屏/收起 + 关闭（条底不画分隔线，2026-11-10 人工指示） */}
         <View
           style={{
             flexShrink: 0,
@@ -69,8 +69,6 @@ export default function SidePanel(props: {
             paddingHorizontal: props.full() ? 20 : 12,
             paddingTop: 12,
             paddingBottom: props.full() ? 12 : 10,
-            borderBottomWidth: 1,
-            borderBottomColor: "rgba(0,0,0,0.06)",
             gap: 8,
           }}
         >

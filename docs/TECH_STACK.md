@@ -91,7 +91,7 @@
 | --- | --- |
 | 异步运行时 | `tokio`（`rt-multi-thread`、`macros`、`sync`、`time`、`fs`、`process`、`io-util`、`net`）+ `tokio-util`（`rt`） |
 | HTTP / WS 服务 | `axum` 0.7（`json`、`tokio`、`http1`、`ws`）+ `tower` 0.5、`http-body-util`；本地 IPC 用 HTTP over loopback |
-| 出站 HTTP / WSS | `reqwest` 0.12（`rustls-tls`）+ `tokio-tungstenite` 0.29（`rustls-tls-native-roots`，Relay 出站） |
+| 出站 HTTP / WSS | `reqwest` 0.12（`rustls-tls`）+ `tokio-tungstenite` 0.29（`rustls-tls-native-roots`，Relay 出站 + agent-browser 观察面的会话截屏流客户端，ADR-0029） |
 | 邮件协议（第三方连接器） | `imap` 2.4（`--no-default-features`，收件箱 / XOAUTH2）+ 最小 SMTP 客户端；`imap-proto` 0.10 由 `vendor/imap-proto` 本地补丁（只去掉 nom 宏尾分号，避开 future-incompat，`[patch.crates-io]` 见根 `Cargo.toml`）；TLS 用 `rustls` 0.23（`ring`）+ `rustls-native-certs` 0.8（系统根证书），不引 `native-tls` / OpenSSL |
 | 存储 | `rusqlite`（bundled）；迁移用手写 SQL + `PRAGMA user_version` |
 | 序列化 | `serde` + `serde_json` + `schemars`（版本化 JSON Schema） |

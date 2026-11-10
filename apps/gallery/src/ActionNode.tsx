@@ -21,6 +21,11 @@ import { Image, Text, View, effect, platform, reduceMotion, signal } from "nsh";
 import { color } from "../../../shared/components/src/kit/tokens";
 import { ICONS } from "../../../shared/components/src/icons-data";
 import { createIcons } from "../../../shared/components/src/icon-base";
+/* 卡片与操作钮用套件件（人工指示 2026-11-11）：卡片 = Kit `Card`（default 档
+   自带 1px 边框 + surface 影），扇形操作钮 = Kit `StyledButton`（md 档 36×36
+   正好是本组件的 DOT，描边档 + override 给卡底色）。 */
+import { Card as KitCard } from "../../../shared/components/src/kit/kit-display";
+import { StyledButton } from "../../../shared/components/src/kit/kit";
 
 
 
@@ -206,8 +211,8 @@ const NodeIcons = createIcons({
    [Pally] 仓库没有 .css 文件；下面是原 CSS 的注释，规则逐条翻成下面的
    style 对象。原表开头那串 `[data-stroke="on"] .bal, .bar-rail, .fan-core,
    .step-pill, .liq-sw, .deck-card, .tick-row …` 是 原实现 其它块的规则，
-   Pally 没有这些块，故只保留注释、不引入死选择器；`.nod-card` / `.nod-act`
-   两条落地为本组件的 `stroke` prop（在组件自己的根上，不设全局开关）。 */
+   Pally 没有这些块，故只保留注释、不引入死选择器；卡片与操作钮自
+   2026-11-11 起改用套件件（Kit `Card` + `StyledButton`），描边由套件档位给。 */
 
 
 
@@ -264,8 +269,6 @@ export function ActionNode(props: {
   count?: number;
   
   corner?: number;
-  /* [Pally] 原实现 的全局 `[data-stroke="on"]` 开关；放在组件自己的根上。 */
-  stroke?: boolean;
   /* [Pally] 可选：把四个动作交给调用方，画廊示例用它显示最后点了哪个。 */
   onAction?: (id: string) => void;
 } = {}) {
@@ -276,7 +279,6 @@ export function ActionNode(props: {
   const stagger = props.stagger ?? 55;
   const count = props.count ?? 4;
   const corner = props.corner ?? 20;
-  const stroke = props.stroke ?? true;
   const n = clamp(Math.round(count), 2, 4);
   const still = stillness();
   /* [Pally] 触屏没有 hover（NSH 的 onMouseEnter 明确「never on touches」），
@@ -352,7 +354,6 @@ export function ActionNode(props: {
   const by = Math.min(ph, py + c);
 
   const put = (a: number, b: number, u: number) => a + (b - a) * u;
-  const hairline = () => `0 0 0 1px ${NOD.paneEdge}`;
   const fontUi = () => (NOD.fontUi ? { fontFamily: NOD.fontUi } : {});
 
   return (
@@ -372,88 +373,77 @@ export function ActionNode(props: {
          或离开窗口」，已经等价于原实现的包含判断；onPointerCancel 无对应项。 */
       onMouseLeave={() => on.set(false)}
     >
+      {/* 卡片 = Kit Card（default 档自带 1px 边框 + surface 影）。外层薄壳只为
+          拿 zIndex：扇形层 zIndex 0 压在卡下面，待命的圆钮藏在卡后，滑出才露头。
+          原实现悬停时卡片 1px 上浮——NSH Card 无 hoverStyle，砍（扇形展开本身
+          就是悬停反馈）；触屏开合的 onPress 挂在薄壳上。 */}
       <View
-        
         onPress={touch ? () => on.set(!on()) : undefined}
-        style={{
-          position: "relative",
-          zIndex: 1,
-          boxSizing: "border-box",
-          
-          width: 272,
-          padding: 20,
-          borderRadius: c,
-          backgroundColor: fill(),
-          
-          translate: [0, on() ? -1 : 0],
-          transitionProperty: "transform",
-          transitionDuration: 220,
-          transitionTimingFunction: "cubic-bezier(0.24, 1.34, 0.38, 1)",
-          
-          ...(stroke ? { boxShadow: hairline() } : {}),
-        }}
+        style={{ position: "relative", zIndex: 1, width: "max-content" }}
       >
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <View
-            accessibilityElementsHidden
-            
-            style={{
-              width: 30,
-              height: 30,
-              alignItems: "center",
-              justifyContent: "center",
-              borderRadius: Math.min(15, c * 0.47),
-              
-              backgroundColor: inkWash(NOD.wash),
-            }}
-          >
-            {}
-            <NodeIcons name="git-commit-horizontal" size={18} weight={2} color={onFill()} />
-          </View>
-          <Text
-            
-            style={{ fontSize: 16, fontWeight: 500, letterSpacing: -0.16, color: onFill(), ...fontUi() }}
-          >
-            {NODE}
-          </Text>
-          {}
-        </View>
-
-        <Text
-          
-          style={{ marginTop: 13, fontSize: 13, lineHeight: 19.5, color: NOD.ink3, ...fontUi() }}
-        >
-          读取讨论串，写出一份摘要，再发回它来源的那个频道。
-        </Text>
-
-        {}
-        <View
-          accessibilityElementsHidden
-          style={{ flexDirection: "row", alignItems: "center", marginTop: 16 }}
-        >
-          {CREW.map((person, i) => (
+        <KitCard width={272} padding={20} gap={14} style={{ borderRadius: c }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <View
+              accessibilityElementsHidden
+
               style={{
-                width: 24,
-                height: 24,
-                marginLeft: i ? -6 : 0,
-                borderRadius: 999,
-                overflow: "hidden",
-                
-                backgroundColor: inkWash(0.12),
-                
-                boxShadow: `0 0 0 2px ${fill()}`,
+                width: 30,
+                height: 30,
                 alignItems: "center",
                 justifyContent: "center",
+                borderRadius: Math.min(15, c * 0.47),
+
+                backgroundColor: inkWash(NOD.wash),
               }}
             >
-              <CrewFace person={person} />
+              {}
+              <NodeIcons name="git-commit-horizontal" size={18} weight={2} color={onFill()} />
             </View>
-          ))}
-          <Text style={{ marginLeft: 8, fontSize: 11, fontWeight: 500, color: NOD.ink4, ...fontUi() }}>
-            {`+${ON_STEP - CREW.length}`}
+            <Text
+
+              style={{ fontSize: 16, fontWeight: 500, letterSpacing: -0.16, color: onFill(), ...fontUi() }}
+            >
+              {NODE}
+            </Text>
+            {}
+          </View>
+
+          <Text
+
+            style={{ fontSize: 13, lineHeight: 19.5, color: NOD.ink3, ...fontUi() }}
+          >
+            读取讨论串，写出一份摘要，再发回它来源的那个频道。
           </Text>
-        </View>
+
+          {}
+          <View
+            accessibilityElementsHidden
+            style={{ flexDirection: "row", alignItems: "center" }}
+          >
+            {CREW.map((person, i) => (
+              <View
+                style={{
+                  width: 24,
+                  height: 24,
+                  marginLeft: i ? -6 : 0,
+                  borderRadius: 999,
+                  overflow: "hidden",
+
+                  backgroundColor: inkWash(0.12),
+
+                  boxShadow: `0 0 0 2px ${fill()}`,
+                  alignItems: "center",
+                  justifyContent: "center",
+                }}
+              >
+                <CrewFace person={person} />
+              </View>
+            ))}
+            <Text style={{ marginLeft: 8, fontSize: 11, fontWeight: 500, color: NOD.ink4, ...fontUi() }}>
+              {`+${ON_STEP - CREW.length}`}
+            </Text>
+          </View>
+        </KitCard>
       </View>
 
       {}
@@ -489,7 +479,11 @@ export function ActionNode(props: {
           return (
             <View
               testID={`nod-act-${a.id}`}
-              
+              /* 悬停气泡挂在外壳上（Kit StyledButton 不透传 tooltip）；
+                 收进卡后对辅助功能隐藏（套件钮没有 focusable 开关）。 */
+              tooltip={<Text style={{ fontSize: 12 }}>{a.label}</Text>}
+              accessibilityElementsHidden={!on()}
+
               style={{
                 position: "absolute",
                 top: 0,
@@ -507,33 +501,20 @@ export function ActionNode(props: {
                 scale: 0.82 + 0.18 * Math.min(clamp(p[i]() / 100, 0, 1.4), 1),
               }}
             >
-              <View
-                role="button"
-                accessibilityLabel={a.label}
-                tooltip={<Text style={{ fontSize: 12 }}>{a.label}</Text>}
-                
-                focusable={on() ? true : false}
+              {/* 钮 = Kit StyledButton：md 档 36×36 = DOT（扇形几何不动），
+                  描边档 + override 给卡底色与墨色；悬停底色 / 按压缩放 /
+                  焦点环都是套件行为，原实现手写的 160ms 缓动与 1.12 悬停放大砍掉。
+                  图标走 lead 槽喂画廊的 NodeIcons——IconsName 只收 icons-used
+                  子集（link-2 / settings-2 不在其中），不为演示扩共享注册表。 */}
+              <StyledButton
+                label={a.label}
+                lead={<NodeIcons name={a.icon} size={16} weight={2} color={onFill()} />}
+                iconOnly
+                size="md"
+                variant={3}
+                override={{ bg: fill(), hover: inkWash(0.08), pressed: inkWash(0.16), fg: onFill() }}
                 onPress={() => props.onAction?.(a.id)}
-                
-                style={{
-                  width: DOT,
-                  height: DOT,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  borderRadius: 999,
-                  backgroundColor: fill(),
-                  cursor: "pointer",
-                  ...(stroke ? { boxShadow: hairline() } : {}),
-                  transitionProperty: "transform",
-                  transitionDuration: 160,
-                  transitionTimingFunction: "cubic-bezier(0.24, 1.34, 0.38, 1)",
-                }}
-                
-                hoverStyle={{ scale: 1.12 }}
-              >
-                {}
-                <NodeIcons name={a.icon} size={16} weight={2} color={onFill()} />
-              </View>
+              />
             </View>
           );
         })}

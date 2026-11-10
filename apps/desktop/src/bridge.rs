@@ -41,6 +41,7 @@ pub fn register(components: &nsh_platform_macos::Components) {
             let login_gen = Arc::new(AtomicU64::new(0));
             let login_url = Arc::new(std::sync::Mutex::new(None::<String>));
             spawn_poll(ctx.clone(), Arc::clone(&stop));
+            spawn_browser_poll(ctx.clone(), Arc::clone(&stop));
             Box::new(PallyBridge {
                 ctx,
                 view,
@@ -309,6 +310,136 @@ impl NativeComponent for PallyBridge {
                         Err(e) => eprintln!("pally: 读取模型列表失败：{e}"),
                     }
                 });
+            }
+            // 按天用量（灵动岛热力图）：模块按需拉取（不进 2s 快照），回带
+            // botId 供模块核对归属（切助理不串台）。query 值只可能是 uid 与数字。
+            "usageDaily" => {
+                let bot_id = args["botId"].as_str().unwrap_or("").to_string();
+                let days = args["days"].as_u64().unwrap_or(105).clamp(1, 3650);
+                let ctx = self.ctx.clone();
+                std::thread::spawn(move || {
+                    let done =
+                        |ok: bool, bot_id: &str, data: serde_json::Value, error: Option<String>| {
+                            let payload =
+                                json!({ "ok": ok, "botId": bot_id, "data": data, "error": error });
+                            ctx.emit("usageDaily", serde_json::Value::String(payload.to_string()));
+                        };
+                    let Ok(ep) = ipc::Endpoint::discover() else {
+                        done(
+                            false,
+                            &bot_id,
+                            serde_json::Value::Null,
+                            Some("pally CLI 未运行".into()),
+                        );
+                        return;
+                    };
+                    let mut path = format!("/v1/usage/daily?days={days}");
+                    if !bot_id.is_empty() {
+                        path.push_str(&format!(
+                            "&bot={}",
+                            bot_id
+                                .bytes()
+                                .map(|b| {
+                                    if b.is_ascii_alphanumeric()
+                                        || b == b'-'
+                                        || b == b'_'
+                                        || b == b'.'
+                                    {
+                                        char::from(b).to_string()
+                                    } else {
+                                        format!("%{b:02X}")
+                                    }
+                                })
+                                .collect::<String>()
+                        ));
+                    }
+                    match ipc::request(&ep, "GET", &path, None, false) {
+                        Ok(resp) => done(true, &bot_id, resp["data"].clone(), None),
+                        Err(e) => done(false, &bot_id, serde_json::Value::Null, Some(e)),
+                    }
+                });
+            }
+            // 助理 Soul（P1.26）：读（GET /v1/soul）与写（POST /v1/soul/set）。
+            // 编辑器先 get 拿最新全文（模型的 soul_note 追加只落在 CLI 侧），
+            // 保存走 set；结果统一 emit `soulResult`（带 botId 供模块核对归属）。
+            "soulGet" | "soulSet" => {
+                let is_set = name == "soulSet";
+                let bot_id = args["botId"].as_str().unwrap_or("").to_string();
+                let content = args["content"].as_str().unwrap_or("").to_string();
+                let ctx = self.ctx.clone();
+                std::thread::spawn(move || {
+                    let done = |ok: bool,
+                                bot_id: &str,
+                                content: serde_json::Value,
+                                error: Option<String>| {
+                        let payload = json!({
+                            "ok": ok, "botId": bot_id, "content": content, "error": error
+                        });
+                        ctx.emit("soulResult", serde_json::Value::String(payload.to_string()));
+                    };
+                    if bot_id.is_empty() {
+                        done(
+                            false,
+                            &bot_id,
+                            serde_json::Value::Null,
+                            Some("缺少 botId".into()),
+                        );
+                        return;
+                    }
+                    let Ok(ep) = ipc::Endpoint::discover() else {
+                        done(
+                            false,
+                            &bot_id,
+                            serde_json::Value::Null,
+                            Some("pally CLI 未运行".into()),
+                        );
+                        return;
+                    };
+                    let encoded: String = bot_id
+                        .bytes()
+                        .map(|b| {
+                            if b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.' {
+                                char::from(b).to_string()
+                            } else {
+                                format!("%{b:02X}")
+                            }
+                        })
+                        .collect();
+                    if is_set {
+                        let body = json!({ "bot": bot_id, "content": content });
+                        match ipc::request(&ep, "POST", "/v1/soul/set", Some(&body), false) {
+                            Ok(_) => done(true, &bot_id, serde_json::Value::Null, None),
+                            Err(e) => done(false, &bot_id, serde_json::Value::Null, Some(e)),
+                        }
+                    } else {
+                        match ipc::request(
+                            &ep,
+                            "GET",
+                            &format!("/v1/soul?bot={encoded}"),
+                            None,
+                            false,
+                        ) {
+                            Ok(resp) => done(true, &bot_id, resp["data"]["content"].clone(), None),
+                            Err(e) => done(false, &bot_id, serde_json::Value::Null, Some(e)),
+                        }
+                    }
+                });
+            }
+            // 浏览器画中画（ADR-0027）：模块发「此刻想要哪几个会话」的全量意图
+            // （面板开着且停在本机页 = 空 = 全收起），宿主 diff 现开浮窗逐个建/关。
+            // 命令在主线程到达：pip::sync 直接在主线程建窗（AppKit 纪律）。
+            "browserPip" => {
+                let mut want: Vec<(String, String)> = Vec::new();
+                if let Some(rows) = args["sessions"].as_array() {
+                    for row in rows {
+                        let Some(name) = row["name"].as_str().map(str::to_string) else {
+                            continue;
+                        };
+                        let label = row["label"].as_str().unwrap_or("").to_string();
+                        want.push((name, label));
+                    }
+                }
+                crate::pip::sync(want, self.ctx.clone());
             }
             "modelImportApply" => {
                 let Some(id) = args["id"].as_str().map(str::to_string) else {
@@ -750,6 +881,10 @@ impl NativeComponent for PallyBridge {
                     "mcp.save" => ("POST", "/v1/mcp/server/save".into()),
                     "mcp.remove" => ("POST", "/v1/mcp/server/remove".into()),
                     "mcp.test" => ("POST", "/v1/mcp/test".into()),
+                    // 浏览器（agent-browser）启用块：装没装 + 版本。
+                    "browser.status" => ("GET", "/v1/browser/status".into()),
+                    // 桌面（agent-desktop）启用块：装没装 + 版本 + 两个 macOS 权限。
+                    "desktop.status" => ("GET", "/v1/desktop/status".into()),
                     "skills.list" => ("GET", "/v1/skills".into()),
                     "skills.save" => ("POST", "/v1/skills/save".into()),
                     "skills.remove" => ("POST", "/v1/skills/remove".into()),
@@ -1026,6 +1161,78 @@ fn spawn_poll(ctx: ComponentContext, stop: Arc<AtomicBool>) {
                 POLL_BACKOFF_MAX
             };
             std::thread::sleep(interval);
+        }
+    });
+}
+
+// ---------- 浏览器观察面（ADR-0027）----------
+
+/// 浏览器会话的轮询节奏：有会话 1s（面板画面 / 画中画的换图依据），
+/// 空转（未装 agent-browser / 没开会话）降到 3s。快照线程的 2s 节奏
+/// 不动——这条是独立的轻线程，只拉一个小 JSON。
+const BROWSER_POLL: std::time::Duration = std::time::Duration::from_secs(1);
+const BROWSER_POLL_IDLE: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// 独立轮询 CLI 的 `/v1/browser/sessions` + `/v1/desktop/sessions`（ADR-0029 /
+/// ADR-0030 双观察面，合并成一个列表），变化才 emit `browserSessions`
+/// （载荷是「路径 + 序号」的小 JSON，**帧字节不过桥**——面板屏幕卡与画中画
+/// 都按 `frame_path` 直接读 CLI 落盘的文件）。
+fn spawn_browser_poll(ctx: ComponentContext, stop: Arc<AtomicBool>) {
+    std::thread::spawn(move || {
+        let mut last = String::new();
+        let mut ep_cache: Option<(std::time::SystemTime, ipc::Endpoint)> = None;
+        loop {
+            if stop.load(Ordering::Relaxed) {
+                break;
+            }
+            // 发现文件只在 serve 启停时变化：按 mtime 缓存（快照线程同款）。
+            let mtime = mtime_of_ipc_json();
+            let cached = ep_cache.take();
+            let mut ep = match (cached, mtime) {
+                (Some((t, ep)), Some(now)) if t == now => Some(ep),
+                _ => None,
+            };
+            if ep.is_none() {
+                ep = ipc::Endpoint::discover().ok();
+            }
+            if let Some(ep) = ep {
+                if let Some(t) = mtime {
+                    ep_cache = Some((t, ep.clone()));
+                }
+                let browser = ipc::request(&ep, "GET", "/v1/browser/sessions", None, false);
+                match browser {
+                    Ok(resp) => {
+                        let mut rows: Vec<serde_json::Value> = resp["data"]["sessions"]
+                            .as_array()
+                            .cloned()
+                            .unwrap_or_default();
+                        // 桌面源拉不到就空数组，不拖垮浏览器源。
+                        if let Ok(d) = ipc::request(&ep, "GET", "/v1/desktop/sessions", None, false)
+                        {
+                            if let Some(arr) = d["data"]["sessions"].as_array().cloned() {
+                                rows.extend(arr);
+                            }
+                        }
+                        rows.sort_by_key(|r| {
+                            std::cmp::Reverse(r["updated_at"].as_i64().unwrap_or(0))
+                        });
+                        let payload = serde_json::json!({ "sessions": rows }).to_string();
+                        if payload != last {
+                            ctx.emit(
+                                "browserSessions",
+                                serde_json::Value::String(payload.clone()),
+                            );
+                            last = payload;
+                        }
+                        std::thread::sleep(BROWSER_POLL);
+                        continue;
+                    }
+                    Err(_) => {
+                        ep_cache = None; // serve 可能换了端口，下轮重发现
+                    }
+                }
+            }
+            std::thread::sleep(BROWSER_POLL_IDLE);
         }
     });
 }

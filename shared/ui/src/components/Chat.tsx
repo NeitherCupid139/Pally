@@ -24,15 +24,13 @@ import { type Bot } from "../data"
 import { KitPopover, StyledButton } from "../../../components/src/kit/kit"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { MenuBody } from "../../../components/src/kit/kit-navigation"
-import { bridgeCommand, bridgeStatus, liveTasks, type LiveTask } from "../bridge"
-import { requestTaskDetail, taskDetail, taskDetailLoading, voiceResult } from "../bridge"
+import { bridgeCommand, bridgeStatus, liveTasks } from "../bridge"
+import { voiceResult } from "../bridge"
 import { parseCliTaskTitle } from "./Tasks"
-import TaskDetailPage from "./TaskDetailPage"
-import TaskList from "./TaskList"
-import ToolRun from "./ToolRun"
 import { STATUS } from "../theme"
 import { FOCUS_RING, MOTION_FEEDBACK, loopValue } from "../../../components/src/kit/motion"
 import Avatar from "./Avatar"
+import UsageHeatmap from "./UsageHeatmap"
 import { Icons } from "../../../components/src/Icons"
 import MessageView, { Typing, type Actions } from "./Messages"
 
@@ -603,12 +601,13 @@ export default function Chat(props: {
     return () => clearTimeout(t)
   })
 
-  const st = () => STATUS[props.typing() ? "working" : "idle"]
+  // 离线优先于 typing：桥掉线后 typing 是冻结的旧值，不可信。
+  const st = () =>
+    STATUS[bridgeStatus() !== "online" ? "offline" : props.typing() ? "working" : "idle"]
 
-  // 顶部助理区 = 灵动岛：紧凑态显示助理与状态，点开展成当前任务 + 执行记录。
+  // 顶部助理区 = 灵动岛：紧凑态显示助理与状态，点开展成用量热力图。
+  // （「当前任务 + 执行记录」已迁右侧面板「本机」页，2026-11-10 人工指示。）
   const islandOpen = signal(false)
-  /** 点击任务行打开的任务详情（null = 关闭）。 */
-  const detailTarget = signal<LiveTask | null>(null)
   /** 该助理名下的 CLI 任务（按标题 `bot:<id>:` 前缀归属），最近更新的在前。 */
   const botTasks = () => {
     const bid = bot().id
@@ -619,11 +618,6 @@ export default function Chat(props: {
   const activeTask = () => botTasks().find((t) => ACTIVE_TASK_STATES.includes(t.state)) ?? null
   /** 头像表情的驱动状态：正在跑的任务优先，否则最近一次任务（完成 / 失败会停在对应表情），都没有 = 空闲。 */
   const botState = () => activeTask()?.state ?? botTasks()[0]?.state ?? "idle"
-  /** 打开任务详情：先收起灵动岛，避免浮层盖住抽屉。 */
-  const openTaskDetail = (t: LiveTask) => {
-    islandOpen.set(false)
-    detailTarget.set(t)
-  }
 
   /* 岛的尺寸弹簧：NSH 的原生 spring 绑不了 width / height / borderRadius，
      这里按画廊 DynamicIsland 的口径在 JS 里逐帧积分（同一组系数驱动三个数）。 */
@@ -633,9 +627,9 @@ export default function Chat(props: {
   const ISLAND_OPEN_R = 26
   const textW = (s: string) =>
     Array.from(s).reduce((n, ch) => n + (/[\x00-\x7F]/.test(ch) ? 8.5 : 15), 0)
-  const compactW = () => Math.min(240, Math.max(140, 76 + textW(bot().name)))
-  const openW = () => Math.min(440, windowSize().width - 24)
-  const openH = () => Math.min(360, windowSize().height * 0.55)
+  const compactW = () => Math.min(264, Math.max(164, 92 + textW(bot().name)))
+  const openW = () => Math.min(292, windowSize().width - 24)
+  const openH = () => Math.min(248, windowSize().height * 0.55)
   const islandFrame = signal(performance.now())
   const islandShape = {
     w: compactW(),
@@ -715,39 +709,6 @@ export default function Chat(props: {
     islandOpen.set(false)
     wakeIsland()
   })
-  const activeTasks = () => {
-    const a = activeTask()
-    return a ? [a] : []
-  }
-  /** 执行记录的来源任务：正在跑的任务优先，否则最近一次任务。 */
-  const traceTask = () => activeTask() ?? botTasks()[0] ?? null
-  /** 灵动岛「当前任务」的行：活跃任务优先；空闲时留最近一条，好让终态徽标可见。 */
-  const islandTasks = () => {
-    const a = activeTasks()
-    return a.length > 0 ? a : botTasks().slice(0, 1)
-  }
-  /** 只认当前记录任务的详情，避免与任务详情页的 `taskDetail` 串台。 */
-  const traceEvents = computed(() => {
-    const d = taskDetail()
-    const t = traceTask()
-    return d && t && d.task && d.task.id === t.id ? d.events : []
-  })
-  const traceLoading = () => taskDetailLoading() && traceEvents().length === 0
-  let traceRequestedId = ""
-  effect(() => {
-    if (!islandOpen()) {
-      traceRequestedId = ""
-      return
-    }
-    const t = traceTask()
-    if (!t) return
-    // 开岛 / 换任务 / 任务仍在推进时刷新；同任务的终态只拉一次。
-    if (t.id !== traceRequestedId || ACTIVE_TASK_STATES.includes(t.state)) {
-      traceRequestedId = t.id
-      requestTaskDetail(t.id)
-    }
-  })
-
   /** 紧凑态：头像 + 名字 + 状态灯。 */
   const islandCompact = () => (
     <View
@@ -770,7 +731,7 @@ export default function Chat(props: {
     </View>
   )
 
-  /** 展开态：当前任务 + 执行记录（工具与 MCP 调用、等待确认）。 */
+  /** 展开态：头部（头像 / 名字 / 状态 / 收起）+ 用量热力图（Token / 活跃度 / 上下文）。 */
   const islandExpanded = () => (
     <View
       style={{
@@ -792,47 +753,7 @@ export default function Chat(props: {
         <StyledButton label="收起" icon="chevron-up" iconOnly variant={2} size="sm" onPress={closeIsland} />
       </View>
 
-      <If
-        when={islandTasks().length > 0}
-        else={
-          <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
-            当前空闲，没有正在执行的任务。
-          </Text>
-        }
-      >
-        <TaskList
-          tasks={islandTasks}
-          title={(t) => parseCliTaskTitle(t.title).text || t.title}
-          onOpen={openTaskDetail}
-        />
-      </If>
-
-      <View style={{ flex: 1, minHeight: 0, gap: 6 }}>
-        <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
-          <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>执行记录</Text>
-          <If when={!!traceTask()}>
-            <Text style={{ numberOfLines: 1, flex: 1, fontSize: 11, color: "rgba(0,0,0,0.35)" }}>
-              {parseCliTaskTitle(traceTask()!.title).text || traceTask()!.title}
-            </Text>
-          </If>
-        </View>
-        <ScrollShadow
-          style={{ flex: 1, minHeight: 0 }}
-          edge="#fff"
-          contentStyle={{ paddingRight: 2 }}
-        >
-          <If
-            when={!!traceTask()}
-            else={
-              <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.4)", paddingVertical: 6 }}>
-                还没有任务记录。
-              </Text>
-            }
-          >
-            <ToolRun events={traceEvents} loading={traceLoading} />
-          </If>
-        </ScrollShadow>
-      </View>
+      <UsageHeatmap botId={() => bot().id} active={() => islandOpen()} />
     </View>
   )
 
@@ -905,7 +826,7 @@ export default function Chat(props: {
               accessibilityLabel={
                 islandOpen()
                   ? `${bot().name} 的动态`
-                  : `${bot().name}，当前状态：${st().label}，点击查看当前任务与执行记录`
+                  : `${bot().name}，当前状态：${st().label}，点击查看用量与上下文`
               }
               onPress={islandOpen() ? undefined : () => islandOpen.set(true)}
               style={{
@@ -944,18 +865,21 @@ export default function Chat(props: {
             </View>
           </View>
 
-          {/* 右：打开/收起右侧工作面板（推到最右） */}
+          {/* 右：打开右侧工作面板（推到最右）。面板开着时这枚入口钮消失
+              （人工指示 2026-11-10），收起走面板自己的「关闭」钮。 */}
           <View style={{ flex: 1 }} />
-          <View style={{ zIndex: 10 }}>
-            <StyledButton
-              label={props.sideOpen() ? "收起右侧面板" : "打开右侧面板"}
-              icon="panel-right"
-              iconOnly
-              variant={props.sideOpen() ? 2 : 3}
-              size="lg"
-              onPress={props.onSidePanel}
-            />
-          </View>
+          <If when={!props.sideOpen()}>
+            <View style={{ zIndex: 10 }}>
+              <StyledButton
+                label="打开右侧面板"
+                icon="panel-right"
+                iconOnly
+                variant={3}
+                size="lg"
+                onPress={props.onSidePanel}
+              />
+            </View>
+          </If>
         </View>
       </View>
 
@@ -1033,9 +957,6 @@ export default function Chat(props: {
           </View>
         </View>
       </View>
-
-      {/* 任务详情页：点击弹层里的任务行推入（铺满本列，返回回到同一会话） */}
-      <TaskDetailPage target={() => detailTarget()} onClose={() => detailTarget.set(null)} />
     </View>
     </If>
   )

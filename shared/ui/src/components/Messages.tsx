@@ -617,11 +617,14 @@ function BotView(props: {
       <View style={{ width: "78%", maxWidth: 620, minWidth: 0, alignItems: "flex-start", gap: 4 }}>
         <View
           style={{
+            // 宽度必须由父列给定：Markdown TextView 没有固有宽度，只给
+            // maxWidth / minWidth 会让「气泡按内容、内容按气泡」互相等待，
+            // 长回复被压成极窄一条（2026-11-10 人工报）。父列已有 78% / 620
+            // 封顶，这里占满即可；CoreText 也只有在确定宽度下才硬断长 URL。
+            width: "100%",
             maxWidth: "100%",
             minWidth: 0,
             flexShrink: 1,
-            // 宽度必须封顶：CoreText 只在拿到确定宽度时才硬断长 URL / 长路径，
-            // 内容把气泡顶开时反而只会被 overflow 裁掉。
             overflow: "hidden",
             borderRadius: 20,
             borderTopLeftRadius: 6,

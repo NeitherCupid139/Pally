@@ -2,6 +2,7 @@
 // 动效契约在 `shared/components/src/kit/motion.ts`（依赖方向见 COMPAT C-65）。
 import type { ViewStyle } from "nsh"
 import { MOTION_FEEDBACK } from "../../components/src/kit/motion"
+import { T } from "../../components/src/kit/kit"
 
 export {
   MOTION_FEEDBACK, MOTION_COLOR, MOTION_REVEAL, FOCUS_RING,
@@ -27,11 +28,13 @@ export const glass: ViewStyle = {
 }
 
 
-/** 状态点（Chat 的 STATUS 表）：只在「空闲 / 工作中」之间取值——
- *  工作中来自真实 CLI 任务信号（typing），没有别的状态源。 */
+/** 状态点（Chat 的 STATUS 表）：空闲=绿、工作中=黄、离线=红。
+ *  状态源：工作中来自任务信号（typing），离线来自桥快照/心跳停转（bridgeStatus）。
+ *  色值取 kit 语义色（success/warning/danger），小圆点在浅底上仍可辨。 */
 export const STATUS = {
-  idle: { label: "空闲", color: "rgba(0,0,0,0.25)" },
-  working: { label: "工作中", color: "#2F6BEA" },
+  idle: { label: "空闲", color: T.success },
+  working: { label: "工作中", color: T.warning },
+  offline: { label: "离线", color: T.danger },
 } as const
 
 /* ---------- 侧栏背景主题 ---------- */

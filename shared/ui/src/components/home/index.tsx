@@ -200,15 +200,18 @@ export default function Home(props: {
             paddingHorizontal: 8,
           }}
         >
-          {/* 打开/收起右侧工作面板 */}
-          <StyledButton
-            label={props.sideOpen() ? "收起右侧面板" : "打开右侧面板"}
-            icon="panel-right"
-            iconOnly
-            variant={props.sideOpen() ? 2 : 3}
-            size="lg"
-            onPress={props.onSidePanel}
-          />
+          {/* 打开右侧工作面板；面板开着时消失（人工指示 2026-11-10，与对话页同款），
+              收起走面板自己的「关闭」钮。 */}
+          <If when={!props.sideOpen()}>
+            <StyledButton
+              label="打开右侧面板"
+              icon="panel-right"
+              iconOnly
+              variant={3}
+              size="lg"
+              onPress={props.onSidePanel}
+            />
+          </If>
         </View>
       </View>
     <ScrollShadow

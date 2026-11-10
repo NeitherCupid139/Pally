@@ -21,10 +21,11 @@ import FacePicker from "./FacePicker"
 
 export default function NewBotDialog(props: {
   onClose: () => void
-  onCreate: (b: { name: string; desc: string; look: Look }) => void
+  onCreate: (b: { name: string; desc: string; look: Look; soul?: string }) => void
 }) {
   const name = signal("")
   const desc = signal("")
+  const soul = signal("")
   const face = signal<FaceId>(DEFAULT_LOOK.face)
   /** 表单内容实测高度（含内容内边距），用于给滚动视口定尺寸。 */
   const contentH = signal(0)
@@ -41,6 +42,7 @@ export default function NewBotDialog(props: {
       name: name().trim(),
       desc: desc().trim(),
       look: { face: face(), expression: DEFAULT_LOOK.expression },
+      soul: soul().trim() || undefined,
     })
   }
 
@@ -125,6 +127,15 @@ export default function NewBotDialog(props: {
             value={() => desc()}
             onChange={(next) => desc.set(next)}
             placeholder="用一两句话描述这份工作"
+          />
+        </View>
+        <View style={{ marginTop: 16, gap: 6 }}>
+          <FieldLabel>Soul（人格底稿，可留空）</FieldLabel>
+          <KitInput
+            multiline
+            value={() => soul()}
+            onChange={(next) => soul.set(next)}
+            placeholder="它是个什么样的助理？说话风格、做事习惯、你希望它记住的原则——之后还能在设置里改，它自己也会随着你的反馈调整"
           />
         </View>
 

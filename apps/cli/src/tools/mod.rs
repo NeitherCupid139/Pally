@@ -28,10 +28,12 @@ use crate::util::now_ms;
 pub mod calendar;
 pub mod health;
 pub mod mail;
+pub mod memory;
 pub mod music;
 pub mod notes;
 pub mod photos;
 pub mod reminders;
+pub mod soul;
 pub mod spend;
 
 /// 工具的元信息（注册表里存的东西）。
@@ -127,6 +129,7 @@ impl Registry {
             "write" | "edit" => Risk::R1,
             "mood_check" | "heart_rate_check" | "sleep_check" => Risk::R1, // 本库健康样本只读：与 connector.read 同级
             "spend_log" | "spend_summary" => Risk::R1, // 本库账本读写：R1，与 BASE_RULES spend.* 同级
+            "memory_save" | "memory_search" | "memory_delete" => Risk::R1, // 本库长期记忆读写：与 BASE_RULES memory.* 同级
             "health_import" => Risk::R1, // 本库健康样本写：与 BASE_RULES `health.write` 同级
             // Apple 本机连接器读（照片 / 音乐 / 备忘录 / 提醒 / 日历）：映射
             // `connector.read`（R1 自动放行留审计）。只读元数据，不取图像 /
@@ -634,6 +637,11 @@ pub fn tool_action(tool: &str) -> String {
         "calendar_add" => "calendar.write",
         "spend_log" => "spend.log",
         "spend_summary" => "spend.read",
+        // 长期记忆（P1.23）：本库读写，R1 自动放行留审计。
+        "memory_save" | "memory_delete" => "memory.write",
+        "memory_search" => "memory.read",
+        // Soul 自我追加（P1.26）：本库人格底稿，R1 自动放行留审计。
+        "soul_note" => "soul.write",
         "health_import" => "health.write",
         // 外部 MCP 工具统一按一类判风险（宿主不知道它到底能干什么）。
         other if other.starts_with("mcp__") => "mcp.call",

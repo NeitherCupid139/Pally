@@ -152,6 +152,8 @@ pub fn is_expired(&self, now: i64) -> bool {
 | `shell.exec` | **R2** | 任意命令，默认逐次确认 |
 | `connector.read` | R1 | 连接器读 |
 | `weather.read` | R1 | 按需取天气（只读 GET；城市名发往 open-meteo.com，免 Key，无后台轮询） |
+| `memory.read` / `memory.write` | R1 | 长期记忆读 / 写删（本库 `memories` 表，模型主动存取，自动放行留审计） |
+| `soul.write` | R1 | Soul 自我追加（本库人格底稿，模型经 `soul_note` 自我调整，append-only） |
 | `connector.write` | R2 | 连接器写 |
 | `mcp.call` | R2 | 外部 MCP 工具，宿主不可知其副作用 |
 | `net.share` | R2 | 对外共享 |
@@ -164,14 +166,14 @@ pub fn is_expired(&self, now: i64) -> bool {
 
 工具名到动作类别的映射（`tools::tool_action`）：`read`→`fs.read`、`ls`→`fs.list`、`grep`→`fs.grep`、
 `find`→`fs.find`、`write`→`fs.write`、`edit`→`fs.edit`、`bash`→`shell.exec`、
-`photos_recent`/`music_now_playing`/`notes_list`/`reminders_list`/`calendar_today`/`mood_check`/`heart_rate_check`/`sleep_check`→`connector.read`、`reminder_add`→`connector.write`、`calendar_add`→`calendar.write`、`spend_log`→`spend.log`、`spend_summary`→`spend.read`、`health_import`→`health.write`、`mcp__*`→`mcp.call`，其余工具名即动作类别。
+`photos_recent`/`music_now_playing`/`notes_list`/`reminders_list`/`calendar_today`/`mood_check`/`heart_rate_check`/`sleep_check`→`connector.read`、`reminder_add`→`connector.write`、`calendar_add`→`calendar.write`、`spend_log`→`spend.log`、`spend_summary`→`spend.read`、`health_import`→`health.write`、`memory_save`/`memory_delete`→`memory.write`、`memory_search`→`memory.read`、`soul_note`→`soul.write`、`mcp__*`→`mcp.call`，其余工具名即动作类别。`soul_note` 是**任务级**工具（构造时钉住当前助理，不在全局 `Registry`），但同样经 `GuardedRunner` 过全部策略管线。
 
 三个必须知道的口径问题：
 
 1. **`shell.exec` 是 R2。** 任意命令不是「可逆本地操作」，也不属于「高影响副作用」；命中敏感 /
    不可逆标记时才上调 R3。`pally policy show` 的文案与此一致，判定永远以 `BASE_RULES` + 上调为准。
 2. `Registry` 按工具名推导 `declared_risk`（`read`/`ls`/`grep`/`find`/`mail_list`/`mail_read` = R0，
-   `write`/`edit`/`photos_recent`/`music_now_playing`/`notes_list`/`reminders_list`/`calendar_today`/`mood_check`/`heart_rate_check`/`sleep_check`/`spend_log`/`spend_summary`/`health_import` = R1，`bash`/`mail_send`/`reminder_add`/`calendar_add` = R2，其余 = R1），它是判定的**下限**，只能抬不能压，详见 §4.4。
+   `write`/`edit`/`photos_recent`/`music_now_playing`/`notes_list`/`reminders_list`/`calendar_today`/`mood_check`/`heart_rate_check`/`sleep_check`/`spend_log`/`spend_summary`/`health_import`/`memory_save`/`memory_search`/`memory_delete`/`soul_note` = R1，`bash`/`mail_send`/`reminder_add`/`calendar_add` = R2，其余 = R1），它是判定的**下限**，只能抬不能压，详见 §4.4。
 3. 前缀匹配意味着**新增动作必须显式分级**：任何以 `fs.read` 开头的新动作都会被当成 R0，
    任何以 `audit.` 开头的新动作同理。新增工具或动作类别时，先补 `BASE_RULES` 再加工具。
 
@@ -400,6 +402,8 @@ hash       = SHA-256( action ‖ 0x00 ‖ resource ‖ 0x00 ‖ normalized )  //
 | `model.import.scan` / `apply` | 读取他工具配置中的密钥并写入 Keychain | 不经过 Policy | `NativeOnly`（`scan` 同样强制） |
 | `import.scan` / `apply` | 读取他 agent 的技能与 MCP 配置（含密钥），写本机技能软连接 / `mcp.json` | 不经过 Policy | `NativeOnly`（`scan` 同样强制；扫描结果不含密钥值） |
 | `model.profiles` | 读自己实例的模型建档（全局默认 + 各助理可指派的清单） | 不经过 Policy | 仅会话鉴权，**不要求**原生头（均不含密钥） |
+| `browser.status` / `browser.sessions` | agent-browser 观察面只读事实（ADR-0029：装没装、活跃会话、最新帧路径） | 不经过 Policy（浏览器**操作**走 agent-browser MCP server，`mcp.call` R2 逐次审批）；帧只落本机 `data_dir`，不进日志与审计正文 | 仅会话鉴权，**不要求**原生头 |
+| `desktop.status` / `desktop.sessions` | agent-desktop 观察面只读事实（ADR-0030：装没装、macOS 辅助功能/屏幕录制权限、活跃目标与最新帧路径） | 不经过 Policy（桌面**操作**走 agent-desktop MCP server，`mcp.call` R2 逐次审批）；目标来自 MCP 客户层瞬时通报不落盘；帧只落本机 `data_dir` | 仅会话鉴权，**不要求**原生头 |
 | `federation.send` / `share` / `mark-read` | 对外共享与投递 | 授权判定在 `federation::authorize_share`（§9），不经过 Policy | `NativeOnly` |
 | `approval.list` / `secret.status` / `federation.inbox` / `peers` / `device.heartbeat` | 只读：审批元数据、密钥「是否配置 + 长度 + 后端」、收件箱、对端清单 | 不改变任何状态 | 仅会话鉴权，**不要求**原生头 |
 | `federation.deliver` | 接收对端信封 | 不依赖 IPC token：验投递证明（发送方签名） | 投递证明校验 |

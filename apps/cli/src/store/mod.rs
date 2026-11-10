@@ -340,6 +340,31 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX IF NOT EXISTS idx_notifications_pending
         ON notifications(ack_at, created_at);
     "#,
+    // v21：助理长期记忆（用户级，跨助理共享）。记忆是模型在对话里主动存下的
+    // 事实 / 偏好（内容由 AGENT_RULES 引导，不是对话正文落库）；哪次任务存的
+    // 由任务事件（工具调用带 args）溯源，表里不重复存。检索用 LIKE 子串——
+    // FTS5 unicode61 把连续中文当整句一个 token，中文查不回；个人记忆库
+    // （千条内）LIKE 全表扫描无感。
+    // shortcut: LIKE 子串 + 不分助理域；记忆量大或需要按助理隔离时再上
+    // FTS5 trigram / bot 列。
+    r#"
+    CREATE TABLE IF NOT EXISTS memories (
+        id         TEXT PRIMARY KEY,
+        content    TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+    );
+    "#,
+    // v22：助理 Soul（P1.26）——按助理的人格底稿（OpenClaw SOUL.md /
+    // Letta core-memory 的本库化）。真源在 CLI：模型经 soul_note 自我追加
+    // （自进化），用户经 /v1/soul/set 编辑；run 时按任务标题前缀归属注入提示词。
+    r#"
+    CREATE TABLE IF NOT EXISTS souls (
+        bot_id     TEXT PRIMARY KEY,
+        content    TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+    );
+    "#,
 ];
 
 /// 一条待投递通知（桌面 feed）。不含正文/密钥。
@@ -646,6 +671,35 @@ pub struct FederationRule {
     pub mode: String,
     pub expires_at: i64,
     pub revoked_at: Option<i64>,
+}
+
+/// 用量按天行（`usage_daily`）：一个本地自然日的聚合（含今天在内的窗口里，
+/// 没有调用的日子不出行）。
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct UsageDaily {
+    /// 本地日期 `YYYY-MM-DD`。
+    pub date: String,
+    pub calls: u64,
+    pub tokens: i64,
+    pub cost_usd: f64,
+}
+
+/// 单次调用的上下文快照（`usage_context_recent` 行）：prompt 侧 token 数
+/// （input + cache_read + cache_write ≈ 该次调用时的对话上下文）。
+pub struct UsageContextRow {
+    pub context_tokens: i64,
+    pub model: String,
+    pub created_at: i64,
+}
+
+/// 一条长期记忆（v21 `memories` 行）。用户级，跨助理共享；内容是模型主动
+/// 存下的事实 / 偏好，不是对话正文。
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct MemoryRow {
+    pub id: String,
+    pub content: String,
+    pub created_at: i64,
+    pub updated_at: i64,
 }
 
 /// 用量汇总行（`usage_summary`）：按 provider+model 聚合。
@@ -2209,6 +2263,189 @@ impl Store {
                 .collect::<std::result::Result<Vec<_>, _>>()?;
             Ok(rows)
         })
+    }
+
+    /// 用量按本地自然日聚合，`since_ms` 之后，日期升序。`title_prefix` 给定时
+    /// 只算标题以它开头的任务（助理归属 = `bot:<id>:` 前缀）；前缀比较用
+    /// `substr` 而不是 `LIKE`——助理 id 里的 `%` / `_` 不该被当成通配符。
+    pub fn usage_daily(
+        &self,
+        since_ms: i64,
+        title_prefix: Option<&str>,
+    ) -> Result<Vec<UsageDaily>> {
+        self.with(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT date(u.created_at / 1000, 'unixepoch', 'localtime') AS day,
+                        COUNT(*), SUM(u.total_tokens), SUM(u.cost_usd)
+                 FROM usage_records u
+                 LEFT JOIN tasks t ON t.id = u.task_id
+                 WHERE u.created_at >= ?1
+                   AND (?2 IS NULL OR substr(t.title, 1, length(?2)) = ?2)
+                 GROUP BY day ORDER BY day ASC",
+            )?;
+            let rows = stmt
+                .query_map(params![since_ms, title_prefix], |r| {
+                    Ok(UsageDaily {
+                        date: r.get(0)?,
+                        calls: r.get::<_, i64>(1)? as u64,
+                        tokens: r.get(2)?,
+                        cost_usd: r.get(3)?,
+                    })
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+    }
+
+    /// 某助理（或全部任务）最近 N 次调用的上下文 token（新 → 旧）。
+    /// 上下文 = `input + cache_read + cache_write`（prompt 侧总量，即该次调用
+    /// 时对话已占用的上下文）；只认数字，不落正文（NFR-PRIV-1）。
+    pub fn usage_context_recent(
+        &self,
+        limit: u32,
+        title_prefix: Option<&str>,
+    ) -> Result<Vec<UsageContextRow>> {
+        self.with(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT u.input_tokens + u.cache_read + u.cache_write, u.model, u.created_at
+                 FROM usage_records u
+                 LEFT JOIN tasks t ON t.id = u.task_id
+                 WHERE (?2 IS NULL OR substr(t.title, 1, length(?2)) = ?2)
+                 ORDER BY u.created_at DESC LIMIT ?1",
+            )?;
+            let rows = stmt
+                .query_map(params![limit, title_prefix], |r| {
+                    Ok(UsageContextRow {
+                        context_tokens: r.get(0)?,
+                        model: r.get(1)?,
+                        created_at: r.get(2)?,
+                    })
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+    }
+
+    // ---------- 长期记忆（v21：用户级，跨助理共享）----------
+
+    /// 存一条记忆。同内容已存在 → 只刷新 `updated_at`（幂等），否则新建。
+    /// 返回 `(id, 是否新建)`。
+    pub fn memory_save(&self, content: &str) -> Result<(String, bool)> {
+        let content = content.trim();
+        if content.is_empty() {
+            return Err(Error::store("记忆内容为空"));
+        }
+        self.with(|conn| {
+            let now = crate::util::now_ms();
+            let existing: Option<String> = conn
+                .query_row(
+                    "SELECT id FROM memories WHERE content = ?1",
+                    params![content],
+                    |r| r.get(0),
+                )
+                .ok();
+            if let Some(id) = existing {
+                conn.execute(
+                    "UPDATE memories SET updated_at = ?2 WHERE id = ?1",
+                    params![id, now],
+                )?;
+                return Ok((id, false));
+            }
+            let id = uuid::Uuid::now_v7().to_string();
+            conn.execute(
+                "INSERT INTO memories (id, content, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?3)",
+                params![id, content, now],
+            )?;
+            Ok((id, true))
+        })
+    }
+
+    /// 按子串检索记忆（LIKE；`%`/`_`/`\` 已转义），空查询 = 取最近的。
+    /// 命中按 `updated_at` 降序——最近被 reaffirm 的排前。
+    pub fn memory_search(&self, query: &str, limit: u32) -> Result<Vec<MemoryRow>> {
+        let q = query.trim();
+        let pattern = format!(
+            "%{}%",
+            q.replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_")
+        );
+        self.with(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT id, content, created_at, updated_at
+                 FROM memories WHERE content LIKE ?1 ESCAPE '\\'
+                 ORDER BY updated_at DESC LIMIT ?2",
+            )?;
+            let rows = stmt
+                .query_map(params![pattern, limit.clamp(1, 50)], |r| {
+                    Ok(MemoryRow {
+                        id: r.get(0)?,
+                        content: r.get(1)?,
+                        created_at: r.get(2)?,
+                        updated_at: r.get(3)?,
+                    })
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+    }
+
+    /// 删一条记忆（模型修正过时记忆用）。返回是否存在。
+    pub fn memory_delete(&self, id: &str) -> Result<bool> {
+        self.with(|conn| {
+            let n = conn.execute("DELETE FROM memories WHERE id = ?1", params![id])?;
+            Ok(n > 0)
+        })
+    }
+
+    // ---------- 助理 Soul（v22：按助理人格底稿）----------
+
+    /// 取一个助理的 Soul 底稿（没有 = None）。
+    pub fn soul_get(&self, bot_id: &str) -> Result<Option<String>> {
+        self.with(|conn| {
+            let content: Option<String> = conn
+                .query_row(
+                    "SELECT content FROM souls WHERE bot_id = ?1",
+                    params![bot_id],
+                    |r| r.get(0),
+                )
+                .ok();
+            Ok(content)
+        })
+    }
+
+    /// 写 / 覆盖一个助理的 Soul；`content` 清空即删行（回到无人格底稿）。
+    pub fn soul_set(&self, bot_id: &str, content: &str) -> Result<()> {
+        let content = content.trim();
+        self.with(|conn| {
+            if content.is_empty() {
+                conn.execute("DELETE FROM souls WHERE bot_id = ?1", params![bot_id])?;
+                return Ok(());
+            }
+            conn.execute(
+                "INSERT INTO souls (bot_id, content, updated_at) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(bot_id) DO UPDATE SET content = ?2, updated_at = ?3",
+                params![bot_id, content, crate::util::now_ms()],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// 往 Soul 追加一条自我调整（自进化写入口，`soul_note` 工具）。
+    /// 无底稿时直接以该条起头。返回追加后的全文。
+    pub fn soul_append(&self, bot_id: &str, note: &str) -> Result<String> {
+        let note = note.trim();
+        if note.is_empty() {
+            return Err(Error::store("Soul 调整内容为空"));
+        }
+        let current = self.soul_get(bot_id)?;
+        let next = match current {
+            Some(c) => format!("{c}\n- {note}"),
+            None => format!("- {note}"),
+        };
+        self.soul_set(bot_id, &next)?;
+        Ok(next)
     }
 
     // ---------- 模型 Profile（v19：每个助理可绑各自的模型）----------

@@ -11,9 +11,11 @@ import {
 	type TextStyle,
 	type ViewStyle,
 } from "nsh";
-import { Button, Input as NshInput } from "nsh/base";
+import { Button } from "nsh/base";
 import { Icons } from "../Icons";
 import { StyledButton, T, TShadow } from "./kit";
+import { CloseButton } from "./kit-buttons";
+import { Input as KitInput } from "./kit-forms";
 import { EASE_TRAVEL, FOCUS_RING, MOTION_COLOR, MOTION_FEEDBACK, enterMotion } from "./motion";
 
 export interface AskQuestion {
@@ -66,7 +68,7 @@ const AC_ROLL_H = 16;
 const AC_CARD: ViewStyle = { width: "100%", maxWidth: 320, borderRadius: 20, overflow: "hidden" };
 const AC_BODY: ViewStyle = { padding: 16 };
 const AC_QUESTION: ViewStyle = { gap: 10 };
-const AC_HEADING: TextStyle = { fontSize: 14, lineHeight: 20, fontWeight: "500", paddingRight: 28 };
+const AC_HEADING: TextStyle = { fontSize: 14, lineHeight: 20, fontWeight: "500", paddingRight: 34 };
 const AC_OPTIONS: ViewStyle = { position: "relative", gap: AC_ROW_GAP };
 const AC_ROW: ViewStyle = {
 	flexDirection: "row",
@@ -78,15 +80,11 @@ const AC_ROW: ViewStyle = {
 };
 const AC_BOX: ViewStyle = { width: 16, height: 16, alignItems: "center", justifyContent: "center" };
 const AC_OPTION_TEXT: TextStyle = { fontSize: 13, lineHeight: 18, flex: 1, minWidth: 0 };
+/* 关闭钮 = Kit CloseButton（24×24 自带态），这里只负责绝对定位。 */
 const AC_CLOSE: ViewStyle = {
 	position: "absolute",
-	right: 10,
-	top: 10,
-	width: 22,
-	height: 22,
-	alignItems: "center",
-	justifyContent: "center",
-	borderRadius: 7,
+	right: 9,
+	top: 9,
 	zIndex: 1,
 };
 const AC_FOOTER: ViewStyle = {
@@ -101,16 +99,6 @@ const AC_STEPS: ViewStyle = { flexDirection: "row", alignItems: "center", gap: 4
 const AC_NAV: ViewStyle = { width: 18, height: 18, alignItems: "center", justifyContent: "center", borderRadius: 5 };
 const AC_COUNTER: TextStyle = { fontSize: 12, lineHeight: AC_ROLL_H, fontWeight: "500", fontVariant: ["tabular-nums"] };
 const AC_ACTIONS: ViewStyle = { flexDirection: "row", alignItems: "center", gap: 6 };
-const AC_PRIMARY: ViewStyle = {
-	flexDirection: "row",
-	alignItems: "center",
-	justifyContent: "center",
-	gap: 8,
-	height: 32,
-	paddingHorizontal: 14,
-	borderRadius: 999,
-};
-const AC_PRIMARY_TEXT: TextStyle = { fontSize: 13, fontWeight: "500" };
 const AC_SENT: ViewStyle = {
 	flexDirection: "row",
 	alignItems: "center",
@@ -273,16 +261,8 @@ export function AskCard(props: AskCardProps) {
 			<If
 				when={open()}
 				else={
-					<Button
-						onPress={() => open.set(true)}
-						accessibilityLabel={labels.reopen}
-						style={{ paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, ...MOTION_FEEDBACK }}
-						hoverStyle={{ backgroundColor: T.defaultBg }}
-						activeStyle={still ? {} : { transform: [{ scale: 0.98 }] }}
-						focusStyle={{ boxShadow: FOCUS_RING }}
-					>
-						<Text style={{ fontSize: 12.5, fontWeight: "500", color: T.foreground }}>{labels.reopen}</Text>
-					</Button>
+					/* 重新打开 = 套件幽灵档文字钮。 */
+					<StyledButton label={labels.reopen} variant={4} size="sm" onPress={() => open.set(true)} />
 				}
 			>
 				<If
@@ -297,16 +277,10 @@ export function AskCard(props: AskCardProps) {
 								cardEnter.style,
 							]}
 						>
-							<Button
-								onPress={() => open.set(false)}
-								accessibilityLabel="关闭"
-								style={{ ...AC_CLOSE, ...MOTION_FEEDBACK }}
-								hoverStyle={{ backgroundColor: T.defaultBg }}
-								activeStyle={still ? {} : { transform: [{ scale: 0.95 }] }}
-								focusStyle={{ boxShadow: FOCUS_RING }}
-							>
-								<Icons name="x" size={14} color={T.muted} strokeWidth={2.2} />
-							</Button>
+							{/* 关闭 = Kit CloseButton（自带悬停/按压/焦点态），外壳只定位。 */}
+							<View style={AC_CLOSE}>
+								<CloseButton label="关闭" onPress={() => open.set(false)} />
+							</View>
 
 							<View style={AC_BODY}>
 								<Each of={[qi()]} key={(q) => q}>
@@ -331,8 +305,11 @@ export function AskCard(props: AskCardProps) {
 															pointerEvents: "none",
 														}}
 													/>
-													<Each of={question.options} key="index">
-														{(option, index) => {
+												<Each of={question.options} key="index">
+													{/* 选项行保持手绘：套件 RadioGroup/CheckboxGroup 是表单字段
+														语义，表达不了 hover 药丸高亮 + 单选自动前进这组交互
+														（这正是本组件的签名），行内指示圈/方块一并自绘。 */}
+													{(option, index) => {
 															const i = index();
 															const on = () => picked().includes(i);
 															return (
@@ -399,32 +376,20 @@ export function AskCard(props: AskCardProps) {
 														onMouseEnter={() => hovered.set(question.options.length)}
 														onMouseLeave={() => hovered.set(null)}
 													>
-														<NshInput
-															value={custom()[qi()] ?? ""}
-															onChange={({ value }) => {
-																custom.update((all) => ({ ...all, [qi()]: value }));
-																if (question.type === "radio") {
-																	answers.update((all) => ({ ...all, [qi()]: [] }));
-																}
-															}}
-															onSubmit={() => {
-																if (hasAnswer()) advance();
-															}}
-															submitBehavior="submit"
-															placeholder={labels.customPlaceholder}
-															style={{
-																flex: 1,
-																minWidth: 0,
-																height: AC_ROW_H,
-																paddingHorizontal: 6,
-																borderRadius: 8,
-																fontSize: 13,
-																color: T.foreground,
-																placeholderColor: T.muted,
-																backgroundColor: "transparent",
-															}}
-															focusStyle={{ boxShadow: FOCUS_RING }}
-														/>
+													{/* 其他答案 = Kit Input（secondary 档：平底无影，离行内式最近）。
+														shortcut: Kit Input 不透传 onSubmit，回车提交前进暂缺——
+														需要时给 Kit Input 加透传，别在这里退回裸 NshInput。 */}
+													<KitInput
+														value={() => custom()[qi()] ?? ""}
+														onChange={(next) => {
+															custom.update((all) => ({ ...all, [qi()]: next }));
+															if (question.type === "radio") {
+																answers.update((all) => ({ ...all, [qi()]: [] }));
+															}
+														}}
+														placeholder={labels.customPlaceholder}
+														secondary
+													/>
 													</View>
 												</View>
 											</View>
@@ -435,6 +400,8 @@ export function AskCard(props: AskCardProps) {
 
 							<View style={AC_FOOTER}>
 								<View style={AC_STEPS}>
+									{/* 上一题/下一题保持手绘：18×18 的仪表级小钮，套件最小档
+										StyledButton sm 也有 32——塞进来整个页脚会胖一圈。 */}
 									<Button
 										onPress={() => {
 											if (qi() > 0) goTo(qi() - 1);
@@ -464,26 +431,15 @@ export function AskCard(props: AskCardProps) {
 
 								<View style={AC_ACTIONS}>
 									<StyledButton label={labels.skip} variant={4} size="sm" onPress={skip} />
-									<Button
-										onPress={() => {
-											if (hasAnswer()) advance();
-										}}
-										accessibilityLabel={last() ? labels.send : labels.continue}
-										style={{
-											...AC_PRIMARY,
-											...MOTION_FEEDBACK,
-											backgroundColor: T.foreground,
-											opacity: hasAnswer() ? 1 : 0.5,
-										}}
-										hoverStyle={hasAnswer() ? { opacity: 0.85 } : {}}
-										activeStyle={hasAnswer() && !still ? { transform: [{ scale: 0.97 }] } : {}}
-										focusStyle={hasAnswer() ? { boxShadow: FOCUS_RING } : {}}
-									>
-										<Text style={{ ...AC_PRIMARY_TEXT, color: T.surface }}>
-											{last() ? labels.send : labels.continue}
-										</Text>
-										<Text style={{ fontSize: 12, color: T.surface, opacity: 0.7 }}>⏎</Text>
-									</Button>
+									{/* 继续/发送 = 套件主档：禁用（没答）与按压反馈都在套件里，
+										原来手写的 ⏎ 提示砍掉（StyledButton 无尾槽）。 */}
+									<StyledButton
+										label={() => (last() ? labels.send : labels.continue)}
+										variant={0}
+										size="sm"
+										disabled={() => !hasAnswer()}
+										onPress={advance}
+									/>
 								</View>
 							</View>
 						</View>
@@ -497,16 +453,8 @@ export function AskCard(props: AskCardProps) {
 							<Text style={{ ...AC_SENT_TEXT, color: T.successSoftFg }}>{labels.sentMessage}</Text>
 						</View>
 						<If when={props.resettable !== false}>
-							<Button
-								onPress={reset}
-								accessibilityLabel={labels.startOver}
-								style={{ paddingHorizontal: 4, paddingVertical: 4, borderRadius: 6, ...MOTION_FEEDBACK }}
-								hoverStyle={{ backgroundColor: T.hoverTint }}
-								activeStyle={still ? {} : { transform: [{ scale: 0.98 }] }}
-								focusStyle={{ boxShadow: FOCUS_RING }}
-							>
-								<Text style={{ fontSize: 12, fontWeight: "500", color: T.muted }}>{labels.startOver}</Text>
-							</Button>
+							{/* 重新开始 = 套件幽灵档。 */}
+							<StyledButton label={labels.startOver} variant={4} size="sm" onPress={reset} />
 						</If>
 					</View>
 				</If>

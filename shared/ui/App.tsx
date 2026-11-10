@@ -15,6 +15,9 @@ import { Modal } from "../components/src/kit/kit-overlays"
 import {
   PallyBridgeView,
   bridgeCommand,
+  browserSessions,
+  browserPipClosed,
+  sendBrowserPip,
   connectorError,
   bridgeStatus,
   liveConnectors,
@@ -22,6 +25,7 @@ import {
   liveTasks,
   requestTaskDetail,
   taskDetail,
+  saveSoul,
 } from "./src/bridge"
 import Chat, { type QueuedItem } from "./src/components/Chat"
 import BridgeBanner from "./src/components/BridgeBanner"
@@ -651,6 +655,7 @@ export function App(): JSX.Element {
     name: string
     desc: string
     look: Look
+    soul?: string
   }) => {
     const id = uid("b")
     const nb: Bot = {
@@ -662,11 +667,15 @@ export function App(): JSX.Element {
       // 创建即完成：只留一条「你创建了 X」的记录，不替用户把招募描述发成第一条消息。
       // 描述留在 `desc`（侧栏副标题 / 助理卡片），发不发第一条由用户自己决定。
       messages: [{ id: uid(), kind: "system", text: `你创建了 ${d.name}` }],
+      // Soul 底稿（P1.26）：真源在 CLI `souls` 表，这里只存镜像供表单回显。
+      soul: d.soul?.trim() || undefined,
     }
     bots.update((bs) => [nb, ...bs])
     activeId.set(id)
     mobileView.set("chat")
     deskHome.set(false)
+    // Soul 交给 CLI（空串 = 清空；创建时没填就不发）。
+    if (d.soul?.trim()) saveSoul(id, d.soul.trim())
   }
 
   const togglePin = (id: string) =>
@@ -723,6 +732,48 @@ export function App(): JSX.Element {
     sideOpen.set(false)
     sideFull.set(false)
   }
+
+  // 浏览器画中画（ADR-0027）：会话活跃且屏幕卡不在屏幕上时，把想要的会话
+  // 全量发给宿主（面板重新可见 = 发空数组全收起）。三个 effect 分工，避免
+  // 「同一 effect 里写自己读的信号」的自我触发循环：
+  // ① 关闭事件 → 记「手动关」，本轮可见期内不再自动弹；② 会话消失 → 清账
+  // （重现时浮窗再弹）；③ 面板重新可见 → 清账；④ 意图按 key 防重发。
+  const pipDismissed = signal<Record<string, boolean>>({})
+  let pipKey = ""
+  effect(() => {
+    const name = browserPipClosed()
+    if (!name) return
+    pipDismissed.update((m) => ({ ...m, [name]: true }))
+  })
+  effect(() => {
+    const names = new Set(browserSessions().map((s) => s.name))
+    pipDismissed.update((m) => {
+      const keys = Object.keys(m)
+      if (keys.every((k) => names.has(k))) return m
+      const next: Record<string, boolean> = {}
+      for (const k of keys) if (names.has(k)) next[k] = true
+      return next
+    })
+  })
+  effect(() => {
+    const visible = sideOpen() && (!sideFull() || sideTab() === "computer") && desktop()
+    if (visible) pipDismissed.update((m) => (Object.keys(m).length ? {} : m))
+  })
+  effect(() => {
+    const sessions = browserSessions()
+    const dismissed = pipDismissed()
+    const visible = sideOpen() && (!sideFull() || sideTab() === "computer") && desktop()
+    const want = visible
+      ? []
+      : sessions
+          .filter((s) => !dismissed[s.name])
+          .map((s) => ({ name: s.name, label: "" }))
+    const key = `${visible ? "v" : "h"}|${want.map((w) => w.name).join(",")}`
+    if (key !== pipKey) {
+      pipKey = key
+      sendBrowserPip(want)
+    }
+  })
 
   /** 「重看引导」：清标记 + **关掉设置卡**。
    *  Modal 挂在宿主壳 `<If when={onboarded() === true}>` 的**兄弟**节点上（隐形

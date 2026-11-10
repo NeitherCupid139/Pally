@@ -13,6 +13,9 @@
 //   GET  /v1/suggest/list    POST /v1/suggest/decide
 //   GET  /v1/notifications/pending   POST /v1/notifications/ack   （原生专用）
 //   GET  /v1/usage
+//   GET  /v1/usage/daily   （按本地自然日聚合；bot=<id> 过滤单个助理）
+//   GET  /v1/browser/status | /v1/browser/sessions   （agent-browser 观察面，ADR-0027）
+//   GET  /v1/desktop/status | /v1/desktop/sessions   （agent-desktop 观察面，ADR-0030）
 //   GET  /v1/plugins
 //   GET  /v1/resources
 //   GET  /v1/deliverables
@@ -25,6 +28,7 @@
 //   POST /v1/account/login/start { provider } | /v1/account/login/cancel | /v1/account/logout   （原生专用）
 //   GET  /v1/model/import/scan  POST /v1/model/import/apply
 //   GET  /v1/model/profiles   （全局默认 + 各助理可指派的模型 Profile，不含密钥）
+//   GET  /v1/soul?bot=<id>   POST /v1/soul/set { bot, content }   （助理 Soul 底稿）
 //   GET  /v1/asr/status   POST /v1/asr/config | /v1/asr/key/set | /v1/asr/key/clear
 //        | /v1/asr/session | /v1/asr/session/append | /v1/asr/session/finish
 //        | /v1/asr/session/cancel | /v1/asr/transcribe   （原生专用）
@@ -225,6 +229,12 @@ export interface SyncAcked {
  *        task.create / task.run / task.chat 请求体带 model_profile?: string
  *        在任务创建时钉扎；续跑沿用，改助理的模型只影响之后的对话。
  *
+ * 助理 Soul（P1.26，需鉴权；人格底稿，模型经任务内 soul_note 工具自我追加）：
+ *   GET  /v1/soul?bot=<id>                     -> { bot, content: string | null }
+ *   POST /v1/soul/set  { bot, content }        -> { ok, bot }
+ *        content 全文覆盖；空串 = 清空（删行）。run 时按任务标题前缀归属注入
+ *        提示词（「## 你的 Soul」段），没有底稿 = 与全局 AGENT_RULES 无差别。
+ *
  * 同步续传（P1.3，鉴权同普通接口；游标按客户端隔离）：
  *   GET  /v1/sync/events?after=&limit=  -> { after, events: EventView[] }
  *        after 缺省 = 服务端该客户端游标；事件按 event_id 去重消费
@@ -235,6 +245,26 @@ export interface SyncAcked {
  *   GET  /v1/usage?days=30                 -> { days, models: UsageSummary[] }
  *        UsageSummary = { provider, model, calls, input, output, cache_read,
  *                         cache_write, total, cost_usd }
+ *   GET  /v1/usage/daily?days=105&bot=<id> -> { days, bot, daily: UsageDaily[], context }
+ *        按本地自然日聚合（含今天；没有调用的日子不出行）；bot 缺省 = 全部任务
+ *        UsageDaily   = { date, calls, tokens, cost_usd }
+ *        context（v1 加法）= { tokens, model, updated_at, recent: number[] } | null
+ *        最近一次调用的上下文占用（input+cache_read+cache_write）与最近 12 次
+ *        走势（旧 → 新，末位 = 当前值）；没有调用记录 = null
+ *
+ * 浏览器观察面（ADR-0027；agent-browser 未安装 = sessions 空数组）：
+ *   GET  /v1/browser/status                -> { installed, version: string | null }
+ *   GET  /v1/browser/sessions              -> { sessions: BrowserSession[] }
+ *        BrowserSession = { name, url, frame_path, frame_rev, updated_at }
+ *        frame_path 是 CLI 落盘的最新帧绝对路径（每帧新文件名，换名即破缓存）；
+ *        帧字节不过 API。浏览器操作本身走 agent-browser 的 MCP server（R2 闸门）
+ *
+ * 桌面观察面（ADR-0030；agent-desktop 未装 / 最近无桌面工具调用 = 空数组）：
+ *   GET  /v1/desktop/status                -> { installed, version, permissions }
+ *        permissions = { accessibility: bool | null, screen_recording: bool | null }
+ *   GET  /v1/desktop/sessions              -> { sessions: BrowserSession[] }（同形）
+ *        目标（app / 窗口）来自 MCP 客户层瞬时通报；宿主把 browser+desktop 两个
+ *        来源合并进同一个 browserSessions 事件，模块与画中画零改动
  *
  * 插件与功能开关（ADR-0014；开源发行版两个数组为空）：
  *   GET  /v1/plugins                       -> { plugins: PluginInfo[], features: FeatureFlag[] }

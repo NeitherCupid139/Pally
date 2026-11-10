@@ -61,6 +61,12 @@ pub async fn run(
         crate::proactive::spawn(rt.clone(), sources);
     }
 
+    // agent-browser 观察面（ADR-0027：会话发现 + 截屏流落盘，供面板与画中画）。
+    // 未安装 agent-browser 时静默空转，sessions 恒空。
+    crate::browser::spawn_watch(rt.config.data_dir.clone());
+    // agent-desktop 观察面（ADR-0030：目标提取 + 逐帧截图落盘）。未装静默空转。
+    crate::desktop::spawn_watch(rt.config.data_dir.clone());
+
     // `pally serve --offline`：离线模式必须传给 API 层，否则 IPC 触发的任务
     // 仍走真实 provider（无 Key 直接失败），标志形同虚设。
     // 插件生命周期：运行时就绪、开始监听之前（ADR-0014）。失败即不起服务。
