@@ -250,7 +250,12 @@ pub async fn probe(id: &str, connectors: &Connectors) -> Result<()> {
     match id {
         "mail" => {
             let task = tokio::task::spawn_blocking(|| {
-                crate::tools::mail::fetch_apple_mail_list(1, true).map(|_| ())
++                crate::tools::mail::fetch_apple_mail_list(
++                    1,
++                    true,
++                    &crate::tools::mail::MailDateFilter::default(),
++                )
++                .map(|_| ())
             });
             match tokio::time::timeout(std::time::Duration::from_secs(10), task).await {
                 Ok(Ok(Ok(()))) => Ok(()),

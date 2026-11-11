@@ -29,6 +29,39 @@ pub struct MailListResult {
     pub messages: Vec<MailSummary>,
 }
 
++/// 邮件列表的收件日期过滤（按本机本地日期，两端均含当日）。
++/// `since`/`until` 缺省即不限；查某一天用 `since == until`。
++#[derive(Debug, Clone, Default)]
++pub struct MailDateFilter {
++    pub since: Option<NaiveDate>,
++    pub until: Option<NaiveDate>,
++}
++
++/// 把工具入参里的 `YYYY-MM-DD` 解析成日期；缺省或空串视为不限。
++fn parse_mail_date(v: Option<&Value>) -> Result<Option<NaiveDate>> {
++    let Some(s) = v.and_then(|v| v.as_str()) else {
++        return Ok(None);
++    };
++    let s = s.trim();
++    if s.is_empty() {
++        return Ok(None);
++    }
++    NaiveDate::parse_from_str(s, "%Y-%m-%d")
++        .map(Some)
++        .map_err(|_| Error::tool("mail_list", format!("日期格式应为 YYYY-MM-DD：{s}")))
++}
++
++/// 生成 AppleScript 日期变量（本地零点）。先置 day=1 再设年月日，避免月末溢出。
++fn applescript_date_bound(var: &str, date: NaiveDate) -> String {
++    format!(
++        "set {var} to current date\nset day of {var} to 1\nset year of {var} to {y}\nset month of {var} to {m}\nset day of {var} to {d}\nset time of {var} to 0\n",
++        var = var,
++        y = date.year(),
++        m = date.month(),
++        d = date.day(),
++    )
++}
++
 /// 执行一段 AppleScript 并返回标准输出。
 pub fn run_apple_script(script: &str) -> Result<String> {
     #[cfg(target_os = "macos")]
@@ -61,7 +94,11 @@ pub fn run_apple_script(script: &str) -> Result<String> {
 }
 
 /// 获取 Apple Mail 收件箱的未读数与邮件列表。
-pub fn fetch_apple_mail_list(limit: usize, unread_only: bool) -> Result<MailListResult> {
++pub fn fetch_apple_mail_list(
++    limit: usize,
++    unread_only: bool,
++    filter: &MailDateFilter,
++) -> Result<MailListResult> {
     let limit = limit.clamp(1, 30);
     let filter = if unread_only {
         "whose read status is false"
@@ -205,7 +242,7 @@ impl ToolRunner for MailListTool {
     }
 
     fn description(&self) -> &str {
-        "读取已连接邮箱收件箱的未读数与最新邮件列表（发件人、主题、时间、ID）。"
++        "读取已连接邮箱收件箱的未读数与最新邮件列表（发件人、主题、时间、ID）；可用 since/until 按收件日期过滤。"
     }
 
     fn schema(&self) -> Value {
@@ -240,10 +277,14 @@ impl ToolRunner for MailListTool {
             .and_then(|v| v.as_u64())
             .map(|n| n as usize)
             .unwrap_or(5);
++        let filter = MailDateFilter {
++            since: parse_mail_date(params.get("since"))?,
++            until: parse_mail_date(params.get("until"))?,
++        };
 
         let connectors = Arc::clone(&self.connectors);
         let list = tokio::task::spawn_blocking(move || match connectors.mail_source() {
-            Some("mail") => fetch_apple_mail_list(limit, unread_only),
++            Some("mail") => fetch_apple_mail_list(limit, unread_only, &filter),
             Some(source) => {
                 let account = connectors
                     .usable_remote_account(source)
@@ -251,7 +292,14 @@ impl ToolRunner for MailListTool {
                 let creds = crate::connectors::oauth::load_credentials(source, &account.email)?
                     .ok_or_else(|| Error::tool("mail_list", "邮箱凭据不在本机"))?;
                 let (host, port) = crate::connectors::oauth::imap_host_for(source, &account);
-                crate::connectors::oauth::imap_list(&creds, &host, port, limit, unread_only)
++                crate::connectors::oauth::imap_list(
++                    &creds,
++                    &host,
++                    port,
++                    limit,
++                    unread_only,
++                    &filter,
++                )
             }
             None => Err(Error::tool("mail_list", "没有已连接的邮箱")),
         })

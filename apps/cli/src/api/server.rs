@@ -3238,8 +3238,14 @@ async fn connector_mail_list(
     };
     if source == "mail" {
         // osascript 子进程（可达秒级）必须挪出 async 线程。
-        let list =
-            db(move || crate::tools::mail::fetch_apple_mail_list(limit, unread_only)).await?;
++        let list = db(move || {
++            crate::tools::mail::fetch_apple_mail_list(
++                limit,
++                unread_only,
++                &crate::tools::mail::MailDateFilter::default(),
++            )
++        })
++        .await?;
         return api_ok(list);
     }
     let account = st
@@ -3252,7 +3258,14 @@ async fn connector_mail_list(
         .ok_or_else(|| connector_not_connected(source))?;
     let (host, port) = crate::connectors::oauth::imap_host_for(source, &account);
     let task = tokio::task::spawn_blocking(move || {
-        crate::connectors::oauth::imap_list(&creds, &host, port, limit, unread_only)
++        crate::connectors::oauth::imap_list(
++            &creds,
++            &host,
++            port,
++            limit,
++            unread_only,
++            &crate::tools::mail::MailDateFilter::default(),
++        )
     });
     let list = tokio::time::timeout(std::time::Duration::from_secs(20), task)
         .await

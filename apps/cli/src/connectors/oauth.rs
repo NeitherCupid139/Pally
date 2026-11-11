@@ -474,7 +474,7 @@ pub async fn refresh_access_token(
 }
 
 /// 复用 `tools::mail` 的信件类型（同一份 UI / 工具契约）。
-pub use crate::tools::mail::{MailListResult, MailSummary};
++pub use crate::tools::mail::{MailDateFilter, MailListResult, MailSummary};
 
 /// XOAUTH2 的挑战应答（RFC 7628 §3.2）。
 struct Xoauth2 {
@@ -555,6 +555,7 @@ pub fn imap_list(
     port: u16,
     limit: usize,
     unread_only: bool,
++    filter: &MailDateFilter,
 ) -> Result<MailListResult> {
     let client = imap_connect(host, port)?;
     let mut session = imap_login(client, creds)?;
