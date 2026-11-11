@@ -8,6 +8,21 @@ pub fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
 
++/// 在**非 runtime 上下文**的线程上跑一段阻塞代码，取回结果。
++///
++/// `reqwest::blocking` 的客户端不能建在 async 上下文里：它探测用的
++/// current-thread runtime 在 async 线程上 drop 时，tokio 不允许阻塞，直接 panic
++/// （debug 构建必现）。所有同步 HTTP 都从这里绕开。
++pub fn off_runtime<T, F>(f: F) -> T
++where
++    F: FnOnce() -> T + Send + 'static,
++    T: Send + 'static,
++{
++    std::thread::spawn(f)
++        .join()
++        .unwrap_or_else(|payload| std::panic::resume_unwind(payload))
++}
++
 /// 展示用短 id：取尾部 8 位（UUIDv7 前 48 位是毫秒时间戳，取前缀会撞）。
 pub fn short(id: &str) -> String {
     let mut start = id.len().saturating_sub(8);
