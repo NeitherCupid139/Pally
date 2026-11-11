@@ -411,6 +411,30 @@ pub struct Notification {
     pub created_at: i64,
 }
 
++/// 对话 feed 的一行（双 Agent 主 Bot，ADR-0033）。
++/// `role`: `user`（双写的用户消息）/ `assistant`（对用户可见的回复）/
++/// `event`（给 Chat Agent 的内部触发：后台汇报、终态）。
++#[derive(Debug, Clone, serde::Serialize)]
++pub struct ChatMessage {
++    pub seq: i64,
++    pub bot_id: String,
++    pub role: String,
++    pub text: String,
++    pub task_id: Option<String>,
++    pub created_at: i64,
++}
++
++fn chat_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ChatMessage> {
++    Ok(ChatMessage {
++        seq: r.get(0)?,
++        bot_id: r.get(1)?,
++        role: r.get(2)?,
++        text: r.get(3)?,
++        task_id: r.get(4)?,
++        created_at: r.get(5)?,
++    })
++}
++
 impl Store {
     /// 去重表登记 + 建议落库（单事务：要么都成要么都不成）。
     /// 已见过的 dedupe_key 静默跳过（返回 Ok(None)）——重复轮询同一事件
@@ -1104,28 +1128,7 @@ impl Store {
                     "SELECT id,title,prompt,state,seq,step_seq,session_id,last_error,created_at,updated_at,result,model_profile
                      FROM tasks WHERE id = ?1",
                     params![id],
-                    |r| {
-                        let state_s: String = r.get(3)?;
-                        Ok(Task {
-                            id: r.get(0)?,
-                            title: r.get(1)?,
-                            prompt: r.get(2)?,
-                            state: TaskState::parse(&state_s).map_err(|e| {
-                                rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::new(
-                                    std::io::ErrorKind::InvalidData,
-                                    e.to_string(),
-                                )))
-                            })?,
-                            seq: r.get::<_, i64>(4)? as u64,
-                            step_seq: r.get::<_, i64>(5)? as u64,
-                            session_id: r.get(6)?,
-                            last_error: r.get(7)?,
-                            created_at: r.get(8)?,
-                            updated_at: r.get(9)?,
-                            result: r.get(10)?,
-                            model_profile: r.get(11)?,
-                        })
-                    },
++                    Self::task_from_row,
                 )
                 .optional()?;
             Ok(row)
@@ -2580,6 +2583,108 @@ impl Store {
         })
     }
 
++    // ---------- 对话 feed（双 Agent 主 Bot，ADR-0033）----------
++
++    /// 插入一行对话消息，返回单调递增的 `seq`（壳的拉取游标）。
++    pub fn insert_chat_message(
++        &self,
++        bot_id: &str,
++        role: &str,
++        text: &str,
++        task_id: Option<&str>,
++        now_ms: i64,
++    ) -> Result<i64> {
++        self.with(|conn| {
++            conn.execute(
++                "INSERT INTO chat_messages (bot_id, role, text, task_id, created_at)
++                 VALUES (?1, ?2, ?3, ?4, ?5)",
++                rusqlite::params![bot_id, role, text, task_id, now_ms],
++            )?;
++            Ok(conn.last_insert_rowid())
++        })
++    }
++
++    /// 某 bot 在某 seq 之后（不含）的 assistant 行——壳的增量拉取。
++    pub fn chat_assistant_since(
++        &self,
++        bot_id: Option<&str>,
++        after: i64,
++        limit: usize,
++    ) -> Result<Vec<ChatMessage>> {
++        self.with(|conn| {
++            let mut stmt = conn.prepare(
++                "SELECT seq, bot_id, role, text, task_id, created_at
++                 FROM chat_messages
++                 WHERE role = 'assistant' AND seq > ?1 AND (?2 IS NULL OR bot_id = ?2)
++                 ORDER BY seq ASC LIMIT ?3",
++            )?;
++            let rows = stmt
++                .query_map(rusqlite::params![after, bot_id, limit as i64], chat_row)?
++                .collect::<std::result::Result<Vec<_>, _>>()?;
++            Ok(rows)
++        })
++    }
++
++    /// 全局最新的对话 seq（无行 = 0）。壳的探测游标用。
++    pub fn latest_chat_seq(&self) -> Result<i64> {
++        self.with(|conn| {
++            let v: i64 = conn
++                .query_row("SELECT COALESCE(MAX(seq), 0) FROM chat_messages", [], |r| {
++                    r.get(0)
++                })
++                .unwrap_or(0);
++            Ok(v)
++        })
++    }
++
++    /// 某 bot 最近的 N 条消息（升序返回），给 Chat Agent 回合拼上下文。
++    /// 含全部 role：event 行也是它的历史。
++    pub fn recent_chat_messages(&self, bot_id: &str, limit: usize) -> Result<Vec<ChatMessage>> {
++        self.with(|conn| {
++            let mut stmt = conn.prepare(
++                "SELECT seq, bot_id, role, text, task_id, created_at
++                 FROM chat_messages WHERE bot_id = ?1
++                 ORDER BY seq DESC LIMIT ?2",
++            )?;
++            let mut rows = stmt
++                .query_map(rusqlite::params![bot_id, limit as i64], chat_row)?
++                .collect::<std::result::Result<Vec<_>, _>>()?;
++            rows.reverse();
++            Ok(rows)
++        })
++    }
++
++    /// 某任务的事件条数（Tick 判「有新进展」用，不拉正文）。
++    pub fn event_count(&self, task_id: &str) -> Result<i64> {
++        self.with(|conn| {
++            let v: i64 = conn.query_row(
++                "SELECT COUNT(*) FROM task_events WHERE task_id = ?1",
++                params![task_id],
++                |r| r.get(0),
++            )?;
++            Ok(v)
++        })
++    }
++
++    /// 判断某条 event 行（汇报）是否已被 assistant 行跟进过（已转达）。
++    /// `{{report}}` 展开只取「最新一条未转达」的后台汇报。
++    pub fn chat_event_undelivered(&self, bot_id: &str) -> Result<Option<ChatMessage>> {
++        self.with(|conn| {
++            let mut stmt = conn.prepare(
++                "SELECT seq, bot_id, role, text, task_id, created_at
++                 FROM chat_messages
++                 WHERE bot_id = ?1 AND role = 'event'
++                   AND NOT EXISTS (
++                       SELECT 1 FROM chat_messages a
++                       WHERE a.bot_id = ?1 AND a.role = 'assistant' AND a.seq > chat_messages.seq
++                   )
++                 ORDER BY seq DESC LIMIT 1",
++            )?;
++            let mut rows = stmt.query_map(params![bot_id], chat_row)?;
++            Ok(rows.next().transpose()?)
++        })
++    }
++
     /// 写 / 覆盖一个助理的 Soul；`content` 清空即删行（回到无人格底稿）。
     pub fn soul_set(&self, bot_id: &str, content: &str) -> Result<()> {
         let content = content.trim();

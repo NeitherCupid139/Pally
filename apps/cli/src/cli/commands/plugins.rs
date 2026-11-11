@@ -10,21 +10,8 @@ use crate::error::{Error, Result};
 use crate::plugin::PluginSet;
 
 /// 列出已装插件：id / 版本 / 声明（requires / provides）/ 挂点 / 是否禁用。
-pub fn list(set: &Arc<PluginSet>) {
++pub fn list(cfg: &Config, set: &Arc<PluginSet>) {
     if set.is_empty() {
-        println!("（未装插件——这是开源发行版；商业版在私有仓库用 pally::cli::main(plugins) 编出）");
-        return;
-    }
-    println!(
-        "{:<16} {:<10} {:<10} {:<24} {:<22} 挂点",
-        "插件", "版本", "状态", "requires", "provides"
-    );
-    for info in set.infos() {
-        let requires: Vec<String> = info
-            .requires
-            .iter()
-            .map(|r| format!("{r:?}").to_lowercase())
-            .collect();
         println!(
 +            "（未装产品插件——这是开源发行版；商业版在私有仓库用 pally::cli::main(plugins) 编出）"
         );

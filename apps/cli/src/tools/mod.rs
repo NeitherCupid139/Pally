@@ -26,12 +26,14 @@ use crate::store::Store;
 use crate::util::now_ms;
 
 pub mod calendar;
++pub mod chat_control;
 pub mod health;
 pub mod mail;
 pub mod memory;
 pub mod music;
 pub mod notes;
 pub mod photos;
++pub mod project;
 pub mod reminders;
 pub mod soul;
 pub mod spend;
@@ -416,11 +418,6 @@ impl Executor {
             )));
         }
 
-        let runner = self
-            .registry
-            .get(&req.tool)
-            .ok_or_else(|| Error::tool(&req.tool, "工具未注册"))?
-            .clone();
         // 批准的参数在 `execute` 入口已校验过（哈希绑定保证是同一份），这里再过
         // 一遍是纵深防御：`execute_approved` 也是对外入口，不依赖调用方守纪律。
         validate_params(&req.tool, &runner.schema(), &req.params)?;

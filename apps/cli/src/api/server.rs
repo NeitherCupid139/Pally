@@ -212,6 +212,8 @@ impl Server {
             .route("/v1/task/continue", post(task_continue))
             .route("/v1/task/session/clear", post(task_session_clear))
             .route("/v1/task/chat", post(task_chat))
++            .route("/v1/chat/send", post(chat_send_handler))
++            .route("/v1/chat/messages", get(chat_messages_handler))
             .route("/v1/task/resume", post(task_resume))
             .route("/v1/task/abandon", post(task_abandon))
             .route("/v1/task/dep", post(task_dep))
@@ -813,6 +815,7 @@ async fn task_create(
             &req.prompt,
             req.title.as_deref(),
             req.model_profile.as_deref(),
++            req.project.as_deref(),
         )
         .map_err(internal)?;
     api_ok(TaskCreated {
@@ -833,47 +836,14 @@ async fn task_run(
             &req.prompt,
             req.title.as_deref(),
             req.model_profile.as_deref(),
++            req.project.as_deref(),
         )
         .map_err(internal)?;
     let task_id = task.id.clone();
-    let rt_clone = Arc::clone(&rt);
-    let task_id_clone = task_id.clone();
-    let observer: std::sync::Arc<dyn Fn(crate::engine::LoopEvent) + Send + Sync> =
-        std::sync::Arc::new(move |ev| match ev {
-            crate::engine::LoopEvent::ToolStarted { tool, .. } => {
-                let _ = rt_clone.store.append_event(
-                    &task_id_clone,
-                    crate::runtime::task::EventKind::ToolStarted {
-                        tool: tool.clone(),
-                        idempotency_key: format!("{}:tool", task_id_clone),
-                        params_hash: String::new(),
-                    },
-                );
-            }
-            crate::engine::LoopEvent::ToolFinished { tool, ok, .. } => {
-                let _ = rt_clone.store.append_event(
-                    &task_id_clone,
-                    crate::runtime::task::EventKind::ToolFinished {
-                        tool: tool.clone(),
-                        ok,
-                        idempotency_key: format!("{}:tool", task_id_clone),
-                    },
-                );
-            }
-            crate::engine::LoopEvent::Message { role, text } => {
-                let _ = rt_clone.store.append_event(
-                    &task_id_clone,
-                    crate::runtime::task::EventKind::AgentMessage {
-                        role: role.clone(),
-                        preview: text.chars().take(200).collect(),
-                    },
-                );
-            }
-            _ => {}
-        });
++    let observer = rt.loop_observer(&task_id);
     let offline = st.offline;
     tokio::spawn(async move {
-        if let Err(e) = rt.run_task(&task_id, offline, observer).await {
++        if let Err(e) = rt.run_task(&task_id, offline, observer, None).await {
             tracing::warn!(target: "pally::api", task = %task_id, "后台任务失败：{e}");
         }
     });
@@ -884,6 +854,8 @@ async fn task_run(
 
 /// `task.chat`：聊天闭环入口。CLI 决定这条消息并入已有任务（续跑）还是
 /// 新建任务——判定在业务层（模型判定 + 确定性回落），壳只转发意图。
++/// 派发体与 `chat.send` 共用 [`crate::runtime::chat::dispatch_chat`]；
++/// 不带通知通道 = 直接给用户的旧路径（iOS 仍走这里）。
 async fn task_chat(
     _auth: Authed,
     State(st): State<Arc<ApiState>>,
@@ -970,7 +942,7 @@ async fn task_chat(
         }
     });
     api_ok(TaskChatResult {
-        continued: false,
++        continued,
         task: TaskView::from(&task),
     })
 }
@@ -1144,7 +1116,10 @@ async fn task_continue(
         return Err(err_json(StatusCode::NOT_FOUND, "not_found", "任务不存在"));
     }
     tokio::spawn(async move {
-        if let Err(e) = rt_spawn.continue_task(&task_id, &message, offline).await {
++        if let Err(e) = rt_spawn
++            .continue_task(&task_id, &message, offline, None)
++            .await
++        {
             tracing::warn!(target: "pally::api", task = %task_id, "任务续跑失败：{e}");
         }
     });
@@ -1235,7 +1210,15 @@ async fn sync_latest(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResul
         move || store.latest_event_id()
     })
     .await?;
-    api_ok(serde_json::json!({ "event_id": id }))
++    // 对话 feed 的最新 seq 与事件流是两个独立的量：壳的探测游标把两者拼在
++    // 一起比对（ADR-0033——对话消息不写 task_events，避免审计流被聊天打满）。
++    let chat_seq = db({
++        let store = st.runtime.store.clone();
++        move || store.latest_chat_seq()
++    })
++    .await
++    .unwrap_or(0);
++    api_ok(serde_json::json!({ "event_id": id, "chat_seq": chat_seq }))
 }
 
 async fn sync_events(
@@ -3325,6 +3308,7 @@ pub fn contract_skeleton() -> &'static str {
 //   POST /v1/task/create | /v1/task/run | /v1/task/cancel | /v1/task/steer
 //   POST /v1/task/continue | /v1/task/session/clear
 //   POST /v1/task/chat
++//   POST /v1/chat/send | GET /v1/chat/messages   （双 Agent 聊天入口，ADR-0033）
 //   POST /v1/task/resume | /v1/task/abandon
 //   POST /v1/task/dep | /v1/task/schedule
 //   GET  /v1/task/list | /v1/task/show | /v1/task/graph

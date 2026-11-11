@@ -11,6 +11,26 @@
 +#   PALLY_OFFLINE=1 ./scripts/build-plugins.sh # 依赖已缓存时离线构建
 set -euo pipefail
 
++dist=0
++out=""
++for a in "$@"; do
++  case "$a" in
++    --dist) dist=1 ;;
++    -h|--help)
++      sed -n '2,12p' "$0"
++      exit 0
++      ;;
++    *) out="$a" ;;
++  esac
++done
++if [ -z "$out" ]; then
++  if [ "$dist" -eq 1 ]; then
++    out="$(cd "$(dirname "$0")/../.." && pwd)/dist/plugins"
++  else
++    out="${PALLY_DATA_DIR:-$HOME/.pally}/plugins"
++  fi
++fi
++
 registry_src="${CARGO_REGISTRY_SRC:-$HOME/.cargo/registry/src}"
 candidates=("$registry_src"/index.crates.io-*)
 if [ "${#candidates[@]}" -ne 1 ]; then
@@ -34,8 +54,8 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 members=()
-targets=()
-for name_ver in rpi-websearch-0.1.7 rpi-webfetch-0.1.7; do
++lib_names=()
++for name_ver in "${plugins[@]}"; do
   src="$src_root/$name_ver"
 +  [ -d "$src" ] || {
 +    echo "缺 $src（先 cargo fetch，或核对 registry 里的插件版本）" >&2
@@ -45,8 +65,7 @@ for name_ver in rpi-websearch-0.1.7 rpi-webfetch-0.1.7; do
   chmod -R u+w "$tmp/$name_ver"
   members+=("\"$name_ver\"")
   lib_name="${name_ver%-*}"
-  lib_name="${lib_name//-/_}"
-  targets+=("$tmp/target/release/lib${lib_name}.dylib" "$tmp/target/release/lib${lib_name}.so")
++  lib_names+=("${lib_name//-/_}")
 done
 
 +# 临时 workspace 不继承仓库根的 [profile.release]，默认 release 不 strip：
@@ -56,21 +75,30 @@ done
 {
   printf '[workspace]\nmembers = [\n'
   for m in "${members[@]}"; do printf '  %s,\n' "$m"; done
-  printf ']\nresolver = "2"\n'
++  printf ']\nresolver = "2"\n\n'
++  printf '[profile.release]\nopt-level = 3\nlto = "thin"\ncodegen-units = 1\nstrip = true\n'
 } > "$tmp/Cargo.toml"
 
-(cd "$tmp" && cargo build --release --quiet)
++cargo_args=(build --release --quiet)
++if [ "${PALLY_OFFLINE:-0}" = "1" ]; then
++  cargo_args+=(--offline)
++fi
++# macOS 上如出现 rust-objcopy / libLLVM 的 strip 警告可忽略：产物照常生成。
++(cd "$tmp" && cargo "${cargo_args[@]}")
 
 mkdir -p "$out"
 found=0
-for f in "${targets[@]}"; do
-  [ -e "$f" ] || continue
-  cp "$f" "$out/"
-  echo "已产出 $(basename "$f") -> $out/"
-  found=1
++for lib_name in "${lib_names[@]}"; do
++  for ext in dylib so dll; do
++    f="$tmp/target/release/lib${lib_name}.${ext}"
++    [ -e "$f" ] || continue
++    cp -f "$f" "$out/"
++    echo "已产出 $(basename "$f") -> $out/"
++    found=1
++  done
 done
 if [ "$found" -eq 0 ]; then
 +  echo "没有找到插件产物（检查依赖版本、target 与平台）" >&2
   exit 1
 fi
-echo "完成：$out"
++echo "完成：$out（重启 pally / pally serve 后生效）"

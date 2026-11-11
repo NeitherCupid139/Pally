@@ -502,7 +502,18 @@ v16→v18：原表主键只有 `recorded_at`，多指标会同刻度相撞，且
 
 人格互换：`pally bot export|import`（Character Card V3 JSON 纯文本字段子集，`description` 承载 soul 全文；bot 名字等元数据在壳侧 storage.json，导出 `name` 以 bot_id 占位）。
 
-## 4. 事件模型
++### 3.20 `chat_messages`（v25）
++
++对话 feed（双 Agent 主 Bot，ADR-0033）：前台 Chat Agent 的会话行。`user` 行是 `chat.send` 双写的用户消息（前台上下文；壳不渲染）；`assistant` 行是对用户可见的回复（落定即写——rpi `MessageEnd` 先于工具执行，「先回复用户，再动工具」由此成立）；`event` 行是给前台的内部触发（后台汇报 / 终态），进上下文但端点不回。壳经 `GET /v1/chat/messages?after=` 与快照 `chat` 段按 `seq` 增量消费。
++
++| 列 | 类型 | 说明 |
++| --- | --- | --- |
++| `seq` | `INTEGER PRIMARY KEY AUTOINCREMENT` | 单调递增，壳的拉取游标（`sync/latest` 的 `chat_seq` 即 `MAX(seq)`） |
++| `bot_id` | `TEXT NOT NULL` | 助理 id（无 bot_id 的消息落 `default`） |
++| `role` | `TEXT NOT NULL` | `user` / `assistant` / `event` |
++| `text` | `TEXT NOT NULL` | 正文。会话语义下的落库（与 `tasks.result` / session JSONL 同口径）；`{{report}}` 展开选「最新一条未转达的 event 行」（`Store::chat_event_undelivered`） |
++| `task_id` | `TEXT`（可空） | 关联的后台任务（`event` 行与转达自该任务的回复行带） |
++| `created_at` | `INTEGER NOT NULL` | epoch 毫秒 |
 
 ### 4.1 字段与不变量
 
@@ -568,7 +579,7 @@ v16→v18：原表主键只有 `recorded_at`，多指标会同刻度相撞，且
 - **向前兼容**：旧库能跑到新版本；读取侧对未知状态**报错而非静默降级**（如 `TaskState::parse`
   遇到未知值返回错误）。
 - **不支持隐式降级**：不支持用新版本二进制打开的库回退到旧版本；也不做自动 down-migration。
-- **当前版本**：`MIGRATIONS.len() == 20` → `user_version = 20`。`Store::schema_version()` 返回该值。
++- **当前版本**：`MIGRATIONS.len() == 26` → `user_version = 26`。`Store::schema_version()` 返回该值。
 - **列级补齐守卫**：`migrate()` 末尾的 `ensure_column` 按 `PRAGMA table_info` 判存在性后补
   `ALTER TABLE … ADD COLUMN`（幂等，缺列才补），当前只覆盖 `federation_inbox.read_at`。
   **新加列的正道是追加一条 `ALTER TABLE … ADD COLUMN` 迁移**，不要往 `ensure_column` 里堆。
@@ -630,7 +641,7 @@ v16→v18：原表主键只有 `recorded_at`，多指标会同刻度相撞，且
 `pally port export` / `pally port import`（`apps/cli/src/cli/commands/port.rs`，落库逻辑在
 `Store::export_data` / `Store::import_data`）：
 
-- **导出**：17 张表的 JSON 快照（18 张业务表中 `task_deps` 不在导出列表），逐表为行数组：
++- **导出**：19 张表的 JSON 快照（20 张业务表中 `task_deps` 不在导出列表），逐表为行数组：
 
   | 分组 | 表 |
   | --- | --- |

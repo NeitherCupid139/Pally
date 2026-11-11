@@ -20,12 +20,12 @@ import {
   sendBrowserPip,
   connectorError,
   bridgeStatus,
++  chatFeed,
   liveConnectors,
   liveApprovals,
   liveTasks,
-  requestTaskDetail,
-  taskDetail,
   saveSoul,
++  type ChatFeedRow,
 } from "./src/bridge"
 import Chat, { type QueuedItem } from "./src/components/Chat"
 import BridgeBanner from "./src/components/BridgeBanner"
@@ -333,14 +333,14 @@ export function App(): JSX.Element {
         status: "queued",
       },
     ])
-    // 真实闭环：同一句话建一个 CLI 任务并附带 botId（宿主桥转发；桥未连时 no-op）。
-    // 进度与结果在 Tasks 页「本机任务」/终端 `pally task list`；完成时由桥回填到会话。
++    // 双 Agent 聊天闭环（ADR-0033）：消息双写后台任务与前台 Chat Agent——
++    // 前台立刻回应（随 chatMessages 事件回填），后台按 Queue 排队、由前台
++    // 决定何时捞成 steering。插话改道不再靠 UI 的 mode 开关（保留只为排队条展示）。
     // 该助理绑定了自己的模型就一并带上（创建时钉扎；缺省 = 全局默认）。
     const bot = bots().find((b) => b.id === botId)
-    bridgeCommand("createTask", {
++    bridgeCommand("chatSend", {
       prompt: text,
       botId,
-      mode,
       modelProfile: bot?.model ?? null,
     })
   }
@@ -393,58 +393,64 @@ export function App(): JSX.Element {
     }
   }
 
-  // 真实闭环：监听 liveTasks()，当带有 bot:<id>: 标记的 CLI 任务完成时，将结果回填到对应 bot 的会话中
++  // 任务状态联动（排队条 / 审批卡去重）。任务结果**不再**由这里回填——
++  // 双 Agent 模式（ADR-0033）下回复经前台 Chat Agent 的对话 feed 进会话。
   const handledTaskIds = new Set<string>()
   /** 已推进会话的审批卡（按审批 id 去重；同一任务再次停在闸门会有新 id）。 */
   const handledApprovalIds = new Set<string>()
-  /** 完成但**结果被 brief 截断**的 bot 任务：等 `taskDetail` 拿全文再回填。
-   *  `task/list?brief=1` 的 `result` 截到 160 字（桌面桥用它省流量），
-   *  直接拿它渲染会把回答截断、并可能丢掉末尾的 ```ui 程序块。 */
-  const pendingBotResults = new Map<string, { botId: string; promptText: string }>()
-  /** 回复还没推进会话的助理：任务状态已结束，但详情仍在路上（卡片尚未出现）。
-   *  这些助理继续按「工作中」展示，否则会出现「先空闲、卡片后到」的错位。 */
-  const replyingBots = signal<Record<string, boolean>>({})
-  const pendingTimers = new Map<string, any>()
   const sessionStartTime = Date.now()
 
-  const syncReplying = () => {
-    const map: Record<string, boolean> = {}
-    for (const v of pendingBotResults.values()) map[v.botId] = true
-    replyingBots.set(map)
++  // ---------- 对话 feed（ADR-0033）：Chat Agent 的回复进会话 ----------
++  // 游标持久化（`pally.chatSeq`）；两路到达（即时事件 + 快照 chat 段）靠 seq 去重。
++  const CHAT_SEQ_KEY = "pally.chatSeq"
++  let chatCursor: number | null = null
++  let chatCursorLoaded = false
++  let chatBuffered: ChatFeedRow[] = []
++  getItem(CHAT_SEQ_KEY)
++    .then((raw) => {
++      const n = raw ? Number.parseInt(raw, 10) : Number.NaN
++      if (Number.isFinite(n)) chatCursor = n
++      chatCursorLoaded = true
++      if (chatBuffered.length > 0) consumeChatRows(chatBuffered)
++      chatBuffered = []
++    })
++    .catch(() => {
++      chatCursorLoaded = true
++      if (chatBuffered.length > 0) consumeChatRows(chatBuffered)
++      chatBuffered = []
++    })
++
++  const persistChatCursor = () => {
++    void setItem(CHAT_SEQ_KEY, String(chatCursor ?? 0)).catch(() => {})
   }
-  const clearPending = (taskId: string) => {
-    const timer = pendingTimers.get(taskId)
-    if (timer) {
-      clearTimeout(timer)
-      pendingTimers.delete(taskId)
++
++  const consumeChatRows = (rows: ChatFeedRow[]) => {
++    if (!chatCursorLoaded) {
++      chatBuffered = [...chatBuffered, ...rows]
++      return
++    }
++    // 无游标（本版本首启）：旧 feed 全是历史，只推进游标不回放；本会话内
++    // 新产生的行（created_at ≥ 会话开始）照常推进——升级后立刻发消息不丢回复。
++    if (chatCursor === null) {
++      chatCursor = rows.reduce((m, r) => Math.max(m, r.seq), 0)
++      persistChatCursor()
++    }
++    const fresh = rows.filter((r) => r.seq > (chatCursor as number))
++    if (fresh.length === 0) return
++    chatCursor = fresh.reduce((m, r) => Math.max(m, r.seq), chatCursor as number)
++    persistChatCursor()
++    for (const row of fresh) {
++      if (!bots().some((b) => b.id === row.bot_id)) continue
++      // 回复里的结构化围栏（天气 / 地图 / 小票…）直接生成为 ready 态卡片消息。
++      const plan = planCardReply(row.text, () => uid("c"))
++      if (plan.text) push(row.bot_id, { id: uid(), kind: "bot", text: plan.text })
++      for (const item of plan.messages) push(row.bot_id, item)
     }
-    pendingBotResults.delete(taskId)
   }
 
-  // 任务详情的全文结果 → 回填到会话（见 pendingBotResults）。
   effect(() => {
-    const d = taskDetail()
-    if (!d || !d.task) return
-    const id = d.task.id
-    const pending = pendingBotResults.get(id)
-    if (!pending) return
-    clearPending(id)
-    const result = (d.task.result ?? "").trim()
-    if (result) {
-      // 任务结果里的结构化围栏（天气 / 地图 / 股市 / 日程 / 活动 / 登机牌 /
-      // 小票 / 心率 / 专注）直接生成为 ready 态卡片消息，不再向宿主发命令。
-      const plan = planCardReply(result, () => uid("c"))
-      if (plan.text) push(pending.botId, { id: uid(), kind: "bot", text: plan.text })
-      for (const item of plan.messages) push(pending.botId, item)
-    } else {
-      push(pending.botId, {
-        id: uid(),
-        kind: "system",
-        text: "任务已完成，但未返回文本回复。",
-      })
-    }
-    // 回复已入会话才收掉「工作中」，与卡片出现的时刻对齐。
-    syncReplying()
++    void bots()
++    consumeChatRows(chatFeed())
   })
 
   effect(() => {
@@ -548,7 +554,7 @@ export function App(): JSX.Element {
 
         if (t.state === "succeeded" && !handledTaskIds.has(t.id)) {
           handledTaskIds.add(t.id)
-          // 任务完成，从排队列表中移除
++          // 任务完成，从排队列表中移除（回复由对话 feed 进会话，不在这里回填）
           const filtered = queueItems.filter((item) => {
             if (item.taskId === t.id) return false
             if (item.botId === botId && item.text === promptText) return false
@@ -558,24 +564,6 @@ export function App(): JSX.Element {
             queueItems = filtered
             queueChanged = true
           }
-          // 拉全量详情再回填（`brief` 的 result 只有 160 字）。
-          // 详情回来之前该助理仍算「工作中」：卡片/正文还没进会话。
-          pendingBotResults.set(t.id, { botId, promptText })
-          syncReplying()
-          pendingTimers.set(
-            t.id,
-            setTimeout(() => {
-              if (!pendingBotResults.has(t.id)) return
-              clearPending(t.id)
-              push(botId, {
-                id: uid(),
-                kind: "system",
-                text: "任务已完成，但拉取回复超时。",
-              })
-              syncReplying()
-            }, 10000),
-          )
-          requestTaskDetail(t.id)
         } else if (
           (t.state === "failed" ||
             t.state === "rejected" ||
@@ -584,7 +572,7 @@ export function App(): JSX.Element {
           !handledTaskIds.has(t.id)
         ) {
           handledTaskIds.add(t.id)
-          // 任务结束，从排队列表中移除
++          // 任务结束，从排队列表中移除（失败说明由 Chat Agent 转达，见 ADR-0033）
           const filtered = queueItems.filter((item) => {
             if (item.taskId === t.id) return false
             if (item.botId === botId && item.text === promptText) return false
@@ -593,14 +581,6 @@ export function App(): JSX.Element {
           if (filtered.length !== queueItems.length) {
             queueItems = filtered
             queueChanged = true
-          }
-          if (t.state !== "cancelled") {
-            push(botId, {
-              id: uid(),
-              kind: "system",
-              text: `任务失败：${t.last_error || "执行出错"}`,
-              ...(promptText ? { retry: { text: promptText } } : {}),
-            })
           }
         }
       }
@@ -611,15 +591,12 @@ export function App(): JSX.Element {
     }
   })
 
-  // 「工作中」= 还有 running / queued 的 CLI 任务，或任务已结束但回复尚未进会话。
++  // 「工作中」= 还有 running / queued 的 CLI 任务（回复经对话 feed 进会话；
++  // 任务结束到汇报转达之间的一两秒不再伪装「工作中」）。
   effect(() => {
     const tasks = liveTasks()
     if (!Array.isArray(tasks)) return
     const map: Record<string, boolean> = {}
-    const replying = replyingBots()
-    for (const botId of Object.keys(replying)) {
-      if (replying[botId]) map[botId] = true
-    }
     for (const t of tasks) {
       if (!t.title || !t.title.startsWith("bot:")) continue
       if (t.state !== "running" && t.state !== "queued") continue

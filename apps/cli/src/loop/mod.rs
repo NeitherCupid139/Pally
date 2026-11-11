@@ -50,7 +50,7 @@ pub mod mcp_adapter {
 +}
 +
 pub fn load_extension_tools(plugins_dir: &std::path::Path) -> Vec<Arc<dyn ToolRunner>> {
-    use rpi_extensions::{load_session, NullDiagnostics, PluginToolAdapter};
++    use rpi_extensions::{load_session, PluginToolAdapter};
 
     if !plugins_dir.exists() {
 +        tracing::debug!(
@@ -61,7 +61,7 @@ pub fn load_extension_tools(plugins_dir: &std::path::Path) -> Vec<Arc<dyn ToolRu
         return Vec::new();
     }
 
-    let diag = Arc::new(NullDiagnostics);
++    let diag: Arc<dyn rpi_extensions::PluginDiagnostics> = Arc::new(TracingDiagnostics);
     let session = load_session(&[plugins_dir.to_path_buf()], diag, None);
     let keepalive = session.keepalive();
     let Some(snapshot) = session.snapshot() else {
@@ -334,6 +334,11 @@ pub enum LoopEvent {
     },
 }
 
++/// steering 注入通道的接收端：运行期间来一条文本就喂给 agent
++///（在**下一个工具批次结束后**作为 user 消息注入，rpi `Agent::steer` 的语义）。
++/// 与排队（Queue）互补：Queue 是本轮结束后串行续跑，Steering 是打断式修正。
++pub type SteerRx = tokio::sync::mpsc::UnboundedReceiver<String>;
++
 /// 一次运行的配置。
 pub struct RunConfig {
     pub model: ModelSpec,
@@ -343,6 +348,16 @@ pub struct RunConfig {
     pub tools: Vec<Arc<dyn ToolRunner>>,
     pub observer: Arc<dyn Fn(LoopEvent) + Send + Sync>,
     pub signal: CancellationToken,
++    /// steering 注入通道（None = 不支持打断式注入）。
++    pub steer: Option<SteerRx>,
++}
++
++/// 把一段文本包成注入用的 user 消息（steering 注入与续跑历史共用）。
++pub fn user_message(text: &str) -> rpi_agent::AgentMessage {
++    rpi_agent::AgentMessage::User(rpi_ai::types::UserMessage::new(
++        text.to_string(),
++        chrono::Utc::now().timestamp_millis(),
++    ))
 }
 
 /// 构造 `StreamFn`：把 provider 的异步流桥接成 rpi 要求的同步返回。
@@ -537,6 +552,8 @@ pub struct ContinueConfig {
     pub message: String,
     pub observer: Arc<dyn Fn(LoopEvent) + Send + Sync>,
     pub signal: CancellationToken,
++    /// steering 注入通道（None = 不支持打断式注入）。
++    pub steer: Option<SteerRx>,
 }
 
 /// 续跑一次任务：历史 + 新消息一次性入 transcript，复用 [`run`] 的循环骨架
@@ -575,7 +592,7 @@ pub async fn run_continue(config: ContinueConfig) -> Result<Vec<(String, String)
         .build()
         .map_err(|e| Error::agent(e.to_string()))?;
 
-    run_agent(agent, None, config.observer, config.signal).await
++    run_agent(agent, None, config.observer, config.signal, config.steer).await
 }
 
 /// 用文本构造一条 assistant 历史消息（`run_continue` 注入历史用）。
@@ -609,6 +626,7 @@ pub async fn run(config: RunConfig) -> Result<Vec<(String, String)>> {
         Some(config.model.prompt),
         config.observer,
         config.signal,
++        config.steer,
     )
     .await
 }
@@ -620,8 +638,33 @@ async fn run_agent(
     prompt: Option<String>,
     observer: Arc<dyn Fn(LoopEvent) + Send + Sync>,
     signal: CancellationToken,
++    steer: Option<SteerRx>,
 ) -> Result<Vec<(String, String)>> {
     let mut rx = agent.subscribe();
++    // steering 泵：通道来一条就注入 agent（下一轮工具批次后生效）。
++    // 收到停止信号后**关通道再排空残留**——关闭之后发送方 send 必失败，
++    // 上层据此把消息留在排队队列走 Queue 路径，不会出现「发成功却没人收」。
++    // 泵持有 Agent 克隆，必须等它退出才能 drop agent（否则事件通道不关闭）。
++    let steer_stop = CancellationToken::new();
++    let steer_handle = steer.map(|mut srx| {
++        let pump_agent = agent.clone();
++        let stop = steer_stop.clone();
++        tokio::spawn(async move {
++            loop {
++                tokio::select! {
++                    _ = stop.cancelled() => break,
++                    m = srx.recv() => match m {
++                        Some(text) => pump_agent.steer(user_message(&text)),
++                        None => break,
++                    },
++                }
++            }
++            srx.close();
++            while let Ok(text) = srx.try_recv() {
++                pump_agent.steer(user_message(&text));
++            }
++        })
++    });
     // transcript：本次运行产出的 (role, text)，由调用方写进 session JSONL。
     let transcript: Arc<std::sync::Mutex<Vec<(String, String)>>> =
         Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -679,6 +722,20 @@ async fn run_agent(
             Some("已取消".to_string())
         }
     };
++    // 收尾（steering 防丢）：停泵并等它排空残留；正常结束（非取消）时，
++    // agent 里还有没消费的 steering 就续跑消化完——避免晋升成功却撞上收尾、
++    // 消息被吞。
++    steer_stop.cancel();
++    if let Some(handle) = steer_handle {
++        let _ = handle.await;
++    }
++    if abort.is_none() {
++        while agent.has_queued_messages() {
++            if agent.continue_run().await.is_err() {
++                break;
++            }
++        }
++    }
     // 冲刷尾部事件：channel 在 agent drop 后关闭，pump 收完存量即退出
     // （确定性，不靠固定 sleep 猜时间）。
     drop(agent);

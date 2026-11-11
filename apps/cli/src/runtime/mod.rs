@@ -3,7 +3,7 @@
 //! 这里是 `apps/cli` 的**主干**：`pally run`、`pally serve` 与各子命令全部调用同一组函数，
 //! 不得各自复制逻辑（`TECH_STACK.md` §1.5）。
 
-use std::collections::HashMap;
++use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use tokio_util::sync::CancellationToken;
@@ -21,6 +21,7 @@ use crate::store::Store;
 use crate::tools::{EchoTool, ExecOutcome, ExecRequest, Executor, Registry};
 use crate::util::now_ms;
 
++pub mod chat;
 pub mod scheduler;
 pub mod task;
 
@@ -45,14 +46,18 @@ pub struct Runtime {
     pub signals: Arc<SignalMap>,
     /// 语音识别（云端多 provider，ADR-0024）：转写与流式会话。
     pub asr: Arc<crate::asr::AsrManager>,
++    /// 双 Agent 前台（ADR-0033）：对话 feed、Queue 队列、steering 通道、回合串行化。
++    pub chat: Arc<chat::ChatHub>,
     /// 实例密钥：签发/校验连接票据（P0.12）。与 ipc.token 互相独立。
     instance_key: Vec<u8>,
     /// 本次运行时的主 token（owner / 本机路径）。`serve` 把它写进 ipc.json。
     pub instance_token: String,
     /// 模型配置导入 / `pally model use` 的免重启覆盖（None = 用 config.toml）。
     pub model_override: std::sync::Mutex<Option<crate::model::ModelSelection>>,
-    /// 运行中任务收到的后续消息（`task.chat` 在任务忙时排队，不另起并发轮次）。
-    pending_messages: std::sync::Mutex<HashMap<String, Vec<String>>>,
++    /// 经 `chat.send` 派发（双 Agent 模式）的任务：其轮次产出按「汇报」路由给
++    /// 前台，而不是直接给用户。进程内状态即可——崩溃后任务转 interrupted，
++    /// 恢复路径不走汇报。
++    dual_tasks: std::sync::Mutex<HashSet<String>>,
 }
 
 /// 连接票据有效期。短期：泄露窗口以分钟计，撤销靠 `device revoke`。
@@ -134,6 +139,8 @@ impl Runtime {
             &config.data_dir,
             config.asr.clone(),
         ));
++        // 双 Agent 前台枢纽（ADR-0033）：与 signals 共享同一份 Arc。
++        let chat = Arc::new(chat::ChatHub::new(&store, &sessions, &signals));
         Ok(Self {
             // 先取 data_dir 再移动 config（字段求值按书写顺序）。
             instance_key: crate::device::load_or_create_instance_key(&config.data_dir)?,
@@ -147,12 +154,73 @@ impl Runtime {
             connectors,
             signals,
             asr,
++            chat,
             instance_token: uuid::Uuid::now_v7().to_string(),
             model_override: std::sync::Mutex::new(None),
-            pending_messages: std::sync::Mutex::new(HashMap::new()),
++            dual_tasks: std::sync::Mutex::new(HashSet::new()),
         })
     }
 
++    /// 登记一个「双 Agent 模式」任务（经 `chat.send` 派发）。
++    pub fn mark_dual(&self, task_id: &str) {
++        if let Ok(mut m) = self.dual_tasks.lock() {
++            m.insert(task_id.to_string());
++        }
++    }
++
++    /// 该任务是否走双 Agent 模式（产出按「汇报」路由给前台）。
++    pub fn is_dual(&self, task_id: &str) -> bool {
++        self.dual_tasks
++            .lock()
++            .map(|m| m.contains(task_id))
++            .unwrap_or(false)
++    }
++
++    /// serve 侧的 LoopEvent → task_events 落库（工具步骤 / 消息预览；Delta 不落，
++    /// NFR-PRIV-1）。`task.run` / `task.chat` / `task.continue` 三个入口共用一份口径。
++    pub fn record_loop_event(store: &Store, task_id: &str, ev: &LoopEvent) {
++        match ev {
++            LoopEvent::ToolStarted { tool, .. } => {
++                let _ = store.append_event(
++                    task_id,
++                    EventKind::ToolStarted {
++                        tool: tool.clone(),
++                        idempotency_key: format!("{task_id}:tool"),
++                        params_hash: String::new(),
++                    },
++                );
++            }
++            LoopEvent::ToolFinished { tool, ok, .. } => {
++                let _ = store.append_event(
++                    task_id,
++                    EventKind::ToolFinished {
++                        tool: tool.clone(),
++                        ok: *ok,
++                        idempotency_key: format!("{task_id}:tool"),
++                    },
++                );
++            }
++            LoopEvent::Message { role, text } => {
++                let _ = store.append_event(
++                    task_id,
++                    EventKind::AgentMessage {
++                        role: role.clone(),
++                        preview: text.chars().take(200).collect(),
++                    },
++                );
++            }
++            _ => {}
++        }
++    }
++
++    /// 给 serve 入口用的 observer：把 LoopEvent 落进 task_events（见
++    /// [`Runtime::record_loop_event`]）。
++    pub fn loop_observer(&self, task_id: &str) -> Arc<dyn Fn(LoopEvent) + Send + Sync> {
++        let store = self.store.clone();
++        let tid = task_id.to_string();
++        Arc::new(move |ev| Self::record_loop_event(&store, &tid, &ev))
++    }
++
     /// 当前模型选择：覆盖优先，缺省回落 config.toml。
     pub fn model_selection(&self) -> crate::model::ModelSelection {
         if let Ok(g) = self.model_override.lock() {
@@ -424,7 +492,7 @@ impl Runtime {
         let mut tools = self.guarded_toolset(task_id);
         if let Some(bid) = bot_id_from_title(title) {
             tools.push(Arc::new(crate::tools::GuardedRunner {
-                inner: Arc::new(crate::tools::soul::SoulNoteTool::new(&self.store, &bid)),
++                inner,
                 executor: Arc::clone(&self.executor),
                 task_id: task_id.to_string(),
             }));
@@ -475,6 +543,7 @@ impl Runtime {
         prompt: &str,
         title: Option<&str>,
         model_profile: Option<&str>,
++        project: Option<&str>,
     ) -> Result<Task> {
         let title: String = match title {
             Some(t) => t.to_string(),
@@ -528,11 +597,14 @@ impl Runtime {
     /// 跑一个任务到终态（或停在审批闸门）。
     ///
     /// `offline = true` 时使用 faux provider（无需 Key）。
++    /// `round_tx`：双 Agent 模式（ADR-0033）的轮次产出通道——每轮 `set_result`
++    /// 时把回复发给前台 Chat Agent 转达；None = 直接给用户（旧路径）。
     pub async fn run_task(
         &self,
         task_id: &str,
         offline: bool,
         observer: Arc<dyn Fn(LoopEvent) + Send + Sync>,
++        round_tx: Option<Arc<chat::ChatTx>>,
     ) -> Result<Task> {
         let mut task = self
             .store
@@ -626,8 +698,9 @@ impl Runtime {
 
         // 取消令牌：注册进运行表，`cancel_task` 据此真正中止运行中的 agent
         //（过去只改 DB 状态，信号从未接线，任务停不下来）。
++        // 同时开 steering 注入通道（双 Agent 模式的打断式修正用）。
         let signal = CancellationToken::new();
-        self.register_signal(task_id, signal.clone());
++        let steer_rx = self.register_signal(task_id, signal.clone());
 
         // 步数上限：工具调用数超过 `max_steps` 即取消（防死循环）。
         let max_steps = self.config.max_steps as usize;
@@ -698,10 +771,11 @@ impl Runtime {
             model: spec,
             model_id: resolved.model.clone(),
             provider: resolved.provider.clone(),
-            system_prompt: self.system_prompt_for(&task.title, &task.prompt),
++            system_prompt,
             tools,
             observer: counting,
             signal: signal.clone(),
++            steer: steer_rx,
         });
         let result = if self.config.task_timeout_secs > 0 {
             match tokio::time::timeout(
@@ -760,6 +834,14 @@ impl Runtime {
                 let assistant_reply = fill_card_fences(&assistant_reply).await;
                 if !assistant_reply.is_empty() {
                     let _ = self.store.set_result(task_id, Some(&assistant_reply));
++                    // 双 Agent 模式：本轮产出按「汇报」路由给前台（ADR-0033）。
++                    // 每轮都发，不等排队链跑完——插话后的回答不该被拖着。
++                    if let Some(tx) = &round_tx {
++                        let _ = tx.send(chat::ChatNotice::Round {
++                            task_id: task_id.to_string(),
++                            body: assistant_reply.clone(),
++                        });
++                    }
                     // 正文默认不进日志；`log_body` 显式开启才落 debug（NFR-PRIV-1）。
                     if self.config.log_body {
                         tracing::debug!(target: "pally::runtime", task_id, "assistant 回复：{assistant_reply}");
@@ -774,7 +856,9 @@ impl Runtime {
                 let queued = self.take_queued_messages(task_id);
                 if !queued.is_empty() {
                     let message = queued.join("\n\n");
-                    return self.continue_task(task_id, &message, offline).await;
++                    return self
++                        .continue_task(task_id, &message, offline, round_tx.clone())
++                        .await;
                 }
                 let task = self.store.transition(task_id, TaskState::Succeeded)?;
                 Ok(task)
@@ -1013,27 +1097,27 @@ impl Runtime {
     /// 取消一个进行中或排队中的任务：状态转 `cancelled`，并**真正中止**
     /// 正在运行的 agent loop（信号唤醒 `engine::run` 的 select 分支）。
     pub fn cancel_task(&self, task_id: &str) -> Result<Task> {
-        if let Some(sig) = self
-            .signals
-            .lock()
-            .ok()
-            .and_then(|m| m.get(task_id).cloned())
-        {
-            sig.cancel();
-        }
-        self.store.transition(task_id, TaskState::Cancelled)
++        self.chat.cancel_task_now(task_id)
     }
 
-    fn register_signal(&self, task_id: &str, sig: CancellationToken) {
++    /// 注册运行信号并开一条 steering 注入通道（收端给 `RunConfig`，发端归
++    /// [`chat::ChatHub`]——`agent_steer` 据此把排队消息注入当前执行）。
++    fn register_signal(
++        &self,
++        task_id: &str,
++        sig: CancellationToken,
++    ) -> Option<crate::engine::SteerRx> {
         if let Ok(mut m) = self.signals.lock() {
             m.insert(task_id.to_string(), sig);
         }
++        self.chat.register_steer(task_id)
     }
 
     fn remove_signal(&self, task_id: &str) {
         if let Ok(mut m) = self.signals.lock() {
             m.remove(task_id);
         }
++        self.chat.remove_steer(task_id);
     }
 
     /// 任务是否有正在执行的 agent 轮次（`run_task` / `continue_task` 注册过信号）。
@@ -1046,20 +1130,12 @@ impl Runtime {
 
     /// 把后续消息排进运行中任务的队列（由当前轮次结束后消费）。
     fn queue_message(&self, task_id: &str, message: &str) {
-        if let Ok(mut m) = self.pending_messages.lock() {
-            m.entry(task_id.to_string())
-                .or_default()
-                .push(message.to_string());
-        }
++        self.chat.queue_message(task_id, message);
     }
 
     /// 取出并清空某任务的排队消息（按到达顺序）。
     fn take_queued_messages(&self, task_id: &str) -> Vec<String> {
-        self.pending_messages
-            .lock()
-            .ok()
-            .and_then(|mut m| m.remove(task_id))
-            .unwrap_or_default()
++        self.chat.take_queued_messages(task_id)
     }
 
     /// 引导一个任务（标记或提升为 steer 模式）。
@@ -1248,7 +1324,14 @@ impl Runtime {
     /// 状态约束：只有 `queued / running` 可续；`waiting_approval` 必须先审批、
     /// `interrupted` 需人工处理，终态 / 不存在一律拒绝。同一 session 续写，
     /// transcript（历史 + 新消息）作为初始对话喂给 agent。
-    pub async fn continue_task(&self, task_id: &str, message: &str, offline: bool) -> Result<Task> {
++    /// `round_tx` 语义同 [`Runtime::run_task`]（双 Agent 模式的轮次汇报通道）。
++    pub async fn continue_task(
++        &self,
++        task_id: &str,
++        message: &str,
++        offline: bool,
++        round_tx: Option<Arc<chat::ChatTx>>,
++    ) -> Result<Task> {
         let task = self
             .store
             .get_task(task_id)?
@@ -1281,9 +1364,9 @@ impl Runtime {
         let history = self.sessions.read_transcript(&session).await?;
         crate::session::append_transcript(&session, "user", message).await?;
 
-        // 取消令牌与步数计数：口径与 run_task 一致。
++        // 取消令牌与步数计数：口径与 run_task 一致。同时开 steering 通道。
         let signal = CancellationToken::new();
-        self.register_signal(task_id, signal.clone());
++        let steer_rx = self.register_signal(task_id, signal.clone());
         let max_steps = self.config.max_steps as usize;
         let steps = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let step_limit_hit = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -1293,6 +1376,10 @@ impl Runtime {
         let step_signal = signal.clone();
         let limit_flag = Arc::clone(&step_limit_hit);
         let counting: Arc<dyn Fn(LoopEvent) + Send + Sync> = Arc::new(move |ev: LoopEvent| {
++            // 事件落库（与 serve 首轮 observer 同口径）：工具步骤 / 消息预览。
++            // 此前续跑轮次不落 task_events，后台状态摘要（前台 Chat Agent 的
++            // 「思维链」投影）靠它才完整。
++            crate::runtime::Runtime::record_loop_event(&usage_store, &usage_task, &ev);
             // 用量落库（与 run_task 同一口径：只落数字，不落正文）。
             if let LoopEvent::Usage {
                 provider,
@@ -1386,6 +1473,7 @@ impl Runtime {
             message: message.to_string(),
             observer: counting,
             signal: signal.clone(),
++            steer: steer_rx,
         });
         let result = if self.config.task_timeout_secs > 0 {
             match tokio::time::timeout(
@@ -1435,6 +1523,13 @@ impl Runtime {
                 // 同首轮：续跑结果里的卡片请求围栏也本机补全（ADR-0021 / ADR-0022）。
                 let reply = fill_card_fences(&reply).await;
                 if !reply.is_empty() {
++                    // 双 Agent 模式：本轮产出按「汇报」路由给前台（同 run_task）。
++                    if let Some(tx) = &round_tx {
++                        let _ = tx.send(chat::ChatNotice::Round {
++                            task_id: task_id.to_string(),
++                            body: reply.clone(),
++                        });
++                    }
                     // 续跑结果**追加**进 result（保留首轮回复）。
                     let merged = match self.store.get_task(task_id)?.and_then(|t| t.result) {
                         Some(prev) => format!("{prev}\n\n{reply}"),
@@ -1445,8 +1540,13 @@ impl Runtime {
                 // 本轮运行期间又有消息排队 → 串行续跑同一任务，完成后再终结。
                 let queued = self.take_queued_messages(task_id);
                 if !queued.is_empty() {
-                    return Box::pin(self.continue_task(task_id, &queued.join("\n\n"), offline))
-                        .await;
++                    return Box::pin(self.continue_task(
++                        task_id,
++                        &queued.join("\n\n"),
++                        offline,
++                        round_tx.clone(),
++                    ))
++                    .await;
                 }
                 self.store.transition(task_id, TaskState::Succeeded)
             }
@@ -1796,10 +1896,10 @@ mod memory_inject_tests {
         let rt = Runtime::open(cfg).expect("rt");
         rt.store.memory_save("用户对花生过敏").unwrap();
         // 查询按标点/空白切段后（如「用户对花生」）在记忆内容里做子串命中。
-        let sp = rt.system_prompt_for("plain task", "用户对花生 怎么办");
++        let sp = rt.system_prompt_for("plain task", "用户对花生 怎么办", None);
         assert!(sp.contains("## 相关长期记忆"));
         assert!(sp.contains("花生过敏"));
-        let sp2 = rt.system_prompt_for("plain task", "今天天气怎么样");
++        let sp2 = rt.system_prompt_for("plain task", "今天天气怎么样", None);
         assert!(!sp2.contains("## 相关长期记忆"));
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -2051,7 +2151,7 @@ mod task_continuation_tests {
             .await
             .expect("seed");
         let done = rt
-            .continue_task(&task.id, "第二问", true)
++            .continue_task(&task.id, "第二问", true, None)
             .await
             .expect("continue");
         assert_eq!(done.id, task.id, "续跑必须复用同一任务行");
@@ -2134,7 +2234,10 @@ mod task_continuation_tests {
             .expect("task");
         rt.queue_message(&task.id, "第二问");
         let observer: Arc<dyn Fn(LoopEvent) + Send + Sync> = Arc::new(|_| {});
-        let done = rt.run_task(&task.id, true, observer).await.expect("run");
++        let done = rt
++            .run_task(&task.id, true, observer, None)
++            .await
++            .expect("run");
         assert_eq!(done.id, task.id, "后续消息不得另建任务");
         assert_eq!(done.state, TaskState::Succeeded);
         let session = rt.sessions.open_or_create(&task.id).await.expect("session");

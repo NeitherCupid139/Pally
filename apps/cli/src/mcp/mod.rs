@@ -386,6 +386,9 @@ impl Client {
 
     /// Streamable HTTP：POST 一条 JSON-RPC。`want_response` = 是否等 id 匹配的响应。
     /// 响应体可能是 JSON，也可能是 SSE 流（`data:` 行逐条扫到匹配 id 为止）。
++    ///
++    /// 整段请求放在**普通线程**里：`reqwest::blocking` 的建 client 与发请求都要
++    /// 进 runtime，在 async 线程上会 panic（debug 构建必现）。
     fn http_post(
         &mut self,
         msg: &Value,
@@ -478,10 +481,7 @@ impl Client {
 +        if let Some(s) = new_session {
 +            *session = Some(s);
         }
-        let msg: Value = resp
-            .json()
-            .map_err(|e| Error::tool(what, format!("MCP HTTP 响应不是 JSON：{e}")))?;
-        Self::extract(what, msg)
++        Ok(value)
     }
 
     /// JSON-RPC 响应统一出口：error → 工具错误；否则返回 result。
@@ -862,100 +862,4 @@ mod mcp_http_tests {
         let mut client = Client::spawn_http("remote", &cfg).expect("client");
         client.notify("notifications/initialized").expect("notify");
     }
-}
-
-/// 拉起配置里的全部 server 并返回它们的工具。
-///
-/// 单个 server 起不来只记警告，不影响其余，也不影响宿主启动。
-pub fn toolset(data_dir: &std::path::Path) -> Vec<Arc<dyn ToolRunner>> {
-    let config = read_config(data_dir);
-    let mut out: Vec<Arc<dyn ToolRunner>> = Vec::new();
-    for (server, cfg) in config.servers {
-        let client = match connect(&server, &cfg) {
-            Ok(c) => Arc::new(Mutex::new(c)),
-            Err(e) => {
-                tracing::warn!(target: "pally::mcp", server = %server, error = %e, "MCP server 连接失败，跳过");
-                continue;
-            }
-        };
-        let listed = {
-            let Ok(mut c) = client.lock() else { continue };
-            c.request("tools/list", json!({}))
-        };
-        let listed = match listed {
-            Ok(v) => v,
-            Err(e) => {
-                tracing::warn!(target: "pally::mcp", server = %server, error = %e, "tools/list 失败，跳过");
-                continue;
-            }
-        };
-        for tool in listed
-            .get("tools")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-        {
-            let Some(wire) = tool.get("name").and_then(Value::as_str) else {
-                continue;
-            };
-            let description = tool
-                .get("description")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string();
-            out.push(Arc::new(McpTool {
-                name: qualified(&server, wire),
-                wire: wire.to_string(),
-                description: if description.is_empty() {
-                    format!("MCP 工具 {server}/{wire}")
-                } else {
-                    description
-                },
-                // 没有 inputSchema 的 server 不少见，给个空对象兜住。
-                schema: tool
-                    .get("inputSchema")
-                    .cloned()
-                    .unwrap_or_else(|| json!({"type": "object", "properties": {}})),
-                client: Arc::clone(&client),
-            }));
-        }
-        // 能力工具与 tools/list 的工具共用同一条连接，也同走 Registry / Executor。
-        // server 未实现对应方法时返回真实 JSON-RPC 错误，不假装支持。
-        for (cap, method, description, schema) in [
-            (
-                "resources_list",
-                "resources/list",
-                "列出该 MCP server 提供的资源",
-                json!({"type": "object", "properties": {}}),
-            ),
-            (
-                "resources_read",
-                "resources/read",
-                "读取该 MCP server 的一个资源（uri）",
-                json!({"type": "object", "properties": {"uri": {"type": "string"}}, "required": ["uri"]}),
-            ),
-            (
-                "prompts_list",
-                "prompts/list",
-                "列出该 MCP server 提供的提示词模板",
-                json!({"type": "object", "properties": {}}),
-            ),
-            (
-                "prompts_get",
-                "prompts/get",
-                "取该 MCP server 的一条提示词模板（name，可带 arguments）",
-                json!({"type": "object", "properties": {"name": {"type": "string"}, "arguments": {"type": "object"}}, "required": ["name"]}),
-            ),
-        ] {
-            out.push(Arc::new(McpCapabilityTool {
-                name: qualified(&server, cap),
-                method: method.to_string(),
-                description: description.to_string(),
-                schema,
-                client: Arc::clone(&client),
-            }));
-        }
-        tracing::info!(target: "pally::mcp", server = %server, "MCP server 已连接");
-    }
-    out
 }

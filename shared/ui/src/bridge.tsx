@@ -610,6 +610,21 @@ export function settleSettingsResult(r: SettingsResult) {
   }
 }
 
++// ---------- 对话 feed（双 Agent 主 Bot，ADR-0033）----------
++
++/** 对话 feed 的一行（只含 assistant 角色；`seq` 单调递增）。 */
++export interface ChatFeedRow {
++  seq: number
++  bot_id: string
++  text: string
++  task_id?: string | null
++  created_at: number
++}
++
++/** Chat Agent 的回复行。即时事件（`chatMessages`）与快照 `chat` 段同源；
++ * 消费方按 `seq` 去重（游标持久化），两路到达不产生重复。 */
++export const chatFeed = signal<ChatFeedRow[]>([])
++
 const PallyBridge = nativeComponent<
   { ref?: unknown },
   {
@@ -631,10 +646,11 @@ const PallyBridge = nativeComponent<
     billingResult: string
     teachResult: string
     voiceResult: string
++    chatMessages: string
   }
 >("PallyBridge", {
   props: [],
-  events: ["snapshot", "heartbeat", "modelImports", "modelProfiles", "usageDaily", "soulResult", "browserSessions", "browserPipClosed", "modelImportDone", "taskDetail", "connectorResult", "accountResult", "sessionCleared", "fedShareResult", "settingsResult", "billingResult", "teachResult", "voiceResult"],
++  events: ["snapshot", "heartbeat", "modelImports", "modelProfiles", "usageDaily", "soulResult", "browserSessions", "browserPipClosed", "modelImportDone", "taskDetail", "connectorResult", "accountResult", "sessionCleared", "fedShareResult", "settingsResult", "billingResult", "teachResult", "voiceResult", "chatMessages"],
 })
 
 type BridgeRef = { command?: (name: string, args?: unknown) => void }
@@ -684,6 +700,7 @@ export function PallyBridgeView() {
             | LiveDeliverable[]
             | null
           connectors?: { connectors?: { id?: string; connected?: boolean }[] }
++          chat?: ChatFeedRow[] | null
         }
         const rawTasks = s.tasks
         const newTasks: LiveTask[] = Array.isArray(rawTasks)
@@ -879,6 +896,10 @@ export function PallyBridgeView() {
         ) {
           liveConnectors.set({ ...curConnectors, ...nextConnectors })
         }
++        // 对话 feed（ADR-0033）：即时事件先到的行这里会再次出现，消费方按 seq 去重。
++        if (Array.isArray(s.chat)) {
++          if (JSON.stringify(chatFeed()) !== JSON.stringify(s.chat)) chatFeed.set(s.chat)
++        }
         markBridgeAlive()
       } catch {
         // 坏帧丢弃；宿主会在下个周期重推。
@@ -1127,6 +1148,14 @@ export function PallyBridgeView() {
         /* 坏帧丢弃 */
       }
     },
++    onChatMessages: (data: string) => {
++      try {
++        const r = JSON.parse(data) as { messages?: ChatFeedRow[] }
++        if (Array.isArray(r.messages)) chatFeed.set(r.messages)
++      } catch {
++        /* 坏帧丢弃 */
++      }
++    },
     style: { position: "absolute", width: 0, height: 0, opacity: 0 },
   })
 }
@@ -1165,6 +1194,7 @@ export function openExternal(url: string) {
 /** 发一条命令给宿主（未连宿主时 no-op，无宿主环境里全部安全空转）。 */
 export function bridgeCommand(
   name:
++    | "chatSend"
     | "createTask"
     | "decideApproval"
     | "modelImportScan"

@@ -10,7 +10,12 @@ use crate::runtime::Runtime;
 use crate::util::short;
 
 /// 跑一次任务并流式打印增量。
-pub async fn run_once(cfg: Config, offline: bool, prompt: &str) -> Result<()> {
++pub async fn run_once(
++    cfg: Config,
++    offline: bool,
++    prompt: &str,
++    project: Option<&str>,
++) -> Result<()> {
     let rt = Runtime::open(cfg)?;
     let task = rt.create_task(prompt, None)?;
     println!("任务 {} 已创建（queued）", short(&task.id));
@@ -32,7 +37,7 @@ pub async fn run_once(cfg: Config, offline: bool, prompt: &str) -> Result<()> {
         engine::LoopEvent::Finished { .. } => println!(),
         _ => {}
     });
-    let done = rt.run_task(&task.id, offline, observer).await?;
++    let done = rt.run_task(&task.id, offline, observer, None).await?;
     println!("\n任务 {} → {}", short(&done.id), done.state.as_str());
     if done.state == runtime::task::TaskState::WaitingApproval {
         println!(

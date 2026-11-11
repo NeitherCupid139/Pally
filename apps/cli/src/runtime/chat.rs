@@ -1,0 +1,892 @@
+//! 前台 Chat Agent（双 Agent 主 Bot，ADR-0033）。
+//!
+//! 用户看到的主 Bot 由两个 Agent 组成：
+//! - **前台 Chat Agent**（本模块）：事件驱动的短回合。用户消息、后台汇报、
+//!   进度检查任一到达就跑一轮（`engine::run_continue`），回复写 `chat_messages`。
+//!   对它永远 Steering：新的用户消息取消在途回合，带全量历史重跑。
+//! - **后台 Agentic Agent**（`run_task` / `continue_task`，原管线原样复用）：
+//!   永远不能直接回复用户；每轮产出经 [`ChatNotice::Round`] 发到这里，
+//!   落一条 `event` 行再触发一个汇报回合，由前台决定转达方式
+//!   （`{{report}}` 原文展开 / 自己的话转述 / 静默）。
+//!
+//! 铁律 4 不变：风险与状态判定都在 CLI 侧（工具照走 GuardedRunner 全管线）。
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use tokio_util::sync::CancellationToken;
+
+use crate::engine::{ContinueConfig, LoopEvent};
+use crate::error::{Error, Result};
+use crate::model::{self, ModelSpec};
+use crate::runtime::task::{Task, TaskState};
+use crate::session::Sessions;
+use crate::store::{ChatMessage, Store};
+use crate::util::now_ms;
+
+use super::Runtime;
+
+/// 回复里的占位符：运行时展开为最新一条未转达的后台汇报原文（卡片围栏不经
+/// 模型重写）。展开目标由 [`Store::chat_event_undelivered`] 确定。
+pub const REPORT_MARK: &str = "{{report}}";
+
+/// Chat Agent 的静默哨兵：回复为它（或空）不落库、不打扰用户。
+pub const SILENT: &str = "[静默]";
+
+/// 后台 Agent 的「无可交付」哨兵：Round 通知带它就不触发汇报回合。
+pub const NO_REPORT: &str = "[无需汇报]";
+
+/// dual 任务的系统提示词追加段（`run_task` / `continue_task` 挂）。
+pub const REPORT_ADDENDUM: &str = "\n\n## 双 Agent 模式（后台执行）\n\n\
+你在这条任务里是**后台执行 Agent**：你的回复不会直接给用户，而是作为「汇报」交给\
+前台对话助理转达。汇报写清结论、交付物与关键数字；寒暄与过程流水不要写。\
+若这一轮没有任何需要转达给用户的内容，只回复：[无需汇报]";
+
+/// 用户回合等待首条回复的上限（秒）。超过就先返回，回复稍后经 feed 到达。
+/// 桌面壳 IPC 读超时 10s（`desktop/src/ipc.rs`），这里必须留出余量。
+const REPLY_WAIT_SECS: u64 = 8;
+
+/// Chat Agent 回合的上下文窗口：最近多少条对话行。
+const CHAT_HISTORY_ROWS: usize = 40;
+
+/// 进度检查的次数上限（间隔指数退避 ×2：30s → 60s → 120s → 240s）。
+const TICK_MAX: usize = 4;
+
+/// Chat Agent 的系统提示词（前台规则）。Soul 与后台状态摘要由运行时另拼。
+const CHAT_RULES: &str = "## 你的职责（双 Agent 模式）\n\n\
+直接和用户对话的只有你。另有一个后台执行 Agent 负责真正干活——规划、调工具、执行；\
+它的产出只会作为「汇报」发给你，由你转达。它永远不能直接回复用户。\n\n\
+你的回合都很短，按触发类型行事：\n\n\
+1. 用户消息到达：先立刻回应——像真人接话：确认要点、说出你打算怎么办。\
+不要长篇大论，不要替后台编造结果；后台还没汇报就说「我先看看进展」。\
+执行是后台的事，不要抢。\n\
+2. 后台汇报到达：若汇报就是给用户的最终答复，在你的回复里写 {{report}}\
+（运行时会原样展开为汇报全文，包括卡片围栏），可以在前面加一句你自己的话；\
+若只是中间进展，用你自己的话一两句转述。没有值得转达的内容，只回复：[静默]\n\
+3. 进度检查触发：后台还在办。有值得说的新进展就简短说一句；没有就只回复：[静默]\n\n\
+工具（先回复用户，再动工具）：\n\
+- agent_steer：把用户排队中的消息立刻注入后台当前执行。用户改主意 / 纠错 / \
+催进度而后台还在按旧指令跑时用。\n\
+- agent_cancel：取消后台任务。只在用户明确说「停 / 不用了 / 算了」时用。\n\n\
+说话方式：口语、短句、像同一个真人（与 Soul 一致）。句句有回响：\
+用户的每条消息都要有回应，但回应要短。";
+
+/// 后台 → 前台的通知（`run_task` / `continue_task` 的 set_result 挂点与
+/// `dispatch_chat` 的终态包装发出；`chat_send` 的泵消费）。
+#[derive(Debug, Clone)]
+pub enum ChatNotice {
+    /// 某轮产出（含本轮回复全文，卡片已补全）。`[无需汇报]` 的轮次会被丢弃。
+    Round { task_id: String, body: String },
+    /// 非成功终态（failed / timed_out / cancelled / rejected）。
+    Terminal {
+        task_id: String,
+        state: String,
+        error: Option<String>,
+    },
+}
+
+/// 一条前台回合触发。
+#[derive(Debug, Clone)]
+pub enum ChatTrigger {
+    /// 用户消息（焦点任务 = 本条消息派发到的后台任务；`seq` 用于把该行从
+    /// 历史里排除——它作为本轮 `message` 单独喂）。
+    User {
+        task_id: Option<String>,
+        text: String,
+        seq: i64,
+    },
+    /// 后台汇报 / 终态（event 行已落库；`event_seq` 用于把该行从历史里排除）。
+    Report {
+        task_id: String,
+        body: String,
+        event_seq: i64,
+    },
+    /// 进度检查（不落 event 行）。
+    Tick { task_id: String },
+}
+
+pub type ChatTx = tokio::sync::mpsc::UnboundedSender<ChatNotice>;
+
+// ---------------------------------------------------------------------------
+// ChatHub：前台回合与控制工具共用的状态（队列 / steering 通道 / 回合串行化）
+// ---------------------------------------------------------------------------
+
+/// 双 Agent 的共享枢纽。`Runtime` 持有一份（`Runtime::chat`），
+/// `agent_steer` / `agent_cancel` 工具也直接持有（同 `soul_note` 的任务级注册）。
+pub struct ChatHub {
+    pub store: Store,
+    pub sessions: Sessions,
+    /// 运行中任务的取消令牌表（与 `Runtime::signals` 同一份 Arc）。
+    pub signals: Arc<super::SignalMap>,
+    /// 运行中任务收到的后续消息（Queue 模式的队列本体）。
+    pending_messages: std::sync::Mutex<HashMap<String, Vec<String>>>,
+    /// 运行中任务的 steering 注入通道发送端（与信号同生命周期）。
+    steer_senders: std::sync::Mutex<HashMap<String, tokio::sync::mpsc::UnboundedSender<String>>>,
+    /// 每 bot 一把回合串行锁（tokio Mutex，跨 await 持有）。
+    turn_locks: std::sync::Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// 每 bot 在途回合的取消令牌（新 User 触发取消旧回合 = 前台 Steering）。
+    turn_tokens: std::sync::Mutex<HashMap<String, CancellationToken>>,
+    /// 每 bot 的 Chat 模型 profile（`chat_send` 请求带来的助理钉扎 profile；
+    /// None = 跟随 `[chat].model_profile`，再无则全局默认）。
+    chat_profiles: std::sync::Mutex<HashMap<String, String>>,
+    /// 每 bot 的离线标记（serve 以 `--offline` 起时为真）。
+    chat_offline: std::sync::Mutex<HashMap<String, bool>>,
+}
+
+impl ChatHub {
+    pub fn new(store: &Store, sessions: &Sessions, signals: &Arc<super::SignalMap>) -> Self {
+        Self {
+            store: store.clone(),
+            sessions: sessions.clone(),
+            signals: Arc::clone(signals),
+            pending_messages: std::sync::Mutex::new(HashMap::new()),
+            steer_senders: std::sync::Mutex::new(HashMap::new()),
+            turn_locks: std::sync::Mutex::new(HashMap::new()),
+            turn_tokens: std::sync::Mutex::new(HashMap::new()),
+            chat_profiles: std::sync::Mutex::new(HashMap::new()),
+            chat_offline: std::sync::Mutex::new(HashMap::new()),
+        }
+    }
+
+    // ---- Queue（排队）----
+
+    /// 把后续消息排进运行中任务的队列（由当前轮次结束后消费）。
+    pub fn queue_message(&self, task_id: &str, message: &str) {
+        if let Ok(mut m) = self.pending_messages.lock() {
+            m.entry(task_id.to_string())
+                .or_default()
+                .push(message.to_string());
+        }
+    }
+
+    /// 取出并清空某任务的排队消息（按到达顺序）。
+    pub fn take_queued_messages(&self, task_id: &str) -> Vec<String> {
+        self.pending_messages
+            .lock()
+            .ok()
+            .and_then(|mut m| m.remove(task_id))
+            .unwrap_or_default()
+    }
+
+    /// 放回队首（steering 晋升失败的消息原样保留在 Queue 路径）。
+    fn requeue_messages(&self, task_id: &str, msgs: Vec<String>) {
+        if msgs.is_empty() {
+            return;
+        }
+        if let Ok(mut m) = self.pending_messages.lock() {
+            m.entry(task_id.to_string()).or_default().splice(0..0, msgs);
+        }
+    }
+
+    /// 某 task 当前排队条数（前台摘要用）。
+    pub fn queued_len(&self, task_id: &str) -> usize {
+        self.pending_messages
+            .lock()
+            .ok()
+            .and_then(|m| m.get(task_id).map(|v| v.len()))
+            .unwrap_or(0)
+    }
+
+    // ---- Steering（注入）----
+
+    /// 给运行中任务开一条 steering 通道（`run_task` / `continue_task` 注册信号时调用）。
+    pub fn register_steer(&self, task_id: &str) -> Option<crate::engine::SteerRx> {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        if let Ok(mut m) = self.steer_senders.lock() {
+            m.insert(task_id.to_string(), tx);
+        }
+        Some(rx)
+    }
+
+    /// 移除 steering 通道（与 `Runtime::remove_signal` 同点调用，保证配对）。
+    pub fn remove_steer(&self, task_id: &str) {
+        if let Ok(mut m) = self.steer_senders.lock() {
+            m.remove(task_id);
+        }
+    }
+
+    /// 把某任务排队中的消息捞成 steering 注入（`agent_steer` 的动作）。
+    ///
+    /// 通道不存在 / 已关（任务没在跑，或撞上收尾）的消息**原样放回队列**，
+    /// 走原 Queue 路径——晋升只改时机，绝不丢消息。成功注入的补写 session
+    /// transcript（steered 的 user 消息也是历史的一部分）。返回晋升条数。
+    pub async fn promote_queued(&self, task_id: &str) -> Result<usize> {
+        let msgs = self.take_queued_messages(task_id);
+        if msgs.is_empty() {
+            return Ok(0);
+        }
+        let sender = self
+            .steer_senders
+            .lock()
+            .ok()
+            .and_then(|m| m.get(task_id).cloned());
+        let mut kept = Vec::new();
+        let mut promoted = Vec::new();
+        match sender {
+            Some(tx) => {
+                for m in msgs {
+                    if tx.send(m.clone()).is_ok() {
+                        promoted.push(m);
+                    } else {
+                        kept.push(m);
+                    }
+                }
+            }
+            None => kept = msgs,
+        }
+        self.requeue_messages(task_id, kept);
+        if promoted.is_empty() {
+            return Ok(0);
+        }
+        if let Ok(session) = self.sessions.open_or_create(task_id).await {
+            for m in &promoted {
+                let _ = crate::session::append_transcript(&session, "user", m).await;
+            }
+        }
+        Ok(promoted.len())
+    }
+
+    // ---- 回合串行化（前台 Steering）----
+
+    /// 每 bot 的回合锁：同一 bot 的回合严格串行。锁本体进 map（首用即建），
+    /// 永远返回 map 里那把——调用方各自临时建锁会造成并发回合互斥失效。
+    pub fn turn_lock(&self, bot_id: &str) -> Arc<tokio::sync::Mutex<()>> {
+        match self.turn_locks.lock() {
+            Ok(mut m) => Arc::clone(m.entry(bot_id.to_string()).or_default()),
+            Err(_) => Arc::new(tokio::sync::Mutex::new(())),
+        }
+    }
+
+    /// 新的 User 回合：取消该 bot 在途回合（最新意图优先），返回本回合的令牌。
+    pub fn replace_turn_token(&self, bot_id: &str) -> CancellationToken {
+        let token = CancellationToken::new();
+        if let Ok(mut m) = self.turn_tokens.lock() {
+            if let Some(old) = m.insert(bot_id.to_string(), token.clone()) {
+                old.cancel();
+            }
+        }
+        token
+    }
+
+    /// 非 User 回合：不取消任何人，只取当前令牌（被新用户消息取消时自行退出）。
+    pub fn current_turn_token(&self, bot_id: &str) -> CancellationToken {
+        self.turn_tokens
+            .lock()
+            .ok()
+            .and_then(|m| m.get(bot_id).cloned())
+            .unwrap_or_default()
+    }
+
+    // ---- Chat 模型档 ----
+
+    /// 记下本 bot 的助理钉扎 profile 与离线标记（`chat_send` 请求时）。
+    pub fn set_chat_model(&self, bot_id: &str, profile: Option<&str>, offline: bool) {
+        if let Ok(mut m) = self.chat_profiles.lock() {
+            match profile {
+                Some(p) if !p.trim().is_empty() => {
+                    m.insert(bot_id.to_string(), p.trim().to_string());
+                }
+                _ => {
+                    m.remove(bot_id);
+                }
+            }
+        }
+        if let Ok(mut m) = self.chat_offline.lock() {
+            m.insert(bot_id.to_string(), offline);
+        }
+    }
+
+    /// Chat 模型的 profile 解析顺序：`[chat].model_profile` → 助理钉扎 → None（全局默认）。
+    pub fn chat_model_profile(&self, config_profile: &str, bot_id: &str) -> Option<String> {
+        if !config_profile.trim().is_empty() {
+            return Some(config_profile.trim().to_string());
+        }
+        self.chat_profiles
+            .lock()
+            .ok()
+            .and_then(|m| m.get(bot_id).cloned())
+    }
+
+    pub fn chat_offline(&self, bot_id: &str) -> bool {
+        self.chat_offline
+            .lock()
+            .ok()
+            .and_then(|m| m.get(bot_id).copied())
+            .unwrap_or(false)
+    }
+
+    // ---- 后台控制（工具的动作）----
+
+    /// 取消后台任务：信号唤醒 engine 的取消分支，再转 cancelled（与
+    /// `Runtime::cancel_task` 同口径）。
+    pub fn cancel_task_now(&self, task_id: &str) -> Result<Task> {
+        if let Some(sig) = self
+            .signals
+            .lock()
+            .ok()
+            .and_then(|m| m.get(task_id).cloned())
+        {
+            sig.cancel();
+        }
+        self.store.transition(task_id, TaskState::Cancelled)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 入口：chat_send（POST /v1/chat/send）
+// ---------------------------------------------------------------------------
+
+/// 一次 `chat/send` 的结果：即时回复行 + 后台任务。
+pub struct ChatSendOutcome {
+    pub reply: Vec<ChatMessage>,
+    pub task: Task,
+    pub continued: bool,
+}
+
+/// 一条聊天意图的参数（`task.chat` / `chat.send` 共用）：标题、模型档案与项目
+/// 都只在**新建任务**时生效；并入已有任务时沿用该任务创建时的选择。
+#[derive(Debug, Clone, Copy, Default)]
+    pub title: Option<&'a str>,
+    pub model_profile: Option<&'a str>,
+    pub project: Option<&'a str>,
+}
+
+/// 双 Agent 聊天入口：① 用户消息双写；② 后台派发（Queue 模式）；
+/// ③ 前台先回复（Steering）。②③并发推进，③ 至多等 [`REPLY_WAIT_SECS`]。
+pub async fn chat_send(
+    rt: &Arc<Runtime>,
+    bot_id: Option<&str>,
+    prompt: &str,
+    offline: bool,
+) -> Result<ChatSendOutcome> {
+    if prompt.trim().is_empty() {
+        return Err(Error::store("prompt 不能为空"));
+    }
+    let bot = bot_id.unwrap_or("default").to_string();
+    rt.chat.set_chat_model(&bot, intent.model_profile, offline);
+
+    // ① 用户消息双写（Chat Agent 的上下文；壳按 seq 增量拉 assistant 行）。
+    let user_seq = rt
+        .store
+        .insert_chat_message(&bot, "user", prompt, None, now_ms())?;
+
+    // ② 双写后台：归类 → 续跑（忙则排队）/ 新建并开跑。通知泵接住每轮汇报。
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<ChatNotice>();
+    let tx = Arc::new(tx);
+    let (task, continued) =
+        dispatch_chat(rt, prompt, bot_id, intent, offline, Some(Arc::clone(&tx))).await?;
+    spawn_tick_watcher(rt, &bot, &task);
+
+    // 通知泵：后台每轮产出 / 终态 → event 行 + 汇报回合。chat_send 返回后继续活。
+    let rt2 = Arc::clone(rt);
+    let bot2 = bot.clone();
+    tokio::spawn(async move {
+        while let Some(notice) = rx.recv().await {
+            let _ = handle_notice(&rt2, &bot2, notice).await;
+        }
+    });
+
+    // ③ 立刻先回复：Chat 回合（对前台永远 Steering：期间再来的用户消息会
+    //    取消本回合重跑）。至多等 REPLY_WAIT_SECS，超时回复走 feed。
+    let trigger = ChatTrigger::User {
+        task_id: Some(task.id.clone()),
+        text: prompt.to_string(),
+        seq: user_seq,
+    };
+    let rt3 = Arc::clone(rt);
+    let bot3 = bot.clone();
+    let turn = tokio::spawn(async move {
+        let _ = chat_turn(&rt3, &bot3, trigger).await;
+    });
+    let _ = tokio::time::timeout(Duration::from_secs(REPLY_WAIT_SECS), turn).await;
+
+    let reply = rt
+        .store
+        .chat_assistant_since(Some(&bot), user_seq, 10)
+        .unwrap_or_default();
+    Ok(ChatSendOutcome {
+        reply,
+        task,
+        continued,
+    })
+}
+
+/// 聊天派发（`task.chat` 与 `chat.send` 共用）：归类 → 续跑 / 新建并开跑。
+/// `notices`：双 Agent 模式的通知通道（None = 旧路径，行为与 `/v1/task/chat`
+/// 原样一致）。壳不做业务判定（铁律 1），判定在这里。
+pub async fn dispatch_chat(
+    rt: &Arc<Runtime>,
+    prompt: &str,
+    bot_id: Option<&str>,
+    offline: bool,
+    notices: Option<Arc<ChatTx>>,
+) -> Result<(Task, bool)> {
+    let classified = rt.classify_message(bot_id, prompt).await?;
+    let dual = notices.is_some();
+    if let Some(task_id) = classified {
+        if dual {
+            rt.mark_dual(&task_id);
+        }
+        let message = prompt.to_string();
+        let tid = task_id.clone();
+        let rt2 = Arc::clone(rt);
+        tokio::spawn(async move {
+            let res = rt2
+                .continue_task(&tid, &message, offline, notices.clone())
+                .await;
+            if let Err(e) = &res {
+                tracing::warn!(target: "pally::runtime", task = %tid, "任务续跑失败：{e}");
+            }
+            if let Some(tx) = notices {
+                report_terminal(&rt2, &tid, res.as_ref().ok(), &tx).await;
+            }
+        });
+        let task = rt
+            .store
+            .get_task(&task_id)?
+            .ok_or_else(|| Error::store("任务不存在"))?;
+        return Ok((task, true));
+    }
+    let tid = task.id.clone();
+    if dual {
+        rt.mark_dual(&tid);
+    }
+    let observer = rt.loop_observer(&tid);
+    let rt2 = Arc::clone(rt);
+    tokio::spawn(async move {
+        let res = rt2.run_task(&tid, offline, observer, notices.clone()).await;
+        if let Err(e) = &res {
+            tracing::warn!(target: "pally::runtime", task = %tid, "后台任务失败：{e}");
+        }
+        if let Some(tx) = notices {
+            report_terminal(&rt2, &tid, res.as_ref().ok(), &tx).await;
+        }
+    });
+    Ok((task, false))
+}
+
+/// 终态汇报：只报「非成功终态」。成功轮次已由 set_result 挂点按轮回报过；
+/// 停在审批闸门 / 仍在排队 / 被中断的不动（审批卡与人工恢复走既有通道）。
+async fn report_terminal(rt: &Arc<Runtime>, task_id: &str, final_task: Option<&Task>, tx: &ChatTx) {
+    let state = final_task
+        .map(|t| t.state)
+        .or_else(|| rt.store.get_task(task_id).ok().flatten().map(|t| t.state));
+    let Some(state) = state else {
+        return;
+    };
+    if matches!(
+        state,
+        TaskState::Succeeded
+            | TaskState::WaitingApproval
+            | TaskState::Queued
+            | TaskState::Running
+            | TaskState::Interrupted
+    ) {
+        return;
+    }
+    let error = rt
+        .store
+        .get_task(task_id)
+        .ok()
+        .flatten()
+        .and_then(|t| t.last_error);
+    let _ = tx.send(ChatNotice::Terminal {
+        task_id: task_id.to_string(),
+        state: state.as_str().to_string(),
+        error,
+    });
+}
+
+/// 后台通知 → event 行 + 汇报回合。
+async fn handle_notice(rt: &Arc<Runtime>, bot: &str, notice: ChatNotice) -> Result<()> {
+    match notice {
+        ChatNotice::Round { task_id, body } => {
+            let body = body.trim().to_string();
+            if body.is_empty() || body == NO_REPORT {
+                return Ok(());
+            }
+            let text = format!("[后台汇报 task={task_id}]\n{body}");
+            let seq =
+                rt.store
+                    .insert_chat_message(bot, "event", &text, Some(&task_id), now_ms())?;
+            report_with_fallback(
+                rt,
+                bot,
+                ChatTrigger::Report {
+                    task_id,
+                    body,
+                    event_seq: seq,
+                },
+            )
+            .await
+        }
+        ChatNotice::Terminal {
+            task_id,
+            state,
+            error,
+        } => {
+            let detail = error.unwrap_or_else(|| format!("任务以 {state} 结束"));
+            let text = format!("[后台结束 task={task_id} state={state}]\n{detail}");
+            let seq =
+                rt.store
+                    .insert_chat_message(bot, "event", &text, Some(&task_id), now_ms())?;
+            report_with_fallback(
+                rt,
+                bot,
+                ChatTrigger::Report {
+                    task_id,
+                    body: detail,
+                    event_seq: seq,
+                },
+            )
+            .await
+        }
+    }
+}
+
+/// 进度跟进：任务仍在跑且事件有新增才触发 Chat 回合；间隔 ×2 退避，最多
+/// [`TICK_MAX`] 次。`[chat].tick_secs = 0` 关闭。
+fn spawn_tick_watcher(rt: &Arc<Runtime>, bot: &str, task: &Task) {
+    let base = rt.config.chat.tick_secs;
+    if base == 0 {
+        return;
+    }
+    if !matches!(task.state, TaskState::Queued | TaskState::Running) {
+        return;
+    }
+    let rt2 = Arc::clone(rt);
+    let bot2 = bot.to_string();
+    let tid = task.id.clone();
+    tokio::spawn(async move {
+        let mut seen = rt2.store.event_count(&tid).unwrap_or(0);
+        let mut wait = base;
+        for _ in 0..TICK_MAX {
+            tokio::time::sleep(Duration::from_secs(wait)).await;
+            // 任务不在跑（或已被人工处理）就收摊。
+            match rt2.store.get_task(&tid) {
+                Ok(Some(t)) if matches!(t.state, TaskState::Queued | TaskState::Running) => {}
+                _ => return,
+            }
+            let now_count = rt2.store.event_count(&tid).unwrap_or(0);
+            if now_count > seen {
+                seen = now_count;
+                let _ = chat_turn(
+                    &rt2,
+                    &bot2,
+                    ChatTrigger::Tick {
+                        task_id: tid.clone(),
+                    },
+                )
+                .await;
+            }
+            wait = (wait * 2).min(600);
+        }
+    });
+}
+
+// ---------------------------------------------------------------------------
+// 前台回合：chat_turn
+// ---------------------------------------------------------------------------
+
+/// 跑一轮前台 Chat Agent：串行锁 + 上下文（历史 + 后台状态摘要）+ 短回合。
+/// assistant 消息**落定即写** `chat_messages`（rpi 的 MessageEnd 先于工具执行，
+/// 「先回复用户，再动工具」由此成立）。
+async fn chat_turn(rt: &Arc<Runtime>, bot: &str, trigger: ChatTrigger) -> Result<()> {
+    let lock = rt.chat.turn_lock(bot);
+    let signal = match &trigger {
+        ChatTrigger::User { .. } => rt.chat.replace_turn_token(bot),
+        _ => rt.chat.current_turn_token(bot),
+    };
+    let _guard = lock.lock().await;
+    if signal.is_cancelled() {
+        return Ok(());
+    }
+
+    let (focus_task, context_upto) = match &trigger {
+        ChatTrigger::User { task_id, seq, .. } => (task_id.clone(), Some(*seq)),
+        ChatTrigger::Report {
+            task_id, event_seq, ..
+        } => (Some(task_id.clone()), Some(*event_seq)),
+        ChatTrigger::Tick { task_id } => (Some(task_id.clone()), None),
+    };
+
+    // 焦点任务必须活着才给控制工具（终态任务的 steer / cancel 都没有意义）。
+    let focus_alive = match &focus_task {
+        Some(tid) => matches!(
+            rt.store.get_task(tid).ok().flatten().map(|t| t.state),
+            Some(TaskState::Queued) | Some(TaskState::Running)
+        ),
+        None => false,
+    };
+
+    let history = build_history(rt, bot, context_upto)?;
+    let system = build_system(rt, bot, &focus_task);
+    let message = match &trigger {
+        ChatTrigger::User { text, .. } => text.clone(),
+        ChatTrigger::Report { task_id, body, .. } => {
+            format!("[后台汇报 task={task_id}]\n{body}")
+        }
+        ChatTrigger::Tick { task_id } => format!(
+            "[进度检查 task={task_id}] 后台任务仍在执行。结合「后台状态」判断：\
+             有值得告诉用户的新进展就简短说一句；没有就只回复：{SILENT}"
+        ),
+    };
+
+    // 模型：[chat].model_profile → 助理钉扎 profile → 全局默认；离线走 faux。
+    // 显式 profile 解析失败（档案被删 / Key 缺失）回落全局默认——前台对话
+    // 尽量不因档位问题哑火；真没 Key 才让回合失败（Report 有原文直达兜底）。
+    let offline = rt.chat.chat_offline(bot);
+    let profile = rt
+        .chat
+        .chat_model_profile(&rt.config.chat.model_profile, bot);
+    let mut spec = ModelSpec::new(&message);
+    let resolved = {
+        let source = match rt.model_source_for(profile.as_deref()) {
+            Ok(s) => s,
+            Err(e) if profile.is_some() => {
+                tracing::warn!(target: "pally::runtime", bot, "Chat 模型 profile 解析失败，回落全局默认：{e}");
+                rt.model_source_for(None).map_err(|_| e)?
+            }
+            Err(e) => return Err(e),
+        };
+        let (sel, key_store) = source;
+        spec.provider = sel.provider;
+        spec.id = sel.id;
+        spec.base_url = sel.base_url;
+        if offline {
+            spec.provider = "faux".into();
+            spec.id = "faux".into();
+            model::resolve(&spec, &rt.secrets)?
+        } else {
+            model::resolve(&spec, &key_store)?
+        }
+    };
+
+    let mut tools: Vec<Arc<dyn crate::engine::ToolRunner>> = Vec::new();
+    if focus_alive {
+        if let Some(tid) = &focus_task {
+            tools.push(Arc::new(crate::tools::GuardedRunner {
+                inner: Arc::new(crate::tools::chat_control::AgentSteerTool::new(
+                    &rt.chat, tid,
+                )),
+                executor: Arc::clone(&rt.executor),
+                task_id: tid.clone(),
+            }));
+            tools.push(Arc::new(crate::tools::GuardedRunner {
+                inner: Arc::new(crate::tools::chat_control::AgentCancelTool::new(
+                    &rt.chat.signals,
+                    &rt.store,
+                    tid,
+                )),
+                executor: Arc::clone(&rt.executor),
+                task_id: tid.clone(),
+            }));
+        }
+    }
+
+    // observer：assistant 落定即写对话 feed（静默 / 取消不写）；用量照常落库
+    // （焦点任务的用量记在任务上，无焦点任务的记在 `chat:<bot>` 伪 id 下）。
+    let store = rt.store.clone();
+    let bot2 = bot.to_string();
+    let usage_task = focus_task.clone().unwrap_or_else(|| format!("chat:{bot}"));
+    let cancel_flag = signal.clone();
+    let observer: Arc<dyn Fn(LoopEvent) + Send + Sync> = Arc::new(move |ev: LoopEvent| match ev {
+        LoopEvent::Message { role, text } if role == "assistant" => {
+            if cancel_flag.is_cancelled() {
+                return;
+            }
+            let text = text.trim();
+            if text.is_empty() || text == SILENT {
+                return;
+            }
+            let text = expand_report(&store, &bot2, text);
+            let _ = store.insert_chat_message(&bot2, "assistant", &text, None, now_ms());
+        }
+        LoopEvent::Usage {
+            provider,
+            model,
+            input,
+            output,
+            cache_read,
+            cache_write,
+            total,
+            cost_usd,
+        } => {
+            let _ = store.record_usage(
+                &usage_task,
+                &provider,
+                &model,
+                input,
+                output,
+                cache_read,
+                cache_write,
+                total,
+                cost_usd,
+                now_ms(),
+            );
+        }
+        _ => {}
+    });
+
+    let config = ContinueConfig {
+        model: spec,
+        model_id: resolved.model,
+        provider: resolved.provider,
+        system_prompt: system,
+        tools,
+        history,
+        message,
+        observer,
+        signal,
+        steer: None,
+    };
+    let out = crate::engine::run_continue(config).await;
+    // 回合失败不打断主流程：User 回合失败 = 这一句暂时没回上（后续 tick / 汇报
+    // 照常）；Report 回合失败由调用方回落为汇报原文直达。
+    out.map(|_| ())
+}
+
+/// Chat 回合失败的确定性回落：把汇报原文直接写给用户（不经模型）。
+/// 只在 Report 回合失败时调用——前台对话失败不产生替身文本。
+fn fallback_report(rt: &Arc<Runtime>, bot: &str, body: &str, task_id: &str) {
+    let body = body.trim();
+    if body.is_empty() || body == NO_REPORT {
+        return;
+    }
+    let _ = rt
+        .store
+        .insert_chat_message(bot, "assistant", body, Some(task_id), now_ms());
+}
+
+/// `{{report}}` 展开：最新一条**未转达**的后台汇报原文。找不到（已转达 /
+/// 没有）就替换成一句说明——绝不把占位符漏给用户。
+fn expand_report(store: &Store, bot: &str, text: &str) -> String {
+    if !text.contains(REPORT_MARK) {
+        return text.to_string();
+    }
+    let body = store
+        .chat_event_undelivered(bot)
+        .ok()
+        .flatten()
+        .and_then(|m| event_body(&m.text));
+    match body {
+        Some(b) => text.replace(REPORT_MARK, &b),
+        None => text.replace(REPORT_MARK, "（后台汇报内容缺失，请看任务详情）"),
+    }
+}
+
+/// event 行文本的正文部分（首行是 `[后台… task=…]` 头）。
+fn event_body(text: &str) -> Option<String> {
+    text.split_once('\n').map(|(_, b)| b.trim().to_string())
+}
+
+/// Chat Agent 的上下文历史：最近 [`CHAT_HISTORY_ROWS`] 行（升序）。
+/// event 行以 user 形态回喂（带 `[后台…]` 头，模型能分清谁在说话）；
+/// `upto` 之后的行排除（本回合触发内容作为 `message` 单独喂，不重复）。
+fn build_history(rt: &Arc<Runtime>, bot: &str, upto: Option<i64>) -> Result<Vec<(String, String)>> {
+    let rows = rt.store.recent_chat_messages(bot, CHAT_HISTORY_ROWS)?;
+    let mut out = Vec::new();
+    for m in rows {
+        if let Some(u) = upto {
+            if m.seq >= u {
+                continue;
+            }
+        }
+        let role = if m.role == "assistant" {
+            "assistant"
+        } else {
+            "user"
+        };
+        out.push((role.to_string(), m.text));
+    }
+    Ok(out)
+}
+
+/// 系统提示词：前台规则 + Soul（按 bot 归属，与后台任务同口径）+ 后台状态摘要。
+fn build_system(rt: &Arc<Runtime>, bot: &str, focus_task: &Option<String>) -> String {
+    let mut sp = String::from(CHAT_RULES);
+    if let Ok(Some(soul)) = rt.store.soul_get(bot) {
+        if !soul.trim().is_empty() {
+            sp.push_str(&format!(
+                "\n\n## 你的 Soul（人格底稿；与我对话时保持一致）\n\n{soul}"
+            ));
+        }
+    }
+    sp.push_str(&format!(
+        "\n\n## 后台状态（实时摘要，供判断与转述）\n\n{}",
+        background_digest(rt, bot)
+    ));
+    if let Some(tid) = focus_task {
+        sp.push_str(&format!(
+            "\n\n当前焦点后台任务：{tid}（agent_steer / agent_cancel 只作用于它）"
+        ));
+    }
+    sp
+}
+
+/// 后台状态摘要：该 bot 的活跃任务 + 最近事件（工具步骤 / 消息预览 =
+/// 后台「思维链」的可读投影）+ 排队中的用户消息。没有活跃任务也要说明。
+fn background_digest(rt: &Arc<Runtime>, bot: &str) -> String {
+    let active: Vec<Task> = rt
+        .store
+        .list_tasks(Some(20))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|t| {
+            matches!(
+                t.state,
+                TaskState::Queued | TaskState::Running | TaskState::WaitingApproval
+            )
+        })
+        .filter(|t| same_bot(&t.title, bot))
+        .collect();
+    if active.is_empty() {
+        return "后台当前没有进行中的任务。".to_string();
+    }
+    let mut s = String::from("后台进行中的任务：\n");
+    for t in active {
+        s.push_str(&format!(
+            "- [{}] {}（状态 {}）\n",
+            t.id,
+            crate::util::truncate(&t.title, 60),
+            t.state.as_str()
+        ));
+        // 最近 6 条事件 = 后台在干什么的最小可读投影。
+        if let Ok(evs) = rt.store.events(&t.id, None, Some(6)) {
+            for e in evs {
+                s.push_str(&format!(
+                    "    · {}\n",
+                    crate::util::truncate(&e.kind.to_string(), 120)
+                ));
+            }
+        }
+        let q = rt.chat.queued_len(&t.id);
+        if q > 0 {
+            s.push_str(&format!(
+                "    另有 {q} 条用户消息在排队（agent_steer 可立刻注入）\n"
+            ));
+        }
+    }
+    s
+}
+
+/// 任务标题是否属于该 bot（`bot:<id>:` 前缀；bot=default 匹配无前缀任务）。
+fn same_bot(title: &str, bot: &str) -> bool {
+    match super::bot_id_from_title(title) {
+        Some(id) => id == bot,
+        None => bot == "default",
+    }
+}
+
+// 供 handle_notice 的回落路径使用（Report 回合失败 → 原文直达）。
+async fn report_with_fallback(rt: &Arc<Runtime>, bot: &str, trigger: ChatTrigger) -> Result<()> {
+    let (task_id, body) = match &trigger {
+        ChatTrigger::Report { task_id, body, .. } => (task_id.clone(), body.clone()),
+        _ => return chat_turn(rt, bot, trigger).await,
+    };
+    if chat_turn(rt, bot, trigger).await.is_err() {
+        fallback_report(rt, bot, &body, &task_id);
+    }
+    Ok(())
+}

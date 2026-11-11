@@ -47,7 +47,10 @@ async fn task_runs_to_success_offline() {
             sink.lock().expect("lock").push(role.clone());
         }
     });
-    let done = rt.run_task(&task.id, true, observer).await.expect("run");
++    let done = rt
++        .run_task(&task.id, true, observer, None)
++        .await
++        .expect("run");
     assert_eq!(done.state, TaskState::Succeeded, "离线任务应成功");
     assert!(
         done.result
@@ -185,7 +188,7 @@ async fn dag_admission_gates_execution_and_propagates_failure() {
 
     // 依赖未满足 → 准入闸门拒绝执行（不进 Loop）。
     let denied = rt
-        .run_task(&child.id, true, Arc::new(|_| {}))
++        .run_task(&child.id, true, Arc::new(|_| {}), None)
         .await
         .expect_err("依赖未满足时不应放行");
     assert!(

@@ -8,6 +8,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
++use chrono::{Datelike, NaiveDate};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
@@ -100,17 +101,34 @@ pub fn run_apple_script(script: &str) -> Result<String> {
 +    filter: &MailDateFilter,
 +) -> Result<MailListResult> {
     let limit = limit.clamp(1, 30);
-    let filter = if unread_only {
-        "whose read status is false"
++
++    let mut date_setup = String::new();
++    let mut conditions: Vec<&str> = Vec::new();
++    if unread_only {
++        conditions.push("read status is false");
++    }
++    if let Some(since) = filter.since {
++        date_setup.push_str(&applescript_date_bound("sinceDate", since));
++        conditions.push("date received >= sinceDate");
++    }
++    if let Some(until) = filter.until {
++        let next = until
++            .succ_opt()
++            .ok_or_else(|| Error::tool("apple_mail", "until 日期越界"))?;
++        date_setup.push_str(&applescript_date_bound("untilDate", next));
++        conditions.push("date received < untilDate");
++    }
++    let whose_clause = if conditions.is_empty() {
++        String::new()
     } else {
-        ""
++        format!("whose {}", conditions.join(" and "))
     };
 
     let script = format!(
         r#"
-tell application "Mail"
++{date_setup}tell application "Mail"
     set totalUnread to count of (messages of inbox whose read status is false)
-    set msgs to (messages of inbox {filter})
++    set msgs to (messages of inbox {whose_clause})
     set outText to "["
     set maxN to {limit}
     if (count of msgs) < maxN then
@@ -256,6 +274,14 @@ impl ToolRunner for MailListTool {
                 "limit": {
                     "type": "integer",
                     "description": "最多返回多少条邮件，默认 5，范围 1-30"
++                },
++                "since": {
++                    "type": "string",
++                    "description": "只返回该日期（含当日）之后收到的邮件，格式 YYYY-MM-DD，按本机本地日期"
++                },
++                "until": {
++                    "type": "string",
++                    "description": "只返回该日期（含当日）之前收到的邮件，格式 YYYY-MM-DD。查某一天用 since=until=同一天"
                 }
             }
         })
