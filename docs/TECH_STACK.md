@@ -152,7 +152,7 @@ pally x <plugin_id> ...            # 插件子命令透传
 要点：
 
 - **桌面宿主是 Rust，不是 Swift/C#/Vala**。NSH 的桌面 SDK 就是 Rust crate，直接用 `cargo` 构建。
-- 当前仓库只链 macOS 后端：`nsh-engine` / `nsh-platform-macos` 精确锁 `0.4.0`，另有 `objc2` 0.6、`objc2-app-kit` 0.3.2（窗口 / 状态栏 / Dock / NSWorkspace 等 feature）、`objc2-foundation` 0.3.2、`objc2-user-notifications` 0.3.2（原生通知）、`objc2-core-foundation` 0.3.2、`dispatch2` 0.3、`serde_json` 1、`ureq` 2（`tls`，Relay 回退）、`libc` 0.2（单实例 flock）；产物预览另用 `objc2-web-kit` 0.3.2（`WKWebView`）；应用更新用 Sparkle 2（`vendor/`，ADR-0028）。Windows / Linux / GPUI 各自在本机构建，无交叉编译路径。
+- 当前仓库只链 macOS 后端：`nsh-engine` / `nsh-platform-macos` 精确锁 `0.5.0`，另有 `objc2` 0.6、`objc2-app-kit` 0.3.2（窗口 / 状态栏 / Dock / NSWorkspace 等 feature）、`objc2-foundation` 0.3.2、`objc2-user-notifications` 0.3.2（原生通知）、`objc2-core-foundation` 0.3.2、`dispatch2` 0.3、`serde_json` 1、`ureq` 2（`tls`，Relay 回退）、`libc` 0.2（单实例 flock）；产物预览另用 `objc2-web-kit` 0.3.2（`WKWebView`）；应用更新用 Sparkle 2（`vendor/`，ADR-0028）。Windows / Linux / GPUI 各自在本机构建，无交叉编译路径。
 - 桌面 `AppView` 的默认能力集与限额由我们授予（`shared/host-capabilities.json`，`include_str!` 进二进制）；它加载 bundle 从应用自身资源，不走签名下载。
 - 首方模块在**构建期**由 `build.rs` 调 `nsh build --release` 编译进二进制（`include_bytes!`），不运行时下载；画廊包同法内嵌，供开发菜单打开。
 - 产物预览：宿主原生 `WKWebView`（独立 `NSWindow`）——文件模式只打开 `work_dir` 内 ≤ 20 MiB 的
@@ -170,7 +170,7 @@ pally x <plugin_id> ...            # 插件子命令透传
 | 项 | 选型 |
 | --- | --- |
 | 宿主语言 | **Swift** |
-| SDK | `NativeShell.xcframework`（来自 `nsh` 发行包的 `~/.nsh/embed/ios/`，`scripts/sync.sh` 拷入 `Frameworks/`） |
+| SDK | `NativeShell.xcframework`（0.5 起由 release asset `nsh-embed-ios.zip` 单独发行，解压到 `~/.nsh/embed/ios/`；`scripts/sync.sh` 拷入 `Frameworks/`） |
 | 视图 | `NshAppView`（一个 `UIView`，可嵌任意层级） |
 | 构建 | Xcode + iOS Simulator runtime；`xcodebuild`（工程由 `xcodegen` 从 `project.yml` 生成） |
 | 系统下限 | iOS 15.0+（XCFramework 三个 arm64 slice：设备 / 模拟器 / Mac Catalyst） |
@@ -290,7 +290,7 @@ Platform.select({ ios: "a", android: "b", desktop: "c" });
 
 | 工具 | 用途 | 锁定方式 |
 | --- | --- | --- |
-| `nsh` CLI | 构建/运行/打包/签名 TSX 与 Rust app；`embed/ios/` 自带 `NativeShell*.xcframework`（iOS 壳的 SDK 来源） | 锁 `nsh` 版本（`0.4.0`，官方 `longbridge/nsh` 预编译发行包，`curl -fsSL https://nsh.dev/install.sh | sh`）；版本号单一真源为根目录 `.nsh-version`，`apps/desktop/Cargo.toml` 的 `nsh-engine` / `nsh-platform-macos` 用精确版本 `=0.4.0`（ADR-0011：严格相等，不等即构建失败） |
+| `nsh` CLI | 构建/运行/打包/签名 TSX 与 Rust app；iOS 嵌入 SDK 由同版本 release 的 `nsh-embed-ios.zip` 提供（`nsh component add ios` 只装运行器） | 锁 `nsh` 版本（`0.5.0`，官方 `longbridge/nsh` 预编译发行包，`curl -fsSL https://nsh.dev/install.sh | sh`）；版本号单一真源为根目录 `.nsh-version`，`apps/desktop/Cargo.toml` 的 `nsh-engine` / `nsh-platform-macos` 用精确版本 `=0.5.0`（ADR-0011：严格相等，不等即构建失败） |
 | Rust toolchain | CLI 与桌面壳 | `rust-toolchain.toml`（`stable` + `rustfmt` + `clippy`） |
 | Cargo 依赖 | `rpi-*`、`tokio`、`axum` 等 | 根 `Cargo.lock`（workspace 单一锁）提交入库；`apps/cli/Cargo.lock` 是残留的单 crate 锁、与依赖树不一致，不作为解析依据 |
 | Bun / 包管理 | `apps/server`（`shared/ui`、`apps/gallery` 无 `package.json`，依赖由 NSH 工具链与 `.nsh/` 类型提供） | Bun 1.4；`apps/server/bun.lock` 提交入库 |

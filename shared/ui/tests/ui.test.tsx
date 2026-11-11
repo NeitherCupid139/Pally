@@ -2,6 +2,7 @@
 // 不依赖宿主壳与显示器。验证**界面逻辑与可达性**；像素观感仍靠真机/窗口人工验收。
 import { expect, open, test } from "nsh/test"
 import { cliTasks, parseCliTaskTitle } from "../src/components/Tasks"
+import { botStateFromTasks } from "../src/components/Chat"
 import type { Bot } from "../src/data"
 import {
   MAX_WEATHER_DIRECTIVE,
@@ -65,7 +66,7 @@ test("右侧工作面板不出现时间线，只保留本机 / 资源", async ()
   }
 })
 
-test("对话页灵动岛展开是用量热力图（任务与执行记录已迁「本机」页）", async () => {
+test("对话页灵动岛展开是用量热力图（任务行在本机页、执行记录在任务详情页）", async () => {
   // 首页已移除「任务 / 新建 / 设置」快捷钮；助理改从侧栏「招募助理」进，
   // 侧栏只在桌面视口常驻，所以这一例显式开桌面尺寸。
   const app = await open(ENTRY, { width: 1440, height: 900, network: {} })
@@ -80,15 +81,30 @@ test("对话页灵动岛展开是用量热力图（任务与执行记录已迁�
   await app.waitFor("Alex")
 
   // 桌面侧栏也有一个 Alex 条目；顶栏那枚才是助理灵动岛（C-51：展开 = 用量
-  // 热力图三档 + 摘要；「当前任务 + 执行记录」在右侧面板「本机」页）。
+  // 热力图三档 + 摘要；任务行在右侧面板「本机」页，执行记录在任务详情页里）。
   await app.press("Alex >> nth=1")
-  await app.waitFor("Token")
+  // 三档顺序：上下文在前且默认选中；没有用量数据时上下文档是空态文案。
+  await app.waitFor("暂无上下文数据")
   const texts = app.texts().join(" ")
+  expect(texts.includes("Token")).toBe(true)
   expect(texts.includes("活跃度")).toBe(true)
   expect(texts.includes("上下文")).toBe(true)
-  expect(texts.includes("暂无用量数据")).toBe(true)
   expect(texts.includes("时间线")).toBe(false)
   expect(texts.includes("执行记录")).toBe(false)
+})
+
+test("会话头像状态优先跟随活动任务，并只看当前 bot", () => {
+  const tasks = [
+    { title: "bot:b1:旧任务", state: "running", updated_at: 10 },
+    { title: "bot:b1:新任务", state: "succeeded", updated_at: 20 },
+    { title: "bot:b2:别人的任务", state: "failed", updated_at: 30 },
+  ]
+  // 活动任务优先于更新的终态任务；其他 bot 的任务不参与。
+  expect(botStateFromTasks(tasks, "b1")).toBe("running")
+  expect(botStateFromTasks(tasks, "b2")).toBe("failed")
+  expect(botStateFromTasks([], "b1")).toBe("idle")
+  // 没有活动任务时才回退到最近一次任务。
+  expect(botStateFromTasks(tasks.slice(1), "b1")).toBe("succeeded")
 })
 
 test("本机任务按 bot 前缀显示真实助理名，且冒号不截断标题", () => {

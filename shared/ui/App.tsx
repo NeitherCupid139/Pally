@@ -6,11 +6,12 @@
 //
 // 边界（docs/ARCHITECTURE.md §2 / ADR-0003）：
 // - 本模块只负责「画」与交互；**不含业务判定**（风险等级、该不该执行、任务状态）。
-// - 审批/密钥这类高风险界面在生产里由**宿主原生组件**渲染；本模块里的是展示卡，
-//   真正的确认走宿主 → `pally` CLI 的 `approval.*`（契约见 apps/cli/src/api/）。
+// - 审批确认由模块内的 Kit 审批弹窗采集（ADR-0035，模块只提交意图）；密钥等其
+//   余高风险界面仍由**宿主原生组件**渲染。风险与放行始终在 `pally` CLI。
 // - 类型来自 apps/cli 导出的 Typed Client API（`src/api.ts`），不得手写。
 
 import { computed, effect, setColorScheme, signal, View, type JSX } from "nsh"
+import { currentWindow, isAvailable as desktopShell } from "nsh/desktop"
 import { Modal } from "../components/src/kit/kit-overlays"
 import {
   PallyBridgeView,
@@ -112,6 +113,10 @@ function parseConnections(raw: string | null): Record<AppId, boolean> {
 }
 
 export function App(): JSX.Element {
+  // NSH 0.5 移除了 Window.setTitleBar：主窗口属性统一走 currentWindow().set。
+  // 52pt 是 AppKit 统一工具栏的标题栏高度，红绿灯中心因此落在 26pt。
+  if (desktopShell) currentWindow().set({ titleBar: { style: "hidden", height: 52 } })
+
   // Storage 是异步的：null = 存量读取中（三态；读完成前不渲染引导页，
   // 免得已完成的用户每次启动都闪一下引导页）。
   const onboarded = signal<boolean | null>(null)
@@ -273,7 +278,7 @@ export function App(): JSX.Element {
     }))
 
   // 会话卡只剩一个动作：编辑/回填输入框。
-  // 高风险决定（审批/授权）走宿主原生界面 → `pally` CLI，不在会话卡里。
+  // 审批确认走应用内 Kit 弹窗（ADR-0035），决定仍由 `pally` CLI 判定。
   const withReaction = (m: Message, emoji: string): Message => {
     const list = m.reactions ?? []
     const had = list.find((r) => r.e === emoji)
@@ -1050,17 +1055,5 @@ export function App(): JSX.Element {
 }
 
 import { mount } from "nsh"
-import { isAvailable as desktopShell, Window as NshWindow } from "nsh/desktop"
-
-// 桌面：隐藏系统标题栏，但保留原生红绿灯。第二个参数是 nsh 用来
-// **垂直居中红绿灯**的标题栏高度，不是「随便报一个高度」——报多少，
-// 红绿灯中心就落在距窗口顶部多少的一半处。
-//
-// 52pt 是 AppKit 统一工具栏（`NSToolbar` + `toolbarStyle = .unified`）
-// 的标题栏高度，红绿灯中心因此落在 26pt：与 Finder / 备忘录这类
-// 原生应用一致。之前报 60 让中心掉到 30pt，比系统位置低 4pt，看起来
-// 就是「红绿灯往下掉了」。Sidebar 顶行同高（52pt），按钮才对得上。
-// 移动端为空操作。
-if (desktopShell) NshWindow.setTitleBar({ style: "hidden", height: 52 })
 
 mount(App)

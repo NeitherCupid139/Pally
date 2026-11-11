@@ -55,8 +55,8 @@ Rust + AppKit。主窗口嵌入 NSH（[https://nsh.dev/](https://nsh.dev/)）的
      `asr.key.set` / `asr.key.clear`）、`voiceStart` / `voiceStop`（语音输入，
      ADR-0024：采集在本壳 `asr.rs`，转写在 CLI，回推
      `modelImports` / `modelImportDone` / `taskDetail` / `suggestDecided` / `connectorResult` /
-     `sessionCleared` / `fedShareResult` / `voiceResult`）。`createTask` 走 `POST /v1/task/chat`：并入当前任务还是新建由 CLI 判定。
-   - 审批决定只进原生界面：`decideApproval` 取该条详情后走 `panels.rs`。
+     `sessionCleared` / `approvalDecision` / `fedShareResult` / `voiceResult`）。`createTask` 走 `POST /v1/task/chat`：并入当前任务还是新建由 CLI 判定。
+   - 批准 / 拒绝由应用内 Kit 审批弹窗采集（ADR-0035）：`decideApproval { id, approved, secondFactor? }` 后台转发 `/v1/approval/decide`，结果经 `approvalDecision` 回模块；菜单「审批…」仍走 `panels.rs` 的原生确认。
    - 玻璃按钮、开关、搜索框、SF Symbol 等原生控件**不注册**。模块侧这些
      元素是空视图、`hasNative(...)` 为 false，图标由 `<Canvas>` 画 lucide、
      玻璃由 TSX 自绘。iOS 壳的注册范围不同（多出 `PallyProminentGlassButton`

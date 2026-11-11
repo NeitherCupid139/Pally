@@ -283,8 +283,9 @@ iOS 由 `apps/mobile/scripts/sync.sh` 拷同一份进应用资源）。当前内
 | 宿主 → 模块 | `emit(event, JSON字符串)` | 快照与导入结果等事件（清单见 `API_SPEC.md` §9.1） |
 | 模块 → 宿主 | `ref.command(name, args)` | 建任务、审批决定、模型导入等命令（清单见 `API_SPEC.md` §9.2） |
 
-硬约束：`approval.*`/`secret.*`/`model.import.apply` 的**决定与密钥**
-只在宿主原生路径与 CLI 之间流动；桥只转发数据与意图。
+硬约束：`secret.*` / `model.import.apply` 的**密钥**只在宿主原生路径与 CLI 之间流动；
+`approval.*` 的决定由应用内 Kit 审批弹窗采集（ADR-0035），桥只转发「批准 / 拒绝 +
+二次认证」意图，风险与放行仍由 CLI 独断。
 
 > **实现口径**：`PallyBridge` 是数据桥（0×0 隐形视图，只转发 CLI 快照与意图），
 > 字段与命令形状按 `API_SPEC.md` §9 的契约。桌面壳只注册它（`apps/desktop/src/bridge.rs`）；
@@ -301,12 +302,13 @@ biometrics     · keychain       · deepLink    · updater
 ```
 
 - 这些能力**不经 NSH 沙箱**，由宿主原生代码直接提供。
-- 高风险界面（审批、密钥）用宿主原生组件渲染，不走 TSX 模块：
-  macOS `apps/desktop/src/panels.rs`（NSAlert 流）、iOS
-  `ApprovalsViewController` / `SecretsViewController`（R3 走 LocalAuthentication 二次认证）。
+- 密钥等高风险界面用宿主原生组件渲染，不走 TSX 模块：
+  macOS `apps/desktop/src/panels.rs`（NSAlert 流）、iOS `SecretsViewController`。
+  审批的确认交互按 ADR-0035 走应用内 Kit 弹窗（模块提交意图，CLI 做风险与哈希复核）；
+  桌面菜单「审批…」与 iOS 首页「审批」入口仍是原生面板（R3 原生二次认证）。
 - 平台能力缺失时必须**显式降级**，不允许静默失败。
 
-当前已落地：审批 / 密钥原生面板、本机 IPC（含 Relay 回退）、macOS 原生通知 + Dock 徽标、菜单栏托盘 / 关窗驻留、单实例、`openExternal` 外链、Sparkle 更新接线（ADR-0028）。后台、APNs 远端推送、文件选择器、deepLink 仍无实现（移动端 backlog）；iOS 本地通知 feed 与全部桥命令已接。
+当前已落地：密钥原生面板、审批的应用内 Kit 弹窗（菜单入口仍原生）、本机 IPC（含 Relay 回退）、macOS 原生通知 + Dock 徽标、菜单栏托盘 / 关窗驻留、单实例、`openExternal` 外链、Sparkle 更新接线（ADR-0028）。后台、APNs 远端推送、文件选择器、deepLink 仍无实现（移动端 backlog）；iOS 本地通知 feed 与全部桥命令已接。
 
 ---
 

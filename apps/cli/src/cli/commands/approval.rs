@@ -31,7 +31,7 @@ pub enum ApprovalCmd {
 }
 
 pub async fn run(cfg: Config, cmd: ApprovalCmd) -> Result<()> {
-    let rt = Runtime::open(cfg)?;
+    let rt = std::sync::Arc::new(Runtime::open(cfg)?);
     match cmd {
         ApprovalCmd::List { task } => {
             let list = match task {

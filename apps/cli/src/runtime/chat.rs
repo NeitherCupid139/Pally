@@ -108,6 +108,22 @@ pub enum ChatTrigger {
 
 pub type ChatTx = tokio::sync::mpsc::UnboundedSender<ChatNotice>;
 
+/// 为某 bot 开一条后台通知通道，并把 `Round` / `Terminal` 落到对话 feed。
+///
+/// `chat_send` 的通道随那次请求的生命周期关闭；审批通过后的续跑发生在另一次
+/// IPC 调用里，必须复用同一条投递路径，结果才不会只进任务表、不回报前台。
+pub fn notice_channel(rt: &Arc<Runtime>, bot: &str) -> Arc<ChatTx> {
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<ChatNotice>();
+    let rt2 = Arc::clone(rt);
+    let bot2 = bot.to_string();
+    tokio::spawn(async move {
+        while let Some(notice) = rx.recv().await {
+            let _ = handle_notice(&rt2, &bot2, notice).await;
+        }
+    });
+    Arc::new(tx)
+}
+
 // ---------------------------------------------------------------------------
 // ChatHub：前台回合与控制工具共用的状态（队列 / steering 通道 / 回合串行化）
 // ---------------------------------------------------------------------------

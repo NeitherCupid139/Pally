@@ -2,29 +2,22 @@
 
 import { Icons, type IconsName } from "../../../components/src/Icons"
 import {
-  applyModelImport,
   bridgeCommand,
   browserSessions,
   liveDeliverables,
   liveDevServers,
   liveTasks,
-  modelImportState,
-  modelImports,
   modelProfiles,
-  requestModelImportScan,
   requestModelProfiles,
-  requestTaskDetail,
   settingsCall,
   startTeaching,
   stopTeaching,
   teachResult,
-  taskDetail,
-  taskDetailLoading,
   type BrowserSessionView,
   type LiveTask,
 } from "../bridge"
 import { parseCliTaskTitle } from "./Tasks"
-import { Text, View, computed, effect, signal } from "nsh"
+import { Text, View, effect, signal } from "nsh"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { StyledButton } from "../../../components/src/kit/kit"
 import { Select, selectFlat } from "../../../components/src/kit/kit-forms"
@@ -33,8 +26,6 @@ import { Card as KitCard, Chip } from "../../../components/src/kit/kit-display"
 import type { Bot } from "../data"
 import TaskList from "./TaskList"
 import TaskDetailPage from "./TaskDetailPage"
-import ToolRun from "./ToolRun"
-import { importSource } from "./onboarding/badge-card"
 
 /** 右侧面板底色。`ScrollShadow` 的渐隐层只吃单色，面板与工作区同源。 */
 export const PANEL = "#FAFAF9"
@@ -48,7 +39,7 @@ export function preferredBrowserSession(): BrowserSessionView | null {
   return browserSessions()[0] ?? null
 }
 
-/** 本机页：当前助理的模型 + 任务区（当前任务 / 执行记录，2026-11-10 从灵动岛迁入）。 */
+/** 本机页：当前助理的模型 + 任务区（当前任务一行；执行记录在任务详情页里看）。 */
 export function ComputerTab(props: {
   bot?: () => Bot | undefined
   onSetBotModel?: (botId: string, model: string | null) => void
@@ -154,28 +145,16 @@ function TeachDraft() {
   )
 }
 
-/** 当前助理的模型区块：查看当前模型、指派模型、从本机已有配置导入
- *  （只对这个助理生效，不动全局默认）。选择用画廊 Kit `Select`
+/** 当前助理的模型区块：查看当前模型、指派模型（导入模型走引导流程或 CLI
+ *  `pally model scan|use`，面板不做）。选择用画廊 Kit `Select`
  *  （2026-11-10 人工指示：不再用自绘展开列表）。 */
 function ModelSection(props: {
   bot: () => Bot
   onSetModel: (model: string | null) => void
 }) {
-  // 挂载即拉取（本块只在「本机」页打开时挂载）：已导入的模型 + 本机可导入配置。
+  // 挂载即拉取已导入的模型（本块只在「本机」页打开时挂载）。
   effect(() => {
     requestModelProfiles()
-    requestModelImportScan()
-  })
-  // 本块发起的导入成功后，自动把新模型指派给当前助理。
-  const pendingImport = signal<string | null>(null)
-  effect(() => {
-    const st = modelImportState()
-    const wanted = pendingImport()
-    if (!wanted || st.busy) return
-    if (st.appliedId === wanted) {
-      pendingImport.set(null)
-      props.onSetModel(wanted)
-    }
   })
   const DEFAULT_ID = "__default__"
   const current = () => props.bot().model ?? null
@@ -187,13 +166,6 @@ function ModelSection(props: {
   }
   const labelOf = (p: { label: string | null; provider: string; model: string }) =>
     p.label && p.label.length > 0 ? p.label : p.model
-  const importState = () => modelImportState()
-  const candidates = () => modelImports().filter((c) => c.has_key)
-  const pickImport = (id: string) => {
-    if (importState().busy) return
-    pendingImport.set(id)
-    applyModelImport(id, false)
-  }
   // Select 单选按已选中项也会回调（toggle-off 语义）：保持原选择，不动作。
   const onToggle = (id: string) => {
     if (id === (current() ?? DEFAULT_ID)) return
@@ -228,70 +200,6 @@ function ModelSection(props: {
         onToggle={onToggle}
       />
 
-      {/* 本机检测到的可导入配置：导入后即指派给这个助理（不动全局默认） */}
-      <If when={candidates().length > 0}>
-        <View style={{ gap: 6, paddingTop: 2 }}>
-          <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
-            本机检测到的其他模型
-          </Text>
-          <Each of={candidates()} key={(c) => c.id}>
-            {(c) => {
-              const src = importSource(c().source)
-              const busy = () => importState().busy && pendingImport() === c().id
-              return (
-                <View
-                  role="button"
-                  onPress={() => pickImport(c().id)}
-                  accessibilityLabel={`导入 ${c().source} 的模型`}
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 10,
-                    borderRadius: 10,
-                    backgroundColor: "#FFFFFF",
-                    borderWidth: 1,
-                    borderColor: "rgba(0,0,0,0.06)",
-                    paddingHorizontal: 10,
-                    paddingVertical: 8,
-                    cursor: "pointer",
-                    opacity: importState().busy && pendingImport() !== c().id ? 0.55 : 1,
-                  }}
-                >
-                  <View
-                    style={{
-                      width: 24,
-                      height: 24,
-                      borderRadius: 7,
-                      backgroundColor: src.color,
-                      alignItems: "center",
-                      justifyContent: "center",
-                      flexShrink: 0,
-                    }}
-                  >
-                    <Text style={{ fontSize: 10, fontWeight: "700", color: "#fff", letterSpacing: -0.2 }}>
-                      {src.mono}
-                    </Text>
-                  </View>
-                  <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-                    <Text style={{ numberOfLines: 1, fontSize: 13, fontWeight: "600" }}>
-                      {c().model || c().source || "默认模型"}
-                    </Text>
-                  </View>
-                  <If when={busy()}>
-                    <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}>导入中…</Text>
-                  </If>
-                </View>
-              )
-            }}
-          </Each>
-        </View>
-      </If>
-
-      {/* 导入失败原因（行内展示，不打断） */}
-      <If when={!!importState().error}>
-        <Text style={{ fontSize: 11.5, color: "#D14343" }}>{importState().error ?? ""}</Text>
-      </If>
-
       <Text style={{ fontSize: 11, color: "rgba(0,0,0,0.45)" }}>
         切换对这里之后的对话生效，进行中的任务不受影响
       </Text>
@@ -299,9 +207,9 @@ function ModelSection(props: {
   )
 }
 
-/** 当前助理的任务区：「当前任务」行 + 「执行记录」。
- *  2026-11-10 从会话页灵动岛整体迁入（人工指示）；归属过滤与取数逻辑原样搬来。
- *  点任务行经 `onOpenTask` 在本列推入 `TaskDetailPage`。 */
+/** 当前助理的任务区：「当前任务」行；点行经 `onOpenTask` 在本列推入
+ *  `TaskDetailPage`——执行记录（助理说过什么、调用了哪些工具）在那一页里看，
+ *  面板不再直接铺开。 */
 function BotTaskSection(props: {
   bot: () => Bot
   onOpenTask: (t: LiveTask) => void
@@ -319,27 +227,6 @@ function BotTaskSection(props: {
     const a = activeTask()
     return a ? [a] : botTasks().slice(0, 1)
   }
-  /** 执行记录的来源任务：正在跑的任务优先，否则最近一次任务。 */
-  const traceTask = () => activeTask() ?? botTasks()[0] ?? null
-  /** 只认当前记录任务的详情，避免与任务详情页的 `taskDetail` 串台。 */
-  const traceEvents = computed(() => {
-    const d = taskDetail()
-    const t = traceTask()
-    return d && t && d.task && d.task.id === t.id ? d.events : []
-  })
-  const traceLoading = () => taskDetailLoading() && traceEvents().length === 0
-  let traceRequestedId = ""
-  effect(() => {
-    const t = traceTask()
-    if (!t) return
-    // 页面挂着时：换任务 / 任务仍在推进就刷新；同任务的终态只拉一次。
-    if (t.id !== traceRequestedId || ACTIVE_TASK_STATES.includes(t.state)) {
-      traceRequestedId = t.id
-      requestTaskDetail(t.id)
-    }
-  })
-  // 任务详情页与执行记录打开的是同一个任务（行只来自 shownTasks），共用
-  // `taskDetail` 信号不会串台；关详情后无需重拉。
 
   return (
     <View
@@ -367,27 +254,6 @@ function BotTaskSection(props: {
           onOpen={props.onOpenTask}
         />
       </If>
-
-      <View style={{ gap: 6 }}>
-        <View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
-          <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>执行记录</Text>
-          <If when={!!traceTask()}>
-            <Text style={{ numberOfLines: 1, flex: 1, fontSize: 11, color: "rgba(0,0,0,0.35)" }}>
-              {parseCliTaskTitle(traceTask()!.title).text || traceTask()!.title}
-            </Text>
-          </If>
-        </View>
-        <If
-          when={!!traceTask()}
-          else={
-            <Text style={{ fontSize: 12, color: "rgba(0,0,0,0.4)", paddingVertical: 6 }}>
-              还没有任务记录。
-            </Text>
-          }
-        >
-          <ToolRun events={traceEvents} loading={traceLoading} />
-        </If>
-      </View>
     </View>
   )
 }

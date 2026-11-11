@@ -236,6 +236,7 @@ const BASE_RULES: &[(&str, Risk)] = &[
     ("agent.state", Risk::R1), // 会话待办 / 目标 / 规划 / 提问：本地状态，自动放行留审计
     ("web.fetch", Risk::R2),   // 搜索与抓取：查询词 / URL 对外发送，逐次确认
     ("agent.delegate", Risk::R2), // 子 agent 可继续执行任意工具，逐次确认
+    ("policy.manage", Risk::R2), // rpi-permissions 插件读写 .pi 权限规则，逐次确认
     ("net.share", Risk::R2),
     ("federation.send", Risk::R2),
     ("calendar.write", Risk::R2),

@@ -158,6 +158,7 @@ pub fn is_expired(&self, now: i64) -> bool {
 | `task.steer` / `task.cancel` | R1 | 前台 Chat Agent 对**焦点后台任务**的控制面操作（ADR-0033）：把排队消息注入当前执行 / 取消任务；只动得了构造时钉住的那个任务，自动放行留审计（落在目标任务的事件流） |
 | `connector.write` | R2 | 连接器写 |
 | `mcp.call` | R2 | 外部 MCP 工具，宿主不可知其副作用 |
+| `policy.manage` | R2 | 权限策略（`rpi-permissions` 插件）读 / 写 `.pi/permissions.json`，逐次确认 |
 | `net.share` | R2 | 对外共享 |
 | `federation.send` | R2 | 跨 Bot 发送 |
 | `calendar.write` | R2 | 写日历 |
@@ -168,14 +169,14 @@ pub fn is_expired(&self, now: i64) -> bool {
 
 工具名到动作类别的映射（`tools::tool_action`）：`read`→`fs.read`、`ls`→`fs.list`、`grep`→`fs.grep`、
 `find`→`fs.find`、`write`→`fs.write`、`edit`→`fs.edit`、`bash`→`shell.exec`、
-`photos_recent`/`music_now_playing`/`notes_list`/`reminders_list`/`calendar_today`/`mood_check`/`heart_rate_check`/`sleep_check`→`connector.read`、`reminder_add`→`connector.write`、`calendar_add`→`calendar.write`、`spend_log`→`spend.log`、`spend_summary`→`spend.read`、`health_import`→`health.write`、`memory_save`/`memory_delete`→`memory.write`、`memory_search`→`memory.read`、`soul_note`→`soul.write`、`project_note`→`project.write`、`agent_steer`→`task.steer`、`agent_cancel`→`task.cancel`、`mcp__*`→`mcp.call`，其余工具名即动作类别。`soul_note` / `project_note` / `agent_steer` / `agent_cancel` 是**任务级**工具（构造时钉住当前助理 / 项目 / 焦点任务，不在全局 `Registry`），但同样经 `GuardedRunner` 过全部策略管线——它们能被执行，靠的是 `GuardedRunner` 把自持的 runner 交给 `Executor::execute_with`（按名回注册表取 runner 会取不到，见 ADR-0034）。
+`photos_recent`/`music_now_playing`/`notes_list`/`reminders_list`/`calendar_today`/`mood_check`/`heart_rate_check`/`sleep_check`→`connector.read`、`reminder_add`→`connector.write`、`calendar_add`→`calendar.write`、`spend_log`→`spend.log`、`spend_summary`→`spend.read`、`health_import`→`health.write`、`memory_save`/`memory_delete`→`memory.write`、`memory_search`→`memory.read`、`soul_note`→`soul.write`、`project_note`→`project.write`、`agent_steer`→`task.steer`、`agent_cancel`→`task.cancel`、`permissions`→`policy.manage`、`mcp__*`→`mcp.call`，其余工具名即动作类别。`soul_note` / `project_note` / `agent_steer` / `agent_cancel` 是**任务级**工具（构造时钉住当前助理 / 项目 / 焦点任务，不在全局 `Registry`），但同样经 `GuardedRunner` 过全部策略管线——它们能被执行，靠的是 `GuardedRunner` 把自持的 runner 交给 `Executor::execute_with`（按名回注册表取 runner 会取不到，见 ADR-0034）。
 
 三个必须知道的口径问题：
 
 1. **`shell.exec` 是 R2。** 任意命令不是「可逆本地操作」，也不属于「高影响副作用」；命中敏感 /
    不可逆标记时才上调 R3。`pally policy show` 的文案与此一致，判定永远以 `BASE_RULES` + 上调为准。
 2. `Registry` 按工具名推导 `declared_risk`（`read`/`ls`/`grep`/`find`/`mail_list`/`mail_read` = R0，
-   `write`/`edit`/`photos_recent`/`music_now_playing`/`notes_list`/`reminders_list`/`calendar_today`/`mood_check`/`heart_rate_check`/`sleep_check`/`spend_log`/`spend_summary`/`health_import`/`memory_save`/`memory_search`/`memory_delete`/`soul_note`/`project_note`/`agent_steer`/`agent_cancel` = R1，`bash`/`mail_send`/`reminder_add`/`calendar_add` = R2，其余 = R1），它是判定的**下限**，只能抬不能压，详见 §4.4。
+   `write`/`edit`/`photos_recent`/`music_now_playing`/`notes_list`/`reminders_list`/`calendar_today`/`mood_check`/`heart_rate_check`/`sleep_check`/`spend_log`/`spend_summary`/`health_import`/`memory_save`/`memory_search`/`memory_delete`/`soul_note`/`project_note`/`agent_steer`/`agent_cancel` = R1，`bash`/`mail_send`/`reminder_add`/`calendar_add`/`permissions` = R2，其余 = R1），它是判定的**下限**，只能抬不能压，详见 §4.4。
 3. 前缀匹配意味着**新增动作必须显式分级**：任何以 `fs.read` 开头的新动作都会被当成 R0，
    任何以 `audit.` 开头的新动作同理。新增工具或动作类别时，先补 `BASE_RULES` 再加工具。
 
@@ -304,10 +305,10 @@ hash       = SHA-256( action ‖ 0x00 ‖ resource ‖ 0x00 ‖ normalized )  //
 
 | 路径 | 校验 | 批准后是否执行 | 结论 |
 | --- | --- | --- | --- |
-| `POST /v1/approval/decide`（宿主原生界面） | 存库哈希复核 + R3 二次认证存在性 | **是**：`approve_and_resume` 后后台 `execute_pending_approval` 真正执行 | 壳路径与终端共用同一份实现 |
-| `pally approval grant <id>`（终端） | 存库哈希复核 | **是**：`approve_and_resume` + `execute_pending_approval`，同步打印结果 | 终端闭环成立 |
+| `POST /v1/approval/decide`（应用内 Kit 审批弹窗 → 宿主转发） | 存库哈希复核 + R3 二次认证存在性 | **是**：`approve_and_resume` 后后台 `execute_pending_approval` 真正执行，并把结果回灌给模型续跑 | 壳路径与终端共用同一份实现 |
+| `pally approval grant <id>`（终端） | 存库哈希复核 | **是**：`approve_and_resume` + `execute_pending_approval`，同步执行、打印结果并续跑 | 终端闭环成立 |
 
-两条路径的差别只在同步性：终端同步执行并打印，IPC 后台执行、handler 只返回审批状态。
+两条路径的差别只在同步性：终端同步执行并等待续跑，IPC 后台执行、handler 只返回审批状态。
 执行前先摘除 `pending_exec`（`take_pending_exec` + `delete_pending_exec`），因此同一次批准**至多执行一次**。
 
 「参数未变」的**真正比较**发生在执行前：`execute_pending_approval` 从 `pending_exec` 取出持久化参数，
@@ -321,8 +322,9 @@ hash       = SHA-256( action ‖ 0x00 ‖ resource ‖ 0x00 ‖ normalized )  //
 - **触发**：`risk == R3` 且 `needs_approval`。R2 与 R1 不要求。
 - **传输**：批准 R3 时携带 `ApprovalDecide.second_factor`；缺失 → `400 second_factor_required`
   （错误码 `native_only` / `unauthorized` 同属契约错误族，见 `API_SPEC.md` §6）。拒绝不要求二次认证。
-- **采集**：宿主原生界面（macOS 安全输入、iOS `LocalAuthentication`），不经 TSX；
-  无锁屏密码的设备退回安全输入框。
+- **采集**：应用内 Kit 审批弹窗（ADR-0035）的 masked 输入；模块只把凭据作为
+  `decideApproval` 意图经宿主转发，风险与放行仍由 CLI 判定。桌面菜单 / 通知入口
+  仍由宿主原生面板采集。
 - **边界（重要）**：服务端只判断「是否提供」，**不校验内容**，也不落库、不比较。
   因此「二次认证已通过」的可信度来自宿主原生路径，而不是服务端验证。本文不把它表述为
   「服务端已完成因子校验」。
@@ -390,9 +392,10 @@ hash       = SHA-256( action ‖ 0x00 ‖ resource ‖ 0x00 ‖ normalized )  //
 
 ### 8.1 为什么必须原生
 
-`PRD.md` §3.3 / §3.4 与 `ARCHITECTURE.md` §2.3 的硬约束：**审批、密钥、支付等高风险界面由宿主原生组件
-渲染，不以可下发模块的形式交付**。可下发模块即运行在 NSH（[Native Shell](https://nsh.dev/)）沙箱里的 TSX 模块；
-审批是沙箱的边界，不能与被管对象同层。
+`PRD.md` §3.3 / §3.4 与 `ARCHITECTURE.md` §2.3 的硬约束：**密钥、支付等高风险界面由宿主原生组件
+渲染，不以可下发模块的形式交付**。可下发模块即运行在 NSH（[Native Shell](https://nsh.dev/)）沙箱里的 TSX 模块。
+审批的**确认交互**是 2026-11-11 的例外（ADR-0035）：由应用内 Kit 弹窗采集决定，但风险分级、放行、
+哈希复核与状态转移仍只在 CLI——模块提交的是意图，不是裁决。
 
 权限含义（不是接口字段说明；头矩阵的唯一出处是 [`API_SPEC.md` §5](API_SPEC.md)）：
 
@@ -625,7 +628,7 @@ tool_started.params_hash
 | PL-5 | 声明可审阅：`requires` / `provides` 在 `pally plugins` 列出；`provides` 单一来源（重复即启动失败）；登记 `api` / `lifecycle` 而未声明 `Runtime` 即启动失败；`API_VERSION` 不等即启动失败 | `PluginSet::build` |
 | PL-6 | 插件 panic 不拖垮运行时：`UsageSink` panic 忽略并告警；`Admission` panic 按放行并告警（不把用户锁在门外） | `PluginSet::on_usage` / `admit` |
 | PL-7 | 注册显式、一次：启动 `install`，不做链接期收集、不热插拔；`[plugins] disabled` 不重编即可关 | `plugin::install`；`config.plugins` |
-| PL-8 | 插件 IPC 端点与核心同一套鉴权（`Authed` / `NativeOnly`），且**不进契约 v1 骨架**；高危接口（`approval.*` / `secret.*` / `device.*`）仍只能由核心提供、宿主原生发起 | `api::server::plugin_routes`（`/v1/x/<id>`） |
+| PL-8 | 插件 IPC 端点与核心同一套鉴权（`Authed` / `NativeOnly`），且**不进契约 v1 骨架**；高危接口（`approval.*` / `secret.*` / `device.*`）仍只能由核心提供（`approval.*` 的确认交互见 ADR-0035，密钥 / 设备仍由宿主原生发起） | `api::server::plugin_routes`（`/v1/x/<id>`） |
 
 **系统边界**：扣款、向云端上报用量属于对外发射，不在任何「可逆」保证内——上报要先落本地再按游标幂等上传，扣款要有补偿（退款 / 冲正）路径；这些由插件自证（ADR-0014 D4）。
 

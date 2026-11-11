@@ -51,6 +51,29 @@ export interface RunningTask {
 
 const ACTIVE_TASK_STATES = ["queued", "running", "waiting_approval"]
 
+/**
+ * 当前助理的头像状态：活动任务优先，否则最近一次任务，都没有 = idle。
+ *
+ * 一次遍历同时找「最新活动任务」与「最新任务」，不分配过滤数组、不排序。
+ * `Chat` 里由 `computed` 缓存；这个函数保持纯函数，便于行为测试与微基准。
+ */
+export function botStateFromTasks(
+  tasks: { title: string; state: string; updated_at?: number }[],
+  botId: string,
+): string {
+  let latest: { title: string; state: string; updated_at?: number } | null = null
+  let active: { title: string; state: string; updated_at?: number } | null = null
+  for (const task of tasks) {
+    if (parseCliTaskTitle(task.title).botId !== botId) continue
+    const at = task.updated_at || 0
+    if (!latest || at > (latest.updated_at || 0)) latest = task
+    if (ACTIVE_TASK_STATES.includes(task.state) && (!active || at > (active.updated_at || 0))) {
+      active = task
+    }
+  }
+  return active?.state ?? latest?.state ?? "idle"
+}
+
 
 function QueuedMessagesBar(props: {
   items: () => QueuedItem[]
@@ -606,18 +629,11 @@ export default function Chat(props: {
     STATUS[bridgeStatus() !== "online" ? "offline" : props.typing() ? "working" : "idle"]
 
   // 顶部助理区 = 灵动岛：紧凑态显示助理与状态，点开展成用量热力图。
-  // （「当前任务 + 执行记录」已迁右侧面板「本机」页，2026-11-10 人工指示。）
+  //（任务行在右侧面板「本机」页；执行记录在任务详情页里看。）
   const islandOpen = signal(false)
-  /** 该助理名下的 CLI 任务（按标题 `bot:<id>:` 前缀归属），最近更新的在前。 */
-  const botTasks = () => {
-    const bid = bot().id
-    return liveTasks()
-      .filter((t) => parseCliTaskTitle(t.title).botId === bid)
-      .sort((a, b) => (b.updated_at || 0) - (a.updated_at || 0))
-  }
-  const activeTask = () => botTasks().find((t) => ACTIVE_TASK_STATES.includes(t.state)) ?? null
-  /** 头像表情的驱动状态：正在跑的任务优先，否则最近一次任务（完成 / 失败会停在对应表情），都没有 = 空闲。 */
-  const botState = () => activeTask()?.state ?? botTasks()[0]?.state ?? "idle"
+  /** 头像表情的驱动状态：正在跑的任务优先，否则最近一次任务（完成 / 失败会停在对应表情），都没有 = 空闲。
+   *  `computed` 缓存：此前每条消息的 `<Avatar>` 都会重新 filter+sort 全部任务。 */
+  const botState = computed(() => botStateFromTasks(liveTasks(), bot().id))
 
   /* 岛的尺寸弹簧：NSH 的原生 spring 绑不了 width / height / borderRadius，
      这里按画廊 DynamicIsland 的口径在 JS 里逐帧积分（同一组系数驱动三个数）。 */
@@ -628,8 +644,8 @@ export default function Chat(props: {
   const textW = (s: string) =>
     Array.from(s).reduce((n, ch) => n + (/[\x00-\x7F]/.test(ch) ? 8.5 : 15), 0)
   const compactW = () => Math.min(264, Math.max(164, 92 + textW(bot().name)))
-  const openW = () => Math.min(292, windowSize().width - 24)
-  const openH = () => Math.min(248, windowSize().height * 0.55)
+  const openW = () => Math.min(316, windowSize().width - 24)
+  const openH = () => Math.min(320, windowSize().height * 0.6)
   const islandFrame = signal(performance.now())
   const islandShape = {
     w: compactW(),
@@ -731,7 +747,7 @@ export default function Chat(props: {
     </View>
   )
 
-  /** 展开态：头部（头像 / 名字 / 状态 / 收起）+ 用量热力图（Token / 活跃度 / 上下文）。 */
+  /** 展开态：头部（头像 / 名字 / 状态 / 收起）+ 用量与上下文（上下文 / Token / 活跃度）。 */
   const islandExpanded = () => (
     <View
       style={{
@@ -809,8 +825,8 @@ export default function Chat(props: {
             />
           </View>
 
-          {/* 中：助理灵动岛——紧凑态是头像 + 名字 + 状态灯，点开向下展开
-              当前任务与执行记录；展开时由全屏透明层负责收起。 */}
+          {/* 中：助理灵动岛——紧凑态是头像 + 名字 + 状态灯，点开向下展开用量热力图；
+              展开时由全屏透明层负责收起。 */}
           <View
             style={{
               position: "absolute",

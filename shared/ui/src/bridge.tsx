@@ -6,9 +6,10 @@
 //   宿主 → 模块：`emit("snapshot", …)`（数据快照）与 `emit("heartbeat", …)`（存活心跳）。
 //   模块 → 宿主：`ref.command("createTask" | "decideApproval", args)`。
 //
-// 审批的**决定**永远由宿主原生界面完成（P0.11：模块只转发「我要审批」
-// 这个意图）；这里没有任何一处业务判定。未注册组件的宿主（含无宿主的
-// 预览环境）里，桥是空视图、命令是 no-op，不影响渲染。
+// 审批的**决定**由应用内 Kit 审批弹窗采集（2026-11-11 人工指示），模块只把
+// 「批准 / 拒绝 + 二次认证」作为意图转发给宿主；风险分级、放行与状态转移
+// 仍由 CLI 独断。未注册组件的宿主（含无宿主的预览环境）里，桥是空视图、
+// 命令是 no-op，不影响渲染。
 
 import { computed, nativeComponent, signal } from "nsh"
 
@@ -33,6 +34,24 @@ export interface LiveApproval {
   risk: string
   requires_second_factor: boolean
   expires_at: number
+  /** 参数哈希（CLI 计算；弹窗原样展示，模块不重算）。 */
+  normalized_parameters_hash?: string
+}
+
+/** 一次审批决定的结果（宿主 `approvalDecision` 事件回填）。 */
+export interface ApprovalDecision {
+  id: string
+  approved: boolean
+  ok: boolean
+  error?: string
+}
+export const approvalDecision = signal<ApprovalDecision | null>(null)
+
+/** 提交一次审批决定（应用内 Kit 弹窗的「批准 / 拒绝」）；结果经
+ *  `approvalDecision` 回来。风险与放行仍由 CLI 判定。 */
+export function decideApproval(id: string, approved: boolean, secondFactor?: string) {
+  approvalDecision.set(null)
+  bridgeCommand("decideApproval", { id, approved, secondFactor })
 }
 
 /** CLI `federation/peers` 的对端行（契约 v1，P2.1）。 */
@@ -641,6 +660,7 @@ const PallyBridge = nativeComponent<
     connectorResult: string
     accountResult: string
     sessionCleared: string
+    approvalDecision: string
     fedShareResult: string
     settingsResult: string
     billingResult: string
@@ -650,7 +670,7 @@ const PallyBridge = nativeComponent<
   }
 >("PallyBridge", {
   props: [],
-  events: ["snapshot", "heartbeat", "modelImports", "modelProfiles", "usageDaily", "soulResult", "browserSessions", "browserPipClosed", "modelImportDone", "taskDetail", "connectorResult", "accountResult", "sessionCleared", "fedShareResult", "settingsResult", "billingResult", "teachResult", "voiceResult", "chatMessages"],
+  events: ["snapshot", "heartbeat", "modelImports", "modelProfiles", "usageDaily", "soulResult", "browserSessions", "browserPipClosed", "modelImportDone", "taskDetail", "connectorResult", "accountResult", "sessionCleared", "approvalDecision", "fedShareResult", "settingsResult", "billingResult", "teachResult", "voiceResult", "chatMessages"],
 })
 
 type BridgeRef = { command?: (name: string, args?: unknown) => void }
@@ -1004,6 +1024,25 @@ export function PallyBridgeView() {
           taskId: typeof r.id === "string" ? r.id : "",
           ok: r.ok === true,
           error: r.ok === true ? null : r.error || "清除会话失败",
+        })
+      } catch {
+        /* 坏帧丢弃 */
+      }
+    },
+    onApprovalDecision: (data: string) => {
+      try {
+        const r = JSON.parse(data) as {
+          ok?: boolean
+          id?: string
+          approved?: boolean
+          error?: string | null
+        }
+        if (typeof r.id !== "string") return
+        approvalDecision.set({
+          id: r.id,
+          approved: r.approved === true,
+          ok: r.ok === true,
+          error: r.ok === true ? undefined : (r.error ?? "审批失败"),
         })
       } catch {
         /* 坏帧丢弃 */

@@ -186,6 +186,10 @@ function AlertDialog(props: {
 	backdrop?: "opaque" | "blur" | "transparent";
 	/** 自定义指示图标（lucide 名）；默认按状态映射。 */
 	icon?: IconsName;
+	/** 自定义正文：渲染在 body 文本之后（如审批弹窗里的二次认证输入）。 */
+	children?: JSX.Element | JSX.Element[];
+	/** 自定义动作行：给出时替代默认的取消 / 确认两钮（三动作 / 带输入的场景）。 */
+	actions?: JSX.Element;
 	onConfirm?: () => void;
 }) {
 	const status = props.status ?? "danger";
@@ -242,6 +246,11 @@ function AlertDialog(props: {
 						<Text style={{ marginTop: space.x2, fontSize: text.sm.size, lineHeight: 20, color: T.muted }}>
 							{props.body}
 						</Text>
+						{props.children}
+						<If when={!!props.actions}>
+							<View style={{ marginTop: space.x5 }}>{props.actions}</View>
+						</If>
+						<If when={!props.actions}>
 						<View
 							style={{
 								marginTop: space.x5,
@@ -269,6 +278,7 @@ function AlertDialog(props: {
 								/>
 							</If>
 						</View>
+						</If>
 					</View>
 				</View>
 			</Overlay>

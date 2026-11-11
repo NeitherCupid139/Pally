@@ -306,17 +306,28 @@ fn load_module(mtm: MainThreadMarker) -> std::rc::Rc<AppView> {
     // 否则（无包/验签失败/无信任根）回退随包内置的首方模块——签名是增强项，
     // 不是启动前提。
     if let Ok(mut trust) = packages::PackageTrust::open(&packages::trust_dir()) {
-        if let Ok((pkg_bundle, sha)) = trust.load_downloaded() {
-            eprintln!("pally: 已验签下载包 {sha}");
-            // 首帧健康后接受该 build（1.5s 无致命错误即认为健康；期间崩溃则
-            // build 不被接受，旧包仍可验证——NSH 的 verify/accept 两段语义）。
+        if let Ok(pkg) = trust.load_downloaded() {
+            eprintln!(
+                "pally: 已验签下载包 {}{}",
+                pkg.sha,
+                if pkg.trial {
+                    "（10 秒健康期）"
+                } else {
+                    ""
+                }
+            );
+            let trial = pkg.trial;
+            view.load(App::Js(pkg.bundle));
+            // NSH 0.5 语义：trial 包跑满 `TRIAL_PERIOD` 无致命错误才接受并转为 current；
+            // 进程在健康期内退出，下次启动丢弃 trying 回退旧包／内置模块。
             std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_millis(1500));
+                std::thread::sleep(nsh_engine::TRIAL_PERIOD);
                 if let Err(e) = trust.accept_latest() {
                     eprintln!("pally: 接受签名包 build 失败：{e}");
+                } else if trial {
+                    eprintln!("pally: 签名包通过健康期，已转为 current");
                 }
             });
-            view.load(App::Js(pkg_bundle));
             return view;
         }
     }

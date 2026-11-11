@@ -32,6 +32,7 @@ import { FocusTimeCard } from "../../../components/src/kit/kit-focus"
 import { Icons } from "../../../components/src/Icons"
 import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK, enterMotion, loopValue } from "../../../components/src/kit/motion"
 import { MessageReactions, ReactionAddButton, type ReactionPick } from "./MessageReactions"
+import ApprovalDialog from "./ApprovalDialog"
 
 export interface Actions {
   /** 编辑用户消息：把正文回填进输入框（会话页持有 Composer 状态）。 */
@@ -228,13 +229,16 @@ export function Typing(props?: { bot?: Bot; state?: () => string | null }) {
 }
 
 /** 审批卡 —— 任务停在审批闸门时由 App 推入。卡片用推荐卡的语言只展示 CLI
- *  给出的事实并转发「去审批」意图；真正的确认仍由宿主原生面板完成（P0.11）。
- *  审批没有候选方案，所以卡上不出备选抽屉；风险等级写在标题里。 */
+ *  给出的事实；「去审批」打开应用内 Kit 审批弹窗（`ApprovalDialog`，2026-11-11
+ *  人工指示，不再弹宿主原生面板）。审批没有候选方案，所以卡上不出备选抽屉；
+ *  风险等级写在标题里。 */
 function ApprovalMessage(props: { m: () => Extract<Message, { kind: "approval" }> }) {
   const approval = computed(() =>
     liveApprovals().find((a) => a.id === props.m().approvalId),
   )
   const task = computed(() => liveTasks().find((t) => t.id === props.m().taskId))
+  /** 「去审批」钉住的那一条（弹窗关闭即置空）。 */
+  const target = signal<LiveApproval | null>(null)
 
   const optionOf = (a: LiveApproval): RecommendationOption => {
     const detail = `${a.action} · ${a.resource}`
@@ -260,23 +264,35 @@ function ApprovalMessage(props: { m: () => Extract<Message, { kind: "approval" }
     const s = task()?.state
     if (s === "rejected") return { title: "已拒绝", note: "这次操作没有执行。" }
     if (s === "cancelled") return { title: "已取消", note: "任务已取消。" }
-    if (s === "waiting_approval") return { title: "审批已失效", note: "审批已过期，需要重新发起。" }
-    return { title: "已批准", note: "已确认，任务继续执行。" }
+    if (s === "waiting_approval") return { title: "已批准", note: "等待下一次审批后继续。" }
+    if (s === "succeeded") return { title: "已批准", note: "任务已完成，结果见任务详情。" }
+    if (s === "failed") return { title: "已批准", note: "后续执行失败，详情见任务。" }
+    if (s === "timed_out") return { title: "已批准", note: "后续执行超时。" }
+    if (s === "interrupted") return { title: "已批准", note: "任务已中断，需要恢复。" }
+    if (s === "running" || s === "queued") return { title: "已批准", note: "任务继续执行中。" }
+    return { title: "已批准", note: "任务状态未知，详情见任务。" }
   }
 
   return (
-    <If
-      when={!!approval()}
-      else={<RecommendationCard title={settledOf().title} note={settledOf().note} testID="approval-card" />}
-    >
-      <RecommendationCard
-        title={`需要你确认 · 风险 ${approval()!.risk}`}
-        options={[optionOf(approval()!)]}
-        onAccept={() => bridgeCommand("decideApproval", { id: approval()!.id })}
-        markAccepted={false}
-        testID="approval-card"
-      />
-    </If>
+    <View style={{ width: "100%" }}>
+      <If
+        when={!!approval()}
+        else={<RecommendationCard title={settledOf().title} note={settledOf().note} testID="approval-card" />}
+      >
+        <RecommendationCard
+          title={`需要你确认 · 风险 ${approval()!.risk}`}
+          options={[optionOf(approval()!)]}
+          onAccept={() => {
+            const a = approval()
+            if (a) target.set(a)
+          }}
+          markAccepted={false}
+          testID="approval-card"
+        />
+      </If>
+      {/* 二次确认：应用内 Kit AlertDialog（R3 在窗内采集二次认证）。 */}
+      <If when={target()}>{(a) => <ApprovalDialog approval={a} onClose={() => target.set(null)} />}</If>
+    </View>
   )
 }
 

@@ -163,7 +163,7 @@ sequenceDiagram
 | `auth.ticket` | `POST /v1/auth/ticket` | 唯一无鉴权端点；响应附 E2E 根。设备票据与账户登录是两回事（前者只用于接回本机 CLI） |
 | `account.*` | `GET /v1/account/session`、`POST /v1/account/login/start`、`POST /v1/account/login/cancel`、`POST /v1/account/logout` | 账户登录（Better Auth，ADR-0017）。`session` 只回身份事实（`authenticated` / `email` / `name` / `expires_at`），**不含 token**；`login/start` 建本机回环监听并返回 provider 授权页地址，浏览器授权后一次性令牌回到本机，CLI 换会话写 Keychain；`login/cancel` 关掉监听。三者均原生专用；订阅 / 配额不在这一层 |
 | `secret.*` | `GET /v1/secret/status`、`POST /v1/secret/set`、`POST /v1/secret/clear` | 永不回明文；`set` / `clear` 原生专用 |
-| `model.import.*` | `GET /v1/model/import/scan`、`POST /v1/model/import/apply` | 两个端点都原生专用；`scan` 结果不含密钥。`apply` **总是建档**（`model_profiles` 行 + 具名 Key 条目 `model-api-key:<profile_id>`），`set_default` 缺省 `true` 时再切全局默认（写 config.toml 三行 + 运行时覆盖）；`false` 只建档不动全局——单个助理在对话页助理卡片里导入自己的模型用 |
+| `model.import.*` | `GET /v1/model/import/scan`、`POST /v1/model/import/apply` | 两个端点都原生专用；`scan` 结果不含密钥。`apply` **总是建档**（`model_profiles` 行 + 具名 Key 条目 `model-api-key:<profile_id>`），`set_default` 缺省 `true` 时再切全局默认（写 config.toml 三行 + 运行时覆盖）；`false` 只建档不动全局（契约保留；当前 UI 无此分支入口——面板只做指派，导入走引导流程或 CLI） |
 | `model.profiles` | `GET /v1/model/profiles` | 全局默认 + 各助理可指派的模型 Profile 清单：`{ default: { provider, id, base_url }, profiles: [{ id, provider, model, base_url, label, created_at }] }`；**均不含密钥**（Key 在 Keychain 具名条目）。需鉴权、不强制原生专用（读的是自己实例的建档，非他人配置）。指派不落本端点——壳侧 Bot 存 profile id，任务创建时经 `task.create` / `task.run` / `task.chat` 的 `model_profile` 字段钉扎到任务行；续跑沿用，改指派只影响之后的对话 |
 | `soul` | `GET /v1/soul?bot=<id>`、`POST /v1/soul/set` | 助理 Soul 人格底稿（P1.26）：读回 `{ bot, content: string \| null }`；`set` 全文覆盖、空串清空。需鉴权、不强制原生专用。模型的自我追加走任务内 `soul_note` 工具，不经本端点；run 时按任务标题前缀注入「## 你的 Soul」段（详见 §6.3.7a-2） |
 | `audit.*` | `GET /v1/audit/list` | 只读，按任务内 `seq` 升序 |
@@ -380,7 +380,7 @@ CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息�
 - `approved:false` → 审批置 `denied`，任务（若在 `waiting_approval`）转 `rejected`。
 - `approved:true` 且该审批 `requires_second_factor == true`（R3）而 `second_factor` 缺失 → `400 second_factor_required`。
 - 批准时用**存库的参数哈希**复核（`approve_with_hash`），客户端值不参与判定；参数变化即失效。
-- 批准且状态确实为 `approved` 时，后台执行那次被挡住的调用（`execute_pending_approval`）；过期审批不恢复任务、不执行。
+- 批准且状态确实为 `approved` 时，后台执行那次被挡住的调用（`execute_pending_approval`），并把结果回灌给模型续跑原任务；过期审批不恢复任务、不执行。
 - 审批不存在 → `404 not_found`。
 
 #### 6.3.4 `policy.*`
@@ -486,7 +486,7 @@ CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息�
 - `id` 形如 `"{source}:{provider_id}"`，`apply` 时用它回查。
 - `source` ∈ `pi|opencode|codex`；`api` ∈ `anthropic|openai-compatible`。
 
-`POST /v1/model/import/apply`（需鉴权 **+ 原生专用**）——应用一条导入：**总是建档**（`model_profiles` 表 upsert 一行 + 密钥写 Keychain 具名条目 `model-api-key:<id>`），`set_default` 缺省 `true` 时再做原有全局切换：从来源**重读密钥**直写主 Key 槽 + 更新 `config.toml` 三行 + 设置运行时覆盖（免重启）。`set_default: false` 只建档不动全局（对话页助理卡片「给这个助理导入模型」的路径）。响应 `data = ModelImported`：
+`POST /v1/model/import/apply`（需鉴权 **+ 原生专用**）——应用一条导入：**总是建档**（`model_profiles` 表 upsert 一行 + 密钥写 Keychain 具名条目 `model-api-key:<id>`），`set_default` 缺省 `true` 时再做原有全局切换：从来源**重读密钥**直写主 Key 槽 + 更新 `config.toml` 三行 + 设置运行时覆盖（免重启）。`set_default: false` 只建档不动全局（契约保留；当前 UI 入口已撤——面板只做指派，导入走引导流程第 4 步或 CLI）。响应 `data = ModelImported`：
 
 ```json
 // 请求（ModelImportApply）
@@ -612,7 +612,7 @@ CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息�
                "recent": [9100, 10400, 12345] } } }
 ```
 
-`date` 是本地时区的 `YYYY-MM-DD`，升序；**没有调用的日子不出行**（消费方自行补零）。只含数字，不含提示词/正文、不含模型标识。`context`（v1 加法）= 最近一次调用的上下文占用（`input + cache_read + cache_write`，即该次调用时对话已占用的上下文）与最近 12 次走势（`recent` 旧 → 新，末位 = 当前值）；没有调用记录 = `null`。会话页灵动岛的热力图（Token / 活跃度 / 上下文三档）吃这个端点（宿主桥按需拉取，不进周期快照）。
+`date` 是本地时区的 `YYYY-MM-DD`，升序；**没有调用的日子不出行**（消费方自行补零）。只含数字，不含提示词/正文、不含模型标识。`context`（v1 加法）= 最近一次调用的上下文占用（`input + cache_read + cache_write`，即该次调用时对话已占用的上下文）与最近 12 次走势（`recent` 旧 → 新，末位 = 当前值）；没有调用记录 = `null`。会话页灵动岛的用量与上下文（上下文 / Token / 活跃度三档，上下文档用点阵计量）吃这个端点（宿主桥按需拉取，不进周期快照）。
 
 `GET /v1/browser/status`（需鉴权）——本机是否装了 agent-browser（ADR-0029）：`{ "installed": true, "version": "…" }`（`--version` 探测，3s 超时；未装 `{ "installed": false, "version": null }`）。设置页「浏览器」启用块吃这份。
 
@@ -827,7 +827,7 @@ flowchart LR
 
 ### 9.1 事件（宿主 → 模块）
 
-组件：`PallyBridge`（`nativeComponent`，`shared/ui/src/bridge.tsx`），声明事件 `snapshot` / `heartbeat` / `modelImports` / `modelProfiles` / `usageDaily` / `soulResult` / `browserSessions` / `browserPipClosed` / `modelImportDone` / `taskDetail` / `connectorResult` / `accountResult` / `sessionCleared` / `fedShareResult` / `settingsResult` / `billingResult` / `teachResult` / `voiceResult` / `chatMessages`，载荷均为 **JSON 字符串**（模块侧 `JSON.parse`，坏帧丢弃）。
+组件：`PallyBridge`（`nativeComponent`，`shared/ui/src/bridge.tsx`），声明事件 `snapshot` / `heartbeat` / `modelImports` / `modelProfiles` / `usageDaily` / `soulResult` / `browserSessions` / `browserPipClosed` / `modelImportDone` / `taskDetail` / `connectorResult` / `accountResult` / `sessionCleared` / `approvalDecision` / `fedShareResult` / `settingsResult` / `billingResult` / `teachResult` / `voiceResult` / `chatMessages`，载荷均为 **JSON 字符串**（模块侧 `JSON.parse`，坏帧丢弃）。
 
 | 事件 | 载荷 | 说明 |
 | --- | --- | --- |
@@ -839,6 +839,7 @@ flowchart LR
 | `taskDetail` | `{ "ok": boolean, "detail": { task: TaskView, events: EventView[] } \| null, "error"?: string }` | `task/show` 全量 + `audit/list` 事件 |
 | `connectorResult` | `{ "ok": boolean, "id": string, "action": "connect" \| "disconnect", "error"?: string }` | 连接 / 断开命令的异步结果；失败时 UI 显示真实系统错误 |
 | `sessionCleared` | `{ "ok": boolean, "id": string, "cleared"?: boolean, "error"?: string }` | `clearSession` 的异步结果；失败时任务详情页显示真实错误 |
+| `approvalDecision` | `{ "ok": boolean, "id": string, "approved": boolean, "error"?: string }` | `decideApproval` 的异步结果：`POST /v1/approval/decide` 是否被 CLI 接受；失败时应用内审批弹窗留在原地并显示真实原因（ADR-0035） |
 | `settingsResult` | `{ "ok": boolean, "requestId": string, "data"?: unknown, "error"?: string }` | 对 `settingsApi` 命令的异步结果：`data` 随 op 不同（list → 数组、test → `{tools}`、写操作 → 列表或 `{ok}`），`requestId` 原样回传；失败时 `error` 是真实原因 |
 | `billingResult` | `{ "ok": boolean, "error"?: string }` | `billingCheckout` 的异步结果：宿主拿到收银台地址并成功打开外链才 `ok`；通道未配置 / 白名单拒绝都把真实原因放进 `error` |
 | `teachResult` | `{ "ok": boolean, "draft"?: string, "steps"?: number, "error"?: string }` | `teachStop` 的异步结果：`draft` 是技能草稿正文，`steps` 是录到的工具调用步数；录制窗口内没有可归纳的步骤时 `steps = 0` 且 `draft` 为空串 |
@@ -858,7 +859,7 @@ flowchart LR
 | --- | --- | --- |
 | `chatSend` | `{ prompt, botId?, modelProfile? }` | `POST /v1/chat/send`（读超时 20s，覆盖服务端 8s 的回复等待 + 归类 / 建任务开销）；响应里的 `reply` 经 `chatMessages` 事件立即回模块（ADR-0033，桌面主路径） |
 | `createTask` | `{ prompt, botId?, mode? }` | `POST /v1/task/chat`（`botId` 存在时标题前缀 `bot:<id>:`，`mode = steer` 时插 `[steer]`）。CLI 判定并入已有任务还是新建；新任务摘要命名在 CLI 首轮成功后完成 |
-| `decideApproval` | `{ id }` | 取该审批详情后回主线程弹**原生确认面板**；实际决定在宿主原生路径完成 |
+| `decideApproval` | `{ id, approved, secondFactor? }` | 宿主转发 `POST /v1/approval/decide`（`approved` / `secondFactor` 由应用内 Kit 审批弹窗采集，ADR-0035）；结果经 `approvalDecision` 回模块。风险、放行与哈希复核仍在 CLI |
 | `modelImportScan` | 无 | `GET /v1/model/import/scan`，结果经 `modelImports` 回模块 |
 | `modelImportApply` | `{ id }` | `POST /v1/model/import/apply`，结果经 `modelImportDone` 回模块 |
 | `cancelTask` | `{ taskId }` | `POST /v1/task/cancel` |
@@ -874,7 +875,7 @@ flowchart LR
 | `billingCheckout` | 无 | `GET /v1/billing/checkout` 取 Dodo 托管收银台的 https 地址，再走宿主 `openExternal` 白名单打开；结果经 `billingResult` 回模块。引导页选付费档离开第 3 步时自动发一次，设置 → 套餐也有入口 |
 | `teachStart` / `teachStop` | 无 | `POST /v1/teach/start` / `stop`：屏幕卡「教它一个任务」的开始 / 结束意图；`stop` 的技能草稿经 `teachResult` 回模块，用户确认后由模块发 `settingsApi` 的 `skills.save` 落盘 |
 
-**硬约束**（`ARCHITECTURE.md` §2.4.1）：`approval.*` / `secret.*` / `model.import.apply` 的**决定与密钥**只在宿主原生路径与 CLI 之间流动；桥只转发**数据与意图**。`createTask` / `decideApproval` 的命令参数形状由宿主壳约定，桥只透传（`shared/ui` 不解释业务）。
+**硬约束**（`ARCHITECTURE.md` §2.4.1）：`secret.*` / `model.import.apply` 的**密钥**只在宿主原生路径与 CLI 之间流动；`approval.*` 的决定由应用内 Kit 审批弹窗采集（ADR-0035），桥只转发**数据与意图**，风险分级 / 放行 / 哈希复核 / 状态转移全在 CLI。`createTask` / `decideApproval` 的命令参数形状由宿主壳约定，桥只透传（`shared/ui` 不解释业务）。
 
 ---
 

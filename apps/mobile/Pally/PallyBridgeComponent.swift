@@ -9,7 +9,8 @@ import UserNotifications
 ///   模块的 `onSnapshot` / `onHeartbeat` 收到。
 /// - **模块 → 宿主**：`command(...)`：
 ///   - `createTask {prompt}` → `POST /v1/task/run`；
-///   - `decideApproval {id}` → 弹**原生**审批界面（P0.11：决定不经模块）。
+///   - `decideApproval {id, approved, secondFactor}` → 转发 `POST /v1/approval/decide`
+///     （2026-11-11：确认由应用内 Kit 弹窗采集，宿主只转发意图；结果回 `approvalDecision`）。
 ///
 /// 桥只转发数据与意图；风险判定、状态转移都在 `pally` CLI。
 /// CLI 未运行时轮询静默失败，模块保持 mock 演示。
@@ -229,11 +230,30 @@ final class PallyBridgeComponent: NSObject, NshComponent {
                 }
             }
         case "decideApproval":
-            // 审批决定走原生界面（P0.11 边界）；展示当前全部待审批。
-            presenter?.present(
-                UINavigationController(rootViewController: ApprovalsViewController()),
-                animated: true
-            )
+            // 确认已由应用内 Kit 弹窗采集（2026-11-11）；这里只转发给 CLI。
+            guard let approvalId = args?["id"] as? String else { return }
+            let approved = args?["approved"] as? Bool ?? false
+            let secondFactor = args?["secondFactor"] as? String
+            IPCClient.shared.decide(
+                approvalId: approvalId,
+                approved: approved,
+                secondFactor: secondFactor
+            ) { [weak self] result in
+                guard let self else { return }
+                var payload: [String: Any] = [
+                    "ok": false,
+                    "id": approvalId,
+                    "approved": approved,
+                ]
+                switch result {
+                case .failure(let e): payload["error"] = e.message
+                case .success: payload["ok"] = true
+                }
+                if let data = try? JSONSerialization.data(withJSONObject: payload),
+                   let json = String(data: data, encoding: .utf8) {
+                    self.ctx.emit("approvalDecision", json)
+                }
+            }
         case "cancelTask":
             guard let taskId = args?["taskId"] as? String else { return }
             IPCClient.shared.cancelTask(taskId) { result in

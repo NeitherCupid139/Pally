@@ -48,8 +48,11 @@ NSH **不提供**系统通知、推送、安全存储、生物识别。这四项
 
 ### 安全约束
 
-1. 审批 / 支付 / 密钥界面由**宿主原生组件**渲染，不以可下发模块形式交付。
-2. `approval.*` / `grant.*` / `device.*` 三个高危接口**不可授予**任何可下发模块。
+1. 密钥 / 支付界面由**宿主原生组件**渲染，不以可下发模块形式交付。审批的确认交互已由
+   [ADR-0035](ADR-0035-approval-in-app-kit-dialog.md) 取代：应用内 Kit 弹窗采集决定，
+   风险 / 放行 / 哈希复核 / 状态转移仍在 CLI。
+2. `approval.*` / `grant.*` / `device.*` 三个高危接口**不可授予**任何可下发模块
+   （`approval.*` 由模块经宿主桥提交意图，不直接调用）。
    当前实现三重不可达：grant 不含 loopback 网络（模块连不到本地 IPC）+ 这些端点要求 `x-pally-native: 1` 头
    （`NativeOnly` 提取器，`apps/cli/src/api/server.rs`）+ 契约标注。
 3. 能力默认最小集，且可回收：主窗口模块的 grant 以 `shared/host-capabilities.json` 为两端唯一真源

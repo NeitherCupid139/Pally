@@ -1,17 +1,12 @@
-// trace-rows —— CLI 审计事件 → 各运行视图的行数据（纯数据，无 JSX）。
+// trace-rows —— CLI 审计事件 → 轨迹行数据（纯数据，无 JSX）。
 //
-// 三个视图同源（`taskDetail` 的 `audit.list`，CLI 契约 `EventView`）：
-// - `thinkingRows` → `ThinkingTrace`（思考轨迹，任务详情）
-// - `toolRunRows` / `toolRunHeader` → `ToolChips`（工具调用，灵动岛执行记录）
-// - 任务行的明细（灵动岛任务列表）也用它拼
-//
+// 唯一视图：`thinkingRows` → `ThinkingTrace`（任务详情页的执行记录）。
 // 只取用户看得懂的事实：助理说过什么、调用了什么工具（含 `mcp__` 外部工具）、哪一步
 // 在等你确认。状态流转 / 策略判定 / 幂等键这些审计细节不出现；工具记录里也没有参数与
 // 结果正文（审计载荷只存 `params_hash`，NFR-PRIV-1），所以只画「调用了谁、成没成」。
 
 import type { IconsName } from "../../../components/src/Icons"
 import type { ThinkingRow } from "../../../components/src/kit/kit-thinking"
-import type { ToolChipRow } from "../../../components/src/kit/kit-toolchips"
 
 /** `audit.list` 的 EventView（与桥 `TaskDetail.events` 同形）。 */
 export interface TraceEvent {
@@ -39,6 +34,7 @@ export const TOOL_LABELS: Record<string, { title: string; icon: IconsName }> = {
 	plan_mode_start: { title: "开始规划", icon: "list-checks" },
 	plan_mode_complete: { title: "完成规划", icon: "list-checks" },
 	delegate_task: { title: "委派子任务", icon: "sparkles" },
+	permissions: { title: "权限策略", icon: "shield" },
 	mail_list: { title: "查看邮件", icon: "message-circle" },
 	mail_read: { title: "读取邮件", icon: "message-circle" },
 	mail_send: { title: "发送邮件", icon: "message-circle" },
@@ -144,29 +140,4 @@ export function thinkingRows(events: TraceEvent[]): ThinkingRow[] {
 		}
 	}
 	return out
-}
-
-/** 事件流 → 工具调用行（每次 `tool_started` 一行；明细拿不到，见文件头）。 */
-export function toolRunRows(events: TraceEvent[]): ToolChipRow[] {
-	const out: ToolChipRow[] = []
-	for (const e of events) {
-		if (e.kind !== "tool_started") continue
-		const tool = str(payload(e).tool, "工具")
-		const meta = toolMeta(tool)
-		out.push({
-			id: e.event_id,
-			icon: meta.icon,
-			label: meta.title,
-			chip: meta.sub ?? tool,
-			mono: true,
-			detail: [],
-		})
-	}
-	return out
-}
-
-/** 折叠头文案。 */
-export function toolRunHeader(events: TraceEvent[]): string {
-	const n = toolRunRows(events).length
-	return n > 0 ? `${n} 次工具调用` : "暂无工具调用"
 }

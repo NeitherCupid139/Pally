@@ -146,8 +146,8 @@ impl Registry {
             "reminder_add" | "calendar_add" => Risk::R2,
             "mail_send" => Risk::R2, // 对外通信：与 BASE_RULES `mail.send` 同级
             "bash" => Risk::R2,      // 任意命令：与 BASE_RULES `shell.exec` 同级
-            // rpi 生态扩展（cdylib）：外部网络与子 agent R2；其余会话状态走默认 R1。
-            "websearch" | "webfetch" | "delegate_task" => Risk::R2,
+            // rpi 生态扩展（cdylib）：外部网络与子 agent R2；权限策略读写也要人确认。
+            "websearch" | "webfetch" | "delegate_task" | "permissions" => Risk::R2,
             _ => Risk::R1,
         }
         .max(floor);
@@ -700,6 +700,8 @@ pub fn tool_action(tool: &str) -> String {
         "todo" | "goal" | "plan_mode_start" | "plan_mode_complete" | "ask_user" => "agent.state",
         "websearch" | "webfetch" => "web.fetch",
         "delegate_task" => "agent.delegate",
+        // 权限策略（rpi-permissions 插件）：读写 .pi/permissions.json，逐次确认。
+        "permissions" => "policy.manage",
         // 外部 MCP 工具统一按一类判风险（宿主不知道它到底能干什么）。
         other if other.starts_with("mcp__") => "mcp.call",
         other => other,

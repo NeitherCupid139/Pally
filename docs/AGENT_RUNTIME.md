@@ -435,7 +435,7 @@ provider 选择、转写与流式会话都在 CLI（`apps/cli/src/asr/`）。本
 6. 仍走幂等查重、`tool_started` / `tool_finished` 审计；但**跳过策略闸门**（已经人工批准），也**不套**「结果未知」守卫。
 7. 执行结果不回写审批状态；审批本身在决定时已封存。
 
-终端路径 `pally approval grant` 与 IPC `POST /v1/approval/decide` 都走 `Runtime::approve_and_resume` → `execute_pending_approval`：先摘除 `pending_exec`（至多一次，崩溃不重放未知副作用），再调用 `execute_approved`。过期或已拒绝的审批不恢复任务，只作废待执行请求。
+终端路径 `pally approval grant` 与 IPC `POST /v1/approval/decide` 都走 `Runtime::approve_and_resume` → `execute_pending_approval`：先摘除 `pending_exec`（至多一次，崩溃不重放未知副作用），再调用 `execute_approved`；执行成功后把工具结果写回 session 并回灌给模型，通过 `continue_task` 续跑原任务（下一步再触发审批会重新停在 `waiting_approval`）。过期或已拒绝的审批不恢复任务，只作废待执行请求。
 
 ### 7.5 设计口径与实现落点
 
