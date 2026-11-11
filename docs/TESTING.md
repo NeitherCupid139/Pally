@@ -246,7 +246,7 @@
 
 | # | 用例 | 断言要点 | 状态 |
 | --- | --- | --- | --- |
-| LO-1 | 只监听 loopback（UDS 未实现） | `Config::validate()` 禁止 `0.0.0.0` / `[::]`（`apps/cli/src/config.rs`） | **已实现**（`config::tests::public_binds_are_rejected`） |
+| LO-1 | 只监听 loopback；UDS 路径走 0600 socket → loopback TCP 转发 | `Config::validate()` 禁止 `0.0.0.0` / `[::]`，放行 `/` 开头的 UDS 路径（`apps/cli/src/config.rs`、`api/server.rs`） | **已实现**（`config::tests::public_binds_are_rejected`） |
 | LO-2 | 安全扫描确认 | 卸载所有 UI 后扫描确认无公网端口（`ROADMAP.md` §1.2） | 未验（人工，见 `ACCEPTANCE-RUNBOOK.md` §1） |
 | LO-3 | 数据目录与文件权限 | `~/.pally/ipc.json` / `ipc.key` / `pally.db` 均 `0600`，数据目录 `0700`（会话 JSONL 在目录内；`NFR-PRIV-1`） | **已实现**（`stat` 实测 0600/0600/0600 + 目录 0700；`store::permission_tests` 与 `session::tests` 锁定权限） |
 
@@ -274,7 +274,7 @@
 | 动画 | 入场/波形/打字动画（内置近似） | `COMPAT.md` C-1 / C-3 / C-7 / C-13 |
 | 文案 | 全量中文；产品名与协议值保持原文 | `COMPAT.md` C-31 |
 | 附加能力差异 | Web 无系统通知/后台/安全存储/生物识别；R3 不得以 Web 为唯一确认路径 | `TECH_STACK.md` §4 |
-| 宿主外链 | 模块不再声明 `openUrl`；macOS 走宿主 `openExternal` scheme 白名单，iOS 未接（backlog） | `apps/desktop/src/external.rs`、`COMPAT.md` C-49 |
+| 宿主外链 | 模块不再声明 `openUrl`；macOS 走宿主 `openExternal` scheme 白名单，iOS 走同款白名单 + `UIApplication.open` | `apps/desktop/src/external.rs`、`apps/mobile/Pally/PallyBridgeComponent.swift`、`COMPAT.md` C-49 |
 
 > **响应式铁律**（NSH（[Native Shell](https://nsh.dev/)）语义，非 React）：组件体只运行一次，props **不得解构**，动态值走 accessor，条件用 `<If when={…}>`、列表用 `<Each of={…}>`（`COMPAT.md` §1、C-28）。跨端行为不一致时**先查此条**。
 

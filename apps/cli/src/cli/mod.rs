@@ -138,7 +138,7 @@ enum Cmd {
         #[command(subcommand)]
         cmd: import::ImportCmd,
     },
-    /// 启动本地 IPC（仅 loopback TCP；UDS 未实现）
+    /// 启动本地 IPC（loopback TCP / UDS 路径）
     Serve {
         /// 监听地址，默认从配置读（127.0.0.1:0）
         #[arg(long)]
@@ -169,6 +169,11 @@ enum Cmd {
         /// 统计最近 N 天（默认 30）
         #[arg(long, default_value_t = 30)]
         days: u32,
+    },
+    /// 助理人格（Soul）导出 / 导入（Character Card V3 JSON）
+    Bot {
+        #[command(subcommand)]
+        cmd: commands::bot::BotCmd,
     },
     /// 数据导出 / 导入（P1.8，NFR-PORT-1）
     Port {
@@ -243,6 +248,7 @@ async fn dispatch(cli: Cli, plugins: Vec<Box<dyn Plugin>>) -> Result<()> {
         Some(Cmd::Cost { cmd }) => cost::run(cfg, cmd),
         Some(Cmd::Fed { cmd }) => federation::run(cfg, cmd),
         Some(Cmd::Usage { days }) => usage::run(cfg, days),
+        Some(Cmd::Bot { cmd }) => commands::bot::run(cfg, cmd),
         Some(Cmd::Port { cmd }) => port::run(cfg, cmd),
         Some(Cmd::Contract) => {
             commands::serve::print_contract();

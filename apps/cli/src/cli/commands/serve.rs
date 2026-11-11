@@ -9,7 +9,7 @@ use crate::config::Config;
 use crate::error::{Error, Result};
 use crate::runtime::Runtime;
 
-/// 启动本地 IPC（**仅 loopback TCP**；UDS 是 PRD 允许的另一形态，当前未实现）；
+/// 启动本地 IPC（loopback TCP，或以 `/` 开头的 UDS 路径 → UDS + loopback TCP 转发）；
 /// `relay` 给出时同时启动 Relay 出站端。
 pub async fn run(
     mut cfg: Config,

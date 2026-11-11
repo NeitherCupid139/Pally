@@ -24,7 +24,7 @@
 //! | [`model`] | Model Gateway（Provider 适配） | 不持有明文 Key |
 //! | [`secret`] | OS Keychain 封装 + 日志脱敏 | 不缓存明文到磁盘 |
 //! | [`api`] | Typed Client API（唯一契约真源） | 高危接口不可下发给模块 |
-//! | [`config`] | 运行时配置 | 本地 API 仅 loopback TCP（UDS 未实现） |
+//! | [`config`] | 运行时配置 | 本地 API 仅 loopback TCP / UDS 路径 |
 //! | [`plugin`] | 开源核心与闭源插件的唯一接缝（ADR-0014） | 插件只能拒不能放；工具同路过 Executor |
 //! | [`cli`] | clap 定义与薄分发（供任何发行版的 `main.rs` 复用） | 零业务逻辑 |
 //!
@@ -58,6 +58,7 @@ pub mod plugin;
 pub mod policy;
 pub mod proactive;
 pub mod reconnect;
+pub mod reflection;
 pub mod relay_agent;
 pub mod runtime;
 pub mod secret;

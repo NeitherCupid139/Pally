@@ -147,7 +147,7 @@ apps/cli/
 │   ├── approval/       # Approval Service、参数哈希、幂等键
 │   ├── model/          # Model Gateway（rpi-ai StreamFn 适配）+ import.rs（模型配置一键导入）
 │   ├── tools/          # Tool Registry、Executor 受控包装、内建工具与连接器（mail / reminders / calendar）
-│   ├── mcp/            # MCP 客户端（stdio JSON-RPC），外挂工具仍走 tools 的策略 / 幂等 / 审计
+│   ├── mcp/            # MCP 客户端（stdio / Streamable HTTP），外挂工具仍走 tools 的策略 / 幂等 / 审计
 │   ├── skills.rs       # 全局技能指令包（`<data_dir>/skills.json`），启用后拼进系统提示词
 │   ├── session/        # rpi-harness 接入：session 树、JSONL、崩溃恢复
 │   ├── account/        # 账户登录（Better Auth 直连 OAuth + 本机回环一次性令牌、会话缓存、登出；ADR-0017）
@@ -305,7 +305,7 @@ biometrics     · keychain       · deepLink    · updater
   `ApprovalsViewController` / `SecretsViewController`（R3 走 LocalAuthentication 二次认证）。
 - 平台能力缺失时必须**显式降级**，不允许静默失败。
 
-当前已落地：审批 / 密钥原生面板、本机 IPC（含 Relay 回退）、macOS 原生通知 + Dock 徽标、菜单栏托盘 / 关窗驻留、单实例、`openExternal` 外链、Sparkle 更新接线（ADR-0028）。后台、APNs 推送、文件选择器、deepLink、iOS 通知仍无实现（移动端 backlog）。
+当前已落地：审批 / 密钥原生面板、本机 IPC（含 Relay 回退）、macOS 原生通知 + Dock 徽标、菜单栏托盘 / 关窗驻留、单实例、`openExternal` 外链、Sparkle 更新接线（ADR-0028）。后台、APNs 远端推送、文件选择器、deepLink 仍无实现（移动端 backlog）；iOS 本地通知 feed 与全部桥命令已接。
 
 ---
 
@@ -322,7 +322,7 @@ biometrics     · keychain       · deepLink    · updater
 | Agent Loop | 规划、调模型、调度工具 | **`rpi-agent`**（经 `loop/` 隔离） | 不推进业务状态机、不判定风险 |
 | Model Gateway | Provider 适配、超时、用量 | **`rpi-ai`**（`StreamFn`） | 不持有明文 Key（走 Secret Store）；无重试循环 |
 | Tool Registry | 工具注册、Schema、内建工具 | **`rpi-tools`** + **`rpi-*` 插件** + 自研注册表 | 不直接对外暴露网络入口 |
-| MCP 客户端 | 接入用户自装的外部 MCP server（stdio JSON-RPC） | 自研（`mcp/`） | 不越过 `tools` 的策略 / 幂等 / 审计 |
+| MCP 客户端 | 接入用户自装的外部 MCP server（stdio / Streamable HTTP，工具 + `resources` / `prompts`） | 自研（`mcp/`） | 不越过 `tools` 的策略 / 幂等 / 审计 |
 | Task Scheduler | 任务编排与 DAG 准入（依赖准入 / 失败传播） | 自研（`runtime/`、`runtime/scheduler.rs`） | 不做审批；无持久队列与并发限流 |
 | 任务状态机 | `queued → … → succeeded` 与审批闸门 | **自研**（`runtime/`） | 不能由 session 替代 |
 | Session | 对话与执行记录、崩溃恢复 | **`rpi-harness`** | 不是业务状态 |
@@ -493,7 +493,7 @@ flowchart TB
 
 | 边界 | 输入 | 处理方式 |
 | --- | --- | --- |
-| 本地 API | 客户端请求 | 仅 loopback（UDS 未实现，公网地址被配置层拒绝）+ 会话鉴权 |
+| 本地 API | 客户端请求 | 仅 loopback（UDS 路径起 0600 socket 转发到 loopback TCP，公网地址被配置层拒绝）+ 会话鉴权 + 固定窗口限流 |
 | Tool 调用 | 模型产出参数 | Schema 校验 + Policy 判定 + 幂等键 |
 | Connector | 外部数据 | 最小权限、路径/Schema 校验、防穿越注入 |
 | Federation | 对方 Bot 消息 | 全量不可信输入、白名单、大小限制、防重放 |

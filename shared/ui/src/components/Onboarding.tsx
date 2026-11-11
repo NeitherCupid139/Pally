@@ -19,6 +19,8 @@ import {
   accountLogout,
   accountReopenLogin,
   applyModelImport,
+  billingResult,
+  openBillingCheckout,
   bridgeOnline,
   liveAccount,
   modelImportState,
@@ -177,6 +179,9 @@ export default function Onboarding(props: {
 
   const handleNext = () => {
     if (step() < STEPS - 1) {
+      // 付费档在离开套餐页时打开 Dodo 托管收银台；支付事实由 webhook 回传，
+      // 引导本身不产生账单、也不假装订阅已生效。
+      if (step() === 2 && selectedTierId() !== "free" && !billingResult()) openBillingCheckout()
       goStep(step() + 1)
     } else {
       handleFinish()
@@ -465,7 +470,7 @@ export default function Onboarding(props: {
               {step() === 3 &&
                 "从本机配置导入的密钥只写入 macOS 钥匙串，不落日志、不上传；不导入则使用内置默认模型，随时可在设置里替换。"}
               {step() === 4 &&
-                "点「开始使用」即完成订阅并为这份订阅创建好你的助理。你的数据始终归你所有；任何向外部产生副作用的操作都会先请你授权。"}
+                "点「开始使用」会为这份订阅创建好你的助理；付费套餐需在打开的订阅平台完成支付后才生效。你的数据始终归你所有；任何向外部产生副作用的操作都会先请你授权。"}
             </Text>
           </View>
         </View>

@@ -33,7 +33,7 @@
 
 - Agent **主动出站**建连。当前只有 Relay 这一条隧道路径；直连/打洞尚未实现，
   仅有 `pally relay nat`（STUN Binding）给出的 NAT 映射分类，两端真实互连成功率未实测（`ROADMAP.md` P3.3）。
-- 本地 API 只监听 **loopback**（`127.0.0.1`，由 `config.validate()` 强制；UDS 是口径，尚未实现）。
+- 本地 API 只监听 **loopback**（`127.0.0.1`，由 `config.validate()` 强制）；以 `/` 开头的 UDS 路径额外起 0600 socket 并转发到 loopback TCP（`API_SPEC.md` §2）。
 - 连接恢复按 `last_acked_seq` 续传（`sync_cursors` 表，游标只前进）；**任务状态不以 Relay 为唯一存储**，本地 SQLite 才是权威。
 - 数据面实现为 Cloudflare Durable Objects；是否迁往 Rust 由 ADR-0010 的判据（成本与运维负担，延迟不是判据）决定。
 

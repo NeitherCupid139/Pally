@@ -2,7 +2,7 @@
 //!
 //! 硬约束（`PRD §6.3`）：
 //! - 只监听 loopback TCP（`127.0.0.1`）；由 `config.validate()` 强制。
-//!   UDS 是口径（`PRD` §6.3），**当前未实现**（见 `API_SPEC` §2）。
+//!   以 `/` 开头的 UDS 路径（`PRD` §6.3）额外起 0600 socket，转发到 loopback TCP。
 //! - 除 `auth.ticket` 外每个请求都要会话鉴权（主 token 或设备票据，
 //!   由 [`Authed`] 提取器统一执行，handler 内不再手写）。
 //! - 这里**不做业务决策**：只做鉴权与转发，把请求交给 `runtime::*`
@@ -125,8 +125,44 @@ impl Server {
         }
 
         let app = self.router();
-        let listener = tokio::net::TcpListener::bind(bind).await?;
+        #[cfg(unix)]
+        let uds_path: Option<String> = bind.starts_with('/').then(|| bind.to_string());
+        #[cfg(not(unix))]
+        let uds_path: Option<String> = None;
+        let tcp_bind: &str = if uds_path.is_some() {
+            "127.0.0.1:0"
+        } else {
+            bind
+        };
+        let listener = tokio::net::TcpListener::bind(tcp_bind).await?;
         let addr = listener.local_addr()?;
+
+        // UDS 监听（PRD §6.3）：路径型 bind 走「UDS → loopback TCP」双向转发，
+        // axum 与鉴权链路不变；宿主壳仍读 ipc.json 的 addr，UDS 供本机工具使用。
+        #[cfg(unix)]
+        if let Some(path) = &uds_path {
+            // 实例锁保证同一 data_dir 只有一个 serve；残留 socket 直接清掉。
+            if std::fs::metadata(path).is_ok() {
+                std::fs::remove_file(path)?;
+            }
+            let uds = tokio::net::UnixListener::bind(path)?;
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+            let target = addr;
+            tokio::spawn(async move {
+                loop {
+                    let Ok((mut client, _)) = uds.accept().await else {
+                        continue;
+                    };
+                    let Ok(mut upstream) = tokio::net::TcpStream::connect(target).await else {
+                        continue;
+                    };
+                    tokio::spawn(async move {
+                        let _ = tokio::io::copy_bidirectional(&mut client, &mut upstream).await;
+                    });
+                }
+            });
+        }
 
         // 发现文件：data_dir/ipc.json（0600）。宿主壳靠它找到地址与 token；
         // 权限 0600 = 只有本用户可读（TSX 模块在 QuickJS 沙箱里，没有文件系统能力）。
@@ -138,6 +174,9 @@ impl Server {
         if let Some(relay) = relay_discovery {
             discovery["relay"] = relay;
         }
+        if let Some(path) = &uds_path {
+            discovery["uds"] = serde_json::json!(path);
+        }
         let discovery_path = data_dir.join("ipc.json");
         std::fs::write(&discovery_path, serde_json::to_vec(&discovery)?)?;
         #[cfg(unix)]
@@ -147,7 +186,7 @@ impl Server {
                 std::fs::set_permissions(&discovery_path, std::fs::Permissions::from_mode(0o600));
         }
 
-        tracing::info!(target: "pally::api", %addr, "本地 IPC 已启动（仅 loopback）");
+        tracing::info!(target: "pally::api", %addr, uds = ?uds_path, "本地 IPC 已启动（loopback TCP / UDS）");
         axum::serve(listener, app)
             .await
             .map_err(|e| crate::error::Error::config(format!("IPC 服务失败：{e}")))?;
@@ -199,6 +238,9 @@ impl Server {
             .route("/v1/desktop/status", get(desktop_status))
             .route("/v1/desktop/sessions", get(desktop_sessions))
             .route("/v1/plugins", get(plugins_list))
+            .route("/v1/billing/checkout", get(billing_checkout))
+            .route("/v1/teach/start", post(teach_start))
+            .route("/v1/teach/stop", post(teach_stop))
             .route("/v1/resources", get(resources_view))
             .route("/v1/deliverables", get(deliverables_view))
             .route("/v1/approval/list", get(approval_list))
@@ -262,6 +304,7 @@ impl Server {
             .route("/v1/account/login/cancel", post(account_login_cancel))
             .route("/v1/account/logout", post(account_logout))
             .merge(plugin_routes())
+            .layer(axum::middleware::from_fn(rate_limit))
             .with_state(state)
     }
 }
@@ -320,6 +363,57 @@ pub fn api_ok<T: Serialize>(data: T) -> ApiResult {
                 &e.to_string(),
             )
         })
+}
+
+// ---------------------------------------------------------------------------
+// 本机 API 限流（PERMISSIONS.md R-7）：loopback 上的固定窗口计数，只收紧不放松。
+// 按会话 token 分桶；缺省 token 的探测落到同一个桶。
+// ---------------------------------------------------------------------------
+
+const RATE_WINDOW: std::time::Duration = std::time::Duration::from_secs(1);
+const RATE_MAX: u32 = 120;
+
+fn rate_allow(key: &str) -> bool {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    use std::time::Instant;
+
+    static BUCKETS: OnceLock<Mutex<HashMap<String, (Instant, u32)>>> = OnceLock::new();
+    let Ok(mut buckets) = BUCKETS.get_or_init(|| Mutex::new(HashMap::new())).lock() else {
+        return true;
+    };
+    let now = Instant::now();
+    let allowed = {
+        let entry = buckets.entry(key.to_string()).or_insert((now, 0));
+        if now.duration_since(entry.0) >= RATE_WINDOW {
+            *entry = (now, 0);
+        }
+        entry.1 += 1;
+        entry.1 <= RATE_MAX
+    };
+    if buckets.len() > 256 {
+        buckets.retain(|_, (at, _)| now.duration_since(*at) < RATE_WINDOW * 60);
+    }
+    allowed
+}
+
+async fn rate_limit(
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Result<axum::response::Response, ApiErr> {
+    let key = req
+        .headers()
+        .get("x-pally-token")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("probe");
+    if !rate_allow(key) {
+        return Err(err_json(
+            StatusCode::TOO_MANY_REQUESTS,
+            "rate_limited",
+            "本机请求过于频繁，请稍后再试",
+        ));
+    }
+    Ok(next.run(req).await)
 }
 
 // ---------------------------------------------------------------------------
@@ -503,6 +597,32 @@ async fn plugins_list(_auth: Authed) -> ApiResult {
         "plugins": set.infos(),
         "features": features,
     }))
+}
+
+/// `GET /v1/billing/checkout` —— 只回 Dodo 托管收银台的 https 跳转地址（ADR-0016）。
+/// CLI 不跟随重定向、不代收；打开外链由宿主原生侧做。
+async fn billing_checkout(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResult {
+    crate::plugin::entitlement::invalidate_cache();
+    match crate::plugin::entitlement::checkout_url(&st.runtime.config) {
+        Ok(url) => api_ok(serde_json::json!({ "url": url })),
+        Err(e) => Err(err_json(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "billing_not_configured",
+            &e.to_string(),
+        )),
+    }
+}
+
+/// `POST /v1/teach/start` —— 开始一段演示录制（ADR-0029）：只记起点，不采集屏幕内容。
+async fn teach_start(_auth: Authed) -> ApiResult {
+    crate::skills::teach::start().map_err(bad_request)?;
+    api_ok(serde_json::json!({ "started": true }))
+}
+
+/// `POST /v1/teach/stop` —— 把录制窗口内的工具调用序列归纳成技能草稿，交用户确认后落盘。
+async fn teach_stop(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResult {
+    let (draft, steps) = crate::skills::teach::stop(&st.runtime.store).map_err(bad_request)?;
+    api_ok(serde_json::json!({ "draft": draft, "steps": steps }))
 }
 
 /// `GET /v1/resources` —— 这台机器上 `pally` 实际可用的资源：模型配置、已装插件、
@@ -1419,6 +1539,39 @@ async fn suggest_decide(
         .runtime
         .store
         .append_system_note(&format!("proactive: 建议 {} 已 {}", s.id, status));
+
+    // 反思提案（source=reflection:*，任务后自我复盘产出）：accept = 直接应用
+    // ——soul 追加到提案挂的 bot、memory 落长期记忆库；不建任务。这类提案的
+    // 「动作」本身就是 R1 级本地写，用户点 accept 即显式批准（人审门槛）。
+    if req.decision == "accept" && s.source.starts_with("reflection:") {
+        let applied = match s.source.as_str() {
+            "reflection:soul" => st
+                .runtime
+                .store
+                .soul_append(&s.ext_id, &s.detail)
+                .map(|_| ()),
+            "reflection:memory" => st.runtime.store.memory_save(&s.detail).map(|_| ()),
+            _ => Err(crate::error::Error::store("未知反思提案类型")),
+        };
+        return match applied {
+            Ok(()) => {
+                let _ = st.runtime.store.append_system_note(&format!(
+                    "reflection: 提案 {} 已应用（{}）",
+                    s.id, s.source
+                ));
+                api_ok(SuggestDecided {
+                    id: s.id,
+                    status: status.to_string(),
+                    task: None,
+                })
+            }
+            Err(e) => Err(err_json(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "reflection_apply",
+                &e.to_string(),
+            )),
+        };
+    }
 
     let task = if req.decision == "accept" {
         match st.runtime.create_task(
@@ -3171,6 +3324,8 @@ pub fn contract_skeleton() -> &'static str {
 //   GET  /v1/browser/status | /v1/browser/sessions   （agent-browser 观察面，ADR-0027）
 //   GET  /v1/desktop/status | /v1/desktop/sessions   （agent-desktop 观察面，ADR-0030）
 //   GET  /v1/plugins
+//   GET  /v1/billing/checkout   （只回 Dodo 托管收银台的 https 跳转地址，不代收）
+//   POST /v1/teach/start | /v1/teach/stop   （演示录制 → 技能草稿，ADR-0029）
 //   GET  /v1/resources
 //   GET  /v1/deliverables
 //   GET  /v1/approval/list   POST /v1/approval/decide

@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 编号 | ADR-0012 |
-| 状态 | 已采纳 |
+| 状态 | 被 ADR-0031 取代（传输与协议面结论） |
 | 关联 | `AGENT_RUNTIME.md` §7（Tool Registry）、§7.6（外部工具：MCP）；`PERMISSIONS.md` §4（R2 语义）；`ARCHITECTURE.md` §3.2；`TECH_STACK.md` §1 |
 
 ## 背景
@@ -17,6 +17,8 @@
 ## 决策
 
 **只做客户端，只做 stdio，风险由策略兜底。**
+
+> 本 ADR 的「仅 stdio」「不做 `resources` / `prompts`」两条结论已被 [ADR-0031](ADR-0031-mcp-dual-transport-capabilities.md) 取代；只做 client、R2、唯一执行入口、懒加载等结论继续生效。
 
 | 决策项 | 选择 | 理由 |
 | --- | --- | --- |

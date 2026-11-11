@@ -36,6 +36,7 @@ import {
   connectorError,
   connectorPending,
   connectConnectorViaBrowser,
+  openBillingCheckout,
   settingsCall,
   requestSoul,
   saveSoul,
@@ -404,10 +405,17 @@ function AccountSection(props: SettingsProps) {
         </Group>
         <Group
           title="套餐"
-          footer="额度与用时由 pally CLI 上报；本机还没有对应端点，所以这里只列账户档位与真实数量。"
+          footer="额度与用时由 pally CLI 上报；订阅与支付在 Dodo 托管收银台完成，权益由 webhook 回传后生效。"
         >
           <Row
             divider={false}
+            title="订阅管理"
+            sub="打开收银台完成支付或调整续订"
+            right={
+              <StyledButton label="打开" variant={2} size="sm" onPress={() => openBillingCheckout()} />
+            }
+          />
+          <Row
             title="Pro"
             sub="$40 / 月 · 按年计费"
             right={<Badge standalone>当前</Badge>}

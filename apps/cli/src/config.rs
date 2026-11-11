@@ -295,8 +295,8 @@ impl Config {
     ///
     /// 黑名单（只拒 `0.0.0.0` / `[::]`）会让 `192.168.x.x` 这类局域网地址
     /// 直接绕过「仅 loopback」的安全口径（`PERMISSIONS.md` T-13）。这里改成
-    /// 白名单：主机必须是 literal loopback 或 `localhost`；UDS 路径继续放行
-    /// （PRD §6.3 允许，`serve` 当前仍未实现，落到 bind 时会报错）。
+    /// 白名单：主机必须是 literal loopback 或 `localhost`；以 `/` 开头的 UDS 路径
+    /// 直接放行（`serve` 会同时起 UDS 监听与 loopback TCP 转发）。
     pub fn validate_bind(bind: &str) -> Result<()> {
         if bind.starts_with('/') {
             return Ok(());
@@ -310,14 +310,14 @@ impl Config {
                 .unwrap_or(false);
         if !loopback {
             return Err(Error::config(
-                "本地 API 只允许 loopback（127.0.0.0/8、::1、localhost）；UDS 未实现",
+                "本地 API 只允许 loopback（127.0.0.0/8、::1、localhost）或以 / 开头的 UDS 路径",
             ));
         }
         Ok(())
     }
     fn validate(&self) -> Result<()> {
-        // 安全硬约束：本地 API 只允许 loopback（PRD §6.3 允许 loopback 或 UDS；
-        // 当前实现只做 loopback TCP，UDS 见 `API_SPEC.md` §2）。
+        // 安全硬约束：本地 API 只允许 loopback 或 UDS 路径（PRD §6.3）；
+        // UDS 路径由 `api::server::serve` 起 0600 socket 并转发到 loopback TCP。
         Self::validate_bind(&self.bind)?;
         std::fs::create_dir_all(&self.data_dir)?;
         std::fs::create_dir_all(self.sessions_dir())?;
@@ -498,7 +498,7 @@ impl Config {
 mod tests {
     use super::*;
 
-    // LO-1（P0 退出标准）：本地 API 只允许 loopback（UDS 未实现）。
+    // LO-1（P0 退出标准）：本地 API 只允许 loopback 或 UDS 路径。
     #[test]
     fn public_binds_are_rejected() {
         for bind in [

@@ -240,6 +240,15 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 
 结论：判定标准在代码层面成立。`engine::harness`、`engine::env`、`engine::mcp_adapter`、`engine::server`、`engine::plugins` 的再导出与 `ModelProvider` / `ModelDescriptor` 别名是维持该判定的接缝，新增 `rpi` 类型必须落在这里。
 
+### 5.5 系统提示词的运行时拼装与任务后反思
+
+`system_prompt(data_dir)` = `AGENT_RULES`（`runtime/mod.rs`，全局一份）+ 已启用技能块（`skills::enabled_prompt`，16KB 上限）。`system_prompt_for(title, query)` 在其上追加两段，**首跑（`RunConfig`）与续跑（`ContinueConfig`）两条路径同口径**（续跑漏接 = 续跑丢人格/记忆）：
+
+1. **相关长期记忆**（自动注入）：`memory_terms(query)` 按字母数字连续段抽取查询词（>8 字取前 4 字，最多 8 个）→ `memory_scan_terms` 子串命中取 top 3、总量截 1200 字 → 拼「## 相关长期记忆」段；零命中不加段。只读 R1，模型不可用/空库静默无段。
+2. **你的 Soul**：按标题前缀 `bot:<id>:` 归属助理（`bot_id_from_title`），有底稿才拼。
+
+任务后反思（自进化第三级，`reflection.rs`）：任务转 `failed` 时后台 `tokio::spawn` 一次 `complete_once` 轻量调用（Reflexion 同款——只在失败时写；faux/离线/无 Key 静默跳过），产出 0–2 条候选（`soul: ` / `memory: ` 行）落 `suggestions` 表（source=`reflection:soul|memory`，24h 预算 3 条，`seen_sources` 去重）。**执行永远由用户 accept 触发**（`POST /v1/suggest/decide` 对 reflection 来源直接应用 `soul_append` / `memory_save`，不建任务）——未经人审的持久事实不得自动注入（Cursor Memories 移除的教训）。
+
 ---
 
 ## 6. Model Gateway
@@ -429,13 +438,13 @@ provider 选择、转写与流式会话都在 CLI（`apps/cli/src/asr/`）。本
 
 ### 7.6 外部工具：MCP
 
-决策与理由见 `adr/ADR-0012`。代码落点：`src/mcp/mod.rs`（客户端）+ `tools::Registry::set_extern_source`（懒加载挂载）。
+决策与理由见 `adr/ADR-0012`（传输与协议面结论由 `adr/ADR-0031` 取代）。代码落点：`src/mcp/mod.rs`（客户端）+ `tools::Registry::set_extern_source`（懒加载挂载）。
 
 | 项 | 实现 |
 | --- | --- |
-| 配置 | `<data_dir>/mcp.json`，键 `mcpServers`（与 Claude / Cursor 同形）；文件不存在 = 不启用。`command`(stdio) 与 `url`(HTTP) 二选一，设置页「MCP」分段可增删改与测试连通（`GET /v1/mcp/servers` 等，见 `API_SPEC.md` §5）。**`url` 目前仅保存配置，工具连接仍走 stdio** |
-| 传输 | stdio + 换行分隔 JSON-RPC（`2024-11-05`），零新增依赖；HTTP/SSE 传输待接入 |
-| 协议面 | `initialize` → `notifications/initialized` → `tools/list` / `tools/call` |
+| 配置 | `<data_dir>/mcp.json`，键 `mcpServers`（与 Claude / Cursor 同形）；文件不存在 = 不启用。`command`(stdio) 与 `url`(HTTP) 二选一，设置页「MCP」分段可增删改与测试连通（`GET /v1/mcp/servers` 等，见 `API_SPEC.md` §5） |
+| 传输 | stdio + 换行分隔 JSON-RPC，或 Streamable HTTP（POST JSON-RPC，响应 JSON / SSE，`Mcp-Session-Id` 会话保持）；协议版本 `2024-11-05`，复用已有 `reqwest`（ADR-0031） |
+| 协议面 | `initialize` → `notifications/initialized` → `tools/list` / `tools/call` + `resources/list` / `resources/read` / `prompts/list` / `prompts/get`（四个能力工具同路进 Executor）；server→client 的 `sampling` 明确回 `-32601` |
 | 工具名 | `mcp__<server>__<tool>`：非字母数字一律转 `_`，**不截断**（provider 侧名字上限由工具名本身承担）；`tools::tool_action` 把它映射为 `mcp.call` |
 | 风险 | `BASE_RULES` 里 `mcp.call` = **R2**：外部工具能干什么宿主不可知，不按 server 自报的 `readOnlyHint` 降级 |
 | 加载时机 | 懒加载：`Registry::get` / `all` / `names` 首次被调时才 spawn，`pally task list` 不会起子进程；单个 server 起不来只记 warning。`pally serve` 启动时在阻塞线程池里预热一次工具集，避免首笔调用把 async 路径钉住 |
@@ -630,6 +639,11 @@ provider 选择、转写与流式会话都在 CLI（`apps/cli/src/asr/`）。本
 | Connector Host（独立目录） | 无独立 `connectors/` 目录；连接器能力由 `tools/`（mail / reminders / calendar）承担，并经 `connector/*/list` 端点上浮 | `apps/cli/src/tools/` |
 | Federation（跨 Bot） | 已实现：Ed25519 身份 + 信封 + 防重放 + 字段白名单 + 许可/规则 + 回执 + 编排 | `apps/cli/src/federation/mod.rs`；`docs/MULTI_AGENT.md` |
 | `grant.*` 对外接口（授权与撤销） | **不新增该方法族**：范围有限、可撤销、有期限的授权由 `federation.rule` / `federation.permit` 提供（判定见 `federation::authorize_share`），入口是 CLI 与原生面板 | `API_SPEC.md` §4；`PERMISSIONS.md` §9 |
+| 订阅权益闸门（ADR-0016） | 已实现：服务端会话鉴权权益查询 + CLI Free / Paid 收紧任务创建 + 收银台跳转地址端点；真实支付联调待商户凭据 | `apps/server/src/billing.ts`、`apps/cli/src/plugin/mod.rs`、`API_SPEC.md` §4 |
+| 「教它一个任务」演示录制（ADR-0029） | 已实现：录制窗口 → `tool_started` 工具序列 → 技能草稿 → 用户确认后 `skills.save` 落盘 | `apps/cli/src/skills.rs`、`shared/ui/COMPAT.md` C-109 |
+| 本机 API 限流 | 已实现：1 秒 120 次固定窗口、按 `x-pally-token` 分桶 | `api::server::rate_limit`、`PERMISSIONS.md` R-7 |
+| 本地 IPC 的 UDS 监听 | 已实现：`--bind` 给 `/` 开头路径时起 0600 socket 转发到 loopback TCP，`ipc.json` 带 `uds` 字段；宿主壳仍读 `addr` | `api::server::serve`、`API_SPEC.md` §2 |
+| MCP 双传输与能力消费 | 已实现：stdio / Streamable HTTP，`resources` / `prompts` 以工具进 Executor，`sampling` 明确回错（ADR-0031） | `apps/cli/src/mcp/`、`API_SPEC.md` §4 |
 | Relay / `apps/server` 数据面 | 已实现（Cloudflare edition，真云已部署） | `docs/PROTOCOL.md`；`apps/server/src/tunnel.ts` |
 
 ### 13.2 实现边界（代码事实，不是承诺）
@@ -640,7 +654,7 @@ provider 选择、转写与流式会话都在 CLI（`apps/cli/src/asr/`）。本
 | E2 | `ExecOutcome` 无「未知」态 | 未知结果靠 `unknown:` 标记 + 审批升级表达，不是独立状态 | `tools/mod.rs::ExecOutcome` |
 | E3 | 无自动重试循环 | `retryable` 只影响「结果未知」后的放行/升级 | `Registry::is_retryable`；`Executor::execute` |
 | E4 | 崩溃重跑不注入历史 | `run_task` 重跑仍是「同一 prompt 重来」；对话续跑（`task.continue`）才读回 transcript 并注入 | `loop/mod.rs::run` / `run_continue`；`runtime/mod.rs::continue_task` |
-| E5 | 本地 IPC 只有 loopback TCP，UDS 未实现 | 口径见 `PRD.md` §6.3，落地见 `API_SPEC.md` §2 | `config.validate`；`api/server.rs` |
+| E5 | 本地 IPC 默认 loopback TCP；UDS 路径起 0600 socket 转发到 loopback TCP | 口径见 `PRD.md` §6.3，落地见 `API_SPEC.md` §2 | `config.validate`；`api/server.rs` |
 | E6 | `pally task resume` 只改状态 | 恢复后需重新触发执行（无 CLI 子命令直接重跑） | `runtime/mod.rs::resume`；`cli/commands/task.rs` |
 | E7 | MCP 懒加载首调可阻塞至 60s | `pally serve` 启动预热一次规避首笔调用阻塞 | `mcp/mod.rs`；`api/server.rs` 预热 |
 | E8 | 插件准入是「只能拒不能放」的最后一道门 | 拒绝即任务 `failed` + `plugin_denied`，不碰策略与审批 | `plugin::installed().admit`；`runtime/mod.rs::run_task` |

@@ -55,17 +55,12 @@ rpi-ai = { version = "0.7.1", features = ["providers"] }
 rpi-tools = "0.7.1"
 rpi-harness = "0.7.1"
 
-# rpi 扩展插件（复用优先；只在 src/loop/ 内接入）
+# rpi 扩展加载器（cdylib 插件宿主；插件本体不进依赖树——todo/goal/plan-mode/
+# ask-user/websearch/webfetch/mcp-adapter 是 FFI cdylib 插件，rlib 链接拿不到
+# 工具逻辑，正确接入方式 = 编译产物放进 <data_dir>/plugins/ 由 loader 载入）
 rpi-extensions = "0.7.1"
-rpi-todo = "0.3.1"
-rpi-goal = "0.2.1"
-rpi-plan-mode = "0.2.1"
-rpi-ask-user = "0.1.8"
-rpi-subagents = "0.1.11"
-rpi-websearch = "0.1.7"
-rpi-webfetch = "0.1.7"
+# MCP 接入的库形态（stdio + Streamable HTTP 双传输；src/mcp/mod.rs 消费）
 rpi-mcp-adapter = "0.2.6"
-rpi-server = "0.3.8"
 tokio-tungstenite = { version = "0.29", features = ["rustls-tls-native-roots"] }
 hkdf = "0.12"
 aes-gcm = "0.10"

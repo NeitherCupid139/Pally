@@ -39,10 +39,10 @@ NSH 平台 `<Image>` 支持绝对文件路径（nsh-core `image/loader.rs::resol
 - 模块不获得 `webview`、不接触 loopback、`host-capabilities.json` 不变（`grant_tests` 依旧全绿）；画中画窗无任何输入通道（不能点进浏览器）。
 - 画中画的「何时弹」是**显示意图**（模块按自己可见性算），业务判定仍全在 CLI；宿主只做它擅长的开窗与渲染。
 - 帧文件经 API 暴露的是本机绝对路径——与 deliverables 的 path 同一先例；消费方（面板 / 浮窗）本来就在本机。
-- iOS：无桥透传（同 `modelProfiles` / `usageDaily` 余项），只在面板内看画面、无画中画。
+- iOS：`browserPip` / `browserSessions` 已透传，画中画以应用内原生浮层呈现（不是系统 AVPictureInPicture）；帧图仍来自 CLI 落盘路径，模块不获 `webview` 能力。
 
 ## 后果
 
-- 面板屏幕卡从 mock（FauxWindow）升级为可选真画面；「教它一个任务」录制仍是本地占位，不在本 ADR 范围。
+- 面板屏幕卡从 mock（FauxWindow）升级为可选真画面；「教它一个任务」录制接 CLI 的 `/v1/teach/start` / `stop`：只记起点，停止时把录制窗口内 `tool_started` 事件的工具名归纳成技能草稿，用户确认后经 `skills.save` 落盘，不自动建任务、不授予工具。
 - 观察面常驻一个轻轮询（有会话 1s、空转 3s）+ 每会话一条 WS 连接；未装 agent-browser 时成本为一个每 2s 失败一次的子进程探测。
 - `mcp.json` 的 agent-browser 配置与 CLI 重启耦合（D1）；设置文案已写明。

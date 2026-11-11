@@ -430,10 +430,25 @@ impl Runtime {
         tools
     }
 
-    /// 带 Soul 的系统提示词：按标题前缀归属助理，有底稿才拼「## 你的 Soul」段
-    /// （无人格底稿 = 与全局 AGENT_RULES 无差别）。
-    fn system_prompt_for(&self, title: &str) -> String {
+    /// 带 Soul 与相关长期记忆的系统提示词：Soul 按标题前缀归属助理（有底稿才
+    /// 拼「## 你的 Soul」段）；记忆按任务文本做多词扫描取 top 3、总量截 1200
+    /// 字，零命中不加段。首跑与续跑两条路径都要传查询文本（同 Soul 的坑）。
+    fn system_prompt_for(&self, title: &str, query: &str) -> String {
         let mut sp = system_prompt(&self.config.data_dir);
+        if let Ok(rows) = self.store.memory_scan_terms(&memory_terms(query), 3) {
+            let mut block = String::new();
+            for row in &rows {
+                if block.chars().count() >= 1200 {
+                    break;
+                }
+                block.push_str(&format!("- {}\n", row.content));
+            }
+            if !block.is_empty() {
+                sp.push_str(&format!(
+                    "\n\n## 相关长期记忆（自动检索，供参考；与当前任务无关就忽略）\n\n{block}"
+                ));
+            }
+        }
         if let Some(bid) = bot_id_from_title(title) {
             if let Ok(Some(soul)) = self.store.soul_get(&bid) {
                 if !soul.trim().is_empty() {
@@ -470,6 +485,21 @@ impl Runtime {
                 }
             }
         };
+        // 权益闸门（ADR-0016）：核心内置、只拒不放；无登录会话不设限。
+        if let Some(d) = crate::plugin::entitlement::admit(
+            &crate::plugin::AdmissionRequest {
+                kind: crate::plugin::AdmissionKind::TaskCreate,
+                task_id: None,
+                prompt_chars: prompt.chars().count(),
+            },
+            &self.store,
+        ) {
+            let _ = self.store.append_system_note(&format!(
+                "权益闸门 {} 拒绝创建任务（{}）：{}",
+                d.plugin, d.code, d.reason
+            ));
+            return Err(Error::plugin_denied(d.plugin, d.code, d.reason));
+        }
         // 插件准入（ADR-0014）：配额 / 订阅层面的「不让建」。只能拒，不能改任务。
         // 还没有 task 行，拒绝记到 system 事件流。
         if let Some(d) = crate::plugin::installed().admit(
@@ -666,7 +696,7 @@ impl Runtime {
             model: spec,
             model_id: resolved.model.clone(),
             provider: resolved.provider.clone(),
-            system_prompt: self.system_prompt_for(&task.title),
+            system_prompt: self.system_prompt_for(&task.title, &task.prompt),
             tools,
             observer: counting,
             signal: signal.clone(),
@@ -776,10 +806,57 @@ impl Runtime {
                         .store
                         .append_event(task_id, EventKind::Note { text: note });
                     let task = self.store.transition(task_id, TaskState::Failed)?;
+                    // 后台反思（自进化第三级）：失败才有教训，成功不写。
+                    self.spawn_reflection(task_id, &msg);
                     Ok(task)
                 }
             }
         }
+    }
+
+    /// 任务失败后的后台反思（自进化第三级）：模型解析失败 / faux 离线都静默
+    /// 跳过——反思是尽力而为，绝不影响主流程，也不阻塞 Failed 转移本身。
+    fn spawn_reflection(&self, task_id: &str, error: &str) {
+        let Ok(Some(task)) = self.store.get_task(task_id) else {
+            return;
+        };
+        let sel = self.model_selection();
+        let spec = crate::model::ModelSpec {
+            provider: sel.provider,
+            id: sel.id,
+            base_url: sel.base_url,
+            prompt: String::new(),
+            max_tokens: Some(256),
+            temperature: None,
+        };
+        // faux（--offline）或 Key 缺失 = 没有真实模型，直接跳过。
+        let Ok(res) = model::resolve(&spec, &self.secrets) else {
+            return;
+        };
+        if res.offline {
+            return;
+        }
+        let store = self.store.clone();
+        let tid = task_id.to_string();
+        let title = task.title.clone();
+        let error = error.to_string();
+        let bot_id = bot_id_from_title(&task.title);
+        tokio::spawn(async move {
+            // 失败只记 debug（正文默认不落日志，NFR-PRIV-1）。
+            if let Err(e) = crate::reflection::run_reflection(
+                store,
+                res.provider,
+                res.model,
+                tid,
+                title,
+                error,
+                bot_id,
+            )
+            .await
+            {
+                tracing::debug!(target: "pally::runtime", "任务后反思跳过：{e}");
+            }
+        });
     }
 
     /// 判定一个动作用户会看到什么（UI 预览用，不执行）。
@@ -1284,11 +1361,24 @@ impl Runtime {
             }
         };
 
+        // F：续跑上下文压缩——超窗先摘要再续（faux/离线跳过；失败回落全量）。
+        let history = if resolved.offline {
+            history
+        } else {
+            crate::engine::compact_history_if_needed(
+                history,
+                &resolved.provider,
+                &resolved.model,
+                crate::engine::DEFAULT_CONTEXT_WINDOW_TOKENS,
+            )
+            .await
+        };
+
         let run = crate::engine::run_continue(crate::engine::ContinueConfig {
             model: spec,
             model_id: resolved.model.clone(),
             provider: resolved.provider.clone(),
-            system_prompt: self.system_prompt_for(&task.title),
+            system_prompt: self.system_prompt_for(&task.title, message),
             tools: self.guarded_toolset_for(task_id, &task.title),
             history,
             message: message.to_string(),
@@ -1362,6 +1452,8 @@ impl Runtime {
                 let msg = e.to_string();
                 let _ = self.store.set_error(task_id, Some(&msg));
                 let _ = self.store.transition(task_id, TaskState::Failed);
+                // 后台反思：失败才有教训，成功不写。
+                self.spawn_reflection(task_id, &msg);
                 Err(e)
             }
         }
@@ -1540,8 +1632,11 @@ emoji 少量点缀即可；中文用全角标点。语气跟着用户走：用�
 
 - 对话里出现「以后还会有用」的用户事实——身份、偏好、长期约定、常用项目与人名、
   用户明确说「记住」的事——就主动 memory_save，一次一条、一句话一个事实。
-- 接到任务时若可能涉及用户的偏好或以往交代过的事，先 memory_search 再动手。
-- 记忆过时或用户要求「忘掉」就 memory_delete。
+- 接到任务时若可能涉及用户的偏好或以往交代过的事，先 memory_search 再动手；
+  系统提示末尾若带「相关长期记忆」段，那是自动检索的结果，参考着用，与当前
+  任务无关就忽略。
+- 记忆过时或用户要求「忘掉」就 memory_delete；新事实与已有记忆矛盾时以新为
+  准——存新的、删旧的，不要留互相打架的两条。
 - 不存闲聊、一次性任务细节，不存密码 / 密钥等敏感凭据；存之前可以顺口告诉用户
   「这条我记下了」。
 
@@ -1550,8 +1645,9 @@ emoji 少量点缀即可；中文用全角标点。语气跟着用户走：用�
 如果你的系统提示末尾有「## 你的 Soul」段，那是这份助理的人格底稿（用户在设置里
 写下的期望，也可能有你自己追加的调整），照着它说话做事。用户对你的说话方式、
 做事风格给出明确反馈，或你自己意识到某个长期有效的调整时，调 soul_note 把它记进
-Soul（一句话一条），并顺口说一声「已记进我的 Soul」。Soul 只收长期有效的调整；
-一次性任务细节、用户的个人事实请走 memory_save，不要混进来。
+Soul（一句话一条），并顺口说一声「已记进我的 Soul」。新调整与 Soul 里的某条旧
+调整矛盾时，把旧句原样填进 replaces 作废它，不要留互相矛盾的两条。Soul 只收
+长期有效的调整；一次性任务细节、用户的个人事实请走 memory_save，不要混进来。
 
 ## 查天气
 
@@ -1630,9 +1726,77 @@ fn system_prompt(data_dir: &std::path::Path) -> String {
     prompt
 }
 
+/// 自动注入的查询词抽取（启发式）：按字母数字连续段拆词（中文连续段、英文
+/// 词、数字都算一段），2–8 字整段保留、>8 字取前 4 字当短语，最多 8 个。
+/// shortcut: 中文无分词工具，长句拆不出可靠短语，抽不中的任务就没有注入段；
+/// 语义检索（embedding）成为实际需求时再上 sqlite-vec + 本地 embedding。
+fn memory_terms(text: &str) -> Vec<String> {
+    let mut terms = Vec::new();
+    let mut run = String::new();
+    for ch in text.chars().chain(std::iter::once(' ')) {
+        if ch.is_alphanumeric() {
+            run.push(ch);
+            continue;
+        }
+        let r = run.to_lowercase();
+        run.clear();
+        let n = r.chars().count();
+        if n >= 2 {
+            terms.push(if n > 8 {
+                r.chars().take(4).collect()
+            } else {
+                r
+            });
+            if terms.len() >= 8 {
+                break;
+            }
+        }
+    }
+    terms
+}
+
 /// 从已有审批服务拿到一个新的同 store 句柄。
 fn approval_handle(svc: &ApprovalService) -> ApprovalService {
     ApprovalService::new(svc.handle())
+}
+
+#[cfg(test)]
+mod memory_inject_tests {
+    use super::*;
+
+    #[test]
+    fn memory_terms_extracts_runs() {
+        // 中英混排、按标点空白切段；>8 字的中文连续段取前 4 字。
+        assert_eq!(
+            memory_terms("点外卖 不要花生酱"),
+            vec!["点外卖", "不要花生酱"]
+        );
+        assert_eq!(
+            memory_terms("Hello World 帮我把会议改到明天上午十点"),
+            vec!["hello", "world", "帮我把会"]
+        );
+        assert!(memory_terms("").is_empty());
+        assert!(memory_terms("？！！").is_empty());
+    }
+
+    // 自动注入：任务文本命中已存记忆 → 提示词带「相关长期记忆」段；零命中不加段。
+    #[test]
+    fn system_prompt_injects_relevant_memories() {
+        let dir =
+            std::env::temp_dir().join(format!("pally-inject-{}", uuid::Uuid::now_v7().simple()));
+        let mut cfg = crate::config::Config::load(Some(dir.clone())).expect("cfg");
+        cfg.model_provider = "faux".into();
+        cfg.model_id = "faux".into();
+        let rt = Runtime::open(cfg).expect("rt");
+        rt.store.memory_save("用户对花生过敏").unwrap();
+        // 查询按标点/空白切段后（如「用户对花生」）在记忆内容里做子串命中。
+        let sp = rt.system_prompt_for("plain task", "用户对花生 怎么办");
+        assert!(sp.contains("## 相关长期记忆"));
+        assert!(sp.contains("花生过敏"));
+        let sp2 = rt.system_prompt_for("plain task", "今天天气怎么样");
+        assert!(!sp2.contains("## 相关长期记忆"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }
 
 #[cfg(test)]

@@ -27,7 +27,7 @@ NSH 指 [nsh.dev](https://nsh.dev/) 的 Native Shell。
 | [ADR-0009](ADR-0009-dag-scheduling-ownership.md) | 多 Agent DAG 的调度归属——Scheduler 拥有「何时可跑」，Loop 拥有「跑什么」 | 已采纳 | `ARCHITECTURE.md` ARCH-Q5；`ROADMAP.md` P3.2；`MULTI_AGENT.md` §6；ADR-0002、ADR-0006 |
 | [ADR-0010](ADR-0010-rust-relay-migration-criteria.md) | Relay 从 Workers 迁往 Rust 的判定标准 | 已采纳 | `ARCHITECTURE.md` ARCH-Q3；`ROADMAP.md` P3.4；`COST-MODEL.md` §3、§4；ADR-0004、ADR-0013 |
 | [ADR-0011](ADR-0011-nsh-version-locking.md) | NSH 上游版本锁定策略——严格相等、不静默降级、整体升级 | 已采纳 | ADR-0003、ADR-0007；`TECH_STACK.md` §7；`DEPLOYMENT.md` §3、§9 |
-| [ADR-0012](ADR-0012-mcp-external-tools.md) | 以 MCP 作外部工具接入协议（仅 stdio 客户端，风险按 R2 兜底） | 已采纳 | `AGENT_RUNTIME.md` §7、§7.6；`PERMISSIONS.md` §4；`ARCHITECTURE.md` §3.2 |
+| [ADR-0012](ADR-0012-mcp-external-tools.md) | 以 MCP 作外部工具接入协议（仅 stdio 客户端，风险按 R2 兜底） | 被 ADR-0031 取代（传输与协议面结论） | `AGENT_RUNTIME.md` §7、§7.6；`PERMISSIONS.md` §4；`ARCHITECTURE.md` §3.2 |
 | [ADR-0013](ADR-0013-relay-wire-protocol.md) | 数据面线路协议采用反向隧道帧 + 每设备一个 Durable Object | 已采纳 | `PRD.md` §6.2、§6.4；`PROTOCOL.md`；ADR-0004、ADR-0010 |
 | [ADR-0014](ADR-0014-plugin-boundary-open-core.md) | 开源核心 + 闭源插件——边界放在 Rust crate 层，插件只能收紧不能放行 | 已采纳 | `PRD.md` §2；`PERMISSIONS.md` §13；`ARCHITECTURE.md` §3；ADR-0002、ADR-0006、ADR-0012 |
 | [ADR-0015](ADR-0015-account-login-better-auth.md) | 登录用 Better Auth：身份在服务端，本地只存短期会话 | 被 ADR-0017 取代（登录传输） | `API_SPEC.md` §3；`DEPLOYMENT.md` §5；`DATA_MODEL.md` §3；ADR-0004、ADR-0014 |
@@ -43,6 +43,9 @@ NSH 指 [nsh.dev](https://nsh.dev/) 的 Native Shell。
 | [ADR-0026](ADR-0026-map-host-webview.md) | 地图卡平移 / 缩放走宿主 WKWebView（vendored Leaflet 页面，探针分流 + TSX 兜底）；扩展 ADR-0018 的 WKWebView 适用面 | 已采纳 | `apps/desktop/src/mapview.rs`、`src/map_page/`；`shared/components/src/kit/kit-map.tsx`；铁律 7；COMPAT C-92 |
 | [ADR-0027](ADR-0027-grokbot-expression-avatars.md) | 助理头像改 GrokBot 表情脸：12 张空白脸肖像 + 20 套眼廓，动物头像管线删除 | 已采纳 | `shared/components/src/kit/grok-face*.ts(x)`；`shared/ui/src/components/Avatar.tsx`、`FacePicker.tsx`；`shared/ui/COMPAT.md` C-93；ADR-0025 |
 | [ADR-0028](ADR-0028-desktop-updater-sparkle.md) | 桌面应用更新走 Sparkle 2（EdDSA appcast，不自研替换逻辑） | 已采纳 | `TECH_STACK.md` §2；`DEPLOYMENT.md` §4.2；`apps/desktop/scripts/fetch-sparkle.sh`、`release.sh` |
+| [ADR-0029](ADR-0029-browser-observe-pip.md) | 浏览器观察面走 agent-browser 截屏流 + 宿主画中画浮窗 | 已采纳 | `apps/cli/src/browser.rs`；`apps/desktop/src/pip.rs`；`shared/ui/COMPAT.md` C-106 |
+| [ADR-0030](ADR-0030-desktop-observe-pip.md) | 桌面观察面走 agent-desktop 目标提取 + 逐帧截图 | 已采纳 | `apps/cli/src/desktop.rs`；`shared/ui/COMPAT.md` C-106 |
+| [ADR-0031](ADR-0031-mcp-dual-transport-capabilities.md) | MCP 支持 stdio / Streamable HTTP 双传输并消费 `resources` / `prompts`，`sampling` 明确不做 | 已采纳 | `apps/cli/src/mcp/`；`API_SPEC.md` §4；ADR-0012 |
 
 `0008` 为空号，不再分配。
 

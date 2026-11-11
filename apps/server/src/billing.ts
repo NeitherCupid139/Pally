@@ -17,6 +17,7 @@
  */
 
 import type { Context } from "hono"
+import { createAuth } from "./auth"
 
 /** webhook 时间戳容差（秒）：Standard Webhooks 规范建议 5 分钟。 */
 const WEBHOOK_TOLERANCE_SECS = 5 * 60
@@ -173,15 +174,25 @@ export async function dodoWebhook(c: Context<{ Bindings: RelayEnv }>): Promise<R
   return c.json({ status: "ok", data: { received: true }, schema_version: 1 })
 }
 
-/** GET /api/billing/entitlements?email=…：查权益（CLI 配额判定用）。
- *  暂用共享票据之外的轻校验——只回状态不回明细，枚举不出其他人的信息。
- *  shortcut: 待 CLI 侧接线时换票据鉴权，when: pally-pro/核心配额闸门开工。 */
+/** GET /api/billing/entitlements：查当前登录会话的权益（CLI 配额判定用）。
+ *  鉴权与账户服务同源：Bearer 会话 token 由 Better Auth 校验，email 只从会话取，
+ *  不接受 query 传入，避免枚举他人权益；只回状态不回明细。 */
 export async function billingEntitlements(c: Context<{ Bindings: RelayEnv }>): Promise<Response> {
-  const email = c.req.query("email")?.trim() ?? ""
-  if (!email || !email.includes("@")) {
+  if (!(c.req.header("authorization") ?? "").startsWith("Bearer ")) {
     return c.json(
-      { status: "err", error: { code: "bad_request", message: "缺合法 email", retryable: false }, schema_version: 1 },
-      400,
+      { status: "err", error: { code: "unauthorized", message: "缺会话凭据", retryable: false }, schema_version: 1 },
+      401,
+    )
+  }
+  const auth = createAuth(c.env, c.req.url)
+  const session = (await auth.api.getSession({ headers: c.req.raw.headers })) as
+    | { user?: { email?: string } }
+    | null
+  const email = session?.user?.email?.trim() ?? ""
+  if (!email) {
+    return c.json(
+      { status: "err", error: { code: "unauthorized", message: "会话无效", retryable: false }, schema_version: 1 },
+      401,
     )
   }
   const row = await c.env.DB.prepare("SELECT plan, status, updated_at FROM billing_entitlements WHERE email = ?1")

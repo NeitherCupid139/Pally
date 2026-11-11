@@ -377,8 +377,8 @@ export function AskCard(props: AskCardProps) {
 														onMouseLeave={() => hovered.set(null)}
 													>
 													{/* 其他答案 = Kit Input（secondary 档：平底无影，离行内式最近）。
-														shortcut: Kit Input 不透传 onSubmit，回车提交前进暂缺——
-														需要时给 Kit Input 加透传，别在这里退回裸 NshInput。 */}
+														回车经原生 onSubmit 透传提交，与页脚前进/提交同动作；用
+														submitBehavior 而非拦按键，Shift+Return 换行才不会被吃掉。 */}
 													<KitInput
 														value={() => custom()[qi()] ?? ""}
 														onChange={(next) => {
@@ -386,6 +386,10 @@ export function AskCard(props: AskCardProps) {
 															if (question.type === "radio") {
 																answers.update((all) => ({ ...all, [qi()]: [] }));
 															}
+														}}
+														submitBehavior="submit"
+														onSubmit={() => {
+															if (hasAnswer()) advance();
 														}}
 														placeholder={labels.customPlaceholder}
 														secondary

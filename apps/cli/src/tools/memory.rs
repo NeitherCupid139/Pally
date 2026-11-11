@@ -243,4 +243,46 @@ mod memory_tool_tests {
         assert!(!s.memory_delete(&id).unwrap());
         assert!(s.memory_search("测试", 8).unwrap().is_empty());
     }
+
+    // ≥3 字查询走 FTS5 trigram（v23）：中文子串命中 + 删除后索引同步清空。
+    #[tokio::test]
+    async fn fts_long_query_hits_and_stays_in_sync() {
+        let s = store();
+        s.memory_save("用户住在上海市浦东新区，通勤靠地铁").unwrap();
+        s.memory_save("用户的生日在十月").unwrap();
+        let hits = s.memory_search("浦东新区", 8).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert!(hits[0].content.contains("浦东新区"));
+        // 短查询（2 字）回落 LIKE，照样命中。
+        assert_eq!(s.memory_search("生日", 8).unwrap().len(), 1);
+        // 删除后 FTS 触发器同步清空，不残留索引行。
+        assert!(s.memory_delete(&hits[0].id).unwrap());
+        assert!(s.memory_search("浦东新区", 8).unwrap().is_empty());
+    }
+
+    // v24：自动注入的多词扫描按命中词数排序；失效行检索与扫描都不再返回。
+    #[tokio::test]
+    async fn scan_terms_ranks_and_invalidate_hides() {
+        let s = store();
+        s.memory_save("用户对花生过敏").unwrap();
+        s.memory_save("用户住在浦东，喜欢喝咖啡").unwrap();
+        let hits = s.memory_scan_terms(&["花生".to_string()], 3).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert!(hits[0].content.contains("花生"));
+        // 命中词数多的排前，未命中词不带入噪声。
+        let hits2 = s
+            .memory_scan_terms(&["没有的词".to_string(), "咖啡".to_string()], 3)
+            .unwrap();
+        assert_eq!(hits2.len(), 1);
+        assert!(hits2[0].content.contains("咖啡"));
+        let id = hits2[0].id.clone();
+        assert!(s.memory_invalidate(&id).unwrap());
+        assert!(s
+            .memory_scan_terms(&["咖啡".to_string()], 3)
+            .unwrap()
+            .is_empty());
+        assert!(s.memory_search("咖啡", 8).unwrap().is_empty());
+        // 幂等：已失效的行不再重复标记。
+        assert!(!s.memory_invalidate(&id).unwrap());
+    }
 }

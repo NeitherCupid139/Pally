@@ -138,16 +138,20 @@ final class IPCClient {
         _ path: String,
         body: [String: Any]? = nil,
         nativeOnly: Bool,
+        timeout: TimeInterval? = nil,
         completion: @escaping (Result<[String: Any], IPCError>) -> Void
     ) {
         withToken(
-            { [weak self] token in self?.fire(method, path, body: body, nativeOnly: nativeOnly, token: token, completion: completion) },
+            { [weak self] token in
+                self?.fire(method, path, body: body, nativeOnly: nativeOnly, token: token,
+                           timeout: timeout, completion: completion)
+            },
             onFailure: { [weak self] failure in
                 // 没配设备凭据但有 Relay：直接走云端（Relay 凭据足够）。
                 if let self, let relay = self.relay {
                     self.fireRelay(
                         relay, method, path, body: body, nativeOnly: nativeOnly,
-                        completion: completion
+                        timeout: timeout, completion: completion
                     )
                     return
                 }
@@ -162,12 +166,14 @@ final class IPCClient {
         body: [String: Any]?,
         nativeOnly: Bool,
         token: String,
+        timeout: TimeInterval?,
         completion: @escaping (Result<[String: Any], IPCError>) -> Void
     ) {
         var req = URLRequest(url: url(base, path))
         req.httpMethod = method
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue(token, forHTTPHeaderField: "x-pally-token")
+        if let timeout { req.timeoutInterval = timeout }
         if nativeOnly {
             // 纵深防御：TSX 模块没有 loopback 网络，也不得携带这个头。
             req.setValue("1", forHTTPHeaderField: "x-pally-native")
@@ -181,7 +187,7 @@ final class IPCClient {
                 if let relay = self.relay {
                     self.fireRelay(
                         relay, method, path, body: body, nativeOnly: nativeOnly,
-                        completion: completion
+                        timeout: timeout, completion: completion
                     )
                     return
                 }
@@ -216,6 +222,7 @@ final class IPCClient {
         _ path: String,
         body: [String: Any]?,
         nativeOnly: Bool,
+        timeout: TimeInterval?,
         completion: @escaping (Result<[String: Any], IPCError>) -> Void
     ) {
         let suffix = path.hasPrefix("/") ? path : "/" + path
@@ -228,6 +235,7 @@ final class IPCClient {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         req.setValue(relay.token, forHTTPHeaderField: "x-pally-token")
         req.setValue(relay.agent, forHTTPHeaderField: "x-pally-device")
+        if let timeout { req.timeoutInterval = timeout }
         if nativeOnly {
             req.setValue("1", forHTTPHeaderField: "x-pally-native")
         }
@@ -783,12 +791,140 @@ final class IPCClient {
         }
     }
 
+    /// bot 查询串按 UTF-8 字节百分号编码（与桌面桥同口径）。
+    static func percentEncodedBot(_ raw: String) -> String {
+        let allowed = CharacterSet(charactersIn:
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.")
+        return raw.addingPercentEncoding(withAllowedCharacters: allowed) ?? ""
+    }
+
+    func modelProfiles(completion: @escaping (Result<Any, IPCError>) -> Void) {
+        request("GET", "v1/model/profiles", nativeOnly: true) { result in
+            switch result {
+            case .failure(let e): completion(.failure(e))
+            case .success(let obj): completion(.success(obj["data"] ?? NSNull()))
+            }
+        }
+    }
+
+    func usageDaily(
+        botId: String, days: Int, completion: @escaping (Result<Any, IPCError>) -> Void
+    ) {
+        let clamped = min(max(days, 1), 3650)
+        var path = "v1/usage/daily?days=\(clamped)"
+        if !botId.isEmpty {
+            path += "&bot=\(Self.percentEncodedBot(botId))"
+        }
+        request("GET", path, nativeOnly: false) { result in
+            switch result {
+            case .failure(let e): completion(.failure(e))
+            case .success(let obj): completion(.success(obj["data"] ?? NSNull()))
+            }
+        }
+    }
+
+    func soulGet(botId: String, completion: @escaping (Result<Any, IPCError>) -> Void) {
+        request("GET", "v1/soul?bot=\(Self.percentEncodedBot(botId))", nativeOnly: false) { result in
+            switch result {
+            case .failure(let e): completion(.failure(e))
+            case .success(let obj):
+                completion(.success((obj["data"] as? [String: Any])?["content"] ?? NSNull()))
+            }
+        }
+    }
+
+    func soulSet(
+        botId: String, content: String, completion: @escaping (Result<Void, IPCError>) -> Void
+    ) {
+        request("POST", "v1/soul/set", body: ["bot": botId, "content": content], nativeOnly: false) { result in
+            switch result {
+            case .failure(let e): completion(.failure(e))
+            case .success: completion(.success(()))
+            }
+        }
+    }
+
+    /// 浏览器 + 桌面两个观察面合并成一个列表（与桌面桥 `spawn_browser_poll` 同形）。
+    func browserSessionRows(completion: @escaping (Result<[[String: Any]], IPCError>) -> Void) {
+        let group = DispatchGroup()
+        let lock = NSLock()
+        var rows: [[String: Any]] = []
+        var failure: IPCError?
+        for path in ["v1/browser/sessions", "v1/desktop/sessions"] {
+            group.enter()
+            request("GET", path, nativeOnly: false) { result in
+                lock.lock()
+                switch result {
+                case .success(let obj):
+                    if let list = (obj["data"] as? [String: Any])?["sessions"] as? [[String: Any]] {
+                        rows.append(contentsOf: list)
+                    }
+                case .failure(let e):
+                    if path == "v1/browser/sessions" { failure = failure ?? e }
+                }
+                lock.unlock()
+                group.leave()
+            }
+        }
+        group.notify(queue: .main) {
+            lock.lock()
+            let f = failure
+            let r = rows
+            lock.unlock()
+            if let f {
+                completion(.failure(f))
+                return
+            }
+            completion(.success(r.sorted {
+                (($0["updated_at"] as? NSNumber)?.doubleValue ?? 0)
+                    > (($1["updated_at"] as? NSNumber)?.doubleValue ?? 0)
+            }))
+        }
+    }
+
+    /// 通知 feed（原生专用）：只取未投递行。
+    func pendingNotifications(completion: @escaping (Result<[[String: Any]], IPCError>) -> Void) {
+        request("GET", "v1/notifications/pending?limit=20", nativeOnly: true) { result in
+            switch result {
+            case .failure(let e): completion(.failure(e))
+            case .success(let obj):
+                let list = (obj["data"] as? [String: Any])?["notifications"] as? [[String: Any]]
+                completion(.success(list ?? []))
+            }
+        }
+    }
+
+    func ackNotifications(ids: [String], completion: @escaping (Result<Void, IPCError>) -> Void) {
+        request("POST", "v1/notifications/ack", body: ["ids": ids], nativeOnly: true) { result in
+            switch result {
+            case .failure(let e): completion(.failure(e))
+            case .success: completion(.success(()))
+            }
+        }
+    }
+
+    /// ASR 端点统一带原生专用头；`data` 对象原样交回调用方。
+    func asrRequest(
+        _ method: String,
+        _ path: String,
+        body: [String: Any]? = nil,
+        timeout: TimeInterval? = nil,
+        completion: @escaping (Result<[String: Any], IPCError>) -> Void
+    ) {
+        request(method, path, body: body, nativeOnly: true, timeout: timeout) { result in
+            switch result {
+            case .failure(let e): completion(.failure(e))
+            case .success(let obj): completion(.success((obj["data"] as? [String: Any]) ?? [:]))
+            }
+        }
+    }
+
     /// 快照（任务 + 待审批）的 JSON 字符串——宿主桥 `emit("snapshot", …)` 的载荷。
     /// 任一请求失败都返回失败；CLI 未运行时轮询方静默跳过。
     func snapshot(completion: @escaping (Result<String, IPCError>) -> Void) {
-        // 与桌面桥**同形**：十二段（tasks / approvals / suggestions /
+        // 与桌面桥**同形**：十三段（tasks / approvals / suggestions /
         // federation_inbox / federation_peers / mail / reminders / calendar / resources /
-        // deliverables / account / connectors）。
+        // deliverables / account / connectors / notifications）。
         // 前两段失败即整份失败（界面数据源坏了要报）；其余为可选增强，
         // 失败退化为 null（与 `apps/desktop/src/bridge.rs::build_snapshot` 一致）。
         let group = DispatchGroup()
@@ -842,6 +978,21 @@ final class IPCClient {
                 lock.unlock()
                 group.leave()
             }
+        }
+        // 通知 feed 是原生专用端点（缺 x-pally-native 会被 CLI 403），单独发。
+        // 快照里只放数组本体，与桌面桥的 `notifications` 段同形。
+        group.enter()
+        request("GET", "v1/notifications/pending?limit=20", nativeOnly: true) { result in
+            lock.lock()
+            switch result {
+            case .success(let obj):
+                let list = (obj["data"] as? [String: Any])?["notifications"] as? [Any]
+                optional["notifications"] = list ?? []
+            case .failure:
+                optional["notifications"] = NSNull()
+            }
+            lock.unlock()
+            group.leave()
         }
 
         group.notify(queue: .main) {

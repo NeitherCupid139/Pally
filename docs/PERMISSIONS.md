@@ -575,7 +575,7 @@ tool_started.params_hash
 | T-10 | 同任务跨步骤相同参数 | 不应把两次合法调用折叠成一次 | **成立**：每次工具调用 `bump_step_seq`，幂等键 `task:step:params_hash` 按步骤区分 | `ID-2` |
 | T-11 | 密钥明文外泄（接口/日志/落盘） | 永不回明文 | 成立：`secret.status` 只回 `configured/length/backend`；Keychain（或显式内存降级）；日志脱敏 | `NFR-PRIV-1` |
 | T-12 | 未授权跨 Bot 外发 | 默认不分享，只传白名单字段 | **成立**：`authorize_share` 默认不分享（无一次性许可且无覆盖规则即拒）；`validate_fields` 白名单 8 字段 + 大小上限 + 禁嵌套；接收方按对端公钥隔离、许可/规则按 peer 绑定。用户确认发生在签发许可/规则时（不逐次确认，也不走审批闸门，见 §12 缺口 9） | `federation::authorize_share` / `validate_fields` |
-| T-13 | 本机 IPC 被局域网访问 | 仅 loopback | **成立（绑定面）**：`Config::validate_bind` 白名单只允许 `127.0.0.0/8`、`::1`、`localhost`（UDS 路径保留）；`--bind` 覆盖后 `serve` 再校验一次。无请求限流实现 | `apps/cli/src/config.rs`、`cli/commands/serve.rs` |
+| T-13 | 本机 IPC 被局域网访问 | 仅 loopback | **成立（绑定面）**：`Config::validate_bind` 白名单只允许 `127.0.0.0/8`、`::1`、`localhost`（`/` 开头的 UDS 路径起 0600 socket 转发到 loopback TCP）；`--bind` 覆盖后 `serve` 再校验一次。`api::server::rate_limit` 给每个 token 1s/120 次固定窗口 | `apps/cli/src/config.rs`、`cli/commands/serve.rs`、`api/server.rs` |
 | T-14 | 借产物预览读越界文件 / 发起网络请求 / 窃取 token | 预览只读 `work_dir` 内的 HTML 或打开 agent 起的回环 dev server，且与 CLI / 沙箱隔离 | **成立**（宿主侧）：文件模式路径 canonicalize 后必须严格落在 `work_dir` 内 + 普通文件 + 只收 `.html`/`.htm` + ≤ 20 MiB；只授予该文件所在目录读权限；拒绝一切非 `file:` 导航。URL 模式只收 `http` + 字面回环地址 + 显式端口，导航限于同 origin——页面可向本机其它端口发起无凭据请求（响应受 CORS 限制），但拿不到 token / `ipc.json`（ADR-0019）。模块无 `webview` 能力（§8.3） | `apps/desktop/src/preview.rs`、`apps/mobile/Pally/PreviewViewController.swift` |
 | T-15 | 桌面通知泄露正文 / 密钥 | 通知只含状态、动作名与任务标题；不落 prompt、模型回复、邮件正文、参数 | **成立**：`notify.rs` 只从快照取 title/state/action；`notifications` 表只存短句与 ref_id（NFR-PRIV-1） | `apps/desktop/src/notify.rs`、`apps/cli/src/proactive.rs` |
 
@@ -602,7 +602,7 @@ tool_started.params_hash
 | 4 | `policy_evaluated` 不含 `action` / `resource` 明文 | 审计靠 `grant_id` 定位授权身份、靠 `reason` 看命中原因；要对应到具体动作/资源只能靠同一任务的 `tool_started.params_hash` | `runtime::task::EventKind::PolicyEvaluated` |
 | 5 | 过期审批清理只在 `Runtime::open` 触发，`approval.list` 不触发 | 列表可能短暂显示「已过期但仍是 pending」；对它做决定会立刻转 `expired`，不会放行 | `approval::Service::sweep_expired`；`api::server::approval_list` |
 | 6 | 批量共享路径不写出站审计便签（`pally fed send` 会写） | 经 `send-many` 与 `/v1/federation/share` 出站的共享无法从审计便签定位授权来源（授权判定本身仍生效） | `cli::commands::federation::SendMany`；`api::server::federation_share` |
-| 7 | 本机 API 无请求限流 | 绑定已是 loopback 白名单（`127.0.0.0/8` / `::1` / `localhost`），非 loopback 地址与域名直接拒绝；本地进程仍可高频请求，速率约束未实现 | `config::Config::validate_bind`；`cli/commands/serve.rs`；`api::server` |
+| 7 | 本机 API 限流只按 `x-pally-token` 分桶 | 绑定已是 loopback 白名单（`127.0.0.0/8` / `::1` / `localhost`），非 loopback 地址与域名直接拒绝；`api::server::rate_limit` 给每个 token 1 秒 120 次的固定窗口（缺省 token 的探测共用一个桶，429 `rate_limited`），只约束本机进程的请求频率，不改鉴权与策略结论 | `config::Config::validate_bind`；`api::server::rate_limit` |
 | 8 | 跨 Bot 出站默认端到端加密的前提是对端已登记 X25519 公钥 | 未登记时出站为明文（CLI 明确提示）；接收方只接受已登记且未撤销的公钥 | `federation::Envelope::sign_new` / `sign_new_encrypted`；`cli::commands::federation::Send` |
 | 9 | 出站共享不经 Policy Engine / 审批闸门（`federation.send` 的 R2 分级在该路径不生效） | 共享的闸门是 `federation::authorize_share`：默认不分享 + 许可/规则覆盖；共享动作不产生审批记录 | `cli::commands::federation::{Send,SendMany}`；`api::server::federation_send` / `federation_share` |
 

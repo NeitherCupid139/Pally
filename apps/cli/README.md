@@ -327,8 +327,8 @@ UDS 形态未实现。启动时写 `<data_dir>/ipc.json`（0600）：
 }
 ```
 
-传输只做 stdio + 换行分隔 JSON-RPC（协议版本 `2024-11-05`），方法只有
-`initialize` / `notifications/initialized` / `tools/list` / `tools/call`，单次请求 60s 超时。
+传输支持 stdio + 换行分隔 JSON-RPC 与 Streamable HTTP（POST JSON-RPC，响应 JSON / SSE，`Mcp-Session-Id` 会话保持），协议版本 `2024-11-05`，单次请求 60s 超时。方法含
+`initialize` / `notifications/initialized` / `tools/list` / `tools/call` / `resources/list` / `resources/read` / `prompts/list` / `prompts/get`；`sampling` 明确拒绝（ADR-0031）。
 工具名映射为 `mcp__<server>__<tool>`，策略动作统一 `mcp.call`（R2，逐次审批），仍走
 `tools` 的策略 / 幂等 / 审计。工具懒加载：`pally task list` 不起子进程，`pally mcp list`
 才会真的拉起 server；`pally serve` 启动时会在阻塞线程池里预热工具集。
@@ -435,9 +435,7 @@ PALLY_UPDATE_CONTRACT=1 cargo test -p pally --test contract_snapshot
 
 ## 尚未实现
 
-- 本地 IPC 只有 loopback TCP，**UDS 监听未实现**（`PRD.md` §6.3 允许的另一形态）。
-- MCP 只有本地 stdio 客户端：没有 HTTP/SSE 传输，不消费 `resources` / `prompts` / `sampling`；
-  server 的安装与生命周期管理没有界面。
+- MCP `sampling`（server→client 反向调用）不做（ADR-0031）；server 的安装与生命周期管理也没有界面。
 - **Connector Host 独立目录不存在**：连接器能力由 `src/tools/`（mail / reminders / calendar）
   与 `api/server.rs` 的只读 `connector.*` 端点承担。
 - `grant.*` 方法族**不新增**（[`docs/PERMISSIONS.md`](../../docs/PERMISSIONS.md) G-6）：

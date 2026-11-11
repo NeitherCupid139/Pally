@@ -628,11 +628,13 @@ const PallyBridge = nativeComponent<
     sessionCleared: string
     fedShareResult: string
     settingsResult: string
+    billingResult: string
+    teachResult: string
     voiceResult: string
   }
 >("PallyBridge", {
   props: [],
-  events: ["snapshot", "heartbeat", "modelImports", "modelProfiles", "usageDaily", "soulResult", "browserSessions", "browserPipClosed", "modelImportDone", "taskDetail", "connectorResult", "accountResult", "sessionCleared", "fedShareResult", "settingsResult", "voiceResult"],
+  events: ["snapshot", "heartbeat", "modelImports", "modelProfiles", "usageDaily", "soulResult", "browserSessions", "browserPipClosed", "modelImportDone", "taskDetail", "connectorResult", "accountResult", "sessionCleared", "fedShareResult", "settingsResult", "billingResult", "teachResult", "voiceResult"],
 })
 
 type BridgeRef = { command?: (name: string, args?: unknown) => void }
@@ -1101,6 +1103,22 @@ export function PallyBridgeView() {
         /* 坏帧丢弃 */
       }
     },
+    onTeachResult: (data: string) => {
+      try {
+        const r = JSON.parse(data) as TeachResult
+        teachResult.set(r && typeof r === "object" ? r : null)
+      } catch {
+        /* 坏帧丢弃 */
+      }
+    },
+    onBillingResult: (data: string) => {
+      try {
+        const r = JSON.parse(data) as BillingResult
+        billingResult.set(r && typeof r === "object" ? r : null)
+      } catch {
+        /* 坏帧丢弃 */
+      }
+    },
     onVoiceResult: (data: string) => {
       try {
         const r = JSON.parse(data) as VoiceResult
@@ -1112,6 +1130,33 @@ export function PallyBridgeView() {
     style: { position: "absolute", width: 0, height: 0, opacity: 0 },
   })
 }
+/** 「教它一个任务」：录制演示期间的工具调用，结束后回一份技能草稿。 */
+export interface TeachResult {
+  ok: boolean
+  draft?: string
+  steps?: number
+  error?: string
+}
+export const teachResult = signal<TeachResult | null>(null)
+export function startTeaching() {
+  teachResult.set(null)
+  bridgeCommand("teachStart")
+}
+export function stopTeaching() {
+  bridgeCommand("teachStop")
+}
+
+/** 订阅收银台：宿主取 CLI 的 https 跳转地址并打开外链；结果经 billingResult 回。 */
+export interface BillingResult {
+  ok: boolean
+  error?: string
+}
+export const billingResult = signal<BillingResult | null>(null)
+export function openBillingCheckout() {
+  billingResult.set(null)
+  bridgeCommand("billingCheckout")
+}
+
 /** 打开外链：校验与打开都在宿主侧（模块没有 openUrl 能力）。 */
 export function openExternal(url: string) {
   bridgeCommand("openExternal", { url })
@@ -1145,6 +1190,9 @@ export function bridgeCommand(
     | "previewArtifact"
     | "openExternal"
     | "settingsApi"
+    | "billingCheckout"
+    | "teachStart"
+    | "teachStop"
     | "voiceStart"
     | "voiceStop",
   args?: unknown,

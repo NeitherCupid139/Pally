@@ -615,3 +615,163 @@ pub fn installed() -> Arc<PluginSet> {
         .get_or_init(|| Arc::new(PluginSet::default()))
         .clone()
 }
+
+/// 订阅权益（ADR-0016）：CLI 只消费权益做配额判定，不调用任何动钱端点。
+/// 判定确定性、可审计、只能收紧：无会话不设限，有会话但查不到权益按 Free 收紧。
+pub mod entitlement {
+    use std::sync::{Mutex, OnceLock};
+    use std::time::{Duration, Instant};
+
+    use super::{AdmissionKind, AdmissionRequest, Denial};
+    use crate::account::AccountSession;
+    use crate::config::Config;
+    use crate::error::{Error, Result};
+    use crate::store::Store;
+
+    /// 免费档每 24 小时可创建的任务数；付费档不设限。
+    pub const FREE_DAILY_TASKS: u64 = 20;
+    const CACHE_TTL: Duration = Duration::from_secs(300);
+    const HTTP_TIMEOUT: Duration = Duration::from_secs(8);
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Tier {
+        Free,
+        Paid,
+    }
+
+    struct Cached {
+        key: String,
+        tier: Tier,
+        at: Instant,
+    }
+
+    static CACHE: OnceLock<Mutex<Option<Cached>>> = OnceLock::new();
+
+    fn cache() -> &'static Mutex<Option<Cached>> {
+        CACHE.get_or_init(|| Mutex::new(None))
+    }
+
+    /// 当前会话的档位。`None` = 没有登录会话，权益体系不适用（本地离线路径不设限）。
+    pub fn tier() -> Option<Tier> {
+        let session = crate::account::stored().ok().flatten()?;
+        if session.token.is_empty() || session.base.is_empty() {
+            return None;
+        }
+        let key = format!("{}|{}", session.base, session.email);
+        if let Ok(slot) = cache().lock() {
+            if let Some(c) = slot.as_ref() {
+                if c.key == key && c.at.elapsed() < CACHE_TTL {
+                    return Some(c.tier);
+                }
+            }
+        }
+        let tier = fetch(&session);
+        if let Ok(mut slot) = cache().lock() {
+            *slot = Some(Cached {
+                key,
+                tier,
+                at: Instant::now(),
+            });
+        }
+        Some(tier)
+    }
+
+    /// 打开收银台时清掉缓存：付款完成后下一次任务创建会重新读权益。
+    pub fn invalidate_cache() {
+        if let Ok(mut slot) = cache().lock() {
+            *slot = None;
+        }
+    }
+
+    fn fetch(session: &AccountSession) -> Tier {
+        let client = match reqwest::blocking::Client::builder()
+            .timeout(HTTP_TIMEOUT)
+            .build()
+        {
+            Ok(c) => c,
+            Err(_) => return Tier::Free,
+        };
+        let url = format!(
+            "{}/api/billing/entitlements",
+            session.base.trim_end_matches('/')
+        );
+        let resp = match client
+            .get(&url)
+            .header("Authorization", format!("Bearer {}", session.token))
+            .send()
+        {
+            Ok(r) if r.status().is_success() => r,
+            _ => return Tier::Free,
+        };
+        let body: serde_json::Value = match resp.json() {
+            Ok(v) => v,
+            Err(_) => return Tier::Free,
+        };
+        let active = body["data"]["status"].as_str() == Some("active");
+        let plan = body["data"]["plan"].as_str().unwrap_or("free");
+        if active && plan != "free" {
+            Tier::Paid
+        } else {
+            Tier::Free
+        }
+    }
+
+    /// 核心内置准入闸门：只拒不放。限额按本地 store 的任务创建时间窗口计数，
+    /// 与插件准入同走 `Denial` 审计口径（风险等级与审批不受影响）。
+    pub fn admit(req: &AdmissionRequest, store: &Store) -> Option<Denial> {
+        if req.kind != AdmissionKind::TaskCreate {
+            return None;
+        }
+        if tier() != Some(Tier::Free) {
+            return None;
+        }
+        let since = crate::util::now_ms() - 24 * 60 * 60 * 1000;
+        let used = store.count_tasks_since(since).unwrap_or(u64::MAX);
+        if used < FREE_DAILY_TASKS {
+            return None;
+        }
+        Some(Denial {
+            plugin: "entitlement".into(),
+            code: "free_daily_limit".into(),
+            reason: format!("免费档每 24 小时最多 {FREE_DAILY_TASKS} 个任务，升级后不限量"),
+        })
+    }
+
+    /// 取 Dodo 托管收银台的跳转地址：只读 302 Location，不跟随、不代收、不落正文。
+    pub fn checkout_url(cfg: &Config) -> Result<String> {
+        let base = crate::account::stored()
+            .ok()
+            .flatten()
+            .map(|s| s.base)
+            .filter(|s| !s.is_empty())
+            .or_else(|| cfg.account_base())
+            .ok_or_else(|| Error::config("未配置账户服务（PALLY_ACCOUNT_URL）"))?;
+        let client = reqwest::blocking::Client::builder()
+            .timeout(HTTP_TIMEOUT)
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .map_err(|e| Error::config(format!("HTTP 客户端初始化失败：{e}")))?;
+        let resp = client
+            .get(format!(
+                "{}/api/billing/checkout",
+                base.trim_end_matches('/')
+            ))
+            .send()
+            .map_err(|e| Error::config(format!("订阅通道不可达：{e}")))?;
+        if !matches!(resp.status().as_u16(), 302 | 303) {
+            return Err(Error::config("订阅通道未配置或已关闭"));
+        }
+        let loc = resp
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_string();
+        let parsed =
+            reqwest::Url::parse(&loc).map_err(|_| Error::config("订阅通道返回了非法跳转地址"))?;
+        if parsed.scheme() != "https" {
+            return Err(Error::config("订阅地址必须使用 https"));
+        }
+        Ok(loc)
+    }
+}

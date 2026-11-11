@@ -473,27 +473,34 @@ v16→v18：原表主键只有 `recorded_at`，多指标会同刻度相撞，且
 
 索引：`idx_notifications_pending ON notifications(ack_at, created_at)`。该表是投递状态，不进入 `pally port export/import` 的业务表快照。
 
-### 3.18 `memories`（v21）
+### 3.18 `memories`（v21；v23 FTS / v24 治理列）
 
-助理长期记忆（P1.23）。**用户级**：跨对话、跨助理共享，不按助理分域。内容是模型在对话里主动存下的「以后还会有用」的事实 / 偏好（`AGENT_RULES` 引导，`tools/memory.rs`），不是对话正文落库；哪次任务存的由任务事件（工具调用带 args）溯源，表里不重复存。检索用 LIKE 子串——FTS5 unicode61 把连续中文当整句一个 token 查不回，个人记忆库（千条内）全表扫描无感（升级路径见 store v21 注释）。
+助理长期记忆（P1.23）。**用户级**：跨对话、跨助理共享，不按助理分域。内容是模型在对话里主动存下的「以后还会有用」的事实 / 偏好（`AGENT_RULES` 引导，`tools/memory.rs`），不是对话正文落库；哪次任务存的由任务事件（工具调用带 args）溯源，表里不重复存。
 
 | 列 | 类型 | 说明 |
 | --- | --- | --- |
 | `id` | `TEXT PRIMARY KEY` | UUIDv7 |
 | `content` | `TEXT NOT NULL` | 一句话一个事实；同内容重复保存 = 幂等（只刷新 `updated_at`） |
 | `created_at` / `updated_at` | `INTEGER NOT NULL` | epoch 毫秒 |
+| `importance` | `INTEGER NOT NULL DEFAULT 5`（v24） | 重要度（1–10，Generative Agents 口径）；暂只落库不参与排序 |
+| `last_accessed` | `INTEGER`（v24） | 最近被检索命中时刻；暂只落库 |
+| `invalid_at` | `INTEGER`（v24） | 失效时刻（双时态极简版：行保留供审计，检索与注入不再返回） |
 
-写入只经 `memory_save` / `memory_delete` 工具，读取经 `memory_search`（均 R1，自动放行留审计 → [`PERMISSIONS.md`](PERMISSIONS.md)）。
+**检索**：≥3 字查询走 `memories_fts`（v23，FTS5 **trigram** external-content 虚表 + INSERT/UPDATE/DELETE 三触发器，迁移内回填存量）——unicode61 把连续中文当整句一个 token，trigram 按 3 字滑窗保证中文子串命中，bm25 排序；短查询与 FTS 零命中回落 LIKE 子串。自动注入走 `memory_scan_terms`（任一查询词子串命中即入选，按命中词数排序；见 [`AGENT_RUNTIME.md`](AGENT_RUNTIME.md)）。语义检索（sqlite-vec + embedding）待分词检索实测后再立项。
+
+写入只经 `memory_save` / `memory_delete` / `memory_invalidate`（提案采纳流的「这条过时了」）工具，读取经 `memory_search`（均 R1，自动放行留审计 → [`PERMISSIONS.md`](PERMISSIONS.md)）。
 
 ### 3.19 `souls`（v22）
 
-助理 Soul（P1.26）——按助理的**人格底稿**（OpenClaw SOUL.md / Letta core-memory 的本库化）。真源在 CLI：用户经 `POST /v1/soul/set` 编辑（桌面桥 `soulGet`/`soulSet` 转发），模型经任务内 `soul_note` 工具自我追加（自进化；任务级工具实例构造时钉住 bot，仍过 `GuardedRunner` 全管线）。run 时按任务标题前缀归属注入提示词（「## 你的 Soul」段）；没有底稿 = 与全局 `AGENT_RULES` 无差别。
+助理 Soul（P1.26）——按助理的**人格底稿**（OpenClaw SOUL.md / Letta core-memory 的本库化）。真源在 CLI：用户经 `POST /v1/soul/set` 编辑（桌面桥 `soulGet`/`soulSet` 转发），模型经任务内 `soul_note` 工具自我追加或原地替换（自进化；任务级工具实例构造时钉住 bot，仍过 `GuardedRunner` 全管线）。run 时按任务标题前缀归属注入提示词（「## 你的 Soul」段）；没有底稿 = 与全局 `AGENT_RULES` 无差别。
 
 | 列 | 类型 | 说明 |
 | --- | --- | --- |
 | `bot_id` | `TEXT PRIMARY KEY` | 助理 id（UI 侧 `uid("b")`，与任务标题前缀同口径） |
-| `content` | `TEXT NOT NULL` | 底稿全文；`soul_note` = 末尾追加 `- 一条调整`；空串写 = 删行 |
+| `content` | `TEXT NOT NULL` | 底稿全文；`soul_note` = 末尾追加 `- 一条调整`（带 `replaces` 时原地作废旧条目，supersede 语义）；全文上限 4000 字，超限拒绝写入提示合并；空串写 = 删行 |
 | `updated_at` | `INTEGER NOT NULL` | epoch 毫秒 |
+
+人格互换：`pally bot export|import`（Character Card V3 JSON 纯文本字段子集，`description` 承载 soul 全文；bot 名字等元数据在壳侧 storage.json，导出 `name` 以 bot_id 占位）。
 
 ## 4. 事件模型
 

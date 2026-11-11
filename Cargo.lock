@@ -3705,18 +3705,10 @@ dependencies = [
  "reqwest",
  "rpi-agent",
  "rpi-ai",
- "rpi-ask-user",
  "rpi-extensions",
- "rpi-goal",
  "rpi-harness",
  "rpi-mcp-adapter",
- "rpi-plan-mode",
- "rpi-server",
- "rpi-subagents",
- "rpi-todo",
  "rpi-tools",
- "rpi-webfetch",
- "rpi-websearch",
  "rusqlite",
  "rustls",
  "rustls-native-certs",
@@ -4886,16 +4878,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rpi-ask-user"
-version = "0.1.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fc6e1922d92deb42ecb8b3b5c0a601eb048c81ee9018d2b98c632488ac293b95"
-dependencies = [
- "rpi-plugin-sdk 0.3.20",
- "serde_json",
-]
-
-[[package]]
 name = "rpi-extensions"
 version = "0.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4915,17 +4897,6 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid",
-]
-
-[[package]]
-name = "rpi-goal"
-version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ea75ba3aded537e85dc2ed01826c09abf3f584d3860761db666f0844b740317e"
-dependencies = [
- "rpi-plugin-sdk 0.3.20",
- "serde",
- "serde_json",
 ]
 
 [[package]]
@@ -4979,16 +4950,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rpi-plan-mode"
-version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "de33245ae5042e60a5f81536e6bafe88d917db7dc9f5a23fc41391f6863eb106"
-dependencies = [
- "rpi-plugin-sdk 0.3.20",
- "serde_json",
-]
-
-[[package]]
 name = "rpi-plugin-sdk"
 version = "0.3.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5007,29 +4968,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rpi-server"
-version = "0.3.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "63d56d3cdb90c8cef5a13cc27ecc4961379f0ad6495ffe0ef8d6e9f137fff6d5"
-dependencies = [
- "async-trait",
- "rpi-plugin-sdk 0.3.20",
- "serde",
- "serde_json",
- "tokio",
-]
-
-[[package]]
-name = "rpi-subagents"
-version = "0.1.11"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "257b5eb818bd88a1e2f739f7a22acc0eb3ee5d450af88a4e3ff0b3b7fe5ae09b"
-dependencies = [
- "rpi-plugin-sdk 0.3.20",
- "serde_json",
-]
-
-[[package]]
 name = "rpi-telemetry"
 version = "0.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5039,16 +4977,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
-]
-
-[[package]]
-name = "rpi-todo"
-version = "0.3.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "eea1c1430312a495623a899a9b945e1fbf31994c705823d1a38370f89df6f441"
-dependencies = [
- "rpi-plugin-sdk 0.3.20",
- "serde_json",
 ]
 
 [[package]]
@@ -5080,30 +5008,6 @@ dependencies = [
  "unicode-normalization",
  "uuid",
  "windows-sys 0.59.0",
-]
-
-[[package]]
-name = "rpi-webfetch"
-version = "0.1.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f90c5af02410d5f2990c32807950d43069257fc65525753597b7a8faac7ca963"
-dependencies = [
- "reqwest",
- "rpi-plugin-sdk 0.3.20",
- "serde_json",
- "url",
-]
-
-[[package]]
-name = "rpi-websearch"
-version = "0.1.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "879454e5c1c328f1ed4cf2a5a54d479cc30d8111b5adc793902572d2e5b2775f"
-dependencies = [
- "reqwest",
- "rpi-plugin-sdk 0.3.20",
- "serde_json",
- "url",
 ]
 
 [[package]]

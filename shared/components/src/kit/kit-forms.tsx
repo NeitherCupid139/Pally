@@ -65,10 +65,14 @@ function FieldErrorText(props: { children: string }) {
 	return <Text style={{ fontSize: text.xs.size, color: T.danger }}>{props.children}</Text>;
 }
 
-/** 字段输入框（primary 白底 / secondary 灰底），带 hover 与 focus 圈。 */
+/** 字段输入框（primary 白底 / secondary 灰底），带 hover 与 focus 圈。
+ *  onSubmit / submitBehavior 原样透传给原生 Input：用系统提交语义而非自己拦按键，
+ *  多行档的 Shift+Return 换行才不会被吃掉。两参缺省时与原来完全一致。 */
 function Input(props: {
 	value?: () => string;
 	onChange?: (next: string) => void;
+	onSubmit?: (text: string) => void;
+	submitBehavior?: "submit" | "blurAndSubmit" | "newline";
 	placeholder?: string;
 	secondary?: boolean;
 	multiline?: boolean;
@@ -91,6 +95,8 @@ function Input(props: {
 		<NshInput
 			value={props.value?.() ?? ""}
 			onChange={({ value }) => props.onChange?.(value)}
+			onSubmit={props.onSubmit ? (e: { text: string }) => props.onSubmit?.(e.text) : undefined}
+			submitBehavior={props.submitBehavior}
 			placeholder={props.placeholder}
 			style={frame()}
 			hoverStyle={{ backgroundColor: props.secondary ? T.defaultHover : T.surfaceSecondary }}

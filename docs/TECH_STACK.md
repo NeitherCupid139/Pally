@@ -158,7 +158,7 @@ pally x <plugin_id> ...            # 插件子命令透传
   `.html` / `.htm`；URL 模式（ADR-0019）打开 agent 起的回环 dev server（`http` + `127.0.0.1` /
   `[::1]` + 显式端口，导航限于同 origin）；`webview` 能力仍**不授予** TSX 模块（ADR-0018）。
 
-**宿主侧能力**：原生通知 + Dock 徽标（审批 / 任务中断 / 终态）、菜单栏托盘与关窗驻留、单实例 flock、窗口位置记忆、`openExternal` 宿主外链白名单、Sparkle 2 应用更新（需要签名/公证）。移动端 iOS 的通知 / APNs 仍未接入（backlog）。
+**宿主侧能力**：原生通知 + Dock 徽标（审批 / 任务中断 / 终态）、菜单栏托盘与关窗驻留、单实例 flock、窗口位置记忆、`openExternal` 宿主外链白名单、Sparkle 2 应用更新（需要签名/公证）。移动端 iOS 的本地通知 feed（通知中心投递 + ack）已接；APNs 远端推送、后台刷新、文件选择器仍为 backlog。
 
 ---
 
@@ -182,7 +182,7 @@ pally x <plugin_id> ...            # 插件子命令透传
 R3 二次认证走 `LocalAuthentication`）、宿主桥 `PallyBridgeComponent`（含 `weather` / `previewArtifact`
 命令，`previewArtifact` 支持文件与回环 dev server URL 两种参数）、产物预览模态 `PreviewViewController`
 （原生 `WKWebView`，ADR-0018 / ADR-0019）、Layer 3 玻璃组件注册（`PallyGlassComponents`）。
-尚未接入：通知中心投递与 APNs 注册、后台刷新、文件选择器。
+尚未接入：APNs 注册与远端推送、后台刷新、文件选择器。
 
 ### 3.2 Android
 
@@ -278,7 +278,7 @@ Platform.select({ ios: "a", android: "b", desktop: "c" });
 | 对象 | R2（文件对象）——**未绑定** |
 | 缓存 / 非强一致配置 | KV——**未绑定** |
 | 鉴权 | 设备注册 / 公钥 / 心跳 / 撤销 + 短期连接票据（`tk1.<payload>.<hmac>`，HMAC-SHA256，TTL 15 分钟）；唯一无鉴权端点是 `POST /v1/auth/ticket` |
-| 计费 / 订阅 | **未实现**（开源核心不含计费；商业能力走插件，`ARCHITECTURE.md` §1.3） |
+| 计费 / 订阅 | 已实现：Dodo 托管收银台跳转（`GET /api/billing/checkout`）+ webhook 验签幂等落库 + D1 权益表（`billing_entitlements`）；`GET /api/billing/entitlements` 用 Better Auth Bearer 会话鉴权，CLI 侧只消费权益做配额闸门（ADR-0016），不调用动钱端点 |
 | 语言工具链 | TypeScript 5 + `wrangler` 4（`wrangler types` 生成 workerd 运行时与绑定类型）+ `tsc --noEmit` 做类型检查 |
 
 **明确不做**：任务语义、审批判定、策略求值、会话正文落盘、模型 Key 存储。

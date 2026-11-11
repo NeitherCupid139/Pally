@@ -88,7 +88,7 @@
 ### 3.3 明确不做的
 
 - **独立 Connector Host 目录**：`src/connectors/` 未建；连接器能力由 `src/tools/`（mail / reminders / calendar）承担，并经 `connector/*/list` 端点上浮（`AGENT_RUNTIME.md` §13）。
-- **MCP 只做本地 stdio 客户端**：没有 HTTP/SSE 传输，也不消费 `resources` / `prompts` / `sampling`（`apps/cli/README.md`「尚未实现」）。
+- **MCP 是 stdio / Streamable HTTP 双传输客户端**：`resources` / `prompts` 以工具形式同路进 Executor，`sampling`（server→client 反向调用）明确不做（ADR-0031）。
 - **跨实例委派、联合推理、DAG 级配额**：见 §6.4。
 
 ---

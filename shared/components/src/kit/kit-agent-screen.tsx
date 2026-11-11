@@ -318,6 +318,9 @@ export interface AgentScreenProps {
 	loading?: boolean;
 	/** 收起卡宽上限，默认 340。 */
 	maxWidth?: number;
+	/** 「教它一个任务」录制意图：由宿主页面接到 CLI 录制会话，组件只表达意图。 */
+	onStartRecording?: () => void;
+	onStopRecording?: () => void;
 	testID?: string;
 }
 
@@ -341,10 +344,12 @@ export function AgentScreen(props: AgentScreenProps) {
 	const startRecording = () => {
 		secs.set(0);
 		recording.set(true);
+		props.onStartRecording?.();
 	};
 	const endRecording = () => {
 		recording.set(false);
 		secs.set(0);
+		props.onStopRecording?.();
 	};
 
 	const fadeUp = createMotion({

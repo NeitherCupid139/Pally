@@ -24,12 +24,13 @@
 // Custom Cells 六列定宽 824 走横向滚动（2026-10-26 人工报溢出后改）；纵向滚动的
 // 表体走 TableScrollBody 裁切盒——圆角属于视口不属于首末行，滚到哪里上下四角都在。
 
-import { Scroll, Text, View, signal, type JSX, type ScrollEvent, type TextStyle, type ViewStyle } from "nsh";
+import { PanResponder, Scroll, Text, View, reduceMotion, signal, type JSX, type ScrollEvent, type TextStyle, type ViewStyle } from "nsh";
 import { Image } from "nsh";
 import { Button } from "nsh/base";
 import { shadow, space, text } from "./tokens";
 import { Icons, type IconsName } from "../Icons";
 import { DemoBlock, Spinner, StyledButton, T, TShadow } from "./kit";
+import { MOTION_FEEDBACK } from "./motion";
 import { CloseButton } from "./kit-buttons";
 import { Alert } from "./kit-feedback";
 import { Checkbox, FieldLabel, Input } from "./kit-forms";
@@ -2149,6 +2150,170 @@ const WORKER_COL = { select: 32, id: 148, name: 200, role: 208, status: 100, act
 const WORKER_TABLE_WIDTH =
 	WORKER_COL.select + WORKER_COL.id + WORKER_COL.name + WORKER_COL.role + WORKER_COL.status + WORKER_COL.actions;
 
+/** 列宽调整：表头每条列边挂 14pt 可拖手柄，PanResponder 的 gestureState.dx
+ *  换算成相邻两列 flex 权重的转移（总量守恒、始终铺满），宽度由本组件持有，
+ *  表头格与表体格读同一份 weights() 对齐；hover 转 accent、按下再放大一圈。 */
+function ColumnResizeTable() {
+	const weights = signal<number[]>([1, 1, 1, 1]);
+	const tableW = signal(0);
+	const hovered = signal<number | null>(null);
+	const dragging = signal<number | null>(null);
+	const still = reduceMotion();
+	const MIN_COL_PX = 72;
+	const HANDLE_W = 14;
+	const lastCol = TABLE_COLUMNS.length - 1;
+
+	// 每条分隔线一个 PanResponder：grant 记下两列起始权重，move 按累计位移转移。
+	const handles = TABLE_COLUMNS.slice(0, -1).map((_, i) => {
+		let startWi = 1;
+		let startWj = 1;
+		return PanResponder.create({
+			onStartShouldSetPanResponder: () => true,
+			onMoveShouldSetPanResponder: () => true,
+			onPanResponderGrant: () => {
+				const w = weights();
+				startWi = w[i];
+				startWj = w[i + 1];
+				dragging.set(i);
+			},
+			onPanResponderMove: (_e, g) => {
+				if (dragging() !== i) return;
+				const cw = tableW();
+				if (cw <= 0) return;
+				const w = weights();
+				const total = w.reduce((a, b) => a + b, 0);
+				const minW = (MIN_COL_PX * total) / cw;
+				const pair = startWi + startWj;
+				const lo = Math.min(minW, pair / 2);
+				// dx 是表面点、weights 是比例，按「每权重占多少点」换回 1:1 手感。
+				const dW = (g.dx * total) / cw;
+				const wi = Math.min(pair - lo, Math.max(lo, startWi + dW));
+				weights.update((prev) => {
+					const next = prev.slice();
+					next[i] = wi;
+					next[i + 1] = pair - wi;
+					return next;
+				});
+			},
+			onPanResponderRelease: () => dragging.set(null),
+			onPanResponderTerminate: () => dragging.set(null),
+		});
+	});
+
+	// 宽度访问器写成函数：组件体只跑一次，flex 要在 JSX 里现读 weights() 才随拖曳重算。
+	const headCell = (i: number): ViewStyle => ({
+		flexDirection: "row",
+		alignItems: "stretch",
+		flex: weights()[i],
+		minWidth: 0,
+	});
+	const bodyCell = (i: number): ViewStyle => ({
+		flexDirection: "row",
+		alignItems: "center",
+		flex: weights()[i],
+		minWidth: 0,
+		paddingHorizontal: space.x4,
+		paddingVertical: space.x3,
+		gap: space.x2,
+	});
+	const headText = (): TextStyle => ({
+		flexShrink: 1,
+		fontSize: text.xs.size,
+		fontWeight: "500",
+		color: T.muted,
+	});
+	const bodyText = (): TextStyle => ({
+		flexShrink: 1,
+		fontSize: text.sm.size,
+		color: T.foreground,
+	});
+
+	const handle = (i: number) => {
+		const active = () => hovered() === i || dragging() === i;
+		const pressed = () => dragging() === i;
+		return (
+			<View
+				onMouseEnter={() => hovered.set(i)}
+				onMouseLeave={() => hovered.set(null)}
+				{...handles[i].panHandlers}
+				style={{
+					position: "absolute",
+					right: 0,
+					top: 0,
+					bottom: 0,
+					width: HANDLE_W,
+					// 分隔线贴列边（= 格子右缘），可拖热区向列内铺 14pt。
+					alignItems: "flex-end",
+					justifyContent: "center",
+					cursor: "col-resize",
+					zIndex: 1,
+				}}
+			>
+				{/* 静止 = 表头那根 1×16 分隔线；hover 转 accent 变粗长高，按下到最亮。 */}
+				<View
+					style={{
+						width: 2,
+						height: 16,
+						borderRadius: 2,
+						backgroundColor: active() ? T.accent : T.separator,
+						transform: [
+							{ scaleX: pressed() ? 1.5 : active() ? 1 : 0.5 },
+							{ scaleY: pressed() ? 1.9 : active() ? 1.5 : 1 },
+						],
+						...(still ? {} : MOTION_FEEDBACK),
+					}}
+				/>
+			</View>
+		);
+	};
+
+	return (
+		<TableRoot>
+			<View
+				style={{ flexDirection: "row" }}
+				onLayout={({ bounds }) => {
+					if (bounds.size.width !== tableW()) tableW.set(bounds.size.width);
+				}}
+			>
+				{TABLE_COLUMNS.map((column, i) => (
+					<View style={headCell(i)}>
+						<View
+							style={{
+								flexDirection: "row",
+								alignItems: "center",
+								flexGrow: 1,
+								paddingHorizontal: space.x4,
+								paddingVertical: space.x2_5,
+							}}
+						>
+							<Text style={headText()}>{column.label}</Text>
+						</View>
+						{i < lastCol ? handle(i) : null}
+					</View>
+				))}
+			</View>
+			{TABLE_RESIZE_USERS.map((user, index) => (
+				<TableRow first={index === 0} last={index === TABLE_RESIZE_USERS.length - 1}>
+					<View style={bodyCell(0)}>
+						<Text style={bodyText()}>{user.name}</Text>
+					</View>
+					<View style={bodyCell(1)}>
+						<Text style={bodyText()}>{user.role}</Text>
+					</View>
+					<View style={bodyCell(2)}>
+						<Chip color={TABLE_STATUS_COLOR[user.status as keyof typeof TABLE_STATUS_COLOR]} size="sm" soft>
+							{user.status}
+						</Chip>
+					</View>
+					<View style={bodyCell(3)}>
+						<Text style={bodyText()}>{user.email}</Text>
+					</View>
+				</TableRow>
+			))}
+		</TableRoot>
+	);
+}
+
 function TableDemo() {
 	// Async Loading：滚动近底部再取 6 条，1500ms 模拟延迟。
 	const asyncItems = signal(TABLE_ALL_USERS.slice(0, 6));
@@ -2519,25 +2684,10 @@ function TableDemo() {
 			</DemoBlock>
 			<DemoBlock title="列宽调整">
 				<View style={{ gap: space.x2 }}>
-					<TableRoot>
-						<TableHeader columns={TABLE_COLUMNS} />
-						{TABLE_RESIZE_USERS.map((user, index) => (
-							<TableRow first={index === 0} last={index === TABLE_RESIZE_USERS.length - 1}>
-								<TableCell label={user.name} />
-								<TableCell label={user.role} />
-								<TableCell>
-									<Chip color={TABLE_STATUS_COLOR[user.status as keyof typeof TABLE_STATUS_COLOR]} size="sm" soft>
-										{user.status}
-									</Chip>
-								</TableCell>
-								<TableCell label={user.email} />
-							</TableRow>
-						))}
-					</TableRoot>
-					{/* 原规格 这里是拖列边调宽（指针拖拽）；画廊暂未实现，列宽按默认等分。
-					  说明文案只讲现状，不讲实现（2026-10-26 人工指示界面文案不写实现细节）。 */}
+					<ColumnResizeTable />
+					{/* 说明文案只讲现状，不讲实现（2026-10-26 人工指示界面文案不写实现细节）。 */}
 					<Text style={{ fontSize: text.xs.size, color: T.muted }}>
-						列宽为默认等分，暂不支持拖拽调整。
+						拖动表头列边界的分隔线即可调整列宽。
 					</Text>
 				</View>
 			</DemoBlock>

@@ -59,7 +59,7 @@
 - **外链缺口已收口**：`shared/ui` 调用宿主 `openExternal`（`shared/ui/src/bridge.tsx`），
   macOS 由 `apps/desktop/src/external.rs` 做 scheme 白名单后调 `NSWorkspace`；
   `shared/host-capabilities.json` 仍不含 `openUrl`，`grant_tests` 继续断言它缺席。
-  iOS 尚未处理 `openExternal`（移动端 backlog），不改变本 ADR 的权限结论。
+  iOS 也已按同款 scheme 白名单处理 `openExternal`，不改变本 ADR 的权限结论。
 
 ## 备选与否决理由
 

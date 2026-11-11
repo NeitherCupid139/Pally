@@ -8,6 +8,8 @@ import { Icons } from "../../../../components/src/Icons"
 import type { AppId, Look } from "../../data"
 import {
   applyModelImport,
+  billingResult,
+  openBillingCheckout,
   bridgeOnline,
   modelImportState,
   modelImports,
@@ -217,6 +219,21 @@ export function StepR3(props: {
         )
       })}
     </View>
+    <If when={selectedTierId() !== "free" && signedIn()}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginTop: 16 }}>
+        <StyledButton
+          label="前往订阅平台完成支付"
+          variant={0}
+          size="sm"
+          onPress={() => openBillingCheckout()}
+        />
+        <If when={!!billingResult() && !billingResult()!.ok}>
+          <Text style={{ fontSize: 12, color: "#B42318" }}>
+            {billingResult()?.error ?? "订阅通道不可用"}
+          </Text>
+        </If>
+      </View>
+    </If>
   </View>
     </>
   )

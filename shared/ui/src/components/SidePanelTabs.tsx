@@ -14,6 +14,10 @@ import {
   requestModelImportScan,
   requestModelProfiles,
   requestTaskDetail,
+  settingsCall,
+  startTeaching,
+  stopTeaching,
+  teachResult,
   taskDetail,
   taskDetailLoading,
   type BrowserSessionView,
@@ -22,6 +26,7 @@ import {
 import { parseCliTaskTitle } from "./Tasks"
 import { Text, View, computed, effect, signal } from "nsh"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
+import { StyledButton } from "../../../components/src/kit/kit"
 import { Select, selectFlat } from "../../../components/src/kit/kit-forms"
 import { AgentScreen } from "../../../components/src/kit/kit-agent-screen"
 import { Card as KitCard, Chip } from "../../../components/src/kit/kit-display"
@@ -76,8 +81,11 @@ export function ComputerTab(props: {
               agentName={() => bot()!.name}
               testID="panel-agent-screen"
               src={liveFrame()}
+              onStartRecording={() => startTeaching()}
+              onStopRecording={() => stopTeaching()}
             />
           </View>
+          <TeachDraft />
           <ModelSection
             bot={() => bot()!}
             onSetModel={(model) => {
@@ -94,6 +102,55 @@ export function ComputerTab(props: {
       {/* 任务详情页：铺满本列的一层页面（返回回到模型 / 任务区） */}
       <TaskDetailPage target={() => detailTarget()} onClose={() => detailTarget.set(null)} />
     </View>
+  )
+}
+
+/** 录制回包：展示技能草稿，用户确认后才经 skills.save 落盘。 */
+function TeachDraft() {
+  const saving = signal(false)
+  const saved = signal(false)
+  const r = () => teachResult()
+  const draft = () => (r()?.ok ? r()?.draft ?? "" : "")
+  effect(() => {
+    if (r()) saved.set(false)
+  })
+  const save = async () => {
+    if (saving() || !draft()) return
+    saving.set(true)
+    const res = await settingsCall("skills.save", {
+      name: `演示任务（${r()?.steps ?? 0} 步）`,
+      instructions: draft(),
+      enabled: true,
+    })
+    saving.set(false)
+    if (res.ok) {
+      saved.set(true)
+      teachResult.set(null)
+    }
+  }
+  return (
+    <If when={!!r() || saved()}>
+      <KitCard style={{ width: "100%", gap: 8, padding: 14, borderRadius: 12 }}>
+        <Text style={{ fontSize: 13, lineHeight: 18, color: "#111" }}>
+          {saved()
+            ? "已保存为技能"
+            : r()?.ok
+              ? draft()
+                ? `录到 ${r()?.steps ?? 0} 步工具调用，可存成技能`
+                : "这段时间没有可录制的执行步骤"
+              : r()?.error ?? "录制失败"}
+        </Text>
+        <If when={!!draft() && !saved()}>
+          <StyledButton
+            label={saving() ? "保存中…" : "保存为技能"}
+            variant={0}
+            size="sm"
+            disabled={() => saving()}
+            onPress={() => void save()}
+          />
+        </If>
+      </KitCard>
+    </If>
   )
 }
 

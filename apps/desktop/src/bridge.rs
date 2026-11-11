@@ -931,6 +931,62 @@ impl NativeComponent for PallyBridge {
                     });
                 });
             }
+            // 订阅收银台（ADR-0016）：CLI 只回 https 跳转地址，打开外链走宿主白名单。
+            "billingCheckout" => {
+                let ctx = self.ctx.clone();
+                std::thread::spawn(move || {
+                    let (ok, error) = match (|| -> Result<String, String> {
+                        let ep = ipc::Endpoint::discover().map_err(|e| e.to_string())?;
+                        let resp = ipc::request(&ep, "GET", "/v1/billing/checkout", None, true)
+                            .map_err(|e| e.to_string())?;
+                        resp["data"]["url"]
+                            .as_str()
+                            .map(str::to_string)
+                            .ok_or_else(|| "CLI 未返回收银台地址".to_string())
+                    })() {
+                        Ok(url) => match crate::external::open(&url) {
+                            Ok(()) => (true, None),
+                            Err(e) => (false, Some(e.to_string())),
+                        },
+                        Err(e) => (false, Some(e)),
+                    };
+                    let payload = json!({ "ok": ok, "error": error });
+                    dispatch2::DispatchQueue::main().exec_async(move || {
+                        ctx.emit(
+                            "billingResult",
+                            serde_json::Value::String(payload.to_string()),
+                        );
+                    });
+                });
+            }
+            // 演示录制（ADR-0029）：模块只发开始/停止意图，工具调用序列由 CLI 归纳。
+            "teachStart" | "teachStop" => {
+                let path = if name == "teachStart" {
+                    "/v1/teach/start"
+                } else {
+                    "/v1/teach/stop"
+                };
+                let ctx = self.ctx.clone();
+                std::thread::spawn(move || {
+                    let payload = match (|| -> Result<serde_json::Value, String> {
+                        let ep = ipc::Endpoint::discover().map_err(|e| e.to_string())?;
+                        ipc::request(&ep, "POST", path, None, true).map_err(|e| e.to_string())
+                    })() {
+                        Ok(resp) => json!({
+                            "ok": true,
+                            "draft": resp["data"]["draft"],
+                            "steps": resp["data"]["steps"],
+                        }),
+                        Err(e) => json!({ "ok": false, "error": e }),
+                    };
+                    dispatch2::DispatchQueue::main().exec_async(move || {
+                        ctx.emit(
+                            "teachResult",
+                            serde_json::Value::String(payload.to_string()),
+                        );
+                    });
+                });
+            }
             // 语音输入（ADR-0024）：麦克风采集在本壳（asr.rs），传输与转写在
             // CLI。先探流式能力：支持 → 开流式会话边录边喂；不支持/未配置 →
             // 照常录音，停止时整段转写（CLI 的错误到时如实带回模块）。

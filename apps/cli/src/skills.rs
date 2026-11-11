@@ -157,3 +157,69 @@ pub fn enabled_prompt(data_dir: &Path) -> String {
     }
     out
 }
+
+/// 「教它一个任务」录制（ADR-0029）：把演示期间的工具调用序列归纳成技能草稿。
+/// 只取事件流里的工具名，不带参数明文、不带模型正文；草稿由用户确认后经
+/// `/v1/skills/save` 落盘，录制本身不写任何文件。
+pub mod teach {
+    use std::sync::{Mutex, OnceLock};
+    use std::time::Instant;
+
+    use crate::error::{Error, Result};
+    use crate::runtime::task::EventKind;
+    use crate::store::Store;
+
+    const MAX_STEPS: usize = 40;
+
+    struct Session {
+        started_at: i64,
+        started: Instant,
+    }
+
+    static SESSION: OnceLock<Mutex<Option<Session>>> = OnceLock::new();
+
+    fn slot() -> &'static Mutex<Option<Session>> {
+        SESSION.get_or_init(|| Mutex::new(None))
+    }
+
+    pub fn start() -> Result<()> {
+        let mut s = slot().lock().map_err(|_| Error::store("录制状态锁损坏"))?;
+        *s = Some(Session {
+            started_at: crate::util::now_ms(),
+            started: Instant::now(),
+        });
+        Ok(())
+    }
+
+    pub fn stop(store: &Store) -> Result<(String, usize)> {
+        let session = slot()
+            .lock()
+            .map_err(|_| Error::store("录制状态锁损坏"))?
+            .take()
+            .ok_or_else(|| Error::store("还没有开始录制"))?;
+        // `events_since` 的 limit 是「按时间升序取前 N 条」，给固定值会把录制窗口
+        // 里的新事件截掉；这里按时间过滤后再限量步骤数。
+        let events = store.events_since(0, usize::MAX)?;
+        let tools: Vec<String> = events
+            .into_iter()
+            .filter(|e| e.created_at >= session.started_at)
+            .filter_map(|e| match e.kind {
+                EventKind::ToolStarted { tool, .. } => Some(tool),
+                _ => None,
+            })
+            .take(MAX_STEPS)
+            .collect();
+        if tools.is_empty() {
+            return Ok((String::new(), 0));
+        }
+        let mut draft = format!(
+            "这是一段演示录制（{} 步，{} 秒内完成）。以后遇到同类任务，按下面的工具顺序推进；参数以当前任务为准，不要照抄：\n",
+            tools.len(),
+            session.started.elapsed().as_secs()
+        );
+        for (i, tool) in tools.iter().enumerate() {
+            draft.push_str(&format!("{}. 调用 {tool}\n", i + 1));
+        }
+        Ok((draft, tools.len()))
+    }
+}

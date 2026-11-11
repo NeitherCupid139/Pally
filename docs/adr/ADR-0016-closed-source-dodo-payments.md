@@ -29,7 +29,10 @@ ADR-0014（2026-11-02）以「产品要开源」为前提，把计费/配额/订
 - `apps/server/src/billing.ts`：`GET /api/billing/checkout`（302 → Dodo 托管收银台，
   未配置 fail closed）、`POST /api/billing/webhook`（Standard Webhooks 验签：三头 +
   `{id}.{timestamp}.{rawBody}` HMAC-SHA256 + `whsec_` 解码 + 5 分钟防重放 + `webhook-id`
-  幂等）、`GET /api/billing/entitlements`（按邮箱查权益，CLI 配额判定的数据源）。
+  幂等）、`GET /api/billing/entitlements`（Better Auth Bearer 会话鉴权，email 只从会话取，
+  CLI 配额判定的数据源）。
+- `apps/cli/src/plugin/mod.rs` 的 `entitlement` 闸门：只拒不放，Free 档按 24 小时任务数收紧；
+  `GET /v1/billing/checkout` 只回托管页的 https 跳转地址（不跟随重定向、不代收），打开外链由宿主做。
 - D1：`billing_orders`（`webhook_id` 主键幂等）+ `billing_entitlements`（email 主键）。
 - 配置：`DODO_CHECKOUT_URL` / `DODO_PLAN` 走 wrangler vars；`DODO_WEBHOOK_SECRET` 走
   `wrangler secret put`。事件白名单：`payment.succeeded` / `subscription.active` → active，
@@ -40,7 +43,8 @@ ADR-0014（2026-11-02）以「产品要开源」为前提，把计费/配额/订
 **成立**：支付闭环不依赖任何私有仓库；D1 即权益真源；通道凭证只在 Cloudflare 侧。
 
 **代价**：邮箱对齐意味着用户必须用同一邮箱注册与付款（付错邮箱要人工对账）；
-`/api/billing/entitlements` 目前轻校验（待 CLI 配额闸门开工换票据鉴权）；
+权益查询必须有有效会话，无会话或查询失败时 CLI 按 Free 收紧（离线本地路径不设限）；
+权益缓存 5 分钟，打开收银台会清缓存以便付款后重新读取。
 **未完成**：Dodo 商户账户 / 产品与 Payment Link 创建、`wrangler secret put`、真实支付
 联调——需要账号凭据，人工步骤。
 

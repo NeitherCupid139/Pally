@@ -17,6 +17,8 @@
 //   GET  /v1/browser/status | /v1/browser/sessions   （agent-browser 观察面，ADR-0027）
 //   GET  /v1/desktop/status | /v1/desktop/sessions   （agent-desktop 观察面，ADR-0030）
 //   GET  /v1/plugins
+//   GET  /v1/billing/checkout   （只回 Dodo 托管收银台的 https 跳转地址，不代收）
+//   POST /v1/teach/start | /v1/teach/stop   （演示录制 → 技能草稿，ADR-0029）
 //   GET  /v1/resources
 //   GET  /v1/deliverables
 //   GET  /v1/approval/list   POST /v1/approval/decide

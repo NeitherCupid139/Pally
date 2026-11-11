@@ -471,7 +471,7 @@ apps/mobile/scripts/drill-signing.sh
 
 上线（或对外提供 Self-hosted 指引）前逐项确认；未打勾项不得对外宣传为「已具备」。
 
-- [ ] **本地 API 仅 loopback**：`Config::validate_bind` 白名单只允许 `127.0.0.0/8`、`::1`、`localhost`（UDS 路径保留），`--bind` 覆盖后再校验；安全扫描确认无公网监听（NFR-SEC-1）。UDS 未实现（`API_SPEC.md` §2）。
+- [ ] **本地 API 仅 loopback**：`Config::validate_bind` 白名单只允许 `127.0.0.0/8`、`::1`、`localhost`（UDS 路径以 `/` 开头时额外起 0600 socket 转发到 loopback TCP），`--bind` 覆盖后再校验；安全扫描确认无公网监听（NFR-SEC-1，见 `API_SPEC.md` §2）。
 - [ ] **不存模型 Key**：server / Relay 不存模型 Key；Key 只在本地 OS Keychain（`PRD.md` §6.1）。
 - [ ] **不默认存会话正文**：事件/审计**不含正文与密钥**；`log_body` 默认关（NFR-PRIV-1）。
 - [ ] **原生专用接口**：`approval.*` / `secret.*` / `device.*` / `model.import.apply` 只接受带 `x-pally-native: 1` 头的请求；

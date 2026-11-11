@@ -20,7 +20,7 @@
 | 模型推理 | 用户（BYOK，自带 Key） | tokens × provider 单价 | 用量已记账（`usage_records`），单价由用户配置 → 可估算 |
 | 本机运行时（CLI / 桌面 / iOS） | 用户 | 设备成本 | 自托管，无按量计费 |
 | 中转层（Workers + D1 + DO） | 托管方（Managed）或用户（Self-hosted） | 请求数 × 帧大小 × 时长 | 吞吐/延迟有本地实测（§3）；真云 Relay 在跑（`DEPLOYMENT.md` §5.1），Cloudflare 侧账单未导出，计费周期未跑满 → **账单未验** |
-| 推送（APNs 等） | 托管方 | 推送量 | 未实现：`proactive` 流水线止于建议与审计，无 APNs / 系统推送接线 |
+| 推送（APNs 等） | 托管方 | 推送量 | APNs 远端推送未实现；本机通知中心投递已接（通知 feed → 原生投递 → ack） |
 
 ## 2. 模型成本：用量 × 单价（可复算）
 

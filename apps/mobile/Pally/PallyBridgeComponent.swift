@@ -1,5 +1,6 @@
 import NativeShell
 import UIKit
+import UserNotifications
 
 /// 宿主桥组件（P0.9 联调）—— TSX 模块与 `pally` CLI 之间唯一的通道。
 ///
@@ -21,6 +22,11 @@ final class PallyBridgeComponent: NSObject, NshComponent {
     private var polling = false
     /// 本次登录的验证地址（浏览器关掉后「重新打开」用）。
     private var loginURL: URL?
+    /// 应用内画中画浮层（按需创建；内部自带 1s 帧轮询）。
+    private var browserPip: BrowserPipController?
+    private var deliveredNotifications = Set<String>()
+    private var deliveringNotifications = false
+    private var notificationPrimed = false
 
     var view: UIView { container }
 
@@ -32,6 +38,10 @@ final class PallyBridgeComponent: NSObject, NshComponent {
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             self?.poll()
         }
+        // 观察面独立于面板开关先跑：模块要先收到 browserSessions 才知道有哪些
+        // 会话可以画中画，否则永远等不到 browserPip 意图。
+        browserPip = BrowserPipController(ctx: ctx, host: { [weak self] in self?.container })
+        browserPip?.sync(want: [])
     }
 
     func setProp(_ name: String, _ value: Any?) {
@@ -375,6 +385,12 @@ final class PallyBridgeComponent: NSObject, NshComponent {
                 "skills.save": ("POST", "v1/skills/save"),
                 "skills.remove": ("POST", "v1/skills/remove"),
                 "skills.toggle": ("POST", "v1/skills/toggle"),
+                "browser.status": ("GET", "v1/browser/status"),
+                "desktop.status": ("GET", "v1/desktop/status"),
+                "asr.status": ("GET", "v1/asr/status"),
+                "asr.config": ("POST", "v1/asr/config"),
+                "asr.key.set": ("POST", "v1/asr/key/set"),
+                "asr.key.clear": ("POST", "v1/asr/key/clear"),
             ]
             guard let (method, path) = mapping[op] else {
                 emitSettings(["ok": false, "requestId": requestId, "error": "未知的设置操作：\(op)"])
@@ -389,6 +405,97 @@ final class PallyBridgeComponent: NSObject, NshComponent {
                     self.emitSettings(["ok": true, "requestId": requestId, "data": data])
                 }
             }
+        case "modelProfiles":
+            IPCClient.shared.modelProfiles { [weak self] result in
+                guard let self else { return }
+                switch result {
+                case .failure:
+                    DispatchQueue.main.async { [weak self] in
+                        self?.ctx.emit("modelProfiles", "null")
+                    }
+                case .success(let data):
+                    self.emitJSON("modelProfiles", data)
+                }
+            }
+        case "usageDaily":
+            let botId = args?["botId"] as? String ?? ""
+            let days = (args?["days"] as? NSNumber)?.intValue ?? 105
+            IPCClient.shared.usageDaily(botId: botId, days: days) { [weak self] result in
+                guard let self else { return }
+                var payload: [String: Any] = ["ok": false, "botId": botId]
+                switch result {
+                case .failure(let e):
+                    payload["error"] = e.message
+                case .success(let data):
+                    payload["ok"] = true
+                    payload["data"] = data
+                }
+                self.emitJSON("usageDaily", payload)
+            }
+        case "soulGet", "soulSet":
+            let botId = args?["botId"] as? String ?? ""
+            guard !botId.isEmpty else {
+                emitJSON("soulResult", ["ok": false, "botId": botId, "error": "缺少 botId"])
+                return
+            }
+            let done: (Bool, Any, String?) -> Void = { [weak self] ok, content, error in
+                var payload: [String: Any] = ["ok": ok, "botId": botId, "content": content]
+                if let error { payload["error"] = error }
+                self?.emitJSON("soulResult", payload)
+            }
+            if name == "soulSet" {
+                let content = args?["content"] as? String ?? ""
+                IPCClient.shared.soulSet(botId: botId, content: content) { result in
+                    switch result {
+                    case .success: done(true, NSNull(), nil)
+                    case .failure(let e): done(false, NSNull(), e.message)
+                    }
+                }
+            } else {
+                IPCClient.shared.soulGet(botId: botId) { result in
+                    switch result {
+                    case .success(let content): done(true, content, nil)
+                    case .failure(let e): done(false, NSNull(), e.message)
+                    }
+                }
+            }
+        case "openExternal":
+            let allowed: Set<String> = [
+                "https", "message", "music", "ical", "x-apple-reminderkit", "notes",
+                "photos-redirect",
+            ]
+            guard let raw = args?["url"] as? String,
+                  let comps = URLComponents(string: raw),
+                  let scheme = comps.scheme?.lowercased(),
+                  allowed.contains(scheme),
+                  comps.user == nil,
+                  comps.password == nil,
+                  let url = comps.url
+            else {
+                NSLog("pally: openExternal 拒绝不合规外链")
+                return
+            }
+            DispatchQueue.main.async {
+                UIApplication.shared.open(url, options: [:], completionHandler: nil)
+            }
+        case "voiceStart":
+            VoiceController.shared.start { [weak self] payload in
+                self?.emitJSON("voiceResult", payload)
+            }
+        case "voiceStop":
+            VoiceController.shared.stop()
+        case "browserPip":
+            var want: [(String, String)] = []
+            for row in (args?["sessions"] as? [[String: Any]] ?? []) {
+                guard let session = row["name"] as? String else { continue }
+                want.append((session, row["label"] as? String ?? ""))
+            }
+            if browserPip == nil {
+                browserPip = BrowserPipController(ctx: ctx, host: { [weak self] in self?.container })
+            }
+            browserPip?.sync(want: want)
+        case "billingCheckout", "teachStart", "teachStop":
+            PallyBridgeBillingTeach.handle(name, ctx: ctx)
         default:
             NSLog("pally: 未知桥命令 \(name)（UI 与壳不一致）")
         }
@@ -433,6 +540,50 @@ final class PallyBridgeComponent: NSObject, NshComponent {
         guard let data = try? JSONSerialization.data(withJSONObject: payload),
               let json = String(data: data, encoding: .utf8) else { return }
         ctx.emit("settingsResult", json)
+    }
+
+    /// 任意 JSON 值发一帧（主线程 emit）。
+    private func emitJSON(_ event: String, _ value: Any) {
+        guard let data = try? JSONSerialization.data(withJSONObject: value),
+              let json = String(data: data, encoding: .utf8) else { return }
+        DispatchQueue.main.async { [weak self] in self?.ctx.emit(event, json) }
+    }
+
+    /// 通知 feed：待投递行 → 本地通知 → ack。首轮不补发历史（与桌面桥同口径）。
+    private func deliverNotifications() {
+        guard notificationPrimed else {
+            notificationPrimed = true
+            return
+        }
+        guard !deliveringNotifications else { return }
+        deliveringNotifications = true
+        IPCClient.shared.pendingNotifications { [weak self] result in
+            guard let self else { return }
+            self.deliveringNotifications = false
+            guard case .success(let rows) = result else { return }
+            let fresh = rows.filter { row in
+                guard let id = row["id"] as? String else { return false }
+                return !self.deliveredNotifications.contains(id)
+            }
+            guard !fresh.isEmpty else { return }
+            let ids = fresh.compactMap { $0["id"] as? String }
+            self.deliveredNotifications.formUnion(ids)
+            let center = UNUserNotificationCenter.current()
+            center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+                guard granted else { return }
+                for row in fresh {
+                    let content = UNMutableNotificationContent()
+                    content.title = row["title"] as? String ?? "Pally"
+                    content.body = row["body"] as? String ?? ""
+                    center.add(UNNotificationRequest(
+                        identifier: row["id"] as? String ?? UUID().uuidString,
+                        content: content,
+                        trigger: nil
+                    ))
+                }
+                IPCClient.shared.ackNotifications(ids: ids) { _ in }
+            }
+        }
     }
 
     /// 预览文件的四道校验：绝对路径 → canonicalize 后落在 `work_dir` 内 →
@@ -551,6 +702,7 @@ final class PallyBridgeComponent: NSObject, NshComponent {
             guard let self else { return }
             self.polling = false
             if case .success(let json) = result {
+                self.deliverNotifications()
                 // health 连接器不是 CLI 的数据源（HealthKit 在本壳），把它的真实
                 // 连接态（HealthSync 标记）注进快照的 connectors 段，模块重启后
                 // 也能看到正确状态。解析失败就原样透传。

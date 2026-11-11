@@ -33,7 +33,7 @@
 - 模块能力面不变（无 webview、无 loopback、`host-capabilities.json` 不动）；画中画窗无输入通道（与 ADR-0029 同款红线）。
 - AX / 屏幕录制权限属于 agent-desktop 与 macOS 的要求：CLI 只**诚实探测呈现**（`status --json` 宽松解析；解析不到 = null），不代办授权。
 - v1 简化：同时只截「最近活跃目标」一个桌面画面（agent 在多 app 间切换时帧跟着走）；多目标并发截屏留到有真实需求时再做。
-- iOS 无桥透传（既有余项）。
+- iOS 的 `browserSessions` 事件合并桌面观察面会话（与桌面桥同形）。
 
 ## 后果
 

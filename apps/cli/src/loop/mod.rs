@@ -29,22 +29,6 @@ pub mod mcp_adapter {
     pub use rpi_mcp_adapter::*;
 }
 
-/// 供流式服务 / 会话订阅使用的 rpi-server 重新导出。
-pub mod server {
-    pub use rpi_server::*;
-}
-
-/// rpi 生态扩展插件统一标识与引出（复用优先铁律：生态已实现的能力一律直接复用）。
-pub mod plugins {
-    pub use rpi_ask_user as ask_user;
-    pub use rpi_goal as goal;
-    pub use rpi_plan_mode as plan_mode;
-    pub use rpi_subagents as subagents;
-    pub use rpi_todo as todo;
-    pub use rpi_webfetch as webfetch;
-    pub use rpi_websearch as websearch;
-}
-
 /// 扫描并加载插件目录（`.dylib` / `.so`），将生态插件工具转换为我方的 [`ToolRunner`]。
 ///
 /// 生命周期关键：适配器必须持有**本次加载会话**的 `PluginKeepalive`（它拥有
@@ -74,6 +58,14 @@ pub fn load_extension_tools(plugins_dir: &std::path::Path) -> Vec<Arc<dyn ToolRu
             Arc::clone(&keepalive),
         ));
         runners.push(wrap_builtin(adapter));
+    }
+    if !runners.is_empty() {
+        let names = runners
+            .iter()
+            .map(|r| r.name().to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        tracing::info!(target: "pally::plugin", count = runners.len(), tools = %names, "已从插件目录加载扩展工具");
     }
     runners
 }
@@ -425,6 +417,92 @@ pub async fn complete_once(
         return Err(Error::agent("模型未返回任何文本"));
     }
     Ok(text)
+}
+
+/// 估算历史 transcript 的上下文 token（rpi-harness compaction 的估算原语：
+/// 优先用最后一条带 usage 的 assistant 消息，否则逐条文本估算）。
+pub fn estimate_history_tokens(history: &[(String, String)]) -> i64 {
+    let now = chrono::Utc::now().timestamp_millis();
+    let msgs: Vec<rpi_agent::message::AgentMessage> = history
+        .iter()
+        .map(|(role, text)| match role.as_str() {
+            "assistant" => {
+                // 估算占位（api/provider/model 不参与估算，只撑结构）。
+                let mut a = rpi_ai::types::AssistantMessage::empty(
+                    rpi_ai::types::Api::AnthropicMessages,
+                    "pally",
+                    "estimate",
+                    now,
+                );
+                a.content.push(rpi_ai::types::Content::text(text));
+                rpi_agent::message::AgentMessage::Assistant(Box::new(a))
+            }
+            _ => rpi_agent::message::AgentMessage::User(rpi_ai::types::UserMessage::new(
+                text.clone(),
+                now,
+            )),
+        })
+        .collect();
+    rpi_harness::compaction::estimate_context_tokens(&msgs).tokens
+}
+
+/// 上下文窗口缺省口径：ModelDescriptor 不带窗口字段，按主流模型下限取 128k；
+/// 超窗模型会误触发一次压缩（结果只是更省，不出错），小窗模型靠
+/// DEFAULT_COMPACTION_SETTINGS 的 16k reserve 兜底。
+pub const DEFAULT_CONTEXT_WINDOW_TOKENS: i64 = 128_000;
+
+/// 续跑前的历史压缩：超过压缩阈值时把较早部分摘要成一段，最近 12 条保留原文。
+/// 判定与 token 估算用 rpi-harness compaction 原语；摘要走 [`complete_once`]。
+/// 摘要失败 / faux 离线由调用方跳过——**宁可膨胀，不可丢上下文**。
+/// shortcut: 只做「首段摘要 + 尾段原文」单级压缩；harness 的 Entry 级
+/// Compaction 树（虚拟 retained tail、多次滚动压缩）需要迁移 session 格式，
+/// 会话树重构时再上。
+pub async fn compact_history_if_needed(
+    history: Vec<(String, String)>,
+    provider: &ModelProvider,
+    model: &ModelDescriptor,
+    context_window: i64,
+) -> Vec<(String, String)> {
+    use rpi_harness::compaction::{should_compact, DEFAULT_COMPACTION_SETTINGS};
+    // 太短不值得一次模型调用；assistant 空会话也没意义。
+    if history.len() < 20 {
+        return history;
+    }
+    let tokens = estimate_history_tokens(&history);
+    if !should_compact(tokens, context_window, &DEFAULT_COMPACTION_SETTINGS) {
+        return history;
+    }
+    let cut = history.len().saturating_sub(12).max(1);
+    let transcript = history[..cut]
+        .iter()
+        .map(|(r, t)| format!("{r}: {}", crate::util::truncate(t, 2000)))
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let prompt = format!(
+        "把下面这段与用户的对话历史压缩成要点摘要，供后续对话作为上下文。必须保留：\
+任务目标与背景、用户表达的偏好与决定、已完成与未完成的事项、关键参数（路径 / id / 数字）。\
+不要寒暄评论，直接输出摘要正文（500 字内）。\n\n{transcript}"
+    );
+    match complete_once(provider, model, "", &prompt).await {
+        Ok(summary) if !summary.trim().is_empty() => {
+            let mut out = vec![(
+                "user".to_string(),
+                format!(
+                    "（此前对话的压缩摘要，原文已归档在 session）\n{}",
+                    summary.trim()
+                ),
+            )];
+            out.extend_from_slice(&history[cut..]);
+            tracing::info!(
+                target: "pally::runtime",
+                before = tokens,
+                after = estimate_history_tokens(&out),
+                "续跑历史已压缩"
+            );
+            out
+        }
+        _ => history,
+    }
 }
 
 /// 续跑上下文：把**历史 transcript + 新消息**作为初始对话喂给 agent，
@@ -900,4 +978,47 @@ pub fn provider_from_spec(
         ),
     };
     Ok(provider)
+}
+
+#[cfg(test)]
+mod compaction_tests {
+    use super::*;
+
+    fn filler(n: usize) -> Vec<(String, String)> {
+        (0..n)
+            .map(|i| {
+                if i % 2 == 0 {
+                    (
+                        "user".into(),
+                        format!("第 {i} 轮：请帮我整理这个目录里的文件并写一份摘要报告"),
+                    )
+                } else {
+                    (
+                        "assistant".into(),
+                        format!("第 {i} 轮完成：已整理 {i} 个文件，摘要要点如下（长文本填充）……"),
+                    )
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn estimate_grows_with_history_and_counts_both_roles() {
+        let h = filler(10);
+        let small = estimate_history_tokens(&h);
+        let big = estimate_history_tokens(&filler(40));
+        assert!(small > 0);
+        assert!(big > small * 2);
+    }
+
+    #[tokio::test]
+    async fn short_or_small_history_is_returned_untouched() {
+        let faux = FauxProvider::new(FauxScript::new());
+        let model = faux.default_model().clone();
+        let provider: ModelProvider = faux;
+        // <20 条直接原样返回（不调模型）。
+        let h = filler(10);
+        let out = compact_history_if_needed(h.clone(), &provider, &model, 128_000).await;
+        assert_eq!(out.len(), h.len());
+    }
 }

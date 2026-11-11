@@ -342,11 +342,9 @@ const MIGRATIONS: &[&str] = &[
     "#,
     // v21：助理长期记忆（用户级，跨助理共享）。记忆是模型在对话里主动存下的
     // 事实 / 偏好（内容由 AGENT_RULES 引导，不是对话正文落库）；哪次任务存的
-    // 由任务事件（工具调用带 args）溯源，表里不重复存。检索用 LIKE 子串——
-    // FTS5 unicode61 把连续中文当整句一个 token，中文查不回；个人记忆库
-    // （千条内）LIKE 全表扫描无感。
-    // shortcut: LIKE 子串 + 不分助理域；记忆量大或需要按助理隔离时再上
-    // FTS5 trigram / bot 列。
+    // 由任务事件（工具调用带 args）溯源，表里不重复存。检索当时用 LIKE 子串
+    // （unicode61 把连续中文当整句一个 token，中文查不回）；v23 已上 FTS5
+    // trigram，LIKE 保留为短查询回落。
     r#"
     CREATE TABLE IF NOT EXISTS memories (
         id         TEXT PRIMARY KEY,
@@ -364,6 +362,41 @@ const MIGRATIONS: &[&str] = &[
         content    TEXT NOT NULL,
         updated_at INTEGER NOT NULL
     );
+    "#,
+    // v23：长期记忆全文索引。FTS5 trigram（SQLite 自带，零外部依赖）：unicode61
+    // 把连续中文当整句一个 token、中文查不回，trigram 按 3 字滑窗切 token，
+    // 中文 ≥3 字子串全命中；<3 字查询在 memory_search 内回落 LIKE。external
+    // content 表 + 三条触发器与 memories 同步，迁移内回填存量。分词级匹配与
+    // 拼音（libsimple）等记忆量或检索噪声成为实际问题再上。
+    r#"
+    CREATE VIRTUAL TABLE memories_fts USING fts5(
+        content,
+        content='memories',
+        content_rowid='rowid',
+        tokenize='trigram'
+    );
+    INSERT INTO memories_fts(rowid, content) SELECT rowid, content FROM memories;
+    CREATE TRIGGER memories_ai AFTER INSERT ON memories BEGIN
+        INSERT INTO memories_fts(rowid, content) VALUES (new.rowid, new.content);
+    END;
+    CREATE TRIGGER memories_ad AFTER DELETE ON memories BEGIN
+        INSERT INTO memories_fts(memories_fts, rowid, content)
+            VALUES ('delete', old.rowid, old.content);
+    END;
+    CREATE TRIGGER memories_au AFTER UPDATE ON memories BEGIN
+        INSERT INTO memories_fts(memories_fts, rowid, content)
+            VALUES ('delete', old.rowid, old.content);
+        INSERT INTO memories_fts(rowid, content) VALUES (new.rowid, new.content);
+    END;
+    "#,
+    // v24：记忆治理三列（双时态极简版——入库 / 刷新时刻已由 created_at /
+    // updated_at 承担，这里只补事实有效期与消费侧元数据）。importance 暂只
+    // 落库不参与排序；last_accessed 由注入消费时 touch；invalid_at 行保留供
+    // 审计，检索与注入不再返回。
+    r#"
+    ALTER TABLE memories ADD COLUMN importance INTEGER NOT NULL DEFAULT 5;
+    ALTER TABLE memories ADD COLUMN last_accessed INTEGER;
+    ALTER TABLE memories ADD COLUMN invalid_at INTEGER;
     "#,
 ];
 
@@ -499,6 +532,17 @@ impl Store {
             Ok(conn.query_row(
                 "SELECT COUNT(*) FROM suggestions WHERE created_at >= ?1",
                 [since_ms],
+                |r| r.get::<_, i64>(0),
+            )? as u32)
+        })
+    }
+
+    /// 同上，但按来源前缀数（如 `reflection` 命中 `reflection:soul` / `reflection:memory`）。
+    pub fn recent_suggestion_count_source(&self, source: &str, since_ms: i64) -> Result<u32> {
+        self.with(|conn| {
+            Ok(conn.query_row(
+                "SELECT COUNT(*) FROM suggestions WHERE source LIKE ?1 || '%' AND created_at >= ?2",
+                rusqlite::params![source, since_ms],
                 |r| r.get::<_, i64>(0),
             )? as u32)
         })
@@ -700,6 +744,28 @@ pub struct MemoryRow {
     pub content: String,
     pub created_at: i64,
     pub updated_at: i64,
+}
+
+/// 扫描用内部行（`MemoryRow` + 排序用的 `importance`）。
+struct ScanRow {
+    row: MemoryRow,
+    importance: i64,
+}
+
+/// 检索命中即刷新 `last_accessed`（消费痕迹；失败静默——属元数据非业务数据）。
+fn touch_last_accessed(conn: &Connection, rows: &[MemoryRow]) {
+    let ids: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
+    touch_last_accessed_ids(conn, &ids);
+}
+
+fn touch_last_accessed_ids(conn: &Connection, ids: &[String]) {
+    let now = crate::util::now_ms();
+    for id in ids {
+        let _ = conn.execute(
+            "UPDATE memories SET last_accessed = ?2 WHERE id = ?1",
+            params![id, now],
+        );
+    }
 }
 
 /// 用量汇总行（`usage_summary`）：按 provider+model 聚合。
@@ -2361,24 +2427,55 @@ impl Store {
         })
     }
 
-    /// 按子串检索记忆（LIKE；`%`/`_`/`\` 已转义），空查询 = 取最近的。
-    /// 命中按 `updated_at` 降序——最近被 reaffirm 的排前。
+    /// 检索记忆：≥3 字查询走 FTS5 trigram（中文子串命中，bm25 相关度排序），
+    /// 短查询与 FTS 零命中回落 LIKE 子串（`%`/`_`/`\` 已转义），空查询 = 取
+    /// 最近的。命中按相关度 / `updated_at` 降序。
     pub fn memory_search(&self, query: &str, limit: u32) -> Result<Vec<MemoryRow>> {
         let q = query.trim();
-        let pattern = format!(
-            "%{}%",
-            q.replace('\\', "\\\\")
-                .replace('%', "\\%")
-                .replace('_', "\\_")
-        );
         self.with(|conn| {
+            let limit = limit.clamp(1, 50);
+            // FTS 查询串整体按短语引起来（内部引号翻倍），无语法注入面；
+            // trigram 对 ≥3 字查询是子串语义，零命中时回落 LIKE 兜住短词。
+            if q.chars().count() >= 3 {
+                let phrase = format!("\"{}\"", q.replace('"', "\"\""));
+                if let Ok(mut stmt) = conn.prepare(
+                    "SELECT m.id, m.content, m.created_at, m.updated_at
+                     FROM memories m JOIN memories_fts ON memories_fts.rowid = m.rowid
+                     WHERE memories_fts MATCH ?1 AND m.invalid_at IS NULL
+                     ORDER BY bm25(memories_fts)
+                     LIMIT ?2",
+                ) {
+                    let rows = stmt
+                        .query_map(params![phrase, limit], |r| {
+                            Ok(MemoryRow {
+                                id: r.get(0)?,
+                                content: r.get(1)?,
+                                created_at: r.get(2)?,
+                                updated_at: r.get(3)?,
+                            })
+                        })
+                        .and_then(|it| it.collect::<std::result::Result<Vec<_>, _>>());
+                    if let Ok(rows) = rows {
+                        if !rows.is_empty() {
+                            touch_last_accessed(conn, &rows);
+                            return Ok(rows);
+                        }
+                    }
+                }
+            }
+            let pattern = format!(
+                "%{}%",
+                q.replace('\\', "\\\\")
+                    .replace('%', "\\%")
+                    .replace('_', "\\_")
+            );
             let mut stmt = conn.prepare(
                 "SELECT id, content, created_at, updated_at
-                 FROM memories WHERE content LIKE ?1 ESCAPE '\\'
+                 FROM memories WHERE content LIKE ?1 ESCAPE '\\' AND invalid_at IS NULL
                  ORDER BY updated_at DESC LIMIT ?2",
             )?;
             let rows = stmt
-                .query_map(params![pattern, limit.clamp(1, 50)], |r| {
+                .query_map(params![pattern, limit], |r| {
                     Ok(MemoryRow {
                         id: r.get(0)?,
                         content: r.get(1)?,
@@ -2387,6 +2484,7 @@ impl Store {
                     })
                 })?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
+            touch_last_accessed(conn, &rows);
             Ok(rows)
         })
     }
@@ -2397,6 +2495,73 @@ impl Store {
             let n = conn.execute("DELETE FROM memories WHERE id = ?1", params![id])?;
             Ok(n > 0)
         })
+    }
+
+    /// 把一条记忆标记为失效（双时态 `invalid_at`）：行保留供审计，检索与
+    /// 注入不再返回。提案采纳流的「这条过时了」动作走这里。
+    pub fn memory_invalidate(&self, id: &str) -> Result<bool> {
+        self.with(|conn| {
+            let n = conn.execute(
+                "UPDATE memories SET invalid_at = ?2 WHERE id = ?1 AND invalid_at IS NULL",
+                params![id, crate::util::now_ms()],
+            )?;
+            Ok(n > 0)
+        })
+    }
+
+    /// 自动注入用的多词扫描：任一词条命中即入选，按命中词数、`importance`、
+    /// `updated_at` 排序；失效行不参与。不走 FTS——中文无分词、长句拆不出
+    /// 可靠短语，千条内全量子串扫描无感；记忆上万再换 FTS OR。
+    pub fn memory_scan_terms(&self, terms: &[String], limit: u32) -> Result<Vec<MemoryRow>> {
+        let terms: Vec<String> = terms
+            .iter()
+            .map(|t| t.trim().to_lowercase())
+            .filter(|t| !t.is_empty())
+            .collect();
+        if terms.is_empty() {
+            return Ok(Vec::new());
+        }
+        let rows = self.with(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT id, content, created_at, updated_at, importance FROM memories
+                 WHERE invalid_at IS NULL",
+            )?;
+            let rows = stmt
+                .query_map([], |r| {
+                    Ok(ScanRow {
+                        row: MemoryRow {
+                            id: r.get(0)?,
+                            content: r.get(1)?,
+                            created_at: r.get(2)?,
+                            updated_at: r.get(3)?,
+                        },
+                        importance: r.get(4)?,
+                    })
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })?;
+        let mut scored: Vec<(usize, ScanRow)> = rows
+            .into_iter()
+            .filter_map(|sr| {
+                let hay = sr.row.content.to_lowercase();
+                let hits = terms.iter().filter(|t| hay.contains(t.as_str())).count();
+                (hits > 0).then_some((hits, sr))
+            })
+            .collect();
+        scored.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then(b.1.importance.cmp(&a.1.importance))
+                .then(b.1.row.updated_at.cmp(&a.1.row.updated_at))
+        });
+        scored.truncate(limit.clamp(1, 50) as usize);
+        let picked: Vec<MemoryRow> = scored.into_iter().map(|(_, sr)| sr.row).collect();
+        let ids: Vec<String> = picked.iter().map(|r| r.id.clone()).collect();
+        let _ = self.with(|conn| {
+            touch_last_accessed_ids(conn, &ids);
+            Ok::<(), Error>(())
+        });
+        Ok(picked)
     }
 
     // ---------- 助理 Soul（v22：按助理人格底稿）----------
@@ -2432,6 +2597,9 @@ impl Store {
         })
     }
 
+    /// Soul 条目长度上限（字符）：blob 注入无裁剪，超限提示先用 replace 合并。
+    pub const SOUL_MAX_CHARS: usize = 4000;
+
     /// 往 Soul 追加一条自我调整（自进化写入口，`soul_note` 工具）。
     /// 无底稿时直接以该条起头。返回追加后的全文。
     pub fn soul_append(&self, bot_id: &str, note: &str) -> Result<String> {
@@ -2444,8 +2612,51 @@ impl Store {
             Some(c) => format!("{c}\n- {note}"),
             None => format!("- {note}"),
         };
+        self.guard_soul_size(&next)?;
         self.soul_set(bot_id, &next)?;
         Ok(next)
+    }
+
+    /// 原地替换一条自我调整（supersede 语义，OpenClaw USER.md 同款：偏好变化
+    /// 作废旧条目，不留互相矛盾的两条）。`old` 精确匹配现有条目全文。
+    pub fn soul_replace(&self, bot_id: &str, old: &str, new: &str) -> Result<String> {
+        let old = old.trim();
+        let new = new.trim();
+        if new.is_empty() {
+            return Err(Error::store("Soul 调整内容为空"));
+        }
+        let current = self
+            .soul_get(bot_id)?
+            .ok_or_else(|| Error::store("还没有 Soul 底稿，无可替换条目；直接追加即可"))?;
+        let needle = format!("- {old}");
+        let replaced = current
+            .lines()
+            .map(|line| {
+                if line.trim() == needle {
+                    format!("- {new}")
+                } else {
+                    line.to_string()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        if replaced == current {
+            return Err(Error::store(format!("没有找到要替换的条目：「{old}」")));
+        }
+        self.guard_soul_size(&replaced)?;
+        self.soul_set(bot_id, &replaced)?;
+        Ok(replaced)
+    }
+
+    /// 超长守门：注入无裁剪，超限拒绝写入并提示合并。
+    fn guard_soul_size(&self, content: &str) -> Result<()> {
+        if content.chars().count() > Self::SOUL_MAX_CHARS {
+            return Err(Error::store(format!(
+                "Soul 已超过 {} 字上限；请先用 replace 合并或精简旧条目",
+                Self::SOUL_MAX_CHARS
+            )));
+        }
+        Ok(())
     }
 
     // ---------- 模型 Profile（v19：每个助理可绑各自的模型）----------

@@ -323,7 +323,7 @@ sequenceDiagram
 
 ### 6.3 本地 API 暴露面
 
-- 默认**只监听 loopback**（UDS 是允许的另一形态；实现只做 loopback TCP，见 `API_SPEC.md` §2），不暴露公网。
+- 默认**只监听 loopback**（UDS 是允许的另一形态：以 `/` 开头的路径起 0600 socket 并转发到 loopback TCP，见 `API_SPEC.md` §2），不暴露公网。
 
 ### 6.4 连接状态与恢复
 
