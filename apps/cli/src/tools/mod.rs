@@ -141,6 +141,8 @@ impl Registry {
             "reminder_add" | "calendar_add" => Risk::R2,
             "mail_send" => Risk::R2, // 对外通信：与 BASE_RULES `mail.send` 同级
             "bash" => Risk::R2,      // 任意命令：与 BASE_RULES `shell.exec` 同级
++            // rpi 生态扩展（cdylib）：外部网络与子 agent R2；其余会话状态走默认 R1。
++            "websearch" | "webfetch" | "delegate_task" => Risk::R2,
             _ => Risk::R1,
         }
         .max(floor);
@@ -643,6 +645,10 @@ pub fn tool_action(tool: &str) -> String {
         // Soul 自我追加（P1.26）：本库人格底稿，R1 自动放行留审计。
         "soul_note" => "soul.write",
         "health_import" => "health.write",
++        // rpi 生态插件（cdylib 动态加载）：本地会话状态类；外部网络与子 agent 单独抬级。
++        "todo" | "goal" | "plan_mode_start" | "plan_mode_complete" | "ask_user" => "agent.state",
++        "websearch" | "webfetch" => "web.fetch",
++        "delegate_task" => "agent.delegate",
         // 外部 MCP 工具统一按一类判风险（宿主不知道它到底能干什么）。
         other if other.starts_with("mcp__") => "mcp.call",
         other => other,

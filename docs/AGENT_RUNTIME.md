@@ -203,9 +203,9 @@ flowchart TB
 
 生态扩展同样只在 `loop/` 内接入：
 
-- `rpi-extensions`：`load_extension_tools(<data_dir>/plugins)` 把动态插件工具包成 `ToolRunner`。
-- `rpi-todo`、`rpi-goal`、`rpi-plan-mode`、`rpi-ask-user`、`rpi-subagents`、`rpi-websearch`、`rpi-webfetch`：经 `engine::plugins` 子模块再导出。
-- `rpi-mcp-adapter`、`rpi-server`：经 `engine::mcp_adapter`、`engine::server` 子模块再导出，供上层使用。
++- `rpi-extensions`：`load_extension_tools(<data_dir>/plugins)` 把 cdylib 插件工具包成 `ToolRunner`。七个官方扩展随包内嵌——`apps/cli/build.rs` 构建期把 cdylib 经 `include_bytes!` 编进二进制，`builtin_plugins::ensure` 在加载前按版本戳解包到 `<data_dir>/plugins`（macOS 发布版开箱即用）；源码环境也可 `pally plugins --install` 按 registry 源码构建安装（ADR-0032）。
++- `rpi-todo`、`rpi-goal`、`rpi-plan-mode`、`rpi-ask-user`、`rpi-subagents`、`rpi-websearch`、`rpi-webfetch`：只以 cdylib 形态进 `<data_dir>/plugins`，不进核心依赖树；加载后工具名 `todo` / `goal` / `plan_mode_start` / `plan_mode_complete` / `ask_user` / `delegate_task` / `websearch` / `webfetch`。
++- `rpi-mcp-adapter`：经 `engine::mcp_adapter` 再导出，供 MCP 双传输接入（ADR-0031）；`rpi-server` 不接入。
 
 ### 5.2 隔离层 `loop/` 暴露的抽象
 
@@ -217,7 +217,7 @@ flowchart TB
 - `LoopEvent`：`Started` / `Delta` / `Message` / `ToolStarted` / `ToolFinished` / `Usage` / `Finished` / `Failed`；UI 与审计只认这个枚举。
 - `RunConfig`：一次运行所需的模型、provider、系统提示词、工具、观察者、取消 token。
 - `run`、`build_tool`、`wrap_builtin`、`builtin_toolset`、`load_extension_tools`、`offline_provider`、`provider_from_spec`、`stream_fn_for`、`user_text_message`。
-- `harness`、`env` 子模块：把 session 与文件系统所需的 `rpi` 类型集中再导出；`mcp_adapter`、`server`、`plugins` 子模块：集中再导出生态 crate。
++- `harness`、`env` 子模块：把 session 与文件系统所需的 `rpi` 类型集中再导出；`mcp_adapter` 子模块：再导出 MCP 适配器。扩展工具走 cdylib + `rpi-extensions`，不设 `plugins` 再导出。
 
 ### 5.3 事件翻译的一个关键点
 
@@ -238,7 +238,7 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 | 非 `loop/` 模块零 `rpi_*` 引用 | 成立 | 成立：全仓 `rpi_` 的代码引用只剩 `loop/`；`session/` 经 `engine::harness`、`model/` 经 `engine::ModelDescriptor` 取用 |
 | 移除后只需重写 `loop/` | 成立 | 成立：`loop/` 是唯一的 `rpi` 接缝 |
 
-结论：判定标准在代码层面成立。`engine::harness`、`engine::env`、`engine::mcp_adapter`、`engine::server`、`engine::plugins` 的再导出与 `ModelProvider` / `ModelDescriptor` 别名是维持该判定的接缝，新增 `rpi` 类型必须落在这里。
++结论：判定标准在代码层面成立。`engine::harness`、`engine::env`、`engine::mcp_adapter` 的再导出与 `ModelProvider` / `ModelDescriptor` 别名是维持该判定的接缝，新增 `rpi` 类型必须落在这里；生态扩展以 cdylib 加载，不产生新的 `rpi_*` 依赖（ADR-0032）。
 
 ### 5.5 系统提示词的运行时拼装与任务后反思
 
@@ -646,6 +646,7 @@ provider 选择、转写与流式会话都在 CLI（`apps/cli/src/asr/`）。本
 | 本机 API 限流 | 已实现：1 秒 120 次固定窗口、按 `x-pally-token` 分桶 | `api::server::rate_limit`、`PERMISSIONS.md` R-7 |
 | 本地 IPC 的 UDS 监听 | 已实现：`--bind` 给 `/` 开头路径时起 0600 socket 转发到 loopback TCP，`ipc.json` 带 `uds` 字段；宿主壳仍读 `addr` | `api::server::serve`、`API_SPEC.md` §2 |
 | MCP 双传输与能力消费 | 已实现：stdio / Streamable HTTP，`resources` / `prompts` 以工具进 Executor，`sampling` 明确回错（ADR-0031） | `apps/cli/src/mcp/`、`API_SPEC.md` §4 |
++| rpi 生态扩展（cdylib） | 已实现：七个官方插件随包内嵌（`build.rs` + `include_bytes!`，`builtin_plugins::ensure` 按版本戳自动解包，macOS），启动加载 8 个工具（`todo` / `goal` / `plan_mode_start` / `plan_mode_complete` / `ask_user` / `delegate_task` / `websearch` / `webfetch`）；源码环境也可 `pally plugins --install` | `apps/cli/build.rs`、`apps/cli/src/builtin_plugins.rs`、`apps/cli/src/loop/mod.rs`、`scripts/build-plugins.sh`；ADR-0032 |
 | Relay / `apps/server` 数据面 | 已实现（Cloudflare edition，真云已部署） | `docs/PROTOCOL.md`；`apps/server/src/tunnel.ts` |
 
 ### 13.2 实现边界（代码事实，不是承诺）

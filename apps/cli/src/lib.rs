@@ -13,6 +13,7 @@
 //! | [`tools`] | Tool Registry + ToolExecutor | 策略前置 + 幂等 + 审计 |
 //! | [`mcp`] | MCP 客户端（stdio JSON-RPC） | 外挂工具仍走 `tools` 的策略/幂等/审计 |
 //! | [`browser`] | agent-browser 观察面（会话发现 + 截屏流落盘） | 只观察不参与；操作全走 agent-browser 自己的 MCP server（R2 闸门） |
++//! | [`builtin_plugins`] | 官方 rpi 插件随包内嵌与按版本戳自动解包（ADR-0032） | 只 provisioning cdylib 到数据目录；加载仍走 [`engine`]，工具同路过 Executor |
 //! | [`desktop`] | agent-desktop 观察面（目标提取 + 逐帧截图落盘，ADR-0030） | 同上；目标来自 MCP 客户层瞬时通报（审计只存哈希，NFR-PRIV-1） |
 //! | [`skills`] | 全局技能指令包（`skills.json` + SKILL.md 目录） | 只拼提示词，不授予工具、不改策略 |
 //! | [`ext_import`] | 跨 agent skill / MCP 扫描与迁移 | scan 不含密钥值；只增不覆盖 |
@@ -36,6 +37,7 @@ pub mod api;
 pub mod approval;
 pub mod asr;
 pub mod browser;
++pub mod builtin_plugins;
 pub mod cli;
 pub mod config;
 pub mod connectors;
@@ -57,6 +59,7 @@ pub mod nat;
 pub mod plugin;
 pub mod policy;
 pub mod proactive;
++pub mod project;
 pub mod reconnect;
 pub mod reflection;
 pub mod relay_agent;

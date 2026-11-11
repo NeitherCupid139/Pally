@@ -379,8 +379,10 @@ impl Runtime {
             }),
             false,
         );
-        // 生态扩展插件（复用优先）：从 <data_dir>/plugins 加载现成插件
++        // 生态扩展插件（复用优先）：先把随包内嵌的官方插件解包到数据目录，
++        // 再从 <data_dir>/plugins 加载现成插件（ADR-0032）。
         let plugins_dir = config.data_dir.join("plugins");
++        crate::builtin_plugins::ensure(&plugins_dir);
         for runner in crate::engine::load_extension_tools(&plugins_dir) {
             reg.register(runner, true);
         }

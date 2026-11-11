@@ -416,10 +416,10 @@ impl Client {
 +                .json(&msg);
 +            for (k, v) in headers.iter() {
 +                req = req.header(k, v);
-            }
++            }
 +            if let Some(s) = current_session.as_deref() {
 +                req = req.header("Mcp-Session-Id", s);
-+            }
+            }
 +            let resp = req
 +                .send()
 +                .map_err(|e| Error::tool(&what, format!("MCP HTTP 请求失败：{e}")))?;

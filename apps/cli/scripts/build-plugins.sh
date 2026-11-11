@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
-# 构建生态插件 cdylib（websearch / webfetch 等 FFI 插件）到 dist/plugins/。
++# 构建 rpi 生态插件 cdylib，并安装到 pally 的数据目录。
 #
-# 背景：这些 crate 是 rpi-plugin-sdk FFI 插件（工具逻辑私有，只有 FFI 入口），
-# rlib 链接拿不到任何东西；正确的接入方式 = 编译产物（.dylib/.so）放进
-# `<data_dir>/plugins/`，由 pally 启动时的 load_extension_tools 载入（经
-# wrap_builtin → GuardedRunner 过策略 / 审计）。
++# 这些 crate 是 rpi-plugin-sdk 的 FFI 插件（工具逻辑在 cdylib 里），rlib 链接
++# 拿不到工具；pally 启动时从 <data_dir>/plugins 加载（loop::load_extension_tools）。
 #
-# 实现：把各插件 crate 的 registry 解包源码拷进 scratch workspace 当 member——
-# member 按其声明的 crate-type 全量编译，cdylib 产物拷到目标目录。
-#
-# 用法：./scripts/build-plugins.sh [输出目录]（默认 <repo>/dist/plugins）
++# 用法：
++#   ./scripts/build-plugins.sh                 # 安装到 ${PALLY_DATA_DIR:-$HOME/.pally}/plugins
++#   ./scripts/build-plugins.sh <输出目录>       # 安装到指定目录
++#   ./scripts/build-plugins.sh --dist          # 只输出到仓库 dist/plugins
++#   PALLY_OFFLINE=1 ./scripts/build-plugins.sh # 依赖已缓存时离线构建
 set -euo pipefail
 
 registry_src="${CARGO_REGISTRY_SRC:-$HOME/.cargo/registry/src}"
@@ -20,7 +19,17 @@ if [ "${#candidates[@]}" -ne 1 ]; then
 fi
 src_root="${candidates[0]}"
 
-out="${1:-$(dirname "$0")/../../dist/plugins}"
++# 与 ADR-0006 记录的生态扩展版本对齐；升级时整组同步并复核 ABI。
++plugins=(
++  rpi-todo-0.3.1
++  rpi-goal-0.2.1
++  rpi-plan-mode-0.2.1
++  rpi-ask-user-0.1.8
++  rpi-subagents-0.1.11
++  rpi-websearch-0.1.7
++  rpi-webfetch-0.1.7
++)
++
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
@@ -28,7 +37,10 @@ members=()
 targets=()
 for name_ver in rpi-websearch-0.1.7 rpi-webfetch-0.1.7; do
   src="$src_root/$name_ver"
-  [ -d "$src" ] || { echo "缺 $src（先 cargo fetch）" >&2; exit 1; }
++  [ -d "$src" ] || {
++    echo "缺 $src（先 cargo fetch，或核对 registry 里的插件版本）" >&2
++    exit 1
++  }
   cp -R "$src" "$tmp/$name_ver"
   chmod -R u+w "$tmp/$name_ver"
   members+=("\"$name_ver\"")
@@ -37,6 +49,10 @@ for name_ver in rpi-websearch-0.1.7 rpi-webfetch-0.1.7; do
   targets+=("$tmp/target/release/lib${lib_name}.dylib" "$tmp/target/release/lib${lib_name}.so")
 done
 
++# 临时 workspace 不继承仓库根的 [profile.release]，默认 release 不 strip：
++# 产物带着整张符号表（websearch/webfetch 各 ~4.3 MB，多半是符号与未裁剪的
++# HTTP/TLS 死代码）。这里对齐根 profile（strip + thin-LTO + 单 codegen unit），
++# 内嵌进 pally 的字节随之变小；strip 只去符号表，FFI 导出表保留，dlopen 不受影响。
 {
   printf '[workspace]\nmembers = [\n'
   for m in "${members[@]}"; do printf '  %s,\n' "$m"; done
@@ -54,7 +70,7 @@ for f in "${targets[@]}"; do
   found=1
 done
 if [ "$found" -eq 0 ]; then
-  echo "没有找到插件产物（检查依赖版本与平台）" >&2
++  echo "没有找到插件产物（检查依赖版本、target 与平台）" >&2
   exit 1
 fi
 echo "完成：$out"

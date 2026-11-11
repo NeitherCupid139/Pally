@@ -163,7 +163,7 @@ apps/cli/
 │   ├── ipc_client.rs   # 终端 → 运行中的 `pally serve` 的本机 IPC 客户端
 │   ├── e2e.rs          # 帧体端到端加密（Relay 只见密文）
 │   └── nat.rs          # NAT 映射行为探测（STUN）
-├── Cargo.toml          # 直接依赖 rpi-agent / rpi-ai / rpi-tools / rpi-harness / rpi-extensions 与生态扩展 crate
++├── Cargo.toml          # 直接依赖 rpi-agent / rpi-ai / rpi-tools / rpi-harness / rpi-extensions；生态扩展以 cdylib 安装
 └── Cargo.lock          # 提交入库（rpi-* 与全部依赖锁定）
 ```
 
@@ -507,7 +507,7 @@ flowchart TB
 
 | 编号 | 问题 | 影响 | 归属 |
 | --- | --- | --- | --- |
-| ARCH-Q2 | `rpi-*` 版本升级策略（核心 `rpi-agent` / `rpi-ai` / `rpi-tools` / `rpi-harness` / `rpi-extensions` 同版 `0.7.1`；生态扩展 crate 各自版本） | Agent Loop / 会话层 | ADR-0006 复核 |
++| ARCH-Q2 | `rpi-*` 版本升级策略（核心 `rpi-agent` / `rpi-ai` / `rpi-tools` / `rpi-harness` / `rpi-extensions` 同版 `0.7.1`；生态扩展以 cdylib 加载、ABI 4，不进依赖树） | Agent Loop / 会话层 | ADR-0006、ADR-0032 复核 |
 | ARCH-Q4 | 会话正文是否允许上云（默认不允许） | 隐私/体验 | 待产品决策 |
 
 结构问题的归属（决定写进对应 ADR，本文只留索引）：ARCH-Q1 → ADR-0007（首方模块 `nsh build` 内嵌，第三方签名包）；ARCH-Q3 → ADR-0010（Relay 迁 Rust 的 C1–C4 判据）；ARCH-Q5 → ADR-0009（DAG 准入归 Scheduler，Loop 只在准入后被调用）。

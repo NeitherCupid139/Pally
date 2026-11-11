@@ -3,7 +3,7 @@
 | 字段 | 值 |
 | --- | --- |
 | 编号 | ADR-0006 |
-| 状态 | 已采纳 |
++| 状态 | 被 ADR-0032 取代（生态扩展接入方式） |
 | 关联 | `PRD.md` §0-2、§4.2、§4.3；ADR-0002；`TECH_STACK.md` §1；`ARCHITECTURE.md` §1.1、§3；ADR-0014（产品级插件边界） |
 
 ## 背景
@@ -32,13 +32,13 @@
 | `rpi-harness` | Session 树、JSONL per-frame 持久化、compaction、崩溃恢复 | 崩溃后从最后提交帧恢复，**不重放整轮** |
 | `rpi-telemetry` | span/event 契约（默认 no-op，经 `rpi-ai` 传递依赖） | 埋点可选 |
 | `rpi-extensions` | 宿主侧插件加载器 + 异步跨 ABI 桥（`<data_dir>/plugins` 动态工具插件） | 动态工具插件与 agent 行为的统一接入点 |
-| `rpi-*` 官方扩展 | 规划模式（`rpi-plan-mode`）、目标（`rpi-goal`）、会话待办（`rpi-todo`）、提问（`rpi-ask-user`）、子 agent（`rpi-subagents`）、搜索抓取（`rpi-websearch` / `rpi-webfetch`）、MCP 适配（`rpi-mcp-adapter`）、流式服务（`rpi-server`） | **生态复用优先**：成熟能力直接引入，经 `wrap_builtin` 挂载策略，零自研负担 |
++| `rpi-*` 官方扩展 | 规划模式（`rpi-plan-mode`）、目标（`rpi-goal`）、会话待办（`rpi-todo`）、提问（`rpi-ask-user`）、子 agent（`rpi-subagents`）、搜索抓取（`rpi-websearch` / `rpi-webfetch`）、MCP 适配（`rpi-mcp-adapter`） | **生态复用优先**：七个工具扩展以 cdylib 安装到 `<data_dir>/plugins`、经 `rpi-extensions` 加载（ADR-0032）；MCP 适配仍以库形态接入；流式服务 `rpi-server` 不接入 |
 | `rpi-tui` / `rpi-cli` | 终端 UI 原语与上游 CLI 脚手架 | **不采用**：CLI 只有子命令用法，无 TUI，子命令自建 |
 
 `rpi-*` 的 API 只允许出现在 `src/loop/`（模块名 `engine`），由该模块统一适配；产品级/商业插件不走 `rpi-extensions`
 （走 ADR-0014 的编译期 crate 边界）。
 
-版本：基础 crate（`rpi-agent` / `rpi-ai` / `rpi-tools` / `rpi-harness` / `rpi-extensions` / `rpi-telemetry`）统一为 `0.7.1`，只能整体升级；`rpi-extensions` 经 `rpi-plugin-sdk 0.7.1` 加载插件，而生态扩展 crate 用的是 `rpi-plugin-sdk 0.3.20`（两者在依赖树里并存）。生态扩展 crate 各自独立版本（`rpi-todo` 0.3.1、`rpi-goal` 0.2.1、`rpi-plan-mode` 0.2.1、`rpi-ask-user` 0.1.8、`rpi-subagents` 0.1.11、`rpi-websearch` / `rpi-webfetch` 0.1.7、`rpi-mcp-adapter` 0.2.6、`rpi-server` 0.3.8），见根 `Cargo.lock`。
++版本：基础 crate（`rpi-agent` / `rpi-ai` / `rpi-tools` / `rpi-harness` / `rpi-extensions` / `rpi-telemetry`）统一为 `0.7.1`，只能整体升级；`rpi-extensions` 经 `rpi-plugin-sdk 0.7.1` 加载 cdylib，生态扩展产物由 `rpi-plugin-sdk 0.3.20` 构建，两侧 `RPI_PLUGIN_ABI_VERSION_UNIFIED` 同为 4。生态扩展 crate 不进 `apps/cli` 依赖树，版本为 `rpi-todo` 0.3.1、`rpi-goal` 0.2.1、`rpi-plan-mode` 0.2.1、`rpi-ask-user` 0.1.8、`rpi-subagents` 0.1.11、`rpi-websearch` / `rpi-webfetch` 0.1.7；`rpi-mcp-adapter` 0.2.6 仍以库形态接入，`rpi-server` 不接入（ADR-0032）。
 
 ### 必须自研的部分
 

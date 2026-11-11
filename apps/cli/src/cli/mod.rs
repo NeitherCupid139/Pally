@@ -183,7 +183,11 @@ enum Cmd {
     /// 打印 Typed Client API 契约（TS 侧类型来源）
     Contract,
     /// 已装插件一览（id / 版本 / 声明 / 挂点；开源发行版为空）
-    Plugins,
++    Plugins {
++        /// 构建并安装 rpi 生态扩展插件到 <data_dir>/plugins
++        #[arg(long)]
++        install: bool,
++    },
     /// 插件子命令透传：`pally x <plugin_id> <args…>`（ADR-0014）。
     /// 关掉本层的 --help/--version，好让它们原样透传给插件自己的命令树。
     #[command(disable_help_flag = true, disable_version_flag = true)]
@@ -227,7 +231,9 @@ async fn dispatch(cli: Cli, plugins: Vec<Box<dyn Plugin>>) -> Result<()> {
             Ok(())
         }
         Some(Cmd::Account { cmd }) => account::run(cfg, cmd).await,
-        Some(Cmd::Run { prompt, .. }) => commands::run::run_once(cfg, offline, &prompt).await,
++        Some(Cmd::Run {
++            prompt, project, ..
++        }) => commands::run::run_once(cfg, offline, &prompt, project.as_deref()).await,
         Some(Cmd::Task { cmd }) => task::run(cfg, cmd).await,
         Some(Cmd::Approval { cmd }) => approval::run(cfg, cmd).await,
         Some(Cmd::Audit { task_id, after }) => commands::audit::run(cfg, task_id, after).await,
@@ -254,8 +260,11 @@ async fn dispatch(cli: Cli, plugins: Vec<Box<dyn Plugin>>) -> Result<()> {
             commands::serve::print_contract();
             Ok(())
         }
-        Some(Cmd::Plugins) => {
-            commands::plugins::list(&plugin_set);
++        Some(Cmd::Plugins { install }) => {
++            if install {
++                commands::plugins::install_extensions(&cfg)?;
++            }
++            commands::plugins::list(&cfg, &plugin_set);
             Ok(())
         }
         Some(Cmd::X { id, args }) => {

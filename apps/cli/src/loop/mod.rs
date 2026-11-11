@@ -36,10 +36,28 @@ pub mod mcp_adapter {
 /// `load_dir` 返回的 `LoadedPlugin` 都会在本函数返回后卸载 cdylib——工具的
 /// 函数指针从此悬空，调用即 use-after-free。`load_session` 把 keepalive 与
 /// 快照一起交出来，正好是上游为这个用途设计的接口。
++/// 把加载器的告警接到 tracing：ABI 不匹配、坏插件、未接的注册槽位不再静默。
++struct TracingDiagnostics;
++
++impl rpi_extensions::PluginDiagnostics for TracingDiagnostics {
++    fn warn(&self, message: &str) {
++        tracing::warn!(target: "pally::extension", "{message}");
++    }
++
++    fn unsupported(&self, message: &str) {
++        tracing::info!(target: "pally::extension", "{message}");
++    }
++}
++
 pub fn load_extension_tools(plugins_dir: &std::path::Path) -> Vec<Arc<dyn ToolRunner>> {
     use rpi_extensions::{load_session, NullDiagnostics, PluginToolAdapter};
 
     if !plugins_dir.exists() {
++        tracing::debug!(
++            target: "pally::extension",
++            dir = %plugins_dir.display(),
++            "插件目录不存在，跳过扩展加载"
++        );
         return Vec::new();
     }
 
