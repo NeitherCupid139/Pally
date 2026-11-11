@@ -212,8 +212,8 @@ impl Server {
             .route("/v1/task/continue", post(task_continue))
             .route("/v1/task/session/clear", post(task_session_clear))
             .route("/v1/task/chat", post(task_chat))
-+            .route("/v1/chat/send", post(chat_send_handler))
-+            .route("/v1/chat/messages", get(chat_messages_handler))
+            .route("/v1/chat/send", post(chat_send_handler))
+            .route("/v1/chat/messages", get(chat_messages_handler))
             .route("/v1/task/resume", post(task_resume))
             .route("/v1/task/abandon", post(task_abandon))
             .route("/v1/task/dep", post(task_dep))
@@ -301,6 +301,14 @@ impl Server {
             .route("/v1/connector/connect", post(connector_connect))
             .route("/v1/connector/disconnect", post(connector_disconnect))
             .route("/v1/connector/health/sync", post(connector_health_sync))
+            .route("/v1/project/list", get(project_list))
+            .route("/v1/project/show", get(project_show))
+            .route("/v1/project/board", get(project_board))
+            .route("/v1/project/create", post(project_create))
+            .route("/v1/project/doc/save", post(project_doc_save))
+            .route("/v1/project/doc/remove", post(project_doc_remove))
+            .route("/v1/project/archive", post(project_archive))
+            .route("/v1/project/assign", post(project_assign))
             .route("/v1/account/session", get(account_session))
             .route("/v1/account/login/start", post(account_login_start))
             .route("/v1/account/login/cancel", post(account_login_cancel))
@@ -811,11 +819,11 @@ async fn task_create(
 ) -> ApiResult {
     let task = st
         .runtime
-        .create_task_model(
+        .create_task_in(
             &req.prompt,
             req.title.as_deref(),
             req.model_profile.as_deref(),
-+            req.project.as_deref(),
+            req.project.as_deref(),
         )
         .map_err(internal)?;
     api_ok(TaskCreated {
@@ -832,18 +840,18 @@ async fn task_run(
 ) -> ApiResult {
     let rt = Arc::clone(&st.runtime);
     let task = rt
-        .create_task_model(
+        .create_task_in(
             &req.prompt,
             req.title.as_deref(),
             req.model_profile.as_deref(),
-+            req.project.as_deref(),
+            req.project.as_deref(),
         )
         .map_err(internal)?;
     let task_id = task.id.clone();
-+    let observer = rt.loop_observer(&task_id);
+    let observer = rt.loop_observer(&task_id);
     let offline = st.offline;
     tokio::spawn(async move {
-+        if let Err(e) = rt.run_task(&task_id, offline, observer, None).await {
+        if let Err(e) = rt.run_task(&task_id, offline, observer, None).await {
             tracing::warn!(target: "pally::api", task = %task_id, "后台任务失败：{e}");
         }
     });
@@ -854,8 +862,8 @@ async fn task_run(
 
 /// `task.chat`：聊天闭环入口。CLI 决定这条消息并入已有任务（续跑）还是
 /// 新建任务——判定在业务层（模型判定 + 确定性回落），壳只转发意图。
-+/// 派发体与 `chat.send` 共用 [`crate::runtime::chat::dispatch_chat`]；
-+/// 不带通知通道 = 直接给用户的旧路径（iOS 仍走这里）。
+/// 派发体与 `chat.send` 共用 [`crate::runtime::chat::dispatch_chat`]；
+/// 不带通知通道 = 直接给用户的旧路径（iOS 仍走这里）。
 async fn task_chat(
     _auth: Authed,
     State(st): State<Arc<ApiState>>,
@@ -869,82 +877,84 @@ async fn task_chat(
         ));
     }
     let rt = Arc::clone(&st.runtime);
-    let offline = st.offline;
-    let classified = rt
-        .classify_message(req.bot_id.as_deref(), &req.prompt)
-        .await
-        .map_err(internal)?;
-    if let Some(task_id) = classified {
-        let rt_spawn = Arc::clone(&rt);
-        let tid = task_id.clone();
-        let message = req.prompt.clone();
-        tokio::spawn(async move {
-            if let Err(e) = rt_spawn.continue_task(&tid, &message, offline).await {
-                tracing::warn!(target: "pally::api", task = %tid, "任务续跑失败：{e}");
-            }
-        });
-        let task = rt
-            .store
-            .get_task(&task_id)
-            .map_err(internal)?
-            .ok_or_else(|| internal(crate::error::Error::store("任务不存在")))?;
-        return api_ok(TaskChatResult {
-            continued: true,
-            task: TaskView::from(&task),
-        });
-    }
-    let task = rt
-        .create_task_model(
-            &req.prompt,
-            req.title.as_deref(),
-            req.model_profile.as_deref(),
-        )
-        .map_err(internal)?;
-    let task_id = task.id.clone();
-    let rt_clone = Arc::clone(&rt);
-    let task_id_clone = task_id.clone();
-    let observer: std::sync::Arc<dyn Fn(crate::engine::LoopEvent) + Send + Sync> =
-        std::sync::Arc::new(move |ev| match ev {
-            crate::engine::LoopEvent::ToolStarted { tool, .. } => {
-                let _ = rt_clone.store.append_event(
-                    &task_id_clone,
-                    crate::runtime::task::EventKind::ToolStarted {
-                        tool: tool.clone(),
-                        idempotency_key: format!("{}:tool", task_id_clone),
-                        params_hash: String::new(),
-                    },
-                );
-            }
-            crate::engine::LoopEvent::ToolFinished { tool, ok, .. } => {
-                let _ = rt_clone.store.append_event(
-                    &task_id_clone,
-                    crate::runtime::task::EventKind::ToolFinished {
-                        tool: tool.clone(),
-                        ok,
-                        idempotency_key: format!("{}:tool", task_id_clone),
-                    },
-                );
-            }
-            crate::engine::LoopEvent::Message { role, text } => {
-                let _ = rt_clone.store.append_event(
-                    &task_id_clone,
-                    crate::runtime::task::EventKind::AgentMessage {
-                        role: role.clone(),
-                        preview: text.chars().take(200).collect(),
-                    },
-                );
-            }
-            _ => {}
-        });
-    tokio::spawn(async move {
-        if let Err(e) = rt.run_task(&task_id, offline, observer).await {
-            tracing::warn!(target: "pally::api", task = %task_id, "后台任务失败：{e}");
-        }
-    });
+    let (task, continued) = crate::runtime::chat::dispatch_chat(
+        &rt,
+        &req.prompt,
+        req.bot_id.as_deref(),
+        crate::runtime::chat::ChatIntent {
+            title: req.title.as_deref(),
+            model_profile: req.model_profile.as_deref(),
+            project: req.project.as_deref(),
+        },
+        st.offline,
+        None,
+    )
+    .await
+    .map_err(internal)?;
     api_ok(TaskChatResult {
-+        continued,
+        continued,
         task: TaskView::from(&task),
     })
+}
+
+/// `chat.send`：双 Agent 聊天入口（ADR-0033）。消息双写后台任务（Queue）与
+/// 前台 Chat Agent（Steering）；响应里带前台**当场**的回复（可能为空，
+/// 稍后经 `chat.messages` 到达）。等待上限在 runtime 侧（8s，壳 IPC 超时 10s）。
+async fn chat_send_handler(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Json(req): Json<crate::api::ChatSend>,
+) -> ApiResult {
+    let rt = Arc::clone(&st.runtime);
+    let out = crate::runtime::chat::chat_send(
+        &rt,
+        req.bot_id.as_deref(),
+        &req.prompt,
+        crate::runtime::chat::ChatIntent {
+            title: req.title.as_deref(),
+            model_profile: req.model_profile.as_deref(),
+            project: req.project.as_deref(),
+        },
+        st.offline,
+    )
+    .await
+    .map_err(internal)?;
+    api_ok(crate::api::ChatSendResult {
+        reply: out
+            .reply
+            .iter()
+            .map(crate::api::ChatMessageView::from)
+            .collect(),
+        task: TaskView::from(&out.task),
+        continued: out.continued,
+    })
+}
+
+#[derive(serde::Deserialize)]
+struct ChatMessagesQuery {
+    bot_id: Option<String>,
+    after: Option<i64>,
+    limit: Option<usize>,
+}
+
+/// `chat.messages`：对话 feed 增量拉取（只回 assistant 行；`after` = 上次见到的
+/// 最大 seq）。桌面轮询用；首条回复已随 `chat.send` 响应到达过的行靠 seq 去重。
+async fn chat_messages_handler(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Query(q): Query<ChatMessagesQuery>,
+) -> ApiResult {
+    let after = q.after.unwrap_or(0);
+    let limit = q.limit.unwrap_or(50).min(200);
+    let rows = db({
+        let store = st.runtime.store.clone();
+        let bot = q.bot_id.clone();
+        move || store.chat_assistant_since(bot.as_deref(), after, limit)
+    })
+    .await?;
+    let views: Vec<crate::api::ChatMessageView> =
+        rows.iter().map(crate::api::ChatMessageView::from).collect();
+    api_ok(crate::api::ChatMessagesResult { messages: views })
 }
 
 async fn task_list(
@@ -1116,10 +1126,10 @@ async fn task_continue(
         return Err(err_json(StatusCode::NOT_FOUND, "not_found", "任务不存在"));
     }
     tokio::spawn(async move {
-+        if let Err(e) = rt_spawn
-+            .continue_task(&task_id, &message, offline, None)
-+            .await
-+        {
+        if let Err(e) = rt_spawn
+            .continue_task(&task_id, &message, offline, None)
+            .await
+        {
             tracing::warn!(target: "pally::api", task = %task_id, "任务续跑失败：{e}");
         }
     });
@@ -1210,15 +1220,15 @@ async fn sync_latest(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResul
         move || store.latest_event_id()
     })
     .await?;
-+    // 对话 feed 的最新 seq 与事件流是两个独立的量：壳的探测游标把两者拼在
-+    // 一起比对（ADR-0033——对话消息不写 task_events，避免审计流被聊天打满）。
-+    let chat_seq = db({
-+        let store = st.runtime.store.clone();
-+        move || store.latest_chat_seq()
-+    })
-+    .await
-+    .unwrap_or(0);
-+    api_ok(serde_json::json!({ "event_id": id, "chat_seq": chat_seq }))
+    // 对话 feed 的最新 seq 与事件流是两个独立的量：壳的探测游标把两者拼在
+    // 一起比对（ADR-0033——对话消息不写 task_events，避免审计流被聊天打满）。
+    let chat_seq = db({
+        let store = st.runtime.store.clone();
+        move || store.latest_chat_seq()
+    })
+    .await
+    .unwrap_or(0);
+    api_ok(serde_json::json!({ "event_id": id, "chat_seq": chat_seq }))
 }
 
 async fn sync_events(
@@ -3221,14 +3231,14 @@ async fn connector_mail_list(
     };
     if source == "mail" {
         // osascript 子进程（可达秒级）必须挪出 async 线程。
-+        let list = db(move || {
-+            crate::tools::mail::fetch_apple_mail_list(
-+                limit,
-+                unread_only,
-+                &crate::tools::mail::MailDateFilter::default(),
-+            )
-+        })
-+        .await?;
+        let list = db(move || {
+            crate::tools::mail::fetch_apple_mail_list(
+                limit,
+                unread_only,
+                &crate::tools::mail::MailDateFilter::default(),
+            )
+        })
+        .await?;
         return api_ok(list);
     }
     let account = st
@@ -3241,14 +3251,14 @@ async fn connector_mail_list(
         .ok_or_else(|| connector_not_connected(source))?;
     let (host, port) = crate::connectors::oauth::imap_host_for(source, &account);
     let task = tokio::task::spawn_blocking(move || {
-+        crate::connectors::oauth::imap_list(
-+            &creds,
-+            &host,
-+            port,
-+            limit,
-+            unread_only,
-+            &crate::tools::mail::MailDateFilter::default(),
-+        )
+        crate::connectors::oauth::imap_list(
+            &creds,
+            &host,
+            port,
+            limit,
+            unread_only,
+            &crate::tools::mail::MailDateFilter::default(),
+        )
     });
     let list = tokio::time::timeout(std::time::Duration::from_secs(20), task)
         .await
@@ -3299,6 +3309,205 @@ async fn connector_calendar_list(
     api_ok(list)
 }
 
+// ---------- 项目（P1.29，ADR-0034）----------
+
+/// 项目解析：显式给出用 id / 名字（写错即 404）；缺省按服务进程的工作目录
+/// 归属；空串 = 显式「不属于任何项目」。
+fn pick_project(
+    rt: &Runtime,
+    given: Option<&str>,
+) -> std::result::Result<Option<crate::store::Project>, ApiErr> {
+    match given.map(str::trim) {
+        Some("") => Ok(None),
+        Some(g) => rt
+            .store
+            .project_resolve(g)
+            .map(Some)
+            .map_err(|e| not_found(&e.to_string())),
+        None => rt
+            .store
+            .project_by_dir(&rt.config.work_dir)
+            .map_err(internal),
+    }
+}
+
+/// 必需项目（写/读单个项目时用）：解析不到即 404，而不是静默落到「无项目」。
+fn require_project(
+    rt: &Runtime,
+    given: Option<&str>,
+) -> std::result::Result<crate::store::Project, ApiErr> {
+    pick_project(rt, given)?.ok_or_else(|| {
+        not_found(&format!(
+            "当前工作目录 {} 不属于任何项目：请在项目根目录启动，或显式传 project",
+            rt.config.work_dir.display()
+        ))
+    })
+}
+
+fn project_view(
+    rt: &Runtime,
+    p: &crate::store::Project,
+) -> std::result::Result<crate::api::ProjectView, ApiErr> {
+    let tasks = rt.store.project_task_count(&p.id).map_err(internal)?;
+    let docs = rt.store.project_doc_list(&p.id).map_err(internal)?.len() as u64;
+    Ok(crate::api::ProjectView::build(p, tasks, docs))
+}
+
+#[derive(serde::Deserialize)]
+struct ProjectListQuery {
+    #[serde(default)]
+    all: bool,
+}
+
+/// `project.list`：项目一览（默认不含已归档）。
+async fn project_list(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Query(q): Query<ProjectListQuery>,
+) -> ApiResult {
+    let rt = Arc::clone(&st.runtime);
+    let rows = rt.store.project_list(q.all).map_err(internal)?;
+    let mut projects = Vec::new();
+    for p in &rows {
+        projects.push(project_view(&rt, p)?);
+    }
+    api_ok(crate::api::ProjectListResult { projects })
+}
+
+#[derive(serde::Deserialize)]
+struct ProjectShowQuery {
+    /// 项目 id / 名字；省略 = 按工作目录归属。
+    id: Option<String>,
+}
+
+/// `project.show`：项目详情 + 共享上下文全文（UI 编辑用）。
+async fn project_show(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Query(q): Query<ProjectShowQuery>,
+) -> ApiResult {
+    let rt = Arc::clone(&st.runtime);
+    let p = require_project(&rt, q.id.as_deref())?;
+    let docs = rt.store.project_doc_list(&p.id).map_err(internal)?;
+    api_ok(crate::api::ProjectShowResult {
+        project: project_view(&rt, &p)?,
+        docs: docs
+            .iter()
+            .map(|d| crate::api::ProjectDocView::from_doc(d, true))
+            .collect(),
+    })
+}
+
+#[derive(serde::Deserialize)]
+struct ProjectBoardQuery {
+    id: Option<String>,
+    limit: Option<usize>,
+}
+
+/// `project.board`：看板——该项目的任务（状态 / 是否需要人 / 产出）。
+async fn project_board(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Query(q): Query<ProjectBoardQuery>,
+) -> ApiResult {
+    let rt = Arc::clone(&st.runtime);
+    let p = require_project(&rt, q.id.as_deref())?;
+    let limit = q.limit.unwrap_or(50).min(200);
+    let tasks = rt
+        .store
+        .project_tasks(&p.id, Some(limit))
+        .map_err(internal)?;
+    api_ok(crate::api::ProjectBoardResult {
+        project: project_view(&rt, &p)?,
+        tasks: tasks.iter().map(crate::api::TaskView::brief_from).collect(),
+    })
+}
+
+/// `project.create`：新建项目（`root_dir` 缺省 = 服务进程的工作目录）。
+async fn project_create(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Json(req): Json<crate::api::ProjectCreate>,
+) -> ApiResult {
+    let rt = Arc::clone(&st.runtime);
+    let root = req
+        .root_dir
+        .clone()
+        .unwrap_or_else(|| rt.config.work_dir.to_string_lossy().to_string());
+    let p = rt
+        .store
+        .project_create(&req.name, &root)
+        .map_err(|e| err_json(StatusCode::BAD_REQUEST, "invalid_request", &e.to_string()))?;
+    api_ok(project_view(&rt, &p)?)
+}
+
+/// `project.doc.save`：写一条共享上下文文档（同标题覆盖）。
+async fn project_doc_save(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Json(req): Json<crate::api::ProjectDocSave>,
+) -> ApiResult {
+    let rt = Arc::clone(&st.runtime);
+    let p = require_project(&rt, req.project.as_deref())?;
+    let d = rt
+        .store
+        .project_doc_set(&p.id, &req.title, &req.body)
+        .map_err(|e| err_json(StatusCode::BAD_REQUEST, "invalid_request", &e.to_string()))?;
+    api_ok(crate::api::ProjectDocView::from_doc(&d, false))
+}
+
+/// `project.doc.remove`
+async fn project_doc_remove(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Json(req): Json<crate::api::ProjectDocRemove>,
+) -> ApiResult {
+    let rt = Arc::clone(&st.runtime);
+    let p = require_project(&rt, req.project.as_deref())?;
+    let removed = rt
+        .store
+        .project_doc_remove(&p.id, &req.title)
+        .map_err(internal)?;
+    api_ok(crate::api::ProjectDocRemoved {
+        removed,
+        title: req.title,
+    })
+}
+
+/// `project.archive`：软删（任务与文档保留）。
+async fn project_archive(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Json(req): Json<crate::api::ProjectArchive>,
+) -> ApiResult {
+    let rt = Arc::clone(&st.runtime);
+    let p = rt
+        .store
+        .project_resolve(&req.project)
+        .map_err(|e| not_found(&e.to_string()))?;
+    let p = rt.store.project_archive(&p.id).map_err(internal)?;
+    api_ok(project_view(&rt, &p)?)
+}
+
+/// `project.assign`：把已有任务挂到项目（`project` 空串 = 移出项目）。
+async fn project_assign(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Json(req): Json<crate::api::ProjectAssign>,
+) -> ApiResult {
+    let rt = Arc::clone(&st.runtime);
+    let target = pick_project(&rt, req.project.as_deref())?;
+    rt.store
+        .set_task_project(&req.task_id, target.as_ref().map(|p| p.id.as_str()))
+        .map_err(|e| not_found(&e.to_string()))?;
+    let task = rt
+        .store
+        .get_task(&req.task_id)
+        .map_err(internal)?
+        .ok_or_else(|| not_found("任务不存在"))?;
+    api_ok(TaskView::from(&task))
+}
+
 /// 客户端骨架：Node / TSX 侧照这个写（类型从 `api/` 生成）。
 pub fn contract_skeleton() -> &'static str {
     r#"// 契约 v1 —— 由 apps/cli/src/api/ 生成，手写无效
@@ -3308,7 +3517,7 @@ pub fn contract_skeleton() -> &'static str {
 //   POST /v1/task/create | /v1/task/run | /v1/task/cancel | /v1/task/steer
 //   POST /v1/task/continue | /v1/task/session/clear
 //   POST /v1/task/chat
-+//   POST /v1/chat/send | GET /v1/chat/messages   （双 Agent 聊天入口，ADR-0033）
+//   POST /v1/chat/send | GET /v1/chat/messages   （双 Agent 聊天入口，ADR-0033）
 //   POST /v1/task/resume | /v1/task/abandon
 //   POST /v1/task/dep | /v1/task/schedule
 //   GET  /v1/task/list | /v1/task/show | /v1/task/graph
@@ -3352,6 +3561,11 @@ pub fn contract_skeleton() -> &'static str {
 //   GET  /v1/federation/inbox | /v1/federation/peers
 //   POST /v1/federation/send | /v1/federation/deliver | /v1/federation/share
 //   POST /v1/federation/mark-read
+//   GET  /v1/project/list | /v1/project/show | /v1/project/board   （项目，ADR-0034）
+//   POST /v1/project/create | /v1/project/doc/save | /v1/project/doc/remove
+//        | /v1/project/archive | /v1/project/assign
+//        （task.create / task.run / task.chat / chat.send 均可带 project；
+//         省略即按工作目录归属，空串 = 不属于任何项目）
 //   GET  /v1/ws/echo
 export type Risk = "R0" | "R1" | "R2" | "R3"
 export type TaskState =
@@ -3374,6 +3588,8 @@ export interface TaskView {
   created_at: number
   updated_at: number
   last_error?: string | null
+  /** 归属项目（projects.id；null = 不属于任何项目，ADR-0034） */
+  project?: string | null
 }
 /** task.continue —— 并入已有任务续跑；task.session.clear —— 清除对话 session */
 export interface TaskContinue {
@@ -3402,10 +3618,114 @@ export interface TaskChat {
   title?: string
   /** 新建时钉扎的模型 Profile id；并入已有任务时沿用该任务创建时的选择 */
   model_profile?: string
+  /** 归属项目（id / 名字）；省略即按工作目录归属，ADR-0034 */
+  project?: string
 }
 export interface TaskChatResult {
   continued: boolean
   task: TaskView
+}
+/** chat.send —— 双 Agent 聊天入口（ADR-0033）：消息双写后台任务与前台 Chat Agent */
+export interface ChatSend {
+  schema_version: 2
+  idempotency_key?: string
+  client?: string
+  prompt: string
+  bot_id?: string
+  title?: string
+  /** 新建时钉扎的模型 Profile id；并入已有任务时沿用该任务创建时的选择 */
+  model_profile?: string
+  /** 归属项目（id / 名字）；省略即按工作目录归属，ADR-0034 */
+  project?: string
+}
+/** 对话 feed 的一行（seq 单调递增，客户端按游标增量拉取并去重） */
+export interface ChatMessageView {
+  seq: number
+  bot_id: string
+  text: string
+  task_id?: string | null
+  created_at: number
+}
+export interface ChatSendResult {
+  /** 前台当场的回复；可能为空——回合超时或被更新的消息取代，稍后经 chat.messages 到达 */
+  reply: ChatMessageView[]
+  task: TaskView
+  continued: boolean
+}
+export interface ChatMessagesResult {
+  messages: ChatMessageView[]
+}
+
+/** project.* —— 项目（个人工作区，ADR-0034）：任务作用域 + 共享上下文 + 看板 */
+export interface ProjectView {
+  id: string
+  name: string
+  root_dir: string
+  created_at: number
+  updated_at: number
+  archived: boolean
+  task_count: number
+  doc_count: number
+}
+export interface ProjectDocView {
+  title: string
+  chars: number
+  updated_at: number
+  /** 仅 project.show 带正文 */
+  body?: string
+}
+export interface ProjectListResult {
+  projects: ProjectView[]
+}
+export interface ProjectShowResult {
+  project: ProjectView
+  docs: ProjectDocView[]
+}
+export interface ProjectBoardResult {
+  project: ProjectView
+  tasks: TaskView[]
+}
+export interface ProjectCreate {
+  schema_version: 2
+  idempotency_key?: string
+  client?: string
+  name: string
+  /** 工作目录；省略 = 服务进程的工作目录 */
+  root_dir?: string
+}
+export interface ProjectDocSave {
+  schema_version: 2
+  idempotency_key?: string
+  client?: string
+  /** 目标项目（id / 名字）；省略 = 按工作目录归属 */
+  project?: string
+  title: string
+  body: string
+}
+export interface ProjectDocRemove {
+  schema_version: 2
+  idempotency_key?: string
+  client?: string
+  project?: string
+  title: string
+}
+export interface ProjectDocRemoved {
+  removed: boolean
+  title: string
+}
+export interface ProjectArchive {
+  schema_version: 2
+  idempotency_key?: string
+  client?: string
+  project: string
+}
+export interface ProjectAssign {
+  schema_version: 2
+  idempotency_key?: string
+  client?: string
+  task_id: string
+  /** 缺省 = 按工作目录归属；空串 = 移出项目 */
+  project?: string
 }
 
 export interface ApprovalView {

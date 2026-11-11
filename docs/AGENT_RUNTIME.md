@@ -203,9 +203,9 @@ flowchart TB
 
 生态扩展同样只在 `loop/` 内接入：
 
-+- `rpi-extensions`：`load_extension_tools(<data_dir>/plugins)` 把 cdylib 插件工具包成 `ToolRunner`。七个官方扩展随包内嵌——`apps/cli/build.rs` 构建期把 cdylib 经 `include_bytes!` 编进二进制，`builtin_plugins::ensure` 在加载前按版本戳解包到 `<data_dir>/plugins`（macOS 发布版开箱即用）；源码环境也可 `pally plugins --install` 按 registry 源码构建安装（ADR-0032）。
-+- `rpi-todo`、`rpi-goal`、`rpi-plan-mode`、`rpi-ask-user`、`rpi-subagents`、`rpi-websearch`、`rpi-webfetch`：只以 cdylib 形态进 `<data_dir>/plugins`，不进核心依赖树；加载后工具名 `todo` / `goal` / `plan_mode_start` / `plan_mode_complete` / `ask_user` / `delegate_task` / `websearch` / `webfetch`。
-+- `rpi-mcp-adapter`：经 `engine::mcp_adapter` 再导出，供 MCP 双传输接入（ADR-0031）；`rpi-server` 不接入。
+- `rpi-extensions`：`load_extension_tools(<data_dir>/plugins)` 把 cdylib 插件工具包成 `ToolRunner`。七个官方扩展随包内嵌——`apps/cli/build.rs` 构建期把 cdylib 经 `include_bytes!` 编进二进制，`builtin_plugins::ensure` 在加载前按版本戳解包到 `<data_dir>/plugins`（macOS 发布版开箱即用）；源码环境也可 `pally plugins --install` 按 registry 源码构建安装（ADR-0032）。
+- `rpi-todo`、`rpi-goal`、`rpi-plan-mode`、`rpi-ask-user`、`rpi-subagents`、`rpi-websearch`、`rpi-webfetch`：只以 cdylib 形态进 `<data_dir>/plugins`，不进核心依赖树；加载后工具名 `todo` / `goal` / `plan_mode_start` / `plan_mode_complete` / `ask_user` / `delegate_task` / `websearch` / `webfetch`。
+- `rpi-mcp-adapter`：经 `engine::mcp_adapter` 再导出，供 MCP 双传输接入（ADR-0031）；`rpi-server` 不接入。
 
 ### 5.2 隔离层 `loop/` 暴露的抽象
 
@@ -217,7 +217,7 @@ flowchart TB
 - `LoopEvent`：`Started` / `Delta` / `Message` / `ToolStarted` / `ToolFinished` / `Usage` / `Finished` / `Failed`；UI 与审计只认这个枚举。
 - `RunConfig`：一次运行所需的模型、provider、系统提示词、工具、观察者、取消 token。
 - `run`、`build_tool`、`wrap_builtin`、`builtin_toolset`、`load_extension_tools`、`offline_provider`、`provider_from_spec`、`stream_fn_for`、`user_text_message`。
-+- `harness`、`env` 子模块：把 session 与文件系统所需的 `rpi` 类型集中再导出；`mcp_adapter` 子模块：再导出 MCP 适配器。扩展工具走 cdylib + `rpi-extensions`，不设 `plugins` 再导出。
+- `harness`、`env` 子模块：把 session 与文件系统所需的 `rpi` 类型集中再导出；`mcp_adapter` 子模块：再导出 MCP 适配器。扩展工具走 cdylib + `rpi-extensions`，不设 `plugins` 再导出。
 
 ### 5.3 事件翻译的一个关键点
 
@@ -238,27 +238,28 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 | 非 `loop/` 模块零 `rpi_*` 引用 | 成立 | 成立：全仓 `rpi_` 的代码引用只剩 `loop/`；`session/` 经 `engine::harness`、`model/` 经 `engine::ModelDescriptor` 取用 |
 | 移除后只需重写 `loop/` | 成立 | 成立：`loop/` 是唯一的 `rpi` 接缝 |
 
-+结论：判定标准在代码层面成立。`engine::harness`、`engine::env`、`engine::mcp_adapter` 的再导出与 `ModelProvider` / `ModelDescriptor` 别名是维持该判定的接缝，新增 `rpi` 类型必须落在这里；生态扩展以 cdylib 加载，不产生新的 `rpi_*` 依赖（ADR-0032）。
+结论：判定标准在代码层面成立。`engine::harness`、`engine::env`、`engine::mcp_adapter` 的再导出与 `ModelProvider` / `ModelDescriptor` 别名是维持该判定的接缝，新增 `rpi` 类型必须落在这里；生态扩展以 cdylib 加载，不产生新的 `rpi_*` 依赖（ADR-0032）。
 
 ### 5.5 系统提示词的运行时拼装与任务后反思
 
-`system_prompt(data_dir)` = `AGENT_RULES`（`runtime/mod.rs`，全局一份）+ 已启用技能块（`skills::enabled_prompt`，16KB 上限）。`system_prompt_for(title, query)` 在其上追加两段，**首跑（`RunConfig`）与续跑（`ContinueConfig`）两条路径同口径**（续跑漏接 = 续跑丢人格/记忆）：
+`system_prompt(data_dir)` = `AGENT_RULES`（`runtime/mod.rs`，全局一份）+ 已启用技能块（`skills::enabled_prompt`，16KB 上限）。`system_prompt_for(title, query, project_id)` 在其上追加三段，**首跑（`RunConfig`）与续跑（`ContinueConfig`）两条路径同口径**（续跑漏接 = 续跑丢人格/记忆/项目上下文）：
 
-1. **相关长期记忆**（自动注入）：`memory_terms(query)` 按字母数字连续段抽取查询词（>8 字取前 4 字，最多 8 个）→ `memory_scan_terms` 子串命中取 top 3、总量截 1200 字 → 拼「## 相关长期记忆」段；零命中不加段。只读 R1，模型不可用/空库静默无段。
-2. **你的 Soul**：按标题前缀 `bot:<id>:` 归属助理（`bot_id_from_title`），有底稿才拼。
+1. **项目共享上下文**（ADR-0034，按任务行钉扎的 `project_id`）：`project::block_for_task` 拼「## 项目：<名字>（共享上下文）」段 = 项目名 + 工作目录 + 各 `project_docs` 全文（按 `updated_at` 倒序，总量截 12 000 字，超出部分不注入并在段内说明）。没有项目 / 项目已删 → 不加段；项目没有文档也照样加段（模型要知道自己在哪个项目、结论写哪儿）。**只拼提示词**（同技能）：不授予工具；写入走 `project_note`（动作 `project.write`，R1）。
+2. **相关长期记忆**（自动注入）：`memory_terms(query)` 按字母数字连续段抽取查询词（>8 字取前 4 字，最多 8 个）→ `memory_scan_terms` 子串命中取 top 3、总量截 1200 字 → 拼「## 相关长期记忆」段；零命中不加段。只读 R1，模型不可用/空库静默无段。
+3. **你的 Soul**：按标题前缀 `bot:<id>:` 归属助理（`bot_id_from_title`），有底稿才拼。
 
 任务后反思（自进化第三级，`reflection.rs`）：任务转 `failed` 时后台 `tokio::spawn` 一次 `complete_once` 轻量调用（Reflexion 同款——只在失败时写；faux/离线/无 Key 静默跳过），产出 0–2 条候选（`soul: ` / `memory: ` 行）落 `suggestions` 表（source=`reflection:soul|memory`，24h 预算 3 条，`seen_sources` 去重）。**执行永远由用户 accept 触发**（`POST /v1/suggest/decide` 对 reflection 来源直接应用 `soul_append` / `memory_save`，不建任务）——未经人审的持久事实不得自动注入（Cursor Memories 移除的教训）。
 
-+### 5.6 双 Agent 前台：Chat Agent + Agentic Agent（ADR-0033）
-+
-+用户看到的主 Bot = **前台 Chat Agent**（`runtime/chat.rs`）+ **后台 Agentic Agent**（本节以上的 `run_task` / `continue_task`，管线原样复用）。双 Agent 时序图唯一图源在 [ADR-0033](adr/ADR-0033-dual-agent-chat-front.md)，这里只记实现落点：
-+
-+- **前台是事件驱动的短回合**（不是常驻循环）。触发三类：用户消息（`ChatTrigger::User`）、后台汇报/终态（`ChatNotice::Round`/`Terminal` → `event` 行 → `Report`）、进度检查（`Tick`，`spawn_tick_watcher`：30s 起 ×2 退避、≤4 次、`task_events` 有新增才发；`[chat].tick_secs=0` 关）。每回合 = 每 bot 一把 `tokio::sync::Mutex` 串行 + 上下文（最近 40 条 `chat_messages` + Soul + 后台状态摘要）跑一轮 `run_continue`。
-+- **对前台永远 Steering**：新的用户消息 `replace_turn_token` 取消该 bot 在途回合后带全量历史重跑；被取消回合未转达的汇报留在 `event` 行里，下回合仍可 `{{report}}` 展开（`Store::chat_event_undelivered` 判「最新一条未转达」）。对后台是 Queue：`pending_messages` 归 `chat::ChatHub` 所有，语义不变。
-+- **真 steering 通道**：`register_signal` 时同步开 `ChatHub::steer_senders` 通道（收端进 `RunConfig.steer` / `ContinueConfig.steer`，`run_agent` 的注入泵喂 `Agent::steer()`；收尾关通道排空残留、`continue_run` 消化未尽消息，发送失败的消息留在 Queue）。`agent_steer` 工具（`tools/chat_control.rs`，任务级注册包 `GuardedRunner`）调 `ChatHub::promote_queued` 完成晋升；`agent_cancel` 走 `cancel_task_now`（与 `cancel_task` 同口径）。
-+- **后台的汇报出口**：dual 任务（经 `chat.send` 派发，`dual_tasks` 登记）的系统提示词追加 `REPORT_ADDENDUM`（「你的回复是汇报，无可交付只回 `[无需汇报]`」）；`run_task` / `continue_task` 的两处 `set_result` 挂点经 `round_tx` 发 `ChatNotice::Round`——**每轮都发**，插话后的回答不等整条排队链；`dispatch_chat` 的 spawn 包装补发非成功终态（`report_terminal`）。`chat_send` 的通知泵消费通知：落 `event` 行 + 触发汇报回合（回合失败确定性回落为汇报原文直达）。
-+- **对话 feed**：`chat_messages` 表 v25（`DATA_MODEL.md` §3）；`chat_send` 把响应等待上限压在 8s（壳 IPC 读超时 10s），超时回复走 feed；serve 路径的 `LoopEvent` 落库口径（工具步骤 / 消息预览）提成 `Runtime::record_loop_event`，`continue_task` 的计数闭包同样接上——修掉了「续跑轮次不落 `task_events`」的旧缺口，前台的后台状态摘要（最近事件投影）依赖它。
-+
+### 5.6 双 Agent 前台：Chat Agent + Agentic Agent（ADR-0033）
+
+用户看到的主 Bot = **前台 Chat Agent**（`runtime/chat.rs`）+ **后台 Agentic Agent**（本节以上的 `run_task` / `continue_task`，管线原样复用）。双 Agent 时序图唯一图源在 [ADR-0033](adr/ADR-0033-dual-agent-chat-front.md)，这里只记实现落点：
+
+- **前台是事件驱动的短回合**（不是常驻循环）。触发三类：用户消息（`ChatTrigger::User`）、后台汇报/终态（`ChatNotice::Round`/`Terminal` → `event` 行 → `Report`）、进度检查（`Tick`，`spawn_tick_watcher`：30s 起 ×2 退避、≤4 次、`task_events` 有新增才发；`[chat].tick_secs=0` 关）。每回合 = 每 bot 一把 `tokio::sync::Mutex` 串行 + 上下文（最近 40 条 `chat_messages` + Soul + 后台状态摘要）跑一轮 `run_continue`。
+- **对前台永远 Steering**：新的用户消息 `replace_turn_token` 取消该 bot 在途回合后带全量历史重跑；被取消回合未转达的汇报留在 `event` 行里，下回合仍可 `{{report}}` 展开（`Store::chat_event_undelivered` 判「最新一条未转达」）。对后台是 Queue：`pending_messages` 归 `chat::ChatHub` 所有，语义不变。
+- **真 steering 通道**：`register_signal` 时同步开 `ChatHub::steer_senders` 通道（收端进 `RunConfig.steer` / `ContinueConfig.steer`，`run_agent` 的注入泵喂 `Agent::steer()`；收尾关通道排空残留、`continue_run` 消化未尽消息，发送失败的消息留在 Queue）。`agent_steer` 工具（`tools/chat_control.rs`，任务级注册包 `GuardedRunner`）调 `ChatHub::promote_queued` 完成晋升；`agent_cancel` 走 `cancel_task_now`（与 `cancel_task` 同口径）。
+- **后台的汇报出口**：dual 任务（经 `chat.send` 派发，`dual_tasks` 登记）的系统提示词追加 `REPORT_ADDENDUM`（「你的回复是汇报，无可交付只回 `[无需汇报]`」）；`run_task` / `continue_task` 的两处 `set_result` 挂点经 `round_tx` 发 `ChatNotice::Round`——**每轮都发**，插话后的回答不等整条排队链；`dispatch_chat` 的 spawn 包装补发非成功终态（`report_terminal`）。`chat_send` 的通知泵消费通知：落 `event` 行 + 触发汇报回合（回合失败确定性回落为汇报原文直达）。
+- **对话 feed**：`chat_messages` 表 v25（`DATA_MODEL.md` §3）；`chat_send` 把响应等待上限压在 8s（壳 IPC 读超时 10s），超时回复走 feed；serve 路径的 `LoopEvent` 落库口径（工具步骤 / 消息预览）提成 `Runtime::record_loop_event`，`continue_task` 的计数闭包同样接上——修掉了「续跑轮次不落 `task_events`」的旧缺口，前台的后台状态摘要（最近事件投影）依赖它。
+
 ---
 
 ## 6. Model Gateway
@@ -306,8 +307,8 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 开头另有「说话方式」人设——像朋友聊天、短句口语、可以适度玩梗，客服腔与 AI 腔是明确禁项），
 并在其中写明天气与富卡片的输出形态。旧的声明式 UI 程序块路线已退役（`ADR-0018`）。
 
-+**工具结果是素材，不是终稿**（`AGENT_RULES` 的「## 用工具结果」段）：模型只看到工具返回的 `text`——结构化 `details` 只给宿主 / UI，不进模型上下文（`loop/mod.rs::ToolBridge` 把 `out.text` 作为 content、`out.details` 作为元数据）。因此要求模型按用户指令过滤、取舍、排版后再答：要表格就排表格，要某一天 / 某几条就只给那些，不得原样照抄工具的整段输出。用户限定日期 / 范围 / 数量时，优先用工具自带的过滤参数精确取数（如 `mail_list` 的 `since` / `until` 按收件日期、`limit` 控条数），而非拉全量再倒给用户。这是提示词约束，提高遵守率但不是硬保证。
-+
+**工具结果是素材，不是终稿**（`AGENT_RULES` 的「## 用工具结果」段）：模型只看到工具返回的 `text`——结构化 `details` 只给宿主 / UI，不进模型上下文（`loop/mod.rs::ToolBridge` 把 `out.text` 作为 content、`out.details` 作为元数据）。因此要求模型按用户指令过滤、取舍、排版后再答：要表格就排表格，要某一天 / 某几条就只给那些，不得原样照抄工具的整段输出。用户限定日期 / 范围 / 数量时，优先用工具自带的过滤参数精确取数（如 `mail_list` 的 `since` / `until` 按收件日期、`limit` 控条数），而非拉全量再倒给用户。这是提示词约束，提高遵守率但不是硬保证。
+
 **约定的输出形态**（天气）：模型在正文末尾只写**请求形状**的 ```weather 围栏块（一行 JSON）：
 
 ````
@@ -392,13 +393,14 @@ provider 选择、转写与流式会话都在 CLI（`apps/cli/src/asr/`）。本
 | `edit` | `fs.edit` | R1 | R1 | 可逆本地编辑 |
 | `bash` | `shell.exec` | R2 | R2 | 声明与基础分级一致；命中敏感/不可逆词再上调 R3 |
 | `echo` | `echo`（无匹配） | R1（默认分支） | 无匹配 → R1 | 离线冒烟用，无副作用 |
+| `soul_note` / `project_note` | `soul.write` / `project.write` | R1 | R1 | **任务级工具**：构造时钉住当前助理 / 项目，不在全局 `Registry`（`Runtime::task_scoped_tools` 是唯一真源）；同样经 `GuardedRunner` 过全管线，runner 由 `GuardedRunner` 自持交 `Executor::execute_with` |
 | `mail_list` / `mail_read` | 同名（`BASE_RULES` 无匹配） | R0 | R1（无匹配默认） | 最终风险 = `max(基础 R1, 声明下限 R0)` = **R1**；动作名不在 R1 自动白名单（`fs.write` / `fs.edit` / `connector.read`）内，故默认需确认，除非有匹配授权 |
 | `mail_send` | 同名（`BASE_RULES` 无匹配） | R2 | R1（无匹配默认） | 对外通信；声明下限把 R1 抬到 **R2**，审计原因里注明「工具声明下限 R2」 |
 | `mcp__*` | `mcp.call` | 无元信息（外挂） | R2 | 外部工具副作用宿主不可知，逐次确认；无元信息 → 按不可重试处理 |
 
 ### 7.2 `Executor::execute` 的固定顺序
 
-1. 从 registry 取 runner；未注册 → `Error::tool(..., "工具未注册")`。
+1. 取 runner：`execute` 按工具名回 `Registry`（未注册 → `Error::tool(..., "工具未注册")`）；`execute_with` 由调用方（`GuardedRunner`）给出 runner 并要求名一致——任务级工具（`soul_note` / `project_note`）只走这条。直调（`pally tool`）与批准后执行（`execute_approved`）按 `Runtime::runner_for` 解析：任务级工具优先，其次注册表。
 2. `validate_params` 按 runner 的 schema 校验参数（只校验形状、不改写参数；schema 编译不过按「无法校验」放行并 warn）；不合即 `Err`，**不落 `tool_started`**。
 3. 构造 `Action`（`action` 覆盖或按工具名推导、`resource`、`params`）。
 4. `policy.evaluate_with_floor`（带工具声明的风险下限），并把结果写成 `policy_evaluated` 事件（含 risk / allowed / reason / `policy_version` / `grant_id`）。路径越界（`fs_boundary_violation`）直接拒绝，**不能通过审批放行**。
@@ -656,7 +658,7 @@ provider 选择、转写与流式会话都在 CLI（`apps/cli/src/asr/`）。本
 | 本机 API 限流 | 已实现：1 秒 120 次固定窗口、按 `x-pally-token` 分桶 | `api::server::rate_limit`、`PERMISSIONS.md` R-7 |
 | 本地 IPC 的 UDS 监听 | 已实现：`--bind` 给 `/` 开头路径时起 0600 socket 转发到 loopback TCP，`ipc.json` 带 `uds` 字段；宿主壳仍读 `addr` | `api::server::serve`、`API_SPEC.md` §2 |
 | MCP 双传输与能力消费 | 已实现：stdio / Streamable HTTP，`resources` / `prompts` 以工具进 Executor，`sampling` 明确回错（ADR-0031） | `apps/cli/src/mcp/`、`API_SPEC.md` §4 |
-+| rpi 生态扩展（cdylib） | 已实现：七个官方插件随包内嵌（`build.rs` + `include_bytes!`，`builtin_plugins::ensure` 按版本戳自动解包，macOS），启动加载 8 个工具（`todo` / `goal` / `plan_mode_start` / `plan_mode_complete` / `ask_user` / `delegate_task` / `websearch` / `webfetch`）；源码环境也可 `pally plugins --install` | `apps/cli/build.rs`、`apps/cli/src/builtin_plugins.rs`、`apps/cli/src/loop/mod.rs`、`scripts/build-plugins.sh`；ADR-0032 |
+| rpi 生态扩展（cdylib） | 已实现：七个官方插件随包内嵌（`build.rs` + `include_bytes!`，`builtin_plugins::ensure` 按版本戳自动解包，macOS），启动加载 8 个工具（`todo` / `goal` / `plan_mode_start` / `plan_mode_complete` / `ask_user` / `delegate_task` / `websearch` / `webfetch`）；源码环境也可 `pally plugins --install` | `apps/cli/build.rs`、`apps/cli/src/builtin_plugins.rs`、`apps/cli/src/loop/mod.rs`、`scripts/build-plugins.sh`；ADR-0032 |
 | Relay / `apps/server` 数据面 | 已实现（Cloudflare edition，真云已部署） | `docs/PROTOCOL.md`；`apps/server/src/tunnel.ts` |
 
 ### 13.2 实现边界（代码事实，不是承诺）

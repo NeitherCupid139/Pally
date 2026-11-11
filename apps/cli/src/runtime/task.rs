@@ -156,6 +156,11 @@ pub struct Task {
     /// 续跑 / 排队消息沿用同一 profile——改助理的模型只影响之后的对话。
     #[serde(default)]
     pub model_profile: Option<String>,
+    /// 归属项目（`projects.id`；None = 不属于任何项目）。
+    /// 创建时按 `--project` → 工作目录所属项目解析并钉扎在任务行；
+    /// 项目共享上下文按它注入提示词（ADR-0034）。
+    #[serde(default)]
+    pub project_id: Option<String>,
 }
 
 impl Task {
@@ -174,6 +179,7 @@ impl Task {
             step_seq: 0,
             result: None,
             model_profile: None,
+            project_id: None,
         }
     }
 

@@ -47,6 +47,7 @@
 | 沙箱限额 | **已知差异** | macOS 主 app 768MB vs iOS 384MB（内存预算按桌面/移动分档） |
 | 后台执行 | **已知差异** | 移动端不作 7×24 主机（`PRD.md` §2.3），只承担交互 / 通知 / 审批 |
 | 断网恢复 | 一致 | CLI 侧 `ReconnectState` + Relay 在途重放（与端无关） |
+| 项目（任务作用域 / 共享上下文 / 看板，ADR-0034） | 一致 | 归属判定、上下文注入与看板全在 CLI 侧（`projects` / `project_docs` + `project::context_block`），与端无关；端点 `/v1/project/*` 非原生专用，两端壳都还没接（`API_SPEC.md` §10） |
 | 主模块外链 | 一致 | 两端都走宿主 `openExternal`：macOS `external.rs` 的 scheme 白名单 + `NSWorkspace`，iOS 同款白名单 + `UIApplication.open`；模块始终不声明 `openUrl`。 |
 | 产物预览 | **已知差异** | 文件模式校验两端同构（绝对路径 / `work_dir` 内 / 普通文件 / `.html`·`.htm` / ≤ 20 MiB）；URL 模式（ADR-0019）同构（`http` + 字面回环地址 + 显式端口 + 同 origin 导航）；呈现形态不同：macOS 独立 `NSWindow`，iOS 模态 `PreviewViewController` |
 | 天气消息 | 一致 | 同一份 `shared/ui` 解析 `weather` 围栏并渲染 `WeatherCard`；模型只写请求形状，CLI 在落库前确定性补全（ADR-0021）；天气专用端点/桥命令仍不存在（ADR-0020） |

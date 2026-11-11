@@ -63,6 +63,7 @@
 | `federation_inbox` | 跨 Bot 收件 | 收件箱（白名单字段原样 JSON，按不可信输入处理） | `pally fed inbox` |
 | `federation_outbox` | 跨 Bot 出站 | 待发 / 已发信封（`sent_at` 为空 = 待发） | `/v1/federation/send` 落队 |
 | `UsageRecord` | PRD §7.1 | `usage_records` | 每次模型调用一条：provider/model/input/output/cache/total/cost（只存数字，不落正文）；`pally usage` 与 `GET /v1/usage` 聚合 |
+| `Project` | ADR-0034（个人工作区） | `projects` + `project_docs`；`tasks.project_id` 指回项目 | 任务的作用域与共享上下文（同标题覆盖的文档，注入项目内每个任务的提示词）；本地单用户，无成员 / 无权限字段 |
 | `user` / `session` / `account` / `verification` / `deviceCode` | ADR-0015 / ADR-0017（Better Auth） | `apps/server/schema.sql`（D1）；日期存 ISO-8601 文本，布尔存 0/1 | 登录身份（OAuth 会话 + 一次性令牌）；`deviceCode` 表随设备码流程停用而保留（不再写入）；**不含**订阅 / 配额 / 计费字段 |
 
 > 说明：`AuditRecord` 没有独立表，`pally audit` / `audit.list` 直接读 `task_events`
@@ -108,10 +109,14 @@
 | `last_error` | `TEXT` | 可空 | 最近错误摘要（**不含正文**） |
 | `result` | `TEXT` | 可空 | 任务产出（助手回复或工具执行输出），由 `set_result` 写入 |
 | `model_profile` | `TEXT` | 可空 | 创建时钉扎的模型 Profile id（→ `model_profiles.id`；NULL = 全局默认）。续跑 / 排队消息沿用，改助理的模型只影响之后的对话 |
+| `project_id` | `TEXT` | 可空 | 创建时钉扎的项目（→ `projects.id`，v26；NULL = 不属于任何项目）。按 `--project` / 工作目录归属解析后**不再随 cwd 变化**；`pally project assign` 可改 |
 | `created_at` | `INTEGER` | `NOT NULL` | Unix epoch **毫秒**（`timestamp_millis`） |
 | `updated_at` | `INTEGER` | `NOT NULL` | 同上 |
 
-索引：`idx_tasks_created_at ON tasks(created_at DESC)`（列表查询 `ORDER BY created_at DESC`）。
+索引：`idx_tasks_created_at ON tasks(created_at DESC)`（列表查询 `ORDER BY created_at DESC`）、
+`idx_tasks_project ON tasks(project_id, created_at DESC)`（项目看板按项目取任务）。
+
+列序由 `store/mod.rs` 的 `TASK_COLUMNS` 单一持有（`get_task` / `list_tasks` / `project_tasks` 三处共用同一串 SQL 片段）。
 
 ### 3.2 `task_events`
 
@@ -502,19 +507,48 @@ v16→v18：原表主键只有 `recorded_at`，多指标会同刻度相撞，且
 
 人格互换：`pally bot export|import`（Character Card V3 JSON 纯文本字段子集，`description` 承载 soul 全文；bot 名字等元数据在壳侧 storage.json，导出 `name` 以 bot_id 占位）。
 
-+### 3.20 `chat_messages`（v25）
-+
-+对话 feed（双 Agent 主 Bot，ADR-0033）：前台 Chat Agent 的会话行。`user` 行是 `chat.send` 双写的用户消息（前台上下文；壳不渲染）；`assistant` 行是对用户可见的回复（落定即写——rpi `MessageEnd` 先于工具执行，「先回复用户，再动工具」由此成立）；`event` 行是给前台的内部触发（后台汇报 / 终态），进上下文但端点不回。壳经 `GET /v1/chat/messages?after=` 与快照 `chat` 段按 `seq` 增量消费。
-+
-+| 列 | 类型 | 说明 |
-+| --- | --- | --- |
-+| `seq` | `INTEGER PRIMARY KEY AUTOINCREMENT` | 单调递增，壳的拉取游标（`sync/latest` 的 `chat_seq` 即 `MAX(seq)`） |
-+| `bot_id` | `TEXT NOT NULL` | 助理 id（无 bot_id 的消息落 `default`） |
-+| `role` | `TEXT NOT NULL` | `user` / `assistant` / `event` |
-+| `text` | `TEXT NOT NULL` | 正文。会话语义下的落库（与 `tasks.result` / session JSONL 同口径）；`{{report}}` 展开选「最新一条未转达的 event 行」（`Store::chat_event_undelivered`） |
-+| `task_id` | `TEXT`（可空） | 关联的后台任务（`event` 行与转达自该任务的回复行带） |
-+| `created_at` | `INTEGER NOT NULL` | epoch 毫秒 |
+### 3.20 `chat_messages`（v25）
 
+对话 feed（双 Agent 主 Bot，ADR-0033）：前台 Chat Agent 的会话行。`user` 行是 `chat.send` 双写的用户消息（前台上下文；壳不渲染）；`assistant` 行是对用户可见的回复（落定即写——rpi `MessageEnd` 先于工具执行，「先回复用户，再动工具」由此成立）；`event` 行是给前台的内部触发（后台汇报 / 终态），进上下文但端点不回。壳经 `GET /v1/chat/messages?after=` 与快照 `chat` 段按 `seq` 增量消费。
+
+| 列 | 类型 | 说明 |
+| --- | --- | --- |
+| `seq` | `INTEGER PRIMARY KEY AUTOINCREMENT` | 单调递增，壳的拉取游标（`sync/latest` 的 `chat_seq` 即 `MAX(seq)`） |
+| `bot_id` | `TEXT NOT NULL` | 助理 id（无 bot_id 的消息落 `default`） |
+| `role` | `TEXT NOT NULL` | `user` / `assistant` / `event` |
+| `text` | `TEXT NOT NULL` | 正文。会话语义下的落库（与 `tasks.result` / session JSONL 同口径）；`{{report}}` 展开选「最新一条未转达的 event 行」（`Store::chat_event_undelivered`） |
+| `task_id` | `TEXT`（可空） | 关联的后台任务（`event` 行与转达自该任务的回复行带） |
+| `created_at` | `INTEGER NOT NULL` | epoch 毫秒 |
+
+索引进迁移：`idx_chat_bot (bot_id, seq)`。表本身无主动裁剪（快照与拉取都只取尾部窗口）；接入保留策略待真实使用量再定。
+
+### 3.21 `projects` 与 `project_docs`（v26）
+
+项目（个人工作区，ADR-0034）：任务的作用域 + 一份共享上下文。两张表都**只有本地单用户语义**——无成员、无权限、无远程同步字段；共享上下文不出本机（`NFR-PRIV-1`）。
+
+`projects`：
+
+| 列 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | `TEXT PRIMARY KEY` | 项目 id，UUIDv7（终端显示尾部 8 位） |
+| `name` | `TEXT NOT NULL` | 项目名，**唯一**（`idx_projects_name`）：CLI / 契约允许用名字指代项目，重名就有歧义 |
+| `root_dir` | `TEXT NOT NULL` | 项目工作目录的规范绝对路径（`project::normalize_root`：词法清理 + 存在则 canonicalize）。任务归属按它做前缀匹配（最具体者胜出） |
+| `created_at` / `updated_at` | `INTEGER NOT NULL` | epoch 毫秒 |
+| `archived_at` | `INTEGER`（可空） | 归档时刻（软删：任务与文档保留；归档后不参与按目录归属） |
+
+`project_docs`：
+
+| 列 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | `TEXT PRIMARY KEY` | 文档 id，UUIDv7；同标题覆盖时 **id 不变**（是同一份文档） |
+| `project_id` | `TEXT NOT NULL` | 所属项目（逻辑外键 → `projects.id`） |
+| `title` | `TEXT NOT NULL` | 标题；`(project_id, title)` **唯一**（`idx_project_docs_title`）——覆盖的键，也是注入时的段落标题 |
+| `body` | `TEXT NOT NULL` | 正文，**上限 8 000 字**（`Store::PROJECT_DOC_MAX_CHARS`）：注入无裁剪，超限写入即拒（与 Soul 的同一条纪律） |
+| `updated_at` | `INTEGER NOT NULL` | epoch 毫秒 |
+
+写入路径：人经 `pally project doc set|rm` 与 `POST /v1/project/doc/save|remove`；模型经任务级工具 `project_note`（动作 `project.write`，R1）。读取路径：项目内每个任务的系统提示词（`project::context_block`，总量上限 12 000 字，超出不注入并在提示词里说明）+ `pally project show --prompt`（看原文）。
+
+## 4. 事件模型
 ### 4.1 字段与不变量
 
 结构体 `TaskEvent`（`runtime/task.rs`）：
@@ -579,7 +613,7 @@ v16→v18：原表主键只有 `recorded_at`，多指标会同刻度相撞，且
 - **向前兼容**：旧库能跑到新版本；读取侧对未知状态**报错而非静默降级**（如 `TaskState::parse`
   遇到未知值返回错误）。
 - **不支持隐式降级**：不支持用新版本二进制打开的库回退到旧版本；也不做自动 down-migration。
-+- **当前版本**：`MIGRATIONS.len() == 26` → `user_version = 26`。`Store::schema_version()` 返回该值。
+- **当前版本**：`MIGRATIONS.len() == 26` → `user_version = 26`。`Store::schema_version()` 返回该值。
 - **列级补齐守卫**：`migrate()` 末尾的 `ensure_column` 按 `PRAGMA table_info` 判存在性后补
   `ALTER TABLE … ADD COLUMN`（幂等，缺列才补），当前只覆盖 `federation_inbox.read_at`。
   **新加列的正道是追加一条 `ALTER TABLE … ADD COLUMN` 迁移**，不要往 `ensure_column` 里堆。
@@ -641,7 +675,7 @@ v16→v18：原表主键只有 `recorded_at`，多指标会同刻度相撞，且
 `pally port export` / `pally port import`（`apps/cli/src/cli/commands/port.rs`，落库逻辑在
 `Store::export_data` / `Store::import_data`）：
 
-+- **导出**：19 张表的 JSON 快照（20 张业务表中 `task_deps` 不在导出列表），逐表为行数组：
+- **导出**：19 张表的 JSON 快照（20 张业务表中 `task_deps` 不在导出列表），逐表为行数组：
 
   | 分组 | 表 |
   | --- | --- |
@@ -652,6 +686,7 @@ v16→v18：原表主键只有 `recorded_at`，多指标会同刻度相撞，且
   | 续传与主动服务 | `sync_cursors`、`seen_sources`、`suggestions` |
   | 用量 | `usage_records` |
   | 联邦 | `federation_peers`、`federation_rules`、`federation_permits`、`federation_inbox`、`federation_outbox`、`federation_receipts`、`federation_seen` |
+  | 项目 | `projects`、`project_docs` |
 
   快照顶层另含 `schema_version`（`PRAGMA user_version`）与 `pally_version`。
   文件写盘权限 **0600**（含设备凭据哈希与联邦公钥，按敏感文件对待）。

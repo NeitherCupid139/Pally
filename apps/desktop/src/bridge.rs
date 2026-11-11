@@ -4,9 +4,9 @@
 //!   快照变化时 `emit("snapshot", JSON 字符串)`；无变化但探测成功时发
 //!   `emit("heartbeat", …)`，让模块区分「空闲」与「掉线」。
 //! - **模块 → 宿主**：`ref.command(...)`（主线程到达）：
-+//!   - `chatSend {prompt, botId}` → 后台 `POST /v1/chat/send`（双 Agent 主 Bot，
-+//!     ADR-0033），响应里的即时回复经 `emit("chatMessages", …)` 回模块；
-+//!   - `createTask {prompt, botId, mode}` → 后台 `POST /v1/task/chat`；
+//!   - `chatSend {prompt, botId}` → 后台 `POST /v1/chat/send`（双 Agent 主 Bot，
+//!     ADR-0033），响应里的即时回复经 `emit("chatMessages", …)` 回模块；
+//!   - `createTask {prompt, botId, mode}` → 后台 `POST /v1/task/chat`；
 //!   - `decideApproval {id}` → 后台取该审批详情，回主线程弹**原生**确认
 //!     （P0.11：审批决定不经模块，见 `panels.rs`）。
 //!
@@ -246,60 +246,60 @@ impl NativeComponent for PallyBridge {
                     }
                 });
             }
-+            "chatSend" => {
-+                let Some(prompt) = args["prompt"].as_str().map(str::to_string) else {
-+                    return;
-+                };
-+                if prompt.trim().is_empty() {
-+                    return;
-+                }
-+                let bot_id = args["botId"].as_str().map(str::to_string);
-+                // 该助理绑定的模型 Profile（缺省 None = 全局默认）。只透传。
-+                let model_profile = args["modelProfile"].as_str().map(str::to_string);
-+                // chat.send 的派发判定（归类 / 建任务）在 CLI；标题只给新建兜底。
-+                let title = bot_id.as_ref().map(|bid| format!("bot:{bid}:{prompt}"));
-+                let idempotency_key = format!(
-+                    "bridge-chat:{:x}",
-+                    stable_hash(&format!("{}:{}", bot_id.as_deref().unwrap_or(""), prompt))
-+                );
-+                let ctx = self.ctx.clone();
-+                // 阻塞 IPC 不进主线程。chat.send 服务端至多等 8s 首条回复，
-+                // 加归类 / 建任务的开销，给 20s 读超时（默认 10s 不够）。
-+                std::thread::spawn(move || {
-+                    let Ok(ep) = ipc::Endpoint::discover() else {
-+                        eprintln!("pally: CLI 未运行（先 `pally serve`），消息未发送");
-+                        return;
-+                    };
-+                    let body = json!({
-+                        "schema_version": 2,
-+                        "idempotency_key": idempotency_key,
-+                        "client": "desktop-bridge",
-+                        "prompt": prompt,
-+                        "bot_id": bot_id,
-+                        "title": title,
-+                        "model_profile": model_profile,
-+                    });
-+                    match ipc::request_with_timeout(
-+                        &ep,
-+                        "POST",
-+                        "/v1/chat/send",
-+                        Some(&body),
-+                        false,
-+                        std::time::Duration::from_secs(20),
-+                    ) {
-+                        Ok(resp) => {
-+                            let messages = resp["data"]["reply"].clone();
-+                            ctx.emit(
-+                                "chatMessages",
-+                                serde_json::Value::String(
-+                                    json!({ "messages": messages }).to_string(),
-+                                ),
-+                            );
-+                        }
-+                        Err(e) => eprintln!("pally: 发消息失败：{e}"),
-+                    }
-+                });
-+            }
+            "chatSend" => {
+                let Some(prompt) = args["prompt"].as_str().map(str::to_string) else {
+                    return;
+                };
+                if prompt.trim().is_empty() {
+                    return;
+                }
+                let bot_id = args["botId"].as_str().map(str::to_string);
+                // 该助理绑定的模型 Profile（缺省 None = 全局默认）。只透传。
+                let model_profile = args["modelProfile"].as_str().map(str::to_string);
+                // chat.send 的派发判定（归类 / 建任务）在 CLI；标题只给新建兜底。
+                let title = bot_id.as_ref().map(|bid| format!("bot:{bid}:{prompt}"));
+                let idempotency_key = format!(
+                    "bridge-chat:{:x}",
+                    stable_hash(&format!("{}:{}", bot_id.as_deref().unwrap_or(""), prompt))
+                );
+                let ctx = self.ctx.clone();
+                // 阻塞 IPC 不进主线程。chat.send 服务端至多等 8s 首条回复，
+                // 加归类 / 建任务的开销，给 20s 读超时（默认 10s 不够）。
+                std::thread::spawn(move || {
+                    let Ok(ep) = ipc::Endpoint::discover() else {
+                        eprintln!("pally: CLI 未运行（先 `pally serve`），消息未发送");
+                        return;
+                    };
+                    let body = json!({
+                        "schema_version": 2,
+                        "idempotency_key": idempotency_key,
+                        "client": "desktop-bridge",
+                        "prompt": prompt,
+                        "bot_id": bot_id,
+                        "title": title,
+                        "model_profile": model_profile,
+                    });
+                    match ipc::request_with_timeout(
+                        &ep,
+                        "POST",
+                        "/v1/chat/send",
+                        Some(&body),
+                        false,
+                        std::time::Duration::from_secs(20),
+                    ) {
+                        Ok(resp) => {
+                            let messages = resp["data"]["reply"].clone();
+                            ctx.emit(
+                                "chatMessages",
+                                serde_json::Value::String(
+                                    json!({ "messages": messages }).to_string(),
+                                ),
+                            );
+                        }
+                        Err(e) => eprintln!("pally: 发消息失败：{e}"),
+                    }
+                });
+            }
             "clearSession" => {
                 let Some(task_id) = args["taskId"].as_str().map(str::to_string) else {
                     return;
@@ -1401,15 +1401,15 @@ fn poll_once(
     };
     // `sync/latest`：全局流里**最新**一条的 id。用 `events?limit=1` 会拿到
     // 最旧一条（升序偏移分页），游标永不前进 → 首次快照后界面冻结。
-+    // 复合游标：对话 feed（ADR-0033）不写 task_events，最新 chat seq 与
-+    // 事件流是两个独立的量——拼在一起比对，任一变化都触发重拉。
+    // 复合游标：对话 feed（ADR-0033）不写 task_events，最新 chat seq 与
+    // 事件流是两个独立的量——拼在一起比对，任一变化都触发重拉。
     let probe = match ipc::request(&ep, "GET", "/v1/sync/latest", None, false) {
         Ok(v) => v,
         Err(_) => return PollOutcome::Failed,
     };
-+    let newest = probe["data"]["event_id"]
-+        .as_str()
-+        .map(|e| format!("{}|{}", e, probe["data"]["chat_seq"].as_i64().unwrap_or(0)));
+    let newest = probe["data"]["event_id"]
+        .as_str()
+        .map(|e| format!("{}|{}", e, probe["data"]["chat_seq"].as_i64().unwrap_or(0)));
     if !should_refetch(last_event_id, &newest) {
         return PollOutcome::Unchanged;
     }
@@ -1525,15 +1525,15 @@ fn build_snapshot(ep: &ipc::Endpoint) -> Result<String, String> {
             },
             Err(_) => serde_json::Value::Null,
         };
-+    // 对话 feed（双 Agent 主 Bot，ADR-0033）：最近 50 条 assistant 行。
-+    // 首条即时回复经 `chatMessages` 事件先到，模块按 seq 去重。
-+    let chat_data = match ipc::request(ep, "GET", "/v1/chat/messages?limit=50", None, false) {
-+        Ok(mut res) => match res["data"]["messages"].take() {
-+            serde_json::Value::Array(arr) => serde_json::Value::Array(arr),
-+            _ => serde_json::Value::Array(Vec::new()),
-+        },
-+        Err(_) => serde_json::Value::Null,
-+    };
+    // 对话 feed（双 Agent 主 Bot，ADR-0033）：最近 50 条 assistant 行。
+    // 首条即时回复经 `chatMessages` 事件先到，模块按 seq 去重。
+    let chat_data = match ipc::request(ep, "GET", "/v1/chat/messages?limit=50", None, false) {
+        Ok(mut res) => match res["data"]["messages"].take() {
+            serde_json::Value::Array(arr) => serde_json::Value::Array(arr),
+            _ => serde_json::Value::Array(Vec::new()),
+        },
+        Err(_) => serde_json::Value::Null,
+    };
     Ok(json!({
         "tasks": tasks_data,
         "approvals": approvals_data,
@@ -1548,7 +1548,7 @@ fn build_snapshot(ep: &ipc::Endpoint) -> Result<String, String> {
         "connectors": connectors_data,
         "deliverables": deliverables_data,
         "notifications": notifications_data,
-+        "chat": chat_data,
+        "chat": chat_data,
     })
     .to_string())
 }

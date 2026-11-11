@@ -379,6 +379,7 @@ mod tests {
             step_seq: 0,
             result: Some(result.into()),
             model_profile: None,
+            project_id: None,
         }
     }
 

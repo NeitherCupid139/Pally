@@ -16,6 +16,7 @@ use crate::approval::ApprovalRequest;
 use crate::error::Result;
 use crate::policy::{Decision, Risk};
 use crate::runtime::task::{Task, TaskEvent, TaskState};
+use crate::store::{Project, ProjectDoc};
 
 /// 契约版本。**只增不改**；不兼容变更必须升主版本。
 pub const CONTRACT_VERSION: u32 = 2;
@@ -54,6 +55,9 @@ pub struct TaskCreate {
     /// 创建时钉扎的模型 Profile id（`model_profiles.id`；缺省/None = 全局默认）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_profile: Option<String>,
+    /// 归属项目（`projects.id` / 名字 / 唯一片段；缺省 = 按工作目录归属，ADR-0034）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -73,6 +77,9 @@ pub struct TaskRun {
     /// 创建时钉扎的模型 Profile id（缺省 = 全局默认）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_profile: Option<String>,
+    /// 归属项目（`projects.id` / 名字；缺省 = 按工作目录归属，ADR-0034）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
 }
 
 /// `task.continue` —— 把一条新消息并入**已有任务**续跑（同一 session）。
@@ -115,6 +122,9 @@ pub struct TaskChat {
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_profile: Option<String>,
+    /// 归属项目（新建任务时钉扎；缺省 = 按工作目录归属，ADR-0034）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
 }
 
 /// `task.chat` 的响应：`continued` 表示这条消息被并入已有任务。
@@ -122,6 +132,61 @@ pub struct TaskChat {
 pub struct TaskChatResult {
     pub continued: bool,
     pub task: TaskView,
+}
+
+/// `chat.send` —— 双 Agent 聊天入口（ADR-0033）：消息双写后台任务与前台
+/// Chat Agent；`reply` 是前台**当场**给出的回复行（可能为空——回合超时或
+/// 被更新的用户消息取代，稍后经 `chat.messages` 到达）。后台派发与
+/// `task.chat` 共用同一套归类 / 排队 / 审批闸门。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChatSend {
+    #[serde(flatten)]
+    pub meta: RequestMeta,
+    pub prompt: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bot_id: Option<String>,
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_profile: Option<String>,
+    /// 归属项目（新建任务时钉扎；缺省 = 按工作目录归属，ADR-0034）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+}
+
+/// `chat.send` 的响应。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChatSendResult {
+    pub reply: Vec<ChatMessageView>,
+    pub task: TaskView,
+    pub continued: bool,
+}
+
+/// 对话 feed 的一行（assistant 角色；`seq` 单调递增，壳按游标增量拉取）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChatMessageView {
+    pub seq: i64,
+    pub bot_id: String,
+    pub text: String,
+    pub task_id: Option<String>,
+    pub created_at: i64,
+}
+
+impl From<&crate::store::ChatMessage> for ChatMessageView {
+    fn from(m: &crate::store::ChatMessage) -> Self {
+        Self {
+            seq: m.seq,
+            bot_id: m.bot_id.clone(),
+            text: m.text.clone(),
+            task_id: m.task_id.clone(),
+            created_at: m.created_at,
+        }
+    }
+}
+
+/// `chat.messages` 的响应。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ChatMessagesResult {
+    pub messages: Vec<ChatMessageView>,
 }
 
 /// `task.list` / `task.show`
@@ -142,6 +207,8 @@ pub struct TaskView {
     pub updated_at: i64,
     pub last_error: Option<String>,
     pub result: Option<String>,
+    /// 归属项目（`projects.id`；None = 不属于任何项目）。项目看板按它分组。
+    pub project: Option<String>,
 }
 
 impl From<&Task> for TaskView {
@@ -156,6 +223,7 @@ impl From<&Task> for TaskView {
             updated_at: t.updated_at,
             last_error: t.last_error.clone(),
             result: t.result.clone(),
+            project: t.project_id.clone(),
         }
     }
 }
@@ -595,6 +663,142 @@ impl PolicyResult {
             normalized_parameters_hash: hash,
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// project.* —— 项目（个人工作区，ADR-0034）
+//
+// 项目是**任务的作用域**，不是第二个任务系统：它不改状态机、不改策略，只决定
+// 「哪些任务共享同一份上下文」与「看板看哪些任务」。除 `create` / `assign` 外
+// 都不带 `meta.idempotency_key` 之外的副作用；文档写入同标题即覆盖（幂等）。
+// ---------------------------------------------------------------------------
+
+/// 一个项目（`projects` 行的视图 + 两个计数，省掉列表页的二次请求）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProjectView {
+    pub id: String,
+    pub name: String,
+    /// 项目工作目录（任务按它归属）。
+    pub root_dir: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub archived: bool,
+    pub task_count: u64,
+    pub doc_count: u64,
+}
+
+impl ProjectView {
+    pub fn build(p: &Project, task_count: u64, doc_count: u64) -> Self {
+        Self {
+            id: p.id.clone(),
+            name: p.name.clone(),
+            root_dir: p.root_dir.clone(),
+            created_at: p.created_at,
+            updated_at: p.updated_at,
+            archived: p.archived_at.is_some(),
+            task_count,
+            doc_count,
+        }
+    }
+}
+
+/// 一条共享上下文文档。列表不带正文（只给字数）；详情带（`body`）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProjectDocView {
+    pub title: String,
+    pub chars: u64,
+    pub updated_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
+}
+
+impl ProjectDocView {
+    pub fn from_doc(d: &ProjectDoc, with_body: bool) -> Self {
+        Self {
+            title: d.title.clone(),
+            chars: d.body.chars().count() as u64,
+            updated_at: d.updated_at,
+            body: with_body.then(|| d.body.clone()),
+        }
+    }
+}
+
+/// `project.list` —— 项目一览。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProjectListResult {
+    pub projects: Vec<ProjectView>,
+}
+
+/// `project.show` —— 项目详情（正文全量，供 UI 编辑共享上下文）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProjectShowResult {
+    pub project: ProjectView,
+    pub docs: Vec<ProjectDocView>,
+}
+
+/// `project.board` —— 看板：该项目的任务（状态 / 是否需要人 / 产出）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProjectBoardResult {
+    pub project: ProjectView,
+    pub tasks: Vec<TaskView>,
+}
+
+/// `project.create`
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProjectCreate {
+    #[serde(flatten)]
+    pub meta: RequestMeta,
+    pub name: String,
+    /// 工作目录；缺省 = 服务进程的工作目录。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root_dir: Option<String>,
+}
+
+/// `project.doc.save` —— 写一条共享上下文文档（同标题覆盖）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProjectDocSave {
+    #[serde(flatten)]
+    pub meta: RequestMeta,
+    /// 目标项目（id / 名字）；缺省 = 按工作目录归属。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    pub title: String,
+    pub body: String,
+}
+
+/// `project.doc.remove`
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProjectDocRemove {
+    #[serde(flatten)]
+    pub meta: RequestMeta,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProjectDocRemoved {
+    pub removed: bool,
+    pub title: String,
+}
+
+/// `project.archive` —— 软删（任务与文档保留）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProjectArchive {
+    #[serde(flatten)]
+    pub meta: RequestMeta,
+    pub project: String,
+}
+
+/// `project.assign` —— 把已有任务挂到项目（`project` 缺省 = 按工作目录归属，
+/// 传空串 = 移出项目）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProjectAssign {
+    #[serde(flatten)]
+    pub meta: RequestMeta,
+    pub task_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
 }
 
 // ---------------------------------------------------------------------------

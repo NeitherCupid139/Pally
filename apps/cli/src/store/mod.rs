@@ -398,7 +398,54 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE memories ADD COLUMN last_accessed INTEGER;
     ALTER TABLE memories ADD COLUMN invalid_at INTEGER;
     "#,
+    // v25：对话 feed（双 Agent 主 Bot，ADR-0033）。Chat Agent 的会话行：
+    // user 行是双写的用户消息（Chat Agent 的上下文）；assistant 行是对用户
+    // 可见的回复（单调 seq，壳按游标增量拉取）；event 行是给 Chat Agent 的
+    // 内部触发（后台汇报 / 终态），进上下文但不对外。正文只在会话语义下落库
+    // （与 tasks.result / session JSONL 同口径），日志与事件流仍只有预览。
+    r#"
+    CREATE TABLE IF NOT EXISTS chat_messages (
+        seq        INTEGER PRIMARY KEY AUTOINCREMENT,
+        bot_id     TEXT NOT NULL,
+        role       TEXT NOT NULL,
+        text       TEXT NOT NULL,
+        task_id    TEXT,
+        created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_chat_bot ON chat_messages(bot_id, seq);
+    "#,
+    // v26：项目（个人工作区，ADR-0034）。把「同一目标下的多个任务」收进一个
+    // 作用域，并给它们一份共享上下文（project_docs 注入项目内每个任务的提示词）。
+    // 任务行加 project_id（可空，历史任务不属于任何项目）；root_dir 用于按
+    // 工作目录自动归属。不含任何多人协作字段（P3.6 冻结，本地单用户）。
+    r#"
+    CREATE TABLE IF NOT EXISTS projects (
+        id          TEXT PRIMARY KEY,
+        name        TEXT NOT NULL,
+        root_dir    TEXT NOT NULL,
+        created_at  INTEGER NOT NULL,
+        updated_at  INTEGER NOT NULL,
+        archived_at INTEGER
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_projects_name ON projects(name);
+    CREATE TABLE IF NOT EXISTS project_docs (
+        id         TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        title      TEXT NOT NULL,
+        body       TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_project_docs_title
+        ON project_docs(project_id, title);
+    ALTER TABLE tasks ADD COLUMN project_id TEXT;
+    CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id, created_at DESC);
+    "#,
 ];
+
+/// `tasks` 行的 SELECT 列序。**唯一真源**：`task_from_row` 按位置取值，
+/// 加列必须同时改这里（否则插入/读取列序错位）。
+const TASK_COLUMNS: &str = "id,title,prompt,state,seq,step_seq,session_id,last_error,\
+created_at,updated_at,result,model_profile,project_id";
 
 /// 一条待投递通知（桌面 feed）。不含正文/密钥。
 #[derive(Debug, Clone, serde::Serialize)]
@@ -411,30 +458,30 @@ pub struct Notification {
     pub created_at: i64,
 }
 
-+/// 对话 feed 的一行（双 Agent 主 Bot，ADR-0033）。
-+/// `role`: `user`（双写的用户消息）/ `assistant`（对用户可见的回复）/
-+/// `event`（给 Chat Agent 的内部触发：后台汇报、终态）。
-+#[derive(Debug, Clone, serde::Serialize)]
-+pub struct ChatMessage {
-+    pub seq: i64,
-+    pub bot_id: String,
-+    pub role: String,
-+    pub text: String,
-+    pub task_id: Option<String>,
-+    pub created_at: i64,
-+}
-+
-+fn chat_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ChatMessage> {
-+    Ok(ChatMessage {
-+        seq: r.get(0)?,
-+        bot_id: r.get(1)?,
-+        role: r.get(2)?,
-+        text: r.get(3)?,
-+        task_id: r.get(4)?,
-+        created_at: r.get(5)?,
-+    })
-+}
-+
+/// 对话 feed 的一行（双 Agent 主 Bot，ADR-0033）。
+/// `role`: `user`（双写的用户消息）/ `assistant`（对用户可见的回复）/
+/// `event`（给 Chat Agent 的内部触发：后台汇报、终态）。
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ChatMessage {
+    pub seq: i64,
+    pub bot_id: String,
+    pub role: String,
+    pub text: String,
+    pub task_id: Option<String>,
+    pub created_at: i64,
+}
+
+fn chat_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ChatMessage> {
+    Ok(ChatMessage {
+        seq: r.get(0)?,
+        bot_id: r.get(1)?,
+        role: r.get(2)?,
+        text: r.get(3)?,
+        task_id: r.get(4)?,
+        created_at: r.get(5)?,
+    })
+}
+
 impl Store {
     /// 去重表登记 + 建议落库（单事务：要么都成要么都不成）。
     /// 已见过的 dedupe_key 静默跳过（返回 Ok(None)）——重复轮询同一事件
@@ -741,6 +788,28 @@ pub struct FederationRule {
     pub revoked_at: Option<i64>,
 }
 
+/// 一个项目（个人工作区，ADR-0034）：任务与共享上下文的作用域。
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Project {
+    pub id: String,
+    pub name: String,
+    /// 该项目的工作目录；任务创建时按它归属（前缀覆盖，最具体者胜出）。
+    pub root_dir: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub archived_at: Option<i64>,
+}
+
+/// 一条项目共享上下文文档（注入项目内每个任务的提示词）。
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct ProjectDoc {
+    pub id: String,
+    pub project_id: String,
+    pub title: String,
+    pub body: String,
+    pub updated_at: i64,
+}
+
 /// 用量按天行（`usage_daily`）：一个本地自然日的聚合（含今天在内的窗口里，
 /// 没有调用的日子不出行）。
 #[derive(Debug, Clone, serde::Serialize)]
@@ -934,6 +1003,10 @@ impl Store {
             "federation_outbox",
             "federation_receipts",
             "federation_seen",
+            // P1.29：项目与共享上下文（v26）。漏掉 = 换机后项目归属与
+            // 共享上下文全丢，任务变成「不属于任何项目」（NFR-PORT-1）。
+            "projects",
+            "project_docs",
         ];
         self.with(|conn| {
             let mut out = serde_json::Map::new();
@@ -1017,6 +1090,8 @@ impl Store {
                     "federation_peers",
                     "devices",
                     "tasks",
+                    "project_docs",
+                    "projects",
                 ] {
                     tx.execute(&format!("DELETE FROM {t}"), [])?;
                 }
@@ -1098,8 +1173,8 @@ impl Store {
         self.with_mut(|conn| {
             let tx = conn.transaction()?;
             tx.execute(
-                "INSERT INTO tasks (id,title,prompt,state,seq,step_seq,session_id,last_error,result,model_profile,created_at,updated_at)
-                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+                "INSERT INTO tasks (id,title,prompt,state,seq,step_seq,session_id,last_error,result,model_profile,project_id,created_at,updated_at)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
                 params![
                     task.id,
                     task.title,
@@ -1111,6 +1186,7 @@ impl Store {
                     task.last_error,
                     task.result,
                     task.model_profile,
+                    task.project_id,
                     task.created_at,
                     task.updated_at,
                 ],
@@ -1125,10 +1201,9 @@ impl Store {
         self.with(|conn| {
             let row = conn
                 .query_row(
-                    "SELECT id,title,prompt,state,seq,step_seq,session_id,last_error,created_at,updated_at,result,model_profile
-                     FROM tasks WHERE id = ?1",
+                    &format!("SELECT {TASK_COLUMNS} FROM tasks WHERE id = ?1"),
                     params![id],
-+                    Self::task_from_row,
+                    Self::task_from_row,
                 )
                 .optional()?;
             Ok(row)
@@ -1159,6 +1234,7 @@ impl Store {
             updated_at: r.get(9)?,
             result: r.get(10)?,
             model_profile: r.get(11)?,
+            project_id: r.get(12)?,
         })
     }
 
@@ -1167,13 +1243,10 @@ impl Store {
         // prompt / result 全文，无界返回会随历史线性放大轮询成本）。
         self.with(|conn| {
             let sql = match limit {
-                Some(n) => format!(
-                    "SELECT id,title,prompt,state,seq,step_seq,session_id,last_error,created_at,updated_at,result,model_profile
-                     FROM tasks ORDER BY created_at DESC LIMIT {n}"
-                ),
-                None => "SELECT id,title,prompt,state,seq,step_seq,session_id,last_error,created_at,updated_at,result,model_profile
-                     FROM tasks ORDER BY created_at DESC"
-                .to_string(),
+                Some(n) => {
+                    format!("SELECT {TASK_COLUMNS} FROM tasks ORDER BY created_at DESC LIMIT {n}")
+                }
+                None => format!("SELECT {TASK_COLUMNS} FROM tasks ORDER BY created_at DESC"),
             };
             let mut stmt = conn.prepare(&sql)?;
             let rows = stmt
@@ -2583,108 +2656,108 @@ impl Store {
         })
     }
 
-+    // ---------- 对话 feed（双 Agent 主 Bot，ADR-0033）----------
-+
-+    /// 插入一行对话消息，返回单调递增的 `seq`（壳的拉取游标）。
-+    pub fn insert_chat_message(
-+        &self,
-+        bot_id: &str,
-+        role: &str,
-+        text: &str,
-+        task_id: Option<&str>,
-+        now_ms: i64,
-+    ) -> Result<i64> {
-+        self.with(|conn| {
-+            conn.execute(
-+                "INSERT INTO chat_messages (bot_id, role, text, task_id, created_at)
-+                 VALUES (?1, ?2, ?3, ?4, ?5)",
-+                rusqlite::params![bot_id, role, text, task_id, now_ms],
-+            )?;
-+            Ok(conn.last_insert_rowid())
-+        })
-+    }
-+
-+    /// 某 bot 在某 seq 之后（不含）的 assistant 行——壳的增量拉取。
-+    pub fn chat_assistant_since(
-+        &self,
-+        bot_id: Option<&str>,
-+        after: i64,
-+        limit: usize,
-+    ) -> Result<Vec<ChatMessage>> {
-+        self.with(|conn| {
-+            let mut stmt = conn.prepare(
-+                "SELECT seq, bot_id, role, text, task_id, created_at
-+                 FROM chat_messages
-+                 WHERE role = 'assistant' AND seq > ?1 AND (?2 IS NULL OR bot_id = ?2)
-+                 ORDER BY seq ASC LIMIT ?3",
-+            )?;
-+            let rows = stmt
-+                .query_map(rusqlite::params![after, bot_id, limit as i64], chat_row)?
-+                .collect::<std::result::Result<Vec<_>, _>>()?;
-+            Ok(rows)
-+        })
-+    }
-+
-+    /// 全局最新的对话 seq（无行 = 0）。壳的探测游标用。
-+    pub fn latest_chat_seq(&self) -> Result<i64> {
-+        self.with(|conn| {
-+            let v: i64 = conn
-+                .query_row("SELECT COALESCE(MAX(seq), 0) FROM chat_messages", [], |r| {
-+                    r.get(0)
-+                })
-+                .unwrap_or(0);
-+            Ok(v)
-+        })
-+    }
-+
-+    /// 某 bot 最近的 N 条消息（升序返回），给 Chat Agent 回合拼上下文。
-+    /// 含全部 role：event 行也是它的历史。
-+    pub fn recent_chat_messages(&self, bot_id: &str, limit: usize) -> Result<Vec<ChatMessage>> {
-+        self.with(|conn| {
-+            let mut stmt = conn.prepare(
-+                "SELECT seq, bot_id, role, text, task_id, created_at
-+                 FROM chat_messages WHERE bot_id = ?1
-+                 ORDER BY seq DESC LIMIT ?2",
-+            )?;
-+            let mut rows = stmt
-+                .query_map(rusqlite::params![bot_id, limit as i64], chat_row)?
-+                .collect::<std::result::Result<Vec<_>, _>>()?;
-+            rows.reverse();
-+            Ok(rows)
-+        })
-+    }
-+
-+    /// 某任务的事件条数（Tick 判「有新进展」用，不拉正文）。
-+    pub fn event_count(&self, task_id: &str) -> Result<i64> {
-+        self.with(|conn| {
-+            let v: i64 = conn.query_row(
-+                "SELECT COUNT(*) FROM task_events WHERE task_id = ?1",
-+                params![task_id],
-+                |r| r.get(0),
-+            )?;
-+            Ok(v)
-+        })
-+    }
-+
-+    /// 判断某条 event 行（汇报）是否已被 assistant 行跟进过（已转达）。
-+    /// `{{report}}` 展开只取「最新一条未转达」的后台汇报。
-+    pub fn chat_event_undelivered(&self, bot_id: &str) -> Result<Option<ChatMessage>> {
-+        self.with(|conn| {
-+            let mut stmt = conn.prepare(
-+                "SELECT seq, bot_id, role, text, task_id, created_at
-+                 FROM chat_messages
-+                 WHERE bot_id = ?1 AND role = 'event'
-+                   AND NOT EXISTS (
-+                       SELECT 1 FROM chat_messages a
-+                       WHERE a.bot_id = ?1 AND a.role = 'assistant' AND a.seq > chat_messages.seq
-+                   )
-+                 ORDER BY seq DESC LIMIT 1",
-+            )?;
-+            let mut rows = stmt.query_map(params![bot_id], chat_row)?;
-+            Ok(rows.next().transpose()?)
-+        })
-+    }
-+
+    // ---------- 对话 feed（双 Agent 主 Bot，ADR-0033）----------
+
+    /// 插入一行对话消息，返回单调递增的 `seq`（壳的拉取游标）。
+    pub fn insert_chat_message(
+        &self,
+        bot_id: &str,
+        role: &str,
+        text: &str,
+        task_id: Option<&str>,
+        now_ms: i64,
+    ) -> Result<i64> {
+        self.with(|conn| {
+            conn.execute(
+                "INSERT INTO chat_messages (bot_id, role, text, task_id, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                rusqlite::params![bot_id, role, text, task_id, now_ms],
+            )?;
+            Ok(conn.last_insert_rowid())
+        })
+    }
+
+    /// 某 bot 在某 seq 之后（不含）的 assistant 行——壳的增量拉取。
+    pub fn chat_assistant_since(
+        &self,
+        bot_id: Option<&str>,
+        after: i64,
+        limit: usize,
+    ) -> Result<Vec<ChatMessage>> {
+        self.with(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT seq, bot_id, role, text, task_id, created_at
+                 FROM chat_messages
+                 WHERE role = 'assistant' AND seq > ?1 AND (?2 IS NULL OR bot_id = ?2)
+                 ORDER BY seq ASC LIMIT ?3",
+            )?;
+            let rows = stmt
+                .query_map(rusqlite::params![after, bot_id, limit as i64], chat_row)?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+    }
+
+    /// 全局最新的对话 seq（无行 = 0）。壳的探测游标用。
+    pub fn latest_chat_seq(&self) -> Result<i64> {
+        self.with(|conn| {
+            let v: i64 = conn
+                .query_row("SELECT COALESCE(MAX(seq), 0) FROM chat_messages", [], |r| {
+                    r.get(0)
+                })
+                .unwrap_or(0);
+            Ok(v)
+        })
+    }
+
+    /// 某 bot 最近的 N 条消息（升序返回），给 Chat Agent 回合拼上下文。
+    /// 含全部 role：event 行也是它的历史。
+    pub fn recent_chat_messages(&self, bot_id: &str, limit: usize) -> Result<Vec<ChatMessage>> {
+        self.with(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT seq, bot_id, role, text, task_id, created_at
+                 FROM chat_messages WHERE bot_id = ?1
+                 ORDER BY seq DESC LIMIT ?2",
+            )?;
+            let mut rows = stmt
+                .query_map(rusqlite::params![bot_id, limit as i64], chat_row)?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            rows.reverse();
+            Ok(rows)
+        })
+    }
+
+    /// 某任务的事件条数（Tick 判「有新进展」用，不拉正文）。
+    pub fn event_count(&self, task_id: &str) -> Result<i64> {
+        self.with(|conn| {
+            let v: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM task_events WHERE task_id = ?1",
+                params![task_id],
+                |r| r.get(0),
+            )?;
+            Ok(v)
+        })
+    }
+
+    /// 判断某条 event 行（汇报）是否已被 assistant 行跟进过（已转达）。
+    /// `{{report}}` 展开只取「最新一条未转达」的后台汇报。
+    pub fn chat_event_undelivered(&self, bot_id: &str) -> Result<Option<ChatMessage>> {
+        self.with(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT seq, bot_id, role, text, task_id, created_at
+                 FROM chat_messages
+                 WHERE bot_id = ?1 AND role = 'event'
+                   AND NOT EXISTS (
+                       SELECT 1 FROM chat_messages a
+                       WHERE a.bot_id = ?1 AND a.role = 'assistant' AND a.seq > chat_messages.seq
+                   )
+                 ORDER BY seq DESC LIMIT 1",
+            )?;
+            let mut rows = stmt.query_map(params![bot_id], chat_row)?;
+            Ok(rows.next().transpose()?)
+        })
+    }
+
     /// 写 / 覆盖一个助理的 Soul；`content` 清空即删行（回到无人格底稿）。
     pub fn soul_set(&self, bot_id: &str, content: &str) -> Result<()> {
         let content = content.trim();
@@ -2838,6 +2911,302 @@ impl Store {
                 params![approval_id],
             )?;
             Ok(())
+        })
+    }
+
+    // ---------- 项目（v26：个人工作区，ADR-0034）----------
+
+    /// 项目名长度上限（终端列表与 `--project` 都用它指代，太长没意义）。
+    pub const PROJECT_NAME_MAX_CHARS: usize = 60;
+    /// 单条共享上下文文档的字符上限；**注入无裁剪**，超限写入即拒。
+    pub const PROJECT_DOC_MAX_CHARS: usize = 8000;
+
+    /// 新建项目。`root_dir` 是「这个项目的工作目录」——任务创建时按工作目录
+    /// 前缀归属（`project_by_dir`），所以同一目录只能有一个项目。
+    pub fn project_create(&self, name: &str, root_dir: &str) -> Result<Project> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(Error::store("项目名不能为空"));
+        }
+        if name.chars().count() > Self::PROJECT_NAME_MAX_CHARS {
+            return Err(Error::store(format!(
+                "项目名超过 {} 字上限",
+                Self::PROJECT_NAME_MAX_CHARS
+            )));
+        }
+        let root = crate::project::normalize_root(root_dir);
+        let now = crate::util::now_ms();
+        let project = Project {
+            id: uuid::Uuid::now_v7().to_string(),
+            name: name.to_string(),
+            root_dir: root,
+            created_at: now,
+            updated_at: now,
+            archived_at: None,
+        };
+        let p = project.clone();
+        self.with(|conn| {
+            // 名字唯一：CLI 允许用名字指代项目，重名会让 `--project` 有歧义。
+            let taken: Option<String> = conn
+                .query_row(
+                    "SELECT name FROM projects WHERE name = ?1",
+                    params![p.name],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if taken.is_some() {
+                return Err(Error::store(format!("项目名已存在：{}", p.name)));
+            }
+            conn.execute(
+                "INSERT INTO projects (id,name,root_dir,created_at,updated_at,archived_at)
+                 VALUES (?1,?2,?3,?4,?5,NULL)",
+                params![p.id, p.name, p.root_dir, p.created_at, p.updated_at],
+            )?;
+            Ok(())
+        })?;
+        Ok(project)
+    }
+
+    /// 项目列表（按创建时间从旧到新；默认不含已归档）。
+    pub fn project_list(&self, include_archived: bool) -> Result<Vec<Project>> {
+        self.with(|conn| {
+            let sql = if include_archived {
+                "SELECT id,name,root_dir,created_at,updated_at,archived_at
+                 FROM projects ORDER BY created_at"
+            } else {
+                "SELECT id,name,root_dir,created_at,updated_at,archived_at
+                 FROM projects WHERE archived_at IS NULL ORDER BY created_at"
+            };
+            let mut stmt = conn.prepare(sql)?;
+            let rows = stmt
+                .query_map([], Self::project_from_row)?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+    }
+
+    pub fn project_get(&self, id: &str) -> Result<Option<Project>> {
+        self.with(|conn| {
+            conn.query_row(
+                "SELECT id,name,root_dir,created_at,updated_at,archived_at
+                 FROM projects WHERE id = ?1",
+                params![id],
+                Self::project_from_row,
+            )
+            .optional()
+            .map_err(Into::into)
+        })
+    }
+
+    /// 按 id / 名字 / 唯一片段解析项目（终端里不必打全 uuid）。
+    pub fn project_resolve(&self, given: &str) -> Result<Project> {
+        let given = given.trim();
+        if let Some(p) = self.project_get(given)? {
+            return Ok(p);
+        }
+        let all = self.project_list(true)?;
+        if let Some(p) = all.iter().find(|p| p.name == given) {
+            return Ok(p.clone());
+        }
+        let hits: Vec<&Project> = all
+            .iter()
+            .filter(|p| p.name.contains(given) || p.id.contains(given))
+            .collect();
+        match hits.len() {
+            0 => Err(Error::store(format!("找不到项目：{given}"))),
+            1 => Ok(hits[0].clone()),
+            _ => Err(Error::store(format!("「{given}」命中多个项目，请写长一点"))),
+        }
+    }
+
+    /// 工作目录所属项目：`root_dir` 覆盖该目录的项目里取**最长**那个
+    /// （嵌套目录时最具体的胜出）。目录不属于任何项目 → None。
+    pub fn project_by_dir(&self, dir: &std::path::Path) -> Result<Option<Project>> {
+        // 两端都走同一个规范化（符号链接 / `/var`→`/private/var`），否则同一
+        // 目录会被判成两个而归属失败。
+        let dir = crate::project::canonical_dir(dir);
+        let mut hit: Option<Project> = None;
+        for p in self.project_list(false)? {
+            if !crate::project::root_covers(std::path::Path::new(&p.root_dir), &dir) {
+                continue;
+            }
+            let better = hit
+                .as_ref()
+                .map(|h| p.root_dir.len() > h.root_dir.len())
+                .unwrap_or(true);
+            if better {
+                hit = Some(p);
+            }
+        }
+        Ok(hit)
+    }
+
+    /// 归档（软删，保留任务与文档；归档后不再参与按目录归属）。
+    pub fn project_archive(&self, id: &str) -> Result<Project> {
+        let now = crate::util::now_ms();
+        self.with(|conn| {
+            let n = conn.execute(
+                "UPDATE projects SET archived_at = ?2, updated_at = ?2
+                 WHERE id = ?1 AND archived_at IS NULL",
+                params![id, now],
+            )?;
+            if n == 0 {
+                return Err(Error::store(format!("项目不存在或已归档：{id}")));
+            }
+            Ok(())
+        })?;
+        self.project_get(id)?
+            .ok_or_else(|| Error::store(format!("项目不存在：{id}")))
+    }
+
+    /// 项目任务数（看板与列表用）。
+    pub fn project_task_count(&self, project_id: &str) -> Result<u64> {
+        self.with(|conn| {
+            let n: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM tasks WHERE project_id = ?1",
+                params![project_id],
+                |r| r.get(0),
+            )?;
+            Ok(n as u64)
+        })
+    }
+
+    /// 项目看板：该项目下的任务（按创建时间从新到旧）。
+    pub fn project_tasks(&self, project_id: &str, limit: Option<usize>) -> Result<Vec<Task>> {
+        self.with(|conn| {
+            let sql = match limit {
+                Some(n) => format!(
+                    "SELECT {TASK_COLUMNS} FROM tasks WHERE project_id = ?1
+                     ORDER BY created_at DESC LIMIT {n}"
+                ),
+                None => format!(
+                    "SELECT {TASK_COLUMNS} FROM tasks WHERE project_id = ?1
+                     ORDER BY created_at DESC"
+                ),
+            };
+            let mut stmt = conn.prepare(&sql)?;
+            let rows = stmt
+                .query_map(params![project_id], Self::task_from_row)?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+    }
+
+    /// 把任务挂到项目（`None` = 移出项目）。
+    pub fn set_task_project(&self, task_id: &str, project_id: Option<&str>) -> Result<()> {
+        if let Some(pid) = project_id {
+            if self.project_get(pid)?.is_none() {
+                return Err(Error::store(format!("项目不存在：{pid}")));
+            }
+        }
+        self.with(|conn| {
+            let n = conn.execute(
+                "UPDATE tasks SET project_id = ?2, updated_at = ?3 WHERE id = ?1",
+                params![task_id, project_id, crate::util::now_ms()],
+            )?;
+            if n == 0 {
+                return Err(Error::store(format!("任务不存在：{task_id}")));
+            }
+            Ok(())
+        })
+    }
+
+    /// 写一条共享上下文文档（同标题即覆盖，id 不变——是「同一份文档」）。
+    /// 正文按 `PROJECT_DOC_MAX_CHARS` 守门：注入无裁剪，超限拒绝写入。
+    pub fn project_doc_set(&self, project_id: &str, title: &str, body: &str) -> Result<ProjectDoc> {
+        let title = title.trim();
+        if title.is_empty() {
+            return Err(Error::store("文档标题不能为空"));
+        }
+        if self.project_get(project_id)?.is_none() {
+            return Err(Error::store(format!("项目不存在：{project_id}")));
+        }
+        let body = body.trim_end();
+        if body.chars().count() > Self::PROJECT_DOC_MAX_CHARS {
+            return Err(Error::store(format!(
+                "文档「{title}」超过 {} 字上限；请拆分或精简",
+                Self::PROJECT_DOC_MAX_CHARS
+            )));
+        }
+        let now = crate::util::now_ms();
+        let id = uuid::Uuid::now_v7().to_string();
+        self.with(|conn| {
+            conn.execute(
+                "INSERT INTO project_docs (id,project_id,title,body,updated_at)
+                 VALUES (?1,?2,?3,?4,?5)
+                 ON CONFLICT(project_id,title) DO UPDATE SET
+                     body = excluded.body,
+                     updated_at = excluded.updated_at",
+                params![id, project_id, title, body, now],
+            )?;
+            Ok(())
+        })?;
+        self.project_doc_get(project_id, title)?
+            .ok_or_else(|| Error::store("文档写入后读不回"))
+    }
+
+    pub fn project_doc_get(&self, project_id: &str, title: &str) -> Result<Option<ProjectDoc>> {
+        self.with(|conn| {
+            conn.query_row(
+                "SELECT id,project_id,title,body,updated_at
+                 FROM project_docs WHERE project_id = ?1 AND title = ?2",
+                params![project_id, title],
+                |r| {
+                    Ok(ProjectDoc {
+                        id: r.get(0)?,
+                        project_id: r.get(1)?,
+                        title: r.get(2)?,
+                        body: r.get(3)?,
+                        updated_at: r.get(4)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(Into::into)
+        })
+    }
+
+    /// 项目全部文档（按更新时间从新到旧）。
+    pub fn project_doc_list(&self, project_id: &str) -> Result<Vec<ProjectDoc>> {
+        self.with(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT id,project_id,title,body,updated_at
+                 FROM project_docs WHERE project_id = ?1 ORDER BY updated_at DESC",
+            )?;
+            let rows = stmt
+                .query_map(params![project_id], |r| {
+                    Ok(ProjectDoc {
+                        id: r.get(0)?,
+                        project_id: r.get(1)?,
+                        title: r.get(2)?,
+                        body: r.get(3)?,
+                        updated_at: r.get(4)?,
+                    })
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+    }
+
+    /// 删一条文档（硬删；返回是否真的删掉了）。
+    pub fn project_doc_remove(&self, project_id: &str, title: &str) -> Result<bool> {
+        self.with(|conn| {
+            let n = conn.execute(
+                "DELETE FROM project_docs WHERE project_id = ?1 AND title = ?2",
+                params![project_id, title],
+            )?;
+            Ok(n > 0)
+        })
+    }
+
+    fn project_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Project> {
+        Ok(Project {
+            id: r.get(0)?,
+            name: r.get(1)?,
+            root_dir: r.get(2)?,
+            created_at: r.get(3)?,
+            updated_at: r.get(4)?,
+            archived_at: r.get(5)?,
         })
     }
 

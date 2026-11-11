@@ -26,14 +26,14 @@ use crate::store::Store;
 use crate::util::now_ms;
 
 pub mod calendar;
-+pub mod chat_control;
+pub mod chat_control;
 pub mod health;
 pub mod mail;
 pub mod memory;
 pub mod music;
 pub mod notes;
 pub mod photos;
-+pub mod project;
+pub mod project;
 pub mod reminders;
 pub mod soul;
 pub mod spend;
@@ -132,6 +132,9 @@ impl Registry {
             "mood_check" | "heart_rate_check" | "sleep_check" => Risk::R1, // 本库健康样本只读：与 connector.read 同级
             "spend_log" | "spend_summary" => Risk::R1, // 本库账本读写：R1，与 BASE_RULES spend.* 同级
             "memory_save" | "memory_search" | "memory_delete" => Risk::R1, // 本库长期记忆读写：与 BASE_RULES memory.* 同级
+            "project_note" => Risk::R1, // 本库项目共享上下文写：与 BASE_RULES project.write 同级
+            // Chat Agent 的后台控制（ADR-0033）：对本机任务的控制面操作，R1 自动放行留审计。
+            "agent_steer" | "agent_cancel" => Risk::R1,
             "health_import" => Risk::R1, // 本库健康样本写：与 BASE_RULES `health.write` 同级
             // Apple 本机连接器读（照片 / 音乐 / 备忘录 / 提醒 / 日历）：映射
             // `connector.read`（R1 自动放行留审计）。只读元数据，不取图像 /
@@ -143,8 +146,8 @@ impl Registry {
             "reminder_add" | "calendar_add" => Risk::R2,
             "mail_send" => Risk::R2, // 对外通信：与 BASE_RULES `mail.send` 同级
             "bash" => Risk::R2,      // 任意命令：与 BASE_RULES `shell.exec` 同级
-+            // rpi 生态扩展（cdylib）：外部网络与子 agent R2；其余会话状态走默认 R1。
-+            "websearch" | "webfetch" | "delegate_task" => Risk::R2,
+            // rpi 生态扩展（cdylib）：外部网络与子 agent R2；其余会话状态走默认 R1。
+            "websearch" | "webfetch" | "delegate_task" => Risk::R2,
             _ => Risk::R1,
         }
         .max(floor);
@@ -267,12 +270,33 @@ impl Executor {
     /// 执行一次工具调用。
     ///
     /// 顺序固定：**参数校验 → 策略 → 审批闸门 → 幂等查重 → 执行 → 幂等记账 → 审计**。
+    /// runner 从全局注册表按工具名取；任务级工具（`soul_note` / `project_note`）
+    /// 不在注册表里，由持有它的调用方走 [`Self::execute_with`]（见 `GuardedRunner`）。
     pub async fn execute(&self, task: &Task, req: ExecRequest) -> Result<ExecOutcome> {
         let runner = self
             .registry
             .get(&req.tool)
             .ok_or_else(|| Error::tool(&req.tool, "工具未注册"))?
             .clone();
+        self.execute_with(task, req, runner).await
+    }
+
+    /// 同 [`Self::execute`]，但 runner 由调用方给定——**任务级工具的唯一入口**。
+    ///
+    /// 管线一字不改：稳定的是「校验 → 策略 → 审批 → 幂等 → 审计」，变的只是
+    /// 从哪儿拿到 runner。名不对即报错（防止把 A 工具的策略判定记到 B 头上）。
+    pub async fn execute_with(
+        &self,
+        task: &Task,
+        req: ExecRequest,
+        runner: Arc<dyn ToolRunner>,
+    ) -> Result<ExecOutcome> {
+        if runner.name() != req.tool {
+            return Err(Error::tool(
+                &req.tool,
+                format!("runner 名不符（{}）", runner.name()),
+            ));
+        }
         validate_params(&req.tool, &runner.schema(), &req.params)?;
         let action = self.action_of(&req);
         // 工具声明的风险是下限：策略只能上调，不能下调（ToolSpec::declared_risk）。
@@ -378,6 +402,31 @@ impl Executor {
         req: ExecRequest,
         approval_id: &str,
     ) -> Result<ExecOutcome> {
+        let runner = self
+            .registry
+            .get(&req.tool)
+            .ok_or_else(|| Error::tool(&req.tool, "工具未注册"))?
+            .clone();
+        self.execute_approved_with(task, req, approval_id, runner)
+            .await
+    }
+
+    /// 同 [`Self::execute_approved`]，runner 由调用方给定（任务级工具获批后
+    /// 不能因为「不在注册表」而卡死——待执行请求里有工具名，但 runner 得靠
+    /// 该任务的工具集重建）。
+    pub async fn execute_approved_with(
+        &self,
+        task: &Task,
+        req: ExecRequest,
+        approval_id: &str,
+        runner: Arc<dyn ToolRunner>,
+    ) -> Result<ExecOutcome> {
+        if runner.name() != req.tool {
+            return Err(Error::tool(
+                &req.tool,
+                format!("runner 名不符（{}）", runner.name()),
+            ));
+        }
         let action = self.action_of(&req);
         // 校验：审批必须存在、已批准、且参数哈希一致（NFR-SEC-2）。
         let ap = self
@@ -641,11 +690,16 @@ pub fn tool_action(tool: &str) -> String {
         "memory_search" => "memory.read",
         // Soul 自我追加（P1.26）：本库人格底稿，R1 自动放行留审计。
         "soul_note" => "soul.write",
+        // 项目共享上下文（P1.29）：本库项目文档，R1 自动放行留审计。
+        "project_note" => "project.write",
+        // Chat Agent 的后台控制（ADR-0033）：模型只动得了焦点任务的排队注入与取消。
+        "agent_steer" => "task.steer",
+        "agent_cancel" => "task.cancel",
         "health_import" => "health.write",
-+        // rpi 生态插件（cdylib 动态加载）：本地会话状态类；外部网络与子 agent 单独抬级。
-+        "todo" | "goal" | "plan_mode_start" | "plan_mode_complete" | "ask_user" => "agent.state",
-+        "websearch" | "webfetch" => "web.fetch",
-+        "delegate_task" => "agent.delegate",
+        // rpi 生态插件（cdylib 动态加载）：本地会话状态类；外部网络与子 agent 单独抬级。
+        "todo" | "goal" | "plan_mode_start" | "plan_mode_complete" | "ask_user" => "agent.state",
+        "websearch" | "webfetch" => "web.fetch",
+        "delegate_task" => "agent.delegate",
         // 外部 MCP 工具统一按一类判风险（宿主不知道它到底能干什么）。
         other if other.starts_with("mcp__") => "mcp.call",
         other => other,
@@ -802,7 +856,11 @@ impl ToolRunner for GuardedRunner {
             action: None,
         };
 
-        match self.executor.execute(&task, req).await? {
+        match self
+            .executor
+            .execute_with(&task, req, Arc::clone(&self.inner))
+            .await?
+        {
             ExecOutcome::Done { text, details, .. } => Ok(ToolOutcome {
                 text,
                 details,

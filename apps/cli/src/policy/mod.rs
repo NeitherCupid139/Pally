@@ -221,17 +221,21 @@ const BASE_RULES: &[(&str, Risk)] = &[
     ("fs.edit", Risk::R1),
     ("shell.exec", Risk::R2), // 任意命令：不是「可逆本地操作」，默认要确认
     ("connector.read", Risk::R1),
-    ("spend.log", Risk::R1),    // 消费账本写（本地记录，不碰支付通道）
-    ("spend.read", Risk::R1),   // 消费账本读
-    ("health.write", Risk::R1), // 健康样本导入（本地记录，文件须在 work_dir 内）
-    ("memory.read", Risk::R1),  // 长期记忆读（本库检索）
-    ("memory.write", Risk::R1), // 长期记忆写/删（本库，模型主动存取）
-    ("soul.write", Risk::R1),   // Soul 自我追加（本库人格底稿，模型主动调整）
+    ("spend.log", Risk::R1),     // 消费账本写（本地记录，不碰支付通道）
+    ("spend.read", Risk::R1),    // 消费账本读
+    ("health.write", Risk::R1),  // 健康样本导入（本地记录，文件须在 work_dir 内）
+    ("memory.read", Risk::R1),   // 长期记忆读（本库检索）
+    ("memory.write", Risk::R1),  // 长期记忆写/删（本库，模型主动存取）
+    ("soul.write", Risk::R1),    // Soul 自我追加（本库人格底稿，模型主动调整）
+    ("project.read", Risk::R1),  // 项目共享上下文读（本库项目文档）
+    ("project.write", Risk::R1), // 项目共享上下文写（本库项目文档，模型主动记录）
+    ("task.steer", Risk::R1),    // Chat Agent 把排队消息注入后台执行（ADR-0033，本机控制面）
+    ("task.cancel", Risk::R1),   // Chat Agent 取消后台任务（ADR-0033，本机控制面）
     ("connector.write", Risk::R2),
-+    ("mcp.call", Risk::R2),    // 外部 MCP 工具：宿主不可知其副作用，逐次确认
-+    ("agent.state", Risk::R1), // 会话待办 / 目标 / 规划 / 提问：本地状态，自动放行留审计
-+    ("web.fetch", Risk::R2),   // 搜索与抓取：查询词 / URL 对外发送，逐次确认
-+    ("agent.delegate", Risk::R2), // 子 agent 可继续执行任意工具，逐次确认
+    ("mcp.call", Risk::R2),    // 外部 MCP 工具：宿主不可知其副作用，逐次确认
+    ("agent.state", Risk::R1), // 会话待办 / 目标 / 规划 / 提问：本地状态，自动放行留审计
+    ("web.fetch", Risk::R2),   // 搜索与抓取：查询词 / URL 对外发送，逐次确认
+    ("agent.delegate", Risk::R2), // 子 agent 可继续执行任意工具，逐次确认
     ("net.share", Risk::R2),
     ("federation.send", Risk::R2),
     ("calendar.write", Risk::R2),

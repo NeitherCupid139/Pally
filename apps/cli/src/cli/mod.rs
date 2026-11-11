@@ -15,6 +15,7 @@
 //! pally device register|list|revoke   # 设备注册与连接票据（P0.12）
 //! pally model scan|use|show           # 模型与 BYOK 配置导入（P0.13）
 //! pally import scan|apply             # 跨 agent skill / MCP 扫描与迁移
+//! pally project new|list|show|board|doc|assign|archive   # 项目（个人工作区，P1.29）
 //! pally mcp list                      # 外部 MCP server 提供的工具
 //! pally serve                 # 启动本地 IPC（供 NSH 壳连接）
 //! pally contract              # 打印 Typed Client API 契约（TS 侧生成用）
@@ -34,8 +35,8 @@ use crate::error::Result;
 use crate::plugin::Plugin;
 
 use commands::{
-    account, approval, cost, device, federation, import, mcp, model, policy, port, relay, secret,
-    task, usage,
+    account, approval, cost, device, federation, import, mcp, model, policy, port, project, relay,
+    secret, task, usage,
 };
 
 #[derive(Parser)]
@@ -76,6 +77,9 @@ enum Cmd {
         /// 跳过交互，直接执行（只对 R0/R1 有意义）
         #[arg(long)]
         yes: bool,
+        /// 项目 id / 名字（省略则按当前工作目录归属项目，ADR-0034）
+        #[arg(long)]
+        project: Option<String>,
     },
     /// 任务操作
     Task {
@@ -180,14 +184,19 @@ enum Cmd {
         #[command(subcommand)]
         cmd: port::PortCmd,
     },
+    /// 项目（个人工作区）：任务作用域 / 共享上下文 / 看板（P1.29）
+    Project {
+        #[command(subcommand)]
+        cmd: project::ProjectCmd,
+    },
     /// 打印 Typed Client API 契约（TS 侧类型来源）
     Contract,
     /// 已装插件一览（id / 版本 / 声明 / 挂点；开源发行版为空）
-+    Plugins {
-+        /// 构建并安装 rpi 生态扩展插件到 <data_dir>/plugins
-+        #[arg(long)]
-+        install: bool,
-+    },
+    Plugins {
+        /// 构建并安装 rpi 生态扩展插件到 <data_dir>/plugins
+        #[arg(long)]
+        install: bool,
+    },
     /// 插件子命令透传：`pally x <plugin_id> <args…>`（ADR-0014）。
     /// 关掉本层的 --help/--version，好让它们原样透传给插件自己的命令树。
     #[command(disable_help_flag = true, disable_version_flag = true)]
@@ -231,9 +240,9 @@ async fn dispatch(cli: Cli, plugins: Vec<Box<dyn Plugin>>) -> Result<()> {
             Ok(())
         }
         Some(Cmd::Account { cmd }) => account::run(cfg, cmd).await,
-+        Some(Cmd::Run {
-+            prompt, project, ..
-+        }) => commands::run::run_once(cfg, offline, &prompt, project.as_deref()).await,
+        Some(Cmd::Run {
+            prompt, project, ..
+        }) => commands::run::run_once(cfg, offline, &prompt, project.as_deref()).await,
         Some(Cmd::Task { cmd }) => task::run(cfg, cmd).await,
         Some(Cmd::Approval { cmd }) => approval::run(cfg, cmd).await,
         Some(Cmd::Audit { task_id, after }) => commands::audit::run(cfg, task_id, after).await,
@@ -256,15 +265,16 @@ async fn dispatch(cli: Cli, plugins: Vec<Box<dyn Plugin>>) -> Result<()> {
         Some(Cmd::Usage { days }) => usage::run(cfg, days),
         Some(Cmd::Bot { cmd }) => commands::bot::run(cfg, cmd),
         Some(Cmd::Port { cmd }) => port::run(cfg, cmd),
+        Some(Cmd::Project { cmd }) => project::run(cfg, cmd).await,
         Some(Cmd::Contract) => {
             commands::serve::print_contract();
             Ok(())
         }
-+        Some(Cmd::Plugins { install }) => {
-+            if install {
-+                commands::plugins::install_extensions(&cfg)?;
-+            }
-+            commands::plugins::list(&cfg, &plugin_set);
+        Some(Cmd::Plugins { install }) => {
+            if install {
+                commands::plugins::install_extensions(&cfg)?;
+            }
+            commands::plugins::list(&cfg, &plugin_set);
             Ok(())
         }
         Some(Cmd::X { id, args }) => {

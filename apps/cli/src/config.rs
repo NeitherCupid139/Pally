@@ -46,29 +46,29 @@ pub struct Config {
     pub plugins: PluginsConfig,
     /// 语音识别 provider 选择（ADR-0024）。Key 不在这里（Keychain）。
     pub asr: crate::asr::AsrSettings,
-+    /// 前台 Chat Agent（双 Agent 主 Bot，ADR-0033）。
-+    pub chat: ChatConfig,
-+}
-+
-+/// `[chat]` 配置段：前台 Chat Agent（双 Agent 主 Bot，ADR-0033）。
-+#[derive(Debug, Clone, serde::Deserialize)]
-+#[serde(default)]
-+pub struct ChatConfig {
-+    /// Chat Agent 绑定的模型 profile id（Key 在 Keychain `model-api-key:<id>`）。
-+    /// 空 = 跟随请求里助理钉扎的 profile，仍无则回落全局默认——
-+    /// 想要「前台快、后台强」的分档就在这里指定一个轻量 profile。
-+    pub model_profile: String,
-+    /// 后台任务仍在执行时的进度跟进间隔（秒，指数退避 ×2，最多 4 次）。0 = 关闭。
-+    pub tick_secs: u64,
-+}
-+
-+impl Default for ChatConfig {
-+    fn default() -> Self {
-+        Self {
-+            model_profile: String::new(),
-+            tick_secs: 30,
-+        }
-+    }
+    /// 前台 Chat Agent（双 Agent 主 Bot，ADR-0033）。
+    pub chat: ChatConfig,
+}
+
+/// `[chat]` 配置段：前台 Chat Agent（双 Agent 主 Bot，ADR-0033）。
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(default)]
+pub struct ChatConfig {
+    /// Chat Agent 绑定的模型 profile id（Key 在 Keychain `model-api-key:<id>`）。
+    /// 空 = 跟随请求里助理钉扎的 profile，仍无则回落全局默认——
+    /// 想要「前台快、后台强」的分档就在这里指定一个轻量 profile。
+    pub model_profile: String,
+    /// 后台任务仍在执行时的进度跟进间隔（秒，指数退避 ×2，最多 4 次）。0 = 关闭。
+    pub tick_secs: u64,
+}
+
+impl Default for ChatConfig {
+    fn default() -> Self {
+        Self {
+            model_profile: String::new(),
+            tick_secs: 30,
+        }
+    }
 }
 
 /// `[connectors]` 配置段。
@@ -138,7 +138,7 @@ impl Default for Config {
             connectors: ConnectorsConfig::default(),
             plugins: PluginsConfig::default(),
             asr: crate::asr::AsrSettings::default(),
-+            chat: ChatConfig::default(),
+            chat: ChatConfig::default(),
         }
     }
 }
@@ -265,7 +265,7 @@ impl Config {
             connectors: Option<ConnectorsConfig>,
             plugins: Option<PluginsConfig>,
             asr: Option<crate::asr::AsrSettings>,
-+            chat: Option<ChatConfig>,
+            chat: Option<ChatConfig>,
         }
         let fc: FileConfig = toml::from_str(&text)
             .map_err(|e| Error::config(format!("config.toml 解析失败：{e}")))?;
@@ -313,9 +313,9 @@ impl Config {
         if let Some(v) = fc.asr {
             self.asr = v;
         }
-+        if let Some(v) = fc.chat {
-+            self.chat = v;
-+        }
+        if let Some(v) = fc.chat {
+            self.chat = v;
+        }
         Ok(())
     }
 

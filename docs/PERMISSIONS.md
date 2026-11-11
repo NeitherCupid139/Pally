@@ -154,6 +154,8 @@ pub fn is_expired(&self, now: i64) -> bool {
 | `weather.read` | R1 | 按需取天气（只读 GET；城市名发往 open-meteo.com，免 Key，无后台轮询） |
 | `memory.read` / `memory.write` | R1 | 长期记忆读 / 写删（本库 `memories` 表，模型主动存取，自动放行留审计） |
 | `soul.write` | R1 | Soul 自我追加（本库人格底稿，模型经 `soul_note` 自我调整，append-only） |
+| `project.read` / `project.write` | R1 | 项目共享上下文读 / 写（本库 `project_docs` 表，模型经 `project_note` 记录结论，同标题覆盖；ADR-0034） |
+| `task.steer` / `task.cancel` | R1 | 前台 Chat Agent 对**焦点后台任务**的控制面操作（ADR-0033）：把排队消息注入当前执行 / 取消任务；只动得了构造时钉住的那个任务，自动放行留审计（落在目标任务的事件流） |
 | `connector.write` | R2 | 连接器写 |
 | `mcp.call` | R2 | 外部 MCP 工具，宿主不可知其副作用 |
 | `net.share` | R2 | 对外共享 |
@@ -166,14 +168,14 @@ pub fn is_expired(&self, now: i64) -> bool {
 
 工具名到动作类别的映射（`tools::tool_action`）：`read`→`fs.read`、`ls`→`fs.list`、`grep`→`fs.grep`、
 `find`→`fs.find`、`write`→`fs.write`、`edit`→`fs.edit`、`bash`→`shell.exec`、
-`photos_recent`/`music_now_playing`/`notes_list`/`reminders_list`/`calendar_today`/`mood_check`/`heart_rate_check`/`sleep_check`→`connector.read`、`reminder_add`→`connector.write`、`calendar_add`→`calendar.write`、`spend_log`→`spend.log`、`spend_summary`→`spend.read`、`health_import`→`health.write`、`memory_save`/`memory_delete`→`memory.write`、`memory_search`→`memory.read`、`soul_note`→`soul.write`、`mcp__*`→`mcp.call`，其余工具名即动作类别。`soul_note` 是**任务级**工具（构造时钉住当前助理，不在全局 `Registry`），但同样经 `GuardedRunner` 过全部策略管线。
+`photos_recent`/`music_now_playing`/`notes_list`/`reminders_list`/`calendar_today`/`mood_check`/`heart_rate_check`/`sleep_check`→`connector.read`、`reminder_add`→`connector.write`、`calendar_add`→`calendar.write`、`spend_log`→`spend.log`、`spend_summary`→`spend.read`、`health_import`→`health.write`、`memory_save`/`memory_delete`→`memory.write`、`memory_search`→`memory.read`、`soul_note`→`soul.write`、`project_note`→`project.write`、`agent_steer`→`task.steer`、`agent_cancel`→`task.cancel`、`mcp__*`→`mcp.call`，其余工具名即动作类别。`soul_note` / `project_note` / `agent_steer` / `agent_cancel` 是**任务级**工具（构造时钉住当前助理 / 项目 / 焦点任务，不在全局 `Registry`），但同样经 `GuardedRunner` 过全部策略管线——它们能被执行，靠的是 `GuardedRunner` 把自持的 runner 交给 `Executor::execute_with`（按名回注册表取 runner 会取不到，见 ADR-0034）。
 
 三个必须知道的口径问题：
 
 1. **`shell.exec` 是 R2。** 任意命令不是「可逆本地操作」，也不属于「高影响副作用」；命中敏感 /
    不可逆标记时才上调 R3。`pally policy show` 的文案与此一致，判定永远以 `BASE_RULES` + 上调为准。
 2. `Registry` 按工具名推导 `declared_risk`（`read`/`ls`/`grep`/`find`/`mail_list`/`mail_read` = R0，
-   `write`/`edit`/`photos_recent`/`music_now_playing`/`notes_list`/`reminders_list`/`calendar_today`/`mood_check`/`heart_rate_check`/`sleep_check`/`spend_log`/`spend_summary`/`health_import`/`memory_save`/`memory_search`/`memory_delete`/`soul_note` = R1，`bash`/`mail_send`/`reminder_add`/`calendar_add` = R2，其余 = R1），它是判定的**下限**，只能抬不能压，详见 §4.4。
+   `write`/`edit`/`photos_recent`/`music_now_playing`/`notes_list`/`reminders_list`/`calendar_today`/`mood_check`/`heart_rate_check`/`sleep_check`/`spend_log`/`spend_summary`/`health_import`/`memory_save`/`memory_search`/`memory_delete`/`soul_note`/`project_note`/`agent_steer`/`agent_cancel` = R1，`bash`/`mail_send`/`reminder_add`/`calendar_add` = R2，其余 = R1），它是判定的**下限**，只能抬不能压，详见 §4.4。
 3. 前缀匹配意味着**新增动作必须显式分级**：任何以 `fs.read` 开头的新动作都会被当成 R0，
    任何以 `audit.` 开头的新动作同理。新增工具或动作类别时，先补 `BASE_RULES` 再加工具。
 

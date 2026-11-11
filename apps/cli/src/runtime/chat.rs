@@ -347,8 +347,10 @@ pub struct ChatSendOutcome {
 /// 一条聊天意图的参数（`task.chat` / `chat.send` 共用）：标题、模型档案与项目
 /// 都只在**新建任务**时生效；并入已有任务时沿用该任务创建时的选择。
 #[derive(Debug, Clone, Copy, Default)]
+pub struct ChatIntent<'a> {
     pub title: Option<&'a str>,
     pub model_profile: Option<&'a str>,
+    /// 归属项目（id / 名字）；None = 按工作目录归属（ADR-0034）。
     pub project: Option<&'a str>,
 }
 
@@ -358,6 +360,7 @@ pub async fn chat_send(
     rt: &Arc<Runtime>,
     bot_id: Option<&str>,
     prompt: &str,
+    intent: ChatIntent<'_>,
     offline: bool,
 ) -> Result<ChatSendOutcome> {
     if prompt.trim().is_empty() {
@@ -419,6 +422,7 @@ pub async fn dispatch_chat(
     rt: &Arc<Runtime>,
     prompt: &str,
     bot_id: Option<&str>,
+    intent: ChatIntent<'_>,
     offline: bool,
     notices: Option<Arc<ChatTx>>,
 ) -> Result<(Task, bool)> {
@@ -448,6 +452,7 @@ pub async fn dispatch_chat(
             .ok_or_else(|| Error::store("任务不存在"))?;
         return Ok((task, true));
     }
+    let task = rt.create_task_in(prompt, intent.title, intent.model_profile, intent.project)?;
     let tid = task.id.clone();
     if dual {
         rt.mark_dual(&tid);

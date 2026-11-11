@@ -150,8 +150,8 @@ pally model show                     # 当前 provider / model / endpoint
 pally mcp list                       # 真的拉起 mcp.json 里的 server，列出其工具
 pally serve [--bind 127.0.0.1:8787] [--relay wss://…]
 pally contract                       # 打印 Typed Client API 契约（TS 骨架）
-+pally plugins                        # 产品插件 + rpi 生态扩展工具一览
-+pally plugins --install              # 构建并安装 rpi 生态扩展（cdylib）到 <data_dir>/plugins
+pally plugins                        # 产品插件 + rpi 生态扩展工具一览
+pally plugins --install              # 构建并安装 rpi 生态扩展（cdylib）到 <data_dir>/plugins
 pally x [<plugin_id>] [args…]        # 插件子命令透传；不带 id 时列出有子命令的插件
 ```
 
@@ -237,7 +237,7 @@ pally audit <task-id>                # 事件 seq 1..N：approval → tool → s
 | `ipc.json` | `serve` 写入的发现文件（0600）：`addr` / `token` / `contract_version`，配置 Relay 时多 `relay` 段 |
 | `ipc.lock` | `serve` 持有进程生命周期的 `flock` 独占锁（0600）：同一数据目录只允许一个实例 |
 | `mcp.json` | 外部 MCP server 配置（不存在 = 不启用） |
-+| `plugins/` | rpi 生态扩展 cdylib（`pally plugins --install` 安装；启动时由 `rpi-extensions` 加载） |
+| `plugins/` | rpi 生态扩展 cdylib（`pally plugins --install` 安装；启动时由 `rpi-extensions` 加载） |
 | `federation.json` | Federation 身份（0600，Ed25519 + X25519 密钥） |
 | `relay_agent.json` | Relay 出站端 agent 身份（`device_id` 等；文件权限未单独收紧，随 0700 数据目录） |
 | `fed-outbox/` | `fed send` 签好的信封与自动回执 |
@@ -368,16 +368,16 @@ UDS 形态未实现。启动时写 `<data_dir>/ipc.json`（0600）：
 - 参考实现：`cargo run -p pally --example plugin_quota -- --offline plugins`
   （每日配额 + 用量汇 + 子命令 + 端点 + 功能开关）。
 
-+### rpi 生态扩展（cdylib）
-+
-+`rpi-todo` / `rpi-goal` / `rpi-plan-mode` / `rpi-ask-user` / `rpi-subagents` /
-+`rpi-websearch` / `rpi-webfetch` 以 cdylib 安装到 `<data_dir>/plugins`，由
-+`rpi-extensions` 加载成 8 个工具（`todo`、`goal`、`plan_mode_start`、
-+`plan_mode_complete`、`ask_user`、`delegate_task`、`websearch`、`webfetch`），
-+经 `wrap_builtin` 同走策略 / 幂等 / 审计（[ADR-0032](../../docs/adr/ADR-0032-rpi-extensions-cdylib.md)）。
-+安装：`pally plugins --install`（源码环境按 registry 源码构建；发布版需随包分发产物）。
-+安装 / 升级后重启 `pally serve` 生效；坏插件只告警，不影响启动。
-+
+### rpi 生态扩展（cdylib）
+
+`rpi-todo` / `rpi-goal` / `rpi-plan-mode` / `rpi-ask-user` / `rpi-subagents` /
+`rpi-websearch` / `rpi-webfetch` 以 cdylib 安装到 `<data_dir>/plugins`，由
+`rpi-extensions` 加载成 8 个工具（`todo`、`goal`、`plan_mode_start`、
+`plan_mode_complete`、`ask_user`、`delegate_task`、`websearch`、`webfetch`），
+经 `wrap_builtin` 同走策略 / 幂等 / 审计（[ADR-0032](../../docs/adr/ADR-0032-rpi-extensions-cdylib.md)）。
+安装：`pally plugins --install`（源码环境按 registry 源码构建；发布版需随包分发产物）。
+安装 / 升级后重启 `pally serve` 生效；坏插件只告警，不影响启动。
+
 ## 结构
 
 | 模块 / 目录 | 职责 | 约束 |

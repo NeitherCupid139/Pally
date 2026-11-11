@@ -684,38 +684,38 @@ pub mod entitlement {
     }
 
     fn fetch(session: &AccountSession) -> Tier {
-+        // `reqwest::blocking` 不能建在 async 上下文里（会 panic）：整段放普通线程。
-+        let base = session.base.clone();
-+        let token = session.token.clone();
-+        crate::util::off_runtime(move || {
-+            let client = match reqwest::blocking::Client::builder()
-+                .timeout(HTTP_TIMEOUT)
-+                .build()
-+            {
-+                Ok(c) => c,
-+                Err(_) => return Tier::Free,
-+            };
-+            let url = format!("{}/api/billing/entitlements", base.trim_end_matches('/'));
-+            let resp = match client
-+                .get(&url)
-+                .header("Authorization", format!("Bearer {token}"))
-+                .send()
-+            {
-+                Ok(r) if r.status().is_success() => r,
-+                _ => return Tier::Free,
-+            };
-+            let body: serde_json::Value = match resp.json() {
-+                Ok(v) => v,
-+                Err(_) => return Tier::Free,
-+            };
-+            let active = body["data"]["status"].as_str() == Some("active");
-+            let plan = body["data"]["plan"].as_str().unwrap_or("free");
-+            if active && plan != "free" {
-+                Tier::Paid
-+            } else {
-+                Tier::Free
-+            }
-+        })
+        // `reqwest::blocking` 不能建在 async 上下文里（会 panic）：整段放普通线程。
+        let base = session.base.clone();
+        let token = session.token.clone();
+        crate::util::off_runtime(move || {
+            let client = match reqwest::blocking::Client::builder()
+                .timeout(HTTP_TIMEOUT)
+                .build()
+            {
+                Ok(c) => c,
+                Err(_) => return Tier::Free,
+            };
+            let url = format!("{}/api/billing/entitlements", base.trim_end_matches('/'));
+            let resp = match client
+                .get(&url)
+                .header("Authorization", format!("Bearer {token}"))
+                .send()
+            {
+                Ok(r) if r.status().is_success() => r,
+                _ => return Tier::Free,
+            };
+            let body: serde_json::Value = match resp.json() {
+                Ok(v) => v,
+                Err(_) => return Tier::Free,
+            };
+            let active = body["data"]["status"].as_str() == Some("active");
+            let plan = body["data"]["plan"].as_str().unwrap_or("free");
+            if active && plan != "free" {
+                Tier::Paid
+            } else {
+                Tier::Free
+            }
+        })
     }
 
     /// 核心内置准入闸门：只拒不放。限额按本地 store 的任务创建时间窗口计数，
@@ -748,35 +748,35 @@ pub mod entitlement {
             .filter(|s| !s.is_empty())
             .or_else(|| cfg.account_base())
             .ok_or_else(|| Error::config("未配置账户服务（PALLY_ACCOUNT_URL）"))?;
-+        // `reqwest::blocking` 不能建在 async 上下文里（会 panic）：整段放普通线程。
-+        crate::util::off_runtime(move || {
-+            let client = reqwest::blocking::Client::builder()
-+                .timeout(HTTP_TIMEOUT)
-+                .redirect(reqwest::redirect::Policy::none())
-+                .build()
-+                .map_err(|e| Error::config(format!("HTTP 客户端初始化失败：{e}")))?;
-+            let resp = client
-+                .get(format!(
-+                    "{}/api/billing/checkout",
-+                    base.trim_end_matches('/')
-+                ))
-+                .send()
-+                .map_err(|e| Error::config(format!("订阅通道不可达：{e}")))?;
-+            if !matches!(resp.status().as_u16(), 302 | 303) {
-+                return Err(Error::config("订阅通道未配置或已关闭"));
-+            }
-+            let loc = resp
-+                .headers()
-+                .get(reqwest::header::LOCATION)
-+                .and_then(|v| v.to_str().ok())
-+                .unwrap_or("")
-+                .to_string();
-+            let parsed = reqwest::Url::parse(&loc)
-+                .map_err(|_| Error::config("订阅通道返回了非法跳转地址"))?;
-+            if parsed.scheme() != "https" {
-+                return Err(Error::config("订阅地址必须使用 https"));
-+            }
-+            Ok(loc)
-+        })
+        // `reqwest::blocking` 不能建在 async 上下文里（会 panic）：整段放普通线程。
+        crate::util::off_runtime(move || {
+            let client = reqwest::blocking::Client::builder()
+                .timeout(HTTP_TIMEOUT)
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .map_err(|e| Error::config(format!("HTTP 客户端初始化失败：{e}")))?;
+            let resp = client
+                .get(format!(
+                    "{}/api/billing/checkout",
+                    base.trim_end_matches('/')
+                ))
+                .send()
+                .map_err(|e| Error::config(format!("订阅通道不可达：{e}")))?;
+            if !matches!(resp.status().as_u16(), 302 | 303) {
+                return Err(Error::config("订阅通道未配置或已关闭"));
+            }
+            let loc = resp
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("")
+                .to_string();
+            let parsed = reqwest::Url::parse(&loc)
+                .map_err(|_| Error::config("订阅通道返回了非法跳转地址"))?;
+            if parsed.scheme() != "https" {
+                return Err(Error::config("订阅地址必须使用 https"));
+            }
+            Ok(loc)
+        })
     }
 }

@@ -5,7 +5,7 @@
 | 文档编号 | PALLY-MULTI-AGENT |
 | 状态 | 生效 |
 | 负责 | 单机多任务 / Federation / 多 Agent DAG 的范围澄清、Federation 约束、Persona 定位、准入门槛与风险清单 |
-| 上游 | `PRD.md` §0（决策 5/6）、§5.3–§5.4、§7.2、§8；`ARCHITECTURE.md` §6、§8（ARCH-Q5）；`ROADMAP.md` §3（P2）、§4（P3）；`adr/ADR-0005`、`adr/ADR-0009` |
+| 上游 | `PRD.md` §0（决策 5/6）、§5.3–§5.4、§7.2、§8；`ARCHITECTURE.md` §6、§8（ARCH-Q5）；`ROADMAP.md` §3（P2）、§4（P3）；`adr/ADR-0005`、`adr/ADR-0009`、`adr/ADR-0034` |
 | 下游 | `PROTOCOL.md`（数据面线路协议）、`PERMISSIONS.md`（授权与撤销语义）、`PUBLIC-COPY.md`（对外文案口径） |
 
 > **数值纪律（全文适用）**：涉及成本、并发、延迟的数值一律以实测为限，未实测不得写成承诺（`PRD.md` §0 决策 7、§8）。
@@ -17,6 +17,7 @@
 ### 1.1 本文负责
 
 - 把**容易混淆的三件事**拆开讲清：单机多任务、跨 Bot 事件共享、多 Agent DAG 协同（§2）。
+- 记录**项目（个人工作区）**这层作用域的定位与边界（§3.4，决策见 [ADR-0034](adr/ADR-0034-project-personal-workspace.md)）：它给单机多任务加作用域与共享上下文，不引入任何协作或委派能力。
 - 记录三类能力的**当前边界**——能力形态与明确不做的部分（§3、§6）。
 - 沉淀 Federation 的**硬约束**（身份、加密、信封、白名单、不可信输入、撤销、数据删除的诚实边界）（§4）。
 - 明确 **Persona 不是安全主体**（§5）。
@@ -91,10 +92,19 @@
 - **MCP 是 stdio / Streamable HTTP 双传输客户端**：`resources` / `prompts` 以工具形式同路进 Executor，`sampling`（server→client 反向调用）明确不做（ADR-0031）。
 - **跨实例委派、联合推理、DAG 级配额**：见 §6.4。
 
+### 3.4 项目（个人工作区，ADR-0034）
+
+§2(a) 的「单机多任务」在实现上一直是一列**平坦的任务**：跨任务的共享信息只有全局的长期记忆与技能。**项目**补上的是**作用域**这一层，判定与数据全在 `apps/cli`（`projects` / `project_docs` 表，v26）：
+
+- **归属**：任务创建时钉扎 `tasks.project_id`——显式 `project`（id / 名字 / 唯一片段，写错即失败）→ 工作目录所属项目（`root_dir` 前缀匹配，最具体者胜出，两侧同一种路径规范化）→ 无归属。**确定性**，不看模型、不看任务内容。
+- **共享上下文**：`project_docs`（同标题覆盖）注入项目内每个**执行任务**的提示词（与 `skills::enabled_prompt` 同路：只拼提示词，不授予工具、不改策略）。人经 `pally project doc`，模型经任务级工具 `project_note`（动作 `project.write`，R1，普通走 `Executor` 全管线）。前台 Chat Agent（ADR-0033）不注入它。
+- **看板**：`pally project board` / `GET /v1/project/board` 列项目内任务的状态、是否需要人、DAG 依赖计数——状态与调度仍只有一处真源（状态机 + `Scheduler`）。
+- **不做**：不改状态机、不加项目级并发 / 预算、**不新增任何委派能力**（Agent 不能建任务、不能派子任务；递归委派仍未开放，见 §6.4）。项目内的「一批 Agent」用现成的 DAG（§6）表达，项目只把它们收进一个作用域。
+- **不含多人协作**：无成员 / 无邀请 / 无权限 / 无远程同步（§2(b) 与 P3.6 不受影响）；共享上下文不出本机。
+
 ---
 
 ## 4. Federation 约束
-
 > 对应 `ROADMAP.md` §3（P2.1–P2.7），目标是「在两个可信 Bot 之间安全共享**单个事件的部分字段**，全程可撤销、可审计」。端到端流程时序见 [`PRD.md` §5.3](PRD.md)（本文不复制该图）；组件调用关系见 [`ARCHITECTURE.md` §6](ARCHITECTURE.md)；表结构见 [`DATA_MODEL.md` §3.13](DATA_MODEL.md)。
 
 ### 4.1 身份与密钥

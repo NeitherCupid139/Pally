@@ -237,11 +237,11 @@ impl Source for MailSource {
             return Ok(vec![]);
         }
         let list = match CONNECTORS.get().and_then(|c| c.mail_source()) {
-+            Some("mail") => crate::tools::mail::fetch_apple_mail_list(
-+                30,
-+                true,
-+                &crate::tools::mail::MailDateFilter::default(),
-+            )?,
+            Some("mail") => crate::tools::mail::fetch_apple_mail_list(
+                30,
+                true,
+                &crate::tools::mail::MailDateFilter::default(),
+            )?,
             Some(source) => {
                 let Some(connectors) = CONNECTORS.get() else {
                     return Ok(vec![]);
@@ -252,14 +252,14 @@ impl Source for MailSource {
                 let creds = crate::connectors::oauth::load_credentials(source, &account.email)?
                     .ok_or_else(|| crate::error::Error::config("邮箱凭据不在本机"))?;
                 let (host, port) = crate::connectors::oauth::imap_host_for(source, &account);
-+                crate::connectors::oauth::imap_list(
-+                    &creds,
-+                    &host,
-+                    port,
-+                    30,
-+                    true,
-+                    &crate::tools::mail::MailDateFilter::default(),
-+                )?
+                crate::connectors::oauth::imap_list(
+                    &creds,
+                    &host,
+                    port,
+                    30,
+                    true,
+                    &crate::tools::mail::MailDateFilter::default(),
+                )?
             }
             None => return Ok(vec![]),
         };

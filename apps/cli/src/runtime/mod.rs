@@ -3,7 +3,7 @@
 //! 这里是 `apps/cli` 的**主干**：`pally run`、`pally serve` 与各子命令全部调用同一组函数，
 //! 不得各自复制逻辑（`TECH_STACK.md` §1.5）。
 
-+use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use tokio_util::sync::CancellationToken;
@@ -21,7 +21,7 @@ use crate::store::Store;
 use crate::tools::{EchoTool, ExecOutcome, ExecRequest, Executor, Registry};
 use crate::util::now_ms;
 
-+pub mod chat;
+pub mod chat;
 pub mod scheduler;
 pub mod task;
 
@@ -46,18 +46,18 @@ pub struct Runtime {
     pub signals: Arc<SignalMap>,
     /// 语音识别（云端多 provider，ADR-0024）：转写与流式会话。
     pub asr: Arc<crate::asr::AsrManager>,
-+    /// 双 Agent 前台（ADR-0033）：对话 feed、Queue 队列、steering 通道、回合串行化。
-+    pub chat: Arc<chat::ChatHub>,
+    /// 双 Agent 前台（ADR-0033）：对话 feed、Queue 队列、steering 通道、回合串行化。
+    pub chat: Arc<chat::ChatHub>,
     /// 实例密钥：签发/校验连接票据（P0.12）。与 ipc.token 互相独立。
     instance_key: Vec<u8>,
     /// 本次运行时的主 token（owner / 本机路径）。`serve` 把它写进 ipc.json。
     pub instance_token: String,
     /// 模型配置导入 / `pally model use` 的免重启覆盖（None = 用 config.toml）。
     pub model_override: std::sync::Mutex<Option<crate::model::ModelSelection>>,
-+    /// 经 `chat.send` 派发（双 Agent 模式）的任务：其轮次产出按「汇报」路由给
-+    /// 前台，而不是直接给用户。进程内状态即可——崩溃后任务转 interrupted，
-+    /// 恢复路径不走汇报。
-+    dual_tasks: std::sync::Mutex<HashSet<String>>,
+    /// 经 `chat.send` 派发（双 Agent 模式）的任务：其轮次产出按「汇报」路由给
+    /// 前台，而不是直接给用户。进程内状态即可——崩溃后任务转 interrupted，
+    /// 恢复路径不走汇报。
+    dual_tasks: std::sync::Mutex<HashSet<String>>,
 }
 
 /// 连接票据有效期。短期：泄露窗口以分钟计，撤销靠 `device revoke`。
@@ -139,8 +139,8 @@ impl Runtime {
             &config.data_dir,
             config.asr.clone(),
         ));
-+        // 双 Agent 前台枢纽（ADR-0033）：与 signals 共享同一份 Arc。
-+        let chat = Arc::new(chat::ChatHub::new(&store, &sessions, &signals));
+        // 双 Agent 前台枢纽（ADR-0033）：与 signals 共享同一份 Arc。
+        let chat = Arc::new(chat::ChatHub::new(&store, &sessions, &signals));
         Ok(Self {
             // 先取 data_dir 再移动 config（字段求值按书写顺序）。
             instance_key: crate::device::load_or_create_instance_key(&config.data_dir)?,
@@ -154,73 +154,73 @@ impl Runtime {
             connectors,
             signals,
             asr,
-+            chat,
+            chat,
             instance_token: uuid::Uuid::now_v7().to_string(),
             model_override: std::sync::Mutex::new(None),
-+            dual_tasks: std::sync::Mutex::new(HashSet::new()),
+            dual_tasks: std::sync::Mutex::new(HashSet::new()),
         })
     }
 
-+    /// 登记一个「双 Agent 模式」任务（经 `chat.send` 派发）。
-+    pub fn mark_dual(&self, task_id: &str) {
-+        if let Ok(mut m) = self.dual_tasks.lock() {
-+            m.insert(task_id.to_string());
-+        }
-+    }
-+
-+    /// 该任务是否走双 Agent 模式（产出按「汇报」路由给前台）。
-+    pub fn is_dual(&self, task_id: &str) -> bool {
-+        self.dual_tasks
-+            .lock()
-+            .map(|m| m.contains(task_id))
-+            .unwrap_or(false)
-+    }
-+
-+    /// serve 侧的 LoopEvent → task_events 落库（工具步骤 / 消息预览；Delta 不落，
-+    /// NFR-PRIV-1）。`task.run` / `task.chat` / `task.continue` 三个入口共用一份口径。
-+    pub fn record_loop_event(store: &Store, task_id: &str, ev: &LoopEvent) {
-+        match ev {
-+            LoopEvent::ToolStarted { tool, .. } => {
-+                let _ = store.append_event(
-+                    task_id,
-+                    EventKind::ToolStarted {
-+                        tool: tool.clone(),
-+                        idempotency_key: format!("{task_id}:tool"),
-+                        params_hash: String::new(),
-+                    },
-+                );
-+            }
-+            LoopEvent::ToolFinished { tool, ok, .. } => {
-+                let _ = store.append_event(
-+                    task_id,
-+                    EventKind::ToolFinished {
-+                        tool: tool.clone(),
-+                        ok: *ok,
-+                        idempotency_key: format!("{task_id}:tool"),
-+                    },
-+                );
-+            }
-+            LoopEvent::Message { role, text } => {
-+                let _ = store.append_event(
-+                    task_id,
-+                    EventKind::AgentMessage {
-+                        role: role.clone(),
-+                        preview: text.chars().take(200).collect(),
-+                    },
-+                );
-+            }
-+            _ => {}
-+        }
-+    }
-+
-+    /// 给 serve 入口用的 observer：把 LoopEvent 落进 task_events（见
-+    /// [`Runtime::record_loop_event`]）。
-+    pub fn loop_observer(&self, task_id: &str) -> Arc<dyn Fn(LoopEvent) + Send + Sync> {
-+        let store = self.store.clone();
-+        let tid = task_id.to_string();
-+        Arc::new(move |ev| Self::record_loop_event(&store, &tid, &ev))
-+    }
-+
+    /// 登记一个「双 Agent 模式」任务（经 `chat.send` 派发）。
+    pub fn mark_dual(&self, task_id: &str) {
+        if let Ok(mut m) = self.dual_tasks.lock() {
+            m.insert(task_id.to_string());
+        }
+    }
+
+    /// 该任务是否走双 Agent 模式（产出按「汇报」路由给前台）。
+    pub fn is_dual(&self, task_id: &str) -> bool {
+        self.dual_tasks
+            .lock()
+            .map(|m| m.contains(task_id))
+            .unwrap_or(false)
+    }
+
+    /// serve 侧的 LoopEvent → task_events 落库（工具步骤 / 消息预览；Delta 不落，
+    /// NFR-PRIV-1）。`task.run` / `task.chat` / `task.continue` 三个入口共用一份口径。
+    pub fn record_loop_event(store: &Store, task_id: &str, ev: &LoopEvent) {
+        match ev {
+            LoopEvent::ToolStarted { tool, .. } => {
+                let _ = store.append_event(
+                    task_id,
+                    EventKind::ToolStarted {
+                        tool: tool.clone(),
+                        idempotency_key: format!("{task_id}:tool"),
+                        params_hash: String::new(),
+                    },
+                );
+            }
+            LoopEvent::ToolFinished { tool, ok, .. } => {
+                let _ = store.append_event(
+                    task_id,
+                    EventKind::ToolFinished {
+                        tool: tool.clone(),
+                        ok: *ok,
+                        idempotency_key: format!("{task_id}:tool"),
+                    },
+                );
+            }
+            LoopEvent::Message { role, text } => {
+                let _ = store.append_event(
+                    task_id,
+                    EventKind::AgentMessage {
+                        role: role.clone(),
+                        preview: text.chars().take(200).collect(),
+                    },
+                );
+            }
+            _ => {}
+        }
+    }
+
+    /// 给 serve 入口用的 observer：把 LoopEvent 落进 task_events（见
+    /// [`Runtime::record_loop_event`]）。
+    pub fn loop_observer(&self, task_id: &str) -> Arc<dyn Fn(LoopEvent) + Send + Sync> {
+        let store = self.store.clone();
+        let tid = task_id.to_string();
+        Arc::new(move |ev| Self::record_loop_event(&store, &tid, &ev))
+    }
+
     /// 当前模型选择：覆盖优先，缺省回落 config.toml。
     pub fn model_selection(&self) -> crate::model::ModelSelection {
         if let Ok(g) = self.model_override.lock() {
@@ -447,10 +447,10 @@ impl Runtime {
             }),
             false,
         );
-+        // 生态扩展插件（复用优先）：先把随包内嵌的官方插件解包到数据目录，
-+        // 再从 <data_dir>/plugins 加载现成插件（ADR-0032）。
+        // 生态扩展插件（复用优先）：先把随包内嵌的官方插件解包到数据目录，
+        // 再从 <data_dir>/plugins 加载现成插件（ADR-0032）。
         let plugins_dir = config.data_dir.join("plugins");
-+        crate::builtin_plugins::ensure(&plugins_dir);
+        crate::builtin_plugins::ensure(&plugins_dir);
         for runner in crate::engine::load_extension_tools(&plugins_dir) {
             reg.register(runner, true);
         }
@@ -481,18 +481,52 @@ impl Runtime {
             .collect()
     }
 
-    /// 任务级工具集 = 全局注册表 + （有助理归属时）`soul_note`——工具实例
-    /// 在构造时钉住当前 bot（全局 Registry 拿不到任务上下文），仍包
-    /// `GuardedRunner` 过策略 / 幂等 / 审计。
+    /// **任务级工具**（不在全局 Registry：注册时机才拿得到任务上下文）。
+    /// 唯一真源——`guarded_toolset_for` 包 `GuardedRunner` 发给模型，
+    /// `runner_for` 用同一份在审批后 / `pally tool` 时重建 runner。
+    fn task_scoped_tools(
+        &self,
+        title: &str,
+        project_id: Option<&str>,
+    ) -> Vec<Arc<dyn crate::engine::ToolRunner>> {
+        let mut tools: Vec<Arc<dyn crate::engine::ToolRunner>> = Vec::new();
+        if let Some(bid) = bot_id_from_title(title) {
+            tools.push(Arc::new(crate::tools::soul::SoulNoteTool::new(
+                &self.store,
+                &bid,
+            )));
+        }
+        if let Some(pid) = project_id {
+            tools.push(Arc::new(crate::tools::project::ProjectNoteTool::new(
+                &self.store,
+                pid,
+            )));
+        }
+        tools
+    }
+
+    /// 一个任务能用的 runner：先任务级工具，再全局注册表。模型的工具列表、
+    /// `pally tool`、审批批准后的执行都按它解析（三处同一份，不各写一遍）。
+    fn runner_for(&self, task: &Task, tool: &str) -> Option<Arc<dyn crate::engine::ToolRunner>> {
+        self.task_scoped_tools(&task.title, task.project_id.as_deref())
+            .into_iter()
+            .find(|r| r.name() == tool)
+            .or_else(|| self.registry.get(tool).cloned())
+    }
+
+    /// 任务级工具集 = 全局注册表 + [`Self::task_scoped_tools`]，每个都包
+    /// `GuardedRunner` 过策略 / 幂等 / 审计（任务级工具的 runner 由
+    /// `GuardedRunner` 自己持有，不再回注册表按名取——见 `Executor::execute_with`）。
     fn guarded_toolset_for(
         &self,
         task_id: &str,
         title: &str,
+        project_id: Option<&str>,
     ) -> Vec<Arc<dyn crate::engine::ToolRunner>> {
         let mut tools = self.guarded_toolset(task_id);
-        if let Some(bid) = bot_id_from_title(title) {
+        for inner in self.task_scoped_tools(title, project_id) {
             tools.push(Arc::new(crate::tools::GuardedRunner {
-+                inner,
+                inner,
                 executor: Arc::clone(&self.executor),
                 task_id: task_id.to_string(),
             }));
@@ -500,11 +534,15 @@ impl Runtime {
         tools
     }
 
-    /// 带 Soul 与相关长期记忆的系统提示词：Soul 按标题前缀归属助理（有底稿才
-    /// 拼「## 你的 Soul」段）；记忆按任务文本做多词扫描取 top 3、总量截 1200
-    /// 字，零命中不加段。首跑与续跑两条路径都要传查询文本（同 Soul 的坑）。
-    fn system_prompt_for(&self, title: &str, query: &str) -> String {
+    /// 带项目共享上下文、Soul 与相关长期记忆的系统提示词：项目段按任务行钉扎的
+    /// `project_id` 拼（ADR-0034）；Soul 按标题前缀归属助理（有底稿才拼
+    /// 「## 你的 Soul」段）；记忆按任务文本做多词扫描取 top 3、总量截 1200 字，
+    /// 零命中不加段。首跑与续跑两条路径都要传查询文本（同 Soul 的坑）。
+    fn system_prompt_for(&self, title: &str, query: &str, project_id: Option<&str>) -> String {
         let mut sp = system_prompt(&self.config.data_dir);
+        if let Some(block) = crate::project::block_for_task(&self.store, project_id) {
+            sp.push_str(&block);
+        }
         if let Ok(rows) = self.store.memory_scan_terms(&memory_terms(query), 3) {
             let mut block = String::new();
             for row in &rows {
@@ -536,14 +574,29 @@ impl Runtime {
         self.create_task_model(prompt, title, None)
     }
 
-    /// 创建任务并入队（完整版）：`model_profile` 创建时钉扎到任务行，
-    /// 续跑 / 排队消息沿用——改助理的模型只影响之后的对话。
-    pub fn create_task_model(
+    /// 项目归属解析（ADR-0034）：显式给出优先（id / 名字 / 唯一片段，写错即报错）；
+    /// 没给就按工作目录所属项目（`config.work_dir` 被哪个 `projects.root_dir`
+    /// 覆盖，最具体者胜出）；都不匹配 → 不属于任何项目。
+    ///
+    /// **确定性**：判定只看路径前缀与项目表，不看模型、不看任务内容。
+    pub fn resolve_project_id(&self, given: Option<&str>) -> Result<Option<String>> {
+        match given.map(str::trim).filter(|g| !g.is_empty()) {
+            Some(g) => Ok(Some(self.store.project_resolve(g)?.id)),
+            None => Ok(self
+                .store
+                .project_by_dir(&self.config.work_dir)?
+                .map(|p| p.id)),
+        }
+    }
+
+    /// 创建任务并入队（完整版）：`model_profile` / `project` 创建时钉扎到任务行，
+    /// 续跑 / 排队消息沿用——改助理的模型、改项目只影响之后的对话。
+    pub fn create_task_in(
         &self,
         prompt: &str,
         title: Option<&str>,
         model_profile: Option<&str>,
-+        project: Option<&str>,
+        project: Option<&str>,
     ) -> Result<Task> {
         let title: String = match title {
             Some(t) => t.to_string(),
@@ -556,6 +609,8 @@ impl Runtime {
                 }
             }
         };
+        // 项目解析放在闸门之前：写错项目名应当直接失败，不消耗配额。
+        let project_id = self.resolve_project_id(project)?;
         // 权益闸门（ADR-0016）：核心内置、只拒不放；无登录会话不设限。
         if let Some(d) = crate::plugin::entitlement::admit(
             &crate::plugin::AdmissionRequest {
@@ -590,21 +645,32 @@ impl Runtime {
         }
         let mut task = Task::new(title, prompt);
         task.model_profile = model_profile.map(str::to_string);
+        task.project_id = project_id;
         self.store.insert_task(&task)?;
         Ok(task)
+    }
+
+    /// 兼容旧签名的创建：项目按工作目录自动归属（见 [`Self::resolve_project_id`]）。
+    pub fn create_task_model(
+        &self,
+        prompt: &str,
+        title: Option<&str>,
+        model_profile: Option<&str>,
+    ) -> Result<Task> {
+        self.create_task_in(prompt, title, model_profile, None)
     }
 
     /// 跑一个任务到终态（或停在审批闸门）。
     ///
     /// `offline = true` 时使用 faux provider（无需 Key）。
-+    /// `round_tx`：双 Agent 模式（ADR-0033）的轮次产出通道——每轮 `set_result`
-+    /// 时把回复发给前台 Chat Agent 转达；None = 直接给用户（旧路径）。
+    /// `round_tx`：双 Agent 模式（ADR-0033）的轮次产出通道——每轮 `set_result`
+    /// 时把回复发给前台 Chat Agent 转达；None = 直接给用户（旧路径）。
     pub async fn run_task(
         &self,
         task_id: &str,
         offline: bool,
         observer: Arc<dyn Fn(LoopEvent) + Send + Sync>,
-+        round_tx: Option<Arc<chat::ChatTx>>,
+        round_tx: Option<Arc<chat::ChatTx>>,
     ) -> Result<Task> {
         let mut task = self
             .store
@@ -694,13 +760,13 @@ impl Runtime {
             }
         };
 
-        let tools = self.guarded_toolset_for(task_id, &task.title);
+        let tools = self.guarded_toolset_for(task_id, &task.title, task.project_id.as_deref());
 
         // 取消令牌：注册进运行表，`cancel_task` 据此真正中止运行中的 agent
         //（过去只改 DB 状态，信号从未接线，任务停不下来）。
-+        // 同时开 steering 注入通道（双 Agent 模式的打断式修正用）。
+        // 同时开 steering 注入通道（双 Agent 模式的打断式修正用）。
         let signal = CancellationToken::new();
-+        let steer_rx = self.register_signal(task_id, signal.clone());
+        let steer_rx = self.register_signal(task_id, signal.clone());
 
         // 步数上限：工具调用数超过 `max_steps` 即取消（防死循环）。
         let max_steps = self.config.max_steps as usize;
@@ -767,15 +833,21 @@ impl Runtime {
 
         // 墙钟上限：到时丢弃 run future（连带中止 agent 与在跑的工具），
         // 任务转 `timed_out`。配置为 0 = 不限时。
+        // 双 Agent 模式：提示词追加「汇报」口径（后台 Agent 永不直接回复用户）。
+        let mut system_prompt =
+            self.system_prompt_for(&task.title, &task.prompt, task.project_id.as_deref());
+        if self.is_dual(task_id) {
+            system_prompt.push_str(chat::REPORT_ADDENDUM);
+        }
         let run = crate::engine::run(RunConfig {
             model: spec,
             model_id: resolved.model.clone(),
             provider: resolved.provider.clone(),
-+            system_prompt,
+            system_prompt,
             tools,
             observer: counting,
             signal: signal.clone(),
-+            steer: steer_rx,
+            steer: steer_rx,
         });
         let result = if self.config.task_timeout_secs > 0 {
             match tokio::time::timeout(
@@ -834,14 +906,14 @@ impl Runtime {
                 let assistant_reply = fill_card_fences(&assistant_reply).await;
                 if !assistant_reply.is_empty() {
                     let _ = self.store.set_result(task_id, Some(&assistant_reply));
-+                    // 双 Agent 模式：本轮产出按「汇报」路由给前台（ADR-0033）。
-+                    // 每轮都发，不等排队链跑完——插话后的回答不该被拖着。
-+                    if let Some(tx) = &round_tx {
-+                        let _ = tx.send(chat::ChatNotice::Round {
-+                            task_id: task_id.to_string(),
-+                            body: assistant_reply.clone(),
-+                        });
-+                    }
+                    // 双 Agent 模式：本轮产出按「汇报」路由给前台（ADR-0033）。
+                    // 每轮都发，不等排队链跑完——插话后的回答不该被拖着。
+                    if let Some(tx) = &round_tx {
+                        let _ = tx.send(chat::ChatNotice::Round {
+                            task_id: task_id.to_string(),
+                            body: assistant_reply.clone(),
+                        });
+                    }
                     // 正文默认不进日志；`log_body` 显式开启才落 debug（NFR-PRIV-1）。
                     if self.config.log_body {
                         tracing::debug!(target: "pally::runtime", task_id, "assistant 回复：{assistant_reply}");
@@ -856,9 +928,9 @@ impl Runtime {
                 let queued = self.take_queued_messages(task_id);
                 if !queued.is_empty() {
                     let message = queued.join("\n\n");
-+                    return self
-+                        .continue_task(task_id, &message, offline, round_tx.clone())
-+                        .await;
+                    return self
+                        .continue_task(task_id, &message, offline, round_tx.clone())
+                        .await;
                 }
                 let task = self.store.transition(task_id, TaskState::Succeeded)?;
                 Ok(task)
@@ -959,7 +1031,12 @@ impl Runtime {
         if task.state == TaskState::Queued {
             task = self.store.transition(task_id, TaskState::Running)?;
         }
-        let out = self.executor.execute(&task, req).await?;
+        // 任务级工具（soul_note / project_note）不在全局注册表里，按该任务的
+        // 工具集解析——否则 `pally tool project_note …` 会报「工具未注册」。
+        let runner = self
+            .runner_for(&task, &req.tool)
+            .ok_or_else(|| Error::tool(&req.tool, "工具未注册"))?;
+        let out = self.executor.execute_with(&task, req, runner).await?;
         if let ExecOutcome::WaitingApproval { .. } = out {
             // 任务必须停在闸门，不能跳过（NFR-REL-2）。
             let _ = self.store.transition(task_id, TaskState::WaitingApproval);
@@ -1023,19 +1100,22 @@ impl Runtime {
             .store
             .get_task(&task_id)?
             .ok_or_else(|| Error::store("任务不存在"))?;
-        let outcome = self
-            .executor
-            .execute_approved(
-                &task,
-                ExecRequest {
-                    tool: tool.clone(),
-                    params,
-                    resource,
-                    action: None,
-                },
-                &ap.id,
-            )
-            .await;
+        let req = ExecRequest {
+            tool: tool.clone(),
+            params,
+            resource,
+            action: None,
+        };
+        // 工具级 runner：获批的工具可能不在全局注册表（任务级工具），
+        // 按该任务的工具集重建——否则「批准了却执行不了」。
+        let outcome = match self.runner_for(&task, &req.tool) {
+            Some(runner) => {
+                self.executor
+                    .execute_approved_with(&task, req, &ap.id, runner)
+                    .await
+            }
+            None => Err(Error::tool(&req.tool, "工具未注册")),
+        };
         match outcome {
             Ok(outcome) => {
                 if let ExecOutcome::Done { text, .. } = &outcome {
@@ -1097,27 +1177,27 @@ impl Runtime {
     /// 取消一个进行中或排队中的任务：状态转 `cancelled`，并**真正中止**
     /// 正在运行的 agent loop（信号唤醒 `engine::run` 的 select 分支）。
     pub fn cancel_task(&self, task_id: &str) -> Result<Task> {
-+        self.chat.cancel_task_now(task_id)
+        self.chat.cancel_task_now(task_id)
     }
 
-+    /// 注册运行信号并开一条 steering 注入通道（收端给 `RunConfig`，发端归
-+    /// [`chat::ChatHub`]——`agent_steer` 据此把排队消息注入当前执行）。
-+    fn register_signal(
-+        &self,
-+        task_id: &str,
-+        sig: CancellationToken,
-+    ) -> Option<crate::engine::SteerRx> {
+    /// 注册运行信号并开一条 steering 注入通道（收端给 `RunConfig`，发端归
+    /// [`chat::ChatHub`]——`agent_steer` 据此把排队消息注入当前执行）。
+    fn register_signal(
+        &self,
+        task_id: &str,
+        sig: CancellationToken,
+    ) -> Option<crate::engine::SteerRx> {
         if let Ok(mut m) = self.signals.lock() {
             m.insert(task_id.to_string(), sig);
         }
-+        self.chat.register_steer(task_id)
+        self.chat.register_steer(task_id)
     }
 
     fn remove_signal(&self, task_id: &str) {
         if let Ok(mut m) = self.signals.lock() {
             m.remove(task_id);
         }
-+        self.chat.remove_steer(task_id);
+        self.chat.remove_steer(task_id);
     }
 
     /// 任务是否有正在执行的 agent 轮次（`run_task` / `continue_task` 注册过信号）。
@@ -1130,12 +1210,12 @@ impl Runtime {
 
     /// 把后续消息排进运行中任务的队列（由当前轮次结束后消费）。
     fn queue_message(&self, task_id: &str, message: &str) {
-+        self.chat.queue_message(task_id, message);
+        self.chat.queue_message(task_id, message);
     }
 
     /// 取出并清空某任务的排队消息（按到达顺序）。
     fn take_queued_messages(&self, task_id: &str) -> Vec<String> {
-+        self.chat.take_queued_messages(task_id)
+        self.chat.take_queued_messages(task_id)
     }
 
     /// 引导一个任务（标记或提升为 steer 模式）。
@@ -1324,14 +1404,14 @@ impl Runtime {
     /// 状态约束：只有 `queued / running` 可续；`waiting_approval` 必须先审批、
     /// `interrupted` 需人工处理，终态 / 不存在一律拒绝。同一 session 续写，
     /// transcript（历史 + 新消息）作为初始对话喂给 agent。
-+    /// `round_tx` 语义同 [`Runtime::run_task`]（双 Agent 模式的轮次汇报通道）。
-+    pub async fn continue_task(
-+        &self,
-+        task_id: &str,
-+        message: &str,
-+        offline: bool,
-+        round_tx: Option<Arc<chat::ChatTx>>,
-+    ) -> Result<Task> {
+    /// `round_tx` 语义同 [`Runtime::run_task`]（双 Agent 模式的轮次汇报通道）。
+    pub async fn continue_task(
+        &self,
+        task_id: &str,
+        message: &str,
+        offline: bool,
+        round_tx: Option<Arc<chat::ChatTx>>,
+    ) -> Result<Task> {
         let task = self
             .store
             .get_task(task_id)?
@@ -1364,9 +1444,9 @@ impl Runtime {
         let history = self.sessions.read_transcript(&session).await?;
         crate::session::append_transcript(&session, "user", message).await?;
 
-+        // 取消令牌与步数计数：口径与 run_task 一致。同时开 steering 通道。
+        // 取消令牌与步数计数：口径与 run_task 一致。同时开 steering 通道。
         let signal = CancellationToken::new();
-+        let steer_rx = self.register_signal(task_id, signal.clone());
+        let steer_rx = self.register_signal(task_id, signal.clone());
         let max_steps = self.config.max_steps as usize;
         let steps = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let step_limit_hit = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -1376,10 +1456,10 @@ impl Runtime {
         let step_signal = signal.clone();
         let limit_flag = Arc::clone(&step_limit_hit);
         let counting: Arc<dyn Fn(LoopEvent) + Send + Sync> = Arc::new(move |ev: LoopEvent| {
-+            // 事件落库（与 serve 首轮 observer 同口径）：工具步骤 / 消息预览。
-+            // 此前续跑轮次不落 task_events，后台状态摘要（前台 Chat Agent 的
-+            // 「思维链」投影）靠它才完整。
-+            crate::runtime::Runtime::record_loop_event(&usage_store, &usage_task, &ev);
+            // 事件落库（与 serve 首轮 observer 同口径）：工具步骤 / 消息预览。
+            // 此前续跑轮次不落 task_events，后台状态摘要（前台 Chat Agent 的
+            // 「思维链」投影）靠它才完整。
+            crate::runtime::Runtime::record_loop_event(&usage_store, &usage_task, &ev);
             // 用量落库（与 run_task 同一口径：只落数字，不落正文）。
             if let LoopEvent::Usage {
                 provider,
@@ -1463,17 +1543,24 @@ impl Runtime {
             .await
         };
 
+        // 双 Agent 模式：提示词追加「汇报」口径（同 run_task）。
+        let mut system_prompt =
+            self.system_prompt_for(&task.title, message, task.project_id.as_deref());
+        if self.is_dual(task_id) {
+            system_prompt.push_str(chat::REPORT_ADDENDUM);
+        }
+
         let run = crate::engine::run_continue(crate::engine::ContinueConfig {
             model: spec,
             model_id: resolved.model.clone(),
             provider: resolved.provider.clone(),
-            system_prompt: self.system_prompt_for(&task.title, message),
-            tools: self.guarded_toolset_for(task_id, &task.title),
+            system_prompt,
+            tools: self.guarded_toolset_for(task_id, &task.title, task.project_id.as_deref()),
             history,
             message: message.to_string(),
             observer: counting,
             signal: signal.clone(),
-+            steer: steer_rx,
+            steer: steer_rx,
         });
         let result = if self.config.task_timeout_secs > 0 {
             match tokio::time::timeout(
@@ -1523,13 +1610,13 @@ impl Runtime {
                 // 同首轮：续跑结果里的卡片请求围栏也本机补全（ADR-0021 / ADR-0022）。
                 let reply = fill_card_fences(&reply).await;
                 if !reply.is_empty() {
-+                    // 双 Agent 模式：本轮产出按「汇报」路由给前台（同 run_task）。
-+                    if let Some(tx) = &round_tx {
-+                        let _ = tx.send(chat::ChatNotice::Round {
-+                            task_id: task_id.to_string(),
-+                            body: reply.clone(),
-+                        });
-+                    }
+                    // 双 Agent 模式：本轮产出按「汇报」路由给前台（同 run_task）。
+                    if let Some(tx) = &round_tx {
+                        let _ = tx.send(chat::ChatNotice::Round {
+                            task_id: task_id.to_string(),
+                            body: reply.clone(),
+                        });
+                    }
                     // 续跑结果**追加**进 result（保留首轮回复）。
                     let merged = match self.store.get_task(task_id)?.and_then(|t| t.result) {
                         Some(prev) => format!("{prev}\n\n{reply}"),
@@ -1540,13 +1627,13 @@ impl Runtime {
                 // 本轮运行期间又有消息排队 → 串行续跑同一任务，完成后再终结。
                 let queued = self.take_queued_messages(task_id);
                 if !queued.is_empty() {
-+                    return Box::pin(self.continue_task(
-+                        task_id,
-+                        &queued.join("\n\n"),
-+                        offline,
-+                        round_tx.clone(),
-+                    ))
-+                    .await;
+                    return Box::pin(self.continue_task(
+                        task_id,
+                        &queued.join("\n\n"),
+                        offline,
+                        round_tx.clone(),
+                    ))
+                    .await;
                 }
                 self.store.transition(task_id, TaskState::Succeeded)
             }
@@ -1727,10 +1814,10 @@ emoji 少量点缀即可；中文用全角标点。语气跟着用户走：用�
 4. 不编造工具结果。拿不到就说拿不到。
 5. 用户的数据默认不出本机。
 
-+## 用工具结果
-+
-+工具吐回的文本是素材，不是终稿。按用户要求过滤、取舍、排版后再答：要表格就排表格，要某一天 / 某几条就只给那些，别把工具整段输出原样照抄。用户限定日期 / 范围 / 数量时，先用工具自带的过滤参数精确取数（如 mail_list 的 since/until 按收件日期、limit 控条数），别拉一大坨回来倒给用户。
-+
+## 用工具结果
+
+工具吐回的文本是素材，不是终稿。按用户要求过滤、取舍、排版后再答：要表格就排表格，要某一天 / 某几条就只给那些，别把工具整段输出原样照抄。用户限定日期 / 范围 / 数量时，先用工具自带的过滤参数精确取数（如 mail_list 的 since/until 按收件日期、limit 控条数），别拉一大坨回来倒给用户。
+
 ## 长期记忆
 
 你有一个跨对话、跨助理的长期记忆库（memory_save / memory_search / memory_delete，
@@ -1896,10 +1983,10 @@ mod memory_inject_tests {
         let rt = Runtime::open(cfg).expect("rt");
         rt.store.memory_save("用户对花生过敏").unwrap();
         // 查询按标点/空白切段后（如「用户对花生」）在记忆内容里做子串命中。
-+        let sp = rt.system_prompt_for("plain task", "用户对花生 怎么办", None);
+        let sp = rt.system_prompt_for("plain task", "用户对花生 怎么办", None);
         assert!(sp.contains("## 相关长期记忆"));
         assert!(sp.contains("花生过敏"));
-+        let sp2 = rt.system_prompt_for("plain task", "今天天气怎么样", None);
+        let sp2 = rt.system_prompt_for("plain task", "今天天气怎么样", None);
         assert!(!sp2.contains("## 相关长期记忆"));
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -2151,7 +2238,7 @@ mod task_continuation_tests {
             .await
             .expect("seed");
         let done = rt
-+            .continue_task(&task.id, "第二问", true, None)
+            .continue_task(&task.id, "第二问", true, None)
             .await
             .expect("continue");
         assert_eq!(done.id, task.id, "续跑必须复用同一任务行");
@@ -2234,10 +2321,10 @@ mod task_continuation_tests {
             .expect("task");
         rt.queue_message(&task.id, "第二问");
         let observer: Arc<dyn Fn(LoopEvent) + Send + Sync> = Arc::new(|_| {});
-+        let done = rt
-+            .run_task(&task.id, true, observer, None)
-+            .await
-+            .expect("run");
+        let done = rt
+            .run_task(&task.id, true, observer, None)
+            .await
+            .expect("run");
         assert_eq!(done.id, task.id, "后续消息不得另建任务");
         assert_eq!(done.state, TaskState::Succeeded);
         let session = rt.sessions.open_or_create(&task.id).await.expect("session");

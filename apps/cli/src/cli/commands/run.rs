@@ -10,15 +10,20 @@ use crate::runtime::Runtime;
 use crate::util::short;
 
 /// 跑一次任务并流式打印增量。
-+pub async fn run_once(
-+    cfg: Config,
-+    offline: bool,
-+    prompt: &str,
-+    project: Option<&str>,
-+) -> Result<()> {
+pub async fn run_once(
+    cfg: Config,
+    offline: bool,
+    prompt: &str,
+    project: Option<&str>,
+) -> Result<()> {
     let rt = Runtime::open(cfg)?;
-    let task = rt.create_task(prompt, None)?;
+    let task = rt.create_task_in(prompt, None, None, project)?;
     println!("任务 {} 已创建（queued）", short(&task.id));
+    if let Some(pid) = &task.project_id {
+        if let Ok(Some(p)) = rt.store.project_get(pid) {
+            println!("项目：{}（共享上下文随提示词注入）", p.name);
+        }
+    }
     let observer = Arc::new(|ev: engine::LoopEvent| match ev {
         engine::LoopEvent::Delta { text } => print!("{text}"),
         engine::LoopEvent::ToolStarted { tool, .. } => println!("\n[工具] {tool} …"),
@@ -37,7 +42,7 @@ use crate::util::short;
         engine::LoopEvent::Finished { .. } => println!(),
         _ => {}
     });
-+    let done = rt.run_task(&task.id, offline, observer, None).await?;
+    let done = rt.run_task(&task.id, offline, observer, None).await?;
     println!("\n任务 {} → {}", short(&done.id), done.state.as_str());
     if done.state == runtime::task::TaskState::WaitingApproval {
         println!(

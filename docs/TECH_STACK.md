@@ -48,15 +48,15 @@
 | `rpi-harness` | Session tree、JSONL 持久化、compaction、崩溃恢复、run loop | **直接依赖** `0.7.1` |
 | `rpi-extensions` | 宿主侧插件加载器 + 异步跨 ABI 桥（`<data_dir>/plugins` 动态工具插件） | **直接依赖** `0.7.1` |
 | `rpi-telemetry` | span / event 契约（默认 no-op，可选接入） | 传递依赖 `0.7.1`（经 `rpi-ai`） |
-+| `rpi-plugin-sdk` | `#[repr(C)]` 插件 ABI，跨编译器版本稳定 | 核心链路传递依赖 `0.7.1`；扩展产物按 `0.3.20` 构建，双方 `RPI_PLUGIN_ABI_VERSION_UNIFIED = 4` |
+| `rpi-plugin-sdk` | `#[repr(C)]` 插件 ABI，跨编译器版本稳定 | 核心链路传递依赖 `0.7.1`；扩展产物按 `0.3.20` 构建，双方 `RPI_PLUGIN_ABI_VERSION_UNIFIED = 4` |
 | `rpi-tui` | 终端 UI 原语：组件、布局、编辑器、transcript | 不采用（CLI 只有子命令用法，无 TUI） |
 | `rpi-cli` | 上游 CLI 脚手架 | 不采用（我们自建 `pally` 子命令） |
 
-+生态扩展 crate（复用优先铁律）：七个工具插件以 cdylib 安装到 `<data_dir>/plugins`，
-+由 `rpi-extensions` 加载（ADR-0032），不进核心依赖树：
+生态扩展 crate（复用优先铁律）：七个工具插件以 cdylib 安装到 `<data_dir>/plugins`，
+由 `rpi-extensions` 加载（ADR-0032），不进核心依赖树：
 `rpi-todo` `0.3.1`、`rpi-goal` `0.2.1`、`rpi-plan-mode` `0.2.1`、`rpi-ask-user` `0.1.8`、
-+`rpi-subagents` `0.1.11`、`rpi-websearch` `0.1.7`、`rpi-webfetch` `0.1.7`。
-+`rpi-mcp-adapter` `0.2.6`（连带 `rpi-mcp-core` `0.1.0`）仍以库形态接入；`rpi-server` 不接入。
+`rpi-subagents` `0.1.11`、`rpi-websearch` `0.1.7`、`rpi-webfetch` `0.1.7`。
+`rpi-mcp-adapter` `0.2.6`（连带 `rpi-mcp-core` `0.1.0`）仍以库形态接入；`rpi-server` 不接入。
 
 > 版本以 `apps/cli/Cargo.toml` 声明为准，解析结果见根 `Cargo.lock`。`rpi-*` 的 API 只允许出现在
 > `src/loop/`，见 `ARCHITECTURE.md` §1.1 与 ADR-0006。

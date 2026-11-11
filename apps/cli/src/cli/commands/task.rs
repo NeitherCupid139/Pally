@@ -78,6 +78,17 @@ pub async fn run(cfg: Config, cmd: TaskCmd) -> Result<()> {
             println!("state   : {}", t.state);
             println!("seq     : {}", t.seq);
             println!("session : {}", t.session_id.unwrap_or_default());
+            println!(
+                "project : {}",
+                match &t.project_id {
+                    Some(pid) => rt
+                        .store
+                        .project_get(pid)?
+                        .map(|p| format!("{}（{}）", p.name, short(&p.id)))
+                        .unwrap_or_else(|| pid.clone()),
+                    None => "（不属于任何项目）".into(),
+                }
+            );
             println!("error   : {}", t.last_error.unwrap_or_default());
             println!("result  : {}", t.result.unwrap_or_default());
             Ok(())

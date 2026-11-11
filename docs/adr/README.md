@@ -22,7 +22,7 @@ NSH 指 [nsh.dev](https://nsh.dev/) 的 Native Shell。
 | [ADR-0003](ADR-0003-nsh-cross-platform-ui.md) | UI 层采用 Native Shell (NSH)，不自建跨端 UI 框架 | 被 ADR-0018 取代（「唯一 UI 运行时」结论部分） | `PRD.md` §0-3、§3；`ARCHITECTURE.md` §2；ADR-0011、ADR-0007、ADR-0018 |
 | [ADR-0004](ADR-0004-relay-control-data-plane.md) | 中继控制面与数据面分层，数据面可替换 | 已采纳 | `PRD.md` §0-4、§6；`ARCHITECTURE.md` §5；ADR-0010、ADR-0013 |
 | [ADR-0005](ADR-0005-cross-bot-sharing-defaults.md) | 跨 Bot 默认不共享，风险等级由策略引擎判定 | 已采纳 | `PRD.md` §0-5、§5、§7；`ARCHITECTURE.md` §6 |
-+| [ADR-0006](ADR-0006-llm-framework-as-adapter.md) | 以 `rpi` 作 Agent Loop 底座，状态机与权限自持 | 被 ADR-0032 取代（生态扩展接入方式） | `PRD.md` §0-2、§4.2、§4.3；`ARCHITECTURE.md` §1.1、§3；ADR-0002、ADR-0014 |
+| [ADR-0006](ADR-0006-llm-framework-as-adapter.md) | 以 `rpi` 作 Agent Loop 底座，状态机与权限自持 | 被 ADR-0032 取代（生态扩展接入方式） | `PRD.md` §0-2、§4.2、§4.3；`ARCHITECTURE.md` §1.1、§3；ADR-0002、ADR-0014 |
 | [ADR-0007](ADR-0007-first-party-module-packaging.md) | 首方模块走 `nsh build` 内嵌，第三方模块走 `nsh publish` 签名包 | 已采纳 | `ARCHITECTURE.md` §2、§8（ARCH-Q1）；`ROADMAP.md` P0.10、P1.9；ADR-0003 |
 | [ADR-0009](ADR-0009-dag-scheduling-ownership.md) | 多 Agent DAG 的调度归属——Scheduler 拥有「何时可跑」，Loop 拥有「跑什么」 | 已采纳 | `ARCHITECTURE.md` ARCH-Q5；`ROADMAP.md` P3.2；`MULTI_AGENT.md` §6；ADR-0002、ADR-0006 |
 | [ADR-0010](ADR-0010-rust-relay-migration-criteria.md) | Relay 从 Workers 迁往 Rust 的判定标准 | 已采纳 | `ARCHITECTURE.md` ARCH-Q3；`ROADMAP.md` P3.4；`COST-MODEL.md` §3、§4；ADR-0004、ADR-0013 |
@@ -46,6 +46,9 @@ NSH 指 [nsh.dev](https://nsh.dev/) 的 Native Shell。
 | [ADR-0029](ADR-0029-browser-observe-pip.md) | 浏览器观察面走 agent-browser 截屏流 + 宿主画中画浮窗 | 已采纳 | `apps/cli/src/browser.rs`；`apps/desktop/src/pip.rs`；`shared/ui/COMPAT.md` C-106 |
 | [ADR-0030](ADR-0030-desktop-observe-pip.md) | 桌面观察面走 agent-desktop 目标提取 + 逐帧截图 | 已采纳 | `apps/cli/src/desktop.rs`；`shared/ui/COMPAT.md` C-106 |
 | [ADR-0031](ADR-0031-mcp-dual-transport-capabilities.md) | MCP 支持 stdio / Streamable HTTP 双传输并消费 `resources` / `prompts`，`sampling` 明确不做 | 已采纳 | `apps/cli/src/mcp/`；`API_SPEC.md` §4；ADR-0012 |
+| [ADR-0032](ADR-0032-rpi-extensions-cdylib.md) | rpi 生态扩展以 cdylib 安装到 `<data_dir>/plugins`，由 `rpi-extensions` 加载 | 已采纳 | `apps/cli/src/loop/mod.rs`、`scripts/build-plugins.sh`；`AGENT_RUNTIME.md` §5；ADR-0006 |
+| [ADR-0033](ADR-0033-dual-agent-chat-front.md) | 主 Bot = 前台 Chat Agent + 后台 Agentic Agent：即时回应、插话句句有回响、后台产出经汇报转达 | 已采纳 | `AGENT_RUNTIME.md` §5.6；`API_SPEC.md` §5；`DATA_MODEL.md` §3（v25）；`PERMISSIONS.md` §4；`shared/ui/COMPAT.md` C-113；ADR-0002、ADR-0006、ADR-0022 |
+| [ADR-0034](ADR-0034-project-personal-workspace.md) | 项目 = 个人多智能体工作区：任务按工作目录归属、共享上下文注入提示词、看板复用既有状态；不含多人协作、不新增委派 | 已采纳 | `MULTI_AGENT.md` §3.4；`DATA_MODEL.md` §3.1、§3.21（v26）；`API_SPEC.md` §4、§6.3.14；`PERMISSIONS.md` §4.2；`ROADMAP.md` P1.29；ADR-0002、ADR-0005、ADR-0009 |
 
 `0008` 为空号，不再分配。
 

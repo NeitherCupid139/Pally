@@ -474,7 +474,7 @@ pub async fn refresh_access_token(
 }
 
 /// 复用 `tools::mail` 的信件类型（同一份 UI / 工具契约）。
-+pub use crate::tools::mail::{MailDateFilter, MailListResult, MailSummary};
+pub use crate::tools::mail::{MailDateFilter, MailListResult, MailSummary};
 
 /// XOAUTH2 的挑战应答（RFC 7628 §3.2）。
 struct Xoauth2 {
@@ -555,7 +555,7 @@ pub fn imap_list(
     port: u16,
     limit: usize,
     unread_only: bool,
-+    filter: &MailDateFilter,
+    filter: &MailDateFilter,
 ) -> Result<MailListResult> {
     let client = imap_connect(host, port)?;
     let mut session = imap_login(client, creds)?;
@@ -564,20 +564,20 @@ pub fn imap_list(
         .map_err(|e| Error::tool("imap", format!("打开收件箱失败：{e}")))?;
 
     let total_unread = session.search("UNSEEN").map(|s| s.len()).unwrap_or(0);
-+    // IMAP SEARCH 日期按服务器本地日；BEFORE 不含当日，故 until 取次日以含当日。
-+    let mut query = if unread_only { "UNSEEN" } else { "ALL" }.to_string();
-+    if let Some(since) = filter.since {
-+        query.push_str(&format!(" SINCE {}", since.format("%d-%b-%Y")));
-+    }
-+    if let Some(until) = filter.until {
-+        let next = until
-+            .succ_opt()
-+            .ok_or_else(|| Error::tool("imap", "until 日期越界"))?;
-+        query.push_str(&format!(" BEFORE {}", next.format("%d-%b-%Y")));
-+    }
+    // IMAP SEARCH 日期按服务器本地日；BEFORE 不含当日，故 until 取次日以含当日。
+    let mut query = if unread_only { "UNSEEN" } else { "ALL" }.to_string();
+    if let Some(since) = filter.since {
+        query.push_str(&format!(" SINCE {}", since.format("%d-%b-%Y")));
+    }
+    if let Some(until) = filter.until {
+        let next = until
+            .succ_opt()
+            .ok_or_else(|| Error::tool("imap", "until 日期越界"))?;
+        query.push_str(&format!(" BEFORE {}", next.format("%d-%b-%Y")));
+    }
     let picked: Vec<String> = {
         let mut seqs: Vec<u32> = session
-+            .search(query.as_str())
+            .search(query.as_str())
             .map_err(|e| Error::tool("imap", format!("检索邮件失败：{e}")))?
             .into_iter()
             .collect();

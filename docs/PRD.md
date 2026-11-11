@@ -337,7 +337,7 @@ sequenceDiagram
 
 ### 7.1 核心实体
 
-`User`、`Device`、`AgentInstance`、`Conversation/Message`、`Task/TaskEvent`、`Tool/Connector`、
+`User`、`Device`、`AgentInstance`、`Conversation/Message`、`Task/TaskEvent`、`Project/ProjectDoc`（个人工作区与共享上下文，ADR-0034）、`Tool/Connector`、
 `ApprovalRequest`、`Policy/Grant`、`SharedEvent`、`AuditRecord`、`UsageRecord`。
 
 - 事件字段：`event_id`、`seq`、`type`、`created_at`、`schema_version`。

@@ -5,7 +5,7 @@
 //   POST /v1/task/create | /v1/task/run | /v1/task/cancel | /v1/task/steer
 //   POST /v1/task/continue | /v1/task/session/clear
 //   POST /v1/task/chat
-+//   POST /v1/chat/send | GET /v1/chat/messages   （双 Agent 聊天入口，ADR-0033）
+//   POST /v1/chat/send | GET /v1/chat/messages   （双 Agent 聊天入口，ADR-0033）
 //   POST /v1/task/resume | /v1/task/abandon
 //   POST /v1/task/dep | /v1/task/schedule
 //   GET  /v1/task/list | /v1/task/show | /v1/task/graph
@@ -49,6 +49,11 @@
 //   GET  /v1/federation/inbox | /v1/federation/peers
 //   POST /v1/federation/send | /v1/federation/deliver | /v1/federation/share
 //   POST /v1/federation/mark-read
+//   GET  /v1/project/list | /v1/project/show | /v1/project/board   （项目，ADR-0034）
+//   POST /v1/project/create | /v1/project/doc/save | /v1/project/doc/remove
+//        | /v1/project/archive | /v1/project/assign
+//        （task.create / task.run / task.chat / chat.send 均可带 project；
+//         省略即按工作目录归属，空串 = 不属于任何项目）
 //   GET  /v1/ws/echo
 export type Risk = "R0" | "R1" | "R2" | "R3"
 export type TaskState =
@@ -71,6 +76,8 @@ export interface TaskView {
   created_at: number
   updated_at: number
   last_error?: string | null
+  /** 归属项目（projects.id；null = 不属于任何项目，ADR-0034） */
+  project?: string | null
 }
 /** task.continue —— 并入已有任务续跑；task.session.clear —— 清除对话 session */
 export interface TaskContinue {
@@ -99,10 +106,114 @@ export interface TaskChat {
   title?: string
   /** 新建时钉扎的模型 Profile id；并入已有任务时沿用该任务创建时的选择 */
   model_profile?: string
+  /** 归属项目（id / 名字）；省略即按工作目录归属，ADR-0034 */
+  project?: string
 }
 export interface TaskChatResult {
   continued: boolean
   task: TaskView
+}
+/** chat.send —— 双 Agent 聊天入口（ADR-0033）：消息双写后台任务与前台 Chat Agent */
+export interface ChatSend {
+  schema_version: 2
+  idempotency_key?: string
+  client?: string
+  prompt: string
+  bot_id?: string
+  title?: string
+  /** 新建时钉扎的模型 Profile id；并入已有任务时沿用该任务创建时的选择 */
+  model_profile?: string
+  /** 归属项目（id / 名字）；省略即按工作目录归属，ADR-0034 */
+  project?: string
+}
+/** 对话 feed 的一行（seq 单调递增，客户端按游标增量拉取并去重） */
+export interface ChatMessageView {
+  seq: number
+  bot_id: string
+  text: string
+  task_id?: string | null
+  created_at: number
+}
+export interface ChatSendResult {
+  /** 前台当场的回复；可能为空——回合超时或被更新的消息取代，稍后经 chat.messages 到达 */
+  reply: ChatMessageView[]
+  task: TaskView
+  continued: boolean
+}
+export interface ChatMessagesResult {
+  messages: ChatMessageView[]
+}
+
+/** project.* —— 项目（个人工作区，ADR-0034）：任务作用域 + 共享上下文 + 看板 */
+export interface ProjectView {
+  id: string
+  name: string
+  root_dir: string
+  created_at: number
+  updated_at: number
+  archived: boolean
+  task_count: number
+  doc_count: number
+}
+export interface ProjectDocView {
+  title: string
+  chars: number
+  updated_at: number
+  /** 仅 project.show 带正文 */
+  body?: string
+}
+export interface ProjectListResult {
+  projects: ProjectView[]
+}
+export interface ProjectShowResult {
+  project: ProjectView
+  docs: ProjectDocView[]
+}
+export interface ProjectBoardResult {
+  project: ProjectView
+  tasks: TaskView[]
+}
+export interface ProjectCreate {
+  schema_version: 2
+  idempotency_key?: string
+  client?: string
+  name: string
+  /** 工作目录；省略 = 服务进程的工作目录 */
+  root_dir?: string
+}
+export interface ProjectDocSave {
+  schema_version: 2
+  idempotency_key?: string
+  client?: string
+  /** 目标项目（id / 名字）；省略 = 按工作目录归属 */
+  project?: string
+  title: string
+  body: string
+}
+export interface ProjectDocRemove {
+  schema_version: 2
+  idempotency_key?: string
+  client?: string
+  project?: string
+  title: string
+}
+export interface ProjectDocRemoved {
+  removed: boolean
+  title: string
+}
+export interface ProjectArchive {
+  schema_version: 2
+  idempotency_key?: string
+  client?: string
+  project: string
+}
+export interface ProjectAssign {
+  schema_version: 2
+  idempotency_key?: string
+  client?: string
+  task_id: string
+  /** 缺省 = 按工作目录归属；空串 = 移出项目 */
+  project?: string
 }
 
 export interface ApprovalView {
