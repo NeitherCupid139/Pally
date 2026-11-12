@@ -19,7 +19,6 @@ import {
   RecommendationCard,
   type RecommendationOption,
 } from "../../../components/src/kit/kit-recommendation"
-import { Spinner } from "./Spinner"
 import { WeatherCard } from "../../../components/src/kit/kit-weather"
 import { MapView } from "../../../components/src/kit/kit-map"
 import { StockCard } from "../../../components/src/kit/kit-stock"
@@ -30,7 +29,7 @@ import { JapaneseReceipt } from "../../../components/src/kit/kit-receipt"
 import { HeartRateCard } from "../../../components/src/kit/kit-heart"
 import { FocusTimeCard } from "../../../components/src/kit/kit-focus"
 import { Icons } from "../../../components/src/Icons"
-import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK, enterMotion } from "../../../components/src/kit/motion"
+import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK, enterMotion, loopValue } from "../../../components/src/kit/motion"
 import { MessageSticker, StickerAddButton, type StickerPick } from "./MessageSticker"
 import ApprovalDialog from "./ApprovalDialog"
 
@@ -133,7 +132,6 @@ function MsgMeta(props: {
         flexDirection: "row",
         alignItems: "center",
         gap: 2,
-        marginTop: 2,
         paddingHorizontal: 2,
         opacity: props.opacity,
       }}
@@ -159,16 +157,19 @@ function MsgMeta(props: {
   )
 }
 
+/** 卡片行的外壳：卡片自带边框与影，靠底部这 8pt 与下一行拉开距离——消息流的行距
+ *  为文本气泡收紧到 6（Chat.tsx），卡片不吃那套，否则两张卡会贴在一起。 */
 function BotCardRow(props: { children: JSX.Element }) {
   return (
-    <View style={{ width: "100%", maxWidth: 620, minWidth: 0 }}>
+    <View style={{ width: "100%", maxWidth: 620, minWidth: 0, paddingBottom: 8 }}>
       {props.children}
     </View>
   )
 }
 
 /** 消息流尾部的实时状态行：正在执行的具体操作（运行命令…）或「思考中…」。
- *  没有头像与气泡（人工指示：会话两侧不要头像，状态只要一行小字）。 */
+ *  没有头像与气泡（人工指示：会话两侧不要头像，状态只要一行小字）；左边是
+ *  **原来那三颗跳动的点**（人工指示 2026-11-12：别改成转圈）。 */
 export function WorkingStatus(props: { label: () => string }) {
   const enter = enterMotion(6, 240)
   return (
@@ -186,7 +187,23 @@ export function WorkingStatus(props: { label: () => string }) {
           enter.style,
         ]}
       >
-        <Spinner size={14} color="rgba(0,0,0,0.45)" />
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+          {[0, 1, 2].map((i) => {
+            const v = loopValue(i, { from: 0.45, to: 1, duration: 900, delay: i * 140 })
+            return (
+              <View
+                style={{
+                  width: 7,
+                  height: 7,
+                  borderRadius: 999,
+                  backgroundColor: "rgba(0,0,0,0.35)",
+                  opacity: v,
+                  transform: [{ scale: v }],
+                }}
+              />
+            )
+          })}
+        </View>
         <Text style={{ fontSize: 13, lineHeight: 18, color: "rgba(0,0,0,0.45)" }}>
           {props.label()}
         </Text>
@@ -438,7 +455,7 @@ function UserView(props: {
         alignItems: "flex-start",
       }}
     >
-      <View style={{ width: "78%", maxWidth: 620, minWidth: 0, alignItems: "flex-end", gap: 6 }}>
+      <View style={{ width: "78%", maxWidth: 620, minWidth: 0, alignItems: "flex-end", gap: 2 }}>
         {/* 相对包壳：贴纸骑在气泡右下角，是气泡的兄弟节点，不被气泡 overflow 裁切 */}
         <View style={{ position: "relative", maxWidth: "100%", minWidth: 0, flexShrink: 1 }}>
           {props.m().text && (
@@ -580,7 +597,7 @@ function BotView(props: {
         alignItems: "flex-start",
       }}
     >
-      <View style={{ width: "78%", maxWidth: 620, minWidth: 0, alignItems: "flex-start", gap: 6 }}>
+      <View style={{ width: "78%", maxWidth: 620, minWidth: 0, alignItems: "flex-start", gap: 2 }}>
         {/* 相对包壳：贴纸骑在气泡右下角，是气泡的兄弟节点，不被气泡 overflow 裁切 */}
         <View style={{ position: "relative", width: "100%", maxWidth: "100%", minWidth: 0, flexShrink: 1 }}>
           <View
