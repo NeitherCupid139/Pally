@@ -217,6 +217,7 @@ const BASE_RULES: &[(&str, Risk)] = &[
     ("fs.grep", Risk::R0),
     ("fs.find", Risk::R0),
     ("audit.", Risk::R0),
+    ("echo", Risk::R0), // 原样回显（离线冒烟用，无副作用）；漏判会落 R1 兜底每调必确认
     ("fs.write", Risk::R1),
     ("fs.edit", Risk::R1),
     ("shell.exec", Risk::R2), // 任意命令：不是「可逆本地操作」，默认要确认
