@@ -224,15 +224,14 @@ type MessageBody = {
   error?: string
 }
 
-/** 一条消息上的表情回应：同一个 emoji 聚合计数，`mine` = 当前用户点过。 */
-export interface Reaction {
+/** 一条消息上的贴纸：每条消息最多一张；`by` = 谁贴的（me = 当前用户，bot = 助理）。 */
+export interface Sticker {
   e: string
-  n: number
-  mine: boolean
+  by: "me" | "bot"
 }
 
-/** 消息的公共字段：每种消息都带发送时间戳（毫秒，缺失则不显示时间）与表情回应。 */
-export type Message = MessageBody & { sentAt?: number; reactions?: Reaction[] }
+/** 消息的公共字段：每种消息都带发送时间戳（毫秒，缺失则不显示时间）与一张贴纸。 */
+export type Message = MessageBody & { sentAt?: number; sticker?: Sticker }
 
 export interface Bot extends Look {
   id: string
@@ -348,6 +347,12 @@ export const APPS: Record<AppId, {
 
 /** 连接器设置中对外展示的应用：macOS 三项原生 + 两个第三方邮箱。 */
 export const CONNECTOR_APPS: AppId[] = ["mail", "gmail", "outlook", "calendar", "reminders"]
+
+/** 设置 → 连接器与应用页共用的名单。Apple 健康是 iOS 壳专属（HealthKit），
+ *  桌面没有这个连接器，所以只按平台在末尾追加，避免两页各写一份条件。 */
+export function connectorApps(os: string): AppId[] {
+  return os === "ios" ? [...CONNECTOR_APPS, "health"] : [...CONNECTOR_APPS]
+}
 
 /** 本机身份占位：真实账户身份由 P1 控制面提供（ROADMAP P1.1），UI 不编造。 */
 export const USER = {

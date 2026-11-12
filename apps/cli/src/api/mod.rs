@@ -15,7 +15,7 @@ pub mod server;
 use crate::approval::ApprovalRequest;
 use crate::error::Result;
 use crate::policy::{Decision, Risk};
-use crate::runtime::task::{Task, TaskEvent, TaskState};
+use crate::runtime::task::{EventKind, Task, TaskEvent, TaskState};
 use crate::store::{Project, ProjectDoc};
 
 /// 契约版本。**只增不改**；不兼容变更必须升主版本。
@@ -209,6 +209,60 @@ pub struct TaskView {
     pub result: Option<String>,
     /// 归属项目（`projects.id`；None = 不属于任何项目）。项目看板按它分组。
     pub project: Option<String>,
+    /// 最近一步活动（工具调用 / 审批闸门）：只在 `task/list` 对**活动态**任务
+    /// （排队 / 运行 / 等确认）回填；终态任务为空（执行记录走 `audit.list`）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity: Option<TaskActivityView>,
+}
+
+/// 任务最近一步活动（会话页灵动岛的活动行）。
+///
+/// 只放**结构化事实**（事件类型 / 工具名 / 成败），文案（「运行命令」等）
+/// 由展示层映射；载荷里没有工具参数与结果正文（NFR-PRIV-1）。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TaskActivityView {
+    /// 事件类型：`tool_started` / `tool_finished` / `approval_requested`。
+    pub kind: String,
+    /// 工具名（`tool_*` 事件；审批请求没有）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
+    /// `tool_finished` 是否成功；其余事件没有。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ok: Option<bool>,
+    /// 事件在任务内的序号。
+    pub seq: u64,
+    /// 事件时间（epoch 毫秒）。
+    pub at: i64,
+}
+
+impl TaskActivityView {
+    /// 从审计事件取活动行视图；不相关的事件（状态流转 / 策略判定等）返回 None。
+    pub fn from_event(e: &TaskEvent) -> Option<Self> {
+        match &e.kind {
+            EventKind::ToolStarted { tool, .. } => Some(Self {
+                kind: "tool_started".into(),
+                tool: Some(tool.clone()),
+                ok: None,
+                seq: e.seq,
+                at: e.created_at,
+            }),
+            EventKind::ToolFinished { tool, ok, .. } => Some(Self {
+                kind: "tool_finished".into(),
+                tool: Some(tool.clone()),
+                ok: Some(*ok),
+                seq: e.seq,
+                at: e.created_at,
+            }),
+            EventKind::ApprovalRequested { .. } => Some(Self {
+                kind: "approval_requested".into(),
+                tool: None,
+                ok: None,
+                seq: e.seq,
+                at: e.created_at,
+            }),
+            _ => None,
+        }
+    }
 }
 
 impl From<&Task> for TaskView {
@@ -224,6 +278,7 @@ impl From<&Task> for TaskView {
             last_error: t.last_error.clone(),
             result: t.result.clone(),
             project: t.project_id.clone(),
+            activity: None,
         }
     }
 }

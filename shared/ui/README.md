@@ -57,10 +57,11 @@ src/
     CommandPalette.tsx   # ⌘K 命令面板
     FacePicker.tsx       # 空白脸肖像选择网格（新建助理 / 引导共用）
     ComputerScreen.tsx   # Bot 的电脑画面（Wallpaper / Login / Accounts）
-    SidePanel.tsx        # 右侧工作面板（本机 / 资源）
-    SidePanelTabs.tsx    # 面板两页：本机（空态占位）/ 交付资源
+    SidePanel.tsx        # 右侧工作面板（工作台 + 底部四入口）
+    SidePanelTabs.tsx    # 面板页面：工作台 / 任务 / 记忆 / 应用 / 通讯
+    ModelPicker.tsx      # 灵动岛展开态的模型选择（全局默认 / 已导入 Profile）
     Spinner.tsx          # 加载环形（Canvas + `spin` 动画）
-    home/                # common / tiles / widgets / edit / board / summary + index
+    home/                # common / tiles / widgets / edit / board + index
     onboarding/          # tiers / badge-card + step1…step5（左栏与右栏各自的内容块）
 ```
 

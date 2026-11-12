@@ -13,6 +13,17 @@
 
 import { computed, nativeComponent, signal } from "nsh"
 
+/** 任务最近一步活动（CLI `task/list` 对活动态任务回填；终态任务没有）。
+ *  只含结构化事实，文案由 `Chat.tsx` 的 `workingStatusLabel` 映射。 */
+export interface TaskActivity {
+  /** `tool_started` / `tool_finished` / `approval_requested`。 */
+  kind: string
+  tool?: string | null
+  ok?: boolean | null
+  seq: number
+  at: number
+}
+
 /** CLI `task.list` 的行（契约 v2，来自 apps/cli/src/api）。 */
 export interface LiveTask {
   id: string
@@ -23,6 +34,8 @@ export interface LiveTask {
   updated_at: number
   last_error?: string | null
   result?: string | null
+  /** 最近一步活动（工具调用 / 审批闸门）；终态任务没有。 */
+  activity?: TaskActivity | null
 }
 
 /** CLI `approval.list` 的行（契约 v1）。 */
@@ -266,7 +279,7 @@ export interface LiveCalendarEvent {
 
 export const liveCalendarEvents = signal<LiveCalendarEvent[]>([])
 
-// ---------- 本机资源（右侧工作面板「资源」页；取代本地示例） ----------
+// ---------- 本机资源（右侧工作台的「交付文件」区块；取代本地示例） ----------
 
 /** `GET /v1/resources` 的形状（只读事实；不含密钥——有没有 Key 走 `secret/status`）。 */
 export interface LiveResources {
@@ -373,7 +386,7 @@ export interface UsageDailyRow {
   cost_usd: number
 }
 
-/** 宿主桥按需拉回的按天用量（灵动岛热力图）。`botId` 供消费方核对归属
+/** 宿主桥按需拉回的按天用量（灵动岛上下文）。`botId` 供消费方核对归属
  *  ——切了助理之后回来的旧数据要靠它识别并丢弃（纪律同 traceEvents）。 */
 export interface UsageDailyData {
   days: number
@@ -534,6 +547,13 @@ export type SettingsOp =
   | "skills.save"
   | "skills.remove"
   | "skills.toggle"
+  | "memory.list"
+  | "im.status"
+  | "im.connect"
+  | "im.disconnect"
+  | "im.chats"
+  | "im.messages"
+  | "im.send"
   | "asr.status"
   | "asr.config"
   | "asr.key.set"
@@ -738,7 +758,11 @@ export function PallyBridgeView() {
               t.id !== newTasks[i]?.id ||
               t.state !== newTasks[i]?.state ||
               t.updated_at !== newTasks[i]?.updated_at ||
-              t.result !== newTasks[i]?.result,
+              t.result !== newTasks[i]?.result ||
+              // 最近一步活动要参与 diff：工具步骤变化时状态 / 时间戳可以不变，
+              // 漏比这一项会让灵动岛停在上一步。
+              t.activity?.seq !== newTasks[i]?.activity?.seq ||
+              t.activity?.kind !== newTasks[i]?.activity?.kind,
           )
         ) {
           liveTasks.set(newTasks)

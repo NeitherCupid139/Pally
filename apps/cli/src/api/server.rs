@@ -16,7 +16,7 @@ use axum::extract::{FromRequestParts, Query, State};
 use axum::http::{request::Parts, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::api::{
     ApiResponse, ApprovalDecide, ApprovalView, DeviceHeartbeat, DeviceHeartbeatAck, DeviceRegister,
@@ -288,6 +288,7 @@ impl Server {
             .route("/v1/skills/save", post(skill_save))
             .route("/v1/skills/remove", post(skill_remove))
             .route("/v1/skills/toggle", post(skill_toggle))
+            .route("/v1/memory/list", get(memory_list))
             .route("/v1/import/scan", get(import_scan))
             .route("/v1/import/apply", post(import_apply))
             .route("/v1/policy/evaluate", post(policy_evaluate))
@@ -301,6 +302,12 @@ impl Server {
             .route("/v1/connector/connect", post(connector_connect))
             .route("/v1/connector/disconnect", post(connector_disconnect))
             .route("/v1/connector/health/sync", post(connector_health_sync))
+            .route("/v1/im/status", get(im_status))
+            .route("/v1/im/connect", post(im_connect))
+            .route("/v1/im/disconnect", post(im_disconnect))
+            .route("/v1/im/chats", post(im_chats))
+            .route("/v1/im/messages", post(im_messages))
+            .route("/v1/im/send", post(im_send))
             .route("/v1/project/list", get(project_list))
             .route("/v1/project/show", get(project_show))
             .route("/v1/project/board", get(project_board))
@@ -963,22 +970,105 @@ async fn task_list(
     Query(q): Query<TaskListQuery>,
 ) -> ApiResult {
     let brief = q.brief.as_deref() == Some("1");
-    let tasks = db({
+    let views = db({
         let store = st.runtime.store.clone();
-        move || store.list_tasks(Some(LIST_LIMIT))
+        move || -> crate::error::Result<Vec<TaskView>> {
+            let tasks = store.list_tasks(Some(LIST_LIMIT))?;
+            Ok(task_views(&store, &tasks, brief))
+        }
     })
     .await?;
-    let views = tasks
+    api_ok(TaskList { tasks: views })
+}
+
+/// 任务列表视图：活动态任务（排队 / 运行 / 等确认）附上最近一步活动事件。
+///
+/// 会话页灵动岛按它显示「正在运行命令 / 读取文件 / 联网搜索」，等确认时是
+/// `approval_requested`；终态任务不查——它们不再「在执行」，执行记录走
+/// `audit.list`。只对活动态任务查（通常 0–几个），不让 2s 轮询为整页任务
+/// 各查一次。
+fn task_views(
+    store: &crate::store::Store,
+    tasks: &[crate::runtime::task::Task],
+    brief: bool,
+) -> Vec<TaskView> {
+    tasks
         .iter()
         .map(|t| {
-            if brief {
+            let mut view = if brief {
                 TaskView::brief_from(t)
             } else {
                 TaskView::from(t)
+            };
+            if matches!(
+                t.state,
+                crate::runtime::task::TaskState::Queued
+                    | crate::runtime::task::TaskState::Running
+                    | crate::runtime::task::TaskState::WaitingApproval
+            ) {
+                view.activity = store
+                    .last_activity(&t.id)
+                    .ok()
+                    .flatten()
+                    .and_then(|e| crate::api::TaskActivityView::from_event(&e));
             }
+            view
         })
-        .collect();
-    api_ok(TaskList { tasks: views })
+        .collect()
+}
+
+#[cfg(test)]
+mod task_activity_tests {
+    use super::*;
+    use crate::runtime::task::{EventKind, Task, TaskState};
+
+    #[test]
+    fn activity_rides_on_active_tasks_only() {
+        let store = crate::store::Store::in_memory().expect("memory store");
+        let mut task = Task::new("bot:b1:整理报告", "整理报告");
+        store.insert_task(&task).expect("insert");
+        store
+            .append_event(
+                &task.id,
+                EventKind::ToolStarted {
+                    tool: "bash".into(),
+                    idempotency_key: "k1".into(),
+                    params_hash: "h1".into(),
+                },
+            )
+            .expect("started");
+        let views = task_views(&store, std::slice::from_ref(&task), true);
+        let step = views[0].activity.as_ref().expect("活动态任务带最近一步");
+        assert_eq!(step.kind, "tool_started");
+        assert_eq!(step.tool.as_deref(), Some("bash"));
+        assert!(step.ok.is_none());
+        assert!(step.seq > 0, "活动行带事件序号");
+
+        // 终态任务不再「在执行」：不带活动行（执行记录走 audit.list）。
+        task.state = TaskState::Succeeded;
+        let views = task_views(&store, std::slice::from_ref(&task), true);
+        assert!(views[0].activity.is_none());
+    }
+
+    #[test]
+    fn approval_request_is_an_activity_step() {
+        let store = crate::store::Store::in_memory().expect("memory store");
+        let task = Task::new("bot:b1:发邮件", "发邮件");
+        store.insert_task(&task).expect("insert");
+        store
+            .append_event(
+                &task.id,
+                EventKind::ApprovalRequested {
+                    approval_id: "a1".into(),
+                },
+            )
+            .expect("approval");
+        let views = task_views(&store, std::slice::from_ref(&task), false);
+        let step = views[0].activity.as_ref().expect("approval activity");
+        assert_eq!(step.kind, "approval_requested");
+        assert!(step.tool.is_none());
+        assert!(step.ok.is_none());
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -2131,6 +2221,23 @@ async fn skills_list(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResul
     api_ok(crate::skills::load_all(&st.runtime.config.data_dir))
 }
 
+/// `GET /v1/memory/list` —— 长期记忆只读视图（右侧面板「记忆」页数据源）。
+/// 空查询 = 按更新时间倒序取最近的；`last_accessed` 刷新是「看过」的痕迹，
+/// 与 `memory_search` 同一语义。
+async fn memory_list(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Query(q): Query<LimitQuery>,
+) -> ApiResult {
+    let limit = q.limit.unwrap_or(50).clamp(1, 50) as u32;
+    let rows = db({
+        let store = st.runtime.store.clone();
+        move || store.memory_search("", limit)
+    })
+    .await?;
+    api_ok(serde_json::json!({ "memories": rows }))
+}
+
 async fn skill_save(
     _auth: Authed,
     State(st): State<Arc<ApiState>>,
@@ -2735,6 +2842,162 @@ async fn connector_health_sync(
     })
     .await?;
     api_ok(serde_json::json!({ "received": received, "stored": inserted }))
+}
+
+// ---------------------------------------------------------------------------
+// IM（飞书 / Lark）：真实授权、会话与消息收发。
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Deserialize)]
+struct ImConnectBody {
+    app_id: String,
+    app_secret: String,
+    #[serde(default)]
+    domain: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct ImPageBody {
+    #[serde(default)]
+    page_token: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ImMessagesBody {
+    chat_id: String,
+    #[serde(default)]
+    page_token: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ImSendBody {
+    chat_id: String,
+    text: String,
+}
+
+fn im_not_connected() -> ApiErr {
+    err_json(
+        StatusCode::CONFLICT,
+        "im_not_connected",
+        "飞书未连接：先在通讯页填写 App ID / Secret",
+    )
+}
+
+fn im_call_error(e: Error) -> ApiErr {
+    err_json(
+        StatusCode::BAD_GATEWAY,
+        "im_upstream",
+        &e.to_string(),
+    )
+}
+
+async fn im_status(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResult {
+    api_ok(st.runtime.im.status())
+}
+
+async fn im_connect(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Json(body): Json<ImConnectBody>,
+) -> ApiResult {
+    if st.runtime.im.account().is_some() {
+        return Err(err_json(
+            StatusCode::CONFLICT,
+            "im_already_connected",
+            "已经连接了一个飞书应用；先断开再换",
+        ));
+    }
+    let domain = crate::im::Domain::parse(body.domain.as_deref().unwrap_or("feishu"))
+        .ok_or_else(|| {
+            err_json(
+                StatusCode::BAD_REQUEST,
+                "im_domain_invalid",
+                "domain 只能是 feishu 或 lark",
+            )
+        })?;
+    let value = st
+        .runtime
+        .im
+        .connect(&body.app_id, &body.app_secret, domain)
+        .await
+        .map_err(|e| {
+            let message = e.to_string();
+            let status = if message.contains("请填写") {
+                StatusCode::BAD_REQUEST
+            } else {
+                StatusCode::BAD_GATEWAY
+            };
+            err_json(status, "im_connect_failed", &message)
+        })?;
+    let app_id = value["account"]["app_id"].as_str().unwrap_or("");
+    let _ = st
+        .runtime
+        .store
+        .append_system_note(&format!("飞书 IM 已连接：{app_id}"));
+    api_ok(value)
+}
+
+async fn im_disconnect(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResult {
+    let value = st.runtime.im.disconnect().map_err(|e| {
+        err_json(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "im_disconnect_failed",
+            &e.to_string(),
+        )
+    })?;
+    let _ = st.runtime.store.append_system_note("飞书 IM 已断开");
+    api_ok(value)
+}
+
+async fn im_chats(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Json(body): Json<ImPageBody>,
+) -> ApiResult {
+    if st.runtime.im.account().is_none() {
+        return Err(im_not_connected());
+    }
+    let value = st
+        .runtime
+        .im
+        .chats(body.page_token.as_deref())
+        .await
+        .map_err(im_call_error)?;
+    api_ok(value)
+}
+
+async fn im_messages(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Json(body): Json<ImMessagesBody>,
+) -> ApiResult {
+    if st.runtime.im.account().is_none() {
+        return Err(im_not_connected());
+    }
+    let value = st
+        .runtime
+        .im
+        .messages(&body.chat_id, body.page_token.as_deref())
+        .await
+        .map_err(im_call_error)?;
+    api_ok(value)
+}
+
+async fn im_send(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Json(body): Json<ImSendBody>,
+) -> ApiResult {
+    if st.runtime.im.account().is_none() {
+        return Err(im_not_connected());
+    }
+    let value = st
+        .runtime
+        .im
+        .send(&body.chat_id, &body.text)
+        .await
+        .map_err(im_call_error)?;
+    api_ok(value)
 }
 
 async fn connector_connect(
@@ -3549,6 +3812,7 @@ pub fn contract_skeleton() -> &'static str {
 //        | /v1/asr/session/cancel | /v1/asr/transcribe   （原生专用）
 //   GET  /v1/mcp/servers   POST /v1/mcp/server/save | /v1/mcp/server/remove | /v1/mcp/test
 //   GET  /v1/skills   POST /v1/skills/save | /v1/skills/remove | /v1/skills/toggle
+//   GET  /v1/memory/list   （长期记忆只读视图，右侧面板「记忆」页）
 //   GET  /v1/import/scan   POST /v1/import/apply   （原生专用；跨 agent skill / MCP 迁移）
 //   POST /v1/policy/evaluate
 //   GET  /v1/connectors   POST /v1/connector/connect | /v1/connector/disconnect
@@ -3590,6 +3854,16 @@ export interface TaskView {
   last_error?: string | null
   /** 归属项目（projects.id；null = 不属于任何项目，ADR-0034） */
   project?: string | null
+  /** 最近一步活动（工具调用 / 审批闸门；只在 task/list 对活动态任务回填） */
+  activity?: TaskActivityView | null
+}
+/** 任务最近一步活动：只放结构化事实，文案由展示层映射；不含工具参数与结果正文 */
+export interface TaskActivityView {
+  kind: string
+  tool?: string
+  ok?: boolean
+  seq: number
+  at: number
 }
 /** task.continue —— 并入已有任务续跑；task.session.clear —— 清除对话 session */
 export interface TaskContinue {

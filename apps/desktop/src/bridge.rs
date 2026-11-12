@@ -980,6 +980,14 @@ impl NativeComponent for PallyBridge {
                     "skills.save" => ("POST", "/v1/skills/save".into()),
                     "skills.remove" => ("POST", "/v1/skills/remove".into()),
                     "skills.toggle" => ("POST", "/v1/skills/toggle".into()),
+                    "memory.list" => ("GET", "/v1/memory/list".into()),
+                    // 通讯（飞书 / Lark）：凭据只进 CLI 的 Keychain，壳不落明文。
+                    "im.status" => ("GET", "/v1/im/status".into()),
+                    "im.connect" => ("POST", "/v1/im/connect".into()),
+                    "im.disconnect" => ("POST", "/v1/im/disconnect".into()),
+                    "im.chats" => ("POST", "/v1/im/chats".into()),
+                    "im.messages" => ("POST", "/v1/im/messages".into()),
+                    "im.send" => ("POST", "/v1/im/send".into()),
                     // 语音识别（ADR-0024）：provider 配置 + 密钥（Key 仍只进 CLI 的
                     // Keychain，本壳不落任何明文）。
                     "asr.status" => ("GET", "/v1/asr/status".into()),

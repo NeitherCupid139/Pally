@@ -42,6 +42,8 @@ pub struct Runtime {
     pub registry: Arc<Registry>,
     /// 本机连接器授权（Apple Mail / Calendar / Reminders）。
     pub connectors: Arc<crate::connectors::Connectors>,
+    /// 飞书 / Lark IM 连接器（凭据在 Keychain；消息走官方 API）。
+    pub im: Arc<crate::im::ImManager>,
     /// 运行中任务的取消令牌表。
     pub signals: Arc<SignalMap>,
     /// 语音识别（云端多 provider，ADR-0024）：转写与流式会话。
@@ -123,6 +125,7 @@ impl Runtime {
         // 取消令牌表：run_task 注册、cancel_task 唤醒；Executor 借用同一份。
         let signals: Arc<SignalMap> = Arc::new(std::sync::Mutex::new(HashMap::new()));
         let connectors = Arc::new(crate::connectors::Connectors::load(&config.data_dir)?);
+        let im = Arc::new(crate::im::ImManager::load(&config.data_dir)?);
         let registry = Arc::new(Self::build_registry(&config, &connectors, &store));
         let policy = Engine::permissive_local().with_work_dir(&config.work_dir);
         let executor = Arc::new(Executor::new(
@@ -152,6 +155,7 @@ impl Runtime {
             secrets: SecretStore::open(SecretKind::ModelApiKey)?,
             registry,
             connectors,
+            im,
             signals,
             asr,
             chat,

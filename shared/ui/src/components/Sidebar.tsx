@@ -311,9 +311,9 @@ export default function Sidebar(props: {
         position: "relative",
       }}
     >
-      {/* 桌面顶行（Search/New）：系统标题栏已隐藏（App.tsx），原生红绿灯
-          居中在本行里、落在左侧空白处。高度必须与 App.tsx 报给
-          `setTitleBar` 的一致（52pt）。本行是窗口拖拽区（COMPAT C-23/C-24）。
+      {/* 桌面顶行（Search/New）：系统标题栏已隐藏（壳 + App.tsx），原生红绿灯
+          居中在本行里、落在左侧空白处。高度必须与壳的 52pt 标题栏一致
+          （`titleBar.height`）。本行是窗口拖拽区（COMPAT C-23/C-24）。
           原主页按钮按 2026-10-27 人工指示移除，替换为搜索（⌘K）按钮。 */}
       {desktop && (
         <View

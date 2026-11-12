@@ -1,17 +1,31 @@
-// SidePanel —— 右侧停靠工作面板（本机 / 资源）。
+// SidePanel —— 右侧停靠工作面板（工作台 + 任务 / 记忆 / 应用 / 通讯）。
+//
+// 2026-11-12 人工指示：去掉「本机 / 资源」标签页，两页内容合成一条工作台；
+// 面板底部放四枚图标，点进去像导航栈一样换页（返回头回工作台）。
 
-export type SidePanelTab = "computer" | "resources"
-
-export const SIDE_PANEL_TABS: { id: SidePanelTab; label: string }[] = [
-  { id: "computer", label: "本机" },
-  { id: "resources", label: "资源" },
-]
-
-import { View, signal, type JSX } from "nsh"
+import { Text, View, signal } from "nsh"
 import { StyledButton } from "../../../components/src/kit/kit"
-import { Tabs } from "../../../components/src/kit/kit-navigation"
-import type { Bot } from "../data"
-import { PANEL, ComputerTab, ResourcesTab } from "./SidePanelTabs"
+import { Icons, type IconsName } from "../../../components/src/Icons"
+import type { AppId, Bot } from "../data"
+import type { LiveTask } from "../bridge"
+import {
+  PANEL,
+  Overview,
+  TasksPage,
+  MemoryPage,
+  AppsPage,
+  CommsPage,
+} from "./SidePanelTabs"
+import TaskDetailPage from "./TaskDetailPage"
+
+export type SidePanelPage = "tasks" | "memory" | "apps" | "comms"
+
+const PAGES: { id: SidePanelPage; label: string; icon: IconsName }[] = [
+  { id: "tasks", label: "任务", icon: "list-checks" },
+  { id: "memory", label: "记忆", icon: "book" },
+  { id: "apps", label: "应用", icon: "plug" },
+  { id: "comms", label: "通讯", icon: "message-circle" },
+]
 
 /* ------------------------------------------------------------------ 面板 */
 
@@ -27,20 +41,19 @@ export default function SidePanel(props: {
   onClose: () => void
   /** 桌面 = 停靠列 / 展开占满主内容区；移动 = 占满整行（整页）。 */
   desktop: boolean | (() => boolean)
-  /** 侧栏多标签选中页：本机 / 资源。 */
-  tab?: () => SidePanelTab
-  onTabChange?: (t: SidePanelTab) => void
-  /** 当前助理（「本机」页的模型选择作用对象）。 */
+  /** 当前助理（工作台的屏幕与当前任务作用对象）。 */
   bot?: () => Bot | undefined
-  onSetBotModel?: (botId: string, model: string | null) => void
+  /** 与设置 → 连接器同一份真源。 */
+  connections: () => Record<AppId, boolean>
+  setConnection: (app: AppId, on: boolean) => void
 }) {
-  const internalTab = signal<SidePanelTab>("computer")
-  const curTab = () => (props.tab ? props.tab() : internalTab())
-  const setTab = (t: SidePanelTab) => {
-    if (props.onTabChange) props.onTabChange(t)
-    internalTab.set(t)
-  }
   const isDesk = () => (typeof props.desktop === "function" ? (props.desktop as () => boolean)() : !!props.desktop)
+  /** null = 工作台；其余 = 栈里推入的一页。 */
+  const page = signal<SidePanelPage | null>(null)
+  /** 任务详情：在任意页上再推一层（铺满内容区，自带返回头）。 */
+  const detail = signal<LiveTask | null>(null)
+  const pageMeta = () => PAGES.find((p) => p.id === page())
+  const title = () => (page() === null ? "工作台" : pageMeta()?.label ?? "工作台")
 
   return (
     <If when={props.visible()}>
@@ -59,7 +72,7 @@ export default function SidePanel(props: {
           overflow: "hidden",
         }}
       >
-        {/* 头：2 个 Tab 切换 + 全屏/收起 + 关闭（条底不画分隔线，2026-11-10 人工指示） */}
+        {/* 头：返回（子页）+ 标题 + 全屏/收起 + 关闭（条底不画分隔线）。 */}
         <View
           style={{
             flexShrink: 0,
@@ -72,19 +85,27 @@ export default function SidePanel(props: {
             gap: 8,
           }}
         >
-          <Tabs
-            size="sm"
-            tabs={SIDE_PANEL_TABS.map((t) => t.label)}
-            active={() => {
-              const idx = SIDE_PANEL_TABS.findIndex((t) => t.id === curTab())
-              return idx >= 0 ? idx : 0
-            }}
-            onChange={(index) => {
-              const target = SIDE_PANEL_TABS[index]
-              if (target) setTab(target.id)
-            }}
-            width={props.full() ? 260 : 200}
-          />
+          <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 4 }}>
+            <If when={page() !== null}>
+              <StyledButton
+                label="返回"
+                icon="chevron-left"
+                iconOnly
+                variant={2}
+                size="sm"
+                onPress={() => {
+                  detail.set(null)
+                  page.set(null)
+                }}
+              />
+            </If>
+            <View style={{ minWidth: 0, flexDirection: "row", alignItems: "center", gap: 6 }}>
+              {pageMeta() && <Icons name={pageMeta()!.icon} size={15} color="rgba(0,0,0,0.5)" />}
+              <Text style={{ numberOfLines: 1, fontSize: 13.5, fontWeight: "600", color: "#111" }}>
+                {title()}
+              </Text>
+            </View>
+          </View>
 
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
             {/* 展开态给「收起」；停靠态桌面给「全屏」；移动端停靠本来就是整页，不给。
@@ -112,13 +133,84 @@ export default function SidePanel(props: {
           </View>
         </View>
 
-        <If when={curTab() === "computer"}>
-          <ComputerTab bot={props.bot} onSetBotModel={props.onSetBotModel} />
-        </If>
+        {/* 页面栈：一次只挂一页（离开即卸载，页面内的临时状态随之清掉）。 */}
+        <View style={{ flex: 1, minHeight: 0, position: "relative", overflow: "hidden" }}>
+          <If when={page() === null}>
+            <Overview
+              bot={props.bot}
+              onOpenTask={(t) => detail.set(t)}
+              full={() => props.full()}
+            />
+          </If>
+          <If when={page() === "tasks"}>
+            <TasksPage onOpen={(t) => detail.set(t)} />
+          </If>
+          <If when={page() === "memory"}>
+            <MemoryPage />
+          </If>
+          <If when={page() === "apps"}>
+            <AppsPage connections={props.connections} setConnection={props.setConnection} />
+          </If>
+          <If when={page() === "comms"}>
+            <CommsPage />
+          </If>
 
-        <If when={curTab() === "resources"}>
-          <ResourcesTab full={() => props.full()} />
-        </If>
+          {/* 任务详情：铺满内容区的一层页面（返回回到来源页）。 */}
+          <TaskDetailPage target={() => detail()} onClose={() => detail.set(null)} />
+        </View>
+
+        {/* 底部四枚图标：任务 / 记忆 / 应用 / 通讯。 */}
+        <View
+          style={{
+            flexShrink: 0,
+            flexDirection: "row",
+            alignItems: "stretch",
+            gap: 4,
+            paddingHorizontal: props.full() ? 14 : 6,
+            paddingTop: 6,
+            paddingBottom: 8,
+            borderTopWidth: 1,
+            borderTopColor: "rgba(0,0,0,0.06)",
+            backgroundColor: PANEL,
+          }}
+        >
+          {PAGES.map((item) => (
+            <View
+              onPress={() => {
+                detail.set(null)
+                page.set(item.id)
+              }}
+              role="button"
+              accessibilityLabel={item.label}
+              style={{
+                flex: 1,
+                minWidth: 0,
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 3,
+                paddingVertical: 6,
+                borderRadius: 10,
+                backgroundColor: page() === item.id ? "rgba(0,0,0,0.05)" : "transparent",
+              }}
+            >
+              <Icons
+                name={item.icon}
+                size={19}
+                color={page() === item.id ? "#111" : "rgba(0,0,0,0.45)"}
+              />
+              <Text
+                style={{
+                  numberOfLines: 1,
+                  fontSize: 10.5,
+                  fontWeight: page() === item.id ? "600" : "500",
+                  color: page() === item.id ? "#111" : "rgba(0,0,0,0.5)",
+                }}
+              >
+                {item.label}
+              </Text>
+            </View>
+          ))}
+        </View>
       </View>
     </If>
   )

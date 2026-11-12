@@ -218,11 +218,42 @@ async fn contract_skeleton_lists_current_endpoints() {
         "/v1/skills/save",
         "/v1/skills/remove",
         "/v1/skills/toggle",
+        "/v1/memory/list",
         "/v1/import/scan",
         "/v1/import/apply",
     ] {
         assert!(skeleton.contains(path), "契约骨架缺端点 {path}");
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn memory_list_returns_saved_rows() {
+    // 右侧面板「记忆」页的数据源：只读、按更新时间倒序；形状固定。
+    let (rt, addr, _tmp) = serve().await;
+    let token = rt.instance_token.clone();
+    let (id, created) = rt.store.memory_save("用户对花生过敏").expect("save memory");
+    assert!(created);
+
+    let (status, v) = http(
+        &addr,
+        "GET",
+        "/v1/memory/list?limit=10",
+        &token,
+        None,
+        false,
+    )
+    .await;
+    assert_eq!(status, 200, "{v}");
+    let rows = v["data"]["memories"].as_array().expect("memories 数组");
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["id"], id);
+    assert_eq!(rows[0]["content"], "用户对花生过敏");
+    assert!(rows[0]["created_at"].is_number());
+    assert!(rows[0]["updated_at"].is_number());
+
+    // 无鉴权必须拒。
+    let (status, _) = http(&addr, "GET", "/v1/memory/list", "wrong", None, false).await;
+    assert_eq!(status, 401);
 }
 
 #[tokio::test(flavor = "multi_thread")]

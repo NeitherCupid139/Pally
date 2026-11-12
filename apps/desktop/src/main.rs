@@ -35,7 +35,7 @@ use nsh_platform_macos::objc2::{define_class, msg_send, sel, MainThreadMarker, M
 use nsh_platform_macos::objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSBackingStoreType,
     NSEventModifierFlags, NSMenu, NSMenuItem, NSToolbar, NSWindow, NSWindowStyleMask,
-    NSWindowToolbarStyle,
+    NSWindowTitleVisibility, NSWindowToolbarStyle,
 };
 use nsh_platform_macos::objc2_foundation::{
     NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString,
@@ -206,10 +206,13 @@ fn main() -> std::process::ExitCode {
 /// 主窗口：NSH 模块的展示面（会话 / 任务 / 设置等低风险界面全在这里）。
 fn build_main_window(mtm: MainThreadMarker) -> Retained<NSWindow> {
     let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(1200.0, 800.0));
+    // `FullSizeContentView`：内容铺到窗口顶边——Sidebar 顶行（52pt）与工具栏同高，
+    // 原生红绿灯压在内容上，而不是把内容挤到标题栏下面去。
     let style = NSWindowStyleMask::Titled
         | NSWindowStyleMask::Closable
         | NSWindowStyleMask::Miniaturizable
-        | NSWindowStyleMask::Resizable;
+        | NSWindowStyleMask::Resizable
+        | NSWindowStyleMask::FullSizeContentView;
     // SAFETY: NSWindow 的指定初始化器。
     let window = unsafe {
         NSWindow::initWithContentRect_styleMask_backing_defer(
@@ -222,9 +225,18 @@ fn build_main_window(mtm: MainThreadMarker) -> Retained<NSWindow> {
     };
     // SAFETY: releasedWhenClosed 对非 panel 窗口总是安全；窗口由本函数返回值持有。
     unsafe { window.setReleasedWhenClosed(false) };
+    // 窗口标题只给 Dock / 窗口切换器 / 辅助技术用：标题栏本身不显示文字
+    // （`setTitle` + 下面两行的组合与模块声明的
+    // `currentWindow().set({ titleBar: { style: "hidden", height: 52 } })` 同一结果）。
     window.setTitle(&NSString::from_str("Pally"));
+    // 窗口装饰归宿主（COMPAT C-23）：系统标题栏透明、标题文字隐藏，只留红绿灯。
+    // 模块侧的 `currentWindow().set` 只是同一意图的声明——它的属性在内容视图挂进
+    // 宿主窗口之前就发出，宿主窗口这时还没与模块的 surface 关联，可能整条被丢掉；
+    // 壳在这里直接设一遍，不依赖那个时机。
+    window.setTitlebarAppearsTransparent(true);
+    window.setTitleVisibility(NSWindowTitleVisibility::Hidden);
     // 空 unified 工具栏：AppKit 原生把标题栏撑到 52pt、红绿灯中心 26pt
-    // （与 `setTitleBar({ style: "hidden", height: 52 })` 的目标一致）。没有它，双击缩放的
+    // （与模块 `titleBar.height` 的目标一致）。没有它，双击缩放的
     // 动画边界上 AppKit 会按裸标题栏重排红绿灯（中心 16pt），nsh 的
     // 观察者再拉回 26pt——两边来回拉扯就是红绿灯抖动；有了它，AppKit
     // 自己维护的几何与 nsh 写入的目标重合，nsh 的重排全部变 no-op。

@@ -62,7 +62,7 @@
 | 集成 | CLI 端到端：一条任务从创建到终态，含审批闸门与恢复 | `apps/cli/tests/e2e_task.rs` | `cargo test -p pally --test e2e_task` | **已实现**（5 项） |
 | 契约（形状/错误码） | Typed Client API v2 的请求/响应形状与错误码 | `apps/cli/tests/contract_api.rs` | `cargo test -p pally --test contract_api` | **已实现**（14 项：信封字段固定、错误信封与错误码、TaskView 字段与状态枚举、契约骨架端点清单、resources 视图、deliverables 过滤与 `dev_servers`、connector 授权门槛、R3 二次认证、sync latest/resume、离线 provider、schedule 报告、通知 feed 的原生专用与 ack 幂等） |
 | 契约（快照） | `pally contract` 骨架的**逐字**比对，防止 v1 静默漂移 | `apps/cli/tests/contract_snapshot.rs` + `tests/fixtures/contract-v1.ts` | `cargo test --workspace` 自动带上 | **已实现**：骨架 == 快照；本轮契约加法已重生成快照，有意新增时 `PALLY_UPDATE_CONTRACT=1` 重生成，评审 diff 只允许增加行；任一字符差异都报出**首个**不一致行号 |
-| 跨端 UI（逻辑） | `shared/ui` 的界面逻辑与可达性（与宿主无关） | `shared/ui/tests/ui.test.tsx`（`nsh test`，headless 引擎） | `nsh test tests/ui.test.tsx`（本地门禁） | **已实现**（9 项：引导页渲染 + 跳过进入主界面；未登录可跳过登录继续且套餐页仅开放 Free；首页三行要点布局契约；右侧工作面板不含时间线；对话页助理弹层只保留详情、不含时间线；本机任务按 `bot:<id>:` 前缀显示真实助理名；会话头像状态优先跟随活动任务且只看当前 bot；`weather` 结构化围栏 → ready 天气消息（带 `data`）；非法结构整段回落正文） |
+| 跨端 UI（逻辑） | `shared/ui` 的界面逻辑与可达性（与宿主无关） | `shared/ui/tests/ui.test.tsx`（`nsh test`，headless 引擎） | `nsh test tests/ui.test.tsx`（本地门禁） | **已实现**（11 项：引导页渲染 + 跳过进入主界面；未登录可跳过登录继续且套餐页仅开放 Free；首页不再渲染顶部摘要卡（三行待办 / 邮件 / 日程已移除）；右侧工作面板是一页工作台 + 底部四入口，任务 / 记忆 / 应用 / 通讯子页可进可回（标签页已移除）；对话页灵动岛展开是模型选择 + 上下文（Token / 活跃度热力图已移除，任务行在工作台）；本机任务按 `bot:<id>:` 前缀显示真实助理名；会话头像状态与灵动岛活动任务只看当前 bot；消息流尾部状态行按最近一步给具体操作 / 思考中、无步骤回落思考中；`weather` 结构化围栏 → ready 天气消息（带 `data`）；非法结构整段回落正文） |
 | 跨端 UI（宿主） | `shared/ui` 在真实宿主壳上的行为一致 | `apps/mobile/PallyUITests/`（XCUITest）+ `nsh check`（静态） | `xcodebuild test`（本地门禁） | **已实现（iOS）**：13 项——10 项结构性用例（`PallyUITests`：启动渲染出可读文本、四个原生入口「审批/密钥/连接/组件」可达且可关闭、审批面板有内容、密钥面板有内容、任务页打开并返回、设置入口可达、画廊打开并有内容、新建 bot 对话框、新建 bot 端到端、首屏截图存档）+ 3 项实时用例（`LiveApprovalTests` 条目或空态均可、`LiveChatTests` 聊天发送 → 桥建任务、`LiveTaskDetailTests` 任务详情页打开且执行记录来自 CLI）。实时用例需运行中的 `pally serve`，缺失时 `XCTSkip`；本轮未新增（产物预览的宿主行为暂留人工验收）。**仍是补充而非替代**——配色/间距/质感需人眼 |
 | 人工验收 | 视觉、窗口实跑、真机安全能力、跨网可达性 | 见 §7、`ACCEPTANCE-RUNBOOK.md` | 人工 | **不可自动化部分的唯一手段** |
 
@@ -271,7 +271,7 @@
 | 布局与响应式 | 断点、`windowSize()`、桌面/移动形态差异 | `COMPAT.md` C-9 / C-14 / C-24 |
 | 平台控件分流 | 顶栏按钮、开关、发送键（现行实现为 Kit 组件，见 C-29 / C-32 / C-33） | `COMPAT.md` C-29 / C-32 / C-33 |
 | 弹窗形态 | 主模块内画廊 `Modal`（桌面与移动同一套） | `COMPAT.md` C-12 |
-| 动画 | 入场/波形/打字动画（内置近似） | `COMPAT.md` C-1 / C-3 / C-7 / C-13 |
+| 动画 | 入场 / 波形动画（内置近似） | `COMPAT.md` C-1 / C-3 / C-13 |
 | 文案 | 全量中文；产品名与协议值保持原文 | `COMPAT.md` C-31 |
 | 附加能力差异 | Web 无系统通知/后台/安全存储/生物识别；R3 不得以 Web 为唯一确认路径 | `TECH_STACK.md` §4 |
 | 宿主外链 | 模块不再声明 `openUrl`；macOS 走宿主 `openExternal` scheme 白名单，iOS 走同款白名单 + `UIApplication.open` | `apps/desktop/src/external.rs`、`apps/mobile/Pally/PallyBridgeComponent.swift`、`COMPAT.md` C-49 |

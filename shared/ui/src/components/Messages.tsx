@@ -19,7 +19,7 @@ import {
   RecommendationCard,
   type RecommendationOption,
 } from "../../../components/src/kit/kit-recommendation"
-import Avatar from "./Avatar"
+import { Spinner } from "./Spinner"
 import { WeatherCard } from "../../../components/src/kit/kit-weather"
 import { MapView } from "../../../components/src/kit/kit-map"
 import { StockCard } from "../../../components/src/kit/kit-stock"
@@ -30,8 +30,8 @@ import { JapaneseReceipt } from "../../../components/src/kit/kit-receipt"
 import { HeartRateCard } from "../../../components/src/kit/kit-heart"
 import { FocusTimeCard } from "../../../components/src/kit/kit-focus"
 import { Icons } from "../../../components/src/Icons"
-import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK, enterMotion, loopValue } from "../../../components/src/kit/motion"
-import { MessageReactions, ReactionAddButton, type ReactionPick } from "./MessageReactions"
+import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK, enterMotion } from "../../../components/src/kit/motion"
+import { MessageSticker, StickerAddButton, type StickerPick } from "./MessageSticker"
 import ApprovalDialog from "./ApprovalDialog"
 
 export interface Actions {
@@ -39,8 +39,8 @@ export interface Actions {
   edit: (msgId: string, text: string) => void
   /** 失败任务重试：按原 prompt 给该助理重发一次任务。 */
   retry?: (botId: string, text: string) => void
-  /** 表情回应：同一个人再点一次即取消。 */
-  react: (msgId: string, emoji: string) => void
+  /** 贴纸：给消息贴一张（emoji=null 即撕下）；by 缺省 me，助理贴的传 bot。 */
+  stick: (msgId: string, emoji: string | null, by?: "me" | "bot") => void
 }
 
 // ---------- 消息底部的时间与操作（复制 / 编辑）----------
@@ -122,8 +122,8 @@ function MsgMeta(props: {
   text: () => string
   opacity: AnimatedValue
   onEdit?: () => void
-  /** 表情回应：打开选择器并落一条回应；origin = 选中 emoji 的页面坐标（飞行起点）。 */
-  onReact: (emoji: string, origin?: ReactionPick) => void
+  /** 贴纸：打开选择器并贴一张；origin = 选中贴纸的页面坐标（飞行起点）。 */
+  onStick: (emoji: string, origin?: StickerPick) => void
   /** 选择器贴哪一侧展开（用户消息在右、助手在左）。 */
   align: "start" | "end"
 }) {
@@ -150,7 +150,7 @@ function MsgMeta(props: {
           {msgTime(props.at())}
         </Text>
       </If>
-      <ReactionAddButton onReact={props.onReact} align={props.align} />
+      <StickerAddButton onStick={props.onStick} align={props.align} />
       <CopyAction text={props.text} />
       <If when={!!props.onEdit}>
         <MetaAction label="编辑" icon="pencil" onPress={() => props.onEdit?.()} />
@@ -159,72 +159,39 @@ function MsgMeta(props: {
   )
 }
 
-function BotCardRow(props: { bot: Bot; state?: () => string | null; children: JSX.Element }) {
+function BotCardRow(props: { children: JSX.Element }) {
   return (
-    <View
-      style={{
-        width: "100%",
-        flexDirection: "row",
-        justifyContent: "flex-start",
-        alignItems: "flex-start",
-        gap: 10,
-      }}
-    >
-      <Avatar look={props.bot} size={32} state={props.state} />
-      <View style={{ flex: 1, maxWidth: 620, minWidth: 0 }}>
-        {props.children}
-      </View>
+    <View style={{ width: "100%", maxWidth: 620, minWidth: 0 }}>
+      {props.children}
     </View>
   )
 }
 
-/** 「正在输入」三点：逐根错开相位的呼吸（同起同止，不会在可见处回卷）。 */
-export function Typing(props?: { bot?: Bot; state?: () => string | null }) {
+/** 消息流尾部的实时状态行：正在执行的具体操作（运行命令…）或「思考中…」。
+ *  没有头像与气泡（人工指示：会话两侧不要头像，状态只要一行小字）。 */
+export function WorkingStatus(props: { label: () => string }) {
   const enter = enterMotion(6, 240)
   return (
-    <View
-      style={[{ width: "100%" }, enter.style]}
-    >
+    <If when={!!props.label()}>
       <View
-        style={{
-          flexDirection: "row",
-          justifyContent: "flex-start",
-          alignItems: "flex-end",
-          gap: 10,
-        }}
-      >
-        {props?.bot && <Avatar look={props.bot} size={32} state={props.state} />}
-        <View
-          style={{
-            alignSelf: "flex-start",
+        style={[
+          {
+            width: "100%",
             flexDirection: "row",
             alignItems: "center",
-            gap: 4,
-            borderRadius: 20,
-            borderTopLeftRadius: 6,
-            backgroundColor: "#F4F4F1",
-            paddingHorizontal: 16,
-            paddingVertical: 14,
-          }}
-        >
-          {[0, 1, 2].map((i) => {
-            const v = loopValue(i, { from: 0.45, to: 1, duration: 900, delay: i * 140 })
-            return (
-              <View
-                style={{
-                  width: 7,
-                  height: 7,
-                  borderRadius: 999,
-                  backgroundColor: "rgba(0,0,0,0.35)",
-                  opacity: v,
-                  transform: [{ scale: v }],
-                }}
-              />
-            )
-          })}
-        </View>
+            gap: 8,
+            paddingHorizontal: 4,
+            paddingVertical: 6,
+          },
+          enter.style,
+        ]}
+      >
+        <Spinner size={14} color="rgba(0,0,0,0.45)" />
+        <Text style={{ fontSize: 13, lineHeight: 18, color: "rgba(0,0,0,0.45)" }}>
+          {props.label()}
+        </Text>
       </View>
-    </View>
+    </If>
   )
 }
 
@@ -420,8 +387,6 @@ export default function MessageView(props: {
   /** 访问器：消息状态随时在变（由各卡片内部通过 m() 访问器响应）。 */
   m: () => Message
   bot: Bot
-  /** 该助理当前任务状态（表情随之切换；不传则用 Look 自带表情）。 */
-  state?: () => string | null
   a: Actions
 }): JSX.Element {
   // 消息的 kind 在生成后固定不变。按 kind 直接分发，避免为每条消息挂载多余的 If 响应节点。
@@ -433,22 +398,22 @@ export default function MessageView(props: {
     case "system":
       return <SystemView m={() => m() as Extract<Message, { kind: "system" }>} bot={props.bot} a={props.a} />
     case "bot":
-      return <BotView m={() => m() as Extract<Message, { kind: "bot" }>} bot={props.bot} state={props.state} a={props.a} />
+      return <BotView m={() => m() as Extract<Message, { kind: "bot" }>} a={props.a} />
     case "approval":
       return (
-        <BotCardRow bot={props.bot} state={props.state}>
+        <BotCardRow>
           <ApprovalMessage m={() => m() as Extract<Message, { kind: "approval" }>} />
         </BotCardRow>
       )
     case "weather":
       return (
-        <BotCardRow bot={props.bot} state={props.state}>
+        <BotCardRow>
           <WeatherMessage m={() => m() as Extract<Message, { kind: "weather" }>} />
         </BotCardRow>
       )
     case "card":
       return (
-        <BotCardRow bot={props.bot} state={props.state}>
+        <BotCardRow>
           <CardMessage m={() => m() as Extract<Message, { kind: "card" }>} />
         </BotCardRow>
       )
@@ -460,8 +425,8 @@ function UserView(props: {
   a: Actions
 }) {
   const reveal = createMetaReveal()
-  // 选择器里刚点下的那颗（飞行起点）：加回应钮与回应条是兄弟节点，经它传递。
-  const pickFlight = signal<ReactionPick | null>(null)
+  // 选择器里刚点下的一颗（飞行起点）：贴贴纸钮与角上贴纸是兄弟节点，经它传递。
+  const pickFlight = signal<StickerPick | null>(null)
   return (
     <View
       onMouseEnter={reveal.onMouseEnter}
@@ -471,88 +436,77 @@ function UserView(props: {
         flexDirection: "row",
         justifyContent: "flex-end",
         alignItems: "flex-start",
-        gap: 10,
       }}
     >
       <View style={{ width: "78%", maxWidth: 620, minWidth: 0, alignItems: "flex-end", gap: 6 }}>
-        {props.m().text && (
-          <View
-            style={{
-              maxWidth: "100%",
-              minWidth: 0,
-              flexShrink: 1,
-              overflow: "hidden",
-              borderRadius: 20,
-              borderTopRightRadius: 6,
-              backgroundColor: "#141414",
-              paddingHorizontal: 16,
-              paddingVertical: 10,
-            }}
-          >
-            <If when={props.m().mode === "steer"}>
-              <View
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 4,
-                  marginBottom: 4,
-                }}
-              >
-                <Icons name="zap" size={11} color="#F59E0B" />
-                <Text style={{ fontSize: 11, fontWeight: "700", color: "#F59E0B", letterSpacing: 0.5 }}>
-                  引导
-                </Text>
-              </View>
-            </If>
-            <Text
+        {/* 相对包壳：贴纸骑在气泡右下角，是气泡的兄弟节点，不被气泡 overflow 裁切 */}
+        <View style={{ position: "relative", maxWidth: "100%", minWidth: 0, flexShrink: 1 }}>
+          {props.m().text && (
+            <View
               style={{
-                fontSize: 15,
-                lineHeight: 22.5,
-                color: "#fff",
                 maxWidth: "100%",
                 minWidth: 0,
                 flexShrink: 1,
+                overflow: "hidden",
+                borderRadius: 20,
+                borderTopRightRadius: 6,
+                backgroundColor: "#141414",
+                paddingHorizontal: 16,
+                paddingVertical: 10,
               }}
             >
-              {props.m().text}
-            </Text>
-          </View>
-        )}
-        {/* 时间 + 表情回应 / 复制 / 编辑（人工指示：用户消息下方要有这三样；悬停整条消息才淡入） */}
-        <MessageReactions
-          reactions={() => props.m().reactions ?? []}
-          onToggle={(emoji) => props.a.react(props.m().id, emoji)}
-          align="end"
-          pick={pickFlight}
-        />
+              <If when={props.m().mode === "steer"}>
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 4,
+                    marginBottom: 4,
+                  }}
+                >
+                  <Icons name="zap" size={11} color="#F59E0B" />
+                  <Text style={{ fontSize: 11, fontWeight: "700", color: "#F59E0B", letterSpacing: 0.5 }}>
+                    引导
+                  </Text>
+                </View>
+              </If>
+              <Text
+                style={{
+                  fontSize: 15,
+                  lineHeight: 22.5,
+                  color: "#fff",
+                  maxWidth: "100%",
+                  minWidth: 0,
+                  flexShrink: 1,
+                }}
+              >
+                {props.m().text}
+              </Text>
+            </View>
+          )}
+          <MessageSticker
+            sticker={() => props.m().sticker}
+            onRemove={() => props.a.stick(props.m().id, null)}
+            pick={pickFlight}
+          />
+        </View>
+        {/* 时间 + 贴贴纸 / 复制 / 编辑（人工指示：用户消息下方要有这三样；悬停整条消息才淡入） */}
         <MsgMeta
           at={() => props.m().sentAt}
           text={() => props.m().text}
           opacity={reveal.opacity}
           onEdit={() => props.a.edit(props.m().id, props.m().text)}
-          onReact={(emoji, origin) => {
-            // 点自己已点过的表情是取消：不飞，直接交给 react 的 toggle。
-            const had = props.m().reactions?.find((r) => r.e === emoji)
-            if (!had?.mine) pickFlight.set(origin ?? null)
-            props.a.react(props.m().id, emoji)
+          onStick={(emoji, origin) => {
+            // 再点同一颗 = 撕下：不飞，直接交给 stick(null)。
+            if (props.m().sticker?.e === emoji) {
+              props.a.stick(props.m().id, null)
+              return
+            }
+            pickFlight.set(origin ?? null)
+            props.a.stick(props.m().id, emoji)
           }}
           align="end"
         />
-      </View>
-      <View
-        style={{
-          width: 32,
-          height: 32,
-          borderRadius: 999,
-          backgroundColor: "#E5E5EA",
-          alignItems: "center",
-          justifyContent: "center",
-          flexShrink: 0,
-        }}
-      >
-        <Text style={{ fontSize: 12.5, fontWeight: "600", color: "#141414" }}>
-          你
-        </Text>
       </View>
     </View>
   )
@@ -610,13 +564,11 @@ function SystemView(props: {
 
 function BotView(props: {
   m: () => Extract<Message, { kind: "bot" }>
-  bot: Bot
-  state?: () => string | null
   a: Actions
 }) {
   const reveal = createMetaReveal()
-  // 选择器里刚点下的那颗（飞行起点）：加回应钮与回应条是兄弟节点，经它传递。
-  const pickFlight = signal<ReactionPick | null>(null)
+  // 选择器里刚点下的一颗（飞行起点）：贴贴纸钮与角上贴纸是兄弟节点，经它传递。
+  const pickFlight = signal<StickerPick | null>(null)
   return (
     <View
       onMouseEnter={reveal.onMouseEnter}
@@ -626,67 +578,70 @@ function BotView(props: {
         flexDirection: "row",
         justifyContent: "flex-start",
         alignItems: "flex-start",
-        gap: 10,
       }}
     >
-      <Avatar look={props.bot} size={32} state={props.state} />
-      <View style={{ width: "78%", maxWidth: 620, minWidth: 0, alignItems: "flex-start", gap: 4 }}>
-        <View
-          style={{
-            // 宽度必须由父列给定：Markdown TextView 没有固有宽度，只给
-            // maxWidth / minWidth 会让「气泡按内容、内容按气泡」互相等待，
-            // 长回复被压成极窄一条（2026-11-10 人工报）。父列已有 78% / 620
-            // 封顶，这里占满即可；CoreText 也只有在确定宽度下才硬断长 URL。
-            width: "100%",
-            maxWidth: "100%",
-            minWidth: 0,
-            flexShrink: 1,
-            overflow: "hidden",
-            borderRadius: 20,
-            borderTopLeftRadius: 6,
-            backgroundColor: "#F4F4F1",
-            paddingHorizontal: 16,
-            paddingVertical: 10,
-          }}
-        >
-          <TextView
-            markdown={props.m().text}
-            selectable
-            links="open"
-            style={{ maxWidth: "100%", minWidth: 0, flexShrink: 1 }}
-            styles={{
-              root: {
-                fontSize: 15,
-                lineHeight: 22.5,
-                color: "rgba(0,0,0,0.9)",
-                maxWidth: "100%",
-                minWidth: 0,
-              },
-              // 宽块在各自的气泡内滚动：minWidth 0 压掉内容固有宽度，
-              // 否则宽表格 / 长代码行会把气泡撑到栏宽之外。
-              table: { maxWidth: "100%", minWidth: 0 },
-              tableScroll: { maxWidth: "100%", minWidth: 0 },
-              codeBlock: { maxWidth: "100%", minWidth: 0 },
-              codeBlockScroll: { maxWidth: "100%", minWidth: 0 },
+      <View style={{ width: "78%", maxWidth: 620, minWidth: 0, alignItems: "flex-start", gap: 6 }}>
+        {/* 相对包壳：贴纸骑在气泡右下角，是气泡的兄弟节点，不被气泡 overflow 裁切 */}
+        <View style={{ position: "relative", width: "100%", maxWidth: "100%", minWidth: 0, flexShrink: 1 }}>
+          <View
+            style={{
+              // 宽度必须由父列给定：Markdown TextView 没有固有宽度，只给
+              // maxWidth / minWidth 会让「气泡按内容、内容按气泡」互相等待，
+              // 长回复被压成极窄一条（2026-11-10 人工报）。父列已有 78% / 620
+              // 封顶，这里占满即可；CoreText 也只有在确定宽度下才硬断长 URL。
+              width: "100%",
+              maxWidth: "100%",
+              minWidth: 0,
+              flexShrink: 1,
+              overflow: "hidden",
+              borderRadius: 20,
+              borderTopLeftRadius: 6,
+              backgroundColor: "#F4F4F1",
+              paddingHorizontal: 16,
+              paddingVertical: 10,
             }}
+          >
+            <TextView
+              markdown={props.m().text}
+              selectable
+              links="open"
+              style={{ maxWidth: "100%", minWidth: 0, flexShrink: 1 }}
+              styles={{
+                root: {
+                  fontSize: 15,
+                  lineHeight: 22.5,
+                  color: "rgba(0,0,0,0.9)",
+                  maxWidth: "100%",
+                  minWidth: 0,
+                },
+                // 宽块在各自的气泡内滚动：minWidth 0 压掉内容固有宽度，
+                // 否则宽表格 / 长代码行会把气泡撑到栏宽之外。
+                table: { maxWidth: "100%", minWidth: 0 },
+                tableScroll: { maxWidth: "100%", minWidth: 0 },
+                codeBlock: { maxWidth: "100%", minWidth: 0 },
+                codeBlockScroll: { maxWidth: "100%", minWidth: 0 },
+              }}
+            />
+          </View>
+          <MessageSticker
+            sticker={() => props.m().sticker}
+            onRemove={() => props.a.stick(props.m().id, null)}
+            pick={pickFlight}
           />
         </View>
-        {/* 时间 + 表情回应 / 复制（人工指示：助手回复也要有这两样；悬停整条消息才淡入） */}
-        <MessageReactions
-          reactions={() => props.m().reactions ?? []}
-          onToggle={(emoji) => props.a.react(props.m().id, emoji)}
-          align="start"
-          pick={pickFlight}
-        />
+        {/* 时间 + 贴贴纸 / 复制（人工指示：助手回复也要有这两样；悬停整条消息才淡入） */}
         <MsgMeta
           at={() => props.m().sentAt}
           text={() => props.m().text}
           opacity={reveal.opacity}
-          onReact={(emoji, origin) => {
-            // 点自己已点过的表情是取消：不飞，直接交给 react 的 toggle。
-            const had = props.m().reactions?.find((r) => r.e === emoji)
-            if (!had?.mine) pickFlight.set(origin ?? null)
-            props.a.react(props.m().id, emoji)
+          onStick={(emoji, origin) => {
+            // 再点同一颗 = 撕下：不飞，直接交给 stick(null)。
+            if (props.m().sticker?.e === emoji) {
+              props.a.stick(props.m().id, null)
+              return
+            }
+            pickFlight.set(origin ?? null)
+            props.a.stick(props.m().id, emoji)
           }}
           align="start"
         />

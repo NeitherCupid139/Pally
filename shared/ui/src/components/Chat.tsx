@@ -24,15 +24,24 @@ import { type Bot } from "../data"
 import { KitPopover, StyledButton } from "../../../components/src/kit/kit"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { MenuBody } from "../../../components/src/kit/kit-navigation"
-import { bridgeCommand, bridgeStatus, liveTasks } from "../bridge"
+import {
+  bridgeCommand,
+  bridgeStatus,
+  liveTasks,
+  requestUsageDaily,
+  usageDaily,
+  type TaskActivity,
+} from "../bridge"
 import { voiceResult } from "../bridge"
 import { parseCliTaskTitle } from "./Tasks"
+import { toolMeta } from "./trace-rows"
 import { STATUS } from "../theme"
 import { FOCUS_RING, MOTION_FEEDBACK, loopValue } from "../../../components/src/kit/motion"
 import Avatar from "./Avatar"
-import UsageHeatmap from "./UsageHeatmap"
+import ContextMeter from "./ContextMeter"
+import ModelPicker from "./ModelPicker"
 import { Icons } from "../../../components/src/Icons"
-import MessageView, { Typing, type Actions } from "./Messages"
+import MessageView, { WorkingStatus, type Actions } from "./Messages"
 
 export interface QueuedItem {
   id: string
@@ -72,6 +81,62 @@ export function botStateFromTasks(
     }
   }
   return active?.state ?? latest?.state ?? "idle"
+}
+
+/** 当前助理正在跑的任务：紧凑态把它显示在名字的位置。 */
+export interface BotActivity {
+  state: string
+  /** 任务标题（已去掉 `bot:<id>:` 前缀）；没有标题时是空串。 */
+  title: string
+  /** 最近一步活动（CLI `task/list` 的 `activity`）；没有 = null。 */
+  step: TaskActivity | null
+}
+
+/**
+ * 当前助理的活动任务（排队 / 运行 / 等你确认）：最近更新的一条；没有 = null。
+ * 与 `botStateFromTasks` 同一归属口径（`bot:<id>:` 前缀），一次遍历不分配数组。
+ */
+export function botActivityFromTasks(
+  tasks: { title: string; state: string; updated_at?: number; activity?: TaskActivity | null }[],
+  botId: string,
+): BotActivity | null {
+  let active: { state: string; title: string; step: TaskActivity | null; updated_at?: number } | null =
+    null
+  for (const task of tasks) {
+    if (!ACTIVE_TASK_STATES.includes(task.state)) continue
+    const parsed = parseCliTaskTitle(task.title)
+    if (parsed.botId !== botId) continue
+    const at = task.updated_at || 0
+    if (!active || at > (active.updated_at || 0)) {
+      active = {
+        state: task.state,
+        title: parsed.text,
+        step: task.activity ?? null,
+        updated_at: task.updated_at,
+      }
+    }
+  }
+  return active ? { state: active.state, title: active.title, step: active.step } : null
+}
+
+/**
+ * 消息流尾部的实时状态行：正在执行的具体操作（运行命令…），或「思考中…」。
+ * 工具调用结束后模型在思考下一步，所以 `tool_finished` 不给「完成」——直接
+ * 进入下一阶段；工具名 → 文案复用执行记录的表（`trace-rows.ts` 的 `toolMeta`），
+ * MCP 外部工具归一为「MCP 调用 · server · tool」。等确认时审批卡已在会话里，
+ * 状态行让位（返回空串 = 不渲染）。
+ */
+export function workingStatusLabel(a: BotActivity | null): string {
+  if (!a) return ""
+  if (a.state === "waiting_approval") return ""
+  if (a.state === "queued") return "排队中…"
+  const step = a.step
+  if (step?.kind === "tool_started" && step.tool) {
+    const meta = toolMeta(step.tool)
+    const label = meta.sub ? `${meta.title} · ${meta.sub}` : meta.title
+    return `${label}…`
+  }
+  return "思考中…"
 }
 
 
@@ -573,6 +638,8 @@ export default function Chat(props: {
   onSend: (text: string, mode?: "queue" | "steer") => void
   /** 打开右侧工作面板（App 持有开关）。 */
   onSidePanel: () => void
+  /** 指派当前助理的模型（灵动岛展开态；写本地助理记录，CLI 判定实际生效）。 */
+  onSetBotModel?: (botId: string, model: string | null) => void
   /** 右侧面板开着时这枚入口钮自行隐藏（人工指示）。 */
   sideOpen: () => boolean
   /** 排队消息列表（在输入框上方排队）。 */
@@ -624,16 +691,39 @@ export default function Chat(props: {
     return () => clearTimeout(t)
   })
 
-  // 离线优先于 typing：桥掉线后 typing 是冻结的旧值，不可信。
-  const st = () =>
-    STATUS[bridgeStatus() !== "online" ? "offline" : props.typing() ? "working" : "idle"]
-
-  // 顶部助理区 = 灵动岛：紧凑态显示助理与状态，点开展成用量热力图。
-  //（任务行在右侧面板「本机」页；执行记录在任务详情页里看。）
+  // 顶部助理区 = 灵动岛：紧凑态显示助理与状态，点开展成模型选择 + 上下文。
+  //（任务行在右侧工作台；执行记录在任务详情页里看。）
   const islandOpen = signal(false)
+  /** 上下文只认当前助理的回包（切助理后丢弃旧包）。 */
+  const islandContext = () => {
+    const d = usageDaily()
+    return d && d.botId === bot().id ? d.context : null
+  }
+  // 展开岛时按需拉一次用量：ContextMeter 只用其中的 context 段。
+  effect(() => {
+    if (!islandOpen()) return
+    const id = bot().id
+    if (id) requestUsageDaily(id, 15 * 7)
+  })
   /** 头像表情的驱动状态：正在跑的任务优先，否则最近一次任务（完成 / 失败会停在对应表情），都没有 = 空闲。
    *  `computed` 缓存：此前每条消息的 `<Avatar>` 都会重新 filter+sort 全部任务。 */
   const botState = computed(() => botStateFromTasks(liveTasks(), bot().id))
+  /** 当前助理正在跑的任务：紧凑态把名字换成这一行（用户不用展开就知道它在做什么）。 */
+  const botActivity = computed(() => botActivityFromTasks(liveTasks(), bot().id))
+  /** 消息流尾部的状态行：具体操作 / 思考中 / 排队中（等确认时不占一行）。
+   *  桥掉线时活动数据是冻结的旧值，不拿它冒充「还在干活」。 */
+  const workLabel = () =>
+    bridgeStatus() === "online" ? workingStatusLabel(botActivity()) : ""
+  /** 紧凑态显示的一行：有任务时只说「任务」（具体步骤在消息流尾部），空闲显示名字。 */
+  const islandLabel = () =>
+    bridgeStatus() === "online" && botActivity() ? "任务" : bot().name
+
+  // 离线优先于 typing：桥掉线后 typing 是冻结的旧值，不可信。
+  // 活动任务也算「工作中」：等审批时 typing 已收，但助理并没有停工。
+  const st = () =>
+    STATUS[
+      bridgeStatus() !== "online" ? "offline" : props.typing() || botActivity() ? "working" : "idle"
+    ]
 
   /* 岛的尺寸弹簧：NSH 的原生 spring 绑不了 width / height / borderRadius，
      这里按画廊 DynamicIsland 的口径在 JS 里逐帧积分（同一组系数驱动三个数）。 */
@@ -643,9 +733,9 @@ export default function Chat(props: {
   const ISLAND_OPEN_R = 26
   const textW = (s: string) =>
     Array.from(s).reduce((n, ch) => n + (/[\x00-\x7F]/.test(ch) ? 8.5 : 15), 0)
-  const compactW = () => Math.min(264, Math.max(164, 92 + textW(bot().name)))
+  const compactW = () => Math.min(264, Math.max(164, 92 + textW(islandLabel())))
   const openW = () => Math.min(316, windowSize().width - 24)
-  const openH = () => Math.min(320, windowSize().height * 0.6)
+  const openH = () => Math.min(400, windowSize().height * 0.72)
   const islandFrame = signal(performance.now())
   const islandShape = {
     w: compactW(),
@@ -701,6 +791,11 @@ export default function Chat(props: {
     islandOpen()
     wakeIsland()
   })
+  // 名字 ↔ 活动文案切换（任务开始 / 结束、标题更新）时重新对准紧凑态宽度。
+  effect(() => {
+    void islandLabel()
+    wakeIsland()
+  })
   /** 内容交叉淡化：紧凑层退、展开层进（两棵树常挂，高度裁掉多余部分）。 */
   const compactFade = createAnimatedValue(1)
   const openFade = createAnimatedValue(0)
@@ -725,7 +820,7 @@ export default function Chat(props: {
     islandOpen.set(false)
     wakeIsland()
   })
-  /** 紧凑态：头像 + 名字 + 状态灯。 */
+  /** 紧凑态：头像 + 名字（跑任务时是「任务」）+ 状态灯。 */
   const islandCompact = () => (
     <View
       style={{
@@ -741,13 +836,13 @@ export default function Chat(props: {
           fontSize: 14, fontWeight: "600", letterSpacing: -0.14, color: "#050505",
         }}
       >
-        {bot().name}
+        {islandLabel()}
       </Text>
       <View style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: st().color, flexShrink: 0 }} />
     </View>
   )
 
-  /** 展开态：头部（头像 / 名字 / 状态 / 收起）+ 用量与上下文（上下文 / Token / 活跃度）。 */
+  /** 展开态：头部（头像 / 名字 / 状态 / 收起）+ 模型选择 + 上下文。 */
   const islandExpanded = () => (
     <View
       style={{
@@ -769,7 +864,19 @@ export default function Chat(props: {
         <StyledButton label="收起" icon="chevron-up" iconOnly variant={2} size="sm" onPress={closeIsland} />
       </View>
 
-      <UsageHeatmap botId={() => bot().id} active={() => islandOpen()} />
+      <View style={{ flex: 1, minHeight: 0, gap: 10 }}>
+        <ModelPicker
+          bot={() => bot()}
+          active={() => islandOpen()}
+          onSetModel={(model) => props.onSetBotModel?.(bot().id, model)}
+        />
+        <View style={{ gap: 6 }}>
+          <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
+            上下文
+          </Text>
+          <ContextMeter context={islandContext} />
+        </View>
+      </View>
     </View>
   )
 
@@ -825,7 +932,7 @@ export default function Chat(props: {
             />
           </View>
 
-          {/* 中：助理灵动岛——紧凑态是头像 + 名字 + 状态灯，点开向下展开用量热力图；
+          {/* 中：助理灵动岛——紧凑态是头像 + 名字 + 状态灯，点开向下展开模型与上下文；
               展开时由全屏透明层负责收起。 */}
           <View
             style={{
@@ -842,7 +949,9 @@ export default function Chat(props: {
               accessibilityLabel={
                 islandOpen()
                   ? `${bot().name} 的动态`
-                  : `${bot().name}，当前状态：${st().label}，点击查看用量与上下文`
+                  : bridgeStatus() === "online" && botActivity()
+                    ? `${bot().name}，任务执行中，点击查看模型与上下文`
+                    : `${bot().name}，当前状态：${st().label}，点击查看模型与上下文`
               }
               onPress={islandOpen() ? undefined : () => islandOpen.set(true)}
               style={{
@@ -904,11 +1013,11 @@ export default function Chat(props: {
         style={{ flex: 1 }}
         contentStyle={{
           // 消息流封顶 1200 居中（与底部输入框解耦）：宽屏自动留白、窄屏铺满只留
-          // 16pt。不用固定 padding 撑间距——那在不同屏宽下表现不一致（人工指示）。
+          // 8pt。不用固定 padding 撑间距——那在不同屏宽下表现不一致（人工指示）。
           maxWidth: 1200,
           width: "100%",
           alignSelf: "center",
-          paddingHorizontal: 16,
+          paddingHorizontal: 8,
           paddingBottom: composerH(),
           paddingTop: 24,
           gap: 16,
@@ -937,11 +1046,10 @@ export default function Chat(props: {
           </View>
         </If>
         <Each of={visibleMessages()} key={(m) => m.id}>
-          {(m) => <MessageView m={m} bot={bot()} state={botState} a={props.actions} />}
+          {(m) => <MessageView m={m} bot={bot()} a={props.actions} />}
         </Each>
-        <If when={props.typing()}>
-          <Typing bot={bot()} state={botState} />
-        </If>
+        {/* 最新一条消息下面的实时状态：思考中 / 正在执行的具体操作。 */}
+        <WorkingStatus label={workLabel} />
       </ScrollShadow>
 
       {/* 底栏浮层：消息流 contentStyle 的 paddingBottom 与它的实测高度严格相等，

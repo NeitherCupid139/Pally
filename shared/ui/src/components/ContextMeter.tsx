@@ -1,4 +1,4 @@
-// ContextMeter —— 上下文窗占用点阵（灵动岛「上下文」档）。
+// ContextMeter —— 上下文窗占用点阵（灵动岛展开态的上下文区块）。
 //
 // 形态取自画廊 `apps/gallery/src/ContextMeter.tsx` 的点阵计量（点阵 + 大数字），
 // 但这里只画**真实数据**：CLI `GET /v1/usage/daily` 回带的 `context`（最近一次
@@ -8,7 +8,7 @@
 // 文件 / 对话 / 记忆）没有真实来源，不在这里伪造（C-26：不放演示数据）。
 //
 // 点的颜色在渲染期算成常量、key 带上颜色，数据一变整段重挂——不依赖 style 里的
-// 信号（与 UsageHeatmap 的格子同一纪律，见 COMPAT C-28）。
+// 信号（见 COMPAT C-28）。
 
 import { Text, View, computed } from "nsh"
 import type { UsageContextData } from "../bridge"
@@ -40,8 +40,8 @@ export default function ContextMeter(props: {
   const model = () => props.context()?.model ?? ""
   const calls = () => props.context()?.recent.length ?? 0
 
-  /* 点阵按行切好再渲染（与 UsageHeatmap 的热力图同一写法：外层 Each 列、
-     内层 Each 行内格），不依赖 grid 容器对 Each 的兼容。 */
+  /* 点阵按行切好再渲染（外层 Each 行、内层 Each 行内格），不依赖 grid 容器
+     对 Each 的兼容。 */
   const rows = computed<Row[]>(() => {
     const c = props.context()
     const used = c ? Math.min(DOTS, Math.max(0, Math.round(c.tokens / 1000))) : 0

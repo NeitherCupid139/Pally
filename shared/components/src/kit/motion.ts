@@ -65,7 +65,7 @@ export function enterMotion(distance = REVEAL_OFFSET, duration = ARRIVAL_MS): Mo
   })
 }
 
-/** 有因的持续循环：Typing 三点、录音波形。每根按 index 错开相位，
+/** 有因的持续循环：录音波形等。每根按 index 错开相位，
  *  起点 = 终点（不会在可见处回卷）；reduceMotion 下保持静止的终态。 */
 export function loopValue(
   index: number,

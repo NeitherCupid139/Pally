@@ -135,6 +135,7 @@ const KIT_DESCRIPTIONS: Record<string, string> = {
 	"kit-celebration": "庆祝动效：彩屑迸发，用于达成时刻。",
 	"kit-map": "地图：OpenStreetMap 真实底图，可拖动与点选地点。",
 	"emoji-reactions": "表情回应：点开选择器给消息加表情。",
+	"sticker": "模切贴纸：选一颗飞到气泡右下角贴上，拖拽边缘或轻点撕下，每消息一张。",
 	"grok-face": "程序化表情：20 套眼廓固定左视角，缩放贴到空白脸肖像上，原地过渡。",
 	"kit-typography": "排版：标题与正文的字阶。",
 	"kit-kbd": "键帽：展示键盘快捷键。",
