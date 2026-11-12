@@ -2047,6 +2047,9 @@ mod memory_inject_tests {
     // 自动注入：任务文本命中已存记忆 → 提示词带「相关长期记忆」段；零命中不加段。
     #[test]
     fn system_prompt_injects_relevant_memories() {
+        // 测试一律不碰 Keychain：SecurityAgent 授权弹窗会把无头 / 并行环境
+        // 的整套测试挂死（securityd 让后续访问排队等弹窗）。
+        std::env::set_var("PALLY_SECRET_BACKEND", "memory");
         let dir =
             std::env::temp_dir().join(format!("pally-inject-{}", uuid::Uuid::now_v7().simple()));
         let mut cfg = crate::config::Config::load(Some(dir.clone())).expect("cfg");
@@ -2074,6 +2077,7 @@ mod recovery_sweep_tests {
     // 有父依赖的 queued 子任务、waiting_approval 闸门原样保留（NFR-REL-2）。
 
     fn cfg() -> Config {
+        std::env::set_var("PALLY_SECRET_BACKEND", "memory"); // 测试隔离：不碰 Keychain
         Config {
             data_dir: std::env::temp_dir()
                 .join(format!("pally-sweep-{}", uuid::Uuid::now_v7().simple())),
@@ -2155,6 +2159,7 @@ mod approval_resume_tests {
     // 回归（G-13）：过期审批不得把任务转回 running，也不得执行待决请求。
 
     fn runtime() -> Arc<Runtime> {
+        std::env::set_var("PALLY_SECRET_BACKEND", "memory"); // 测试隔离：不碰 Keychain
         let cfg = Config {
             data_dir: std::env::temp_dir()
                 .join(format!("pally-g13-{}", uuid::Uuid::now_v7().simple())),
@@ -2313,6 +2318,7 @@ mod task_continuation_tests {
     use crate::runtime::task::TaskState;
 
     fn runtime() -> Arc<Runtime> {
+        std::env::set_var("PALLY_SECRET_BACKEND", "memory"); // 测试隔离：不碰 Keychain
         let cfg = Config {
             data_dir: std::env::temp_dir()
                 .join(format!("pally-cont-{}", uuid::Uuid::now_v7().simple())),

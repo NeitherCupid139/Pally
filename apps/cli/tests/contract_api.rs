@@ -16,6 +16,10 @@ async fn serve() -> (Arc<Runtime>, String, tempfile::TempDir) {
 
 /// 同 [`serve`]，但可开启离线模式（`pally serve --offline` 的等价物）。
 async fn serve_with(offline: bool) -> (Arc<Runtime>, String, tempfile::TempDir) {
+    // 测试一律不碰 Keychain：create_task 的权益判定会读账户会话，真 Keychain
+    // 对新签名的 dev 二进制会弹 SecurityAgent 授权框，无头 / 无人值守时整条
+    // 测试挂死（securityd 让后续访问排队等弹窗）。
+    std::env::set_var("PALLY_SECRET_BACKEND", "memory");
     let tmp = tempfile::tempdir().expect("tempdir");
     let cfg = Config {
         data_dir: tmp.path().join("data"),
