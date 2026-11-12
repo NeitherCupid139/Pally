@@ -141,7 +141,11 @@ impl Sessions {
                 match m {
                     rpi_agent::AgentMessage::User(u) => {
                         if let rpi_ai::types::UserContent::Text(t) = &u.content {
-                            out.push(("user".into(), t.clone()));
+                            // 空白 user 帧不进历史：事件流会落空文本帧（与空
+                            // assistant 帧同源），喂回模型只是噪声。
+                            if !t.trim().is_empty() {
+                                out.push(("user".into(), t.clone()));
+                            }
                         }
                     }
                     rpi_agent::AgentMessage::Assistant(a) => {
