@@ -69,7 +69,7 @@ const KIT_DESCRIPTIONS: Record<string, string> = {
 	"context-meter": "上下文用量：用点阵展示上下文窗的占用。",
 	"step-player": "步进条：圆点步进指示，当前步拉长成胶囊。",
 	"kit-thinking": "思考轨迹：可展开的 agent 轨迹，四档呈现步骤、推理、检索与工具。",
-	"kit-taskrows": "任务行：状态圆环与结果胶囊，点开看明细，胶囊 / 列表两档。",
+	"kit-taskrows": "任务行：状态圆环与结果胶囊，点开看明细。",
 	"kit-toolchips": "工具调用：紧凑的工具行加行内 chip，末尾是文件差异 chips，悬停看 diff。",
 	"weather-card": "天气卡：切换预报日时整卡过渡。",
 	"japanese-receipt": "消费账单卡：按日期切换支出明细与合计。",
