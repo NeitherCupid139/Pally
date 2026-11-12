@@ -115,7 +115,6 @@ import { ActionNodeDemo } from "./ActionNode";
 import { CarouselDemo as TurntableDemo } from "./Carousel";
 import { ContextMeterDemo } from "./ContextMeter";
 import { DynamicIslandDemo } from "./DynamicIsland";
-import { EmojiReactionsDemo } from "./EmojiReactions";
 import { StickerDemo } from "./Sticker";
 import { GrokFaceDemo } from "./GrokFaceDemo";
 import { MagneticSelectDemo } from "../../../shared/components/src/kit/kit-magnetic-select";
@@ -664,8 +663,6 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	"context-meter": ContextMeterDemo,
 	// ---- Dynamic island ----
 	"dynamic-island": DynamicIslandDemo,
-	// ---- Emoji reactions ----
-	"emoji-reactions": EmojiReactionsDemo,
 	// ---- Sticker（模切贴纸：贴上 / 撕下） ----
 	"sticker": StickerDemo,
 	// ---- 表情（固定左视角的 20 套眼廓） ----

@@ -2,8 +2,9 @@
 //
 // 复刻 sticker.oooo.so（CatsJuice/sticker-forge）的撕贴手感。动画件在
 // `shared/components/src/kit/sticker.tsx`（与聊天页 MessageSticker 共用同一份）：
-// 白色模切圆角方 + emoji + 乙烯基高光 + 确定性微倾；贴上先翘角再「啪」地压平，
-// 撕下抓住边缘往内拖 → 绕底边 3D 掀起 + 右上角 Canvas 卷角露白背。
+// 模切白边贴着 emoji 轮廓（不是白方块）+ 确定性微倾 + 贴着纸面的影；贴上先翘角
+// 再「啪」地压平，撕下抓住边缘往内拖 → 绕底边 3D 掀起、影子跟着变大变软。白边的
+// 做法（滤镜把 emoji 压成白剪影再按 8 个方向复制一圈）见那份文件的头注。
 //
 // 画廊用 Kit 原件（PeelSticker / StickerPicker / FlyingSticker / KitPopover）自行
 // 组装两条消息，与聊天页同一套 measure 换算口径（pagePosition 差值算飞行起终点）。
@@ -25,8 +26,9 @@ import {
   STICKER_SIZE,
   STICKER_CHAT_SET,
   stickerPickerWidth,
+  type StickerEmoji,
+  type StickerFlight,
 } from "../../../shared/components/src/kit/sticker";
-import type { ReactionEmoji, ReactionFlight } from "../../../shared/components/src/kit/reaction-motion";
 
 /** 选择器里刚点下的一颗：emoji + 页面坐标原点（飞行起点）；at 用于丢弃过期事件。 */
 type Pick = { e: string; x: number; y: number; at: number };
@@ -34,7 +36,7 @@ type Pick = { e: string; x: number; y: number; at: number };
 type Applied = { e: string; by: "me" | "bot" };
 
 /** 三套贴纸（选择器可切换）；第一套就是聊天页在用的那套。 */
-const SETS: Record<string, ReactionEmoji[]> = {
+const SETS: Record<string, StickerEmoji[]> = {
   常用: STICKER_CHAT_SET,
   心情: [
     { e: "😂", label: "哈哈" }, { e: "😍", label: "爱了" }, { e: "🥹", label: "感动" },
@@ -56,7 +58,7 @@ function Corner(props: {
   const S = STICKER_SIZE;
   const still = reduceMotion();
   const root = signal<ViewRef | null>(null);
-  const flight = signal<ReactionFlight | null>(null);
+  const flight = signal<StickerFlight | null>(null);
   const landing = signal(false);
   const pending = { current: null as Pick | null };
 
@@ -88,7 +90,7 @@ function Corner(props: {
   return (
     <View
       ref={(node) => root.set(node)}
-      style={{ position: "absolute", right: -S * 0.28, bottom: -S * 0.28, width: S, height: S, zIndex: 3 }}
+      style={{ position: "absolute", right: -S * 0.34, bottom: -S * 0.34, width: S, height: S, zIndex: 3 }}
     >
       <Each of={!landing() && props.sticker() ? [props.sticker()!] : []} key={(s) => s.e}>
         {(s) => <PeelSticker e={s().e} by={s().by} size={S} onRemove={props.onRemove} />}
@@ -103,7 +105,7 @@ function Corner(props: {
 /** 「贴贴纸」钮 + 选择器浮层（与聊天页 StickerAddButton 同一套）：选中时赶在
  *  浮层卸载前量出那颗的页面坐标（飞行起点）一并交给 onStick。 */
 function PickerButton(props: {
-  emojis: ReactionEmoji[];
+  emojis: StickerEmoji[];
   align: "start" | "end";
   onStick: (emoji: string, origin?: Pick) => void;
 }) {
@@ -163,7 +165,7 @@ function PickerButton(props: {
 }
 
 /** 方向一：助理的回复（左气泡），你点「贴贴纸」选一颗 → 弧线飞到右下角贴上。 */
-function BotMessage(props: { emojis: ReactionEmoji[] }) {
+function BotMessage(props: { emojis: StickerEmoji[] }) {
   const sticker = signal<Applied | null>(null);
   const pick = signal<Pick | null>(null);
   return (

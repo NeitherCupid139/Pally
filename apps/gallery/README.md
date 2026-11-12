@@ -39,9 +39,9 @@ nsh build gallery      # = cd apps/gallery && nsh build        产出 bundle
 nsh test gallery       # = cd apps/gallery && nsh test         无头测试（文字与层级，不做视觉验证）
 ```
 
-`nsh test` 跑同目录的 `App.test.tsx`（17 项：首屏清单与页面、预览尺寸切换与双形态页、
-⌘K 跳转、点侧栏换页、ActionNode 悬停展开、EmojiReactions 选择器与反应条、
-MagneticSelect 改选、ContextMeter 折叠与占比、DynamicIsland 开合与内层按钮、
+`nsh test` 跑同目录的 `App.test.tsx`（16 项：首屏清单与页面、预览尺寸切换与双形态页、
+⌘K 跳转、点侧栏换页、ActionNode 悬停展开、MagneticSelect 改选、
+ContextMeter 折叠与占比、DynamicIsland 开合与内层按钮、
 Carousel 页转盘、InputOTP 页动效变体的接受 / 拒绝两条路径、StepPlayer 走步与回卷、
 WeatherCard 预报日切换、StockCard 周期切换、SnapshotToolbar 菜单与截图变形、
 BoardingPass 状态切换与值机状态机、JapaneseReceipt 消费账单按日期重算商品 / 合计 / 结语 / 条码）。
@@ -136,7 +136,6 @@ src/ActionNode.tsx        # 折进角里的四个操作 + 活示例
 src/Carousel.tsx          # 转盘卡片环 / 拖转与惯性（Carousel 页只上这个转盘变体）
 src/ContextMeter.tsx      # 上下文点阵 / 涟漪折叠（含 ContextMeterDemo）
 src/DynamicIsland.tsx     # 灵动岛胶囊开合 / 四张活活动（含 DynamicIslandDemo）
-src/EmojiReactions.tsx    # 消息变选择器 + 反应飞行 + 活示例
 src/GrokFaceDemo.tsx      # 页面名「表情」：渲染 shared/components 的 GrokFace（含 GrokFaceDemo）
 src/GrokFacePortraits.ts  # 画廊肖像底图映射（id → src/assets/portraits/*.webp）
 src/assets/portraits/     # 肖像底图（用户提供）

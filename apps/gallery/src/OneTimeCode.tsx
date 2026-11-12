@@ -27,7 +27,7 @@
 
 //     本文件内定义，不写进 `tokens.ts`，不进全局。本批令牌**没有以 -rgb 结尾的**，
 //     原 CSS 也不拼 rgba()；若以后要拼，仓库口径是「三个裸数字」（见
-//     ActionNode.tsx 的 `inkRgb` / EmojiReactions.tsx 的 `INK_RGB`）。
+//     ActionNode.tsx 的 `inkRgb`）。
 
 //     InputOTP 页（kit-input-otp / m-input-otp）只上这一颗动效版（2026-11-07 人工
 //     指示）：所有验证码示例都用它，不再另挂「动效变体」块、也不上静态格子示例。
@@ -276,9 +276,8 @@ const OTP_FIELD: InputStyle = {
 
 
 /* [Pally] `translateY(45%)` 在 20px 高的数字上是 9pt；MotionChannel 没有
-   `filter`，`blur(3px)` 这一项与 EmojiReactions.tsx 的 flicker brightness
-   一样落不了地（那里也是保留数值注释、由 scale / opacity 承担），故只翻
-   translateY / scale / opacity 三条，注释原样留在上面。 */
+   `filter`，`blur(3px)` 这一项落不了地（保留数值注释、由 scale / opacity
+   承担），故只翻 translateY / scale / opacity 三条，注释原样留在上面。 */
 const OTP_IN: MotionSpec = {
   duration: 300,
   easing: [0.22, 1, 0.36, 1] as Easing,

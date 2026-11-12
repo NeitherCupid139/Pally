@@ -203,7 +203,6 @@ export const CATEGORY_NAV: NavGroup[] = [
 			{ id: "kit-focus", label: "FocusTime", mono: true },
 			{ id: "kit-celebration", label: "Celebration", mono: true },
 			{ id: "kit-map", label: "Map", mono: true },
-			{ id: "emoji-reactions", label: "EmojiReactions", mono: true },
 			{ id: "sticker", label: "Sticker", mono: true },
 		],
 	},
