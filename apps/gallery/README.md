@@ -48,7 +48,7 @@ BoardingPass 状态切换与值机状态机、JapaneseReceipt 消费账单按日
 
 ## 套件分层
 
-侧栏是**一份合并清单**（`src/nav.ts` 的 `CATEGORY_NAV`，107 条 / 15 个分类），摊平后
+侧栏是**一份合并清单**（`src/nav.ts` 的 `CATEGORY_NAV`，108 条 / 15 个分类），摊平后
 **不分组、按 label 字母序**：
 
 | 分类 | 条数 |
@@ -67,7 +67,7 @@ BoardingPass 状态切换与值机状态机、JapaneseReceipt 消费账单按日
 | 颜色 | 4 |
 | 图标 | 1 |
 | 交互 | 7 |
-| 排版与工具 | 5 |
+| 排版与工具 | 6 |
 
 每个条目一个文档页（`src/pages.ts` 按同一批 id 生成一句话描述，正文只有内嵌的活示例）：
 
@@ -146,9 +146,11 @@ src/MagneticSelect.tsx    # 选中项把周围圆盘推开（含 MagneticSelectD
 src/OneTimeCode.tsx       # 验证码融成胶囊 / 错码排空（InputOTP 页只上这个动效版）
 src/StepPlayer.tsx        # 圆点步进长条 / 单步推进与尾波（含 StepPlayerDemo）
 src/Sidebar.tsx           # 左栏（整份清单 + 预览尺寸切换）
+src/Sticker.tsx           # 模切贴纸：选一颗飞到气泡角、撕下（含 StickerDemo）
+src/Markdown.tsx          # `TextView markdown` 的元素总表（含 MarkdownDemo）
 src/PagePanel.tsx         # 中间面板（面包屑顶栏 + 固定栏宽正文；移动档只缩示例）
 src/overlays.tsx          # ⌘K 面板
-App.test.tsx              # 无头测试（17 项）
+App.test.tsx              # 无头测试（16 项）
 tsconfig.json             # extends .nsh/tsconfig.json（生成物）
 nsh.json                  # app 元数据（id dev.pally.gallery，锁浅色外观；clipboard 供复制按钮，network.hosts 供演示图源，openUrl 供演示外链）
 ```

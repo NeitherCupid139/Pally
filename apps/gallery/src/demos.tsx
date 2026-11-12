@@ -125,6 +125,7 @@ import { StockCardDemo } from "./StockCardDemo";
 import { SnapshotToolbarDemo } from "./SnapshotToolbarDemo";
 import { BoardingPassDemo } from "./BoardingPassDemo";
 import { JapaneseReceiptDemo } from "./JapaneseReceiptDemo";
+import { MarkdownDemo } from "./Markdown";
 import { MailCardDemo } from "./MailCardDemo";
 import { RecommendationCardDemo } from "./RecommendationCardDemo";
 import { AskCardDemo } from "../../../shared/components/src/kit/kit-ask-card";
@@ -775,6 +776,8 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	"kit-typography": TypographyDemo,
 	"kit-kbd": KbdDemo,
 	"kit-scroll-shadow": ScrollShadowDemo,
+	// ---- Markdown（不是套件组件：`nsh/base` 的 TextView markdown 元素总表） ----
+	"markdown": MarkdownDemo,
 	// ---- 图标页（不是套件组件：lucide 字形总表，见 demos-icons.tsx） ----
 	"icons": IconsDemo,
 	// ---- Kit Mobile（移动；与桌面同一颗组件的移动文档页） ----

@@ -137,6 +137,7 @@ const KIT_DESCRIPTIONS: Record<string, string> = {
 	"sticker": "模切贴纸：选一颗飞到气泡右下角贴上，拖拽边缘或轻点撕下，每消息一张。",
 	"grok-face": "程序化表情：20 套眼廓固定左视角，缩放贴到空白脸肖像上，原地过渡。",
 	"kit-typography": "排版：标题与正文的字阶。",
+	"markdown": "Markdown：TextView 能画的元素总表（标题、行内、列表、引用与告警、代码、表格、图片、公式、脚注与折叠）。",
 	"kit-kbd": "键帽：展示键盘快捷键。",
 	"kit-scroll-shadow": "滚动阴影：边缘渐隐，提示还有内容。",
 	// ---- Kit Mobile 专属（其余 m- 条目回落到同名 kit- 描述） ----
