@@ -33,7 +33,7 @@ use objc2_web_kit::{
 };
 use serde_json::json;
 
-pub(crate) const COMPONENT_NAME: &str = "PallyDiagram";
+const COMPONENT_NAME: &str = "PallyDiagram";
 const MESSAGE_HANDLER: &str = "pally";
 
 /// 页面资源放 src/mermaid_page/：apps/desktop/assets/ 是 build.rs 的生成目录
@@ -178,7 +178,9 @@ impl NativeComponent for PallyDiagram {
 /// 注册 `PallyDiagram`（能力探针由 `mapview.rs` 一并注册——同名探针
 /// `PallyComponentsCapability` 报的是全部已注册组件名，模块侧一次拿全）。
 pub fn register(components: &Components) {
-    components.register(
+    // 经登记表注册：探针据此报「宿主能画哪些组件」，手写清单抄漏即静默回落 TSX。
+    crate::registry::register(
+        components,
         COMPONENT_NAME,
         Rc::new(|ctx: ComponentContext| {
             let mtm = MainThreadMarker::new().expect("组件工厂必须在主线程");

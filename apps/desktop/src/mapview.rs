@@ -36,7 +36,7 @@ use objc2_web_kit::{
     WKWebViewConfiguration,
 };
 
-pub(crate) const COMPONENT_NAME: &str = "PallyMap";
+const COMPONENT_NAME: &str = "PallyMap";
 const MESSAGE_HANDLER: &str = "pally";
 
 // 页面资源放 src/map_page/：apps/desktop/assets/ 是 build.rs 的生成目录
@@ -185,7 +185,9 @@ impl NativeComponent for PallyMap {
 /// 注册 `PallyMap`（必须在 `load` 之前：只对之后创建的元素生效）；
 /// 能力探针在 `probe.rs` 一并注册，本模块不重复注册。
 pub fn register(components: &Components) {
-    components.register(
+    // 经登记表注册：探针据此报「宿主能画哪些组件」，手写清单抄漏即静默回落 TSX。
+    crate::registry::register(
+        components,
         COMPONENT_NAME,
         Rc::new(|ctx: ComponentContext| {
             let mtm = MainThreadMarker::new().expect("组件工厂必须在主线程");

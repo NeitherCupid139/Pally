@@ -19,16 +19,6 @@ use serde_json::json;
 
 pub const PROBE_NAME: &str = "PallyComponentsCapability";
 
-/// 已注册的宿主组件名（地图 ADR-0026、图表 ADR-0035）——从两个视图模块各自的
-/// `COMPONENT_NAME` 取，此处不再手抄一份名单：抄漏一处就会「宿主明明能画、
-/// 模块却以为不能」，直接反悔成 TSX 兜底。
-fn host_component_names() -> Vec<&'static str> {
-    vec![
-        crate::mapview::COMPONENT_NAME,
-        crate::diagramview::COMPONENT_NAME,
-    ]
-}
-
 /// 组件句柄（`NativeComponent` 的实现方）：探针只报名单，视图 0×0 隐形。
 /// `view()` 必须返回真 `NSView`——nsh 会把它挂进视图层级，之后还会沿
 /// `superview` 走访问树；自造的 NSObject 类冒充 NSView 会在那里直接 panic。
@@ -45,13 +35,16 @@ impl NativeComponent for PallyProbe {
 }
 
 /// 注册探针（工厂里同步 emit 可能早于模块挂 onReady，挪到线程上稍后发）。
+///
+/// 名单来自 `registry.rs` 的登记表（可画组件在各自 `register()` 里登记自己），
+/// 本文件不持有清单——探针自身不是可画组件，直接 `components.register`。
 pub fn register(components: &Components) {
     components.register(
         PROBE_NAME,
         Rc::new(|ctx: ComponentContext| {
             let mtm = MainThreadMarker::new().expect("组件工厂必须在主线程");
             let delayed = ctx.clone();
-            let names: Vec<&str> = host_component_names();
+            let names: Vec<&str> = crate::registry::registered();
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_millis(120));
                 delayed.emit(

@@ -30,6 +30,9 @@ use crate::{ipc, preview};
 const COMPONENT_NAME: &str = "PallyBridge";
 
 /// 把桥组件注册进组件集（必须在 `load` 之前：只对之后创建的元素生效）。
+///
+/// 桥是数据通道、不是可画组件：**不经** `registry.rs`（名字不进能力探针名单，
+/// 模块不按名字分流到它）。
 pub fn register(components: &nsh_platform_macos::Components) {
     components.register(
         COMPONENT_NAME,

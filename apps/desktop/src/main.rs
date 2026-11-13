@@ -24,6 +24,7 @@ mod packages;
 mod panels;
 mod pip;
 mod probe;
+mod registry;
 mod tray;
 // 宿主 glue 两件底：panic 兜底（`crash.rs`）与不中毒的锁（`sync.rs`）。
 mod crash;
@@ -275,6 +276,10 @@ fn native_components() -> Components {
     mapview::register(&components);
     diagramview::register(&components);
     probe::register(&components);
+    // 这份名单是模块「走原生还是回落 TSX」的唯一依据（探针据此 emit）：打一行出来，
+    // 启动日志里能直接看到宿主到底注册了什么，不必等界面表现。
+    let names = registry::registered();
+    eprintln!("pally: 可画组件 {} 个：{}", names.len(), names.join(", "));
     components
 }
 
