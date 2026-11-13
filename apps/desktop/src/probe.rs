@@ -19,8 +19,15 @@ use serde_json::json;
 
 pub const PROBE_NAME: &str = "PallyComponentsCapability";
 
-/// 已注册的宿主组件名。地图（ADR-0026）与图表（ADR-0035）都在内。
-pub const HOST_COMPONENTS: &[&str] = &["PallyMap", "PallyDiagram"];
+/// 已注册的宿主组件名（地图 ADR-0026、图表 ADR-0035）——从两个视图模块各自的
+/// `COMPONENT_NAME` 取，此处不再手抄一份名单：抄漏一处就会「宿主明明能画、
+/// 模块却以为不能」，直接反悔成 TSX 兜底。
+fn host_component_names() -> Vec<&'static str> {
+    vec![
+        crate::mapview::COMPONENT_NAME,
+        crate::diagramview::COMPONENT_NAME,
+    ]
+}
 
 /// 组件句柄（`NativeComponent` 的实现方）：探针只报名单，视图 0×0 隐形。
 /// `view()` 必须返回真 `NSView`——nsh 会把它挂进视图层级，之后还会沿
@@ -44,7 +51,7 @@ pub fn register(components: &Components) {
         Rc::new(|ctx: ComponentContext| {
             let mtm = MainThreadMarker::new().expect("组件工厂必须在主线程");
             let delayed = ctx.clone();
-            let names: Vec<&str> = HOST_COMPONENTS.to_vec();
+            let names: Vec<&str> = host_component_names();
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_millis(120));
                 delayed.emit(

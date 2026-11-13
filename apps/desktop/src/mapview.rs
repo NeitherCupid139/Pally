@@ -36,7 +36,7 @@ use objc2_web_kit::{
     WKWebViewConfiguration,
 };
 
-const COMPONENT_NAME: &str = "PallyMap";
+pub(crate) const COMPONENT_NAME: &str = "PallyMap";
 const MESSAGE_HANDLER: &str = "pally";
 
 // 页面资源放 src/map_page/：apps/desktop/assets/ 是 build.rs 的生成目录

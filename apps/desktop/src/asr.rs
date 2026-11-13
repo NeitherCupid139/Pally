@@ -100,7 +100,7 @@ static RECORDING: Mutex<Option<Recording>> = Mutex::new(None);
 /// 开始录音。已在录音时返回错误（先停再开）。
 /// 引擎失败（设备被占用等）同步返回；录音本身在专职线程里跑。
 pub fn start() -> Result<(), String> {
-    let mut guard = RECORDING.lock().expect("asr recording");
+    let mut guard = crate::sync::lock(&RECORDING);
     if guard.is_some() {
         return Err("已在录音中".into());
     }
@@ -190,7 +190,7 @@ fn run_recorder(
     drop(node);
     drop(engine);
 
-    let samples = capture.lock().expect("asr capture").all.clone();
+    let samples = crate::sync::lock(&capture).all.clone();
     let _ = done_tx.send(Ok(if samples.is_empty() {
         None
     } else {
@@ -201,9 +201,7 @@ fn run_recorder(
 /// 借 static 里登记的 started 时间算已录时长（录音线程自身没有登记，
 /// 它只负责收尾，计时口径以 start() 登记的为准）。
 fn recording_started() -> Option<Duration> {
-    RECORDING
-        .lock()
-        .expect("asr recording")
+    crate::sync::lock(&RECORDING)
         .as_ref()
         .map(|r| r.started.elapsed())
 }
@@ -231,23 +229,21 @@ unsafe fn append_pcm_buffer(buf: &AVAudioPCMBuffer, capture: &Mutex<Capture>) {
 }
 
 pub fn is_recording() -> bool {
-    RECORDING.lock().expect("asr recording").is_some()
+    crate::sync::lock(&RECORDING).is_some()
 }
 
 pub fn elapsed() -> Option<Duration> {
-    RECORDING
-        .lock()
-        .expect("asr recording")
+    crate::sync::lock(&RECORDING)
         .as_ref()
         .map(|r| r.started.elapsed())
 }
 
 /// 取走自上次调用以来新产生的 16kHz 样本（流式通道喂 CLI 用）；录音继续。
 pub fn drain_pending() -> Vec<f32> {
-    let guard = RECORDING.lock().expect("asr recording");
+    let guard = crate::sync::lock(&RECORDING);
     match guard.as_ref() {
         Some(rec) => {
-            let mut cap = rec.capture.lock().expect("asr capture");
+            let mut cap = crate::sync::lock(&rec.capture);
             std::mem::take(&mut cap.stream)
         }
         None => Vec::new(),
@@ -257,9 +253,7 @@ pub fn drain_pending() -> Vec<f32> {
 /// 停止录音并返回全程 16kHz 单声道 f32 样本（一段都没录到时为 None）。
 /// 幂等边界：未在录音时报错；重复调用第二次会因会话已摘除而报错。
 pub fn stop_and_collect() -> Result<Option<Vec<f32>>, String> {
-    let rec = RECORDING
-        .lock()
-        .expect("asr recording")
+    let rec = crate::sync::lock(&RECORDING)
         .take()
         .ok_or_else(|| "没有进行中的录音".to_string())?;
     let done = rec.done_rx.ok_or_else(|| "录音已在收尾".to_string())?;

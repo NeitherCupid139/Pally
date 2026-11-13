@@ -1100,7 +1100,7 @@ impl NativeComponent for PallyBridge {
                     return;
                 }
                 // 先占位：stop 若先到（极端快），按文件路径收尾，不留孤儿。
-                *VOICE.lock().expect("voice state") = Some(VoiceState::default());
+                *crate::sync::lock(&VOICE) = Some(VoiceState::default());
                 let ctx = self.ctx.clone();
                 std::thread::spawn(move || {
                     let ep = ipc::Endpoint::discover().ok();
@@ -1129,7 +1129,7 @@ impl NativeComponent for PallyBridge {
                             }
                         }
                     }
-                    *VOICE.lock().expect("voice state") = Some(VoiceState {
+                    *crate::sync::lock(&VOICE) = Some(VoiceState {
                         session_id: session_id.clone(),
                     });
                     // 泵：~100ms 一批喂增量；录音满 60s 自动收尾。
@@ -1161,8 +1161,7 @@ impl NativeComponent for PallyBridge {
                             {
                                 // 流断了：降级为「录完再转」，别让录音白录。
                                 streaming = false;
-                                *VOICE.lock().expect("voice state") =
-                                    Some(VoiceState { session_id: None });
+                                *crate::sync::lock(&VOICE) = Some(VoiceState { session_id: None });
                             }
                         }
                     }
@@ -1205,7 +1204,7 @@ fn b64_samples(samples: &[f32]) -> String {
 /// 流式会话：补发残余样本再 finish；否则整段 `/v1/asr/transcribe`。
 /// 两者的错误都如实放进 `error`（不静默降级重试）。
 fn voice_stop_sequence() -> serde_json::Value {
-    let state = VOICE.lock().expect("voice state").take();
+    let state = crate::sync::lock(&VOICE).take();
     let mut payload = json!({ "ok": false, "phase": "stop" });
     let samples = match crate::asr::stop_and_collect() {
         Ok(s) => s,

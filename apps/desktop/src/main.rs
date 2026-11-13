@@ -25,6 +25,9 @@ mod packages;
 mod panels;
 mod pip;
 mod tray;
+// 宿主 glue 两件底：panic 兜底（`crash.rs`）与不中毒的锁（`sync.rs`）。
+mod crash;
+mod sync;
 // 宿主侧 HTML 预览（原生 WKWebView）：模块只有「请宿主预览这个文件」的意图
 // （`bridge.rs` 的 `previewArtifact`），不授予 `webview` 能力。
 mod preview;
@@ -150,6 +153,8 @@ pub(crate) fn show_main_window(mtm: MainThreadMarker) {
 }
 
 fn main() -> std::process::ExitCode {
+    // 先装 panic 兜底：宿主 glue 的 panic 会 abort，早装早留日志（含下方各步）。
+    crash::install_hook();
     // 单实例：第二个 Pally.app 只激活已有实例，不再起第二份桥/轮询/通知。
     let _instance = match instance::acquire() {
         Ok(Some(lock)) => lock,

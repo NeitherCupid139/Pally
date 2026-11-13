@@ -72,6 +72,10 @@ apps/mobile/scripts/drill-signing.sh
 判定：壳窗口正常出现、`observe-bridge.sh --assert` 绿即过；这两行**单独出现**不计入。只有同时出现
 `~/Library/Logs/DiagnosticReports/pally-desktop*` 崩溃报告，或 `log show --predicate 'process == "pally-desktop" AND messageType == fault'` 有输出，才算故障。
 
+壳里 panic（宿主胶水 / 组件回调）无法被 AppKit 捕获，仍会 abort；但 `apps/desktop/src/crash.rs`
+的 panic hook 会在 abort 前把一行摘要（时间 / 线程 / 位置 / 载荷）追加到
+`~/Library/Logs/Pally/crash.log`，stderr 同时打印该路径。排查「启动即退」先看这里。
+
 ---
 
 ## 1. macOS 窗口观感（复验清单）

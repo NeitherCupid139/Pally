@@ -125,7 +125,7 @@ pub fn observe(snapshot: &str) {
         return;
     };
     let (posts, badge, ack) = {
-        let mut st = state().lock().expect("notify state");
+        let mut st = crate::sync::lock(state());
         diff(&mut st, &v)
     };
 

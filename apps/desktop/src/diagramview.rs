@@ -33,7 +33,7 @@ use objc2_web_kit::{
 };
 use serde_json::json;
 
-const COMPONENT_NAME: &str = "PallyDiagram";
+pub(crate) const COMPONENT_NAME: &str = "PallyDiagram";
 const MESSAGE_HANDLER: &str = "pally";
 
 /// 页面资源放 src/mermaid_page/：apps/desktop/assets/ 是 build.rs 的生成目录
