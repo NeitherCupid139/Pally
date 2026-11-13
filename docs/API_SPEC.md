@@ -835,6 +835,7 @@ CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息�
 | `connector_oauth_failed` / `connector_oauth_denied` | 400 | 授权页打开失败 / 回调超时 / `state` 不匹配 / 用户拒绝 | 服务错误文本 |
 | `connector_email_required` / `connector_password_required` / `connector_auth_required` | 400 | 第三方连接缺字段 | 见消息 |
 | `connector_timeout` | 502 | 读邮箱超时 | `读取邮箱超时` |
+| `internal` | 500 | 未归类的运行时错误（`?` 传播的 `Error`，文本为源错误）；**以及 handler panic**——最外层 `catch_panic`（`api/server.rs`）落一条 `error` 日志后回这个信封，不再让客户端只见连接被掐断 | 源错误文本 / `内部错误` |
 
 > 框架级错误（axum 的缺 JSON body、非法 JSON、方法/路径不匹配）**不经过**上述信封，返回 axum 默认响应（缺必填字段为 `422`，响应体是纯文本）。客户端应把「非 `application/json` 或非 `status` 字段」视为传输层错误单独处理。
 

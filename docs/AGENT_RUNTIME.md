@@ -590,6 +590,12 @@ provider 选择、转写与流式会话都在 CLI（`apps/cli/src/asr/`）。本
 
 `save_model_selection` 只改写 `model_provider` / `model_id` / `model_base_url` 三行，其余行（含注释）原样保留；密钥不会写进 `config.toml`。
 
+**常驻循环的 panic 口径**：`proactive` 轮询、`browser::watch`、`desktop::watch` 每轮各套一层 `util::fenced`
+（`catch_unwind`）——单轮 panic 记一条 `error` 后继续下一轮（睡在闸门外，不空转刷日志）。此前这些循环跑在
+`tokio::spawn` 里，一轮 panic 只杀掉任务本身，用户看到的是「观察面自己没了」而日志里什么都没有。锁的取用
+统一走 `util::lock`：中毒也接着用（锁后是普通 map / 计数器 / 标志位），不让一次故障放大成连锁故障。
+API 侧另有一层最外层 `catch_panic`，见 `API_SPEC.md` §7 的 `internal` 行。
+
 ### 11.3 环境变量
 
 `PALLY_DATA_DIR`、`PALLY_WORK_DIR`、`PALLY_MODEL_PROVIDER`、`PALLY_MODEL_ID`、`PALLY_BIND`、`PALLY_MAX_STEPS`、`PALLY_RETENTION_DAYS`、`PALLY_RELAY_URL`；日志过滤用 `PALLY_LOG`。
