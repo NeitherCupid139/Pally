@@ -164,8 +164,8 @@ sequenceDiagram
 | `auth.ticket` | `POST /v1/auth/ticket` | 唯一无鉴权端点；响应附 E2E 根。设备票据与账户登录是两回事（前者只用于接回本机 CLI） |
 | `account.*` | `GET /v1/account/session`、`POST /v1/account/login/start`、`POST /v1/account/login/cancel`、`POST /v1/account/logout` | 账户登录（Better Auth，ADR-0017）。`session` 只回身份事实（`authenticated` / `email` / `name` / `expires_at`），**不含 token**；`login/start` 建本机回环监听并返回 provider 授权页地址，浏览器授权后一次性令牌回到本机，CLI 换会话写 Keychain；`login/cancel` 关掉监听。三者均原生专用；订阅 / 配额不在这一层 |
 | `secret.*` | `GET /v1/secret/status`、`POST /v1/secret/set`、`POST /v1/secret/clear` | 永不回明文；`set` / `clear` 原生专用 |
-| `model.import.*` | `GET /v1/model/import/scan`、`POST /v1/model/import/apply` | 两个端点都原生专用；`scan` 结果不含密钥。`apply` **总是建档**（`model_profiles` 行 + 具名 Key 条目 `model-api-key:<profile_id>`），`set_default` 缺省 `true` 时再切全局默认（写 config.toml 三行 + 运行时覆盖）；`false` 只建档不动全局（契约保留；当前 UI 无此分支入口——面板只做指派，导入走引导流程或 CLI） |
-| `model.profiles` | `GET /v1/model/profiles` | 全局默认 + 各助理可指派的模型 Profile 清单：`{ default: { provider, id, base_url }, profiles: [{ id, provider, model, base_url, label, created_at }] }`；**均不含密钥**（Key 在 Keychain 具名条目）。需鉴权、不强制原生专用（读的是自己实例的建档，非他人配置）。指派不落本端点——壳侧 Bot 存 profile id，任务创建时经 `task.create` / `task.run` / `task.chat` 的 `model_profile` 字段钉扎到任务行；续跑沿用，改指派只影响之后的对话 |
+| `model.import.*` | `GET /v1/model/import/scan`、`POST /v1/model/import/apply` | 两个端点都原生专用；`scan` 结果不含密钥。`apply` **总是建档**（`model_profiles` 行 + 具名 Key 条目 `model-api-key:<profile_id>`，`context_window` 随来源迁移），`set_default` 缺省 `true` 时再切全局默认（写 config.toml 三行 + 运行时覆盖）；`false` 只建档不动全局（契约保留；当前 UI 无此分支入口——面板只做指派，导入走引导流程或 CLI） |
+| `model.profiles` | `GET /v1/model/profiles` | 全局默认 + 各助理可指派的模型 Profile 清单：`{ default: { provider, id, base_url }, profiles: [{ id, provider, model, base_url, label, context_window, created_at }] }`；`context_window` 是导入时从来源配置迁来的真实窗口（未知 = `null`）；**均不含密钥**（Key 在 Keychain 具名条目）。需鉴权、不强制原生专用（读的是自己实例的建档，非他人配置）。指派不落本端点——壳侧 Bot 存 profile id，任务创建时经 `task.create` / `task.run` / `task.chat` 的 `model_profile` 字段钉扎到任务行；续跑沿用，改指派只影响之后的对话 |
 | `soul` | `GET /v1/soul?bot=<id>`、`POST /v1/soul/set` | 助理 Soul 人格底稿（P1.26）：读回 `{ bot, content: string \| null }`；`set` 全文覆盖、空串清空。需鉴权、不强制原生专用。模型的自我追加走任务内 `soul_note` 工具，不经本端点；run 时按任务标题前缀注入「## 你的 Soul」段（详见 §6.3.7a-2） |
 | `audit.*` | `GET /v1/audit/list` | 只读，按任务内 `seq` 升序 |
 | `sync.*` | `GET /v1/sync/events`（返回 `after` / `next_position` / 每事件 `position`）、`GET /v1/sync/latest`（最新 `event_id`，**探测用**）、`POST /v1/sync/ack`（ack 的是**全局 `position`**，兼容旧字段名 `seq`） | 游标是全局位置而非任务内 `seq`；`latest` 用于「没变就不重拉」的轻量探测（`events?limit=1` 给的是最旧一条） |
@@ -487,11 +487,13 @@ CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息�
 { "status": "ok", "schema_version": 1, "data": [
   { "id": "codex:openai", "source": "codex", "provider": "openai",
     "api": "openai-compatible", "base_url": "https://api.openai.com/v1",
-    "model": "gpt-5", "model_label": "OpenAI（官方档）", "has_key": true } ] }
+    "model": "gpt-5", "model_label": "OpenAI（官方档）",
+    "context_window": 1000000, "has_key": true } ] }
 ```
 
 - `id` 形如 `"{source}:{provider_id}"`，`apply` 时用它回查。
 - `source` ∈ `pi|opencode|codex`；`api` ∈ `anthropic|openai-compatible`。
+- `context_window` = 来源配置里的真实窗口（pi `contextWindow` / OpenCode `limit.context` / Codex `model_context_window`）；来源没给则为 `null`，不猜。`apply` 时随 profile 落库（v28），每次调用据此记账与压缩。
 
 `POST /v1/model/import/apply`（需鉴权 **+ 原生专用**）——应用一条导入：**总是建档**（`model_profiles` 表 upsert 一行 + 密钥写 Keychain 具名条目 `model-api-key:<id>`），`set_default` 缺省 `true` 时再做原有全局切换：从来源**重读密钥**直写主 Key 槽 + 更新 `config.toml` 三行 + 设置运行时覆盖（免重启）。`set_default: false` 只建档不动全局（契约保留；当前 UI 入口已撤——面板只做指派，导入走引导流程第 4 步或 CLI）。响应 `data = ModelImported`：
 
@@ -514,7 +516,7 @@ CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息�
   "profiles": [
     { "id": "codex:openai", "provider": "openai-compatible", "model": "gpt-5",
       "base_url": "https://api.openai.com/v1", "label": "OpenAI（官方档）",
-      "created_at": 1761000000000 } ] } }
+      "context_window": 1000000, "created_at": 1761000000000 } ] } }
 ```
 
 指派关系不在本端点：壳侧 Bot 存 profile id；任务创建时经 `task.create` / `task.run` / `task.chat` 请求体的可选 `model_profile` 字段钉扎到任务行（`tasks.model_profile`，v19），`run_task` / `continue_task`（含排队消息递归续跑）按它解析——profile 不存在或缺 Key 显式失败、**不静默回落默认**。未指派（缺省/`null`）走全局默认，解析路径与历史版本零差异。
@@ -610,16 +612,16 @@ CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息�
 
 只含数字与模型标识，不含提示词/正文；按 `cost_usd` 降序。
 
-`GET /v1/usage/daily?days=<n>&bot=<id>`（需鉴权）——按**本地自然日**聚合（含今天；`days` 缺省 105 = 15 周，钳到 `1..=3650`；窗口起点对齐本地 0 点）。`bot` 给定时只算标题以 `bot:<id>:` 开头的任务，缺省 = 全部任务。响应：
+`GET /v1/usage/daily?days=<n>&bot=<id>`（需鉴权）——按**本地自然日**聚合（含今天；`days` 缺省 105 = 15 周，钳到 `1..=3650`；窗口起点对齐本地 0 点）。`bot` 给定时统计标题以 `bot:<id>:` 开头的任务，**加上该助理前台聊天回合的 `chat:<id>` 伪 task id**（正常对话没有后台任务行，只按标题过滤会漏掉聊天）；缺省 = 全部任务。响应：
 
 ```json
 { "status": "ok", "schema_version": 1, "data": { "days": 105, "bot": "default", "daily": [
   { "date": "2026-11-10", "calls": 3, "tokens": 1500, "cost_usd": 0.015 } ],
-  "context": { "tokens": 12345, "model": "glm-4.6", "updated_at": 1762700000000,
-               "recent": [9100, 10400, 12345] } } }
+  "context": { "tokens": 12345, "model": "glm-4.6", "window": 200000,
+               "updated_at": 1762700000000, "recent": [9100, 10400, 12345] } } }
 ```
 
-`date` 是本地时区的 `YYYY-MM-DD`，升序；**没有调用的日子不出行**（消费方自行补零）。只含数字，不含提示词/正文、不含模型标识。`context`（v1 加法）= 最近一次调用的上下文占用（`input + cache_read + cache_write`，即该次调用时对话已占用的上下文）与最近 12 次走势（`recent` 旧 → 新，末位 = 当前值）；没有调用记录 = `null`。会话页灵动岛的用量与上下文（上下文 / Token / 活跃度三档，上下文档用点阵计量）吃这个端点（宿主桥按需拉取，不进周期快照）。
+`date` 是本地时区的 `YYYY-MM-DD`，升序；**没有调用的日子不出行**（消费方自行补零）。只含数字，不含提示词/正文、不含模型标识。`context`（v1 加法）= 最近一次调用的上下文占用（`input + cache_read + cache_write`，即该次调用时对话已占用的上下文）、该次模型的真实上下文窗口（`window`，token；v27 起随用量行落库，来源为模型导入时迁来的窗口（pi `contextWindow` / OpenCode `limit.context` / Codex `model_context_window`，v28 落 `model_profiles`），老记录 / 未知 = `null`，消费方回落 128K）与最近 12 次走势（`recent` 旧 → 新，末位 = 当前值）；没有调用记录 = `null`。会话页灵动岛的用量与上下文（上下文 / Token / 活跃度三档，上下文档用点阵计量）吃这个端点（宿主桥按需拉取，不进周期快照）。
 
 `GET /v1/browser/status`（需鉴权）——本机是否装了 agent-browser（ADR-0029）：`{ "installed": true, "version": "…" }`（`--version` 探测，3s 超时；未装 `{ "installed": false, "version": null }`）。设置页「浏览器」启用块吃这份。
 

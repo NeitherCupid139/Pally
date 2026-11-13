@@ -240,7 +240,42 @@ impl Runtime {
             } else {
                 Some(self.config.model_base_url.clone())
             },
+            // 全局默认没有单独的窗口行；model_source_for 会按同一 provider/model
+            // 的导入档案补上（导入时随模型数据迁来）。
+            context_window: None,
         }
+    }
+
+    /// 全局默认对应的导入档案窗口：config 里的 provider/model/base_url 与
+    /// `model_profiles` 行天然同源（导入时同时写两处），按它回查即可。
+    fn window_for_selection(&self, sel: &crate::model::ModelSelection) -> Option<u64> {
+        let profiles = self.store.list_model_profiles().ok()?;
+        let p = profiles
+            .iter()
+            .find(|p| p.provider == sel.provider && p.model == sel.id && p.base_url == sel.base_url)
+            // config.toml 手改过的端点只差尾斜杠时仍认同一条建档。
+            .or_else(|| {
+                profiles
+                    .iter()
+                    .find(|p| p.provider == sel.provider && p.model == sel.id)
+            })?;
+        let known = p
+            .context_window
+            .and_then(|w| u64::try_from(w).ok())
+            .filter(|w| *w > 0);
+        let window = known.or_else(|| {
+            // 老档（v28 之前导入）第一次解析时回查来源配置并回填，之后直接用库里值。
+            let derived = crate::model::import::context_window_for_profile(&p.id)?;
+            if let Ok(w) = i64::try_from(derived) {
+                let _ = self.store.set_model_profile_context_window(&p.id, w);
+            }
+            Some(derived)
+        })?;
+        // 同一模型的老用量行还没有窗口：补上，重启后不先显示一次 128K。
+        if let Ok(w) = i64::try_from(window) {
+            let _ = self.store.backfill_usage_context_window(&p.model, w);
+        }
+        Some(window)
     }
 
     /// 任务级模型来源：`profile = None` 走全局默认（config.toml / 运行时覆盖 +
@@ -254,21 +289,41 @@ impl Runtime {
         profile: Option<&str>,
     ) -> Result<(crate::model::ModelSelection, SecretStore)> {
         match profile {
-            None => Ok((
-                self.model_selection(),
-                SecretStore::open(SecretKind::ModelApiKey)?,
-            )),
+            None => {
+                let mut sel = self.model_selection();
+                if sel.context_window.is_none() {
+                    sel.context_window = self.window_for_selection(&sel);
+                }
+                Ok((sel, SecretStore::open(SecretKind::ModelApiKey)?))
+            }
             Some(id) => {
                 let p = self
                     .store
                     .get_model_profile(id)?
                     .ok_or_else(|| Error::config(format!("模型 Profile「{id}」不存在")))?;
+                // v28 之前导入的老档没有落库窗口：按 profile id 回查来源配置补上，
+                // 并回填本行（下次直接用，不再读外部配置）。
+                let context_window = p
+                    .context_window
+                    .and_then(|w| u64::try_from(w).ok())
+                    .filter(|w| *w > 0)
+                    .or_else(|| {
+                        let derived = crate::model::import::context_window_for_profile(id)?;
+                        if let Ok(w) = i64::try_from(derived) {
+                            let _ = self.store.set_model_profile_context_window(id, w);
+                        }
+                        Some(derived)
+                    });
+                if let Some(w) = context_window.and_then(|w| i64::try_from(w).ok()) {
+                    let _ = self.store.backfill_usage_context_window(&p.model, w);
+                }
                 let slot = SecretStore::open_named(&format!("model-api-key:{id}"))?;
                 Ok((
                     crate::model::ModelSelection {
                         provider: p.provider,
                         id: p.model,
                         base_url: p.base_url,
+                        context_window,
                     },
                     slot,
                 ))
@@ -318,6 +373,7 @@ impl Runtime {
             provider: crate::model::import::wire_provider(&cand.api).to_string(),
             id: cand.model.clone(),
             base_url: Some(cand.base_url.clone()),
+            context_window: cand.context_window,
         };
         self.store
             .upsert_model_profile(&crate::model::ModelProfile {
@@ -326,6 +382,7 @@ impl Runtime {
                 model: cand.model.clone(),
                 base_url: Some(cand.base_url.clone()),
                 label: cand.model_label.clone(),
+                context_window: cand.context_window.and_then(|w| i64::try_from(w).ok()),
                 created_at: now_ms(),
             })?;
 
@@ -758,11 +815,15 @@ impl Runtime {
             spec.provider = sel.provider;
             spec.id = sel.id;
             spec.base_url = sel.base_url;
+            spec.context_window = sel.context_window;
             match model::resolve(&spec, &store) {
                 Ok(r) => r,
                 Err(e) => return Err(before_loop_fail(self, task_id, e)),
             }
         };
+
+        // 该模型的真实上下文窗口：用量记账与上下文点阵都按它算（不再写死 128K）。
+        let usage_window = crate::engine::context_window_of(&resolved.model);
 
         let tools = self.guarded_toolset_for(task_id, &task.title, task.project_id.as_deref());
 
@@ -806,6 +867,7 @@ impl Runtime {
                     *cache_write,
                     *total,
                     *cost_usd,
+                    usage_window,
                     now_ms(),
                 );
                 // 落库之后再喂插件（ADR-0014）：计费 / 配额只拿数字，不拿正文。
@@ -990,6 +1052,7 @@ impl Runtime {
             prompt: String::new(),
             max_tokens: Some(256),
             temperature: None,
+            context_window: sel.context_window,
         };
         // faux（--offline）或 Key 缺失 = 没有真实模型，直接跳过。
         let Ok(res) = model::resolve(&spec, &self.secrets) else {
@@ -1327,6 +1390,7 @@ impl Runtime {
             prompt: reply.chars().take(800).collect(),
             max_tokens: Some(48),
             temperature: None,
+            context_window: sel.context_window,
         };
         let res = match model::resolve(&spec, &self.secrets) {
             Ok(r) if !r.offline => r,
@@ -1434,6 +1498,7 @@ impl Runtime {
             prompt: message.chars().take(500).collect(),
             max_tokens: Some(64),
             temperature: None,
+            context_window: sel.context_window,
         };
         // faux（--offline serve）或 Key 缺失 = 判定不可用，确定性回落。
         let Ok(res) = model::resolve(&spec, &self.secrets) else {
@@ -1522,6 +1587,10 @@ impl Runtime {
         let step_limit_hit = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let usage_store = self.store.clone();
         let usage_task = task_id.to_string();
+        // 模型在 observer 创建之后才解析：窗口先占位，解析完再写回（用量事件
+        // 只会在 run_continue 开始后到达）。
+        let usage_window = Arc::new(std::sync::atomic::AtomicI64::new(0));
+        let usage_window2 = Arc::clone(&usage_window);
         let steps2 = Arc::clone(&steps);
         let step_signal = signal.clone();
         let limit_flag = Arc::clone(&step_limit_hit);
@@ -1552,6 +1621,7 @@ impl Runtime {
                     *cache_write,
                     *total,
                     *cost_usd,
+                    usage_window2.load(std::sync::atomic::Ordering::Relaxed),
                     now_ms(),
                 );
             }
@@ -1594,11 +1664,18 @@ impl Runtime {
             spec.provider = sel.provider;
             spec.id = sel.id;
             spec.base_url = sel.base_url;
+            spec.context_window = sel.context_window;
             match model::resolve(&spec, &store) {
                 Ok(r) => r,
                 Err(e) => return Err(before_loop_fail(self, task_id, e)),
             }
         };
+
+        // 该模型的真实上下文窗口：压缩与用量记账都按它算。
+        usage_window.store(
+            crate::engine::context_window_of(&resolved.model),
+            std::sync::atomic::Ordering::Relaxed,
+        );
 
         // F：续跑上下文压缩——超窗先摘要再续（faux/离线跳过；失败回落全量）。
         let history = if resolved.offline {
@@ -1608,7 +1685,7 @@ impl Runtime {
                 history,
                 &resolved.provider,
                 &resolved.model,
-                crate::engine::DEFAULT_CONTEXT_WINDOW_TOKENS,
+                crate::engine::context_window_of(&resolved.model),
             )
             .await
         };

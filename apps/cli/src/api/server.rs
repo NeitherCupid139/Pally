@@ -1463,22 +1463,28 @@ async fn usage_daily(
     let since = local_day_start_ms(days - 1);
     let bot = q.bot.filter(|b| !b.is_empty());
     let prefix = bot.as_ref().map(|b| format!("bot:{b}:"));
+    // 前台聊天回合的用量记在 `chat:<bot>`（没有焦点任务时）；只按任务标题前缀
+    // 过滤会把正常对话排除，上下文只剩后台任务的模型与窗口。
+    let chat_task = bot.as_ref().map(|b| format!("chat:{b}"));
     let rows = db({
         let store = st.runtime.store.clone();
         let prefix = prefix.clone();
-        move || store.usage_daily(since, prefix.as_deref())
+        let chat_task = chat_task.clone();
+        move || store.usage_daily(since, prefix.as_deref(), chat_task.as_deref())
     })
     .await?;
     let ctx_rows = db({
         let store = st.runtime.store.clone();
         let prefix = prefix.clone();
-        move || store.usage_context_recent(12, prefix.as_deref())
+        let chat_task = chat_task.clone();
+        move || store.usage_context_recent(12, prefix.as_deref(), chat_task.as_deref())
     })
     .await?;
     let context = ctx_rows.first().map(|latest| {
         serde_json::json!({
             "tokens": latest.context_tokens,
             "model": latest.model,
+            "window": latest.context_window,
             "updated_at": latest.created_at,
             // 旧 → 新，末位即当前值（走势条直接按序画）。
             "recent": ctx_rows
@@ -4102,9 +4108,14 @@ export interface SyncAcked {
  * 模型配置一键导入（原生专用）：
  *   GET  /v1/model/import/scan                 -> ModelImportCandidate[]
  *   POST /v1/model/import/apply { id, set_default? } -> { provider, id, base_url }
+ *        ModelImportCandidate = { id, source, provider, api, base_url, model,
+ *                                 model_label: string | null,
+ *                                 context_window: number | null, has_key }
  * scan 结果不含密钥（只有 has_key）；apply 时密钥直写 Keychain，且总是建档
  * （model_profiles 行 + 命名 Key 条目）；set_default 缺省 true = 同时切全局默认，
  * false 只建档不动全局（单个助理在卡片里导入自己的模型）。
+ * context_window 是来源配置里的真实窗口（pi contextWindow / OpenCode
+ * limit.context / Codex model_context_window）；来源没给 = null，不猜。
  *
  * 跨 agent 扩展导入（原生专用；skill 软链迁移 / MCP 配置合并）：
  *   GET  /v1/import/scan                 -> ExtImportCandidate[]
@@ -4125,7 +4136,8 @@ export interface SyncAcked {
  *   GET  /v1/model/profiles                    -> { default: { provider, id, base_url },
  *                                                 profiles: ModelProfile[] }
  *        ModelProfile = { id, provider, model, base_url: string | null,
- *                         label: string | null, created_at }
+ *                         label: string | null, context_window: number | null,
+ *                         created_at }
  *        task.create / task.run / task.chat 请求体带 model_profile?: string
  *        在任务创建时钉扎；续跑沿用，改助理的模型只影响之后的对话。
  *
@@ -4146,11 +4158,14 @@ export interface SyncAcked {
  *        UsageSummary = { provider, model, calls, input, output, cache_read,
  *                         cache_write, total, cost_usd }
  *   GET  /v1/usage/daily?days=105&bot=<id> -> { days, bot, daily: UsageDaily[], context }
- *        按本地自然日聚合（含今天；没有调用的日子不出行）；bot 缺省 = 全部任务
+ *        按本地自然日聚合（含今天；没有调用的日子不出行）；bot 缺省 = 全部任务，
+ *        给定时含 bot:<id>: 任务与 chat:<id> 前台聊天回合
  *        UsageDaily   = { date, calls, tokens, cost_usd }
- *        context（v1 加法）= { tokens, model, updated_at, recent: number[] } | null
+ *        context（v1 加法）= { tokens, model, window: number | null,
+ *                              updated_at, recent: number[] } | null
  *        最近一次调用的上下文占用（input+cache_read+cache_write）与最近 12 次
- *        走势（旧 → 新，末位 = 当前值）；没有调用记录 = null
+ *        走势（旧 → 新，末位 = 当前值）；window 是该次模型的真实窗口（未知 = null）；
+ *        没有调用记录 = null
  *
  * 浏览器观察面（ADR-0027；agent-browser 未安装 = sessions 空数组）：
  *   GET  /v1/browser/status                -> { installed, version: string | null }

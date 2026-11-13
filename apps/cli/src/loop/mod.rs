@@ -479,10 +479,19 @@ pub fn estimate_history_tokens(history: &[(String, String)]) -> i64 {
     rpi_harness::compaction::estimate_context_tokens(&msgs).tokens
 }
 
-/// 上下文窗口缺省口径：ModelDescriptor 不带窗口字段，按主流模型下限取 128k；
-/// 超窗模型会误触发一次压缩（结果只是更省，不出错），小窗模型靠
-/// DEFAULT_COMPACTION_SETTINGS 的 16k reserve 兜底。
+/// 上下文窗口缺省口径：模型的 `context_window` 缺失 / 为 0 时按主流模型下限
+/// 取 128k（压缩与上下文点阵都从 [`context_window_of`] 取窗口，不再写死）。
 pub const DEFAULT_CONTEXT_WINDOW_TOKENS: i64 = 128_000;
+
+/// 模型的真实上下文窗口（rpi-ai `Model::context_window`）；未知 / 0 时回落
+/// [`DEFAULT_CONTEXT_WINDOW_TOKENS`]。
+pub fn context_window_of(model: &ModelDescriptor) -> i64 {
+    if model.context_window > 0 {
+        model.context_window as i64
+    } else {
+        DEFAULT_CONTEXT_WINDOW_TOKENS
+    }
+}
 
 /// 续跑前的历史压缩：超过压缩阈值时把较早部分摘要成一段，最近 12 条保留原文。
 /// 判定与 token 估算用 rpi-harness compaction 原语；摘要走 [`complete_once`]。
@@ -1008,6 +1017,16 @@ fn shared_http() -> &'static reqwest::Client {
     })
 }
 
+/// 官方 provider 目录里的窗口（目前只有 Anthropic 内置目录；查不到不猜）。
+fn catalog_context_window(provider_name: &str, model_id: &str) -> Option<u64> {
+    match provider_name {
+        "anthropic" => rpi_ai::providers::anthropic::models::get_model(model_id)
+            .map(|m| m.context_window)
+            .filter(|w| *w > 0),
+        _ => None,
+    }
+}
+
 /// 按 provider 名构造真实 provider（需要 API Key）。
 ///
 /// **只允许本模块**接触 `rpi_ai::providers::*` 的具体实现（ADR-0006 隔离要求）。
@@ -1035,13 +1054,19 @@ pub fn provider_from_spec(
         .base_url
         .clone()
         .unwrap_or_else(|| default_base.to_string());
-    let model = spec.apply(rpi_ai::Model::new(
+    let mut model = spec.apply(rpi_ai::Model::new(
         model_id.to_string(),
         model_id.to_string(),
         api,
         provider_name.to_string(),
         base,
     ));
+    // 导入来源没带窗口时，官方目录里能查到的模型仍用真实窗口（不写死 128K）。
+    if spec.context_window.is_none() {
+        if let Some(w) = catalog_context_window(provider_name, model_id) {
+            model.context_window = w;
+        }
+    }
 
     let provider: ModelProvider = match provider_name {
         "anthropic" => Arc::new(
@@ -1102,6 +1127,27 @@ mod compaction_tests {
         let big = estimate_history_tokens(&filler(40));
         assert!(small > 0);
         assert!(big > small * 2);
+    }
+
+    #[test]
+    fn provider_keeps_imported_context_window() {
+        let spec = ModelSpec {
+            provider: "openai-compatible".into(),
+            id: "big-model".into(),
+            base_url: Some("https://gw.example/v1".into()),
+            prompt: String::new(),
+            max_tokens: None,
+            temperature: None,
+            context_window: Some(1_000_000),
+        };
+        let provider = provider_from_spec("openai-compatible", "big-model", "k".into(), &spec)
+            .expect("provider");
+        let model = provider
+            .models()
+            .iter()
+            .find(|m| m.id == "big-model")
+            .expect("model");
+        assert_eq!(model.context_window, 1_000_000);
     }
 
     #[tokio::test]

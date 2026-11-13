@@ -440,6 +440,18 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE tasks ADD COLUMN project_id TEXT;
     CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id, created_at DESC);
     "#,
+    // v27：每次调用所用模型的真实上下文窗口。会话页的上下文点阵不能再把
+    // 「一窗」写死成 128K——rpi-ai 的 Model 自带 context_window（200K / 1M…），
+    // 记账时一并落库；v27 之前的老行没有这一列（NULL），展示侧回落缺省口径。
+    r#"
+    ALTER TABLE usage_records ADD COLUMN context_window INTEGER;
+    "#,
+    // v28：模型 Profile 的真实上下文窗口（导入时随模型数据迁来：pi
+    // `contextWindow` / OpenCode `limit.context` / Codex `model_context_window`）。
+    // NULL = 导入来源没给，别拿 128K 冒充用户模型；展示侧只在未知时回落。
+    r#"
+    ALTER TABLE model_profiles ADD COLUMN context_window INTEGER;
+    "#,
 ];
 
 /// `tasks` 行的 SELECT 列序。**唯一真源**：`task_from_row` 按位置取值，
@@ -827,6 +839,8 @@ pub struct UsageContextRow {
     pub context_tokens: i64,
     pub model: String,
     pub created_at: i64,
+    /// 该次调用所用模型的真实上下文窗口（v27）；老行 = None。
+    pub context_window: Option<i64>,
 }
 
 /// 一条长期记忆（v21 `memories` 行）。用户级，跨助理共享；内容是模型主动
@@ -2387,14 +2401,15 @@ impl Store {
         cache_write: i64,
         total: i64,
         cost_usd: f64,
+        context_window: i64,
         now_ms: i64,
     ) -> Result<()> {
         self.with(|conn| {
             conn.execute(
                 "INSERT INTO usage_records
                  (id,task_id,created_at,provider,model,input_tokens,output_tokens,
-                  cache_read,cache_write,total_tokens,cost_usd)
-                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+                  cache_read,cache_write,total_tokens,cost_usd,context_window)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
                 params![
                     uuid::Uuid::now_v7().to_string(),
                     task_id,
@@ -2406,7 +2421,12 @@ impl Store {
                     cache_read,
                     cache_write,
                     total,
-                    cost_usd
+                    cost_usd,
+                    if context_window > 0 {
+                        Some(context_window)
+                    } else {
+                        None
+                    }
                 ],
             )?;
             Ok(())
@@ -2443,12 +2463,15 @@ impl Store {
     }
 
     /// 用量按本地自然日聚合，`since_ms` 之后，日期升序。`title_prefix` 给定时
-    /// 只算标题以它开头的任务（助理归属 = `bot:<id>:` 前缀）；前缀比较用
-    /// `substr` 而不是 `LIKE`——助理 id 里的 `%` / `_` 不该被当成通配符。
+    /// 只算标题以它开头的任务（助理归属 = `bot:<id>:` 前缀）；`chat_task`（如
+    /// `chat:<bot>`）是该助理前台聊天回合的伪 task id，一并计入——正常对话
+    /// 没有后台任务行，不带上它，助理的用量与上下文会只剩后台任务。前缀比较
+    /// 用 `substr` 而不是 `LIKE`——助理 id 里的 `%` / `_` 不该被当成通配符。
     pub fn usage_daily(
         &self,
         since_ms: i64,
         title_prefix: Option<&str>,
+        chat_task: Option<&str>,
     ) -> Result<Vec<UsageDaily>> {
         self.with(|conn| {
             let mut stmt = conn.prepare(
@@ -2457,11 +2480,12 @@ impl Store {
                  FROM usage_records u
                  LEFT JOIN tasks t ON t.id = u.task_id
                  WHERE u.created_at >= ?1
-                   AND (?2 IS NULL OR substr(t.title, 1, length(?2)) = ?2)
+                   AND (?2 IS NULL OR substr(t.title, 1, length(?2)) = ?2
+                        OR (?3 IS NOT NULL AND u.task_id = ?3))
                  GROUP BY day ORDER BY day ASC",
             )?;
             let rows = stmt
-                .query_map(params![since_ms, title_prefix], |r| {
+                .query_map(params![since_ms, title_prefix, chat_task], |r| {
                     Ok(UsageDaily {
                         date: r.get(0)?,
                         calls: r.get::<_, i64>(1)? as u64,
@@ -2481,21 +2505,25 @@ impl Store {
         &self,
         limit: u32,
         title_prefix: Option<&str>,
+        chat_task: Option<&str>,
     ) -> Result<Vec<UsageContextRow>> {
         self.with(|conn| {
             let mut stmt = conn.prepare(
-                "SELECT u.input_tokens + u.cache_read + u.cache_write, u.model, u.created_at
+                "SELECT u.input_tokens + u.cache_read + u.cache_write, u.model, u.created_at,
+                        u.context_window
                  FROM usage_records u
                  LEFT JOIN tasks t ON t.id = u.task_id
-                 WHERE (?2 IS NULL OR substr(t.title, 1, length(?2)) = ?2)
+                 WHERE (?2 IS NULL OR substr(t.title, 1, length(?2)) = ?2
+                        OR (?3 IS NOT NULL AND u.task_id = ?3))
                  ORDER BY u.created_at DESC LIMIT ?1",
             )?;
             let rows = stmt
-                .query_map(params![limit, title_prefix], |r| {
+                .query_map(params![limit, title_prefix, chat_task], |r| {
                     Ok(UsageContextRow {
                         context_tokens: r.get(0)?,
                         model: r.get(1)?,
                         created_at: r.get(2)?,
+                        context_window: r.get(3)?,
                     })
                 })?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -2879,14 +2907,48 @@ impl Store {
     pub fn upsert_model_profile(&self, p: &crate::model::ModelProfile) -> Result<()> {
         self.with(|conn| {
             conn.execute(
-                "INSERT INTO model_profiles (id,provider,model,base_url,label,created_at)
-                 VALUES (?1,?2,?3,?4,?5,?6)
+                "INSERT INTO model_profiles (id,provider,model,base_url,label,context_window,created_at)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7)
                  ON CONFLICT(id) DO UPDATE SET
                      provider=excluded.provider,
                      model=excluded.model,
                      base_url=excluded.base_url,
-                     label=excluded.label",
-                params![p.id, p.provider, p.model, p.base_url, p.label, p.created_at],
+                     label=excluded.label,
+                     context_window=COALESCE(excluded.context_window, model_profiles.context_window)",
+                params![
+                    p.id,
+                    p.provider,
+                    p.model,
+                    p.base_url,
+                    p.label,
+                    p.context_window,
+                    p.created_at
+                ],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// 回填/更新一条 Profile 的真实上下文窗口（v28；导入时来源没给、后来从
+    /// 来源配置回查到的场景）。只写这一列，不碰 provider/model/端点。
+    pub fn set_model_profile_context_window(&self, id: &str, context_window: i64) -> Result<()> {
+        self.with(|conn| {
+            conn.execute(
+                "UPDATE model_profiles SET context_window = ?1 WHERE id = ?2",
+                params![context_window, id],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// 把已知窗口回填到同一模型的老用量行（v27 之前的行 / 导入前记录）。
+    /// 只补 `NULL`，不覆盖已有值；模型 id 相同即同一窗口口径。
+    pub fn backfill_usage_context_window(&self, model: &str, context_window: i64) -> Result<()> {
+        self.with(|conn| {
+            conn.execute(
+                "UPDATE usage_records SET context_window = ?1
+                 WHERE model = ?2 AND context_window IS NULL",
+                params![context_window, model],
             )?;
             Ok(())
         })
@@ -2896,7 +2958,7 @@ impl Store {
     pub fn list_model_profiles(&self) -> Result<Vec<crate::model::ModelProfile>> {
         self.with(|conn| {
             let mut stmt = conn.prepare(
-                "SELECT id,provider,model,base_url,label,created_at
+                "SELECT id,provider,model,base_url,label,context_window,created_at
                  FROM model_profiles ORDER BY created_at DESC",
             )?;
             let rows = stmt
@@ -2907,7 +2969,8 @@ impl Store {
                         model: r.get(2)?,
                         base_url: r.get(3)?,
                         label: r.get(4)?,
-                        created_at: r.get(5)?,
+                        context_window: r.get(5)?,
+                        created_at: r.get(6)?,
                     })
                 })?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -2919,7 +2982,7 @@ impl Store {
     pub fn get_model_profile(&self, id: &str) -> Result<Option<crate::model::ModelProfile>> {
         self.with(|conn| {
             conn.query_row(
-                "SELECT id,provider,model,base_url,label,created_at
+                "SELECT id,provider,model,base_url,label,context_window,created_at
                  FROM model_profiles WHERE id = ?1",
                 params![id],
                 |r| {
@@ -2929,7 +2992,8 @@ impl Store {
                         model: r.get(2)?,
                         base_url: r.get(3)?,
                         label: r.get(4)?,
-                        created_at: r.get(5)?,
+                        context_window: r.get(5)?,
+                        created_at: r.get(6)?,
                     })
                 },
             )
@@ -3606,8 +3670,136 @@ mod device_tests {
 }
 
 #[cfg(test)]
+mod model_profile_tests {
+    use super::*;
+
+    #[test]
+    fn model_profile_round_trips_imported_context_window() {
+        let store = Store::in_memory().expect("memory store");
+        store
+            .upsert_model_profile(&crate::model::ModelProfile {
+                id: "pi:big".into(),
+                provider: "openai-compatible".into(),
+                model: "big-model".into(),
+                base_url: Some("https://gw.example/v1".into()),
+                label: Some("Big".into()),
+                context_window: Some(1_000_000),
+                created_at: 1_700_000_000_000,
+            })
+            .expect("upsert");
+
+        let listed = store.list_model_profiles().expect("list");
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].context_window, Some(1_000_000));
+        assert_eq!(
+            store
+                .get_model_profile("pi:big")
+                .expect("get")
+                .expect("row")
+                .context_window,
+            Some(1_000_000)
+        );
+    }
+
+    #[test]
+    fn reimport_without_window_keeps_known_window() {
+        let store = Store::in_memory().expect("memory store");
+        let mut p = crate::model::ModelProfile {
+            id: "pi:big".into(),
+            provider: "openai-compatible".into(),
+            model: "big-model".into(),
+            base_url: None,
+            label: None,
+            context_window: Some(1_000_000),
+            created_at: 1,
+        };
+        store.upsert_model_profile(&p).expect("first");
+        p.context_window = None;
+        store.upsert_model_profile(&p).expect("second");
+        assert_eq!(
+            store
+                .get_model_profile("pi:big")
+                .expect("get")
+                .expect("row")
+                .context_window,
+            Some(1_000_000)
+        );
+    }
+}
+
+#[cfg(test)]
 mod usage_tests {
     use super::*;
+
+    #[test]
+    fn chat_pseudo_task_is_counted_for_its_bot() {
+        let store = Store::in_memory().expect("memory store");
+        store
+            .record_usage(
+                "chat:b1",
+                "openai-compatible",
+                "big-model",
+                900_000,
+                100,
+                0,
+                0,
+                900_100,
+                0.01,
+                1_000_000,
+                1_700_000_000_000,
+            )
+            .expect("usage");
+        // 不带 chat 伪 id：只按任务标题前缀，聊天行不应混进来。
+        assert!(store
+            .usage_context_recent(12, Some("bot:b1:"), None)
+            .expect("ctx")
+            .is_empty());
+        let ctx = store
+            .usage_context_recent(12, Some("bot:b1:"), Some("chat:b1"))
+            .expect("ctx");
+        assert_eq!(ctx.len(), 1);
+        assert_eq!(ctx[0].context_window, Some(1_000_000));
+        let daily = store
+            .usage_daily(0, Some("bot:b1:"), Some("chat:b1"))
+            .expect("daily");
+        assert_eq!(daily.iter().map(|d| d.calls).sum::<u64>(), 1);
+    }
+
+    #[test]
+    fn backfill_fills_only_missing_windows_for_the_model() {
+        let store = Store::in_memory().expect("memory store");
+        for (model, window, at) in [
+            ("big-model", 0, 1_700_000_000_000),
+            ("other-model", 0, 1_700_000_001_000),
+        ] {
+            store
+                .record_usage(
+                    "chat:b1",
+                    "openai-compatible",
+                    model,
+                    100,
+                    10,
+                    0,
+                    0,
+                    110,
+                    0.0,
+                    window,
+                    at,
+                )
+                .expect("usage");
+        }
+        store
+            .backfill_usage_context_window("big-model", 1_000_000)
+            .expect("backfill");
+        let rows = store.usage_context_recent(12, None, None).expect("ctx");
+        assert_eq!(rows.len(), 2);
+        assert!(rows
+            .iter()
+            .any(|r| r.model == "big-model" && r.context_window == Some(1_000_000)));
+        assert!(rows
+            .iter()
+            .any(|r| r.model == "other-model" && r.context_window.is_none()));
+    }
 
     #[test]
     fn usage_summary_aggregates_by_model_and_since() {
@@ -3624,6 +3816,7 @@ mod usage_tests {
                 0,
                 150,
                 0.0015,
+                200_000,
                 now,
             )
             .expect("u1");
@@ -3638,6 +3831,7 @@ mod usage_tests {
                 0,
                 300,
                 0.003,
+                200_000,
                 now - 1000,
             )
             .expect("u2");
@@ -3652,6 +3846,7 @@ mod usage_tests {
                 0,
                 10,
                 0.0,
+                0,
                 now - 2_000_000_000,
             )
             .expect("u3");
@@ -3675,6 +3870,17 @@ mod usage_tests {
         assert_eq!(all.len(), 2);
         assert_eq!(all[0].provider, "anthropic");
         assert_eq!(all[1].provider, "faux");
+
+        // 上下文快照带该次模型的真实窗口；窗口未知（0）落 NULL，展示侧回落缺省。
+        let ctx = store.usage_context_recent(12, None, None).expect("ctx");
+        assert_eq!(ctx.len(), 3);
+        assert_eq!(ctx[0].context_window, Some(200_000));
+        assert_eq!(
+            ctx.iter()
+                .find(|r| r.model == "faux-1")
+                .and_then(|r| r.context_window),
+            None
+        );
     }
 }
 
@@ -3884,7 +4090,7 @@ mod port_tests {
             "{}",
         )
         .expect("inbox");
-        src.record_usage("t1", "faux", "faux", 10, 20, 0, 0, 30, 0.0, 1_000)
+        src.record_usage("t1", "faux", "faux", 10, 20, 0, 0, 30, 0.0, 0, 1_000)
             .expect("usage");
 
         let snap = src.export_data().expect("export");

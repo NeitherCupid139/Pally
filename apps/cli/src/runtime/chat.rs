@@ -680,6 +680,7 @@ async fn chat_turn(rt: &Arc<Runtime>, bot: &str, trigger: ChatTrigger) -> Result
         spec.provider = sel.provider;
         spec.id = sel.id;
         spec.base_url = sel.base_url;
+        spec.context_window = sel.context_window;
         if offline {
             spec.provider = "faux".into();
             spec.id = "faux".into();
@@ -688,6 +689,9 @@ async fn chat_turn(rt: &Arc<Runtime>, bot: &str, trigger: ChatTrigger) -> Result
             model::resolve(&spec, &key_store)?
         }
     };
+
+    // 该次回合所用模型的真实上下文窗口：用量记账与点阵口径都按它算。
+    let usage_window = crate::engine::context_window_of(&resolved.model);
 
     let mut tools: Vec<Arc<dyn crate::engine::ToolRunner>> = Vec::new();
     if focus_alive {
@@ -749,6 +753,7 @@ async fn chat_turn(rt: &Arc<Runtime>, bot: &str, trigger: ChatTrigger) -> Result
                 cache_write,
                 total,
                 cost_usd,
+                usage_window,
                 now_ms(),
             );
         }

@@ -38,6 +38,9 @@ pub struct ImportCandidate {
     /// 该来源的默认模型 id。
     pub model: String,
     pub model_label: Option<String>,
+    /// 来源配置里的真实上下文窗口（pi `contextWindow` / OpenCode `limit.context` /
+    /// Codex `model_context_window`）；None = 来源没给，不猜。
+    pub context_window: Option<u64>,
     /// 密钥是否可取（apply 时才会真正读）。
     pub has_key: bool,
 }
@@ -71,6 +74,78 @@ fn is_secretish(s: &str) -> bool {
     !s.trim().is_empty()
 }
 
+/// pi `models.json`：模型数组里按 id 找 `contextWindow`；`modelOverrides` 优先于
+/// 默认值。只有一个模型时允许按「这个 provider 的唯一模型」取（导入候选的
+/// `model` 在非默认 provider 上是展示名，不一定是模型 id）。
+fn pi_context_window(p: &serde_json::Value, model_id: &str) -> Option<u64> {
+    let models = p.get("models").and_then(|v| v.as_array());
+    let direct = models
+        .and_then(|ms| {
+            ms.iter()
+                .find(|m| m.get("id").and_then(|v| v.as_str()) == Some(model_id))
+        })
+        .and_then(|m| m.get("contextWindow"))
+        .and_then(|v| v.as_u64());
+    if direct.is_some() {
+        return direct;
+    }
+    let overridden = p
+        .get("modelOverrides")
+        .and_then(|o| o.get(model_id))
+        .and_then(|m| m.get("contextWindow"))
+        .and_then(|v| v.as_u64());
+    if overridden.is_some() {
+        return overridden;
+    }
+    match models.map(Vec::as_slice) {
+        Some([only]) => only.get("contextWindow").and_then(|v| v.as_u64()),
+        _ => None,
+    }
+}
+
+/// OpenCode 配置：`provider.<id>.models.<model>.limit.context`。
+fn opencode_context_window(p: &serde_json::Value, model_id: &str) -> Option<u64> {
+    if model_id.is_empty() {
+        return None;
+    }
+    p.get("models")
+        .and_then(|m| m.get(model_id))
+        .and_then(|m| m.get("limit"))
+        .and_then(|l| l.get("context"))
+        .and_then(|v| v.as_u64())
+}
+
+/// OpenCode 的 models.dev 本地缓存（配置里通常只有自定义 limit，内置模型窗口
+/// 在缓存里）。不同平台缓存目录不同，按常见路径依次找。
+fn opencode_models_cache(home: &std::path::Path) -> serde_json::Value {
+    [
+        ".cache/opencode/models.json",
+        "Library/Caches/opencode/models.json",
+        ".local/share/opencode/models.json",
+    ]
+    .iter()
+    .find_map(|rel| read_json(&home.join(rel)))
+    .unwrap_or(serde_json::Value::Null)
+}
+
+/// 缓存口径：顶层 `{ provider: { models: { model: { limit: { context } } } } }`。
+fn opencode_cached_context_window(
+    cache: &serde_json::Value,
+    provider: &str,
+    model_id: &str,
+) -> Option<u64> {
+    if model_id.is_empty() {
+        return None;
+    }
+    cache
+        .get(provider)
+        .and_then(|p| p.get("models"))
+        .and_then(|m| m.get(model_id))
+        .and_then(|m| m.get("limit"))
+        .and_then(|l| l.get("context"))
+        .and_then(|v| v.as_u64())
+}
+
 // ---------------------------------------------------------------------------
 // scan
 // ---------------------------------------------------------------------------
@@ -81,6 +156,15 @@ pub fn scan() -> Vec<ImportCandidate> {
     out.extend(scan_opencode());
     out.extend(scan_codex());
     out
+}
+
+/// 按 profile id 回查来源配置里的窗口。给 v28 之前导入、库里还是 NULL 的老档
+/// 补真实数据（只读，不写库）；来源后来没给窗口就返回 None，不猜。
+pub fn context_window_for_profile(id: &str) -> Option<u64> {
+    scan()
+        .into_iter()
+        .find(|c| c.id == id)
+        .and_then(|c| c.context_window)
 }
 
 /// pi：settings.json 的默认 provider/model + models.json 的 provider 表。
@@ -112,18 +196,21 @@ fn scan_pi() -> Vec<ImportCandidate> {
         };
         // 官方默认端点也允许（走 provider 自带 base）；这里没有 baseUrl 的跳过。
         let has_key = p["apiKey"].as_str().map(is_secretish).unwrap_or(false);
+        let model = if !default_model.is_empty() && default_provider == pid {
+            default_model.to_string()
+        } else {
+            p["name"].as_str().unwrap_or(pid).to_string()
+        };
+        let context_window = pi_context_window(p, &model);
         out.push(ImportCandidate {
             id: format!("pi:{pid}"),
             source: "pi".into(),
             provider: pid.clone(),
             api: api.into(),
             base_url,
-            model: if !default_model.is_empty() && default_provider == pid {
-                default_model.to_string()
-            } else {
-                p["name"].as_str().unwrap_or(pid).to_string()
-            },
+            model,
             model_label: p.get("name").and_then(|v| v.as_str()).map(str::to_string),
+            context_window,
             has_key,
         });
     }
@@ -148,9 +235,14 @@ fn scan_opencode() -> Vec<ImportCandidate> {
         None => (String::new(), String::new()),
     };
     // 密钥兜底：~/.local/share/opencode/auth.json = { provider: { key } }
-    let auth = home()
-        .ok()
+    let home_dir = home().ok();
+    let auth = home_dir
+        .as_ref()
         .and_then(|h| read_json(&h.join(".local/share/opencode/auth.json")))
+        .unwrap_or(serde_json::Value::Null);
+    let cache = home_dir
+        .as_deref()
+        .map(opencode_models_cache)
         .unwrap_or(serde_json::Value::Null);
 
     let Some(providers) = cfg["provider"].as_object() else {
@@ -179,18 +271,22 @@ fn scan_opencode() -> Vec<ImportCandidate> {
                 .and_then(|k| k.as_str())
                 .map(is_secretish)
                 .unwrap_or(false);
+        let model = if def_prov == pid.as_str() {
+            def_model.clone()
+        } else {
+            String::new()
+        };
+        let context_window = opencode_context_window(p, &model)
+            .or_else(|| opencode_cached_context_window(&cache, pid, &model));
         out.push(ImportCandidate {
             id: format!("opencode:{pid}"),
             source: "opencode".into(),
             provider: pid.clone(),
             api: api.into(),
             base_url: base_url.to_string(),
-            model: if def_prov == pid.as_str() {
-                def_model.clone()
-            } else {
-                String::new()
-            },
+            model,
             model_label: None,
+            context_window,
             has_key,
         });
     }
@@ -230,6 +326,12 @@ fn parse_codex(raw: &str, openai_key: bool) -> Vec<ImportCandidate> {
         .and_then(|v| v.as_str())
         .unwrap_or("openai")
         .to_string();
+    // Codex 用它告诉模型「还剩多少上下文」；导入时一并迁走（未知则不猜）。
+    let context_window = cfg
+        .get("model_context_window")
+        .and_then(|v| v.as_integer())
+        .and_then(|n| u64::try_from(n).ok())
+        .filter(|n| *n > 0);
 
     let mut out = Vec::new();
     let providers: BTreeMap<String, toml::Value> = cfg
@@ -270,6 +372,7 @@ fn parse_codex(raw: &str, openai_key: bool) -> Vec<ImportCandidate> {
             base_url,
             model: model.clone(),
             model_label: p.get("name").and_then(|v| v.as_str()).map(str::to_string),
+            context_window,
             has_key: token || env_key,
         });
     }
@@ -287,6 +390,7 @@ fn parse_codex(raw: &str, openai_key: bool) -> Vec<ImportCandidate> {
             base_url: base.to_string(),
             model,
             model_label: Some("OpenAI（官方档）".into()),
+            context_window,
             has_key: openai_key,
         });
     }
@@ -380,6 +484,7 @@ pub fn apply(cand: &ImportCandidate, data_dir: &std::path::Path) -> Result<Model
         provider: provider_label.to_string(),
         id: cand.model.clone(),
         base_url: Some(cand.base_url.clone()),
+        context_window: cand.context_window,
     })
 }
 
@@ -411,5 +516,67 @@ mod tests {
         assert_eq!(out[0].model, "gpt-4o");
         assert_eq!(out[0].base_url, "https://gw.example/v1");
         assert!(!out[0].has_key);
+    }
+
+    #[test]
+    fn codex_config_migrates_context_window() {
+        let raw = "model = \"gpt-4.1\"\n\
+                   model_provider = \"mygw\"\n\
+                   model_context_window = 1000000\n\
+                   [model_providers.mygw]\n\
+                   base_url = \"https://gw.example/v1\"\n";
+        let out = parse_codex(raw, false);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].context_window, Some(1_000_000));
+    }
+
+    #[test]
+    fn pi_model_entry_migrates_context_window() {
+        let provider: serde_json::Value = serde_json::from_str(
+            r#"{
+                "baseUrl": "https://gw.example/v1",
+                "models": [
+                    {"id": "other", "contextWindow": 128000},
+                    {"id": "big", "contextWindow": 1000000}
+                ]
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(pi_context_window(&provider, "big"), Some(1_000_000));
+        assert_eq!(pi_context_window(&provider, "missing"), None);
+    }
+
+    #[test]
+    fn pi_model_override_wins_and_single_model_falls_back() {
+        let provider: serde_json::Value = serde_json::from_str(
+            r#"{
+                "modelOverrides": {"big": {"contextWindow": 2000000}}
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(pi_context_window(&provider, "big"), Some(2_000_000));
+
+        let single: serde_json::Value =
+            serde_json::from_str(r#"{"models": [{"id": "only", "contextWindow": 262144}]}"#)
+                .unwrap();
+        assert_eq!(pi_context_window(&single, "display-name"), Some(262_144));
+    }
+
+    #[test]
+    fn opencode_reads_limit_context_from_config_and_cache() {
+        let provider: serde_json::Value = serde_json::from_str(
+            r#"{"models": {"big": {"limit": {"context": 1000000, "output": 32000}}}}"#,
+        )
+        .unwrap();
+        assert_eq!(opencode_context_window(&provider, "big"), Some(1_000_000));
+        assert_eq!(opencode_context_window(&provider, "missing"), None);
+
+        let cache: serde_json::Value =
+            serde_json::from_str(r#"{"gw": {"models": {"big": {"limit": {"context": 1000000}}}}}"#)
+                .unwrap();
+        assert_eq!(
+            opencode_cached_context_window(&cache, "gw", "big"),
+            Some(1_000_000)
+        );
     }
 }

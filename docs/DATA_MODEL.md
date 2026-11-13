@@ -314,7 +314,7 @@ R1 = 1800s、R2 = 900s、R3 = 300s、R0 = 0（无窗口）。
 
 ### 3.12 `usage_records`
 
-来源：`MIGRATIONS` v9（`PRD.md` §7.1 `UsageRecord`，成本基线原料）。每次模型调用一条，**只存数字与模型标识**。
+来源：`MIGRATIONS` v9（`PRD.md` §7.1 `UsageRecord`，成本基线原料）；`context_window` 由 v27 追加。每次模型调用一条，**只存数字与模型标识**。
 
 | 列 | 类型 | 约束 | 含义 |
 | --- | --- | --- | --- |
@@ -329,6 +329,7 @@ R1 = 1800s、R2 = 900s、R3 = 300s、R0 = 0（无窗口）。
 | `cache_write` | `INTEGER` | `NOT NULL` | 缓存写 token 数 |
 | `total_tokens` | `INTEGER` | `NOT NULL` | 合计 token 数 |
 | `cost_usd` | `REAL` | `NOT NULL` | 供应商自报成本（美元） |
+| `context_window` | `INTEGER` | 可空 | 该次模型真实上下文窗口（v27；老记录 = `NULL`，展示侧回落 128K） |
 
 索引：`idx_usage_created ON usage_records(created_at DESC)`。聚合查询 `usage_summary(since_ms)`
 按 `provider + model` 分组，输出 `calls` / `input` / `output` / `cache_read` / `cache_write` / `total` / `cost_usd`，
@@ -458,9 +459,10 @@ v16→v18：原表主键只有 `recorded_at`，多指标会同刻度相撞，且
 | `model` | `TEXT NOT NULL` | 模型 id（如 `gpt-4o`） |
 | `base_url` | `TEXT` | 自定义端点，可空 |
 | `label` | `TEXT` | 展示名（导入来源给的 `model_label`），可空 |
+| `context_window` | `INTEGER` | 该模型的真实上下文窗口（v28）。导入时随模型数据迁来：pi `models[].contextWindow` / `modelOverrides.<id>.contextWindow`、OpenCode `models.<id>.limit.context`（含 models.dev 本地缓存）、Codex `model_context_window`。`NULL` = 来源没给，**不拿 128K 冒充**；展示侧才回落缺省口径 |
 | `created_at` | `INTEGER NOT NULL` | 建档时间（epoch 毫秒）；upsert 不改 |
 
-「跟随全局默认」（未指派）不走本表：全局默认仍是 config.toml 三行 + 运行时覆盖 + 主 Key 槽（`model-api-key`），解析路径零变化。
+「跟随全局默认」（未指派）不走本表：全局默认仍是 config.toml 三行 + 运行时覆盖 + 主 Key 槽（`model-api-key`），解析路径零变化；但全局默认解析时会按同 provider/model/base_url 回查本表的 `context_window`（导入时两处同源），让「跟随全局默认」也用真实模型窗口。
 
 ### 3.17 `notifications`（v20）
 

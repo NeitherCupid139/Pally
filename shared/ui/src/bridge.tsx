@@ -337,6 +337,8 @@ export interface ModelImportCandidate {
   base_url: string
   model: string
   model_label?: string | null
+  /** 来源配置里迁来的真实上下文窗口；缺省 = 来源没给。 */
+  context_window?: number | null
   has_key: boolean
 }
 
@@ -356,6 +358,8 @@ export interface ModelProfilesData {
     model: string
     base_url: string | null
     label: string | null
+    /** 导入时迁来的真实上下文窗口；null = 未知。 */
+    context_window?: number | null
     created_at: number
   }[]
 }
@@ -400,6 +404,8 @@ export interface UsageDailyData {
 export interface UsageContextData {
   tokens: number
   model: string
+  /** 该次调用的模型真实上下文窗口（token）；老记录 / 未知 = null。 */
+  window?: number | null
   updated_at: number
   recent: number[]
 }

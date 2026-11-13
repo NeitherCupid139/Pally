@@ -268,7 +268,7 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 
 1. `Runtime::run_task` 构造 `ModelSpec`（默认 `provider = anthropic`、`id = claude-3-5-sonnet-latest`）。
 2. `offline = true` 时，`provider` / `id` 都置为 `faux`。
-3. 非离线时按**任务级模型**解析（`Runtime::model_source_for`）：任务行钉扎了 `model_profile`（创建时经 `task.create` / `task.run` / `task.chat` 的可选字段写入，v19）则走对应 `model_profiles` 行；否则走全局默认——`Runtime::model_selection` 优先取运行时覆盖（`pally model use` / 导入），再回落 `config.toml` 的 `model_provider` / `model_id` / `model_base_url`。续跑（`continue_task`，含排队消息递归）沿用任务创建时的钉扎。
+3. 非离线时按**任务级模型**解析（`Runtime::model_source_for`）：任务行钉扎了 `model_profile`（创建时经 `task.create` / `task.run` / `task.chat` 的可选字段写入，v19）则走对应 `model_profiles` 行；否则走全局默认——`Runtime::model_selection` 优先取运行时覆盖（`pally model use` / 导入），再回落 `config.toml` 的 `model_provider` / `model_id` / `model_base_url`。续跑（`continue_task`，含排队消息递归）沿用任务创建时的钉扎。模型真实上下文窗口随导入迁来（pi `contextWindow` / OpenCode `limit.context` / Codex `model_context_window`，v28 落 `model_profiles.context_window`）：profile 行缺失时按 profile id 回查来源配置补；全局默认按同 provider/model/base_url 回查 profile。窗口进 `ModelSpec.context_window` → `rpi_ai::Model.context_window`，用量记账与压缩都按它算（未知才回落 128K）。
 4. `model::resolve`：
    - `faux` / `offline` → `engine::offline_provider`，无需 Key。
    - 其他 provider → 从传入的 `SecretStore` 取 Key（全局默认 = `model-api-key` 主槽；任务级 profile = 具名条目 `model-api-key:<profile_id>`）；**缺失时显式报错**（含 profile 不存在），不会静默降级到 `faux` 或默认模型。

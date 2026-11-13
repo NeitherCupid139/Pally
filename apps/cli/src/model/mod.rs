@@ -24,6 +24,8 @@ pub struct ModelSpec {
     pub prompt: String,
     pub max_tokens: Option<u64>,
     pub temperature: Option<f64>,
+    /// 模型真实上下文窗口（导入时从来源配置迁来；None = 交给 provider 目录 / 缺省）。
+    pub context_window: Option<u64>,
 }
 
 impl ModelSpec {
@@ -35,6 +37,7 @@ impl ModelSpec {
             prompt: prompt.into(),
             max_tokens: None,
             temperature: None,
+            context_window: None,
         }
     }
 
@@ -45,6 +48,9 @@ impl ModelSpec {
     ) -> crate::engine::ModelDescriptor {
         if let Some(mt) = self.max_tokens {
             model.max_tokens = mt;
+        }
+        if let Some(w) = self.context_window.filter(|w| *w > 0) {
+            model.context_window = w;
         }
         model
     }
@@ -104,6 +110,8 @@ pub struct ModelSelection {
     pub provider: String,
     pub id: String,
     pub base_url: Option<String>,
+    /// 该模型的真实上下文窗口（导入时随模型数据迁来；None = 未知）。
+    pub context_window: Option<u64>,
 }
 
 /// 模型 Profile：可指派给单个助理的命名模型（v19 `model_profiles` 表）。
@@ -117,6 +125,8 @@ pub struct ModelProfile {
     pub model: String,
     pub base_url: Option<String>,
     pub label: Option<String>,
+    /// 导入时从来源配置迁来的上下文窗口；NULL = 来源没给（展示侧再回落）。
+    pub context_window: Option<i64>,
     pub created_at: i64,
 }
 
