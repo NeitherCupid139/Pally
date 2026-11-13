@@ -1020,7 +1020,11 @@ export default function Chat(props: {
           paddingHorizontal: 8,
           paddingBottom: composerH(),
           paddingTop: 24,
-          gap: 16,
+          // 行距取小值：每条气泡下面那行时间 / 操作是**预留**的高度（有鼠标的宿主悬停
+          // 才淡入，触屏常显），气泡之间的呼吸由它给，行距再给 16 就空了（2026-11-12
+          // 人工指示：助手气泡之间太大）。卡片行不吃这套，自带的 paddingBottom 补间距
+          // （Messages.tsx 的 BotCardRow）。
+          gap: 6,
         }}
       >
         <If when={hasMore()}>

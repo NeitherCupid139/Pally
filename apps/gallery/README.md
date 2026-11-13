@@ -39,16 +39,16 @@ nsh build gallery      # = cd apps/gallery && nsh build        产出 bundle
 nsh test gallery       # = cd apps/gallery && nsh test         无头测试（文字与层级，不做视觉验证）
 ```
 
-`nsh test` 跑同目录的 `App.test.tsx`（17 项：首屏清单与页面、预览尺寸切换与双形态页、
-⌘K 跳转、点侧栏换页、ActionNode 悬停展开、EmojiReactions 选择器与反应条、
-MagneticSelect 改选、ContextMeter 折叠与占比、DynamicIsland 开合与内层按钮、
+`nsh test` 跑同目录的 `App.test.tsx`（16 项：首屏清单与页面、预览尺寸切换与双形态页、
+⌘K 跳转、点侧栏换页、ActionNode 悬停展开、MagneticSelect 改选、
+ContextMeter 折叠与占比、DynamicIsland 开合与内层按钮、
 Carousel 页转盘、InputOTP 页动效变体的接受 / 拒绝两条路径、StepPlayer 走步与回卷、
 WeatherCard 预报日切换、StockCard 周期切换、SnapshotToolbar 菜单与截图变形、
 BoardingPass 状态切换与值机状态机、JapaneseReceipt 消费账单按日期重算商品 / 合计 / 结语 / 条码）。
 
 ## 套件分层
 
-侧栏是**一份合并清单**（`src/nav.ts` 的 `CATEGORY_NAV`，107 条 / 15 个分类），摊平后
+侧栏是**一份合并清单**（`src/nav.ts` 的 `CATEGORY_NAV`，108 条 / 15 个分类），摊平后
 **不分组、按 label 字母序**：
 
 | 分类 | 条数 |
@@ -67,7 +67,7 @@ BoardingPass 状态切换与值机状态机、JapaneseReceipt 消费账单按日
 | 颜色 | 4 |
 | 图标 | 1 |
 | 交互 | 7 |
-| 排版与工具 | 5 |
+| 排版与工具 | 6 |
 
 每个条目一个文档页（`src/pages.ts` 按同一批 id 生成一句话描述，正文只有内嵌的活示例）：
 
@@ -136,7 +136,6 @@ src/ActionNode.tsx        # 折进角里的四个操作 + 活示例
 src/Carousel.tsx          # 转盘卡片环 / 拖转与惯性（Carousel 页只上这个转盘变体）
 src/ContextMeter.tsx      # 上下文点阵 / 涟漪折叠（含 ContextMeterDemo）
 src/DynamicIsland.tsx     # 灵动岛胶囊开合 / 四张活活动（含 DynamicIslandDemo）
-src/EmojiReactions.tsx    # 消息变选择器 + 反应飞行 + 活示例
 src/GrokFaceDemo.tsx      # 页面名「表情」：渲染 shared/components 的 GrokFace（含 GrokFaceDemo）
 src/GrokFacePortraits.ts  # 画廊肖像底图映射（id → src/assets/portraits/*.webp）
 src/assets/portraits/     # 肖像底图（用户提供）
@@ -147,9 +146,11 @@ src/MagneticSelect.tsx    # 选中项把周围圆盘推开（含 MagneticSelectD
 src/OneTimeCode.tsx       # 验证码融成胶囊 / 错码排空（InputOTP 页只上这个动效版）
 src/StepPlayer.tsx        # 圆点步进长条 / 单步推进与尾波（含 StepPlayerDemo）
 src/Sidebar.tsx           # 左栏（整份清单 + 预览尺寸切换）
+src/Sticker.tsx           # 模切贴纸：选一颗飞到气泡角、撕下（含 StickerDemo）
+src/Markdown.tsx          # `TextView markdown` 的元素总表（含 MarkdownDemo）
 src/PagePanel.tsx         # 中间面板（面包屑顶栏 + 固定栏宽正文；移动档只缩示例）
 src/overlays.tsx          # ⌘K 面板
-App.test.tsx              # 无头测试（17 项）
+App.test.tsx              # 无头测试（16 项）
 tsconfig.json             # extends .nsh/tsconfig.json（生成物）
 nsh.json                  # app 元数据（id dev.pally.gallery，锁浅色外观；clipboard 供复制按钮，network.hosts 供演示图源，openUrl 供演示外链）
 ```

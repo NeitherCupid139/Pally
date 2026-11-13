@@ -2,7 +2,8 @@
 //
 // 复刻自 stageshow 的 TaskRows：每行一个任务（标签 + 数量 + 状态），进行中是一圈
 // 扫动的圆环（环心是步号），终态换成绿勾 / 红叉徽标并给「已完成 / 失败（重试）」胶囊；
-// 整行可点开，明细行沿一条竖线落下。两档：`capsules`（独立圆角卡）/ `list`（贴合成一列）。
+// 整行可点开，明细行沿一条竖线落下。每行是一张独立圆角卡——原版的 `list` 档（各行
+// 贴成一列、行间发丝线）按人工指示（2026-11-12）移除，不再有 `variant`。
 //
 // NSH（[nsh.dev](https://nsh.dev/)）适配：
 // 1. 圆环是 `Canvas` 自绘（NSH 没有 SVG）：底环 + 28% 弧，弧随 `createAnimatedValue`
@@ -249,7 +250,6 @@ function TaskRowView(props: {
 	index: number
 	open: () => boolean
 	labels: TaskRowsLabels
-	variant: () => "capsules" | "list"
 	onToggle: (id: string) => void
 	/** 给了就把「整行」让给这个动作（主 app 里 = 打开任务详情），
 	 *  展开明细改由尾部的 chevron 单独承担。 */
@@ -268,16 +268,13 @@ function TaskRowView(props: {
 	}
 	/** 有 `onRowPress` 时整行让给它，展开只走尾部 chevron。 */
 	const press = () => (props.onRowPress ? props.onRowPress(row().id) : toggle())
-	const list = () => props.variant() === "list"
 	const shell = (): ViewStyle => ({
 		flexDirection: "column",
 		alignSelf: "stretch",
 		overflow: "hidden",
-		borderRadius: list() ? 0 : props.open() ? 14 : 22,
+		borderRadius: props.open() ? 14 : 22,
 		backgroundColor: T.surface,
-		...(list()
-			? { borderBottomWidth: 1, borderBottomColor: T.separator }
-			: { boxShadow: "0 1px 3px rgba(0,0,0,0.06), 0 0 0 1px rgba(0,0,0,0.04)" }),
+		boxShadow: "0 1px 3px rgba(0,0,0,0.06), 0 0 0 1px rgba(0,0,0,0.04)",
 		// 圆角 / 底色 300ms（原版 `transition-[border-radius,background-color]`）。
 		transitionProperty: "border-radius, colors, opacity, transform, shadow",
 		transitionDuration: 300,
@@ -413,7 +410,6 @@ function TaskRowView(props: {
 
 export interface TaskRowsProps {
 	rows: () => TaskRowItem[]
-	variant?: "capsules" | "list"
 	labels?: Partial<TaskRowsLabels>
 	/** 受控展开集；不传用内部信号，初值取 `defaultOpenId`。 */
 	openIds?: () => string[]
@@ -424,7 +420,6 @@ export interface TaskRowsProps {
 }
 
 export function TaskRows(props: TaskRowsProps) {
-	const variant = () => props.variant ?? "capsules"
 	const labels: TaskRowsLabels = { ...DEFAULT_LABELS, ...(props.labels ?? {}) }
 	const internal = signal<string[]>(props.defaultOpenId ? [props.defaultOpenId] : [])
 	const openIds = () => (props.openIds ? props.openIds() : internal())
@@ -444,8 +439,7 @@ export function TaskRows(props: TaskRowsProps) {
 				width: "100%",
 				maxWidth: 440,
 				flexDirection: "column",
-				gap: variant() === "list" ? 0 : 8,
-				...(variant() === "list" ? { overflow: "hidden", borderRadius: 12 } : {}),
+				gap: 8,
 			}}
 		>
 			<Each of={props.rows()} key={(r) => r.id}>
@@ -455,7 +449,6 @@ export function TaskRows(props: TaskRowsProps) {
 						index={i()}
 						open={() => isOpen(r().id)}
 						labels={labels}
-						variant={variant}
 						onToggle={toggle}
 						onRowPress={props.onRowPress}
 					/>
@@ -504,7 +497,7 @@ const DEMO_ROWS: Omit<TaskRowItem, "status">[] = [
 ]
 
 /** 演示：第 2 行停在运行中，第 3 行走完 pending → 失败 → 已完成。 */
-function TaskRowsStory(props: { variant: "capsules" | "list" }) {
+function TaskRowsStory() {
 	const tick = signal(0)
 	effect(() => {
 		const t = tick()
@@ -522,7 +515,6 @@ function TaskRowsStory(props: { variant: "capsules" | "list" }) {
 	return (
 		<TaskRows
 			rows={rows}
-			variant={props.variant}
 			labels={{ completed: "已完成", failed: "失败", stopped: "已停止" }}
 			openIds={() => manual() ?? (tick() >= 2 && tick() < 4 ? ["index"] : [])}
 			onRowToggle={(id, open) => {
@@ -535,13 +527,8 @@ function TaskRowsStory(props: { variant: "capsules" | "list" }) {
 
 export function TaskRowsDemo() {
 	return (
-		<View style={{ gap: 32 }}>
-			<DemoBlock title="胶囊">
-				<TaskRowsStory variant="capsules" />
-			</DemoBlock>
-			<DemoBlock title="列表">
-				<TaskRowsStory variant="list" />
-			</DemoBlock>
-		</View>
+		<DemoBlock title="序列">
+			<TaskRowsStory />
+		</DemoBlock>
 	)
 }

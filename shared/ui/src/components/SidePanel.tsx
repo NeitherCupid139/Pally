@@ -136,11 +136,7 @@ export default function SidePanel(props: {
         {/* 页面栈：一次只挂一页（离开即卸载，页面内的临时状态随之清掉）。 */}
         <View style={{ flex: 1, minHeight: 0, position: "relative", overflow: "hidden" }}>
           <If when={page() === null}>
-            <Overview
-              bot={props.bot}
-              onOpenTask={(t) => detail.set(t)}
-              full={() => props.full()}
-            />
+            <Overview bot={props.bot} full={() => props.full()} />
           </If>
           <If when={page() === "tasks"}>
             <TasksPage onOpen={(t) => detail.set(t)} />

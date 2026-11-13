@@ -5,10 +5,11 @@
 // 落定播「贴上」动效（PeelSticker）；再点同一颗或点贴纸本身即撕下。每条消息
 // 最多一张，后贴的覆盖先贴的。助理也能贴（`by:"bot"`，见 sticker-directive）。
 //
-// 动画件在 `shared/components/src/kit/sticker.tsx`（与画廊 Sticker 演示共用）。
+// 动画件在 `shared/components/src/kit/sticker.tsx`（与画廊 Sticker 演示共用）：
+// 贴纸是模切白边贴着 emoji 轮廓的那种，不是白方块（白边怎么来见那份文件的头注）。
 // 飞行起点由 MsgMeta 里的 StickerAddButton 量出（页面坐标），经 `pick` 信号传给
-// 角上的 MessageSticker（兄弟节点），落点就是角容器中心——与 EmojiReactions 同一套
-// measure 换算口径。贴纸容器始终渲染（飞行要量它），贴纸本体只在非飞行态挂载，
+// 角上的 MessageSticker（兄弟节点），落点就是角容器中心（`pagePosition` 差值换算）。
+// 贴纸容器始终渲染（飞行要量它），贴纸本体只在非飞行态挂载，
 // 落定后才挂载播入场，避免「入场在飞行途中偷偷播完」。
 
 import {
@@ -30,15 +31,16 @@ import {
   StickerPicker,
   STICKER_SIZE,
   stickerPickerWidth,
+  type StickerFlight,
 } from "../../../components/src/kit/sticker"
-import type { ReactionFlight } from "../../../components/src/kit/reaction-motion"
 
 /** 选择器里刚点下的一颗：emoji + 页面坐标原点（飞行起点）；`at` 用于丢弃过期事件。 */
 export type StickerPick = { e: string; x: number; y: number; at: number }
 
 /** 气泡右下角的贴纸容器：始终渲染（飞行落点），贴纸本体非飞行态才挂载播入场。
- *  容器骑在气泡角上（右 / 下各探出 28%），不被气泡的 overflow:hidden 裁切——
- *  它是气泡的兄弟节点，挂在气泡外的相对包壳里。 */
+ *  容器骑在气泡角上（右 / 下各探出 34%）——贴纸的墨（白边 + emoji）缩在容器正中，
+ *  比容器小一圈，所以容器要比老的方块版多探出去一点，墨才骑在角上。容器是气泡的
+ *  兄弟节点，挂在气泡外的相对包壳里，不被气泡的 overflow:hidden 裁切。 */
 export function MessageSticker(props: {
   sticker: () => Sticker | undefined
   onRemove: () => void
@@ -48,7 +50,7 @@ export function MessageSticker(props: {
   const S = STICKER_SIZE
   const still = reduceMotion()
   const root = signal<ViewRef | null>(null)
-  const flight = signal<ReactionFlight | null>(null)
+  const flight = signal<StickerFlight | null>(null)
   const landing = signal(false)
   const pending = { current: null as StickerPick | null }
 
@@ -89,8 +91,8 @@ export function MessageSticker(props: {
       ref={(node) => root.set(node)}
       style={{
         position: "absolute",
-        right: -S * 0.28,
-        bottom: -S * 0.28,
+        right: -S * 0.34,
+        bottom: -S * 0.34,
         width: S,
         height: S,
         zIndex: 3,

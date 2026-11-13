@@ -31,14 +31,10 @@ import { Card as KitCard, Chip } from "../../../components/src/kit/kit-display"
 import { APP_SCOPES, APPS, connectorApps, type AppId, type Bot } from "../data"
 import { AppTile } from "./Avatar"
 import TaskList from "./TaskList"
-import TaskDetailPage from "./TaskDetailPage"
 import { msgTime } from "../lib"
 
 /** 右侧面板底色。`ScrollShadow` 的渐隐层只吃单色，面板与工作区同源。 */
 export const PANEL = "#FAFAF9"
-
-/** 进行中的任务态（与会话页灵动岛同一份口径）。 */
-const ACTIVE_TASK_STATES = ["queued", "running", "waiting_approval"]
 
 /** 画中画要展示的会话：browser + desktop 两个观察面合成一个列表，CLI 侧已按
  *  最近活跃降序——直接取第一条（谁在动显示谁）。 */
@@ -48,12 +44,12 @@ export function preferredBrowserSession(): BrowserSessionView | null {
 
 /* ------------------------------------------------------------------ 工作台 */
 
-/** 工作台：当前助理的屏幕 / 当前任务，下方接交付文件与开发预览。
+/** 工作台：当前助理的屏幕，下方接交付文件与开发预览。
  *  原「本机」「资源」两页的全部内容都在这里，共用一条滚动流。
- *  模型选择不在这里——归对话页灵动岛（`ModelPicker.tsx`）。 */
+ *  「当前任务」不在这里——2026-11-12 人工指示：会话页灵动岛已经显示当前任务，
+ *  面板里再来一份是重复。模型选择同理，归对话页灵动岛（`ModelPicker.tsx`）。 */
 export function Overview(props: {
   bot?: () => Bot | undefined
-  onOpenTask: (t: LiveTask) => void
   full: () => boolean
 }) {
   const bot = () => props.bot?.()
@@ -72,7 +68,7 @@ export function Overview(props: {
           <InlineEmpty
             icon="computer"
             title="还没有打开的助理"
-            body="选一个助理后，在这里查看屏幕并跟进当前任务。"
+            body="选一个助理后，在这里查看它的屏幕。"
           />
         }
       >
@@ -86,7 +82,6 @@ export function Overview(props: {
           />
         </View>
         <TeachDraft />
-        <BotTaskSection bot={() => bot()!} onOpenTask={props.onOpenTask} />
       </If>
       <ResourcesSection full={props.full} />
     </ScrollShadow>
@@ -142,55 +137,6 @@ function TeachDraft() {
   )
 }
 
-
-/** 当前助理的任务区：「当前任务」行；点行在面板列内推入 `TaskDetailPage`。 */
-function BotTaskSection(props: {
-  bot: () => Bot
-  onOpenTask: (t: LiveTask) => void
-}) {
-  /** 该助理名下的 CLI 任务（按标题 `bot:<id>:` 前缀归属），最近更新的在前。 */
-  const botTasks = () => {
-    const bid = props.bot().id
-    return liveTasks()
-      .filter((t) => parseCliTaskTitle(t.title).botId === bid)
-      .sort((a, b) => (b.updated_at || 0) - (a.updated_at || 0))
-  }
-  const activeTask = () => botTasks().find((t) => ACTIVE_TASK_STATES.includes(t.state)) ?? null
-  /** 「当前任务」的行：活跃任务优先；空闲时留最近一条，好让终态徽标可见。 */
-  const shownTasks = () => {
-    const a = activeTask()
-    return a ? [a] : botTasks().slice(0, 1)
-  }
-
-  return (
-    <View
-      style={{
-        padding: 10,
-        borderRadius: 12,
-        backgroundColor: "#F7F7F6",
-        borderWidth: 1,
-        borderColor: "rgba(0,0,0,0.05)",
-        gap: 8,
-      }}
-    >
-      <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>当前任务</Text>
-      <If
-        when={shownTasks().length > 0}
-        else={
-          <Text style={{ fontSize: 12.5, color: "rgba(0,0,0,0.45)" }}>
-            当前空闲，没有正在执行的任务。
-          </Text>
-        }
-      >
-        <TaskList
-          tasks={shownTasks}
-          title={(t) => parseCliTaskTitle(t.title).text || t.title}
-          onOpen={props.onOpenTask}
-        />
-      </If>
-    </View>
-  )
-}
 
 /* ------------------------------------------------------------------ 任务 */
 
