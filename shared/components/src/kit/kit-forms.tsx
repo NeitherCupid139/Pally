@@ -6,8 +6,8 @@
 // hover #fafafa；focus = 2px accent 描边（inset boxShadow，见下）；secondary 档
 // bg default 无影。Checkbox 对照 checkbox.css：16 圆角 6 白底 + field 影
 // （hover 1px 浅边框）、选中 accent 底白勾 10（stroke 2.5）、半选白杠 12、
-// invalid 未选 danger 外圈 / 选中 danger 底、secondary 无影档、尺寸与圆角与
-// 指示图标与 success 色调均可覆盖，选中底色绽开 / 勾淡入动画见 CHECK_*_MOTION；
+// invalid 未选 danger 外圈 / 选中 danger 底、secondary 无影档，选中底色绽开 /
+// 勾淡入动画见 CHECK_*_MOTION；
 // Radio 16 圆、
 // 选中 accent + 白点；Switch 轨 40×20、滑块 22×16，拇指 300ms 滑动 / 轨道
 // 250ms 染色（悬停变色同曲线，见 SWITCH_*_MOTION）。InputOTP 对照 input-otp.css：
@@ -1705,8 +1705,7 @@ const CHECK_EDGE_MOTION: { duration: number; easing: Easing } = { duration: 200,
  * field 影（hover 淡入 1px 浅边框——hover 变边框走外层 View 收 hover +
  * 动画值内圈层），选中/半选 accent 底绽开 + 白勾（10、stroke 2.5）/白杠 12
  * 淡入；invalid 未选 = danger 内圈、选中/半选 = danger 底白指示；secondary
- * 档无影。Full Rounded 的尺寸/圆角/勾尺寸、Custom Indicator 的指示图标、
- * Custom Styles 的 success 色调都按「className 落成 prop」带进来。 */
+ * 档无影。 */
 function Checkbox(props: {
 	selected?: () => boolean;
 	indeterminate?: boolean;
@@ -1715,28 +1714,13 @@ function Checkbox(props: {
 	invalid?: boolean;
 	/** "secondary" = 无影低强调档（Surface 内用）。 */
 	variant?: "primary" | "secondary";
-	/** 控件边长（Full Rounded 的 12/16/20/24，默认 16）。 */
-	size?: number;
-	/** 控件圆角（默认 6；Full Rounded 传 999 全圆）。 */
-	radius?: number;
-	/** 勾尺寸覆盖（默认 10 = size-2.5）。 */
-	checkSize?: number;
-	/** 选中指示图标覆盖（Custom Indicator 的实心 heart / 粗 plus）。 */
-	indicatorIcon?: IconsName;
-	indicatorWeight?: number;
-	/** 色调（Custom Styles 的 success 档）。 */
-	tone?: "accent" | "success";
 	children?: string;
 }) {
 	const hovered = signal(false);
-	const tone = props.tone ?? "accent";
-	const activeBg = () => (props.invalid ? T.danger : tone === "success" ? T.success : T.accent);
-	const activeFg = () => (props.invalid ? T.dangerFg : tone === "success" ? T.successFg : T.accentFg);
+	const activeBg = () => (props.invalid ? T.danger : T.accent);
+	const activeFg = () => (props.invalid ? T.dangerFg : T.accentFg);
 	// invalid 选中悬停不换色（css 里 invalid+selected 的 ::before 压过 hover 档）。
-	const hoverBg = () =>
-		props.invalid ? activeBg() : tone === "success" ? T.successHover : T.accentHover;
-	const size = props.size ?? 16;
-	const radius = props.radius ?? 6;
+	const hoverBg = () => (props.invalid ? activeBg() : T.accentHover);
 	// 0=未选中 1=选中/半选；初值按当次落位（组件体只跑一次）。
 	const initOn = (props.selected?.() ?? false) || props.indeterminate === true;
 	const bloomOpa = createAnimatedValue(initOn ? 1 : 0);
@@ -1773,12 +1757,12 @@ function Checkbox(props: {
 			>
 				<View
 					style={{
-						width: size,
-						height: size,
+						width: 16,
+						height: 16,
 						alignItems: "center",
 						justifyContent: "center",
-						borderRadius: radius,
-						backgroundColor: tone === "success" ? T.successSoft : T.surface,
+						borderRadius: 6,
+						backgroundColor: T.surface,
 						boxShadow: props.variant === "secondary" ? undefined : TShadow.field,
 					}}
 				>
@@ -1791,7 +1775,7 @@ function Checkbox(props: {
 							right: 0,
 							top: 0,
 							bottom: 0,
-							borderRadius: radius,
+							borderRadius: 6,
 							backgroundColor: hoverTint.interpolate({
 								inputRange: [0, 1],
 								outputRange: [activeBg(), hoverBg()],
@@ -1811,7 +1795,7 @@ function Checkbox(props: {
 							right: 0,
 							top: 0,
 							bottom: 0,
-							borderRadius: radius,
+							borderRadius: 6,
 							borderWidth: 1,
 							borderColor: "rgba(24,24,27,0.1)",
 							opacity: edgeOpa,
@@ -1825,18 +1809,18 @@ function Checkbox(props: {
 							right: 0,
 							top: 0,
 							bottom: 0,
-							borderRadius: radius,
+							borderRadius: 6,
 							borderWidth: 1,
 							borderColor: T.danger,
 							opacity: badOpa,
 						}}
 					/>
-					{/* 指示（勾 / 杠 / 自定义图标）持久挂载，画入走 opacity */}
+					{/* 指示（勾 / 杠）持久挂载，画入走 opacity */}
 					<View style={{ opacity: markOpa, pointerEvents: "none" }}>
 						<If when={props.indeterminate === true}>
 							<View
 								style={{
-									width: Math.min(12, size - 4),
+									width: 12,
 									height: 2,
 									borderRadius: 1,
 									backgroundColor: activeFg(),
@@ -1844,17 +1828,7 @@ function Checkbox(props: {
 							/>
 						</If>
 						<If when={props.indeterminate !== true}>
-							<If
-								when={props.indicatorIcon !== undefined}
-								else={<Icons name="check" size={props.checkSize ?? 10} weight={2.5} color={activeFg()} />}
-							>
-								<Icons
-									name={props.indicatorIcon ?? "check"}
-									size={props.checkSize ?? 10}
-									weight={props.indicatorWeight ?? 2.5}
-									color={activeFg()}
-								/>
-							</If>
+							<Icons name="check" size={10} weight={2.5} color={activeFg()} />
 						</If>
 					</View>
 				</View>
@@ -1883,8 +1857,6 @@ function CheckboxDemo() {
 	const indetSelected = signal(false);
 	const [notif, newsletter, marketing] = [signal(false), signal(true), signal(false)];
 	const submitted = signal<string[]>([]);
-	// Full Rounded 四档（Small / Default / Large / XL）。
-	const rounded = [signal(false), signal(true), signal(false), signal(false)];
 	return (
 		<View style={{ gap: space.x5, alignItems: "flex-start" }}>
 				<DemoBlock title="基本用法">
@@ -1920,29 +1892,6 @@ function CheckboxDemo() {
 							<FieldDescription>低强调形态，适用于卡片内</FieldDescription>
 						</View>
 					</View>
-				</View>
-			</DemoBlock>
-			<DemoBlock title="全圆形">
-				<View style={{ gap: space.x3 }}>
-					<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.muted }}>
-						圆形复选框
-					</Text>
-					{[
-						{ size: 12, checkSize: 8, label: "小尺寸" },
-						{ size: 16, checkSize: undefined, label: "默认尺寸" },
-						{ size: 20, checkSize: undefined, label: "大尺寸" },
-						{ size: 24, checkSize: 16, label: "特大尺寸" },
-					].map((item, index) => (
-						<Checkbox
-							size={item.size}
-							radius={999}
-							checkSize={item.checkSize}
-							selected={() => rounded[index]()}
-							onToggle={() => rounded[index].update((v) => !v)}
-						>
-							{item.label}
-						</Checkbox>
-					))}
 				</View>
 			</DemoBlock>
 			<DemoBlock title="禁用态">
@@ -2077,22 +2026,6 @@ function CheckboxDemo() {
 					</View>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="自定义指示">
-				<View style={{ flexDirection: "row", gap: space.x4 }}>
-					<Checkbox selected={() => true} indicatorIcon="heart-fill">
-						红心
-					</Checkbox>
-					<Checkbox selected={() => true} indicatorIcon="plus" indicatorWeight={3}>
-						加号
-					</Checkbox>
-					<Checkbox indeterminate>半选</Checkbox>
-				</View>
-			</DemoBlock>
-			<DemoBlock title="自定义样式">
-				<Checkbox tone="success" selected={() => true}>
-					自定义样式复选框
-				</Checkbox>
-			</DemoBlock>
 		</View>
 	);
 }
@@ -2113,9 +2046,6 @@ function CheckboxGroupDemo() {
 	const selected = signal<Set<string>>(new Set(["编程"]));
 	// Features and Add-ons 的三行卡。
 	const [emailOn, smsOn, pushOn] = [signal(true), signal(false), signal(false)];
-	// Custom Indicator / Custom Styles。
-	const customX = [signal(false), signal(true)];
-	const channels = signal<Set<string>>(new Set(["邮件"]));
 	const toggleSet = (store: { update: (fn: (prev: Set<string>) => Set<string>) => void }, value: string) => () =>
 		store.update((prev) => {
 			const next = new Set(prev);
@@ -2283,7 +2213,7 @@ function CheckboxGroupDemo() {
 			</DemoBlock>
 			<DemoBlock title="增值功能示例">
 				{/* 文档用 className 重排的 secondary checkbox：全宽白卡圆角 24、
-				  20 圆控制钮落在右上角 (16,12)、选中卡底 accent/10。 */}
+				  标准复选框落在右上角 (16,12)、选中卡底 accent/10。 */}
 				<View style={{ width: 360, gap: space.x2 }}>
 					<FieldLabel>通知偏好</FieldLabel>
 					<FieldDescription>选择接收动态的方式</FieldDescription>
@@ -2306,59 +2236,12 @@ function CheckboxGroupDemo() {
 					</View>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="自定义指示">
-				<View style={{ gap: space.x2 }}>
-					<FieldLabel>功能</FieldLabel>
-					<FieldDescription>选择你想要的功能</FieldDescription>
-					<View style={{ gap: space.x2, marginTop: space.x2 }}>
-						{(
-							[
-								["邮件通知", "通过邮件接收动态"],
-								["订阅资讯", "获取每周资讯"],
-							] as const
-						).map(([label, description], index) => (
-							<View style={{ gap: space.x1 }}>
-								<Checkbox
-									indicatorIcon="x"
-									indicatorWeight={2}
-									selected={() => customX[index]()}
-									onToggle={() => customX[index].update((v) => !v)}
-								>
-									{label}
-								</Checkbox>
-								<View style={{ paddingLeft: 28 }}>
-									<FieldDescription>{description}</FieldDescription>
-								</View>
-							</View>
-						))}
-					</View>
-				</View>
-			</DemoBlock>
-			<DemoBlock title="自定义样式">
-				{/* 文档的 success 色调（bg-success-soft / before:bg-success）——
-				  Checkbox 的 tone prop。组内 gap 12。 */}
-				<View style={{ gap: space.x3 }}>
-					<FieldLabel>通知渠道</FieldLabel>
-					<FieldDescription>选择我们通过哪些渠道向你发送账号动态。</FieldDescription>
-					<View style={{ gap: space.x3, marginTop: space.x2 }}>
-						{(["邮件", "短信", "推送"] as const).map((label, index) => (
-							<Checkbox
-								tone="success"
-								selected={() => channels().has(["邮件", "短信", "推送"][index])}
-								onToggle={toggleSet(channels, ["邮件", "短信", "推送"][index])}
-							>
-								{label}
-							</Checkbox>
-						))}
-					</View>
-				</View>
-			</DemoBlock>
 		</View>
 	);
 }
 
-/** Features and Add-ons 的行卡（文档用 className 重排的 secondary checkbox）：
- * 全宽白底圆角 24 px 20 py 16、20 圆控制钮落在右上角 (16,12)、选中卡底
+/** Features and Add-ons 的行卡（secondary 复选框）：
+ * 全宽白底圆角 24 px 20 py 16、标准复选框落在右上角 (16,12)、选中卡底
  * accent/10——整体 If 双实例（选中底色随信号变）。 */
 function AddonRow(props: {
 	icon: IconsName;
@@ -2389,7 +2272,7 @@ function AddonRow(props: {
 				<FieldDescription>{props.description}</FieldDescription>
 			</View>
 			<View style={{ position: "absolute", right: 16, top: 12 }}>
-				<Checkbox selected={() => selected} variant="secondary" size={20} radius={999} />
+				<Checkbox selected={() => selected} variant="secondary" />
 			</View>
 		</Button>
 	);
