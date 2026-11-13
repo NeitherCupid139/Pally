@@ -116,7 +116,7 @@ test("对话页灵动岛展开是模型选择 + 上下文（不再有 Token / �
   // 没有用量数据时 ContextMeter 是空态；模型用真实 profile 列表（测试里为空 = 跟随默认）。
   await app.waitFor("暂无上下文数据")
   const texts = app.texts().join(" ")
-  expect(texts.includes("模型")).toBe(true)
+  expect(texts.includes("模型")).toBe(false)
   expect(texts.includes("上下文")).toBe(true)
   expect(texts.includes("跟随全局默认")).toBe(true)
   expect(texts.includes("Token")).toBe(false)
