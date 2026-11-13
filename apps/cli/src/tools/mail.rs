@@ -365,14 +365,7 @@ pub fn list_connected_mail(
             let creds = crate::connectors::oauth::load_credentials(source, &account.email)?
                 .ok_or_else(|| Error::tool("mail_list", "邮箱凭据不在本机"))?;
             let (host, port) = crate::connectors::oauth::imap_host_for(source, &account);
-            crate::connectors::oauth::imap_list(
-                &creds,
-                &host,
-                port,
-                limit,
-                unread_only,
-                filter,
-            )
+            crate::connectors::oauth::imap_list(&creds, &host, port, limit, unread_only, filter)
         }
         None => Err(Error::tool("mail_list", "没有已连接的邮箱")),
     }

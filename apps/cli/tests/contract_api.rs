@@ -121,7 +121,10 @@ async fn policy_mode_is_native_only_and_persists() {
     )
     .await;
     assert_eq!(status, 400);
-    assert!(v["error"]["message"].as_str().unwrap_or("").contains("审批模式"));
+    assert!(v["error"]["message"]
+        .as_str()
+        .unwrap_or("")
+        .contains("审批模式"));
 }
 
 #[tokio::test(flavor = "multi_thread")]

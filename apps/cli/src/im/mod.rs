@@ -169,12 +169,7 @@ impl ImManager {
     }
 
     /// 用 App ID / Secret 真取一次 tenant_access_token；失败不落任何状态。
-    pub async fn connect(
-        &self,
-        app_id: &str,
-        app_secret: &str,
-        domain: Domain,
-    ) -> Result<Value> {
+    pub async fn connect(&self, app_id: &str, app_secret: &str, domain: Domain) -> Result<Value> {
         let app_id = app_id.trim();
         let app_secret = app_secret.trim();
         if app_id.is_empty() {
@@ -248,18 +243,19 @@ impl ImManager {
         let secret = self
             .read_secret(&account)?
             .ok_or_else(|| Error::config("飞书凭据不在 Keychain 中，请重新连接"))?;
-        let cached = self
-            .token
-            .lock()
-            .ok()
-            .and_then(|c| c.clone())
-            .filter(|c| c.app_id == account.app_id && c.expires_at > crate::util::now_ms() + 60_000);
+        let cached = self.token.lock().ok().and_then(|c| c.clone()).filter(|c| {
+            c.app_id == account.app_id && c.expires_at > crate::util::now_ms() + 60_000
+        });
         let (token, expires_at) = if let Some(cached) = cached {
             (cached.token, cached.expires_at)
         } else {
-            let (token, expire_secs) =
-                fetch_token(&self.http, account.domain.base_url(), &account.app_id, &secret)
-                    .await?;
+            let (token, expire_secs) = fetch_token(
+                &self.http,
+                account.domain.base_url(),
+                &account.app_id,
+                &secret,
+            )
+            .await?;
             let expires_at = crate::util::now_ms() + expire_secs * 1000;
             if let Ok(mut cache) = self.token.lock() {
                 *cache = Some(CachedToken {
@@ -506,7 +502,14 @@ fn short_sender(id: &str) -> String {
     if id.is_empty() {
         return "用户".to_string();
     }
-    let tail: String = id.chars().rev().take(6).collect::<String>().chars().rev().collect();
+    let tail: String = id
+        .chars()
+        .rev()
+        .take(6)
+        .collect::<String>()
+        .chars()
+        .rev()
+        .collect();
     format!("用户 ·{tail}")
 }
 
@@ -686,14 +689,12 @@ mod tests {
             ),
         ]);
         let http = reqwest::Client::new();
-        let (token, expire) = fetch_token(&http, &base, "cli_test", "secret").await.unwrap();
+        let (token, expire) = fetch_token(&http, &base, "cli_test", "secret")
+            .await
+            .unwrap();
         assert_eq!(token, "t-test");
         assert_eq!(expire, 7200);
-        let client = FeishuClient {
-            base,
-            token,
-            http,
-        };
+        let client = FeishuClient { base, token, http };
         let chats = client.list_chats(None).await.unwrap();
         assert_eq!(chats["data"]["items"][0]["name"], "项目群");
         let messages = client.list_messages("oc_1", None).await.unwrap();

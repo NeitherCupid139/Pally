@@ -2097,10 +2097,7 @@ flowchart LR
 /// 邮件（ADR-0037，模型只写查询参数，CLI 取真实列表）。
 /// 前三种只处理「请求形状」，已是完整视图或非法 JSON 的围栏原样保留；邮件卡
 /// 不采信模型写的 items，按查询参数重新取数，避免预览 / 发件人被改写。
-async fn fill_card_fences(
-    text: &str,
-    connectors: &Arc<crate::connectors::Connectors>,
-) -> String {
+async fn fill_card_fences(text: &str, connectors: &Arc<crate::connectors::Connectors>) -> String {
     let text = crate::weather::fill_fences(text).await;
     let text = crate::map::fill_fences(&text).await;
     let text = crate::stock::fill_fences(&text).await;

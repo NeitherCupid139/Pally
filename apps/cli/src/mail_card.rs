@@ -56,7 +56,10 @@ fn parse_limit(value: Option<&Value>, fallback: usize) -> Result<usize, &'static
     Ok(n.clamp(1, MAX_LIMIT))
 }
 
-fn parse_date_arg(obj: &serde_json::Map<String, Value>, key: &str) -> Result<Option<NaiveDate>, &'static str> {
+fn parse_date_arg(
+    obj: &serde_json::Map<String, Value>,
+    key: &str,
+) -> Result<Option<NaiveDate>, &'static str> {
     let Some(v) = obj.get(key) else {
         return Ok(None);
     };
@@ -112,11 +115,9 @@ fn request_of(value: &Value) -> Result<MailCardRequest, &'static str> {
     let unread_only = match obj.get("unread_only") {
         None | Some(Value::Null) => items
             .map(|items| {
-                items.iter().all(|item| {
-                    item.get("unread")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(true)
-                })
+                items
+                    .iter()
+                    .all(|item| item.get("unread").and_then(Value::as_bool).unwrap_or(true))
             })
             .unwrap_or(true),
         Some(Value::Bool(v)) => *v,
@@ -182,10 +183,7 @@ fn parse_mail_datetime(raw: &str) -> Option<DateTime<Local>> {
 }
 
 /// 列表行的时间 / 分组。相对日期按本机今天算；解析不了就不编时间。
-fn time_and_group(
-    date: Option<DateTime<Local>>,
-    now: DateTime<Local>,
-) -> (String, Option<String>) {
+fn time_and_group(date: Option<DateTime<Local>>, now: DateTime<Local>) -> (String, Option<String>) {
     let Some(date) = date else {
         return ("—".to_string(), None);
     };
@@ -280,14 +278,8 @@ fn request_key(request: &MailCardRequest) -> String {
         "{}|{}|{}|{}",
         request.unread_only,
         request.limit,
-        request
-            .since
-            .map(|d| d.to_string())
-            .unwrap_or_default(),
-        request
-            .until
-            .map(|d| d.to_string())
-            .unwrap_or_default()
+        request.since.map(|d| d.to_string()).unwrap_or_default(),
+        request.until.map(|d| d.to_string()).unwrap_or_default()
     )
 }
 
@@ -390,11 +382,7 @@ mod tests {
                 id: "m-1".into(),
                 sender: "张三 <zhang@example.com>".into(),
                 subject: "周会改到周四".into(),
-                date: format!(
-                    "{}T09:41:00{}",
-                    now.format("%Y-%m-%d"),
-                    now.format("%z")
-                ),
+                date: format!("{}T09:41:00{}", now.format("%Y-%m-%d"), now.format("%z")),
                 unread: true,
             }],
         }
