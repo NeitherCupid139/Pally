@@ -486,6 +486,9 @@ mod tests {
     }
 
     fn runtime_with(cfg_proactive: ProactiveConfig) -> crate::runtime::Runtime {
+        // 测试一律不碰 Keychain：SecurityAgent 授权弹窗会把无头 / 并行环境
+        // 的整套测试挂死（securityd 让后续访问排队等弹窗）。
+        std::env::set_var("PALLY_SECRET_BACKEND", "memory");
         let cfg = crate::config::Config {
             data_dir: std::env::temp_dir()
                 .join(format!("pally-notif-{}", uuid::Uuid::now_v7().simple())),
@@ -620,6 +623,7 @@ mod pipeline_tests {
     }
 
     fn runtime() -> Arc<Runtime> {
+        std::env::set_var("PALLY_SECRET_BACKEND", "memory"); // 测试隔离：不碰 Keychain
         let cfg = Config {
             data_dir: std::env::temp_dir()
                 .join(format!("pally-pro-test-{}", uuid::Uuid::now_v7().simple())),
@@ -707,6 +711,7 @@ mod pipeline_tests {
 
     #[tokio::test]
     async fn disabled_pipeline_is_noop() {
+        std::env::set_var("PALLY_SECRET_BACKEND", "memory"); // 测试隔离：不碰 Keychain
         let cfg = Config {
             data_dir: std::env::temp_dir()
                 .join(format!("pally-pro-test-{}", uuid::Uuid::now_v7().simple())),

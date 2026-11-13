@@ -70,7 +70,12 @@ const CHAT_RULES: &str = "## 你的职责（双 Agent 模式）\n\n\
 催进度而后台还在按旧指令跑时用。\n\
 - agent_cancel：取消后台任务。只在用户明确说「停 / 不用了 / 算了」时用。\n\n\
 说话方式：口语、短句、像同一个真人（与 Soul 一致）。句句有回响：\
-用户的每条消息都要有回应，但回应要短。";
+用户的每条消息都要有回应，但回应要短。\n\n\
+贴纸（可选，点缀）：想对用户这句话表个态时，在回复末尾另起一段贴一张模切表情贴纸——\
+它会被贴到用户那条消息的右下角。格式是单独一个围栏：\n\
+```sticker\n{\"e\":\"👍\"}\n```\n\
+只在情绪合适时偶尔贴（赞同 👍、开心 🎉、完成 ✅、思考 🤔、亮点 ✨ 之类），\
+一次一颗，不要每条都贴，也不要拿它代替正经回复。";
 
 /// 后台 → 前台的通知（`run_task` / `continue_task` 的 set_result 挂点与
 /// `dispatch_chat` 的终态包装发出；`chat_send` 的泵消费）。
@@ -107,6 +112,22 @@ pub enum ChatTrigger {
 }
 
 pub type ChatTx = tokio::sync::mpsc::UnboundedSender<ChatNotice>;
+
+/// 为某 bot 开一条后台通知通道，并把 `Round` / `Terminal` 落到对话 feed。
+///
+/// `chat_send` 的通道随那次请求的生命周期关闭；审批通过后的续跑发生在另一次
+/// IPC 调用里，必须复用同一条投递路径，结果才不会只进任务表、不回报前台。
+pub fn notice_channel(rt: &Arc<Runtime>, bot: &str) -> Arc<ChatTx> {
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<ChatNotice>();
+    let rt2 = Arc::clone(rt);
+    let bot2 = bot.to_string();
+    tokio::spawn(async move {
+        while let Some(notice) = rx.recv().await {
+            let _ = handle_notice(&rt2, &bot2, notice).await;
+        }
+    });
+    Arc::new(tx)
+}
 
 // ---------------------------------------------------------------------------
 // ChatHub：前台回合与控制工具共用的状态（队列 / steering 通道 / 回合串行化）

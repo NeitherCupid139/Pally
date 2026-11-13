@@ -12,7 +12,7 @@
 // - 执行记录：助理中途说过什么、调用了哪些工具（含 MCP）、哪一步在等确认
 //   （`ThoughtTrace` 的思考轨迹，用户视角；状态流转 / 策略判定等审计细节不在其中）；
 // - 待审批行：动作 + 资源 + 风险 + 过期时间，并给「去审批」入口
-//   （真正的确认仍走宿主原生面板，P0.11）。
+//   （决定由应用内 Kit 审批弹窗采集，2026-11-11）。
 
 import {
   Text,
@@ -40,9 +40,11 @@ import {
   sessionClearResult,
   taskDetail,
   taskDetailLoading,
+  type LiveApproval,
   type LiveTask,
 } from "../bridge"
 import ThoughtTrace from "./ThoughtTrace"
+import ApprovalDialog from "./ApprovalDialog"
 import { msgTime } from "../lib"
 
 /** 进场 / 退场时长（位移走 travel 曲线）。 */
@@ -111,6 +113,8 @@ export default function TaskDetailPage(props: {
   })
   // 取消是二次确认（AlertDialog 承担，与侧栏删除同一套交互）。
   const confirmCancel = signal(false)
+  /** 「去审批」的二次确认目标（应用内 Kit 审批弹窗）。 */
+  const approvalTarget = signal<LiveApproval | null>(null)
 
   /** 推入位移：起点在容器右侧之外。按窗口宽取整——宽于容器只会多滑一截，
    *  不会露出半页；只在动作发生的那一刻读（`untracked`），窗口变宽不重放。 */
@@ -331,7 +335,10 @@ export default function TaskDetailPage(props: {
                       label="去审批"
                       variant={0}
                       size="sm"
-                      onPress={() => bridgeCommand("decideApproval", { id: approval()!.id })}
+                      onPress={() => {
+                        const a = approval()
+                        if (a) approvalTarget.set(a)
+                      }}
                     />
                   </View>
                 </View>
@@ -347,6 +354,11 @@ export default function TaskDetailPage(props: {
             </View>
           </ScrollShadow>
         </View>
+
+        {/* 审批二次确认：应用内 Kit 弹窗（2026-11-11 人工指示）。 */}
+        <If when={approvalTarget()}>
+          {(a) => <ApprovalDialog approval={a} onClose={() => approvalTarget.set(null)} />}
+        </If>
 
         {/* 取消任务二次确认 */}
         <If when={confirmCancel()} else={<View style={{ display: "none" }} />}>

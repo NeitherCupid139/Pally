@@ -7,8 +7,9 @@
 //!   - `chatSend {prompt, botId}` → 后台 `POST /v1/chat/send`（双 Agent 主 Bot，
 //!     ADR-0033），响应里的即时回复经 `emit("chatMessages", …)` 回模块；
 //!   - `createTask {prompt, botId, mode}` → 后台 `POST /v1/task/chat`；
-//!   - `decideApproval {id}` → 后台取该审批详情，回主线程弹**原生**确认
-//!     （P0.11：审批决定不经模块，见 `panels.rs`）。
+//!   - `decideApproval {id, approved, secondFactor?}` → 后台 `POST /v1/approval/decide`
+//!     （2026-11-11：确认由应用内 Kit 审批弹窗采集，宿主只转发意图；
+//!     结果经 `emit("approvalDecision", …)` 回模块）。
 //!
 //! 桥只转发数据与意图；风险判定、参数哈希、状态转移都在 CLI。
 //! CLI 未运行时轮询静默失败，模块保持 mock 演示。
@@ -24,7 +25,7 @@ use nsh_platform_macos::objc2_foundation::{NSPoint, NSRect, NSSize};
 use nsh_platform_macos::{ComponentContext, NativeComponent};
 use serde_json::json;
 
-use crate::{ipc, panels, preview};
+use crate::{ipc, preview};
 
 const COMPONENT_NAME: &str = "PallyBridge";
 
@@ -533,16 +534,50 @@ impl NativeComponent for PallyBridge {
                 let Some(id) = args["id"].as_str().map(str::to_string) else {
                     return;
                 };
-                std::thread::spawn(move || match fetch_approval(&id) {
-                    Some(item) => {
-                        // NSAlert 必须在主线程；取详情已在后台完成。
-                        dispatch2::DispatchQueue::main().exec_async(move || {
-                            if let Some(mtm) = MainThreadMarker::new() {
-                                panels::decide_item(mtm, &item);
-                            }
+                let approved = args["approved"].as_bool().unwrap_or(false);
+                let second_factor = args["secondFactor"]
+                    .as_str()
+                    .map(str::to_string)
+                    .filter(|v| !v.is_empty());
+                let ctx = self.ctx.clone();
+                std::thread::spawn(move || {
+                    let done = |ok: bool, error: Option<String>| {
+                        let payload = json!({
+                            "ok": ok,
+                            "id": id,
+                            "approved": approved,
+                            "error": error,
                         });
+                        ctx.emit(
+                            "approvalDecision",
+                            serde_json::Value::String(payload.to_string()),
+                        );
+                    };
+                    let Ok(ep) = ipc::Endpoint::discover() else {
+                        done(false, Some("pally CLI 未运行".into()));
+                        return;
+                    };
+                    let mut body = json!({
+                        "schema_version": 2,
+                        "idempotency_key": format!(
+                            "decide-{id}-{}",
+                            if approved { "approve" } else { "deny" }
+                        ),
+                        "client": "desktop-module",
+                        "approval_id": id,
+                        "approved": approved,
+                    });
+                    if approved {
+                        if let Some(sf) = second_factor {
+                            body["second_factor"] = json!(sf);
+                        }
+                    } else {
+                        body["reason"] = json!("用户在应用内审批弹窗拒绝");
                     }
-                    None => eprintln!("pally: 找不到待审批 {id}（可能已过期或已决定）"),
+                    match ipc::request(&ep, "POST", "/v1/approval/decide", Some(&body), true) {
+                        Ok(_) => done(true, None),
+                        Err(e) => done(false, Some(e)),
+                    }
                 });
             }
             "cancelTask" => {
@@ -945,6 +980,14 @@ impl NativeComponent for PallyBridge {
                     "skills.save" => ("POST", "/v1/skills/save".into()),
                     "skills.remove" => ("POST", "/v1/skills/remove".into()),
                     "skills.toggle" => ("POST", "/v1/skills/toggle".into()),
+                    "memory.list" => ("GET", "/v1/memory/list".into()),
+                    // 通讯（飞书 / Lark）：凭据只进 CLI 的 Keychain，壳不落明文。
+                    "im.status" => ("GET", "/v1/im/status".into()),
+                    "im.connect" => ("POST", "/v1/im/connect".into()),
+                    "im.disconnect" => ("POST", "/v1/im/disconnect".into()),
+                    "im.chats" => ("POST", "/v1/im/chats".into()),
+                    "im.messages" => ("POST", "/v1/im/messages".into()),
+                    "im.send" => ("POST", "/v1/im/send".into()),
                     // 语音识别（ADR-0024）：provider 配置 + 密钥（Key 仍只进 CLI 的
                     // Keychain，本壳不落任何明文）。
                     "asr.status" => ("GET", "/v1/asr/status".into()),
@@ -1559,16 +1602,6 @@ fn mtime_of_ipc_json() -> Option<std::time::SystemTime> {
         .join(".pally")
         .join("ipc.json");
     std::fs::metadata(&path).and_then(|m| m.modified()).ok()
-}
-
-fn fetch_approval(id: &str) -> Option<serde_json::Value> {
-    let ep = ipc::Endpoint::discover().ok()?;
-    let resp = ipc::request(&ep, "GET", "/v1/approval/list?id=%25", None, false).ok()?;
-    resp["data"]
-        .as_array()?
-        .iter()
-        .find(|a| a["id"].as_str() == Some(id))
-        .cloned()
 }
 
 /// 稳定字符串哈希（DefaultHasher 算法在同一 Rust 版本内确定）。

@@ -106,40 +106,6 @@ test("ActionNode 页：卡片收起时按钮藏在角内，悬停展开后四个
 	expect(touch.texts().some((line) => line.includes("最后操作：连接"))).toBe(true);
 });
 
-test("EmojiReactions 页：点开选择器，点 emoji 落进反应条，按 chip 进出", async () => {
-	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
-	await app.press("EmojiReactions");
-
-	const texts = app.texts();
-	expect(texts.some((l) => l.includes("新的引导流程已上线"))).toBe(true);
-	expect(texts).toContain("工作");
-	expect(texts).toContain("经典");
-	expect(texts).toContain("爱心");
-	expect(app.count("label:添加回应")).toBe(1);
-	expect(app.count("label:赞")).toBe(0);
-
-	// 点开：消息变宽成一排 emoji
-	await app.press("label:添加回应");
-	await app.waitFor("label:赞");
-	expect(app.count("label:赞")).toBe(1);
-	expect(app.count("label:发布")).toBe(1);
-	expect(app.texts()).toContain("🎉");
-
-	// 选 👍：picker 收起，新 chip 落进反应条
-	await app.press("label:赞");
-	await app.waitUntil(() => app.count("label:赞") === 0 && app.texts().includes("👍"));
-	expect(app.count("label:赞")).toBe(0);
-	expect(app.texts()).toContain("👍");
-
-	// 按 chip 把自己加进去再退出
-	await app.press("text:🚀");
-	await app.waitUntil(() => app.texts().includes("🚀"));
-	expect(app.texts()).toContain("🚀");
-	await app.press("text:🚀");
-	await app.waitUntil(() => app.texts().includes("🚀"));
-	expect(app.texts()).toContain("🚀");
-});
-
 test("MagneticSelect 页：挂载即选中中心，点另一颗改选", async () => {
 	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
 	await app.press("MagneticSelect");

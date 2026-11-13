@@ -50,7 +50,8 @@ Swift + UIKit。主界面嵌入 NSH（[https://nsh.dev/](https://nsh.dev/)）的
      `connectorConnect`、`connectorDisconnect`；回推 `modelImports` /
      `modelImportDone` / `taskDetail` / `suggestDecided` / `connectorResult` / `sessionCleared` /
      `fedShareResult`。
-     审批决定只弹原生界面。
+     批准 / 拒绝由应用内 Kit 审批弹窗采集（ADR-0035）：`decideApproval { id, approved, secondFactor? }`
+     转发 `/v1/approval/decide`，结果经 `approvalDecision` 回模块；首页「审批」入口仍是原生 `ApprovalsViewController`。
    - `PallyProminentGlassButton`：composer 发送键的 prominent 玻璃；iOS 26 以下
      返回空视图，模块按能力探针回退 TSX。
    - `PallyComponents`：Layer 3 玻璃外壳 `PallyGlassSurface` /
@@ -70,8 +71,9 @@ xcodebuild -project Pally.xcodeproj -scheme Pally \
 ```
 
 前置：`nsh` CLI 在 PATH 上（`curl -fsSL https://nsh.dev/install.sh | NSH_VERSION=v$(cat .nsh-version) sh`
-装到 `~/.nsh`，版本以仓库根 `.nsh-version` 为准；`embed/ios/` 自带
-`NativeShell.xcframework`）；另需 `xcodegen`、Xcode + iOS Simulator runtime。
+装到 `~/.nsh`，版本以仓库根 `.nsh-version` 为准）；iOS 嵌入 SDK 另取同版本
+release 的 `nsh-embed-ios.zip`，解压到 `~/.nsh/embed/ios/`（`nsh component add ios`
+只装运行器，不含 `NativeShell.xcframework`）；另需 `xcodegen`、Xcode + iOS Simulator runtime。
 框架最低 iOS 15.0。`scripts/sync.sh` 支持 `PALLY_NSH_EMBED` 指定 embed 目录，
 找不到 `~/.nsh/embed/ios` 时回落 Homebrew 的 `libexec/embed/ios`。
 
@@ -105,6 +107,6 @@ xcodebuild test -project Pally.xcodeproj -scheme Pally \
 
 1. 壳里零业务逻辑：风险等级 / 该不该执行 / 任务状态由 `pally` CLI 决定。
 2. 能力授予只收不放：`shared/host-capabilities.json` 是上限；loopback 网络永不授予。
-3. 高危界面（审批、密钥、二次认证）只由本壳原生组件渲染
-   （`ApprovalsViewController` / `SecretsViewController`），不走 TSX 模块；
-   `approval.*` / `grant.*` / `device.*` 永不授予 TSX 模块。
+3. 密钥等高危界面只由本壳原生组件渲染（`SecretsViewController`），不走 TSX 模块；
+   审批的确认交互是 ADR-0035 的例外（应用内 Kit 弹窗采集、`decideApproval` 意图转发，
+   风险与放行仍在 CLI）。`approval.*` / `grant.*` / `device.*` 仍不授予 TSX 模块。

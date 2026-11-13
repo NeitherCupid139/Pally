@@ -1,8 +1,8 @@
-// TaskList —— 灵动岛「当前任务」的任务行视图（`TaskRows` 的接线层）。
+// TaskList —— 右侧面板「任务」页的任务行视图（`TaskRows` 的接线层）。
 //
 // 状态映射：排队 → pending、运行 / 等你确认 → running、已完成 → done、
 // 失败 / 超时 / 被拒绝 → failed、取消 / 中断 → stopped。整行点击交给调用方
-// （灵动岛里 = 推入任务详情页），明细留在详情页里看，所以这里不给行内明细。
+// （面板里 = 推入任务详情页），明细留在详情页里看，所以这里不给行内明细。
 
 import { computed, type JSX } from "nsh"
 import { TaskRows, type TaskRowItem, type TaskRowStatus } from "../../../components/src/kit/kit-taskrows"

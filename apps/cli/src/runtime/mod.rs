@@ -42,6 +42,8 @@ pub struct Runtime {
     pub registry: Arc<Registry>,
     /// 本机连接器授权（Apple Mail / Calendar / Reminders）。
     pub connectors: Arc<crate::connectors::Connectors>,
+    /// 飞书 / Lark IM 连接器（凭据在 Keychain；消息走官方 API）。
+    pub im: Arc<crate::im::ImManager>,
     /// 运行中任务的取消令牌表。
     pub signals: Arc<SignalMap>,
     /// 语音识别（云端多 provider，ADR-0024）：转写与流式会话。
@@ -123,6 +125,7 @@ impl Runtime {
         // 取消令牌表：run_task 注册、cancel_task 唤醒；Executor 借用同一份。
         let signals: Arc<SignalMap> = Arc::new(std::sync::Mutex::new(HashMap::new()));
         let connectors = Arc::new(crate::connectors::Connectors::load(&config.data_dir)?);
+        let im = Arc::new(crate::im::ImManager::load(&config.data_dir)?);
         let registry = Arc::new(Self::build_registry(&config, &connectors, &store));
         let policy = Engine::permissive_local().with_work_dir(&config.work_dir);
         let executor = Arc::new(Executor::new(
@@ -152,6 +155,7 @@ impl Runtime {
             secrets: SecretStore::open(SecretKind::ModelApiKey)?,
             registry,
             connectors,
+            im,
             signals,
             asr,
             chat,
@@ -1080,11 +1084,12 @@ impl Runtime {
         Ok(decided)
     }
 
-    /// 审批授予·执行段：取出待执行请求并真正执行（跨进程也能执行），
-    /// 产物落 `result`，成功转 `succeeded`；失败落 `last_error` 并转 `failed`。
-    /// 返回 `(工具名, 执行产物)`；没有待执行请求时为 `None`。
+    /// 审批授予·执行段：取出待执行请求并真正执行（跨进程也能执行）。
+    /// 执行成功后把结果回灌给模型续跑原任务（下一步再遇审批会重新停下）；
+    /// 失败落 `last_error` 并转 `failed`。返回 `(工具名, 执行产物)`；
+    /// 没有待执行请求时为 `None`。
     pub async fn execute_pending_approval(
-        &self,
+        self: &Arc<Self>,
         approval_id: &str,
     ) -> Result<Option<(String, ExecOutcome)>> {
         let ap = self
@@ -1125,9 +1130,34 @@ impl Runtime {
                             text: format!("执行完成：{tool}"),
                         },
                     );
-                    let _ = self.store.set_result(&task_id, Some(text));
+                    // 获批调用的结果先写回 session（审计 / 人工排查用），再回灌给
+                    // 模型续跑。旧行为在这里直接 set_result + succeeded，多步任务
+                    // 会停在「被挡住的那一步」的原始输出上（例如只返回 `date`）。
+                    if let Ok(session) = self.sessions.open_or_create(&task_id).await {
+                        let _ =
+                            crate::session::append_transcript(&session, "toolResult", text).await;
+                    }
+                    if let Err(e) = self.continue_after_approval(&task_id, &tool, text).await {
+                        let msg = e.to_string();
+                        let _ = self.store.append_event(
+                            &task_id,
+                            crate::runtime::task::EventKind::Note {
+                                text: format!(
+                                    "审批后继续执行失败：{}",
+                                    crate::util::truncate(&msg, 200)
+                                ),
+                            },
+                        );
+                        if let Ok(Some(cur)) = self.store.get_task(&task_id) {
+                            if cur.state == TaskState::Running {
+                                let _ = self.store.set_error(&task_id, Some(&msg));
+                                let _ = self.store.transition(&task_id, TaskState::Failed);
+                            }
+                        }
+                    }
+                } else {
+                    let _ = self.store.transition(&task_id, TaskState::Succeeded);
                 }
-                let _ = self.store.transition(&task_id, TaskState::Succeeded);
                 Ok(Some((tool, outcome)))
             }
             Err(e) => {
@@ -1139,8 +1169,48 @@ impl Runtime {
         }
     }
 
+    /// 审批通过并执行完待决调用后，把工具结果回灌给模型，续跑原任务。
+    ///
+    /// 复用 `continue_task`：同一 session、同一任务，模型拿到这一次工具结果后
+    /// 可以继续调后续工具；若下一步又触发审批，任务会重新停在 `waiting_approval`。
+    async fn continue_after_approval(
+        self: &Arc<Self>,
+        task_id: &str,
+        tool: &str,
+        output: &str,
+    ) -> Result<Task> {
+        let task = self
+            .store
+            .get_task(task_id)?
+            .ok_or_else(|| Error::store(format!("任务不存在：{task_id}")))?;
+        let bot = bot_id_from_title(&task.title);
+        // 双 Agent 标记只在 `chat_send` 的内存集合里；serve 重启后审批仍可能
+        // 由 UI 批准，`bot:` 标题是持久绑定，据此补回汇报通道。
+        let dual = self.is_dual(task_id) || bot.is_some();
+        if dual && !self.is_dual(task_id) {
+            self.mark_dual(task_id);
+        }
+        let bot = bot.unwrap_or_else(|| "default".to_string());
+        let round_tx = if dual {
+            Some(chat::notice_channel(self, &bot))
+        } else {
+            None
+        };
+        let offline = dual && self.chat.chat_offline(&bot);
+        let preview = crate::util::truncate(output.trim(), 6000);
+        let message = format!(
+            "审批已通过：被审批闸门挡住的操作已执行完成。\n工具：{tool}\n执行结果：\n{preview}\n\n\
+             请基于这个结果继续完成原任务。已经完成的步骤不要重复；如果任务已经完成，直接给出最终结果。"
+        );
+        self.continue_task(task_id, &message, offline, round_tx)
+            .await
+    }
+
     /// 审批授予一条龙（终端用）：同步授权 + 恢复任务，再执行待决请求。
-    pub async fn grant_approval(&self, approval_id: &str) -> Result<Option<(String, ExecOutcome)>> {
+    pub async fn grant_approval(
+        self: &Arc<Self>,
+        approval_id: &str,
+    ) -> Result<Option<(String, ExecOutcome)>> {
         let decided = self.approve_and_resume(approval_id)?;
         if decided.status != crate::approval::ApprovalStatus::Approved {
             return Ok(None);
@@ -1601,6 +1671,12 @@ impl Runtime {
                         let _ = crate::session::append_transcript(&session, role, text).await;
                     }
                 }
+                // 本轮若又停在审批闸门，保持等待状态，不能把任务标成功。
+                if let Ok(Some(cur)) = self.store.get_task(task_id) {
+                    if cur.state == TaskState::WaitingApproval {
+                        return Ok(cur);
+                    }
+                }
                 let reply = transcript
                     .iter()
                     .filter(|(r, _)| r == "assistant")
@@ -1975,6 +2051,9 @@ mod memory_inject_tests {
     // 自动注入：任务文本命中已存记忆 → 提示词带「相关长期记忆」段；零命中不加段。
     #[test]
     fn system_prompt_injects_relevant_memories() {
+        // 测试一律不碰 Keychain：SecurityAgent 授权弹窗会把无头 / 并行环境
+        // 的整套测试挂死（securityd 让后续访问排队等弹窗）。
+        std::env::set_var("PALLY_SECRET_BACKEND", "memory");
         let dir =
             std::env::temp_dir().join(format!("pally-inject-{}", uuid::Uuid::now_v7().simple()));
         let mut cfg = crate::config::Config::load(Some(dir.clone())).expect("cfg");
@@ -2002,6 +2081,7 @@ mod recovery_sweep_tests {
     // 有父依赖的 queued 子任务、waiting_approval 闸门原样保留（NFR-REL-2）。
 
     fn cfg() -> Config {
+        std::env::set_var("PALLY_SECRET_BACKEND", "memory"); // 测试隔离：不碰 Keychain
         Config {
             data_dir: std::env::temp_dir()
                 .join(format!("pally-sweep-{}", uuid::Uuid::now_v7().simple())),
@@ -2083,6 +2163,7 @@ mod approval_resume_tests {
     // 回归（G-13）：过期审批不得把任务转回 running，也不得执行待决请求。
 
     fn runtime() -> Arc<Runtime> {
+        std::env::set_var("PALLY_SECRET_BACKEND", "memory"); // 测试隔离：不碰 Keychain
         let cfg = Config {
             data_dir: std::env::temp_dir()
                 .join(format!("pally-g13-{}", uuid::Uuid::now_v7().simple())),
@@ -2090,6 +2171,35 @@ mod approval_resume_tests {
             ..Config::default()
         };
         Arc::new(Runtime::open(cfg).expect("runtime"))
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn approved_call_continues_instead_of_ending_on_tool_output() {
+        let rt = runtime();
+        let task = rt.create_task("审批后继续", None).expect("task");
+        let req = ExecRequest {
+            tool: "bash".into(),
+            params: serde_json::json!({"command": "echo approved"}),
+            resource: "echo approved".into(),
+            action: None,
+        };
+        let approval_id = match rt.exec_tool(&task.id, req).await.expect("exec") {
+            ExecOutcome::WaitingApproval { approval_id, .. } => approval_id,
+            other => panic!("应停在审批闸门，得到 {other:?}"),
+        };
+        rt.grant_approval(&approval_id)
+            .await
+            .expect("grant")
+            .expect("有执行结果");
+
+        let after = rt.store.get_task(&task.id).expect("get").expect("exists");
+        assert_eq!(after.state, TaskState::Succeeded, "续跑后任务成功");
+        let result = after.result.unwrap_or_default();
+        assert_ne!(
+            result.trim(),
+            "approved",
+            "审批后必须把工具结果回灌给模型续跑，不能把工具输出当最终回复"
+        );
     }
 
     #[tokio::test]
@@ -2212,6 +2322,7 @@ mod task_continuation_tests {
     use crate::runtime::task::TaskState;
 
     fn runtime() -> Arc<Runtime> {
+        std::env::set_var("PALLY_SECRET_BACKEND", "memory"); // 测试隔离：不碰 Keychain
         let cfg = Config {
             data_dir: std::env::temp_dir()
                 .join(format!("pally-cont-{}", uuid::Uuid::now_v7().simple())),

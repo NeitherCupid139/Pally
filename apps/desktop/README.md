@@ -51,22 +51,25 @@ Rust + AppKit。主窗口嵌入 NSH（[https://nsh.dev/](https://nsh.dev/)）的
      `decideApproval`、`cancelTask`、`clearSession`、`taskDetail`、`steerTask`、
      `suggestDecide`、`fedMarkRead`、`fedShare`、`connectorConnect`、`connectorDisconnect`、
      `openExternal`、`previewArtifact`、
-     `settingsApi`（op 白名单含 `mcp.*` / `skills.*` / `asr.status` / `asr.config` /
+     `settingsApi`（op 白名单含 `mcp.*` / `skills.*` / `memory.list` / `asr.status` / `asr.config` /
      `asr.key.set` / `asr.key.clear`）、`voiceStart` / `voiceStop`（语音输入，
      ADR-0024：采集在本壳 `asr.rs`，转写在 CLI，回推
      `modelImports` / `modelImportDone` / `taskDetail` / `suggestDecided` / `connectorResult` /
-     `sessionCleared` / `fedShareResult` / `voiceResult`）。`createTask` 走 `POST /v1/task/chat`：并入当前任务还是新建由 CLI 判定。
-   - 审批决定只进原生界面：`decideApproval` 取该条详情后走 `panels.rs`。
+     `sessionCleared` / `approvalDecision` / `fedShareResult` / `voiceResult`）。`createTask` 走 `POST /v1/task/chat`：并入当前任务还是新建由 CLI 判定。
+   - 批准 / 拒绝由应用内 Kit 审批弹窗采集（ADR-0035）：`decideApproval { id, approved, secondFactor? }` 后台转发 `/v1/approval/decide`，结果经 `approvalDecision` 回模块；菜单「审批…」仍走 `panels.rs` 的原生确认。
    - 玻璃按钮、开关、搜索框、SF Symbol 等原生控件**不注册**。模块侧这些
      元素是空视图、`hasNative(...)` 为 false，图标由 `<Canvas>` 画 lucide、
      玻璃由 TSX 自绘。iOS 壳的注册范围不同（多出 `PallyProminentGlassButton`
      与 Layer 3 玻璃组件），见 [apps/mobile/README.md](../mobile/README.md)。
-7. **窗口装饰**（`build_main_window`）：主窗口挂一个无 item 的 `.unified`
-   `NSToolbar`。AppKit 因此把标题栏维持为 52pt、红绿灯中心 26pt，与模块
-   `setTitleBar({ style: "hidden", height: 52 })` 的目标重合，nsh 的重排全部
-   成为 no-op；没有它，双击缩放的动画边界上 AppKit 会按裸标题栏
-   （32pt / 中心 16pt）重排、nsh 的 frame 观察者再拉回，红绿灯抖动。
-   工具栏无 item，窗口外观不因此改变。
+7. **窗口装饰**（`build_main_window`）：系统标题栏由壳原生隐藏
+   （`setTitlebarAppearsTransparent(true)` + `setTitleVisibility(.hidden)` +
+   `FullSizeContentView`），只留红绿灯、不显示「Pally」标题文字；模块声明的
+   `currentWindow().set({ titleBar: { style: "hidden", height: 52 } })` 只是同一
+   意图（供 nsh 开发宿主用），宿主不依赖它——它的属性在内容视图挂进来之前就
+   发出，可能整条被丢掉。主窗口另挂一个无 item 的 `.unified` `NSToolbar`，
+   AppKit 因此把标题栏维持为 52pt、红绿灯中心 26pt，nsh 的重排全部成为 no-op；
+   没有它，双击缩放的动画边界上 AppKit 会按裸标题栏（32pt / 中心 16pt）重排、
+   nsh 的 frame 观察者再拉回，红绿灯抖动。工具栏无 item，窗口外观不因此改变。
 8. **签名下发**（`src/packages.rs` + `trust/`）：启动时读信任材料
    （`PALLY_TRUST_DIR` → 可执行文件旁的 `trust/` → 源码树），
    `~/Library/Application Support/Pally/packages/*.nshpkg` 中有验签通过的包就

@@ -563,8 +563,10 @@ pub async fn run_continue(config: ContinueConfig) -> Result<Vec<(String, String)
         config.tools.iter().map(|t| build_tool(t.clone())).collect();
     let stream = stream_fn_for(Arc::clone(&config.provider));
 
-    // 历史 → 初始消息。只取 base 角色（user / assistant 文本；custom 一并忽略），
-    // 与 `append_transcript` 的落盘口径对称。
+    // 历史 → 初始消息。base 角色（user / assistant 文本）之外，工具调用与
+    // 结果的镜像条目也以带标签的 user 消息回喂：跨审批边界续跑时，模型的
+    // 原生 tool_use / tool_result 结构不可复用（transcript 是纯文本镜像），
+    // 但「调过什么、结果是什么」必须可见，否则弱模型会原参数重发同一调用。
     let now = chrono::Utc::now().timestamp_millis();
     let mut initial: Vec<rpi_agent::AgentMessage> = Vec::new();
     for (role, text) in &config.history {
@@ -575,6 +577,12 @@ pub async fn run_continue(config: ContinueConfig) -> Result<Vec<(String, String)
             "assistant" => initial.push(rpi_agent::AgentMessage::Assistant(std::boxed::Box::new(
                 assistant_text_message(text, now),
             ))),
+            "toolCall" => initial.push(rpi_agent::AgentMessage::User(
+                rpi_ai::types::UserMessage::new(format!("（已调用工具：{text}）"), now),
+            )),
+            "toolResult" => initial.push(rpi_agent::AgentMessage::User(
+                rpi_ai::types::UserMessage::new(format!("（工具执行结果：{text}）"), now),
+            )),
             _ => {}
         }
     }
@@ -678,6 +686,16 @@ async fn run_agent(
             LoopEvent::Message { role, text } => {
                 if let Ok(mut t) = sink.lock() {
                     t.push((role.clone(), text.clone()));
+                }
+            }
+            // 工具调用镜像：跨审批边界的续跑会重建历史，若不落盘，模型看
+            // 不到自己调用过什么（只余几条「审批已通过」叙事），弱模型会
+            // 原参数重发同一调用 → 再次撞闸门 → 批准风暴（2026-11-12 实证）。
+            // 结果本就随 toolResult 消息 / 审批回灌落盘，这里只记调用本身。
+            LoopEvent::ToolStarted { tool, args, .. } => {
+                if let Ok(mut t) = sink.lock() {
+                    let params = crate::util::truncate(&args.to_string(), 300);
+                    t.push(("toolCall".into(), format!("{tool} {params}")));
                 }
             }
             LoopEvent::Failed { error } => {

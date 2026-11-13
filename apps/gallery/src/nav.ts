@@ -203,13 +203,14 @@ export const CATEGORY_NAV: NavGroup[] = [
 			{ id: "kit-focus", label: "FocusTime", mono: true },
 			{ id: "kit-celebration", label: "Celebration", mono: true },
 			{ id: "kit-map", label: "Map", mono: true },
-			{ id: "emoji-reactions", label: "EmojiReactions", mono: true },
+			{ id: "sticker", label: "Sticker", mono: true },
 		],
 	},
 	{
 		title: "排版与工具",
 		items: [
 			{ id: "kit-typography", label: "Typography", mono: true },
+			{ id: "markdown", label: "Markdown", mono: true },
 			{ id: "kit-kbd", label: "Kbd", mono: true },
 			{ id: "kit-scroll-shadow", label: "ScrollShadow", mono: true, mobile: "m-scroll-shadow" },
 			{ id: "m-text", label: "Text", mono: true },

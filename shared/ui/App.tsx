@@ -6,11 +6,12 @@
 //
 // 边界（docs/ARCHITECTURE.md §2 / ADR-0003）：
 // - 本模块只负责「画」与交互；**不含业务判定**（风险等级、该不该执行、任务状态）。
-// - 审批/密钥这类高风险界面在生产里由**宿主原生组件**渲染；本模块里的是展示卡，
-//   真正的确认走宿主 → `pally` CLI 的 `approval.*`（契约见 apps/cli/src/api/）。
+// - 审批确认由模块内的 Kit 审批弹窗采集（ADR-0035，模块只提交意图）；密钥等其
+//   余高风险界面仍由**宿主原生组件**渲染。风险与放行始终在 `pally` CLI。
 // - 类型来自 apps/cli 导出的 Typed Client API（`src/api.ts`），不得手写。
 
 import { computed, effect, setColorScheme, signal, View, type JSX } from "nsh"
+import { currentWindow, isAvailable as desktopShell } from "nsh/desktop"
 import { Modal } from "../components/src/kit/kit-overlays"
 import {
   PallyBridgeView,
@@ -37,12 +38,13 @@ import Onboarding, { type OnboardingResult } from "./src/components/Onboarding"
 import { CHOICES } from "./src/components/onboarding/tiers"
 import { SettingsDialog, SettingsPage } from "./src/components/Settings"
 import Sidebar from "./src/components/Sidebar"
-import SidePanel, { type SidePanelTab } from "./src/components/SidePanel"
+import SidePanel from "./src/components/SidePanel"
 import TasksPage, { cliTasks, deriveTasks, parseCliTaskTitle, type Task, type Tab } from "./src/components/Tasks"
-import type { AppId, Bot, Look, Message, Prefs, Reaction } from "./src/data"
+import type { AppId, Bot, Look, Message, Prefs, Sticker } from "./src/data"
 import { DEFAULT_PREFS, INITIAL_CONNECTIONS, MAX_PINS, normalizeLook } from "./src/data"
 import { clock, uid, useIsDesktop } from "./src/lib"
 import { planCardReply } from "./src/card-directive"
+import { parseStickerReply } from "./src/sticker-directive"
 import { CANVAS_BG } from "./src/theme"
 
 /** 引导完成标记经 `src/store.ts`（`nsh` 0.3 `Storage`）跨启动持久。 */
@@ -111,7 +113,25 @@ function parseConnections(raw: string | null): Record<AppId, boolean> {
   return out
 }
 
+/** 存量消息迁移：旧的「表情回应」(reactions[]) 收敛成一张贴纸——优先取用户
+ *  自己点过的那颗（mine），否则取第一颗，其余丢弃；reactions 字段一并抹掉。
+ *  2026-11-12 表情回应改造为贴纸后，历史数据一次性升级（随后由 debounce 写回）。 */
+function legacySticker(raw: Message): Message {
+  const reactions = (raw as { reactions?: { e: string; mine?: boolean }[] }).reactions
+  if (!reactions?.length) return raw
+  const pick = reactions.find((r) => r.mine) ?? reactions[0]!
+  const next: Message & { reactions?: unknown } = { ...raw, sticker: { e: pick.e, by: "me" } }
+  delete next.reactions
+  return next
+}
+
 export function App(): JSX.Element {
+  // NSH 0.5 移除了 Window.setTitleBar：主窗口属性统一走 currentWindow().set。
+  // 52pt 是 AppKit 统一工具栏的标题栏高度，红绿灯中心因此落在 26pt。
+  // 桌面壳会自己在原生窗口上再设一遍（隐藏标题文字 + 52pt 工具栏），因为这里的
+  // 调用发生在宿主把内容视图挂进窗口之前，属性可能整条被丢掉（COMPAT C-24）。
+  if (desktopShell) currentWindow().set({ titleBar: { style: "hidden", height: 52 } })
+
   // Storage 是异步的：null = 存量读取中（三态；读完成前不渲染引导页，
   // 免得已完成的用户每次启动都闪一下引导页）。
   const onboarded = signal<boolean | null>(null)
@@ -176,7 +196,12 @@ export function App(): JSX.Element {
               .filter((b) => !SAMPLE_BOT_IDS.includes(b.id))
               // 头像模型迁移：旧 Look（shape/face）一次性补 entity，随后由
               // 下面的 debounce effect 自然写回存储（颜色原样保留为氛围色）。
-              .map((b) => ({ ...b, ...normalizeLook(b) }))
+              // 同时把旧的表情回应收敛成一张贴纸（legacySticker）。
+              .map((b) => ({
+                ...b,
+                ...normalizeLook(b),
+                messages: (b.messages ?? []).map(legacySticker),
+              }))
             if (cleaned.length > 0) {
               bots.set(cleaned)
               if (!cleaned.some((b) => b.id === activeId())) {
@@ -273,21 +298,11 @@ export function App(): JSX.Element {
     }))
 
   // 会话卡只剩一个动作：编辑/回填输入框。
-  // 高风险决定（审批/授权）走宿主原生界面 → `pally` CLI，不在会话卡里。
-  const withReaction = (m: Message, emoji: string): Message => {
-    const list = m.reactions ?? []
-    const had = list.find((r) => r.e === emoji)
-    let next: Reaction[]
-    if (!had) {
-      next = [...list, { e: emoji, n: 1, mine: true }]
-    } else if (had.mine) {
-      next = list
-        .map((r) => (r.e === emoji ? { ...r, n: r.n - 1, mine: false } : r))
-        .filter((r) => r.n > 0)
-    } else {
-      next = list.map((r) => (r.e === emoji ? { ...r, n: r.n + 1, mine: true } : r))
-    }
-    return { ...m, reactions: next }
+  // 审批确认走应用内 Kit 弹窗（ADR-0035），决定仍由 `pally` CLI 判定。
+  // 贴纸：每条消息最多一张，emoji=null 撕下，否则覆盖为新的（by 缺省 me）。
+  const withSticker = (m: Message, emoji: string | null, by: "me" | "bot"): Message => {
+    const sticker: Sticker | undefined = emoji === null ? undefined : { e: emoji, by }
+    return { ...m, sticker }
   }
   const actions: Actions = {
     edit: (_msgId, text) => {
@@ -295,14 +310,14 @@ export function App(): JSX.Element {
     },
     // 失败任务重试：按原 prompt 给该助理重发一次（走同一条发送 → 建任务链路）。
     retry: (botId, text) => sendTo(botId, text, "queue"),
-    // 表情回应：按消息 id 全局找一次（消息只属于一个 bot），改完随 bots 持久化。
-    react: (msgId, emoji) => {
+    // 贴贴纸：按消息 id 全局找一次（消息只属于一个 bot），改完随 bots 持久化。
+    stick: (msgId, emoji, by = "me") => {
       bots.update((bs) =>
         bs.map((b) =>
           b.messages.some((m) => m.id === msgId)
             ? {
                 ...b,
-                messages: b.messages.map((m) => (m.id === msgId ? withReaction(m, emoji) : m)),
+                messages: b.messages.map((m) => (m.id === msgId ? withSticker(m, emoji, by) : m)),
               }
             : b,
         ),
@@ -440,9 +455,17 @@ export function App(): JSX.Element {
     chatCursor = fresh.reduce((m, r) => Math.max(m, r.seq), chatCursor as number)
     persistChatCursor()
     for (const row of fresh) {
-      if (!bots().some((b) => b.id === row.bot_id)) continue
+      const bot = bots().find((b) => b.id === row.bot_id)
+      if (!bot) continue
+      // 助理贴纸围栏（```sticker）：先拆出来，贴到该助理最近一条用户消息右下角
+      // （by:"bot"，走 PeelSticker 的「贴上」入场）。围栏从正文剥掉后再解析卡片。
+      const reply = parseStickerReply(row.text)
+      if (reply.sticker) {
+        const lastUser = [...bot.messages].reverse().find((m) => m.kind === "user")
+        if (lastUser) actions.stick(lastUser.id, reply.sticker, "bot")
+      }
       // 回复里的结构化围栏（天气 / 地图 / 小票…）直接生成为 ready 态卡片消息。
-      const plan = planCardReply(row.text, () => uid("c"))
+      const plan = planCardReply(reply.text, () => uid("c"))
       if (plan.text) push(row.bot_id, { id: uid(), kind: "bot", text: plan.text })
       for (const item of plan.messages) push(row.bot_id, item)
     }
@@ -691,17 +714,16 @@ export function App(): JSX.Element {
   const openSearch = () => searchOpen.set(true)
   const closeSearch = () => searchOpen.set(false)
 
-  /** 右侧多标签工作面板（本机 / 资源）：首页与对话页右上角共用同一个面板。
-   *  `sideFull`：展开态——占满整个主内容区（Home / Chat 同帧隐藏）。 */
+  /** 右侧工作面板（工作台 + 任务 / 记忆 / 应用 / 通讯）：首页与对话页右上角
+   *  共用同一个面板。`sideFull`：展开态——占满整个主内容区（Home / Chat
+   *  同帧隐藏）。 */
   const sideOpen = signal(false)
   const sideFull = signal(false)
-  const sideTab = signal<SidePanelTab>("computer")
-  const toggleSidePanel = (t: SidePanelTab = "computer") => {
+  const toggleSidePanel = () => {
     if (sideOpen()) {
       sideOpen.set(false)
       sideFull.set(false)
     } else {
-      sideTab.set(t)
       sideOpen.set(true)
     }
   }
@@ -733,13 +755,13 @@ export function App(): JSX.Element {
     })
   })
   effect(() => {
-    const visible = sideOpen() && (!sideFull() || sideTab() === "computer") && desktop()
+    const visible = sideOpen() && desktop()
     if (visible) pipDismissed.update((m) => (Object.keys(m).length ? {} : m))
   })
   effect(() => {
     const sessions = browserSessions()
     const dismissed = pipDismissed()
-    const visible = sideOpen() && (!sideFull() || sideTab() === "computer") && desktop()
+    const visible = sideOpen() && desktop()
     const want = visible
       ? []
       : sessions
@@ -957,9 +979,8 @@ export function App(): JSX.Element {
         }
         onConnect={(app) => setConnection(app, true)}
         onOpen={select}
-        onSidePanel={() => toggleSidePanel("computer")}
+        onSidePanel={() => toggleSidePanel()}
         sideOpen={() => sideOpen()}
-        onTasks={() => tab.set("tasks")}
       />
 
       {/* 移动端右侧面板占满整行：任务页同帧隐藏（与 Home / Chat 同款，C-39）。 */}
@@ -1000,11 +1021,12 @@ export function App(): JSX.Element {
           typing={() => !!typing()[bot()!.id]}
           desktop={desktop()}
           enterToSend={() => prefs().enterToSend}
+          onSetBotModel={setBotModel}
           actions={actions}
           onBack={goHome}
           onHome={goHome}
           onSend={send}
-          onSidePanel={() => toggleSidePanel("computer")}
+          onSidePanel={() => toggleSidePanel()}
           sideOpen={() => sideOpen()}
           queue={() => {
             const list = queuedMessages().filter((q) => !q.botId || q.botId === bot()?.id)
@@ -1025,7 +1047,7 @@ export function App(): JSX.Element {
         />
       </If>
 
-      {/* 右侧工作面板（本机 / 资源）：右侧停靠列，
+      {/* 右侧工作面板（工作台 + 任务 / 记忆 / 应用 / 通讯）：右侧停靠列，
           首页与对话页右上角同一个面板。挂在主行末尾，开着时把
           Home / Chat 挤窄；移动端占满整行（等同整页，同帧 Home / Chat 隐藏）。 */}
       <If when={onboarded() === true}>
@@ -1035,10 +1057,9 @@ export function App(): JSX.Element {
           onFull={(v) => sideFull.set(v)}
           onClose={closeSidePanel}
           desktop={desktop}
-          tab={() => sideTab()}
-          onTabChange={(t) => sideTab.set(t)}
           bot={() => bot()}
-          onSetBotModel={setBotModel}
+          connections={realConnections}
+          setConnection={setConnection}
         />
       </If>
     </View>
@@ -1050,17 +1071,5 @@ export function App(): JSX.Element {
 }
 
 import { mount } from "nsh"
-import { isAvailable as desktopShell, Window as NshWindow } from "nsh/desktop"
-
-// 桌面：隐藏系统标题栏，但保留原生红绿灯。第二个参数是 nsh 用来
-// **垂直居中红绿灯**的标题栏高度，不是「随便报一个高度」——报多少，
-// 红绿灯中心就落在距窗口顶部多少的一半处。
-//
-// 52pt 是 AppKit 统一工具栏（`NSToolbar` + `toolbarStyle = .unified`）
-// 的标题栏高度，红绿灯中心因此落在 26pt：与 Finder / 备忘录这类
-// 原生应用一致。之前报 60 让中心掉到 30pt，比系统位置低 4pt，看起来
-// 就是「红绿灯往下掉了」。Sidebar 顶行同高（52pt），按钮才对得上。
-// 移动端为空操作。
-if (desktopShell) NshWindow.setTitleBar({ style: "hidden", height: 52 })
 
 mount(App)

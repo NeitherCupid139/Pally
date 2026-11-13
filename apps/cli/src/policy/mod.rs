@@ -217,6 +217,7 @@ const BASE_RULES: &[(&str, Risk)] = &[
     ("fs.grep", Risk::R0),
     ("fs.find", Risk::R0),
     ("audit.", Risk::R0),
+    ("echo", Risk::R0), // 原样回显（离线冒烟用，无副作用）；漏判会落 R1 兜底每调必确认
     ("fs.write", Risk::R1),
     ("fs.edit", Risk::R1),
     ("shell.exec", Risk::R2), // 任意命令：不是「可逆本地操作」，默认要确认
@@ -236,6 +237,7 @@ const BASE_RULES: &[(&str, Risk)] = &[
     ("agent.state", Risk::R1), // 会话待办 / 目标 / 规划 / 提问：本地状态，自动放行留审计
     ("web.fetch", Risk::R2),   // 搜索与抓取：查询词 / URL 对外发送，逐次确认
     ("agent.delegate", Risk::R2), // 子 agent 可继续执行任意工具，逐次确认
+    ("policy.manage", Risk::R2), // rpi-permissions 插件读写 .pi 权限规则，逐次确认
     ("net.share", Risk::R2),
     ("federation.send", Risk::R2),
     ("calendar.write", Risk::R2),

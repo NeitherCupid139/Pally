@@ -62,8 +62,8 @@
 
 | 组件 | 锁定值 | 锁定位置（仓库真源） |
 | --- | --- | --- |
-| NSH（[Native Shell](https://nsh.dev/)）CLI | `0.4.0` | 仓库根 `.nsh-version`（唯一真源）；`apps/desktop/build.rs` 与 `apps/mobile/scripts/sync.sh` 都读这份；`apps/desktop/Cargo.toml` 的 `nsh-engine` / `nsh-platform-macos` 用 `=0.4.0` 精确锁定 |
-| iOS SDK（`NativeShell.xcframework`） | 随 `nsh` 发行包 | `~/.nsh/embed/ios/`（`install.sh` 布局）；Homebrew cellar 的 `libexec/embed/ios` 为回退；`sync.sh` 拷进 `apps/mobile/Frameworks/`（生成物，不入库），可用 `PALLY_NSH_EMBED` 显式指定 |
+| NSH（[Native Shell](https://nsh.dev/)）CLI | `0.5.0` | 仓库根 `.nsh-version`（唯一真源）；`apps/desktop/build.rs` 与 `apps/mobile/scripts/sync.sh` 都读这份；`apps/desktop/Cargo.toml` 的 `nsh-engine` / `nsh-platform-macos` 用 `=0.5.0` 精确锁定 |
+| iOS SDK（`NativeShell.xcframework`） | `0.5.0` 起由 release asset `nsh-embed-ios.zip` 单独发行 | 解压后把 `embed/ios/` 放到 `~/.nsh/embed/ios/`（或 `PALLY_NSH_EMBED` 显式指定）；`nsh component add ios` 只装 `runtime/ios` 运行器，不含 XCFramework；`sync.sh` 拷进 `apps/mobile/Frameworks/`（生成物，不入库） |
 | Rust toolchain | `stable`（含 `rustfmt`、`clippy`） | 根 `rust-toolchain.toml` |
 | `rpi-*` 底座 | 核心五件 `0.7.1`（`rpi-agent` / `rpi-ai` / `rpi-tools` / `rpi-harness` / `rpi-extensions`）；扩展件各自版本 | `apps/cli/Cargo.toml` |
 | Cargo 依赖（CLI + 桌面） | 单一 workspace 锁 | 根 `Cargo.lock`（**入库**；`apps/cli` 与 `apps/desktop` 共享同一份 `target/` 与依赖锁） |
@@ -153,7 +153,7 @@ CARGO_TARGET_DIR=target cargo build --release   # 产物：apps/desktop/target/r
 
 ### 4.3 iOS（`apps/mobile`）
 
-前置：`nsh` 版本等于 `.nsh-version`（装到 `~/.nsh`，其 `NativeShell.xcframework` 在 `~/.nsh/embed/ios/`）、`xcodegen`、Xcode + iOS Simulator runtime。
+前置：`nsh` 版本等于 `.nsh-version`（装到 `~/.nsh`）；iOS 嵌入 SDK 另取同版本 release 的 `nsh-embed-ios.zip`，解压到 `~/.nsh/embed/ios/`（`nsh component add ios` 只装运行器）；另需 `xcodegen`、Xcode + iOS Simulator runtime。
 
 ```bash
 cd apps/mobile
@@ -165,7 +165,7 @@ xcodebuild -project Pally.xcodeproj -scheme Pally \
 ```
 
 - **最低 iOS 15.0**（`project.yml` 的 `deploymentTarget.iOS = "15.0"`；`NativeShell.xcframework` 三个 arm64 slice：设备 / 模拟器 / Mac Catalyst）。
-- `sync.sh` 定位 `~/.nsh/embed/ios`，回退到 Homebrew cellar；可用 `PALLY_NSH_EMBED` 显式指定。
+- `sync.sh` 定位 `~/.nsh/embed/ios`，回退到 Homebrew cellar；可用 `PALLY_NSH_EMBED` 指向解压后的 `embed/ios`。0.5 不要把 `nsh component add ios` 当成 SDK 安装。
 - 首方模块从 mainBundle 的 `nsh/` 目录加载，**随包内置，不走签名下载**。
 - 产物：`.app`（模拟器）/ 签名 `.ipa`（设备 / TestFlight / App Store）。
 - 取舍：iOS 壳加载 `bundle.js`（源码）而非 `bundle.nshc`（字节码）——字节码只认构建它的运行时版本，
@@ -478,7 +478,7 @@ apps/mobile/scripts/drill-signing.sh
       缺头返回 `native_only`。真正的边界是**宿主能力授予**，此头为纵深防御。
 - [x] **能力授予最小集**：TSX 模块**永不**授予 loopback 网络；desktop 与 iOS 共用同一份 `shared/host-capabilities.json`
       （网络仅 `images.unsplash.com` / `tile.openstreetmap.org`，`clipboard` 授给模块，`webview` / `statusBar` 缺省拒绝）；`grant_tests` 自动断言（ADR-0003）。
-- [ ] **高危界面不进沙箱**：审批 / 密钥 / R3 二次认证由**宿主原生组件**渲染。
+- [ ] **高危界面不进沙箱**：密钥 / `grant.*` / `device.*` 由**宿主原生组件**渲染；审批确认按 ADR-0035 走应用内 Kit 弹窗（决定经宿主转发，CLI 仍做风险与哈希复核）。
 - [ ] **审批完整性**：绑定 `action + resource + normalized_parameters_hash + expiry`，参数变化或过期即失效（NFR-SEC-2）。
 - [ ] **未实测成本不对外承诺**：单用户月成本（NFR-COST-1）实测前，定价与「无限中继/无限任务」类表述一律不得对外（`PRD.md` §2.2、`ROADMAP.md` §2.3）。
 - [ ] **`ipc.json` / `ipc.key` 权限 0600**：确认仅本用户可读。

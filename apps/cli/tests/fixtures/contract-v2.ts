@@ -78,6 +78,16 @@ export interface TaskView {
   last_error?: string | null
   /** 归属项目（projects.id；null = 不属于任何项目，ADR-0034） */
   project?: string | null
+  /** 最近一步活动（工具调用 / 审批闸门；只在 task/list 对活动态任务回填） */
+  activity?: TaskActivityView | null
+}
+/** 任务最近一步活动：只放结构化事实，文案由展示层映射；不含工具参数与结果正文 */
+export interface TaskActivityView {
+  kind: string
+  tool?: string
+  ok?: boolean
+  seq: number
+  at: number
 }
 /** task.continue —— 并入已有任务续跑；task.session.clear —— 清除对话 session */
 export interface TaskContinue {

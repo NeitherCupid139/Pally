@@ -32,7 +32,7 @@
 
 1. 风险等级由策略引擎判定，不由模型判定。
 2. 有副作用的工具必须有幂等键。
-3. 高风险界面走宿主原生组件。
+3. 高风险界面走宿主原生组件（例外：审批确认按 ADR-0035 走应用内 Kit 弹窗，决定仍由 CLI 独断）。
 4. 未实测的指标不写入对外材料。
 
 ---
@@ -63,9 +63,9 @@
 
 | 编号 | 交付物 | 状态 | 验收方式 |
 | --- | --- | --- | --- |
-| P0.9 | NSH 最小 UI：会话、任务、审批卡、设置（`shared/ui/`，导入 `nsh`） | 已完成 | macOS + iOS 跑通与 CLI 相同的闭环（`PallyBridge` 推 snapshot、模块出 `createTask`/`decideApproval` 命令；审批决定走原生面板；应用从空状态起步，只显示真实任务与真实连接器数据）；逐项差异见 `shared/ui/COMPAT.md` |
+| P0.9 | NSH 最小 UI：会话、任务、审批卡、设置（`shared/ui/`，导入 `nsh`） | 已完成 | macOS + iOS 跑通与 CLI 相同的闭环（`PallyBridge` 推 snapshot、模块出 `createTask`/`decideApproval` 命令；审批确认走应用内 Kit 弹窗，见 ADR-0035；应用从空状态起步，只显示真实任务与真实连接器数据）；逐项差异见 `shared/ui/COMPAT.md` |
 | P0.10 | 宿主壳最小实现：`AppView`(macOS) + `NshAppView`(iOS) 嵌入 + `grantCapabilities` | 已完成 | 首方模块随包内置，不走签名下载；两端同一份最小 grant（`shared/host-capabilities.json`：网络仅放行 `images.unsplash.com` / `tile.openstreetmap.org`、`clipboard` 授给模块，无 loopback / 无 `webview` / 无 `statusBar`） |
-| P0.11 | 原生高风险界面：审批 / 密钥设置（不经 TSX 沙箱） | 已完成 | `approval.*` 不由模块发起——模块三重不可达（grant 无 loopback 网络 + `x-pally-native` 头 + 契约标注）；R3 走宿主二次认证（macOS NSAlert、iOS LocalAuthentication） |
+| P0.11 | 高风险界面：审批确认 / 密钥设置 | 已完成 | 2026-11-11 按 ADR-0035 调整：审批决定改由应用内 Kit 审批弹窗采集（`ApprovalDialog`，R3 在窗内采集二次认证），模块只发 `decideApproval { id, approved, secondFactor? }` 意图、宿主转发 `/v1/approval/decide`，风险 / 放行 / 哈希复核 / 状态转移仍在 CLI；密钥设置、`grant.*` / `device.*` 仍只由宿主原生界面发起 |
 
 **C. 中转层（`apps/server`，无业务决策）**
 

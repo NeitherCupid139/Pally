@@ -18,6 +18,10 @@ import { CLI_BOT, type Task } from "../Tasks"
  *  也不裁掉内容。天气卡内容最多，已同步收紧以落进这个高度（见 `WeatherTile`）。*/
 export const TILE_HEIGHT = 260
 
+/** 首页问候语（按本地小时给）。 */
+export const greet = (h: number) =>
+  h < 5 ? "夜深了" : h < 12 ? "早上好" : h < 18 ? "下午好" : h >= 21 ? "夜深了" : "晚上好"
+
 export function Tile(props: {
   title: string
   app?: AppId
@@ -116,7 +120,7 @@ export function Count(props: { n: number; tone?: keyof typeof COUNT_TONES }) {
 }
 
 /** 指标行的行首徽章：与 `AppTile` 同尺寸的圆角方块 + 一个 lucide 图标。
- *  顶部摘要里「消费 / 运动 / 心情」不是系统 App，用统一的指标徽章区分。 */
+ *  「消费 / 运动 / 心情」这类指标不是系统 App，用统一的指标徽章区分。 */
 export function MetricIcon(props: { name: IconsName; bg: string; fg: string; size: number }) {
   return (
     <View

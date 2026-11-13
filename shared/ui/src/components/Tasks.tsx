@@ -21,6 +21,7 @@ import {
   liveTasks,
   requestFedShare,
   suggestionsMergeDigest,
+  type LiveApproval,
   type LiveSuggestion,
   type LiveTask,
 } from "../bridge"
@@ -30,6 +31,7 @@ import Avatar from "./Avatar"
 import { Icons } from "../../../components/src/Icons"
 import { Spinner } from "./Spinner"
 import TaskDetailPage from "./TaskDetailPage"
+import ApprovalDialog from "./ApprovalDialog"
 
 type Kind = "needs" | "working" | "done"
 
@@ -342,6 +344,8 @@ export default function TasksPage(props: {
   const detailTarget = signal<LiveTask | null>(null)
   /** 正在共享的对端（共享预览卡目标）；null = 卡关着。 */
   const sharePeer = signal<string | null>(null)
+  /** 「审批 R?」点的二次确认弹窗目标（应用内 Kit AlertDialog）。 */
+  const approvalTarget = signal<LiveApproval | null>(null)
   // NSH：props 不能解构（解构即快照），派生值写成 accessor（COMPAT C-28）。
   // 一次遍历分三桶（优先直接使用 App 层已算好的 derivedTasks，C-47）。
   const buckets = computed(() => {
@@ -509,7 +513,10 @@ export default function TasksPage(props: {
                       label={`审批 ${approval()!.risk}`}
                       variant={0}
                       size="sm"
-                      onPress={() => bridgeCommand("decideApproval", { id: approval()!.id })}
+                      onPress={() => {
+                        const a = approval()
+                        if (a) approvalTarget.set(a)
+                      }}
                     />
                   </If>
                 </View>
@@ -737,6 +744,10 @@ export default function TasksPage(props: {
       </ScrollShadow>
       {/* 本机任务详情页：铺满本页推入（目标为 null 时不渲染内容）。 */}
       <TaskDetailPage target={() => detailTarget()} onClose={() => detailTarget.set(null)} />
+      {/* 审批二次确认：应用内 Kit 弹窗（2026-11-11 人工指示）。 */}
+      <If when={approvalTarget()}>
+        {(a) => <ApprovalDialog approval={a} onClose={() => approvalTarget.set(null)} />}
+      </If>
       {/* 共享预览卡：挂在 If 里，关闭即卸载（表单态不保留，每次从空开始）。 */}
       <If when={sharePeer() !== null}>
         <FedShareSheet peer={sharePeer()!} onClose={() => sharePeer.set(null)} />

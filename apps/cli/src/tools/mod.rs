@@ -127,7 +127,7 @@ impl Registry {
     ) {
         let name = runner.name().to_string();
         let declared_risk = match name.as_str() {
-            "read" | "ls" | "grep" | "find" | "mail_list" | "mail_read" => Risk::R0,
+            "read" | "ls" | "grep" | "find" | "mail_list" | "mail_read" | "echo" => Risk::R0,
             "write" | "edit" => Risk::R1,
             "mood_check" | "heart_rate_check" | "sleep_check" => Risk::R1, // 本库健康样本只读：与 connector.read 同级
             "spend_log" | "spend_summary" => Risk::R1, // 本库账本读写：R1，与 BASE_RULES spend.* 同级
@@ -146,8 +146,8 @@ impl Registry {
             "reminder_add" | "calendar_add" => Risk::R2,
             "mail_send" => Risk::R2, // 对外通信：与 BASE_RULES `mail.send` 同级
             "bash" => Risk::R2,      // 任意命令：与 BASE_RULES `shell.exec` 同级
-            // rpi 生态扩展（cdylib）：外部网络与子 agent R2；其余会话状态走默认 R1。
-            "websearch" | "webfetch" | "delegate_task" => Risk::R2,
+            // rpi 生态扩展（cdylib）：外部网络与子 agent R2；权限策略读写也要人确认。
+            "websearch" | "webfetch" | "delegate_task" | "permissions" => Risk::R2,
             _ => Risk::R1,
         }
         .max(floor);
@@ -673,11 +673,15 @@ pub fn tool_action(tool: &str) -> String {
         "write" => "fs.write",
         "edit" => "fs.edit",
         "bash" => "shell.exec",
-        // Apple 本机连接器读（照片 / 音乐 / 备忘录 / 提醒 / 日历）：与
+        // Apple 本机连接器读（邮件 / 照片 / 音乐 / 备忘录 / 提醒 / 日历）：与
         // mail/calendar/reminders 同族，统一按「连接器读」判级（R1，在自动
-        // 放行白名单内）。
-        "photos_recent" | "music_now_playing" | "notes_list" | "reminders_list"
-        | "calendar_today" => "connector.read",
+        // 放行白名单内）。此前 mail_list / mail_read 漏映射，落 `other` 用裸
+        // 工具名判级，BASE_RULES 不认识 → 兜底 R1 且不在白名单 → 每次读信都
+        // 弹审批（2026-11-12 Nova 批准风暴实证）。
+        "mail_list" | "mail_read" | "photos_recent" | "music_now_playing" | "notes_list"
+        | "reminders_list" | "calendar_today" => "connector.read",
+        // 邮件发信：对外通信，R2 逐次确认（BASE_RULES `mail.send` 槽位）。
+        "mail_send" => "mail.send",
         "mood_check" | "heart_rate_check" | "sleep_check" => "connector.read",
         // Apple 本机连接器写（新建提醒 / 日程）：R2 逐次确认。BASE_RULES 的
         // `connector.write` / `calendar.write` 槽位首次有工具使用。
@@ -700,6 +704,8 @@ pub fn tool_action(tool: &str) -> String {
         "todo" | "goal" | "plan_mode_start" | "plan_mode_complete" | "ask_user" => "agent.state",
         "websearch" | "webfetch" => "web.fetch",
         "delegate_task" => "agent.delegate",
+        // 权限策略（rpi-permissions 插件）：读写 .pi/permissions.json，逐次确认。
+        "permissions" => "policy.manage",
         // 外部 MCP 工具统一按一类判风险（宿主不知道它到底能干什么）。
         other if other.starts_with("mcp__") => "mcp.call",
         other => other,

@@ -22,6 +22,8 @@ fn now_ms() -> i64 {
 
 /// 隔离的运行时（独立 data_dir/work_dir）。
 fn runtime() -> (Arc<Runtime>, tempfile::TempDir) {
+    // 测试一律不碰 Keychain（SecurityAgent 授权弹窗会挂死无头环境，同 contract_api）。
+    std::env::set_var("PALLY_SECRET_BACKEND", "memory");
     let tmp = tempfile::tempdir().expect("tempdir");
     let cfg = Config {
         data_dir: tmp.path().join("data"),

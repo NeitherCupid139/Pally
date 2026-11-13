@@ -1,6 +1,7 @@
 #!/bin/sh
 # 准备 iOS 壳的两个外部产物（都是生成物，不入库）：
-#   1. NativeShell.xcframework  <- brew 安装的 nsh（版本锁 NSH_VERSION）
+#   1. NativeShell.xcframework  <- NSH 同版本 release 的 nsh-embed-ios.zip
+#      （0.5 起 `nsh component add ios` 只装 runtime/ios，不含 XCFramework）
 #   2. shared/ui 的构建产物      -> Pally/nsh/（随包内置的应用资源）
 # 跑完再执行: xcodegen generate && xcodebuild ...
 set -eu
@@ -8,9 +9,9 @@ cd "$(dirname "$0")/.."
 
 # 版本单一真源：仓库根 `.nsh-version`（apps/desktop/build.rs 同读这份）。读不到
 # 时回落字面量，保证脚本在残缺 checkout 里也能跑。
-NSH_VERSION=$(cat ../../.nsh-version 2>/dev/null || echo 0.4.0)
-# 发行包布局：0.2.0 起是 `~/.nsh/embed/ios`（install.sh 安装到 ~/.nsh）；
-# 0.1.1 是 Homebrew 的 `$(brew --cellar)/nsh/<ver>/libexec/embed/ios`。
+NSH_VERSION=$(cat ../../.nsh-version 2>/dev/null || echo 0.5.0)
+# SDK 布局：解压 `nsh-embed-ios.zip` 后把 `embed/ios` 放到 `~/.nsh/embed/ios`；
+# 也支持 `PALLY_NSH_EMBED` 显式指定，以及旧 Homebrew 的 `libexec/embed/ios`。
 if [ -n "${PALLY_NSH_EMBED:-}" ]; then
     embed="$PALLY_NSH_EMBED"
 elif [ -d "$HOME/.nsh/embed/ios" ]; then
@@ -21,8 +22,8 @@ fi
 
 if [ ! -d "$embed/NativeShell.xcframework" ]; then
     echo "NativeShell.xcframework 不存在：$embed" >&2
-    echo "先安装预编译版本的 nsh（curl -fsSL https://raw.githubusercontent.com/NeitherCupid139/nsh/main/website/public/install.sh | NSH_REPO=NeitherCupid139/nsh NSH_VERSION=v$NSH_VERSION sh），" >&2
-    echo "或用 PALLY_NSH_EMBED 指向 embed/ios 目录（见 docs/TECH_STACK.md §8）" >&2
+    echo "请下载同版本 release 的 nsh-embed-ios.zip，解压到 ~/.nsh/embed/ios（0.5 的 component add ios 只装运行器）；" >&2
+    echo "或用 PALLY_NSH_EMBED 指向解压后的 embed/ios 目录（见 docs/TECH_STACK.md §8）" >&2
     exit 1
 fi
 

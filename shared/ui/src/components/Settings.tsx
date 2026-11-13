@@ -26,7 +26,7 @@ import { FOCUS_RING, MOTION_FEEDBACK } from "../../../components/src/kit/motion"
 import { Input as MaskedInput } from "nsh/base"
 import { platform } from "nsh"
 import type { AppId, Bot, Prefs } from "../data"
-import { APP_SCOPES, APP_VERSION, APPS, CONNECTOR_APPS, initialsOf, MAX_PINS, USER } from "../data"
+import { APP_SCOPES, APP_VERSION, APPS, connectorApps, initialsOf, MAX_PINS, USER } from "../data"
 import Avatar, { AppTile } from "./Avatar"
 import SidebarBgPicker from "./SidebarBgPicker"
 import { Icons, type IconsName } from "../../../components/src/Icons"
@@ -847,10 +847,10 @@ function RemoteConnectDialog(props: { id: AppId; onClose: () => void }) {
 }
 
 function AppsSection(props: SettingsProps) {
-    // health 是 iOS 壳专属连接器（HealthKit 只在 iOS）：桌面不显示，iOS 追加在
-    // 名单尾部；断/连走同一 connectorConnect/Disconnect 命令（App.setConnection 分流）。
-    const ids = () =>
-      platform.os === "ios" ? [...CONNECTOR_APPS, "health" as AppId] : [...CONNECTOR_APPS]
+    // health 是 iOS 壳专属连接器（HealthKit 只在 iOS）：名单由 data.ts 的
+    // `connectorApps` 统一追加，应用页与这里共用同一份。断/连走同一
+    // connectorConnect/Disconnect 命令（App.setConnection 分流）。
+    const ids = () => connectorApps(platform.os)
     // 名单也当场读：断/连一个应用后两组要立刻换位（算进 const 就是挂载快照）。
     const on = () => ids().filter((a) => props.connections()[a])
     const off = () => ids().filter((a) => !props.connections()[a])
@@ -1792,7 +1792,7 @@ function SkillsSection() {
 
 function summary(id: SectionId, p: SettingsProps) {
   if (id === "apps")
-    return `已连接 ${(platform.os === "ios" ? [...CONNECTOR_APPS, "health" as AppId] : [...CONNECTOR_APPS]).filter((a) => p.connections()[a]).length} 个`
+    return `已连接 ${connectorApps(platform.os).filter((a) => p.connections()[a]).length} 个`
   if (id === "bots") return `已置顶 ${p.bots().filter((b) => b.pinned).length} 个`
   if (id === "notifications")
     return p.prefs().notifyNeeds || p.prefs().notifyDone ? "开" : "关"

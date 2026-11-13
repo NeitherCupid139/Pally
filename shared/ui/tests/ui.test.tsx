@@ -2,7 +2,9 @@
 // 不依赖宿主壳与显示器。验证**界面逻辑与可达性**；像素观感仍靠真机/窗口人工验收。
 import { expect, open, test } from "nsh/test"
 import { cliTasks, parseCliTaskTitle } from "../src/components/Tasks"
-import type { Bot } from "../src/data"
+import { botActivityFromTasks, botStateFromTasks, workingStatusLabel } from "../src/components/Chat"
+import { connectorApps, type Bot } from "../src/data"
+import type { TaskActivity } from "../src/bridge"
 import {
   MAX_WEATHER_DIRECTIVE,
   parseWeatherReply,
@@ -22,50 +24,79 @@ test("引导页可渲染，跳过即进入主界面", async () => {
   expect(app.shows(HOME_MARK)).toBe(true)
 })
 
-test("首页摘要渲染三行要点（布局契约：待办 / 邮件 / 日程）", async () => {
+test("首页不再渲染顶部摘要卡（待办 / 邮件 / 日程三行）", async () => {
   const app = await open(ENTRY, { network: {} })
   await app.waitFor("使用 Google 登录")
   await app.press("跳过")
   await app.waitFor(HOME_MARK)
 
   const texts = app.texts().join(" ")
-  // 待办 / 邮件 / 日程：任一行缺失都说明摘要区被改坏了。
-  // 消费 / 运动 / 心情没有数据源，2026-11-02 已随示例数据收口删除——出现反而说明示例数据回流了。
-  for (const row of ["待办", "收件箱", "今天没有日程"]) {
-    expect(texts.includes(row)).toBe(true)
+  // 顶部摘要已按人工指示移除：这几句只属于它，回首页不该再出现。
+  for (const gone of [
+    "今天没有待办，一切妥当",
+    "收件箱没有未读邮件",
+    "今天没有日程，安排好的会显示在这里",
+  ]) {
+    expect(texts.includes(gone)).toBe(false)
   }
+  // 真实数据收口仍有效：示例数据不得回流。
   for (const gone of ["笔支出", "消耗", "此刻心情", "产品设计周会", "供应商报价复盘", "日程助理"]) {
     expect(texts.includes(gone)).toBe(false)
   }
 })
 
-test("右侧工作面板不出现时间线，只保留本机 / 资源", async () => {
+test("右侧工作面板是一页工作台 + 底部四入口，子页可进可回", async () => {
   const app = await open(ENTRY, { network: {} })
   await app.waitFor("使用 Google 登录")
   await app.press("跳过")
   await app.waitFor(HOME_MARK)
 
   await app.press("打开右侧面板")
-  await app.waitFor("本机")
+  await app.waitFor("工作台")
   const texts = app.texts().join(" ")
-  expect(texts.includes("本机")).toBe(true)
-  expect(texts.includes("资源")).toBe(true)
+  // 标签页已按人工指示移除；底部四枚图标是唯一的分页入口。
+  for (const item of ["任务", "记忆", "应用", "通讯"]) {
+    expect(texts.includes(item)).toBe(true)
+  }
   expect(texts.includes("时间线")).toBe(false)
   for (const gone of ["Northwind Traders", "Globex", "salesforce"]) {
     expect(texts.includes(gone)).toBe(false)
   }
-  // 「资源」页只列交付文件：没有模型 / 插件 / 受控工具清单（那是「本机」页的事）。
-  await app.press("资源")
-  await app.waitFor("交付文件不可用")
-  const resources = app.texts().join(" ")
-  expect(resources.includes("交付文件不可用")).toBe(true)
-  expect(resources.includes("还没有交付文件")).toBe(false)
-  for (const gone of ["受控工具", "未装插件", "本机数据目录"]) {
-    expect(resources.includes(gone)).toBe(false)
-  }
+
+  // 任务：桥离线 → 诚实空态；返回工作台。
+  await app.press("任务")
+  await app.waitFor("还没有任务")
+  expect(app.texts().join(" ").includes("全部任务")).toBe(false)
+  await app.press("返回")
+  await app.waitFor("工作台")
+
+  // 记忆：桥离线 → 不可用空态（不放假记忆）。
+  await app.press("记忆")
+  await app.waitFor("记忆不可用")
+  await app.press("返回")
+  await app.waitFor("工作台")
+
+  // 应用：连接器名单来自真源；Gmail / Outlook 仍在。
+  await app.press("应用")
+  await app.waitFor("Gmail")
+  const apps = app.texts().join(" ")
+  expect(apps.includes("Outlook")).toBe(true)
+  expect(apps.includes("Apple 邮件")).toBe(true)
+
+  // 通讯：桥离线时显示可接入的真实范围，不放假连接按钮。
+  await app.press("通讯")
+  await app.waitFor("飞书 / Lark")
+  expect(app.texts().join(" ").includes("飞书 / Lark")).toBe(true)
+  expect(app.texts().join(" ").includes("钉钉、微信、WhatsApp、Slack 尚未接入")).toBe(true)
 })
 
-test("对话页灵动岛展开是用量热力图（任务与执行记录已迁「本机」页）", async () => {
+test("连接器名单只在 iOS 追加 Apple 健康", () => {
+  expect(connectorApps("ios").includes("health")).toBe(true)
+  expect(connectorApps("macos").includes("health")).toBe(false)
+  expect(connectorApps("ios").length).toBe(connectorApps("macos").length + 1)
+})
+
+test("对话页灵动岛展开是模型选择 + 上下文（不再有 Token / 活跃度热力图）", async () => {
   // 首页已移除「任务 / 新建 / 设置」快捷钮；助理改从侧栏「招募助理」进，
   // 侧栏只在桌面视口常驻，所以这一例显式开桌面尺寸。
   const app = await open(ENTRY, { width: 1440, height: 900, network: {} })
@@ -79,16 +110,70 @@ test("对话页灵动岛展开是用量热力图（任务与执行记录已迁�
   await app.press("确认招募")
   await app.waitFor("Alex")
 
-  // 桌面侧栏也有一个 Alex 条目；顶栏那枚才是助理灵动岛（C-51：展开 = 用量
-  // 热力图三档 + 摘要；「当前任务 + 执行记录」在右侧面板「本机」页）。
+  // 桌面侧栏也有一个 Alex 条目；顶栏那枚才是助理灵动岛（C-51：展开 = 模型
+  // 选择 + 上下文计量；任务行在右侧工作台，执行记录在任务详情页里）。
   await app.press("Alex >> nth=1")
-  await app.waitFor("Token")
+  // 没有用量数据时 ContextMeter 是空态；模型用真实 profile 列表（测试里为空 = 跟随默认）。
+  await app.waitFor("暂无上下文数据")
   const texts = app.texts().join(" ")
-  expect(texts.includes("活跃度")).toBe(true)
+  expect(texts.includes("模型")).toBe(true)
   expect(texts.includes("上下文")).toBe(true)
-  expect(texts.includes("暂无用量数据")).toBe(true)
+  expect(texts.includes("跟随全局默认")).toBe(true)
+  expect(texts.includes("Token")).toBe(false)
+  expect(texts.includes("活跃度")).toBe(false)
   expect(texts.includes("时间线")).toBe(false)
   expect(texts.includes("执行记录")).toBe(false)
+})
+
+test("会话头像状态优先跟随活动任务，并只看当前 bot", () => {
+  const tasks = [
+    { title: "bot:b1:旧任务", state: "running", updated_at: 10 },
+    { title: "bot:b1:新任务", state: "succeeded", updated_at: 20 },
+    { title: "bot:b2:别人的任务", state: "failed", updated_at: 30 },
+  ]
+  // 活动任务优先于更新的终态任务；其他 bot 的任务不参与。
+  expect(botStateFromTasks(tasks, "b1")).toBe("running")
+  expect(botStateFromTasks(tasks, "b2")).toBe("failed")
+  expect(botStateFromTasks([], "b1")).toBe("idle")
+  // 没有活动任务时才回退到最近一次任务。
+  expect(botStateFromTasks(tasks.slice(1), "b1")).toBe("succeeded")
+})
+
+test("会话灵动岛的活动任务只看当前 bot，报到名字位时用去前缀的标题", () => {
+  const tasks = [
+    { title: "bot:b1:整理报告", state: "running", updated_at: 10 },
+    { title: "bot:b1:旧任务", state: "succeeded", updated_at: 20 },
+    { title: "bot:b2:别人的任务", state: "waiting_approval", updated_at: 30 },
+  ]
+  // 活动态优先于更新的终态；其他 bot 的任务不参与。
+  expect(botActivityFromTasks(tasks, "b1")?.state).toBe("running")
+  expect(botActivityFromTasks(tasks, "b1")?.title).toBe("整理报告")
+  expect(botActivityFromTasks(tasks, "b1")?.step).toBe(null)
+  expect(botActivityFromTasks(tasks, "b2")?.state).toBe("waiting_approval")
+  // 只有终态任务 = 没有活动，名字位回落助理名。
+  expect(botActivityFromTasks(tasks.slice(1, 2), "b1")).toBe(null)
+  expect(botActivityFromTasks([], "b1")).toBe(null)
+})
+
+test("消息流尾部状态行：执行中的具体操作优先，工具结束后回到思考中", () => {
+  const base = { title: "bot:b1:整理报告", state: "running", updated_at: 10 }
+  const status = (activity: TaskActivity | null, state = "running") =>
+    workingStatusLabel(botActivityFromTasks([{ ...base, state, activity }], "b1"))
+
+  expect(status({ kind: "tool_started", tool: "bash", seq: 3, at: 1 })).toBe("运行命令…")
+  expect(status({ kind: "tool_started", tool: "websearch", seq: 5, at: 3 })).toBe("联网搜索…")
+  // MCP 外部工具带 server · tool（与执行记录同一份映射）。
+  expect(status({ kind: "tool_started", tool: "mcp__notion__search", seq: 7, at: 5 })).toBe(
+    "MCP 调用 · notion · search…",
+  )
+  // 工具调用结束 = 模型在想下一步，不再回显「完成」。
+  expect(status({ kind: "tool_finished", tool: "read", ok: true, seq: 4, at: 2 })).toBe("思考中…")
+  expect(status({ kind: "tool_finished", tool: "read", ok: false, seq: 4, at: 2 })).toBe("思考中…")
+  expect(status(null)).toBe("思考中…")
+  // 等确认时审批卡已在会话里，状态行不占一行；排队时说明排队。
+  expect(status({ kind: "approval_requested", seq: 6, at: 4 }, "waiting_approval")).toBe("")
+  expect(status(null, "queued")).toBe("排队中…")
+  expect(workingStatusLabel(null)).toBe("")
 })
 
 test("本机任务按 bot 前缀显示真实助理名，且冒号不截断标题", () => {

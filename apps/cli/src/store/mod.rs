@@ -1401,6 +1401,41 @@ impl Store {
         })
     }
 
+    /// 最近一条「活动」事件（工具开始 / 结束、审批请求）——任务列表的灵动岛活动行。
+    ///
+    /// 状态流转 / 策略判定这类审计细节不算「在做什么」，刻意跳过；走
+    /// `idx_events_task_seq` 的反向扫描（`LIMIT 1`），只由活动态任务调用。
+    pub fn last_activity(&self, task_id: &str) -> Result<Option<TaskEvent>> {
+        self.with(|conn| {
+            let row = conn
+                .query_row(
+                    "SELECT event_id,seq,kind,payload,schema_version,created_at
+                     FROM task_events
+                     WHERE task_id = ?1
+                       AND kind IN ('tool_started','tool_finished','approval_requested')
+                     ORDER BY seq DESC LIMIT 1",
+                    params![task_id],
+                    |r| {
+                        let kind: String = r.get(2)?;
+                        let payload: String = r.get(3)?;
+                        let parsed = serde_json::from_str::<EventKind>(&payload)
+                            .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+                        let _ = kind; // kind 列用于索引查询，payload 才是契约
+                        Ok(TaskEvent {
+                            event_id: r.get(0)?,
+                            task_id: task_id.to_string(),
+                            seq: r.get::<_, i64>(1)? as u64,
+                            kind: parsed,
+                            schema_version: r.get::<_, i64>(4)? as u32,
+                            created_at: r.get(5)?,
+                        })
+                    },
+                )
+                .optional()?;
+            Ok(row)
+        })
+    }
+
     // ---------- sync cursors（P1.3 连接恢复）----------
 
     /// 读客户端的 `last_acked_seq`；从未 ack 过返回 0。
@@ -3486,6 +3521,49 @@ mod consistency_tests {
             events.last().expect("event").seq,
             "tasks.seq 跟事件"
         );
+    }
+
+    #[test]
+    fn last_activity_skips_state_changes() {
+        let store = Store::in_memory().expect("memory store");
+        let task = Task::new("t", "p");
+        store.insert_task(&task).expect("insert");
+        store
+            .append_event(
+                &task.id,
+                EventKind::ToolStarted {
+                    tool: "read".into(),
+                    idempotency_key: "k".into(),
+                    params_hash: "h".into(),
+                },
+            )
+            .expect("started");
+        store
+            .append_event(
+                &task.id,
+                EventKind::ToolFinished {
+                    tool: "read".into(),
+                    ok: true,
+                    idempotency_key: "k".into(),
+                },
+            )
+            .expect("finished");
+        // 更晚的状态事件不是「在做什么」，活动行仍是最后一个工具步骤。
+        store
+            .append_event(
+                &task.id,
+                EventKind::StateChanged {
+                    from: TaskState::Queued,
+                    to: TaskState::Running,
+                },
+            )
+            .expect("state");
+        let e = store.last_activity(&task.id).expect("query").expect("some");
+        assert!(matches!(e.kind, EventKind::ToolFinished { .. }));
+        // 没有工具 / 审批事件的任务 = 没有活动行。
+        let other = Task::new("t2", "p2");
+        store.insert_task(&other).expect("insert");
+        assert!(store.last_activity(&other.id).expect("query").is_none());
     }
 
     #[test]

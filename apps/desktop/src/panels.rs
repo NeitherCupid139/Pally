@@ -60,15 +60,6 @@ pub(crate) fn run_approval_flow(_mtm: MainThreadMarker) {
     });
 }
 
-/// 桥命令 `decideApproval {id}` 的落点：详情已由桥在后台取好，走同一条原生
-/// 确认流程（本函数只在主线程被调）。
-///
-/// 2026-10-27 随宿主桥一起被删，2026-10-28 随桥恢复（审批决定仍然只由原生
-/// 界面做，模块只转发「我要审批这一条」的意图）。
-pub(crate) fn decide_item(mtm: MainThreadMarker, item: &serde_json::Value) {
-    decide_one(mtm, item);
-}
-
 fn decide_one(mtm: MainThreadMarker, item: &serde_json::Value) {
     let id = item["id"].as_str().unwrap_or_default().to_string();
     let action = item["action"].as_str().unwrap_or("?").to_string();

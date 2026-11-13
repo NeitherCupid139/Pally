@@ -28,7 +28,7 @@
    判定标准：把全部 `rpi-*` 从依赖树移除后，Agent Loop 与 Policy Engine **无需改动**即可编译运行（ADR-0006）。
 3. **`shared/ui` 禁止** `react` / `react-dom` / DOM API / `localStorage` / 任何浏览器专有对象；只用 NSH 元素（`View` / `Text` / `List` / `NavStack` …）与 `nsh` 模块 API。
 4. **风险等级与任务状态由 `apps/cli` 决定，不由模型、不由 UI 决定**。Policy Engine 必须确定性、可审计。
-5. **高危接口不可下发**：`approval.*` / `grant.*` / `device.*` / `secret.*` / `model.import.apply` **永不授予**可下发 TSX 模块，只能由宿主原生界面发起。
+5. **高危接口不直接下发**：`grant.*` / `device.*` / `secret.*` / `model.import.apply` **永不授予**可下发 TSX 模块，只能由宿主原生界面发起。`approval.*` 的决定由**应用内 Kit 审批弹窗**采集（ADR-0035，2026-11-11 人工指示），经宿主桥转发给 CLI；风险、放行、哈希复核与状态转移仍由 CLI 独断。
    真正的边界是宿主 `grantCapabilities`；`x-pally-native: 1` 头只是纵深防御。
 6. **本地 API 默认只监听 loopback / UDS**，不得暴露公网。
 7. **不引入** Tauri / Electron / React Native；NSH 仍是主 UI 与唯一**业务** JS 环境（QuickJS；CLI 侧无 JS）。**仅宿主原生**可为产物预览（ADR-0018）与地图卡这类富交互媒体（ADR-0026，页面限壳内 vendored 资源 + 公共瓦片）嵌入 WKWebView：CLI 侧仍无 JS，模块仍不授予 `webview`，页面不得访问 loopback / 密钥。
@@ -89,7 +89,7 @@ cd apps/mobile && xcodegen generate && xcodebuild test -project Pally.xcodeproj 
 **测试计数**（2026-11-10 实测）：
 `apps/cli` **155** 项 = 135 项 `#[cfg(test)]` 单测（`policy` / `approval` 的 NFR-SEC-2 审批完整性 / `runtime::task` 与 `store` 的 NFR-REL-2 任务一致性 / `runtime::recovery_sweep_tests` 的启动恢复扫描（孤儿排队 `timed_out`，审批闸门与 DAG 子任务跨进程保留）/ `runtime::task_continuation_tests` 的任务续跑、排队消息消费、分类回落与 session 清除 / `tools` 幂等、长期记忆幂等与中文检索、Soul 追加与清空 / `federation` / `scheduler` / `proactive`（含通知 feed 的免打扰与频率上限）/ `reconnect` / `secret` 脱敏 / `session` 撕裂帧恢复 / `connectors` OAuth 与凭据 / `config` 第三方连接器配置与优先级、模型选择保存幂等、本机 IPC loopback 绑定白名单 / `oauth` PKCE 与回调解析 / `model` 导入扫描 / `deliverables` 交付文件过滤与回环 dev server URL 抽取 / `serve` 实例锁与空 Relay 视为未配置 / `store` 通知表去重与 ack 幂等）+ `apps/cli/tests/` 20 项集成与契约用例（`e2e_task` 5 / `contract_api` 14（含 `resources.storage.work_dir`、`deliverables.dev_servers`、MCP / 技能端点、通知 feed 的原生专用与 ack 幂等）/ `contract_snapshot` 1，骨架逐字比对，`PALLY_UPDATE_CONTRACT=1` 重生成）。
 `apps/desktop` **26** 项——沙箱限额分档、签名包离线吊销、桥快照映射（十三段）、Relay 回退 URL、宿主外链 scheme 白名单（2）、通知差分（3：首轮不补发历史 / 审批与任务状态变化只弹一次 / 通知 feed 投递并 ack 一次），以及 `preview.rs` 的 12 项闸门单测（文件 7：相对路径 / 越界 / 非 HTML / 目录 / 超 20 MiB / 缺失文件 / 合法 HTML；URL 5：回环字面地址 / 非 http / 非回环主机 / 端口 / userinfo 与其它）。
-`shared/ui` **8** 项 headless（`nsh test tests/ui.test.tsx`）——引导、首页、右侧面板、助理弹层详情、标题解析、登录降级，以及 `weather` 结构化围栏解析 2 项（合法视图 → 带 `data` 的 ready 天气消息；非法结构整段回落正文）。OpenUI 场景已随 ADR-0018 删除。
+`shared/ui` **9** 项 headless（`nsh test tests/ui.test.tsx`）——引导、首页、右侧面板、助理弹层详情、标题解析、登录降级、会话头像任务状态派生 1 项，以及 `weather` 结构化围栏解析 2 项（合法视图 → 带 `data` 的 ready 天气消息；非法结构整段回落正文）。OpenUI 场景已随 ADR-0018 删除。
 iOS **13** 项 XCUITest（`apps/mobile/PallyUITests`，其中 `LiveApprovalTests` / `LiveChatTests` / `LiveTaskDetailTests` 需运行中的 `pally serve` 与设备凭据，探测不到 `/v1/health` 即 `XCTSkip`）——本轮**未新增**（产物预览的宿主行为暂留人工验收）。
 
 自动化只覆盖逻辑层；视觉、窗口观感、真机能力仍靠人工（`docs/ACCEPTANCE-RUNBOOK.md`）。改动的验证主线仍是上面的静态检查 + 纯终端实测（`--offline`），策略与门禁见 [`docs/TESTING.md`](docs/TESTING.md)。

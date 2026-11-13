@@ -18,15 +18,13 @@ import { Icons } from "../../../../components/src/Icons"
 import type { AppId } from "../../data"
 import { useIsDesktop } from "../../lib"
 import { getItem, setItem } from "../../store"
-import Avatar, { AppTile } from "../Avatar"
-import { CLI_BOT, type Task } from "../Tasks"
-import { liveMails, liveMailUnreadCount, openExternal } from "../../bridge"
-import { Tile } from "./common"
+import type { Task } from "../Tasks"
+import { openExternal } from "../../bridge"
+import { greet } from "./common"
 import { CalendarTile, MailTile, RemindersTile } from "./tiles"
 import { DEFAULT_LAYOUT, LAYOUT_KEY, parseLayout, WIDGETS, type Slot, type WidgetId } from "./widgets"
 import { Frame } from "./edit"
 import { BoardWidget } from "./board"
-import { TodaySummary, greet } from "./summary"
 
 export default function Home(props: {
   /** 数据一律走访问器：值传进来就冻在挂载那一刻（COMPAT C-28）。
@@ -43,8 +41,6 @@ export default function Home(props: {
   onSidePanel: () => void
   /** 右侧面板是否开着——开着时右上角那枚入口钮自行隐藏（人工指示）。 */
   sideOpen: () => boolean
-  /** 打开「任务」页（顶部摘要的待办行用；首页不再放快捷钮）。 */
-  onTasks?: () => void
 }) {
   // 布局先以默认值渲染，存量（`nsh` 0.3 `Storage`，异步）读到即替换。
   const layout = signal<Slot[]>(DEFAULT_LAYOUT)
@@ -263,17 +259,6 @@ export default function Home(props: {
             </View>
           </View>
         </View>
-
-        <If when={!editing()}>
-          <TodaySummary
-            tasks={tasks}
-            needs={() => needs().length}
-            working={() => working().length}
-            done={() => done().length}
-            desktop={desktop}
-            onTasks={props.onTasks}
-          />
-        </If>
 
         {layout().length ? (
           <View
