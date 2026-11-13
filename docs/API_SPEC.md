@@ -658,6 +658,8 @@ CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息�
 
 `frame_path` 是 CLI 观察面落盘的最新帧**绝对路径**（每帧新文件名，消费方换名即破缓存；`<data_dir>/browser-frames/` 下每会话只留最新 3 张）。只含路径与元数据，**帧字节不过 API**；帧不进日志与审计正文。浏览器操作本身不走这两个端点——它走 agent-browser 自己的 MCP server（ADR-0012 的 R2 闸门）。消费方：右侧面板「本机」页屏幕卡（经宿主桥 `browserSessions` 事件，元数据 1s 一拍）与宿主画中画浮窗。
 
+会话 / 目标消失后，它在帧目录里的帧会**整批删除**（`util::prune_frames`，`browser::watch` 按现存会话名单、`desktop::watch` 按当前目标）：按「只留最新 3 张」的裁旧只在写新帧时发生，不清理的话每用过一次就永久留下 3 张 JPEG，用得越多磁盘上孤儿越多。工具没装 / 探测失败时（名单拿不准）不删。
+
 `GET /v1/plugins`（需鉴权）——响应：
 
 ```json

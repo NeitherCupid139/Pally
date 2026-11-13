@@ -151,6 +151,8 @@ async fn watch(data_dir: PathBuf) {
                         crate::util::lock(&conns).remove(&name);
                         remove_session(&name);
                     }
+                    // 会话消失后没人再覆盖它的帧：按现存名单清一遍（含上次运行时留下的孤儿）。
+                    let _ = crate::util::prune_frames(&frames_dir, &names).await;
                 }
                 // 未安装 / 起不来：观察面整体置空，不打日志。
                 None => {

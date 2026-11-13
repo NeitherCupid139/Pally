@@ -150,6 +150,8 @@ async fn watch(data_dir: PathBuf) {
     let frames_dir = data_dir.join("desktop-frames");
     // 序号起点取当日毫秒低位：serve 重启后不与旧文件重名。
     let mut seq = (crate::util::now_ms() % 1_000_000) as u64;
+    // 上一次看到的目标名（外层 None = 还没看过：首轮先清一遍上次运行留下的帧）。
+    let mut last_name: Option<Option<String>> = None;
     loop {
         // 一轮 = 取新鲜目标 + 截一帧；单轮 panic 只落日志，观察面下一轮自愈。
         let _ = crate::util::fenced("desktop::watch", async {
@@ -158,6 +160,20 @@ async fn watch(data_dir: PathBuf) {
                     .filter(|t| crate::util::now_ms() - t.at < TARGET_FRESH_MS)
                     .cloned()
             });
+            let name = target.as_ref().map(|t| {
+                sanitize(if t.app.is_empty() {
+                    "frontmost"
+                } else {
+                    &t.app
+                })
+            });
+            // 目标换了 / 画中画收了 / 刚起来 → 旧目标的帧再也不会被显示，顺手删掉；
+            // 否则每换一次目标就永久留下 KEEP_FRAMES 张 JPEG（无界增长）。
+            if last_name.as_ref() != Some(&name) {
+                let keep: Vec<String> = name.iter().cloned().collect();
+                let _ = crate::util::prune_frames(&frames_dir, &keep).await;
+                last_name = Some(name.clone());
+            }
             match target {
                 None => {
                     // 没有新鲜目标：观察面置空（画中画随 sessions 空数组自动收）。
@@ -166,13 +182,12 @@ async fn watch(data_dir: PathBuf) {
                     }
                 }
                 Some(t) => {
-                    let name = sanitize(if t.app.is_empty() {
-                        "frontmost"
-                    } else {
-                        &t.app
-                    });
-                    let final_path = frames_dir.join(format!("{name}-{seq}.jpg"));
-                    let tmp = frames_dir.join(format!(".{name}-{seq}.tmp"));
+                    // `name` 与 `target` 同源：走到这个分支名字必然有。
+                    let Some(frame_name) = name.as_deref() else {
+                        return;
+                    };
+                    let final_path = frames_dir.join(format!("{frame_name}-{seq}.jpg"));
+                    let tmp = frames_dir.join(format!(".{frame_name}-{seq}.tmp"));
                     if shoot(&t, &tmp).await && promote(&tmp, &final_path).await {
                         upsert(BrowserSessionView {
                             name: if t.app.is_empty() {

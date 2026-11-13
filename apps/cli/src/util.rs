@@ -55,6 +55,35 @@ pub async fn fenced<F: Future>(label: &'static str, f: F) -> Option<F::Output> {
     }
 }
 
+/// 删掉帧目录里**不属于 `keep`** 的帧（`<名>-<序号>.jpg` 与半成品 `.<名>-<序号>.tmp`），
+/// 返回删除条数。
+///
+/// 帧只在被新帧覆盖时才裁到 `KEEP_FRAMES` 张（`browser::write_frame`）：会话 / 目标
+/// 一旦消失，最后那几张就永远留在磁盘上——用得越多、磁盘上留下的孤儿越多。`keep`
+/// 必须是**权威的现存名单**；拿不准（工具没装 / 探测失败 / 目标未知）**不要**调用，
+/// 否则会把还在用的帧删掉。
+pub async fn prune_frames(frames_dir: &std::path::Path, keep: &[String]) -> usize {
+    let Ok(mut rd) = tokio::fs::read_dir(frames_dir).await else {
+        return 0;
+    };
+    let mut removed = 0;
+    while let Ok(Some(entry)) = rd.next_entry().await {
+        let fname = entry.file_name().to_string_lossy().to_string();
+        // 文件名一律 `<名>-<序号>.<ext>`：名字里可以有 `-`，所以从右切一次。
+        let stem = fname.trim_start_matches('.');
+        let Some((name, _)) = stem.rsplit_once('-') else {
+            continue;
+        };
+        if keep.iter().any(|k| k == name) {
+            continue;
+        }
+        if tokio::fs::remove_file(entry.path()).await.is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
 /// 展示用短 id：取尾部 8 位（UUIDv7 前 48 位是毫秒时间戳，取前缀会撞）。
 pub fn short(id: &str) -> String {
     let mut start = id.len().saturating_sub(8);
