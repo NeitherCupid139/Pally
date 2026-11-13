@@ -43,10 +43,10 @@ const PELE_JS: &str = include_str!("mermaid_page/pele.global.js");
 
 /// 内联 Pele 后的整页（进程内只拼一次）。
 static PAGE_HTML: std::sync::LazyLock<String> =
-	std::sync::LazyLock::new(|| PAGE_TEMPLATE.replace("/*__PELE_JS__*/", PELE_JS));
+    std::sync::LazyLock::new(|| PAGE_TEMPLATE.replace("/*__PELE_JS__*/", PELE_JS));
 
 fn page_html() -> &'static str {
-	&PAGE_HTML
+    &PAGE_HTML
 }
 
 /// 组件与 script message handler 共享的状态（两边都在主线程，Mutex 只防先后手）。

@@ -12,18 +12,18 @@
 
 mod asr;
 mod bridge;
+mod diagramview;
 mod external;
 mod gallery;
 mod instance;
 mod ipc;
 mod limits;
 mod mapview;
-mod diagramview;
-mod probe;
 mod notify;
 mod packages;
 mod panels;
 mod pip;
+mod probe;
 mod tray;
 // 宿主 glue 两件底：panic 兜底（`crash.rs`）与不中毒的锁（`sync.rs`）。
 mod crash;

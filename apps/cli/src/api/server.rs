@@ -2944,11 +2944,7 @@ fn im_not_connected() -> ApiErr {
 }
 
 fn im_call_error(e: Error) -> ApiErr {
-    err_json(
-        StatusCode::BAD_GATEWAY,
-        "im_upstream",
-        &e.to_string(),
-    )
+    err_json(StatusCode::BAD_GATEWAY, "im_upstream", &e.to_string())
 }
 
 async fn im_status(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResult {
@@ -2967,8 +2963,8 @@ async fn im_connect(
             "已经连接了一个飞书应用；先断开再换",
         ));
     }
-    let domain = crate::im::Domain::parse(body.domain.as_deref().unwrap_or("feishu"))
-        .ok_or_else(|| {
+    let domain =
+        crate::im::Domain::parse(body.domain.as_deref().unwrap_or("feishu")).ok_or_else(|| {
             err_json(
                 StatusCode::BAD_REQUEST,
                 "im_domain_invalid",
