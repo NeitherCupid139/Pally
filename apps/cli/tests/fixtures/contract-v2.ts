@@ -37,6 +37,7 @@
 //        | /v1/asr/session/cancel | /v1/asr/transcribe   （原生专用）
 //   GET  /v1/mcp/servers   POST /v1/mcp/server/save | /v1/mcp/server/remove | /v1/mcp/test
 //   GET  /v1/skills   POST /v1/skills/save | /v1/skills/remove | /v1/skills/toggle
+//   GET  /v1/memory/list   （长期记忆只读视图，右侧面板「记忆」页）
 //   GET  /v1/import/scan   POST /v1/import/apply   （原生专用；跨 agent skill / MCP 迁移）
 //   POST /v1/policy/evaluate
 //   GET  /v1/connectors   POST /v1/connector/connect | /v1/connector/disconnect
