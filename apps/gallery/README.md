@@ -147,7 +147,7 @@ src/OneTimeCode.tsx       # 验证码融成胶囊 / 错码排空（InputOTP 页�
 src/StepPlayer.tsx        # 圆点步进长条 / 单步推进与尾波（含 StepPlayerDemo）
 src/Sidebar.tsx           # 左栏（整份清单 + 预览尺寸切换）
 src/Sticker.tsx           # 模切贴纸：选一颗飞到气泡角、撕下（含 StickerDemo）
-src/Markdown.tsx          # `TextView markdown` 的元素总表（含 MarkdownDemo）
+src/Markdown.tsx          # `TextView markdown` 的元素总表（含 MarkdownDemo；表格按套件 Table 规格覆盖）
 src/PagePanel.tsx         # 中间面板（面包屑顶栏 + 固定栏宽正文；移动档只缩示例）
 src/overlays.tsx          # ⌘K 面板
 App.test.tsx              # 无头测试（16 项）

@@ -2,10 +2,11 @@
 //
 // 主 app 的会话回复（`shared/ui/src/components/Messages.tsx`）与任务结果的「结果」卡
 // （`TaskDetailPage.tsx`）都是这一颗：CommonMark + GFM（表格、任务列表、脚注、告警）
-// 与文内 HTML，自带阅读排版（半粗标题、引用侧线、告警染底、代码带框、表格有格线），
+// 与文内 HTML，自带阅读排版（半粗标题、引用侧线、告警染底、代码带框），
+// 表格走 `markdownTableStyles()` 覆盖成套件 Table 的样式（见该文件注释），
 // 颜色走主题令牌，深色外观一并生效。这一页把每种元素各摆一遍；用法照主 app 的那份
-// （`selectable` + `links="open"` + 宽块在卡内横向滚动的四个 `styles`），所以这里看到
-// 的就是回复里看到的。
+// （`selectable` + `links="open"` + `markdownTableStyles()` + 代码块的宽块覆盖），
+// 所以这里看到的就是回复里看到的。
 //
 // 两处不在这一页：`renderMath`（公式不挂它也能排，见「公式」块）、`renderImage`
 // （主 app 不挂，图片走默认渲染）。图片取 `images.unsplash.com`——两个 app 的
@@ -14,6 +15,7 @@
 import { View } from "nsh";
 import { TextView } from "nsh/base";
 import { DemoBlock, T, TShadow } from "../../../shared/components/src/kit/kit";
+import { markdownTableStyles } from "../../../shared/components/src/kit/kit-display";
 
 /** 图片示例（`images.unsplash.com`，宿主已放行）。 */
 const IMG = "https://images.unsplash.com/photo-1517849845537-4d257902454a?w=520";
@@ -39,6 +41,7 @@ function Md(props: { md: string; width?: number }) {
 				links="open"
 				style={{ maxWidth: "100%", minWidth: 0 }}
 				styles={{
+					...markdownTableStyles(),
 					root: {
 						fontSize: 14,
 						lineHeight: 21,
@@ -46,8 +49,6 @@ function Md(props: { md: string; width?: number }) {
 						maxWidth: "100%",
 						minWidth: 0,
 					},
-					table: { maxWidth: "100%", minWidth: 0 },
-					tableScroll: { maxWidth: "100%", minWidth: 0 },
 					codeBlock: { maxWidth: "100%", minWidth: 0 },
 					codeBlockScroll: { maxWidth: "100%", minWidth: 0 },
 				}}

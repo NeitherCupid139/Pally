@@ -26,7 +26,7 @@
 
 import { PanResponder, Scroll, Text, View, reduceMotion, signal, type JSX, type ScrollEvent, type TextStyle, type ViewStyle } from "nsh";
 import { Image } from "nsh";
-import { Button } from "nsh/base";
+import { Button, type TextViewStyles } from "nsh/base";
 import { shadow, space, text } from "./tokens";
 import { Icons, type IconsName } from "../Icons";
 import { DemoBlock, Spinner, StyledButton, T, TShadow } from "./kit";
@@ -1976,6 +1976,71 @@ function TableFooter(props: { children: JSX.Element | JSX.Element[] }) {
 			{props.children}
 		</View>
 	);
+}
+
+/** `TextView markdown` 的表格样式覆盖：把 GFM 表格画成套件 Table（primary）的样子。
+ *
+ * NSH 的 Markdown 表格是原生渲染，塞不进自定义组件；`TextViewStyles` 的表格键
+ * 恰好与 Table 的结构一一对应，所以这里只做样式映射，表格仍可选中、链接仍可点：
+ * - `table` = `TableRoot`（灰底圆角 20 + 4pt 内边 + 裁切）
+ * - `tableScroll` = 白卡表体（圆角 16 + 裁切，宽表在卡内横向滚动）
+ * - `tableHead` / `tableRow` = 表头行（灰）/ 数据行（白 + 1px 分隔线）
+ * - `tableCell` / `tableHeaderCell` = px16 py12 正文 / 12 medium muted 表头
+ *
+ * 与 Table 组件的两处刻意差异（样式选择器给不了首末行列）：表头列间的 1×16
+ * 竖线不画、白卡圆角归 `tableScroll` 视口而不是首末行；单元格字号不写死，
+ * 继承各处 `root`（会话 15 / 任务结果 12.5 / 画廊 14）。单元格式样把四个方向的
+ * 边框都归零——NSH 原生表格自带类样式格线，不清会与行分隔线叠成网格；
+ * 清干净与否仍由人工做视觉确认。
+ *
+ * 返回函数而不是常量：`T` 是响应式色板，深浅外观切换时每次求值取当前档。
+ */
+export function markdownTableStyles(): TextViewStyles {
+	return {
+		table: {
+			maxWidth: "100%",
+			minWidth: 0,
+			backgroundColor: T.surfaceSecondary,
+			borderRadius: TABLE_ROOT_RADIUS,
+			paddingHorizontal: space.x1,
+			paddingBottom: space.x1,
+			overflow: "hidden",
+		},
+		tableScroll: {
+			maxWidth: "100%",
+			minWidth: 0,
+			backgroundColor: T.surface,
+			borderRadius: TABLE_CARD_RADIUS,
+			overflow: "hidden",
+		},
+		tableHead: { backgroundColor: T.surfaceSecondary },
+		tableRow: {
+			backgroundColor: T.surface,
+			borderBottomWidth: 1,
+			borderBottomColor: T.separatorTertiary,
+		},
+		tableCell: {
+			borderWidth: 0,
+			borderTopWidth: 0,
+			borderRightWidth: 0,
+			borderBottomWidth: 0,
+			borderLeftWidth: 0,
+			paddingHorizontal: space.x4,
+			paddingVertical: space.x3,
+			color: T.foreground,
+		},
+		tableHeaderCell: {
+			borderWidth: 0,
+			borderTopWidth: 0,
+			borderRightWidth: 0,
+			borderBottomWidth: 0,
+			borderLeftWidth: 0,
+			fontSize: text.xs.size,
+			fontWeight: "500",
+			color: T.muted,
+			paddingVertical: space.x2_5,
+		},
+	};
 }
 
 const TABLE_USERS = [

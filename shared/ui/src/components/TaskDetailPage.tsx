@@ -26,6 +26,7 @@ import {
   windowSize,
 } from "nsh"
 import { TextView } from "nsh/base"
+import { markdownTableStyles } from "../../../components/src/kit/kit-display"
 import { AlertDialog } from "../../../components/src/kit/kit-overlays"
 import { StyledButton } from "../../../components/src/kit/kit"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
@@ -289,6 +290,7 @@ export default function TaskDetailPage(props: {
                     links="open"
                     style={{ maxWidth: "100%", minWidth: 0 }}
                     styles={{
+                      ...markdownTableStyles(),
                       root: {
                         fontSize: 12.5,
                         lineHeight: 18,
@@ -296,8 +298,6 @@ export default function TaskDetailPage(props: {
                         maxWidth: "100%",
                         minWidth: 0,
                       },
-                      table: { maxWidth: "100%", minWidth: 0 },
-                      tableScroll: { maxWidth: "100%", minWidth: 0 },
                       codeBlock: { maxWidth: "100%", minWidth: 0 },
                       codeBlockScroll: { maxWidth: "100%", minWidth: 0 },
                     }}

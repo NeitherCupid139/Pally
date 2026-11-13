@@ -15,6 +15,7 @@ import type { Bot, Message } from "../data"
 import { isDesktop, msgTime } from "../lib"
 import { bridgeCommand, liveApprovals, liveTasks, type LiveApproval } from "../bridge"
 import { T } from "../../../components/src/kit/kit"
+import { markdownTableStyles } from "../../../components/src/kit/kit-display"
 import {
   RecommendationCard,
   type RecommendationOption,
@@ -624,6 +625,7 @@ function BotView(props: {
               links="open"
               style={{ maxWidth: "100%", minWidth: 0, flexShrink: 1 }}
               styles={{
+                ...markdownTableStyles(),
                 root: {
                   fontSize: 15,
                   lineHeight: 22.5,
@@ -632,9 +634,7 @@ function BotView(props: {
                   minWidth: 0,
                 },
                 // 宽块在各自的气泡内滚动：minWidth 0 压掉内容固有宽度，
-                // 否则宽表格 / 长代码行会把气泡撑到栏宽之外。
-                table: { maxWidth: "100%", minWidth: 0 },
-                tableScroll: { maxWidth: "100%", minWidth: 0 },
+                // 否则宽表格 / 长代码行会把气泡撑到栏宽之外（表格键见共享函数）。
                 codeBlock: { maxWidth: "100%", minWidth: 0 },
                 codeBlockScroll: { maxWidth: "100%", minWidth: 0 },
               }}
