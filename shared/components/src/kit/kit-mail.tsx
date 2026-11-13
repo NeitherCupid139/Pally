@@ -10,6 +10,14 @@
 // 深浅色一起翻。行是 `nsh/base` 的 Button（悬停 / 按压 / 选中交给宿主状态样式），
 // 展开时正文由 enterMotion 淡入，容器高度交给宿主 LayoutAnimation；
 // 减少动态时直接落位。
+//
+// 三处阅读体验上的取舍：
+// - **时间轴**：时间固定在右上、与发件人同一基线，两种形态都一致（原来窄版
+//   挂在右侧竖列，把正文挤成一条）。扫读时眼睛沿时间列往下走。
+// - **同发件人合流**：同一分组里同一发件人的连续邮件，头像与发件人只画第一封，
+//   后面的缩进对齐主题列——一封一封读时发件人不重复占位。跨组不合并。
+// - **正文可 Markdown**：`MailItem.markdown` 为真时正文交给 `TextView` 排版
+//   （列表 / 强调 / 链接照常生效），否则仍是纯文本段落。
 
 import {
 	LayoutAnimation,
@@ -22,7 +30,7 @@ import {
 	type TextStyle,
 	type ViewStyle,
 } from "nsh";
-import { Button } from "nsh/base";
+import { Button, TextView } from "nsh/base";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { enterMotion } from "./motion";
@@ -52,16 +60,22 @@ export interface MailItem {
 	preview: string;
 	/** 展开态的正文段落；缺省用 preview 一段。 */
 	body?: string[];
+	/** 正文按 Markdown 渲染（`body` 里的换行 / 列表 / 强调照常排）。
+	 * 缺省 false = 纯文本段落。 */
+	markdown?: boolean;
 	/** 时间（09:41 / 昨天 / 周一）。 */
 	time: string;
 	unread?: boolean;
+	/** 附件行（双栏与窄版共用同一种形态）。 */
 	attachments?: MailAttachment[];
 	/** 列表分组小标题（今天 / 昨天）；相邻同组只出现一次。 */
 	group?: string;
 }
 
 export interface MailCardProps {
-	items: MailItem[];
+	/** 邮件列表。**传访问器**（套件约定）：组件体只跑一次，传数组会拿到挂载时的
+	 * 快照，父组件换掉列表后这张卡不再更新。 */
+	items: () => MailItem[];
 	/** 卡片标题，默认「收件箱」。 */
 	title?: string;
 	/** 卡片宽度，默认 360；卡内宽度到 620 以上自动切成双栏。 */
@@ -74,6 +88,10 @@ export interface MailCardProps {
 	initialOpen?: number;
 	/** 展开 / 选中变化时回调，-1 表示全部收起。 */
 	onOpenChange?: (index: number) => void;
+	/** 点「全部已读」时回调；不传就不画那颗钮。 */
+	onMarkAllRead?: () => void;
+	/** 点单封的「标记已读」时回调（index）。 */
+	onMarkRead?: (index: number) => void;
 	testID?: string;
 }
 
@@ -208,6 +226,10 @@ const M_AVATAR_DENSE: ViewStyle = {
 	marginRight: 9,
 };
 
+/** 同一发件人的连续邮件：头像与发件人只画第一封，后面那几封缩进对齐主题列。 */
+const M_ROW_CONT: ViewStyle = { marginLeft: 46 };
+const M_ROW_CONT_DENSE: ViewStyle = { marginLeft: 41 };
+
 const M_AVATAR_TEXT: TextStyle = {
 	fontSize: 12,
 	lineHeight: 16,
@@ -218,7 +240,6 @@ const M_AVATAR_TEXT: TextStyle = {
 
 const M_MAIN: ViewStyle = { flex: 1, minWidth: 0, gap: 1 };
 const M_MAIN_DENSE: ViewStyle = { flex: 1, minWidth: 0, gap: 2 };
-const M_SENDER_LINE: ViewStyle = { flexDirection: "row", alignItems: "center", gap: 6 };
 const M_SENDER: TextStyle = { flexShrink: 1, fontSize: 13, lineHeight: 18, numberOfLines: 1 };
 const M_TIME: TextStyle = { fontSize: 11, lineHeight: 15, fontVariant: ["tabular-nums"] };
 const M_SUBJECT: TextStyle = { fontSize: 13, lineHeight: 18, numberOfLines: 1 };
@@ -226,7 +247,9 @@ const M_SUBJECT_DENSE: TextStyle = { fontSize: 12.5, lineHeight: 17, numberOfLin
 const M_PREVIEW_LINE: ViewStyle = { flexDirection: "row", alignItems: "center", gap: 6 };
 const M_PREVIEW: TextStyle = { flex: 1, fontSize: 12, lineHeight: 16, numberOfLines: 1 };
 const M_PREVIEW_DENSE: TextStyle = { flex: 1, fontSize: 11.5, lineHeight: 15, numberOfLines: 1 };
-const M_SIDE: ViewStyle = { width: 44, alignItems: "flex-end", gap: 11, marginLeft: 6 };
+/** 时间列：两种形态都固定在右上角，与发件人同一基线，成一条竖直时间轴。 */
+const M_TIME_COL: ViewStyle = { minWidth: 46, alignItems: "flex-end", marginLeft: 8 };
+const M_TIME_COL_DENSE: ViewStyle = { minWidth: 40, alignItems: "flex-end", marginLeft: 6 };
 const M_SEPARATOR: ViewStyle = { height: 1, marginHorizontal: 14 };
 
 // 窄版展开区：左侧一道主色细线，正文与附件缩进在它右边。
@@ -240,20 +263,8 @@ const M_BODY: ViewStyle = {
 
 const M_BODY_TEXT: TextStyle = { fontSize: 13, lineHeight: 19, opacity: 0.86 };
 
+/** 窄版展开区里的附件条：文件卡横排、窄了就换行。 */
 const M_ATTACHMENTS: ViewStyle = { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 1 };
-
-const M_ATTACHMENT: ViewStyle = {
-	maxWidth: "100%",
-	flexDirection: "row",
-	alignItems: "center",
-	gap: 5,
-	paddingHorizontal: 8,
-	paddingVertical: 5,
-	borderRadius: 8,
-};
-
-const M_ATTACHMENT_NAME: TextStyle = { fontSize: 11.5, lineHeight: 15, flexShrink: 1, numberOfLines: 1 };
-const M_ATTACHMENT_SIZE: TextStyle = { fontSize: 10.5, lineHeight: 14 };
 
 // 双栏阅读区：署名行 + 正文列 + 附件行。
 
@@ -299,8 +310,19 @@ const M_EMPTY_PANE: ViewStyle = {
 	padding: 24,
 };
 
+/** 「标为已读」小钮：ghost 胶囊，只在未读那封的阅读区出现。 */
+const M_MARK_READ: ViewStyle = {
+	flexDirection: "row",
+	alignItems: "center",
+	gap: 4,
+	paddingHorizontal: 8,
+	paddingVertical: 4,
+	borderRadius: 999,
+};
+const M_MARK_READ_TEXT: TextStyle = { fontSize: 11, lineHeight: 15, fontWeight: "500" };
+
 // ---------------------------------------------------------------------------
-// 正文段落：两处形态共用一份取段逻辑
+// 正文：两处形态共用一份取段逻辑；`markdown` 档按 Markdown 排版
 // ---------------------------------------------------------------------------
 
 function MailParagraphs(props: { item: () => MailItem; style: TextStyle; tone: string }) {
@@ -309,6 +331,50 @@ function MailParagraphs(props: { item: () => MailItem; style: TextStyle; tone: s
 		<Each of={paragraphs()} key="index">
 			{(line) => <Text style={{ ...props.style, color: props.tone }}>{line()}</Text>}
 		</Each>
+	);
+}
+
+/** Markdown 正文：`body` 的段落按空行拼回一份文档交给 `TextView` 排版
+ * （列表 / 强调 / 链接照常生效）。段落之间用一个空行分开。 */
+function MailMarkdownBody(props: { item: () => MailItem; fontSize: number; lineHeight: number }) {
+	const markdown = () => (props.item().body?.length ? props.item().body!.join("\n\n") : props.item().preview);
+	return (
+		<TextView
+			markdown={markdown()}
+			selectable
+			links="open"
+			style={{ maxWidth: "100%", minWidth: 0 }}
+			styles={{
+				root: {
+					fontSize: props.fontSize,
+					lineHeight: props.lineHeight,
+					color: T.foreground,
+					maxWidth: "100%",
+					minWidth: 0,
+				},
+				paragraph: { marginBottom: 8 },
+			}}
+		/>
+	);
+}
+
+// ---------------------------------------------------------------------------
+// 附件行：窄版展开区与双栏阅读区共用同一颗（原来两处各画一份，窄版是药丸、
+// 双栏是文件卡，点开同一封邮件时附件长得不一样）。
+// ---------------------------------------------------------------------------
+
+function MailAttachmentRow(props: { file: () => MailAttachment }) {
+	const file = props.file;
+	return (
+		<View style={{ ...M_FILE_ROW, backgroundColor: T.surfaceSecondary }}>
+			<View style={{ ...M_FILE_ICON, backgroundColor: T.surface }}>
+				<Icons name="file" size={13} color={T.muted} />
+			</View>
+			<Text style={{ ...M_FILE_NAME, color: T.foreground }}>{file().name}</Text>
+			<If when={!!file().size}>
+				<Text style={{ ...M_FILE_SIZE, color: T.muted }}>{file().size}</Text>
+			</If>
+		</View>
 	);
 }
 
@@ -322,20 +388,17 @@ function MailBodyInline(props: { item: () => MailItem; tint: string }) {
 
 	return (
 		<View style={[M_BODY, { borderLeftColor: alpha(props.tint, 0.4) }, enter.style]}>
-			<MailParagraphs item={props.item} style={M_BODY_TEXT} tone={T.foreground} />
+			<If when={props.item().markdown === true}>
+				<MailMarkdownBody item={props.item} fontSize={13} lineHeight={19} />
+			</If>
+			<If when={props.item().markdown !== true}>
+				<MailParagraphs item={props.item} style={M_BODY_TEXT} tone={T.foreground} />
+			</If>
 
 			<If when={attachments().length > 0}>
 				<View style={M_ATTACHMENTS}>
 					<Each of={attachments()} key={(file) => file.name}>
-						{(file) => (
-							<View style={{ ...M_ATTACHMENT, backgroundColor: T.surfaceSecondary }}>
-								<Icons name="paperclip" size={12} color={T.muted} />
-								<Text style={{ ...M_ATTACHMENT_NAME, color: T.foreground }}>{file().name}</Text>
-								<If when={!!file().size}>
-									<Text style={{ ...M_ATTACHMENT_SIZE, color: T.muted }}>{file().size}</Text>
-								</If>
-							</View>
-						)}
+						{(file) => <MailAttachmentRow file={file} />}
 					</Each>
 				</View>
 			</If>
@@ -347,7 +410,12 @@ function MailBodyInline(props: { item: () => MailItem; tint: string }) {
 // 双栏阅读区：主题 + 署名 + 正文 + 附件；没有选中时给一句空态
 // ---------------------------------------------------------------------------
 
-function MailReader(props: { item: () => MailItem | null; tint: () => string }) {
+function MailReader(props: {
+	item: () => MailItem | null;
+	tint: () => string;
+	/** 「标为已读」回调；不传就不画那颗钮。 */
+	onMarkRead?: () => void;
+}) {
 	const item = () => props.item();
 	const attachments = () => item()?.attachments ?? [];
 
@@ -356,8 +424,15 @@ function MailReader(props: { item: () => MailItem | null; tint: () => string }) 
 			when={!!item()}
 			else={
 				<View style={M_EMPTY_PANE}>
-					<Icons name="mail" size={22} color={T.muted} />
-					<Text style={{ fontSize: 12.5, lineHeight: 18, color: T.muted }}>选择一封邮件</Text>
+					<View style={{ ...M_HEAD_ICON, backgroundColor: T.surfaceSecondary }}>
+						<Icons name="mail" size={16} color={T.muted} />
+					</View>
+					<Text style={{ fontSize: 13, lineHeight: 18, fontWeight: "500", color: T.foreground }}>
+						选一封邮件来读
+					</Text>
+					<Text style={{ fontSize: 12, lineHeight: 17, color: T.muted, textAlign: "center" }}>
+						左边点一行，这里展开正文与附件
+					</Text>
 				</View>
 			}
 		>
@@ -375,7 +450,21 @@ function MailReader(props: { item: () => MailItem | null; tint: () => string }) 
 									<Text style={{ ...M_READER_ADDRESS, color: T.muted }}>{item()!.address}</Text>
 								</If>
 							</View>
-							<Text style={{ ...M_TIME, color: T.muted }}>{item()!.time}</Text>
+							<View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+								<Text style={{ ...M_TIME, color: T.muted }}>{item()!.time}</Text>
+								{/* 未读的那封给一颗「标为已读」；已读的就不占位。 */}
+								<If when={item()!.unread === true && props.onMarkRead !== undefined}>
+									<Button
+										onPress={() => props.onMarkRead?.()}
+										accessibilityLabel="标为已读"
+										style={M_MARK_READ}
+										hoverStyle={{ backgroundColor: T.hoverTint }}
+									>
+										<Icons name="check" size={12} color={T.muted} />
+										<Text style={{ ...M_MARK_READ_TEXT, color: T.muted }}>已读</Text>
+									</Button>
+								</If>
+							</View>
 						</View>
 					</View>
 				</View>
@@ -388,22 +477,17 @@ function MailReader(props: { item: () => MailItem | null; tint: () => string }) 
 					contentStyle={{ paddingHorizontal: 18, paddingTop: 14, paddingBottom: 20 }}
 				>
 					<View style={{ maxWidth: READER_TEXT_W, gap: 10 }}>
-						<MailParagraphs item={() => item()!} style={M_READER_TEXT} tone={T.foreground} />
+						<If when={item()!.markdown === true}>
+							<MailMarkdownBody item={() => item()!} fontSize={13.5} lineHeight={22} />
+						</If>
+						<If when={item()!.markdown !== true}>
+							<MailParagraphs item={() => item()!} style={M_READER_TEXT} tone={T.foreground} />
+						</If>
 
 						<If when={attachments().length > 0}>
 							<View style={{ gap: 6, paddingTop: 4 }}>
 								<Each of={attachments()} key={(file) => file.name}>
-									{(file) => (
-										<View style={{ ...M_FILE_ROW, backgroundColor: T.surfaceSecondary }}>
-											<View style={{ ...M_FILE_ICON, backgroundColor: T.surface }}>
-												<Icons name="file" size={13} color={T.muted} />
-											</View>
-											<Text style={{ ...M_FILE_NAME, color: T.foreground }}>{file().name}</Text>
-											<If when={!!file().size}>
-												<Text style={{ ...M_FILE_SIZE, color: T.muted }}>{file().size}</Text>
-											</If>
-										</View>
-									)}
+									{(file) => <MailAttachmentRow file={file} />}
 								</Each>
 							</View>
 						</If>
@@ -415,7 +499,11 @@ function MailReader(props: { item: () => MailItem | null; tint: () => string }) 
 }
 
 // ---------------------------------------------------------------------------
-// 一行邮件：未读点 + 头像 + 发件人 / 主题 / 摘要 + 时间（窄版多一枚展开箭头）
+// 一行邮件：未读点 + 头像 + 发件人 / 主题 / 摘要 + 右上时间
+//
+// 时间固定在右上、与发件人同一基线，成一条竖直时间轴（原来挂在右侧竖列，
+// 窄卡里把正文挤成一条）。同一发件人的连续邮件合流：头像与发件人只画第一封，
+// 后面的缩进对齐主题列——一封一封往下扫时，发件人不重复占位。
 // ---------------------------------------------------------------------------
 
 function MailRow(props: {
@@ -426,11 +514,14 @@ function MailRow(props: {
 	still: boolean;
 	dense: boolean;
 	separator: boolean;
+	/** 同一发件人的续行：头像与发件人让位给上一封。 */
+	continuation: boolean;
 }) {
 	const item = props.item;
 	const unread = () => !!item().unread;
 	const tint = () => item().color ?? MAIL_TINTS[props.index % MAIL_TINTS.length];
 	const dense = props.dense;
+	const cont = props.continuation;
 	// 双栏里选中行常驻主色底；未读只在未选中时留一层很浅的水印。
 	const rowBg = () => {
 		if (dense) return unread() ? alpha(T.accent, 0.04) : "transparent";
@@ -451,6 +542,7 @@ function MailRow(props: {
 				}`}
 				style={{
 					...(dense ? M_ROW_DENSE : M_ROW),
+					...(cont ? (dense ? M_ROW_CONT_DENSE : M_ROW_CONT) : null),
 					backgroundColor: rowBg(),
 					transitionProperty: "background-color, transform, opacity",
 					transitionDuration: 140,
@@ -466,12 +558,16 @@ function MailRow(props: {
 					</If>
 				</View>
 
-				<View style={{ ...(dense ? M_AVATAR_DENSE : M_AVATAR), backgroundColor: tint() }}>
-					<Text style={M_AVATAR_TEXT}>{item().initials ?? initialsOf(item().from)}</Text>
-				</View>
+				{/* 续行不画头像：位置留给缩进，主题列仍然对齐。 */}
+				<If when={!cont}>
+					<View style={{ ...(dense ? M_AVATAR_DENSE : M_AVATAR), backgroundColor: tint() }}>
+						<Text style={M_AVATAR_TEXT}>{item().initials ?? initialsOf(item().from)}</Text>
+					</View>
+				</If>
 
 				<View style={dense ? M_MAIN_DENSE : M_MAIN}>
-					<View style={M_SENDER_LINE}>
+					{/* 续行的发件人留白：主题与摘要仍在同一列，不发生横向跳动。 */}
+					<If when={!cont}>
 						<Text
 							style={{
 								...M_SENDER,
@@ -481,10 +577,7 @@ function MailRow(props: {
 						>
 							{item().from}
 						</Text>
-						<If when={!dense}>
-							<View style={{ flex: 1 }} />
-						</If>
-					</View>
+					</If>
 
 					<Text
 						style={{
@@ -509,17 +602,18 @@ function MailRow(props: {
 					</If>
 				</View>
 
-				<If when={!dense}>
-					<View style={M_SIDE}>
-						<Text
-							style={{
-								...M_TIME,
-								fontWeight: unread() ? "600" : "500",
-								color: unread() ? T.accentSoftFg : T.muted,
-							}}
-						>
-							{item().time}
-						</Text>
+				{/* 时间轴：两种形态都在右上角，与发件人同一基线。 */}
+				<View style={dense ? M_TIME_COL_DENSE : M_TIME_COL}>
+					<Text
+						style={{
+							...M_TIME,
+							fontWeight: unread() ? "600" : "500",
+							color: unread() ? T.accentSoftFg : T.muted,
+						}}
+					>
+						{item().time}
+					</Text>
+					<If when={!dense}>
 						<Icons
 							name="chevron-down"
 							size={13}
@@ -531,12 +625,8 @@ function MailRow(props: {
 								transitionTimingFunction: "ease-out",
 							}}
 						/>
-					</View>
-				</If>
-
-				<If when={dense}>
-					<Text style={{ ...M_TIME, color: T.muted, marginLeft: 8 }}>{item().time}</Text>
-				</If>
+					</If>
+				</View>
 			</Button>
 
 			{/* 展开的正文画在行下面、不塞进发件人那一列：窄卡里也只有一行摘要的缩进，
@@ -565,22 +655,28 @@ function MailRow(props: {
 // ---------------------------------------------------------------------------
 
 export function MailCard(props: MailCardProps) {
-	const items = props.items;
+	// `items` 是访问器（套件约定，见 kit-taskrows / kit-thinking）：组件体只跑一次，
+	// 取一次快照就再也看不到父组件换掉的列表——「标为已读」改完列表不重渲。
+	const items = () => props.items();
 	const title = props.title ?? "收件箱";
 	const still = reduceMotion();
 	const start =
-		props.initialOpen !== undefined && props.initialOpen >= 0 && props.initialOpen < items.length
+		props.initialOpen !== undefined && props.initialOpen >= 0 && props.initialOpen < items().length
 			? props.initialOpen
 			: -1;
 	const openIndex = signal(start);
-	const unreadCount = () => items.reduce((n, item) => n + (item.unread ? 1 : 0), 0);
+	// 最近读过的那封：形态从窄切到宽时（窄版收起的 -1）右栏照旧显示它，
+	// 不让阅读区空成一句话。
+	const lastIndex = signal(start >= 0 ? start : 0);
+	const unreadCount = () => items().reduce((n, item) => n + (item.unread ? 1 : 0), 0);
 
 	// 宽度实测：数字 width 直接当首帧答案，百分比 / auto 等宿主量完再切双栏。
 	const measured = signal(typeof props.width === "number" ? props.width : 0);
 	const split = () => measured() >= SPLIT_MIN;
-	const tintOf = (index: number) => items[index]?.color ?? MAIL_TINTS[index % MAIL_TINTS.length];
+	const tintOf = (index: number) => items()[index]?.color ?? MAIL_TINTS[index % MAIL_TINTS.length];
 
 	const press = (index: number) => {
+		lastIndex.set(index);
 		if (split()) {
 			// 双栏里点行是换阅读对象；再点一次不收起，避免右侧整片空白。
 			if (openIndex() === index) return;
@@ -603,7 +699,7 @@ export function MailCard(props: MailCardProps) {
 	};
 	if (split()) cardStyle.height = props.height ?? SPLIT_H;
 
-	if (items.length === 0) {
+	if (items().length === 0) {
 		return (
 			<View
 				testID={props.testID ?? "mail-card"}
@@ -630,7 +726,7 @@ export function MailCard(props: MailCardProps) {
 		<View
 			testID={props.testID ?? "mail-card"}
 			role="group"
-			accessibilityLabel={`${title}，${items.length} 封邮件`}
+			accessibilityLabel={`${title}，${items().length} 封邮件`}
 			onLayout={({ bounds }) => {
 				const w = bounds.size.width;
 				if (w !== measured()) measured.set(w);
@@ -642,10 +738,30 @@ export function MailCard(props: MailCardProps) {
 					<Icons name="inbox" size={16} color={T.accent} />
 				</View>
 				<Text style={{ ...M_TITLE, flex: 1, color: T.foreground }}>{title}</Text>
+				{/* 未读徽标：给了 `onMarkAllRead` 就是「全部已读」那颗钮，否则只是计数。 */}
 				<If when={unreadCount() > 0}>
-					<View style={{ ...M_BADGE, backgroundColor: T.accentSoft }}>
-						<Text style={{ ...M_BADGE_TEXT, color: T.accentSoftFg }}>{`${unreadCount()} 未读`}</Text>
-					</View>
+					<If
+						when={props.onMarkAllRead !== undefined}
+						else={
+							<View style={{ ...M_BADGE, backgroundColor: T.accentSoft }}>
+								<Text style={{ ...M_BADGE_TEXT, color: T.accentSoftFg }}>
+									{`${unreadCount()} 未读`}
+								</Text>
+							</View>
+						}
+					>
+						<Button
+							onPress={() => props.onMarkAllRead?.()}
+							accessibilityLabel="全部标为已读"
+							style={{ ...M_BADGE, backgroundColor: T.accentSoft }}
+							hoverStyle={{ backgroundColor: T.accentSoftHover }}
+							activeStyle={{ transform: [{ scale: 0.97 }] }}
+						>
+							<Text style={{ ...M_BADGE_TEXT, color: T.accentSoftFg }}>
+								{`${unreadCount()} 未读`}
+							</Text>
+						</Button>
+					</If>
 				</If>
 			</View>
 
@@ -671,8 +787,9 @@ export function MailCard(props: MailCardProps) {
 						</Scroll>
 					</View>
 					<MailReader
-						item={() => items[openIndex()] ?? null}
-						tint={() => tintOf(openIndex())}
+						item={() => items()[openIndex() >= 0 ? openIndex() : lastIndex()] ?? null}
+						tint={() => tintOf(openIndex() >= 0 ? openIndex() : lastIndex())}
+						onMarkRead={props.onMarkRead ? () => props.onMarkRead!(openIndex()) : undefined}
 					/>
 				</View>
 			</If>
@@ -697,22 +814,28 @@ export function MailCard(props: MailCardProps) {
 // ---------------------------------------------------------------------------
 
 function MailList(props: {
-	items: MailItem[];
+	items: () => MailItem[];
 	openIndex: () => number;
 	press: (index: number) => void;
 	still: boolean;
 	dense: boolean;
 }) {
-	const items = props.items;
 	return (
-		<Each of={items} key={(item, i) => item.id ?? `${item.from}-${i}`}>
+		<Each of={props.items()} key={(item, i) => item.id ?? `${item.from}-${i}`}>
 			{(item, index) => {
 				const i = index();
 				const group = item().group;
-				const previous = i > 0 ? items[i - 1].group : undefined;
-				const next = i + 1 < items.length ? items[i + 1].group : undefined;
+				const previous = i > 0 ? props.items()[i - 1].group : undefined;
+				const next = i + 1 < props.items().length ? props.items()[i + 1].group : undefined;
 				// 同组还没结束就画行分隔线；换组时让分组标题自己当分隔。
-				const separator = i < items.length - 1 && (!next || next === group);
+				const separator = i < props.items().length - 1 && (!next || next === group);
+				// 同一发件人的连续邮件合流：头像与发件人只画第一封。跨组不合并
+				// （分组是时间轴，今天与昨天不该连成一段）。
+				const continuation =
+					i > 0 &&
+					!!group &&
+					group === previous &&
+					props.items()[i - 1].from === item().from;
 
 				return (
 					<View>
@@ -734,6 +857,7 @@ function MailList(props: {
 							still={props.still}
 							dense={props.dense}
 							separator={separator}
+							continuation={continuation}
 						/>
 					</View>
 				);

@@ -4,7 +4,7 @@
 // 的组件只负责渲染，发件人、正文与附件都由这里给。两段示例是同一份数据、同一颗
 // 组件：窄版固定 360，宽版交给容器（文档栏宽），到 620 以上自己切成双栏。
 
-import { View } from "nsh";
+import { View, signal } from "nsh";
 import { DemoBlock } from "../../../shared/components/src/kit/kit";
 import { MailCard, type MailItem } from "../../../shared/components/src/kit/kit-mail";
 
@@ -100,6 +100,18 @@ const MAILS: MailItem[] = [
 		group: "昨天",
 	},
 	{
+		id: "github-advisory-followup",
+		from: "GitHub",
+		address: "notifications@github.com",
+		initials: "G",
+		color: "#3F3F46",
+		subject: "Security advisory follow-up",
+		preview: "同一发件人的第二封：头像与发件人只画一次，主题列对齐。",
+		body: ["这是同一发件人的续信，列表里头像与发件人只画第一封。"],
+		time: "16:42",
+		group: "昨天",
+	},
+	{
 		id: "stripe-invoice",
 		from: "Stripe",
 		address: "invoice+stripe@stripe.com",
@@ -137,8 +149,15 @@ const MAILS: MailItem[] = [
 		preview: "邮件卡规格已定稿，附 Figma 源文件，改样式前先看命名。",
 		body: [
 			"邮件卡规格已定稿：窄版行内展开正文与附件，卡宽到 620 以上换成列表加阅读双栏。",
-			"附件是 Figma 源文件，改样式前先看一眼命名。",
+			"这封正文走 **Markdown** 排版：",
+			"",
+			"- 时间固定在右上，成一条时间轴",
+			"- 同一发件人的连续邮件合流",
+			"- 附件在窄版与双栏是同一种文件卡",
+			"",
+			"改样式前先看附件里的命名。",
 		],
+		markdown: true,
 		time: "周一",
 		group: "更早",
 		attachments: [
@@ -149,15 +168,36 @@ const MAILS: MailItem[] = [
 ];
 
 export function MailCardDemo() {
+	// 「标为已读」是活示例：点徽标把未读清零，点阅读区的「已读」把单封标记掉。
+	const mails = signal<MailItem[]>(MAILS);
+	const markAllRead = () => mails.set(mails().map((mail) => ({ ...mail, unread: false })));
+	const markRead = (index: number) =>
+		mails.update((list) =>
+			list.map((mail, i) => (i === index ? { ...mail, unread: false } : mail)),
+		);
+
 	return (
 		<View style={{ gap: 24, alignSelf: "stretch" }}>
 			<DemoBlock title="窄版：行内展开">
 				<View style={{ alignSelf: "flex-start" }}>
-					<MailCard items={MAILS} initialOpen={0} testID="mail-card" />
+					<MailCard
+						items={mails}
+						initialOpen={0}
+						onMarkAllRead={markAllRead}
+						onMarkRead={markRead}
+						testID="mail-card"
+					/>
 				</View>
 			</DemoBlock>
 			<DemoBlock title="宽版：收件箱 + 阅读双栏">
-				<MailCard items={MAILS} initialOpen={0} width="100%" testID="mail-card-wide" />
+				<MailCard
+					items={mails}
+					initialOpen={0}
+					width="100%"
+					onMarkAllRead={markAllRead}
+					onMarkRead={markRead}
+					testID="mail-card-wide"
+				/>
 			</DemoBlock>
 		</View>
 	);
