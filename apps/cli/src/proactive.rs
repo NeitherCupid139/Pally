@@ -426,9 +426,13 @@ pub fn spawn(rt: Arc<Runtime>, sources: Vec<Box<dyn Source>>) {
             if !rt.config.proactive.enabled {
                 continue;
             }
-            if let Err(e) = run_cycle(&rt, &sources).await {
-                tracing::warn!(target: "pally::proactive", "流水线一轮失败：{e}");
-            }
+            // 一轮流水线：单轮 panic 只落日志，下一 tick 照常跑（任务不静默死掉）。
+            let _ = crate::util::fenced("proactive::spawn", async {
+                if let Err(e) = run_cycle(&rt, &sources).await {
+                    tracing::warn!(target: "pally::proactive", "流水线一轮失败：{e}");
+                }
+            })
+            .await;
         }
     });
 }

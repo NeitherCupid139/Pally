@@ -14,6 +14,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use axum::extract::{FromRequestParts, Query, State};
 use axum::http::{request::Parts, StatusCode};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
@@ -326,7 +327,32 @@ impl Server {
             .route("/v1/account/logout", post(account_logout))
             .merge(plugin_routes())
             .layer(axum::middleware::from_fn(rate_limit))
+            .layer(axum::middleware::from_fn(catch_panic))
             .with_state(state)
+    }
+}
+
+/// 最外层闸门：handler panic 不该只是把连接掐掉——落日志并回标准错误信封。
+///
+/// handler 里的 panic 会沿着 tower 栈冒到 hyper 连接任务上，客户端只看到连接
+/// 被掐断（而非可解析的错误），日志里也什么都没有。拦在这里，至少让契约的
+/// 错误信封和一条明确日志同时存在。
+async fn catch_panic(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    use futures::FutureExt as _;
+    match std::panic::AssertUnwindSafe(next.run(req))
+        .catch_unwind()
+        .await
+    {
+        Ok(resp) => resp,
+        Err(payload) => {
+            let msg = payload
+                .downcast_ref::<&str>()
+                .map(|s| s.to_string())
+                .or_else(|| payload.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "unknown panic".into());
+            tracing::error!(target: "pally::api", "handler panic: {msg}");
+            err_json(StatusCode::INTERNAL_SERVER_ERROR, "internal", "内部错误").into_response()
+        }
     }
 }
 

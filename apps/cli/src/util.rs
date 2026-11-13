@@ -3,6 +3,8 @@
 //! 过去 `now_ms` / `short` / `truncate` / `fmt_time` 在 main、runtime、tools、
 //! api 各自复制了一份；收敛到这里单一真源。
 
+use std::future::Future;
+
 /// 当前 Unix 毫秒时间戳。
 pub fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
@@ -21,6 +23,36 @@ where
     std::thread::spawn(f)
         .join()
         .unwrap_or_else(|payload| std::panic::resume_unwind(payload))
+}
+
+/// 毒化容忍加锁：统一 `.lock()` 的失败口径。
+///
+/// 这些锁背后是普通 map / 计数器 / 标志位，不变量都很弱：一个线程在持锁期间
+/// panic 已经把那次故障暴露过了，再让后续每一次取锁都 panic（或者让整个功能
+/// 永久失效）只会把一次偶发故障放大成连锁故障。直接取回毒化前的状态。
+pub fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// 长驻循环的一轮包一层 panic 网：本轮 panic 就记日志、返回 `None`，循环继续。
+///
+/// 这些循环都跑在 `tokio::spawn` 的任务里：一轮 panic 只杀掉那个任务，日志里
+/// 如果只记 `Err(_)`，用户看到的就是「功能自己悄悄没了」——没有任何线索。
+/// `label` 用模块名（如 `browser::watch`）方便定位是哪条循环。
+pub async fn fenced<F: Future>(label: &'static str, f: F) -> Option<F::Output> {
+    use futures::FutureExt as _;
+    match std::panic::AssertUnwindSafe(f).catch_unwind().await {
+        Ok(v) => Some(v),
+        Err(payload) => {
+            let msg = payload
+                .downcast_ref::<&str>()
+                .map(|s| s.to_string())
+                .or_else(|| payload.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "unknown panic".into());
+            tracing::error!(target: "pally::util", "{label} 一轮 panic，继续循环：{msg}");
+            None
+        }
+    }
 }
 
 /// 展示用短 id：取尾部 8 位（UUIDv7 前 48 位是毫秒时间戳，取前缀会撞）。

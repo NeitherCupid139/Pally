@@ -114,50 +114,55 @@ async fn watch(data_dir: PathBuf) {
     let conns: std::sync::Arc<Mutex<HashMap<String, u16>>> =
         std::sync::Arc::new(Mutex::new(HashMap::new()));
     loop {
-        match session_list().await {
-            Some(names) => {
-                for name in &names {
-                    if let Some(port) = stream_port(name).await {
-                        let fresh = {
-                            let mut g = conns.lock().expect("conns");
-                            // 同端口已有连接（或刚才还在）就不重连；端口变了才换。
-                            match g.get(name) {
-                                Some(p) if *p == port => false,
-                                _ => {
-                                    g.insert(name.clone(), port);
-                                    true
+        // 一轮 = 枚举会话 + 对齐连接；单轮 panic 只落日志，观察面下一轮自愈。
+        let _ = crate::util::fenced("browser::watch", async {
+            match session_list().await {
+                Some(names) => {
+                    for name in &names {
+                        if let Some(port) = stream_port(name).await {
+                            let fresh = {
+                                let mut g = crate::util::lock(&conns);
+                                // 同端口已有连接（或刚才还在）就不重连；端口变了才换。
+                                match g.get(name) {
+                                    Some(p) if *p == port => false,
+                                    _ => {
+                                        g.insert(name.clone(), port);
+                                        true
+                                    }
                                 }
+                            };
+                            if fresh {
+                                let task = stream_conn(
+                                    frames_dir.clone(),
+                                    name.clone(),
+                                    port,
+                                    std::sync::Arc::clone(&conns),
+                                );
+                                tokio::spawn(task);
                             }
-                        };
-                        if fresh {
-                            let task = stream_conn(
-                                frames_dir.clone(),
-                                name.clone(),
-                                port,
-                                std::sync::Arc::clone(&conns),
-                            );
-                            tokio::spawn(task);
                         }
                     }
+                    // 消失的会话：清注册表 + 让连接任务自摘。
+                    let gone: Vec<String> = {
+                        let g = crate::util::lock(&conns);
+                        g.keys().filter(|n| !names.contains(n)).cloned().collect()
+                    };
+                    for name in gone {
+                        crate::util::lock(&conns).remove(&name);
+                        remove_session(&name);
+                    }
                 }
-                // 消失的会话：清注册表 + 让连接任务自摘。
-                let gone: Vec<String> = {
-                    let g = conns.lock().expect("conns");
-                    g.keys().filter(|n| !names.contains(n)).cloned().collect()
-                };
-                for name in gone {
-                    conns.lock().expect("conns").remove(&name);
-                    remove_session(&name);
+                // 未安装 / 起不来：观察面整体置空，不打日志。
+                None => {
+                    crate::util::lock(&conns).clear();
+                    if let Ok(mut g) = registry().lock() {
+                        g.clear();
+                    }
                 }
             }
-            // 未安装 / 起不来：观察面整体置空，不打日志。
-            None => {
-                conns.lock().expect("conns").clear();
-                if let Ok(mut g) = registry().lock() {
-                    g.clear();
-                }
-            }
-        }
+        })
+        .await;
+        // 睡在闸门外：一轮 panic 也照常等到下一拍，不空转刷日志。
         tokio::time::sleep(Duration::from_secs(POLL_SECS)).await;
     }
 }
@@ -223,7 +228,7 @@ async fn stream_conn(
 ) {
     let url = format!("ws://127.0.0.1:{port}/?maxFps={FRAME_MAX_FPS}");
     let Ok((ws, _)) = connect_async(url).await else {
-        conns.lock().expect("conns").remove(&name);
+        crate::util::lock(&conns).remove(&name);
         return;
     };
     let (mut write, mut read) = ws.split();
@@ -277,7 +282,7 @@ async fn stream_conn(
         }
     }
     // 只摘掉自己这个端口的占位：期间端口若已变，新连接任务的占位不能误删。
-    let mut g = conns.lock().expect("conns");
+    let mut g = crate::util::lock(&conns);
     if g.get(&name) == Some(&port) {
         g.remove(&name);
     }

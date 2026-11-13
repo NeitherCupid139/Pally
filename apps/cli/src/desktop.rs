@@ -151,42 +151,47 @@ async fn watch(data_dir: PathBuf) {
     // 序号起点取当日毫秒低位：serve 重启后不与旧文件重名。
     let mut seq = (crate::util::now_ms() % 1_000_000) as u64;
     loop {
-        let target = last_target().lock().ok().and_then(|slot| {
-            slot.as_ref()
-                .filter(|t| crate::util::now_ms() - t.at < TARGET_FRESH_MS)
-                .cloned()
-        });
-        match target {
-            None => {
-                // 没有新鲜目标：观察面置空（画中画随 sessions 空数组自动收）。
-                if let Ok(mut g) = registry().lock() {
-                    g.clear();
+        // 一轮 = 取新鲜目标 + 截一帧；单轮 panic 只落日志，观察面下一轮自愈。
+        let _ = crate::util::fenced("desktop::watch", async {
+            let target = last_target().lock().ok().and_then(|slot| {
+                slot.as_ref()
+                    .filter(|t| crate::util::now_ms() - t.at < TARGET_FRESH_MS)
+                    .cloned()
+            });
+            match target {
+                None => {
+                    // 没有新鲜目标：观察面置空（画中画随 sessions 空数组自动收）。
+                    if let Ok(mut g) = registry().lock() {
+                        g.clear();
+                    }
                 }
-            }
-            Some(t) => {
-                let name = sanitize(if t.app.is_empty() {
-                    "frontmost"
-                } else {
-                    &t.app
-                });
-                let final_path = frames_dir.join(format!("{name}-{seq}.jpg"));
-                let tmp = frames_dir.join(format!(".{name}-{seq}.tmp"));
-                if shoot(&t, &tmp).await && promote(&tmp, &final_path).await {
-                    upsert(BrowserSessionView {
-                        name: if t.app.is_empty() {
-                            "frontmost".to_string()
-                        } else {
-                            t.app.clone()
-                        },
-                        url: String::new(),
-                        frame_path: final_path.to_string_lossy().to_string(),
-                        frame_rev: seq,
-                        updated_at: crate::util::now_ms(),
+                Some(t) => {
+                    let name = sanitize(if t.app.is_empty() {
+                        "frontmost"
+                    } else {
+                        &t.app
                     });
-                    seq += 1;
+                    let final_path = frames_dir.join(format!("{name}-{seq}.jpg"));
+                    let tmp = frames_dir.join(format!(".{name}-{seq}.tmp"));
+                    if shoot(&t, &tmp).await && promote(&tmp, &final_path).await {
+                        upsert(BrowserSessionView {
+                            name: if t.app.is_empty() {
+                                "frontmost".to_string()
+                            } else {
+                                t.app.clone()
+                            },
+                            url: String::new(),
+                            frame_path: final_path.to_string_lossy().to_string(),
+                            frame_rev: seq,
+                            updated_at: crate::util::now_ms(),
+                        });
+                        seq += 1;
+                    }
                 }
             }
-        }
+        })
+        .await;
+        // 睡在闸门外：一轮 panic 也照常等到下一拍，不空转刷日志。
         tokio::time::sleep(Duration::from_secs(POLL_SECS)).await;
     }
 }

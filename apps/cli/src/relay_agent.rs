@@ -109,7 +109,7 @@ pub async fn run(rt: Arc<Runtime>, relay_url: String) -> Result<()> {
         if let Err(e) = session(rt.clone(), ws, &aborts, &ws_txs, &ws_tokens).await {
             tracing::warn!(target: "pally::relay", "隧道会话结束：{e}");
         }
-        aborts.lock().expect("abort map poisoned").clear();
+        crate::util::lock(&aborts).clear();
         let delay = recon.failed(rng01());
         tokio::time::sleep(delay).await;
     }
@@ -242,7 +242,7 @@ async fn session(
             }
             Some("hcancel") => {
                 if let Some(id) = frame["id"].as_str() {
-                    if let Some(token) = aborts.lock().expect("poisoned").remove(id) {
+                    if let Some(token) = crate::util::lock(aborts).remove(id) {
                         token.cancel();
                     }
                 }
@@ -278,8 +278,7 @@ async fn session(
                                 .and_then(base64_decode)
                                 .map(|b| Message::Binary(b.to_vec().into()))
                         });
-                    if let (Some(content), Some(out)) =
-                        (content, ws_txs.lock().expect("poisoned").get(id))
+                    if let (Some(content), Some(out)) = (content, crate::util::lock(ws_txs).get(id))
                     {
                         let _ = out.send(content);
                     }
@@ -287,10 +286,10 @@ async fn session(
             }
             Some("wclose") => {
                 if let Some(id) = frame["id"].as_str() {
-                    if let Some(token) = ws_tokens.lock().expect("poisoned").remove(id) {
+                    if let Some(token) = crate::util::lock(ws_tokens).remove(id) {
                         token.cancel();
                     }
-                    ws_txs.lock().expect("poisoned").remove(id);
+                    crate::util::lock(ws_txs).remove(id);
                 }
             }
             _ => {}
@@ -299,10 +298,10 @@ async fn session(
 
     writer.abort();
     // 会话结束：全部桥接 socket 一并清掉（DO 侧 dropTunnels 已关客户端）。
-    for (_, token) in ws_tokens.lock().expect("poisoned").drain() {
+    for (_, token) in crate::util::lock(ws_tokens).drain() {
         token.cancel();
     }
-    ws_txs.lock().expect("poisoned").clear();
+    crate::util::lock(ws_txs).clear();
     result
 }
 
@@ -414,15 +413,12 @@ async fn handle_hreq(
     }
 
     let token = tokio_util::sync::CancellationToken::new();
-    aborts
-        .lock()
-        .expect("poisoned")
-        .insert(id.clone(), token.clone());
+    crate::util::lock(&aborts).insert(id.clone(), token.clone());
 
     match tokio::select! {
         r = req.send() => r,
         _ = token.cancelled() => {
-            aborts.lock().expect("poisoned").remove(&id);
+            crate::util::lock(&aborts).remove(&id);
             return; // Relay 已不再等这个 id
         }
     } {
@@ -490,7 +486,7 @@ async fn handle_hreq(
             );
         }
     }
-    aborts.lock().expect("poisoned").remove(&id);
+    crate::util::lock(&aborts).remove(&id);
 }
 
 /// WS 桥接（P1.2）：连本地同路径的 WS 升级，双向泵。
@@ -544,15 +540,9 @@ async fn bridge_ws(
     send(json!({ "t": "wopened", "id": bridge_id }));
 
     let token = tokio_util::sync::CancellationToken::new();
-    ws_tokens
-        .lock()
-        .expect("poisoned")
-        .insert(bridge_id.clone(), token.clone());
+    crate::util::lock(&ws_tokens).insert(bridge_id.clone(), token.clone());
     let (local_tx, mut local_rx) = tokio::sync::mpsc::unbounded_channel::<Message>();
-    ws_txs
-        .lock()
-        .expect("poisoned")
-        .insert(bridge_id.clone(), local_tx);
+    crate::util::lock(&ws_txs).insert(bridge_id.clone(), local_tx);
 
     let (mut local_sink, mut local_stream) = local.split();
     // 本地 → Relay
@@ -595,8 +585,8 @@ async fn bridge_ws(
                 _ = token.cancelled() => break,
             }
         }
-        ws_tokens.lock().expect("poisoned").remove(&bridge_id);
-        ws_txs.lock().expect("poisoned").remove(&bridge_id);
+        crate::util::lock(&ws_tokens).remove(&bridge_id);
+        crate::util::lock(&ws_txs).remove(&bridge_id);
     });
     // Relay → 本地：local_rx 由 session 的 wmsg 分支经注册表投递。
     let downstream = tokio::spawn(async move {

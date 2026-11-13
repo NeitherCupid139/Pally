@@ -91,9 +91,7 @@ impl AsrManager {
 
     /// 当前生效配置：覆盖优先，回落 config.toml。
     pub fn settings(&self) -> AsrSettings {
-        self.override_
-            .lock()
-            .expect("asr override")
+        crate::util::lock(&self.override_)
             .clone()
             .unwrap_or_else(|| self.base.clone())
     }
@@ -110,7 +108,7 @@ impl AsrManager {
             app_id: app_id.trim().to_string(),
         };
         crate::config::Config::save_asr(&self.data_dir, provider, &next.model, &next.app_id)?;
-        *self.override_.lock().expect("asr override") = Some(next);
+        *crate::util::lock(&self.override_) = Some(next);
         tracing::info!(target: "pally::asr", provider, "已切换语音识别服务商");
         Ok(())
     }
@@ -256,7 +254,7 @@ impl AsrManager {
             rx,
             done_tx,
         ));
-        self.sessions.lock().expect("asr sessions").insert(
+        crate::util::lock(&self.sessions).insert(
             id.clone(),
             SessionEntry {
                 handle: Arc::clone(&handle),
@@ -267,9 +265,7 @@ impl AsrManager {
     }
 
     fn entry(&self, id: &str) -> Result<Arc<realtime::SessionHandle>> {
-        self.sessions
-            .lock()
-            .expect("asr sessions")
+        crate::util::lock(&self.sessions)
             .get(id)
             .map(|e| Arc::clone(&e.handle))
             .ok_or_else(|| Error::config(format!("流式会话不存在或已结束：{id}")))
@@ -286,7 +282,7 @@ impl AsrManager {
     /// 收尾并等待最终文本。会话随即从表里移除（取消与重复收尾都会话不存在）。
     pub async fn session_finish(&self, id: &str) -> Result<String> {
         let handle = self.entry(id)?;
-        self.sessions.lock().expect("asr sessions").remove(id);
+        crate::util::lock(&self.sessions).remove(id);
         handle.request_finish();
         // 会话任务自身有 20s 收尾超时；外层再兜 5s 余量，防挂死。
         let done = handle.take_done();
@@ -299,14 +295,14 @@ impl AsrManager {
     }
 
     pub fn session_cancel(&self, id: &str) {
-        if let Some(entry) = self.sessions.lock().expect("asr sessions").remove(id) {
+        if let Some(entry) = crate::util::lock(&self.sessions).remove(id) {
             entry.abort.abort();
         }
     }
 
     /// 丢弃全部会话（serve 关停 / 测试隔离用；当前无调用方时也是幂等 no-op）。
     pub fn cancel_all_sessions(&self) {
-        let mut map = self.sessions.lock().expect("asr sessions");
+        let mut map = crate::util::lock(&self.sessions);
         for (_, e) in map.drain() {
             e.abort.abort();
         }

@@ -62,11 +62,7 @@ impl SessionHandle {
     }
     /// 取走最终结果通道（只此一次；之后 `finish` 等它）。
     pub fn take_done(&self) -> oneshot::Receiver<Result<String>> {
-        self.done
-            .lock()
-            .expect("asr session done")
-            .take()
-            .expect("done 已被取走")
+        crate::util::lock(&self.done).take().expect("done 已被取走")
     }
 }
 
