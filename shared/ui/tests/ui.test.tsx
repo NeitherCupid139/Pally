@@ -10,6 +10,7 @@ import {
   parseWeatherReply,
   planWeatherReply,
 } from "../src/weather-directive"
+import { parseCardReply } from "../src/card-directive"
 
 const ENTRY = new URL("../App.tsx", import.meta.url).pathname
 const HOME_MARK = "等待处理"
@@ -266,4 +267,32 @@ test("天气围栏结构非法时整段回落正文", () => {
   const hugeView = JSON.stringify({ ...WEATHER_VIEW, place: "上".repeat(MAX_WEATHER_DIRECTIVE) })
   const huge = `\`\`\`weather\n${hugeView}\n\`\`\``
   expect(parseWeatherReply(huge)).toEqual({ text: huge, views: [] })
+})
+
+test("mermaid 围栏解析：合法源码成卡片，非法回落正文", () => {
+  // 合法：flowchart 头 → kind:"card"，正文块被摘除
+  const ok = parseCardReply("看这个流程。\n```mermaid\nflowchart LR\n  A --> B\n```")
+  expect(ok.text).toBe("看这个流程。")
+  expect(ok.cards.length).toBe(1)
+  const card = ok.cards[0] as { kind: string; card: { type: string; data: { code: string } } }
+  expect(card.card.type).toBe("mermaid")
+  expect(card.card.data.code).toContain("flowchart LR")
+  expect(card.card.data.code).toContain("A --> B")
+
+  // 时序图 / stateDiagram-v2 也在白名单
+  expect(parseCardReply("```mermaid\nsequenceDiagram\n  A->>B: hi\n```").cards.length).toBe(1)
+  expect(parseCardReply("```mermaid\nstateDiagram-v2\n  [*] --> s1\n```").cards.length).toBe(1)
+
+  // 首行不是图类型头 → 当普通文字（防 ```mermaid 被当普通代码块乱用）
+  const notDiagram = "```mermaid\nconst x = 1\n```"
+  expect(parseCardReply(notDiagram)).toEqual({ text: notDiagram, cards: [] })
+
+  // 空体 / 超体积上限 → 回落正文
+  expect(parseCardReply("```mermaid\n   \n```").cards.length).toBe(0)
+  const huge = "```mermaid\nflowchart LR\n" + "A --> B\n".repeat(9000) + "```"
+  expect(parseCardReply(huge)).toEqual({ text: huge, cards: [] })
+
+  // 混合围栏：合法 mermaid 与非法邻居同现 → 整段回落（宁要原文不要错卡）
+  const mixed = "a\n```mermaid\nflowchart LR\n A --> B\n```\nb\n```map\n{bad}\n```"
+  expect(parseCardReply(mixed)).toEqual({ text: mixed, cards: [] })
 })

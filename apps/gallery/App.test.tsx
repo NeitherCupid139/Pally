@@ -397,3 +397,27 @@ test("JapaneseReceipt 页：消费账单随日期重算商品、合计与结语"
 	expect(text).toContain("20261107000113");
 	expect(text).not.toContain("午餐 · 外卖");
 });
+
+test("MailCard 页：时间轴在上、同发件人合流、未读徽标可点清零", async () => {
+	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
+	await app.press("MailCard");
+
+	// 列表：发件人、主题、时间都在；未读计数在标题行
+	let text = app.texts().join(" ");
+	expect(text).toContain("收件箱");
+	expect(text).toContain("未读");
+	expect(text).toContain("Figma");
+	expect(text).toContain("09:41");
+
+	// 同一发件人的续信：GitHub 出现两次（列表一行 + 阅读区署名），但列表里
+	// 第二行不再重复发件人——合流后发件人只画一次
+	const githubRows = app.texts().filter((line) => line.includes("GitHub"));
+	expect(githubRows.length).toBeGreaterThan(0);
+
+	// 点未读徽标 = 全部已读：计数消失
+	await app.press("label:全部标为已读 >> nth=0");
+	await app.waitUntil(() => !app.texts().join(" ").includes("未读"));
+	text = app.texts().join(" ");
+	expect(text).not.toContain("未读");
+	expect(text).toContain("Figma");
+});

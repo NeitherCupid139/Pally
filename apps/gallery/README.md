@@ -39,12 +39,13 @@ nsh build gallery      # = cd apps/gallery && nsh build        产出 bundle
 nsh test gallery       # = cd apps/gallery && nsh test         无头测试（文字与层级，不做视觉验证）
 ```
 
-`nsh test` 跑同目录的 `App.test.tsx`（16 项：首屏清单与页面、预览尺寸切换与双形态页、
+`nsh test` 跑同目录的 `App.test.tsx`（17 项：首屏清单与页面、预览尺寸切换与双形态页、
 ⌘K 跳转、点侧栏换页、ActionNode 悬停展开、MagneticSelect 改选、
 ContextMeter 折叠与占比、DynamicIsland 开合与内层按钮、
 Carousel 页转盘、InputOTP 页动效变体的接受 / 拒绝两条路径、StepPlayer 走步与回卷、
 WeatherCard 预报日切换、StockCard 周期切换、SnapshotToolbar 菜单与截图变形、
-BoardingPass 状态切换与值机状态机、JapaneseReceipt 消费账单按日期重算商品 / 合计 / 结语 / 条码）。
+BoardingPass 状态切换与值机状态机、JapaneseReceipt 消费账单按日期重算商品 / 合计 / 结语 / 条码、
+MailCard 页时间轴 / 同发件人合流 / 未读徽标清零）。
 
 ## 套件分层
 
@@ -150,7 +151,7 @@ src/Sticker.tsx           # 模切贴纸：选一颗飞到气泡角、撕下（�
 src/Markdown.tsx          # `TextView markdown` 的元素总表（含 MarkdownDemo；表格按套件 Table 规格覆盖）
 src/PagePanel.tsx         # 中间面板（面包屑顶栏 + 固定栏宽正文；移动档只缩示例）
 src/overlays.tsx          # ⌘K 面板
-App.test.tsx              # 无头测试（16 项）
+App.test.tsx              # 无头测试（17 项）
 tsconfig.json             # extends .nsh/tsconfig.json（生成物）
 nsh.json                  # app 元数据（id dev.pally.gallery，锁浅色外观；clipboard 供复制按钮，network.hosts 供演示图源，openUrl 供演示外链）
 ```
@@ -197,7 +198,7 @@ import { Avatar, Card } from "../../../shared/components/src/kit/kit-display";
 - `kit-calendar-day.tsx`：CalendarDayCard（+ `CD_MOTION` / `CD_EASE` / `CD_STAGE` / `width`）；周条滑动药丸 + 日程滑入 / 交叉模糊 + 会议块头像悬停；
 - `kit-charts.tsx`：ChartFrame、CartesianChart、RadarChart、RadialChart、ShadcnPieChart（画廊每种图只留一款基础形态）；
 - `kit-stock.tsx`：StockCard（+ `StockCandle` / `StockPeriod`）；
-- `kit-mail.tsx`：MailCard（+ `MailItem` / `MailAttachment` / `width` / `height` / `maxHeight`）；收件箱列表，窄版行内展开正文与附件，卡内宽度到 620 自动切成列表 + 阅读双栏；
+- `kit-mail.tsx`：MailCard（+ `MailItem` / `MailAttachment` / `width` / `height` / `maxHeight` / `initialOpen` / `onOpenChange` / `onMarkAllRead` / `onMarkRead`）；收件箱列表，窄版行内展开正文与附件，卡内宽度到 620 自动切成列表 + 阅读双栏。时间固定在右上成一条时间轴，同一发件人的连续邮件合流（头像与发件人只画第一封），正文可按 Markdown 排版（`MailItem.markdown`），附件在两种形态里是同一种文件卡；`items` 传访问器（`() => MailItem[]`），父组件换列表后卡片跟着更新；
 - `kit-recommendation.tsx`：RecommendationCard（+ `RecommendationOption` / `RecommendationLabels` / `width` / `maxWidth`）；一条推荐 + 列表可换候选的备选抽屉，主动作确认后可进「已采纳」态；候选清空时只出标题与一句话（审批卡即此形态）；
 - `kit-ask-card.tsx`：AskCard（+ `AskQuestion` / `AskLabels` / `AskCardProps`）；一次一题，题干随题号上下滑入并让卡片高度跟着变，题号是里程表滚动数字，选项 hover 药丸滑动跟随，单选 480ms 自动前进、多选等「继续」，可填其他答案（⏎ 提交），末题发送后进「答案已发送」态；
 - `kit-agent-screen.tsx`：AgentScreen（+ `AgentScreenProps`）；收起是带框画面（给 `src` 铺图，否则一张仿真 macOS 窗口）、悬停出「打开」药丸，展开成全屏查看器（教它一个任务 / 录制计时 / 结束 / 收起），ESC 走 `Overlay` 的 `onCancel`；
@@ -207,6 +208,7 @@ import { Avatar, Card } from "../../../shared/components/src/kit/kit-display";
 - `kit-charts-data.ts`：MONTHS_ROW、RADAR_ROW、BROWSER_ROW、DAILY_ROW、ACTIVITY_ROW 等基础数据集；
 - `kit-map.tsx`：MapView（+ `MapMarkerData`）；底图取 OpenStreetMap XYZ 瓦片（`tile.openstreetmap.org`，WGS84 经 Web Mercator 投影），钉子与路线用 `lat` / `lon`，右下角常驻 OSM 署名；
 - `kit-lanyard.tsx`：LanyardBadge；
+- `kit-diagram.tsx`：MermaidDiagram（+ `MermaidDiagramProps`）；```mermaid 围栏卡片（ADR-0036）。桌面宿主注册 `PallyDiagram`（WKWebView + vendored Pele 1.13.0，MIT，同步把 Mermaid 渲染成 SVG）就分流过去，否则代码块兜底；渲染失败经 `onError` 显示原因；
 - `kit-gradient.tsx`：GradientBackground（Canvas 复刻 WebGL shader 的三档背景：默认粉彩虹光，`variant="softGlow"` 柔光渐变，`variant="mintOrange"` 薄荷暖橙；`animated` 控制极缓慢漂移）；
 - `grok-face.tsx`：GrokFace（+ `GrokFacePortrait`）；12 张空白脸肖像 + 20 套眼廓的 Canvas 头像，`expression` / `portrait` / `size`，外加可选的肖像 / 表情 / 滚转药丸。
 - `tokens.ts`：颜色 / 间距 / 圆角 / 字号 / 布局 / 阴影 / `MONO`。

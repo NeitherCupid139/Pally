@@ -67,7 +67,7 @@ src/
     kit-heart.tsx           # HeartRateCard（Canvas 心电扫掠 + bpm 弹入 + 区间菜单）
     kit-event.tsx           # EventCard（地图头 + 日期牌 + 参会者手风琴 + 加入 / 拒绝）
     kit-calendar-day.tsx    # CalendarDayCard（周条药丸 + 日程滑入 + 会议块头像悬停）
-    kit-mail.tsx            # MailCard（收件箱列表；窄版行内展开，宽版列表 + 阅读双栏）
+    kit-mail.tsx            # MailCard（收件箱列表；窄版行内展开，宽版列表 + 阅读双栏；时间轴 + 同发件人合流）
     kit-recommendation.tsx  # RecommendationCard（一条推荐 + 备选抽屉 + 主动作）
     kit-ask-card.tsx        # AskCard（逐题问答 + 里程表题号 + 滑动高亮 + 单选自动前进）
     kit-thinking.tsx        # ThinkingTrace（思考轨迹：表头状态 + 可折叠步骤流，四档行）
@@ -78,6 +78,7 @@ src/
                             #   ShadcnPieChart（画廊每种图一款）
     kit-charts-data.ts      # 图表基础数据集
     kit-map.tsx             # MapView
+    kit-diagram.tsx         # MermaidDiagram（```mermaid 卡片；宿主 Pele 渲染，无宿主时代码块兜底）
     kit-lanyard.tsx         # LanyardBadge
     kit-gradient.tsx        # GradientBackground（粉彩虹光 / 柔光渐变 / 薄荷暖橙三档）
     grok-face-data.ts       # GrokBot 20 套保留眼廓几何（署名与许可见产品「设置 → 关于」）
