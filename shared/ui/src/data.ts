@@ -174,6 +174,12 @@ export interface FocusCardView {
 }
 
 /** 任务结果里的富卡片（每种卡的数据都已校验，直接交给首方组件渲染）。 */
+export interface MermaidCardView {
+	/** Mermaid 源码（flowchart / sequenceDiagram / …）。 */
+	code: string
+}
+
+/** 任务结果里的富卡片（每种卡的数据都已校验，直接交给首方组件渲染）。 */
 export type CardView =
   | { type: "map"; data: MapCardView }
   | { type: "stock"; data: StockCardView }
@@ -183,6 +189,7 @@ export type CardView =
   | { type: "receipt"; data: ReceiptCardView }
   | { type: "heart"; data: HeartCardView }
   | { type: "focus"; data: FocusCardView }
+  | { type: "mermaid"; data: MermaidCardView }
 
 type MessageBody = {
   id: string

@@ -18,6 +18,8 @@ mod instance;
 mod ipc;
 mod limits;
 mod mapview;
+mod diagramview;
+mod probe;
 mod notify;
 mod packages;
 mod panels;
@@ -261,10 +263,13 @@ fn build_main_window(mtm: MainThreadMarker) -> Retained<NSWindow> {
 /// 导致模块与 `pally` CLI 的通道整个断开（任务页「本机任务」、模型导入、
 /// 会话发送全部空转）。2026-10-28 恢复这一个，其余原生控件仍不注册。
 /// 2026-11-08 加 `PallyMap`（ADR-0026，宿主 WebView 地图，模块经探针分流）。
+/// 2026-11-13 加 `PallyDiagram`（ADR-0035，宿主 WebView 图表，Mermaid → SVG）。
 fn native_components() -> Components {
     let components = Components::default();
     bridge::register(&components);
     mapview::register(&components);
+    diagramview::register(&components);
+    probe::register(&components);
     components
 }
 

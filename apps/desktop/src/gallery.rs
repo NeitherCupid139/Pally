@@ -64,8 +64,11 @@ pub fn open(mtm: MainThreadMarker) {
     window.center();
 
     let components = Components::default();
-    // ADR-0026：画廊里只注册 WebView 地图（组件 + 能力探针），其余仍纯 TSX。
+    // ADR-0026 / ADR-0035：画廊里注册 WebView 地图与图表（组件 + 共享能力探针），
+    // 其余仍纯 TSX。
     crate::mapview::register(&components);
+    crate::diagramview::register(&components);
+    crate::probe::register(&components);
     let view = AppView::new(
         mtm,
         AppOptions {

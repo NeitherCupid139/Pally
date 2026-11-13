@@ -50,6 +50,7 @@ NSH 指 [nsh.dev](https://nsh.dev/) 的 Native Shell。
 | [ADR-0033](ADR-0033-dual-agent-chat-front.md) | 主 Bot = 前台 Chat Agent + 后台 Agentic Agent：即时回应、插话句句有回响、后台产出经汇报转达 | 已采纳 | `AGENT_RUNTIME.md` §5.6；`API_SPEC.md` §5；`DATA_MODEL.md` §3（v25）；`PERMISSIONS.md` §4；`shared/ui/COMPAT.md` C-113；ADR-0002、ADR-0006、ADR-0022 |
 | [ADR-0034](ADR-0034-project-personal-workspace.md) | 项目 = 个人多智能体工作区：任务按工作目录归属、共享上下文注入提示词、看板复用既有状态；不含多人协作、不新增委派 | 已采纳 | `MULTI_AGENT.md` §3.4；`DATA_MODEL.md` §3.1、§3.21（v26）；`API_SPEC.md` §4、§6.3.14；`PERMISSIONS.md` §4.2；`ROADMAP.md` P1.29；ADR-0002、ADR-0005、ADR-0009 |
 | [ADR-0035](ADR-0035-approval-in-app-kit-dialog.md) | 审批确认改由应用内 Kit 弹窗采集（批准 / 拒绝 / R3 二次认证），宿主只转发意图；风险、放行与哈希复核仍在 CLI | 已采纳 | `shared/ui/COMPAT.md` C-95；`ARCHITECTURE.md` §2.4.1；`API_SPEC.md` §9.1 / §9.2；`PERMISSIONS.md` §5.4 / §5.5；`ROADMAP.md` P0.11；ADR-0003 |
+| [ADR-0036](ADR-0036-mermaid-diagram-host-webview.md) | Mermaid 图表由宿主 WKWebView 渲染：vendored Pele，```mermaid 围栏作为新卡片走既有管线；探针合并到 `probe.rs` | 已采纳 | `shared/ui/COMPAT.md` C-119；`apps/desktop/src/diagramview.rs`、`mermaid_page/`、`probe.rs`；`shared/components/src/kit/kit-diagram.tsx`；ADR-0026 |
 
 `0008` 为空号，不再分配。
 

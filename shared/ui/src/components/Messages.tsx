@@ -22,6 +22,7 @@ import {
 } from "../../../components/src/kit/kit-recommendation"
 import { WeatherCard } from "../../../components/src/kit/kit-weather"
 import { MapView } from "../../../components/src/kit/kit-map"
+import { MermaidDiagram } from "../../../components/src/kit/kit-diagram"
 import { StockCard } from "../../../components/src/kit/kit-stock"
 import { EventCard } from "../../../components/src/kit/kit-event"
 import { CalendarDayCard } from "../../../components/src/kit/kit-calendar-day"
@@ -396,6 +397,12 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
       return (
         <View style={shell}>
           <FocusTimeCard min={c.data.min} max={c.data.max} defaultValue={c.data.minutes} />
+        </View>
+      )
+    case "mermaid":
+      return (
+        <View style={shell}>
+          <MermaidDiagram code={c.data.code} height={360} title="图表" />
         </View>
       )
   }

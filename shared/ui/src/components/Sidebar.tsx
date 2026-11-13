@@ -60,6 +60,8 @@ export function preview(m?: Message): string {
           return `心率 ${c.data.bpm} bpm`
         case "focus":
           return `专注 ${c.data.minutes} 分钟`
+        case "mermaid":
+          return `图表：${c.data.code.split(/\r?\n/, 1)[0]?.trim() ?? ""}`
       }
     }
   }

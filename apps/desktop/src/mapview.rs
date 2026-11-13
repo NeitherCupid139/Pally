@@ -35,10 +35,8 @@ use objc2_web_kit::{
     WKScriptMessage, WKScriptMessageHandler, WKUserContentController, WKWebView,
     WKWebViewConfiguration,
 };
-use serde_json::json;
 
 const COMPONENT_NAME: &str = "PallyMap";
-const PROBE_NAME: &str = "PallyComponentsCapability";
 const MESSAGE_HANDLER: &str = "pally";
 
 // 页面资源放 src/map_page/：apps/desktop/assets/ 是 build.rs 的生成目录
@@ -184,24 +182,7 @@ impl NativeComponent for PallyMap {
     }
 }
 
-struct ProbeComponent {
-    view: Retained<NSView>,
-}
-
-impl NativeComponent for ProbeComponent {
-    fn view(&self) -> Retained<NSView> {
-        self.view.clone()
-    }
-
-    fn set_prop(&mut self, _name: &str, _value: Option<&serde_json::Value>) {}
-}
-
-fn empty_view(mtm: MainThreadMarker) -> Retained<NSView> {
-    NSView::initWithFrame(
-        NSView::alloc(mtm),
-        NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(0.0, 0.0)),
-    )
-}
+/// 能力探针在 `probe.rs` 一并注册（报全部已注册组件名），本模块不重复注册。
 
 /// 注册 `PallyMap` 与能力探针（必须在 `load` 之前：只对之后创建的元素生效）。
 pub fn register(components: &Components) {
@@ -261,24 +242,5 @@ pub fn register(components: &Components) {
             })
         }),
     );
-
-    // 能力探针（native.tsx 约定）：emit `ready`，负载是已注册组件名。
-    // factory 里同步 emit 可能早于模块挂 onReady，挪到线程上稍后发。
-    components.register(
-        PROBE_NAME,
-        Rc::new(|ctx: ComponentContext| {
-            let mtm = MainThreadMarker::new().expect("组件工厂必须在主线程");
-            let delayed = ctx.clone();
-            std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_millis(120));
-                delayed.emit(
-                    "ready",
-                    serde_json::Value::String(json!({ "names": [COMPONENT_NAME] }).to_string()),
-                );
-            });
-            Box::new(ProbeComponent {
-                view: empty_view(mtm),
-            })
-        }),
-    );
 }
+

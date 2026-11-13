@@ -27,6 +27,7 @@ import type {
   ReceiptCardView,
   HeartCardView,
   FocusCardView,
+  MermaidCardView,
 } from "./data"
 import type { MapMarkerData } from "../../components/src/kit/kit-map"
 import type { StockCandle, StockPeriod } from "../../components/src/kit/kit-stock"
@@ -39,7 +40,7 @@ import { parseWeatherView } from "./weather-directive"
 /** 单块体积上限：异常输出不拖垮解析与消息流。 */
 export const MAX_CARD_DIRECTIVE = 32 * 1024
 
-const LANGS = ["weather", "map", "stock", "event", "calendar", "boarding", "receipt", "heart", "focus"] as const
+const LANGS = ["weather", "map", "stock", "event", "calendar", "boarding", "receipt", "heart", "focus", "mermaid"] as const
 const FENCE = new RegExp(String.raw`\`\`\`(${LANGS.join("|")})[ \t]*\r?\n([\s\S]*?)\`\`\``, "g")
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
@@ -361,6 +362,18 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
   }
 }
 
+/** mermaid 围栏：唯一非 JSON 的卡片。体 = Mermaid 源码原样（多行）。
+ * 校验：非空、体积不超限、首行是 Pele 认识的图类型头（flowchart / sequence…
+ * ——防模型把 ```mermaid 当普通代码块乱用）。 */
+function parseMermaid(body: string): MermaidCardView | null {
+  const code = body.replace(/\s+$/, "")
+  if (code.trim() === "" || code.length > MAX_CARD_DIRECTIVE) return null
+  const head = code.trimStart().split(/\r?\n/, 1)[0]?.trim() ?? ""
+  const type = /^(flowchart|graph|sequenceDiagram|classDiagram|stateDiagram(-v2)?|erDiagram|journey|gantt|pie|mindmap|timeline|quadrantChart|gitGraph|requirementDiagram|C4\w*)\b/
+  if (!type.test(head)) return null
+  return { code }
+}
+
 export type CardFence =
   | { kind: "weather"; view: WeatherView }
   | { kind: "card"; card: CardView }
@@ -369,6 +382,10 @@ function parseFence(lang: string, body: string): CardFence | null {
   if (lang === "weather") {
     const view = parseWeatherView(body)
     return view ? { kind: "weather", view } : null
+  }
+  if (lang === "mermaid") {
+    const view = parseMermaid(body)
+    return view ? { kind: "card", card: { type: "mermaid", data: view } } : null
   }
   const raw = body.trim()
   if (raw === "" || raw.length > MAX_CARD_DIRECTIVE) return null

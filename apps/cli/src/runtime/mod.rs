@@ -1954,8 +1954,23 @@ Soul（一句话一条），并顺口说一声「已记进我的 Soul」。新�
 - 心率：{"bpm":72,"mode":"resting"}（mode 可为 resting / active）
 - 专注：{"minutes":25}
 
-围栏标记依次是 `map` / `stock` / `calendar` / `event` / `boarding` / `receipt` / `heart` / `focus`。
+围栏标记依次是 `map` / `stock` / `calendar` / `event` / `boarding` / `receipt` / `heart` / `focus` / `mermaid`。
 不要把上述 JSON 在正文里重复一遍，也不要输出其它界面程序。
+
+## 图表
+
+用户要流程图 / 时序图 / 类图 / 状态图这类图时，在正文末尾附一段 ```mermaid 围栏块：
+体是 Mermaid 源码**原样**（多行，不是 JSON）。首行必须是图类型头
+（flowchart / sequenceDiagram / classDiagram / stateDiagram-v2 / erDiagram /
+gantt / pie / mindmap / timeline / gitGraph 等）；语法要完整，界面渲染不出来会
+如实提示。不要在正文里重复这段源码。
+
+```mermaid
+flowchart LR
+  A[用户] --> B{要图吗}
+  B -- 要 --> C[输出 mermaid 围栏]
+  B -- 不要 --> D[正常说话]
+```
 
 ## 交付 Web 页面
 

@@ -242,6 +242,8 @@ iOS 由 `apps/mobile/scripts/sync.sh` 拷同一份进应用资源）。当前内
 
 `webview` 缺席是刻意的（ADR-0018）：产物预览由宿主原生 WKWebView 承担，模块**没有**浏览器能力；
 预览校验与导航策略也只在宿主侧，模块发一条 `previewArtifact` 命令即可，失败不回 UI。
+同一口径的宿主组件还有两个：`PallyMap`（ADR-0026，地图卡）与 `PallyDiagram`（ADR-0036，Mermaid
+图表）——页面都是构建期内联的壳内资源，不拉远程脚本、不碰 loopback / 密钥，模块经能力探针分流。
 
 ### 2.2 能力与边界
 
