@@ -118,14 +118,17 @@ function createMetaReveal() {
   return { opacity, onMouseEnter: fade(1), onMouseLeave: fade(0) }
 }
 
-/** 气泡下方的一行：时间 + 复制 / 编辑（左→右，整行贴着气泡那一侧对齐）。 */
+/** 气泡下方的一行：时间 + 复制 / 编辑（左→右，整行贴着气泡那一侧对齐）。
+ *  「贴贴纸」只在助理的回复上给：自己的消息不能给自己贴（2026-11-13 人工指示），
+ *  助理要贴就贴到用户的消息上（见 sticker-directive）。 */
 function MsgMeta(props: {
   at: () => number | undefined
   text: () => string
   opacity: AnimatedValue
   onEdit?: () => void
-  /** 贴纸：打开选择器并贴一张；origin = 选中贴纸的页面坐标（飞行起点）。 */
-  onStick: (emoji: string, origin?: StickerPick) => void
+  /** 贴纸：打开选择器并贴一张；origin = 选中贴纸的页面坐标（飞行起点）。
+   *  缺省 = 不显示「贴贴纸」钮（用户自己的消息不给贴）。 */
+  onStick?: (emoji: string, origin?: StickerPick) => void
   /** 选择器贴哪一侧展开（用户消息在右、助手在左）。 */
   align: "start" | "end"
 }) {
@@ -151,7 +154,12 @@ function MsgMeta(props: {
           {msgTime(props.at())}
         </Text>
       </If>
-      <StickerAddButton onStick={props.onStick} align={props.align} />
+      <If when={!!props.onStick}>
+        <StickerAddButton
+          onStick={(emoji, origin) => props.onStick?.(emoji, origin)}
+          align={props.align}
+        />
+      </If>
       <CopyAction text={props.text} />
       <If when={!!props.onEdit}>
         <MetaAction label="编辑" icon="pencil" onPress={() => props.onEdit?.()} />
@@ -458,8 +466,6 @@ function UserView(props: {
   a: Actions
 }) {
   const reveal = createMetaReveal()
-  // 选择器里刚点下的一颗（飞行起点）：贴贴纸钮与角上贴纸是兄弟节点，经它传递。
-  const pickFlight = signal<StickerPick | null>(null)
   return (
     <View
       onMouseEnter={reveal.onMouseEnter}
@@ -520,24 +526,15 @@ function UserView(props: {
           <MessageSticker
             sticker={() => props.m().sticker}
             onRemove={() => props.a.stick(props.m().id, null)}
-            pick={pickFlight}
           />
         </View>
-        {/* 时间 + 贴贴纸 / 复制 / 编辑（人工指示：用户消息下方要有这三样；悬停整条消息才淡入） */}
+        {/* 时间 + 复制 / 编辑（人工指示：用户消息下方要有这三样；悬停整条消息才淡入）。
+            自己的消息不给贴贴纸——助理贴到这里的贴纸点 / 拖即撕下。 */}
         <MsgMeta
           at={() => props.m().sentAt}
           text={() => props.m().text}
           opacity={reveal.opacity}
           onEdit={() => props.a.edit(props.m().id, props.m().text)}
-          onStick={(emoji, origin) => {
-            // 再点同一颗 = 撕下：不飞，直接交给 stick(null)。
-            if (props.m().sticker?.e === emoji) {
-              props.a.stick(props.m().id, null)
-              return
-            }
-            pickFlight.set(origin ?? null)
-            props.a.stick(props.m().id, emoji)
-          }}
           align="end"
         />
       </View>

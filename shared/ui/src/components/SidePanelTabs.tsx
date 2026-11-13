@@ -50,7 +50,6 @@ export function preferredBrowserSession(): BrowserSessionView | null {
  *  面板里再来一份是重复。模型选择同理，归对话页灵动岛（`ModelPicker.tsx`）。 */
 export function Overview(props: {
   bot?: () => Bot | undefined
-  full: () => boolean
 }) {
   const bot = () => props.bot?.()
   // 屏幕卡吃 CLI 观察面的实时帧：有活跃会话就是真画面，没有回落 FauxWindow
@@ -83,7 +82,7 @@ export function Overview(props: {
         </View>
         <TeachDraft />
       </If>
-      <ResourcesSection full={props.full} />
+      <ResourcesSection />
     </ScrollShadow>
   )
 }
@@ -871,7 +870,7 @@ export function CommsPage() {
  *  数据来自桥的 `deliverables` 段（`GET /v1/deliverables`）。两种行都能点开：
  *  宿主原生预览，统一走 `previewArtifact` 命令（文件传 `path`，dev server
  *  传 `url`；校验都在宿主侧）。 */
-function ResourcesSection(props: { full: () => boolean }) {
+function ResourcesSection() {
   const size = (n: number) => {
     if (n < 1024) return `${n} B`
     if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`
@@ -936,7 +935,7 @@ function ResourcesSection(props: { full: () => boolean }) {
                     </Text>
                     <Text
                       style={{
-                        numberOfLines: props.full() ? 2 : 1,
+                        numberOfLines: 1,
                         fontSize: 11.5,
                         lineHeight: 16,
                         color: "rgba(0,0,0,0.45)",
@@ -997,7 +996,7 @@ function ResourcesSection(props: { full: () => boolean }) {
                       </Text>
                       <Text
                         style={{
-                          numberOfLines: props.full() ? 2 : 1,
+                          numberOfLines: 1,
                           fontSize: 11.5,
                           lineHeight: 16,
                           color: "rgba(0,0,0,0.45)",

@@ -29,17 +29,11 @@ const PAGES: { id: SidePanelPage; label: string; icon: IconsName }[] = [
 
 /* ------------------------------------------------------------------ 面板 */
 
-/** 右侧工作面板。`visible` / `full` 均为访问器（C-28）。
- *
- *  `full` = 展开态：**仍是主行里的一列**（`flex: 1`），把 Home / Chat 挤出去、
- *  占满主内容区，而不是浮在当前内容上的遮罩层。 */
+/** 右侧工作面板。`visible` 为访问器（C-28）：桌面 = 停靠列（396），移动 = 占满整行。 */
 export default function SidePanel(props: {
   visible: () => boolean
-  /** 展开：占满整个主内容区（App 负责同帧隐藏 Home / Chat）。 */
-  full: () => boolean
-  onFull: (v: boolean) => void
   onClose: () => void
-  /** 桌面 = 停靠列 / 展开占满主内容区；移动 = 占满整行（整页）。 */
+  /** 桌面 = 停靠列；移动 = 占满整行（整页）。 */
   desktop: boolean | (() => boolean)
   /** 当前助理（工作台的屏幕与当前任务作用对象）。 */
   bot?: () => Bot | undefined
@@ -59,12 +53,11 @@ export default function SidePanel(props: {
     <If when={props.visible()}>
       <View
         style={{
-          // 展开 = flex 1 占满主内容区；停靠 = 桌面 396 / 移动整行。
+          // 停靠 = 桌面 396 / 移动整行。
           flexShrink: 0,
-          width: props.full() ? "100%" : isDesk() ? 396 : "100%",
-          maxWidth: props.full() ? undefined : isDesk() ? undefined : "100%",
-          flex: props.full() ? 1 : isDesk() ? 0 : 1,
-          minWidth: props.full() ? 0 : isDesk() ? 396 : undefined,
+          width: isDesk() ? 396 : "100%",
+          flex: isDesk() ? 0 : 1,
+          minWidth: isDesk() ? 396 : undefined,
           flexDirection: "column",
           backgroundColor: PANEL,
           borderLeftWidth: isDesk() ? 1 : 0,
@@ -72,16 +65,16 @@ export default function SidePanel(props: {
           overflow: "hidden",
         }}
       >
-        {/* 头：返回（子页）+ 标题 + 全屏/收起 + 关闭（条底不画分隔线）。 */}
+        {/* 头：返回（子页）+ 标题 + 关闭（条底不画分隔线）。 */}
         <View
           style={{
             flexShrink: 0,
             flexDirection: "row",
             alignItems: "center",
             justifyContent: "space-between",
-            paddingHorizontal: props.full() ? 20 : 12,
+            paddingHorizontal: 12,
             paddingTop: 12,
-            paddingBottom: props.full() ? 12 : 10,
+            paddingBottom: 10,
             gap: 8,
           }}
         >
@@ -108,27 +101,6 @@ export default function SidePanel(props: {
           </View>
 
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-            {/* 展开态给「收起」；停靠态桌面给「全屏」；移动端停靠本来就是整页，不给。
-                两枚均用 Tertiary 效果（variant 2，微灰底 + 前景色）。 */}
-            {props.full() ? (
-              <StyledButton
-                label="收起全屏"
-                icon="minimize-2"
-                iconOnly
-                variant={2}
-                size="sm"
-                onPress={() => props.onFull(false)}
-              />
-            ) : isDesk() ? (
-              <StyledButton
-                label="全屏"
-                icon="maximize-2"
-                iconOnly
-                variant={2}
-                size="sm"
-                onPress={() => props.onFull(true)}
-              />
-            ) : null}
             <StyledButton label="关闭" icon="x" iconOnly variant={2} size="sm" onPress={props.onClose} />
           </View>
         </View>
@@ -136,7 +108,7 @@ export default function SidePanel(props: {
         {/* 页面栈：一次只挂一页（离开即卸载，页面内的临时状态随之清掉）。 */}
         <View style={{ flex: 1, minHeight: 0, position: "relative", overflow: "hidden" }}>
           <If when={page() === null}>
-            <Overview bot={props.bot} full={() => props.full()} />
+            <Overview bot={props.bot} />
           </If>
           <If when={page() === "tasks"}>
             <TasksPage onOpen={(t) => detail.set(t)} />
@@ -162,7 +134,7 @@ export default function SidePanel(props: {
             flexDirection: "row",
             alignItems: "stretch",
             gap: 4,
-            paddingHorizontal: props.full() ? 14 : 6,
+            paddingHorizontal: 6,
             paddingTop: 6,
             paddingBottom: 8,
             borderTopWidth: 1,

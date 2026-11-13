@@ -1,9 +1,12 @@
-// MessageSticker —— 消息气泡右下角的贴纸（每消息一张）+ 弹出选择器。
+// MessageSticker —— 消息气泡上的贴纸（每消息一张）+ 弹出选择器。
 //
 // 由「添加表情回应」改造而来（2026-11-12 人工指示）：点「贴贴纸」钮弹出一堆
 // 模切表情贴纸（KitPopover + StickerPicker），选中后沿弧线飞到气泡右下角，
 // 落定播「贴上」动效（PeelSticker）；再点同一颗或点贴纸本身即撕下。每条消息
 // 最多一张，后贴的覆盖先贴的。助理也能贴（`by:"bot"`，见 sticker-directive）。
+// 贴哪一角由**谁贴的**定：自己贴的在右下角；助理贴的在左下角——用户消息在
+// 右边，助理从左边贴过来，贴纸就落在原消息的左角上（2026-11-13 人工指示）。
+// 用户自己的消息不再出「贴贴纸」钮（不能给自己贴），助理贴上的那颗仍可撕下。
 //
 // 动画件在 `shared/components/src/kit/sticker.tsx`（与画廊 Sticker 演示共用）：
 // 贴纸是模切白边贴着 emoji 轮廓的那种，不是白方块（白边怎么来见那份文件的头注）。
@@ -37,10 +40,11 @@ import {
 /** 选择器里刚点下的一颗：emoji + 页面坐标原点（飞行起点）；`at` 用于丢弃过期事件。 */
 export type StickerPick = { e: string; x: number; y: number; at: number }
 
-/** 气泡右下角的贴纸容器：始终渲染（飞行落点），贴纸本体非飞行态才挂载播入场。
- *  容器骑在气泡角上（右 / 下各探出 34%）——贴纸的墨（白边 + emoji）缩在容器正中，
- *  比容器小一圈，所以容器要比老的方块版多探出去一点，墨才骑在角上。容器是气泡的
- *  兄弟节点，挂在气泡外的相对包壳里，不被气泡的 overflow:hidden 裁切。 */
+/** 气泡角上的贴纸容器：始终渲染（飞行落点），贴纸本体非飞行态才挂载播入场。
+ *  `by:"me"` 骑右下角、`by:"bot"` 骑左下角（助理从左边贴用户的回话）；
+ *  探出 34%——贴纸的墨（白边 + emoji）缩在容器正中，比容器小一圈，所以容器要
+ *  比老的方块版多探出去一点，墨才骑在角上。容器是气泡的兄弟节点，挂在气泡外的
+ *  相对包壳里，不被气泡的 overflow:hidden 裁切。 */
 export function MessageSticker(props: {
   sticker: () => Sticker | undefined
   onRemove: () => void
@@ -48,6 +52,8 @@ export function MessageSticker(props: {
   pick?: Signal<StickerPick | null>
 }) {
   const S = STICKER_SIZE
+  // 角由谁贴的定：助理的贴纸在左（它贴的是用户的消息），自己的在右。
+  const atStart = () => props.sticker()?.by === "bot"
   const still = reduceMotion()
   const root = signal<ViewRef | null>(null)
   const flight = signal<StickerFlight | null>(null)
@@ -91,7 +97,7 @@ export function MessageSticker(props: {
       ref={(node) => root.set(node)}
       style={{
         position: "absolute",
-        right: -S * 0.34,
+        ...(atStart() ? { left: -S * 0.34 } : { right: -S * 0.34 }),
         bottom: -S * 0.34,
         width: S,
         height: S,

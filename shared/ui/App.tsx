@@ -457,8 +457,9 @@ export function App(): JSX.Element {
     for (const row of fresh) {
       const bot = bots().find((b) => b.id === row.bot_id)
       if (!bot) continue
-      // 助理贴纸围栏（```sticker）：先拆出来，贴到该助理最近一条用户消息右下角
-      // （by:"bot"，走 PeelSticker 的「贴上」入场）。围栏从正文剥掉后再解析卡片。
+      // 助理贴纸围栏（```sticker）：先拆出来，贴到该助理最近一条用户消息左下角
+      // （by:"bot"，走 PeelSticker 的「贴上」入场；助理不贴自己的回复）。
+      // 围栏从正文剥掉后再解析卡片。
       const reply = parseStickerReply(row.text)
       if (reply.sticker) {
         const lastUser = [...bot.messages].reverse().find((m) => m.kind === "user")
@@ -715,21 +716,17 @@ export function App(): JSX.Element {
   const closeSearch = () => searchOpen.set(false)
 
   /** 右侧工作面板（工作台 + 任务 / 记忆 / 应用 / 通讯）：首页与对话页右上角
-   *  共用同一个面板。`sideFull`：展开态——占满整个主内容区（Home / Chat
-   *  同帧隐藏）。 */
+   *  共用同一个面板。 */
   const sideOpen = signal(false)
-  const sideFull = signal(false)
   const toggleSidePanel = () => {
     if (sideOpen()) {
       sideOpen.set(false)
-      sideFull.set(false)
     } else {
       sideOpen.set(true)
     }
   }
   const closeSidePanel = () => {
     sideOpen.set(false)
-    sideFull.set(false)
   }
 
   // 浏览器画中画（ADR-0027）：会话活跃且屏幕卡不在屏幕上时，把想要的会话
@@ -973,9 +970,9 @@ export function App(): JSX.Element {
         visible={() =>
           (desktop() ? deskHome() : onList() && tab() === "home") &&
           // 桌面：右侧面板开着**不藏** Home——Home 作为 flex 列留在中间被挤窄，
-          // 面板（固定 396）才能被顶到内容区右边、贴住窗口右缘。**展开态另说**：
-          // 面板要占满整个主内容区，Home 必须让位。移动端面板占满整行，同帧隐藏。
-          (desktop() ? !sideFull() : !sideOpen())
+          // 面板（固定 396）才能被顶到内容区右边、贴住窗口右缘。移动端面板
+          // 占满整行，同帧隐藏。
+          (desktop() ? true : !sideOpen())
         }
         onConnect={(app) => setConnection(app, true)}
         onOpen={select}
@@ -984,7 +981,7 @@ export function App(): JSX.Element {
       />
 
       {/* 移动端右侧面板占满整行：任务页同帧隐藏（与 Home / Chat 同款，C-39）。 */}
-      <If when={onList() && tab() === "tasks" && !sideOpen() && !sideFull()}>
+      <If when={onList() && tab() === "tasks" && !sideOpen()}>
         <TasksPage
           bots={bots}
           typing={typing}
@@ -1012,12 +1009,11 @@ export function App(): JSX.Element {
       <If when={!!bot()}>
         <Chat
           bot={() => bot()!}
-          // 同 Home：桌面被右侧面板挤窄不卸载；面板展开占满主内容区、或
-          // 移动端占满整行时同帧隐藏。
-          visible={() =>
-            (desktop() ? !deskHome() : !onList()) && (desktop() ? !sideFull() : !sideOpen())
-          }
           bots={bots}
+          // 同 Home：桌面被右侧面板挤窄不卸载；移动端占满整行时同帧隐藏。
+          visible={() =>
+            (desktop() ? !deskHome() : !onList()) && (desktop() ? true : !sideOpen())
+          }
           typing={() => !!typing()[bot()!.id]}
           desktop={desktop()}
           enterToSend={() => prefs().enterToSend}
@@ -1053,8 +1049,6 @@ export function App(): JSX.Element {
       <If when={onboarded() === true}>
         <SidePanel
           visible={() => sideOpen()}
-          full={() => sideFull()}
-          onFull={(v) => sideFull.set(v)}
           onClose={closeSidePanel}
           desktop={desktop}
           bot={() => bot()}
