@@ -13,6 +13,7 @@
 import { computed, effect, setColorScheme, signal, View, type JSX } from "nsh"
 import { currentWindow, isAvailable as desktopShell } from "nsh/desktop"
 import { Modal } from "../components/src/kit/kit-overlays"
+import { ComponentsCapabilityView } from "../components/src/native"
 import {
   PallyBridgeView,
   bridgeCommand,
@@ -863,6 +864,12 @@ export function App(): JSX.Element {
           快照永不轮询（2026-11-02 实测：iOS 聊天发送后 CLI 无任务）。
           挂在引导页之外，保证首启的「一键导入模型」也能收到数据（C-30）。 */}
       <PallyBridgeView />
+      {/* 能力探针：宿主注册的原生组件名单（`PallyComponentsCapability`）。
+          不挂它 `hasNative(...)` 恒为 false —— 地图卡与 Mermaid 卡会**静默**
+          走 TSX 兜底，宿主那两个 WKWebView 组件永远不生效（2026-11-14 修）。
+          同样挂在引导页之外：首启也要有名单。宿主没注册（iOS / dev host /
+          Web）时是空视图，名单为空，分流照旧回落。 */}
+      <ComponentsCapabilityView />
       {/* 桥掉线横幅：挂在根部（与 Modal 同层），任何页面都能看到。 */}
       <BridgeBanner
         visible={() => onboarded() === true && !bannerDismissed()}

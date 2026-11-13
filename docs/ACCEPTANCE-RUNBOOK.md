@@ -68,6 +68,7 @@ apps/mobile/scripts/drill-signing.sh
 | --- | --- | --- |
 | `pally: 信任根 0 个，内置吊销清单序列 0` | `apps/desktop/src/packages.rs` `PackageTrust::open` 的状态行 | 仓库默认 `apps/desktop/trust/trusted-roots.json` 是 `[]`，生产打包前才换成自家根公钥；无信任根 / 无包时按设计回退随包内置的首方模块（`main.rs`），签名是增强项不是启动前提 |
 | `error messaging the mach port for IMKCFRunLoopWakeUpReliable` | macOS 输入法框架（Input Method Kit）的系统级 NSLog；仓库内无此字符串 | 新版 macOS 上几乎所有 AppKit 应用启动都会打，Apple 自家应用亦然；应用代码无法也不应处理 |
+| `pally: 可画组件 2 个：PallyMap, PallyDiagram` 与 `pally: 能力探针已报名单 2 个：…` | `apps/desktop/src/registry.rs`（注册即登记）与 `probe.rs`（模块来问名单）的状态行 | 正常：宿主注册了 2 个可画组件、模块已挂能力探针并拿到名单（原生地图 / Mermaid 分流生效）。**判据另一面**：若第一行是 `0 个` / 少一项，或第二行不出现，`hasNative(...)` 恒 false，地图卡与图表卡会**静默**回落 TSX——按 §1「地图 / 图表」两条人工判不过处理 |
 
 判定：壳窗口正常出现、`observe-bridge.sh --assert` 绿即过；这两行**单独出现**不计入。只有同时出现
 `~/Library/Logs/DiagnosticReports/pally-desktop*` 崩溃报告，或 `log show --predicate 'process == "pally-desktop" AND messageType == fault'` 有输出，才算故障。
@@ -106,6 +107,8 @@ apps/mobile/scripts/drill-signing.sh
 | 窗口记忆 | 调整窗口位置/尺寸 → 退出重启 → 恢复上次位置（`PallyMainWindow`） |
 | 外链 | 首页邮件 / 日历 / 提醒事项卡片点击 → 系统 App 打开；`file:` / `javascript:` 不打开（宿主日志拒绝） |
 | 更新接线 | `./scripts/fetch-sparkle.sh` 后 `.app` 内有 `Contents/Frameworks/Sparkle.framework`；菜单「检查更新…」可打开 Sparkle 窗口（无 feed 时如实提示） |
+| 地图卡（原生 `PallyMap`） | 让助理出一张地图卡 → 出现**真 WKWebView** 地图：有 Leaflet 的缩放控件 / 滚轮缩放与惯性；旧 TSX 兜底只有拖动、没有缩放。前置：启动日志有 `能力探针已报名单 2 个：PallyMap, PallyDiagram` |
+| 图表卡（原生 `PallyDiagram`） | 「用 Mermaid 画个登录流程图」→ 结果卡渲染出 SVG 图；故意写坏语法 → 卡上显示 Pele 的报错文案。兜底态渲染的是代码块，不是 SVG |
 
 **判过**：上表全部符合；**判不过**：任一处与期望不符（截图 + 复现步骤记录到 issue）。
 

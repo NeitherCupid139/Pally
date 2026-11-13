@@ -45,6 +45,13 @@ pub fn register(components: &Components) {
             let mtm = MainThreadMarker::new().expect("组件工厂必须在主线程");
             let delayed = ctx.clone();
             let names: Vec<&str> = crate::registry::registered();
+            // 模块来问名单了（= 探针元素真挂上了）。名单为空 / 缺项时地图与图表会
+            // **静默**回落 TSX，所以这里留一行：启动日志能看出宿主到底报了什么。
+            eprintln!(
+                "pally: 能力探针已报名单 {} 个：{}",
+                names.len(),
+                names.join(", ")
+            );
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_millis(120));
                 delayed.emit(
