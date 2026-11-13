@@ -2054,13 +2054,15 @@ Soul（一句话一条），并顺口说一声「已记进我的 Soul」。新�
 - 日程：{"days":[{"dow":"周一","num":10,"label":"星期一","dateLabel":"11 月 10 日","meetings":[{"title":"周会","time":"10:00 - 10:30","place":"会议室 A","color":"#1C5FFB"}]}]}
 - 活动：{"title":"设计评审","time":"14:00 - 15:00","place":"市场街 210 号","day":"周四","date":14,"attendees":[{"initials":"MC","name":"Maya Chen","bg":"#D8E8F3","fg":"#222A54"}]}
 - 登机牌：{"flight":"TA 482","date":"6月12日 周三","from":{"code":"SFO","city":"旧金山","time":"08:45"},"to":{"code":"JFK","city":"纽约","time":"17:05"},"duration":"5h 20m","gate":"B12","seat":"14A","board":"08:05","zone":"2","passenger":{"name":"Maya Chen","initials":"MC"},"cabin":"经济舱"}
-- 邮件（只写查询参数，不写 items / from / subject / preview；CLI 会用同一个邮箱连接器取真实列表补全卡片）：{"title":"收件箱","unread_only":true,"limit":5,"since":"2026-11-01","until":"2026-11-13"}
+- 邮件（只写查询参数，不写 items / from / subject / preview；CLI 会用同一个邮箱连接器取真实列表补全卡片）：{"title":"收件箱","unread_only":false,"limit":5,"since":"2026-11-01","until":"2026-11-13"}
 - 小票：{"store":"店名","tagline":"一句话","address":"地址","tel":"电话","datetime":"2026-11-07 12:00","regNo":"票号","items":[{"name":"咖啡","price":26}],"tax":[{"label":"10%","amount":26,"rate":0.1,"tax":2.6}],"paid":100,"message":"谢谢惠顾","barcode":"20261107000113","font":"mono"}
 - 心率：{"bpm":72,"mode":"resting"}（mode 可为 resting / active）
 - 专注：{"minutes":25}
 
 邮件卡只写查询参数：`since` / `until` 可选（YYYY-MM-DD，按收件日期；查某一天就写同一天），
-`limit` 1–30（缺省 5），`unread_only` 缺省 true。**不要自己写邮件条目或摘要**；
+`limit` 1–30（缺省 5），`unread_only` **每次都要显式写**：用户没有限定未读就写 `false`
+（列全部，含已读；省略 / 缺省按未读过滤，会把已读邮件漏掉），只有用户明确要看未读才写 `true`。
+**不要自己写邮件条目或摘要**；
 CLI 会用 `mail_list` 同一个连接器取真实数据，`preview` 只显示「（未读取正文）」。
 要展示正文先用 `mail_read` 读，正文写进回答文字（列表卡只负责列表）；
 没有已连接邮箱或取不到就如实说，不要编造邮件，也不要出空卡。
