@@ -9,6 +9,8 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::Arc;
 
 /// 风险等级。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -270,12 +272,55 @@ const IRREVERSIBLE_MARKERS: &[&str] = &[
     "> /dev/",
 ];
 
+/// 用户的审批模式（全局；由 CLI 持久化并在策略求值时读取）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ApprovalMode {
+    /// 操作前询问：R1 自动（只读/本地记忆），R2/R3 逐次确认。
+    Ask,
+    /// 全部允许：R1/R2 自动，R3（密钥/设备/审批等）仍强制确认。
+    AllowAll,
+}
+
+impl ApprovalMode {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            ApprovalMode::Ask => "ask",
+            ApprovalMode::AllowAll => "allow_all",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "ask" => Some(ApprovalMode::Ask),
+            "allow_all" => Some(ApprovalMode::AllowAll),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn code(&self) -> u8 {
+        match self {
+            ApprovalMode::Ask => 0,
+            ApprovalMode::AllowAll => 1,
+        }
+    }
+
+    pub(crate) fn from_code(code: u8) -> Self {
+        if code == 1 {
+            ApprovalMode::AllowAll
+        } else {
+            ApprovalMode::Ask
+        }
+    }
+}
+
 /// 策略引擎。持有授权集合与只读白名单。
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Clone)]
 pub struct Engine {
     grants: Vec<Grant>,
     /// 允许自动执行的 R1 动作前缀（用户可在设置里收紧）。
     auto_r1: HashSet<String>,
+    /// 审批模式句柄：与 `Runtime` 共享，设置页 / 灵动岛切换后**免重启即时生效**。
+    mode: Arc<AtomicU8>,
     /// 策略版本（写进每次判定，便于回溯）。
     pub policy_version: u32,
     /// 工具执行根（`--work-dir`）。设置后 `fs.*` 动作的路径越界**直接拒绝**
@@ -283,14 +328,35 @@ pub struct Engine {
     pub work_dir: Option<std::path::PathBuf>,
 }
 
+impl Default for Engine {
+    fn default() -> Self {
+        // 与旧 derive(Default) 保持一致：policy_version 从 0 起（生产路径用
+        // `permissive_local()`，那里是 1）。
+        let mut e = Self::new(Vec::new());
+        e.policy_version = 0;
+        e
+    }
+}
+
 impl Engine {
     pub fn new(grants: Vec<Grant>) -> Self {
         Self {
             grants,
             auto_r1: HashSet::new(),
+            mode: Arc::new(AtomicU8::new(ApprovalMode::Ask.code())),
             policy_version: 1,
             work_dir: None,
         }
+    }
+
+    /// 绑定运行时的模式句柄（`Runtime::open` 从 config 初始化）。
+    pub fn with_approval_mode(mut self, mode: Arc<AtomicU8>) -> Self {
+        self.mode = mode;
+        self
+    }
+
+    pub fn approval_mode(&self) -> ApprovalMode {
+        ApprovalMode::from_code(self.mode.load(Ordering::Relaxed))
     }
 
     /// 设定工具执行根（`Runtime::open` 从 config 注入）。
@@ -301,13 +367,12 @@ impl Engine {
 
     /// 默认策略：R1 自动执行 + 留审计。
     pub fn permissive_local() -> Self {
-        let mut e = Engine::default();
+        let mut e = Engine::new(Vec::new());
         for (prefix, risk) in BASE_RULES {
             if *risk == Risk::R1 {
                 e.auto_r1.insert((*prefix).to_string());
             }
         }
-        e.policy_version = 1;
         e
     }
 
@@ -442,20 +507,31 @@ impl Engine {
                 (auto, !auto)
             }
             Risk::R2 => {
-                // 只有窄范围、未过期的持续规则才可自动；否则逐次确认。
-                match &grant {
-                    Some(g) if g.mode == "rule" && g.scope != "*" => {
-                        why.push(format!("命中持续规则 {} → 自动执行", g.scope));
-                        (true, false)
-                    }
-                    _ => {
-                        why.push("R2 对外动作 → 逐次确认".to_string());
-                        (false, true)
+                // 全部允许模式：R2 也自动执行（仍写审计）；否则只有窄范围、
+                // 未过期的持续规则才可自动。
+                if self.approval_mode() == ApprovalMode::AllowAll {
+                    why.push("全部允许模式 → R2 自动执行并留审计".to_string());
+                    (true, false)
+                } else {
+                    match &grant {
+                        Some(g) if g.mode == "rule" && g.scope != "*" => {
+                            why.push(format!("命中持续规则 {} → 自动执行", g.scope));
+                            (true, false)
+                        }
+                        _ => {
+                            why.push("R2 对外动作 → 逐次确认".to_string());
+                            (false, true)
+                        }
                     }
                 }
             }
             Risk::R3 => {
-                why.push("R3 高影响副作用 → 强制确认（可能要求二次认证）".to_string());
+                // 全部允许也不放开 R3：密钥 / 设备 / 审批本身始终逐次强确认。
+                why.push(if self.approval_mode() == ApprovalMode::AllowAll {
+                    "R3 高影响副作用 → 全部允许模式仍强制确认（可能要求二次认证）".to_string()
+                } else {
+                    "R3 高影响副作用 → 强制确认（可能要求二次认证）".to_string()
+                });
                 (false, true)
             }
         };
@@ -543,6 +619,28 @@ mod tests {
         assert_eq!(d.risk, Risk::R0);
         assert!(d.allowed);
         assert!(!d.needs_approval);
+    }
+
+    #[test]
+    fn allow_all_auto_r2_but_never_r3() {
+        let mode = Arc::new(AtomicU8::new(ApprovalMode::AllowAll.code()));
+        let e = Engine::permissive_local().with_approval_mode(mode);
+        let r2 = e.evaluate(
+            &Action::new("mail.send", "alice@example.com", serde_json::json!({})),
+            0,
+        );
+        assert_eq!(r2.risk, Risk::R2);
+        assert!(r2.allowed, "全部允许应自动放行 R2：{r2:?}");
+        assert!(!r2.needs_approval);
+
+        let r3 = e.evaluate(
+            &Action::new("key.set", "keychain", serde_json::json!({})),
+            0,
+        );
+        assert_eq!(r3.risk, Risk::R3);
+        assert!(!r3.allowed, "全部允许也不能放行 R3：{r3:?}");
+        assert!(r3.needs_approval);
+        assert!(r3.requires_second_factor);
     }
 
     #[test]

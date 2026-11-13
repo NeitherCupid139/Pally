@@ -25,6 +25,9 @@ pub struct Config {
     pub max_steps: u32,
     /// 单任务墙钟上限（秒）。
     pub task_timeout_secs: u64,
+    /// 审批模式（`ask` / `allow_all`；由灵动岛设置，v1 加法）。
+    /// 只影响 R2 是否逐次确认；R3 始终强确认，越界路径始终拒绝。
+    pub approval_mode: String,
     /// 本地 IPC 监听地址；默认只监听 loopback。
     pub bind: String,
     /// 审计/日志是否落正文（默认 false，见 NFR-PRIV-1）。
@@ -129,6 +132,7 @@ impl Default for Config {
             model_base_url: String::new(),
             max_steps: 24,
             task_timeout_secs: 900,
+            approval_mode: "ask".to_string(),
             bind: "127.0.0.1:0".to_string(),
             log_body: false,
             retention_days: 30,
@@ -257,6 +261,7 @@ impl Config {
             bind: Option<String>,
             max_steps: Option<u32>,
             task_timeout_secs: Option<u64>,
+            approval_mode: Option<String>,
             log_body: Option<bool>,
             retention_days: Option<u32>,
             proactive: Option<ProactiveConfig>,
@@ -286,6 +291,9 @@ impl Config {
         }
         if let Some(v) = fc.task_timeout_secs {
             self.task_timeout_secs = v;
+        }
+        if let Some(v) = fc.approval_mode {
+            self.approval_mode = v.trim().to_string();
         }
         if let Some(v) = fc.log_body {
             self.log_body = v;
@@ -347,6 +355,12 @@ impl Config {
         // 安全硬约束：本地 API 只允许 loopback 或 UDS 路径（PRD §6.3）；
         // UDS 路径由 `api::server::serve` 起 0600 socket 并转发到 loopback TCP。
         Self::validate_bind(&self.bind)?;
+        if crate::policy::ApprovalMode::parse(&self.approval_mode).is_none() {
+            return Err(Error::config(format!(
+                "approval_mode 只能是 ask / allow_all（当前：{}）",
+                self.approval_mode
+            )));
+        }
         std::fs::create_dir_all(&self.data_dir)?;
         std::fs::create_dir_all(self.sessions_dir())?;
         // 数据目录只给本用户：库里是任务正文与会话 JSONL（NFR-PRIV-1）。
@@ -447,6 +461,45 @@ impl Config {
             if !seen[i] {
                 out.push_str(&format!("{k} = \"{}\"\n", values[i]));
             }
+        }
+        std::fs::write(&path, out)?;
+        Ok(())
+    }
+
+    /// 持久化审批模式（灵动岛「操作确认」；顶层键，不属于任何 section）。
+    ///
+    /// 只改写顶层 `approval_mode`；已有 section 原样保留。没有该键时**插到文件
+    /// 开头**——追加到末尾会落进最后一个 `[section]`，变成那个段的字段。
+    pub fn save_approval_mode(data_dir: &Path, mode: &str) -> Result<()> {
+        let path = data_dir.join("config.toml");
+        let existing = std::fs::read_to_string(&path).unwrap_or_default();
+        let mut seen = false;
+        let mut out = String::with_capacity(existing.len() + 32);
+        let mut top_level = true;
+        for line in existing.lines() {
+            let trimmed = line.trim();
+            if trimmed.starts_with('[') && trimmed.ends_with(']') {
+                top_level = false;
+            }
+            let key = if top_level {
+                line.split_once('=')
+                    .map(|(k, _)| k.trim())
+                    .filter(|k| !k.starts_with('#'))
+            } else {
+                None
+            };
+            if key == Some("approval_mode") {
+                if !seen {
+                    out.push_str(&format!("approval_mode = \"{mode}\"\n"));
+                    seen = true;
+                }
+                continue;
+            }
+            out.push_str(line);
+            out.push('\n');
+        }
+        if !seen {
+            out.insert_str(0, &format!("approval_mode = \"{mode}\"\n"));
         }
         std::fs::write(&path, out)?;
         Ok(())
@@ -581,6 +634,30 @@ mod tests {
             "my-google-client"
         );
         assert!(!cfg.connectors.oauth.contains_key("outlook"));
+    }
+
+    #[test]
+    fn approval_mode_saves_top_level_without_touching_sections() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(
+            dir.path().join("config.toml"),
+            "[asr]\nprovider = \"whisper\"\n",
+        )
+        .expect("write config");
+        Config::save_approval_mode(dir.path(), "allow_all").expect("save");
+        let text = std::fs::read_to_string(dir.path().join("config.toml")).expect("read");
+        assert!(
+            text.starts_with("approval_mode = \"allow_all\"\n"),
+            "{text}"
+        );
+        let parsed: toml::Value = toml::from_str(&text).expect("toml");
+        assert_eq!(parsed["approval_mode"].as_str(), Some("allow_all"));
+        assert_eq!(parsed["asr"]["provider"].as_str(), Some("whisper"));
+
+        // 再次保存只替换，不追加重复键。
+        Config::save_approval_mode(dir.path(), "ask").expect("save again");
+        let text = std::fs::read_to_string(dir.path().join("config.toml")).expect("read");
+        assert_eq!(text.matches("approval_mode").count(), 1, "{text}");
     }
 
     // 配置优先级契约：进程环境 > `<data_dir>/.env` > config.toml

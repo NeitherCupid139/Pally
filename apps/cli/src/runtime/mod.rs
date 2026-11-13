@@ -4,6 +4,7 @@
 //! 不得各自复制逻辑（`TECH_STACK.md` §1.5）。
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 
 use tokio_util::sync::CancellationToken;
@@ -13,7 +14,7 @@ use crate::config::Config;
 use crate::engine::{LoopEvent, RunConfig};
 use crate::error::{Error, Result};
 use crate::model::{self, ModelSpec};
-use crate::policy::{Decision, Engine};
+use crate::policy::{ApprovalMode, Decision, Engine};
 use crate::runtime::task::{EventKind, Task, TaskState};
 use crate::secret::{SecretKind, Store as SecretStore};
 use crate::session::Sessions;
@@ -56,6 +57,8 @@ pub struct Runtime {
     pub instance_token: String,
     /// 模型配置导入 / `pally model use` 的免重启覆盖（None = 用 config.toml）。
     pub model_override: std::sync::Mutex<Option<crate::model::ModelSelection>>,
+    /// 审批模式句柄（与 `Executor` 里的 Policy Engine 共享，切换免重启）。
+    policy_mode: Arc<AtomicU8>,
     /// 经 `chat.send` 派发（双 Agent 模式）的任务：其轮次产出按「汇报」路由给
     /// 前台，而不是直接给用户。进程内状态即可——崩溃后任务转 interrupted，
     /// 恢复路径不走汇报。
@@ -127,7 +130,14 @@ impl Runtime {
         let connectors = Arc::new(crate::connectors::Connectors::load(&config.data_dir)?);
         let im = Arc::new(crate::im::ImManager::load(&config.data_dir)?);
         let registry = Arc::new(Self::build_registry(&config, &connectors, &store));
-        let policy = Engine::permissive_local().with_work_dir(&config.work_dir);
+        let policy_mode = Arc::new(AtomicU8::new(
+            ApprovalMode::parse(&config.approval_mode)
+                .unwrap_or(ApprovalMode::Ask)
+                .code(),
+        ));
+        let policy = Engine::permissive_local()
+            .with_work_dir(&config.work_dir)
+            .with_approval_mode(Arc::clone(&policy_mode));
         let executor = Arc::new(Executor::new(
             Arc::clone(&registry),
             policy,
@@ -161,8 +171,25 @@ impl Runtime {
             chat,
             instance_token: uuid::Uuid::now_v7().to_string(),
             model_override: std::sync::Mutex::new(None),
+            policy_mode,
             dual_tasks: std::sync::Mutex::new(HashSet::new()),
         })
+    }
+
+    /// 当前审批模式（`ask` / `allow_all`）。
+    pub fn approval_mode(&self) -> ApprovalMode {
+        ApprovalMode::from_code(self.policy_mode.load(Ordering::Relaxed))
+    }
+
+    /// 切换审批模式：先持久化到 config.toml，成功后才改运行时句柄——
+    /// 写盘失败时不能出现「界面显示已切换、重启又变回去」。
+    pub fn set_approval_mode(&self, mode: &str) -> Result<ApprovalMode> {
+        let parsed = ApprovalMode::parse(mode)
+            .ok_or_else(|| Error::config(format!("未知审批模式：{mode}")))?;
+        Config::save_approval_mode(&self.config.data_dir, parsed.as_str())?;
+        self.policy_mode.store(parsed.code(), Ordering::Relaxed);
+        tracing::info!(target: "pally::runtime", mode = parsed.as_str(), "审批模式已切换");
+        Ok(parsed)
     }
 
     /// 登记一个「双 Agent 模式」任务（经 `chat.send` 派发）。

@@ -172,7 +172,7 @@ flowchart TB
 | --- | --- | --- |
 | R0 | 0 | R0 不需要审批，不会创建审批请求 |
 | R1 | 1800 秒 | 仅当 R1 未命中自动白名单时才请求审批 |
-| R2 | 900 秒 | 默认逐次确认 |
+| R2 | 900 秒 | 默认逐次确认；`allow_all` 模式下自动执行 |
 | R3 | 300 秒 | 高风险窗口更短，且要求二次认证 |
 
 `Service::default_ttl_secs = 900` 只是默认字段；`request` 实际使用 `ttl_for(risk)`。`expires_at = 0` 表示不过期，但 R0 不会走到审批请求。
@@ -184,7 +184,7 @@ flowchart TB
 3. `ApprovalService::sweep_expired(now)`：把已过期的 `pending` 审批标记为 `expired`（不允许「挂着永远有效」）。
 4. 遍历任务：`running` 转 `interrupted`；**无 DAG 父依赖**的 `queued` 转 `timed_out`（排队超时——执行是进程内显式调用 `run_task`，没有跨进程队列 runner，孤儿排队行永远不会被拾起，不能冒充「排队中」）；有父依赖的 `queued`（合法跨进程等待）与 `waiting_approval` 原样保留。
 5. 有中断任务时打 `warn` 日志，提示需人工 `pally task resume` 或 `pally task abandon`；有孤儿排队任务时同样打 `warn`（已标 `timed_out`，不自动重放）。
-6. 构造 registry、`Engine::permissive_local()`、`Executor`、Secret Store、实例密钥与主 token。
+6. 构造 registry、`Engine::permissive_local()`（注入 `approval_mode` 共享句柄）、`Executor`、Secret Store、实例密钥与主 token。
 
 ---
 

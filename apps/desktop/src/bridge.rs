@@ -968,6 +968,10 @@ impl NativeComponent for PallyBridge {
                 let body = args.get("body").cloned().unwrap_or(serde_json::Value::Null);
                 let ctx = self.ctx.clone();
                 let (method, path): (&str, String) = match op.as_str() {
+                    // 审批模式（灵动岛「操作确认」）：CLI 校验 + 落 config.toml；
+                    // 真正放行仍由 Policy Engine 按风险判定。
+                    "policy.status" => ("GET", "/v1/policy/mode".into()),
+                    "policy.mode" => ("POST", "/v1/policy/mode".into()),
                     "mcp.list" => ("GET", "/v1/mcp/servers".into()),
                     "mcp.save" => ("POST", "/v1/mcp/server/save".into()),
                     "mcp.remove" => ("POST", "/v1/mcp/server/remove".into()),

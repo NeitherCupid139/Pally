@@ -97,7 +97,7 @@ test("连接器名单只在 iOS 追加 Apple 健康", () => {
   expect(connectorApps("ios").length).toBe(connectorApps("macos").length + 1)
 })
 
-test("对话页灵动岛展开是模型选择 + 上下文（不再有 Token / 活跃度热力图）", async () => {
+test("对话页灵动岛展开是模型选择 + 操作确认 + 上下文（不再有 Token / 活跃度热力图）", async () => {
   // 首页已移除「任务 / 新建 / 设置」快捷钮；助理改从侧栏「招募助理」进，
   // 侧栏只在桌面视口常驻，所以这一例显式开桌面尺寸。
   const app = await open(ENTRY, { width: 1440, height: 900, network: {} })
@@ -119,6 +119,8 @@ test("对话页灵动岛展开是模型选择 + 上下文（不再有 Token / �
   const texts = app.texts().join(" ")
   expect(texts.includes("模型")).toBe(false)
   expect(texts.includes("上下文")).toBe(true)
+  expect(texts.includes("操作确认")).toBe(true)
+  expect(texts.includes("操作前询问")).toBe(true)
   expect(texts.includes("跟随全局默认")).toBe(true)
   expect(texts.includes("Token")).toBe(false)
   expect(texts.includes("活跃度")).toBe(false)

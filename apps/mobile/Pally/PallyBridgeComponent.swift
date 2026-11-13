@@ -397,6 +397,8 @@ final class PallyBridgeComponent: NSObject, NshComponent {
             let op = (args?["op"] as? String) ?? ""
             let body = args?["body"] as? [String: Any]
             let mapping: [String: (String, String)] = [
+                "policy.status": ("GET", "v1/policy/mode"),
+                "policy.mode": ("POST", "v1/policy/mode"),
                 "mcp.list": ("GET", "v1/mcp/servers"),
                 "mcp.save": ("POST", "v1/mcp/server/save"),
                 "mcp.remove": ("POST", "v1/mcp/server/remove"),

@@ -38,6 +38,7 @@ import { toolMeta } from "./trace-rows"
 import { STATUS } from "../theme"
 import { FOCUS_RING, MOTION_FEEDBACK, loopValue } from "../../../components/src/kit/motion"
 import Avatar from "./Avatar"
+import ApprovalModePicker from "./ApprovalModePicker"
 import ContextMeter from "./ContextMeter"
 import ModelPicker from "./ModelPicker"
 import { Icons } from "../../../components/src/Icons"
@@ -842,7 +843,7 @@ export default function Chat(props: {
     </View>
   )
 
-  /** 展开态：头部（头像 / 名字 / 状态 / 收起）+ 模型选择 + 上下文。 */
+  /** 展开态：头部（头像 / 名字 / 状态 / 收起）+ 模型选择 + 操作确认 + 上下文。 */
   const islandExpanded = () => (
     <View
       style={{
@@ -870,6 +871,14 @@ export default function Chat(props: {
           active={() => islandOpen()}
           onSetModel={(model) => props.onSetBotModel?.(bot().id, model)}
         />
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
+            操作确认
+          </Text>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <ApprovalModePicker active={() => islandOpen()} />
+          </View>
+        </View>
         <View style={{ gap: 6 }}>
           <Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
             上下文

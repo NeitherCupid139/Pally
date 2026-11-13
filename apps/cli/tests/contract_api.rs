@@ -82,6 +82,49 @@ async fn http(
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn policy_mode_is_native_only_and_persists() {
+    let (rt, addr, _tmp) = serve().await;
+    let token = rt.instance_token.clone();
+
+    // 原生头是纵深防御：模块拿不到它。
+    let (status, v) = http(&addr, "GET", "/v1/policy/mode", &token, None, false).await;
+    assert_eq!(status, 403);
+    assert_eq!(v["error"]["code"], "native_only");
+
+    let (status, v) = http(&addr, "GET", "/v1/policy/mode", &token, None, true).await;
+    assert_eq!(status, 200);
+    assert_eq!(v["data"]["mode"], "ask");
+
+    let (status, v) = http(
+        &addr,
+        "POST",
+        "/v1/policy/mode",
+        &token,
+        Some(&serde_json::json!({ "mode": "allow_all" })),
+        true,
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(v["data"]["mode"], "allow_all");
+    assert_eq!(rt.approval_mode().as_str(), "allow_all");
+    let saved =
+        std::fs::read_to_string(rt.config.data_dir.join("config.toml")).expect("config saved");
+    assert!(saved.contains("approval_mode = \"allow_all\""), "{saved}");
+
+    let (status, v) = http(
+        &addr,
+        "POST",
+        "/v1/policy/mode",
+        &token,
+        Some(&serde_json::json!({ "mode": "everything" })),
+        true,
+    )
+    .await;
+    assert_eq!(status, 400);
+    assert!(v["error"]["message"].as_str().unwrap_or("").contains("审批模式"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn response_envelope_shape_is_stable() {
     let (rt, addr, _tmp) = serve().await;
     let token = rt.instance_token.clone();

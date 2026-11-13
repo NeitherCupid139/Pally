@@ -151,7 +151,7 @@ sequenceDiagram
 | `chat.*` | `POST /v1/chat/send`、`GET /v1/chat/messages` | 双 Agent 聊天入口（ADR-0033）：消息双写后台任务（Queue）与前台 Chat Agent（Steering）；`send` 响应带前台**当场**回复（可能为空——回合超时或被更新的消息取代，稍后经 `messages` 到达）；`messages` 按 `seq` 增量拉 assistant 行。后台派发与 `task.chat` 共用同一套归类 / 排队 / 审批闸门；前台控制工具 `agent_steer` / `agent_cancel` 见 `PERMISSIONS.md` §4 |
 | `project.*` | `GET /v1/project/list` / `show` / `board`、`POST /v1/project/create` / `doc/save` / `doc/remove` / `archive` / `assign` | 项目（个人工作区，ADR-0034；v2 加法）：任务的作用域 + 共享上下文文档。项目只决定「哪些任务共享同一份上下文」与「看板看哪些任务」，**不改状态机、不改策略、不新增调度**；文档同标题覆盖（写是幂等的），注入项目内每个任务的系统提示词（与 skills / 记忆同路：只拼提示词、不授予工具）。`project` 参数缺省一律按工作目录归属，空串 = 显式不属于任何项目。无成员 / 无邀请 / 无远程同步（多人协同 P3.6 冻结） |
 | `approval.*` | `GET /v1/approval/list`、`POST /v1/approval/decide` | `decide` 原生专用；批准后**真正执行**待决请求 |
-| `policy.*` | `POST /v1/policy/evaluate` | **纯预览**：只回风险/原因/哈希，不写审计事件——它不是一次动作 |
+| `policy.*` | `POST /v1/policy/evaluate`、`GET /v1/policy/mode`、`POST /v1/policy/mode` | `evaluate` 是**纯预览**：只回风险/原因/哈希，不写审计事件——它不是一次动作。`mode` 读/写全局审批模式（原生专用）：`ask`（默认，R1 自动、R2/R3 逐次确认）/ `allow_all`（R1/R2 自动，R3 仍强确认；越界路径仍拒绝）；写 config.toml 的 `approval_mode`，切换免重启 |
 | `grant.*` | —— | **不新增该方法族**：范围有限、可撤销、有期限的授权由 `federation.rule` / `federation.permit` 提供（判定见 `federation::authorize_share`）；签发与撤销入口是 CLI（`pally fed permit\|rule`），`federation.share` 只按已有授权逐字段放行；`PERMISSIONS.md` G-6 |
 | `connector.*` | `GET /v1/connectors`、`POST /v1/connector/connect`、`POST /v1/connector/disconnect`、`GET /v1/connector/mail/list` / `reminders/list` / `calendar/list`、`POST /v1/connector/health/sync` | 连接器授权与只读列表：授权落 `<data_dir>/connectors.json`，凭据只进 Keychain；未连接时列表端点返回 `403 connector_not_connected`。macOS Apple Mail / Calendar / Reminders + Gmail / Outlook（OAuth 2.0 浏览器授权码（点「允许」即完成）或 IMAP 账号密码；日历 / 提醒仍只有原生来源）。`health/sync` 原生专用、仅 iOS 壳调用：把 HealthKit 读到的数字对 `[[样本结束时间毫秒, 数值], …]` 按指标写入 `health_samples`（v18）——`metric` 缺省 `hrv_sdnn`（兼容旧壳），在册指标 `hrv_sdnn`（5–350 ms）/ `resting_hr`（20–250 bpm）/ `sleep_minutes`（1–1440 分钟），未知指标 400；≤400 条、40 天回看窗。供 `mood_check` / `heart_rate_check` / `sleep_check` 工具对照个人基线给参考 |
 | `resources` | `GET /v1/resources` | 本机资源**只读事实**：`{ model: {provider, model, base_url, offline}, plugins, tools: [{name, declared_risk, retryable}], storage: {data_dir, db_bytes, retention_days, work_dir}, relay }`；`storage.work_dir` 是 CLI 的工作区根目录（绝对路径，宿主用它校验 `previewArtifact` 的路径边界）；不含密钥、不碰 Keychain（有没有 Key 走 `secret/status`），运行时事实端点（右侧工作台不再调用；面板只列交付文件，见 `shared/ui/COMPAT.md` C-70） |
@@ -205,6 +205,8 @@ sequenceDiagram
 | `POST /v1/notifications/ack` | 是 | `notifications_ack` |
 | `GET /v1/model/import/scan` | 是 | `model_import_scan` |
 | `POST /v1/model/import/apply` | 是 | `model_import_apply` |
+| `GET /v1/policy/mode` | 是 | `policy_mode_get` |
+| `POST /v1/policy/mode` | 是 | `policy_mode_set` |
 | `GET /v1/import/scan` | 是 | `import_scan` |
 | `POST /v1/import/apply` | 是 | `import_apply` |
 | `POST /v1/federation/send` | 是 | `federation_send` |
@@ -404,6 +406,22 @@ CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息�
   "requires_second_factor": true, "reason": "…",
   "normalized_parameters_hash": "sha256:9f2c..." } }
 ```
+
+`GET /v1/policy/mode`（需鉴权 **+ 原生专用**）——当前审批模式。
+
+```json
+{ "status": "ok", "schema_version": 1, "data": { "mode": "ask" } }
+```
+
+`POST /v1/policy/mode`（需鉴权 **+ 原生专用**）——切换并持久化；未知值 `400`。
+
+```json
+// 请求
+{ "schema_version": 1, "mode": "allow_all" }
+// 响应：data = { mode: "allow_all" }
+```
+
+`ask`：R1 自动，R2/R3 逐次确认（默认）；`allow_all`：R1/R2 自动，R3 仍强确认、越界路径仍拒绝。
 
 #### 6.3.5 `secret.*`
 

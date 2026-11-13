@@ -78,7 +78,7 @@
 - 基础分级由 `BASE_RULES` 前缀表**确定性**给出（先命中者胜，未命中 → R1），再由敏感性 / 不可逆 / 系统目录**上调**；工具声明下限只能**抬高**不能压低；**风险等级不由模型决定**（`ADR-0005`、`PRD.md` §5.2）。
 - 资源匹配支持精确与前缀（`resource == "*"`、精确相等、或 `resource:` 前缀）。
 - **已过期授权不放行**：`expires_at > 0 && now >= expires_at` 即视为无授权。
-- R2 仅当命中 `mode == "rule"` 且 `scope != "*"` 的窄范围未过期规则时才自动执行，否则逐次确认（经 `Executor` 的路径）；跨 Bot 共享路径的闸门是 `federation::authorize_share`（§4.4），不经 Policy Engine。
+- R2 仅当命中 `mode == "rule"` 且 `scope != "*"` 的窄范围未过期规则时才自动执行，否则逐次确认（`allow_all` 模式下自动；经 `Executor` 的路径）；跨 Bot 共享路径的闸门是 `federation::authorize_share`（§4.4），不经 Policy Engine。
 - 与跨 Bot 相关的动作前缀已列入分级表：`net.share` / `federation.send` 为 **R2**，`federation.grant` 为 **R3**（共享路径的闸门见 §4.4）。
 - 设定了工具执行根（`--work-dir`）时，`fs.*` 动作的路径越界**直接拒绝**且不可通过审批放行（边界优先于分级）。
 

@@ -40,6 +40,7 @@
 //   GET  /v1/memory/list   （长期记忆只读视图，右侧面板「记忆」页）
 //   GET  /v1/import/scan   POST /v1/import/apply   （原生专用；跨 agent skill / MCP 迁移）
 //   POST /v1/policy/evaluate
+//   GET  /v1/policy/mode   POST /v1/policy/mode { mode: "ask" | "allow_all" }   （原生专用）
 //   GET  /v1/connectors   POST /v1/connector/connect | /v1/connector/disconnect
 //        connect 请求体：{ id, auth?: "oauth-browser"|"oauth"|"password", email?,
 //        password?, imap_host?, imap_port?, device_code? }；oauth 分两步（先拿
@@ -57,6 +58,7 @@
 //         省略即按工作目录归属，空串 = 不属于任何项目）
 //   GET  /v1/ws/echo
 export type Risk = "R0" | "R1" | "R2" | "R3"
+export type ApprovalMode = "ask" | "allow_all"
 export type TaskState =
   | "queued" | "running" | "waiting_approval"
   | "succeeded" | "failed" | "cancelled" | "timed_out"
@@ -385,6 +387,12 @@ export interface SyncAcked {
  *        最近一次调用的上下文占用（input+cache_read+cache_write）与最近 12 次
  *        走势（旧 → 新，末位 = 当前值）；window 是该次模型的真实窗口（未知 = null）；
  *        没有调用记录 = null
+ *
+ * 审批模式（原生专用；CLI 决定并落 config.toml，切换免重启）：
+ *   GET  /v1/policy/mode                 -> { mode: ApprovalMode }
+ *   POST /v1/policy/mode { mode }        -> { mode: ApprovalMode }
+ *        ask       = R1 自动，R2/R3 逐次确认（默认）
+ *        allow_all = R1/R2 自动，R3（密钥/设备/审批等）仍强制确认；越界路径仍拒绝
  *
  * 浏览器观察面（ADR-0027；agent-browser 未安装 = sessions 空数组）：
  *   GET  /v1/browser/status                -> { installed, version: string | null }

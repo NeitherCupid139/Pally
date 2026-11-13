@@ -543,6 +543,8 @@ export interface SettingsResult {
 export const settingsResults = signal<Record<string, SettingsResult>>({})
 
 export type SettingsOp =
+  | "policy.status"
+  | "policy.mode"
   | "mcp.list"
   | "mcp.save"
   | "mcp.remove"
@@ -564,6 +566,10 @@ export type SettingsOp =
   | "asr.config"
   | "asr.key.set"
   | "asr.key.clear"
+
+/** 审批模式：`ask` = 操作前询问（R2/R3）；`allow_all` = R1/R2 自动（R3 仍确认）。
+ *  切换是 CLI 决定并落 config.toml；模块只转发意图。 */
+export type ApprovalMode = "ask" | "allow_all"
 
 /** 设置页展示用的 MCP server（env / header 只给键名，值不外泄）。 */
 export interface McpServerInfo {
