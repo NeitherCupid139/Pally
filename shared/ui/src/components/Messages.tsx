@@ -28,6 +28,7 @@ import { EventCard } from "../../../components/src/kit/kit-event"
 import { CalendarDayCard } from "../../../components/src/kit/kit-calendar-day"
 import { BoardingPass } from "../../../components/src/kit/kit-boarding"
 import { JapaneseReceipt } from "../../../components/src/kit/kit-receipt"
+import { MailCard } from "../../../components/src/kit/kit-mail"
 import { HeartRateCard } from "../../../components/src/kit/kit-heart"
 import { FocusTimeCard } from "../../../components/src/kit/kit-focus"
 import { Icons } from "../../../components/src/Icons"
@@ -397,6 +398,13 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
       return (
         <View style={shell}>
           <FocusTimeCard min={c.data.min} max={c.data.max} defaultValue={c.data.minutes} />
+        </View>
+      )
+    case "mail":
+      // 占满一列（宽到 620 时卡片自己切列表 + 阅读双栏），不用套卡片的紧凑外壳。
+      return (
+        <View style={{ width: "100%", maxWidth: 620 }}>
+          <MailCard items={() => c.data.items} title={c.data.title} width="100%" />
         </View>
       )
     case "mermaid":

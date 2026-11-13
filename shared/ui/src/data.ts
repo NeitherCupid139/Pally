@@ -5,6 +5,7 @@ import type { EventAttendee } from "../../components/src/kit/kit-event"
 import type { CalendarDay } from "../../components/src/kit/kit-calendar-day"
 import type { BoardingData } from "../../components/src/kit/kit-boarding"
 import type { RcData } from "../../components/src/kit/kit-receipt"
+import type { MailItem } from "../../components/src/kit/kit-mail"
 import type { HeartRange } from "../../components/src/kit/kit-heart"
 import { FACE_IDS, type FaceId } from "../../components/src/kit/grok-face-portraits"
 import { GROK_FACE_IDS } from "../../components/src/kit/grok-face-data"
@@ -160,6 +161,12 @@ export type BoardingCardView = BoardingData
 /** 日式小票（```receipt 围栏）。 */
 export type ReceiptCardView = RcData
 
+/** 邮件卡（```mail 围栏；items 只放 mail_list / mail_read 取到的真实邮件）。 */
+export interface MailCardView {
+  title?: string
+  items: MailItem[]
+}
+
 /** 心率卡（```heart 围栏；bpm 必须是真实读数）。 */
 export interface HeartCardView {
   bpm: number
@@ -187,6 +194,7 @@ export type CardView =
   | { type: "calendar"; data: CalendarCardView }
   | { type: "boarding"; data: BoardingCardView }
   | { type: "receipt"; data: ReceiptCardView }
+  | { type: "mail"; data: MailCardView }
   | { type: "heart"; data: HeartCardView }
   | { type: "focus"; data: FocusCardView }
   | { type: "mermaid"; data: MermaidCardView }

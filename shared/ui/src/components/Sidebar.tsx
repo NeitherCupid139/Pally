@@ -56,6 +56,10 @@ export function preview(m?: Message): string {
           return `${c.data.flight} · ${c.data.from.code} → ${c.data.to.code}`
         case "receipt":
           return `小票：${c.data.store}`
+        case "mail": {
+          const unread = c.data.items.reduce((n, x) => n + (x.unread ? 1 : 0), 0)
+          return `邮件：${c.data.items.length} 封${unread > 0 ? ` · ${unread} 未读` : ""}`
+        }
         case "heart":
           return `心率 ${c.data.bpm} bpm`
         case "focus":

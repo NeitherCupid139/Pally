@@ -309,25 +309,8 @@ impl ToolRunner for MailListTool {
         };
 
         let connectors = Arc::clone(&self.connectors);
-        let list = tokio::task::spawn_blocking(move || match connectors.mail_source() {
-            Some("mail") => fetch_apple_mail_list(limit, unread_only, &filter),
-            Some(source) => {
-                let account = connectors
-                    .usable_remote_account(source)
-                    .ok_or_else(|| Error::tool("mail_list", "邮箱账号不在本机"))?;
-                let creds = crate::connectors::oauth::load_credentials(source, &account.email)?
-                    .ok_or_else(|| Error::tool("mail_list", "邮箱凭据不在本机"))?;
-                let (host, port) = crate::connectors::oauth::imap_host_for(source, &account);
-                crate::connectors::oauth::imap_list(
-                    &creds,
-                    &host,
-                    port,
-                    limit,
-                    unread_only,
-                    &filter,
-                )
-            }
-            None => Err(Error::tool("mail_list", "没有已连接的邮箱")),
+        let list = tokio::task::spawn_blocking(move || {
+            list_connected_mail(&connectors, limit, unread_only, &filter)
         })
         .await
         .map_err(|e| Error::tool("mail_list", format!("后台任务失败：{e}")))??;
@@ -361,6 +344,37 @@ impl ToolRunner for MailListTool {
             is_error: false,
             terminate: false,
         })
+    }
+}
+
+/// 按当前已连接邮箱读列表；`mail_list` 工具与邮件卡补全共用这一入口，
+/// 避免两处来源选择 / 认证 / 日期过滤漂移。调用方负责把它挪出 async 线程。
+pub fn list_connected_mail(
+    connectors: &crate::connectors::Connectors,
+    limit: usize,
+    unread_only: bool,
+    filter: &MailDateFilter,
+) -> Result<MailListResult> {
+    let limit = limit.clamp(1, 30);
+    match connectors.mail_source() {
+        Some("mail") => fetch_apple_mail_list(limit, unread_only, filter),
+        Some(source) => {
+            let account = connectors
+                .usable_remote_account(source)
+                .ok_or_else(|| Error::tool("mail_list", "邮箱账号不在本机"))?;
+            let creds = crate::connectors::oauth::load_credentials(source, &account.email)?
+                .ok_or_else(|| Error::tool("mail_list", "邮箱凭据不在本机"))?;
+            let (host, port) = crate::connectors::oauth::imap_host_for(source, &account);
+            crate::connectors::oauth::imap_list(
+                &creds,
+                &host,
+                port,
+                limit,
+                unread_only,
+                filter,
+            )
+        }
+        None => Err(Error::tool("mail_list", "没有已连接的邮箱")),
     }
 }
 

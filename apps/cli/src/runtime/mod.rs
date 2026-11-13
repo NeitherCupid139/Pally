@@ -996,7 +996,7 @@ impl Runtime {
                     .join("\n\n");
                 // 富卡片围栏本机补全（ADR-0021 / ADR-0022）：模型只写请求形状，
                 // 这里确定性地取数并替换成完整视图；取不到如实说明。
-                let assistant_reply = fill_card_fences(&assistant_reply).await;
+                let assistant_reply = fill_card_fences(&assistant_reply, &self.connectors).await;
                 if !assistant_reply.is_empty() {
                     let _ = self.store.set_result(task_id, Some(&assistant_reply));
                     // 双 Agent 模式：本轮产出按「汇报」路由给前台（ADR-0033）。
@@ -1788,7 +1788,7 @@ impl Runtime {
                     .collect::<Vec<_>>()
                     .join("\n\n");
                 // 同首轮：续跑结果里的卡片请求围栏也本机补全（ADR-0021 / ADR-0022）。
-                let reply = fill_card_fences(&reply).await;
+                let reply = fill_card_fences(&reply, &self.connectors).await;
                 if !reply.is_empty() {
                     // 双 Agent 模式：本轮产出按「汇报」路由给前台（同 run_task）。
                     if let Some(tx) = &round_tx {
@@ -2036,8 +2036,8 @@ Soul（一句话一条），并顺口说一声「已记进我的 Soul」。新�
 
 ## 富卡片
 
-用户要地图 / 行情 / 日程 / 活动 / 登机牌 / 小票 / 心率 / 专注时，在正文末尾附对应的围栏块（一行 JSON）。
-**没有真实数据就不要出卡**：日程、活动、登机牌、小票、心率的数据必须来自工具 / 连接器或用户原话，不要编造。
+用户要地图 / 行情 / 邮件 / 日程 / 活动 / 登机牌 / 小票 / 心率 / 专注时，在正文末尾附对应的围栏块（一行 JSON）。
+**没有真实数据就不要出卡**：邮件、日程、活动、登机牌、小票、心率的数据必须来自工具 / 连接器或用户原话，不要编造。
 
 地图（只写地点，本机补全坐标）：
 ```map
@@ -2054,11 +2054,18 @@ Soul（一句话一条），并顺口说一声「已记进我的 Soul」。新�
 - 日程：{"days":[{"dow":"周一","num":10,"label":"星期一","dateLabel":"11 月 10 日","meetings":[{"title":"周会","time":"10:00 - 10:30","place":"会议室 A","color":"#1C5FFB"}]}]}
 - 活动：{"title":"设计评审","time":"14:00 - 15:00","place":"市场街 210 号","day":"周四","date":14,"attendees":[{"initials":"MC","name":"Maya Chen","bg":"#D8E8F3","fg":"#222A54"}]}
 - 登机牌：{"flight":"TA 482","date":"6月12日 周三","from":{"code":"SFO","city":"旧金山","time":"08:45"},"to":{"code":"JFK","city":"纽约","time":"17:05"},"duration":"5h 20m","gate":"B12","seat":"14A","board":"08:05","zone":"2","passenger":{"name":"Maya Chen","initials":"MC"},"cabin":"经济舱"}
+- 邮件（只写查询参数，不写 items / from / subject / preview；CLI 会用同一个邮箱连接器取真实列表补全卡片）：{"title":"收件箱","unread_only":true,"limit":5,"since":"2026-11-01","until":"2026-11-13"}
 - 小票：{"store":"店名","tagline":"一句话","address":"地址","tel":"电话","datetime":"2026-11-07 12:00","regNo":"票号","items":[{"name":"咖啡","price":26}],"tax":[{"label":"10%","amount":26,"rate":0.1,"tax":2.6}],"paid":100,"message":"谢谢惠顾","barcode":"20261107000113","font":"mono"}
 - 心率：{"bpm":72,"mode":"resting"}（mode 可为 resting / active）
 - 专注：{"minutes":25}
 
-围栏标记依次是 `map` / `stock` / `calendar` / `event` / `boarding` / `receipt` / `heart` / `focus` / `mermaid`。
+邮件卡只写查询参数：`since` / `until` 可选（YYYY-MM-DD，按收件日期；查某一天就写同一天），
+`limit` 1–30（缺省 5），`unread_only` 缺省 true。**不要自己写邮件条目或摘要**；
+CLI 会用 `mail_list` 同一个连接器取真实数据，`preview` 只显示「（未读取正文）」。
+要展示正文先用 `mail_read` 读，正文写进回答文字（列表卡只负责列表）；
+没有已连接邮箱或取不到就如实说，不要编造邮件，也不要出空卡。
+
+围栏标记依次是 `map` / `stock` / `calendar` / `event` / `boarding` / `receipt` / `mail` / `heart` / `focus` / `mermaid`。
 不要把上述 JSON 在正文里重复一遍，也不要输出其它界面程序。
 
 ## 图表
@@ -2084,12 +2091,18 @@ flowchart LR
 
 预览只认回环字面地址 127.0.0.1（或 [::1]）加显式端口：不要用 localhost、0.0.0.0 或局域网地址。不要把只有源码、没有可访问入口的目录当交付物。"##;
 
-/// 任务结果里的富卡片围栏本机补全：天气（ADR-0021）、地图与股市（ADR-0022）。
-/// 只处理「请求形状」；已是完整视图或非法 JSON 的围栏原样保留，交给 UI 严格解析。
-async fn fill_card_fences(text: &str) -> String {
+/// 任务结果里的富卡片围栏本机补全：天气（ADR-0021）、地图与股市（ADR-0022）、
+/// 邮件（ADR-0037，模型只写查询参数，CLI 取真实列表）。
+/// 前三种只处理「请求形状」，已是完整视图或非法 JSON 的围栏原样保留；邮件卡
+/// 不采信模型写的 items，按查询参数重新取数，避免预览 / 发件人被改写。
+async fn fill_card_fences(
+    text: &str,
+    connectors: &Arc<crate::connectors::Connectors>,
+) -> String {
     let text = crate::weather::fill_fences(text).await;
     let text = crate::map::fill_fences(&text).await;
-    crate::stock::fill_fences(&text).await
+    let text = crate::stock::fill_fences(&text).await;
+    crate::mail_card::fill_fences(&text, Arc::clone(connectors)).await
 }
 
 /// 按任务标题前缀解析所属助理 id（`bot:<id>:…`；无前缀 / 空 id = None）。

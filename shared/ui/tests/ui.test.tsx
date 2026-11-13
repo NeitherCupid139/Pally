@@ -271,6 +271,41 @@ test("天气围栏结构非法时整段回落正文", () => {
   expect(parseWeatherReply(huge)).toEqual({ text: huge, views: [] })
 })
 
+const MAIL_VIEW = {
+  title: "收件箱",
+  items: [
+    {
+      from: "张三",
+      subject: "周会改到周四",
+      preview: "时间改到周四下午三点，会议室不变。",
+      time: "09:41",
+      unread: true,
+      group: "今天",
+    },
+  ],
+}
+
+test("mail 围栏解析：合法邮件列表成卡片，缺字段 / 空列表回落正文", () => {
+  const ok = parseCardReply("邮件如下。\n```mail\n" + JSON.stringify(MAIL_VIEW) + "\n```")
+  expect(ok.text).toBe("邮件如下。")
+  expect(ok.cards.length).toBe(1)
+  const card = ok.cards[0] as {
+    kind: string
+    card: { type: string; data: { title?: string; items: { from: string; unread?: boolean }[] } }
+  }
+  expect(card.card.type).toBe("mail")
+  expect(card.card.data.title).toBe("收件箱")
+  expect(card.card.data.items.length).toBe(1)
+  expect(card.card.data.items[0]?.from).toBe("张三")
+  expect(card.card.data.items[0]?.unread).toBe(true)
+
+  // 缺 preview（列表必填的一行摘要）/ 空列表 → 整段回落正文，不出半张卡。
+  const missing = "```mail\n" + JSON.stringify({ items: [{ from: "张三", subject: "x", time: "09:41" }] }) + "\n```"
+  expect(parseCardReply(missing)).toEqual({ text: missing, cards: [] })
+  const empty = "```mail\n" + JSON.stringify({ items: [] }) + "\n```"
+  expect(parseCardReply(empty)).toEqual({ text: empty, cards: [] })
+})
+
 test("mermaid 围栏解析：合法源码成卡片，非法回落正文", () => {
   // 合法：flowchart 头 → kind:"card"，正文块被摘除
   const ok = parseCardReply("看这个流程。\n```mermaid\nflowchart LR\n  A --> B\n```")

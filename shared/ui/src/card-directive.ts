@@ -10,6 +10,7 @@
 //   日程    ```calendar {"days":[...]}
 //   登机牌  ```boarding {...}
 //   小票    ```receipt {...}
+//   邮件    ```mail     {"title":"收件箱","items":[{"from","subject","preview","time",...}]}
 //   心率    ```heart    {"bpm":72,"mode":"resting"}
 //   专注    ```focus    {"minutes":25}
 //
@@ -25,6 +26,7 @@ import type {
   CalendarCardView,
   BoardingCardView,
   ReceiptCardView,
+  MailCardView,
   HeartCardView,
   FocusCardView,
   MermaidCardView,
@@ -34,13 +36,14 @@ import type { StockCandle, StockPeriod } from "../../components/src/kit/kit-stoc
 import type { EventAttendee } from "../../components/src/kit/kit-event"
 import type { CalendarAttendee, CalendarDay, CalendarMeeting } from "../../components/src/kit/kit-calendar-day"
 import type { RcData, RcItem, RcLabels, RcTax } from "../../components/src/kit/kit-receipt"
+import type { MailAttachment, MailItem } from "../../components/src/kit/kit-mail"
 import type { HeartRange } from "../../components/src/kit/kit-heart"
 import { parseWeatherView } from "./weather-directive"
 
 /** 单块体积上限：异常输出不拖垮解析与消息流。 */
 export const MAX_CARD_DIRECTIVE = 32 * 1024
 
-const LANGS = ["weather", "map", "stock", "event", "calendar", "boarding", "receipt", "heart", "focus", "mermaid"] as const
+const LANGS = ["weather", "map", "stock", "event", "calendar", "boarding", "receipt", "mail", "heart", "focus", "mermaid"] as const
 const FENCE = new RegExp(String.raw`\`\`\`(${LANGS.join("|")})[ \t]*\r?\n([\s\S]*?)\`\`\``, "g")
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
@@ -311,6 +314,64 @@ function parseReceipt(v: unknown): ReceiptCardView | null {
   return data
 }
 
+const MAX_MAIL_ITEMS = 30
+
+function parseMailAttachment(v: unknown): MailAttachment | null {
+  if (!isObj(v) || !isStr(v.name) || !optStr(v.size)) return null
+  return { name: v.name, size: v.size }
+}
+
+function parseMailItem(v: unknown): MailItem | null {
+  if (!isObj(v)) return null
+  // 必填：发件人、主题、一行摘要、时间。预览不许为空——列表行没有摘要会塌成一条线。
+  if (!isStr(v.from) || !isStr(v.subject) || !isStr(v.preview) || !isStr(v.time)) return null
+  if (!optStr(v.id) || !optStr(v.address) || !optStr(v.initials) || !optStr(v.color)) return null
+  if (!optBool(v.unread) || !optBool(v.markdown) || !optStr(v.group)) return null
+  let body: string[] | undefined
+  if (v.body !== undefined) {
+    if (!Array.isArray(v.body) || v.body.some((p) => !isStr(p))) return null
+    body = v.body
+  }
+  let attachments: MailAttachment[] | undefined
+  if (v.attachments !== undefined) {
+    if (!Array.isArray(v.attachments)) return null
+    attachments = []
+    for (const item of v.attachments) {
+      const file = parseMailAttachment(item)
+      if (!file) return null
+      attachments.push(file)
+    }
+  }
+  return {
+    id: v.id,
+    from: v.from,
+    address: v.address,
+    initials: v.initials,
+    color: v.color,
+    subject: v.subject,
+    preview: v.preview,
+    body,
+    markdown: v.markdown,
+    time: v.time,
+    unread: v.unread,
+    attachments,
+    group: v.group,
+  }
+}
+
+/** 邮件卡：items 必须来自 mail_list / mail_read 的真实结果（ADR-0022 D3）。 */
+function parseMail(v: unknown): MailCardView | null {
+  if (!isObj(v) || !optStr(v.title)) return null
+  if (!Array.isArray(v.items) || v.items.length === 0 || v.items.length > MAX_MAIL_ITEMS) return null
+  const items: MailItem[] = []
+  for (const item of v.items) {
+    const mail = parseMailItem(item)
+    if (!mail) return null
+    items.push(mail)
+  }
+  return { title: v.title, items }
+}
+
 function parseHeart(v: unknown): HeartCardView | null {
   if (!isObj(v) || !isNum(v.bpm)) return null
   if (v.mode !== undefined && v.mode !== "resting" && v.mode !== "active") return null
@@ -348,6 +409,10 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     case "receipt": {
       const data = parseReceipt(value)
       return data ? { type: "receipt", data } : null
+    }
+    case "mail": {
+      const data = parseMail(value)
+      return data ? { type: "mail", data } : null
     }
     case "heart": {
       const data = parseHeart(value)

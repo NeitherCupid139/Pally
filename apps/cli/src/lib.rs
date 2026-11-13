@@ -54,6 +54,7 @@ pub mod federation;
 pub mod im;
 pub mod ipc_client;
 pub mod logging;
+pub mod mail_card;
 pub mod map;
 pub mod mcp;
 pub mod model;
