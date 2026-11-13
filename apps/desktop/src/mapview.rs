@@ -182,9 +182,8 @@ impl NativeComponent for PallyMap {
     }
 }
 
-/// 能力探针在 `probe.rs` 一并注册（报全部已注册组件名），本模块不重复注册。
-
-/// 注册 `PallyMap` 与能力探针（必须在 `load` 之前：只对之后创建的元素生效）。
+/// 注册 `PallyMap`（必须在 `load` 之前：只对之后创建的元素生效）；
+/// 能力探针在 `probe.rs` 一并注册，本模块不重复注册。
 pub fn register(components: &Components) {
     components.register(
         COMPONENT_NAME,
@@ -243,4 +242,3 @@ pub fn register(components: &Components) {
         }),
     );
 }
-
