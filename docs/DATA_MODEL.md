@@ -701,19 +701,21 @@ v16→v18：原表主键只有 `recorded_at`，多指标会同刻度相撞，且
   `sessions/`（会话正文）；另有 `config.toml`（非密钥配置）与 `mcp.json`（MCP server 配置）——这两者不含密钥，
   但属「本机配置」，复制与否由用户决定。前五项按 `NFR-PRIV-1` 不出本机。
 
-### 7.4 托管 PostgreSQL 映射（未实现）
+### 7.4 托管 D1 映射（未实现）
 
-`ARCHITECTURE.md` §3.5 给出的本地/托管对应关系，**托管侧当前未实现**。映射方向如下（仅方向，非承诺）：
+`ARCHITECTURE.md` §3.5 给出的本地/托管对应关系，**托管侧当前未实现**。存储统一为 SQLite 方言
+（ADR-0039）：云端用 Cloudflare D1，不引入 PostgreSQL。映射方向如下（仅方向，非承诺）：
 
 | 数据 | 本地（当前） | 托管（未实现） |
 | --- | --- | --- |
-| 任务 / 事件 / 审计 | SQLite（`tasks`/`task_events`） | PostgreSQL |
+| 任务 / 事件 / 审计 | SQLite（`tasks`/`task_events`） | D1（SQLite 方言） |
 | 会话正文 | 本地 JSONL，默认不上云 | 可选上云（按用户开关） |
 | 密钥 | OS Keychain | 托管 Secret 后端 |
-| 设备 / 票据 | SQLite `devices` + 无状态票据 | 云端控制面 |
+| 设备 / 票据 | SQLite `devices` + 无状态票据 | 云端控制面（现有 D1：`apps/server/migrations/`） |
 | Schema | 手写 SQL + `user_version` | 同（版本化迁移向前兼容） |
 
-> 托管映射的字段级对照另文给出；本文不臆造托管表结构。
+> 托管映射的字段级对照另文给出；本文不臆造托管表结构。D1 的容量、写入速率与租户隔离策略属未验指标，
+> 实测前不写数字（`COST-MODEL.md` §4、`ROADMAP.md` P1.7 / P1.8）。
 
 ---
 

@@ -1,6 +1,6 @@
 # shared/ui —— NSH TSX 模块（展示层）
 
-一套 TSX 跑 iOS / Android / macOS / Windows / Linux / GPUI / Web；打包后由宿主壳
+一套 TSX 跑 iOS / Android / macOS / Windows / Linux / Web（六端，ADR-0038）；打包后由宿主壳
 （`apps/desktop` · `apps/mobile`）嵌入。**零业务逻辑**。
 
 NSH 见 <https://nsh.dev/>；仓库锁的版本以根目录 `.nsh-version` 为准（当前 `0.5.0`），

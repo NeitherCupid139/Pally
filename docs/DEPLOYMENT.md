@@ -149,7 +149,7 @@ CARGO_TARGET_DIR=target cargo build --release   # 产物：apps/desktop/target/r
   壳用 `PALLY_DEV_UI=1 cargo run --features dev-ui` 启动——界面改由 nsh 的开发宿主推送热更新，改 TSX 无需重编壳。
   这条路径走 `nsh-platform-macos` 的 `AppSource::DevServer`（cargo feature `dev-ui`，默认关，release 包不带开发宿主客户端）；
   窗口与菜单是 nsh 默认那套（没有本壳的「高风险」/「开发」菜单）。
-- 后端**只锁 macOS**（`nsh-platform-macos`）；Windows / Linux / GPUI 各自在本机构建，无交叉编译路径（`TECH_STACK.md` §2）。
+- 后端**只锁 macOS**（`nsh-platform-macos`）；Windows / Linux 各自在本机构建，无交叉编译路径（`TECH_STACK.md` §2）。
 
 ### 4.3 iOS（`apps/mobile`）
 
@@ -176,7 +176,7 @@ xcodebuild -project Pally.xcodeproj -scheme Pally \
 **当前未实现。** `apps/mobile` **只有 iOS 壳**（`Pally/`、`Trust/`、`Frameworks/` 与 `project.yml`；`.xcodeproj` 由 `xcodegen` 生成），无 Gradle 工程、无 `nsh.aar` 接入。
 
 - 目标选型见 `TECH_STACK.md` §3.2（Kotlin + `nsh.aar` + `NshView`，Android 9 / API 28+，`compileSdk 35`）。
-- 落地与验收归 **P1.6 跨端验收矩阵**（`ROADMAP.md`：iOS / Android / macOS / Windows / Linux / GPUI / Web 七端）。在 P1.6 通过前，本文不提供 Android 构建命令。
+- 落地与验收归 **P1.6 跨端验收矩阵**（`ROADMAP.md`：iOS / Android / macOS / Windows / Linux / Web 六端）。在 P1.6 通过前，本文不提供 Android 构建命令。
 
 ### 4.5 Web（未实现）
 
@@ -192,6 +192,7 @@ xcodebuild -project Pally.xcodeproj -scheme Pally \
 ## 5. server 部署（`apps/server`）
 
 技术选型：Cloudflare Workers + [HonoJS](https://hono.dev/) + D1 + Durable Objects（`TECH_STACK.md` §6）。
+存储唯一方言为 SQLite（云端 D1），不引入 PostgreSQL（ADR-0039）。
 
 控制面（D1 设备/票据/心跳/公钥）与数据面（每设备一个 `TunnelDO`，帧协议见 `PROTOCOL.md`）在同一个 Worker 里：
 `wrangler.toml` 已入库 Worker 名 `pally-server`、`compatibility_date`、D1 绑定 `DB → pally-control`

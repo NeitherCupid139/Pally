@@ -6,7 +6,7 @@
 | 状态 | 生效 |
 | 负责 | 测试分层与每层的职责/投放位置/运行方式；离线可测与确定性要求；必须覆盖的关键用例；静态检查与本地门禁；跨端验收矩阵的填写口径；人工验收项；测试数据与密钥规则 |
 | 上游 | `PRD.md` §8、`ROADMAP.md` §1.2 / §2.2 / §3.2、`ARCHITECTURE.md` §3.4 / §7、`TECH_STACK.md` §7、`shared/ui/COMPAT.md` |
-| 下游 | `MATRIX.md`（七端验收矩阵）、`ACCEPTANCE-RUNBOOK.md`（剩余人工验收执行手册） |
+| 下游 | `MATRIX.md`（六端验收矩阵）、`ACCEPTANCE-RUNBOOK.md`（剩余人工验收执行手册） |
 
 > **口径（全文适用）**：本文写**测试策略与门禁**；自动化用例的实际范围见 §2.1 的事实核对。
 > 未实测的数值一律不得写成承诺（`PRD.md` §8 末尾、`docs/README.md` §3）。
@@ -30,7 +30,7 @@
 - **不重复规范**：产品需求以 `PRD.md` 为唯一权威；阶段与退出标准以 `ROADMAP.md` 为准；系统结构与安全边界以 `ARCHITECTURE.md` 为准；逐端选型与工具链锁定以 `TECH_STACK.md` 为准。本文只做**测试视角的收敛**，不另立定义。
 - **不复制图与表**：任务状态机规范定义在 `PRD.md` §4.4；安全边界清单在 `ARCHITECTURE.md` §7；本文需要时只给链接。
 - **不承诺数值**：性能 P50/P95（NFR-PERF-1）、成本（NFR-COST-1）等待实测项，本文只写**测法**与**口径**，不给结论值。
-- **不代替 `MATRIX.md`**：七端矩阵的**唯一权威**是 `MATRIX.md`，本文 §6 只给填写口径与指针，不复制其结论表。
+- **不代替 `MATRIX.md`**：六端矩阵的**唯一权威**是 `MATRIX.md`，本文 §6 只给填写口径与指针，不复制其结论表。
 
 ---
 
@@ -254,11 +254,11 @@
 
 ## 6. 跨端验收矩阵（NFR-UX-1）
 
-> **唯一权威**是 `MATRIX.md`。本节只给填写口径，不替代它。七端＝iOS / Android / macOS / Windows / Linux / GPUI / Web（`PRD.md` §3.5）。
+> **唯一权威**是 `MATRIX.md`。本节只给填写口径，不替代它。六端＝iOS / Android / macOS / Windows / Linux / Web（`PRD.md` §3.5、ADR-0038）。
 
 ### 6.1 当前事实（以仓库为准）
 
-当前只有 macOS（`apps/desktop`）与 iOS（`apps/mobile`）两个壳，均已通过模拟器 / 窗口实跑；Android / Windows / Linux / GPUI / Web 无壳目录（`apps/` 下不存在），结论一律「不支持」。
+当前只有 macOS（`apps/desktop`）与 iOS（`apps/mobile`）两个壳，均已通过模拟器 / 窗口实跑；Android / Windows / Linux / Web 无壳目录（`apps/` 下不存在），结论一律「不支持」。
 
 > 逐端、逐交付面的结论与依据见 `MATRIX.md` §1，未接入端的接入前提见 `MATRIX.md` §3，逐端语言与产物见 `TECH_STACK.md` §0；本节不复述这三张表。
 

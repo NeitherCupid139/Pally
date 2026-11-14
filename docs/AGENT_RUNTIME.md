@@ -44,7 +44,7 @@
 `apps/cli` 是全仓**唯一拥有业务逻辑**的地方（ADR-0002，`apps/cli/src/lib.rs` 模块注释）：
 
 - 产物是一个二进制 `pally`，全部为**子命令式用法**，不做交互式终端 UI（`TECH_STACK.md` §1.5）。
-- 展示层是 NSH（[Native Shell](https://nsh.dev/)）宿主壳（`apps/desktop` / `apps/mobile` + `shared/ui`），零业务逻辑；Android / Web / GPUI 壳未建。
+- 展示层是 NSH（[Native Shell](https://nsh.dev/)）宿主壳（`apps/desktop` / `apps/mobile` + `shared/ui`），零业务逻辑；Android / Windows / Linux / Web 壳未建（ADR-0038）。
 - `apps/server` 只是中转：身份、设备、票据、加密帧转发与限额，不做任务语义、审批判定、策略求值、会话正文落盘、模型 Key 存储。
 
 ### 2.2 「无 UI、无网络、无 Relay 可独立跑完任务」

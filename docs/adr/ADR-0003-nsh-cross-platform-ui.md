@@ -3,10 +3,13 @@
 | 字段 | 值 |
 | --- | --- |
 | 编号 | ADR-0003 |
-| 状态 | 被 ADR-0018 取代（「NSH 是唯一 UI 运行时」结论部分；其余结论继续有效） |
-| 关联 | `PRD.md` §0-3、§3；`ARCHITECTURE.md` §2；ADR-0011（NSH 版本锁定）、ADR-0007（首方模块打包）、ADR-0018（宿主侧产物预览） |
+| 状态 | 被 ADR-0018 取代（「NSH 是唯一 UI 运行时」结论部分）；平台清单被 ADR-0038 取代（移除 GPUI，收敛为六端）；其余结论继续有效 |
+| 关联 | `PRD.md` §0-3、§3；`ARCHITECTURE.md` §2；ADR-0011（NSH 版本锁定）、ADR-0007（首方模块打包）、ADR-0018（宿主侧产物预览）、ADR-0038（平台清单） |
 
 > **NSH 指 [nsh.dev](https://nsh.dev/) 的 Native Shell**，不是「共享 UI 层」的泛称。
+>
+> **平台清单已由 ADR-0038 取代**：目标端为 macOS / iOS / Android / Windows / Linux / Web，GPUI 移出范围。
+> 本文其余结论（签名下发、QuickJS 沙箱、能力授予）继续有效。
 
 ## 背景
 

@@ -111,7 +111,7 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | P1.3 | 连接恢复：`last_acked_seq` 续传 + 退避重连 | 已完成 | 断线重连不丢不重（NFR-REL-1）：`sync_cursors` 表按客户端隔离且跨重启持久，`GET /v1/sync/events` 按全局 `position` 续传，`POST /v1/sync/ack` 只前进（回退 409 `cursor_regressed`、越界 409 `cursor_ahead`、同值重放幂等），Relay 在 agent 重连后重放未响应在途请求 |
 | P1.4 | 主动流水线：Source → Normalize → Deduplicate → Classify → Policy → Suggest → Audit → Notify | 已完成 | 外部事件不能直接触发 R2/R3 工具：流水线（`apps/cli/src/proactive.rs`）只把建议写入 `suggestions` 表并记审计，`accept` 才走 `runtime::create_task`，R2+ 照常停审批闸门；Source 可注入（Reminders / Calendar / `mail_watch` 白名单未读邮件），建议卡走 `suggest/list` + `suggest/decide` |
 | P1.5 | 免打扰、分级、摘要合并、频率上限 | 已完成 | `[proactive]` 配置项均生效且可验证：`enabled`（默认关）、`poll_interval_secs`、`quiet_hours`（跨午夜窗口，窗口内累积不投递）、`max_notifications_per_hour`（超限记录）、`merge_digest`（同 source 合并为摘要卡）；建议带 Policy 分级与 reason |
-| P1.6 | 跨端验收矩阵（iOS / Android / macOS / Windows / Linux / GPUI / Web） | 已完成 | 逐交付面 × 七端每格有结论（通过 / 已知差异 / 不支持），见 `MATRIX.md`；未接入端给出接入前提 |
+| P1.6 | 跨端验收矩阵（iOS / Android / macOS / Windows / Linux / Web，ADR-0038） | 已完成 | 逐交付面 × 六端每格有结论（通过 / 已知差异 / 不支持），见 `MATRIX.md`；未接入端给出接入前提 |
 | P1.7 | 成本基线：单用户月成本实测（NFR-COST-1）+ 定价复核 | 进行中 | 成本表可复算、定价不早于成本：`usage_records` 每次模型调用一条（只存数字不落正文），`pally usage --days N` 与 `GET /v1/usage?days=N` 按模型聚合，`pally cost model` 用真实记账 × 用户配置单价；余项为真实 provider 账单、真云 Worker/DO/D1 账单与托管形态开销（三项缺口未补，NFR-COST-1 未验收，定价仍为商业假设） |
 | P1.8 | 托管部署（Self-hosted 指南 + Managed 灰度） | 进行中 | 数据导出与迁移可用（NFR-PORT-1）：`pally port export/import`（19 张业务表 JSON 快照，不含模型 Key / `ipc.key` / session JSONL，`--replace` 或合并，文件 0600，快照版本高于本机即拒导）；Self-hosted 步骤见 `DEPLOYMENT.md` §5；计费链路已接（Dodo 托管收银台 + webhook 权益 + CLI 配额闸门，ADR-0016），真实支付联调待商户凭据；余项为 Managed 灰度（托管形态，产品决策） |
 | P1.9 | 签名下发：`.nshpkg` 发布链（keygen → certify → publish → revoke）+ 设备端验签 | 进行中 | 可下发一个非关键界面并成功吊销：发布链 `nsh keygen` → `certify` → `publish` → `verify` → `revoke` → 验签报 `revoked`；设备端 macOS `packages.rs` / iOS `TrustedPackages.swift` 接线，离线吊销状态（序列号 + 最高 build）持久化且序列回退即拒；余项为真机装包与吊销演练 |
@@ -145,7 +145,7 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 - [ ] 本地 / Self-hosted / Managed 三种模式下同一任务行为一致：Local 与 Self-hosted 行为一致（策略判定、审批闸门、执行结果与审计语义相同；Self-hosted 经公网隧道复核）；**Managed 未实测**（需托管形态 + 计费环境），该项未过。
 - [x] 主动服务在无用户授权时只产出「建议」，不执行副作用动作（流水线只写 `suggestions`，`accept` 才建任务且仍过策略引擎；`enabled=false` 时零产出）。
 - [ ] 单用户月成本实测完成，定价文档与实测口径一致（算式可复算、中转层本地实测已交付；真实账单三项缺口未补，单用户月成本数字不出，定价与「无限中继」类表述禁止对外）。
-- [x] 七端矩阵逐项有结论（通过 / 已知差异 / 不支持），见 `MATRIX.md`。
+- [x] 六端矩阵逐项有结论（通过 / 已知差异 / 不支持），见 `MATRIX.md`。
 - [x] 签名下发闭环：能发布、能验证、能吊销；离线吊销过期策略已定义（序列回退与根不符一律拒绝）。
 - [x] 可下发模块无法调用 `approval.*` / `grant.*` / `device.*`：模块 grant 无 loopback 网络、缺 `x-pally-native` 头的请求返回 `native_only`、契约标注三重防线。
 
@@ -214,7 +214,7 @@ Relay、托管、跨 Bot、主动服务、多 Agent DAG、**签名下发模块**
 | 身份边界 | 设备公钥与轮换/撤销（P1.1）、联邦身份 `rotate/retire` 与对端撤销即不可验签（P2.1）、Persona 不参与安全判定（§3.2） | 有结论（多账户体系待需求，单用户自托管下 owner 即账户，不构成缺口） |
 | 失败边界 | 幂等键 `task:step:params_hash` + 结果未知不盲目重放 + 冷启动 `interrupted` 需显式决断（P0.4、§1.2；`PERMISSIONS.md` 威胁清单） | 有结论 |
 | 成本边界 | `COST-MODEL.md`：算式可复算、中转层本地实测；**真实 provider 账单 / 真云 Relay 账单 / 托管开销三项缺口**（P1.7） | **无结论** |
-| 适配边界 | `MATRIX.md` 七端逐格结论（P1.6）+ 版本锁定（`ADR-0011`） | 有结论 |
+| 适配边界 | `MATRIX.md` 六端逐格结论（P1.6）+ 版本锁定（`ADR-0011`） | 有结论 |
 | 责任边界 | 企业 / 跨境 / 日志保留 / 删除 / 第三方条款下的安全责任划分——尚无成文结论（仅 `ADR-0001` 提及一句），也未排期 | **无结论** |
 
 **B. NFR 验收（`PRD.md` §8；关键项 = SEC / REL / COST，与 §4 准入门槛同口径）**

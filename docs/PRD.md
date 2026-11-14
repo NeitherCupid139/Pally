@@ -23,7 +23,7 @@
 
 1. **BYOM = Bring Your Own Machine**（用户自己的机器：本地设备或自托管服务器）；BYOK（自带模型 API Key）分别定义，不混用，二者可组合。**不设 BYOS**——自托管部署只是 BYOM 换一台主机。→ ADR-0001
 2. **Rust 是运行时与安全边界的核心**；LLM 框架只作为模型/工具抽象，不把任务状态机、权限系统和持久化完全交给框架。→ ADR-0002、ADR-0006
-3. **NSH = [Native Shell](https://nsh.dev/)** 作为主 UI 与唯一**业务** JS 运行时：TSX 模块 + Rust runtime，在各平台用原生控件绘制（UIKit / Android View / AppKit / Win32+Direct2D / GTK4 / GPUI / HTML）。**不自带浏览器内核、不引 WebView 壳栈**；产物预览另由宿主原生 WKWebView 承担（ADR-0018），不进入模块的能力授予面。→ ADR-0003、ADR-0018
+3. **NSH = [Native Shell](https://nsh.dev/)** 作为主 UI 与唯一**业务** JS 运行时：TSX 模块 + Rust runtime，在各平台用原生控件绘制（UIKit / Android View / AppKit / Win32+Direct2D / GTK4 / HTML）。**不自带浏览器内核、不引 WebView 壳栈**；产物预览另由宿主原生 WKWebView 承担（ADR-0018），不进入模块的能力授予面。→ ADR-0003、ADR-0018
    - 由此直接用上 NSH 自带的三件事，不需要自研：**Ed25519 签名包（`.nshpkg`）**、**QuickJS per-view 沙箱 + `grantCapabilities`**、**能力白名单与吊销检查**（见 §3.4）。
    - **不采用** Tauri / Electron / React Native 类壳：与 NSH 定位重叠，同时会引入第二个 Web 运行时（理由见 §3.2）。
 4. **中继分层可替换**：控制面管理身份、设备、授权和连接协商；数据面负责加密连接转发。→ ADR-0004
@@ -87,11 +87,11 @@
 | TSX 模块 | 页面、组件、signals、Tailwind 类 | 我方（首方模块） | `shared/ui` |
 | `nsh/*` 模块 API | 存储、剪贴板、快捷键、桌面窗口、设备 | 上游 | 能力按屏授予 |
 | NSH Rust Runtime | Taffy 布局、渲染、reactive graph、每 view 一个 QuickJS VM | 上游 | — |
-| 原生 View 树 | UIKit / android.view.View / NSView / Direct2D / GtkWidget / GPUI / HTML | 系统 | 原生文本、输入、无障碍直接可用 |
+| 原生 View 树 | UIKit / android.view.View / NSView / Direct2D / GtkWidget / HTML | 系统 | 原生文本、输入、无障碍直接可用 |
 | Platform Host Adapter | 通知、后台、推送、文件、生物识别、Keychain | 我方 | 平台能力不经 NSH 沙箱 |
 | `pally` CLI | 任务状态机、策略、审批、持久化 | 我方 | **不依赖 UI 生命周期** |
 
-- **一套代码跑七端**（iOS / Android / macOS / Windows / Linux / GPUI / Web）；平台差异用
+- **一套代码跑六端**（iOS / Android / macOS / Windows / Linux / Web，ADR-0038）；平台差异用
   `ios={{}} / android={{}} / desktop={{}} / web={{}}` 与 `Platform.select` 表达，不分支重写。
 - **Typed Client API**：`pally` CLI 与 UI 的契约，类型由 Rust 侧生成，变更需升版本。→ `ARCHITECTURE.md` §4
 - **宿主嵌入入口与能力分工**：见 `ARCHITECTURE.md` §2.2–§2.3。
@@ -102,7 +102,7 @@
 | --- | --- |
 | Tauri | 桌面侧用系统 WebView 渲染，与 NSH 的原生控件路线重叠，会引入第二个运行时 |
 | Electron | 自带 Chromium，体积与常驻内存不适合作为客户端 |
-| React Native | 自带另一套渲染映射，与 NSH 的模块化/沙箱/签名机制不兼容，也盖不到 GPUI |
+| React Native | 自带另一套渲染映射，与 NSH 的模块化/沙箱/签名机制不兼容 |
 
 选择 NSH 的主要收益是：它直接提供了本项目本来要自研的签名下发、沙箱与能力授权（§3.4）。
 
@@ -156,7 +156,7 @@
 
 ### 3.6 跨端验收矩阵
 
-发布前必须建立并跑通验收矩阵：**iOS / Android / macOS / Windows / Linux / GPUI / Web**。
+发布前必须建立并跑通验收矩阵：**iOS / Android / macOS / Windows / Linux / Web**（ADR-0038，GPUI 不在范围内）。
 最低系统版本按 NSH 支持矩阵：iOS 15+、Android API 28+、macOS 14+、Windows 10 1809+、Linux GTK 4.14+。
 矩阵项与判定标准见 `ROADMAP.md` P1.6，逐端结论见 `MATRIX.md`。
 
@@ -178,7 +178,7 @@ Event Store、Connector Host、Audit Log、Secret Store。逐组件职责与实�
 | --- | --- |
 | 语言/运行时 | Rust + Tokio |
 | HTTP/WS | Axum |
-| 存储 | SQLite（本地）/ PostgreSQL（托管按需） |
+| 存储 | SQLite（本地）/ D1（Cloudflare 托管，SQLite 方言，ADR-0039） |
 | 序列化 | Serde + 版本化 JSON Schema |
 | 可观测 | tracing |
 | 密钥 | OS Keychain |
@@ -404,7 +404,7 @@ flowchart LR
 | NFR-SEC-2 | 安全 | 审批完整性：参数哈希 + 过期 + 防重放 |
 | NFR-PRIV-1 | 隐私 | 数据最小化：默认不采集正文，共享只传白名单字段 |
 | NFR-COST-1 | 成本 | 单用户月成本须实测，作为定价前提 |
-| NFR-UX-1 | 体验 | 跨端一致性：同一交互在七端行为一致或明确标注差异 |
+| NFR-UX-1 | 体验 | 跨端一致性：同一交互在六端行为一致或明确标注差异 |
 | NFR-PORT-1 | 可迁移性 | 数据与配置可完整导出并恢复至另一实例 |
 
 - 各编号的验收状态与证据由 `ROADMAP.md` §5.1 跟踪；未验收项（`NFR-COST-1`、`NFR-PERF-1` 的 RSS 口径）在补齐实测前不得对外给出数值承诺。
@@ -433,7 +433,7 @@ P1 内的两项交付物（见 `ROADMAP.md` §2.1）：
 | 身份边界 | 设备/实例/Persona 的关系，密钥轮换与撤销流程 | **有结论**：设备密钥可轮换、可撤销，撤销后旧密钥不可再验签（`MULTI_AGENT.md` §4）；Persona 只影响表达风格，不是安全主体、不是授权凭证（§5.3） |
 | 失败边界 | 未知结果如何防重复副作用（幂等键 + 不盲目重放） | **有结论**：有副作用工具带幂等键（`task:step:params_hash`）；重启不盲目重放未知副作用任务；`interrupted` 需人工或策略显式决断（§4.4、§4.5） |
 | 成本边界 | Relay 成本、托管单用户成本与定价关系 | **无结论**：`COST-MODEL.md` 给出成本构成、可复算的模型成本算式与中转层本地实测；真实 provider 账单、真云 Relay 账单与托管形态开销三项缺口未补，NFR-COST-1 未验收 |
-| 适配边界 | NSH 七端真机适配与能力差异清单（含 NSH 版本升级影响） | **有结论**：`MATRIX.md` 给出七端逐格结论——已接入 macOS 与 iOS，Android / Windows / Linux / GPUI / Web 无壳、标注不支持；NSH 版本锁定见 `ADR-0011` |
+| 适配边界 | NSH 六端真机适配与能力差异清单（含 NSH 版本升级影响） | **有结论**：`MATRIX.md` 给出六端逐格结论——已接入 macOS 与 iOS，Android / Windows / Linux / Web 无壳、标注不支持；GPUI 已移出范围（`ADR-0038`）；NSH 版本锁定见 `ADR-0011` |
 | 责任边界 | 企业/跨境/日志保留/删除/第三方条款下的安全责任划分 | **无结论**：尚无成文结论，也未排期 |
 
 > **冻结门槛**：§10 七个边界全部有结论 + NFR 关键项（SEC / REL / COST）完成验收 → 升 `1.0.0`。

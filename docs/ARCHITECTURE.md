@@ -42,7 +42,7 @@ flowchart TB
             C3["Policy Engine · Approval Svc · Connector Host"]
             C4["Audit Log · Secret Store · Plugin Host"]
         end
-        STORE["存储：SQLite（本地）/ PostgreSQL（托管按需）· 密钥：OS Keychain<br/>无 UI 也能独立运行（终端直接可用）"]
+        STORE["存储：SQLite（本地）/ D1（Cloudflare 托管，SQLite 方言，ADR-0039）· 密钥：OS Keychain<br/>无 UI 也能独立运行（终端直接可用）"]
         DESC --> COMP --> STORE
     end
 
@@ -63,7 +63,7 @@ flowchart TB
 
 
 NSH 指 [nsh.dev](https://nsh.dev/) 的 Native Shell。上图只画已接入的宿主壳（macOS / iOS）；
-Android、Windows、Linux、GPUI、Web 端尚未建壳。
+Android、Windows、Linux、Web 端尚未建壳（六端范围见 ADR-0038）。
 
 **四条硬边界**：
 
@@ -100,7 +100,7 @@ Pally/
 ├── nsh             # 仓库级 nsh 命令路由脚本（run / check / build / test）
 ├── apps/
 │   ├── cli/        # ★ 后端本体：Rust Agent Runtime（`pally` CLI）
-│   ├── desktop/    # NSH 宿主壳（macOS / AppKit；Windows / Linux / GPUI 后端未建）
+│   ├── desktop/    # NSH 宿主壳（macOS / AppKit；Windows / Linux 后端未建）
 │   ├── mobile/     # NSH 宿主壳（iOS；Android 壳未建）
 │   ├── gallery/    # 组件画廊：Fumadocs 版式（独立 app，不进生产路径）
 │   └── server/     # 仅中转：控制面（D1）+ 数据面（TunnelDO）
@@ -207,7 +207,6 @@ apps/cli/
 | 桌面 macOS | `AppView`（AppKit） | `apps/desktop` 已接入（macOS 14+） |
 | Android | `NshView`（`nsh.aar`，API 28+） | 壳未建 |
 | 桌面 Windows / Linux | `AppView`（Win32 / GTK4） | 壳未建 |
-| GPUI 应用 | `AppView`（作为 GPUI view） | 未接入 |
 | Web | `createPlayer` | 未接入 |
 
 - 首方模块随包内置（不签名下载），扩展模块走签名下发。
@@ -394,9 +393,9 @@ biometrics     · keychain       · deepLink    · updater
 
 ### 3.5 存储
 
-| 数据 | 本地 | 托管 |
+| 数据 | 本地 | 托管（未实现，ADR-0039） |
 | --- | --- | --- |
-| 任务/事件/审计 | SQLite | PostgreSQL（未实现） |
+| 任务/事件/审计 | SQLite | D1（Cloudflare，SQLite 方言） |
 | 会话正文 | 本地 JSONL（`<data_dir>/sessions/<task_id>.jsonl`，默认不上云） | 可选，按用户开关（未实现） |
 | 密钥 | OS Keychain（无 Keychain 时降级为进程内内存） | 托管 Secret 后端（未实现） |
 | Schema | 手写 SQL 迁移 + `PRAGMA user_version`（当前 15） | 同（方向，未实现） |

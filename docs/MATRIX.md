@@ -17,24 +17,24 @@
 
 ## 1. 端 × 交付面
 
-| 交付面 | macOS（`apps/desktop`） | iOS（`apps/mobile`） | Android | Windows | Linux | GPUI | Web |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| 壳存在 | 通过（Rust + AppKit；`cargo build` + 21 项单测） | 通过（Swift + UIKit；`xcodebuild` 成功，13 项 XCUITest） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
-| 首方模块随包内置 | 通过（`build.rs` 构建期把 `shared/ui` 编成字节码并嵌入） | 通过（`scripts/sync.sh` 把同一份产物拷入 `Pally/nsh/`） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
-| 最小 grant（网络仅 `images.unsplash.com` / `tile.openstreetmap.org` + `clipboard`；webview / statusBar / openUrl / keychain / fs / process 不授） | 通过（`shared/host-capabilities.json` 为唯一真源，编译期 `include_str!` 嵌入） | 通过（`sync.sh` 拷贝同一份 grant） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
-| 高风险界面（审批 / 密钥 / 连接） | 通过（审批 = 应用内 Kit 弹窗；菜单入口 `panels.rs` NSAlert 流；密钥原生） | 通过（审批 = 应用内 Kit 弹窗；密钥 / 连接 `SecretsViewController` / `ConnectionViewController`） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
-| 桥：snapshot 轮询 + 命令 | 通过（运行时抓包）：`apps/desktop/scripts/observe-bridge.sh` 起日志代理并启动壳，首轮 `sync/latest` 探测 + **十三段**请求（`task/list?brief=1`、`approval/list`、mail / reminders / calendar、`suggest/list`、`notifications/pending`、federation inbox / peers、`resources`、`deliverables`、`account/session`、`connectors`），此后静止状态只发 2s 一次的 `sync/latest` 探测；新事件到达才全量刷新快照；单段失败（如 calendar 超时 500）只让该段为空，不影响其余段；`bridge` 模块单测断言首轮/空表判定、十三段映射与降级为 null | 通过（同一契约，**十三段**（含通知 feed），两端同形；iOS 新增 8 个命令与通知投递的运行时行为待真机人工验收）：静止时只发 `sync/latest` 探测，与桌面同形；首轮并发请求经单飞合并为一次换票 | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
-| 主动建议卡（采纳 / 忽略） | 通过（窗口实跑：采纳 → CLI `status=accepted` 并建任务；`nsh check App.tsx` 过） | 通过（同一条链路：采纳 → CLI `status=accepted` 并建任务；`[proactive] merge_digest = true` 且同源多条建议时合并为 1 张卡，`detail` 前缀「N 条同类未处理」；忽略与采纳走同一判定路径） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
-| 沙箱限额分档 | 通过（`limits.rs`：主 app 768MB / 400k 节点；画廊 512MB / 600k） | 通过（`HomeViewController`：384MB / 400k；`GalleryViewController`：256MB / 600k） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
-| 云端 Relay 回退 | 通过（`ipc.rs` 的 `relay` 字段 + ureq HTTPS；`relay_url()` 拼 `/c/<agent><path>`，单测锁定） | 通过（`IPCClient.fireRelay` + 「连接」页三项配置；本机不可达自动回退，语义同 macOS） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
-| 签名包验签 + 离线吊销 | 通过（`packages.rs`，含回滚拒绝单测） | 通过（`TrustedPackages.swift`；加载 → 吊销拒绝的演练脚本见 `DEPLOYMENT.md` §9.1） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
-| 天气结构化消息（模型写 `weather` 请求围栏 → CLI 补全 → `WeatherCard`） | 未验（围栏补全已本机实测；无专用端点/桥命令，ADR-0021；窗口实跑待验收） | 未验（同一份 `shared/ui` 解析与渲染；模拟器实跑待验收） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
-| 富卡片（地图 / 股市 / 日程 / 活动 / 登机牌 / 小票 / 心率 / 专注，ADR-0022） | 未验（地图 / 股市由 CLI 补全；窗口实跑待验收） | 未验（同一份 `shared/ui` 解析与渲染；模拟器实跑待验收） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
-| 产物预览（宿主原生 WKWebView） | 未验（`apps/desktop/src/preview.rs` 的文件四闸 + URL 闸门有单测；打开窗口与导航拦截待人工验收） | 未验（`PreviewViewController` 与 `previewArtifact` 命令已就位，文件 / URL 校验同构；模拟器实跑待验收） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
-| 桌面原生通知 + Dock 徽标 | 未验（代码与构建通过；通知授权 / 横幅 / 点击 / 徽标计数待窗口人工验收） | 已接本地通知 feed（通知授权 / 横幅 / 点击待人工）；APNs 远端推送未接 | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
-| 菜单栏托盘 + 关窗驻留 + 单实例 | 未验（代码与构建通过；托盘菜单、关窗驻留、Dock 重开、第二个实例激活待人工验收） | 未接（backlog） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
-| 宿主 `openExternal` 外链 | 通过（scheme 白名单单测 + 构建；实际打开系统 App 待人工） | 未验（同款 scheme 白名单 + `UIApplication.open`；构建通过，实际打开待人工） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
-| 应用更新（Sparkle 2） | 未验（framework 链接与发布脚本已就位；需 Developer ID / 公证与本地 appcast 演练） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
+| 交付面 | macOS（`apps/desktop`） | iOS（`apps/mobile`） | Android | Windows | Linux | Web |
+| --- | --- | --- | --- | --- | --- | --- |
+| 壳存在 | 通过（Rust + AppKit；`cargo build` + 21 项单测） | 通过（Swift + UIKit；`xcodebuild` 成功，13 项 XCUITest） | 不支持 | 不支持 | 不支持 | 不支持 |
+| 首方模块随包内置 | 通过（`build.rs` 构建期把 `shared/ui` 编成字节码并嵌入） | 通过（`scripts/sync.sh` 把同一份产物拷入 `Pally/nsh/`） | 不支持 | 不支持 | 不支持 | 不支持 |
+| 最小 grant（网络仅 `images.unsplash.com` / `tile.openstreetmap.org` + `clipboard`；webview / statusBar / openUrl / keychain / fs / process 不授） | 通过（`shared/host-capabilities.json` 为唯一真源，编译期 `include_str!` 嵌入） | 通过（`sync.sh` 拷贝同一份 grant） | 不支持 | 不支持 | 不支持 | 不支持 |
+| 高风险界面（审批 / 密钥 / 连接） | 通过（审批 = 应用内 Kit 弹窗；菜单入口 `panels.rs` NSAlert 流；密钥原生） | 通过（审批 = 应用内 Kit 弹窗；密钥 / 连接 `SecretsViewController` / `ConnectionViewController`） | 不支持 | 不支持 | 不支持 | 不支持 |
+| 桥：snapshot 轮询 + 命令 | 通过（运行时抓包）：`apps/desktop/scripts/observe-bridge.sh` 起日志代理并启动壳，首轮 `sync/latest` 探测 + **十三段**请求（`task/list?brief=1`、`approval/list`、mail / reminders / calendar、`suggest/list`、`notifications/pending`、federation inbox / peers、`resources`、`deliverables`、`account/session`、`connectors`），此后静止状态只发 2s 一次的 `sync/latest` 探测；新事件到达才全量刷新快照；单段失败（如 calendar 超时 500）只让该段为空，不影响其余段；`bridge` 模块单测断言首轮/空表判定、十三段映射与降级为 null | 通过（同一契约，**十三段**（含通知 feed），两端同形；iOS 新增 8 个命令与通知投递的运行时行为待真机人工验收）：静止时只发 `sync/latest` 探测，与桌面同形；首轮并发请求经单飞合并为一次换票 | 不支持 | 不支持 | 不支持 | 不支持 |
+| 主动建议卡（采纳 / 忽略） | 通过（窗口实跑：采纳 → CLI `status=accepted` 并建任务；`nsh check App.tsx` 过） | 通过（同一条链路：采纳 → CLI `status=accepted` 并建任务；`[proactive] merge_digest = true` 且同源多条建议时合并为 1 张卡，`detail` 前缀「N 条同类未处理」；忽略与采纳走同一判定路径） | 不支持 | 不支持 | 不支持 | 不支持 |
+| 沙箱限额分档 | 通过（`limits.rs`：主 app 768MB / 400k 节点；画廊 512MB / 600k） | 通过（`HomeViewController`：384MB / 400k；`GalleryViewController`：256MB / 600k） | 不支持 | 不支持 | 不支持 | 不支持 |
+| 云端 Relay 回退 | 通过（`ipc.rs` 的 `relay` 字段 + ureq HTTPS；`relay_url()` 拼 `/c/<agent><path>`，单测锁定） | 通过（`IPCClient.fireRelay` + 「连接」页三项配置；本机不可达自动回退，语义同 macOS） | 不支持 | 不支持 | 不支持 | 不支持 |
+| 签名包验签 + 离线吊销 | 通过（`packages.rs`，含回滚拒绝单测） | 通过（`TrustedPackages.swift`；加载 → 吊销拒绝的演练脚本见 `DEPLOYMENT.md` §9.1） | 不支持 | 不支持 | 不支持 | 不支持 |
+| 天气结构化消息（模型写 `weather` 请求围栏 → CLI 补全 → `WeatherCard`） | 未验（围栏补全已本机实测；无专用端点/桥命令，ADR-0021；窗口实跑待验收） | 未验（同一份 `shared/ui` 解析与渲染；模拟器实跑待验收） | 不支持 | 不支持 | 不支持 | 不支持 |
+| 富卡片（地图 / 股市 / 日程 / 活动 / 登机牌 / 小票 / 心率 / 专注，ADR-0022） | 未验（地图 / 股市由 CLI 补全；窗口实跑待验收） | 未验（同一份 `shared/ui` 解析与渲染；模拟器实跑待验收） | 不支持 | 不支持 | 不支持 | 不支持 |
+| 产物预览（宿主原生 WKWebView） | 未验（`apps/desktop/src/preview.rs` 的文件四闸 + URL 闸门有单测；打开窗口与导航拦截待人工验收） | 未验（`PreviewViewController` 与 `previewArtifact` 命令已就位，文件 / URL 校验同构；模拟器实跑待验收） | 不支持 | 不支持 | 不支持 | 不支持 |
+| 桌面原生通知 + Dock 徽标 | 未验（代码与构建通过；通知授权 / 横幅 / 点击 / 徽标计数待窗口人工验收） | 已接本地通知 feed（通知授权 / 横幅 / 点击待人工）；APNs 远端推送未接 | 不支持 | 不支持 | 不支持 | 不支持 |
+| 菜单栏托盘 + 关窗驻留 + 单实例 | 未验（代码与构建通过；托盘菜单、关窗驻留、Dock 重开、第二个实例激活待人工验收） | 未接（backlog） | 不支持 | 不支持 | 不支持 | 不支持 |
+| 宿主 `openExternal` 外链 | 通过（scheme 白名单单测 + 构建；实际打开系统 App 待人工） | 未验（同款 scheme 白名单 + `UIApplication.open`；构建通过，实际打开待人工） | 不支持 | 不支持 | 不支持 | 不支持 |
+| 应用更新（Sparkle 2） | 未验（framework 链接与发布脚本已就位；需 Developer ID / 公证与本地 appcast 演练） | 不支持 | 不支持 | 不支持 | 不支持 | 不支持 |
 
 ## 2. 跨端一致性与已知差异
 
@@ -55,7 +55,7 @@
 
 ## 3. 未实现端的前提
 
-Android / Windows / Linux / GPUI / Web 无壳目录（`apps/` 下不存在）。
+Android / Windows / Linux / Web 无壳目录（`apps/` 下不存在）。GPUI 已移出交付范围（ADR-0038）。
 按 `ROADMAP.md` 的排序铁律，先 CLI 后 UI 最后 server；新端接入只需：
 
 1. 用 NSH（[Native Shell](https://nsh.dev/)）对应 target 宿主嵌入同一份首方模块（`shared/ui`）；

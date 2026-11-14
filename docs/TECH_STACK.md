@@ -148,12 +148,11 @@ pally x <plugin_id> ...            # 插件子命令透传
 | macOS（已接） | AppKit + Core Animation，CoreText | `AppView`（`NSView`） | `nsh-platform-macos` |
 | Windows（未接） | Win32 + Direct2D，DirectWrite | `AppView`（子窗口） | `nsh-platform-windows` |
 | Linux（未接） | GTK 4，Pango | `AppView`（GTK widget） | `nsh-platform-linux` |
-| GPUI（未接，可选） | GPUI | `AppView`（GPUI view） | `nsh-platform-gpui` |
 
 要点：
 
 - **桌面宿主是 Rust，不是 Swift/C#/Vala**。NSH 的桌面 SDK 就是 Rust crate，直接用 `cargo` 构建。
-- 当前仓库只链 macOS 后端：`nsh-engine` / `nsh-platform-macos` 精确锁 `0.5.0`，另有 `objc2` 0.6、`objc2-app-kit` 0.3.2（窗口 / 状态栏 / Dock / NSWorkspace 等 feature）、`objc2-foundation` 0.3.2、`objc2-user-notifications` 0.3.2（原生通知）、`objc2-core-foundation` 0.3.2、`dispatch2` 0.3、`serde_json` 1、`ureq` 2（`tls`，Relay 回退）、`libc` 0.2（单实例 flock）；产物预览另用 `objc2-web-kit` 0.3.2（`WKWebView`）；应用更新用 Sparkle 2（`vendor/`，ADR-0028）。Windows / Linux / GPUI 各自在本机构建，无交叉编译路径。
+- 当前仓库只链 macOS 后端：`nsh-engine` / `nsh-platform-macos` 精确锁 `0.5.0`，另有 `objc2` 0.6、`objc2-app-kit` 0.3.2（窗口 / 状态栏 / Dock / NSWorkspace 等 feature）、`objc2-foundation` 0.3.2、`objc2-user-notifications` 0.3.2（原生通知）、`objc2-core-foundation` 0.3.2、`dispatch2` 0.3、`serde_json` 1、`ureq` 2（`tls`，Relay 回退）、`libc` 0.2（单实例 flock）；产物预览另用 `objc2-web-kit` 0.3.2（`WKWebView`）；应用更新用 Sparkle 2（`vendor/`，ADR-0028）。Windows / Linux 各自在本机构建，无交叉编译路径。GPUI 不在交付范围（ADR-0038）。
 - 桌面 `AppView` 的默认能力集与限额由我们授予（`shared/host-capabilities.json`，`include_str!` 进二进制）；它加载 bundle 从应用自身资源，不走签名下载。
 - 首方模块在**构建期**由 `build.rs` 调 `nsh build --release` 编译进二进制（`include_bytes!`），不运行时下载；画廊包同法内嵌，供开发菜单打开。
 - 产物预览：宿主原生 `WKWebView`（独立 `NSWindow`）——文件模式只打开 `work_dir` 内 ≤ 20 MiB 的

@@ -130,6 +130,6 @@ PALLY_CODESIGN_IDENTITY="Developer ID Application: …" ./scripts/release.sh
    loopback 网络永不授予。
 3. 高危界面（审批、密钥、二次认证）只由 `panels.rs` 的原生组件渲染，不走 TSX
    模块；`approval.*` / `grant.*` / `device.*` 永不授予 TSX 模块。
-4. Windows / Linux / GPUI 后端在各自本机构建（见
+4. Windows / Linux 后端在各自本机构建（见
    [docs/TECH_STACK.md](../../docs/TECH_STACK.md) §2），本 crate 仅锁 macOS
    （`nsh-platform-macos` 其余平台为空实现）。

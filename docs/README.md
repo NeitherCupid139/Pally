@@ -60,7 +60,7 @@
 | `MULTI_AGENT.md` | 单机多任务 / Federation / 多 Agent 编排的范围与边界 | 产品 + 技术 |
 | `TESTING.md` | 测试分层、关键用例、静态门禁、跨端验收 | 技术 |
 | `DEPLOYMENT.md` | 运行模式、构建打包、server 部署、升级与迁移、签名下发 | 技术 |
-| `MATRIX.md` | 跨端验收矩阵：七端 × 交付面的逐项结论 | 技术 |
+| `MATRIX.md` | 跨端验收矩阵：六端 × 交付面的逐项结论 | 技术 |
 | `PUBLIC-COPY.md` | 对外文案口径、禁语清单与发布前核对表 | 产品 |
 | `ACCEPTANCE-RUNBOOK.md` | 剩余人工验收的执行手册 | 技术 + 产品 |
 | `COST-MODEL.md` | 单用户成本口径：成本构成、模型成本算式、中转层实测、缺口 | 产品 + 技术 |
