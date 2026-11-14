@@ -99,6 +99,7 @@ test("较矮窗口中新建助理弹窗可滚动并完成创建", async () => {
   await app.press("跳过")
   await app.waitFor(HOME_MARK)
 
+  await app.press("新建助理或群组")
   await app.press("招募助理")
   await app.waitFor("招募新助理")
   await app.type("text:例如：Alex", "Alex")
@@ -138,10 +139,7 @@ test("右侧工作面板是一页工作台 + 底部入口，子页可进可回",
   await app.press("打开右侧面板")
   await app.waitFor("工作台")
   const texts = app.texts().join(" ")
-  // 标签页已按人工指示移除；底部图标是唯一的分页入口。
-  for (const item of ["任务", "记忆", "应用", "通讯", "助理群组"]) {
-    expect(texts.includes(item)).toBe(true)
-  }
+  // 标签页已按人工指示移除；底部入口改为纯图标（文字只在 accessibilityLabel）。
   expect(texts.includes("时间线")).toBe(false)
   for (const gone of ["Northwind Traders", "Globex", "salesforce"]) {
     expect(texts.includes(gone)).toBe(false)
@@ -173,10 +171,10 @@ test("右侧工作面板是一页工作台 + 底部入口，子页可进可回",
   expect(app.texts().join(" ").includes("飞书 / Lark")).toBe(true)
   expect(app.texts().join(" ").includes("钉钉、微信、WhatsApp、Slack 尚未接入")).toBe(true)
 
-  // 助理群组页走 typed host bridge，不直连 loopback REST。
-  await app.press("助理群组")
-  await app.waitFor("新建群组")
-  await app.press("新建群组")
+  // 群组不进右侧面板：建群入口在左栏加号菜单，弹窗仍走 typed host bridge。
+  await app.press("关闭")
+  await app.press("新建助理或群组")
+  await app.press("创建群组")
   await app.waitFor("创建助理群组")
 })
 
@@ -187,13 +185,14 @@ test("连接器名单只在 iOS 追加 Apple 健康", () => {
 })
 
 test("对话页灵动岛展开是模型选择 + 操作确认 + 上下文（不再有 Token / 活跃度热力图）", async () => {
-  // 首页已移除「任务 / 新建 / 设置」快捷钮；助理改从侧栏「招募助理」进，
+  // 首页已移除「任务 / 新建 / 设置」快捷钮；助理改从侧栏加号菜单的「招募助理」进，
   // 侧栏只在桌面视口常驻，所以这一例显式开桌面尺寸。
   const app = await open(ENTRY, { width: 1440, height: 900, network: {} })
   await app.waitFor("使用 Google 登录")
   await app.press("跳过")
   await app.waitFor(HOME_MARK)
 
+  await app.press("新建助理或群组")
   await app.press("招募助理")
   await app.waitFor("招募新助理")
   await app.type("text:例如：Alex", "Alex")
@@ -490,6 +489,7 @@ test("隐藏侧栏原生滚动条后左右仍可滚动，连接页不显示旧�
   await app.waitFor(HOME_MARK)
 
   for (let i = 1; i <= 8; i++) {
+    await app.press("新建助理或群组")
     await app.press("招募助理")
     await app.waitFor("招募新助理")
     await app.type("text:例如：Alex", `滚动检查${i}`)

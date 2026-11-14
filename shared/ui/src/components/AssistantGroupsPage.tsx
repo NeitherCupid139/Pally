@@ -1,4 +1,5 @@
-// 助理群组与委派界面。这里仅呈现由上层 API/bridge 映射好的 UI view model；
+// 单个助理群组的会话与委派界面（群组切换在左栏，这里只渲染选中的群）。
+// 这里仅呈现由上层 API/bridge 映射好的 UI view model；
 // 不创建执行状态机、不推断审批/恢复资格，也不自行判断临时授权是否到期。
 import { signal, Text, View } from "nsh"
 import { StyledButton } from "../../../components/src/kit/kit"
@@ -59,7 +60,6 @@ export type AssistantGroupsViewData = {
   error?: string
 }
 
-export type CreateGroupInput = { title: string; memberIds: string[] }
 export type PreviewInput = {
   groupId: string
   recipientAgentId: string
@@ -127,18 +127,17 @@ export function accessLabel(task: GroupTaskView): string {
 
 export default function AssistantGroupsPage(props: {
   data: () => AssistantGroupsViewData
+  /** 左栏已选中该群组；组件只负责这一条的群聊。 */
+  singleGroup: () => string
+  visible: () => boolean
+  onBack?: () => void
   onRefresh: () => void
-  onCreateGroup: (input: CreateGroupInput) => void
   onSendMessage: (groupId: string, body: string) => void
   onPreview: (input: PreviewInput) => Promise<CollaborationContextPreview>
   onCreateAssignment: (input: CreateAssignmentInput) => Promise<CollaborationAssignmentResult>
   onCancel: (groupId: string, assignmentId: string) => void
 }) {
-  const activeId = signal("")
   const composer = signal("")
-  const createOpen = signal(false)
-  const createTitle = signal("")
-  const selectedMembers = signal<string[]>([])
   const delegateOpen = signal(false)
   const taskTitle = signal("")
   const assignee = signal("")
@@ -154,7 +153,7 @@ export default function AssistantGroupsPage(props: {
   const assignmentNotice = signal("")
 
   const groups = () => props.data().groups
-  const selectedGroup = () => groups().find((g) => g.id === activeId()) ?? groups()[0]
+  const selectedGroup = () => groups().find((g) => g.id === props.singleGroup())
   const messages = () => selectedGroup()?.messages ?? []
   const tasks = () => selectedGroup()?.tasks ?? []
   const canCreate = () => !!selectedGroup() && selectedGroup()!.members.some(
@@ -187,14 +186,6 @@ export default function AssistantGroupsPage(props: {
   const toggleMessage = (message: GroupMessageView) => {
     toggle(selectedMessages, message.id)
     invalidatePreview()
-  }
-  const submitGroup = () => {
-    const title = createTitle().trim()
-    if (!title) return
-    props.onCreateGroup({ title, memberIds: selectedMembers() })
-    createOpen.set(false)
-    createTitle.set("")
-    selectedMembers.set([])
   }
   const sendMessage = () => {
     const body = composer().trim()
@@ -267,31 +258,19 @@ export default function AssistantGroupsPage(props: {
   }
 
   return (
-    <View style={{ flex: 1, minHeight: 0, flexDirection: "row", backgroundColor: "#FAFAF9" }}>
-      <View style={{ width: 180, flexShrink: 0, borderRightWidth: 1, borderRightColor: "rgba(0,0,0,0.06)", padding: 10, gap: 8 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <Text style={{ flex: 1, fontSize: 13, fontWeight: "600", color: "#111" }}>助理群组</Text>
-          <StyledButton label="新建群组" variant={2} size="sm" onPress={() => createOpen.set(true)} />
-        </View>
-        <If when={props.data().error}>
-          <Text style={{ fontSize: 11.5, color: "#B03030" }}>{props.data().error}</Text>
+    <If when={props.visible()}>
+    <View style={{ flex: 1, minWidth: 0, minHeight: 0, backgroundColor: "#FAFAF9" }}>
+      {/* 群聊页头：群组切换在左栏，这里只显示当前群与返回。 */}
+      <View style={{ flexShrink: 0, minHeight: 52, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, borderBottomWidth: 1, borderBottomColor: "rgba(0,0,0,0.06)" }}>
+        <If when={!!props.onBack}>
+          <StyledButton label="返回" icon="chevron-left" iconOnly variant={2} size="sm" onPress={props.onBack} />
         </If>
-        <ScrollShadow style={{ flex: 1, minHeight: 0 }} edge="#FAFAF9" scrollbar={false} contentStyle={{ gap: 4 }}>
-          {groups().map((group) => (
-            <View
-              onPress={() => { activeId.set(group.id); composer.set("") }}
-              role="button"
-              accessibilityLabel={`打开群组 ${group.title}`}
-              style={{ padding: 10, borderRadius: 10, backgroundColor: selectedGroup()?.id === group.id ? "#ECECE8" : "transparent", gap: 3 }}
-            >
-              <Text style={{ numberOfLines: 1, fontSize: 12.5, fontWeight: "600", color: "#171717" }}>{group.title}</Text>
-              <Text style={{ fontSize: 10.5, color: "rgba(0,0,0,0.45)" }}>{group.members.length} 位成员 · {group.tasks.length} 项任务</Text>
-            </View>
-          ))}
-          <If when={!groups().length && !props.data().loading}>
-            <Text style={{ padding: 8, fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}>还没有群组。创建群组后，可邀请已配置的助理协作。</Text>
-          </If>
-        </ScrollShadow>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={{ numberOfLines: 1, fontSize: 15, fontWeight: "600", color: "#111" }}>{selectedGroup()?.title ?? "群组"}</Text>
+          <Text style={{ numberOfLines: 1, fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}>
+            {selectedGroup() ? `${selectedGroup()!.members.length} 位成员 · 群主为人类用户` : "正在载入群组…"}
+          </Text>
+        </View>
         <StyledButton label={props.data().loading ? "刷新中…" : "刷新"} variant={4} size="sm" disabled={() => props.data().loading} onPress={props.onRefresh} />
       </View>
 
@@ -300,7 +279,6 @@ export default function AssistantGroupsPage(props: {
           <View style={{ flex: 1, minHeight: 0 }}>
             <ScrollShadow style={{ flex: 1, minHeight: 0 }} edge="#FAFAF9" scrollbar={false} contentStyle={{ padding: 14, gap: 12 }}>
               <View style={{ gap: 8 }}>
-                <Text style={{ fontSize: 16, fontWeight: "600", color: "#111" }}>{selectedGroup()?.title}</Text>
                 <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.48)" }}>群组成员 · 群主为人类用户</Text>
                 <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
                   {selectedGroup()?.members.map((member) => (
@@ -383,26 +361,6 @@ export default function AssistantGroupsPage(props: {
           </View>
         </If>
       </View>
-
-      <Modal open={() => createOpen()} onClose={() => createOpen.set(false)} width={440} padding={0}>
-        <View style={{ padding: 18, gap: 12 }}>
-          <Text style={{ fontSize: 16, fontWeight: "600", color: "#111" }}>创建助理群组</Text>
-          <KitInput value={() => createTitle()} onChange={(v: string) => createTitle.set(v)} placeholder="群组名称" />
-          <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.5)" }}>群主由当前人类用户担任。选择要加入的助理；创建后仍可按权限规则管理成员。</Text>
-          <View style={{ gap: 4 }}>
-            {props.data().assistants.map((agent) => (
-              <View onPress={() => toggle(selectedMembers, agent.id)} role="checkbox" accessibilityLabel={`${selectedMembers().includes(agent.id) ? "已选择" : "选择"} ${agent.name}`} style={{ flexDirection: "row", alignItems: "center", gap: 8, padding: 8, borderRadius: 8, backgroundColor: selectedMembers().includes(agent.id) ? "#EEF3FF" : "transparent" }}>
-                <Icons name={selectedMembers().includes(agent.id) ? "check" : "circle"} size={14} color={selectedMembers().includes(agent.id) ? "#2457C5" : "rgba(0,0,0,0.35)"} />
-                <Text style={{ fontSize: 12.5, color: "#222" }}>{agent.name}</Text>
-              </View>
-            ))}
-          </View>
-          <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
-            <StyledButton label="返回" variant={4} size="sm" onPress={() => createOpen.set(false)} />
-            <StyledButton label="创建群组" variant={0} size="sm" disabled={() => !createTitle().trim()} onPress={submitGroup} />
-          </View>
-        </View>
-      </Modal>
 
       <Modal open={() => delegateOpen()} onClose={() => delegateOpen.set(false)} width={520} padding={0}>
         <View style={{ padding: 18, gap: 10 }}>
@@ -489,6 +447,7 @@ export default function AssistantGroupsPage(props: {
         </View>
       </Modal>
     </View>
+    </If>
   )
 }
 

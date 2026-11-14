@@ -16,6 +16,7 @@ import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { AlertDialog } from "../../../components/src/kit/kit-overlays"
 import { MenuBody, type MenuEntry } from "../../../components/src/kit/kit-navigation"
 import type { Bot, Message } from "../data"
+import type { GroupView } from "./AssistantGroupsPage"
 import { initialsOf, MAX_PINS } from "../data"
 import { useIsDesktop } from "../lib"
 import { getItem, setItem } from "../store"
@@ -148,6 +149,10 @@ function Bubble(props: { bot: Bot; bubble: string }) {
 export default function Sidebar(props: {
   /** 数据一律走访问器：值传进来就冻在挂载那一刻（COMPAT C-28）。 */
   bots: () => Bot[]
+  /** 群组与助理并列在左栏；数据来自 CLI 协作列表。 */
+  groups: () => GroupView[]
+  activeGroupId: () => string
+  onSelectGroup: (id: string) => void
   activeId: () => string
   typing: () => Record<string, boolean>
   /** 显隐也走访问器；根节点包 `<If>`（不渲染时子树卸载，与原 `return null` 等价——
@@ -156,6 +161,8 @@ export default function Sidebar(props: {
   onSearch?: () => void
   onSelect: (id: string) => void
   onNew: () => void
+  /** 加号菜单的第二项：直接进入助理群组的建群流程。 */
+  onCreateGroup: () => void
   onSettings: () => void
   onDevicePair: () => void
   onTogglePin: (id: string) => void
@@ -176,6 +183,33 @@ export default function Sidebar(props: {
   let accountButtonNode: ViewRef | null = null
   const accountButtonRef = (node: ViewRef) => {
     accountButtonNode = node
+  }
+  /** 顶行加号菜单：招募助理 / 创建群组。 */
+  const newMenuOpen = signal(false)
+  const newMenuAnchorNode = signal<ViewRef | null>(null)
+  let newButtonNode: ViewRef | null = null
+  const newButtonRef = (node: ViewRef) => {
+    newButtonNode = node
+  }
+  const newMenuAnchor = () => newMenuAnchorNode()
+  const newMenuEntries = (): MenuEntry[] => [
+    { label: "招募助理", icon: "plus" },
+    { label: "创建群组", icon: "users" },
+  ]
+  const openNewMenu = () => {
+    closeMenu()
+    closeAccountMenu()
+    newMenuAnchorNode.set(newButtonNode)
+    newMenuOpen.set(true)
+  }
+  const closeNewMenu = () => {
+    newMenuOpen.set(false)
+    newMenuAnchorNode.set(null)
+  }
+  const pickNewMenu = (label: string) => {
+    closeNewMenu()
+    if (label === "招募助理") props.onNew()
+    else if (label === "创建群组") props.onCreateGroup()
   }
   const desktop = useIsDesktop()
 
@@ -265,6 +299,7 @@ export default function Sidebar(props: {
   const menuAnchor = () => menuAnchorNode()
 
   const openMenuFor = (id: string, anchorNode?: ViewRef | null) => {
+    closeNewMenu()
     accountMenuOpen.set(false)
     accountAnchorNode.set(null)
     menuAnchorNode.set(anchorNode ?? buttonNodes[id] ?? rowNodes[id] ?? null)
@@ -284,6 +319,7 @@ export default function Sidebar(props: {
       closeAccountMenu()
       return
     }
+    closeNewMenu()
     closeMenu()
     accountAnchorNode.set(accountButtonNode)
     accountMenuOpen.set(true)
@@ -434,14 +470,16 @@ export default function Sidebar(props: {
               size="md"
               onPress={props.onSearch}
             />
-            <StyledButton
-              label="招募助理"
-              icon="plus"
-              iconOnly
-              variant={0}
-              size="md"
-              onPress={props.onNew}
-            />
+            <View ref={newButtonRef}>
+              <StyledButton
+                label="新建助理或群组"
+                icon="plus"
+                iconOnly
+                variant={0}
+                size="md"
+                onPress={openNewMenu}
+              />
+            </View>
           </View>
         </View>
       )}
@@ -479,14 +517,16 @@ export default function Sidebar(props: {
                 size="lg"
                 onPress={props.onSearch}
               />
-              <StyledButton
-                label="招募助理"
-                icon="plus"
-                iconOnly
-                variant={0}
-                size="lg"
-                onPress={props.onNew}
-              />
+              <View ref={newButtonRef}>
+                <StyledButton
+                  label="新建助理或群组"
+                  icon="plus"
+                  iconOnly
+                  variant={0}
+                  size="lg"
+                  onPress={openNewMenu}
+                />
+              </View>
             </View>
           </View>
         </View>
@@ -721,6 +761,58 @@ export default function Sidebar(props: {
           }}
         </Each>
 
+        {props.groups().length > 0 && (
+          <View style={{ marginTop: 10 }}>
+            <View style={{ marginHorizontal: 12, marginBottom: 4, height: 1, backgroundColor: "rgba(0,0,0,0.05)" }} />
+            <Text style={{ paddingHorizontal: 14, paddingBottom: 4, fontSize: 12, fontWeight: "500", color: "rgba(0,0,0,0.38)" }}>
+              群组
+            </Text>
+            <Each of={props.groups()} key={(g) => g.id}>
+              {(g) => {
+                const active = () => g().id === props.activeGroupId()
+                const last = () => g().messages.at(-1)
+                return (
+                  <View
+                    onPress={() => props.onSelectGroup(g().id)}
+                    role="button"
+                    accessibilityLabel={`打开群组 ${g().title}`}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 14,
+                      borderRadius: 16,
+                      paddingHorizontal: 12,
+                      paddingVertical: 11,
+                      backgroundColor: active() ? "rgba(0,0,0,0.055)" : "transparent",
+                    }}
+                  >
+                    <View
+                      style={{
+                        width: 46,
+                        height: 46,
+                        borderRadius: 16,
+                        backgroundColor: "rgba(0,0,0,0.06)",
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      <Icons name="users" size={21} color="rgba(0,0,0,0.55)" />
+                    </View>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={{ numberOfLines: 1, fontSize: 16, letterSpacing: -0.16, fontWeight: active() ? "600" : "500", color: "#141414" }}>
+                        {g().title}
+                      </Text>
+                      <Text style={{ numberOfLines: 1, marginTop: 2, fontSize: 14.5, color: "rgba(0,0,0,0.45)" }}>
+                        {last() ? `${last()!.senderName}：${last()!.body}` : `${g().members.length} 位成员`}
+                      </Text>
+                    </View>
+                  </View>
+                )
+              }}
+            </Each>
+          </View>
+        )}
+
         {!desktop && (
           <Text
             style={{
@@ -741,8 +833,6 @@ export default function Sidebar(props: {
         <View
           style={{
             flexShrink: 0,
-            borderTopWidth: 1,
-            borderTopColor: "rgba(0,0,0,0.05)",
             paddingHorizontal: 8,
             paddingVertical: 4,
           }}
@@ -778,7 +868,7 @@ export default function Sidebar(props: {
               icon="smartphone"
               iconOnly
               size="sm"
-              variant={4}
+              variant={3}
               onPress={props.onDevicePair}
             />
           </View>
@@ -862,6 +952,19 @@ export default function Sidebar(props: {
           {accountMenuAction("设置", "settings", props.onSettings)}
           {accountMenuAction("退出登录", "power", accountLogout, true)}
         </View>
+      </KitPopover>
+
+      {/* 加号菜单：招募助理 / 创建群组（与 bot 菜单同一套 KitPopover + MenuBody）。 */}
+      <KitPopover
+        open={() => newMenuOpen()}
+        anchor={newMenuAnchor}
+        width={180}
+        placement="bottom"
+        align="end"
+        offset={4}
+        onClose={closeNewMenu}
+      >
+        <MenuBody items={newMenuEntries()} picked={() => ""} onPick={pickNewMenu} width={180} />
       </KitPopover>
 
       {/* 更多菜单：画廊 KitPopover（根 surface 顶层、精确锚在触发按钮上）+ MenuBody，

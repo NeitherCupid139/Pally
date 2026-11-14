@@ -16,6 +16,7 @@ test("视觉冒烟：会话页", async () => {
   await app.waitFor("使用 Google 登录")
   await app.press("跳过")
   await app.waitFor("等待处理")
+  await app.press("新建助理或群组")
   await app.press("招募助理")
   await app.waitFor("招募新助理")
   await app.type("text:例如：Alex", "Alex")

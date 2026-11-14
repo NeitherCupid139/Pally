@@ -620,7 +620,7 @@ export const collaboration = {
   groups: {
     list: () => callCollaboration<CollaborationGroupsResponse>("collaboration.groups.list"),
     get: (groupId: string) => callCollaboration<CollaborationGroup>("collaboration.groups.get", { groupId }),
-    create: (input: { title: string; memberIds: string[]; idempotencyKey: string }) => callCollaboration("collaboration.groups.create", input),
+    create: (input: { title: string; memberIds: string[]; idempotencyKey: string }) => callCollaboration<CollaborationGroup>("collaboration.groups.create", input),
     messages: {
       list: (groupId: string) => callCollaboration("collaboration.groups.messages.list", { groupId }),
       send: (groupId: string, body: string, idempotencyKey: string) => callCollaboration("collaboration.groups.messages.send", { groupId, body, attachmentIds: [], idempotencyKey }),

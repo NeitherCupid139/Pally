@@ -39,12 +39,16 @@ import {
   resumeTask,
   taskResumeResult,
   saveSoul,
+  collaboration,
+  collaborationEvent,
   type ChatFeedRow,
   type LiveTask,
 } from "./src/bridge"
 import Chat, { type QueuedItem } from "./src/components/Chat"
 import BridgeBanner from "./src/components/BridgeBanner"
 import CommandPalette from "./src/components/CommandPalette"
+import CreateGroupDialog from "./src/components/CreateGroupDialog"
+import AssistantGroupsPage, { cancellationIdempotencyKey } from "./src/components/AssistantGroupsPage"
 import Home from "./src/components/Home"
 import NewBotDialog from "./src/components/NewBotDialog"
 import type { Actions } from "./src/components/Messages"
@@ -56,6 +60,7 @@ import SidePanel from "./src/components/SidePanel"
 import TasksPage, { cliTasks, deriveTasks, parseCliTaskTitle, type Task, type Tab } from "./src/components/Tasks"
 import type { AppId, Bot, Look, Message, Prefs, Sticker } from "./src/data"
 import { DEFAULT_PREFS, INITIAL_CONNECTIONS, MAX_PINS, normalizeLook } from "./src/data"
+import { createGroup, groupState, refreshGroups, sendGroupMessage } from "./src/groups"
 import { clock, uid, useIsDesktop } from "./src/lib"
 import { planCardReply } from "./src/card-directive"
 import { parseStickerReply } from "./src/sticker-directive"
@@ -187,6 +192,7 @@ export function App(): JSX.Element {
   // 会话与任务亦经宿主桥（PallyBridgeView）与 `pally` CLI 保持联动。
   const bots = signal<Bot[]>([])
   const activeId = signal("")
+  const activeGroupId = signal("")
   const mobileView = signal<"list" | "chat">("list")
   const deskHome = signal(true)
   const typing = signal<Record<string, boolean>>({})
@@ -322,6 +328,38 @@ export function App(): JSX.Element {
 
   const update = (id: string, fn: (b: Bot) => Bot) =>
     bots.update((bs) => bs.map((b) => (b.id === id ? fn(b) : b)))
+
+  /** 左栏选中群组：与助理会话互斥，主区换成群聊。 */
+  const selectGroup = (id: string) => {
+    activeGroupId.set(id)
+    mobileView.set("chat")
+    deskHome.set(false)
+    void refreshGroups()
+  }
+
+  const createGroupAndSelect = async (d: { title: string; memberIds: string[]; idempotencyKey: string }) => {
+    const id = await createGroup(d)
+    selectGroup(id)
+  }
+
+  const createGroupAssignment = async (input: {
+    groupId: string
+    title: string
+    recipientAgentId: string
+    previewId: string
+    idempotencyKey: string
+  }) => {
+    const result = await collaboration.assignments.create(input)
+    void refreshGroups()
+    return result
+  }
+
+  const cancelGroupAssignment = (groupId: string, assignmentId: string) => {
+    void collaboration.assignments
+      .cancel({ groupId, assignmentId, idempotencyKey: cancellationIdempotencyKey(assignmentId) })
+      .then(() => refreshGroups())
+      .catch(() => refreshGroups())
+  }
 
   const push = (id: string, msg: Message) => {
     // 新行的入场动画走气泡自己的原生 enterMotion（Messages.tsx）；这里不再配
@@ -643,6 +681,24 @@ export function App(): JSX.Element {
     consumeChatRows(chatFeed())
   })
 
+  // 引导完成后拉一次群组；之后只有当前群组在屏时才随协作事件刷新，
+  // 避免后台每来一条事件就整表 get_group。
+  effect(() => {
+    if (onboarded() !== true || bridgeStatus() !== "online") return
+    void refreshGroups()
+  })
+  let groupsRefreshTimer: number | undefined
+  effect(() => {
+    if (!activeGroupId()) return
+    const event = collaborationEvent()
+    if (!event) return
+    clearTimeout(groupsRefreshTimer)
+    groupsRefreshTimer = setTimeout(() => {
+      groupsRefreshTimer = undefined
+      void refreshGroups()
+    }, 150)
+  })
+
   effect(() => {
     const tasks = liveTasks()
     if (!Array.isArray(tasks)) return
@@ -811,6 +867,7 @@ export function App(): JSX.Element {
   })
 
   const select = (id: string) => {
+    activeGroupId.set("")
     activeId.set(id)
     mobileView.set("chat")
     deskHome.set(false)
@@ -838,6 +895,7 @@ export function App(): JSX.Element {
       soul: d.soul?.trim() || undefined,
     }
     bots.update((bs) => [nb, ...bs])
+    activeGroupId.set("")
     activeId.set(id)
     mobileView.set("chat")
     deskHome.set(false)
@@ -873,6 +931,7 @@ export function App(): JSX.Element {
 
   /** 弹窗（画廊 Modal）：null = 关闭。设置 / 新建 bot 都在本模块内渲染。 */
   const dialog = signal<"settings" | "new-bot" | null>(null)
+  const groupDialogOpen = signal(false)
   const openDialog = (kind: "settings" | "new-bot") => dialog.set(kind)
   const closeDialog = () => dialog.set(null)
 
@@ -899,6 +958,10 @@ export function App(): JSX.Element {
   const navigateSidePanel = (task?: LiveTask) => {
     sideOpen.set(true)
     sideNavigation.set({ seq: ++sideNavigationSeq, task })
+  }
+  /** 侧栏加号菜单「创建群组」：直接开建群弹窗，群组建好后进左侧会话。 */
+  const openCreateGroup = () => {
+    groupDialogOpen.set(true)
   }
   const resolveTaskId = (idOrPrefix: string): string | null => {
     const prefix = idOrPrefix.trim()
@@ -993,7 +1056,7 @@ export function App(): JSX.Element {
   }
 
   /** 「清除本机数据」：把本应用写进 Storage 的所有键清掉（助理 / 偏好 / 连接 /
-   *  首页布局 / 会话排队 / 侧栏宽度），回到首次启动的引导。**只动本应用的
+   *  首页布局 / 会话排队 / 侧栏与右侧面板宽度），回到首次启动的引导。**只动本应用的
    *  存储**——`pally` CLI 侧的数据（任务历史，`~/.pally`）不归这里也清不到。
    *  三个 loaded 信号不动：回填早已完成，随后各持久化 effect 会把默认值
    *  重新写回 Storage（空列表 / 默认偏好），下次启动就是干净态。 */
@@ -1005,6 +1068,7 @@ export function App(): JSX.Element {
       "pally.connections",
       "pally.prefs",
       "pally.sidebar_width",
+      "pally.panel_width",
     ]) {
       void removeItem(k).catch(() => {})
     }
@@ -1038,6 +1102,7 @@ export function App(): JSX.Element {
 
   /** 回到首页：桌面端切换至 Home 看板，移动端切回列表与 home 标签页。 */
   const goHome = () => {
+    activeGroupId.set("")
     deskHome.set(true)
     mobileView.set("list")
     tab.set("home")
@@ -1060,6 +1125,8 @@ export function App(): JSX.Element {
   // NSH 组件体只运行一次（Solid 式）：条件与派生值必须写成 accessor /
   // `<If>`，否则挂载后再改信号不会重渲染（见 COMPAT C-28）。
   const bot = () => activeBot()
+  /** 左栏当前选中的群组。 */
+  const activeGroup = () => groupState().groups.find((g) => g.id === activeGroupId())
   /** 给助理绑定/解绑模型（null = 跟随全局默认）；对话页与右侧「本机」共用。 */
   const setBotModel = (botId: string, model: string | null) =>
     update(botId, (b) => ({ ...b, model: model ?? undefined }))
@@ -1123,6 +1190,12 @@ export function App(): JSX.Element {
           }}
         />
       </Modal>
+      <CreateGroupDialog
+        open={() => onboarded() === true && groupDialogOpen()}
+        onClose={() => groupDialogOpen.set(false)}
+        assistants={() => groupState().assistants}
+        onCreate={createGroupAndSelect}
+      />
       <CommandPalette
         open={() => onboarded() === true && searchOpen()}
         onClose={closeSearch}
@@ -1170,14 +1243,17 @@ export function App(): JSX.Element {
     >
       <Sidebar
         bots={bots}
-        // 回到主页时不保留助理选中态：Sidebar 的 activeId 只用于行高亮，
-        // 传空串即可（Chat 当前助理仍读上面的 activeId，不受影响）。
-        activeId={() => (desktop() && deskHome() ? "" : activeId())}
+        groups={() => groupState().groups}
+        activeGroupId={() => activeGroupId()}
+        onSelectGroup={selectGroup}
+        // 回到主页 / 群组会话时不保留助理选中态：activeId 只用于行高亮。
+        activeId={() => (activeGroupId() || (desktop() && deskHome()) ? "" : activeId())}
         typing={typing}
         visible={() => desktop() || (onList() && tab() === "bots")}
         onSearch={openSearch}
         onSelect={select}
         onNew={() => openDialog("new-bot")}
+        onCreateGroup={openCreateGroup}
         onSettings={() => openDialog("settings")}
         onDevicePair={() => bridgeCommand("openDevicePairing")}
         onTogglePin={togglePin}
@@ -1196,7 +1272,7 @@ export function App(): JSX.Element {
         visible={() =>
           (desktop() ? deskHome() : onList() && tab() === "home") &&
           // 桌面：右侧面板开着**不藏** Home——Home 作为 flex 列留在中间被挤窄，
-          // 面板（固定 396）才能被顶到内容区右边、贴住窗口右缘。移动端面板
+          // 面板（停靠列，宽度可拖）才能被顶到内容区右边、贴住窗口右缘。移动端面板
           // 占满整行，同帧隐藏。
           (desktop() ? true : !sideOpen())
         }
@@ -1238,6 +1314,7 @@ export function App(): JSX.Element {
           bots={bots}
           // 同 Home：桌面被右侧面板挤窄不卸载；移动端占满整行时同帧隐藏。
           visible={() =>
+            !activeGroup() &&
             (desktop() ? !deskHome() : !onList()) && (desktop() ? true : !sideOpen())
           }
           typing={() => !!typing()[bot()!.id]}
@@ -1269,6 +1346,23 @@ export function App(): JSX.Element {
         />
       </If>
 
+      {/* 群组会话：与助理会话同列，左栏选中后进入；不再占用右侧工作面板。 */}
+      <If when={!!activeGroup()}>
+        <AssistantGroupsPage
+          visible={() =>
+            (desktop() ? !deskHome() : !onList()) && (desktop() ? true : !sideOpen())
+          }
+          singleGroup={() => activeGroupId()}
+          onBack={goHome}
+          data={() => groupState()}
+          onRefresh={() => { void refreshGroups() }}
+          onSendMessage={(groupId, body) => { void sendGroupMessage(groupId, body) }}
+          onPreview={collaboration.context.preview}
+          onCreateAssignment={createGroupAssignment}
+          onCancel={cancelGroupAssignment}
+        />
+      </If>
+
       {/* 右侧工作面板（工作台 + 任务 / 记忆 / 应用 / 通讯）：右侧停靠列，
           首页与对话页右上角同一个面板。挂在主行末尾，开着时把
           Home / Chat 挤窄；移动端占满整行（等同整页，同帧 Home / Chat 隐藏）。 */}
@@ -1284,6 +1378,7 @@ export function App(): JSX.Element {
           onContinueTask={continueTask}
           onResumeTask={resumeTaskFromInbox}
           resumeResult={() => taskResumeResult()}
+          taskBadge={needsCount}
         />
       </If>
     </View>

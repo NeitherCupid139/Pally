@@ -11,10 +11,14 @@
 // 16、hover default、danger 红、勾在起端），由 KitPopover（层 1 Overlay）
 // 承载——根 surface 顶层不跨块压盖，点外部 / ESC / 再按触发器都收起。
 //
+// 2026-11-14：`Tabs` 增加 `icons` / `badges`。给了 `icons`
+// 就是纯图标档：`tabs` 只作无障碍名，选中段仍是白色滑动胶囊，图标选中
+// 用 accent 色；`badges` 支持访问器，用于任务红点。
+//
 // `MenuBody` / `MenuEntry` 已导出（2026-10-27）：app 的菜单不再自绘——`shared/ui`
 // 的侧边栏 bot 菜单与 Composer「添加」菜单都直接复用它。
 
-import { Text, View, effect, signal, type JSX, type ViewStyle, type ViewRef } from "nsh";
+import { Text, View, effect, signal, type DimensionValue, type JSX, type ViewStyle, type ViewRef } from "nsh";
 import { createAnimatedValue, type Easing } from "nsh";
 import { Button } from "nsh/base";
 import { radius, space, text } from "./tokens";
@@ -338,10 +342,14 @@ const TAB_MOTION: { duration: number; easing: Easing } = { duration: 150, easing
  * 派生值会冻结，动画值是唯一连续通道。 */
 function Tabs(props: {
 	tabs: string[];
+	/** 与 `tabs` 同序的图标；给了就只画图标，`tabs` 只作无障碍名。 */
+	icons?: (IconsName | null | undefined)[];
+	/** 与 `tabs` 同序的红点（true 或返回 true 的访问器 = 显示）。 */
+	badges?: (boolean | (() => boolean))[];
 	panels?: string[];
 	secondary?: boolean;
 	size?: "sm" | "md";
-	width?: import("nsh").DimensionValue;
+	width?: DimensionValue;
 	active?: number | (() => number);
 	onChange?: (index: number) => void;
 	/** 深色底上用的配色（暗卡内部等）；默认浅色档。 */
@@ -352,6 +360,7 @@ function Tabs(props: {
 }) {
 	const secondary = props.secondary === true;
 	const isSm = props.size === "sm";
+	const iconOnly = !!props.icons?.some(Boolean);
 	const palette = () => props.tone === "dark"
 		? {
 				bar: "rgba(252,252,252,0.07)",
@@ -473,24 +482,49 @@ function Tabs(props: {
 				selected={getActive() === index}
 				style={{
 					height: isSm ? 28 : 32,
-					paddingHorizontal: isSm ? space.x1_5 : space.x4,
+					paddingHorizontal: iconOnly ? 0 : (isSm ? space.x1_5 : space.x4),
 					alignItems: "center",
 					justifyContent: "center",
 					borderRadius: secondary ? 0 : (isSm ? 12 : 16),
 				}}
 				hoverStyle={{}}
 			>
-				<Text
-					style={{
-						fontSize: isSm ? text.xs.size : text.sm.size,
-						fontWeight: "500",
-						numberOfLines: 1,
-						color: tone[index].interpolate({ inputRange: [0, 1], outputRange: [palette().muted, palette().fg] }),
-						opacity: dim[index],
-					}}
-				>
-					{label}
-				</Text>
+				{props.icons?.[index] ? (
+					<View style={{ position: "relative", alignItems: "center", justifyContent: "center" }}>
+						<Icons
+							name={props.icons[index]!}
+							size={isSm ? 16 : 18}
+							color={getActive() === index ? T.accent : palette().muted}
+						/>
+						<If when={typeof props.badges?.[index] === "function" ? (props.badges[index] as () => boolean)() : !!props.badges?.[index]}>
+							<View
+								style={{
+									position: "absolute",
+									top: -2,
+									right: -4,
+									width: 7,
+									height: 7,
+									borderRadius: 999,
+									backgroundColor: "#FF3B30",
+									borderWidth: 1,
+									borderColor: palette().pill,
+								}}
+							/>
+						</If>
+					</View>
+				) : (
+					<Text
+						style={{
+							fontSize: isSm ? text.xs.size : text.sm.size,
+							fontWeight: "500",
+							numberOfLines: 1,
+							color: tone[index].interpolate({ inputRange: [0, 1], outputRange: [palette().muted, palette().fg] }),
+							opacity: dim[index],
+						}}
+					>
+						{label}
+					</Text>
+				)}
 			</Button>
 		</View>
 	);
@@ -504,11 +538,13 @@ function Tabs(props: {
 		return w > 4;
 	};
 	const anyWide = props.tabs.some(wideLabel);
-	const defaultWidth = props.panels
-		? 448
-		: (isSm
-			? props.tabs.length * (anyWide ? 84 : 70)
-			: props.tabs.length * (anyWide ? 96 : 84));
+	const defaultWidth = iconOnly
+		? props.tabs.length * (isSm ? 40 : 48)
+		: props.panels
+			? 448
+			: (isSm
+				? props.tabs.length * (anyWide ? 84 : 70)
+				: props.tabs.length * (anyWide ? 96 : 84));
 	const resolvedWidth = props.width ?? props.style?.width ?? defaultWidth;
 
 	return (

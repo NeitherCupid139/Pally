@@ -1,15 +1,15 @@
 // SidePanel —— 右侧停靠工作面板（工作台 + 任务 / 记忆 / 应用 / 通讯）。
 //
 // 2026-11-12 人工指示：去掉「本机 / 资源」标签页，两页内容合成一条工作台；
-// 面板底部放入口，点进去像导航栈一样换页（返回头回工作台）。
+// 面板底部放五入口（工作台 + 任务 / 记忆 / 应用 / 通讯），点进去像导航栈一样换页。
 
-import { Text, View, effect, signal } from "nsh"
+import { PanResponder, effect, signal, Text, View } from "nsh"
 import { StyledButton } from "../../../components/src/kit/kit"
+import { Tabs } from "../../../components/src/kit/kit-navigation"
 import { Icons, type IconsName } from "../../../components/src/Icons"
 import type { AppId, Bot } from "../data"
-import { collaboration, collaborationEvent } from "../bridge"
-import type { CollaborationGroup, LiveTask, TaskResumeResult } from "../bridge"
-import { uid } from "../lib"
+import type { LiveTask, TaskResumeResult } from "../bridge"
+import { getItem, setItem } from "../store"
 import {
   PANEL,
   Overview,
@@ -19,21 +19,25 @@ import {
   CommsPage,
 } from "./SidePanelTabs"
 import TaskDetailPage from "./TaskDetailPage"
-import AssistantGroupsPage, { cancellationIdempotencyKey, type AssistantGroupsViewData, type GroupView } from "./AssistantGroupsPage"
 
-export type SidePanelPage = "tasks" | "memory" | "apps" | "comms" | "groups"
+export type SidePanelPage = "tasks" | "memory" | "apps" | "comms"
 
 const PAGES: { id: SidePanelPage; label: string; icon: IconsName }[] = [
   { id: "tasks", label: "任务", icon: "list-checks" },
   { id: "memory", label: "记忆", icon: "book" },
   { id: "apps", label: "应用", icon: "plug" },
   { id: "comms", label: "通讯", icon: "message-circle" },
-  { id: "groups", label: "助理群组", icon: "users" },
+]
+
+/** 底部入口：工作台（page = null）+ 四页。 */
+const TABS: { id: SidePanelPage | "home"; label: string; icon: IconsName }[] = [
+  { id: "home", label: "工作台", icon: "house" },
+  ...PAGES,
 ]
 
 /* ------------------------------------------------------------------ 面板 */
 
-/** 右侧工作面板。`visible` 为访问器（C-28）：桌面 = 停靠列（396），移动 = 占满整行。 */
+/** 右侧工作面板。`visible` 为访问器（C-28）：桌面 = 停靠列（可拖宽，默认 396），移动 = 占满整行。 */
 export default function SidePanel(props: {
   visible: () => boolean
   onClose: () => void
@@ -48,101 +52,77 @@ export default function SidePanel(props: {
   onContinueTask: (task: LiveTask) => void
   onResumeTask: (id: string) => void
   resumeResult: () => TaskResumeResult | null
+  /** 需要用户处理的任务数（底部任务入口的红点）。 */
+  taskBadge?: () => number
 }) {
   const isDesk = () => (typeof props.desktop === "function" ? (props.desktop as () => boolean)() : !!props.desktop)
+
+  const MIN_PANEL_WIDTH = 320
+  const MAX_PANEL_WIDTH = 720
+  const DEFAULT_PANEL_WIDTH = 396
+
+  /** 桌面停靠列宽度（移动端整行，不参与）。 */
+  const width = signal(DEFAULT_PANEL_WIDTH)
+  const isDragging = signal(false)
+
+  // 跨启动持久化面板宽度（与左侧栏的 `pally.sidebar_width` 同款）。
+  effect(() => {
+    void getItem("pally.panel_width")
+      .then((v) => {
+        if (v) {
+          const n = Number(v)
+          if (Number.isFinite(n) && n >= MIN_PANEL_WIDTH && n <= MAX_PANEL_WIDTH) {
+            width.set(n)
+          }
+        }
+      })
+      .catch(() => {})
+  })
+
+  let startWidth = DEFAULT_PANEL_WIDTH
+  // 拖宽合帧：pan move 一秒能来上百次，宽度又是一列 Yoga 重排——只记目标值，
+  // requestAnimationFrame 每帧最多提交一次（松手清掉挂着的帧）。同 `Sidebar`。
+  let dragFrame = 0
+  let dragTarget = DEFAULT_PANEL_WIDTH
+  const commitDragFrame = () => {
+    dragFrame = 0
+    width.set(dragTarget)
+  }
+  const cancelDragFrame = () => {
+    if (dragFrame) {
+      cancelAnimationFrame(dragFrame)
+      dragFrame = 0
+    }
+  }
+  // 面板贴窗口右缘：向左拖（dx 为负）变宽，故取 `startWidth - gs.dx`。
+  const resizePan = PanResponder.create({
+    onStartShouldSetPanResponder: () => isDesk(),
+    onMoveShouldSetPanResponder: () => isDesk(),
+    onPanResponderGrant: () => {
+      isDragging.set(true)
+      startWidth = width()
+    },
+    onPanResponderMove: (_e, gs) => {
+      dragTarget = Math.round(
+        Math.min(MAX_PANEL_WIDTH, Math.max(MIN_PANEL_WIDTH, startWidth - gs.dx))
+      )
+      if (!dragFrame) dragFrame = requestAnimationFrame(commitDragFrame)
+    },
+    onPanResponderRelease: () => {
+      cancelDragFrame()
+      isDragging.set(false)
+      void setItem("pally.panel_width", String(width())).catch(() => {})
+    },
+    onPanResponderTerminate: () => {
+      cancelDragFrame()
+      isDragging.set(false)
+      void setItem("pally.panel_width", String(width())).catch(() => {})
+    },
+  })
   /** null = 工作台；其余 = 栈里推入的一页。 */
   const page = signal<SidePanelPage | null>(null)
   /** 任务详情：在任意页上再推一层（铺满内容区，自带返回头）。 */
   const detail = signal<LiveTask | null>(null)
-  const groupsData = signal<AssistantGroupsViewData>({ groups: [], assistants: [], currentUserId: "", loading: false })
-  let groupsRequest = 0
-  let groupsPageActive = false
-  let groupsRefreshTimer: ReturnType<typeof setTimeout> | null = null
-  const refreshGroups = async () => {
-    const request = ++groupsRequest
-    groupsData.update((current) => ({ ...current, loading: true, error: undefined }))
-    try {
-      const response = await collaboration.groups.list()
-      if (request !== groupsRequest) return
-      groupsData.set({
-        ...response,
-        loading: false,
-        groups: response.groups.map((group: CollaborationGroup): GroupView => ({
-          id: group.id,
-          title: group.title,
-          ownerUserId: group.ownerUserId,
-          revision: group.revision,
-          members: group.members,
-          messages: group.messages.map((message) => ({ ...message, createdAt: String(message.createdAt), attachments: message.attachments ?? [] })),
-          tasks: group.tasks.map((task) => ({
-            id: task.id,
-            runId: task.runId ?? undefined,
-            title: task.title,
-            createdBy: task.createdBy === response.currentUserId ? "你" : task.createdBy,
-            assignedTo: task.assignedTo,
-            status: task.status,
-            canCancel: task.canCancel,
-            canResume: task.canResume,
-            contextAccess: task.contextAccess,
-            contextExpiresAt: task.contextExpiresAt == null ? undefined : String(task.contextExpiresAt),
-          })),
-        })),
-      })
-    } catch (error) {
-      if (request !== groupsRequest) return
-      groupsData.update((current) => ({ ...current, loading: false, error: error instanceof Error ? error.message : "群组加载失败" }))
-    }
-  }
-  const setGroupsError = (error: unknown) => {
-    groupsData.update((current) => ({ ...current, error: error instanceof Error ? error.message : "协作请求失败" }))
-  }
-  const createGroup = (input: { title: string; memberIds: string[] }) => {
-    void collaboration.groups.create({ ...input, idempotencyKey: uid() }).then(refreshGroups).catch(setGroupsError)
-  }
-  const sendGroupMessage = (groupId: string, body: string) => {
-    void collaboration.groups.messages.send(groupId, body, uid()).then(refreshGroups).catch(setGroupsError)
-  }
-  const createGroupAssignment = async (input: { groupId: string; title: string; recipientAgentId: string; previewId: string; idempotencyKey: string }) => {
-    try {
-      const result = await collaboration.assignments.create(input)
-      void refreshGroups()
-      return result
-    } catch (error) {
-      setGroupsError(error)
-      throw error
-    }
-  }
-  const cancelGroupAssignment = async (groupId: string, assignmentId: string) => {
-    try {
-      await collaboration.assignments.cancel({ groupId, assignmentId, idempotencyKey: cancellationIdempotencyKey(assignmentId) })
-      await refreshGroups()
-    } catch (error) {
-      setGroupsError(error)
-    }
-  }
-
-  effect(() => {
-    const active = page() === "groups" && props.visible()
-    const event = collaborationEvent()
-    if (!active) {
-      groupsPageActive = false
-      if (groupsRefreshTimer) clearTimeout(groupsRefreshTimer)
-      groupsRefreshTimer = null
-      return
-    }
-    if (!groupsPageActive) {
-      groupsPageActive = true
-      void refreshGroups()
-      return
-    }
-    if (event) {
-      if (groupsRefreshTimer) clearTimeout(groupsRefreshTimer)
-      groupsRefreshTimer = setTimeout(() => {
-        groupsRefreshTimer = null
-        void refreshGroups()
-      }, 120)
-    }
-  })
   let handledNavigation = 0
   effect(() => {
     const request = props.navigation?.()
@@ -158,16 +138,18 @@ export default function SidePanel(props: {
     <If when={props.visible()}>
       <View
         style={{
-          // 停靠 = 桌面 396 / 移动整行。
+          // 停靠 = 桌面可拖宽的列（默认 396，`pally.panel_width` 持久化）/ 移动整行。
+          // `position: "relative"` + 不设 `overflow` 是为了左缘那 8pt 手柄能跨越面板
+          // 边界（同左侧栏的做法）；页面的裁切由里面那层页面栈自己负责。
+          position: "relative",
           flexShrink: 0,
-          width: isDesk() ? 396 : "100%",
+          width: isDesk() ? width() : "100%",
           flex: isDesk() ? 0 : 1,
-          minWidth: isDesk() ? 396 : undefined,
+          minWidth: isDesk() ? MIN_PANEL_WIDTH : undefined,
           flexDirection: "column",
           backgroundColor: PANEL,
           borderLeftWidth: isDesk() ? 1 : 0,
           borderLeftColor: "rgba(0,0,0,0.06)",
-          overflow: "hidden",
         }}
       >
         {/* 头：返回（子页）+ 标题 + 关闭（条底不画分隔线）。 */}
@@ -232,74 +214,54 @@ export default function SidePanel(props: {
           <If when={page() === "comms"}>
             <CommsPage />
           </If>
-          <If when={page() === "groups"}>
-            <AssistantGroupsPage
-              data={() => groupsData()}
-              onRefresh={() => { void refreshGroups() }}
-              onCreateGroup={createGroup}
-              onSendMessage={sendGroupMessage}
-              onPreview={collaboration.context.preview}
-              onCreateAssignment={createGroupAssignment}
-              onCancel={cancelGroupAssignment}
-            />
-          </If>
 
           {/* 任务详情：铺满内容区的一层页面（返回回到来源页）。 */}
           <TaskDetailPage target={() => detail()} onClose={() => detail.set(null)} scrollbar={false} />
         </View>
 
-        {/* 底部图标：任务 / 记忆 / 应用 / 通讯 / 助理群组。 */}
-        <View
-          style={{
-            flexShrink: 0,
-            flexDirection: "row",
-            alignItems: "stretch",
-            gap: 4,
-            paddingHorizontal: 6,
-            paddingTop: 6,
-            paddingBottom: 8,
-            borderTopWidth: 1,
-            borderTopColor: "rgba(0,0,0,0.06)",
-            backgroundColor: PANEL,
-          }}
-        >
-          {PAGES.map((item) => (
-            <View
-              onPress={() => {
-                detail.set(null)
-                page.set(item.id)
-              }}
-              role="button"
-              accessibilityLabel={item.label}
-              style={{
-                flex: 1,
-                minWidth: 0,
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 3,
-                paddingVertical: 6,
-                borderRadius: 10,
-                backgroundColor: page() === item.id ? "rgba(0,0,0,0.05)" : "transparent",
-              }}
-            >
-              <Icons
-                name={item.icon}
-                size={19}
-                color={page() === item.id ? "#111" : "rgba(0,0,0,0.45)"}
-              />
-              <Text
-                style={{
-                  numberOfLines: 1,
-                  fontSize: 10.5,
-                  fontWeight: page() === item.id ? "600" : "500",
-                  color: page() === item.id ? "#111" : "rgba(0,0,0,0.5)",
-                }}
-              >
-                {item.label}
-              </Text>
-            </View>
-          ))}
+        {/* 底部入口：套件 Tabs 的纯图标档；选中段是白胶囊，任务需要处理时带红点。 */}
+        <View style={{ flexShrink: 0, paddingHorizontal: 10, paddingTop: 4, paddingBottom: 8, backgroundColor: PANEL }}>
+          <Tabs
+            tabs={TABS.map((item) => item.label)}
+            icons={TABS.map((item) => item.icon)}
+            badges={[false, () => (props.taskBadge?.() ?? 0) > 0, false, false, false]}
+            active={() => {
+              const index = TABS.findIndex((item) =>
+                item.id === "home" ? page() === null : page() === item.id,
+              )
+              return index < 0 ? 0 : index
+            }}
+            onChange={(index) => {
+              const item = TABS[index]
+              if (!item) return
+              detail.set(null)
+              page.set(item.id === "home" ? null : item.id)
+            }}
+            width="100%"
+            label="右侧工作面板"
+          />
         </View>
+
+        {/* 桌面端左边缘拖拽调宽手柄：与左侧栏的右缘手柄镜像（`right: -4, width: 8`）——
+            8pt 里 4pt 压在中间列上，正好骑在分隔线两侧。 */}
+        {isDesk() && (
+          <View
+            {...resizePan.panHandlers}
+            style={{
+              position: "absolute",
+              top: 0,
+              bottom: 0,
+              left: -4,
+              width: 8,
+              zIndex: 99,
+              cursor: "col-resize",
+              backgroundColor: isDragging() ? "rgba(0,0,0,0.12)" : "transparent",
+            }}
+            hoverStyle={{
+              backgroundColor: "rgba(0,0,0,0.06)",
+            }}
+          />
+        )}
       </View>
     </If>
   )
