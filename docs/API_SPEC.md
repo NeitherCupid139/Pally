@@ -494,7 +494,7 @@ CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息�
   "e2e_root": "<32 字节 hex>" } }
 ```
 
-- `e2e_root = HKDF-SHA256(ikm=实例密钥, salt=device_id, info="pally-e2e-v1")` 的 hex；只在换票响应（TLS 内）出现一次，不落库、不落日志。客户端与 agent 用它派生帧加密密钥——Relay 只见密文（`PRD.md` §6.2）。
+- `e2e_root = HKDF-SHA256(ikm=实例密钥, salt=device_id, info="pally-e2e-v1")` 的 hex；只在换票响应（TLS 内）及客户端加密的短期邀请 payload 中传输，D1 不存明文、不落日志。客户端与 agent 用它派生帧加密密钥——Relay 只见密文（`PRD.md` §6.2）。
 - 失败：`401 invalid_device_credentials`（不区分原因）。
 
 **云端 Relay 配对（`apps/server`，区别于上面的本机 IPC 路由）**：设备注册、列表和撤销要求 Better Auth Bearer 会话；所有者只从会话用户取得，D1 用 `devices.owner_id` 隔离。换票只接受非空 `owner_id` 的设备；迁移留下的旧无主行不自动认领，必须重新注册并配对。
