@@ -18,7 +18,7 @@ Rust + AppKit。主窗口嵌入 NSH（[https://nsh.dev/](https://nsh.dev/)）的
 2. **主窗口与菜单**（`src/main.rs`）：`1200×800` 的 `NSWindow`，标题 `Pally`，
    内容视图是 `AppView`（会话 / 任务 / 设置等低风险界面）。窗口位置/尺寸跨启动
    记忆（`setFrameAutosaveName`）。菜单栏由本壳自持：
-   `Pally`（关于 / 检查更新… / 退出）、`高风险`（审批… ⇧⌘A、密钥设置… ⌘,）、
+   `Pally`（关于 / 检查更新… / 退出）、`高风险`（审批… ⇧⌘A、密钥设置… ⌘,、配对 iPhone… ⇧⌘P）、
    `开发`（组件画廊… ⌥⌘G）、`编辑`、`窗口`。关窗不退出：App 驻留菜单栏。
 3. **能力授予**：`GRANTED` 是 `shared/host-capabilities.json` 的 `include_str!`，
    当前授予 `clipboard`（消息「复制」）与 `network.hosts`（`images.unsplash.com` /
@@ -34,7 +34,10 @@ Rust + AppKit。主窗口嵌入 NSH（[https://nsh.dev/](https://nsh.dev/)）的
    - 「密钥设置…」：`GET /v1/secret/status` 只显示「已配置 + 长度 + 后端」或
      「未配置」，永不回显明文；输入走 `NSSecureTextField`，保存发往
      `POST /v1/secret/set`，清除走 `secret.clear`（清除前再弹一次确认）。
-   - `approval.*` / `secret.set` / `secret.clear` 请求都带 `x-pally-native: 1`。
+   - 「配对 iPhone…」：宿主调用原生专用 `/v1/device/pair/start`，由 CLI 以账户会话注册设备并
+     创建 5 分钟有效的一次性邀请；宿主将 `pally://pair/...#...` 链接复制到剪贴板供手机粘贴，
+     fragment 中的解密密钥不会发送给 Relay。
+   - `approval.*` / `secret.set` / `secret.clear` / `device.pair.start` 请求都带 `x-pally-native: 1`。
 5. **IPC 客户端**（`src/ipc.rs`）：只连 `pally serve`。地址与 token 读
    `~/.pally/ipc.json`（CLI 启动时写入，0600）；本机 TCP 优先，连不上且
    `ipc.json` 配了 `relay: { base, agent_device_id, token }` 时回退

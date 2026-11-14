@@ -28,6 +28,7 @@ final class PallyBridgeComponent: NSObject, NshComponent {
     private var deliveredNotifications = Set<String>()
     private var deliveringNotifications = false
     private var notificationPrimed = false
+    private var collaborationSequence: Int64 = 0
 
     var view: UIView { container }
 
@@ -52,6 +53,14 @@ final class PallyBridgeComponent: NSObject, NshComponent {
     func command(_ name: String, _ args: Any?) {
         let args = args as? [String: Any]
         switch name {
+        case "collaboration.groups.list", "collaboration.groups.create", "collaboration.groups.get",
+             "collaboration.groups.messages.list", "collaboration.groups.messages.send",
+             "collaboration.assignments.list", "collaboration.assignments.create",
+             "collaboration.assignments.accept", "collaboration.assignments.decline",
+             "collaboration.assignments.delegate", "collaboration.assignments.cancel",
+             "collaboration.context.preview", "collaboration.events.list":
+            guard let args else { return }
+            collaborationRequest(name, args: args)
         case "createTask":
             guard let prompt = args?["prompt"] as? String,
                   !prompt.trimmingCharacters(in: .whitespaces).isEmpty
@@ -273,6 +282,20 @@ final class PallyBridgeComponent: NSObject, NshComponent {
                     self.ctx.emit("sessionCleared", json)
                 }
             }
+        case "resumeTask":
+            guard let taskId = args?["taskId"] as? String else { return }
+            IPCClient.shared.resumeTask(taskId) { [weak self] result in
+                guard let self else { return }
+                var payload: [String: Any] = ["ok": false, "id": taskId]
+                switch result {
+                case .failure(let e): payload["error"] = e.message
+                case .success: payload["ok"] = true
+                }
+                if let data = try? JSONSerialization.data(withJSONObject: payload),
+                   let json = String(data: data, encoding: .utf8) {
+                    self.ctx.emit("taskResumeResult", json)
+                }
+            }
         case "steerTask":
             guard let taskId = args?["taskId"] as? String else { return }
             IPCClient.shared.steerTask(taskId) { result in
@@ -407,7 +430,16 @@ final class PallyBridgeComponent: NSObject, NshComponent {
                 "skills.save": ("POST", "v1/skills/save"),
                 "skills.remove": ("POST", "v1/skills/remove"),
                 "skills.toggle": ("POST", "v1/skills/toggle"),
+                "agent.register": ("POST", "v1/agents/register"),
                 "memory.list": ("GET", "v1/memory/list"),
+                "memory.update": ("POST", "v1/memory/update"),
+                "memory.delete": ("POST", "v1/memory/delete"),
+                "memory.migrate": ("POST", "v1/memory/migrate"),
+                "permissions.devices": ("GET", "v1/device/list"),
+                "permissions.device.revoke": ("POST", "v1/device/revoke"),
+                "permissions.rules": ("GET", "v1/federation/rules"),
+                "permissions.rule.revoke": ("POST", "v1/federation/rule/revoke"),
+                "diagnostics.run": ("GET", "v1/diagnostics"),
                 "im.status": ("GET", "v1/im/status"),
                 "im.connect": ("POST", "v1/im/connect"),
                 "im.disconnect": ("POST", "v1/im/disconnect"),
@@ -421,7 +453,8 @@ final class PallyBridgeComponent: NSObject, NshComponent {
                 "asr.key.set": ("POST", "v1/asr/key/set"),
                 "asr.key.clear": ("POST", "v1/asr/key/clear"),
             ]
-            guard let (method, path) = mapping[op] else {
+            var route = mapping[op]
+            guard let (method, path) = route else {
                 emitSettings(["ok": false, "requestId": requestId, "error": "未知的设置操作：\(op)"])
                 return
             }
@@ -698,7 +731,72 @@ final class PallyBridgeComponent: NSObject, NshComponent {
         return Array(file.prefix(base.count)) == base
     }
 
+    private func pollCollaborationEvents() {
+        let path = "v1/collaboration/events?after=\(collaborationSequence)&limit=100"
+        IPCClient.shared.collaborationRequest(method: "GET", path: path, body: nil) { [weak self] result in
+            guard let self, case .success(let raw) = result, let events = raw as? [[String: Any]] else { return }
+            for event in events {
+                guard let sequence = (event["sequence"] as? NSNumber)?.int64Value,
+                      sequence > self.collaborationSequence else { continue }
+                self.emitJSON("collaborationEvent", event)
+                self.collaborationSequence = sequence
+            }
+        }
+    }
+
+    private func collaborationRequest(_ method: String, args: [String: Any]) {
+        let requestId = args["requestId"] as? String ?? ""
+        func segment(_ key: String) -> String? {
+            guard let value = args[key] as? String, !value.isEmpty, value.count <= 128,
+                  value.unicodeScalars.allSatisfy({ CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_" )).contains($0) })
+            else { return nil }
+            return value
+        }
+        let group = segment("groupId")
+        let assignment = segment("assignmentId")
+        let route: (String, String, [String: Any]?)?
+        func body(_ keys: [String]) -> [String: Any] {
+            var value: [String: Any] = ["schema_version": 3]
+            for key in keys { if let item = args[key] { value[key] = item } }
+            return value
+        }
+        switch method {
+        case "collaboration.groups.list": route = ("GET", "v1/collaboration/groups", nil)
+        case "collaboration.groups.create": route = ("POST", "v1/collaboration/groups", body(["title", "memberIds", "idempotencyKey"]))
+        case "collaboration.groups.get": route = group.map { ("GET", "v1/collaboration/groups/\($0)", nil) }
+        case "collaboration.groups.messages.list": route = group.map { ("GET", "v1/collaboration/groups/\($0)/messages", nil) }
+        case "collaboration.groups.messages.send": route = group.map { ("POST", "v1/collaboration/groups/\($0)/messages", body(["body", "attachmentIds", "idempotencyKey"])) }
+        case "collaboration.assignments.list": route = group.map { ("GET", "v1/collaboration/groups/\($0)/tasks", nil) }
+        case "collaboration.assignments.create": route = ("POST", "v1/collaboration/assignments", body(["groupId", "title", "recipientAgentId", "previewId", "idempotencyKey"]))
+        case "collaboration.assignments.accept", "collaboration.assignments.decline":
+            let suffix = method.hasSuffix("accept") ? "accept" : "decline"
+            route = assignment.map { ("POST", "v1/collaboration/assignments/\($0)/\(suffix)", body(["idempotencyKey"])) }
+        case "collaboration.assignments.delegate": route = assignment.map { ("POST", "v1/collaboration/assignments/\($0)/delegate", body(["groupId", "title", "recipientAgentId", "previewId", "idempotencyKey"])) }
+        case "collaboration.assignments.cancel": route = assignment.map { ("POST", "v1/collaboration/assignments/\($0)/cancel", body(["groupId", "idempotencyKey"])) }
+        case "collaboration.context.preview": route = group.map { _ in ("POST", "v1/collaboration/context/preview", body(["groupId", "recipientAgentId", "messageIds", "attachmentIds", "requestedActions"])) }
+        case "collaboration.events.list":
+            let after = max(0, (args["after"] as? NSNumber)?.int64Value ?? 0)
+            let limit = min(200, max(1, (args["limit"] as? NSNumber)?.intValue ?? 100))
+            var path = "v1/collaboration/events?after=\(after)&limit=\(limit)"
+            if let group { path += "&group_id=\(group)" }
+            route = ("GET", path, nil)
+        default: route = nil
+        }
+        guard let route else {
+            emitJSON("collaborationResult", ["requestId": requestId, "method": method, "ok": false, "code": "invalid_method", "retryable": false, "error": "invalid collaboration method or ID"])
+            return
+        }
+        IPCClient.shared.collaborationRequest(method: route.0, path: route.1, body: route.2) { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success(let data): self.emitJSON("collaborationResult", ["requestId": requestId, "method": method, "ok": true, "data": data])
+            case .failure(let error): self.emitJSON("collaborationResult", ["requestId": requestId, "method": method, "ok": false, "code": error.code ?? "network_failure", "retryable": error.retryable ?? true, "error": error.message])
+            }
+        }
+    }
+
     private func poll() {
+        pollCollaborationEvents()
         guard !polling else { return }
         polling = true
         // P1.12：启用健康连接时按节流间隔把 HRV 推给 CLI（内部自带节流）。

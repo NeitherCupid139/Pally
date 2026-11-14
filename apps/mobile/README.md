@@ -37,8 +37,9 @@ Swift + UIKit。主界面嵌入 NSH（[https://nsh.dev/](https://nsh.dev/)）的
      领取后设备密钥与 E2E 根保存在 Keychain，Relay base / agent 仅为路由信息。
      旧版手动连接配置仍可用。
    - `DevicePairingImporter`：向 HTTPS Relay 领取一次性邀请（5 分钟有效）；链接 fragment
-     中的解密密钥不发给服务器，D1 只保存加密 payload。设备密钥与 E2E 根用
-     `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` 存入 Keychain。
+     中的解密密钥不发给服务器，D1 只保存邀请 id 哈希、密文和必要元数据，不存解密密钥或
+     设备凭据明文。设备密钥与 E2E 根用 `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`
+     存入 Keychain。
    - `IPCClient`：设备凭据换取**短期连接票据**（`POST /v1/auth/ticket`，约 15 分钟，
      并发请求单飞换票）；票据只保存在内存。Relay 请求体与 `x-pally-token-enc` 中的
      票据均以 AES-GCM 端到端加密，本机 agent 解密后才把票据传给 CLI；新配对不分享
@@ -102,9 +103,9 @@ xcodebuild test -project Pally.xcodeproj -scheme Pally \
 - **只链 Release 版框架**：`project.yml` 只引用
   `Frameworks/NativeShell.xcframework`，`NativeShellDev.xcframework`（可连
   `nsh dev` 热更新）尚未接入。
-- **连接信息分级存储**：基址与 Relay 路由字段在 UserDefaults；设备密钥与旧版 Relay
-  token 在 Keychain；短期连接票据仅驻留内存。跨网访问通过 Relay，但新配对设备只发送
-  端到端加密的请求体和设备票据。
+- **连接信息分级存储**：Relay 基址与 agent 路由 id 在 UserDefaults；设备密钥、E2E 根与
+  旧版 Relay token 在 ThisDeviceOnly Keychain；短期连接票据仅驻留内存。跨网访问通过
+  Relay，新配对设备的请求体和设备票据均端到端加密。
 
 ## 边界（不得违反）
 

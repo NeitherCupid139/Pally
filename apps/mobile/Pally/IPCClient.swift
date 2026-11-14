@@ -8,7 +8,16 @@ import Foundation
 ///
 /// 原生专用接口（`approval.*` / `secret.set` / `secret.clear`）必须带
 /// `x-pally-native: 1`（P0.11：不对 TSX 模块开放）。
-struct IPCError: Error { let message: String }
+struct IPCError: Error {
+    let message: String
+    let code: String?
+    let retryable: Bool?
+    init(message: String, code: String? = nil, retryable: Bool? = nil) {
+        self.message = message
+        self.code = code
+        self.retryable = retryable
+    }
+}
 
 final class IPCClient {
     static let shared = IPCClient()
@@ -255,7 +264,9 @@ final class IPCClient {
                     return
                 }
                 completion(.failure(IPCError(
-                    message: "连不上 pally（先在电脑上 `pally serve`）：\(error.localizedDescription)"
+                    message: "连不上 pally（先在电脑上 `pally serve`）：\(error.localizedDescription)",
+                    code: path.contains("v1/collaboration/") ? "network_failure" : nil,
+                    retryable: path.contains("v1/collaboration/") ? true : nil
                 )))
                 return
             }
@@ -263,12 +274,22 @@ final class IPCClient {
                 let data,
                 let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
             else {
-                completion(.failure(IPCError(message: "响应不是 JSON")))
+                completion(.failure(IPCError(
+                    message: "响应不是 JSON",
+                    code: path.contains("v1/collaboration/") ? "network_failure" : nil,
+                    retryable: path.contains("v1/collaboration/") ? true : nil
+                )))
                 return
             }
             if (obj["status"] as? String) == "err" {
-                let msg = ((obj["error"] as? [String: Any])?["message"] as? String) ?? "未知错误"
-                completion(.failure(IPCError(message: msg)))
+                let apiError = (obj["error"] as? [String: Any]) ?? [:]
+                let msg = (apiError["message"] as? String) ?? "未知错误"
+                let collaboration = path.contains("v1/collaboration/")
+                completion(.failure(IPCError(
+                    message: msg,
+                    code: collaboration ? apiError["code"] as? String : nil,
+                    retryable: collaboration ? apiError["retryable"] as? Bool : nil
+                )))
                 return
             }
             completion(.success(obj))
@@ -353,11 +374,19 @@ final class IPCClient {
         }
         URLSession.shared.dataTask(with: req) { data, response, error in
             if let error {
-                completion(.failure(IPCError(message: "Relay 请求失败：\(error.localizedDescription)")))
+                completion(.failure(IPCError(
+                    message: "Relay 请求失败：\(error.localizedDescription)",
+                    code: path.contains("v1/collaboration/") ? "network_failure" : nil,
+                    retryable: path.contains("v1/collaboration/") ? true : nil
+                )))
                 return
             }
             guard let data else {
-                completion(.failure(IPCError(message: "Relay 响应为空")))
+                completion(.failure(IPCError(
+                    message: "Relay 响应为空",
+                    code: path.contains("v1/collaboration/") ? "network_failure" : nil,
+                    retryable: path.contains("v1/collaboration/") ? true : nil
+                )))
                 return
             }
             var responseBody = data
@@ -369,18 +398,32 @@ final class IPCClient {
                       let plaintext = try? AES.GCM.open(
                         box, using: e2eKey, authenticating: Data(suffix.utf8)
                       ) else {
-                    completion(.failure(IPCError(message: "Relay 响应无法验证或解密")))
+                completion(.failure(IPCError(
+                    message: "Relay 响应无法验证或解密",
+                    code: path.contains("v1/collaboration/") ? "network_failure" : nil,
+                    retryable: path.contains("v1/collaboration/") ? true : nil
+                )))
                     return
                 }
                 responseBody = plaintext
             }
             guard let obj = (try? JSONSerialization.jsonObject(with: responseBody)) as? [String: Any] else {
-                completion(.failure(IPCError(message: "Relay 响应不是 JSON")))
+                completion(.failure(IPCError(
+                    message: "Relay 响应不是 JSON",
+                    code: path.contains("v1/collaboration/") ? "network_failure" : nil,
+                    retryable: path.contains("v1/collaboration/") ? true : nil
+                )))
                 return
             }
             if (obj["status"] as? String) == "err" {
-                let msg = ((obj["error"] as? [String: Any])?["message"] as? String) ?? "未知错误"
-                completion(.failure(IPCError(message: msg)))
+                let apiError = (obj["error"] as? [String: Any]) ?? [:]
+                let msg = (apiError["message"] as? String) ?? "未知错误"
+                let collaboration = path.contains("v1/collaboration/")
+                completion(.failure(IPCError(
+                    message: msg,
+                    code: collaboration ? apiError["code"] as? String : nil,
+                    retryable: collaboration ? apiError["retryable"] as? Bool : nil
+                )))
                 return
             }
             completion(.success(obj))
@@ -570,6 +613,26 @@ final class IPCClient {
 
     // ---------- P0.9 联调：宿主桥的数据面 ----------
 
+    /// 仅供 PallyBridgeComponent 的显式 method whitelist 使用；不向 TSX 暴露任意 URL。
+    func collaborationRequest(
+        method: String,
+        path: String,
+        body: [String: Any]?,
+        completion: @escaping (Result<Any, IPCError>) -> Void
+    ) {
+        request(method, path, body: body, nativeOnly: true) { result in
+            switch result {
+            case .failure(let error):
+                if error.code == nil {
+                    completion(.failure(IPCError(message: error.message, code: "network_failure", retryable: true)))
+                } else {
+                    completion(.failure(error))
+                }
+            case .success(let object): completion(.success(object["data"] ?? NSNull()))
+            }
+        }
+    }
+
     func taskList(completion: @escaping (Result<[[String: Any]], IPCError>) -> Void) {
         request("GET", "v1/task/list", nativeOnly: false) { result in
             switch result {
@@ -648,6 +711,22 @@ final class IPCClient {
             "task_id": taskId,
         ]
         request("POST", "v1/task/session/clear", body: body, nativeOnly: false) { result in
+            switch result {
+            case .failure(let e): completion(.failure(e))
+            case .success: completion(.success(()))
+            }
+        }
+    }
+
+    /// 显式恢复被中断或由 CLI 标记为可安全续跑的任务。资格由 CLI 校验。
+    func resumeTask(_ taskId: String, completion: @escaping (Result<Void, IPCError>) -> Void) {
+        let body: [String: Any] = [
+            "schema_version": 2,
+            "idempotency_key": "resume-task-\(taskId)-\(nowMs())",
+            "client": "ios-bridge",
+            "task_id": taskId,
+        ]
+        request("POST", "v1/task/resume", body: body, nativeOnly: false) { result in
             switch result {
             case .failure(let e): completion(.failure(e))
             case .success: completion(.success(()))
@@ -1046,7 +1125,7 @@ final class IPCClient {
     /// 快照（任务 + 待审批）的 JSON 字符串——宿主桥 `emit("snapshot", …)` 的载荷。
     /// 任一请求失败都返回失败；CLI 未运行时轮询方静默跳过。
     func snapshot(completion: @escaping (Result<String, IPCError>) -> Void) {
-        // 与桌面桥**同形**：十三段（tasks / approvals / suggestions /
+        // 与桌面桥**同形**：十四段（tasks / task_inbox / approvals / suggestions /
         // federation_inbox / federation_peers / mail / reminders / calendar / resources /
         // deliverables / account / connectors / notifications）。
         // 前两段失败即整份失败（界面数据源坏了要报）；其余为可选增强，
@@ -1058,6 +1137,7 @@ final class IPCClient {
         var requiredFailure: IPCError?
         var optional: [String: Any] = [:]
         let optionalPaths: [(String, String)] = [
+            ("task_inbox", "v1/task/inbox"),
             ("suggestions", "v1/suggest/list?limit=20"),
             ("federation_inbox", "v1/federation/inbox?limit=20"),
             ("federation_peers", "v1/federation/peers"),

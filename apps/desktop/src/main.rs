@@ -2,8 +2,8 @@
 //!
 //! 只做这几件事，零业务逻辑（`ARCHITECTURE.md` §2）：
 //! 启动窗口 → 嵌入 `AppView` → 授予最小能力集 → 加载随包内置的首方模块；
-//! 另以**宿主原生界面**提供高风险入口（P0.11）：菜单「审批…」与「密钥设置…」
-//! 走 `panels.rs`（原生 NSAlert + 安全输入），不经 TSX 沙箱。
+//! 另以**宿主原生界面**提供高风险与设备管理入口（P0.11）：审批、密钥设置、手机配对
+//! 都走 `panels.rs`，不经 TSX 沙箱。
 //!
 //! **宿主原生组件已全部撤销**（2026-10-27 人工指示）：`PallyBridge`（CLI 数据桥）、
 //! 玻璃 / 外壳控件（`PallyGlass*` / `PallyNativeSwitch` / `PallySearchField` …）、
@@ -77,7 +77,7 @@ const GRANTED: &str = include_str!("../../../shared/host-capabilities.json");
 const DEFAULT_DEV_URL: &str = "ws://127.0.0.1:8790/ws";
 
 define_class!(
-    /// 宿主委托：接管应用生命周期 + 两个原生高风险界面入口（P0.11）。
+    /// 宿主委托：接管应用生命周期与原生审批、密钥、设备配对入口（P0.11）。
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "PallyHostDelegate"]
@@ -422,7 +422,7 @@ fn dev_url() -> Option<String> {
     Some(trimmed.to_owned())
 }
 
-/// 菜单栏：应用菜单（About / Quit）+ **高风险**（审批 / 密钥设置，原生入口）
+/// 菜单栏：应用菜单（About / Quit）+ **高风险**（审批 / 密钥设置 / iPhone 配对，原生入口）
 /// + Edit（原生 accessory 输入框的剪贴板动作走响应链）+ Window。
 fn build_menu(mtm: MainThreadMarker, delegate: &HostDelegate) -> Retained<NSMenu> {
     let bar = NSMenu::new(mtm);
@@ -457,7 +457,7 @@ fn build_menu(mtm: MainThreadMarker, delegate: &HostDelegate) -> Retained<NSMenu
         None,
     );
 
-    // P0.11：原生高风险界面入口。`approval.*` / `secret.*` 只由这里发起，
+    // P0.11：原生高风险界面入口。`approval.*` / `secret.*` / `device.pair.*` 只由这里发起，
     // 永不经 TSX 沙箱；模块侧既无 loopback 网络，也不得携带 x-pally-native。
     let high_risk = submenu(&bar, mtm, "高风险");
     let approvals = unsafe_item(

@@ -7,7 +7,7 @@
 //! 原生专用接口（`approval.*` / `secret.set` / `secret.clear`）必须带
 //! `x-pally-native: 1`（P0.11：这些接口不对 TSX 模块开放）。
 
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -58,6 +58,404 @@ impl Endpoint {
         })
     }
 }
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatStreamStartReceipt {
+    pub request_id: String,
+    pub task_id: String,
+    pub bot_id: String,
+    pub session_id: String,
+    pub source_message_id: String,
+    pub stream_id: String,
+    pub after_seq: u64,
+}
+
+impl ChatStreamStartReceipt {
+    pub fn parse(value: &serde_json::Value) -> Result<Self, String> {
+        let id = |key: &str| -> Result<String, String> {
+            let value = value[key]
+                .as_str()
+                .ok_or_else(|| format!("stream receipt 缺少 {key}"))?;
+            validate_id(value, key)?;
+            Ok(value.to_string())
+        };
+        let receipt = Self {
+            request_id: id("requestId")?,
+            task_id: id("taskId")?,
+            bot_id: id("botId")?,
+            session_id: id("sessionId")?,
+            source_message_id: id("sourceMessageId")?,
+            stream_id: id("streamId")?,
+            after_seq: value["afterSeq"]
+                .as_u64()
+                .ok_or("stream receipt 缺少有效 afterSeq")?,
+        };
+        validate_source_message_id(&receipt.source_message_id)?;
+        if receipt.task_id != receipt.session_id {
+            return Err("stream receipt 的 taskId 与 sessionId 不一致".into());
+        }
+        if receipt.request_id == receipt.stream_id
+            || receipt.request_id == receipt.source_message_id
+        {
+            return Err("stream receipt 的 requestId 必须独立于 stream/source id".into());
+        }
+        if receipt.after_seq != 0 {
+            return Err("新建 stream 的 afterSeq 必须为 0".into());
+        }
+        Ok(receipt)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChatStreamFrame {
+    pub task_id: String,
+    pub bot_id: String,
+    pub session_id: String,
+    pub source_message_id: String,
+    pub stream_id: String,
+    pub seq: u64,
+    pub kind: String,
+    pub value: serde_json::Value,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SseMessage {
+    pub id: Option<String>,
+    pub event: Option<String>,
+    pub data: String,
+}
+
+#[derive(Default)]
+pub struct SseParser {
+    id: Option<String>,
+    event: Option<String>,
+    data: Vec<String>,
+}
+
+impl SseParser {
+    pub fn push_line(&mut self, line: &str) -> Option<SseMessage> {
+        let line = line.strip_suffix('\n').unwrap_or(line);
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        if line.is_empty() {
+            return self.take_message();
+        }
+        if line.starts_with(':') {
+            return None;
+        }
+        let (field, value) = line.split_once(':').unwrap_or((line, ""));
+        let value = value.strip_prefix(' ').unwrap_or(value).to_string();
+        match field {
+            "id" if !value.contains('\0') => self.id = Some(value),
+            "event" => self.event = Some(value),
+            "data" => self.data.push(value),
+            _ => {}
+        }
+        None
+    }
+
+    pub fn finish(&mut self) -> Option<SseMessage> {
+        self.take_message()
+    }
+
+    fn take_message(&mut self) -> Option<SseMessage> {
+        if self.data.is_empty() {
+            self.id = None;
+            self.event = None;
+            return None;
+        }
+        let message = SseMessage {
+            id: self.id.take(),
+            event: self.event.take(),
+            data: self.data.join("\n"),
+        };
+        self.data.clear();
+        Some(message)
+    }
+}
+
+pub fn validate_id(value: &str, name: &str) -> Result<(), String> {
+    if value.is_empty()
+        || value.len() > 128
+        || !value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return Err(format!("{name} 不是合法标识符"));
+    }
+    Ok(())
+}
+
+fn validate_source_message_id(value: &str) -> Result<(), String> {
+    if value.parse::<i64>().ok().filter(|seq| *seq > 0).is_none() {
+        return Err("sourceMessageId 必须是正数十进制 feed 序号".into());
+    }
+    Ok(())
+}
+
+fn validate_a2ui_envelope(value: &serde_json::Value, keys: &[&str]) -> Result<(), String> {
+    let object = value.as_object().ok_or("A2UI envelope 必须是对象")?;
+    if object.get("version").and_then(serde_json::Value::as_str) != Some("1.0") {
+        return Err("A2UI envelope version 必须为 1.0".into());
+    }
+    let count = keys.iter().filter(|key| object.contains_key(**key)).count();
+    if count != 1 || object.len() != 2 {
+        return Err("A2UI envelope 必须只含 version 与一个官方消息字段".into());
+    }
+    Ok(())
+}
+
+impl ChatStreamFrame {
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        let value: serde_json::Value =
+            serde_json::from_str(raw).map_err(|e| format!("chat stream frame 不是 JSON：{e}"))?;
+        let id = |key: &str| -> Result<String, String> {
+            let value = value[key]
+                .as_str()
+                .ok_or_else(|| format!("stream frame 缺少 {key}"))?;
+            validate_id(value, key)?;
+            Ok(value.to_string())
+        };
+        let kind = value["type"]
+            .as_str()
+            .ok_or("stream frame 缺少 type")?
+            .to_string();
+        let seq = value["seq"]
+            .as_u64()
+            .filter(|n| *n > 0)
+            .ok_or("stream frame seq 必须从 1 起")?;
+        let task_id = id("taskId")?;
+        let session_id = id("sessionId")?;
+        let source_message_id = id("sourceMessageId")?;
+        validate_source_message_id(&source_message_id)?;
+        if task_id != session_id {
+            return Err("stream frame 的 taskId 与 sessionId 不一致".into());
+        }
+        match kind.as_str() {
+            "text_delta"
+                if value["text"].is_string()
+                    && value["envelope"].is_null()
+                    && value["error"].is_null() => {}
+            "a2ui" if value["text"].is_null() && value["error"].is_null() => {
+                validate_a2ui_envelope(
+                    &value["envelope"],
+                    &[
+                        "createSurface",
+                        "updateComponents",
+                        "updateDataModel",
+                        "deleteSurface",
+                        "callRendererFunction",
+                        "agentFunctionResponse",
+                    ],
+                )?;
+            }
+            "complete"
+                if value["text"].is_null()
+                    && value["envelope"].is_null()
+                    && value["error"].is_null() => {}
+            "error" if value["text"].is_null() && value["envelope"].is_null() => {
+                let error = value["error"]
+                    .as_object()
+                    .ok_or("error frame 缺少 error 对象")?;
+                if !error.get("code").is_some_and(serde_json::Value::is_string)
+                    || !error
+                        .get("message")
+                        .is_some_and(serde_json::Value::is_string)
+                    || !error
+                        .get("retryable")
+                        .is_some_and(serde_json::Value::is_boolean)
+                {
+                    return Err("error frame 字段不完整".into());
+                }
+            }
+            "text_delta" | "a2ui" | "complete" | "error" => {
+                return Err(format!("stream frame {kind} payload 不符合 tagged union"));
+            }
+            _ => return Err(format!("未知 chat stream frame type：{kind}")),
+        }
+        Ok(Self {
+            task_id,
+            bot_id: id("botId")?,
+            session_id,
+            source_message_id,
+            stream_id: id("streamId")?,
+            seq,
+            kind,
+            value,
+        })
+    }
+}
+
+pub fn validate_renderer_event(value: &serde_json::Value) -> Result<(), String> {
+    validate_a2ui_envelope(
+        value,
+        &[
+            "action",
+            "callAgentFunction",
+            "rendererFunctionResponse",
+            "error",
+        ],
+    )
+}
+
+/// Builds the only host route for raw official renderer-to-agent A2UI events.
+/// The WebView cannot choose a URL or claim native user activation.
+pub fn build_a2ui_renderer_event(
+    args: &serde_json::Value,
+) -> Result<(String, serde_json::Value), String> {
+    let id = |key: &str| -> Result<String, String> {
+        let value = args[key]
+            .as_str()
+            .ok_or_else(|| format!("A2UI renderer event 缺少 {key}"))?;
+        validate_id(value, key)?;
+        Ok(value.to_string())
+    };
+    let task_id = id("taskId")?;
+    let session_id = id("sessionId")?;
+    let source_message_id = id("sourceMessageId")?;
+    let stream_id = id("streamId")?;
+    let event_id = id("eventId")?;
+    if task_id != session_id {
+        return Err("A2UI renderer event 的 taskId 与 sessionId 不一致".into());
+    }
+    validate_source_message_id(&source_message_id)?;
+    let event = args
+        .get("event")
+        .cloned()
+        .ok_or("A2UI renderer event 缺少 event")?;
+    validate_renderer_event(&event)?;
+
+    let mut body = serde_json::json!({
+        "taskId": task_id,
+        "sessionId": session_id,
+        "sourceMessageId": source_message_id,
+        "streamId": stream_id,
+        "eventId": event_id,
+        "event": event,
+        "userActivation": false,
+    });
+    if let Some(model) = args.get("a2uiRendererDataModel") {
+        let object = model
+            .as_object()
+            .ok_or("a2uiRendererDataModel 必须是对象")?;
+        if object.len() != 2
+            || object.get("version").and_then(serde_json::Value::as_str) != Some("1.0")
+            || !object
+                .get("surfaces")
+                .is_some_and(serde_json::Value::is_object)
+        {
+            return Err("a2uiRendererDataModel 必须是 v1.0 的 {version, surfaces}".into());
+        }
+        body["a2uiRendererDataModel"] = model.clone();
+    }
+    let path = format!("/v1/a2ui/sessions/{session_id}/events");
+    Ok((path, body))
+}
+
+/// 读取一段 SSE 连接；调用方在断线后用最后一个 seq 重连补拉。
+pub fn stream_sse<F>(
+    ep: &Endpoint,
+    path: &str,
+    native_only: bool,
+    mut on_message: F,
+) -> Result<(), String>
+where
+    F: FnMut(SseMessage) -> bool,
+{
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(5))
+        .timeout_read(Duration::from_secs(30))
+        .build();
+    let local_url = format!("http://{}{}", ep.addr, path);
+    let response = match open_sse(&agent, &local_url, &ep.token, None, native_only) {
+        Ok(response) => response,
+        Err(OpenSseError::Transport(local_error)) => {
+            let Some(relay) = &ep.relay else {
+                return Err(local_error);
+            };
+            let url = relay_url(&relay.base, &relay.agent_device_id, path);
+            open_sse(
+                &agent,
+                &url,
+                &relay.token,
+                Some(&relay.agent_device_id),
+                native_only,
+            )
+            .map_err(|error| match error {
+                OpenSseError::Transport(message) | OpenSseError::Response(message) => message,
+            })?
+        }
+        Err(OpenSseError::Response(message)) => return Err(message),
+    };
+    let mut reader = BufReader::new(response.into_reader());
+    let mut parser = SseParser::default();
+    let mut line = String::new();
+    loop {
+        line.clear();
+        match reader.read_line(&mut line) {
+            Ok(0) => break,
+            Ok(_) => {
+                if let Some(message) = parser.push_line(&line) {
+                    if !on_message(message) {
+                        return Ok(());
+                    }
+                }
+            }
+            Err(error) => return Err(format!("SSE 响应读取失败：{error}")),
+        }
+    }
+    if let Some(message) = parser.finish() {
+        let _ = on_message(message);
+    }
+    Ok(())
+}
+
+enum OpenSseError {
+    Transport(String),
+    Response(String),
+}
+
+fn open_sse(
+    agent: &ureq::Agent,
+    url: &str,
+    token: &str,
+    device_id: Option<&str>,
+    native_only: bool,
+) -> Result<ureq::Response, OpenSseError> {
+    let mut request = agent
+        .get(url)
+        .set("accept", "text/event-stream")
+        .set("x-pally-token", token);
+    if let Some(device_id) = device_id {
+        request = request.set("x-pally-device", device_id);
+    }
+    if native_only {
+        request = request.set("x-pally-native", "1");
+    }
+    let response = match request.call() {
+        Ok(response) => response,
+        Err(ureq::Error::Status(_, response)) => {
+            let status = response.status();
+            let body = response.into_string().unwrap_or_default();
+            return Err(OpenSseError::Response(format!("SSE HTTP {status}: {body}")));
+        }
+        Err(error) => return Err(OpenSseError::Transport(format!("SSE 请求失败：{error}"))),
+    };
+    if !(200..300).contains(&response.status()) {
+        return Err(OpenSseError::Response(format!(
+            "SSE HTTP {}",
+            response.status()
+        )));
+    }
+    if !response
+        .header("content-type")
+        .is_some_and(|value| value.to_ascii_lowercase().starts_with("text/event-stream"))
+    {
+        return Err(OpenSseError::Response(
+            "SSE 响应 Content-Type 不正确".into(),
+        ));
+    }
+    Ok(response)
+}
+
 /// 发一次 IPC 请求，返回响应 JSON（`ApiResponse` 信封原样交回）。
 ///
 /// `native_only = true` 的调用带 `x-pally-native: 1`——只有宿主原生界面
@@ -128,6 +526,9 @@ pub fn request_with_timeout(
     let v: serde_json::Value = serde_json::from_str(payload.trim())
         .map_err(|e| format!("响应不是 JSON：{e}（前 200 字节：{:.200}）", payload.trim()))?;
     if v["status"] == "err" {
+        if path.starts_with("/v1/collaboration/") {
+            return Err(format!("PALLY_COLLAB_API_ERROR:{}", v["error"].to_string()));
+        }
         return Err(v["error"]["message"]
             .as_str()
             .unwrap_or("未知错误（native_only？）")
@@ -157,17 +558,33 @@ fn request_relay(
     } else {
         req
     };
-    let resp = match body {
+    let resp = match match body {
         Some(b) => req
             .set("content-type", "application/json")
             .send_string(&b.to_string()),
         None => req.call(),
-    }
-    .map_err(|e| format!("Relay 请求失败：{e}"))?;
+    } {
+        Ok(response) => response,
+        // ureq 2 returns non-2xx responses as Status; the body still contains the
+        // API envelope and must not be mistaken for a transport failure.
+        Err(ureq::Error::Status(_, response)) => response,
+        Err(error) => return Err(format!("Relay 请求失败：{error}")),
+    };
     let text = resp
         .into_string()
         .map_err(|e| format!("Relay 响应读取失败：{e}"))?;
-    serde_json::from_str(&text).map_err(|e| format!("Relay 响应不是 JSON：{e}"))
+    let value: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|e| format!("Relay 响应不是 JSON：{e}"))?;
+    if value["status"] == "err" {
+        if path.starts_with("/v1/collaboration/") {
+            return Err(format!("PALLY_COLLAB_API_ERROR:{}", value["error"].to_string()));
+        }
+        return Err(value["error"]["message"]
+            .as_str()
+            .unwrap_or("未知错误（native_only？）")
+            .to_string());
+    }
+    Ok(value)
 }
 
 /// 拼 Relay 数据面 URL：`{base}/c/{agent}{path}`。
@@ -251,6 +668,127 @@ mod url_tests {
             seen.contains("x-pally-native: 1"),
             "native 头要透传：{seen}"
         );
+    }
+
+    #[test]
+    fn sse_parser_keeps_frame_id_event_and_data() {
+        let mut parser = super::SseParser::default();
+        assert!(parser.push_line("id: stream-1:1").is_none());
+        assert!(parser.push_line("event: chat.stream.frame").is_none());
+        assert!(parser
+            .push_line("data: {\"type\":\"text_delta\"}")
+            .is_none());
+        let frame = parser
+            .push_line("")
+            .expect("blank line terminates SSE frame");
+        assert_eq!(frame.id.as_deref(), Some("stream-1:1"));
+        assert_eq!(frame.event.as_deref(), Some("chat.stream.frame"));
+        assert_eq!(frame.data, "{\"type\":\"text_delta\"}");
+    }
+
+    #[test]
+    fn stream_receipt_and_frame_use_task_scoped_identity() {
+        let receipt = super::ChatStreamStartReceipt::parse(&serde_json::json!({
+            "requestId": "req-1",
+            "taskId": "task-1",
+            "botId": "bot-1",
+            "sessionId": "task-1",
+            "sourceMessageId": "42",
+            "streamId": "stream-1",
+            "afterSeq": 0,
+        }))
+        .expect("valid start receipt");
+        assert_eq!(receipt.request_id, "req-1");
+        assert_eq!(receipt.task_id, "task-1");
+        assert_eq!(receipt.session_id, "task-1");
+        assert!(super::ChatStreamStartReceipt::parse(&serde_json::json!({
+            "requestId": "req-1",
+            "taskId": "task-1",
+            "botId": "bot-1",
+            "sessionId": "other-task",
+            "sourceMessageId": "42",
+            "streamId": "stream-1",
+            "afterSeq": 0,
+        }))
+        .is_err());
+
+        let raw = serde_json::json!({
+            "taskId": "task-1",
+            "botId": "bot-1",
+            "sessionId": "task-1",
+            "sourceMessageId": "42",
+            "streamId": "stream-1",
+            "seq": 1,
+            "type": "text_delta",
+            "text": "hello",
+        })
+        .to_string();
+        let frame = super::ChatStreamFrame::parse(&raw).expect("valid stream frame");
+        assert_eq!(frame.task_id, "task-1");
+        assert_eq!(frame.seq, 1);
+        let bad_source = raw.replace("\"42\"", "\"feed-42\"");
+        assert!(super::ChatStreamFrame::parse(&bad_source).is_err());
+    }
+
+    #[test]
+    fn renderer_event_builder_pins_cli_route_and_never_claims_user_activation() {
+        let args = serde_json::json!({
+            "taskId": "task-1",
+            "sessionId": "task-1",
+            "sourceMessageId": "42",
+            "streamId": "stream-1",
+            "eventId": "event-1",
+            "event": { "version": "1.0", "action": {} },
+            "userActivation": true,
+            "a2uiRendererDataModel": { "version": "1.0", "surfaces": { "s1": {} } },
+        });
+        let (path, body) = super::build_a2ui_renderer_event(&args).expect("valid renderer event");
+        assert_eq!(path, "/v1/a2ui/sessions/task-1/events");
+        assert_eq!(body["taskId"], "task-1");
+        assert_eq!(body["eventId"], "event-1");
+        assert_eq!(body["event"], args["event"]);
+        assert_eq!(body["userActivation"], false);
+        let refusal = serde_json::json!({
+            "taskId": "task-1",
+            "sessionId": "task-1",
+            "sourceMessageId": "42",
+            "streamId": "stream-1",
+            "eventId": "event-2",
+            "event": {
+                "version": "1.0",
+                "rendererFunctionResponse": {
+                    "functionCallId": "call-1",
+                    "error": {
+                        "code": "INVALID_FUNCTION_CALL",
+                        "message": "Function 'openUrl' requires user activation context to execute."
+                    }
+                }
+            }
+        });
+        let (_, refusal_body) =
+            super::build_a2ui_renderer_event(&refusal).expect("official function refusal envelope");
+        assert_eq!(
+            refusal_body["event"]["rendererFunctionResponse"]["functionCallId"],
+            "call-1"
+        );
+        assert_eq!(
+            refusal_body["event"]["rendererFunctionResponse"]["error"]["code"],
+            "INVALID_FUNCTION_CALL"
+        );
+        assert_eq!(
+            refusal_body["event"]["rendererFunctionResponse"]["error"]["message"],
+            "Function 'openUrl' requires user activation context to execute."
+        );
+        assert_eq!(refusal_body["userActivation"], false);
+        assert!(super::build_a2ui_renderer_event(&serde_json::json!({
+            "taskId": "task-1",
+            "sessionId": "task-2",
+            "sourceMessageId": "42",
+            "streamId": "stream-1",
+            "eventId": "event-1",
+            "event": { "version": "1.0", "action": {} },
+        }))
+        .is_err());
     }
 
     #[test]

@@ -4,8 +4,8 @@
 //!   快照变化时 `emit("snapshot", JSON 字符串)`；无变化但探测成功时发
 //!   `emit("heartbeat", …)`，让模块区分「空闲」与「掉线」。
 //! - **模块 → 宿主**：`ref.command(...)`（主线程到达）：
-//!   - `chatSend {prompt, botId}` → 后台 `POST /v1/chat/send`（双 Agent 主 Bot，
-//!     ADR-0033），响应里的即时回复经 `emit("chatMessages", …)` 回模块；
+//!   - `chatSend {prompt, botId}` → 后台 `POST /v1/chat/send/stream`，真实 SSE
+//!     帧经 `emit("chat.stream.frame", …)` 回模块；A2UI renderer event 只转发到 CLI。
 //!   - `createTask {prompt, botId, mode}` → 后台 `POST /v1/task/chat`；
 //!   - `decideApproval {id, approved, secondFactor?}` → 后台 `POST /v1/approval/decide`
 //!     （2026-11-11：确认由应用内 Kit 审批弹窗采集，宿主只转发意图；
@@ -53,6 +53,7 @@ pub fn register(components: &nsh_platform_macos::Components) {
             let login_gen = Arc::new(AtomicU64::new(0));
             let login_url = Arc::new(std::sync::Mutex::new(None::<String>));
             spawn_poll(ctx.clone(), Arc::clone(&stop));
+            spawn_collaboration_poll(ctx.clone(), Arc::clone(&stop));
             spawn_browser_poll(ctx.clone(), Arc::clone(&stop));
             Box::new(PallyBridge {
                 ctx,
@@ -115,6 +116,15 @@ impl NativeComponent for PallyBridge {
 
     fn command(&mut self, name: &str, args: &serde_json::Value) {
         match name {
+            "collaboration.groups.list" | "collaboration.groups.create" | "collaboration.groups.get"
+            | "collaboration.groups.messages.list" | "collaboration.groups.messages.send"
+            | "collaboration.assignments.list" | "collaboration.assignments.create"
+            | "collaboration.assignments.accept" | "collaboration.assignments.decline"
+            | "collaboration.assignments.cancel" | "collaboration.assignments.delegate"
+            | "collaboration.context.preview" | "collaboration.events.list" => {
+                let method=name.to_string(); let args=args.clone(); let ctx=self.ctx.clone();
+                std::thread::spawn(move || collaboration_request(ctx,&method,&args));
+            }
             "connectorConnect" | "connectorDisconnect" => {
                 let path = if name == "connectorConnect" {
                     "/v1/connector/connect"
@@ -286,17 +296,13 @@ impl NativeComponent for PallyBridge {
                     return;
                 }
                 let bot_id = args["botId"].as_str().map(str::to_string);
-                // 该助理绑定的模型 Profile（缺省 None = 全局默认）。只透传。
                 let model_profile = args["modelProfile"].as_str().map(str::to_string);
-                // chat.send 的派发判定（归类 / 建任务）在 CLI；标题只给新建兜底。
                 let title = bot_id.as_ref().map(|bid| format!("bot:{bid}:{prompt}"));
                 let idempotency_key = format!(
                     "bridge-chat:{:x}",
                     stable_hash(&format!("{}:{}", bot_id.as_deref().unwrap_or(""), prompt))
                 );
                 let ctx = self.ctx.clone();
-                // 阻塞 IPC 不进主线程。chat.send 服务端至多等 8s 首条回复，
-                // 加归类 / 建任务的开销，给 20s 读超时（默认 10s 不够）。
                 std::thread::spawn(move || {
                     let Ok(ep) = ipc::Endpoint::discover() else {
                         eprintln!("pally: CLI 未运行（先 `pally serve`），消息未发送");
@@ -332,6 +338,79 @@ impl NativeComponent for PallyBridge {
                     }
                 });
             }
+            "chatSendStream" => {
+                let Some(request_id) = args["requestId"].as_str().map(str::to_string) else {
+                    return;
+                };
+                if let Err(error) = ipc::validate_id(&request_id, "requestId") {
+                    eprintln!("pally: 忽略无效 chatSendStream requestId：{error}");
+                    return;
+                }
+                let Some(prompt) = args["prompt"].as_str().map(str::to_string) else {
+                    emit_chat_stream_start_failed(&self.ctx, &request_id);
+                    return;
+                };
+                if prompt.trim().is_empty() {
+                    emit_chat_stream_start_failed(&self.ctx, &request_id);
+                    return;
+                }
+                let bot_id = args["botId"].as_str().map(str::to_string);
+                let model_profile = args["modelProfile"].as_str().map(str::to_string);
+                let title = bot_id.as_ref().map(|bid| format!("bot:{bid}:{prompt}"));
+                let ctx = self.ctx.clone();
+                let stop = Arc::clone(&self.stop);
+                std::thread::spawn(move || {
+                    run_chat_stream(ctx, stop, request_id, prompt, bot_id, model_profile, title);
+                });
+            }
+            "a2ui.renderer.event" => {
+                let (path, body) = match ipc::build_a2ui_renderer_event(args) {
+                    Ok(request) => request,
+                    Err(error) => {
+                        eprintln!("pally: 忽略无效 A2UI renderer event：{error}");
+                        return;
+                    }
+                };
+                let ctx = self.ctx.clone();
+                let stop = Arc::clone(&self.stop);
+                std::thread::spawn(move || {
+                    let Ok(ep) = ipc::Endpoint::discover() else {
+                        eprintln!("pally: CLI 未运行，A2UI renderer event 未转发");
+                        return;
+                    };
+                    match ipc::request_with_timeout(
+                        &ep,
+                        "POST",
+                        &path,
+                        Some(&body),
+                        false,
+                        std::time::Duration::from_secs(20),
+                    ) {
+                        Ok(response) => {
+                            let stream = response["data"]["stream"].clone();
+                            if stream.is_null() {
+                                return;
+                            }
+                            let receipt = match ipc::ChatStreamStartReceipt::parse(&stream) {
+                                Ok(receipt) => receipt,
+                                Err(error) => {
+                                    eprintln!("pally: CLI 返回无效 A2UI stream receipt：{error}");
+                                    return;
+                                }
+                            };
+                            if receipt.task_id != body["taskId"].as_str().unwrap_or("") {
+                                eprintln!("pally: 忽略不匹配 A2UI stream receipt");
+                                return;
+                            }
+                            emit_chat_stream_started(&ctx, &stream);
+                            if let Err(error) = read_chat_stream(&ctx, &stop, &ep, &receipt) {
+                                eprintln!("pally: A2UI stream 消费失败：{error}");
+                            }
+                        }
+                        Err(error) => eprintln!("pally: A2UI renderer event 转发失败：{error}"),
+                    }
+                });
+            }
             "clearSession" => {
                 let Some(task_id) = args["taskId"].as_str().map(str::to_string) else {
                     return;
@@ -360,6 +439,29 @@ impl NativeComponent for PallyBridge {
                     }
                     ctx.emit(
                         "sessionCleared",
+                        serde_json::Value::String(payload.to_string()),
+                    );
+                });
+            }
+            "resumeTask" => {
+                let Some(task_id) = args["taskId"].as_str().map(str::to_string) else {
+                    return;
+                };
+                let ctx = self.ctx.clone();
+                std::thread::spawn(move || {
+                    let mut payload = json!({ "ok": false, "id": task_id, "error": null });
+                    match ipc::Endpoint::discover() {
+                        Ok(ep) => {
+                            let body = json!({ "schema_version": 2, "task_id": task_id });
+                            match ipc::request(&ep, "POST", "/v1/task/resume", Some(&body), false) {
+                                Ok(_) => payload["ok"] = json!(true),
+                                Err(e) => payload["error"] = json!(e),
+                            }
+                        }
+                        Err(e) => payload["error"] = json!(e),
+                    }
+                    ctx.emit(
+                        "taskResumeResult",
                         serde_json::Value::String(payload.to_string()),
                     );
                 });
@@ -1020,7 +1122,16 @@ impl NativeComponent for PallyBridge {
                     "skills.save" => ("POST", "/v1/skills/save".into()),
                     "skills.remove" => ("POST", "/v1/skills/remove".into()),
                     "skills.toggle" => ("POST", "/v1/skills/toggle".into()),
+                    "agent.register" => ("POST", "/v1/agents/register".into()),
                     "memory.list" => ("GET", "/v1/memory/list".into()),
+                    "memory.update" => ("POST", "/v1/memory/update".into()),
+                    "memory.delete" => ("POST", "/v1/memory/delete".into()),
+                    "memory.migrate" => ("POST", "/v1/memory/migrate".into()),
+                    "permissions.devices" => ("GET", "/v1/device/list".into()),
+                    "permissions.device.revoke" => ("POST", "/v1/device/revoke".into()),
+                    "permissions.rules" => ("GET", "/v1/federation/rules".into()),
+                    "permissions.rule.revoke" => ("POST", "/v1/federation/rule/revoke".into()),
+                    "diagnostics.run" => ("GET", "/v1/diagnostics".into()),
                     // 通讯（飞书 / Lark）：凭据只进 CLI 的 Keychain，壳不落明文。
                     "im.status" => ("GET", "/v1/im/status".into()),
                     "im.connect" => ("POST", "/v1/im/connect".into()),
@@ -1213,6 +1324,122 @@ impl NativeComponent for PallyBridge {
             _ => {}
         }
     }
+}
+
+// ---------- Collaboration typed host bridge ----------
+
+fn safe_collaboration_id(args:&serde_json::Value,key:&str)->Option<String>{
+    let value=args.get(key)?.as_str()?;
+    (!value.is_empty()&&value.len()<=128&&value.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-'||b==b'_')).then(||value.to_string())
+}
+
+fn copy_collaboration_fields(args:&serde_json::Value,keys:&[&str])->serde_json::Value{
+    let mut body=json!({"schema_version":3});
+    for key in keys { if let Some(value)=args.get(*key) { body[*key]=value.clone(); } }
+    body
+}
+
+fn collaboration_route(method:&str,args:&serde_json::Value)->Option<(&'static str,String,Option<serde_json::Value>)>{
+    let group=safe_collaboration_id(args,"groupId");
+    let assignment=safe_collaboration_id(args,"assignmentId");
+    match method {
+        "collaboration.groups.list"=>Some(("GET","/v1/collaboration/groups".into(),None)),
+        "collaboration.groups.create"=>Some(("POST","/v1/collaboration/groups".into(),Some(copy_collaboration_fields(args,&["title","memberIds","idempotencyKey"])))),
+        "collaboration.groups.get"=>Some(("GET",format!("/v1/collaboration/groups/{}",group?),None)),
+        "collaboration.groups.messages.list"=>Some(("GET",format!("/v1/collaboration/groups/{}/messages",group?),None)),
+        "collaboration.groups.messages.send"=>Some(("POST",format!("/v1/collaboration/groups/{}/messages",group?),Some(copy_collaboration_fields(args,&["body","attachmentIds","idempotencyKey"])) )),
+        "collaboration.assignments.list"=>Some(("GET",format!("/v1/collaboration/groups/{}/tasks",group?),None)),
+        "collaboration.assignments.create"=>Some(("POST","/v1/collaboration/assignments".into(),Some(copy_collaboration_fields(args,&["groupId","title","recipientAgentId","previewId","idempotencyKey"])) )),
+        "collaboration.assignments.accept"|"collaboration.assignments.decline"=>{
+            let suffix=if method.ends_with("accept"){"accept"}else{"decline"};
+            Some(("POST",format!("/v1/collaboration/assignments/{}/{suffix}",assignment?),Some(copy_collaboration_fields(args,&["idempotencyKey"]))))
+        }
+        "collaboration.assignments.delegate"=>Some(("POST",format!("/v1/collaboration/assignments/{}/delegate",assignment?),Some(copy_collaboration_fields(args,&["groupId","title","recipientAgentId","previewId","idempotencyKey"])) )),
+        "collaboration.assignments.cancel"=>Some(("POST",format!("/v1/collaboration/assignments/{}/cancel",assignment?),Some(copy_collaboration_fields(args,&["groupId","idempotencyKey"])) )),
+        "collaboration.context.preview"=>Some(("POST","/v1/collaboration/context/preview".into(),Some(copy_collaboration_fields(args,&["groupId","recipientAgentId","messageIds","attachmentIds","requestedActions"])) )),
+        "collaboration.events.list"=>{
+            let after=args.get("after").and_then(serde_json::Value::as_i64).unwrap_or(0).max(0);
+            let limit=args.get("limit").and_then(serde_json::Value::as_i64).unwrap_or(100).clamp(1,200);
+            let mut path=format!("/v1/collaboration/events?after={after}&limit={limit}");
+            if let Some(id)=group { path.push_str("&group_id="); path.push_str(&id); }
+            Some(("GET",path,None))
+        }
+        _=>None,
+    }
+}
+
+fn collaboration_error_fields(error:&str)->(String,bool,String){
+    if let Some(raw)=error.strip_prefix("PALLY_COLLAB_API_ERROR:") {
+        let api_error:serde_json::Value=serde_json::from_str(raw).unwrap_or(serde_json::Value::Null);
+        return (
+            api_error["code"].as_str().unwrap_or("internal").to_string(),
+            api_error["retryable"].as_bool().unwrap_or(false),
+            api_error["message"].as_str().unwrap_or("协作请求被拒绝").to_string(),
+        );
+    }
+    ("network_failure".into(),true,error.to_string())
+}
+
+fn collaboration_request(ctx:ComponentContext,method:&str,args:&serde_json::Value){
+    let request_id=args.get("requestId").and_then(serde_json::Value::as_str).unwrap_or("").to_string();
+    let Some((verb,path,body))=collaboration_route(method,args) else {
+        let payload=json!({"requestId":request_id,"method":method,"ok":false,"code":"invalid_method","retryable":false,"error":"invalid collaboration method or ID"});
+        ctx.emit("collaborationResult",serde_json::Value::String(payload.to_string()));
+        return;
+    };
+    let response:Result<serde_json::Value,String>=(|| {
+        let ep=ipc::Endpoint::discover().map_err(|e|e.to_string())?;
+        let result=ipc::request(&ep,verb,&path,body.as_ref(),true)?;
+        Ok(result.get("data").cloned().unwrap_or(serde_json::Value::Null))
+    })();
+    let payload=match response {
+        Ok(data)=>json!({"requestId":request_id,"method":method,"ok":true,"data":data}),
+        Err(error)=>{
+            let (code,retryable,message)=collaboration_error_fields(&error);
+            json!({"requestId":request_id,"method":method,"ok":false,"code":code,"retryable":retryable,"error":message})
+        }
+    };
+    ctx.emit("collaborationResult",serde_json::Value::String(payload.to_string()));
+}
+
+#[cfg(test)]
+mod collaboration_error_tests {
+    use super::collaboration_error_fields;
+
+    #[test]
+    fn only_transport_failure_is_retryable() {
+        let stale=collaboration_error_fields("PALLY_COLLAB_API_ERROR:{\"code\":\"preview_stale\",\"message\":\"重新预览\",\"retryable\":false}");
+        assert_eq!(stale,("preview_stale".into(),false,"重新预览".into()));
+        let network=collaboration_error_fields("响应读取超时");
+        assert_eq!(network,("network_failure".into(),true,"响应读取超时".into()));
+    }
+}
+
+fn spawn_collaboration_poll(ctx:ComponentContext,stop:Arc<AtomicBool>){
+    std::thread::spawn(move||{
+        let mut cursor=0i64;
+        let mut ep_cache:Option<(std::time::SystemTime,ipc::Endpoint)>=None;
+        while !stop.load(Ordering::Relaxed){
+            let mtime=mtime_of_ipc_json();
+            let cached=ep_cache.take();
+            let ep=match(cached,mtime){(Some((t,ep)),Some(now))if t==now=>Some(ep),_=>ipc::Endpoint::discover().ok()};
+            if let Some(ep)=ep{
+                if let Some(t)=mtime{ep_cache=Some((t,ep.clone()));}
+                let path=format!("/v1/collaboration/events?after={cursor}&limit=100");
+                if let Ok(resp)=ipc::request(&ep,"GET",&path,None,true){
+                    if let Some(events)=resp["data"].as_array(){
+                        for event in events{
+                            let sequence=event["sequence"].as_i64().unwrap_or(cursor);
+                            if sequence<=cursor{continue;}
+                            ctx.emit("collaborationEvent",serde_json::Value::String(event.to_string()));
+                            cursor=sequence;
+                        }
+                    }
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_secs(2));
+        }
+    });
 }
 
 // ---------- 语音输入（voiceStart / voiceStop） ----------
@@ -1515,6 +1742,10 @@ fn build_snapshot(ep: &ipc::Endpoint) -> Result<String, String> {
     // 不为每 2s 一次的全量快照拖整段回复文本）。
     let mut tasks = ipc::request(ep, "GET", "/v1/task/list?brief=1", None, false)?;
     let mut approvals = ipc::request(ep, "GET", "/v1/approval/list?id=%25", None, false)?;
+    let task_inbox_data = match ipc::request(ep, "GET", "/v1/task/inbox", None, false) {
+        Ok(mut res) => res["data"].take(),
+        Err(_) => serde_json::Value::Null,
+    };
     // API 契约：GET /v1/task/list 响应 data = { "tasks": [TaskView...] }。
     // 使用 take() 避免每次轮询都对数组做冗余深拷贝。
     let tasks_data = match tasks["data"]["tasks"].take() {
@@ -1618,6 +1849,7 @@ fn build_snapshot(ep: &ipc::Endpoint) -> Result<String, String> {
     };
     Ok(json!({
         "tasks": tasks_data,
+        "task_inbox": task_inbox_data,
         "approvals": approvals_data,
         "suggestions": suggestions_data,
         "federation_inbox": fed_inbox_data,
@@ -1633,6 +1865,158 @@ fn build_snapshot(ep: &ipc::Endpoint) -> Result<String, String> {
         "chat": chat_data,
     })
     .to_string())
+}
+
+fn emit_chat_stream_start_failed(ctx: &ComponentContext, request_id: &str) {
+    let payload = chat_stream_start_failed_payload(request_id);
+    ctx.emit(
+        "chat.stream.start_failed",
+        serde_json::Value::String(payload.to_string()),
+    );
+}
+
+fn chat_stream_start_failed_payload(request_id: &str) -> serde_json::Value {
+    json!({
+        "requestId": request_id,
+        "safeError": "聊天消息暂时无法启动，请稍后重试。",
+    })
+}
+
+fn emit_chat_stream_started(ctx: &ComponentContext, receipt: &serde_json::Value) {
+    let Some(payload) = chat_stream_started_payload(receipt) else {
+        return;
+    };
+    ctx.emit(
+        "chat.stream.started",
+        serde_json::Value::String(payload.to_string()),
+    );
+}
+
+fn chat_stream_started_payload(receipt: &serde_json::Value) -> Option<serde_json::Value> {
+    let request_id = receipt["requestId"].as_str()?;
+    Some(json!({ "requestId": request_id, "receipt": receipt }))
+}
+
+fn run_chat_stream(
+    ctx: ComponentContext,
+    stop: Arc<AtomicBool>,
+    request_id: String,
+    prompt: String,
+    bot_id: Option<String>,
+    model_profile: Option<String>,
+    title: Option<String>,
+) {
+    let started = (|| -> Result<_, String> {
+        let ep = ipc::Endpoint::discover()?;
+        let body = json!({
+            "schema_version": 2,
+            "requestId": request_id,
+            "client": "desktop-bridge",
+            "prompt": prompt,
+            "bot_id": bot_id,
+            "title": title,
+            "model_profile": model_profile,
+        });
+        let response = ipc::request_with_timeout(
+            &ep,
+            "POST",
+            "/v1/chat/send/stream",
+            Some(&body),
+            false,
+            std::time::Duration::from_secs(20),
+        )?;
+        let receipt_value = response["data"].clone();
+        let receipt = ipc::ChatStreamStartReceipt::parse(&receipt_value)?;
+        if receipt.request_id != request_id {
+            return Err("start receipt requestId 与本次发送不一致".into());
+        }
+        Ok((ep, receipt, receipt_value))
+    })();
+    let (ep, receipt, receipt_value) = match started {
+        Ok(started) => started,
+        Err(error) => {
+            eprintln!("pally: chat stream 启动失败：{error}");
+            emit_chat_stream_start_failed(&ctx, &request_id);
+            return;
+        }
+    };
+    emit_chat_stream_started(&ctx, &receipt_value);
+    if let Err(error) = read_chat_stream(&ctx, &stop, &ep, &receipt) {
+        eprintln!("pally: chat stream 消费失败：{error}");
+    }
+}
+
+fn read_chat_stream(
+    ctx: &ComponentContext,
+    stop: &AtomicBool,
+    ep: &ipc::Endpoint,
+    receipt: &ipc::ChatStreamStartReceipt,
+) -> Result<(), String> {
+    let mut after_seq = receipt.after_seq;
+    let mut backoff = std::time::Duration::from_millis(250);
+
+    while !stop.load(Ordering::Relaxed) {
+        let path = format!(
+            "/v1/chat/streams/{}?after_seq={after_seq}",
+            receipt.stream_id
+        );
+        let mut gap = false;
+        let mut terminal = false;
+        let mut protocol_error = None;
+        let result = ipc::stream_sse(&ep, &path, false, |message| {
+            if message.event.as_deref() != Some("chat.stream.frame") {
+                protocol_error = Some("SSE event 名与冻结契约不符".to_string());
+                return false;
+            }
+            let frame = match ipc::ChatStreamFrame::parse(&message.data) {
+                Ok(frame) => frame,
+                Err(error) => {
+                    protocol_error = Some(error);
+                    return false;
+                }
+            };
+            let expected_id = format!("{}:{}", frame.stream_id, frame.seq);
+            if message.id.as_deref() != Some(expected_id.as_str())
+                || frame.task_id != receipt.task_id
+                || frame.bot_id != receipt.bot_id
+                || frame.session_id != receipt.session_id
+                || frame.source_message_id != receipt.source_message_id
+                || frame.stream_id != receipt.stream_id
+            {
+                protocol_error = Some("SSE id/frame context 与 start receipt 不一致".into());
+                return false;
+            }
+            if frame.seq <= after_seq {
+                return true;
+            }
+            if after_seq.checked_add(1) != Some(frame.seq) {
+                gap = true;
+                return false;
+            }
+            after_seq = frame.seq;
+            terminal = frame.kind == "complete" || frame.kind == "error";
+            // 透传服务器帧，不生成/改写 message id 或 A2UI envelope。
+            ctx.emit("chat.stream.frame", serde_json::Value::String(message.data));
+            !terminal
+        });
+
+        if let Some(error) = protocol_error {
+            return Err(error);
+        }
+        if terminal || stop.load(Ordering::Relaxed) {
+            return Ok(());
+        }
+        if gap {
+            backoff = std::time::Duration::from_millis(250);
+            continue;
+        }
+        if let Err(error) = result {
+            eprintln!("pally: chat stream 断开，按 seq={after_seq} 补拉：{error}");
+        }
+        std::thread::sleep(backoff);
+        backoff = (backoff * 2).min(std::time::Duration::from_secs(5));
+    }
+    Ok(())
 }
 
 fn mtime_of_ipc_json() -> Option<std::time::SystemTime> {
@@ -1671,6 +2055,33 @@ mod bridge_tests {
     use super::*;
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
+
+    #[test]
+    fn stream_start_events_keep_request_id_and_receipt() {
+        let receipt = serde_json::json!({
+            "requestId": "req-1",
+            "taskId": "task-1",
+            "sessionId": "task-1",
+        });
+        assert_eq!(
+            super::chat_stream_started_payload(&receipt),
+            Some(serde_json::json!({
+                "requestId": "req-1",
+                "receipt": receipt.clone(),
+            }))
+        );
+        assert!(super::chat_stream_started_payload(&serde_json::json!({
+            "taskId": "task-1",
+        }))
+        .is_none());
+        assert_eq!(
+            super::chat_stream_start_failed_payload("req-2"),
+            serde_json::json!({
+                "requestId": "req-2",
+                "safeError": "聊天消息暂时无法启动，请稍后重试。",
+            })
+        );
+    }
 
     /// 起一个一次性 HTTP 服务：**每个连接上连续应答多个请求**（ureq 会复用
     /// keep-alive 连接），按路径返回 canned 响应。返回地址与收到的路径列表。
@@ -1746,6 +2157,10 @@ mod bridge_tests {
             "/v1/task/list" => {
                 json!({ "tasks": [{ "id": "t1", "state": "queued", "title": "示例" }] })
             }
+            "/v1/task/inbox" => json!({ "items": [{
+                "run_id": "run-12345678", "task_id": "task-12345678",
+                "title": "邮件发送结果待核对", "status": "waiting_user", "can_resume": true
+            }] }),
             "/v1/approval/list" => json!([{ "id": "a1", "risk": "R2", "action": "shell.exec" }]),
             "/v1/connector/mail/list" => json!({ "messages": [{ "subject": "m1" }] }),
             "/v1/connector/reminders/list" => json!({ "reminders": [{ "title": "r1" }] }),
@@ -1808,7 +2223,7 @@ mod bridge_tests {
 
     #[test]
     fn snapshot_maps_every_endpoint_into_the_ui_contract() {
-        let (addr, handle) = serve_canned(13);
+        let (addr, handle) = serve_canned(14);
         let ep = ipc::Endpoint {
             addr,
             token: "test-token".into(),
@@ -1818,9 +2233,10 @@ mod bridge_tests {
         let raw = build_snapshot(&ep).expect("snapshot");
         let snap: serde_json::Value = serde_json::from_str(&raw).expect("json");
 
-        // 十三段的键必须都在（少一个 = 界面某段永远空着）。
+        // 十四段的键必须都在（少一个 = 界面某段永远空着）。
         for key in [
             "tasks",
+            "task_inbox",
             "approvals",
             "suggestions",
             "federation_inbox",
@@ -1839,6 +2255,11 @@ mod bridge_tests {
 
         // 值来自对应端点，且 `task/list` 的 `data.tasks` 被展开（不是整包）。
         assert_eq!(snap["tasks"][0]["id"], "t1");
+        assert_eq!(
+            snap["task_inbox"]["items"][0]["title"],
+            "邮件发送结果待核对"
+        );
+        assert_eq!(snap["task_inbox"]["items"][0]["can_resume"], true);
         assert_eq!(snap["approvals"][0]["id"], "a1");
         assert_eq!(snap["suggestions"]["suggestions"][0]["id"], "s1");
         assert_eq!(snap["federation_peers"]["peers"][0]["device_id"], "dev_bob");
@@ -1855,7 +2276,7 @@ mod bridge_tests {
         );
         assert_eq!(snap["deliverables"]["dev_servers"][0]["task_id"], "t1");
         let seen = handle.join().expect("server thread");
-        assert_eq!(seen.len(), 13, "应请求十三个端点：{seen:?}");
+        assert_eq!(seen.len(), 14, "应请求十四个端点：{seen:?}");
         assert!(
             seen.iter().any(|p| p.starts_with("/v1/task/list?brief=1")),
             "任务列表必须用 brief=1（轮询不为快照拖整段正文）：{seen:?}"
