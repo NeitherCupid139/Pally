@@ -9,11 +9,12 @@
 //
 // 差异：React 的 `useState` → NSH 的 `signal`。
 
-import { Clipboard, Text, View, computed, createAnimatedValue, createMotion, effect, signal, type AnimatedValue, type JSX, type ViewStyle } from "nsh"
+import { Clipboard, Text, View, announce, computed, createAnimatedValue, createMotion, effect, reduceMotion, signal, windowSize, type AnimatedValue, type JSX, type ViewStyle } from "nsh"
 import { Button, TextView } from "nsh/base"
 import type { Bot, Message } from "../data"
 import { isDesktop, msgTime } from "../lib"
-import { bridgeCommand, liveApprovals, liveTasks, type LiveApproval } from "../bridge"
+import { bridgeCommand, liveApprovals, liveTasks, openExternal, sendA2UIRendererEvent, type LiveApproval } from "../bridge"
+import { A2UISurfacesForMessage } from "../a2ui/renderer"
 import { T } from "../../../components/src/kit/kit"
 import { markdownTableStyles } from "../../../components/src/kit/kit-display"
 import {
@@ -35,6 +36,7 @@ import { Icons } from "../../../components/src/Icons"
 import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK, enterMotion, loopValue } from "../../../components/src/kit/motion"
 import { MessageSticker, StickerAddButton, type StickerPick } from "./MessageSticker"
 import ApprovalDialog from "./ApprovalDialog"
+import { messageRowLayout } from "../message-layout"
 
 export interface Actions {
   /** 编辑用户消息：把正文回填进输入框（会话页持有 Composer 状态）。 */
@@ -45,28 +47,30 @@ export interface Actions {
   stick: (msgId: string, emoji: string | null, by?: "me" | "bot") => void
 }
 
-// ---------- 消息底部的时间与操作（复制 / 编辑）----------
+// ---------- 消息行内的操作工具区与气泡下方时间 ----------
 
-/** 消息元信息条上的一颗小按钮（纯图标，透明底，悬停出浅底）。 */
+/** 消息工具区上的一颗小按钮（纯图标，透明底，悬停出浅底）。 */
 function MetaAction(props: {
   label: string
   icon: "copy" | "check" | "pencil" | "rotate-ccw"
   color?: () => string
   /** 结果反馈（复制成功 / 失败）挂在同一颗按钮的图标上，不换按钮。 */
   iconStyle?: ViewStyle
+  size?: () => number
   onPress: () => void
 }) {
   const fg = () => props.color?.() ?? "rgba(0,0,0,0.45)"
+  const size = () => props.size?.() ?? 22
   return (
     <Button
       accessibilityLabel={props.label}
       onPress={props.onPress}
       style={{
-        width: 22,
-        height: 22,
+        width: size(),
+        height: size(),
         alignItems: "center",
         justifyContent: "center",
-        borderRadius: 11,
+        borderRadius: size() / 2,
         backgroundColor: "transparent",
         ...MOTION_FEEDBACK,
       }}
@@ -75,14 +79,14 @@ function MetaAction(props: {
       focusStyle={{ boxShadow: FOCUS_RING }}
     >
       <View style={props.iconStyle}>
-        <Icons name={props.icon} size={13} color={fg()} />
+        <Icons name={props.icon} size={size() < 20 ? 11 : 13} color={fg()} />
       </View>
     </Button>
   )
 }
 
 /** 复制：成功 / 失败都在同一颗按钮上可见；不伪造成功。 */
-function CopyAction(props: { text: () => string }) {
+function CopyAction(props: { text: () => string; size?: () => number }) {
   const state = signal<"idle" | "done" | "failed">("idle")
   const feedback = createMotion()
   effect(() => {
@@ -102,6 +106,7 @@ function CopyAction(props: { text: () => string }) {
       icon={state() === "done" ? "check" : "copy"}
       color={() => (state() === "done" ? "#1F8A47" : state() === "failed" ? "#D14343" : "rgba(0,0,0,0.45)")}
       iconStyle={feedback.style}
+      size={props.size}
       onPress={copy}
     />
   )
@@ -118,31 +123,16 @@ function createMetaReveal() {
   return { opacity, onMouseEnter: fade(1), onMouseLeave: fade(0) }
 }
 
-/** 气泡下方的一行：时间 + 复制 / 编辑（左→右，整行贴着气泡那一侧对齐）。
- *  「贴贴纸」只在助理的回复上给：自己的消息不能给自己贴（2026-11-13 人工指示），
- *  助理要贴就贴到用户的消息上（见 sticker-directive）。 */
-function MsgMeta(props: {
+/** 时间留在气泡列下方，避免占用窄屏侧栏的操作空间。 */
+function MsgTime(props: {
   at: () => number | undefined
-  text: () => string
   opacity: AnimatedValue
-  onEdit?: () => void
-  /** 贴纸：打开选择器并贴一张；origin = 选中贴纸的页面坐标（飞行起点）。
-   *  缺省 = 不显示「贴贴纸」钮（用户自己的消息不给贴）。 */
-  onStick?: (emoji: string, origin?: StickerPick) => void
-  /** 选择器贴哪一侧展开（用户消息在右、助手在左）。 */
   align: "start" | "end"
 }) {
+  const time = () => msgTime(props.at())
   return (
-    <View
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 2,
-        paddingHorizontal: 2,
-        opacity: props.opacity,
-      }}
-    >
-      <If when={!!msgTime(props.at())}>
+    <If when={!!time()}>
+      <View style={{ alignSelf: props.align === "end" ? "flex-end" : "flex-start", opacity: props.opacity }}>
         <Text
           style={{
             paddingHorizontal: 4,
@@ -151,18 +141,55 @@ function MsgMeta(props: {
             fontVariant: ["tabular-nums"],
           }}
         >
-          {msgTime(props.at())}
+          {time()}
         </Text>
-      </If>
+      </View>
+    </If>
+  )
+}
+
+/** 气泡旁的独立操作侧栏；窄屏缩小按钮并收进紧凑工具区，不覆盖正文。 */
+function MsgMeta(props: {
+  text: () => string
+  opacity: AnimatedValue
+  onEdit?: () => void
+  /** 贴纸：打开选择器并贴一张；origin = 选中贴纸的页面坐标（飞行起点）。
+   *  缺省 = 不显示「贴贴纸」钮（用户自己的消息不给贴）。 */
+  onStick?: (emoji: string, origin?: StickerPick) => void
+  /** 选择器贴哪一侧展开（用户消息在右、助手在左）。 */
+  align: "start" | "end"
+  compact?: () => boolean
+  size?: () => number
+}) {
+  const compact = () => props.compact?.() ?? false
+  const size = () => props.size?.() ?? (compact() ? 18 : 22)
+  return (
+    <View
+      style={{
+        flexDirection: "row",
+        flexWrap: "wrap",
+        alignItems: "center",
+        justifyContent: props.align === "end" ? "flex-end" : "flex-start",
+        alignSelf: props.align === "end" ? "flex-end" : "flex-start",
+        maxWidth: "100%",
+        minWidth: 0,
+        gap: compact() ? 0 : 2,
+        padding: compact() ? 1 : 0,
+        borderRadius: 10,
+        backgroundColor: compact() ? "rgba(0,0,0,0.045)" : "transparent",
+        opacity: props.opacity,
+      }}
+    >
       <If when={!!props.onStick}>
         <StickerAddButton
           onStick={(emoji, origin) => props.onStick?.(emoji, origin)}
           align={props.align}
+          size={size}
         />
       </If>
-      <CopyAction text={props.text} />
+      <CopyAction text={props.text} size={size} />
       <If when={!!props.onEdit}>
-        <MetaAction label="编辑" icon="pencil" onPress={() => props.onEdit?.()} />
+        <MetaAction label="编辑" icon="pencil" size={size} onPress={() => props.onEdit?.()} />
       </If>
     </View>
   )
@@ -178,46 +205,133 @@ function BotCardRow(props: { children: JSX.Element }) {
   )
 }
 
-/** 消息流尾部的实时状态行：正在执行的具体操作（运行命令…）或「思考中…」。
- *  没有头像与气泡（人工指示：会话两侧不要头像，状态只要一行小字）；左边是
- *  **原来那三颗跳动的点**（人工指示 2026-11-12：别改成转圈）。 */
-export function WorkingStatus(props: { label: () => string }) {
-  const enter = enterMotion(6, 240)
+/** 依次弹跳的三点；模糊副层让相邻点在靠近时产生黏连感。 */
+function GooDots() {
+  const dots = [0, 1, 2].map((i) => {
+    const y = createAnimatedValue(0)
+    const scale = createAnimatedValue(1)
+    if (!reduceMotion()) {
+      const motion = { duration: 760, delay: i * 145, iterations: "infinite" as const, easing: EASE_ARRIVAL }
+      void y.keyframes([0, -8, 0], motion)
+      void scale.keyframes([1, 1.18, 1], motion)
+    }
+    return { i, y, scale }
+  })
+  const layer = (soft: boolean) => (
+    <View
+      style={{
+        position: "absolute",
+        left: 0,
+        top: 0,
+        width: 42,
+        height: 24,
+        ...(soft ? { filter: "blur(2px) contrast(12)", opacity: 0.55 } : {}),
+      }}
+    >
+      {dots.map((dot) => (
+        <View
+          style={{
+            position: "absolute",
+            left: 4 + dot.i * 12,
+            top: 8,
+            width: 8,
+            height: 8,
+            borderRadius: 4,
+            backgroundColor: "rgba(0,0,0,0.42)",
+            transform: [{ translateY: dot.y }, { scale: dot.scale }],
+          }}
+        />
+      ))}
+    </View>
+  )
   return (
-    <If when={!!props.label()}>
-      <View
-        style={[
-          {
-            width: "100%",
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 8,
-            paddingHorizontal: 4,
-            paddingVertical: 6,
-          },
-          enter.style,
-        ]}
-      >
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
-          {[0, 1, 2].map((i) => {
-            const v = loopValue(i, { from: 0.45, to: 1, duration: 900, delay: i * 140 })
-            return (
-              <View
-                style={{
-                  width: 7,
-                  height: 7,
-                  borderRadius: 999,
-                  backgroundColor: "rgba(0,0,0,0.35)",
-                  opacity: v,
-                  transform: [{ scale: v }],
-                }}
-              />
-            )
-          })}
-        </View>
-        <Text style={{ fontSize: 13, lineHeight: 18, color: "rgba(0,0,0,0.45)" }}>
-          {props.label()}
-        </Text>
+    <View style={{ width: 42, height: 24, position: "relative" }}>
+      {layer(true)}
+      {layer(false)}
+    </View>
+  )
+}
+
+/** 实时状态；收到真实回复后先合成一滴，再展开成同一条消息气泡。 */
+export function WorkingStatus(props: {
+  label: () => string
+  reply: () => Extract<Message, { kind: "bot" }> | null
+  bot: Bot
+  actions: Actions
+}) {
+  const enter = enterMotion(6, 240)
+  const dropScale = createAnimatedValue(0.45)
+  const dropOpacity = createAnimatedValue(1)
+  const bubbleScale = createAnimatedValue(0.08)
+  const bubbleOpacity = createAnimatedValue(0)
+  let animatedReplyId = ""
+  let announcedLabel = ""
+  effect(() => {
+    const label = props.label()
+    if (!label) {
+      announcedLabel = ""
+      return
+    }
+    if (label === announcedLabel) return
+    announcedLabel = label
+    announce(label)
+  })
+  effect(() => {
+    const reply = props.reply()
+    if (!reply || reply.id === animatedReplyId) return
+    animatedReplyId = reply.id
+    if (reduceMotion()) return
+    void dropScale.keyframes([0.45, 1.2, 0], { duration: 280, easing: EASE_ARRIVAL })
+    void dropOpacity.keyframes([1, 0], { duration: 180, delay: 70, easing: EASE_ARRIVAL })
+    void bubbleScale.keyframes([0.08, 1.04, 1], { duration: 420, delay: 120, easing: EASE_ARRIVAL })
+    void bubbleOpacity.keyframes([0, 1], { duration: 190, delay: 180, easing: EASE_ARRIVAL })
+  })
+  return (
+    <If when={!!props.label() || !!props.reply()}>
+      <View style={{ width: "100%" }}>
+        <If when={!!props.label() && !props.reply()}>
+          <View
+            accessible
+            role="text"
+            accessibilityLabel={props.label()}
+            style={[
+              {
+                width: "100%",
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 8,
+                paddingHorizontal: 4,
+                paddingVertical: 6,
+              },
+              enter.style,
+            ]}
+          >
+            <GooDots />
+            <Text style={{ fontSize: 13, lineHeight: 18, color: "rgba(0,0,0,0.45)" }}>
+              {props.label()}
+            </Text>
+          </View>
+        </If>
+        <If when={!!props.reply()}>
+          <View style={{ width: "100%", position: "relative" }}>
+            <View
+              style={{
+                position: "absolute",
+                left: 20,
+                top: 12,
+                width: 10,
+                height: 10,
+                borderRadius: 999,
+                backgroundColor: "rgba(0,0,0,0.42)",
+                opacity: dropOpacity,
+                transform: [{ scale: dropScale }],
+              }}
+            />
+            <View style={{ width: "100%", opacity: bubbleOpacity, transform: [{ scale: bubbleScale }] }}>
+              <MessageView m={() => props.reply()!} bot={props.bot} a={props.actions} />
+            </View>
+          </View>
+        </If>
       </View>
     </If>
   )
@@ -439,7 +553,7 @@ export default function MessageView(props: {
     case "system":
       return <SystemView m={() => m() as Extract<Message, { kind: "system" }>} bot={props.bot} a={props.a} />
     case "bot":
-      return <BotView m={() => m() as Extract<Message, { kind: "bot" }>} a={props.a} />
+      return <BotView m={() => m() as Extract<Message, { kind: "bot" }>} bot={props.bot} a={props.a} />
     case "approval":
       return (
         <BotCardRow>
@@ -466,18 +580,19 @@ function UserView(props: {
   a: Actions
 }) {
   const reveal = createMetaReveal()
+  const layout = () => messageRowLayout("user", windowSize().width)
   return (
     <View
       onMouseEnter={reveal.onMouseEnter}
       onMouseLeave={reveal.onMouseLeave}
       style={{
         width: "100%",
-        flexDirection: "row",
-        justifyContent: "flex-end",
+        flexDirection: layout().rowDirection,
+        justifyContent: layout().rowJustify,
         alignItems: "flex-start",
       }}
     >
-      <View style={{ width: "78%", maxWidth: 620, minWidth: 0, alignItems: "flex-end", gap: 2 }}>
+      <View style={{ width: layout().bubbleWidth, maxWidth: layout().bubbleMaxWidth, minWidth: layout().bubbleMinWidth, alignItems: "flex-end", gap: 2 }}>
         {/* 相对包壳：贴纸骑在气泡右下角，是气泡的兄弟节点，不被气泡 overflow 裁切 */}
         <View style={{ position: "relative", maxWidth: "100%", minWidth: 0, flexShrink: 1 }}>
           {props.m().text && (
@@ -528,14 +643,21 @@ function UserView(props: {
             onRemove={() => props.a.stick(props.m().id, null)}
           />
         </View>
-        {/* 时间 + 复制 / 编辑（人工指示：用户消息下方要有这三样；悬停整条消息才淡入）。
-            自己的消息不给贴贴纸——助理贴到这里的贴纸点 / 拖即撕下。 */}
-        <MsgMeta
+        {/* 助理贴上的贴纸仍可点 / 拖撕下；时间留在正文列下方。 */}
+        <MsgTime
           at={() => props.m().sentAt}
+          opacity={reveal.opacity}
+          align={layout().metaAlign}
+        />
+      </View>
+      <View style={{ width: layout().toolsWidth, minWidth: 0, flexShrink: 0, alignItems: layout().toolsAlign, paddingRight: 4 }}>
+        <MsgMeta
           text={() => props.m().text}
           opacity={reveal.opacity}
           onEdit={() => props.a.edit(props.m().id, props.m().text)}
-          align="end"
+          align={layout().metaAlign}
+          compact={() => layout().compact}
+          size={() => layout().buttonSize}
         />
       </View>
     </View>
@@ -594,23 +716,26 @@ function SystemView(props: {
 
 function BotView(props: {
   m: () => Extract<Message, { kind: "bot" }>
+  bot: Bot
   a: Actions
 }) {
   const reveal = createMetaReveal()
+  const layout = () => messageRowLayout("bot", windowSize().width)
   // 选择器里刚点下的一颗（飞行起点）：贴贴纸钮与角上贴纸是兄弟节点，经它传递。
   const pickFlight = signal<StickerPick | null>(null)
   return (
+    <View style={{ width: "100%", minWidth: 0, alignItems: "flex-start", gap: 6 }}>
     <View
       onMouseEnter={reveal.onMouseEnter}
       onMouseLeave={reveal.onMouseLeave}
       style={{
         width: "100%",
-        flexDirection: "row",
-        justifyContent: "flex-start",
+        flexDirection: layout().rowDirection,
+        justifyContent: layout().rowJustify,
         alignItems: "flex-start",
       }}
     >
-      <View style={{ width: "78%", maxWidth: 620, minWidth: 0, alignItems: "flex-start", gap: 2 }}>
+      <View style={{ width: layout().bubbleWidth, maxWidth: layout().bubbleMaxWidth, minWidth: layout().bubbleMinWidth, alignItems: "flex-start", gap: 2 }}>
         {/* 相对包壳：贴纸骑在气泡右下角，是气泡的兄弟节点，不被气泡 overflow 裁切 */}
         <View style={{ position: "relative", width: "100%", maxWidth: "100%", minWidth: 0, flexShrink: 1 }}>
           <View
@@ -658,9 +783,15 @@ function BotView(props: {
             pick={pickFlight}
           />
         </View>
-        {/* 时间 + 贴贴纸 / 复制（人工指示：助手回复也要有这两样；悬停整条消息才淡入） */}
-        <MsgMeta
+        <MsgTime
           at={() => props.m().sentAt}
+          opacity={reveal.opacity}
+          align={layout().metaAlign}
+        />
+      </View>
+      <View style={{ width: layout().toolsWidth, minWidth: 0, flexShrink: 0, alignItems: layout().toolsAlign, paddingLeft: 4 }}>
+        {/* 贴纸与复制放在独立侧栏；用户消息的操作方向与此处镜像。 */}
+        <MsgMeta
           text={() => props.m().text}
           opacity={reveal.opacity}
           onStick={(emoji, origin) => {
@@ -672,9 +803,19 @@ function BotView(props: {
             pickFlight.set(origin ?? null)
             props.a.stick(props.m().id, emoji)
           }}
-          align="start"
+          align={layout().metaAlign}
+          compact={() => layout().compact}
+          size={() => layout().buttonSize}
         />
       </View>
+    </View>
+    <A2UISurfacesForMessage
+      botId={props.bot.id}
+      sourceMessageId={props.m().id}
+      taskId={props.m().taskId}
+      onRendererEvent={sendA2UIRendererEvent}
+      onOpenExternal={openExternal}
+    />
     </View>
   )
 }

@@ -14,15 +14,26 @@ import {
   liveDeliverables,
   liveDevServers,
   liveTasks,
+  liveTaskInbox,
   settingsCall,
   startTeaching,
   stopTeaching,
   teachResult,
   type BrowserSessionView,
   type LiveTask,
+  type LiveTaskInboxItem,
+  type TaskResumeResult,
 } from "../bridge"
 import { parseCliTaskTitle } from "./Tasks"
-import { Text, View, effect, platform, signal } from "nsh"
+import {
+  isLegacyInboxTask,
+  runInboxStatus,
+  runInboxTitle,
+  taskShortTitle,
+  taskResumeRouteCompatible,
+  taskStatus,
+} from "../task-inbox"
+import { Text, View, computed, effect, platform, signal } from "nsh"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { StyledButton } from "../../../components/src/kit/kit"
 import { Input as KitInput } from "../../../components/src/kit/kit-forms"
@@ -32,6 +43,7 @@ import { APP_SCOPES, APPS, connectorApps, type AppId, type Bot } from "../data"
 import { AppTile } from "./Avatar"
 import TaskList from "./TaskList"
 import { msgTime } from "../lib"
+import MemoryManager from "./MemoryManager"
 
 /** 右侧面板底色。`ScrollShadow` 的渐隐层只吃单色，面板与工作区同源。 */
 export const PANEL = "#FAFAF9"
@@ -59,6 +71,7 @@ export function Overview(props: {
     <ScrollShadow
       style={{ flex: 1, minHeight: 0 }}
       edge={PANEL}
+      scrollbar={false}
       contentStyle={{ paddingHorizontal: 16, paddingBottom: 26, gap: 10 }}
     >
       <If
@@ -139,14 +152,55 @@ function TeachDraft() {
 
 /* ------------------------------------------------------------------ 任务 */
 
-/** 全部任务：所有助理的任务按最近更新排序，点行推入详情页。 */
-export function TasksPage(props: { onOpen: (t: LiveTask) => void }) {
-  const tasks = () =>
+/** Run 收件箱只读 task.inbox v3；旧 task/list 仅以安全短标签作为兼容展示。 */
+export function TasksPage(props: {
+  onOpen: (t: LiveTask) => void
+  onContinue: (t: LiveTask) => void
+  onResume: (id: string) => void
+  resumeResult: () => TaskResumeResult | null
+}) {
+  const tasks = computed(() =>
     [...liveTasks()].sort((a, b) => (b.updated_at || 0) - (a.updated_at || 0))
+  )
+  const taskById = computed(() => new Map(tasks().map((task) => [task.id, task] as const)))
+  const inbox = computed<InboxRow[]>(() => {
+    const runItems = liveTaskInbox()
+    const rows: InboxRow[] = runItems.map((item) => ({
+      key: `run:${item.run_id}:${item.step_id ?? ""}`,
+      taskId: item.task_id,
+      title: runInboxTitle(item),
+      status: runInboxStatus(item),
+      statusCode: item.status,
+      resumeItem: item,
+    }))
+    const runTaskIds = new Set(runItems.map((item) => item.task_id))
+    const legacyRows = tasks().filter((task) =>
+      isLegacyInboxTask(task) &&
+      !runTaskIds.has(task.id) &&
+      !runItems.some((item) => task.id.startsWith(item.task_id)),
+    ).map((task) => ({
+      key: `task:${task.id}`,
+      taskId: task.id,
+      title: taskShortTitle(task),
+      status: taskStatus(task),
+      statusCode: task.state,
+      resumeItem: null,
+    }))
+    return [...rows, ...legacyRows]
+  })
+  const resolveTask = (idOrPrefix: string) => {
+    const prefix = idOrPrefix.trim()
+    if (!prefix) return null
+    const exact = taskById().get(prefix)
+    if (exact) return exact
+    if (prefix.length < 8) return null
+    const matches = tasks().filter((task) => task.id.startsWith(prefix))
+    return matches.length === 1 ? matches[0] : null
+  }
   return (
     <View style={{ flex: 1, minHeight: 0 }}>
       <If
-        when={tasks().length > 0}
+        when={tasks().length > 0 || liveTaskInbox().length > 0}
         else={
           <EmptyBlock
             icon="list-checks"
@@ -162,14 +216,35 @@ export function TasksPage(props: { onOpen: (t: LiveTask) => void }) {
         <ScrollShadow
           style={{ flex: 1, minHeight: 0 }}
           edge={PANEL}
+          scrollbar={false}
           contentStyle={{ paddingHorizontal: 16, paddingBottom: 26, gap: 10 }}
         >
+          <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.45)", paddingTop: 2 }}>
+            待办收件箱 · {inbox().length}
+          </Text>
+          <If when={inbox().length === 0}>
+            <Text style={{ paddingVertical: 8, fontSize: 12.5, color: "rgba(0,0,0,0.4)" }}>
+              当前没有待处理项
+            </Text>
+          </If>
+          <Each of={inbox()} key={(item) => item.key}>
+            {(item) => (
+              <InboxRowView
+                row={item}
+                resolveTask={resolveTask}
+                onOpen={props.onOpen}
+                onContinue={props.onContinue}
+                onResume={props.onResume}
+                resumeResult={props.resumeResult}
+              />
+            )}
+          </Each>
           <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.45)", paddingTop: 2 }}>
             全部任务 · {tasks().length}
           </Text>
           <TaskList
             tasks={tasks}
-            title={(t) => parseCliTaskTitle(t.title).text || t.title}
+            title={taskShortTitle}
             onOpen={props.onOpen}
           />
         </ScrollShadow>
@@ -178,99 +253,107 @@ export function TasksPage(props: { onOpen: (t: LiveTask) => void }) {
   )
 }
 
-/* ------------------------------------------------------------------ 记忆 */
-
-/** `GET /v1/memory/list` 的一行。 */
-interface MemoryItem {
-  id: string
-  content: string
-  created_at: number
-  updated_at: number
+type InboxRow = {
+  key: string
+  taskId: string
+  title: string
+  status: string
+  statusCode: string
+  resumeItem: LiveTaskInboxItem | null
 }
 
-/** 长期记忆：助理跨对话记住的事实与偏好；只读。 */
-export function MemoryPage() {
-  const items = signal<MemoryItem[] | null>(null)
-  const loading = signal(false)
-  const error = signal("")
-  let loadedOnce = false
-
-  const load = () => {
-    loading.set(true)
-    error.set("")
-    void settingsCall("memory.list").then((r) => {
-      loading.set(false)
-      if (!r.ok) {
-        error.set(r.error || "读取记忆失败")
-        return
-      }
-      const rows = (r.data as { memories?: MemoryItem[] } | undefined)?.memories
-      items.set(Array.isArray(rows) ? rows : [])
-    })
+function InboxRowView(props: {
+  row: () => InboxRow
+  resolveTask: (idOrPrefix: string) => LiveTask | null
+  onOpen: (task: LiveTask) => void
+  onContinue: (task: LiveTask) => void
+  onResume: (id: string) => void
+  resumeResult: () => TaskResumeResult | null
+}) {
+  const row = () => props.row()
+  const task = () => props.resolveTask(row().taskId)
+  const pending = () => {
+    const current = task()
+    const result = props.resumeResult()
+    return !!current && result?.id === current.id && result.pending === true
+  }
+  const canResume = () => {
+    const current = task()
+    const item = row().resumeItem
+    return !!item && !!current && taskResumeRouteCompatible(item, current)
+  }
+  const resumeBlocked = () => !!row().resumeItem?.can_resume && !canResume()
+  const resumeFailed = () => {
+    const current = task()
+    const result = props.resumeResult()
+    return !!current && result?.id === current.id && result.pending === false && result.ok === false
+  }
+  const open = () => {
+    const current = task()
+    if (current) props.onOpen(current)
+  }
+  const continueTask = () => {
+    const current = task()
+    if (current) props.onContinue(current)
+  }
+  const resume = () => {
+    const current = task()
+    if (current) props.onResume(current.id)
   }
 
-  effect(() => {
-    if (!bridgeOnline()) {
-      loadedOnce = false
-      return
-    }
-    if (loadedOnce) return
-    loadedOnce = true
-    load()
-  })
-
   return (
-    <View style={{ flex: 1, minHeight: 0 }}>
-      <If when={!bridgeOnline()}>
-        <EmptyBlock
-          icon="book"
-          title="记忆不可用"
-          body="连接 pally 后，这里显示助理跨对话记住的事实与偏好。"
-        />
-      </If>
-      <If when={bridgeOnline() && loading() && items() === null}>
-        <EmptyBlock icon="book" title="正在读取记忆…" body="从本机 pally 的长期记忆库取最近条目。" />
-      </If>
-      <If when={bridgeOnline() && !loading() && error() !== ""}>
-        <View style={{ flex: 1, minHeight: 0, alignItems: "center", justifyContent: "center", gap: 8, paddingHorizontal: 20 }}>
-          <Icons name="triangle-alert" size={22} color="rgba(0,0,0,0.35)" />
-          <Text style={{ fontSize: 13, fontWeight: "600" }}>读取记忆失败</Text>
-          <Text style={{ textAlign: "center", fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}>
-            {error()}
+    <View style={{ gap: 8, padding: 12, borderRadius: 12, backgroundColor: "#FFFFFF", borderWidth: 1, borderColor: "rgba(0,0,0,0.06)" }}>
+      <View
+        onPress={open}
+        role="button"
+        accessibilityLabel={`${row().title} · ${row().status}`}
+        style={{ flexDirection: "row", alignItems: "center", gap: 10 }}
+      >
+        <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+          <Text style={{ numberOfLines: 1, fontSize: 13.5, fontWeight: "500", color: "#111" }}>
+            {row().title}
           </Text>
-          <StyledButton label="重试" variant={2} size="sm" onPress={load} />
+          <Text style={{ numberOfLines: 1, fontSize: 12, color: "rgba(0,0,0,0.48)" }}>
+            {row().status}
+          </Text>
         </View>
-      </If>
-      <If when={bridgeOnline() && !loading() && error() === "" && items() !== null && items()!.length === 0}>
-        <EmptyBlock
-          icon="book"
-          title="还没有长期记忆"
-          body="对助理说「记住…」，它会把跨对话有用的事实存到这里。"
-        />
-      </If>
-      <If when={bridgeOnline() && (items()?.length ?? 0) > 0}>
-        <ScrollShadow
-          style={{ flex: 1, minHeight: 0 }}
-          edge={PANEL}
-          contentStyle={{ paddingHorizontal: 16, paddingBottom: 26, gap: 8 }}
-        >
-          <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.45)", paddingTop: 2 }}>
-            长期记忆 · {items()!.length}
+        <Icons name="chevron-right" size={15} color="rgba(0,0,0,0.4)" />
+      </View>
+      <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: 8 }}>
+        <If when={row().statusCode === "waiting_approval" && !!task()}>
+          <StyledButton label="去审批" variant={0} size="sm" onPress={open} />
+        </If>
+        <If when={row().statusCode === "waiting_user" && !!task()}>
+          <StyledButton label="继续对话" variant={0} size="sm" onPress={continueTask} />
+        </If>
+        <If when={canResume()}>
+          <If when={pending()} else={<StyledButton label="继续" variant={0} size="sm" onPress={resume} />}>
+            <StyledButton label="继续中…" variant={0} size="sm" disabled={() => true} onPress={resume} />
+          </If>
+        </If>
+        <If when={resumeBlocked()}>
+          <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.48)" }}>
+            {task() ? "当前恢复接口仅支持已中断任务。" : "本机任务信息尚未同步，暂不能继续。"}
           </Text>
-          <Each of={items() ?? []} key={(m) => m.id}>
-            {(m) => (
-              <KitCard style={{ width: "100%", padding: 12, borderRadius: 12, gap: 4 }}>
-                <Text style={{ fontSize: 13, lineHeight: 19, color: "#111" }}>{m().content}</Text>
-                <Text style={{ fontSize: 11, color: "rgba(0,0,0,0.4)" }}>
-                  {msgTime(m().updated_at)}
-                </Text>
-              </KitCard>
-            )}
-          </Each>
-        </ScrollShadow>
+        </If>
+        <If when={row().statusCode === "timed_out" && !!task()}>
+          <StyledButton label="核实结果" variant={0} size="sm" onPress={open} />
+        </If>
+      </View>
+      <If when={resumeFailed()}>
+        <Text style={{ fontSize: 11.5, color: "#B03030" }}>
+          继续未完成，请打开详情核实任务状态。
+        </Text>
       </If>
     </View>
   )
+}
+
+/* ------------------------------------------------------------------ 记忆 */
+
+/** 长期记忆按当前助理管理；历史共享记录由后端明确标记。 */
+export function MemoryPage(props: { bot?: () => Bot | undefined }) {
+  return <MemoryManager bot={props.bot} edge={PANEL} />
 }
 
 /* ------------------------------------------------------------------ 应用 */
@@ -288,6 +371,7 @@ export function AppsPage(props: {
     <ScrollShadow
       style={{ flex: 1, minHeight: 0 }}
       edge={PANEL}
+      scrollbar={false}
       contentStyle={{ paddingHorizontal: 16, paddingBottom: 26, gap: 10 }}
     >
       <If when={!!connectorError()}>
@@ -353,14 +437,6 @@ export function AppsPage(props: {
           )
         }}
       </Each>
-      <Text style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.4)" }}>
-        Gmail / Outlook 在浏览器里点「允许」即完成授权；系统邮件、日历与提醒事项首次连接会请求系统权限。
-      </Text>
-      <If when={platform.os === "ios"}>
-        <Text style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.4)" }}>
-          Apple 健康首次连接会请求 HealthKit 权限。
-        </Text>
-      </If>
     </ScrollShadow>
   )
 }
@@ -539,6 +615,7 @@ export function CommsPage() {
         <ScrollShadow
           style={{ flex: 1, minHeight: 0 }}
           edge={PANEL}
+          scrollbar={false}
           contentStyle={{ paddingHorizontal: 16, paddingBottom: 26, gap: 10 }}
         >
           <View
@@ -591,6 +668,7 @@ export function CommsPage() {
         <ScrollShadow
           style={{ flex: 1, minHeight: 0 }}
           edge={PANEL}
+          scrollbar={false}
           contentStyle={{ paddingHorizontal: 16, paddingBottom: 26, gap: 10 }}
         >
           <View style={{ width: "100%", gap: 2, paddingTop: 2 }}>
@@ -662,6 +740,7 @@ export function CommsPage() {
         <ScrollShadow
           style={{ flex: 1, minHeight: 0 }}
           edge={PANEL}
+          scrollbar={false}
           contentStyle={{ paddingHorizontal: 16, paddingBottom: 26, gap: 10 }}
         >
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 2 }}>
@@ -779,6 +858,7 @@ export function CommsPage() {
           <ScrollShadow
             style={{ flex: 1, minHeight: 0 }}
             edge={PANEL}
+            scrollbar={false}
             contentStyle={{ paddingHorizontal: 14, paddingVertical: 12, gap: 8 }}
           >
             <If when={loading() && messages().length === 0}>

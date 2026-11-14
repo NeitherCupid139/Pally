@@ -2,18 +2,86 @@
 // 不依赖宿主壳与显示器。验证**界面逻辑与可达性**；像素观感仍靠真机/窗口人工验收。
 import { expect, open, test } from "nsh/test"
 import { cliTasks, parseCliTaskTitle } from "../src/components/Tasks"
-import { botActivityFromTasks, botStateFromTasks, workingStatusLabel } from "../src/components/Chat"
+import { botActivityFromTasks, botStateFromTasks, replyAfterWork, workingStatusLabel } from "../src/components/Chat"
 import { connectorApps, type Bot } from "../src/data"
-import type { TaskActivity } from "../src/bridge"
+import type { LiveTask, LiveTaskInboxItem, TaskActivity } from "../src/bridge"
+import {
+  isLegacyInboxTask,
+  runInboxSearchText,
+  runInboxTitle,
+  taskCanResume,
+  taskSearchText,
+  taskShortTitle,
+} from "../src/task-inbox"
 import {
   MAX_WEATHER_DIRECTIVE,
   parseWeatherReply,
   planWeatherReply,
 } from "../src/weather-directive"
 import { parseCardReply } from "../src/card-directive"
+import { summarizeUsageDaily } from "../src/components/Sidebar"
+import { messageRowLayout } from "../src/message-layout"
 
 const ENTRY = new URL("../App.tsx", import.meta.url).pathname
 const HOME_MARK = "等待处理"
+
+test("消息气泡双向镜像、长正文限宽且窄屏工具区紧凑", () => {
+  const user = messageRowLayout("user", 360)
+  const bot = messageRowLayout("bot", 360)
+  expect(user.rowDirection).toBe("row-reverse")
+  expect(user.rowJustify).toBe("flex-start")
+  expect(user.toolsAlign).toBe("flex-end")
+  expect(bot.rowDirection).toBe("row")
+  expect(bot.rowJustify).toBe("flex-start")
+  expect(bot.toolsAlign).toBe("flex-start")
+
+  // 长消息仍受正文列的固定比例、最大宽度与 minWidth 约束；窄屏只缩工具，不挤正文。
+  const longText = "很长的消息正文".repeat(500)
+  expect(longText.length).toBeGreaterThan(1000)
+  expect(bot.bubbleWidth).toBe("78%")
+  expect(bot.bubbleMaxWidth).toBe(620)
+  expect(bot.bubbleMinWidth).toBe(0)
+  expect(bot.toolsWidth).toBe("22%")
+  expect(user.compact).toBe(true)
+  expect(user.buttonSize).toBe(18)
+  const wide = messageRowLayout("bot", 800)
+  expect(wide.compact).toBe(false)
+  expect(wide.buttonSize).toBe(22)
+  expect(messageRowLayout("bot", 480).compact).toBe(false)
+})
+
+test("待办箱采纳 API v3 安全摘要与 can_resume，不从旧任务态推断恢复", () => {
+  const raw = {
+    id: "t_abcd1234",
+    title: "bot:b1:把这封邮件转发给 alex@example.com",
+    state: "failed",
+    needs_human: false,
+    updated_at: 1,
+    result: "完整邮件正文与密钥不应进入搜索索引",
+  } as LiveTask & { short_title?: string; can_resume?: boolean }
+
+  expect(taskShortTitle(raw)).toBe("运行失败的任务 · t_abcd12")
+  expect(taskSearchText(raw).includes("转发给 alex@example.com")).toBe(false)
+  expect(taskSearchText(raw).includes("完整邮件正文")).toBe(false)
+  expect(isLegacyInboxTask(raw)).toBe(false)
+
+  const legacyInterrupted = { ...raw, state: "interrupted" }
+  expect(isLegacyInboxTask(legacyInterrupted)).toBe(true)
+
+  const inboxItem: LiveTaskInboxItem = {
+    run_id: "run-12345678",
+    task_id: "task-abcd1234",
+    title: "邮件发送结果待核对",
+    status: "waiting_user",
+    can_resume: true,
+  }
+  expect(runInboxTitle(inboxItem)).toBe("邮件发送结果待核对")
+  expect(taskCanResume(inboxItem)).toBe(true)
+  expect(runInboxSearchText(inboxItem).includes("alex@example.com")).toBe(false)
+
+  const serverDenied = { ...inboxItem, can_resume: false }
+  expect(taskCanResume(serverDenied)).toBe(false)
+})
 
 test("引导页可渲染，跳过即进入主界面", async () => {
   const app = await open(ENTRY, { network: {} })
@@ -61,7 +129,7 @@ test("首页不再渲染顶部摘要卡（待办 / 邮件 / 日程三行）", as
   }
 })
 
-test("右侧工作面板是一页工作台 + 底部四入口，子页可进可回", async () => {
+test("右侧工作面板是一页工作台 + 底部入口，子页可进可回", async () => {
   const app = await open(ENTRY, { network: {} })
   await app.waitFor("使用 Google 登录")
   await app.press("跳过")
@@ -70,8 +138,8 @@ test("右侧工作面板是一页工作台 + 底部四入口，子页可进可�
   await app.press("打开右侧面板")
   await app.waitFor("工作台")
   const texts = app.texts().join(" ")
-  // 标签页已按人工指示移除；底部四枚图标是唯一的分页入口。
-  for (const item of ["任务", "记忆", "应用", "通讯"]) {
+  // 标签页已按人工指示移除；底部图标是唯一的分页入口。
+  for (const item of ["任务", "记忆", "应用", "通讯", "助理群组"]) {
     expect(texts.includes(item)).toBe(true)
   }
   expect(texts.includes("时间线")).toBe(false)
@@ -104,6 +172,12 @@ test("右侧工作面板是一页工作台 + 底部四入口，子页可进可�
   await app.waitFor("飞书 / Lark")
   expect(app.texts().join(" ").includes("飞书 / Lark")).toBe(true)
   expect(app.texts().join(" ").includes("钉钉、微信、WhatsApp、Slack 尚未接入")).toBe(true)
+
+  // 助理群组页走 typed host bridge，不直连 loopback REST。
+  await app.press("助理群组")
+  await app.waitFor("新建群组")
+  await app.press("新建群组")
+  await app.waitFor("创建助理群组")
 })
 
 test("连接器名单只在 iOS 追加 Apple 健康", () => {
@@ -192,6 +266,17 @@ test("消息流尾部状态行：执行中的具体操作优先，工具结束�
   expect(status({ kind: "approval_requested", seq: 6, at: 4 }, "waiting_approval")).toBe("")
   expect(status(null, "queued")).toBe("排队中…")
   expect(workingStatusLabel(null)).toBe("")
+})
+
+test("Goo 交接只接收本轮真实回复，失败与取消不伪装成回答", () => {
+  const previous = { id: "m1", kind: "bot" as const, text: "上一条" }
+  const reply = { id: "m2", kind: "bot" as const, text: "真实回复" }
+  expect(replyAfterWork("m1", previous, true, "running")).toBe(null)
+  expect(replyAfterWork("m1", reply, true, "running")).toBe(reply)
+  expect(replyAfterWork("m1", reply, false, "succeeded")).toBe(reply)
+  expect(replyAfterWork("m1", reply, false, "failed")).toBe(null)
+  expect(replyAfterWork("m1", reply, false, "cancelled")).toBe(null)
+  expect(replyAfterWork(null, null, true, "running")).toBe(null)
 })
 
 test("本机任务按 bot 前缀显示真实助理名，且冒号不截断标题", () => {
@@ -347,4 +432,81 @@ test("mermaid 围栏解析：合法源码成卡片，非法回落正文", () => 
   // 混合围栏：合法 mermaid 与非法邻居同现 → 整段回落（宁要原文不要错卡）
   const mixed = "a\n```mermaid\nflowchart LR\n A --> B\n```\nb\n```map\n{bad}\n```"
   expect(parseCardReply(mixed)).toEqual({ text: mixed, cards: [] })
+})
+
+
+test("侧栏账户菜单按顺序显示用户、订阅、用量、设置与退出，连接手机入口独立", async () => {
+  const app = await open(ENTRY, { width: 900, height: 520, network: {} })
+  await app.waitFor("使用 Google 登录")
+  await app.press("跳过")
+  await app.waitFor(HOME_MARK)
+
+  expect(app.shows("账户菜单")).toBe(true)
+  expect(app.shows("连接手机")).toBe(true)
+  await app.press("账户菜单")
+  await app.waitFor("订阅计划")
+  const menu = app.texts().join(" ")
+  for (const label of ["当前计划状态暂不可用", "升级", "用量", "设置", "退出登录"]) {
+    expect(menu.includes(label)).toBe(true)
+  }
+  const order = ["订阅计划", "升级", "用量", "设置", "退出登录"].map((label) => menu.indexOf(label))
+  expect(order.every((index) => index >= 0)).toBe(true)
+  expect(order[0] < order[1] && order[1] < order[2] && order[2] < order[3] && order[3] < order[4]).toBe(true)
+})
+
+test("权限中心与诊断分节可达，诊断仅在用户点击后运行", async () => {
+  const app = await open(ENTRY, { width: 900, height: 520, network: {} })
+  await app.waitFor("使用 Google 登录")
+  await app.press("跳过")
+  await app.waitFor(HOME_MARK)
+  await app.press("账户菜单")
+  await app.waitFor("设置")
+  await app.press("设置")
+  await app.waitFor("权限中心")
+  expect(app.shows("诊断与修复")).toBe(true)
+  await app.press("权限中心")
+  await app.waitFor("已连接应用")
+  expect(app.shows("已配对设备")).toBe(true)
+  expect(app.shows("Bot 持续共享规则")).toBe(true)
+  await app.press("诊断与修复")
+  await app.waitFor("一键诊断")
+  expect(app.shows("开始检查")).toBe(true)
+  expect(app.shows("检查结果")).toBe(false)
+})
+
+test("账户用量汇总只累加真实日记录中的调用与 token", () => {
+  expect(
+    summarizeUsageDaily([
+      { date: "2026-11-13", calls: 2, tokens: 120, cost_usd: 0.1 },
+      { date: "2026-11-14", calls: 3, tokens: 280, cost_usd: 0.2 },
+    ]),
+  ).toEqual({ calls: 5, tokens: 400 })
+})
+
+test("隐藏侧栏原生滚动条后左右仍可滚动，连接页不显示旧授权说明", async () => {
+  const app = await open(ENTRY, { width: 900, height: 420, network: {} })
+  await app.waitFor("使用 Google 登录")
+  await app.press("跳过")
+  await app.waitFor(HOME_MARK)
+
+  for (let i = 1; i <= 8; i++) {
+    await app.press("招募助理")
+    await app.waitFor("招募新助理")
+    await app.type("text:例如：Alex", `滚动检查${i}`)
+    await app.scroll("确认招募", 2000)
+    await app.press("确认招募")
+    await app.waitFor(`滚动检查${i}`)
+  }
+  await app.scroll("滚动检查8", 2000)
+  expect(app.shows("滚动检查8")).toBe(true)
+
+  await app.press("打开右侧面板")
+  await app.waitFor("工作台")
+  await app.press("应用")
+  await app.waitFor("Gmail")
+  await app.scroll("Apple 提醒事项", 2000)
+  expect(app.shows("Apple 提醒事项")).toBe(true)
+  const apps = app.texts().join(" ")
+  expect(apps.includes("Gmail / Outlook 在浏览器里点「允许」即完成授权")).toBe(false)
+  expect(apps.includes("系统邮件、日历与提醒事项首次连接会请求系统权限")).toBe(false)
 })

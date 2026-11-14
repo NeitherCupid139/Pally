@@ -20,7 +20,7 @@ import {
   windowSize,
   type ViewRef,
 } from "nsh"
-import { type Bot } from "../data"
+import { type Bot, type Message } from "../data"
 import { KitPopover, StyledButton } from "../../../components/src/kit/kit"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { MenuBody } from "../../../components/src/kit/kit-navigation"
@@ -140,6 +140,15 @@ export function workingStatusLabel(a: BotActivity | null): string {
   return "思考中…"
 }
 
+export function replyAfterWork(
+  previousReplyId: string | null,
+  latest: Extract<Message, { kind: "bot" }> | null,
+  active: boolean,
+  taskState: string,
+): Extract<Message, { kind: "bot" }> | null {
+  if (!latest || latest.id === previousReplyId || (!active && taskState !== "succeeded")) return null
+  return latest
+}
 
 function QueuedMessagesBar(props: {
   items: () => QueuedItem[]
@@ -657,6 +666,8 @@ export default function Chat(props: {
   const scroller = signal<{ scrollToEnd: (o?: { animated?: boolean }) => void } | null>(null)
   /** 底栏浮层（40pt 渐变 + 白区）实测高度：消息流底部按它留白，滚到底时最后一条正好停在渐变上沿。 */
   const composerH = signal(144) // 首帧兜底，onLayout 量到后替换
+  const replyHandoff = signal<Extract<Message, { kind: "bot" }> | null>(null)
+  const replySeenForWork = signal(false)
 
   // NSH：props 不能解构（解构即快照），动态值一律经 `props.` 读（COMPAT C-28）。
   const bot = () => props.bot()
@@ -675,7 +686,9 @@ export default function Chat(props: {
   const visibleMessages = () => {
     const all = bot().messages
     const limit = windowLimit()
-    return all.length > limit ? all.slice(all.length - limit) : all
+    const visible = all.length > limit ? all.slice(all.length - limit) : all
+    const handoffId = replyHandoff()?.id
+    return handoffId ? visible.filter((message) => message.id !== handoffId) : visible
   }
   const hasMore = () => bot().messages.length > windowLimit()
   const remainingCount = () => Math.max(0, bot().messages.length - windowLimit())
@@ -685,6 +698,7 @@ export default function Chat(props: {
     void bot().id
     void bot().messages.length
     void props.typing()
+    void replyHandoff()?.id
     void composerH()
     const s = scroller()
     if (!s) return
@@ -713,8 +727,57 @@ export default function Chat(props: {
   const botActivity = computed(() => botActivityFromTasks(liveTasks(), bot().id))
   /** 消息流尾部的状态行：具体操作 / 思考中 / 排队中（等确认时不占一行）。
    *  桥掉线时活动数据是冻结的旧值，不拿它冒充「还在干活」。 */
-  const workLabel = () =>
+  const activityWorkLabel = () =>
     bridgeStatus() === "online" ? workingStatusLabel(botActivity()) : ""
+  const workLabel = () => replySeenForWork() ? "" : activityWorkLabel()
+  const latestBotReply = (): Extract<Message, { kind: "bot" }> | null => {
+    const messages = bot().messages
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const message = messages[i]
+      if (message?.kind === "bot") return message
+    }
+    return null
+  }
+  let observedBotId = bot().id
+  let activeWorkKey = ""
+  let replyIdAtWorkStart: string | null = null
+  let handoffTimer: ReturnType<typeof setTimeout> | null = null
+  const clearReplyHandoff = () => {
+    if (handoffTimer) clearTimeout(handoffTimer)
+    handoffTimer = null
+    replyHandoff.set(null)
+  }
+  effect(() => {
+    const currentBot = bot()
+    const activityLabel = activityWorkLabel()
+    const activity = botActivity()
+    const workKey = props.runningTask?.()?.taskId ?? activity?.title ?? currentBot.id
+    const latest = latestBotReply()
+    const taskState = botState()
+    if (currentBot.id !== observedBotId) {
+      observedBotId = currentBot.id
+      activeWorkKey = ""
+      replyIdAtWorkStart = null
+      replySeenForWork.set(false)
+      clearReplyHandoff()
+    }
+    if (activityLabel && workKey !== activeWorkKey) {
+      activeWorkKey = workKey
+      replyIdAtWorkStart = latest?.id ?? null
+      replySeenForWork.set(false)
+      clearReplyHandoff()
+    }
+    const reply = replyAfterWork(replyIdAtWorkStart, latest, !!activityLabel, taskState)
+    if (!reply || !activeWorkKey || replySeenForWork()) return
+    replySeenForWork.set(true)
+    if (reduceMotion()) return
+    clearReplyHandoff()
+    replyHandoff.set(reply)
+    handoffTimer = setTimeout(() => {
+      handoffTimer = null
+      if (replyHandoff()?.id === reply.id) replyHandoff.set(null)
+    }, 520)
+  })
   /** 紧凑态显示的一行：有任务时只说「任务」（具体步骤在消息流尾部），空闲显示名字。 */
   const islandLabel = () =>
     bridgeStatus() === "online" && botActivity() ? "任务" : bot().name
@@ -1062,7 +1125,7 @@ export default function Chat(props: {
           {(m) => <MessageView m={m} bot={bot()} a={props.actions} />}
         </Each>
         {/* 最新一条消息下面的实时状态：思考中 / 正在执行的具体操作。 */}
-        <WorkingStatus label={workLabel} />
+        <WorkingStatus label={workLabel} reply={() => replyHandoff()} bot={bot()} actions={props.actions} />
       </ScrollShadow>
 
       {/* 底栏浮层：消息流 contentStyle 的 paddingBottom 与它的实测高度严格相等，
@@ -1098,4 +1161,3 @@ export default function Chat(props: {
     </If>
   )
 }
-

@@ -124,7 +124,9 @@ export function MessageSticker(props: {
 export function StickerAddButton(props: {
   onStick: (emoji: string, origin?: StickerPick) => void
   align: "start" | "end"
+  size?: () => number
 }) {
+  const size = () => props.size?.() ?? 22
   const open = signal(false)
   const anchor = signal<ViewRef | null>(null)
   return (
@@ -133,11 +135,11 @@ export function StickerAddButton(props: {
         accessibilityLabel="贴贴纸"
         onPress={() => open.update((v) => !v)}
         style={{
-          width: 22,
-          height: 22,
+          width: size(),
+          height: size(),
           alignItems: "center",
           justifyContent: "center",
-          borderRadius: 11,
+          borderRadius: size() / 2,
           backgroundColor: "transparent",
           ...MOTION_FEEDBACK,
         }}
@@ -147,7 +149,7 @@ export function StickerAddButton(props: {
       >
         <Icons
           name="sticker"
-          size={13}
+          size={size() < 20 ? 11 : 13}
           weight={2}
           color={open() ? "#0485f7" : "rgba(0,0,0,0.45)"}
         />

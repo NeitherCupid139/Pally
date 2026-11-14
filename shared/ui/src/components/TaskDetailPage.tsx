@@ -72,6 +72,7 @@ export default function TaskDetailPage(props: {
   /** 目标任务；null = 页面关闭（不渲染）。 */
   target: () => LiveTask | null
   onClose: () => void
+  scrollbar?: boolean
 }) {
   // 打开时拉一次详情；关闭时清掉旧数据，防上一次内容闪现。
   effect(() => {
@@ -200,6 +201,7 @@ export default function TaskDetailPage(props: {
 
           <ScrollShadow
             style={{ flex: 1, minHeight: 0 }}
+            scrollbar={props.scrollbar}
             contentStyle={{ padding: 16, paddingBottom: 28 }}
           >
             <View style={{ gap: 12 }}>

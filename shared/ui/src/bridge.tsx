@@ -12,6 +12,8 @@
 // 命令是 no-op，不影响渲染。
 
 import { computed, nativeComponent, signal } from "nsh"
+import { A2UIProtocolError, isRecord, validateChatStreamFrame, validateRendererEvent, validateChatStreamStarted, validateChatStreamStartFailed, type ChatStreamFrame, type ChatStreamReceipt, type ChatStreamStarted, type ChatStreamStartFailed, type RendererToAgentEnvelope } from "./a2ui/protocol"
+import { a2uiStore, reportA2UIProtocolError } from "./a2ui/store"
 
 /** 任务最近一步活动（CLI `task/list` 对活动态任务回填；终态任务没有）。
  *  只含结构化事实，文案由 `Chat.tsx` 的 `workingStatusLabel` 映射。 */
@@ -36,6 +38,29 @@ export interface LiveTask {
   result?: string | null
   /** 最近一步活动（工具调用 / 审批闸门）；终态任务没有。 */
   activity?: TaskActivity | null
+}
+
+/** `GET /v1/task/inbox`（API v3）：CLI 固定标题、截短 ID 与恢复资格。 */
+export interface LiveTaskInboxItem {
+  run_id: string
+  task_id: string
+  step_id?: string | null
+  title: string
+  status: string
+  can_resume: boolean
+}
+
+/** 显式续跑的宿主回执；资格始终由 CLI 判定。 */
+export interface TaskResumeResult {
+  id: string
+  ok: boolean
+  pending?: boolean
+  error?: string
+}
+export const taskResumeResult = signal<TaskResumeResult | null>(null)
+export function resumeTask(taskId: string) {
+  taskResumeResult.set({ id: taskId, ok: false, pending: true })
+  bridgeCommand("resumeTask", { taskId })
 }
 
 /** CLI `approval.list` 的行（契约 v1）。 */
@@ -108,6 +133,8 @@ export interface LiveSuggestion {
 
 /** 宿主推送的最新快照；空数组 = 没有数据（CLI 没跑或没任务）。 */
 export const liveTasks = signal<LiveTask[]>([])
+/** 只接受 task.inbox 的脱敏内容；端点不可用时保持为空，不回退到 task/list。 */
+export const liveTaskInbox = signal<LiveTaskInboxItem[]>([])
 export const liveApprovals = signal<LiveApproval[]>([])
 export const liveSuggestions = signal<LiveSuggestion[]>([])
 /** 联邦收件箱（P2.4）：跨 Bot 共享信封（字段按不可信输入展示）。 */
@@ -417,6 +444,14 @@ export function requestUsageDaily(botId: string, days = 105) {
   bridgeCommand("usageDaily", { botId, days })
 }
 
+/** 账户菜单用量（全部助理），与当前会话的助理级上下文信号分开存放。 */
+export const accountUsageDaily = signal<UsageDailyData | null>(null)
+export const accountUsageStatus = signal<"idle" | "loading" | "ready" | "error">("idle")
+export function requestAccountUsageDaily(days = 30) {
+  accountUsageStatus.set("loading")
+  bridgeCommand("usageDaily", { botId: "", days })
+}
+
 // ---------- 助理 Soul（P1.26）----------
 
 /** 最近一次 Soul 读写的结果（`soulResult` 事件）。`content` 仅 soulGet 成功时
@@ -464,6 +499,147 @@ export const browserPipClosed = signal<string | null>(null)
  *  面板开着且停在本机页 = 空数组 = 全收起。 */
 export function sendBrowserPip(want: { name: string; label: string }[]) {
   bridgeCommand("browserPip", { sessions: want })
+}
+
+export type CollaborationMethod =
+  | "collaboration.groups.list" | "collaboration.groups.create" | "collaboration.groups.get"
+  | "collaboration.groups.messages.list" | "collaboration.groups.messages.send"
+  | "collaboration.assignments.list" | "collaboration.assignments.create"
+  | "collaboration.assignments.accept" | "collaboration.assignments.decline"
+  | "collaboration.assignments.delegate" | "collaboration.assignments.cancel"
+  | "collaboration.context.preview" | "collaboration.events.list"
+
+export interface CollaborationGroup {
+  id: string; title: string; ownerUserId: string; revision: number
+  members: { id: string; name: string; actorType: "user" | "assistant"; role: "owner" | "coordinator" | "member" | "observer"; status: string }[]
+  messages: { id: string; senderId: string; senderName: string; senderType: "user" | "assistant"; body: string; createdAt: number | string; attachments: { id: string; name: string }[] }[]
+  tasks: { id: string; runId: string; taskId?: string | null; title: string; createdBy: string; assignedTo: string; assignedToId?: string; status: string; canCancel: boolean; canResume: boolean; contextAccess: "active" | "revoked" | "limited"; contextExpiresAt?: number | string | null; contextBundleId?: string }[]
+}
+
+export interface CollaborationEvent {
+  sequence: number; group_id: string; type: string; payload: Record<string, unknown>; created_at: number
+}
+
+export interface CollaborationGroupsResponse {
+  groups: CollaborationGroup[]
+  assistants: { id: string; name: string }[]
+  currentUserId: string
+}
+
+export interface CollaborationContextPreview {
+  previewId: string
+  recipientAgentId: string
+  items: { kind: "message" | "attachment"; id: string; label: string; safeExcerpt?: string; mimeType?: string; access: "read_only" }[]
+  requestedActions: string[]
+  effectiveActions: string[]
+  deniedActions: string[]
+  accessMode: "read_only" | "scoped"
+  previewExpiresAt: number
+  accessTtlMaxSeconds: number
+  state: "preview_only"
+}
+
+export interface CollaborationCancelResult {
+  assignmentId: string
+  status: string
+  runId?: string
+  runStatus?: string
+}
+
+export interface CollaborationAssignmentResult {
+  assignmentId: string
+  status: string
+  contextBundleId?: string
+  bundleExpiresAt?: number
+  runId?: string | null
+  runStatus?: string
+}
+
+export type CollaborationErrorCode = "preview_stale" | "network_failure" | "invalid_method" | "invalid_collaboration_request" | "forbidden" | "not_found" | "conflict" | "internal"
+export interface CollaborationRequestError extends Error {
+  code: CollaborationErrorCode | string
+  retryable: boolean
+}
+
+export const collaborationEvent = signal<CollaborationEvent | null>(null)
+export const collaborationEventSequence = signal(0)
+const pendingCollaboration = new Map<string, { resolve: (data: unknown) => void; reject: (error: CollaborationRequestError) => void; timer: ReturnType<typeof setTimeout> }>()
+
+function collaborationError(message: string, code: string, retryable: boolean): CollaborationRequestError {
+  return Object.assign(new Error(message), { code, retryable })
+}
+
+function requestId() {
+  return globalThis.crypto?.randomUUID?.() ?? `collab-${Date.now()}-${Math.random().toString(36).slice(2)}`
+}
+export const createBridgeRequestId = requestId
+
+/** 桥接到宿主的 typed collaboration method；webview 不直连 loopback HTTP。 */
+function callCollaboration<T = unknown>(method: CollaborationMethod, args: Record<string, unknown> = {}): Promise<T> {
+  const id = requestId()
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      pendingCollaboration.delete(id)
+      reject(collaborationError("协作请求超时；若要重试写操作，请沿用原幂等键。", "network_failure", true))
+    }, 20_000)
+    pendingCollaboration.set(id, { resolve: (value) => resolve(value as T), reject, timer })
+    bridgeCommand(method, { ...args, requestId: id })
+  })
+}
+
+let collaborationCatchup: Promise<void> | null = null
+let collaborationCatchupTarget = 0
+
+function applyCollaborationEvent(event: CollaborationEvent, fromBackfill = false) {
+  const current = collaborationEventSequence()
+  if (!Number.isSafeInteger(event.sequence) || event.sequence <= current) return
+  if (!fromBackfill && event.sequence > current + 1) {
+    collaborationCatchupTarget = Math.max(collaborationCatchupTarget, event.sequence)
+    if (!collaborationCatchup) {
+      collaborationCatchup = (async () => {
+        while (collaborationEventSequence() + 1 < collaborationCatchupTarget) {
+          const before = collaborationEventSequence()
+          const events = await callCollaboration<CollaborationEvent[]>("collaboration.events.list", { after: before, limit: 200 })
+          if (!Array.isArray(events) || !events.length) return
+          for (const item of events) applyCollaborationEvent(item, true)
+          if (collaborationEventSequence() === before) return
+        }
+      })().catch(() => undefined).finally(() => {
+        collaborationCatchup = null
+        collaborationCatchupTarget = 0
+      })
+    }
+    void collaborationCatchup.finally(() => applyCollaborationEvent(event, true))
+    return
+  }
+  collaborationEventSequence.set(event.sequence)
+  collaborationEvent.set(event)
+}
+
+export const collaboration = {
+  groups: {
+    list: () => callCollaboration<CollaborationGroupsResponse>("collaboration.groups.list"),
+    get: (groupId: string) => callCollaboration<CollaborationGroup>("collaboration.groups.get", { groupId }),
+    create: (input: { title: string; memberIds: string[]; idempotencyKey: string }) => callCollaboration("collaboration.groups.create", input),
+    messages: {
+      list: (groupId: string) => callCollaboration("collaboration.groups.messages.list", { groupId }),
+      send: (groupId: string, body: string, idempotencyKey: string) => callCollaboration("collaboration.groups.messages.send", { groupId, body, attachmentIds: [], idempotencyKey }),
+    },
+  },
+  assignments: {
+    list: (groupId: string) => callCollaboration("collaboration.assignments.list", { groupId }),
+    create: (input: { groupId: string; title: string; recipientAgentId: string; previewId: string; idempotencyKey: string }) => callCollaboration<CollaborationAssignmentResult>("collaboration.assignments.create", input),
+    accept: (assignmentId: string, idempotencyKey: string) => callCollaboration("collaboration.assignments.accept", { assignmentId, idempotencyKey }),
+    decline: (assignmentId: string, idempotencyKey: string) => callCollaboration("collaboration.assignments.decline", { assignmentId, idempotencyKey }),
+    cancel: (input: { groupId: string; assignmentId: string; idempotencyKey: string }) => callCollaboration<CollaborationCancelResult>("collaboration.assignments.cancel", input),
+    delegate: (input: { assignmentId: string; groupId: string; title: string; recipientAgentId: string; previewId: string; idempotencyKey: string }) => callCollaboration<CollaborationAssignmentResult>("collaboration.assignments.delegate", input),
+  },
+  context: {
+    preview: (input: { groupId: string; recipientAgentId: string; messageIds: string[]; attachmentIds: string[]; requestedActions?: string[] }) => callCollaboration<CollaborationContextPreview>("collaboration.context.preview", input),
+  },
+  events: {
+    list: (after: number, groupId?: string) => callCollaboration<CollaborationEvent[]>("collaboration.events.list", { after, groupId, limit: 200 }),
+  },
 }
 
 /** 宿主桥拉回的任务详情（`task.show` 全量 + `audit.list` 事件）。 */
@@ -555,7 +731,16 @@ export type SettingsOp =
   | "skills.save"
   | "skills.remove"
   | "skills.toggle"
+  | "agent.register"
   | "memory.list"
+  | "memory.update"
+  | "memory.delete"
+  | "memory.migrate"
+  | "permissions.devices"
+  | "permissions.device.revoke"
+  | "permissions.rules"
+  | "permissions.rule.revoke"
+  | "diagnostics.run"
   | "im.status"
   | "im.connect"
   | "im.disconnect"
@@ -566,6 +751,42 @@ export type SettingsOp =
   | "asr.config"
   | "asr.key.set"
   | "asr.key.clear"
+
+/** 与 CLI `DeviceView`/`FederationRuleView` 对齐的最小权限中心视图。 */
+export interface PermissionDeviceView {
+  id: string
+  name: string
+  created_at: number
+  revoked_at: number | null
+  last_seen: number | null
+}
+export interface PermissionRuleView {
+  id: string
+  peer: string
+  fields: string[]
+  mode: string
+  expires_at: number
+  revoked_at: number | null
+}
+export interface PermissionRulesView {
+  rules: PermissionRuleView[]
+}
+
+export type DiagnosticStatus = "ok" | "warning" | "not_configured" | "unknown" | "not_applicable"
+export type DiagnosticAction = "connect_connector" | "pair_device"
+export interface DiagnosticCheckView {
+  id: string
+  label: string
+  status: DiagnosticStatus
+  summary: string
+  recovery?: string
+  action?: DiagnosticAction
+  resource_id?: string
+}
+export interface DiagnosticsView {
+  generated_at: number
+  checks: DiagnosticCheckView[]
+}
 
 /** 审批模式：`ask` = 操作前询问（R2/R3）；`allow_all` = R1/R2 自动（R3 仍确认）。
  *  切换是 CLI 决定并落 config.toml；模块只转发意图。 */
@@ -669,12 +890,71 @@ export interface ChatFeedRow {
   bot_id: string
   text: string
   task_id?: string | null
+  source_message_id?: string | null
   created_at: number
 }
 
 /** Chat Agent 的回复行。即时事件（`chatMessages`）与快照 `chat` 段同源；
  * 消费方按 `seq` 去重（游标持久化），两路到达不产生重复。 */
 export const chatFeed = signal<ChatFeedRow[]>([])
+
+/** 服务端序列化的 stream frames；App 按原 assistant sourceMessageId 消费并去重。 */
+export const chatStreamFrames = signal<ChatStreamFrame[]>([])
+export const chatStreamStarted = signal<ChatStreamStarted[]>([])
+export const chatStreamStartFailed = signal<ChatStreamStartFailed[]>([])
+export function ingestChatStreamStarted(raw: unknown): boolean {
+  try {
+    const event = validateChatStreamStarted(raw)
+    if (chatStreamStarted().some((item) => item.requestId === event.requestId)) return false
+    chatStreamStarted.update((events) => [...events.slice(-63), event])
+    return true
+  } catch { return false }
+}
+export function ingestChatStreamStartFailed(raw: unknown): boolean {
+  try {
+    const event = validateChatStreamStartFailed(raw)
+    if (chatStreamStartFailed().some((item) => item.requestId === event.requestId)) return false
+    chatStreamStartFailed.update((events) => [...events.slice(-63), event])
+    return true
+  } catch { return false }
+}
+export function acknowledgeChatStreamStarted(requestId: string) { chatStreamStarted.set(chatStreamStarted().filter((item) => item.requestId !== requestId)) }
+export function acknowledgeChatStreamStartFailed(requestId: string) { chatStreamStartFailed.set(chatStreamStartFailed().filter((item) => item.requestId !== requestId)) }
+export function ingestFrame(raw: unknown): boolean {
+  try {
+    const frame = validateChatStreamFrame(raw)
+    const key = `${frame.botId}:${frame.taskId}:${frame.streamId}:${frame.seq}`
+    if (chatStreamFrames().some((item) => `${item.botId}:${item.taskId}:${item.streamId}:${item.seq}` === key)) return false
+    chatStreamFrames.update((frames) => [...frames.slice(-255), frame])
+    return true
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "聊天流帧格式错误"
+    if (isRecord(raw)) reportA2UIProtocolError(raw as Partial<ChatStreamFrame>, message)
+    return false
+  }
+}
+export function acknowledgeChatStreamFrame(frame: Pick<ChatStreamFrame, "botId" | "taskId" | "streamId" | "seq">) {
+  chatStreamFrames.set(chatStreamFrames().filter((item) => item.botId !== frame.botId || item.taskId !== frame.taskId || item.streamId !== frame.streamId || item.seq !== frame.seq))
+}
+export function sendA2UIRendererEvent(args: {
+  botId: string
+  taskId: string
+  sessionId: string
+  sourceMessageId: string
+  streamId: string
+  eventId: string
+  event: RendererToAgentEnvelope
+  a2uiRendererDataModel?: { version: "1.0"; surfaces: Record<string, unknown> }
+}) {
+  if (!args.taskId || args.taskId !== args.sessionId) throw new A2UIProtocolError("taskId and sessionId must be the same server-resolved task ID", "/sessionId")
+  for (const key of ["botId", "sourceMessageId", "streamId", "eventId"]) if (!args[key as keyof typeof args]) throw new A2UIProtocolError(`Missing renderer event identity ${key}`)
+  const event = validateRendererEvent(args.event)
+  if (args.a2uiRendererDataModel !== undefined) {
+    const metadata = args.a2uiRendererDataModel
+    if (!isRecord(metadata) || metadata.version !== "1.0" || !isRecord(metadata.surfaces)) throw new A2UIProtocolError("Invalid a2uiRendererDataModel transport metadata")
+  }
+  bridgeCommand("a2ui.renderer.event", { ...args, event })
+}
 
 const PallyBridge = nativeComponent<
   { ref?: unknown },
@@ -692,6 +972,7 @@ const PallyBridge = nativeComponent<
     connectorResult: string
     accountResult: string
     sessionCleared: string
+    taskResumeResult: string
     approvalDecision: string
     fedShareResult: string
     settingsResult: string
@@ -699,10 +980,15 @@ const PallyBridge = nativeComponent<
     teachResult: string
     voiceResult: string
     chatMessages: string
+    "chat.stream.frame": string
+    "chat.stream.started": string
+    "chat.stream.start_failed": string
+    collaborationResult: string
+    collaborationEvent: string
   }
 >("PallyBridge", {
   props: [],
-  events: ["snapshot", "heartbeat", "modelImports", "modelProfiles", "usageDaily", "soulResult", "browserSessions", "browserPipClosed", "modelImportDone", "taskDetail", "connectorResult", "accountResult", "sessionCleared", "approvalDecision", "fedShareResult", "settingsResult", "billingResult", "teachResult", "voiceResult", "chatMessages"],
+  events: ["snapshot", "heartbeat", "modelImports", "modelProfiles", "usageDaily", "soulResult", "browserSessions", "browserPipClosed", "modelImportDone", "taskDetail", "connectorResult", "accountResult", "sessionCleared", "taskResumeResult", "approvalDecision", "fedShareResult", "settingsResult", "billingResult", "teachResult", "voiceResult", "chatMessages", "chat.stream.frame", "chat.stream.started", "chat.stream.start_failed", "collaborationResult", "collaborationEvent"],
 })
 
 type BridgeRef = { command?: (name: string, args?: unknown) => void }
@@ -726,6 +1012,7 @@ export function PallyBridgeView() {
       try {
         const s = JSON.parse(data) as {
           tasks?: LiveTask[] | { tasks?: LiveTask[] }
+          task_inbox?: { items?: LiveTaskInboxItem[] } | null
           approvals?: LiveApproval[]
           suggestions?: LiveSuggestion[] | { merge_digest?: boolean; suggestions?: LiveSuggestion[] }
           federation_inbox?: LiveFedEnvelope[]
@@ -778,6 +1065,21 @@ export function PallyBridgeView() {
           )
         ) {
           liveTasks.set(newTasks)
+        }
+        const newTaskInbox = Array.isArray(s.task_inbox?.items) ? s.task_inbox.items : []
+        const curTaskInbox = liveTaskInbox()
+        if (
+          curTaskInbox.length !== newTaskInbox.length ||
+          curTaskInbox.some((item, i) =>
+            item.run_id !== newTaskInbox[i]?.run_id ||
+            item.task_id !== newTaskInbox[i]?.task_id ||
+            item.step_id !== newTaskInbox[i]?.step_id ||
+            item.title !== newTaskInbox[i]?.title ||
+            item.status !== newTaskInbox[i]?.status ||
+            item.can_resume !== newTaskInbox[i]?.can_resume,
+          )
+        ) {
+          liveTaskInbox.set(newTaskInbox)
         }
         const curApprovals = liveApprovals()
         if (
@@ -1061,6 +1363,20 @@ export function PallyBridgeView() {
           ok: r.ok === true,
           error: r.ok === true ? null : r.error || "清除会话失败",
         })
+        if (r.ok === true && typeof r.id === "string" && r.id.length > 0) void a2uiStore.clearTask(r.id)
+      } catch {
+        /* 坏帧丢弃 */
+      }
+    },
+    onTaskResumeResult: (data: string) => {
+      try {
+        const r = JSON.parse(data) as { id?: string; ok?: boolean; error?: string | null }
+        if (typeof r.id !== "string") return
+        taskResumeResult.set({
+          id: r.id,
+          ok: r.ok === true,
+          error: r.ok === true ? undefined : r.error || "继续任务失败",
+        })
       } catch {
         /* 坏帧丢弃 */
       }
@@ -1122,7 +1438,21 @@ export function PallyBridgeView() {
           botId?: string
           data?: UsageDailyData | null
         }
-        if (!r.ok || !r.botId || !r.data || !Array.isArray(r.data.daily)) {
+        if (!r.ok || !r.data || !Array.isArray(r.data.daily)) {
+          if (r.botId === "") {
+            accountUsageDaily.set(null)
+            accountUsageStatus.set("error")
+          } else {
+            usageDaily.set(null)
+          }
+          return
+        }
+        if (r.botId === "") {
+          accountUsageDaily.set(r.data)
+          accountUsageStatus.set("ready")
+          return
+        }
+        if (!r.botId) {
           usageDaily.set(null)
           return
         }
@@ -1231,6 +1561,40 @@ export function PallyBridgeView() {
         /* 坏帧丢弃 */
       }
     },
+    "onChat.stream.frame": (data: string) => {
+      try { ingestFrame(JSON.parse(data) as unknown) }
+      catch { /* 坏帧丢弃；宿主原始帧不会进正文 */ }
+    },
+    "onChat.stream.started": (data: string) => {
+      try { ingestChatStreamStarted(JSON.parse(data) as unknown) }
+      catch { /* malformed receipt is rejected */ }
+    },
+    "onChat.stream.start_failed": (data: string) => {
+      try { ingestChatStreamStartFailed(JSON.parse(data) as unknown) }
+      catch { /* malformed failure is rejected */ }
+    },
+    onCollaborationResult: (data: string) => {
+      try {
+        const result = JSON.parse(data) as { requestId?: string; ok?: boolean; data?: unknown; code?: string; retryable?: boolean; error?: string }
+        if (!result.requestId) return
+        const pending = pendingCollaboration.get(result.requestId)
+        if (!pending) return
+        clearTimeout(pending.timer)
+        pendingCollaboration.delete(result.requestId)
+        if (result.ok) pending.resolve(result.data)
+        else pending.reject(collaborationError(result.error || "协作请求失败", result.code || "network_failure", result.retryable === true))
+      } catch {
+        /* 坏帧丢弃 */
+      }
+    },
+    onCollaborationEvent: (data: string) => {
+      try {
+        const event = JSON.parse(data) as CollaborationEvent
+        applyCollaborationEvent(event)
+      } catch {
+        /* 坏帧丢弃 */
+      }
+    },
     style: { position: "absolute", width: 0, height: 0, opacity: 0 },
   })
 }
@@ -1267,9 +1631,15 @@ export function openExternal(url: string) {
 }
 
 /** 发一条命令给宿主（未连宿主时 no-op，无宿主环境里全部安全空转）。 */
+export function startChatStream(args: { requestId: string; prompt: string; botId: string; modelProfile?: string | null }) {
+  if (!args.requestId || !args.prompt || !args.botId) throw new A2UIProtocolError("chatSendStream requires requestId, prompt, and botId")
+  bridgeCommand("chatSendStream", args)
+}
+
 export function bridgeCommand(
   name:
     | "chatSend"
+    | "chatSendStream"
     | "createTask"
     | "decideApproval"
     | "modelImportScan"
@@ -1282,6 +1652,7 @@ export function bridgeCommand(
     | "cancelTask"
     | "steerTask"
     | "clearSession"
+    | "resumeTask"
     | "taskDetail"
     | "suggestDecide"
     | "fedMarkRead"
@@ -1300,7 +1671,9 @@ export function bridgeCommand(
     | "teachStart"
     | "teachStop"
     | "voiceStart"
-    | "voiceStop",
+    | "voiceStop"
+    | "a2ui.renderer.event"
+    | CollaborationMethod,
   args?: unknown,
 ) {
   ref?.command?.(name, args)

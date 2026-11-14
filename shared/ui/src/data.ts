@@ -208,6 +208,10 @@ type MessageBody = {
   id: string
   kind: "bot"
   text: string
+  /** Server-resolved task/thread binding for streaming A2UI replies. */
+  taskId?: string
+  streamId?: string
+  streamComplete?: boolean
 } | {
   id: string
   kind: "system"

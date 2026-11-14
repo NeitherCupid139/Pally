@@ -10,7 +10,7 @@
 
 import { PanResponder, Text, View, computed, effect, signal, type Align, type ViewRef } from "nsh"
 import { Button } from "nsh/base"
-import { KitPopover, StyledButton } from "../../../components/src/kit/kit"
+import { KitPopover, StyledButton, T, TShadow } from "../../../components/src/kit/kit"
 import { FOCUS_RING, MOTION_FEEDBACK } from "../../../components/src/kit/motion"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { AlertDialog } from "../../../components/src/kit/kit-overlays"
@@ -20,6 +20,14 @@ import { initialsOf, MAX_PINS } from "../data"
 import { useIsDesktop } from "../lib"
 import { getItem, setItem } from "../store"
 import { sidebarBg, type SidebarBgId } from "../theme"
+import {
+  accountLogout,
+  accountUsageDaily,
+  accountUsageStatus,
+  openBillingCheckout,
+  requestAccountUsageDaily,
+} from "../bridge"
+import type { UsageDailyRow } from "../bridge"
 import Avatar from "./Avatar"
 import { Icons } from "../../../components/src/Icons"
 
@@ -69,6 +77,16 @@ export function preview(m?: Message): string {
       }
     }
   }
+}
+
+export function summarizeUsageDaily(rows: UsageDailyRow[]) {
+  return rows.reduce(
+    (total, row) => ({
+      calls: total.calls + row.calls,
+      tokens: total.tokens + row.tokens,
+    }),
+    { calls: 0, tokens: 0 },
+  )
 }
 
 /** 打字中的三点气泡。 */
@@ -270,6 +288,47 @@ export default function Sidebar(props: {
     accountAnchorNode.set(accountButtonNode)
     accountMenuOpen.set(true)
   }
+  effect(() => {
+    if (accountMenuOpen()) requestAccountUsageDaily(30)
+  })
+  const accountUsageSummary = () => {
+    if (accountUsageStatus() === "error") return "本地用量暂不可用"
+    const data = accountUsageDaily()
+    if (!data) return "正在读取最近 30 天用量…"
+    if (data.daily.length === 0) return "最近 30 天暂无用量记录"
+    const totals = summarizeUsageDaily(data.daily)
+    return `${totals.calls} 次调用 · ${totals.tokens} tokens`
+  }
+  const accountMenuAction = (
+    label: string,
+    icon: "settings" | "power",
+    onPick: () => void,
+    danger = false,
+  ) => (
+    <Button
+      onPress={() => {
+        closeAccountMenu()
+        onPick()
+      }}
+      accessibilityLabel={label}
+      style={{
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 12,
+        minHeight: 36,
+        paddingHorizontal: 8,
+        borderRadius: 16,
+      }}
+      hoverStyle={{ backgroundColor: T.defaultBg }}
+      activeStyle={{ backgroundColor: T.defaultHover }}
+      focusStyle={{ boxShadow: FOCUS_RING }}
+    >
+      <View style={{ width: 16, alignItems: "center" }}>
+        <Icons name={icon} size={16} color={danger ? T.danger : T.muted} />
+      </View>
+      <Text style={{ fontSize: 14, color: danger ? T.danger : T.foreground }}>{label}</Text>
+    </Button>
+  )
 
   const menuAlign = (): Align => {
     const id = menuId()
@@ -437,6 +496,7 @@ export default function Sidebar(props: {
         edge={bg().base}
         edgeTop={bg().top}
         edgeBottom={bg().bottom}
+        scrollbar={false}
         style={{ flex: 1 }}
         contentStyle={{ paddingHorizontal: 8, paddingTop: 6, paddingBottom: 88, gap: 2 }}
       >
@@ -687,56 +747,40 @@ export default function Sidebar(props: {
             paddingVertical: 4,
           }}
         >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            <View ref={accountButtonRef}>
-              <Button
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+            <View ref={accountButtonRef} style={{ alignSelf: "flex-start" }}>
+              <StyledButton
+                label="账户菜单"
+                iconOnly
+                size="sm"
+                variant={4}
                 onPress={openAccountMenu}
-                accessibilityLabel="账户菜单"
-                style={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: 12,
-                  alignItems: "center",
-                  justifyContent: "center",
-                  ...MOTION_FEEDBACK,
-                }}
-                hoverStyle={{ backgroundColor: "rgba(0,0,0,0.04)" }}
-                activeStyle={{ backgroundColor: "rgba(0,0,0,0.075)", transform: [{ scale: 0.985 }] }}
-                focusStyle={{ boxShadow: FOCUS_RING }}
-              >
-                <View
-                  style={{
-                    width: 32,
-                    height: 32,
-                    borderRadius: 999,
-                    backgroundColor: "rgba(0,0,0,0.05)",
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
-                >
-                  <Text style={{ fontSize: 12, fontWeight: "500", color: "rgba(0,0,0,0.55)" }}>
-                    {initialsOf(props.userName())}
-                  </Text>
-                </View>
-              </Button>
+                lead={
+                  <View
+                    style={{
+                      width: 32,
+                      height: 32,
+                      borderRadius: 999,
+                      backgroundColor: "rgba(0,0,0,0.05)",
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: "500", color: "rgba(0,0,0,0.55)" }}>
+                      {initialsOf(props.userName())}
+                    </Text>
+                  </View>
+                }
+              />
             </View>
-            <Button
+            <StyledButton
+              label="连接手机"
+              icon="smartphone"
+              iconOnly
+              size="sm"
+              variant={4}
               onPress={props.onDevicePair}
-              accessibilityLabel="连接其他设备"
-              style={{
-                width: 32,
-                height: 32,
-                borderRadius: 10,
-                alignItems: "center",
-                justifyContent: "center",
-                ...MOTION_FEEDBACK,
-              }}
-              hoverStyle={{ backgroundColor: "rgba(0,0,0,0.04)" }}
-              activeStyle={{ backgroundColor: "rgba(0,0,0,0.075)", transform: [{ scale: 0.985 }] }}
-              focusStyle={{ boxShadow: FOCUS_RING }}
-            >
-              <Icons name="smartphone" size={16} color="rgba(0,0,0,0.55)" />
-            </Button>
+            />
           </View>
         </View>
       )}
@@ -744,21 +788,80 @@ export default function Sidebar(props: {
       <KitPopover
         open={() => accountMenuOpen()}
         anchor={accountMenuAnchor}
-        width={180}
+        width={248}
         placement="top"
         align="start"
         offset={4}
         onClose={closeAccountMenu}
       >
-        <MenuBody
-          items={[{ label: "设置", icon: "settings" }]}
-          picked={() => ""}
-          onPick={(label) => {
-            closeAccountMenu()
-            if (label === "设置") props.onSettings()
+        <View
+          style={{
+            width: 248,
+            borderRadius: 20,
+            backgroundColor: T.surface,
+            boxShadow: TShadow.overlay,
+            padding: 4,
           }}
-          width={180}
-        />
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 10, padding: 8 }}>
+            <View
+              style={{
+                width: 40,
+                height: 40,
+                borderRadius: 999,
+                backgroundColor: T.defaultBg,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <Text style={{ fontSize: 14, fontWeight: "600", color: T.foreground }}>
+                {initialsOf(props.userName())}
+              </Text>
+            </View>
+            <Text style={{ flex: 1, minWidth: 0, numberOfLines: 1, fontSize: 15, fontWeight: "600", color: T.foreground }}>
+              {props.userName()}
+            </Text>
+          </View>
+          <View style={{ height: 1, marginHorizontal: 8, backgroundColor: T.separator }} />
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 8,
+              paddingHorizontal: 8,
+              paddingVertical: 10,
+            }}
+          >
+            <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+              <Text style={{ fontSize: 12, color: T.muted }}>订阅计划</Text>
+              <Text style={{ numberOfLines: 1, fontSize: 12.5, fontWeight: "500", color: T.foreground }}>
+                当前计划状态暂不可用
+              </Text>
+            </View>
+            <StyledButton
+              label="升级"
+              icon="zap"
+              size="sm"
+              variant={0}
+              onPress={() => {
+                closeAccountMenu()
+                openBillingCheckout()
+              }}
+            />
+          </View>
+          <View style={{ height: 1, marginHorizontal: 8, backgroundColor: T.separator }} />
+          <View style={{ gap: 4, paddingHorizontal: 8, paddingVertical: 10 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+              <Text style={{ fontSize: 13, fontWeight: "600", color: T.foreground }}>用量</Text>
+              <Text style={{ fontSize: 11.5, color: T.muted }}>最近 30 天</Text>
+            </View>
+            <Text style={{ fontSize: 12, color: T.muted }}>{accountUsageSummary()}</Text>
+          </View>
+          <View style={{ height: 1, marginHorizontal: 8, backgroundColor: T.separator }} />
+          {accountMenuAction("设置", "settings", props.onSettings)}
+          {accountMenuAction("退出登录", "power", accountLogout, true)}
+        </View>
       </KitPopover>
 
       {/* 更多菜单：画廊 KitPopover（根 surface 顶层、精确锚在触发按钮上）+ MenuBody，

@@ -6,22 +6,33 @@
 // - 支持搜索 Bot 会话（直接切入）与快捷命令（新建 Bot、设置、外观切换、主页等）。
 // - 键盘上下箭头选择、回车确认执行、esc 退出。
 
-import { Scroll, Text, View, computed, keymap, signal, type JSX } from "nsh"
+import { Scroll, Text, View, computed, effect, keymap, signal, type JSX } from "nsh"
 import { Button, Dialog, Input } from "nsh/base"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { FOCUS_RING, MOTION_FEEDBACK, MOTION_REVEAL } from "../../../components/src/kit/motion"
 import { Icons, type IconsName } from "../../../components/src/Icons"
 import type { Bot } from "../data"
+import type { LiveTask, LiveTaskInboxItem, TaskResumeResult } from "../bridge"
+import {
+  runInboxSearchText,
+  runInboxStatus,
+  runInboxTitle,
+  taskCanResume,
+  taskSearchText,
+  taskShortTitle,
+  taskStatus,
+} from "../task-inbox"
 import Avatar from "./Avatar"
-import { preview } from "./Sidebar"
 
 export interface PaletteItem {
   id: string
-  kind: "action" | "bot"
+  kind: "action" | "bot" | "task"
   title: string
   desc?: string
   icon?: IconsName
   bot?: Bot
+  searchText?: string
+  disabled?: boolean
   category: string
   action: () => void
 }
@@ -31,7 +42,15 @@ export interface CommandPaletteProps {
   onClose: () => void
   onOpen: () => void
   bots: () => Bot[]
+  tasks: () => LiveTask[]
+  inboxItems: () => LiveTaskInboxItem[]
+  resolveTaskId: (idOrPrefix: string) => string | null
+  resumeRouteCompatible: (idOrPrefix: string) => boolean
+  resumeResult: () => TaskResumeResult | null
   onSelectBot: (id: string) => void
+  onOpenInbox: () => void
+  onOpenTask: (id: string) => void
+  onResumeTask: (id: string) => void
   onNewBot: () => void
   onSettings: () => void
   onHome: () => void
@@ -45,6 +64,19 @@ export default function CommandPalette(props: CommandPaletteProps) {
   /** 指针停在某一行时由它领选，键盘一动就交回 highlight。 */
   const pointer = signal(-1)
   const selected = () => (pointer() >= 0 ? pointer() : highlight())
+
+  let handledResume = ""
+  effect(() => {
+    const result = props.resumeResult()
+    if (!result || result.pending || !result.ok) {
+      handledResume = ""
+      return
+    }
+    if (props.open() && handledResume !== result.id) {
+      handledResume = result.id
+      props.onClose()
+    }
+  })
 
   // 快捷键绑定：全局 ⌘K / Ctrl+K 切换面板
   keymap.bind("mod+k", () => {
@@ -79,7 +111,7 @@ export default function CommandPalette(props: CommandPaletteProps) {
     const items = filtered()
     const idx = Math.min(selected(), Math.max(0, items.length - 1))
     const picked = items[idx]
-    if (picked) picked.action()
+    if (picked && !picked.disabled) picked.action()
   })
 
   const allItems = (): PaletteItem[] => {
@@ -106,6 +138,18 @@ export default function CommandPalette(props: CommandPaletteProps) {
         action: () => {
           props.onClose()
           props.onSettings()
+        },
+      },
+      {
+        id: "action:inbox",
+        kind: "action",
+        title: "待办收件箱",
+        desc: "查看待审批、待补充、可恢复与需核实的任务",
+        icon: "list-checks",
+        category: "快捷导航",
+        action: () => {
+          props.onClose()
+          props.onOpenInbox()
         },
       },
       {
@@ -139,7 +183,7 @@ export default function CommandPalette(props: CommandPaletteProps) {
       id: `bot:${b.id}`,
       kind: "bot",
       title: b.name,
-      desc: preview(b.messages.at(-1)) || "暂无最新消息",
+      desc: b.desc || "助理",
       bot: b,
       category: b.pinned ? "置顶助理" : "助理列表",
       action: () => {
@@ -148,18 +192,73 @@ export default function CommandPalette(props: CommandPaletteProps) {
       },
     }))
 
-    return [...actions, ...bots]
+    const tasks: PaletteItem[] = props.tasks().map((task) => ({
+      id: `task:${task.id}`,
+      kind: "task",
+      title: taskShortTitle(task),
+      desc: `${taskStatus(task)} · ${task.id.slice(0, 8)}`,
+      icon: "list-checks",
+      searchText: taskSearchText(task),
+      category: "任务",
+      action: () => {
+        props.onClose()
+        props.onOpenTask(task.id)
+      },
+    }))
+
+    const inboxTasks: PaletteItem[] = props.inboxItems().map((item) => {
+      const taskId = props.resolveTaskId(item.task_id)
+      return {
+        id: `run:${item.run_id}:${item.step_id ?? ""}`,
+        kind: "task",
+        title: runInboxTitle(item),
+        desc: taskId ? `${runInboxStatus(item)} · ${item.task_id}` : `${runInboxStatus(item)} · 等待本机任务同步`,
+        icon: "list-checks",
+        searchText: runInboxSearchText(item),
+        disabled: taskId === null,
+        category: "待办",
+        action: () => {
+          if (!taskId) return
+          props.onClose()
+          props.onOpenTask(taskId)
+        },
+      }
+    })
+
+    const resumes: PaletteItem[] = props.inboxItems().filter(taskCanResume).map((item) => {
+      const result = props.resumeResult()
+      const taskId = props.resolveTaskId(item.task_id)
+      const pending = taskId !== null && result?.id === taskId && result.pending === true
+      const compatible = taskId !== null && props.resumeRouteCompatible(item.task_id)
+      return {
+        id: `resume:${item.run_id}:${item.step_id ?? ""}`,
+        kind: "action",
+        title: `${pending ? "正在继续" : "继续任务"} · ${runInboxTitle(item)}`,
+        desc: !taskId
+          ? "任务列表暂不可用，请刷新后重试"
+          : compatible ? `${runInboxStatus(item)} · ${item.task_id}` : "当前恢复接口仅支持已中断任务",
+        icon: "play",
+        searchText: runInboxSearchText(item),
+        disabled: pending || !compatible,
+        category: pending ? "正在继续" : compatible ? "安全恢复" : "暂不可续跑",
+        action: () => {
+          if (taskId && compatible) props.onResumeTask(taskId)
+        },
+      }
+    })
+
+    return [...actions, ...bots, ...tasks, ...inboxTasks, ...resumes]
   }
 
   const filtered = computed(() => {
     const list = allItems()
     const query = q().trim().toLowerCase()
     if (!query) return list
-    return list.filter((item) => {
-      const matchTitle = item.title.toLowerCase().includes(query)
-      const matchDesc = item.desc ? item.desc.toLowerCase().includes(query) : false
-      const matchCat = item.category.toLowerCase().includes(query)
-      return matchTitle || matchDesc || matchCat
+      return list.filter((item) => {
+        const matchTitle = item.title.toLowerCase().includes(query)
+        const matchDesc = item.desc ? item.desc.toLowerCase().includes(query) : false
+        const matchCat = item.category.toLowerCase().includes(query)
+        return (item.searchText?.includes(query) ?? false) || matchTitle || matchDesc || matchCat
     })
   })
 
@@ -203,7 +302,7 @@ export default function CommandPalette(props: CommandPaletteProps) {
             pointer.set(-1)
           }}
           autoFocus
-          placeholder="搜索 Bot、会话、操作命令或快捷功能…"
+          placeholder="搜索助理、任务或操作…"
           style={{
             flex: 1,
             height: 28,
@@ -223,13 +322,19 @@ export default function CommandPalette(props: CommandPaletteProps) {
         </View>
       </View>
 
+      <If when={!!props.resumeResult() && !props.resumeResult()!.pending && !props.resumeResult()!.ok}>
+        <Text style={{ paddingHorizontal: 16, paddingTop: 8, fontSize: 12, color: "#B03030" }}>
+          继续未完成；请打开任务详情确认当前状态。
+        </Text>
+      </If>
+
       {/* 结果清单 */}
       <ScrollShadow height={380} contentStyle={{ padding: 8, gap: 6 }}>
         <If when={filtered().length === 0}>
           <View style={{ paddingVertical: 40, alignItems: "center", gap: 8 }}>
             <Icons name="search" size={24} color="rgba(0,0,0,0.2)" />
             <Text style={{ fontSize: 14, color: "rgba(0,0,0,0.4)" }}>
-              {`没有找到匹配「${q()}」的会话或命令`}
+              {`没有找到匹配「${q()}」的助理、任务或命令`}
             </Text>
           </View>
         </If>
@@ -242,8 +347,11 @@ export default function CommandPalette(props: CommandPaletteProps) {
               onMouseLeave={() => pointer.set(-1)}
             >
               <Button
-                onPress={item.action}
+                onPress={() => {
+                  if (!item.disabled) item.action()
+                }}
                 accessibilityLabel={item.title}
+                disabled={item.disabled}
               style={{
                 flexDirection: "row",
                 alignItems: "center",
@@ -261,7 +369,7 @@ export default function CommandPalette(props: CommandPaletteProps) {
               <If when={item.kind === "bot" && !!item.bot}>
                 <Avatar look={item.bot!} size={30} />
               </If>
-              <If when={item.kind === "action"}>
+              <If when={item.kind === "action" || item.kind === "task"}>
                 <View
                   style={{
                     width: 30,

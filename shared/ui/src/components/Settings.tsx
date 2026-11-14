@@ -28,6 +28,7 @@ import { platform } from "nsh"
 import type { AppId, Bot, Prefs } from "../data"
 import { APP_SCOPES, APP_VERSION, APPS, connectorApps, initialsOf, MAX_PINS, USER } from "../data"
 import Avatar, { AppTile } from "./Avatar"
+import { DiagnosticsSection, PermissionsCenter } from "./AccessDiagnostics"
 import SidebarBgPicker from "./SidebarBgPicker"
 import { Icons, type IconsName } from "../../../components/src/Icons"
 import {
@@ -52,6 +53,8 @@ export type SectionId =
   | "notifications"
   | "approvals"
   | "apps"
+  | "permissions"
+  | "diagnostics"
   | "mcp"
   | "skills"
   | "asr"
@@ -87,6 +90,8 @@ const SECTIONS: {
   { id: "notifications", label: "通知", tint: "#FF3B30", icon: "bell" },
   { id: "approvals", label: "审批与安全", tint: "#22A355", icon: "shield" },
   { id: "apps", label: "连接器", tint: "#1F6FF2", icon: "plug" },
+  { id: "permissions", label: "权限中心", tint: "#7057C8", icon: "shield" },
+  { id: "diagnostics", label: "诊断与修复", tint: "#147D76", icon: "circle-question-mark" },
   { id: "mcp", label: "MCP", tint: "#5B54C4", icon: "terminal" },
   { id: "skills", label: "技能", tint: "#B4520F", icon: "layers" },
   { id: "asr", label: "语音识别", tint: "#0E7CC4", icon: "mic" },
@@ -316,6 +321,12 @@ export function SectionBody(props: { id: SectionId; p: SettingsProps }) {
       </If>
       <If when={props.id === "apps"}>
         <AppsSection {...props.p} />
+      </If>
+      <If when={props.id === "permissions"}>
+        <PermissionsCenter {...props.p} />
+      </If>
+      <If when={props.id === "diagnostics"}>
+        <DiagnosticsSection {...props.p} />
       </If>
       <If when={props.id === "mcp"}>
         <McpSection />
@@ -1793,6 +1804,8 @@ function SkillsSection() {
 function summary(id: SectionId, p: SettingsProps) {
   if (id === "apps")
     return `已连接 ${connectorApps(platform.os).filter((a) => p.connections()[a]).length} 个`
+  if (id === "permissions") return "应用、设备与共享规则"
+  if (id === "diagnostics") return "服务、Relay 与授权状态"
   if (id === "bots") return `已置顶 ${p.bots().filter((b) => b.pinned).length} 个`
   if (id === "notifications")
     return p.prefs().notifyNeeds || p.prefs().notifyDone ? "开" : "关"
@@ -2056,4 +2069,3 @@ function SettingsIndex(props: { p: SettingsProps; onOpen: (id: SectionId) => voi
     </ScrollShadow>
   )
 }
-

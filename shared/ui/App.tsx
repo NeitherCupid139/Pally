@@ -23,11 +23,24 @@ import {
   connectorError,
   bridgeStatus,
   chatFeed,
+  chatStreamFrames,
+  chatStreamStarted,
+  chatStreamStartFailed,
+  acknowledgeChatStreamFrame,
+  acknowledgeChatStreamStarted,
+  acknowledgeChatStreamStartFailed,
+  startChatStream,
+  createBridgeRequestId,
+  sendA2UIRendererEvent,
   liveConnectors,
   liveApprovals,
   liveTasks,
+  liveTaskInbox,
+  resumeTask,
+  taskResumeResult,
   saveSoul,
   type ChatFeedRow,
+  type LiveTask,
 } from "./src/bridge"
 import Chat, { type QueuedItem } from "./src/components/Chat"
 import BridgeBanner from "./src/components/BridgeBanner"
@@ -46,6 +59,13 @@ import { DEFAULT_PREFS, INITIAL_CONNECTIONS, MAX_PINS, normalizeLook } from "./s
 import { clock, uid, useIsDesktop } from "./src/lib"
 import { planCardReply } from "./src/card-directive"
 import { parseStickerReply } from "./src/sticker-directive"
+import type { ChatStreamFrame, ChatStreamReceipt } from "./src/a2ui/protocol"
+import { a2uiStore, a2uiSessions, reportA2UIProtocolError, surfacesForMessage } from "./src/a2ui/store"
+import { streamFrameMatchesReceipt, upsertStableAssistantMessage } from "./src/a2ui/chat-row"
+import { executeRendererFunction, type CatalogRuntime } from "./src/a2ui/catalog"
+import { makeA2UIRendererTransport } from "./src/a2ui/transport"
+import { validateA2UIEnvelope, isRecord } from "./src/a2ui/protocol"
+import { taskResumeRouteCompatible } from "./src/task-inbox"
 import { CANVAS_BG } from "./src/theme"
 
 /** 引导完成标记经 `src/store.ts`（`nsh` 0.3 `Storage`）跨启动持久。 */
@@ -124,6 +144,30 @@ function legacySticker(raw: Message): Message {
   const next: Message & { reactions?: unknown } = { ...raw, sticker: { e: pick.e, by: "me" } }
   delete next.reactions
   return next
+}
+
+function dispatchRendererFunction(frame: ChatStreamFrame): void {
+  const envelope = validateA2UIEnvelope(frame.envelope)
+  if (!("callRendererFunction" in envelope)) return
+  const call = envelope.callRendererFunction
+  const session = a2uiSessions().find((item) => item.botId === frame.botId && item.taskId === frame.taskId && item.sessionId === frame.sessionId)
+  const surface = typeof call.surfaceId === "string" ? session?.surfaces[call.surfaceId] : undefined
+  const runtimeSurface = surface ?? { surfaceId: "", taskId: frame.taskId, sessionId: frame.sessionId, sourceMessageId: frame.sourceMessageId, streamId: frame.streamId, catalogId: "", components: {}, dataModel: {}, sendDataModel: false, createdAtSeq: frame.seq }
+  const runtime: CatalogRuntime = {
+    surfaceId: runtimeSurface.surfaceId, taskId: frame.taskId, sessionId: frame.sessionId,
+    sourceMessageId: frame.sourceMessageId, streamId: frame.streamId,
+    dataModel: () => runtimeSurface.dataModel,
+    onValueChange: () => {}, onAction: () => {}, onOpenExternal: () => {},
+    localValues: () => ({}), setLocalValue: () => {}, tabs: () => ({}), setTab: () => {}, dialogs: () => ({}), setDialog: () => {},
+  }
+  const event = executeRendererFunction(call, runtime)
+  sendA2UIRendererEvent(makeA2UIRendererTransport({
+    botId: frame.botId, taskId: frame.taskId, sessionId: frame.sessionId,
+    sourceMessageId: frame.sourceMessageId, streamId: frame.streamId, eventId: uid("a2ui"),
+  }, event, surface ?? fallbackNoDataModel(frame)))
+}
+function fallbackNoDataModel(frame: ChatStreamFrame) {
+  return { surfaceId: "", dataModel: {}, sendDataModel: false }
 }
 
 export function App(): JSX.Element {
@@ -298,6 +342,15 @@ export function App(): JSX.Element {
       messages: b.messages.map((m) => (m.id === msgId ? fn(m) : m)),
     }))
 
+  const upsertStreamMessage = (botId: string, taskId: string | undefined, sourceMessageId: string, text: string, streamId?: string, streamComplete = true) => {
+    update(botId, (b) => ({
+      ...b,
+      messages: upsertStableAssistantMessage(b.messages, { botId, taskId, sourceMessageId }, text, streamId, streamComplete),
+      time: clock(),
+      unread: b.unread || botId !== activeId(),
+    }))
+  }
+
   // 会话卡只剩一个动作：编辑/回填输入框。
   // 审批确认走应用内 Kit 弹窗（ADR-0035），决定仍由 `pally` CLI 判定。
   // 贴纸：每条消息最多一张，emoji=null 撕下，否则覆盖为新的（by 缺省 me）。
@@ -327,6 +380,9 @@ export function App(): JSX.Element {
   }
 
   const queuedMessages = signal<QueuedItem[]>([])
+  const streamStartRequests = new Map<string, { botId: string; userMessageId: string; text: string }>()
+  const streamBindings = new Map<string, { receipt: ChatStreamReceipt; userMessageId: string }>()
+  const streamBindingsVersion = signal(0)
   /** 桥掉线横幅的手动关闭标记；恢复在线后自动重置（见根部 effect）。 */
   const bannerDismissed = signal(false)
   effect(() => {
@@ -354,11 +410,15 @@ export function App(): JSX.Element {
     // 决定何时捞成 steering。插话改道不再靠 UI 的 mode 开关（保留只为排队条展示）。
     // 该助理绑定了自己的模型就一并带上（创建时钉扎；缺省 = 全局默认）。
     const bot = bots().find((b) => b.id === botId)
-    bridgeCommand("chatSend", {
-      prompt: text,
-      botId,
-      modelProfile: bot?.model ?? null,
-    })
+    const requestId = createBridgeRequestId()
+    streamStartRequests.set(requestId, { botId, userMessageId: msgId, text })
+    try {
+      startChatStream({ requestId, prompt: text, botId, modelProfile: bot?.model ?? null })
+    } catch (error) {
+      streamStartRequests.delete(requestId)
+      queuedMessages.update((items) => items.filter((item) => item.id !== msgId))
+      push(botId, { id: uid(), kind: "system", text: `发送失败：${error instanceof Error ? error.message : "连接不可用"}` })
+    }
   }
   const send = (text: string, mode: "queue" | "steer" = "queue") => sendTo(activeId(), text, mode)
 
@@ -468,10 +528,115 @@ export function App(): JSX.Element {
       }
       // 回复里的结构化围栏（天气 / 地图 / 小票…）直接生成为 ready 态卡片消息。
       const plan = planCardReply(reply.text, () => uid("c"))
-      if (plan.text) push(row.bot_id, { id: uid(), kind: "bot", text: plan.text })
+      const stableId = typeof row.source_message_id === "string" && row.source_message_id.length > 0 ? row.source_message_id : null
+      const taskId = typeof row.task_id === "string" && row.task_id.length > 0 ? row.task_id : undefined
+      if (stableId) {
+        const existing = bot.messages.find((m) => m.kind === "bot" && m.id === stableId && (!taskId || !m.taskId || m.taskId === taskId))
+        const resolvedTaskId = taskId ?? (existing?.kind === "bot" ? existing.taskId : undefined)
+        const hasSurface = surfacesForMessage(row.bot_id, stableId, resolvedTaskId).length > 0
+        const hasText = plan.text.length > 0
+        if (hasText || hasSurface || existing) upsertStreamMessage(row.bot_id, resolvedTaskId, stableId, plan.text, undefined, true)
+      } else if (plan.text) push(row.bot_id, { id: uid(), kind: "bot", text: plan.text })
       for (const item of plan.messages) push(row.bot_id, item)
     }
   }
+
+  const consumedStarted = new Set<string>()
+  const consumedStartFailures = new Set<string>()
+  effect(() => {
+    for (const event of chatStreamStarted()) {
+      if (consumedStarted.has(event.requestId)) continue
+      consumedStarted.add(event.requestId)
+      const pending = streamStartRequests.get(event.requestId)
+      acknowledgeChatStreamStarted(event.requestId)
+      streamStartRequests.delete(event.requestId)
+      if (!pending) continue
+      const receipt = event.receipt
+      if (receipt.botId !== pending.botId || receipt.taskId !== receipt.sessionId) {
+        push(pending.botId, { id: uid(), kind: "system", text: "发送失败：聊天服务器返回的会话信息不匹配" })
+        continue
+      }
+      streamBindings.set(receipt.streamId, { receipt, userMessageId: pending.userMessageId })
+      streamBindingsVersion.update((version) => version + 1)
+      upsertStreamMessage(receipt.botId, receipt.taskId, receipt.sourceMessageId, "", receipt.streamId, false)
+    }
+  })
+  effect(() => {
+    for (const event of chatStreamStartFailed()) {
+      if (consumedStartFailures.has(event.requestId)) continue
+      consumedStartFailures.add(event.requestId)
+      const pending = streamStartRequests.get(event.requestId)
+      acknowledgeChatStreamStartFailed(event.requestId)
+      streamStartRequests.delete(event.requestId)
+      if (!pending) continue
+      queuedMessages.update((items) => items.filter((item) => item.id !== pending.userMessageId))
+      push(pending.botId, { id: uid(), kind: "system", text: `发送失败：${event.safeError.message}` })
+    }
+  })
+
+  const processingStreamFrames = new Set<string>()
+  const streamFrameQueues = new Map<string, Promise<void>>()
+  let restoredA2UI = false
+  effect(() => {
+    const botIds = bots().map((item) => item.id)
+    if (!botIds.length || restoredA2UI) return
+    restoredA2UI = true
+    void a2uiStore.loadKnown(botIds)
+  })
+  effect(() => {
+    streamBindingsVersion()
+    const frames = chatStreamFrames().slice().sort((a, b) => a.streamId === b.streamId ? a.seq - b.seq : a.streamId.localeCompare(b.streamId))
+    for (const frame of frames) {
+      const frameKey = `${frame.botId}:${frame.taskId}:${frame.streamId}:${frame.seq}`
+      const binding = streamBindings.get(frame.streamId)
+      const receipt = binding?.receipt
+      if (!receipt || !binding || processingStreamFrames.has(frameKey)) continue
+      if (!streamFrameMatchesReceipt(frame, receipt)) {
+        reportA2UIProtocolError({ ...frame, botId: receipt.botId, taskId: receipt.taskId, sessionId: receipt.sessionId, sourceMessageId: receipt.sourceMessageId, streamId: receipt.streamId }, "聊天帧与启动回执身份不匹配")
+        acknowledgeChatStreamFrame(frame)
+        continue
+      }
+      processingStreamFrames.add(frameKey)
+      const queueKey = `${frame.botId}:${frame.taskId}:${frame.streamId}`
+      const previous = streamFrameQueues.get(queueKey) ?? Promise.resolve()
+      const current = previous.catch(() => {}).then(async () => {
+        try {
+          const result = await a2uiStore.ingest(frame)
+          if (!result.accepted && result.gap) return
+          if (result.accepted && result.duplicate) {
+            acknowledgeChatStreamFrame(frame)
+            return
+          }
+          if (!result.accepted) reportA2UIProtocolError(frame, result.error)
+          if (result.accepted && frame.type === "a2ui") {
+            try { dispatchRendererFunction(frame) }
+            catch (error) { reportA2UIProtocolError(frame, error instanceof Error ? error.message : "Renderer function failed") }
+          }
+          const bot = bots().find((item) => item.id === frame.botId)
+          if (!bot) {
+            reportA2UIProtocolError(frame, "聊天流指定了不存在的助理")
+            acknowledgeChatStreamFrame(frame)
+            return
+          }
+          const currentMessage = bot.messages.find((message) => message.kind === "bot" && message.id === frame.sourceMessageId && message.taskId === frame.taskId)
+          const alreadyFinal = currentMessage?.kind === "bot" && currentMessage.streamComplete === true
+          const text = frame.type === "text_delta" && !alreadyFinal ? `${currentMessage?.kind === "bot" ? currentMessage.text : ""}${frame.text ?? ""}` : currentMessage?.kind === "bot" ? currentMessage.text : ""
+          upsertStreamMessage(frame.botId, frame.taskId, frame.sourceMessageId, text, frame.streamId, frame.type === "complete" || frame.type === "error")
+          if (frame.type === "complete" || frame.type === "error") queuedMessages.update((items) => items.filter((item) => item.id !== binding.userMessageId))
+          if (frame.type === "error") push(frame.botId, { id: uid(), kind: "system", text: `回复失败：${frame.error?.message ?? "聊天流意外中断"}` })
+          acknowledgeChatStreamFrame(frame)
+        } catch (error) {
+          reportA2UIProtocolError(frame, error instanceof Error ? error.message : "聊天帧处理失败")
+          acknowledgeChatStreamFrame(frame)
+        } finally {
+          processingStreamFrames.delete(frameKey)
+        }
+      }).finally(() => {
+        if (streamFrameQueues.get(queueKey) === current) streamFrameQueues.delete(queueKey)
+      })
+      streamFrameQueues.set(queueKey, current)
+    }
+  })
 
   effect(() => {
     void bots()
@@ -719,6 +884,8 @@ export function App(): JSX.Element {
   /** 右侧工作面板（工作台 + 任务 / 记忆 / 应用 / 通讯）：首页与对话页右上角
    *  共用同一个面板。 */
   const sideOpen = signal(false)
+  let sideNavigationSeq = 0
+  const sideNavigation = signal<{ seq: number; task?: LiveTask } | null>(null)
   const toggleSidePanel = () => {
     if (sideOpen()) {
       sideOpen.set(false)
@@ -728,6 +895,49 @@ export function App(): JSX.Element {
   }
   const closeSidePanel = () => {
     sideOpen.set(false)
+  }
+  const navigateSidePanel = (task?: LiveTask) => {
+    sideOpen.set(true)
+    sideNavigation.set({ seq: ++sideNavigationSeq, task })
+  }
+  const resolveTaskId = (idOrPrefix: string): string | null => {
+    const prefix = idOrPrefix.trim()
+    if (!prefix) return null
+    const matches = liveTasks().filter((item) => item.id === prefix || (prefix.length >= 8 && item.id.startsWith(prefix)))
+    return matches.length === 1 ? matches[0].id : null
+  }
+  const openTask = (idOrPrefix: string) => {
+    const fullId = resolveTaskId(idOrPrefix)
+    if (!fullId) return
+    const task = liveTasks().find((item) => item.id === fullId)
+    if (!task) return
+    if (task.state === "waiting_user") {
+      continueTask(task)
+      return
+    }
+    navigateSidePanel(task)
+  }
+  const canResumeTaskFromInbox = (idOrPrefix: string): boolean => {
+    const fullId = resolveTaskId(idOrPrefix)
+    if (!fullId) return false
+    const task = liveTasks().find((item) => item.id === fullId)
+    if (!task) return false
+    return liveTaskInbox().some((item) =>
+      resolveTaskId(item.task_id) === fullId && taskResumeRouteCompatible(item, task),
+    )
+  }
+  const resumeTaskFromInbox = (idOrPrefix: string) => {
+    const fullId = resolveTaskId(idOrPrefix)
+    if (fullId && canResumeTaskFromInbox(fullId)) resumeTask(fullId)
+  }
+  const continueTask = (task: LiveTask) => {
+    const botId = parseCliTaskTitle(task.title).botId
+    if (botId && bots().some((item) => item.id === botId)) {
+      select(botId)
+      if (!desktop()) sideOpen.set(false)
+      return
+    }
+    navigateSidePanel(task)
   }
 
   // 浏览器画中画（ADR-0027）：会话活跃且屏幕卡不在屏幕上时，把想要的会话
@@ -918,7 +1128,15 @@ export function App(): JSX.Element {
         onClose={closeSearch}
         onOpen={openSearch}
         bots={bots}
+        tasks={() => liveTasks()}
+        inboxItems={() => liveTaskInbox()}
+        resolveTaskId={resolveTaskId}
+        resumeRouteCompatible={canResumeTaskFromInbox}
+        resumeResult={() => taskResumeResult()}
         onSelectBot={select}
+        onOpenInbox={() => navigateSidePanel()}
+        onOpenTask={openTask}
+        onResumeTask={resumeTaskFromInbox}
         onNewBot={() => openDialog("new-bot")}
         onSettings={() => openDialog("settings")}
         onHome={goHome}
@@ -1062,6 +1280,10 @@ export function App(): JSX.Element {
           bot={() => bot()}
           connections={realConnections}
           setConnection={setConnection}
+          navigation={() => sideNavigation()}
+          onContinueTask={continueTask}
+          onResumeTask={resumeTaskFromInbox}
+          resumeResult={() => taskResumeResult()}
         />
       </If>
     </View>
