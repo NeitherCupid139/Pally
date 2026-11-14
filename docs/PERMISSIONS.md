@@ -371,14 +371,16 @@ hash       = SHA-256( action ‖ 0x00 ‖ resource ‖ 0x00 ‖ normalized )  //
 | 对象 | 撤销方式 | 生效时点 | 现状与落点 |
 | --- | --- | --- | --- |
 | 持续授权（策略层 `Grant`） | 无接口；`Engine.grants` 仅内存且默认空 | — | **无持久化、无可撤销对象**（§3.3） |
-| 跨 Bot 持续规则 | `pally fed rule revoke <id>` → `federation_rules.revoked_at` | 下一字段判定：`active_federation_rules` 过滤已撤销与过期 | 已实现；重复撤销不改时间戳 |
+| 跨 Bot 持续规则 | `pally fed rule revoke <id>` 或权限中心 `POST /v1/federation/rule/revoke` → `federation_rules.revoked_at` | 下一字段判定：`active_federation_rules` 过滤已撤销与过期 | 已实现；重复撤销不改时间戳；权限中心只列未撤销且未过期规则 |
 | 跨 Bot 一次性许可 | 用后即废（`federation_permits.consumed_at`）+ 到期 | 下次使用时判定失败 | 已实现；逐字段消费，不跨对端复用 |
 | 对端公钥 | `pally fed peer revoke <device_id>` → `federation_peers.revoked_at` | 即时：验签前查表，`federation_peer_key` 过滤已撤销 | 已实现；旧密钥立即不可验签 |
-| 设备 | `POST /v1/device/revoke` 或 `pally device revoke` → `devices.revoked_at` | **即时**：后续每次鉴权都查表，`active()` 为假即拒 | 已实现；重复撤销幂等，不改时间戳；`device_secret` 明文无法恢复 |
+| 设备 | `POST /v1/device/revoke`、权限中心设备列表或 `pally device revoke` → `devices.revoked_at` | **即时**：后续每次鉴权都查表，`active()` 为假即拒 | 已实现；重复撤销幂等，不改时间戳；`device_secret` 明文无法恢复 |
 | 连接票据 | 无独立撤销；靠撤销设备 | 该设备后续请求立即失败 | 票据是无状态 HMAC（`tk1.`，TTL 900 秒）；校验时查 `devices` |
 | 审批 | 到期（`expires_at`）；无「撤回已批准」接口 | `decide` 过期即置 `expired`；`execute_approved` 执行前再复核，过期不执行并把审批行置 `expired` | 已实现（决定侧 + 执行侧） |
 | 模型密钥 | `POST /v1/secret/clear`（原生专用） | 立即删除 Keychain 条目（或内存降级槽位） | 已实现；不经 Policy/Approval，原生界面人工操作即确认 |
 | 已下发 TSX 模块 | 签名吊销列表（`revocations.nshrevoke`）+ 序列回退保护 | 设备端下次校验 | 设备端验签与离线吊销已实现：吊销清单随包内置、已接受序列号与各 app 最高 build 持久化，序列回退即拒；信任根默认空数组（不信任任何下发包）；验签失败或无包回退随包内置模块。发布链（`nsh keygen` → `certify` → `publish` → `verify` → `revoke`）可用，设备端演练在模拟器跑通；真机演练仍为人工步骤 |
+
+权限中心仅展示真实持久化的连接器、已配对设备与有效跨 Bot 规则，操作仍委托现有撤销端点。策略层 `Grant` 没有持久化存储或撤销入口，因此不伪装成可管理授权；连接器凭据也不在界面或报告中显示。
 
 撤销的竞态语义（必须按此理解「即时生效」）：
 

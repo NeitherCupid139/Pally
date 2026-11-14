@@ -420,6 +420,7 @@ biometrics     · keychain       · deepLink    · updater
 | `grant.*` | 不新增方法族：授权由 `federation.rule` / `federation.permit` 与审批承担 | —（不新增） |
 | `connector.*` | 连接器授权（connect / disconnect）与只读列表；写操作走工具 | 中 |
 | `device.*` | 设备注册、列表、撤销、心跳、公钥 | **高** |
+| `diagnostics` | 汇总本机服务、Relay、设备配对、连接器与系统权限状态 | 低（只读）；恢复动作由用户主动触发 |
 | `auth.ticket` | 换取短期连接票据（凭据即鉴权）；`federation.deliver` 另走对端投递证明 | **高** |
 | `secret.*` | 密钥状态/设置/清除（原生专用，永不回明文） | **高** |
 | `model.import.*` | 扫描/导入本机模型配置（原生专用，不回传密钥） | **高** |
@@ -435,10 +436,11 @@ biometrics     · keychain       · deepLink    · updater
 - 审批类接口返回的内容必须包含 `normalized_parameters_hash`，客户端不得自行计算或改写。
 - **原生专用接口**：`approval.decide` / `secret.set` / `secret.clear` /
   `device.register|list|revoke|pubkey` / `model.import.scan|apply` / `suggest.decide` /
-  `federation.send|share|mark-read`
+  `federation.send|share|mark-read|rules|rule/revoke` / `diagnostics.run`
   只接受带 `x-pally-native: 1` 头的请求（缺头返回 `native_only`）；`secret.status` 与
   `device.heartbeat` 只要求普通鉴权。TSX 模块的可达性由宿主
   `grantCapabilities` 保证（无 loopback 网络），这道头是纵深防御。
+- 权限中心是 UI 分节（宿主设置桥的 `permissions.*` 操作别名，不是独立 HTTP API），只从 CLI 的设备列表、最小 Federation 规则视图与现存连接器快照读取状态；撤销仍调用原生专用 API。诊断由 CLI 查询持久化 / 运行态事实并把底层异常映射成固定状态文案，宿主只转发请求、UI 只展示结果与用户主动选择的恢复动作；复制报告不得包含凭据或消息内容。未持久化的策略 `Grant` 不得在 UI 伪装成可撤销授权。
 - 任何契约变更：升版本或加法追加 → 同步两端类型 → 更新契约快照（`apps/cli/tests/fixtures/contract-v1.ts`，由 `contract_snapshot` 测试逐字锁定；更新命令 `PALLY_UPDATE_CONTRACT=1 cargo test --test contract_snapshot`，评审只允许新增行）与 `API_SPEC.md`。
 
 ---

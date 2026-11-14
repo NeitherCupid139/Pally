@@ -246,10 +246,10 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 `system_prompt(data_dir)` = `AGENT_RULES`（`runtime/mod.rs`，全局一份）+ 已启用技能块（`skills::enabled_prompt`，16KB 上限）。`system_prompt_for(title, query, project_id)` 在其上追加三段，**首跑（`RunConfig`）与续跑（`ContinueConfig`）两条路径同口径**（续跑漏接 = 续跑丢人格/记忆/项目上下文）：
 
 1. **项目共享上下文**（ADR-0034，按任务行钉扎的 `project_id`）：`project::block_for_task` 拼「## 项目：<名字>（共享上下文）」段 = 项目名 + 工作目录 + 各 `project_docs` 全文（按 `updated_at` 倒序，总量截 12 000 字，超出部分不注入并在段内说明）。没有项目 / 项目已删 → 不加段；项目没有文档也照样加段（模型要知道自己在哪个项目、结论写哪儿）。**只拼提示词**（同技能）：不授予工具；写入走 `project_note`（动作 `project.write`，R1）。
-2. **相关长期记忆**（自动注入）：`memory_terms(query)` 按字母数字连续段抽取查询词（>8 字取前 4 字，最多 8 个）→ `memory_scan_terms` 子串命中取 top 3、总量截 1200 字 → 拼「## 相关长期记忆」段；零命中不加段。只读 R1，模型不可用/空库静默无段。
+2. **相关长期记忆**（自动注入）：`memory_terms(query)` 按字母数字连续段抽取查询词（>8 字取前 4 字，最多 8 个）→ `memory_scan_terms_for_agent` 只扫描当前助理与 `legacy_shared`，子串命中取 top 3、总量截 1200 字；正文标记 `[当前助理]` / `[历史共享]`，不读取其他助理的私有记忆。无助理前缀的任务只看 `legacy_shared`；零命中不加段。只读 R1，模型不可用/空库静默无段。
 3. **你的 Soul**：按标题前缀 `bot:<id>:` 归属助理（`bot_id_from_title`），有底稿才拼。
 
-任务后反思（自进化第三级，`reflection.rs`）：任务转 `failed` 时后台 `tokio::spawn` 一次 `complete_once` 轻量调用（Reflexion 同款——只在失败时写；faux/离线/无 Key 静默跳过），产出 0–2 条候选（`soul: ` / `memory: ` 行）落 `suggestions` 表（source=`reflection:soul|memory`，24h 预算 3 条，`seen_sources` 去重）。**执行永远由用户 accept 触发**（`POST /v1/suggest/decide` 对 reflection 来源直接应用 `soul_append` / `memory_save`，不建任务）——未经人审的持久事实不得自动注入（Cursor Memories 移除的教训）。
+任务后反思（自进化第三级，`reflection.rs`）：任务转 `failed` 时后台 `tokio::spawn` 一次 `complete_once` 轻量调用（Reflexion 同款——只在失败时写；faux/离线/无 Key 静默跳过），产出 0–2 条候选（`soul: ` / `memory: ` 行）落 `suggestions` 表（source=`reflection:soul|memory`，24h 预算 3 条，`seen_sources` 去重）。**执行永远由用户 accept 触发**（`POST /v1/suggest/decide` 对 reflection 来源直接应用 `soul_append` / `memory_save`，不建任务）；memory 提案从关联任务标题绑定助理 owner，无助理前缀的任务才保留到 `legacy_shared`——未经人审的持久事实不得自动注入（Cursor Memories 移除的教训）。
 
 ### 5.6 双 Agent 前台：Chat Agent + Agentic Agent（ADR-0033）
 

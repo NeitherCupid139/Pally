@@ -147,9 +147,10 @@ sequenceDiagram
 | --- | --- | --- |
 | （无前缀） | `GET /v1/health`、`GET /v1/ws/echo` | 需鉴权；`ws` 为桥接样板端点（收到什么回什么，文本/二进制均可） |
 | `conversation.*` | —— | 无端点：会话正文默认本地、不上云（`ARCHITECTURE.md` §3.5） |
-| `task.*` | `POST /v1/task/create`、`POST /v1/task/run`、`POST /v1/task/chat`、`POST /v1/task/continue`、`POST /v1/task/session/clear`、`GET /v1/task/list`、`GET /v1/task/show`、`POST /v1/task/cancel`、`POST /v1/task/steer`、`POST /v1/task/resume`、`POST /v1/task/abandon`、`POST /v1/task/dep`、`POST /v1/task/schedule`、`GET /v1/task/graph` | 写操作带 `RequestMeta`；`create` / `run` / `chat` 支持可选 `model_profile`（创建时钉扎模型，见 `model.profiles` 行）与可选 `project`（创建时钉扎项目：给 id / 名字 / 唯一片段，缺省按工作目录归属、空串 = 不属于任何项目；ADR-0034）；`chat` 由 **CLI** 判定消息并入已有任务还是新建（模型判定 + 离线/失败确定性回落），并在新任务首轮成功后生成摘要名；`continue` 把消息并入指定 `queued` / `running` 任务续跑（审批 / 中断任务不参与）；`session/clear` 只允许终态任务；`resume` / `abandon` 面向 `interrupted` 任务（非法转移按 `500 internal` 返回，错误文本 `非法状态转移：{from} -> {to}`）；`dep` 建边（拒自依赖与环）；`schedule` 只跑一轮准入判定与失败传播，**不执行**任务 |
+| `task.*` | `POST /v1/task/create`、`POST /v1/task/run`、`POST /v1/task/chat`、`POST /v1/task/continue`、`POST /v1/task/session/clear`、`GET /v1/task/list`、`GET /v1/task/show`、`POST /v1/task/cancel`、`POST /v1/task/steer`、`POST /v1/task/resume`、`POST /v1/task/abandon`、`POST /v1/task/dep`、`POST /v1/task/schedule`、`GET /v1/task/graph`、`GET /v1/task/inbox` | 写操作带 `RequestMeta`；`create` / `run` / `chat` 支持可选 `model_profile`（创建时钉扎模型，见 `model.profiles` 行）与可选 `project`（创建时钉扎项目：给 id / 名字 / 唯一片段，缺省按工作目录归属、空串 = 不属于任何项目；ADR-0034）；`chat` 由 **CLI** 判定消息并入已有任务还是新建（模型判定 + 离线/失败确定性回落），并在新任务首轮成功后生成摘要名；`continue` 把消息并入指定 `queued` / `running` 任务续跑（审批 / 中断任务不参与）；`session/clear` 只允许终态任务；`resume` / `abandon` 面向 `interrupted` 任务（非法转移按 `500 internal` 返回，错误文本 `非法状态转移：{from} -> {to}`）；`dep` 建边（拒自依赖与环）；`schedule` 只跑一轮准入判定与失败传播，**不执行**任务；`inbox` 仅回脱敏待处理 Run 摘要，见 §6.3.2 |
 | `chat.*` | `POST /v1/chat/send`、`GET /v1/chat/messages` | 双 Agent 聊天入口（ADR-0033）：消息双写后台任务（Queue）与前台 Chat Agent（Steering）；`send` 响应带前台**当场**回复（可能为空——回合超时或被更新的消息取代，稍后经 `messages` 到达）；`messages` 按 `seq` 增量拉 assistant 行。后台派发与 `task.chat` 共用同一套归类 / 排队 / 审批闸门；前台控制工具 `agent_steer` / `agent_cancel` 见 `PERMISSIONS.md` §4 |
 | `project.*` | `GET /v1/project/list` / `show` / `board`、`POST /v1/project/create` / `doc/save` / `doc/remove` / `archive` / `assign` | 项目（个人工作区，ADR-0034；v2 加法）：任务的作用域 + 共享上下文文档。项目只决定「哪些任务共享同一份上下文」与「看板看哪些任务」，**不改状态机、不改策略、不新增调度**；文档同标题覆盖（写是幂等的），注入项目内每个任务的系统提示词（与 skills / 记忆同路：只拼提示词、不授予工具）。`project` 参数缺省一律按工作目录归属，空串 = 显式不属于任何项目。无成员 / 无邀请 / 无远程同步（多人协同 P3.6 冻结） |
+| `collaboration.*` | `GET /v1/collaboration/assistants`、`GET /v1/collaboration/groups`、`POST /v1/collaboration/groups`、`GET /v1/collaboration/groups/{group_id}`、`GET /v1/collaboration/groups/{group_id}/messages`、`POST /v1/collaboration/groups/{group_id}/messages`、`GET /v1/collaboration/groups/{group_id}/tasks`、`POST /v1/collaboration/assignments` 与 `/{assignment_id}/accept` / `decline` / `cancel` / `delegate`、`POST /v1/collaboration/context/preview`、`GET /v1/collaboration/events` | owner 由服务端固定解析；preview 不创建授权 bundle，`preview_stale` 返回 409 且不可重试，必须刷新 preview 与幂等键；assignment cancel 映射到任务 / Run 取消。请求与响应细节见 §6.3.16 |
 | `approval.*` | `GET /v1/approval/list`、`POST /v1/approval/decide` | `decide` 原生专用；批准后**真正执行**待决请求 |
 | `policy.*` | `POST /v1/policy/evaluate`、`GET /v1/policy/mode`、`POST /v1/policy/mode` | `evaluate` 是**纯预览**：只回风险/原因/哈希，不写审计事件——它不是一次动作。`mode` 读/写全局审批模式（原生专用）：`ask`（默认，R1 自动、R2/R3 逐次确认）/ `allow_all`（R1/R2 自动，R3 仍强确认；越界路径仍拒绝）；写 config.toml 的 `approval_mode`，切换免重启 |
 | `grant.*` | —— | **不新增该方法族**：范围有限、可撤销、有期限的授权由 `federation.rule` / `federation.permit` 提供（判定见 `federation::authorize_share`）；签发与撤销入口是 CLI（`pally fed permit\|rule`），`federation.share` 只按已有授权逐字段放行；`PERMISSIONS.md` G-6 |
@@ -157,10 +158,11 @@ sequenceDiagram
 | `resources` | `GET /v1/resources` | 本机资源**只读事实**：`{ model: {provider, model, base_url, offline}, plugins, tools: [{name, declared_risk, retryable}], storage: {data_dir, db_bytes, retention_days, work_dir}, relay }`；`storage.work_dir` 是 CLI 的工作区根目录（绝对路径，宿主用它校验 `previewArtifact` 的路径边界）；不含密钥、不碰 Keychain（有没有 Key 走 `secret/status`），运行时事实端点（右侧工作台不再调用；面板只列交付文件，见 `shared/ui/COMPAT.md` C-70） |
 | `deliverables` | `GET /v1/deliverables?limit=` | 最近任务**交付的文件**与**本地 dev server**（只读）：文件只收任务最终回复里引用、任务期间在工作区（`work_dir`）里产出的文件，生成脚本 / 中间产物等过程文件不列；`dev_servers` 收最终回复里出现的回环 dev server URL（`http` + 字面地址 `127.0.0.1` / `[::1]` + 显式端口，见 §6.3.10；ADR-0019）。右侧工作面板工作台的「交付文件」区块数据源（`shared/ui/COMPAT.md` C-116） |
 | `mcp.*` | `GET /v1/mcp/servers`、`POST /v1/mcp/server/save` / `server/remove` / `test` | 设置页 MCP 配置（v2 加法）：读写 `<data_dir>/mcp.json`（`mcpServers`，与 Claude / Cursor 同形）。`servers` 回 `McpServerInfo[]`——**env / header 只给键名，值不回传**；`save` 收 `{name, command?, args?, env?, url?, headers?}`，`command` 与 `url` 必须且只能给一个；`remove` 收 `{name}`；`test` 收 `{name}`，真连 server 拉 `tools/list` 回 `{tools: [name, desc][]}`。stdio 与 Streamable HTTP（`url` + `headers`）都已接通：HTTP 走 POST JSON-RPC，响应支持 JSON 与 SSE，并在 `initialize` 后带回 `Mcp-Session-Id`；`resources/list` / `read`、`prompts/list` / `get` 以 `mcp__<server>__<cap>` 工具同路进 Executor，`sampling` 不做（ADR-0031） |
-| `memory.*` | `GET /v1/memory/list` | 长期记忆只读视图（右侧面板「记忆」页数据源）：`{ memories: [{ id, content, created_at, updated_at }] }`，空查询按 `updated_at` 倒序取最近，`limit` 缺省 50 / 钳到 1–50；不返回失效行。写入仍只经模型的 `memory_save` 工具（R1），界面不提供编辑 / 删除 |
+| `agent.register` | `POST /v1/agents/register` | 原生专用：宿主登记当前所选助理并建立本机记忆管理会话上下文；请求 `{schema_version, agent_id, name}`。记忆管理端点不接受请求自行指定 owner |
+| `memory.*` | `GET /v1/memory/list`、`POST /v1/memory/update` / `delete` / `migrate` | 管理端点均原生专用。列表按更新时间倒序、`limit` 缺省 50 / 钳到 1–100，返回当前助理与 `legacy_shared` 行的 `{id, content, created_at, updated_at, source, last_accessed, expires_at, agent_id, source_task_id, source_task_title}`；失效行不返回，过期行保留供管理。更新 / 删除的 owner 由服务端当前会话确定（兼容 body 中的 `agent_id` 不授权跨助理访问）；编辑可设置未来到期时间或永不过期。旧 `legacy_shared` 记录不会自动迁移，用户须显式执行 `migrate` 才转归当前助理。模型工具 `memory_save` / `memory_search` 与提示词自动注入按任务标题绑定的助理读写；私有记忆不跨助理，历史共享项明确标为 `[历史共享]`。明显敏感的凭据、身份、财务或健康信息不会保存，保存 / 编辑会拒绝并提示 |
 | `skills.*` | `GET /v1/skills`、`POST /v1/skills/save` / `skills/remove` / `skills/toggle` | 设置页技能（全局 Skill 指令包，v2 加法）：读写 `<data_dir>/skills.json`（`[{id,name,instructions,enabled}]`）。`save` 收 `{id?, name, instructions, enabled}`（`id` 省略则新建），`remove` 收 `{id}`，`toggle` 收 `{id, enabled}`；写操作均回完整列表。列表同时含 SKILL.md 目录技能（`<data_dir>/skills/` 与 `~/.agents/skills` 自动识别，id 形如 `dir:<目录名>`，恒启用，正文去 frontmatter）；目录技能不能 `save` / `toggle`（400），`remove` 对 `dir:` id 只解除 Pally 自有的迁移软链。启用的指令拼进系统提示词，只影响提示词、不授予工具、不改策略 |
 | `import.*` | `GET /v1/import/scan`、`POST /v1/import/apply` | 跨 agent 扩展导入（v2 加法），两个端点都原生专用；终端同路 `pally import scan\|apply`。`scan` 只读本机其他 agent 的 skill 目录（claude / codex / gemini / opencode / cursor / `~/.agents/skills`）与 MCP 配置（`~/.claude.json` / `~/.cursor/mcp.json` / `~/.gemini/settings.json` 的 `mcpServers`、opencode.json 的 `mcp`、Codex config.toml 的 `[mcp_servers.*]`），回 `ExtImportCandidate[]`（`{id, kind, name, sources, description, installed, has_secret}`），**不含密钥值**。`apply` 收 `{id}`：skill 软链进 `<data_dir>/skills/`（`linked`），MCP 条目并入 `mcp.json`（`merged`，env / header 值此时才重读直写），同名已在回 `exists`——只增不覆盖 |
-| `device.*` | `POST /v1/device/register`、`GET /v1/device/list`、`POST /v1/device/revoke`、`POST /v1/device/heartbeat`、`POST /v1/device/pubkey` | 心跳与 Ed25519 公钥是控制面一部分；除 `heartbeat` 外均原生专用 |
+| `device.*` | `POST /v1/device/register`、`POST /v1/device/pair/start`、`GET /v1/device/list`、`POST /v1/device/revoke`、`POST /v1/device/heartbeat`、`POST /v1/device/pubkey` | `pair/start` 由宿主原生界面创建 5 分钟、一次性加密邀请；心跳与 Ed25519 公钥是控制面一部分；除 `heartbeat` 外均原生专用；权限中心复用 `device.list` / `device.revoke` |
 | `auth.ticket` | `POST /v1/auth/ticket` | 唯一无鉴权端点；响应附 E2E 根。设备票据与账户登录是两回事（前者只用于接回本机 CLI） |
 | `account.*` | `GET /v1/account/session`、`POST /v1/account/login/start`、`POST /v1/account/login/cancel`、`POST /v1/account/logout` | 账户登录（Better Auth，ADR-0017）。`session` 只回身份事实（`authenticated` / `email` / `name` / `expires_at`），**不含 token**；`login/start` 建本机回环监听并返回 provider 授权页地址，浏览器授权后一次性令牌回到本机，CLI 换会话写 Keychain；`login/cancel` 关掉监听。三者均原生专用；订阅 / 配额不在这一层 |
 | `secret.*` | `GET /v1/secret/status`、`POST /v1/secret/set`、`POST /v1/secret/clear` | 永不回明文；`set` / `clear` 原生专用 |
@@ -171,10 +173,11 @@ sequenceDiagram
 | `sync.*` | `GET /v1/sync/events`（返回 `after` / `next_position` / 每事件 `position`）、`GET /v1/sync/latest`（最新 `event_id`，**探测用**）、`POST /v1/sync/ack`（ack 的是**全局 `position`**，兼容旧字段名 `seq`） | 游标是全局位置而非任务内 `seq`；`latest` 用于「没变就不重拉」的轻量探测（`events?limit=1` 给的是最旧一条） |
 | `suggest.*` | `GET /v1/suggest/list`、`POST /v1/suggest/decide` | 主动服务；`decide` 原生专用（`accept` 只建任务，R2+ 照常停审批闸门） |
 | `notifications.*` | `GET /v1/notifications/pending`、`POST /v1/notifications/ack` | 桌面待投递通知（原生专用）。免打扰 / 频率上限在 CLI 落库时判定；`ack` 只表示宿主已弹通知，重复幂等。 |
-| `federation.*` | `POST /v1/federation/send`（投递到对端隧道，未送达入待发队列）、`POST /v1/federation/deliver`（对端 agent 收信：验投递证明 → 解密 → 白名单校验 → 落箱）、`GET /v1/federation/inbox`、`POST /v1/federation/mark-read`（只标已读不删数据）、`GET /v1/federation/peers`（对端 + 有效规则）、`POST /v1/federation/share`（多接收方逐字段授权判定 + 尝试投递） | `send` / `mark-read` / `share` 原生专用；`deliver` **不走 IPC token**——用发送方联邦私钥签的投递证明（Attestation），接收方以已登记公钥验签 |
+| `federation.*` | `POST /v1/federation/send`（投递到对端隧道，未送达入待发队列）、`POST /v1/federation/deliver`（对端 agent 收信：验投递证明 → 解密 → 白名单校验 → 落箱）、`GET /v1/federation/inbox`、`POST /v1/federation/mark-read`（只标已读不删数据）、`GET /v1/federation/peers`（对端 + 有效规则）、`GET /v1/federation/rules`（权限中心最小规则视图）、`POST /v1/federation/rule/revoke`、`POST /v1/federation/share`（多接收方逐字段授权判定 + 尝试投递） | `send` / `mark-read` / `share` / `rules` / `rule/revoke` 原生专用；`deliver` **不走 IPC token**——用发送方联邦私钥签的投递证明（Attestation），接收方以已登记公钥验签 |
 | `usage` | `GET /v1/usage`、`GET /v1/usage/daily`（按本地自然日聚合，`bot=<id>` 过滤单个助理） | 用量记账：只含数字（前者按 provider+model 聚合、后者按天，均不含提示词/正文） |
 | `browser` | `GET /v1/browser/status`、`GET /v1/browser/sessions` | agent-browser 观察面（ADR-0029）：安装状态 + 活跃会话与最新帧路径；帧字节不过 API，浏览器操作本身走 agent-browser 的 MCP server（R2 闸门） |
 | `desktop` | `GET /v1/desktop/status`、`GET /v1/desktop/sessions` | agent-desktop 观察面（ADR-0030）：安装/权限状态 + 活跃目标与最新帧路径；形状同 browser，宿主合并双源 |
+| `diagnostics` | `GET /v1/diagnostics`（原生专用） | 按需检查本机服务、Relay、设备配对、连接器读取授权及桌面权限；只回状态、固定说明与恢复动作，不回原始错误、密钥、账号详情或消息正文 |
 | `plugins` | `GET /v1/plugins`（已装插件 + 功能开关；`features` 只影响壳 / UI 展示，不参与判定；开源发行版为空） | 契约 v2 加法（ADR-0014） |
 | `billing` | `GET /v1/billing/checkout` | 只回 Dodo 托管收银台的 https 跳转地址：CLI 不跟随重定向、不代收；宿主拿地址走 `openExternal` 白名单。服务端权益查询 `GET /api/billing/entitlements` 用 Better Auth Bearer 会话鉴权，email 只从会话取；CLI 的权益闸门（`plugin::entitlement`）按 Free / Paid 收紧任务创建（ADR-0016） |
 | `teach` | `POST /v1/teach/start`、`POST /v1/teach/stop` | 「教它一个任务」演示录制（ADR-0029）：start 只记起点，stop 把录制窗口内 `tool_started` 事件的工具名归纳成技能草稿 `{draft, steps}`，不落盘；用户确认后经 `skills.save` 存成技能。只取工具名，不带参数明文与模型正文 |
@@ -196,9 +199,18 @@ sequenceDiagram
 | `POST /v1/approval/decide` | 是 | `approval_decide` |
 | `POST /v1/secret/set` | 是 | `secret_set` |
 | `POST /v1/secret/clear` | 是 | `secret_clear` |
+| `POST /v1/agents/register` | 是 | `agent_register` |
+| `GET /v1/memory/list` | 是 | `memory_list` |
+| `POST /v1/memory/update` | 是 | `memory_update` |
+| `POST /v1/memory/delete` | 是 | `memory_delete` |
+| `POST /v1/memory/migrate` | 是 | `memory_migrate` |
 | `POST /v1/device/register` | 是 | `device_register` |
+| `POST /v1/device/pair/start` | 是 | `device_pair_start` |
 | `GET /v1/device/list` | 是 | `device_list` |
 | `POST /v1/device/revoke` | 是 | `device_revoke` |
+| `GET /v1/diagnostics` | 是 | `diagnostics_run` |
+| `GET /v1/federation/rules` | 是 | `federation_rules` |
+| `POST /v1/federation/rule/revoke` | 是 | `federation_rule_revoke` |
 | `POST /v1/device/pubkey` | 是 | `device_set_pubkey` |
 | `POST /v1/suggest/decide` | 是 | `suggest_decide` |
 | `GET /v1/notifications/pending` | 是 | `notifications_pending` |
@@ -353,6 +365,8 @@ CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息�
 
 `GET /v1/task/graph?id=<task_id>`（需鉴权）——响应 `{ task_id, admissible: bool, parents: [...], children: [...] }`。
 
+`GET /v1/task/inbox`（需鉴权）——响应 `data = { items: TaskInboxItem[] }`，只列需人工动作的 durable Run（`waiting_user`）与可安全恢复的 interrupted Run。`TaskInboxItem` 含 `run_id`、`task_id`、可选 `step_id`（均为短 ID）、`title`、`status`、`can_resume`、`required_action`、`resolution_options`。`title` 由固定动作白名单生成，绝不取任务标题、prompt、收件人、参数、模型输出或插件名；接口不回原始请求、错误正文、执行结果或 checkpoint 内容。`can_resume=true` 仅用于唯一可定位、无待审批/不确定写操作且当前步骤可安全续跑的 interrupted Run；`required_action` 为 `resume` / `approval` / `reconcile` / `review`，只有 `reconcile` 提供 `confirmed_applied` / `confirmed_not_applied` 选项，且必须先对账，不会自动重发。
+
 `TaskView` 字段：`id`、`title`、`state`、`needs_human`、`seq`、`created_at`、`updated_at`、`last_error`、`result`、`project`（v2 加法）、`activity`（v2 加法，仅 `task/list` 的活动态任务回填，见上）。
 `state` 取值集合（`apps/cli/src/api/server.rs::contract_skeleton`）：`queued` / `running` / `waiting_approval` / `succeeded` / `failed` / `cancelled` / `timed_out` / `rejected` / `interrupted`。
 
@@ -459,6 +473,20 @@ CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息�
   "device_id": "dev_0198f3c1...", "device_secret": "<一次性凭据>",
   "name": "iPhone 17", "created_at": 1761000000000 } }
 ```
+
+`POST /v1/device/pair/start`（需原生专用）——CLI 用当前账户会话注册手机设备、生成加密邀请并返回一次性链接：
+
+```json
+// 请求（DevicePairStart；RequestMeta，schema_version = 2）
+{ "schema_version": 2, "client": "desktop-native",
+  "idempotency_key": "device-pair-<uuid>", "name": "iPhone" }
+// 响应（DevicePairStarted）
+{ "status": "ok", "schema_version": 1, "data": {
+  "pairing_url": "pally://pair/<relay-base>/<invite-id>#<key>",
+  "expires_at": 1761000300000 } }
+```
+
+邀请密钥只在链接 fragment 中；模块不能调用此端点。
 
 `GET /v1/device/list`（需鉴权 **+ 原生专用**）——响应 `data = DeviceView[]`（按 `created_at` 升序）：
 
@@ -707,17 +735,15 @@ CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息�
 
 **“交付”口径**（`apps/cli/src/deliverables.rs`）：路径来自任务 `result` 文本（Markdown 链接 / 行内代码 / 裸路径），必须能解析到 `work_dir` 内的普通文件、修改时间不早于任务创建时间、且不在数据目录里；同一路径只保留最新任务。生成报表用的脚本、中间 JSON 等过程文件通常不会出现在最终回复里，因此不列。`dev_servers` 与文件同源：只收 `succeeded` 任务最终回复里出现的 URL，且必须满足宿主的回环闸门（`http` + 字面地址 `127.0.0.1` / `[::1]` + 显式端口；拒 `localhost`、`0.0.0.0`、域名与 `https`）；按 URL 去重，`limit` 与文件列表同口径。dev server 由 agent 经 bash 启动、不由 CLI 托管（ADR-0019）。该端点只读、不含正文与密钥。
 
-#### 6.3.10.1 `memory.*`
+#### 6.3.10.1 `agent.register` / `memory.*`
 
-`GET /v1/memory/list?limit=<n>`（需鉴权）——长期记忆只读视图（用户级，跨助理共享；右侧面板「记忆」页）：
+这些管理端点需鉴权及 `x-pally-native: 1`，只由宿主记忆管家调用。先调用 `POST /v1/agents/register` 登记当前 UI 选择并建立本机服务端上下文：`{ "schema_version": 3, "agent_id": "assistantA", "name": "助理 A" }`。随后 `GET /v1/memory/list?limit=<n>` 不接收 owner 参数；owner 由服务端当前上下文决定。
 
-```json
-{ "status": "ok", "schema_version": 1, "data": {
-  "memories": [ { "id": "019…", "content": "用户对花生过敏",
-                  "created_at": 1761000000000, "updated_at": 1761000000000 } ] } }
-```
+列表响应含当前助理的 `agent_id` 和 `memories` 数组；每项有 `id`、`content`、`created_at`、`updated_at`、`source`、`last_accessed`、`expires_at`、`agent_id`、`source_task_id`、`source_task_title`。结果包括当前助理与 `legacy_shared`，按 `updated_at` 倒序；`limit` 缺省 50、钳到 1–100。失效行不返回，过期行保留供管理；读取列表不刷新 `last_accessed`。
 
-`limit` 缺省 50、钳到 1–50；空查询按 `updated_at` 倒序取最近的，不返回 `invalid_at` 已置位的行。读取会刷新 `last_accessed`（与 `memory_search` 同语义，属消费痕迹）。写入 / 删除只由模型的 `memory_save` / `memory_delete` 工具完成，界面不直接改库。
+`POST /v1/memory/update` 收 `{schema_version, agent_id, id, content, expires_at?}`，其中 `expires_at` 为 epoch 毫秒，省略 / `null` 表示永不过期，非未来时间会被拒绝。`POST /v1/memory/delete` 收 `{schema_version, agent_id, id}`，响应 `{deleted, id}`。这两个请求体中的 `agent_id` 只为契约兼容，服务端忽略它并使用当前 native 会话 owner；外助理记录不能编辑 / 删除。保存或编辑若命中明显敏感信息会被拒绝并提示。
+
+旧共享行只有在用户明确选择后才通过 `POST /v1/memory/migrate` 收 `{schema_version, agent_id, id}` 迁到当前助理；响应包含 `{migrated, id, agent_id}`。列表 / 编辑不会隐式迁移。管理 API 的编辑、删除与迁移是用户主动操作；模型侧的 `memory_save` / `memory_search` 仍是任务级工具，owner 从服务端绑定的任务助理解析，自动注入只查当前助理与 `legacy_shared`，并标记 `[当前助理]` / `[历史共享]`。
 
 #### 6.3.11 `suggest.*`
 
@@ -758,11 +784,29 @@ CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息�
 | `GET /v1/federation/inbox?limit=<n>` | 鉴权 | — | `ReceivedEnvelope[]`：`{ message_id, sender, received_at, expires_at, fields }`，未读在前、按接收时间倒序；`limit` 缺省 200 且钳到 200 |
 | `POST /v1/federation/mark-read` | 原生专用 | `{ message_id }` | `{ message_id, read: true }`；只改展示状态，不删数据 |
 | `GET /v1/federation/peers` | 鉴权 | — | `{ peers: [{ device_id, public_key_b64, revoked_at, enc_key_b64 }], rules: [{ id, peer, mode, expires_at, revoked_at }] }`；对端按登记顺序、规则按创建时间倒序 |
+| `GET /v1/federation/rules` | 鉴权 + 原生专用 | — | `{ rules: [{ id, peer, fields, mode, expires_at, revoked_at }] }`；只回权限中心需要的规则字段，不返回对端密钥材料 |
+| `POST /v1/federation/rule/revoke` | 鉴权 + 原生专用 | `{ schema_version, idempotency_key?, client?, id }` | `{ id, revoked: true }`；更新现存 `federation_rules.revoked_at`，不存在或已撤销 → `404 not_found` |
 | `POST /v1/federation/share` | 原生专用 | `{ peers: [...], fields: {...}, ttl?: 600, permit?: "..." }` | `{ results: [{ peer, sent_fields, skipped_fields: [{ field, reason }] }], delivered: [...] }` |
 
 - `send`：校验信封 JSON 可解析、收件人必须等于 `peer`（否则 `400 recipient_mismatch`），随后入待发队列并尝试经 Relay 的 `/c/<peer>/…` 隧道即时投递。**本端点不重判授权**：授权（一次性许可 / 持续规则，逐字段）在出信封之前由 `pally fed send` 与 `federation.share` 完成（默认不分享，`ADR-0005`）；本端点只信任调用方给出的已签名信封（接收方验签并按白名单校验）。
 - `deliver`：接收方用**已登记的发送方公钥**验投递证明（对端不认发送方的 IPC token，跨 Bot 也不该共享同一台机器的凭据）。发送方未登记 → `404 not_found`；验签失败 → `401 attestation`；解密 / 白名单 / 时效校验失败 → `400 rejected`。
 - `share`：逐接收方逐字段判定授权（`federation::share_to_many` / `federation::authorize_share`）；无授权的字段**不发给该接收方**（记在 `skipped_fields`），全部字段都无授权则不产生信封；壳只转发意图。
+
+#### 6.3.12.1 `diagnostics`
+
+`GET /v1/diagnostics`（需鉴权 **+ 原生专用**）——在用户主动运行时检查本机服务、Relay、设备配对、连接器与 agent-desktop 系统权限。响应 `DiagnosticsView`：
+
+```json
+{ "status": "ok", "schema_version": 2, "data": {
+  "generated_at": 1761000000000, "checks": [
+    { "id": "connector:gmail", "label": "Gmail", "status": "warning",
+      "summary": "Gmail 已连接，但邮箱凭据无法读取或 IMAP 不可达",
+      "recovery": "检查账号授权、Keychain 凭据和网络后重新连接。",
+      "action": "connect_connector", "resource_id": "gmail" }
+  ] } }
+```
+
+`status` 为 `ok` / `warning` / `not_configured` / `unknown` / `not_applicable`；`action` 只允许既有连接器授权与设备配对入口。CLI 丢弃探测异常的原始文本，仅输出固定分类说明。连接器检查会对已连接项尝试一次有时限的轻量读取；报告不得包含原始错误、凭据、账号详情、邮件 / 日历内容或对话正文。
 
 #### 6.3.13 `connector.*`
 
@@ -827,9 +871,34 @@ Craft（ADR-0037）：模型现写的 NSH 小应用。**清单是只读事实，
 - `bundle` 的失败码：`bad_request`（id 不合法）；没构建过 → `404 not_found`
   （宿主 UI 只记日志、界面停在原处，与 `previewArtifact` 同处置）。
 
+#### 6.3.16 `collaboration.*`
+
+协作数据只属于本机配置的本地 owner；owner 身份由 CLI 服务端固定解析，不接受客户端传入。TSX 页面只经桌面/iOS 的 typed host bridge 调用，不直连 loopback HTTP 或任意 URL。
+
+| 端点 | 查询 / 请求体 | 响应 |
+| --- | --- | --- |
+| `GET /v1/collaboration/assistants` | — | 当前可用于分派的助理摘要 |
+| `GET /v1/collaboration/groups` | — | `{ groups, assistants, currentUserId }` |
+| `POST /v1/collaboration/groups` | `{ schema_version: 3, title, memberIds, idempotencyKey }` | 新群组摘要 |
+| `GET /v1/collaboration/groups/{group_id}` | — | 群组、成员、消息和 assignment 摘要 |
+| `GET /v1/collaboration/groups/{group_id}/messages` / `POST .../messages` | 发送体含 `body, attachmentIds, idempotencyKey` | 消息列表 / `{ messageId, sequence }` |
+| `GET /v1/collaboration/groups/{group_id}/tasks` | — | 该组的 assignment 摘要 |
+| `POST /v1/collaboration/context/preview` | `{ schema_version: 3, groupId, recipientAgentId, messageIds, attachmentIds, requestedActions? }` | `CollaborationContextPreview`（仅供用户查看；不创建可访问 bundle） |
+| `POST /v1/collaboration/assignments` | `{ schema_version: 3, groupId, title, recipientAgentId, previewId, idempotencyKey }` | `{ assignmentId, contextBundleId, status: "pending", bundleExpiresAt, runId: null }` |
+| `POST /v1/collaboration/assignments/{id}/accept` | `{ schema_version: 3, idempotencyKey }` | `{ assignmentId, taskId, runId, runStatus, status }`；accept 成功前会持久化 Task、queued Run 及 assignment 来源关联 |
+| `POST /v1/collaboration/assignments/{id}/decline` / `/cancel` / `/delegate` | 写请求带 `schema_version: 3`、`idempotencyKey`；cancel 还带 `groupId` | assignment/task 状态摘要；cancel 回传 `assignmentId` 与可用的 `runId` / `runStatus` |
+| `GET /v1/collaboration/events` | `after`（单调递增 sequence）、`group_id?`、`limit?`（1–200） | 事件批次；掉线后用游标补拉 |
+
+- `context.preview` 只存确认摘要和每个消息正文/附件 BLOB 的服务端 SHA-256 指纹。preview 绑定 owner、group、recipient、requested/effective actions 与具体 item；不会在 preview 阶段建立 `collab_context_bundles` 或向助理开放内容。创建 assignment 时在同一 SQLite transaction 内重新检查 owner/成员授权、动作范围、消息/附件指纹及附件与消息关联，全部通过后才创建 active bundle、assignment 并消费 preview。
+- preview 过期、已消费/撤销、内容指纹变化、recipient 权限被收窄或有效 action 集合变化，均返回 `409`、`error.code = "preview_stale"`、`retryable = false`；不创建 assignment/bundle。页面必须重新调用 `context.preview` 并生成新的 `idempotencyKey`，不能重提旧 `previewId`。权限仍有效但请求字段错误则是普通 `400`/`409`，不自动扩大 scope。
+- **只有明确的传输失败**（宿主没有收到权威 API 响应）在 `collaborationResult` 中表示为 `code = "network_failure"`、`retryable = true`。此时写操作可以由用户沿用完全相同的请求与幂等键重试；不得换 key 造成第二次写入，也不得把此规则用于 `preview_stale`。任何 API error envelope 的 `retryable` 仍为 `false`。同一 create key + 同一 request hash 会返回已持久化结果，key 被用于不同请求时返回 conflict。
+- `assignments.create` 的相同 key 安全重放用于响应丢失后的对账：成功结果会返回同一 assignment；它不代表 stale preview 可以刷新或重复消费。更新上下文/recipient/action 后必须建立新 preview 和新 key。
+- `assignments.accept` 为每个 `assignmentId` 在 Runtime Store 中建立唯一 Run 来源键；只有 `assignment.run_id` 关联持久化成功后才返回成功。运行器异步启动前 `runStatus` 为 `queued`，Runtime 真正启动后转为 `running`；相同 accept 幂等键重放会复用同一 `taskId` / `runId`。若关联写入失败，客户端应以相同请求和幂等键重试，服务端会按 `assignmentId` 找回既有 Run，不另建重复执行。
+- 群组协作或角色并不授权外部副作用；有效 context bundle 只开放经过用户确认的 item/action，并有最长有效期。assignment 取消保留历史，未启动的 assignment 可以终结并撤销 bundle；已启动的任务返回 `cancel_requested`，必须等 runner 停止确认后才终结。
+
 ## 7. 错误码表
 
-以 `apps/cli/src/api/server.rs` 的实现为准。`retryable` 均为 `false`。
+以 `apps/cli/src/api/server.rs` 的实现为准。API error envelope 的 `retryable` 均为 `false`；仅无权威响应的宿主传输失败会在 bridge 层单独给出 `network_failure/retryable=true`（见 §9.1）。
 
 | `code` | HTTP | 触发点 | `message` |
 | --- | --- | --- | --- |
@@ -854,6 +923,7 @@ Craft（ADR-0037）：模型现写的 NSH 小应用。**清单是只读事实，
 | `bad_pubkey` | 400 | `device.pubkey` 的 `pubkey` 不是 64 hex（32 字节 Ed25519） | `pubkey 必须是 64 hex（32 字节 Ed25519 公钥）` |
 | `cursor_regressed` | 409 | `sync/ack` 的位置**小于**已 ack 值（迟到重放） | `同步游标回退：已 ack 到 N，拒绝 M` |
 | `cursor_ahead` | 409 | `sync/ack` 的位置**超过事件总数**（实现 bug / 伪造） | `同步游标越界：确认到 N，但事件总数只有 M` |
+| `preview_stale` | 409 | `collaboration.assignments.create` 的 preview 过期/已消费/撤销、内容指纹变化、recipient 权限或 action scope 收窄 | `预览已变化或失效，请重新预览`；`retryable=false`，必须用新 `previewId` 与新幂等键 |
 | `connector_not_connected` | 403 | `connector/*/list` 在没有任何可用来源时 | `{label} 未连接：先在桌面「设置 → 连接器」完成真实授权` |
 | `connector_unavailable` | 400 | `connector/connect` 的真读失败（系统权限 / IMAP 登录 / 超时） | 系统错误文本 |
 | `unsupported_connector` | 400 | id 不在 `mail` / `calendar` / `reminders` / `gmail` / `outlook` | `不支持的连接器：{id}` |
@@ -869,14 +939,15 @@ Craft（ADR-0037）：模型现写的 NSH 小应用。**清单是只读事实，
 
 ## 8. 契约版本规则
 
-- `CONTRACT_VERSION = 2`（`apps/cli/src/api/mod.rs`；`apps/cli/src/lib.rs` 再导出同名常量）。
+- `CONTRACT_VERSION = 3`（`apps/cli/src/api/mod.rs`；`apps/cli/src/lib.rs` 再导出同名常量）。
 - **v2 变更**：移除了 `GET /v1/weather` 与宿主桥 `weather` / `weatherResult`（天气改由模型经搜索产出的结构化 `weather` 围栏渲染，见 `AGENT_RUNTIME.md`）；同版新增 `mcp.*` / `skills.*` 配置端点与 `settingsApi` / `settingsResult` 桥通道（加法）。详见 `adr/ADR-0020-weather-endpoint-removal.md`。
+- **v3 变更**：新增 durable Run/Step 与 privacy-minimized `task.inbox`，以及 `collaboration.*` routes/typed host bridge。协作 stale preview 使用独立 `preview_stale` 错误码；传输失败只在 bridge 层标为 `network_failure`，不会伪装成可重试 API error。
 - **只增不改**：加法变更（新端点、新可选字段）在同版本内追加；**只有不兼容变更才升主版本**（`ARCHITECTURE.md` §2.4）。
 - 版本校验是**等值**判定：`assert_compatible(peer)` 在 `peer != CONTRACT_VERSION` 时直接报错（`契约版本不匹配：客户端 {peer}，运行时 {CONTRACT_VERSION}`）——不是「>=」或最小兼容。
 - 发现文件 `ipc.json` 携带 `contract_version`，客户端应在连接时对表（见 §2.2）。
 - 每个请求带 `schema_version`，每个响应回 `schema_version`；事件另有自己的 `schema_version`（`EventView.schema_version`）。
 - **类型的唯一真源在 `apps/cli/src/api/`**；`shared/ui` 的 TS 类型由此导出，**不手写**（`ARCHITECTURE.md` §1.1 / §4）。`pally contract` 打印的骨架（`contract_skeleton()`）是给 TSX 侧的参照，非真源。
-- 任意契约变更的流程：升版本（或加法追加）→ 同步两端类型 → 更新契约快照（`apps/cli/tests/fixtures/contract-v2.ts`，由 `contract_snapshot` 测试逐字锁定；更新命令 `PALLY_UPDATE_CONTRACT=1 cargo test --test contract_snapshot`，review 只允许新增行）→ 回改本文与引用它的文档。
+- 任意契约变更的流程：升版本（或加法追加）→ 同步两端类型 → 更新契约快照（当前为 `apps/cli/tests/fixtures/contract-v3.ts`；旧 `contract-v2.ts` 保留作兼容记录，由 `contract_snapshot` 测试逐字锁定；更新命令 `PALLY_UPDATE_CONTRACT=1 cargo test --test contract_snapshot`）→ 回改本文与引用它的文档。
 
 ---
 
@@ -893,12 +964,14 @@ flowchart LR
 
 ### 9.1 事件（宿主 → 模块）
 
-组件：`PallyBridge`（`nativeComponent`，`shared/ui/src/bridge.tsx`），声明事件 `snapshot` / `heartbeat` / `modelImports` / `modelProfiles` / `usageDaily` / `soulResult` / `browserSessions` / `browserPipClosed` / `modelImportDone` / `taskDetail` / `connectorResult` / `accountResult` / `sessionCleared` / `approvalDecision` / `fedShareResult` / `settingsResult` / `billingResult` / `teachResult` / `voiceResult` / `chatMessages`，载荷均为 **JSON 字符串**（模块侧 `JSON.parse`，坏帧丢弃）。
+组件：`PallyBridge`（`nativeComponent`，`shared/ui/src/bridge.tsx`），声明事件 `snapshot` / `heartbeat` / `modelImports` / `modelProfiles` / `usageDaily` / `soulResult` / `browserSessions` / `browserPipClosed` / `modelImportDone` / `taskDetail` / `connectorResult` / `accountResult` / `sessionCleared` / `approvalDecision` / `fedShareResult` / `settingsResult` / `billingResult` / `teachResult` / `voiceResult` / `chatMessages` / `collaborationResult` / `collaborationEvent`，载荷均为 **JSON 字符串**（模块侧 `JSON.parse`，坏帧丢弃）。
 
 | 事件 | 载荷 | 说明 |
 | --- | --- | --- |
 | `snapshot` | `{ tasks, approvals, suggestions, notifications, federation_inbox, federation_peers, mail, reminders, calendar, resources, deliverables, account, connectors, chat }` | **十四段快照（桌面同形；iOS 暂无 `chat` 段）**：`tasks` 走 `task/list`（桌面加 `?brief=1`，iOS 取全量），`approvals` 走 `approval/list?id=%`，`notifications` 走 `notifications/pending`（原生专用），`connectors` 走 `GET /v1/connectors`，`account` 走 `account/session`，`deliverables` 走 `deliverables?limit=`，`chat` 走 `chat/messages?limit=50`（ADR-0033 对话 feed，assistant 行）；前两段失败即整份失败，其余为可选段（失败退化为 `null`）。iOS 的 `notifications` 段同时驱动本地通知投递与 ack。 |
 | `chatMessages` | `{ messages: ChatFeedRow[] }` | `chatSend` 的即时回复（ADR-0033）：`chat/send` 响应里的 `reply` 数组原样转发；与快照 `chat` 段同源，模块按持久化游标 `seq` 去重 |
+| `collaborationResult` | `{ requestId, method, ok, data?, code?, retryable?, error? }` | typed collaboration host command 的关联响应。服务端 API 错误保留其 `code/retryable`；无权威响应的传输故障用 `network_failure/retryable=true`。`preview_stale` 为 `409/retryable=false`，需刷新预览和幂等键；网络失败写重试只能复用原 key |
+| `collaborationEvent` | `{ sequence, group_id, type, payload, created_at }` | 宿主按单调游标轮询 `GET /v1/collaboration/events`，重连后从已处理游标补拉；收到序号缺口时模块自动补拉，事件按 sequence 去重 |
 | `heartbeat` | 毫秒时间戳字符串 | 轮询探测成功但没有新快照（空闲）时由宿主发出；模块只更新「最近在线时刻」，让 8s 存活判定区分空闲与掉线 |
 | `modelImports` | `ModelImportCandidate[]` | 模型候选（**不含密钥**，只有 `has_key`） |
 | `modelImportDone` | `{ "ok": boolean, "id": string, "provider"?: string, "model"?: string, "error"?: string }` | 一次导入的结果（桌面壳当前只回 `ok` / `id` / `error`） |
@@ -936,6 +1009,7 @@ flowchart LR
 | `fedMarkRead` | `{ id }` | `POST /v1/federation/mark-read`（原生专用头） |
 | `fedShare` | `{ peers, fields, ttl? }` | `POST /v1/federation/share`（原生专用头），结果（实际发出 / 被跳过字段）经 `fedShareResult` 回模块 |
 | `settingsApi` | `{ requestId, op, body? }` | 设置页 MCP / 技能配置：`op` 为 `mcp.list` / `mcp.save` / `mcp.remove` / `mcp.test` / `skills.list` / `skills.save` / `skills.remove` / `skills.toggle` 之一，宿主映射到 §5 对应端点（`GET` 或 `POST`，带原生头）；结果经 `settingsResult` 回模块。未知 op 直接回 `ok:false` |
+| `collaboration.*` | typed methods 和允许的字段见 `shared/ui/src/bridge.tsx`；写操作带 `idempotencyKey` | 桌面/iOS host 仅通过固定 method allowlist 映射到 §6.3.16 路由并代发；不接收任意 URL 或客户端 owner。结果以 `requestId` 经 `collaborationResult` 返回，事件由 cursor poll 经 `collaborationEvent` 投递 |
 | `previewArtifact` | `{ path }` 或 `{ url }`（互斥） | **宿主原生**打开产物预览。文件模式：校验绝对路径 canonicalize 后落在 `GET /v1/resources` 的 `data.storage.work_dir` 内、普通文件、扩展名 `.html`/`.htm`、≤ 20 MiB，然后原生 WKWebView（macOS 独立窗口 / iOS 模态）载入，只授予该文件所在目录读权限并拒绝一切非 `file:` 导航。URL 模式（本地 dev server，ADR-0019）：只收 `http` + 字面回环地址（`127.0.0.1` / `[::1]`）+ 显式端口（1–65535）、无 userinfo，载入只放行与目标 origin 完全一致的导航。失败只记宿主日志，**无回执**；模块不校验、不读文件 |
 | `openExternal` | `{ url }` | 宿主白名单外链：`apps/desktop/src/external.rs` 校验 scheme（`https` / `message` / `music` / `ical` / `x-apple-reminderkit` / `notes` / `photos-redirect`）、长度、无 userinfo，再 `NSWorkspace.openURL`；iOS 用同款 scheme 白名单 + `UIApplication.open`（`PallyBridgeComponent.swift`）。拒绝 `file:` / `javascript:` / `data:` / `http:`。失败只记宿主日志 |
 | `billingCheckout` | 无 | `GET /v1/billing/checkout` 取 Dodo 托管收银台的 https 地址，再走宿主 `openExternal` 白名单打开；结果经 `billingResult` 回模块。引导页选付费档离开第 3 步时自动发一次，设置 → 套餐也有入口 |

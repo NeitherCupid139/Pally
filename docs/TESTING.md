@@ -40,30 +40,30 @@
 
 | 事实 | 结论 | 依据 |
 | --- | --- | --- |
-| `apps/cli` 的 `#[cfg(test)]` 用例 | **132 项**（`cargo test -p pally --lib`） | 口径：`federation`（20）、`store`（17，含通知表去重与 ack 幂等）、`runtime`（22，含状态机 / 审批恢复 / 启动恢复扫描 / 任务续跑 / 排队消息消费 / session 清除）、`policy`（15）、`secret`（6）、`approval`（5）、`proactive`（7，含通知 feed 的免打扰与频率上限）、`reconnect`（4）、`tools`（3）、`deliverables`（6：交付文件过滤 + 回环 dev server URL 抽取 / 去重 / 上限）、`e2e`（2）、`config`（5，含 loopback 绑定白名单）、`model`（2）、`logging`（1）、`session`（1）、`connectors`（8）、`oauth`（4）、`serve`（2） |
-| `apps/cli/tests/` 集成 + 契约用例 | **20 项**：`e2e_task.rs` 5、`contract_api.rs` 14（含 `resources.storage.work_dir`、MCP / 技能端点、通知 feed 的原生专用与 ack 幂等）、`contract_snapshot.rs` 1 | `cargo test -p pally` 实测 |
-| `apps/desktop` 的 `#[cfg(test)]` 用例 | **26 项**（`cargo test`） | 沙箱限额分档、签名包离线吊销、模块 grant 无 loopback/高危能力、桥快照映射（十三段）、Relay 回退 URL、宿主外链 scheme 白名单（2）、通知差分（3），以及 `preview.rs` 12 项闸门（文件 7：相对路径 / 越界 / 非 HTML / 目录 / 超 20 MiB / 缺失文件 / 合法 HTML；URL 5：回环字面地址 / 非 http / 非回环主机 / 端口 / userinfo 与其它） |
+| `apps/cli` 的 `#[cfg(test)]` 用例 | **176 项**（`cargo test -p pally --lib`） | 覆盖 policy、approval、runtime、store、设备、E2E、federation、connectors、任务续跑与恢复等核心逻辑；以本地测试命令为准 |
+| `apps/cli/tests/` 集成 + 契约用例 | **24 项**：`e2e_task.rs` 5、`contract_api.rs` 16、`contract_snapshot.rs` 1、`device_credentials.rs` 2 | `cargo test -p pally` 实测 |
+| `apps/desktop` 的 `#[cfg(test)]` 用例 | **28 项**（`cargo test --workspace`） | 沙箱限额、签名包、桥快照、Relay 回退、外链 scheme、通知差分与 `preview.rs` 路径/URL 闸门 |
 | NFR 专项用例 | **SEC-2 / REL-2 已落地** | 审批完整性 `approval`（5：哈希/过期/重放/绑定复用/R3 风险序）+ 状态机 `runtime::task`（7）+ 事件序号与非法转移 `store::consistency_tests`（4）+ DAG 准入与失败传播 `runtime::scheduler`（7） |
-| `apps/cli/tests/` 集成测试目录 | **存在**（3 个文件；20 项） | `tests/e2e_task.rs`（5）、`tests/contract_api.rs`（14：信封 / 错误码 / TaskView / 契约骨架 / resources / deliverables / connector 门槛 / R3 二次认证 / sync / 离线 provider / schedule / 通知 feed）、`tests/contract_snapshot.rs`（1：骨架逐字比对） |
+| `apps/cli/tests/` 集成测试目录 | **存在**（4 个文件；24 项） | `tests/e2e_task.rs`（5）、`tests/contract_api.rs`（16）、`tests/contract_snapshot.rs`（1）、`tests/device_credentials.rs`（2） |
 | 其它语言的测试 | Swift：`apps/mobile/PallyUITests`（XCUITest）；TS：`shared/ui/tests/ui.test.tsx`；Kotlin：**不存在**（Android 壳未建） | 目录实况 |
 | 画廊的界面逻辑测试 | `apps/gallery/App.test.tsx`（**17 项**，`nsh test apps/gallery`，headless；侧栏是一份合并清单，覆盖预览尺寸切换与双形态页） | 目录实况；**未纳入提交前门禁** |
 | `apps/web` | **不存在**（未建） | `apps/` 下只有 `cli` / `desktop` / `gallery` / `mobile` / `server` |
 | CI 配置 | **不存在**：仓库不运行 GitHub Actions；门禁全部由本地命令执行（§4.3） | 目录实况 |
 
 > 结论：自动化测试覆盖了**业务核心**（策略分级、审批完整性、任务状态机与事件序号、幂等键、路径边界、主动服务流水线、E2E 帧加密、退避重连、沙箱限额分档、签名包离线吊销）；
-> **跨端 UI 的宿主层有 iOS 自动化**（`apps/mobile/PallyUITests`，见 §2.2）与 `shared/ui` 逻辑层（`nsh test`），macOS 窗口与美感判断仍需人工；门禁全部在本地执行（§4.3）；集成层与契约层落在 `apps/cli/tests/`（20 项）。
+> **跨端 UI 的宿主层有 iOS 自动化**（`apps/mobile/PallyUITests`，见 §2.2）与 `shared/ui` 逻辑层（`nsh test`），macOS 窗口与美感判断仍需人工；门禁全部在本地执行（§4.3）；集成层与契约层落在 `apps/cli/tests/`（24 项）。
 > 离线能力（`faux` provider + `PALLY_FAUX_TOOL`）支撑本地跑端到端用例（见 `apps/cli/README.md`）。
 
 ### 2.2 分层总表
 
 | 层 | 职责 | 投放位置 | 运行方式 | 当前状态 |
 | --- | --- | --- | --- | --- |
-| 单元 | 纯逻辑：policy 分级/哈希、approval 绑定、store 迁移与幂等、runtime 状态机、连接器授权与凭据、任务续跑 / 排队消息 / 分类回落 / session 清除、启动恢复扫描（孤儿排队 `timed_out`，审批闸门与 DAG 子任务跨进程保留）、serve 实例锁与空 Relay 视为未配置、交付文件与回环 dev server URL 过滤、模型选择保存幂等 | `apps/cli/src/**/mod.rs` 的 `#[cfg(test)]`（就近） | `cargo test -p pally --lib` | **已实现**（132 项，覆盖见 §2.1） |
+| 单元 | 纯逻辑：policy 分级/哈希、approval 绑定、store 迁移与幂等、runtime 状态机、连接器授权与凭据、任务续跑 / 排队消息 / 分类回落 / session 清除、启动恢复扫描、交付过滤、设备凭据校验 | `apps/cli/src/**/mod.rs` 的 `#[cfg(test)]`（就近） | `cargo test -p pally --lib` | **已实现**（176 项，覆盖见 §2.1） |
 | 集成 | CLI 端到端：一条任务从创建到终态，含审批闸门与恢复 | `apps/cli/tests/e2e_task.rs` | `cargo test -p pally --test e2e_task` | **已实现**（5 项） |
-| 契约（形状/错误码） | Typed Client API v2 的请求/响应形状与错误码 | `apps/cli/tests/contract_api.rs` | `cargo test -p pally --test contract_api` | **已实现**（14 项：信封字段固定、错误信封与错误码、TaskView 字段与状态枚举、契约骨架端点清单、resources 视图、deliverables 过滤与 `dev_servers`、connector 授权门槛、R3 二次认证、sync latest/resume、离线 provider、schedule 报告、通知 feed 的原生专用与 ack 幂等） |
+| 契约（形状/错误码） | Typed Client API v2 的请求/响应形状与错误码 | `apps/cli/tests/contract_api.rs` | `cargo test -p pally --test contract_api` | **已实现**（16 项：信封、错误码、TaskView、契约清单、resources、deliverables、connector、R3、sync、离线 provider、schedule、通知 feed 与设备权限） |
 | 契约（快照） | `pally contract` 骨架的**逐字**比对，防止 v1 静默漂移 | `apps/cli/tests/contract_snapshot.rs` + `tests/fixtures/contract-v1.ts` | `cargo test --workspace` 自动带上 | **已实现**：骨架 == 快照；本轮契约加法已重生成快照，有意新增时 `PALLY_UPDATE_CONTRACT=1` 重生成，评审 diff 只允许增加行；任一字符差异都报出**首个**不一致行号 |
-| 跨端 UI（逻辑） | `shared/ui` 的界面逻辑与可达性（与宿主无关） | `shared/ui/tests/ui.test.tsx`（`nsh test`，headless 引擎） | `nsh test tests/ui.test.tsx`（本地门禁） | **已实现**（11 项：引导页渲染 + 跳过进入主界面；未登录可跳过登录继续且套餐页仅开放 Free；首页不再渲染顶部摘要卡（三行待办 / 邮件 / 日程已移除）；右侧工作面板是一页工作台 + 底部四入口，任务 / 记忆 / 应用 / 通讯子页可进可回（标签页已移除）；对话页灵动岛展开是模型选择 + 上下文（Token / 活跃度热力图已移除，任务行在工作台）；本机任务按 `bot:<id>:` 前缀显示真实助理名；会话头像状态与灵动岛活动任务只看当前 bot；消息流尾部状态行按最近一步给具体操作 / 思考中、无步骤回落思考中；`weather` 结构化围栏 → ready 天气消息（带 `data`）；非法结构整段回落正文） |
-| 跨端 UI（宿主） | `shared/ui` 在真实宿主壳上的行为一致 | `apps/mobile/PallyUITests/`（XCUITest）+ `nsh check`（静态） | `xcodebuild test`（本地门禁） | **已实现（iOS）**：13 项——10 项结构性用例（`PallyUITests`：启动渲染出可读文本、四个原生入口「审批/密钥/连接/组件」可达且可关闭、审批面板有内容、密钥面板有内容、任务页打开并返回、设置入口可达、画廊打开并有内容、新建 bot 对话框、新建 bot 端到端、首屏截图存档）+ 3 项实时用例（`LiveApprovalTests` 条目或空态均可、`LiveChatTests` 聊天发送 → 桥建任务、`LiveTaskDetailTests` 任务详情页打开且执行记录来自 CLI）。实时用例需运行中的 `pally serve`，缺失时 `XCTSkip`；本轮未新增（产物预览的宿主行为暂留人工验收）。**仍是补充而非替代**——配色/间距/质感需人眼 |
+| 跨端 UI（逻辑） | `shared/ui` 的界面逻辑与可达性（与宿主无关） | `shared/ui/tests/ui.test.tsx`（`nsh test`，headless 引擎） | `nsh test tests/ui.test.tsx`（本地门禁） | **已实现**（21 项；引导/助理创建、首页/工作台、连接器、当前 bot 任务状态、消息操作栏双向镜像/限宽/窄屏、天气/邮件/Mermaid 围栏、侧栏设置与设备连接） |
+| 跨端 UI（宿主） | `shared/ui` 在真实宿主壳上的行为一致 | `apps/mobile/PallyUITests/`（XCUITest）+ `nsh check`（静态） | `xcodebuild test`（本地门禁） | **已实现（iOS）**：13 项——10 项结构性用例 + 3 项实时用例；实时用例需运行中的 `pally serve`，缺失时 `XCTSkip`。本轮 iPhone 17 / iOS 27 Simulator 运行结果为 10 项启动崩溃、3 项跳过：崩溃报告为 SIGBUS，栈落在 NativeShell 的 `NshAppView.onError` / `nsh_app_set_error_handlers` 路径，根因尚未确认；因此配对交互尚未验收。**仍是补充而非替代**——配色/间距/质感需人眼 |
 | 人工验收 | 视觉、窗口实跑、真机安全能力、跨网可达性 | 见 §7、`ACCEPTANCE-RUNBOOK.md` | 人工 | **不可自动化部分的唯一手段** |
 
 ### 2.3 各层要点

@@ -481,22 +481,28 @@ v16→v18：原表主键只有 `recorded_at`，多指标会同刻度相撞，且
 
 索引：`idx_notifications_pending ON notifications(ack_at, created_at)`。该表是投递状态，不进入 `pally port export/import` 的业务表快照。
 
-### 3.18 `memories`（v21；v23 FTS / v24 治理列）
+### 3.18 `memories`（v21；v23 FTS / v24 治理 / v29 管理 / v31 助理隔离）
 
-助理长期记忆（P1.23）。**用户级**：跨对话、跨助理共享，不按助理分域。内容是模型在对话里主动存下的「以后还会有用」的事实 / 偏好（`AGENT_RULES` 引导，`tools/memory.rs`），不是对话正文落库；哪次任务存的由任务事件（工具调用带 args）溯源，表里不重复存。
+助理长期记忆（P1.23）保存以后还会有用的事实与偏好，不保存对话正文。v31 起新记忆按助理隔离：任务级记忆工具由服务端从 `bot:<agent_id>:` 任务标题绑定 owner，不让模型选择归属；检索、提示词注入、编辑与删除都在 SQL 层限制到当前助理。升级前的记录通过 v31 的默认值保留在保留 owner `legacy_shared`，供各助理作为历史共享内容查看；不会自动改归属，只有用户显式执行 `memory.migrate` 才会迁入当前助理。
 
 | 列 | 类型 | 说明 |
 | --- | --- | --- |
 | `id` | `TEXT PRIMARY KEY` | UUIDv7 |
-| `content` | `TEXT NOT NULL` | 一句话一个事实；同内容重复保存 = 幂等（只刷新 `updated_at`） |
+| `content` | `TEXT NOT NULL` | 一句话一个事实；同 owner 内同内容重复保存 = 幂等并刷新更新时间 |
 | `created_at` / `updated_at` | `INTEGER NOT NULL` | epoch 毫秒 |
-| `importance` | `INTEGER NOT NULL DEFAULT 5`（v24） | 重要度（1–10，Generative Agents 口径）；暂只落库不参与排序 |
-| `last_accessed` | `INTEGER`（v24） | 最近被检索命中时刻；暂只落库 |
-| `invalid_at` | `INTEGER`（v24） | 失效时刻（双时态极简版：行保留供审计，检索与注入不再返回） |
+| `source` | `TEXT NOT NULL DEFAULT 'legacy/unknown'`（v29） | `assistant`（助理保存）、`user`（用户编辑 / 显式迁移）或存量未知来源 |
+| `expires_at` | `INTEGER`（v29） | 可选失效时间，epoch 毫秒；`NULL` 表示永不过期。过期行不检索 / 注入，但仍在管理页显示 |
+| `importance` | `INTEGER NOT NULL DEFAULT 5`（v24） | 重要度（1–10）；自动注入以命中词数优先、再以重要度和更新时间排序 |
+| `last_accessed` | `INTEGER`（v24） | 最近检索 / 自动注入命中时间 |
+| `invalid_at` | `INTEGER`（v24） | 双时态失效时间；行保留供审计，但不进入管理列表、检索或注入 |
+| `agent_id` | `TEXT NOT NULL DEFAULT 'legacy_shared'`（v31） | 记忆 owner；旧行固定留在共享区，只有 `memory.migrate` 可改变归属 |
+| `source_task_id` | `TEXT`（v31） | 来源任务 ID；仅作溯源，不存任务正文；管理列表可联表显示标题 |
 
-**检索**：≥3 字查询走 `memories_fts`（v23，FTS5 **trigram** external-content 虚表 + INSERT/UPDATE/DELETE 三触发器，迁移内回填存量）——unicode61 把连续中文当整句一个 token，trigram 按 3 字滑窗保证中文子串命中，bm25 排序；短查询与 FTS 零命中回落 LIKE 子串。自动注入走 `memory_scan_terms`（任一查询词子串命中即入选，按命中词数排序；见 [`AGENT_RUNTIME.md`](AGENT_RUNTIME.md)）。语义检索（sqlite-vec + embedding）待分词检索实测后再立项。
+v31 同时建 `agents(agent_id PRIMARY KEY, name, created_at, updated_at)` 登记表，用于校验非共享 owner。`legacy_shared` 是保留值，不登记为普通助理。记忆管理列表返回当前助理与旧共享记录的 owner、来源、最近使用与过期信息，列表读取本身不刷新 `last_accessed`；编辑 / 删除只作用于当前助理，旧共享记录须先显式迁移。保存与编辑会保守拒绝明显的凭据、身份、财务及健康敏感内容；这是防线而非完整的敏感信息分类器。
 
-写入只经 `memory_save` / `memory_delete` / `memory_invalidate`（提案采纳流的「这条过时了」）工具，读取经 `memory_search`（均 R1，自动放行留审计 → [`PERMISSIONS.md`](PERMISSIONS.md)）。
+**检索**：≥3 字搜索走 `memories_fts`（v23，FTS5 **trigram** external-content 虚表 + INSERT / UPDATE / DELETE 触发器，迁移内回填存量），按 bm25 排序；短查询与 FTS 零命中回落 LIKE 子串。`memory_search_for_agent` 在数据库过滤当前助理 + `legacy_shared`，不读取其他助理；自动注入 `memory_scan_terms_for_agent` 仅扫描同一范围，并把来源分别标作 `[当前助理]` 与 `[历史共享]`。任一查询词子串命中即入选，按命中词数、重要度、更新时间排序（见 [`AGENT_RUNTIME.md`](AGENT_RUNTIME.md)）。语义检索（sqlite-vec + embedding）待实测后再立项。
+
+助理内写入经任务级 `memory_save` / `memory_delete` / `memory_invalidate` 工具；管理器经原生专用 `memory.update` / `memory.delete` / `memory.migrate` 端点。助理工具仍过 `GuardedRunner` / R1 审计（见 [`PERMISSIONS.md`](PERMISSIONS.md)）。
 
 ### 3.19 `souls`（v22）
 
