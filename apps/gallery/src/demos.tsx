@@ -10,6 +10,7 @@ import { Button } from "nsh/base";
 import { color, space, text } from "../../../shared/components/src/kit/tokens";
 import { Icons, type IconsName } from "../../../shared/components/src/Icons";
 import { BUTTON_VARIANTS, DemoBlock, StyledButton, T } from "../../../shared/components/src/kit/kit";
+import { QrArrivalDemo } from "../../../shared/components/src/kit/kit-qr-arrival";
 import {
 	ButtonGroupDemo,
 	CloseButtonDemo,
@@ -734,6 +735,7 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	"kit-toolbar": ToolbarDemo,
 	"kit-avatar": AvatarDemo,
 	"kit-avatar-group": AvatarGroupDemo,
+	"qr-arrival": QrArrivalDemo,
 	"kit-chart": ChartDemo,
 	// 只上转盘变体（本体见 src/Carousel.tsx）；套件的普通横向轮播不上这一页
 	"kit-carousel": TurntableDemo,

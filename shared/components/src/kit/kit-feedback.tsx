@@ -60,7 +60,8 @@ function Alert(props: {
 	loading?: boolean;
 	/** 根框样式覆盖（Customization 档；渐变 / 模糊 NSH 表达不了，见演示注）。 */
 	styleOverrides?: { borderRadius?: number; borderColor?: string; backgroundColor?: string };
-	width?: number;
+	/** 宽度（默认 576）；传 "100%" 可随容器自适应。 */
+	width?: number | `${number}%`;
 }) {
 	const status = props.status ?? "default";
 	const palette = () => ALERT_STATUS[status];

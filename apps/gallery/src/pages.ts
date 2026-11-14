@@ -94,6 +94,7 @@ const KIT_DESCRIPTIONS: Record<string, string> = {
 	"gradient-background": "渐变背景：五档 shader 复刻背景（粉彩虹光 / 柔光渐变 / 薄荷暖橙 / 柔光色散 / 虹彩柔光），可极缓慢漂移。",
 	"kit-avatar": "头像：代表一个人或实体。",
 	"kit-avatar-group": "头像组：堆叠展示一组成员。",
+	"qr-arrival": "二维码抵达：模块从触发点飞入，Beam 拉成速度条，Dust 拆成粒子云。",
 	"kit-accordion": "折叠面板：多块内容各自展开收起。",
 	"kit-breadcrumbs": "面包屑：显示当前所处的层级路径。",
 	"kit-disclosure": "折叠项：展开或收起一段内容。",

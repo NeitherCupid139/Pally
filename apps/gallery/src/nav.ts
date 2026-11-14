@@ -122,6 +122,7 @@ export const CATEGORY_NAV: NavGroup[] = [
 		items: [
 			{ id: "kit-avatar", label: "Avatar", mono: true, mobile: "m-avatar" },
 			{ id: "kit-avatar-group", label: "AvatarGroup", mono: true },
+			{ id: "qr-arrival", label: "QrArrival", mono: true },
 		],
 	},
 	{
