@@ -8,7 +8,7 @@
 // - 搜索统一由顶栏搜索按钮（或 ⌘K）呼出命令面板；侧栏内的内嵌搜索框已按指示移除。
 // - 顶行是窗口拖拽区，不画自制红黄绿灯（C-23 / C-24）。
 
-import { PanResponder, Text, View, computed, effect, signal, type Align, type ViewRef } from "nsh"
+import { Clipboard, PanResponder, Text, View, computed, effect, signal, type Align, type ViewRef } from "nsh"
 import { Button } from "nsh/base"
 import { KitPopover, StyledButton, T, TShadow } from "../../../components/src/kit/kit"
 import { FOCUS_RING, MOTION_FEEDBACK } from "../../../components/src/kit/motion"
@@ -26,10 +26,12 @@ import {
   accountUsageDaily,
   accountUsageStatus,
   openBillingCheckout,
+  settingsCall,
   requestAccountUsageDaily,
 } from "../bridge"
 import type { UsageDailyRow } from "../bridge"
 import Avatar from "./Avatar"
+import { QrArrivalCanvas } from "../../../components/src/kit/kit-qr-arrival"
 import { Icons } from "../../../components/src/Icons"
 
 /** 列表行的一行摘要（按消息类型逐分支）。 */
@@ -164,7 +166,6 @@ export default function Sidebar(props: {
   /** 加号菜单的第二项：直接进入助理群组的建群流程。 */
   onCreateGroup: () => void
   onSettings: () => void
-  onDevicePair: () => void
   onTogglePin: (id: string) => void
   onToggleUnread: (id: string) => void
   onDelete: (id: string) => void
@@ -183,6 +184,22 @@ export default function Sidebar(props: {
   let accountButtonNode: ViewRef | null = null
   const accountButtonRef = (node: ViewRef) => {
     accountButtonNode = node
+  /** 连接手机弹窗：一次性邀请由宿主壳转 IPC 创建，链接只用来本地画二维码。 */
+  const pairingOpen = signal(false)
+  const pairingAnchorNode = signal<ViewRef | null>(null)
+  let pairingButtonNode: ViewRef | null = null
+  const pairingButtonRef = (node: ViewRef) => {
+    pairingButtonNode = node
+  }
+  const pairingAnchor = () => pairingAnchorNode()
+  const pairingState = signal<"idle" | "loading" | "ready" | "error">("idle")
+  const pairingUrl = signal("")
+  const pairingExpires = signal(0)
+  const pairingError = signal("")
+  const pairingCopied = signal(false)
+  /** 同一次用户意图的重试复用幂等键；显式重生成才换新邀请。 */
+  let pairingKey = ""
+  let pairingSeq = 0
   }
   /** 顶行加号菜单：招募助理 / 创建群组。 */
   const newMenuOpen = signal(false)
@@ -326,6 +343,65 @@ export default function Sidebar(props: {
   }
   effect(() => {
     if (accountMenuOpen()) requestAccountUsageDaily(30)
+  const closePairing = () => {
+    pairingOpen.set(false)
+    pairingAnchorNode.set(null)
+    pairingCopied.set(false)
+  }
+  const requestPairing = () => {
+    pairingSeq += 1
+    const seq = pairingSeq
+    pairingState.set("loading")
+    pairingError.set("")
+    pairingCopied.set(false)
+    if (!pairingKey) pairingKey = `device-pair-ui-${Date.now()}`
+    void settingsCall("device.pair.start", {
+      schema_version: 2,
+      idempotency_key: pairingKey,
+      client: "desktop",
+      name: "iPhone",
+    }).then((result) => {
+      if (seq !== pairingSeq) return
+      if (!result.ok) {
+        pairingState.set("error")
+        pairingError.set(result.error ?? "CLI 没有返回配对邀请")
+        return
+      }
+      const data = result.data as { pairing_url?: unknown; expires_at?: unknown } | undefined
+      if (!data || typeof data.pairing_url !== "string" || typeof data.expires_at !== "number") {
+        pairingState.set("error")
+        pairingError.set("CLI 响应缺少一次性邀请链接")
+        return
+      }
+      pairingUrl.set(data.pairing_url)
+      pairingExpires.set(data.expires_at)
+      pairingState.set("ready")
+    })
+  }
+  const openPairing = () => {
+    if (pairingOpen()) {
+      closePairing()
+      return
+    }
+    closeAccountMenu()
+    closeNewMenu()
+    closeMenu()
+    pairingAnchorNode.set(pairingButtonNode)
+    pairingOpen.set(true)
+    if (pairingState() === "loading") return
+    if (pairingState() === "ready" && pairingExpires() > Date.now()) return
+    if (pairingState() === "ready") pairingKey = ""
+    requestPairing()
+  }
+  const copyPairingLink = () => {
+    if (!pairingUrl()) return
+    void Clipboard.writeText(pairingUrl())
+      .then(() => {
+        pairingCopied.set(true)
+        setTimeout(() => pairingCopied.set(false), 1600)
+      })
+      .catch(() => pairingCopied.set(false))
+  }
   })
   const accountUsageSummary = () => {
     if (accountUsageStatus() === "error") return "本地用量暂不可用"
@@ -863,14 +939,16 @@ export default function Sidebar(props: {
                 }
               />
             </View>
-            <StyledButton
-              label="连接手机"
-              icon="smartphone"
-              iconOnly
-              size="sm"
-              variant={3}
-              onPress={props.onDevicePair}
-            />
+            <View ref={pairingButtonRef} style={{ alignSelf: "flex-start" }}>
+              <StyledButton
+                label="连接手机"
+                icon="smartphone"
+                iconOnly
+                size="sm"
+                variant={3}
+                onPress={openPairing}
+              />
+            </View>
           </View>
         </View>
       )}
@@ -953,6 +1031,99 @@ export default function Sidebar(props: {
           {accountMenuAction("退出登录", "power", accountLogout, true)}
         </View>
       </KitPopover>
+      <KitPopover
+        open={() => pairingOpen()}
+        anchor={pairingAnchor}
+        width={248}
+        placement="top"
+        align="end"
+        offset={4}
+        onClose={closePairing}
+      >
+        <View
+          style={{
+            width: 248,
+            borderRadius: 20,
+            backgroundColor: T.surface,
+            boxShadow: TShadow.overlay,
+            padding: 10,
+            gap: 10,
+          }}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+              <Text style={{ fontSize: 15, fontWeight: "600", color: T.foreground }}>连接 iPhone</Text>
+              <Text style={{ fontSize: 12, color: T.muted }}>
+                {pairingState() === "ready"
+                  ? pairingExpires() > Date.now()
+                    ? `${Math.max(1, Math.ceil((pairingExpires() - Date.now()) / 60000))} 分钟内有效 · 只能领取一次`
+                    : "邀请已过期 · 重新生成"
+                  : "一次性加密邀请"}
+              </Text>
+            </View>
+            <StyledButton
+              label="重新生成"
+              icon="rotate-ccw"
+              iconOnly
+              size="sm"
+              variant={2}
+              disabled={() => pairingState() === "loading"}
+              onPress={() => {
+                pairingKey = ""
+                requestPairing()
+              }}
+            />
+          </View>
+
+          <If when={pairingState() === "loading"}>
+            <View
+              style={{
+                height: 196,
+                alignItems: "center",
+                justifyContent: "center",
+                borderRadius: 14,
+                backgroundColor: T.defaultBg,
+              }}
+            >
+              <Text style={{ fontSize: 13, color: T.muted }}>正在创建一次性邀请…</Text>
+            </View>
+          </If>
+
+          <If when={pairingState() === "error"}>
+            <View style={{ gap: 10, paddingVertical: 4 }}>
+              <Text style={{ fontSize: 13, color: T.danger }}>{pairingError()}</Text>
+              <View style={{ flexDirection: "row" }}>
+                <StyledButton label="重试" variant={2} size="sm" onPress={requestPairing} />
+              </View>
+            </View>
+          </If>
+
+          <If when={pairingState() === "ready"}>
+            <View style={{ gap: 8 }}>
+              <View style={{ alignItems: "center" }}>
+                <QrArrivalCanvas
+                  value={pairingUrl}
+                  open={() => pairingOpen() && pairingState() === "ready"}
+                  variant="beam"
+                  cell={4}
+                />
+              </View>
+              <Text style={{ fontSize: 12, lineHeight: 17, color: T.muted }}>
+                用 iPhone 相机扫描，或在 Pally「连接」页粘贴邀请。
+              </Text>
+              <StyledButton
+                label={pairingCopied() ? "已复制" : "复制链接"}
+                icon="copy"
+                size="sm"
+                variant={2}
+                stretch
+                onPress={copyPairingLink}
+              />
+            </View>
+          </If>
+        </View>
+      </KitPopover>
+
 
       {/* 加号菜单：招募助理 / 创建群组（与 bot 菜单同一套 KitPopover + MenuBody）。 */}
       <KitPopover

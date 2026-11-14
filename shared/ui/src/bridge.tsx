@@ -740,6 +740,7 @@ export type SettingsOp =
   | "permissions.device.revoke"
   | "permissions.rules"
   | "permissions.rule.revoke"
+  | "device.pair.start"
   | "diagnostics.run"
   | "im.status"
   | "im.connect"

@@ -1255,7 +1255,6 @@ export function App(): JSX.Element {
         onNew={() => openDialog("new-bot")}
         onCreateGroup={openCreateGroup}
         onSettings={() => openDialog("settings")}
-        onDevicePair={() => bridgeCommand("openDevicePairing")}
         onTogglePin={togglePin}
         onToggleUnread={toggleUnread}
         onDelete={remove}

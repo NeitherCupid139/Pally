@@ -1129,6 +1129,9 @@ impl NativeComponent for PallyBridge {
                     "memory.migrate" => ("POST", "/v1/memory/migrate".into()),
                     "permissions.devices" => ("GET", "/v1/device/list".into()),
                     "permissions.device.revoke" => ("POST", "/v1/device/revoke".into()),
+                    // 配对弹窗：模块只发意图，IPC 与 `x-pally-native` 头仍由壳发起；
+                    // 一次性链接回传仅用于本地 Canvas 画二维码，不落日志 / 存储。
+                    "device.pair.start" => ("POST", "/v1/device/pair/start".into()),
                     "permissions.rules" => ("GET", "/v1/federation/rules".into()),
                     "permissions.rule.revoke" => ("POST", "/v1/federation/rule/revoke".into()),
                     "diagnostics.run" => ("GET", "/v1/diagnostics".into()),

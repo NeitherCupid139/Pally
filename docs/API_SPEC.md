@@ -162,7 +162,7 @@ sequenceDiagram
 | `memory.*` | `GET /v1/memory/list`、`POST /v1/memory/update` / `delete` / `migrate` | 管理端点均原生专用。列表按更新时间倒序、`limit` 缺省 50 / 钳到 1–100，返回当前助理与 `legacy_shared` 行的 `{id, content, created_at, updated_at, source, last_accessed, expires_at, agent_id, source_task_id, source_task_title}`；失效行不返回，过期行保留供管理。更新 / 删除的 owner 由服务端当前会话确定（兼容 body 中的 `agent_id` 不授权跨助理访问）；编辑可设置未来到期时间或永不过期。旧 `legacy_shared` 记录不会自动迁移，用户须显式执行 `migrate` 才转归当前助理。模型工具 `memory_save` / `memory_search` 与提示词自动注入按任务标题绑定的助理读写；私有记忆不跨助理，历史共享项明确标为 `[历史共享]`。明显敏感的凭据、身份、财务或健康信息不会保存，保存 / 编辑会拒绝并提示 |
 | `skills.*` | `GET /v1/skills`、`POST /v1/skills/save` / `skills/remove` / `skills/toggle` | 设置页技能（全局 Skill 指令包，v2 加法）：读写 `<data_dir>/skills.json`（`[{id,name,instructions,enabled}]`）。`save` 收 `{id?, name, instructions, enabled}`（`id` 省略则新建），`remove` 收 `{id}`，`toggle` 收 `{id, enabled}`；写操作均回完整列表。列表同时含 SKILL.md 目录技能（`<data_dir>/skills/` 与 `~/.agents/skills` 自动识别，id 形如 `dir:<目录名>`，恒启用，正文去 frontmatter）；目录技能不能 `save` / `toggle`（400），`remove` 对 `dir:` id 只解除 Pally 自有的迁移软链。启用的指令拼进系统提示词，只影响提示词、不授予工具、不改策略 |
 | `import.*` | `GET /v1/import/scan`、`POST /v1/import/apply` | 跨 agent 扩展导入（v2 加法），两个端点都原生专用；终端同路 `pally import scan\|apply`。`scan` 只读本机其他 agent 的 skill 目录（claude / codex / gemini / opencode / cursor / `~/.agents/skills`）与 MCP 配置（`~/.claude.json` / `~/.cursor/mcp.json` / `~/.gemini/settings.json` 的 `mcpServers`、opencode.json 的 `mcp`、Codex config.toml 的 `[mcp_servers.*]`），回 `ExtImportCandidate[]`（`{id, kind, name, sources, description, installed, has_secret}`），**不含密钥值**。`apply` 收 `{id}`：skill 软链进 `<data_dir>/skills/`（`linked`），MCP 条目并入 `mcp.json`（`merged`，env / header 值此时才重读直写），同名已在回 `exists`——只增不覆盖 |
-| `device.*` | `POST /v1/device/register`、`POST /v1/device/pair/start`、`GET /v1/device/list`、`POST /v1/device/revoke`、`POST /v1/device/heartbeat`、`POST /v1/device/pubkey` | `pair/start` 由宿主原生界面创建 5 分钟、一次性加密邀请；心跳与 Ed25519 公钥是控制面一部分；除 `heartbeat` 外均原生专用；权限中心复用 `device.list` / `device.revoke` |
+| `device.*` | `POST /v1/device/register`、`POST /v1/device/pair/start`、`GET /v1/device/list`、`POST /v1/device/revoke`、`POST /v1/device/heartbeat`、`POST /v1/device/pubkey` | `pair/start` 创建 5 分钟、一次性加密邀请：终端 / 原生界面直接发起，桌面壳也代应用内配对弹窗转发（仍由原生侧带 `x-pally-native`，模块不直连回环端口）；回传的一次性链接只用于本地绘制二维码与复制，不落日志 / 持久化。心跳与 Ed25519 公钥是控制面一部分；除 `heartbeat` 外均原生专用；权限中心复用 `device.list` / `device.revoke` |
 | `auth.ticket` | `POST /v1/auth/ticket` | 唯一无鉴权端点；响应附 E2E 根。设备票据与账户登录是两回事（前者只用于接回本机 CLI） |
 | `account.*` | `GET /v1/account/session`、`POST /v1/account/login/start`、`POST /v1/account/login/cancel`、`POST /v1/account/logout` | 账户登录（Better Auth，ADR-0017）。`session` 只回身份事实（`authenticated` / `email` / `name` / `expires_at`），**不含 token**；`login/start` 建本机回环监听并返回 provider 授权页地址，浏览器授权后一次性令牌回到本机，CLI 换会话写 Keychain；`login/cancel` 关掉监听。三者均原生专用；订阅 / 配额不在这一层 |
 | `secret.*` | `GET /v1/secret/status`、`POST /v1/secret/set`、`POST /v1/secret/clear` | 永不回明文；`set` / `clear` 原生专用 |
@@ -486,7 +486,7 @@ CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息�
   "expires_at": 1761000300000 } }
 ```
 
-邀请密钥只在链接 fragment 中；模块不能调用此端点。
+邀请密钥只在链接 fragment 中；模块不能直连此端点。桌面壳可从应用内配对弹窗收意图后转发（仍带 `x-pally-native`）；一次性链接回传给本地 Canvas 画二维码 / 复制，不写日志、不持久化。
 
 `GET /v1/device/list`（需鉴权 **+ 原生专用**）——响应 `data = DeviceView[]`（按 `created_at` 升序）：
 
