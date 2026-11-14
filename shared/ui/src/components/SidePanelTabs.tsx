@@ -39,7 +39,7 @@ import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { StyledButton } from "../../../components/src/kit/kit"
 import { Input as KitInput } from "../../../components/src/kit/kit-forms"
 import { AgentScreen } from "../../../components/src/kit/kit-agent-screen"
-import { Card as KitCard, Chip } from "../../../components/src/kit/kit-display"
+import { Card as KitCard } from "../../../components/src/kit/kit-display"
 import { APP_SCOPES, APPS, connectorApps, type AppId, type Bot } from "../data"
 import { AppTile } from "./Avatar"
 import TaskList from "./TaskList"
@@ -947,6 +947,53 @@ export function CommsPage() {
 
 /* ------------------------------------------------------------------ 资源 */
 
+/** 交付文件 / 开发预览的卡片：与群组任务卡同一套白卡结构（标题 + 右侧状态、
+ *  一行元信息、底部动作），不放大图标块。 */
+function ResourceCard(props: {
+  icon: IconsName
+  title: string
+  status: string
+  meta: string
+  action: string
+  label?: string
+  onPress?: () => void
+}) {
+  return (
+    <View
+      onPress={props.onPress}
+      role={props.onPress ? "button" : undefined}
+      accessibilityLabel={props.label}
+      style={{ width: "100%" }}
+    >
+      <View
+        style={{
+          width: "100%",
+          padding: 11,
+          borderRadius: 11,
+          backgroundColor: "#FFFFFF",
+          borderWidth: 1,
+          borderColor: "rgba(0,0,0,0.06)",
+          gap: 6,
+        }}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <Text style={{ flex: 1, minWidth: 0, numberOfLines: 1, fontSize: 12.5, fontWeight: "600", color: "#171717" }}>
+            {props.title}
+          </Text>
+          <Text style={{ fontSize: 10.5, color: "rgba(0,0,0,0.5)" }}>{props.status}</Text>
+        </View>
+        <Text style={{ numberOfLines: 1, fontSize: 10.5, color: "rgba(0,0,0,0.45)" }}>{props.meta}</Text>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+          <Icons name={props.icon} size={12} color={props.onPress ? "#2457C5" : "rgba(0,0,0,0.35)"} />
+          <Text style={{ fontSize: 10.5, color: props.onPress ? "#2457C5" : "rgba(0,0,0,0.45)" }}>
+            {props.action}
+          </Text>
+        </View>
+      </View>
+    </View>
+  )
+}
+
 /** 资源区块：最近任务**交付的文件** + 任务起的**本机预览服务**（dev server）。
  *  数据来自桥的 `deliverables` 段（`GET /v1/deliverables`）。两种行都能点开：
  *  宿主原生预览，统一走 `previewArtifact` 命令（文件传 `path`，dev server
@@ -981,57 +1028,17 @@ function ResourcesSection() {
             // 只有 .html / .htm 能点开：宿主原生 WKWebView 预览（校验在宿主侧）。
             const open = /\\.html?$/i.test(f().path)
             return (
-              <View
+              <ResourceCard
+                icon="file"
+                title={f().name}
+                status={size(f().bytes)}
+                meta={`${f().dir ? `${f().dir}/` : ""} · ${
+                  parseCliTaskTitle(f().task_title).text || f().task_title
+                }`}
+                action={open ? "点击预览" : "交付文件"}
+                label={open ? `预览 ${f().name}` : undefined}
                 onPress={open ? () => bridgeCommand("previewArtifact", { path: f().path }) : undefined}
-                role={open ? "button" : undefined}
-                accessibilityLabel={open ? `预览 ${f().name}` : undefined}
-                style={{ width: "100%" }}
-              >
-                <KitCard
-                  style={{
-                    width: "100%",
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 10,
-                    padding: 12,
-                    borderRadius: 12,
-                  }}
-                >
-                  <View
-                    style={{
-                      width: 32,
-                      height: 32,
-                      flexShrink: 0,
-                      borderRadius: 10,
-                      alignItems: "center",
-                      justifyContent: "center",
-                      backgroundColor: "#E6EEFD",
-                    }}
-                  >
-                    <Icons name="file" size={16} color="#2457C5" />
-                  </View>
-                  <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                    <Text style={{ numberOfLines: 1, fontSize: 13.5, fontWeight: "600" }}>
-                      {f().name}
-                    </Text>
-                    <Text
-                      style={{
-                        numberOfLines: 1,
-                        fontSize: 11.5,
-                        lineHeight: 16,
-                        color: "rgba(0,0,0,0.45)",
-                      }}
-                    >
-                      {`${f().dir ? `${f().dir}/` : ""} · ${
-                        parseCliTaskTitle(f().task_title).text || f().task_title
-                      }`}
-                    </Text>
-                  </View>
-                  <Chip color="default" soft size="sm">
-                    {size(f().bytes)}
-                  </Chip>
-                </KitCard>
-              </View>
+              />
             )
           }}
         </Each>
@@ -1042,55 +1049,15 @@ function ResourcesSection() {
             </Text>
             <Each of={liveDevServers() ?? []} key={(d) => `${d.task_id}:${d.url}`}>
               {(d) => (
-                <View
+                <ResourceCard
+                  icon="globe"
+                  title={d().url}
+                  status="本机"
+                  meta={parseCliTaskTitle(d().task_title).text || d().task_title}
+                  action="点击在宿主预览"
+                  label={`预览 ${d().url}`}
                   onPress={() => bridgeCommand("previewArtifact", { url: d().url })}
-                  role="button"
-                  accessibilityLabel={`预览 ${d().url}`}
-                  style={{ width: "100%" }}
-                >
-                  <KitCard
-                    style={{
-                      width: "100%",
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 10,
-                      padding: 12,
-                      borderRadius: 12,
-                    }}
-                  >
-                    <View
-                      style={{
-                        width: 32,
-                        height: 32,
-                        flexShrink: 0,
-                        borderRadius: 10,
-                        alignItems: "center",
-                        justifyContent: "center",
-                        backgroundColor: "#E7F2EA",
-                      }}
-                    >
-                      <Icons name="globe" size={16} color="#2E7D5B" />
-                    </View>
-                    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                      <Text style={{ numberOfLines: 1, fontSize: 13.5, fontWeight: "600" }}>
-                        {d().url}
-                      </Text>
-                      <Text
-                        style={{
-                          numberOfLines: 1,
-                          fontSize: 11.5,
-                          lineHeight: 16,
-                          color: "rgba(0,0,0,0.45)",
-                        }}
-                      >
-                        {parseCliTaskTitle(d().task_title).text || d().task_title}
-                      </Text>
-                    </View>
-                    <Chip color="default" soft size="sm">
-                      本机
-                    </Chip>
-                  </KitCard>
-                </View>
+                />
               )}
             </Each>
           </View>
