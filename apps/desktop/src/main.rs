@@ -127,6 +127,13 @@ define_class!(
             }
         }
 
+        #[unsafe(method(openDevicePairing:))]
+        fn open_device_pairing(&self, _sender: Option<&NSObject>) {
+            if let Some(mtm) = MainThreadMarker::new() {
+                panels::run_device_pair_flow(mtm);
+            }
+        }
+
         #[unsafe(method(showMainWindow:))]
         fn show_main_window(&self, _sender: Option<&NSObject>) {
             if let Some(mtm) = MainThreadMarker::new() {
@@ -472,6 +479,15 @@ fn build_menu(mtm: MainThreadMarker, delegate: &HostDelegate) -> Retained<NSMenu
         Some(NSEventModifierFlags::Command),
     );
     unsafe { secrets.setTarget(Some(delegate)) };
+    let pair = unsafe_item(
+        &high_risk,
+        mtm,
+        "配对 iPhone…",
+        Some(sel!(openDevicePairing:)),
+        "P",
+        Some(NSEventModifierFlags::Command | NSEventModifierFlags::Shift),
+    );
+    unsafe { pair.setTarget(Some(delegate)) };
     let note = unsafe_item(
         &high_risk,
         mtm,

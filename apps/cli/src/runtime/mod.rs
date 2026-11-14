@@ -1905,6 +1905,23 @@ impl Runtime {
         Ok((record, secret))
     }
 
+    /// 保存控制面签发的配对凭据；本地数据库只写 secret 的哈希。
+    pub fn register_device_with_credentials(
+        &self,
+        id: &str,
+        name: &str,
+        secret: &str,
+    ) -> Result<crate::device::DeviceRecord> {
+        let record = crate::device::record_with_credentials(id, name, secret, now_ms())?;
+        self.store.insert_device(
+            &record.id,
+            &record.name,
+            &record.secret_hash,
+            record.created_at,
+        )?;
+        Ok(record)
+    }
+
     pub fn list_devices(&self) -> Result<Vec<crate::device::DeviceRecord>> {
         self.store.list_devices()
     }

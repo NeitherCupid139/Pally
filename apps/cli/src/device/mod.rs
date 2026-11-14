@@ -15,6 +15,8 @@
 //! HMAC-SHA256(key = 实例密钥, data = `pally-ticket-v1|` + payload)。
 //! 无状态（不建票据表）：过期靠 `e`，撤销靠校验时查 `devices` 表。
 
+pub mod pairing;
+
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
 
@@ -67,6 +69,33 @@ pub fn register(name: &str, now_ms: i64) -> (DeviceRecord, String) {
         device_pubkey: None,
     };
     (record, secret)
+}
+
+/// 从账户控制面发放的凭据构造本地记录；明文 secret 只用于计算哈希，不落本地库。
+pub fn record_with_credentials(
+    id: &str,
+    name: &str,
+    secret: &str,
+    now_ms: i64,
+) -> Result<DeviceRecord> {
+    let valid_id = id
+        .strip_prefix("dev_")
+        .is_some_and(|suffix| suffix.len() == 32 && suffix.bytes().all(|b| b.is_ascii_hexdigit()));
+    if !valid_id || name.trim().is_empty() || name.chars().count() > 80 {
+        return Err(Error::config("设备 ID 或名称格式不合法"));
+    }
+    if secret.len() != 64 || !secret.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(Error::config("设备凭据格式不合法"));
+    }
+    Ok(DeviceRecord {
+        id: id.to_string(),
+        name: name.trim().to_string(),
+        secret_hash: hash_secret(secret),
+        created_at: now_ms,
+        revoked_at: None,
+        last_seen: Some(now_ms),
+        device_pubkey: None,
+    })
 }
 
 /// 校验设备凭据（secret 哈希比对）。

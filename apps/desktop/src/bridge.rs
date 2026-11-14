@@ -987,6 +987,11 @@ impl NativeComponent for PallyBridge {
                     }
                 });
             }
+            "openDevicePairing" => {
+                if let Some(mtm) = MainThreadMarker::new() {
+                    crate::panels::run_device_pair_flow(mtm);
+                }
+            }
             // 设置页 MCP / 技能配置：把 op 映射到 v1 端点，结果经 settingsResult 回模块。
             // 与 modelProfiles 同纪律：命令在主线程到达，IPC 在后台线程做，回主线程 emit。
             "settingsApi" => {

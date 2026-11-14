@@ -335,7 +335,7 @@ async fn handle_hreq(
     // e2e_root 同源）——Relay 只见密文（PRD §6.2）。解密失败回 herr
     // （不回明文细节）。
     let enc = frame["headers"]["x-pally-enc"].as_str() == Some("a256gcm");
-    tracing::info!(target: "pally::relay", id = %id, enc, headers = %frame["headers"], "hreq 到达 agent");
+    tracing::info!(target: "pally::relay", id = %id, enc, "hreq 到达 agent");
     let client_device = frame["headers"]["x-pally-device"]
         .as_str()
         .unwrap_or("")
@@ -383,6 +383,36 @@ async fn handle_hreq(
             "content-type".to_string(),
             Value::String("application/json".to_string()),
         );
+        if frame["headers"]["x-pally-token"].as_str().is_some() {
+            send(
+                &tx,
+                json!({ "t": "herr", "id": id, "message": "e2e: plaintext ticket forbidden" }),
+            );
+            return;
+        }
+        if let Some(encoded) = frame["headers"]["x-pally-token-enc"].as_str() {
+            let Some(ciphertext) = base64_decode(encoded) else {
+                send(&tx, json!({ "t": "herr", "id": id, "message": "e2e: invalid ticket" }));
+                return;
+            };
+            let aad = format!("pally-auth-v1:{path}");
+            let token_bytes = match crate::e2e::open(&e2e_key, &aad, &ciphertext) {
+                Ok(value) => value,
+                Err(_) => {
+                    send(&tx, json!({ "t": "herr", "id": id, "message": "e2e: invalid ticket" }));
+                    return;
+                }
+            };
+            let Ok(token) = String::from_utf8(token_bytes) else {
+                send(&tx, json!({ "t": "herr", "id": id, "message": "e2e: invalid ticket" }));
+                return;
+            };
+            if token.is_empty() {
+                send(&tx, json!({ "t": "herr", "id": id, "message": "e2e: invalid ticket" }));
+                return;
+            }
+            e2e_headers.insert("x-pally-token".to_string(), Value::String(token));
+        }
     }
 
     // 本地 bind：agent 与 IPC 服务端同进程，直接连自己。
@@ -397,7 +427,10 @@ async fn handle_hreq(
             if let Some(vs) = v.as_str() {
                 // 隧道逐跳头在 Relay 侧已剥；这里只透传业务头。
                 // enc 时 content-type 由 e2e_headers 恢复（外壳是 octet-stream）。
-                if k != "content-length" && !(enc && k == "content-type") {
+                if k != "content-length"
+                    && k != "x-pally-token-enc"
+                    && !(enc && (k == "content-type" || k == "x-pally-token"))
+                {
                     req = req.header(k, vs);
                 }
             }

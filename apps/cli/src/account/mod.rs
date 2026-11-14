@@ -133,6 +133,39 @@ async fn post_json(
     Ok((status, value))
 }
 
+/// 以已登录账户调用控制面 JSON API；仅允许相对 `/v1/` 路由，避免 token 被带到别的主机。
+pub async fn control_plane_post(
+    session: &AccountSession,
+    path: &str,
+    body: &serde_json::Value,
+) -> Result<serde_json::Value> {
+    let route = path.trim_start_matches('/');
+    if !route.starts_with("v1/") || route.contains("..") || route.contains(['?', '#']) {
+        return Err(Error::config("账户控制面路由不合法"));
+    }
+    let url = format!("{}/{}", session.base.trim_end_matches('/'), route);
+    let response = http_client()?
+        .post(url)
+        .bearer_auth(&session.token)
+        .json(body)
+        .send()
+        .await
+        .map_err(|e| reachable_err("控制面请求", e))?;
+    let status = response.status();
+    let value = response
+        .json::<serde_json::Value>()
+        .await
+        .unwrap_or_default();
+    if !status.is_success() || value["status"] == "err" {
+        let message = value["error"]["message"]
+            .as_str()
+            .or_else(|| value["message"].as_str())
+            .unwrap_or("控制面请求失败");
+        return Err(Error::config(format!("账户控制面拒绝请求：{message}")));
+    }
+    Ok(value["data"].clone())
+}
+
 /// 发起一次直连 OAuth 登录：开本机回环监听，返回浏览器应打开的地址。
 pub async fn begin(
     cfg: &Config,

@@ -17,7 +17,7 @@
  * 不理解任务语义，也不承载任务状态：Relay 完全不可用时 CLI 本地闭环不降级。
  */
 
-import { Hono } from "hono"
+import { Hono, type Context } from "hono"
 import { TunnelDO, authorizeDevice } from "./tunnel"
 import { configuredProviders, createAuth } from "./auth"
 import { billingEntitlements, dodoCheckout, dodoWebhook } from "./billing"
@@ -39,6 +39,7 @@ interface DeviceRow {
   secret_hash: string
   created_at: number
   revoked_at: number | null
+  owner_id: string | null
 }
 
 // ---------------------------------------------------------------------------
@@ -59,6 +60,24 @@ const err = (code: string, message: string, status: number) =>
     },
     { status },
   )
+
+type AppContext = Context<{ Bindings: RelayEnv }>
+
+async function accountUserId(c: AppContext): Promise<string | null> {
+  if (!(c.req.header("authorization") ?? "").startsWith("Bearer ")) return null
+  try {
+    const session = (await createAuth(c.env, c.req.url).api.getSession({
+      headers: c.req.raw.headers,
+    })) as { user?: { id?: string } } | null
+    return session?.user?.id ?? null
+  } catch {
+    return null
+  }
+}
+
+function unauthorized() {
+  return err("unauthorized", "需要有效的账户会话", 401)
+}
 
 // ---------------------------------------------------------------------------
 // 实例密钥（签票据的 HMAC key）：D1 `kv` 单行，首次使用时生成，落盘一次。
@@ -219,11 +238,21 @@ app.post("/v1/device/heartbeat", async (c) => {
     if (!auth.ok) return err("unauthorized", "凭据无效", 401)
     deviceId = auth.deviceId
   } else {
+    const ownerId = await accountUserId(c)
+    if (!ownerId) return unauthorized()
     deviceId = body.device_id as string
+    const res = await db
+      .prepare("UPDATE devices SET last_seen = ?1 WHERE id = ?2 AND owner_id = ?3 AND revoked_at IS NULL")
+      .bind(Date.now(), deviceId, ownerId)
+      .run()
+    if (!res.success || (res.meta.changes ?? 0) === 0) {
+      return err("not_found", "设备不存在或已撤销", 404)
+    }
+    return ok({ device_id: deviceId, last_seen: Date.now() })
   }
   const now = Date.now()
   const res = await db
-    .prepare("UPDATE devices SET last_seen = ?1 WHERE id = ?2 AND revoked_at IS NULL")
+    .prepare("UPDATE devices SET last_seen = ?1 WHERE id = ?2 AND owner_id IS NOT NULL AND revoked_at IS NULL")
     .bind(now, deviceId)
     .run()
   if (!res.success || (res.meta.changes ?? 0) === 0) {
@@ -239,10 +268,18 @@ app.post("/v1/device/pubkey", async (c) => {
   if (!/^[0-9a-f]{64}$/.test(body.pubkey)) {
     return err("bad_request", "pubkey 必须是 64 hex（32 字节 Ed25519 公钥）", 400)
   }
-  const res = await c.env.DB
-    .prepare("UPDATE devices SET device_pubkey = ?1 WHERE id = ?2 AND revoked_at IS NULL")
-    .bind(body.pubkey, body.device_id)
-    .run()
+  const ownerId = await accountUserId(c)
+  const auth = await authorizeDevice(c.env, c.req.header("x-pally-token") ?? "")
+  if (!ownerId && (!auth.ok || auth.deviceId !== body.device_id)) return unauthorized()
+  const res = ownerId
+    ? await c.env.DB
+      .prepare("UPDATE devices SET device_pubkey = ?1 WHERE id = ?2 AND owner_id = ?3 AND revoked_at IS NULL")
+      .bind(body.pubkey, body.device_id, ownerId)
+      .run()
+    : await c.env.DB
+      .prepare("UPDATE devices SET device_pubkey = ?1 WHERE id = ?2 AND owner_id IS NOT NULL AND revoked_at IS NULL")
+      .bind(body.pubkey, body.device_id)
+      .run()
   if (!res.success || (res.meta.changes ?? 0) === 0) {
     return err("not_found", "设备不存在或已撤销", 404)
   }
@@ -255,14 +292,21 @@ app.post("/v1/device/register", async (c) => {
   if (!body?.name || typeof body.name !== "string") {
     return err("bad_request", "缺少 name", 400)
   }
+  const ownerId = await accountUserId(c)
+  if (!ownerId) return unauthorized()
+  const name = body.name.trim()
+  if (!name || name.length > 80) return err("bad_request", "设备名长度必须为 1–80 字符", 400)
+  if (body.device_id && !/^dev_[0-9a-f]{32}$/.test(body.device_id)) {
+    return err("bad_request", "device_id 格式不合法", 400)
+  }
   const db = c.env.DB
   const now = Date.now()
   const id = body.device_id && typeof body.device_id === "string" ? body.device_id : newDeviceId()
   const secret = newDeviceSecret()
   const secretHash = await hashSecret(secret)
   const res = await db
-    .prepare("INSERT INTO devices (id, name, secret_hash, created_at, revoked_at) VALUES (?1, ?2, ?3, ?4, NULL)")
-    .bind(id, body.name, secretHash, now)
+    .prepare("INSERT INTO devices (id, name, secret_hash, created_at, revoked_at, owner_id) VALUES (?1, ?2, ?3, ?4, NULL, ?5)")
+    .bind(id, name, secretHash, now, ownerId)
     .run()
   if (!res.success) return err("internal", "设备写入失败", 500)
   // 轮换（携带已存在的 device_id 注册）语义由调用方先 revoke 旧设备；
@@ -270,16 +314,18 @@ app.post("/v1/device/register", async (c) => {
   return ok({
     device_id: id,
     device_secret: secret,
-    name: body.name,
+    name,
     created_at: now,
   })
 })
 
 /** 设备列表（含撤销状态）。 */
 app.get("/v1/device/list", async (c) => {
+  const ownerId = await accountUserId(c)
+  if (!ownerId) return unauthorized()
   const res = await c.env.DB.prepare(
-    "SELECT id, name, created_at, revoked_at, last_seen, device_pubkey FROM devices ORDER BY created_at DESC",
-  ).all<{
+    "SELECT id, name, created_at, revoked_at, last_seen, device_pubkey FROM devices WHERE owner_id = ?1 ORDER BY created_at DESC",
+  ).bind(ownerId).all<{
     id: string
     name: string
     created_at: number
@@ -295,14 +341,65 @@ app.get("/v1/device/list", async (c) => {
 app.post("/v1/device/revoke", async (c) => {
   const body = await c.req.json<{ device_id?: string }>().catch(() => null)
   if (!body?.device_id) return err("bad_request", "缺少 device_id", 400)
+  const ownerId = await accountUserId(c)
+  if (!ownerId) return unauthorized()
   const res = await c.env.DB.prepare(
-    "UPDATE devices SET revoked_at = ?1 WHERE id = ?2 AND revoked_at IS NULL",
+    "UPDATE devices SET revoked_at = ?1 WHERE id = ?2 AND owner_id = ?3 AND revoked_at IS NULL",
   )
-    .bind(Date.now(), body.device_id)
+    .bind(Date.now(), body.device_id, ownerId)
     .run()
   if (!res.success) return err("internal", "撤销失败", 500)
   if ((res.meta.changes ?? 0) === 0) return err("not_found", "设备不存在或已撤销", 404)
   return ok({ revoked: body.device_id })
+})
+
+/** 写入短时配对邀请：服务器只保存客户端加密后的 payload。 */
+app.post("/v1/device/pairing", async (c) => {
+  const ownerId = await accountUserId(c)
+  if (!ownerId) return unauthorized()
+  const body = await c.req.json<{ id?: string; device_id?: string; ciphertext?: string }>().catch(() => null)
+  if (!body?.id || !/^[0-9a-f]{32}$/.test(body.id) || !body.device_id ||
+      !/^dev_[0-9a-f]{32}$/.test(body.device_id) || !body.ciphertext ||
+      !/^[A-Za-z0-9_-]{40,8192}$/.test(body.ciphertext)) {
+    return err("bad_request", "配对邀请字段不合法", 400)
+  }
+  const device = await c.env.DB.prepare(
+    "SELECT id FROM devices WHERE id = ?1 AND owner_id = ?2 AND revoked_at IS NULL",
+  ).bind(body.device_id, ownerId).first()
+  if (!device) return err("not_found", "设备不存在或已撤销", 404)
+  const now = Date.now()
+  await c.env.DB.prepare(
+    "DELETE FROM device_pairings WHERE expires_at <= ?1 OR claimed_at < ?2",
+  ).bind(now, now - 86_400_000).run()
+  const idHash = await hashSecret(body.id)
+  const expiresAt = now + 5 * 60_000
+  const res = await c.env.DB.prepare(
+    "INSERT INTO device_pairings (id_hash, owner_id, device_id, ciphertext, created_at, expires_at, claimed_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL)",
+  ).bind(idHash, ownerId, body.device_id, body.ciphertext, now, expiresAt).run()
+  if (!res.success) return err("internal", "配对邀请写入失败", 500)
+  return ok({ expires_at: expiresAt })
+})
+
+/** 领取一次性邀请：id 是随机能力码，密钥只在客户端链接 fragment 中。 */
+app.post("/v1/device/pairing/claim", async (c) => {
+  const body = await c.req.json<{ id?: string }>().catch(() => null)
+  if (!body?.id || !/^[0-9a-f]{32}$/.test(body.id)) {
+    return err("bad_request", "配对邀请格式不合法", 400)
+  }
+  const now = Date.now()
+  const idHash = await hashSecret(body.id)
+  const invite = await c.env.DB.prepare(
+    `UPDATE device_pairings SET claimed_at = ?2
+     WHERE id_hash = ?1 AND claimed_at IS NULL AND expires_at > ?2
+       AND EXISTS (SELECT 1 FROM devices WHERE devices.id = device_pairings.device_id
+                   AND devices.owner_id = device_pairings.owner_id AND devices.revoked_at IS NULL)
+     RETURNING ciphertext`,
+  ).bind(idHash, now).first<{ ciphertext: string }>()
+  if (!invite) return err("not_found", "配对邀请无效、已领取或已过期", 404)
+  const response = ok({ ciphertext: invite.ciphertext })
+  response.headers.set("Cache-Control", "no-store")
+  response.headers.set("Pragma", "no-cache")
+  return response
 })
 
 /** 唯一无鉴权端点：设备凭据换短期连接票据（凭据即鉴权）。 */
@@ -315,14 +412,14 @@ app.post("/v1/auth/ticket", async (c) => {
   }
   const db = c.env.DB
   const device = await db
-    .prepare("SELECT id, name, secret_hash, created_at, revoked_at FROM devices WHERE id = ?1")
+    .prepare("SELECT id, name, secret_hash, created_at, revoked_at, owner_id FROM devices WHERE id = ?1")
     .bind(body.device_id)
     .first()
   const key = await loadOrCreateInstanceKey(db)
   const nowSecs = Math.floor(Date.now() / 1000)
   // 失败统一 401：不区分「不存在 / 凭据错 / 已撤销」，避免给探测者喂信息。
   const dev = device as DeviceRow | null
-  if (!dev || dev.revoked_at !== null) {
+  if (!dev || !dev.owner_id || dev.revoked_at !== null) {
     return err("unauthorized", "凭据无效", 401)
   }
   const hash = await hashSecret(body.device_secret as string)

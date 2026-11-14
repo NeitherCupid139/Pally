@@ -27,18 +27,21 @@
 | 路由 | 请求 | 行为 |
 | --- | --- | --- |
 | `GET /v1/health` | — | `data: { contract_version: 1, control_plane: "d1" }` |
-| `POST /v1/device/register` | `{ name, device_id? }` | 生成 `dev_<hex32>` + 一次性 `device_secret`（两个 UUID 拼接）；只落 SHA-256，明文仅出现在本响应 |
-| `GET /v1/device/list` | — | `id` / `name` / `created_at` / `revoked_at` / `last_seen` / `device_pubkey`，按 `created_at` 倒序 |
-| `POST /v1/device/revoke` | `{ device_id }` | 写 `revoked_at`，即时生效；不存在或已撤销 → 404 |
-| `POST /v1/device/heartbeat` | `{ device_ticket?, device_id? }` | 刷新 `last_seen`；带票据时票据即鉴权，否则按 owner 路径传 `device_id` |
-| `POST /v1/device/pubkey` | `{ device_id, pubkey }` | 写 Ed25519 公钥；`pubkey` 必须是 64 hex（32 字节） |
-| `POST /v1/auth/ticket` | `{ device_id, device_secret }` | 唯一无鉴权端点（凭据即鉴权）；返回 `ticket` / `expires_at`（毫秒）/ `e2e_root` |
+| `POST /v1/device/register` | `{ name, device_id? }` | 要求 Better Auth 会话；生成一次性 `device_secret`，只落 SHA-256，并将设备绑定到会话用户 |
+| `GET /v1/device/list` | — | 要求 Better Auth 会话；只列出当前账户的设备 |
+| `POST /v1/device/revoke` | `{ device_id }` | 要求 Better Auth 会话；只撤销当前账户设备 |
+| `POST /v1/device/heartbeat` | `{ device_ticket? , device_id? }` | 设备票据只可更新绑定设备；账户会话可更新自己的指定设备 |
+| `POST /v1/device/pubkey` | `{ device_id, pubkey }` | 账户会话只更新自己的设备；设备票据须匹配目标设备 |
+| `POST /v1/device/pairing` | `{ id, device_id, ciphertext }` | 要求账户会话；只存客户端加密密文，邀请 5 分钟有效 |
+| `POST /v1/device/pairing/claim` | `{ id }` | 一次性领取邀请；响应 `no-store`，密钥只在配对链接 fragment |
+| `POST /v1/auth/ticket` | `{ device_id, device_secret }` | 设备密钥换 15 分钟票据与 `e2e_root`；拒绝无账户归属或已撤销的记录 |
 | `ANY /api/auth/*` | Better Auth | 账户登录（OAuth）、会话、`one-time-token`（直连登录的一次性令牌）；见 ADR-0017 |
 | `GET /v1/auth/providers` | — | `data: { providers: [{ id, label }] }`：已配置的 OAuth 登录方式（公开端点，供客户端只渲染真实可用的入口） |
 | `GET /desktop/login` | `provider` / `port` / `state` | 直连 OAuth 落地页：跳到 provider 授权页，完全授权后回到 `/desktop/complete` |
 | `GET /desktop/complete` | `port` / `state` | 生成一次性令牌并 302 回 `127.0.0.1:<port>/callback`（CLI 用它换会话） |
 
 - 注册携带已存在的 `device_id` 不覆盖旧凭据（INSERT 冲突即失败）。
+- 设备所有者取自 Better Auth 会话，不能由请求体指定；旧 D1 行在迁移后保持 `owner_id = NULL`，必须重新注册/配对，不会自动认领。
 - 换票失败统一 401，不区分「不存在 / 凭据错 / 已撤销」，避免给探测者喂信息。
 - 错误码：`bad_request` 400、`unauthorized` 401、`not_found` 404、`internal` 500。
 - 环境变量清单与取值见 [`.env.example`](.env.example)（本地 `cp .env.example .env` 后 `wrangler dev` 自动读取）。
@@ -53,15 +56,17 @@
 ### E2E 根
 
 - `e2e_root = HKDF-SHA256(ikm = instance_key, salt = device_id, info = "pally-e2e-v1")`，32 字节 hex。
-- 只在换票响应（TLS 内）出现一次，不落库；Relay 不持有它。
-- 客户端 HTTP 头带 `x-pally-enc: a256gcm` + `x-pally-device` 时，帧体为 AES-256-GCM 密文
-  （`nonce(12) || ciphertext+tag`，AAD = 请求 path，见 `apps/cli/src/e2e.rs` 与
-  `apps/cli/src/relay_agent.rs`）；Relay 只见密文。
+- 只在换票响应（TLS 内）与客户端加密的短期邀请 payload 中传输；D1 不存明文，Relay 不持有它。
+- 客户端 HTTP 头带 `x-pally-enc: a256gcm` + `x-pally-device` 时，帧体以 AES-256-GCM 加密
+  （`nonce(12) || ciphertext+tag`，AAD = 请求 path）；设备票据也由同一根密钥加密进
+  `x-pally-token-enc`（AAD = `pally-auth-v1:` + 请求 path）。本机 agent 解密后才向 CLI
+  传入 `x-pally-token`；Relay 只见密文，不接触票据。
 
 ### D1 表（`schema.sql`）
 
 | 表 | 列 | 用途 |
-| `devices` | `id`（PK）、`name`、`secret_hash`、`created_at`、`revoked_at`、`last_seen`、`device_pubkey` | 设备元数据；与 `apps/cli` 本地 `devices` 表同形 |
+| `devices` | `id`（PK）、`name`、`secret_hash`、`created_at`、`revoked_at`、`last_seen`、`device_pubkey`、`owner_id` | 账户绑定的设备元数据；旧行 owner_id 为空且不能换票 |
+| `device_pairings` | `id_hash`（PK）、`owner_id`、`device_id`、`ciphertext`、`created_at`、`expires_at`、`claimed_at` | 五分钟、一次性邀请；只存客户端加密密文 |
 | `kv` | `k`（PK）、`v` | 单行 `instance_key` |
 | `user` / `session` / `account` / `verification` | Better Auth 核心表 | 账户、会话、第三方账号映射、验证码；日期为 ISO-8601 文本 |
 | `deviceCode` | `id`（PK）、`deviceCode`（唯一）、`userCode`、`userId`、`expiresAt`、`status`、`pollingInterval`、`clientId`、`scope` | 设备授权码；CLI 轮询换取会话 |
@@ -135,6 +140,7 @@ nsh test server                                 # 本地端到端冒烟
 bun install && bun run check                    # wrangler types + tsc --noEmit
 cp .env.example .env                            # 填 BETTER_AUTH_SECRET / provider；wrangler dev 自动读取
 ./node_modules/.bin/wrangler d1 execute pally-control --local --file=schema.sql
+bunx wrangler d1 migrations apply pally-control --local
 bun run dev                                     # wrangler dev，http://localhost:8787
 curl -s localhost:8787/v1/auth/providers          # 当前可用的登录方式
 curl -s localhost:8787/v1/health                # 冒烟入口

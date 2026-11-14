@@ -410,6 +410,21 @@ pub struct DeviceRegister {
     pub name: String,
 }
 
+/// `device.pair.start` —— 由原生宿主发起完整账户/Relay 配对。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DevicePairStart {
+    #[serde(flatten)]
+    pub meta: RequestMeta,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DevicePairStarted {
+    /// 仅本机原生界面可读的一次性链接；密钥只在 URI fragment 中。
+    pub pairing_url: String,
+    pub expires_at: i64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DeviceRegistered {
     pub device_id: String,

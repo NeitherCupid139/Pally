@@ -20,13 +20,13 @@ use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 
 use crate::api::{
-    ApiResponse, ApprovalDecide, ApprovalView, DeviceHeartbeat, DeviceHeartbeatAck, DeviceRegister,
-    DeviceRegistered, DeviceRevoke, DeviceSetPubkey, DeviceTicketRequest, DeviceView, EventView,
-    ExtImportApply, FederationDeliver, FederationQueued, FederationSend, ModelImportApply,
-    ModelImported, PolicyProbe, PolicyResult, SecretSet, SuggestDecide, SuggestDecided,
-    SuggestionView, SyncAck, SyncAcked, TaskChat, TaskChatResult, TaskContinue, TaskCreate,
-    TaskCreated, TaskList, TaskRun, TaskSessionClear, TaskSessionCleared, TaskView, TicketIssued,
-    CONTRACT_VERSION,
+    ApiResponse, ApprovalDecide, ApprovalView, DeviceHeartbeat, DeviceHeartbeatAck,
+    DevicePairStart, DevicePairStarted, DeviceRegister, DeviceRegistered, DeviceRevoke,
+    DeviceSetPubkey, DeviceTicketRequest, DeviceView, EventView, ExtImportApply, FederationDeliver,
+    FederationQueued, FederationSend, ModelImportApply, ModelImported, PolicyProbe, PolicyResult,
+    SecretSet, SuggestDecide, SuggestDecided, SuggestionView, SyncAck, SyncAcked, TaskChat,
+    TaskChatResult, TaskContinue, TaskCreate, TaskCreated, TaskList, TaskRun, TaskSessionClear,
+    TaskSessionCleared, TaskView, TicketIssued, CONTRACT_VERSION,
 };
 use crate::error::Error;
 use crate::runtime::Runtime;
@@ -254,6 +254,7 @@ impl Server {
             .route("/v1/secret/set", post(secret_set))
             .route("/v1/secret/clear", post(secret_clear))
             .route("/v1/device/register", post(device_register))
+            .route("/v1/device/pair/start", post(device_pair_start))
             .route("/v1/device/list", get(device_list))
             .route("/v1/device/revoke", post(device_revoke))
             .route("/v1/device/heartbeat", post(device_heartbeat))
@@ -1881,6 +1882,20 @@ async fn device_register(
         device_secret: secret,
         name: record.name,
         created_at: record.created_at,
+    })
+}
+
+async fn device_pair_start(
+    _auth: NativeOnly,
+    State(st): State<Arc<ApiState>>,
+    Json(req): Json<DevicePairStart>,
+) -> ApiResult {
+    let invite = crate::device::pairing::create(&st.runtime, req.name.trim())
+        .await
+        .map_err(internal)?;
+    api_ok(DevicePairStarted {
+        pairing_url: invite.pairing_url,
+        expires_at: invite.expires_at,
     })
 }
 

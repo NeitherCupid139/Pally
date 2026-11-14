@@ -28,6 +28,7 @@ DODO_CHECKOUT_URL = ""
 DODO_PLAN = "pro"
 
 [[d1_databases]]
+migrations_dir = "migrations"
 binding = "DB"
 database_name = "pally-control"
 database_id = "91f0fcd3-741a-4b40-b61d-247caa224671"

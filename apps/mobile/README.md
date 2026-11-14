@@ -33,13 +33,16 @@ Swift + UIKit。主界面嵌入 NSH（[https://nsh.dev/](https://nsh.dev/)）的
    - 「密钥」`SecretsViewController`：`GET /v1/secret/status` 只显示
      「已配置 + 长度 + 后端」或「未配置」，输入用原生安全输入框，永不回显明文；
      保存走 `POST /v1/secret/set`，清除走 `secret.clear`（清除前确认）。
-   - 「连接」`ConnectionViewController`：IPC 基址、`device_id` / `device_secret`、
-     以及可选的 Relay 三项（base / agent / token）。
-   - `IPCClient`：设备凭据换取**短期连接票据**（`POST /v1/auth/ticket`，约
-     15 分钟，并发请求单飞换票）；票据与到期时间缓存在 UserDefaults
-     （`pally.device.ticket` / `pally.device.ticketExp`），撤销后旧票据失效。
-     本机不可达且 Relay 三项齐备时走 `{base}/c/{agent}/{path}` 的 HTTPS 数据面。
-     `approval.*` / `secret.set` / `secret.clear` 请求带 `x-pally-native: 1`。
+   - 「连接」`ConnectionViewController`：粘贴 Mac Pally 创建的 `pally://pair/…` 邀请；
+     领取后设备密钥与 E2E 根保存在 Keychain，Relay base / agent 仅为路由信息。
+     旧版手动连接配置仍可用。
+   - `DevicePairingImporter`：向 HTTPS Relay 领取一次性邀请（5 分钟有效）；链接 fragment
+     中的解密密钥不发给服务器，D1 只保存加密 payload。设备密钥与 E2E 根用
+     `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` 存入 Keychain。
+   - `IPCClient`：设备凭据换取**短期连接票据**（`POST /v1/auth/ticket`，约 15 分钟，
+     并发请求单飞换票）；票据只保存在内存。Relay 请求体与 `x-pally-token-enc` 中的
+     票据均以 AES-GCM 端到端加密，本机 agent 解密后才把票据传给 CLI；新配对不分享
+     owner token。`approval.*` / `secret.set` / `secret.clear` 请求带 `x-pally-native: 1`。
 5. **宿主组件**（`app.register(component:)`）：
    - `PallyBridge`（`PallyBridgeComponent`）：每 2s 探测
      `GET /v1/sync/latest`，事件 id 前进才拉快照，变化时
@@ -99,9 +102,9 @@ xcodebuild test -project Pally.xcodeproj -scheme Pally \
 - **只链 Release 版框架**：`project.yml` 只引用
   `Frameworks/NativeShell.xcframework`，`NativeShellDev.xcframework`（可连
   `nsh dev` 热更新）尚未接入。
-- **IPC 配置进 UserDefaults**：原生界面直连本机 `pally serve`；基址、设备凭据、
-  短期票据与 Relay 三项都存 UserDefaults。跨网访问依赖 Relay：本机不可达且三项
-  配置齐备时自动回退云端数据面。
+- **连接信息分级存储**：基址与 Relay 路由字段在 UserDefaults；设备密钥与旧版 Relay
+  token 在 Keychain；短期连接票据仅驻留内存。跨网访问通过 Relay，但新配对设备只发送
+  端到端加密的请求体和设备票据。
 
 ## 边界（不得违反）
 

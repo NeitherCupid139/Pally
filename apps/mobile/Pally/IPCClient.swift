@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// 本地 IPC 客户端（iOS 壳侧）—— 只连 `pally serve`。
@@ -12,28 +13,54 @@ struct IPCError: Error { let message: String }
 final class IPCClient {
     static let shared = IPCClient()
 
-    private let base: URL
+    private var base: URL {
+        let raw = UserDefaults.standard.string(forKey: "pally.ipc.baseURL") ?? "http://127.0.0.1:8787"
+        return URL(string: raw) ?? URL(string: "http://127.0.0.1:8787")!
+    }
 
     /// 换票单飞：首轮快照会并发发 8 个请求，若缓存票据为空，**每个**都会去
     /// `POST /v1/auth/ticket`（实测一次 8 个相同请求）。这里把并发请求合并成
     /// 一次换票，其余等待同一个结果。
     private let ticketLock = NSLock()
+    private let credentialLock = NSLock()
     private var ticketInFlight = false
     private var ticketWaiters: [(Result<String, IPCError>) -> Void] = []
+    private var cachedTicket: String?
+    private var ticketExpiresAt: TimeInterval = 0
 
     /// 云端 Relay 回退（P1.1/P1.2，与 macOS 壳同语义）：本机不可达时经
     /// `{base}/c/{agent}{path}` 访问远端 agent。配置在原生「连接」页（UserDefaults）。
     private struct Relay {
         let base: URL
         let agent: String
-        let token: String
+        let token: String?
     }
 
-    /// 端点与设备凭据来自原生连接设置（UserDefaults，见 ConnectionViewController）。
-    init() {
-        let d = UserDefaults.standard
-        let raw = d.string(forKey: "pally.ipc.baseURL") ?? "http://127.0.0.1:8787"
-        base = URL(string: raw) ?? URL(string: "http://127.0.0.1:8787")!
+    private var deviceCredentials: DeviceCredentials? {
+        credentialLock.lock()
+        defer { credentialLock.unlock() }
+        let defaults = UserDefaults.standard
+        if let stored = try? DeviceCredentialStore.loadDevice() {
+            defaults.removeObject(forKey: "pally.device.secret")
+            defaults.removeObject(forKey: "pally.device.ticket")
+            defaults.removeObject(forKey: "pally.device.ticketExp")
+            return stored
+        }
+        guard let id = defaults.string(forKey: "pally.device.id"),
+              let secret = defaults.string(forKey: "pally.device.secret"),
+              !id.isEmpty, !secret.isEmpty else { return nil }
+        let legacy = DeviceCredentials(
+            deviceID: id, deviceSecret: secret, deviceName: nil, e2eRoot: nil
+        )
+        do {
+            try DeviceCredentialStore.saveDevice(legacy)
+            defaults.removeObject(forKey: "pally.device.secret")
+            defaults.removeObject(forKey: "pally.device.ticket")
+            defaults.removeObject(forKey: "pally.device.ticketExp")
+            return legacy
+        } catch {
+            return nil
+        }
     }
 
     /// 读 Relay 配置；三项齐备才算配置完成。
@@ -42,10 +69,23 @@ final class IPCClient {
         guard
             let raw = d.string(forKey: "pally.relay.base"),
             let url = URL(string: raw),
-            let agent = d.string(forKey: "pally.relay.agent"), !agent.isEmpty,
-            let token = d.string(forKey: "pally.relay.token"), !token.isEmpty
+            let agent = d.string(forKey: "pally.relay.agent"), !agent.isEmpty
         else { return nil }
+        let token = (try? DeviceCredentialStore.loadRelayToken()) ?? d.string(forKey: "pally.relay.token")
+        if let token, d.string(forKey: "pally.relay.token") != nil {
+            try? DeviceCredentialStore.saveRelayToken(token)
+            if (try? DeviceCredentialStore.loadRelayToken()) != nil {
+                d.removeObject(forKey: "pally.relay.token")
+            }
+        }
         return Relay(base: url, agent: agent, token: token)
+    }
+
+    func resetConnectionCredentials() {
+        ticketLock.lock()
+        cachedTicket = nil
+        ticketExpiresAt = 0
+        ticketLock.unlock()
     }
 
     /// 拼 URL。`path` 可能**带查询串**（如 `v1/approval/list?id=%25`）——
@@ -55,25 +95,27 @@ final class IPCClient {
         URL(string: path, relativeTo: base) ?? base.appendingPathComponent(path)
     }
 
-    /// 先解析出可用凭据（缓存的短期票据，或凭 device 凭据换一张新的），
-    /// 再发真正的请求。票据只在内存/UserDefaults 里短存，凭据错误立即上抛。
+    /// 先解析出可用凭据（内存中的短期票据，或凭 device 凭据换一张新的），
+    /// 再发真正的请求。设备密钥在 Keychain，连接票据只驻留内存。
     private func withToken(
         _ onToken: @escaping (String) -> Void,
         onFailure: @escaping (IPCError) -> Void
     ) {
-        let d = UserDefaults.standard
-        if let cached = d.string(forKey: "pally.device.ticket"),
-           let exp = d.object(forKey: "pally.device.ticketExp") as? Double,
-           exp > Date().timeIntervalSince1970 + 60 {
+        ticketLock.lock()
+        let cached = cachedTicket
+        let expiry = ticketExpiresAt
+        ticketLock.unlock()
+        if let cached, expiry > Date().timeIntervalSince1970 + 60 {
             onToken(cached)
             return
         }
+        let credentials = deviceCredentials
         guard
-            let deviceId = d.string(forKey: "pally.device.id"), !deviceId.isEmpty,
-            let secret = d.string(forKey: "pally.device.secret"), !secret.isEmpty
+            let deviceId = credentials?.deviceID, !deviceId.isEmpty,
+            let secret = credentials?.deviceSecret, !secret.isEmpty
         else {
             onFailure(IPCError(
-                message: "未配置设备凭据 —— 先在电脑上 `pally device register \"<设备名>\"`，再到「连接」里填写"
+                message: "未配置设备凭据 —— 在 Mac 的 Pally 菜单选择“配对 iPhone”，或在「连接」里手动填写"
             ))
             return
         }
@@ -105,30 +147,50 @@ final class IPCClient {
             }
             waiters.forEach { $0(result) }
         }
+        let body: [String: Any] = ["device_id": deviceId, "device_secret": secret]
+        func acceptTicket(_ result: Result<[String: Any], IPCError>) {
+            switch result {
+            case .failure(let error):
+                finish(.failure(error))
+            case .success(let obj):
+                guard
+                    (obj["status"] as? String) == "ok",
+                    let data = obj["data"] as? [String: Any],
+                    let ticket = data["ticket"] as? String,
+                    let exp = data["expires_at"] as? Double
+                else {
+                    finish(.failure(IPCError(message: "换票失败：设备凭据无效或已撤销")))
+                    return
+                }
+                if let expectedRoot = credentials?.e2eRoot {
+                    guard let returnedRoot = data["e2e_root"] as? String,
+                          expectedRoot.caseInsensitiveCompare(returnedRoot) == .orderedSame else {
+                        finish(.failure(IPCError(message: "设备配对密钥不匹配；请更新 Mac 端后重新配对")))
+                        return
+                    }
+                }
+                ticketLock.lock()
+                cachedTicket = ticket
+                ticketExpiresAt = exp / 1000.0
+                ticketLock.unlock()
+                finish(.success(ticket))
+            }
+        }
         var req = URLRequest(url: base.appendingPathComponent("v1/auth/ticket"))
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = try? JSONSerialization.data(
-            withJSONObject: ["device_id": deviceId, "device_secret": secret]
-        )
+        req.httpBody = try? JSONSerialization.data(withJSONObject: body)
         URLSession.shared.dataTask(with: req) { data, _, error in
             if let error {
-                finish(.failure(IPCError(message: "换票失败：\(error.localizedDescription)")))
+                acceptTicket(.failure(IPCError(message: "换票失败：\(error.localizedDescription)")))
                 return
             }
-            guard
-                let data,
-                let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-                (obj["status"] as? String) == "ok",
-                let ticket = (obj["data"] as? [String: Any])?["ticket"] as? String,
-                let exp = (obj["data"] as? [String: Any])?["expires_at"] as? Double
-            else {
-                finish(.failure(IPCError(message: "换票失败：设备凭据无效或已撤销")))
+            guard let data,
+                  let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+                acceptTicket(.failure(IPCError(message: "换票失败：响应不是 JSON")))
                 return
             }
-            d.set(ticket, forKey: "pally.device.ticket")
-            d.set(exp / 1000.0, forKey: "pally.device.ticketExp")
-            finish(.success(ticket))
+            acceptTicket(.success(obj))
         }
         .resume()
     }
@@ -143,8 +205,9 @@ final class IPCClient {
     ) {
         withToken(
             { [weak self] token in
-                self?.fire(method, path, body: body, nativeOnly: nativeOnly, token: token,
-                           timeout: timeout, completion: completion)
+                guard let self else { return }
+                self.fire(method, path, body: body, nativeOnly: nativeOnly, token: token,
+                          timeout: timeout, completion: completion)
             },
             onFailure: { [weak self] failure in
                 // 没配设备凭据但有 Relay：直接走云端（Relay 凭据足够）。
@@ -187,7 +250,7 @@ final class IPCClient {
                 if let relay = self.relay {
                     self.fireRelay(
                         relay, method, path, body: body, nativeOnly: nativeOnly,
-                        timeout: timeout, completion: completion
+                        timeout: timeout, deviceTicket: token, completion: completion
                     )
                     return
                 }
@@ -213,9 +276,7 @@ final class IPCClient {
         .resume()
     }
 
-    /// 云端回退：HTTPS 经 Relay 的 `/c/<agent><path>`（TunnelDO 透传同一契约）。
-    /// 鉴权用 Relay 凭据（`x-pally-token` = relay token、`x-pally-device` = agent），
-    /// 不再走设备换票。
+    /// 配对设备用 AES-GCM 加密请求体与短期票据；旧配置仍支持 Relay token。
     private func fireRelay(
         _ relay: Relay,
         _ method: String,
@@ -223,6 +284,7 @@ final class IPCClient {
         body: [String: Any]?,
         nativeOnly: Bool,
         timeout: TimeInterval?,
+        deviceTicket: String? = nil,
         completion: @escaping (Result<[String: Any], IPCError>) -> Void
     ) {
         let suffix = path.hasPrefix("/") ? path : "/" + path
@@ -232,25 +294,87 @@ final class IPCClient {
         }
         var req = URLRequest(url: target)
         req.httpMethod = method
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.setValue(relay.token, forHTTPHeaderField: "x-pally-token")
-        req.setValue(relay.agent, forHTTPHeaderField: "x-pally-device")
+        let credentials = deviceCredentials
+        let e2eKey = credentials?.e2eRoot.flatMap { symmetricKey(fromHex: $0) }
+        let useE2E = e2eKey != nil
+        if useE2E {
+            req.setValue("a256gcm", forHTTPHeaderField: "x-pally-enc")
+            req.setValue(credentials?.deviceID, forHTTPHeaderField: "x-pally-device")
+            if let deviceTicket, let e2eKey {
+                do {
+                    let aad = Data("pally-auth-v1:\(suffix)".utf8)
+                    let box = try AES.GCM.seal(Data(deviceTicket.utf8), using: e2eKey, authenticating: aad)
+                    guard let combined = box.combined else {
+                        completion(.failure(IPCError(message: "Relay 票据加密失败")))
+                        return
+                    }
+                    req.setValue(combined.base64EncodedString(), forHTTPHeaderField: "x-pally-token-enc")
+                } catch {
+                    completion(.failure(IPCError(message: "Relay 票据加密失败")))
+                    return
+                }
+            }
+            req.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        } else {
+            guard let relayToken = relay.token, !relayToken.isEmpty else {
+                completion(.failure(IPCError(message: "Relay 凭据缺失；请重新配对或填写旧版 Relay 凭据")))
+                return
+            }
+            req.setValue(relayToken, forHTTPHeaderField: "x-pally-token")
+            req.setValue(relay.agent, forHTTPHeaderField: "x-pally-device")
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
         if let timeout { req.timeoutInterval = timeout }
         if nativeOnly {
             req.setValue("1", forHTTPHeaderField: "x-pally-native")
         }
         if let body {
-            req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+            if useE2E, let e2eKey {
+                do {
+                    let plain = try JSONSerialization.data(withJSONObject: body)
+                    let box = try AES.GCM.seal(plain, using: e2eKey, authenticating: Data(suffix.utf8))
+                    req.httpBody = box.combined
+                } catch {
+                    completion(.failure(IPCError(message: "Relay 请求加密失败")))
+                    return
+                }
+            } else {
+                req.httpBody = try? JSONSerialization.data(withJSONObject: body)
+            }
+        } else if useE2E, let e2eKey {
+            // Agent 对所有 E2E 请求都会解封；GET 也发送加密的空 body。
+            do {
+                let box = try AES.GCM.seal(Data(), using: e2eKey, authenticating: Data(suffix.utf8))
+                req.httpBody = box.combined
+            } catch {
+                completion(.failure(IPCError(message: "Relay 请求加密失败")))
+                return
+            }
         }
-        URLSession.shared.dataTask(with: req) { data, _, error in
+        URLSession.shared.dataTask(with: req) { data, response, error in
             if let error {
                 completion(.failure(IPCError(message: "Relay 请求失败：\(error.localizedDescription)")))
                 return
             }
-            guard
-                let data,
-                let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-            else {
+            guard let data else {
+                completion(.failure(IPCError(message: "Relay 响应为空")))
+                return
+            }
+            var responseBody = data
+            if useE2E {
+                guard let http = response as? HTTPURLResponse,
+                      http.value(forHTTPHeaderField: "x-pally-enc") == "a256gcm",
+                      let e2eKey,
+                      let box = try? AES.GCM.SealedBox(combined: data),
+                      let plaintext = try? AES.GCM.open(
+                        box, using: e2eKey, authenticating: Data(suffix.utf8)
+                      ) else {
+                    completion(.failure(IPCError(message: "Relay 响应无法验证或解密")))
+                    return
+                }
+                responseBody = plaintext
+            }
+            guard let obj = (try? JSONSerialization.jsonObject(with: responseBody)) as? [String: Any] else {
                 completion(.failure(IPCError(message: "Relay 响应不是 JSON")))
                 return
             }
@@ -1021,4 +1145,17 @@ final class IPCClient {
         }
     }
 
+}
+
+private func symmetricKey(fromHex value: String) -> SymmetricKey? {
+    guard value.count == 64 else { return nil }
+    var data = Data(capacity: 32)
+    var index = value.startIndex
+    for _ in 0..<32 {
+        let next = value.index(index, offsetBy: 2)
+        guard let byte = UInt8(value[index..<next], radix: 16) else { return nil }
+        data.append(byte)
+        index = next
+    }
+    return SymmetricKey(data: data)
 }

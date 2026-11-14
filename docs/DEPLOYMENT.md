@@ -212,6 +212,9 @@ bunx wrangler d1 create pally-control
 # 2) 建表（远程）
 bunx wrangler d1 execute pally-control --remote --file=schema.sql
 
+# 2a) 应用版本化迁移（devices.owner_id 与一次性配对邀请表）
+bunx wrangler d1 migrations apply pally-control --remote
+
 # 3) 账户登录（ADR-0015）：Better Auth 签名密钥 + 至少一家 OAuth provider。
 #    完整清单与取值见 apps/server/.env.example。回调地址统一为
 #    <BETTER_AUTH_URL>/api/auth/callback/<provider>（github / google / microsoft），
@@ -252,6 +255,7 @@ pally serve --relay wss://pally-server.<account>.workers.dev
 
 - `--relay` / `PALLY_RELAY_URL` **只作用于本次进程**，不写 `config.toml`；要常驻就把 `relay = "wss://…"` 写进 `config.toml` 的对应字段。
 - 启动 Relay 出站端前会先把 agent 身份落到 `~/.pally/relay_agent.json`（字段 `device_id`），出站端与发现文件用的是同一个 id。
+- 新 iPhone 通过 Mac Pally 的「配对 iPhone」创建五分钟一次性邀请；手机端连接页粘贴并领取。邀请密钥留在链接 fragment，Relay 不会收到；新配对不使用下面旧版 `ipc.json` 的 owner token。
 
 第三方邮箱（Gmail / Outlook）走浏览器授权（官方页面点一次「允许」）时，需要在 `~/.pally/config.toml` 配自己的 OAuth 客户端 id（public client，不保密）：
 
@@ -266,7 +270,7 @@ client_id = "<Microsoft Entra 里注册、平台勾「移动和桌面应用程�
 - 两种 client 都不需要填密码：`pally` 用授权码 + PKCE，重定向到 `http://127.0.0.1:<随机端口>/callback`（Google Desktop client 免登记重定向；Microsoft 的「移动和桌面应用程序」平台天然放行回环地址），浏览器由 CLI 自己打开。
 - 端点由 CLI 内置补齐；令牌 / 应用专用密码只进 OS Keychain。`auth = "password"` 的 IMAP 路径不需要 client id。
 
-壳走云端回退（本机 CLI 不在时）：**不用手填**——`pally serve --relay …` 启动监听时会把云端入口一并写进 `~/.pally/ipc.json`：
+桌面壳的旧版云端回退（本机 CLI 不在时）：`pally serve --relay …` 会把云端入口写入 `~/.pally/ipc.json`：
 
 ```json
 { "relay": { "base": "https://pally-server.<account>.workers.dev",
@@ -275,8 +279,9 @@ client_id = "<Microsoft Entra 里注册、平台勾「移动和桌面应用程�
 ```
 
 `base` 由 `--relay` 的 ws(s) 换成 http(s)。桌面壳读到该字段后本机连不上即走
-`https://<base>/c/<agent_device_id>/…`（`x-pally-token` = 该 token，隧道不绕 IPC 鉴权）；
-iOS「连接」页仍可手填 base / agent / token 三项（`UserDefaults` 的 `pally.relay.*`）。
+`https://<base>/c/<agent_device_id>/…`。旧版桌面路径仍用 owner token；新 iOS 配对则使用
+按设备签发的短期票据，并经 E2E 加密后才交给本机 agent。若 D1 已有旧的无主设备行，
+迁移不会自动归属到某个账户；需重新注册并配对。
 
 **本地跑通（不需要 Cloudflare 账号）**：
 

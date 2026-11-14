@@ -497,6 +497,12 @@ CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息�
 - `e2e_root = HKDF-SHA256(ikm=实例密钥, salt=device_id, info="pally-e2e-v1")` 的 hex；只在换票响应（TLS 内）出现一次，不落库、不落日志。客户端与 agent 用它派生帧加密密钥——Relay 只见密文（`PRD.md` §6.2）。
 - 失败：`401 invalid_device_credentials`（不区分原因）。
 
+**云端 Relay 配对（`apps/server`，区别于上面的本机 IPC 路由）**：设备注册、列表和撤销要求 Better Auth Bearer 会话；所有者只从会话用户取得，D1 用 `devices.owner_id` 隔离。换票只接受非空 `owner_id` 的设备；迁移留下的旧无主行不自动认领，必须重新注册并配对。
+
+1. 桌面端先向 `POST /v1/device/pairing`（账户会话）提交随机邀请 id、已注册的 agent 设备 id 和客户端 AES-GCM 密文。服务端只存 id 的哈希与密文，邀请 5 分钟过期。
+2. iOS 通过 `POST /v1/device/pairing/claim`（仅随机 id，不需账户会话）一次性领取密文；响应为 `Cache-Control: no-store`。链接形如 `pally://pair/<Relay-base 的 base64url>/<邀请 id>#<解密密钥>`，fragment 中的解密密钥不会随 HTTP 请求发送。
+3. iOS 解密后把设备密钥与 E2E 根存入 ThisDeviceOnly Keychain。换票得到的 15 分钟 ticket 仅驻留内存。Relay 请求体与 `x-pally-token-enc` 中的 ticket 均用 AES-GCM 加密；后者的 AAD 是 `pally-auth-v1:` + 请求 path，agent 解密后才向本机 CLI 传入 `x-pally-token`。
+
 #### 6.3.7 `model.import.*`
 
 `GET /v1/model/import/scan`（需鉴权 **+ 原生专用**）——扫描本机 pi / OpenCode / Codex 的模型配置。**结果不含密钥**（只有 `has_key`），可安全展示。响应 `data = ModelImportCandidate[]`：

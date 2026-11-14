@@ -17,6 +17,8 @@ use nsh_platform_macos::objc2_app_kit::{
 use nsh_platform_macos::objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
 use crate::ipc::{self};
+use std::io::Write;
+use std::process::{Command, Stdio};
 
 /// 审批入口（菜单「审批…」）：逐条原生强确认。
 ///
@@ -262,6 +264,78 @@ fn confirm_clear(mtm: MainThreadMarker, configured: bool) {
 fn secret_request(path: &str, body: &serde_json::Value) -> Result<(), String> {
     let ep = ipc::Endpoint::discover().map_err(|e| format!("pally 未在运行：{e}"))?;
     ipc::request(&ep, "POST", path, Some(body), true)?;
+    Ok(())
+}
+
+/// 原生设备配对：CLI 生成云端绑定和加密邀请；macOS 壳只负责用户确认与复制。
+pub(crate) fn run_device_pair_flow(mtm: MainThreadMarker) {
+    let alert = NSAlert::new(mtm);
+    alert.setMessageText(&NSString::from_str("配对 iPhone"));
+    alert.setInformativeText(&NSString::from_str(
+        "将为 iPhone 创建一条 5 分钟有效、只能领取一次的加密邀请链接，并复制到剪贴板。\n\n请在 iPhone 的 Pally「连接」页粘贴邀请；不要把链接转发给其他人。",
+    ));
+    alert.addButtonWithTitle(&NSString::from_str("创建并复制"));
+    alert.addButtonWithTitle(&NSString::from_str("取消"));
+    if alert.runModal() != NSAlertFirstButtonReturn {
+        return;
+    }
+
+    std::thread::spawn(|| {
+        let ep = match ipc::Endpoint::discover() {
+            Ok(ep) => ep,
+            Err(error) => {
+                info_alert_async("配对失败", format!("pally 未在运行：{error}"));
+                return;
+            }
+        };
+        let body = serde_json::json!({
+            "schema_version": 2,
+            "idempotency_key": format!("device-pair-{}", now_ms()),
+            "client": "desktop-native",
+            "name": "iPhone",
+        });
+        let response = match ipc::request(&ep, "POST", "/v1/device/pair/start", Some(&body), true) {
+            Ok(response) => response,
+            Err(error) => {
+                info_alert_async("配对失败", error);
+                return;
+            }
+        };
+        let Some(link) = response["data"]["pairing_url"].as_str() else {
+            info_alert_async("配对失败", "CLI 响应缺少一次性邀请链接。".into());
+            return;
+        };
+        match copy_to_clipboard(link) {
+            Ok(()) => info_alert_async(
+                "邀请已复制",
+                "一次性配对链接已复制。请在 iPhone 的 Pally「连接」页点“粘贴并配对”；链接 5 分钟后失效。".into(),
+            ),
+            Err(error) => info_alert_async(
+                "复制失败",
+                format!("邀请已创建，但无法写入剪贴板：{error}。请重新发起配对。"),
+            ),
+        }
+    });
+}
+
+fn copy_to_clipboard(text: &str) -> Result<(), String> {
+    let mut child = Command::new("pbcopy")
+        .stdin(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("启动 pbcopy 失败：{error}"))?;
+    let Some(mut stdin) = child.stdin.take() else {
+        return Err("pbcopy 未提供标准输入".into());
+    };
+    stdin
+        .write_all(text.as_bytes())
+        .map_err(|error| format!("写入剪贴板失败：{error}"))?;
+    drop(stdin);
+    let status = child
+        .wait()
+        .map_err(|error| format!("等待 pbcopy 失败：{error}"))?;
+    if !status.success() {
+        return Err("pbcopy 返回失败状态".into());
+    }
     Ok(())
 }
 

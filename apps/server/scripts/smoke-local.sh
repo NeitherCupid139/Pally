@@ -30,6 +30,16 @@ fail() { echo "FAIL: $*" >&2; echo "--- wrangler log ---" >&2; tail -30 "$LOG" >
 echo "== 1. 建本地 D1 并导入 schema =="
 "$WRANGLER" d1 execute pally-control --local --persist-to "$PERSIST" --file=schema.sql >/dev/null 2>&1 \
     || fail "schema 导入失败"
+"$WRANGLER" d1 migrations apply pally-control --local --persist-to "$PERSIST" >/dev/null 2>&1 \
+    || fail "D1 migration 失败"
+"$WRANGLER" d1 execute pally-control --local --persist-to "$PERSIST" --command '
+INSERT INTO "user" (id, name, email, emailVerified, createdAt, updatedAt) VALUES
+  ("smoke-owner", "Smoke", "smoke@example.test", 1, "2026-11-14T00:00:00.000Z", "2026-11-14T00:00:00.000Z"),
+  ("other-owner", "Other", "other@example.test", 1, "2026-11-14T00:00:00.000Z", "2026-11-14T00:00:00.000Z");
+INSERT INTO "session" (id, expiresAt, token, createdAt, updatedAt, userId) VALUES
+  ("smoke-session", "2099-01-01T00:00:00.000Z", "smoke-token", "2026-11-14T00:00:00.000Z", "2026-11-14T00:00:00.000Z", "smoke-owner"),
+  ("other-session", "2099-01-01T00:00:00.000Z", "other-token", "2026-11-14T00:00:00.000Z", "2026-11-14T00:00:00.000Z", "other-owner");
+' >/dev/null 2>&1 || fail "测试账户会话预置失败"
 
 # 数据面用 `TICKET_SECRET` 验票，控制面用 D1 的 `instance_key` 签票；本地把两者
 # 设成同一把**固定**密钥，才能跑「签票 → 注册隧道」这条链（生产里对应
@@ -38,6 +48,13 @@ SMOKE_KEY="1111111111111111111111111111111111111111111111111111111111111111"
 "$WRANGLER" d1 execute pally-control --local --persist-to "$PERSIST" \
     --command "INSERT OR IGNORE INTO kv (k, v) VALUES ('instance_key', '$SMOKE_KEY')" >/dev/null 2>&1 \
     || fail "预置 instance_key 失败"
+
+LEGACY_ID="dev_00000000000000000000000000000001"
+LEGACY_SECRET="$(python3 -c 'print("a" * 64)')"
+LEGACY_HASH="$(printf '%s' "$LEGACY_SECRET" | python3 -c 'import hashlib,sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())')"
+"$WRANGLER" d1 execute pally-control --local --persist-to "$PERSIST" \
+    --command "INSERT INTO devices (id, name, secret_hash, created_at, revoked_at, owner_id) VALUES ('$LEGACY_ID', 'legacy', '$LEGACY_HASH', 1, NULL, NULL)" >/dev/null 2>&1 \
+    || fail "预置旧无主设备失败"
 
 echo "== 2. 起 worker（本地模拟）=="
 "$WRANGLER" dev --port "$PORT" --persist-to "$PERSIST" --ip 127.0.0.1 \
@@ -61,32 +78,56 @@ echo "$PROV" | grep -q '"providers":\[' || fail "providers 形状不对：$PROV"
 if echo "$PROV" | grep -q 'dev_login'; then fail "不应再暴露 dev_login：$PROV"; fi
 curl -s "$B/device?user_code=ABCD" | grep -q 'dev-login' && fail "/device 仍有开发登录表单"
 
-echo '== 4. 注册（这一步曾因 c.env.DB 为 undefined 全线 500）=='
-REG=$(curl -s -X POST "$B/v1/device/register" -H 'content-type: application/json' -d '{"name":"smoke"}')
+echo '== 4. 设备注册必须登录，且只进入自己的账户列表 =='
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$B/v1/device/register" -H 'content-type: application/json' -d '{"name":"anonymous"}')
+[ "$code" = "401" ] || fail "未登录注册未被拒绝（$code）"
+REG=$(curl -s -X POST "$B/v1/device/register" -H 'authorization: Bearer smoke-token' -H 'content-type: application/json' -d '{"name":"smoke"}')
 echo "$REG" | grep -q '"device_id"' || fail "注册失败：$REG"
 DID=$(echo "$REG" | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["device_id"])')
 SEC=$(echo "$REG" | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["device_secret"])')
 
 echo "== 5. 列表 =="
-curl -s "$B/v1/device/list" | python3 -c '
+curl -s "$B/v1/device/list" -H 'authorization: Bearer smoke-token' | python3 -c '
 import sys, json
 d = json.load(sys.stdin)["data"]
 assert isinstance(d, list) and d, "列表为空"
 assert any(x["id"].startswith("dev_") for x in d)
 ' || fail "列表不对"
+curl -s "$B/v1/device/list" -H 'authorization: Bearer other-token' | python3 -c '
+import sys, json
+assert json.load(sys.stdin)["data"] == [], "设备泄露给了其他账户"
+' || fail "账户设备隔离失败"
+
+echo '== 5a. 迁移遗留的无主设备不能再换票 =='
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$B/v1/auth/ticket" -H 'content-type: application/json' \
+    -d "{\"device_id\":\"$LEGACY_ID\",\"device_secret\":\"$LEGACY_SECRET\"}")
+[ "$code" = "401" ] || fail "无主旧设备仍可换票（$code）"
+
+echo "== 5b. 邀请只存密文、一次性领取并禁止跨账户创建 =="
+PAIR_ID="0123456789abcdef0123456789abcdef"
+CIPHER=$(python3 -c 'print("A"*64)')
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$B/v1/device/pairing" -H 'authorization: Bearer other-token' -H 'content-type: application/json' \
+    -d "{\"id\":\"$PAIR_ID\",\"device_id\":\"$DID\",\"ciphertext\":\"$CIPHER\"}")
+[ "$code" = "404" ] || fail "其他账户可为该设备建邀请（$code）"
+curl -fsS -X POST "$B/v1/device/pairing" -H 'authorization: Bearer smoke-token' -H 'content-type: application/json' \
+    -d "{\"id\":\"$PAIR_ID\",\"device_id\":\"$DID\",\"ciphertext\":\"$CIPHER\"}" >/dev/null || fail "邀请创建失败"
+CLAIM=$(curl -s -X POST "$B/v1/device/pairing/claim" -H 'content-type: application/json' -d "{\"id\":\"$PAIR_ID\"}")
+echo "$CLAIM" | grep -q "\"ciphertext\":\"$CIPHER\"" || fail "邀请领取未返回加密内容：$CLAIM"
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$B/v1/device/pairing/claim" -H 'content-type: application/json' -d "{\"id\":\"$PAIR_ID\"}")
+[ "$code" = "404" ] || fail "邀请可重复领取（$code）"
 
 echo "== 6. 换票 + 心跳 + 公钥 =="
 T=$(curl -s -X POST "$B/v1/auth/ticket" -H 'content-type: application/json' \
     -d "{\"device_id\":\"$DID\",\"device_secret\":\"$SEC\"}")
 TK=$(echo "$T" | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["ticket"])') || fail "换票失败：$T"
-curl -s -X POST "$B/v1/device/heartbeat" -H "x-pally-token: $TK" -H 'content-type: application/json' \
-    -d "{\"device_id\":\"$DID\"}" | grep -q '"last_seen"' || fail "心跳失败"
+curl -s -X POST "$B/v1/device/heartbeat" -H 'content-type: application/json' \
+    -d "{\"device_ticket\":\"$TK\"}" | grep -q '"last_seen"' || fail "心跳失败"
 PUB=$(python3 -c 'print("a"*64)')
 curl -s -X POST "$B/v1/device/pubkey" -H "x-pally-token: $TK" -H 'content-type: application/json' \
     -d "{\"device_id\":\"$DID\",\"pubkey\":\"$PUB\"}" | grep -q "$PUB" || fail "公钥写入失败"
 
 echo "== 7. 撤销后换票必须 401 =="
-curl -s -X POST "$B/v1/device/revoke" -H "x-pally-token: $TK" -H 'content-type: application/json' \
+curl -s -X POST "$B/v1/device/revoke" -H 'authorization: Bearer smoke-token' -H 'content-type: application/json' \
     -d "{\"device_id\":\"$DID\"}" >/dev/null
 code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$B/v1/auth/ticket" -H 'content-type: application/json' \
     -d "{\"device_id\":\"$DID\",\"device_secret\":\"$SEC\"}")
@@ -99,7 +140,7 @@ code=$(curl -s -o /dev/null -w '%{http_code}' "$B/c/dev_0123456789abcdef01234567
 [ "$code" = "502" ] || fail "/c/<dev> 无 agent 应 502，实际 $code"
 
 echo "== 9. 数据面帧转发（模拟 agent 注册 → 经 /c/ 转发）=="
-TUN=$(curl -s -X POST "$B/v1/device/register" -H 'content-type: application/json' -d '{"name":"tunnel"}')
+TUN=$(curl -s -X POST "$B/v1/device/register" -H 'authorization: Bearer smoke-token' -H 'content-type: application/json' -d '{"name":"tunnel"}')
 TD=$(echo "$TUN" | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["device_id"])') || fail "隧道设备注册失败"
 TS=$(echo "$TUN" | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["device_secret"])')
 TT=$(curl -s -X POST "$B/v1/auth/ticket" -H 'content-type: application/json'     -d "{\"device_id\":\"$TD\",\"device_secret\":\"$TS\"}" \
