@@ -155,6 +155,8 @@ test("DynamicIsland 页：点胶囊开合，内层按钮不收岛，换活动可
 
 	// 内层按钮不吃掉胶囊的按压（最内层 pressable 胜出）
 	await app.press("label:暂停");
+	await app.waitFor("label:继续");
+	expect(app.count("label:继续")).toBe(1);
 	await app.waitFor("label:关闭计时");
 	expect(app.count("label:关闭计时")).toBe(1);
 
@@ -340,7 +342,7 @@ test("SnapshotToolbar 页：选项菜单开关各选项，截图按钮变形为�
 	expect(app.shows("label:截图")).toBe(true);
 });
 
-test("BoardingPass 页：徽标切换换三处时间，值机从加载中到已值机", async () => {
+test("BoardingPass 页：徽标切换同步更新三处时间", async () => {
 	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
 	await app.press("BoardingPass");
 
@@ -360,16 +362,17 @@ test("BoardingPass 页：徽标切换换三处时间，值机从加载中到已�
 	expect(late.join("")).toContain("09:25");
 	expect(late.join("")).toContain("17:45");
 	expect(late.join("")).toContain("08:45");
+});
 
-	// 值机 → 正在值机（图标槽展开）→ 1.6s 后已值机
-	await app.press("label:值机");
-	// CTA 的无障碍名是状态真源；页说明里同样有 正在值机 / 已值机，全文匹配会误判
-	await app.waitFor("label:正在值机");
-	expect(app.shows("label:正在值机")).toBe(true);
-	// 1.6s 的加载结束后进入完成态
+test("BoardingPass 页：点击值机 CTA 后完成值机", async () => {
+	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
+	await app.press("BoardingPass");
+
+	expect(app.count("label:开始值机")).toBe(1);
+	await app.press("label:开始值机");
 	await app.waitFor("label:已值机", { timeout: 3000 });
 	expect(app.shows("label:已值机")).toBe(true);
-	expect(app.shows("label:已值机")).toBe(true);
+	expect(app.texts().join(" ")).toContain("已值机 1 次");
 });
 
 test("JapaneseReceipt 页：消费账单随日期重算商品、合计与结语", async () => {

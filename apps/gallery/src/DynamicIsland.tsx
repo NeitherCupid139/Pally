@@ -607,14 +607,22 @@ export function DynamicIsland(props: {
             }}
           >
             {/* [Pally] AnimatePresence 的两棵树：当前层 + 退场层——
-                当前层播进场、退场层播退场，各 320ms 后卸载
+                退场的树挂在 leave 上播退场动画，140ms 后换播进场动画、320ms 后卸载
                 （文件头第 2 条）；style 走数组挂 motion 通道。 */}
-            <View style={[{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }, layerStyle("open")]}>
-              <If when={open() || leave() === "open"}>{expanded("open")}</If>
-            </View>
-            <View style={[{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }, layerStyle("compact")]}>
-              <If when={!open() || leave() === "compact"}>{compact("compact")}</If>
-            </View>
+            <If when={open() || leave() === "open"}>
+              <View
+                style={[{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }, layerStyle("open")]}
+              >
+                {expanded("open")}
+              </View>
+            </If>
+            <If when={!open() || leave() === "compact"}>
+              <View
+                style={[{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }, layerStyle("compact")]}
+              >
+                {compact("compact")}
+              </View>
+            </If>
           </View>
         </View>
       </View>

@@ -335,6 +335,7 @@ const BP_DEFAULT_DATA: BoardingData = {
 	zone: "2",
 	passenger: { name: "Maya Chen", initials: "MC" },
 	cabin: "经济舱",
+	delayedTimes: { dep: "09:25", arr: "17:45", boards: "08:45" },
 };
 
 function labelFor(state: CheckState): string {
@@ -748,7 +749,7 @@ export function BoardingPass(props: {
 
 					<Button
 						onPress={onCta}
-						accessibilityLabel={labelFor(state())}
+						accessibilityLabel={state() === "idle" ? "开始值机" : labelFor(state())}
 						style={{
 							...BP_CTA,
 							paddingLeft: state() === "idle" ? 12 : 10,
