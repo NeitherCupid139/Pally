@@ -25,6 +25,21 @@ test("引导页可渲染，跳过即进入主界面", async () => {
   expect(app.shows(HOME_MARK)).toBe(true)
 })
 
+test("较矮窗口中新建助理弹窗可滚动并完成创建", async () => {
+  const app = await open(ENTRY, { width: 900, height: 520, network: {} })
+  await app.waitFor("使用 Google 登录")
+  await app.press("跳过")
+  await app.waitFor(HOME_MARK)
+
+  await app.press("招募助理")
+  await app.waitFor("招募新助理")
+  await app.type("text:例如：Alex", "Alex")
+  await app.scroll("确认招募", 2000)
+  await app.press("确认招募")
+  await app.waitFor("Alex")
+  expect(app.shows("Alex")).toBe(true)
+})
+
 test("首页不再渲染顶部摘要卡（待办 / 邮件 / 日程三行）", async () => {
   const app = await open(ENTRY, { network: {} })
   await app.waitFor("使用 Google 登录")

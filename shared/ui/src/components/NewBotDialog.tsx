@@ -21,11 +21,10 @@ import FacePicker from "./FacePicker"
 
 export default function NewBotDialog(props: {
   onClose: () => void
-  onCreate: (b: { name: string; desc: string; look: Look; soul?: string }) => void
+  onCreate: (b: { name: string; desc: string; look: Look }) => void
 }) {
   const name = signal("")
   const desc = signal("")
-  const soul = signal("")
   const face = signal<FaceId>(DEFAULT_LOOK.face)
   /** 表单内容实测高度（含内容内边距），用于给滚动视口定尺寸。 */
   const contentH = signal(0)
@@ -42,7 +41,6 @@ export default function NewBotDialog(props: {
       name: name().trim(),
       desc: desc().trim(),
       look: { face: face(), expression: DEFAULT_LOOK.expression },
-      soul: soul().trim() || undefined,
     })
   }
 
@@ -50,9 +48,14 @@ export default function NewBotDialog(props: {
     // 滚动视口必须在滚动轴上有确定尺寸（flex: 1 或 height，见
     // nsh.dev/docs/scrolling）；Modal 卡片自高，只给 maxHeight 等于没给——
     // 内容不满也能滚出空白、滚动条越出卡片。故量出内容高再定视口：不超高
-    // 时视口与内容同高（无滚动余量），超高时停在窗口余量内滚动。
+    // 时视口与内容同高（无滚动余量），超高时停在窗口余量内滚动；内容未溢出时
+    // 显式关闭 Scroll 默认的手势滚动。
     // contentStyle 换成内层 View：需要 onLayout 量内容，contentStyle 无法挂事件。
-    <Scroll bounces={false} style={{ width: "100%", height: viewportH() }}>
+    <Scroll
+      bounces={false}
+      scrollable={contentH() > viewportH()}
+      style={{ width: "100%", height: viewportH() }}
+    >
       <View
         onLayout={({ bounds }) => contentH.set(Math.ceil(bounds.size.height))}
         style={{
@@ -91,6 +94,7 @@ export default function NewBotDialog(props: {
             borderRadius: 20,
             backgroundColor: "#F4F4F1",
             padding: 16,
+            overflow: "hidden",
           }}
         >
           <View
@@ -127,15 +131,6 @@ export default function NewBotDialog(props: {
             value={() => desc()}
             onChange={(next) => desc.set(next)}
             placeholder="用一两句话描述这份工作"
-          />
-        </View>
-        <View style={{ marginTop: 16, gap: 6 }}>
-          <FieldLabel>Soul（人格底稿，可留空）</FieldLabel>
-          <KitInput
-            multiline
-            value={() => soul()}
-            onChange={(next) => soul.set(next)}
-            placeholder="它是个什么样的助理？说话风格、做事习惯、你希望它记住的原则——之后还能在设置里改，它自己也会随着你的反馈调整"
           />
         </View>
 
