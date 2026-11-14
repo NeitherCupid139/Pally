@@ -1,77 +1,48 @@
-# ADR-0007：首方模块走 `nsh build` 内嵌，第三方模块走 `nsh publish` 签名包
+# ADR-0007：首方 NSH 模块内嵌；第三方模块使用签名包
 
 | 字段 | 值 |
 | --- | --- |
-| 编号 | ADR-0007 |
+| 文档编号 | ADR-0007 |
 | 状态 | 已采纳 |
-| 关联 | `ARCHITECTURE.md` §2、§8（ARCH-Q1）；`ROADMAP.md` P0.10、P1.9；`DEPLOYMENT.md` §9；ADR-0003（NSH 跨端 UI）、ADR-0011（NSH 版本锁定）、ADR-0018（宿主侧产物预览，不改变本 ADR 的打包结论） |
+| 负责 | 首方与第三方 NSH 模块的构建、分发与信任模型 |
+| 不负责 | NSH 版本升级流程（ADR-0011）、预览页与宿主 WebView 安全边界（ADR-0018） |
+| 上游 | `ARCHITECTURE.md` §2；`DEPLOYMENT.md` §9 |
+| 下游 | `apps/desktop/build.rs`、`apps/mobile/scripts/sync.sh`、模块信任存储；ADR-0003、ADR-0011、ADR-0018 |
 
 ## 背景
 
-首方模块（`shared/ui` 主包、`apps/gallery` 画廊）与第三方模块都在 NSH 里运行，
-但它们的来源不同：首方代码与宿主同仓、同构建、同发布节奏；第三方代码来自外部作者。
-若两者共用一条下发链路，先要回答两件事：自签自证的信任从哪里来；
-为一份与宿主同源的代码额外维护网络依赖、吊销同步与版本协商，收益在哪里。
-
-约束：首方模块与宿主共享 native 能力（审批面板、密钥面板），这些能力本来就不允许 TSX 模块发起；
-内嵌不等于越权，能力边界必须由同一份 grant 约束。
+首方模块与宿主同仓、同构建、同发布；第三方模块来自外部作者，需要独立验证来源和撤销信任。若让二者共用下载与签名流程，首方模块会额外依赖网络、吊销同步和版本协商，却没有获得额外的信任保证。
 
 ## 决策
 
-### 首方模块：`nsh build` + 内嵌，不走签名包
+### 首方模块随宿主构建并内嵌
 
-1. **首方模块随宿主二进制发布**（`nsh build --release --out <dir>` → `bundle.nshc` → `include_bytes!`）。理由：
-   - 首方代码与宿主**同源同仓同发布节奏**，签名不带来额外信任——信任来自代码评审与构建可复现性，不是来自自签自证；
-   - 内嵌免去「首方模块也要走签名下发链路」的运行时依赖（无网络、无吊销列表同步、无版本兼容协商）；
-   - 首方模块与宿主共享 native 能力（审批面板、密钥面板），这些能力**本来就不允许 TSX 模块发起**（`PRD.md` §3.3 高风险界面宿主化），走签名包也拿不到。
-2. **第三方模块：签名包 `.nshpkg`**，走 ADR-0003 的签名下发机制（Ed25519 签名 + 设备端验签 + 吊销检查 + 回滚保护）。**不**与首方混用同一条链路。
-3. **两者的信任模型分开表述**：
-   - 首方：**代码评审 + 构建产物内嵌**（`nsh build` 的确定性构建）。
-   - 第三方：**Ed25519 签名 + 信任根 + 吊销清单**（`nsh keygen` → `certify` → `publish`；根密钥离线，release key 由根签证并限定 app id 与期限）。
-4. **首方模块也不获得高危能力**：内嵌 ≠ 越权。主窗口模块的 grant 是同一份 `shared/host-capabilities.json`
-   （`apps/desktop/src/main.rs` 的 `grant_tests` 断言它无 loopback 网络，且不含 `webview` / `statusBar` / `openUrl` / `keychain` / `fs` / `process`）；
-   画廊窗口用更紧的授予（见下「加载路径」）。
+`shared/ui` 主界面和 `apps/gallery` 画廊通过 `nsh build --release` 构建，产物随宿主二进制或应用资源发布。信任来自代码审查与构建流程，而不是首方自行签发的签名。生产运行不依赖下载、吊销同步或在线版本协商。
 
-### 两条路径的产物差异
+### 第三方模块以 `.nshpkg` 签名分发
 
-| 场景 | 做法 | 产物 | 信任来源 |
-| --- | --- | --- | --- |
-| 首方模块（`shared/ui` 主包、`apps/gallery` 画廊） | `nsh build <dir> --release --out <dest>`，由 `apps/desktop/build.rs`（以及 iOS 的 `apps/mobile/scripts/sync.sh`）在构建期执行 | 内嵌字节码 `bundle.nshc`，经 `include_bytes!` 编进宿主二进制 | 代码评审 + 构建可复现性 |
-| 第三方 / 外部模块 | `nsh keygen` → `nsh certify` → `nsh publish` → 设备端 `TrustStore` 验签（`apps/desktop/src/packages.rs`、`apps/mobile/Pally/TrustedPackages.swift`） | 带签名的 `.nshpkg` | Ed25519 签名 + 信任根 + 吊销清单 |
+第三方模块走 `nsh keygen` → `nsh certify` → `nsh publish`，由设备端信任根验证 Ed25519 签名、吊销清单与版本回滚。根密钥离线保存；发布密钥由根密钥签证，并受应用 ID 和期限限制。
 
-### 加载路径（当前实现）
-
-| 端 | 首方模块 | 第三方签名包 |
+| 类型 | 构建与加载 | 信任来源 |
 | --- | --- | --- |
-| macOS（`apps/desktop`） | `build.rs` 调 `nsh build shared/ui --release --out $OUT_DIR/nsh`（另有 `apps/gallery` → `$OUT_DIR/nsh-gallery`），`main.rs` / `gallery.rs` 用 `Bundle::bytecode(include_bytes!(…/bundle.nshc))` 加载；`grant` 由 `include_str!("shared/host-capabilities.json")` 注入 `Policy::granted` | `PackageTrust::open` → `load_downloaded`：`~/Library/Application Support/Pally/packages/*.nshpkg` 里最新一个，验签通过则优先运行；否则回退内嵌模块（签名是增强项，不是启动前提） |
-| iOS（`apps/mobile`） | `scripts/sync.sh` 调同一条 `nsh build` 命令，产物进 `Pally/nsh/` 与 `Pally/nsh-gallery/`（folder reference，随 `.app` 打包）；`HomeViewController` / `GalleryViewController` 读资源里的 `bundle.js`，grant 读 `sync.sh` 拷入的 `host-capabilities.json` | `TrustedPackages.openDownloaded()`：`Application Support/Pally/packages/*.nshpkg`，`NshTrust` 验签后 `app.run(pkg)`；失败回退内置模块 |
+| 首方模块 | 构建期生成 `bundle.nshc` 并编入桌面宿主；iOS 将相同 NSH 构建产物放入应用资源 | 源码审查与宿主发布流程 |
+| 第三方模块 | `.nshpkg` 写入本地 packages 目录，验签后加载；不可用或验签失败时回退到内嵌首方模块 | Ed25519 签名、信任根及吊销清单 |
 
-- 模块清单：`shared/ui/nsh.json`（`id: dev.pally.app`、`version 1.0.0`、`capabilities` 含 `clipboard` 与 `network`；**不含 `openUrl`**——外链走宿主 `openExternal`）、
-  `apps/gallery/nsh.json`（`id: dev.pally.gallery`、`version 0.2.0`）。
-- 声明与授予是**两者都放行**（`nsh-core` 的 `Access::each`）。`nsh build` 同时写出 `capabilities.json`（来自 `nsh.json` 的 `capabilities`）与 `app.json`（`id`）：
-  iOS 的 `loadBundle` 把同目录的 `capabilities.json` 读成模块声明；macOS 侧走 `Bundle::bytecode` + `Policy { granted }`，
-  声明为空（不额外收紧），由 `shared/host-capabilities.json` 的授予做上界。签名包则从包内读声明。
-- 主窗口模块的 grant 是同一份 `shared/host-capabilities.json`（`clipboard` + 网络仅 `images.unsplash.com`
-  与地图底图 `tile.openstreetmap.org`，后者见 ADR-0022），
-  iOS 侧由 `sync.sh` 拷贝、macOS 侧 `include_str!` 编译进二进制。
-- 画廊窗口是另一条加载路径：iOS `GalleryViewController` 授予 `{ "network": { "hosts": [] } }`；
-  macOS `gallery.rs` 不改 `Policy`（用默认值）。画廊不进生产路径。
-- **外链缺口已收口**：`shared/ui` 调用宿主 `openExternal`（`shared/ui/src/bridge.tsx`），
-  macOS 由 `apps/desktop/src/external.rs` 做 scheme 白名单后调 `NSWorkspace`；
-  `shared/host-capabilities.json` 仍不含 `openUrl`，`grant_tests` 继续断言它缺席。
-  iOS 也已按同款 scheme 白名单处理 `openExternal`，不改变本 ADR 的权限结论。
+macOS 与 iOS 的加载入口由各自宿主维护；两端采用的首方 grant 均以 `shared/host-capabilities.json` 为共同来源。画廊窗口使用更窄的 grant，不进入生产路径。模块声明与宿主授予必须同时放行；首方内嵌不代表更高权限。
 
-## 备选与否决理由
+主窗口 grant 不包含 `openUrl`、`webview`、Keychain、文件或进程能力，网络只允许声明的主机。外链走宿主 `openExternal` 并执行 scheme 白名单校验。预览由宿主原生实现，按 ADR-0018 处理。
 
-| 备选 | 不采纳理由 |
+## 备选方案
+
+| 方案 | 不采用的原因 |
 | --- | --- |
-| 首方也走 `nsh publish` 签名包 | 自签自证无额外信任收益；引入网络依赖与吊销同步；首方模块本就随宿主发布 |
-| 首方 Rust 直编（不产 bundle） | 放弃 NSH 的跨端一致性——同一份 TSX 才能在 macOS/iOS/未来端复用；且 NSH 本身就是 TSX 运行时 |
-| 首方与第三方共用一套下发链路 | 信任模型不同，混用会让「谁签的、信任谁」变模糊（ADR-0003 的下发链是给外部作者的） |
+| 首方模块也走签名下载 | 同源代码自签不能增加信任，却新增网络和吊销依赖 |
+| 首方模块直接改写为 Rust 原生 UI | 放弃 NSH TSX 的跨端复用，并形成另一套界面实现 |
+| 首方与第三方共用分发路径 | 混淆两种来源与审计责任，扩大首方启动时的外部依赖 |
 
 ## 后果
 
-- **正面**：ARCH-Q1 有明确答案；首方发布路径最短（构建即发布），第三方仍保留完整的签名/吊销能力；两套信任模型各自清晰、可分别审计。
-- **负面**：首方模块的更新必须**随宿主二进制**发布（不能热更）——这是刻意的：首方代码与宿主能力耦合，热更会引入版本错配。
-  `nsh dev --server-only` 的热更新只用于**开发期**（`apps/desktop` 的 `dev-ui` feature + `PALLY_DEV_UI`，不进生产路径）。
-- **约束**：本决定被取代须走新 ADR 并标注取代关系；首方模块不得改走签名下发链，第三方模块不得改走内嵌路径。
+- 首方模块随宿主一并更新，不能独立热更新；开发期热更新不构成生产分发路径。
+- 第三方模块保留签名、吊销和回滚检查，可与宿主发布节奏分离。
+- 两种模块都受宿主 grant 约束；签名或内嵌都不能让模块越过能力边界。
+- NSH 构建与运行时版本必须匹配，统一升级流程见 ADR-0011。

@@ -1,64 +1,41 @@
-# ADR-0015：登录用 Better Auth，身份在服务端，客户端只存短期会话
+# ADR-0015：账户身份与会话由 Better Auth 管理
 
 | 字段 | 值 |
 | --- | --- |
-| 编号 | ADR-0015 |
-| 状态 | 被 ADR-0017 取代（登录传输：设备授权码 → 直连 OAuth + 本机回环一次性令牌） |
-| 关联 | ADR-0004（控制面 / 数据面分层）；ADR-0014（开源核心 + 闭源插件）；`API_SPEC.md` §3；`DEPLOYMENT.md` §5；`DATA_MODEL.md` §3 |
+| 文档编号 | ADR-0015 |
+| 状态 | 部分取代：设备授权码登录流程由 ADR-0017 替换；服务端身份与会话归属仍有效 |
+| 负责 | 账户身份的权威来源、服务端会话验证和客户端会话保存原则 |
+| 不负责 | 当前 OAuth 回调传输细节（见 ADR-0017）、订阅权益和付款处理（见 ADR-0016） |
+| 上游 | ADR-0004、ADR-0014 |
+| 下游 | `API_SPEC.md` §3；`DEPLOYMENT.md` §5；`DATA_MODEL.md` §3；ADR-0017 |
 
 ## 背景
 
-`shared/ui` 的 Onboarding 一直用 mock 账户：点一下任一 provider 就把硬编码邮箱写进本地 signal（`onboarding/badge-card.tsx` 原 `mockEmail`），CLI 侧没有任何账户端点。任何发行版里的「已登录」都只是界面假象。
-
-产品要同时满足两件事：
-
-1. 官方发行版有真实登录（Google / Microsoft / GitHub），而账号服务与供应商密钥不公开；
-2. 开源核心可以公开，且不能把「登录实现」变成绕过付费或身份的捷径。
+早期界面用硬编码邮箱模拟“已登录”，CLI 也没有真实账户端点。产品需要可验证的第三方 OAuth 登录，同时确保账户身份与付费权益由可信服务端判断，而不把客户端 UI 当作安全边界。
 
 ## 决策
 
-### D1 身份在服务端，Better Auth 承载
+- 账户服务由 `apps/server` 的 Better Auth 承载，负责 OAuth 身份和会话；CLI、宿主与 UI 不自行维护另一套账号身份。
+- 身份凭据和会话签名密钥留在服务端配置中。客户端持有的只是短期会话 token，并存入 OS Keychain；不得写入普通配置、日志或下发给 TSX 模块。
+- 会话状态端点仅是客户端展示所需的事实缓存。服务端每次访问受保护资源都必须自行验证会话，不能信任客户端声称的登录状态。
+- 服务端 D1 保存 Better Auth 所需的用户、会话、第三方账户和验证数据；不保存任务正文或模型 Key。
+- 登录提供商仅限配置启用的第三方 OAuth；不提供邮箱密码登录。账户服务未配置时，登录必须明确失败，不能回落为假登录。
+- UI 只发起登录意图并展示账户状态；服务端身份与 CLI 的凭据处理不下放给模块。
+- 订阅或商业权益不得仅由客户端功能开关决定，必须由服务端权益事实和 CLI 的准入检查共同执行，具体收费安排见 ADR-0016。
 
-- `apps/server` 新增 `/api/auth/*`（Better Auth）与 `/device`（设备授权验证页）。只做**身份**：OAuth 登录、会话、设备授权码。
-- 订阅档位、配额、计费判定**不在这里**，仍按 ADR-0014 走私有插件；因此开源仓库里没有任何收费逻辑。
-- 数据库继续用控制面 D1（`user` / `session` / `account` / `verification` / `deviceCode`，见 `schema.sql`）。不存任务正文、不存模型 Key。
+本文原先采用 RFC 8628 设备授权码传递登录会话；该交互已由 ADR-0017 的直连 OAuth 与本机回环一次性令牌流程取代。身份仍由 Better Auth 管理，短期 token 仍只进入 Keychain。
 
-### D2 CLI 是 public client，走 RFC 8628 设备授权码
+## 备选方案
 
-- CLI 没有可信回调地址，也没有 client secret：`POST /api/auth/device/code` 拿设备码，用户在浏览器里登录并批准，`POST /api/auth/device/token` 轮询到会话 token。
-- 会话 token 只进 OS Keychain（`secret::SecretKind::AccountSession`），不写 `config.toml`、不进日志、不返回给 TSX 模块。
-- 账户服务基址来自 `PALLY_ACCOUNT_URL` 或 `config.toml` 的 `[account] base_url`；未配置 = 不启用登录（开源自建版可以完全不接）。
-
-### D3 客户端判定永远不是边界
-
-Better Auth 的实现、设备授权协议与登录页都在开源仓库里，**这不会降低安全性**：client secret、供应商密钥、会话签名密钥都在服务端；客户端本地只有短期 token。
-
-- 本地 `GET /v1/account/session` 只是缓存，服务端每个受保护请求仍独立验会话。
-- 撤销由服务端生效：`POST /api/auth/sign-out` + 本机删除 Keychain 条目。
-- 若商业能力需要「只有订阅可用」，判定必须是私有插件的 `Admission` 挂点 + 服务端验票；`Feature` 只影响展示，不能当付费墙。
-
-### D4 宿主只转发意图
-
-`shared/ui` 的登录按钮发 `accountLogin` 命令；桌面 / iOS 宿主调用 CLI 的 `POST /v1/account/device/start`、打开浏览器，并由 CLI 在后台轮询到批准。模块只从快照读 `account` 事实，不做登录判定（铁律 1）。
-
-## 备选与否决理由
-
-| 备选 | 不采纳理由 |
+| 方案 | 不采用的原因 |
 | --- | --- |
-| 客户端内置校验 / 硬编码账号名单 | 开源即可 bypass，patch 二进制也可 bypass；安全边界错位 |
-| 自研 OAuth 与设备授权码 | Better Auth 已覆盖 OAuth、会话、设备流；重复自研违背 ADR-0006 的复用精神 |
-| 邮箱口令登录 | PRD 的登录方式只保留三家第三方；早期曾留 `PALLY_AUTH_DEV_LOGIN=1` 本地联调口子，现已**移除**（服务端固定 `emailAndPassword.enabled = false`，`/device` 不再渲染邮箱表单） |
-| 把登录写进私有插件 | 身份是控制面能力，不是收费能力；登录开源不泄露任何秘密。收费仍留在私有插件 |
+| 客户端内置账号名单或登录判定 | 可被修改绕过，也无法验证服务端会话 |
+| 自研 OAuth 和会话系统 | 重复实现成熟的身份与会话能力，增加凭据风险 |
+| 邮箱密码登录 | 产品采用第三方 OAuth；不需要额外的密码管理面 |
+| 把登录与收费插件绑定 | 登录是账户控制面能力，不应因为商业隔离改变身份权威来源 |
 
 ## 后果
 
-- 开源版与官方版的差异收敛为「是否配置账户服务 + 是否编入商业插件」，登录协议本身公开可审。
-- 官方发行的源码不逐字节可复现（ADR-0014 已接受）；但即使全部公开，秘密仍在服务端。
-- 新增部署要求：`BETTER_AUTH_SECRET`、各家 OAuth client id/secret、`BETTER_AUTH_URL`，以及 `schema.sql` 的 Better Auth 表。
-
-## 当前实现
-
-- 服务端：`apps/server/src/auth.ts`（Better Auth + `bearer` + `deviceAuthorization`，D1 直连）、`apps/server/src/device-page.ts`（验证 / 批准页）、`schema.sql`（五张表）。
-- CLI：`apps/cli/src/account/mod.rs`（设备码、轮询、刷新、登出）、`pally account login|status|logout`、IPC `GET /v1/account/session` + `POST /v1/account/device/start|logout`。
-- 宿主：桌面 / iOS 桥新增 `accountLogin` / `accountLogout` 命令与快照 `account` 段；`shared/ui` 删掉 mock 登录。
-- 不变量：token 不下发模块；`device/start` 与 `logout` 原生专用；服务端未配置时登录入口明确失败，不静默假登录。
+- 登录身份由服务端确定，客户端不能通过改 UI 伪造账户或权益。
+- 新部署需要配置 Better Auth 的签名密钥、OAuth provider 凭据和账户服务地址。
+- 登录交互以 ADR-0017 为准；订阅、配额和支付以 ADR-0016 为准。

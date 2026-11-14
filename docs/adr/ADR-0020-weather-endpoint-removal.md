@@ -1,42 +1,41 @@
-# ADR-0020：移除专用天气工具与 `/v1/weather`，天气改由搜索产出的结构化围栏渲染
+# ADR-0020：移除专用天气工具、端点与桥接命令
 
 | 字段 | 值 |
 | --- | --- |
-| 编号 | ADR-0020 |
-| 状态 | 已采纳（契约升 v2；**D2 的输出形态已被 ADR-0021 调整**） |
-| 关联 | ADR-0012（MCP 外部工具）、ADR-0018（结构化数据 + 首方组件）；`AGENT_RUNTIME.md` §6、§7.6；`API_SPEC.md` §5、§8、§9；`shared/ui/COMPAT.md` C-79；`apps/cli/src/api/mod.rs` |
+| 文档编号 | ADR-0020 |
+| 状态 | 部分更新：天气围栏生成和补全方式由 ADR-0021 调整；专用工具、端点和桥接命令仍保持移除 |
+| 负责 | 天气能力不再占用独立工具、API 和宿主桥通道的决策 |
+| 不负责 | 当前天气请求格式、CLI 补全实现与卡片展示细节（见 ADR-0021） |
+| 上游 | ADR-0012、ADR-0018 |
+| 下游 | `AGENT_RUNTIME.md` §6、§7.6；`API_SPEC.md`；`shared/ui/COMPAT.md` C-79 |
 
 ## 背景
 
-天气早先是一条**专用链路**：CLI 内建 `weather_fetch` 工具（`weather.read` = R1）+ `GET /v1/weather` 端点（Open-Meteo）+ 宿主桥 `weather` / `weatherResult` + 前端 `weather` 围栏（`{city, days}`）+ 首方 `WeatherCard`。
-
-这与「生态复用优先」不一致：天气本质是**检索**，已可由外部搜索 MCP（如 Exa）覆盖；再维护一套 Open-Meteo 取数、WMO 码归类、城市地理编码与专用工具，是重复轮子，也把「天气」焊死在 CLI 里。
+天气曾经有独立的 `weather_fetch` 工具、策略动作、Open-Meteo API、宿主桥命令和前端回执。天气查询本质上是取数；独立工具和端点会重复已有外部搜索接入能力，也让天气数据管线与其他结构化卡片分离。
 
 ## 决策
 
-### D1 移除专用工具、端点与桥通道
+删除专用天气执行链路：
 
-- 删除 `apps/cli/src/tools/weather.rs`（`weather_fetch`）、`BASE_RULES` 的 `weather.read`、工具注册与策略映射。
-- 删除 `GET /v1/weather`、`WeatherView` / `WeatherCurrent` / `WeatherDay` / `WeatherIcon` / `WeatherSky` 与 `WEATHER_SOURCE`。
-- 删除宿主桥命令 `weather` 与事件 `weatherResult`（桌面 Rust、iOS Swift、`shared/ui` 三端同删）。
+- 移除 `weather_fetch`、`weather.read` 策略映射及相应注册。
+- 移除 `GET /v1/weather` 和专用天气 API 数据类型。
+- 移除宿主桥 `weather` 命令与 `weatherResult` 回执。
+- 保留首方 `WeatherCard` 与天气围栏渲染能力，不为天气重新增加独立 API 或工具。
 
-### D2 天气改走搜索 + 模型产出结构化数据
+天气卡片的数据应从回答中的结构化围栏进入 UI。最初由模型输出完整天气视图的方式后来由 ADR-0021 修正：模型只表达城市和天数请求，CLI 在任务结果落库前确定性补全。该更新不恢复已删除的工具、端点或桥接命令。
 
-模型经搜索工具（用户配置的 MCP，如 Exa）拿到真实数据后，**按 `WeatherView` 的形状自己产出**，在正文末尾附一段 ```weather 围栏；前端 `weather-directive.ts` 严格校验后直接生成 `ready` 态、带 `data` 的天气消息，交给 `WeatherCard` 渲染。不再有宿主取数、不再有回执。
+删除旧端点属于不兼容契约变更，因此契约版本从 v1 升至 v2，并更新契约快照。此后同版本内的新增配置接口遵循契约版本规则。
 
-拿不到的数据字段用 `null`，搜索也拿不到就如实说明、不输出假围栏（`AGENT_RULES` 已写明）。
+## 备选方案
 
-> **D2 已被 [ADR-0021](ADR-0021-weather-local-fill.md) 调整**：模型只写请求形状
-> `{"city":"舟山","days":5}`，CLI 在结果落库前用 Open-Meteo 确定性补全成完整 `WeatherView`。
-> 仍然没有专用工具 / 端点 / 桥命令（本 ADR 的 D1、D3 继续有效）。
-
-### D3 契约升 v2
-
-删除端点是**不兼容变更**，`CONTRACT_VERSION` 由 1 升到 2；快照改为 `tests/fixtures/contract-v2.ts`。同版新增的 `mcp.*` / `skills.*` 配置端点与 `settingsApi` / `settingsResult` 是加法。
+| 方案 | 不采用的原因 |
+| --- | --- |
+| 保留专用工具和端点 | 与通用外部检索能力重复，需额外维护数据、桥接与策略路径 |
+| 把完整天气数据交由模型生成 | 可能缺乏真实来源，弱模型也难以稳定产生完整结构 |
+| 因为卡片继续保留，就恢复专用工具 | 卡片只是展示层；取数应与执行权限和 API 生命周期分离 |
 
 ## 后果
 
-- 天气卡保留（`WeatherCard` 不动），但数据来源变成模型搜索结果；卡片不再有 `loading` 态。
-- 没有配置搜索 MCP 时，模型无法查到真实天气，会如实说明而不是编造。
-- `/v1/weather` 与 `weather_fetch` 从 v2 起不再存在；旧的 v1 客户端需随契约升版一起升级。
-- MCP 外挂工具仍是 R2（逐次审批），天气查询若走 MCP 会停在审批闸门——这是外部工具不可知副作用的既有口径，不在本 ADR 放宽。
+- 天气卡不再依赖专用任务工具或 CLI 查询端点，任务结果仍以字符串持久化。
+- 天气数据来源、失败行为和围栏请求格式由 ADR-0021 规定；没有可用数据时必须如实说明，不得编造。
+- 升级到契约 v2 的客户端不再调用旧天气 API 或桥接命令。

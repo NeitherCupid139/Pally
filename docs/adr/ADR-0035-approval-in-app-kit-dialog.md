@@ -1,31 +1,39 @@
-# ADR-0035：审批确认改为应用内 Kit 弹窗
+# ADR-0035：审批决定由应用内 Kit 弹窗采集，裁决仍由 CLI 执行
 
-| 项目 | 内容 |
+| 字段 | 值 |
 | --- | --- |
-| 状态 | 已采纳（2026-11-11；取代 ADR-0003「安全约束」第 1 条中「审批界面必须宿主原生」的结论） |
-| 负责 | 审批的**交互层**：会话审批卡 / 任务页 / 任务详情的「去审批」改由 `shared/ui` 的 Kit `AlertDialog`（`ApprovalDialog`）采集批准 / 拒绝与 R3 二次认证；宿主桥把决定转发给 `/v1/approval/decide` |
-| 不负责 | 风险分级、放行、参数哈希复核、状态转移与「是否需要二次认证」仍在 CLI（Policy Engine / Approval Service）；`secret.*` / `grant.*` / `device.*` / `model.import.apply` 仍只由宿主原生界面发起 |
-| 上游 | `shared/ui/COMPAT.md` C-95、`docs/ARCHITECTURE.md` §2.4.1、`docs/API_SPEC.md` §9.1 / §9.2、`docs/PERMISSIONS.md` §5.4 / §5.5 |
-| 下游 | `shared/ui/src/components/ApprovalDialog.tsx`、`shared/ui/src/bridge.tsx`、`apps/desktop/src/bridge.rs`、`apps/mobile/Pally/PallyBridgeComponent.swift` |
+| 文档编号 | ADR-0035 |
+| 状态 | 已采纳；取代 ADR-0003 中“审批交互必须由宿主原生界面承担”的旧结论 |
+| 负责 | 会话卡片、任务页与任务详情中的审批交互及结果回执 |
+| 不负责 | 风险分级、审批授权、参数哈希复核、状态转移及其他高危凭据操作 |
+| 上游 | `shared/ui/COMPAT.md` C-95；`ARCHITECTURE.md` §2.4.1；`PERMISSIONS.md` §5.4–§5.5 |
+| 下游 | `ApprovalDialog.tsx`、宿主桥实现、`API_SPEC.md` §9.1–§9.2 |
 
 ## 背景
 
-审批卡在会话里是应用内卡片，点「去审批」却弹出宿主原生 `NSAlert`；R3 还要在系统警告框里再填一次密码。两套视觉与交互割裂，且原生弹窗无法复用应用内的风险说明排版。2026-11-11 人工指示改用应用内弹窗组件。
+会话中的审批卡片在点击“去审批”后曾打开宿主原生警告框，R3 还需在系统弹窗中输入二次认证信息。这与应用内卡片的布局和说明割裂。产品决定将这部分确认交互统一到应用内 Kit 弹窗。
 
 ## 决策
 
-- **交互层进模块**：`ApprovalDialog`（Kit `AlertDialog`）展示 action / resource / 风险 / 过期 / 参数哈希，提供取消 / 拒绝 / 批准三动作；R3 的二次认证在窗内用 masked 输入采集。
-- **裁决仍在 CLI**：模块只发 `decideApproval { id, approved, secondFactor? }` 意图，宿主转发 `POST /v1/approval/decide`；风险等级、放行、哈希复核与状态机没有搬进模块。
-- **结果回执**：宿主回 `approvalDecision { ok, id, approved, error? }`；失败留在窗内显示真实原因，不静默关窗。
-- **其余入口保持原生**：桌面菜单「审批…」与通知点击仍走 `panels.rs` 的 NSAlert 流；iOS 首页「审批」入口仍是 `ApprovalsViewController`；密钥等其它高危接口不变。
+- 应用内 `ApprovalDialog` 展示操作、资源、风险、过期信息和参数哈希，并提供取消、拒绝与批准选项。
+- R3 二次认证在弹窗的 masked 输入框中采集。模块只发送 `decideApproval { id, approved, secondFactor? }` 意图，宿主转发到 CLI 的 `POST /v1/approval/decide`。
+- CLI 的 Policy Engine 和 Approval Service 仍独占风险判定、审批状态、二次认证要求、参数哈希复核和任务状态转移。弹窗显示信息不能替代 CLI 重新核验。
+- 宿主回传 `approvalDecision { ok, id, approved, error? }`。失败时在弹窗显示实际错误，不得静默关闭或假报成功。
+- 桌面菜单中的“审批…”与通知入口仍使用宿主原生流程；iOS 首页审批入口仍由原生 `ApprovalsViewController` 提供。密钥、授权和设备等其他高危操作仍走宿主原生路径。
+
+## 安全边界
+
+批准或拒绝的**交互**进入应用内模块，因此可下发模块可能触发审批意图；旧的“模块完全不能发起审批”不再是安全保证。真正的裁决仍在 CLI：只允许对当前存在且未过期的审批请求做出选择，重新核对参数哈希，并按风险等级执行授权和状态转换。`x-pally-native: 1` 与 `NativeOnly` 继续作为纵深防御，但不能替代宿主能力授予边界，也不能被当成唯一安全措施。
 
 ## 备选方案
 
-- **维持 NSAlert**：零改动，但与会话卡视觉割裂，且 R3 采集路径与应用内其它确认不一致。否决。
-- **宿主自绘 Kit 风格窗口**：能保持「模块不可发起」的边界，但要在 AppKit 里复刻一整套 Kit 弹窗并长期跟随设计漂移。否决。
+| 方案 | 不采用的原因 |
+| --- | --- |
+| 保留所有审批均由 NSAlert 展示 | 与会话卡体验不一致，难以统一风险信息的排版 |
+| 宿主另行复刻 Kit 风格弹窗 | 需要在原生层维护与 Kit 平行的 UI 实现，容易产生视觉和交互漂移 |
 
 ## 后果
 
-- **正面**：审批交互与应用内一致；R3 不需要系统警告框；失败原因能在弹窗里如实显示。
-- **负面**：审批决定从此由 TSX 模块发起（可下发模块能触发批准），边界从「模块不可达」变为「CLI 仍按风险与哈希复核」。`x-pally-native` 头与 `NativeOnly` 校验对 `approval.*` 仍是 CLI 的防线（宿主代发），但不再是「模块无法请求」的保证。
-- 文档同步：`ARCHITECTURE.md` §2.4.1 / §2.6、`API_SPEC.md` §9.1 / §9.2、`PERMISSIONS.md` §5.4 / §5.5 / §8.1、`ROADMAP.md` P0.11、`MATRIX.md` 审批交互、`COMPAT.md` C-25 / C-95、`AGENTS.md` 铁律 5。
+- 会话审批与应用内视觉系统一致，失败原因可直接显示；R3 密码不再使用系统警告框采集。
+- 审批意图的发起路径扩大到 UI 模块，但风险计算、哈希校验和放行权没有迁移出 CLI。
+- `approval.*` 的可达性、安全文案与宿主 grant 必须同步按新边界描述，不能继续使用“模块不可发起”的旧说法。

@@ -1,56 +1,50 @@
-# ADR-0027：助理头像改 GrokBot 表情脸（取代 ADR-0025 的动物手绘）
+# ADR-0027：助理头像采用 GrokBot 风格的表情脸
 
 | 字段 | 值 |
 | --- | --- |
-| 编号 | ADR-0027 |
-| 状态 | 已采纳（取代 ADR-0025；动物头像管线整体删除） |
-| 关联 | ADR-0025（被本 ADR 取代）、ADR-0023（更早的烘焙管线）；`shared/components/src/kit/grok-face*.ts(x)`、`shared/ui/src/components/Avatar.tsx`、`shared/ui/src/components/FacePicker.tsx`、`shared/ui/src/face-assets.ts`、`shared/ui/src/data.ts`；COMPAT C-93 |
+| 文档编号 | ADR-0027 |
+| 状态 | 已采纳；取代 ADR-0025 的动物手绘方案及 ADR-0023 的 3D 烘焙方案 |
+| 负责 | 当前助理头像的数据模型、素材来源、渲染与旧数据迁移 |
+| 不负责 | 头像布局尺寸、应用图标与任务业务状态 |
+| 上游 | ADR-0023、ADR-0025；用户提供的 LaoA-GrokBot 素材 |
+| 下游 | `shared/components/src/kit/grok-face*.ts(x)`；`Avatar.tsx`、`FacePicker.tsx`；`shared/ui/COMPAT.md` C-93 |
 
 ## 背景
 
-ADR-0025 的 29 只 Canvas 2D 动物头像已交付，但用户明确要求改为 **GrokBot 风格的「空白脸 + 眼廓表情」**：用真人 / 雕像肖像作底，眼与眉用原站 25 套眼廓之一替换，形成可切换的表情。素材与眼廓数据来自用户提供的 [zhulin025/LaoA-GrokBot](https://github.com/zhulin025/LaoA-GrokBot)（MIT，作者：老A玩AI）。
-
-约束没变：NSH 模块无 DOM、无第三方 JS 运行时，眼廓只能 Canvas 逐帧重绘；头像不是业务状态，仍只属于展示层。
+动物头像经 3D 烘焙和 Canvas 手绘两种方案迭代后，用户明确选择 GrokBot 风格：以人物或雕像的空白肖像为底，再更换不同眼眉轮廓表达情绪。NSH 模块没有 DOM，也不运行额外 JavaScript 库，因此渲染继续采用 Canvas。
 
 ## 决策
 
-### D1 数据模型
+### 数据模型与选择
 
-`Look` 从 `{ entity, color }` 改为 `{ face, expression }`：
+助理 Look 使用 `{ face, expression }`：
 
-- `face`：12 张空白脸肖像 id（monalisa / napoleon / vangogh / zeus / beethoven / columbus / davinci / descartes / einstein / joan / lincoln / meisje）。
-- `expression`：原站眼廓序号，25 套中按人工指定剔除 03 / 09 / 11 / 12 / 21，保留 20 套。标签保留原序号，不重排。
+- `face` 从 12 张空白脸肖像中选取，包括 monalisa、napoleon、vangogh、zeus、beethoven、columbus、davinci、descartes、einstein、joan、lincoln 和 meisje。
+- `expression` 使用素材中的眼廓编号。原有 25 套中去除 03、09、11、12、21 后保留 20 套；显示时保留原编号，不重新编号。
+- 对外 `Avatar` 仍接收 `<Avatar look size>`；不再提供 `animated`、`pose`、`tiled`、动物姿势或自由取色属性。
 
-`Avatar` 的公开签名保持 `<Avatar look size>`，内部只做 `Look → GrokFace` 的映射；不再有 `animated` / `pose` / `tiled`。动物物种表、Canvas 画笔、EntityPicker 与自由取色器删除。
+### 共享组件与素材
 
-### D2 渲染器下沉到 `shared/components`
+共享渲染器、眼廓几何数据与肖像脸框放在 `shared/components/src/kit/`。各应用各自持有静态肖像资源，避免共享组件反向依赖 `shared/ui` 或画廊资源。素材来源与许可统一列入产品“设置 → 关于 · 许可与致谢”。
 
-眼廓渲染、脸框标定与数据表放 `shared/components/src/kit/`：
+### 旧数据迁移
 
-- `grok-face-data.ts`：20 套眼廓几何（版权与来源写在产品「设置 → 关于 · 许可与致谢」，代码不重复许可文本）。
-- `grok-face-portraits.ts`：12 张肖像的归一化脸框；底图由各 app 自己 import 后传入。
-- `grok-face.tsx`：`<GrokFace size expression portrait />` 与可选的肖像 / 表情 / 滚转药丸。
+读取旧 `pally.bots` 数据时，若缺少 `face`，根据旧 `entity`、`color`、`shape`、`face` 组合做稳定哈希，映射到 12 张肖像之一；缺失或无效的 expression 回落到默认值。同一份旧配置始终得到相同脸和表情，不随机，也不依赖时间。Avatar 自身也规范化输入，防止旧字段绕过应用层迁移。
 
-底图属于各 app 的静态资源：`shared/ui` 与 `apps/gallery` 各自持有 `src/assets/portraits/*.webp`，共享层不引用 app 资源。
+### 不做逐帧动画
 
-### D3 存量数据确定性迁移
+表情切换与换脸都在同一个 Canvas 中完成；不加眨眼、浮动或逐帧循环，`reduceMotion` 不作为头像分支条件。会话头像可根据空闲、排队、执行、等待确认、完成或失败状态选择表情（映射见 `shared/ui/COMPAT.md` C-96），仍然只是展示层状态，不改变任务业务逻辑。
 
-读取 `pally.bots` 时，`normalizeLook` 对缺少 `face` 的旧对象按 `entity / color / shape / face` 拼串做稳定哈希，落 12 张肖像之一；`expression` 缺失或不在保留集合内时回落第一套。同一份旧数据永远映射到同一张脸，不随机、不依赖时间。`Avatar` 自身再归一化一次，避免绕过 App 的调用点读到旧字段。
+## 备选方案
 
-### D4 不带动画
-
-表情切换是同一个 Canvas 内的仿射变换，切脸只换底图。没有眨眼 / 浮动 / 逐帧循环；`reduceMotion` 不再是头像分支条件。
-
-会话页的头像表情由任务状态驱动（空闲 / 排队 / 执行 / 等待确认 / 完成 / 失败，映射见 COMPAT C-96），仍走同一 Canvas 内的表情切换，不引入逐帧循环。
-
-## 备选与否决
-
-- **保留动物头像**：与用户明确的视觉要求冲突。
-- **每张肖像复制 20 套眼廓**：体积 ×12，且无法在同一底图上连续过渡；归一化脸框 + 仿射变换是原站做法。
-- **动画眼周**：NSH 无 SVG/DOM，逐帧重绘成本高，用户只要求表情可切。
+| 方案 | 不采用的原因 |
+| --- | --- |
+| 保留动物头像 | 与用户明确的肖像表情方向冲突 |
+| 为每张脸复制全部眼廓素材 | 资源量随脸数倍增，且无法复用同一几何变换 |
+| 增加动画眼周或逐帧效果 | NSH 没有 DOM/SVG 动画运行时，用户当前只要求切换表情 |
 
 ## 后果
 
-- 第三方署名统一收口到「设置 → 关于 · 许可与致谢」，代码文件头只留技术说明；`shared/ui` 构建产物增 12 张 webp。
-- 删除 `shared/ui/src/avatars/`、`EntityPicker.tsx`、`CustomColorPicker.tsx`；新建助理与引导页都改用 `FacePicker`（表情取默认值，不在创建时选）。
-- 旧 bot 首次加载会换形象（按哈希落肖像），属于预期迁移；不做回滚开关。
+- 旧助理首次载入时会按确定性迁移换成肖像；不提供回滚开关。
+- 12 张肖像资源会增加应用静态资源体积；共享组件保持对资源来源无关。
+- 动物物种表、绘制代码、`EntityPicker` 和自定义颜色选择器不再属于当前实现。

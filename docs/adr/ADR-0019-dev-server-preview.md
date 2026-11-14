@@ -1,61 +1,51 @@
-# ADR-0019：本地 dev server 预览：回环 URL 预览通道
+# ADR-0019：通过受限回环 URL 预览本地开发服务器
 
 | 字段 | 值 |
 | --- | --- |
-| 编号 | ADR-0019 |
-| 状态 | 已采纳（修正 ADR-0018 D4 的「预览页不得访问 loopback」约束与备选表中「Node / Vite 起本地预览服务」的否决；ADR-0018 其余结论继续有效） |
-| 关联 | ADR-0018（宿主侧产物预览）、ADR-0002（CLI 边界）、ADR-0003（NSH 跨端 UI）、ADR-0012（外部进程口径）；`PRD.md` §3.2；`ARCHITECTURE.md` §2.1、§7；`API_SPEC.md` §4、§6.3.10、§9.2；`PERMISSIONS.md` §8.3；`TESTING.md` §2.1、§2.3；`MATRIX.md` §1、§2；`shared/ui/COMPAT.md` C-80 |
+| 文档编号 | ADR-0019 |
+| 状态 | 已采纳；修正 ADR-0018 对 loopback 预览的全面禁止 |
+| 负责 | Agent 启动的本地开发服务器如何在宿主预览，以及 URL 安全闸门 |
+| 不负责 | HTML 文件预览规则（ADR-0018）、dev server 子进程管理和自动清理 |
+| 上游 | ADR-0002、ADR-0003、ADR-0012、ADR-0018 |
+| 下游 | `API_SPEC.md` §4、§6、§9；`PERMISSIONS.md` §8.3；`shared/ui/COMPAT.md` C-80 |
 
 ## 背景
 
-ADR-0018 的产物预览只认 `work_dir` 内的 `.html` / `.htm` 文件：任务产物必须已经是可直接打开的页面。实际任务越来越多产出 React / Vite 之类的**源码目录**——它不是可直接打开的页面（需要转译与打包），因此被挡在预览之外；当时的口径是「模型要产出可直接打开的构建产物（或单文件 HTML）」。
-
-把「源码目录也能预览」做成现实有两条路：先构建成静态产物再走文件预览，或让宿主直接打开 agent 起的本地 dev server。本 ADR 记录后者的边界；前者仍是允许的交付形态。
+ADR-0018 的文件模式适合已经构建完成的 HTML，但 React、Vite 等项目源码目录需要开发服务器才能直接预览。宿主不应自行携带 Node 工具链或运行项目构建；更简单的做法是由 Agent 通过现有 bash 工具启动服务，宿主只打开受限的本机 URL。
 
 ## 决策
 
-### D1 桥命令扩展为文件 / URL 二选一
+### 桥接意图
 
-`previewArtifact` 参数为 `{ path }`（文件，ADR-0018 的四道闸不变）或 `{ url }`（回环 URL，本 ADR）。
-二者互斥；模块仍然不校验、不读文件、不发网络请求——只发意图。
+`previewArtifact` 支持 `{ path }` 或 `{ url }` 二选一。文件路径仍遵守 ADR-0018 的全部约束；URL 模式只表示预览意图，不允许模块自行发起请求或校验 URL。
 
-### D2 URL 闸门（宿主侧，两端同构）
+### URL 与导航校验
 
-| # | 校验 | 拒绝后的效果 |
-| --- | --- | --- |
-| 1 | 可解析的 URL，scheme 恰为 `http`（不收 `https` / `file:` / 自定义 scheme） | 只记宿主日志，模块无 UI 反馈 |
-| 2 | host 恰为字面回环地址 `127.0.0.1` 或 `[::1]` | 同上 |
-| 3 | 显式端口，1–65535 | 同上 |
-| 4 | 无 userinfo（`user:pass@`） | 同上 |
+宿主在打开前验证 URL：
 
-第 2 条刻意只收**字面地址**：`localhost` 等主机名的解析结果不受宿主控制，`0.0.0.0` / 局域网地址 / 域名一律拒绝。
+- scheme 必须是 `http`；不接受 `https`、`file:` 或自定义 scheme。
+- host 必须是字面回环 IP：`127.0.0.1` 或 `[::1]`。拒绝 `localhost` 等域名、通配地址、局域网地址和公网主机名。
+- 必须显式指定 1–65535 范围内的端口，且不得包含 userinfo。
+- WebView 只允许导航到与最初 URL 的 scheme、host、port 完全一致的 origin；其他 origin、文件 URL、新窗口及其他 scheme 均拒绝。
+- 宿主不向页面注入 CLI token、会话 cookie 或其他凭据；页面不能以 Pally 身份访问已鉴权 API。
 
-### D3 载入与导航
+### 交付发现与进程生命周期
 
-- URL 模式用 `load(NSURLRequest)` 载入，不授予任何目录读权限（与文件模式的 `loadFileURL:allowingReadAccessToURL:` 分开）。
-- `WKNavigationDelegate` 只放行 **scheme + host + 端口与目标 origin 完全一致**的导航；其余（`file:`、`https`、其它回环端口、`about:`、`data:`）一律取消；新窗口仍返回 `nil`。
-- 预览页的 JS 是 dev server 自己的页面内容：跑在 WKWebView 独立进程与数据存储里，**没有** `x-pally-token`、读不到 `<data_dir>/ipc.json`；宿主不注入任何凭据。
+CLI 只从任务最终回复中提取并列出通过上述校验的 URL，放入 `GET /v1/deliverables` 的 `dev_servers` 字段；UI 只展示并转发。Agent 的提示规则要求完整的 `127.0.0.1` URL 与端口，并建议以单文件 HTML 或相对路径构建产物作为替代交付方式。
 
-### D4 CLI 侧：dev server URL 随交付文件一起列出
+开发服务器由 Agent 经 bash 启动，是独立进程；Pally CLI 和宿主不负责托管、分配端口或自动停止它。服务停止或端口不可达时，预览显示 WebKit 加载失败。iOS 需按平台配置允许本机明文 HTTP 网络请求。
 
-- `GET /v1/deliverables` 响应增加 `dev_servers`（契约 v1 加法）：只收**任务最终回复里出现**、且满足 D2 的 URL；`limit` 与文件列表同口径。格式由 CLI 判定，UI 只展示与转发。
-- `AGENT_RULES` 明确 Web 项目的交付约定：单文件 HTML / 相对 base 的构建产物入口 `.html`，或后台启动 dev server（显式 `127.0.0.1` 与端口）并把完整 URL 写进最终回复；不要把只有源码的目录当交付物。
+## 备选方案
 
-### D5 进程所有权与生命周期
-
-dev server 是 agent 经 bash 工具启动的**独立进程**，不由 CLI 托管、也不由宿主托管；与用户自己起的本地进程同一口径（ADR-0012 已把「第二个 JS 运行时」限定为业务 UI 内嵌的 JS 环境，不覆盖用户 / agent 起的独立进程）。服务已停 / 端口不通时，预览窗内是 WebKit 的加载失败页；宿主只记日志、不给模块回执。
-
-## 备选与否决理由
-
-| 备选 | 否决 / 取舍理由 |
+| 方案 | 不采用的原因 |
 | --- | --- |
-| 复用 `pally serve` 加免 token 静态 scope，WKWebView 加载 `http://127.0.0.1:<api_port>/…` | 要在 API 鉴权面上开一个免鉴权的口子，还要把导航放行到 API 端口——扩大暴露面换取一个 agent 自己能起的服务 |
-| 只保留构建产物静态预览（模型 `base: './'`） | 保留为**允许**的交付形态，不作为唯一方案：源码目录仍需先构建，改码后要重建，任务里没有构建步骤时预览不可用 |
-| 宿主侧跑构建管线（`npm run build`） | Node 工具链与依赖解析进宿主壳；iOS 没有 Node；构建本就由 agent 的 bash 工具覆盖 |
-| CLI 托管 dev server 进程（子进程管理 / 端口分配） | 新增常驻进程生命周期与端口协商，且 CLI 不该替用户管开发服务器；交给 agent 的 bash 与用户口径一致 |
+| 让 WKWebView 读取 CLI API 的免鉴权静态目录 | 为预览在鉴权 API 上开例外并放宽导航范围，扩大攻击面 |
+| 只允许构建后的静态产物 | 保留为有效方式，但源码项目仍需额外构建，无法覆盖热更新开发场景 |
+| 由宿主运行 npm/Vite 构建 | 把 Node 工具链带入宿主；iOS 环境也不适用 |
+| 由 CLI 管理 dev server 生命周期 | 增加端口分配和常驻进程管理；服务本可由 Agent 的 bash 启动 |
 
 ## 后果
 
-- **正面**：源码级预览成立（React / Vite 的热更新直接可见）；不给 CLI 新增端口与常驻进程；`shared/host-capabilities.json` 与 `grant_tests` 不变（`webview` 仍不授予模块）；文件预览路径不变。
-- **负面 / 约束**：预览页来自回环服务，页面 JS 能向本机其它端口发起请求（响应受 CORS 限制），也能被页面代码用于探测本地服务——这是「预览 agent 起的本地页面」的固有暴露；页面仍拿不到任何 CLI 凭据，CLI 端点鉴权照旧。iOS 需 `NSAllowsLocalNetworking` 放行本地明文 `http`。dev server 的生命周期不由产品管理，用户需要自己收尾（或由模型在任务里负责）。
-- **取代关系**：ADR-0018 D4 的「预览页不得访问 loopback」改为「预览页不携带 token、不以已鉴权身份访问 loopback API；dev server 预览页由回环服务提供」；备选表中「Node / Vite 起本地预览服务」的否决不再适用于本通道。ADR-0018 其余结论（宿主承担渲染、`webview` 不授予模块、文件预览四道闸与 `file:` 导航策略）继续有效。
+- 源码级本地预览可使用 Vite 等开发服务，而无需 CLI 新增服务端口或内嵌运行时。
+- 回环页面仍可尝试探测本地服务；回环地址和同源导航限制并不构成通用网页沙箱。页面绝不持有 Pally 凭据，API 鉴权保持不变。
+- 用户或 Agent 需要自行管理开发服务器的退出；产品不得把预览页描述为可信或隔离的执行环境。

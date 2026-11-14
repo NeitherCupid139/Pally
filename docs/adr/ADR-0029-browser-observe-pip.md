@@ -1,48 +1,55 @@
-# ADR-0029：浏览器自动化走 agent-browser，观察面与画中画由宿主承担
+# ADR-0029：浏览器自动化复用 agent-browser，观察与画中画由宿主承担
 
 | 字段 | 值 |
 | --- | --- |
-| 编号 | ADR-0029 |
-| 状态 | 已采纳（铁律 7 的宿主原生例外清单再加一类：画中画浮窗只渲染 CLI 落盘的帧文件，无 webview、无模块交互；浏览器操作的策略面完全沿用 MCP 现状，不新增也不放松） |
-| 关联 | ADR-0012（MCP 外挂工具进 Registry 走同一套策略/审批/审计）、ADR-0018 / ADR-0019（宿主原生窗口先例与闸门范式）、ADR-0026（宿主原生组件的第二类先例）；`apps/cli/src/browser.rs`、`apps/cli/src/api/server.rs`（`/v1/browser/*`）、`apps/desktop/src/pip.rs`、`apps/desktop/src/bridge.rs`、`shared/ui/src/bridge.tsx`、`shared/ui/src/components/SidePanelTabs.tsx`、`shared/ui/src/components/Settings.tsx`；`shared/ui/COMPAT.md` C-62 / C-129 |
+| 文档编号 | ADR-0029 |
+| 状态 | 已采纳 |
+| 负责 | 浏览器工具接入、屏幕帧观察、画中画窗口与相关权限边界 |
+| 不负责 | 浏览器引擎自研、网页预览授权（ADR-0018/0019）及 MCP 通用策略（ADR-0012/0031） |
+| 上游 | ADR-0012、ADR-0018、ADR-0019、ADR-0026 |
+| 下游 | `apps/cli/src/browser.rs`、`apps/desktop/src/pip.rs`、设置页与 `shared/ui/COMPAT.md` C-62/C-129 |
 
 ## 背景
 
-任务执行中涉及浏览器操作时，用户看不到助理在浏览器里做什么。选型 [vercel-labs/agent-browser](https://github.com/vercel-labs/agent-browser)：Rust CLI + 守护进程走 CDP，多会话（`--session` / `AGENT_BROWSER_SESSION`），每个会话自带 WS 截屏流（base64 JPEG，`maxFps` 可控），官方 stdio MCP server（`agent-browser mcp`）。自研浏览器自动化（Playwright 封装、自管 CDP）工程面远大于收益，违反生态复用优先（铁律 10）。
+浏览器自动化期间，用户需要看到 Agent 正在操作的页面。自行维护 Playwright/CDP 封装会重复现成项目的会话管理和浏览器协议能力。agent-browser 提供 Rust CLI、CDP 会话、截图流及 MCP server，适合由 Pally 按普通外部工具方式接入。
 
 ## 决策
 
-### D1 浏览器操作 = agent-browser 的 MCP server（零自研）
+### 工具与审批
 
-用户在设置 → MCP 里一键写入（`McpSection` 的浏览器启用块，读 `GET /v1/browser/status` 判断装没装）：
+用户可在设置的 MCP 区域启用 `agent-browser mcp`。配置使用独立的 `pally` 会话；工具通过 `mcp__agent_browser__*` 进入 Registry，和其他 MCP 工具一样以 `mcp.call` 映射 R2、逐次审批，并经统一策略、幂等和审计路径。配置写入后需重启 `pally serve` 才会重新加载工具。官方 skill 是提示材料，不授予新工具或权限。
 
-```json
-{ "command": "agent-browser", "args": ["mcp"], "env": { "AGENT_BROWSER_SESSION": "pally" } }
-```
+### CLI 只观察并在本机保存帧
 
-工具以 `mcp__agent_browser__*` 进 Registry：与一切 MCP 工具同纪律——`mcp.call` **R2 逐次审批**（`policy::BASE_RULES`，不新增不放松）、幂等键、`tool_started/finished` 审计；模型经 `guarded_toolset` 自动拿到工具定义。agent-browser 官方 skill（`agent-browser skills get core`）放进 `~/.agents/skills` 即被现有目录技能机制注入 prompt（纯提示词，不授予工具）。MCP 工具集 OnceLock 进程内一次加载：写完配置要重启 `pally serve`。
+CLI 的观察进程枚举可用会话，连接 agent-browser 的本机截图流，将 JPEG 帧原子写入 `<data_dir>/browser-frames/`，每个会话最多保留最近 3 帧。会话列表端点只返回会话名、帧路径和版本等元数据，不经 API 传输帧字节。截图可能包含敏感页面内容，因此帧只保存在本机数据目录，不进入日志或审计正文。
 
-### D2 观察面只观察：会话发现 + 帧落盘（`apps/cli/src/browser.rs`）
+宿主轮询会话元数据，变化时向 UI 发送 `browserSessions` 事件；UI 直接将本地帧路径交给 NSH `<Image>` 显示。观察面优先采用合适的活跃会话；无会话时显示空状态，不伪造真画面。
 
-serve 启动挂观察任务：`session list` 枚举会话（不限 Pally 自己的会话）→ 逐会话 `stream status --json` 拿 WS 端口 → 连 `ws://127.0.0.1:<port>/?maxFps=2` → 帧 base64 解码后**原子写** `<data_dir>/browser-frames/<session>-<seq>.jpg`（每会话只留最新 3 张）。未安装 agent-browser 一切静默为空。注册表暴露为 `GET /v1/browser/sessions`（路径 + 序号元数据，**帧字节不过 API**）；`GET /v1/browser/status` 给设置页。帧是网页画面、可能含敏感页面：只落本机 data_dir，不进日志与审计正文（NFR-PRIV-1）。
+### 宿主画中画
 
-### D3 面板画面 = 真帧进 `<Image>`，桥上只有元数据
+macOS 宿主以原生浮窗和 `NSImageView` 展示已落盘的最新帧。窗口按模块的显示意图创建和关闭，每个活跃会话对应一个窗口；会话消失时关闭窗口。用户手动关闭后，UI 记录该会话，避免立即重新弹出。后台轮询只读取本地元数据和帧文件，UI 对窗口对象的更新留在主线程。
 
-NSH 平台 `<Image>` 支持绝对文件路径（nsh-core `image/loader.rs::resolve`），新文件名天然破缓存。宿主 1s 轮询 `/v1/browser/sessions`、变化才 emit `browserSessions`（小 JSON）；「本机」页 `AgentScreen` 的 `src` 接最新帧路径（优先 `pally` 会话），无会话回落 kit 组件的 FauxWindow 空态。不做降质帧过桥——那条路每帧 80–160 KB 打 QuickJS，收益为零。
+iOS 将同一组消息作为应用内原生浮层呈现，不声称是系统 AVPictureInPicture。模块本身不能与浏览器窗口交互。
 
-### D4 画中画 = 宿主 NSWindow + NSImageView（`apps/desktop/src/pip.rs`）
+### 安全边界
 
-面板开着且停在本机页 → 屏幕卡已可见，模块发空意图（全收起）；面板关着 / 展开被挤掉 / 停在资源页 → 发「想要的会话」全量意图（`browserPip {sessions}`），宿主 diff 现开浮窗逐个建/关。窗 = `Titled|Closable` + `NSFloatingWindowLevel` 置浮 + NSImageView 等比缩放（只缩不放）；每窗一个后台线程 1s 轮询会话表，`frame_rev` 变了才读帧文件、把**字节** dispatch 回主线程换图（`PIPS` 是主线程 thread_local，后台线程不碰窗对象）。会话消失 → 窗自动关；用户点关闭钮 → emit `browserPipClosed {name}`，模块记「手动关」不再自动弹（面板重新可见或会话重现即清账）。多会话 = 多窗。
+- 可下发模块不获得 `webview` 能力、不直连 loopback；`host-capabilities.json` 不因观察面修改。
+- 画中画只有图像显示，无点击或输入通道。
+- CLI/API 暴露的是本机绝对帧路径；消费方也仅是本机宿主与 NSH UI。
+- “何时显示浮窗”是 UI 展示意图；浏览器操作和授权仍经 CLI 及 MCP R2 闸门。
 
-### D5 边界（与铁律对齐）
+## 备选方案
 
-- 模块不获得 `webview`、不接触 loopback、`host-capabilities.json` 不变（`grant_tests` 依旧全绿）；画中画窗无任何输入通道（不能点进浏览器）。
-- 画中画的「何时弹」是**显示意图**（模块按自己可见性算），业务判定仍全在 CLI；宿主只做它擅长的开窗与渲染。
-- 帧文件经 API 暴露的是本机绝对路径——与 deliverables 的 path 同一先例；消费方（面板 / 浮窗）本来就在本机。
-- iOS：`browserPip` / `browserSessions` 已透传，画中画以应用内原生浮层呈现（不是系统 AVPictureInPicture）；帧图仍来自 CLI 落盘路径，模块不获 `webview` 能力。
+| 方案 | 不采用的原因 |
+| --- | --- |
+| 自研浏览器自动化与 CDP 管理 | 与成熟的 agent-browser 能力重复，维护面更大 |
+| 把每帧图像经桥发送到 QuickJS | 帧较大、增加脚本 VM 负担，没有比本地图片路径更好的收益 |
+| 直接把浏览器 WebView 嵌入模块 | 扩大模块能力面，破坏宿主与模块边界 |
+| 观察面直接读取审计正文 | 审计只保留参数哈希，不应为了截图而持久化敏感参数或网页内容 |
 
 ## 后果
 
-- 面板屏幕卡从 mock（FauxWindow）升级为可选真画面；「教它一个任务」录制接 CLI 的 `/v1/teach/start` / `stop`：只记起点，停止时把录制窗口内 `tool_started` 事件的工具名归纳成技能草稿，用户确认后经 `skills.save` 落盘，不自动建任务、不授予工具。
-- 观察面常驻一个轻轮询（有会话 1s、空转 3s）+ 每会话一条 WS 连接；未装 agent-browser 时成本为一个每 2s 失败一次的子进程探测。
-- `mcp.json` 的 agent-browser 配置与 CLI 重启耦合（D1）；设置文案已写明。
+- 面板中的屏幕卡可显示真实浏览器画面，画中画不依赖模块获得浏览器控制能力。
+- 有会话时会保留本机帧文件和 WebSocket 观察连接；未安装 agent-browser 时观察面保持空状态并告警/探测，不阻塞 CLI 启动。
+- MCP 配置变更需重启服务；设置界面应明确提示这一点。
+- 教学录制只归纳工具名称形成技能草稿，需用户确认后保存，不自动建任务或授予新权限。

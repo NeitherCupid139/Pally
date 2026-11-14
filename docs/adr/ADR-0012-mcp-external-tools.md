@@ -1,54 +1,39 @@
-# ADR-0012：以 MCP 作外部工具接入协议（仅 stdio 客户端，风险按 R2 兜底）
+# ADR-0012：MCP 外部工具必须经过 Pally 的统一执行与授权管线
 
 | 字段 | 值 |
 | --- | --- |
-| 编号 | ADR-0012 |
-| 状态 | 被 ADR-0031 取代（传输与协议面结论） |
-| 关联 | `AGENT_RUNTIME.md` §7（Tool Registry）、§7.6（外部工具：MCP）；`PERMISSIONS.md` §4（R2 语义）；`ARCHITECTURE.md` §3.2；`TECH_STACK.md` §1 |
+| 文档编号 | ADR-0012 |
+| 状态 | 部分取代：传输与 resources/prompts 能力由 ADR-0031 更新；客户端角色与安全约束仍有效 |
+| 负责 | Pally 作为 MCP client 接入外部工具时的信任、风险和执行边界 |
+| 不负责 | MCP server 的安装管理、工具自报风险可信度与协议传输细节（见 ADR-0031） |
+| 上游 | `AGENT_RUNTIME.md` §7、§7.6；`PERMISSIONS.md` §4；`ARCHITECTURE.md` §3.2 |
+| 下游 | `apps/cli/src/mcp/`、`Tool Registry` 与 `ToolExecutor`；ADR-0031 |
 
 ## 背景
 
-**要解决什么**：内建工具只有两类来源——`rpi-tools` 的内建工具，和硬编码连接器（`tools/mail.rs` 的 Apple Mail）。接一个新的外部集成得同时改 Rust 代码、`policy::BASE_RULES`、契约路由三处；用户没法自己接。
+逐个开发外部服务连接器需要同步改动 Rust 代码、策略映射和 API 契约，也限制用户接入现成工具。MCP 提供了通用的外部工具协议，但 MCP server 是不受 Pally 控制的程序；因此连接方式必须避免绕过策略、审批、幂等与审计。
 
-**为什么是 MCP**：它已是外部工具接入的事实标准（Claude Desktop / Cursor / VS Code 都有 server 生态），用户可以把现成的 server 直接接进来，宿主不必逐个写连接器。
-
-**与铁律的冲突点**：`AGENTS.md` 铁律 7 禁止「第二个 JavaScript 运行时」，而 MCP server 生态里大量是 `npx` 起的 Node 进程。判定口径：该条约束的是**业务 UI 内嵌的 JS 环境**（NSH（[nsh.dev](https://nsh.dev/)）的 QuickJS 是唯一一个；宿主为产物预览嵌入的原生 WKWebView 承载的是文档内容，不是业务运行时，见 ADR-0018）。MCP server 是用户自己安装、宿主只按配置 spawn 的**独立进程**，宿主不打包、不内置、不发布任何 server，因此不构成第二个内嵌运行时。
+MCP server 由用户配置并作为独立进程或远端服务连接。它不是嵌入 Pally 的业务 UI JavaScript 环境，不改变“NSH QuickJS 是唯一业务 UI JS 环境”的边界。
 
 ## 决策
 
-**只做客户端，只做 stdio，风险由策略兜底。**
+- Pally 只实现 **MCP client**，不发布 MCP server。传输方式及可消费的协议能力遵循 ADR-0031；该 ADR 取代了本文早先“仅 stdio”及“不消费 resources/prompts”的限制。
+- 所有 MCP 工具统一映射到 `mcp.call`，风险固定为 **R2**。不能因 server 声明只读或提供其他风险提示而降低等级；Pally 无法可信地判断外部工具的真实副作用。
+- 工具必须沿 `ToolRunner` → `GuardedRunner` → `Executor` 执行，使策略、幂等、审批与审计保持统一。禁止为 MCP 建立直通执行路径。
+- MCP server 按需懒加载；普通 CLI 操作不应为了列任务等动作启动全部外部 server。单个 server 故障只告警，不应阻止 Pally 启动。
+- 配置放在 `<data_dir>/mcp.json`，以 `mcpServers` 描述连接。配置缺失或解析失败时不启用 MCP，不改变其他功能的默认行为。MCP 工具名采用 `mcp__<server>__<tool>`，原始工具名保留用于调用协议。
 
-> 本 ADR 的「仅 stdio」「不做 `resources` / `prompts`」两条结论已被 [ADR-0031](ADR-0031-mcp-dual-transport-capabilities.md) 取代；只做 client、R2、唯一执行入口、懒加载等结论继续生效。
+## 备选方案
 
-| 决策项 | 选择 | 理由 |
-| --- | --- | --- |
-| 角色 | 只做 client | 宿主是被调用方；发布 server 会把「谁负责它的风险」搅乱 |
-| 传输 | 仅 stdio + 换行分隔 JSON-RPC（协议版本 `2024-11-05`） | 本地进程够用；HTTP/SSE 会引入远端鉴权与网络面，且要新依赖 |
-| 依赖 | 零新增 | 上面这点用 `serde_json` + `std::process` 就够 |
-| 协议面 | `initialize` / `notifications/initialized` / `tools/list` / `tools/call` | `resources` / `prompts` / `sampling` / roots 当前没有消费方，不做 |
-| 配置 | `<data_dir>/mcp.json`，键 `mcpServers` | 与 Claude / Cursor 同形，可整段拷贝；文件不存在或解析失败 = 不启用（默认零行为变化） |
-| 工具名 | `mcp__<server>__<tool>`（非 `[A-Za-z0-9]` 字符转 `_`；原始名保留在 `wire` 里供 `tools/call`） | provider 侧只接受 `[A-Za-z0-9_-]`，且要能反查 server。当前 `qualified()` 只做字符替换、不做长度截断 |
-| 策略动作 | 统一 `mcp.call` → **R2** | 宿主不知道外部工具到底干什么；不按 server 自报的 `readOnlyHint` 降级（那是把风险判给不可信输入） |
-| 执行路径 | 仍是 `ToolRunner` → `GuardedRunner` → `Executor` | 策略 / 幂等 / 审计一个都不能少（`AGENT_RUNTIME.md` §7.2 的唯一执行入口） |
-| 加载时机 | `Registry` 懒加载（`set_extern_source`），首次需要工具时才连 | `pally task list` 这类命令不该替用户起子进程；坏 server 只警告不影响其余 |
-
-## 备选与否决理由
-
-| 备选 | 不采纳理由 |
+| 方案 | 不采用的原因 |
 | --- | --- |
-| 同时做 MCP client 与 server | 发布 server 会把「谁负责它的风险」搅乱；宿主是被调用方 |
-| 支持 HTTP/SSE 传输 | 引入远端鉴权与网络面，且要新依赖；本地进程够用 |
-| 实现 `resources` / `prompts` / `sampling` / roots | 当前没有消费方；协议面越小越好维护 |
-| 按 server 自报的 `readOnlyHint` 降级风险 | 把风险判定交给不可信输入；宿主无法验证外部工具的实际行为 |
-| 启动时预连全部 server | 普通 CLI 命令会被子进程拖慢；坏 server 会影响启动 |
-| 为 MCP 工具开一条绕过 `Executor` 的直通路径 | 违反唯一执行入口（`AGENT_RUNTIME.md` §7.2）：策略 / 幂等 / 审计一个都不能少 |
+| Pally 同时承担 server 与 client | 扩大产品责任与安全面；Pally 的需求是调用用户工具 |
+| 按 server 自报的只读标记降低风险 | 无法验证外部程序是否遵守声明，会把授权判断交给不可信输入 |
+| MCP 绕过 Executor 直接执行 | 失去 Pally 统一策略、幂等和审计保护 |
+| 启动时连接所有 MCP server | 增加普通命令延迟，并让单个坏配置影响整体启动 |
 
 ## 后果
 
-**成立**：外部工具能被模型看到并按 `mcp__` 名字调用；`pally mcp list` 能在不跑模型的情况下验证连通性与工具清单；单个 server 起不来不影响宿主启动。
-
-**代价**：所有外部工具同 R2，只读的也要逐次审批——噪声换不漏判；请求串行（一个 server 同时只有一次调用）；单次请求 60s 超时后报错，不自动重试（未知结果不盲目重放，见 `AGENT_RUNTIME.md` §8 口径）。
-
-**安全闭环**：MCP 工具经 `GuardedRunner` 进入 `Executor`，模型发起的 MCP 工具调用自动停在 R2 审批闸门，任务转为 `waiting_approval`，待用户在终端（`pally approval grant`）或原生 UI 批准后由 `pending_exec` 接续执行。
-
-**不做**：MCP server 的安装 / 生命周期管理界面、每工具细粒度风险、远端传输、`resources` 与 `prompts`。
+- 外部工具可以被 Agent 发现和调用，但每次仍受到 R2 审批与统一执行管线约束。
+- 外部 server 不可用时，相关工具可能失败；该错误必须如实返回，不得伪装成功或盲目重试。
+- 传输、`resources`、`prompts` 与 `sampling` 的当前支持情况以 ADR-0031 为准；本文继续约束角色、风险与执行边界。

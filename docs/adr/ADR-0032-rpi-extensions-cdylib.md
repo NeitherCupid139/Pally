@@ -1,32 +1,74 @@
-# ADR-0032：rpi 生态扩展以 cdylib 插件加载
+# ADR-0032：`rpi` 生态扩展以 cdylib 安装和加载
 
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | ADR-0032 |
-| 状态 | 生效（取代 ADR-0006 中「生态扩展直接 rlib 引入」的接入方式） |
-| 负责 | `rpi-todo` / `rpi-goal` / `rpi-plan-mode` / `rpi-ask-user` / `rpi-subagents` / `rpi-websearch` / `rpi-webfetch` 的构建、安装、加载与策略映射 |
-| 不负责 | 产品级 / 商业插件边界（ADR-0014）、MCP 协议（ADR-0031） |
-| 上游 | `AGENT_RUNTIME.md` §5、§7；`ARCHITECTURE.md` §1.1；ADR-0006 |
-| 下游 | `apps/cli/src/loop/mod.rs`、`apps/cli/build.rs`、`apps/cli/src/builtin_plugins.rs`、`apps/cli/scripts/build-plugins.sh`、`apps/cli/src/cli/commands/plugins.rs`、`TECH_STACK.md` §1.1 |
+| 状态 | 已采纳；更新 ADR-0006 中官方扩展的接入方式 |
+| 负责 | 官方 `rpi` 扩展的构建、安装、加载、ABI 兼容与策略映射 |
+| 不负责 | Pally 产品级插件（ADR-0014）和 MCP 协议扩展（ADR-0031） |
+| 上游 | ADR-0006；`AGENT_RUNTIME.md` §5、§7 |
+| 下游 | `apps/cli/src/loop/`、`builtin_plugins.rs`、`scripts/build-plugins.sh`、`TECH_STACK.md` §1.1 |
 
 ## 背景
 
-ADR-0006 按「生态复用优先」直接以 rlib 引入 rpi 扩展 crate。实际这些 crate 的 `crate-type` 是 `["cdylib", "rlib"]`，工具语义依赖插件宿主的会话生命周期（事件分发、session 分支、取消、partial 结果），rlib 直连只拿到注册壳，拿不到完整行为；而且它们与 `rpi-extensions` 的 ABI 绑定，直接链接会把插件 ABI 混进核心依赖树。
+ADR-0006 曾计划直接以 Rust crate 引入官方生态扩展。实际扩展的工具行为依赖插件宿主的会话生命周期；直接链接只能得到注册外壳，不能得到完整事件、取消和部分结果语义，还会把插件 ABI 混入 CLI 的核心依赖树。
 
 ## 决策
 
-- 七个扩展只以 **cdylib** 形态安装到 `<data_dir>/plugins`，由 `rpi-extensions` 的 `load_session` 加载；插件 crate 不进 `apps/cli` 的依赖树。
-- **随包内嵌（macOS 发布版）**：`apps/cli/build.rs` 构建期调 `scripts/build-plugins.sh` 把七个 cdylib 建到 `OUT_DIR/plugins`（隔离 `CARGO_TARGET_DIR`，避免与父 cargo 争抢 workspace `target/` 锁），经 `include_bytes!` 编进 `pally` 二进制；运行时 `builtin_plugins::ensure` 在加载前按版本戳（平台 + 扩展名 + 各插件版本）解包到 `<data_dir>/plugins`，只覆盖这七个官方库、不动用户另装的产品插件 / MCP，开箱即用。`build.rs` 与桌面壳同模式，逃生口 `PALLY_PLUGINS_ALLOW_STUB=1` 显式跳过内嵌（空清单 + 构建期与运行时各告警一次，不静默降级）；CI 快路径 `PALLY_PLUGINS_DIR` 指向预构建目录。
-- 安装入口：源码环境也可 `pally plugins --install`（调用 `scripts/build-plugins.sh` 按 registry 源码构建并复制到数据目录）；脚本支持 `--dist` 与 `PALLY_OFFLINE=1`。加载在 `Runtime::open` 与 `pally plugins` 两处发生，安装后重启进程生效。
-- ABI：宿主 `rpi-extensions 0.7.1` 与插件 `rpi-plugin-sdk 0.3.20` 的 `RPI_PLUGIN_ABI_VERSION_UNIFIED` 同为 **4**；升级任一侧时必须整组复核。
-- 加载诊断接 tracing（ABI 不匹配 / 坏插件 / 未接的注册槽位不再静默）；单个插件失败只告警，不影响启动与其余插件。
-- 工具仍经 `wrap_builtin` → `Registry` → `Executor`（策略 / 幂等 / 审计一个不少）。策略映射：`todo` / `goal` / `plan_mode_*` / `ask_user` → `agent.state`（R1）；`websearch` / `webfetch` → `web.fetch`（R2，查询词 / URL 对外发送）；`delegate_task` → `agent.delegate`（R2，子 agent 可继续执行任意工具）。
-- `rpi-server` 不接入（当前产品没有流式服务端点），删除 `engine::server` 再导出；`rpi-mcp-adapter` 仍以库形态接入（ADR-0031）。
+### 构建与加载形态
+
+以下七个官方扩展以 cdylib 形式安装到 `<data_dir>/plugins`，由 `rpi-extensions` 的 session loader 加载，不进入 `apps/cli` 的直接依赖树：
+
+- `rpi-todo`
+- `rpi-goal`
+- `rpi-plan-mode`
+- `rpi-ask-user`
+- `rpi-subagents`
+- `rpi-websearch`
+- `rpi-webfetch`
+
+macOS 发布构建由 `apps/cli/build.rs` 调用 `scripts/build-plugins.sh`，构建后内嵌于 `OUT_DIR/plugins`，并由 `include_bytes!` 编入 `pally`。启动时 `builtin_plugins::ensure` 按平台、文件扩展名和插件版本戳解包这七个官方库；不覆盖用户另外安装的产品插件或 MCP 配置。源码环境可使用 `pally plugins --install` 构建安装；支持离线模式和发行版目录参数。安装或升级后需重启进程。
+
+`PALLY_PLUGINS_ALLOW_STUB=1` 是显式测试逃生口：跳过内嵌，使用空清单并输出警告，不得静默伪装成完整发布构建。CI 可通过 `PALLY_PLUGINS_DIR` 指向预构建目录。
+
+### ABI 与版本
+
+宿主 `rpi-extensions` 0.7.1 与插件 SDK `rpi-plugin-sdk` 0.3.20 的 `RPI_PLUGIN_ABI_VERSION_UNIFIED` 均为 4；升级任一端都要整体复核 ABI。
+
+| 扩展 | 版本 |
+| --- | --- |
+| `rpi-todo` | 0.3.1 |
+| `rpi-goal` | 0.2.1 |
+| `rpi-plan-mode` | 0.2.1 |
+| `rpi-ask-user` | 0.1.8 |
+| `rpi-subagents` | 0.1.11 |
+| `rpi-websearch`、`rpi-webfetch` | 0.1.7 |
+
+### 失败处理与策略
+
+插件加载诊断进入 tracing；ABI 不兼容、插件损坏或未接通的注册槽位必须可见。单个插件失败只告警，不阻止 CLI 启动或其他插件加载。
+
+所有插件工具仍先经 `wrap_builtin` 和 Registry，再走 Executor 的策略、幂等和审计：
+
+| 工具类别 | 策略动作 | 风险 |
+| --- | --- | --- |
+| todo、goal、plan mode、ask user | `agent.state` | R1 |
+| websearch、webfetch | `web.fetch` | R2；查询词或 URL 会发送到外部服务 |
+| `delegate_task` | `agent.delegate` | R2；子 Agent 可继续执行自己的工具 |
+
+不接入 `rpi-server`；当前没有对应流式服务端产品路径。`rpi-mcp-adapter` 仍按现有库形式集成。
+
+## 备选方案
+
+| 方案 | 不采用的原因 |
+| --- | --- |
+| 直接以 rlib 链接官方扩展 | 不能提供其所需的完整宿主生命周期语义，并把 ABI 引入核心依赖树 |
+| 自行重写官方扩展 | 重复实现已有生态能力，违背复用优先原则 |
+| 插件加载失败就让整个 CLI 拒绝启动 | 单个非核心插件故障不应影响任务运行和其他扩展 |
 
 ## 后果
 
-- 插件可独立升级、不再触发核心重编；坏插件不会把宿主锁在门外。
-- 启动时加载七个 cdylib（本机实测约 5–6 秒），失败只告警；安装/升级后需重启进程生效。
-- macOS 发布版已把七个 cdylib 内嵌进二进制，启动自动解包，用户无需手动安装；源码环境构建需 `cargo` 与插件源码缓存（或网络），无插件环境用 `PALLY_PLUGINS_ALLOW_STUB=1` 跳过内嵌。内嵌使二进制体积增大（七个 release cdylib），且 cdylib 平台相关——跨平台发行需按 target 各内嵌一份（当前仅 macOS 落地）。
-- **macOS 签名 caveat**：解包到数据目录的 cdylib 未签名。终端直跑 `pally` 不受 library validation 限制；若随签名的桌面壳（hardened runtime）以 sidecar 加载，需对解包产物补签名或放宽 library validation，否则 dlopen 可能被拒——此项留真机验收。
-- 插件工具的风险分级依赖 `tool_action` 映射；新增插件必须同步补映射与 `trace-rows` 展示名，否则落到默认 R1 且 UI 显示原始工具名。
+- 官方扩展可在不把每个 crate 加入核心依赖树的情况下使用完整插件行为。
+- macOS 发布版需构建并携带七个平台相关 cdylib，二进制体积与构建时间增加；其他平台需要各自的 target 产物。
+- 当前加载的 cdylib 解包到数据目录后未自动签名；若由 hardened-runtime 桌面壳以 sidecar 方式加载，需验证 library validation 是否允许，必要时为产物签名或调整加载策略。
+- 新插件必须同步更新风险动作映射与日志显示名称，不能依赖默认风险回退。

@@ -1,59 +1,68 @@
-# ADR-0033：主 Bot = 前台 Chat Agent + 后台 Agentic Agent
+# ADR-0033：主 Bot 由前台 Chat Agent 与后台 Agentic Agent 协作
 
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | ADR-0033 |
-| 状态 | 生效 |
-| 负责 | 双 Agent 组合的架构归属：前台 Chat Agent 的回合模型与触发、后台任务的「汇报」出口、Queue/Steering 两种消息模式、`chat_messages` 表与 `/v1/chat/*` 端点、`agent_steer` / `agent_cancel` 控制工具 |
-| 不负责 | 任务状态机与审批（`AGENT_RUNTIME.md` §4 / `PERMISSIONS.md`）、会话 JSONL 格式、`rpi` 隔离边界（ADR-0006 / ADR-0032）、桌面桥的传输细节（`apps/desktop/src/bridge.rs` 注释） |
-| 上游 | `PRD.md` §4.1–§4.2；`ARCHITECTURE.md` §1.1、§3.1；ADR-0002、ADR-0006、ADR-0022 |
-| 下游 | `AGENT_RUNTIME.md` §5.6；`API_SPEC.md` §5；`DATA_MODEL.md` §3（v25）；`PERMISSIONS.md` §4；`shared/ui/COMPAT.md` C-113；`apps/cli/src/runtime/chat.rs`、`apps/cli/src/tools/chat_control.rs` |
+| 状态 | 已采纳 |
+| 负责 | 双 Agent 的职责、对话回合、后台汇报、Queue/Steering 模式及 chat feed 契约 |
+| 不负责 | 任务状态机与审批、`rpi` 隔离边界、Session JSONL 格式和各宿主桥传输实现 |
+| 上游 | `PRD.md` §4.1–§4.2；ADR-0002、ADR-0006、ADR-0022 |
+| 下游 | `AGENT_RUNTIME.md` §5.6；`API_SPEC.md` §5；`DATA_MODEL.md` §3；`PERMISSIONS.md` §4 |
 
 ## 背景
 
-用户对主 Bot 的体感是「不跟手」：发消息后没有任何即时回应——回复要等任务结束写进 `tasks.result`，桌面壳 2s 轮询再拉一次详情才整段出现；任务忙时插话只能进内存队列（`pending_messages`），本轮结束前杳无音信；`steer_task` 只是给标题打 `[steer]` 标记，没有任何运行时行为。上游 `rpi_agent::Agent::steer()`（当前工具批次结束后注入）现成但零调用。
-
-对标 Muse / Grok Bot / Dots 的「跟手」体验：发一条消息，先立刻有回应，后台继续做事；期间可以随时插话，句句有回响。这不是 Steering 一个开关能做到的——需要「立刻回应」与「持续执行」由两个职责分离的 Agent 承担。
+原有主 Bot 只有后台任务执行：用户发送消息后，要等任务结束、结果落库并经宿主轮询才看到回复。任务忙时用户插话只进入内存队列，没有即时反馈；现有 steering 标记也没有真正注入运行中的 Agent。用户需要“先回应、后台继续工作”，并且能随时插话、每次都有回应。
 
 ## 决策
 
-- **主 Bot 由两个 Agent 组合而成**（对用户仍是同一个助理、同一份 Soul 人格）：
-  - **前台 Chat Agent**（`runtime/chat.rs`）：事件驱动的**短回合**，不常驻循环。触发三类：用户消息、后台汇报（含终态）、进度检查（Tick）。每回合读「最近对话 + Soul + 后台状态摘要（活跃任务 + 最近事件投影 + 排队消息）」跑一轮 `engine::run_continue`；assistant 消息落定即写 `chat_messages`（rpi 的 `MessageEnd` 先于工具执行，「先回复用户，再动工具」由此成立）。回复为 `[静默]` 或空不落库。对前台**永远 Steering**：新的用户消息取消该 bot 在途回合（含未完成的汇报回合），带全量历史重跑——被取消回合还没转达的汇报留在历史里，下一回合仍可用 `{{report}}` 展开。
-  - **后台 Agentic Agent**：现有 `run_task` / `continue_task` 管线**原样复用**（归类、排队、审批闸门、DAG、幂等全不动）。它永远不能直接回复用户：dual 任务的系统提示词追加「你的回复是给前台对话助理的汇报」段；每轮 `set_result` 时把回复经通知通道发给前台（`ChatNotice::Round`），前台决定转达方式——**原文转发**（回复里写 `{{report}}`，运行时展开为最新一条未转达的汇报原文，卡片围栏不经模型重写）、用自己的话转述、或静默。Chat 模型失败时确定性回落为汇报原文直达。非成功终态（failed / timed_out / cancelled / rejected）同样先落一条 `event` 行再触发汇报回合。
-- **消息双写、模式不同**：`POST /v1/chat/send` 把用户消息①落 `chat_messages`（user 行）、②双写后台（classify → 续跑 / 新建，忙则进 Queue）、③触发前台回合。后台侧维持 Queue 语义（`pending_messages`，本轮结束串行消费）；前台持有「把排队消息捞成 Steering」的权力：`agent_steer` 工具（任务级注册，包 `GuardedRunner` 过策略 / 幂等 / 审计，审计落在焦点任务上）把该任务排队中的消息经 `Runtime` 开出的 steering 通道注入 `Agent::steer()`——注入不成的消息**原样放回队列**，晋升只改时机、绝不丢消息；steering 泵收尾时关通道排空残留，agent 里没消费完的 steering 用 `continue_run` 消化完。
-- **进度检查（Tick）**：派发后每任务挂一个观察器，30s 起指数退避 ×2、最多 4 次，任务仍在跑且 `task_events` 有新增才触发前台回合（由前台决定说进展还是静默）。`[chat].tick_secs = 0` 关闭。
-- **前台模型档**：`[chat].model_profile` → 请求带来的助理钉扎 profile → 全局默认；显式档解析失败回落全局默认。想要「前台快、后台强」就在 config 里给前台指定轻量档。
-- **前台控制工具两个**：`agent_steer` → `task.steer`（R1 自动放行留审计）、`agent_cancel` → `task.cancel`（R1，仅用户明确叫停时用；终态与停在审批闸门的任务不受理）。先回复、再动工具。
-- **对话 feed 存储**：SQLite `chat_messages` 表（v25），`role ∈ user | assistant | event`；`seq` 单调递增作壳的拉取游标；`event` 行只进前台上下文不对外。端点：`POST /v1/chat/send`（响应带前台当场回复，等待上限 8s——壳 IPC 读超时 10s，桌面侧给 20s）、`GET /v1/chat/messages?after=`；`sync/latest` 响应追加 `chat_seq`，桥的探测游标改为 `event_id|chat_seq` 复合比对（对话消息不写 `task_events`，避免审计流被聊天打满，也让快照变化检测覆盖 feed）。
-- **桌面壳接线**：`chatSend` 命令 + `chatMessages` 事件 + 快照第 14 键 `chat`；模块删掉「任务结果回填 / 失败 system 消息」两支（转达职责移交前台），排队条与审批卡联动保留（COMPAT C-113）。iOS 不动，继续走 `/v1/task/chat`（契约只增不改，`dispatch_chat` 与旧路径共用同一套归类 / 排队 / 审批）。
+对用户仍呈现一个 Bot、同一份 Soul 人格；内部拆成前台对话 Agent 与后台任务 Agent。
 
-双 Agent 时序（唯一图源，其余文档只链接到这里）：
+### 前台 Chat Agent
 
-```
+前台以事件触发短回合，不是常驻的无限循环。触发来源包括用户消息、后台进度或终态汇报，以及进度检查 Tick。每回合读取近期对话、Soul、活跃任务摘要、最近事件投影与排队消息，然后运行一轮模型。
+
+Assistant 文本在 `MessageEnd` 后写入 `chat_messages` 并随本次 `chat/send` 返回；`[静默]` 或空回复不入库。新的用户消息会取消该 Bot 正在运行的前台回合，并携带完整历史重新运行。尚未转达的后台汇报仍保留在上下文，可由 `{{report}}` 引用。
+
+### 后台 Agentic Agent
+
+后台复用现有 `run_task` 与 `continue_task` 管线，分类、排队、审批、DAG 和幂等规则不变。双 Agent 任务的后台回复只作为给前台的汇报，不直接成为用户聊天回复。每轮结果通过 `ChatNotice::Round` 通知前台；非成功终态也先记录事件，再触发前台回合。前台可以引用 `{{report}}` 原文、用自己的话转述或保持静默；原文转交时卡片围栏不经过模型改写。前台模型失败时，系统确定性回退为原始汇报内容。
+
+### Queue 与 Steering
+
+每条 `POST /v1/chat/send` 同时写入聊天 user 行、分派或排队后台任务，并触发前台回复。后台任务保持 Queue 语义：忙碌时消息进入 `pending_messages`，本轮结束后按序消费。前台 Agent 可调用 `agent_steer`，把指定任务的排队消息提升为 `Agent::steer()` 输入；注入失败时原消息放回队列，不能丢失。`agent_cancel` 用于用户明确要求停止任务时取消执行。两个控制工具都经 Registry、策略、幂等与审计；当前动作映射为 R1 并留审计，终态或停在审批闸门的任务不可取消。
+
+### Tick、模型与持久化
+
+- 任务派发后启动进度观察：首次 30 秒，之后指数退避最多 4 次；只有任务仍运行且 `task_events` 有新增时才触发前台回合。`[chat].tick_secs = 0` 可关闭。
+- 前台模型按 `[chat].model_profile`、请求绑定 profile、全局默认的顺序选择；显式 profile 无法解析时回退到全局默认。
+- SQLite `chat_messages` 以单调 `seq` 作为拉取游标，角色为 `user`、`assistant` 或 `event`。`event` 只进入前台上下文，不展示给用户，也不挤占任务审计流。
+- `POST /v1/chat/send` 返回前台即时回复，`GET /v1/chat/messages?after=` 拉取增量；同步快照增加 `chat_seq`，使宿主能同时发现任务事件和聊天变化。
+- 桌面通过 `chatSend` 命令、`chatMessages` 事件及 `chat` 快照连接新 feed。iOS 仍使用 `/v1/task/chat`；旧接口与新入口共用任务分类、排队与审批管线。
+
+## 处理时序
+
+```text
 用户消息
-  │ POST /v1/chat/send
-  ├─① chat_messages(user)                    ← Chat Agent 的上下文（壳不渲染 user 行）
-  ├─② classify → continue_task / run_task    ← 后台：忙则排队（Queue）；审批闸门照旧
-  │     │ 每轮 set_result ──ChatNotice::Round──▶ event 行 + 前台回合
-  │     │ 终态(失败类)  ──ChatNotice::Terminal─▶ event 行 + 前台回合
-  │     └─ Tick 观察器（30s×2ⁿ，≤4 次）──────▶ 前台回合（可静默）
-  └─③ 前台回合（User 触发）──▶ chat_messages(assistant) ──▶ 随响应立即返回
-        ├─ agent_steer：排队消息 → Agent::steer()（当前工具批次后注入）
-        └─ agent_cancel：信号中止 + 转 cancelled
+  ├─ 写入 chat_messages(user)
+  ├─ 分派后台任务或排队
+  └─ 触发前台短回合 → 写入并立即返回 assistant 回复
+       ├─ agent_steer：将排队消息提升到运行中的任务
+       ├─ agent_cancel：按用户明确意图取消任务
+       └─ 后台轮次/终态/Tick → event 行 → 再触发前台汇报回合
 ```
 
-## 备选与否决理由
+## 备选方案
 
-- **任务结果原文直达、前台只管寒暄**：最省最快，但违背「后台 Agent 永不直接回复用户」的组合原则——前台无法在汇报前后补充上下文，插话的「句句有回响」也断在汇报处。否决。
-- **汇报一律由前台重写**：人设最统一，但长回答二次生成更慢更贵，结构化围栏有被改坏的风险。改为「前台可选 `{{report}}` 原文转发」，把成本和风险都变成可选路径。
-- **前台做成常驻 Agent 循环（长驻进程内会话）**：与现有「任务跑完即弃、无跨任务会话」的运行时事实冲突，且常驻循环里的阻塞等待会让「对前台永远 Steering」变成打断长生成的复杂活。改为事件驱动短回合：steering 语义退化为「取消在途回合、带全量历史重跑」，简单且无状态残留。
-- **`{{report}}` 之外再给后台一个中途主动汇报工具**：Tick + 事件投影已覆盖「过程可见」，中途汇报留待有真实需求再加（见后果）。
+| 方案 | 不采用的原因 |
+| --- | --- |
+| 后台结果直接显示，前台只负责寒暄 | 用户插话无法在汇报前后获得完整对话回应，前台也不能整理上下文 |
+| 每条后台回复都由前台重写 | 增加延迟与模型成本，还可能改坏结构化围栏；原文直转应保持可选 |
+| 让前台成为常驻循环 | 引入长期会话状态与复杂中断语义；事件驱动短回合更容易恢复和审计 |
+| 另给后台中途汇报工具 | Tick 与事件摘要已覆盖当前进度需求，额外工具会增加新交互面 |
 
 ## 后果
 
-- 发消息先有即时回应（前台短回合，通常是单次模型调用）；插话必有回应且可即时改道后台执行。
-- 每条用户消息的模型成本从 1 次变为「后台 + 前台」两次调用级别；后台闲聊轮次以 `[无需汇报]` 静默；Tick 至多 4 次。成本基线口径仍以 `usage_records` 实测为准，不在此承诺数值。
-- 首条回复随 `chat/send` 响应即达；后续回复仍走 2s 轮询（流式 / SSE 不在本决策内）。
-- 任务结果回填路径从桌面上移除后，非对话端点（iOS `/v1/task/chat`）创建的同前缀任务不再镜像进桌面会话。
-- 前台控制工具是模型发起的任务控制面操作：R1 自动放行但逐条审计（落在目标任务的事件流里），策略映射缺失会落默认 R1 并停审批——新增同族工具必须同步 `tool_action`。
-- faux 离线（`--offline`）下前台回复即 faux 文本，链路可离线冒烟；steering 晋升的真实链路（模型主动调 `agent_steer`）需真模型人工验收。
+- 用户消息先得到前台回复，后台工作仍沿用已有安全状态机；新的插话可改变后台执行时机。
+- 一条消息可能触发前台和后台两次模型调用；Tick 最多触发 4 次。成本以 `usage_records` 实测，不作固定承诺。
+- 首次回复随 `chat/send` 返回；之后的更新由现有轮询机制发现，不包含流式/SSE 承诺。
+- 前台控制工具属于任务控制面，必须同步维护 `tool_action` 映射和审计展示名称。

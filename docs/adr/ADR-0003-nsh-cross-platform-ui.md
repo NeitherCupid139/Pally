@@ -1,84 +1,55 @@
-# ADR-0003：UI 层采用 Native Shell (NSH)，不自建跨端 UI 框架
+# ADR-0003：UI 使用 NSH，不自建跨端框架
 
 | 字段 | 值 |
 | --- | --- |
-| 编号 | ADR-0003 |
-| 状态 | 被 ADR-0018 取代（「NSH 是唯一 UI 运行时」结论部分）；平台清单被 ADR-0038 取代（移除 GPUI，收敛为六端）；其余结论继续有效 |
-| 关联 | `PRD.md` §0-3、§3；`ARCHITECTURE.md` §2；ADR-0011（NSH 版本锁定）、ADR-0007（首方模块打包）、ADR-0018（宿主侧产物预览）、ADR-0038（平台清单） |
+| 文档编号 | ADR-0003 |
+| 状态 | 部分取代：UI 运行时边界由 ADR-0018 修正；目标平台清单由 ADR-0038 取代；其余结论仍有效 |
+| 负责 | 主业务 UI 的跨端运行时、模块沙箱与能力授予原则 |
+| 不负责 | 各端当前交付状态、首方与第三方模块的打包差异、宿主原生预览和富媒体实现 |
+| 上游 | `PRD.md` §0、§3 |
+| 下游 | `ARCHITECTURE.md` §2；ADR-0007、ADR-0011、ADR-0018、ADR-0038 |
 
-> **NSH 指 [nsh.dev](https://nsh.dev/) 的 Native Shell**，不是「共享 UI 层」的泛称。
->
-> **平台清单已由 ADR-0038 取代**：目标端为 macOS / iOS / Android / Windows / Linux / Web，GPUI 移出范围。
-> 本文其余结论（签名下发、QuickJS 沙箱、能力授予）继续有效。
+NSH 指 [nsh.dev](https://nsh.dev/) 的 Native Shell。平台目标清单以 ADR-0038 为准；本文仅记录 UI 技术路线与安全边界。
 
 ## 背景
 
-产品要在 iOS / Android / macOS / Windows / Linux / GPUI / Web 七个平台交付同一套交互，
-并且要能**在发布后继续下发 UI**（AI 生成的界面、按需新增的界面）。
-平台能力（通知、后台、推送、文件权限、生物识别）又必须由宿主原生实现。
-
-候选路线有四类：壳方案（Tauri/Electron）、跨端框架（React Native/Flutter）、自建共享 UI 层、使用 NSH。
+Pally 需要在多个平台复用主界面，同时保留通知、后台运行、文件访问、生物识别等原生能力。自研共享 UI 框架会重复建设布局、渲染、沙箱和模块分发机制；完全依赖 Web 技术又会增加第二套业务运行时，并模糊平台能力的责任边界。
 
 ## 决策
 
-采用 **NSH（Native Shell）** 作为主 UI 运行时（原「唯一 UI 运行时」结论已被 ADR-0018 取代，见下）。
+采用 NSH 作为主业务 UI 运行时。TSX 模块由 NSH 的 Rust runtime 执行，使用各平台的原生控件；宿主负责提供平台能力，`apps/cli` 仍是任务、权限和持久化的唯一业务层。
 
-> **本 ADR 的「唯一」结论部分已被 ADR-0018 取代**：NSH 仍是主 UI 与唯一**业务** JS 环境，
-> 但产物预览由宿主原生 WKWebView 承担（宿主侧行为，不进入模块的能力授予面）。
-> 本 ADR 其余结论（签名下发、QuickJS 沙箱、能力授予）继续有效。
+### 模块与宿主的职责
 
-### 它是什么（决定我们怎么用它）
-
-- TSX 模块 + Rust runtime，布局用 Taffy，绘制走各平台**原生控件**
-  （`UIView` / `android.view.View` / `NSView` / `Direct2D` / `GtkWidget` / GPUI / HTML）。
-- 每 view 一个 QuickJS VM，能拿到的只有宿主 `grantCapabilities` 授予的能力。
-  能力检查是「声明 ∩ 授予」：模块在 `nsh.json` 声明的 `capabilities` 与宿主授予的 JSON 两者都必须放行
-  （`nsh-core` 的 `Access::each`）。
-- 模块以 Ed25519 签名的 `.nshpkg` 下发，设备端验签 + 吊销检查 + 回滚保护。
-- 宿主通过 `NshAppView`(iOS) / `NshView`(Android) / `AppView`(桌面) / `createPlayer`(Web) 嵌入。
-
-### 分工线（关键）
-
-| 事项 | 归属 |
+| 工作 | 归属 |
 | --- | --- |
-| 页面、组件、交互、signals、Tailwind 类 | NSH TSX 模块（我方） |
-| 布局/渲染/reactive graph/沙箱 | NSH runtime（上游） |
-| 通知、推送、后台唤醒、文件、生物识别、Keychain | 宿主原生（我方 Adapter） |
-| 任务状态机、策略、审批、存储 | `pally` CLI（Rust，非 UI 进程） |
+| 页面、组件、交互与 UI 状态 | NSH TSX 模块 |
+| 布局、渲染、响应式图和 QuickJS 沙箱 | NSH runtime |
+| 通知、推送、后台唤醒、文件与生物识别 | 宿主原生适配层 |
+| 任务状态、策略、审批与存储 | `pally` CLI（Rust） |
 
-NSH **不提供**系统通知、推送、安全存储、生物识别。这四项必须由宿主实现，
-否则 R3 审批失去可信路径。
+每个 view 使用独立 QuickJS VM；模块可用能力必须同时受到模块声明和宿主 grant 限制，即“声明 ∩ 授予”。第三方模块以 Ed25519 签名包分发，设备端验证签名、吊销状态与版本回滚；首方模块的打包方式另见 ADR-0007。
 
 ### 安全约束
 
-1. 密钥 / 支付界面由**宿主原生组件**渲染，不以可下发模块形式交付。审批的确认交互已由
-   [ADR-0035](ADR-0035-approval-in-app-kit-dialog.md) 取代：应用内 Kit 弹窗采集决定，
-   风险 / 放行 / 哈希复核 / 状态转移仍在 CLI。
-2. `approval.*` / `grant.*` / `device.*` 三个高危接口**不可授予**任何可下发模块
-   （`approval.*` 由模块经宿主桥提交意图，不直接调用）。
-   当前实现三重不可达：grant 不含 loopback 网络（模块连不到本地 IPC）+ 这些端点要求 `x-pally-native: 1` 头
-   （`NativeOnly` 提取器，`apps/cli/src/api/server.rs`）+ 契约标注。
-3. 能力默认最小集，且可回收：主窗口模块的 grant 以 `shared/host-capabilities.json` 为两端唯一真源
-   （desktop 用 `include_str!` 编译进二进制，iOS 由 `scripts/sync.sh` 拷进资源）。
-   当前实现是**每个宿主窗口在加载前授予一次**（macOS 的 `Policy::granted`、iOS 的 `grantCapabilities`），
-   「按屏授予并回收」尚未实现；各窗口实际用的 grant 见 ADR-0007 的加载路径表。
-4. 吊销状态在设备端检查；离线过期策略必须显式定义（不允许「永久信任」）。
-   当前策略：吊销清单随包内置，只接受更新的序列号；序列回退或签名根不符一律拒绝。
+- `webview` 不授予可下发模块。产物预览由宿主原生 WKWebView 承担，属于 ADR-0018 的宿主行为，不构成模块能力。
+- `grant.*`、`device.*` 与密钥相关能力不授予模块。审批交互由应用内 Kit 弹窗采集的例外及其边界，按 ADR-0035 执行；CLI 仍独占风险判定、放行、哈希复核和状态转移。
+- 主窗口 grant 以 `shared/host-capabilities.json` 为真源。当前授予范围按宿主加载路径应用；不能把尚未实现的“按屏授予并回收”表述成已实现能力。
+- 模块签名包需检查吊销状态并拒绝签名根不匹配或版本序列回退；离线策略不得默认为永久信任。
 
-## 备选与否决理由
+目标平台为 macOS、iOS、Android、Windows、Linux 和 Web；GPUI 不在交付范围内，详见 ADR-0038。仓库当前有 macOS 与 iOS 宿主壳，其余平台尚未接入。
 
-| 方案 | 否决原因 |
+## 备选方案
+
+| 方案 | 不采用的原因 |
 | --- | --- |
-| Tauri | 桌面侧用系统 WebView 渲染，与 NSH 原生控件路线重叠，并引入第二个运行时 |
-| Electron | 自带 Chromium，体积/内存不适合作为常驻客户端 |
-| React Native | 另一套渲染映射，与 NSH 的模块化/沙箱/签名机制不兼容，且盖不到 GPUI |
-| 自建共享 UI 层 + 自研签名下发 | 等于重做 NSH 的签名、沙箱、能力授权与七端后端，成本远大于收益 |
+| Tauri 或 Electron | 引入独立 Web UI 运行时，和 NSH 的控件渲染路线重叠；Electron 还会额外携带 Chromium |
+| React Native 或 Flutter | 再增加一套控件映射与模块机制，无法直接复用 NSH 模块体系 |
+| 自研跨端 UI 与签名下发 | 需要自行维护渲染、沙箱、能力授权、签名和吊销机制，成本高于收益 |
 
 ## 后果
 
-- **正面**：七端一套 TSX；原生控件带来真实的无障碍与输入；签名/沙箱/能力白名单/吊销**不用自研**。
-- **负面**：绑定上游项目节奏（版本严格锁定见 ADR-0011）；`shared/ui/` 不能用 `react`/`react-dom`。
-- **现状**：只有 macOS（`apps/desktop`）与 iOS（`apps/mobile`）两个壳存在；Android / Windows / Linux / GPUI / Web 无壳目录，
-  一律标注「不支持」（`MATRIX.md` §3）。
-- **风险**：NSH 的成熟度与长期维护。缓解：模块以 TSX 为主、平台相关代码集中在 Adapter，
-  TSX 层代码本身可迁移（signals + 元素树与 React 心智接近）。
+- 一份 TSX 主界面可供已接入及未来宿主复用；平台原生能力仍由宿主显式适配。
+- 产品依赖 NSH 上游节奏，因此版本须按 ADR-0011 严格锁定并整体升级。
+- `shared/ui` 不能把 `react`、`react-dom` 或浏览器 DOM 当作运行时依赖。
+- 宿主原生 WKWebView 仅用于经 ADR 明确界定的预览或富媒体场景；它不改变“NSH 是唯一业务 UI JavaScript 环境”的原则。

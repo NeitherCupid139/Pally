@@ -1,28 +1,37 @@
-# ADR-0028：桌面应用更新走 Sparkle 2
+# ADR-0028：macOS 桌面应用更新使用 Sparkle 2
 
 | 字段 | 值 |
 | --- | --- |
-| 编号 | ADR-0028 |
+| 文档编号 | ADR-0028 |
 | 状态 | 已采纳 |
-| 关联 | `TECH_STACK.md` §2；`DEPLOYMENT.md` §4.2；`apps/desktop/scripts/fetch-sparkle.sh`；`apps/desktop/scripts/release.sh` |
+| 负责 | macOS `.app` 的更新框架、发布包验证与更新元数据 |
+| 不负责 | NSH 模块签名分发（ADR-0007）及 iOS/其他平台更新器 |
+| 上游 | `TECH_STACK.md` §2 |
+| 下游 | `DEPLOYMENT.md` §4.2；`apps/desktop/scripts/fetch-sparkle.sh`、`release.sh` |
 
 ## 背景
 
-macOS 桌面壳目前只能手动替换 `.app`。自研更新器要自己处理下载、EdDSA 验签、原子替换、失败回滚、权限提升、Gatekeeper 与公证，任何一处做错都比「没有更新」更危险。
-
-Sparkle 2 是 macOS 的事实标准更新框架：appcast + EdDSA 签名 + 原子替换 + 内置 UI/回滚。仓库已有「复用优先」铁律（`ARCHITECTURE.md` §0）。
+桌面应用若自行处理下载、签名验证、原子替换、失败回滚、权限提升与 Gatekeeper 集成，会自行承担一条高风险的更新链。更新失败或签名校验错误可能损坏安装或导致恶意包执行。
 
 ## 决策
 
-1. **使用 Sparkle 2**，不引入第二套更新协议、不写自研替换逻辑。
-2. `Sparkle.framework` 由 `apps/desktop/scripts/fetch-sparkle.sh` 下载固定版本并校验 SHA256；`vendor/` 不入库。
-3. `build.rs` 仅在 `vendor/Sparkle.framework` 存在时链接 framework 并写 `@executable_path/../Frameworks` rpath；没有 vendor 的开发构建仍可编译，更新菜单提示未编入。
-4. `make-app.sh` 把 framework 放进 `Contents/Frameworks`；Info.plist 写 `SUFeedURL`、`SUPublicEDKey`、`SUEnableAutomaticChecks`、`SUScheduledCheckInterval`（值来自发布环境变量）。
-5. `scripts/release.sh` 负责构建、签名、公证、zip、`sign_update` 与 appcast 生成；EdDSA 私钥不进仓库。
-6. 更新包必须经 HTTPS 分发；appcast 的 `sparkle:edSignature` 是唯一信任根；版本/build 单调递增。
+- macOS 桌面更新采用 Sparkle 2；不自研替换器，也不另建更新协议。
+- 发布脚本下载固定版本的 `Sparkle.framework` 并校验 SHA-256；下载产物保存在 `vendor/`，不提交到仓库。
+- 构建只在框架文件存在时链接 Sparkle 并设置 Frameworks rpath。无 Sparkle 的开发构建仍可编译，但应明确显示更新功能未编入。
+- `.app` 打包时将框架放入 `Contents/Frameworks`，并通过发布环境配置 appcast feed、EdDSA 公钥与自动检查选项。
+- 发布流程负责构建、代码签名、公证、归档、`sign_update` 签名和 appcast 生成；EdDSA 私钥不得进入仓库。
+- 更新包通过 HTTPS 分发；appcast 的 `sparkle:edSignature` 用于验证更新包，版本与 build 编号必须单调递增。
+
+## 备选方案
+
+| 方案 | 不采用的原因 |
+| --- | --- |
+| 自研更新器 | 需要自己正确处理签名、原子替换、回滚和系统安全策略，风险与维护成本过高 |
+| 使用其他更新协议并与 Sparkle 并行 | 增加第二套发布链与用户行为，不带来必要收益 |
 
 ## 后果
 
-- **正面**：更新链复用成熟实现；失败回滚、授权、替换由 Sparkle 负责；仓库只维护发布脚本与配置。
-- **负面**：发布需要 Apple Developer ID 证书与公证凭据；`Sparkle.framework` 是二进制依赖，必须固定版本并校验；没有证书的本地构建只能验证「菜单/框架接线」，不能宣称自动更新已验收。
-- **边界**：Sparkle 只更新桌面 `.app`；`.nshpkg` 模块下发仍走 ADR-0007 的签名链，两者互不替代。
+- 下载、验签、替换和失败恢复复用成熟的 macOS 更新框架。
+- 正式发布需要 Apple Developer ID、公证凭据及受保护的 EdDSA 签名密钥。
+- 未编入 Sparkle 的本地构建不能作为自动更新已通过验收的证据。
+- Sparkle 只更新桌面 `.app`；第三方 `.nshpkg` 仍使用 ADR-0007 的独立签名与吊销流程。

@@ -1,57 +1,54 @@
-# ADR-0016：仓库转闭源 + 支付通道定 Dodo Payments
+# ADR-0016：仓库闭源，支付通道采用 Dodo Payments
 
 | 字段 | 值 |
 | --- | --- |
-| 编号 | ADR-0016 |
-| 状态 | 生效（2026-11-05） |
-| 取代 | `ADR-0014` 的「开源核心 + 零收费代码」约束（插件机制保留为通用扩展点） |
-| 关联 | `ROADMAP.md` P1.7 / P1.8 / P1.11；`apps/server/src/billing.ts`；`PERMISSIONS.md` §13（插件机制不变量仍适用） |
+| 文档编号 | ADR-0016 |
+| 状态 | 已采纳 |
+| 负责 | 仓库可见性前提、商业代码归属、支付服务与 CLI 动钱边界 |
+| 不负责 | Better Auth 登录身份本身（ADR-0015、ADR-0017）及插件系统的一般安全不变量 |
+| 上游 | 产品决策；ADR-0014 |
+| 下游 | `apps/server/src/billing.ts`、`ROADMAP.md` P1.7/P1.8/P1.11、`PERMISSIONS.md` §13 |
 
 ## 背景
 
-ADR-0014（2026-11-02）以「产品要开源」为前提，把计费/配额/订阅/Managed 隔离进私有插件仓库
-`pally-pro`。2026-11-05 人工拍板两件事：**① 仓库不再开源**——开源核心的前提消失，隔离的
-理由随之消失；**② 支付通道选 Dodo Payments**——收费清单 D5 的通道项闭合。
+ADR-0014 曾以“开源产品”为前提，将计费、配额与托管能力隔离到私有插件仓库。产品决定改为闭源后，这项隔离前提不再成立；同时需要明确托管收银台、付款回调和权益判定由谁负责。
 
 ## 决策
 
-| 决策项 | 选择 | 理由 |
-| --- | --- | --- |
-| 仓库可见性 | 闭源（人工在 GitHub 侧改 private；仓库内文档撤「开源」承诺表述） | 人工决策 |
-| 商业代码位置 | 可入主仓：`apps/server`（Hono）承载收银跳转 / webhook / 权益存储，D1 承载订单与权益 | 不再需要为隔离而绕插件 |
-| 支付通道 | **Dodo Payments**（MoR）：托管收银台（dashboard 静态 Payment Link）+ Standard Webhooks 回传 | 送到付款页的既定形态；Dodo 兼容 Better Auth 生态；个人/小团队开通门槛低 |
-| 身份对齐 | 权益按 Dodo 客户邮箱对齐 Better Auth 的 `user.email`（同邮箱 = 同一人） | 最小实现；不用额外绑定流程 |
-| CLI 边界 | **不变**：`apps/cli` 永不碰任何动钱端点，只消费权益做配额判定 | Agent 安全不变量与 ADR-0014 这一半无关 |
-| 插件机制 | 保留为**通用扩展点**（用量汇 / 准入 / 端点 / 开关），不再是商业能力的强制边界 | 机制本身成立，`API_VERSION` 不变量不变 |
+| 决策项 | 选择 |
+| --- | --- |
+| 仓库可见性 | 闭源；仓库访问设置由代码托管平台管理 |
+| 商业代码 | 可进入主仓；账户与计费服务由 `apps/server` 承载，D1 保存订单和权益元数据 |
+| 支付渠道 | Dodo Payments，使用托管收银台与 Standard Webhooks |
+| 账户对齐 | Dodo 付款邮箱与 Better Auth `user.email` 一致时，将权益关联到该账户 |
+| CLI 边界 | `apps/cli` 不调用创建收费或扣款的端点，只读取权益并据此执行配额判定 |
+| 插件机制 | 作为通用扩展点保留，但不再是商业代码必须离开主仓的边界 |
 
-## 落点
+### 服务端与 CLI 的责任
 
-- `apps/server/src/billing.ts`：`GET /api/billing/checkout`（302 → Dodo 托管收银台，
-  未配置 fail closed）、`POST /api/billing/webhook`（Standard Webhooks 验签：三头 +
-  `{id}.{timestamp}.{rawBody}` HMAC-SHA256 + `whsec_` 解码 + 5 分钟防重放 + `webhook-id`
-  幂等）、`GET /api/billing/entitlements`（Better Auth Bearer 会话鉴权，email 只从会话取，
-  CLI 配额判定的数据源）。
-- `apps/cli/src/plugin/mod.rs` 的 `entitlement` 闸门：只拒不放，Free 档按 24 小时任务数收紧；
-  `GET /v1/billing/checkout` 只回托管页的 https 跳转地址（不跟随重定向、不代收），打开外链由宿主做。
-- D1：`billing_orders`（`webhook_id` 主键幂等）+ `billing_entitlements`（email 主键）。
-- 配置：`DODO_CHECKOUT_URL` / `DODO_PLAN` 走 wrangler vars；`DODO_WEBHOOK_SECRET` 走
-  `wrangler secret put`。事件白名单：`payment.succeeded` / `subscription.active` → active，
-  `subscription.canceled` / `subscription.expired` → canceled，其余只记订单。
+- `GET /api/billing/checkout` 返回到 Dodo 托管收银台的 HTTPS 跳转；服务未配置时 fail closed。
+- `POST /api/billing/webhook` 验证 Standard Webhooks 签名，使用原始请求体、时间戳与 webhook ID 做签名校验和防重放，并以 `webhook-id` 幂等处理。
+- `GET /api/billing/entitlements` 以 Better Auth Bearer 会话鉴权；邮箱只从已验证会话读取，不接受客户端任意指定的邮箱。
+- D1 的 `billing_orders` 以 webhook ID 去重，`billing_entitlements` 保存权益。只接受明确列入的付款与订阅事件更新权益；其他事件只记录，不触发权益变更。
+- CLI 的权益闸门只可收紧权限。查询失败或未登录时，在线权益按 Free 档处理；离线本地运行不因远端查询失败而被锁定。打开收银台后清除权益缓存，以便重新读取付款结果。
+- CLI 可请求托管结账页地址并交由宿主打开，但不得代用户收款、提交付款或直接调用支付 API。
+
+## 当前部署依赖
+
+服务端通过 `DODO_CHECKOUT_URL`、`DODO_PLAN` 等配置选择结账页与计划；Webhook 密钥只存于部署平台的 secret 配置。真实商户账户、产品/付款链接、密钥配置和端到端真实支付联调仍须由具备商户账号的人员完成，不将其描述为已验证功能。
+
+## 备选方案
+
+| 方案 | 不采用的原因 |
+| --- | --- |
+| 继续以开源核心和私有插件隔离商业代码 | 仓库可见性已改变，隔离不再解决原有问题 |
+| 选择其他支付渠道 | 支付渠道已由产品决策定为 Dodo Payments，不在本 ADR 中重新比较 |
+| 由 Agent/CLI 直接调用付款端点 | 扩大 Agent 的动钱权限；CLI 只消费权益，不发起扣款 |
+| 用客户端邮箱或功能开关决定权益 | 客户端可被修改；权益必须来自已鉴权的服务端事实 |
 
 ## 后果
 
-**成立**：支付闭环不依赖任何私有仓库；D1 即权益真源；通道凭证只在 Cloudflare 侧。
-
-**代价**：邮箱对齐意味着用户必须用同一邮箱注册与付款（付错邮箱要人工对账）；
-权益查询必须有有效会话，无会话或查询失败时 CLI 按 Free 收紧（离线本地路径不设限）；
-权益缓存 5 分钟，打开收银台会清缓存以便付款后重新读取。
-**未完成**：Dodo 商户账户 / 产品与 Payment Link 创建、`wrangler secret put`、真实支付
-联调——需要账号凭据，人工步骤。
-
-## 备选与否决理由
-
-| 备选 | 不采纳理由 |
-| --- | --- |
-| 保持开源 + 插件隔离（ADR-0014 原样） | 前提（开源）被人工推翻 |
-| Stripe / Paddle | 通道决策权在人工，已定 Dodo；不重开 |
-| agent 直接调用 Dodo API 动钱 | 违反「CLI 不碰动钱端点」不变量 |
+- 付款和权益闭环不依赖第二个私有仓库；D1 是服务端权益记录来源，支付凭据留在服务端。
+- 邮箱匹配要求账户注册邮箱与付款邮箱一致；错用邮箱需要人工处理。
+- CLI 在没有有效会话或无法读取权益时按保守档位处理，但不应破坏离线本地任务路径。
+- 订阅实现可进入主仓，不改变插件“只能收紧、不能批准或降低风险”的安全不变量。

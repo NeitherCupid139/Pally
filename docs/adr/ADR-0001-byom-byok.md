@@ -1,52 +1,49 @@
-# ADR-0001：BYOM / BYOK 两个概念分别定义，不设 BYOS
+# ADR-0001：分别定义 BYOM 与 BYOK，不引入 BYOS
 
 | 字段 | 值 |
 | --- | --- |
-| 编号 | ADR-0001 |
+| 文档编号 | ADR-0001 |
 | 状态 | 已采纳 |
-| 关联 | `PRD.md` §0-1、§2.1；`COST-MODEL.md` |
+| 负责 | BYOM、BYOK 与 Self-hosted 的术语边界及对外表述 |
+| 不负责 | 套餐定价、部署细节与模型配置导入流程 |
+| 上游 | `PRD.md` §0、§2.1 |
+| 下游 | `COST-MODEL.md`、产品文案、设置项与方案说明 |
 
 ## 背景
 
-「自带」在本项目里指两件不同的事：自己的机器、自己的模型 Key。
-把两者混称为 BYOM，会让定价、责任边界和隐私承诺无法对齐：
-成本归属不同、隐私承诺的维度不同，却只有一句话可以描述。
+“自带”可能指用户自己的机器，也可能指用户自己的模型 API Key。两者涉及不同的成本归属、隐私承诺和责任边界；将它们都称为 BYOM，会让产品文案无法说明用户究竟自备了什么。
 
 ## 决策
 
-两者**分别定义，独立表述，可任意组合**：
+BYOM 与 BYOK 是两个独立维度，可以分别组合使用：
 
-| 缩写 | 全称 | 含义 | 成本归属 |
+| 术语 | 全称 | 含义 | 成本归属 |
 | --- | --- | --- | --- |
-| BYOM | Bring Your Own Machine | 用户自己的机器跑 `pally` CLI（本地设备或自托管服务器） | 用户 |
-| BYOK | Bring Your Own Key | 用户自己的模型 API Key | 用户 |
+| BYOM | Bring Your Own Machine | `pally` CLI 运行在用户自己的机器上，包括本地设备或自托管服务器 | 用户 |
+| BYOK | Bring Your Own Key | 模型调用使用用户自己的 API Key | 用户 |
 
-- **不设 BYOS**：自托管部署（云主机/家用服务器）在运行模式上仍单列为 Self-hosted
-  （`PRD.md` §2.1），但术语上属于 BYOM，不引入第三个缩写。
-- 对外文案禁止用 BYOM 泛指 BYOK。
-- **易混点**：BYOM 是「机器」维度，BYOK 是「Key」维度。
-  「从 pi / OpenCode / Codex 导入本机已配置的模型」这类功能，**不是 BYOM**，
-  叫「模型配置一键导入」，属 BYOK 口径的落地（导入的是 Key + 端点 + 模型 id）。
-- 组合示例：BYOM + BYOK（全本地全自带）、Self-hosted BYOM + 平台 Key（自托管但用托管模型）。
-- 跨组合的可用范围（Local / Self-hosted / Managed 与两种 Key 来源的组合）以 `PRD.md` §2.1 的运行模式表为准。
+- 不新增 BYOS（Bring Your Own Server）。自托管部署仍是独立运行模式，但从术语上属于 BYOM；不再为主机位置重复造一个缩写。
+- 对外不得用 BYOM 泛指 BYOK。描述方案时分别说清运行模式（Local / Self-hosted / Managed）和 Key 来源。
+- 从 pi、OpenCode、Codex 等本机配置导入模型，不属于 BYOM；应称为“模型配置导入”，其内容属于 BYOK 维度（Key、端点和模型 ID）。
+- Local、自托管与托管模式如何组合 Key 来源，以 `PRD.md` §2.1 的运行模式表为准。
 
-### 当前实现落点
+### 当前落点
 
-| 概念 | 落在哪 |
+| 概念 | 实现位置 |
 | --- | --- |
-| BYOK | `SecretKind::ModelApiKey`（`apps/cli/src/secret/mod.rs`，OS Keychain 服务名 `dev.pally.runtime`）；`pally model scan\|use\|show` 与 `GET /v1/model/import/scan`、`POST /v1/model/import/apply` |
-| 模型配置一键导入 | `apps/cli/src/model/import.rs`：只读扫描 `~/.pi/agent/`、`~/.config/opencode/`、`~/.codex/`；`scan` 结果不含密钥（只有 `has_key`），`apply` 时才重读并直写 Keychain |
-| BYOM | 由「`pally` CLI 跑在哪台主机」决定，仓库内没有对应开关；主机位置与在线时长的差异只体现在 `PRD.md` §2.1 的运行模式 |
+| BYOK | `SecretKind::ModelApiKey` 存入 OS Keychain；模型扫描、选择与查看由 `pally model` 和 `/v1/model/import/*` 提供 |
+| 配置导入 | `apps/cli/src/model/import.rs` 只读扫描 `~/.pi/agent/`、`~/.config/opencode/`、`~/.codex/`；扫描结果不含密钥，应用时才重读并写入 Keychain |
+| BYOM | 由 `pally` CLI 实际运行在哪台主机决定；仓库没有单独的 BYOM 开关 |
 
-## 备选与否决理由
+## 备选方案
 
-| 备选 | 否决理由 |
+| 方案 | 不采用的原因 |
 | --- | --- |
-| 设第三个缩写 BYOS（Bring Your Own Server）承载自托管部署 | 用户自己的服务器只是「自己的机器」换一台主机；单独设词会让运行模式、文案与设置项多出一个维度，而自托管在运行模式上已经单列，术语上再分一次是重复维度 |
-| 用 BYOM 泛指 BYOK（一个词覆盖机器与 Key） | 两个维度的成本归属与隐私承诺无法拆开陈述，定价与责任边界对不齐 |
+| 另设 BYOS | 自托管服务器只是用户机器的一种运行方式，另设缩写会重复已有维度 |
+| 用 BYOM 同时表示机器与 Key | 两者的成本与隐私边界不同，无法清楚描述用户承担的责任 |
 
 ## 后果
 
-- **正面**：定价与成本口径清晰；隐私承诺可按维度拆开陈述；模式维度少一个，文案与 UI 更简单。
-- **负面**：「Local 与 Self-hosted 同属 BYOM」需要文案解释——两者差异在主机位置与在线时长，不在术语。
-- **约束**：任何套餐描述必须同时标注这两个维度的取值与运行模式（Local / Self-hosted / Managed）。
+- 定价、隐私说明与配置界面可分别表达机器位置和 Key 来源。
+- 文案需要解释 Local 与 Self-hosted 都属于 BYOM，但主机位置和在线时长不同。
+- 套餐与运行模式说明必须列出这两个维度，不得用单一缩写掩盖差异。

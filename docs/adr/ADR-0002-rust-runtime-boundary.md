@@ -1,64 +1,48 @@
-# ADR-0002：`apps/cli` 是唯一的业务层，UI 与 server 只是外围
+# ADR-0002：`apps/cli` 是唯一 Agent 业务运行时
 
 | 字段 | 值 |
 | --- | --- |
-| 编号 | ADR-0002 |
+| 文档编号 | ADR-0002 |
 | 状态 | 已采纳 |
-| 关联 | `PRD.md` §0-2、§4；`ARCHITECTURE.md` §0、§1、§3 |
+| 负责 | Agent 任务、状态、策略、审批、工具与本地持久化的唯一业务归属 |
+| 不负责 | UI 展示、平台原生能力，以及账户、计费和 Relay 控制面的服务端实现 |
+| 上游 | `PRD.md` §0、§4 |
+| 下游 | `ARCHITECTURE.md` §0、§1、§3；`AGENT_RUNTIME.md`；各宿主壳与 `apps/server` |
 
 ## 背景
 
-仓库里有多个 `apps/*` 目录（`cli` / `desktop` / `mobile` / `gallery` / `server`，`web` 尚未建立），
-容易被误读成等权重的多个应用。实际上能力分布极度不均：只有一个地方真正「做事」。
+仓库包含 CLI、桌面和移动端、UI 模块、画廊与服务器等多个应用目录，容易让人误以为它们是同等地位的业务实现。实际上，任务状态机、风险判定、审批、工具执行和本地数据都必须由一个可信运行时统一持有；UI 与中继服务不应成为业务规则的唯一实现处。
 
-约束来自安全边界：任务状态机、策略、审批、密钥、跨端连接必须由单进程、内存安全的实现持有，
-不能交给上层框架或前端；同时本地优先要求这些逻辑在没有 UI、没有网络时也能完整跑通。
+本地优先也要求没有 UI、网络或 Relay 时，用户仍能通过终端完成任务。
 
 ## 决策
 
-### 1. 术语与定位
+`apps/cli` 中的 Rust `pally` 二进制与库是唯一的 **Agent 业务运行时**：
 
-| 名字 | 指什么 |
+| 部件 | 职责 | 边界 |
+| --- | --- | --- |
+| `apps/cli` | 任务与对话状态、策略、审批、工具、密钥访问和本地存储 | 唯一执行 Agent 业务判定的层 |
+| `apps/desktop`、`apps/mobile` 及未来宿主 | 启动 NSH view、渲染界面、提供平台原生能力 | 不复制业务规则 |
+| `shared/ui` | NSH TSX 页面与交互 | 不决定任务状态、风险或授权 |
+| `apps/server` | 身份与账户控制面、设备控制面、计费权益及 Relay 转发 | 不持有 Agent 任务状态机，不代替本地策略与工具执行 |
+
+Cargo workspace 目前包含 `apps/cli` 与 `apps/desktop`；Swift、TypeScript 与 NSH TSX 模块按各自工具链构建。
+
+CLI 必须保持独立可用：纯终端、无 UI、无网络时，可用 `pally run --offline` 与 `rpi-ai` 的 `faux` provider 完成离线任务。卸载 UI 不得使 CLI 能力降级，断开 server 不得破坏本地任务闭环。UI 或 server 一旦成为某项 Agent 业务能力唯一实现处，即违反本决策。
+
+任务状态机、策略、审批、密钥和跨端连接等安全边界由 Rust 运行时持有，而不是交给前端或上层框架。CLI 的 IPC 服务和用户子命令必须调用同一套 runtime 代码，不得复制业务逻辑。
+
+## 备选方案
+
+| 方案 | 不采用的原因 |
 | --- | --- |
-| `pally` CLI | `apps/cli` 里的 Rust 二进制（`pally`，lib + bin）：Agent 运行时本体，同时提供子命令 |
-| `apps/cli` | 唯一拥有业务逻辑、状态、策略、审批、持久化的目录 |
-| `apps/desktop` / `mobile` / `web` | NSH 宿主壳，零业务逻辑 |
-| `shared/ui` | NSH TSX 模块，零业务逻辑 |
-| `apps/server` | 中转：控制面 + Relay，零业务决策 |
-
-Cargo workspace 的成员只有 `apps/cli` 与 `apps/desktop`（见根 `Cargo.toml`）；
-`shared/ui`、`apps/gallery` 是 NSH TSX，`apps/server` 是 TS，`apps/mobile` 是 Swift，都不归 Cargo 管。
-
-### 2. 三层权重
-
-```
-apps/cli        后端 + 业务层（Rust）——唯一持有状态与策略
-展示层          壳 + TSX（NSH）
-apps/server     中转（Workers，仅转发）
-```
-
-### 3. 验收铁律
-
-- `pally` CLI 必须能在**纯终端、无 UI、无网络**条件下跑完一个完整任务（`pally run --offline` 走 `rpi-ai` 的 `faux` provider，`apps/cli/tests/e2e_task.rs` 的 `task_runs_to_success_offline` 断言这条）。
-- 卸载所有 UI 后 CLI 能力不降级；断开 server 后本地闭环不降级。
-- UI 或 server 成为某能力的唯一实现处 = 架构违规。
-
-### 4. 为什么选择 Rust 承担
-
-任务状态机、策略、审批、密钥、跨端连接是安全边界，
-必须由单进程、内存安全的实现持有，不能交给上层框架或前端。
-
-## 备选与否决理由
-
-| 方案 | 否决原因 |
-| --- | --- |
-| 运行时放在 `apps/server`（云侧） | 与「本地优先、数据不出本机」直接冲突 |
-| 运行时嵌在各 UI 壳里 | 每个平台一套实现，状态与策略无法一致 |
-| 运行时做纯库（lib），由各端自己写入口 | 业务逻辑会被各端复制，最终不一致 |
-| CLI 只做调试工具、另建后台 daemon | 多一个进程边界，但业务逻辑仍在同一处；直接以 CLI 为载体更简单 |
+| 把 Agent 运行时放到云端 server | 违背本地优先；云侧不可用时本地任务也会失效 |
+| 每个 UI 宿主各自实现业务逻辑 | 状态、策略与审批会在平台间分叉，难以维持一致 |
+| 只提供运行时库，由各端另写入口 | 会把业务分发到多个入口，增加重复实现与行为不一致风险 |
+| 另建后台 daemon，CLI 仅作调试工具 | 多出进程边界而未带来新的业务隔离；现阶段直接以 CLI 承载更简单 |
 
 ## 后果
 
-- **正面**：业务逻辑单一实现处；终端可直接用；跨端行为一致；测试只需针对 CLI。
-- **负面**：CLI 承担两种角色（人用子命令 + 程序用 IPC 服务），需要清晰区分交互与 API。
-- **约束**：CLI 的 IPC 服务与子命令**共享同一套 runtime 代码**，不得复制逻辑——`pally serve` 与各子命令都调同一组 `runtime::*`（`apps/cli/src/cli/mod.rs`）。
+- Agent 业务逻辑有唯一可审计、可测试的实现位置；终端、桌面和移动端共用同一运行时。
+- CLI 同时承担面向用户的子命令和面向宿主的 IPC 服务，因此命令入口与 API 层必须清楚分开。
+- `pally serve` 和各子命令只能调用共享 runtime，不能各自维护一套状态或策略。

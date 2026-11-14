@@ -1,41 +1,51 @@
-# ADR-0030：桌面自动化走 agent-desktop，观察面与画中画复用 ADR-0029 管道
+# ADR-0030：桌面自动化复用 agent-desktop 与浏览器观察管线
 
 | 字段 | 值 |
 | --- | --- |
-| 编号 | ADR-0030 |
-| 状态 | 已采纳（扩展 ADR-0029 的观察面/画中画管道到第二个来源；决策只写差异，管道与闸门口径完全沿用） |
-| 关联 | ADR-0029（browser 观察面 + 画中画管道）、ADR-0012（MCP 外挂工具）；`apps/cli/src/desktop.rs`、`apps/cli/src/mcp/mod.rs`（`note_call` 钩子）、`apps/cli/src/api/server.rs`（`/v1/desktop/*`）、`apps/desktop/src/bridge.rs`（双源合并）、`shared/ui/src/components/SidePanelTabs.tsx`、`shared/ui/src/components/Settings.tsx`；`shared/ui/COMPAT.md` C-106 |
+| 文档编号 | ADR-0030 |
+| 状态 | 已采纳；作为第二种观察源扩展 ADR-0029，复用其安全闸门与展示管线 |
+| 负责 | 桌面自动化工具接入、目标选择、屏幕观察与权限状态呈现 |
+| 不负责 | macOS 辅助功能或屏幕录制授权代办、MCP 通用策略及独立画中画实现 |
+| 上游 | ADR-0012、ADR-0029 |
+| 下游 | `apps/cli/src/desktop.rs`、`apps/cli/src/mcp/`、`apps/desktop/src/bridge.rs`；`shared/ui/COMPAT.md` C-106 |
 
 ## 背景
 
-继 agent-browser 之后，人工要求「桌面软件也一样」：接入 [vercel-labs/agent-desktop](https://github.com/vercel-labs/agent-desktop)——Rust + C 库的 computer-use CLI，走 macOS 无障碍树（AX）操作原生桌面 app（不动物理鼠标；物理输入合成要显式 `--headed`），自带 stdio MCP server（`agent-desktop mcp`，约 60 个命令 → 工具名 `desktop_*`）。与 agent-browser 的两处结构差异：**无截屏流**（画面 = 逐次 `screenshot` 命令，要 macOS 屏幕录制权限；AX 操作本身要辅助功能权限）；**目标模型**是每条命令带 `--app <名称/bundle-id/PID>`（缺省 = 前台 app），会话只是磁盘命名空间。外部事实的置信度与出处见仓库外文档 agent-browser.dev/desktop；`screenshot` 的确切输出形态（PNG 落盘 vs base64）实现时以实测为准。
+浏览器观察已提供工具调用与画中画管线。桌面应用自动化也需要同样的可观察性，但 agent-desktop 操作原生应用的方式不同：通过 macOS Accessibility API 获取目标与动作，没有持续截图流，画面需逐次调用截图命令获取。
 
 ## 决策
 
-### D1 操作面 = agent-desktop 的 MCP server（零自研，同 ADR-0029 D1）
+### 操作通过 MCP，逐次审批
 
-设置 → MCP 的「桌面」块一键写入：`{command: "agent-desktop", args: ["mcp"], env: {AGENT_DESKTOP_SESSION: "pally"}}`。工具 `mcp__agent_desktop__*` 走 `mcp.call` **R2 现状闸门**——桌面 computer-use 直接动用户真实 app，逐次审批恰好合适，不放松。块内诚实显示两个 macOS 权限状态（辅助功能 / 屏幕录制，来自 `GET /v1/desktop/status`；解析不到 = null 未知）与安装指引。重启 serve 生效（OnceLock，同款文案）。
+设置页提供 agent-desktop MCP 配置，命令为 `agent-desktop mcp`，会话名称为 `pally`。工具按 `mcp.call` 映射为 R2，每次调用都经现有审批、策略、幂等与审计路径。设置页显示辅助功能与屏幕录制权限状态；无法读取时显示“未知”，不假装已有权限，也不代替用户授权。修改配置后需重启 `pally serve`。
 
-### D2 目标提取在 MCP 客户层瞬时通报（不查审计）
+### CLI 在调用时记录目标并截帧
 
-`tool_started` 审计只存 `params_hash`（NFR-PRIV-1），**不能**从审计事件提取目标。改在 `McpTool::run`（`src/mcp/mod.rs`）调用前钩一个 [`crate::desktop::note_call`]：agent-desktop 的调用把原始参数（`app` / `window_id`）瞬时写进观察面的内存注册表——只存本进程内存，不落盘。活跃窗口 = 最近 120s 内有过该前缀调用；目标缺省回落前台（screenshot 不带 `--app`）。
+Agent-desktop 的 MCP 调用在执行前由 CLI 钩子提取原始 `app` 与 `window_id` 参数，仅保存在进程内存，不写审计事件或磁盘。最近 120 秒内调用过的目标视为活跃；未指定目标时使用前台应用。
 
-### D3 画面 = 每 2s 一条 screenshot 命令（无流的替代）
+观察任务对活跃目标每 2 秒执行一次 `agent-desktop screenshot`，成功后将帧原子写入 `<data_dir>/desktop-frames/`，每个目标只保留最近 3 张。`/v1/desktop/sessions` 只暴露元数据，图片仍从本机路径读取。多个目标并存时，当前实现只截取最近活跃目标。
 
-观察面（`apps/cli/src/desktop.rs`，镜像 `browser.rs`）对新鲜目标 spawn `agent-desktop screenshot [--app X] <tmp>`，成功后原子换名到 `<data_dir>/desktop-frames/<app>-<seq>.jpg`（每目标留 3 张；换名即破消费方缓存）。注册表形状与 browser 完全一致（复用 `BrowserSessionView`），端点 `GET /v1/desktop/sessions` + `GET /v1/desktop/status`。截图是进程 spawn（每帧一次），2s 一拍——1s 太密。
+### 复用 ADR-0029 管线
 
-### D4 管道复用：宿主合并双源，模块零改动
+宿主合并浏览器和桌面观察源，统一发送 `browserSessions` 事件。面板、PiP 窗口和手动关闭记账均复用 ADR-0029 的同一实现，按最近活动时间选择优先画面；某一来源失败不得影响另一来源。
 
-宿主 `spawn_browser_poll` 改为拉 `/v1/browser/sessions` + `/v1/desktop/sessions` **合并**（桌面源失败不影响浏览器源），按 `updated_at` 降序后 emit 同一个 `browserSessions` 事件。模块（面板屏幕卡 `src`、画中画意图 effect、PiP 关闭记账）与 `pip.rs` **零改动**——浮窗按会话名工作，桌面目标名即会话名，多目标 = 多窗。`preferredBrowserSession` 从「优先 pally 会话」改为「最近活跃」（合并列表第一条）。
+### 边界
 
-### D5 边界
+- 模块能力面不变：没有 `webview`、loopback 或输入画中画窗口的通道。
+- macOS Accessibility 与屏幕录制权限由操作系统授予；CLI 只报告可读取的状态。
+- 桌面截图每 2 秒生成一次；浏览器流仍使用自身观察机制。不得把这两种成本描述成相同。
 
-- 模块能力面不变（无 webview、无 loopback、`host-capabilities.json` 不动）；画中画窗无输入通道（与 ADR-0029 同款红线）。
-- AX / 屏幕录制权限属于 agent-desktop 与 macOS 的要求：CLI 只**诚实探测呈现**（`status --json` 宽松解析；解析不到 = null），不代办授权。
-- v1 简化：同时只截「最近活跃目标」一个桌面画面（agent 在多 app 间切换时帧跟着走）；多目标并发截屏留到有真实需求时再做。
-- iOS 的 `browserSessions` 事件合并桌面观察面会话（与桌面桥同形）。
+## 备选方案
+
+| 方案 | 不采用的原因 |
+| --- | --- |
+| 从审计日志提取目标 | 审计只保存参数哈希，不含目标正文；观察功能不应扩大审计数据 |
+| 持续录制桌面视频流 | agent-desktop 当前提供的是按次截图；强行引入流会增加另一套采集机制 |
+| 同时并行截取所有桌面应用 | v1 无真实需求，增加子进程与资源成本；当前选最近活动目标 |
+| 放宽 MCP 审批以提升自动化速度 | 工具可操作用户真实应用，逐次 R2 审批是必要的用户控制点 |
 
 ## 后果
 
-- 设置 → MCP 出现「桌面」块；`mcp.json` 里 agent-desktop 与 agent-browser 并列，重启 serve 后各自工具集生效。
-- 观察面空转成本：每 2s 一次失败子进程探测（未装时）；有目标时每 2s 一条 screenshot 子进程（比浏览器常驻流重，可接受）。
+- 桌面观察结果可并入已有会话面板与 PiP；模块与 browser/desktop 的差异被收敛在 CLI 数据源。
+- 每 2 秒启动一次截图子进程的成本高于浏览器常驻流；未安装工具时只进行轻量探测。
+- 权限未知时必须如实展示；没有 macOS 权限时不能保证自动化操作或截图成功。
