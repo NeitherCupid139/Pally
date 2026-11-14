@@ -27,6 +27,7 @@ use crate::util::now_ms;
 
 pub mod calendar;
 pub mod chat_control;
+pub mod craft;
 pub mod health;
 pub mod mail;
 pub mod memory;
@@ -699,6 +700,8 @@ pub fn tool_action(tool: &str) -> String {
         // Chat Agent 的后台控制（ADR-0033）：模型只动得了焦点任务的排队注入与取消。
         "agent_steer" => "task.steer",
         "agent_cancel" => "task.cancel",
+        // Craft（ADR-0037）：编译工作区里的 craft 应用，只写 work_dir 内的产物，R1。
+        "craft_build" => "craft.build",
         "health_import" => "health.write",
         // rpi 生态插件（cdylib 动态加载）：本地会话状态类；外部网络与子 agent 单独抬级。
         "todo" | "goal" | "plan_mode_start" | "plan_mode_complete" | "ask_user" => "agent.state",

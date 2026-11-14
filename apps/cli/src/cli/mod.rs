@@ -189,6 +189,11 @@ enum Cmd {
         #[command(subcommand)]
         cmd: project::ProjectCmd,
     },
+    /// Craft：模型现写的 NSH 小应用（TSX → 宿主可原地加载的 ES module，ADR-0037）
+    Craft {
+        #[command(subcommand)]
+        cmd: commands::craft::CraftCmd,
+    },
     /// 打印 Typed Client API 契约（TS 侧类型来源）
     Contract,
     /// 已装插件一览（id / 版本 / 声明 / 挂点；开源发行版为空）
@@ -266,6 +271,7 @@ async fn dispatch(cli: Cli, plugins: Vec<Box<dyn Plugin>>) -> Result<()> {
         Some(Cmd::Bot { cmd }) => commands::bot::run(cfg, cmd),
         Some(Cmd::Port { cmd }) => port::run(cfg, cmd),
         Some(Cmd::Project { cmd }) => project::run(cfg, cmd).await,
+        Some(Cmd::Craft { cmd }) => commands::craft::run(cfg, cmd).await,
         Some(Cmd::Contract) => {
             commands::serve::print_contract();
             Ok(())

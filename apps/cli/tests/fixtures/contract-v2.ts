@@ -454,6 +454,17 @@ export interface SyncAcked {
  *        dev_servers 只收任务最终回复里的回环字面地址（http://127.0.0.1:<port>/ 或
  *        http://[::1]:<port>/，显式端口）；localhost / 0.0.0.0 / 局域网 / https 不列。
  *
+ * Craft（模型现写的 NSH 小应用，ADR-0037；编译在 CLI，产物由宿主原地加载）：
+ *   GET  /v1/craft                         -> { root, apps: CraftApp[] }
+ *        CraftApp   = { id, dir, entry: string | null, built: CraftBuilt | null }
+ *        CraftBuilt = { schema_version, id, title, entry, bundle, build, bytes,
+ *                       built_at, natives: string[], url_schemes: string[],
+ *                       assets: string[], capabilities: unknown }
+ *        root = <work_dir>/craft；只读事实，不含正文与密钥。
+ *   GET  /v1/craft/bundle?id=              -> { id, app_id, asset_root, code }
+ *        原生专用：code 是要交给沙箱执行的 ES module 文本，模块侧永不取得；
+ *        授予面与加载都在宿主（granted 为空集，app_id = dev.pally.craft.<id>）。
+ *
  * 主动服务建议（P1.4/P1.5，仅 [proactive] enabled 时有内容）：
  *   GET  /v1/suggest/list?limit=             -> SuggestionView[]
  *   POST /v1/suggest/decide { id, decision } -> SuggestDecided

@@ -254,6 +254,8 @@ async fn contract_skeleton_lists_current_endpoints() {
         "/v1/federation/inbox",
         "/v1/resources",
         "/v1/deliverables",
+        "/v1/craft",
+        "/v1/craft/bundle",
         "/v1/connectors",
         "/v1/model/profiles",
         "/v1/mcp/servers",

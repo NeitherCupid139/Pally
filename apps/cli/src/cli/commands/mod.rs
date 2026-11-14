@@ -9,6 +9,7 @@ pub mod approval;
 pub mod audit;
 pub mod bot;
 pub mod cost;
+pub mod craft;
 pub mod device;
 pub mod federation;
 pub mod import;

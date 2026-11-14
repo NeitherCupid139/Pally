@@ -76,6 +76,11 @@ x25519-dalek = { version = "2", features = ["static_secrets"] }
 # 语音识别云端 provider（ADR-0024）：火山 v3 sauc 流式帧的 gzip 压缩头。
 # 纯 Rust 后端（miniz_oxide），已在依赖树，维持「全仓无 C 依赖」口径。
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+# Craft（ADR-0037）：nsh 官方发布的 JSX 编译器（rolldown + oxc，纯 Rust，无 Node）。
+# 版本与 `.nsh-version` / 宿主同版严格对齐（ADR-0011）：编译产物必须能被壳加载。
+nsh-bundler = "=0.5.0"
+nsh-core = "=0.5.0"
+nsh-base = "=0.5.0"
 
 [dev-dependencies]
 tempfile = "3"

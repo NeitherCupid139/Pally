@@ -158,6 +158,21 @@ pally x [<plugin_id>] [args…]        # 插件子命令透传；不带 id 时�
 `--bind` 缺省读配置（内置 `127.0.0.1:0`，端口由内核分配，实际地址写进发现文件）。
 `0.0.0.0` / `[::]` 一律拒绝。
 
+### Craft（模型现写的 NSH 小应用）
+
+```bash
+pally craft new <id> [--title <名字>]   # 建目录 + nsh.json + App.tsx 模板（不覆盖已有 App.tsx）
+pally craft list                        # 列出应用（入口 / 是否已构建）
+pally craft build [<id>]                # TSX → 宿主可原地加载的 ES module（省略 id = 全部）
+pally craft show <id>                   # 打印构建清单（build/meta.json）
+```
+
+应用在 `<work_dir>/craft/<id>/`：模型用 `write` 写 `App.tsx`，用工具 `craft_build`（R1 / `craft.build`）
+或上面的命令编译；产物落 `build/{bundle.js,bundle.js.map,app.json,capabilities.json,meta.json}`。
+编译用的是 nsh 官方发布的 `nsh-bundler`（与 `.nsh-version` 同版），**不需要装 `nsh`，宿主也不做转译**。
+craft 应用在宿主里是**空授权面**（无网络 / 无文件 / 无 webview），数据默认不给——见
+[`docs/adr/ADR-0037`](../../docs/adr/ADR-0037-craft-in-place-nsh-apps.md)。
+
 ### Relay、成本、用量、数据迁移
 
 ```bash
@@ -288,7 +303,7 @@ UDS 形态未实现。启动时写 `<data_dir>/ipc.json`（0600）：
 ### 原生专用接口
 
 `approval.decide`、`secret.set` / `secret.clear`、`device.register|list|revoke|pubkey`、
-`model.import.scan|apply`、`suggest.decide`、`federation.send|share|mark-read` 在鉴权之上
+`model.import.scan|apply`、`suggest.decide`、`federation.send|share|mark-read`、`craft.bundle` 在鉴权之上
 还要求 `x-pally-native: 1` 头，缺头返回 `native_only`。TSX 模块没有 loopback 网络能力，
 也不得携带该头；真正的边界是宿主能力授予，这道头是纵深防御。
 `federation.deliver` 不用 IPC token，改用发送方联邦私钥签的投递证明。
@@ -309,6 +324,7 @@ UDS 形态未实现。启动时写 `<data_dir>/ipc.json`（0600）：
 | `suggest.*` | `GET /v1/suggest/list`、`POST /v1/suggest/decide` | 主动服务建议 |
 | `notifications.*` | `GET /v1/notifications/pending`、`POST /v1/notifications/ack` | 桌面通知 feed（原生专用）；免打扰与频率上限在 `proactive` 判定 |
 | `usage` / `plugins` / `resources` / `deliverables` | `GET /v1/usage`、`/plugins`、`/resources`、`/deliverables` | `usage`、`plugins` |
+| `craft.*` | `GET /v1/craft`、`GET /v1/craft/bundle?id=`（**原生专用**） | `craft` |
 | `connector.*` | `GET /v1/connector/mail/list`、`/reminders/list`、`/calendar/list` | 只读列表 |
 | 无方法族 | `GET /v1/health`、`GET /v1/ws/echo` | 探活 / 桥接样板 |
 
@@ -459,3 +475,6 @@ PALLY_UPDATE_CONTRACT=1 cargo test -p pally --test contract_snapshot
   `relay assess` 的 C1 在缺真云账单时返回「缺数据」。
 - `pally cost` 的单价必须用户自填，输出是估算而非账单；单用户月成本与真云 Relay 账单
   仍未实测（[`docs/COST-MODEL.md`](../../docs/COST-MODEL.md) §4）。
+- Craft 的**加载**在宿主壳（macOS 菜单「Craft」），CLI 侧只有编译与清单；`shared/ui` 里的应用列表 /
+  聊天内打开未接；iOS 壳差「取 `GET /v1/craft/bundle` 的文本 → 落沙盒 → `loadBundle`」这一步；craft 应用拿不到任何 CLI 数据（受限桥只有开外链 / 预览产物 / 退回），
+  要显示真实数据得先加受限读端点（[`docs/adr/ADR-0037`](../../docs/adr/ADR-0037-craft-in-place-nsh-apps.md) D4）。

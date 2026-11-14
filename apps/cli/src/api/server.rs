@@ -246,6 +246,8 @@ impl Server {
             .route("/v1/teach/stop", post(teach_stop))
             .route("/v1/resources", get(resources_view))
             .route("/v1/deliverables", get(deliverables_view))
+            .route("/v1/craft", get(craft_view))
+            .route("/v1/craft/bundle", get(craft_bundle_view))
             .route("/v1/approval/list", get(approval_list))
             .route("/v1/approval/decide", post(approval_decide))
             .route("/v1/secret/status", get(secret_status))
@@ -756,6 +758,56 @@ async fn deliverables_view(
     })
     .await?;
     api_ok(serde_json::json!({ "files": files, "dev_servers": dev_servers }))
+}
+
+// ---------------------------------------------------------------------------
+// Craft（ADR-0037）：模型现写的 NSH 小应用。清单是只读事实；产物是**要跑的代码**，
+// 只给宿主原生路径（`x-pally-native: 1`），TSX 模块永远拿不到。
+// ---------------------------------------------------------------------------
+
+/// `GET /v1/craft` —— 工作区里的 craft 应用清单（id / 入口 / 构建状态）。
+async fn craft_view(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResult {
+    let work_dir = st.runtime.config.work_dir.clone();
+    let root = crate::craft::root(&work_dir).to_string_lossy().into_owned();
+    let apps = db(move || Ok(crate::craft::list(&work_dir))).await?;
+    api_ok(serde_json::json!({ "root": root, "apps": apps }))
+}
+
+#[derive(serde::Deserialize)]
+struct CraftBundleQuery {
+    id: String,
+}
+
+/// `GET /v1/craft/bundle?id=` —— 取构建产物（ES module 文本）给宿主加载。
+///
+/// **原生专用**：宿主拿到它之后按自己的授予面（craft 应用声明的能力 ∩ 宿主授予）
+/// 在自己的引擎里加载；模块侧不授予 loopback 网络，因此拿不到这条路径。
+/// 授予、加载与停止都在宿主（`docs/ADR-0037`）。
+async fn craft_bundle_view(
+    _native: NativeOnly,
+    State(st): State<Arc<ApiState>>,
+    Query(q): Query<CraftBundleQuery>,
+) -> ApiResult {
+    let work_dir = st.runtime.config.work_dir.clone();
+    let id = q.id.clone();
+    let dir = crate::craft::app_dir(&work_dir, &id).map_err(bad_request)?;
+    // 没构建过 = 客观事实上的「没有这份产物」，不是服务端故障。
+    let for_read = id.clone();
+    let code = db(move || crate::craft::read_bundle(&work_dir, &for_read))
+        .await
+        .map_err(|_| {
+            not_found(&format!(
+                "craft 应用 {id} 还没有构建产物（pally craft build {id}）"
+            ))
+        })?;
+    api_ok(serde_json::json!({
+        "id": q.id,
+        // 应用身份（宿主据此给 craft 应用独立的存储与限额档）。
+        "app_id": format!("{}{}", crate::craft::ID_PREFIX, q.id),
+        // 应用的资源根（`asset:/…` 指它；宿主据此设 AssetBase）。
+        "asset_root": dir.to_string_lossy(),
+        "code": code,
+    }))
 }
 
 // ---------------------------------------------------------------------------
@@ -4284,6 +4336,17 @@ export interface SyncAcked {
  *        DevServer = { url, task_id, task_title, created_at }
  *        dev_servers 只收任务最终回复里的回环字面地址（http://127.0.0.1:<port>/ 或
  *        http://[::1]:<port>/，显式端口）；localhost / 0.0.0.0 / 局域网 / https 不列。
+ *
+ * Craft（模型现写的 NSH 小应用，ADR-0037；编译在 CLI，产物由宿主原地加载）：
+ *   GET  /v1/craft                         -> { root, apps: CraftApp[] }
+ *        CraftApp   = { id, dir, entry: string | null, built: CraftBuilt | null }
+ *        CraftBuilt = { schema_version, id, title, entry, bundle, build, bytes,
+ *                       built_at, natives: string[], url_schemes: string[],
+ *                       assets: string[], capabilities: unknown }
+ *        root = <work_dir>/craft；只读事实，不含正文与密钥。
+ *   GET  /v1/craft/bundle?id=              -> { id, app_id, asset_root, code }
+ *        原生专用：code 是要交给沙箱执行的 ES module 文本，模块侧永不取得；
+ *        授予面与加载都在宿主（granted 为空集，app_id = dev.pally.craft.<id>）。
  *
  * 主动服务建议（P1.4/P1.5，仅 [proactive] enabled 时有内容）：
  *   GET  /v1/suggest/list?limit=             -> SuggestionView[]

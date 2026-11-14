@@ -16,6 +16,7 @@
 //! | [`builtin_plugins`] | 官方 rpi 插件随包内嵌与按版本戳自动解包（ADR-0032） | 只 provisioning cdylib 到数据目录；加载仍走 [`engine`]，工具同路过 Executor |
 //! | [`desktop`] | agent-desktop 观察面（目标提取 + 逐帧截图落盘，ADR-0030） | 同上；目标来自 MCP 客户层瞬时通报（审计只存哈希，NFR-PRIV-1） |
 //! | [`skills`] | 全局技能指令包（`skills.json` + SKILL.md 目录） | 只拼提示词，不授予工具、不改策略 |
+//! | [`craft`] | Craft：模型现写的 NSH 小应用（TSX → 可原地加载的 ES module） | 只编译与落盘；加载、授予与取数由宿主壳按 ADR-0037 决定 |
 //! | [`project`] | 项目（个人工作区，ADR-0034） | 任务作用域 + 共享上下文：只拼提示词 / 只做归属判定，不改状态机与策略 |
 //! | [`ext_import`] | 跨 agent skill / MCP 扫描与迁移 | scan 不含密钥值；只增不覆盖 |
 //! | [`store`] | SQLite：任务 / 事件 / 审计 / 审批 | 不落密钥与正文 |
@@ -42,6 +43,7 @@ pub mod builtin_plugins;
 pub mod cli;
 pub mod config;
 pub mod connectors;
+pub mod craft;
 pub mod deliverables;
 pub mod desktop;
 pub mod device;

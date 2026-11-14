@@ -445,6 +445,14 @@ impl Runtime {
             reg.register(runner, true);
         }
         reg.register(Arc::new(EchoTool), true);
+        // Craft（ADR-0037）：把工作区里的 TSX 界面编成宿主可**原地加载**的产物。
+        // 只读 `craft/<id>/` 源、只写同目录 `build/`，风险 R1（`craft.build`）。
+        reg.register(
+            Arc::new(crate::tools::craft::CraftBuildTool::new(
+                config.work_dir.clone(),
+            )),
+            true,
+        );
         // Apple 本机连接器按需读（P1.12）：照片 / 音乐 / 备忘录元数据，R1。
         reg.register(Arc::new(crate::tools::photos::PhotosRecentTool), true);
         reg.register(Arc::new(crate::tools::music::MusicNowPlayingTool), true);
@@ -2091,10 +2099,22 @@ flowchart LR
 1. 单个 .html 文件（样式与脚本内联），或构建成相对路径可离线打开的静态产物（Vite 用 base: './'），在最终回复里引用入口 .html 的路径；
 2. 启动本地 dev server：在后台运行（工具支持后台方式就用它，否则 nohup … &），显式绑定 127.0.0.1 与端口（例如 npx vite --host 127.0.0.1 --port 5173 --strictPort；端口被占用就换一个），确认命令返回时服务仍可访问，并在最终回复里给出完整地址 http://127.0.0.1:<端口>/。
 
-预览只认回环字面地址 127.0.0.1（或 [::1]）加显式端口：不要用 localhost、0.0.0.0 或局域网地址。不要把只有源码、没有可访问入口的目录当交付物。"##;
+预览只认回环字面地址 127.0.0.1（或 [::1]）加显式端口：不要用 localhost、0.0.0.0 或局域网地址。不要把只有源码、没有可访问入口的目录当交付物。
+
+## 做个小应用（Craft）
+
+用户要的是一个「界面 / 小工具 / 播放器 / 面板」而不只是一段文字时，当场给他写一个 craft 小应用：
+
+1. `write` 一个 `craft/<app-id>/App.tsx`（app-id 小写、短、见名知意，如 `music`）；
+2. 只用 nsh 的原生元素：`import { mount, signal, View, Text, Scroll, List, Overlay } from "nsh"`，样式写在 `style={{…}}`（React Native 风格，flex / padding / gap / fontSize…）；
+3. 界面只是界面：没有 npm 包、没有浏览器 API（fetch / localStorage / DOM 都没有）、没有网络权限。它可以显示自己算出来的东西、响应点击；
+4. 需要开外链、预览已产出的 HTML、或给用户一个「返回」按钮时，挂 `nativeComponent("PallyCraft")`，用 `ref.command("openExternal" | "previewArtifact" | "craftExit", …)`；
+5. 用 `craft_build {"id":"<app-id>"}` 编译。通过后**用户不用重启任何东西**，从菜单「Craft」就能打开它；编译报错就照它改，再编一次。
+
+完成后顺口告诉用户入口在哪（菜单 Craft → 应用名），不要贴代码。"##;
 
 /// 任务结果里的富卡片围栏本机补全：天气（ADR-0021）、地图与股市（ADR-0022）、
-/// 邮件（ADR-0037，模型只写查询参数，CLI 取真实列表）。
+/// 邮件（ADR-0022，模型只写查询参数，CLI 取真实列表）。
 /// 前三种只处理「请求形状」，已是完整视图或非法 JSON 的围栏原样保留；邮件卡
 /// 不采信模型写的 items，按查询参数重新取数，避免预览 / 发件人被改写。
 async fn fill_card_fences(text: &str, connectors: &Arc<crate::connectors::Connectors>) -> String {
