@@ -49,7 +49,6 @@ import BridgeBanner from "./src/components/BridgeBanner"
 import CommandPalette from "./src/components/CommandPalette"
 import CreateGroupDialog from "./src/components/CreateGroupDialog"
 import AssistantGroupsPage, { cancellationIdempotencyKey } from "./src/components/AssistantGroupsPage"
-import Home from "./src/components/Home"
 import NewBotDialog from "./src/components/NewBotDialog"
 import type { Actions } from "./src/components/Messages"
 import Onboarding, { type OnboardingResult } from "./src/components/Onboarding"
@@ -194,7 +193,9 @@ export function App(): JSX.Element {
   const activeId = signal("")
   const activeGroupId = signal("")
   const mobileView = signal<"list" | "chat">("list")
-  const deskHome = signal(true)
+  /** 左侧栏当前屏：`list` = 助理列表，`home` = 负一屏（原主页内容，2026-11-14
+   *  人工指示搬进左栏；主页不再占主内容区，打开即停在会话）。 */
+  const sideScreen = signal<"list" | "home">("list")
   const typing = signal<Record<string, boolean>>({})
   const tab = signal<Tab>("home")
   // 偏好 / 连接 / Bot 列表：先渲染默认值，存量（`Storage`，异步）读到即替换；读到之前
@@ -333,7 +334,7 @@ export function App(): JSX.Element {
   const selectGroup = (id: string) => {
     activeGroupId.set(id)
     mobileView.set("chat")
-    deskHome.set(false)
+    sideScreen.set("list")
     void refreshGroups()
   }
 
@@ -870,7 +871,7 @@ export function App(): JSX.Element {
     activeGroupId.set("")
     activeId.set(id)
     mobileView.set("chat")
-    deskHome.set(false)
+    sideScreen.set("list")
     update(id, (b) => ({ ...b, unread: false }))
   }
 
@@ -898,7 +899,7 @@ export function App(): JSX.Element {
     activeGroupId.set("")
     activeId.set(id)
     mobileView.set("chat")
-    deskHome.set(false)
+    sideScreen.set("list")
     // Soul 交给 CLI（空串 = 清空；创建时没填就不发）。
     if (d.soul?.trim()) saveSoul(id, d.soul.trim())
   }
@@ -925,7 +926,8 @@ export function App(): JSX.Element {
       // 删空也合法（bot 列表本就从空开始）：回列表/首页空态，不留黑屏会话。
       activeId.set(rest[0]?.id ?? "")
       mobileView.set("list")
-      if (!rest.length) deskHome.set(true)
+      // 删空后没有会话可停：左栏切到负一屏，中间留空而不是黑屏。
+      if (!rest.length) sideScreen.set("home")
     }
   }
 
@@ -1080,12 +1082,12 @@ export function App(): JSX.Element {
     closeDialog()
     closeSearch()
     closeSidePanel()
-    deskHome.set(true)
+    sideScreen.set("list")
     mobileView.set("list")
     onboarded.set(false)
   }
 
-  /** Onboarding 完成：记住连接过的 app，回到 Home，必要时创建首个 Bot。 */
+  /** Onboarding 完成：记住连接过的 app，回到主界面，必要时创建首个 Bot。 */
   const finishOnboarding = (r: OnboardingResult) => {
     // 引导里勾选的连接器直接走真实授权（会触发系统权限弹窗）；没勾的不动。
     for (const k of CHOICES) {
@@ -1096,16 +1098,28 @@ export function App(): JSX.Element {
     if (r.bot) void create(r.bot)
     else {
       mobileView.set("list")
-      deskHome.set(true)
+      // 没有会话可停：左栏直接落在负一屏（原主页内容），不是空白列表。
+      sideScreen.set("home")
     }
   }
 
-  /** 回到首页：桌面端切换至 Home 看板，移动端切回列表与 home 标签页。 */
-  const goHome = () => {
+  /** 负一屏：把原主页内容推到左栏；再按一次回助理列表（负一屏里不画返回钮，
+   *  桌面这枚钮就是唯一的开关）。对话页左上角那枚按钮就是它。 */
+  const toggleHomeScreen = () => {
+    if (sideScreen() === "home") {
+      sideScreen.set("list")
+      return
+    }
     activeGroupId.set("")
-    deskHome.set(true)
+    sideScreen.set("home")
     mobileView.set("list")
-    tab.set("home")
+  }
+
+  /** 回助理列表（群聊 / 子页的「返回」）。 */
+  const openList = () => {
+    activeGroupId.set("")
+    sideScreen.set("list")
+    mobileView.set("list")
   }
 
   const unreadCount = () => bots().filter((b) => b.unread).length
@@ -1117,9 +1131,8 @@ export function App(): JSX.Element {
   ])
   const needsCount = () => derivedTasks().filter((t) => t.kind === "needs").length
   const onList = () => mobileView() === "list"
-  // 2026-10-27 修复：原 `wide = () => true` 让 Chat/Sidebar 的可见性判断
-  // 永真——主页与会话同屏、侧栏主页按钮看起来「没反应」。现在桌面由
-  // deskHome 互斥掌管 Home/Chat，移动由 mobileView。
+  // 主内容区只放会话 / 群聊 / 面板（主页内容已搬进左栏「负一屏」，C-123）：
+  // 桌面恒显会话，移动端由 `mobileView` 管「列表 / 会话」两态。
   const desktop = () => useIsDesktop()
 
   // NSH 组件体只运行一次（Solid 式）：条件与派生值必须写成 accessor /
@@ -1212,7 +1225,7 @@ export function App(): JSX.Element {
         onResumeTask={resumeTaskFromInbox}
         onNewBot={() => openDialog("new-bot")}
         onSettings={() => openDialog("settings")}
-        onHome={goHome}
+        onHomeScreen={toggleHomeScreen}
         appearance={() => prefs().appearance}
         onAppearanceChange={(mode) => prefs.update((p) => ({ ...p, appearance: mode }))}
       />
@@ -1246,10 +1259,19 @@ export function App(): JSX.Element {
         groups={() => groupState().groups}
         activeGroupId={() => activeGroupId()}
         onSelectGroup={selectGroup}
-        // 回到主页 / 群组会话时不保留助理选中态：activeId 只用于行高亮。
-        activeId={() => (activeGroupId() || (desktop() && deskHome()) ? "" : activeId())}
+        // 群组会话时不保留助理选中态：activeId 只用于行高亮。
+        activeId={() => (activeGroupId() ? "" : activeId())}
         typing={typing}
-        visible={() => desktop() || (onList() && tab() === "bots")}
+        // 移动端右侧面板占满整行时同帧隐藏（与 Chat 同款，C-39）。
+        visible={() => desktop() || (onList() && !sideOpen())}
+        /** 左栏两屏：助理列表 / 负一屏（原主页内容）。 */
+        screen={() => sideScreen()}
+        onScreen={(s) => sideScreen.set(s)}
+        tasks={derivedTasks}
+        connections={realConnections}
+        onConnect={(app) => setConnection(app, true)}
+        onSidePanel={() => toggleSidePanel()}
+        sideOpen={() => sideOpen()}
         onSearch={openSearch}
         onSelect={select}
         onNew={() => openDialog("new-bot")}
@@ -1264,31 +1286,14 @@ export function App(): JSX.Element {
         background={() => prefs().sidebarBg}
       />
 
-      <Home
-        tasks={derivedTasks}
-        userName={() => prefs().userName}
-        connections={realConnections}
-        visible={() =>
-          (desktop() ? deskHome() : onList() && tab() === "home") &&
-          // 桌面：右侧面板开着**不藏** Home——Home 作为 flex 列留在中间被挤窄，
-          // 面板（停靠列，宽度可拖）才能被顶到内容区右边、贴住窗口右缘。移动端面板
-          // 占满整行，同帧隐藏。
-          (desktop() ? true : !sideOpen())
-        }
-        onConnect={(app) => setConnection(app, true)}
-        onOpen={select}
-        onSidePanel={() => toggleSidePanel()}
-        sideOpen={() => sideOpen()}
-      />
-
-      {/* 移动端右侧面板占满整行：任务页同帧隐藏（与 Home / Chat 同款，C-39）。 */}
+      {/* 移动端右侧面板占满整行：任务页同帧隐藏（与 Chat 同款，C-39）。 */}
       <If when={onList() && tab() === "tasks" && !sideOpen()}>
         <TasksPage
           bots={bots}
           typing={typing}
           tasks={derivedTasks}
           onOpen={select}
-          onBack={() => tab.set("home")}
+          onBack={() => tab.set("bots")}
         />
       </If>
 
@@ -1311,18 +1316,14 @@ export function App(): JSX.Element {
         <Chat
           bot={() => bot()!}
           bots={bots}
-          // 同 Home：桌面被右侧面板挤窄不卸载；移动端占满整行时同帧隐藏。
-          visible={() =>
-            !activeGroup() &&
-            (desktop() ? !deskHome() : !onList()) && (desktop() ? true : !sideOpen())
-          }
+          // 桌面恒显（右侧面板开着只把中间列挤窄）；移动端占满整行时同帧隐藏。
+          visible={() => !activeGroup() && (desktop() || (!onList() && !sideOpen()))}
           typing={() => !!typing()[bot()!.id]}
           desktop={desktop()}
           enterToSend={() => prefs().enterToSend}
           onSetBotModel={setBotModel}
           actions={actions}
-          onBack={goHome}
-          onHome={goHome}
+          onHomeScreen={toggleHomeScreen}
           onSend={send}
           onSidePanel={() => toggleSidePanel()}
           sideOpen={() => sideOpen()}
@@ -1348,11 +1349,9 @@ export function App(): JSX.Element {
       {/* 群组会话：与助理会话同列，左栏选中后进入；不再占用右侧工作面板。 */}
       <If when={!!activeGroup()}>
         <AssistantGroupsPage
-          visible={() =>
-            (desktop() ? !deskHome() : !onList()) && (desktop() ? true : !sideOpen())
-          }
+          visible={() => desktop() || (!onList() && !sideOpen())}
           singleGroup={() => activeGroupId()}
-          onBack={goHome}
+          onBack={openList}
           data={() => groupState()}
           onRefresh={() => { void refreshGroups() }}
           onSendMessage={(groupId, body) => { void sendGroupMessage(groupId, body) }}
@@ -1363,8 +1362,8 @@ export function App(): JSX.Element {
       </If>
 
       {/* 右侧工作面板（工作台 + 任务 / 记忆 / 应用 / 通讯）：右侧停靠列，
-          首页与对话页右上角同一个面板。挂在主行末尾，开着时把
-          Home / Chat 挤窄；移动端占满整行（等同整页，同帧 Home / Chat 隐藏）。 */}
+          对话页与负一屏右上角同一个面板。挂在主行末尾，开着时把
+          中间列挤窄；移动端占满整行（等同整页，同帧会话隐藏）。 */}
       <If when={onboarded() === true}>
         <SidePanel
           visible={() => sideOpen()}

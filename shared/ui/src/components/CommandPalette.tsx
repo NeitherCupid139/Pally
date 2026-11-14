@@ -53,7 +53,8 @@ export interface CommandPaletteProps {
   onResumeTask: (id: string) => void
   onNewBot: () => void
   onSettings: () => void
-  onHome: () => void
+  /** 负一屏：左栏切到原主页内容那一屏。 */
+  onHomeScreen: () => void
   appearance: () => "system" | "light" | "dark"
   onAppearanceChange: (mode: "system" | "light" | "dark") => void
 }
@@ -155,13 +156,13 @@ export default function CommandPalette(props: CommandPaletteProps) {
       {
         id: "action:home",
         kind: "action",
-        title: "主页概览",
-        desc: "返回总览看板与任务视图",
-        icon: "house",
+        title: "负一屏",
+        desc: "在左栏看总览看板与组件",
+        icon: "panel-left",
         category: "快捷导航",
         action: () => {
           props.onClose()
-          props.onHome()
+          props.onHomeScreen()
         },
       },
       {

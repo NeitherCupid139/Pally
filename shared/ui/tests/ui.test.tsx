@@ -136,6 +136,15 @@ test("右侧工作面板是一页工作台 + 底部入口，子页可进可回",
   await app.press("跳过")
   await app.waitFor(HOME_MARK)
 
+  // 面板入口在会话页（负一屏不再挂这枚钮）：先建一个助理进会话。
+  await app.press("新建助理或群组")
+  await app.press("招募助理")
+  await app.waitFor("招募新助理")
+  await app.type("text:例如：Alex", "Alex")
+  await app.waitFor("确认招募")
+  await app.press("确认招募")
+  await app.waitFor("你创建了 Alex")
+
   await app.press("打开右侧面板")
   await app.waitFor("工作台")
   const texts = app.texts().join(" ")
@@ -172,7 +181,10 @@ test("右侧工作面板是一页工作台 + 底部入口，子页可进可回",
   expect(app.texts().join(" ").includes("钉钉、微信、WhatsApp、Slack 尚未接入")).toBe(true)
 
   // 群组不进右侧面板：建群入口在左栏加号菜单，弹窗仍走 typed host bridge。
+  // 面板关掉后先回列表（会话页 → 负一屏 → 助理列表）。
   await app.press("关闭")
+  await app.press("负一屏")
+  await app.press("助理列表")
   await app.press("新建助理或群组")
   await app.press("创建群组")
   await app.waitFor("创建助理群组")

@@ -92,8 +92,9 @@ apps/mobile/scripts/drill-signing.sh
 
 | 项 | 期望 |
 | --- | --- |
-| 启动 | 出现窗口、无崩溃；首屏是 Home（或引导页，取决于是不是首次运行） |
-| 顶栏按钮（Kit，C-29） | Secondary 档胶囊 / 圆形按钮观感正常；侧栏主页选中态 `ToggleButton` 有 accent-soft 选中底 |
+| 启动 | 出现窗口、无崩溃；有助理时首屏直接是会话（不再有独立主页），左栏默认停在助理列表；没有助理（或首次运行跳过引导）时左栏落在「负一屏」 |
+| 负一屏入口（C-123） | 对话页左上角是 `panel-left` 的「负一屏」钮：点它左栏换成原主页内容（看板 / 日历 / 提醒 / 邮件，单列、底色跟着左栏、不铺白底），主内容区仍是会话；**再点一次切回助理列表**（这一屏里没有标题 / 返回 / 面板钮）。`⌘K` 里「负一屏」同一入口；移动端这一屏另有一枚返回与搜索 / 新建 |
+| 顶栏按钮（Kit，C-29） | Secondary 档胶囊 / 圆形按钮观感正常 |
 | composer 发送键（Kit Primary，C-33） | 强调色底的正圆 / 胶囊，与其它 Secondary 按钮可区分；四态（录音 / 发送 / 停止任务 / 语音）切换正常；任务在跑且输入框为空时显示「停止任务」，输入框上方没有单独的任务条 |
 | 桥数据 | 任务页「本机任务」的条数与 `pally task list` 一致；新建任务后 ≤2s 内界面更新（壳 2s 一拍、先探 `sync/latest`，`shared/ui/src/bridge.tsx`） |
 | 掉线提示 | 空闲 **不应**出现横幅（宿主每 2s 发 `heartbeat`）；`kill` 掉 `pally serve` → 8s 内出现横幅「未连接本机 pally——消息会排队，但任务无法执行。确认 `pally serve` 在跑。」（`shared/ui/src/components/BridgeBanner.tsx`，`bridgeStatus` 8s 无快照/心跳判 offline）；重启 CLI → 横幅自动消失（也可点「知道了」手动关掉） |

@@ -41,6 +41,10 @@ export default function Home(props: {
   onSidePanel: () => void
   /** 右侧面板是否开着——开着时右上角那枚入口钮自行隐藏（人工指示）。 */
   sideOpen: () => boolean
+  /** 窄栏形态：挂进左栏「负一屏」时用（单列、不要页头常驻条、不按窗口宽度分栏）。 */
+  compact?: () => boolean
+  /** 滚动渐隐层颜色：宿主底色不是白（左栏的渐变档）时由外层给，缺省白。 */
+  fade?: () => { edge: string; top: string; bottom: string }
 }) {
   // 布局先以默认值渲染，存量（`nsh` 0.3 `Storage`，异步）读到即替换。
   const layout = signal<Slot[]>(DEFAULT_LAYOUT)
@@ -52,7 +56,11 @@ export default function Home(props: {
   const editing = signal(false)
   /** 「添加组件」弹窗开关（编辑态那枚「+」打开）。 */
   const pickerOpen = signal(false)
-  const desktop = useIsDesktop()
+  const compact = () => props.compact?.() === true
+  // 负一屏挂在左栏里：宽度由侧栏定，不再按窗口宽度分栏（单列 + 窄内边距）。
+  const desktop = useIsDesktop() && !compact()
+  /** 渐隐层颜色：窄栏形态跟随左栏底色（渐变档给 top / bottom 近似值）。 */
+  const fade = () => props.fade?.() ?? { edge: "#fff", top: "#fff", bottom: "#fff" }
   effect(() => {
     const snapshot = JSON.stringify(layout())
     void setItem(LAYOUT_KEY, snapshot).catch(() => {
@@ -179,7 +187,16 @@ export default function Home(props: {
         内容]」的纵列——56pt 的条不随内容滚动、按钮推在最右、贴住内容区右缘。
         原先这枚钮放在滚动内容里那层 1180 居中列的右上角：窗口一宽就离开屏幕
         右缘（只到居中列的边），内容一滚还跟着走。 */}
-    <View style={{ minWidth: 0, flex: 1, flexDirection: "column", backgroundColor: "#fff" }}>
+    <View
+      style={{
+        minWidth: 0,
+        flex: 1,
+        flexDirection: "column",
+        // 窄栏形态不铺白底：左栏的底色（含渐变档）直接透上来。
+        backgroundColor: compact() ? undefined : "#fff",
+      }}
+    >
+      <If when={!compact()}>
       <View
         style={{
           zIndex: 10,
@@ -210,17 +227,21 @@ export default function Home(props: {
           </If>
         </View>
       </View>
+      </If>
     <ScrollShadow
-      style={{ minWidth: 0, flex: 1, backgroundColor: "#fff" }}
+      edge={fade().edge}
+      edgeTop={fade().top}
+      edgeBottom={fade().bottom}
+      style={{ minWidth: 0, flex: 1, backgroundColor: compact() ? undefined : "#fff" }}
       contentStyle={{}}
     >
       <View
         style={{
           alignSelf: "center",
           width: "100%",
-          maxWidth: 1180,
-          paddingHorizontal: desktop ? 28 : 16,
-          paddingBottom: desktop ? 32 : 96,
+          maxWidth: compact() ? "100%" : 1180,
+          paddingHorizontal: compact() ? 14 : desktop ? 28 : 16,
+          paddingBottom: compact() ? 24 : desktop ? 32 : 96,
         }}
       >
         <View
@@ -246,9 +267,9 @@ export default function Home(props: {
               <Text
                 style={{
                   marginTop: 2,
-                  fontSize: desktop ? 34 : 30,
+                  fontSize: compact() ? 24 : desktop ? 34 : 30,
                   fontWeight: "600",
-                  lineHeight: desktop ? 41 : 37,
+                  lineHeight: compact() ? 30 : desktop ? 41 : 37,
                   letterSpacing: -0.68,
                 }}
               >

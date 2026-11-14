@@ -22,6 +22,7 @@ import {
 } from "nsh"
 import { type Bot, type Message } from "../data"
 import { KitPopover, StyledButton } from "../../../components/src/kit/kit"
+import { Alert } from "../../../components/src/kit/kit-feedback"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { MenuBody } from "../../../components/src/kit/kit-navigation"
 import {
@@ -378,9 +379,6 @@ function Composer(props: {
     text.set(d.text)
   })
 
-  // 桥掉线时仍允许发送（消息进本地排队镜像，恢复后可重发意图由任务系统承载），
-  // 但要在 composer 里明说「任务建不出去」，不能静默。
-  const unconnected = () => bridgeStatus() !== "online"
   const send = () => {
     if (!text().trim()) return
     // 默认就是 queue，自动处理
@@ -447,26 +445,7 @@ function Composer(props: {
           "0 1px 2px rgba(0,0,0,.04), 0 12px 32px -14px rgba(0,0,0,.18)",
       }}
     >
-      {/* 一次性提示（语音转写未接入等真实状态） */}
-      <If when={unconnected()}>
-        <View
-          style={{
-            marginBottom: 8,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 6,
-            borderRadius: 12,
-            backgroundColor: "#FDF2E3",
-            paddingHorizontal: 10,
-            paddingVertical: 6,
-          }}
-        >
-          <Icons name="triangle-alert" size={13} color="#B45309" />
-          <Text style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: 16, color: "#92400E" }}>
-            未连接本机 pally：消息会先排队，连接恢复前任务不会执行。
-          </Text>
-        </View>
-      </If>
+      {/* 一次性提示（语音转写未接入等真实状态）。 */}
       <If when={!!notice()}>
         <View
           style={{
@@ -643,8 +622,8 @@ export default function Chat(props: {
    *  组件自身的信号活着，子树里的局部状态（草稿 / 搜索词）会重置）。 */
   visible: () => boolean
   actions: Actions
-  onBack: () => void
-  onHome: () => void
+  /** 左上角「负一屏」：把左栏切到原主页内容那一屏（App 持有开关）。 */
+  onHomeScreen: () => void
   onSend: (text: string, mode?: "queue" | "steer") => void
   /** 打开右侧工作面板（App 持有开关）。 */
   onSidePanel: () => void
@@ -982,7 +961,7 @@ export default function Chat(props: {
           backgroundColor: "rgba(255,255,255,0.85)",
         }}
       >
-        {/* 顶部导航行：左返回 ｜ 居中助理灵动岛 ｜ 右查看电脑 */}
+        {/* 顶部导航行：左负一屏 ｜ 居中助理灵动岛 ｜ 右查看电脑 */}
         <View
           style={{
             height: 56,
@@ -992,15 +971,15 @@ export default function Chat(props: {
             position: "relative",
           }}
         >
-          {/* 左：返回（Outline 效果，variant 3） */}
+          {/* 左：负一屏（原「返回」；主页内容已搬进左栏，见 COMPAT C-123）。 */}
           <View style={{ zIndex: 10, position: "relative" }}>
             <StyledButton
-              label="返回"
-              icon="chevron-left"
+              label="负一屏"
+              icon="panel-left"
               iconOnly
               variant={3}
               size="lg"
-              onPress={props.onBack}
+              onPress={props.onHomeScreen}
             />
           </View>
 
@@ -1145,6 +1124,18 @@ export default function Chat(props: {
               onSteer={props.onSteerQueue ?? (() => {})}
               onDelete={props.onDeleteQueue ?? (() => {})}
             />
+
+            {/* 掉线提示：画廊 Kit Alert，放在输入框上方而不是卡片里；恢复在线即消失，故不给关闭钮。 */}
+            <If when={bridgeStatus() !== "online"}>
+              <View style={{ marginBottom: 8 }}>
+                <Alert
+                  status="warning"
+                  title="未连接本机 pally"
+                  description="消息会先排队，连接恢复前任务不会执行。"
+                  width="100%"
+                />
+              </View>
+            </If>
 
             <Composer
               bot={bot}

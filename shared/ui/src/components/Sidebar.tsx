@@ -15,8 +15,10 @@ import { FOCUS_RING, MOTION_FEEDBACK } from "../../../components/src/kit/motion"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { AlertDialog } from "../../../components/src/kit/kit-overlays"
 import { MenuBody, type MenuEntry } from "../../../components/src/kit/kit-navigation"
-import type { Bot, Message } from "../data"
+import type { AppId, Bot, Message } from "../data"
 import type { GroupView } from "./AssistantGroupsPage"
+import type { Task } from "./Tasks"
+import Home from "./Home"
 import { initialsOf, MAX_PINS } from "../data"
 import { useIsDesktop } from "../lib"
 import { getItem, setItem } from "../store"
@@ -26,13 +28,13 @@ import {
   accountUsageDaily,
   accountUsageStatus,
   openBillingCheckout,
-  settingsCall,
   requestAccountUsageDaily,
+  settingsCall,
 } from "../bridge"
 import type { UsageDailyRow } from "../bridge"
 import Avatar from "./Avatar"
-import { QrArrivalCanvas } from "../../../components/src/kit/kit-qr-arrival"
 import { Icons } from "../../../components/src/Icons"
+import { QrArrivalCanvas } from "../../../components/src/kit/kit-qr-arrival"
 
 /** 列表行的一行摘要（按消息类型逐分支）。 */
 export function preview(m?: Message): string {
@@ -160,6 +162,15 @@ export default function Sidebar(props: {
   /** 显隐也走访问器；根节点包 `<If>`（不渲染时子树卸载，与原 `return null` 等价——
    *  组件自身的信号活着，子树里的局部状态（草稿 / 搜索词）会重置）。 */
   visible: () => boolean
+  /** 左栏两屏：`list` = 助理列表，`home` = 负一屏（原主页内容，见 COMPAT C-123）。 */
+  screen: () => "list" | "home"
+  onScreen: (screen: "list" | "home") => void
+  /** 负一屏要用的主页数据与动作（原 Home 的入参，原样透传）。 */
+  tasks: () => Task[]
+  connections: () => Record<AppId, boolean>
+  onConnect: (app: AppId) => void
+  onSidePanel: () => void
+  sideOpen: () => boolean
   onSearch?: () => void
   onSelect: (id: string) => void
   onNew: () => void
@@ -184,6 +195,7 @@ export default function Sidebar(props: {
   let accountButtonNode: ViewRef | null = null
   const accountButtonRef = (node: ViewRef) => {
     accountButtonNode = node
+  }
   /** 连接手机弹窗：一次性邀请由宿主壳转 IPC 创建，链接只用来本地画二维码。 */
   const pairingOpen = signal(false)
   const pairingAnchorNode = signal<ViewRef | null>(null)
@@ -200,7 +212,6 @@ export default function Sidebar(props: {
   /** 同一次用户意图的重试复用幂等键；显式重生成才换新邀请。 */
   let pairingKey = ""
   let pairingSeq = 0
-  }
   /** 顶行加号菜单：招募助理 / 创建群组。 */
   const newMenuOpen = signal(false)
   const newMenuAnchorNode = signal<ViewRef | null>(null)
@@ -343,6 +354,7 @@ export default function Sidebar(props: {
   }
   effect(() => {
     if (accountMenuOpen()) requestAccountUsageDaily(30)
+  })
   const closePairing = () => {
     pairingOpen.set(false)
     pairingAnchorNode.set(null)
@@ -402,7 +414,6 @@ export default function Sidebar(props: {
       })
       .catch(() => pairingCopied.set(false))
   }
-  })
   const accountUsageSummary = () => {
     if (accountUsageStatus() === "error") return "本地用量暂不可用"
     const data = accountUsageDaily()
@@ -560,8 +571,67 @@ export default function Sidebar(props: {
         </View>
       )}
 
-      {/* 移动端大标题 */}
-      {!desktop && (
+      {/* 负一屏（原主页内容，2026-11-14 人工指示搬进左栏）：桌面不画任何 chrome——
+          标题、返回、右侧面板钮都不要，对话页那枚「负一屏」钮再按一次就切回列表。
+          移动端没有那枚钮（列表页上会话是卸载的），留一枚返回 + 搜索 / 新建。 */}
+      <If when={props.screen() === "home"}>
+        <If when={!desktop}>
+          <View
+            style={{
+              flexShrink: 0,
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+              paddingHorizontal: 8,
+              paddingTop: 10,
+              paddingBottom: 2,
+            }}
+          >
+            <StyledButton
+              label="助理列表"
+              icon="chevron-left"
+              iconOnly
+              variant={2}
+              size="sm"
+              onPress={() => props.onScreen("list")}
+            />
+            <View style={{ flex: 1 }} />
+            <StyledButton
+              label="搜索"
+              icon="search"
+              iconOnly
+              variant={2}
+              size="sm"
+              onPress={props.onSearch}
+            />
+            <View ref={newButtonRef}>
+              <StyledButton
+                label="新建助理或群组"
+                icon="plus"
+                iconOnly
+                variant={0}
+                size="sm"
+                onPress={openNewMenu}
+              />
+            </View>
+          </View>
+        </If>
+        <Home
+          tasks={props.tasks}
+          userName={props.userName}
+          connections={props.connections}
+          visible={() => true}
+          compact={() => true}
+          fade={() => ({ edge: bg().base, top: bg().top, bottom: bg().bottom })}
+          onConnect={props.onConnect}
+          onOpen={props.onSelect}
+          onSidePanel={props.onSidePanel}
+          sideOpen={props.sideOpen}
+        />
+      </If>
+
+      {/* 移动端大标题（只在助理列表这一屏；负一屏有自己的标题行） */}
+      <If when={!desktop && props.screen() === "list"}>
         <View style={{ flexShrink: 0, paddingHorizontal: 20, paddingTop: 18, paddingBottom: 10 }}>
           <View
             style={{
@@ -606,8 +676,10 @@ export default function Sidebar(props: {
             </View>
           </View>
         </View>
-      )}
+      </If>
 
+      {/* 助理列表这一屏：负一屏时整块不挂载（列表滚动区与底栏都不该占位）。 */}
+      <If when={props.screen() === "list"}>
       <ScrollShadow
         edge={bg().base}
         edgeTop={bg().top}
@@ -903,8 +975,9 @@ export default function Sidebar(props: {
           </Text>
         )}
       </ScrollShadow>
+      </If>
 
-      {/* 底部操作区（桌面）：头像菜单与连接设备入口 */}
+      {/* 底部操作区（桌面）：头像菜单与连接设备入口——两屏共用（负一屏也要能进设置）。 */}
       {desktop && (
         <View
           style={{
@@ -1031,6 +1104,7 @@ export default function Sidebar(props: {
           {accountMenuAction("退出登录", "power", accountLogout, true)}
         </View>
       </KitPopover>
+
       <KitPopover
         open={() => pairingOpen()}
         anchor={pairingAnchor}
@@ -1123,7 +1197,6 @@ export default function Sidebar(props: {
           </If>
         </View>
       </KitPopover>
-
 
       {/* 加号菜单：招募助理 / 创建群组（与 bot 菜单同一套 KitPopover + MenuBody）。 */}
       <KitPopover

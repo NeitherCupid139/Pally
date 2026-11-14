@@ -45,12 +45,12 @@ src/
     Messages.tsx         # 消息卡（user / system / bot 文字 / approval 审批卡 / weather 天气卡，经此分发）
     GenUI.tsx            # hotels / ride / pr / deploy 四张流程卡（Canvas 地图）
     Chat.tsx             # 会话：头部（助理信息 Popover）/ 消息流（尾部窗口化）/ Composer
-    Sidebar.tsx          # Bot 列表：搜索 / 置顶网格 / 更多菜单 / 侧栏背景
+    Sidebar.tsx          # 左栏两屏：助理列表（搜索 / 置顶网格 / 更多菜单 / 侧栏背景）+ 负一屏（原主页内容）
     SidebarBgPicker.tsx  # 侧栏背景档位选择器（花瓣 / 薄雾 / 草地 / 黄昏 / 纯色）
     Tasks.tsx            # 任务页（需你 / 进行中 / 已完成）+ 本机任务段 + deriveTasks
     TaskDetailPage.tsx   # 本机任务详情页（状态 / 结果 / 执行记录 / 取消；会话区与任务页里推入）
     BridgeBanner.tsx     # 桥掉线横幅（online / offline / none 三态）
-    Home.tsx             # 主页入口（实现拆在 home/，见下）
+    Home.tsx             # 负一屏内容入口（主页已并入左栏，见 C-123；实现拆在 home/，见下）
     Settings.tsx         # 设置：移动端 Page / 桌面端 Modal（SettingsDialog）
     Onboarding.tsx       # 引导流程入口（实现拆在 onboarding/）
     NewBotDialog.tsx     # 新建 Bot 表单（画廊 Modal 卡）
