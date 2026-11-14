@@ -803,6 +803,24 @@ CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息�
 - 解析不到「必需的项目」（`show` / `board` / `doc/save` / `doc/remove` 未显式给且工作目录不属于任何项目）→ `404 not_found` 并说明当前工作目录。
 - 上下文注入不进前台 Chat Agent（`chat.*`）：它带 Soul 与后台状态摘要；项目上下文进的是**执行任务**的提示词。
 
+#### 6.3.15 `craft.*`
+
+Craft（ADR-0037）：模型现写的 NSH 小应用。**清单是只读事实，产物是「要跑的代码」**，因此两条端点的权限口径不同。
+
+| 端点 | 查询 / 请求体 | 响应 |
+| --- | --- | --- |
+| `GET /v1/craft` | — | `{ root, apps: CraftApp[] }`；`root` = `<work_dir>/craft`。需鉴权，**不强制原生专用** |
+| `GET /v1/craft/bundle` | `id`（app-id，`[a-z0-9._-]`，≤64） | `{ id, app_id, asset_root, code }`。**原生专用**（`x-pally-native: 1`）：返回的是要交给沙箱执行的 ES module 文本 |
+
+`CraftApp` = `{ id, dir, entry: string | null, built: CraftBuilt | null }`（`entry` 为 `null` = 目录里没有可编译入口）；
+`CraftBuilt` = `{ schema_version, id, title, entry, bundle, build, bytes, built_at, natives, url_schemes, assets, capabilities }`
+（`build/meta.json` 的原样，**不含正文与密钥**）。
+
+- 授予、加载、停止都在宿主：`granted` 为空集，应用身份 = `dev.pally.craft.<id>`（独立存储与限额档）。
+  端点只给事实与产物，不做任何放行判定。
+- `bundle` 的失败码：`bad_request`（id 不合法）；没构建过 → `404 not_found`
+  （宿主 UI 只记日志、界面停在原处，与 `previewArtifact` 同处置）。
+
 ## 7. 错误码表
 
 以 `apps/cli/src/api/server.rs` 的实现为准。`retryable` 均为 `false`。
@@ -918,6 +936,19 @@ flowchart LR
 | `teachStart` / `teachStop` | 无 | `POST /v1/teach/start` / `stop`：屏幕卡「教它一个任务」的开始 / 结束意图；`stop` 的技能草稿经 `teachResult` 回模块，用户确认后由模块发 `settingsApi` 的 `skills.save` 落盘 |
 
 **硬约束**（`ARCHITECTURE.md` §2.4.1）：`secret.*` / `model.import.apply` 的**密钥**只在宿主原生路径与 CLI 之间流动；`approval.*` 的决定由应用内 Kit 审批弹窗采集（ADR-0035），桥只转发**数据与意图**，风险分级 / 放行 / 哈希复核 / 状态转移全在 CLI。`createTask` / `decideApproval` 的命令参数形状由宿主壳约定，桥只透传（`shared/ui` 不解释业务）。
+
+### 9.3 Craft 应用的受限桥（`PallyCraft`）
+
+模型现写的小应用（ADR-0037）**不接** `PallyBridge`：craft 期间宿主挂上去的是一个空组件——不轮询、不投递任何快照、不接受任何命令。它只有一条受限通道 `PallyCraft`（宿主原生组件，同样由 `nativeComponent("PallyCraft")` 取用）：
+
+| 命令 | 参数 | 宿主动作 |
+| --- | --- | --- |
+| `openExternal` | `{ url }` | 与 §9.2 的同名命令同一条宿主白名单（`external.rs`） |
+| `previewArtifact` | `{ path }` 或 `{ url }`（互斥） | 与 §9.2 同名命令同一套校验与开窗（`preview.rs`） |
+| `craftExit` | 无 | 退回主界面（宿主重新加载主产物） |
+
+**没有事件**：v1 的 craft 应用不取 CLI 数据，命令都是「发出去就完」的宿主动作；失败只记宿主日志。
+要给 craft 应用数据，先按 ADR-0037 D4 在 ADR 里定下受限读端点，再在契约 `v1` 里加法追加。
 
 ---
 

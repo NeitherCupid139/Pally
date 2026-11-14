@@ -5,8 +5,8 @@
 | 文档编号 | PALLY-MATRIX |
 | 状态 | 生效 |
 | 负责 | 端 × 交付面的验收结论、跨端已知差异、未接入端的接入前提、复现命令 |
-| 不负责 | 需求本身（`PRD.md` §3.5）、逐端选型理由（`TECH_STACK.md`）、构建与发布步骤（`DEPLOYMENT.md` §4） |
-| 上游 | `PRD.md` §3.5、`ROADMAP.md` §2.2（退出标准）、`TECH_STACK.md`（逐端选型） |
+| 不负责 | 需求本身（`PRD.md` §3.6）、逐端选型理由（`TECH_STACK.md`）、构建与发布步骤（`DEPLOYMENT.md` §4） |
+| 上游 | `PRD.md` §3.6、`ROADMAP.md` §2.2（退出标准）、`TECH_STACK.md`（逐端选型） |
 | 下游 | `PUBLIC-COPY.md` §3–§4（平台范围口径）、`DEPLOYMENT.md` §10（上线检查清单）、`ACCEPTANCE-RUNBOOK.md` §1–§2（人工验收步骤） |
 
 > **结论口径**（`ROADMAP.md` §2.2 退出标准）：

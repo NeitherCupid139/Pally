@@ -37,6 +37,7 @@
 | 哪个目录才是核心 | [`adr/ADR-0002`](adr/ADR-0002-rust-runtime-boundary.md) |
 | UI 技术是什么 | [`adr/ADR-0003`](adr/ADR-0003-nsh-cross-platform-ui.md)（「唯一 UI 运行时」结论部分被 ADR-0018 取代） |
 | 产物预览 / 天气消息为什么这么做 | [`adr/ADR-0018`](adr/ADR-0018-host-side-artifact-preview.md)、[`adr/ADR-0019`](adr/ADR-0019-dev-server-preview.md) |
+| 模型现写的小应用（Craft）怎么加载、能碰到什么 | [`adr/ADR-0037`](adr/ADR-0037-craft-in-place-nsh-apps.md)；[`ARCHITECTURE.md` §2.3.1](ARCHITECTURE.md) |
 | 开源核心与闭源插件的边界在哪 | [`adr/ADR-0014`](adr/ADR-0014-plugin-boundary-open-core.md) |
 | 登录 / 账户为什么这样接 | [`adr/ADR-0015`](adr/ADR-0015-account-login-better-auth.md) |
 

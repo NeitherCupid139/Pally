@@ -109,8 +109,28 @@ apps/mobile/scripts/drill-signing.sh
 | 更新接线 | `./scripts/fetch-sparkle.sh` 后 `.app` 内有 `Contents/Frameworks/Sparkle.framework`；菜单「检查更新…」可打开 Sparkle 窗口（无 feed 时如实提示） |
 | 地图卡（原生 `PallyMap`） | 让助理出一张地图卡 → 出现**真 WKWebView** 地图：有 Leaflet 的缩放控件 / 滚轮缩放与惯性；旧 TSX 兜底只有拖动、没有缩放。前置：启动日志有 `能力探针已报名单 2 个：PallyMap, PallyDiagram` |
 | 图表卡（原生 `PallyDiagram`） | 「用 Mermaid 画个登录流程图」→ 结果卡渲染出 SVG 图；故意写坏语法 → 卡上显示 Pele 的报错文案。兜底态渲染的是代码块，不是 SVG |
+| Craft 应用（菜单 `Craft`，P1.31 / ADR-0037） | 见 §1.1 |
 
 **判过**：上表全部符合；**判不过**：任一处与期望不符（截图 + 复现步骤记录到 issue）。
+
+### 1.1 Craft 应用（P1.31 / ADR-0037）— 界面与原地换应用
+
+**前置**：`pally serve` 在跑；工作区里有一个应用（终端 `pally craft new music` + `pally craft build music`，
+或让助理写一个再调 `craft_build`）。菜单「Craft」展开时应列出该应用（名称带体积）。
+
+| 项 | 期望 |
+| --- | --- |
+| 菜单清单 | 应用列在 `Craft` 子菜单里；CLI 停掉后展开 → 只有一行「（CLI 没在跑，或还没有 craft 应用）」，不卡菜单（宿主 2s 超时） |
+| 原地加载 | 点应用名 → **主窗口不重启、不新开窗口**，界面换成应用；侧栏 / 顶栏消失（craft 应用自己画全部内容）；启动日志没有新的「可画组件」行 |
+| 应用内数据面 | 应用里挂 `PallyBridge` 也拿不到数据（宿主给的是空组件）：不发快照、命令被忽略并打一行 `[bridge] craft 应用期间的命令被忽略：…` |
+| 受限桥 | 应用挂 `nativeComponent("PallyCraft")`：`openExternal` 开 https 链接（`file:` / `javascript:` 被拒并打 `[craft] 拒绝打开 …`）；`previewArtifact` 开工作区内的 `.html`（越界 / 非 HTML / >20 MiB 被拒）；`craftExit` 退回主界面 |
+| 退回 | 菜单「Craft → 退回主界面」或应用内 `craftExit` → 主界面回来，任务 / 审批数据照旧（桥重新建起来，首轮快照 ≤2s） |
+| 授予面为空 | 应用里访问 `network` / `clipboard` / 文件：一律被拒（`access_denied`），因为没有授予任何能力 |
+| 编译失败 | 故意写坏 `App.tsx` → `craft_build` 回的是编译器的代码框文本（工具结果，不是异常）；界面停在原处不动 |
+| 存储隔离 | 应用用 `Storage` 写一个键 → 主界面（`dev.pally.app`）读不到，反之亦然（app id 不同目录） |
+
+**判过**：上表全部符合（视觉观感由人判：换应用后不闪白、不残留旧界面元素）。
+**判不过**：任一不符（记录：`ls -la <work_dir>/craft/<id>/build`、启动日志、截图）。
 
 ---
 

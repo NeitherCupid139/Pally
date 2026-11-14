@@ -106,6 +106,7 @@
 | 配置 | `toml`（`config.toml` 持久化模型选择等）+ `uuid` + `chrono` |
 | 网络探测 | `stun_codec` 0.3 + `bytecodec` 0.4、`socket2` 0.6、`libc` 0.2（NAT 映射探测） |
 | 异步 trait / 流 | `async-trait` 0.1、`futures` 0.3 |
+| Craft 编译（ADR-0037） | `nsh-bundler` `=0.5.0`（nsh 官方发布的 JSX 编译器：rolldown + oxc，纯 Rust，无 Node）+ `nsh-core` / `nsh-base` 同版。**rolldown 家族必须钉在 1.2.13**：上游 `rolldown_std_utils` 的 semver 声明与它的 API 不一致，被解析到 1.3.x 时 `rolldown 1.2.13` 编译失败——`cargo update` 之后要 `cargo update -p rolldown_std_utils --precise 1.2.13`（以及 `rolldown_tracing` / `rolldown_fs` / `rolldown_devtools*`）回钉 |
 
 ### 1.5 交互形态
 
@@ -290,7 +291,7 @@ Platform.select({ ios: "a", android: "b", desktop: "c" });
 
 | 工具 | 用途 | 锁定方式 |
 | --- | --- | --- |
-| `nsh` CLI | 构建/运行/打包/签名 TSX 与 Rust app；iOS 嵌入 SDK 由同版本 release 的 `nsh-embed-ios.zip` 提供（`nsh component add ios` 只装运行器） | 锁 `nsh` 版本（`0.5.0`，官方 `longbridge/nsh` 预编译发行包，`curl -fsSL https://nsh.dev/install.sh | sh`）；版本号单一真源为根目录 `.nsh-version`，`apps/desktop/Cargo.toml` 的 `nsh-engine` / `nsh-platform-macos` 用精确版本 `=0.5.0`（ADR-0011：严格相等，不等即构建失败） |
+| `nsh` CLI | 构建/运行/打包/签名 TSX 与 Rust app；iOS 嵌入 SDK 由同版本 release 的 `nsh-embed-ios.zip` 提供（`nsh component add ios` 只装运行器） | 锁 `nsh` 版本（`0.5.0`，官方 `longbridge/nsh` 预编译发行包，`curl -fsSL https://nsh.dev/install.sh | sh`）；版本号单一真源为根目录 `.nsh-version`，`apps/desktop/Cargo.toml` 的 `nsh-engine` / `nsh-platform-macos` 用精确版本 `=0.5.0`（ADR-0011：严格相等，不等即构建失败）。**Craft 的 TSX 编译不走本 CLI**：它用发布版 `nsh-bundler` `=0.5.0` 在 `apps/cli` 内进程内编译（ADR-0037），用户机器上无需装 `nsh` |
 | Rust toolchain | CLI 与桌面壳 | `rust-toolchain.toml`（`stable` + `rustfmt` + `clippy`） |
 | Cargo 依赖 | `rpi-*`、`tokio`、`axum` 等 | 根 `Cargo.lock`（workspace 单一锁）提交入库；`apps/cli/Cargo.lock` 是残留的单 crate 锁、与依赖树不一致，不作为解析依据 |
 | Bun / 包管理 | `apps/server`（`shared/ui`、`apps/gallery` 无 `package.json`，依赖由 NSH 工具链与 `.nsh/` 类型提供） | Bun 1.4；`apps/server/bun.lock` 提交入库 |

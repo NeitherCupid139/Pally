@@ -156,6 +156,7 @@ pub fn is_expired(&self, now: i64) -> bool {
 | `memory.read` / `memory.write` | R1 | 长期记忆读 / 写删（本库 `memories` 表，模型主动存取，自动放行留审计） |
 | `soul.write` | R1 | Soul 自我追加（本库人格底稿，模型经 `soul_note` 自我调整，append-only） |
 | `project.read` / `project.write` | R1 | 项目共享上下文读 / 写（本库 `project_docs` 表，模型经 `project_note` 记录结论，同标题覆盖；ADR-0034） |
+| `craft.build` | R1 | Craft 应用编译（模型写的 TSX → 宿主可原地加载的产物；只读 `craft/<id>/` 源、只写同目录 `build/`，可逆本地动作；ADR-0037） |
 | `task.steer` / `task.cancel` | R1 | 前台 Chat Agent 对**焦点后台任务**的控制面操作（ADR-0033）：把排队消息注入当前执行 / 取消任务；只动得了构造时钉住的那个任务，自动放行留审计（落在目标任务的事件流） |
 | `connector.write` | R2 | 连接器写 |
 | `mcp.call` | R2 | 外部 MCP 工具，宿主不可知其副作用 |
@@ -170,7 +171,7 @@ pub fn is_expired(&self, now: i64) -> bool {
 
 工具名到动作类别的映射（`tools::tool_action`）：`read`→`fs.read`、`ls`→`fs.list`、`grep`→`fs.grep`、
 `find`→`fs.find`、`write`→`fs.write`、`edit`→`fs.edit`、`bash`→`shell.exec`、
-`photos_recent`/`music_now_playing`/`notes_list`/`reminders_list`/`calendar_today`/`mood_check`/`heart_rate_check`/`sleep_check`/`mail_list`/`mail_read`→`connector.read`、`mail_send`→`mail.send`、`reminder_add`→`connector.write`、`calendar_add`→`calendar.write`、`spend_log`→`spend.log`、`spend_summary`→`spend.read`、`health_import`→`health.write`、`memory_save`/`memory_delete`→`memory.write`、`memory_search`→`memory.read`、`soul_note`→`soul.write`、`project_note`→`project.write`、`agent_steer`→`task.steer`、`agent_cancel`→`task.cancel`、`permissions`→`policy.manage`、`mcp__*`→`mcp.call`，其余工具名即动作类别。`soul_note` / `project_note` / `agent_steer` / `agent_cancel` 是**任务级**工具（构造时钉住当前助理 / 项目 / 焦点任务，不在全局 `Registry`），但同样经 `GuardedRunner` 过全部策略管线——它们能被执行，靠的是 `GuardedRunner` 把自持的 runner 交给 `Executor::execute_with`（按名回注册表取 runner 会取不到，见 ADR-0034）。
+`photos_recent`/`music_now_playing`/`notes_list`/`reminders_list`/`calendar_today`/`mood_check`/`heart_rate_check`/`sleep_check`/`mail_list`/`mail_read`→`connector.read`、`mail_send`→`mail.send`、`reminder_add`→`connector.write`、`calendar_add`→`calendar.write`、`spend_log`→`spend.log`、`spend_summary`→`spend.read`、`health_import`→`health.write`、`memory_save`/`memory_delete`→`memory.write`、`memory_search`→`memory.read`、`soul_note`→`soul.write`、`project_note`→`project.write`、`craft_build`→`craft.build`、`agent_steer`→`task.steer`、`agent_cancel`→`task.cancel`、`permissions`→`policy.manage`、`mcp__*`→`mcp.call`，其余工具名即动作类别。`soul_note` / `project_note` / `agent_steer` / `agent_cancel` 是**任务级**工具（构造时钉住当前助理 / 项目 / 焦点任务，不在全局 `Registry`），但同样经 `GuardedRunner` 过全部策略管线——它们能被执行，靠的是 `GuardedRunner` 把自持的 runner 交给 `Executor::execute_with`（按名回注册表取 runner 会取不到，见 ADR-0034）。
 
 三个必须知道的口径问题：
 
@@ -411,6 +412,7 @@ hash       = SHA-256( action ‖ 0x00 ‖ resource ‖ 0x00 ‖ normalized )  //
 | `browser.status` / `browser.sessions` | agent-browser 观察面只读事实（ADR-0029：装没装、活跃会话、最新帧路径） | 不经过 Policy（浏览器**操作**走 agent-browser MCP server，`mcp.call` R2 逐次审批）；帧只落本机 `data_dir`，不进日志与审计正文 | 仅会话鉴权，**不要求**原生头 |
 | `desktop.status` / `desktop.sessions` | agent-desktop 观察面只读事实（ADR-0030：装没装、macOS 辅助功能/屏幕录制权限、活跃目标与最新帧路径） | 不经过 Policy（桌面**操作**走 agent-desktop MCP server，`mcp.call` R2 逐次审批）；目标来自 MCP 客户层瞬时通报不落盘；帧只落本机 `data_dir` | 仅会话鉴权，**不要求**原生头 |
 | `federation.send` / `share` / `mark-read` | 对外共享与投递 | 授权判定在 `federation::authorize_share`（§9），不经过 Policy | `NativeOnly` |
+| `craft.bundle` | 回的是**要交给沙箱执行的代码**（模型现写的应用产物）；给了模块等于给了它一段可执行的第二身份 | 不经过 Policy：加载与否、授予什么，全在宿主（`Policy.granted` 空集，ADR-0037） | `NativeOnly` |
 | `approval.list` / `secret.status` / `federation.inbox` / `peers` / `device.heartbeat` | 只读：审批元数据、密钥「是否配置 + 长度 + 后端」、收件箱、对端清单 | 不改变任何状态 | 仅会话鉴权，**不要求**原生头 |
 | `federation.deliver` | 接收对端信封 | 不依赖 IPC token：验投递证明（发送方签名） | 投递证明校验 |
 

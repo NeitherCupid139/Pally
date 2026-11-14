@@ -89,6 +89,7 @@
 | PRAGMA | `journal_mode=WAL`、`foreign_keys=ON`、`synchronous=NORMAL`、`busy_timeout=5000ms`、`cache_size=-64000`（64 MiB）、`temp_store=MEMORY`、`mmap_size=268435456` | `store/mod.rs` `Store::open` |
 | 版本记录 | `PRAGMA user_version` | `store/mod.rs` `migrate()` / `schema_version()` |
 | 工作区根目录 `work_dir` | 配置项（`--work-dir` / `PALLY_WORK_DIR`），缺省为进程当前目录；**不落表**，`GET /v1/resources` 的 `data.storage.work_dir` 回其绝对路径 | `config.rs`；宿主用它校验产物预览的路径边界（`ADR-0018`） |
+| Craft 应用目录 | `<work_dir>/craft/<app-id>/`：模型写的 `App.tsx`（+ 可选 `nsh.json`）与构建产物 `build/{bundle.js,bundle.js.map,app.json,capabilities.json,meta.json}`；`meta.json` 带 `schema_version = 1`（字段只增不改）。**不落表**：事实就是那批文件，清单端点每次现读 | `craft/mod.rs`；`ADR-0037` |
 
 关于 `WAL` + `synchronous=NORMAL`：按 SQLite 语义，崩溃不会损坏数据库，但掉电可能丢失最近若干**已提交**事务。
 这是显式选择，不是缺陷；需要更强持久性时应评估该 PRAGMA。

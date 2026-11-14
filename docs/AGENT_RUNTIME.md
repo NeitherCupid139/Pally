@@ -121,6 +121,7 @@ flowchart TB
 | Plugin Host | `apps/cli/src/plugin/mod.rs` | 挂点注册、工具风险下限只能抬、任务准入 |
 | Federation | `apps/cli/src/federation/mod.rs` | Ed25519 身份、信封验签、防重放、字段白名单、许可 / 回执、编排 |
 | Relay 出站 / E2E / NAT / 重连 | `relay_agent.rs`、`e2e.rs`、`nat.rs`、`reconnect.rs` | 出站长连接、AES-256-GCM 帧体、NAT 映射探测、退避重连（纯状态机，时钟与随机可注入） |
+| Craft（模型现写的应用） | `apps/cli/src/craft/mod.rs`、`tools/craft.rs`、`GET /v1/craft` | 用发布版 `nsh-bundler` 把工作区里的 TSX 编成宿主可原地加载的 ES module；**只编译与落盘**，加载 / 授予 / 数据都在宿主（ADR-0037） |
 
 补充说明：
 

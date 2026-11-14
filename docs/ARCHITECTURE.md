@@ -159,6 +159,7 @@ apps/cli/
 │   ├── federation/     # 跨 Bot：身份、信封、验签、防重放
 │   ├── proactive.rs    # 主动服务流水线（Source → Normalize → … → Suggest）
 │   ├── project.rs      # 项目（个人工作区）：归属解析 + 共享上下文渲染（ADR-0034）
+│   ├── craft/          # Craft：模型现写的 NSH 小应用（TSX → 宿主可原地加载的 ES module，ADR-0037）
 │   ├── relay_agent.rs  # Relay 出站端：`pally serve` 经 Relay 暴露本机 IPC
 │   ├── reconnect.rs    # 断线退避重连（纯状态机，时钟与随机可注入）
 │   ├── ipc_client.rs   # 终端 → 运行中的 `pally serve` 的本机 IPC 客户端
@@ -271,6 +272,26 @@ iOS 由 `apps/mobile/scripts/sync.sh` 拷同一份进应用资源）。当前内
 - 上线前：本地门禁用 `nsh check`（类型）与 `nsh test`（无头交互），未过不签名；`--trace` 采集原生操作序列做回归。
 
 **硬约束**：`approval.*` / `grant.*` / `device.*` 这三个高危接口**不可授予**任何可下发模块。
+
+### 2.3.1 Craft（模型现写的应用，原地加载，ADR-0037）
+
+第三条加载路径（前两条见 §2.1：首方随包内嵌、第三方签名下发）：**模型当场写的界面**。
+
+| 环节 | 谁做 | 事实 |
+| --- | --- | --- |
+| 写 | 模型（`write`，工作区内） | `<work_dir>/craft/<app-id>/App.tsx`；只用 NSH 原生元素，无 npm / 无网络 |
+| 编译 | CLI（`craft_build` 工具 / `pally craft build`） | 官方 `nsh-bundler`（`=0.5.0`）→ 单文件 ES module，落 `<app-id>/build/` |
+| 给 | CLI 端点 | `GET /v1/craft`（清单）、`GET /v1/craft/bundle?id=`（**原生专用**） |
+| 加载 | 宿主壳 | macOS `AppView::load` 在同一 view 里替换正在跑的应用；**不重启、不新进程**；退回时重新 load 主产物 |
+| 授予 | 宿主壳 | `Policy.granted = {}`（空集）、app id `dev.pally.craft.<id>`、资源根 = 应用目录 |
+| 取数 | 受限桥 `PallyCraft` | 只有 `openExternal` / `previewArtifact` / `craftExit`；craft 期间 `PallyBridge` 不投递任何快照 |
+
+形态上它与两条既有路径都不同：不是首方代码（不进构建期内嵌），也不是待发布的下发包（不签名、不装包）。
+它的安全基线是**空授权面 + 无数据通道**——界面是它的全部能力，动作照常过 Policy / 审批（`PERMISSIONS.md`）。
+
+**两种形态**（ADR-0037 D7）：本表是**形态一（NSH TSX）**，已落地；**形态二（宿主 WKWebView 承载模型现写的本地网页）**
+是候选、未决——它表达力与媒体能力更强（`<audio>` / Canvas / 库生态），但在 iOS 上还缺一条文件通道，
+且要先按 ADR-0037 D8 另开 ADR（改写铁律 7 的例外清单）。iOS 上形态一只差「取文本 → 落沙盒 → `loadBundle`」这一步。
 
 ### 2.4 Typed Client API
 
