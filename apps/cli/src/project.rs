@@ -92,11 +92,28 @@ pub fn context_block(project: &Project, docs: &[ProjectDoc]) -> String {
         project.name, project.root_dir
     );
     let mut used = sp.chars().count();
+    let blocks = docs
+        .iter()
+        .map(|d| format!("\n### {}\n{}\n", d.title, d.body.trim()))
+        .collect::<Vec<_>>();
+    let total = blocks.iter().fold(used, |total, block| {
+        total.saturating_add(block.chars().count())
+    });
+    let omission_notice = |dropped: usize| {
+        format!(
+            "\n（另有 {dropped} 条项目文档未注入：总量超过 {CONTEXT_MAX_CHARS} 字上限，用 `pally project doc list` 查看）\n"
+        )
+    };
+    let notice_reserve = if total > CONTEXT_MAX_CHARS {
+        omission_notice(docs.len()).chars().count()
+    } else {
+        0
+    };
+    let content_limit = CONTEXT_MAX_CHARS.saturating_sub(notice_reserve);
     let mut dropped = 0usize;
-    for d in docs {
-        let block = format!("\n### {}\n{}\n", d.title, d.body.trim());
+    for block in blocks {
         let n = block.chars().count();
-        if used + n > CONTEXT_MAX_CHARS {
+        if used.saturating_add(n) > content_limit {
             dropped += 1;
             continue;
         }
@@ -104,9 +121,7 @@ pub fn context_block(project: &Project, docs: &[ProjectDoc]) -> String {
         sp.push_str(&block);
     }
     if dropped > 0 {
-        sp.push_str(&format!(
-            "\n（另有 {dropped} 条项目文档未注入：总量超过 {CONTEXT_MAX_CHARS} 字上限，用 `pally project doc list` 查看）\n"
-        ));
+        sp.push_str(&omission_notice(dropped));
     }
     sp
 }
@@ -119,4 +134,71 @@ pub fn block_for_task(store: &crate::store::Store, project_id: Option<&str>) -> 
     let project = store.project_get(pid).ok().flatten()?;
     let docs = store.project_doc_list(pid).unwrap_or_default();
     Some(context_block(&project, &docs))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn project() -> Project {
+        Project {
+            id: "p1".into(),
+            name: "项目".into(),
+            root_dir: "/tmp/pally".into(),
+            created_at: 0,
+            updated_at: 0,
+            archived_at: None,
+        }
+    }
+
+    fn docs_near_limit(project: &Project, extra_chars: usize) -> Vec<ProjectDoc> {
+        let empty = context_block(project, &[]);
+        let first_body = "x".repeat(8_000);
+        let first_block = format!("\n### first\n{first_body}\n");
+        let second_body_chars = CONTEXT_MAX_CHARS
+            - empty.chars().count()
+            - first_block.chars().count()
+            - "\n### second\n\n".chars().count()
+            + extra_chars;
+        assert!(second_body_chars <= 8_000);
+
+        vec![
+            ProjectDoc {
+                id: "d1".into(),
+                project_id: project.id.clone(),
+                title: "first".into(),
+                body: first_body,
+                updated_at: 2,
+            },
+            ProjectDoc {
+                id: "d2".into(),
+                project_id: project.id.clone(),
+                title: "second".into(),
+                body: "y".repeat(second_body_chars),
+                updated_at: 1,
+            },
+        ]
+    }
+
+    #[test]
+    fn context_exactly_at_limit_keeps_all_docs_without_notice() {
+        let project = project();
+        let block = context_block(&project, &docs_near_limit(&project, 0));
+
+        assert_eq!(block.chars().count(), CONTEXT_MAX_CHARS);
+        assert!(block.contains("### first"));
+        assert!(block.contains("### second"));
+        assert!(!block.contains("另有"));
+    }
+
+    #[test]
+    fn context_limit_includes_notice_when_docs_are_omitted() {
+        let project = project();
+        let block = context_block(&project, &docs_near_limit(&project, 1));
+
+        assert!(block.chars().count() <= CONTEXT_MAX_CHARS);
+        assert!(block.contains("### first"));
+        assert!(!block.contains("### second"));
+        assert!(block.contains("另有 1 条"));
+    }
 }
