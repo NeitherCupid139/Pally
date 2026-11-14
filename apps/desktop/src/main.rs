@@ -12,6 +12,7 @@
 
 mod asr;
 mod bridge;
+mod craft;
 mod diagramview;
 mod external;
 mod gallery;
@@ -40,8 +41,8 @@ use nsh_platform_macos::objc2::runtime::ProtocolObject;
 use nsh_platform_macos::objc2::{define_class, msg_send, sel, MainThreadMarker, MainThreadOnly};
 use nsh_platform_macos::objc2_app_kit::{
     NSApplication, NSApplicationActivationPolicy, NSApplicationDelegate, NSBackingStoreType,
-    NSEventModifierFlags, NSMenu, NSMenuItem, NSToolbar, NSWindow, NSWindowStyleMask,
-    NSWindowTitleVisibility, NSWindowToolbarStyle,
+    NSEventModifierFlags, NSMenu, NSMenuDelegate, NSMenuItem, NSToolbar, NSWindow,
+    NSWindowStyleMask, NSWindowTitleVisibility, NSWindowToolbarStyle,
 };
 use nsh_platform_macos::objc2_foundation::{
     NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString,
@@ -100,6 +101,16 @@ define_class!(
         }
     }
 
+    // Craft 子菜单在打开时重建（列 CLI 里的应用 + 「退回主界面」）。
+    unsafe impl NSMenuDelegate for HostDelegate {
+        #[unsafe(method(menuWillOpen:))]
+        fn menu_will_open(&self, menu: &NSMenu) {
+            if let Some(mtm) = MainThreadMarker::new() {
+                craft::fill_menu(mtm, menu, self);
+            }
+        }
+    }
+
     impl HostDelegate {
         // 菜单动作只做「打开原生界面」这一件事；业务在 CLI，界面在 panels.rs。
         #[unsafe(method(openApprovals:))]
@@ -134,6 +145,20 @@ define_class!(
             if let Some(mtm) = MainThreadMarker::new() {
                 gallery::open(mtm);
             }
+        }
+
+        // Craft：在同一个 view 里原地加载选中的应用（ADR-0037）。取产物在后台线程，
+        // 失败只记日志，界面停在原处——与产物预览同处置（宿主行为，不弹错、不动状态）。
+        #[unsafe(method(openCraft:))]
+        fn open_craft(&self, sender: Option<&NSMenuItem>) {
+            let tag = sender.map(|item| item.tag()).unwrap_or(-1);
+            craft::open_by_tag(tag);
+        }
+
+        // Craft：退回随包内置模块 / 验签下载包。
+        #[unsafe(method(closeCraft:))]
+        fn close_craft(&self, _sender: Option<&NSObject>) {
+            craft::restore();
         }
     }
 );
@@ -199,7 +224,9 @@ fn main() -> std::process::ExitCode {
     updater::install(mtm);
 
     let window = build_main_window(mtm);
-    let view = load_module(mtm);
+    let (view, main) = load_module(mtm);
+    // Craft（ADR-0037）：记下 view 与主产物，供「原地换应用 / 退回主界面」用。
+    craft::install(view.clone(), main);
     window.setContentView(Some(&view.view()));
     window.center();
     window.makeKeyAndOrderFront(None);
@@ -273,6 +300,9 @@ fn build_main_window(mtm: MainThreadMarker) -> Retained<NSWindow> {
 fn native_components() -> Components {
     let components = Components::default();
     bridge::register(&components);
+    // Craft（ADR-0037）：模型现写的 NSH 小应用用的**受限**数据桥（无快照、无轮询，
+    // 只有开外链 / 预览产物 / 退回主界面）。与 `PallyBridge` 一样不进探针名单。
+    craft::register(&components);
     mapview::register(&components);
     diagramview::register(&components);
     probe::register(&components);
@@ -310,13 +340,21 @@ pub(crate) fn asset_dir() -> std::path::PathBuf {
     std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/assets"))
 }
 
-fn load_module(mtm: MainThreadMarker) -> std::rc::Rc<AppView> {
+/// 随包内置的首方模块 + 宿主能力授予（Craft 退回主界面时也用它）。
+fn main_bundle() -> Bundle {
     let granted = parse_capabilities(GRANTED).expect("宿主能力授予 JSON 必须合法");
     // SAFETY: BUNDLE_NSHC 来自本包构建期同一个 nsh 锁版本编译的受信首方产物。
-    let bundle = unsafe { Bundle::bytecode(BUNDLE_NSHC.to_vec()) }.with_policy(Policy {
+    unsafe { Bundle::bytecode(BUNDLE_NSHC.to_vec()) }.with_policy(Policy {
         granted: Some(granted),
         ..Policy::default()
-    });
+    })
+}
+
+/// 建好主 view 并加载它要跑的产物，返回 **view 与那份产物**。
+///
+/// 返回产物是 Craft 的需要（ADR-0037）：craft 应用与主界面在同一个 view 里
+/// 原地互换，退回时要把这份重新 load 回去（随包内置模块，或验签下载包）。
+fn load_module(mtm: MainThreadMarker) -> (std::rc::Rc<AppView>, Bundle) {
     let view = AppView::new(
         mtm,
         AppOptions {
@@ -344,6 +382,7 @@ fn load_module(mtm: MainThreadMarker) -> std::rc::Rc<AppView> {
                 }
             );
             let trial = pkg.trial;
+            let bundle = pkg.bundle.clone();
             view.load(App::Js(pkg.bundle));
             // NSH 0.5 语义：trial 包跑满 `TRIAL_PERIOD` 无致命错误才接受并转为 current；
             // 进程在健康期内退出，下次启动丢弃 trying 回退旧包／内置模块。
@@ -355,13 +394,14 @@ fn load_module(mtm: MainThreadMarker) -> std::rc::Rc<AppView> {
                     eprintln!("pally: 签名包通过健康期，已转为 current");
                 }
             });
-            return view;
+            return (view, bundle);
         }
     }
     // 设置 / 新建 bot 弹窗自 2026-10-27 起是主模块内的画廊 Modal（P0.15 的
     // 原生窗口路径已撤）；壳里只剩高风险原生面板（panels.rs）。
-    view.load(App::Js(bundle));
-    view
+    let bundle = main_bundle();
+    view.load(App::Js(bundle.clone()));
+    (view, bundle)
 }
 
 /// `PALLY_DEV_UI` 的热更新地址：`1` / 空 = 默认；其他值当成 ws URL。
@@ -441,6 +481,12 @@ fn build_menu(mtm: MainThreadMarker, delegate: &HostDelegate) -> Retained<NSMenu
         None,
     );
     note.setEnabled(false);
+
+    // Craft（ADR-0037）：模型现写的 NSH 小应用。子菜单在**打开时**重建——
+    // 清单是 CLI 侧的事实（`GET /v1/craft`），不在启动时缓存。
+    let craft_menu = submenu(&bar, mtm, "Craft");
+    // SAFETY: 委托只指向本壳的 HostDelegate（app.run 期间存活）。
+    craft_menu.setDelegate(Some(ProtocolObject::from_ref(delegate)));
 
     // Layer 3：玻璃外壳的组件画廊（开发用）。
     let dev = submenu(&bar, mtm, "开发");

@@ -43,6 +43,12 @@ pub fn register(components: &nsh_platform_macos::Components) {
                 NSView::alloc(mtm),
                 NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(0.0, 0.0)),
             );
+            // Craft（ADR-0037 D4）：craft 应用期间**不建桥**——不轮询、不投递任何
+            // CLI 快照、不接受任何命令。craft 应用只有受限桥 `PallyCraft`
+            // （`craft.rs`：开外链 / 预览产物 / 退回主界面）。
+            if crate::craft::is_open() {
+                return Box::new(InertBridge { view, _ctx: ctx });
+            }
             let stop = Arc::new(AtomicBool::new(false));
             let login_gen = Arc::new(AtomicU64::new(0));
             let login_url = Arc::new(std::sync::Mutex::new(None::<String>));
@@ -57,6 +63,28 @@ pub fn register(components: &nsh_platform_macos::Components) {
             })
         }),
     );
+}
+
+/// craft 应用里挂 `PallyBridge` 时拿到的空组件：有视图、什么都不做。
+///
+/// 为什么不是「少投递一些」：只要桥在，craft 应用就能读到 CLI 的任务 / 审批 /
+/// 邮件 / 健康快照——那不是一个模型现写的界面该看到的东西。数据默认不给，
+/// 要给就得先在 ADR 里定下一条受限读端点。
+struct InertBridge {
+    view: Retained<NSView>,
+    _ctx: ComponentContext,
+}
+
+impl NativeComponent for InertBridge {
+    fn view(&self) -> Retained<NSView> {
+        self.view.clone()
+    }
+
+    fn set_prop(&mut self, _name: &str, _value: Option<&serde_json::Value>) {}
+
+    fn command(&mut self, name: &str, _args: &serde_json::Value) {
+        eprintln!("[bridge] craft 应用期间的命令被忽略：{name}（用 `PallyCraft` 的受限命令）");
+    }
 }
 
 pub struct PallyBridge {
