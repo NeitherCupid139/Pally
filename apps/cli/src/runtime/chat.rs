@@ -27,6 +27,9 @@ use crate::util::now_ms;
 
 use super::Runtime;
 
+#[path = "../a2ui/mod.rs"]
+pub mod a2ui;
+
 /// 回复里的占位符：运行时展开为最新一条未转达的后台汇报原文（卡片围栏不经
 /// 模型重写）。展开目标由 [`Store::chat_event_undelivered`] 确定。
 pub const REPORT_MARK: &str = "{{report}}";
@@ -77,6 +80,15 @@ const CHAT_RULES: &str = "## 你的职责（双 Agent 模式）\n\n\
 只在情绪合适时偶尔贴（赞同 👍、开心 🎉、完成 ✅、思考 🤔、亮点 ✨ 之类），\
 一次一颗，不要每条都贴，也不要拿它代替正经回复。";
 
+const A2UI_STREAM_RULES: &str = concat!(
+    "\n\n## A2UI v1.0 renderer stream\n\n",
+    "本轮输出 UI 时，只能用独立的 ```a2ui 围栏发送官方 A2UI v1.0 JSON agent-to-renderer envelope，",
+    "每个 envelope 顶层只有一个官方消息，必须先 createSurface，再按 surface 状态更新或 deleteSurface。",
+    "组件与函数只能来自已配置的官方 Basic Catalog；不要输出 HTML、JavaScript、任意可执行代码或伪造 renderer event。",
+    "renderer 的 action/function 事件是用户输入，不是外部操作批准；任何外部副作用仍必须经现有 CLI 工具策略与 approval。",
+    "没有合法 A2UI 状态变更时，正常用简短文字回复。"
+);
+
 /// 后台 → 前台的通知（`run_task` / `continue_task` 的 set_result 挂点与
 /// `dispatch_chat` 的终态包装发出；`chat_send` 的泵消费）。
 #[derive(Debug, Clone)]
@@ -100,6 +112,7 @@ pub enum ChatTrigger {
         task_id: Option<String>,
         text: String,
         seq: i64,
+        a2ui_stream: Option<a2ui::ChatStreamContext>,
     },
     /// 后台汇报 / 终态（event 行已落库；`event_seq` 用于把该行从历史里排除）。
     Report {
@@ -363,6 +376,7 @@ pub struct ChatSendOutcome {
     pub reply: Vec<ChatMessage>,
     pub task: Task,
     pub continued: bool,
+    pub stream_receipt: Option<a2ui::ChatStreamStartReceipt>,
 }
 
 /// 一条聊天意图的参数（`task.chat` / `chat.send` 共用）：标题、模型档案与项目
@@ -384,6 +398,47 @@ pub async fn chat_send(
     intent: ChatIntent<'_>,
     offline: bool,
 ) -> Result<ChatSendOutcome> {
+    chat_send_inner(rt, bot_id, prompt, intent, offline, None, None, true).await
+}
+
+/// A2UI stream variant: returns its persisted receipt immediately; clients read
+/// actual LoopEvent::Delta frames from the resumable stream endpoint. The HTTP
+/// handler sends the receipt to the host; the NSH command itself returns void and
+/// the host reports chat.stream.started / chat.stream.start_failed events.
+pub async fn chat_send_stream(
+    rt: &Arc<Runtime>,
+    bot_id: Option<&str>,
+    prompt: &str,
+    intent: ChatIntent<'_>,
+    offline: bool,
+    request_id: &str,
+    stream_id: &str,
+) -> Result<a2ui::ChatStreamStartReceipt> {
+    chat_send_inner(
+        rt,
+        bot_id,
+        prompt,
+        intent,
+        offline,
+        Some(request_id),
+        Some(stream_id),
+        false,
+    )
+        .await?
+        .stream_receipt
+        .ok_or_else(|| Error::store("A2UI stream start did not create a receipt"))
+}
+
+async fn chat_send_inner(
+    rt: &Arc<Runtime>,
+    bot_id: Option<&str>,
+    prompt: &str,
+    intent: ChatIntent<'_>,
+    offline: bool,
+    request_id: Option<&str>,
+    stream_id: Option<&str>,
+    wait_for_reply: bool,
+) -> Result<ChatSendOutcome> {
     if prompt.trim().is_empty() {
         return Err(Error::store("prompt 不能为空"));
     }
@@ -402,6 +457,34 @@ pub async fn chat_send(
         dispatch_chat(rt, prompt, bot_id, intent, offline, Some(Arc::clone(&tx))).await?;
     spawn_tick_watcher(rt, &bot, &task);
 
+    let stream = if let Some(stream_id) = stream_id {
+        let record = rt
+            .store
+            .a2ui_start_stream(user_seq, &task.id, stream_id, now_ms())?;
+        let source_message_id = record.source_message_id();
+        let receipt = a2ui::ChatStreamStartReceipt {
+            request_id: request_id
+                .ok_or_else(|| Error::store("A2UI requestId 缺失"))?
+                .to_string(),
+            task_id: record.task_id,
+            bot_id: record.bot_id,
+            session_id: record.session_id,
+            source_message_id,
+            stream_id: record.stream_id,
+            after_seq: 0,
+        };
+        receipt
+            .validate_identity()
+            .map_err(|error| Error::store(error.message))?;
+        let context = a2ui::ChatStreamContext::from(&receipt);
+        context
+            .validate_identity()
+            .map_err(|error| Error::store(error.message))?;
+        Some((receipt, context))
+    } else {
+        None
+    };
+
     // 通知泵：后台每轮产出 / 终态 → event 行 + 汇报回合。chat_send 返回后继续活。
     let rt2 = Arc::clone(rt);
     let bot2 = bot.clone();
@@ -417,23 +500,90 @@ pub async fn chat_send(
         task_id: Some(task.id.clone()),
         text: prompt.to_string(),
         seq: user_seq,
+        a2ui_stream: stream.as_ref().map(|(_, context)| context.clone()),
     };
     let rt3 = Arc::clone(rt);
     let bot3 = bot.clone();
     let turn = tokio::spawn(async move {
         let _ = chat_turn(&rt3, &bot3, trigger).await;
     });
-    let _ = tokio::time::timeout(Duration::from_secs(REPLY_WAIT_SECS), turn).await;
+    if wait_for_reply {
+        let _ = tokio::time::timeout(Duration::from_secs(REPLY_WAIT_SECS), turn).await;
+    }
 
-    let reply = rt
-        .store
-        .chat_assistant_since(Some(&bot), user_seq, 10)
-        .unwrap_or_default();
+    let reply = if wait_for_reply {
+        rt.store
+            .chat_assistant_since(Some(&bot), user_seq, 10)
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     Ok(ChatSendOutcome {
         reply,
         task,
         continued,
+        stream_receipt: stream.map(|(receipt, _)| receipt),
     })
+}
+
+/// Start a follow-up Chat Agent turn directly on the already validated task.
+/// Renderer input is user content only; any external operation still goes through
+/// the existing task tools, policy checks, and approval path.
+pub async fn a2ui_followup_stream(
+    rt: &Arc<Runtime>,
+    owner: &crate::store::a2ui::A2uiStreamRecord,
+    prompt: &str,
+    request_id: &str,
+    stream_id: &str,
+) -> Result<a2ui::ChatStreamStartReceipt> {
+    if owner.task_id.is_empty()
+        || owner.session_id != owner.task_id
+        || owner.bot_id.is_empty()
+        || prompt.trim().is_empty()
+        || request_id.trim().is_empty()
+        || stream_id.trim().is_empty()
+    {
+        return Err(Error::store("A2UI follow-up stream owner/input 无效"));
+    }
+    let user_seq = rt.store.insert_chat_message(
+        &owner.bot_id,
+        "user",
+        prompt,
+        Some(&owner.task_id),
+        now_ms(),
+    )?;
+    let record = rt
+        .store
+        .a2ui_start_stream(user_seq, &owner.task_id, stream_id, now_ms())?;
+    let source_message_id = record.source_message_id();
+    let receipt = a2ui::ChatStreamStartReceipt {
+        request_id: request_id.to_string(),
+        task_id: record.task_id,
+        bot_id: record.bot_id,
+        session_id: record.session_id,
+        source_message_id,
+        stream_id: record.stream_id,
+        after_seq: 0,
+    };
+    receipt
+        .validate_identity()
+        .map_err(|error| Error::store(error.message))?;
+    let context = a2ui::ChatStreamContext::from(&receipt);
+    context
+        .validate_identity()
+        .map_err(|error| Error::store(error.message))?;
+    let trigger = ChatTrigger::User {
+        task_id: Some(owner.task_id.clone()),
+        text: prompt.to_string(),
+        seq: user_seq,
+        a2ui_stream: Some(context),
+    };
+    let rt2 = Arc::clone(rt);
+    let bot = owner.bot_id.clone();
+    tokio::spawn(async move {
+        let _ = chat_turn(&rt2, &bot, trigger).await;
+    });
+    Ok(receipt)
 }
 
 /// 聊天派发（`task.chat` 与 `chat.send` 共用）：归类 → 续跑 / 新建并开跑。
@@ -636,6 +786,15 @@ async fn chat_turn(rt: &Arc<Runtime>, bot: &str, trigger: ChatTrigger) -> Result
         } => (Some(task_id.clone()), Some(*event_seq)),
         ChatTrigger::Tick { task_id } => (Some(task_id.clone()), None),
     };
+    let stream_context = match &trigger {
+        ChatTrigger::User { a2ui_stream, .. } => a2ui_stream.clone(),
+        _ => None,
+    };
+    if let Some(context) = stream_context.as_ref() {
+        context
+            .validate_identity()
+            .map_err(|error| Error::store(error.message))?;
+    }
 
     // 焦点任务必须活着才给控制工具（终态任务的 steer / cancel 都没有意义）。
     let focus_alive = match &focus_task {
@@ -647,7 +806,10 @@ async fn chat_turn(rt: &Arc<Runtime>, bot: &str, trigger: ChatTrigger) -> Result
     };
 
     let history = build_history(rt, bot, context_upto)?;
-    let system = build_system(rt, bot, &focus_task);
+    let mut system = build_system(rt, bot, &focus_task);
+    if stream_context.is_some() {
+        system.push_str(A2UI_STREAM_RULES);
+    }
     let message = match &trigger {
         ChatTrigger::User { text, .. } => text.clone(),
         ChatTrigger::Report { task_id, body, .. } => {
@@ -721,9 +883,45 @@ async fn chat_turn(rt: &Arc<Runtime>, bot: &str, trigger: ChatTrigger) -> Result
     let bot2 = bot.to_string();
     let usage_task = focus_task.clone().unwrap_or_else(|| format!("chat:{bot}"));
     let cancel_flag = signal.clone();
+    let a2ui_processor = if let Some(context) = stream_context.as_ref() {
+        match a2ui::stream::A2uiStreamProcessor::new(rt.store.clone(), context.clone()) {
+            Ok(processor) => Some(Arc::new(std::sync::Mutex::new(processor))),
+            Err(error) => {
+                if let Ok(writer) = a2ui::stream::A2uiStreamWriter::new(
+                    rt.store.clone(),
+                    context.clone(),
+                ) {
+                    let _ = writer.error(error);
+                }
+                return Ok(());
+            }
+        }
+    } else {
+        None
+    };
+    let final_messages = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let processor_observer = a2ui_processor.clone();
+    let messages_observer = Arc::clone(&final_messages);
     let observer: Arc<dyn Fn(LoopEvent) + Send + Sync> = Arc::new(move |ev: LoopEvent| match ev {
+        LoopEvent::Delta { text } => {
+            if let Some(processor) = processor_observer.as_ref() {
+                if let Ok(mut processor) = processor.lock() {
+                    if let Err(error) = processor.feed_delta(&text) {
+                        let _ = processor.fail(error);
+                    }
+                }
+            }
+        }
         LoopEvent::Message { role, text } if role == "assistant" => {
             if cancel_flag.is_cancelled() {
+                return;
+            }
+            if processor_observer.is_some() {
+                if !text.trim().is_empty() && text.trim() != SILENT {
+                    if let Ok(mut messages) = messages_observer.lock() {
+                        messages.push(text);
+                    }
+                }
                 return;
             }
             let text = text.trim();
@@ -773,6 +971,33 @@ async fn chat_turn(rt: &Arc<Runtime>, bot: &str, trigger: ChatTrigger) -> Result
         steer: None,
     };
     let out = crate::engine::run_continue(config).await;
+    if let Some(processor) = a2ui_processor.as_ref() {
+        if let Ok(mut processor) = processor.lock() {
+            if out.is_ok() {
+                let final_message = final_messages
+                    .lock()
+                    .map(|messages| messages.join("\n"))
+                    .unwrap_or_default();
+                let final_message = if final_message.trim() == SILENT {
+                    String::new()
+                } else {
+                    final_message
+                };
+                let final_store = rt.store.clone();
+                let final_bot = bot.to_string();
+                if let Err(error) = processor.complete_with(&final_message, |text| {
+                    expand_report(&final_store, &final_bot, text)
+                }) {
+                    let _ = processor.fail(error);
+                }
+            } else {
+                let _ = processor.fail(a2ui::A2uiProtocolError::retryable(
+                    "CHAT_TURN_FAILED",
+                    "A2UI Chat Agent turn failed before the stream completed",
+                ));
+            }
+        }
+    }
     // 回合失败不打断主流程：User 回合失败 = 这一句暂时没回上（后续 tick / 汇报
     // 照常）；Report 回合失败由调用方回落为汇报原文直达。
     out.map(|_| ())

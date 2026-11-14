@@ -19,7 +19,7 @@ use crate::runtime::task::{EventKind, Task, TaskEvent, TaskState};
 use crate::store::{Project, ProjectDoc};
 
 /// 契约版本。**只增不改**；不兼容变更必须升主版本。
-pub const CONTRACT_VERSION: u32 = 2;
+pub const CONTRACT_VERSION: u32 = 3;
 
 /// 所有请求的公共头。
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -165,6 +165,9 @@ pub struct ChatSendResult {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChatMessageView {
     pub seq: i64,
+    /// 与稳定持久 row 主键 `seq` 同值的字符串别名；供 stream.sourceMessageId 关联。
+    #[serde(default)]
+    pub source_message_id: String,
     pub bot_id: String,
     pub text: String,
     pub task_id: Option<String>,
@@ -175,6 +178,7 @@ impl From<&crate::store::ChatMessage> for ChatMessageView {
     fn from(m: &crate::store::ChatMessage) -> Self {
         Self {
             seq: m.seq,
+            source_message_id: m.seq.to_string(),
             bot_id: m.bot_id.clone(),
             text: m.text.clone(),
             task_id: m.task_id.clone(),
@@ -193,6 +197,41 @@ pub struct ChatMessagesResult {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TaskList {
     pub tasks: Vec<TaskView>,
+}
+
+/// `task.inbox` — privacy-minimized actionable run summary; never includes request,
+/// error text, parameters, or full result content.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TaskInbox {
+    pub items: Vec<TaskInboxItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TaskInboxItem {
+    pub run_id: String,
+    pub task_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_id: Option<String>,
+    pub title: String,
+    pub status: String,
+    pub can_resume: bool,
+    pub required_action: String,
+    pub resolution_options: Vec<String>,
+}
+
+impl From<&crate::runtime::run::RunInboxRecord> for TaskInboxItem {
+    fn from(item: &crate::runtime::run::RunInboxRecord) -> Self {
+        Self {
+            run_id: item.run_id.clone(),
+            task_id: item.task_id.clone(),
+            step_id: item.step_id.clone(),
+            title: item.title.clone(),
+            status: item.status.clone(),
+            can_resume: item.can_resume,
+            required_action: item.required_action.clone(),
+            resolution_options: item.resolution_options.clone(),
+        }
+    }
 }
 
 /// 任务的对外视图（不含正文以外的敏感信息）。
@@ -453,6 +492,44 @@ pub struct DeviceRevoke {
     pub device_id: String,
 }
 
+/// 一项只读诊断检查；summary/recovery 由 CLI 使用固定文案生成，不含原始错误或数据正文。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DiagnosticCheckView {
+    pub id: String,
+    pub label: String,
+    pub status: DiagnosticStatus,
+    pub summary: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<DiagnosticAction>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resource_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DiagnosticStatus {
+    Ok,
+    Warning,
+    NotConfigured,
+    Unknown,
+    NotApplicable,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DiagnosticAction {
+    ConnectConnector,
+    PairDevice,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DiagnosticsView {
+    pub generated_at: i64,
+    pub checks: Vec<DiagnosticCheckView>,
+}
+
 /// `auth.ticket` —— 设备凭据换短期连接票据（默认 15 分钟）。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DeviceTicketRequest {
@@ -602,6 +679,28 @@ pub struct FederationQueued {
     pub peer: String,
     /// 是否已送达（false = 仍在待发队列）。
     pub delivered: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FederationRuleView {
+    pub id: String,
+    pub peer: String,
+    pub fields: Vec<String>,
+    pub mode: String,
+    pub expires_at: i64,
+    pub revoked_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FederationRulesView {
+    pub rules: Vec<FederationRuleView>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FederationRuleRevoke {
+    #[serde(flatten)]
+    pub meta: RequestMeta,
+    pub id: String,
 }
 
 /// `model.import.*` —— 模型配置一键导入（P0.13）。
@@ -869,6 +968,46 @@ pub struct ProjectAssign {
     pub task_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
+}
+
+/// `memory.update` —— 用户编辑一条长期记忆，并设置可选到期时间。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MemoryUpdate {
+    #[serde(flatten, default)]
+    pub meta: RequestMeta,
+    pub agent_id: String,
+    pub id: String,
+    pub content: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<i64>,
+}
+
+/// `memory.delete` —— 用户删除一条长期记忆。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MemoryDelete {
+    #[serde(flatten, default)]
+    pub meta: RequestMeta,
+    pub agent_id: String,
+    pub id: String,
+}
+
+/// `agent.register` —— 由本机宿主登记助理 ID；模型和远端页面无权登记。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AgentRegister {
+    #[serde(flatten, default)]
+    pub meta: RequestMeta,
+    pub agent_id: String,
+    #[serde(default)]
+    pub name: String,
+}
+
+/// `memory.migrate` —— 用户明确选择后，把单条旧共享记忆迁移到一个助理。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MemoryMigrate {
+    #[serde(flatten, default)]
+    pub meta: RequestMeta,
+    pub agent_id: String,
+    pub id: String,
 }
 
 // ---------------------------------------------------------------------------

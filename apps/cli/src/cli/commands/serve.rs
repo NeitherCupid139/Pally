@@ -42,9 +42,18 @@ pub async fn run(
         // 先把 agent 身份落盘，再起出站端：发现文件 `ipc.json` 的
         // `relay.agent_device_id` 与出站端注册用的必须是同一个 id。
         crate::relay_agent::agent_device_id(&rt.config)?;
+        rt.relay_state.store(
+            crate::relay_agent::STATUS_CONNECTING,
+            std::sync::atomic::Ordering::Relaxed,
+        );
         let rt2 = rt.clone();
         tokio::spawn(async move {
+            let error_state = rt2.clone();
             if let Err(e) = crate::relay_agent::run(rt2, relay_url).await {
+                error_state.relay_state.store(
+                    crate::relay_agent::STATUS_FAILED,
+                    std::sync::atomic::Ordering::Relaxed,
+                );
                 tracing::error!(target: "pally::relay", "Relay 出站端退出：{e}");
             }
         });

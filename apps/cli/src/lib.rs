@@ -41,6 +41,7 @@ pub mod asr;
 pub mod browser;
 pub mod builtin_plugins;
 pub mod cli;
+pub mod collaboration;
 pub mod config;
 pub mod connectors;
 pub mod craft;

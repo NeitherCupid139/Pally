@@ -127,11 +127,11 @@ mod reflection_tests {
 
     #[test]
     fn parse_keeps_prefixed_lines_and_caps() {
-        let raw = "soul: 回复再短一点\n随便一句话\nmemory: 用户对花生过敏\nsoul: 第二条 soul 应被丢弃\nmemory: 第二条 memory 应被丢弃";
+        let raw = "soul: 回复再短一点\n随便一句话\nmemory: 用户喜欢花生酱\nsoul: 第二条 soul 应被丢弃\nmemory: 第二条 memory 应被丢弃";
         let out = parse_proposals(raw);
         assert_eq!(out.len(), 2);
         assert_eq!(out[0], (true, "回复再短一点".to_string()));
-        assert_eq!(out[1], (false, "用户对花生过敏".to_string()));
+        assert_eq!(out[1], (false, "用户喜欢花生酱".to_string()));
         assert!(parse_proposals("soul:\n没有前缀的行").is_empty());
     }
 
@@ -139,7 +139,7 @@ mod reflection_tests {
     #[tokio::test]
     async fn run_reflection_persists_pending_proposals() {
         let s = Store::in_memory().expect("in-memory store");
-        let script = FauxScript::new().with_text("soul: 回复再短一点\nmemory: 用户对花生过敏");
+        let script = FauxScript::new().with_text("soul: 回复再短一点\nmemory: 用户喜欢花生酱");
         let provider = FauxProvider::new(script);
         let model = provider.default_model().clone();
         let n = run_reflection(

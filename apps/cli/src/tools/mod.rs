@@ -292,6 +292,18 @@ impl Executor {
         req: ExecRequest,
         runner: Arc<dyn ToolRunner>,
     ) -> Result<ExecOutcome> {
+        let logical_step_id = uuid::Uuid::now_v7().to_string();
+        self.execute_with_logical_id(task, req, runner, &logical_step_id).await
+    }
+
+    /// Executes a provider tool-call as a stable logical operation within its Run.
+    pub async fn execute_with_logical_id(
+        &self,
+        task: &Task,
+        req: ExecRequest,
+        runner: Arc<dyn ToolRunner>,
+        logical_step_id: &str,
+    ) -> Result<ExecOutcome> {
         if runner.name() != req.tool {
             return Err(Error::tool(
                 &req.tool,
@@ -330,6 +342,11 @@ impl Executor {
                     &action.resource,
                     &req.params,
                 )?;
+                let run = self.store.begin_run(&task.id)?;
+                if run.state != crate::runtime::run::RunState::Running {
+                    return Err(Error::store("Run 正在等待用户处理，不能创建新的待执行操作"));
+                }
+                self.store.set_run_waiting_user(&run.id, &req.tool)?;
                 return Ok(ExecOutcome::WaitingApproval {
                     approval_id: ap.id,
                     risk: decision.risk,
@@ -340,54 +357,27 @@ impl Executor {
             });
         }
 
-        // 幂等键：task_id + step_seq（ARCHITECTURE §3.4）。
-        // 放行路径：策略判定与 ToolStarted 同事务批量落库（一次 WAL 提交）。
         let params_hash = action.parameters_hash();
-
-        // G-3（NFR-REL-2）：上一次**同参**调用结果未知（传输失败 / 取消 /
-        // 崩溃——不知道副作用有没有发生），且工具声明**不可重试** → 不自动
-        // 重放，升级为人工确认：走审批闸门，批准后才执行。工具声明可重试
-        // 的照常放行。判定确定性、落审计（Note 说明原因）。
-        if !self.registry.is_retryable(&req.tool) {
-            let ukey = unknown_key(&task.id, &req.tool, &params_hash);
-            if let Some(prev_err) = self.store.idempotent_lookup(&ukey)? {
-                let risk = decision.risk.max(Risk::R2);
-                self.store.append_events(
-                    &task.id,
-                    vec![
-                        policy_event,
-                        EventKind::Note {
-                            text: format!(
-                                "上次调用 {} 结果未知（{}），该工具不可自动重试；已升级为人工确认（{}）",
-                                req.tool,
-                                crate::util::truncate(&prev_err, 120),
-                                risk.as_str()
-                            ),
-                        },
-                    ],
-                )?;
-                let ap = self.approvals.request(&task.id, &action, risk, now_ms())?;
-                self.store.save_pending_exec(
-                    &ap.id,
-                    &task.id,
-                    &req.tool,
-                    &action.resource,
-                    &req.params,
-                )?;
-                return Ok(ExecOutcome::WaitingApproval {
-                    approval_id: ap.id,
-                    risk,
-                });
-            }
+        let run = self.store.begin_run(&task.id)?;
+        if run.state != crate::runtime::run::RunState::Running {
+            return Err(Error::store("Run 正在等待用户处理；结果不明的写操作不会自动重发"));
         }
-
-        let step = self.store.bump_step_seq(&task.id)?;
-        let key = format!("{}:{}:{}", task.id, step, params_hash);
+        let action_type = action_type_for(&req.tool);
+        let step = self.store.prepare_run_step(
+            &run.id,
+            logical_step_id,
+            &req.tool,
+            action_type,
+            &params_hash,
+        )?;
         self.run_audited(
             &task.id,
+            &run.id,
+            &step.id,
             &req,
-            &key,
+            &step.idempotency_key,
             &params_hash,
+            action_type,
             runner,
             vec![policy_event],
         )
@@ -471,13 +461,28 @@ impl Executor {
         // 批准的参数在 `execute` 入口已校验过（哈希绑定保证是同一份），这里再过
         // 一遍是纵深防御：`execute_approved` 也是对外入口，不依赖调用方守纪律。
         validate_params(&req.tool, &runner.schema(), &req.params)?;
-        let step = self.store.bump_step_seq(&task.id)?;
-        let key = format!("{}:{}:{}", task.id, step, action.parameters_hash());
+        let mut run = self.store.begin_run(&task.id)?;
+        if run.state == crate::runtime::run::RunState::WaitingUser {
+            if self.store.has_uncertain_steps(&run.id)? {
+                return Err(Error::store("Run 有结果不明的步骤，审批不能代替对账"));
+            }
+            self.store.set_run_state(&run.id, crate::runtime::run::RunState::Running, None)?;
+            run.state = crate::runtime::run::RunState::Running;
+        }
+        if run.state != crate::runtime::run::RunState::Running {
+            return Err(Error::store("Run 未处于可执行状态"));
+        }
+        let params_hash = action.parameters_hash();
+        let action_type = action_type_for(&req.tool);
+        let step = self.store.prepare_run_step(&run.id, approval_id, &req.tool, action_type, &params_hash)?;
         self.run_audited(
             &task.id,
+            &run.id,
+            &step.id,
             &req,
-            &key,
-            &action.parameters_hash(),
+            &step.idempotency_key,
+            &params_hash,
+            action_type,
             runner,
             Vec::new(),
         )
@@ -493,18 +498,25 @@ impl Executor {
     async fn run_audited(
         &self,
         task_id: &str,
+        run_id: &str,
+        step_id: &str,
         req: &ExecRequest,
         key: &str,
         params_hash: &str,
+        action_type: crate::runtime::run::ActionType,
         runner: Arc<dyn ToolRunner>,
         pre_events: Vec<EventKind>,
     ) -> Result<ExecOutcome> {
         if let Some(cached) = self.store.idempotent_lookup(key)? {
             tracing::info!(target: "pally::tools", tool = %req.tool, "幂等命中，跳过重复副作用");
-            // 幂等命中也要保留策略判定事件（审计连续性）。
+            // A cached success is explicit completion evidence after a crash.
+            self.store.complete_run_step(step_id)?;
             if !pre_events.is_empty() {
                 self.store.append_events(task_id, pre_events)?;
             }
+            self.store.append_event(task_id, EventKind::ToolFinished {
+                tool: req.tool.clone(), ok: true, idempotency_key: key.to_string(),
+            })?;
             return Ok(ExecOutcome::Done {
                 text: cached,
                 details: Value::Null,
@@ -519,6 +531,7 @@ impl Executor {
             params_hash: params_hash.to_string(),
         });
         self.store.append_events(task_id, batch)?;
+        self.store.mark_step_dispatched(step_id)?;
 
         // 取消信号：运行中的任务取消时同步中止在跑的工具。
         let signal = self
@@ -529,11 +542,10 @@ impl Executor {
             .unwrap_or_default();
 
         let observer: Arc<dyn Fn(String) + Send + Sync> = Arc::new(|_line: String| {});
-        let retryable = self.registry.is_retryable(&req.tool);
-        let ukey = unknown_key(task_id, &req.tool, params_hash);
+        tracing::debug!(target: "pally::tools", run_id, step_id, "dispatching durable run step");
         let outcome = match runner
             .run(
-                &uuid::Uuid::now_v7().to_string(),
+                key,
                 req.params.clone(),
                 signal,
                 observer,
@@ -542,68 +554,48 @@ impl Executor {
         {
             Ok(o) => o,
             Err(e) => {
-                // 结果未知（传输失败 / 取消 / 崩溃）：不知道副作用有没有发生。
-                // 没有结果可记幂等，但审计必须闭合（ToolStarted 要有对应的
-                // ToolFinished），并给不可重试工具打上标记——下一次同参调用
-                // 在 `execute` 里会被升级为人工确认（G-3），而不是盲目重放。
-                let msg = e.to_string();
-                let shown = if self.log_body {
-                    msg.clone()
+                // Do not persist the raw error in a user-facing event. A dispatched
+                // non-idempotent write is uncertain, never an implicit retry prompt.
+                self.store.append_event(task_id, EventKind::ToolFinished {
+                    tool: req.tool.clone(), ok: false, idempotency_key: key.to_string(),
+                })?;
+                if action_type.may_auto_retry() {
+                    self.store.fail_run_step(step_id)?;
                 } else {
-                    crate::util::truncate(&msg, 200)
-                };
-                self.store.append_events(
-                    task_id,
-                    vec![
-                        EventKind::ToolFinished {
-                            tool: req.tool.clone(),
-                            ok: false,
-                            idempotency_key: key.to_string(),
-                        },
-                        EventKind::Note {
-                            text: format!(
-                                "工具 {} 结果未知：{}；{}",
-                                req.tool,
-                                shown,
-                                if retryable {
-                                    "工具声明可重试，后续同参调用照常放行"
-                                } else {
-                                    "工具不可自动重试，后续同参调用需人工确认"
-                                }
-                            ),
-                        },
-                    ],
-                )?;
-                if !retryable {
-                    self.store.idempotent_record(&ukey, &req.tool, &shown)?;
+                    self.store.mark_step_uncertain(step_id)?;
                 }
                 return Err(e);
             }
         };
-        // 已知结果（成功，或工具自己报了失败）：未知标记失去意义，清掉。
-        if !retryable {
-            self.store.idempotent_delete(&ukey)?;
-        }
 
         // 正文默认不进日志；`log_body` 显式开启才落 debug（NFR-PRIV-1）。
         if self.log_body {
             tracing::debug!(target: "pally::tools", tool = %req.tool, text = %outcome.text, "工具输出全文（log_body 开启）");
         }
 
+        if outcome.is_error {
+            self.store.append_event(task_id, EventKind::ToolFinished {
+                tool: req.tool.clone(), ok: false, idempotency_key: key.to_string(),
+            })?;
+            if action_type.may_auto_retry() {
+                self.store.fail_run_step(step_id)?;
+            } else {
+                self.store.mark_step_uncertain(step_id)?;
+            }
+            return Err(Error::tool(&req.tool, &outcome.text));
+        }
+
         self.store
             .idempotent_record(key, &req.tool, &outcome.text)?;
+        self.store.complete_run_step(step_id)?;
         self.store.append_event(
             task_id,
             EventKind::ToolFinished {
                 tool: req.tool.clone(),
-                ok: !outcome.is_error,
+                ok: true,
                 idempotency_key: key.to_string(),
             },
         )?;
-
-        if outcome.is_error {
-            return Err(Error::tool(&req.tool, &outcome.text));
-        }
         Ok(ExecOutcome::Done {
             text: outcome.text,
             details: outcome.details,
@@ -662,6 +654,21 @@ pub fn validate_params(tool: &str, schema: &Value, params: &Value) -> Result<()>
 /// 不可能冲突；随 `prune_idempotency_before` 一起按保留期清理。
 pub fn unknown_key(task_id: &str, tool: &str, params_hash: &str) -> String {
     format!("unknown:{task_id}:{tool}:{params_hash}")
+}
+
+fn action_type_for(tool: &str) -> crate::runtime::run::ActionType {
+    use crate::runtime::run::ActionType;
+    match tool {
+        "read" | "ls" | "grep" | "find" | "echo" | "mail_list" | "mail_read"
+        | "mood_check" | "heart_rate_check" | "sleep_check" | "spend_summary"
+        | "memory_search" | "photos_recent" | "music_now_playing" | "notes_list"
+        | "reminders_list" | "calendar_today" | "websearch" | "webfetch" => ActionType::ReadOnly,
+        // memory_save installs a guarded local compensation before returning success.
+        "memory_save" => ActionType::ReversibleWrite,
+        "mail_send" | "calendar_add" | "reminder_add" => ActionType::ExternalWrite,
+        // Unknown/MCP tools and other mutations are never assumed idempotent.
+        _ => ActionType::Irreversible,
+    }
 }
 
 /// 工具名 → 策略动作名（与 `policy::BASE_RULES` 的前缀对齐）。
@@ -836,7 +843,7 @@ impl ToolRunner for GuardedRunner {
 
     async fn run(
         &self,
-        _call_id: &str,
+        call_id: &str,
         params: Value,
         _signal: CancellationToken,
         _on_update: Arc<dyn Fn(String) + Send + Sync>,
@@ -867,7 +874,7 @@ impl ToolRunner for GuardedRunner {
 
         match self
             .executor
-            .execute_with(&task, req, Arc::clone(&self.inner))
+            .execute_with_logical_id(&task, req, Arc::clone(&self.inner), call_id)
             .await?
         {
             ExecOutcome::Done { text, details, .. } => Ok(ToolOutcome {

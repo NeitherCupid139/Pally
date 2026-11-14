@@ -17,6 +17,7 @@
 //   GET  /v1/usage/daily   （按本地自然日聚合；bot=<id> 过滤单个助理）
 //   GET  /v1/browser/status | /v1/browser/sessions   （agent-browser 观察面，ADR-0027）
 //   GET  /v1/desktop/status | /v1/desktop/sessions   （agent-desktop 观察面，ADR-0030）
+//   GET  /v1/diagnostics   （原生专用；只返回脱敏状态与安全恢复提示）
 //   GET  /v1/plugins
 //   GET  /v1/billing/checkout   （只回 Dodo 托管收银台的 https 跳转地址，不代收）
 //   POST /v1/teach/start | /v1/teach/stop   （演示录制 → 技能草稿，ADR-0029）
@@ -49,6 +50,7 @@
 //        用户在官方授权页点「允许」即完成，回调落地后连接器列表里就是 connected。
 //   GET  /v1/connector/mail/list | /v1/connector/reminders/list | /v1/connector/calendar/list
 //   GET  /v1/federation/inbox | /v1/federation/peers
+//   GET  /v1/federation/rules   POST /v1/federation/rule/revoke   （原生专用）
 //   POST /v1/federation/send | /v1/federation/deliver | /v1/federation/share
 //   POST /v1/federation/mark-read
 //   GET  /v1/project/list | /v1/project/show | /v1/project/board   （项目，ADR-0034）
@@ -284,6 +286,32 @@ export interface DeviceView {
   device_pubkey?: string | null
 }
 
+export type DiagnosticStatus = "ok" | "warning" | "not_configured" | "unknown" | "not_applicable"
+export type DiagnosticAction = "connect_connector" | "pair_device"
+export interface DiagnosticCheckView {
+  id: string
+  label: string
+  status: DiagnosticStatus
+  summary: string
+  recovery?: string
+  action?: DiagnosticAction
+  resource_id?: string
+}
+export interface DiagnosticsView {
+  generated_at: number
+  checks: DiagnosticCheckView[]
+}
+export interface FederationRuleView {
+  id: string
+  peer: string
+  fields: string[]
+  mode: string
+  expires_at: number
+  revoked_at: number | null
+}
+export interface FederationRulesView { rules: FederationRuleView[] }
+export interface FederationRuleRevoke extends RequestMeta { id: string }
+
 /** auth.ticket —— 唯一无鉴权端点：设备凭据换短期票据（约 15 分钟） */
 export interface TicketIssued {
   ticket: string
@@ -320,6 +348,9 @@ export interface SyncAcked {
  *   POST /v1/device/revoke    { device_id }    -> { revoked }
  *   POST /v1/device/heartbeat { device_id? }   -> { device_id, last_seen }
  *   POST /v1/device/pubkey    { device_id, pubkey } -> { device_id, pubkey }
+ *   GET  /v1/federation/rules                  -> FederationRulesView
+ *   POST /v1/federation/rule/revoke FederationRuleRevoke -> { id, revoked: true }
+ *   GET  /v1/diagnostics                       -> DiagnosticsView
  *        心跳：票据持有者省略 device_id 打自己的；公钥为 P2.1 验签地基
  * TSX 模块不授予 loopback 网络，也不得携带该头；缺头请求返回 native_only。
  *
@@ -405,6 +436,8 @@ export interface SyncAcked {
  *   GET  /v1/desktop/status                -> { installed, version, permissions }
  *        permissions = { accessibility: bool | null, screen_recording: bool | null }
  *   GET  /v1/desktop/sessions              -> { sessions: BrowserSession[] }（同形）
+ *   GET  /v1/diagnostics                   -> DiagnosticsView
+ *        checks 不含原始探测错误、密钥、账号详情或消息正文；action 仅指向既有原生入口
  *        目标（app / 窗口）来自 MCP 客户层瞬时通报；宿主把 browser+desktop 两个
  *        来源合并进同一个 browserSessions 事件，模块与画中画零改动
  *

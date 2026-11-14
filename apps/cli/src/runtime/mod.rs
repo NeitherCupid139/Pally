@@ -23,6 +23,7 @@ use crate::tools::{EchoTool, ExecOutcome, ExecRequest, Executor, Registry};
 use crate::util::now_ms;
 
 pub mod chat;
+pub mod run;
 pub mod scheduler;
 pub mod task;
 
@@ -38,6 +39,8 @@ pub struct Runtime {
     pub store: Store,
     pub sessions: Sessions,
     pub approvals: ApprovalService,
+    /// 协作业务层；本机 REST 与桌面/iOS typed bridge 共用此实例。
+    pub collaboration: Arc<crate::collaboration::CollaborationService>,
     pub executor: Arc<Executor>,
     pub secrets: SecretStore,
     pub registry: Arc<Registry>,
@@ -57,8 +60,12 @@ pub struct Runtime {
     pub instance_token: String,
     /// 模型配置导入 / `pally model use` 的免重启覆盖（None = 用 config.toml）。
     pub model_override: std::sync::Mutex<Option<crate::model::ModelSelection>>,
+    /// 本机原生助理管理页当前选择的会话上下文；CRUD 请求体不能覆盖它。
+    current_agent_context: std::sync::Mutex<Option<String>>,
     /// 审批模式句柄（与 `Executor` 里的 Policy Engine 共享，切换免重启）。
     policy_mode: Arc<AtomicU8>,
+    /// Relay 出站隧道当前运行态（仅用于诊断快照，不持久化）。
+    pub relay_state: AtomicU8,
     /// 经 `chat.send` 派发（双 Agent 模式）的任务：其轮次产出按「汇报」路由给
     /// 前台，而不是直接给用户。进程内状态即可——崩溃后任务转 interrupted，
     /// 恢复路径不走汇报。
@@ -72,6 +79,7 @@ impl Runtime {
     /// 打开运行时；启动时做一次恢复扫描（不自动重放副作用）。
     pub fn open(config: Config) -> Result<Self> {
         let store = Store::open(config.db_path())?;
+        let collaboration = Arc::new(crate::collaboration::CollaborationService::new(store.clone()));
         let sessions = Sessions::new(config.sessions_dir())?;
         let approvals = ApprovalService::new(store.clone());
 
@@ -79,6 +87,12 @@ impl Runtime {
         let swept = approvals.sweep_expired(crate::util::now_ms())?;
         if swept > 0 {
             tracing::info!(target: "pally::runtime", count = swept, "启动时清理过期审批");
+        }
+
+        // Run/Step 恢复先落库：dispatched 的非幂等写一律 uncertain；安全读/明确幂等写可准备续跑。
+        let reconciled_steps = store.reconcile_interrupted_runs()?;
+        if reconciled_steps > 0 {
+            tracing::warn!(target: "pally::runtime", count = reconciled_steps, "启动时已核对中断的 Run 步骤；未知写操作不会自动重发");
         }
 
         // 恢复扫描：上一进程的残留分两类处理，都不自动重放副作用。
@@ -159,6 +173,7 @@ impl Runtime {
             instance_key: crate::device::load_or_create_instance_key(&config.data_dir)?,
             config,
             store,
+            collaboration,
             sessions,
             approvals,
             executor,
@@ -171,7 +186,9 @@ impl Runtime {
             chat,
             instance_token: uuid::Uuid::now_v7().to_string(),
             model_override: std::sync::Mutex::new(None),
+            current_agent_context: std::sync::Mutex::new(None),
             policy_mode,
+            relay_state: AtomicU8::new(0),
             dual_tasks: std::sync::Mutex::new(HashSet::new()),
         })
     }
@@ -179,6 +196,29 @@ impl Runtime {
     /// 当前审批模式（`ask` / `allow_all`）。
     pub fn approval_mode(&self) -> ApprovalMode {
         ApprovalMode::from_code(self.policy_mode.load(Ordering::Relaxed))
+    }
+
+    /// 由 native-only agent.register 建立当前助理上下文；只接受服务端已登记的 ID。
+    pub fn select_agent_context(&self, agent_id: &str) -> Result<()> {
+        if agent_id == crate::store::LEGACY_SHARED_AGENT_ID
+            || !self.store.agent_is_registered(agent_id)?
+        {
+            return Err(Error::store("助理未登记或 ID 无效"));
+        }
+        *self
+            .current_agent_context
+            .lock()
+            .map_err(|_| Error::store("当前助理会话锁不可用"))? = Some(agent_id.to_string());
+        Ok(())
+    }
+
+    /// 读取当前原生会话助理；管理 API 必须以此值而非请求体作为数据归属。
+    pub fn active_agent_context(&self) -> Result<String> {
+        self.current_agent_context
+            .lock()
+            .map_err(|_| Error::store("当前助理会话锁不可用"))?
+            .clone()
+            .ok_or_else(|| Error::store("当前会话尚未选择助理"))
     }
 
     /// 切换审批模式：先持久化到 config.toml，成功后才改运行时句柄——
@@ -483,20 +523,6 @@ impl Runtime {
             Arc::new(crate::tools::spend::SpendSummaryTool::new(store)),
             true,
         );
-        // 长期记忆（P1.23）：用户级、跨助理共享，存本库 memories 表；
-        // 提取 / 修正由模型在对话里主动调（引导在 AGENT_RULES）。R1。
-        reg.register(
-            Arc::new(crate::tools::memory::MemorySaveTool::new(store)),
-            true,
-        );
-        reg.register(
-            Arc::new(crate::tools::memory::MemorySearchTool::new(store)),
-            true,
-        );
-        reg.register(
-            Arc::new(crate::tools::memory::MemoryDeleteTool::new(store)),
-            true,
-        );
         for runner in crate::tools::mail::mail_toolset(Arc::clone(connectors)) {
             reg.register(
                 Arc::new(crate::tools::ConnectorGate {
@@ -582,11 +608,27 @@ impl Runtime {
     /// `runner_for` 用同一份在审批后 / `pally tool` 时重建 runner。
     fn task_scoped_tools(
         &self,
+        task_id: &str,
         title: &str,
         project_id: Option<&str>,
     ) -> Vec<Arc<dyn crate::engine::ToolRunner>> {
         let mut tools: Vec<Arc<dyn crate::engine::ToolRunner>> = Vec::new();
         if let Some(bid) = bot_id_from_title(title) {
+            if self.store.agent_register(&bid, "").is_ok() {
+                tools.push(Arc::new(crate::tools::memory::MemorySaveTool::for_agent(
+                    &self.store,
+                    &bid,
+                    task_id,
+                )));
+                tools.push(Arc::new(crate::tools::memory::MemorySearchTool::for_agent(
+                    &self.store,
+                    &bid,
+                )));
+                tools.push(Arc::new(crate::tools::memory::MemoryDeleteTool::for_agent(
+                    &self.store,
+                    &bid,
+                )));
+            }
             tools.push(Arc::new(crate::tools::soul::SoulNoteTool::new(
                 &self.store,
                 &bid,
@@ -604,7 +646,7 @@ impl Runtime {
     /// 一个任务能用的 runner：先任务级工具，再全局注册表。模型的工具列表、
     /// `pally tool`、审批批准后的执行都按它解析（三处同一份，不各写一遍）。
     fn runner_for(&self, task: &Task, tool: &str) -> Option<Arc<dyn crate::engine::ToolRunner>> {
-        self.task_scoped_tools(&task.title, task.project_id.as_deref())
+        self.task_scoped_tools(&task.id, &task.title, task.project_id.as_deref())
             .into_iter()
             .find(|r| r.name() == tool)
             .or_else(|| self.registry.get(tool).cloned())
@@ -620,7 +662,7 @@ impl Runtime {
         project_id: Option<&str>,
     ) -> Vec<Arc<dyn crate::engine::ToolRunner>> {
         let mut tools = self.guarded_toolset(task_id);
-        for inner in self.task_scoped_tools(title, project_id) {
+        for inner in self.task_scoped_tools(task_id, title, project_id) {
             tools.push(Arc::new(crate::tools::GuardedRunner {
                 inner,
                 executor: Arc::clone(&self.executor),
@@ -632,24 +674,37 @@ impl Runtime {
 
     /// 带项目共享上下文、Soul 与相关长期记忆的系统提示词：项目段按任务行钉扎的
     /// `project_id` 拼（ADR-0034）；Soul 按标题前缀归属助理（有底稿才拼
-    /// 「## 你的 Soul」段）；记忆按任务文本做多词扫描取 top 3、总量截 1200 字，
+    /// 「## 你的 Soul」段）；记忆只扫描当前助理 + legacy_shared，取 top 3、总量截 1200 字，
     /// 零命中不加段。首跑与续跑两条路径都要传查询文本（同 Soul 的坑）。
     fn system_prompt_for(&self, title: &str, query: &str, project_id: Option<&str>) -> String {
         let mut sp = system_prompt(&self.config.data_dir);
         if let Some(block) = crate::project::block_for_task(&self.store, project_id) {
             sp.push_str(&block);
         }
-        if let Ok(rows) = self.store.memory_scan_terms(&memory_terms(query), 3) {
+        let memory_agent_id =
+            bot_id_from_title(title).filter(|bid| self.store.agent_register(bid, "").is_ok());
+        let memory_scope = memory_agent_id
+            .as_deref()
+            .unwrap_or(crate::store::LEGACY_SHARED_AGENT_ID);
+        if let Ok(rows) =
+            self.store
+                .memory_scan_terms_for_agent(memory_scope, &memory_terms(query), 3)
+        {
             let mut block = String::new();
             for row in &rows {
                 if block.chars().count() >= 1200 {
                     break;
                 }
-                block.push_str(&format!("- {}\n", row.content));
+                let provenance = if row.agent_id == crate::store::LEGACY_SHARED_AGENT_ID {
+                    "[历史共享]"
+                } else {
+                    "[当前助理]"
+                };
+                block.push_str(&format!("- {provenance} {}\n", row.content));
             }
             if !block.is_empty() {
                 sp.push_str(&format!(
-                    "\n\n## 相关长期记忆（自动检索，供参考；与当前任务无关就忽略）\n\n{block}"
+                    "\n\n## 相关长期记忆（自动检索，供参考；[历史共享] 是旧版共享记录，不代表当前助理偏好；与当前任务无关就忽略）\n\n{block}"
                 ));
             }
         }
@@ -689,6 +744,36 @@ impl Runtime {
     /// 续跑 / 排队消息沿用——改助理的模型、改项目只影响之后的对话。
     pub fn create_task_in(
         &self,
+        prompt: &str,
+        title: Option<&str>,
+        model_profile: Option<&str>,
+        project: Option<&str>,
+    ) -> Result<Task> {
+        self.create_task_in_with_id(None, prompt, title, model_profile, project)
+    }
+
+    /// 创建指定 ID 的任务，只供服务端幂等编排使用；ID 在业务事务中先行持久化。
+    pub fn create_task_with_id(&self, task_id: &str, prompt: &str, title: Option<&str>) -> Result<Task> {
+        if let Some(task) = self.store.get_task(task_id)? {
+            if task.prompt != prompt || title.is_some_and(|title| title != task.title) {
+                return Err(Error::store("任务 ID 已绑定到其他内容"));
+            }
+            return Ok(task);
+        }
+        match self.create_task_in_with_id(Some(task_id), prompt, title, None, None) {
+            Ok(task) => Ok(task),
+            Err(error) => match self.store.get_task(task_id)? {
+                Some(task) if task.prompt == prompt && title.map_or(true, |title| title == task.title) => {
+                    Ok(task)
+                }
+                _ => Err(error),
+            },
+        }
+    }
+
+    fn create_task_in_with_id(
+        &self,
+        task_id: Option<&str>,
         prompt: &str,
         title: Option<&str>,
         model_profile: Option<&str>,
@@ -740,6 +825,7 @@ impl Runtime {
             return Err(Error::plugin_denied(d.plugin, d.code, d.reason));
         }
         let mut task = Task::new(title, prompt);
+        if let Some(id) = task_id { task.id = id.to_string(); }
         task.model_profile = model_profile.map(str::to_string);
         task.project_id = project_id;
         self.store.insert_task(&task)?;
@@ -812,6 +898,33 @@ impl Runtime {
         }
 
         // queued → running（首次）；interrupted → running（人工恢复后重跑）。
+        if task.state == TaskState::Interrupted {
+            if let Some(previous) = self.store.latest_run(task_id)? {
+                if matches!(previous.state, crate::runtime::run::RunState::WaitingUser | crate::runtime::run::RunState::Failed) {
+                    if !self.store.can_resume_run(&previous.id)? {
+                        return Err(Error::store("interrupted Run 不满足安全续跑条件"));
+                    }
+                    self.store.set_run_state(
+                        &previous.id,
+                        crate::runtime::run::RunState::Running,
+                        None,
+                    )?;
+                }
+            }
+        }
+        let mut run_record = self.store.begin_run(task_id)?;
+        if run_record.state == crate::runtime::run::RunState::WaitingUser {
+            return Err(Error::store("waiting_user 需要先完成声明的用户动作，不能直接续跑"));
+        }
+        if run_record.state == crate::runtime::run::RunState::Queued {
+            self.store.set_run_state(
+                &run_record.id,
+                crate::runtime::run::RunState::Running,
+                None,
+            )?;
+            run_record.state = crate::runtime::run::RunState::Running;
+        }
+        let run_id = run_record.id.clone();
         if matches!(task.state, TaskState::Queued | TaskState::Interrupted) {
             task = self.store.transition(task_id, TaskState::Running)?;
         }
@@ -827,10 +940,16 @@ impl Runtime {
         let mut spec = ModelSpec::new(&task.prompt);
         // 开跑前的失败（模型 / Key / Profile 解析）不能把任务留在 `running`：
         // 与上面插件准入拒绝同型——错误摘要落行 + 转 failed，再向上报。
+        let run_id_for_fail = run_id.clone();
         let before_loop_fail = |rt: &Runtime, task_id: &str, e: crate::error::Error| {
             let msg = e.to_string();
             let _ = rt.store.set_error(task_id, Some(&msg));
             let _ = rt.store.transition(task_id, TaskState::Failed);
+            let _ = rt.store.set_run_state(
+                &run_id_for_fail,
+                crate::runtime::run::RunState::Failed,
+                Some(&msg),
+            );
             e
         };
         let resolved = if offline {
@@ -968,6 +1087,7 @@ impl Runtime {
                             ),
                         },
                     );
+                    let _ = self.store.set_run_waiting_user(&run_id, "");
                     let task = self.store.transition(task_id, TaskState::TimedOut)?;
                     return Ok(task);
                 }
@@ -1027,6 +1147,11 @@ impl Runtime {
                 // 运行期间收到的后续消息（task.chat 排队）在这里串行续跑，
                 // 仍是同一任务 / 同一 session，不并发两个 agent 轮次。
                 let queued = self.take_queued_messages(task_id);
+                self.store.set_run_state(
+                    &run_id,
+                    crate::runtime::run::RunState::Completed,
+                    None,
+                )?;
                 if !queued.is_empty() {
                     let message = queued.join("\n\n");
                     return self
@@ -1044,15 +1169,30 @@ impl Runtime {
                             text: format!("达到步数上限（{max_steps} 次工具调用），已中止"),
                         },
                     );
+                    let _ = self.store.set_run_state(
+                        &run_id,
+                        crate::runtime::run::RunState::Failed,
+                        None,
+                    );
                     let task = self.store.transition(task_id, TaskState::Failed)?;
                     Ok(task)
                 } else if signal.is_cancelled() {
+                    let _ = self.store.set_run_state(
+                        &run_id,
+                        crate::runtime::run::RunState::Cancelled,
+                        None,
+                    );
                     // 用户取消：cancel_task 已把任务转 cancelled，这里确认终态。
                     match self.store.get_task(task_id)? {
                         Some(t) => Ok(t),
                         None => Err(Error::store(format!("任务不存在：{task_id}"))),
                     }
                 } else {
+                    if self.store.has_uncertain_steps(&run_id)? {
+                        self.store.set_error(task_id, Some("操作结果待核对"))?;
+                        let task = self.store.transition(task_id, TaskState::Interrupted)?;
+                        return Ok(task);
+                    }
                     let msg = e.to_string();
                     self.store.set_error(task_id, Some(&msg))?;
                     // 错误串可能携带工具输出片段；默认截断，`log_body` 开启才落全文。
@@ -1064,6 +1204,11 @@ impl Runtime {
                     let _ = self
                         .store
                         .append_event(task_id, EventKind::Note { text: note });
+                    let _ = self.store.set_run_state(
+                        &run_id,
+                        crate::runtime::run::RunState::Failed,
+                        Some(&msg),
+                    );
                     let task = self.store.transition(task_id, TaskState::Failed)?;
                     // 后台反思（自进化第三级）：失败才有教训，成功不写。
                     self.spawn_reflection(task_id, &msg);
@@ -1334,7 +1479,30 @@ impl Runtime {
 
     /// 人工恢复一个 `interrupted` 任务（显式动作，不自动）。
     pub fn resume(&self, task_id: &str) -> Result<Task> {
-        self.store.transition(task_id, TaskState::Running)
+        let task = self.store.get_task(task_id)?
+            .ok_or_else(|| Error::store(format!("任务不存在：{task_id}")))?;
+        if task.state != TaskState::Interrupted {
+            return Err(Error::store("只有 interrupted 任务可以人工恢复"));
+        }
+        let run = self.store.latest_run(task_id)?;
+        if let Some(run) = run.as_ref() {
+            if run.state == crate::runtime::run::RunState::WaitingUser {
+                return Err(Error::store("waiting_user 必须先完成声明的用户动作；不能直接 resume"));
+            }
+            if run.state == crate::runtime::run::RunState::Failed
+                && !self.store.can_resume_run(&run.id)? {
+                return Err(Error::store("interrupted Run 不满足安全续跑条件"));
+            }
+        }
+        let task = self.store.transition(task_id, TaskState::Running)?;
+        if let Some(run) = run.filter(|r| r.state == crate::runtime::run::RunState::Failed) {
+            self.store.set_run_state(
+                &run.id,
+                crate::runtime::run::RunState::Running,
+                None,
+            )?;
+        }
+        Ok(task)
     }
 
     /// 放弃一个 `interrupted` 任务。
@@ -1374,6 +1542,11 @@ impl Runtime {
             .lock()
             .map(|m| m.contains_key(task_id))
             .unwrap_or(false)
+    }
+
+    /// 协作取消 API 的只读停止确认；不直接改变 Task/Run 状态。
+    pub fn task_has_active_run(&self, task_id: &str) -> bool {
+        self.has_active_run(task_id)
     }
 
     /// 把后续消息排进运行中任务的队列（由当前轮次结束后消费）。
@@ -1609,6 +1782,20 @@ impl Runtime {
             return Ok(task);
         }
 
+        let mut run_record = self.store.begin_run(task_id)?;
+        if run_record.state == crate::runtime::run::RunState::WaitingUser {
+            if !self.store.can_resume_run(&run_record.id)? {
+                return Err(Error::store("Run 当前不满足安全续跑条件；请先处理待审批或结果不明的步骤"));
+            }
+            self.store.set_run_state(
+                &run_record.id,
+                crate::runtime::run::RunState::Running,
+                None,
+            )?;
+            run_record.state = crate::runtime::run::RunState::Running;
+        }
+        let run_id = run_record.id.clone();
+
         // session 历史先读出来（续跑要把历史喂回模型）。
         let session = self.sessions.open_or_create(&task.id).await?;
         let history = self.sessions.read_transcript(&session).await?;
@@ -1676,10 +1863,16 @@ impl Runtime {
 
         let mut spec = ModelSpec::new(message);
         // 与 run_task 同纪律：开跑前的失败把任务转 failed，不留在 running。
+        let run_id_for_fail = run_id.clone();
         let before_loop_fail = |rt: &Runtime, task_id: &str, e: crate::error::Error| {
             let msg = e.to_string();
             let _ = rt.store.set_error(task_id, Some(&msg));
             let _ = rt.store.transition(task_id, TaskState::Failed);
+            let _ = rt.store.set_run_state(
+                &run_id_for_fail,
+                crate::runtime::run::RunState::Failed,
+                Some(&msg),
+            );
             e
         };
         let resolved = if offline {
@@ -1759,6 +1952,7 @@ impl Runtime {
                             text: "续跑超过墙钟上限，已中止".into(),
                         },
                     );
+                    let _ = self.store.set_run_waiting_user(&run_id, "");
                     self.remove_signal(task_id);
                     return self.store.transition(task_id, TaskState::TimedOut);
                 }
@@ -1773,6 +1967,11 @@ impl Runtime {
                 EventKind::Note {
                     text: format!("达到步数上限（{max_steps} 次工具调用），已中止"),
                 },
+            );
+            let _ = self.store.set_run_state(
+                &run_id,
+                crate::runtime::run::RunState::Failed,
+                None,
             );
             return self.store.transition(task_id, TaskState::Failed);
         }
@@ -1814,6 +2013,11 @@ impl Runtime {
                 }
                 // 本轮运行期间又有消息排队 → 串行续跑同一任务，完成后再终结。
                 let queued = self.take_queued_messages(task_id);
+                self.store.set_run_state(
+                    &run_id,
+                    crate::runtime::run::RunState::Completed,
+                    None,
+                )?;
                 if !queued.is_empty() {
                     return Box::pin(self.continue_task(
                         task_id,
@@ -1826,8 +2030,18 @@ impl Runtime {
                 self.store.transition(task_id, TaskState::Succeeded)
             }
             Err(e) => {
+                if self.store.has_uncertain_steps(&run_id)? {
+                    self.store.set_error(task_id, Some("操作结果待核对"))?;
+                    let task = self.store.transition(task_id, TaskState::Interrupted)?;
+                    return Ok(task);
+                }
                 let msg = e.to_string();
                 let _ = self.store.set_error(task_id, Some(&msg));
+                let _ = self.store.set_run_state(
+                    &run_id,
+                    crate::runtime::run::RunState::Failed,
+                    Some(&msg),
+                );
                 let _ = self.store.transition(task_id, TaskState::Failed);
                 // 后台反思：失败才有教训，成功不写。
                 self.spawn_reflection(task_id, &msg);
@@ -2035,8 +2249,9 @@ emoji 少量点缀即可；中文用全角标点。语气跟着用户走：用�
   任务无关就忽略。
 - 记忆过时或用户要求「忘掉」就 memory_delete；新事实与已有记忆矛盾时以新为
   准——存新的、删旧的，不要留互相打架的两条。
-- 不存闲聊、一次性任务细节，不存密码 / 密钥等敏感凭据；存之前可以顺口告诉用户
-  「这条我记下了」。
+- 不存闲聊、一次性任务细节；绝不自动保存密码/密钥、身份或联络信息、精确地址、
+  财务或健康信息。用户明确要求保存敏感信息时也不要调用 memory_save，告知其可在
+  记忆管理器里手动编辑；普通非敏感记忆存之前可顺口告诉用户「这条我记下了」。
 
 ## 你的 Soul
 
@@ -2144,7 +2359,7 @@ async fn fill_card_fences(text: &str, connectors: &Arc<crate::connectors::Connec
 /// 按任务标题前缀解析所属助理 id（`bot:<id>:…`；无前缀 / 空 id = None）。
 /// 标题由桌面桥拼装（bridge.rs createTask），CLI 侧解析口径与
 /// `classify_message` 的 `starts_with("bot:{bid}:")` 一致。
-fn bot_id_from_title(title: &str) -> Option<String> {
+pub(crate) fn bot_id_from_title(title: &str) -> Option<String> {
     let rest = title.strip_prefix("bot:")?;
     let bid = rest.split(':').next().unwrap_or("");
     if bid.is_empty() {
@@ -2228,13 +2443,36 @@ mod memory_inject_tests {
         cfg.model_provider = "faux".into();
         cfg.model_id = "faux".into();
         let rt = Runtime::open(cfg).expect("rt");
-        rt.store.memory_save("用户对花生过敏").unwrap();
-        // 查询按标点/空白切段后（如「用户对花生」）在记忆内容里做子串命中。
-        let sp = rt.system_prompt_for("plain task", "用户对花生 怎么办", None);
-        assert!(sp.contains("## 相关长期记忆"));
-        assert!(sp.contains("花生过敏"));
-        let sp2 = rt.system_prompt_for("plain task", "今天天气怎么样", None);
-        assert!(!sp2.contains("## 相关长期记忆"));
+        rt.store.agent_register("assistantA", "助手 A").unwrap();
+        rt.store.agent_register("assistantB", "助手 B").unwrap();
+        let task_a = rt
+            .create_task("A 的记忆测试", Some("bot:assistantA:记忆测试"))
+            .unwrap();
+        let task_b = rt
+            .create_task("B 的记忆测试", Some("bot:assistantB:记忆测试"))
+            .unwrap();
+        rt.store
+            .memory_save_for_agent("用户偏好花生味道", "assistantA", Some(&task_a.id))
+            .unwrap();
+        rt.store
+            .memory_save_for_agent("用户偏好蓝莓味道", "assistantB", Some(&task_b.id))
+            .unwrap();
+        rt.store.memory_save("用户偏好红茶").unwrap();
+
+        // A 可见自己的记忆；B 的私有记忆不泄露；旧共享数据必须显式标成历史共享。
+        let sp_a = rt.system_prompt_for("bot:assistantA:当前任务", "偏好", None);
+        assert!(sp_a.contains("## 相关长期记忆"));
+        assert!(sp_a.contains("[当前助理] 用户偏好花生味道"));
+        assert!(!sp_a.contains("蓝莓味道"));
+        assert!(sp_a.contains("[历史共享] 用户偏好红茶"));
+
+        let sp_b = rt.system_prompt_for("bot:assistantB:当前任务", "偏好", None);
+        assert!(sp_b.contains("[当前助理] 用户偏好蓝莓味道"));
+        assert!(!sp_b.contains("花生味道"));
+        assert!(sp_b.contains("[历史共享] 用户偏好红茶"));
+
+        let sp_unrelated = rt.system_prompt_for("bot:assistantA:当前任务", "今天天气怎么样", None);
+        assert!(!sp_unrelated.contains("## 相关长期记忆"));
         let _ = std::fs::remove_dir_all(dir);
     }
 }

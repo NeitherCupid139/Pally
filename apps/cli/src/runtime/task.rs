@@ -219,6 +219,32 @@ pub enum EventKind {
         approved: bool,
         reason: Option<String>,
     },
+    /// Safe inbox projection; IDs are short and title is selected from a fixed allowlist.
+    RunNeedsUser {
+        run_id: String,
+        task_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        step_id: Option<String>,
+        title: String,
+        status: String,
+        can_resume: bool,
+        #[serde(default)]
+        required_action: String,
+        #[serde(default)]
+        resolution_options: Vec<String>,
+    },
+    RunStepResolved {
+        run_id: String,
+        task_id: String,
+        step_id: String,
+        resolution: String,
+    },
+    RunStepCompensated {
+        run_id: String,
+        task_id: String,
+        step_id: String,
+        action: String,
+    },
     /// 工具调用（参数哈希，不含明文参数）。
     ToolStarted {
         tool: String,
@@ -258,6 +284,9 @@ impl EventKind {
             EventKind::PolicyEvaluated { .. } => "policy_evaluated",
             EventKind::ApprovalRequested { .. } => "approval_requested",
             EventKind::ApprovalDecided { .. } => "approval_decided",
+            EventKind::RunNeedsUser { .. } => "run_needs_user",
+            EventKind::RunStepResolved { .. } => "run_step_resolved",
+            EventKind::RunStepCompensated { .. } => "run_step_compensated",
             EventKind::ToolStarted { .. } => "tool_started",
             EventKind::ToolFinished { .. } => "tool_finished",
             EventKind::DependencyPropagated { .. } => "dependency_propagated",
@@ -296,6 +325,15 @@ impl std::fmt::Display for EventKind {
                 if *approved { "approved" } else { "denied" },
                 reason.clone().unwrap_or_default()
             ),
+            EventKind::RunNeedsUser { title, status, .. } => {
+                write!(f, "run_needs_user {status} · {title}")
+            }
+            EventKind::RunStepResolved { resolution, .. } => {
+                write!(f, "run_step_resolved {resolution}")
+            }
+            EventKind::RunStepCompensated { action, .. } => {
+                write!(f, "run_step_compensated {action}")
+            }
             EventKind::ToolStarted { tool, .. } => write!(f, "tool_started {tool}"),
             EventKind::ToolFinished { tool, ok, .. } => {
                 write!(

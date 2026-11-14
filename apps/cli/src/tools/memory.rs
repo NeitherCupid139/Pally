@@ -1,5 +1,4 @@
-//! 助理长期记忆（P1.23，薄自研）：用户级、跨助理共享，存于本库 `memories`
-//! 表（v21）。
+//! 助理长期记忆（P1.23）：存于本机 `memories` 表；任务工具实例固定绑定助理 ID。
 //!
 //! 提取 / 去重 / 修正的「决策」不做独立 pipeline——主对话的模型本来就在场，
 //! 由它按 AGENT_RULES 的引导自己调这三个工具（Claude Code 同款路径）：
@@ -20,12 +19,24 @@ use tokio_util::sync::CancellationToken;
 #[derive(Clone)]
 pub struct MemorySaveTool {
     store: Store,
+    agent_id: String,
+    task_id: Option<String>,
 }
 
 impl MemorySaveTool {
     pub fn new(store: &Store) -> Self {
         Self {
             store: store.clone(),
+            agent_id: crate::store::LEGACY_SHARED_AGENT_ID.to_string(),
+            task_id: None,
+        }
+    }
+
+    pub fn for_agent(store: &Store, agent_id: &str, task_id: &str) -> Self {
+        Self {
+            store: store.clone(),
+            agent_id: agent_id.to_string(),
+            task_id: Some(task_id.to_string()),
         }
     }
 }
@@ -37,10 +48,10 @@ impl ToolRunner for MemorySaveTool {
     }
 
     fn description(&self) -> &str {
-        "把关于用户的持久事实或偏好写进长期记忆（跨对话、跨助理可用）。只存以后还会\
-         有用的事实：身份、偏好、长期约定、常用项目与人名等；一次一条、一句话一个\
-         事实；不要存闲聊、一次性任务细节，也不要存密码等敏感凭据。相同内容重复保\
-         存会自动去重（只刷新时间戳）。"
+        "把关于用户的持久事实或偏好写进当前助理的长期记忆。只存以后还会有用的事实：\
+         身份、偏好、长期约定、常用项目与人名等；一次一条、一句话一个事实；不要存闲聊、\
+         一次性任务细节，也不要自动保存敏感信息（如身份证、医疗信息、密码或凭据）；\
+         系统会拒绝明显敏感内容。同一助理内相同内容会自动去重。"
     }
 
     fn schema(&self) -> Value {
@@ -66,7 +77,9 @@ impl ToolRunner for MemorySaveTool {
         let content = params["content"]
             .as_str()
             .ok_or_else(|| Error::tool("memory_save", "缺少 content 参数"))?;
-        let (id, created) = self.store.memory_save(content)?;
+        let (id, created) =
+            self.store
+                .memory_save_for_agent(content, &self.agent_id, self.task_id.as_deref())?;
         let text = if created {
             format!("已记下：{content}")
         } else {
@@ -85,12 +98,21 @@ impl ToolRunner for MemorySaveTool {
 #[derive(Clone)]
 pub struct MemorySearchTool {
     store: Store,
+    agent_id: String,
 }
 
 impl MemorySearchTool {
     pub fn new(store: &Store) -> Self {
         Self {
             store: store.clone(),
+            agent_id: crate::store::LEGACY_SHARED_AGENT_ID.to_string(),
+        }
+    }
+
+    pub fn for_agent(store: &Store, agent_id: &str) -> Self {
+        Self {
+            store: store.clone(),
+            agent_id: agent_id.to_string(),
         }
     }
 }
@@ -102,9 +124,9 @@ impl ToolRunner for MemorySearchTool {
     }
 
     fn description(&self) -> &str {
-        "检索用户的长期记忆。接到任务时若可能涉及用户的偏好、背景或以往交代过的\
-         事，先用它查一查（关键词子串匹配，中文英文都行）；不带关键词 = 列最近\
-         的记忆。"
+        "检索当前助理及旧共享区的长期记忆，不会读取其他助理的记录。接到任务时若可能涉及\
+         用户的偏好、背景或以往交代过的事，先用它查一查（中文英文子串匹配）；不带关键词\
+         = 列最近的记忆。"
     }
 
     fn schema(&self) -> Value {
@@ -132,13 +154,22 @@ impl ToolRunner for MemorySearchTool {
     ) -> Result<ToolOutcome> {
         let query = params["query"].as_str().unwrap_or("");
         let limit = params["limit"].as_u64().unwrap_or(8) as u32;
-        let rows = self.store.memory_search(query, limit)?;
+        let rows = self
+            .store
+            .memory_search_for_agent(&self.agent_id, query, limit)?;
         let text = if rows.is_empty() {
             "没有相关记忆。".to_string()
         } else {
             let lines: Vec<String> = rows
                 .iter()
-                .map(|m| format!("- [{}] {}", m.id, m.content))
+                .map(|m| {
+                    let provenance = if m.agent_id == crate::store::LEGACY_SHARED_AGENT_ID {
+                        "历史共享"
+                    } else {
+                        "当前助理"
+                    };
+                    format!("- [{provenance}] [{}] {}", m.id, m.content)
+                })
                 .collect();
             format!("找到 {} 条记忆：\n{}", rows.len(), lines.join("\n"))
         };
@@ -155,12 +186,21 @@ impl ToolRunner for MemorySearchTool {
 #[derive(Clone)]
 pub struct MemoryDeleteTool {
     store: Store,
+    agent_id: String,
 }
 
 impl MemoryDeleteTool {
     pub fn new(store: &Store) -> Self {
         Self {
             store: store.clone(),
+            agent_id: crate::store::LEGACY_SHARED_AGENT_ID.to_string(),
+        }
+    }
+
+    pub fn for_agent(store: &Store, agent_id: &str) -> Self {
+        Self {
+            store: store.clone(),
+            agent_id: agent_id.to_string(),
         }
     }
 }
@@ -172,8 +212,8 @@ impl ToolRunner for MemoryDeleteTool {
     }
 
     fn description(&self) -> &str {
-        "删除一条过时或错误的长期记忆。先用 memory_search 找到那条记忆拿到 id，\
-         再删除；用户要求「忘掉某事」时也用这个。"
+        "删除当前助理的一条过时或错误记忆。先用 memory_search 找到记忆拿到 id，再删除；\
+         无法删除其他助理或 legacy_shared 的记忆。"
     }
 
     fn schema(&self) -> Value {
@@ -196,7 +236,7 @@ impl ToolRunner for MemoryDeleteTool {
         let id = params["id"]
             .as_str()
             .ok_or_else(|| Error::tool("memory_delete", "缺少 id 参数"))?;
-        let deleted = self.store.memory_delete(id)?;
+        let deleted = self.store.memory_delete_for_agent(id, &self.agent_id)?;
         Ok(ToolOutcome {
             text: if deleted {
                 "已删除这条记忆。".to_string()
@@ -248,24 +288,24 @@ mod memory_tool_tests {
     #[tokio::test]
     async fn fts_long_query_hits_and_stays_in_sync() {
         let s = store();
-        s.memory_save("用户住在上海市浦东新区，通勤靠地铁").unwrap();
-        s.memory_save("用户的生日在十月").unwrap();
-        let hits = s.memory_search("浦东新区", 8).unwrap();
+        s.memory_save("用户通勤偏好搭地铁").unwrap();
+        s.memory_save("用户偏好秋季活动").unwrap();
+        let hits = s.memory_search("通勤偏好", 8).unwrap();
         assert_eq!(hits.len(), 1);
-        assert!(hits[0].content.contains("浦东新区"));
+        assert!(hits[0].content.contains("通勤偏好"));
         // 短查询（2 字）回落 LIKE，照样命中。
-        assert_eq!(s.memory_search("生日", 8).unwrap().len(), 1);
+        assert_eq!(s.memory_search("秋季", 8).unwrap().len(), 1);
         // 删除后 FTS 触发器同步清空，不残留索引行。
         assert!(s.memory_delete(&hits[0].id).unwrap());
-        assert!(s.memory_search("浦东新区", 8).unwrap().is_empty());
+        assert!(s.memory_search("通勤偏好", 8).unwrap().is_empty());
     }
 
     // v24：自动注入的多词扫描按命中词数排序；失效行检索与扫描都不再返回。
     #[tokio::test]
     async fn scan_terms_ranks_and_invalidate_hides() {
         let s = store();
-        s.memory_save("用户对花生过敏").unwrap();
-        s.memory_save("用户住在浦东，喜欢喝咖啡").unwrap();
+        s.memory_save("用户喜欢花生酱").unwrap();
+        s.memory_save("用户喜欢喝咖啡").unwrap();
         let hits = s.memory_scan_terms(&["花生".to_string()], 3).unwrap();
         assert_eq!(hits.len(), 1);
         assert!(hits[0].content.contains("花生"));
@@ -284,5 +324,32 @@ mod memory_tool_tests {
         assert!(s.memory_search("咖啡", 8).unwrap().is_empty());
         // 幂等：已失效的行不再重复标记。
         assert!(!s.memory_invalidate(&id).unwrap());
+    }
+
+    #[tokio::test]
+    async fn manager_blocks_sensitive_edits_and_hides_expired_memories() {
+        let s = store();
+        assert!(s.memory_save("用户的银行卡密码是 1234").is_err());
+        let (id, _) = s.memory_save("用户偏好深色界面").unwrap();
+        let expires_at = crate::util::now_ms() + 80;
+        assert!(s
+            .memory_update(&id, "用户偏好深色主题界面", Some(expires_at))
+            .unwrap());
+        assert!(s
+            .memory_update(&id, "用户身份证号码是 123456789012345678", None)
+            .is_err());
+
+        let hits = s.memory_search("深色主题", 8).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].source, "user");
+        assert!(hits[0].last_accessed.is_some());
+        assert_eq!(hits[0].expires_at, Some(expires_at));
+
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert!(s.memory_search("深色主题", 8).unwrap().is_empty());
+        assert!(s
+            .memory_scan_terms(&["深色主题".to_string()], 3)
+            .unwrap()
+            .is_empty());
     }
 }

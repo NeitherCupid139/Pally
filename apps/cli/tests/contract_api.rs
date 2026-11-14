@@ -135,7 +135,7 @@ async fn response_envelope_shape_is_stable() {
     assert_eq!(status, 200);
     // 信封：{ status, data, schema_version }。
     assert_eq!(v["status"], "ok");
-    assert_eq!(v["schema_version"], 2);
+    assert_eq!(v["schema_version"], 3);
     assert!(v["data"]["contract_version"].is_number());
     assert!(v["data"]["tasks"].is_number());
     // **不得**有多余顶层字段（加法契约：客户端按固定形状读）。
@@ -171,7 +171,7 @@ async fn error_envelope_shape_and_code_are_stable() {
     );
 
     // 原生专用端点缺头 → 403 native_only。
-    let body = serde_json::json!({"schema_version": 2, "id": "x", "decision": "accept"});
+    let body = serde_json::json!({"schema_version": 3, "id": "x", "decision": "accept"});
     let (status, v) = http(
         &addr,
         "POST",
@@ -186,7 +186,7 @@ async fn error_envelope_shape_and_code_are_stable() {
 
     // 字段缺失 → 422（axum 提取器失败；响应体是纯文本，不是 JSON 信封——
     // 这是框架级行为，handler 无法介入；客户端按状态码处理）。
-    let bad = serde_json::json!({"schema_version": 2});
+    let bad = serde_json::json!({"schema_version": 3});
     let (status, _) = http(&addr, "POST", "/v1/task/create", &token, Some(&bad), false).await;
     assert_eq!(status, 422, "缺必填字段应 422");
 }
@@ -195,7 +195,7 @@ async fn error_envelope_shape_and_code_are_stable() {
 async fn task_view_shape_matches_contract() {
     let (rt, addr, _tmp) = serve().await;
     let token = rt.instance_token.clone();
-    let body = serde_json::json!({"schema_version": 2, "prompt": "契约测试", "title": "契约"});
+    let body = serde_json::json!({"schema_version": 3, "prompt": "契约测试", "title": "契约"});
     let (status, v) = http(&addr, "POST", "/v1/task/create", &token, Some(&body), false).await;
     assert_eq!(status, 200);
     let t = &v["data"]["task"];
@@ -266,7 +266,9 @@ async fn contract_skeleton_lists_current_endpoints() {
         "/v1/skills/save",
         "/v1/skills/remove",
         "/v1/skills/toggle",
+        "/v1/agents/register",
         "/v1/memory/list",
+        "/v1/memory/migrate",
         "/v1/import/scan",
         "/v1/import/apply",
     ] {
@@ -279,29 +281,230 @@ async fn memory_list_returns_saved_rows() {
     // 右侧面板「记忆」页的数据源：只读、按更新时间倒序；形状固定。
     let (rt, addr, _tmp) = serve().await;
     let token = rt.instance_token.clone();
-    let (id, created) = rt.store.memory_save("用户对花生过敏").expect("save memory");
+    let (id, created) = rt
+        .store
+        .memory_save("用户偏好花生口味")
+        .expect("save memory");
     assert!(created);
 
     let (status, v) = http(
         &addr,
+        "POST",
+        "/v1/agents/register",
+        &token,
+        Some(
+            &serde_json::json!({ "schema_version": 3, "agent_id": "assistantA", "name": "助手 A" }),
+        ),
+        true,
+    )
+    .await;
+    assert_eq!(status, 200, "{v}");
+
+    let (status, v) = http(
+        &addr,
         "GET",
-        "/v1/memory/list?limit=10",
+        "/v1/memory/list?limit=10&agent_id=assistantB",
         &token,
         None,
-        false,
+        true,
     )
     .await;
     assert_eq!(status, 200, "{v}");
     let rows = v["data"]["memories"].as_array().expect("memories 数组");
+    assert_eq!(v["data"]["agent_id"], "assistantA");
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0]["id"], id);
-    assert_eq!(rows[0]["content"], "用户对花生过敏");
+    assert_eq!(rows[0]["agent_id"], "legacy_shared");
+    assert_eq!(rows[0]["content"], "用户偏好花生口味");
     assert!(rows[0]["created_at"].is_number());
     assert!(rows[0]["updated_at"].is_number());
 
     // 无鉴权必须拒。
     let (status, _) = http(&addr, "GET", "/v1/memory/list", "wrong", None, false).await;
     assert_eq!(status, 401);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn memory_management_uses_selected_agent_and_requires_explicit_legacy_migration() {
+    let (rt, addr, _tmp) = serve().await;
+    let token = rt.instance_token.clone();
+    rt.store.agent_register("assistantA", "助手 A").unwrap();
+    rt.store.agent_register("assistantB", "助手 B").unwrap();
+
+    let (a_id, _) = rt.store.memory_save("用户偏好助手 A 的简洁风格").unwrap();
+    let (b_id, _) = rt.store.memory_save("用户偏好助手 B 的详细风格").unwrap();
+    let (legacy_id, _) = rt.store.memory_save("用户常用无糖茶").unwrap();
+    assert!(rt.store.memory_migrate_legacy(&a_id, "assistantA").unwrap());
+    assert!(rt.store.memory_migrate_legacy(&b_id, "assistantB").unwrap());
+
+    let (status, v) = http(
+        &addr,
+        "POST",
+        "/v1/agents/register",
+        &token,
+        Some(
+            &serde_json::json!({ "schema_version": 3, "agent_id": "assistantA", "name": "助手 A" }),
+        ),
+        true,
+    )
+    .await;
+    assert_eq!(status, 200, "{v}");
+
+    // 当前会话是 A；查询串即使声称 B，也只返回 A 和未迁移的 legacy_shared。
+    let (status, v) = http(
+        &addr,
+        "GET",
+        "/v1/memory/list?agent_id=assistantB&limit=20",
+        &token,
+        None,
+        true,
+    )
+    .await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["data"]["agent_id"], "assistantA");
+    let rows = v["data"]["memories"].as_array().unwrap();
+    assert!(rows.iter().any(|row| row["id"] == a_id));
+    assert!(rows
+        .iter()
+        .any(|row| row["id"] == legacy_id && row["agent_id"] == "legacy_shared"));
+    assert!(!rows.iter().any(|row| row["id"] == b_id));
+
+    // body.agent_id 被伪造成 B，仍然只修改 A；尝试改 B 的记录会被拒绝。
+    let (status, v) = http(
+        &addr,
+        "POST",
+        "/v1/memory/update",
+        &token,
+        Some(&serde_json::json!({
+            "agent_id": "assistantB",
+            "id": a_id,
+            "content": "用户偏好助手 A 的清晰简洁风格",
+            "schema_version": 3,
+            "expires_at": null
+        })),
+        true,
+    )
+    .await;
+    assert_eq!(status, 200, "{v}");
+    let (status, v) = http(
+        &addr,
+        "POST",
+        "/v1/memory/update",
+        &token,
+        Some(&serde_json::json!({
+            "agent_id": "assistantA",
+            "id": b_id,
+            "content": "不应修改 B",
+            "schema_version": 3,
+            "expires_at": null
+        })),
+        true,
+    )
+    .await;
+    assert_eq!(status, 404, "{v}");
+
+    // delete 同样忽略自报 owner：不能删除 B 的行，但能删除当前 A 的行。
+    let (status, v) = http(
+        &addr,
+        "POST",
+        "/v1/memory/delete",
+        &token,
+        Some(&serde_json::json!({ "schema_version": 3, "agent_id": "assistantA", "id": b_id })),
+        true,
+    )
+    .await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["data"]["deleted"], false);
+    let (status, v) = http(
+        &addr,
+        "POST",
+        "/v1/memory/delete",
+        &token,
+        Some(&serde_json::json!({ "schema_version": 3, "agent_id": "assistantB", "id": a_id })),
+        true,
+    )
+    .await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["data"]["deleted"], true);
+
+    // legacy_shared 不会因列表或编辑而自动迁移；显式迁移也以当前 A 为目标，忽略 body 的 B。
+    let (status, v) = http(
+        &addr,
+        "POST",
+        "/v1/memory/migrate",
+        &token,
+        Some(
+            &serde_json::json!({ "schema_version": 3, "agent_id": "assistantB", "id": legacy_id }),
+        ),
+        true,
+    )
+    .await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["data"]["agent_id"], "assistantA");
+    let a_rows = rt.store.memory_manager_list("assistantA", 20).unwrap();
+    assert!(a_rows
+        .iter()
+        .any(|row| row.id == legacy_id && row.agent_id == "assistantA"));
+    let b_rows = rt.store.memory_manager_list("assistantB", 20).unwrap();
+    assert!(b_rows
+        .iter()
+        .any(|row| row.id == b_id && row.content == "用户偏好助手 B 的详细风格"));
+    assert!(!b_rows.iter().any(|row| row.id == legacy_id));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn accepted_reflection_memory_is_scoped_to_its_source_assistant() {
+    let (rt, addr, _tmp) = serve().await;
+    let token = rt.instance_token.clone();
+    rt.store.agent_register("assistantB", "助手 B").unwrap();
+    let task = rt
+        .create_task("反思来源任务", Some("bot:assistantA:反思来源任务"))
+        .expect("task");
+    let suggestion = pally::proactive::Suggestion {
+        id: "reflection-memory-scope".into(),
+        source: "reflection:memory".into(),
+        ext_id: task.id.clone(),
+        title: "记住用户偏好".into(),
+        detail: "用户偏好蓝莓茶".into(),
+        risk: "R1".into(),
+        reason: "用户确认保存".into(),
+        status: "pending".into(),
+        created_at: 1_761_000_000_000,
+    };
+    rt.store
+        .insert_suggestion_dedup(
+            &suggestion,
+            "reflection:memory:scope-test",
+            suggestion.created_at,
+        )
+        .expect("insert suggestion");
+
+    let (status, body) = http(
+        &addr,
+        "POST",
+        "/v1/suggest/decide",
+        &token,
+        Some(&serde_json::json!({
+            "schema_version": 3,
+            "id": suggestion.id,
+            "decision": "accept"
+        })),
+        true,
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    let a_rows = rt.store.memory_manager_list("assistantA", 50).unwrap();
+    let saved = a_rows
+        .iter()
+        .find(|row| row.content == "用户偏好蓝莓茶")
+        .expect("accepted memory should belong to assistant A");
+    assert_eq!(saved.agent_id, "assistantA");
+    assert_eq!(saved.source_task_id.as_deref(), Some(task.id.as_str()));
+    assert!(rt
+        .store
+        .memory_search_for_agent("assistantB", "蓝莓茶", 10)
+        .unwrap()
+        .is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -463,7 +666,7 @@ async fn r3_approval_requires_second_factor_over_ipc() {
 
     // 缺 second_factor → 400 second_factor_required。
     let body = serde_json::json!({
-        "schema_version": 2,
+        "schema_version": 3,
         "approval_id": approval_id,
         "approved": true,
     });
@@ -497,7 +700,7 @@ async fn sync_latest_advances_when_new_events_arrive() {
         v["data"]
     );
 
-    let body = serde_json::json!({"schema_version": 2, "prompt": "探测任务"});
+    let body = serde_json::json!({"schema_version": 3, "prompt": "探测任务"});
     let (status, _) = http(&addr, "POST", "/v1/task/create", &token, Some(&body), false).await;
     assert_eq!(status, 200);
     let (_, v1) = http(&addr, "GET", "/v1/sync/latest", &token, None, false).await;
@@ -507,7 +710,7 @@ async fn sync_latest_advances_when_new_events_arrive() {
         .to_string();
 
     // 再追加一条事件：`task/run` 会写状态转移事件。
-    let run = serde_json::json!({"schema_version": 2, "prompt": "探测任务2"});
+    let run = serde_json::json!({"schema_version": 3, "prompt": "探测任务2"});
     let (status, _) = http(&addr, "POST", "/v1/task/run", &token, Some(&run), false).await;
     assert_eq!(status, 200);
     tokio::time::sleep(std::time::Duration::from_millis(150)).await;
@@ -528,7 +731,7 @@ async fn sync_resume_uses_global_position_not_task_seq() {
     let token = rt.instance_token.clone();
 
     for title in ["A", "B", "C"] {
-        let body = serde_json::json!({"schema_version": 2, "prompt": title});
+        let body = serde_json::json!({"schema_version": 3, "prompt": title});
         let (status, _) = http(&addr, "POST", "/v1/task/create", &token, Some(&body), false).await;
         assert_eq!(status, 200);
     }
@@ -550,7 +753,7 @@ async fn sync_resume_uses_global_position_not_task_seq() {
 
     // 按位置 ack → 不带 after 的请求从游标续传。
     let ack = serde_json::json!({
-        "schema_version": 2, "idempotency_key": "ack-1", "client": "t", "position": 2
+        "schema_version": 3, "idempotency_key": "ack-1", "client": "t", "position": 2
     });
     let (status, v) = http(&addr, "POST", "/v1/sync/ack", &token, Some(&ack), true).await;
     assert_eq!(status, 200, "{v}");
@@ -561,7 +764,7 @@ async fn sync_resume_uses_global_position_not_task_seq() {
 
     // 严格回退 → 409。
     let bad = serde_json::json!({
-        "schema_version": 2, "idempotency_key": "ack-2", "client": "t", "position": 1
+        "schema_version": 3, "idempotency_key": "ack-2", "client": "t", "position": 1
     });
     let (status, v) = http(&addr, "POST", "/v1/sync/ack", &token, Some(&bad), true).await;
     assert_eq!(status, 409, "{v}");
@@ -569,7 +772,7 @@ async fn sync_resume_uses_global_position_not_task_seq() {
 
     // 越界：确认的位置不可能超过事件总数 → 409 cursor_ahead（与「回退」区分）。
     let ahead = serde_json::json!({
-        "schema_version": 2, "idempotency_key": "ack-4", "client": "t", "position": 9_999
+        "schema_version": 3, "idempotency_key": "ack-4", "client": "t", "position": 9_999
     });
     let (status, v) = http(&addr, "POST", "/v1/sync/ack", &token, Some(&ahead), true).await;
     assert_eq!(status, 409, "{v}");
@@ -584,7 +787,7 @@ async fn sync_resume_uses_global_position_not_task_seq() {
 
     // 旧字段名 `seq` 仍被接受（serde alias）。
     let legacy = serde_json::json!({
-        "schema_version": 2, "idempotency_key": "ack-3", "client": "t", "seq": 2
+        "schema_version": 3, "idempotency_key": "ack-3", "client": "t", "seq": 2
     });
     let (status, _) = http(&addr, "POST", "/v1/sync/ack", &token, Some(&legacy), true).await;
     assert_eq!(status, 200, "同值重放幂等放行");
@@ -597,7 +800,7 @@ async fn serve_offline_makes_ipc_tasks_use_faux_provider() {
     let (rt, addr, _tmp) = serve_with(true).await;
     let token = rt.instance_token.clone();
 
-    let body = serde_json::json!({"schema_version": 2, "prompt": "离线跑一个"});
+    let body = serde_json::json!({"schema_version": 3, "prompt": "离线跑一个"});
     let (status, v) = http(&addr, "POST", "/v1/task/run", &token, Some(&body), false).await;
     assert_eq!(status, 200, "{v}");
     let id = v["data"]["task"]["id"]
@@ -838,4 +1041,82 @@ async fn notifications_pending_is_native_only_and_ack_is_idempotent() {
         v["data"]["notifications"].as_array().unwrap().is_empty(),
         "{v}"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn collaboration_stale_preview_is_a_non_retryable_409() {
+    let (rt, addr, _tmp) = serve().await;
+    let token = rt.instance_token.clone();
+    let owner = pally::collaboration::LOCAL_OWNER_ID;
+    rt.store
+        .agent_register("assistantA", "助手 A")
+        .expect("register assistant");
+    let group = rt
+        .collaboration
+        .create_group(
+            owner,
+            "协作契约测试",
+            &["assistantA".to_string()],
+            "contract-group-key",
+        )
+        .expect("create group");
+    let group_id = group["id"].as_str().expect("group id");
+
+    let request = serde_json::json!({
+        "schema_version": 3,
+        "groupId": group_id,
+        "title": "过期预览测试",
+        "recipientAgentId": "assistantA",
+        "previewId": "stale-preview-id",
+        "idempotencyKey": "stale-assignment-key"
+    });
+    let (status, response) = http(
+        &addr,
+        "POST",
+        "/v1/collaboration/assignments",
+        &token,
+        Some(&request),
+        true,
+    )
+    .await;
+
+    assert_eq!(status, 409, "stale preview must be a conflict: {response}");
+    assert_eq!(response["status"], "err");
+    let (retry_status, retry_response) = http(
+        &addr,
+        "POST",
+        "/v1/collaboration/assignments",
+        &token,
+        Some(&request),
+        true,
+    )
+    .await;
+    assert_eq!(
+        retry_status, 409,
+        "stale preview must not become replayable: {retry_response}"
+    );
+    assert_eq!(retry_response["error"]["code"], "preview_stale");
+    assert_eq!(retry_response["error"]["retryable"], false);
+    assert!(
+        retry_response.get("data").is_none(),
+        "stale errors must not include private result data"
+    );
+
+    let (group_status, group_view) = http(
+        &addr,
+        "GET",
+        &format!("/v1/collaboration/groups/{group_id}"),
+        &token,
+        None,
+        true,
+    )
+    .await;
+    assert_eq!(group_status, 200, "{group_view}");
+    assert!(
+        group_view["data"]["tasks"].as_array().unwrap().is_empty(),
+        "stale preview must not create an assignment"
+    );
+    assert_eq!(response["error"]["code"], "preview_stale");
+    assert_eq!(response["error"]["retryable"], false);
+    assert_eq!(response["schema_version"], 3);
 }

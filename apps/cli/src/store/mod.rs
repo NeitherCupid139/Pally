@@ -14,6 +14,9 @@ use std::sync::{Arc, Mutex};
 use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::error::{Error, Result};
+use crate::runtime::run::{
+    self, ActionType, Run, RunInboxRecord, RunState, RunStep, StepState, UncertainResolution,
+};
 use crate::runtime::task::{EventKind, Task, TaskEvent, TaskState};
 
 /// 迁移脚本：**版本号 = 数组位置（索引 + 1）**，不是注释里写的数字。
@@ -452,6 +455,349 @@ const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE model_profiles ADD COLUMN context_window INTEGER;
     "#,
+    // v29：记忆管理器元数据。旧记忆来源无法可靠还原，明确标为 legacy/unknown；
+    // expires_at 为空表示无自动过期，过期记忆不再检索或注入。
+    r#"
+    ALTER TABLE memories ADD COLUMN source TEXT NOT NULL DEFAULT 'legacy/unknown';
+    ALTER TABLE memories ADD COLUMN expires_at INTEGER;
+    CREATE INDEX IF NOT EXISTS idx_memories_expiry ON memories(expires_at);
+    "#,
+    // v30：Run/Step 持久化。步骤先 prepared，发出后 dispatched；未知写结果
+    // 转 uncertain 并阻止重放。补偿 payload 仅由实现了可靠逆操作的工具写入。
+    r#"
+    CREATE TABLE IF NOT EXISTS runs (
+        id                 TEXT PRIMARY KEY,
+        task_id            TEXT NOT NULL,
+        status             TEXT NOT NULL,
+        current_step_id    TEXT,
+        checkpoint_step_id TEXT,
+        created_at         INTEGER NOT NULL,
+        updated_at         INTEGER NOT NULL,
+        last_error         TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_runs_task_created ON runs(task_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_runs_status ON runs(status, updated_at DESC);
+    CREATE TABLE IF NOT EXISTS run_steps (
+        id               TEXT PRIMARY KEY,
+        run_id           TEXT NOT NULL,
+        action           TEXT NOT NULL,
+        action_type      TEXT NOT NULL,
+        status           TEXT NOT NULL,
+        attempts         INTEGER NOT NULL DEFAULT 1,
+        idempotency_key  TEXT NOT NULL UNIQUE,
+        params_hash      TEXT NOT NULL,
+        undo_kind        TEXT,
+        undo_payload     TEXT,
+        undo_available   INTEGER NOT NULL DEFAULT 0,
+        undo_expires_at  INTEGER,
+        undo_status      TEXT NOT NULL DEFAULT 'unavailable',
+        created_at       INTEGER NOT NULL,
+        updated_at       INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_run_steps_run_created ON run_steps(run_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_run_steps_undo ON run_steps(undo_available, undo_expires_at);
+    "#,
+    // v31：长期记忆按服务端登记的助理隔离。旧共享行固定归属 legacy_shared；
+    // 只有显式 memory.migrate 才能改变其 agent_id。来源任务仅存任务 ID，不存正文。
+    r#"
+    ALTER TABLE memories ADD COLUMN agent_id TEXT NOT NULL DEFAULT 'legacy_shared';
+    ALTER TABLE memories ADD COLUMN source_task_id TEXT;
+    CREATE INDEX IF NOT EXISTS idx_memories_agent_updated ON memories(agent_id, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_memories_agent_expiry ON memories(agent_id, expires_at);
+    CREATE INDEX IF NOT EXISTS idx_memories_source_task ON memories(source_task_id);
+    CREATE TABLE IF NOT EXISTS agents (
+        agent_id    TEXT PRIMARY KEY,
+        name        TEXT NOT NULL DEFAULT '',
+        created_at  INTEGER NOT NULL,
+        updated_at  INTEGER NOT NULL
+    );
+    "#,
+    // v32：Group/Message/TaskAssignment、显式上下文 scope 与事件游标；不扩大工具授权。
+    // 每个写请求使用服务端验证的 idempotency key；事件只存实体 ID 和状态，不复制正文。
+    r#"
+    ALTER TABLE run_steps ADD COLUMN resolution TEXT;
+    ALTER TABLE run_steps ADD COLUMN resolved_at INTEGER;
+    CREATE TABLE IF NOT EXISTS collab_groups (
+        id TEXT PRIMARY KEY,
+        owner_user_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        revision INTEGER NOT NULL DEFAULT 1,
+        idempotency_key TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        UNIQUE(owner_user_id,idempotency_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_collab_groups_owner ON collab_groups(owner_user_id,updated_at DESC);
+    CREATE TABLE IF NOT EXISTS collab_group_members (
+        group_id TEXT NOT NULL,
+        actor_type TEXT NOT NULL CHECK(actor_type IN ('user','assistant')),
+        actor_id TEXT NOT NULL,
+        role TEXT NOT NULL CHECK(role IN ('owner','coordinator','member','observer')),
+        status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','invited','removed')),
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY(group_id,actor_type,actor_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_collab_members_actor ON collab_group_members(actor_type,actor_id,status);
+    CREATE TABLE IF NOT EXISTS collab_messages (
+        id TEXT PRIMARY KEY,
+        group_id TEXT NOT NULL,
+        sequence INTEGER NOT NULL,
+        sender_type TEXT NOT NULL CHECK(sender_type IN ('user','assistant')),
+        sender_id TEXT NOT NULL,
+        body TEXT NOT NULL,
+        attachment_ids_json TEXT NOT NULL DEFAULT '[]',
+        idempotency_key TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        UNIQUE(group_id,sequence),
+        UNIQUE(group_id,idempotency_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_collab_messages_group_seq ON collab_messages(group_id,sequence DESC);
+    CREATE TABLE IF NOT EXISTS collab_attachments (
+        id TEXT PRIMARY KEY,
+        group_id TEXT NOT NULL,
+        owner_user_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        media_type TEXT NOT NULL,
+        content BLOB NOT NULL,
+        sha256 TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS collab_previews (
+        id TEXT PRIMARY KEY,
+        group_id TEXT NOT NULL,
+        owner_user_id TEXT NOT NULL,
+        recipient_agent_id TEXT NOT NULL,
+        requested_actions_json TEXT NOT NULL,
+        effective_actions_json TEXT NOT NULL,
+        denied_actions_json TEXT NOT NULL,
+        access_mode TEXT NOT NULL CHECK(access_mode IN ('read_only','scoped')),
+        state TEXT NOT NULL CHECK(state IN ('preview_only','consumed','revoked','expired')),
+        expires_at INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        consumed_at INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS collab_preview_items (
+        preview_id TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK(kind IN ('message','attachment')),
+        item_id TEXT NOT NULL,
+        label TEXT NOT NULL,
+        safe_excerpt TEXT,
+        mime_type TEXT,
+        source_hash TEXT NOT NULL,
+        access TEXT NOT NULL DEFAULT 'read_only' CHECK(access='read_only'),
+        ordinal INTEGER NOT NULL,
+        PRIMARY KEY(preview_id,kind,item_id)
+    );
+    CREATE TABLE IF NOT EXISTS collab_assignments (
+        id TEXT PRIMARY KEY,
+        group_id TEXT NOT NULL,
+        parent_assignment_id TEXT,
+        created_by_user_id TEXT NOT NULL,
+        assignee_agent_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        status TEXT NOT NULL CHECK(status IN ('pending','accepted','declined','running','waiting_user','completed','failed','cancel_requested','cancelled')),
+        task_id TEXT,
+        run_id TEXT,
+        preview_id TEXT NOT NULL,
+        context_bundle_id TEXT NOT NULL,
+        delegation_chain_json TEXT NOT NULL DEFAULT '[]',
+        idempotency_key TEXT NOT NULL,
+        cancel_idempotency_key TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        UNIQUE(group_id,idempotency_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_collab_assignments_group ON collab_assignments(group_id,created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_collab_assignments_task ON collab_assignments(task_id);
+    CREATE TABLE IF NOT EXISTS collab_context_bundles (
+        id TEXT PRIMARY KEY,
+        group_id TEXT NOT NULL,
+        assignment_id TEXT NOT NULL,
+        owner_user_id TEXT NOT NULL,
+        allowed_actions_json TEXT NOT NULL,
+        status TEXT NOT NULL CHECK(status IN ('active','revoked')),
+        expires_at INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        revoked_at INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS collab_context_items (
+        bundle_id TEXT NOT NULL,
+        item_type TEXT NOT NULL CHECK(item_type IN ('message','attachment')),
+        item_id TEXT NOT NULL,
+        ordinal INTEGER NOT NULL,
+        PRIMARY KEY(bundle_id,item_type,item_id)
+    );
+    CREATE TABLE IF NOT EXISTS collab_events (
+        sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+        group_id TEXT NOT NULL,
+        event_type TEXT NOT NULL,
+        payload_json TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_collab_events_group_seq ON collab_events(group_id,sequence);
+    CREATE TABLE IF NOT EXISTS collab_idempotency (
+        idempotency_key TEXT PRIMARY KEY,
+        owner_user_id TEXT NOT NULL,
+        method TEXT NOT NULL,
+        request_hash TEXT NOT NULL DEFAULT '',
+        response_json TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+    );
+    "#,
+    // v33：Run 由 assignment_id 稳定去重；assignment.run_id 写入失败后可按来源键恢复。
+    r#"
+    CREATE TABLE IF NOT EXISTS collab_assignment_runs (
+        assignment_id TEXT PRIMARY KEY REFERENCES collab_assignments(id),
+        run_id TEXT NOT NULL UNIQUE REFERENCES runs(id),
+        task_id TEXT NOT NULL REFERENCES tasks(id),
+        created_at INTEGER NOT NULL
+    );
+    INSERT OR IGNORE INTO collab_assignment_runs(assignment_id,run_id,task_id,created_at)
+        SELECT a.id,a.run_id,a.task_id,a.updated_at
+        FROM collab_assignments a
+        JOIN runs r ON r.id=a.run_id AND r.task_id=a.task_id
+        WHERE a.run_id IS NOT NULL AND a.task_id IS NOT NULL;
+    "#,
+    // v34：A2UI v1.0 的 task-scoped session、顺序帧、envelope、surface 与
+    // renderer event 幂等记录。sessionId 严格等于服务端 Task.id。
+    r#"
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_messages_a2ui_owner
+        ON chat_messages(seq, task_id, bot_id);
+    CREATE TABLE IF NOT EXISTS a2ui_sessions (
+        session_id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL UNIQUE REFERENCES tasks(id),
+        bot_id TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        CHECK(session_id = task_id),
+        UNIQUE(session_id, task_id, bot_id)
+    );
+    CREATE TABLE IF NOT EXISTS a2ui_streams (
+        stream_id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL,
+        bot_id TEXT NOT NULL,
+        session_id TEXT NOT NULL,
+        source_message_id INTEGER NOT NULL UNIQUE,
+        status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','complete','error')),
+        last_seq INTEGER NOT NULL DEFAULT 0 CHECK(last_seq >= 0),
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        UNIQUE(stream_id, task_id, bot_id, session_id, source_message_id),
+        FOREIGN KEY(session_id, task_id, bot_id)
+            REFERENCES a2ui_sessions(session_id, task_id, bot_id),
+        FOREIGN KEY(source_message_id, task_id, bot_id)
+            REFERENCES chat_messages(seq, task_id, bot_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_a2ui_streams_session_created
+        ON a2ui_streams(session_id, created_at DESC);
+    CREATE TABLE IF NOT EXISTS a2ui_start_requests (
+        bot_id TEXT NOT NULL,
+        request_id TEXT NOT NULL,
+        request_hash TEXT NOT NULL,
+        stream_id TEXT REFERENCES a2ui_streams(stream_id),
+        status TEXT NOT NULL CHECK(status IN ('processing','complete','error')),
+        receipt_json TEXT,
+        error_code TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY(bot_id, request_id),
+        CHECK((status='complete' AND receipt_json IS NOT NULL AND error_code IS NULL)
+            OR (status='error' AND receipt_json IS NULL AND error_code IS NOT NULL)
+            OR (status='processing' AND receipt_json IS NULL AND error_code IS NULL))
+    );
+    CREATE TABLE IF NOT EXISTS a2ui_stream_frames (
+        stream_id TEXT NOT NULL REFERENCES a2ui_streams(stream_id),
+        seq INTEGER NOT NULL CHECK(seq > 0),
+        frame_json TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY(stream_id, seq)
+    );
+    CREATE TABLE IF NOT EXISTS a2ui_session_envelopes (
+        session_seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        session_id TEXT NOT NULL,
+        task_id TEXT NOT NULL,
+        bot_id TEXT NOT NULL,
+        source_message_id INTEGER NOT NULL,
+        stream_id TEXT NOT NULL,
+        surface_id TEXT,
+        envelope_json TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        FOREIGN KEY(session_id, task_id, bot_id)
+            REFERENCES a2ui_sessions(session_id, task_id, bot_id),
+        FOREIGN KEY(stream_id, task_id, bot_id, session_id, source_message_id)
+            REFERENCES a2ui_streams(stream_id, task_id, bot_id, session_id, source_message_id),
+        FOREIGN KEY(source_message_id, task_id, bot_id)
+            REFERENCES chat_messages(seq, task_id, bot_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_a2ui_envelopes_session_seq
+        ON a2ui_session_envelopes(session_id, session_seq);
+    CREATE TABLE IF NOT EXISTS a2ui_surfaces (
+        session_id TEXT NOT NULL,
+        surface_id TEXT NOT NULL,
+        task_id TEXT NOT NULL,
+        bot_id TEXT NOT NULL,
+        source_message_id INTEGER NOT NULL,
+        stream_id TEXT NOT NULL,
+        catalog_id TEXT,
+        send_data_model INTEGER NOT NULL DEFAULT 0 CHECK(send_data_model IN (0,1)),
+        components_json TEXT NOT NULL,
+        data_model_json TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY(session_id, surface_id),
+        FOREIGN KEY(session_id, task_id, bot_id)
+            REFERENCES a2ui_sessions(session_id, task_id, bot_id),
+        FOREIGN KEY(stream_id, task_id, bot_id, session_id, source_message_id)
+            REFERENCES a2ui_streams(stream_id, task_id, bot_id, session_id, source_message_id),
+        FOREIGN KEY(source_message_id, task_id, bot_id)
+            REFERENCES chat_messages(seq, task_id, bot_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_a2ui_surfaces_owner
+        ON a2ui_surfaces(session_id, source_message_id);
+    CREATE TABLE IF NOT EXISTS a2ui_pending_functions (
+        session_id TEXT NOT NULL,
+        function_call_id TEXT NOT NULL,
+        task_id TEXT NOT NULL,
+        bot_id TEXT NOT NULL,
+        source_message_id INTEGER NOT NULL,
+        stream_id TEXT NOT NULL,
+        surface_id TEXT,
+        function_name TEXT NOT NULL,
+        catalog_id TEXT NOT NULL,
+        call_json TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','resolved')),
+        response_json TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY(session_id, function_call_id),
+        FOREIGN KEY(session_id, task_id, bot_id)
+            REFERENCES a2ui_sessions(session_id, task_id, bot_id),
+        FOREIGN KEY(stream_id, task_id, bot_id, session_id, source_message_id)
+            REFERENCES a2ui_streams(stream_id, task_id, bot_id, session_id, source_message_id),
+        FOREIGN KEY(source_message_id, task_id, bot_id)
+            REFERENCES chat_messages(seq, task_id, bot_id)
+    );
+    CREATE TABLE IF NOT EXISTS a2ui_renderer_events (
+        session_id TEXT NOT NULL,
+        event_id TEXT NOT NULL,
+        task_id TEXT NOT NULL,
+        bot_id TEXT NOT NULL,
+        source_message_id INTEGER NOT NULL,
+        stream_id TEXT NOT NULL,
+        request_hash TEXT NOT NULL,
+        status TEXT NOT NULL CHECK(status IN ('processing','complete','error')),
+        response_json TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY(session_id, event_id),
+        FOREIGN KEY(session_id, task_id, bot_id)
+            REFERENCES a2ui_sessions(session_id, task_id, bot_id),
+        FOREIGN KEY(stream_id, task_id, bot_id, session_id, source_message_id)
+            REFERENCES a2ui_streams(stream_id, task_id, bot_id, session_id, source_message_id),
+        FOREIGN KEY(source_message_id, task_id, bot_id)
+            REFERENCES chat_messages(seq, task_id, bot_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_a2ui_events_session_created
+        ON a2ui_renderer_events(session_id, created_at DESC);
+    "#,
 ];
 
 /// `tasks` 行的 SELECT 列序。**唯一真源**：`task_from_row` 按位置取值，
@@ -795,6 +1141,7 @@ pub struct FederationPeer {
 pub struct FederationRule {
     pub id: String,
     pub peer: String,
+    pub fields: Vec<String>,
     pub mode: String,
     pub expires_at: i64,
     pub revoked_at: Option<i64>,
@@ -843,14 +1190,116 @@ pub struct UsageContextRow {
     pub context_window: Option<i64>,
 }
 
-/// 一条长期记忆（v21 `memories` 行）。用户级，跨助理共享；内容是模型主动
-/// 存下的事实 / 偏好，不是对话正文。
+/// 一条长期记忆（`memories` 行）。内容不是对话正文；读取结果按 agent_id 过滤。
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct MemoryRow {
+    pub id: String,
+    pub agent_id: String,
+    pub content: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub source: String,
+    pub last_accessed: Option<i64>,
+    pub expires_at: Option<i64>,
+}
+
+/// 记忆管家列表视图：包含明确所有者与来源任务，不在读取时刷新 last_accessed。
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct MemoryManagerRow {
     pub id: String,
     pub content: String,
     pub created_at: i64,
     pub updated_at: i64,
+    pub source: String,
+    pub last_accessed: Option<i64>,
+    pub expires_at: Option<i64>,
+    pub agent_id: String,
+    pub source_task_id: Option<String>,
+    pub source_task_title: Option<String>,
+}
+
+pub const LEGACY_SHARED_AGENT_ID: &str = "legacy_shared";
+
+/// 保守拦截明显的凭据、身份、财务和健康信息；此检查是防线，不替代助理规则。
+fn memory_looks_sensitive(content: &str) -> bool {
+    let s = content.to_lowercase();
+    [
+        "password",
+        "passcode",
+        "api key",
+        "access token",
+        "refresh token",
+        "secret",
+        "private key",
+        "credit card",
+        "card number",
+        "cvv",
+        "cvc",
+        "ssn",
+        "passport",
+        "bank account",
+        "bank details",
+        "diagnosis",
+        "medical record",
+        "prescription",
+        "medication",
+        "allergy",
+        "allergic",
+        "email address",
+        "phone number",
+        "nric",
+        "home address",
+        "street address",
+        "date of birth",
+        "birthday",
+        "密码",
+        "口令",
+        "验证码",
+        "密钥",
+        "令牌",
+        "银行卡",
+        "信用卡",
+        "身份证",
+        "护照",
+        "病史",
+        "诊断",
+        "病情",
+        "处方",
+        "药物",
+        "医疗",
+        "心理健康",
+        "过敏",
+        "电话号码",
+        "手机号",
+        "电子邮箱",
+        "邮箱地址",
+        "家庭住址",
+        "详细地址",
+        "住址",
+        "住在",
+        "生日",
+        "出生日期",
+    ]
+    .iter()
+    .any(|needle| s.contains(needle))
+        || s.contains('@')
+        || has_long_numeric_sequence(content)
+}
+
+/// 拦截身份证号、电话和支付号等可能被空格/连字符分隔的长数字串；日期不触发。
+fn has_long_numeric_sequence(content: &str) -> bool {
+    let mut digits = 0;
+    for ch in content.chars() {
+        if ch.is_ascii_digit() {
+            digits += 1;
+        } else if !matches!(ch, ' ' | '-' | '+' | '(' | ')' | '.') {
+            if digits >= 9 {
+                return true;
+            }
+            digits = 0;
+        }
+    }
+    digits >= 9
 }
 
 /// 扫描用内部行（`MemoryRow` + 排序用的 `importance`）。
@@ -860,9 +1309,13 @@ struct ScanRow {
 }
 
 /// 检索命中即刷新 `last_accessed`（消费痕迹；失败静默——属元数据非业务数据）。
-fn touch_last_accessed(conn: &Connection, rows: &[MemoryRow]) {
+fn touch_last_accessed(conn: &Connection, rows: &mut [MemoryRow]) {
     let ids: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
     touch_last_accessed_ids(conn, &ids);
+    let now = crate::util::now_ms();
+    for row in rows {
+        row.last_accessed = Some(now);
+    }
 }
 
 fn touch_last_accessed_ids(conn: &Connection, ids: &[String]) {
@@ -893,6 +1346,46 @@ pub struct UsageSummary {
 #[derive(Clone)]
 pub struct Store {
     conn: Arc<Mutex<Connection>>,
+}
+
+fn enum_row_error(message: String) -> rusqlite::Error {
+    rusqlite::Error::ToSqlConversionFailure(Box::new(std::io::Error::new(
+        std::io::ErrorKind::InvalidData,
+        message,
+    )))
+}
+
+fn run_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Run> {
+    let state: String = r.get(2)?;
+    Ok(Run {
+        id: r.get(0)?,
+        task_id: r.get(1)?,
+        state: RunState::parse(&state).map_err(|e| enum_row_error(e.to_string()))?,
+        current_step_id: r.get(3)?,
+        checkpoint_step_id: r.get(4)?,
+        created_at: r.get(5)?,
+        updated_at: r.get(6)?,
+        last_error: r.get(7)?,
+    })
+}
+
+fn run_step_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<RunStep> {
+    let action_type: String = r.get(3)?;
+    let state: String = r.get(4)?;
+    Ok(RunStep {
+        id: r.get(0)?,
+        run_id: r.get(1)?,
+        action: r.get(2)?,
+        action_type: ActionType::parse(&action_type).map_err(|e| enum_row_error(e.to_string()))?,
+        state: StepState::parse(&state).map_err(|e| enum_row_error(e.to_string()))?,
+        attempts: r.get::<_, i64>(5)? as u32,
+        idempotency_key: r.get(6)?,
+        params_hash: r.get(7)?,
+        undo_available: r.get::<_, i64>(8)? != 0,
+        undo_expires_at: r.get(9)?,
+        created_at: r.get(10)?,
+        updated_at: r.get(11)?,
+    })
 }
 
 impl Store {
@@ -934,7 +1427,7 @@ impl Store {
         Ok(store)
     }
 
-    fn with<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+    pub(crate) fn with<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
         let conn = self
             .conn
             .lock()
@@ -943,7 +1436,7 @@ impl Store {
     }
 
     /// 同 `with`，但给到可变连接（显式事务用）。
-    fn with_mut<T>(&self, f: impl FnOnce(&mut Connection) -> Result<T>) -> Result<T> {
+    pub(crate) fn with_mut<T>(&self, f: impl FnOnce(&mut Connection) -> Result<T>) -> Result<T> {
         let mut conn = self
             .conn
             .lock()
@@ -1711,6 +2204,585 @@ impl Store {
         })
     }
 
+    // ---------- durable runs / steps ----------
+
+    /// Start or reuse the most recent non-terminal run for this task.
+    pub fn begin_run(&self, task_id: &str) -> Result<Run> {
+        self.with_mut(|conn| {
+            let tx = conn.transaction()?;
+            let active = tx
+                .query_row(
+                    "SELECT id,task_id,status,current_step_id,checkpoint_step_id,created_at,updated_at,last_error
+                     FROM runs WHERE task_id = ?1 AND status IN ('queued','running','waiting_user')
+                     ORDER BY created_at DESC LIMIT 1",
+                    params![task_id],
+                    run_from_row,
+                )
+                .optional()?;
+            if let Some(run) = active {
+                tx.commit()?;
+                return Ok(run);
+            }
+            let now = crate::util::now_ms();
+            let id = uuid::Uuid::now_v7().to_string();
+            tx.execute(
+                "INSERT INTO runs (id,task_id,status,created_at,updated_at) VALUES (?1,?2,'queued',?3,?3)",
+                params![id, task_id, now],
+            )?;
+            tx.execute(
+                "UPDATE runs SET status='running',updated_at=?2 WHERE id=?1",
+                params![id, now],
+            )?;
+            tx.commit()?;
+            Ok(Run {
+                id,
+                task_id: task_id.to_string(),
+                state: RunState::Running,
+                current_step_id: None,
+                checkpoint_step_id: None,
+                created_at: now,
+                updated_at: now,
+                last_error: None,
+            })
+        })
+    }
+
+    /// Start or recover the unique Runtime Run for a collaboration assignment.
+    /// The source mapping commits with the Run so a later assignment.run_id write
+    /// failure can be retried without creating a duplicate.
+    pub fn begin_assignment_run(
+        &self,
+        assignment_id: &str,
+        task_id: &str,
+        existing_run_id: Option<&str>,
+    ) -> Result<Run> {
+        self.with_mut(|conn| {
+            let tx = conn.transaction()?;
+            let mapping = tx
+                .query_row(
+                    "SELECT run_id,task_id FROM collab_assignment_runs WHERE assignment_id=?1",
+                    [assignment_id],
+                    |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+                )
+                .optional()?;
+            if let Some((run_id, source_task_id)) = mapping {
+                if source_task_id != task_id
+                    || existing_run_id.is_some_and(|expected| expected != run_id)
+                {
+                    return Err(Error::store("assignment 的 Run 来源映射不一致"));
+                }
+                let run = tx
+                    .query_row(
+                        "SELECT id,task_id,status,current_step_id,checkpoint_step_id,created_at,updated_at,last_error
+                         FROM runs WHERE id=?1",
+                        [run_id],
+                        run_from_row,
+                    )
+                    .optional()?
+                    .ok_or_else(|| Error::store("assignment Run 来源映射指向不存在的 Run"))?;
+                if run.task_id != task_id {
+                    return Err(Error::store("assignment Run 指向其他 taskId"));
+                }
+                tx.commit()?;
+                return Ok(run);
+            }
+
+            let run = if let Some(run_id) = existing_run_id {
+                let run = tx
+                    .query_row(
+                        "SELECT id,task_id,status,current_step_id,checkpoint_step_id,created_at,updated_at,last_error
+                         FROM runs WHERE id=?1",
+                        [run_id],
+                        run_from_row,
+                    )
+                    .optional()?
+                    .ok_or_else(|| Error::store("assignment 已引用不存在的 Runtime Run"))?;
+                if run.task_id != task_id {
+                    return Err(Error::store("assignment runId 指向其他 taskId"));
+                }
+                run
+            } else {
+                let now = crate::util::now_ms();
+                let id = uuid::Uuid::now_v7().to_string();
+                tx.execute(
+                    "INSERT INTO runs (id,task_id,status,created_at,updated_at) VALUES (?1,?2,'queued',?3,?3)",
+                    params![id, task_id, now],
+                )?;
+                Run {
+                    id,
+                    task_id: task_id.to_string(),
+                    state: RunState::Queued,
+                    current_step_id: None,
+                    checkpoint_step_id: None,
+                    created_at: now,
+                    updated_at: now,
+                    last_error: None,
+                }
+            };
+            tx.execute(
+                "INSERT INTO collab_assignment_runs(assignment_id,run_id,task_id,created_at) VALUES(?1,?2,?3,?4)",
+                params![assignment_id, run.id, task_id, run.created_at],
+            )?;
+            tx.commit()?;
+            Ok(run)
+        })
+    }
+
+    pub fn latest_run(&self, task_id: &str) -> Result<Option<Run>> {
+        self.with(|conn| {
+            Ok(conn
+                .query_row(
+                    "SELECT id,task_id,status,current_step_id,checkpoint_step_id,created_at,updated_at,last_error
+                     FROM runs WHERE task_id=?1 ORDER BY created_at DESC LIMIT 1",
+                    params![task_id],
+                    run_from_row,
+                )
+                .optional()?)
+        })
+    }
+
+    pub fn get_run(&self, run_id: &str) -> Result<Option<Run>> {
+        self.with(|conn| {
+            Ok(conn
+                .query_row(
+                    "SELECT id,task_id,status,current_step_id,checkpoint_step_id,created_at,updated_at,last_error
+                     FROM runs WHERE id=?1",
+                    params![run_id],
+                    run_from_row,
+                )
+                .optional()?)
+        })
+    }
+
+    pub fn resolve_task_id(&self, id_or_short: &str) -> Result<String> {
+        self.with(|conn| {
+            let exact = conn.query_row(
+                "SELECT id FROM tasks WHERE id=?1", params![id_or_short], |r| r.get::<_, String>(0),
+            ).optional()?;
+            if let Some(id) = exact { return Ok(id); }
+            if id_or_short.chars().count() != 8 {
+                return Err(Error::store("任务短 ID 必须为 8 位且唯一"));
+            }
+            let mut stmt = conn.prepare("SELECT id FROM tasks WHERE substr(id,1,8)=?1")?;
+            let ids = stmt.query_map(params![id_or_short], |r| r.get::<_, String>(0))?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            if ids.len() == 1 { Ok(ids[0].clone()) }
+            else { Err(Error::store("任务短 ID 不存在或不唯一")) }
+        })
+    }
+
+    pub fn set_run_state(&self, run_id: &str, next: RunState, error: Option<&str>) -> Result<()> {
+        self.with_mut(|conn| {
+            let tx = conn.transaction()?;
+            let current: String = tx.query_row(
+                "SELECT status FROM runs WHERE id=?1",
+                params![run_id],
+                |r| r.get(0),
+            )?;
+            let current = RunState::parse(&current)?;
+            if current != next && !current.can_transition_to(next) {
+                return Err(Error::store(format!(
+                    "非法 Run 状态转移：{} → {}",
+                    current.as_str(),
+                    next.as_str()
+                )));
+            }
+            tx.execute(
+                "UPDATE runs SET status=?2,last_error=?3,updated_at=?4 WHERE id=?1",
+                params![run_id, next.as_str(), error, crate::util::now_ms()],
+            )?;
+            tx.commit()?;
+            Ok(())
+        })
+    }
+
+    pub fn set_run_waiting_user(&self, run_id: &str, action: &str) -> Result<()> {
+        self.with_mut(|conn| {
+            let tx = conn.transaction()?;
+            let (task_id, current_step_id, status, stored_action, step_status, action_type):
+                (String, Option<String>, String, Option<String>, Option<String>, Option<String>) = tx.query_row(
+                "SELECT r.task_id,r.current_step_id,r.status,s.action,s.status,s.action_type
+                 FROM runs r LEFT JOIN run_steps s ON s.id=r.current_step_id WHERE r.id=?1",
+                params![run_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+            )?;
+            let state = RunState::parse(&status)?;
+            if state != RunState::WaitingUser && !state.can_transition_to(RunState::WaitingUser) {
+                return Err(Error::store(format!("不能将 Run 从 {} 转为 waiting_user", state.as_str())));
+            }
+            let now = crate::util::now_ms();
+            if let (Some(step_id), Some(step_state), Some(action_type)) =
+                (current_step_id.as_deref(), step_status.as_deref(), action_type.as_deref()) {
+                if step_state == "dispatched" && !ActionType::parse(action_type)?.may_auto_retry() {
+                    tx.execute("UPDATE run_steps SET status='uncertain',updated_at=?2 WHERE id=?1",
+                        params![step_id, now])?;
+                }
+            }
+            tx.execute(
+                "UPDATE runs SET status='waiting_user',updated_at=?2 WHERE id=?1",
+                params![run_id, now],
+            )?;
+            let approval_pending: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM approvals WHERE task_id=?1 AND status='pending')",
+                params![task_id], |r| Ok(r.get::<_, i64>(0)? != 0),
+            )?;
+            let uncertain: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM run_steps WHERE run_id=?1 AND status='uncertain')",
+                params![run_id], |r| Ok(r.get::<_, i64>(0)? != 0),
+            )?;
+            let title = run::safe_action_title(stored_action.as_deref().unwrap_or(action));
+            let event = EventKind::RunNeedsUser {
+                run_id: run::short_id(run_id),
+                task_id: run::short_id(&task_id),
+                step_id: current_step_id.as_deref().map(run::short_id),
+                title: title.to_string(),
+                status: "waiting_user".into(),
+                can_resume: false,
+                required_action: if approval_pending { "approval" }
+                    else if uncertain { "reconcile" } else { "review" }.into(),
+                resolution_options: if uncertain {
+                    vec!["confirmed_applied".into(), "confirmed_not_applied".into()]
+                } else { Vec::new() },
+            };
+            insert_event_on_tx(&tx, &task_id, &event)?;
+            tx.commit()?;
+            Ok(())
+        })
+    }
+
+    pub fn prepare_run_step(
+        &self,
+        run_id: &str,
+        logical_step_id: &str,
+        action: &str,
+        action_type: ActionType,
+        params_hash: &str,
+    ) -> Result<RunStep> {
+        let key = run::idempotency_key(run_id, logical_step_id);
+        let step_id = key.clone();
+        self.with_mut(|conn| {
+            let tx = conn.transaction()?;
+            let run_state: String = tx.query_row(
+                "SELECT status FROM runs WHERE id=?1",
+                params![run_id],
+                |r| r.get(0),
+            )?;
+            if RunState::parse(&run_state)? != RunState::Running {
+                return Err(Error::store("Run 未处于 running，不能派发工具步骤"));
+            }
+            let existing = tx
+                .query_row(
+                    "SELECT id,run_id,action,action_type,status,attempts,idempotency_key,params_hash,
+                            undo_available,undo_expires_at,created_at,updated_at
+                     FROM run_steps WHERE id=?1",
+                    params![step_id],
+                    run_step_from_row,
+                )
+                .optional()?;
+            if let Some(mut step) = existing {
+                if step.run_id != run_id || step.action != action || step.action_type != action_type || step.params_hash != params_hash {
+                    return Err(Error::store("逻辑步骤 ID 已绑定到不同动作或参数，拒绝复用幂等键"));
+                }
+                match step.state {
+                    StepState::Completed => {
+                        tx.commit()?;
+                        return Ok(step);
+                    }
+                    StepState::Uncertain | StepState::Dispatched => {
+                        return Err(Error::store("该步骤结果不明或仍在派发中；先对账/等待用户处理，不能重发"));
+                    }
+                    StepState::Failed if !action_type.may_auto_retry() => {
+                        return Err(Error::store("该写操作已失败；需用户明确处理后才能重试"));
+                    }
+                    StepState::Prepared | StepState::Failed => {
+                        step.attempts += 1;
+                        step.state = StepState::Prepared;
+                        step.updated_at = crate::util::now_ms();
+                        tx.execute(
+                            "UPDATE run_steps SET status='prepared',attempts=attempts+1,updated_at=?2 WHERE id=?1",
+                            params![step_id, step.updated_at],
+                        )?;
+                    }
+                }
+                tx.execute(
+                    "UPDATE runs SET current_step_id=?2,updated_at=?3 WHERE id=?1",
+                    params![run_id, step_id, step.updated_at],
+                )?;
+                tx.commit()?;
+                return Ok(step);
+            }
+            let current: Option<String> = tx.query_row(
+                "SELECT current_step_id FROM runs WHERE id=?1",
+                params![run_id],
+                |r| r.get(0),
+            )?;
+            if let Some(current) = current {
+                let current_state: String = tx.query_row(
+                    "SELECT status FROM run_steps WHERE id=?1",
+                    params![current],
+                    |r| r.get(0),
+                )?;
+                if matches!(StepState::parse(&current_state)?, StepState::Prepared | StepState::Dispatched | StepState::Uncertain) {
+                    return Err(Error::store("Run 中有未结清步骤，不能开始另一项操作"));
+                }
+            }
+            let now = crate::util::now_ms();
+            tx.execute(
+                "INSERT INTO run_steps (id,run_id,action,action_type,status,attempts,idempotency_key,params_hash,created_at,updated_at)
+                 VALUES (?1,?2,?3,?4,'prepared',1,?5,?6,?7,?7)",
+                params![step_id, run_id, action, action_type.as_str(), key, params_hash, now],
+            )?;
+            tx.execute(
+                "UPDATE runs SET current_step_id=?2,updated_at=?3 WHERE id=?1",
+                params![run_id, step_id, now],
+            )?;
+            tx.commit()?;
+            Ok(RunStep {
+                id: step_id,
+                run_id: run_id.to_string(),
+                action: action.to_string(),
+                action_type,
+                state: StepState::Prepared,
+                attempts: 1,
+                idempotency_key: key,
+                params_hash: params_hash.to_string(),
+                undo_available: false,
+                undo_expires_at: None,
+                created_at: now,
+                updated_at: now,
+            })
+        })
+    }
+
+    pub fn mark_step_dispatched(&self, step_id: &str) -> Result<()> {
+        self.with_mut(|conn| {
+            let now = crate::util::now_ms();
+            let n = conn.execute(
+                "UPDATE run_steps SET status='dispatched',updated_at=?2 WHERE id=?1 AND status='prepared'",
+                params![step_id, now],
+            )?;
+            if n != 1 { return Err(Error::store("步骤不是 prepared 状态，不能派发")); }
+            Ok(())
+        })
+    }
+
+    pub fn complete_run_step(&self, step_id: &str) -> Result<()> {
+        self.with_mut(|conn| {
+            let tx = conn.transaction()?;
+            let row: Option<(String, String, String)> = tx.query_row(
+                "SELECT run_id,status,idempotency_key FROM run_steps WHERE id=?1",
+                params![step_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            ).optional()?;
+            let Some((run_id, status, key)) = row else { return Err(Error::store("运行步骤不存在")); };
+            if status == "completed" { tx.commit()?; return Ok(()); }
+            if status == "prepared" {
+                let cached: bool = tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM idempotency WHERE key=?1)",
+                    params![key], |r| Ok(r.get::<_, i64>(0)? != 0),
+                )?;
+                if !cached { return Err(Error::store("prepared 步骤没有已确认幂等结果，不能提交 checkpoint")); }
+            } else if status != "dispatched" && status != "uncertain" {
+                return Err(Error::store("只有已派发或已对账成功的步骤才能提交 checkpoint"));
+            }
+            let now = crate::util::now_ms();
+            tx.execute(
+                "UPDATE run_steps SET status='completed',undo_available=CASE WHEN undo_kind IS NOT NULL AND undo_expires_at>?2 THEN 1 ELSE 0 END,
+                        undo_status=CASE WHEN undo_kind IS NOT NULL AND undo_expires_at>?2 THEN 'available' ELSE 'unavailable' END,
+                        updated_at=?2 WHERE id=?1",
+                params![step_id, now],
+            )?;
+            tx.execute(
+                "UPDATE runs SET checkpoint_step_id=?2,current_step_id=NULL,updated_at=?3 WHERE id=?1",
+                params![run_id, step_id, now],
+            )?;
+            tx.commit()?;
+            Ok(())
+        })
+    }
+
+    pub fn fail_run_step(&self, step_id: &str) -> Result<()> {
+        self.with_mut(|conn| {
+            let tx = conn.transaction()?;
+            let run_id: String = tx.query_row("SELECT run_id FROM run_steps WHERE id=?1", params![step_id], |r| r.get(0))?;
+            let now = crate::util::now_ms();
+            tx.execute("UPDATE run_steps SET status='failed',updated_at=?2 WHERE id=?1 AND status='dispatched'", params![step_id, now])?;
+            tx.execute("UPDATE runs SET current_step_id=NULL,updated_at=?2 WHERE id=?1 AND current_step_id=?3", params![run_id, now, step_id])?;
+            tx.commit()?;
+            Ok(())
+        })
+    }
+
+    pub fn mark_step_uncertain(&self, step_id: &str) -> Result<()> {
+        self.with_mut(|conn| {
+            let tx = conn.transaction()?;
+            let (run_id, task_id, action): (String, String, String) = tx.query_row(
+                "SELECT s.run_id,r.task_id,s.action FROM run_steps s JOIN runs r ON r.id=s.run_id WHERE s.id=?1",
+                params![step_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )?;
+            let now = crate::util::now_ms();
+            tx.execute("UPDATE run_steps SET status='uncertain',updated_at=?2 WHERE id=?1 AND status='dispatched'", params![step_id, now])?;
+            tx.execute("UPDATE runs SET status='waiting_user',updated_at=?2 WHERE id=?1", params![run_id, now])?;
+            insert_event_on_tx(&tx, &task_id, &EventKind::RunNeedsUser {
+                run_id: run::short_id(&run_id), task_id: run::short_id(&task_id),
+                step_id: Some(run::short_id(step_id)), title: run::safe_action_title(&action).into(),
+                status: "waiting_user".into(), can_resume: false,
+                required_action: "reconcile".into(),
+                resolution_options: vec!["confirmed_applied".into(), "confirmed_not_applied".into()],
+            })?;
+            tx.commit()?;
+            Ok(())
+        })
+    }
+
+    pub fn has_uncertain_steps(&self, run_id: &str) -> Result<bool> {
+        self.with(|conn| Ok(conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM run_steps WHERE run_id=?1 AND status='uncertain')",
+            params![run_id], |r| r.get::<_, i64>(0),
+        )? != 0))
+    }
+
+    pub fn can_resume_run(&self, run_id: &str) -> Result<bool> {
+        self.with(|conn| Ok(conn.query_row(
+            "SELECT NOT EXISTS(SELECT 1 FROM run_steps u WHERE u.run_id=r.id AND u.status='uncertain')
+                    AND NOT EXISTS(SELECT 1 FROM approvals a WHERE a.task_id=r.task_id AND a.status='pending')
+                    AND NOT EXISTS(SELECT 1 FROM run_steps x WHERE x.run_id=r.id AND x.status='completed'
+                        AND x.action_type NOT IN ('read_only','idempotent_write'))
+                    AND CASE WHEN r.current_step_id IS NULL THEN 1
+                         ELSE EXISTS(SELECT 1 FROM run_steps c WHERE c.id=r.current_step_id
+                             AND c.action_type IN ('read_only','idempotent_write')
+                             AND c.status IN ('prepared','dispatched','failed')) END
+             FROM runs r WHERE r.id=?1",
+            params![run_id], |r| Ok(r.get::<_, i64>(0)? != 0),
+        )?))
+    }
+
+    pub fn resolve_uncertain_step(&self, step_id: &str, resolution: UncertainResolution) -> Result<()> {
+        self.with_mut(|conn| {
+            let tx = conn.transaction()?;
+            let (run_id, task_id, state): (String, String, String) = tx.query_row(
+                "SELECT s.run_id,r.task_id,s.status FROM run_steps s JOIN runs r ON r.id=s.run_id WHERE s.id=?1",
+                params![step_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )?;
+            if state != "uncertain" { return Err(Error::store("步骤当前不处于 uncertain 状态")); }
+            let now = crate::util::now_ms();
+            let (step_state, resolution_text) = match resolution {
+                UncertainResolution::ConfirmedApplied => ("completed", "confirmed_applied"),
+                UncertainResolution::ConfirmedNotApplied => ("failed", "confirmed_not_applied"),
+            };
+            tx.execute("UPDATE run_steps SET status=?2,updated_at=?3 WHERE id=?1", params![step_id, step_state, now])?;
+            tx.execute(
+                "UPDATE runs SET current_step_id=NULL,
+                        checkpoint_step_id=CASE WHEN ?2='completed' THEN ?3 ELSE checkpoint_step_id END,
+                        updated_at=?4 WHERE id=?1 AND current_step_id=?3",
+                params![run_id, step_state, step_id, now],
+            )?;
+            insert_event_on_tx(&tx, &task_id, &EventKind::RunStepResolved {
+                run_id: run::short_id(&run_id), task_id: run::short_id(&task_id),
+                step_id: run::short_id(step_id), resolution: resolution_text.into(),
+            })?;
+            tx.commit()?;
+            Ok(())
+        })
+    }
+
+    /// On process recovery, dispatched writes become uncertain; only reads and explicit server-idempotent writes are retryable.
+    pub fn reconcile_interrupted_runs(&self) -> Result<usize> {
+        self.with_mut(|conn| {
+            let tx = conn.transaction()?;
+            let now = crate::util::now_ms();
+            let mut stmt = tx.prepare("SELECT id,run_id,action_type,idempotency_key FROM run_steps WHERE status='dispatched'")?;
+            let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?, r.get::<_, String>(3)?)))?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            drop(stmt);
+            for (step_id, run_id, action_type, key) in &rows {
+                let cached: bool = tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM idempotency WHERE key=?1)", params![key],
+                    |r| Ok(r.get::<_, i64>(0)? != 0),
+                )?;
+                if cached {
+                    tx.execute("UPDATE run_steps SET status='completed',updated_at=?2 WHERE id=?1", params![step_id, now])?;
+                    tx.execute("UPDATE runs SET checkpoint_step_id=?2,current_step_id=NULL,updated_at=?3 WHERE id=?1 AND current_step_id=?2",
+                        params![run_id, step_id, now])?;
+                    continue;
+                }
+                let kind = ActionType::parse(action_type)?;
+                let state = if kind.may_auto_retry() { "prepared" } else { "uncertain" };
+                tx.execute("UPDATE run_steps SET status=?2,updated_at=?3 WHERE id=?1", params![step_id, state, now])?;
+            }
+            tx.execute(
+                "UPDATE runs SET status=CASE WHEN EXISTS(
+                    SELECT 1 FROM run_steps s WHERE s.run_id=runs.id AND s.status='uncertain'
+                 ) OR EXISTS(
+                    SELECT 1 FROM approvals a WHERE a.task_id=runs.task_id AND a.status='pending'
+                 ) THEN 'waiting_user' ELSE 'failed' END,updated_at=?1
+                 WHERE status='running'",
+                params![now],
+            )?;
+            tx.commit()?;
+            Ok(rows.len())
+        })
+    }
+
+    /// Narrow, safe todo projection for the UI; never returns task text, parameters, errors, or results.
+    pub fn run_inbox(&self, limit: usize) -> Result<Vec<RunInboxRecord>> {
+        self.with(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT r.id,r.task_id,r.current_step_id,COALESCE(s.action,
+                    (SELECT p.tool FROM pending_exec p WHERE p.task_id=r.task_id ORDER BY p.created_at DESC LIMIT 1),''),
+                    EXISTS(SELECT 1 FROM run_steps u WHERE u.run_id=r.id AND u.status='uncertain'),
+                    EXISTS(SELECT 1 FROM approvals a WHERE a.task_id=r.task_id AND a.status='pending'),
+                    NOT EXISTS(SELECT 1 FROM run_steps x WHERE x.run_id=r.id AND x.status='completed'
+                        AND x.action_type NOT IN ('read_only','idempotent_write'))
+                    AND CASE WHEN r.current_step_id IS NULL THEN 1
+                         ELSE EXISTS(SELECT 1 FROM run_steps c WHERE c.id=r.current_step_id
+                             AND c.action_type IN ('read_only','idempotent_write')
+                             AND c.status IN ('prepared','dispatched','failed')) END,
+                    r.status,t.state,COALESCE(s.status,''),COALESCE(s.action_type,''),
+                    (SELECT COUNT(*) FROM runs r2 WHERE substr(r2.id,1,8)=substr(r.id,1,8)),
+                    (SELECT COUNT(*) FROM tasks t2 WHERE substr(t2.id,1,8)=substr(r.task_id,1,8))
+                 FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN run_steps s ON s.id=r.current_step_id
+                 WHERE r.status='waiting_user' OR (r.status='failed' AND t.state='interrupted')
+                 ORDER BY r.updated_at DESC LIMIT ?1",
+            )?;
+            let rows = stmt.query_map(params![limit.min(200)], |r| Ok((
+                r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?,
+                r.get::<_, String>(3)?, r.get::<_, i64>(4)? != 0, r.get::<_, i64>(5)? != 0,
+                r.get::<_, i64>(6)? != 0, r.get::<_, String>(7)?, r.get::<_, String>(8)?,
+                r.get::<_, String>(9)?, r.get::<_, String>(10)?, r.get::<_, i64>(11)? == 1,
+                r.get::<_, i64>(12)? == 1,
+            )))?.collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows.into_iter().map(|(run_id, task_id, step_id, action, uncertain, approval_pending,
+                safe_step, run_state, task_state, step_status, step_action_type, run_id_unique, task_id_unique)| {
+                let can_resume = run_state == "failed" && task_state == "interrupted" && !uncertain && !approval_pending
+                    && safe_step && run_id_unique && task_id_unique;
+                let required_action = if can_resume {
+                    "resume"
+                } else if approval_pending {
+                    "approval"
+                } else if uncertain || (step_status == "dispatched"
+                    && !matches!(step_action_type.as_str(), "read_only" | "idempotent_write")) {
+                    "reconcile"
+                } else {
+                    "review"
+                };
+                RunInboxRecord {
+                    run_id: run::short_id(&run_id), task_id: run::short_id(&task_id),
+                    step_id: step_id.as_deref().map(run::short_id),
+                    title: run::safe_action_title(&action).into(),
+                    status: if can_resume { "interrupted" } else { "waiting_user" }.into(),
+                    can_resume,
+                    required_action: required_action.into(),
+                    resolution_options: if required_action == "reconcile" {
+                        vec!["confirmed_applied".into(), "confirmed_not_applied".into()]
+                    } else { Vec::new() },
+                }
+            }).collect())
+        })
+    }
+
     /// 递增任务步号并返回新值（幂等键的步维度，G-5）。
     pub fn bump_step_seq(&self, task_id: &str) -> Result<u64> {
         self.with_mut(|conn| {
@@ -2029,17 +3101,21 @@ impl Store {
     pub fn list_federation_rules(&self) -> Result<Vec<FederationRule>> {
         self.with(|conn| {
             let mut stmt = conn.prepare(
-                "SELECT id, peer, mode, expires_at, revoked_at FROM federation_rules
+                "SELECT id, peer, fields, mode, expires_at, revoked_at FROM federation_rules
                  ORDER BY created_at DESC",
             )?;
             let rows = stmt
                 .query_map([], |r| {
+                    let raw: String = r.get(2)?;
+                    let fields: Vec<String> = serde_json::from_str(&raw)
+                        .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
                     Ok(FederationRule {
                         id: r.get(0)?,
                         peer: r.get(1)?,
-                        mode: r.get(2)?,
-                        expires_at: r.get(3)?,
-                        revoked_at: r.get(4)?,
+                        fields,
+                        mode: r.get(3)?,
+                        expires_at: r.get(4)?,
+                        revoked_at: r.get(5)?,
                     })
                 })?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -2531,72 +3607,274 @@ impl Store {
         })
     }
 
-    // ---------- 长期记忆（v21：用户级，跨助理共享）----------
+    // ---------- 长期记忆（v21；v31 起按服务端登记的助理隔离）----------
 
-    /// 存一条记忆。同内容已存在 → 只刷新 `updated_at`（幂等），否则新建。
-    /// 返回 `(id, 是否新建)`。
+    /// 登记本机 UI 已选中的助理。只接受可安全放入任务标题与查询参数的 ID。
+    pub fn agent_register(&self, agent_id: &str, name: &str) -> Result<()> {
+        if agent_id == LEGACY_SHARED_AGENT_ID
+            || agent_id.is_empty()
+            || agent_id.len() > 80
+            || !agent_id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        {
+            return Err(Error::store("无效或保留的 agent_id"));
+        }
+        let name = name.trim();
+        if name.chars().count() > 200 {
+            return Err(Error::store("助理名称过长"));
+        }
+        let now = crate::util::now_ms();
+        self.with(|conn| {
+            conn.execute(
+                "INSERT INTO agents (agent_id, name, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?3)
+                 ON CONFLICT(agent_id) DO UPDATE SET
+                    name = CASE WHEN excluded.name = '' THEN agents.name ELSE excluded.name END,
+                    updated_at = excluded.updated_at",
+                params![agent_id, name, now],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// `legacy_shared` 是保留所有者；其他 ID 必须已由宿主或任务登记。
+    pub fn agent_is_registered(&self, agent_id: &str) -> Result<bool> {
+        if agent_id == LEGACY_SHARED_AGENT_ID {
+            return Ok(true);
+        }
+        if agent_id.is_empty()
+            || agent_id.len() > 80
+            || !agent_id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        {
+            return Ok(false);
+        }
+        self.with(|conn| {
+            Ok(conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM agents WHERE agent_id = ?1)",
+                params![agent_id],
+                |r| r.get(0),
+            )?)
+        })
+    }
+
+    fn require_memory_agent(&self, agent_id: &str) -> Result<()> {
+        if self.agent_is_registered(agent_id)? {
+            Ok(())
+        } else {
+            Err(Error::store("未知或未登记的 agent_id"))
+        }
+    }
+
+    /// 管理页列表：当前助理自己的记录 + 不可隐式迁移的旧共享记录；过期行保留以供管理。
+    pub fn memory_manager_list(&self, agent_id: &str, limit: u32) -> Result<Vec<MemoryManagerRow>> {
+        self.require_memory_agent(agent_id)?;
+        self.with(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT m.id, m.content, m.created_at, m.updated_at, m.source,
+                        m.last_accessed, m.expires_at, m.agent_id, m.source_task_id, t.title
+                 FROM memories m LEFT JOIN tasks t ON t.id = m.source_task_id
+                 WHERE m.invalid_at IS NULL
+                   AND (m.agent_id = ?1 OR m.agent_id = ?2)
+                 ORDER BY m.updated_at DESC LIMIT ?3",
+            )?;
+            let rows = stmt
+                .query_map(
+                    params![agent_id, LEGACY_SHARED_AGENT_ID, limit.clamp(1, 100)],
+                    |r| {
+                        Ok(MemoryManagerRow {
+                            id: r.get(0)?,
+                            content: r.get(1)?,
+                            created_at: r.get(2)?,
+                            updated_at: r.get(3)?,
+                            source: r.get(4)?,
+                            last_accessed: r.get(5)?,
+                            expires_at: r.get(6)?,
+                            agent_id: r.get(7)?,
+                            source_task_id: r.get(8)?,
+                            source_task_title: r.get(9)?,
+                        })
+                    },
+                )?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+    }
+
+    /// 仅把 legacy_shared 的指定记忆显式迁移到已登记助理；不可迁移其他助理的记录。
+    pub fn memory_migrate_legacy(&self, id: &str, target_agent_id: &str) -> Result<bool> {
+        self.require_memory_agent(target_agent_id)?;
+        if target_agent_id == LEGACY_SHARED_AGENT_ID {
+            return Err(Error::store("目标助理不能是 legacy_shared"));
+        }
+        self.with(|conn| {
+            let n = conn.execute(
+                "UPDATE memories SET agent_id = ?2, updated_at = ?3, source = 'user'
+                 WHERE id = ?1 AND agent_id = ?4",
+                params![
+                    id,
+                    target_agent_id,
+                    crate::util::now_ms(),
+                    LEGACY_SHARED_AGENT_ID
+                ],
+            )?;
+            Ok(n > 0)
+        })
+    }
+
+    /// 兼容旧入口：只能写入共享区，不会把旧记忆归属到某个助理。
     pub fn memory_save(&self, content: &str) -> Result<(String, bool)> {
+        self.memory_save_for_agent(content, LEGACY_SHARED_AGENT_ID, None)
+    }
+
+    /// 存一条助理记忆。同一所有者内同内容幂等；非共享记忆必须来自该助理的任务。
+    pub fn memory_save_for_agent(
+        &self,
+        content: &str,
+        agent_id: &str,
+        source_task_id: Option<&str>,
+    ) -> Result<(String, bool)> {
+        self.require_memory_agent(agent_id)?;
         let content = content.trim();
         if content.is_empty() {
             return Err(Error::store("记忆内容为空"));
+        }
+        if memory_looks_sensitive(content) {
+            return Err(Error::store("记忆包含疑似敏感信息，已拒绝保存"));
+        }
+        let source_task_id = source_task_id.map(str::trim).filter(|id| !id.is_empty());
+        if agent_id != LEGACY_SHARED_AGENT_ID {
+            let task_id = source_task_id.ok_or_else(|| Error::store("助理记忆必须绑定来源任务"))?;
+            let prefix = format!("bot:{agent_id}:");
+            let title: Option<String> = self.with(|conn| {
+                Ok(conn
+                    .query_row(
+                        "SELECT title FROM tasks WHERE id = ?1",
+                        params![task_id],
+                        |r| r.get(0),
+                    )
+                    .optional()?)
+            })?;
+            if !title.is_some_and(|title| title.starts_with(&prefix)) {
+                return Err(Error::store("来源任务不属于该 agent_id"));
+            }
         }
         self.with(|conn| {
             let now = crate::util::now_ms();
             let existing: Option<String> = conn
                 .query_row(
-                    "SELECT id FROM memories WHERE content = ?1",
-                    params![content],
+                    "SELECT id FROM memories WHERE agent_id = ?1 AND content = ?2
+                     AND invalid_at IS NULL AND (expires_at IS NULL OR expires_at > ?3)
+                     ORDER BY updated_at DESC LIMIT 1",
+                    params![agent_id, content, now],
                     |r| r.get(0),
                 )
                 .ok();
             if let Some(id) = existing {
                 conn.execute(
-                    "UPDATE memories SET updated_at = ?2 WHERE id = ?1",
-                    params![id, now],
+                    "UPDATE memories SET updated_at = ?2, source = 'assistant',
+                     source_task_id = ?3 WHERE id = ?1",
+                    params![id, now, source_task_id],
                 )?;
                 return Ok((id, false));
             }
             let id = uuid::Uuid::now_v7().to_string();
             conn.execute(
-                "INSERT INTO memories (id, content, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?3)",
-                params![id, content, now],
+                "INSERT INTO memories (id, content, created_at, updated_at, source, agent_id, source_task_id)
+                 VALUES (?1, ?2, ?3, ?3, 'assistant', ?4, ?5)",
+                params![id, content, now, agent_id, source_task_id],
             )?;
             Ok((id, true))
         })
     }
 
+    /// 用户编辑记忆并设置可选到期时间。`None` 明确表示永不过期；到期时间须在未来。
+    pub fn memory_update(&self, id: &str, content: &str, expires_at: Option<i64>) -> Result<bool> {
+        self.memory_update_for_agent(id, LEGACY_SHARED_AGENT_ID, content, expires_at)
+    }
+
+    /// 编辑或设置过期时间只作用于精确所有者；改共享内容不会迁移其归属。
+    pub fn memory_update_for_agent(
+        &self,
+        id: &str,
+        agent_id: &str,
+        content: &str,
+        expires_at: Option<i64>,
+    ) -> Result<bool> {
+        self.require_memory_agent(agent_id)?;
+        let content = content.trim();
+        if content.is_empty() || content.len() > 4_000 {
+            return Err(Error::store("记忆内容须为 1–4000 字节"));
+        }
+        if memory_looks_sensitive(content) {
+            return Err(Error::store("记忆包含疑似敏感信息，已拒绝保存"));
+        }
+        let now = crate::util::now_ms();
+        if expires_at.is_some_and(|at| at <= now) {
+            return Err(Error::store("过期时间必须晚于当前时间"));
+        }
+        self.with(|conn| {
+            let n = conn.execute(
+                "UPDATE memories SET content = ?2, updated_at = ?3, source = 'user',
+                 expires_at = ?4, invalid_at = NULL WHERE id = ?1 AND agent_id = ?5",
+                params![id, content, now, expires_at, agent_id],
+            )?;
+            Ok(n > 0)
+        })
+    }
+
     /// 检索记忆：≥3 字查询走 FTS5 trigram（中文子串命中，bm25 相关度排序），
     /// 短查询与 FTS 零命中回落 LIKE 子串（`%`/`_`/`\` 已转义），空查询 = 取
-    /// 最近的。命中按相关度 / `updated_at` 降序。
+    /// 最近的。该兼容入口仅读取 legacy_shared。
     pub fn memory_search(&self, query: &str, limit: u32) -> Result<Vec<MemoryRow>> {
+        self.memory_search_for_agent(LEGACY_SHARED_AGENT_ID, query, limit)
+    }
+
+    /// 助理检索只返回自己的记录与 legacy_shared；不会读取其他助理的记忆。
+    pub fn memory_search_for_agent(
+        &self,
+        agent_id: &str,
+        query: &str,
+        limit: u32,
+    ) -> Result<Vec<MemoryRow>> {
+        self.require_memory_agent(agent_id)?;
         let q = query.trim();
         self.with(|conn| {
             let limit = limit.clamp(1, 50);
+            let now = crate::util::now_ms();
             // FTS 查询串整体按短语引起来（内部引号翻倍），无语法注入面；
             // trigram 对 ≥3 字查询是子串语义，零命中时回落 LIKE 兜住短词。
             if q.chars().count() >= 3 {
                 let phrase = format!("\"{}\"", q.replace('"', "\"\""));
                 if let Ok(mut stmt) = conn.prepare(
-                    "SELECT m.id, m.content, m.created_at, m.updated_at
+                    "SELECT m.id, m.content, m.created_at, m.updated_at,
+                            m.source, m.last_accessed, m.expires_at, m.agent_id
                      FROM memories m JOIN memories_fts ON memories_fts.rowid = m.rowid
                      WHERE memories_fts MATCH ?1 AND m.invalid_at IS NULL
+                       AND (m.expires_at IS NULL OR m.expires_at > ?3)
+                       AND (m.agent_id = ?4 OR m.agent_id = ?5)
                      ORDER BY bm25(memories_fts)
                      LIMIT ?2",
                 ) {
                     let rows = stmt
-                        .query_map(params![phrase, limit], |r| {
+                        .query_map(params![phrase, limit, now, agent_id, LEGACY_SHARED_AGENT_ID], |r| {
                             Ok(MemoryRow {
                                 id: r.get(0)?,
                                 content: r.get(1)?,
                                 created_at: r.get(2)?,
                                 updated_at: r.get(3)?,
+                                source: r.get(4)?,
+                                last_accessed: r.get(5)?,
+                                expires_at: r.get(6)?,
+                                agent_id: r.get(7)?,
                             })
                         })
                         .and_then(|it| it.collect::<std::result::Result<Vec<_>, _>>());
-                    if let Ok(rows) = rows {
+                    if let Ok(mut rows) = rows {
                         if !rows.is_empty() {
-                            touch_last_accessed(conn, &rows);
+                            touch_last_accessed(conn, &mut rows);
                             return Ok(rows);
                         }
                     }
@@ -2609,29 +3887,44 @@ impl Store {
                     .replace('_', "\\_")
             );
             let mut stmt = conn.prepare(
-                "SELECT id, content, created_at, updated_at
+                "SELECT id, content, created_at, updated_at, source, last_accessed, expires_at, agent_id
                  FROM memories WHERE content LIKE ?1 ESCAPE '\\' AND invalid_at IS NULL
+                   AND (expires_at IS NULL OR expires_at > ?3)
+                   AND (agent_id = ?4 OR agent_id = ?5)
                  ORDER BY updated_at DESC LIMIT ?2",
             )?;
-            let rows = stmt
-                .query_map(params![pattern, limit], |r| {
+            let mut rows = stmt
+                .query_map(params![pattern, limit, now, agent_id, LEGACY_SHARED_AGENT_ID], |r| {
                     Ok(MemoryRow {
                         id: r.get(0)?,
                         content: r.get(1)?,
                         created_at: r.get(2)?,
                         updated_at: r.get(3)?,
+                        source: r.get(4)?,
+                        last_accessed: r.get(5)?,
+                        expires_at: r.get(6)?,
+                        agent_id: r.get(7)?,
                     })
                 })?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
-            touch_last_accessed(conn, &rows);
+            touch_last_accessed(conn, &mut rows);
             Ok(rows)
         })
     }
 
-    /// 删一条记忆（模型修正过时记忆用）。返回是否存在。
+    /// 兼容旧入口：只删 legacy_shared 记录。
     pub fn memory_delete(&self, id: &str) -> Result<bool> {
+        self.memory_delete_for_agent(id, LEGACY_SHARED_AGENT_ID)
+    }
+
+    /// 按精确所有者删除，助理工具不能通过 ID 删除其他助理或共享区记录。
+    pub fn memory_delete_for_agent(&self, id: &str, agent_id: &str) -> Result<bool> {
+        self.require_memory_agent(agent_id)?;
         self.with(|conn| {
-            let n = conn.execute("DELETE FROM memories WHERE id = ?1", params![id])?;
+            let n = conn.execute(
+                "DELETE FROM memories WHERE id = ?1 AND agent_id = ?2",
+                params![id, agent_id],
+            )?;
             Ok(n > 0)
         })
     }
@@ -2639,10 +3932,16 @@ impl Store {
     /// 把一条记忆标记为失效（双时态 `invalid_at`）：行保留供审计，检索与
     /// 注入不再返回。提案采纳流的「这条过时了」动作走这里。
     pub fn memory_invalidate(&self, id: &str) -> Result<bool> {
+        self.memory_invalidate_for_agent(id, LEGACY_SHARED_AGENT_ID)
+    }
+
+    pub fn memory_invalidate_for_agent(&self, id: &str, agent_id: &str) -> Result<bool> {
+        self.require_memory_agent(agent_id)?;
         self.with(|conn| {
             let n = conn.execute(
-                "UPDATE memories SET invalid_at = ?2 WHERE id = ?1 AND invalid_at IS NULL",
-                params![id, crate::util::now_ms()],
+                "UPDATE memories SET invalid_at = ?3 WHERE id = ?1 AND agent_id = ?2
+                 AND invalid_at IS NULL",
+                params![id, agent_id, crate::util::now_ms()],
             )?;
             Ok(n > 0)
         })
@@ -2652,6 +3951,17 @@ impl Store {
     /// `updated_at` 排序；失效行不参与。不走 FTS——中文无分词、长句拆不出
     /// 可靠短语，千条内全量子串扫描无感；记忆上万再换 FTS OR。
     pub fn memory_scan_terms(&self, terms: &[String], limit: u32) -> Result<Vec<MemoryRow>> {
+        self.memory_scan_terms_for_agent(LEGACY_SHARED_AGENT_ID, terms, limit)
+    }
+
+    /// 助理任务的自动注入：只扫描自己的记忆和 legacy_shared，不会检索其他助理。
+    pub fn memory_scan_terms_for_agent(
+        &self,
+        agent_id: &str,
+        terms: &[String],
+        limit: u32,
+    ) -> Result<Vec<MemoryRow>> {
+        self.require_memory_agent(agent_id)?;
         let terms: Vec<String> = terms
             .iter()
             .map(|t| t.trim().to_lowercase())
@@ -2662,21 +3972,30 @@ impl Store {
         }
         let rows = self.with(|conn| {
             let mut stmt = conn.prepare(
-                "SELECT id, content, created_at, updated_at, importance FROM memories
-                 WHERE invalid_at IS NULL",
+                "SELECT id, content, created_at, updated_at, source, last_accessed,
+                        expires_at, importance, agent_id FROM memories
+                 WHERE invalid_at IS NULL AND (expires_at IS NULL OR expires_at > ?1)
+                   AND (agent_id = ?2 OR agent_id = ?3)",
             )?;
             let rows = stmt
-                .query_map([], |r| {
-                    Ok(ScanRow {
-                        row: MemoryRow {
-                            id: r.get(0)?,
-                            content: r.get(1)?,
-                            created_at: r.get(2)?,
-                            updated_at: r.get(3)?,
-                        },
-                        importance: r.get(4)?,
-                    })
-                })?
+                .query_map(
+                    params![crate::util::now_ms(), agent_id, LEGACY_SHARED_AGENT_ID],
+                    |r| {
+                        Ok(ScanRow {
+                            row: MemoryRow {
+                                id: r.get(0)?,
+                                content: r.get(1)?,
+                                created_at: r.get(2)?,
+                                updated_at: r.get(3)?,
+                                source: r.get(4)?,
+                                last_accessed: r.get(5)?,
+                                expires_at: r.get(6)?,
+                                agent_id: r.get(8)?,
+                            },
+                            importance: r.get(7)?,
+                        })
+                    },
+                )?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
             Ok(rows)
         })?;
@@ -2694,12 +4013,16 @@ impl Store {
                 .then(b.1.row.updated_at.cmp(&a.1.row.updated_at))
         });
         scored.truncate(limit.clamp(1, 50) as usize);
-        let picked: Vec<MemoryRow> = scored.into_iter().map(|(_, sr)| sr.row).collect();
+        let mut picked: Vec<MemoryRow> = scored.into_iter().map(|(_, sr)| sr.row).collect();
         let ids: Vec<String> = picked.iter().map(|r| r.id.clone()).collect();
         let _ = self.with(|conn| {
             touch_last_accessed_ids(conn, &ids);
             Ok::<(), Error>(())
         });
+        let now = crate::util::now_ms();
+        for row in &mut picked {
+            row.last_accessed = Some(now);
+        }
         Ok(picked)
     }
 
@@ -4208,3 +5531,110 @@ mod notification_tests {
         assert!(store.pending_notifications(10).expect("empty").is_empty());
     }
 }
+
+
+#[cfg(test)]
+mod collab_assignment_run_migration_tests {
+    use super::*;
+
+    fn insert_assignment(conn: &Connection, id: &str, task_id: &str, now: i64) {
+        conn.execute(
+            "INSERT INTO collab_assignments
+             (id,group_id,created_by_user_id,assignee_agent_id,title,status,task_id,preview_id,context_bundle_id,idempotency_key,created_at,updated_at)
+             VALUES(?1,'group-v32','owner','agent','title','accepted',?2,'preview','bundle',?3,?4,?4)",
+            params![id, task_id, format!("key-{id}"), now],
+        )
+        .expect("insert v32 assignment");
+    }
+
+    #[test]
+    fn v32_upgrade_backfills_and_assignment_source_is_unique_and_recoverable() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("pally-v32.db");
+        {
+            let conn = Connection::open(&path).expect("open v32 database");
+            conn.pragma_update(None, "foreign_keys", "ON")
+                .expect("enable foreign keys");
+            for (index, sql) in MIGRATIONS.iter().take(32).enumerate() {
+                conn.execute_batch(sql).expect("apply old migration");
+                conn.pragma_update(None, "user_version", index as i64 + 1)
+                    .expect("advance old schema version");
+            }
+            conn.execute(
+                "INSERT INTO tasks(id,title,prompt,state,created_at,updated_at)
+                 VALUES('task-v32','legacy task','prompt','queued',1,1)",
+                [],
+            )
+            .expect("insert v32 task");
+            conn.execute(
+                "INSERT INTO runs(id,task_id,status,created_at,updated_at)
+                 VALUES('run-v32','task-v32','running',1,1)",
+                [],
+            )
+            .expect("insert v32 Run");
+            insert_assignment(&conn, "assignment-v32", "task-v32", 1);
+            conn.execute(
+                "UPDATE collab_assignments SET run_id='run-v32' WHERE id='assignment-v32'",
+                [],
+            )
+            .expect("link legacy assignment");
+            insert_assignment(&conn, "assignment-v32-second", "task-v32", 2);
+            insert_assignment(&conn, "assignment-v32-third", "task-v32", 3);
+        }
+
+        let store = Store::open(&path).expect("upgrade v32 database");
+        assert_eq!(store.schema_version().expect("schema version"), 33);
+        let migrated = store
+            .with(|conn| {
+                conn.query_row(
+                    "SELECT run_id,task_id FROM collab_assignment_runs WHERE assignment_id='assignment-v32'",
+                    [],
+                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+                )
+                .map_err(Into::into)
+            })
+            .expect("backfilled source mapping");
+        assert_eq!(migrated, ("run-v32".into(), "task-v32".into()));
+
+        let run = store
+            .begin_assignment_run("assignment-v32-second", "task-v32", None)
+            .expect("create assignment Run");
+        assert_eq!(run.state, RunState::Queued);
+        let retried = store
+            .begin_assignment_run("assignment-v32-second", "task-v32", None)
+            .expect("recover assignment Run");
+        assert_eq!(retried.id, run.id);
+
+        store
+            .with(|conn| {
+                conn.execute(
+                    "INSERT INTO runs(id,task_id,status,created_at,updated_at)
+                     VALUES('run-v32-other','task-v32','queued',4,4)",
+                    [],
+                )?;
+                let duplicate_assignment = conn.execute(
+                    "INSERT INTO collab_assignment_runs(assignment_id,run_id,task_id,created_at)
+                     VALUES('assignment-v32','run-v32-other','task-v32',4)",
+                    [],
+                );
+                assert!(duplicate_assignment.is_err(), "assignment_id must be unique");
+                let duplicate_run = conn.execute(
+                    "INSERT INTO collab_assignment_runs(assignment_id,run_id,task_id,created_at)
+                     VALUES('assignment-v32-third','run-v32','task-v32',4)",
+                    [],
+                );
+                assert!(duplicate_run.is_err(), "run_id must be unique");
+                let count: i64 = conn.query_row(
+                    "SELECT COUNT(*) FROM collab_assignment_runs WHERE assignment_id='assignment-v32-second'",
+                    [],
+                    |row| row.get(0),
+                )?;
+                assert_eq!(count, 1);
+                Ok(())
+            })
+            .expect("unique source constraints");
+    }
+}
+
+
+pub mod a2ui;

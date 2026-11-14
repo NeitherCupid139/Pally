@@ -47,7 +47,7 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 rustls-native-certs = "0.8"
 rustls-pki-types = "1"
 # 工具参数 JSON Schema 校验（G4）；与 rpi-ai 同版本，依赖树零新增
-jsonschema = { version = "0.18.3", default-features = false }
+jsonschema = { version = "0.18.3", default-features = false, features = ["draft202012"] }
 
 # rpi 底座（只允许在 src/loop/ 内直接 use；见 ARCHITECTURE.md §1.1 / ADR-0006）
 rpi-agent = "0.7.1"

@@ -14,6 +14,7 @@
 //!   在途转发。不理解业务语义——转发目标就是本进程的 API handler。
 //! - 正文纪律：帧内容只进内存管道，不落日志（NFR-PRIV-1）。
 
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -27,6 +28,11 @@ use tokio_tungstenite::tungstenite::Message;
 use crate::error::{Error, Result};
 use crate::reconnect::ReconnectState;
 use crate::runtime::Runtime;
+
+pub const STATUS_CONNECTING: u8 = 1;
+pub const STATUS_CONNECTED: u8 = 2;
+pub const STATUS_RETRYING: u8 = 3;
+pub const STATUS_FAILED: u8 = 4;
 
 /// agent 身份持久化文件（`data_dir/relay_agent.json`）。
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
@@ -77,6 +83,7 @@ type WsTokens =
 ///
 /// `relay_url`：Relay 的 ws(s) 基址，如 `wss://pally.example.workers.dev`。
 pub async fn run(rt: Arc<Runtime>, relay_url: String) -> Result<()> {
+    rt.relay_state.store(STATUS_CONNECTING, Ordering::Relaxed);
     let identity = load_or_create_identity(&rt.config)?;
     let ticket = sign_agent_ticket(&rt, &identity.device_id)?;
     let mut recon = ReconnectState::new();
@@ -86,14 +93,17 @@ pub async fn run(rt: Arc<Runtime>, relay_url: String) -> Result<()> {
     let ws_tokens: Arc<WsTokens> = Arc::default();
 
     loop {
+        rt.relay_state.store(STATUS_CONNECTING, Ordering::Relaxed);
         let url = format!("{relay_url}/agent?device={}", identity.device_id);
         let ws = match connect_and_register(&url, &ticket).await {
             Ok(ws) => {
+                rt.relay_state.store(STATUS_CONNECTED, Ordering::Relaxed);
                 recon.reset();
                 tracing::info!(target: "pally::relay", relay = %relay_url, "Relay 隧道已注册");
                 ws
             }
             Err(e) => {
+                rt.relay_state.store(STATUS_RETRYING, Ordering::Relaxed);
                 let delay = recon.failed(rng01());
                 tracing::warn!(
                     target: "pally::relay",
@@ -109,6 +119,7 @@ pub async fn run(rt: Arc<Runtime>, relay_url: String) -> Result<()> {
         if let Err(e) = session(rt.clone(), ws, &aborts, &ws_txs, &ws_tokens).await {
             tracing::warn!(target: "pally::relay", "隧道会话结束：{e}");
         }
+        rt.relay_state.store(STATUS_RETRYING, Ordering::Relaxed);
         crate::util::lock(&aborts).clear();
         let delay = recon.failed(rng01());
         tokio::time::sleep(delay).await;
@@ -392,23 +403,35 @@ async fn handle_hreq(
         }
         if let Some(encoded) = frame["headers"]["x-pally-token-enc"].as_str() {
             let Some(ciphertext) = base64_decode(encoded) else {
-                send(&tx, json!({ "t": "herr", "id": id, "message": "e2e: invalid ticket" }));
+                send(
+                    &tx,
+                    json!({ "t": "herr", "id": id, "message": "e2e: invalid ticket" }),
+                );
                 return;
             };
             let aad = format!("pally-auth-v1:{path}");
             let token_bytes = match crate::e2e::open(&e2e_key, &aad, &ciphertext) {
                 Ok(value) => value,
                 Err(_) => {
-                    send(&tx, json!({ "t": "herr", "id": id, "message": "e2e: invalid ticket" }));
+                    send(
+                        &tx,
+                        json!({ "t": "herr", "id": id, "message": "e2e: invalid ticket" }),
+                    );
                     return;
                 }
             };
             let Ok(token) = String::from_utf8(token_bytes) else {
-                send(&tx, json!({ "t": "herr", "id": id, "message": "e2e: invalid ticket" }));
+                send(
+                    &tx,
+                    json!({ "t": "herr", "id": id, "message": "e2e: invalid ticket" }),
+                );
                 return;
             };
             if token.is_empty() {
-                send(&tx, json!({ "t": "herr", "id": id, "message": "e2e: invalid ticket" }));
+                send(
+                    &tx,
+                    json!({ "t": "herr", "id": id, "message": "e2e: invalid ticket" }),
+                );
                 return;
             }
             e2e_headers.insert("x-pally-token".to_string(), Value::String(token));
