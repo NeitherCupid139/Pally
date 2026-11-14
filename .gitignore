@@ -50,6 +50,7 @@ keys/
 tmp/
 .tmp/
 .mimosa/
+.work/
 
 # 本地工具目录（video-agent 插件缓存路径）
 .video_agent/
