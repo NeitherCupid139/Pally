@@ -139,6 +139,7 @@ export default function Sidebar(props: {
   onSelect: (id: string) => void
   onNew: () => void
   onSettings: () => void
+  onDevicePair: () => void
   onTogglePin: (id: string) => void
   onToggleUnread: (id: string) => void
   onDelete: (id: string) => void
@@ -152,6 +153,12 @@ export default function Sidebar(props: {
   // 动态值一律经 `props.` 读（见 COMPAT C-28）。
   const bots = () => props.bots()
   const menuId = signal<string | null>(null)
+  const accountMenuOpen = signal(false)
+  const accountAnchorNode = signal<ViewRef | null>(null)
+  let accountButtonNode: ViewRef | null = null
+  const accountButtonRef = (node: ViewRef) => {
+    accountButtonNode = node
+  }
   const desktop = useIsDesktop()
 
   const MIN_SIDEBAR_WIDTH = 220
@@ -240,12 +247,28 @@ export default function Sidebar(props: {
   const menuAnchor = () => menuAnchorNode()
 
   const openMenuFor = (id: string, anchorNode?: ViewRef | null) => {
+    accountMenuOpen.set(false)
+    accountAnchorNode.set(null)
     menuAnchorNode.set(anchorNode ?? buttonNodes[id] ?? rowNodes[id] ?? null)
     menuId.set(id)
   }
   const closeMenu = () => {
     menuId.set(null)
     menuAnchorNode.set(null)
+  }
+  const accountMenuAnchor = () => accountAnchorNode()
+  const closeAccountMenu = () => {
+    accountMenuOpen.set(false)
+    accountAnchorNode.set(null)
+  }
+  const openAccountMenu = () => {
+    if (accountMenuOpen()) {
+      closeAccountMenu()
+      return
+    }
+    closeMenu()
+    accountAnchorNode.set(accountButtonNode)
+    accountMenuOpen.set(true)
   }
 
   const menuAlign = (): Align => {
@@ -653,7 +676,7 @@ export default function Sidebar(props: {
         )}
       </ScrollShadow>
 
-      {/* 底部操作区（桌面）：用户信息入口 */}
+      {/* 底部操作区（桌面）：头像菜单与连接设备入口 */}
       {desktop && (
         <View
           style={{
@@ -664,48 +687,79 @@ export default function Sidebar(props: {
             paddingVertical: 4,
           }}
         >
-          {/* 用户信息入口 */}
-          <View
-            onPress={props.onSettings}
-            role="button"
-            accessibilityLabel={`账户：${props.userName()}`}
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 10,
-              borderRadius: 12,
-              paddingHorizontal: 6,
-              paddingVertical: 6,
-              ...MOTION_FEEDBACK,
-            }}
-            hoverStyle={{ backgroundColor: "rgba(0,0,0,0.04)" }}
-            activeStyle={{
-              backgroundColor: "rgba(0,0,0,0.075)",
-              transform: [{ scale: 0.985 }],
-            }}
-            focusStyle={{ boxShadow: FOCUS_RING }}
-          >
-            <View
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <View ref={accountButtonRef}>
+              <Button
+                onPress={openAccountMenu}
+                accessibilityLabel="账户菜单"
+                style={{
+                  width: 36,
+                  height: 36,
+                  borderRadius: 12,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  ...MOTION_FEEDBACK,
+                }}
+                hoverStyle={{ backgroundColor: "rgba(0,0,0,0.04)" }}
+                activeStyle={{ backgroundColor: "rgba(0,0,0,0.075)", transform: [{ scale: 0.985 }] }}
+                focusStyle={{ boxShadow: FOCUS_RING }}
+              >
+                <View
+                  style={{
+                    width: 32,
+                    height: 32,
+                    borderRadius: 999,
+                    backgroundColor: "rgba(0,0,0,0.05)",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: "500", color: "rgba(0,0,0,0.55)" }}>
+                    {initialsOf(props.userName())}
+                  </Text>
+                </View>
+              </Button>
+            </View>
+            <Button
+              onPress={props.onDevicePair}
+              accessibilityLabel="连接其他设备"
               style={{
                 width: 32,
                 height: 32,
-                borderRadius: 999,
-                backgroundColor: "rgba(0,0,0,0.05)",
+                borderRadius: 10,
                 alignItems: "center",
                 justifyContent: "center",
-                flexShrink: 0,
+                ...MOTION_FEEDBACK,
               }}
+              hoverStyle={{ backgroundColor: "rgba(0,0,0,0.04)" }}
+              activeStyle={{ backgroundColor: "rgba(0,0,0,0.075)", transform: [{ scale: 0.985 }] }}
+              focusStyle={{ boxShadow: FOCUS_RING }}
             >
-              <Text style={{ fontSize: 12, fontWeight: "500", color: "rgba(0,0,0,0.55)" }}>
-                {initialsOf(props.userName())}
-              </Text>
-            </View>
-            <Text style={{ numberOfLines: 1, flex: 1, fontSize: 14.5, fontWeight: "500" }}>
-              {props.userName()}
-            </Text>
+              <Icons name="smartphone" size={16} color="rgba(0,0,0,0.55)" />
+            </Button>
           </View>
         </View>
       )}
+
+      <KitPopover
+        open={() => accountMenuOpen()}
+        anchor={accountMenuAnchor}
+        width={180}
+        placement="top"
+        align="start"
+        offset={4}
+        onClose={closeAccountMenu}
+      >
+        <MenuBody
+          items={[{ label: "设置", icon: "settings" }]}
+          picked={() => ""}
+          onPick={(label) => {
+            closeAccountMenu()
+            if (label === "设置") props.onSettings()
+          }}
+          width={180}
+        />
+      </KitPopover>
 
       {/* 更多菜单：画廊 KitPopover（根 surface 顶层、精确锚在触发按钮上）+ MenuBody，
           点外部 / ESC 收起。 */}
@@ -763,4 +817,3 @@ export default function Sidebar(props: {
     </If>
   )
 }
-

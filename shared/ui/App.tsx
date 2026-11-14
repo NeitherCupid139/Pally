@@ -961,6 +961,7 @@ export function App(): JSX.Element {
         onSelect={select}
         onNew={() => openDialog("new-bot")}
         onSettings={() => openDialog("settings")}
+        onDevicePair={() => bridgeCommand("openDevicePairing")}
         onTogglePin={togglePin}
         onToggleUnread={toggleUnread}
         onDelete={remove}

@@ -177,3 +177,5 @@
 6. **禁止** `react` / `react-dom` / DOM API / `localStorage`。
 7. **产物预览不由模块承担**（ADR-0018 / ADR-0019）：模块不发 `<WebView>`、不读文件、不做路径校验；
    只发宿主命令 `previewArtifact { path }` 或 `{ url }`（本地 dev server）。本模块不声明 `webview`，宿主 grant 也不含它。
+
+| C-118 | 侧栏账户头像菜单与连接设备入口 | 桌面侧栏底部只显示头像（姓名不展示）；点头像打开 KitPopover 菜单，其中「设置」进入现有设置弹窗。头像右侧的手机图标按钮发 `openDevicePairing` 给宿主，桌面原生 bridge 打开一次性 iPhone 配对面板 | 账户菜单和连接设备是两个独立按钮；配对凭据与二维码/邀请链接由宿主原生面板处理，不进入 TSX | 侧栏只见头像和设备按钮；点头像可进入设置，点手机图标可打开原生配对窗口 |

@@ -1294,6 +1294,7 @@ export function bridgeCommand(
     | "accountLogout"
     | "previewArtifact"
     | "openExternal"
+    | "openDevicePairing"
     | "settingsApi"
     | "billingCheckout"
     | "teachStart"
