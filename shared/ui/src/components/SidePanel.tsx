@@ -121,8 +121,10 @@ export default function SidePanel(props: {
   })
   /** null = 工作台；其余 = 栈里推入的一页。 */
   const page = signal<SidePanelPage | null>(null)
-  /** 任务详情：在任意页上再推一层（铺满内容区，自带返回头）。 */
+  /** 任务详情：在任意页上再推一层（铺满内容区，返回由本面板顶栏承担）。 */
   const detail = signal<LiveTask | null>(null)
+  /** 顶栏返回钮的触发器：TaskDetailPage 挂载时递出带退场动画的 back。 */
+  const detailBack: { current: (() => void) | null } = { current: null }
   let handledNavigation = 0
   effect(() => {
     const request = props.navigation?.()
@@ -152,7 +154,9 @@ export default function SidePanel(props: {
           borderLeftColor: "rgba(0,0,0,0.06)",
         }}
       >
-        {/* 头：标题 + 关闭（子页与工作台同层级，回工作台走底部入口；条底不画分隔线）。 */}
+        {/* 头：标题 + 关闭（子页与工作台同层级，回工作台走底部入口；条底不画分隔线）。
+            任务详情开着时换成 返回 + 「任务详情」——返回按钮在顶栏（2026-11-15
+            人工指示），退场动画仍在详情页里。 */}
         <View
           style={{
             flexShrink: 0,
@@ -166,9 +170,21 @@ export default function SidePanel(props: {
           }}
         >
           <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 6 }}>
-            {pageMeta() && <Icons name={pageMeta()!.icon} size={15} color="rgba(0,0,0,0.5)" />}
+            {detail() == null && pageMeta() && (
+              <Icons name={pageMeta()!.icon} size={15} color="rgba(0,0,0,0.5)" />
+            )}
+            <If when={detail() != null}>
+              <StyledButton
+                label="返回"
+                icon="chevron-left"
+                iconOnly
+                variant={4}
+                size="sm"
+                onPress={() => detailBack.current?.()}
+              />
+            </If>
             <Text style={{ numberOfLines: 1, fontSize: 13.5, fontWeight: "600", color: "#111" }}>
-              {title()}
+              {detail() != null ? "任务详情" : title()}
             </Text>
           </View>
 
@@ -200,8 +216,16 @@ export default function SidePanel(props: {
             <CommsPage />
           </If>
 
-          {/* 任务详情：铺满内容区的一层页面（返回回到来源页）。 */}
-          <TaskDetailPage target={() => detail()} onClose={() => detail.set(null)} scrollbar={false} />
+          {/* 任务详情：铺满内容区的一层页面（bare：返回在顶栏；底色与面板同源，
+              不再自带白底）。 */}
+          <TaskDetailPage
+            target={() => detail()}
+            onClose={() => detail.set(null)}
+            scrollbar={false}
+            bg={PANEL}
+            bare
+            backRef={detailBack}
+          />
         </View>
 
         {/* 底部入口：套件 Tabs 的纯图标档；选中段是白胶囊，任务需要处理时带红点。 */}

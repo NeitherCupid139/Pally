@@ -4,8 +4,11 @@
 // 打开时经 `requestTaskDetail` 拉取；纯展示 + 「取消任务」意图转发
 // （`cancelTask` 经宿主桥 POST /v1/task/cancel，业务判定在 CLI）。
 //
-// 形态：铺满父容器的一层页面（不是底部抽屉）——自带返回头，进场 / 退场沿
-// `EASE_TRAVEL` 从右侧平移，用户按下返回时位移量才读一次（窗口缩放不重放）。
+// 形态：铺满父容器的一层页面（不是底部抽屉）——进场 / 退场沿 `EASE_TRAVEL`
+// 从右侧平移，用户按下返回时位移量才读一次（窗口缩放不重放）。返回头两种宿主：
+// 移动任务页自带（默认）；右侧面板内嵌不画（`bare`），返回由面板顶栏承担并经
+// `backRef` 调这里的退场动画（2026-11-15 人工指示：返回按钮在顶栏、页面不带
+// 自己的底色）。
 //
 // 展示内容（全部来自 CLI 契约，无本地推断）：
 // - 状态、创建/更新时间、失败原因（last_error）、结果（result）；
@@ -73,6 +76,12 @@ export default function TaskDetailPage(props: {
   target: () => LiveTask | null
   onClose: () => void
   scrollbar?: boolean
+  /** 页面底色（默认白 = 移动任务页同底；面板内嵌传 `PANEL` 与面板同源）。 */
+  bg?: string
+  /** 不画自带的返回头：返回由宿主顶栏承担（右侧面板内嵌形态）。 */
+  bare?: boolean
+  /** 宿主顶栏的返回触发器：挂载时递出带退场动画的 `back`，顶栏直接调。 */
+  backRef?: { current: (() => void) | null }
 }) {
   // 打开时拉一次详情；关闭时清掉旧数据，防上一次内容闪现。
   effect(() => {
@@ -141,6 +150,9 @@ export default function TaskDetailPage(props: {
     await slide.timing(travel(), { duration: PUSH_OUT_MS, easing: EASE_TRAVEL })
     props.onClose()
   }
+  // 面板内嵌：顶栏返回钮经 backRef 调本页的 back——退场动画在这里，顶栏不管。
+  // 组件体只跑一次（C-28），`back` 闭包全靠访问器读状态，跨开关周期都有效。
+  if (props.backRef) props.backRef.current = () => void back()
 
   return (
     <If when={open()}>
@@ -154,53 +166,57 @@ export default function TaskDetailPage(props: {
             left: 0,
             zIndex: 20,
             flexDirection: "column",
-            backgroundColor: "#fff",
+            backgroundColor: props.bg ?? "#fff",
             transform: [{ translateX: slide }],
           }}
         >
-          {/* 返回头：与对话页顶栏同高（56），左返回 + 页面标题。 */}
-          <View
-            style={{
-              flexShrink: 0,
-              height: 56,
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 8,
-              paddingHorizontal: 8,
-              borderBottomWidth: 1,
-              borderBottomColor: "rgba(0,0,0,0.06)",
-            }}
-          >
-            <StyledButton
-              label="返回"
-              icon="chevron-left"
-              iconOnly
-              variant={3}
-              size="lg"
-              onPress={() => {
-                void back()
+          {/* 返回头：移动任务页形态（与对话页顶栏同高 56）。面板内嵌 `bare`
+              不画——返回在面板顶栏，页面直接从内容开始。 */}
+          <If when={!props.bare}>
+            <View
+              style={{
+                flexShrink: 0,
+                height: 56,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 8,
+                paddingHorizontal: 8,
+                borderBottomWidth: 1,
+                borderBottomColor: "rgba(0,0,0,0.06)",
               }}
-            />
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text
-                style={{
-                  numberOfLines: 1,
-                  fontSize: 16,
-                  fontWeight: "600",
-                  letterSpacing: -0.2,
-                  color: "#050505",
+            >
+              <StyledButton
+                label="返回"
+                icon="chevron-left"
+                iconOnly
+                variant={3}
+                size="lg"
+                onPress={() => {
+                  void back()
                 }}
-              >
-                任务详情
-              </Text>
-              <Text style={{ numberOfLines: 1, fontSize: 11, color: "rgba(0,0,0,0.4)" }}>
-                {task()?.id}
-              </Text>
+              />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text
+                  style={{
+                    numberOfLines: 1,
+                    fontSize: 16,
+                    fontWeight: "600",
+                    letterSpacing: -0.2,
+                    color: "#050505",
+                  }}
+                >
+                  任务详情
+                </Text>
+                <Text style={{ numberOfLines: 1, fontSize: 11, color: "rgba(0,0,0,0.4)" }}>
+                  {task()?.id}
+                </Text>
+              </View>
             </View>
-          </View>
+          </If>
 
           <ScrollShadow
             style={{ flex: 1, minHeight: 0 }}
+            edge={props.bg ?? "#fff"}
             scrollbar={props.scrollbar}
             contentStyle={{ padding: 16, paddingBottom: 28 }}
           >
@@ -231,7 +247,7 @@ export default function TaskDetailPage(props: {
                 <If when={clearable()}>
                   <StyledButton
                     label="清除会话"
-                    variant={2}
+                    variant={6}
                     size="sm"
                     onPress={() => clearTaskSession(task()?.id ?? "")}
                   />
