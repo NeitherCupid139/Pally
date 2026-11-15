@@ -660,6 +660,7 @@ const MIGRATIONS: &[&str] = &[
     "#,
     // v34：A2UI v1.0 的 task-scoped session、顺序帧、envelope、surface 与
     // renderer event 幂等记录。sessionId 严格等于服务端 Task.id。
+    // （v35 起放宽：ADR-0040 单 Agent 后前台流 owner 用 bot 级伪任务 `chat:<bot>`。）
     r#"
     CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_messages_a2ui_owner
         ON chat_messages(seq, task_id, bot_id);
@@ -797,6 +798,32 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX IF NOT EXISTS idx_a2ui_events_session_created
         ON a2ui_renderer_events(session_id, created_at DESC);
+    "#,
+    // v35：ADR-0040 单 Agent 收敛后，生产前台对话流的 owner 是 bot 级伪任务
+    // `chat:<bot>`（非真实任务行）。v34 给 a2ui_sessions.task_id 加的
+    // `REFERENCES tasks(id)` 会在 `PRAGMA foreign_keys=ON` 下以
+    // FOREIGN KEY constraint failed 拒掉它——`/v1/chat/send/stream` 首次
+    // 建流即 500。按官方改约束的重建法去 FK：建临时表→搬数据→删旧表→改名，
+    // 全程 FK OFF、包在一个事务里。其余 a2ui 表都以 (session_id, task_id,
+    // bot_id) 三元组链到 a2ui_sessions，伪 owner 落会话行后全部自洽。
+    r#"
+    PRAGMA foreign_keys=OFF;
+    BEGIN;
+    CREATE TABLE a2ui_sessions_v35 (
+        session_id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL UNIQUE,
+        bot_id TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        CHECK(session_id = task_id),
+        UNIQUE(session_id, task_id, bot_id)
+    );
+    INSERT INTO a2ui_sessions_v35(session_id,task_id,bot_id,created_at)
+        SELECT session_id,task_id,bot_id,created_at FROM a2ui_sessions;
+    DROP TABLE a2ui_sessions;
+    ALTER TABLE a2ui_sessions_v35 RENAME TO a2ui_sessions;
+    COMMIT;
+    PRAGMA foreign_keys=ON;
+    PRAGMA foreign_key_check;
     "#,
 ];
 
@@ -4110,6 +4137,22 @@ impl Store {
                 rusqlite::params![bot_id, role, text, task_id, now_ms],
             )?;
             Ok(conn.last_insert_rowid())
+        })
+    }
+
+    /// 编辑重发：原地更新一条 user 行的正文并解除任务绑定（重跑回合时经
+    /// A2UI 流重新锚定）。bot 归属与 role 双重校验，返回是否命中。
+    /// **feed 行不删**：A2UI 多表外键引用 assistant 行，截断会级联破坏卡片
+    /// 数据；编辑语义 = 以该行 seq 为锚重跑回合（`upto` 语义天然排除其后
+    /// 内容），旧行保留作历史。
+    pub fn update_chat_message_text(&self, bot_id: &str, seq: i64, text: &str) -> Result<bool> {
+        self.with(|conn| {
+            let n = conn.execute(
+                "UPDATE chat_messages SET text = ?1, task_id = NULL
+                 WHERE seq = ?2 AND bot_id = ?3 AND role = 'user'",
+                rusqlite::params![text, seq, bot_id],
+            )?;
+            Ok(n > 0)
         })
     }
 

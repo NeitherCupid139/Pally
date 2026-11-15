@@ -320,12 +320,15 @@ pub struct ChatSendOutcome {
 
 /// 一条聊天意图的参数（`task.chat` / `chat.send` 共用）：标题、模型档案与项目
 /// 都只在**新建任务**时生效；并入已有任务时沿用该任务创建时的选择。
+/// `edit_seq` 非空 = 编辑重发：不插新 user 行，原地更新该行正文并以它为锚
+/// 重跑回合（壳据此把旧气泡换成新正文）；缺省 = 新发一条。
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ChatIntent<'a> {
     pub title: Option<&'a str>,
     pub model_profile: Option<&'a str>,
     /// 归属项目（id / 名字）；None = 按工作目录归属（ADR-0034）。
     pub project: Option<&'a str>,
+    pub edit_seq: Option<i64>,
 }
 
 /// 聊天入口（ADR-0040）：① 用户消息写对话 feed；② 前台回合直接回答
@@ -339,7 +342,7 @@ pub async fn chat_send(
     intent: ChatIntent<'_>,
     offline: bool,
 ) -> Result<ChatSendOutcome> {
-    chat_send_inner(rt, bot_id, prompt, intent, offline, None, None, true).await
+    chat_send_inner(rt, bot_id, prompt, intent, offline, None).await
 }
 
 /// A2UI stream variant: returns its persisted receipt immediately; clients read
@@ -361,9 +364,7 @@ pub async fn chat_send_stream(
         prompt,
         intent,
         offline,
-        Some(request_id),
-        Some(stream_id),
-        false,
+        Some((request_id, stream_id)),
     )
     .await?
     .stream_receipt
@@ -376,10 +377,13 @@ async fn chat_send_inner(
     prompt: &str,
     intent: ChatIntent<'_>,
     offline: bool,
-    request_id: Option<&str>,
-    stream_id: Option<&str>,
-    wait_for_reply: bool,
+    stream_ids: Option<(&str, &str)>,
 ) -> Result<ChatSendOutcome> {
+    // 非空 stream_ids = 流式变体（即时回执、不等待回复落地）；None = 等待当场回复。
+    let (request_id, stream_id, wait_for_reply) = match stream_ids {
+        Some((req, sid)) => (Some(req), Some(sid), false),
+        None => (None, None, true),
+    };
     if prompt.trim().is_empty() {
         return Err(Error::store("prompt 不能为空"));
     }
@@ -387,9 +391,20 @@ async fn chat_send_inner(
     rt.chat.set_chat_model(&bot, intent.model_profile, offline);
 
     // ① 用户消息写对话 feed（前台 Agent 的上下文；壳按 seq 增量拉 assistant 行）。
-    let user_seq = rt
-        .store
-        .insert_chat_message(&bot, "user", prompt, None, now_ms())?;
+    //    编辑重发 = 原地更新既有 user 行（不新增行）：turn 以该 seq 为锚
+    //    （`context_upto` 语义天然排除其后旧回复），实现「从这里重来」。
+    let user_seq = match intent.edit_seq {
+        Some(seq) => {
+            let hit = rt.store.update_chat_message_text(&bot, seq, prompt)?;
+            if !hit {
+                return Err(Error::store("要编辑的消息不存在或不属于该助理"));
+            }
+            seq
+        }
+        None => rt
+            .store
+            .insert_chat_message(&bot, "user", prompt, None, now_ms())?,
+    };
 
     // ② 后台派发：仅离线 faux 直派（确定性冒烟路径）。生产只跑前台。
     //    对话派发的任务必须带 `bot:` 标题前缀（终态产出回 feed 的持久绑定）；
@@ -426,6 +441,7 @@ async fn chat_send_inner(
             source_message_id,
             stream_id: record.stream_id,
             after_seq: 0,
+            user_message_seq: Some(user_seq),
         };
         receipt
             .validate_identity()
@@ -509,6 +525,7 @@ pub async fn a2ui_followup_stream(
         source_message_id,
         stream_id: record.stream_id,
         after_seq: 0,
+        user_message_seq: Some(user_seq),
     };
     receipt
         .validate_identity()

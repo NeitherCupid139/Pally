@@ -1139,8 +1139,8 @@ impl NativeComponent for PallyBridge {
                     "im.send" => ("POST", "/v1/im/send".into()),
                     // 扫码一键创建：注册轮询在 CLI 后台任务里，壳只转发。
                     "im.scan.start" => ("POST", "/v1/im/scan/start".into()),
-                    "im.scan.verify" => ("POST", "/v1/im/scan/verify".into()),
                     "im.scan.poll" => ("POST", "/v1/im/scan/poll".into()),
+                    "im.scan.verify" => ("POST", "/v1/im/scan/verify".into()),
                     "im.scan.cancel" => ("POST", "/v1/im/scan/cancel".into()),
                     _ => {
                         let payload = json!({
@@ -1866,6 +1866,8 @@ struct ChatSendArgs {
     prompt: String,
     bot_id: Option<String>,
     model_profile: Option<String>,
+    /// 编辑重发：非空 = 原地更新该 feed 行并以它为锚重跑回合（`edit_seq`）。
+    edit_seq: Option<i64>,
 }
 
 impl ChatSendArgs {
@@ -1879,6 +1881,7 @@ impl ChatSendArgs {
             prompt,
             bot_id: args["botId"].as_str().map(str::to_string),
             model_profile: args["modelProfile"].as_str().map(str::to_string),
+            edit_seq: args["editSeq"].as_i64(),
         })
     }
 
@@ -1905,7 +1908,7 @@ impl ChatSendArgs {
 
     /// 扁平契约体（两端口径一致；task.chat 的 mode 由调用方补一行）。
     fn chat_body(&self, title: Option<&String>, idempotency_key: &str) -> serde_json::Value {
-        json!({
+        let mut body = json!({
             "schema_version": 2,
             "idempotency_key": idempotency_key,
             "client": "desktop-bridge",
@@ -1913,21 +1916,29 @@ impl ChatSendArgs {
             "bot_id": self.bot_id,
             "title": title,
             "model_profile": self.model_profile,
-        })
+        });
+        if let Some(edit_seq) = self.edit_seq {
+            body["edit_seq"] = json!(edit_seq);
+        }
+        body
     }
 
     /// 信封契约体（ADR-0040）：外层只许 requestId / chat。
     fn stream_body(&self, request_id: &str) -> serde_json::Value {
+        let mut chat = json!({
+            "schema_version": 2,
+            "client": "desktop-bridge",
+            "prompt": self.prompt,
+            "bot_id": self.bot_id,
+            "title": self.title(),
+            "model_profile": self.model_profile,
+        });
+        if let Some(edit_seq) = self.edit_seq {
+            chat["edit_seq"] = json!(edit_seq);
+        }
         json!({
             "requestId": request_id,
-            "chat": {
-                "schema_version": 2,
-                "client": "desktop-bridge",
-                "prompt": self.prompt,
-                "bot_id": self.bot_id,
-                "title": self.title(),
-                "model_profile": self.model_profile,
-            },
+            "chat": chat,
         })
     }
 }

@@ -172,12 +172,15 @@ impl SseParser {
     }
 }
 
+/// 与 CLI 契约同一套 id 语法（apps/cli/src/a2ui/mod.rs 的 `valid_opaque_id`）：
+/// 字母数字 + `-` `_` `.` `:`。聊天流的 owner 是 `chat:<bot>` 伪任务（含冒号），
+/// 桌面壳只做形状校验、不另设更严的字集——否则 CLI 合法的回执会在壳侧被拒。
 pub fn validate_id(value: &str, name: &str) -> Result<(), String> {
     if value.is_empty()
         || value.len() > 128
         || !value
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b':'))
     {
         return Err(format!("{name} 不是合法标识符"));
     }

@@ -34,13 +34,13 @@ import {
 } from "../bridge"
 import { parseCliTaskTitle } from "./Tasks"
 import { toolMeta } from "./trace-rows"
+import { Icons } from "../../../components/src/Icons"
 import { STATUS } from "../theme"
 import { FOCUS_RING, MOTION_FEEDBACK, loopValue } from "../../../components/src/kit/motion"
 import Avatar from "./Avatar"
 import ApprovalModePicker from "./ApprovalModePicker"
 import ContextMeter from "./ContextMeter"
 import ModelPicker from "./ModelPicker"
-import { Icons } from "../../../components/src/Icons"
 import MessageView, { WorkingStatus, type Actions } from "./Messages"
 
 export interface QueuedItem {
@@ -340,6 +340,10 @@ function Composer(props: {
   onSend: (text: string, mode?: "queue" | "steer") => void
   /** 「编辑消息」的回填草稿：nonce 变化时把正文放进输入框一次。 */
   draft?: () => { text: string; nonce: number } | null
+  /** 正在编辑已发送消息：提示条常驻，发送 = 原地更新该条（App 决定）。 */
+  editing?: () => boolean
+  /** 取消编辑（✕）：只退编辑态，输入框文字保留。 */
+  onCancelEdit?: () => void
   /** 任务在跑且输入框为空时，发送键变成停止（不再单独占一行）。 */
   runningTask?: () => RunningTask | null
   onStopTask?: (taskId: string) => void
@@ -407,6 +411,43 @@ function Composer(props: {
           "0 1px 2px rgba(0,0,0,.04), 0 12px 32px -14px rgba(0,0,0,.18)",
       }}
     >
+      {/* 编辑态提示条：发送会原地更新那条消息而不是新发一条；✕ 退出编辑。 */}
+      <If when={!!props.editing?.()}>
+        <View
+          style={{
+            marginBottom: 8,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 6,
+            borderRadius: 12,
+            backgroundColor: "#EEF2FF",
+            paddingHorizontal: 10,
+            paddingVertical: 6,
+          }}
+        >
+          <Icons name="pencil" size={13} color="#4F46E5" />
+          <Text style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: 16, color: "#4338CA" }}>
+            正在编辑已发送的消息；发送后原地更新，之后的回复会重新生成
+          </Text>
+          <Button
+            accessibilityLabel="取消编辑"
+            onPress={() => props.onCancelEdit?.()}
+            style={{
+              width: 22,
+              height: 22,
+              alignItems: "center",
+              justifyContent: "center",
+              borderRadius: 11,
+              backgroundColor: "transparent",
+              ...MOTION_FEEDBACK,
+            }}
+            hoverStyle={{ backgroundColor: "rgba(0,0,0,0.06)" }}
+            activeStyle={{ backgroundColor: "rgba(0,0,0,0.1)" }}
+          >
+            <Icons name="x" size={11} color="#4338CA" />
+          </Button>
+        </View>
+      </If>
       {/* 一次性提示（语音转写未接入等真实状态）。 */}
       <If when={!!notice()}>
         <View
@@ -540,6 +581,10 @@ export default function Chat(props: {
   onStopTask?: (taskId: string) => void
   /** 「编辑消息」的草稿（App 持有，回填到 Composer）。 */
   draft?: () => { text: string; nonce: number } | null
+  /** 正在编辑已发送消息（发送将原地更新而非新增）。 */
+  editing?: () => boolean
+  /** 取消编辑（输入框文字保留，下次发送走普通新消息）。 */
+  onCancelEdit?: () => void
 }) {
   const scroller = signal<{ scrollToEnd: (o?: { animated?: boolean }) => void } | null>(null)
   /** 底栏浮层（40pt 渐变 + 白区）实测高度：消息流底部按它留白，滚到底时最后一条正好停在渐变上沿。 */
@@ -1041,6 +1086,8 @@ export default function Chat(props: {
               enterToSend={props.enterToSend}
               onSend={props.onSend}
               draft={props.draft}
+              editing={props.editing}
+              onCancelEdit={props.onCancelEdit}
               runningTask={props.runningTask}
               onStopTask={props.onStopTask}
             />

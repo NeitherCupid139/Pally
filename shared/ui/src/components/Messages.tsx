@@ -695,85 +695,105 @@ function UserView(props: {
 }) {
   const reveal = createMetaReveal()
   const layout = () => messageRowLayout("user", windowSize().width)
+  // 编辑换文的脉冲：正文原地替换时整颗气泡轻沉一下再回弹（新内容随淡入出现）。
+  let seenEditedAt = props.m().editedAt ?? 0
+  const editSwapOpacity = createAnimatedValue(1)
+  const editSwapScale = createAnimatedValue(1)
+  effect(() => {
+    const at = props.m().editedAt
+    if (!at || at === seenEditedAt) return
+    seenEditedAt = at
+    if (reduceMotion()) return
+    void editSwapOpacity.keyframes([1, 0.25, 1], { duration: 380, easing: EASE_ARRIVAL })
+    void editSwapScale.keyframes([1, 0.965, 1], { duration: 380, easing: EASE_ARRIVAL })
+  })
   return (
+    // 外层列挂悬停（悬停范围含行下时间）；操作列与气泡垂直居中——时间移到
+    // 行外之后，行的交叉轴高度就是气泡本身，按钮不再贴顶（2026-11-15 人工报）。
     <View
       onMouseEnter={reveal.onMouseEnter}
       onMouseLeave={reveal.onMouseLeave}
-      style={{
-        width: "100%",
-        flexDirection: layout().rowDirection,
-        justifyContent: layout().rowJustify,
-        alignItems: "flex-start",
-      }}
+      style={{ width: "100%", gap: 2 }}
     >
-      <View style={{ maxWidth: layout().bubbleMaxWidth, minWidth: layout().bubbleMinWidth, flexShrink: 1, alignItems: "flex-end", gap: 2 }}>
-        {/* 相对包壳：贴纸骑在气泡右下角，是气泡的兄弟节点，不被气泡 overflow 裁切 */}
-        <View style={{ position: "relative", maxWidth: "100%", minWidth: 0, flexShrink: 1 }}>
-          {props.m().text && (
-            <View
-              style={{
-                maxWidth: "100%",
-                minWidth: 0,
-                flexShrink: 1,
-                overflow: "hidden",
-                borderRadius: 20,
-                borderTopRightRadius: 6,
-                backgroundColor: "#141414",
-                paddingHorizontal: 16,
-                paddingVertical: 10,
-              }}
-            >
-              <If when={props.m().mode === "steer"}>
-                <View
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 4,
-                    marginBottom: 4,
-                  }}
-                >
-                  <Icons name="zap" size={11} color="#F59E0B" />
-                  <Text style={{ fontSize: 11, fontWeight: "700", color: "#F59E0B", letterSpacing: 0.5 }}>
-                    引导
-                  </Text>
-                </View>
-              </If>
-              <Text
+      <View
+        style={{
+          width: "100%",
+          flexDirection: layout().rowDirection,
+          justifyContent: layout().rowJustify,
+          alignItems: "center",
+        }}
+      >
+        <View style={{ maxWidth: layout().bubbleMaxWidth, minWidth: layout().bubbleMinWidth, flexShrink: 1, alignItems: "flex-end" }}>
+          {/* 相对包壳：贴纸骑在气泡右下角，是气泡的兄弟节点，不被气泡 overflow 裁切 */}
+          <View style={{ position: "relative", maxWidth: "100%", minWidth: 0, flexShrink: 1 }}>
+            {props.m().text && (
+              <View
                 style={{
-                  fontSize: 15,
-                  lineHeight: 22.5,
-                  color: "#fff",
                   maxWidth: "100%",
                   minWidth: 0,
                   flexShrink: 1,
+                  overflow: "hidden",
+                  borderRadius: 20,
+                  borderTopRightRadius: 6,
+                  backgroundColor: "#141414",
+                  paddingHorizontal: 16,
+                  paddingVertical: 10,
+                  opacity: editSwapOpacity,
+                  transform: [{ scale: editSwapScale }],
                 }}
               >
-                {props.m().text}
-              </Text>
-            </View>
-          )}
-          <MessageSticker
-            sticker={() => props.m().sticker}
-            onRemove={() => props.a.stick(props.m().id, null)}
+                <If when={props.m().mode === "steer"}>
+                  <View
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 4,
+                      marginBottom: 4,
+                    }}
+                  >
+                    <Icons name="zap" size={11} color="#F59E0B" />
+                    <Text style={{ fontSize: 11, fontWeight: "700", color: "#F59E0B", letterSpacing: 0.5 }}>
+                      引导
+                    </Text>
+                  </View>
+                </If>
+                <Text
+                  style={{
+                    fontSize: 15,
+                    lineHeight: 22.5,
+                    color: "#fff",
+                    maxWidth: "100%",
+                    minWidth: 0,
+                    flexShrink: 1,
+                  }}
+                >
+                  {props.m().text}
+                </Text>
+              </View>
+            )}
+            <MessageSticker
+              sticker={() => props.m().sticker}
+              onRemove={() => props.a.stick(props.m().id, null)}
+            />
+          </View>
+        </View>
+        <View style={{ flexShrink: 0, alignItems: layout().toolsAlign, paddingRight: 4 }}>
+          <MsgMeta
+            text={() => props.m().text}
+            opacity={reveal.opacity}
+            onEdit={() => props.a.edit(props.m().id, props.m().text)}
+            align={layout().metaAlign}
+            compact={() => layout().compact}
+            size={() => layout().buttonSize}
           />
         </View>
-        {/* 助理贴上的贴纸仍可点 / 拖撕下；时间留在正文列下方。 */}
-        <MsgTime
-          at={() => props.m().sentAt}
-          opacity={reveal.opacity}
-          align={layout().metaAlign}
-        />
       </View>
-      <View style={{ flexShrink: 0, alignItems: layout().toolsAlign, paddingRight: 4 }}>
-        <MsgMeta
-          text={() => props.m().text}
-          opacity={reveal.opacity}
-          onEdit={() => props.a.edit(props.m().id, props.m().text)}
-          align={layout().metaAlign}
-          compact={() => layout().compact}
-          size={() => layout().buttonSize}
-        />
-      </View>
+      {/* 助理贴上的贴纸仍可点 / 拖撕下；时间留在整行下方（不参与按钮的垂直居中配重）。 */}
+      <MsgTime
+        at={() => props.m().sentAt}
+        opacity={reveal.opacity}
+        align={layout().metaAlign}
+      />
     </View>
   )
 }
@@ -839,19 +859,24 @@ function BotView(props: {
   const pickFlight = signal<StickerPick | null>(null)
   return (
     <View style={{ width: "100%", minWidth: 0, alignItems: "flex-start", gap: 6 }}>
+    {/* 悬停挂在外层列（范围含行下时间）；操作列与气泡垂直居中——时间移到
+        行外之后，行的交叉轴高度就是气泡本身，按钮不再贴顶（2026-11-15 人工报）。 */}
     <View
       onMouseEnter={reveal.onMouseEnter}
       onMouseLeave={reveal.onMouseLeave}
-      style={{
-        width: "100%",
-        flexDirection: layout().rowDirection,
-        justifyContent: layout().rowJustify,
-        alignItems: "flex-start",
-      }}
+      style={{ width: "100%", gap: 2 }}
     >
-      <View style={{ maxWidth: layout().bubbleMaxWidth, minWidth: layout().bubbleMinWidth, flexShrink: 1, alignItems: "flex-start", gap: 2 }}>
-        {/* 相对包壳：贴纸骑在气泡右下角，是气泡的兄弟节点，不被气泡 overflow 裁切 */}
-        <View style={{ position: "relative", width: "100%", maxWidth: "100%", minWidth: 0, flexShrink: 1 }}>
+      <View
+        style={{
+          width: "100%",
+          flexDirection: layout().rowDirection,
+          justifyContent: layout().rowJustify,
+          alignItems: "center",
+        }}
+      >
+        <View style={{ maxWidth: layout().bubbleMaxWidth, minWidth: layout().bubbleMinWidth, flexShrink: 1, alignItems: "flex-start" }}>
+          {/* 相对包壳：贴纸骑在气泡右下角，是气泡的兄弟节点，不被气泡 overflow 裁切 */}
+          <View style={{ position: "relative", width: "100%", maxWidth: "100%", minWidth: 0, flexShrink: 1 }}>
           <View
             style={{
               // 宽度必须由父列给定：Markdown TextView 没有固有宽度，只给
@@ -897,31 +922,32 @@ function BotView(props: {
             pick={pickFlight}
           />
         </View>
-        <MsgTime
-          at={() => props.m().sentAt}
-          opacity={reveal.opacity}
-          align={layout().metaAlign}
-        />
       </View>
-      <View style={{ flexShrink: 0, alignItems: layout().toolsAlign, paddingLeft: 4 }}>
-        {/* 贴纸与复制放在独立侧栏；用户消息的操作方向与此处镜像。 */}
-        <MsgMeta
-          text={() => props.m().text}
-          opacity={reveal.opacity}
-          onStick={(emoji, origin) => {
-            // 再点同一颗 = 撕下：不飞，直接交给 stick(null)。
-            if (props.m().sticker?.e === emoji) {
-              props.a.stick(props.m().id, null)
-              return
-            }
-            pickFlight.set(origin ?? null)
-            props.a.stick(props.m().id, emoji)
-          }}
-          align={layout().metaAlign}
-          compact={() => layout().compact}
-          size={() => layout().buttonSize}
-        />
+        <View style={{ flexShrink: 0, alignItems: layout().toolsAlign, paddingLeft: 4 }}>
+          {/* 贴纸与复制放在独立侧栏；用户消息的操作方向与此处镜像。 */}
+          <MsgMeta
+            text={() => props.m().text}
+            opacity={reveal.opacity}
+            onStick={(emoji, origin) => {
+              // 再点同一颗 = 撕下：不飞，直接交给 stick(null)。
+              if (props.m().sticker?.e === emoji) {
+                props.a.stick(props.m().id, null)
+                return
+              }
+              pickFlight.set(origin ?? null)
+              props.a.stick(props.m().id, emoji)
+            }}
+            align={layout().metaAlign}
+            compact={() => layout().compact}
+            size={() => layout().buttonSize}
+          />
+        </View>
       </View>
+      <MsgTime
+        at={() => props.m().sentAt}
+        opacity={reveal.opacity}
+        align={layout().metaAlign}
+      />
     </View>
     <A2UISurfacesForMessage
       botId={props.bot.id}

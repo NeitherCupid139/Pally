@@ -33,6 +33,9 @@ export interface ChatStreamReceipt {
   sourceMessageId: string
   streamId: string
   afterSeq: number
+  /** 触发本流的 user 行 seq（feed 游标；壳回填到本地用户消息，编辑重发以此为锚）。
+   *  幂等重放与 renderer follow-up 回执不带它。 */
+  userMessageSeq?: number
 }
 export interface ChatStreamStarted { requestId: string; receipt: ChatStreamReceipt }
 export interface ChatStreamStartFailed { requestId: string; safeError: { code: string; message: string; retryable?: boolean } }
@@ -321,10 +324,11 @@ export function validateRendererEvent(raw: unknown): RendererToAgentEnvelope {
 
 function validateReceipt(raw: unknown): ChatStreamReceipt {
   if (!isRecord(raw)) fail("Stream receipt must be an object", "")
-  exactKeys(raw, ["botId", "taskId", "sessionId", "sourceMessageId", "streamId", "afterSeq"], "")
+  exactKeys(raw, ["botId", "taskId", "sessionId", "sourceMessageId", "streamId", "afterSeq", "userMessageSeq"], "")
   for (const key of ["botId", "taskId", "sessionId", "sourceMessageId", "streamId"]) requireString(raw[key], `/${key}`)
   if (raw.taskId !== raw.sessionId) fail("taskId and sessionId must match", "/sessionId")
   if (!Number.isInteger(raw.afterSeq) || Number(raw.afterSeq) < 0) fail("afterSeq must be a non-negative integer", "/afterSeq")
+  if (raw.userMessageSeq !== undefined && (!Number.isInteger(raw.userMessageSeq) || Number(raw.userMessageSeq) <= 0)) fail("userMessageSeq must be a positive integer", "/userMessageSeq")
   return raw as unknown as ChatStreamReceipt
 }
 export function validateChatStreamReceipt(raw: unknown): ChatStreamReceipt { return validateReceipt(raw) }

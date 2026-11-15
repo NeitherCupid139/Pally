@@ -318,7 +318,8 @@ CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息�
 新任务首轮成功后 CLI 用模型生成 ≤20 字摘要名（保留 `bot:<id>:` 前缀），失败保留 prompt 前 40 字。
 派发体与 `chat.send` 共用（`runtime::chat::dispatch_chat`）；本端点不带通知通道 = 回复直接进 `tasks.result` 的旧路径（iOS 继续走这里）。
 
-`POST /v1/chat/send`（需鉴权）——聊天入口（ADR-0040）。请求 `{meta, prompt, bot_id?, title?, model_profile?, project?}`。前台 Agent 直接回答；生产路径不自动派发后台任务（派发由模型调 `task_send` 异步发生），离线 faux 保留确定性直派。响应 `{reply: ChatMessageView[], task: TaskView | null, continued}`——`task` 仅确定性直派时非空，生产派发请查 `task.list`；A2UI 流式变体 `/v1/chat/send/stream` 的回执 owner 生产绑 `chat:<bot>` 伪任务（离线直派绑真任务）。
+`POST /v1/chat/send`（需鉴权）——聊天入口（ADR-0040）。请求 `{meta, prompt, bot_id?, title?, model_profile?, project?, edit_seq?}`。前台 Agent 直接回答；生产路径不自动派发后台任务（派发由模型调 `task_send` 异步发生），离线 faux 保留确定性直派。响应 `{reply: ChatMessageView[], task: TaskView | null, continued}`——`task` 仅确定性直派时非空，生产派发请查 `task.list`；A2UI 流式变体 `/v1/chat/send/stream` 的回执 owner 生产绑 `chat:<bot>` 伪任务（离线直派绑真任务）。
+**编辑重发**（v4 内加法）：`edit_seq` 非空 = 不插新 user 行，原地更新该 feed 行正文并以它为锚重跑回合（行必须存在、属该助理且 role=user，否则报错）；行不删（A2UI 多表外键引用 assistant 行），「其后回复不再进上下文」由 turn 的 `upto` 语义达成。流式回执随之带 `userMessageSeq`（触发本流的 user 行 seq；幂等重放与 renderer follow-up 回执不带）。壳据此把旧气泡原地换成新正文（其后本地回复收起、回复重新生成），不再追加重复消息。
 消息双写：后台任务（同 `task.chat` 的归类 / 排队 / 审批语义）+ 前台 Chat Agent（Steering：期间再来的用户消息会取消在途回合重跑）。
 响应 `{reply: [ChatMessageView], task, continued}`——`reply` 是前台**当场**给出的回复行，可能为空
 （服务端至多等 8s；调用方读超时应给足余量，桌面桥用 20s）；超时的回复稍后经 `chat.messages` 到达。

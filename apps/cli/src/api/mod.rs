@@ -153,6 +153,10 @@ pub struct ChatSend {
     /// 归属项目（新建任务时钉扎；缺省 = 按工作目录归属，ADR-0034）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
+    /// 编辑重发：非空 = 原地更新该 user 行（feed seq）正文并以它为锚重跑
+    /// 回合，不新增消息行；缺省 = 新发一条。行不存在 / 不属于该助理时报错。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edit_seq: Option<i64>,
 }
 
 /// `chat.send` 的响应。`reply` 是前台**当场**给出的回复行（可能为空——回合

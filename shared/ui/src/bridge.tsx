@@ -774,8 +774,8 @@ export type SettingsOp =
   | "im.messages"
   | "im.send"
   | "im.scan.start"
-  | "im.scan.verify"
   | "im.scan.poll"
+  | "im.scan.verify"
   | "im.scan.cancel"
 
 /** 与 CLI `DeviceView`/`FederationRuleView` 对齐的最小权限中心视图。 */
@@ -1622,8 +1622,9 @@ export function openExternal(url: string) {
   bridgeCommand("openExternal", { url })
 }
 
-/** 发一条命令给宿主（未连宿主时 no-op，无宿主环境里全部安全空转）。 */
-export function startChatStream(args: { requestId: string; prompt: string; botId: string; modelProfile?: string | null }) {
+/** 发一条命令给宿主（未连宿主时 no-op，无宿主环境里全部安全空转）。
+ *  `editSeq` 非空 = 编辑重发：CLI 原地更新该 feed 行并以它为锚重跑回合。 */
+export function startChatStream(args: { requestId: string; prompt: string; botId: string; modelProfile?: string | null; editSeq?: number }) {
   if (!args.requestId || !args.prompt || !args.botId) throw new A2UIProtocolError("chatSendStream requires requestId, prompt, and botId")
   bridgeCommand("chatSendStream", args)
 }

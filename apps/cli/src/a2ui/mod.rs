@@ -103,6 +103,11 @@ pub struct ChatStreamStartReceipt {
     pub source_message_id: String,
     pub stream_id: String,
     pub after_seq: u64,
+    /// 触发本流的 user 行 seq：壳用它把本地用户消息与 feed 行对上（编辑重发
+    /// 以该行 seq 为锚）。仅即时启动回执携带；幂等重放与 renderer follow-up
+    /// 回执为 None（壳已有该行，无需重放）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_message_seq: Option<i64>,
 }
 
 impl ChatStreamStartReceipt {
@@ -383,6 +388,7 @@ impl ChatStreamContext {
             source_message_id: self.source_message_id.clone(),
             stream_id: self.stream_id.clone(),
             after_seq: 0,
+            user_message_seq: None,
         }
     }
 

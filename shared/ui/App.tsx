@@ -399,7 +399,8 @@ export function App(): JSX.Element {
     return { ...m, sticker }
   }
   const actions: Actions = {
-    edit: (_msgId, text) => {
+    edit: (msgId, text) => {
+      editingMessageId.set(msgId)
       composerDraft.set({ text, nonce: Date.now() })
     },
     // 失败任务重试：按原 prompt 给该助理重发一次（走同一条发送 → 建任务链路）。
@@ -430,6 +431,13 @@ export function App(): JSX.Element {
   })
   /** 「编辑消息」的草稿：nonce 变化即触发输入框回填一次（同一文本可重复编辑）。 */
   const composerDraft = signal<{ text: string; nonce: number } | null>(null)
+  /** 正在编辑的用户消息 id：发送时原地更新该条并重跑回合，不再追加重复消息。 */
+  const editingMessageId = signal<string | null>(null)
+  // 切换助理即退出编辑态：编辑的是原助理的消息，换人后继续编辑容易发错对象。
+  effect(() => {
+    void activeId()
+    editingMessageId.set(null)
+  })
 
   const sendTo = (botId: string, text: string, mode: "queue" | "steer" = "queue") => {
     const msgId = uid()
@@ -460,7 +468,47 @@ export function App(): JSX.Element {
       push(botId, { id: uid(), kind: "system", text: `发送失败：${error instanceof Error ? error.message : "连接不可用"}` })
     }
   }
-  const send = (text: string, mode: "queue" | "steer" = "queue") => sendTo(activeId(), text, mode)
+  const send = (text: string, mode: "queue" | "steer" = "queue") => {
+    const editingId = editingMessageId()
+    editingMessageId.set(null)
+    if (editingId) {
+      editAndResend(editingId, text)
+      return
+    }
+    sendTo(activeId(), text, mode)
+  }
+
+  /** 编辑重发：被编辑的消息原地更新为新正文（其后本地消息一并收起，重答从
+   *  这里开始——CLI 同口径以该行 seq 为锚重跑回合），不追加重复消息。
+   *  没有 feed 游标的消息（升级前的旧会话）退回普通发送。 */
+  const editAndResend = (msgId: string, text: string) => {
+    const owner = bots().find((b) => b.messages.some((m) => m.id === msgId))
+    const target = owner?.messages.find((m) => m.id === msgId)
+    if (!owner || !target || target.kind !== "user" || !target.feedSeq) {
+      sendTo(activeId(), text, "queue")
+      return
+    }
+    const botId = owner.id
+    const idx = owner.messages.findIndex((m) => m.id === msgId)
+    update(botId, (b) => ({
+      ...b,
+      messages: b.messages
+        .slice(0, idx + 1)
+        .map((m) => (m.id === msgId && m.kind === "user" ? { ...m, text, editedAt: Date.now() } : m)),
+      time: clock(),
+    }))
+    // 排队条沿用既有消息 id，流完成 / 失败时按 id 消掉（与普通发送同口径）。
+    queuedMessages.update((q) => [...q, { id: msgId, botId, text, mode: "queue", status: "queued" }])
+    const requestId = createBridgeRequestId()
+    streamStartRequests.set(requestId, { botId, userMessageId: msgId, text })
+    try {
+      startChatStream({ requestId, prompt: text, botId, modelProfile: owner.model ?? null, editSeq: target.feedSeq })
+    } catch (error) {
+      streamStartRequests.delete(requestId)
+      queuedMessages.update((items) => items.filter((item) => item.id !== msgId))
+      push(botId, { id: uid(), kind: "system", text: `发送失败：${error instanceof Error ? error.message : "连接不可用"}` })
+    }
+  }
 
   const steerQueueItem = (id: string) => {
     let targetTaskId: string | undefined
@@ -599,6 +647,12 @@ export function App(): JSX.Element {
       }
       streamBindings.set(receipt.streamId, { receipt, userMessageId: pending.userMessageId })
       streamBindingsVersion.update((version) => version + 1)
+      // user 行 seq 回填到本地消息：之后「编辑」才有 CLI feed 锚（旧消息没有）。
+      if (Number.isFinite(receipt.userMessageSeq)) {
+        patch(pending.botId, pending.userMessageId, (m) =>
+          m.kind === "user" && !m.feedSeq ? { ...m, feedSeq: receipt.userMessageSeq } : m,
+        )
+      }
       upsertStreamMessage(receipt.botId, receipt.taskId, receipt.sourceMessageId, "", receipt.streamId, false)
     }
   })
@@ -1374,6 +1428,8 @@ export function App(): JSX.Element {
           }}
           onStopTask={(taskId) => bridgeCommand("cancelTask", { taskId })}
           draft={composerDraft}
+          editing={() => !!editingMessageId()}
+          onCancelEdit={() => editingMessageId.set(null)}
         />
       </If>
 

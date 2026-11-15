@@ -314,7 +314,7 @@ export interface TaskChatResult {
   continued: boolean
   task: TaskView
 }
-/** chat.send —— 双 Agent 聊天入口（ADR-0033）：消息双写后台任务与前台 Chat Agent */
+/** chat.send —— 双 Agent 聊天入口（ADR-0040）：前台 Chat Agent 直接回答 */
 export interface ChatSend {
   schema_version: 4
   idempotency_key?: string
@@ -326,6 +326,8 @@ export interface ChatSend {
   model_profile?: string
   /** 归属项目（id / 名字）；省略即按工作目录归属，ADR-0034 */
   project?: string
+  /** 编辑重发：非空 = 原地更新该 feed user 行（seq）正文并以它为锚重跑回合；省略 = 新发一条 */
+  edit_seq?: number
 }
 /** 对话 feed 的一行（seq 单调递增，客户端按游标增量拉取并去重） */
 export interface ChatMessageView {

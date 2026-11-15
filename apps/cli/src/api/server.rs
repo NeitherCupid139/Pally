@@ -356,8 +356,8 @@ impl Server {
             .route("/v1/im/messages", post(im_messages))
             .route("/v1/im/send", post(im_send))
             .route("/v1/im/scan/start", post(im_scan_start))
-            .route("/v1/im/scan/verify", post(im_scan_verify))
             .route("/v1/im/scan/poll", post(im_scan_poll))
+            .route("/v1/im/scan/verify", post(im_scan_verify))
             .route("/v1/im/scan/cancel", post(im_scan_cancel))
             .route("/v1/project/list", get(project_list))
             .route("/v1/project/show", get(project_show))
@@ -1455,6 +1455,7 @@ async fn task_chat(
             title: req.title.as_deref(),
             model_profile: req.model_profile.as_deref(),
             project: req.project.as_deref(),
+            edit_seq: None,
         },
         st.offline,
     )
@@ -1484,6 +1485,7 @@ async fn chat_send_handler(
             title: req.title.as_deref(),
             model_profile: req.model_profile.as_deref(),
             project: req.project.as_deref(),
+            edit_seq: req.edit_seq,
         },
         st.offline,
     )
@@ -1512,6 +1514,8 @@ fn a2ui_receipt_from_record(
         source_message_id: record.source_message_id(),
         stream_id: record.stream_id.clone(),
         after_seq: 0,
+        // 幂等重放路径：user 行 seq 不在流记录里，壳侧已有该行无需重放。
+        user_message_seq: None,
     }
 }
 
@@ -1708,6 +1712,7 @@ async fn chat_send_stream_handler(
                     title: chat.title.as_deref(),
                     model_profile: chat.model_profile.as_deref(),
                     project: chat.project.as_deref(),
+                    edit_seq: chat.edit_seq,
                 },
                 st.offline,
                 &request_id,
@@ -1716,7 +1721,8 @@ async fn chat_send_stream_handler(
             .await;
             let receipt = match result {
                 Ok(receipt) => receipt,
-                Err(_) => {
+                Err(error) => {
+                    tracing::error!(target: "pally::api", bot = %bot_id, request = %request_id, "chat stream 启动失败：{error}");
                     let store = st.runtime.store.clone();
                     let failed_bot = bot_id.clone();
                     let failed_request_id = request_id.clone();
@@ -4354,6 +4360,7 @@ async fn connector_health_sync(
 // IM（飞书 / 钉钉）：真实授权、会话与消息收发。请求体里的 `provider` 缺省
 // feishu（旧客户端零改动）；未知 provider 一律 400 如实拒绝。
 // ---------------------------------------------------------------------------
+
 #[derive(Debug, Deserialize, Default)]
 struct ImProviderBody {
     #[serde(default)]
@@ -4385,11 +4392,10 @@ fn im_provider(raw: Option<&str>) -> std::result::Result<crate::im::Provider, Ap
     })
 }
 
-
 #[derive(Debug, Deserialize)]
+struct ImConnectBody {
     #[serde(default)]
     provider: Option<String>,
-struct ImConnectBody {
     app_id: String,
     app_secret: String,
     #[serde(default)]
@@ -4397,26 +4403,26 @@ struct ImConnectBody {
 }
 
 #[derive(Debug, Deserialize, Default)]
+struct ImPageBody {
     #[serde(default)]
     provider: Option<String>,
-struct ImPageBody {
     #[serde(default)]
     page_token: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
+struct ImMessagesBody {
     #[serde(default)]
     provider: Option<String>,
-struct ImMessagesBody {
     chat_id: String,
     #[serde(default)]
     page_token: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
+struct ImSendBody {
     #[serde(default)]
     provider: Option<String>,
-struct ImSendBody {
     chat_id: String,
     text: String,
 }
@@ -4592,10 +4598,10 @@ fn im_scan_value(phase: crate::im::ScanPhase) -> serde_json::Value {
             "phase": "qr_ready",
             "qr_url": qr_url,
             "expire_in_secs": expire_in_secs,
+        }),
         ScanPhase::NeedVerifyCode { qr_url } => serde_json::json!({
             "phase": "need_verifycode",
             "qr_url": qr_url,
-        }),
         }),
         ScanPhase::Connected => serde_json::json!({ "phase": "connected" }),
         ScanPhase::Failed { message } => {
@@ -4669,6 +4675,7 @@ async fn im_scan_cancel(
     })?;
     api_ok(serde_json::json!({ "cancelled": true }))
 }
+
 /// 回填扫码验证码（微信 need_verifycode）：塞进扫码会话的回填槽，
 /// 后台登录任务在下一次 get_qrcode_status 轮询时带上。
 async fn im_scan_verify(
@@ -4694,7 +4701,6 @@ async fn im_scan_verify(
     })?;
     api_ok(serde_json::json!({ "submitted": true }))
 }
-
 
 async fn connector_connect(
     _auth: Authed,
@@ -5785,7 +5791,7 @@ export interface TaskChatResult {
   continued: boolean
   task: TaskView
 }
-/** chat.send —— 双 Agent 聊天入口（ADR-0033）：消息双写后台任务与前台 Chat Agent */
+/** chat.send —— 双 Agent 聊天入口（ADR-0040）：前台 Chat Agent 直接回答 */
 export interface ChatSend {
   schema_version: 2
   idempotency_key?: string
@@ -5797,6 +5803,8 @@ export interface ChatSend {
   model_profile?: string
   /** 归属项目（id / 名字）；省略即按工作目录归属，ADR-0034 */
   project?: string
+  /** 编辑重发：非空 = 原地更新该 feed user 行（seq）正文并以它为锚重跑回合；省略 = 新发一条 */
+  edit_seq?: number
 }
 /** 对话 feed 的一行（seq 单调递增，客户端按游标增量拉取并去重） */
 export interface ChatMessageView {

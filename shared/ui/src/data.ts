@@ -204,6 +204,11 @@ type MessageBody = {
   kind: "user"
   text: string
   mode?: "queue" | "steer"
+  /** 编辑重发的锚：该消息在 CLI 对话 feed 里的 user 行 seq（随流启动回执
+   *  回填）。没有它（升级前的旧消息）编辑退回普通发送。 */
+  feedSeq?: number
+  /** 原地编辑的时点：非空 = 气泡播一次换文脉冲并视为已编辑。 */
+  editedAt?: number
 } | {
   id: string
   kind: "bot"
