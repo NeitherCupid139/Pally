@@ -1030,3 +1030,82 @@ async fn collaboration_stale_preview_is_a_non_retryable_409() {
     assert_eq!(response["error"]["retryable"], false);
     assert_eq!(response["schema_version"], 4);
 }
+
+/// A2UI 聊天流 SSE 契约：帧事件名固定为 `chat.stream.frame`，`id:` 必须是
+/// `{streamId}:{seq}` 且与帧自己的 `streamId` / `seq` 一致 —— 消费方（桌面桥）
+/// 靠它把帧绑定到 start receipt（apps/desktop/src/bridge.rs 的上下文校验）。
+#[tokio::test(flavor = "multi_thread")]
+async fn chat_stream_sse_ids_bind_frames_to_their_stream() {
+    let (rt, addr, _tmp) = serve_with(true).await;
+    let token = rt.instance_token.clone();
+
+    let request = serde_json::json!({
+        "requestId": "contract-sse-1",
+        "chat": {
+            "schema_version": 2,
+            "client": "contract-test",
+            "prompt": "给我一句问候"
+        }
+    });
+    let (status, v) = http(
+        &addr,
+        "POST",
+        "/v1/chat/send/stream",
+        &token,
+        Some(&request),
+        false,
+    )
+    .await;
+    assert_eq!(status, 200, "{v}");
+    let stream_id = v["data"]["streamId"]
+        .as_str()
+        .expect("回执带 streamId")
+        .to_string();
+
+    // 流在 terminal 帧后由服务端收尾；离线 faux 回合很快，text() 会等到收尾。
+    let url = format!("http://{addr}/v1/chat/streams/{stream_id}?after_seq=0");
+    let resp = reqwest::Client::new()
+        .get(&url)
+        .header("x-pally-token", &token)
+        .send()
+        .await
+        .expect("sse 响应");
+    assert_eq!(resp.status().as_u16(), 200);
+    let text = resp.text().await.expect("sse 文本");
+
+    let mut frame_count = 0;
+    let mut seen_terminal = false;
+    for block in text.split("\n\n") {
+        let lines: Vec<&str> = block.lines().collect();
+        let (id, event, data) = match (
+            lines.iter().find_map(|l| l.strip_prefix("id: ")),
+            lines.iter().find_map(|l| l.strip_prefix("event: ")),
+            lines.iter().find_map(|l| l.strip_prefix("data: ")),
+        ) {
+            (Some(id), Some(event), Some(data)) => (id, event, data),
+            _ => continue,
+        };
+        assert_eq!(event, "chat.stream.frame", "事件名固定：{block}");
+        let frame: serde_json::Value = serde_json::from_str(data).expect("帧是 JSON");
+        let frame_seq = frame["seq"].as_u64().expect("帧带 seq");
+        assert_eq!(
+            id,
+            &format!(
+                "{}:{frame_seq}",
+                frame["streamId"].as_str().expect("帧带 streamId")
+            ),
+            "SSE id 必须绑定到流与序号：{block}"
+        );
+        assert_eq!(
+            frame["streamId"],
+            stream_id.as_str(),
+            "帧的 streamId 必须与回执一致"
+        );
+        if frame["type"] == "complete" || frame["type"] == "error" {
+            seen_terminal = true;
+        }
+        frame_count += 1;
+    }
+    assert!(frame_count > 0, "流里至少应有一帧：{text}");
+    assert!(seen_terminal, "流应以 complete/error 终结：{text}");
+}
