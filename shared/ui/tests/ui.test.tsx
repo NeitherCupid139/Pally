@@ -23,7 +23,9 @@ import { summarizeUsageDaily } from "../src/components/Sidebar"
 import { messageRowLayout } from "../src/message-layout"
 
 const ENTRY = new URL("../App.tsx", import.meta.url).pathname
-const HOME_MARK = "等待处理"
+/** 主界面就绪标记 = 左栏那枚加号（两种形态都有）：桌面首屏是助理列表（2026-11-15
+ *  起不再自动进负一屏，看板只在按钮 / ⌘K 之后出现），移动端首屏落在负一屏。 */
+const HOME_MARK = "新建助理或群组"
 
 test("消息气泡双向镜像、长正文限宽且窄屏工具区紧凑", () => {
   const user = messageRowLayout("user", 360)
