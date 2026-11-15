@@ -366,7 +366,7 @@ export function App(): JSX.Element {
   const push = (id: string, msg: Message) => {
     // 新行的入场动画走气泡自己的原生 enterMotion（Messages.tsx）；这里不再配
     // 全局 LayoutAnimation——它会补间整个窗口的布局（消息越长补的行越多），
-    // 且把补间窗口内的其他布局变化（composer 高度 / 排队条）卷进同一个 spring，
+    // 且把补间窗口内的其他布局变化（composer 高度）卷进同一个 spring，
     // 是长会话掉帧的主要来源（COMPAT C-60）。
     update(id, (b) => ({
       ...b,
@@ -404,7 +404,7 @@ export function App(): JSX.Element {
       composerDraft.set({ text, nonce: Date.now() })
     },
     // 失败任务重试：按原 prompt 给该助理重发一次（走同一条发送 → 建任务链路）。
-    retry: (botId, text) => sendTo(botId, text, "queue"),
+    retry: (botId, text) => sendTo(botId, text),
     // 贴贴纸：按消息 id 全局找一次（消息只属于一个 bot），改完随 bots 持久化。
     stick: (msgId, emoji, by = "me") => {
       bots.update((bs) =>
@@ -439,24 +439,25 @@ export function App(): JSX.Element {
     editingMessageId.set(null)
   })
 
-  const sendTo = (botId: string, text: string, mode: "queue" | "steer" = "queue") => {
+  /** 发送即直发：任务在跑时新内容由 CLI 评估——直接并入当前任务还是等完成
+   *  再做（2026-11-15 人工指示，UI 不再有队列 / 引导模式）。queuedMessages
+   *  只承担流回执 ↔ 消息的绑定与停止键，不再是「排队」语义。 */
+  const sendTo = (botId: string, text: string) => {
     const msgId = uid()
-    push(botId, { id: msgId, kind: "user", text, mode })
-    // 排队消息呈现在输入框上方
+    push(botId, { id: msgId, kind: "user", text })
     queuedMessages.update((q) => [
       ...q,
       {
         id: msgId,
         botId,
         text,
-        mode,
         status: "queued",
       },
     ])
     // 双 Agent 聊天闭环（ADR-0033）：消息双写后台任务与前台 Chat Agent——
     // 前台立刻回应（随 chatMessages 事件回填），后台按 Queue 排队、由前台
-    // 决定何时捞成 steering。插话改道不再靠 UI 的 mode 开关（保留只为排队条展示）。
-    // 该助理绑定了自己的模型就一并带上（创建时钉扎；缺省 = 全局默认）。
+    // 决定何时捞成 steering。该助理绑定了自己的模型就一并带上（创建时钉扎；
+    // 缺省 = 全局默认）。
     const bot = bots().find((b) => b.id === botId)
     const requestId = createBridgeRequestId()
     streamStartRequests.set(requestId, { botId, userMessageId: msgId, text })
@@ -468,14 +469,14 @@ export function App(): JSX.Element {
       push(botId, { id: uid(), kind: "system", text: `发送失败：${error instanceof Error ? error.message : "连接不可用"}` })
     }
   }
-  const send = (text: string, mode: "queue" | "steer" = "queue") => {
+  const send = (text: string) => {
     const editingId = editingMessageId()
     editingMessageId.set(null)
     if (editingId) {
       editAndResend(editingId, text)
       return
     }
-    sendTo(activeId(), text, mode)
+    sendTo(activeId(), text)
   }
 
   /** 编辑重发：被编辑的消息原地更新为新正文（其后本地消息一并收起，重答从
@@ -485,7 +486,7 @@ export function App(): JSX.Element {
     const owner = bots().find((b) => b.messages.some((m) => m.id === msgId))
     const target = owner?.messages.find((m) => m.id === msgId)
     if (!owner || !target || target.kind !== "user" || !target.feedSeq) {
-      sendTo(activeId(), text, "queue")
+      sendTo(activeId(), text)
       return
     }
     const botId = owner.id
@@ -497,8 +498,8 @@ export function App(): JSX.Element {
         .map((m) => (m.id === msgId && m.kind === "user" ? { ...m, text, editedAt: Date.now() } : m)),
       time: clock(),
     }))
-    // 排队条沿用既有消息 id，流完成 / 失败时按 id 消掉（与普通发送同口径）。
-    queuedMessages.update((q) => [...q, { id: msgId, botId, text, mode: "queue", status: "queued" }])
+    // 沿用既有消息 id，流完成 / 失败时按 id 消掉（与普通发送同口径）。
+    queuedMessages.update((q) => [...q, { id: msgId, botId, text, status: "queued" }])
     const requestId = createBridgeRequestId()
     streamStartRequests.set(requestId, { botId, userMessageId: msgId, text })
     try {
@@ -510,54 +511,7 @@ export function App(): JSX.Element {
     }
   }
 
-  const steerQueueItem = (id: string) => {
-    let targetTaskId: string | undefined
-    queuedMessages.update((q) =>
-      q.map((item) => {
-        if (item.id === id) {
-          targetTaskId = item.taskId
-          return { ...item, mode: "steer" as const }
-        }
-        return item
-      }),
-    )
-    patch(activeId(), id, (m) => (m.kind === "user" ? { ...m, mode: "steer" } : m))
-    if (targetTaskId) {
-      bridgeCommand("steerTask", { taskId: targetTaskId })
-    }
-  }
-
-  const deleteQueueItem = (id: string) => {
-    let targetTaskId: string | undefined
-    let targetText = ""
-    queuedMessages.update((q) =>
-      q.filter((item) => {
-        if (item.id === id) {
-          targetTaskId = item.taskId
-          targetText = item.text
-          return false
-        }
-        return true
-      }),
-    )
-    update(activeId(), (b) => ({
-      ...b,
-      messages: b.messages.filter((m) => m.id !== id),
-    }))
-    if (!targetTaskId) {
-      const match = liveTasks().find(
-        (t) =>
-          t.title.includes(targetText) &&
-          (t.state === "queued" || t.state === "running"),
-      )
-      if (match) targetTaskId = match.id
-    }
-    if (targetTaskId) {
-      bridgeCommand("cancelTask", { taskId: targetTaskId })
-    }
-  }
-
-  // 任务状态联动（排队条 / 审批卡去重）。任务结果**不再**由这里回填——
+  // 任务状态联动（发送条目绑定 / 审批卡去重）。任务结果**不再**由这里回填——
   // 双 Agent 模式（ADR-0033）下回复经前台 Chat Agent 的对话 feed 进会话。
   const handledTaskIds = new Set<string>()
   /** 已推进会话的审批卡（按审批 id 去重；同一任务再次停在闸门会有新 id）。 */
@@ -829,25 +783,22 @@ export function App(): JSX.Element {
         const parsed = parseCliTaskTitle(t.title)
         const botId = parsed.botId
         if (!botId) continue
-        const isSteer = parsed.steer
         const promptText = parsed.text
 
         if (t.state === "running" || t.state === "queued") {
-          // 关联排队项的状态和 taskId（仅在有变化时更新）
+          // 关联发送条目的状态和 taskId（仅在有变化时更新）
           const updated = queueItems.map((item) => {
             if (
               item.botId === botId &&
               (!item.taskId || item.taskId === t.id) &&
               item.text === promptText
             ) {
-              const newMode = isSteer ? "steer" : item.mode
-              if (item.taskId !== t.id || item.status !== t.state || item.mode !== newMode) {
+              if (item.taskId !== t.id || item.status !== t.state) {
                 queueChanged = true
                 return {
                   ...item,
                   taskId: t.id,
                   status: t.state as "queued" | "running",
-                  mode: newMode,
                 }
               }
             }
@@ -1412,14 +1363,6 @@ export function App(): JSX.Element {
           onSend={send}
           onSidePanel={() => toggleSidePanel()}
           sideOpen={() => sideOpen()}
-          queue={() => {
-            const list = queuedMessages().filter((q) => !q.botId || q.botId === bot()?.id)
-            // 第一条消息是当前正在执行的消息，不在队列栏中展示；
-            // 只有排在后面的消息（第 2 条及以后）才属于真正「排队中的消息」
-            return list.slice(1)
-          }}
-          onSteerQueue={steerQueueItem}
-          onDeleteQueue={deleteQueueItem}
           runningTask={() => {
             const list = queuedMessages().filter((q) => !q.botId || q.botId === bot()?.id)
             const first = list[0]

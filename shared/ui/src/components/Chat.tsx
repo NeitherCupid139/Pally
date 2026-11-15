@@ -48,7 +48,6 @@ export interface QueuedItem {
   taskId?: string
   botId?: string
   text: string
-  mode: "queue" | "steer"
   status: "queued" | "running"
 }
 /** 当前正在执行的 CLI 任务（输入框为空时发送键变成「停止」）。 */
@@ -149,195 +148,12 @@ export function replyAfterWork(
   return latest
 }
 
-function QueuedMessagesBar(props: {
-  items: () => QueuedItem[]
-  onSteer: (id: string) => void
-  onDelete: (id: string) => void
-}) {
-  const list = () => props.items()
-  return (
-    <If when={list().length > 0}>
-      <View
-        style={{
-          width: "100%",
-          gap: 6,
-          marginBottom: 8,
-        }}
-      >
-        <Each of={list()} key={(item) => item.id}>
-          {(item, index) => {
-            const isSteer = () => item().mode === "steer"
-            return (
-              <View
-                style={{
-                  flexDirection: "row",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  paddingHorizontal: 12,
-                  paddingVertical: 7,
-                  borderRadius: 14,
-                  backgroundColor: "rgba(247, 248, 250, 0.95)",
-                  borderWidth: 1,
-                  borderColor: isSteer() ? "rgba(245, 158, 11, 0.35)" : "rgba(0, 0, 0, 0.08)",
-                  boxShadow: "0 1px 3px rgba(0, 0, 0, 0.04)",
-                  gap: 8,
-                }}
-              >
-                {/* 左侧：排队状态标识与消息文本 */}
-                <View
-                  style={{
-                    flex: 1,
-                    minWidth: 0,
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 8,
-                  }}
-                >
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 4,
-                      paddingHorizontal: 6,
-                      paddingVertical: 2,
-                      borderRadius: 6,
-                      backgroundColor: isSteer()
-                        ? "rgba(245, 158, 11, 0.16)"
-                        : "rgba(0, 0, 0, 0.06)",
-                    }}
-                  >
-                    <Icons
-                      name={isSteer() ? "zap" : "layers"}
-                      size={11}
-                      color={isSteer() ? "#B45309" : "rgba(0,0,0,0.6)"}
-                    />
-                    <Text
-                      style={{
-                        fontSize: 10.5,
-                        fontWeight: "600",
-                        color: isSteer() ? "#B45309" : "rgba(0,0,0,0.6)",
-                      }}
-                    >
-                      {isSteer()
-                        ? "引导"
-                        : `排队 #${index() + 1}`}
-                    </Text>
-                  </View>
-                  <Text
-                    style={{ numberOfLines: 1, flex: 1,
-                      minWidth: 0,
-                      fontSize: 13,
-                      lineHeight: 18,
-                      color: "rgba(0, 0, 0, 0.8)",
-                    }}
-                  >
-                    {item().text}
-                  </Text>
-                </View>
-
-                {/* 右侧：steer 按钮 和 删除 按钮 */}
-                <View
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 6,
-                    flexShrink: 0,
-                  }}
-                >
-                  {/* steer 按钮 */}
-                  <Button
-                    accessibilityLabel="引导"
-                    onPress={() => props.onSteer(item().id)}
-                    style={{
-                      height: 26,
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 4,
-                      paddingHorizontal: 8,
-                      borderRadius: 13,
-                      backgroundColor: isSteer()
-                        ? "rgba(245, 158, 11, 0.2)"
-                        : "rgba(0, 0, 0, 0.05)",
-                      borderWidth: 1,
-                      borderColor: isSteer()
-                        ? "rgba(245, 158, 11, 0.4)"
-                        : "rgba(0, 0, 0, 0.08)",
-                    }}
-                    hoverStyle={{
-                      backgroundColor: isSteer()
-                        ? "rgba(245, 158, 11, 0.28)"
-                        : "rgba(245, 158, 11, 0.12)",
-                    }}
-                    activeStyle={{
-                      backgroundColor: isSteer()
-                        ? "rgba(245, 158, 11, 0.35)"
-                        : "rgba(245, 158, 11, 0.2)",
-                    }}
-                  >
-                    <Icons
-                      name="zap"
-                      size={11}
-                      color={isSteer() ? "#D97706" : "rgba(0,0,0,0.6)"}
-                    />
-                    <Text
-                      style={{
-                        fontSize: 11,
-                        fontWeight: "600",
-                        color: isSteer() ? "#B45309" : "rgba(0,0,0,0.7)",
-                      }}
-                    >
-                      steer
-                    </Text>
-                  </Button>
-
-                  {/* 删除 按钮 */}
-                  <Button
-                    accessibilityLabel="删除排队消息"
-                    onPress={() => props.onDelete(item().id)}
-                    style={{
-                      height: 26,
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 3,
-                      paddingHorizontal: 8,
-                      borderRadius: 13,
-                      backgroundColor: "rgba(0, 0, 0, 0.04)",
-                      borderWidth: 1,
-                      borderColor: "rgba(0, 0, 0, 0.08)",
-                    }}
-                    hoverStyle={{
-                      backgroundColor: "rgba(239, 68, 68, 0.12)",
-                      borderColor: "rgba(239, 68, 68, 0.3)",
-                    }}
-                    activeStyle={{
-                      backgroundColor: "rgba(239, 68, 68, 0.2)",
-                    }}
-                  >
-                    <Icons name="trash" size={11} color="rgba(0,0,0,0.55)" />
-                    <Text
-                      style={{
-                        fontSize: 11,
-                        fontWeight: "500",
-                        color: "rgba(0,0,0,0.65)",
-                      }}
-                    >
-                      删除
-                    </Text>
-                  </Button>
-                </View>
-              </View>
-            )
-          }}
-        </Each>
-      </View>
-    </If>
-  )
-}
-
 function Composer(props: {
   bot: () => Bot
   enterToSend: () => boolean
-  onSend: (text: string, mode?: "queue" | "steer") => void
+  /** 发送即直发；任务在跑时由 CLI 评估插入时机（2026-11-15 人工指示：
+   *  不再有队列 / 引导模式 UI）。 */
+  onSend: (text: string) => void
   /** 「编辑消息」的回填草稿：nonce 变化时把正文放进输入框一次。 */
   draft?: () => { text: string; nonce: number } | null
   /** 正在编辑已发送消息：提示条常驻，发送 = 原地更新该条（App 决定）。 */
@@ -374,8 +190,7 @@ function Composer(props: {
 
   const send = () => {
     if (!text().trim()) return
-    // 默认就是 queue，自动处理
-    props.onSend(text().trim(), "queue")
+    props.onSend(text().trim())
     text.set("")
   }
   /** 语音输入按 ADR-0024 改为平台原生识别，壳内改造未完成：不接死按钮，如实提示。 */
@@ -564,17 +379,13 @@ export default function Chat(props: {
   actions: Actions
   /** 左上角「负一屏」：把左栏切到原主页内容那一屏（App 持有开关）。 */
   onHomeScreen: () => void
-  onSend: (text: string, mode?: "queue" | "steer") => void
+  onSend: (text: string) => void
   /** 打开右侧工作面板（App 持有开关）。 */
   onSidePanel: () => void
   /** 指派当前助理的模型（灵动岛展开态；写本地助理记录，CLI 判定实际生效）。 */
   onSetBotModel?: (botId: string, model: string | null) => void
   /** 右侧面板开着时这枚入口钮自行隐藏（人工指示）。 */
   sideOpen: () => boolean
-  /** 排队消息列表（在输入框上方排队）。 */
-  queue?: () => QueuedItem[]
-  onSteerQueue?: (id: string) => void
-  onDeleteQueue?: (id: string) => void
   /** 当前正在执行的 CLI 任务：发送键在输入框为空时变成「停止」。 */
   runningTask?: () => RunningTask | null
   /** 停止该任务（转发 `cancelTask` 意图）。 */
@@ -1063,12 +874,6 @@ export default function Chat(props: {
         <View style={{ backgroundColor: "#fff", paddingHorizontal: 12, paddingBottom: 12 }}>
           {/* 输入框列宽与消息流解耦：恢复原来的 780pt 上限（人工指示）。 */}
           <View style={{ maxWidth: 780, width: "100%", alignSelf: "center" }}>
-            <QueuedMessagesBar
-              items={props.queue ?? (() => [])}
-              onSteer={props.onSteerQueue ?? (() => {})}
-              onDelete={props.onDeleteQueue ?? (() => {})}
-            />
-
             {/* 掉线提示：画廊 Kit Alert，放在输入框上方而不是卡片里；恢复在线即消失，故不给关闭钮。 */}
             <If when={bridgeStatus() !== "online"}>
               <View style={{ marginBottom: 8 }}>
