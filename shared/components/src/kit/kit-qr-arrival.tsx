@@ -172,8 +172,10 @@ function buildModel(qr: QrMatrix, cell: number, variant: Variant): Model {
 	return { qr, cell, stage, origin, launchX, launchY, dark, marks, grains }
 }
 
-/** 入场 / 退场共用的单一符号时钟。只在方向变化时重开 rAF，不写端点。 */
-function arrivalClock(open: () => boolean) {
+/** 入场 / 退场共用的单一符号时钟。只在方向变化时重开 rAF，不写端点。
+ *  `speed` 只乘入场（退场保持 1.7× 基准——离开不值得细看），弹窗里小尺寸码
+ *  飞行距离短，人工指示放慢一倍（2026-11-15）。 */
+function arrivalClock(open: () => boolean, speed: number) {
 	const clock = signal(0)
 	effect(() => {
 		const expand = open()
@@ -184,7 +186,9 @@ function arrivalClock(open: () => boolean) {
 			const dt = last === 0 ? 16 : Math.min(48, now - last)
 			last = now
 			const current = clock()
-			const next = expand ? Math.min(end, current + dt) : Math.max(0, current - dt * EXIT_SPEED)
+			const next = expand
+				? Math.min(end, current + dt * speed)
+				: Math.max(0, current - dt * EXIT_SPEED)
 			if (next !== current) clock.set(next)
 			const moving = expand ? next < end : next > 0
 			raf = moving ? requestAnimationFrame(tick) : 0
@@ -271,6 +275,8 @@ export interface QrArrivalProps {
 	variant?: Variant
 	/** 每模块点数；默认 16（与演示同）。 */
 	cell?: number
+	/** 入场速率，1 = 默认（FLIGHT 620 + STAGGER 700）；<1 放慢，>1 加快。 */
+	speed?: number
 }
 
 /** 单份抵达二维码。 */
@@ -288,7 +294,7 @@ export function QrArrivalCanvas(props: QrArrivalProps) {
 		return matrix ? buildModel(matrix, cellValue(), props.variant ?? "beam") : null
 	})
 	const stage = computed(() => model()?.stage ?? 0)
-	const clock = arrivalClock(props.open)
+	const clock = arrivalClock(props.open, props.speed ?? 1)
 	const variant: Variant = props.variant ?? "beam"
 
 	const draw = (ctx: CanvasRenderingContext2D) => {
@@ -331,7 +337,7 @@ export function QrArrivalPair(props: { value: string | (() => string); open: () 
 	})
 	const stage = computed(() => beam()?.stage ?? 0)
 	const width = computed(() => (stage() > 0 ? stage() * 2 + GAP : 0))
-	const clock = arrivalClock(props.open)
+	const clock = arrivalClock(props.open, 1)
 
 	const draw = (ctx: CanvasRenderingContext2D, size: CanvasSize) => {
 		ctx.save()

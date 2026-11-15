@@ -774,6 +774,7 @@ export type SettingsOp =
   | "im.messages"
   | "im.send"
   | "im.scan.start"
+  | "im.scan.verify"
   | "im.scan.poll"
   | "im.scan.cancel"
 

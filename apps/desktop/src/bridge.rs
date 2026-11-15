@@ -1137,8 +1137,9 @@ impl NativeComponent for PallyBridge {
                     "im.chats" => ("POST", "/v1/im/chats".into()),
                     "im.messages" => ("POST", "/v1/im/messages".into()),
                     "im.send" => ("POST", "/v1/im/send".into()),
-                    // 扫码一键创建飞书应用：注册轮询在 CLI 后台任务里，壳只转发。
+                    // 扫码一键创建：注册轮询在 CLI 后台任务里，壳只转发。
                     "im.scan.start" => ("POST", "/v1/im/scan/start".into()),
+                    "im.scan.verify" => ("POST", "/v1/im/scan/verify".into()),
                     "im.scan.poll" => ("POST", "/v1/im/scan/poll".into()),
                     "im.scan.cancel" => ("POST", "/v1/im/scan/cancel".into()),
                     _ => {

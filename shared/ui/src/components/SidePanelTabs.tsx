@@ -37,6 +37,7 @@ import {
 import { Text, View, computed, effect, platform, signal } from "nsh"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { StyledButton } from "../../../components/src/kit/kit"
+import { CloseButton } from "../../../components/src/kit/kit-buttons"
 import { Modal } from "../../../components/src/kit/kit-overlays"
 import { QrArrivalCanvas } from "../../../components/src/kit/kit-qr-arrival"
 import { Input as KitInput } from "../../../components/src/kit/kit-forms"
@@ -446,15 +447,27 @@ export function AppsPage(props: {
 
 /* ------------------------------------------------------------------ 通讯 */
 
-/** 飞书 / Lark 连接状态（`GET /v1/im/status` 的 `data`；无 secret）。 */
+/** IM 连接状态（`GET /v1/im/status` 的 `data`；无 secret）。 */
+interface ImAccount {
+  app_id: string
+  /** 仅飞书有义：feishu.cn 大陆 / larksuite 国际。钉钉为 null。 */
+  domain?: "feishu" | "lark" | null
+  added_at: number
+}
+
+/** 单 provider 连接状态（status.providers 数组元素）。 */
+interface ImProviderStatus {
+  provider: "feishu" | "dingtalk" | "wechat"
+  connected: boolean
+  account?: ImAccount | null
+}
+
 interface ImStatus {
+  /** legacy 飞书口径（老字段保留）；完整清单看 providers。 */
   provider: string
   connected: boolean
-  account?: {
-    app_id: string
-    domain: "feishu" | "lark"
-    added_at: number
-  } | null
+  account?: ImAccount | null
+  providers?: ImProviderStatus[]
 }
 
 interface ImChat {
@@ -464,6 +477,8 @@ interface ImChat {
   chat_mode: string
   chat_type: string
   external: boolean
+  /** 钉钉 = 会话只来自已收到的消息（无列表 API），重启清空。 */
+  cached?: boolean
 }
 
 interface ImMessage {
@@ -479,15 +494,104 @@ interface ImMessage {
 
 /** 扫码会话快照（CLI `/v1/im/scan/poll` 的 `data`；phase 是 UI 状态机唯一依据）。 */
 interface ImScanPhase {
-  phase: "starting" | "qr_ready" | "connected" | "failed"
+  phase: "starting" | "qr_ready" | "need_verifycode" | "connected" | "failed"
   qr_url?: string
   expire_in_secs?: number
   message?: string
 }
 
-/** 通讯：飞书 / Lark 的真实连接器。
+type ImProviderId = "feishu" | "dingtalk" | "wechat"
+
+/** 各 provider 的界面文案与凭据口径；连接逻辑共用一套。 */
+const IM_PROVIDERS: Record<
+  ImProviderId,
+  {
+    label: string
+    /** 卡片左侧的品牌色块（IM 平台没有现成应用图标，用色块 + 单字代替）。 */
+    brand: string
+    glyph: string
+    /** 未连接时卡片上的副标题。 */
+    subtitle: string
+    /** 微信只有扫码一条路（bot_token 必须由 iLink 登录换取）。 */
+    manual: boolean
+    scanCta: string
+    scanTitle: string
+    scanHint: string
+    manualHint: string
+    idLabel: string
+    idPlaceholder: string
+    listFetch: string
+    listEmpty: string
+    threadFetch: string
+    threadEmpty: string
+  }
+> = {
+  feishu: {
+    label: "飞书 / Lark",
+    brand: "#3370FF",
+    glyph: "飞",
+    subtitle: "扫码 / 手填凭据，机器人拉进群或私聊即用",
+    manual: true,
+    scanCta: "扫码连接飞书",
+    scanTitle: "扫码连接飞书",
+    scanHint: "用手机飞书扫码，在飞书里确认创建机器人应用；完成后这里会自动进入已连接。",
+    manualHint:
+      "手动路径：在飞书开放平台创建企业自建应用，启用机器人，并开通消息与会话权限。国际版 Lark 或想复用已有应用时用这里。",
+    idLabel: "App ID",
+    idPlaceholder: "cli_xxxxxxxxxxxxxxxx",
+    listFetch: "从飞书拉取机器人所在的会话。",
+    listEmpty: "把机器人拉进一个群，或在飞书里给它发消息，然后点刷新。",
+    threadFetch: "从飞书拉取这个会话的历史消息。",
+    threadEmpty: "在飞书里发一条消息，或从这里发送第一条。",
+  },
+  dingtalk: {
+    label: "钉钉",
+    brand: "#1E6FFF",
+    glyph: "钉",
+    subtitle: "扫码 / 手填凭据，单聊与群聊 @机器人",
+    manual: true,
+    scanCta: "扫码创建钉钉应用",
+    scanTitle: "扫码连接钉钉",
+    // 钉钉侧限制：授权页模板钉在其服务端注册的 source（现仅 openClaw），
+    // 扫出的页面挂 openClaw 品牌；功能不受影响。
+    scanHint:
+      "用手机钉钉扫码并确认，会自动创建机器人应用。授权页可能显示 openClaw 品牌（钉钉侧限制，不影响功能）。",
+    manualHint:
+      "手动路径：在钉钉开放平台创建企业内部应用并启用机器人，拿 AppKey / App Secret（robotCode 与 AppKey 同值）。",
+    idLabel: "AppKey",
+    idPlaceholder: "dingxxxxxxxxxxxxxxxx",
+    listFetch: "会话来自机器人已收到的消息（钉钉无列表 API），重启后清空。",
+    listEmpty: "还没有会话：在钉钉里给机器人发一条消息（群里需 @机器人），会话会自动出现在这里。",
+    threadFetch: "读取这个会话已收到的消息。",
+    threadEmpty: "在钉钉里发一条消息，或从这里发送第一条。",
+  },
+  wechat: {
+    label: "微信",
+    brand: "#07C160",
+    glyph: "微",
+    subtitle: "扫码接入个人微信（微信 ClawBot 官方通道）",
+    manual: false,
+    scanCta: "扫码连接微信",
+    scanTitle: "扫码连接微信",
+    scanHint:
+      "用手机微信扫码并确认，把 Pally 接入个人微信（微信 ClawBot 官方插件通道）。完成后微信里会出现「微信 ClawBot」联系人；仅支持和它单聊。",
+    manualHint: "",
+    idLabel: "",
+    idPlaceholder: "",
+    listFetch: "会话来自已收到的微信消息（仅私信），重启后恢复最近的会话。",
+    listEmpty: "在微信里给「微信 ClawBot」发一条消息，会话会出现在这里。",
+    threadFetch: "读取这个会话已收到的消息。",
+    threadEmpty: "在微信里发一条消息，或从这里发送第一条。",
+  },
+}
+
+/** 卡片与扫描弹窗用的固定顺序。 */
+const IM_PROVIDER_ORDER: ImProviderId[] = ["feishu", "dingtalk", "wechat"]
+
+/** 通讯：多 provider 的真实连接器（飞书 / 钉钉）。
  *  凭据只发一次给本机 CLI（进 Keychain）；列表 / 消息 / 发送都走 CLI，
- *  模块不直连飞书、也拿不到 App Secret。 */
+ *  模块不直连任何 IM 平台、也拿不到 Secret。钉钉收消息走 CLI 的 Stream
+ *  长连接（会话是进程内缓存），飞书走 REST 拉取；UI 形状一致。 */
 export function CommsPage() {
   const status = signal<ImStatus | null>(null)
   const statusError = signal("")
@@ -503,31 +607,57 @@ export function CommsPage() {
   const draft = signal("")
   let loadedOnce = false
 
-  // 扫码一键创建（RFC 8628）：注册轮询在 CLI 后台任务里，UI 每 2s 读一次快照。
+  // 当前 provider：切换即清会话视图；飞书 / 钉钉各一份连接状态。
+  const provider = signal<ImProviderId>("feishu")
+  const meta = () => IM_PROVIDERS[provider()]
+  /** 当前 provider 的连接状态：providers 数组优先，飞书回落 legacy 字段。 */
+  const providerState = (): ImProviderStatus | null => {
+    const next = status()
+    if (!next) return null
+    const listed = next.providers?.find((p) => p.provider === provider())
+    if (listed) return listed
+    if (provider() === "feishu") {
+      return { provider: "feishu", connected: next.connected === true, account: next.account ?? null }
+    }
+    return { provider: provider(), connected: false, account: null }
+  }
+  const providerConnected = () => providerState()?.connected === true
+
+  // 扫码一键创建：注册轮询在 CLI 后台任务里，UI 每 2s 读一次快照。
   const scanOpen = signal(false)
   const scanPhase = signal<ImScanPhase | null>(null)
   const manualOpen = signal(false)
+  // 微信 need_verifycode：手机上显示的数字回填给 CLI 的登录任务。
+  const verifyCode = signal("")
 
   const openScan = () => {
     scanPhase.set(null)
+    verifyCode.set("")
     scanOpen.set(true)
-    void settingsCall("im.scan.start")
+    void settingsCall("im.scan.start", { provider: provider() })
   }
   const closeScan = () => {
     scanOpen.set(false)
     scanPhase.set(null)
-    void settingsCall("im.scan.cancel")
+    verifyCode.set("")
+    void settingsCall("im.scan.cancel", { provider: provider() })
   }
   const regenerateScan = () => {
     scanPhase.set(null)
-    void settingsCall("im.scan.start")
+    verifyCode.set("")
+    void settingsCall("im.scan.start", { provider: provider() })
+  }
+  const submitVerify = () => {
+    const code = verifyCode().trim()
+    if (!code) return
+    void settingsCall("im.scan.verify", { provider: provider(), code })
   }
 
   effect(() => {
     if (!scanOpen()) return
     let stopped = false
     const pollOnce = () => {
-      void settingsCall("im.scan.poll").then((r) => {
+      void settingsCall("im.scan.poll", { provider: provider() }).then((r) => {
         if (stopped || !scanOpen() || !r.ok) return
         const next = r.data as ImScanPhase
         scanPhase.set(next)
@@ -549,13 +679,25 @@ export function CommsPage() {
 
   const activeChat = () => chats().find((c) => c.chat_id === active()) ?? null
 
+  const selectProvider = (next: ImProviderId) => {
+    if (provider() === next) return
+    provider.set(next)
+    chats.set([])
+    active.set(null)
+    messages.set([])
+    error.set("")
+    statusError.set("")
+    manualOpen.set(false)
+    if (providerConnected()) loadChats()
+  }
+
   const loadChats = () => {
     loading.set(true)
     error.set("")
-    void settingsCall("im.chats", {}).then((r) => {
+    void settingsCall("im.chats", { provider: provider() }).then((r) => {
       loading.set(false)
       if (!r.ok) {
-        error.set(r.error || "读取飞书会话失败")
+        error.set(r.error || `读取${meta().label}会话失败`)
         return
       }
       const rows = (r.data as { chats?: ImChat[] } | undefined)?.chats
@@ -567,13 +709,13 @@ export function CommsPage() {
     statusError.set("")
     void settingsCall("im.status").then((r) => {
       if (!r.ok) {
-        statusError.set(r.error || "读取飞书连接状态失败")
+        statusError.set(r.error || "读取通讯连接状态失败")
         status.set({ provider: "feishu", connected: false, account: null })
         return
       }
       const next = r.data as ImStatus
       status.set(next)
-      if (next?.connected) loadChats()
+      if (providerConnected()) loadChats()
     })
   }
 
@@ -589,19 +731,20 @@ export function CommsPage() {
 
   const connect = () => {
     if (!appId().trim() || !appSecret().trim()) {
-      error.set("请填写 App ID 和 App Secret")
+      error.set(provider() === "feishu" ? "请填写 App ID 和 App Secret" : "请填写 AppKey 和 App Secret")
       return
     }
     loading.set(true)
     error.set("")
     void settingsCall("im.connect", {
+      provider: provider(),
       app_id: appId().trim(),
       app_secret: appSecret().trim(),
-      domain: domain(),
+      ...(provider() === "feishu" ? { domain: domain() } : {}),
     }).then((r) => {
       loading.set(false)
       if (!r.ok) {
-        error.set(r.error || "连接飞书失败")
+        error.set(r.error || `连接${meta().label}失败`)
         return
       }
       appSecret.set("")
@@ -613,13 +756,24 @@ export function CommsPage() {
   const disconnect = () => {
     loading.set(true)
     error.set("")
-    void settingsCall("im.disconnect", {}).then((r) => {
+    void settingsCall("im.disconnect", { provider: provider() }).then((r) => {
       loading.set(false)
       if (!r.ok) {
-        error.set(r.error || "断开飞书失败")
+        error.set(r.error || `断开${meta().label}失败`)
         return
       }
-      status.set({ provider: "feishu", connected: false, account: null })
+      // 本地只清当前 provider 的连接态；其余 provider 不受影响。
+      const next = status()
+      if (next) {
+        status.set({
+          ...next,
+          connected: provider() === "feishu" ? false : next.connected,
+          account: provider() === "feishu" ? null : next.account,
+          providers: next.providers?.map((p) =>
+            p.provider === provider() ? { ...p, connected: false, account: null } : p,
+          ),
+        })
+      }
       chats.set([])
       active.set(null)
       messages.set([])
@@ -631,7 +785,7 @@ export function CommsPage() {
     messages.set([])
     error.set("")
     loading.set(true)
-    void settingsCall("im.messages", { chat_id: chat.chat_id }).then((r) => {
+    void settingsCall("im.messages", { provider: provider(), chat_id: chat.chat_id }).then((r) => {
       loading.set(false)
       if (!r.ok) {
         error.set(r.error || "读取消息失败")
@@ -653,16 +807,88 @@ export function CommsPage() {
     if (!chat || !text || sending()) return
     sending.set(true)
     error.set("")
-    void settingsCall("im.send", { chat_id: chat.chat_id, text }).then((r) => {
+    void settingsCall("im.send", { provider: provider(), chat_id: chat.chat_id, text }).then((r) => {
       sending.set(false)
       if (!r.ok) {
         error.set(r.error || "发送失败")
         return
       }
       draft.set("")
+      // 钉钉的会话/消息是 CLI 缓存：自己发的消息不经过回调，刷新只是收新消息。
       refreshMessages()
     })
   }
+
+  /** 平台卡片：与应用页同一套卡片语言，一条平台一张卡。未连接点「连接」
+   *  打开扫码弹窗；已连接点「进入会话」切到该平台的会话列表。IM 平台没有
+   *  现成应用图标，用品牌色块 + 单字代替。按钮高亮态走 If 双实例（C-28）。 */
+  const ProviderCards = () => (
+    <View style={{ width: "100%", gap: 8 }}>
+      <Each of={IM_PROVIDER_ORDER} key={(p) => p}>
+        {(p) => {
+          const pm = () => IM_PROVIDERS[p()]
+          const st = () =>
+            status()?.providers?.find((x) => x.provider === p()) ?? {
+              provider: p(),
+              connected: false,
+              account: null,
+            }
+          const connected = () => st().connected
+          const enter = () => selectProvider(p())
+          const join = () => {
+            selectProvider(p())
+            openScan()
+          }
+          return (
+            <KitCard
+              style={{
+                width: "100%",
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 10,
+                padding: 12,
+                borderRadius: 12,
+              }}
+            >
+              <View
+                style={{
+                  width: 30,
+                  height: 30,
+                  borderRadius: 9,
+                  alignItems: "center",
+                  justifyContent: "center",
+                  backgroundColor: pm().brand,
+                }}
+              >
+                <Text style={{ fontSize: 13, fontWeight: "700", color: "#fff" }}>{pm().glyph}</Text>
+              </View>
+              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                <Text style={{ numberOfLines: 1, fontSize: 13.5, fontWeight: "600" }}>
+                  {pm().label}
+                </Text>
+                <Text
+                  style={{
+                    numberOfLines: 2,
+                    fontSize: 11.5,
+                    lineHeight: 16,
+                    color: "rgba(0,0,0,0.45)",
+                  }}
+                >
+                  {connected() ? `已连接 · ${st().account?.app_id ?? ""}` : pm().subtitle}
+                </Text>
+              </View>
+              <If when={connected()}>
+                <StyledButton label="进入会话" variant={2} size="sm" onPress={enter} />
+              </If>
+              <If when={!connected()}>
+                <StyledButton label="连接" variant={0} size="sm" onPress={join} />
+              </If>
+            </KitCard>
+          )
+        }}
+      </Each>
+    </View>
+  )
 
   return (
     <View style={{ flex: 1, minHeight: 0 }}>
@@ -698,14 +924,15 @@ export function CommsPage() {
                 <Icons name="message-circle" size={16} color="#2457C5" />
               </View>
               <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                <Text style={{ fontSize: 13.5, fontWeight: "600" }}>飞书 / Lark</Text>
+                <Text style={{ fontSize: 13.5, fontWeight: "600" }}>通讯</Text>
                 <Text style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}>
-                  连接 pally 后，用企业自建应用的 App ID / Secret 接入真实会话。
+                  连接 pally 后，接入真实的 IM 会话：飞书（扫码 / 手填）、钉钉（扫码 / 手填）。
                 </Text>
               </View>
             </View>
             <Text style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.4)" }}>
-              钉钉、微信、WhatsApp、Slack 尚未接入；这里不会用假按钮冒充。
+              飞书（扫码 / 手填）、钉钉（扫码 / 手填）、微信（扫码，微信 ClawBot
+              官方插件通道）。企业微信与 Slack 下一轮接入；这里不会用假按钮冒充。
             </Text>
           </View>
         </ScrollShadow>
@@ -715,11 +942,11 @@ export function CommsPage() {
         <EmptyBlock
           icon="message-circle"
           title="正在读取通讯状态…"
-          body="从本机 pally 读取飞书连接状态。"
+          body="从本机 pally 读取各通讯平台的连接状态。"
         />
       </If>
 
-      <If when={bridgeOnline() && status() != null && status()?.connected !== true}>
+      <If when={bridgeOnline() && status() != null && !providerConnected()}>
         <ScrollShadow
           style={{ flex: 1, minHeight: 0 }}
           edge={PANEL}
@@ -727,31 +954,34 @@ export function CommsPage() {
           contentStyle={{ paddingHorizontal: 16, paddingBottom: 26, gap: 10 }}
         >
           <View style={{ width: "100%", gap: 2, paddingTop: 2 }}>
-            <Text style={{ fontSize: 15, fontWeight: "600" }}>连接飞书</Text>
+            <Text style={{ fontSize: 15, fontWeight: "600" }}>通讯平台</Text>
             <Text style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}>
-              用手机飞书扫码并确认，会自动创建机器人应用、回填凭据，全程不用手填。
+              与应用页同一套玩法：点「连接」扫码授权，完成后点「进入会话」收发消息。
             </Text>
           </View>
-          <StyledButton label="扫码连接飞书" variant={0} size="md" stretch onPress={openScan} />
-          <StyledButton
-            label={manualOpen() ? "收起手动填写" : "手动填写凭据"}
-            variant={3}
-            size="sm"
-            stretch
-            onPress={() => manualOpen.update((v) => !v)}
-          />
-          <If when={manualOpen()}>
+          <ProviderCards />
+          <If when={meta().manual}>
+            <StyledButton
+              label={manualOpen() ? "收起手动填写" : `手动填写${meta().label}凭据`}
+              variant={3}
+              size="sm"
+              stretch
+              onPress={() => manualOpen.update((v) => !v)}
+            />
+          </If>
+          <If when={manualOpen() && meta().manual}>
             <View style={{ width: "100%", gap: 10 }}>
               <Text style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}>
-                手动路径：在飞书开放平台创建企业自建应用，启用机器人，并开通消息与会话权限。国际版
-                Lark 或想复用已有应用时用这里。
+                {meta().manualHint}
               </Text>
               <View style={{ width: "100%", gap: 4 }}>
-                <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.55)" }}>App ID</Text>
+                <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.55)" }}>
+                  {meta().idLabel}
+                </Text>
                 <KitInput
                   value={() => appId()}
                   onChange={(v) => appId.set(v)}
-                  placeholder="cli_xxxxxxxxxxxxxxxx"
+                  placeholder={meta().idPlaceholder}
                 />
               </View>
               <View style={{ width: "100%", gap: 4 }}>
@@ -762,22 +992,24 @@ export function CommsPage() {
                   placeholder="只保存到本机 Keychain，保存后不再回显"
                 />
               </View>
-              <View style={{ flexDirection: "row", gap: 6 }}>
-                <StyledButton
-                  label="飞书"
-                  variant={domain() === "feishu" ? 0 : 3}
-                  size="sm"
-                  onPress={() => domain.set("feishu")}
-                />
-                <StyledButton
-                  label="Lark"
-                  variant={domain() === "lark" ? 0 : 3}
-                  size="sm"
-                  onPress={() => domain.set("lark")}
-                />
-              </View>
+              <If when={provider() === "feishu"}>
+                <View style={{ flexDirection: "row", gap: 6 }}>
+                  <If when={domain() === "feishu"}>
+                    <StyledButton label="飞书" variant={0} size="sm" onPress={() => domain.set("feishu")} />
+                  </If>
+                  <If when={domain() !== "feishu"}>
+                    <StyledButton label="飞书" variant={3} size="sm" onPress={() => domain.set("feishu")} />
+                  </If>
+                  <If when={domain() === "lark"}>
+                    <StyledButton label="Lark" variant={0} size="sm" onPress={() => domain.set("lark")} />
+                  </If>
+                  <If when={domain() !== "lark"}>
+                    <StyledButton label="Lark" variant={3} size="sm" onPress={() => domain.set("lark")} />
+                  </If>
+                </View>
+              </If>
               <StyledButton
-                label={loading() ? "验证凭据中…" : "连接飞书"}
+                label={() => (loading() ? "验证凭据中…" : `连接${meta().label}`)}
                 variant={0}
                 size="md"
                 stretch
@@ -807,18 +1039,19 @@ export function CommsPage() {
         </ScrollShadow>
       </If>
 
-      <If when={bridgeOnline() && status()?.connected === true && active() == null}>
+      <If when={bridgeOnline() && providerConnected() && active() == null}>
         <ScrollShadow
           style={{ flex: 1, minHeight: 0 }}
           edge={PANEL}
           scrollbar={false}
           contentStyle={{ paddingHorizontal: 16, paddingBottom: 26, gap: 10 }}
         >
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 2 }}>
+          <ProviderCards />
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-              <Text style={{ fontSize: 15, fontWeight: "600" }}>飞书</Text>
+              <Text style={{ fontSize: 15, fontWeight: "600" }}>{meta().label}</Text>
               <Text style={{ numberOfLines: 1, fontSize: 11, color: "rgba(0,0,0,0.4)" }}>
-                {status()?.account?.app_id ?? ""}
+                {providerState()?.account?.app_id ?? ""}
               </Text>
             </View>
             <StyledButton label="刷新" variant={3} size="sm" disabled={() => loading()} onPress={loadChats} />
@@ -837,14 +1070,10 @@ export function CommsPage() {
             </View>
           </If>
           <If when={loading() && chats().length === 0}>
-            <InlineEmpty icon="message-circle" title="正在读取会话…" body="从飞书拉取机器人所在的会话。" />
+            <InlineEmpty icon="message-circle" title="正在读取会话…" body={meta().listFetch} />
           </If>
           <If when={!loading() && chats().length === 0}>
-            <InlineEmpty
-              icon="message-circle"
-              title="还没有会话"
-              body="把机器人拉进一个群，或在飞书里给它发消息，然后点刷新。"
-            />
+            <InlineEmpty icon="message-circle" title="还没有会话" body={meta().listEmpty} />
           </If>
           <Each of={chats()} key={(c) => c.chat_id}>
             {(c) => (
@@ -879,7 +1108,16 @@ export function CommsPage() {
                     <Text
                       style={{ numberOfLines: 1, fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}
                     >
-                      {c().description || (c().external ? "外部群" : c().chat_mode === "p2p" ? "单聊" : "群聊")}
+                      {c().description ||
+                        (c().cached
+                          ? c().chat_type === "group"
+                            ? "群聊 · 来自已收消息"
+                            : "单聊 · 来自已收消息"
+                          : c().external
+                            ? "外部群"
+                            : c().chat_mode === "p2p"
+                              ? "单聊"
+                              : "群聊")}
                     </Text>
                   </View>
                   <Icons name="chevron-right" size={15} color="rgba(0,0,0,0.3)" />
@@ -888,7 +1126,7 @@ export function CommsPage() {
             )}
           </Each>
           <StyledButton
-            label="断开飞书"
+            label={() => `断开${meta().label}`}
             variant={6}
             size="sm"
             disabled={() => loading()}
@@ -897,7 +1135,7 @@ export function CommsPage() {
         </ScrollShadow>
       </If>
 
-      <If when={bridgeOnline() && status()?.connected === true && active() != null}>
+      <If when={bridgeOnline() && providerConnected() && active() != null}>
         <View style={{ flex: 1, minHeight: 0 }}>
           <View
             style={{
@@ -933,7 +1171,7 @@ export function CommsPage() {
             contentStyle={{ paddingHorizontal: 14, paddingVertical: 12, gap: 8 }}
           >
             <If when={loading() && messages().length === 0}>
-              <InlineEmpty icon="message-circle" title="正在读取消息…" body="从飞书拉取这个会话的历史消息。" />
+              <InlineEmpty icon="message-circle" title="正在读取消息…" body={meta().threadFetch} />
             </If>
             <If when={error() !== ""}>
               <View
@@ -949,7 +1187,7 @@ export function CommsPage() {
               </View>
             </If>
             <If when={!loading() && error() === "" && messages().length === 0}>
-              <InlineEmpty icon="message-circle" title="还没有消息" body="在飞书里发一条消息，或从这里发送第一条。" />
+              <InlineEmpty icon="message-circle" title="还没有消息" body={meta().threadEmpty} />
             </If>
             <Each of={messages()} key={(m) => m.message_id}>
               {(m) => (
@@ -1001,7 +1239,7 @@ export function CommsPage() {
               />
             </View>
             <StyledButton
-              label={sending() ? "发送中…" : "发送"}
+              label={() => (sending() ? "发送中…" : "发送")}
               icon="send"
               variant={0}
               size="sm"
@@ -1012,10 +1250,14 @@ export function CommsPage() {
         </View>
       </If>
 
-      {/* 扫码一键创建弹窗：协议轮询全在 CLI，UI 只画二维码与读快照。 */}
+      {/* 扫码一键创建弹窗：协议轮询全在 CLI，UI 只画二维码与读快照。
+          关闭钮在右上角（Kit CloseButton，与新建 bot / 设置卡同一枚）。 */}
       <Modal open={() => scanOpen()} onClose={closeScan} width={340} padding={20}>
+        <View style={{ position: "absolute", top: 12, right: 12 }}>
+          <CloseButton label="关闭" onPress={closeScan} />
+        </View>
         <View style={{ width: "100%", alignItems: "center", gap: 10 }}>
-          <Text style={{ fontSize: 14, fontWeight: "600" }}>扫码连接飞书</Text>
+          <Text style={{ fontSize: 14, fontWeight: "600" }}>{meta().scanTitle}</Text>
           <Text
             style={{
               fontSize: 11.5,
@@ -1024,7 +1266,7 @@ export function CommsPage() {
               textAlign: "center",
             }}
           >
-            用手机飞书扫码，在飞书里确认创建机器人应用；完成后这里会自动进入已连接。
+            {meta().scanHint}
           </Text>
           <If when={scanPhase()?.phase === "failed"}>
             <View
@@ -1052,12 +1294,39 @@ export function CommsPage() {
               open={() => scanOpen()}
               variant="beam"
               cell={4}
+              speed={0.5}
             />
+          </If>
+          <If when={scanPhase()?.phase === "need_verifycode"}>
+            <View style={{ width: "100%", gap: 6 }}>
+              <Text
+                style={{
+                  fontSize: 11.5,
+                  lineHeight: 16,
+                  color: "rgba(0,0,0,0.45)",
+                  textAlign: "center",
+                }}
+              >
+                输入手机微信上显示的数字，继续连接：
+              </Text>
+              <KitInput
+                value={() => verifyCode()}
+                onChange={(v) => verifyCode.set(v)}
+                placeholder="手机微信上显示的数字"
+              />
+              <StyledButton
+                label="提交"
+                variant={0}
+                size="sm"
+                stretch
+                disabled={() => verifyCode().trim() === ""}
+                onPress={submitVerify}
+              />
+            </View>
           </If>
           <If when={scanPhase()?.phase === "failed"}>
             <StyledButton label="重新发起" variant={0} size="sm" onPress={regenerateScan} />
           </If>
-          <StyledButton label="关闭" variant={4} size="sm" onPress={closeScan} />
         </View>
       </Modal>
     </View>
@@ -1066,8 +1335,9 @@ export function CommsPage() {
 
 /* ------------------------------------------------------------------ 资源 */
 
-/** 交付文件 / 开发预览的卡片：与群组任务卡同一套白卡结构（标题 + 右侧状态、
- *  一行元信息、底部动作），不放大图标块。 */
+/** 交付文件 / 开发预览的卡片：与群组任务卡同一套卡片语言（标题 + 右侧状态、
+ *  一行元信息、底部动作），不放大图标块。不带底色——面板上就是发丝线描边
+ *  （2026-11-15 人工指示：交付文件卡不需要背景颜色）。 */
 function ResourceCard(props: {
   icon: IconsName
   title: string
@@ -1089,7 +1359,6 @@ function ResourceCard(props: {
           width: "100%",
           padding: 11,
           borderRadius: 11,
-          backgroundColor: "#FFFFFF",
           borderWidth: 1,
           borderColor: "rgba(0,0,0,0.06)",
           gap: 6,

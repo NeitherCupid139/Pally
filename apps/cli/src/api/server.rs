@@ -356,6 +356,7 @@ impl Server {
             .route("/v1/im/messages", post(im_messages))
             .route("/v1/im/send", post(im_send))
             .route("/v1/im/scan/start", post(im_scan_start))
+            .route("/v1/im/scan/verify", post(im_scan_verify))
             .route("/v1/im/scan/poll", post(im_scan_poll))
             .route("/v1/im/scan/cancel", post(im_scan_cancel))
             .route("/v1/project/list", get(project_list))
@@ -4350,10 +4351,44 @@ async fn connector_health_sync(
 }
 
 // ---------------------------------------------------------------------------
-// IM（飞书 / Lark）：真实授权、会话与消息收发。
+// IM（飞书 / 钉钉）：真实授权、会话与消息收发。请求体里的 `provider` 缺省
+// feishu（旧客户端零改动）；未知 provider 一律 400 如实拒绝。
 // ---------------------------------------------------------------------------
+#[derive(Debug, Deserialize, Default)]
+struct ImProviderBody {
+    #[serde(default)]
+    provider: Option<String>,
+}
+
+/// 扫码验证码回填（微信 need_verifycode 阶段）。
+#[derive(Debug, Deserialize)]
+struct ImScanVerifyBody {
+    #[serde(default)]
+    provider: Option<String>,
+    #[serde(default)]
+    code: Option<String>,
+}
+
+impl ImProviderBody {
+    fn provider(&self) -> std::result::Result<crate::im::Provider, ApiErr> {
+        im_provider(self.provider.as_deref())
+    }
+}
+
+fn im_provider(raw: Option<&str>) -> std::result::Result<crate::im::Provider, ApiErr> {
+    crate::im::Provider::parse(raw.unwrap_or("feishu")).ok_or_else(|| {
+        err_json(
+            StatusCode::BAD_REQUEST,
+            "im_provider_invalid",
+            "provider 只能是 feishu 或 dingtalk",
+        )
+    })
+}
+
 
 #[derive(Debug, Deserialize)]
+    #[serde(default)]
+    provider: Option<String>,
 struct ImConnectBody {
     app_id: String,
     app_secret: String,
@@ -4362,12 +4397,16 @@ struct ImConnectBody {
 }
 
 #[derive(Debug, Deserialize, Default)]
+    #[serde(default)]
+    provider: Option<String>,
 struct ImPageBody {
     #[serde(default)]
     page_token: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
+    #[serde(default)]
+    provider: Option<String>,
 struct ImMessagesBody {
     chat_id: String,
     #[serde(default)]
@@ -4375,16 +4414,18 @@ struct ImMessagesBody {
 }
 
 #[derive(Debug, Deserialize)]
+    #[serde(default)]
+    provider: Option<String>,
 struct ImSendBody {
     chat_id: String,
     text: String,
 }
 
-fn im_not_connected() -> ApiErr {
+fn im_not_connected(provider: crate::im::Provider) -> ApiErr {
     err_json(
         StatusCode::CONFLICT,
         "im_not_connected",
-        "飞书未连接：先在通讯页填写 App ID / Secret",
+        &format!("{}未连接：先在通讯页完成扫码或填写凭据", provider.label()),
     )
 }
 
@@ -4401,25 +4442,43 @@ async fn im_connect(
     State(st): State<Arc<ApiState>>,
     Json(body): Json<ImConnectBody>,
 ) -> ApiResult {
-    if st.runtime.im.account().is_some() {
+    let provider = im_provider(body.provider.as_deref())?;
+    if st.runtime.im.account(provider).is_some() {
         return Err(err_json(
             StatusCode::CONFLICT,
             "im_already_connected",
-            "已经连接了一个飞书应用；先断开再换",
+            &format!("已经连接了一个{}应用；先断开再换", provider.label()),
         ));
     }
-    let domain =
-        crate::im::Domain::parse(body.domain.as_deref().unwrap_or("feishu")).ok_or_else(|| {
+    // domain 仅飞书有义（feishu.cn 大陆 / larksuite 国际）；钉钉 / 微信忽略。
+    let domain = match provider {
+        crate::im::Provider::Feishu => Some(crate::im::Domain::parse(
+            body.domain.as_deref().unwrap_or("feishu"),
+        )),
+        crate::im::Provider::DingTalk | crate::im::Provider::WeChat => None,
+    };
+    let domain = match domain {
+        Some(parsed) => parsed.ok_or_else(|| {
             err_json(
                 StatusCode::BAD_REQUEST,
                 "im_domain_invalid",
                 "domain 只能是 feishu 或 lark",
             )
-        })?;
+        })?,
+        None => Default::default(),
+    };
     let value = st
         .runtime
         .im
-        .connect(&body.app_id, &body.app_secret, domain)
+        .connect(
+            provider,
+            &body.app_id,
+            &body.app_secret,
+            match provider {
+                crate::im::Provider::Feishu => Some(domain),
+                crate::im::Provider::DingTalk | crate::im::Provider::WeChat => None,
+            },
+        )
         .await
         .map_err(|e| {
             let message = e.to_string();
@@ -4434,19 +4493,31 @@ async fn im_connect(
     let _ = st
         .runtime
         .store
-        .append_system_note(&format!("飞书 IM 已连接：{app_id}"));
+        .append_system_note(&format!("{} IM 已连接：{app_id}", provider.label()));
     api_ok(value)
 }
 
-async fn im_disconnect(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResult {
-    let value = st.runtime.im.disconnect().map_err(|e| {
+/// 断开：旧客户端发 null 体（无 provider），宽容解析回落 feishu。
+async fn im_disconnect(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    body: Result<Json<ImProviderBody>, axum::extract::rejection::JsonRejection>,
+) -> ApiResult {
+    let provider = body
+        .ok()
+        .and_then(|Json(b)| b.provider().ok())
+        .unwrap_or(crate::im::Provider::Feishu);
+    let value = st.runtime.im.disconnect(provider).map_err(|e| {
         err_json(
             StatusCode::INTERNAL_SERVER_ERROR,
             "im_disconnect_failed",
             &e.to_string(),
         )
     })?;
-    let _ = st.runtime.store.append_system_note("飞书 IM 已断开");
+    let _ = st
+        .runtime
+        .store
+        .append_system_note(&format!("{} IM 已断开", provider.label()));
     api_ok(value)
 }
 
@@ -4455,13 +4526,14 @@ async fn im_chats(
     State(st): State<Arc<ApiState>>,
     Json(body): Json<ImPageBody>,
 ) -> ApiResult {
-    if st.runtime.im.account().is_none() {
-        return Err(im_not_connected());
+    let provider = im_provider(body.provider.as_deref())?;
+    if st.runtime.im.account(provider).is_none() {
+        return Err(im_not_connected(provider));
     }
     let value = st
         .runtime
         .im
-        .chats(body.page_token.as_deref())
+        .chats(provider, body.page_token.as_deref())
         .await
         .map_err(im_call_error)?;
     api_ok(value)
@@ -4472,13 +4544,14 @@ async fn im_messages(
     State(st): State<Arc<ApiState>>,
     Json(body): Json<ImMessagesBody>,
 ) -> ApiResult {
-    if st.runtime.im.account().is_none() {
-        return Err(im_not_connected());
+    let provider = im_provider(body.provider.as_deref())?;
+    if st.runtime.im.account(provider).is_none() {
+        return Err(im_not_connected(provider));
     }
     let value = st
         .runtime
         .im
-        .messages(&body.chat_id, body.page_token.as_deref())
+        .messages(provider, &body.chat_id, body.page_token.as_deref())
         .await
         .map_err(im_call_error)?;
     api_ok(value)
@@ -4489,21 +4562,22 @@ async fn im_send(
     State(st): State<Arc<ApiState>>,
     Json(body): Json<ImSendBody>,
 ) -> ApiResult {
-    if st.runtime.im.account().is_none() {
-        return Err(im_not_connected());
+    let provider = im_provider(body.provider.as_deref())?;
+    if st.runtime.im.account(provider).is_none() {
+        return Err(im_not_connected(provider));
     }
     let value = st
         .runtime
         .im
-        .send(&body.chat_id, &body.text)
+        .send(provider, &body.chat_id, &body.text)
         .await
         .map_err(im_call_error)?;
     api_ok(value)
 }
 
 // ---------------------------------------------------------------------------
-// 扫码一键创建飞书应用（RFC 8628 设备码注册；协议由 larksuite-oapi-sdk-rs
-// 的 registration 模块实现，ImManager 只管会话快照与凭据落库）
+// 扫码一键创建（飞书 = RFC 8628 设备码注册，larksuite-oapi-sdk-rs；
+// 钉钉 = app/registration device flow，ImManager 只管会话快照与凭据落库）
 // ---------------------------------------------------------------------------
 
 /// 把扫码会话快照转成响应 JSON（`phase` 是 UI 状态机的唯一依据）。
@@ -4518,6 +4592,10 @@ fn im_scan_value(phase: crate::im::ScanPhase) -> serde_json::Value {
             "phase": "qr_ready",
             "qr_url": qr_url,
             "expire_in_secs": expire_in_secs,
+        ScanPhase::NeedVerifyCode { qr_url } => serde_json::json!({
+            "phase": "need_verifycode",
+            "qr_url": qr_url,
+        }),
         }),
         ScanPhase::Connected => serde_json::json!({ "phase": "connected" }),
         ScanPhase::Failed { message } => {
@@ -4526,16 +4604,31 @@ fn im_scan_value(phase: crate::im::ScanPhase) -> serde_json::Value {
     }
 }
 
-async fn im_scan_start(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResult {
-    if st.runtime.im.account().is_some() {
+/// 扫码端点宽容取 provider：旧客户端发 null 体 → feishu。
+async fn im_scan_provider(
+    body: Result<Json<ImProviderBody>, axum::extract::rejection::JsonRejection>,
+) -> std::result::Result<crate::im::Provider, ApiErr> {
+    match body {
+        Ok(Json(b)) => b.provider(),
+        Err(_) => Ok(crate::im::Provider::Feishu),
+    }
+}
+
+async fn im_scan_start(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    body: Result<Json<ImProviderBody>, axum::extract::rejection::JsonRejection>,
+) -> ApiResult {
+    let provider = im_scan_provider(body).await?;
+    if st.runtime.im.account(provider).is_some() {
         return Err(err_json(
             StatusCode::CONFLICT,
             "im_already_connected",
-            "已经连接了一个飞书应用；先断开再换",
+            &format!("已经连接了一个{}应用；先断开再换", provider.label()),
         ));
     }
     let manager = Arc::clone(&st.runtime.im);
-    manager.scan_start().map_err(|e| {
+    manager.scan_start(provider).map_err(|e| {
         err_json(
             StatusCode::INTERNAL_SERVER_ERROR,
             "im_scan_start_failed",
@@ -4545,8 +4638,13 @@ async fn im_scan_start(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiRes
     api_ok(serde_json::json!({ "phase": "starting" }))
 }
 
-async fn im_scan_poll(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResult {
-    let phase = st.runtime.im.scan_phase().map_err(|e| {
+async fn im_scan_poll(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    body: Result<Json<ImProviderBody>, axum::extract::rejection::JsonRejection>,
+) -> ApiResult {
+    let provider = im_scan_provider(body).await?;
+    let phase = st.runtime.im.scan_phase(provider).map_err(|e| {
         err_json(
             StatusCode::INTERNAL_SERVER_ERROR,
             "im_scan_poll_failed",
@@ -4556,8 +4654,13 @@ async fn im_scan_poll(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResu
     api_ok(im_scan_value(phase))
 }
 
-async fn im_scan_cancel(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResult {
-    st.runtime.im.scan_cancel().map_err(|e| {
+async fn im_scan_cancel(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    body: Result<Json<ImProviderBody>, axum::extract::rejection::JsonRejection>,
+) -> ApiResult {
+    let provider = im_scan_provider(body).await?;
+    st.runtime.im.scan_cancel(provider).map_err(|e| {
         err_json(
             StatusCode::INTERNAL_SERVER_ERROR,
             "im_scan_cancel_failed",
@@ -4566,6 +4669,32 @@ async fn im_scan_cancel(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiRe
     })?;
     api_ok(serde_json::json!({ "cancelled": true }))
 }
+/// 回填扫码验证码（微信 need_verifycode）：塞进扫码会话的回填槽，
+/// 后台登录任务在下一次 get_qrcode_status 轮询时带上。
+async fn im_scan_verify(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Json(body): Json<ImScanVerifyBody>,
+) -> ApiResult {
+    let provider = im_provider(body.provider.as_deref())?;
+    let code = body.code.as_deref().unwrap_or("").trim().to_string();
+    if code.is_empty() {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "im_scan_verify_empty",
+            "验证码不能为空",
+        ));
+    }
+    st.runtime.im.scan_verify(provider, &code).map_err(|e| {
+        err_json(
+            StatusCode::CONFLICT,
+            "im_scan_verify_failed",
+            &e.to_string(),
+        )
+    })?;
+    api_ok(serde_json::json!({ "submitted": true }))
+}
+
 
 async fn connector_connect(
     _auth: Authed,
@@ -5397,9 +5526,18 @@ pub fn contract_skeleton() -> String {
 //        oauth-browser 不需要 email：CLI 起 127.0.0.1 回环监听并打开系统浏览器，
 //        用户在官方授权页点「允许」即完成，回调落地后连接器列表里就是 connected。
 //   GET  /v1/im/status   POST /v1/im/connect | /v1/im/disconnect | /v1/im/chats | /v1/im/messages | /v1/im/send
-//   POST /v1/im/scan/start | /v1/im/scan/poll | /v1/im/scan/cancel
-//        扫码一键创建飞书应用（RFC 8628 设备码注册；注册轮询在 ImManager 的
-//        后台任务里跑，poll 只读会话快照，响应 phase ∈ starting|qr_ready|connected|failed）。
+//   POST /v1/im/scan/start | /v1/im/scan/poll | /v1/im/scan/verify | /v1/im/scan/cancel
+//        扫码一键创建（注册轮询在 ImManager 的后台任务里跑，poll 只读会话
+//        快照，响应 phase ∈ starting|qr_ready|need_verifycode|connected|failed；
+//        verify 把用户回填的数字验证码塞给后台任务，仅微信 need_verifycode
+//        阶段用）。IM 已按 provider 泛化（加法）：请求体可选 `provider`
+//        （缺省 feishu，钉钉 = dingtalk，微信 = wechat）；status 响应新增
+//        `providers` 数组（legacy 飞书字段保留）。飞书 = RFC 8628 设备码注册；
+//        钉钉 = oapi.dingtalk.com/app/registration device flow，收消息走
+//        Stream Mode 长连接（会话/消息为进程内缓存，重启清空），发送走官方
+//        OpenAPI；微信 = ClawBot 官方插件通道（iLink 协议）：扫码登录换
+//        bot_token，getupdates 长轮询收、sendmessage 发（仅私信），need_verifycode
+//        时回填手机上显示的数字继续；企微 / Slack 未接入。
 //   GET  /v1/connector/mail/list | /v1/connector/reminders/list | /v1/connector/calendar/list
 //   GET  /v1/federation/inbox | /v1/federation/peers
 //   GET  /v1/federation/rules   POST /v1/federation/rule/revoke   （原生专用）

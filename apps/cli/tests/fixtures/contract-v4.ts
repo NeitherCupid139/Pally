@@ -55,9 +55,18 @@
 //        oauth-browser 不需要 email：CLI 起 127.0.0.1 回环监听并打开系统浏览器，
 //        用户在官方授权页点「允许」即完成，回调落地后连接器列表里就是 connected。
 //   GET  /v1/im/status   POST /v1/im/connect | /v1/im/disconnect | /v1/im/chats | /v1/im/messages | /v1/im/send
-//   POST /v1/im/scan/start | /v1/im/scan/poll | /v1/im/scan/cancel
-//        扫码一键创建飞书应用（RFC 8628 设备码注册；注册轮询在 ImManager 的
-//        后台任务里跑，poll 只读会话快照，响应 phase ∈ starting|qr_ready|connected|failed）。
+//   POST /v1/im/scan/start | /v1/im/scan/poll | /v1/im/scan/verify | /v1/im/scan/cancel
+//        扫码一键创建（注册轮询在 ImManager 的后台任务里跑，poll 只读会话
+//        快照，响应 phase ∈ starting|qr_ready|need_verifycode|connected|failed；
+//        verify 把用户回填的数字验证码塞给后台任务，仅微信 need_verifycode
+//        阶段用）。IM 已按 provider 泛化（加法）：请求体可选 `provider`
+//        （缺省 feishu，钉钉 = dingtalk，微信 = wechat）；status 响应新增
+//        `providers` 数组（legacy 飞书字段保留）。飞书 = RFC 8628 设备码注册；
+//        钉钉 = oapi.dingtalk.com/app/registration device flow，收消息走
+//        Stream Mode 长连接（会话/消息为进程内缓存，重启清空），发送走官方
+//        OpenAPI；微信 = ClawBot 官方插件通道（iLink 协议）：扫码登录换
+//        bot_token，getupdates 长轮询收、sendmessage 发（仅私信），need_verifycode
+//        时回填手机上显示的数字继续；企微 / Slack 未接入。
 //   GET  /v1/connector/mail/list | /v1/connector/reminders/list | /v1/connector/calendar/list
 //   GET  /v1/federation/inbox | /v1/federation/peers
 //   GET  /v1/federation/rules   POST /v1/federation/rule/revoke   （原生专用）

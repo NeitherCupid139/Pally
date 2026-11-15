@@ -454,6 +454,10 @@ final class PallyBridgeComponent: NSObject, NshComponent {
                 "im.chats": ("POST", "v1/im/chats"),
                 "im.messages": ("POST", "v1/im/messages"),
                 "im.send": ("POST", "v1/im/send"),
+                "im.scan.start": ("POST", "v1/im/scan/start"),
+                "im.scan.poll": ("POST", "v1/im/scan/poll"),
+                "im.scan.verify": ("POST", "v1/im/scan/verify"),
+                "im.scan.cancel": ("POST", "v1/im/scan/cancel"),
                 "browser.status": ("GET", "v1/browser/status"),
                 "desktop.status": ("GET", "v1/desktop/status"),
             ]
