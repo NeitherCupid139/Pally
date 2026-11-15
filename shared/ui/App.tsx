@@ -954,8 +954,9 @@ export function App(): JSX.Element {
       // 删空也合法（bot 列表本就从空开始）：回列表/首页空态，不留黑屏会话。
       activeId.set(rest[0]?.id ?? "")
       mobileView.set("list")
-      // 删空后没有会话可停：左栏切到负一屏，中间留空而不是黑屏。
-      if (!rest.length) sideScreen.set("home")
+      // 删空后桌面停在助理列表空态（负一屏只经按钮 / ⌘K 进）；手机端主区没有
+      // 会话页，左栏落负一屏。
+      if (!rest.length && !desktop()) sideScreen.set("home")
     }
   }
 
@@ -1126,8 +1127,10 @@ export function App(): JSX.Element {
     if (r.bot) void create(r.bot)
     else {
       mobileView.set("list")
-      // 没有会话可停：左栏直接落在负一屏（原主页内容），不是空白列表。
-      sideScreen.set("home")
+      // 左栏默认停在助理列表（对话）；负一屏只经左上角按钮 / ⌘K 进（2026-11-15
+      // 人工指示）。手机端例外：主区没有会话页可停，左栏落负一屏（待办 / 邮件 /
+      // 日程三行）才是有用的首屏。
+      sideScreen.set(desktop() ? "list" : "home")
     }
   }
 
