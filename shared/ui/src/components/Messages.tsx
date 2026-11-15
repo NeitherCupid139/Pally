@@ -39,6 +39,7 @@ import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK, enterMotion, loopValue } fro
 import { MessageSticker, StickerAddButton, type StickerPick } from "./MessageSticker"
 import ApprovalDialog from "./ApprovalDialog"
 import { messageRowLayout } from "../message-layout"
+import { ActionFan, ActionFanButton } from "../../../components/src/kit/kit-action-node"
 
 export interface Actions {
   /** 编辑用户消息：把正文回填进输入框（会话页持有 Composer 状态）。 */
@@ -51,28 +52,45 @@ export interface Actions {
 
 // ---------- 消息行内的操作工具区与气泡下方时间 ----------
 
-/** 消息工具区上的一颗小按钮（纯图标，透明底，悬停出浅底）。 */
+/** 扇形复制钮（ActionNode 扇内那颗）：成功 / 失败在同一颗上换图标与提示，
+ *  不伪造成功。 */
+function FanCopy(props: { text: () => string; close: () => void }) {
+  const state = signal<"idle" | "done" | "failed">("idle")
+  const copy = () => {
+    // 点完即收扇（2026-11-15 人工指示）；复制本身异步跑，成败反馈留给下一颗。
+    props.close()
+    void Clipboard.writeText(props.text())
+      .then(() => state.set("done"))
+      .catch(() => state.set("failed"))
+  }
+  return (
+    <ActionFanButton
+      label={() => (state() === "done" ? "已复制" : state() === "failed" ? "重试复制" : "复制")}
+      icon={() => (state() === "done" ? "check" : "copy")}
+      color={() => (state() === "done" ? "#1F8A47" : state() === "failed" ? "#D14343" : undefined)}
+      onPress={copy}
+    />
+  )
+}
+
+/** 旧 meta 档小钮（22pt 透明底）：系统行「重试」仍在用它——气泡旁的操作
+ *  已整体换成 ActionNode 扇（2026-11-15），这颗只是系统行的遗留入口。 */
 function MetaAction(props: {
   label: string
   icon: "copy" | "check" | "pencil" | "rotate-ccw"
   color?: () => string
-  /** 结果反馈（复制成功 / 失败）挂在同一颗按钮的图标上，不换按钮。 */
-  iconStyle?: ViewStyle
-  size?: () => number
   onPress: () => void
 }) {
-  const fg = () => props.color?.() ?? "rgba(0,0,0,0.45)"
-  const size = () => props.size?.() ?? 22
   return (
     <Button
       accessibilityLabel={props.label}
       onPress={props.onPress}
       style={{
-        width: size(),
-        height: size(),
+        width: 22,
+        height: 22,
         alignItems: "center",
         justifyContent: "center",
-        borderRadius: size() / 2,
+        borderRadius: 11,
         backgroundColor: "transparent",
         ...MOTION_FEEDBACK,
       }}
@@ -80,37 +98,8 @@ function MetaAction(props: {
       activeStyle={{ backgroundColor: "rgba(0,0,0,0.1)" }}
       focusStyle={{ boxShadow: FOCUS_RING }}
     >
-      <View style={props.iconStyle}>
-        <Icons name={props.icon} size={size() < 20 ? 11 : 13} color={fg()} />
-      </View>
+      <Icons name={props.icon} size={13} color={props.color?.() ?? "rgba(0,0,0,0.45)"} />
     </Button>
-  )
-}
-
-/** 复制：成功 / 失败都在同一颗按钮上可见；不伪造成功。 */
-function CopyAction(props: { text: () => string; size?: () => number }) {
-  const state = signal<"idle" | "done" | "failed">("idle")
-  const feedback = createMotion()
-  effect(() => {
-    if (state() === "idle") return
-    void feedback.play("pulse", { duration: 260, easing: EASE_ARRIVAL })
-    const t = setTimeout(() => state.set("idle"), 1400)
-    return () => clearTimeout(t)
-  })
-  const copy = () => {
-    void Clipboard.writeText(props.text())
-      .then(() => state.set("done"))
-      .catch(() => state.set("failed"))
-  }
-  return (
-    <MetaAction
-      label={state() === "done" ? "已复制" : state() === "failed" ? "重试复制" : "复制"}
-      icon={state() === "done" ? "check" : "copy"}
-      color={() => (state() === "done" ? "#1F8A47" : state() === "failed" ? "#D14343" : "rgba(0,0,0,0.45)")}
-      iconStyle={feedback.style}
-      size={props.size}
-      onPress={copy}
-    />
   )
 }
 
@@ -147,53 +136,6 @@ function MsgTime(props: {
         </Text>
       </View>
     </If>
-  )
-}
-
-/** 气泡旁的独立操作侧栏；窄屏缩小按钮并收进紧凑工具区，不覆盖正文。 */
-function MsgMeta(props: {
-  text: () => string
-  opacity: AnimatedValue
-  onEdit?: () => void
-  /** 贴纸：打开选择器并贴一张；origin = 选中贴纸的页面坐标（飞行起点）。
-   *  缺省 = 不显示「贴贴纸」钮（用户自己的消息不给贴）。 */
-  onStick?: (emoji: string, origin?: StickerPick) => void
-  /** 选择器贴哪一侧展开（用户消息在右、助手在左）。 */
-  align: "start" | "end"
-  compact?: () => boolean
-  size?: () => number
-}) {
-  const compact = () => props.compact?.() ?? false
-  const size = () => props.size?.() ?? (compact() ? 18 : 22)
-  return (
-    <View
-      style={{
-        flexDirection: "row",
-        flexWrap: "wrap",
-        alignItems: "center",
-        justifyContent: props.align === "end" ? "flex-end" : "flex-start",
-        alignSelf: props.align === "end" ? "flex-end" : "flex-start",
-        maxWidth: "100%",
-        minWidth: 0,
-        gap: compact() ? 0 : 2,
-        padding: compact() ? 1 : 0,
-        borderRadius: 10,
-        backgroundColor: compact() ? "rgba(0,0,0,0.045)" : "transparent",
-        opacity: props.opacity,
-      }}
-    >
-      <If when={!!props.onStick}>
-        <StickerAddButton
-          onStick={(emoji, origin) => props.onStick?.(emoji, origin)}
-          align={props.align}
-          size={size}
-        />
-      </If>
-      <CopyAction text={props.text} size={size} />
-      <If when={!!props.onEdit}>
-        <MetaAction label="编辑" icon="pencil" size={size} onPress={() => props.onEdit?.()} />
-      </If>
-    </View>
   )
 }
 
@@ -707,6 +649,10 @@ function UserView(props: {
     void editSwapOpacity.keyframes([1, 0.25, 1], { duration: 380, easing: EASE_ARRIVAL })
     void editSwapScale.keyframes([1, 0.965, 1], { duration: 380, easing: EASE_ARRIVAL })
   })
+  // 收角只在**换行**时（2026-11-15 人工指示）：单行 = 普通圆角矩形（四角 20），
+  // 多行才把靠话筒一侧收成 6。换不换行按气泡实高量：单行 ≈ 行高 22.5 + 上下
+  // padding 20 ≈ 43，两行起 ≈ 65，55 干净分开；圆角不影响布局，不会来回抖。
+  const wrapped = signal(false)
   return (
     // 外层列挂悬停（悬停范围含行下时间）；操作列与气泡垂直居中——时间移到
     // 行外之后，行的交叉轴高度就是气泡本身，按钮不再贴顶（2026-11-15 人工报）。
@@ -724,18 +670,42 @@ function UserView(props: {
         }}
       >
         <View style={{ maxWidth: layout().bubbleMaxWidth, minWidth: layout().bubbleMinWidth, flexShrink: 1, alignItems: "flex-end" }}>
-          {/* 相对包壳：贴纸骑在气泡右下角，是气泡的兄弟节点，不被气泡 overflow 裁切 */}
+          {/* 相对包壳：贴纸骑在气泡右下角，是气泡的兄弟节点，不被气泡 overflow 裁切。
+              操作钮 = ActionNode 扇（2026-11-15 人工指示）：悬停沿左上角弧线展开
+              （触屏常开），不再有常驻操作侧栏。 */}
           <View style={{ position: "relative", maxWidth: "100%", minWidth: 0, flexShrink: 1 }}>
+            <ActionFan
+              corner="tl"
+              acts={[
+                { id: "copy", label: "复制", node: (close) => <FanCopy text={() => props.m().text} close={close} /> },
+                {
+                  id: "edit",
+                  label: "编辑",
+                  node: (close) => (
+                    <ActionFanButton
+                      label="编辑"
+                      icon="pencil"
+                      onPress={() => {
+                        props.a.edit(props.m().id, props.m().text)
+                        close()
+                      }}
+                    />
+                  ),
+                },
+              ]}
+            >
             {props.m().text && (
               <View
+                onLayout={({ bounds }) => wrapped.set(Math.ceil(bounds.size.height) > 55)}
                 style={{
                   maxWidth: "100%",
                   minWidth: 0,
                   flexShrink: 1,
                   overflow: "hidden",
                   borderRadius: 20,
-                  borderTopRightRadius: 6,
-                  backgroundColor: "#141414",
+                  borderTopRightRadius: wrapped() ? 6 : 20,
+                  // 用户气泡 = 套件 accent 蓝（浅色档，与 kit T.accent 同源）。
+                  backgroundColor: "#0485F7",
                   paddingHorizontal: 16,
                   paddingVertical: 10,
                   opacity: editSwapOpacity,
@@ -756,21 +726,12 @@ function UserView(props: {
                 </Text>
               </View>
             )}
+            </ActionFan>
             <MessageSticker
               sticker={() => props.m().sticker}
               onRemove={() => props.a.stick(props.m().id, null)}
             />
           </View>
-        </View>
-        <View style={{ flexShrink: 0, alignItems: layout().toolsAlign, paddingRight: 4 }}>
-          <MsgMeta
-            text={() => props.m().text}
-            opacity={reveal.opacity}
-            onEdit={() => props.a.edit(props.m().id, props.m().text)}
-            align={layout().metaAlign}
-            compact={() => layout().compact}
-            size={() => layout().buttonSize}
-          />
         </View>
       </View>
       {/* 助理贴上的贴纸仍可点 / 拖撕下；时间留在整行下方（不参与按钮的垂直居中配重）。 */}
@@ -840,6 +801,9 @@ function BotView(props: {
 }) {
   const reveal = createMetaReveal()
   const layout = () => messageRowLayout("bot", windowSize().width)
+  // 收角只在**换行**时（2026-11-15 人工指示，与用户气泡同规则）：单行 = 普通
+  // 圆角矩形。灰底不变；高度口径同 UserView（单行 ≈ 43 / 两行起 ≈ 65）。
+  const wrapped = signal(false)
   // 选择器里刚点下的一颗（飞行起点）：贴贴纸钮与角上贴纸是兄弟节点，经它传递。
   const pickFlight = signal<StickerPick | null>(null)
   return (
@@ -862,7 +826,35 @@ function BotView(props: {
         <View style={{ maxWidth: layout().bubbleMaxWidth, minWidth: layout().bubbleMinWidth, flexShrink: 1, alignItems: "flex-start" }}>
           {/* 相对包壳：贴纸骑在气泡右下角，是气泡的兄弟节点，不被气泡 overflow 裁切 */}
           <View style={{ position: "relative", width: "100%", maxWidth: "100%", minWidth: 0, flexShrink: 1 }}>
+          {/* 操作钮 = ActionNode 扇（2026-11-15 人工指示）：悬停沿右上角弧线展开
+              （触屏常开）；贴贴纸的选择器锚在扇钮上，飞行起点照旧量页面坐标。 */}
+          <ActionFan
+            corner="tr"
+            acts={[
+              {
+                id: "stick",
+                label: "贴贴纸",
+                node: () => (
+                  <StickerAddButton
+                    tone="fan"
+                    align="start"
+                    onStick={(emoji, origin) => {
+                      // 再点同一颗 = 撕下：不飞，直接交给 stick(null)。
+                      if (props.m().sticker?.e === emoji) {
+                        props.a.stick(props.m().id, null)
+                        return
+                      }
+                      pickFlight.set(origin ?? null)
+                      props.a.stick(props.m().id, emoji)
+                    }}
+                  />
+                ),
+              },
+              { id: "copy", label: "复制", node: (close) => <FanCopy text={() => props.m().text} close={close} /> },
+            ]}
+          >
           <View
+            onLayout={({ bounds }) => wrapped.set(Math.ceil(bounds.size.height) > 55)}
             style={{
               // 宽度必须由父列给定：Markdown TextView 没有固有宽度，只给
               // maxWidth / minWidth 会让「气泡按内容、内容按气泡」互相等待，
@@ -874,7 +866,7 @@ function BotView(props: {
               flexShrink: 1,
               overflow: "hidden",
               borderRadius: 20,
-              borderTopLeftRadius: 6,
+              borderTopLeftRadius: wrapped() ? 6 : 20,
               backgroundColor: "#F4F4F1",
               paddingHorizontal: 16,
               paddingVertical: 10,
@@ -901,31 +893,13 @@ function BotView(props: {
               }}
             />
           </View>
+          </ActionFan>
           <MessageSticker
             sticker={() => props.m().sticker}
             onRemove={() => props.a.stick(props.m().id, null)}
             pick={pickFlight}
           />
-        </View>
-      </View>
-        <View style={{ flexShrink: 0, alignItems: layout().toolsAlign, paddingLeft: 4 }}>
-          {/* 贴纸与复制放在独立侧栏；用户消息的操作方向与此处镜像。 */}
-          <MsgMeta
-            text={() => props.m().text}
-            opacity={reveal.opacity}
-            onStick={(emoji, origin) => {
-              // 再点同一颗 = 撕下：不飞，直接交给 stick(null)。
-              if (props.m().sticker?.e === emoji) {
-                props.a.stick(props.m().id, null)
-                return
-              }
-              pickFlight.set(origin ?? null)
-              props.a.stick(props.m().id, emoji)
-            }}
-            align={layout().metaAlign}
-            compact={() => layout().compact}
-            size={() => layout().buttonSize}
-          />
+          </View>
         </View>
       </View>
       <MsgTime

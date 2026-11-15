@@ -26,7 +26,7 @@ import {
 import { Button } from "nsh/base"
 import type { Sticker } from "../data"
 import { Icons } from "../../../components/src/Icons"
-import { KitPopover } from "../../../components/src/kit/kit"
+import { KitPopover, T } from "../../../components/src/kit/kit"
 import { FOCUS_RING, MOTION_FEEDBACK } from "../../../components/src/kit/motion"
 import {
   FlyingSticker,
@@ -125,8 +125,11 @@ export function StickerAddButton(props: {
   onStick: (emoji: string, origin?: StickerPick) => void
   align: "start" | "end"
   size?: () => number
+  /** "fan" = ActionNode 扇钮档（36×36 描边卡底，2026-11-15）；缺省 = 旧 meta 档。 */
+  tone?: "meta" | "fan"
 }) {
-  const size = () => props.size?.() ?? 22
+  const fan = () => props.tone === "fan"
+  const size = () => (fan() ? 36 : props.size?.() ?? 22)
   const open = signal(false)
   const anchor = signal<ViewRef | null>(null)
   return (
@@ -140,18 +143,18 @@ export function StickerAddButton(props: {
           alignItems: "center",
           justifyContent: "center",
           borderRadius: size() / 2,
-          backgroundColor: "transparent",
+          backgroundColor: fan() ? T.defaultBg : "transparent",
           ...MOTION_FEEDBACK,
         }}
-        hoverStyle={{ backgroundColor: "rgba(0,0,0,0.06)" }}
-        activeStyle={{ backgroundColor: "rgba(0,0,0,0.1)", transform: [{ scale: 0.92 }] }}
+        hoverStyle={{ backgroundColor: fan() ? T.defaultHover : "rgba(0,0,0,0.06)" }}
+        activeStyle={{ backgroundColor: fan() ? T.defaultHover : "rgba(0,0,0,0.1)", transform: [{ scale: 0.92 }] }}
         focusStyle={{ boxShadow: FOCUS_RING }}
       >
         <Icons
           name="sticker"
-          size={size() < 20 ? 11 : 13}
+          size={fan() ? 16 : size() < 20 ? 11 : 13}
           weight={2}
-          color={open() ? "#0485f7" : "rgba(0,0,0,0.45)"}
+          color={open() ? "#0485f7" : fan() ? T.foreground : "rgba(0,0,0,0.45)"}
         />
       </Button>
       <KitPopover
