@@ -13,6 +13,7 @@
 
 use std::sync::Arc;
 
+use crate::tools::host_actions::ActionSink;
 use async_trait::async_trait;
 use rpi_agent::{
     AgentBuilder, AgentEvent, AgentTool, AgentToolResult, StreamFn, TextContentOrImage,
@@ -29,12 +30,246 @@ pub mod mcp_adapter {
     pub use rpi_mcp_adapter::*;
 }
 
-/// 扫描并加载插件目录（`.dylib` / `.so`），将生态插件工具转换为我方的 [`ToolRunner`]。
+/// 上层可见的插件宿主类型别名：`rpi_extensions` 的名字不出本模块（铁律 2）。
+pub type PluginBridge = rpi_extensions::ActionBridge;
+pub type AskMailbox = rpi_extensions::UiDialogMailbox;
+
+// ---------------------------------------------------------------------------
+// ActionBridge：rpi 插件的宿主动作面（ask_user / delegate_task，ADR-0032）
+// ---------------------------------------------------------------------------
+
+/// 插件工具定义快照：per-task 重建适配器所需的全部素材（句柄与 keepalive
+/// 都来自同一次加载会话，必须一起活着——见 `load_extension_session`）。
+#[derive(Clone)]
+pub struct PluginToolDef {
+    pub tool: rpi_ai::types::Tool,
+    pub handle: rpi_extensions::PluginToolHandle,
+}
+
+/// 已加载插件宿主：`ask_user` 的邮箱 + 插件工具定义 + keepalive。
+/// 持有它 = 持有全部 cdylib 句柄（复制自 `load_extension_session` 的注释：
+/// keepalive 一丢，函数指针悬空）。本结构由 Runtime 持有；per-task 适配器
+/// 经 [`plugin_runners_for`] 重建，全局注册表不再注册插件工具（避免与
+/// per-task 同名重复）。
+pub struct PluginHostHandle {
+    pub mailbox: rpi_extensions::UiDialogMailbox,
+    pub tools: Vec<PluginToolDef>,
+    keepalive: Arc<rpi_extensions::PluginKeepalive>,
+}
+
+impl PluginHostHandle {
+    /// 按名字取一个 per-task 适配器（审批续跑 / `pally tool` 用）。
+    pub fn runner_for(
+        &self,
+        name: &str,
+        cwd: &str,
+        session_id: &str,
+    ) -> Option<Arc<dyn ToolRunner>> {
+        let def = self.tools.iter().find(|d| d.tool.name == name)?;
+        Some(plugin_adapter_for(def, cwd, session_id, &self.keepalive))
+    }
+}
+
+/// per-task 插件适配器：`ToolCallContext` 注入 cwd/sessionId——delegate_task
+/// 的 `validate_context` 按这两个字段 fail-closed 比对 execution context。
+fn plugin_adapter_for(
+    def: &PluginToolDef,
+    cwd: &str,
+    session_id: &str,
+    keepalive: &Arc<rpi_extensions::PluginKeepalive>,
+) -> Arc<dyn ToolRunner> {
+    use rpi_extensions::{PluginToolAdapter, ToolCallContext};
+    let context = ToolCallContext::new(cwd);
+    context.set_session_id(session_id);
+    let adapter = PluginToolAdapter::new(def.tool.clone(), def.handle, Arc::clone(keepalive))
+        .with_context(context);
+    wrap_builtin(Arc::new(adapter))
+}
+
+/// per-task 插件工具集（发给模型 + `runner_for` 解析用；无插件 = 空表）。
+pub fn plugin_runners_for(
+    handle: &PluginHostHandle,
+    cwd: &str,
+    session_id: &str,
+) -> Vec<Arc<dyn ToolRunner>> {
+    handle
+        .tools
+        .iter()
+        .map(|def| plugin_adapter_for(def, cwd, session_id, &handle.keepalive))
+        .collect()
+}
+
+/// rpi 插件 ↔ Pally 的宿主动作实现：必需的 16 个会话管理 action 一律不支持
+/// （Pally 没有上游那套会话树 / 模型热切），只落 `child_agent`（delegate_task）
+/// 与 `get_execution_context`（cwd/sessionId 由 `ToolExecutionScope` 的
+/// execution context 合并补齐，这里给空底）。`ask_user` 不经本 trait——
+/// UiDialog 由 bridge 自带邮箱承接。
+struct PallyActionHost {
+    sink: Arc<dyn ActionSink>,
+}
+
+impl PallyActionHost {
+    fn new(sink: Arc<dyn ActionSink>) -> Self {
+        Self { sink }
+    }
+
+    fn unsupported() -> std::result::Result<Value, String> {
+        Err("pally 不支持该 runtime action".to_string())
+    }
+}
+
+#[async_trait]
+impl rpi_extensions::RuntimeActionHost for PallyActionHost {
+    async fn send_message(&self, _args: Value) -> std::result::Result<Value, String> {
+        Self::unsupported()
+    }
+    async fn send_user_message(&self, _args: Value) -> std::result::Result<Value, String> {
+        Self::unsupported()
+    }
+    async fn append_entry(&self, _args: Value) -> std::result::Result<Value, String> {
+        Self::unsupported()
+    }
+    async fn set_session_name(&self, _args: Value) -> std::result::Result<Value, String> {
+        Self::unsupported()
+    }
+    async fn get_active_tools(&self, _args: Value) -> std::result::Result<Value, String> {
+        Self::unsupported()
+    }
+    async fn set_active_tools(&self, _args: Value) -> std::result::Result<Value, String> {
+        Self::unsupported()
+    }
+    async fn set_model(&self, _args: Value) -> std::result::Result<Value, String> {
+        Self::unsupported()
+    }
+    async fn get_thinking_level(&self, _args: Value) -> std::result::Result<Value, String> {
+        Self::unsupported()
+    }
+    async fn set_thinking_level(&self, _args: Value) -> std::result::Result<Value, String> {
+        Self::unsupported()
+    }
+    async fn compact(&self, _args: Value) -> std::result::Result<Value, String> {
+        Self::unsupported()
+    }
+    async fn get_system_prompt(&self, _args: Value) -> std::result::Result<Value, String> {
+        Self::unsupported()
+    }
+    async fn new_session(&self, _args: Value) -> std::result::Result<Value, String> {
+        Self::unsupported()
+    }
+    async fn fork(&self, _args: Value) -> std::result::Result<Value, String> {
+        Self::unsupported()
+    }
+    async fn navigate_tree(&self, _args: Value) -> std::result::Result<Value, String> {
+        Self::unsupported()
+    }
+    async fn switch_session(&self, _args: Value) -> std::result::Result<Value, String> {
+        Self::unsupported()
+    }
+    async fn reload(&self, _args: Value) -> std::result::Result<Value, String> {
+        Self::unsupported()
+    }
+
+    async fn get_execution_context(&self, _args: Value) -> std::result::Result<Value, String> {
+        // 空底即可：bridge 会把 `ToolExecutionScope::with_context` 的
+        // execution context（taskId/sessionId/cwd）合并进来，delegate_task
+        // 的 fail-closed 校验比对的就是合并后的值。
+        Ok(serde_json::json!({}))
+    }
+
+    /// delegate_task 的四个 op（协议逐字对齐 rpi-subagents 0.1.11）：
+    /// - start  `{op,task,role,maxTurns,timeoutSeconds,toolCallId}` ⇒ `{childId,sessionId}`
+    /// - poll   `{op,childId}` ⇒ `{status:"running"|"done"|"failed",deltas?,result?,error?}`
+    /// - cancel / dispose `{op,childId}` ⇒ 任意对象
+    async fn child_agent(&self, _owner: u64, args: Value) -> std::result::Result<Value, String> {
+        let op = args.get("op").and_then(Value::as_str).unwrap_or("");
+        match op {
+            "start" => {
+                let task = args.get("task").and_then(Value::as_str).unwrap_or("");
+                if task.is_empty() {
+                    return Err("child start 缺少 task 文本".to_string());
+                }
+                let role = args
+                    .get("role")
+                    .and_then(Value::as_str)
+                    .unwrap_or("worker")
+                    .to_string();
+                let max_turns = args.get("maxTurns").and_then(Value::as_u64).unwrap_or(8) as u32;
+                let timeout = args
+                    .get("timeoutSeconds")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(300);
+                let call = args
+                    .get("toolCallId")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let (child_id, session_id) = self
+                    .sink
+                    .child_start(&call, task, &role, max_turns, timeout)
+                    .await?;
+                Ok(serde_json::json!({ "childId": child_id, "sessionId": session_id }))
+            }
+            "poll" => {
+                let child_id = args
+                    .get("childId")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| "child poll 缺少 childId".to_string())?;
+                self.sink.child_poll(child_id).await
+            }
+            "cancel" => {
+                let child_id = args
+                    .get("childId")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| "child cancel 缺少 childId".to_string())?;
+                self.sink.child_cancel(child_id).await?;
+                Ok(serde_json::json!({}))
+            }
+            "dispose" => {
+                let child_id = args.get("childId").and_then(Value::as_str).unwrap_or("");
+                self.sink.child_dispose(child_id).await;
+                Ok(serde_json::json!({}))
+            }
+            other => Err(format!("未知 child op：{other}")),
+        }
+    }
+
+    fn cancel_child_agents(&self, _owner: u64) {
+        self.sink.cancel_children();
+    }
+}
+
+/// 构造会话级 `ActionBridge` + `UiDialogMailbox`（ask_user 的承接邮箱）。
+/// 不在 tokio 运行时内（headless CLI 子命令）→ 返回 `None`，插件工具保持
+/// 现状（ask_user / delegate_task 如实报「需要宿主」）。
+pub fn build_action_bridge(
+    sink: Arc<dyn ActionSink>,
+) -> (
+    Option<Arc<rpi_extensions::ActionBridge>>,
+    rpi_extensions::UiDialogMailbox,
+) {
+    use rpi_extensions::UiDialogMailbox;
+    match tokio::runtime::Handle::try_current() {
+        Ok(handle) => {
+            let mailbox = UiDialogMailbox::new();
+            let host = Arc::new(PallyActionHost::new(sink));
+            let bridge =
+                rpi_extensions::ActionBridge::with_ui_dialog(handle, host, mailbox.clone());
+            (Some(bridge), mailbox)
+        }
+        Err(_) => (None, UiDialogMailbox::new()),
+    }
+}
+
+/// 扫描并加载插件（cdylib），把生态插件工具转换为我方的 [`ToolRunner`]。
+///
+/// `dirs` 是官方插件目录（按优先级；构建期由 `build.rs` 产出到可执行文件旁），
+/// `user_dir` 是用户自装目录（`<data_dir>/plugins`，可不存在），排在官方目录之后。
+/// 与官方**同名**的用户库会被忽略：同一个插件不能注册两次。
 ///
 /// 生命周期关键：适配器必须持有**本次加载会话**的 `PluginKeepalive`（它拥有
 /// 全部 `libloading::Library` 句柄）。用 `PluginKeepalive::empty()` 或直接借
 /// `load_dir` 返回的 `LoadedPlugin` 都会在本函数返回后卸载 cdylib——工具的
-/// 函数指针从此悬空，调用即 use-after-free。`load_session` 把 keepalive 与
+/// 函数指针从此悬空，调用即 use-after-free。`load_session_mixed` 把 keepalive 与
 /// 快照一起交出来，正好是上游为这个用途设计的接口。
 /// 把加载器的告警接到 tracing：ABI 不匹配、坏插件、未接的注册槽位不再静默。
 struct TracingDiagnostics;
@@ -49,43 +284,127 @@ impl rpi_extensions::PluginDiagnostics for TracingDiagnostics {
     }
 }
 
-pub fn load_extension_tools(plugins_dir: &std::path::Path) -> Vec<Arc<dyn ToolRunner>> {
-    use rpi_extensions::{load_session, PluginToolAdapter};
-
-    if !plugins_dir.exists() {
-        tracing::debug!(
-            target: "pally::extension",
-            dir = %plugins_dir.display(),
-            "插件目录不存在，跳过扩展加载"
-        );
-        return Vec::new();
-    }
-
-    let diag: Arc<dyn rpi_extensions::PluginDiagnostics> = Arc::new(TracingDiagnostics);
-    let session = load_session(&[plugins_dir.to_path_buf()], diag, None);
-    let keepalive = session.keepalive();
-    let Some(snapshot) = session.snapshot() else {
+/// 目录里的 cdylib 文件名（不带路径），用于跨目录去重。
+fn plugin_files(dir: &std::path::Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
+    entries
+        .flatten()
+        .filter(|e| e.path().is_file())
+        .filter_map(|e| {
+            let path = e.path();
+            let ext = path.extension().and_then(|x| x.to_str())?;
+            matches!(ext, "dylib" | "so" | "dll")
+                .then(|| e.file_name().to_string_lossy().into_owned())
+        })
+        .collect()
+}
+
+/// 扫描并加载插件（cdylib），返回（全局 runner 列表, 插件宿主句柄）。
+///
+/// `bridge` 非 `None` 时（serve 主路径），loader 会把 bridge 按插件作用域
+/// 分发进各插件的 vtable——`PluginToolHandle.runtime_handle` 由此被赋值，
+/// delegate_task 的 `__rpi.runtimeHandle` 注入与 ask_user 的邮箱承接才生效；
+/// 此时全局 runner **不再对外注册**（调用方改用 [`plugin_runners_for`] 按
+/// 任务重建，见 `PluginHostHandle` 注释），返回的第一个元素为空。
+/// `bridge` 为 `None` 时（headless 列表 / 未在 tokio 内），行为与旧版一致：
+/// 全局 runner 可用，但交互面如实报「需要宿主」。
+/// headless 兼容封装：无 bridge 加载，只取全局 runner（`pally plugins` 列表用）。
+pub fn load_extension_tools(
+    dirs: &[std::path::PathBuf],
+    user_dir: Option<&std::path::Path>,
+) -> Vec<Arc<dyn ToolRunner>> {
+    load_extension_session(dirs, user_dir, None, rpi_extensions::UiDialogMailbox::new()).0
+}
+
+pub fn load_extension_session(
+    dirs: &[std::path::PathBuf],
+    user_dir: Option<&std::path::Path>,
+    bridge: Option<Arc<rpi_extensions::ActionBridge>>,
+    mailbox: rpi_extensions::UiDialogMailbox,
+) -> (Vec<Arc<dyn ToolRunner>>, Option<PluginHostHandle>) {
+    use rpi_extensions::{load_session_mixed, PluginToolAdapter};
+    use std::collections::HashSet;
+
+    let official: Vec<std::path::PathBuf> = dirs.iter().filter(|d| d.is_dir()).cloned().collect();
+    let mut taken: HashSet<String> = HashSet::new();
+    for dir in &official {
+        for name in plugin_files(dir) {
+            taken.insert(name);
+        }
+    }
+    let user_files: Vec<std::path::PathBuf> = user_dir
+        .filter(|d| d.is_dir())
+        .map(|d| {
+            plugin_files(d)
+                .into_iter()
+                .filter(|n| !taken.contains(n))
+                .map(|n| d.join(n))
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+
+    if official.is_empty() && user_files.is_empty() {
+        tracing::debug!(
+            target: "pally::extension",
+            dirs = ?dirs,
+            "没有可用的插件目录，跳过扩展加载"
+        );
+        return (Vec::new(), None);
+    }
+
+    let has_bridge = bridge.is_some();
+    let diag: Arc<dyn rpi_extensions::PluginDiagnostics> = Arc::new(TracingDiagnostics);
+    let session = load_session_mixed(&official, &user_files, diag, bridge);
+    let keepalive = session.keepalive();
+    let Some(snapshot) = session.snapshot() else {
+        return (Vec::new(), None);
+    };
+    let mut host = PluginHostHandle {
+        mailbox,
+        tools: Vec::new(),
+        keepalive: Arc::clone(&keepalive),
+    };
+    // 带 bridge 加载时工具句柄已含 runtime_handle（loader 注入），per-task
+    // 重建适配器即可保持注入；无 bridge 时句柄为空，行为退化为旧版。
     let mut runners = Vec::new();
     for tool in snapshot.tools().to_vec() {
         let handle = tool.handle();
-        let adapter = Arc::new(PluginToolAdapter::new(
-            tool.tool,
+        host.tools.push(PluginToolDef {
+            tool: tool.tool.clone(),
             handle,
-            Arc::clone(&keepalive),
-        ));
-        runners.push(wrap_builtin(adapter));
+        });
+        if !has_bridge {
+            let adapter = Arc::new(PluginToolAdapter::new(
+                tool.tool,
+                handle,
+                Arc::clone(&keepalive),
+            ));
+            runners.push(wrap_builtin(adapter));
+        }
     }
-    if !runners.is_empty() {
-        let names = runners
-            .iter()
-            .map(|r| r.name().to_string())
-            .collect::<Vec<_>>()
-            .join(",");
-        tracing::info!(target: "pally::plugin", count = runners.len(), tools = %names, "已从插件目录加载扩展工具");
+    let count = if has_bridge {
+        host.tools.len()
+    } else {
+        runners.len()
+    };
+    if count > 0 {
+        let names = if has_bridge {
+            host.tools
+                .iter()
+                .map(|d| d.tool.name.clone())
+                .collect::<Vec<_>>()
+        } else {
+            runners
+                .iter()
+                .map(|r| r.name().to_string())
+                .collect::<Vec<_>>()
+        };
+        tracing::info!(target: "pally::plugin", count, tools = %names.join(","), "已从插件目录加载扩展工具");
     }
-    runners
+    let handle = has_bridge.then_some(host);
+    (runners, handle)
 }
 
 use crate::error::{Error, Result};
@@ -350,6 +669,10 @@ pub struct RunConfig {
     pub signal: CancellationToken,
     /// steering 注入通道（None = 不支持打断式注入）。
     pub steer: Option<SteerRx>,
+    /// 插件宿主的 execution context（`{"taskId","sessionId","cwd"}`）：包进
+    /// `ToolExecutionScope`，delegate_task 的 fail-closed 校验比对它
+    /// （与 per-task 适配器注入的 `__rpi.cwd/sessionId` 必须一致）。None = 不包。
+    pub exec_context: Option<Value>,
 }
 
 /// 把一段文本包成注入用的 user 消息（steering 注入与续跑历史共用）。
@@ -563,10 +886,11 @@ pub struct ContinueConfig {
     pub signal: CancellationToken,
     /// steering 注入通道（None = 不支持打断式注入）。
     pub steer: Option<SteerRx>,
+    /// 同 [`RunConfig::exec_context`]（审批续跑路径同样要接插件宿主）。
+    pub exec_context: Option<Value>,
 }
-
 /// 续跑一次任务：历史 + 新消息一次性入 transcript，复用 [`run`] 的循环骨架
-///（工具经 `build_tool` → 调用方 `Executor`，事件泵 / 取消 / 用量口径一致）。
+/// （工具经 `build_tool` → 调用方 `Executor`，事件泵 / 取消 / 用量口径一致）。
 pub async fn run_continue(config: ContinueConfig) -> Result<Vec<(String, String)>> {
     let tools: Vec<Arc<dyn AgentTool>> =
         config.tools.iter().map(|t| build_tool(t.clone())).collect();
@@ -609,7 +933,8 @@ pub async fn run_continue(config: ContinueConfig) -> Result<Vec<(String, String)
         .build()
         .map_err(|e| Error::agent(e.to_string()))?;
 
-    run_agent(agent, None, config.observer, config.signal, config.steer).await
+    let fut = run_agent(agent, None, config.observer, config.signal, config.steer);
+    in_execution_scope(config.exec_context, fut).await
 }
 
 /// 用文本构造一条 assistant 历史消息（`run_continue` 注入历史用）。
@@ -638,14 +963,30 @@ pub async fn run(config: RunConfig) -> Result<Vec<(String, String)>> {
         .session_id(format!("pally-{}", uuid::Uuid::now_v7()))
         .build()
         .map_err(|e| Error::agent(e.to_string()))?;
-    run_agent(
+    let fut = run_agent(
         agent,
         Some(config.model.prompt),
         config.observer,
         config.signal,
         config.steer,
-    )
-    .await
+    );
+    in_execution_scope(config.exec_context, fut).await
+}
+
+/// 把 run 未来体包进 `ToolExecutionScope`（插件宿主的 execution context 挂点）。
+/// 无 context（headless / 旧路径）时直接透传。
+async fn in_execution_scope(
+    context: Option<Value>,
+    fut: impl std::future::Future<Output = Result<Vec<(String, String)>>>,
+) -> Result<Vec<(String, String)>> {
+    match context {
+        Some(ctx) => {
+            let scope =
+                Arc::new(rpi_agent::tool_execution_scope::ToolExecutionScope::with_context(ctx));
+            scope.run(fut).await
+        }
+        None => fut.await,
+    }
 }
 
 /// 共享的循环骨架：事件泵 + transcript 收集 + 取消 + 终局判定。

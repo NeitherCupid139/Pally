@@ -493,6 +493,27 @@ final class IPCClient {
         }
     }
 
+    func answerAsk(
+        requestId: String,
+        values: [String]?,
+        text: String?,
+        completion: @escaping (Result<Void, IPCError>) -> Void
+    ) {
+        var body: [String: Any] = [
+            "schema_version": 2,
+            "request_id": requestId,
+            "client": "ios-native",
+        ]
+        if let values { body["values"] = values }
+        if let text, !text.isEmpty { body["text"] = text }
+        request("POST", "v1/ask/answer", body: body, nativeOnly: false) { result in
+            switch result {
+            case .failure(let e): completion(.failure(e))
+            case .success: completion(.success(()))
+            }
+        }
+    }
+
     struct SecretStatus {
         let configured: Bool
         let length: Int?
@@ -1102,22 +1123,6 @@ final class IPCClient {
             switch result {
             case .failure(let e): completion(.failure(e))
             case .success: completion(.success(()))
-            }
-        }
-    }
-
-    /// ASR 端点统一带原生专用头；`data` 对象原样交回调用方。
-    func asrRequest(
-        _ method: String,
-        _ path: String,
-        body: [String: Any]? = nil,
-        timeout: TimeInterval? = nil,
-        completion: @escaping (Result<[String: Any], IPCError>) -> Void
-    ) {
-        request(method, path, body: body, nativeOnly: true, timeout: timeout) { result in
-            switch result {
-            case .failure(let e): completion(.failure(e))
-            case .success(let obj): completion(.success((obj["data"] as? [String: Any]) ?? [:]))
             }
         }
     }

@@ -29,6 +29,7 @@ pub mod calendar;
 pub mod chat_control;
 pub mod craft;
 pub mod health;
+pub mod host_actions;
 pub mod mail;
 pub mod memory;
 pub mod music;
@@ -77,6 +78,10 @@ pub enum ExecOutcome {
     /// 策略直接拒绝（不是审批，是根本不允许）。
     Denied { reason: String },
 }
+
+/// 工具调用活跃表：`call_id → task_id`（插件宿主反查 ask_user /
+/// delegate_task 的归属任务用；GuardedRunner 在每次工具执行期间登记）。
+pub type ActiveCalls = std::sync::Mutex<std::collections::HashMap<String, String>>;
 
 /// 外挂工具来源（MCP）：只在真要工具时才拉起来。
 type ExternSource = Box<dyn Fn() -> Vec<Arc<dyn ToolRunner>> + Send + Sync>;
@@ -127,9 +132,51 @@ impl Registry {
         floor: Risk,
     ) {
         let name = runner.name().to_string();
-        let declared_risk = match name.as_str() {
+        let declared_risk = Self::declared_risk_for_name(&name).max(floor);
+        self.specs.insert(
+            name.clone(),
+            ToolSpec {
+                name: name.clone(),
+                description: runner.description().to_string(),
+                schema: runner.schema(),
+                declared_risk,
+                retryable,
+            },
+        );
+        self.runners.insert(name, runner);
+    }
+
+    /// 只登记 spec、不挂 runner（插件宿主路径用）：runner 由 per-task 适配器
+    /// 提供（`engine::plugin_runners_for`），但风险下限与工具列表口径必须与
+    /// 全局注册一致。
+    pub fn register_spec_only(
+        &mut self,
+        name: &str,
+        description: &str,
+        schema: Value,
+        retryable: bool,
+    ) {
+        let declared_risk = Self::declared_risk_for_name(name);
+        self.specs.insert(
+            name.to_string(),
+            ToolSpec {
+                name: name.to_string(),
+                description: description.to_string(),
+                schema,
+                declared_risk,
+                retryable,
+            },
+        );
+    }
+    /// 按工具名推导的声明风险下限。这是策略判定的**下限**（`Engine::
+    /// evaluate_with_floor`：只能上调，不能下调），必须与 `policy::BASE_RULES`
+    /// 的基础分级一致或更低——写高了等于绕过 BASE_RULES 单方面抬级。
+    pub fn declared_risk_for_name(name: &str) -> Risk {
+        match name {
             "read" | "ls" | "grep" | "find" | "mail_list" | "mail_read" | "echo" => Risk::R0,
-            "write" | "edit" => Risk::R1,
+            // 可逆本地写也对齐 rpi-permission-gate 的逐次确认语义（R2，
+            // 与 BASE_RULES fs.write / fs.edit 同级）；allow_all 下自动。
+            "write" | "edit" => Risk::R2,
             "mood_check" | "heart_rate_check" | "sleep_check" => Risk::R1, // 本库健康样本只读：与 connector.read 同级
             "spend_log" | "spend_summary" => Risk::R1, // 本库账本读写：R1，与 BASE_RULES spend.* 同级
             "memory_save" | "memory_search" | "memory_delete" => Risk::R1, // 本库长期记忆读写：与 BASE_RULES memory.* 同级
@@ -147,22 +194,10 @@ impl Registry {
             "reminder_add" | "calendar_add" => Risk::R2,
             "mail_send" => Risk::R2, // 对外通信：与 BASE_RULES `mail.send` 同级
             "bash" => Risk::R2,      // 任意命令：与 BASE_RULES `shell.exec` 同级
-            // rpi 生态扩展（cdylib）：外部网络与子 agent R2；权限策略读写也要人确认。
-            "websearch" | "webfetch" | "delegate_task" | "permissions" => Risk::R2,
+            // rpi 生态扩展（cdylib）：外部网络与子 agent R2。
+            "webfetch" | "delegate_task" => Risk::R2,
             _ => Risk::R1,
         }
-        .max(floor);
-        self.specs.insert(
-            name.clone(),
-            ToolSpec {
-                name: name.clone(),
-                description: runner.description().to_string(),
-                schema: runner.schema(),
-                declared_risk,
-                retryable,
-            },
-        );
-        self.runners.insert(name, runner);
     }
 
     /// 工具声明的风险下限（喂给 `Engine::evaluate_with_floor`）。
@@ -221,6 +256,9 @@ pub struct Executor {
     pub store: Store,
     /// 运行中任务的取消令牌表（与 Runtime 共享；工具执行可被任务取消中止）。
     pub signals: Arc<crate::runtime::SignalMap>,
+    /// 工具调用活跃表（call_id → task_id）：插件宿主把 ask_user 弹卡 /
+    /// delegate_task 子任务关联回发起任务的依据。
+    pub active_calls: ActiveCalls,
     /// `log_body`：显式开启才把工具输出全文落 debug 日志（默认关）。
     pub log_body: bool,
 }
@@ -241,8 +279,31 @@ impl Executor {
             approvals,
             store,
             signals,
+            active_calls: std::sync::Mutex::new(std::collections::HashMap::new()),
             log_body,
         }
+    }
+
+    /// 登记一次工具调用（GuardedRunner 在执行期间调用；出口注销）。
+    pub fn register_call(&self, call_id: &str, task_id: &str) {
+        if call_id.is_empty() {
+            return;
+        }
+        if let Ok(mut map) = self.active_calls.lock() {
+            map.insert(call_id.to_string(), task_id.to_string());
+        }
+    }
+
+    /// 注销（执行结束，无论成败）。
+    pub fn unregister_call(&self, call_id: &str) {
+        if let Ok(mut map) = self.active_calls.lock() {
+            map.remove(call_id);
+        }
+    }
+
+    /// 反查调用归属任务（插件宿主动作到达时用）。
+    pub fn active_call_task(&self, call_id: &str) -> Option<String> {
+        self.active_calls.lock().ok()?.get(call_id).cloned()
     }
 
     fn action_of(&self, req: &ExecRequest) -> Action {
@@ -799,7 +860,7 @@ fn action_type_for(tool: &str) -> crate::runtime::run::ActionType {
         "read" | "ls" | "grep" | "find" | "echo" | "mail_list" | "mail_read" | "mood_check"
         | "heart_rate_check" | "sleep_check" | "spend_summary" | "memory_search"
         | "photos_recent" | "music_now_playing" | "notes_list" | "reminders_list"
-        | "calendar_today" | "websearch" | "webfetch" => ActionType::ReadOnly,
+        | "calendar_today" | "webfetch" => ActionType::ReadOnly,
         // memory_save installs a guarded local compensation before returning success.
         "memory_save" => ActionType::ReversibleWrite,
         "mail_send" | "calendar_add" | "reminder_add" => ActionType::ExternalWrite,
@@ -851,10 +912,8 @@ pub fn tool_action(tool: &str) -> String {
         "health_import" => "health.write",
         // rpi 生态插件（cdylib 动态加载）：本地会话状态类；外部网络与子 agent 单独抬级。
         "todo" | "goal" | "plan_mode_start" | "plan_mode_complete" | "ask_user" => "agent.state",
-        "websearch" | "webfetch" => "web.fetch",
+        "webfetch" => "web.fetch",
         "delegate_task" => "agent.delegate",
-        // 权限策略（rpi-permissions 插件）：读写 .pi/permissions.json，逐次确认。
-        "permissions" => "policy.manage",
         // 外部 MCP 工具统一按一类判风险（宿主不知道它到底能干什么）。
         other if other.starts_with("mcp__") => "mcp.call",
         other => other,
@@ -1011,11 +1070,16 @@ impl ToolRunner for GuardedRunner {
             action: None,
         };
 
-        match self
+        // 登记调用活跃表：插件宿主（ask_user 弹卡 / delegate_task 子任务）
+        // 到达时按 toolCallId 反查归属任务；出口注销（含提前返回路径）。
+        self.executor.register_call(call_id, &self.task_id);
+        let outcome = self
             .executor
             .execute_with_logical_id(&task, req, Arc::clone(&self.inner), call_id)
-            .await?
-        {
+            .await;
+        self.executor.unregister_call(call_id);
+
+        match outcome? {
             ExecOutcome::Done { text, details, .. } => Ok(ToolOutcome {
                 text,
                 details,

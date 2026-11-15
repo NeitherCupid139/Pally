@@ -150,28 +150,27 @@ pally model show                     # 当前 provider / model / endpoint
 pally mcp list                       # 真的拉起 mcp.json 里的 server，列出其工具
 pally serve [--bind 127.0.0.1:8787] [--relay wss://…]
 pally contract                       # 打印 Typed Client API 契约（TS 骨架）
-pally plugins                        # 产品插件 + rpi 生态扩展工具一览
-pally plugins --install              # 构建并安装 rpi 生态扩展（cdylib）到 <data_dir>/plugins
-pally x [<plugin_id>] [args…]        # 插件子命令透传；不带 id 时列出有子命令的插件
+pally plugins                        # rpi 生态扩展工具一览
+pally plugins --install              # 构建并把 rpi 生态扩展（cdylib）装到 <data_dir>/plugins（官方件已随二进制）
+pally x [<plugin_id>] [args…]        # 生态扩展子命令透传；不带 id 时列出有子命令的插件
 ```
 
 `--bind` 缺省读配置（内置 `127.0.0.1:0`，端口由内核分配，实际地址写进发现文件）。
 `0.0.0.0` / `[::]` 一律拒绝。
 
-### Craft（模型现写的 NSH 小应用）
+### Craft（模型现写的网页小应用）
 
 ```bash
-pally craft new <id> [--title <名字>]   # 建目录 + nsh.json + App.tsx 模板（不覆盖已有 App.tsx）
-pally craft list                        # 列出应用（入口 / 是否已构建）
-pally craft build [<id>]                # TSX → 宿主可原地加载的 ES module（省略 id = 全部）
-pally craft show <id>                   # 打印构建清单（build/meta.json）
+pally craft new <id> [--title <名字>]   # 建目录 + 模板（不覆盖已有文件）
+pally craft list                        # 列出应用（入口 / 是否就绪）
+pally craft build [<id>]                # 现状：TSX → ES module（ADR-0037 取消编译链路，待清理）
+pally craft show <id>                   # 打印产物元数据
 ```
 
-应用在 `<work_dir>/craft/<id>/`：模型用 `write` 写 `App.tsx`，用工具 `craft_build`（R1 / `craft.build`）
-或上面的命令编译；产物落 `build/{bundle.js,bundle.js.map,app.json,capabilities.json,meta.json}`。
-编译用的是 nsh 官方发布的 `nsh-bundler`（与 `.nsh-version` 同版），**不需要装 `nsh`，宿主也不做转译**。
-craft 应用在宿主里是**空授权面**（无网络 / 无文件 / 无 webview），数据默认不给——见
-[`docs/adr/ADR-0037`](../../docs/adr/ADR-0037-craft-in-place-nsh-apps.md)。
+应用在 `<work_dir>/craft/<id>/`：按 ADR-0037 模型写的是**网页**（HTML + 样式 / 脚本），生成即产物，
+不经过编译器；由宿主 WebView 打开，页面零凭据、零回环、零远程资源，数据默认不给。
+**代码现状**：CLI 仍按 TSX 编译（`nsh-bundler`），改成网页产物尚未开工——
+见 [`docs/adr/ADR-0037`](../../docs/adr/ADR-0037-craft-in-place-nsh-apps.md)。
 
 ### Relay、成本、用量、数据迁移
 
@@ -191,8 +190,7 @@ pally port import --in <path> [--replace]
 
 `relay nat` 用 STUN Binding 从同一本地端口向多台服务器探测，给出 EIM / ADM 分类；
 **只测映射行为，不测过滤行为**，出口落在 198.18/15（代理 TUN）时会打警告。
-`relay assess` 按 [ADR-0010](../../docs/adr/ADR-0010-rust-relay-migration-criteria.md) 的
-C1–C4 逐条核对，缺数据时不臆测结论。
+`relay assess` 汇总连通性探测数据；是否迁移按实测成本与性能再议，不设固定门槛。
 
 ### Federation
 
@@ -252,7 +250,7 @@ pally audit <task-id>                # 事件 seq 1..N：approval → tool → s
 | `ipc.json` | `serve` 写入的发现文件（0600）：`addr` / `token` / `contract_version`，配置 Relay 时多 `relay` 段 |
 | `ipc.lock` | `serve` 持有进程生命周期的 `flock` 独占锁（0600）：同一数据目录只允许一个实例 |
 | `mcp.json` | 外部 MCP server 配置（不存在 = 不启用） |
-| `plugins/` | rpi 生态扩展 cdylib（`pally plugins --install` 安装；启动时由 `rpi-extensions` 加载） |
+| `plugins/` | 用户自装的 rpi 生态扩展 cdylib（官方七个随二进制分发、不在这里；`pally plugins --install` 装到这里） |
 | `federation.json` | Federation 身份（0600，Ed25519 + X25519 密钥） |
 | `relay_agent.json` | Relay 出站端 agent 身份（`device_id` 等；文件权限未单独收紧，随 0700 数据目录） |
 | `fed-outbox/` | `fed send` 签好的信封与自动回执 |
@@ -329,8 +327,8 @@ UDS 形态未实现。启动时写 `<data_dir>/ipc.json`（0600）：
 | 无方法族 | `GET /v1/health`、`GET /v1/ws/echo` | 探活 / 桥接样板 |
 
 完整定义、请求体、错误码与宿主桥见 [`docs/API_SPEC.md`](../../docs/API_SPEC.md)；
-契约真源在 `src/api/`，`CONTRACT_VERSION = 1`，只增不改。`pally contract` 输出的 TS 骨架
-由 `apps/cli/tests/fixtures/contract-v1.ts` 逐字比对。
+契约真源在 `src/api/`，`CONTRACT_VERSION = 4`，只增不改。`pally contract` 输出的 TS 骨架
+由 `apps/cli/tests/fixtures/contract-v4.ts` 逐字比对（v3 / v2 保留作兼容记录）。
 
 ## MCP
 
@@ -345,7 +343,7 @@ UDS 形态未实现。启动时写 `<data_dir>/ipc.json`（0600）：
 ```
 
 传输支持 stdio + 换行分隔 JSON-RPC 与 Streamable HTTP（POST JSON-RPC，响应 JSON / SSE，`Mcp-Session-Id` 会话保持），协议版本 `2024-11-05`，单次请求 60s 超时。方法含
-`initialize` / `notifications/initialized` / `tools/list` / `tools/call` / `resources/list` / `resources/read` / `prompts/list` / `prompts/get`；`sampling` 明确拒绝（ADR-0031）。
+`initialize` / `notifications/initialized` / `tools/list` / `tools/call` / `resources/list` / `resources/read` / `prompts/list` / `prompts/get`；`sampling` 明确拒绝（ADR-0012）。
 工具名映射为 `mcp__<server>__<tool>`，策略动作统一 `mcp.call`（R2，逐次审批），仍走
 `tools` 的策略 / 幂等 / 审计。工具懒加载：`pally task list` 不起子进程，`pally mcp list`
 才会真的拉起 server；`pally serve` 启动时会在阻塞线程池里预热工具集。
@@ -369,30 +367,31 @@ UDS 形态未实现。启动时写 `<data_dir>/ipc.json`（0600）：
 结构与威胁模型见 [`docs/MULTI_AGENT.md`](../../docs/MULTI_AGENT.md) 与
 [ADR-0005](../../docs/adr/ADR-0005-cross-bot-sharing-defaults.md)。
 
-## 插件
+## 扩展
 
-开源核心与闭源商业插件的唯一接缝（[ADR-0014](../../docs/adr/ADR-0014-plugin-boundary-open-core.md)），
-编译期静态链接，靠 `plugin::API_VERSION = 1` 对齐。
+产品级插件挂点已下线（ADR-0014）：不再提供声明 / 挂点 / `pally x` 插件子命令 / `/v1/x/<id>` 端点 /
+功能开关，也不再维护「只能拒不能放」那套不变量。能力扩展只有两条路——下文的 `rpi` 生态扩展与
+MCP（[ADR-0012](../../docs/adr/ADR-0012-mcp-external-tools.md)）。
 
-- 插件 = 声明（`requires`: `StoreRead` / `Runtime`；`provides`: 单一来源）+ 挂点
-  （用量汇 / 准入 / 工具 / Source / `/v1/x/<id>` 端点 / `pally x <id>` 子命令 / 生命周期 /
-  功能开关）。**只能拒不能放**：风险等级与审批决定仍由核心独断。
-- CLI 整体在库内：任何发行版的 `main.rs` 只需 `pally::cli::main(plugins)`——开源版传空，
-  商业版在私有仓库传自己的插件。
-- `pally plugins` 列出已装插件与声明；`pally x <id> …` 把参数原样交给插件自己的 clap 命令树；
-  `config.toml` 的 `[plugins] disabled = ["id"]` 不重编即可关。
-- 参考实现：`cargo run -p pally --example plugin_quota -- --offline plugins`
-  （每日配额 + 用量汇 + 子命令 + 端点 + 功能开关）。
+`src/plugin/` 与 `[plugins]` 配置字段仅为兼容旧配置保留，代码待清理；不得再新增挂点或公开类型。
+`GET /v1/plugins` 已下线，固定返回空列表。
 
 ### rpi 生态扩展（cdylib）
 
 `rpi-todo` / `rpi-goal` / `rpi-plan-mode` / `rpi-ask-user` / `rpi-subagents` /
-`rpi-websearch` / `rpi-webfetch` 以 cdylib 安装到 `<data_dir>/plugins`，由
-`rpi-extensions` 加载成 8 个工具（`todo`、`goal`、`plan_mode_start`、
-`plan_mode_complete`、`ask_user`、`delegate_task`、`websearch`、`webfetch`），
-经 `wrap_builtin` 同走策略 / 幂等 / 审计（[ADR-0032](../../docs/adr/ADR-0032-rpi-extensions-cdylib.md)）。
-安装：`pally plugins --install`（源码环境按 registry 源码构建；发布版需随包分发产物）。
-安装 / 升级后重启 `pally serve` 生效；坏插件只告警，不影响启动。
+`rpi-webfetch` 以 cdylib 加载成 7 个工具（`todo`、`goal`、
+`plan_mode_start`、`plan_mode_complete`、`ask_user`、`delegate_task`、
+`webfetch`），经 `wrap_builtin` 同走策略 / 幂等 / 审计。外部检索不设内建插件，走 MCP（ADR-0012）。
+
+- **官方件随二进制分发**：`build.rs` 在构建期把七个 cdylib 产出到
+  `target/<profile>/plugins`（与 `pally` 可执行文件同目录），发布时把这个目录一起打包。
+  启动查找顺序：`<exe>/plugins` → `<exe>/../Resources/plugins` → `<exe>/../lib/pally/plugins`。
+  插件字节不进二进制，也不写数据目录——升级 CLI 即升级插件。
+- **用户自装件**放 `<data_dir>/plugins`（`pally plugins --install`，或手工放入）；
+  与官方同名的库会被忽略，不会重复注册。
+- 静态链接不可行：`export_plugin!` 的 `#[no_mangle]` 入口只在 cdylib 产物里导出
+  （rlib 里没有该符号），且七个插件同名。
+- 安装 / 升级后重启 `pally serve` 生效；坏插件只告警，不影响启动。
 
 ## 结构
 
@@ -412,7 +411,7 @@ UDS 形态未实现。启动时写 `<data_dir>/ipc.json`（0600）：
 | `src/secret/` | OS Keychain 封装 + `redact()` | 不缓存明文到磁盘 |
 | `src/api/` | Typed Client API（唯一契约真源） | 高危接口不可下发给模块 |
 | `src/config.rs` | 配置读写（模型选择持久化到 `config.toml`） | 只允许 loopback 监听 |
-| `src/plugin/` | 插件接缝（声明 + 挂点） | 只能拒不能放；工具同路过 Executor |
+| `src/plugin/` | 插件接缝（**已下线**，代码待清理） | 不得再新增挂点 |
 | `src/cli/` | clap 定义与薄分发（`mod.rs` + `commands/`） | 零业务逻辑 |
 | `src/federation/` | 身份、信封、验签、防重放、授权判定 | 默认不分享；字段白名单 |
 | `src/proactive.rs` | 主动服务流水线（Source → 去重 → 分级 → 建议） | 只产出建议，accept 才建任务 |
@@ -462,7 +461,7 @@ PALLY_UPDATE_CONTRACT=1 cargo test -p pally --test contract_snapshot
 
 ## 尚未实现
 
-- MCP `sampling`（server→client 反向调用）不做（ADR-0031）；server 的安装与生命周期管理也没有界面。
+- MCP `sampling`（server→client 反向调用）不做（ADR-0012）；server 的安装与生命周期管理也没有界面。
 - **Connector Host 独立目录不存在**：连接器能力由 `src/tools/`（mail / reminders / calendar）
   与 `api/server.rs` 的只读 `connector.*` 端点承担。
 - `grant.*` 方法族**不新增**（[`docs/PERMISSIONS.md`](../../docs/PERMISSIONS.md) G-6）：
@@ -475,6 +474,8 @@ PALLY_UPDATE_CONTRACT=1 cargo test -p pally --test contract_snapshot
   `relay assess` 的 C1 在缺真云账单时返回「缺数据」。
 - `pally cost` 的单价必须用户自填，输出是估算而非账单；单用户月成本与真云 Relay 账单
   仍未实测（[`docs/COST-MODEL.md`](../../docs/COST-MODEL.md) §4）。
-- Craft 的**加载**在宿主壳（macOS 菜单「Craft」），CLI 侧只有编译与清单；`shared/ui` 里的应用列表 /
-  聊天内打开未接；iOS 壳差「取 `GET /v1/craft/bundle` 的文本 → 落沙盒 → `loadBundle`」这一步；craft 应用拿不到任何 CLI 数据（受限桥只有开外链 / 预览产物 / 退回），
-  要显示真实数据得先加受限读端点（[`docs/adr/ADR-0037`](../../docs/adr/ADR-0037-craft-in-place-nsh-apps.md) D4）。
+- Craft 的**打开**在宿主壳（macOS 菜单「Craft」），CLI 侧只有清单与产物；`shared/ui` 里的应用列表 /
+  聊天内打开未接；iOS 壳差「取 `GET /v1/craft/bundle` 的文本 → 落沙盒 → WebView 载入」这一步；craft 页面拿不到任何 CLI 数据（受限桥只有开外链 / 预览产物 / 退回），
+  要显示真实数据得先加受限读端点（[`docs/adr/ADR-0037`](../../docs/adr/ADR-0037-craft-in-place-nsh-apps.md)）。
+- 代码仍是改造前的 TSX 编译 + 宿主原地加载，按 ADR-0037 改成网页产物尚未开工。
+- 语音识别按 ADR-0024 改为**平台原生**：CLI 侧没有识别管线（`apps/cli/src/asr/` 与 8 条 `/v1/asr/*` 端点已删除，契约升 `v4`），音频不再上行第三方；老 `config.toml` 的 `[asr]` 段加载时被忽略；Keychain 里既有的 `asr-api-key:<provider>` 条目**待定、尚未清理**。客户端已摘掉对已删端点的调用（无 404 死按钮），两端壳接入平台原生识别待做。

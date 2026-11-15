@@ -12,8 +12,8 @@ publish = false
 dev-ui = ["nsh-platform-macos/dev"]
 
 [dependencies]
-nsh-engine = "=0.5.0"
-nsh-platform-macos = "=0.5.0"
+nsh-engine = "=0.5.1"
+nsh-platform-macos = "=0.5.1"
 objc2 = "0.6"
 # 标题栏空工具栏（`NSToolbar`）在 nsh 自身的 feature 集之外：直接引同版本
 # objc2-app-kit 补这个 feature（cargo 的 feature 是加法，两处声明合并）。
@@ -36,9 +36,6 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
 	"objc2-core-foundation",
 ] }
 objc2-core-foundation = "0.3.2"
-# 麦克风采集（ADR-0024，桌面先行）：AVAudioRecorder 直接产出 16kHz 单声道
-# f32 WAV（重采样由系统做）；权限走 AVAudioApplication。AVAudio 类在独立的
-# objc2-avf-audio crate（objc2-av-foundation 里只有 AVCapture* 是实的）。
 objc2-foundation = { version = "0.3", default-features = false, features = [
 	"std",
 	"NSString",
@@ -48,18 +45,6 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
 	"NSError",
 	"NSArray",
 	"NSBundle",
-] }
-objc2-avf-audio = { version = "0.3.2", default-features = false, features = [
-	"std",
-	"block2",
-	"AVAudioApplication",
-	"AVAudioEngine",
-	"AVAudioIONode",
-	"AVAudioNode",
-	"AVAudioBuffer",
-	"AVAudioFormat",
-	"AVAudioTime",
-	"AVAudioTypes",
 ] }
 # 宿主侧预览窗口（`preview.rs`）：任务产物的 HTML 走**宿主原生** WKWebView，
 # 模块侧不授予 `webview` 能力（`shared/host-capabilities.json` 不动）。
@@ -86,8 +71,6 @@ objc2-web-kit = { version = "0.3.2", default-features = false, features = [
 block2 = "0.6"
 dispatch2 = "0.3"
 serde_json = "1"
-# 音频样本 → base64（/v1/asr 通道口径），与 CLI 同版本。
-base64 = "0.22"
 ureq = { version = "2", default-features = false, features = ["tls"] }
 libc = "0.2"
 # 原生通知（ADR-0024 之后的桌面宿主能力）：待审批 / 任务中断 / 终态。

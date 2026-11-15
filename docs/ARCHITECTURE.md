@@ -6,7 +6,7 @@
 | 状态 | 生效 |
 | 负责 | 系统结构：有哪些部件、边界在哪、谁调谁 |
 | 不负责 | 行为约束与验收标准（`PRD.md`）；逐端选型（`TECH_STACK.md`）；逐端点契约（`API_SPEC.md`） |
-| 上游 | `PRD.md` §3、§4、§6、§7、§11；ADR-0002、ADR-0003、ADR-0004、ADR-0005、ADR-0006、ADR-0014 |
+| 上游 | `PRD.md` §3、§4、§6、§7、§11；ADR-0002、ADR-0003、ADR-0004、ADR-0005、ADR-0006 |
 | 下游 | `AGENT_RUNTIME.md`、`API_SPEC.md`、`DATA_MODEL.md`、`ROADMAP.md`、`docs/adr/` |
 
 > 本文只写**结构**（部件、边界、调用关系）；行为约束与验收标准见 `PRD.md`，
@@ -40,7 +40,7 @@ flowchart TB
             C1["Runtime API · Task Scheduler · Event Store"]
             C2["Agent Loop（rpi）· Model Gateway（rpi-ai）· Tool Registry"]
             C3["Policy Engine · Approval Svc · Connector Host"]
-            C4["Audit Log · Secret Store · Plugin Host"]
+            C4["Audit Log · Secret Store"]
         end
         STORE["存储：SQLite（本地）/ D1（Cloudflare 托管，SQLite 方言，ADR-0039）· 密钥：OS Keychain<br/>无 UI 也能独立运行（终端直接可用）"]
         DESC --> COMP --> STORE
@@ -134,7 +134,7 @@ Pally/
 ```
 apps/cli/
 ├── src/
-│   ├── main.rs         # 开源发行版入口：`pally::cli::main(Vec::new())`（零插件）
+│   ├── main.rs         # CLI 入口
 │   ├── lib.rs          # 库入口（模块公开面、`VERSION` / `CONTRACT_VERSION`）
 │   ├── cli/            # clap 定义与薄分发（`cli/mod.rs` + `cli/commands/` 按命令族拆分）
 │   ├── config.rs       # 配置读写（含模型选择持久化）
@@ -155,11 +155,11 @@ apps/cli/
 │   ├── store/          # SQLite：Task / Event / Approval / Federation 表 + schema 迁移
 │   ├── secret/         # OS Keychain 封装、轮换
 │   ├── api/            # Runtime API（axum，`server.rs` 路由）+ Typed 契约导出
-│   ├── plugin/         # 开源核心与闭源插件的唯一接缝（ADR-0014）
+│   ├── plugin/         # 插件挂点已下线（ADR-0014）；代码待清理
 │   ├── federation/     # 跨 Bot：身份、信封、验签、防重放
 │   ├── proactive.rs    # 主动服务流水线（Source → Normalize → … → Suggest）
 │   ├── project.rs      # 项目（个人工作区）：归属解析 + 共享上下文渲染（ADR-0034）
-│   ├── craft/          # Craft：模型现写的 NSH 小应用（TSX → 宿主可原地加载的 ES module，ADR-0037）
+│   ├── craft/          # Craft：模型现写的网页小应用（ADR-0037）；代码仍是 TSX 编译链路，待改造
 │   ├── relay_agent.rs  # Relay 出站端：`pally serve` 经 Relay 暴露本机 IPC
 │   ├── reconnect.rs    # 断线退避重连（纯状态机，时钟与随机可注入）
 │   ├── ipc_client.rs   # 终端 → 运行中的 `pally serve` 的本机 IPC 客户端
@@ -184,13 +184,7 @@ apps/cli/
 2. **`apps/server` 不做业务决策**。它只做身份、设备、票据、加密帧转发与限额。
 3. **`shared/ui` 不含平台 API**。通知/推送/后台/生物识别一律走宿主 Adapter。
 4. **React 技术栈不进生产**。交付 UI 只有 NSH 元素（`View`/`Text`/`List`/`NavStack`）。
-5. **商业能力只能以插件形式接入，不进开源核心**（ADR-0014）：计费 / 配额 / 订阅 / Managed 一律是私有仓库里的插件 crate，经 `pally::plugin` 的挂点参与；开源仓库 `grep` 不到任何收费逻辑。
-
-### 1.3 开源核心与闭源插件的边界（ADR-0014）
-
-边界放在 **Rust crate 层、编译期静态链接**：开源仓库 = `pally` 库 + `pally::plugin` 挂点 API + `pally::cli::main(plugins)` + 零插件的默认 `main.rs`；私有仓库 = 插件 crate + 十行 `main.rs` 编出商业发行版，靠 `plugin::API_VERSION` 相等对齐（不等即启动失败）。
-
-插件 = **声明**（`requires`：`StoreRead` / `Runtime`；`provides`：单一来源）+ **挂点**（用量汇、准入、工具、Source、`/v1/x/<id>` 端点、`pally x <id>` 子命令、生命周期、功能开关）。不变量：插件**只能拒不能放**（风险等级与审批仍由核心独断）、工具与内建同路过 `Executor`、功能开关只影响展示；`[plugins] disabled` 不重编即可关插件。安全侧详见 `PERMISSIONS.md` §13；与 `rpi` 扩展、动态工具插件、MCP 的分工见 ADR-0014 D6。
+5. **商业能力不进插件层**（ADR-0014、ADR-0016）：计费 / 配额 / 订阅 / Managed 由服务端与 CLI 的权益闸门承担，直接写在主仓；**产品级插件挂点已下线**，不再保留「插件只能拒不能放」那套机制。能力扩展只有两条路：`rpi` 生态扩展（ADR-0006）与 MCP（ADR-0012）。
 
 ---
 
@@ -211,7 +205,7 @@ apps/cli/
 
 - 首方模块随包内置（不签名下载），扩展模块走签名下发。
 - 宿主启动时调用 `grantCapabilities` 授予最小能力集，按屏回收。
-- **产物预览由宿主原生 WKWebView 承担**（ADR-0018 / ADR-0019）：模块发 `previewArtifact` 命令，
+- **产物预览由宿主原生 WKWebView 承担**（ADR-0018 / ADR-0018）：模块发 `previewArtifact` 命令，
   宿主校验后打开：
   - 文件模式（`{ path }`）：绝对路径、canonicalize 后落在 `work_dir` 内、普通文件、扩展名
     `.html`/`.htm`、≤ 20 MiB；载入只授予该文件所在目录的读权限，并拒绝一切非 `file:` 导航。
@@ -242,7 +236,7 @@ iOS 由 `apps/mobile/scripts/sync.sh` 拷同一份进应用资源）。当前内
 
 `webview` 缺席是刻意的（ADR-0018）：产物预览由宿主原生 WKWebView 承担，模块**没有**浏览器能力；
 预览校验与导航策略也只在宿主侧，模块发一条 `previewArtifact` 命令即可，失败不回 UI。
-同一口径的宿主组件还有两个：`PallyMap`（ADR-0026，地图卡）与 `PallyDiagram`（ADR-0036，Mermaid
+同一口径的宿主组件还有两个：`PallyMap`（ADR-0018，地图卡）与 `PallyDiagram`（ADR-0018，Mermaid
 图表）——页面都是构建期内联的壳内资源，不拉远程脚本、不碰 loopback / 密钥，模块经能力探针分流
 （`PallyComponentsCapability`；探针元素由 `shared/ui` 的壳挂载一次，宿主没注册时是空视图，
 `hasNative(...)` 恒 false，分流回落 TSX）。
@@ -272,30 +266,30 @@ iOS 由 `apps/mobile/scripts/sync.sh` 拷同一份进应用资源）。当前内
 
 **硬约束**：`approval.*` / `grant.*` / `device.*` 这三个高危接口**不可授予**任何可下发模块。
 
-### 2.3.1 Craft（模型现写的应用，原地加载，ADR-0037）
+### 2.3.1 Craft（模型现写的网页小应用，ADR-0037）
 
-第三条加载路径（前两条见 §2.1：首方随包内嵌、第三方签名下发）：**模型当场写的界面**。
+第三条加载路径（前两条见 §2.1：首方随包内嵌、第三方签名下发）：**模型当场写的网页**。
 
 | 环节 | 谁做 | 事实 |
 | --- | --- | --- |
-| 写 | 模型（`write`，工作区内） | `<work_dir>/craft/<app-id>/App.tsx`；只用 NSH 原生元素，无 npm / 无网络 |
-| 编译 | CLI（`craft_build` 工具 / `pally craft build`） | 官方 `nsh-bundler`（`=0.5.0`）→ 单文件 ES module，落 `<app-id>/build/` |
+| 写 | 模型（`write`，工作区内） | `<work_dir>/craft/<app-id>/`：HTML 与随附样式 / 脚本；无 npm、无远程资源 |
+| 编译 | 不需要 | 生成即产物：取消 TSX 编译链路，也不引入编译器依赖 |
 | 给 | CLI 端点 | `GET /v1/craft`（清单）、`GET /v1/craft/bundle?id=`（**原生专用**） |
-| 加载 | 宿主壳 | macOS `AppView::load` 在同一 view 里替换正在跑的应用；**不重启、不新进程**；退回时重新 load 主产物 |
-| 授予 | 宿主壳 | `Policy.granted = {}`（空集）、app id `dev.pally.craft.<id>`、资源根 = 应用目录 |
-| 取数 | 受限桥 `PallyCraft` | 只有 `openExternal` / `previewArtifact` / `craftExit`；craft 期间 `PallyBridge` 不投递任何快照 |
+| 打开 | 宿主壳 | 由宿主 `WKWebView` 载入本地页面（ADR-0018 的用途项之一）；不重启进程 |
+| 授予 | 宿主壳 | 页面零凭据、零回环、零远程资源；只经受限桥开外链 / 预览产物 / 退回会话 |
+| 取数 | 受限桥 `PallyCraft` | 只有 `openExternal` / `previewArtifact` / `craftExit`；页面没有任何 CLI 数据通道 |
 
-形态上它与两条既有路径都不同：不是首方代码（不进构建期内嵌），也不是待发布的下发包（不签名、不装包）。
-它的安全基线是**空授权面 + 无数据通道**——界面是它的全部能力，动作照常过 Policy / 审批（`PERMISSIONS.md`）。
+安全基线是**能力边界，不是沙箱**：页面可见与可发出的内容就是它的全部边界，产品文案不得称其为沙箱。
+移动端要先把产物落到应用沙盒再交给 WebView；缺这条文件通道时不提供 Craft 入口。
 
-**两种形态**（ADR-0037 D7）：本表是**形态一（NSH TSX）**，已落地；**形态二（宿主 WKWebView 承载模型现写的本地网页）**
-是候选、未决——它表达力与媒体能力更强（`<audio>` / Canvas / 库生态），但在 iOS 上还缺一条文件通道，
-且要先按 ADR-0037 D8 另开 ADR（改写铁律 7 的例外清单）。iOS 上形态一只差「取文本 → 落沙盒 → `loadBundle`」这一步。
+> **代码现状**：`apps/cli/src/craft/` 与 `apps/desktop/src/craft.rs` 仍是改造前的 TSX 链路
+> （`nsh-bundler` → `build/bundle.js`，宿主 `AppView::load` 原地加载）。按 ADR-0037 改成网页产物
+> 尚未开工；`nsh-bundler` 依赖与相关脚本随那次改造清理。
 
 ### 2.4 Typed Client API
 
 - 单一契约来源，类型由 Rust 侧生成（对应 `shared/ui/` 的 TS 声明）。
-- 契约版本 `v1`（`CONTRACT_VERSION = 1`）**只增不改**：加法变更在同版本内追加端点；
+- 契约版本 `CONTRACT_VERSION = 4`（`apps/cli/src/api/mod.rs`）**只增不改**：加法变更在同版本内追加端点；
   **不兼容变更必须升主版本**。任何变更都要同步两端类型、更新契约快照，并在 `API_SPEC.md` 留痕。
 
 ### 2.4.1 宿主桥（PallyBridge，v1）
@@ -332,7 +326,7 @@ biometrics     · keychain       · deepLink    · updater
   桌面菜单「审批…」与 iOS 首页「审批」入口仍是原生面板（R3 原生二次认证）。
 - 平台能力缺失时必须**显式降级**，不允许静默失败。
 
-当前已落地：密钥原生面板、审批的应用内 Kit 弹窗（菜单入口仍原生）、本机 IPC（含 Relay 回退）、macOS 原生通知 + Dock 徽标、菜单栏托盘 / 关窗驻留、单实例、`openExternal` 外链、Sparkle 更新接线（ADR-0028）。后台、APNs 远端推送、文件选择器、deepLink 仍无实现（移动端 backlog）；iOS 本地通知 feed 与全部桥命令已接。
+当前已落地：密钥原生面板、审批的应用内 Kit 弹窗（菜单入口仍原生）、本机 IPC（含 Relay 回退）、macOS 原生通知 + Dock 徽标、菜单栏托盘 / 关窗驻留、单实例、`openExternal` 外链。应用更新改走平台官方渠道（ADR-0028 已下线，Sparkle 接线待清理）。后台、APNs 远端推送、文件选择器、deepLink 仍无实现（移动端 backlog）；iOS 本地通知 feed 与全部桥命令已接。
 
 ---
 
@@ -348,7 +342,7 @@ biometrics     · keychain       · deepLink    · updater
 | Runtime API | 对外 IPC/HTTP 入口，鉴权与原生专用头 | 自研（axum，仅 loopback） | 不做业务决策 |
 | Agent Loop | 规划、调模型、调度工具 | **`rpi-agent`**（经 `loop/` 隔离） | 不推进业务状态机、不判定风险 |
 | Model Gateway | Provider 适配、超时、用量 | **`rpi-ai`**（`StreamFn`） | 不持有明文 Key（走 Secret Store）；无重试循环 |
-| Tool Registry | 工具注册、Schema、内建工具 | **`rpi-tools`** + **`rpi-*` 插件** + 自研注册表 | 不直接对外暴露网络入口 |
+| Tool Registry | 工具注册、Schema、内建工具 | **`rpi-tools`** + **`rpi` 生态扩展** + 自研注册表 | 不直接对外暴露网络入口 |
 | MCP 客户端 | 接入用户自装的外部 MCP server（stdio / Streamable HTTP，工具 + `resources` / `prompts`） | 自研（`mcp/`） | 不越过 `tools` 的策略 / 幂等 / 审计 |
 | Task Scheduler | 任务编排与 DAG 准入（依赖准入 / 失败传播） | 自研（`runtime/`、`runtime/scheduler.rs`） | 不做审批；无持久队列与并发限流 |
 | 任务状态机 | `queued → … → succeeded` 与审批闸门 | **自研**（`runtime/`） | 不能由 session 替代 |
@@ -360,7 +354,6 @@ biometrics     · keychain       · deepLink    · updater
 | Audit Log | 动作与授权的可回溯记录 | 自研 | 不落密钥与正文 |
 | Secret Store | OS Keychain 封装、轮换 | 自研（`keyring`） | 不缓存明文到磁盘 |
 | Federation | 跨 Bot 身份、信封、验签、防重放 | 自研（`federation/`） | 不把信封变成工具调用 |
-| Plugin Host | 开源核心与商业插件的接缝 | 自研（`plugin/`，ADR-0014） | 插件只能拒不能放 |
 
 ### 3.2 关键调用路径
 
@@ -427,7 +420,7 @@ biometrics     · keychain       · deepLink    · updater
 | `sync.*` | 事件续传：游标查询、ack、最新位置 | 低 |
 | `suggest.*` | 主动服务建议的列出与处置（accept 只建任务，不执行） | 中 |
 | `federation.*` | 跨 Bot 投递、收件箱、对端与规则 | **高** |
-| `usage` / `plugins` / `resources` / `deliverables` | 用量汇总、已装插件与功能开关、本机资源只读事实、任务交付文件 | 低（只读） |
+| `usage` / `resources` / `deliverables` | 用量汇总、本机资源只读事实、任务交付文件 | 低（只读） |
 | `audit.*` | 审计查询 | 低（只读） |
 
 ### 4.2 契约约束
@@ -527,7 +520,7 @@ flowchart TB
 | Connector | 外部数据 | 最小权限、路径/Schema 校验、防穿越注入 |
 | Federation | 对方 Bot 消息 | 全量不可信输入、白名单、大小限制、防重放 |
 | 动态 UI | 下发 TSX 模块 | NSH Ed25519 验签 + 吊销 + 回滚保护 + QuickJS 沙箱 + `grantCapabilities` 最小集 |
-| 产物预览 | `work_dir` 内的 HTML 文件 / agent 起的回环 dev server URL | 宿主原生 WKWebView。文件模式：绝对路径 canonicalize 后必须在 `work_dir` 内 + 普通文件 + 只收 `.html`/`.htm` + ≤ 20 MiB；只授予该文件所在目录读权限；拒绝一切非 `file:` 导航。URL 模式（ADR-0019）：只收 `http` + 字面回环地址 + 显式端口，导航限于目标 origin。预览页无 token / 无 CLI 凭据（ADR-0018 / ADR-0019） |
+| 产物预览 | `work_dir` 内的 HTML 文件 / agent 起的回环 dev server URL | 宿主原生 WKWebView。文件模式：绝对路径 canonicalize 后必须在 `work_dir` 内 + 普通文件 + 只收 `.html`/`.htm` + ≤ 20 MiB；只授予该文件所在目录读权限；拒绝一切非 `file:` 导航。URL 模式（ADR-0018）：只收 `http` + 字面回环地址 + 显式端口，导航限于目标 origin。预览页无 token / 无 CLI 凭据（ADR-0018 / ADR-0018） |
 | 日志 | 全链路 | 不落密钥与正文 |
 
 ---

@@ -19,7 +19,10 @@ use crate::runtime::task::{EventKind, Task, TaskEvent, TaskState};
 use crate::store::{Project, ProjectDoc};
 
 /// 契约版本。**只增不改**；不兼容变更必须升主版本。
-pub const CONTRACT_VERSION: u32 = 3;
+///
+/// `v4`：删除语音识别一族端点——语音改由平台原生能力承担（ADR-0024），
+/// 上传音频到第三方识别服务的通道随之移除。删端点属不兼容变更，故升主版本。
+pub const CONTRACT_VERSION: u32 = 4;
 
 /// 所有请求的公共头。
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -415,6 +418,16 @@ pub struct ApprovalDecide {
     pub reason: Option<String>,
     /// 二次认证凭据（R3 才要求；由宿主原生界面采集）。
     pub second_factor: Option<String>,
+}
+
+/// `ask.answer` —— 插件 ask_user 的应答（`POST /v1/ask/answer`）。
+/// selector / confirm 走 `values`（confirm 的 yes/no 也是选项 id），
+/// input 走 `text`；两者都有时插件按问题类型取用。
+#[derive(Debug, Deserialize)]
+pub struct AskAnswer {
+    pub request_id: String,
+    pub values: Option<Vec<String>>,
+    pub text: Option<String>,
 }
 
 /// `secret.*` —— 高风险接口（`key.*` 属 R3）。

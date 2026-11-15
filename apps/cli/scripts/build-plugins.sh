@@ -46,7 +46,6 @@ plugins=(
   rpi-plan-mode-0.2.1
   rpi-ask-user-0.1.8
   rpi-subagents-0.1.11
-  rpi-websearch-0.1.7
   rpi-webfetch-0.1.7
 )
 

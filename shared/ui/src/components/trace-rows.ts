@@ -34,7 +34,6 @@ export const TOOL_LABELS: Record<string, { title: string; icon: IconsName }> = {
 	plan_mode_start: { title: "开始规划", icon: "list-checks" },
 	plan_mode_complete: { title: "完成规划", icon: "list-checks" },
 	delegate_task: { title: "委派子任务", icon: "sparkles" },
-	permissions: { title: "权限策略", icon: "shield" },
 	mail_list: { title: "查看邮件", icon: "message-circle" },
 	mail_read: { title: "读取邮件", icon: "message-circle" },
 	mail_send: { title: "发送邮件", icon: "message-circle" },

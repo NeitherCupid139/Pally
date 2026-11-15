@@ -1,6 +1,6 @@
 //! 契约快照比对（`TESTING.md` §2.2「契约」层的快照部分）。
 //!
-//! `pally contract` 输出的 TS 骨架是 **Typed Client API v3 的唯一形状真源**，
+//! `pally contract` 输出的 TS 骨架是 **Typed Client API v4 的唯一形状真源**，
 //! 壳与 `shared/ui` 按它写。契约规则是**只增不改**（`AGENTS.md`、`API_SPEC.md`
 //! §1）——所以任何意外变更都必须在评审里显式出现，而不是静默漂移。
 //!
@@ -19,7 +19,7 @@ fn fixture_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
         .join("fixtures")
-        .join("contract-v3.ts")
+        .join("contract-v4.ts")
 }
 
 #[test]

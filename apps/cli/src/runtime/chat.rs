@@ -747,6 +747,9 @@ async fn chat_turn(rt: &Arc<Runtime>, bot: &str, trigger: ChatTurnRequest) -> Re
         observer,
         signal,
         steer: None,
+        exec_context: focus_task
+            .as_deref()
+            .map(|tid| crate::runtime::plugin_exec_context(rt, tid)),
     };
     let out = crate::engine::run_continue(config).await;
     if let Some(processor) = a2ui_processor.as_ref() {

@@ -10,7 +10,6 @@
 //! SF Symbol（`PallySFSymbol`）都不再注册——界面 100% 是 TSX + 画廊 Kit。
 //! 任务状态机、策略、审批判定仍在 `apps/cli`（`pally`）。
 
-mod asr;
 mod bridge;
 mod craft;
 mod diagramview;

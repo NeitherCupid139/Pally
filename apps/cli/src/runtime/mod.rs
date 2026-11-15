@@ -23,6 +23,7 @@ use crate::tools::{EchoTool, ExecOutcome, ExecRequest, Executor, Registry};
 use crate::util::now_ms;
 
 pub mod chat;
+pub mod plugin_sink;
 pub mod run;
 pub mod scheduler;
 pub mod task;
@@ -50,8 +51,15 @@ pub struct Runtime {
     pub im: Arc<crate::im::ImManager>,
     /// 运行中任务的取消令牌表。
     pub signals: Arc<SignalMap>,
-    /// 语音识别（云端多 provider，ADR-0024）：转写与流式会话。
-    pub asr: Arc<crate::asr::AsrManager>,
+    /// rpi 插件宿主句柄（None = headless / 无 tokio，交互面不可用）。
+    pub(crate) plugins: Option<Arc<crate::engine::PluginHostHandle>>,
+    /// 插件宿主动作本体（ask_user / delegate_task）。
+    pub(crate) plugin_sink: Arc<plugin_sink::PluginActionSink>,
+    /// 插件 ask_user 的待答问题快照（mailbox 每 25ms 轮询，此处只做缓存注解）。
+    pending_asks: std::sync::Mutex<Vec<crate::tools::host_actions::PendingAsk>>,
+    /// 子任务（delegate_task）与 `pally run --offline` 同源的离线标记；
+    /// serve / CLI 入口在打开 Runtime 后设置。
+    offline: std::sync::atomic::AtomicBool,
     /// 双 Agent 前台（ADR-0033）：对话 feed、Queue 队列、steering 通道、回合串行化。
     pub chat: Arc<chat::ChatHub>,
     /// 实例密钥：签发/校验连接票据（P0.12）。与 ipc.token 互相独立。
@@ -74,6 +82,11 @@ pub const TICKET_TTL_SECS: i64 = 900;
 impl Runtime {
     /// 打开运行时；启动时做一次恢复扫描（不自动重放副作用）。
     pub fn open(config: Config) -> Result<Self> {
+        // 插件宿主动作本体先建（build_registry 要拿它组 ActionBridge），
+        // Runtime 构造完成后回填弱引用。
+        let plugin_sink = Arc::new(plugin_sink::PluginActionSink::new());
+        let sink: Arc<dyn crate::tools::host_actions::ActionSink> = Arc::clone(&plugin_sink) as _;
+        let (bridge, ask_mailbox) = crate::engine::build_action_bridge(sink);
         let store = Store::open(config.db_path())?;
         let collaboration = Arc::new(crate::collaboration::CollaborationService::new(
             store.clone(),
@@ -141,7 +154,9 @@ impl Runtime {
         let signals: Arc<SignalMap> = Arc::new(std::sync::Mutex::new(HashMap::new()));
         let connectors = Arc::new(crate::connectors::Connectors::load(&config.data_dir)?);
         let im = Arc::new(crate::im::ImManager::load(&config.data_dir)?);
-        let registry = Arc::new(Self::build_registry(&config, &connectors, &store));
+        let registry_and_plugins =
+            Self::build_registry(&config, &connectors, &store, bridge, ask_mailbox);
+        let registry = Arc::new(registry_and_plugins.0);
         let policy_mode = Arc::new(AtomicU8::new(
             ApprovalMode::parse(&config.approval_mode)
                 .unwrap_or(ApprovalMode::Ask)
@@ -159,14 +174,9 @@ impl Runtime {
             config.log_body,
         ));
 
-        // 先取 data_dir 再移动 config：ASR 管理器要 data_dir（写 [asr] 段）与配置。
-        let asr = Arc::new(crate::asr::AsrManager::new(
-            &config.data_dir,
-            config.asr.clone(),
-        ));
         // 双 Agent 前台枢纽（ADR-0033）：与 signals 共享同一份 Arc。
         let chat = Arc::new(chat::ChatHub::new(&store, &sessions, &signals));
-        Ok(Self {
+        let runtime = Self {
             // 先取 data_dir 再移动 config（字段求值按书写顺序）。
             instance_key: crate::device::load_or_create_instance_key(&config.data_dir)?,
             config,
@@ -177,22 +187,97 @@ impl Runtime {
             executor,
             secrets: SecretStore::open(SecretKind::ModelApiKey)?,
             registry,
+            plugins: registry_and_plugins.1,
+            plugin_sink,
+            pending_asks: std::sync::Mutex::new(Vec::new()),
+            offline: std::sync::atomic::AtomicBool::new(false),
             connectors,
             im,
             signals,
-            asr,
             chat,
             instance_token: uuid::Uuid::now_v7().to_string(),
             model_override: std::sync::Mutex::new(None),
             current_agent_context: std::sync::Mutex::new(None),
             policy_mode,
             relay_state: AtomicU8::new(0),
-        })
+        };
+        // 插件宿主回填运行时弱引用；ask_user 邮箱标记有交互消费方（serve /
+        // 长驻进程即 UI 在线；headless 一次性命令不 attach，插件如实报「需宿主」）。
+        let runtime = Arc::new(runtime);
+        runtime.plugin_sink.bind(Arc::downgrade(&runtime));
+        if runtime.plugins.is_some() {
+            runtime.plugins.as_ref().unwrap().mailbox.attach();
+        }
+        Ok(Arc::into_inner(runtime).expect("Runtime 构造后无其他强引用"))
     }
 
     /// 当前审批模式（`ask` / `allow_all`）。
     pub fn approval_mode(&self) -> ApprovalMode {
         ApprovalMode::from_code(self.policy_mode.load(Ordering::Relaxed))
+    }
+
+    /// 设置委派子任务的离线标记（与 serve / `pally run --offline` 同源）。
+    pub fn set_plugin_offline(&self, offline: bool) {
+        self.offline
+            .store(offline, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// 取走插件 ask_user 的待答问题（顺带从 mailbox 排空新请求，按
+    /// `toolCallId` 反查任务归属注解）。重复轮询幂等：已缓存的仍在表里。
+    pub fn drain_asks(&self) -> Vec<crate::tools::host_actions::PendingAsk> {
+        let Some(plugins) = &self.plugins else {
+            return Vec::new();
+        };
+        let mut fresh = Vec::new();
+        while let Some(req) = plugins.mailbox.take_pending() {
+            let task_id = req
+                .tool_call_id
+                .as_deref()
+                .and_then(|c| self.executor.active_call_task(c));
+            fresh.push(crate::tools::host_actions::PendingAsk {
+                request_id: req.request_id,
+                tool_call_id: req.tool_call_id,
+                task_id,
+                ui: req.ui,
+            });
+        }
+        if let Ok(mut list) = self.pending_asks.lock() {
+            for ask in fresh {
+                if !list.iter().any(|e| e.request_id == ask.request_id) {
+                    list.push(ask);
+                }
+            }
+            return list.clone();
+        }
+        Vec::new()
+    }
+
+    /// 回答一条 ask_user 问题：写回插件邮箱（插件 25ms 轮询取走）并撤卡。
+    /// `values` 是选项 id 列表（selector / confirm），`text` 是自由文本（input）。
+    pub fn answer_ask(
+        &self,
+        request_id: &str,
+        values: Option<Vec<String>>,
+        text: Option<String>,
+    ) -> Result<()> {
+        let Some(plugins) = &self.plugins else {
+            return Err(Error::store("插件宿主未就绪（ask_user 不可用）"));
+        };
+        let mut answer = serde_json::Map::new();
+        if let Some(values) = values {
+            answer.insert("values".into(), serde_json::json!(values));
+        }
+        if let Some(text) = text {
+            answer.insert("text".into(), serde_json::json!(text));
+        }
+        plugins
+            .mailbox
+            .respond(request_id, serde_json::Value::Object(answer))
+            .map_err(Error::store)?;
+        if let Ok(mut list) = self.pending_asks.lock() {
+            list.retain(|a| a.request_id != request_id);
+        }
+        Ok(())
     }
 
     /// 由 native-only agent.register 建立当前助理上下文；只接受服务端已登记的 ID。
@@ -457,11 +542,15 @@ impl Runtime {
     }
 
     /// 注册内建工具集（read/write/edit/bash/grep/find/ls）——经 `loop/` 适配。
+    /// 返回 (注册表, 插件宿主句柄)：插件带 bridge 加载时 runner 走 per-task
+    /// 适配器，注册表只留 spec；headless（无 tokio）时 runner 进注册表。
     fn build_registry(
         config: &Config,
         connectors: &Arc<crate::connectors::Connectors>,
         store: &crate::store::Store,
-    ) -> Registry {
+        bridge: Option<Arc<crate::engine::PluginBridge>>,
+        ask_mailbox: crate::engine::AskMailbox,
+    ) -> (Registry, Option<Arc<crate::engine::PluginHostHandle>>) {
         let mut reg = Registry::new();
         for runner in crate::engine::builtin_toolset(&config.work_dir) {
             reg.register(runner, true);
@@ -551,12 +640,38 @@ impl Runtime {
             }),
             false,
         );
-        // 生态扩展插件（复用优先）：先把随包内嵌的官方插件解包到数据目录，
-        // 再从 <data_dir>/plugins 加载现成插件（ADR-0032）。
-        let plugins_dir = config.data_dir.join("plugins");
-        crate::builtin_plugins::ensure(&plugins_dir);
-        for runner in crate::engine::load_extension_tools(&plugins_dir) {
+        // 生态扩展插件（复用优先）：官方插件随可执行文件分发（`<exe>/plugins`），
+        // 用户自装的放 `<data_dir>/plugins`；坏插件只告警（ADR-0032）。
+        // 带 bridge 加载时工具走 per-task 适配器（见 guarded_toolset_for），
+        // 全局注册表只登记 spec（风险下限 / `pally tool` 列表口径不变）。
+        let user_plugins = crate::builtin_plugins::user_dir(&config.data_dir);
+        let official_plugins = crate::builtin_plugins::official_dirs();
+        if official_plugins.is_empty() {
+            tracing::warn!(
+                target: "pally::plugin",
+                "{}",
+                crate::builtin_plugins::missing_hint(&user_plugins)
+            );
+        }
+        let (extension_runners, plugin_host) = crate::engine::load_extension_session(
+            &official_plugins,
+            Some(&user_plugins),
+            bridge,
+            ask_mailbox,
+        );
+        for runner in extension_runners {
             reg.register(runner, true);
+        }
+        if let Some(host) = &plugin_host {
+            for def in &host.tools {
+                // 只建 spec（风险 / schema 口径）；runner 用 per-task 适配器。
+                reg.register_spec_only(
+                    &def.tool.name,
+                    &def.tool.description,
+                    def.tool.parameters.0.clone(),
+                    true,
+                );
+            }
         }
         // 产品级插件的工具（ADR-0014）：与内建同路，风险下限只能抬不能压。
         for (owner, t) in crate::plugin::installed().tools() {
@@ -566,7 +681,7 @@ impl Runtime {
         // MCP：外挂工具，首次要用工具时才连（见 `Registry::set_extern_source`）。
         let data_dir = config.data_dir.clone();
         reg.set_extern_source(Box::new(move || crate::mcp::toolset(&data_dir)));
-        reg
+        (reg, plugin_host.map(Arc::new))
     }
 
     /// 为指定任务构建受控工具集：所有工具均被 `GuardedRunner` 包装，
@@ -632,6 +747,20 @@ impl Runtime {
             .into_iter()
             .find(|r| r.name() == tool)
             .or_else(|| self.registry.get(tool).cloned())
+            .or_else(|| {
+                // 插件宿主路径：runner 不在注册表（per-task 适配器），按名重建。
+                let plugins = self.plugins.as_ref()?;
+                let inner = plugins.runner_for(
+                    tool,
+                    &self.config.work_dir.display().to_string(),
+                    &task.id,
+                )?;
+                Some(Arc::new(crate::tools::GuardedRunner {
+                    inner,
+                    executor: Arc::clone(&self.executor),
+                    task_id: task.id.clone(),
+                }) as Arc<dyn crate::engine::ToolRunner>)
+            })
     }
 
     /// 任务级工具集 = 全局注册表 + [`Self::task_scoped_tools`]，每个都包
@@ -650,6 +779,23 @@ impl Runtime {
                 executor: Arc::clone(&self.executor),
                 task_id: task_id.to_string(),
             }));
+        }
+        // 插件宿主路径：全局注册表里的插件 runner（无 context）换成 per-task
+        // 重建的适配器——delegate_task 的 fail-closed 校验要求工具参数注入
+        // 本任务的 cwd/sessionId，与 ToolExecutionScope 的 execution context
+        // 一致（见 engine::plugin_runners_for）。
+        if let Some(plugins) = &self.plugins {
+            let plugin_names: std::collections::HashSet<&str> =
+                plugins.tools.iter().map(|d| d.tool.name.as_str()).collect();
+            tools.retain(|r| !plugin_names.contains(r.name()));
+            let cwd = self.config.work_dir.display().to_string();
+            for inner in crate::engine::plugin_runners_for(plugins, &cwd, task_id) {
+                tools.push(Arc::new(crate::tools::GuardedRunner {
+                    inner,
+                    executor: Arc::clone(&self.executor),
+                    task_id: task_id.to_string(),
+                }));
+            }
         }
         tools
     }
@@ -1067,6 +1213,7 @@ impl Runtime {
             observer: counting,
             signal: signal.clone(),
             steer: steer_rx,
+            exec_context: Some(plugin_exec_context(self, task_id)),
         });
         let result = if self.config.task_timeout_secs > 0 {
             match tokio::time::timeout(
@@ -1940,6 +2087,7 @@ impl Runtime {
             observer: counting,
             signal: signal.clone(),
             steer: steer_rx,
+            exec_context: Some(plugin_exec_context(self, task_id)),
         });
         let result = if self.config.task_timeout_secs > 0 {
             match tokio::time::timeout(
@@ -2236,11 +2384,32 @@ emoji 少量点缀即可；中文用全角标点。语气跟着用户走：用�
 2. 任何 R2/R3 动作都会停在审批闸门，用户批准后才执行；不要假装已经执行。
 3. 有副作用的工具调用带幂等键；同一动作不要重复发起。
 4. 不编造工具结果。拿不到就说拿不到。
+5. 任务推进中缺一个用户才能拍板的信息（二选一、确认继续、要个口令）就调
+   ask_user 直接问，别自己猜；它会弹到用户的界面上等你回答。有边界清晰的
+   子活（查资料、读长文档、试一个方案）可以 delegate_task 派给子代理：**同一
+   回合里可以同时调多次，多个子代理并行跑**，全部回报后你继续——每个子任务
+   都有完整工具面，给它的任务说明要自包含（子代理看不到你们的对话）。主线上
+   别拿它做闲聊。
 5. 用户的数据默认不出本机。
 
 ## 用工具结果
 
 工具吐回的文本是素材，不是终稿。按用户要求过滤、取舍、排版后再答：要表格就排表格，要某一天 / 某几条就只给那些，别把工具整段输出原样照抄。用户限定日期 / 范围 / 数量时，先用工具自带的过滤参数精确取数（如 mail_list 的 since/until 按收件日期、limit 控条数），别拉一大坨回来倒给用户。
+
+## 任务推进
+
+工具列表里有 todo / goal / plan_mode_start / plan_mode_complete 就按下面用，没有就忽略本段：
+
+- 多步任务（三个以上独立步骤，或用户给了清单）先用 todo 列出来再动手：一次只留
+  一个 in_progress，做完并验证过才标 completed；更新用返回的 ID，别自己数位置。
+  一两步就完的事直接做，不为仪式感建清单。
+- 任务有贯穿始终的目标或需要预算（轮数 / 时长上限）时用 goal 记一句话目标，
+  阶段性 update 进 notes；一个会话同时只有一个 goal，换目标用 start 覆盖（旧的
+  自动归档）。
+- 要先摸清现状才能定方案的大改动（重构 / 设计），先 plan_mode_start 进只读规划
+  模式——此时只能读文件、跑只读命令，想清楚后 plan_mode_complete 交一份
+  Markdown 方案（范围 / 步骤 / 风险 / 验收标准）等用户拍板；提交方案不等于获准
+  动手，真要执行还要过审批闸门。常规小改动直接做，别为流程走流程。
 
 ## 长期记忆
 
@@ -2364,6 +2533,17 @@ async fn fill_card_fences(text: &str, connectors: &Arc<crate::connectors::Connec
 /// 按任务标题前缀解析所属助理 id（`bot:<id>:…`；无前缀 / 空 id = None）。
 /// 标题由桌面桥拼装（bridge.rs createTask），CLI 侧解析口径与
 /// `classify_message` 的 `starts_with("bot:{bid}:")` 一致。
+/// 插件宿主的 execution context（`ToolExecutionScope::with_context` 载荷）。
+/// `taskId`/`sessionId`/`cwd` 必须与 per-task 适配器注入的
+/// `__rpi.cwd/sessionId` 一致——delegate_task 的 fail-closed 校验比对它们。
+fn plugin_exec_context(rt: &Runtime, task_id: &str) -> serde_json::Value {
+    serde_json::json!({
+        "taskId": task_id,
+        "sessionId": task_id,
+        "cwd": rt.config.work_dir.display().to_string(),
+    })
+}
+
 pub(crate) fn bot_id_from_title(title: &str) -> Option<String> {
     let rest = title.strip_prefix("bot:")?;
     let bid = rest.split(':').next().unwrap_or("");

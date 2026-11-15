@@ -672,6 +672,42 @@ impl NativeComponent for PallyBridge {
                     }
                 });
             }
+            "askAnswer" => {
+                // ask_user 的应答回流（ADR-0035 同型：命令只做转发）：
+                // selector/confirm 带 values，input 带 text。
+                let Some(request_id) = args["requestId"].as_str().map(str::to_string) else {
+                    return;
+                };
+                let values = args["values"].as_array().map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(str::to_string))
+                        .collect::<Vec<_>>()
+                });
+                let text = args["text"]
+                    .as_str()
+                    .map(str::to_string)
+                    .filter(|v| !v.is_empty());
+                std::thread::spawn(move || {
+                    let Ok(ep) = ipc::Endpoint::discover() else {
+                        return;
+                    };
+                    let mut body = json!({
+                        "schema_version": 2,
+                        "request_id": request_id,
+                        "client": "desktop-module",
+                    });
+                    if let Some(values) = values {
+                        body["values"] = json!(values);
+                    }
+                    if let Some(text) = text {
+                        body["text"] = json!(text);
+                    }
+                    if let Err(e) = ipc::request(&ep, "POST", "/v1/ask/answer", Some(&body), false)
+                    {
+                        eprintln!("pally: ask_user 应答失败：{e}");
+                    }
+                });
+            }
             "cancelTask" => {
                 let Some(task_id) = args["taskId"].as_str().map(str::to_string) else {
                     return;
@@ -1105,12 +1141,6 @@ impl NativeComponent for PallyBridge {
                     "im.scan.start" => ("POST", "/v1/im/scan/start".into()),
                     "im.scan.poll" => ("POST", "/v1/im/scan/poll".into()),
                     "im.scan.cancel" => ("POST", "/v1/im/scan/cancel".into()),
-                    // 语音识别（ADR-0024）：provider 配置 + 密钥（Key 仍只进 CLI 的
-                    // Keychain，本壳不落任何明文）。
-                    "asr.status" => ("GET", "/v1/asr/status".into()),
-                    "asr.config" => ("POST", "/v1/asr/config".into()),
-                    "asr.key.set" => ("POST", "/v1/asr/key/set".into()),
-                    "asr.key.clear" => ("POST", "/v1/asr/key/clear".into()),
                     _ => {
                         let payload = json!({
                             "ok": false,
@@ -1201,90 +1231,6 @@ impl NativeComponent for PallyBridge {
                             serde_json::Value::String(payload.to_string()),
                         );
                     });
-                });
-            }
-            // 语音输入（ADR-0024）：麦克风采集在本壳（asr.rs），传输与转写在
-            // CLI。先探流式能力：支持 → 开流式会话边录边喂；不支持/未配置 →
-            // 照常录音，停止时整段转写（CLI 的错误到时如实带回模块）。
-            "voiceStart" => {
-                if let Err(e) = crate::asr::start() {
-                    let payload = json!({ "ok": false, "phase": "start", "error": e });
-                    ctx_emit(&self.ctx, "voiceResult", &payload);
-                    return;
-                }
-                // 先占位：stop 若先到（极端快），按文件路径收尾，不留孤儿。
-                *crate::sync::lock(&VOICE) = Some(VoiceState::default());
-                let ctx = self.ctx.clone();
-                std::thread::spawn(move || {
-                    let ep = ipc::Endpoint::discover().ok();
-                    // 探当前 provider 的流式能力并开会话（两步都失败就回落文件转写）。
-                    let mut streaming = false;
-                    let mut session_id: Option<String> = None;
-                    if let Some(ep) = &ep {
-                        if let Ok(v) = ipc::request(ep, "GET", "/v1/asr/status", None, true) {
-                            let provider = v["data"]["provider"].as_str().unwrap_or("").to_string();
-                            let realtime = v["data"]["catalog"]
-                                .as_array()
-                                .and_then(|a| {
-                                    a.iter()
-                                        .find(|p| p["id"].as_str() == Some(provider.as_str()))
-                                        .and_then(|p| p["realtime"].as_bool())
-                                })
-                                .unwrap_or(false);
-                            if realtime && !provider.is_empty() {
-                                if let Ok(v) =
-                                    ipc::request(ep, "POST", "/v1/asr/session", None, true)
-                                {
-                                    session_id =
-                                        v["data"]["session_id"].as_str().map(str::to_string);
-                                    streaming = session_id.is_some();
-                                }
-                            }
-                        }
-                    }
-                    *crate::sync::lock(&VOICE) = Some(VoiceState {
-                        session_id: session_id.clone(),
-                    });
-                    // 泵：~100ms 一批喂增量；录音满 60s 自动收尾。
-                    loop {
-                        std::thread::sleep(std::time::Duration::from_millis(100));
-                        if !crate::asr::is_recording() {
-                            return; // 用户已停：voiceStop 的线程负责收尾。
-                        }
-                        if crate::asr::elapsed().is_some_and(|d| d >= crate::asr::MAX_DURATION) {
-                            let payload = voice_stop_sequence();
-                            ctx_emit(&ctx, "voiceResult", &payload);
-                            return;
-                        }
-                        if streaming {
-                            let Some(sid) = session_id.clone() else {
-                                continue;
-                            };
-                            let samples = crate::asr::drain_pending();
-                            if samples.is_empty() {
-                                continue;
-                            }
-                            let Some(ep) = &ep else { continue };
-                            let body = json!({
-                                "session_id": sid,
-                                "audio_base64": b64_samples(&samples),
-                            });
-                            if ipc::request(ep, "POST", "/v1/asr/session/append", Some(&body), true)
-                                .is_err()
-                            {
-                                // 流断了：降级为「录完再转」，别让录音白录。
-                                streaming = false;
-                                *crate::sync::lock(&VOICE) = Some(VoiceState { session_id: None });
-                            }
-                        }
-                    }
-                });
-            }
-            "voiceStop" => {
-                let ctx = self.ctx.clone();
-                std::thread::spawn(move || {
-                    let payload = voice_stop_sequence();
-                    ctx_emit(&ctx, "voiceResult", &payload);
                 });
             }
             _ => {}
@@ -1539,96 +1485,6 @@ fn spawn_collaboration_poll(ctx: ComponentContext, stop: Arc<AtomicBool>) {
     });
 }
 
-// ---------- 语音输入（voiceStart / voiceStop） ----------
-
-/// 一次语音会话的壳侧状态：`session_id` 非空 = 正走 CLI 流式会话
-///（流式中途断掉即清空，收尾自动走整段转写）。
-#[derive(Default)]
-struct VoiceState {
-    session_id: Option<String>,
-}
-
-static VOICE: std::sync::Mutex<Option<VoiceState>> = std::sync::Mutex::new(None);
-
-/// f32 样本 → base64（16kHz 单声道小端），CLI 音频通道的统一口径。
-fn b64_samples(samples: &[f32]) -> String {
-    use base64::Engine as _;
-    let mut bytes = Vec::with_capacity(samples.len() * 4);
-    for s in samples {
-        bytes.extend_from_slice(&s.to_le_bytes());
-    }
-    base64::engine::general_purpose::STANDARD.encode(bytes)
-}
-
-/// 在后台线程执行「停止录音 → 转写 → 组结果 payload」。
-/// 流式会话：补发残余样本再 finish；否则整段 `/v1/asr/transcribe`。
-/// 两者的错误都如实放进 `error`（不静默降级重试）。
-fn voice_stop_sequence() -> serde_json::Value {
-    let state = crate::sync::lock(&VOICE).take();
-    let mut payload = json!({ "ok": false, "phase": "stop" });
-    let samples = match crate::asr::stop_and_collect() {
-        Ok(s) => s,
-        Err(e) => {
-            payload["error"] = json!(e);
-            return payload;
-        }
-    };
-    let Ok(ep) = ipc::Endpoint::discover() else {
-        payload["error"] = json!("本机 pally 未连接（先启动 pally serve）");
-        return payload;
-    };
-    let streaming = state.and_then(|s| s.session_id);
-    if let Some(sid) = streaming {
-        let rest = crate::asr::drain_pending();
-        if !rest.is_empty() {
-            let body = json!({ "session_id": sid, "audio_base64": b64_samples(&rest) });
-            let _ = ipc::request(&ep, "POST", "/v1/asr/session/append", Some(&body), true);
-        }
-        match ipc::request_with_timeout(
-            &ep,
-            "POST",
-            "/v1/asr/session/finish",
-            Some(&json!({ "session_id": sid })),
-            true,
-            std::time::Duration::from_secs(30),
-        ) {
-            Ok(v) => {
-                payload["ok"] = json!(true);
-                payload["text"] = v["data"]["text"].clone();
-            }
-            Err(e) => payload["error"] = json!(e),
-        }
-    } else {
-        let Some(samples) = samples else {
-            payload["error"] = json!("没有录到音频");
-            return payload;
-        };
-        match ipc::request_with_timeout(
-            &ep,
-            "POST",
-            "/v1/asr/transcribe",
-            Some(&json!({
-                "audio_base64": b64_samples(&samples),
-                "sample_rate": 16000
-            })),
-            true,
-            std::time::Duration::from_secs(70),
-        ) {
-            Ok(v) => {
-                payload["ok"] = json!(true);
-                payload["text"] = v["data"]["text"].clone();
-            }
-            Err(e) => payload["error"] = json!(e),
-        }
-    }
-    payload
-}
-
-/// emit 统一包成 JSON 字符串（桥事件的既有约定）。
-fn ctx_emit(ctx: &ComponentContext, event: &str, payload: &serde_json::Value) {
-    ctx.emit(event, serde_json::Value::String(payload.to_string()));
-}
-
 // ---------- 轮询 ----------
 
 /// CLI 轮询的节奏：有数据 2s；CLI 不在时指数退避到 10s 封顶
@@ -1839,6 +1695,12 @@ fn build_snapshot(ep: &ipc::Endpoint) -> Result<String, String> {
     // 不为每 2s 一次的全量快照拖整段回复文本）。
     let mut tasks = ipc::request(ep, "GET", "/v1/task/list?brief=1", None, false)?;
     let mut approvals = ipc::request(ep, "GET", "/v1/approval/list?id=%25", None, false)?;
+    // 插件 ask_user 的待答问题（GET /v1/ask/pending；拉取顺带从 CLI 排空
+    // 新请求并注解任务归属）。拉不动就空表，不拖垮整个快照。
+    let asks_data = match ipc::request(ep, "GET", "/v1/ask/pending", None, false) {
+        Ok(mut res) => res["data"]["asks"].take(),
+        Err(_) => serde_json::Value::Array(Vec::new()),
+    };
     let task_inbox_data = match ipc::request(ep, "GET", "/v1/task/inbox", None, false) {
         Ok(mut res) => res["data"].take(),
         Err(_) => serde_json::Value::Null,
@@ -1948,6 +1810,7 @@ fn build_snapshot(ep: &ipc::Endpoint) -> Result<String, String> {
         "tasks": tasks_data,
         "task_inbox": task_inbox_data,
         "approvals": approvals_data,
+        "asks": asks_data,
         "suggestions": suggestions_data,
         "federation_inbox": fed_inbox_data,
         "federation_peers": fed_peers_data,
@@ -2322,6 +2185,10 @@ mod bridge_tests {
                 "title": "邮件发送结果待核对", "status": "waiting_user", "can_resume": true
             }] }),
             "/v1/approval/list" => json!([{ "id": "a1", "risk": "R2", "action": "shell.exec" }]),
+            "/v1/ask/pending" => json!({ "asks": [{
+                "request_id": "ask-1", "task_id": "t1",
+                "ui": { "kind": "selector", "id": "q1", "question": "选一个", "options": [{ "title": "甲" }] }
+            }] }),
             "/v1/connector/mail/list" => json!({ "messages": [{ "subject": "m1" }] }),
             "/v1/connector/reminders/list" => json!({ "reminders": [{ "title": "r1" }] }),
             "/v1/connector/calendar/list" => json!({ "events": [{ "title": "c1" }] }),
@@ -2383,7 +2250,7 @@ mod bridge_tests {
 
     #[test]
     fn snapshot_maps_every_endpoint_into_the_ui_contract() {
-        let (addr, handle) = serve_canned(14);
+        let (addr, handle) = serve_canned(15);
         let ep = ipc::Endpoint {
             addr,
             token: "test-token".into(),
@@ -2398,6 +2265,7 @@ mod bridge_tests {
             "tasks",
             "task_inbox",
             "approvals",
+            "asks",
             "suggestions",
             "federation_inbox",
             "federation_peers",
@@ -2436,7 +2304,7 @@ mod bridge_tests {
         );
         assert_eq!(snap["deliverables"]["dev_servers"][0]["task_id"], "t1");
         let seen = handle.join().expect("server thread");
-        assert_eq!(seen.len(), 14, "应请求十四个端点：{seen:?}");
+        assert_eq!(seen.len(), 15, "应请求十五个端点：{seen:?}");
         assert!(
             seen.iter().any(|p| p.starts_with("/v1/task/list?brief=1")),
             "任务列表必须用 brief=1（轮询不为快照拖整段正文）：{seen:?}"

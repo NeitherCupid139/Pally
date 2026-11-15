@@ -92,6 +92,31 @@ export function decideApproval(id: string, approved: boolean, secondFactor?: str
   bridgeCommand("decideApproval", { id, approved, secondFactor })
 }
 
+/** CLI `/v1/ask/pending` 的行：插件 ask_user 的一条待答问题。 */
+export interface LiveAsk {
+  request_id: string
+  tool_call_id?: string | null
+  task_id?: string | null
+  /** 插件规范化 UI 载荷：{kind:"selector"|"input", id, question, options, allowMultiple, …}。 */
+  ui: {
+    kind?: string
+    id?: string
+    question?: string
+    header?: string
+    options?: { title?: string; description?: string }[]
+    allowMultiple?: boolean
+    allowFreeform?: boolean
+    timeout?: number
+    [k: string]: unknown
+  }
+}
+export const liveAsks = signal<LiveAsk[]>([])
+
+/** 提交一条 ask_user 应答（selector/confirm 带 values，input 带 text）。 */
+export function answerAsk(requestId: string, values?: string[], text?: string) {
+  bridgeCommand("askAnswer", { requestId, values, text })
+}
+
 /** CLI `federation/peers` 的对端行（契约 v1，P2.1）。 */
 export interface LiveFedPeer {
   device_id: string
@@ -751,10 +776,6 @@ export type SettingsOp =
   | "im.scan.start"
   | "im.scan.poll"
   | "im.scan.cancel"
-  | "asr.status"
-  | "asr.config"
-  | "asr.key.set"
-  | "asr.key.clear"
 
 /** 与 CLI `DeviceView`/`FederationRuleView` 对齐的最小权限中心视图。 */
 export interface PermissionDeviceView {
@@ -806,41 +827,6 @@ export interface McpServerInfo {
   url?: string
   header_keys?: string[]
 }
-
-/** 一家语音识别 provider（`GET /v1/asr/status` 的 catalog 行，ADR-0024）。 */
-export interface AsrProviderInfo {
-  id: string
-  label: string
-  default_model: string
-  /** 除 API Key 外还需要 App ID（火山引擎）。 */
-  needs_app_id: boolean
-  /** 支持流式（边说边出字）；否则录完再转。 */
-  realtime: boolean
-  key_configured: boolean
-}
-
-/** 语音识别配置状态（`GET /v1/asr/status` 的 `data`；不含任何密钥明文）。 */
-export interface AsrStatus {
-  /** 当前选中的 provider；null = 未选择。 */
-  provider: string | null
-  /** 自定义模型；null = 用 provider 默认。 */
-  model: string | null
-  /** 火山引擎的 App ID（公开值）。 */
-  app_id: string
-  key_configured: boolean
-  catalog: AsrProviderInfo[]
-}
-
-/** 一次录音会话的结果（壳 `voiceResult` 事件；text 为空 = 没识别到内容）。 */
-export interface VoiceResult {
-  ok: boolean
-  phase: "start" | "stop"
-  text?: string
-  error?: string
-}
-
-/** 最近一次录音会话的结果（Chat 消费；读后可置回 null）。 */
-export const voiceResult = signal<VoiceResult | null>(null)
 
 /** Skill 指令包。 */
 export interface SkillInfo {
@@ -982,7 +968,6 @@ const PallyBridge = nativeComponent<
     settingsResult: string
     billingResult: string
     teachResult: string
-    voiceResult: string
     chatMessages: string
     "chat.stream.frame": string
     "chat.stream.started": string
@@ -992,7 +977,7 @@ const PallyBridge = nativeComponent<
   }
 >("PallyBridge", {
   props: [],
-  events: ["snapshot", "heartbeat", "modelImports", "modelProfiles", "usageDaily", "soulResult", "browserSessions", "browserPipClosed", "modelImportDone", "taskDetail", "connectorResult", "accountResult", "sessionCleared", "taskResumeResult", "approvalDecision", "fedShareResult", "settingsResult", "billingResult", "teachResult", "voiceResult", "chatMessages", "chat.stream.frame", "chat.stream.started", "chat.stream.start_failed", "collaborationResult", "collaborationEvent"],
+  events: ["snapshot", "heartbeat", "modelImports", "modelProfiles", "usageDaily", "soulResult", "browserSessions", "browserPipClosed", "modelImportDone", "taskDetail", "connectorResult", "accountResult", "sessionCleared", "taskResumeResult", "approvalDecision", "fedShareResult", "settingsResult", "billingResult", "teachResult", "chatMessages", "chat.stream.frame", "chat.stream.started", "chat.stream.start_failed", "collaborationResult", "collaborationEvent"],
 })
 
 type BridgeRef = { command?: (name: string, args?: unknown) => void }
@@ -1018,6 +1003,7 @@ export function PallyBridgeView() {
           tasks?: LiveTask[] | { tasks?: LiveTask[] }
           task_inbox?: { items?: LiveTaskInboxItem[] } | null
           approvals?: LiveApproval[]
+          asks?: LiveAsk[]
           suggestions?: LiveSuggestion[] | { merge_digest?: boolean; suggestions?: LiveSuggestion[] }
           federation_inbox?: LiveFedEnvelope[]
           federation_peers?: {
@@ -1096,6 +1082,15 @@ export function PallyBridgeView() {
           )
         ) {
           liveApprovals.set(newApprovals)
+        }
+        const newAsks = Array.isArray(s.asks) ? s.asks : []
+        const curAsks = liveAsks()
+        if (
+          !Array.isArray(curAsks) ||
+          curAsks.length !== newAsks.length ||
+          curAsks.some((a, i) => a.request_id !== newAsks[i]?.request_id)
+        ) {
+          liveAsks.set(newAsks)
         }
         const suggestionsPayload = s.suggestions as
           | { merge_digest?: boolean; suggestions?: LiveSuggestion[] }
@@ -1549,14 +1544,6 @@ export function PallyBridgeView() {
         /* 坏帧丢弃 */
       }
     },
-    onVoiceResult: (data: string) => {
-      try {
-        const r = JSON.parse(data) as VoiceResult
-        voiceResult.set(r && typeof r === "object" ? r : null)
-      } catch {
-        /* 坏帧丢弃 */
-      }
-    },
     onChatMessages: (data: string) => {
       try {
         const r = JSON.parse(data) as { messages?: ChatFeedRow[] }
@@ -1646,6 +1633,7 @@ export function bridgeCommand(
     | "chatSendStream"
     | "createTask"
     | "decideApproval"
+    | "askAnswer"
     | "modelImportScan"
     | "modelImportApply"
     | "modelProfiles"
@@ -1674,8 +1662,6 @@ export function bridgeCommand(
     | "billingCheckout"
     | "teachStart"
     | "teachStop"
-    | "voiceStart"
-    | "voiceStop"
     | "a2ui.renderer.event"
     | CollaborationMethod,
   args?: unknown,

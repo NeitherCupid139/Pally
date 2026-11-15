@@ -6,7 +6,7 @@
 | 状态 | 生效 |
 | 负责 | 每一端到底用什么技术写：语言、框架、库、产物、版本锁定点 |
 | 不负责 | 结构关系（`ARCHITECTURE.md`）；选型理由（`docs/adr/`）；构建与部署步骤（`DEPLOYMENT.md`） |
-| 上游 | `PRD.md` §11；ADR-0002、ADR-0003、ADR-0006、ADR-0011、ADR-0014 |
+| 上游 | `PRD.md` §11；ADR-0002、ADR-0003、ADR-0006 |
 | 下游 | `AGENT_RUNTIME.md`（运行时落地）、`DEPLOYMENT.md`（构建与部署）、`ROADMAP.md` |
 
 > 本文只列事实（语言、框架、库、产物）。
@@ -52,15 +52,15 @@
 | `rpi-tui` | 终端 UI 原语：组件、布局、编辑器、transcript | 不采用（CLI 只有子命令用法，无 TUI） |
 | `rpi-cli` | 上游 CLI 脚手架 | 不采用（我们自建 `pally` 子命令） |
 
-生态扩展 crate（复用优先铁律）：七个工具插件以 cdylib 安装到 `<data_dir>/plugins`，
-由 `rpi-extensions` 加载（ADR-0032），不进核心依赖树：
+生态扩展 crate（复用优先铁律）：六个工具插件以 cdylib 随二进制分发（`target/<profile>/plugins`，
+用户自装件放 `<data_dir>/plugins`），由 `rpi-extensions` 加载，不进核心依赖树：
 `rpi-todo` `0.3.1`、`rpi-goal` `0.2.1`、`rpi-plan-mode` `0.2.1`、`rpi-ask-user` `0.1.8`、
-`rpi-subagents` `0.1.11`、`rpi-websearch` `0.1.7`、`rpi-webfetch` `0.1.7`。
+`rpi-subagents` `0.1.11`、`rpi-webfetch` `0.1.7`。外部检索不设内建插件，走 MCP（ADR-0012）。
 `rpi-mcp-adapter` `0.2.6`（连带 `rpi-mcp-core` `0.1.0`）仍以库形态接入；`rpi-server` 不接入。
 
 > 版本以 `apps/cli/Cargo.toml` 声明为准，解析结果见根 `Cargo.lock`。`rpi-*` 的 API 只允许出现在
 > `src/loop/`，见 `ARCHITECTURE.md` §1.1 与 ADR-0006。
-> **产品级 / 商业插件不走 `rpi-extensions`**——见 ADR-0014（编译期 crate 边界，`pally::plugin`）。
+> **产品级插件机制已下线**（ADR-0014）：能力扩展只走 `rpi` 生态扩展与 MCP（ADR-0012）。
 
 ### 1.2 为什么用 rpi 而不是从零写
 
@@ -82,7 +82,6 @@
 | **Connector Host** | 外部连接器的最小权限、路径/Schema 校验 |
 | **Federation** | 跨 Bot 信封、验签、防重放 |
 | **Task Store** | 任务表、事件表、审计表（SQLite），与 session JSONL 分开 |
-| **Plugin Host** | 开源核心与商业插件的接缝（ADR-0014） |
 
 > 这条边界与 ADR-0006 的判定标准一致：**可以把 `rpi-*` 整个移除而 Agent Loop 与 Policy Engine 不改**（Adapter 层吸收）。
 
@@ -106,7 +105,7 @@
 | 配置 | `toml`（`config.toml` 持久化模型选择等）+ `uuid` + `chrono` |
 | 网络探测 | `stun_codec` 0.3 + `bytecodec` 0.4、`socket2` 0.6、`libc` 0.2（NAT 映射探测） |
 | 异步 trait / 流 | `async-trait` 0.1、`futures` 0.3 |
-| Craft 编译（ADR-0037） | `nsh-bundler` `=0.5.0`（nsh 官方发布的 JSX 编译器：rolldown + oxc，纯 Rust，无 Node）+ `nsh-core` / `nsh-base` 同版。**rolldown 家族必须钉在 1.2.13**：上游 `rolldown_std_utils` 的 semver 声明与它的 API 不一致，被解析到 1.3.x 时 `rolldown 1.2.13` 编译失败——`cargo update` 之后要 `cargo update -p rolldown_std_utils --precise 1.2.13`（以及 `rolldown_tracing` / `rolldown_fs` / `rolldown_devtools*`）回钉 |
+| Craft（ADR-0037） | **无编译依赖**：产物是模型直接写出的网页（HTML + 样式 / 脚本），不做 TSX 转译、也不引入编译器。代码里仍留着上一轮的 `nsh-bundler` `=0.5.1` 与 rolldown 家族回钉（`cargo update` 后要 `cargo update -p rolldown_std_utils --precise 1.2.13` 等），**待随 TSX 链路清理移除** |
 
 ### 1.5 交互形态
 
@@ -130,8 +129,8 @@ pally fed ...                      # Federation 身份 / 对端 / 信封
 pally usage [--days N]
 pally port ...                     # 数据导出 / 导入
 pally contract                     # 打印 Typed Client API 契约
-pally plugins                      # 已装插件一览
-pally x <plugin_id> ...            # 插件子命令透传
+pally plugins                      # rpi 生态扩展工具一览
+pally x <plugin_id> ...            # 生态扩展子命令透传
 ```
 
 > `serve` 与子命令**不得复制逻辑**：都调同一组 `runtime::*` 函数。
@@ -152,14 +151,14 @@ pally x <plugin_id> ...            # 插件子命令透传
 要点：
 
 - **桌面宿主是 Rust，不是 Swift/C#/Vala**。NSH 的桌面 SDK 就是 Rust crate，直接用 `cargo` 构建。
-- 当前仓库只链 macOS 后端：`nsh-engine` / `nsh-platform-macos` 精确锁 `0.5.0`，另有 `objc2` 0.6、`objc2-app-kit` 0.3.2（窗口 / 状态栏 / Dock / NSWorkspace 等 feature）、`objc2-foundation` 0.3.2、`objc2-user-notifications` 0.3.2（原生通知）、`objc2-core-foundation` 0.3.2、`dispatch2` 0.3、`serde_json` 1、`ureq` 2（`tls`，Relay 回退）、`libc` 0.2（单实例 flock）；产物预览另用 `objc2-web-kit` 0.3.2（`WKWebView`）；应用更新用 Sparkle 2（`vendor/`，ADR-0028）。Windows / Linux 各自在本机构建，无交叉编译路径。GPUI 不在交付范围（ADR-0038）。
+- 当前仓库只链 macOS 后端：`nsh-engine` / `nsh-platform-macos` 精确锁 `0.5.1`，另有 `objc2` 0.6、`objc2-app-kit` 0.3.2（窗口 / 状态栏 / Dock / NSWorkspace 等 feature）、`objc2-foundation` 0.3.2、`objc2-user-notifications` 0.3.2（原生通知）、`objc2-core-foundation` 0.3.2、`dispatch2` 0.3、`serde_json` 1、`ureq` 2（`tls`，Relay 回退）、`libc` 0.2（单实例 flock）；产物预览另用 `objc2-web-kit` 0.3.2（`WKWebView`）；应用更新走平台官方渠道，不引入第三方更新框架（ADR-0028 已下线）。Windows / Linux 各自在本机构建，无交叉编译路径。GPUI 不在交付范围（ADR-0038）。
 - 桌面 `AppView` 的默认能力集与限额由我们授予（`shared/host-capabilities.json`，`include_str!` 进二进制）；它加载 bundle 从应用自身资源，不走签名下载。
 - 首方模块在**构建期**由 `build.rs` 调 `nsh build --release` 编译进二进制（`include_bytes!`），不运行时下载；画廊包同法内嵌，供开发菜单打开。
 - 产物预览：宿主原生 `WKWebView`（独立 `NSWindow`）——文件模式只打开 `work_dir` 内 ≤ 20 MiB 的
-  `.html` / `.htm`；URL 模式（ADR-0019）打开 agent 起的回环 dev server（`http` + `127.0.0.1` /
+  `.html` / `.htm`；URL 模式（ADR-0018）打开 agent 起的回环 dev server（`http` + `127.0.0.1` /
   `[::1]` + 显式端口，导航限于同 origin）；`webview` 能力仍**不授予** TSX 模块（ADR-0018）。
 
-**宿主侧能力**：原生通知 + Dock 徽标（审批 / 任务中断 / 终态）、菜单栏托盘与关窗驻留、单实例 flock、窗口位置记忆、`openExternal` 宿主外链白名单、Sparkle 2 应用更新（需要签名/公证）。移动端 iOS 的本地通知 feed（通知中心投递 + ack）已接；APNs 远端推送、后台刷新、文件选择器仍为 backlog。
+**宿主侧能力**：原生通知 + Dock 徽标（审批 / 任务中断 / 终态）、菜单栏托盘与关窗驻留、单实例 flock、窗口位置记忆、`openExternal` 宿主外链白名单。应用更新走平台官方渠道（签名 / 公证后分发），不引入第三方框架。移动端 iOS 的本地通知 feed（通知中心投递 + ack）已接；APNs 远端推送、后台刷新、文件选择器仍为 backlog。
 
 ---
 
@@ -182,7 +181,7 @@ pally x <plugin_id> ...            # 插件子命令透传
 已实现的原生侧件：高风险原生界面（`ApprovalsViewController` / `SecretsViewController` / `ConnectionViewController`，
 R3 二次认证走 `LocalAuthentication`）、宿主桥 `PallyBridgeComponent`（含 `weather` / `previewArtifact`
 命令，`previewArtifact` 支持文件与回环 dev server URL 两种参数）、产物预览模态 `PreviewViewController`
-（原生 `WKWebView`，ADR-0018 / ADR-0019）、Layer 3 玻璃组件注册（`PallyGlassComponents`）。
+（原生 `WKWebView`，ADR-0018 / ADR-0018）、Layer 3 玻璃组件注册（`PallyGlassComponents`）。
 尚未接入：APNs 注册与远端推送、后台刷新、文件选择器。
 
 ### 3.2 Android
@@ -290,7 +289,7 @@ Platform.select({ ios: "a", android: "b", desktop: "c" });
 
 | 工具 | 用途 | 锁定方式 |
 | --- | --- | --- |
-| `nsh` CLI | 构建/运行/打包/签名 TSX 与 Rust app；iOS 嵌入 SDK 由同版本 release 的 `nsh-embed-ios.zip` 提供（`nsh component add ios` 只装运行器） | 锁 `nsh` 版本（`0.5.0`，官方 `longbridge/nsh` 预编译发行包，`curl -fsSL https://nsh.dev/install.sh | sh`）；版本号单一真源为根目录 `.nsh-version`，`apps/desktop/Cargo.toml` 的 `nsh-engine` / `nsh-platform-macos` 用精确版本 `=0.5.0`（ADR-0011：严格相等，不等即构建失败）。**Craft 的 TSX 编译不走本 CLI**：它用发布版 `nsh-bundler` `=0.5.0` 在 `apps/cli` 内进程内编译（ADR-0037），用户机器上无需装 `nsh` |
+| `nsh` CLI | 构建/运行/打包/签名 TSX 与 Rust app；iOS 嵌入 SDK 由同版本 release 的 `nsh-embed-ios.zip` 提供（`nsh component add ios` 只装运行器） | 锁 `nsh` 版本（`0.5.1`，官方 `longbridge/nsh` 预编译发行包，`curl -fsSL https://nsh.dev/install.sh | sh`）；版本号单一真源为根目录 `.nsh-version`，`apps/desktop/Cargo.toml` 的 `nsh-engine` / `nsh-platform-macos` 用精确版本 `=0.5.1`（严格相等，不等即构建失败，见 `TECH_STACK.md` §7）。Craft 产物是模型现写的网页，不需要 TSX 编译（ADR-0037）；代码里的 `nsh-bundler` 依赖待清理 |
 | Rust toolchain | CLI 与桌面壳 | `rust-toolchain.toml`（`stable` + `rustfmt` + `clippy`） |
 | Cargo 依赖 | `rpi-*`、`tokio`、`axum` 等 | 根 `Cargo.lock`（workspace 单一锁）提交入库；`apps/cli/Cargo.lock` 是残留的单 crate 锁、与依赖树不一致，不作为解析依据 |
 | Bun / 包管理 | `apps/server`（`shared/ui`、`apps/gallery` 无 `package.json`，依赖由 NSH 工具链与 `.nsh/` 类型提供） | Bun 1.4；`apps/server/bun.lock` 提交入库 |

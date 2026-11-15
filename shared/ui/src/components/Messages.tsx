@@ -11,9 +11,11 @@
 
 import { Clipboard, Text, View, announce, computed, createAnimatedValue, createMotion, effect, reduceMotion, signal, windowSize, type AnimatedValue, type JSX, type ViewStyle } from "nsh"
 import { Button, TextView } from "nsh/base"
+import { Btn } from "./ui"
 import type { Bot, Message } from "../data"
 import { isDesktop, msgTime } from "../lib"
-import { bridgeCommand, liveApprovals, liveTasks, openExternal, sendA2UIRendererEvent, type LiveApproval } from "../bridge"
+import { answerAsk, bridgeCommand, liveApprovals, liveAsks, liveTasks, openExternal, sendA2UIRendererEvent, type LiveAsk, type LiveApproval } from "../bridge"
+import { Input } from "nsh/base"
 import { A2UISurfacesForMessage } from "../a2ui/renderer"
 import { T } from "../../../components/src/kit/kit"
 import { markdownTableStyles } from "../../../components/src/kit/kit-display"
@@ -405,6 +407,112 @@ function ApprovalMessage(props: { m: () => Extract<Message, { kind: "approval" }
   )
 }
 
+/** 提问卡 —— 插件 ask_user 弹到会话里的问题（App 读宿主快照推入）。
+ *  selector / confirm 渲染选项行（多选可勾多项），input 渲染自由文本框；
+ *  应答经 `askAnswer` 命令写回 CLI，插件邮箱 25ms 内取走。问题从快照消失
+ *  （已答 / 超时 / 取消）后卡片翻到「已处理」态，与审批卡的 settled 同型。 */
+function AskMessage(props: { m: () => Extract<Message, { kind: "ask" }> }) {
+  const ask = computed(() => liveAsks().find((a) => a.request_id === props.m().requestId))
+  /** 选项行选中集合（多选可多选；单选选一次即提交）。 */
+  const picked = signal<string[]>([])
+  const draft = signal("")
+  const answered = signal(false)
+
+  const submit = (values?: string[], text?: string) => {
+    answerAsk(props.m().requestId, values, text)
+    answered.set(true)
+    picked.set([])
+    draft.set("")
+  }
+
+  const uiOf = (): LiveAsk["ui"] => ask()?.ui ?? {}
+  const questionText = () => String(uiOf().question ?? uiOf().header ?? "需要你确认")
+  const options = () => uiOf().options ?? []
+  const isInput = () => options().length === 0
+
+  return (
+    <View style={{ width: "100%" }}>
+      <If
+        when={!!ask() && !answered()}
+        else={
+          <RecommendationCard
+            title={answered() ? "已回答" : "已处理"}
+            note={answered() ? "回答已转给助理。" : "这个问题已超时或取消。"}
+            testID="ask-card"
+          />
+        }
+      >
+        <View style={{ gap: 10 }}>
+          <Text style={{ fontSize: 14, lineHeight: 20, color: T.foreground }}>
+            {questionText()}
+          </Text>
+          <If when={!isInput()}>
+            <View style={{ gap: 6 }}>
+              <Each of={options()} key={(o: { title?: string } | undefined) => String(o?.title ?? "")}>
+                {(o) => {
+                  const title = String(o()?.title ?? "")
+                  const selected = () => picked().includes(title)
+                  return (
+                    <Btn
+                      variant={selected() ? "primary" : "secondary"}
+                      onClick={() => {
+                        if (uiOf().allowMultiple) {
+                          picked.set(
+                            selected()
+                              ? picked().filter((v) => v !== title)
+                              : [...picked(), title],
+                          )
+                        } else {
+                          submit([title])
+                        }
+                      }}
+                    >
+                      {title}
+                    </Btn>
+                  )
+                }}
+              </Each>
+              <If when={!!uiOf().allowMultiple}>
+                <View style={{ alignItems: "flex-end" }}>
+                  <Btn
+                    variant="primary"
+                    onClick={() => {
+                      if (picked().length > 0) submit(picked())
+                    }}
+                  >
+                    确定选择
+                  </Btn>
+                </View>
+              </If>
+            </View>
+          </If>
+          <If when={isInput()}>
+            <View style={{ gap: 8 }}>
+              <Input
+                placeholder="输入你的回答…"
+                onChange={({ value }) => draft.set(value)}
+                onSubmit={() => {
+                  if (draft().trim()) submit(undefined, draft().trim())
+                }}
+              />
+              <View style={{ alignItems: "flex-end" }}>
+                <Btn
+                  variant="primary"
+                  onClick={() => {
+                    if (draft().trim()) submit(undefined, draft().trim())
+                  }}
+                >
+                  发送回答
+                </Btn>
+              </View>
+            </View>
+          </If>
+        </View>
+      </If>
+    </View>
+  )
+}
+
 // 天气卡 —— 任务结果里的 ```weather 围栏（模型搜索后产出的结构化数据）。
 // loading / error 如实显示（不拿示例数据顶替）；ready 才渲染套件 WeatherCard。
 function WeatherMessage(props: { m: () => Extract<Message, { kind: "weather" }> }) {
@@ -558,6 +666,12 @@ export default function MessageView(props: {
       return (
         <BotCardRow>
           <ApprovalMessage m={() => m() as Extract<Message, { kind: "approval" }>} />
+        </BotCardRow>
+      )
+    case "ask":
+      return (
+        <BotCardRow>
+          <AskMessage m={() => m() as Extract<Message, { kind: "ask" }>} />
         </BotCardRow>
       )
     case "weather":

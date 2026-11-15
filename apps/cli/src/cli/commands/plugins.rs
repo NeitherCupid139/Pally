@@ -66,21 +66,30 @@ pub fn list(cfg: &Config, set: &Arc<PluginSet>) {
     list_extensions(cfg);
 }
 
-/// rpi 生态扩展（cdylib）：先解包随包内嵌的官方插件，再加载 `<data_dir>/plugins`，
-/// 把真实可用的工具列出来。
+/// rpi 生态扩展（cdylib）：官方件随可执行文件分发，用户自装的放数据目录，
+/// 把真实可用的工具列出来（加载顺序与运行时一致）。
 fn list_extensions(cfg: &Config) {
-    let dir = cfg.data_dir.join("plugins");
-    crate::builtin_plugins::ensure(&dir);
-    let tools = crate::engine::load_extension_tools(&dir);
+    let official = crate::builtin_plugins::official_dirs();
+    let user = crate::builtin_plugins::user_dir(&cfg.data_dir);
+    let tools = crate::engine::load_extension_tools(&official, Some(&user));
     println!();
     if tools.is_empty() {
-        println!(
-            "rpi 生态扩展：{} 下没有可加载的插件（运行 `pally plugins --install` 安装）",
-            dir.display()
-        );
+        println!("{}", crate::builtin_plugins::missing_hint(&user));
         return;
     }
-    println!("rpi 生态扩展（{}）：", dir.display());
+    let official_txt = if official.is_empty() {
+        "官方：未找到".to_string()
+    } else {
+        format!(
+            "官方：{}",
+            official
+                .iter()
+                .map(|p| p.display().to_string())
+                .collect::<Vec<_>>()
+                .join("、")
+        )
+    };
+    println!("rpi 生态扩展（{official_txt}；用户：{}）：", user.display());
     for tool in tools {
         let desc = tool.description().lines().next().unwrap_or("").trim();
         println!("  {:<18} {}", tool.name(), desc);

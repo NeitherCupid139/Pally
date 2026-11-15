@@ -118,10 +118,9 @@ flowchart TB
 | Audit Log | `Store::events`；`pally audit`；`GET /v1/audit/list` | 与 Event Store 同表，按 `seq` 回溯 |
 | Secret Store | `apps/cli/src/secret/mod.rs` | OS Keychain 存取、内存降级、`redact()` |
 | 设备与连接票据 | `apps/cli/src/device/mod.rs` | 只存 secret 哈希、短期 HMAC 票据、撤销即时生效 |
-| Plugin Host | `apps/cli/src/plugin/mod.rs` | 挂点注册、工具风险下限只能抬、任务准入 |
 | Federation | `apps/cli/src/federation/mod.rs` | Ed25519 身份、信封验签、防重放、字段白名单、许可 / 回执、编排 |
 | Relay 出站 / E2E / NAT / 重连 | `relay_agent.rs`、`e2e.rs`、`nat.rs`、`reconnect.rs` | 出站长连接、AES-256-GCM 帧体、NAT 映射探测、退避重连（纯状态机，时钟与随机可注入） |
-| Craft（模型现写的应用） | `apps/cli/src/craft/mod.rs`、`tools/craft.rs`、`GET /v1/craft` | 用发布版 `nsh-bundler` 把工作区里的 TSX 编成宿主可原地加载的 ES module；**只编译与落盘**，加载 / 授予 / 数据都在宿主（ADR-0037） |
+| Craft（模型现写的应用） | `apps/cli/src/craft/mod.rs`、`tools/craft.rs`、`GET /v1/craft` | 产物是模型现写的网页，CLI 只落盘与列清单；打开、能力边界与退回在宿主 WebView（ADR-0037）。**代码现状**：仍是改造前的 TSX 编译链路，待改造 |
 
 补充说明：
 
@@ -204,9 +203,13 @@ flowchart TB
 
 生态扩展同样只在 `loop/` 内接入：
 
-- `rpi-extensions`：`load_extension_tools(<data_dir>/plugins)` 把 cdylib 插件工具包成 `ToolRunner`。七个官方扩展随包内嵌——`apps/cli/build.rs` 构建期把 cdylib 经 `include_bytes!` 编进二进制，`builtin_plugins::ensure` 在加载前按版本戳解包到 `<data_dir>/plugins`（macOS 发布版开箱即用）；源码环境也可 `pally plugins --install` 按 registry 源码构建安装（ADR-0032）。
-- `rpi-todo`、`rpi-goal`、`rpi-plan-mode`、`rpi-ask-user`、`rpi-subagents`、`rpi-websearch`、`rpi-webfetch`：只以 cdylib 形态进 `<data_dir>/plugins`，不进核心依赖树；加载后工具名 `todo` / `goal` / `plan_mode_start` / `plan_mode_complete` / `ask_user` / `delegate_task` / `websearch` / `webfetch`。
-- `rpi-mcp-adapter`：经 `engine::mcp_adapter` 再导出，供 MCP 双传输接入（ADR-0031）；`rpi-server` 不接入。
+- `rpi-extensions`：`load_extension_session(<exe>/plugins, <data_dir>/plugins, ActionBridge, UiDialogMailbox)` 把 cdylib 插件工具包成 `ToolRunner` 并接上**宿主动作面**（`ask_user` / `delegate_task` 的交互背书）。六个官方扩展由 `apps/cli/build.rs` 在构建期产出到 `target/<profile>/plugins`（**与二进制同目录，随发布包一起分发**），运行时由 `builtin_plugins::official_dirs` 找到——不 `include_bytes!`、不解包到数据目录、不维护版本戳；源码环境也可 `pally plugins --install` 按 registry 源码构建安装到 `<data_dir>/plugins`（ADR-0032）。宿主动作面接线：
+  - **bridge**：`engine::build_action_bridge(ActionSink)` 在 tokio 内构造会话级 `ActionBridge` + `UiDialogMailbox`；loader 把 bridge 按插件作用域分发进各插件 vtable，`PluginToolHandle.runtime_handle` 由此赋值——delegate_task 的 `__rpi.runtimeHandle` 注入与 ask_user 的邮箱承接都依赖它。不在 tokio 内（headless 子命令）退化为无 bridge，交互面如实报「需要宿主」。
+  - **per-task 适配器**：`engine::plugin_runners_for(cwd, session_id)` 按任务重建 `PluginToolAdapter` 并注入 `ToolCallContext`（cwd/sessionId）——delegate_task 的 `validate_context` 按这两个字段 fail-closed 比对 execution context，与 `ToolExecutionScope::with_context` 包裹 run 时的 `{taskId, sessionId, cwd}` 必须一致。`guarded_toolset_for` 里替换全局注册表中的同名插件 runner（注册表只留 spec 供风险分级与列表）。
+  - **ask_user**：bridge 自带 `UiDialogMailbox` 承接 UiDialog action；`Runtime::drain_asks` 排空邮箱并按 `toolCallId` → `Executor.active_calls` 反查任务归属，`/v1/ask/pending` 下发、`/v1/ask/answer` 经 `mailbox.respond` 回填。工具调用阻塞至插件超时（插件自带 deadline），不走审批挂起状态机。
+  - **delegate_task**：`PallyActionHost::child_agent` 解析 start/poll/cancel/dispose 四个 op 转发 `ActionSink`（`runtime/plugin_sink.rs`）；子任务是**真实任务行**（标题 `bot:<id>:[委派·<role>] …`，复用 `task_send` 的派发路径），完成后经 `record_bot_event` 回流聊天 feed。**子代理并行**：rpi loop 的工具批次默认 `ToolExecutionMode::Parallel`（Pally 未设 builder、无工具覆写 `execution_mode`），同一回合多个 `delegate_task` 调用并发执行、各自 spawn 子任务行，父任务等全部回报后继续；归属按 call_id / childId 各自键控互不串。与 `task_send`（ADR-0040 后台派活，异步不等结果）分工：delegate_task = 任务内并行子代理（阻塞等回报），task_send = 跨任务后台派活。
+- `rpi-todo`、`rpi-goal`、`rpi-plan-mode`、`rpi-ask-user`、`rpi-subagents`、`rpi-webfetch`：只以 cdylib 形态存在于磁盘（官方件随二进制、用户自装件进 `<data_dir>/plugins`），不进核心依赖树；**静态链不可行**——`export_plugin!` 的 `#[no_mangle]` 入口只在 cdylib 产物里导出（rlib 里没有该符号，`-Wl,-u` 也拉不到），且六个插件同名。与官方同名的用户件被忽略，不重复注册；加载后工具名 `todo` / `goal` / `plan_mode_start` / `plan_mode_complete` / `ask_user` / `delegate_task` / `webfetch`。`ask_user` / `delegate_task` 的使用引导在 `AGENT_RULES` 硬性规则里；`todo` / `goal` / `plan_mode_*` 的引导在「## 任务推进」段（条件措辞「工具列表里有就用、没有就忽略本段」——官方件缺失的环境不因提示词产生幻觉调用）。工具 schema 经 API 给到模型，但 schema 不含使用时机，时机引导只靠这段提示词。外部检索不设内建插件，统一走 MCP（ADR-0012）。
+- `rpi-mcp-adapter`：经 `engine::mcp_adapter` 再导出，供 MCP 双传输接入（ADR-0012）；`rpi-server` 不接入。
 
 ### 5.2 隔离层 `loop/` 暴露的抽象
 
@@ -217,7 +220,7 @@ flowchart TB
 - `ModelProvider`：`Arc<dyn rpi_ai::Provider>` 的类型擦除封装；`ModelDescriptor`：`rpi_ai::Model` 的别名。
 - `LoopEvent`：`Started` / `Delta` / `Message` / `ToolStarted` / `ToolFinished` / `Usage` / `Finished` / `Failed`；UI 与审计只认这个枚举。
 - `RunConfig`：一次运行所需的模型、provider、系统提示词、工具、观察者、取消 token。
-- `run`、`build_tool`、`wrap_builtin`、`builtin_toolset`、`load_extension_tools`、`offline_provider`、`provider_from_spec`、`stream_fn_for`、`user_text_message`。
+- `run`、`build_tool`、`wrap_builtin`、`builtin_toolset`、`load_extension_session` / `load_extension_tools`（headless 兼容封装）、`plugin_runners_for`、`build_action_bridge`、`offline_provider`、`provider_from_spec`、`stream_fn_for`、`user_text_message`。
 - `harness`、`env` 子模块：把 session 与文件系统所需的 `rpi` 类型集中再导出；`mcp_adapter` 子模块：再导出 MCP 适配器。扩展工具走 cdylib + `rpi-extensions`，不设 `plugins` 再导出。
 
 ### 5.3 事件翻译的一个关键点
@@ -321,12 +324,12 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 
 `days` 为 1–7（缺省 5）；`place` 与 `city` 等价。模型不负责气温、湿度与逐日数据。
 
-**CLI 确定性补全**（`apps/cli/src/weather.rs::fill_fences`，ADR-0021）：首轮与续跑两条任务完成路径在
+**CLI 确定性补全**（`apps/cli/src/weather.rs::fill_fences`，ADR-0022）：首轮与续跑两条任务完成路径在
 结果落库前识别请求围栏——本机城市坐标表优先，未命中再走 Open-Meteo 地理编码；用 Open-Meteo 预报取
 真实数据，把围栏体替换成完整 `WeatherView`（`place` / `source` / `current` / `days[]`）。取数失败替换成
 一句如实说明，**不补假数据**；模型若已产出完整视图（例如经搜索 MCP），原样保留。
 
-**专用天气工具与端点仍不存在**（`adr/ADR-0020-weather-endpoint-removal.md` 的 D1）：`weather_fetch`、
+**专用天气工具与端点仍不存在**（`adr/ADR-0022-weather-endpoint-removal.md` 的 D1）：`weather_fetch`、
 `weather.read` 规则与 `GET /v1/weather` 都不再有；补全只是任务结果的后处理，不新增工具、端点或桥命令。
 
 **其余富卡片**（ADR-0022）：模型在正文末尾附 `map` / `stock` / `event` / `calendar` / `boarding` /
@@ -350,33 +353,36 @@ chart）；取不到换成如实说明。邮件 / 日程 / 活动 / 登机牌 / 
   其余卡片数据都经任务结果流动。
 - 首页没有天气小部件（C-70）。
 
-**Web 项目交付**（ADR-0019）：`AGENT_RULES` 要求模型二选一——直接可打开的 `.html`（单文件或相对
+**Web 项目交付**（ADR-0018）：`AGENT_RULES` 要求模型二选一——直接可打开的 `.html`（单文件或相对
 base 的构建产物入口），或在后台启动本地 dev server（显式 `127.0.0.1` 与端口）并在最终回复给出
 `http://127.0.0.1:<端口>/`。CLI 只从最终回复抽取满足回环闸门的 URL 进 `GET /v1/deliverables` 的
 `dev_servers`；dev server 生命周期由 agent / 用户负责，CLI 与宿主都不托管进程。预览通道见
-`ADR-0019` 与 `API_SPEC.md` §9.2 的 `previewArtifact`。
+`ADR-0018` 与 `API_SPEC.md` §9.2 的 `previewArtifact`。
 
 **数据真源**：任务结果里的完整卡片围栏（`task.result` 字符串；天气 / 地图 / 股市由 CLI 在落库前补全）。
-天气专用端点 `GET /v1/weather` 与工具 `weather_fetch` 仍然不存在（`adr/ADR-0020-weather-endpoint-removal.md`）。
+天气专用端点 `GET /v1/weather` 与工具 `weather_fetch` 仍然不存在（`adr/ADR-0022-weather-endpoint-removal.md`）。
 
 **不改变契约**：`task.result` 仍是字符串，`TaskView` 字段没有变化；结构化数据只经任务结果流动。
 
-### 6.6 语音识别：云端多 provider（ADR-0024）
+### 6.6 语音识别：平台原生（ADR-0024）
 
-录音采集在宿主壳（桌面 `apps/desktop/src/asr.rs`，AVAudioEngine tap → 16kHz 单声道），
-provider 选择、转写与流式会话都在 CLI（`apps/cli/src/asr/`）。本地 SenseVoice 推理已移除
-（连带全仓恢复「无 C 依赖」构建口径）。
-
-- **11 家 provider**（`asr/providers.rs` 常量表）：11 家文件转写（录完再转），其中 OpenAI /
-  SenseAudio / Deepgram / 火山引擎另支持流式（边录边转）。当前选择写 config.toml `[asr]` 段，
-  运行时覆盖免重启生效。
-- **Key 纪律**：API Key 只进 OS Keychain 具名条目 `asr-api-key:<provider>`，界面只写不读；
-  音频只发所选 provider，不落盘、不进日志；失败如实报错，不重试、不静默换 provider。
-- **端点**（全部 NativeOnly）：`GET /v1/asr/status`（配置 + catalog）、`POST /v1/asr/config`、
-  `POST /v1/asr/key/set | key/clear`、流式会话 `POST /v1/asr/session | session/append |
-  session/finish | session/cancel`、整段 `POST /v1/asr/transcribe`。
-- **壳侧降级**：`voiceStart` 时探能力位——支持流式开流式会话，否则照常录音、停止时整段转写；
-  同一个发送键无感切换，流式中途断掉同样降级。iOS 麦克风接线未做（桌面先行）。
+- **由谁识别**：各平台的系统能力（macOS / iOS 的语音框架、Android 系统识别器、Web 浏览器自带识别）。
+  CLI 侧没有识别管线：`apps/cli/src/asr/` 与 8 条 `/v1/asr/*` 端点已删除，契约随之升到 `v4`。
+- **采集**：仍由宿主原生完成（桌面 `apps/desktop/src/asr.rs` 的 `AVAudioEngine` tap → 16kHz 单声道），
+  模块没有麦克风 API；麦克风与语音识别授权由系统授予，产品只报状态。
+- **音频去向**：只在内存交给系统识别服务——不落盘、不写日志、不进审计正文，也不上行第三方。
+- **失败语义**：权限缺失或识别失败如实报错，不自动重试、不静默切换识别来源。
+- **平台差异**：Linux 没有系统级识别，那里不提供语音输入；若将来要做只能用本地小模型，
+  须另开 ADR 定案，不得回落到「云端 + 用户自带 Key」。
+- **老配置兼容**：`config.toml` 的 `[asr]` 段已无对应字段，加载时被忽略
+  （回归测试 `Config::legacy_asr_section_is_ignored`）。
+- **Keychain 残留（待定）**：早前写入的 `asr-api-key:<provider>` 具名条目**尚未清理**，
+  也没有代码再读它们；是否随升级删除待定。
+- **客户端现状**：两端壳已摘掉对已删除端点的调用——桌面的 `asr.rs` 采集、
+  `bridge.rs` 的 `asr.*` 命令族与 `voiceStart` / `voiceStop`、iOS 的 `VoiceController.swift`
+  与桥命令都删了；`shared/ui` 去掉了设置里的语音识别段与 `asr.*` 桥命令，输入框为空时按发送键
+  只给 5 秒自动消失的提示「语音输入暂不可用：原生识别改造中」。**没有会 404 的死按钮。**
+- **待做**：壳内接入平台原生识别（macOS / iOS 的语音框架），届时重建入口与提示文案。
 
 ---
 
@@ -455,12 +461,12 @@ provider 选择、转写与流式会话都在 CLI（`apps/cli/src/asr/`）。本
 
 ### 7.6 外部工具：MCP
 
-决策与理由见 `adr/ADR-0012`（传输与协议面结论由 `adr/ADR-0031` 取代）。代码落点：`src/mcp/mod.rs`（客户端）+ `tools::Registry::set_extern_source`（懒加载挂载）。
+决策与理由见 `adr/ADR-0012`（传输与协议面结论由 `adr/ADR-0012` 取代）。代码落点：`src/mcp/mod.rs`（客户端）+ `tools::Registry::set_extern_source`（懒加载挂载）。
 
 | 项 | 实现 |
 | --- | --- |
 | 配置 | `<data_dir>/mcp.json`，键 `mcpServers`（与 Claude / Cursor 同形）；文件不存在 = 不启用。`command`(stdio) 与 `url`(HTTP) 二选一，设置页「MCP」分段可增删改与测试连通（`GET /v1/mcp/servers` 等，见 `API_SPEC.md` §5） |
-| 传输 | stdio + 换行分隔 JSON-RPC，或 Streamable HTTP（POST JSON-RPC，响应 JSON / SSE，`Mcp-Session-Id` 会话保持）；协议版本 `2024-11-05`，复用已有 `reqwest`（ADR-0031） |
+| 传输 | stdio + 换行分隔 JSON-RPC，或 Streamable HTTP（POST JSON-RPC，响应 JSON / SSE，`Mcp-Session-Id` 会话保持）；协议版本 `2024-11-05`，复用已有 `reqwest`（ADR-0012） |
 | 协议面 | `initialize` → `notifications/initialized` → `tools/list` / `tools/call` + `resources/list` / `resources/read` / `prompts/list` / `prompts/get`（四个能力工具同路进 Executor）；server→client 的 `sampling` 明确回 `-32601` |
 | 工具名 | `mcp__<server>__<tool>`：非字母数字一律转 `_`，**不截断**（provider 侧名字上限由工具名本身承担）；`tools::tool_action` 把它映射为 `mcp.call` |
 | 风险 | `BASE_RULES` 里 `mcp.call` = **R2**：外部工具能干什么宿主不可知，不按 server 自报的 `readOnlyHint` 降级 |
@@ -549,7 +555,7 @@ provider 选择、转写与流式会话都在 CLI（`apps/cli/src/asr/`）。本
 - **单进程单实例**：`Store` 内部是一个 `rusqlite::Connection` + `Mutex`，所有数据库操作串行化。
 - **`queued` 不是队列**：`create_task` 只插入 `queued` 并写 `task_created`；`run_task` 把它转 `running`。**没有后台 worker 去「领取」`queued` 任务**——`POST /v1/task/create` 创建的任务会一直停在 `queued`，直到有调用方触发 `run_task`。
 - **DAG 准入调度器（ADR-0009）**：`apps/cli/src/runtime/scheduler.rs`——`tick()` 遍历有父依赖的任务，做**准入判定**（依赖满足才准入）与**失败传播**（上游 `failed` → 子 `failed`，`timed_out` → 子 `failed`，`cancelled` → 子 `cancelled`，`interrupted` 不传播；已是终态的子任务不覆盖），`is_admissible()` 供 `run_task` 的准入闸门与 `task/graph` 查询。它**不是** worker 队列：不领取任务、不起线程、不做并发限流；准入只解除「等上游」这一阻塞，审批闸门照旧。
-- **`run_task` 的前置闸门**：DAG 准入（未满足即拒绝，不进入 Agent Loop）→ 插件准入（ADR-0014，拒绝则任务转 `failed` 并落 `plugin_denied`）→ 状态转移。
+- **`run_task` 的前置闸门**：DAG 准入（未满足即拒绝，不进入 Agent Loop）→ 状态转移。插件准入已下线（ADR-0014），不再有这道门。
 - **`serve` 的并发模型**：`POST /v1/task/run` 创建任务后 `tokio::spawn(rt.run_task(...))`，每个请求一个后台任务；**没有队列、没有并发上限、没有背压**。
 - **取消**：`run_task` 注册 `CancellationToken` 到 `Runtime::signals`，`cancel_task` 据此真正中止运行中的 agent（不只改 DB 状态）；工具执行读同一信号。
 - **步数与墙钟上限**：`max_steps`（默认 24）在观察器里计数，超限即取消并标记 `step_limit_hit`（任务转 `failed`，落 Note）；`task_timeout_secs`（默认 900，`0` = 不限）用 `tokio::time::timeout` 包住执行，超时转 `timed_out`。
@@ -588,7 +594,7 @@ provider 选择、转写与流式会话都在 CLI（`apps/cli/src/asr/`）。本
 | `retention_days` | int | `30` | 事件与幂等记录保留期（`pally serve` 每天清理一次，启动即清一次） |
 | `relay` | string | 空 | Relay 基址；空 = 不出站 |
 | `[proactive]` | table | 全零（`enabled = false`） | 主动服务开关、轮询间隔（`pally serve` 常驻轮询，实际取 `max(配置值, 30)` 秒）、免打扰窗口（UTC 小时）、每小时通知上限、摘要合并、`mail_watch` 白名单 |
-| `[plugins]` | table | 空 | `disabled` 按 id 禁用插件 |
+| `[plugins]` | table | 空 | **已下线**（ADR-0014）：字段仅为兼容旧配置保留，没有可启用的插件 |
 
 `save_model_selection` 只改写 `model_provider` / `model_id` / `model_base_url` 三行，其余行（含注释）原样保留；密钥不会写进 `config.toml`。
 
@@ -657,8 +663,8 @@ API 侧另有一层最外层 `catch_panic`，见 `API_SPEC.md` §7 的 `internal
 | P1.8 托管部署 | 导出 / 导入已实现；Managed 灰度（托管形态 + 计费）未开始 | `Store::export_data`、`pally port`、`DEPLOYMENT.md` §5 |
 | P1.9 签名下发 | 发布链与设备端验签接线已实现；真机装包与吊销演练未验 | `apps/desktop/src/packages.rs`、`apps/mobile/Pally/TrustedPackages.swift`、`DEPLOYMENT.md` §9、`ACCEPTANCE-RUNBOOK.md` §3 |
 | P1.10 沙箱限额分档 | 已实现 | `apps/desktop/src/limits.rs`、`apps/mobile/Pally/HomeViewController.swift` |
-| P1.11 插件边界 | 已实现（ADR-0014） | `apps/cli/src/plugin/mod.rs`、`PERMISSIONS.md` §13 |
-| P1.12 外围连接器 | 进行中：天气（模型经搜索产出结构化围栏，专用工具/端点已移除，ADR-0020）/ 照片 / 音乐 / 备忘录 / 心情←HRV / 静息心率 / 睡眠 / 消费已落；余项见 `ROADMAP.md` P1.12 | `shared/ui/src/weather-directive.ts`、`runtime/mod.rs`；`shared/ui/COMPAT.md` C-70 |
+| P1.11 插件边界 | 已下线（ADR-0014）；能力扩展走 `rpi` 生态扩展与 MCP | `plugin/` 代码待清理 |
+| P1.12 外围连接器 | 进行中：天气（模型经搜索产出结构化围栏，专用工具/端点已移除，ADR-0022）/ 照片 / 音乐 / 备忘录 / 心情←HRV / 静息心率 / 睡眠 / 消费已落；余项见 `ROADMAP.md` P1.12 | `shared/ui/src/weather-directive.ts`、`runtime/mod.rs`；`shared/ui/COMPAT.md` C-70 |
 | Connector Host（独立目录） | 无独立 `connectors/` 目录；连接器能力由 `tools/`（mail / reminders / calendar）承担，并经 `connector/*/list` 端点上浮 | `apps/cli/src/tools/` |
 | Federation（跨 Bot） | 已实现：Ed25519 身份 + 信封 + 防重放 + 字段白名单 + 许可/规则 + 回执 + 编排 | `apps/cli/src/federation/mod.rs`；`docs/MULTI_AGENT.md` |
 | `grant.*` 对外接口（授权与撤销） | **不新增该方法族**：范围有限、可撤销、有期限的授权由 `federation.rule` / `federation.permit` 提供（判定见 `federation::authorize_share`），入口是 CLI 与原生面板 | `API_SPEC.md` §4；`PERMISSIONS.md` §9 |
@@ -666,8 +672,8 @@ API 侧另有一层最外层 `catch_panic`，见 `API_SPEC.md` §7 的 `internal
 | 「教它一个任务」演示录制（ADR-0029） | 已实现：录制窗口 → `tool_started` 工具序列 → 技能草稿 → 用户确认后 `skills.save` 落盘 | `apps/cli/src/skills.rs`、`shared/ui/COMPAT.md` C-109 |
 | 本机 API 限流 | 已实现：1 秒 120 次固定窗口、按 `x-pally-token` 分桶 | `api::server::rate_limit`、`PERMISSIONS.md` R-7 |
 | 本地 IPC 的 UDS 监听 | 已实现：`--bind` 给 `/` 开头路径时起 0600 socket 转发到 loopback TCP，`ipc.json` 带 `uds` 字段；宿主壳仍读 `addr` | `api::server::serve`、`API_SPEC.md` §2 |
-| MCP 双传输与能力消费 | 已实现：stdio / Streamable HTTP，`resources` / `prompts` 以工具进 Executor，`sampling` 明确回错（ADR-0031） | `apps/cli/src/mcp/`、`API_SPEC.md` §4 |
-| rpi 生态扩展（cdylib） | 已实现：七个官方插件随包内嵌（`build.rs` + `include_bytes!`，`builtin_plugins::ensure` 按版本戳自动解包，macOS），启动加载 8 个工具（`todo` / `goal` / `plan_mode_start` / `plan_mode_complete` / `ask_user` / `delegate_task` / `websearch` / `webfetch`）；源码环境也可 `pally plugins --install` | `apps/cli/build.rs`、`apps/cli/src/builtin_plugins.rs`、`apps/cli/src/loop/mod.rs`、`scripts/build-plugins.sh`；ADR-0032 |
+| MCP 双传输与能力消费 | 已实现：stdio / Streamable HTTP，`resources` / `prompts` 以工具进 Executor，`sampling` 明确回错（ADR-0012） | `apps/cli/src/mcp/`、`API_SPEC.md` §4 |
+| rpi 生态扩展（cdylib） | 已实现：六个官方插件由 `build.rs` 产出到 `target/<profile>/plugins`（与二进制同目录、随发布包分发；不内嵌、不解包），启动时与 `<data_dir>/plugins` 一起加载，共 7 个工具（`todo` / `goal` / `plan_mode_start` / `plan_mode_complete` / `ask_user` / `delegate_task` / `webfetch`）；外部检索走 MCP；源码环境也可 `pally plugins --install` | `apps/cli/build.rs`、`apps/cli/src/builtin_plugins.rs`、`apps/cli/src/loop/mod.rs`、`scripts/build-plugins.sh`；ADR-0032 |
 | Relay / `apps/server` 数据面 | 已实现（Cloudflare edition，真云已部署） | `docs/PROTOCOL.md`；`apps/server/src/tunnel.ts` |
 
 ### 13.2 实现边界（代码事实，不是承诺）
@@ -681,6 +687,6 @@ API 侧另有一层最外层 `catch_panic`，见 `API_SPEC.md` §7 的 `internal
 | E5 | 本地 IPC 默认 loopback TCP；UDS 路径起 0600 socket 转发到 loopback TCP | 口径见 `PRD.md` §6.3，落地见 `API_SPEC.md` §2 | `config.validate`；`api/server.rs` |
 | E6 | `pally task resume` 只改状态 | 恢复后需重新触发执行（无 CLI 子命令直接重跑） | `runtime/mod.rs::resume`；`cli/commands/task.rs` |
 | E7 | MCP 懒加载首调可阻塞至 60s | `pally serve` 启动预热一次规避首笔调用阻塞 | `mcp/mod.rs`；`api/server.rs` 预热 |
-| E8 | 插件准入是「只能拒不能放」的最后一道门 | 拒绝即任务 `failed` + `plugin_denied`，不碰策略与审批 | `plugin::installed().admit`；`runtime/mod.rs::run_task` |
+| E8 | 插件准入已下线（ADR-0014） | 不再有插件准入这道门；创建与运行的闸门只剩策略、审批与 DAG 准入 | — |
 
 这些边界是**代码事实**，用于划清「设计口径」与「能保证什么」；收敛方向由 `ROADMAP.md` 与 `TESTING.md` 的用例决定，不在本文单方面承诺。

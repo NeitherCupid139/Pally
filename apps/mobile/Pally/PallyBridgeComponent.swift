@@ -263,6 +263,14 @@ final class PallyBridgeComponent: NSObject, NshComponent {
                     self.ctx.emit("approvalDecision", json)
                 }
             }
+        case "askAnswer":
+            // 插件 ask_user 的应答回流（与桌面 askAnswer 命令同型：只做转发）。
+            guard let requestId = args?["requestId"] as? String else { return }
+            let values = args?["values"] as? [String]
+            let text = args?["text"] as? String
+            IPCClient.shared.answerAsk(requestId: requestId, values: values, text: text) { result in
+                if case .failure(let e) = result { NSLog("pally: ask_user 应答失败：\(e.message)") }
+            }
         case "cancelTask":
             guard let taskId = args?["taskId"] as? String else { return }
             IPCClient.shared.cancelTask(taskId) { result in
@@ -448,10 +456,6 @@ final class PallyBridgeComponent: NSObject, NshComponent {
                 "im.send": ("POST", "v1/im/send"),
                 "browser.status": ("GET", "v1/browser/status"),
                 "desktop.status": ("GET", "v1/desktop/status"),
-                "asr.status": ("GET", "v1/asr/status"),
-                "asr.config": ("POST", "v1/asr/config"),
-                "asr.key.set": ("POST", "v1/asr/key/set"),
-                "asr.key.clear": ("POST", "v1/asr/key/clear"),
             ]
             var route = mapping[op]
             guard let (method, path) = route else {
@@ -540,12 +544,6 @@ final class PallyBridgeComponent: NSObject, NshComponent {
             DispatchQueue.main.async {
                 UIApplication.shared.open(url, options: [:], completionHandler: nil)
             }
-        case "voiceStart":
-            VoiceController.shared.start { [weak self] payload in
-                self?.emitJSON("voiceResult", payload)
-            }
-        case "voiceStop":
-            VoiceController.shared.stop()
         case "browserPip":
             var want: [(String, String)] = []
             for row in (args?["sessions"] as? [[String: Any]] ?? []) {

@@ -86,7 +86,7 @@
 
 **契约（API v1）**
 
-- 契约版本常量：`apps/cli/src/api/mod.rs` 的 `CONTRACT_VERSION = 1`；形状真源是 `pally contract` 打印的 TS 声明（`contract_skeleton`，`shared/ui/COMPAT.md` §3 铁律 4）。
+- 契约版本常量：`apps/cli/src/api/mod.rs` 的 `CONTRACT_VERSION = 4`；形状真源是 `pally contract` 打印的 TS 声明（`contract_skeleton`，`shared/ui/COMPAT.md` §3 铁律 4）。
 - 用例覆盖：正常响应 `data + schema_version`、错误响应 `error.code/message/retryable`、`approval.*` / `secret.*` / `device.*` / `model.import.apply` 缺 `x-pally-native` 头返回 `native_only`、版本不匹配经 `assert_compatible` 拒绝。
 - **加法追加不升版本**，不兼容变更才升主版本（`ARCHITECTURE.md` §4.2）：契约快照发生**不兼容**变更时必须显式失败。
 
@@ -139,7 +139,7 @@
 ### 4.1 工具链锁定
 
 - `rust-toolchain.toml`：`channel = "stable"`，`components = ["rustfmt", "clippy"]`。
-- `nsh` 版本单一真源是仓库根 `.nsh-version`（`0.5.0`）：`apps/desktop/Cargo.toml` 的 `nsh-engine` / `nsh-platform-macos` 以 `=0.5.0` 锁定，`apps/desktop/build.rs` 有版本闸门，版本不等直接构建失败；`apps/mobile/scripts/sync.sh` 读同一份（`TECH_STACK.md` §7、`adr/ADR-0011-nsh-version-locking.md`）。
+- `nsh` 版本单一真源是仓库根 `.nsh-version`（`0.5.1`）：`apps/desktop/Cargo.toml` 的 `nsh-engine` / `nsh-platform-macos` 以 `=0.5.1` 锁定，`apps/desktop/build.rs` 有版本闸门，版本不等直接构建失败；`apps/mobile/scripts/sync.sh` 读同一份（`TECH_STACK.md` §7、`adr/`TECH_STACK.md` §7-nsh-version-locking.md`）。
 - Node / 包管理：Bun 1.4（`apps/server`）；`apps/server/bun.lock` 提交入库，本地门禁用 `bun install`（`--frozen-lockfile` 可用）；根 `Cargo.lock` 提交入库。
 
 ### 4.2 静态检查清单
@@ -150,7 +150,7 @@
 | `cargo clippy --workspace --all-targets -- -D warnings` | Rust lint | 同上 | 可运行（clippy 已随 toolchain 锁定；警告即失败） |
 | `cargo check` | Rust 类型检查 | 同上 | 可运行 |
 | `cargo test -p pally` | Rust 单元 + 集成 + 契约 | `apps/cli` | 可运行（152 项 = 132 单元 + 20 集成/契约，见 §2.1） |
-| `nsh check App.tsx` | TSX 类型与类名校验 | `shared/ui`（单入口 App.tsx） | 可运行（需 `nsh 0.5.0`） |
+| `nsh check App.tsx` | TSX 类型与类名校验 | `shared/ui`（单入口 App.tsx） | 可运行（需 `nsh 0.5.1`） |
 | `nsh test tests/ui.test.tsx` | 界面逻辑（headless 引擎） | `shared/ui` | 可运行 |
 | `tsc --noEmit` | TS 类型检查（先 `wrangler types` 生成绑定类型） | `apps/server`（`bun run check`） | 可运行 |
 | `apps/server/scripts/smoke-local.sh` | 本机端到端冒烟（wrangler 本地模拟 D1 + DO + 路由，无需云账号；含登录方式发现端点与 `/device` 无人工登录入口的断言） | `apps/server` | 可运行 |
@@ -299,7 +299,7 @@
 | M-10 | 真机装包与吊销 | `.nshpkg` 装进真机下载目录 → 运行下发包；吊销后拒绝加载并回退内置模块；清单序列回滚被拒 | **未验**（模拟器已脚本化，真机留人工；`ACCEPTANCE-RUNBOOK.md` §3、`DEPLOYMENT.md` §9） |
 | M-11 | 成本账单（NFR-COST-1） | 真实 provider 账单 + 真云 Relay 账单 + 托管开销，跑满一个计费周期 | **未验**（`ACCEPTANCE-RUNBOOK.md` §4.2、`COST-MODEL.md` §4） |
 | M-12 | 第二网络 NAT 与打洞 | 第二个网络的 NAT 分类 + 两端互连成功率（本地数字不可外推） | **未验**（`ACCEPTANCE-RUNBOOK.md` §5） |
-| M-13 | 产物预览 | 「资源」页点 `.html` 交付文件或 agent 起的本地 dev server 行 → 宿主原生 WKWebView 打开（macOS 独立窗口 / iOS 模态）；文件模式：外链与 http(s) 导航被取消，非 `work_dir` / 非 HTML / > 20 MiB 的文件不打开；URL 模式：只收 `http` + 字面回环地址 + 显式端口，跨 origin 导航被取消 | **未验**（ADR-0018 / ADR-0019；文件闸门单测见 `apps/desktop/src/preview.rs`，URL 抽取单测见 `apps/cli/src/deliverables.rs`） |
+| M-13 | 产物预览 | 「资源」页点 `.html` 交付文件或 agent 起的本地 dev server 行 → 宿主原生 WKWebView 打开（macOS 独立窗口 / iOS 模态）；文件模式：外链与 http(s) 导航被取消，非 `work_dir` / 非 HTML / > 20 MiB 的文件不打开；URL 模式：只收 `http` + 字面回环地址 + 显式端口，跨 origin 导航被取消 | **未验**（ADR-0018 / ADR-0018；文件闸门单测见 `apps/desktop/src/preview.rs`，URL 抽取单测见 `apps/cli/src/deliverables.rs`） |
 
 > 未验项只列 M-10 / M-11 / M-12 / M-13；其余为复验项（界面或 NSH 升级后按 `ACCEPTANCE-RUNBOOK.md` 重跑）。
 

@@ -23,15 +23,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::api::{
-    AgentRegister, ApiResponse, ApprovalDecide, ApprovalView, DeviceHeartbeat, DeviceHeartbeatAck,
-    DevicePairStart, DevicePairStarted, DeviceRegister, DeviceRegistered, DeviceRevoke,
-    DeviceSetPubkey, DeviceTicketRequest, DeviceView, DiagnosticAction, DiagnosticCheckView,
-    DiagnosticStatus, DiagnosticsView, EventView, ExtImportApply, FederationDeliver,
-    FederationQueued, FederationRuleRevoke, FederationRuleView, FederationRulesView,
-    FederationSend, MemoryDelete, MemoryMigrate, MemoryUpdate, ModelImportApply, ModelImported,
-    PolicyProbe, PolicyResult, SecretSet, SuggestDecide, SuggestDecided, SuggestionView, SyncAck,
-    SyncAcked, TaskChat, TaskChatResult, TaskContinue, TaskCreate, TaskCreated, TaskList, TaskRun,
-    TaskSessionClear, TaskSessionCleared, TaskView, TicketIssued, CONTRACT_VERSION,
+    AgentRegister, ApiResponse, ApprovalDecide, ApprovalView, AskAnswer, DeviceHeartbeat,
+    DeviceHeartbeatAck, DevicePairStart, DevicePairStarted, DeviceRegister, DeviceRegistered,
+    DeviceRevoke, DeviceSetPubkey, DeviceTicketRequest, DeviceView, DiagnosticAction,
+    DiagnosticCheckView, DiagnosticStatus, DiagnosticsView, EventView, ExtImportApply,
+    FederationDeliver, FederationQueued, FederationRuleRevoke, FederationRuleView,
+    FederationRulesView, FederationSend, MemoryDelete, MemoryMigrate, MemoryUpdate,
+    ModelImportApply, ModelImported, PolicyProbe, PolicyResult, SecretSet, SuggestDecide,
+    SuggestDecided, SuggestionView, SyncAck, SyncAcked, TaskChat, TaskChatResult, TaskContinue,
+    TaskCreate, TaskCreated, TaskList, TaskRun, TaskSessionClear, TaskSessionCleared, TaskView,
+    TicketIssued, CONTRACT_VERSION,
 };
 use crate::error::Error;
 use crate::runtime::Runtime;
@@ -301,6 +302,8 @@ impl Server {
             .route("/v1/craft/bundle", get(craft_bundle_view))
             .route("/v1/approval/list", get(approval_list))
             .route("/v1/approval/decide", post(approval_decide))
+            .route("/v1/ask/pending", get(ask_pending))
+            .route("/v1/ask/answer", post(ask_answer))
             .route("/v1/secret/status", get(secret_status))
             .route("/v1/secret/set", post(secret_set))
             .route("/v1/secret/clear", post(secret_clear))
@@ -316,25 +319,6 @@ impl Server {
             .route("/v1/model/profiles", get(model_profiles))
             .route("/v1/soul", get(soul_get))
             .route("/v1/soul/set", post(soul_set))
-            .route("/v1/asr/status", get(asr_status))
-            .route("/v1/asr/config", post(asr_config))
-            .route("/v1/asr/key/set", post(asr_key_set))
-            .route("/v1/asr/key/clear", post(asr_key_clear))
-            .route("/v1/asr/session", post(asr_session_open))
-            .route(
-                "/v1/asr/session/append",
-                post(asr_session_append)
-                    .layer(axum::extract::DefaultBodyLimit::max(4 * 1024 * 1024)),
-            )
-            .route("/v1/asr/session/finish", post(asr_session_finish))
-            .route("/v1/asr/session/cancel", post(asr_session_cancel))
-            .route(
-                "/v1/asr/transcribe",
-                post(asr_transcribe).layer(axum::extract::DefaultBodyLimit::max(
-                    // base64 一分钟语音 ≈ 5.1MB；48MiB ≈ 12.5 分钟上限（16kHz 单声道 f32）
-                    48 * 1024 * 1024,
-                )),
-            )
             .route("/v1/mcp/servers", get(mcp_servers))
             .route("/v1/mcp/server/save", post(mcp_server_save))
             .route("/v1/mcp/server/remove", post(mcp_server_remove))
@@ -498,12 +482,18 @@ fn collab_result<T: Serialize>(
 }
 
 fn collab_check_v3(body: &serde_json::Value) -> Result<(), ApiErr> {
+    // 协作族负载自带的形状版本。它与全局契约的 `CONTRACT_VERSION` 不是一回事：
+    // 前者只描述这几条协作端点的请求体，客户端按这个固定值发送；后者描述整份
+    // 契约（删端点等不兼容变更会升它，见 `api/mod.rs`）。
+    const COLLAB_PAYLOAD_VERSION: u64 = 3;
     match body
         .get("schema_version")
         .and_then(serde_json::Value::as_u64)
     {
-        Some(version) if version == CONTRACT_VERSION as u64 => Ok(()),
-        _ => Err(collab_bad_request("schema_version 必须为 3")),
+        Some(version) if version == COLLAB_PAYLOAD_VERSION => Ok(()),
+        _ => Err(collab_bad_request(&format!(
+            "schema_version 必须为 {COLLAB_PAYLOAD_VERSION}"
+        ))),
     }
 }
 
@@ -3201,6 +3191,25 @@ async fn suggest_decide(
     })
 }
 
+/// `ask.pending`：插件 ask_user 的待答问题（bridge snapshot 随轮询拉取；
+/// 每次调用顺带从插件邮箱排空新请求，幂等）。
+async fn ask_pending(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResult {
+    api_ok(serde_json::json!({ "asks": st.runtime.drain_asks() }))
+}
+
+/// `ask.answer`：回答一条 ask_user 问题（桌面 / iOS 桥的 `askAnswer` 命令）。
+/// 写回插件邮箱后插件 25ms 内取走，工具调用随即继续。
+async fn ask_answer(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Json(req): Json<AskAnswer>,
+) -> ApiResult {
+    st.runtime
+        .answer_ask(&req.request_id, req.values.clone(), req.text.clone())
+        .map_err(|e| not_found(&e.to_string()))?;
+    api_ok(serde_json::json!({ "answered": true }))
+}
+
 async fn approval_list(
     _auth: Authed,
     State(st): State<Arc<ApiState>>,
@@ -3473,196 +3482,6 @@ async fn import_apply(
     })
     .await?;
     api_ok(applied)
-}
-
-// ---- 语音识别（云端多 provider，ADR-0024；宿主专用：录音在壳侧采集，模块无音频 API）----
-// 音频只发往所选 provider：不落盘、不进日志（与密钥同款口径）；Key 只进 Keychain。
-
-async fn asr_status(_auth: NativeOnly, State(st): State<Arc<ApiState>>) -> ApiResult {
-    api_ok(st.runtime.asr.status().map_err(internal)?)
-}
-
-#[derive(serde::Deserialize)]
-struct AsrConfigBody {
-    provider: String,
-    #[serde(default)]
-    model: Option<String>,
-    #[serde(default)]
-    app_id: Option<String>,
-}
-
-/// 切换 provider（写 config.toml `[asr]` 段 + 运行时覆盖，免重启生效）。
-async fn asr_config(
-    _auth: NativeOnly,
-    State(st): State<Arc<ApiState>>,
-    Json(req): Json<AsrConfigBody>,
-) -> ApiResult {
-    st.runtime
-        .asr
-        .apply_settings(
-            &req.provider,
-            req.model.as_deref().unwrap_or(""),
-            req.app_id.as_deref().unwrap_or(""),
-        )
-        .map_err(internal)?;
-    api_ok(st.runtime.asr.status().map_err(internal)?)
-}
-
-#[derive(serde::Deserialize)]
-struct AsrKeyBody {
-    provider: String,
-    #[serde(default)]
-    key: Option<String>,
-}
-
-async fn asr_key_set(
-    _auth: NativeOnly,
-    State(st): State<Arc<ApiState>>,
-    Json(req): Json<AsrKeyBody>,
-) -> ApiResult {
-    st.runtime
-        .asr
-        .set_key(&req.provider, req.key.as_deref().unwrap_or(""))
-        .map_err(internal)?;
-    api_ok(serde_json::json!({ "ok": true }))
-}
-
-#[derive(serde::Deserialize)]
-struct AsrProviderBody {
-    provider: String,
-}
-
-async fn asr_key_clear(
-    _auth: NativeOnly,
-    State(st): State<Arc<ApiState>>,
-    Json(req): Json<AsrProviderBody>,
-) -> ApiResult {
-    st.runtime.asr.clear_key(&req.provider).map_err(internal)?;
-    api_ok(serde_json::json!({ "ok": true }))
-}
-
-fn asr_not_configured() -> ApiErr {
-    err_json(
-        StatusCode::CONFLICT,
-        "asr_not_configured",
-        "语音识别未配置，请在设置里选择服务商并填入 API Key",
-    )
-}
-
-/// 开一个流式会话。当前 provider 必须支持流式（壳侧也可先用 status 的
-/// catalog 能力位判断，改走录完再转，这里是第二道闸门）。
-async fn asr_session_open(_auth: NativeOnly, State(st): State<Arc<ApiState>>) -> ApiResult {
-    let mgr = &st.runtime.asr;
-    let cfg = mgr.settings();
-    if !cfg.is_configured() {
-        return Err(asr_not_configured());
-    }
-    let supports_realtime = crate::asr::providers::info(&cfg.provider)
-        .map(|p| p.realtime)
-        .unwrap_or(false);
-    if !supports_realtime {
-        return Err(err_json(
-            StatusCode::CONFLICT,
-            "asr_realtime_unsupported",
-            "当前服务商不支持流式识别，请改为录完再转",
-        ));
-    }
-    let (id, _handle) = mgr.open_session().map_err(internal)?;
-    api_ok(serde_json::json!({ "session_id": id }))
-}
-
-#[derive(serde::Deserialize)]
-struct AsrSessionBody {
-    session_id: String,
-}
-
-#[derive(serde::Deserialize)]
-struct AsrAppendBody {
-    session_id: String,
-    /// 一批 16kHz 单声道 f32（[-1,1]，小端）样本的 base64。
-    audio_base64: String,
-}
-
-/// base64 → f32 样本（转写与会话通道共用）。
-fn decode_f32_audio(s: &str) -> std::result::Result<Vec<f32>, ApiErr> {
-    let bytes =
-        base64::Engine::decode(&base64::engine::general_purpose::STANDARD, s).map_err(|_| {
-            err_json(
-                StatusCode::BAD_REQUEST,
-                "asr_audio_invalid",
-                "音频 base64 无法解码",
-            )
-        })?;
-    if bytes.len() % 4 != 0 {
-        return Err(err_json(
-            StatusCode::BAD_REQUEST,
-            "asr_audio_invalid",
-            "音频字节长度不是 f32 对齐",
-        ));
-    }
-    Ok(bytes
-        .chunks_exact(4)
-        .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-        .collect())
-}
-
-async fn asr_session_append(
-    _auth: NativeOnly,
-    State(st): State<Arc<ApiState>>,
-    Json(req): Json<AsrAppendBody>,
-) -> ApiResult {
-    let samples = decode_f32_audio(&req.audio_base64)?;
-    st.runtime
-        .asr
-        .session_append(&req.session_id, samples)
-        .map_err(internal)?;
-    api_ok(serde_json::json!({ "ok": true }))
-}
-
-async fn asr_session_finish(
-    _auth: NativeOnly,
-    State(st): State<Arc<ApiState>>,
-    Json(req): Json<AsrSessionBody>,
-) -> ApiResult {
-    let mgr = Arc::clone(&st.runtime.asr);
-    let text = mgr
-        .session_finish(&req.session_id)
-        .await
-        .map_err(internal)?;
-    api_ok(serde_json::json!({ "text": text }))
-}
-
-async fn asr_session_cancel(
-    _auth: NativeOnly,
-    State(st): State<Arc<ApiState>>,
-    Json(req): Json<AsrSessionBody>,
-) -> ApiResult {
-    st.runtime.asr.session_cancel(&req.session_id);
-    api_ok(serde_json::json!({ "ok": true }))
-}
-
-#[derive(serde::Deserialize)]
-struct AsrTranscribeBody {
-    /// 16kHz 单声道 f32（[-1,1]，小端）样本的 base64。
-    audio_base64: String,
-    sample_rate: i32,
-}
-
-async fn asr_transcribe(
-    _auth: NativeOnly,
-    State(st): State<Arc<ApiState>>,
-    Json(req): Json<AsrTranscribeBody>,
-) -> ApiResult {
-    if !st.runtime.asr.file_ready() {
-        return Err(asr_not_configured());
-    }
-    let samples = decode_f32_audio(&req.audio_base64)?;
-    let mgr = Arc::clone(&st.runtime.asr);
-    let text = mgr
-        .transcribe(samples, req.sample_rate)
-        .await
-        .map_err(internal)?;
-    api_ok(serde_json::json!({ "text": text }))
 }
 
 // ---- MCP 配置 + 技能（设置页；契约 v1 加法）----
@@ -5521,9 +5340,9 @@ async fn project_assign(
 
 /// 客户端骨架：Node / TSX 侧照这个写（类型从 `api/` 生成）。
 pub fn contract_skeleton() -> String {
-    r#"// 契约 v3 —— 由 apps/cli/src/api/ 生成，手写无效
+    r#"// 契约 v4 —— 由 apps/cli/src/api/ 生成，手写无效
 //
-// 端点清单（v1，只增不改）：
+// 端点清单（只增不改；不兼容变更升主版本——v4 删除了语音识别族）：
 //   GET  /v1/health
 //   POST /v1/task/create | /v1/task/run | /v1/task/cancel | /v1/task/steer
 //   POST /v1/task/continue | /v1/task/session/clear
@@ -5551,6 +5370,7 @@ pub fn contract_skeleton() -> String {
 //   GET  /v1/deliverables
 //   GET  /v1/craft | /v1/craft/bundle
 //   GET  /v1/approval/list   POST /v1/approval/decide
+//   GET  /v1/ask/pending   POST /v1/ask/answer   （插件 ask_user 的待答问题与应答，桥接命令 askAnswer）
 //   GET  /v1/secret/status   POST /v1/secret/set | /v1/secret/clear
 //   POST /v1/device/register | /v1/device/revoke | /v1/device/heartbeat | /v1/device/pubkey
 //   POST /v1/device/pair/start
@@ -5561,9 +5381,6 @@ pub fn contract_skeleton() -> String {
 //   GET  /v1/model/import/scan  POST /v1/model/import/apply
 //   GET  /v1/model/profiles   （全局默认 + 各助理可指派的模型 Profile，不含密钥）
 //   GET  /v1/soul?bot=<id>   POST /v1/soul/set { bot, content }   （助理 Soul 底稿）
-//   GET  /v1/asr/status   POST /v1/asr/config | /v1/asr/key/set | /v1/asr/key/clear
-//        | /v1/asr/session | /v1/asr/session/append | /v1/asr/session/finish
-//        | /v1/asr/session/cancel | /v1/asr/transcribe   （原生专用）
 //   GET  /v1/mcp/servers   POST /v1/mcp/server/save | /v1/mcp/server/remove | /v1/mcp/test
 //   GET  /v1/skills   POST /v1/skills/save | /v1/skills/remove | /v1/skills/toggle
 //   POST /v1/agents/register
@@ -5601,6 +5418,8 @@ pub fn contract_skeleton() -> String {
 //   POST /v1/collaboration/assignments/{assignment_id}/accept | /v1/collaboration/assignments/{assignment_id}/decline
 //   POST /v1/collaboration/assignments/{assignment_id}/cancel | /v1/collaboration/assignments/{assignment_id}/delegate
 //   POST /v1/collaboration/context/preview   GET /v1/collaboration/events
+//        （协作族请求体的 schema_version 固定为 3：那是协作负载版本，随该族
+//          单独演进；与整份契约的版本号不是一回事）
 //   GET  /v1/ws/echo
 export type Risk = "R0" | "R1" | "R2" | "R3"
 export type ApprovalMode = "ask" | "allow_all"
@@ -6147,28 +5966,6 @@ export interface SyncAcked {
  *        FeatureFlag = { plugin, id, label, enabled }   // 只影响壳 / UI 展示，不参与判定
  *        插件自己的端点在 /v1/x/<plugin_id>/…，不在本骨架内
  *
- * 语音识别（云端多 provider，ADR-0024；原生专用——录音在壳侧采集，模块无音频 API）：
- *   GET  /v1/asr/status                -> AsrStatus
- *        AsrStatus = { provider: string | null, model: string | null, app_id: string,
- *                      key_configured: boolean, catalog: AsrProviderInfo[] }
- *        AsrProviderInfo = { id, label, default_model, needs_app_id, realtime, key_configured }
- *        catalog 顺序即设置页展示顺序；provider 为 null = 未选择服务商。
- *   POST /v1/asr/config   { provider, model?, app_id? } -> AsrStatus
- *        切换服务商（写 config.toml [asr] 段 + 运行时覆盖，免重启）；provider 传空串
- *        = 清除选择。未知 provider 500 internal。
- *   POST /v1/asr/key/set   { provider, key } -> { ok }   // Key 只进 OS Keychain
- *   POST /v1/asr/key/clear { provider } -> { ok }
- *   POST /v1/asr/session                -> { session_id }   // 开流式会话
- *        未配置 409 asr_not_configured；所选 provider 不支持流式 409
- *        asr_realtime_unsupported（壳侧应改走 /v1/asr/transcribe）。
- *   POST /v1/asr/session/append  { session_id, audio_base64 } -> { ok }
- *        audio_base64：一批 16kHz 单声道 f32（[-1,1] 小端）样本（建议 ~100ms 一批）。
- *   POST /v1/asr/session/finish  { session_id } -> { text }   // 20s 内收最终文本
- *   POST /v1/asr/session/cancel  { session_id } -> { ok }
- *   POST /v1/asr/transcribe { audio_base64, sample_rate } -> { text }
- *        整段文件转写（录完再转）；未配置 409 asr_not_configured，非法 base64
- *        400 asr_audio_invalid。音频只发所选 provider：不落盘、不进日志。
- *
  * 本机资源（右侧工作面板「资源」页的只读事实；不含密钥，不碰 Keychain）：
  *   GET  /v1/resources                     -> { model, plugins: PluginInfo[], tools: ToolInfo[], storage, relay }
  *        model    = { provider, model, base_url: string | null, offline }
@@ -6220,7 +6017,7 @@ export interface SyncAcked {
  * }
  */
 "#
-        .replace("schema_version: 2", "schema_version: 3")
+        .replace("schema_version: 2", &format!("schema_version: {CONTRACT_VERSION}"))
 }
 
 /// 插件端点（ADR-0014）：每个插件的 Router 挂到 `/v1/x/<id>`，状态与鉴权提取器

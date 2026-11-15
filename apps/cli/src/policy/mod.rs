@@ -220,8 +220,10 @@ const BASE_RULES: &[(&str, Risk)] = &[
     ("fs.find", Risk::R0),
     ("audit.", Risk::R0),
     ("echo", Risk::R0), // 原样回显（离线冒烟用，无副作用）；漏判会落 R1 兜底每调必确认
-    ("fs.write", Risk::R1),
-    ("fs.edit", Risk::R1),
+    // 可逆本地写：对齐 rpi-permission-gate 的逐次确认语义（write/edit 同
+    // bash 一档）；审批卡确认、落审计，allow_all 模式下自动。
+    ("fs.write", Risk::R2),
+    ("fs.edit", Risk::R2),
     ("shell.exec", Risk::R2), // 任意命令：不是「可逆本地操作」，默认要确认
     ("connector.read", Risk::R1),
     ("spend.log", Risk::R1),     // 消费账本写（本地记录，不碰支付通道）
@@ -240,7 +242,6 @@ const BASE_RULES: &[(&str, Risk)] = &[
     ("agent.state", Risk::R1), // 会话待办 / 目标 / 规划 / 提问：本地状态，自动放行留审计
     ("web.fetch", Risk::R2),   // 搜索与抓取：查询词 / URL 对外发送，逐次确认
     ("agent.delegate", Risk::R2), // 子 agent 可继续执行任意工具，逐次确认
-    ("policy.manage", Risk::R2), // rpi-permissions 插件读写 .pi 权限规则，逐次确认
     ("net.share", Risk::R2),
     ("federation.send", Risk::R2),
     ("calendar.write", Risk::R2),
@@ -746,9 +747,10 @@ mod boundary_tests {
     fn relative_paths_inside_work_dir_are_allowed() {
         let d = engine().evaluate(&fs("fs.read", "notes/a.txt"), 0);
         assert!(d.allowed && !d.needs_approval, "{}", d.reason);
-        // 归一后仍在内（`./` 无影响）。
+        // 归一后仍在内（`./` 无影响）。fs.write 现为 R2：不是拒绝，是停在
+        // 审批闸门逐次确认（`allowed=false + needs_approval=true`）。
         let d = engine().evaluate(&fs("fs.write", "./notes/../notes/b.txt"), 0);
-        assert!(d.allowed, "{}", d.reason);
+        assert!(!d.allowed && d.needs_approval, "{}", d.reason);
     }
 
     #[test]

@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 
 # 版本单一真源：仓库根 `.nsh-version`（apps/desktop/build.rs 同读这份）。读不到
 # 时回落字面量，保证脚本在残缺 checkout 里也能跑。
-NSH_VERSION=$(cat ../../.nsh-version 2>/dev/null || echo 0.5.0)
+NSH_VERSION=$(cat ../../.nsh-version 2>/dev/null || echo 0.5.1)
 # SDK 布局：解压 `nsh-embed-ios.zip` 后把 `embed/ios` 放到 `~/.nsh/embed/ios`；
 # 也支持 `PALLY_NSH_EMBED` 显式指定，以及旧 Homebrew 的 `libexec/embed/ios`。
 if [ -n "${PALLY_NSH_EMBED:-}" ]; then

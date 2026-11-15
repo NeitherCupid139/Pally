@@ -26,7 +26,7 @@
 | CLI 与宿主桥的接口契约 | [`API_SPEC.md`](API_SPEC.md) |
 | 数据面线路协议 | [`PROTOCOL.md`](PROTOCOL.md) |
 | 权限、风险分级与审批细则 | [`PERMISSIONS.md`](PERMISSIONS.md) |
-| 多任务、跨 Bot 与多 Agent 编排 | [`MULTI_AGENT.md`](MULTI_AGENT.md) |
+| 多任务、助理间共享与多 Agent 编排 | [`MULTI_AGENT.md`](MULTI_AGENT.md) |
 | 怎么测、门禁是什么 | [`TESTING.md`](TESTING.md) |
 | 怎么构建、部署与升级 | [`DEPLOYMENT.md`](DEPLOYMENT.md) |
 | 跨端验收结论 | [`MATRIX.md`](MATRIX.md) |
@@ -36,9 +36,8 @@
 | 为什么这样设计 | [`adr/README.md`](adr/README.md) |
 | 哪个目录才是核心 | [`adr/ADR-0002`](adr/ADR-0002-rust-runtime-boundary.md) |
 | UI 技术是什么 | [`adr/ADR-0003`](adr/ADR-0003-nsh-cross-platform-ui.md)（「唯一 UI 运行时」结论部分被 ADR-0018 取代） |
-| 产物预览 / 天气消息为什么这么做 | [`adr/ADR-0018`](adr/ADR-0018-host-side-artifact-preview.md)、[`adr/ADR-0019`](adr/ADR-0019-dev-server-preview.md) |
+| 产物预览 / 富数据围栏为什么这么做 | [`adr/ADR-0018`](adr/ADR-0018-host-side-artifact-preview.md)、[`adr/ADR-0022`](adr/ADR-0022-rich-card-fences.md) |
 | 模型现写的小应用（Craft）怎么加载、能碰到什么 | [`adr/ADR-0037`](adr/ADR-0037-craft-in-place-nsh-apps.md)；[`ARCHITECTURE.md` §2.3.1](ARCHITECTURE.md) |
-| 开源核心与闭源插件的边界在哪 | [`adr/ADR-0014`](adr/ADR-0014-plugin-boundary-open-core.md) |
 | 登录 / 账户为什么这样接 | [`adr/ADR-0015`](adr/ADR-0015-account-login-better-auth.md) |
 
 ---
@@ -57,7 +56,7 @@
 | `API_SPEC.md` | Typed Client API 逐端点契约、鉴权、错误码、宿主桥 | 技术 |
 | `PROTOCOL.md` | 数据面线路协议：帧参考、close 语义、限额、错误码 | 技术 |
 | `PERMISSIONS.md` | 授权字段、R0–R3 判定与上调、审批绑定、撤销语义 | 技术 + 产品 |
-| `MULTI_AGENT.md` | 单机多任务 / Federation / 多 Agent 编排的范围与边界 | 产品 + 技术 |
+| `MULTI_AGENT.md` | 单机多任务 / 助理间共享 / 多 Agent 编排的范围与边界 | 产品 + 技术 |
 | `TESTING.md` | 测试分层、关键用例、静态门禁、跨端验收 | 技术 |
 | `DEPLOYMENT.md` | 运行模式、构建打包、server 部署、升级与迁移、签名下发 | 技术 |
 | `MATRIX.md` | 跨端验收矩阵：六端 × 交付面的逐项结论 | 技术 |
@@ -89,14 +88,14 @@
 ## 4. 维护规则
 
 - **文档只描述当前状态与当前要求。** 不写版本号、修订日期、修订流水或「曾经如何」；
-  变更轨迹由 git 提交承载。
+  变更轨迹由 git 提交承载。**ADR 例外**：ADR 保留自身的决策历史，见下条。
 - **改了行为就同步文档**：结构改动看 `ARCHITECTURE.md`，接口改动看 `API_SPEC.md`，权限改动看
   `PERMISSIONS.md`，表改动看 `DATA_MODEL.md`，交付状态看 `ROADMAP.md`，并与代码同一提交。
 - **实现与文档冲突时以代码为准**，当场回改文档，不做「后续再补」。
 - 文档不承载验收流水账：验收结论写「通过 / 已知差异 / 不支持」或「未验」，不复述执行过程。
-- **ADR 只记录当前生效的决策与理由**：决策未变而事实变化（版本号、路径、常量、计数）时，
-  直接更新 ADR 正文使其与代码一致；**结论改变**才新开 ADR，并在旧 ADR 的「状态」标注
-  「被 ADR-000N 取代」，旧编号保留、不复用。
+- **ADR 保留全部决策历史**：ADR 只写决策与理由，不写实现落点、路径、常量与版本号；事实变化
+  改的是专题文档，不动 ADR 的决策正文。**结论改变**必须新开 ADR：旧 ADR 的原决策正文保持原样，
+  只在「状态」标注「被 ADR-000N 取代」（部分取代要写清仍然有效的部分），旧编号保留、不复用。
 
 ---
 

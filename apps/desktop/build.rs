@@ -14,13 +14,13 @@ fn nsh_version() -> String {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     match std::fs::read_to_string(manifest.join("../../.nsh-version")) {
         Ok(v) => v.trim().to_string(),
-        Err(_) => "0.5.0".to_string(),
+        Err(_) => "0.5.1".to_string(),
     }
 }
 
 /// 从 `nsh --version` 的输出里取出**语义版本号**。
 ///
-/// 实际输出形如 `nsh 0.5.0 (e626a8d)`——严格比对不能被 commit 后缀干扰
+/// 实际输出形如 `nsh 0.5.1 (224d9a7)`——严格比对不能被 commit 后缀干扰
 /// （ADR-0011：版本必须严格相等，但比的是版本号本身）。
 fn parse_version(out: &str) -> Option<&str> {
     out.split_whitespace()
@@ -58,8 +58,8 @@ fn resolve_nsh() -> Option<String> {
         };
         let out = String::from_utf8_lossy(&output.stdout);
         // ADR-0011：版本必须**严格相等**于 `.nsh-version`。
-        // 不放宽前缀——bundle.nshc 的字节码格式随版本变，0.3.1 的 CLI
-        // 配 0.5.0 的运行时 = 加载失败或未定义行为。
+        // 不放宽前缀——bundle.nshc 的字节码格式随版本变，0.5.0 的 CLI
+        // 配 0.5.1 的运行时 = 加载失败或未定义行为。
         if parse_version(&out) == Some(nsh_version.as_str()) {
             return Some(candidate.clone());
         }

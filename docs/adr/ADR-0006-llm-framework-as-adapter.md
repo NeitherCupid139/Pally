@@ -3,11 +3,11 @@
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | ADR-0006 |
-| 状态 | 部分取代：生态扩展的构建、安装与加载方式由 ADR-0032 更新；其余边界仍有效 |
+| 状态 | 已采纳 |
 | 负责 | Agent Loop 与 `rpi` 生态的接入范围，以及不能交给上游框架的安全职责 |
-| 不负责 | `rpi` 扩展的实际产物和 ABI 加载细节（见 ADR-0032）、产品级插件机制（见 ADR-0014） |
+| 不负责 | 官方扩展的加载实现（`AGENT_RUNTIME.md` §5）、MCP 接入（ADR-0012） |
 | 上游 | `PRD.md` §0、§4；`TECH_STACK.md` §1 |
-| 下游 | `ARCHITECTURE.md` §1、§3；`AGENT_RUNTIME.md`；ADR-0002、ADR-0014、ADR-0032 |
+| 下游 | `ARCHITECTURE.md` §1、§3；`AGENT_RUNTIME.md`；ADR-0002 |
 
 ## 背景
 
@@ -17,7 +17,7 @@
 
 ## 决策
 
-采用“复用 `rpi` 执行能力，Pally 自持业务与安全状态”的分工。`rpi` 的 API 由 `apps/cli/src/loop/` 统一隔离和适配；其他模块不得直接依赖其 API。
+采用“复用 `rpi` 执行能力，Pally 自持业务与安全状态”的分工。`rpi` 的 API 由运行时适配层统一隔离和适配；其他模块不得直接依赖其 API。
 
 ### 交由 `rpi` 的能力
 
@@ -25,25 +25,29 @@
 - `rpi-ai`：模型 Provider 抽象与 `StreamFn`；包括 OpenAI/Anthropic 兼容路径及 `faux` 离线测试 Provider。
 - `rpi-tools`：常用文件与命令工具，以及可替换的 `ExecutionEnv` 接口。
 - `rpi-harness`：会话树、逐帧 JSONL、压缩和崩溃恢复；恢复从最后提交帧继续，不重放整轮。
-- `rpi-extensions` 及官方扩展：复用规划、目标、待办、提问、子 Agent 和检索等生态能力；扩展的动态构建与加载遵循 ADR-0032。MCP 适配器按当前集成方式接入；不接入 `rpi-server`。
+- `rpi-extensions` 及官方扩展：复用规划、目标、待办、提问、子 Agent 和检索等生态能力；扩展的构建、安装与加载实现见 `AGENT_RUNTIME.md` §5。MCP 适配器按 ADR-0012 接入；不接入上游的服务端组件。
 - `rpi-telemetry`：沿用上游的 span/event 接口，默认可不启用。
 
-`rpi-tui` 与上游 CLI 脚手架不作为 Pally 的终端 UI 或命令入口；Pally CLI 命令由自身维护。产品级插件不走 `rpi-extensions`，按 ADR-0014 的边界接入。
+`rpi-tui` 与上游 CLI 脚手架不作为 Pally 的终端 UI 或命令入口；Pally CLI 命令由自身维护。产品级插件挂点已下线，不再提供插件扩展机制；能力扩展走官方扩展与 MCP 两条路。
 
 ### 由 Pally 自己持有的能力
 
 | Pally 接口 | 职责 | 约束 |
 | --- | --- | --- |
-| Task Store | 任务、事件、审计记录和 SQLite 迁移 | 业务状态权威来源 |
+| Task Store | 任务、事件、审计记录和迁移 | 业务状态权威来源 |
 | Policy Engine | R0–R3 风险判定与授权 | 确定性、可审计，不受模型控制 |
 | Approval Service | 审批绑定、参数哈希、过期与二次认证 | 不允许 Loop 越过审批闸门 |
 | Tool Executor | 策略前置、幂等、审计与受控执行 | 上游内建工具也必须经此路径 |
 | Secret Store | OS Keychain 封装及密钥轮换 | 不向模块或插件提供明文读取口 |
-| Connector 与 Federation | 最小权限连接器、信封、验签、防重放 | 不交由通用框架决定 |
+| Connector 与助理间共享 | 最小权限连接器、信封、验签、防重放 | 不交由通用框架决定 |
 
 `rpi-harness` 的 Session 是对话及执行连续记录，面向崩溃恢复；Pally 的 Task 是带审批闸门的业务状态机。前者保证记录可续，后者保证执行不越权，两者不可互相替代。
 
-依赖升级和新增能力必须满足：移除 `rpi-*` 后，Pally 的 Agent Loop 适配层和 Policy Engine 不需改写；换模型 Provider 不改业务状态机；若某项 `rpi` 能力必须绕过策略引擎才能工作，则不得接入。
+### 依赖升级的约束
+
+- 移除 `rpi-*` 后，Pally 的 Agent Loop 适配层和 Policy Engine 不需改写。
+- 换模型 Provider 不改业务状态机。
+- 若某项 `rpi` 能力必须绕过策略引擎才能工作，则不得接入。
 
 ## 备选方案
 
@@ -59,4 +63,4 @@
 - Loop、工具事件和崩溃恢复复用成熟实现；`faux` Provider 可在无模型 Key 时做离线验证。
 - Pally 仍负责完整的业务状态机、策略、审批、密钥和执行授权。
 - 上游基础 crate 需整体锁定与升级；适配层应持续防止 `rpi` API 泄漏到 `loop/` 外部。
-- 官方生态扩展采用 cdylib 的具体构建、版本与加载约束以 ADR-0032 为准。
+- 官方生态扩展的构建与加载约束见 `AGENT_RUNTIME.md` §5；扩展失败只告警，不阻止运行时启动。

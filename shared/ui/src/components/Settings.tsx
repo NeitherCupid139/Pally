@@ -42,7 +42,6 @@ import {
   requestSoul,
   saveSoul,
   soulResult,
-  type AsrStatus,
   type McpServerInfo,
   type SkillInfo,
 } from "../bridge"
@@ -57,7 +56,6 @@ export type SectionId =
   | "diagnostics"
   | "mcp"
   | "skills"
-  | "asr"
   | "bots"
   | "about"
 
@@ -94,7 +92,6 @@ const SECTIONS: {
   { id: "diagnostics", label: "诊断与修复", tint: "#147D76", icon: "circle-question-mark" },
   { id: "mcp", label: "MCP", tint: "#5B54C4", icon: "terminal" },
   { id: "skills", label: "技能", tint: "#B4520F", icon: "layers" },
-  { id: "asr", label: "语音识别", tint: "#0E7CC4", icon: "mic" },
   { id: "bots", label: "助理", tint: "#F7953B", icon: "sparkle" },
   { id: "about", label: "关于", tint: "#7C7C86", icon: "circle-question-mark" },
 ]
@@ -333,9 +330,6 @@ export function SectionBody(props: { id: SectionId; p: SettingsProps }) {
       </If>
       <If when={props.id === "skills"}>
         <SkillsSection />
-      </If>
-      <If when={props.id === "asr"}>
-        <AsrSection />
       </If>
       <If when={props.id === "bots"}>
         <BotsSection {...props.p} />
@@ -1502,166 +1496,6 @@ function McpSection() {
           }
         />
       </Group>
-    </>
-  )
-}
-
-/** 语音识别（设置 → 语音识别，ADR-0024）：11 家云端 provider，用户自带 Key。
- *  Key 写进 CLI 的 OS Keychain（`asr-api-key:<provider>`），界面只写不读；
- *  音频只发所选服务商。不支持流式的服务商说完后整段转写（壳自动降级）。 */
-function AsrSection() {
-  const status = signal<AsrStatus | null>(null)
-  const notice = signal("")
-  const busy = signal(false)
-  const editing = signal<string | null>(null)
-  const keyText = signal("")
-  const modelText = signal("")
-  const appIdText = signal("")
-
-  const refresh = () => {
-    void settingsCall("asr.status").then((r) => {
-      if (r.ok) status.set(r.data as AsrStatus)
-      else notice.set(r.error || "读取语音识别配置失败")
-    })
-  }
-  effect(() => {
-    void bridgeReady()
-    refresh()
-  })
-
-  const openEdit = (id: string) => {
-    editing.set(id)
-    keyText.set("")
-    modelText.set("")
-    appIdText.set(status()?.app_id ?? "")
-    notice.set("")
-  }
-
-  const save = (id: string) => {
-    const info = status()?.catalog.find((p) => p.id === id)
-    if (!info) return
-    const key = keyText().trim()
-    const model = modelText().trim()
-    const appId = appIdText().trim()
-    if (info.needs_app_id && !appId) {
-      notice.set("火山引擎还需要 App ID（控制台应用页可查）")
-      return
-    }
-    busy.set(true)
-    void (async () => {
-      if (key) {
-        const kr = await settingsCall("asr.key.set", { provider: id, key })
-        if (!kr.ok) {
-          busy.set(false)
-          notice.set(kr.error || "保存密钥失败")
-          return
-        }
-      }
-      const r = await settingsCall("asr.config", { provider: id, model, app_id: appId })
-      busy.set(false)
-      if (!r.ok) {
-        notice.set(r.error || "保存失败")
-        return
-      }
-      editing.set(null)
-      notice.set("")
-      refresh()
-    })()
-  }
-
-  const clearKey = (id: string) => {
-    busy.set(true)
-    void settingsCall("asr.key.clear", { provider: id }).then((r) => {
-      busy.set(false)
-      notice.set(r.ok ? "" : r.error || "清除失败")
-      refresh()
-    })
-  }
-
-  const setActive = (id: string) => {
-    busy.set(true)
-    void settingsCall("asr.config", { provider: id }).then((r) => {
-      busy.set(false)
-      notice.set(r.ok ? "" : r.error || "切换失败")
-      refresh()
-    })
-  }
-
-  return (
-    <>
-      <Group
-        title="语音识别"
-        footer="录音只发给所选服务商，不落盘、不进日志；API Key 只进本机钥匙串，写完不回显。支持实时的服务商边说边出字，其余说完后整段转写。"
-      >
-        <Each of={status()?.catalog ?? []} key={(p) => p.id}>
-          {(p) => {
-            const active = () => status()?.provider === p().id
-            return (
-              <Row
-                title={p().label}
-                sub={`${p().key_configured ? "密钥已配置" : "未配置密钥"} · ${p().realtime ? "支持实时" : "录完再转"}`}
-                right={
-                  <View style={{ flexDirection: "row", gap: 6 }}>
-                    <If when={active()}>
-                      <Badge standalone>使用中</Badge>
-                    </If>
-                    <If when={!active()}>
-                      <StyledButton label="使用" variant={2} size="sm" disabled={() => busy()} onPress={() => setActive(p().id)} />
-                    </If>
-                    <StyledButton
-                      label={editing() === p().id ? "收起" : "配置"}
-                      variant={2}
-                      size="sm"
-                      disabled={() => busy()}
-                      onPress={() => (editing() === p().id ? editing.set(null) : openEdit(p().id))}
-                    />
-                  </View>
-                }
-                below={
-                  <If when={editing() === p().id}>
-                    <Below>
-                      <View style={{ gap: 10 }}>
-                        <MaskedInput
-                          value={keyText()}
-                          onChange={({ value }: { value: string }) => keyText.set(value)}
-                          placeholder="API Key（只写不显）"
-                          masked
-                        />
-                        <KitInput
-                          value={() => modelText()}
-                          onChange={(v) => modelText.set(v)}
-                          placeholder={`模型（留空用 ${p().default_model}）`}
-                        />
-                        <If when={p().needs_app_id}>
-                          <KitInput
-                            value={() => appIdText()}
-                            onChange={(v) => appIdText.set(v)}
-                            placeholder="App ID（火山引擎控制台）"
-                          />
-                        </If>
-                        <View style={{ flexDirection: "row", gap: 6 }}>
-                          <StyledButton label="保存" variant={0} size="sm" disabled={() => busy()} onPress={() => save(p().id)} />
-                          <If when={p().key_configured}>
-                            <StyledButton label="清除密钥" variant={4} size="sm" disabled={() => busy()} onPress={() => clearKey(p().id)} />
-                          </If>
-                          <StyledButton label="取消" variant={4} size="sm" onPress={() => editing.set(null)} />
-                        </View>
-                      </View>
-                    </Below>
-                  </If>
-                }
-              />
-            )
-          }}
-        </Each>
-        <If when={!status()}>
-          <Row divider={false} title="读取中…" />
-        </If>
-      </Group>
-
-      <If when={notice() !== ""}>
-        <Text style={{ paddingHorizontal: 4, fontSize: 12.5, color: "rgba(0,0,0,0.55)" }}>{notice()}</Text>
-      </If>
     </>
   )
 }

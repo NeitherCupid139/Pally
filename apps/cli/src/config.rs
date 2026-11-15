@@ -47,8 +47,6 @@ pub struct Config {
     pub connectors: ConnectorsConfig,
     /// 插件开关（ADR-0014）：编排者不重编也能关掉某个编译进来的插件。
     pub plugins: PluginsConfig,
-    /// 语音识别 provider 选择（ADR-0024）。Key 不在这里（Keychain）。
-    pub asr: crate::asr::AsrSettings,
     /// 前台 Chat Agent（双 Agent 主 Bot，ADR-0033）。
     pub chat: ChatConfig,
 }
@@ -141,7 +139,6 @@ impl Default for Config {
             account: AccountConfig::default(),
             connectors: ConnectorsConfig::default(),
             plugins: PluginsConfig::default(),
-            asr: crate::asr::AsrSettings::default(),
             chat: ChatConfig::default(),
         }
     }
@@ -252,6 +249,8 @@ impl Config {
             return Ok(());
         };
         // `toml` crate 正式解析（模型导入也用它）；缺省字段回落内置默认值。
+        // 未知段（如老的 `[asr]`，ADR-0024 改为平台原生后已无对应字段）由 serde
+        // 忽略：不报错、不影响其它配置。
         #[derive(Default, serde::Deserialize)]
         #[serde(default)]
         struct FileConfig {
@@ -269,7 +268,6 @@ impl Config {
             account: Option<AccountConfig>,
             connectors: Option<ConnectorsConfig>,
             plugins: Option<PluginsConfig>,
-            asr: Option<crate::asr::AsrSettings>,
             chat: Option<ChatConfig>,
         }
         let fc: FileConfig = toml::from_str(&text)
@@ -317,9 +315,6 @@ impl Config {
         }
         if let Some(v) = fc.plugins {
             self.plugins = v;
-        }
-        if let Some(v) = fc.asr {
-            self.asr = v;
         }
         if let Some(v) = fc.chat {
             self.chat = v;
@@ -505,65 +500,6 @@ impl Config {
         Ok(())
     }
 
-    /// 持久化语音识别选择（`POST /v1/asr/config`，ADR-0024）。
-    ///
-    /// 行级改写 `[asr]` 段内的 `provider` / `model` / `app_id` 三键，其余内容
-    /// （含注释）原样保留；没有 `[asr]` 段就在文件末尾追加一段。
-    /// Key 不落这里（只在 Keychain，`asr-api-key:<provider>`）。
-    pub fn save_asr(data_dir: &Path, provider: &str, model: &str, app_id: &str) -> Result<()> {
-        let path = data_dir.join("config.toml");
-        let existing = std::fs::read_to_string(&path).unwrap_or_default();
-        let keys = ["provider", "model", "app_id"];
-        let values = [provider.to_string(), model.to_string(), app_id.to_string()];
-        let mut seen = [false; 3];
-        let mut in_asr = false;
-        let mut section_seen = false;
-        let mut out = String::with_capacity(existing.len() + 128);
-        for line in existing.lines() {
-            let trimmed = line.trim();
-            if trimmed.starts_with('[') && trimmed.ends_with(']') {
-                // 离开 [asr] 段：把还没落过的键补在段尾。
-                if in_asr {
-                    for (i, k) in keys.iter().enumerate() {
-                        if !seen[i] {
-                            out.push_str(&format!("{k} = \"{}\"\n", values[i]));
-                            seen[i] = true;
-                        }
-                    }
-                }
-                in_asr = trimmed == "[asr]";
-                section_seen |= in_asr;
-            } else if in_asr {
-                let key = line
-                    .split_once('=')
-                    .map(|(k, _)| k.trim())
-                    .filter(|k| !k.starts_with('#'));
-                match key.and_then(|k| keys.iter().position(|want| *want == k)) {
-                    Some(i) if !seen[i] => {
-                        out.push_str(&format!("{} = \"{}\"\n", keys[i], values[i]));
-                        seen[i] = true;
-                        continue;
-                    }
-                    Some(_) => continue, // 重复键自愈：丢弃后写的
-                    None => {}
-                }
-            }
-            out.push_str(line);
-            out.push('\n');
-        }
-        if !section_seen {
-            out.push_str("\n[asr]\n");
-        }
-        // [asr] 是文件最后一段时，缺的键直接补到末尾（位置正确）。
-        for (i, k) in keys.iter().enumerate() {
-            if !seen[i] {
-                out.push_str(&format!("{k} = \"{}\"\n", values[i]));
-            }
-        }
-        std::fs::write(&path, out)?;
-        Ok(())
-    }
-
     /// 相对路径一律以 `work_dir` 为根，且禁止逃逸（见 `tools/`）。
     pub fn resolve(&self, p: impl AsRef<Path>) -> PathBuf {
         let p = p.as_ref();
@@ -641,7 +577,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         std::fs::write(
             dir.path().join("config.toml"),
-            "[asr]\nprovider = \"whisper\"\n",
+            "[plugins]\ndisabled = [\"legacy\"]\n",
         )
         .expect("write config");
         Config::save_approval_mode(dir.path(), "allow_all").expect("save");
@@ -652,12 +588,33 @@ mod tests {
         );
         let parsed: toml::Value = toml::from_str(&text).expect("toml");
         assert_eq!(parsed["approval_mode"].as_str(), Some("allow_all"));
-        assert_eq!(parsed["asr"]["provider"].as_str(), Some("whisper"));
+        assert_eq!(
+            parsed["plugins"]["disabled"].as_array().map(|a| a.len()),
+            Some(1)
+        );
 
         // 再次保存只替换，不追加重复键。
         Config::save_approval_mode(dir.path(), "ask").expect("save again");
         let text = std::fs::read_to_string(dir.path().join("config.toml")).expect("read");
         assert_eq!(text.matches("approval_mode").count(), 1, "{text}");
+    }
+
+    /// 老 `config.toml` 里的 `[asr]` 段已无对应字段（ADR-0024 改为平台原生）：
+    /// 加载时不报错、也不影响其它段落。
+    #[test]
+    fn legacy_asr_section_is_ignored() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(
+            dir.path().join("config.toml"),
+            "[asr]\nprovider = \"openai\"\nmodel = \"whisper\"\napp_id = \"x\"\n\n[chat]\ntick_secs = 7\n",
+        )
+        .expect("write config");
+        let mut cfg = Config {
+            data_dir: dir.path().to_path_buf(),
+            ..Config::default()
+        };
+        cfg.load_file().expect("legacy [asr] 段应被忽略");
+        assert_eq!(cfg.chat.tick_secs, 7);
     }
 
     // 配置优先级契约：进程环境 > `<data_dir>/.env` > config.toml

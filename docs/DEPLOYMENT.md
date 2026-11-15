@@ -6,7 +6,7 @@
 | 状态 | 生效 |
 | 负责 | 运行模式的部署形态与成本归属；构建与打包命令、版本锁定点；数据目录与权限；升级、迁移与回滚；导出与恢复；`apps/server` 部署；`.nshpkg` 签名下发链；安全上线清单与可观测运维 |
 | 不负责 | 需求边界、权限语义与风险分级（`PRD.md` §5、§8）；逐端选型理由（`TECH_STACK.md`）；系统结构与组件职责（`ARCHITECTURE.md`）；阶段排期与交付状态（`ROADMAP.md`）；Relay 帧格式与票据协议（`PRD.md` §6、`PROTOCOL.md`） |
-| 上游 | `PRD.md` §2、§6、§8；`TECH_STACK.md` §2–§7；`ARCHITECTURE.md` §5；ADR-0003、ADR-0006、ADR-0011、ADR-0013 |
+| 上游 | `PRD.md` §2、§6、§8；`TECH_STACK.md` §2–§7；`ARCHITECTURE.md` §5；ADR-0003、ADR-0006、ADR-0013 |
 | 下游 | `API_SPEC.md`、`ACCEPTANCE-RUNBOOK.md`、`COST-MODEL.md`、`MATRIX.md`、`TESTING.md` 对 §5、§9、§10 的引用 |
 
 > 本文回答一个问题：**怎么把 Pally 装起来、跑起来、升起来。**
@@ -62,7 +62,7 @@
 
 | 组件 | 锁定值 | 锁定位置（仓库真源） |
 | --- | --- | --- |
-| NSH（[Native Shell](https://nsh.dev/)）CLI | `0.5.0` | 仓库根 `.nsh-version`（唯一真源）；`apps/desktop/build.rs` 与 `apps/mobile/scripts/sync.sh` 都读这份；`apps/desktop/Cargo.toml` 的 `nsh-engine` / `nsh-platform-macos` 用 `=0.5.0` 精确锁定 |
+| NSH（[Native Shell](https://nsh.dev/)）CLI | `0.5.1` | 仓库根 `.nsh-version`（唯一真源）；`apps/desktop/build.rs` 与 `apps/mobile/scripts/sync.sh` 都读这份；`apps/desktop/Cargo.toml` 的 `nsh-engine` / `nsh-platform-macos` 用 `=0.5.1` 精确锁定 |
 | iOS SDK（`NativeShell.xcframework`） | `0.5.0` 起由 release asset `nsh-embed-ios.zip` 单独发行 | 解压后把 `embed/ios/` 放到 `~/.nsh/embed/ios/`（或 `PALLY_NSH_EMBED` 显式指定）；`nsh component add ios` 只装 `runtime/ios` 运行器，不含 XCFramework；`sync.sh` 拷进 `apps/mobile/Frameworks/`（生成物，不入库） |
 | Rust toolchain | `stable`（含 `rustfmt`、`clippy`） | 根 `rust-toolchain.toml` |
 | `rpi-*` 底座 | 核心五件 `0.7.1`（`rpi-agent` / `rpi-ai` / `rpi-tools` / `rpi-harness` / `rpi-extensions`）；扩展件各自版本 | `apps/cli/Cargo.toml` |
@@ -75,7 +75,7 @@
 
 三条硬规则：
 
-1. **NSH 严格同版本**：`.nsh-version` 是唯一真源；`build.rs` 跑 `nsh --version` 取语义版本号与它精确比对（只比版本号，不比 commit 后缀），不等即 panic（`check_version`）；`Cargo.toml` 的 nsh 依赖用 `=` 锁定，不收补丁级漂移（ADR-0011）。没有 `nsh` 时构建**不静默降级**——仅在只跑 Rust 单测时显式设 `NSH_ALLOW_STUB=1`，产物是 stub、不能运行界面。
+1. **NSH 严格同版本**：`.nsh-version` 是唯一真源；`build.rs` 跑 `nsh --version` 取语义版本号与它精确比对（只比版本号，不比 commit 后缀），不等即 panic（`check_version`）；`Cargo.toml` 的 nsh 依赖用 `=` 锁定，不收补丁级漂移（`TECH_STACK.md` §7）。没有 `nsh` 时构建**不静默降级**——仅在只跑 Rust 单测时显式设 `NSH_ALLOW_STUB=1`，产物是 stub、不能运行界面。
 2. **根 `Cargo.lock` 入库**（workspace 单锁）。`target/`、`build/`、`.nsh/`、`apps/desktop/assets/`、`Frameworks/`、`Pally/nsh/`、`Pally/nsh-gallery/`、`Pally.xcodeproj` 等生成物不入库（见根 `.gitignore` 与 `apps/mobile/.gitignore`）。
 3. **`rpi-*` 核心五件同版本一起升**；扩展件各自版本，一律只经 `apps/cli/src/loop/` 适配层使用，不散落到业务代码（ADR-0006）。
 
@@ -127,12 +127,10 @@ CARGO_TARGET_DIR=target cargo build --release   # 产物：apps/desktop/target/r
   `CFBundleShortVersionString` 从 `Cargo.toml` 读取（不再写死），`CFBundleVersion` 可用
   `PALLY_BUILD_NUMBER` 覆盖。打包同时把 `assets/` 与 `trust/` 拷到可执行文件旁——
   `Image` 的 `asset:/…` 与签名包信任材料是真实目录，缺了会在 `.app` 里掉图。
-- **应用更新**（Sparkle 2，ADR-0028）：先 `./scripts/fetch-sparkle.sh` 下载固定版本到
-  `vendor/`（不入库）；`make-app.sh` 把 `Sparkle.framework` 放进 `Contents/Frameworks`，
-  并把 `PALLY_UPDATE_FEED_URL` / `PALLY_SPARKLE_PUBLIC_KEY` 写进 Info.plist。
-  发布用 `scripts/release.sh`（`PALLY_CODESIGN_IDENTITY` + 可选 `PALLY_NOTARY_PROFILE`
-  + `PALLY_UPDATE_ARCHIVE_URL`）；EdDSA 私钥不进仓库。没有 Developer ID 时只能验证接线，
-  不能宣称自动更新已验收。
+- **应用更新**：走**平台官方渠道**——签名与公证后由官网 / 商店分发，不引入第三方更新框架
+  （ADR-0028 已下线，编号不复用）。代码里仍留着上一轮的 Sparkle 接线
+  （`scripts/fetch-sparkle.sh`、`src/updater.rs`、`make-app.sh` 的 framework 拷贝、
+  `release.sh` 的 appcast / `sign_update` 步骤），**待清理移除**。
 
   环境变量清单：
 
@@ -140,11 +138,8 @@ CARGO_TARGET_DIR=target cargo build --release   # 产物：apps/desktop/target/r
   | --- | --- | --- |
   | `PALLY_CODESIGN_IDENTITY` | 发布链 | Developer ID Application 证书名；不设则 `.app` 不签名 |
   | `PALLY_NOTARY_PROFILE` | 否 | `notarytool` keychain profile；不设则跳过公证（仅内部分发） |
-  | `PALLY_UPDATE_FEED_URL` | 更新发布 | appcast 地址，写进 `SUFeedURL` |
-  | `PALLY_SPARKLE_PUBLIC_KEY` | 更新发布 | Sparkle EdDSA **公钥**，写进 `SUPublicEDKey` |
-  | `PALLY_UPDATE_ARCHIVE_URL` | 更新发布 | 更新包公网地址，写进 appcast |
-  | `SPARKLE_ED_PRIVATE_KEY_FILE` | 否 | EdDSA 私钥文件；不设则用 Keychain 的 `ed25519` 账号 |
   | `PALLY_BUILD_NUMBER` | 否 | `CFBundleVersion`；默认 `1` |
+
 - **界面热更新（开发路径）**：另起 `cd shared/ui && nsh dev --server-only`（打印 `ws://127.0.0.1:8790/ws`），
   壳用 `PALLY_DEV_UI=1 cargo run --features dev-ui` 启动——界面改由 nsh 的开发宿主推送热更新，改 TSX 无需重编壳。
   这条路径走 `nsh-platform-macos` 的 `AppSource::DevServer`（cargo feature `dev-ui`，默认关，release 包不带开发宿主客户端）；
@@ -377,7 +372,7 @@ EOF
 - **快照版本护栏**：导入的导出文件 `schema_version` 高于本机时直接报错「先升级 pally 再导入」，不做部分导入。
 - **回滚策略**：升级前**备份整个 `--data-dir`**（至少 `pally.db` + `sessions/`）。若新版启动失败，
   整体还原备份；不要用新版去打开备份做降级。
-- 事件表另有逐事件的 `schema_version`（`TaskEvent::SCHEMA_VERSION = 1`）；契约层 `CONTRACT_VERSION = 1` 只增不改
+- 事件表另有逐事件的 `schema_version`（`TaskEvent::SCHEMA_VERSION = 1`）；契约层 `CONTRACT_VERSION = 4` 只增不改
   （不兼容变更才升主版本）。
 
 ### 7.2 依赖与运行时升级

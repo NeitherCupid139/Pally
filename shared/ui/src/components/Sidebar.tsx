@@ -47,6 +47,8 @@ export function preview(m?: Message): string {
       return m.text
     case "approval":
       return "需要你确认"
+    case "ask":
+      return "助理有个问题要问你"
     case "weather":
       // 天气摘要是宿主回填后的真数据；没回来 / 失败时如实说。
       if (m.state === "error") return `天气：${m.error ?? "获取失败"}`

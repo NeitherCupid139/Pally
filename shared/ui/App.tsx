@@ -34,6 +34,7 @@ import {
   sendA2UIRendererEvent,
   liveConnectors,
   liveApprovals,
+  liveAsks,
   liveTasks,
   liveTaskInbox,
   resumeTask,
@@ -513,6 +514,7 @@ export function App(): JSX.Element {
   const handledTaskIds = new Set<string>()
   /** 已推进会话的审批卡（按审批 id 去重；同一任务再次停在闸门会有新 id）。 */
   const handledApprovalIds = new Set<string>()
+  const handledAskIds = new Set<string>()
   const sessionStartTime = Date.now()
 
   // ---------- 对话 feed（ADR-0033）：Chat Agent 的回复进会话 ----------
@@ -705,6 +707,8 @@ export function App(): JSX.Element {
     if (!Array.isArray(tasks)) return
     // 审批快照与任务快照可能先后到达：这里一并订阅，审批到达后重新推进会话。
     const approvals = liveApprovals()
+    // 插件 ask_user 的待答问题：同一次 effect 订阅，问题到达即推进对应会话。
+    const asks = liveAsks()
 
     if (handledTaskIds.size > 500) {
       const arr = Array.from(handledTaskIds)
@@ -718,6 +722,13 @@ export function App(): JSX.Element {
       handledApprovalIds.clear()
       for (const id of arr.slice(arr.length - 200)) {
         handledApprovalIds.add(id)
+      }
+    }
+    if (handledAskIds.size > 500) {
+      const arr = Array.from(handledAskIds)
+      handledAskIds.clear()
+      for (const id of arr.slice(arr.length - 200)) {
+        handledAskIds.add(id)
       }
     }
 
@@ -737,6 +748,23 @@ export function App(): JSX.Element {
       ) {
         handledTaskIds.add(t.id)
       }
+    }
+
+    // 插件 ask_user：按 task_id 反查归属助理推提问卡（查不到归属就不推，
+    // 问题仍可在任务详情看到）。消失的由卡片 settled 态兜底，不撤消息。
+    for (const ask of asks) {
+      if (handledAskIds.has(ask.request_id)) continue
+      handledAskIds.add(ask.request_id)
+      const botId = ask.task_id
+        ? parseCliTaskTitle(tasks.find((t) => t.id === ask.task_id)?.title ?? "").botId
+        : null
+      if (!botId) continue
+      push(botId, {
+        id: uid(),
+        kind: "ask",
+        requestId: ask.request_id,
+        taskId: ask.task_id ?? undefined,
+      })
     }
 
     let queueItems = queuedMessages()

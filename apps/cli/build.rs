@@ -1,12 +1,17 @@
-//! 构建期把官方 rpi 生态插件（cdylib）内嵌进 pally 二进制（ADR-0032）。
+//! 构建期把官方 rpi 生态插件（cdylib）产出到可执行文件旁（ADR-0032 修订）。
 //!
-//! 与桌面壳 `build.rs` 同模式：外部构建产物落到 `OUT_DIR`，再经 `include_bytes!`
-//! 进二进制。插件工具语义依赖插件宿主的会话生命周期，rlib 直连只拿到注册壳，
-//! 故必须保持 cdylib 形态；这里把七个官方 cdylib 随包内嵌，运行时由
-//! `builtin_plugins::ensure` 按版本戳解包到 `<data_dir>/plugins`，开箱即用。
+//! 插件工具语义依赖插件宿主的会话生命周期，rlib 直连拿不到注册壳——`export_plugin!`
+//! 生成的 `#[no_mangle] rpi_plugin_register` 只在 cdylib 产物里导出，rlib 里没有
+//! 这个符号（实测 `nm` 为 0，`-Wl,-u` 强制拉取报 symbol not found），且七个插件同名，
+//! 静态链接必然冲突。故插件必须保持 cdylib 形态。
 //!
-//! 逃生口（不静默降级）：`PALLY_PLUGINS_ALLOW_STUB=1` 时，构建失败 / 缺源码则
-//! 内嵌空清单并打告警，运行时再告警一次（todo / goal / … 工具不可用）。
+//! 2026-11-15 起不再 `include_bytes!` 内嵌、也不再往 `<data_dir>/plugins` 解包：
+//! 七个 cdylib 直接落在 `target/<profile>/plugins`（与二进制同目录），发布时随二进制
+//! 一起打包，运行时由 `builtin_plugins::official_dirs` 找到。好处是二进制不再背 12 MB
+//! 字节，也不会在用户数据目录留下可被替换的库；代价是分发时必须带上 `plugins/` 目录。
+//!
+//! 逃生口（不静默降级）：`PALLY_PLUGINS_ALLOW_STUB=1` 时跳过构建与安装并告警，
+//! 运行时再告警一次（todo / goal / … 工具不可用）。
 //! CI 快路径：`PALLY_PLUGINS_DIR` 指向已构建好的 cdylib 目录，跳过嵌套构建。
 
 use std::path::{Path, PathBuf};
@@ -46,10 +51,33 @@ fn target_ext() -> &'static str {
     }
 }
 
+/// 插件安装目录 = 可执行文件所在目录下的 `plugins/`。
+///
+/// 不能用 `OUT_DIR` 推：cargo 允许把构建脚本产物放到单独的 build-dir
+/// （本机就配了，`OUT_DIR` 在 `~/.cargo/targets/…`，二进制在 `./target/…`）。
+/// 所以按 cargo 的公开约定拼：`CARGO_TARGET_DIR`（若设）否则 `<workspace>/target`，
+/// 交叉编译时插一层 `<triple>`（`TARGET != HOST`），再加 `PROFILE`。
+fn dest_dir(manifest: &Path) -> PathBuf {
+    let workspace = manifest
+        .parent()
+        .and_then(|p| p.parent())
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(|| manifest.to_path_buf());
+    let mut dir = std::env::var_os("CARGO_TARGET_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| workspace.join("target"));
+    let host = std::env::var("HOST").unwrap_or_default();
+    let target = std::env::var("TARGET").unwrap_or_default();
+    if !target.is_empty() && target != host {
+        dir = dir.join(&target);
+    }
+    let profile = std::env::var("PROFILE").unwrap_or_else(|_| "debug".to_string());
+    dir.join(profile).join("plugins")
+}
+
 fn main() {
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").unwrap());
-    let plugins_out = out_dir.join("plugins");
     let script = manifest.join("scripts").join("build-plugins.sh");
 
     println!(
@@ -61,74 +89,76 @@ fn main() {
     println!("cargo:rerun-if-env-changed=PALLY_PLUGINS_ALLOW_STUB");
     println!("cargo:rerun-if-env-changed=PALLY_OFFLINE");
 
-    std::fs::create_dir_all(&plugins_out).unwrap();
-
-    // 逃生口（与桌面壳 NSH_ALLOW_STUB 同义）：显式不内嵌插件——跳过构建，
-    // 内嵌空清单并打告警，运行时再告警一次。不静默降级。
+    // 逃生口（与桌面壳 NSH_ALLOW_STUB 同义）：显式不带插件——跳过构建与安装，
+    // 运行时告警。不静默降级。
     if std::env::var("PALLY_PLUGINS_ALLOW_STUB").as_deref() == Ok("1") {
         println!(
-            "cargo:warning=PALLY_PLUGINS_ALLOW_STUB=1：未内嵌官方插件；\
-             todo/goal/plan-mode/ask-user/delegate_task/websearch/webfetch 工具将不可用。"
+            "cargo:warning=PALLY_PLUGINS_ALLOW_STUB=1：未产出官方插件；\
+             todo/goal/plan-mode/ask-user/delegate_task/webfetch 工具将不可用。"
         );
-        write_embedded(&plugins_out, &[], "");
         return;
     }
+
+    let dest = dest_dir(&manifest);
 
     let ext = target_ext();
     let script_text = std::fs::read_to_string(&script).unwrap_or_default();
     let versions = plugin_versions(&script_text);
     let expected: Vec<String> = versions.iter().map(|v| lib_filename(v, ext)).collect();
-    let stamp = format!(
-        "{}-{};{}",
-        std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default(),
-        ext,
-        versions.join(";")
-    );
+    if expected.is_empty() {
+        panic!(
+            "官方 rpi 插件安装失败：未能从 build-plugins.sh 解析出插件列表。\n\
+             仅想在无插件环境编译？设 PALLY_PLUGINS_ALLOW_STUB=1（运行时告警）。"
+        );
+    }
 
-    // 来源目录：CI 快路径用预构建目录，否则嵌套构建到 OUT_DIR/plugins。
-    let source_dir = match std::env::var_os("PALLY_PLUGINS_DIR") {
-        Some(dir) => PathBuf::from(dir),
-        None => {
-            build_plugins(&script, &plugins_out, &out_dir);
-            plugins_out.clone()
-        }
-    };
-
-    let missing: Vec<&String> = expected
-        .iter()
-        .filter(|f| !source_dir.join(f).is_file())
-        .collect();
-
-    if !expected.is_empty() && missing.is_empty() {
-        if source_dir != plugins_out {
+    // 来源目录：CI 快路径用预构建目录，否则嵌套构建直接输出到最终目录。
+    match std::env::var_os("PALLY_PLUGINS_DIR") {
+        Some(dir) => {
+            let source = PathBuf::from(dir);
+            let missing: Vec<&String> = expected
+                .iter()
+                .filter(|f| !source.join(f).is_file())
+                .collect();
+            if !missing.is_empty() {
+                panic!(
+                    "官方 rpi 插件安装失败：缺少插件产物 {missing:?}（来源 {}）。\n\
+                     仅想在无插件环境编译？设 PALLY_PLUGINS_ALLOW_STUB=1。",
+                    source.display()
+                );
+            }
+            std::fs::create_dir_all(&dest).unwrap();
             for f in &expected {
-                std::fs::copy(source_dir.join(f), plugins_out.join(f))
+                std::fs::copy(source.join(f), dest.join(f))
                     .unwrap_or_else(|e| panic!("复制插件 {f} 失败：{e}"));
             }
         }
-        write_embedded(&plugins_out, &expected, &stamp);
-        return;
+        None => {
+            std::fs::create_dir_all(&dest).unwrap();
+            build_plugins(&script, &dest, &out_dir);
+        }
     }
 
-    // 缺产物直接失败（不静默降级）；要跳过请显式设 PALLY_PLUGINS_ALLOW_STUB=1。
-    let reason = if expected.is_empty() {
-        "未能从 build-plugins.sh 解析出插件列表".to_string()
-    } else {
-        format!("缺少插件产物 {missing:?}（来源 {}）", source_dir.display())
-    };
-    panic!(
-        "官方 rpi 插件内嵌失败：{reason}。\n\
-         先 cargo fetch 缓存插件源码，或设 PALLY_PLUGINS_DIR=<预构建目录>；\n\
-         仅想在无插件环境编译？设 PALLY_PLUGINS_ALLOW_STUB=1（内嵌空清单，运行时告警）。"
-    );
+    let missing: Vec<&String> = expected
+        .iter()
+        .filter(|f| !dest.join(f).is_file())
+        .collect();
+    if !missing.is_empty() {
+        panic!(
+            "官方 rpi 插件安装失败：{} 缺少 {missing:?}。\n\
+             先 cargo fetch 缓存插件源码，或设 PALLY_PLUGINS_DIR=<预构建目录>；\n\
+             仅想在无插件环境编译？设 PALLY_PLUGINS_ALLOW_STUB=1（运行时告警）。",
+            dest.display()
+        );
+    }
 }
 
-/// 嵌套构建：调 `build-plugins.sh` 输出到 `plugins_out`。用隔离 target 与净化
-/// 环境，避免与父 cargo 争抢 workspace `target/` 锁、继承编译期 `CARGO_*` 上下文。
-fn build_plugins(script: &Path, plugins_out: &Path, out_dir: &Path) {
-    std::fs::create_dir_all(plugins_out).unwrap();
+/// 嵌套构建：调 `build-plugins.sh` 输出到 `dest`。用隔离 target 与净化环境，
+/// 避免与父 cargo 争抢 workspace `target/` 锁、继承编译期 `CARGO_*` 上下文。
+fn build_plugins(script: &Path, dest: &Path, out_dir: &Path) {
+    std::fs::create_dir_all(dest).unwrap();
     let mut cmd = Command::new("bash");
-    cmd.arg(script).arg(plugins_out);
+    cmd.arg(script).arg(dest);
     cmd.env_clear();
     for key in [
         "PATH",
@@ -152,18 +182,4 @@ fn build_plugins(script: &Path, plugins_out: &Path, out_dir: &Path) {
         Ok(_) => println!("cargo:warning=build-plugins.sh 退出非零（详见上方 cargo 输出）"),
         Err(e) => println!("cargo:warning=运行 build-plugins.sh 失败：{e}"),
     }
-}
-
-/// 生成 `include!` 用的嵌入清单：`include_bytes!` 相对本文件所在目录
-/// （`OUT_DIR/plugins`），故 cdylib 必须先落到那里。
-fn write_embedded(dir: &Path, files: &[String], stamp: &str) {
-    let mut s = String::from("pub static BUILTIN_PLUGINS: &[(&str, &[u8])] = &[\n");
-    for f in files {
-        s.push_str(&format!("    (\"{f}\", include_bytes!(\"{f}\")),\n"));
-    }
-    s.push_str("];\n");
-    s.push_str(&format!(
-        "pub const BUILTIN_PLUGINS_STAMP: &str = \"{stamp}\";\n"
-    ));
-    std::fs::write(dir.join("embedded.rs"), s).unwrap();
 }

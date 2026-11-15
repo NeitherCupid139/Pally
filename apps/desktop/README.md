@@ -18,7 +18,7 @@ Rust + AppKit。主窗口嵌入 NSH（[https://nsh.dev/](https://nsh.dev/)）的
 2. **主窗口与菜单**（`src/main.rs`）：`1200×800` 的 `NSWindow`，标题 `Pally`，
    内容视图是 `AppView`（会话 / 任务 / 设置等低风险界面）。窗口位置/尺寸跨启动
    记忆（`setFrameAutosaveName`）。菜单栏由本壳自持：
-   `Pally`（关于 / 检查更新… / 退出）、`高风险`（审批… ⇧⌘A、密钥设置… ⌘,、配对 iPhone… ⇧⌘P）、
+   `Pally`（关于 / 检查更新… / 退出；「检查更新…」随 Sparkle 接线待清理）、`高风险`（审批… ⇧⌘A、密钥设置… ⌘,、配对 iPhone… ⇧⌘P）、
    `开发`（组件画廊… ⌥⌘G）、`编辑`、`窗口`。关窗不退出：App 驻留菜单栏。
 3. **能力授予**：`GRANTED` 是 `shared/host-capabilities.json` 的 `include_str!`，
    当前授予 `clipboard`（消息「复制」）与 `network.hosts`（`images.unsplash.com` /
@@ -43,7 +43,9 @@ Rust + AppKit。主窗口嵌入 NSH（[https://nsh.dev/](https://nsh.dev/)）的
    `ipc.json` 配了 `relay: { base, agent_device_id, token }` 时回退
    `{base}/c/{agent_device_id}/…` 的 HTTPS 数据面，带 `x-pally-token` /
    `x-pally-device`，原生请求透传 `x-pally-native: 1`。读写超时默认各 10s；
-   语音转写 / 流式收尾走 `request_with_timeout`（最长 70s / 30s，等上游）。
+   语音转写原本也走这条通道（最长 70s / 30s，等上游）。ADR-0024 改为平台原生识别后，
+   CLI 端与 `/v1/asr/*` 已删除，本壳的采样上行、`asr.rs` 采集与 `voiceStart` / `voiceStop`
+   一并移除（语音输入暂不可用，界面如实提示）。
 6. **宿主原生组件：只注册 `PallyBridge`**（`src/bridge.rs`）。它是 `0×0`
    隐形视图，也是 `native_components()` 里唯一的注册项。
    - 宿主 → 模块：后台线程每 2s 探测 `GET /v1/sync/latest`，事件 id 前进才
@@ -54,11 +56,10 @@ Rust + AppKit。主窗口嵌入 NSH（[https://nsh.dev/](https://nsh.dev/)）的
      `decideApproval`、`cancelTask`、`clearSession`、`taskDetail`、`steerTask`、
      `suggestDecide`、`fedMarkRead`、`fedShare`、`connectorConnect`、`connectorDisconnect`、
      `openExternal`、`previewArtifact`、
-     `settingsApi`（op 白名单含 `mcp.*` / `skills.*` / `memory.list` / `asr.status` / `asr.config` /
-     `asr.key.set` / `asr.key.clear`）、`voiceStart` / `voiceStop`（语音输入，
-     ADR-0024：采集在本壳 `asr.rs`，转写在 CLI，回推
-     `modelImports` / `modelImportDone` / `taskDetail` / `suggestDecided` / `connectorResult` /
-     `sessionCleared` / `approvalDecision` / `fedShareResult` / `voiceResult`）。`createTask` 走 `POST /v1/task/chat`：并入当前任务还是新建由 CLI 判定。
+     `settingsApi`（op 白名单含 `mcp.*` / `skills.*` / `memory.list` 等；`asr.*` 已随
+     ADR-0024 删除），回推 `modelImports` / `modelImportDone` / `taskDetail` / `suggestDecided` /
+     `connectorResult` / `sessionCleared` / `approvalDecision` / `fedShareResult`。
+     `createTask` 走 `POST /v1/task/chat`：并入当前任务还是新建由 CLI 判定。
    - 批准 / 拒绝由应用内 Kit 审批弹窗采集（ADR-0035）：`decideApproval { id, approved, secondFactor? }` 后台转发 `/v1/approval/decide`，结果经 `approvalDecision` 回模块；菜单「审批…」仍走 `panels.rs` 的原生确认。
    - 玻璃按钮、开关、搜索框、SF Symbol 等原生控件**不注册**。模块侧这些
      元素是空视图、`hasNative(...)` 为 false，图标由 `<Canvas>` 画 lucide、
@@ -89,10 +90,10 @@ Rust + AppKit。主窗口嵌入 NSH（[https://nsh.dev/](https://nsh.dev/)）的
     - Dock 徽标与菜单栏计数 = 待审批 + `interrupted` 任务。
     - 关窗驻留菜单栏；Dock 点击 / 菜单「显示主窗口」恢复；「退出 Pally」结束进程。
     - 单实例：`~/Library/Application Support/Pally/desktop.lock`，第二个实例只激活已有 App。
-11. **应用更新**（`src/updater.rs` + Sparkle 2，ADR-0028）：
-    `scripts/fetch-sparkle.sh` 下载固定版本到 `vendor/`；`release.sh` 负责签名、
-    公证、zip、EdDSA 签名与 appcast。没有 Apple Developer 证书时只能验证框架
-    接线，不能宣称自动更新已验收。
+11. **应用更新**：走**平台官方渠道**——`release.sh` 签名（`PALLY_CODESIGN_IDENTITY`）
+    与公证（`PALLY_NOTARY_PROFILE`）后由官网 / 商店分发，不引入第三方更新框架
+    （ADR-0028 已下线）。代码里仍有上一轮的 Sparkle 接线（`src/updater.rs`、
+    `scripts/fetch-sparkle.sh`、appcast 脚本），**待清理移除**。
 
 风险等级、参数哈希、任务状态全部由 `pally` CLI 决定；壳只展示事实、收集决定。
 CLI 未运行时菜单项会弹「先启动 `pally serve`」。
@@ -113,8 +114,7 @@ PALLY_DEV_UI=1 cargo run --features dev-ui
 # 无 GUI 环境下验证桥的 IPC 流量（--assert 供本地门禁用）
 ./scripts/observe-bridge.sh --assert
 
-# 应用更新（可选；发布环境需要 Apple Developer 证书）
-./scripts/fetch-sparkle.sh
+# 发布：签名 + 公证（需要 Apple Developer 证书；不引入第三方更新框架）
 PALLY_CODESIGN_IDENTITY="Developer ID Application: …" ./scripts/release.sh
 ```
 

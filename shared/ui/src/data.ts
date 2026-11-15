@@ -230,6 +230,12 @@ type MessageBody = {
   approvalId: string
   taskId: string
 } | {
+  /** 提问卡：插件 ask_user 弹出的问题，内容由 App 实时读宿主快照。 */
+  id: string
+  kind: "ask"
+  requestId: string
+  taskId?: string
+} | {
   /** 天气卡：模型经搜索产出的结构化天气数据（```weather 围栏）。 */
   id: string
   kind: "weather"

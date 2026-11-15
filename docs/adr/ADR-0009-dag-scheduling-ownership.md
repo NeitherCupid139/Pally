@@ -7,7 +7,7 @@
 | 负责 | DAG 依赖的准入判定、失败传播和调度职责归属 |
 | 不负责 | Agent 的任务内容、模型规划、审批判定和任务依赖图的业务含义 |
 | 上游 | `ARCHITECTURE.md` ARCH-Q5；`MULTI_AGENT.md` §6 |
-| 下游 | `apps/cli/src/runtime/`、`store::task_deps`；ADR-0002、ADR-0006 |
+| 下游 | `ARCHITECTURE.md` §3；`AGENT_RUNTIME.md`；ADR-0002、ADR-0006 |
 
 ## 背景
 
@@ -15,17 +15,17 @@ DAG 存储回答“谁依赖谁”，却不决定“子任务何时可以开始�
 
 ## 决策
 
-DAG 准入归 `apps/cli/src/runtime/` 的 Scheduler。Loop 只在准入后运行，既不读取 `task_deps`，也不查询父任务状态：
+DAG 准入归 Scheduler（`apps/cli` 的运行时层）。Loop 只在准入后运行，既不读取依赖表，也不查询父任务状态：
 
 ```text
-store::task_deps → Scheduler 检查依赖 → 通过后调用 Agent Loop
+依赖存储 → Scheduler 检查依赖 → 通过后调用 Agent Loop
 ```
 
 ### 准入与传播
 
-- Scheduler 是唯一调用 `deps_satisfied` 的位置。依赖满足只解除“等待父任务”的阻塞，不代表任务已经获得授权；R2/R3 任务仍须经过 `waiting_approval` 和原有审批流程。未准入的任务不得先转为 `running`。
-- 依赖图的环在写入时拒绝，包括自依赖、跨层环和下游环；Scheduler 只消费合法图，不负责修复。
-- 父任务终态按下表确定性处理。传播只发生一次，不覆盖子任务已到达的终态，并写入 `dependency_propagated` 事件：
+- Scheduler 是唯一的准入判定位置。依赖满足只解除“等待父任务”的阻塞，不代表任务已经获得授权；R2/R3 任务仍须经过审批。未准入的任务不得先转为运行态。
+- 依赖图中的环在写入时拒绝，包括自依赖、跨层环和下游环；Scheduler 只消费合法图，不负责修复。
+- 父任务终态按下表确定性处理。传播只发生一次，不覆盖子任务已到达的终态：
 
 | 父任务状态 | 子任务行为 |
 | --- | --- |
@@ -38,7 +38,7 @@ store::task_deps → Scheduler 检查依赖 → 通过后调用 Agent Loop
 
 失败不自动重试，也不自动降级。重试可能带来额外成本和副作用，须由用户决定。DAG 表达准入关系，不隐式传递父任务上下文或结果；数据流必须通过显式参数建模。
 
-不新增 Agent Loop 实例、专用队列或调度线程。`Scheduler::tick()` 是幂等判定轮次，`is_admissible()` 是可复用的纯判定；通过准入的任务不因有依赖关系而插队。
+不新增 Agent Loop 实例、专用队列或调度线程。判定轮次必须幂等，通过准入的任务不因有依赖关系而插队。
 
 ## 备选方案
 

@@ -26,14 +26,12 @@ import { Alert } from "../../../components/src/kit/kit-feedback"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { MenuBody } from "../../../components/src/kit/kit-navigation"
 import {
-  bridgeCommand,
   bridgeStatus,
   liveTasks,
   requestUsageDaily,
   usageDaily,
   type TaskActivity,
 } from "../bridge"
-import { voiceResult } from "../bridge"
 import { parseCliTaskTitle } from "./Tasks"
 import { toolMeta } from "./trace-rows"
 import { STATUS } from "../theme"
@@ -347,24 +345,15 @@ function Composer(props: {
   onStopTask?: (taskId: string) => void
 }) {
   const text = signal("")
-  const rec = signal(false)
-  const secs = signal(0)
   const menu = signal(false)
   /** KitPopover 的锚点（Add 钮的包壳）。 */
   const anchor = signal<ViewRef | null>(null)
-  /** 一次性提示（几秒后自动消失）；语音转写未接入时用它说清楚。 */
+  /** 一次性提示（几秒后自动消失）；语音入口不可用等真实状态用它说清楚。 */
   const notice = signal("")
-  /** 发送键四态共用一颗按钮：录音 / 发送 / 停止任务 / 语音；不换节点。 */
-  const mode = computed(() => (rec() ? "stop" : text().trim() ? "send" : props.runningTask?.() ? "cancel" : "mic"))
-  const SEND_LABEL = { stop: "停止录音", send: "发送", mic: "语音输入", cancel: "停止任务" } as const
-  const SEND_ICON = { stop: "square", send: "arrow-up", mic: "mic", cancel: "square" } as const
-
-  effect(() => {
-    if (!rec()) return
-    secs.set(0)
-    const t = setInterval(() => secs.update((s) => s + 1), 1000)
-    return () => clearInterval(t)
-  })
+  /** 发送键三态共用一颗按钮：发送 / 停止任务 / 语音（暂不可用）；不换节点。 */
+  const mode = computed(() => (text().trim() ? "send" : props.runningTask?.() ? "cancel" : "mic"))
+  const SEND_LABEL = { send: "发送", mic: "语音输入", cancel: "停止任务" } as const
+  const SEND_ICON = { send: "arrow-up", mic: "mic", cancel: "square" } as const
 
   effect(() => {
     if (!notice()) return
@@ -385,37 +374,10 @@ function Composer(props: {
     props.onSend(text().trim(), "queue")
     text.set("")
   }
-  const startRec = () => {
-    voiceResult.set(null)
-    // 采集在宿主壳（麦克风），传输与转写在 CLI；这里是纯意图。
-    bridgeCommand("voiceStart")
-    rec.set(true)
+  /** 语音输入按 ADR-0024 改为平台原生识别，壳内改造未完成：不接死按钮，如实提示。 */
+  const voiceUnavailable = () => {
+    notice.set("语音输入暂不可用：原生识别改造中，可以先打字。")
   }
-  const stopRec = () => {
-    rec.set(false)
-    bridgeCommand("voiceStop") // 结果走 voiceResult 事件（见下）。
-  }
-
-  // 转写结果回填输入框；失败如实提示，不编造文本。
-  effect(() => {
-    const r = voiceResult()
-    if (!r) return
-    if (r.phase === "start") {
-      if (!r.ok) {
-        rec.set(false)
-        notice.set(r.error || "无法开始录音")
-      }
-      return
-    }
-    if (!r.ok) {
-      notice.set(r.error || "转写失败")
-      return
-    }
-    const t = (r.text ?? "").trim()
-    if (t) text.update((cur) => (cur ? `${cur} ${t}` : t))
-    else notice.set("没有识别到内容，可以直接打字。")
-    voiceResult.set(null)
-  })
   // 「添加附件」已随假数据清理移除（2026-10-27）：NSH Picker 目前只有
   // 图片档且会话附件没有上传后端（conversation.* 未实现，见 COMPAT）。
   const pick = (k: "app" | "schedule") => {
@@ -505,70 +467,9 @@ function Composer(props: {
           </KitPopover>
         </View>
 
-        {rec() ? (
-          <View
-            style={{
-              height: 40,
-              flex: 1,
-              flexDirection: "row",
-              alignItems: "center",
-              gap: 12,
-              paddingHorizontal: 4,
-            }}
-          >
-            <View
-              style={{
-                width: 8,
-                height: 8,
-                borderRadius: 999,
-                backgroundColor: "#FF3B30",
-                animationName: "pulse",
-                animationDuration: "1s",
-                animationIterationCount: "infinite",
-              }}
-            />
-            <Text
-              style={{
-                fontSize: 14,
-                color: "rgba(0,0,0,0.5)",
-                fontVariant: ["tabular-nums"],
-              }}
-            >
-              0:{String(secs()).padStart(2, "0")}
-            </Text>
-            <View
-              style={{
-                height: 24,
-                flex: 1,
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 3,
-                overflow: "hidden",
-              }}
-            >
-              {Array.from({ length: 40 }).map((_, i) => {
-                const v = loopValue(i, { from: 0.3, to: 1, duration: 900, delay: (i * 97) % 900 })
-                return (
-                  <View
-                    style={{
-                      width: 3,
-                      height: "100%",
-                      flexShrink: 0,
-                      borderRadius: 999,
-                      backgroundColor: "rgba(0,0,0,0.7)",
-                      transform: [{ scaleY: v }],
-                    }}
-                  />
-                )
-              })}
-            </View>
-          </View>
-        ) : (
-          /* 文字的垂直居中由包壳 justifyContent: "center" 保证，不靠输入框内部空间。
-             包壳不再挂 onPress 拦截，让所有点击与光标交互原生直达 Input。 */
-          <View
-            style={{ flex: 1, minWidth: 0, minHeight: 40, justifyContent: "center" }}
-          >
+        {/* 文字的垂直居中由包壳 justifyContent: "center" 保证，不靠输入框内部空间。
+            包壳不再挂 onPress 拦截，让所有点击与光标交互原生直达 Input。 */}
+        <View style={{ flex: 1, minWidth: 0, minHeight: 40, justifyContent: "center" }}>
             <Input
               multiline
               submitBehavior={props.enterToSend() ? "submit" : "newline"}
@@ -587,10 +488,9 @@ function Composer(props: {
                 placeholderColor: "rgba(0,0,0,0.35)",
               }}
             />
-          </View>
-        )}
+        </View>
 
-        {/* 发送键：一颗按钮承载录音 / 发送 / 停止三态（C-33）。 */}
+        {/* 发送键：一颗按钮承载发送 / 停止任务 / 语音三态（C-33）。 */}
         <StyledButton
           label={() => SEND_LABEL[mode()]}
           icon={() => SEND_ICON[mode()]}
@@ -598,12 +498,11 @@ function Composer(props: {
           size="lg"
           onPress={() => {
             const m = mode()
-            if (m === "stop") stopRec()
-            else if (m === "send") send()
+            if (m === "send") send()
             else if (m === "cancel") {
               const t = props.runningTask?.()
               if (t) props.onStopTask?.(t.taskId)
-            } else startRec()
+            } else voiceUnavailable()
           }}
         />
       </View>

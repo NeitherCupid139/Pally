@@ -17,7 +17,7 @@
 | 中转层 | Bun + Cloudflare `wrangler` | `wrangler dev` 可本地跑通 |
 | Android 壳 | Android SDK + JDK | **未实现**，见 [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) §4.4 |
 
-> `nsh` 版本在 `.nsh-version`（`apps/desktop/build.rs` 与 `apps/mobile/scripts/sync.sh` 同读）与 `apps/desktop/Cargo.toml`（`nsh-engine` / `nsh-platform-macos`）中锁定为同一版本，升级需一起动（ADR-0011）。
+> `nsh` 版本在 `.nsh-version`（`apps/desktop/build.rs` 与 `apps/mobile/scripts/sync.sh` 同读）与 `apps/desktop/Cargo.toml`（`nsh-engine` / `nsh-platform-macos`）中锁定为同一版本，升级需一起动（`TECH_STACK.md` §7）。
 
 ---
 
@@ -150,7 +150,7 @@ chore: nsh 版本升级
 ## 8. 版本与发布
 
 - 产品版本与交付阶段的映射见 [`docs/ROADMAP.md`](docs/ROADMAP.md) §5；升 `1.0.0` 的条件是七个边界全部有结论且 NFR 关键项（SEC / REL / COST）完成验收。
-- NSH 版本锁在 `.nsh-version`，`apps/desktop/Cargo.toml` 的 `nsh-*` 依赖用精确版本（`=…`）锁定，升级必须四处同改（ADR-0011）。
+- NSH 版本锁在 `.nsh-version`，`apps/desktop/Cargo.toml` 的 `nsh-*` 依赖用精确版本（`=…`）锁定，升级必须四处同改。
 - 入库：`Cargo.lock`、`apps/server/bun.lock`、`apps/server/wrangler.toml`、`apps/mobile/project.yml`。
 - 不入库的生成物：`.xcodeproj`、`build/`、`target/`、`node_modules/`、`Frameworks/`。
 - 发布前必须满足对应阶段的退出标准（Exit Criteria），不按日期顺延。

@@ -70,9 +70,9 @@
 > （见 `apps/cli/src/api/mod.rs` 的 `EventView`）。这是有意的复用，不是遗漏。
 >
 > 天气与产物预览都**不新增表**：天气围栏由 CLI 在结果落库前确定性补全（Open-Meteo + 本机城市表，
-> ADR-0021），完整视图随 `kind:"weather"` 消息留在会话内存态（专用天气端点/工具仍不存在，ADR-0020）；
+> ADR-0022），完整视图随 `kind:"weather"` 消息留在会话内存态（专用天气端点/工具仍不存在，ADR-0022）；
 > 产物预览只读 `work_dir` 内的 HTML 文件，或打开 agent 经 bash 启动的回环
-> dev server（URL 随 `GET /v1/deliverables` 的 `dev_servers` 列出，不落库；ADR-0018 / ADR-0019）；
+> dev server（URL 随 `GET /v1/deliverables` 的 `dev_servers` 列出，不落库；ADR-0018 / ADR-0018）；
 > `tasks.result` 仍是字符串，不含结构化天气字段。
 
 ---
@@ -89,7 +89,7 @@
 | PRAGMA | `journal_mode=WAL`、`foreign_keys=ON`、`synchronous=NORMAL`、`busy_timeout=5000ms`、`cache_size=-64000`（64 MiB）、`temp_store=MEMORY`、`mmap_size=268435456` | `store/mod.rs` `Store::open` |
 | 版本记录 | `PRAGMA user_version` | `store/mod.rs` `migrate()` / `schema_version()` |
 | 工作区根目录 `work_dir` | 配置项（`--work-dir` / `PALLY_WORK_DIR`），缺省为进程当前目录；**不落表**，`GET /v1/resources` 的 `data.storage.work_dir` 回其绝对路径 | `config.rs`；宿主用它校验产物预览的路径边界（`ADR-0018`） |
-| Craft 应用目录 | `<work_dir>/craft/<app-id>/`：模型写的 `App.tsx`（+ 可选 `nsh.json`）与构建产物 `build/{bundle.js,bundle.js.map,app.json,capabilities.json,meta.json}`；`meta.json` 带 `schema_version = 1`（字段只增不改）。**不落表**：事实就是那批文件，清单端点每次现读 | `craft/mod.rs`；`ADR-0037` |
+| Craft 应用目录 | `<work_dir>/craft/<app-id>/`：模型写的网页（HTML + 随附样式 / 脚本），目录即应用边界。**不落表**：事实就是那批文件，清单端点每次现读。代码仍是改造前的 TSX 目录（`App.tsx` + `build/*`），待改造 | `craft/mod.rs`；`ADR-0037` |
 
 关于 `WAL` + `synchronous=NORMAL`：按 SQLite 语义，崩溃不会损坏数据库，但掉电可能丢失最近若干**已提交**事务。
 这是显式选择，不是缺陷；需要更强持久性时应评估该 PRAGMA。
@@ -591,7 +591,7 @@ v31 同时建 `agents(agent_id PRIMARY KEY, name, created_at, updated_at)` 登�
 | `agent_message` | `role`, `preview` | 模型/用户消息（**仅预览，非全文**） |
 | `note` | `text` | 自由备注（如失败摘要、出站共享便签） |
 | `dependency_propagated` | `reason` | DAG 上游终态导致本任务被终结（ADR-0009；reason ∈ `upstream_failed` / `upstream_timed_out` / `upstream_cancelled`） |
-| `plugin_denied` | `plugin` / `code` / `reason` | 插件准入拒绝（ADR-0014）：配额 / 订阅层面不让进 Agent Loop，任务转 `failed`；与 `policy_evaluated` 的策略拒绝分开记。创建前被拒没有任务行，记到 `system` 伪任务便签 |
+| `plugin_denied` | `plugin` / `code` / `reason` | **已随插件挂点下线**（ADR-0014）：不再新增；历史行仅用于回溯旧任务，与 `policy_evaluated` 的策略拒绝始终分开记 |
 
 序列化契约：`#[serde(tag = "type", rename_all = "snake_case")]`，即 `payload` JSON 内含 `type` 字段。
 `kind_name()` 是入库 `kind` 列与 `audit.list` 契约共用的稳定名，**只增不改**；读取侧对缺字段容错
