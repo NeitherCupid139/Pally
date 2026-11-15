@@ -251,15 +251,16 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 
 任务后反思（自进化第三级，`reflection.rs`）：任务转 `failed` 时后台 `tokio::spawn` 一次 `complete_once` 轻量调用（Reflexion 同款——只在失败时写；faux/离线/无 Key 静默跳过），产出 0–2 条候选（`soul: ` / `memory: ` 行）落 `suggestions` 表（source=`reflection:soul|memory`，24h 预算 3 条，`seen_sources` 去重）。**执行永远由用户 accept 触发**（`POST /v1/suggest/decide` 对 reflection 来源直接应用 `soul_append` / `memory_save`，不建任务）；memory 提案从关联任务标题绑定助理 owner，无助理前缀的任务才保留到 `legacy_shared`——未经人审的持久事实不得自动注入（Cursor Memories 移除的教训）。
 
-### 5.6 双 Agent 前台：Chat Agent + Agentic Agent（ADR-0033）
+### 5.6 单前台 Agent + 任务派发工具（ADR-0040）
 
-用户看到的主 Bot = **前台 Chat Agent**（`runtime/chat.rs`）+ **后台 Agentic Agent**（本节以上的 `run_task` / `continue_task`，管线原样复用）。双 Agent 时序图唯一图源在 [ADR-0033](adr/ADR-0033-dual-agent-chat-front.md)，这里只记实现落点：
+用户看到的主 Bot = **一个前台 Agent**（`runtime/chat.rs`）；需要执行时，前台模型调 `task_send` 把指令派给后台任务（本节以上的 `run_task` / `continue_task`，管线原样复用）。时序图唯一图源在 [ADR-0040](adr/ADR-0040-single-agent-chat-tool.md)，这里只记实现落点：
 
-- **前台是事件驱动的短回合**（不是常驻循环）。触发三类：用户消息（`ChatTrigger::User`）、后台汇报/终态（`ChatNotice::Round`/`Terminal` → `event` 行 → `Report`）、进度检查（`Tick`，`spawn_tick_watcher`：30s 起 ×2 退避、≤4 次、`task_events` 有新增才发；`[chat].tick_secs=0` 关）。每回合 = 每 bot 一把 `tokio::sync::Mutex` 串行 + 上下文（最近 40 条 `chat_messages` + Soul + 后台状态摘要）跑一轮 `run_continue`。
-- **对前台永远 Steering**：新的用户消息 `replace_turn_token` 取消该 bot 在途回合后带全量历史重跑；被取消回合未转达的汇报留在 `event` 行里，下回合仍可 `{{report}}` 展开（`Store::chat_event_undelivered` 判「最新一条未转达」）。对后台是 Queue：`pending_messages` 归 `chat::ChatHub` 所有，语义不变。
-- **真 steering 通道**：`register_signal` 时同步开 `ChatHub::steer_senders` 通道（收端进 `RunConfig.steer` / `ContinueConfig.steer`，`run_agent` 的注入泵喂 `Agent::steer()`；收尾关通道排空残留、`continue_run` 消化未尽消息，发送失败的消息留在 Queue）。`agent_steer` 工具（`tools/chat_control.rs`，任务级注册包 `GuardedRunner`）调 `ChatHub::promote_queued` 完成晋升；`agent_cancel` 走 `cancel_task_now`（与 `cancel_task` 同口径）。
-- **后台的汇报出口**：dual 任务（经 `chat.send` 派发，`dual_tasks` 登记）的系统提示词追加 `REPORT_ADDENDUM`（「你的回复是汇报，无可交付只回 `[无需汇报]`」）；`run_task` / `continue_task` 的两处 `set_result` 挂点经 `round_tx` 发 `ChatNotice::Round`——**每轮都发**，插话后的回答不等整条排队链；`dispatch_chat` 的 spawn 包装补发非成功终态（`report_terminal`）。`chat_send` 的通知泵消费通知：落 `event` 行 + 触发汇报回合（回合失败确定性回落为汇报原文直达）。
-- **对话 feed**：`chat_messages` 表 v25（`DATA_MODEL.md` §3）；`chat_send` 把响应等待上限压在 8s（壳 IPC 读超时 10s），超时回复走 feed；serve 路径的 `LoopEvent` 落库口径（工具步骤 / 消息预览）提成 `Runtime::record_loop_event`，`continue_task` 的计数闭包同样接上——修掉了「续跑轮次不落 `task_events`」的旧缺口，前台的后台状态摘要（最近事件投影）依赖它。
+- **前台是事件驱动的短回合**（不是常驻循环），触发只剩用户消息一种（`ChatTurnRequest`；ADR-0033 的汇报回合 / Tick 回合已删）。每回合 = 每 bot 一把 `tokio::sync::Mutex` 串行 + 上下文（最近 40 条 `chat_messages` + Soul + 后台状态摘要）跑一轮 `run_continue`。**对前台永远 Steering**：新的用户消息 `replace_turn_token` 取消该 bot 在途回合后带全量历史重跑。
+- **`task_send` 工具**（`tools/chat_control.rs`）：`{message, task_id?}`——无 id 新建任务开跑（标题兜底 `bot:<id>:` 前缀）、running 注入 steering、queued/忙排队、闸门态拒绝、终态报错改新建。`agent_cancel` 保留（参数化 `task_id`）。两者是 **chat 级工具**：不钉任务行，包 `ChatToolRunner` 走 `Executor::execute_chat_tool`（校验 → 策略 R1 下限 → 幂等 → 审计，审计落 `chat:<bot>` 伪 id；无审批分叉，策略不放行即拒）。`tool_action` 映射 `task_send`→`task.dispatch`、`agent_cancel`→`task.cancel`（漏映射 = 停审批风暴）。
+- **真 steering 通道不变**（`loop/` 零改动）：`register_signal` 时同步开 `ChatHub::steer_senders`（收端进 `RunConfig.steer` / `ContinueConfig.steer`，`run_agent` 的注入泵喂 `Agent::steer()`；收尾关通道排空残留）。注入入口从 `promote_queued` 换成 `ChatHub::steer_send`（单条消息；通道不在返回 false，调用方回落排队——绝不丢消息）。Queue（`pending_messages`）语义不变：忙碌时排队、当前轮结束串行消化。
+- **后台产出懒投递**：任务终态产出经 `chat::record_bot_event` 落 `chat_messages` event 行（`[后台完成/失败/超时/取消/中断/拒绝 task=…]` + 正文），**不触发前台回合**——用户下次开口经 `build_history`（event 行以 user 形态回喂）自然带上；只服务 `bot:` 前缀任务。`REPORT_ADDENDUM` / `{{report}}` / 每轮 `ChatNotice::Round` / Tick / 汇报 fallback 全部删除；`run_task` / `continue_task` 不再收 `round_tx`。
+- **派发边界**：生产聊天路径不自动派发；确定性直派（`dispatch_chat` + `classify_message`）只剩两个调用方——iOS `/v1/task/chat`（行为不变）与 `--offline` faux 冒烟。离线运行跳过任务命名（`summarize_title` offline 短路，避免解析真模型摸 Keychain）。A2UI 流式照旧（帧由前台回合写），回执 owner 生产绑 `chat:<bot>` 伪任务（`a2ui_start_stream` 放行该前缀）、离线直派绑真任务；`chat_send` 响应的 `task` 仅直派时非空。
+- **对话 feed**：`chat_messages` 表 v25（`DATA_MODEL.md` §3）；`chat_send` 把响应等待上限压在 8s（壳 IPC 读超时 10s），超时回复走 feed。
 
 ---
 

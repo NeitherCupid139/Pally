@@ -1,9 +1,12 @@
 # ADR-0033：主 Bot 由前台 Chat Agent 与后台 Agentic Agent 协作
 
+> **被 ADR-0040 取代**（单前台 Agent + `task_send` 派发工具；每轮汇报 / 自动派发 /
+> Tick 回合均已删除）。本文保留当时的决策与理由；现行结构见 ADR-0040。
+
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | ADR-0033 |
-| 状态 | 已采纳 |
+| 状态 | 已被 ADR-0040 取代 |
 | 负责 | 双 Agent 的职责、对话回合、后台汇报、Queue/Steering 模式及 chat feed 契约 |
 | 不负责 | 任务状态机与审批、`rpi` 隔离边界、Session JSONL 格式和各宿主桥传输实现 |
 | 上游 | `PRD.md` §4.1–§4.2；ADR-0002、ADR-0006、ADR-0022 |

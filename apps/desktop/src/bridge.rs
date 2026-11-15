@@ -116,14 +116,23 @@ impl NativeComponent for PallyBridge {
 
     fn command(&mut self, name: &str, args: &serde_json::Value) {
         match name {
-            "collaboration.groups.list" | "collaboration.groups.create" | "collaboration.groups.get"
-            | "collaboration.groups.messages.list" | "collaboration.groups.messages.send"
-            | "collaboration.assignments.list" | "collaboration.assignments.create"
-            | "collaboration.assignments.accept" | "collaboration.assignments.decline"
-            | "collaboration.assignments.cancel" | "collaboration.assignments.delegate"
-            | "collaboration.context.preview" | "collaboration.events.list" => {
-                let method=name.to_string(); let args=args.clone(); let ctx=self.ctx.clone();
-                std::thread::spawn(move || collaboration_request(ctx,&method,&args));
+            "collaboration.groups.list"
+            | "collaboration.groups.create"
+            | "collaboration.groups.get"
+            | "collaboration.groups.messages.list"
+            | "collaboration.groups.messages.send"
+            | "collaboration.assignments.list"
+            | "collaboration.assignments.create"
+            | "collaboration.assignments.accept"
+            | "collaboration.assignments.decline"
+            | "collaboration.assignments.cancel"
+            | "collaboration.assignments.delegate"
+            | "collaboration.context.preview"
+            | "collaboration.events.list" => {
+                let method = name.to_string();
+                let args = args.clone();
+                let ctx = self.ctx.clone();
+                std::thread::spawn(move || collaboration_request(ctx, &method, &args));
             }
             "connectorConnect" | "connectorDisconnect" => {
                 let path = if name == "connectorConnect" {
@@ -233,90 +242,47 @@ impl NativeComponent for PallyBridge {
                 });
             }
             "createTask" => {
-                let Some(prompt) = args["prompt"].as_str().map(str::to_string) else {
+                let Some(chat_args) = ChatSendArgs::parse(args) else {
                     return;
                 };
-                if prompt.trim().is_empty() {
-                    return;
-                }
-                let bot_id = args["botId"].as_str().map(str::to_string);
                 let mode = args["mode"].as_str().unwrap_or("queue").to_string();
-                // 该助理绑定的模型 Profile（缺省 None = 全局默认）。只透传，
-                // 钉扎与解析都在 CLI 侧（铁律 1）。
-                let model_profile = args["modelProfile"].as_str().map(str::to_string);
-                // 稳定幂等键：同一（bot, prompt, mode）重试必须复用，
-                // 否则网络抖动会建出两个任务（AGENTS.md §3 幂等纪律）。
-                let idempotency_key = format!(
-                    "bridge-chat:{:x}",
-                    stable_hash(&format!(
-                        "{}:{}:{}",
-                        bot_id.as_deref().unwrap_or(""),
-                        prompt,
-                        mode
-                    ))
-                );
+                let idempotency_key = chat_args.idempotency_key(&mode);
+                // 无 bot 时 task.chat 的摘要名落 prompt 原文（与 chat.send 的
+                // 「交 CLI 起名」语义不同）。
+                let title = Some(match &chat_args.bot_id {
+                    Some(bid) if mode == "steer" => {
+                        format!("bot:{bid}:[steer]:{}", chat_args.prompt)
+                    }
+                    Some(bid) => format!("bot:{bid}:{}", chat_args.prompt),
+                    None => chat_args.prompt.clone(),
+                });
                 // 阻塞 IPC 不进主线程。
                 std::thread::spawn(move || {
                     let Ok(ep) = ipc::Endpoint::discover() else {
                         eprintln!("pally: CLI 未运行（先 `pally serve`），消息未发送");
                         return;
                     };
-                    let title = match &bot_id {
-                        Some(bid) => {
-                            if mode == "steer" {
-                                format!("bot:{}:[steer]:{}", bid, prompt)
-                            } else {
-                                format!("bot:{}:{}", bid, prompt)
-                            }
-                        }
-                        None => prompt.clone(),
-                    };
                     // `task.chat`：CLI 自己判定并入当前任务还是开新任务，
                     // 并给新任务起摘要名。壳不做业务判定（铁律 1）。
-                    let body = json!({
-                        "schema_version": 2,
-                        "idempotency_key": idempotency_key,
-                        "client": "desktop-bridge",
-                        "prompt": prompt,
-                        "bot_id": bot_id,
-                        "title": title,
-                        "mode": mode,
-                        "model_profile": model_profile,
-                    });
+                    let mut body = chat_args.chat_body(title.as_ref(), &idempotency_key);
+                    body["mode"] = json!(mode);
                     if let Err(e) = ipc::request(&ep, "POST", "/v1/task/chat", Some(&body), false) {
                         eprintln!("pally: 发消息失败：{e}");
                     }
                 });
             }
             "chatSend" => {
-                let Some(prompt) = args["prompt"].as_str().map(str::to_string) else {
+                let Some(chat_args) = ChatSendArgs::parse(args) else {
                     return;
                 };
-                if prompt.trim().is_empty() {
-                    return;
-                }
-                let bot_id = args["botId"].as_str().map(str::to_string);
-                let model_profile = args["modelProfile"].as_str().map(str::to_string);
-                let title = bot_id.as_ref().map(|bid| format!("bot:{bid}:{prompt}"));
-                let idempotency_key = format!(
-                    "bridge-chat:{:x}",
-                    stable_hash(&format!("{}:{}", bot_id.as_deref().unwrap_or(""), prompt))
-                );
+                let idempotency_key = chat_args.idempotency_key("");
                 let ctx = self.ctx.clone();
                 std::thread::spawn(move || {
                     let Ok(ep) = ipc::Endpoint::discover() else {
                         eprintln!("pally: CLI 未运行（先 `pally serve`），消息未发送");
                         return;
                     };
-                    let body = json!({
-                        "schema_version": 2,
-                        "idempotency_key": idempotency_key,
-                        "client": "desktop-bridge",
-                        "prompt": prompt,
-                        "bot_id": bot_id,
-                        "title": title,
-                        "model_profile": model_profile,
-                    });
+                    let body = chat_args.chat_body(chat_args.title().as_ref(), &idempotency_key);
                     match ipc::request_with_timeout(
                         &ep,
                         "POST",
@@ -346,21 +312,14 @@ impl NativeComponent for PallyBridge {
                     eprintln!("pally: 忽略无效 chatSendStream requestId：{error}");
                     return;
                 }
-                let Some(prompt) = args["prompt"].as_str().map(str::to_string) else {
+                let Some(chat_args) = ChatSendArgs::parse(args) else {
                     emit_chat_stream_start_failed(&self.ctx, &request_id);
                     return;
                 };
-                if prompt.trim().is_empty() {
-                    emit_chat_stream_start_failed(&self.ctx, &request_id);
-                    return;
-                }
-                let bot_id = args["botId"].as_str().map(str::to_string);
-                let model_profile = args["modelProfile"].as_str().map(str::to_string);
-                let title = bot_id.as_ref().map(|bid| format!("bot:{bid}:{prompt}"));
                 let ctx = self.ctx.clone();
                 let stop = Arc::clone(&self.stop);
                 std::thread::spawn(move || {
-                    run_chat_stream(ctx, stop, request_id, prompt, bot_id, model_profile, title);
+                    run_chat_stream(ctx, stop, request_id, chat_args);
                 });
             }
             "a2ui.renderer.event" => {
@@ -1142,6 +1101,10 @@ impl NativeComponent for PallyBridge {
                     "im.chats" => ("POST", "/v1/im/chats".into()),
                     "im.messages" => ("POST", "/v1/im/messages".into()),
                     "im.send" => ("POST", "/v1/im/send".into()),
+                    // 扫码一键创建飞书应用：注册轮询在 CLI 后台任务里，壳只转发。
+                    "im.scan.start" => ("POST", "/v1/im/scan/start".into()),
+                    "im.scan.poll" => ("POST", "/v1/im/scan/poll".into()),
+                    "im.scan.cancel" => ("POST", "/v1/im/scan/cancel".into()),
                     // 语音识别（ADR-0024）：provider 配置 + 密钥（Key 仍只进 CLI 的
                     // Keychain，本壳不落任何明文）。
                     "asr.status" => ("GET", "/v1/asr/status".into()),
@@ -1331,78 +1294,196 @@ impl NativeComponent for PallyBridge {
 
 // ---------- Collaboration typed host bridge ----------
 
-fn safe_collaboration_id(args:&serde_json::Value,key:&str)->Option<String>{
-    let value=args.get(key)?.as_str()?;
-    (!value.is_empty()&&value.len()<=128&&value.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-'||b==b'_')).then(||value.to_string())
+fn safe_collaboration_id(args: &serde_json::Value, key: &str) -> Option<String> {
+    let value = args.get(key)?.as_str()?;
+    (!value.is_empty()
+        && value.len() <= 128
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
+    .then(|| value.to_string())
 }
 
-fn copy_collaboration_fields(args:&serde_json::Value,keys:&[&str])->serde_json::Value{
-    let mut body=json!({"schema_version":3});
-    for key in keys { if let Some(value)=args.get(*key) { body[*key]=value.clone(); } }
+fn copy_collaboration_fields(args: &serde_json::Value, keys: &[&str]) -> serde_json::Value {
+    let mut body = json!({"schema_version":3});
+    for key in keys {
+        if let Some(value) = args.get(*key) {
+            body[*key] = value.clone();
+        }
+    }
     body
 }
 
-fn collaboration_route(method:&str,args:&serde_json::Value)->Option<(&'static str,String,Option<serde_json::Value>)>{
-    let group=safe_collaboration_id(args,"groupId");
-    let assignment=safe_collaboration_id(args,"assignmentId");
+fn collaboration_route(
+    method: &str,
+    args: &serde_json::Value,
+) -> Option<(&'static str, String, Option<serde_json::Value>)> {
+    let group = safe_collaboration_id(args, "groupId");
+    let assignment = safe_collaboration_id(args, "assignmentId");
     match method {
-        "collaboration.groups.list"=>Some(("GET","/v1/collaboration/groups".into(),None)),
-        "collaboration.groups.create"=>Some(("POST","/v1/collaboration/groups".into(),Some(copy_collaboration_fields(args,&["title","memberIds","idempotencyKey"])))),
-        "collaboration.groups.get"=>Some(("GET",format!("/v1/collaboration/groups/{}",group?),None)),
-        "collaboration.groups.messages.list"=>Some(("GET",format!("/v1/collaboration/groups/{}/messages",group?),None)),
-        "collaboration.groups.messages.send"=>Some(("POST",format!("/v1/collaboration/groups/{}/messages",group?),Some(copy_collaboration_fields(args,&["body","attachmentIds","idempotencyKey"])) )),
-        "collaboration.assignments.list"=>Some(("GET",format!("/v1/collaboration/groups/{}/tasks",group?),None)),
-        "collaboration.assignments.create"=>Some(("POST","/v1/collaboration/assignments".into(),Some(copy_collaboration_fields(args,&["groupId","title","recipientAgentId","previewId","idempotencyKey"])) )),
-        "collaboration.assignments.accept"|"collaboration.assignments.decline"=>{
-            let suffix=if method.ends_with("accept"){"accept"}else{"decline"};
-            Some(("POST",format!("/v1/collaboration/assignments/{}/{suffix}",assignment?),Some(copy_collaboration_fields(args,&["idempotencyKey"]))))
+        "collaboration.groups.list" => Some(("GET", "/v1/collaboration/groups".into(), None)),
+        "collaboration.groups.create" => Some((
+            "POST",
+            "/v1/collaboration/groups".into(),
+            Some(copy_collaboration_fields(
+                args,
+                &["title", "memberIds", "idempotencyKey"],
+            )),
+        )),
+        "collaboration.groups.get" => {
+            Some(("GET", format!("/v1/collaboration/groups/{}", group?), None))
         }
-        "collaboration.assignments.delegate"=>Some(("POST",format!("/v1/collaboration/assignments/{}/delegate",assignment?),Some(copy_collaboration_fields(args,&["groupId","title","recipientAgentId","previewId","idempotencyKey"])) )),
-        "collaboration.assignments.cancel"=>Some(("POST",format!("/v1/collaboration/assignments/{}/cancel",assignment?),Some(copy_collaboration_fields(args,&["groupId","idempotencyKey"])) )),
-        "collaboration.context.preview"=>Some(("POST","/v1/collaboration/context/preview".into(),Some(copy_collaboration_fields(args,&["groupId","recipientAgentId","messageIds","attachmentIds","requestedActions"])) )),
-        "collaboration.events.list"=>{
-            let after=args.get("after").and_then(serde_json::Value::as_i64).unwrap_or(0).max(0);
-            let limit=args.get("limit").and_then(serde_json::Value::as_i64).unwrap_or(100).clamp(1,200);
-            let mut path=format!("/v1/collaboration/events?after={after}&limit={limit}");
-            if let Some(id)=group { path.push_str("&group_id="); path.push_str(&id); }
-            Some(("GET",path,None))
+        "collaboration.groups.messages.list" => Some((
+            "GET",
+            format!("/v1/collaboration/groups/{}/messages", group?),
+            None,
+        )),
+        "collaboration.groups.messages.send" => Some((
+            "POST",
+            format!("/v1/collaboration/groups/{}/messages", group?),
+            Some(copy_collaboration_fields(
+                args,
+                &["body", "attachmentIds", "idempotencyKey"],
+            )),
+        )),
+        "collaboration.assignments.list" => Some((
+            "GET",
+            format!("/v1/collaboration/groups/{}/tasks", group?),
+            None,
+        )),
+        "collaboration.assignments.create" => Some((
+            "POST",
+            "/v1/collaboration/assignments".into(),
+            Some(copy_collaboration_fields(
+                args,
+                &[
+                    "groupId",
+                    "title",
+                    "recipientAgentId",
+                    "previewId",
+                    "idempotencyKey",
+                ],
+            )),
+        )),
+        "collaboration.assignments.accept" | "collaboration.assignments.decline" => {
+            let suffix = if method.ends_with("accept") {
+                "accept"
+            } else {
+                "decline"
+            };
+            Some((
+                "POST",
+                format!("/v1/collaboration/assignments/{}/{suffix}", assignment?),
+                Some(copy_collaboration_fields(args, &["idempotencyKey"])),
+            ))
         }
-        _=>None,
+        "collaboration.assignments.delegate" => Some((
+            "POST",
+            format!("/v1/collaboration/assignments/{}/delegate", assignment?),
+            Some(copy_collaboration_fields(
+                args,
+                &[
+                    "groupId",
+                    "title",
+                    "recipientAgentId",
+                    "previewId",
+                    "idempotencyKey",
+                ],
+            )),
+        )),
+        "collaboration.assignments.cancel" => Some((
+            "POST",
+            format!("/v1/collaboration/assignments/{}/cancel", assignment?),
+            Some(copy_collaboration_fields(
+                args,
+                &["groupId", "idempotencyKey"],
+            )),
+        )),
+        "collaboration.context.preview" => Some((
+            "POST",
+            "/v1/collaboration/context/preview".into(),
+            Some(copy_collaboration_fields(
+                args,
+                &[
+                    "groupId",
+                    "recipientAgentId",
+                    "messageIds",
+                    "attachmentIds",
+                    "requestedActions",
+                ],
+            )),
+        )),
+        "collaboration.events.list" => {
+            let after = args
+                .get("after")
+                .and_then(serde_json::Value::as_i64)
+                .unwrap_or(0)
+                .max(0);
+            let limit = args
+                .get("limit")
+                .and_then(serde_json::Value::as_i64)
+                .unwrap_or(100)
+                .clamp(1, 200);
+            let mut path = format!("/v1/collaboration/events?after={after}&limit={limit}");
+            if let Some(id) = group {
+                path.push_str("&group_id=");
+                path.push_str(&id);
+            }
+            Some(("GET", path, None))
+        }
+        _ => None,
     }
 }
 
-fn collaboration_error_fields(error:&str)->(String,bool,String){
-    if let Some(raw)=error.strip_prefix("PALLY_COLLAB_API_ERROR:") {
-        let api_error:serde_json::Value=serde_json::from_str(raw).unwrap_or(serde_json::Value::Null);
+fn collaboration_error_fields(error: &str) -> (String, bool, String) {
+    if let Some(raw) = error.strip_prefix("PALLY_COLLAB_API_ERROR:") {
+        let api_error: serde_json::Value =
+            serde_json::from_str(raw).unwrap_or(serde_json::Value::Null);
         return (
             api_error["code"].as_str().unwrap_or("internal").to_string(),
             api_error["retryable"].as_bool().unwrap_or(false),
-            api_error["message"].as_str().unwrap_or("协作请求被拒绝").to_string(),
+            api_error["message"]
+                .as_str()
+                .unwrap_or("协作请求被拒绝")
+                .to_string(),
         );
     }
-    ("network_failure".into(),true,error.to_string())
+    ("network_failure".into(), true, error.to_string())
 }
 
-fn collaboration_request(ctx:ComponentContext,method:&str,args:&serde_json::Value){
-    let request_id=args.get("requestId").and_then(serde_json::Value::as_str).unwrap_or("").to_string();
-    let Some((verb,path,body))=collaboration_route(method,args) else {
-        let payload=json!({"requestId":request_id,"method":method,"ok":false,"code":"invalid_method","retryable":false,"error":"invalid collaboration method or ID"});
-        ctx.emit("collaborationResult",serde_json::Value::String(payload.to_string()));
+fn collaboration_request(ctx: ComponentContext, method: &str, args: &serde_json::Value) {
+    let request_id = args
+        .get("requestId")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let Some((verb, path, body)) = collaboration_route(method, args) else {
+        let payload = json!({"requestId":request_id,"method":method,"ok":false,"code":"invalid_method","retryable":false,"error":"invalid collaboration method or ID"});
+        ctx.emit(
+            "collaborationResult",
+            serde_json::Value::String(payload.to_string()),
+        );
         return;
     };
-    let response:Result<serde_json::Value,String>=(|| {
-        let ep=ipc::Endpoint::discover().map_err(|e|e.to_string())?;
-        let result=ipc::request(&ep,verb,&path,body.as_ref(),true)?;
-        Ok(result.get("data").cloned().unwrap_or(serde_json::Value::Null))
+    let response: Result<serde_json::Value, String> = (|| {
+        let ep = ipc::Endpoint::discover().map_err(|e| e.to_string())?;
+        let result = ipc::request(&ep, verb, &path, body.as_ref(), true)?;
+        Ok(result
+            .get("data")
+            .cloned()
+            .unwrap_or(serde_json::Value::Null))
     })();
-    let payload=match response {
-        Ok(data)=>json!({"requestId":request_id,"method":method,"ok":true,"data":data}),
-        Err(error)=>{
-            let (code,retryable,message)=collaboration_error_fields(&error);
+    let payload = match response {
+        Ok(data) => json!({"requestId":request_id,"method":method,"ok":true,"data":data}),
+        Err(error) => {
+            let (code, retryable, message) = collaboration_error_fields(&error);
             json!({"requestId":request_id,"method":method,"ok":false,"code":code,"retryable":retryable,"error":message})
         }
     };
-    ctx.emit("collaborationResult",serde_json::Value::String(payload.to_string()));
+    ctx.emit(
+        "collaborationResult",
+        serde_json::Value::String(payload.to_string()),
+    );
 }
 
 #[cfg(test)]
@@ -1412,30 +1493,43 @@ mod collaboration_error_tests {
     #[test]
     fn only_transport_failure_is_retryable() {
         let stale=collaboration_error_fields("PALLY_COLLAB_API_ERROR:{\"code\":\"preview_stale\",\"message\":\"重新预览\",\"retryable\":false}");
-        assert_eq!(stale,("preview_stale".into(),false,"重新预览".into()));
-        let network=collaboration_error_fields("响应读取超时");
-        assert_eq!(network,("network_failure".into(),true,"响应读取超时".into()));
+        assert_eq!(stale, ("preview_stale".into(), false, "重新预览".into()));
+        let network = collaboration_error_fields("响应读取超时");
+        assert_eq!(
+            network,
+            ("network_failure".into(), true, "响应读取超时".into())
+        );
     }
 }
 
-fn spawn_collaboration_poll(ctx:ComponentContext,stop:Arc<AtomicBool>){
-    std::thread::spawn(move||{
-        let mut cursor=0i64;
-        let mut ep_cache:Option<(std::time::SystemTime,ipc::Endpoint)>=None;
-        while !stop.load(Ordering::Relaxed){
-            let mtime=mtime_of_ipc_json();
-            let cached=ep_cache.take();
-            let ep=match(cached,mtime){(Some((t,ep)),Some(now))if t==now=>Some(ep),_=>ipc::Endpoint::discover().ok()};
-            if let Some(ep)=ep{
-                if let Some(t)=mtime{ep_cache=Some((t,ep.clone()));}
-                let path=format!("/v1/collaboration/events?after={cursor}&limit=100");
-                if let Ok(resp)=ipc::request(&ep,"GET",&path,None,true){
-                    if let Some(events)=resp["data"].as_array(){
-                        for event in events{
-                            let sequence=event["sequence"].as_i64().unwrap_or(cursor);
-                            if sequence<=cursor{continue;}
-                            ctx.emit("collaborationEvent",serde_json::Value::String(event.to_string()));
-                            cursor=sequence;
+fn spawn_collaboration_poll(ctx: ComponentContext, stop: Arc<AtomicBool>) {
+    std::thread::spawn(move || {
+        let mut cursor = 0i64;
+        let mut ep_cache: Option<(std::time::SystemTime, ipc::Endpoint)> = None;
+        while !stop.load(Ordering::Relaxed) {
+            let mtime = mtime_of_ipc_json();
+            let cached = ep_cache.take();
+            let ep = match (cached, mtime) {
+                (Some((t, ep)), Some(now)) if t == now => Some(ep),
+                _ => ipc::Endpoint::discover().ok(),
+            };
+            if let Some(ep) = ep {
+                if let Some(t) = mtime {
+                    ep_cache = Some((t, ep.clone()));
+                }
+                let path = format!("/v1/collaboration/events?after={cursor}&limit=100");
+                if let Ok(resp) = ipc::request(&ep, "GET", &path, None, true) {
+                    if let Some(events) = resp["data"].as_array() {
+                        for event in events {
+                            let sequence = event["sequence"].as_i64().unwrap_or(cursor);
+                            if sequence <= cursor {
+                                continue;
+                            }
+                            ctx.emit(
+                                "collaborationEvent",
+                                serde_json::Value::String(event.to_string()),
+                            );
+                            cursor = sequence;
                         }
                     }
                 }
@@ -1900,26 +1994,89 @@ fn chat_stream_started_payload(receipt: &serde_json::Value) -> Option<serde_json
     Some(json!({ "requestId": request_id, "receipt": receipt }))
 }
 
+/// createTask / chatSend / chatSendStream 三个命令共用的聊天入参：字段提取
+/// 与请求体口径只在这一处维护。两种契约形状由 `chat_body`（扁平，`/v1/task/chat`
+/// 与 `/v1/chat/send`）与 `stream_body`（信封，`/v1/chat/send/stream` 的
+/// ChatSendStreamRequest 带 deny_unknown_fields）分开表达。
+struct ChatSendArgs {
+    prompt: String,
+    bot_id: Option<String>,
+    model_profile: Option<String>,
+}
+
+impl ChatSendArgs {
+    /// prompt 必填且非空；其余字段缺省。返回 None 时调用方按各自路径回错。
+    fn parse(args: &serde_json::Value) -> Option<Self> {
+        let prompt = args["prompt"].as_str().map(str::to_string)?;
+        if prompt.trim().is_empty() {
+            return None;
+        }
+        Some(Self {
+            prompt,
+            bot_id: args["botId"].as_str().map(str::to_string),
+            model_profile: args["modelProfile"].as_str().map(str::to_string),
+        })
+    }
+
+    /// 任务摘要名（`bot:` 前缀归属）。无 bot 时由调用方按各端点语义兜底：
+    /// task.chat 落 prompt 原文、chat.send 交 CLI 起名。
+    fn title(&self) -> Option<String> {
+        self.bot_id
+            .as_ref()
+            .map(|bid| format!("bot:{bid}:{}", self.prompt))
+    }
+
+    /// 幂等键：同一 (bot, prompt[, mode]) 的重试必须复用（AGENTS.md §3）。
+    fn idempotency_key(&self, mode: &str) -> String {
+        format!(
+            "bridge-chat:{:x}",
+            stable_hash(&format!(
+                "{}:{}:{}",
+                self.bot_id.as_deref().unwrap_or(""),
+                self.prompt,
+                mode
+            ))
+        )
+    }
+
+    /// 扁平契约体（两端口径一致；task.chat 的 mode 由调用方补一行）。
+    fn chat_body(&self, title: Option<&String>, idempotency_key: &str) -> serde_json::Value {
+        json!({
+            "schema_version": 2,
+            "idempotency_key": idempotency_key,
+            "client": "desktop-bridge",
+            "prompt": self.prompt,
+            "bot_id": self.bot_id,
+            "title": title,
+            "model_profile": self.model_profile,
+        })
+    }
+
+    /// 信封契约体（ADR-0040）：外层只许 requestId / chat。
+    fn stream_body(&self, request_id: &str) -> serde_json::Value {
+        json!({
+            "requestId": request_id,
+            "chat": {
+                "schema_version": 2,
+                "client": "desktop-bridge",
+                "prompt": self.prompt,
+                "bot_id": self.bot_id,
+                "title": self.title(),
+                "model_profile": self.model_profile,
+            },
+        })
+    }
+}
+
 fn run_chat_stream(
     ctx: ComponentContext,
     stop: Arc<AtomicBool>,
     request_id: String,
-    prompt: String,
-    bot_id: Option<String>,
-    model_profile: Option<String>,
-    title: Option<String>,
+    args: ChatSendArgs,
 ) {
     let started = (|| -> Result<_, String> {
         let ep = ipc::Endpoint::discover()?;
-        let body = json!({
-            "schema_version": 2,
-            "requestId": request_id,
-            "client": "desktop-bridge",
-            "prompt": prompt,
-            "bot_id": bot_id,
-            "title": title,
-            "model_profile": model_profile,
-        });
+        let body = args.stream_body(&request_id);
         let response = ipc::request_with_timeout(
             &ep,
             "POST",

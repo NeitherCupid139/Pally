@@ -42,10 +42,19 @@ pub struct A2uiStreamBatch {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum A2uiStartRequestState {
-    New { stream_id: String },
-    Processing { stream_id: Option<String> },
-    Complete { stream_id: String, receipt_json: String },
-    Failed { error_code: String },
+    New {
+        stream_id: String,
+    },
+    Processing {
+        stream_id: Option<String>,
+    },
+    Complete {
+        stream_id: String,
+        receipt_json: String,
+    },
+    Failed {
+        error_code: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -110,7 +119,8 @@ pub struct A2uiFrameMutation {
 }
 
 impl Store {
-    /// Persist one stream under the actual dispatched Task.id. Its A2UI sessionId
+    /// Persist one stream under the actual dispatched Task.id (or the `chat:<bot>`
+    /// pseudo owner for front-chat streams, ADR-0040). Its A2UI sessionId
     /// is the same server-owned task ID, never a caller-generated identifier.
     pub fn a2ui_start_stream(
         &self,
@@ -132,11 +142,15 @@ impl Store {
             if stored_task_id.as_deref().is_some_and(|owner| owner != task_id) {
                 return Err(Error::store("A2UI user row 已绑定到其他 task"));
             }
-            let task_exists: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1)",
-                params![task_id],
-                |row| row.get(0),
-            )?;
+            // `chat:<bot>` 伪 owner 合法（ADR-0040）：单前台 Agent 模式里，流式
+            // 回执绑前台对话回合本身（帧由 chat_turn 写），owner 用 bot 级伪 id，
+            // 唯一且持久；其余 id 必须是真实任务行。
+            let task_exists: bool = task_id.starts_with("chat:")
+                || tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1)",
+                    params![task_id],
+                    |row| row.get(0),
+                )?;
             if !task_exists {
                 return Err(Error::store("A2UI task owner 不存在"));
             }
@@ -221,7 +235,10 @@ impl Store {
                 params![record.source_message_seq],
                 |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )?;
-            if bot_id != record.bot_id || role != "assistant" || row_task_id.as_deref() != Some(record.task_id.as_str()) {
+            if bot_id != record.bot_id
+                || role != "assistant"
+                || row_task_id.as_deref() != Some(record.task_id.as_str())
+            {
                 return Err(Error::store("A2UI source assistant row owner 不匹配"));
             }
             let (session_task_id, session_bot_id): (String, String) = conn.query_row(
@@ -351,11 +368,7 @@ impl Store {
         })
     }
 
-    pub fn a2ui_append_visible_text(
-        &self,
-        stream_id: &str,
-        text: &str,
-    ) -> Result<()> {
+    pub fn a2ui_append_visible_text(&self, stream_id: &str, text: &str) -> Result<()> {
         let record = self.a2ui_stream_record(stream_id)?;
         self.with(|conn| {
             conn.execute(
@@ -377,7 +390,11 @@ impl Store {
         })
     }
 
-    pub fn a2ui_surface(&self, session_id: &str, surface_id: &str) -> Result<Option<A2uiSurfaceState>> {
+    pub fn a2ui_surface(
+        &self,
+        session_id: &str,
+        surface_id: &str,
+    ) -> Result<Option<A2uiSurfaceState>> {
         self.with(|conn| {
             conn.query_row(
                 "SELECT session_id,task_id,bot_id,surface_id,source_message_id,stream_id,catalog_id,send_data_model,components_json,data_model_json FROM a2ui_surfaces WHERE session_id=?1 AND surface_id=?2",
@@ -529,18 +546,10 @@ fn surface_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<A2uiSurfaceStat
     let components_json: String = row.get(8)?;
     let data_model_json: String = row.get(9)?;
     let components = serde_json::from_str(&components_json).map_err(|error| {
-        rusqlite::Error::FromSqlConversionFailure(
-            8,
-            rusqlite::types::Type::Text,
-            Box::new(error),
-        )
+        rusqlite::Error::FromSqlConversionFailure(8, rusqlite::types::Type::Text, Box::new(error))
     })?;
     let data_model = serde_json::from_str(&data_model_json).map_err(|error| {
-        rusqlite::Error::FromSqlConversionFailure(
-            9,
-            rusqlite::types::Type::Text,
-            Box::new(error),
-        )
+        rusqlite::Error::FromSqlConversionFailure(9, rusqlite::types::Type::Text, Box::new(error))
     })?;
     Ok(A2uiSurfaceState {
         session_id: row.get(0)?,
@@ -600,7 +609,9 @@ fn apply_surface_mutation(
                 params![surface.session_id, surface.surface_id, surface.task_id, surface.bot_id, surface.source_message_seq, surface.catalog_id, surface.send_data_model as i64, components_json, data_model_json, now_ms, surface.stream_id],
             )?;
             if changed != 1 {
-                return Err(Error::store("A2UI updateSurface owner 不匹配或 surface 不存在"));
+                return Err(Error::store(
+                    "A2UI updateSurface owner 不匹配或 surface 不存在",
+                ));
             }
         }
         A2uiSurfaceWrite::Delete(surface_id) => {
@@ -620,10 +631,7 @@ fn apply_surface_mutation(
     Ok(())
 }
 
-fn validate_surface_owner(
-    record: &A2uiStreamRecord,
-    surface: &A2uiSurfaceState,
-) -> Result<()> {
+fn validate_surface_owner(record: &A2uiStreamRecord, surface: &A2uiSurfaceState) -> Result<()> {
     if surface.session_id != record.session_id
         || surface.task_id != record.task_id
         || surface.bot_id != record.bot_id
@@ -666,9 +674,13 @@ impl Store {
     ) -> Result<A2uiStartRequestState> {
         self.with_mut(|conn| {
             let tx = conn.transaction()?;
+            // stream_id 必须先写 NULL：表带 `REFERENCES a2ui_streams(stream_id)`，
+            // 而此刻流还没建（finish 才落流并回填真实 stream_id）；带值写入会被
+            // `PRAGMA foreign_keys=ON` 以 FOREIGN KEY constraint failed 拒掉。
+            // 占坑的 proposed_stream_id 只经返回值交给调用方。
             let inserted = tx.execute(
-                "INSERT OR IGNORE INTO a2ui_start_requests(bot_id,request_id,request_hash,stream_id,status,created_at,updated_at) VALUES(?1,?2,?3,?4,'processing',?5,?5)",
-                params![bot_id, request_id, request_hash, proposed_stream_id, now_ms],
+                "INSERT OR IGNORE INTO a2ui_start_requests(bot_id,request_id,request_hash,stream_id,status,created_at,updated_at) VALUES(?1,?2,?3,NULL,'processing',?4,?4)",
+                params![bot_id, request_id, request_hash, now_ms],
             )?;
             let (stored_hash, stream_id, status, receipt, error_code): (
                 String,

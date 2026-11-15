@@ -8,9 +8,9 @@
 //! - 这里**不做业务决策**：只做鉴权与转发，把请求交给 `runtime::*`
 //!   （限额在中转层 `apps/server`，本地无此需要）。
 
+use std::convert::Infallible;
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::convert::Infallible;
 
 use async_trait::async_trait;
 use axum::extract::{FromRequestParts, Path, Query, State};
@@ -371,6 +371,9 @@ impl Server {
             .route("/v1/im/chats", post(im_chats))
             .route("/v1/im/messages", post(im_messages))
             .route("/v1/im/send", post(im_send))
+            .route("/v1/im/scan/start", post(im_scan_start))
+            .route("/v1/im/scan/poll", post(im_scan_poll))
+            .route("/v1/im/scan/cancel", post(im_scan_cancel))
             .route("/v1/project/list", get(project_list))
             .route("/v1/project/show", get(project_show))
             .route("/v1/project/board", get(project_board))
@@ -457,10 +460,16 @@ fn not_found(msg: &str) -> ApiErr {
     err_json(StatusCode::NOT_FOUND, "not_found", msg)
 }
 
-fn collaboration_owner() -> &'static str { crate::collaboration::LOCAL_OWNER_ID }
+fn collaboration_owner() -> &'static str {
+    crate::collaboration::LOCAL_OWNER_ID
+}
 
 fn collab_bad_request(message: &str) -> ApiErr {
-    err_json(StatusCode::BAD_REQUEST, "invalid_collaboration_request", message)
+    err_json(
+        StatusCode::BAD_REQUEST,
+        "invalid_collaboration_request",
+        message,
+    )
 }
 
 fn collab_store_error(message: &str) -> ApiErr {
@@ -470,14 +479,17 @@ fn collab_store_error(message: &str) -> ApiErr {
         not_found(message)
     } else if message.contains("无权") {
         err_json(StatusCode::FORBIDDEN, "forbidden", message)
-    } else if message.contains("重复") || message.contains("不可") || message.contains("超限") {
+    } else if message.contains("重复") || message.contains("不可") || message.contains("超限")
+    {
         err_json(StatusCode::CONFLICT, "conflict", message)
     } else {
         collab_bad_request(message)
     }
 }
 
-fn collab_result<T: Serialize>(value: crate::error::Result<T>) -> Result<Json<serde_json::Value>, ApiErr> {
+fn collab_result<T: Serialize>(
+    value: crate::error::Result<T>,
+) -> Result<Json<serde_json::Value>, ApiErr> {
     match value {
         Ok(value) => api_ok(value),
         Err(crate::error::Error::Store(message)) => Err(collab_store_error(&message)),
@@ -486,21 +498,37 @@ fn collab_result<T: Serialize>(value: crate::error::Result<T>) -> Result<Json<se
 }
 
 fn collab_check_v3(body: &serde_json::Value) -> Result<(), ApiErr> {
-    match body.get("schema_version").and_then(serde_json::Value::as_u64) {
+    match body
+        .get("schema_version")
+        .and_then(serde_json::Value::as_u64)
+    {
         Some(version) if version == CONTRACT_VERSION as u64 => Ok(()),
         _ => Err(collab_bad_request("schema_version 必须为 3")),
     }
 }
 
 fn required_string<'a>(body: &'a serde_json::Value, key: &str) -> Result<&'a str, ApiErr> {
-    body.get(key).and_then(serde_json::Value::as_str).filter(|s| !s.trim().is_empty())
+    body.get(key)
+        .and_then(serde_json::Value::as_str)
+        .filter(|s| !s.trim().is_empty())
         .ok_or_else(|| collab_bad_request(&format!("缺少字段 {key}")))
 }
 
 fn string_array(body: &serde_json::Value, key: &str) -> Result<Vec<String>, ApiErr> {
-    let Some(values) = body.get(key) else { return Ok(Vec::new()); };
-    let Some(values) = values.as_array() else { return Err(collab_bad_request(&format!("字段 {key} 必须是数组"))); };
-    values.iter().map(|v| v.as_str().map(str::to_string).ok_or_else(|| collab_bad_request(&format!("字段 {key} 包含非字符串值")))).collect()
+    let Some(values) = body.get(key) else {
+        return Ok(Vec::new());
+    };
+    let Some(values) = values.as_array() else {
+        return Err(collab_bad_request(&format!("字段 {key} 必须是数组")));
+    };
+    values
+        .iter()
+        .map(|v| {
+            v.as_str()
+                .map(str::to_string)
+                .ok_or_else(|| collab_bad_request(&format!("字段 {key} 包含非字符串值")))
+        })
+        .collect()
 }
 
 async fn collab_assistants(State(st): State<Arc<ApiState>>, _auth: Authed) -> ApiResult {
@@ -509,50 +537,146 @@ async fn collab_assistants(State(st): State<Arc<ApiState>>, _auth: Authed) -> Ap
 
 async fn collab_groups_list(State(st): State<Arc<ApiState>>, _auth: Authed) -> ApiResult {
     let owner = collaboration_owner();
-    let groups = st.runtime.collaboration.list_groups(owner).map_err(|e| collab_result::<Value>(Err(e)).unwrap_err())?;
-    let assistants = st.runtime.collaboration.assistants().map_err(|e| collab_result::<Value>(Err(e)).unwrap_err())?;
+    let groups = st
+        .runtime
+        .collaboration
+        .list_groups(owner)
+        .map_err(|e| collab_result::<Value>(Err(e)).unwrap_err())?;
+    let assistants = st
+        .runtime
+        .collaboration
+        .assistants()
+        .map_err(|e| collab_result::<Value>(Err(e)).unwrap_err())?;
     api_ok(serde_json::json!({"groups":groups,"assistants":assistants,"currentUserId":owner}))
 }
 
-async fn collab_groups_create(State(st): State<Arc<ApiState>>, _auth: Authed, Json(body): Json<serde_json::Value>) -> ApiResult {
+async fn collab_groups_create(
+    State(st): State<Arc<ApiState>>,
+    _auth: Authed,
+    Json(body): Json<serde_json::Value>,
+) -> ApiResult {
     collab_check_v3(&body)?;
-    let title = required_string(&body,"title")?;
-    let key = required_string(&body,"idempotencyKey")?;
-    let members = string_array(&body,"memberIds")?;
-    collab_result(st.runtime.collaboration.create_group(collaboration_owner(),title,&members,key))
+    let title = required_string(&body, "title")?;
+    let key = required_string(&body, "idempotencyKey")?;
+    let members = string_array(&body, "memberIds")?;
+    collab_result(st.runtime.collaboration.create_group(
+        collaboration_owner(),
+        title,
+        &members,
+        key,
+    ))
 }
 
-async fn collab_group_get(State(st): State<Arc<ApiState>>, _auth: Authed, Path(group_id): Path<String>) -> ApiResult {
-    let value=st.runtime.collaboration.get_group(collaboration_owner(),&group_id).map_err(|e| collab_result::<Value>(Err(e)).unwrap_err())?;
-    if value.is_null(){return Err(not_found("群组不存在"));} api_ok(value)
+async fn collab_group_get(
+    State(st): State<Arc<ApiState>>,
+    _auth: Authed,
+    Path(group_id): Path<String>,
+) -> ApiResult {
+    let value = st
+        .runtime
+        .collaboration
+        .get_group(collaboration_owner(), &group_id)
+        .map_err(|e| collab_result::<Value>(Err(e)).unwrap_err())?;
+    if value.is_null() {
+        return Err(not_found("群组不存在"));
+    }
+    api_ok(value)
 }
 
-async fn collab_messages_list(State(st): State<Arc<ApiState>>, _auth: Authed, Path(group_id): Path<String>) -> ApiResult {
-    let value=st.runtime.collaboration.get_group(collaboration_owner(),&group_id).map_err(|e| collab_result::<Value>(Err(e)).unwrap_err())?;
-    if value.is_null(){return Err(not_found("群组不存在"));} api_ok(serde_json::json!({"items":value["messages"]}))
+async fn collab_messages_list(
+    State(st): State<Arc<ApiState>>,
+    _auth: Authed,
+    Path(group_id): Path<String>,
+) -> ApiResult {
+    let value = st
+        .runtime
+        .collaboration
+        .get_group(collaboration_owner(), &group_id)
+        .map_err(|e| collab_result::<Value>(Err(e)).unwrap_err())?;
+    if value.is_null() {
+        return Err(not_found("群组不存在"));
+    }
+    api_ok(serde_json::json!({"items":value["messages"]}))
 }
 
-async fn collab_message_send(State(st): State<Arc<ApiState>>, _auth: Authed, Path(group_id): Path<String>, Json(body): Json<serde_json::Value>) -> ApiResult {
+async fn collab_message_send(
+    State(st): State<Arc<ApiState>>,
+    _auth: Authed,
+    Path(group_id): Path<String>,
+    Json(body): Json<serde_json::Value>,
+) -> ApiResult {
     collab_check_v3(&body)?;
-    let text=required_string(&body,"body")?; let key=required_string(&body,"idempotencyKey")?; let attachments=string_array(&body,"attachmentIds")?;
-    collab_result(st.runtime.collaboration.send_message(collaboration_owner(),&group_id,text,&attachments,key))
+    let text = required_string(&body, "body")?;
+    let key = required_string(&body, "idempotencyKey")?;
+    let attachments = string_array(&body, "attachmentIds")?;
+    collab_result(st.runtime.collaboration.send_message(
+        collaboration_owner(),
+        &group_id,
+        text,
+        &attachments,
+        key,
+    ))
 }
 
-async fn collab_tasks_list(State(st): State<Arc<ApiState>>, _auth: Authed, Path(group_id): Path<String>) -> ApiResult {
-    let value=st.runtime.collaboration.get_group(collaboration_owner(),&group_id).map_err(|e| collab_result::<Value>(Err(e)).unwrap_err())?;
-    if value.is_null(){return Err(not_found("群组不存在"));} api_ok(serde_json::json!({"items":value["tasks"]}))
+async fn collab_tasks_list(
+    State(st): State<Arc<ApiState>>,
+    _auth: Authed,
+    Path(group_id): Path<String>,
+) -> ApiResult {
+    let value = st
+        .runtime
+        .collaboration
+        .get_group(collaboration_owner(), &group_id)
+        .map_err(|e| collab_result::<Value>(Err(e)).unwrap_err())?;
+    if value.is_null() {
+        return Err(not_found("群组不存在"));
+    }
+    api_ok(serde_json::json!({"items":value["tasks"]}))
 }
 
-async fn collab_task_create(State(st): State<Arc<ApiState>>, _auth: Authed, Json(body): Json<serde_json::Value>) -> ApiResult {
+async fn collab_task_create(
+    State(st): State<Arc<ApiState>>,
+    _auth: Authed,
+    Json(body): Json<serde_json::Value>,
+) -> ApiResult {
     collab_check_v3(&body)?;
-    let group=required_string(&body,"groupId")?; let title=required_string(&body,"title")?; let recipient=required_string(&body,"recipientAgentId")?; let preview=required_string(&body,"previewId")?; let key=required_string(&body,"idempotencyKey")?;
-    collab_result(st.runtime.collaboration.create_assignment(collaboration_owner(),group,title,recipient,preview,key,None))
+    let group = required_string(&body, "groupId")?;
+    let title = required_string(&body, "title")?;
+    let recipient = required_string(&body, "recipientAgentId")?;
+    let preview = required_string(&body, "previewId")?;
+    let key = required_string(&body, "idempotencyKey")?;
+    collab_result(st.runtime.collaboration.create_assignment(
+        collaboration_owner(),
+        group,
+        title,
+        recipient,
+        preview,
+        key,
+        None,
+    ))
 }
 
-async fn collab_task_delegate(State(st): State<Arc<ApiState>>, _auth: Authed, Path(parent_id): Path<String>, Json(body): Json<serde_json::Value>) -> ApiResult {
+async fn collab_task_delegate(
+    State(st): State<Arc<ApiState>>,
+    _auth: Authed,
+    Path(parent_id): Path<String>,
+    Json(body): Json<serde_json::Value>,
+) -> ApiResult {
     collab_check_v3(&body)?;
-    let group=required_string(&body,"groupId")?; let title=required_string(&body,"title")?; let recipient=required_string(&body,"recipientAgentId")?; let preview=required_string(&body,"previewId")?; let key=required_string(&body,"idempotencyKey")?;
-    collab_result(st.runtime.collaboration.create_assignment(collaboration_owner(),group,title,recipient,preview,key,Some(&parent_id)))
+    let group = required_string(&body, "groupId")?;
+    let title = required_string(&body, "title")?;
+    let recipient = required_string(&body, "recipientAgentId")?;
+    let preview = required_string(&body, "previewId")?;
+    let key = required_string(&body, "idempotencyKey")?;
+    collab_result(st.runtime.collaboration.create_assignment(
+        collaboration_owner(),
+        group,
+        title,
+        recipient,
+        preview,
+        key,
+        Some(&parent_id),
+    ))
 }
 
 async fn collab_task_accept(
@@ -608,7 +732,7 @@ async fn collab_task_accept(
         let offline = st.offline;
         tokio::spawn(async move {
             let observer: Arc<dyn Fn(crate::engine::LoopEvent) + Send + Sync> = Arc::new(|_| {});
-            let _ = runtime.run_task(&task_id, offline, observer, None).await;
+            let _ = runtime.run_task(&task_id, offline, observer).await;
         });
     }
     api_ok(serde_json::json!({
@@ -620,58 +744,128 @@ async fn collab_task_accept(
     }))
 }
 
-async fn collab_task_decline(State(st): State<Arc<ApiState>>, _auth: Authed, Path(assignment_id): Path<String>, Json(body): Json<serde_json::Value>) -> ApiResult {
-    collab_check_v3(&body)?; let key=required_string(&body,"idempotencyKey")?;
-    collab_result(st.runtime.collaboration.decline_assignment(collaboration_owner(),&assignment_id,key))
+async fn collab_task_decline(
+    State(st): State<Arc<ApiState>>,
+    _auth: Authed,
+    Path(assignment_id): Path<String>,
+    Json(body): Json<serde_json::Value>,
+) -> ApiResult {
+    collab_check_v3(&body)?;
+    let key = required_string(&body, "idempotencyKey")?;
+    collab_result(st.runtime.collaboration.decline_assignment(
+        collaboration_owner(),
+        &assignment_id,
+        key,
+    ))
 }
 
-async fn collab_task_cancel(State(st): State<Arc<ApiState>>, _auth: Authed, Path(assignment_id): Path<String>, Json(body): Json<serde_json::Value>) -> ApiResult {
-    collab_check_v3(&body)?; let group=required_string(&body,"groupId")?; let key=required_string(&body,"idempotencyKey")?;
-    let result=st.runtime.collaboration.cancel_assignment(collaboration_owner(),group,&assignment_id,key).map_err(|e| collab_result::<Value>(Err(e)).unwrap_err())?;
-    let task_id=result["taskId"].as_str().map(str::to_string);
-    if let Some(task_id)=task_id {
-        let active=st.runtime.task_has_active_run(&task_id);
-        let task=st.runtime.cancel_task(&task_id).map_err(internal)?;
+async fn collab_task_cancel(
+    State(st): State<Arc<ApiState>>,
+    _auth: Authed,
+    Path(assignment_id): Path<String>,
+    Json(body): Json<serde_json::Value>,
+) -> ApiResult {
+    collab_check_v3(&body)?;
+    let group = required_string(&body, "groupId")?;
+    let key = required_string(&body, "idempotencyKey")?;
+    let result = st
+        .runtime
+        .collaboration
+        .cancel_assignment(collaboration_owner(), group, &assignment_id, key)
+        .map_err(|e| collab_result::<Value>(Err(e)).unwrap_err())?;
+    let task_id = result["taskId"].as_str().map(str::to_string);
+    if let Some(task_id) = task_id {
+        let active = st.runtime.task_has_active_run(&task_id);
+        let task = st.runtime.cancel_task(&task_id).map_err(internal)?;
         if active {
-            let runtime=Arc::clone(&st.runtime); let task_id=task_id.clone();
+            let runtime = Arc::clone(&st.runtime);
+            let task_id = task_id.clone();
             tokio::spawn(async move {
                 while runtime.task_has_active_run(&task_id) {
                     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
                 }
-                if let Ok(Some(task))=runtime.store.get_task(&task_id) {
-                    let _=runtime.collaboration.sync_task_status(&task_id,task.state.as_str());
+                if let Ok(Some(task)) = runtime.store.get_task(&task_id) {
+                    let _ = runtime
+                        .collaboration
+                        .sync_task_status(&task_id, task.state.as_str());
                 }
             });
-            let mut response=serde_json::json!({"assignmentId":assignment_id,"status":"cancel_requested"});
-            if result["runId"].is_string(){response["runId"]=result["runId"].clone();}
-            if result["runStatus"].is_string(){response["runStatus"]=result["runStatus"].clone();}
+            let mut response =
+                serde_json::json!({"assignmentId":assignment_id,"status":"cancel_requested"});
+            if result["runId"].is_string() {
+                response["runId"] = result["runId"].clone();
+            }
+            if result["runStatus"].is_string() {
+                response["runStatus"] = result["runStatus"].clone();
+            }
             return api_ok(response);
         }
-        st.runtime.collaboration.sync_task_status(&task_id,task.state.as_str()).map_err(internal)?;
-        let status=match task.state.as_str(){"cancelled"=>"cancelled","succeeded"|"completed"=>"completed","failed"|"timed_out"|"rejected"=>"failed",_=>result["status"].as_str().unwrap_or("cancel_requested")};
-        let mut response=serde_json::json!({"assignmentId":assignment_id,"status":status});
-        if result["runId"].is_string(){response["runId"]=result["runId"].clone();}
-        response["runStatus"]=serde_json::json!(task.state.as_str());
+        st.runtime
+            .collaboration
+            .sync_task_status(&task_id, task.state.as_str())
+            .map_err(internal)?;
+        let status = match task.state.as_str() {
+            "cancelled" => "cancelled",
+            "succeeded" | "completed" => "completed",
+            "failed" | "timed_out" | "rejected" => "failed",
+            _ => result["status"].as_str().unwrap_or("cancel_requested"),
+        };
+        let mut response = serde_json::json!({"assignmentId":assignment_id,"status":status});
+        if result["runId"].is_string() {
+            response["runId"] = result["runId"].clone();
+        }
+        response["runStatus"] = serde_json::json!(task.state.as_str());
         return api_ok(response);
     }
-    let mut response=serde_json::json!({"assignmentId":assignment_id,"status":result["status"]});
-    if result["runId"].is_string(){response["runId"]=result["runId"].clone();}
-    if result["runStatus"].is_string(){response["runStatus"]=result["runStatus"].clone();}
+    let mut response = serde_json::json!({"assignmentId":assignment_id,"status":result["status"]});
+    if result["runId"].is_string() {
+        response["runId"] = result["runId"].clone();
+    }
+    if result["runStatus"].is_string() {
+        response["runStatus"] = result["runStatus"].clone();
+    }
     api_ok(response)
 }
 
-async fn collab_context_preview(State(st): State<Arc<ApiState>>, _auth: Authed, Json(body): Json<serde_json::Value>) -> ApiResult {
-    collab_check_v3(&body)?; let group=required_string(&body,"groupId")?; let recipient=required_string(&body,"recipientAgentId")?;
-    let messages=string_array(&body,"messageIds")?; let attachments=string_array(&body,"attachmentIds")?;
-    let actions=string_array(&body,"requestedActions")?;
-    collab_result(st.runtime.collaboration.preview_context(collaboration_owner(),group,recipient,&messages,&attachments,&actions))
+async fn collab_context_preview(
+    State(st): State<Arc<ApiState>>,
+    _auth: Authed,
+    Json(body): Json<serde_json::Value>,
+) -> ApiResult {
+    collab_check_v3(&body)?;
+    let group = required_string(&body, "groupId")?;
+    let recipient = required_string(&body, "recipientAgentId")?;
+    let messages = string_array(&body, "messageIds")?;
+    let attachments = string_array(&body, "attachmentIds")?;
+    let actions = string_array(&body, "requestedActions")?;
+    collab_result(st.runtime.collaboration.preview_context(
+        collaboration_owner(),
+        group,
+        recipient,
+        &messages,
+        &attachments,
+        &actions,
+    ))
 }
 
 #[derive(Debug, Deserialize)]
-struct CollaborationEventsQuery { after: Option<i64>, group_id: Option<String>, limit: Option<i64> }
+struct CollaborationEventsQuery {
+    after: Option<i64>,
+    group_id: Option<String>,
+    limit: Option<i64>,
+}
 
-async fn collab_events(State(st): State<Arc<ApiState>>, _auth: Authed, Query(query): Query<CollaborationEventsQuery>) -> ApiResult {
-    collab_result(st.runtime.collaboration.list_events(collaboration_owner(),query.after.unwrap_or(0),query.group_id.as_deref(),query.limit.unwrap_or(100)))
+async fn collab_events(
+    State(st): State<Arc<ApiState>>,
+    _auth: Authed,
+    Query(query): Query<CollaborationEventsQuery>,
+) -> ApiResult {
+    collab_result(st.runtime.collaboration.list_events(
+        collaboration_owner(),
+        query.after.unwrap_or(0),
+        query.group_id.as_deref(),
+        query.limit.unwrap_or(100),
+    ))
 }
 
 /// 统一成功包装：序列化失败**不再**静默回 `{}`，而是 internal 错误。
@@ -858,7 +1052,7 @@ where
     tokio::task::spawn_blocking(f)
         .await
         .map_err(|e| internal(crate::error::Error::store(format!("后台线程失败：{e}"))))?
-    .map_err(internal)
+        .map_err(internal)
 }
 
 async fn a2ui_db<T, F>(f: F) -> std::result::Result<T, ApiErr>
@@ -868,8 +1062,20 @@ where
 {
     tokio::task::spawn_blocking(f)
         .await
-        .map_err(|_| err_json(StatusCode::INTERNAL_SERVER_ERROR, "a2ui_storage_error", "A2UI state unavailable"))?
-        .map_err(|_| err_json(StatusCode::INTERNAL_SERVER_ERROR, "a2ui_storage_error", "A2UI state unavailable"))
+        .map_err(|_| {
+            err_json(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "a2ui_storage_error",
+                "A2UI state unavailable",
+            )
+        })?
+        .map_err(|_| {
+            err_json(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "a2ui_storage_error",
+                "A2UI state unavailable",
+            )
+        })
 }
 
 /// `GET /v1/ws/echo` —— WS 样板端点（P1.2 桥接验证 + 壳将来实时推送的参考）。
@@ -1224,7 +1430,7 @@ async fn task_run(
     let observer = rt.loop_observer(&task_id);
     let offline = st.offline;
     tokio::spawn(async move {
-        if let Err(e) = rt.run_task(&task_id, offline, observer, None).await {
+        if let Err(e) = rt.run_task(&task_id, offline, observer).await {
             tracing::warn!(target: "pally::api", task = %task_id, "后台任务失败：{e}");
         }
     });
@@ -1235,8 +1441,8 @@ async fn task_run(
 
 /// `task.chat`：聊天闭环入口。CLI 决定这条消息并入已有任务（续跑）还是
 /// 新建任务——判定在业务层（模型判定 + 确定性回落），壳只转发意图。
-/// 派发体与 `chat.send` 共用 [`crate::runtime::chat::dispatch_chat`]；
-/// 不带通知通道 = 直接给用户的旧路径（iOS 仍走这里）。
+/// 派发体与 `chat.send` 的离线直派共用 [`crate::runtime::chat::dispatch_chat`]；
+/// 这是确定性直派的旧路径（iOS 仍走这里；生产聊天由前台模型调 `task_send`）。
 async fn task_chat(
     _auth: Authed,
     State(st): State<Arc<ApiState>>,
@@ -1260,7 +1466,6 @@ async fn task_chat(
             project: req.project.as_deref(),
         },
         st.offline,
-        None,
     )
     .await
     .map_err(internal)?;
@@ -1270,9 +1475,10 @@ async fn task_chat(
     })
 }
 
-/// `chat.send`：双 Agent 聊天入口（ADR-0033）。消息双写后台任务（Queue）与
-/// 前台 Chat Agent（Steering）；响应里带前台**当场**的回复（可能为空，
-/// 稍后经 `chat.messages` 到达）。等待上限在 runtime 侧（8s，壳 IPC 超时 10s）。
+/// `chat.send`：聊天入口（ADR-0040）。前台 Chat Agent 直接回答；生产路径不
+/// 自动派发后台任务（派发由模型调 `task_send` 决定），离线 faux 保留确定性
+/// 直派。响应里带前台**当场**的回复（可能为空，稍后经 `chat.messages` 到达）。
+/// 等待上限在 runtime 侧（8s，壳 IPC 超时 10s）。
 async fn chat_send_handler(
     _auth: Authed,
     State(st): State<Arc<ApiState>>,
@@ -1298,7 +1504,7 @@ async fn chat_send_handler(
             .iter()
             .map(crate::api::ChatMessageView::from)
             .collect(),
-        task: TaskView::from(&out.task),
+        task: out.task.as_ref().map(TaskView::from),
         continued: out.continued,
     })
 }
@@ -1325,11 +1531,19 @@ async fn a2ui_finish_start_receipt(
     request_hash: &str,
     receipt: crate::runtime::chat::a2ui::ChatStreamStartReceipt,
 ) -> Result<crate::runtime::chat::a2ui::ChatStreamStartReceipt, ApiErr> {
-    receipt
-        .validate_identity()
-        .map_err(|_| err_json(StatusCode::INTERNAL_SERVER_ERROR, "a2ui_storage_error", "A2UI start receipt unavailable"))?;
+    receipt.validate_identity().map_err(|_| {
+        err_json(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "a2ui_storage_error",
+            "A2UI start receipt unavailable",
+        )
+    })?;
     if receipt.request_id != request_id || receipt.bot_id != bot_id {
-        return Err(err_json(StatusCode::CONFLICT, "request_id_conflict", "requestId is bound to a different stream"));
+        return Err(err_json(
+            StatusCode::CONFLICT,
+            "request_id_conflict",
+            "requestId is bound to a different stream",
+        ));
     }
     let store = st.runtime.store.clone();
     let stream_id = receipt.stream_id.clone();
@@ -1341,10 +1555,19 @@ async fn a2ui_finish_start_receipt(
     })
     .await?;
     if owner.bot_id != bot_id {
-        return Err(err_json(StatusCode::CONFLICT, "stream_owner_conflict", "A2UI stream owner mismatch"));
+        return Err(err_json(
+            StatusCode::CONFLICT,
+            "stream_owner_conflict",
+            "A2UI stream owner mismatch",
+        ));
     }
-    let receipt_json = serde_json::to_string(&receipt)
-        .map_err(|_| err_json(StatusCode::INTERNAL_SERVER_ERROR, "a2ui_storage_error", "A2UI start receipt unavailable"))?;
+    let receipt_json = serde_json::to_string(&receipt).map_err(|_| {
+        err_json(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "a2ui_storage_error",
+            "A2UI start receipt unavailable",
+        )
+    })?;
     let store = st.runtime.store.clone();
     let request_id = request_id.to_string();
     let request_hash = request_hash.to_string();
@@ -1370,11 +1593,20 @@ async fn chat_send_stream_handler(
     Json(req): Json<crate::runtime::chat::a2ui::ChatSendStreamRequest>,
 ) -> ApiResult {
     if let Err(error) = req.validate() {
-        return Err(err_json(StatusCode::BAD_REQUEST, &error.code, &error.message));
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            &error.code,
+            &error.message,
+        ));
     }
     use sha2::Digest as _;
-    let payload = serde_json::to_vec(&req.chat)
-        .map_err(|_| err_json(StatusCode::BAD_REQUEST, "invalid_chat_request", "Invalid chat request"))?;
+    let payload = serde_json::to_vec(&req.chat).map_err(|_| {
+        err_json(
+            StatusCode::BAD_REQUEST,
+            "invalid_chat_request",
+            "Invalid chat request",
+        )
+    })?;
     let request_hash = hex::encode(sha2::Sha256::digest(payload));
     let request_id = req.request_id.clone();
     let bot_id = req.chat.bot_id.as_deref().unwrap_or("default").to_string();
@@ -1399,20 +1631,44 @@ async fn chat_send_stream_handler(
         )
     })
     .await
-    .map_err(|_| err_json(StatusCode::INTERNAL_SERVER_ERROR, "a2ui_storage_error", "A2UI state unavailable"))?;
+    .map_err(|_| {
+        err_json(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "a2ui_storage_error",
+            "A2UI state unavailable",
+        )
+    })?;
     let state = match begin {
         Ok(state) => state,
         Err(Error::Store(message)) if message.contains("requestId payload conflict") => {
-            return Err(err_json(StatusCode::CONFLICT, "request_id_conflict", "requestId was already used with a different payload"));
+            return Err(err_json(
+                StatusCode::CONFLICT,
+                "request_id_conflict",
+                "requestId was already used with a different payload",
+            ));
         }
-        Err(_) => return Err(err_json(StatusCode::INTERNAL_SERVER_ERROR, "a2ui_storage_error", "A2UI state unavailable")),
+        Err(_) => {
+            return Err(err_json(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "a2ui_storage_error",
+                "A2UI state unavailable",
+            ))
+        }
     };
 
     match state {
         crate::store::a2ui::A2uiStartRequestState::Complete { receipt_json, .. } => {
-            let receipt: crate::runtime::chat::a2ui::ChatStreamStartReceipt = serde_json::from_str(&receipt_json)
-                .map_err(|_| err_json(StatusCode::INTERNAL_SERVER_ERROR, "a2ui_storage_error", "A2UI start receipt unavailable"))?;
-            let receipt = a2ui_finish_start_receipt(&st, &bot_id, &request_id, &request_hash, receipt).await?;
+            let receipt: crate::runtime::chat::a2ui::ChatStreamStartReceipt =
+                serde_json::from_str(&receipt_json).map_err(|_| {
+                    err_json(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "a2ui_storage_error",
+                        "A2UI start receipt unavailable",
+                    )
+                })?;
+            let receipt =
+                a2ui_finish_start_receipt(&st, &bot_id, &request_id, &request_hash, receipt)
+                    .await?;
             api_ok(receipt)
         }
         crate::store::a2ui::A2uiStartRequestState::Failed { .. } => Err(err_json(
@@ -1422,19 +1678,34 @@ async fn chat_send_stream_handler(
         )),
         crate::store::a2ui::A2uiStartRequestState::Processing { stream_id } => {
             let Some(stream_id) = stream_id else {
-                return Err(err_json(StatusCode::CONFLICT, "request_in_progress", "A matching stream start is still processing; retry the same requestId"));
+                return Err(err_json(
+                    StatusCode::CONFLICT,
+                    "request_in_progress",
+                    "A matching stream start is still processing; retry the same requestId",
+                ));
             };
             for _ in 0..20 {
                 let store = st.runtime.store.clone();
                 let lookup_id = stream_id.clone();
                 if let Ok(record) = a2ui_db(move || store.a2ui_stream_record(&lookup_id)).await {
                     let receipt = a2ui_receipt_from_record(&record, &request_id);
-                    let receipt = a2ui_finish_start_receipt(&st, &bot_id, &request_id, &request_hash, receipt).await?;
+                    let receipt = a2ui_finish_start_receipt(
+                        &st,
+                        &bot_id,
+                        &request_id,
+                        &request_hash,
+                        receipt,
+                    )
+                    .await?;
                     return api_ok(receipt);
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(100)).await;
             }
-            Err(err_json(StatusCode::CONFLICT, "request_in_progress", "A matching stream start is still processing; retry the same requestId"))
+            Err(err_json(
+                StatusCode::CONFLICT,
+                "request_in_progress",
+                "A matching stream start is still processing; retry the same requestId",
+            ))
         }
         crate::store::a2ui::A2uiStartRequestState::New { stream_id } => {
             let chat = req.chat;
@@ -1469,10 +1740,16 @@ async fn chat_send_stream_handler(
                         )
                     })
                     .await;
-                    return Err(err_json(StatusCode::INTERNAL_SERVER_ERROR, "chat_stream_start_failed", "Chat stream could not be started"));
+                    return Err(err_json(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "chat_stream_start_failed",
+                        "Chat stream could not be started",
+                    ));
                 }
             };
-            let receipt = a2ui_finish_start_receipt(&st, &bot_id, &request_id, &request_hash, receipt).await?;
+            let receipt =
+                a2ui_finish_start_receipt(&st, &bot_id, &request_id, &request_hash, receipt)
+                    .await?;
             api_ok(receipt)
         }
     }
@@ -1491,7 +1768,11 @@ async fn chat_stream_handler(
 ) -> Result<Sse<impl futures::Stream<Item = Result<SseEvent, Infallible>>>, ApiErr> {
     let after_seq = q.after_seq.unwrap_or(0);
     if stream_id.is_empty() || stream_id.len() > 128 || after_seq < 0 {
-        return Err(err_json(StatusCode::BAD_REQUEST, "invalid_stream_cursor", "Invalid A2UI stream cursor"));
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "invalid_stream_cursor",
+            "Invalid A2UI stream cursor",
+        ));
     }
     let store = st.runtime.store.clone();
     let preflight_id = stream_id.clone();
@@ -1500,7 +1781,11 @@ async fn chat_stream_handler(
         Err(_) => return Err(not_found("A2UI stream not found")),
     };
     if after_seq > preflight.last_seq {
-        return Err(err_json(StatusCode::BAD_REQUEST, "invalid_stream_cursor", "after_seq is ahead of the persisted stream"));
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "invalid_stream_cursor",
+            "after_seq is ahead of the persisted stream",
+        ));
     }
     let store = st.runtime.store.clone();
     let owner_stream_id = preflight.stream_id.clone();
@@ -1546,22 +1831,44 @@ async fn chat_stream_handler(
                 };
                 let stream_terminal = batch.record.terminal();
                 for stored in batch.frames {
-                    let frame: crate::runtime::chat::a2ui::ChatStreamFrame = match serde_json::from_str::<crate::runtime::chat::a2ui::ChatStreamFrame>(&stored.frame_json) {
-                        Ok(frame) if frame.validate_identity().is_ok() => frame,
-                        _ => {
-                            let event = SseEvent::default()
+                    let frame: crate::runtime::chat::a2ui::ChatStreamFrame =
+                        match serde_json::from_str::<crate::runtime::chat::a2ui::ChatStreamFrame>(
+                            &stored.frame_json,
+                        ) {
+                            Ok(frame) if frame.validate_identity().is_ok() => frame,
+                            _ => {
+                                let event = SseEvent::default()
                                 .event("chat.stream.error")
                                 .data(r#"{"error":{"code":"stream_corrupt","message":"A2UI stream unavailable"}}"#);
-                            return Some((Ok(event), (store, stream_id, cursor, true)));
-                        }
-                    };
+                                return Some((Ok(event), (store, stream_id, cursor, true)));
+                            }
+                        };
                     let (frame_stream_id, frame_seq) = match &frame {
-                    crate::runtime::chat::a2ui::ChatStreamFrame::TextDelta { stream_id, seq, .. }
-                    | crate::runtime::chat::a2ui::ChatStreamFrame::A2ui { stream_id, seq, .. }
-                    | crate::runtime::chat::a2ui::ChatStreamFrame::Complete { stream_id, seq, .. }
-                    | crate::runtime::chat::a2ui::ChatStreamFrame::Error { stream_id, seq, .. } => (stream_id, seq),
-                };
-                if frame_stream_id != &stream_id || *frame_seq as i64 != stored.seq || stored.seq != cursor + 1 {
+                        crate::runtime::chat::a2ui::ChatStreamFrame::TextDelta {
+                            stream_id,
+                            seq,
+                            ..
+                        }
+                        | crate::runtime::chat::a2ui::ChatStreamFrame::A2ui {
+                            stream_id,
+                            seq,
+                            ..
+                        }
+                        | crate::runtime::chat::a2ui::ChatStreamFrame::Complete {
+                            stream_id,
+                            seq,
+                            ..
+                        }
+                        | crate::runtime::chat::a2ui::ChatStreamFrame::Error {
+                            stream_id,
+                            seq,
+                            ..
+                        } => (stream_id, seq),
+                    };
+                    if frame_stream_id != &stream_id
+                        || *frame_seq as i64 != stored.seq
+                        || stored.seq != cursor + 1
+                    {
                         let event = SseEvent::default()
                             .event("chat.stream.error")
                             .data(r#"{"error":{"code":"stream_order_error","message":"A2UI stream unavailable"}}"#);
@@ -1597,22 +1904,25 @@ async fn a2ui_start_followup(
     prompt: &str,
 ) -> Result<crate::runtime::chat::a2ui::ChatStreamStartReceipt, ApiErr> {
     use sha2::Digest as _;
-    let request_id = format!("e{}", hex::encode(sha2::Sha256::digest(event_id.as_bytes())));
+    let request_id = format!(
+        "e{}",
+        hex::encode(sha2::Sha256::digest(event_id.as_bytes()))
+    );
     let stream_id = loop {
         let id = uuid::Uuid::now_v7().to_string();
         if id != request_id && id != owner.source_message_id() {
             break id;
         }
     };
-    crate::runtime::chat::a2ui_followup_stream(
-        &st.runtime,
-        owner,
-        prompt,
-        &request_id,
-        &stream_id,
-    )
-    .await
-    .map_err(|_| err_json(StatusCode::INTERNAL_SERVER_ERROR, "a2ui_followup_failed", "A2UI follow-up could not be started"))
+    crate::runtime::chat::a2ui_followup_stream(&st.runtime, owner, prompt, &request_id, &stream_id)
+        .await
+        .map_err(|_| {
+            err_json(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "a2ui_followup_failed",
+                "A2UI follow-up could not be started",
+            )
+        })
 }
 
 async fn a2ui_renderer_event_handler(
@@ -1651,13 +1961,15 @@ async fn a2ui_renderer_event_handler(
         .map_err(|error| err_json(StatusCode::BAD_REQUEST, &error.code, &error.message))?;
 
     use sha2::Digest as _;
-    let request_hash = hex::encode(
-        sha2::Sha256::digest(
-            serde_json::to_vec(&req).map_err(|_| {
-                err_json(StatusCode::BAD_REQUEST, "invalid_a2ui_event", "Invalid A2UI event")
-            })?,
-        ),
-    );
+    let request_hash = hex::encode(sha2::Sha256::digest(serde_json::to_vec(&req).map_err(
+        |_| {
+            err_json(
+                StatusCode::BAD_REQUEST,
+                "invalid_a2ui_event",
+                "Invalid A2UI event",
+            )
+        },
+    )?));
     let store = st.runtime.store.clone();
     let claim_record = record.clone();
     let claim_event_id = req.event_id.clone();
@@ -1671,24 +1983,52 @@ async fn a2ui_renderer_event_handler(
         )
     })
     .await
-    .map_err(|_| err_json(StatusCode::INTERNAL_SERVER_ERROR, "a2ui_storage_error", "A2UI state unavailable"))?;
+    .map_err(|_| {
+        err_json(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "a2ui_storage_error",
+            "A2UI state unavailable",
+        )
+    })?;
     let existing = match claim {
         Ok(existing) => existing,
-        Err(Error::Store(message)) if message.contains("不同 payload") || message.contains("正在处理") => {
-            return Err(err_json(StatusCode::CONFLICT, "event_id_conflict", "eventId is already used or still processing"));
+        Err(Error::Store(message))
+            if message.contains("不同 payload") || message.contains("正在处理") =>
+        {
+            return Err(err_json(
+                StatusCode::CONFLICT,
+                "event_id_conflict",
+                "eventId is already used or still processing",
+            ));
         }
-        Err(_) => return Err(err_json(StatusCode::INTERNAL_SERVER_ERROR, "a2ui_storage_error", "A2UI state unavailable")),
+        Err(_) => {
+            return Err(err_json(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "a2ui_storage_error",
+                "A2UI state unavailable",
+            ))
+        }
     };
     if let Some(response_json) = existing {
-        let mut response: crate::runtime::chat::a2ui::A2uiRendererEventResponse = serde_json::from_str(&response_json)
-            .map_err(|_| err_json(StatusCode::INTERNAL_SERVER_ERROR, "a2ui_storage_error", "A2UI event response unavailable"))?;
+        let mut response: crate::runtime::chat::a2ui::A2uiRendererEventResponse =
+            serde_json::from_str(&response_json).map_err(|_| {
+                err_json(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "a2ui_storage_error",
+                    "A2UI event response unavailable",
+                )
+            })?;
         if response.task_id != record.task_id
             || response.bot_id != record.bot_id
             || response.session_id != record.session_id
             || response.source_message_id != record.source_message_id()
             || response.stream_id != record.stream_id
         {
-            return Err(err_json(StatusCode::CONFLICT, "event_owner_conflict", "A2UI event owner mismatch"));
+            return Err(err_json(
+                StatusCode::CONFLICT,
+                "event_owner_conflict",
+                "A2UI event owner mismatch",
+            ));
         }
         response.duplicate = true;
         return api_ok(response);
@@ -1723,10 +2063,11 @@ async fn a2ui_renderer_event_handler(
                 Ok(stream) => response.stream = Some(stream),
                 Err(_) => {
                     terminal_status = "error";
-                    response.error = Some(crate::runtime::chat::a2ui::A2uiProtocolError::retryable(
-                        "INTERNAL",
-                        "A2UI follow-up could not be started",
-                    ));
+                    response.error =
+                        Some(crate::runtime::chat::a2ui::A2uiProtocolError::retryable(
+                            "INTERNAL",
+                            "A2UI follow-up could not be started",
+                        ));
                 }
             }
         }
@@ -1738,7 +2079,9 @@ async fn a2ui_renderer_event_handler(
             call_function,
             requires_user_activation,
         } => {
-            if requires_user_activation || matches!(function_name.as_str(), "openUrl" | "openExternal") {
+            if requires_user_activation
+                || matches!(function_name.as_str(), "openUrl" | "openExternal")
+            {
                 let message = format!(
                     "Function '{function_name}' requires user activation context to execute."
                 );
@@ -1755,7 +2098,11 @@ async fn a2ui_renderer_event_handler(
                 ));
             } else {
                 let call_json = serde_json::to_string(&call_function).map_err(|_| {
-                    err_json(StatusCode::BAD_REQUEST, "INVALID_FUNCTION_CALL", "Invalid function call")
+                    err_json(
+                        StatusCode::BAD_REQUEST,
+                        "INVALID_FUNCTION_CALL",
+                        "Invalid function call",
+                    )
                 })?;
                 let pending = crate::store::a2ui::A2uiPendingFunction {
                     function_call_id,
@@ -1774,7 +2121,8 @@ async fn a2ui_renderer_event_handler(
                     )
                 })
                 .await?;
-                let call_json = serde_json::to_string(&call_function).unwrap_or_else(|_| "{}".to_string());
+                let call_json =
+                    serde_json::to_string(&call_function).unwrap_or_else(|_| "{}".to_string());
                 let prompt = format!(
                     "A2UI callAgentFunction from surface={surface_id}: {call_json}. This is a catalog-validated function request, not executable code. Complete only with allowed tools and existing policy/approval; return an official A2UI 1.0 agentFunctionResponse correlated to functionCallId."
                 );
@@ -1782,10 +2130,11 @@ async fn a2ui_renderer_event_handler(
                     Ok(stream) => response.stream = Some(stream),
                     Err(_) => {
                         terminal_status = "error";
-                        response.error = Some(crate::runtime::chat::a2ui::A2uiProtocolError::retryable(
-                            "INTERNAL",
-                            "A2UI follow-up could not be started",
-                        ));
+                        response.error =
+                            Some(crate::runtime::chat::a2ui::A2uiProtocolError::retryable(
+                                "INTERNAL",
+                                "A2UI follow-up could not be started",
+                            ));
                     }
                 }
             }
@@ -1795,7 +2144,11 @@ async fn a2ui_renderer_event_handler(
             response: function_response,
         } => {
             let response_json = serde_json::to_string(&function_response).map_err(|_| {
-                err_json(StatusCode::BAD_REQUEST, "INVALID_FUNCTION_CALL", "Invalid function response")
+                err_json(
+                    StatusCode::BAD_REQUEST,
+                    "INVALID_FUNCTION_CALL",
+                    "Invalid function response",
+                )
             })?;
             let store = st.runtime.store.clone();
             let session_id = record.session_id.clone();
@@ -1817,10 +2170,11 @@ async fn a2ui_renderer_event_handler(
                 Ok(stream) => response.stream = Some(stream),
                 Err(_) => {
                     terminal_status = "error";
-                    response.error = Some(crate::runtime::chat::a2ui::A2uiProtocolError::retryable(
-                        "INTERNAL",
-                        "A2UI follow-up could not be started",
-                    ));
+                    response.error =
+                        Some(crate::runtime::chat::a2ui::A2uiProtocolError::retryable(
+                            "INTERNAL",
+                            "A2UI follow-up could not be started",
+                        ));
                 }
             }
         }
@@ -1831,12 +2185,19 @@ async fn a2ui_renderer_event_handler(
             function_call_id: _,
         } => {
             terminal_status = "error";
-            response.error = Some(crate::runtime::chat::a2ui::A2uiProtocolError::new(code, message));
+            response.error = Some(crate::runtime::chat::a2ui::A2uiProtocolError::new(
+                code, message,
+            ));
         }
     }
 
-    let response_json = serde_json::to_string(&response)
-        .map_err(|_| err_json(StatusCode::INTERNAL_SERVER_ERROR, "a2ui_storage_error", "A2UI event response unavailable"))?;
+    let response_json = serde_json::to_string(&response).map_err(|_| {
+        err_json(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "a2ui_storage_error",
+            "A2UI event response unavailable",
+        )
+    })?;
     let store = st.runtime.store.clone();
     let finish_record = record.clone();
     let finish_event_id = req.event_id.clone();
@@ -1875,10 +2236,8 @@ async fn chat_messages_handler(
         move || store.chat_assistant_since(bot.as_deref(), after, limit)
     })
     .await?;
-    let views: Vec<crate::api::ChatMessageView> = rows
-        .iter()
-        .map(crate::api::ChatMessageView::from)
-        .collect();
+    let views: Vec<crate::api::ChatMessageView> =
+        rows.iter().map(crate::api::ChatMessageView::from).collect();
     api_ok(crate::api::ChatMessagesResult { messages: views })
 }
 
@@ -1906,7 +2265,10 @@ async fn task_inbox(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResult
         move || store.run_inbox(100)
     })
     .await?;
-    let items = records.iter().map(crate::api::TaskInboxItem::from).collect();
+    let items = records
+        .iter()
+        .map(crate::api::TaskInboxItem::from)
+        .collect();
     api_ok(crate::api::TaskInbox { items })
 }
 
@@ -2155,10 +2517,7 @@ async fn task_continue(
         return Err(err_json(StatusCode::NOT_FOUND, "not_found", "任务不存在"));
     }
     tokio::spawn(async move {
-        if let Err(e) = rt_spawn
-            .continue_task(&task_id, &message, offline, None)
-            .await
-        {
+        if let Err(e) = rt_spawn.continue_task(&task_id, &message, offline).await {
             tracing::warn!(target: "pally::api", task = %task_id, "任务续跑失败：{e}");
         }
     });
@@ -2194,7 +2553,11 @@ async fn task_resume(
     State(st): State<Arc<ApiState>>,
     Json(req): Json<TaskActionReq>,
 ) -> ApiResult {
-    let task_id = st.runtime.store.resolve_task_id(&req.task_id).map_err(internal)?;
+    let task_id = st
+        .runtime
+        .store
+        .resolve_task_id(&req.task_id)
+        .map_err(internal)?;
     let task = st.runtime.resume(&task_id).map_err(internal)?;
     api_ok(TaskView::from(&task))
 }
@@ -2779,17 +3142,11 @@ async fn suggest_decide(
                 match store.get_task(&s.ext_id) {
                     Ok(Some(task)) => {
                         if let Some(agent_id) = crate::runtime::bot_id_from_title(&task.title) {
-                            store
-                                .agent_register(&agent_id, "")
-                                .and_then(|_| {
-                                    store
-                                        .memory_save_for_agent(
-                                            &s.detail,
-                                            &agent_id,
-                                            Some(&task.id),
-                                        )
-                                        .map(|_| ())
-                                })
+                            store.agent_register(&agent_id, "").and_then(|_| {
+                                store
+                                    .memory_save_for_agent(&s.detail, &agent_id, Some(&task.id))
+                                    .map(|_| ())
+                            })
                         } else {
                             store.memory_save(&s.detail).map(|_| ())
                         }
@@ -4325,6 +4682,72 @@ async fn im_send(
     api_ok(value)
 }
 
+// ---------------------------------------------------------------------------
+// 扫码一键创建飞书应用（RFC 8628 设备码注册；协议由 larksuite-oapi-sdk-rs
+// 的 registration 模块实现，ImManager 只管会话快照与凭据落库）
+// ---------------------------------------------------------------------------
+
+/// 把扫码会话快照转成响应 JSON（`phase` 是 UI 状态机的唯一依据）。
+fn im_scan_value(phase: crate::im::ScanPhase) -> serde_json::Value {
+    use crate::im::ScanPhase;
+    match phase {
+        ScanPhase::Starting => serde_json::json!({ "phase": "starting" }),
+        ScanPhase::QrReady {
+            qr_url,
+            expire_in_secs,
+        } => serde_json::json!({
+            "phase": "qr_ready",
+            "qr_url": qr_url,
+            "expire_in_secs": expire_in_secs,
+        }),
+        ScanPhase::Connected => serde_json::json!({ "phase": "connected" }),
+        ScanPhase::Failed { message } => {
+            serde_json::json!({ "phase": "failed", "message": message })
+        }
+    }
+}
+
+async fn im_scan_start(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResult {
+    if st.runtime.im.account().is_some() {
+        return Err(err_json(
+            StatusCode::CONFLICT,
+            "im_already_connected",
+            "已经连接了一个飞书应用；先断开再换",
+        ));
+    }
+    let manager = Arc::clone(&st.runtime.im);
+    manager.scan_start().map_err(|e| {
+        err_json(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "im_scan_start_failed",
+            &e.to_string(),
+        )
+    })?;
+    api_ok(serde_json::json!({ "phase": "starting" }))
+}
+
+async fn im_scan_poll(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResult {
+    let phase = st.runtime.im.scan_phase().map_err(|e| {
+        err_json(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "im_scan_poll_failed",
+            &e.to_string(),
+        )
+    })?;
+    api_ok(im_scan_value(phase))
+}
+
+async fn im_scan_cancel(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResult {
+    st.runtime.im.scan_cancel().map_err(|e| {
+        err_json(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "im_scan_cancel_failed",
+            &e.to_string(),
+        )
+    })?;
+    api_ok(serde_json::json!({ "cancelled": true }))
+}
+
 async fn connector_connect(
     _auth: Authed,
     State(st): State<Arc<ApiState>>,
@@ -5105,7 +5528,10 @@ pub fn contract_skeleton() -> String {
 //   POST /v1/task/create | /v1/task/run | /v1/task/cancel | /v1/task/steer
 //   POST /v1/task/continue | /v1/task/session/clear
 //   POST /v1/task/chat
-//   POST /v1/chat/send | GET /v1/chat/messages   （双 Agent 聊天入口，ADR-0033）
+//   POST /v1/chat/send | GET /v1/chat/messages   （聊天入口，ADR-0040）
+//   POST /v1/chat/send/stream | GET /v1/chat/streams/{stream_id}
+//        （A2UI 流式聊天：start 回执 + 可续读增量帧）
+//   POST /v1/a2ui/sessions/{session_id}/events   （renderer 事件回传，原生专用）
 //   POST /v1/task/resume | /v1/task/abandon
 //   POST /v1/task/dep | /v1/task/schedule
 //   GET  /v1/task/list | /v1/task/show | /v1/task/graph | /v1/task/inbox
@@ -5154,6 +5580,9 @@ pub fn contract_skeleton() -> String {
 //        oauth-browser 不需要 email：CLI 起 127.0.0.1 回环监听并打开系统浏览器，
 //        用户在官方授权页点「允许」即完成，回调落地后连接器列表里就是 connected。
 //   GET  /v1/im/status   POST /v1/im/connect | /v1/im/disconnect | /v1/im/chats | /v1/im/messages | /v1/im/send
+//   POST /v1/im/scan/start | /v1/im/scan/poll | /v1/im/scan/cancel
+//        扫码一键创建飞书应用（RFC 8628 设备码注册；注册轮询在 ImManager 的
+//        后台任务里跑，poll 只读会话快照，响应 phase ∈ starting|qr_ready|connected|failed）。
 //   GET  /v1/connector/mail/list | /v1/connector/reminders/list | /v1/connector/calendar/list
 //   GET  /v1/federation/inbox | /v1/federation/peers
 //   GET  /v1/federation/rules   POST /v1/federation/rule/revoke   （原生专用）

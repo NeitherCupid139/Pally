@@ -42,7 +42,7 @@ pub async fn run_once(
         engine::LoopEvent::Finished { .. } => println!(),
         _ => {}
     });
-    let done = rt.run_task(&task.id, offline, observer, None).await?;
+    let done = rt.run_task(&task.id, offline, observer).await?;
     println!("\n任务 {} → {}", short(&done.id), done.state.as_str());
     if done.state == runtime::task::TaskState::WaitingApproval {
         println!(

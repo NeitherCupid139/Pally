@@ -2356,18 +2356,28 @@ impl Store {
 
     pub fn resolve_task_id(&self, id_or_short: &str) -> Result<String> {
         self.with(|conn| {
-            let exact = conn.query_row(
-                "SELECT id FROM tasks WHERE id=?1", params![id_or_short], |r| r.get::<_, String>(0),
-            ).optional()?;
-            if let Some(id) = exact { return Ok(id); }
+            let exact = conn
+                .query_row(
+                    "SELECT id FROM tasks WHERE id=?1",
+                    params![id_or_short],
+                    |r| r.get::<_, String>(0),
+                )
+                .optional()?;
+            if let Some(id) = exact {
+                return Ok(id);
+            }
             if id_or_short.chars().count() != 8 {
                 return Err(Error::store("任务短 ID 必须为 8 位且唯一"));
             }
             let mut stmt = conn.prepare("SELECT id FROM tasks WHERE substr(id,1,8)=?1")?;
-            let ids = stmt.query_map(params![id_or_short], |r| r.get::<_, String>(0))?
+            let ids = stmt
+                .query_map(params![id_or_short], |r| r.get::<_, String>(0))?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
-            if ids.len() == 1 { Ok(ids[0].clone()) }
-            else { Err(Error::store("任务短 ID 不存在或不唯一")) }
+            if ids.len() == 1 {
+                Ok(ids[0].clone())
+            } else {
+                Err(Error::store("任务短 ID 不存在或不唯一"))
+            }
         })
     }
 
@@ -2399,23 +2409,46 @@ impl Store {
     pub fn set_run_waiting_user(&self, run_id: &str, action: &str) -> Result<()> {
         self.with_mut(|conn| {
             let tx = conn.transaction()?;
-            let (task_id, current_step_id, status, stored_action, step_status, action_type):
-                (String, Option<String>, String, Option<String>, Option<String>, Option<String>) = tx.query_row(
+            let (task_id, current_step_id, status, stored_action, step_status, action_type): (
+                String,
+                Option<String>,
+                String,
+                Option<String>,
+                Option<String>,
+                Option<String>,
+            ) = tx.query_row(
                 "SELECT r.task_id,r.current_step_id,r.status,s.action,s.status,s.action_type
                  FROM runs r LEFT JOIN run_steps s ON s.id=r.current_step_id WHERE r.id=?1",
                 params![run_id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)),
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                    ))
+                },
             )?;
             let state = RunState::parse(&status)?;
             if state != RunState::WaitingUser && !state.can_transition_to(RunState::WaitingUser) {
-                return Err(Error::store(format!("不能将 Run 从 {} 转为 waiting_user", state.as_str())));
+                return Err(Error::store(format!(
+                    "不能将 Run 从 {} 转为 waiting_user",
+                    state.as_str()
+                )));
             }
             let now = crate::util::now_ms();
-            if let (Some(step_id), Some(step_state), Some(action_type)) =
-                (current_step_id.as_deref(), step_status.as_deref(), action_type.as_deref()) {
+            if let (Some(step_id), Some(step_state), Some(action_type)) = (
+                current_step_id.as_deref(),
+                step_status.as_deref(),
+                action_type.as_deref(),
+            ) {
                 if step_state == "dispatched" && !ActionType::parse(action_type)?.may_auto_retry() {
-                    tx.execute("UPDATE run_steps SET status='uncertain',updated_at=?2 WHERE id=?1",
-                        params![step_id, now])?;
+                    tx.execute(
+                        "UPDATE run_steps SET status='uncertain',updated_at=?2 WHERE id=?1",
+                        params![step_id, now],
+                    )?;
                 }
             }
             tx.execute(
@@ -2424,11 +2457,13 @@ impl Store {
             )?;
             let approval_pending: bool = tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM approvals WHERE task_id=?1 AND status='pending')",
-                params![task_id], |r| Ok(r.get::<_, i64>(0)? != 0),
+                params![task_id],
+                |r| Ok(r.get::<_, i64>(0)? != 0),
             )?;
             let uncertain: bool = tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM run_steps WHERE run_id=?1 AND status='uncertain')",
-                params![run_id], |r| Ok(r.get::<_, i64>(0)? != 0),
+                params![run_id],
+                |r| Ok(r.get::<_, i64>(0)? != 0),
             )?;
             let title = run::safe_action_title(stored_action.as_deref().unwrap_or(action));
             let event = EventKind::RunNeedsUser {
@@ -2438,11 +2473,19 @@ impl Store {
                 title: title.to_string(),
                 status: "waiting_user".into(),
                 can_resume: false,
-                required_action: if approval_pending { "approval" }
-                    else if uncertain { "reconcile" } else { "review" }.into(),
+                required_action: if approval_pending {
+                    "approval"
+                } else if uncertain {
+                    "reconcile"
+                } else {
+                    "review"
+                }
+                .into(),
                 resolution_options: if uncertain {
                     vec!["confirmed_applied".into(), "confirmed_not_applied".into()]
-                } else { Vec::new() },
+                } else {
+                    Vec::new()
+                },
             };
             insert_event_on_tx(&tx, &task_id, &event)?;
             tx.commit()?;
@@ -2637,10 +2680,13 @@ impl Store {
     }
 
     pub fn has_uncertain_steps(&self, run_id: &str) -> Result<bool> {
-        self.with(|conn| Ok(conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM run_steps WHERE run_id=?1 AND status='uncertain')",
-            params![run_id], |r| r.get::<_, i64>(0),
-        )? != 0))
+        self.with(|conn| {
+            Ok(conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM run_steps WHERE run_id=?1 AND status='uncertain')",
+                params![run_id],
+                |r| r.get::<_, i64>(0),
+            )? != 0)
+        })
     }
 
     pub fn can_resume_run(&self, run_id: &str) -> Result<bool> {
@@ -2658,7 +2704,11 @@ impl Store {
         )?))
     }
 
-    pub fn resolve_uncertain_step(&self, step_id: &str, resolution: UncertainResolution) -> Result<()> {
+    pub fn resolve_uncertain_step(
+        &self,
+        step_id: &str,
+        resolution: UncertainResolution,
+    ) -> Result<()> {
         self.with_mut(|conn| {
             let tx = conn.transaction()?;
             let (run_id, task_id, state): (String, String, String) = tx.query_row(
@@ -4113,37 +4163,6 @@ impl Store {
         })
     }
 
-    /// 某任务的事件条数（Tick 判「有新进展」用，不拉正文）。
-    pub fn event_count(&self, task_id: &str) -> Result<i64> {
-        self.with(|conn| {
-            let v: i64 = conn.query_row(
-                "SELECT COUNT(*) FROM task_events WHERE task_id = ?1",
-                params![task_id],
-                |r| r.get(0),
-            )?;
-            Ok(v)
-        })
-    }
-
-    /// 判断某条 event 行（汇报）是否已被 assistant 行跟进过（已转达）。
-    /// `{{report}}` 展开只取「最新一条未转达」的后台汇报。
-    pub fn chat_event_undelivered(&self, bot_id: &str) -> Result<Option<ChatMessage>> {
-        self.with(|conn| {
-            let mut stmt = conn.prepare(
-                "SELECT seq, bot_id, role, text, task_id, created_at
-                 FROM chat_messages
-                 WHERE bot_id = ?1 AND role = 'event'
-                   AND NOT EXISTS (
-                       SELECT 1 FROM chat_messages a
-                       WHERE a.bot_id = ?1 AND a.role = 'assistant' AND a.seq > chat_messages.seq
-                   )
-                 ORDER BY seq DESC LIMIT 1",
-            )?;
-            let mut rows = stmt.query_map(params![bot_id], chat_row)?;
-            Ok(rows.next().transpose()?)
-        })
-    }
-
     /// 写 / 覆盖一个助理的 Soul；`content` 清空即删行（回到无人格底稿）。
     pub fn soul_set(&self, bot_id: &str, content: &str) -> Result<()> {
         let content = content.trim();
@@ -5532,7 +5551,6 @@ mod notification_tests {
     }
 }
 
-
 #[cfg(test)]
 mod collab_assignment_run_migration_tests {
     use super::*;
@@ -5583,7 +5601,11 @@ mod collab_assignment_run_migration_tests {
         }
 
         let store = Store::open(&path).expect("upgrade v32 database");
-        assert_eq!(store.schema_version().expect("schema version"), 33);
+        // 最新迁移版本（MIGRATIONS 长度）；v32 老库 open 后应一路迁到最新。
+        assert_eq!(
+            store.schema_version().expect("schema version"),
+            MIGRATIONS.len() as i64
+        );
         let migrated = store
             .with(|conn| {
                 conn.query_row(
@@ -5635,6 +5657,5 @@ mod collab_assignment_run_migration_tests {
             .expect("unique source constraints");
     }
 }
-
 
 pub mod a2ui;

@@ -152,7 +152,7 @@ export default function SidePanel(props: {
           borderLeftColor: "rgba(0,0,0,0.06)",
         }}
       >
-        {/* 头：返回（子页）+ 标题 + 关闭（条底不画分隔线）。 */}
+        {/* 头：标题 + 关闭（子页与工作台同层级，回工作台走底部入口；条底不画分隔线）。 */}
         <View
           style={{
             flexShrink: 0,
@@ -165,26 +165,11 @@ export default function SidePanel(props: {
             gap: 8,
           }}
         >
-          <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 4 }}>
-            <If when={page() !== null}>
-              <StyledButton
-                label="返回"
-                icon="chevron-left"
-                iconOnly
-                variant={2}
-                size="sm"
-                onPress={() => {
-                  detail.set(null)
-                  page.set(null)
-                }}
-              />
-            </If>
-            <View style={{ minWidth: 0, flexDirection: "row", alignItems: "center", gap: 6 }}>
-              {pageMeta() && <Icons name={pageMeta()!.icon} size={15} color="rgba(0,0,0,0.5)" />}
-              <Text style={{ numberOfLines: 1, fontSize: 13.5, fontWeight: "600", color: "#111" }}>
-                {title()}
-              </Text>
-            </View>
+          <View style={{ flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: 6 }}>
+            {pageMeta() && <Icons name={pageMeta()!.icon} size={15} color="rgba(0,0,0,0.5)" />}
+            <Text style={{ numberOfLines: 1, fontSize: 13.5, fontWeight: "600", color: "#111" }}>
+              {title()}
+            </Text>
           </View>
 
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>

@@ -1,7 +1,6 @@
 use crate::error::Error;
 use crate::store::a2ui::{
-    A2uiFrameMutation, A2uiPendingFunction, A2uiSurfaceState, A2uiSurfaceWrite,
-    A2uiStreamRecord,
+    A2uiFrameMutation, A2uiPendingFunction, A2uiStreamRecord, A2uiSurfaceState, A2uiSurfaceWrite,
 };
 use crate::store::Store;
 use serde_json::{json, Map, Value};
@@ -89,14 +88,17 @@ impl A2uiProtocolSession {
                 "A2UI message 属于其他 session",
             ));
         }
-        let (kind, body) = one_payload(envelope, &[
-            "createSurface",
-            "updateComponents",
-            "updateDataModel",
-            "deleteSurface",
-            "callRendererFunction",
-            "agentFunctionResponse",
-        ])?;
+        let (kind, body) = one_payload(
+            envelope,
+            &[
+                "createSurface",
+                "updateComponents",
+                "updateDataModel",
+                "deleteSurface",
+                "callRendererFunction",
+                "agentFunctionResponse",
+            ],
+        )?;
         let surface_id: Option<String>;
         let mut surface_write = None;
         let mut pending_function = None;
@@ -176,7 +178,10 @@ impl A2uiProtocolSession {
             "deleteSurface" => {
                 let id = required_string(body, "surfaceId")?;
                 if !self.surfaces.contains_key(&id) {
-                    return Err(protocol_error("UNKNOWN_SURFACE", "deleteSurface 目标不存在"));
+                    return Err(protocol_error(
+                        "UNKNOWN_SURFACE",
+                        "deleteSurface 目标不存在",
+                    ));
                 }
                 surface_id = Some(id.clone());
                 surface_write = Some(A2uiSurfaceWrite::Delete(id));
@@ -188,7 +193,10 @@ impl A2uiProtocolSession {
                 })?;
                 let function_call_id = required_string(body, "functionCallId")?;
                 let call_function = body.get("callFunction").ok_or_else(|| {
-                    protocol_error("INVALID_FUNCTION_CALL", "callRendererFunction 缺少 callFunction")
+                    protocol_error(
+                        "INVALID_FUNCTION_CALL",
+                        "callRendererFunction 缺少 callFunction",
+                    )
                 })?;
                 let (function_name, catalog_id, _requires_user_activation, allowed_callers) =
                     function_metadata(self.schema, call_function, surface)?;
@@ -264,7 +272,8 @@ impl A2uiProtocolSession {
     pub fn commit_agent_plan(&mut self, plan: &A2uiAgentPlan) {
         match plan.surface_write.as_ref() {
             Some(A2uiSurfaceWrite::Create(surface) | A2uiSurfaceWrite::Update(surface)) => {
-                self.surfaces.insert(surface.surface_id.clone(), surface.clone());
+                self.surfaces
+                    .insert(surface.surface_id.clone(), surface.clone());
             }
             Some(A2uiSurfaceWrite::Delete(surface_id)) => {
                 self.surfaces.remove(surface_id);
@@ -293,12 +302,15 @@ impl A2uiProtocolSession {
         if let Some(metadata) = renderer_data_model {
             self.validate_renderer_data_model(metadata)?;
         }
-        let (kind, body) = one_payload(event, &[
-            "action",
-            "callAgentFunction",
-            "rendererFunctionResponse",
-            "error",
-        ])?;
+        let (kind, body) = one_payload(
+            event,
+            &[
+                "action",
+                "callAgentFunction",
+                "rendererFunctionResponse",
+                "error",
+            ],
+        )?;
         match kind {
             "action" => {
                 let surface_id = required_string(body, "surfaceId")?;
@@ -308,9 +320,15 @@ impl A2uiProtocolSession {
                 require_surface_event_owner(surface, record)?;
                 require_surface_data_model(surface, renderer_data_model)?;
                 let source_component_id = required_string(body, "sourceComponentId")?;
-                let component = surface.components.get(&source_component_id).ok_or_else(|| {
-                    protocol_error("UNKNOWN_COMPONENT", "action sourceComponentId 不在当前 surface")
-                })?;
+                let component = surface
+                    .components
+                    .get(&source_component_id)
+                    .ok_or_else(|| {
+                        protocol_error(
+                            "UNKNOWN_COMPONENT",
+                            "action sourceComponentId 不在当前 surface",
+                        )
+                    })?;
                 let name = required_string(body, "name")?;
                 validate_action_name(component, &name)?;
                 Ok(A2uiRendererEventKind::Action {
@@ -333,7 +351,10 @@ impl A2uiProtocolSession {
                 require_surface_data_model(surface, renderer_data_model)?;
                 let function_call_id = required_string(body, "functionCallId")?;
                 let call_function = body.get("callFunction").ok_or_else(|| {
-                    protocol_error("INVALID_FUNCTION_CALL", "callAgentFunction 缺少 callFunction")
+                    protocol_error(
+                        "INVALID_FUNCTION_CALL",
+                        "callAgentFunction 缺少 callFunction",
+                    )
                 })?;
                 let (function_name, catalog_id, requires_user_activation, allowed_callers) =
                     function_metadata(self.schema, call_function, surface)?;
@@ -375,13 +396,21 @@ impl A2uiProtocolSession {
                     ));
                 }
                 let pending_surface_id = pending.surface_id.as_deref().ok_or_else(|| {
-                    protocol_error("FUNCTION_CALL_OWNER_MISMATCH", "renderer function call 缺少 surface owner")
+                    protocol_error(
+                        "FUNCTION_CALL_OWNER_MISMATCH",
+                        "renderer function call 缺少 surface owner",
+                    )
                 })?;
                 let pending_surface = self.surfaces.get(pending_surface_id).ok_or_else(|| {
-                    protocol_error("FUNCTION_CALL_OWNER_MISMATCH", "renderer function surface 不存在")
+                    protocol_error(
+                        "FUNCTION_CALL_OWNER_MISMATCH",
+                        "renderer function surface 不存在",
+                    )
                 })?;
-                let call_function: Value = serde_json::from_str(&pending.call_json)
-                    .map_err(|_| protocol_error("INVALID_FUNCTION_CALL", "pending function call is invalid"))?;
+                let call_function: Value =
+                    serde_json::from_str(&pending.call_json).map_err(|_| {
+                        protocol_error("INVALID_FUNCTION_CALL", "pending function call is invalid")
+                    })?;
                 let (function_name, _, requires_activation, _) =
                     function_metadata(self.schema, &call_function, pending_surface)?;
                 if requires_activation {
@@ -390,7 +419,8 @@ impl A2uiProtocolSession {
                     );
                     let standard_rejection = response.get("error").is_some_and(|error| {
                         error.get("code").and_then(Value::as_str) == Some("INVALID_FUNCTION_CALL")
-                            && error.get("message").and_then(Value::as_str) == Some(expected.as_str())
+                            && error.get("message").and_then(Value::as_str)
+                                == Some(expected.as_str())
                     });
                     if !standard_rejection {
                         return Err(protocol_error("INVALID_FUNCTION_CALL", &expected));
@@ -404,14 +434,20 @@ impl A2uiProtocolSession {
             "error" => {
                 let code = required_string(body, "code")?;
                 let message = required_string(body, "message")?;
-                let surface_id = body.get("surfaceId").and_then(Value::as_str).map(str::to_string);
+                let surface_id = body
+                    .get("surfaceId")
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
                 let function_call_id = body
                     .get("functionCallId")
                     .and_then(Value::as_str)
                     .map(str::to_string);
                 if let Some(id) = surface_id.as_deref() {
                     if !self.surfaces.contains_key(id) {
-                        return Err(protocol_error("UNKNOWN_SURFACE", "error 指向不存在的 surface"));
+                        return Err(protocol_error(
+                            "UNKNOWN_SURFACE",
+                            "error 指向不存在的 surface",
+                        ));
                     }
                 }
                 if let Some(call_id) = function_call_id.as_deref() {
@@ -458,10 +494,7 @@ impl A2uiProtocolSession {
         }
         for (surface_id, model) in &metadata.surfaces {
             let surface = self.surfaces.get(surface_id).ok_or_else(|| {
-                protocol_error(
-                    "UNKNOWN_SURFACE",
-                    "a2uiRendererDataModel 包含未知 surface",
-                )
+                protocol_error("UNKNOWN_SURFACE", "a2uiRendererDataModel 包含未知 surface")
             })?;
             if !surface.send_data_model {
                 return Err(protocol_error(
@@ -481,10 +514,7 @@ impl A2uiProtocolSession {
 }
 
 impl A2uiProtocolSession {
-    pub fn validate_inbound_envelope(
-        &self,
-        envelope: &Value,
-    ) -> Result<(), A2uiProtocolError> {
+    pub fn validate_inbound_envelope(&self, envelope: &Value) -> Result<(), A2uiProtocolError> {
         self.schema.validate_renderer_to_agent(envelope)
     }
 }
@@ -506,9 +536,9 @@ fn function_metadata(
         .ok_or_else(|| protocol_error("UNKNOWN_CATALOG", "FunctionCall 缺少 catalogId"))?
         .to_string();
     validate_catalog_id(Some(&catalog_id))?;
-    let definition = schema.basic_function(&function_name).ok_or_else(|| {
-        protocol_error("UNKNOWN_FUNCTION", "Basic Catalog 未声明此 function")
-    })?;
+    let definition = schema
+        .basic_function(&function_name)
+        .ok_or_else(|| protocol_error("UNKNOWN_FUNCTION", "Basic Catalog 未声明此 function"))?;
     let allowed_callers = definition
         .get("allowedCallers")
         .and_then(Value::as_str)
@@ -518,7 +548,12 @@ fn function_metadata(
         .get("requiresUserActivation")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    Ok((function_name, catalog_id, requires_user_activation, allowed_callers))
+    Ok((
+        function_name,
+        catalog_id,
+        requires_user_activation,
+        allowed_callers,
+    ))
 }
 
 fn validate_catalog_id(catalog_id: Option<&str>) -> Result<(), A2uiProtocolError> {
@@ -600,9 +635,9 @@ fn components_map(
     let Some(components) = components else {
         return Ok(BTreeMap::new());
     };
-    let array = components.as_array().ok_or_else(|| {
-        protocol_error("INVALID_COMPONENTS", "components 必须是数组")
-    })?;
+    let array = components
+        .as_array()
+        .ok_or_else(|| protocol_error("INVALID_COMPONENTS", "components 必须是数组"))?;
     let mut map = BTreeMap::new();
     for component in array {
         let id = component
@@ -626,7 +661,10 @@ fn validate_surface(
 ) -> Result<(), A2uiProtocolError> {
     validate_catalog_id(surface.catalog_id.as_deref())?;
     if !surface.data_model.is_object() {
-        return Err(protocol_error("INVALID_DATA_MODEL", "A2UI data model 根必须是对象"));
+        return Err(protocol_error(
+            "INVALID_DATA_MODEL",
+            "A2UI data model 根必须是对象",
+        ));
     }
     if surface.components.is_empty() {
         return Ok(());
@@ -668,11 +706,17 @@ fn validate_component_schema(
     schema: &A2uiSchema,
 ) -> Result<(), A2uiProtocolError> {
     let mut create_surface = Map::new();
-    create_surface.insert("surfaceId".into(), Value::String(surface.surface_id.clone()));
+    create_surface.insert(
+        "surfaceId".into(),
+        Value::String(surface.surface_id.clone()),
+    );
     if let Some(catalog_id) = &surface.catalog_id {
         create_surface.insert("catalogId".into(), Value::String(catalog_id.clone()));
     }
-    create_surface.insert("components".into(), Value::Array(surface.components.values().cloned().collect()));
+    create_surface.insert(
+        "components".into(),
+        Value::Array(surface.components.values().cloned().collect()),
+    );
     create_surface.insert("dataModel".into(), surface.data_model.clone());
     create_surface.insert("sendDataModel".into(), Value::Bool(surface.send_data_model));
     schema.validate_agent_to_renderer(&json!({"version":"1.0","createSurface":create_surface}))
@@ -852,11 +896,14 @@ fn apply_data_model_update(
         .map(decode_pointer_token)
         .collect::<Result<Vec<_>, _>>()?;
     if tokens.is_empty() || tokens.iter().any(|token| token.is_empty()) {
-        return Err(protocol_error("INVALID_JSON_POINTER", "JSON Pointer path token 无效"));
+        return Err(protocol_error(
+            "INVALID_JSON_POINTER",
+            "JSON Pointer path token 无效",
+        ));
     }
-    let (last, parents) = tokens.split_last().ok_or_else(|| {
-        protocol_error("INVALID_JSON_POINTER", "JSON Pointer path 不能为空")
-    })?;
+    let (last, parents) = tokens
+        .split_last()
+        .ok_or_else(|| protocol_error("INVALID_JSON_POINTER", "JSON Pointer path 不能为空"))?;
     let mut parent = &mut *model;
     for token in parents {
         parent = match parent {
@@ -906,7 +953,10 @@ fn apply_data_model_update(
         }
     }
     if !model.is_object() {
-        return Err(protocol_error("INVALID_DATA_MODEL", "dataModel 根必须保持为对象"));
+        return Err(protocol_error(
+            "INVALID_DATA_MODEL",
+            "dataModel 根必须保持为对象",
+        ));
     }
     Ok(())
 }
@@ -922,22 +972,26 @@ fn decode_pointer_token(token: &str) -> Result<String, A2uiProtocolError> {
         match chars.next() {
             Some('0') => output.push('~'),
             Some('1') => output.push('/'),
-            _ => return Err(protocol_error("INVALID_JSON_POINTER", "JSON Pointer 转义无效")),
+            _ => {
+                return Err(protocol_error(
+                    "INVALID_JSON_POINTER",
+                    "JSON Pointer 转义无效",
+                ))
+            }
         }
     }
     Ok(output)
 }
 
-fn array_index(
-    token: &str,
-    len: usize,
-    allow_end: bool,
-) -> Result<usize, A2uiProtocolError> {
-    let index = token.parse::<usize>().map_err(|_| {
-        protocol_error("INVALID_JSON_POINTER", "JSON Pointer 数组索引无效")
-    })?;
+fn array_index(token: &str, len: usize, allow_end: bool) -> Result<usize, A2uiProtocolError> {
+    let index = token
+        .parse::<usize>()
+        .map_err(|_| protocol_error("INVALID_JSON_POINTER", "JSON Pointer 数组索引无效"))?;
     if index > len || (!allow_end && index == len) {
-        return Err(protocol_error("DATA_MODEL_PATH_NOT_FOUND", "JSON Pointer 数组索引越界"));
+        return Err(protocol_error(
+            "DATA_MODEL_PATH_NOT_FOUND",
+            "JSON Pointer 数组索引越界",
+        ));
     }
     Ok(index)
 }
@@ -946,9 +1000,9 @@ fn one_payload<'a>(
     envelope: &'a Value,
     allowed: &[&'a str],
 ) -> Result<(&'a str, &'a Value), A2uiProtocolError> {
-    let object = envelope.as_object().ok_or_else(|| {
-        protocol_error("INVALID_ENVELOPE", "A2UI envelope 必须是 JSON object")
-    })?;
+    let object = envelope
+        .as_object()
+        .ok_or_else(|| protocol_error("INVALID_ENVELOPE", "A2UI envelope 必须是 JSON object"))?;
     let mut found = allowed
         .iter()
         .filter_map(|key| object.get(*key).map(|value| (*key, value)));

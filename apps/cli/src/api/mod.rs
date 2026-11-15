@@ -134,10 +134,9 @@ pub struct TaskChatResult {
     pub task: TaskView,
 }
 
-/// `chat.send` —— 双 Agent 聊天入口（ADR-0033）：消息双写后台任务与前台
-/// Chat Agent；`reply` 是前台**当场**给出的回复行（可能为空——回合超时或
-/// 被更新的用户消息取代，稍后经 `chat.messages` 到达）。后台派发与
-/// `task.chat` 共用同一套归类 / 排队 / 审批闸门。
+/// `chat.send` —— 聊天入口（ADR-0040）：前台 Chat Agent 直接回答；生产路径
+/// 不自动派发后台任务（派发由模型调 `task_send` 决定），离线 faux 保留
+/// 确定性直派。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChatSend {
     #[serde(flatten)]
@@ -153,11 +152,15 @@ pub struct ChatSend {
     pub project: Option<String>,
 }
 
-/// `chat.send` 的响应。
+/// `chat.send` 的响应。`reply` 是前台**当场**给出的回复行（可能为空——回合
+/// 超时或被更新的用户消息取代，稍后经 `chat.messages` 到达）；`task` 仅在
+/// 确定性直派（`--offline` faux / `task.chat`）时非空，生产路径的派发在
+/// 对话过程中异步发生，任务请查 `task.list`。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChatSendResult {
     pub reply: Vec<ChatMessageView>,
-    pub task: TaskView,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task: Option<TaskView>,
     pub continued: bool,
 }
 

@@ -230,7 +230,10 @@ mod tests {
     #[test]
     fn inbox_titles_never_echo_unknown_action_names() {
         assert_eq!(safe_action_title("mail_send"), "邮件发送结果待核对");
-        assert_eq!(safe_action_title("secret-recipient@example.com"), "操作结果待核对");
+        assert_eq!(
+            safe_action_title("secret-recipient@example.com"),
+            "操作结果待核对"
+        );
         assert_eq!(short_id("12345678-90ab"), "12345678");
     }
 }

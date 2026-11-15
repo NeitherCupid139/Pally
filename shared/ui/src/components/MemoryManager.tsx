@@ -261,12 +261,6 @@ export default function MemoryManager(props: {
           scrollbar={false}
           contentStyle={{ paddingHorizontal: 16, paddingBottom: 26, gap: 8 }}
         >
-          <KitCard style={{ width: "100%", padding: 12, borderRadius: 12, gap: 4, backgroundColor: "rgba(255,190,72,0.14)" }}>
-            <Text style={{ fontSize: 12, fontWeight: "600", color: "#704600" }}>敏感信息不会自动保存</Text>
-            <Text style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.62)" }}>
-              密码、验证码、密钥、银行卡/证件号等疑似敏感内容会被拦截并提醒；请勿把它们加入记忆。
-            </Text>
-          </KitCard>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, paddingTop: 2 }}>
             <Text style={{ flex: 1, fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.5)" }}>
               {`${bot()?.name ?? "当前助理"} · ${items()?.length ?? 0} 条记忆`}

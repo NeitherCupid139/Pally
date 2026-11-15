@@ -983,7 +983,8 @@ export default function Sidebar(props: {
           style={{
             flexShrink: 0,
             paddingHorizontal: 8,
-            paddingVertical: 4,
+            paddingTop: 4,
+            paddingBottom: 14,
           }}
         >
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>

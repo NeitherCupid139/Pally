@@ -97,6 +97,7 @@ function Input(props: {
 			onChange={({ value }) => props.onChange?.(value)}
 			onSubmit={props.onSubmit ? (e: { text: string }) => props.onSubmit?.(e.text) : undefined}
 			submitBehavior={props.submitBehavior}
+			multiline={props.multiline}
 			placeholder={props.placeholder}
 			style={frame()}
 			hoverStyle={{ backgroundColor: props.secondary ? T.defaultHover : T.surfaceSecondary }}

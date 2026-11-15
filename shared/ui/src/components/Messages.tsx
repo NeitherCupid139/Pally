@@ -592,7 +592,7 @@ function UserView(props: {
         alignItems: "flex-start",
       }}
     >
-      <View style={{ width: layout().bubbleWidth, maxWidth: layout().bubbleMaxWidth, minWidth: layout().bubbleMinWidth, alignItems: "flex-end", gap: 2 }}>
+      <View style={{ maxWidth: layout().bubbleMaxWidth, minWidth: layout().bubbleMinWidth, flexShrink: 1, alignItems: "flex-end", gap: 2 }}>
         {/* 相对包壳：贴纸骑在气泡右下角，是气泡的兄弟节点，不被气泡 overflow 裁切 */}
         <View style={{ position: "relative", maxWidth: "100%", minWidth: 0, flexShrink: 1 }}>
           {props.m().text && (
@@ -650,7 +650,7 @@ function UserView(props: {
           align={layout().metaAlign}
         />
       </View>
-      <View style={{ width: layout().toolsWidth, minWidth: 0, flexShrink: 0, alignItems: layout().toolsAlign, paddingRight: 4 }}>
+      <View style={{ flexShrink: 0, alignItems: layout().toolsAlign, paddingRight: 4 }}>
         <MsgMeta
           text={() => props.m().text}
           opacity={reveal.opacity}
@@ -735,7 +735,7 @@ function BotView(props: {
         alignItems: "flex-start",
       }}
     >
-      <View style={{ width: layout().bubbleWidth, maxWidth: layout().bubbleMaxWidth, minWidth: layout().bubbleMinWidth, alignItems: "flex-start", gap: 2 }}>
+      <View style={{ maxWidth: layout().bubbleMaxWidth, minWidth: layout().bubbleMinWidth, flexShrink: 1, alignItems: "flex-start", gap: 2 }}>
         {/* 相对包壳：贴纸骑在气泡右下角，是气泡的兄弟节点，不被气泡 overflow 裁切 */}
         <View style={{ position: "relative", width: "100%", maxWidth: "100%", minWidth: 0, flexShrink: 1 }}>
           <View
@@ -789,7 +789,7 @@ function BotView(props: {
           align={layout().metaAlign}
         />
       </View>
-      <View style={{ width: layout().toolsWidth, minWidth: 0, flexShrink: 0, alignItems: layout().toolsAlign, paddingLeft: 4 }}>
+      <View style={{ flexShrink: 0, alignItems: layout().toolsAlign, paddingLeft: 4 }}>
         {/* 贴纸与复制放在独立侧栏；用户消息的操作方向与此处镜像。 */}
         <MsgMeta
           text={() => props.m().text}

@@ -9,7 +9,7 @@
 //! WhatsApp、Slack 需要各自的授权与收发协议，不能用一个飞书连接器冒充。
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -96,11 +96,35 @@ pub struct Message {
     pub created_at: i64,
 }
 
+/// 扫码注册会话的共享快照：后台注册任务写，轮询端点读。
+///
+/// 飞书设备码协议没有「已扫码」事件，所以二维码就绪后一直停在
+/// `QrReady`，直到授权完成（`Connected`）或终态失败——UI 在 `QrReady`
+/// 阶段提示「扫码并在飞书里确认」即可，不必区分扫没扫。
+#[derive(Debug, Clone)]
+pub enum ScanPhase {
+    /// 已发起，二维码还没到（begin 在途）。
+    Starting,
+    /// 二维码就绪，等用户扫码并在飞书里确认。
+    QrReady { qr_url: String, expire_in_secs: u64 },
+    /// 凭据已回填并落库。
+    Connected,
+    /// 终态失败：拒绝 / 过期 / 落库失败。
+    Failed { message: String },
+}
+
+/// 一个进行中的扫码注册会话；`task` 用于重发起 / 取消时停掉后台任务。
+struct ScanSession {
+    phase: Arc<Mutex<ScanPhase>>,
+    task: tokio::task::AbortHandle,
+}
+
 /// 凭据 / 状态读写。进程内共享；Keychain 是唯一放 secret 的地方。
 pub struct ImManager {
     path: PathBuf,
     file: Mutex<ImFile>,
     token: Mutex<Option<CachedToken>>,
+    scan: Mutex<Option<ScanSession>>,
     http: reqwest::Client,
 }
 
@@ -134,6 +158,7 @@ impl ImManager {
             path,
             file: Mutex::new(file),
             token: Mutex::new(None),
+            scan: Mutex::new(None),
             http,
         })
     }
@@ -178,6 +203,12 @@ impl ImManager {
         if app_secret.is_empty() {
             return Err(Error::config("请填写飞书应用的 App Secret"));
         }
+        self.connect_with(app_id, app_secret, domain).await
+    }
+
+    /// 校验后的真实落库：换 token → Keychain → im.json → 预热 token 缓存。
+    /// 手填路径（`connect`）与扫码注册回填共用；调用方保证参数非空。
+    async fn connect_with(&self, app_id: &str, app_secret: &str, domain: Domain) -> Result<Value> {
         let (token, expire_secs) =
             fetch_token(&self.http, domain.base_url(), app_id, app_secret).await?;
         let account = Account {
@@ -340,6 +371,128 @@ impl ImManager {
             std::fs::create_dir_all(parent)?;
         }
         std::fs::write(&self.path, serde_json::to_vec_pretty(file)?)?;
+        Ok(())
+    }
+
+    /// 发起「扫码一键创建飞书应用」（RFC 8628 设备码注册）。
+    ///
+    /// 注册轮询跑在后台任务里（协议实现来自 larksuite-oapi-sdk-rs 的
+    /// `registration` 模块，轮询节奏 / slow_down / 过期都由它管理）；本方法
+    /// 立刻返回，二维码等快照经 [`Self::scan_phase`] 读。重新发起 = abort
+    /// 上一次任务（同 `oauth_task` 的先发起先取消做法）。
+    pub fn scan_start(self: Arc<Self>) -> Result<()> {
+        {
+            let mut slot = self
+                .scan
+                .lock()
+                .map_err(|_| Error::store("IM 状态锁已损坏"))?;
+            if let Some(prev) = slot.take() {
+                prev.task.abort();
+            }
+        }
+        let phase = Arc::new(Mutex::new(ScanPhase::Starting));
+        let phase_for_qr = Arc::clone(&phase);
+        let phase_for_task = Arc::clone(&phase);
+        let manager = Arc::clone(&self);
+        let handle = tokio::task::spawn(async move {
+            let phase = phase_for_task;
+            use larksuite_oapi_sdk_rs::registration::{register_app, Options};
+
+            let outcome = register_app(Options {
+                // 空串 = SDK 默认账号域（accounts.feishu.cn / accounts.larksuite.com）。
+                source: "pally".into(),
+                domain: String::new(),
+                lark_domain: String::new(),
+                app_preset: None,
+                addons: None,
+                create_only: false,
+                app_id: String::new(),
+                on_qr_code: Box::new(move |info| {
+                    if let Ok(mut guard) = phase_for_qr.lock() {
+                        *guard = ScanPhase::QrReady {
+                            qr_url: info.url.clone(),
+                            expire_in_secs: info.expire_in,
+                        };
+                    }
+                }),
+                // slow_down / domain_switched 只是节奏提示，SDK 内部已处理；不进状态机。
+                on_status_change: None,
+            })
+            .await;
+            match outcome {
+                Ok(cred) => {
+                    let domain = match cred.user_info.as_ref().map(|u| u.tenant_brand.as_str()) {
+                        Some("lark") => Domain::Lark,
+                        _ => Domain::Feishu,
+                    };
+                    let result = manager
+                        .connect_with(&cred.client_id, &cred.client_secret, domain)
+                        .await;
+                    if let Ok(mut guard) = phase.lock() {
+                        *guard = match result {
+                            Ok(_) => ScanPhase::Connected,
+                            Err(e) => ScanPhase::Failed {
+                                message: e.to_string(),
+                            },
+                        };
+                    }
+                }
+                Err(e) => {
+                    // 终态错误统一包在 LarkError::Registration 里；把官方错误码
+                    // 翻成给人看的话，其余原样透出。
+                    let raw = e.to_string();
+                    let message = if raw.contains("access_denied") {
+                        "你在飞书里拒绝了授权".to_string()
+                    } else if raw.contains("expired_token") {
+                        "二维码已过期，请重新发起".to_string()
+                    } else {
+                        raw
+                    };
+                    if let Ok(mut guard) = phase.lock() {
+                        *guard = ScanPhase::Failed { message };
+                    }
+                }
+            }
+        });
+        let mut slot = self
+            .scan
+            .lock()
+            .map_err(|_| Error::store("IM 状态锁已损坏"))?;
+        *slot = Some(ScanSession {
+            phase,
+            task: handle.abort_handle(),
+        });
+        Ok(())
+    }
+
+    /// 读扫码会话快照（本地内存读，无外呼）。
+    pub fn scan_phase(&self) -> Result<ScanPhase> {
+        let guard = self
+            .scan
+            .lock()
+            .map_err(|_| Error::store("IM 状态锁已损坏"))?;
+        match guard.as_ref() {
+            Some(session) => session
+                .phase
+                .lock()
+                .map(|p| p.clone())
+                .map_err(|_| Error::store("扫码会话锁已损坏")),
+            None => Ok(ScanPhase::Failed {
+                message: "扫码会话不存在，请重新发起".into(),
+            }),
+        }
+    }
+
+    /// 取消扫码会话：停掉后台注册任务（弹窗关闭 / 断开时调用）。
+    pub fn scan_cancel(&self) -> Result<()> {
+        if let Some(session) = self
+            .scan
+            .lock()
+            .map_err(|_| Error::store("IM 状态锁已损坏"))?
+            .take()
+        {
+            session.task.abort();
+        }
         Ok(())
     }
 }

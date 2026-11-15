@@ -233,8 +233,8 @@ const BASE_RULES: &[(&str, Risk)] = &[
     ("project.read", Risk::R1),  // 项目共享上下文读（本库项目文档）
     ("project.write", Risk::R1), // 项目共享上下文写（本库项目文档，模型主动记录）
     ("craft.build", Risk::R1), // Craft：编译工作区里的 TSX 界面（可逆本地动作，产物在 work_dir 内）
-    ("task.steer", Risk::R1),  // Chat Agent 把排队消息注入后台执行（ADR-0033，本机控制面）
-    ("task.cancel", Risk::R1), // Chat Agent 取消后台任务（ADR-0033，本机控制面）
+    ("task.dispatch", Risk::R1), // Chat Agent 派发 / 注入后台任务（ADR-0040：创建可逆可取消，本机控制面）
+    ("task.cancel", Risk::R1),   // Chat Agent 取消后台任务（本机控制面）
     ("connector.write", Risk::R2),
     ("mcp.call", Risk::R2),    // 外部 MCP 工具：宿主不可知其副作用，逐次确认
     ("agent.state", Risk::R1), // 会话待办 / 目标 / 规划 / 提问：本地状态，自动放行留审计

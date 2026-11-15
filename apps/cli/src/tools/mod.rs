@@ -293,7 +293,8 @@ impl Executor {
         runner: Arc<dyn ToolRunner>,
     ) -> Result<ExecOutcome> {
         let logical_step_id = uuid::Uuid::now_v7().to_string();
-        self.execute_with_logical_id(task, req, runner, &logical_step_id).await
+        self.execute_with_logical_id(task, req, runner, &logical_step_id)
+            .await
     }
 
     /// Executes a provider tool-call as a stable logical operation within its Run.
@@ -360,7 +361,9 @@ impl Executor {
         let params_hash = action.parameters_hash();
         let run = self.store.begin_run(&task.id)?;
         if run.state != crate::runtime::run::RunState::Running {
-            return Err(Error::store("Run 正在等待用户处理；结果不明的写操作不会自动重发"));
+            return Err(Error::store(
+                "Run 正在等待用户处理；结果不明的写操作不会自动重发",
+            ));
         }
         let action_type = action_type_for(&req.tool);
         let step = self.store.prepare_run_step(
@@ -382,6 +385,126 @@ impl Executor {
             vec![policy_event],
         )
         .await
+    }
+
+    /// Chat 级工具的执行入口（单前台 Agent，ADR-0040）。
+    ///
+    /// 与任务路径同纪律：**校验 → 策略 → 审计 → 执行**；但 chat 级动作只接受
+    /// R1 一档（派发 / 取消任务都是可逆的本机控制面），不建 run/step——审计落
+    /// 在 `chat:<bot>` 伪 id 下（先例：用量记账），幂等键同样按伪 id 派生。
+    /// 没有审批分叉：前台回合没有可暂停的任务体，策略不放行就如实拒给模型。
+    pub async fn execute_chat_tool(
+        &self,
+        audit_task_id: &str,
+        req: ExecRequest,
+        runner: Arc<dyn ToolRunner>,
+        logical_step_id: &str,
+    ) -> Result<ExecOutcome> {
+        if runner.name() != req.tool {
+            return Err(Error::tool(
+                &req.tool,
+                format!("runner 名不符（{}）", runner.name()),
+            ));
+        }
+        validate_params(&req.tool, &runner.schema(), &req.params)?;
+        let action = self.action_of(&req);
+        let decision = self.policy.evaluate_with_floor(&action, Risk::R1, now_ms());
+        let policy_event = EventKind::PolicyEvaluated {
+            risk: decision.risk.as_str().to_string(),
+            allowed: decision.allowed,
+            reason: decision.reason.clone(),
+            policy_version: decision.policy_version,
+            grant_id: decision.grant.as_ref().map(|g| g.id()),
+        };
+        if !decision.allowed {
+            self.store.append_event(audit_task_id, policy_event)?;
+            let reason = if decision.needs_approval {
+                format!(
+                    "{}（chat 级动作只接受 R1 自动放行；更高级别的操作请直接操作任务）",
+                    decision.reason
+                )
+            } else {
+                decision.reason
+            };
+            return Ok(ExecOutcome::Denied { reason });
+        }
+
+        let params_hash = action.parameters_hash();
+        let key = format!("{audit_task_id}:{logical_step_id}:{params_hash}");
+        if let Some(cached) = self.store.idempotent_lookup(&key)? {
+            tracing::info!(target: "pally::tools", tool = %req.tool, "幂等命中，跳过重复副作用");
+            self.store.append_event(audit_task_id, policy_event)?;
+            self.store.append_event(
+                audit_task_id,
+                EventKind::ToolFinished {
+                    tool: req.tool.clone(),
+                    ok: true,
+                    idempotency_key: key.clone(),
+                },
+            )?;
+            return Ok(ExecOutcome::Done {
+                text: cached,
+                details: Value::Null,
+                from_cache: true,
+            });
+        }
+
+        self.store.append_events(
+            audit_task_id,
+            vec![
+                policy_event,
+                EventKind::ToolStarted {
+                    tool: req.tool.clone(),
+                    idempotency_key: key.clone(),
+                    params_hash: params_hash.clone(),
+                },
+            ],
+        )?;
+
+        let observer: Arc<dyn Fn(String) + Send + Sync> = Arc::new(|_line: String| {});
+        let outcome = runner
+            .run(&key, req.params.clone(), Default::default(), observer)
+            .await;
+        match outcome {
+            Ok(o) if o.is_error => {
+                self.store.append_event(
+                    audit_task_id,
+                    EventKind::ToolFinished {
+                        tool: req.tool.clone(),
+                        ok: false,
+                        idempotency_key: key,
+                    },
+                )?;
+                Err(Error::tool(&req.tool, &o.text))
+            }
+            Ok(o) => {
+                self.store.idempotent_record(&key, &req.tool, &o.text)?;
+                self.store.append_event(
+                    audit_task_id,
+                    EventKind::ToolFinished {
+                        tool: req.tool.clone(),
+                        ok: true,
+                        idempotency_key: key,
+                    },
+                )?;
+                Ok(ExecOutcome::Done {
+                    text: o.text,
+                    details: o.details,
+                    from_cache: false,
+                })
+            }
+            Err(e) => {
+                self.store.append_event(
+                    audit_task_id,
+                    EventKind::ToolFinished {
+                        tool: req.tool.clone(),
+                        ok: false,
+                        idempotency_key: key,
+                    },
+                )?;
+                Err(e)
+            }
+        }
     }
 
     /// 审批被批准后继续执行（跳过策略闸门，但仍走幂等 + 审计）。
@@ -466,7 +589,8 @@ impl Executor {
             if self.store.has_uncertain_steps(&run.id)? {
                 return Err(Error::store("Run 有结果不明的步骤，审批不能代替对账"));
             }
-            self.store.set_run_state(&run.id, crate::runtime::run::RunState::Running, None)?;
+            self.store
+                .set_run_state(&run.id, crate::runtime::run::RunState::Running, None)?;
             run.state = crate::runtime::run::RunState::Running;
         }
         if run.state != crate::runtime::run::RunState::Running {
@@ -474,7 +598,13 @@ impl Executor {
         }
         let params_hash = action.parameters_hash();
         let action_type = action_type_for(&req.tool);
-        let step = self.store.prepare_run_step(&run.id, approval_id, &req.tool, action_type, &params_hash)?;
+        let step = self.store.prepare_run_step(
+            &run.id,
+            approval_id,
+            &req.tool,
+            action_type,
+            &params_hash,
+        )?;
         self.run_audited(
             &task.id,
             &run.id,
@@ -514,9 +644,14 @@ impl Executor {
             if !pre_events.is_empty() {
                 self.store.append_events(task_id, pre_events)?;
             }
-            self.store.append_event(task_id, EventKind::ToolFinished {
-                tool: req.tool.clone(), ok: true, idempotency_key: key.to_string(),
-            })?;
+            self.store.append_event(
+                task_id,
+                EventKind::ToolFinished {
+                    tool: req.tool.clone(),
+                    ok: true,
+                    idempotency_key: key.to_string(),
+                },
+            )?;
             return Ok(ExecOutcome::Done {
                 text: cached,
                 details: Value::Null,
@@ -543,22 +678,19 @@ impl Executor {
 
         let observer: Arc<dyn Fn(String) + Send + Sync> = Arc::new(|_line: String| {});
         tracing::debug!(target: "pally::tools", run_id, step_id, "dispatching durable run step");
-        let outcome = match runner
-            .run(
-                key,
-                req.params.clone(),
-                signal,
-                observer,
-            )
-            .await
-        {
+        let outcome = match runner.run(key, req.params.clone(), signal, observer).await {
             Ok(o) => o,
             Err(e) => {
                 // Do not persist the raw error in a user-facing event. A dispatched
                 // non-idempotent write is uncertain, never an implicit retry prompt.
-                self.store.append_event(task_id, EventKind::ToolFinished {
-                    tool: req.tool.clone(), ok: false, idempotency_key: key.to_string(),
-                })?;
+                self.store.append_event(
+                    task_id,
+                    EventKind::ToolFinished {
+                        tool: req.tool.clone(),
+                        ok: false,
+                        idempotency_key: key.to_string(),
+                    },
+                )?;
                 if action_type.may_auto_retry() {
                     self.store.fail_run_step(step_id)?;
                 } else {
@@ -574,9 +706,14 @@ impl Executor {
         }
 
         if outcome.is_error {
-            self.store.append_event(task_id, EventKind::ToolFinished {
-                tool: req.tool.clone(), ok: false, idempotency_key: key.to_string(),
-            })?;
+            self.store.append_event(
+                task_id,
+                EventKind::ToolFinished {
+                    tool: req.tool.clone(),
+                    ok: false,
+                    idempotency_key: key.to_string(),
+                },
+            )?;
             if action_type.may_auto_retry() {
                 self.store.fail_run_step(step_id)?;
             } else {
@@ -659,10 +796,10 @@ pub fn unknown_key(task_id: &str, tool: &str, params_hash: &str) -> String {
 fn action_type_for(tool: &str) -> crate::runtime::run::ActionType {
     use crate::runtime::run::ActionType;
     match tool {
-        "read" | "ls" | "grep" | "find" | "echo" | "mail_list" | "mail_read"
-        | "mood_check" | "heart_rate_check" | "sleep_check" | "spend_summary"
-        | "memory_search" | "photos_recent" | "music_now_playing" | "notes_list"
-        | "reminders_list" | "calendar_today" | "websearch" | "webfetch" => ActionType::ReadOnly,
+        "read" | "ls" | "grep" | "find" | "echo" | "mail_list" | "mail_read" | "mood_check"
+        | "heart_rate_check" | "sleep_check" | "spend_summary" | "memory_search"
+        | "photos_recent" | "music_now_playing" | "notes_list" | "reminders_list"
+        | "calendar_today" | "websearch" | "webfetch" => ActionType::ReadOnly,
         // memory_save installs a guarded local compensation before returning success.
         "memory_save" => ActionType::ReversibleWrite,
         "mail_send" | "calendar_add" | "reminder_add" => ActionType::ExternalWrite,
@@ -704,8 +841,10 @@ pub fn tool_action(tool: &str) -> String {
         "soul_note" => "soul.write",
         // 项目共享上下文（P1.29）：本库项目文档，R1 自动放行留审计。
         "project_note" => "project.write",
-        // Chat Agent 的后台控制（ADR-0033）：模型只动得了焦点任务的排队注入与取消。
-        "agent_steer" => "task.steer",
+        // Chat Agent 的后台任务控制（ADR-0040）：派发 / 注入 / 取消，全本机控制面。
+        // task_send 必须有映射：漏了会落 `other` 裸名兜底 R1 且不在自动放行白名单，
+        // 每次派活都停审批（2026-11-12 mail_list 漏映射风暴同款）。
+        "task_send" => "task.dispatch",
         "agent_cancel" => "task.cancel",
         // Craft（ADR-0037）：编译工作区里的 craft 应用，只写 work_dir 内的产物，R1。
         "craft_build" => "craft.build",
@@ -908,6 +1047,72 @@ impl ToolRunner for GuardedRunner {
                     terminate: true,
                 })
             }
+        }
+    }
+}
+
+/// Chat 级工具的守门包装（单前台 Agent，ADR-0040）：与 [`GuardedRunner`] 同型的
+/// ToolRunner 适配，但不要求真实任务行——策略前置 + 幂等 + 审计走
+/// [`Executor::execute_chat_tool`]，审计落在 `chat:<bot>` 伪 id 下。
+pub struct ChatToolRunner {
+    pub inner: Arc<dyn ToolRunner>,
+    pub executor: Arc<Executor>,
+    /// 审计挂点：`chat:<bot>` 伪 id（先例：用量记账）。
+    pub audit_task_id: String,
+}
+
+#[async_trait]
+impl ToolRunner for ChatToolRunner {
+    fn name(&self) -> &str {
+        self.inner.name()
+    }
+
+    fn description(&self) -> &str {
+        self.inner.description()
+    }
+
+    fn schema(&self) -> Value {
+        self.inner.schema()
+    }
+
+    async fn run(
+        &self,
+        call_id: &str,
+        params: Value,
+        _signal: CancellationToken,
+        _on_update: Arc<dyn Fn(String) + Send + Sync>,
+    ) -> Result<ToolOutcome> {
+        let resource = extract_resource(self.inner.name(), &params);
+        let req = ExecRequest {
+            tool: self.inner.name().to_string(),
+            params,
+            resource,
+            action: None,
+        };
+        match self
+            .executor
+            .execute_chat_tool(&self.audit_task_id, req, Arc::clone(&self.inner), call_id)
+            .await?
+        {
+            ExecOutcome::Done { text, details, .. } => Ok(ToolOutcome {
+                text,
+                details,
+                is_error: false,
+                terminate: false,
+            }),
+            ExecOutcome::Denied { reason } => Ok(ToolOutcome {
+                text: format!("策略拒绝执行：{reason}"),
+                details: serde_json::json!({ "denied": true, "reason": reason }),
+                is_error: true,
+                terminate: false,
+            }),
+            ExecOutcome::WaitingApproval { .. } => Ok(ToolOutcome {
+                // 不可达：execute_chat_tool 不产生审批分叉。兜底一句防静默。
+                text: "chat 级动作不接受审批闸门，已拒绝。".to_string(),
+                details: Value::Null,
+                is_error: true,
+                terminate: false,
+            }),
         }
     }
 }
@@ -1120,26 +1325,42 @@ mod idempotency_tests {
             resource: "a.txt".into(),
             action: None,
         };
-        // 该任务此前没有工具调用：Executor 第一次调用会 bump 到 step 1，
-        // 键 = task:1:hash（与下面预置的一致）。
-        let hash = executor.action_of(&req).parameters_hash();
-        store
-            .idempotent_record(&format!("{}:1:{}", task.id, hash), "read", "cached-out")
-            .expect("pre-record");
+        // 幂等键 = run:<run_id>:step:<sha(logical_step_id)>（run 复用活跃 Run，
+        // 键由逻辑步骤 ID 派生）：同一 Run 内同一逻辑步骤重试必须命中缓存。
+        let runner: Arc<dyn ToolRunner> = Arc::new(CountingRunner {
+            calls: Arc::clone(&calls),
+        });
+        let logical = "retry-of-the-same-provider-call";
+        let first = executor
+            .execute_with_logical_id(&task, req.clone(), Arc::clone(&runner), logical)
+            .await
+            .expect("first execute");
+        match first {
+            ExecOutcome::Done {
+                text, from_cache, ..
+            } => {
+                assert_eq!(text, "fresh-run", "首次执行产出新结果");
+                assert!(!from_cache, "首次不是缓存命中");
+            }
+            other => panic!("期望 Done，得到 {other:?}"),
+        }
 
-        let out = executor.execute(&task, req).await.expect("execute");
+        let out = executor
+            .execute_with_logical_id(&task, req, runner, logical)
+            .await
+            .expect("retried execute");
         match out {
             ExecOutcome::Done {
                 text, from_cache, ..
             } => {
-                assert_eq!(text, "cached-out", "命中缓存返回上次结果");
+                assert_eq!(text, "fresh-run", "命中缓存返回上次结果");
                 assert!(from_cache, "标记为缓存命中");
             }
             other => panic!("期望 Done，得到 {other:?}"),
         }
         assert_eq!(
             calls.load(std::sync::atomic::Ordering::SeqCst),
-            0,
+            1,
             "命中幂等键时不得再次执行工具"
         );
     }

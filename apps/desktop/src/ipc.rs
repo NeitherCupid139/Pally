@@ -573,11 +573,14 @@ fn request_relay(
     let text = resp
         .into_string()
         .map_err(|e| format!("Relay 响应读取失败：{e}"))?;
-    let value: serde_json::Value = serde_json::from_str(&text)
-        .map_err(|e| format!("Relay 响应不是 JSON：{e}"))?;
+    let value: serde_json::Value =
+        serde_json::from_str(&text).map_err(|e| format!("Relay 响应不是 JSON：{e}"))?;
     if value["status"] == "err" {
         if path.starts_with("/v1/collaboration/") {
-            return Err(format!("PALLY_COLLAB_API_ERROR:{}", value["error"].to_string()));
+            return Err(format!(
+                "PALLY_COLLAB_API_ERROR:{}",
+                value["error"].to_string()
+            ));
         }
         return Err(value["error"]["message"]
             .as_str()

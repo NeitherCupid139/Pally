@@ -23,12 +23,18 @@ pub struct CollaborationService {
 }
 
 impl CollaborationService {
-    pub fn new(store: Store) -> Self { Self { store } }
+    pub fn new(store: Store) -> Self {
+        Self { store }
+    }
 
     pub fn assistants(&self) -> Result<Vec<Value>> {
         self.store.with(|conn| {
-            let mut q = conn.prepare("SELECT agent_id,name FROM agents ORDER BY name COLLATE NOCASE,agent_id")?;
-            let rows = q.query_map([], |r| Ok(json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?})))?;
+            let mut q = conn.prepare(
+                "SELECT agent_id,name FROM agents ORDER BY name COLLATE NOCASE,agent_id",
+            )?;
+            let rows = q.query_map([], |r| {
+                Ok(json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?}))
+            })?;
             Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
         })
     }
@@ -39,7 +45,7 @@ impl CollaborationService {
             let rows = q.query_map([owner], |r| r.get::<_,String>(0))?;
             Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
         })?;
-        ids.iter().map(|id| self.get_group(owner,id)).collect()
+        ids.iter().map(|id| self.get_group(owner, id)).collect()
     }
 
     pub fn get_group(&self, owner: &str, group_id: &str) -> Result<Value> {
@@ -47,7 +53,9 @@ impl CollaborationService {
             "SELECT id,title,owner_user_id,revision FROM collab_groups WHERE id=?1 AND owner_user_id=?2",
             params![group_id,owner], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,i64>(3)?)),
         ).optional()?))?;
-        let Some((id,title,owner_id,revision))=basic else { return Ok(Value::Null) };
+        let Some((id, title, owner_id, revision)) = basic else {
+            return Ok(Value::Null);
+        };
         let members = self.store.with(|conn| {
             let mut q=conn.prepare("SELECT m.actor_id,m.actor_type,m.role,m.status,COALESCE(a.name,CASE WHEN m.actor_type='user' THEN '你' ELSE m.actor_id END) FROM collab_group_members m LEFT JOIN agents a ON m.actor_type='assistant' AND a.agent_id=m.actor_id WHERE m.group_id=?1 AND m.status='active' ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'coordinator' THEN 1 ELSE 2 END,m.actor_id")?;
             let rows=q.query_map([group_id],|r|Ok(json!({"id":r.get::<_,String>(0)?,"actorType":r.get::<_,String>(1)?,"role":r.get::<_,String>(2)?,"status":r.get::<_,String>(3)?,"name":r.get::<_,String>(4)?})))?;
@@ -102,14 +110,40 @@ impl CollaborationService {
         })?;
         let mut tasks = Vec::new();
         let now = crate::util::now_ms();
-        for (aid, run_id, run_status, task_title, created_by, assignee, status, task_id, bundle_id, bundle_status, expires_at, assignee_name) in task_rows {
+        for (
+            aid,
+            run_id,
+            run_status,
+            task_title,
+            created_by,
+            assignee,
+            status,
+            task_id,
+            bundle_id,
+            bundle_status,
+            expires_at,
+            assignee_name,
+        ) in task_rows
+        {
             let completed = matches!(status.as_str(), "succeeded" | "completed" | "cancelled");
-            let access = if completed || bundle_status.as_deref() != Some("active") || expires_at.unwrap_or(0) <= now {
+            let access = if completed
+                || bundle_status.as_deref() != Some("active")
+                || expires_at.unwrap_or(0) <= now
+            {
                 "revoked"
             } else {
                 "limited"
             };
-            let can_cancel = matches!(status.as_str(), "pending" | "accepted" | "queued" | "running" | "waiting_approval" | "interrupted" | "waiting_user");
+            let can_cancel = matches!(
+                status.as_str(),
+                "pending"
+                    | "accepted"
+                    | "queued"
+                    | "running"
+                    | "waiting_approval"
+                    | "interrupted"
+                    | "waiting_user"
+            );
             let can_resume = if !run_id.is_empty() && status == "interrupted" {
                 self.store.can_resume_run(&run_id).unwrap_or(false)
             } else {
@@ -117,13 +151,33 @@ impl CollaborationService {
             };
             tasks.push(json!({"id":aid,"runId":run_id,"runStatus":run_status,"title":task_title,"createdBy":created_by,"assignedTo":assignee_name,"assignedToId":assignee,"status":status,"canCancel":can_cancel,"canResume":can_resume,"contextAccess":access,"contextExpiresAt":expires_at,"contextBundleId":bundle_id,"taskId":task_id}));
         }
-        Ok(json!({"id":id,"title":title,"ownerUserId":owner_id,"revision":revision,"members":members,"messages":messages,"tasks":tasks}))
+        Ok(
+            json!({"id":id,"title":title,"ownerUserId":owner_id,"revision":revision,"members":members,"messages":messages,"tasks":tasks}),
+        )
     }
 
-    pub fn create_group(&self, owner:&str, title:&str, members:&[String], key:&str) -> Result<Value> {
-        let title=title.trim(); if title.is_empty()||title.chars().count()>100||key.trim().is_empty()||key.len()>200||members.len()>MAX_GROUP_MEMBERS { return Err(Error::store("群组字段不合法")); }
-        let unique:HashSet<&str>=members.iter().map(String::as_str).collect(); if unique.len()!=members.len(){return Err(Error::store("成员 ID 重复"));}
-        let now=crate::util::now_ms(); let group_id=uuid::Uuid::new_v4().to_string();
+    pub fn create_group(
+        &self,
+        owner: &str,
+        title: &str,
+        members: &[String],
+        key: &str,
+    ) -> Result<Value> {
+        let title = title.trim();
+        if title.is_empty()
+            || title.chars().count() > 100
+            || key.trim().is_empty()
+            || key.len() > 200
+            || members.len() > MAX_GROUP_MEMBERS
+        {
+            return Err(Error::store("群组字段不合法"));
+        }
+        let unique: HashSet<&str> = members.iter().map(String::as_str).collect();
+        if unique.len() != members.len() {
+            return Err(Error::store("成员 ID 重复"));
+        }
+        let now = crate::util::now_ms();
+        let group_id = uuid::Uuid::new_v4().to_string();
         let out=self.store.with_mut(|conn| {
             let tx=conn.transaction()?;
             if let Some((saved,))=tx.query_row("SELECT response_json FROM collab_idempotency WHERE idempotency_key=?1 AND owner_user_id=?2 AND method='groups.create'",params![key,owner],|r|Ok((r.get::<_,String>(0)?,))).optional()? { return Ok(serde_json::from_str::<Value>(&saved).unwrap_or(Value::Null)); }
@@ -135,12 +189,28 @@ impl CollaborationService {
             tx.execute("INSERT INTO collab_idempotency(idempotency_key,owner_user_id,method,response_json,created_at) VALUES(?1,?2,'groups.create',?3,?4)",params![key,owner,response.to_string(),now])?;
             emit(&tx,&group_id,"group.created",json!({"group_id":group_id,"revision":1}),now)?; tx.commit()?; Ok(response)
         })?;
-        if out["groupId"].is_string(){ self.get_group(owner,out["groupId"].as_str().unwrap_or("")) } else { Ok(out) }
+        if out["groupId"].is_string() {
+            self.get_group(owner, out["groupId"].as_str().unwrap_or(""))
+        } else {
+            Ok(out)
+        }
     }
 
-    pub fn send_message(&self, owner:&str, group_id:&str, body:&str, attachments:&[String], key:&str) -> Result<Value> {
-        let body=body.trim(); if body.is_empty()||body.len()>16_384||key.trim().is_empty()||attachments.len()>20{return Err(Error::store("消息字段不合法"));}
-        let now=crate::util::now_ms(); let msg_id=uuid::Uuid::new_v4().to_string();
+    pub fn send_message(
+        &self,
+        owner: &str,
+        group_id: &str,
+        body: &str,
+        attachments: &[String],
+        key: &str,
+    ) -> Result<Value> {
+        let body = body.trim();
+        if body.is_empty() || body.len() > 16_384 || key.trim().is_empty() || attachments.len() > 20
+        {
+            return Err(Error::store("消息字段不合法"));
+        }
+        let now = crate::util::now_ms();
+        let msg_id = uuid::Uuid::new_v4().to_string();
         let out=self.store.with_mut(|conn| {
             let tx=conn.transaction()?;
             let member:i64=tx.query_row("SELECT EXISTS(SELECT 1 FROM collab_groups WHERE id=?1 AND owner_user_id=?2)",params![group_id,owner],|r|r.get(0))?; if member==0{return Err(Error::store("群组不存在或无权访问"));}
@@ -156,17 +226,59 @@ impl CollaborationService {
         Ok(out)
     }
 
-    pub fn preview_context(&self, owner:&str, group_id:&str, recipient:&str, message_ids:&[String], attachment_ids:&[String], requested_actions:&[String]) -> Result<Value> {
-        if message_ids.is_empty()||message_ids.len()>MAX_CONTEXT_ITEMS||attachment_ids.len()>MAX_CONTEXT_ITEMS{return Err(Error::store("上下文范围为空或超限"));}
-        if requested_actions.len()>32{return Err(Error::store("requestedActions 超限"));}
-        let mut seen=HashSet::new(); if message_ids.iter().any(|x|!seen.insert(x)) {return Err(Error::store("消息 ID 重复"));}
-        let mut seen_attachments=HashSet::new(); if attachment_ids.iter().any(|x|!seen_attachments.insert(x)){return Err(Error::store("附件 ID 重复"));}
-        let mut requested=Vec::new(); for action in requested_actions { if !requested.contains(action){requested.push(action.clone());} }
-        if requested.is_empty(){requested.push("read_context".to_string());}
-        let effective:Vec<String>=requested.iter().filter(|a|ALLOWED_ACTIONS.contains(&a.as_str())).cloned().collect();
-        let denied:Vec<String>=requested.iter().filter(|a|!ALLOWED_ACTIONS.contains(&a.as_str())).cloned().collect();
-        let mode=if effective.iter().any(|a|a!="read_context"){"scoped"}else{"read_only"};
-        let preview_id=uuid::Uuid::new_v4().to_string(); let now=crate::util::now_ms(); let expires=now+PREVIEW_TTL_MS;
+    pub fn preview_context(
+        &self,
+        owner: &str,
+        group_id: &str,
+        recipient: &str,
+        message_ids: &[String],
+        attachment_ids: &[String],
+        requested_actions: &[String],
+    ) -> Result<Value> {
+        if message_ids.is_empty()
+            || message_ids.len() > MAX_CONTEXT_ITEMS
+            || attachment_ids.len() > MAX_CONTEXT_ITEMS
+        {
+            return Err(Error::store("上下文范围为空或超限"));
+        }
+        if requested_actions.len() > 32 {
+            return Err(Error::store("requestedActions 超限"));
+        }
+        let mut seen = HashSet::new();
+        if message_ids.iter().any(|x| !seen.insert(x)) {
+            return Err(Error::store("消息 ID 重复"));
+        }
+        let mut seen_attachments = HashSet::new();
+        if attachment_ids.iter().any(|x| !seen_attachments.insert(x)) {
+            return Err(Error::store("附件 ID 重复"));
+        }
+        let mut requested = Vec::new();
+        for action in requested_actions {
+            if !requested.contains(action) {
+                requested.push(action.clone());
+            }
+        }
+        if requested.is_empty() {
+            requested.push("read_context".to_string());
+        }
+        let effective: Vec<String> = requested
+            .iter()
+            .filter(|a| ALLOWED_ACTIONS.contains(&a.as_str()))
+            .cloned()
+            .collect();
+        let denied: Vec<String> = requested
+            .iter()
+            .filter(|a| !ALLOWED_ACTIONS.contains(&a.as_str()))
+            .cloned()
+            .collect();
+        let mode = if effective.iter().any(|a| a != "read_context") {
+            "scoped"
+        } else {
+            "read_only"
+        };
+        let preview_id = uuid::Uuid::new_v4().to_string();
+        let now = crate::util::now_ms();
+        let expires = now + PREVIEW_TTL_MS;
         self.store.with_mut(|conn|{let tx=conn.transaction()?;
             let owner_ok:i64=tx.query_row("SELECT EXISTS(SELECT 1 FROM collab_groups WHERE id=?1 AND owner_user_id=?2)",params![group_id,owner],|r|r.get(0))?; if owner_ok==0{return Err(Error::store("群组不存在或无权预览"));}
             let recipient_ok:i64=tx.query_row("SELECT EXISTS(SELECT 1 FROM collab_group_members WHERE group_id=?1 AND actor_type='assistant' AND actor_id=?2 AND status='active')",params![group_id,recipient],|r|r.get(0))?; if recipient_ok==0{return Err(Error::store("recipientAgentId 不是有效群组成员"));}
@@ -192,11 +304,29 @@ impl CollaborationService {
         })
     }
 
-    pub fn create_assignment(&self, owner:&str, group_id:&str, title:&str, recipient:&str, preview_id:&str, key:&str, parent:Option<&str>) -> Result<Value> {
-        let title=title.trim(); if title.is_empty()||title.len()>200||key.trim().is_empty()||preview_id.trim().is_empty(){return Err(Error::store("assignment 字段不合法"));}
-        let aid=uuid::Uuid::new_v4().to_string(); let bid=uuid::Uuid::new_v4().to_string(); let now=crate::util::now_ms();
-        let request=json!({"groupId":group_id,"title":title,"recipientAgentId":recipient,"previewId":preview_id,"parentAssignmentId":parent});
-        let request_hash=content_hash(request.to_string().as_bytes());
+    pub fn create_assignment(
+        &self,
+        owner: &str,
+        group_id: &str,
+        title: &str,
+        recipient: &str,
+        preview_id: &str,
+        key: &str,
+        parent: Option<&str>,
+    ) -> Result<Value> {
+        let title = title.trim();
+        if title.is_empty()
+            || title.len() > 200
+            || key.trim().is_empty()
+            || preview_id.trim().is_empty()
+        {
+            return Err(Error::store("assignment 字段不合法"));
+        }
+        let aid = uuid::Uuid::new_v4().to_string();
+        let bid = uuid::Uuid::new_v4().to_string();
+        let now = crate::util::now_ms();
+        let request = json!({"groupId":group_id,"title":title,"recipientAgentId":recipient,"previewId":preview_id,"parentAssignmentId":parent});
+        let request_hash = content_hash(request.to_string().as_bytes());
         self.store.with_mut(|conn|{let tx=conn.transaction()?;
             if let Some((saved,hash))=tx.query_row("SELECT response_json,request_hash FROM collab_idempotency WHERE idempotency_key=?1 AND owner_user_id=?2 AND method='assignments.create'",params![key,owner],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).optional()? {
                 if hash!=request_hash{return Err(Error::store("同一 Idempotency-Key 不可用于不同 assignment scope"));}
@@ -347,7 +477,7 @@ impl CollaborationService {
         Ok(base)
     }
 
-    fn bundle_prompt_parts(&self, assignment_id:&str)->Result<(String,String)> {
+    fn bundle_prompt_parts(&self, assignment_id: &str) -> Result<(String, String)> {
         self.store.with(|conn| {
             let now=crate::util::now_ms();
             let bundle:String=conn.query_row("SELECT b.id FROM collab_assignments a JOIN collab_context_bundles b ON b.id=a.context_bundle_id WHERE a.id=?1 AND b.status='active' AND b.expires_at>?2",params![assignment_id,now],|r|r.get(0)).optional()?.ok_or_else(||Error::store("assignment context 已撤销或过期"))?;
@@ -458,17 +588,52 @@ impl CollaborationService {
         })
     }
 
-    pub fn decline_assignment(&self, owner:&str, assignment_id:&str, key:&str)->Result<Value>{
-        self.change_assignment(owner,None,assignment_id,key,"assignments.decline","declined")
+    pub fn decline_assignment(&self, owner: &str, assignment_id: &str, key: &str) -> Result<Value> {
+        self.change_assignment(
+            owner,
+            None,
+            assignment_id,
+            key,
+            "assignments.decline",
+            "declined",
+        )
     }
 
-    pub fn cancel_assignment(&self, owner:&str, group_id:&str, assignment_id:&str, key:&str)->Result<Value>{
-        self.change_assignment(owner,Some(group_id),assignment_id,key,"assignments.cancel","cancel_requested")
+    pub fn cancel_assignment(
+        &self,
+        owner: &str,
+        group_id: &str,
+        assignment_id: &str,
+        key: &str,
+    ) -> Result<Value> {
+        self.change_assignment(
+            owner,
+            Some(group_id),
+            assignment_id,
+            key,
+            "assignments.cancel",
+            "cancel_requested",
+        )
     }
 
-    fn change_assignment(&self,owner:&str,expected_group:Option<&str>,assignment_id:&str,key:&str,method:&str,status:&str)->Result<Value>{
-        if key.trim().is_empty(){return Err(Error::store("缺少幂等键"));} let now=crate::util::now_ms();
-        let request_hash=content_hash(json!({"groupId":expected_group,"assignmentId":assignment_id}).to_string().as_bytes());
+    fn change_assignment(
+        &self,
+        owner: &str,
+        expected_group: Option<&str>,
+        assignment_id: &str,
+        key: &str,
+        method: &str,
+        status: &str,
+    ) -> Result<Value> {
+        if key.trim().is_empty() {
+            return Err(Error::store("缺少幂等键"));
+        }
+        let now = crate::util::now_ms();
+        let request_hash = content_hash(
+            json!({"groupId":expected_group,"assignmentId":assignment_id})
+                .to_string()
+                .as_bytes(),
+        );
         self.store.with_mut(|conn|{let tx=conn.transaction()?; if let Some((raw,hash))=tx.query_row("SELECT response_json,request_hash FROM collab_idempotency WHERE idempotency_key=?1 AND owner_user_id=?2 AND method=?3",params![key,owner,method],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).optional()?{if !hash.is_empty()&&hash!=request_hash{return Err(Error::store("Idempotency-Key 已用于其他 assignment"));} return Ok(serde_json::from_str(&raw).unwrap_or(Value::Null));}
             let row = tx
                 .query_row(
@@ -507,27 +672,75 @@ impl CollaborationService {
         })
     }
 
-    pub fn finish_assignment_cancel(&self,assignment_id:&str)->Result<()> {
-        let now=crate::util::now_ms(); self.store.with_mut(|conn|{let tx=conn.transaction()?;
-            let row=tx.query_row("SELECT group_id,context_bundle_id,status FROM collab_assignments WHERE id=?1",[assignment_id],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?))).optional()?;
-            let Some((group,bundle,status))=row else{return Err(Error::store("assignment 不存在"));};
-            if status=="cancelled"{return Ok(());} if status!="cancel_requested"{return Err(Error::store("assignment 未处于 cancel_requested"));}
-            tx.execute("UPDATE collab_assignments SET status='cancelled',updated_at=?2 WHERE id=?1",params![assignment_id,now])?;
-            tx.execute("UPDATE collab_context_bundles SET status='revoked',revoked_at=?2 WHERE id=?1",params![bundle,now])?;
-            emit(&tx,&group,"assignment.cancelled",json!({"group_id":group,"assignment_id":assignment_id,"status":"cancelled"}),now)?; tx.commit()?; Ok(())
+    pub fn finish_assignment_cancel(&self, assignment_id: &str) -> Result<()> {
+        let now = crate::util::now_ms();
+        self.store.with_mut(|conn| {
+            let tx = conn.transaction()?;
+            let row = tx
+                .query_row(
+                    "SELECT group_id,context_bundle_id,status FROM collab_assignments WHERE id=?1",
+                    [assignment_id],
+                    |r| {
+                        Ok((
+                            r.get::<_, String>(0)?,
+                            r.get::<_, String>(1)?,
+                            r.get::<_, String>(2)?,
+                        ))
+                    },
+                )
+                .optional()?;
+            let Some((group, bundle, status)) = row else {
+                return Err(Error::store("assignment 不存在"));
+            };
+            if status == "cancelled" {
+                return Ok(());
+            }
+            if status != "cancel_requested" {
+                return Err(Error::store("assignment 未处于 cancel_requested"));
+            }
+            tx.execute(
+                "UPDATE collab_assignments SET status='cancelled',updated_at=?2 WHERE id=?1",
+                params![assignment_id, now],
+            )?;
+            tx.execute(
+                "UPDATE collab_context_bundles SET status='revoked',revoked_at=?2 WHERE id=?1",
+                params![bundle, now],
+            )?;
+            emit(
+                &tx,
+                &group,
+                "assignment.cancelled",
+                json!({"group_id":group,"assignment_id":assignment_id,"status":"cancelled"}),
+                now,
+            )?;
+            tx.commit()?;
+            Ok(())
         })
     }
 
-    pub fn revoke_context_for_task(&self, task_id:&str)->Result<()> {
-        let state=self.store.with(|conn|Ok(conn.query_row("SELECT state FROM tasks WHERE id=?1",[task_id],|r|r.get::<_,String>(0)).optional()?))?;
-        if let Some(state)=state{self.sync_task_status(task_id,&state)?;} Ok(())
+    pub fn revoke_context_for_task(&self, task_id: &str) -> Result<()> {
+        let state = self.store.with(|conn| {
+            Ok(conn
+                .query_row("SELECT state FROM tasks WHERE id=?1", [task_id], |r| {
+                    r.get::<_, String>(0)
+                })
+                .optional()?)
+        })?;
+        if let Some(state) = state {
+            self.sync_task_status(task_id, &state)?;
+        }
+        Ok(())
     }
 
-    pub fn sync_task_status(&self,task_id:&str,task_state:&str)->Result<()> {
-        let now=crate::util::now_ms();
-        let (status,revoke)=match task_state {
-            "succeeded"=> ("completed",true), "failed"|"timed_out"|"rejected"=>("failed",true), "cancelled"=>("cancelled",true),
-            "interrupted"|"waiting_approval"=>("waiting_user",false), "running"=>("running",false), _=>return Ok(())
+    pub fn sync_task_status(&self, task_id: &str, task_state: &str) -> Result<()> {
+        let now = crate::util::now_ms();
+        let (status, revoke) = match task_state {
+            "succeeded" => ("completed", true),
+            "failed" | "timed_out" | "rejected" => ("failed", true),
+            "cancelled" => ("cancelled", true),
+            "interrupted" | "waiting_approval" => ("waiting_user", false),
+            "running" => ("running", false),
+            _ => return Ok(()),
         };
         self.store.with_mut(|conn|{let tx=conn.transaction()?; let mut q=tx.prepare("SELECT id,group_id,context_bundle_id,status FROM collab_assignments WHERE task_id=?1")?; let rows=q.query_map([task_id],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?)))?; let items=rows.collect::<rusqlite::Result<Vec<_>>>()?; drop(q);
             for (id,group,bundle,current) in items {let next=if current=="cancel_requested"&&status=="running"{current.as_str()}else{status}; tx.execute("UPDATE collab_assignments SET status=?2,updated_at=?3 WHERE id=?1",params![id,next,now])?; if revoke {tx.execute("UPDATE collab_context_bundles SET status='revoked',revoked_at=?2 WHERE id=?1",params![bundle,now])?; emit(&tx,&group,"context.revoked",json!({"group_id":group,"assignment_id":id,"reason":"task_terminal"}),now)?;} emit(&tx,&group,"assignment.status_changed",json!({"group_id":group,"assignment_id":id,"status":next}),now)?;}
@@ -535,45 +748,92 @@ impl CollaborationService {
         })
     }
 
-    pub fn list_events(&self, owner:&str, after:i64, group_id:Option<&str>, limit:i64)->Result<Vec<Value>> {
-        let limit=limit.clamp(1,200); self.store.with(|conn| { let mut q=conn.prepare("SELECT e.sequence,e.group_id,e.event_type,e.payload_json,e.created_at FROM collab_events e JOIN collab_groups g ON g.id=e.group_id WHERE g.owner_user_id=?1 AND e.sequence>?2 AND (?3 IS NULL OR e.group_id=?3) ORDER BY e.sequence LIMIT ?4")?; let rows=q.query_map(params![owner,after,group_id,limit],|r| {let raw:String=r.get(3)?;Ok(json!({"sequence":r.get::<_,i64>(0)?,"group_id":r.get::<_,String>(1)?,"type":r.get::<_,String>(2)?,"payload":serde_json::from_str::<Value>(&raw).unwrap_or(Value::Null),"created_at":r.get::<_,i64>(4)?}))})?; Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?) })
+    pub fn list_events(
+        &self,
+        owner: &str,
+        after: i64,
+        group_id: Option<&str>,
+        limit: i64,
+    ) -> Result<Vec<Value>> {
+        let limit = limit.clamp(1, 200);
+        self.store.with(|conn| { let mut q=conn.prepare("SELECT e.sequence,e.group_id,e.event_type,e.payload_json,e.created_at FROM collab_events e JOIN collab_groups g ON g.id=e.group_id WHERE g.owner_user_id=?1 AND e.sequence>?2 AND (?3 IS NULL OR e.group_id=?3) ORDER BY e.sequence LIMIT ?4")?; let rows=q.query_map(params![owner,after,group_id,limit],|r| {let raw:String=r.get(3)?;Ok(json!({"sequence":r.get::<_,i64>(0)?,"group_id":r.get::<_,String>(1)?,"type":r.get::<_,String>(2)?,"payload":serde_json::from_str::<Value>(&raw).unwrap_or(Value::Null),"created_at":r.get::<_,i64>(4)?}))})?; Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?) })
     }
 }
 
-fn emit(tx:&rusqlite::Transaction<'_>,group_id:&str,event_type:&str,payload:Value,now:i64)->Result<()> {
-    tx.execute("INSERT INTO collab_events(group_id,event_type,payload_json,created_at) VALUES(?1,?2,?3,?4)",params![group_id,event_type,payload.to_string(),now])?; Ok(())
+fn emit(
+    tx: &rusqlite::Transaction<'_>,
+    group_id: &str,
+    event_type: &str,
+    payload: Value,
+    now: i64,
+) -> Result<()> {
+    tx.execute("INSERT INTO collab_events(group_id,event_type,payload_json,created_at) VALUES(?1,?2,?3,?4)",params![group_id,event_type,payload.to_string(),now])?;
+    Ok(())
 }
 
-fn content_hash(bytes:&[u8])->String{
-    use sha2::{Digest,Sha256};
+fn content_hash(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
     hex::encode(Sha256::digest(bytes))
 }
 
-fn stale_preview(reason:&str)->Error { Error::store(format!("preview_stale:{reason}")) }
+fn stale_preview(reason: &str) -> Error {
+    Error::store(format!("preview_stale:{reason}"))
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{sync::{Arc, Barrier}, thread};
+    use std::{
+        sync::{Arc, Barrier},
+        thread,
+    };
 
     fn setup() -> (Store, CollaborationService, String, String) {
         let store = Store::in_memory().expect("memory store");
-        store.agent_register("agent-a", "助理 A").expect("register agent");
+        store
+            .agent_register("agent-a", "助理 A")
+            .expect("register agent");
         let service = CollaborationService::new(store.clone());
         let group = service
-            .create_group(LOCAL_OWNER_ID, "测试群组", &["agent-a".into()], "group-create-1")
+            .create_group(
+                LOCAL_OWNER_ID,
+                "测试群组",
+                &["agent-a".into()],
+                "group-create-1",
+            )
             .expect("create group");
         let group_id = group["id"].as_str().expect("group id").to_string();
         let message = service
-            .send_message(LOCAL_OWNER_ID, &group_id, "只选择这条上下文。", &[], "message-1")
+            .send_message(
+                LOCAL_OWNER_ID,
+                &group_id,
+                "只选择这条上下文。",
+                &[],
+                "message-1",
+            )
             .expect("send message");
-        let message_id = message["messageId"].as_str().expect("message id").to_string();
+        let message_id = message["messageId"]
+            .as_str()
+            .expect("message id")
+            .to_string();
         (store, service, group_id, message_id)
     }
 
-    fn preview(service: &CollaborationService, group: &str, message: &str, actions: &[String]) -> Value {
+    fn preview(
+        service: &CollaborationService,
+        group: &str,
+        message: &str,
+        actions: &[String],
+    ) -> Value {
         service
-            .preview_context(LOCAL_OWNER_ID, group, "agent-a", &[message.to_string()], &[], actions)
+            .preview_context(
+                LOCAL_OWNER_ID,
+                group,
+                "agent-a",
+                &[message.to_string()],
+                &[],
+                actions,
+            )
             .expect("preview context")
     }
 
@@ -589,28 +849,59 @@ mod tests {
         assert_eq!(view["deniedActions"], json!(["send_email"]));
         assert_eq!(view["items"][0]["access"], "read_only");
         let bundle_count: i64 = store
-            .with(|conn| Ok(conn.query_row("SELECT COUNT(*) FROM collab_context_bundles", [], |r| r.get(0))?))
+            .with(|conn| {
+                Ok(
+                    conn.query_row("SELECT COUNT(*) FROM collab_context_bundles", [], |r| {
+                        r.get(0)
+                    })?,
+                )
+            })
             .expect("count bundles");
         assert_eq!(bundle_count, 0, "preview must not create an access bundle");
 
         store
             .with_mut(|conn| {
-                conn.execute("UPDATE collab_messages SET body='替换过的内容' WHERE id=?1", [&message])?;
+                conn.execute(
+                    "UPDATE collab_messages SET body='替换过的内容' WHERE id=?1",
+                    [&message],
+                )?;
                 Ok(())
             })
             .expect("mutate message");
         let preview_id = view["previewId"].as_str().expect("preview id");
-        assert!(service
-            .create_assignment(LOCAL_OWNER_ID, &group, "摘要", "agent-a", preview_id, "assignment-1", None)
-            .is_err(), "content changed after review must be rejected");
+        assert!(
+            service
+                .create_assignment(
+                    LOCAL_OWNER_ID,
+                    &group,
+                    "摘要",
+                    "agent-a",
+                    preview_id,
+                    "assignment-1",
+                    None
+                )
+                .is_err(),
+            "content changed after review must be rejected"
+        );
         let bundle_count: i64 = store
-            .with(|conn| Ok(conn.query_row("SELECT COUNT(*) FROM collab_context_bundles", [], |r| r.get(0))?))
+            .with(|conn| {
+                Ok(
+                    conn.query_row("SELECT COUNT(*) FROM collab_context_bundles", [], |r| {
+                        r.get(0)
+                    })?,
+                )
+            })
             .expect("count bundles");
         assert_eq!(bundle_count, 0);
         let assignment_count: i64 = store
-            .with(|conn| Ok(conn.query_row("SELECT COUNT(*) FROM collab_assignments", [], |r| r.get(0))?))
+            .with(|conn| {
+                Ok(conn.query_row("SELECT COUNT(*) FROM collab_assignments", [], |r| r.get(0))?)
+            })
             .expect("count assignments");
-        assert_eq!(assignment_count, 0, "changed content must not create an assignment");
+        assert_eq!(
+            assignment_count, 0,
+            "changed content must not create an assignment"
+        );
     }
 
     #[test]
@@ -632,11 +923,21 @@ mod tests {
             })
             .expect("insert attachment");
         let view = service
-            .preview_context(LOCAL_OWNER_ID, &group, "agent-a", &[message], &[attachment.clone()], &["read_context".into()])
+            .preview_context(
+                LOCAL_OWNER_ID,
+                &group,
+                "agent-a",
+                &[message],
+                &[attachment.clone()],
+                &["read_context".into()],
+            )
             .expect("preview attachment");
         store
             .with_mut(|conn| {
-                conn.execute("UPDATE collab_attachments SET content=?2 WHERE id=?1", params![attachment, b"changed attachment".to_vec()])?;
+                conn.execute(
+                    "UPDATE collab_attachments SET content=?2 WHERE id=?1",
+                    params![attachment, b"changed attachment".to_vec()],
+                )?;
                 Ok(())
             })
             .expect("change attachment");
@@ -650,11 +951,18 @@ mod tests {
             "attachment-assignment-1",
             None,
         );
-        assert!(result.is_err(), "changed attachment bytes must fail preview revalidation");
+        assert!(
+            result.is_err(),
+            "changed attachment bytes must fail preview revalidation"
+        );
         let counts: (i64, i64) = store
             .with(|conn| Ok(conn.query_row("SELECT (SELECT COUNT(*) FROM collab_assignments),(SELECT COUNT(*) FROM collab_context_bundles)", [], |r| Ok((r.get(0)?, r.get(1)?)))?))
             .expect("count assignment/bundle");
-        assert_eq!(counts, (0, 0), "a rejected preview must not create an assignment or access bundle");
+        assert_eq!(
+            counts,
+            (0, 0),
+            "a rejected preview must not create an assignment or access bundle"
+        );
     }
 
     #[test]
@@ -662,29 +970,79 @@ mod tests {
         let (store, service, group, message) = setup();
         let expired = preview(&service, &group, &message, &["read_context".into()]);
         let expired_id = expired["previewId"].as_str().unwrap().to_string();
-        store.with_mut(|conn| {
-            conn.execute("UPDATE collab_previews SET expires_at=?2 WHERE id=?1", params![expired_id, crate::util::now_ms() - 1])?;
-            Ok(())
-        }).expect("expire preview");
+        store
+            .with_mut(|conn| {
+                conn.execute(
+                    "UPDATE collab_previews SET expires_at=?2 WHERE id=?1",
+                    params![expired_id, crate::util::now_ms() - 1],
+                )?;
+                Ok(())
+            })
+            .expect("expire preview");
         for _ in 0..2 {
-            let error = service.create_assignment(LOCAL_OWNER_ID, &group, "过期预览", "agent-a", &expired_id, "expired-key", None).unwrap_err();
-            assert!(error.to_string().contains("preview_stale:"), "stale preview has a distinct error code: {error}");
+            let error = service
+                .create_assignment(
+                    LOCAL_OWNER_ID,
+                    &group,
+                    "过期预览",
+                    "agent-a",
+                    &expired_id,
+                    "expired-key",
+                    None,
+                )
+                .unwrap_err();
+            assert!(
+                error.to_string().contains("preview_stale:"),
+                "stale preview has a distinct error code: {error}"
+            );
         }
 
-        let narrowed = preview(&service, &group, &message, &["read_context".into(), "draft".into()]);
+        let narrowed = preview(
+            &service,
+            &group,
+            &message,
+            &["read_context".into(), "draft".into()],
+        );
         let narrowed_id = narrowed["previewId"].as_str().unwrap().to_string();
         store.with_mut(|conn| {
             conn.execute("UPDATE collab_previews SET effective_actions_json='[\"read_context\"]' WHERE id=?1", [&narrowed_id])?;
             Ok(())
         }).expect("narrow current authorization");
-        let error = service.create_assignment(LOCAL_OWNER_ID, &group, "权限收窄", "agent-a", &narrowed_id, "narrowed-key", None).unwrap_err();
-        assert!(error.to_string().contains("preview_stale:"), "narrowed permissions require a fresh preview: {error}");
+        let error = service
+            .create_assignment(
+                LOCAL_OWNER_ID,
+                &group,
+                "权限收窄",
+                "agent-a",
+                &narrowed_id,
+                "narrowed-key",
+                None,
+            )
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("preview_stale:"),
+            "narrowed permissions require a fresh preview: {error}"
+        );
 
         let fresh = preview(&service, &group, &message, &["read_context".into()]);
-        let result = service.create_assignment(LOCAL_OWNER_ID, &group, "刷新预览", "agent-a", fresh["previewId"].as_str().unwrap(), "fresh-key", None).expect("fresh preview and new idempotency key");
+        let result = service
+            .create_assignment(
+                LOCAL_OWNER_ID,
+                &group,
+                "刷新预览",
+                "agent-a",
+                fresh["previewId"].as_str().unwrap(),
+                "fresh-key",
+                None,
+            )
+            .expect("fresh preview and new idempotency key");
         assert_eq!(result["status"], "pending");
         let counts: (i64, i64) = store.with(|conn| Ok(conn.query_row("SELECT (SELECT COUNT(*) FROM collab_assignments),(SELECT COUNT(*) FROM collab_context_bundles)", [], |r| Ok((r.get(0)?, r.get(1)?)))?)).expect("count assignment/bundle");
-        assert_eq!(counts, (1, 1), "only fresh reviewed context may create access");
+        assert_eq!(
+            counts,
+            (1, 1),
+            "only fresh reviewed context may create access"
+        );
     }
 
     #[test]
@@ -693,19 +1051,57 @@ mod tests {
         let view = preview(&service, &group, &message, &["read_context".into()]);
         let preview_id = view["previewId"].as_str().expect("preview id");
         let first = service
-            .create_assignment(LOCAL_OWNER_ID, &group, "整理讨论", "agent-a", preview_id, "assignment-1", None)
+            .create_assignment(
+                LOCAL_OWNER_ID,
+                &group,
+                "整理讨论",
+                "agent-a",
+                preview_id,
+                "assignment-1",
+                None,
+            )
             .expect("create assignment");
         let repeated = service
-            .create_assignment(LOCAL_OWNER_ID, &group, "整理讨论", "agent-a", preview_id, "assignment-1", None)
+            .create_assignment(
+                LOCAL_OWNER_ID,
+                &group,
+                "整理讨论",
+                "agent-a",
+                preview_id,
+                "assignment-1",
+                None,
+            )
             .expect("idempotent retry");
         assert_eq!(first["assignmentId"], repeated["assignmentId"]);
         assert_eq!(first["contextBundleId"], repeated["contextBundleId"]);
-        assert!(service
-            .create_assignment(LOCAL_OWNER_ID, &group, "换标题", "agent-a", preview_id, "assignment-2", None)
-            .is_err(), "a consumed preview cannot be replayed with another key");
-        assert!(service
-            .create_assignment(LOCAL_OWNER_ID, &group, "整理讨论", "other-agent", preview_id, "assignment-3", None)
-            .is_err(), "preview cannot be rebound to a different recipient");
+        assert!(
+            service
+                .create_assignment(
+                    LOCAL_OWNER_ID,
+                    &group,
+                    "换标题",
+                    "agent-a",
+                    preview_id,
+                    "assignment-2",
+                    None
+                )
+                .is_err(),
+            "a consumed preview cannot be replayed with another key"
+        );
+        assert!(
+            service
+                .create_assignment(
+                    LOCAL_OWNER_ID,
+                    &group,
+                    "整理讨论",
+                    "other-agent",
+                    preview_id,
+                    "assignment-3",
+                    None
+                )
+                .is_err(),
+            "preview cannot be rebound to a different recipient"
+        );
         let counts: (i64, i64) = store
             .with(|conn| Ok(conn.query_row("SELECT (SELECT COUNT(*) FROM collab_assignments),(SELECT COUNT(*) FROM collab_context_bundles)", [], |r| Ok((r.get(0)?, r.get(1)?)))?))
             .expect("count assignment/bundle");
@@ -728,18 +1124,33 @@ mod tests {
                 thread::spawn(move || {
                     barrier.wait();
                     service
-                        .create_assignment(LOCAL_OWNER_ID, &group, "并发摘要", "agent-a", &preview_id, "concurrent-assignment-1", None)
+                        .create_assignment(
+                            LOCAL_OWNER_ID,
+                            &group,
+                            "并发摘要",
+                            "agent-a",
+                            &preview_id,
+                            "concurrent-assignment-1",
+                            None,
+                        )
                         .expect("idempotent concurrent create")
                 })
             })
             .collect::<Vec<_>>();
         barrier.wait();
-        let results = workers.into_iter().map(|worker| worker.join().expect("worker")).collect::<Vec<_>>();
+        let results = workers
+            .into_iter()
+            .map(|worker| worker.join().expect("worker"))
+            .collect::<Vec<_>>();
         assert_eq!(results[0]["assignmentId"], results[1]["assignmentId"]);
         let counts: (i64, i64) = store
             .with(|conn| Ok(conn.query_row("SELECT (SELECT COUNT(*) FROM collab_assignments),(SELECT COUNT(*) FROM collab_context_bundles)", [], |r| Ok((r.get(0)?, r.get(1)?)))?))
             .expect("count assignment/bundle");
-        assert_eq!(counts, (1, 1), "duplicate concurrent submissions must create exactly one assignment/bundle");
+        assert_eq!(
+            counts,
+            (1, 1),
+            "duplicate concurrent submissions must create exactly one assignment/bundle"
+        );
     }
 
     #[test]
@@ -747,15 +1158,29 @@ mod tests {
         let (_store, service, group, message) = setup();
         let view = preview(&service, &group, &message, &[]);
         let assignment = service
-            .create_assignment(LOCAL_OWNER_ID, &group, "整理讨论", "agent-a", view["previewId"].as_str().unwrap(), "assignment-1", None)
+            .create_assignment(
+                LOCAL_OWNER_ID,
+                &group,
+                "整理讨论",
+                "agent-a",
+                view["previewId"].as_str().unwrap(),
+                "assignment-1",
+                None,
+            )
             .expect("create assignment");
         let id = assignment["assignmentId"].as_str().unwrap();
-        let cancelled = service.cancel_assignment(LOCAL_OWNER_ID, &group, id, "cancel-1").expect("cancel");
+        let cancelled = service
+            .cancel_assignment(LOCAL_OWNER_ID, &group, id, "cancel-1")
+            .expect("cancel");
         assert_eq!(cancelled["assignmentId"], id);
         assert_eq!(cancelled["status"], "cancelled");
-        let retry = service.cancel_assignment(LOCAL_OWNER_ID, &group, id, "cancel-1").expect("idempotent cancel");
+        let retry = service
+            .cancel_assignment(LOCAL_OWNER_ID, &group, id, "cancel-1")
+            .expect("idempotent cancel");
         assert_eq!(retry["assignmentId"], id);
-        assert!(service.cancel_assignment(LOCAL_OWNER_ID, "another-group", id, "cancel-2").is_err());
+        assert!(service
+            .cancel_assignment(LOCAL_OWNER_ID, "another-group", id, "cancel-2")
+            .is_err());
     }
 
     #[test]
@@ -763,7 +1188,15 @@ mod tests {
         let (store, service, group, message) = setup();
         let view = preview(&service, &group, &message, &[]);
         let assignment = service
-            .create_assignment(LOCAL_OWNER_ID, &group, "运行任务", "agent-a", view["previewId"].as_str().unwrap(), "running-assignment", None)
+            .create_assignment(
+                LOCAL_OWNER_ID,
+                &group,
+                "运行任务",
+                "agent-a",
+                view["previewId"].as_str().unwrap(),
+                "running-assignment",
+                None,
+            )
             .expect("create assignment");
         let assignment_id = assignment["assignmentId"].as_str().unwrap().to_string();
         let bundle_id = assignment["contextBundleId"].as_str().unwrap().to_string();
@@ -786,7 +1219,10 @@ mod tests {
         assert_eq!(requested["status"], "cancel_requested");
         assert_eq!(requested["runId"], run_id);
         assert_eq!(requested["runStatus"], "running");
-        assert_eq!(service.get_group(LOCAL_OWNER_ID, &group).unwrap()["tasks"][0]["status"], "cancel_requested");
+        assert_eq!(
+            service.get_group(LOCAL_OWNER_ID, &group).unwrap()["tasks"][0]["status"],
+            "cancel_requested"
+        );
 
         let retry = service
             .cancel_assignment(LOCAL_OWNER_ID, &group, &assignment_id, "cancel-active-1")
@@ -797,12 +1233,28 @@ mod tests {
             .expect("count cancel events");
         assert_eq!(cancel_events, 1);
 
-        service.sync_task_status(task_id, "running").expect("still running");
-        assert_eq!(service.get_group(LOCAL_OWNER_ID, &group).unwrap()["tasks"][0]["status"], "cancel_requested");
-        service.sync_task_status(task_id, "cancelled").expect("server confirms stopped");
-        assert_eq!(service.get_group(LOCAL_OWNER_ID, &group).unwrap()["tasks"][0]["status"], "cancelled");
+        service
+            .sync_task_status(task_id, "running")
+            .expect("still running");
+        assert_eq!(
+            service.get_group(LOCAL_OWNER_ID, &group).unwrap()["tasks"][0]["status"],
+            "cancel_requested"
+        );
+        service
+            .sync_task_status(task_id, "cancelled")
+            .expect("server confirms stopped");
+        assert_eq!(
+            service.get_group(LOCAL_OWNER_ID, &group).unwrap()["tasks"][0]["status"],
+            "cancelled"
+        );
         let bundle_status: String = store
-            .with(|conn| Ok(conn.query_row("SELECT status FROM collab_context_bundles WHERE id=?1", [&bundle_id], |r| r.get(0))?))
+            .with(|conn| {
+                Ok(conn.query_row(
+                    "SELECT status FROM collab_context_bundles WHERE id=?1",
+                    [&bundle_id],
+                    |r| r.get(0),
+                )?)
+            })
             .expect("read bundle state");
         assert_eq!(bundle_status, "revoked");
     }

@@ -35,17 +35,16 @@ test("消息气泡双向镜像、长正文限宽且窄屏工具区紧凑", () =>
   expect(bot.rowJustify).toBe("flex-start")
   expect(bot.toolsAlign).toBe("flex-start")
 
-  // 长消息仍受正文列的固定比例、最大宽度与 minWidth 约束；窄屏只缩工具，不挤正文。
+  // 长消息仍受正文列的双上限约束（78% 视口与 620pt 取小）；窄屏只缩工具，不挤正文。
   const longText = "很长的消息正文".repeat(500)
   expect(longText.length).toBeGreaterThan(1000)
-  expect(bot.bubbleWidth).toBe("78%")
-  expect(bot.bubbleMaxWidth).toBe(620)
+  expect(bot.bubbleMaxWidth).toBe(360 * 0.78) // 78% 视口，620 上限未触
   expect(bot.bubbleMinWidth).toBe(0)
-  expect(bot.toolsWidth).toBe("22%")
   expect(user.compact).toBe(true)
   expect(user.buttonSize).toBe(18)
   const wide = messageRowLayout("bot", 800)
   expect(wide.compact).toBe(false)
+  expect(wide.bubbleMaxWidth).toBe(620) // 78% × 800 = 624 超上限，被 620 夹住
   expect(wide.buttonSize).toBe(22)
   expect(messageRowLayout("bot", 480).compact).toBe(false)
 })
@@ -158,13 +157,14 @@ test("右侧工作面板是一页工作台 + 底部入口，子页可进可回",
   await app.press("任务")
   await app.waitFor("还没有任务")
   expect(app.texts().join(" ").includes("全部任务")).toBe(false)
-  await app.press("返回")
+  // 子页与工作台同层级：回工作台走底部入口（顶部返回钮已删）。
+  await app.press("工作台")
   await app.waitFor("工作台")
 
   // 记忆：桥离线 → 不可用空态（不放假记忆）。
   await app.press("记忆")
   await app.waitFor("记忆不可用")
-  await app.press("返回")
+  await app.press("工作台")
   await app.waitFor("工作台")
 
   // 应用：连接器名单来自真源；Gmail / Outlook 仍在。

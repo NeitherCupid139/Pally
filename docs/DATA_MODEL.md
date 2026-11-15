@@ -518,14 +518,14 @@ v31 同时建 `agents(agent_id PRIMARY KEY, name, created_at, updated_at)` 登�
 
 ### 3.20 `chat_messages`（v25）
 
-对话 feed（双 Agent 主 Bot，ADR-0033）：前台 Chat Agent 的会话行。`user` 行是 `chat.send` 双写的用户消息（前台上下文；壳不渲染）；`assistant` 行是对用户可见的回复（落定即写——rpi `MessageEnd` 先于工具执行，「先回复用户，再动工具」由此成立）；`event` 行是给前台的内部触发（后台汇报 / 终态），进上下文但端点不回。壳经 `GET /v1/chat/messages?after=` 与快照 `chat` 段按 `seq` 增量消费。
+对话 feed（单前台 Agent 主 Bot，ADR-0040）：前台 Chat Agent 的会话行。`user` 行是 `chat.send` 写入的用户消息（前台上下文；壳不渲染）；`assistant` 行是对用户可见的回复（落定即写——rpi `MessageEnd` 先于工具执行，「先回复用户，再动工具」由此成立）；`event` 行是后台任务的**终态产出**（`record_bot_event` 懒投递：`[后台完成/失败/超时/取消/中断/拒绝 task=…]` 头 + 正文，只服务 `bot:` 前缀任务），进上下文但不触发回合、端点不回——用户下次开口时经历史自然带上。壳经 `GET /v1/chat/messages?after=` 与快照 `chat` 段按 `seq` 增量消费。
 
 | 列 | 类型 | 说明 |
 | --- | --- | --- |
 | `seq` | `INTEGER PRIMARY KEY AUTOINCREMENT` | 单调递增，壳的拉取游标（`sync/latest` 的 `chat_seq` 即 `MAX(seq)`） |
 | `bot_id` | `TEXT NOT NULL` | 助理 id（无 bot_id 的消息落 `default`） |
 | `role` | `TEXT NOT NULL` | `user` / `assistant` / `event` |
-| `text` | `TEXT NOT NULL` | 正文。会话语义下的落库（与 `tasks.result` / session JSONL 同口径）；`{{report}}` 展开选「最新一条未转达的 event 行」（`Store::chat_event_undelivered`） |
+| `text` | `TEXT NOT NULL` | 正文。会话语义下的落库（与 `tasks.result` / session JSONL 同口径）；event 行首行是 `[后台… task=…]` 头，正文为任务终态产出原文（含卡片围栏） |
 | `task_id` | `TEXT`（可空） | 关联的后台任务（`event` 行与转达自该任务的回复行带） |
 | `created_at` | `INTEGER NOT NULL` | epoch 毫秒 |
 

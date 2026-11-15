@@ -270,17 +270,21 @@ impl A2uiStreamWriter {
     }
 
     pub fn error(&self, error: A2uiProtocolError) -> Result<(), A2uiProtocolError> {
-        self.append_frame(Some("error"), A2uiFrameMutation::default(), |record, seq| {
-            Ok(ChatStreamFrame::Error {
-                task_id: record.task_id.clone(),
-                bot_id: record.bot_id.clone(),
-                session_id: record.session_id.clone(),
-                source_message_id: record.source_message_id(),
-                stream_id: record.stream_id.clone(),
-                seq,
-                error,
-            })
-        })
+        self.append_frame(
+            Some("error"),
+            A2uiFrameMutation::default(),
+            |record, seq| {
+                Ok(ChatStreamFrame::Error {
+                    task_id: record.task_id.clone(),
+                    bot_id: record.bot_id.clone(),
+                    session_id: record.session_id.clone(),
+                    source_message_id: record.source_message_id(),
+                    stream_id: record.stream_id.clone(),
+                    seq,
+                    error,
+                })
+            },
+        )
     }
 
     fn append_frame<T: serde::Serialize>(
@@ -385,9 +389,7 @@ impl A2uiStreamProcessor {
                     self.writer.text(&text)?;
                 }
                 ParsedItem::Envelope(envelope) => {
-                    let record = self
-                        .protocol_record()
-                        .map_err(storage_error)?;
+                    let record = self.protocol_record().map_err(storage_error)?;
                     let plan = self.protocol.plan_agent_envelope(&record, &envelope)?;
                     self.writer.envelope(&envelope, plan.mutation.clone())?;
                     self.protocol.commit_agent_plan(&plan);
@@ -407,7 +409,9 @@ impl A2uiStreamProcessor {
     fn protocol_record(&self) -> crate::error::Result<A2uiStreamRecord> {
         // The writer owns the same Store and source context; resolve immutable IDs
         // from SQLite for each envelope to avoid trusting model content.
-        self.writer.store.a2ui_stream_record(&self.writer.context.stream_id)
+        self.writer
+            .store
+            .a2ui_stream_record(&self.writer.context.stream_id)
     }
 }
 
@@ -450,7 +454,9 @@ mod tests {
         let input = "before\n```a2ui\n{\"version\":\"1.0\",\"createSurface\":{\"surfaceId\":\"main\"}}\n```\nafter";
         let items = parse_all(input);
         assert!(matches!(&items[0], ParsedItem::Text(text) if text == "before\n"));
-        assert!(matches!(&items[1], ParsedItem::Envelope(value) if value["createSurface"]["surfaceId"] == "main"));
+        assert!(
+            matches!(&items[1], ParsedItem::Envelope(value) if value["createSurface"]["surfaceId"] == "main")
+        );
         assert!(matches!(&items[2], ParsedItem::Text(text) if text == "after"));
     }
 
@@ -458,19 +464,22 @@ mod tests {
     fn parser_handles_marker_split_across_real_deltas() {
         let mut parser = A2uiOutputParser::default();
         let mut items = parser.push("text\n```a2");
-        items.extend(parser.push("ui\n{\"version\":\"1.0\",\"createSurface\":{\"surfaceId\":\"main\"}}\n```"));
+        items.extend(
+            parser
+                .push("ui\n{\"version\":\"1.0\",\"createSurface\":{\"surfaceId\":\"main\"}}\n```"),
+        );
         items.extend(parser.finish());
         assert!(matches!(&items[0], ParsedItem::Text(text) if text == "text\n"));
-        assert!(items.iter().any(|item| matches!(item, ParsedItem::Envelope(_))));
+        assert!(items
+            .iter()
+            .any(|item| matches!(item, ParsedItem::Envelope(_))));
     }
 
     #[test]
     fn parser_is_byte_boundary_safe_for_marker_json_and_consecutive_frames() {
         let first = r#"{"version":"1.0","createSurface":{"surfaceId":"main"}}"#;
         let second = r#"{"version":"1.0","createSurface":{"surfaceId":"next"}}"#;
-        let wire = format!(
-            "before\n```a2ui\n{first}\n```\nbetween\n```a2ui\n{second}\n```\nafter"
-        );
+        let wire = format!("before\n```a2ui\n{first}\n```\nbetween\n```a2ui\n{second}\n```\nafter");
         let expected_envelopes = vec![
             serde_json::json!({"version":"1.0","createSurface":{"surfaceId":"main"}}),
             serde_json::json!({"version":"1.0","createSurface":{"surfaceId":"next"}}),
@@ -505,6 +514,8 @@ mod tests {
         let truncated = parse_all("```a2ui\n{\"version\":\"1.0\"");
         assert!(matches!(truncated.last(), Some(ParsedItem::Error(_))));
         let invalid = parse_all("```a2ui\n{\"version\":\"9.0\",\"createSurface\":{}}\n```");
-        assert!(invalid.iter().any(|item| matches!(item, ParsedItem::Error(_))));
+        assert!(invalid
+            .iter()
+            .any(|item| matches!(item, ParsedItem::Error(_))));
     }
 }

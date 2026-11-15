@@ -37,6 +37,8 @@ import {
 import { Text, View, computed, effect, platform, signal } from "nsh"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { StyledButton } from "../../../components/src/kit/kit"
+import { Modal } from "../../../components/src/kit/kit-overlays"
+import { QrArrivalCanvas } from "../../../components/src/kit/kit-qr-arrival"
 import { Input as KitInput } from "../../../components/src/kit/kit-forms"
 import { AgentScreen } from "../../../components/src/kit/kit-agent-screen"
 import { Card as KitCard } from "../../../components/src/kit/kit-display"
@@ -475,6 +477,14 @@ interface ImMessage {
   created_at: number
 }
 
+/** 扫码会话快照（CLI `/v1/im/scan/poll` 的 `data`；phase 是 UI 状态机唯一依据）。 */
+interface ImScanPhase {
+  phase: "starting" | "qr_ready" | "connected" | "failed"
+  qr_url?: string
+  expire_in_secs?: number
+  message?: string
+}
+
 /** 通讯：飞书 / Lark 的真实连接器。
  *  凭据只发一次给本机 CLI（进 Keychain）；列表 / 消息 / 发送都走 CLI，
  *  模块不直连飞书、也拿不到 App Secret。 */
@@ -492,6 +502,50 @@ export function CommsPage() {
   const domain = signal<"feishu" | "lark">("feishu")
   const draft = signal("")
   let loadedOnce = false
+
+  // 扫码一键创建（RFC 8628）：注册轮询在 CLI 后台任务里，UI 每 2s 读一次快照。
+  const scanOpen = signal(false)
+  const scanPhase = signal<ImScanPhase | null>(null)
+  const manualOpen = signal(false)
+
+  const openScan = () => {
+    scanPhase.set(null)
+    scanOpen.set(true)
+    void settingsCall("im.scan.start")
+  }
+  const closeScan = () => {
+    scanOpen.set(false)
+    scanPhase.set(null)
+    void settingsCall("im.scan.cancel")
+  }
+  const regenerateScan = () => {
+    scanPhase.set(null)
+    void settingsCall("im.scan.start")
+  }
+
+  effect(() => {
+    if (!scanOpen()) return
+    let stopped = false
+    const pollOnce = () => {
+      void settingsCall("im.scan.poll").then((r) => {
+        if (stopped || !scanOpen() || !r.ok) return
+        const next = r.data as ImScanPhase
+        scanPhase.set(next)
+        if (next.phase === "connected") {
+          // 凭据已在 CLI 落库：收弹窗、按 connected 口径重刷状态与会话列表。
+          scanOpen.set(false)
+          scanPhase.set(null)
+          refreshStatus()
+        }
+      })
+    }
+    pollOnce()
+    const timer = setInterval(pollOnce, 2000)
+    return () => {
+      stopped = true
+      clearInterval(timer)
+    }
+  })
 
   const activeChat = () => chats().find((c) => c.chat_id === active()) ?? null
 
@@ -675,47 +729,63 @@ export function CommsPage() {
           <View style={{ width: "100%", gap: 2, paddingTop: 2 }}>
             <Text style={{ fontSize: 15, fontWeight: "600" }}>连接飞书</Text>
             <Text style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}>
-              在飞书开放平台创建企业自建应用，启用机器人，并开通消息与会话权限。
+              用手机飞书扫码并确认，会自动创建机器人应用、回填凭据，全程不用手填。
             </Text>
           </View>
-          <View style={{ width: "100%", gap: 4 }}>
-            <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.55)" }}>App ID</Text>
-            <KitInput
-              value={() => appId()}
-              onChange={(v) => appId.set(v)}
-              placeholder="cli_xxxxxxxxxxxxxxxx"
-            />
-          </View>
-          <View style={{ width: "100%", gap: 4 }}>
-            <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.55)" }}>App Secret</Text>
-            <KitInput
-              value={() => appSecret()}
-              onChange={(v) => appSecret.set(v)}
-              placeholder="只保存到本机 Keychain，保存后不再回显"
-            />
-          </View>
-          <View style={{ flexDirection: "row", gap: 6 }}>
-            <StyledButton
-              label="飞书"
-              variant={domain() === "feishu" ? 0 : 3}
-              size="sm"
-              onPress={() => domain.set("feishu")}
-            />
-            <StyledButton
-              label="Lark"
-              variant={domain() === "lark" ? 0 : 3}
-              size="sm"
-              onPress={() => domain.set("lark")}
-            />
-          </View>
+          <StyledButton label="扫码连接飞书" variant={0} size="md" stretch onPress={openScan} />
           <StyledButton
-            label={loading() ? "验证凭据中…" : "连接飞书"}
-            variant={0}
-            size="md"
+            label={manualOpen() ? "收起手动填写" : "手动填写凭据"}
+            variant={3}
+            size="sm"
             stretch
-            disabled={() => loading()}
-            onPress={connect}
+            onPress={() => manualOpen.update((v) => !v)}
           />
+          <If when={manualOpen()}>
+            <View style={{ width: "100%", gap: 10 }}>
+              <Text style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}>
+                手动路径：在飞书开放平台创建企业自建应用，启用机器人，并开通消息与会话权限。国际版
+                Lark 或想复用已有应用时用这里。
+              </Text>
+              <View style={{ width: "100%", gap: 4 }}>
+                <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.55)" }}>App ID</Text>
+                <KitInput
+                  value={() => appId()}
+                  onChange={(v) => appId.set(v)}
+                  placeholder="cli_xxxxxxxxxxxxxxxx"
+                />
+              </View>
+              <View style={{ width: "100%", gap: 4 }}>
+                <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.55)" }}>App Secret</Text>
+                <KitInput
+                  value={() => appSecret()}
+                  onChange={(v) => appSecret.set(v)}
+                  placeholder="只保存到本机 Keychain，保存后不再回显"
+                />
+              </View>
+              <View style={{ flexDirection: "row", gap: 6 }}>
+                <StyledButton
+                  label="飞书"
+                  variant={domain() === "feishu" ? 0 : 3}
+                  size="sm"
+                  onPress={() => domain.set("feishu")}
+                />
+                <StyledButton
+                  label="Lark"
+                  variant={domain() === "lark" ? 0 : 3}
+                  size="sm"
+                  onPress={() => domain.set("lark")}
+                />
+              </View>
+              <StyledButton
+                label={loading() ? "验证凭据中…" : "连接飞书"}
+                variant={0}
+                size="md"
+                stretch
+                disabled={() => loading()}
+                onPress={connect}
+              />
+            </View>
+          </If>
           <If when={statusError() !== "" || error() !== ""}>
             <View
               style={{
@@ -732,7 +802,7 @@ export function CommsPage() {
             </View>
           </If>
           <Text style={{ fontSize: 11.5, lineHeight: 17, color: "rgba(0,0,0,0.4)" }}>
-            App Secret 只用于换取 tenant_access_token，写入本机 OS Keychain；不会进日志、不会回显。
+            凭据只写入本机 OS Keychain；不会进日志、不会回显。
           </Text>
         </ScrollShadow>
       </If>
@@ -941,6 +1011,55 @@ export function CommsPage() {
           </View>
         </View>
       </If>
+
+      {/* 扫码一键创建弹窗：协议轮询全在 CLI，UI 只画二维码与读快照。 */}
+      <Modal open={() => scanOpen()} onClose={closeScan} width={340} padding={20}>
+        <View style={{ width: "100%", alignItems: "center", gap: 10 }}>
+          <Text style={{ fontSize: 14, fontWeight: "600" }}>扫码连接飞书</Text>
+          <Text
+            style={{
+              fontSize: 11.5,
+              lineHeight: 16,
+              color: "rgba(0,0,0,0.45)",
+              textAlign: "center",
+            }}
+          >
+            用手机飞书扫码，在飞书里确认创建机器人应用；完成后这里会自动进入已连接。
+          </Text>
+          <If when={scanPhase()?.phase === "failed"}>
+            <View
+              style={{
+                width: "100%",
+                borderRadius: 12,
+                backgroundColor: "#FDECEA",
+                paddingHorizontal: 10,
+                paddingVertical: 8,
+              }}
+            >
+              <Text style={{ fontSize: 12, lineHeight: 16, color: "#A12D24" }}>
+                {scanPhase()?.message ?? ""}
+              </Text>
+            </View>
+          </If>
+          <If when={scanPhase()?.phase !== "failed" && scanPhase()?.phase !== "qr_ready"}>
+            <Text style={{ paddingVertical: 18, fontSize: 12, color: "rgba(0,0,0,0.45)" }}>
+              正在准备二维码…
+            </Text>
+          </If>
+          <If when={!!scanPhase()?.qr_url}>
+            <QrArrivalCanvas
+              value={() => scanPhase()?.qr_url ?? ""}
+              open={() => scanOpen()}
+              variant="beam"
+              cell={4}
+            />
+          </If>
+          <If when={scanPhase()?.phase === "failed"}>
+            <StyledButton label="重新发起" variant={0} size="sm" onPress={regenerateScan} />
+          </If>
+          <StyledButton label="关闭" variant={4} size="sm" onPress={closeScan} />
+        </View>
+      </Modal>
     </View>
   )
 }

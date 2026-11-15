@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-pub mod schema;
 pub mod protocol;
+pub mod schema;
 pub mod stream;
 
 pub const BASIC_CATALOG_ID: &str =
@@ -46,7 +46,11 @@ impl A2uiProtocolError {
 /// Outer host-to-shared-UI stream frame. `type` is the tagged union discriminator;
 /// each A2UI envelope remains an unmodified official agent-to-renderer JSON object.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "type",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
 pub enum ChatStreamFrame {
     TextDelta {
         task_id: String,
@@ -109,7 +113,12 @@ impl ChatStreamStartReceipt {
             || self.request_id == self.source_message_id
             || self.stream_id.is_empty()
             || self.bot_id.is_empty()
-            || self.source_message_id.parse::<i64>().ok().filter(|seq| *seq > 0).is_none()
+            || self
+                .source_message_id
+                .parse::<i64>()
+                .ok()
+                .filter(|seq| *seq > 0)
+                .is_none()
             || self.after_seq != 0
         {
             return Err(A2uiProtocolError::new(
@@ -143,7 +152,12 @@ impl ChatStreamPollResponse {
         validate_task_session(&self.task_id, &self.session_id)?;
         if self.stream_id.is_empty()
             || self.bot_id.is_empty()
-            || self.source_message_id.parse::<i64>().ok().filter(|seq| *seq > 0).is_none()
+            || self
+                .source_message_id
+                .parse::<i64>()
+                .ok()
+                .filter(|seq| *seq > 0)
+                .is_none()
         {
             return Err(A2uiProtocolError::new(
                 "INVALID_STREAM_POLL",
@@ -153,10 +167,38 @@ impl ChatStreamPollResponse {
         for frame in &self.frames {
             frame.validate_identity()?;
             let matches = match frame {
-                ChatStreamFrame::TextDelta { task_id, bot_id, session_id, source_message_id, stream_id, .. }
-                | ChatStreamFrame::A2ui { task_id, bot_id, session_id, source_message_id, stream_id, .. }
-                | ChatStreamFrame::Complete { task_id, bot_id, session_id, source_message_id, stream_id, .. }
-                | ChatStreamFrame::Error { task_id, bot_id, session_id, source_message_id, stream_id, .. } => {
+                ChatStreamFrame::TextDelta {
+                    task_id,
+                    bot_id,
+                    session_id,
+                    source_message_id,
+                    stream_id,
+                    ..
+                }
+                | ChatStreamFrame::A2ui {
+                    task_id,
+                    bot_id,
+                    session_id,
+                    source_message_id,
+                    stream_id,
+                    ..
+                }
+                | ChatStreamFrame::Complete {
+                    task_id,
+                    bot_id,
+                    session_id,
+                    source_message_id,
+                    stream_id,
+                    ..
+                }
+                | ChatStreamFrame::Error {
+                    task_id,
+                    bot_id,
+                    session_id,
+                    source_message_id,
+                    stream_id,
+                    ..
+                } => {
                     task_id == &self.task_id
                         && bot_id == &self.bot_id
                         && session_id == &self.session_id
@@ -178,18 +220,58 @@ impl ChatStreamPollResponse {
 impl ChatStreamFrame {
     pub fn validate_identity(&self) -> Result<(), A2uiProtocolError> {
         let (task_id, session_id, source_message_id, stream_id, bot_id, seq) = match self {
-            Self::TextDelta { task_id, bot_id, session_id, source_message_id, stream_id, seq, .. }
-            | Self::A2ui { task_id, bot_id, session_id, source_message_id, stream_id, seq, .. }
-            | Self::Complete { task_id, bot_id, session_id, source_message_id, stream_id, seq }
-            | Self::Error { task_id, bot_id, session_id, source_message_id, stream_id, seq, .. } => {
-                (task_id, session_id, source_message_id, stream_id, bot_id, seq)
+            Self::TextDelta {
+                task_id,
+                bot_id,
+                session_id,
+                source_message_id,
+                stream_id,
+                seq,
+                ..
             }
+            | Self::A2ui {
+                task_id,
+                bot_id,
+                session_id,
+                source_message_id,
+                stream_id,
+                seq,
+                ..
+            }
+            | Self::Complete {
+                task_id,
+                bot_id,
+                session_id,
+                source_message_id,
+                stream_id,
+                seq,
+            }
+            | Self::Error {
+                task_id,
+                bot_id,
+                session_id,
+                source_message_id,
+                stream_id,
+                seq,
+                ..
+            } => (
+                task_id,
+                session_id,
+                source_message_id,
+                stream_id,
+                bot_id,
+                seq,
+            ),
         };
         validate_task_session(task_id, session_id)?;
         if bot_id.is_empty()
             || stream_id.is_empty()
             || *seq == 0
-            || source_message_id.parse::<i64>().ok().filter(|source| *source > 0).is_none()
+            || source_message_id
+                .parse::<i64>()
+                .ok()
+                .filter(|source| *source > 0)
+                .is_none()
         {
             return Err(A2uiProtocolError::new(
                 "INVALID_STREAM_FRAME",
@@ -232,7 +314,12 @@ impl A2uiRendererEventRequest {
         if path_session_id != self.session_id
             || !valid_opaque_id(&self.stream_id)
             || !valid_opaque_id(&self.event_id)
-            || self.source_message_id.parse::<i64>().ok().filter(|seq| *seq > 0).is_none()
+            || self
+                .source_message_id
+                .parse::<i64>()
+                .ok()
+                .filter(|seq| *seq > 0)
+                .is_none()
         {
             return Err(A2uiProtocolError::new(
                 "EVENT_OWNER_MISMATCH",
@@ -306,7 +393,12 @@ impl ChatStreamContext {
             || self.request_id == self.source_message_id
             || self.bot_id.is_empty()
             || self.stream_id.is_empty()
-            || self.source_message_id.parse::<i64>().ok().filter(|seq| *seq > 0).is_none()
+            || self
+                .source_message_id
+                .parse::<i64>()
+                .ok()
+                .filter(|seq| *seq > 0)
+                .is_none()
         {
             return Err(A2uiProtocolError::new(
                 "INVALID_STREAM_CONTEXT",
@@ -317,10 +409,7 @@ impl ChatStreamContext {
     }
 }
 
-fn validate_task_session(
-    task_id: &str,
-    session_id: &str,
-) -> Result<(), A2uiProtocolError> {
+fn validate_task_session(task_id: &str, session_id: &str) -> Result<(), A2uiProtocolError> {
     if task_id.is_empty() || session_id.is_empty() || task_id != session_id {
         return Err(A2uiProtocolError::new(
             "TASK_SESSION_MISMATCH",
@@ -359,7 +448,7 @@ impl ChatSendStreamRequest {
 fn valid_opaque_id(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 128
-        && value.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b':')
-        })
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b':'))
 }

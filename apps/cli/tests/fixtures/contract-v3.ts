@@ -5,7 +5,10 @@
 //   POST /v1/task/create | /v1/task/run | /v1/task/cancel | /v1/task/steer
 //   POST /v1/task/continue | /v1/task/session/clear
 //   POST /v1/task/chat
-//   POST /v1/chat/send | GET /v1/chat/messages   （双 Agent 聊天入口，ADR-0033）
+//   POST /v1/chat/send | GET /v1/chat/messages   （聊天入口，ADR-0040）
+//   POST /v1/chat/send/stream | GET /v1/chat/streams/{stream_id}
+//        （A2UI 流式聊天：start 回执 + 可续读增量帧）
+//   POST /v1/a2ui/sessions/{session_id}/events   （renderer 事件回传，原生专用）
 //   POST /v1/task/resume | /v1/task/abandon
 //   POST /v1/task/dep | /v1/task/schedule
 //   GET  /v1/task/list | /v1/task/show | /v1/task/graph | /v1/task/inbox
@@ -54,6 +57,9 @@
 //        oauth-browser 不需要 email：CLI 起 127.0.0.1 回环监听并打开系统浏览器，
 //        用户在官方授权页点「允许」即完成，回调落地后连接器列表里就是 connected。
 //   GET  /v1/im/status   POST /v1/im/connect | /v1/im/disconnect | /v1/im/chats | /v1/im/messages | /v1/im/send
+//   POST /v1/im/scan/start | /v1/im/scan/poll | /v1/im/scan/cancel
+//        扫码一键创建飞书应用（RFC 8628 设备码注册；注册轮询在 ImManager 的
+//        后台任务里跑，poll 只读会话快照，响应 phase ∈ starting|qr_ready|connected|failed）。
 //   GET  /v1/connector/mail/list | /v1/connector/reminders/list | /v1/connector/calendar/list
 //   GET  /v1/federation/inbox | /v1/federation/peers
 //   GET  /v1/federation/rules   POST /v1/federation/rule/revoke   （原生专用）

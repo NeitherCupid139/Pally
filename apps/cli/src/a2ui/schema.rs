@@ -33,9 +33,7 @@ impl A2uiSchema {
         let renderer_schema = parse(include_str!("spec/v1_0/json/renderer_to_agent.json"))?;
         let common_types = parse(include_str!("spec/v1_0/json/common_types.json"))?;
         let catalog_schema = parse(include_str!("spec/v1_0/json/catalog_definition.json"))?;
-        let basic_catalog = parse(include_str!(
-            "spec/v1_0/catalogs/basic/v1/catalog.json"
-        ))?;
+        let basic_catalog = parse(include_str!("spec/v1_0/catalogs/basic/v1/catalog.json"))?;
 
         let catalog_definition = compile(
             &catalog_schema,
@@ -50,13 +48,13 @@ impl A2uiSchema {
                 .map(|error| format!("{}: {error}", error.instance_path))
                 .collect::<Vec<_>>()
                 .join("; ");
-            return Err(format!("vendored Basic Catalog failed official schema: {details}"));
+            return Err(format!(
+                "vendored Basic Catalog failed official schema: {details}"
+            ));
         }
 
-        let generic_catalog = catalog_document_with_refs(
-            basic_catalog.clone(),
-            GENERIC_CATALOG_URL,
-        )?;
+        let generic_catalog =
+            catalog_document_with_refs(basic_catalog.clone(), GENERIC_CATALOG_URL)?;
         let basic_catalog_document =
             catalog_document_with_refs(basic_catalog.clone(), BASIC_CATALOG_ID)?;
         let docs = [
@@ -90,10 +88,7 @@ impl A2uiSchema {
         self.validate(&self.renderer_to_agent, value, "INVALID_RENDERER_EVENT")
     }
 
-    pub fn validate_catalog(
-        &self,
-        value: &Value,
-    ) -> std::result::Result<(), A2uiProtocolError> {
+    pub fn validate_catalog(&self, value: &Value) -> std::result::Result<(), A2uiProtocolError> {
         self.validate(&self.catalog_definition, value, "INVALID_CATALOG")
     }
 
@@ -136,10 +131,7 @@ fn parse(source: &str) -> std::result::Result<Value, String> {
     serde_json::from_str(source).map_err(|error| error.to_string())
 }
 
-fn compile(
-    root: &Value,
-    documents: &[(&str, Value)],
-) -> std::result::Result<JSONSchema, String> {
+fn compile(root: &Value, documents: &[(&str, Value)]) -> std::result::Result<JSONSchema, String> {
     let mut options = JSONSchema::options();
     options.with_draft(Draft::Draft202012);
     for (uri, document) in documents {
