@@ -48,6 +48,15 @@ import { AppTile } from "./Avatar"
 import TaskList from "./TaskList"
 import { msgTime } from "../lib"
 import MemoryManager from "./MemoryManager"
+import {
+  IM_PROVIDERS,
+  IM_PROVIDER_ORDER,
+  imStatus,
+  refreshImStatus,
+  type ImProviderId,
+  type ImProviderStatus,
+  type ImStatus,
+} from "../im-providers"
 
 /** 右侧面板底色。`ScrollShadow` 的渐隐层只吃单色，面板与工作区同源。 */
 export const PANEL = "#FAFAF9"
@@ -447,29 +456,10 @@ export function AppsPage(props: {
 
 /* ------------------------------------------------------------------ 通讯 */
 
-/** IM 连接状态（`GET /v1/im/status` 的 `data`；无 secret）。 */
-interface ImAccount {
-  app_id: string
-  /** 仅飞书有义：feishu.cn 大陆 / larksuite 国际。钉钉为 null。 */
-  domain?: "feishu" | "lark" | null
-  added_at: number
-}
+/* ------------------------------------------------------------------ 通讯 */
 
-/** 单 provider 连接状态（status.providers 数组元素）。 */
-interface ImProviderStatus {
-  provider: "feishu" | "dingtalk" | "wechat"
-  connected: boolean
-  account?: ImAccount | null
-}
-
-interface ImStatus {
-  /** legacy 飞书口径（老字段保留）；完整清单看 providers。 */
-  provider: string
-  connected: boolean
-  account?: ImAccount | null
-  providers?: ImProviderStatus[]
-}
-
+/** 会话 / 消息 / 扫码快照沿用本地形状；连接状态与 provider 表在
+ *  `../im-providers.ts`（灵动岛 / 侧栏徽标同源）。 */
 interface ImChat {
   chat_id: string
   name: string
@@ -500,99 +490,17 @@ interface ImScanPhase {
   message?: string
 }
 
-type ImProviderId = "feishu" | "dingtalk" | "wechat"
-
-/** 各 provider 的界面文案与凭据口径；连接逻辑共用一套。 */
-const IM_PROVIDERS: Record<
-  ImProviderId,
-  {
-    label: string
-    /** 卡片左侧的品牌色块（IM 平台没有现成应用图标，用色块 + 单字代替）。 */
-    brand: string
-    glyph: string
-    /** 未连接时卡片上的副标题。 */
-    subtitle: string
-    /** 微信只有扫码一条路（bot_token 必须由 iLink 登录换取）。 */
-    manual: boolean
-    scanCta: string
-    scanTitle: string
-    scanHint: string
-    manualHint: string
-    idLabel: string
-    idPlaceholder: string
-    listFetch: string
-    listEmpty: string
-    threadFetch: string
-    threadEmpty: string
-  }
-> = {
-  feishu: {
-    label: "飞书 / Lark",
-    brand: "#3370FF",
-    glyph: "飞",
-    subtitle: "扫码 / 手填凭据，机器人拉进群或私聊即用",
-    manual: true,
-    scanCta: "扫码连接飞书",
-    scanTitle: "扫码连接飞书",
-    scanHint: "用手机飞书扫码，在飞书里确认创建机器人应用；完成后这里会自动进入已连接。",
-    manualHint:
-      "手动路径：在飞书开放平台创建企业自建应用，启用机器人，并开通消息与会话权限。国际版 Lark 或想复用已有应用时用这里。",
-    idLabel: "App ID",
-    idPlaceholder: "cli_xxxxxxxxxxxxxxxx",
-    listFetch: "从飞书拉取机器人所在的会话。",
-    listEmpty: "把机器人拉进一个群，或在飞书里给它发消息，然后点刷新。",
-    threadFetch: "从飞书拉取这个会话的历史消息。",
-    threadEmpty: "在飞书里发一条消息，或从这里发送第一条。",
-  },
-  dingtalk: {
-    label: "钉钉",
-    brand: "#1E6FFF",
-    glyph: "钉",
-    subtitle: "扫码 / 手填凭据，单聊与群聊 @机器人",
-    manual: true,
-    scanCta: "扫码创建钉钉应用",
-    scanTitle: "扫码连接钉钉",
-    // 钉钉侧限制：授权页模板钉在其服务端注册的 source（现仅 openClaw），
-    // 扫出的页面挂 openClaw 品牌；功能不受影响。
-    scanHint:
-      "用手机钉钉扫码并确认，会自动创建机器人应用。授权页可能显示 openClaw 品牌（钉钉侧限制，不影响功能）。",
-    manualHint:
-      "手动路径：在钉钉开放平台创建企业内部应用并启用机器人，拿 AppKey / App Secret（robotCode 与 AppKey 同值）。",
-    idLabel: "AppKey",
-    idPlaceholder: "dingxxxxxxxxxxxxxxxx",
-    listFetch: "会话来自机器人已收到的消息（钉钉无列表 API），重启后清空。",
-    listEmpty: "还没有会话：在钉钉里给机器人发一条消息（群里需 @机器人），会话会自动出现在这里。",
-    threadFetch: "读取这个会话已收到的消息。",
-    threadEmpty: "在钉钉里发一条消息，或从这里发送第一条。",
-  },
-  wechat: {
-    label: "微信",
-    brand: "#07C160",
-    glyph: "微",
-    subtitle: "扫码接入个人微信（微信 ClawBot 官方通道）",
-    manual: false,
-    scanCta: "扫码连接微信",
-    scanTitle: "扫码连接微信",
-    scanHint:
-      "用手机微信扫码并确认，把 Pally 接入个人微信（微信 ClawBot 官方插件通道）。完成后微信里会出现「微信 ClawBot」联系人；仅支持和它单聊。",
-    manualHint: "",
-    idLabel: "",
-    idPlaceholder: "",
-    listFetch: "会话来自已收到的微信消息（仅私信），重启后恢复最近的会话。",
-    listEmpty: "在微信里给「微信 ClawBot」发一条消息，会话会出现在这里。",
-    threadFetch: "读取这个会话已收到的消息。",
-    threadEmpty: "在微信里发一条消息，或从这里发送第一条。",
-  },
-}
-
-/** 卡片与扫描弹窗用的固定顺序。 */
-const IM_PROVIDER_ORDER: ImProviderId[] = ["feishu", "dingtalk", "wechat"]
 
 /** 通讯：多 provider 的真实连接器（飞书 / 钉钉）。
  *  凭据只发一次给本机 CLI（进 Keychain）；列表 / 消息 / 发送都走 CLI，
  *  模块不直连任何 IM 平台、也拿不到 Secret。钉钉收消息走 CLI 的 Stream
  *  长连接（会话是进程内缓存），飞书走 REST 拉取；UI 形状一致。 */
-export function CommsPage() {
+export function CommsPage(props: {
+  /** 当前选中的助理：绑定动作落它身上（2026-11-15 人工指示）。 */
+  bot?: () => Bot | undefined
+  /** 全量助理列表：平台卡上解析绑定归属的名字。 */
+  bots?: () => Bot[]
+}) {
   const status = signal<ImStatus | null>(null)
   const statusError = signal("")
   const chats = signal<ImChat[]>([])
@@ -603,6 +511,8 @@ export function CommsPage() {
   const error = signal("")
   const appId = signal("")
   const appSecret = signal("")
+  // 第二凭据（Slack 的 xapp- app-level token，Socket Mode 握手用）。
+  const appSecret2 = signal("")
   const domain = signal<"feishu" | "lark">("feishu")
   const draft = signal("")
   let loadedOnce = false
@@ -622,6 +532,22 @@ export function CommsPage() {
     return { provider: provider(), connected: false, account: null }
   }
   const providerConnected = () => providerState()?.connected === true
+
+  /** 绑定动作：把通道落到当前助理（CLI 的 bindings 表；灵动岛 / 侧栏徽标
+   *  随共享信号亮起）。 */
+  const bindCurrent = (p: ImProviderId) => {
+    const botId = props.bot?.()?.id
+    if (!botId) return
+    void settingsCall("im.bind", { provider: p, bot_id: botId }).then((r) => {
+      if (r.ok) void refreshImStatus()
+    })
+  }
+  /** 绑定归属的展示名：助理列表里有就给名字，否则给 id。 */
+  const boundBotLabel = (botId: string | null | undefined) => {
+    if (!botId) return ""
+    const hit = props.bots?.().find((b) => b.id === botId)
+    return hit?.name || botId
+  }
 
   // 扫码一键创建：注册轮询在 CLI 后台任务里，UI 每 2s 读一次快照。
   const scanOpen = signal(false)
@@ -662,9 +588,16 @@ export function CommsPage() {
         const next = r.data as ImScanPhase
         scanPhase.set(next)
         if (next.phase === "connected") {
-          // 凭据已在 CLI 落库：收弹窗、按 connected 口径重刷状态与会话列表。
+          // 凭据已在 CLI 落库：绑定到当前助理（未选中助理就先只连接），
+          // 再按 connected 口径重刷状态与会话列表。
           scanOpen.set(false)
           scanPhase.set(null)
+          const botId = props.bot?.()?.id
+          if (botId) {
+            void settingsCall("im.bind", { provider: provider(), bot_id: botId }).then(() =>
+              void refreshImStatus(),
+            )
+          }
           refreshStatus()
         }
       })
@@ -688,6 +621,7 @@ export function CommsPage() {
     error.set("")
     statusError.set("")
     manualOpen.set(false)
+    appSecret2.set("")
     if (providerConnected()) loadChats()
   }
 
@@ -715,6 +649,7 @@ export function CommsPage() {
       }
       const next = r.data as ImStatus
       status.set(next)
+      imStatus.set(next)
       if (providerConnected()) loadChats()
     })
   }
@@ -730,16 +665,24 @@ export function CommsPage() {
   })
 
   const connect = () => {
-    if (!appId().trim() || !appSecret().trim()) {
-      error.set(provider() === "feishu" ? "请填写 App ID 和 App Secret" : "请填写 AppKey 和 App Secret")
+    const m = meta()
+    // Telegram / Slack 的机器人身份由 CLI 自动解析（getMe / auth.test），表单
+    // 只填 token；Slack 还要第二枚（xapp-）做 Socket Mode。
+    if (!appSecret().trim() || (!m.idAuto && !appId().trim())) {
+      error.set(m.idAuto ? `请填写${m.secretLabel}` : `请填写${m.idLabel}和${m.secretLabel}`)
+      return
+    }
+    if (m.secret2Label && !appSecret2().trim()) {
+      error.set(`请填写${m.secret2Label}`)
       return
     }
     loading.set(true)
     error.set("")
     void settingsCall("im.connect", {
       provider: provider(),
-      app_id: appId().trim(),
+      app_id: m.idAuto ? "" : appId().trim(),
       app_secret: appSecret().trim(),
+      ...(m.secret2Label ? { app_secret2: appSecret2().trim() } : {}),
       ...(provider() === "feishu" ? { domain: domain() } : {}),
     }).then((r) => {
       loading.set(false)
@@ -748,8 +691,11 @@ export function CommsPage() {
         return
       }
       appSecret.set("")
+      appSecret2.set("")
       status.set(r.data as ImStatus)
       loadChats()
+      // 共享信号（灵动岛 / 侧栏徽标）随连接状态刷新。
+      void refreshImStatus()
     })
   }
 
@@ -777,6 +723,8 @@ export function CommsPage() {
       chats.set([])
       active.set(null)
       messages.set([])
+      // 解绑随断开一起发生（CLI 侧）；共享信号同步。
+      void refreshImStatus()
     })
   }
 
@@ -837,7 +785,9 @@ export function CommsPage() {
           const enter = () => selectProvider(p())
           const join = () => {
             selectProvider(p())
-            openScan()
+            // 扫码型走设备码弹窗；手填型（Telegram / Slack）直接展开凭据表单。
+            if (IM_PROVIDERS[p()].supportsScan) openScan()
+            else manualOpen.set(true)
           }
           return (
             <KitCard
@@ -876,6 +826,38 @@ export function CommsPage() {
                 >
                   {connected() ? `已连接 · ${st().account?.app_id ?? ""}` : pm().subtitle}
                 </Text>
+                <If when={connected()}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                    <Text
+                      style={{
+                        numberOfLines: 1,
+                        fontSize: 11,
+                        color: "rgba(0,0,0,0.5)",
+                        flex: 1,
+                        minWidth: 0,
+                      }}
+                    >
+                      {st().bot_id
+                        ? `绑定到 ${boundBotLabel(st().bot_id)} · 来信自动回复`
+                        : "未绑定助理：来信只进面板，不自动回复"}
+                    </Text>
+                    <If
+                      when={!!props.bot?.()?.id && st().bot_id !== props.bot?.()!.id}
+                      else={
+                        <Text style={{ flexShrink: 0, fontSize: 11, color: "#1F8A47" }}>
+                          当前助理
+                        </Text>
+                      }
+                    >
+                      <StyledButton
+                        label="绑定当前助理"
+                        variant={3}
+                        size="sm"
+                        onPress={() => bindCurrent(p())}
+                      />
+                    </If>
+                  </View>
+                </If>
               </View>
               <If when={connected()}>
                 <StyledButton label="进入会话" variant={2} size="sm" onPress={enter} />
@@ -926,13 +908,14 @@ export function CommsPage() {
               <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                 <Text style={{ fontSize: 13.5, fontWeight: "600" }}>通讯</Text>
                 <Text style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}>
-                  连接 pally 后，接入真实的 IM 会话：飞书（扫码 / 手填）、钉钉（扫码 / 手填）。
+                  连接 pally 后，接入真实的 IM 会话：飞书 / 钉钉 / 微信（扫码或手填）、Telegram / Slack（手填 token）。
                 </Text>
               </View>
             </View>
             <Text style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.4)" }}>
               飞书（扫码 / 手填）、钉钉（扫码 / 手填）、微信（扫码，微信 ClawBot
-              官方插件通道）。企业微信与 Slack 下一轮接入；这里不会用假按钮冒充。
+              官方插件通道）、Telegram / Slack（手填 token）。WhatsApp 暂未接入：官方
+              API 是 webhook 推送、需要公网入口，本地 CLI 接不了；这里不会用假按钮冒充。
             </Text>
           </View>
         </ScrollShadow>
@@ -974,24 +957,40 @@ export function CommsPage() {
               <Text style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}>
                 {meta().manualHint}
               </Text>
+              <If when={!meta().idAuto}>
+                <View style={{ width: "100%", gap: 4 }}>
+                  <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.55)" }}>
+                    {meta().idLabel}
+                  </Text>
+                  <KitInput
+                    value={() => appId()}
+                    onChange={(v) => appId.set(v)}
+                    placeholder={meta().idPlaceholder}
+                  />
+                </View>
+              </If>
               <View style={{ width: "100%", gap: 4 }}>
                 <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.55)" }}>
-                  {meta().idLabel}
+                  {meta().secretLabel}
                 </Text>
-                <KitInput
-                  value={() => appId()}
-                  onChange={(v) => appId.set(v)}
-                  placeholder={meta().idPlaceholder}
-                />
-              </View>
-              <View style={{ width: "100%", gap: 4 }}>
-                <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.55)" }}>App Secret</Text>
                 <KitInput
                   value={() => appSecret()}
                   onChange={(v) => appSecret.set(v)}
                   placeholder="只保存到本机 Keychain，保存后不再回显"
                 />
               </View>
+              <If when={!!meta().secret2Label}>
+                <View style={{ width: "100%", gap: 4 }}>
+                  <Text style={{ fontSize: 11.5, fontWeight: "600", color: "rgba(0,0,0,0.55)" }}>
+                    {meta().secret2Label}
+                  </Text>
+                  <KitInput
+                    value={() => appSecret2()}
+                    onChange={(v) => appSecret2.set(v)}
+                    placeholder="只保存到本机 Keychain，保存后不再回显"
+                  />
+                </View>
+              </If>
               <If when={provider() === "feishu"}>
                 <View style={{ flexDirection: "row", gap: 6 }}>
                   <If when={domain() === "feishu"}>

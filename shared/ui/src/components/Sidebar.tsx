@@ -20,8 +20,38 @@ import type { GroupView } from "./AssistantGroupsPage"
 import type { Task } from "./Tasks"
 import Home from "./Home"
 import { initialsOf, MAX_PINS } from "../data"
+import { IM_PROVIDERS, imProvidersForBot } from "../im-providers"
 import { useIsDesktop } from "../lib"
 import { getItem, setItem } from "../store"
+
+/** 助理头像右下角的 IM 通道徽标：绑定了哪些通道就画第一个的品牌色块 + 单字
+ *  （多个通道叠画太挤；未绑定不画）。环色跟所在底（仿未读红点的做法）。 */
+function ImBadge(props: { botId: string; ring: string; size?: number }) {
+  const providers = () => imProvidersForBot(props.botId)
+  return (
+    <If when={providers().length > 0}>
+      <View
+        style={{
+          position: "absolute",
+          right: -(props.size ?? 18) / 4,
+          bottom: -(props.size ?? 18) / 4,
+          width: props.size ?? 18,
+          height: props.size ?? 18,
+          borderRadius: 999,
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: IM_PROVIDERS[providers()[0]].brand,
+          borderWidth: 2,
+          borderColor: props.ring,
+        }}
+      >
+        <Text style={{ fontSize: (props.size ?? 18) * 0.5, fontWeight: "700", color: "#fff" }}>
+          {IM_PROVIDERS[providers()[0]].glyph}
+        </Text>
+      </View>
+    </If>
+  )
+}
 import { sidebarBg, type SidebarBgId } from "../theme"
 import {
   accountLogout,
@@ -719,6 +749,7 @@ export default function Sidebar(props: {
                     {bubbleFor(b()) && <Bubble bot={b()} bubble={bubbleFor(b()) as string} />}
                     <View style={{ position: "relative" }}>
                       <Avatar look={b()} size={desktop ? 54 : 68} />
+                      <ImBadge botId={b().id} ring={bg().base} size={16} />
                       {b().unread && (
                         <View
                           style={{
@@ -820,6 +851,7 @@ export default function Sidebar(props: {
                 >
                   <View style={{ position: "relative" }}>
                     <Avatar look={b()} size={46} />
+                    <ImBadge botId={b().id} ring={bg().base} />
                     {b().unread && (
                       <View
                         style={{

@@ -255,6 +255,12 @@ pally relay nat --interface en0 --server <ip1>:3478 --server <ip2>:3478 --server
 | 微信扫码连接 | 通讯页卡片点「连接」→ 手机微信扫弹窗二维码并确认（首码过期会自动换码，最多 3 次；若弹「输入手机微信上显示的数字」则在输入框回填后提交） | 弹窗自动关闭、卡片进入「已连接 · <bot id>」；微信里出现「微信 ClawBot」联系人；`~/.pally/im.json` 出现 `providers.wechat` |
 | 微信收发 | 在微信里给「微信 ClawBot」发一条消息 | 通讯页会话列表出现「微信用户」会话（仅私信，无群聊）；点开线程能看到消息；回复一条，微信里收到（发送缺 `context_token` 时 CLI 日志有 warn，服务端拒绝则错误如实显示） |
 | 微信限制口径 | 把官方限制当预期核对 | 仅私信（拉群不可行属预期）；下行走 24h 窗口；协议不含昵称，会话固定显示「微信用户」；图片 / 语音 / 文件入站显示占位文案（本轮媒体不做） |
+| Telegram 连接 | 通讯页选「Telegram」→ @BotFather 拿 Bot Token 粘贴连接 | 连接成功后卡片显示 `已连接 · @<bot username>`（身份由 getMe 解析，无需填 id）；填错 token 时错误如实显示且不落库 |
+| Telegram 绑定与自动回复 | 卡片点「绑定当前助理」→ 手机 Telegram 给 bot 私聊发一条消息 | 助理在 app 会话 feed 里收到并回复，回复自动回到 Telegram 私聊；灵动岛胶囊与侧栏该助理头像亮「T」徽 |
+| Telegram 群聊语义 | 把 bot 拉进群：普通消息发一条、@bot 发一条 | 普通（未 @）消息只进面板缓存、不触发回复；@bot 的消息触发自动回复并回群 |
+| Slack 连接 | 建 App：开 Socket Mode（拿 xapp- token）+ Event Subscriptions（message.im / app_mention）→ 通讯页选「Slack」填两个 token 连接 | 连接成功后卡片显示 `已连接 · <team id>`；只填一个 token 时错误如实提示 |
+| Slack 绑定与自动回复 | 卡片点「绑定当前助理」→ Slack 里给 bot 发一条 DM、再在频道里 @ 它 | DM 与频道 @ 都触发自动回复并回到 Slack；频道普通消息不触发；岛 / 侧栏亮「S」徽 |
+| WhatsApp 口径 | 通讯页查看 WhatsApp 相关文案 | 如实标注「暂未接入：官方 API 是 webhook 推送、需要公网入口，本地 CLI 接不了」，无假连接按钮（ADR-0042） |
 
 ## 7. 结果回填
 

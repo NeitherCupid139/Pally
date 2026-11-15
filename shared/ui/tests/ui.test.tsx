@@ -178,9 +178,11 @@ test("右侧工作面板是一页工作台 + 底部入口，子页可进可回",
 
   // 通讯：桥离线时显示可接入的真实范围，不放假连接按钮。
   await app.press("通讯")
-  await app.waitFor("连接 pally 后，接入真实的 IM 会话：飞书（扫码 / 手填）、钉钉（扫码 / 手填）。")
+  await app.waitFor(
+    "连接 pally 后，接入真实的 IM 会话：飞书 / 钉钉 / 微信（扫码或手填）、Telegram / Slack（手填 token）。",
+  )
   expect(app.texts().join(" ").includes("微信 ClawBot 官方插件通道")).toBe(true)
-  expect(app.texts().join(" ").includes("企业微信与 Slack 下一轮接入")).toBe(true)
+  expect(app.texts().join(" ").includes("WhatsApp 暂未接入")).toBe(true)
 
   // 群组不进右侧面板：建群入口在左栏加号菜单，弹窗仍走 typed host bridge。
   // 面板关掉后先回列表（会话页 → 负一屏 → 助理列表）。

@@ -316,6 +316,9 @@ pub struct ChatSendOutcome {
     pub task: Option<Task>,
     pub continued: bool,
     pub stream_receipt: Option<a2ui::ChatStreamStartReceipt>,
+    /// 本轮 user 行在对话 feed 里的 seq（内部字段，不进 API 视图）：IM 自动
+    /// 回复与编辑重发锚点等后台调用方据此增量读 assistant 行。
+    pub user_seq: i64,
 }
 
 /// 一条聊天意图的参数（`task.chat` / `chat.send` 共用）：标题、模型档案与项目
@@ -484,6 +487,8 @@ async fn chat_send_inner(
         task: dispatched.as_ref().map(|(task, _)| task.clone()),
         continued: dispatched.as_ref().map(|(_, c)| *c).unwrap_or(false),
         stream_receipt: stream.map(|(receipt, _)| receipt),
+        // 本轮 user 行 seq（内部用：IM 自动回复据此增量等 assistant 行）。
+        user_seq,
     })
 }
 

@@ -43,8 +43,10 @@ export default function SidePanel(props: {
   onClose: () => void
   /** 桌面 = 停靠列；移动 = 占满整行（整页）。 */
   desktop: boolean | (() => boolean)
-  /** 当前助理（工作台的屏幕与当前任务作用对象）。 */
+  /** 当前助理（工作台的屏幕与当前任务作用对象；通讯页绑定的落点）。 */
   bot?: () => Bot | undefined
+  /** 全量助理列表（通讯页平台卡上解析绑定归属的名字）。 */
+  bots?: () => Bot[]
   /** 与设置 → 连接器同一份真源。 */
   connections: () => Record<AppId, boolean>
   setConnection: (app: AppId, on: boolean) => void
@@ -213,7 +215,7 @@ export default function SidePanel(props: {
             <AppsPage connections={props.connections} setConnection={props.setConnection} />
           </If>
           <If when={page() === "comms"}>
-            <CommsPage />
+            <CommsPage bot={props.bot} bots={props.bots} />
           </If>
 
           {/* 任务详情：铺满内容区的一层页面（bare：返回在顶栏；底色与面板同源，

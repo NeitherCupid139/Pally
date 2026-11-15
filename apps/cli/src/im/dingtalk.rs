@@ -230,7 +230,7 @@ async fn run_device_flow(
                     .ok_or_else(|| "钉钉注册 poll 响应缺少 client_secret".to_string())?
                     .to_string();
                 let result = manager
-                    .connect(Provider::DingTalk, &client_id, &client_secret, None)
+                    .connect(Provider::DingTalk, &client_id, &client_secret, None, None)
                     .await;
                 if let Ok(mut guard) = phase.lock() {
                     *guard = match result {
@@ -307,7 +307,16 @@ async fn stream_loop(
 ) {
     loop {
         let http = manager.http().clone();
-        match run_stream_once(&http, &app_key, &app_secret, &conversations, &messages).await {
+        match run_stream_once(
+            &manager,
+            &http,
+            &app_key,
+            &app_secret,
+            &conversations,
+            &messages,
+        )
+        .await
+        {
             Ok(()) => {
                 tracing::info!(target: "pally::im", "钉钉 Stream 连接关闭，{}s 后重连", RECONNECT_OK_SECS);
                 tokio::time::sleep(Duration::from_secs(RECONNECT_OK_SECS)).await;
@@ -322,6 +331,7 @@ async fn stream_loop(
 
 /// 一段完整的连接生命周期：取网关 → 连 WSS → 收帧 / 回 ACK / Ping。
 async fn run_stream_once(
+    manager: &Arc<ImManager>,
     http: &reqwest::Client,
     app_key: &str,
     app_secret: &str,
@@ -411,7 +421,10 @@ async fn run_stream_once(
             // data 是 JSON 字符串，二次解析。
             let data: Value =
                 serde_json::from_str(value["data"].as_str().unwrap_or("{}")).unwrap_or(Value::Null);
-            cache_bot_message(conversations, messages, app_key, &data);
+            if let Some(message) = cache_bot_message(conversations, messages, app_key, &data) {
+                // 绑定了助理就自动回复（未绑定 = 面板手动模式）。
+                super::autoreply::hook_inbound(manager, Provider::DingTalk, &message);
+            }
             200
         } else {
             // 未订阅 / 未实现的主题：按 SDK 口径回 not implement。
@@ -464,13 +477,14 @@ fn percent_encode(value: &str) -> String {
     out
 }
 
-/// 把一条机器人回调消息归一化入缓存；会话置顶（LRU）。
+/// 把一条机器人回调消息归一化入缓存；会话置顶（LRU）。返回**新插入**的消息
+/// （重复 / 非文本落 None），调用方据此触发自动回复。
 fn cache_bot_message(
     conversations: &ConversationCache,
     messages: &MessageCache,
     app_key: &str,
     data: &Value,
-) {
+) -> Option<Message> {
     let msg_id = data["msgId"].as_str().unwrap_or("").to_string();
     let conversation_type = data["conversationType"].as_str().unwrap_or("");
     let sender_staff_id = data["senderStaffId"].as_str().unwrap_or("");
@@ -498,7 +512,7 @@ fn cache_bot_message(
         )
     };
     if chat_id.is_empty() {
-        return;
+        return None;
     }
     let msg_type = data["msgtype"].as_str().unwrap_or("unknown").to_string();
     let text = match msg_type.as_str() {
@@ -528,16 +542,21 @@ fn cache_bot_message(
         created_at: data["createAt"].as_i64().unwrap_or(0),
     };
 
-    if let Ok(mut all) = messages.lock() {
+    let inserted = if let Ok(mut all) = messages.lock() {
         let list = all.entry(chat_id.clone()).or_default();
         // msgId 去重：钉钉偶尔重推；线性扫 50 条上限可接受。
         if !msg_id.is_empty() && list.iter().any(|m| m.message_id == msg_id) {
-            return;
+            None
+        } else {
+            list.push(message.clone());
+            let overflow = list.len().saturating_sub(CACHE_MESSAGES);
+            list.drain(0..overflow);
+            Some(message)
         }
-        list.push(message);
-        let overflow = list.len().saturating_sub(CACHE_MESSAGES);
-        list.drain(0..overflow);
-    }
+    } else {
+        None
+    };
+    inserted.as_ref()?;
     if let Ok(mut convs) = conversations.lock() {
         if let Some(pos) = convs.iter().position(|c| c.chat_id == chat_id) {
             let mut chat = convs.remove(pos);
@@ -560,6 +579,7 @@ fn cache_bot_message(
         }
     }
     let _ = app_key;
+    inserted
 }
 
 // ---------------------------------------------------------------------------

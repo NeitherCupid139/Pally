@@ -773,6 +773,7 @@ export type SettingsOp =
   | "im.chats"
   | "im.messages"
   | "im.send"
+  | "im.bind"
   | "im.scan.start"
   | "im.scan.poll"
   | "im.scan.verify"

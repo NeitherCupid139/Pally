@@ -14,8 +14,11 @@
 //! 契约形状（`Chat` / `Message` / `ScanPhase`）provider 中立：UI 只认
 //! phase 字符串与归一化字段，不感知平台差异。
 
+pub(crate) mod autoreply;
 pub mod dingtalk;
 pub mod feishu;
+pub mod slack;
+pub mod telegram;
 pub mod wechat;
 
 use std::collections::HashMap;
@@ -33,12 +36,15 @@ pub use feishu::Domain;
 pub(crate) const MAX_TEXT_CHARS: usize = 8_000;
 pub(crate) const HTTP_TIMEOUT_SECS: u64 = 20;
 
-/// 已接入的通讯 provider。扩张（企微 / Slack）在这里加臂。
+/// 已接入的通讯 provider。扩张在这里加臂（WhatsApp 暂未接入：官方 API 是
+/// webhook 推送、需要公网 HTTPS 入口，本地 CLI 不监听公网——ADR-0042）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Provider {
     Feishu,
     DingTalk,
     WeChat,
+    Telegram,
+    Slack,
 }
 
 impl Provider {
@@ -47,6 +53,8 @@ impl Provider {
             "" | "feishu" => Some(Self::Feishu),
             "dingtalk" => Some(Self::DingTalk),
             "wechat" | "weixin" => Some(Self::WeChat),
+            "telegram" => Some(Self::Telegram),
+            "slack" => Some(Self::Slack),
             _ => None,
         }
     }
@@ -56,6 +64,8 @@ impl Provider {
             Self::Feishu => "feishu",
             Self::DingTalk => "dingtalk",
             Self::WeChat => "wechat",
+            Self::Telegram => "telegram",
+            Self::Slack => "slack",
         }
     }
 
@@ -65,10 +75,13 @@ impl Provider {
             Self::Feishu => "飞书",
             Self::DingTalk => "钉钉",
             Self::WeChat => "微信",
+            Self::Telegram => "Telegram",
+            Self::Slack => "Slack",
         }
     }
 
-    /// 该 provider 是否支持「扫码一键创建」。
+    /// 该 provider 是否支持「扫码一键创建」。Telegram / Slack 都是手填 token，
+    /// 没有设备码流程。
     pub fn supports_scan(self) -> bool {
         matches!(self, Self::Feishu | Self::DingTalk | Self::WeChat)
     }
@@ -90,9 +103,12 @@ pub struct Account {
 
 /// `im.json` v1：按 provider 分槽。读取时接受 v0 旧格式
 ///（`{account}` 单飞书账户）并迁移，只增不改、不隐式降级。
+/// `bindings` 是「provider → 助理（bot id）」绑定表（2026-11-15 人工指示：
+/// 绑定跟当前助理走，IM 来的消息由绑定的助理自动回复）。
 #[derive(Debug, Clone, Default)]
 struct ImFile {
     providers: std::collections::BTreeMap<String, Account>,
+    bindings: std::collections::BTreeMap<String, String>,
 }
 
 impl<'de> Deserialize<'de> for ImFile {
@@ -105,6 +121,7 @@ impl<'de> Deserialize<'de> for ImFile {
             schema_version: u32,
             account: Option<Account>,
             providers: std::collections::BTreeMap<String, Account>,
+            bindings: std::collections::BTreeMap<String, String>,
         }
         let raw = Raw::deserialize(deserializer)?;
         let mut providers = raw.providers;
@@ -114,7 +131,10 @@ impl<'de> Deserialize<'de> for ImFile {
                 providers.entry("feishu".to_string()).or_insert(account);
             }
         }
-        Ok(Self { providers })
+        Ok(Self {
+            providers,
+            bindings: raw.bindings,
+        })
     }
 }
 
@@ -127,10 +147,12 @@ impl Serialize for ImFile {
         struct Out<'a> {
             schema_version: u32,
             providers: &'a std::collections::BTreeMap<String, Account>,
+            bindings: &'a std::collections::BTreeMap<String, String>,
         }
         Out {
             schema_version: 1,
             providers: &self.providers,
+            bindings: &self.bindings,
         }
         .serialize(serializer)
     }
@@ -222,11 +244,14 @@ struct CachedToken {
 }
 
 /// 凭据 / 状态读写。进程内共享；Keychain 是唯一放 secret 的地方。
+/// `rt` 是 Runtime 句柄（弱引用，`Runtime::open` 末尾回填，plugin_sink 同款）：
+/// 监听任务据此把入站消息交给聊天管线做自动回复。
 pub struct ImManager {
     path: PathBuf,
     file: Mutex<ImFile>,
     slots: Mutex<HashMap<&'static str, ProviderSlot>>,
     http: reqwest::Client,
+    rt: std::sync::OnceLock<std::sync::Weak<crate::runtime::Runtime>>,
 }
 
 impl ImManager {
@@ -247,7 +272,61 @@ impl ImManager {
             file: Mutex::new(file),
             slots: Mutex::new(HashMap::new()),
             http,
+            rt: std::sync::OnceLock::new(),
         })
+    }
+
+    /// Runtime 构造完成后回填句柄（弱引用，避免 Runtime → im → Runtime 环）。
+    pub fn bind_runtime(&self, rt: std::sync::Weak<crate::runtime::Runtime>) {
+        let _ = self.rt.set(rt);
+    }
+
+    pub(crate) fn runtime(&self) -> Option<Arc<crate::runtime::Runtime>> {
+        self.rt.get().and_then(|w| w.upgrade())
+    }
+
+    /// 该 provider 绑定的助理 id；None = 未绑定（面板手动模式，不自动回复）。
+    pub(crate) fn binding(&self, provider: Provider) -> Option<String> {
+        self.file
+            .lock()
+            .ok()?
+            .bindings
+            .get(provider.as_str())
+            .cloned()
+    }
+
+    /// 绑定 / 解绑（`bot_id = None`）。bot_id 与任务标题 `bot:<id>:` 同一套
+    /// 字符集（不允许 `:`），否则归属解析会歧义。落盘后返回全量状态。
+    pub fn bind_bot(&self, provider: Provider, bot_id: Option<&str>) -> Result<Value> {
+        let bot_id = bot_id.map(str::trim).filter(|s| !s.is_empty());
+        if let Some(id) = bot_id {
+            if id.len() > 128
+                || !id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+            {
+                return Err(Error::config(
+                    "助理 ID 不合法：只允许字母数字与 - _ .，最长 128",
+                ));
+            }
+        }
+        let mut guard = self
+            .file
+            .lock()
+            .map_err(|_| Error::store("IM 状态锁已损坏"))?;
+        let mut next = guard.clone();
+        match bot_id {
+            Some(id) => {
+                next.bindings
+                    .insert(provider.as_str().to_string(), id.to_string());
+            }
+            None => {
+                next.bindings.remove(provider.as_str());
+            }
+        }
+        self.persist(&next)?;
+        *guard = next;
+        Ok(self.status())
     }
 
     pub fn account(&self, provider: Provider) -> Option<Account> {
@@ -307,16 +386,24 @@ impl ImManager {
             "provider": provider.as_str(),
             "connected": connected,
             "account": account,
+            // 绑定的助理 id（契约加法，2026-11-15）；null = 未绑定（手动模式）。
+            "bot_id": self.binding(provider),
         })
     }
 
     /// 连接状态：legacy 飞书形状 + `providers` 全量数组（契约加法）。
     pub fn status(&self) -> Value {
         let feishu = self.provider_status(Provider::Feishu);
-        let providers = [Provider::Feishu, Provider::DingTalk, Provider::WeChat]
-            .into_iter()
-            .map(|p| self.provider_status(p))
-            .collect::<Vec<_>>();
+        let providers = [
+            Provider::Feishu,
+            Provider::DingTalk,
+            Provider::WeChat,
+            Provider::Telegram,
+            Provider::Slack,
+        ]
+        .into_iter()
+        .map(|p| self.provider_status(p))
+        .collect::<Vec<_>>();
         json!({
             "provider": feishu["provider"].clone(),
             "connected": feishu["connected"].clone(),
@@ -333,11 +420,13 @@ impl ImManager {
         provider: Provider,
         app_id: &str,
         app_secret: &str,
+        app_secret2: Option<&str>,
         domain: Option<Domain>,
     ) -> Result<Value> {
         let app_id = app_id.trim();
         let app_secret = app_secret.trim();
-        if app_id.is_empty() {
+        // Telegram 的 app_id 留空由 getMe 解析 @username 回填；其余必填。
+        if app_id.is_empty() && !matches!(provider, Provider::Telegram) {
             return Err(Error::config(format!(
                 "请填写{}的 {}",
                 provider.label(),
@@ -345,6 +434,8 @@ impl ImManager {
                     Provider::Feishu => "App ID",
                     Provider::DingTalk => "AppKey",
                     Provider::WeChat => "机器人 ID",
+                    Provider::Telegram => "Bot Token",
+                    Provider::Slack => "Bot Token (xoxb-)",
                 }
             )));
         }
@@ -354,6 +445,8 @@ impl ImManager {
                 provider.label()
             )));
         }
+        // 第二凭据只有 Slack 用（Socket Mode 的 app-level token）；其余忽略。
+        let app_secret2 = app_secret2.map(str::trim).filter(|s| !s.is_empty());
         match provider {
             Provider::Feishu => {
                 let domain = domain.unwrap_or_default();
@@ -370,6 +463,8 @@ impl ImManager {
                     app_secret,
                 )?;
                 self.cache_token(provider, app_id, token, expire_secs);
+                // 轮询监听：自动回复的收消息入口（未绑定助理时只进面板缓存）。
+                feishu::ensure_listener(Arc::clone(self))?;
                 self.connected_value(provider)
             }
             Provider::DingTalk => {
@@ -395,6 +490,45 @@ impl ImManager {
             }
             // 微信没有手填凭据的路径：bot_token 只能由扫码登录换取。
             Provider::WeChat => Err(Error::config("微信不支持手动填写凭据，请用扫码连接")),
+            // Telegram：app_secret = Bot Token；@username 由 getMe 解析回填。
+            Provider::Telegram => {
+                let me = telegram::get_me(&self.http, app_secret).await?;
+                let username = me.username.clone().ok_or_else(|| {
+                    Error::config("Telegram bot 未设置 username，请先在 BotFather 设置")
+                })?;
+                self.persist_connection(
+                    provider,
+                    Account {
+                        app_id: format!("@{username}"),
+                        domain: None,
+                        base_url: None,
+                        added_at: crate::util::now_ms(),
+                    },
+                    app_secret,
+                )?;
+                telegram::ensure_listener(Arc::clone(self))?;
+                self.connected_value(provider)
+            }
+            // Slack：app_secret = xoxb bot token，app_secret2 = xapp app-level
+            // token（Socket Mode）；两个 token 打包存单一 Keychain 条目。
+            Provider::Slack => {
+                let app_token = app_secret2.ok_or_else(|| {
+                    Error::config("请填写 Slack 的 App-Level Token (xapp-)，Socket Mode 必需")
+                })?;
+                let team = slack::auth_test(&self.http, app_secret).await?;
+                self.persist_connection(
+                    provider,
+                    Account {
+                        app_id: team,
+                        domain: None,
+                        base_url: None,
+                        added_at: crate::util::now_ms(),
+                    },
+                    &slack::bundle_tokens(app_secret, app_token),
+                )?;
+                slack::ensure_listener(Arc::clone(self))?;
+                self.connected_value(provider)
+            }
         }
     }
 
@@ -452,6 +586,7 @@ impl ImManager {
             .lock()
             .map_err(|_| Error::store("IM 状态锁已损坏"))?;
         let previous = guard.providers.remove(provider.as_str());
+        guard.bindings.remove(provider.as_str());
         self.persist(&guard.clone())?;
         if let Some(account) = previous {
             if let Err(e) = Self::secret_store(provider, &account.app_id)?.delete_named() {
@@ -500,6 +635,8 @@ impl ImManager {
             Provider::Feishu => feishu::chats(self, page_token).await,
             Provider::DingTalk => dingtalk::chats(self),
             Provider::WeChat => wechat::chats(self),
+            Provider::Telegram => telegram::chats(self),
+            Provider::Slack => slack::chats(self),
         }
     }
 
@@ -513,6 +650,8 @@ impl ImManager {
             Provider::Feishu => feishu::messages(self, chat_id, page_token).await,
             Provider::DingTalk => dingtalk::messages(self, chat_id),
             Provider::WeChat => wechat::messages(self, chat_id),
+            Provider::Telegram => telegram::messages(self, chat_id),
+            Provider::Slack => slack::messages(self, chat_id),
         }
     }
 
@@ -534,6 +673,8 @@ impl ImManager {
             Provider::Feishu => feishu::send(self, chat_id, text).await,
             Provider::DingTalk => dingtalk::send(self, chat_id, text).await,
             Provider::WeChat => wechat::send(self, chat_id, text).await,
+            Provider::Telegram => telegram::send(self, chat_id, text).await,
+            Provider::Slack => slack::send(self, chat_id, text).await,
         }
     }
 
@@ -562,6 +703,13 @@ impl ImManager {
             Provider::DingTalk => dingtalk::spawn_scan(Arc::clone(&self), Arc::clone(&phase)),
             Provider::WeChat => {
                 wechat::spawn_scan(Arc::clone(&self), Arc::clone(&phase), Arc::clone(&verify))
+            }
+            // Telegram / Slack 没有设备码流程：入口已被 supports_scan 拦下。
+            Provider::Telegram | Provider::Slack => {
+                return Err(Error::config(format!(
+                    "{}不支持扫码一键创建，请手动填写凭据",
+                    provider.label()
+                )));
             }
         };
         let _ = self.with_slot(provider, |slot| {

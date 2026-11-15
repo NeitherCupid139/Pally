@@ -355,6 +355,7 @@ impl Server {
             .route("/v1/im/chats", post(im_chats))
             .route("/v1/im/messages", post(im_messages))
             .route("/v1/im/send", post(im_send))
+            .route("/v1/im/bind", post(im_bind))
             .route("/v1/im/scan/start", post(im_scan_start))
             .route("/v1/im/scan/poll", post(im_scan_poll))
             .route("/v1/im/scan/verify", post(im_scan_verify))
@@ -1827,7 +1828,9 @@ async fn chat_stream_handler(
                     }
                 };
                 let stream_terminal = batch.record.terminal();
-                for stored in batch.frames {
+                // 每个 unfold 步骤只发一帧（一个 Some = 一个 SSE 事件），后续帧
+                // 由下一轮 unfold 以推进后的 cursor 续读。
+                if let Some(stored) = batch.frames.into_iter().next() {
                     let frame: crate::runtime::chat::a2ui::ChatStreamFrame =
                         match serde_json::from_str::<crate::runtime::chat::a2ui::ChatStreamFrame>(
                             &stored.frame_json,
@@ -1872,8 +1875,10 @@ async fn chat_stream_handler(
                         return Some((Ok(event), (store, stream_id, cursor, true)));
                     }
                     cursor = stored.seq;
+                    // SSE id 契约：`{streamId}:{seq}`（消费方据此把帧绑定到流；
+                    // 已断言 frame.stream_id == stream_id 且 frame.seq == cursor）。
                     let event = match SseEvent::default()
-                        .id(cursor.to_string())
+                        .id(format!("{}:{}", stream_id, cursor))
                         .event("chat.stream.frame")
                         .json_data(frame)
                     {
@@ -4387,7 +4392,7 @@ fn im_provider(raw: Option<&str>) -> std::result::Result<crate::im::Provider, Ap
         err_json(
             StatusCode::BAD_REQUEST,
             "im_provider_invalid",
-            "provider 只能是 feishu 或 dingtalk",
+            "provider 只能是 feishu / dingtalk / wechat / telegram / slack",
         )
     })
 }
@@ -4398,6 +4403,9 @@ struct ImConnectBody {
     provider: Option<String>,
     app_id: String,
     app_secret: String,
+    /// 第二凭据：仅 Slack 用（Socket Mode 的 xapp- app-level token），加法可选。
+    #[serde(default)]
+    app_secret2: Option<String>,
     #[serde(default)]
     domain: Option<String>,
 }
@@ -4425,6 +4433,16 @@ struct ImSendBody {
     provider: Option<String>,
     chat_id: String,
     text: String,
+}
+
+/// 绑定 / 解绑助理（`bot_id` 缺省 = 解绑）：绑定后该通道的入站消息由绑定的
+/// 助理自动回复（2026-11-15 人工指示），未绑定 = 面板手动模式。
+#[derive(Debug, Deserialize, Default)]
+struct ImBindBody {
+    #[serde(default)]
+    provider: Option<String>,
+    #[serde(default)]
+    bot_id: Option<String>,
 }
 
 fn im_not_connected(provider: crate::im::Provider) -> ApiErr {
@@ -4456,12 +4474,15 @@ async fn im_connect(
             &format!("已经连接了一个{}应用；先断开再换", provider.label()),
         ));
     }
-    // domain 仅飞书有义（feishu.cn 大陆 / larksuite 国际）；钉钉 / 微信忽略。
+    // domain 仅飞书有义（feishu.cn 大陆 / larksuite 国际）；其余忽略。
     let domain = match provider {
         crate::im::Provider::Feishu => Some(crate::im::Domain::parse(
             body.domain.as_deref().unwrap_or("feishu"),
         )),
-        crate::im::Provider::DingTalk | crate::im::Provider::WeChat => None,
+        crate::im::Provider::DingTalk
+        | crate::im::Provider::WeChat
+        | crate::im::Provider::Telegram
+        | crate::im::Provider::Slack => None,
     };
     let domain = match domain {
         Some(parsed) => parsed.ok_or_else(|| {
@@ -4480,9 +4501,13 @@ async fn im_connect(
             provider,
             &body.app_id,
             &body.app_secret,
+            body.app_secret2.as_deref(),
             match provider {
                 crate::im::Provider::Feishu => Some(domain),
-                crate::im::Provider::DingTalk | crate::im::Provider::WeChat => None,
+                crate::im::Provider::DingTalk
+                | crate::im::Provider::WeChat
+                | crate::im::Provider::Telegram
+                | crate::im::Provider::Slack => None,
             },
         )
         .await
@@ -4577,6 +4602,20 @@ async fn im_send(
         .im
         .send(provider, &body.chat_id, &body.text)
         .await
+        .map_err(im_call_error)?;
+    api_ok(value)
+}
+
+async fn im_bind(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+    Json(body): Json<ImBindBody>,
+) -> ApiResult {
+    let provider = im_provider(body.provider.as_deref())?;
+    let value = st
+        .runtime
+        .im
+        .bind_bot(provider, body.bot_id.as_deref())
         .map_err(im_call_error)?;
     api_ok(value)
 }
@@ -5531,7 +5570,7 @@ pub fn contract_skeleton() -> String {
 //        user_code / device_code，用户批准后带 device_code 再 POST 一次）。
 //        oauth-browser 不需要 email：CLI 起 127.0.0.1 回环监听并打开系统浏览器，
 //        用户在官方授权页点「允许」即完成，回调落地后连接器列表里就是 connected。
-//   GET  /v1/im/status   POST /v1/im/connect | /v1/im/disconnect | /v1/im/chats | /v1/im/messages | /v1/im/send
+//   GET  /v1/im/status   POST /v1/im/connect | /v1/im/disconnect | /v1/im/bind | /v1/im/chats | /v1/im/messages | /v1/im/send
 //   POST /v1/im/scan/start | /v1/im/scan/poll | /v1/im/scan/verify | /v1/im/scan/cancel
 //        扫码一键创建（注册轮询在 ImManager 的后台任务里跑，poll 只读会话
 //        快照，响应 phase ∈ starting|qr_ready|need_verifycode|connected|failed；

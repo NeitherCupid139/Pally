@@ -41,6 +41,8 @@ NSH 特指 [nsh.dev](https://nsh.dev/) 的 Native Shell。
 | [ADR-0038](ADR-0038-platform-scope-six-ends.md) | 跨端目标收敛为六端，移除 GPUI | 已采纳 | `PRD.md` §3、§10；`MATRIX.md`；ADR-0003 |
 | [ADR-0039](ADR-0039-sqlite-only-no-postgresql.md) | 本地与云端统一使用 SQLite 方言，不引入 PostgreSQL | 已采纳 | `PRD.md` §4.2；`ARCHITECTURE.md` §3.5；`DATA_MODEL.md` §7.4 |
 | [ADR-0040](ADR-0040-single-agent-chat-tool.md) | 主 Bot 收敛为单前台 Agent + 一个任务派发工具 | 已采纳 | `AGENT_RUNTIME.md` §5.6；`API_SPEC.md` §5；`PERMISSIONS.md` §4 |
+| [ADR-0041](ADR-0041-im-bound-to-assistant-auto-reply.md) | IM 通道绑定当前助理并由其自动回复 | 已采纳 | `API_SPEC.md` §5（`im.*`）；`ACCEPTANCE-RUNBOOK.md` |
+| [ADR-0042](ADR-0042-telegram-slack-skip-whatsapp.md) | 通讯接入 Telegram 与 Slack，WhatsApp 暂不接入 | 已采纳 | `API_SPEC.md` §5（`im.*`）；`ACCEPTANCE-RUNBOOK.md` §6 |
 
 ### 不再复用的编号
 

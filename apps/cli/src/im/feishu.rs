@@ -3,7 +3,10 @@
 //! 收消息 = 官方 REST 拉取（会话列表 / 历史消息）；这与钉钉的「长连接收、
 //! 无列表 API」不同，归一化后的对外形状（`Chat` / `Message`）保持一致。
 
+use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -107,6 +110,175 @@ pub(crate) async fn send(manager: &ImManager, chat_id: &str, text: &str) -> Resu
         "message_id": data["message_id"].as_str(),
         "chat_id": chat_id,
     }))
+}
+
+// ---------------------------------------------------------------------------
+// 轮询监听（自动回复的收消息入口）
+// ---------------------------------------------------------------------------
+
+/// 轮询间隔（秒）：个人 bot 的会话量级下足够及时，也不至于刷接口限频。
+const LISTENER_POLL_SECS: u64 = 8;
+/// 一次轮询最多看的会话数（超出只晚看到，不丢——游标按会话记）。
+const LISTENER_CHAT_CAP: usize = 30;
+/// 每会话一次看回的消息条数（ByCreateTimeDesc 第一页翻成旧→新）。
+/// 消息缓存条数上限（与钉钉 / 微信监听同口径）。
+const CACHE_MESSAGES: usize = 50;
+
+/// 拉起（或替换）飞书轮询监听任务。游标（每会话最后见过的 create_time）
+/// 落 `im-feishu-<app_id>.syncbuf`，重启接着增量走；首次启动以当前最新消息
+/// 为基线，不重放历史。
+pub(crate) fn ensure_listener(manager: Arc<ImManager>) -> Result<()> {
+    let account = manager
+        .account(Provider::Feishu)
+        .ok_or_else(|| Error::config("飞书未连接：先在通讯页填写 App ID / Secret"))?;
+    let existing = manager.stream_slot(Provider::Feishu)?;
+    let (conversations, messages) = match existing {
+        Some((conversations, messages, _)) => (conversations, messages),
+        None => (
+            Arc::new(Mutex::new(Vec::new())),
+            Arc::new(Mutex::new(HashMap::new())),
+        ),
+    };
+    let task_manager = Arc::clone(&manager);
+    let handle = tokio::task::spawn(async move {
+        listener_loop(task_manager, account.app_id).await;
+    });
+    manager.set_stream_slot(
+        Provider::Feishu,
+        Some(super::StreamSlot {
+            task: handle.abort_handle(),
+            conversations,
+            messages,
+            // 飞书发送不需要 context_token 回执，空置。
+            context: Arc::new(Mutex::new(HashMap::new())),
+        }),
+    )
+}
+
+/// 永久循环：轮询会话 → 逐会话拉最新消息 → 增量入缓存 → 触发自动回复。
+/// 群聊**不**自动回复（REST 拉取拿不到可靠的 @ 信号，避免刷屏）——消息照常
+/// 进面板缓存；单聊（p2p）的 text / post 才回。
+async fn listener_loop(manager: Arc<ImManager>, app_id: String) {
+    let mut cursors: HashMap<String, i64> = load_cursors(&manager, &app_id);
+    // 无游标文件 = 首次启动：本轮只记基线，不触发回复。
+    let mut first = cursors.is_empty();
+    loop {
+        if let Err(e) = poll_once(&manager, &mut cursors, &mut first, &app_id).await {
+            tracing::warn!(target: "pally::im", error = %e, "飞书监听轮询失败");
+        }
+        tokio::time::sleep(Duration::from_secs(LISTENER_POLL_SECS)).await;
+    }
+}
+
+async fn poll_once(
+    manager: &Arc<ImManager>,
+    cursors: &mut HashMap<String, i64>,
+    first: &mut bool,
+    app_id: &str,
+) -> Result<()> {
+    let Some((conversations, messages, _)) = manager.stream_slot(Provider::Feishu)? else {
+        // 任务已被 abort / 断开连接：静默退出本轮（循环很快随任务终止）。
+        return Ok(());
+    };
+    let client = client(manager).await?;
+    let chats_data = client.list_chats(None).await?;
+    let chats: Vec<super::Chat> = chats_data["items"]
+        .as_array()
+        .map(|items| items.iter().filter_map(normalize_chat).collect())
+        .unwrap_or_default();
+    if let Ok(mut guard) = conversations.lock() {
+        *guard = chats.clone();
+    }
+
+    for chat in chats.iter().take(LISTENER_CHAT_CAP) {
+        let data = match client.list_messages(&chat.chat_id, None).await {
+            Ok(data) => data,
+            Err(e) => {
+                tracing::warn!(target: "pally::im", chat = %chat.chat_id, error = %e, "飞书拉取会话消息失败");
+                continue;
+            }
+        };
+        let mut items: Vec<Message> = data["items"]
+            .as_array()
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|item| normalize_message(item, &chat.chat_id))
+                    .collect()
+            })
+            .unwrap_or_default();
+        items.reverse(); // 倒序（新→旧）翻成旧→新
+        let newest_ts = items.iter().map(|m| m.created_at).max().unwrap_or(0);
+
+        if *first {
+            // 基线：只记住位置，历史不触发回复。
+            let entry = cursors.entry(chat.chat_id.clone()).or_insert(0);
+            *entry = (*entry).max(newest_ts);
+            continue;
+        }
+        let cursor = *cursors.get(&chat.chat_id).unwrap_or(&0);
+        let fresh: Vec<Message> = items
+            .into_iter()
+            .filter(|m| m.created_at > cursor && !m.outgoing)
+            .collect();
+
+        // 入缓存（message_id 去重，条数照套件口径收敛）。
+        if let Ok(mut all) = messages.lock() {
+            let list = all.entry(chat.chat_id.clone()).or_default();
+            for message in &fresh {
+                if list.iter().any(|m| m.message_id == message.message_id) {
+                    continue;
+                }
+                list.push(message.clone());
+            }
+            let overflow = list.len().saturating_sub(CACHE_MESSAGES);
+            list.drain(0..overflow);
+        }
+
+        // 触发：单聊 + 真文本（text / post）；一轮多条连发拼成一条提示词，
+        // 符合 IM 语义（连着发的几行是一句话）。其余类型（图片等）只进面板。
+        let prompt: Vec<Message> = fresh
+            .iter()
+            .filter(|m| matches!(m.msg_type.as_str(), "text" | "post") && !m.text.trim().is_empty())
+            .cloned()
+            .collect();
+        if chat.chat_mode == "p2p" && !prompt.is_empty() {
+            let latest = prompt.last().unwrap().clone();
+            let joined = prompt
+                .iter()
+                .map(|m| m.text.clone())
+                .collect::<Vec<_>>()
+                .join("\n");
+            let merged = Message {
+                text: joined,
+                ..latest.clone()
+            };
+            super::autoreply::hook_inbound(manager, Provider::Feishu, &merged);
+        }
+        cursors.insert(chat.chat_id.clone(), newest_ts.max(cursor));
+    }
+    *first = false;
+    save_cursors(manager, app_id, cursors);
+    Ok(())
+}
+
+fn cursors_path(manager: &ImManager, app_id: &str) -> PathBuf {
+    manager
+        .data_dir()
+        .join(format!("im-feishu-{app_id}.syncbuf"))
+}
+
+fn load_cursors(manager: &ImManager, app_id: &str) -> HashMap<String, i64> {
+    serde_json::from_str(
+        &std::fs::read_to_string(cursors_path(manager, app_id)).unwrap_or_default(),
+    )
+    .unwrap_or_default()
+}
+
+fn save_cursors(manager: &ImManager, app_id: &str, cursors: &HashMap<String, i64>) {
+    if let Ok(body) = serde_json::to_string(cursors) {
+        let _ = std::fs::write(cursors_path(manager, app_id), body);
+    }
 }
 
 /// 组装已授权的 REST 客户端：元数据在、Keychain 有 secret、token 缓存未过期。
@@ -420,6 +592,7 @@ pub(crate) fn spawn_scan(
                         Provider::Feishu,
                         &cred.client_id,
                         &cred.client_secret,
+                        None,
                         Some(domain),
                     )
                     .await;

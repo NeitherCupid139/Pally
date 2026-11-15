@@ -489,7 +489,12 @@ async fn monitor_loop(
                 }
                 if let Some(list) = resp["msgs"].as_array() {
                     for full in list {
-                        cache_bot_message(&conversations, &messages, &context, full);
+                        if let Some(message) =
+                            cache_bot_message(&conversations, &messages, &context, full)
+                        {
+                            // 绑定了助理就自动回复（未绑定 = 面板手动模式）。
+                            super::autoreply::hook_inbound(&manager, Provider::WeChat, &message);
+                        }
                     }
                 }
             }
@@ -554,27 +559,28 @@ fn message_id_of(value: &Value) -> String {
 }
 
 /// 把一条 getupdates 消息归一化入缓存；会话置顶（LRU）；记录 context_token。
+/// 返回**新插入**的消息（BOT / 未知类型 / 重复落 None），调用方据此触发自动回复。
 fn cache_bot_message(
     conversations: &ConversationCache,
     messages: &MessageCache,
     context: &ContextTokenCache,
     full: &Value,
-) {
+) -> Option<Message> {
     // BOT(2) / 其他非用户消息不入缓存。
     if full["message_type"].as_i64().unwrap_or(0) != MSG_TYPE_USER {
-        return;
+        return None;
     }
     let from_user_id = full["from_user_id"]
         .as_str()
         .unwrap_or_default()
         .to_string();
     if from_user_id.is_empty() {
-        return;
+        return None;
     }
     let msg_id = message_id_of(full);
     let (msg_type, text) = body_from_items(&full["item_list"]);
     if msg_type == "unknown" {
-        return;
+        return None;
     }
     // context_token 是下行发送的必要回执：按用户记录最近一条。
     if let Some(token) = full["context_token"].as_str().filter(|s| !s.is_empty()) {
@@ -592,15 +598,20 @@ fn cache_bot_message(
         text,
         created_at: full["create_time_ms"].as_i64().unwrap_or(0),
     };
-    if let Ok(mut all) = messages.lock() {
+    let inserted = if let Ok(mut all) = messages.lock() {
         let list = all.entry(from_user_id.clone()).or_default();
         if !msg_id.is_empty() && list.iter().any(|m| m.message_id == msg_id) {
-            return;
+            None
+        } else {
+            list.push(message.clone());
+            let overflow = list.len().saturating_sub(CACHE_MESSAGES);
+            list.drain(0..overflow);
+            Some(message)
         }
-        list.push(message);
-        let overflow = list.len().saturating_sub(CACHE_MESSAGES);
-        list.drain(0..overflow);
-    }
+    } else {
+        None
+    };
+    inserted.as_ref()?;
     if let Ok(mut convs) = conversations.lock() {
         if let Some(pos) = convs.iter().position(|c| c.chat_id == from_user_id) {
             let chat = convs.remove(pos);
@@ -621,6 +632,7 @@ fn cache_bot_message(
             convs.truncate(CACHE_CONVERSATIONS);
         }
     }
+    inserted
 }
 
 // ---------------------------------------------------------------------------

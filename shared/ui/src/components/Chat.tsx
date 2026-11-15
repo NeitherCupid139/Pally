@@ -7,7 +7,7 @@
 // - 录音波形 40 根按相位错开的原生 keyframes（C-3：呼吸感，不是均匀脉动）。
 // - Composer 的「添加」菜单是画廊 KitPopover + MenuBody（C-8 已解除：点外部 / ESC 收起）。
 
-import { Button, Input } from "nsh/base"
+import { Input } from "nsh/base"
 import {
   Text,
   View,
@@ -42,6 +42,7 @@ import ApprovalModePicker from "./ApprovalModePicker"
 import ContextMeter from "./ContextMeter"
 import ModelPicker from "./ModelPicker"
 import MessageView, { WorkingStatus, type Actions } from "./Messages"
+import { IM_PROVIDERS, imProvidersForBot } from "../im-providers"
 
 export interface QueuedItem {
   id: string
@@ -148,6 +149,11 @@ export function replyAfterWork(
   return latest
 }
 
+/** composer 卡的嵌套圆角：内圆角 = 外圆角 − 内边距（28 − 8 = 20）——内块圆角
+ *  小于这个值时，直角部分会从卡片圆角里鼓出来（2026-11-15 人工指示）。
+ *  NSH 没有 calc()，按规则算成常量；卡内贴边填充块统一用它。 */
+const COMPOSER_INNER_R = 28 - 8
+
 function Composer(props: {
   bot: () => Bot
   enterToSend: () => boolean
@@ -226,41 +232,20 @@ function Composer(props: {
           "0 1px 2px rgba(0,0,0,.04), 0 12px 32px -14px rgba(0,0,0,.18)",
       }}
     >
-      {/* 编辑态提示条：发送会原地更新那条消息而不是新发一条；✕ 退出编辑。 */}
+      {/* 编辑态提示（Kit Alert，2026-11-15 人工指示，与掉线提示同一套）：发送会
+          原地更新那条消息而不是新发一条；行尾 ✕ 退出编辑。 */}
       <If when={!!props.editing?.()}>
-        <View
-          style={{
-            marginBottom: 8,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 6,
-            borderRadius: 12,
-            backgroundColor: "#EEF2FF",
-            paddingHorizontal: 10,
-            paddingVertical: 6,
-          }}
-        >
-          <Icons name="pencil" size={13} color="#4F46E5" />
-          <Text style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: 16, color: "#4338CA" }}>
-            正在编辑已发送的消息；发送后原地更新，之后的回复会重新生成
-          </Text>
-          <Button
-            accessibilityLabel="取消编辑"
-            onPress={() => props.onCancelEdit?.()}
-            style={{
-              width: 22,
-              height: 22,
-              alignItems: "center",
-              justifyContent: "center",
-              borderRadius: 11,
-              backgroundColor: "transparent",
-              ...MOTION_FEEDBACK,
-            }}
-            hoverStyle={{ backgroundColor: "rgba(0,0,0,0.06)" }}
-            activeStyle={{ backgroundColor: "rgba(0,0,0,0.1)" }}
-          >
-            <Icons name="x" size={11} color="#4338CA" />
-          </Button>
+        <View style={{ marginBottom: 8 }}>
+          <Alert
+            status="accent"
+            indicator="pencil"
+            title="正在编辑已发送的消息"
+            description="发送后原地更新，之后的回复会重新生成"
+            width="100%"
+            closable
+            onClose={() => props.onCancelEdit?.()}
+            styleOverrides={{ borderRadius: COMPOSER_INNER_R }}
+          />
         </View>
       </If>
       {/* 一次性提示（语音转写未接入等真实状态）。 */}
@@ -271,7 +256,7 @@ function Composer(props: {
             flexDirection: "row",
             alignItems: "center",
             gap: 6,
-            borderRadius: 12,
+            borderRadius: COMPOSER_INNER_R,
             backgroundColor: "#FEF3C7",
             paddingHorizontal: 10,
             paddingVertical: 6,
@@ -531,7 +516,10 @@ export default function Chat(props: {
   const ISLAND_OPEN_R = 26
   const textW = (s: string) =>
     Array.from(s).reduce((n, ch) => n + (/[\x00-\x7F]/.test(ch) ? 8.5 : 15), 0)
-  const compactW = () => Math.min(264, Math.max(164, 92 + textW(islandLabel())))
+  /** 该助理绑定的 IM 通道（微信 / 飞书 / 钉钉徽标，im-providers 共享信号）。 */
+  const imBadges = () => imProvidersForBot(bot().id)
+  const compactW = () =>
+    Math.min(264, Math.max(164, 92 + textW(islandLabel()) + imBadges().length * 23))
   const openW = () => Math.min(316, windowSize().width - 24)
   const openH = () => Math.min(400, windowSize().height * 0.72)
   const islandFrame = signal(performance.now())
@@ -594,6 +582,11 @@ export default function Chat(props: {
     void islandLabel()
     wakeIsland()
   })
+  // 绑定的 IM 通道变化（通讯页绑定 / 解绑）时同样重新对准。
+  effect(() => {
+    void imBadges().length
+    wakeIsland()
+  })
   /** 内容交叉淡化：紧凑层退、展开层进（两棵树常挂，高度裁掉多余部分）。 */
   const compactFade = createAnimatedValue(1)
   const openFade = createAnimatedValue(0)
@@ -636,6 +629,22 @@ export default function Chat(props: {
       >
         {islandLabel()}
       </Text>
+      {/* 绑定的 IM 通道徽标（品牌色块 + 单字；未绑定不画，胶囊宽度已计入）。 */}
+      <Each of={imBadges()} key={(p) => p}>
+        {(p) => (
+          <View
+            style={{
+              width: 16, height: 16, borderRadius: 5, flexShrink: 0,
+              alignItems: "center", justifyContent: "center",
+              backgroundColor: IM_PROVIDERS[p()].brand,
+            }}
+          >
+            <Text style={{ fontSize: 8.5, fontWeight: "700", color: "#fff" }}>
+              {IM_PROVIDERS[p()].glyph}
+            </Text>
+          </View>
+        )}
+      </Each>
       <View style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: st().color, flexShrink: 0 }} />
     </View>
   )

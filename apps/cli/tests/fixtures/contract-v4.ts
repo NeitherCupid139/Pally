@@ -54,7 +54,7 @@
 //        user_code / device_code，用户批准后带 device_code 再 POST 一次）。
 //        oauth-browser 不需要 email：CLI 起 127.0.0.1 回环监听并打开系统浏览器，
 //        用户在官方授权页点「允许」即完成，回调落地后连接器列表里就是 connected。
-//   GET  /v1/im/status   POST /v1/im/connect | /v1/im/disconnect | /v1/im/chats | /v1/im/messages | /v1/im/send
+//   GET  /v1/im/status   POST /v1/im/connect | /v1/im/disconnect | /v1/im/bind | /v1/im/chats | /v1/im/messages | /v1/im/send
 //   POST /v1/im/scan/start | /v1/im/scan/poll | /v1/im/scan/verify | /v1/im/scan/cancel
 //        扫码一键创建（注册轮询在 ImManager 的后台任务里跑，poll 只读会话
 //        快照，响应 phase ∈ starting|qr_ready|need_verifycode|connected|failed；

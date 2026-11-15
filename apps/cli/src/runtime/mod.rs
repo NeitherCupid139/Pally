@@ -205,6 +205,8 @@ impl Runtime {
         // 长驻进程即 UI 在线；headless 一次性命令不 attach，插件如实报「需宿主」）。
         let runtime = Arc::new(runtime);
         runtime.plugin_sink.bind(Arc::downgrade(&runtime));
+        // IM 监听任务回填运行时弱引用：入站消息据此走绑定助理的聊天管线自动回复。
+        runtime.im.bind_runtime(Arc::downgrade(&runtime));
         if runtime.plugins.is_some() {
             runtime.plugins.as_ref().unwrap().mailbox.attach();
         }

@@ -45,6 +45,7 @@ import {
   type ChatFeedRow,
   type LiveTask,
 } from "./src/bridge"
+import { refreshImStatus } from "./src/im-providers"
 import Chat, { type QueuedItem } from "./src/components/Chat"
 import BridgeBanner from "./src/components/BridgeBanner"
 import CommandPalette from "./src/components/CommandPalette"
@@ -697,6 +698,12 @@ export function App(): JSX.Element {
   effect(() => {
     if (onboarded() !== true || bridgeStatus() !== "online") return
     void refreshGroups()
+  })
+  // 桥在线后拉一次 IM 连接 / 绑定状态：灵动岛与侧栏的通道徽标同源
+  // （im-providers 共享信号；通讯页连接 / 绑定 / 解绑也会刷新它）。
+  effect(() => {
+    if (bridgeStatus() !== "online") return
+    void refreshImStatus()
   })
   let groupsRefreshTimer: number | undefined
   effect(() => {
@@ -1400,6 +1407,7 @@ export function App(): JSX.Element {
           onClose={closeSidePanel}
           desktop={desktop}
           bot={() => bot()}
+          bots={bots}
           connections={realConnections}
           setConnection={setConnection}
           navigation={() => sideNavigation()}
