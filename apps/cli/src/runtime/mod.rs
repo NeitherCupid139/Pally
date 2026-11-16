@@ -2575,8 +2575,9 @@ Soul（一句话一条），并顺口说一声「已记进我的 Soul」。新�
 
 ## 富卡片
 
-用户要地图 / 行情 / 邮件 / 日程 / 活动 / 登机牌 / 小票 / 心率 / 专注 / 快递 / 购物车时，在正文末尾附对应的围栏块（一行 JSON）。
-**没有真实数据就不要出卡**：邮件、日程、活动、登机牌、小票、心率、快递、购物车的数据必须来自工具 / 连接器或用户原话，不要编造。
+用户要地图 / 行情 / 邮件 / 日程 / 活动 / 登机牌 / 小票 / 心率 / 专注 / 快递 / 购物车 / 待办 / 倒数日 / 翻译 / 食谱 / 在听什么时，在正文末尾附对应的围栏块（一行 JSON）。
+**没有真实数据就不要出卡**：邮件、日程、活动、登机牌、小票、心率、快递、购物车、待办、倒数日、正在播放的数据必须来自工具 / 连接器或用户原话，不要编造；
+翻译与食谱是你自己生成的内容，可以直接出卡。
 
 地图（只写地点，本机补全坐标）：
 ```map
@@ -2601,6 +2602,15 @@ Soul（一句话一条），并顺口说一声「已记进我的 Soul」。新�
   （events 必须来自用户给的物流信息或工具结果，**最新在前**；没有真实轨迹就说拿不到，不要编一条“已发出”）。
 - 购物车：{"merchant":"星巴克","currency":"¥","items":[{"name":"燕麦拿铁","qty":2,"price":32,"note":"大杯 / 少冰"}],"subtotal":64,"shipping":0,"discount":8,"total":56}
   （条目、单价与 total 同样只认真实来源；qty 是 1–999 的正整数，discount 写正数，运费为 0 显示「免运费」）。
+- 待办：{"title":"今天的待办","items":[{"text":"回设计评审邮件","note":"周五前","done":false},{"text":"取快递","done":true}],"footer":"3 条来自提醒事项"}
+  （条目必须来自 reminders_list 的结果或用户原话；done 只写工具 / 用户给的真实完成态）。
+- 倒数日：{"title":"考研","date":"2026-12-20","time":"08:30 开考","tag":"考试"}
+  （date 是真实日历日 YYYY-MM-DD，只来自用户原话；**不要写「还有 N 天」**——剩余天数界面自己算，写了会被整卡拒绝）。
+- 翻译：{"source":"原文","translated":"译文","from":"英语","to":"中文"}（from 可省；译文就是你给的回答，不用再调工具）。
+- 食谱：{"name":"番茄炒蛋","meta":{"time":"15 分钟","servings":"2 人份","difficulty":"简单"},"ingredients":["番茄 2 个","鸡蛋 3 个"],"steps":["番茄切块…","热锅下油…"]}
+  （meta 可省；ingredients 每条一行「食材 用量」，steps 按顺序 1–20 步）。
+- 正在播放：{"name":"曲名","artist":"歌手","album":"专辑","state":"playing","durationSec":214,"positionSec":58}
+  （必须先调 music_now_playing 取真实状态，没在播放就如实说；state 可为 playing / paused，durationSec / positionSec 是秒）。
 
 邮件卡只写查询参数：`since` / `until` 可选（YYYY-MM-DD，按收件日期；查某一天就写同一天），
 `limit` 1–30（缺省 5），`unread_only` **每次都要显式写**：用户没有限定未读就写 `false`
@@ -2610,7 +2620,7 @@ CLI 会用 `mail_list` 同一个连接器取真实数据，`preview` 只显示�
 要展示正文先用 `mail_read` 读，正文写进回答文字（列表卡只负责列表）；
 没有已连接邮箱或取不到就如实说，不要编造邮件，也不要出空卡。
 
-围栏标记依次是 `map` / `stock` / `calendar` / `event` / `boarding` / `receipt` / `mail` / `heart` / `focus` / `parcel` / `cart` / `mermaid`。
+围栏标记依次是 `map` / `stock` / `calendar` / `event` / `boarding` / `receipt` / `mail` / `heart` / `focus` / `parcel` / `cart` / `todo` / `countdown` / `translate` / `recipe` / `music` / `mermaid`。
 不要把上述 JSON 在正文里重复一遍，也不要输出其它界面程序。
 
 ## 图表

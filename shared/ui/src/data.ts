@@ -9,6 +9,7 @@ import type { MailItem } from "../../components/src/kit/kit-mail"
 import type { HeartRange } from "../../components/src/kit/kit-heart"
 import type { ParcelEvent } from "../../components/src/kit/kit-parcel"
 import type { CartItem } from "../../components/src/kit/kit-cart"
+import type { TodoItem } from "../../components/src/kit/kit-todo"
 import { FACE_IDS, type FaceId } from "../../components/src/kit/grok-face-portraits"
 import { GROK_FACE_IDS } from "../../components/src/kit/grok-face-data"
 export type { FaceId } from "../../components/src/kit/grok-face-portraits"
@@ -207,6 +208,53 @@ export interface CartCardView {
   total: number
 }
 
+/** 待办清单卡（```todo 围栏；条目须来自 reminders_list 结果或用户原话）。 */
+export interface TodoCardView {
+  title: string
+  items: TodoItem[]
+  /** 页脚备注（来源说明等）。 */
+  footer?: string
+}
+
+/** 倒数日卡（```countdown 围栏；日期须来自用户原话，剩余天数由 UI 确定性计算）。 */
+export interface CountdownCardView {
+  title: string
+  /** 目标日，本地时区 `YYYY-MM-DD`。 */
+  date: string
+  /** 目标日的补充展示（「08:30 开考」）。 */
+  time?: string
+  /** 角标（生日 / 截止 / 出发…）。 */
+  tag?: string
+}
+
+/** 翻译卡（```translate 围栏；译文就是模型自己的回答，生成型内容）。 */
+export interface TranslateCardView {
+  source: string
+  translated: string
+  from?: string
+  to: string
+}
+
+/** 食谱卡（```recipe 围栏；生成型内容，同 Mermaid 先例）。 */
+export interface RecipeCardView {
+  name: string
+  meta?: { time?: string; servings?: string; difficulty?: string }
+  ingredients: string[]
+  steps: string[]
+}
+
+/** 正在播放卡（```music 围栏；只读 music_now_playing 结果或用户原话的快照）。 */
+export interface MusicCardView {
+  name: string
+  artist: string
+  album?: string
+  state?: "playing" | "paused"
+  /** 曲目总时长（秒）。 */
+  durationSec?: number
+  /** 已播放位置（秒）。 */
+  positionSec?: number
+}
+
 /** 任务结果里的富卡片（每种卡的数据都已校验，直接交给首方组件渲染）。 */
 export interface MermaidCardView {
 	/** Mermaid 源码（flowchart / sequenceDiagram / …）。 */
@@ -226,6 +274,11 @@ export type CardView =
   | { type: "focus"; data: FocusCardView }
   | { type: "parcel"; data: ParcelCardView }
   | { type: "cart"; data: CartCardView }
+  | { type: "todo"; data: TodoCardView }
+  | { type: "countdown"; data: CountdownCardView }
+  | { type: "translate"; data: TranslateCardView }
+  | { type: "recipe"; data: RecipeCardView }
+  | { type: "music"; data: MusicCardView }
   | { type: "mermaid"; data: MermaidCardView }
 
 type MessageBody = {

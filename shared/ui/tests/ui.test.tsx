@@ -511,6 +511,130 @@ test("parcel / cart 围栏解析：合法卡片按顺序生成，缺字段或数
   expect(parseCardReply(longStatus)).toEqual({ text: longStatus, cards: [] })
 })
 
+const TODO_VIEW = {
+  title: "今天的待办",
+  items: [
+    { text: "回设计评审邮件", note: "周五前", done: false },
+    { text: "取快递", done: true },
+  ],
+  footer: "2 条来自提醒事项",
+}
+
+const COUNTDOWN_VIEW = {
+  title: "考研",
+  date: "2026-12-20",
+  time: "08:30 开考",
+  tag: "考试",
+}
+
+const TRANSLATE_VIEW = {
+  source: "The quick brown fox jumps over the lazy dog.",
+  translated: "敏捷的棕色狐狸跳过了懒惰的狗。",
+  from: "英语",
+  to: "中文",
+}
+
+const RECIPE_VIEW = {
+  name: "番茄炒蛋",
+  meta: { time: "15 分钟", servings: "2 人份", difficulty: "简单" },
+  ingredients: ["番茄 2 个", "鸡蛋 3 个"],
+  steps: ["番茄切块，鸡蛋打散。", "热锅下油，先炒蛋盛出。", "下番茄炒软，回锅合炒调味。"],
+}
+
+const MUSIC_VIEW = {
+  name: "夜曲",
+  artist: "周杰伦",
+  album: "11月的萧邦",
+  state: "playing",
+  durationSec: 214,
+  positionSec: 58,
+}
+
+test("todo / countdown / translate / recipe / music 围栏解析：合法成卡，非法回落正文", () => {
+  const raw =
+    "安排如下。\n```todo\n" +
+    JSON.stringify(TODO_VIEW) +
+    "\n```\n```countdown\n" +
+    JSON.stringify(COUNTDOWN_VIEW) +
+    "\n```\n```translate\n" +
+    JSON.stringify(TRANSLATE_VIEW) +
+    "\n```\n```recipe\n" +
+    JSON.stringify(RECIPE_VIEW) +
+    "\n```\n```music\n" +
+    JSON.stringify(MUSIC_VIEW) +
+    "\n```"
+  const ok = parseCardReply(raw)
+  expect(ok.text).toBe("安排如下。")
+  expect(ok.cards.length).toBe(5)
+
+  const todo = ok.cards[0] as { card: { type: string; data: { title: string; items: { text: string; done?: boolean }[]; footer?: string } } }
+  expect(todo.card.type).toBe("todo")
+  expect(todo.card.data.title).toBe("今天的待办")
+  expect(todo.card.data.items.length).toBe(2)
+  expect(todo.card.data.items[1]?.done).toBe(true)
+  expect(todo.card.data.footer).toBe("2 条来自提醒事项")
+
+  const countdown = ok.cards[1] as { card: { type: string; data: { title: string; date: string; time?: string; tag?: string } } }
+  expect(countdown.card.type).toBe("countdown")
+  expect(countdown.card.data.date).toBe("2026-12-20")
+  expect(countdown.card.data.time).toBe("08:30 开考")
+
+  const translate = ok.cards[2] as { card: { type: string; data: { source: string; translated: string; to: string } } }
+  expect(translate.card.type).toBe("translate")
+  expect(translate.card.data.to).toBe("中文")
+
+  const recipe = ok.cards[3] as { card: { type: string; data: { name: string; meta?: { time?: string }; ingredients: string[]; steps: string[] } } }
+  expect(recipe.card.type).toBe("recipe")
+  expect(recipe.card.data.meta?.time).toBe("15 分钟")
+  expect(recipe.card.data.ingredients.length).toBe(2)
+  expect(recipe.card.data.steps.length).toBe(3)
+
+  const music = ok.cards[4] as { card: { type: string; data: { name: string; artist: string; state?: string; durationSec?: number; positionSec?: number } } }
+  expect(music.card.type).toBe("music")
+  expect(music.card.data.state).toBe("playing")
+  expect(music.card.data.durationSec).toBe(214)
+
+  // 非法形态 → 整段回落正文：空待办 / 不存在的日历日 / 缺译文 / 空配料 /
+  // 播放位置越过时长（毫秒当秒）/ 非法 state / 越界时长。
+  for (const [lang, bad] of [
+    ["todo", { ...TODO_VIEW, items: [] }],
+    ["todo", { ...TODO_VIEW, items: [{ text: "   " }] }],
+    ["countdown", { ...COUNTDOWN_VIEW, date: "2026-02-30" }],
+    ["countdown", { ...COUNTDOWN_VIEW, date: "2026/12/20" }],
+    ["translate", { ...TRANSLATE_VIEW, to: "" }],
+    ["translate", { ...TRANSLATE_VIEW, translated: undefined }],
+    ["recipe", { ...RECIPE_VIEW, ingredients: [] }],
+    ["recipe", { ...RECIPE_VIEW, meta: {} }],
+    ["music", { ...MUSIC_VIEW, positionSec: 300 }],
+    ["music", { ...MUSIC_VIEW, state: "buffering" }],
+    ["music", { ...MUSIC_VIEW, durationSec: 86_401 }],
+  ] as const) {
+    const rawBad = "```" + lang + "\n" + JSON.stringify(bad) + "\n```"
+    expect(parseCardReply(rawBad)).toEqual({ text: rawBad, cards: [] })
+  }
+
+  // 可选字段宽松：todo 的 footer / countdown 的 time+tag / translate 的 from /
+  // recipe 的 meta 全省 / music 的 album+进度全省，都照常成卡。
+  const sparse = parseCardReply(
+    "```todo\n" +
+      JSON.stringify({ ...TODO_VIEW, footer: "  " }) +
+      "\n```\n```countdown\n" +
+      JSON.stringify({ title: "出发", date: "2027-01-01" }) +
+      "\n```\n```translate\n" +
+      JSON.stringify({ ...TRANSLATE_VIEW, from: "" }) +
+      "\n```\n```recipe\n" +
+      JSON.stringify({ ...RECIPE_VIEW, meta: undefined }) +
+      "\n```\n```music\n" +
+      JSON.stringify({ name: "Plainsong", artist: "The Cure" }) +
+      "\n```",
+  )
+  expect(sparse.cards.length).toBe(5)
+  const sparseTodo = sparse.cards[0] as { card: { data: { footer?: string } } }
+  expect(sparseTodo.card.data.footer).toBe(undefined)
+  const sparseRecipe = sparse.cards[3] as { card: { data: { meta?: unknown } } }
+  expect(sparseRecipe.card.data.meta).toBe(undefined)
+})
+
 test("mermaid 围栏解析：合法源码成卡片，非法回落正文", () => {
   // 合法：flowchart 头 → kind:"card"，正文块被摘除
   const ok = parseCardReply("看这个流程。\n```mermaid\nflowchart LR\n  A --> B\n```")

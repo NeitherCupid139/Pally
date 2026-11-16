@@ -2,19 +2,25 @@
 //
 // 天气（```weather）沿用 ADR-0021 的契约；地图 / 股市由 CLI 在结果落库前
 // 确定性补全（`apps/cli/src/map.rs` / `stock.rs`），其余卡片的数据必须来自
-// 工具 / 连接器或用户原话。UI 只做**严格解析**，不补数、不猜字段：
+// 工具 / 连接器或用户原话；翻译 / 食谱是生成型内容（同 Mermaid 先例）。
+// UI 只做**严格解析**，不补数、不猜字段：
 //
-//   地图    ```map      {"title":"半日路线","places":[...]} → CLI 补全坐标
-//   股市    ```stock    {"symbol":"AAPL"} → CLI 补全周期蜡烛
-//   活动    ```event    {"title":"...","time":"...","place":"...",...}
-//   日程    ```calendar {"days":[...]}
-//   登机牌  ```boarding {...}
-//   小票    ```receipt {...}
-//   邮件    ```mail     {"title":"收件箱","items":[{"from","subject","preview","time",...}]}
-//   心率    ```heart    {"bpm":72,"mode":"resting"}
-//   专注    ```focus    {"minutes":25}
-//   快递    ```parcel   {"carrier","tracking","status","events":[{time,text,place}]}
-//   购物车  ```cart     {"merchant","items":[{name,qty,price,note}],"total"}
+//   地图    ```map       {"title":"半日路线","places":[...]} → CLI 补全坐标
+//   股市    ```stock     {"symbol":"AAPL"} → CLI 补全周期蜡烛
+//   活动    ```event     {"title":"...","time":"...","place":"...",...}
+//   日程    ```calendar  {"days":[...]}
+//   登机牌  ```boarding  {...}
+//   小票    ```receipt   {...}
+//   邮件    ```mail      {"title":"收件箱","items":[{"from","subject","preview","time",...}]}
+//   心率    ```heart     {"bpm":72,"mode":"resting"}
+//   专注    ```focus     {"minutes":25}
+//   快递    ```parcel    {"carrier","tracking","status","events":[{time,text,place}]}
+//   购物车  ```cart      {"merchant","items":[{name,qty,price,note}],"total"}
+//   待办    ```todo      {"title":"今天","items":[{"text","note","done"}]}
+//   倒数日  ```countdown {"title":"考研","date":"2026-12-20","time":"08:30 开考","tag":"考试"}
+//   翻译    ```translate {"source":"...","translated":"...","from":"英语","to":"中文"}
+//   食谱    ```recipe    {"name":"番茄炒蛋","meta":{"time","servings","difficulty"},"ingredients":[...],"steps":[...]}
+//   音乐    ```music     {"name","artist","album","state","durationSec","positionSec"}
 //
 // 任一围栏不合法 → **整段回落正文**（宁可显示原文，也不显示一张错卡）。
 
@@ -33,6 +39,11 @@ import type {
   FocusCardView,
   ParcelCardView,
   CartCardView,
+  TodoCardView,
+  CountdownCardView,
+  TranslateCardView,
+  RecipeCardView,
+  MusicCardView,
   MermaidCardView,
 } from "./data"
 import type { MapMarkerData } from "../../components/src/kit/kit-map"
@@ -44,6 +55,7 @@ import type { MailAttachment, MailItem } from "../../components/src/kit/kit-mail
 import type { HeartRange } from "../../components/src/kit/kit-heart"
 import type { ParcelEvent } from "../../components/src/kit/kit-parcel"
 import type { CartItem } from "../../components/src/kit/kit-cart"
+import type { TodoItem } from "../../components/src/kit/kit-todo"
 import { parseWeatherView } from "./weather-directive"
 
 /** 单块体积上限：异常输出不拖垮解析与消息流。 */
@@ -62,6 +74,11 @@ const LANGS = [
   "focus",
   "parcel",
   "cart",
+  "todo",
+  "countdown",
+  "translate",
+  "recipe",
+  "music",
   "mermaid",
 ] as const
 const FENCE = new RegExp(String.raw`\`\`\`(${LANGS.join("|")})[ \t]*\r?\n([\s\S]*?)\`\`\``, "g")
@@ -499,6 +516,115 @@ function parseCart(v: unknown): CartCardView | null {
   return { merchant, currency, items, subtotal, shipping, discount, total }
 }
 
+const MAX_TODO_ITEMS = 30
+const MAX_TRANSLATE_TEXT = 2000
+const MAX_RECIPE_ITEMS = 30
+const MAX_RECIPE_STEPS = 20
+/** 曲目时长上限（秒）：再大的值多半是模型把毫秒当成了秒。 */
+const MAX_MUSIC_DURATION_SEC = 86_400
+
+/** 待办清单卡：标题与条目必填，完成态可选；条目来自 reminders_list 或用户原话。 */
+function parseTodo(v: unknown): TodoCardView | null {
+  if (!isObj(v)) return null
+  const title = reqText(v.title, 40)
+  const footer = optText(v.footer, 40)
+  if (!title || footer === null) return null
+  if (!Array.isArray(v.items) || v.items.length === 0 || v.items.length > MAX_TODO_ITEMS) return null
+  const items: TodoItem[] = []
+  for (const item of v.items) {
+    if (!isObj(item)) return null
+    const text = reqText(item.text, 80)
+    const note = optText(item.note, 60)
+    if (!text || note === null || !optBool(item.done)) return null
+    items.push({ text, note, done: item.done })
+  }
+  return { title, items, footer }
+}
+
+/**
+ * 倒数日卡：日期必须是真实日历日（`YYYY-MM-DD`，2 月 30 日这类整卡拒绝）。
+ * 剩余天数不进围栏——由 UI 在渲染时按本地时区确定性计算，模型不写「还有 N 天」。
+ */
+function parseCountdown(v: unknown): CountdownCardView | null {
+  if (!isObj(v)) return null
+  const title = reqText(v.title, 40)
+  const date = reqText(v.date, 10)
+  const time = optText(v.time, 20)
+  const tag = optText(v.tag, 12)
+  if (!title || !date || time === null || tag === null) return null
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date)
+  if (!m) return null
+  const y = Number(m[1])
+  const mo = Number(m[2])
+  const d = Number(m[3])
+  const at = new Date(y, mo - 1, d)
+  if (at.getFullYear() !== y || at.getMonth() !== mo - 1 || at.getDate() !== d) return null
+  return { title, date, time, tag }
+}
+
+/** 翻译卡：原文与译文必填（生成型内容——译文就是模型自己的回答）。 */
+function parseTranslate(v: unknown): TranslateCardView | null {
+  if (!isObj(v)) return null
+  const source = reqText(v.source, MAX_TRANSLATE_TEXT)
+  const translated = reqText(v.translated, MAX_TRANSLATE_TEXT)
+  const to = reqText(v.to, 20)
+  const from = optText(v.from, 20)
+  if (!source || !translated || !to || from === null) return null
+  return { source, translated, from, to }
+}
+
+/** 食谱卡：配料与步骤必填且非空；meta 三项全空则不收（宁缺毋滥）。 */
+function parseRecipe(v: unknown): RecipeCardView | null {
+  if (!isObj(v)) return null
+  const name = reqText(v.name, 60)
+  if (!name) return null
+  let meta: RecipeCardView["meta"]
+  if (v.meta !== undefined) {
+    if (!isObj(v.meta)) return null
+    const time = optText(v.meta.time, 20)
+    const servings = optText(v.meta.servings, 20)
+    const difficulty = optText(v.meta.difficulty, 20)
+    if (time === null || servings === null || difficulty === null) return null
+    if (time === undefined && servings === undefined && difficulty === undefined) return null
+    meta = { time, servings, difficulty }
+  }
+  if (!Array.isArray(v.ingredients) || v.ingredients.length === 0 || v.ingredients.length > MAX_RECIPE_ITEMS) {
+    return null
+  }
+  const ingredients: string[] = []
+  for (const item of v.ingredients) {
+    const line = reqText(item, 40)
+    if (!line) return null
+    ingredients.push(line)
+  }
+  if (!Array.isArray(v.steps) || v.steps.length === 0 || v.steps.length > MAX_RECIPE_STEPS) return null
+  const steps: string[] = []
+  for (const item of v.steps) {
+    const line = reqText(item, 200)
+    if (!line) return null
+    steps.push(line)
+  }
+  return { name, meta, ingredients, steps }
+}
+
+/** 正在播放卡：曲目与艺术家必填；位置不能越过时长（毫秒当秒直接拒绝）。 */
+function parseMusic(v: unknown): MusicCardView | null {
+  if (!isObj(v)) return null
+  const name = reqText(v.name, 80)
+  const artist = reqText(v.artist, 60)
+  const album = optText(v.album, 80)
+  if (!name || !artist || album === null) return null
+  if (v.state !== undefined && v.state !== "playing" && v.state !== "paused") return null
+  if (!optNum(v.durationSec) || !optNum(v.positionSec)) return null
+  const durationSec = v.durationSec
+  const positionSec = v.positionSec
+  if (durationSec !== undefined && (durationSec < 0 || durationSec > MAX_MUSIC_DURATION_SEC)) return null
+  if (positionSec !== undefined && (positionSec < 0 || (durationSec !== undefined && positionSec > durationSec))) {
+    return null
+  }
+  return { name, artist, album, state: v.state, durationSec, positionSec }
+}
+
 function parseCardValue(lang: string, value: unknown): CardView | null {
   switch (lang) {
     case "map": {
@@ -544,6 +670,26 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     case "cart": {
       const data = parseCart(value)
       return data ? { type: "cart", data } : null
+    }
+    case "todo": {
+      const data = parseTodo(value)
+      return data ? { type: "todo", data } : null
+    }
+    case "countdown": {
+      const data = parseCountdown(value)
+      return data ? { type: "countdown", data } : null
+    }
+    case "translate": {
+      const data = parseTranslate(value)
+      return data ? { type: "translate", data } : null
+    }
+    case "recipe": {
+      const data = parseRecipe(value)
+      return data ? { type: "recipe", data } : null
+    }
+    case "music": {
+      const data = parseMusic(value)
+      return data ? { type: "music", data } : null
     }
     default:
       return null

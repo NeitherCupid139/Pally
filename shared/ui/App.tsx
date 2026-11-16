@@ -436,6 +436,12 @@ export function App(): JSX.Element {
       editingMessageId.set(msgId)
       composerDraft.set({ text, nonce: Date.now() })
     },
+    // 卡片快捷追问：只回填输入框（不自动发送），用户可改可确认；正在编辑时
+    // 顺带退出编辑态——回填的是新消息草稿，不能悄悄变成「原地改那条」。
+    compose: (text) => {
+      editingMessageId.set(null)
+      composerDraft.set({ text, nonce: Date.now() })
+    },
     // 失败任务重试：按原 prompt 给该助理重发一次（走同一条发送 → 建任务链路）。
     retry: (botId, text) => sendTo(botId, text),
     // 贴贴纸：按消息 id 全局找一次（消息只属于一个 bot），改完随 bots 持久化。

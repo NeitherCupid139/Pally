@@ -36,12 +36,18 @@ import { HeartRateCard } from "../../../components/src/kit/kit-heart"
 import { FocusTimeCard } from "../../../components/src/kit/kit-focus"
 import { ParcelCard } from "../../../components/src/kit/kit-parcel"
 import { CartCard } from "../../../components/src/kit/kit-cart"
+import { TodoCard } from "../../../components/src/kit/kit-todo"
+import { CountdownCard } from "../../../components/src/kit/kit-countdown"
+import { TranslateCard } from "../../../components/src/kit/kit-translate"
+import { RecipeCard } from "../../../components/src/kit/kit-recipe"
+import { MusicCard } from "../../../components/src/kit/kit-music"
 import { Icons } from "../../../components/src/Icons"
 import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK, enterMotion, loopValue } from "../../../components/src/kit/motion"
 import { MessageSticker, StickerAddButton, type StickerPick } from "./MessageSticker"
 import ApprovalDialog from "./ApprovalDialog"
 import { messageRowLayout } from "../message-layout"
 import { ActionFan, ActionFanButton } from "../../../components/src/kit/kit-action-node"
+import { INK_BODY, INK_MUTED } from "../theme"
 
 export interface Actions {
   /** 编辑用户消息：把正文回填进输入框（会话页持有 Composer 状态）。 */
@@ -50,6 +56,8 @@ export interface Actions {
   retry?: (botId: string, text: string) => void
   /** 贴纸：给消息贴一张（emoji=null 即撕下）；by 缺省 me，助理贴的传 bot。 */
   stick: (msgId: string, emoji: string | null, by?: "me" | "bot") => void
+  /** 卡片追问回填：把预设文案放进输入框（不自动发送）；任务详情页没有 Composer，缺省不渲染追问 chips。 */
+  compose?: (text: string) => void
 }
 
 // ---------- 消息行内的操作工具区与气泡下方时间 ----------
@@ -544,21 +552,21 @@ function WeatherMessage(props: { m: () => Extract<Message, { kind: "weather" }> 
     <View style={{ width: "100%", gap: 10 }}>
       <If when={m().state === "loading"}>
         <View style={bubble}>
-          <Text style={{ fontSize: 14, lineHeight: 21, color: "rgba(0,0,0,0.6)" }}>
+          <Text style={{ fontSize: 14, lineHeight: 21, color: INK_MUTED }}>
             {`正在获取${m().city}的天气…`}
           </Text>
         </View>
       </If>
       <If when={m().state === "error"}>
         <View style={bubble}>
-          <Text style={{ fontSize: 14, lineHeight: 21, color: "rgba(0,0,0,0.75)" }}>
+          <Text style={{ fontSize: 14, lineHeight: 21, color: INK_BODY }}>
             {`天气获取失败：${m().error ?? "原因未知"}`}
           </Text>
         </View>
       </If>
       <If when={m().state === "ready" && (m().data?.days.length ?? 0) === 0}>
         <View style={bubble}>
-          <Text style={{ fontSize: 14, lineHeight: 21, color: "rgba(0,0,0,0.6)" }}>
+          <Text style={{ fontSize: 14, lineHeight: 21, color: INK_MUTED }}>
             天气数据不可用
           </Text>
         </View>
@@ -571,7 +579,8 @@ function WeatherMessage(props: { m: () => Extract<Message, { kind: "weather" }> 
 }
 
 /** 富卡片 —— 任务结果里的 ```map / stock / event / calendar / boarding /
- *  receipt / heart / focus / parcel / cart 围栏；数据已在 `card-directive` 严格校验。 */
+ *  receipt / heart / focus / parcel / cart / todo / countdown / translate /
+ *  recipe / music 围栏；数据已在 `card-directive` 严格校验。 */
 function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
   const c = props.m().card
   const shell = { alignSelf: "flex-start", maxWidth: "100%" } as const
@@ -671,6 +680,53 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
           />
         </View>
       )
+    case "todo":
+      return (
+        <View style={shell}>
+          <TodoCard title={c.data.title} items={c.data.items} footer={c.data.footer} />
+        </View>
+      )
+    case "countdown":
+      return (
+        <View style={shell}>
+          <CountdownCard title={c.data.title} date={c.data.date} time={c.data.time} tag={c.data.tag} />
+        </View>
+      )
+    case "translate":
+      return (
+        <View style={shell}>
+          <TranslateCard
+            source={c.data.source}
+            translated={c.data.translated}
+            from={c.data.from}
+            to={c.data.to}
+          />
+        </View>
+      )
+    case "recipe":
+      return (
+        <View style={shell}>
+          <RecipeCard
+            name={c.data.name}
+            meta={c.data.meta}
+            ingredients={c.data.ingredients}
+            steps={c.data.steps}
+          />
+        </View>
+      )
+    case "music":
+      return (
+        <View style={shell}>
+          <MusicCard
+            name={c.data.name}
+            artist={c.data.artist}
+            album={c.data.album}
+            state={c.data.state}
+            durationSec={c.data.durationSec}
+            positionSec={c.data.positionSec}
+          />
+        </View>
+      )
     case "mail":
       // 占满一列（宽到 620 时卡片自己切列表 + 阅读双栏），不用套卡片的紧凑外壳。
       return (
@@ -687,18 +743,89 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
   }
 }
 
+/** 卡片快捷追问：预设文案回填输入框（不自动发送）。任务详情页没有
+ *  Composer（compose 缺省），不渲染——避免一排点了没反应的按钮。 */
+const FOLLOW_UPS: Partial<Record<string, string[]>> = {
+  weather: ["明天需要带伞吗？", "周末天气怎么样？", "穿什么合适？"],
+  map: ["第一条路线要多久？", "附近有什么吃的？"],
+  stock: ["再看看周线", "同行业还有哪些？"],
+  event: ["提前 30 分钟提醒我", "那天还有什么安排？"],
+  calendar: ["帮我找两个会的空档", "下周有几天没会？"],
+  boarding: ["目的地天气怎么样？", "起飞前 3 小时提醒我"],
+  receipt: ["按类目记一笔支出", "这个月花了多少？"],
+  mail: ["未读的有哪些？", "把第一封读给我"],
+  heart: ["和上周比怎么样？", "静息心率正常吗？"],
+  focus: ["再来一个 25 分钟", "今天专注了多久？"],
+  parcel: ["到了提醒我", "现在到哪了？"],
+  cart: ["帮我记一笔支出", "合计怎么算的？"],
+  todo: ["加一条「买菜」", "哪些快到期了？"],
+  countdown: ["提前 3 天提醒我", "那天天气怎么样？"],
+  translate: ["换一种更口语的说法", "再翻译成日语"],
+  recipe: ["有没有更快的做法？", "买这些食材大概多少钱？"],
+  music: ["这是什么专辑？", "现在还在放吗？"],
+}
+
+function FollowUpChips(props: {
+  /** 卡片类型（weather 卡也算一种）；没有预设文案就不渲染。 */
+  kind: string
+  compose?: (text: string) => void
+}) {
+  const chips = FOLLOW_UPS[props.kind]
+  if (!chips || !props.compose) return null
+  return (
+    <View
+      role="group"
+      accessibilityLabel="快捷追问"
+      style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, paddingTop: 4 }}
+    >
+      <Each of={chips} key={(text) => text}>
+        {(text) => (
+          <View
+            role="button"
+            accessibilityLabel={`追问：${text()}`}
+            onPress={() => props.compose?.(text())}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 5,
+              paddingHorizontal: 10,
+              paddingVertical: 5,
+              borderRadius: 999,
+              backgroundColor: "rgba(0,0,0,0.045)",
+              ...MOTION_FEEDBACK,
+            }}
+            hoverStyle={{ backgroundColor: "rgba(0,0,0,0.08)" }}
+            activeStyle={{ backgroundColor: "rgba(0,0,0,0.12)", transform: [{ scale: 0.97 }] }}
+            focusStyle={{ boxShadow: FOCUS_RING }}
+          >
+            <Icons name="message-circle" size={11} color={INK_MUTED} />
+            <Text style={{ fontSize: 12, lineHeight: 17, color: INK_MUTED }}>{text()}</Text>
+          </View>
+        )}
+      </Each>
+    </View>
+  )
+}
+
 /** ready 态的卡片 / 天气消息渲染（任务详情也复用，不依赖 bot / actions）。 */
 export function CardMessageView(props: {
   m: () => Extract<Message, { kind: "card" | "weather" }>
+  /** 追问回填（会话页传入；任务详情页没有 Composer，缺省不渲染追问 chips）。 */
+  compose?: (text: string) => void
 }): JSX.Element {
   const m = props.m
   return m().kind === "weather" ? (
     <BotCardRow>
       <WeatherMessage m={() => m() as Extract<Message, { kind: "weather" }>} />
+      <FollowUpChips kind="weather" compose={props.compose} />
     </BotCardRow>
   ) : (
     <BotCardRow>
       <CardMessage m={() => m() as Extract<Message, { kind: "card" }>} />
+      <FollowUpChips
+        kind={(m() as Extract<Message, { kind: "card" }>).card.type}
+        compose={props.compose}
+      />
     </BotCardRow>
   )
 }
@@ -733,7 +860,12 @@ export default function MessageView(props: {
       )
     case "weather":
     case "card":
-      return <CardMessageView m={() => m() as Extract<Message, { kind: "card" | "weather" }>} />
+      return (
+        <CardMessageView
+          m={() => m() as Extract<Message, { kind: "card" | "weather" }>}
+          compose={props.a.compose}
+        />
+      )
   }
 }
 

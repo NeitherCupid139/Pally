@@ -238,7 +238,9 @@ EOF
         ;;
 
       *)
-        exec "$REAL_NSH" run "$target" "$@"
+        # 透传分支：$@ 里本来就带着 target 在首位，别再拼一遍——重复传参会让
+        # `nsh check App.tsx` / `nsh test --filter=…` 这类调用被真实 nsh 拒掉。
+        exec "$REAL_NSH" run "$@"
         ;;
     esac
     ;;
@@ -282,7 +284,7 @@ EOF
         echo "✓ 全部检查通过！"
         ;;
       *)
-        exec "$REAL_NSH" check "$target" "$@"
+        exec "$REAL_NSH" check "$@"
         ;;
     esac
     ;;
@@ -308,7 +310,7 @@ EOF
         exec "$REAL_NSH" build "$REPO_ROOT/apps/gallery" "$@"
         ;;
       *)
-        exec "$REAL_NSH" build "$target" "$@"
+        exec "$REAL_NSH" build "$@"
         ;;
     esac
     ;;
@@ -340,7 +342,7 @@ EOF
         echo "✓ 测试完毕！"
         ;;
       *)
-        exec "$REAL_NSH" test "$target" "$@"
+        exec "$REAL_NSH" test "$@"
         ;;
     esac
     ;;

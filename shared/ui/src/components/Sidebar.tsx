@@ -113,6 +113,18 @@ export function preview(m?: Message): string {
           return `快递：${c.data.carrier} · ${c.data.status}`
         case "cart":
           return `购物车：${c.data.merchant ?? `${c.data.items.length} 件商品`}`
+        case "todo": {
+          const open = c.data.items.reduce((n, x) => n + (x.done ? 0 : 1), 0)
+          return `待办：${c.data.title}${open > 0 ? ` · ${open} 项未完成` : " · 全部完成"}`
+        }
+        case "countdown":
+          return `倒数日：${c.data.title} · ${c.data.date}`
+        case "translate":
+          return `翻译：→ ${c.data.to}`
+        case "recipe":
+          return `食谱：${c.data.name}`
+        case "music":
+          return `音乐：${c.data.name} · ${c.data.artist}`
         case "mermaid":
           return `图表：${c.data.code.split(/\r?\n/, 1)[0]?.trim() ?? ""}`
       }
