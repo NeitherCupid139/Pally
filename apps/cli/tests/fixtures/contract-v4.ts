@@ -49,6 +49,7 @@
 //   GET  /v1/policy/mode   POST /v1/policy/mode { mode: "ask" | "allow_all" }   （原生专用）
 //   GET  /v1/connectors   POST /v1/connector/connect | /v1/connector/disconnect
 //   POST /v1/connector/health/sync
+//   GET  /v1/connector/location/pending   POST /v1/connector/location/fix   （原生专用，按需取一次）
 //        connect 请求体：{ id, auth?: "oauth-browser"|"oauth"|"password", email?,
 //        password?, imap_host?, imap_port?, device_code? }；oauth 分两步（先拿
 //        user_code / device_code，用户批准后带 device_code 再 POST 一次）。
@@ -538,6 +539,9 @@ export interface SyncAcked {
  *   POST /v1/device/pubkey    { device_id, pubkey } -> { device_id, pubkey }
  *   GET  /v1/federation/rules                  -> FederationRulesView
  *   POST /v1/federation/rule/revoke FederationRuleRevoke -> { id, revoked: true }
+ *   GET  /v1/connector/location/pending        -> { request: LocationRequest | null }
+ *   POST /v1/connector/location/fix LocationFix -> { accepted: bool }
+ *        LocationFix = { request_id, lat?, lon?, accuracy_m?, at, error? }
  *   GET  /v1/diagnostics                       -> DiagnosticsView
  *        心跳：票据持有者省略 device_id 打自己的；公钥为 P2.1 验签地基
  * TSX 模块不授予 loopback 网络，也不得携带该头；缺头请求返回 native_only。

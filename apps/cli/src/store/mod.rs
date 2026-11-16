@@ -15,9 +15,30 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::error::{Error, Result};
 use crate::runtime::run::{
-    self, ActionType, Run, RunInboxRecord, RunState, RunStep, StepState, UncertainResolution,
+    self, ActionType, PendingExec, Run, RunInboxRecord, RunState, RunStep, StepState,
+    UncertainResolution,
 };
 use crate::runtime::task::{EventKind, Task, TaskEvent, TaskState};
+
+/// `can_resume_run` 与 `run_inbox` 共用的安全续跑判定（别名固定为 `r`）。
+///
+/// 已确认完成的外部写不再永久 blocking：只要有幂等结果或人工 `confirmed_applied`
+/// 留痕，就允许从后续中断继续；`uncertain` 与未决审批始终阻断。
+const RUN_RESUME_SAFE_SQL: &str = "
+    NOT EXISTS (SELECT 1 FROM run_steps u WHERE u.run_id=r.id AND u.status='uncertain')
+    AND NOT EXISTS (SELECT 1 FROM approvals a WHERE a.task_id=r.task_id AND a.status='pending')
+    AND NOT EXISTS (
+        SELECT 1 FROM run_steps x
+        WHERE x.run_id=r.id AND x.status='completed'
+          AND x.action_type NOT IN ('read_only','idempotent_write')
+          AND COALESCE(x.resolution,'') <> 'confirmed_applied'
+          AND NOT EXISTS (SELECT 1 FROM idempotency i WHERE i.key=x.idempotency_key)
+    )
+    AND CASE WHEN r.current_step_id IS NULL THEN 1
+         ELSE EXISTS(SELECT 1 FROM run_steps c WHERE c.id=r.current_step_id
+             AND c.action_type IN ('read_only','idempotent_write')
+             AND c.status IN ('prepared','dispatched','failed')) END
+";
 
 /// 迁移脚本：**版本号 = 数组位置（索引 + 1）**，不是注释里写的数字。
 /// **只追加，不改历史**：新迁移只能 push 到数组**末尾**；插到中间会让已越过该
@@ -2717,18 +2738,10 @@ impl Store {
     }
 
     pub fn can_resume_run(&self, run_id: &str) -> Result<bool> {
-        self.with(|conn| Ok(conn.query_row(
-            "SELECT NOT EXISTS(SELECT 1 FROM run_steps u WHERE u.run_id=r.id AND u.status='uncertain')
-                    AND NOT EXISTS(SELECT 1 FROM approvals a WHERE a.task_id=r.task_id AND a.status='pending')
-                    AND NOT EXISTS(SELECT 1 FROM run_steps x WHERE x.run_id=r.id AND x.status='completed'
-                        AND x.action_type NOT IN ('read_only','idempotent_write'))
-                    AND CASE WHEN r.current_step_id IS NULL THEN 1
-                         ELSE EXISTS(SELECT 1 FROM run_steps c WHERE c.id=r.current_step_id
-                             AND c.action_type IN ('read_only','idempotent_write')
-                             AND c.status IN ('prepared','dispatched','failed')) END
-             FROM runs r WHERE r.id=?1",
-            params![run_id], |r| Ok(r.get::<_, i64>(0)? != 0),
-        )?))
+        let sql = format!("SELECT ({RUN_RESUME_SAFE_SQL}) FROM runs r WHERE r.id=?1");
+        self.with(|conn| {
+            Ok(conn.query_row(&sql, params![run_id], |r| Ok(r.get::<_, i64>(0)? != 0))?)
+        })
     }
 
     pub fn resolve_uncertain_step(
@@ -2748,13 +2761,35 @@ impl Store {
                 UncertainResolution::ConfirmedApplied => ("completed", "confirmed_applied"),
                 UncertainResolution::ConfirmedNotApplied => ("failed", "confirmed_not_applied"),
             };
-            tx.execute("UPDATE run_steps SET status=?2,updated_at=?3 WHERE id=?1", params![step_id, step_state, now])?;
+            tx.execute(
+                "UPDATE run_steps SET status=?2,resolution=?3,resolved_at=?4,updated_at=?4 WHERE id=?1",
+                params![step_id, step_state, resolution_text, now],
+            )?;
             tx.execute(
                 "UPDATE runs SET current_step_id=NULL,
                         checkpoint_step_id=CASE WHEN ?2='completed' THEN ?3 ELSE checkpoint_step_id END,
                         updated_at=?4 WHERE id=?1 AND current_step_id=?3",
                 params![run_id, step_state, step_id, now],
             )?;
+            // 对账完成后 Run 回到 failed（不是 waiting_user），让人工 resume
+            // 成为唯一继续入口；can_resume_run / task.inbox 同读这组事实。
+            let still_waiting: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM run_steps WHERE run_id=?1 AND status='uncertain')
+                    OR EXISTS(SELECT 1 FROM approvals WHERE task_id=?2 AND status='pending')",
+                params![run_id, task_id], |r| Ok(r.get::<_, i64>(0)? != 0),
+            )?;
+            if !still_waiting {
+                let status: String = tx.query_row(
+                    "SELECT status FROM runs WHERE id=?1", params![run_id],
+                    |r| r.get(0),
+                )?;
+                if RunState::parse(&status)?.can_transition_to(RunState::Failed) {
+                    tx.execute(
+                        "UPDATE runs SET status='failed',updated_at=?2 WHERE id=?1",
+                        params![run_id, now],
+                    )?;
+                }
+            }
             insert_event_on_tx(&tx, &task_id, &EventKind::RunStepResolved {
                 run_id: run::short_id(&run_id), task_id: run::short_id(&task_id),
                 step_id: run::short_id(step_id), resolution: resolution_text.into(),
@@ -2806,42 +2841,42 @@ impl Store {
     /// Narrow, safe todo projection for the UI; never returns task text, parameters, errors, or results.
     pub fn run_inbox(&self, limit: usize) -> Result<Vec<RunInboxRecord>> {
         self.with(|conn| {
-            let mut stmt = conn.prepare(
-                "SELECT r.id,r.task_id,r.current_step_id,COALESCE(s.action,
-                    (SELECT p.tool FROM pending_exec p WHERE p.task_id=r.task_id ORDER BY p.created_at DESC LIMIT 1),''),
-                    EXISTS(SELECT 1 FROM run_steps u WHERE u.run_id=r.id AND u.status='uncertain'),
-                    EXISTS(SELECT 1 FROM approvals a WHERE a.task_id=r.task_id AND a.status='pending'),
-                    NOT EXISTS(SELECT 1 FROM run_steps x WHERE x.run_id=r.id AND x.status='completed'
-                        AND x.action_type NOT IN ('read_only','idempotent_write'))
-                    AND CASE WHEN r.current_step_id IS NULL THEN 1
-                         ELSE EXISTS(SELECT 1 FROM run_steps c WHERE c.id=r.current_step_id
-                             AND c.action_type IN ('read_only','idempotent_write')
-                             AND c.status IN ('prepared','dispatched','failed')) END,
-                    r.status,t.state,COALESCE(s.status,''),COALESCE(s.action_type,''),
-                    (SELECT COUNT(*) FROM runs r2 WHERE substr(r2.id,1,8)=substr(r.id,1,8)),
-                    (SELECT COUNT(*) FROM tasks t2 WHERE substr(t2.id,1,8)=substr(r.task_id,1,8))
-                 FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN run_steps s ON s.id=r.current_step_id
-                 WHERE r.status='waiting_user' OR (r.status='failed' AND t.state='interrupted')
-                 ORDER BY r.updated_at DESC LIMIT ?1",
-            )?;
+            let sql = format!(
+                    "SELECT r.id,r.task_id,r.current_step_id,COALESCE(s.action,
+                        (SELECT p.tool FROM pending_exec p WHERE p.task_id=r.task_id ORDER BY p.created_at DESC LIMIT 1),''),
+                        EXISTS(SELECT 1 FROM run_steps u WHERE u.run_id=r.id AND u.status='uncertain'),
+                        EXISTS(SELECT 1 FROM approvals a WHERE a.task_id=r.task_id AND a.status='pending'),
+                        EXISTS(SELECT 1 FROM pending_exec p2 WHERE p2.task_id=r.task_id),
+                        ({RUN_RESUME_SAFE_SQL}),
+                        r.status,t.state,COALESCE(s.status,''),COALESCE(s.action_type,''),
+                        (SELECT COUNT(*) FROM runs r2 WHERE substr(r2.id,1,8)=substr(r.id,1,8)),
+                        (SELECT COUNT(*) FROM tasks t2 WHERE substr(t2.id,1,8)=substr(r.task_id,1,8))
+                     FROM runs r JOIN tasks t ON t.id=r.task_id LEFT JOIN run_steps s ON s.id=r.current_step_id
+                     WHERE r.status='waiting_user' OR (r.status='failed' AND t.state='interrupted')
+                     ORDER BY r.updated_at DESC LIMIT ?1"
+            );
+            let mut stmt = conn.prepare(&sql)?;
             let rows = stmt.query_map(params![limit.min(200)], |r| Ok((
                 r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?,
                 r.get::<_, String>(3)?, r.get::<_, i64>(4)? != 0, r.get::<_, i64>(5)? != 0,
-                r.get::<_, i64>(6)? != 0, r.get::<_, String>(7)?, r.get::<_, String>(8)?,
-                r.get::<_, String>(9)?, r.get::<_, String>(10)?, r.get::<_, i64>(11)? == 1,
-                r.get::<_, i64>(12)? == 1,
+                r.get::<_, i64>(6)? != 0, r.get::<_, i64>(7)? != 0,
+                r.get::<_, String>(8)?, r.get::<_, String>(9)?,
+                r.get::<_, String>(10)?, r.get::<_, String>(11)?,
+                r.get::<_, i64>(12)? == 1, r.get::<_, i64>(13)? == 1,
             )))?.collect::<std::result::Result<Vec<_>, _>>()?;
             Ok(rows.into_iter().map(|(run_id, task_id, step_id, action, uncertain, approval_pending,
-                safe_step, run_state, task_state, step_status, step_action_type, run_id_unique, task_id_unique)| {
-                let can_resume = run_state == "failed" && task_state == "interrupted" && !uncertain && !approval_pending
+                execution_pending, safe_step, run_state, task_state, step_status, step_action_type,
+                run_id_unique, task_id_unique)| {
+                let can_resume = run_state == "failed" && task_state == "interrupted"
                     && safe_step && run_id_unique && task_id_unique;
                 let required_action = if can_resume {
                     "resume"
-                } else if approval_pending {
-                    "approval"
                 } else if uncertain || (step_status == "dispatched"
                     && !matches!(step_action_type.as_str(), "read_only" | "idempotent_write")) {
                     "reconcile"
+                } else if approval_pending || execution_pending {
+                    // 已批准但副作用尚未派发：再次批准/执行是明确的人工动作，不会自动重放。
+                    "approval"
                 } else {
                     "review"
                 };
@@ -2934,6 +2969,86 @@ impl Store {
                     Ok(Some((task, tool, resource, v)))
                 }
             }
+        })
+    }
+
+    /// 只读查看待执行请求，并带上它对应的 durable 步骤状态。
+    ///
+    /// 执行前**不删行**：步骤状态才是「副作用是否已派发」的权威证据。
+    /// 崩溃后没有步骤 = 尚未派发，可以继续；已有 `dispatched` / `uncertain`
+    /// 步骤 = 结果未知，绝不重放。
+    pub fn pending_exec_for_approval(&self, approval_id: &str) -> Result<Option<PendingExec>> {
+        let row: Option<(String, String, String, String)> = self.with(|conn| {
+            Ok(conn
+                .query_row(
+                    "SELECT task_id,tool,resource,params FROM pending_exec WHERE approval_id = ?1",
+                    params![approval_id],
+                    |r| {
+                        Ok((
+                            r.get::<_, String>(0)?,
+                            r.get::<_, String>(1)?,
+                            r.get::<_, String>(2)?,
+                            r.get::<_, String>(3)?,
+                        ))
+                    },
+                )
+                .optional()?)
+        })?;
+        let Some((task_id, tool, resource, params)) = row else {
+            return Ok(None);
+        };
+        let params: serde_json::Value = serde_json::from_str(&params)?;
+        let step_state = if let Some(run) = self.latest_run(&task_id)? {
+            let step_id = run::idempotency_key(&run.id, approval_id);
+            self.with(|conn| {
+                Ok(conn
+                    .query_row(
+                        "SELECT status FROM run_steps WHERE id=?1",
+                        params![step_id],
+                        |r| r.get::<_, String>(0),
+                    )
+                    .optional()?)
+            })?
+            .map(|s| StepState::parse(&s))
+            .transpose()?
+        } else {
+            None
+        };
+        Ok(Some(PendingExec {
+            task_id,
+            tool,
+            resource,
+            params,
+            step_state,
+        }))
+    }
+
+    pub fn get_run_step(&self, step_id: &str) -> Result<Option<RunStep>> {
+        self.with(|conn| {
+            Ok(conn
+                .query_row(
+                    "SELECT id,run_id,action,action_type,status,attempts,idempotency_key,params_hash,
+                        undo_available,undo_expires_at,created_at,updated_at
+                 FROM run_steps WHERE id=?1",
+                    params![step_id],
+                    run_step_from_row,
+                )
+                .optional()?)
+        })
+    }
+
+    /// 结果不明的步骤清单（人工对账入口用；只回内部完整 ID）。
+    pub fn list_uncertain_steps(&self) -> Result<Vec<RunStep>> {
+        self.with(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT id,run_id,action,action_type,status,attempts,idempotency_key,params_hash,
+                        undo_available,undo_expires_at,created_at,updated_at
+                 FROM run_steps WHERE status='uncertain' ORDER BY updated_at DESC",
+            )?;
+            let rows = stmt
+                .query_map([], run_step_from_row)?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows)
         })
     }
 

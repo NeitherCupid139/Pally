@@ -304,6 +304,7 @@ impl CollaborationService {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn create_assignment(
         &self,
         owner: &str,
@@ -356,7 +357,8 @@ impl CollaborationService {
             }
             if attachment_ids.iter().any(|id|!associated.contains(id)){return Err(stale_preview("预览附件与所选消息的关联已变化，请重新预览"));}
             let mut chain=Vec::<String>::new(); let mut parent_id=None;
-            if let Some(parent_raw)=parent {let row=tx.query_row("SELECT id,group_id,assignee_agent_id,status,delegation_chain_json FROM collab_assignments WHERE id=?1",[parent_raw],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?))).optional()?; let Some((pid,pg,pa,ps,raw))=row else{return Err(Error::store("上游 assignment 不存在"));}; if pg!=group_id||!matches!(ps.as_str(),"accepted"|"running"|"waiting_user"){return Err(Error::store("上游 assignment 当前不可委派"));} chain=serde_json::from_str(&raw).unwrap_or_default(); if !chain.contains(&pa){chain.push(pa);} if chain.len()>=8||chain.contains(&recipient.to_string()){return Err(Error::store("委派链超限或检测到循环委派"));} parent_id=Some(pid);}
+            if let Some(parent_raw)=parent {let row=tx.query_row("SELECT id,group_id,assignee_agent_id,status,delegation_chain_json FROM collab_assignments WHERE id=?1",[parent_raw],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,String>(4)?))).optional()?; let Some((pid,pg,pa,ps,raw))=row else{return Err(Error::store("上游 assignment 不存在"));}; if pg!=group_id||!matches!(ps.as_str(),"accepted"|"running"|"waiting_user"){return Err(Error::store("上游 assignment 当前不可委派"));} chain=serde_json::from_str(&raw).unwrap_or_default(); if !chain.contains(&pa){chain.push(pa);}
+                if chain.len()>=8||chain.contains(&recipient.to_string()){return Err(Error::store("委派链超限或检测到循环委派"));} parent_id=Some(pid);}
             let bundle_expiry=now+CONTEXT_TTL_MS;
             tx.execute("INSERT INTO collab_context_bundles(id,group_id,assignment_id,owner_user_id,allowed_actions_json,status,expires_at,created_at) VALUES(?1,?2,?3,?4,?5,'active',?6,?7)",params![bid,group_id,aid,owner,serde_json::to_string(&effective).unwrap_or_else(|_|"[]".into()),bundle_expiry,now])?;
             for (i,id) in message_ids.iter().enumerate(){tx.execute("INSERT INTO collab_context_items(bundle_id,item_type,item_id,ordinal) VALUES(?1,'message',?2,?3)",params![bid,id,i as i64])?;}
@@ -917,7 +919,7 @@ mod tests {
                 )?;
                 conn.execute(
                     "UPDATE collab_messages SET attachment_ids_json=?2 WHERE id=?1",
-                    params![message, serde_json::to_string(&[attachment.clone()]).unwrap()],
+                    params![message, serde_json::to_string(std::slice::from_ref(&attachment)).unwrap()],
                 )?;
                 Ok(())
             })
@@ -928,7 +930,7 @@ mod tests {
                 &group,
                 "agent-a",
                 &[message],
-                &[attachment.clone()],
+                std::slice::from_ref(&attachment),
                 &["read_context".into()],
             )
             .expect("preview attachment");

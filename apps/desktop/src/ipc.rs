@@ -530,7 +530,7 @@ pub fn request_with_timeout(
         .map_err(|e| format!("响应不是 JSON：{e}（前 200 字节：{:.200}）", payload.trim()))?;
     if v["status"] == "err" {
         if path.starts_with("/v1/collaboration/") {
-            return Err(format!("PALLY_COLLAB_API_ERROR:{}", v["error"].to_string()));
+            return Err(format!("PALLY_COLLAB_API_ERROR:{}", v["error"]));
         }
         return Err(v["error"]["message"]
             .as_str()
@@ -580,10 +580,7 @@ fn request_relay(
         serde_json::from_str(&text).map_err(|e| format!("Relay 响应不是 JSON：{e}"))?;
     if value["status"] == "err" {
         if path.starts_with("/v1/collaboration/") {
-            return Err(format!(
-                "PALLY_COLLAB_API_ERROR:{}",
-                value["error"].to_string()
-            ));
+            return Err(format!("PALLY_COLLAB_API_ERROR:{}", value["error"]));
         }
         return Err(value["error"]["message"]
             .as_str()

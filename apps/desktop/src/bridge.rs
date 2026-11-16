@@ -2068,7 +2068,7 @@ fn read_chat_stream(
         let mut gap = false;
         let mut terminal = false;
         let mut protocol_error = None;
-        let result = ipc::stream_sse(&ep, &path, false, |message| {
+        let result = ipc::stream_sse(ep, &path, false, |message| {
             if message.event.as_deref() != Some("chat.stream.frame") {
                 protocol_error = Some("SSE event 名与冻结契约不符".to_string());
                 return false;

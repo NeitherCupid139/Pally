@@ -459,7 +459,13 @@ base 的构建产物入口），或在后台启动本地 dev server（显式 `12
 6. 仍走幂等查重、`tool_started` / `tool_finished` 审计；但**跳过策略闸门**（已经人工批准），也**不套**「结果未知」守卫。
 7. 执行结果不回写审批状态；审批本身在决定时已封存。
 
-终端路径 `pally approval grant` 与 IPC `POST /v1/approval/decide` 都走 `Runtime::approve_and_resume` → `execute_pending_approval`：先摘除 `pending_exec`（至多一次，崩溃不重放未知副作用），再调用 `execute_approved`；执行成功后把工具结果写回 session 并回灌给模型，通过 `continue_task` 续跑原任务（下一步再触发审批会重新停在 `waiting_approval`）。过期或已拒绝的审批不恢复任务，只作废待执行请求。
+终端路径 `pally approval grant` 与 IPC `POST /v1/approval/decide` 都走 `Runtime::approve_and_resume` → `execute_pending_approval`。`pending_exec` 在执行前**不摘除**：先按 `approval_id` 查同名 durable 步骤，状态是崩溃分界的唯一依据。
+
+- 没有步骤：副作用尚未派发。任务若处于 `interrupted`，此时才转回 `running`，随后 `execute_approved` 先落 `dispatched` 步骤再真正调用工具。
+- `completed` / `failed` + 已知结果：只幂等清理 `pending_exec`，不再派发；重复批准不会制造无执行体的 `running`。
+- `dispatched` / `uncertain`：副作用结果未知，**绝不重放**；审批不恢复任务，只留 `task.inbox.required_action = reconcile`，由 `pally task reconcile <step> [--applied]` 人工对账。
+
+执行成功后把工具结果写回 session 并回灌给模型，通过 `continue_task` 续跑原任务（下一步再触发审批会重新停在 `waiting_approval`）。过期或已拒绝的审批不恢复任务，只作废待执行请求。
 
 ### 7.5 设计口径与实现落点
 
@@ -534,8 +540,8 @@ base 的构建产物入口），或在后台启动本地 dev server（显式 `12
 
 1. SQLite 打开后跑迁移：`PRAGMA user_version` 记录版本，`MIGRATIONS` 数组**只追加、不改历史**（新增迁移只能 push 到数组末尾）。
 2. 过期审批先清理（§4.4）。
-3. 只把 `running` 转 `interrupted`；`waiting_approval` 保留。
-4. 不自动调用 `run_task`，不自动重放任何副作用。
+3. 仍处于 `running` 的任务转 `interrupted`；`waiting_approval` 保留。Run/Step 同时核对：`dispatched` 步骤有幂等结果即提交，读与明确幂等写回到 `prepared`，其余写转 `uncertain`，Run 进入 `waiting_user`。
+4. 不自动调用 `run_task`，不自动重放任何副作用；`pally task resume` 只接受满足安全条件的 `interrupted` 任务。
 
 ### 9.3 Session 的落盘与恢复
 
@@ -554,7 +560,9 @@ base 的构建产物入口），或在后台启动本地 dev server（显式 `12
 - `engine::run`（`run_task` 路径）每次都用新的 `pally-<uuid>` 作为 `AgentBuilder` 的 session id；**崩溃重跑不会注入历史**，仍是「同一 prompt 重来」。
 - 对话续跑走独立路径：`task.chat` / `task.continue` → `Runtime::continue_task` → `engine::run_continue`，读取 `Sessions::read_transcript`（user / assistant 文本）后与新消息一起作为初始 transcript 注入（不新增状态转移边，任务保持非终态并复用同一行）。
 - 重跑时副作用不会重复：所有工具调用都经 `Executor`，幂等键按步序区分（§7.3、§8）。
+- 安全续跑不再因「已完成过非幂等写」永久拒绝：已确认结果（幂等记录或人工 `confirmed_applied`）是完成证据，`uncertain` 与未决审批才是硬阻断。`can_resume_run` 与 `task.inbox` 共用同一判定。
 - `pally task resume` 只做 `interrupted → running` 的状态转移，不会自己启动执行；CLI 没有把已存在任务重新送入 `run_task` 的子命令。
+- 审批执行前崩溃：批准决定已封存，但 durable 步骤决定后续动作。已派发/结果不明的步骤由 `pally task reconcile <step> [--applied]` 对账；`--applied` 留 `confirmed_applied` 证据（不伪造工具输出），不带则按未生效记失败。对账后 Run 回到 `failed`，人工 `resume` 才继续。
 
 ### 9.5 对话任务的分组、命名与清除
 
