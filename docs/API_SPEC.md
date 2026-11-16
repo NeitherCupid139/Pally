@@ -172,7 +172,7 @@ sequenceDiagram
 | `model.profiles` | `GET /v1/model/profiles` | 全局默认 + 各助理可指派的模型 Profile 清单：`{ default: { provider, id, base_url }, profiles: [{ id, provider, model, base_url, label, context_window, created_at }] }`；`context_window` 是导入时从来源配置迁来的真实窗口（未知 = `null`）；**均不含密钥**（Key 在 Keychain 具名条目）。需鉴权、不强制原生专用（读的是自己实例的建档，非他人配置）。指派不落本端点——壳侧 Bot 存 profile id，任务创建时经 `task.create` / `task.run` / `task.chat` 的 `model_profile` 字段钉扎到任务行；续跑沿用，改指派只影响之后的对话 |
 | `soul` | `GET /v1/soul?bot=<id>`、`POST /v1/soul/set` | 助理 Soul 人格底稿（P1.26）：读回 `{ bot, content: string \| null }`；`set` 全文覆盖、空串清空。需鉴权、不强制原生专用。模型的自我追加走任务内 `soul_note` 工具，不经本端点；run 时按任务标题前缀注入「## 你的 Soul」段（详见 §6.3.7a-2） |
 | `audit.*` | `GET /v1/audit/list` | 只读，按任务内 `seq` 升序 |
-| `sync.*` | `GET /v1/sync/events`（返回 `after` / `next_position` / 每事件 `position`）、`GET /v1/sync/latest`（最新 `event_id`，**探测用**）、`POST /v1/sync/ack`（ack 的是**全局 `position`**，兼容旧字段名 `seq`） | 游标是全局位置而非任务内 `seq`；`latest` 用于「没变就不重拉」的轻量探测（`events?limit=1` 给的是最旧一条） |
+| `sync.*` | `GET /v1/sync/events`（返回 `after` / `next_position` / 每事件 `position`）、`GET /v1/sync/latest`（最新 `event_id`，**探测用**）、`GET /v1/sync/terminal/stream`（任务终态 SSE 推流）、`POST /v1/sync/ack`（ack 的是**全局 `position`**，兼容旧字段名 `seq`） | 游标是全局位置而非任务内 `seq`；`latest` 用于「没变就不重拉」的轻量探测（`events?limit=1` 给的是最旧一条）；终态推流只是 `state_changed` 落库点的即时旁路，不另写库 |
 | `suggest.*` | `GET /v1/suggest/list`、`POST /v1/suggest/decide` | 主动服务；`decide` 原生专用（`accept` 只建任务，R2+ 照常停审批闸门） |
 | `notifications.*` | `GET /v1/notifications/pending`、`POST /v1/notifications/ack` | 桌面待投递通知（原生专用）。免打扰 / 频率上限在 CLI 落库时判定；`ack` 只表示宿主已弹通知，重复幂等。 |
 | `federation.*` | `POST /v1/federation/send`（投递到对端隧道，未送达入待发队列）、`POST /v1/federation/deliver`（对端 agent 收信：验投递证明 → 解密 → 白名单校验 → 落箱）、`GET /v1/federation/inbox`、`POST /v1/federation/mark-read`（只标已读不删数据）、`GET /v1/federation/peers`（对端 + 有效规则）、`GET /v1/federation/rules`（权限中心最小规则视图）、`POST /v1/federation/rule/revoke`、`POST /v1/federation/share`（多接收方逐字段授权判定 + 尝试投递） | `send` / `mark-read` / `share` / `rules` / `rule/revoke` 原生专用；`deliver` **不走 IPC token**——用发送方联邦私钥签的投递证明（Attestation），接收方以已登记公钥验签 |
@@ -649,6 +649,8 @@ CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息�
 - `after` 缺省即「断线重连不丢」的服务端保障（`NFR-REL-1`）：客户端不需要自己记游标。
 
 `GET /v1/sync/latest`（需鉴权）——响应 `{ "event_id": "<最新一条>", "chat_seq": <对话 feed 最新 seq> }`，无事件时 `event_id` 为 `null`。用于「没变就不重拉」的轻量探测（`events?limit=1` 是升序偏移分页，返回最旧一条）。`chat_seq` 与事件流是两个独立的量（对话消息不写 `task_events`，ADR-0040），客户端把两者拼成复合游标比对。
+
+`GET /v1/sync/terminal/stream`（需鉴权）——任务终态的本地 SSE 推流。CLI 在 `Store::transition` 把 `state_changed` 写入 `task_events` 的**同一事务点**广播终态，流里即时发 `event: task.terminal`，`data` 为 `{ "task_id": "...", "state": "succeeded" }`（`state` ∈ `succeeded` / `failed` / `cancelled` / `timed_out` / `rejected`）。只带 id 与状态，不带标题 / 正文 / 密钥；事件本体仍只在 `task_events` 里。广播队列落后时发 `event: task.terminal.resync`（`data: {}`），客户端据此重拉快照对齐。桌面壳持有长连接转给 UI 模块，用于任务完成时即时收掉「处理中」气泡，不等快照轮询。
 
 `POST /v1/sync/ack`（需鉴权）——请求 `{ "schema_version": 1, "position": 14 }`（兼容旧字段名 `seq`）。响应 `{ "client_id": "owner", "position": 14 }`。
 

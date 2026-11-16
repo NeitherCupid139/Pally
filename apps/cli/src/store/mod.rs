@@ -1390,10 +1390,19 @@ pub struct UsageSummary {
     pub cost_usd: f64,
 }
 
+/// 任务终态通知：与 `task_events` 的 `state_changed` 同一事务点发出，
+/// 只给本地桥做即时 UI 收尾（不写库、不落正文）。
+#[derive(Debug, Clone)]
+pub struct TerminalNotice {
+    pub task_id: String,
+    pub state: &'static str,
+}
+
 /// 存储句柄。内部单连接 + 互斥锁（单进程运行时，够用且事务边界清晰）。
 #[derive(Clone)]
 pub struct Store {
     conn: Arc<Mutex<Connection>>,
+    terminal_tx: tokio::sync::broadcast::Sender<TerminalNotice>,
 }
 
 fn enum_row_error(message: String) -> rusqlite::Error {
@@ -1458,8 +1467,10 @@ impl Store {
         conn.pragma_update(None, "cache_size", -64000)?;
         conn.pragma_update(None, "temp_store", "MEMORY")?;
         conn.pragma_update(None, "mmap_size", 268435456)?;
+        let (terminal_tx, _) = tokio::sync::broadcast::channel(64);
         let store = Self {
             conn: Arc::new(Mutex::new(conn)),
+            terminal_tx,
         };
         store.migrate()?;
         Ok(store)
@@ -1468,8 +1479,10 @@ impl Store {
     /// 内存库（`pally policy test` / 一次性运行用）。
     pub fn in_memory() -> Result<Self> {
         let conn = Connection::open_in_memory()?;
+        let (terminal_tx, _) = tokio::sync::broadcast::channel(64);
         let store = Self {
             conn: Arc::new(Mutex::new(conn)),
+            terminal_tx,
         };
         store.migrate()?;
         Ok(store)
@@ -1844,7 +1857,20 @@ impl Store {
         })?;
         task.state = state;
         task.updated_at = now;
+        // 终态一落库就通知本地桥：UI 不必等下一轮快照才知道「活干完了」。
+        // 订阅者只有宿主桥；无订阅或落后太多都不影响任务本体。
+        if state.is_terminal() {
+            let _ = self.terminal_tx.send(TerminalNotice {
+                task_id: task_id.to_string(),
+                state: state.as_str(),
+            });
+        }
         Ok(task)
+    }
+
+    /// 本地桥订阅任务终态（SSE 推流用）。
+    pub fn subscribe_terminal(&self) -> tokio::sync::broadcast::Receiver<TerminalNotice> {
+        self.terminal_tx.subscribe()
     }
 
     pub fn set_error(&self, task_id: &str, err: Option<&str>) -> Result<()> {

@@ -53,6 +53,7 @@ pub fn register(components: &nsh_platform_macos::Components) {
             let login_gen = Arc::new(AtomicU64::new(0));
             let login_url = Arc::new(std::sync::Mutex::new(None::<String>));
             spawn_poll(ctx.clone(), Arc::clone(&stop));
+            spawn_terminal_push(ctx.clone(), Arc::clone(&stop));
             spawn_collaboration_poll(ctx.clone(), Arc::clone(&stop));
             spawn_browser_poll(ctx.clone(), Arc::clone(&stop));
             spawn_location_poll(Arc::clone(&stop));
@@ -1519,11 +1520,13 @@ fn spawn_collaboration_poll(ctx: ComponentContext, stop: Arc<AtomicBool>) {
 
 // ---------- 轮询 ----------
 
-/// CLI 轮询的节奏：有数据 2s；CLI 不在时指数退避到 10s 封顶
-/// （`pally serve` 没跑的机器上，轮询从常态开销降为每 10s 一次文件
-/// 读取 + 一次失败的 connect）。
-const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(2);
+/// CLI 轮询的节奏：常态 1s（桌面端跟 CLI 的状态 / 操作保持跟手，别慢半拍）；
+/// CLI 不在时退避到 10s 封顶，但**发现 ipc.json 变化（CLI 重启 / 恢复）立即探**——
+/// 不等这一次退避睡满，恢复后界面不滞后的那几秒。
+const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
 const POLL_BACKOFF_MAX: std::time::Duration = std::time::Duration::from_secs(10);
+/// 退避期间检查发现文件是否变化的间隔（CLI 重写 ipc.json 后最多这么久就重探）。
+const RECOVER_PROBE: std::time::Duration = std::time::Duration::from_millis(250);
 
 fn spawn_poll(ctx: ComponentContext, stop: Arc<AtomicBool>) {
     std::thread::spawn(move || {
@@ -1560,13 +1563,67 @@ fn spawn_poll(ctx: ComponentContext, stop: Arc<AtomicBool>) {
                 }
             }
 
-            // 失败或成功都按当前节奏睡；退避只作用于 CLI 缺席的空转。
-            let interval = if backoff == 0 {
-                POLL_INTERVAL
-            } else {
-                POLL_BACKOFF_MAX
+            // 常态按 1s 睡；退避期间按 250ms 分段睡，发现 ipc.json 的 mtime
+            // 变了（CLI 刚重启 / 恢复，写了新发现文件）立刻跳出去重探。
+            if backoff == 0 {
+                std::thread::sleep(POLL_INTERVAL);
+                continue;
+            }
+            let seen = mtime_of_ipc_json();
+            let mut slept = std::time::Duration::ZERO;
+            while slept < POLL_BACKOFF_MAX {
+                if stop.load(Ordering::Relaxed) {
+                    break;
+                }
+                if mtime_of_ipc_json() != seen {
+                    break; // CLI 回来了：不等退避睡满，马上重探。
+                }
+                std::thread::sleep(RECOVER_PROBE);
+                slept += RECOVER_PROBE;
+            }
+        }
+    });
+}
+
+// ---------- 任务终态推送 ----------
+
+/// 任务终态推送：CLI 在 `state_changed` 落库的同一点经 SSE 发 `task.terminal`，
+/// 桥直接转给模块，不排队等快照轮询——会话尾部的「处理中」气泡即时收掉。
+const TERMINAL_RECONNECT: std::time::Duration = std::time::Duration::from_millis(500);
+
+fn spawn_terminal_push(ctx: ComponentContext, stop: Arc<AtomicBool>) {
+    std::thread::spawn(move || {
+        let mut backoff = TERMINAL_RECONNECT;
+        while !stop.load(Ordering::Relaxed) {
+            let ep = match ipc::Endpoint::discover() {
+                Ok(ep) => ep,
+                Err(_) => {
+                    std::thread::sleep(backoff);
+                    backoff = (backoff * 2).min(std::time::Duration::from_secs(5));
+                    continue;
+                }
             };
-            std::thread::sleep(interval);
+            let emit_ctx = ctx.clone();
+            let emit_stop = Arc::clone(&stop);
+            let result = ipc::stream_sse(&ep, "/v1/sync/terminal/stream", false, |message| {
+                if emit_stop.load(Ordering::Relaxed) {
+                    return false;
+                }
+                match message.event.as_deref() {
+                    Some("task.terminal") | Some("task.terminal.resync") => {
+                        let name = message.event.as_deref().unwrap_or("task.terminal");
+                        emit_ctx.emit(name, serde_json::Value::String(message.data.clone()));
+                    }
+                    _ => {}
+                }
+                true
+            });
+            backoff = if result.is_ok() {
+                TERMINAL_RECONNECT
+            } else {
+                (backoff * 2).min(std::time::Duration::from_secs(5))
+            };
+            std::thread::sleep(backoff);
         }
     });
 }
@@ -1574,7 +1631,7 @@ fn spawn_poll(ctx: ComponentContext, stop: Arc<AtomicBool>) {
 // ---------- 浏览器观察面（ADR-0027）----------
 
 /// 浏览器会话的轮询节奏：有会话 1s（面板画面 / 画中画的换图依据），
-/// 空转（未装 agent-browser / 没开会话）降到 3s。快照线程的 2s 节奏
+/// 空转（未装 agent-browser / 没开会话）降到 3s。快照线程的节奏
 /// 不动——这条是独立的轻线程，只拉一个小 JSON。
 const BROWSER_POLL: std::time::Duration = std::time::Duration::from_secs(1);
 const BROWSER_POLL_IDLE: std::time::Duration = std::time::Duration::from_secs(3);

@@ -272,6 +272,7 @@ impl Server {
             .route("/v1/audit/list", get(audit_list))
             .route("/v1/sync/events", get(sync_events))
             .route("/v1/sync/latest", get(sync_latest))
+            .route("/v1/sync/terminal/stream", get(terminal_stream_handler))
             .route("/v1/sync/ack", post(sync_ack))
             .route("/v1/suggest/list", get(suggest_list))
             .route("/v1/suggest/decide", post(suggest_decide))
@@ -2629,6 +2630,40 @@ async fn sync_latest(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResul
     .await
     .unwrap_or(0);
     api_ok(serde_json::json!({ "event_id": id, "chat_seq": chat_seq }))
+}
+
+/// `GET /v1/sync/terminal/stream` —— 任务终态的本地 SSE 推流。
+///
+/// 只推 `task.terminal`（task_id + state），不等快照轮询：宿主桥收到即可把
+/// 会话尾部的「处理中」气泡收掉。事件本身已在 `task_events` 里，这里只是
+/// 同一事务点的即时旁路，不重复落库、不带正文。
+/// 广播队列落后时发 `task.terminal.resync`，桥据此重拉快照对齐。
+async fn terminal_stream_handler(
+    _auth: Authed,
+    State(st): State<Arc<ApiState>>,
+) -> Result<Sse<impl futures::Stream<Item = Result<SseEvent, Infallible>>>, ApiErr> {
+    let rx = st.runtime.store.subscribe_terminal();
+    let stream = futures::stream::unfold(rx, |mut rx| async move {
+        match rx.recv().await {
+            Ok(notice) => {
+                let data = serde_json::json!({
+                    "task_id": notice.task_id,
+                    "state": notice.state,
+                });
+                let event = SseEvent::default()
+                    .event("task.terminal")
+                    .id(format!("{}:{}", notice.task_id, notice.state))
+                    .data(data.to_string());
+                Some((Ok(event), rx))
+            }
+            Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                let event = SseEvent::default().event("task.terminal.resync").data("{}");
+                Some((Ok(event), rx))
+            }
+            Err(tokio::sync::broadcast::error::RecvError::Closed) => None,
+        }
+    });
+    Ok(Sse::new(stream).keep_alive(KeepAlive::default()))
 }
 
 async fn sync_events(

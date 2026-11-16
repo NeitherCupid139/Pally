@@ -10,7 +10,7 @@
 //   余高风险界面仍由**宿主原生组件**渲染。风险与放行始终在 `pally` CLI。
 // - 类型来自 apps/cli 导出的 Typed Client API（`src/api.ts`），不得手写。
 
-import { computed, effect, setColorScheme, signal, View, type JSX } from "nsh"
+import { computed, effect, setColorScheme, signal, untracked, View, type JSX } from "nsh"
 import { currentWindow, isAvailable as desktopShell } from "nsh/desktop"
 import { Modal } from "../components/src/kit/kit-overlays"
 import { ComponentsCapabilityView } from "../components/src/native"
@@ -35,6 +35,8 @@ import {
   liveConnectors,
   liveApprovals,
   liveAsks,
+  taskTerminal,
+  taskTerminalResync,
   liveTasks,
   liveTaskInbox,
   resumeTask,
@@ -439,6 +441,46 @@ export function App(): JSX.Element {
    *  的那条助手消息（回执里给），三点气泡靠它判断「已经开始吐字了」。纯对话回合不建
    *  任务（owner 是伪任务 `chat:<bot>`），所以气泡不能挂在 `typing`（有 CLI 任务）上。 */
   const replyingTurns = new Map<string, { botId: string; messageId: string | null }>()
+  /** 兜底计时：正常回合由 complete / error 帧收尾；终端帧丢了（SSE 断在最后一段、
+   *  CLI 中途重启）时不能让回合永远挂在 chatReplying 上——任务早完成、也没新回复，
+   *  三点气泡却一直转。每收到一帧就续期，15s 无帧即收。CLI 首字等待上限 8s、
+   *  桌面读流超时 10s，正常回合远早于此。 */
+  const replyWatchTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  const clearReplyWatch = (token: string) => {
+    const timer = replyWatchTimers.get(token)
+    if (timer) clearTimeout(timer)
+    replyWatchTimers.delete(token)
+  }
+  const armReplyWatch = (token: string) => {
+    clearReplyWatch(token)
+    replyWatchTimers.set(token, setTimeout(() => {
+      replyWatchTimers.delete(token)
+      if (!replyingTurns.has(token)) return
+      replyingTurns.delete(token)
+      syncChatReplying()
+    }, 15_000))
+  }
+  /** 某助理的最后一条活动任务刚翻成终态：这一刻起不该再显示「思考中」。
+   *  把该助理还没落字的前台回合立刻收掉，不等 SSE 终端帧——它可能比任务终态
+   *  晚到，甚至根本不来（任务完成了、没有新回复，三点气泡却还挂着）。已落字
+   *  的回合不碰：正文一出现气泡本就让位，complete 帧随后正式收尾。 */
+  const sweepFinishedReplies = (botId: string) => {
+    let changed = false
+    const allBots = untracked(bots)
+    for (const [token, turn] of Array.from(replyingTurns.entries())) {
+      if (turn.botId !== botId) continue
+      const id = turn.messageId
+      const hasText = !!id && allBots.some((b) =>
+        b.id === botId &&
+        b.messages.some((m) => m.id === id && m.kind === "bot" && m.text.trim() !== ""),
+      )
+      if (hasText) continue
+      replyingTurns.delete(token)
+      clearReplyWatch(token)
+      changed = true
+    }
+    if (changed) syncChatReplying()
+  }
   /** botId → 正在回复 / botId → 该助理各回合落字的助手消息 id（还没吐字 = 空数组）。 */
   const chatReplying = signal<Record<string, boolean>>({})
   const chatReplyingMessages = signal<Record<string, string[]>>({})
@@ -454,9 +496,11 @@ export function App(): JSX.Element {
   }
   const beginReplying = (token: string, botId: string, messageId: string | null = null) => {
     replyingTurns.set(token, { botId, messageId })
+    armReplyWatch(token)
     syncChatReplying()
   }
   const endReplying = (token: string) => {
+    clearReplyWatch(token)
     if (!replyingTurns.delete(token)) return
     syncChatReplying()
   }
@@ -480,11 +524,14 @@ export function App(): JSX.Element {
     if (!turn) return
     replyingTurns.delete(from)
     replyingTurns.set(to, { botId: turn.botId, messageId })
+    clearReplyWatch(from)
+    armReplyWatch(to)
     syncChatReplying()
   }
   // 掉线后帧不会再来了：把在跑的回合标干净，别让三点气泡挂在屏幕上。
   effect(() => {
     if (bridgeStatus() === "online" || replyingTurns.size === 0) return
+    for (const token of Array.from(replyingTurns.keys())) clearReplyWatch(token)
     replyingTurns.clear()
     syncChatReplying()
   })
@@ -713,6 +760,8 @@ export function App(): JSX.Element {
       const binding = streamBindings.get(frame.streamId)
       const receipt = binding?.receipt
       if (!receipt || !binding || processingStreamFrames.has(frameKey)) continue
+      // 每来一帧就续期：长回复的段落间隔不该被兜底计时误判成「回合已死」。
+      if (replyingTurns.has(frame.streamId)) armReplyWatch(frame.streamId)
       if (!streamFrameMatchesReceipt(frame, receipt)) {
         reportA2UIProtocolError({ ...frame, botId: receipt.botId, taskId: receipt.taskId, sessionId: receipt.sessionId, sourceMessageId: receipt.sourceMessageId, streamId: receipt.streamId }, "聊天帧与启动回执身份不匹配")
         acknowledgeChatStreamFrame(frame)
@@ -980,7 +1029,25 @@ export function App(): JSX.Element {
     }
     if (typingChanged) {
       typing.set(map)
+      // 任务刚收尾（running / queued → 终态或等审批）的助理：气泡没有理由再挂。
+      for (const botId of Object.keys(prevTyping)) {
+        if (!map[botId]) sweepFinishedReplies(botId)
+      }
     }
+  })
+
+  // CLI 在任务终态落库的同一点推来通知：不等下一轮快照，立刻收掉该助理
+  // 尚未落字的前台回合（会话尾部「处理中」气泡的唯一残留来源）。
+  effect(() => {
+    const notice = taskTerminal()
+    if (!notice) return
+    const task = liveTasks().find((t) => t.id === notice.taskId)
+    const botId = parseCliTaskTitle(task?.title ?? "").botId
+    if (botId) sweepFinishedReplies(botId)
+  })
+  effect(() => {
+    taskTerminalResync()
+    for (const b of bots()) sweepFinishedReplies(b.id)
   })
 
   const select = (id: string) => {

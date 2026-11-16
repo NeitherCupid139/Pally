@@ -948,6 +948,27 @@ export function sendA2UIRendererEvent(args: {
   bridgeCommand("a2ui.renderer.event", { ...args, event })
 }
 
+export const taskTerminal = signal<{ taskId: string; state: string; nonce: number } | null>(null)
+/** 广播队列落后时 CLI 发的重同步信号：桥据此把在跑的回合全扫一遍。 */
+export const taskTerminalResync = signal(0)
+let taskTerminalNonce = 0
+
+export function ingestTaskTerminal(data: string) {
+  let r: unknown
+  try { r = JSON.parse(data) } catch { return }
+  if (!isRecord(r) || typeof r.task_id !== "string" || typeof r.state !== "string") return
+  // CLI 已在同事务里落终态：本地先把快照里那行改掉，typing / 活动状态 / 气泡
+  // 同帧收敛，不等下一轮快照。下一帧真快照带来同一终态时 diff 相等，不回退。
+  liveTasks.update((tasks) =>
+    tasks.map((t) => (t.id === r.task_id ? { ...t, state: r.state as string, activity: null } : t)),
+  )
+  taskTerminal.set({ taskId: r.task_id, state: r.state, nonce: ++taskTerminalNonce })
+}
+
+export function ingestTaskTerminalResync() {
+  taskTerminalResync.update((n) => n + 1)
+}
+
 const PallyBridge = nativeComponent<
   { ref?: unknown },
   {
@@ -974,12 +995,14 @@ const PallyBridge = nativeComponent<
     "chat.stream.frame": string
     "chat.stream.started": string
     "chat.stream.start_failed": string
+    "task.terminal": string
+    "task.terminal.resync": string
     collaborationResult: string
     collaborationEvent: string
   }
 >("PallyBridge", {
   props: [],
-  events: ["snapshot", "heartbeat", "modelImports", "modelProfiles", "usageDaily", "soulResult", "browserSessions", "browserPipClosed", "modelImportDone", "taskDetail", "connectorResult", "accountResult", "sessionCleared", "taskResumeResult", "approvalDecision", "fedShareResult", "settingsResult", "billingResult", "teachResult", "chatMessages", "chat.stream.frame", "chat.stream.started", "chat.stream.start_failed", "collaborationResult", "collaborationEvent"],
+  events: ["snapshot", "heartbeat", "modelImports", "modelProfiles", "usageDaily", "soulResult", "browserSessions", "browserPipClosed", "modelImportDone", "taskDetail", "connectorResult", "accountResult", "sessionCleared", "taskResumeResult", "approvalDecision", "fedShareResult", "settingsResult", "billingResult", "teachResult", "chatMessages", "chat.stream.frame", "chat.stream.started", "chat.stream.start_failed", "task.terminal", "task.terminal.resync", "collaborationResult", "collaborationEvent"],
 })
 
 type BridgeRef = { command?: (name: string, args?: unknown) => void }
@@ -1565,6 +1588,12 @@ export function PallyBridgeView() {
     "onChat.stream.start_failed": (data: string) => {
       try { ingestChatStreamStartFailed(JSON.parse(data) as unknown) }
       catch { /* malformed failure is rejected */ }
+    },
+    "onTask.terminal": (data: string) => {
+      ingestTaskTerminal(data)
+    },
+    "onTask.terminal.resync": () => {
+      ingestTaskTerminalResync()
     },
     onCollaborationResult: (data: string) => {
       try {
