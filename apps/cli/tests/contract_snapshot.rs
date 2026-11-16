@@ -167,7 +167,7 @@ fn registered_public_routes_match_contract_skeleton() {
                     .split('?')
                     .next()
                     .unwrap_or(token)
-                    .trim_end_matches(|c| matches!(c, '`' | '"' | ')'));
+                    .trim_end_matches(['`', '"', ')']);
                 documented.insert((method.clone(), path.to_string()));
             }
         }

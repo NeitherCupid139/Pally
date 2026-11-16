@@ -4,6 +4,7 @@ use clap::Subcommand;
 
 use crate::config::Config;
 use crate::error::{self, Result};
+use crate::runtime::run::{self, UncertainResolution};
 use crate::runtime::Runtime;
 use crate::util::{short, truncate};
 
@@ -22,6 +23,14 @@ pub enum TaskCmd {
     /// 放弃 `interrupted` 任务
     Abandon {
         id: String,
+    },
+    /// 人工核对结果不明的 Run 步骤（task.inbox 的 `reconcile` 动作）。
+    /// 带 `--applied` 表示已确认外部副作用生效；不带表示确认未生效。
+    Reconcile {
+        /// 步骤 ID（`task.inbox` 的短 ID 或完整 ID）
+        step: String,
+        #[arg(long)]
+        applied: bool,
     },
     /// 清除某任务的对话 session（删 JSONL；任务行与审计不动）。
     /// 只允许终态任务；running / waiting_approval / interrupted 拒绝。
@@ -103,6 +112,36 @@ pub async fn run(cfg: Config, cmd: TaskCmd) -> Result<()> {
             let id = resolve_id(&rt, &id)?;
             let t = rt.abandon(&id)?;
             println!("任务 {} 已 {}", short(&t.id), t.state);
+            Ok(())
+        }
+        TaskCmd::Reconcile { step, applied } => {
+            let matches: Vec<_> = rt
+                .store
+                .list_uncertain_steps()?
+                .into_iter()
+                .filter(|s| s.id == step || run::short_id(&s.id) == step)
+                .collect();
+            if matches.len() != 1 {
+                return Err(error::Error::store(format!(
+                    "步骤 ID 不存在或不唯一：{step}"
+                )));
+            }
+            let resolution = if applied {
+                UncertainResolution::ConfirmedApplied
+            } else {
+                UncertainResolution::ConfirmedNotApplied
+            };
+            rt.store
+                .resolve_uncertain_step(&matches[0].id, resolution)?;
+            println!(
+                "步骤 {} 已对账：{}",
+                run::short_id(&matches[0].id),
+                if applied {
+                    "确认生效"
+                } else {
+                    "确认未生效"
+                }
+            );
             Ok(())
         }
         TaskCmd::ClearSession { id } => {

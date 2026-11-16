@@ -368,7 +368,7 @@ CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息�
 
 `GET /v1/task/graph?id=<task_id>`（需鉴权）——响应 `{ task_id, admissible: bool, parents: [...], children: [...] }`。
 
-`GET /v1/task/inbox`（需鉴权）——响应 `data = { items: TaskInboxItem[] }`，只列需人工动作的 durable Run（`waiting_user`）与可安全恢复的 interrupted Run。`TaskInboxItem` 含 `run_id`、`task_id`、可选 `step_id`（均为短 ID）、`title`、`status`、`can_resume`、`required_action`、`resolution_options`。`title` 由固定动作白名单生成，绝不取任务标题、prompt、收件人、参数或模型输出；接口不回原始请求、错误正文、执行结果或 checkpoint 内容。`can_resume=true` 仅用于唯一可定位、无待审批/不确定写操作且当前步骤可安全续跑的 interrupted Run；`required_action` 为 `resume` / `approval` / `reconcile` / `review`，只有 `reconcile` 提供 `confirmed_applied` / `confirmed_not_applied` 选项，且必须先对账，不会自动重发。
+`GET /v1/task/inbox`（需鉴权）——响应 `data = { items: TaskInboxItem[] }`，只列需人工动作的 durable Run（`waiting_user`）与可安全恢复的 interrupted Run。`TaskInboxItem` 含 `run_id`、`task_id`、可选 `step_id`（均为短 ID）、`title`、`status`、`can_resume`、`required_action`、`resolution_options`。`title` 由固定动作白名单生成，绝不取任务标题、prompt、收件人、参数或模型输出；接口不回原始请求、错误正文、执行结果或 checkpoint 内容。`can_resume=true` 仅用于唯一可定位、无待审批/不确定写操作且当前步骤可安全续跑的 interrupted Run；已确认完成的外部写（幂等结果或人工 `confirmed_applied`）不再是阻断条件。`required_action` 为 `resume` / `approval` / `reconcile` / `review`：已批准但尚未派发的待执行请求归 `approval`，结果不明的步骤归 `reconcile`，只有 `reconcile` 提供 `confirmed_applied` / `confirmed_not_applied` 选项，且必须先对账，不会自动重发。
 
 `TaskView` 字段：`id`、`title`、`state`、`needs_human`、`seq`、`created_at`、`updated_at`、`last_error`、`result`、`project`（v2 加法）、`activity`（v2 加法，仅 `task/list` 的活动态任务回填，见上）。
 `state` 取值集合（`apps/cli/src/api/server.rs::contract_skeleton`）：`queued` / `running` / `waiting_approval` / `succeeded` / `failed` / `cancelled` / `timed_out` / `rejected` / `interrupted`。

@@ -91,6 +91,7 @@ cp apps/cli/.env.example ~/.pally/.env   # 然后按需改值
 | `pally task show <id>` | 单个任务的状态 / 序号 / session / 错误 / 结果 |
 | `pally task resume <id>` | 把 `interrupted` 任务转回 `running`（**不自动重放副作用**） |
 | `pally task abandon <id>` | 把 `interrupted` 任务转 `cancelled` |
+| `pally task reconcile <step> [--applied]` | 人工核对结果不明的 Run 步骤（`task.inbox` 的 `reconcile` 动作）；`--applied` 表示确认副作用已生效，不带表示确认未生效 |
 | `pally task clear-session <id>` | 删除该任务的对话 session JSONL；**只允许终态任务**（任务行 / 审计 / 状态不动） |
 | `pally task dep <parent> <child> [--kind fanout\|join]` | 建 DAG 依赖边（拒自依赖与环） |
 | `pally task schedule` | 跑一轮 DAG 准入判定 + 上游终态传播（**不执行**任务） |

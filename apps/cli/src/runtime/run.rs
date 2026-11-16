@@ -162,6 +162,20 @@ pub struct RunInboxRecord {
     pub resolution_options: Vec<String>,
 }
 
+/// 审批通过后的待执行请求及其 durable 步骤状态。
+///
+/// `step_state` 是崩溃分界的唯一依据：没有步骤 = 副作用尚未派发；
+/// `dispatched` / `uncertain` = 结果未知，绝不重放；`completed` / `failed`
+/// = 结果已知，待执行行只做幂等清理。
+#[derive(Debug, Clone)]
+pub struct PendingExec {
+    pub task_id: String,
+    pub tool: String,
+    pub resource: String,
+    pub params: serde_json::Value,
+    pub step_state: Option<StepState>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UncertainResolution {
     ConfirmedApplied,

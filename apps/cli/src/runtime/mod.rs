@@ -211,8 +211,8 @@ impl Runtime {
         runtime.plugin_sink.bind(Arc::downgrade(&runtime));
         // IM 监听任务回填运行时弱引用：入站消息据此走绑定助理的聊天管线自动回复。
         runtime.im.bind_runtime(Arc::downgrade(&runtime));
-        if runtime.plugins.is_some() {
-            runtime.plugins.as_ref().unwrap().mailbox.attach();
+        if let Some(plugins) = &runtime.plugins {
+            plugins.mailbox.attach();
         }
         Ok(Arc::into_inner(runtime).expect("Runtime 构造后无其他强引用"))
     }
@@ -1464,6 +1464,7 @@ impl Runtime {
             .approvals
             .get(approval_id)?
             .ok_or_else(|| Error::approval("审批请求不存在"))?;
+        let already_approved = ap.status == crate::approval::ApprovalStatus::Approved;
         let decided = self
             .approvals
             .approve_with_hash(&ap.id, &ap.params_hash, now_ms())?;
@@ -1477,10 +1478,17 @@ impl Runtime {
         }
 
         if let Ok(Some(task)) = self.store.get_task(&decided.task_id) {
-            if matches!(
-                task.state,
-                TaskState::WaitingApproval | TaskState::Interrupted
-            ) {
+            // 重复批准不再无条件把 interrupted 转 running：崩溃窗口里可能
+            // 已经派发了副作用，恢复资格必须由 execute_pending_approval
+            // 根据 durable 步骤状态决定。只有首次批准、或任务仍卡在
+            // waiting_approval（批准决定后、任务转移前崩溃）才转 running。
+            let should_resume = !already_approved || task.state == TaskState::WaitingApproval;
+            if should_resume
+                && matches!(
+                    task.state,
+                    TaskState::WaitingApproval | TaskState::Interrupted
+                )
+            {
                 let _ = self.store.transition(&decided.task_id, TaskState::Running);
             }
         }
@@ -1499,19 +1507,53 @@ impl Runtime {
             .approvals
             .get(approval_id)?
             .ok_or_else(|| Error::approval("审批请求不存在"))?;
-        let Some((task_id, tool, resource, params)) = self.store.take_pending_exec(&ap.id)? else {
+        if ap.status != crate::approval::ApprovalStatus::Approved {
+            return Ok(None);
+        }
+        // 不先摘除：durable 步骤状态才是崩溃分界的权威证据。先读请求，
+        // 再看同一 approval_id 对应的 run step，最后才决定能否派发。
+        let Some(pe) = self.store.pending_exec_for_approval(&ap.id)? else {
             return Ok(None);
         };
-        // 先摘除再执行：至多一次（崩溃不重放未知副作用，与 NFR-REL-2 同纪律）。
-        self.store.delete_pending_exec(&ap.id)?;
-        let task = self
+        let task_id = pe.task_id.clone();
+        let tool = pe.tool.clone();
+        match pe.step_state {
+            Some(crate::runtime::run::StepState::Completed)
+            | Some(crate::runtime::run::StepState::Failed) => {
+                // 结果已知：待执行行只做幂等清理，绝不再次派发。
+                let _ = self.store.delete_pending_exec(&ap.id);
+                if let Ok(Some(cur)) = self.store.get_task(&task_id) {
+                    if cur.state == TaskState::Running && !self.has_active_run(&task_id) {
+                        // 执行体已结束但没有续跑者：留成可恢复态，不悬挂 running。
+                        let _ = self.store.transition(&task_id, TaskState::Interrupted);
+                    }
+                }
+                return Ok(None);
+            }
+            Some(crate::runtime::run::StepState::Dispatched)
+            | Some(crate::runtime::run::StepState::Uncertain) => {
+                // 副作用可能已经发出，结果未知；只能人工对账。
+                return Err(Error::store("审批动作已派发，结果待人工对账，不能重放"));
+            }
+            Some(crate::runtime::run::StepState::Prepared) | None => {}
+        }
+        let mut task = self
             .store
             .get_task(&task_id)?
             .ok_or_else(|| Error::store("任务不存在"))?;
+        if task.state == TaskState::Interrupted {
+            // 崩溃发生在「已批准、未派发」窗口：副作用尚未开始，
+            // 此刻把任务转回 running 是安全的；派发前会先落 durable step。
+            task = self.store.transition(&task_id, TaskState::Running)?;
+        }
+        if task.state != TaskState::Running {
+            let _ = self.store.delete_pending_exec(&ap.id);
+            return Ok(None);
+        }
         let req = ExecRequest {
             tool: tool.clone(),
-            params,
-            resource,
+            params: pe.params,
+            resource: pe.resource,
             action: None,
         };
         // 工具级 runner：获批的工具可能不在全局注册表（任务级工具），
@@ -1526,6 +1568,7 @@ impl Runtime {
         };
         match outcome {
             Ok(outcome) => {
+                let _ = self.store.delete_pending_exec(&ap.id);
                 if let ExecOutcome::Done { text, .. } = &outcome {
                     let _ = self.store.append_event(
                         &task_id,
@@ -1566,7 +1609,34 @@ impl Runtime {
             Err(e) => {
                 let msg = e.to_string();
                 let _ = self.store.set_error(&task_id, Some(&msg));
-                let _ = self.store.transition(&task_id, TaskState::Failed);
+                let uncertain = self
+                    .store
+                    .latest_run(&task_id)?
+                    .map(|run| {
+                        run.state == crate::runtime::run::RunState::WaitingUser
+                            || self.store.has_uncertain_steps(&run.id).unwrap_or(false)
+                    })
+                    .unwrap_or(false);
+                if uncertain {
+                    // 未知副作用不能终态化，否则 task.inbox 再也看不到它；
+                    // 留在 interrupted + waiting_user，required_action=reconcile。
+                    if let Ok(Some(cur)) = self.store.get_task(&task_id) {
+                        if cur.state == TaskState::Running {
+                            let _ = self.store.transition(&task_id, TaskState::Interrupted);
+                        }
+                    }
+                    let _ = self.store.append_event(
+                        &task_id,
+                        crate::runtime::task::EventKind::Note {
+                            text: format!(
+                                "审批后执行结果待人工核对：{}",
+                                crate::util::truncate(&msg, 200)
+                            ),
+                        },
+                    );
+                } else {
+                    let _ = self.store.transition(&task_id, TaskState::Failed);
+                }
                 Err(e)
             }
         }

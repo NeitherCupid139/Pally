@@ -1018,7 +1018,7 @@ fn one_payload<'a>(
     Ok((kind, value))
 }
 
-fn required_string<'a>(value: &'a Value, key: &str) -> Result<String, A2uiProtocolError> {
+fn required_string(value: &Value, key: &str) -> Result<String, A2uiProtocolError> {
     value
         .get(key)
         .and_then(Value::as_str)

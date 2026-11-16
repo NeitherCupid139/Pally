@@ -21,6 +21,7 @@ use crate::approval::Service as ApprovalService;
 use crate::engine::{ToolOutcome, ToolRunner};
 use crate::error::{Error, Result};
 use crate::policy::{Action, Decision, Engine, Risk};
+use crate::runtime::run::StepState;
 use crate::runtime::task::{EventKind, Task};
 use crate::store::Store;
 use crate::util::now_ms;
@@ -690,6 +691,7 @@ impl Executor {
     /// `pre_events`（如策略判定）与 ToolStarted 同事务写入。
     /// 错误结果一律返回 `Err`（与 `execute` 语义一致；过去 `execute_approved`
     /// 把错误结果当成功返回、任务被误标 Succeeded，这里统一修正）。
+    #[allow(clippy::too_many_arguments)]
     async fn run_audited(
         &self,
         task_id: &str,
@@ -702,7 +704,39 @@ impl Executor {
         runner: Arc<dyn ToolRunner>,
         pre_events: Vec<EventKind>,
     ) -> Result<ExecOutcome> {
-        if let Some(cached) = self.store.idempotent_lookup(key)? {
+        let cached = self.store.idempotent_lookup(key)?;
+        let step = self.store.get_run_step(step_id)?;
+        if let Some(step) = step.as_ref() {
+            // 已确认完成的步骤绝不再派发：有幂等结果就复用，只有人工
+            // `confirmed_applied` 留痕时回一条固定说明，不伪造工具输出。
+            if step.state == StepState::Completed {
+                if !pre_events.is_empty() {
+                    self.store.append_events(task_id, pre_events)?;
+                }
+                let text = cached.unwrap_or_else(|| {
+                    "该步骤已确认完成，未重放副作用；如需结果请人工核对".to_string()
+                });
+                self.store.append_event(
+                    task_id,
+                    EventKind::ToolFinished {
+                        tool: req.tool.clone(),
+                        ok: true,
+                        idempotency_key: key.to_string(),
+                    },
+                )?;
+                return Ok(ExecOutcome::Done {
+                    text,
+                    details: Value::Null,
+                    from_cache: true,
+                });
+            }
+            if matches!(step.state, StepState::Dispatched | StepState::Uncertain)
+                && cached.is_none()
+            {
+                return Err(Error::store("步骤已派发或结果待对账，不能重放"));
+            }
+        }
+        if let Some(cached) = cached {
             tracing::info!(target: "pally::tools", tool = %req.tool, "幂等命中，跳过重复副作用");
             // A cached success is explicit completion evidence after a crash.
             self.store.complete_run_step(step_id)?;
