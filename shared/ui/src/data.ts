@@ -519,6 +519,72 @@ export interface DecisionCardView {
 	note?: string
 }
 
+/** 时区对照卡（```worldclock 围栏；城市与 UTC 偏移是生成型内容，
+ *  各地时刻由 UI 按渲染时刻推算，模型不写）。 */
+export interface WorldClockCardView {
+	/** 卡片主题（「跨国排会」）。 */
+	title?: string
+	/** 参照地称呼（「上海」；缺省「本机时间」）。 */
+	me?: string
+	/** 城市清单 1–8 个，offset 是 UTC 偏移小时（15 分钟步进，-12..14）。 */
+	items: { city: string; offset: number }[]
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 密码卡（```password 围栏；只有参数进围栏，密码本体由 UI 在本机生成，
+ *  模型永不写密码）。 */
+export interface PasswordCardView {
+	/** 用途标题（「WiFi 密码」）。 */
+	title?: string
+	/** 长度，整数 8–64。 */
+	length: number
+	/** 字符集（缺省全四类；给了必须非空、不重复）。 */
+	sets?: ("upper" | "lower" | "digit" | "symbol")[]
+	/** "ambiguous" = 剔除易混字符（0 O 1 l I）。 */
+	exclude?: "ambiguous"
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** Cron 表达式卡（```cron 围栏；表达式是生成型内容，
+ *  未来触发时刻由 UI 按本机时区推算，模型不写）。 */
+export interface CronCardView {
+	/** 5 字段表达式（解析层校验合法性，不合法整卡拒绝）。 */
+	expr: string
+	/** 一句话人话描述。 */
+	desc?: string
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 语录卡（```quote 围栏；纯生成型内容，同翻译先例）。 */
+export interface QuoteCardView {
+	/** 引文，1–200 字。 */
+	text: string
+	/** 作者。 */
+	author?: string
+	/** 出处。 */
+	source?: string
+	/** 译文 / 白话版。 */
+	translated?: string
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 月历卡（```month 围栏；月份与标记来自用户原话，星期排版由 UI 按
+ *  真实日历算；marks 的 date 必须落在该月内）。 */
+export interface MonthCardView {
+	/** 月份 `YYYY-MM`。 */
+	month: string
+	/** 卡片标题（「下个月」；缺省「YYYY 年 M 月」）。 */
+	title?: string
+	/** 标记日 0–12 条。 */
+	marks: { date: string; label: string; kind?: "holiday" | "deadline" | "birthday" | "milestone" }[]
+	/** 脚注备注。 */
+	note?: string
+}
+
 /** 任务结果里的富卡片（每种卡的数据都已校验，直接交给首方组件渲染）。 */
 export interface MermaidCardView {
 	/** Mermaid 源码（flowchart / sequenceDiagram / …）。 */
@@ -563,6 +629,11 @@ export type CardView =
   | { type: "shortcut"; data: ShortcutCardView }
   | { type: "gitdiff"; data: GitDiffCardView }
   | { type: "decision"; data: DecisionCardView }
+  | { type: "worldclock"; data: WorldClockCardView }
+  | { type: "password"; data: PasswordCardView }
+  | { type: "cron"; data: CronCardView }
+  | { type: "quote"; data: QuoteCardView }
+  | { type: "month"; data: MonthCardView }
   | { type: "mermaid"; data: MermaidCardView }
 
 type MessageBody = {

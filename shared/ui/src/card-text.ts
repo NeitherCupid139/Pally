@@ -8,6 +8,7 @@ import type { CardView, WeatherView } from "./data"
 import { loanPayment } from "../../components/src/kit/kit-loan"
 import { bmiHealthyRange, bmiLevel, bmiScore } from "../../components/src/kit/kit-bmi"
 import { decisionShares } from "../../components/src/kit/kit-decision"
+import { parseCronExpr } from "../../components/src/kit/kit-cron"
 
 /** 金额显示：整数去尾巴、小数留 2 位、千分位。 */
 function money(n: number): string {
@@ -224,6 +225,37 @@ export function cardToText(card: CardView): string {
         `候选：${shares.map((s) => `${s.label} ${s.share}%`).join(" / ")}`,
       ].join("\n")
     }
+    case "worldclock": {
+      // 时刻是渲染快照：复制文本只转写清单与偏移，不复制会过期的时刻。
+      return [
+        card.data.title ? `时区对照：${card.data.title}` : "时区对照",
+        ...card.data.items.map((item) => `- ${item.city} UTC${item.offset >= 0 ? "+" : ""}${item.offset}`),
+      ].join("\n")
+    }
+    case "password":
+      // 密码本体在卡片上（点卡上的复制钮拿走）；转写只带参数，避免把密码写进文本层。
+      return [
+        card.data.title ?? "密码",
+        `${card.data.length} 位 · ${(card.data.sets ?? ["upper", "lower", "digit", "symbol"]).join("+")}${card.data.exclude === "ambiguous" ? " · 去易混" : ""}`,
+        "（密码在卡片上生成，点卡上的复制按钮拿走）",
+      ].join("\n")
+    case "cron": {
+      const parsed = parseCronExpr(card.data.expr)
+      return [
+        `Cron：${card.data.expr}${card.data.desc ? `（${card.data.desc}）` : ""}`,
+        parsed ? "表达式合法，触发时刻见卡片" : "表达式不合法",
+      ].join("\n")
+    }
+    case "quote":
+      return [
+        `「${card.data.text}」${card.data.author ? `—— ${card.data.author}` : ""}`,
+        ...(card.data.translated ? [card.data.translated] : []),
+      ].join("\n")
+    case "month":
+      return [
+        `月历：${card.data.month}`,
+        ...card.data.marks.map((m) => `- ${m.date.slice(5)} ${m.label}（${m.kind ?? "标记"}）`),
+      ].join("\n")
     case "mermaid":
       return card.data.code
   }

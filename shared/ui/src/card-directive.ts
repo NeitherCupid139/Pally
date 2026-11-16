@@ -41,6 +41,11 @@
 //   快捷键  ```shortcut  {"title","items":[{keys,desc}],"note"}
 //   代码对比 ```gitdiff  {"title","lang","lines":[{op,text}],"note"}（op 只有 add / del / ctx）
 //   决策    ```decision  {"title","options":[{label,weight}],"chosen","reason"}（占比界面按权重归一）
+//   时区    ```worldclock {"title","me","items":[{city,offset}],"note"}（各地时刻界面按渲染时刻算）
+//   密码    ```password  {"title","length","sets","exclude"}（密码本体由界面本机生成，模型不写）
+//   Cron    ```cron      {"expr","desc"}（触发时刻界面按本机时区推算，表达式解析失败整卡拒绝）
+//   语录    ```quote     {"text","author","source","translated","note"}
+//   月历    ```month     {"month","title","marks":[{date,label,kind}],"note"}（date 须落在月内）
 //
 // 任一围栏不合法 → **整段回落正文**（宁可显示原文，也不显示一张错卡）。
 
@@ -84,6 +89,11 @@ import type {
   ShortcutCardView,
   GitDiffCardView,
   DecisionCardView,
+  WorldClockCardView,
+  PasswordCardView,
+  CronCardView,
+  QuoteCardView,
+  MonthCardView,
   MermaidCardView,
 } from "./data"
 import type { MapMarkerData } from "../../components/src/kit/kit-map"
@@ -96,6 +106,7 @@ import type { HeartRange } from "../../components/src/kit/kit-heart"
 import type { ParcelEvent } from "../../components/src/kit/kit-parcel"
 import type { CartItem } from "../../components/src/kit/kit-cart"
 import type { TodoItem } from "../../components/src/kit/kit-todo"
+import { parseCronExpr } from "../../components/src/kit/kit-cron"
 import { parseWeatherView } from "./weather-directive"
 
 /** 单块体积上限：异常输出不拖垮解析与消息流。 */
@@ -139,6 +150,11 @@ const LANGS = [
   "shortcut",
   "gitdiff",
   "decision",
+  "worldclock",
+  "password",
+  "cron",
+  "quote",
+  "month",
   "mermaid",
 ] as const
 const FENCE = new RegExp(String.raw`\`\`\`(${LANGS.join("|")})[ \t]*\r?\n([\s\S]*?)\`\`\``, "g")
@@ -704,6 +720,10 @@ const MAX_LOAN_PRINCIPAL = 100_000
 const MAX_GITDIFF_LINES = 60
 const MAX_SHORTCUT_ITEMS = 12
 const MAX_DECISION_OPTIONS = 6
+const MAX_WORLDCLOCK_CITIES = 8
+const MAX_PASSWORD_LENGTH = 64
+const MIN_PASSWORD_LENGTH = 8
+const MAX_MONTH_MARKS = 12
 /** 统计图数值上限：再大的值多半是模型把单位写错行。 */
 const MAX_CHART_VALUE = 1_000_000_000
 /** 换算数值上限（允许负值——温度换算）：挡住模型把数量级写崩的输出。 */
@@ -1278,6 +1298,132 @@ function parseDecision(v: unknown): DecisionCardView | null {
   return { title, options, chosen, reason, note }
 }
 
+/**
+ * 时区卡：城市与 UTC 偏移是常识性生成内容（同对比先例）。
+ * offset 必须 -12..14 且 15 分钟步进（真实时区都在这个格上，编不出这个形状）；
+ * **当前时刻不进围栏**——UI 按渲染时刻推算，模型不写「现在几点」。
+ */
+function parseWorldClock(v: unknown): WorldClockCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const me = optText(v.me, 20)
+  const note = optText(v.note, 120)
+  if (title === null || me === null || note === null) return null
+  if (!Array.isArray(v.items) || v.items.length === 0 || v.items.length > MAX_WORLDCLOCK_CITIES) {
+    return null
+  }
+  const items: WorldClockCardView["items"] = []
+  for (const item of v.items) {
+    if (!isObj(item)) return null
+    const city = reqText(item.city, 40)
+    if (!city) return null
+    if (
+      !isNum(item.offset) ||
+      item.offset < -12 ||
+      item.offset > 14 ||
+      Math.round(item.offset * 4) !== item.offset * 4
+    ) {
+      return null
+    }
+    items.push({ city, offset: item.offset })
+  }
+  return { title, me, items, note }
+}
+
+/**
+ * 密码卡：只有参数进围栏（长度 / 字符集 / 去易混）；**密码本体绝不进围栏**——
+ * 模型不编密码，UI 在本机生成（密钥不出本机）。sets 给了就必须非空、不重复、
+ * 每项都是已知字符集；exclude 只认 "ambiguous"。
+ */
+function parsePassword(v: unknown): PasswordCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  if (title === null || note === null) return null
+  if (!isNum(v.length) || !Number.isInteger(v.length)) return null
+  if (v.length < MIN_PASSWORD_LENGTH || v.length > MAX_PASSWORD_LENGTH) return null
+  let sets: PasswordCardView["sets"]
+  if (v.sets !== undefined) {
+    if (!Array.isArray(v.sets) || v.sets.length === 0) return null
+    const seen = new Set<string>()
+    for (const item of v.sets) {
+      if (item !== "upper" && item !== "lower" && item !== "digit" && item !== "symbol") return null
+      if (seen.has(item)) return null
+      seen.add(item)
+    }
+    sets = v.sets as PasswordCardView["sets"]
+  }
+  let exclude: PasswordCardView["exclude"]
+  if (v.exclude !== undefined) {
+    if (v.exclude !== "ambiguous") return null
+    exclude = v.exclude
+  }
+  return { title, length: v.length, sets, exclude, note }
+}
+
+/**
+ * Cron 卡：5 字段表达式必填，用 kit-cron 同一个解析器校验（不合法整卡拒绝，
+ * 同倒数日的真实日历日先例）；**触发时刻不进围栏**——UI 按本机时区推算。
+ */
+function parseCron(v: unknown): CronCardView | null {
+  if (!isObj(v)) return null
+  const expr = reqText(v.expr, 100)
+  const desc = optText(v.desc, 40)
+  const note = optText(v.note, 120)
+  if (!expr || desc === null || note === null) return null
+  if (!parseCronExpr(expr)) return null
+  return { expr, desc, note }
+}
+
+/** 语录卡：引文必填 1–200 字；作者 / 出处 / 译文 / 备注可选（生成型内容，同翻译先例）。 */
+function parseQuote(v: unknown): QuoteCardView | null {
+  if (!isObj(v)) return null
+  const text = reqText(v.text, 200)
+  const author = optText(v.author, 30)
+  const source = optText(v.source, 40)
+  const translated = optText(v.translated, 200)
+  const note = optText(v.note, 120)
+  if (!text || author === null || source === null || translated === null || note === null) return null
+  return { text, author, source, translated, note }
+}
+
+/**
+ * 月历卡：月份与标记来自用户原话（同倒数日的真实日历日先例）。
+ * month 是真实月份 `YYYY-MM`；每条 mark 的 date 必须是真实日历日且**落在该月内**；
+ * **星期排版不进围栏**——UI 按真实日历算，模型不写「周几」。
+ */
+function parseMonth(v: unknown): MonthCardView | null {
+  if (!isObj(v)) return null
+  const month = reqText(v.month, 7)
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  if (!month || title === null || note === null) return null
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return null
+  if (!Array.isArray(v.marks) || v.marks.length === 0 || v.marks.length > MAX_MONTH_MARKS) {
+    return null
+  }
+  const marks: MonthCardView["marks"] = []
+  for (const item of v.marks) {
+    if (!isObj(item)) return null
+    const date = reqText(item.date, 10)
+    const label = reqText(item.label, 40)
+    if (!date || !label) return null
+    if (!date.startsWith(`${month}-`)) return null
+    if (!parseCalendarDay(date)) return null
+    if (
+      item.kind !== undefined &&
+      item.kind !== "holiday" &&
+      item.kind !== "deadline" &&
+      item.kind !== "birthday" &&
+      item.kind !== "milestone"
+    ) {
+      return null
+    }
+    marks.push({ date, label, kind: item.kind })
+  }
+  return { month, title, marks, note }
+}
+
 function parseCardValue(lang: string, value: unknown): CardView | null {
   switch (lang) {
     case "map": {
@@ -1423,6 +1569,26 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     case "decision": {
       const data = parseDecision(value)
       return data ? { type: "decision", data } : null
+    }
+    case "worldclock": {
+      const data = parseWorldClock(value)
+      return data ? { type: "worldclock", data } : null
+    }
+    case "password": {
+      const data = parsePassword(value)
+      return data ? { type: "password", data } : null
+    }
+    case "cron": {
+      const data = parseCron(value)
+      return data ? { type: "cron", data } : null
+    }
+    case "quote": {
+      const data = parseQuote(value)
+      return data ? { type: "quote", data } : null
+    }
+    case "month": {
+      const data = parseMonth(value)
+      return data ? { type: "month", data } : null
     }
     default:
       return null

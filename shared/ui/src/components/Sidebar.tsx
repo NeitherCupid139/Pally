@@ -173,6 +173,16 @@ export function preview(m?: Message): string {
           return `代码对比：${c.data.title ?? "改动"}`
         case "decision":
           return `决策：${c.data.title ?? ""} · 选了 ${c.data.chosen}`
+        case "worldclock":
+          return `时区：${c.data.title ?? `${c.data.items.length} 个城市`}`
+        case "password":
+          return `密码：${c.data.title ?? `${c.data.length} 位`}`
+        case "cron":
+          return `Cron：${c.data.expr}`
+        case "quote":
+          return `语录：${c.data.author ?? c.data.text.slice(0, 12)}`
+        case "month":
+          return `月历：${c.data.month} · ${c.data.marks.length} 个标记`
         case "mermaid":
           return `图表：${c.data.code.split(/\r?\n/, 1)[0]?.trim() ?? ""}`
       }

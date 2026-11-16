@@ -29,6 +29,11 @@ import { BmiCard } from "../../../components/src/kit/kit-bmi"
 import { ShortcutCard } from "../../../components/src/kit/kit-shortcut"
 import { GitDiffCard } from "../../../components/src/kit/kit-gitdiff"
 import { DecisionCard } from "../../../components/src/kit/kit-decision"
+import { WorldClockCard } from "../../../components/src/kit/kit-worldclock"
+import { PasswordCard } from "../../../components/src/kit/kit-password"
+import { CronCard } from "../../../components/src/kit/kit-cron"
+import { QuoteCard } from "../../../components/src/kit/kit-quote"
+import { MonthCard } from "../../../components/src/kit/kit-month"
 import { MapView } from "../../../components/src/kit/kit-map"
 import { MermaidDiagram } from "../../../components/src/kit/kit-diagram"
 import { StockCard, type StockPeriod } from "../../../components/src/kit/kit-stock"
@@ -62,10 +67,12 @@ const SECTION_HEAD: ViewStyle = {
  *  组件函数体只跑一次，函数体里读 signal 不会被追踪、后续不重算。 */
 const QUERY = signal("")
 
-/** 搜索词是否命中该卡样（空词 = 全显）。只在 JSX 表达式里调用。 */
-function queryHit(label: string, note: string): boolean {
+/** 搜索词是否命中该卡样（空词 = 全显；名称、说明与「问一问」文案都算——
+ *  搜「东京」能直达行程卡，不用记住卡样叫什么）。只在 JSX 表达式里调用。 */
+function queryHit(label: string, note: string, asks?: string[]): boolean {
   const q = QUERY().trim().toLowerCase()
-  return q === "" || `${label} ${note}`.toLowerCase().includes(q)
+  if (q === "") return true
+  return [label, note, ...(asks ?? [])].join(" ").toLowerCase().includes(q)
 }
 
 export interface CardsGalleryProps {
@@ -82,9 +89,14 @@ interface CardSampleSpec {
   node: JSX.Element
 }
 
-function CardSample(props: CardSampleSpec & { onAsk?: (text: string) => void }) {
+function CardSample(props: CardSampleSpec & {
+  onAsk?: (text: string) => void
+  /** 是否已收藏（signal 读取，必须在 JSX 表达式里）。 */
+  fav?: () => boolean
+  onToggleFav?: (label: string) => void
+}) {
   return (
-    <If when={queryHit(props.label, props.note)}>
+    <If when={queryHit(props.label, props.note, props.asks)}>
       <View style={{ gap: 8 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
         <Text style={{ fontSize: 12.5, fontWeight: "600", color: "rgba(0,0,0,0.7)" }}>
@@ -93,6 +105,26 @@ function CardSample(props: CardSampleSpec & { onAsk?: (text: string) => void }) 
         <Text style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.45)", flexShrink: 1, minWidth: 0 }}>
           {props.note}
         </Text>
+        <If when={!!props.onToggleFav}>
+          <View
+            role="button"
+            accessibilityLabel={props.fav?.() ? `取消收藏：${props.label}` : `收藏：${props.label}`}
+            onPress={() => props.onToggleFav?.(props.label)}
+            style={{
+              width: 24,
+              height: 24,
+              alignItems: "center",
+              justifyContent: "center",
+              borderRadius: 12,
+              backgroundColor: props.fav?.() ? "rgba(232,162,58,0.14)" : "rgba(0,0,0,0.04)",
+              flexShrink: 0,
+            }}
+            hoverStyle={{ backgroundColor: props.fav?.() ? "rgba(232,162,58,0.22)" : "rgba(0,0,0,0.08)" }}
+            activeStyle={{ transform: [{ scale: 0.92 }] }}
+          >
+            <Icons name="star" size={13} color={props.fav?.() ? "#E8A23A" : "rgba(0,0,0,0.3)"} />
+          </View>
+        </If>
       </View>
       {props.node}
       <View role="group" accessibilityLabel="问一问" style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, paddingTop: 2 }}>
@@ -173,17 +205,20 @@ const DEMO_CALENDAR: CalendarDay[] = [
 
 /* ------------------------------------------------------------ 页面 */
 
-/** 分类筛选档：只过滤本页展示，不碰任何数据。 */
-type GalleryFilter = "all" | "local" | "tools" | "gen"
+/** 分类筛选档：只过滤本页展示，不碰任何数据。fav = 收藏的卡样（星标置顶）。 */
+type GalleryFilter = "all" | "fav" | "local" | "tools" | "gen"
 
 const FILTERS: { id: GalleryFilter; label: string }[] = [
   { id: "all", label: "全部" },
+  { id: "fav", label: "收藏" },
   { id: "local", label: "本机取数" },
   { id: "tools", label: "工具与连接器" },
   { id: "gen", label: "助理生成" },
 ]
 
 const FILTER_KEY = "pally.gallery_filter"
+/** 收藏的卡样（label 数组，跨启动保留）。 */
+const FAV_KEY = "pally.gallery_favs"
 
 /** 卡片一览：全部卡片围栏的实样。数据是页面自己的展示样例；「问一问」经
  *  onAsk 交给当前助理，不在页面里做任何执行。 */
@@ -192,8 +227,44 @@ export default function CardsPage(props: CardsGalleryProps) {
   const filter = signal<GalleryFilter>("all")
   // 记住上次的筛选档：异步读回填（先渲染默认「全部」，读到存量再切）。
   void getItem(FILTER_KEY).then((v) => {
-    if (v === "local" || v === "tools" || v === "gen") filter.set(v)
+    if (v === "fav" || v === "local" || v === "tools" || v === "gen") filter.set(v)
   })
+  // 收藏的卡样：星标切换，跨启动保留；读回填前按未收藏渲染。
+  const favs = signal<string[]>([])
+  void getItem(FAV_KEY).then((v) => {
+    if (!v) return
+    try {
+      const parsed = JSON.parse(v)
+      if (Array.isArray(parsed)) favs.set(parsed.filter((x) => typeof x === "string"))
+    } catch {
+      // 存量坏了就当没收藏过，不阻塞页面。
+    }
+  })
+  const toggleFav = (label: string) => {
+    const cur = favs()
+    const next = cur.includes(label) ? cur.filter((x) => x !== label) : [...cur, label]
+    favs.set(next)
+    void setItem(FAV_KEY, JSON.stringify(next)).catch(() => {})
+  }
+  /** 段内排序：收藏的排前面，其余保持原序。只在 JSX 表达式里调用。 */
+  const ordered = (samples: CardSampleSpec[]): CardSampleSpec[] => {
+    const favSet = favs()
+    if (favSet.length === 0) return samples
+    return [...samples].sort((a, b) => Number(favSet.includes(b.label)) - Number(favSet.includes(a.label)))
+  }
+  /** 各筛选档的计数（chip 上带数，卡样多了以后心里有数）。只在 JSX 表达式里调用。 */
+  const countFor = (id: GalleryFilter): number => {
+    if (id === "fav") return favs().length
+    if (id === "local") return localSamples.length
+    if (id === "tools") return toolSamples.length
+    if (id === "gen") return genSamples.length
+    return localSamples.length + toolSamples.length + genSamples.length
+  }
+  /** 三段中收藏命中的卡样（fav 档渲染用）。 */
+  const favSamples = (): CardSampleSpec[] => {
+    const favSet = favs()
+    return [...localSamples, ...toolSamples, ...genSamples].filter((s) => favSet.includes(s.label))
+  }
 
   /* 三段卡样。放数组是为了搜索无命中时整段隐藏并给空态；实样节点在这里
    * 一次性创建（组件函数体只跑一次）。 */
@@ -699,6 +770,61 @@ export default function CardsPage(props: CardsGalleryProps) {
       ),
     },
     {
+      label: "时区对照",
+      note: "各地时刻由界面按渲染时刻算",
+      asks: ["开会有没有大家都在的时间？"],
+      node: (
+        <WorldClockCard
+          title="跨国排会"
+          me="上海"
+          items={[
+            { city: "旧金山", offset: -8 },
+            { city: "伦敦", offset: 0 },
+            { city: "东京", offset: 9 },
+          ]}
+        />
+      ),
+    },
+    {
+      label: "密码",
+      note: "密码在你设备上生成，不进对话",
+      asks: ["帮我生成一个 16 位密码"],
+      node: <PasswordCard title="WiFi 密码" length={16} exclude="ambiguous" />,
+    },
+    {
+      label: "Cron 表达式",
+      note: "触发时刻由界面按本机时区推算",
+      asks: ["30 9 * * 1-5 是什么意思？"],
+      node: <CronCard expr="30 9 * * 1-5" desc="工作日早上 9 点半" />,
+    },
+    {
+      label: "语录",
+      note: "一句引用 + 作者 + 译文",
+      asks: ["来一句尼采"],
+      node: (
+        <QuoteCard
+          text="凡不能毁灭我的，必使我更强大"
+          author="尼采"
+          source="《偶像的黄昏》"
+          note="内容是助理给的，引用请再核对原文"
+        />
+      ),
+    },
+    {
+      label: "月历",
+      note: "标记来自你的原话 · 星期由界面排",
+      asks: ["看看下个月有什么安排"],
+      node: (
+        <MonthCard
+          month="2027-01"
+          marks={[
+            { date: "2027-01-01", label: "元旦", kind: "holiday" },
+            { date: "2027-01-08", label: "答辩", kind: "deadline" },
+          ]}
+        />
+      ),
+    },
+    {
       label: "图表",
       note: "Mermaid 源码",
       asks: ["画一个审批流程图"],
@@ -706,10 +832,11 @@ export default function CardsPage(props: CardsGalleryProps) {
     },
   ]
 
-  /** 整段显隐：筛选档命中且（空搜索或有卡样命中）。只在 JSX 表达式里调用。 */
+  /** 整段显隐：筛选档命中且（空搜索或有卡样命中）；fav 档下三段全隐，
+   *  只渲染收藏段。只在 JSX 表达式里调用。 */
   const shown = (samples: CardSampleSpec[], bucket: GalleryFilter): boolean =>
     (filter() === "all" || filter() === bucket) &&
-    (QUERY().trim() === "" || samples.some((s) => queryHit(s.label, s.note)))
+    (QUERY().trim() === "" || samples.some((s) => queryHit(s.label, s.note, s.asks)))
 
   return (
     <ScrollShadow
@@ -734,11 +861,12 @@ export default function CardsPage(props: CardsGalleryProps) {
         onChange={({ value }) => QUERY.set(value)}
       />
 
-      {/* 分类筛选：卡样多了以后用类别直达，不用长滚；选择记到本地 */}
+      {/* 分类筛选：卡样多了以后用类别直达，不用长滚；chip 带计数；选择记到本地 */}
       <View role="group" accessibilityLabel="卡片分类" style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
         <Each of={FILTERS} key={(f) => f.id}>
           {(f) => {
             const active = filter() === f().id
+            const count = countFor(f().id)
             return (
               <View
                 role="button"
@@ -748,6 +876,9 @@ export default function CardsPage(props: CardsGalleryProps) {
                   void setItem(FILTER_KEY, f().id).catch(() => {})
                 }}
                 style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 4,
                   paddingHorizontal: 10,
                   paddingVertical: 5,
                   borderRadius: 999,
@@ -759,38 +890,74 @@ export default function CardsPage(props: CardsGalleryProps) {
                 <Text style={{ fontSize: 12, lineHeight: 17, fontWeight: active ? "600" : "400", color: active ? "#fff" : "rgba(0,0,0,0.55)" }}>
                   {f().label}
                 </Text>
+                <Text style={{ fontSize: 10.5, lineHeight: 14, fontVariant: ["tabular-nums"], color: active ? "rgba(255,255,255,0.6)" : "rgba(0,0,0,0.35)" }}>
+                  {`${count}`}
+                </Text>
               </View>
             )
           }}
         </Each>
       </View>
 
+      {/* 收藏段：fav 档只渲染星标过的卡样（跨段捞齐） */}
+      <If when={filter() === "fav" && favSamples().length > 0}>
+        <Section title="收藏的卡样" note="星标过的常用卡，跨启动保留">
+          {favSamples().map((s) => (
+            <CardSample label={s.label} note={s.note} asks={s.asks} node={s.node} onAsk={ask} fav={() => favs().includes(s.label)} onToggleFav={toggleFav} />
+          ))}
+        </Section>
+      </If>
+
       <If when={shown(localSamples, "local")}>
         <Section title="本机取数的卡" note="数值由本机联网或工具补全，模型不编数">
-          {localSamples.map((s) => (
-            <CardSample label={s.label} note={s.note} asks={s.asks} node={s.node} onAsk={ask} />
+          {ordered(localSamples).map((s) => (
+            <CardSample label={s.label} note={s.note} asks={s.asks} node={s.node} onAsk={ask} fav={() => favs().includes(s.label)} onToggleFav={toggleFav} />
           ))}
         </Section>
       </If>
 
       <If when={shown(toolSamples, "tools")}>
         <Section title="来自工具与连接器" note="条目必须来自真实工具结果或用户原话">
-          {toolSamples.map((s) => (
-            <CardSample label={s.label} note={s.note} asks={s.asks} node={s.node} onAsk={ask} />
+          {ordered(toolSamples).map((s) => (
+            <CardSample label={s.label} note={s.note} asks={s.asks} node={s.node} onAsk={ask} fav={() => favs().includes(s.label)} onToggleFav={toggleFav} />
           ))}
         </Section>
       </If>
 
       <If when={shown(genSamples, "gen")}>
         <Section title="助理生成的卡" note="内容就是助理的回答，同图表先例">
-          {genSamples.map((s) => (
-            <CardSample label={s.label} note={s.note} asks={s.asks} node={s.node} onAsk={ask} />
+          {ordered(genSamples).map((s) => (
+            <CardSample label={s.label} note={s.note} asks={s.asks} node={s.node} onAsk={ask} fav={() => favs().includes(s.label)} onToggleFav={toggleFav} />
           ))}
         </Section>
       </If>
 
+      {/* 收藏档空：告诉用户怎么收藏，别留整页空白 */}
+      <If when={filter() === "fav" && favSamples().length === 0}>
+        <View
+          role="group"
+          accessibilityLabel="还没有收藏"
+          style={{
+            alignItems: "center",
+            gap: 5,
+            borderRadius: 12,
+            borderWidth: 1,
+            borderColor: "rgba(0,0,0,0.06)",
+            backgroundColor: "#fff",
+            paddingVertical: 22,
+            paddingHorizontal: 14,
+          }}
+        >
+          <Icons name="star" size={20} color="rgba(0,0,0,0.35)" />
+          <Text style={{ fontSize: 12.5, fontWeight: "600" }}>还没有收藏的卡样</Text>
+          <Text style={{ textAlign: "center", fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}>
+            切回「全部」，点卡样名字旁的星标收藏。
+          </Text>
+        </View>
+      </If>
+
       {/* 搜索 / 筛选组合后一无所见：给一句空态，别留整页空白 */}
-      <If when={!shown(localSamples, "local") && !shown(toolSamples, "tools") && !shown(genSamples, "gen")}>
+      <If when={(filter() !== "fav" || favSamples().length > 0) && !shown(localSamples, "local") && !shown(toolSamples, "tools") && !shown(genSamples, "gen")}>
         <View
           role="group"
           accessibilityLabel="没有匹配的卡片"

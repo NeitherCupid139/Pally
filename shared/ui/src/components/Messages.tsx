@@ -61,6 +61,11 @@ import { BmiCard } from "../../../components/src/kit/kit-bmi"
 import { ShortcutCard } from "../../../components/src/kit/kit-shortcut"
 import { GitDiffCard } from "../../../components/src/kit/kit-gitdiff"
 import { DecisionCard } from "../../../components/src/kit/kit-decision"
+import { WorldClockCard } from "../../../components/src/kit/kit-worldclock"
+import { PasswordCard } from "../../../components/src/kit/kit-password"
+import { CronCard } from "../../../components/src/kit/kit-cron"
+import { QuoteCard } from "../../../components/src/kit/kit-quote"
+import { MonthCard } from "../../../components/src/kit/kit-month"
 import { cardToText, weatherToText } from "../card-text"
 import { Icons } from "../../../components/src/Icons"
 import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK, enterMotion, loopValue } from "../../../components/src/kit/motion"
@@ -603,7 +608,8 @@ function WeatherMessage(props: { m: () => Extract<Message, { kind: "weather" }> 
  *  receipt / heart / focus / parcel / cart / todo / countdown / translate /
  *  recipe / music / fx / word / compare / trip / palette / timeline / habit /
  *  snippet / meeting / split / chart / expense / goal / convert / links /
- *  loan / bmi / shortcut / gitdiff / decision 围栏；
+ *  loan / bmi / shortcut / gitdiff / decision / worldclock / password / cron /
+ *  quote / month 围栏；
  *  数据已在 `card-directive` 严格校验。 */
 function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
   const c = props.m().card
@@ -927,6 +933,36 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
           />
         </View>
       )
+    case "worldclock":
+      return (
+        <View style={shell}>
+          <WorldClockCard title={c.data.title} me={c.data.me} items={c.data.items} note={c.data.note} />
+        </View>
+      )
+    case "password":
+      return (
+        <View style={shell}>
+          <PasswordCard title={c.data.title} length={c.data.length} sets={c.data.sets} exclude={c.data.exclude} note={c.data.note} />
+        </View>
+      )
+    case "cron":
+      return (
+        <View style={shell}>
+          <CronCard expr={c.data.expr} desc={c.data.desc} note={c.data.note} />
+        </View>
+      )
+    case "quote":
+      return (
+        <View style={shell}>
+          <QuoteCard text={c.data.text} author={c.data.author} source={c.data.source} translated={c.data.translated} note={c.data.note} />
+        </View>
+      )
+    case "month":
+      return (
+        <View style={shell}>
+          <MonthCard month={c.data.month} title={c.data.title} marks={c.data.marks} note={c.data.note} />
+        </View>
+      )
     case "mail":
       // 占满一列（宽到 620 时卡片自己切列表 + 阅读双栏），不用套卡片的紧凑外壳。
       return (
@@ -983,6 +1019,11 @@ const FOLLOW_UPS: Partial<Record<string, string[]>> = {
   shortcut: ["再来一组终端里常用的", "有没有更冷门但好用的？"],
   gitdiff: ["这样改有什么风险？", "给出重构后的完整代码"],
   decision: ["为什么选这个？", "换个角度再帮我决定一次"],
+  worldclock: ["排会时有没有大家都在的时间？", "现在旧金山几点？"],
+  password: ["换成 32 位", "只要数字，去易混字符"],
+  cron: ["最近三次什么时候触发？", "换成每周一早上 8 点"],
+  quote: ["再来一句", "这句话是什么背景？"],
+  month: ["下个月有什么重要日子？", "把答辩那天标出来"],
   mermaid: ["改成时序图", "把这段图存成文件"],
 }
 

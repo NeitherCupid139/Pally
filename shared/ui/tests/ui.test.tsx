@@ -27,6 +27,10 @@ import { habitStreak } from "../../components/src/kit/kit-habit"
 import { loanPayment } from "../../components/src/kit/kit-loan"
 import { bmiHealthyRange, bmiLevel, bmiScore } from "../../components/src/kit/kit-bmi"
 import { decisionShares } from "../../components/src/kit/kit-decision"
+import { cronNextRuns, cronRunLabel, parseCronExpr } from "../../components/src/kit/kit-cron"
+import { passwordGenerate } from "../../components/src/kit/kit-password"
+import { monthGrid } from "../../components/src/kit/kit-month"
+import { worldclockRow } from "../../components/src/kit/kit-worldclock"
 import { summarizeUsageDaily } from "../src/components/Sidebar"
 import { messageRowLayout } from "../src/message-layout"
 
@@ -1306,6 +1310,176 @@ test("房贷 / 健康指标 / 快捷键 / 代码对比 / 决策 围栏解析与�
     .toBe("改异步\n- a\n  \n+ b")
   expect(cardToText({ type: "decision", data: { title: "周末去哪", options: [{ label: "上山", weight: 3 }, { label: "下海", weight: 1 }], chosen: "上山", reason: "想看日出" } }))
     .toBe("决策：周末去哪\n选了「上山」：想看日出\n候选：上山 75% / 下海 25%")
+})
+
+test("时区 / 密码 / Cron / 语录 / 月历 围栏解析与确定性派生", () => {
+  const WORLDCLOCK_VIEW = { title: "跨国排会", me: "上海", items: [{ city: "旧金山", offset: -8 }, { city: "东京", offset: 9 }] }
+  const PASSWORD_VIEW = { title: "WiFi 密码", length: 16, sets: ["upper", "lower", "digit"], exclude: "ambiguous" }
+  const CRON_VIEW = { expr: "30 9 * * 1-5", desc: "工作日早上 9 点半" }
+  const QUOTE_VIEW = { text: "凡不能毁灭我的，必使我更强大", author: "尼采", source: "《偶像的黄昏》" }
+  const MONTH_VIEW = { month: "2027-01", marks: [{ date: "2027-01-01", label: "元旦", kind: "holiday" }, { date: "2027-01-08", label: "答辩", kind: "deadline" }] }
+
+  const ok = parseCardReply(
+    "如下。\n```worldclock\n" +
+      JSON.stringify(WORLDCLOCK_VIEW) +
+      "\n```\n```password\n" +
+      JSON.stringify(PASSWORD_VIEW) +
+      "\n```\n```cron\n" +
+      JSON.stringify(CRON_VIEW) +
+      "\n```\n```quote\n" +
+      JSON.stringify(QUOTE_VIEW) +
+      "\n```\n```month\n" +
+      JSON.stringify(MONTH_VIEW) +
+      "\n```",
+  )
+  expect(ok.text).toBe("如下。")
+  expect(ok.cards.length).toBe(5)
+
+  const worldclock = ok.cards[0] as { card: { type: string; data: { items: { city: string; offset: number }[] } } }
+  expect(worldclock.card.type).toBe("worldclock")
+  expect(worldclock.card.data.items[0]?.offset).toBe(-8)
+
+  const password = ok.cards[1] as { card: { type: string; data: { length: number; sets?: string[] } } }
+  expect(password.card.type).toBe("password")
+  expect(password.card.data.length).toBe(16)
+  expect(password.card.data.sets?.length).toBe(3)
+
+  const cron = ok.cards[2] as { card: { type: string; data: { expr: string } } }
+  expect(cron.card.type).toBe("cron")
+  expect(cron.card.data.expr).toBe("30 9 * * 1-5")
+
+  const quote = ok.cards[3] as { card: { type: string; data: { author?: string } } }
+  expect(quote.card.type).toBe("quote")
+  expect(quote.card.data.author).toBe("尼采")
+
+  const month = ok.cards[4] as { card: { type: string; data: { marks: { label: string; kind?: string }[] } } }
+  expect(month.card.type).toBe("month")
+  expect(month.card.data.marks[1]?.kind).toBe("deadline")
+
+  // 非法形态 → 整段回落正文：偏移越界 / 非 15 分钟步进 / 空城市 /
+  // 密码长度越界 / sets 空或重复或未知 / 未知 exclude /
+  // cron 字段数不对 / 域越界 / 环步进为 0 / 区间倒挂 /
+  // 语录空文本 / 译文超长 / 月历月份格式 / 标记不在月内 / 2 月 30 日 / 未知 kind / 空 marks。
+  for (const [lang, bad] of [
+    ["worldclock", { ...WORLDCLOCK_VIEW, items: [{ city: "火星", offset: 15 }] }],
+    ["worldclock", { ...WORLDCLOCK_VIEW, items: [{ city: "加德满都", offset: 5.7 }] }],
+    ["worldclock", { ...WORLDCLOCK_VIEW, items: [{ city: "  ", offset: 0 }] }],
+    ["worldclock", { ...WORLDCLOCK_VIEW, items: [] }],
+    ["password", { ...PASSWORD_VIEW, length: 7 }],
+    ["password", { ...PASSWORD_VIEW, length: 65 }],
+    ["password", { ...PASSWORD_VIEW, sets: [] }],
+    ["password", { ...PASSWORD_VIEW, sets: ["upper", "upper"] }],
+    ["password", { ...PASSWORD_VIEW, sets: ["emoji"] }],
+    ["password", { ...PASSWORD_VIEW, exclude: "meme" }],
+    ["cron", { ...CRON_VIEW, expr: "30 9 * * " }],
+    ["cron", { ...CRON_VIEW, expr: "60 9 * * *" }],
+    ["cron", { ...CRON_VIEW, expr: "30 9 * * 8" }],
+    ["cron", { ...CRON_VIEW, expr: "*/0 9 * * *" }],
+    ["cron", { ...CRON_VIEW, expr: "5-2 9 * * *" }],
+    ["cron", { ...CRON_VIEW, expr: "30 9 * 13 *" }],
+    ["quote", { ...QUOTE_VIEW, text: "   " }],
+    ["quote", { ...QUOTE_VIEW, translated: "译".repeat(201) }],
+    ["month", { ...MONTH_VIEW, month: "2027-13" }],
+    ["month", { ...MONTH_VIEW, month: "2027-1" }],
+    ["month", { ...MONTH_VIEW, marks: [{ date: "2026-12-25", label: "圣诞", kind: "holiday" }] }],
+    ["month", { ...MONTH_VIEW, marks: [{ date: "2027-02-30", label: "不存在", kind: "milestone" }] }],
+    ["month", { ...MONTH_VIEW, marks: [{ date: "2027-01-08", label: "答辩", kind: "party" }] }],
+    ["month", { ...MONTH_VIEW, marks: [] }],
+  ] as const) {
+    const rawBad = "```" + lang + "\n" + JSON.stringify(bad) + "\n```"
+    expect(parseCardReply(rawBad)).toEqual({ text: rawBad, cards: [] })
+  }
+
+  // 可选字段宽松：时区无 title / me / note，密码无 title / sets（全四类）/
+  // exclude，cron 无 desc，quote 只留引文，月历不带 kind，照常成卡。
+  const sparse = parseCardReply(
+    "```worldclock\n" +
+      JSON.stringify({ items: [{ city: "东京", offset: 9 }] }) +
+      "\n```\n```password\n" +
+      JSON.stringify({ length: 20 }) +
+      "\n```\n```cron\n" +
+      JSON.stringify({ expr: "0 12 * * *" }) +
+      "\n```\n```quote\n" +
+      JSON.stringify({ text: "知行合一" }) +
+      "\n```\n```month\n" +
+      JSON.stringify({ month: "2027-03", marks: [{ date: "2027-03-15", label: "复诊" }] }) +
+      "\n```",
+  )
+  expect(sparse.cards.length).toBe(5)
+  const sparseWorldclock = sparse.cards[0] as { card: { data: { title?: string; me?: string } } }
+  expect(sparseWorldclock.card.data.title).toBe(undefined)
+  const sparsePassword = sparse.cards[1] as { card: { data: { sets?: string[]; exclude?: string } } }
+  expect(sparsePassword.card.data.sets).toBe(undefined)
+  expect(sparsePassword.card.data.exclude).toBe(undefined)
+
+  // Cron：触发时刻由界面推算（固定 from 保证确定性；2026-11-17 是周二）。
+  const weekday = parseCronExpr("30 9 * * 1-5")!
+  expect(cronNextRuns(weekday, new Date(2026, 10, 17, 18, 0), 3).map(cronRunLabel))
+    .toEqual(["11-18 09:30", "11-19 09:30", "11-20 09:30"])
+  // dow 的 7 视作 0（周日）；快进不会撞上不存在的时刻。
+  expect(cronRunLabel(cronNextRuns(parseCronExpr("0 12 * * 7")!, new Date(2026, 10, 17, 18, 0), 1)[0]!))
+    .toBe(cronRunLabel(cronNextRuns(parseCronExpr("0 12 * * 0")!, new Date(2026, 10, 17, 18, 0), 1)[0]!))
+  // dom 与 dow 同时限定取并集：11-17 是周二，下一个命中是周一 11-23。
+  expect(cronRunLabel(cronNextRuns(parseCronExpr("0 12 1 * 1")!, new Date(2026, 10, 17, 18, 0), 1)[0]!))
+    .toBe("11-23 12:00")
+  // 单边 dom 只认日号；「2 月 30 日」未来 8 年没有触发时刻 → 空数组。
+  expect(cronRunLabel(cronNextRuns(parseCronExpr("0 12 1 * *")!, new Date(2026, 10, 17, 18, 0), 1)[0]!))
+    .toBe("12-01 12:00")
+  expect(cronNextRuns(parseCronExpr("0 0 30 2 *")!, new Date(2026, 10, 17, 18, 0), 5)).toEqual([])
+
+  // 密码：本机生成（注入确定 rand），每类至少一位、exclude 真的剔掉易混字符。
+  let seed = 42
+  const rand = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0
+    return seed / 4294967296
+  }
+  const gen = passwordGenerate(16, ["upper", "lower", "digit", "symbol"], undefined, rand)
+  expect(gen.length).toBe(16)
+  expect(/[A-Z]/.test(gen)).toBe(true)
+  expect(/[a-z]/.test(gen)).toBe(true)
+  expect(/[0-9]/.test(gen)).toBe(true)
+  expect(/[!@#$%^&*\-_=+]/.test(gen)).toBe(true)
+  const clean = passwordGenerate(24, ["upper", "lower", "digit"], "ambiguous", rand)
+  expect(clean.length).toBe(24)
+  expect(/[0O1lI]/.test(clean)).toBe(false)
+  const digits = passwordGenerate(8, ["digit"], undefined, rand)
+  expect(/^\d{8}$/.test(digits)).toBe(true)
+
+  // 时区：时刻由界面推算（显式传本机偏移保证确定性）。
+  const sf = worldclockRow({ city: "旧金山", offset: -8 }, new Date(2026, 10, 17, 18, 0), 8)
+  expect(sf.time).toBe("02:00")
+  expect(sf.dayShift).toBe(0)
+  expect(sf.isDay).toBe(false)
+  expect(sf.isWork).toBe(false)
+  const tokyo = worldclockRow({ city: "东京", offset: 9 }, new Date(2026, 10, 17, 8, 0), 8)
+  expect(tokyo.time).toBe("09:00")
+  expect(tokyo.isWork).toBe(true)
+  expect(tokyo.isDay).toBe(true)
+  const crossDay = worldclockRow({ city: "旧金山", offset: -8 }, new Date(2026, 10, 17, 8, 0), 8)
+  expect(crossDay.time).toBe("16:00")
+  expect(crossDay.dayShift).toBe(-1)
+
+  // 月历：星期对齐由界面按真实日历算（2027-01-01 的星期从 Date 读，不心算）。
+  const grid = monthGrid("2027-01")!
+  expect(grid.days).toBe(31)
+  const lead = (new Date(2027, 0, 1).getDay() + 6) % 7
+  expect(grid.weeks[0]!.filter((d) => d === null).length).toBe(lead)
+  expect(grid.weeks[0]![lead]).toBe(1)
+  expect(grid.weeks[grid.weeks.length - 1]!.includes(31)).toBe(true)
+  expect(monthGrid("2027-13")).toBe(null)
+  expect(monthGrid("not-a-month")).toBe(null)
+
+  // 复制文本：五张新卡各有转写形态（密码只转写参数，本体留在卡片上）。
+  expect(cardToText({ type: "worldclock", data: { title: "跨国排会", items: [{ city: "旧金山", offset: -8 }, { city: "东京", offset: 9 }] } }))
+    .toBe("时区对照：跨国排会\n- 旧金山 UTC-8\n- 东京 UTC+9")
+  expect(cardToText({ type: "password", data: { title: "WiFi 密码", length: 16, sets: ["upper", "lower", "digit"], exclude: "ambiguous" } }))
+    .toBe("WiFi 密码\n16 位 · upper+lower+digit · 去易混\n（密码在卡片上生成，点卡上的复制按钮拿走）")
+  expect(cardToText({ type: "cron", data: { expr: "30 9 * * 1-5", desc: "工作日早上 9 点半" } }))
+    .toBe("Cron：30 9 * * 1-5（工作日早上 9 点半）\n表达式合法，触发时刻见卡片")
+  expect(cardToText({ type: "quote", data: { text: "知行合一", author: "王阳明" } }))
+    .toBe("「知行合一」—— 王阳明")
+  expect(cardToText({ type: "month", data: { month: "2027-01", marks: [{ date: "2027-01-08", label: "答辩", kind: "deadline" }] } }))
+    .toBe("月历：2027-01\n- 01-08 答辩（deadline）")
 })
 
 test("卡片一览页：全部卡型实样可达，问一问交给 onAsk 而不自动执行", async () => {

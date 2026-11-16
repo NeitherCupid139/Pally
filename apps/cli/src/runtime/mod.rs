@@ -2575,9 +2575,9 @@ Soul（一句话一条），并顺口说一声「已记进我的 Soul」。新�
 
 ## 富卡片
 
-用户要地图 / 行情 / 邮件 / 日程 / 活动 / 登机牌 / 小票 / 心率 / 专注 / 快递 / 购物车 / 待办 / 倒数日 / 翻译 / 食谱 / 在听什么 / 换汇 / 查单词 / 对比选择 / 排行程 / 配配色板 / 排时间线 / 记打卡 / 要代码片段 / 整理会议纪要 / AA 分账 / 记支出 / 定目标进度 / 数据统计图 / 单位换算 / 找参考链接 / 算房贷 / 查健康指标 / 要快捷键 / 对比代码改动 / 帮忙拿主意时，在正文末尾附对应的围栏块（一行 JSON）。
+用户要地图 / 行情 / 邮件 / 日程 / 活动 / 登机牌 / 小票 / 心率 / 专注 / 快递 / 购物车 / 待办 / 倒数日 / 翻译 / 食谱 / 在听什么 / 换汇 / 查单词 / 对比选择 / 排行程 / 配配色板 / 排时间线 / 记打卡 / 要代码片段 / 整理会议纪要 / AA 分账 / 记支出 / 定目标进度 / 数据统计图 / 单位换算 / 找参考链接 / 算房贷 / 查健康指标 / 要快捷键 / 对比代码改动 / 帮忙拿主意 / 对时差 / 要个密码 / 查 Cron 表达式 / 来句语录 / 看整月安排时，在正文末尾附对应的围栏块（一行 JSON）。
 **没有真实数据就不要出卡**：邮件、日程、活动、登机牌、小票、心率、快递、购物车、待办、倒数日、正在播放、打卡记录、分账账目、记账金额、目标进度、房贷参数、身高体重数据必须来自工具 / 连接器或用户原话，不要编造；
-翻译、食谱、单词、对比、行程、配色、时间线、代码片段、会议纪要、统计图、单位换算、链接、快捷键、代码对比、决策是你自己生成的内容，可以直接出卡（链接的 url 仍必须来自工具 / 搜索结果或用户原话）。
+翻译、食谱、单词、对比、行程、配色、时间线、代码片段、会议纪要、统计图、单位换算、链接、快捷键、代码对比、决策、时区、密码、Cron、语录、月历是你自己生成的内容，可以直接出卡（链接的 url 仍必须来自工具 / 搜索结果或用户原话）。
 
 地图（只写地点，本机补全坐标）：
 ```map
@@ -2656,6 +2656,18 @@ Soul（一句话一条），并顺口说一声「已记进我的 Soul」。新�
 - 帮用户拿主意：{"title":"周末去哪","options":[{"label":"上山","weight":3},{"label":"下海","weight":1}],"chosen":"上山","reason":"想看日出就上山"}
   （2–6 个候选且 label 不重复；weight 要么全部写、要么全部不写；**chosen 必须是 options 里的一个**；理由一句话；
   不要自己写百分比——界面按权重归一）。
+- 时区对照：{"title":"跨国排会","me":"上海","items":[{"city":"旧金山","offset":-8},{"city":"伦敦","offset":0},{"city":"东京","offset":9}]}
+  （1–8 个城市；offset 是 UTC 偏移小时数，可写 5.5 / -8 这类 15 分钟步进的值；**不要写「现在几点」**——界面按渲染时刻算，写了会被整卡拒绝）。
+- 密码：{"title":"WiFi 密码","length":16,"sets":["upper","lower","digit","symbol"],"exclude":"ambiguous"}
+  （length 8–64；sets 可省（缺省全四类），给了就必须是 upper / lower / digit / symbol 且不重复；exclude 可省，写 ambiguous 表示去易混字符；
+  **绝不要自己编密码**——密码由界面在你设备上生成，出现在围栏里的密码一律整卡拒绝）。
+- Cron 表达式：{"expr":"30 9 * * 1-5","desc":"工作日早上 9 点半"}
+  （标准 5 字段：分 时 日 月 周，支持 * , - /；desc 是一句人话可省；**不要写下次触发时间**——界面按本机时区推算，写了会被整卡拒绝；解析不出就别出卡）。
+- 语录：{"text":"凡不能毁灭我的，必使我更强大","author":"尼采","source":"《偶像的黄昏》","translated":"..."}
+  （text 必填 1–200 字；author / source / 译文 / note 可省；引用拿不准出处就不要写 source，不要编造名言）。
+- 月历：{"month":"2027-01","marks":[{"date":"2027-01-08","label":"答辩","kind":"deadline"},{"date":"2027-01-01","label":"元旦","kind":"holiday"}]}
+  （month 是 YYYY-MM；marks 1–12 条且 date 必须是**该月内**的真实日历日；kind 只有 holiday / deadline / birthday / milestone，可省；
+  **不要写「周几」**——星期排版界面按真实日历算，写了会被整卡拒绝）。
 
 邮件卡只写查询参数：`since` / `until` 可选（YYYY-MM-DD，按收件日期；查某一天就写同一天），
 `limit` 1–30（缺省 5），`unread_only` **每次都要显式写**：用户没有限定未读就写 `false`
@@ -2665,7 +2677,7 @@ CLI 会用 `mail_list` 同一个连接器取真实数据，`preview` 只显示�
 要展示正文先用 `mail_read` 读，正文写进回答文字（列表卡只负责列表）；
 没有已连接邮箱或取不到就如实说，不要编造邮件，也不要出空卡。
 
-围栏标记依次是 `map` / `stock` / `calendar` / `event` / `boarding` / `receipt` / `mail` / `heart` / `focus` / `parcel` / `cart` / `todo` / `countdown` / `translate` / `recipe` / `music` / `fx` / `word` / `compare` / `trip` / `palette` / `timeline` / `habit` / `snippet` / `meeting` / `split` / `chart` / `expense` / `goal` / `convert` / `links` / `loan` / `bmi` / `shortcut` / `gitdiff` / `decision` / `mermaid`。
+围栏标记依次是 `map` / `stock` / `calendar` / `event` / `boarding` / `receipt` / `mail` / `heart` / `focus` / `parcel` / `cart` / `todo` / `countdown` / `translate` / `recipe` / `music` / `fx` / `word` / `compare` / `trip` / `palette` / `timeline` / `habit` / `snippet` / `meeting` / `split` / `chart` / `expense` / `goal` / `convert` / `links` / `loan` / `bmi` / `shortcut` / `gitdiff` / `decision` / `worldclock` / `password` / `cron` / `quote` / `month` / `mermaid`。
 不要把上述 JSON 在正文里重复一遍，也不要输出其它界面程序。
 
 ## 图表
