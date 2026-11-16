@@ -70,9 +70,9 @@ src/
     kit-mail.tsx            # MailCard（收件箱列表；窄版行内展开，宽版列表 + 阅读双栏；时间轴 + 同发件人合流）
     kit-recommendation.tsx  # RecommendationCard（一条推荐 + 备选抽屉 + 主动作）
     kit-ask-card.tsx        # AskCard（逐题问答 + 里程表题号 + 滑动高亮 + 单选自动前进）
-    kit-thinking.tsx        # ThinkingTrace（思考轨迹：表头状态 + 可折叠步骤流，四档行）
+    kit-thinking.tsx        # ThinkingTrace（思考轨迹：表头状态 + 可折叠步骤流，四档行 + 工具调用紧凑行与文件差异 chips）
     kit-taskrows.tsx        # TaskRows（任务行：状态圆环 / 徽标 + 结果胶囊 + 可展开明细）
-    kit-toolchips.tsx       # ToolChips（工具调用紧凑行 + 文件差异 chips 与 diff 预览）
+    kit-toolchips.tsx       # ToolChips（兼容代理：已并入 kit-thinking.tsx）
     kit-agent-screen.tsx    # AgentScreen（带框画面 + 全屏查看器 + 录制计时）
     kit-charts.tsx          # ChartFrame / CartesianChart / RadarChart / RadialChart /
                             #   ShadcnPieChart（画廊每种图一款）

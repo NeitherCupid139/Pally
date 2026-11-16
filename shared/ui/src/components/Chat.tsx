@@ -40,6 +40,7 @@ import Avatar from "./Avatar"
 import ApprovalModePicker from "./ApprovalModePicker"
 import ContextMeter from "./ContextMeter"
 import ModelPicker from "./ModelPicker"
+import { Spinner } from "./Spinner"
 import MessageView, { TypingBubble, WorkingStatus, type Actions } from "./Messages"
 import { IM_PROVIDERS, imProvidersForBot } from "../im-providers"
 
@@ -448,15 +449,29 @@ export default function Chat(props: {
       const message = bot().messages.find((m) => m.id === id)
       if (message && message.kind === "bot" && message.text.trim() !== "") return true
     }
+    if (replyIdAtWorkStart !== null) {
+      const latest = latestBotReply()
+      if (latest && latest.id !== replyIdAtWorkStart && latest.text.trim() !== "") {
+        return true
+      }
+    }
     return false
   }
-  /** 三点气泡：正在回复、还没吐出任何字、也没有 CLI 任务状态行在说这件事的时候
-   *  才挂（「它在打字」与「它在干什么」不重复表达，2026-11-16）。 */
+  /** 三点气泡：正在回复、还没吐出任何字、或者任务处于思考中状态时，以气泡包裹三点动画展示；
+   *  不再以光秃秃的单行文本展示「思考中…」，落字后再让位给真实正文（2026-11-16 人工指示）。 */
   const typingBubble = () =>
     bridgeStatus() === "online" &&
-    !!props.replying?.() &&
-    !workLabel() &&
-    !replyTextVisible()
+    !replyTextVisible() &&
+    !replyHandoff() &&
+    !replySeenForWork() &&
+    (!!props.replying?.() || !!props.typing() || workLabel() === "思考中…")
+
+  /** 状态行文案：若处于「思考中…」，已由上方的三点气泡承载，状态行不重复显示「思考中…」文本；
+   *  具体的工具执行动作（运行命令、读取文件、联网搜索等）或排队则正常展示在状态行。 */
+  const workingStatusText = () => {
+    const label = workLabel()
+    return label === "思考中…" ? "" : label
+  }
   const latestBotReply = (): Extract<Message, { kind: "bot" }> | null => {
     const messages = bot().messages
     for (let i = messages.length - 1; i >= 0; i--) {
@@ -513,7 +528,11 @@ export default function Chat(props: {
   // 活动任务也算「工作中」：等审批时 typing 已收，但助理并没有停工。
   const st = () =>
     STATUS[
-      bridgeStatus() !== "online" ? "offline" : props.typing() || botActivity() ? "working" : "idle"
+      bridgeStatus() === "offline"
+        ? "offline"
+        : props.typing() || botActivity()
+          ? "working"
+          : "idle"
     ]
 
   /* 岛的尺寸弹簧：NSH 的原生 spring 绑不了 width / height / borderRadius，
@@ -653,7 +672,12 @@ export default function Chat(props: {
           </View>
         )}
       </Each>
-      <View style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: st().color, flexShrink: 0 }} />
+      <If
+        when={bridgeStatus() === "none"}
+        else={<View style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: st().color, flexShrink: 0 }} />}
+      >
+        <Spinner size={10} color="#2F6BEA" />
+      </If>
     </View>
   )
 
@@ -672,8 +696,15 @@ export default function Chat(props: {
             {bot().name}
           </Text>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            <View style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: st().color }} />
-            <Text style={{ fontSize: 11.5, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>{st().label}</Text>
+            <If
+              when={bridgeStatus() === "none"}
+              else={<View style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: st().color }} />}
+            >
+              <Spinner size={10} color="#2F6BEA" />
+            </If>
+            <Text style={{ fontSize: 11.5, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>
+              {bridgeStatus() === "none" ? "正在连接…" : st().label}
+            </Text>
           </View>
         </View>
         <StyledButton label="收起" icon="chevron-up" iconOnly variant={2} size="sm" onPress={closeIsland} />
@@ -880,8 +911,8 @@ export default function Chat(props: {
         <If when={typingBubble()}>
           <TypingBubble />
         </If>
-        {/* 最新一条消息下面的实时状态：思考中 / 正在执行的具体操作。 */}
-        <WorkingStatus label={workLabel} reply={() => replyHandoff()} bot={bot()} actions={props.actions} />
+        {/* 最新一条消息下面的实时状态：具体操作（运行命令…等）或回复交接。 */}
+        <WorkingStatus label={workingStatusText} reply={() => replyHandoff()} bot={bot()} actions={props.actions} />
       </ScrollShadow>
 
       {/* 底栏浮层：消息流 contentStyle 的 paddingBottom 与它的实测高度严格相等，

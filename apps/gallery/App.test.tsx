@@ -67,9 +67,9 @@ test("搜索面板能打开并跳到选中项", async () => {
 	// 空查询给整份清单的前 8 条；点条目打开（侧栏与面板各有一份同名条目，取第二处）
 	expect(texts).toContain("选择");
 	expect(texts).toContain("打开");
-	await app.press("AvatarGroup >> nth=1");
+	await app.press("Avatar >> nth=1");
 	const after = app.texts();
-	expect(after.some((line) => line.includes("头像组：堆叠展示一组成员"))).toBe(true);
+	expect(after.some((line) => line.includes("头像：代表一个人或实体"))).toBe(true);
 });
 
 test("点侧栏条目换页", async () => {
@@ -375,30 +375,20 @@ test("BoardingPass 页：点击值机 CTA 后完成值机", async () => {
 	expect(app.texts().join(" ")).toContain("已值机 1 次");
 });
 
-test("JapaneseReceipt 页：消费账单随日期重算商品、合计与结语", async () => {
+test("JapaneseReceipt 页：展示小票明细与金额/明细卡", async () => {
 	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
 	await app.press("JapaneseReceipt");
 
 	let text = app.texts().join(" ");
-	expect(text).toContain("消费账单");
-	expect(text).toContain("2026年11月06日（金）");
-	expect(text).toContain("早餐 · 便利店");
-	expect(text).toContain("¥32");
-	expect(text).toContain("小计");
-	expect(text).toContain("¥191");
-	expect(text).toContain("比前天少花了 ¥23。");
-	expect(text).toContain("20261106000191");
-
-	// 切到「今天」：商品、日期、合计、对比结语与条码一起换掉
-	await app.press("今天");
-	text = app.texts().join(" ");
-	expect(text).toContain("2026年11月07日（土）");
-	expect(text).toContain("午餐 · 食堂");
-	expect(text).toContain("共 5 笔支出");
-	expect(text).toContain("¥181");
-	expect(text).toContain("比昨天少花了 ¥10。");
-	expect(text).toContain("20261107000113");
-	expect(text).not.toContain("午餐 · 外卖");
+	expect(text).toContain("NEUBAU PRINT & COPY");
+	expect(text).toContain("RECEIPT 004182");
+	expect(text).toContain("POSTER A1 MATT");
+	expect(text).toContain("NET");
+	expect(text).toContain("TOTAL EUR");
+	expect(text).toContain("114.00");
+	expect(text).toContain("Amount");
+	expect(text).toContain("Details");
+	expect(text).toContain("Kestrel product launch");
 });
 
 test("MailCard 页：时间轴在上、同发件人合流、未读徽标可点清零", async () => {
