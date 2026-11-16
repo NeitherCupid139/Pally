@@ -1581,7 +1581,7 @@ async fn a2ui_finish_start_receipt(
             &request_hash,
             &stream_id,
             &receipt_json,
-            crate::util::now_ms() as i64,
+            crate::util::now_ms(),
         )
     })
     .await?;
@@ -1628,7 +1628,7 @@ async fn chat_send_stream_handler(
             &begin_request_id,
             &begin_hash,
             &begin_stream_id,
-            crate::util::now_ms() as i64,
+            crate::util::now_ms(),
         )
     })
     .await
@@ -1739,7 +1739,7 @@ async fn chat_send_stream_handler(
                             &failed_request_id,
                             &failed_hash,
                             "CHAT_STREAM_START_FAILED",
-                            crate::util::now_ms() as i64,
+                            crate::util::now_ms(),
                         )
                     })
                     .await;
@@ -1986,7 +1986,7 @@ async fn a2ui_renderer_event_handler(
             &claim_record,
             &claim_event_id,
             &claim_hash,
-            crate::util::now_ms() as i64,
+            crate::util::now_ms(),
         )
     })
     .await
@@ -2124,7 +2124,7 @@ async fn a2ui_renderer_event_handler(
                     store.a2ui_insert_pending_function(
                         &pending_record,
                         &pending,
-                        crate::util::now_ms() as i64,
+                        crate::util::now_ms(),
                     )
                 })
                 .await?;
@@ -2166,7 +2166,7 @@ async fn a2ui_renderer_event_handler(
                     &session_id,
                     &call_id,
                     &stored_response_json,
-                    crate::util::now_ms() as i64,
+                    crate::util::now_ms(),
                 )
             })
             .await?;
@@ -2214,7 +2214,7 @@ async fn a2ui_renderer_event_handler(
             &finish_event_id,
             &response_json,
             terminal_status,
-            crate::util::now_ms() as i64,
+            crate::util::now_ms(),
         )
     })
     .await?;
@@ -3287,8 +3287,15 @@ async fn approval_decide(
         let rt = Arc::clone(&st.runtime);
         let ap_id = ap.id.clone();
         tokio::spawn(async move {
-            if let Err(e) = rt.execute_pending_approval(&ap_id).await {
-                tracing::warn!(target: "pally::api", approval = %ap_id, "审批后续执行失败：{e}");
+            match rt.execute_pending_approval(&ap_id).await {
+                Ok(Some(_)) => {}
+                Ok(None) => {
+                    // 已确认完成 / 已批准但未派发：不制造无执行体的 running。
+                    tracing::info!(target: "pally::api", approval = %ap_id, "审批无待执行体的副作用，任务保持人工恢复态");
+                }
+                Err(e) => {
+                    tracing::warn!(target: "pally::api", approval = %ap_id, "审批后续执行失败：{e}");
+                }
             }
         });
     }
@@ -5605,6 +5612,7 @@ pub fn contract_skeleton() -> String {
 //   GET  /v1/policy/mode   POST /v1/policy/mode { mode: "ask" | "allow_all" }   （原生专用）
 //   GET  /v1/connectors   POST /v1/connector/connect | /v1/connector/disconnect
 //   POST /v1/connector/health/sync
+//   GET  /v1/connector/location/pending   POST /v1/connector/location/fix   （原生专用，按需取一次）
 //        connect 请求体：{ id, auth?: "oauth-browser"|"oauth"|"password", email?,
 //        password?, imap_host?, imap_port?, device_code? }；oauth 分两步（先拿
 //        user_code / device_code，用户批准后带 device_code 再 POST 一次）。

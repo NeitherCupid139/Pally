@@ -322,10 +322,10 @@ CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息�
 **编辑重发**（v4 内加法）：`edit_seq` 非空 = 不插新 user 行，原地更新该 feed 行正文并以它为锚重跑回合（行必须存在、属该助理且 role=user，否则报错）；行不删（A2UI 多表外键引用 assistant 行），「其后回复不再进上下文」由 turn 的 `upto` 语义达成。流式回执随之带 `userMessageSeq`（触发本流的 user 行 seq；幂等重放与 renderer follow-up 回执不带）。壳据此把旧气泡原地换成新正文（其后本地回复收起、回复重新生成），不再追加重复消息。
 消息双写：后台任务（同 `task.chat` 的归类 / 排队 / 审批语义）+ 前台 Chat Agent（Steering：期间再来的用户消息会取消在途回合重跑）。
 响应 `{reply: [ChatMessageView], task, continued}`——`reply` 是前台**当场**给出的回复行，可能为空
-（服务端至多等 8s；调用方读超时应给足余量，桌面桥用 20s）；超时的回复稍后经 `chat.messages` 到达。
+（服务端至多等 8s；调用方读超时应给足余量，桌面桥用 20s）；超时的回复稍后经 `chat.messages` 到达。回合失败（取消除外）当场回一条 `[回复失败] …` 的 `assistant` 行（固定文案，不含正文 / 密钥 / 工具原始错误），不返回空回复。
 
 `GET /v1/chat/messages?after=<seq>&bot_id=&limit=`（需鉴权）——对话 feed 增量拉取，只回 assistant 行
-（`seq` 单调递增；`after` = 上次见到的最大 seq；`limit` 缺省 50、上限 200）。响应 `{messages: [ChatMessageView]}`，
+（含前台回合失败的 `[回复失败] …` 结果行；`seq` 单调递增；`after` = 上次见到的最大 seq；`limit` 缺省 50、上限 200）。响应 `{messages: [ChatMessageView]}`，
 `ChatMessageView = { seq, bot_id, text, task_id?, created_at }`。桌面壳经快照 `chat` 段（最近 50 条）与本端点同源消费，按 `seq` 去重。
 
 `GET /v1/task/list`（需鉴权）——响应 `data = { "tasks": [TaskView...] }`，最多 200 行（按 `created_at` 倒序）。
@@ -368,7 +368,7 @@ CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息�
 
 `GET /v1/task/graph?id=<task_id>`（需鉴权）——响应 `{ task_id, admissible: bool, parents: [...], children: [...] }`。
 
-`GET /v1/task/inbox`（需鉴权）——响应 `data = { items: TaskInboxItem[] }`，只列需人工动作的 durable Run（`waiting_user`）与可安全恢复的 interrupted Run。`TaskInboxItem` 含 `run_id`、`task_id`、可选 `step_id`（均为短 ID）、`title`、`status`、`can_resume`、`required_action`、`resolution_options`。`title` 由固定动作白名单生成，绝不取任务标题、prompt、收件人、参数或模型输出；接口不回原始请求、错误正文、执行结果或 checkpoint 内容。`can_resume=true` 仅用于唯一可定位、无待审批/不确定写操作且当前步骤可安全续跑的 interrupted Run；`required_action` 为 `resume` / `approval` / `reconcile` / `review`，只有 `reconcile` 提供 `confirmed_applied` / `confirmed_not_applied` 选项，且必须先对账，不会自动重发。
+`GET /v1/task/inbox`（需鉴权）——响应 `data = { items: TaskInboxItem[] }`，只列需人工动作的 durable Run（`waiting_user`）与可安全恢复的 interrupted Run。`TaskInboxItem` 含 `run_id`、`task_id`、可选 `step_id`（均为短 ID）、`title`、`status`、`can_resume`、`required_action`、`resolution_options`。`title` 由固定动作白名单生成，绝不取任务标题、prompt、收件人、参数或模型输出；接口不回原始请求、错误正文、执行结果或 checkpoint 内容。`can_resume=true` 仅用于唯一可定位、无待审批/不确定写操作且当前步骤可安全续跑的 interrupted Run；已确认完成的外部写（幂等结果或人工 `confirmed_applied`）不再是阻断条件。`required_action` 为 `resume` / `approval` / `reconcile` / `review`：已批准但尚未派发的待执行请求归 `approval`，结果不明的步骤归 `reconcile`，只有 `reconcile` 提供 `confirmed_applied` / `confirmed_not_applied` 选项，且必须先对账，不会自动重发。
 
 `TaskView` 字段：`id`、`title`、`state`、`needs_human`、`seq`、`created_at`、`updated_at`、`last_error`、`result`、`project`（v2 加法）、`activity`（v2 加法，仅 `task/list` 的活动态任务回填，见上）。
 `state` 取值集合（`apps/cli/src/api/server.rs::contract_skeleton`）：`queued` / `running` / `waiting_approval` / `succeeded` / `failed` / `cancelled` / `timed_out` / `rejected` / `interrupted`。

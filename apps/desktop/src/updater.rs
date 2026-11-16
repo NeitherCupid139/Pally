@@ -7,7 +7,9 @@
 use std::cell::RefCell;
 
 use nsh_platform_macos::objc2::rc::Retained;
-use nsh_platform_macos::objc2::runtime::{AnyClass, AnyObject, Bool};
+use nsh_platform_macos::objc2::runtime::AnyObject;
+#[cfg(pally_sparkle)]
+use nsh_platform_macos::objc2::runtime::{AnyClass, Bool};
 use nsh_platform_macos::objc2::{msg_send, MainThreadMarker};
 
 thread_local! {

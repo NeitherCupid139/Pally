@@ -179,8 +179,10 @@ R1 = 1800s、R2 = 900s、R3 = 300s、R0 = 0（无窗口）。
 | `created_at` | `INTEGER` | `NOT NULL` | epoch 毫秒 |
 
 写入用 `INSERT OR REPLACE`（按 `approval_id` 去重）。清理路径：
-`Runtime::execute_pending_approval` **先 `take_pending_exec`（只读）再 `delete_pending_exec`**，
-即「先摘除再执行，至多一次」；审批过期或被拒时（`approve_and_resume` 中状态非 `approved`）也调用
+`Runtime::execute_pending_approval` **只读查看** `pending_exec`，并以同 `approval_id` 的 durable
+`run_steps` 状态作为崩溃分界：没有步骤 = 副作用尚未派发，落 `dispatched` 步骤后才执行；
+`completed` / `failed` = 结果已知，只幂等删除该行；`dispatched` / `uncertain` = 结果未知，
+保留人工对账入口且绝不重放。审批过期或被拒时（`approve_and_resume` 中状态非 `approved`）也调用
 `delete_pending_exec` 作废该行。因此该表不存在「只增不删」的悬挂行。
 
 ### 3.5 `idempotency`
@@ -518,7 +520,7 @@ v31 同时建 `agents(agent_id PRIMARY KEY, name, created_at, updated_at)` 登�
 
 ### 3.20 `chat_messages`（v25）
 
-对话 feed（单前台 Agent 主 Bot，ADR-0040）：前台 Chat Agent 的会话行。`user` 行是 `chat.send` 写入的用户消息（前台上下文；壳不渲染）；`assistant` 行是对用户可见的回复（落定即写——rpi `MessageEnd` 先于工具执行，「先回复用户，再动工具」由此成立）；`event` 行是后台任务的**终态产出**（`record_bot_event` 懒投递：`[后台完成/失败/超时/取消/中断/拒绝 task=…]` 头 + 正文，只服务 `bot:` 前缀任务），进上下文但不触发回合、端点不回——用户下次开口时经历史自然带上。壳经 `GET /v1/chat/messages?after=` 与快照 `chat` 段按 `seq` 增量消费。
+对话 feed（单前台 Agent 主 Bot，ADR-0040）：前台 Chat Agent 的会话行。`user` 行是 `chat.send` 写入的用户消息（前台上下文；壳不渲染）；`assistant` 行是对用户可见的回复（落定即写——rpi `MessageEnd` 先于工具执行，「先回复用户，再动工具」由此成立），前台回合失败（取消除外）也落一条固定文案的 `assistant` 结果行（`[回复失败] …`，不含正文 / 密钥 / 工具原始错误），与回复走同一拉取路径；`event` 行是后台任务的**终态产出**（`record_bot_event` 懒投递：`[后台完成/失败/超时/取消/中断/拒绝 task=…]` 头 + 正文，只服务 `bot:` 前缀任务），进上下文但不触发回合、端点不回——用户下次开口时经历史自然带上。壳经 `GET /v1/chat/messages?after=` 与快照 `chat` 段按 `seq` 增量消费。
 
 | 列 | 类型 | 说明 |
 | --- | --- | --- |

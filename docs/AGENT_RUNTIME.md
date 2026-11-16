@@ -197,7 +197,7 @@ flowchart TB
 | `rpi-agent` | `AgentBuilder`、`AgentTool`、`AgentEvent`、`StreamFn`、`prompt` / `abort` / 事件订阅 | `engine::run`（`loop/mod.rs`） | 不推进任务状态机、不判定风险、不做审批 |
 | `rpi-ai` | `Provider`、`StreamFn`、`Model`、`Tool` / `Schema`；`faux`、Anthropic、OpenAI 兼容 provider | `engine::provider_from_spec`、`engine::offline_provider` | 不持有明文 Key（Key 每次从 `secret/` 取） |
 | `rpi-tools` | `read` / `write` / `edit` / `bash` / `grep` / `find` / `ls`，以及 `ExecutionEnv` / `MutatingEnv` / `OsExecutionEnv` / `FileSystem` | `engine::builtin_toolset`、`engine::env` 再导出 | 内建工具默认不直接放行：必须包成 `ToolRunner` 并经 `Executor` |
-| `rpi-harness` | `Session`、`JsonlSessionStorage`、`SystemClock`、`DefaultIdGenerator`、`SqliteSessionRepo` | `engine::harness` 再导出（`loop/mod.rs`）；`session/mod.rs` 使用 | 不代替任务状态机、不自动重放副作用 |
+| `rpi-harness` | `Session`、`JsonlSessionStorage`、`SystemClock`、`DefaultIdGenerator`、`SqliteSessionRepo` | `engine::harness` 再导出（`loop/mod.rs`）；`session/mod.rs` 使用 | 不代替任务状态机、不自动重放副作用；`AgentHarness` durable 接入评估见 [`RPI_DURABLE_EVALUATION.md`](RPI_DURABLE_EVALUATION.md) |
 
 `rpi-telemetry` / `rpi-plugin-sdk` 是传递依赖，本项目不直接使用；`rpi-tui` / `rpi-cli` 不采用（`TECH_STACK.md` §1.1）。
 
@@ -218,7 +218,7 @@ flowchart TB
 - `ToolRunner`：工具执行契约（`name` / `description` / `schema` / `run`），与 `rpi_agent::AgentTool` 解耦。
 - `ToolOutcome`：文本 + 结构化 `details` + `is_error` + `terminate`（停在审批闸门时要求 Agent Loop 结束本批）。
 - `ModelProvider`：`Arc<dyn rpi_ai::Provider>` 的类型擦除封装；`ModelDescriptor`：`rpi_ai::Model` 的别名。
-- `LoopEvent`：`Started` / `Delta` / `Message` / `ToolStarted` / `ToolFinished` / `Usage` / `Finished` / `Failed`；UI 与审计只认这个枚举。
+- `LoopEvent`：`Started` / `Delta` / `Message` / `ToolStarted` / `ToolFinished` / `Usage` / `Finished` / `Failed` / `Note`；UI 与审计只认这个枚举。
 - `RunConfig`：一次运行所需的模型、provider、系统提示词、工具、观察者、取消 token。
 - `run`、`build_tool`、`wrap_builtin`、`builtin_toolset`、`load_extension_session` / `load_extension_tools`（headless 兼容封装）、`plugin_runners_for`、`build_action_bridge`、`offline_provider`、`provider_from_spec`、`stream_fn_for`、`user_text_message`。
 - `harness`、`env` 子模块：把 session 与文件系统所需的 `rpi` 类型集中再导出；`mcp_adapter` 子模块：再导出 MCP 适配器。扩展工具走 cdylib + `rpi-extensions`，不设 `plugins` 再导出。
@@ -260,10 +260,10 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 
 - **前台是事件驱动的短回合**（不是常驻循环），触发只剩用户消息一种（`ChatTurnRequest`；ADR-0033 的汇报回合 / Tick 回合已删）。每回合 = 每 bot 一把 `tokio::sync::Mutex` 串行 + 上下文（最近 40 条 `chat_messages` + Soul + 后台状态摘要）跑一轮 `run_continue`。**对前台永远 Steering**：新的用户消息 `replace_turn_token` 取消该 bot 在途回合后带全量历史重跑。
 - **`task_send` 工具**（`tools/chat_control.rs`）：`{message, task_id?}`——无 id 新建任务开跑（标题兜底 `bot:<id>:` 前缀）、running 注入 steering、queued/忙排队、闸门态拒绝、终态报错改新建。`agent_cancel` 保留（参数化 `task_id`）。两者是 **chat 级工具**：不钉任务行，包 `ChatToolRunner` 走 `Executor::execute_chat_tool`（校验 → 策略 R1 下限 → 幂等 → 审计，审计落 `chat:<bot>` 伪 id；无审批分叉，策略不放行即拒）。`tool_action` 映射 `task_send`→`task.dispatch`、`agent_cancel`→`task.cancel`（漏映射 = 停审批风暴）。
-- **真 steering 通道不变**（`loop/` 零改动）：`register_signal` 时同步开 `ChatHub::steer_senders`（收端进 `RunConfig.steer` / `ContinueConfig.steer`，`run_agent` 的注入泵喂 `Agent::steer()`；收尾关通道排空残留）。注入入口从 `promote_queued` 换成 `ChatHub::steer_send`（单条消息；通道不在返回 false，调用方回落排队——绝不丢消息）。Queue（`pending_messages`）语义不变：忙碌时排队、当前轮结束串行消化。
+- **真 steering 通道不变**（收发端职责不变）：`register_signal` 时同步开 `ChatHub::steer_senders`（收端进 `RunConfig.steer` / `ContinueConfig.steer`，`run_agent` 的注入泵喂 `Agent::steer()`；收尾关通道排空残留）。`run_task` / `continue_task` 用 `RunCleanup` 守卫统一清理 signal / steering（含墙钟超时等早退）；steering 收尾的 `continue_run()` 仍受取消令牌与步数上限约束。`ChatHub::steer_send` 单条注入，通道不在返回 false，调用方回落排队——绝不丢消息。Queue（`pending_messages`）语义不变：忙碌时排队、当前轮结束串行消化。
 - **后台产出懒投递**：任务终态产出经 `chat::record_bot_event` 落 `chat_messages` event 行（`[后台完成/失败/超时/取消/中断/拒绝 task=…]` + 正文），**不触发前台回合**——用户下次开口经 `build_history`（event 行以 user 形态回喂）自然带上；只服务 `bot:` 前缀任务。`REPORT_ADDENDUM` / `{{report}}` / 每轮 `ChatNotice::Round` / Tick / 汇报 fallback 全部删除；`run_task` / `continue_task` 不再收 `round_tx`。
 - **派发边界**：生产聊天路径不自动派发；确定性直派（`dispatch_chat` + `classify_message`）只剩两个调用方——iOS `/v1/task/chat`（行为不变）与 `--offline` faux 冒烟。离线运行跳过任务命名（`summarize_title` offline 短路，避免解析真模型摸 Keychain）。A2UI 流式照旧（帧由前台回合写），回执 owner 生产绑 `chat:<bot>` 伪任务（`a2ui_start_stream` 放行该前缀）、离线直派绑真任务；`chat_send` 响应的 `task` 仅直派时非空。
-- **对话 feed**：`chat_messages` 表 v25（`DATA_MODEL.md` §3）；`chat_send` 把响应等待上限压在 8s（壳 IPC 读超时 10s），超时回复走 feed。
+- **对话 feed**：`chat_messages` 表 v25（`DATA_MODEL.md` §3）；`chat_send` 把响应等待上限压在 8s（壳 IPC 读超时 10s），超时回复走 feed。前台回合失败（取消除外）在 `chat_turn` 外层落一条固定文案的 `assistant` 结果行（`[回复失败] …`，不含正文 / 密钥 / 工具原始错误），`chat.send` 等待窗与 `chat.messages` 增量拉取都能拿到；A2UI 流另有 error 帧路径。
 
 ---
 
@@ -459,7 +459,13 @@ base 的构建产物入口），或在后台启动本地 dev server（显式 `12
 6. 仍走幂等查重、`tool_started` / `tool_finished` 审计；但**跳过策略闸门**（已经人工批准），也**不套**「结果未知」守卫。
 7. 执行结果不回写审批状态；审批本身在决定时已封存。
 
-终端路径 `pally approval grant` 与 IPC `POST /v1/approval/decide` 都走 `Runtime::approve_and_resume` → `execute_pending_approval`：先摘除 `pending_exec`（至多一次，崩溃不重放未知副作用），再调用 `execute_approved`；执行成功后把工具结果写回 session 并回灌给模型，通过 `continue_task` 续跑原任务（下一步再触发审批会重新停在 `waiting_approval`）。过期或已拒绝的审批不恢复任务，只作废待执行请求。
+终端路径 `pally approval grant` 与 IPC `POST /v1/approval/decide` 都走 `Runtime::approve_and_resume` → `execute_pending_approval`。`pending_exec` 在执行前**不摘除**：先按 `approval_id` 查同名 durable 步骤，状态是崩溃分界的唯一依据。
+
+- 没有步骤：副作用尚未派发。任务若处于 `interrupted`，此时才转回 `running`，随后 `execute_approved` 先落 `dispatched` 步骤再真正调用工具。
+- `completed` / `failed` + 已知结果：只幂等清理 `pending_exec`，不再派发；重复批准不会制造无执行体的 `running`。
+- `dispatched` / `uncertain`：副作用结果未知，**绝不重放**；审批不恢复任务，只留 `task.inbox.required_action = reconcile`，由 `pally task reconcile <step> [--applied]` 人工对账。
+
+执行成功后把工具结果写回 session 并回灌给模型，通过 `continue_task` 续跑原任务（下一步再触发审批会重新停在 `waiting_approval`）。过期或已拒绝的审批不恢复任务，只作废待执行请求。
 
 ### 7.5 设计口径与实现落点
 
@@ -534,8 +540,8 @@ base 的构建产物入口），或在后台启动本地 dev server（显式 `12
 
 1. SQLite 打开后跑迁移：`PRAGMA user_version` 记录版本，`MIGRATIONS` 数组**只追加、不改历史**（新增迁移只能 push 到数组末尾）。
 2. 过期审批先清理（§4.4）。
-3. 只把 `running` 转 `interrupted`；`waiting_approval` 保留。
-4. 不自动调用 `run_task`，不自动重放任何副作用。
+3. 仍处于 `running` 的任务转 `interrupted`；`waiting_approval` 保留。Run/Step 同时核对：`dispatched` 步骤有幂等结果即提交，读与明确幂等写回到 `prepared`，其余写转 `uncertain`，Run 进入 `waiting_user`。
+4. 不自动调用 `run_task`，不自动重放任何副作用；`pally task resume` 只接受满足安全条件的 `interrupted` 任务。
 
 ### 9.3 Session 的落盘与恢复
 
@@ -554,7 +560,10 @@ base 的构建产物入口），或在后台启动本地 dev server（显式 `12
 - `engine::run`（`run_task` 路径）每次都用新的 `pally-<uuid>` 作为 `AgentBuilder` 的 session id；**崩溃重跑不会注入历史**，仍是「同一 prompt 重来」。
 - 对话续跑走独立路径：`task.chat` / `task.continue` → `Runtime::continue_task` → `engine::run_continue`，读取 `Sessions::read_transcript`（user / assistant 文本）后与新消息一起作为初始 transcript 注入（不新增状态转移边，任务保持非终态并复用同一行）。
 - 重跑时副作用不会重复：所有工具调用都经 `Executor`，幂等键按步序区分（§7.3、§8）。
+- 安全续跑不再因「已完成过非幂等写」永久拒绝：已确认结果（幂等记录或人工 `confirmed_applied`）是完成证据，`uncertain` 与未决审批才是硬阻断。`can_resume_run` 与 `task.inbox` 共用同一判定。
 - `pally task resume` 只做 `interrupted → running` 的状态转移，不会自己启动执行；CLI 没有把已存在任务重新送入 `run_task` 的子命令。
+- 审批执行前崩溃：批准决定已封存，但 durable 步骤决定后续动作。已派发/结果不明的步骤由 `pally task reconcile <step> [--applied]` 对账；`--applied` 留 `confirmed_applied` 证据（不伪造工具输出），不带则按未生效记失败。对账后 Run 回到 `failed`，人工 `resume` 才继续。
+- 当前未调用 `AgentHarness::resume_pending()`；`rpi-harness` 的 durable 队列 / 恢复只在 [`RPI_DURABLE_EVALUATION.md`](RPI_DURABLE_EVALUATION.md) 中评估，默认运行路径不变。
 
 ### 9.5 对话任务的分组、命名与清除
 
@@ -573,7 +582,7 @@ base 的构建产物入口），或在后台启动本地 dev server（显式 `12
 - **`run_task` 的前置闸门**：DAG 准入（未满足即拒绝，不进入 Agent Loop）→ 状态转移。插件准入已下线（ADR-0014），不再有这道门。
 - **`serve` 的并发模型**：`POST /v1/task/run` 创建任务后 `tokio::spawn(rt.run_task(...))`，每个请求一个后台任务；**没有队列、没有并发上限、没有背压**。
 - **取消**：`run_task` 注册 `CancellationToken` 到 `Runtime::signals`，`cancel_task` 据此真正中止运行中的 agent（不只改 DB 状态）；工具执行读同一信号。
-- **步数与墙钟上限**：`max_steps`（默认 24）在观察器里计数，超限即取消并标记 `step_limit_hit`（任务转 `failed`，落 Note）；`task_timeout_secs`（默认 900，`0` = 不限）用 `tokio::time::timeout` 包住执行，超时转 `timed_out`。
+- **步数与墙钟上限**：`max_steps`（默认 24）在观察器里计数，超限即取消并标记 `step_limit_hit`（任务转 `failed`，落 Note）；`task_timeout_secs`（默认 900，`0` = 不限）用 `tokio::time::timeout` 包住执行，超时转 `timed_out`，`RunCleanup` 同步清掉 signal / steering，避免残留运行态。后台任务的事件泵积压以 `LoopEvent::Note` 落 `task_events`，收尾等待事件泵排完存量，不再用固定 2s 超时截断 transcript。
 - **不要把它当承诺**：在实现持久队列、并发限流与背压之前，不要对外描述并发能力或任务时限保证。
 
 ---

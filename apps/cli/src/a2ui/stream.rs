@@ -294,13 +294,7 @@ impl A2uiStreamWriter {
         build: impl FnOnce(&A2uiStreamRecord, u64) -> crate::error::Result<T>,
     ) -> Result<(), A2uiProtocolError> {
         self.store
-            .a2ui_append_frame(
-                &self.context.stream_id,
-                terminal,
-                mutation,
-                now_ms() as i64,
-                build,
-            )
+            .a2ui_append_frame(&self.context.stream_id, terminal, mutation, now_ms(), build)
             .map(|_| ())
             .map_err(storage_error)
     }
