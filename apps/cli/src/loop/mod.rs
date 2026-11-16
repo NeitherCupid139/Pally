@@ -639,6 +639,10 @@ pub enum LoopEvent {
     Failed {
         error: String,
     },
+    /// 运行过程中的可观察警告（不中断任务，不携带正文）。
+    Note {
+        text: String,
+    },
     /// 一次模型调用的用量（PRD §7.1 `UsageRecord`，P1.7 成本基线原料）。
     /// 只记数字与模型标识，不落任何提示词/回复正文（NFR-PRIV-1）。
     Usage {
@@ -1065,13 +1069,17 @@ async fn run_agent(
             loop {
                 match rx.recv().await {
                     Ok(ev) => forward(ev, &observer, &f),
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
+                        observer(LoopEvent::Note {
+                            text: format!("事件泵积压 {n} 条，本次 transcript 可能不完整"),
+                        });
+                    }
                     Err(_) => break,
                 }
             }
         })
     };
-    let abort = tokio::select! {
+    let mut abort = tokio::select! {
         out = async {
             match prompt {
                 Some(text) => agent.prompt(text).await,
@@ -1099,15 +1107,25 @@ async fn run_agent(
     }
     if abort.is_none() {
         while agent.has_queued_messages() {
-            if agent.continue_run().await.is_err() {
-                break;
+            tokio::select! {
+                biased;
+                _ = signal.cancelled() => {
+                    agent.abort();
+                    abort = Some("已取消".to_string());
+                    break;
+                }
+                out = agent.continue_run() => {
+                    if out.is_err() {
+                        break;
+                    }
+                }
             }
         }
     }
     // 冲刷尾部事件：channel 在 agent drop 后关闭，pump 收完存量即退出
-    // （确定性，不靠固定 sleep 猜时间）。
+    // （确定性，不靠固定超时截断 transcript）。
     drop(agent);
-    let _ = tokio::time::timeout(std::time::Duration::from_secs(2), pump).await;
+    let _ = pump.await;
     let transcript_out = transcript.lock().map(|t| t.clone()).unwrap_or_default();
     let err = abort.or_else(|| last_error.lock().ok().and_then(|e| e.clone()));
     match err {
