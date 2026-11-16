@@ -125,7 +125,7 @@ import { WeatherCardDemo } from "./WeatherCardDemo";
 import { StockCardDemo } from "./StockCardDemo";
 import { SnapshotToolbarDemo } from "./SnapshotToolbarDemo";
 import { BoardingPassDemo } from "./BoardingPassDemo";
-import { JapaneseReceiptDemo } from "./JapaneseReceiptDemo";
+import { ViennaReceiptDemo } from "./ViennaReceiptDemo";
 import { MarkdownDemo } from "./Markdown";
 import { MailCardDemo } from "./MailCardDemo";
 import { RecommendationCardDemo } from "./RecommendationCardDemo";
@@ -690,7 +690,7 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	"snapshot-toolbar": SnapshotToolbarDemo,
 	// ---- Boarding Pass Check-in ----
 	"boarding-pass": BoardingPassDemo,
-	"japanese-receipt": JapaneseReceiptDemo,
+	"japanese-receipt": ViennaReceiptDemo,
 	"mail-card": MailCardDemo,
 	"recommendation-card": RecommendationCardDemo,
 	"ask-card": AskCardDemo,
