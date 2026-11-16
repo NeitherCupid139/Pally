@@ -74,6 +74,8 @@ const KIT_DESCRIPTIONS: Record<string, string> = {
 	"weather-card": "天气卡：切换预报日时整卡过渡。",
 	"japanese-receipt": "收据卡：纸质小票与双栏信息摘要的暗色框架组合。",
 	"mail-card": "邮件卡：收件箱列表，点开一封看正文与附件；卡变宽自动切成列表加阅读双栏。",
+	"parcel-card": "快递卡：承运商、运单号与当前状态，物流时间轴最新一条高亮。",
+	"cart-card": "购物车卡：商品行、小计、运费与优惠，合计一眼可读。",
 	"boarding-pass": "登机牌：航班信息与值机状态。",
 	"snapshot-toolbar": "截图工具条：选择拍摄范围与选项。",
 	"stock-card": "股市卡片：切换周期的蜡烛图，可擦洗读价。",

@@ -13,6 +13,8 @@
 //   邮件    ```mail     {"title":"收件箱","items":[{"from","subject","preview","time",...}]}
 //   心率    ```heart    {"bpm":72,"mode":"resting"}
 //   专注    ```focus    {"minutes":25}
+//   快递    ```parcel   {"carrier","tracking","status","events":[{time,text,place}]}
+//   购物车  ```cart     {"merchant","items":[{name,qty,price,note}],"total"}
 //
 // 任一围栏不合法 → **整段回落正文**（宁可显示原文，也不显示一张错卡）。
 
@@ -29,6 +31,8 @@ import type {
   MailCardView,
   HeartCardView,
   FocusCardView,
+  ParcelCardView,
+  CartCardView,
   MermaidCardView,
 } from "./data"
 import type { MapMarkerData } from "../../components/src/kit/kit-map"
@@ -38,12 +42,28 @@ import type { CalendarAttendee, CalendarDay, CalendarMeeting } from "../../compo
 import type { RcData, RcItem, RcLabels, RcTax } from "../../components/src/kit/kit-receipt"
 import type { MailAttachment, MailItem } from "../../components/src/kit/kit-mail"
 import type { HeartRange } from "../../components/src/kit/kit-heart"
+import type { ParcelEvent } from "../../components/src/kit/kit-parcel"
+import type { CartItem } from "../../components/src/kit/kit-cart"
 import { parseWeatherView } from "./weather-directive"
 
 /** 单块体积上限：异常输出不拖垮解析与消息流。 */
 export const MAX_CARD_DIRECTIVE = 32 * 1024
 
-const LANGS = ["weather", "map", "stock", "event", "calendar", "boarding", "receipt", "mail", "heart", "focus", "mermaid"] as const
+const LANGS = [
+  "weather",
+  "map",
+  "stock",
+  "event",
+  "calendar",
+  "boarding",
+  "receipt",
+  "mail",
+  "heart",
+  "focus",
+  "parcel",
+  "cart",
+  "mermaid",
+] as const
 const FENCE = new RegExp(String.raw`\`\`\`(${LANGS.join("|")})[ \t]*\r?\n([\s\S]*?)\`\`\``, "g")
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
@@ -384,6 +404,101 @@ function parseFocus(v: unknown): FocusCardView | null {
   return { minutes: v.minutes, min: v.min, max: v.max }
 }
 
+const MAX_PARCEL_EVENTS = 30
+const MAX_CART_ITEMS = 30
+/** 金额上限：再大的值多半是模型把分 / 厘当成了元，拒绝整张卡而不是显示一串怪数字。 */
+const MAX_CART_AMOUNT = 1_000_000_000
+const MAX_CART_QTY = 999
+
+/** 必填文本：trim 后非空且不超长；否则视为非法。 */
+function reqText(v: unknown, max: number): string | null {
+  if (!isStr(v)) return null
+  const t = v.trim()
+  return t === "" || t.length > max ? null : t
+}
+
+/** 可选文本：缺省 / null / 全空白 → undefined；类型不对或超长 → null（非法）。 */
+function optText(v: unknown, max: number): string | undefined | null {
+  if (v === undefined || v === null) return undefined
+  if (!isStr(v)) return null
+  const t = v.trim()
+  if (t === "") return undefined
+  return t.length > max ? null : t
+}
+
+/** 金额：缺省 / null → undefined；负数、非有限数或超上限 → null（非法）。 */
+function optAmount(v: unknown, max: number): number | undefined | null {
+  if (v === undefined || v === null) return undefined
+  if (!isNum(v) || v < 0 || v > max) return null
+  return v
+}
+
+/**
+ * 快递卡：承运商 / 运单号 / 状态 / 最新在前的物流更新，全部必填。
+ *
+ * 字段一律 trim；可选字段的空串归为 undefined（不渲染空行），超长或类型不对
+ * 整卡判非法——宁可回落正文，也不出一张排版被挤爆的卡。
+ */
+function parseParcel(v: unknown): ParcelCardView | null {
+  if (!isObj(v)) return null
+  const carrier = reqText(v.carrier, 40)
+  const tracking = reqText(v.tracking, 64)
+  const status = reqText(v.status, 24)
+  const eta = optText(v.eta, 40)
+  const from = optText(v.from, 40)
+  const to = optText(v.to, 40)
+  if (!carrier || !tracking || !status || eta === null || from === null || to === null) return null
+  if (!Array.isArray(v.events) || v.events.length === 0 || v.events.length > MAX_PARCEL_EVENTS) return null
+  const events: ParcelEvent[] = []
+  for (const item of v.events) {
+    if (!isObj(item)) return null
+    const time = reqText(item.time, 40)
+    const text = reqText(item.text, 200)
+    const place = optText(item.place, 60)
+    if (!time || !text || place === null) return null
+    events.push({ time, text, place })
+  }
+  return { carrier, tracking, status, events, eta, from, to }
+}
+
+function parseCartItem(v: unknown): CartItem | null {
+  if (!isObj(v)) return null
+  const name = reqText(v.name, 80)
+  const note = optText(v.note, 60)
+  if (!name || note === null) return null
+  // 件数必须是正整数：0 / 小数 / 负值会让「共 N 件」与行金额失真。
+  if (!isNum(v.qty) || !Number.isInteger(v.qty) || v.qty < 1 || v.qty > MAX_CART_QTY) return null
+  if (!isNum(v.price) || v.price < 0 || v.price > MAX_CART_AMOUNT) return null
+  return { name, qty: v.qty, price: v.price, note }
+}
+
+/**
+ * 购物车卡：条目与合计必填；小计 / 运费 / 优惠可选。
+ *
+ * 价格与金额必须是 0..MAX_CART_AMOUNT 的有限数，`total` 不能省；可选金额的空值
+ * 归为 undefined，负值 / 非数整卡判非法。合计只显示调用方给的值，不做结算计算。
+ */
+function parseCart(v: unknown): CartCardView | null {
+  if (!isObj(v)) return null
+  const merchant = optText(v.merchant, 40)
+  const currency = optText(v.currency, 4)
+  const subtotal = optAmount(v.subtotal, MAX_CART_AMOUNT)
+  const shipping = optAmount(v.shipping, MAX_CART_AMOUNT)
+  const discount = optAmount(v.discount, MAX_CART_AMOUNT)
+  const total = optAmount(v.total, MAX_CART_AMOUNT)
+  if (merchant === null || currency === null) return null
+  if (subtotal === null || shipping === null || discount === null) return null
+  if (total === undefined || total === null) return null
+  if (!Array.isArray(v.items) || v.items.length === 0 || v.items.length > MAX_CART_ITEMS) return null
+  const items: CartItem[] = []
+  for (const item of v.items) {
+    const row = parseCartItem(item)
+    if (!row) return null
+    items.push(row)
+  }
+  return { merchant, currency, items, subtotal, shipping, discount, total }
+}
+
 function parseCardValue(lang: string, value: unknown): CardView | null {
   switch (lang) {
     case "map": {
@@ -421,6 +536,14 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     case "focus": {
       const data = parseFocus(value)
       return data ? { type: "focus", data } : null
+    }
+    case "parcel": {
+      const data = parseParcel(value)
+      return data ? { type: "parcel", data } : null
+    }
+    case "cart": {
+      const data = parseCart(value)
+      return data ? { type: "cart", data } : null
     }
     default:
       return null

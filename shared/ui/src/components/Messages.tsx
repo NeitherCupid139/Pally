@@ -34,6 +34,8 @@ import { JapaneseReceipt } from "../../../components/src/kit/kit-receipt"
 import { MailCard } from "../../../components/src/kit/kit-mail"
 import { HeartRateCard } from "../../../components/src/kit/kit-heart"
 import { FocusTimeCard } from "../../../components/src/kit/kit-focus"
+import { ParcelCard } from "../../../components/src/kit/kit-parcel"
+import { CartCard } from "../../../components/src/kit/kit-cart"
 import { Icons } from "../../../components/src/Icons"
 import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK, enterMotion, loopValue } from "../../../components/src/kit/motion"
 import { MessageSticker, StickerAddButton, type StickerPick } from "./MessageSticker"
@@ -569,7 +571,7 @@ function WeatherMessage(props: { m: () => Extract<Message, { kind: "weather" }> 
 }
 
 /** 富卡片 —— 任务结果里的 ```map / stock / event / calendar / boarding /
- *  receipt / heart / focus 围栏；数据已在 `card-directive` 严格校验。 */
+ *  receipt / heart / focus / parcel / cart 围栏；数据已在 `card-directive` 严格校验。 */
 function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
   const c = props.m().card
   const shell = { alignSelf: "flex-start", maxWidth: "100%" } as const
@@ -639,6 +641,34 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
       return (
         <View style={shell}>
           <FocusTimeCard min={c.data.min} max={c.data.max} defaultValue={c.data.minutes} />
+        </View>
+      )
+    case "parcel":
+      return (
+        <View style={shell}>
+          <ParcelCard
+            carrier={c.data.carrier}
+            tracking={c.data.tracking}
+            status={c.data.status}
+            events={c.data.events}
+            eta={c.data.eta}
+            from={c.data.from}
+            to={c.data.to}
+          />
+        </View>
+      )
+    case "cart":
+      return (
+        <View style={shell}>
+          <CartCard
+            merchant={c.data.merchant}
+            currency={c.data.currency}
+            items={c.data.items}
+            subtotal={c.data.subtotal}
+            shipping={c.data.shipping}
+            discount={c.data.discount}
+            total={c.data.total}
+          />
         </View>
       )
     case "mail":

@@ -128,6 +128,8 @@ import { BoardingPassDemo } from "./BoardingPassDemo";
 import { ViennaReceiptDemo } from "./ViennaReceiptDemo";
 import { MarkdownDemo } from "./Markdown";
 import { MailCardDemo } from "./MailCardDemo";
+import { ParcelCardDemo } from "./ParcelCardDemo";
+import { CartCardDemo } from "./CartCardDemo";
 import { RecommendationCardDemo } from "./RecommendationCardDemo";
 import { AskCardDemo } from "../../../shared/components/src/kit/kit-ask-card";
 import { AgentScreenDemo } from "../../../shared/components/src/kit/kit-agent-screen";
@@ -692,6 +694,8 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	"boarding-pass": BoardingPassDemo,
 	"japanese-receipt": ViennaReceiptDemo,
 	"mail-card": MailCardDemo,
+	"parcel-card": ParcelCardDemo,
+	"cart-card": CartCardDemo,
 	"recommendation-card": RecommendationCardDemo,
 	"ask-card": AskCardDemo,
 	"agent-screen": AgentScreenDemo,

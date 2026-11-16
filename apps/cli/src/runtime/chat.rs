@@ -861,7 +861,7 @@ async fn chat_turn_inner(
 /// 卡片围栏的语言标记（与 `shared/ui/src/card-directive.ts` 的 LANGS 同口径）。
 const CARD_FENCE_LANGS: &[&str] = &[
     "weather", "map", "stock", "event", "calendar", "boarding", "receipt", "mail", "heart",
-    "focus", "mermaid",
+    "focus", "parcel", "cart", "mermaid",
 ];
 
 /// 从一段文本里抽出所有卡片围栏（含 ```lang … ``` 整块）。只认上面的白名单，

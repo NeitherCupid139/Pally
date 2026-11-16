@@ -7,6 +7,8 @@ import type { BoardingData } from "../../components/src/kit/kit-boarding"
 import type { RcData } from "../../components/src/kit/kit-receipt"
 import type { MailItem } from "../../components/src/kit/kit-mail"
 import type { HeartRange } from "../../components/src/kit/kit-heart"
+import type { ParcelEvent } from "../../components/src/kit/kit-parcel"
+import type { CartItem } from "../../components/src/kit/kit-cart"
 import { FACE_IDS, type FaceId } from "../../components/src/kit/grok-face-portraits"
 import { GROK_FACE_IDS } from "../../components/src/kit/grok-face-data"
 export type { FaceId } from "../../components/src/kit/grok-face-portraits"
@@ -181,6 +183,30 @@ export interface FocusCardView {
   max?: number
 }
 
+/** 快递卡（```parcel 围栏；轨迹必须来自承运商 / 用户提供的真实物流信息）。 */
+export interface ParcelCardView {
+  carrier: string
+  tracking: string
+  status: string
+  /** 物流更新，最新在前。 */
+  events: ParcelEvent[]
+  eta?: string
+  from?: string
+  to?: string
+}
+
+/** 购物车卡（```cart 围栏；条目与金额须来自工具 / 连接器或用户原话）。 */
+export interface CartCardView {
+  merchant?: string
+  currency?: string
+  items: CartItem[]
+  subtotal?: number
+  shipping?: number
+  /** 优惠金额（正数，从合计里减掉）。 */
+  discount?: number
+  total: number
+}
+
 /** 任务结果里的富卡片（每种卡的数据都已校验，直接交给首方组件渲染）。 */
 export interface MermaidCardView {
 	/** Mermaid 源码（flowchart / sequenceDiagram / …）。 */
@@ -198,6 +224,8 @@ export type CardView =
   | { type: "mail"; data: MailCardView }
   | { type: "heart"; data: HeartCardView }
   | { type: "focus"; data: FocusCardView }
+  | { type: "parcel"; data: ParcelCardView }
+  | { type: "cart"; data: CartCardView }
   | { type: "mermaid"; data: MermaidCardView }
 
 type MessageBody = {

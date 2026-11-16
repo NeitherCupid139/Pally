@@ -421,6 +421,96 @@ test("mail 围栏解析：合法邮件列表成卡片，缺字段 / 空列表回
   expect(parseCardReply(empty)).toEqual({ text: empty, cards: [] })
 })
 
+const PARCEL_VIEW = {
+  carrier: "顺丰速运",
+  tracking: "SF1234567890",
+  status: "运输中",
+  eta: "明天 18:00 前",
+  from: "杭州",
+  to: "上海",
+  events: [
+    { time: "11 月 16 日 09:12", text: "快件已到达上海转运中心", place: "上海" },
+    { time: "11 月 15 日 21:40", text: "快件已从杭州发出", place: "杭州" },
+  ],
+}
+
+const CART_VIEW = {
+  merchant: "星巴克",
+  currency: "¥",
+  items: [
+    { name: "燕麦拿铁", qty: 2, price: 32, note: "大杯 / 少冰" },
+    { name: "可颂", qty: 1, price: 18 },
+  ],
+  subtotal: 82,
+  shipping: 0,
+  discount: 8,
+  total: 74,
+}
+
+test("parcel / cart 围栏解析：合法卡片按顺序生成，缺字段或数值非法回落正文", () => {
+  const raw = "快递到了。\n```parcel\n" + JSON.stringify(PARCEL_VIEW) + "\n```\n```cart\n" + JSON.stringify(CART_VIEW) + "\n```"
+  const ok = parseCardReply(raw)
+  expect(ok.text).toBe("快递到了。")
+  expect(ok.cards.length).toBe(2)
+  const parcel = ok.cards[0] as {
+    kind: string
+    card: { type: string; data: { carrier: string; tracking: string; status: string; events: { time: string }[] } }
+  }
+  expect(parcel.card.type).toBe("parcel")
+  expect(parcel.card.data.carrier).toBe("顺丰速运")
+  expect(parcel.card.data.tracking).toBe("SF1234567890")
+  expect(parcel.card.data.events.length).toBe(2)
+  expect(parcel.card.data.events[0]?.time).toBe("11 月 16 日 09:12")
+
+  const cart = ok.cards[1] as {
+    kind: string
+    card: { type: string; data: { merchant: string; items: { name: string; qty: number }[]; total: number } }
+  }
+  expect(cart.card.type).toBe("cart")
+  expect(cart.card.data.merchant).toBe("星巴克")
+  expect(cart.card.data.items.length).toBe(2)
+  expect(cart.card.data.total).toBe(74)
+
+  // 缺运单号 / 空轨迹 / 数量非正 / 缺合计 → 整段回落正文，不出半张卡。
+  const missingTracking = "```parcel\n" + JSON.stringify({ ...PARCEL_VIEW, tracking: "" }) + "\n```"
+  expect(parseCardReply(missingTracking)).toEqual({ text: missingTracking, cards: [] })
+  const noEvents = "```parcel\n" + JSON.stringify({ ...PARCEL_VIEW, events: [] }) + "\n```"
+  expect(parseCardReply(noEvents)).toEqual({ text: noEvents, cards: [] })
+  const badQty = "```cart\n" + JSON.stringify({ ...CART_VIEW, items: [{ name: "拿铁", qty: 0, price: 32 }] }) + "\n```"
+  expect(parseCardReply(badQty)).toEqual({ text: badQty, cards: [] })
+  const noTotal = "```cart\n" + JSON.stringify({ items: [{ name: "拿铁", qty: 1, price: 32 }] }) + "\n```"
+  expect(parseCardReply(noTotal)).toEqual({ text: noTotal, cards: [] })
+
+  // 可选字段的空串 / 全空白归为 undefined：不渲染空行，也不整卡判死。
+  const sparse = parseCardReply(
+    "```parcel\n" +
+      JSON.stringify({ ...PARCEL_VIEW, eta: "   ", from: "", to: undefined }) +
+      "\n```\n```cart\n" +
+      JSON.stringify({ ...CART_VIEW, merchant: "", currency: "" }) +
+      "\n```",
+  )
+  expect(sparse.cards.length).toBe(2)
+  const sparseParcel = sparse.cards[0] as { card: { data: { eta?: string; from?: string; to?: string } } }
+  expect(sparseParcel.card.data.eta).toBe(undefined)
+  expect(sparseParcel.card.data.from).toBe(undefined)
+  expect(sparseParcel.card.data.to).toBe(undefined)
+  const sparseCart = sparse.cards[1] as { card: { data: { merchant?: string; currency?: string } } }
+  expect(sparseCart.card.data.merchant).toBe(undefined)
+  expect(sparseCart.card.data.currency).toBe(undefined)
+
+  // 件数必须正整数；金额超上限 / 为负 / 状态超长 → 整卡回落，不显示失真数字。
+  for (const bad of [
+    { ...CART_VIEW, items: [{ name: "拿铁", qty: 1.5, price: 32 }] },
+    { ...CART_VIEW, items: [{ name: "拿铁", qty: 1, price: -1 }] },
+    { ...CART_VIEW, total: 2_000_000_000 },
+  ]) {
+    const rawCart = "```cart\n" + JSON.stringify(bad) + "\n```"
+    expect(parseCardReply(rawCart)).toEqual({ text: rawCart, cards: [] })
+  }
+  const longStatus = "```parcel\n" + JSON.stringify({ ...PARCEL_VIEW, status: "运".repeat(25) }) + "\n```"
+  expect(parseCardReply(longStatus)).toEqual({ text: longStatus, cards: [] })
+})
+
 test("mermaid 围栏解析：合法源码成卡片，非法回落正文", () => {
   // 合法：flowchart 头 → kind:"card"，正文块被摘除
   const ok = parseCardReply("看这个流程。\n```mermaid\nflowchart LR\n  A --> B\n```")

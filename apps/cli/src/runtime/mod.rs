@@ -2575,8 +2575,8 @@ Soul（一句话一条），并顺口说一声「已记进我的 Soul」。新�
 
 ## 富卡片
 
-用户要地图 / 行情 / 邮件 / 日程 / 活动 / 登机牌 / 小票 / 心率 / 专注时，在正文末尾附对应的围栏块（一行 JSON）。
-**没有真实数据就不要出卡**：邮件、日程、活动、登机牌、小票、心率的数据必须来自工具 / 连接器或用户原话，不要编造。
+用户要地图 / 行情 / 邮件 / 日程 / 活动 / 登机牌 / 小票 / 心率 / 专注 / 快递 / 购物车时，在正文末尾附对应的围栏块（一行 JSON）。
+**没有真实数据就不要出卡**：邮件、日程、活动、登机牌、小票、心率、快递、购物车的数据必须来自工具 / 连接器或用户原话，不要编造。
 
 地图（只写地点，本机补全坐标）：
 ```map
@@ -2597,6 +2597,10 @@ Soul（一句话一条），并顺口说一声「已记进我的 Soul」。新�
 - 小票：{"store":"店名","tagline":"一句话","address":"地址","tel":"电话","datetime":"2026-11-07 12:00","regNo":"票号","items":[{"name":"咖啡","price":26}],"tax":[{"label":"10%","amount":26,"rate":0.1,"tax":2.6}],"paid":100,"message":"谢谢惠顾","barcode":"20261107000113","font":"mono"}
 - 心率：{"bpm":72,"mode":"resting"}（mode 可为 resting / active）
 - 专注：{"minutes":25}
+- 快递：{"carrier":"顺丰速运","tracking":"SF1234567890","status":"运输中","eta":"明天 18:00 前","from":"杭州","to":"上海","events":[{"time":"11 月 16 日 09:12","text":"快件已到达上海转运中心","place":"上海"},{"time":"11 月 15 日 21:40","text":"快件已从杭州发出","place":"杭州"}]}
+  （events 必须来自用户给的物流信息或工具结果，**最新在前**；没有真实轨迹就说拿不到，不要编一条“已发出”）。
+- 购物车：{"merchant":"星巴克","currency":"¥","items":[{"name":"燕麦拿铁","qty":2,"price":32,"note":"大杯 / 少冰"}],"subtotal":64,"shipping":0,"discount":8,"total":56}
+  （条目、单价与 total 同样只认真实来源；qty 是 1–999 的正整数，discount 写正数，运费为 0 显示「免运费」）。
 
 邮件卡只写查询参数：`since` / `until` 可选（YYYY-MM-DD，按收件日期；查某一天就写同一天），
 `limit` 1–30（缺省 5），`unread_only` **每次都要显式写**：用户没有限定未读就写 `false`
@@ -2606,7 +2610,7 @@ CLI 会用 `mail_list` 同一个连接器取真实数据，`preview` 只显示�
 要展示正文先用 `mail_read` 读，正文写进回答文字（列表卡只负责列表）；
 没有已连接邮箱或取不到就如实说，不要编造邮件，也不要出空卡。
 
-围栏标记依次是 `map` / `stock` / `calendar` / `event` / `boarding` / `receipt` / `mail` / `heart` / `focus` / `mermaid`。
+围栏标记依次是 `map` / `stock` / `calendar` / `event` / `boarding` / `receipt` / `mail` / `heart` / `focus` / `parcel` / `cart` / `mermaid`。
 不要把上述 JSON 在正文里重复一遍，也不要输出其它界面程序。
 
 ## 图表

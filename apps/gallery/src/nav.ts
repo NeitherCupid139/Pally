@@ -104,6 +104,8 @@ export const CATEGORY_NAV: NavGroup[] = [
 				{ id: "boarding-pass", label: "BoardingPass", mono: true },
 				{ id: "japanese-receipt", label: "JapaneseReceipt", mono: true },
 				{ id: "mail-card", label: "MailCard", mono: true },
+				{ id: "parcel-card", label: "ParcelCard", mono: true },
+				{ id: "cart-card", label: "CartCard", mono: true },
 			],
 		},
 	{

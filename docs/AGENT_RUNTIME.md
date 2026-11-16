@@ -334,10 +334,10 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 `weather.read` 规则与 `GET /v1/weather` 都不再有；补全只是任务结果的后处理，不新增工具、端点或桥命令。
 
 **其余富卡片**（ADR-0022）：模型在正文末尾附 `map` / `stock` / `event` / `calendar` / `boarding` /
-`receipt` / `mail` / `heart` / `focus` 围栏。地图与股市仍是「请求形状」——`map` 只写地点清单、`stock` 只写标的，
+`receipt` / `mail` / `heart` / `focus` / `parcel` / `cart` 围栏。地图与股市仍是「请求形状」——`map` 只写地点清单、`stock` 只写标的，
 由 CLI 在结果落库前确定性取数补全（`map.rs` 走 OSM Nominatim 地理编码，`stock.rs` 走 Yahoo Finance
-chart）；取不到换成如实说明。邮件 / 日程 / 活动 / 登机牌 / 小票 / 心率没有公共数据源，**数据必须来自工具 /
-连接器或用户原话**；邮件卡的 `items[]` 只放 `mail_list` / `mail_read` 的真实结果，专注卡只带分钟数。模型若已产出完整视图（例如经高德 / 百度 / 搜索 MCP），原样保留。
+chart）；取不到换成如实说明。邮件 / 日程 / 活动 / 登机牌 / 小票 / 心率 / 快递 / 购物车没有公共数据源，**数据必须来自工具 /
+连接器或用户原话**；邮件卡的 `items[]` 只放 `mail_list` / `mail_read` 的真实结果，专注卡只带分钟数，快递卡的物流更新按最新在前，购物车的条目与 `total` 只认真实金额。模型若已产出完整视图（例如经高德 / 百度 / 搜索 MCP），原样保留。
 
 **渲染侧**（`shared/ui`）：
 
@@ -349,7 +349,7 @@ chart）；取不到换成如实说明。邮件 / 日程 / 活动 / 登机牌 / 
 - `App.tsx` 把正文写成 `kind: "bot"` 文字气泡，每个视图 push 一条卡片消息。
 - 渲染全部用首方套件组件（`shared/components/src/kit/`）：`WeatherCard` / `MapView` / `StockCard` /
   `EventCard` / `CalendarDayCard` / `BoardingPass` / `JapaneseReceipt` / `MailCard` / `HeartRateCard` /
-  `FocusTimeCard`；
+  `FocusTimeCard` / `ParcelCard` / `CartCard`；
   组件只渲染、不取数。地图瓦片由 UI 直接向 `tile.openstreetmap.org` 取（宿主 `nsh.json` 已放行），
   其余卡片数据都经任务结果流动。
 - 首页没有天气小部件（C-70）。
