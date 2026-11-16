@@ -78,7 +78,7 @@ export function thinkingRows(events: TraceEvent[]): ThinkingRow[] {
 		const p = payload(e)
 		switch (e.kind) {
 			case "task_created":
-				out.push({ id: e.event_id, primary: "开始处理", state: "ok" })
+				out.push({ id: e.event_id, icon: "sparkles", primary: "开始处理", state: "ok" })
 				break
 			case "agent_message": {
 				const text = str(p.preview).trim()
@@ -90,8 +90,9 @@ export function thinkingRows(events: TraceEvent[]): ThinkingRow[] {
 				const meta = toolMeta(tool)
 				out.push({
 					id: e.event_id,
+					icon: meta.icon,
 					primary: meta.title,
-					secondary: meta.sub ?? tool,
+					chip: meta.sub ?? tool,
 					mono: true,
 					state: "running",
 				})
@@ -111,7 +112,7 @@ export function thinkingRows(events: TraceEvent[]): ThinkingRow[] {
 				break
 			}
 			case "approval_requested":
-				out.push({ id: e.event_id, primary: "等待你确认", state: "running" })
+				out.push({ id: e.event_id, icon: "clipboard", primary: "等待你确认", state: "running" })
 				pendingApproval = out.length - 1
 				break
 			case "approval_decided": {
@@ -119,18 +120,24 @@ export function thinkingRows(events: TraceEvent[]): ThinkingRow[] {
 				const label = approved ? "已批准" : "已拒绝"
 				const state = approved ? "ok" : "error"
 				if (pendingApproval !== null && out[pendingApproval]) {
-					out[pendingApproval] = { id: out[pendingApproval].id, primary: label, state }
+					out[pendingApproval] = {
+						id: out[pendingApproval].id,
+						icon: approved ? "check" : "x",
+						primary: label,
+						state,
+					}
 					pendingApproval = null
 				} else {
-					out.push({ id: e.event_id, primary: label, state })
+					out.push({ id: e.event_id, icon: approved ? "check" : "x", primary: label, state })
 				}
 				break
 			}
 			case "plugin_denied":
 				out.push({
 					id: e.event_id,
+					icon: "shield",
 					primary: "插件拒绝执行",
-					secondary: str(p.reason) || undefined,
+					chip: str(p.reason) || undefined,
 					state: "error",
 				})
 				break
