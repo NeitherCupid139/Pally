@@ -43,6 +43,7 @@ NSH 特指 [nsh.dev](https://nsh.dev/) 的 Native Shell。
 | [ADR-0040](ADR-0040-single-agent-chat-tool.md) | 主 Bot 收敛为单前台 Agent + 一个任务派发工具 | 已采纳 | `AGENT_RUNTIME.md` §5.6；`API_SPEC.md` §5；`PERMISSIONS.md` §4 |
 | [ADR-0041](ADR-0041-im-bound-to-assistant-auto-reply.md) | IM 通道绑定当前助理并由其自动回复 | 已采纳 | `API_SPEC.md` §5（`im.*`）；`ACCEPTANCE-RUNBOOK.md` |
 | [ADR-0042](ADR-0042-telegram-slack-skip-whatsapp.md) | 通讯接入 Telegram 与 Slack，WhatsApp 暂不接入 | 已采纳 | `API_SPEC.md` §5（`im.*`）；`ACCEPTANCE-RUNBOOK.md` §6 |
+| [ADR-0043](ADR-0043-location-host-native.md) | 定位由宿主原生按需获取，CLI 只发请求 | 已采纳 | `PERMISSIONS.md` §4；`API_SPEC.md` §9；`AGENT_RUNTIME.md` §6 |
 
 ### 不再复用的编号
 

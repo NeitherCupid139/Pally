@@ -66,6 +66,10 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>LSMinimumSystemVersion</key>       <string>14.0</string>
     <key>NSPrincipalClass</key>             <string>NSApplication</string>
     <key>NSHighResolutionCapable</key>      <true/>
+    <!-- 位置（ADR-0043）：`location_current` 工具经宿主原生取一次位，系统弹的
+         授权框文案就是这句；没有它 CoreLocation 直接不给授权。 -->
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>用于在助理需要时取一次当前位置（天气 / 附近 / 路线等）；坐标只发给你自己的 Pally。</string>
 ${sparkle_plist}
 </dict>
 </plist>

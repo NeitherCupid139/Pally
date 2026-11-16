@@ -45,6 +45,17 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
 	"NSError",
 	"NSArray",
 	"NSBundle",
+	"NSDate",
+	"NSUserDefaults",
+] }
+# 位置（ADR-0043）：CLI 的 `location_current` 工具落请求，壳用 CoreLocation
+# 取一次位经原生专用端点回传（`location.rs`）。与 `objc2-app-kit 0.3.2` 同代，
+# 共享同一个 objc2 0.6。
+objc2-core-location = { version = "=0.3.2", default-features = false, features = [
+	"std",
+	"CLLocation",
+	"CLLocationManager",
+	"CLLocationManagerDelegate",
 ] }
 # 宿主侧预览窗口（`preview.rs`）：任务产物的 HTML 走**宿主原生** WKWebView，
 # 模块侧不授予 `webview` 能力（`shared/host-capabilities.json` 不动）。

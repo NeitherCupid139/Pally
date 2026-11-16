@@ -55,6 +55,8 @@ targets:
         NSFaceIDUsageDescription: 用于确认高风险操作（审批）。
         # P1.12「心情 ← HRV」：读取心率变异性样本做个人状态参考。
         NSHealthShareUsageDescription: 读取心率变异性（HRV）样本，在 Pally 里提供状态参考；数据只发往你自己的 Pally。
+        # ADR-0043：助理需要时取一次当前位置（`location_current` 工具）。
+        NSLocationWhenInUseUsageDescription: 用于在助理需要时取一次当前位置（天气 / 附近 / 路线等）；坐标只发给你自己的 Pally。
         # 本地预览：agent dev server 只走 loopback 明文 http（127.0.0.1 / ::1），
         # 用 ATS 的本地网络豁免放行；不放开任意 http 明文。
         NSAppTransportSecurity:

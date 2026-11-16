@@ -47,6 +47,8 @@ pub struct Runtime {
     pub registry: Arc<Registry>,
     /// 本机连接器授权（Apple Mail / Calendar / Reminders）。
     pub connectors: Arc<crate::connectors::Connectors>,
+    /// 定位取用（ADR-0043）：工具落请求、宿主原生取位回传；只在本机内存里停几秒。
+    pub location: Arc<crate::location::LocationBridge>,
     /// 飞书 / Lark IM 连接器（凭据在 Keychain；消息走官方 API）。
     pub im: Arc<crate::im::ImManager>,
     /// 运行中任务的取消令牌表。
@@ -154,8 +156,9 @@ impl Runtime {
         let signals: Arc<SignalMap> = Arc::new(std::sync::Mutex::new(HashMap::new()));
         let connectors = Arc::new(crate::connectors::Connectors::load(&config.data_dir)?);
         let im = Arc::new(crate::im::ImManager::load(&config.data_dir)?);
+        let location = Arc::new(crate::location::LocationBridge::new());
         let registry_and_plugins =
-            Self::build_registry(&config, &connectors, &store, bridge, ask_mailbox);
+            Self::build_registry(&config, &connectors, &store, bridge, ask_mailbox, &location);
         let registry = Arc::new(registry_and_plugins.0);
         let policy_mode = Arc::new(AtomicU8::new(
             ApprovalMode::parse(&config.approval_mode)
@@ -193,6 +196,7 @@ impl Runtime {
             offline: std::sync::atomic::AtomicBool::new(false),
             connectors,
             im,
+            location,
             signals,
             chat,
             instance_token: uuid::Uuid::now_v7().to_string(),
@@ -552,6 +556,7 @@ impl Runtime {
         store: &crate::store::Store,
         bridge: Option<Arc<crate::engine::PluginBridge>>,
         ask_mailbox: crate::engine::AskMailbox,
+        location: &Arc<crate::location::LocationBridge>,
     ) -> (Registry, Option<Arc<crate::engine::PluginHostHandle>>) {
         let mut reg = Registry::new();
         for runner in crate::engine::builtin_toolset(&config.work_dir) {
@@ -572,6 +577,14 @@ impl Runtime {
         reg.register(Arc::new(crate::tools::notes::NotesListTool), true);
         // 心情参考（P1.12）：读 health_samples 对照个人基线；数据由 iOS 壳推。R1。
         reg.register(Arc::new(crate::tools::health::MoodTool::new(store)), true);
+        // 当前定位（ADR-0043）：CLI 落请求，宿主原生取位（CoreLocation /
+        // CLLocationManager）回传；拿不到就如实说。R1（`location.read`）。
+        reg.register(
+            Arc::new(crate::tools::location::LocationCurrentTool::new(
+                Arc::clone(location),
+            )),
+            true,
+        );
         // 静息心率 / 睡眠时长参考（P1.12 余项「心率 / 睡眠同一管线」）：同一张
         // health_samples 表按指标读，对照个人基线。R1。
         reg.register(

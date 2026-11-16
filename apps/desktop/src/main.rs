@@ -18,6 +18,7 @@ mod gallery;
 mod instance;
 mod ipc;
 mod limits;
+mod location;
 mod mapview;
 mod notify;
 mod packages;

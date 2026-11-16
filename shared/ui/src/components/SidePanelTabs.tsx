@@ -378,7 +378,7 @@ export function AppsPage(props: {
 }) {
   const remote = (a: AppId) => a === "gmail" || a === "outlook"
   const pending = (a: AppId) => connectorPending() === a
-  // 与设置 → 连接器同一份名单：iOS 追加 Apple 健康，桌面不显示。
+  // 与设置 → 连接器同一份名单：两端都有「位置」，iOS 另追加 Apple 健康。
   const apps = () => connectorApps(platform.os)
   return (
     <ScrollShadow

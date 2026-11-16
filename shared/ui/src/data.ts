@@ -15,6 +15,7 @@ export type AppId =
   | "reminders"
   | "calendar"
   | "health"
+  | "location"
   | "photos"
   | "home"
   | "music"
@@ -282,7 +283,7 @@ export const APPS: Record<AppId, {
   bg: string
   fg: string
   glyph: string
-  icon?: "heart" | "note" | "reminders" | "weather" | "calendar" | "notes" | "mail" | "maps" | "photos" | "gmail" | "outlook"
+  icon?: "heart" | "note" | "reminders" | "weather" | "calendar" | "notes" | "mail" | "maps" | "map-pin" | "photos" | "gmail" | "outlook"
 }> = {
   reminders: {
     name: "Apple 提醒事项",
@@ -304,6 +305,15 @@ export const APPS: Record<AppId, {
     fg: "#FF2D55",
     glyph: "",
     icon: "heart",
+  },
+  // ADR-0043：定位不是 Apple App 的连接器，而是「取一次位置」的本机能力
+  // （两端宿主都读系统定位）。开关在设置里，授权框文案由宿主 plist 给。
+  location: {
+    name: "位置",
+    bg: "#FFFFFF",
+    fg: "#0A84FF",
+    glyph: "",
+    icon: "map-pin",
   },
   photos: {
     name: "Apple 照片",
@@ -378,9 +388,11 @@ export const APPS: Record<AppId, {
 export const CONNECTOR_APPS: AppId[] = ["mail", "gmail", "outlook", "calendar", "reminders"]
 
 /** 设置 → 连接器与应用页共用的名单。Apple 健康是 iOS 壳专属（HealthKit），
- *  桌面没有这个连接器，所以只按平台在末尾追加，避免两页各写一份条件。 */
+ *  桌面没有这个连接器，所以只按平台在末尾追加；「位置」两端都有（系统定位），
+ *  常驻追加——避免两页各写一份条件。 */
 export function connectorApps(os: string): AppId[] {
-  return os === "ios" ? [...CONNECTOR_APPS, "health"] : [...CONNECTOR_APPS]
+  const base: AppId[] = [...CONNECTOR_APPS, "location"]
+  return os === "ios" ? [...base, "health"] : base
 }
 
 /** 本机身份占位：真实账户身份由 P1 控制面提供（ROADMAP P1.1），UI 不编造。 */
@@ -464,6 +476,7 @@ export const INITIAL_CONNECTIONS: Record<AppId, boolean> = {
   reminders: false,
   calendar: false,
   health: false,
+  location: false,
   photos: false,
   home: false,
   music: false,
@@ -496,6 +509,7 @@ export const APP_SCOPES: Record<AppId, string> = {
   reminders: "待办事项、定时与位置提醒",
   calendar: "日程安排与空闲时段",
   health: "心率变异性、静息心率与睡眠时长",
+  location: "当前位置的一次性读取（助理问了才取，不跟踪）",
   photos: "照片与视频读取、回忆相册访问",
   home: "智能配件控制与家庭场景联动",
   music: "音乐播放与资料库访问",

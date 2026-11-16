@@ -852,9 +852,9 @@ function RemoteConnectDialog(props: { id: AppId; onClose: () => void }) {
 }
 
 function AppsSection(props: SettingsProps) {
-    // health 是 iOS 壳专属连接器（HealthKit 只在 iOS）：名单由 data.ts 的
-    // `connectorApps` 统一追加，应用页与这里共用同一份。断/连走同一
-    // connectorConnect/Disconnect 命令（App.setConnection 分流）。
+    // health 是 iOS 壳专属连接器（HealthKit 只在 iOS）；位置（ADR-0043）两端都有。
+    // 名单由 data.ts 的 `connectorApps` 统一追加，应用页与这里共用同一份。
+    // 断/连走同一 connectorConnect/Disconnect 命令（App.setConnection 分流）。
     const ids = () => connectorApps(platform.os)
     // 名单也当场读：断/连一个应用后两组要立刻换位（算进 const 就是挂载快照）。
     const on = () => ids().filter((a) => props.connections()[a])

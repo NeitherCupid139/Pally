@@ -226,6 +226,7 @@ const BASE_RULES: &[(&str, Risk)] = &[
     ("fs.edit", Risk::R2),
     ("shell.exec", Risk::R2), // 任意命令：不是「可逆本地操作」，默认要确认
     ("connector.read", Risk::R1),
+    ("location.read", Risk::R1), // 当前位置（ADR-0043）：坐标由宿主原生取位回传，本机只读事实
     ("spend.log", Risk::R1),     // 消费账本写（本地记录，不碰支付通道）
     ("spend.read", Risk::R1),    // 消费账本读
     ("health.write", Risk::R1),  // 健康样本导入（本地记录，文件须在 work_dir 内）

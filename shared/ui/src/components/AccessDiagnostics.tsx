@@ -270,6 +270,19 @@ export function DiagnosticsSection(props: SettingsProps) {
         resource_id: "health",
       })
     }
+    // 位置（ADR-0043）：两端壳都读系统定位，开关在连接器设置里。
+    const locationOn = props.connections().location
+    checks.push({
+      id: "connector:location",
+      label: "位置",
+      status: locationOn ? "ok" : "not_configured",
+      summary: locationOn ? "定位已开启（助理问了才取一次）" : "定位尚未开启",
+      recovery: locationOn
+        ? undefined
+        : "助理需要位置时，可在连接器设置里开启「位置」并完成系统授权。",
+      action: locationOn ? undefined : "connect_connector",
+      resource_id: "location",
+    })
     return checks
   }
 

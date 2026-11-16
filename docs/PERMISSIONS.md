@@ -153,6 +153,7 @@ pub fn is_expired(&self, now: i64) -> bool {
 | `fs.write` / `fs.edit` | R2 | 可逆本地写，逐次确认（审批卡；`allow_all` 模式下自动）——对齐 `rpi-permission-gate` 的 bash/write/edit 逐次确认语义 |
 | `shell.exec` | **R2** | 任意命令，默认逐次确认 |
 | `connector.read` | R1 | 连接器读（含邮件读：`mail_list` / `mail_read`） |
+| `location.read` | R1 | 当前位置（`location_current`，ADR-0043）：坐标由**宿主原生**取位（CoreLocation / CLLocationManager）经原生专用端点回传，CLI 自己不读系统定位也不从 IP / 时区推断；自动放行留审计。**披露面**：坐标会进模型上下文，随后续提示词发往模型供应商（BYOK 下是用户自己配的那家）——边界由「用户在连接器设置里开启位置 + 系统授权」与「模型是否调用」承担；工具描述要求只在必要时调用 |
 | `memory.read` / `memory.write` | R1 | 长期记忆读 / 写删（本库 `memories` 表，模型主动存取，自动放行留审计） |
 | `soul.write` | R1 | Soul 自我追加（本库人格底稿，模型经 `soul_note` 自我调整，append-only） |
 | `project.read` / `project.write` | R1 | 项目共享上下文读 / 写（本库 `project_docs` 表，模型经 `project_note` 记录结论，同标题覆盖；ADR-0034） |
@@ -173,14 +174,14 @@ pub fn is_expired(&self, now: i64) -> bool {
 
 工具名到动作类别的映射（`tools::tool_action`）：`read`→`fs.read`、`ls`→`fs.list`、`grep`→`fs.grep`、
 `find`→`fs.find`、`write`→`fs.write`、`edit`→`fs.edit`、`bash`→`shell.exec`、
-`photos_recent`/`music_now_playing`/`notes_list`/`reminders_list`/`calendar_today`/`mood_check`/`heart_rate_check`/`sleep_check`/`mail_list`/`mail_read`→`connector.read`、`mail_send`→`mail.send`、`reminder_add`→`connector.write`、`calendar_add`→`calendar.write`、`spend_log`→`spend.log`、`spend_summary`→`spend.read`、`health_import`→`health.write`、`memory_save`/`memory_delete`→`memory.write`、`memory_search`→`memory.read`、`soul_note`→`soul.write`、`project_note`→`project.write`、`craft_build`→`craft.build`、`task_send`→`task.dispatch`、`agent_cancel`→`task.cancel`、`todo`/`goal`/`plan_mode_start`/`plan_mode_complete`/`ask_user`→`agent.state`、`webfetch`→`web.fetch`、`delegate_task`→`agent.delegate`、`mcp__*`→`mcp.call`，其余工具名即动作类别。`soul_note` / `project_note` 是**任务级**工具（构造时钉住当前助理 / 项目，不在全局 `Registry`），经 `GuardedRunner` 过全部策略管线——它们能被执行，靠的是 `GuardedRunner` 把自持的 runner 交给 `Executor::execute_with`（按名回注册表取 runner 会取不到，见 ADR-0034）。`task_send` / `agent_cancel` 是 **chat 级工具**（ADR-0040）：不钉任务行、不在全局 `Registry`，经 `ChatToolRunner` 交给 `Executor::execute_chat_tool`（校验 → 策略 R1 下限 → 幂等 → 审计，无审批分叉）。
+`photos_recent`/`music_now_playing`/`notes_list`/`reminders_list`/`calendar_today`/`mood_check`/`heart_rate_check`/`sleep_check`/`mail_list`/`mail_read`→`connector.read`、`location_current`→`location.read`、`mail_send`→`mail.send`、`reminder_add`→`connector.write`、`calendar_add`→`calendar.write`、`spend_log`→`spend.log`、`spend_summary`→`spend.read`、`health_import`→`health.write`、`memory_save`/`memory_delete`→`memory.write`、`memory_search`→`memory.read`、`soul_note`→`soul.write`、`project_note`→`project.write`、`craft_build`→`craft.build`、`task_send`→`task.dispatch`、`agent_cancel`→`task.cancel`、`todo`/`goal`/`plan_mode_start`/`plan_mode_complete`/`ask_user`→`agent.state`、`webfetch`→`web.fetch`、`delegate_task`→`agent.delegate`、`mcp__*`→`mcp.call`，其余工具名即动作类别。`soul_note` / `project_note` 是**任务级**工具（构造时钉住当前助理 / 项目，不在全局 `Registry`），经 `GuardedRunner` 过全部策略管线——它们能被执行，靠的是 `GuardedRunner` 把自持的 runner 交给 `Executor::execute_with`（按名回注册表取 runner 会取不到，见 ADR-0034）。`task_send` / `agent_cancel` 是 **chat 级工具**（ADR-0040）：不钉任务行、不在全局 `Registry`，经 `ChatToolRunner` 交给 `Executor::execute_chat_tool`（校验 → 策略 R1 下限 → 幂等 → 审计，无审批分叉）。
 
 三个必须知道的口径问题：
 
 1. **`shell.exec` 是 R2。** 任意命令不是「可逆本地操作」，也不属于「高影响副作用」；命中敏感 /
    不可逆标记时才上调 R3。`pally policy show` 的文案与此一致，判定永远以 `BASE_RULES` + 上调为准。
 2. `Registry` 按工具名推导 `declared_risk`（`read`/`ls`/`grep`/`find`/`mail_list`/`mail_read` = R0，
-   `photos_recent`/`music_now_playing`/`notes_list`/`reminders_list`/`calendar_today`/`mood_check`/`heart_rate_check`/`sleep_check`/`spend_log`/`spend_summary`/`health_import`/`memory_save`/`memory_search`/`memory_delete`/`soul_note`/`project_note`/`task_send`/`agent_cancel` = R1，`write`/`edit`/`bash`/`mail_send`/`reminder_add`/`calendar_add` = R2，其余 = R1），它是判定的**下限**，只能抬不能压，详见 §4.4。
+   `photos_recent`/`music_now_playing`/`notes_list`/`reminders_list`/`calendar_today`/`mood_check`/`heart_rate_check`/`sleep_check`/`location_current`/`spend_log`/`spend_summary`/`health_import`/`memory_save`/`memory_search`/`memory_delete`/`soul_note`/`project_note`/`task_send`/`agent_cancel` = R1，`write`/`edit`/`bash`/`mail_send`/`reminder_add`/`calendar_add` = R2，其余 = R1），它是判定的**下限**，只能抬不能压，详见 §4.4。
 3. 前缀匹配意味着**新增动作必须显式分级**：任何以 `fs.read` 开头的新动作都会被当成 R0，
    任何以 `audit.` 开头的新动作同理。新增工具或动作类别时，先补 `BASE_RULES` 再加工具。
 4. **rpi 生态权限插件的边界**：`rpi-permissions`（读写 `.pi/permissions.json` 的 `permissions`
@@ -424,6 +425,7 @@ hash       = SHA-256( action ‖ 0x00 ‖ resource ‖ 0x00 ‖ normalized )  //
 | `desktop.status` / `desktop.sessions` | agent-desktop 观察面只读事实（ADR-0029：装没装、macOS 辅助功能/屏幕录制权限、活跃目标与最新帧路径） | 不经过 Policy（桌面**操作**走 agent-desktop MCP server，`mcp.call` R2 逐次审批）；目标来自 MCP 客户层瞬时通报不落盘；帧只落本机 `data_dir` | 仅会话鉴权，**不要求**原生头 |
 | `federation.*` | 跨用户共享与投递 | **已下线**（ADR-0005）：不再对外共享，端点随代码清理移除 | — |
 | `craft.bundle` | 回的是**要交给宿主 WebView 打开的页面产物**（模型现写的网页）；给了模块等于给了它一段可执行的第二身份 | 不经过 Policy：打开与否、能力边界全在宿主（ADR-0037） | `NativeOnly` |
+| `connector.location.pending` / `connector.location.fix` | 位置只可能由**宿主原生**取（ADR-0043）：`pending` 暴露「有工具在等定位」，`fix` 收宿主的坐标或失败码——模块拿到它等于拿到取位通道，且能伪造坐标 | 不经过 Policy：是否取位由用户在连接器设置里的开启 + 系统授权决定（`location_current` 工具本身走 `location.read` R1 审计） | `NativeOnly` |
 | `approval.list` / `secret.status` / `device.heartbeat` | 只读：审批元数据、密钥「是否配置 + 长度 + 后端」 | 不改变任何状态 | 仅会话鉴权，**不要求**原生头 |
 | `federation.deliver` | **已下线**（ADR-0005） | — | — |
 

@@ -55,6 +55,7 @@ pub fn register(components: &nsh_platform_macos::Components) {
             spawn_poll(ctx.clone(), Arc::clone(&stop));
             spawn_collaboration_poll(ctx.clone(), Arc::clone(&stop));
             spawn_browser_poll(ctx.clone(), Arc::clone(&stop));
+            spawn_location_poll(Arc::clone(&stop));
             Box::new(PallyBridge {
                 ctx,
                 view,
@@ -150,6 +151,35 @@ impl NativeComponent for PallyBridge {
                 };
                 if id == "health" {
                     // HealthKit 仅 iOS（macOS 无此框架）：这里没有数据源，不做也不报错。
+                    return;
+                }
+                if id == "location" {
+                    // 位置（ADR-0043）：开关由本壳持有（系统授权在壳里过），CLI
+                    // 不知道；开关态随快照 connectors 段回给模块（`inject_connector`）。
+                    let connect = name == "connectorConnect";
+                    let ctx = self.ctx.clone();
+                    std::thread::spawn(move || {
+                        // 打开时要等系统授权答复（最多 30s），所以不占主线程。
+                        let granted = if connect {
+                            crate::location::set_enabled(true)
+                        } else {
+                            crate::location::set_enabled(false)
+                        };
+                        let mut payload = json!({
+                            "ok": granted,
+                            "id": "location",
+                            "action": if connect { "connect" } else { "disconnect" },
+                            "data": { "connected": granted && connect },
+                        });
+                        if !granted {
+                            payload["error"] =
+                                json!("定位授权未通过（系统里拒绝了，或这台机器关掉了定位服务）");
+                        }
+                        ctx.emit(
+                            "connectorResult",
+                            serde_json::Value::String(payload.to_string()),
+                        );
+                    });
                     return;
                 }
                 let body = args.clone();
@@ -1613,6 +1643,42 @@ fn spawn_browser_poll(ctx: ComponentContext, stop: Arc<AtomicBool>) {
     });
 }
 
+/// 位置取用的轮询节奏（ADR-0043）：工具最多等 15s，2s 一拍够快。
+const LOCATION_POLL: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// 每隔 2s 问 CLI「有人等着要定位吗」。有请求就取一次位回传（`location.rs`），
+/// 没有就什么都不做——壳不做自主跟踪，也不维护位置历史。
+fn spawn_location_poll(stop: Arc<AtomicBool>) {
+    std::thread::spawn(move || {
+        let mut ep_cache: Option<(std::time::SystemTime, ipc::Endpoint)> = None;
+        loop {
+            if stop.load(Ordering::Relaxed) {
+                break;
+            }
+            // 发现文件只在 serve 启停时变化：按 mtime 缓存（快照线程同款）。
+            let mtime = mtime_of_ipc_json();
+            let cached = ep_cache.take();
+            let mut ep = match (cached, mtime) {
+                (Some((t, ep)), Some(now)) if t == now => Some(ep),
+                _ => None,
+            };
+            if ep.is_none() {
+                ep = ipc::Endpoint::discover().ok();
+            }
+            match ep {
+                Some(ep) => {
+                    if let Some(t) = mtime {
+                        ep_cache = Some((t, ep.clone()));
+                    }
+                    crate::location::poll(&ep);
+                }
+                None => ep_cache = None,
+            }
+            std::thread::sleep(LOCATION_POLL);
+        }
+    });
+}
+
 /// 一次轮询的结果：新快照 / 无变化 / CLI 不可达。
 enum PollOutcome {
     Updated(String),
@@ -1785,10 +1851,13 @@ fn build_snapshot(ep: &ipc::Endpoint) -> Result<String, String> {
     };
     // 连接器授权状态（Mail / Calendar / Reminders）：便宜接口，不发探测；
     // 设置页的「已连接」与首页连接提示都读这一段。
-    let connectors_data = match ipc::request(ep, "GET", "/v1/connectors", None, false) {
+    let mut connectors_data = match ipc::request(ep, "GET", "/v1/connectors", None, false) {
         Ok(mut res) => res["data"].take(),
         Err(_) => serde_json::Value::Null,
     };
+    // 位置开关（ADR-0043）是本壳的事实（系统授权在壳里过，CLI 不知道）：
+    // 注进 connectors 段，模块与其它连接器一样看「已连接 / 可用」。
+    crate::location::inject_connector(&mut connectors_data);
     // 桌面通知 feed（CLI 已按免打扰/频率上限判定）；原生专用。
     // 快照里只放数组，模块/通知层不关心端点信封。
     let notifications_data =

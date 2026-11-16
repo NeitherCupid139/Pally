@@ -74,6 +74,32 @@ final class PallyBridgeComponent: NSObject, NshComponent {
             }
         case "connectorConnect", "connectorDisconnect":
             guard let args else { return }
+            // location：定位在本壳读（ADR-0043），不经 CLI 的连接器。
+            // 结果帧按系统授权真实结果回（未通过时带 error，模块会亮错误条）。
+            if (args["id"] as? String) == "location" {
+                let connect = name == "connectorConnect"
+                let emit: (Bool) -> Void = { ok in
+                    var payload: [String: Any] = [
+                        "ok": ok,
+                        "id": "location",
+                        "action": connect ? "connect" : "disconnect",
+                        "data": ["connected": ok && connect],
+                    ]
+                    if !ok {
+                        payload["error"] = "定位授权未通过（系统里拒绝了，或这台设备关掉了定位服务）"
+                    }
+                    if let d = try? JSONSerialization.data(withJSONObject: payload),
+                       let json = String(data: d, encoding: .utf8) {
+                        self.ctx.emit("connectorResult", json)
+                    }
+                }
+                if connect {
+                    LocationSync.shared.enable(emit)
+                } else {
+                    LocationSync.shared.disable(emit)
+                }
+                return
+            }
             // health：HealthKit 在本壳读取并推送 CLI（P1.12），不经 CLI 的 Mac 连接器。
             // 结果帧按授权真实结果回（ok=false 时带 error，模块会亮错误条）。
             if (args["id"] as? String) == "health" {
@@ -804,6 +830,8 @@ final class PallyBridgeComponent: NSObject, NshComponent {
         polling = true
         // P1.12：启用健康连接时按节流间隔把 HRV 推给 CLI（内部自带节流）。
         HealthSync.shared.syncIfNeeded()
+        // ADR-0043：CLI 在等定位就取一次位回传（内部自带去重与超时）。
+        LocationSync.shared.pollIfNeeded()
         IPCClient.shared.syncProbe { [weak self] probe in
             guard let self else { return }
             switch probe {
@@ -833,10 +861,10 @@ final class PallyBridgeComponent: NSObject, NshComponent {
             self.polling = false
             if case .success(let json) = result {
                 self.deliverNotifications()
-                // health 连接器不是 CLI 的数据源（HealthKit 在本壳），把它的真实
-                // 连接态（HealthSync 标记）注进快照的 connectors 段，模块重启后
-                // 也能看到正确状态。解析失败就原样透传。
-                let json = Self.injectHealthConnector(json)
+                // health / location 不是 CLI 的数据源（HealthKit 与 CoreLocation
+                // 都在本壳），把它们的真实连接态（本壳的标记）注进快照的
+                // connectors 段，模块重启后也能看到正确状态。解析失败就原样透传。
+                let json = Self.injectHostConnectors(json)
                 if json != self.lastSnapshot {
                     self.lastSnapshot = json
                     self.ctx.emit("snapshot", json)
@@ -850,21 +878,25 @@ final class PallyBridgeComponent: NSObject, NshComponent {
         }
     }
 
-    /// 快照 connectors 段注入/覆盖 `health` 项（连接态以本壳的 HealthSync 标记为准）。
-    private static func injectHealthConnector(_ json: String) -> String {
+    /// 快照 connectors 段注入/覆盖本壳持有的两项（连接态以本壳的标记为准）：
+    /// `health`（P1.12）与 `location`（ADR-0043）。
+    private static func injectHostConnectors(_ json: String) -> String {
         guard
             var obj = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any]
         else { return json }
         var connectors = (obj["connectors"] as? [String: Any]) ?? [:]
         var list = (connectors["connectors"] as? [[String: Any]]) ?? []
-        let entry: [String: Any] = [
-            "id": "health",
-            "connected": HealthSync.shared.isEnabled,
+        let entries: [[String: Any]] = [
+            ["id": "health", "connected": HealthSync.shared.isEnabled],
+            ["id": "location", "connected": LocationSync.shared.isEnabled],
         ]
-        if let idx = list.firstIndex(where: { ($0["id"] as? String) == "health" }) {
-            list[idx] = entry
-        } else {
-            list.append(entry)
+        for entry in entries {
+            let id = entry["id"] as? String
+            if let idx = list.firstIndex(where: { ($0["id"] as? String) == id }) {
+                list[idx] = entry
+            } else {
+                list.append(entry)
+            }
         }
         connectors["connectors"] = list
         obj["connectors"] = connectors

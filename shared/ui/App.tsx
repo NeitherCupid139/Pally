@@ -217,13 +217,22 @@ export function App(): JSX.Element {
       // health 不是 CLI 连接器：iOS 壳把 HealthSync 标记注进快照 connectors 段，
       // 桌面（无该数据源）回落本地偏好（恒为未连接）。
       health: (live as Record<string, boolean | undefined>).health ?? connections().health,
+      // location 同理（ADR-0043）：两端壳都把真实开关态注进 connectors 段。
+      location: (live as Record<string, boolean | undefined>).location ?? connections().location,
     }
   })
   /** 连接/断开走 CLI 真连接；未接入的应用仍只落本机偏好。 */
   const setConnection = (app: AppId, on: boolean) => {
     connectorError.set(null)
-    if (app === "mail" || app === "calendar" || app === "reminders" || app === "health") {
-      // health：HealthKit 在 iOS 壳里读（P1.12），桌面壳对 health 无操作。
+    if (
+      app === "mail" ||
+      app === "calendar" ||
+      app === "reminders" ||
+      app === "health" ||
+      app === "location"
+    ) {
+      // health：HealthKit 在 iOS 壳里读（P1.12）；location：系统定位由两端壳读
+      // （ADR-0043）——开关与授权都在壳里过，这里只转发意图。
       bridgeCommand(on ? "connectorConnect" : "connectorDisconnect", { id: app })
       return
     }

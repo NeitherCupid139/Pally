@@ -349,6 +349,11 @@ impl Server {
             .route("/v1/connector/connect", post(connector_connect))
             .route("/v1/connector/disconnect", post(connector_disconnect))
             .route("/v1/connector/health/sync", post(connector_health_sync))
+            .route(
+                "/v1/connector/location/pending",
+                get(connector_location_pending),
+            )
+            .route("/v1/connector/location/fix", post(connector_location_fix))
             .route("/v1/im/status", get(im_status))
             .route("/v1/im/connect", post(im_connect))
             .route("/v1/im/disconnect", post(im_disconnect))
@@ -4361,6 +4366,41 @@ async fn connector_health_sync(
     api_ok(serde_json::json!({ "received": received, "stored": inserted }))
 }
 
+/// `connector.location.pending`：宿主轮询「有没有人等着要定位」（ADR-0043）。
+/// 原生专用：定位只可能由宿主取（CLI 与 TSX 模块都拿不到系统定位）。
+/// 返回 `{ request: { id, created_at } | null }`——有请求就取一次位回传，
+/// 没有就什么也不做（宿主不必自作主张地持续取位）。
+async fn connector_location_pending(
+    _auth: NativeOnly,
+    State(st): State<Arc<ApiState>>,
+) -> ApiResult {
+    let request = st.runtime.location.pending(crate::util::now_ms());
+    api_ok(serde_json::json!({ "request": request }))
+}
+
+/// `connector.location.fix`：宿主把取位结果回传给 CLI（ADR-0043）。
+/// 要么是坐标（`lat` / `lon` / `accuracy_m` / `at`），要么是**如实**的失败码
+/// （`not_enabled` / `denied` / `unavailable`）——两者都收，但格式过一次校验：
+/// 这里是信任边界，值域 / 时间窗 / 码白名单都不省。先到先得：同一条请求的
+/// 第二个回传（桌面壳与 iPhone 都接了同一个 CLI）只当重复。
+async fn connector_location_fix(
+    _auth: NativeOnly,
+    State(st): State<Arc<ApiState>>,
+    Json(body): Json<serde_json::Value>,
+) -> ApiResult {
+    let fix: crate::location::Fix = serde_json::from_value(body).map_err(|e| {
+        err_json(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            &format!("定位回传格式不对：{e}"),
+        )
+    })?;
+    match st.runtime.location.fulfill(fix) {
+        Ok(accepted) => api_ok(serde_json::json!({ "accepted": accepted })),
+        Err(reason) => Err(err_json(StatusCode::BAD_REQUEST, "bad_fix", &reason)),
+    }
+}
+
 // ---------------------------------------------------------------------------
 // IM（飞书 / 钉钉）：真实授权、会话与消息收发。请求体里的 `provider` 缺省
 // feishu（旧客户端零改动）；未知 provider 一律 400 如实拒绝。
@@ -6054,6 +6094,9 @@ export interface SyncAcked {
  *   POST /v1/device/pubkey    { device_id, pubkey } -> { device_id, pubkey }
  *   GET  /v1/federation/rules                  -> FederationRulesView
  *   POST /v1/federation/rule/revoke FederationRuleRevoke -> { id, revoked: true }
+ *   GET  /v1/connector/location/pending        -> { request: LocationRequest | null }
+ *   POST /v1/connector/location/fix LocationFix -> { accepted: bool }
+ *        LocationFix = { request_id, lat?, lon?, accuracy_m?, at, error? }
  *   GET  /v1/diagnostics                       -> DiagnosticsView
  *        心跳：票据持有者省略 device_id 打自己的；公钥为 P2.1 验签地基
  * TSX 模块不授予 loopback 网络，也不得携带该头；缺头请求返回 native_only。

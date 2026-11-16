@@ -30,6 +30,7 @@ pub mod chat_control;
 pub mod craft;
 pub mod health;
 pub mod host_actions;
+pub mod location;
 pub mod mail;
 pub mod memory;
 pub mod music;
@@ -178,6 +179,9 @@ impl Registry {
             // 与 BASE_RULES fs.write / fs.edit 同级）；allow_all 下自动。
             "write" | "edit" => Risk::R2,
             "mood_check" | "heart_rate_check" | "sleep_check" => Risk::R1, // 本库健康样本只读：与 connector.read 同级
+            // 当前定位（ADR-0043）：坐标由宿主原生取、经原生专用端点回传，
+            // 本机只读事实——与 connector.read 同级（对外披露面见 PERMISSIONS.md）。
+            "location_current" => Risk::R1,
             "spend_log" | "spend_summary" => Risk::R1, // 本库账本读写：R1，与 BASE_RULES spend.* 同级
             "memory_save" | "memory_search" | "memory_delete" => Risk::R1, // 本库长期记忆读写：与 BASE_RULES memory.* 同级
             "project_note" => Risk::R1, // 本库项目共享上下文写：与 BASE_RULES project.write 同级
@@ -860,7 +864,7 @@ fn action_type_for(tool: &str) -> crate::runtime::run::ActionType {
         "read" | "ls" | "grep" | "find" | "echo" | "mail_list" | "mail_read" | "mood_check"
         | "heart_rate_check" | "sleep_check" | "spend_summary" | "memory_search"
         | "photos_recent" | "music_now_playing" | "notes_list" | "reminders_list"
-        | "calendar_today" | "webfetch" => ActionType::ReadOnly,
+        | "calendar_today" | "location_current" | "webfetch" => ActionType::ReadOnly,
         // memory_save installs a guarded local compensation before returning success.
         "memory_save" => ActionType::ReversibleWrite,
         "mail_send" | "calendar_add" | "reminder_add" => ActionType::ExternalWrite,
@@ -889,6 +893,9 @@ pub fn tool_action(tool: &str) -> String {
         // 邮件发信：对外通信，R2 逐次确认（BASE_RULES `mail.send` 槽位）。
         "mail_send" => "mail.send",
         "mood_check" | "heart_rate_check" | "sleep_check" => "connector.read",
+        // 当前定位（ADR-0043）：`location.read` → R1（在自动放行白名单内，
+        // 同 `connector.read` 口径）。
+        "location_current" => "location.read",
         // Apple 本机连接器写（新建提醒 / 日程）：R2 逐次确认。BASE_RULES 的
         // `connector.write` / `calendar.write` 槽位首次有工具使用。
         "reminder_add" => "connector.write",

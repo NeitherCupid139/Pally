@@ -987,6 +987,49 @@ final class IPCClient {
         }
     }
 
+    /// 定位请求轮询（ADR-0043，原生专用）：CLI 有没有人在等着要定位。
+    /// 响应 `data = { request: { id, created_at } | null }`。
+    func locationPending(completion: @escaping (Result<[String: Any], IPCError>) -> Void) {
+        request("GET", "v1/connector/location/pending", nativeOnly: true) { result in
+            switch result {
+            case .failure(let e): completion(.failure(e))
+            case .success(let obj): completion(.success((obj["data"] as? [String: Any]) ?? [:]))
+            }
+        }
+    }
+
+    /// 取位回传（ADR-0043，原生专用）：坐标或失败码二选一
+    ///（`not_enabled` / `denied` / `unavailable`）——不编坐标。
+    func locationFix(
+        requestId: String,
+        lat: Double?,
+        lon: Double?,
+        accuracy: Double?,
+        at: Int,
+        error: String?,
+        completion: @escaping (Result<[String: Any], IPCError>) -> Void
+    ) {
+        var body: [String: Any] = [
+            "schema_version": 2,
+            "client": "ios-bridge",
+            "request_id": requestId,
+            "at": at,
+        ]
+        if let error {
+            body["error"] = error
+        } else {
+            body["lat"] = lat
+            body["lon"] = lon
+            if let accuracy { body["accuracy_m"] = accuracy }
+        }
+        request("POST", "v1/connector/location/fix", body: body, nativeOnly: true) { result in
+            switch result {
+            case .failure(let e): completion(.failure(e))
+            case .success(let obj): completion(.success((obj["data"] as? [String: Any]) ?? [:]))
+            }
+        }
+    }
+
     /// `GET /v1/resources` —— 这台机器上的资源事实（只读）。
     /// `storage.work_dir` 是宿主预览产物时的工作区边界（CLI 侧新增字段）。
     func resources(completion: @escaping (Result<[String: Any], IPCError>) -> Void) {

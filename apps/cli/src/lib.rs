@@ -55,6 +55,7 @@ pub mod ext_import;
 pub mod federation;
 pub mod im;
 pub mod ipc_client;
+pub mod location;
 pub mod logging;
 pub mod mail_card;
 pub mod map;
