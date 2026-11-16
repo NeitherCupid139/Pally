@@ -41,7 +41,7 @@ import Avatar from "./Avatar"
 import ApprovalModePicker from "./ApprovalModePicker"
 import ContextMeter from "./ContextMeter"
 import ModelPicker from "./ModelPicker"
-import MessageView, { WorkingStatus, type Actions } from "./Messages"
+import MessageView, { TypingBubble, WorkingStatus, type Actions } from "./Messages"
 import { IM_PROVIDERS, imProvidersForBot } from "../im-providers"
 
 export interface QueuedItem {
@@ -356,6 +356,11 @@ export default function Chat(props: {
   bot: () => Bot
   bots: () => Bot[]
   typing: () => boolean
+  /** 前台回合在跑（等助理回复）：**纯对话也算**，驱动消息流尾部的三点气泡
+   *  （与 `typing` 不同——那个是「有 CLI 任务在跑」，见 App.tsx 的 chatReplying）。 */
+  replying?: () => boolean
+  /** 本轮回复落字的那些助手消息 id（回执没到 / 没有 = 空数组）。 */
+  replyingMessageIds?: () => string[]
   desktop: boolean
   enterToSend: () => boolean
   /** 显隐也走访问器；根节点包 `<If>`（不渲染时子树卸载，与原 `return null` 等价——
@@ -407,7 +412,14 @@ export default function Chat(props: {
     const limit = windowLimit()
     const visible = all.length > limit ? all.slice(all.length - limit) : all
     const handoffId = replyHandoff()?.id
-    return handoffId ? visible.filter((message) => message.id !== handoffId) : visible
+    return visible.filter((message) => {
+      if (handoffId && message.id === handoffId) return false
+      // 等模型吐第一个字的流式占位（正文还是空）不画空泡泡：这段时间由三点
+      // 气泡代表「它在打字」（2026-11-16）。
+      return !(
+        message.kind === "bot" && message.streamComplete !== true && message.text.trim() === ""
+      )
+    })
   }
   const hasMore = () => bot().messages.length > windowLimit()
   const remainingCount = () => Math.max(0, bot().messages.length - windowLimit())
@@ -417,6 +429,7 @@ export default function Chat(props: {
     void bot().id
     void bot().messages.length
     void props.typing()
+    void props.replying?.()
     void replyHandoff()?.id
     void composerH()
     const s = scroller()
@@ -449,6 +462,23 @@ export default function Chat(props: {
   const activityWorkLabel = () =>
     bridgeStatus() === "online" ? workingStatusLabel(botActivity()) : ""
   const workLabel = () => replySeenForWork() ? "" : activityWorkLabel()
+  /** 本轮回复已经开始落字（那条助手消息有正文）：三点气泡让位——气泡与「正在长字的
+   *  回复」是同一件事，不叠着画两个（2026-11-16）。 */
+  const replyTextVisible = () => {
+    const ids = props.replyingMessageIds?.() ?? []
+    for (const id of ids) {
+      const message = bot().messages.find((m) => m.id === id)
+      if (message && message.kind === "bot" && message.text.trim() !== "") return true
+    }
+    return false
+  }
+  /** 三点气泡：正在回复、还没吐出任何字、也没有 CLI 任务状态行在说这件事的时候
+   *  才挂（「它在打字」与「它在干什么」不重复表达，2026-11-16）。 */
+  const typingBubble = () =>
+    bridgeStatus() === "online" &&
+    !!props.replying?.() &&
+    !workLabel() &&
+    !replyTextVisible()
   const latestBotReply = (): Extract<Message, { kind: "bot" }> | null => {
     const messages = bot().messages
     for (let i = messages.length - 1; i >= 0; i--) {
@@ -867,6 +897,11 @@ export default function Chat(props: {
         <Each of={visibleMessages()} key={(m) => m.id}>
           {(m) => <MessageView m={m} bot={bot()} a={props.actions} />}
         </Each>
+        {/* 助理正在回复：灰底三点气泡（2026-11-16 人工指示恢复）。掉线后帧不会
+            再来，与状态行同一口径不冒充「在打字」。 */}
+        <If when={typingBubble()}>
+          <TypingBubble />
+        </If>
         {/* 最新一条消息下面的实时状态：思考中 / 正在执行的具体操作。 */}
         <WorkingStatus label={workLabel} reply={() => replyHandoff()} bot={bot()} actions={props.actions} />
       </ScrollShadow>

@@ -425,6 +425,47 @@ export function App(): JSX.Element {
   const streamStartRequests = new Map<string, { botId: string; userMessageId: string; text: string }>()
   const streamBindings = new Map<string, { receipt: ChatStreamReceipt; userMessageId: string }>()
   const streamBindingsVersion = signal(0)
+  /** 前台回合在跑（「助理正在回复」）：token → 回合；回执前 token 用 requestId、回执后
+   *  换成 streamId，收到 complete / error 帧或启动失败即删。`messageId` 是这一回合落字
+   *  的那条助手消息（回执里给），三点气泡靠它判断「已经开始吐字了」。纯对话回合不建
+   *  任务（owner 是伪任务 `chat:<bot>`），所以气泡不能挂在 `typing`（有 CLI 任务）上。 */
+  const replyingTurns = new Map<string, { botId: string; messageId: string | null }>()
+  /** botId → 正在回复 / botId → 该助理各回合落字的助手消息 id（还没吐字 = 空数组）。 */
+  const chatReplying = signal<Record<string, boolean>>({})
+  const chatReplyingMessages = signal<Record<string, string[]>>({})
+  const syncChatReplying = () => {
+    const bots: Record<string, boolean> = {}
+    const messages: Record<string, string[]> = {}
+    for (const turn of replyingTurns.values()) {
+      bots[turn.botId] = true
+      if (turn.messageId) messages[turn.botId] = [...(messages[turn.botId] ?? []), turn.messageId]
+    }
+    chatReplying.set(bots)
+    chatReplyingMessages.set(messages)
+  }
+  const beginReplying = (token: string, botId: string, messageId: string | null = null) => {
+    replyingTurns.set(token, { botId, messageId })
+    syncChatReplying()
+  }
+  const endReplying = (token: string) => {
+    if (!replyingTurns.delete(token)) return
+    syncChatReplying()
+  }
+  /** 回执到了：token 从 requestId 换成 streamId，并补上落字的消息 id（一次同步，
+   *  不经过「没有回合在跑」的中间态——那会让三点气泡重启入场动效）。 */
+  const moveReplying = (from: string, to: string, messageId: string) => {
+    const turn = replyingTurns.get(from)
+    if (!turn) return
+    replyingTurns.delete(from)
+    replyingTurns.set(to, { botId: turn.botId, messageId })
+    syncChatReplying()
+  }
+  // 掉线后帧不会再来了：把在跑的回合标干净，别让三点气泡挂在屏幕上。
+  effect(() => {
+    if (bridgeStatus() === "online" || replyingTurns.size === 0) return
+    replyingTurns.clear()
+    syncChatReplying()
+  })
   /** 桥掉线横幅的手动关闭标记；恢复在线后自动重置（见根部 effect）。 */
   const bannerDismissed = signal(false)
   effect(() => {
@@ -462,10 +503,12 @@ export function App(): JSX.Element {
     const bot = bots().find((b) => b.id === botId)
     const requestId = createBridgeRequestId()
     streamStartRequests.set(requestId, { botId, userMessageId: msgId, text })
+    beginReplying(requestId, botId)
     try {
       startChatStream({ requestId, prompt: text, botId, modelProfile: bot?.model ?? null })
     } catch (error) {
       streamStartRequests.delete(requestId)
+      endReplying(requestId)
       queuedMessages.update((items) => items.filter((item) => item.id !== msgId))
       push(botId, { id: uid(), kind: "system", text: `发送失败：${error instanceof Error ? error.message : "连接不可用"}` })
     }
@@ -503,10 +546,12 @@ export function App(): JSX.Element {
     queuedMessages.update((q) => [...q, { id: msgId, botId, text, status: "queued" }])
     const requestId = createBridgeRequestId()
     streamStartRequests.set(requestId, { botId, userMessageId: msgId, text })
+    beginReplying(requestId, botId)
     try {
       startChatStream({ requestId, prompt: text, botId, modelProfile: owner.model ?? null, editSeq: target.feedSeq })
     } catch (error) {
       streamStartRequests.delete(requestId)
+      endReplying(requestId)
       queuedMessages.update((items) => items.filter((item) => item.id !== msgId))
       push(botId, { id: uid(), kind: "system", text: `发送失败：${error instanceof Error ? error.message : "连接不可用"}` })
     }
@@ -597,10 +642,14 @@ export function App(): JSX.Element {
       if (!pending) continue
       const receipt = event.receipt
       if (receipt.botId !== pending.botId || receipt.taskId !== receipt.sessionId) {
+        endReplying(event.requestId)
         push(pending.botId, { id: uid(), kind: "system", text: "发送失败：聊天服务器返回的会话信息不匹配" })
         continue
       }
       streamBindings.set(receipt.streamId, { receipt, userMessageId: pending.userMessageId })
+      // 回合的 token 从 requestId 换成 streamId，并带上落字的那条消息：帧到齐
+      // （complete / error）才收气泡。
+      moveReplying(event.requestId, receipt.streamId, receipt.sourceMessageId)
       streamBindingsVersion.update((version) => version + 1)
       // user 行 seq 回填到本地消息：之后「编辑」才有 CLI feed 锚（旧消息没有）。
       if (Number.isFinite(receipt.userMessageSeq)) {
@@ -618,6 +667,7 @@ export function App(): JSX.Element {
       const pending = streamStartRequests.get(event.requestId)
       acknowledgeChatStreamStartFailed(event.requestId)
       streamStartRequests.delete(event.requestId)
+      endReplying(event.requestId)
       if (!pending) continue
       queuedMessages.update((items) => items.filter((item) => item.id !== pending.userMessageId))
       push(pending.botId, { id: uid(), kind: "system", text: `发送失败：${event.safeError.message}` })
@@ -673,6 +723,7 @@ export function App(): JSX.Element {
           const text = frame.type === "text_delta" && !alreadyFinal ? `${currentMessage?.kind === "bot" ? currentMessage.text : ""}${frame.text ?? ""}` : currentMessage?.kind === "bot" ? currentMessage.text : ""
           upsertStreamMessage(frame.botId, frame.taskId, frame.sourceMessageId, text, frame.streamId, frame.type === "complete" || frame.type === "error")
           if (frame.type === "complete" || frame.type === "error") queuedMessages.update((items) => items.filter((item) => item.id !== binding.userMessageId))
+          if (frame.type === "complete" || frame.type === "error") endReplying(frame.streamId)
           if (frame.type === "error") push(frame.botId, { id: uid(), kind: "system", text: `回复失败：${frame.error?.message ?? "聊天流意外中断"}` })
           acknowledgeChatStreamFrame(frame)
         } catch (error) {
@@ -1362,6 +1413,8 @@ export function App(): JSX.Element {
           // 桌面恒显（右侧面板开着只把中间列挤窄）；移动端占满整行时同帧隐藏。
           visible={() => !activeGroup() && (desktop() || (!onList() && !sideOpen()))}
           typing={() => !!typing()[bot()!.id]}
+          replying={() => !!chatReplying()[bot()!.id]}
+          replyingMessageIds={() => chatReplyingMessages()[bot()!.id] ?? []}
           desktop={desktop()}
           enterToSend={() => prefs().enterToSend}
           onSetBotModel={setBotModel}

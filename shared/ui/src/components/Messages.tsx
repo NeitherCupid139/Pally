@@ -196,6 +196,33 @@ function GooDots() {
   )
 }
 
+/** 助理正在回复（前台回合在跑）：助手侧的灰底三点气泡，配色 / 圆角 / 内边距
+ *  与单行助手气泡一致（55e7f80 统一的口径）。与下面的状态行分工不同——气泡只说
+ *  「它在打字」，状态行说「它在干什么」（2026-11-16 人工指示：三点恢复气泡形，
+ *  纯对话回合也算）。 */
+export function TypingBubble() {
+  const enter = enterMotion(6, 240)
+  return (
+    <View
+      accessible
+      role="text"
+      accessibilityLabel="助理正在回复"
+      style={[
+        {
+          alignSelf: "flex-start",
+          borderRadius: 20,
+          backgroundColor: "#F4F4F1",
+          paddingHorizontal: 16,
+          paddingVertical: 10,
+        },
+        enter.style,
+      ]}
+    >
+      <GooDots />
+    </View>
+  )
+}
+
 /** 实时状态；收到真实回复后先合成一滴，再展开成同一条消息气泡。 */
 export function WorkingStatus(props: {
   label: () => string
