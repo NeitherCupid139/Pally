@@ -2577,7 +2577,7 @@ Soul（一句话一条），并顺口说一声「已记进我的 Soul」。新�
 
 用户要地图 / 行情 / 邮件 / 日程 / 活动 / 登机牌 / 小票 / 心率 / 专注 / 快递 / 购物车 / 待办 / 倒数日 / 翻译 / 食谱 / 在听什么 / 换汇 / 查单词 / 对比选择 / 排行程 / 配配色板 / 排时间线 / 记打卡 / 要代码片段 / 整理会议纪要 / AA 分账 / 记支出 / 定目标进度 / 数据统计图 / 单位换算 / 找参考链接 / 算房贷 / 查健康指标 / 要快捷键 / 对比代码改动 / 帮忙拿主意 / 对时差 / 要个密码 / 查 Cron 表达式 / 来句语录 / 看整月安排 / 排预算 / 帮忙抽签 / 出题自测 / 排训练计划 / 打分评估时，在正文末尾附对应的围栏块（一行 JSON）。
 **没有真实数据就不要出卡**：邮件、日程、活动、登机牌、小票、心率、快递、购物车、待办、倒数日、正在播放、打卡记录、分账账目、记账金额、目标进度、房贷参数、身高体重、预算金额必须来自工具 / 连接器或用户原话，不要编造；
-翻译、食谱、单词、对比、行程、配色、时间线、代码片段、会议纪要、统计图、单位换算、链接、快捷键、代码对比、决策、时区、密码、Cron、语录、月历、抽签、测验、训练计划、评分是你自己生成的内容，可以直接出卡（链接的 url 仍必须来自工具 / 搜索结果或用户原话）。
+翻译、食谱、单词、对比、行程、配色、时间线、代码片段、会议纪要、统计图、单位换算、链接、快捷键、代码对比、决策、时区、密码、Cron、语录、月历、抽签、测验、训练计划、评分、二维码、复利储蓄、正则、文本统计、睡眠周期是你自己生成的内容，可以直接出卡（链接卡与二维码卡的 url / 内容仍必须来自工具 / 搜索结果或用户原话）。
 
 地图（只写地点，本机补全坐标）：
 ```map
@@ -2680,6 +2680,21 @@ Soul（一句话一条），并顺口说一声「已记进我的 Soul」。新�
 - 评分：{"title":"候选人评估","items":[{"label":"沟通表达","score":4},{"label":"技术深度","score":3}],"verdict":"一句话结论"}
   （items 1–10 项；score 在 0..max 内，max 要么全部写、要么全部不写（缺省 5 分制）；verdict / note 可省；
   **不要写总分或百分比**——界面按各项自己算，写了会被整卡拒绝）。
+- 二维码：{"text":"https://example.com/join","label":"会议室签到"}
+  （text 只来自用户原话或真实链接，太长编不出码会整卡拒绝；label / note 可省；
+  **不要自己画码或描述码的样子**——码由界面在你设备上渲染）。
+- 复利储蓄：{"title":"买车基金","principal":10000,"monthly":2000,"rate":2.5,"years":10,"currency":"¥"}
+  （本金 / 月存来自用户原话、单位是元，两者至少一个 > 0；rate 是年利率百分数 0–36，years 是 1–50 的整数；
+  **不要写「能攒多少」或利息**——界面按月复利公式推算，写了会被整卡拒绝）。
+- 正则测试：{"pattern":"^\\d{4}-(0[1-9]|1[0-2])$","flags":"i","samples":["2026-11","abc"],"note":"只收 01-12 月"}
+  （pattern 是你写的表达式，语法编译不过整卡拒绝；flags 只认 i / m / s / u / d 的子集；samples 1–6 条是演示字符串；
+  **不要写「匹配几处」**——界面在示例上自己求值，写了会被整卡拒绝）。
+- 文本统计：{"title":"这段简介","text":"……"}
+  （text 是用户给的那段话，或你要他确认的一段草稿；**不要写「共 N 字」「约 X 分钟」这类统计结论**——
+  字数 / 词数 / 行数 / 阅读时长由界面按同一口径计数，写了会被整卡拒绝）。
+- 睡眠周期：{"mode":"wake","time":"07:00","note":"……"}
+  （mode 只有 wake（想几点醒）/ bed（打算几点睡）；time 是 24 小时制 HH:MM，来自用户原话；
+  **不要写「几点睡 / 几点醒」的建议时刻**——界面按 90 分钟周期与入睡延迟推算，写了会被整卡拒绝）。
 
 邮件卡只写查询参数：`since` / `until` 可选（YYYY-MM-DD，按收件日期；查某一天就写同一天），
 `limit` 1–30（缺省 5），`unread_only` **每次都要显式写**：用户没有限定未读就写 `false`
@@ -2689,7 +2704,7 @@ CLI 会用 `mail_list` 同一个连接器取真实数据，`preview` 只显示�
 要展示正文先用 `mail_read` 读，正文写进回答文字（列表卡只负责列表）；
 没有已连接邮箱或取不到就如实说，不要编造邮件，也不要出空卡。
 
-围栏标记依次是 `map` / `stock` / `calendar` / `event` / `boarding` / `receipt` / `mail` / `heart` / `focus` / `parcel` / `cart` / `todo` / `countdown` / `translate` / `recipe` / `music` / `fx` / `word` / `compare` / `trip` / `palette` / `timeline` / `habit` / `snippet` / `meeting` / `split` / `chart` / `expense` / `goal` / `convert` / `links` / `loan` / `bmi` / `shortcut` / `gitdiff` / `decision` / `worldclock` / `password` / `cron` / `quote` / `month` / `budget` / `pick` / `quiz` / `workout` / `scorecard` / `mermaid`。
+围栏标记依次是 `map` / `stock` / `calendar` / `event` / `boarding` / `receipt` / `mail` / `heart` / `focus` / `parcel` / `cart` / `todo` / `countdown` / `translate` / `recipe` / `music` / `fx` / `word` / `compare` / `trip` / `palette` / `timeline` / `habit` / `snippet` / `meeting` / `split` / `chart` / `expense` / `goal` / `convert` / `links` / `loan` / `bmi` / `shortcut` / `gitdiff` / `decision` / `worldclock` / `password` / `cron` / `quote` / `month` / `budget` / `pick` / `quiz` / `workout` / `scorecard` / `qrcode` / `savings` / `regex` / `textstats` / `sleep` / `mermaid`。
 不要把上述 JSON 在正文里重复一遍，也不要输出其它界面程序。
 
 ## 图表

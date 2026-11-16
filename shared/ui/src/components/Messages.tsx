@@ -71,6 +71,11 @@ import { PickCard } from "../../../components/src/kit/kit-pick"
 import { QuizCard } from "../../../components/src/kit/kit-quiz"
 import { WorkoutCard } from "../../../components/src/kit/kit-workout"
 import { ScorecardCard } from "../../../components/src/kit/kit-scorecard"
+import { QrCard } from "../../../components/src/kit/kit-qrcode"
+import { SavingsCard } from "../../../components/src/kit/kit-savings"
+import { RegexCard } from "../../../components/src/kit/kit-regex"
+import { TextStatsCard } from "../../../components/src/kit/kit-textstats"
+import { SleepCard } from "../../../components/src/kit/kit-sleep"
 import { cardToText, weatherToText } from "../card-text"
 import { Icons } from "../../../components/src/Icons"
 import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK, enterMotion, loopValue } from "../../../components/src/kit/motion"
@@ -614,7 +619,8 @@ function WeatherMessage(props: { m: () => Extract<Message, { kind: "weather" }> 
  *  recipe / music / fx / word / compare / trip / palette / timeline / habit /
  *  snippet / meeting / split / chart / expense / goal / convert / links /
  *  loan / bmi / shortcut / gitdiff / decision / worldclock / password / cron /
- *  quote / month / budget / pick / quiz / workout / scorecard 围栏；
+ *  quote / month / budget / pick / quiz / workout / scorecard / qrcode /
+ *  savings / regex / textstats / sleep 围栏；
  *  数据已在 `card-directive` 严格校验。 */
 function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
   const c = props.m().card
@@ -999,6 +1005,44 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
           <ScorecardCard title={c.data.title} items={c.data.items} verdict={c.data.verdict} note={c.data.note} />
         </View>
       )
+    case "qrcode":
+      return (
+        <View style={shell}>
+          <QrCard text={c.data.text} label={c.data.label} note={c.data.note} />
+        </View>
+      )
+    case "savings":
+      return (
+        <View style={shell}>
+          <SavingsCard
+            title={c.data.title}
+            principal={c.data.principal}
+            monthly={c.data.monthly}
+            rate={c.data.rate}
+            years={c.data.years}
+            currency={c.data.currency}
+            note={c.data.note}
+          />
+        </View>
+      )
+    case "regex":
+      return (
+        <View style={shell}>
+          <RegexCard pattern={c.data.pattern} flags={c.data.flags} samples={c.data.samples} note={c.data.note} />
+        </View>
+      )
+    case "textstats":
+      return (
+        <View style={shell}>
+          <TextStatsCard title={c.data.title} text={c.data.text} note={c.data.note} />
+        </View>
+      )
+    case "sleep":
+      return (
+        <View style={shell}>
+          <SleepCard mode={c.data.mode} time={c.data.time} note={c.data.note} />
+        </View>
+      )
     case "mail":
       // 占满一列（宽到 620 时卡片自己切列表 + 阅读双栏），不用套卡片的紧凑外壳。
       return (
@@ -1065,6 +1109,11 @@ const FOLLOW_UPS: Partial<Record<string, string[]>> = {
   quiz: ["再来三道题", "第 2 题再讲讲"],
   workout: ["换成 15 分钟的版本", "没有器械怎么练？"],
   scorecard: ["为什么这项给 3 分？", "按 10 分制重新打"],
+  qrcode: ["再加一个链接的二维码", "把这个码用在邀请函里"],
+  savings: ["每月多存 500 会怎样？", "改成 20 年再算一次"],
+  regex: ["帮我解释这个正则", "加一条匹配邮箱的示例"],
+  textstats: ["帮我把这段压到 100 字以内", "换个更正式的语气改写"],
+  sleep: ["明天想 6 点起，帮我倒推", "睡 6 个小时够吗？"],
   mermaid: ["改成时序图", "把这段图存成文件"],
 }
 

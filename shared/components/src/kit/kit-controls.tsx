@@ -1194,6 +1194,9 @@ function ComboBoxDemo() {
 const LOREM =
 	"这是一段示例正文，用于演示滚动区的渐隐效果。重复填充以产生足够的可滚动内容，滚动时两端会随位置渐入或渐隐。";
 
+/** 离底多近算「在底部」：滚动惯性停在半路时不弹「回到底部」，留一段缓冲。 */
+const NEAR_BOTTOM_PX = 120;
+
 /** 渐隐滚动区：四向渐隐**随
  * 滚动显隐**——起始端渐入于滚离起点的头 `size` px（默认 40），末端渐隐于
  * 逼近结尾的头 `size` px，无溢出时两端全灭（onLayout 量内容/视口，
@@ -1220,6 +1223,9 @@ function ScrollShadow(props: {
 	/** 渐隐层下端颜色（宿主底色是渐变时用；缺省 = `edge`）。 */
 	edgeBottom?: string;
 	onVisibilityChange?: (visibility: string) => void;
+	/** 是否已滚到离底部 NEAR_BOTTOM_PX 内（含未滚动 / 内容不足一屏）。变化时
+	 *  汇报一次，供「回到底部」这类浮层显隐（消息流先例）。 */
+	onNearBottomChange?: (near: boolean) => void;
 	children: JSX.Element | JSX.Element[];
 }) {
 	const vertical = props.orientation !== "horizontal";
@@ -1235,6 +1241,8 @@ function ScrollShadow(props: {
 	let lastVisibility = "";
 	let lastStartVal = -1;
 	let lastEndVal = -1;
+	// 初始视为「在底部」（首帧未滚动），只在离底时首次汇报 false。
+	let lastNearBottom = true;
 	effect(() => {
 		const pos = offset();
 		const max = Math.max(0, contentLen() - viewLen());
@@ -1259,6 +1267,11 @@ function ScrollShadow(props: {
 		if (label !== lastVisibility) {
 			lastVisibility = label;
 			props.onVisibilityChange?.(label);
+		}
+		const near = max - pos <= NEAR_BOTTOM_PX;
+		if (near !== lastNearBottom) {
+			lastNearBottom = near;
+			props.onNearBottomChange?.(near);
 		}
 	});
 	return (

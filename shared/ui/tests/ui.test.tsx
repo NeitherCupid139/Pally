@@ -35,6 +35,10 @@ import { budgetTotals } from "../../components/src/kit/kit-budget"
 import { pickFrom } from "../../components/src/kit/kit-pick"
 import { workoutTotalSets } from "../../components/src/kit/kit-workout"
 import { scorecardTotals } from "../../components/src/kit/kit-scorecard"
+import { savingsTotals } from "../../components/src/kit/kit-savings"
+import { regexMatches } from "../../components/src/kit/kit-regex"
+import { textStats } from "../../components/src/kit/kit-textstats"
+import { sleepSuggestions } from "../../components/src/kit/kit-sleep"
 import { summarizeUsageDaily } from "../src/components/Sidebar"
 import { messageRowLayout } from "../src/message-layout"
 
@@ -1609,6 +1613,151 @@ test("预算 / 抽签 / 测验 / 训练计划 / 评分 围栏解析与确定性�
     .toBe("训练：居家练背（中级 · 20 分钟）\n- 俯身划船 4×8-12\n- 平板支撑 3×45 秒\n共 7 组")
   expect(cardToText({ type: "scorecard", data: SCORECARD_VIEW }))
     .toBe("评分：候选人评估\n- 沟通表达 4/5\n- 技术深度 3/5\n合计 7/10（70%）")
+})
+
+test("二维码 / 复利储蓄 / 正则 / 文本统计 / 睡眠 围栏解析与确定性派生", () => {
+  const QRCODE_VIEW = { text: "https://nsh.dev/", label: "会议室签到" }
+  const SAVINGS_VIEW = { title: "买车基金", principal: 10000, monthly: 2000, rate: 2.5, years: 10, currency: "¥" }
+  const REGEX_VIEW = { pattern: "^(\\d{4})-(0[1-9]|1[0-2])$", flags: "i", samples: ["2026-11", "abc", ""] }
+  const TEXTSTATS_VIEW = { title: "这段简介", text: "你好 world\n\n第二段 hi" }
+  const SLEEP_VIEW = { mode: "wake" as const, time: "07:00" }
+
+  const ok = parseCardReply(
+    "如下。\n```qrcode\n" +
+      JSON.stringify(QRCODE_VIEW) +
+      "\n```\n```savings\n" +
+      JSON.stringify(SAVINGS_VIEW) +
+      "\n```\n```regex\n" +
+      JSON.stringify(REGEX_VIEW) +
+      "\n```\n```textstats\n" +
+      JSON.stringify(TEXTSTATS_VIEW) +
+      "\n```\n```sleep\n" +
+      JSON.stringify(SLEEP_VIEW) +
+      "\n```",
+  )
+  expect(ok.text).toBe("如下。")
+  expect(ok.cards.length).toBe(5)
+
+  const qrcode = ok.cards[0] as { card: { type: string; data: { text: string; label?: string } } }
+  expect(qrcode.card.type).toBe("qrcode")
+  expect(qrcode.card.data.text).toBe("https://nsh.dev/")
+  expect(qrcode.card.data.label).toBe("会议室签到")
+
+  const savings = ok.cards[1] as { card: { type: string; data: { principal: number; monthly: number; rate: number; years: number } } }
+  expect(savings.card.type).toBe("savings")
+  expect(savings.card.data.principal).toBe(10000)
+  expect(savings.card.data.monthly).toBe(2000)
+
+  const regex = ok.cards[2] as { card: { type: string; data: { pattern: string; flags?: string; samples: string[] } } }
+  expect(regex.card.type).toBe("regex")
+  expect(regex.card.data.flags).toBe("i")
+  expect(regex.card.data.samples.length).toBe(3)
+
+  const textstats = ok.cards[3] as { card: { type: string; data: { title?: string; text: string } } }
+  expect(textstats.card.type).toBe("textstats")
+  expect(textstats.card.data.text).toBe("你好 world\n\n第二段 hi")
+
+  const sleep = ok.cards[4] as { card: { type: string; data: { mode: string; time: string } } }
+  expect(sleep.card.type).toBe("sleep")
+  expect(sleep.card.data.mode).toBe("wake")
+
+  // 非法形态 → 整段回落正文：
+  // 二维码内容编不出码 / 空内容 / label 超长 /
+  // 储蓄利率越界 / 年限越界或非整数 / 本金月存双零或负数 /
+  // 正则编译失败 / flags 带 g 或 y 或重复或不在白名单 / 示例缺失或超长 /
+  // 文本统计 text 空白或超长 / title 超长 /
+  // 睡眠 mode 不认识 / time 缺前导零、带秒、越界或空白。
+  for (const [lang, bad] of [
+    ["qrcode", { ...QRCODE_VIEW, text: "啊".repeat(100) }],
+    ["qrcode", { ...QRCODE_VIEW, text: "   " }],
+    ["qrcode", { ...QRCODE_VIEW, label: "标".repeat(41) }],
+    ["savings", { ...SAVINGS_VIEW, rate: 0 }],
+    ["savings", { ...SAVINGS_VIEW, rate: 36.5 }],
+    ["savings", { ...SAVINGS_VIEW, years: 0 }],
+    ["savings", { ...SAVINGS_VIEW, years: 51 }],
+    ["savings", { ...SAVINGS_VIEW, years: 2.5 }],
+    ["savings", { ...SAVINGS_VIEW, principal: 0, monthly: 0 }],
+    ["savings", { ...SAVINGS_VIEW, principal: -1 }],
+    ["regex", { ...REGEX_VIEW, pattern: "[" }],
+    ["regex", { ...REGEX_VIEW, pattern: "a".repeat(121) }],
+    ["regex", { ...REGEX_VIEW, flags: "g" }],
+    ["regex", { ...REGEX_VIEW, flags: "y" }],
+    ["regex", { ...REGEX_VIEW, flags: "ii" }],
+    ["regex", { ...REGEX_VIEW, flags: "a" }],
+    ["regex", { ...REGEX_VIEW, samples: [] }],
+    ["regex", { ...REGEX_VIEW, samples: ["x".repeat(121)] }],
+    ["textstats", { ...TEXTSTATS_VIEW, text: "   " }],
+    ["textstats", { ...TEXTSTATS_VIEW, text: "字".repeat(2001) }],
+    ["textstats", { ...TEXTSTATS_VIEW, title: "标".repeat(41) }],
+    ["sleep", { ...SLEEP_VIEW, mode: "nap" }],
+    ["sleep", { mode: undefined, time: "07:00" } as unknown as typeof SLEEP_VIEW],
+    ["sleep", { ...SLEEP_VIEW, time: "7:00" }],
+    ["sleep", { ...SLEEP_VIEW, time: "07:00:00" }],
+    ["sleep", { ...SLEEP_VIEW, time: "25:00" }],
+    ["sleep", { ...SLEEP_VIEW, time: "   " }],
+  ] as const) {
+    const rawBad = "```" + lang + "\n" + JSON.stringify(bad) + "\n```"
+    expect(parseCardReply(rawBad)).toEqual({ text: rawBad, cards: [] })
+  }
+
+  // 可选字段宽松：二维码无 label，储蓄无 title / currency，正则无 flags，
+  // 文本统计无 title，睡眠无 note，照常成卡。
+  const sparse = parseCardReply(
+    "```qrcode\n" +
+      JSON.stringify({ text: "pally://pair/afyw" }) +
+      "\n```\n```savings\n" +
+      JSON.stringify({ principal: 0, monthly: 500, rate: 3, years: 5 }) +
+      "\n```\n```regex\n" +
+      JSON.stringify({ pattern: "\\d+", samples: ["42"] }) +
+      "\n```\n```textstats\n" +
+      JSON.stringify({ text: "只有正文" }) +
+      "\n```\n```sleep\n" +
+      JSON.stringify({ mode: "bed", time: "23:30" }) +
+      "\n```",
+  )
+  expect(sparse.cards.length).toBe(5)
+  const sparseQrcode = sparse.cards[0] as { card: { data: { label?: string } } }
+  expect(sparseQrcode.card.data.label).toBe(undefined)
+  const sparseSavings = sparse.cards[1] as { card: { data: { title?: string; currency?: string } } }
+  expect(sparseSavings.card.data.title).toBe(undefined)
+  const sparseRegex = sparse.cards[2] as { card: { data: { flags?: string } } }
+  expect(sparseRegex.card.data.flags).toBe(undefined)
+
+  // 派生：复利（i=0 退化线性、12% 一年精确到分）、正则命中段、文本计数、
+  // 睡眠周期倒推与正推（跨午夜按 24 小时回绕）。
+  expect(savingsTotals(1000, 100, 0, 2)).toEqual({ future: 3400, putIn: 3400, interest: 0, principalShare: 100 })
+  expect(savingsTotals(0, 100, 12, 1).future).toBe(1268.25)
+  const comp = savingsTotals(10000, 2000, 2.5, 10)
+  expect(comp.putIn).toBe(250000)
+  expect(comp.future).toBeGreaterThan(comp.putIn)
+  expect(comp.interest).toBe(Math.round((comp.future - comp.putIn) * 100) / 100)
+  expect(regexMatches("^a", undefined, "aba")).toEqual({ sample: "aba", spans: [{ start: 0, end: 1 }], count: 1 })
+  // 零宽命中不进命中段也不死循环（a* 在 bab 只命中中间的 a）。
+  expect(regexMatches("a*", undefined, "bab")).toEqual({ sample: "bab", spans: [{ start: 1, end: 2 }], count: 1 })
+  expect(textStats("你好 world\n\n第二段 hi")).toEqual({
+    chars: 16,
+    charsNoSpace: 12,
+    words: 7,
+    lines: 3,
+    paragraphs: 2,
+    minutes: 1,
+  })
+  expect(sleepSuggestions("wake", "07:00").map((s) => s.at)).toEqual(["21:46", "23:16", "00:46", "02:16"])
+  expect(sleepSuggestions("wake", "07:00").map((s) => s.hours)).toEqual([9, 7.5, 6, 4.5])
+  expect(sleepSuggestions("wake", "07:00").find((s) => s.recommended)?.at).toBe("23:16")
+  expect(sleepSuggestions("bed", "23:30").map((s) => s.at)).toEqual(["08:44", "07:14", "05:44", "04:14"])
+
+  // 复制文本：五张新卡各有转写形态（码本体留在卡片上，派生值由界面算）。
+  expect(cardToText({ type: "qrcode", data: QRCODE_VIEW }))
+    .toBe("二维码：会议室签到\nhttps://nsh.dev/\n（码在卡片上，由界面在你设备上渲染）")
+  expect(cardToText({ type: "savings", data: { title: "一年定存", principal: 10000, monthly: 0, rate: 12, years: 1, currency: "¥" } }))
+    .toBe("储蓄：一年定存 · 1 年 12%/年\n到期约 ¥11,268.25，其中投入 ¥10,000、利息 ¥1,268.25")
+  expect(cardToText({ type: "regex", data: { pattern: "o", samples: ["foo", "bar"] } }))
+    .toBe("正则：/o/\n- \"foo\"：2 处命中\n- \"bar\"：0 处命中")
+  expect(cardToText({ type: "textstats", data: TEXTSTATS_VIEW }))
+    .toBe("文本统计：这段简介\n字符 16（去空白 12）· 词数 7 · 3 行 2 段 · 约读 1 分钟")
+  expect(cardToText({ type: "sleep", data: SLEEP_VIEW }))
+    .toBe("睡眠：想在 07:00 醒\n- 入睡 21:46（6 个周期 · 9 小时）\n- 入睡 23:16（5 个周期 · 7.5 小时）\n- 入睡 00:46（4 个周期 · 6 小时）\n- 入睡 02:16（3 个周期 · 4.5 小时）")
 })
 
 test("卡片一览页：全部卡型实样可达，问一问交给 onAsk 而不自动执行", async () => {

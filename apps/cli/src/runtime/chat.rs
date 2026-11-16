@@ -907,6 +907,11 @@ const CARD_FENCE_LANGS: &[&str] = &[
     "quiz",
     "workout",
     "scorecard",
+    "qrcode",
+    "savings",
+    "regex",
+    "textstats",
+    "sleep",
     "mermaid",
 ];
 

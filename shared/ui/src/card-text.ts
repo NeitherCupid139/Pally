@@ -12,6 +12,10 @@ import { parseCronExpr } from "../../components/src/kit/kit-cron"
 import { budgetTotals } from "../../components/src/kit/kit-budget"
 import { workoutTotalSets } from "../../components/src/kit/kit-workout"
 import { scorecardTotals } from "../../components/src/kit/kit-scorecard"
+import { savingsTotals } from "../../components/src/kit/kit-savings"
+import { regexMatches } from "../../components/src/kit/kit-regex"
+import { textStats } from "../../components/src/kit/kit-textstats"
+import { sleepSuggestions } from "../../components/src/kit/kit-sleep"
 
 /** 金额显示：整数去尾巴、小数留 2 位、千分位。 */
 function money(n: number): string {
@@ -298,6 +302,48 @@ export function cardToText(card: CardView): string {
         `评分：${card.data.title ?? "评分表"}`,
         ...card.data.items.map((item) => `- ${item.label} ${item.score}/${item.max ?? 5}`),
         `合计 ${money(totals.score)}/${money(totals.max)}（${totals.percent}%）`,
+      ].join("\n")
+    }
+    case "qrcode":
+      // 码在卡片上（本机渲染，扫一扫拿走）；转写只带编码内容。
+      return [
+        `二维码：${card.data.label ?? ""}`.trimEnd(),
+        card.data.text,
+        "（码在卡片上，由界面在你设备上渲染）",
+      ].join("\n")
+    case "savings": {
+      // 未来价值与利息由界面按月复利推算（同卡片口径）。
+      const totals = savingsTotals(card.data.principal, card.data.monthly, card.data.rate, card.data.years)
+      const cur = card.data.currency ?? ""
+      return [
+        `储蓄：${card.data.title ?? "储蓄计划"} · ${card.data.years} 年 ${card.data.rate}%/年`,
+        `到期约 ${cur}${money(totals.future)}，其中投入 ${cur}${money(totals.putIn)}、利息 ${cur}${money(totals.interest)}`,
+      ].join("\n")
+    }
+    case "regex": {
+      // 匹配结果由界面在示例上求值（同卡片口径）。
+      const results = card.data.samples.map((sample) => regexMatches(card.data.pattern, card.data.flags, sample))
+      return [
+        `正则：/${card.data.pattern}/${card.data.flags ?? ""}`,
+        ...results.map((r) => `- ${JSON.stringify(r.sample)}：${r.count} 处命中`),
+      ].join("\n")
+    }
+    case "textstats": {
+      // 各项统计由界面计数（同卡片口径）。
+      const stats = textStats(card.data.text)
+      return [
+        `文本统计：${card.data.title ?? "文本"}`,
+        `字符 ${stats.chars}（去空白 ${stats.charsNoSpace}）· 词数 ${stats.words} · ${stats.lines} 行 ${stats.paragraphs} 段 · 约读 ${stats.minutes} 分钟`,
+      ].join("\n")
+    }
+    case "sleep": {
+      // 各档建议时刻由界面按周期推算（同卡片口径）。
+      const mode = card.data.mode === "wake" ? `想在 ${card.data.time} 醒` : `打算 ${card.data.time} 睡`
+      return [
+        `睡眠：${mode}`,
+        ...sleepSuggestions(card.data.mode, card.data.time).map(
+          (s) => `- ${card.data.mode === "wake" ? "入睡" : "起床"} ${s.at}（${s.cycles} 个周期 · ${s.hours} 小时）`,
+        ),
       ].join("\n")
     }
     case "mermaid":

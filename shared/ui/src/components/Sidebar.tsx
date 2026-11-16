@@ -8,7 +8,7 @@
 // - 搜索统一由顶栏搜索按钮（或 ⌘K）呼出命令面板；侧栏内的内嵌搜索框已按指示移除。
 // - 顶行是窗口拖拽区，不画自制红黄绿灯（C-23 / C-24）。
 
-import { Clipboard, PanResponder, Text, View, computed, effect, signal, type Align, type ViewRef } from "nsh"
+import { Clipboard, PanResponder, Text, View, announce, computed, effect, signal, type Align, type ViewRef } from "nsh"
 import { Button } from "nsh/base"
 import { KitPopover, StyledButton, T, TShadow } from "../../../components/src/kit/kit"
 import { FOCUS_RING, MOTION_FEEDBACK } from "../../../components/src/kit/motion"
@@ -16,6 +16,7 @@ import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { AlertDialog } from "../../../components/src/kit/kit-overlays"
 import { MenuBody, type MenuEntry } from "../../../components/src/kit/kit-navigation"
 import type { AppId, Bot, Message } from "../data"
+import { cardToText, weatherToText } from "../card-text"
 import type { GroupView } from "./AssistantGroupsPage"
 import type { Task } from "./Tasks"
 import Home from "./Home"
@@ -65,6 +66,47 @@ import type { UsageDailyRow } from "../bridge"
 import Avatar from "./Avatar"
 import { Icons } from "../../../components/src/Icons"
 import { QrArrivalCanvas } from "../../../components/src/kit/kit-qr-arrival"
+
+/** 消息时间戳 → `YYYY-MM-DD HH:MM`（缺 sentAt 返回空串，导出时不标）。 */
+function transcriptStamp(sentAt: number | undefined): string {
+  if (!sentAt) return ""
+  const at = new Date(sentAt)
+  const p = (n: number) => `${n}`.padStart(2, "0")
+  return `${at.getFullYear()}-${p(at.getMonth() + 1)}-${p(at.getDate())} ${p(at.getHours())}:${p(at.getMinutes())}`
+}
+
+/** 单条消息的导出正文：文本原样，卡片 / 天气用 card-text 的确定性转写，
+ *  审批与提问卡没有可转写的内容，跳过（null）。 */
+function transcriptBody(m: Message): string | null {
+  switch (m.kind) {
+    case "user":
+    case "bot":
+    case "system":
+      return m.text
+    case "card":
+      return cardToText(m.card)
+    case "weather":
+      return m.state === "ready" && m.data ? weatherToText(m.data) : null
+    case "approval":
+    case "ask":
+      return null
+  }
+}
+
+/** 会话 → Markdown 转写（「导出对话」菜单项）：复制到剪贴板。
+ *  空会话返回 null，由调用方如实提示，不导出一份空文件。 */
+export function transcriptOf(b: Bot): string | null {
+  const blocks: string[] = []
+  for (const m of b.messages) {
+    const body = transcriptBody(m)
+    if (body === null || body.trim() === "") continue
+    const who = m.kind === "user" ? "我" : m.kind === "system" ? "系统" : b.name
+    const stamp = transcriptStamp(m.sentAt)
+    blocks.push([`**${who}**${stamp ? ` · ${stamp}` : ""}`, "", ...body.split("\n").map((line) => `> ${line}`)].join("\n"))
+  }
+  if (blocks.length === 0) return null
+  return [`# 与 ${b.name} 的对话`, "", ...blocks].join("\n\n")
+}
 
 /** 列表行的一行摘要（按消息类型逐分支）。 */
 export function preview(m?: Message): string {
@@ -193,6 +235,16 @@ export function preview(m?: Message): string {
           return `训练：${c.data.title ?? `${c.data.items.length} 个动作`}`
         case "scorecard":
           return `评分：${c.data.title ?? `${c.data.items.length} 项`}`
+        case "qrcode":
+          return `二维码：${c.data.label ?? c.data.text.slice(0, 12)}`
+        case "savings":
+          return `储蓄：${c.data.title ?? `${c.data.years} 年 ${c.data.rate}%`}`
+        case "regex":
+          return `正则：/${c.data.pattern.slice(0, 24)}`
+        case "textstats":
+          return `文本统计：${c.data.title ?? "文本"}`
+        case "sleep":
+          return `睡眠：${c.data.mode === "wake" ? "想起" : "想睡"} ${c.data.time}`
         case "mermaid":
           return `图表：${c.data.code.split(/\r?\n/, 1)[0]?.trim() ?? ""}`
       }
@@ -596,9 +648,19 @@ export default function Sidebar(props: {
         disabled: !canPinBot(b),
       },
       { label: b.unread ? "标为已读" : "标为未读", icon: "mail" },
+      { label: "导出对话", icon: "copy" },
       { label: "", separator: true },
       { label: "解除招募", icon: "trash", danger: true },
     ]
+  }
+  /** 「导出对话」：Markdown 转写复制到剪贴板（不落盘、不进对话）。 */
+  const exportTranscript = (b: Bot) => {
+    const md = transcriptOf(b)
+    if (md === null) {
+      announce("这个会话还没有消息可导出")
+      return
+    }
+    void Clipboard.writeText(md).then(() => announce("已复制对话转写（Markdown），可粘贴到别处保存"))
   }
   /** 菜单项回调：先取回目标行（读 menuId），再收起菜单。 */
   const pickMenu = (label: string) => {
@@ -607,6 +669,7 @@ export default function Sidebar(props: {
     if (!b) return
     if (label === "置顶" || label === "取消置顶") props.onTogglePin(b.id)
     else if (label === "标为已读" || label === "标为未读") props.onToggleUnread(b.id)
+    else if (label === "导出对话") exportTranscript(b)
     else if (label === "解除招募") dangerId.set(b.id)
   }
   /** 桌面悬停进出：离开时先确认自己还是当前悬停行，免得 i 行 → j 行时被 i 清掉。 */

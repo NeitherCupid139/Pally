@@ -645,6 +645,72 @@ export interface ScorecardCardView {
 	note?: string
 }
 
+/** 二维码卡（```qrcode 围栏；text 只来自用户原话或真实链接，**码由 UI 用本机
+ *  编码器渲染**（同密码先例），解析层用同一编码器校验可编码性，编不出整卡拒绝）。 */
+export interface QrcodeCardView {
+	/** 要编码的内容（链接 / 文本，UTF-8 字节量须在编码器容量内）。 */
+	text: string
+	/** 标题（「会议室签到」）。 */
+	label?: string
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 复利储蓄卡（```savings 围栏；本金 / 月存 / 利率 / 年限来自用户原话（同房贷先例），
+ *  **未来价值与利息不进围栏**——UI 按月复利公式推算，模型不写）。 */
+export interface SavingsCardView {
+	/** 储蓄主题（「买车基金」）。 */
+	title?: string
+	/** 初始本金（元），≥ 0（缺省按 0，解析层回填）。 */
+	principal: number
+	/** 每月定存（元），≥ 0；两者至少一个 > 0（缺省按 0，解析层回填）。 */
+	monthly: number
+	/** 年利率 %，0 < rate ≤ 36。 */
+	rate: number
+	/** 年限，1–50 的整数。 */
+	years: number
+	/** 货币符号（「¥」，只展示不换算）。 */
+	currency?: string
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 正则卡（```regex 围栏；pattern / 示例是生成型内容（同代码片段先例），
+ *  **匹配结果不进围栏**——UI 用同一正则在示例上确定性求值；pattern 编译失败
+ *  整卡拒绝（同 Cron 先例））。 */
+export interface RegexCardView {
+	/** 正则表达式（编译须通过）。 */
+	pattern: string
+	/** 标志字符，只认 i / m / s / u / d 的子集（g 由 UI 匹配时自加，y 不收）。 */
+	flags?: string
+	/** 测试示例 1–6 条（允许空串，超长拒绝）。 */
+	samples: string[]
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 文本统计卡（```textstats 围栏；text 是用户原话或模型草稿（生成型内容），
+ *  **各项统计不进围栏**——UI 按字 / 词 / 行确定性计数，模型不写「共 N 字」）。 */
+export interface TextstatsCardView {
+	/** 统计主题（「这段简介」）。 */
+	title?: string
+	/** 要统计的文本。 */
+	text: string
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 睡眠周期卡（```sleep 围栏；时刻来自用户原话（同倒数日先例），
+ *  **各档建议时刻不进围栏**——UI 按 90 分钟周期与入睡延迟推算，模型不写）。 */
+export interface SleepCardView {
+	/** wake = 想在这个点醒；bed = 打算在这个点睡。 */
+	mode: "wake" | "bed"
+	/** 目标时刻 `HH:MM`（24 小时制）。 */
+	time: string
+	/** 脚注备注。 */
+	note?: string
+}
+
 /** 任务结果里的富卡片（每种卡的数据都已校验，直接交给首方组件渲染）。 */
 export interface MermaidCardView {
 	/** Mermaid 源码（flowchart / sequenceDiagram / …）。 */
@@ -699,6 +765,11 @@ export type CardView =
   | { type: "quiz"; data: QuizCardView }
   | { type: "workout"; data: WorkoutCardView }
   | { type: "scorecard"; data: ScorecardCardView }
+  | { type: "qrcode"; data: QrcodeCardView }
+  | { type: "savings"; data: SavingsCardView }
+  | { type: "regex"; data: RegexCardView }
+  | { type: "textstats"; data: TextstatsCardView }
+  | { type: "sleep"; data: SleepCardView }
   | { type: "mermaid"; data: MermaidCardView }
 
 type MessageBody = {

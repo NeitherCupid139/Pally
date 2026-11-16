@@ -51,6 +51,11 @@
 //   测验    ```quiz      {"title","items":[{q,a}],"note"}（答案在卡上点开）
 //   健身    ```workout   {"title","meta":{duration,level},"items":[{name,sets,reps,note}],"note"}（总组数界面累加）
 //   评分    ```scorecard {"title","items":[{label,score,max}],"verdict","note"}（总分与占比界面算，max 全有或全无）
+//   二维码  ```qrcode    {"text","label","note"}（码由界面本机编码渲染，编不出整卡拒绝）
+//   储蓄    ```savings   {"title","principal","monthly","rate","years","currency","note"}（未来价值与利息界面按公式算）
+//   正则    ```regex     {"pattern","flags","samples":[...],"note"}（匹配结果界面在同一正则上求值，编译失败整卡拒绝）
+//   文本统计 ```textstats {"title","text","note"}（字数 / 词数 / 行数 / 阅读时长界面算）
+//   睡眠    ```sleep     {"mode":"wake"|"bed","time":"HH:MM","note"}（各档建议时刻界面按 90 分钟周期推算）
 //
 // 任一围栏不合法 → **整段回落正文**（宁可显示原文，也不显示一张错卡）。
 
@@ -104,6 +109,11 @@ import type {
   QuizCardView,
   WorkoutCardView,
   ScorecardCardView,
+  QrcodeCardView,
+  SavingsCardView,
+  RegexCardView,
+  TextstatsCardView,
+  SleepCardView,
   MermaidCardView,
 } from "./data"
 import type { MapMarkerData } from "../../components/src/kit/kit-map"
@@ -117,6 +127,7 @@ import type { ParcelEvent } from "../../components/src/kit/kit-parcel"
 import type { CartItem } from "../../components/src/kit/kit-cart"
 import type { TodoItem } from "../../components/src/kit/kit-todo"
 import { parseCronExpr } from "../../components/src/kit/kit-cron"
+import { encodeQr } from "../../components/src/kit/qr-encode"
 import { parseWeatherView } from "./weather-directive"
 
 /** 单块体积上限：异常输出不拖垮解析与消息流。 */
@@ -170,6 +181,11 @@ const LANGS = [
   "quiz",
   "workout",
   "scorecard",
+  "qrcode",
+  "savings",
+  "regex",
+  "textstats",
+  "sleep",
   "mermaid",
 ] as const
 const FENCE = new RegExp(String.raw`\`\`\`(${LANGS.join("|")})[ \t]*\r?\n([\s\S]*?)\`\`\``, "g")
@@ -747,6 +763,14 @@ const MAX_WORKOUT_SETS = 20
 const MAX_SCORECARD_ITEMS = 10
 const DEFAULT_SCORE_MAX = 5
 const MAX_SCORE_MAX = 1000
+const MAX_QRCODE_TEXT = 200
+const MAX_REGEX_PATTERN = 120
+const MAX_REGEX_SAMPLES = 6
+const MAX_REGEX_SAMPLE = 120
+/** 正则标志白名单：g 由 UI 匹配时自加，y（sticky）让匹配语义依赖 lastIndex，都不收。 */
+const REGEX_FLAGS = /^[imsud]*$/
+const MAX_TEXTSTATS_TEXT = 2000
+const HH_MM = /^([01]\d|2[0-3]):[0-5]\d$/
 /** 统计图数值上限：再大的值多半是模型把单位写错行。 */
 const MAX_CHART_VALUE = 1_000_000_000
 /** 换算数值上限（允许负值——温度换算）：挡住模型把数量级写崩的输出。 */
@@ -1584,6 +1608,108 @@ function parseScorecard(v: unknown): ScorecardCardView | null {
   return { title, items, verdict, note }
 }
 
+/**
+ * 二维码卡：内容只来自用户原话或真实链接（同 links 先例）。
+ * **码本体不进围栏**——由 UI 在本机编码渲染（同密码先例）；解析层用同一编码器
+ * 校验可编码性（同 Cron 用 kit-cron 校验表达式的先例），编不出整卡拒绝。
+ */
+function parseQrcode(v: unknown): QrcodeCardView | null {
+  if (!isObj(v)) return null
+  const text = reqText(v.text, MAX_QRCODE_TEXT)
+  const label = optText(v.label, 40)
+  const note = optText(v.note, 120)
+  if (!text || label === null || note === null) return null
+  try {
+    encodeQr(text)
+  } catch {
+    return null
+  }
+  return { text, label, note }
+}
+
+/**
+ * 复利储蓄卡：本金 / 月存 / 利率 / 年限来自用户原话（同房贷先例）。
+ * **未来价值与利息不进围栏**——UI 按月复利公式推算，模型不写；
+ * principal 与 monthly 至少一个 > 0（两个都没有就没有可算的东西）。
+ */
+function parseSavings(v: unknown): SavingsCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const currency = optText(v.currency, 4)
+  const note = optText(v.note, 120)
+  if (title === null || currency === null || note === null) return null
+  if (!isNum(v.rate) || v.rate <= 0 || v.rate > 36) return null
+  if (!isNum(v.years) || !Number.isInteger(v.years) || v.years < 1 || v.years > 50) return null
+  const principal = optAmount(v.principal, MAX_FX_AMOUNT)
+  const monthly = optAmount(v.monthly, MAX_FX_AMOUNT)
+  if (principal === null || monthly === null) return null
+  const p = principal ?? 0
+  const m = monthly ?? 0
+  if (p <= 0 && m <= 0) return null
+  return { title, principal: p, monthly: m, rate: v.rate, years: v.years, currency, note }
+}
+
+/**
+ * 正则卡：pattern / 示例是生成型内容（同代码片段先例）；**匹配结果不进围栏**——
+ * UI 在示例上确定性求值。pattern 编译失败（语法错或超长）整卡拒绝（同 Cron 先例）；
+ * flags 只认白名单子集，重复字符同样拒绝。
+ */
+function parseRegex(v: unknown): RegexCardView | null {
+  if (!isObj(v)) return null
+  const pattern = reqText(v.pattern, MAX_REGEX_PATTERN)
+  const note = optText(v.note, 120)
+  if (!pattern || note === null) return null
+  let flags = ""
+  if (v.flags !== undefined) {
+    if (!isStr(v.flags) || !REGEX_FLAGS.test(v.flags)) return null
+    flags = v.flags
+    if (new Set(flags).size !== flags.length) return null
+  }
+  if (!Array.isArray(v.samples) || v.samples.length === 0 || v.samples.length > MAX_REGEX_SAMPLES) {
+    return null
+  }
+  const samples: string[] = []
+  for (const sample of v.samples) {
+    // 示例允许空串（空输入的匹配行为也是值得演示的），但不允许超长。
+    if (!isStr(sample) || sample.length > MAX_REGEX_SAMPLE) return null
+    samples.push(sample)
+  }
+  try {
+    new RegExp(pattern, flags)
+  } catch {
+    return null
+  }
+  return { pattern, flags: flags || undefined, samples, note }
+}
+
+/**
+ * 文本统计卡：text 是用户原话或模型草稿（生成型内容，同翻译先例）。
+ * **各项统计不进围栏**——UI 按字 / 词 / 行确定性计数，模型不写「共 N 字」。
+ */
+function parseTextstats(v: unknown): TextstatsCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const text = reqText(v.text, MAX_TEXTSTATS_TEXT)
+  const note = optText(v.note, 120)
+  if (title === null || !text || note === null) return null
+  return { title, text, note }
+}
+
+/**
+ * 睡眠周期卡：mode / time 来自用户原话（同倒数日先例）；**各档建议时刻不进
+ * 围栏**——UI 按 90 分钟周期与入睡延迟推算，模型不写「几点睡」。
+ * time 是 24 小时制 `HH:MM`，秒 / 「早上 7 点」这类写法整卡拒绝。
+ */
+function parseSleep(v: unknown): SleepCardView | null {
+  if (!isObj(v)) return null
+  if (v.mode !== "wake" && v.mode !== "bed") return null
+  const time = reqText(v.time, 5)
+  const note = optText(v.note, 120)
+  if (!time || note === null) return null
+  if (!HH_MM.test(time)) return null
+  return { mode: v.mode, time, note }
+}
+
 function parseCardValue(lang: string, value: unknown): CardView | null {
   switch (lang) {
     case "map": {
@@ -1769,6 +1895,26 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     case "scorecard": {
       const data = parseScorecard(value)
       return data ? { type: "scorecard", data } : null
+    }
+    case "qrcode": {
+      const data = parseQrcode(value)
+      return data ? { type: "qrcode", data } : null
+    }
+    case "savings": {
+      const data = parseSavings(value)
+      return data ? { type: "savings", data } : null
+    }
+    case "regex": {
+      const data = parseRegex(value)
+      return data ? { type: "regex", data } : null
+    }
+    case "textstats": {
+      const data = parseTextstats(value)
+      return data ? { type: "textstats", data } : null
+    }
+    case "sleep": {
+      const data = parseSleep(value)
+      return data ? { type: "sleep", data } : null
     }
     default:
       return null

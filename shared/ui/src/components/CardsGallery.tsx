@@ -39,6 +39,11 @@ import { PickCard } from "../../../components/src/kit/kit-pick"
 import { QuizCard } from "../../../components/src/kit/kit-quiz"
 import { WorkoutCard } from "../../../components/src/kit/kit-workout"
 import { ScorecardCard } from "../../../components/src/kit/kit-scorecard"
+import { QrCard } from "../../../components/src/kit/kit-qrcode"
+import { SavingsCard } from "../../../components/src/kit/kit-savings"
+import { RegexCard } from "../../../components/src/kit/kit-regex"
+import { TextStatsCard } from "../../../components/src/kit/kit-textstats"
+import { SleepCard } from "../../../components/src/kit/kit-sleep"
 import { MapView } from "../../../components/src/kit/kit-map"
 import { MermaidDiagram } from "../../../components/src/kit/kit-diagram"
 import { StockCard, type StockPeriod } from "../../../components/src/kit/kit-stock"
@@ -896,6 +901,47 @@ export default function CardsPage(props: CardsGalleryProps) {
           verdict="整体过硬，技术深度可以再补一个实际案例"
         />
       ),
+    },
+    {
+      label: "二维码",
+      note: "码由界面在你设备上渲染 · 编不出整卡拒绝",
+      asks: ["帮我把这个链接做成二维码：https://nsh.dev/"],
+      node: <QrCard text="https://nsh.dev/" label="会议室签到" />,
+    },
+    {
+      label: "复利储蓄",
+      note: "本金 / 月存 / 利率 / 年限来自你的原话 · 未来价值由界面按月复利算",
+      asks: ["每月存 2000、本金 1 万，年利率 2.5%，存 10 年能攒多少？"],
+      node: <SavingsCard title="买车基金" principal={10000} monthly={2000} rate={2.5} years={10} currency="¥" />,
+    },
+    {
+      label: "正则测试",
+      note: "示例匹配结果由界面求值 · 编译失败整卡拒绝",
+      asks: ["写个匹配 YYYY-MM 日期的正则并测给我看"],
+      node: (
+        <RegexCard
+          pattern="^\d{4}-(0[1-9]|1[0-2])$"
+          samples={["2026-11", "2026-13", "abc"]}
+          note="日期格式校验：只收 01-12 月"
+        />
+      ),
+    },
+    {
+      label: "文本统计",
+      note: "字数 / 词数 / 行数 / 阅读时长由界面计数",
+      asks: ["统计一下这段话有多少字"],
+      node: (
+        <TextStatsCard
+          title="这段简介"
+          text={"Pally 是一个本地优先的 AI 助理。\n业务逻辑都跑在本机 CLI 里，界面只是展示。\n\n一段用来统计的示例文字。"}
+        />
+      ),
+    },
+    {
+      label: "睡眠周期",
+      note: "时刻来自你的原话 · 各档建议由界面按 90 分钟周期推算",
+      asks: ["我想明早 7 点醒，几点睡比较合适？"],
+      node: <SleepCard mode="wake" time="07:00" />,
     },
     {
       label: "图表",

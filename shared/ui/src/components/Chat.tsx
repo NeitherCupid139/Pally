@@ -36,6 +36,7 @@ import { parseCliTaskTitle } from "./Tasks"
 import { toolMeta } from "./trace-rows"
 import { STATUS } from "../theme"
 import { FOCUS_RING, MOTION_FEEDBACK, loopValue } from "../../../components/src/kit/motion"
+import { Icons } from "../../../components/src/Icons"
 import Avatar from "./Avatar"
 import ApprovalModePicker from "./ApprovalModePicker"
 import ContextMeter from "./ContextMeter"
@@ -390,6 +391,8 @@ export default function Chat(props: {
   const scroller = signal<{ scrollToEnd: (o?: { animated?: boolean }) => void } | null>(null)
   /** 底栏浮层（40pt 渐变 + 白区）实测高度：消息流底部按它留白，滚到底时最后一条正好停在渐变上沿。 */
   const composerH = signal(144) // 首帧兜底，onLayout 量到后替换
+  /** 是否滚在离底部 NEAR_BOTTOM_PX 内（ScrollShadow 汇报）：离底才弹「回到底部」。 */
+  const nearBottom = signal(true)
   const replyHandoff = signal<Extract<Message, { kind: "bot" }> | null>(null)
   const replySeenForWork = signal(false)
 
@@ -879,6 +882,7 @@ export default function Chat(props: {
 
       <ScrollShadow
         scrollerRef={(r) => scroller.set(r as never)}
+        onNearBottomChange={(near) => nearBottom.set(near)}
         style={{ flex: 1 }}
         contentStyle={{
           // 消息流封顶 1200 居中（与底部输入框解耦）：宽屏自动留白、窄屏铺满只留
@@ -938,6 +942,34 @@ export default function Chat(props: {
             文字已在气泡里，状态行不再重复。 */}
         <WorkingStatus label={() => ""} reply={() => replyHandoff()} bot={bot()} actions={props.actions} />
       </ScrollShadow>
+
+      {/* 回到底部：离底超过一段缓冲才弹（ScrollShadow 汇报），点了回到最新。
+          顶在底栏上方，不遮输入框；新消息自动滚到底时它自己消失。 */}
+      <If when={!nearBottom()}>
+        <View
+          role="button"
+          accessibilityLabel="回到底部"
+          onPress={() => scroller()?.scrollToEnd({ animated: true })}
+          style={{
+            position: "absolute",
+            right: 18,
+            bottom: composerH() + 12,
+            width: 36,
+            height: 36,
+            borderRadius: 18,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: "#fff",
+            boxShadow: "0 4px 14px -4px rgba(0,0,0,0.28), 0 0 0 0.5px rgba(0,0,0,0.08)",
+            ...MOTION_FEEDBACK,
+          }}
+          hoverStyle={{ boxShadow: "0 6px 18px -4px rgba(0,0,0,0.34), 0 0 0 0.5px rgba(0,0,0,0.1)" }}
+          activeStyle={{ transform: [{ scale: 0.92 }] }}
+          focusStyle={{ boxShadow: FOCUS_RING }}
+        >
+          <Icons name="chevron-down" size={17} color="rgba(0,0,0,0.6)" />
+        </View>
+      </If>
 
       {/* 底栏浮层：消息流 contentStyle 的 paddingBottom 与它的实测高度严格相等，
           滚到底时最后一条消息的下沿正好落在渐变上沿（透明端），不多留空白。 */}
