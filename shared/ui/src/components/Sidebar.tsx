@@ -149,6 +149,20 @@ export function preview(m?: Message): string {
           const total = c.data.expenses.reduce((n, x) => n + x.amount, 0)
           return `分账：${c.data.title} · 共 ${Math.round(total * 100) / 100}`
         }
+        case "chart":
+          return `统计图：${c.data.title} · ${c.data.items.length} 项`
+        case "expense": {
+          const total = c.data.items.reduce((n, x) => n + Math.round(x.amount * 100), 0) / 100
+          return `记账：${c.data.title} · 合计 ${c.data.currency ?? ""}${Math.round(total * 100) / 100}`
+        }
+        case "goal": {
+          const percent = c.data.target > 0 ? Math.round((c.data.done / c.data.target) * 100) : 0
+          return `目标：${c.data.title} · ${percent}%`
+        }
+        case "convert":
+          return `换算：${c.data.value} ${c.data.unit}`
+        case "links":
+          return `链接：${c.data.title ?? `${c.data.items.length} 条收藏`}`
         case "mermaid":
           return `图表：${c.data.code.split(/\r?\n/, 1)[0]?.trim() ?? ""}`
       }

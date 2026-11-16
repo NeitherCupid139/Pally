@@ -386,6 +386,70 @@ export interface SplitCardView {
 	expenses: SplitExpense[]
 }
 
+/** 统计图卡（```chart 围栏；生成型内容——数值就是模型自己的回答，
+ *  条长按最大值由 UI 确定性归一，模型不写百分比）。 */
+export interface ChartCardView {
+	title: string
+	/** 数值单位（「次」「万」；缺省不显示）。 */
+	unit?: string
+	/** 条目 2–8 个，value ≥ 0 且至少一项 > 0。 */
+	items: { label: string; value: number }[]
+	/** 脚注备注（口径说明等）。 */
+	note?: string
+}
+
+/** 记账卡（```expense 围栏；金额必须来自用户原话或工具结果，
+ *  合计由 UI 确定性累加，模型不写合计）。 */
+export interface ExpenseCardView {
+	title: string
+	/** 货币符号 / 代码（「¥」「CNY」；缺省不显示）。 */
+	currency?: string
+	/** 支出 1–20 笔，amount > 0。 */
+	items: { name: string; amount: number; category?: string }[]
+	/** 脚注备注（来源说明等）。 */
+	note?: string
+}
+
+/** 目标进度卡（```goal 围栏；done / target 必须来自用户原话或工具结果，
+ *  百分比由 UI 确定性计算，模型不写）。 */
+export interface GoalCardView {
+	title: string
+	/** 计量单位（「元」「km」；缺省不显示）。 */
+	unit?: string
+	/** 目标值，> 0。 */
+	target: number
+	/** 已完成，≥ 0。 */
+	done: number
+	/** 截止日，真实日历日 `YYYY-MM-DD`（缺省不显示；剩余天数由 UI 算）。 */
+	deadline?: string
+	/** 里程碑，0–8 个。 */
+	milestones?: { label: string; done?: boolean }[]
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 单位换算卡（```convert 围栏；换算值就是模型自己的回答，生成型内容）。 */
+export interface ConvertCardView {
+	/** 原值（180）。 */
+	value: number
+	/** 原单位（「磅」）。 */
+	unit: string
+	/** 换算目标，1–8 个。 */
+	items: { unit: string; value: number }[]
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 链接收藏卡（```links 围栏；url 必须是真实 http(s) 链接，来自工具 /
+ *  搜索结果或用户原话，不编域名；界面上点条目会打开链接）。 */
+export interface LinksCardView {
+	title?: string
+	/** 链接 1–10 条。 */
+	items: { name: string; url: string }[]
+	/** 脚注备注。 */
+	note?: string
+}
+
 /** 任务结果里的富卡片（每种卡的数据都已校验，直接交给首方组件渲染）。 */
 export interface MermaidCardView {
 	/** Mermaid 源码（flowchart / sequenceDiagram / …）。 */
@@ -420,6 +484,11 @@ export type CardView =
   | { type: "snippet"; data: SnippetCardView }
   | { type: "meeting"; data: MeetingCardView }
   | { type: "split"; data: SplitCardView }
+  | { type: "chart"; data: ChartCardView }
+  | { type: "expense"; data: ExpenseCardView }
+  | { type: "goal"; data: GoalCardView }
+  | { type: "convert"; data: ConvertCardView }
+  | { type: "links"; data: LinksCardView }
   | { type: "mermaid"; data: MermaidCardView }
 
 type MessageBody = {

@@ -887,6 +887,11 @@ const CARD_FENCE_LANGS: &[&str] = &[
     "snippet",
     "meeting",
     "split",
+    "chart",
+    "expense",
+    "goal",
+    "convert",
+    "links",
     "mermaid",
 ];
 
@@ -1041,5 +1046,46 @@ fn same_bot(title: &str, bot: &str) -> bool {
     match super::bot_id_from_title(title) {
         Some(id) => id == bot,
         None => bot == "default",
+    }
+}
+
+/// 卡片围栏白名单与 `shared/ui/src/card-directive.ts` 的 LANGS 是同一个契约，
+/// 两份手写清单靠下面的测试钉住：一边加卡忘了另一边，`cargo test` 直接红。
+#[cfg(test)]
+mod fence_lang_tests {
+    use super::*;
+
+    /// 从 TS 源里抠出 `const LANGS = [ ... ] as const` 的元素，与 Rust 白名单比对。
+    /// 源文件不在（crate 单独打包发布）时跳过——测试只服务仓库内开发。
+    #[test]
+    fn card_fence_langs_match_ts_langs() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../shared/ui/src/card-directive.ts"
+        );
+        let Ok(source) = std::fs::read_to_string(path) else {
+            return;
+        };
+        let start = source
+            .find("const LANGS = [")
+            .expect("card-directive.ts 里找不到 LANGS 数组");
+        let end = source[start..]
+            .find("] as const")
+            .expect("LANGS 数组没有收尾");
+        let body = &source[start + "const LANGS = [".len()..start + end];
+        let ts_langs: Vec<&str> = body
+            .split(',')
+            .map(|item| item.trim().trim_matches('"'))
+            .filter(|item| !item.is_empty())
+            .collect();
+        assert!(
+            !ts_langs.is_empty(),
+            "LANGS 解析出空清单，可能 TS 源格式变了"
+        );
+        let rust_langs: Vec<&str> = CARD_FENCE_LANGS.to_vec();
+        assert_eq!(
+            rust_langs, ts_langs,
+            "chat.rs 的 CARD_FENCE_LANGS 与 card-directive.ts 的 LANGS 不同步：加新卡要两边一起加"
+        );
     }
 }

@@ -151,6 +151,41 @@ export function cardToText(card: CardView): string {
         ...card.data.expenses.map((e) => `- ${e.payer} 付 ${cur}${money(e.amount)}${e.note ? `（${e.note}）` : ""}`),
       ].join("\n")
     }
+    case "chart": {
+      // 图表值不是货币：整数原样、小数去掉尾零（不用 money 的两位小数）。
+      const plain = (n: number) => (Number.isInteger(n) ? `${n}` : `${Number(n.toFixed(2))}`)
+      const unit = card.data.unit ? ` ${card.data.unit}` : ""
+      return [
+        `统计图：${card.data.title}`,
+        ...card.data.items.map((item) => `- ${item.label} ${plain(item.value)}${unit}`),
+      ].join("\n")
+    }
+    case "expense": {
+      const cur = card.data.currency ?? ""
+      const total = card.data.items.reduce((acc, item) => acc + Math.round(item.amount * 100), 0) / 100
+      return [
+        `记账：${card.data.title}`,
+        ...card.data.items.map((item) => `- ${item.name}  ${cur}${money(item.amount)}${item.category ? `（${item.category}）` : ""}`),
+        `合计 ${cur}${money(total)}`,
+      ].join("\n")
+    }
+    case "goal": {
+      const unit = card.data.unit ? ` ${card.data.unit}` : ""
+      return [
+        `目标：${card.data.title} · ${card.data.done}/${card.data.target}${unit}`,
+        ...(card.data.milestones ?? []).map((m) => `${checkbox(m.done)} ${m.label}`),
+      ].join("\n")
+    }
+    case "convert":
+      return [
+        `换算：${card.data.value} ${card.data.unit}`,
+        ...card.data.items.map((item) => `= ${item.value} ${item.unit}`),
+      ].join("\n")
+    case "links":
+      return [
+        card.data.title ? `链接：${card.data.title}` : "链接",
+        ...card.data.items.map((item) => `- ${item.name} ${item.url}`),
+      ].join("\n")
     case "mermaid":
       return card.data.code
   }

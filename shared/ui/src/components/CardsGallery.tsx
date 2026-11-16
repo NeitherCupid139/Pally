@@ -3,9 +3,10 @@
 // 这里的数据是**页面自己的展示样例**（与 `card-directive` 校验过的形状一致），
 // 不代表任何真实任务；点「问一问」把示例问题回填给当前助理（走 onAsk，App
 // 负责关闭面板并发送），页面本身零业务逻辑。真卡的渲染在 Messages.tsx。
-// 顶部的分类筛选条只过滤本页展示，不影响任何数据。
+// 顶部的分类筛选条与搜索框只过滤本页展示，不影响任何数据。
 
 import { signal, Text, View, type JSX, type ViewStyle } from "nsh"
+import { Input } from "nsh/base"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { WeatherCard, type WeatherDay } from "../../../components/src/kit/kit-weather"
 import { FxCard } from "../../../components/src/kit/kit-fx"
@@ -18,6 +19,11 @@ import { HabitCard } from "../../../components/src/kit/kit-habit"
 import { SnippetCard } from "../../../components/src/kit/kit-snippet"
 import { MeetingCard } from "../../../components/src/kit/kit-meeting"
 import { SplitCard } from "../../../components/src/kit/kit-split"
+import { ChartCard } from "../../../components/src/kit/kit-chart"
+import { ExpenseCard } from "../../../components/src/kit/kit-expense"
+import { GoalCard } from "../../../components/src/kit/kit-goal"
+import { ConvertCard } from "../../../components/src/kit/kit-convert"
+import { LinksCard } from "../../../components/src/kit/kit-links"
 import { MapView } from "../../../components/src/kit/kit-map"
 import { MermaidDiagram } from "../../../components/src/kit/kit-diagram"
 import { StockCard, type StockPeriod } from "../../../components/src/kit/kit-stock"
@@ -45,12 +51,23 @@ const SECTION_HEAD: ViewStyle = {
   paddingTop: 8,
 }
 
+/** 卡样搜索：模块级 signal，CardSample 自己按它显隐（只过滤本页展示）。
+ *  读取必须发生在 JSX 表达式里（`when={queryHit(…)}`）——NSH 是细粒度响应：
+ *  组件函数体只跑一次，函数体里读 signal 不会被追踪、后续不重算。 */
+const QUERY = signal("")
+
+/** 搜索词是否命中该卡样（空词 = 全显）。只在 JSX 表达式里调用。 */
+function queryHit(label: string, note: string): boolean {
+  const q = QUERY().trim().toLowerCase()
+  return q === "" || `${label} ${note}`.toLowerCase().includes(q)
+}
+
 export interface CardsGalleryProps {
   /** 「问一问」：把示例问题交给当前助理（App 负责关面板并发送）。缺省时只看不问。 */
   onAsk?: (text: string) => void
 }
 
-/** 一条卡样：实样卡 + 一行「问一问」。 */
+/** 一条卡样：实样卡 + 一行「问一问」。搜索词非空时按「名称 + 说明」过滤显隐。 */
 function CardSample(props: {
   label: string
   note: string
@@ -59,7 +76,8 @@ function CardSample(props: {
   children: JSX.Element
 }) {
   return (
-    <View style={{ gap: 8 }}>
+    <If when={queryHit(props.label, props.note)}>
+      <View style={{ gap: 8 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
         <Text style={{ fontSize: 12.5, fontWeight: "600", color: "rgba(0,0,0,0.7)" }}>
           {props.label}
@@ -95,6 +113,7 @@ function CardSample(props: {
         </Each>
       </View>
     </View>
+    </If>
   )
 }
 
@@ -176,6 +195,13 @@ export default function CardsPage(props: CardsGalleryProps) {
           助理回答会按内容自动带上这些卡。下面是实样，点「问一问」试试真卡。
         </Text>
       </View>
+
+      {/* 搜索：按名称与说明过滤卡样（33 张卡以后直达，不用长滚） */}
+      <Input
+        placeholder="搜索卡片"
+        accessibilityLabel="搜索卡片"
+        onChange={({ value }) => QUERY.set(value)}
+      />
 
       {/* 分类筛选：卡样多了以后用类别直达，不用长滚 */}
       <View role="group" accessibilityLabel="卡片分类" style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
@@ -309,8 +335,28 @@ export default function CardsPage(props: CardsGalleryProps) {
             <FocusTimeCard min={15} max={60} defaultValue={25} />
           </View>
         </CardSample>
-        <CardSample label="小票 / 购物车" note="来自记账与购物清单" asks={["这个月花了多少？"]} onAsk={ask}>
+        <CardSample label="小票 / 购物车" note="来自购物小票与清单" asks={["这个月花了多少？"]} onAsk={ask}>
           <View style={{ gap: 10 }}>
+            <JapaneseReceipt
+              testID="gallery-receipt"
+              data={{
+                store: "蓝瓶咖啡",
+                tagline: "清澄白河店",
+                address: "江东区平野 2-24-8",
+                tel: "03-6456-2098",
+                datetime: "2026-11-07 12:00",
+                regNo: "No.0001",
+                items: [
+                  { name: "冰拿铁", price: 26 },
+                  { name: "可颂", price: 18 },
+                ],
+                tax: [{ label: "10%", amount: 44, rate: 0.1, tax: 4.4 }],
+                paid: 100,
+                message: "谢谢惠顾",
+                barcode: "20261107000113",
+                font: "mono",
+              }}
+            />
             <CartCard
               merchant="星巴克"
               currency="¥"
@@ -347,6 +393,29 @@ export default function CardsPage(props: CardsGalleryProps) {
             expenses={[
               { payer: "阿明", amount: 300, note: "晚饭" },
               { payer: "小林", amount: 96, note: "打车" },
+            ]}
+          />
+        </CardSample>
+        <CardSample label="记账" note="金额来自用户原话 · 合计由界面算" asks={["记一下今天花了 35 吃午饭、12 坐地铁"]} onAsk={ask}>
+          <ExpenseCard
+            title="今日支出"
+            currency="¥"
+            items={[
+              { name: "午饭", amount: 35, category: "餐饮" },
+              { name: "地铁", amount: 12, category: "通勤" },
+            ]}
+          />
+        </CardSample>
+        <CardSample label="目标进度" note="进度来自用户原话 · 百分比由界面算" asks={["我的存款目标是 5 万，已经存了 1.8 万"]} onAsk={ask}>
+          <GoalCard
+            title="存款计划"
+            unit="元"
+            target={50000}
+            done={18000}
+            deadline="2026-12-31"
+            milestones={[
+              { label: "攒出第一个一万", done: true },
+              { label: "过半" },
             ]}
           />
         </CardSample>
@@ -436,6 +505,37 @@ export default function CardsPage(props: CardsGalleryProps) {
             actions={[
               { text: "更新灰度配置", owner: "李四", due: "周三" },
               { text: "补齐提审截图", owner: "张三", due: "周五" },
+            ]}
+          />
+        </CardSample>
+        <CardSample label="统计图" note="横向条形图 · 条长由界面归一" asks={["用统计图看看我这周各天的专注时长"]} onAsk={ask}>
+          <ChartCard
+            title="本周专注时长"
+            unit="分钟"
+            items={[
+              { label: "周一", value: 50 },
+              { label: "周二", value: 100 },
+              { label: "周三", value: 25 },
+              { label: "周四", value: 75 },
+            ]}
+          />
+        </CardSample>
+        <CardSample label="单位换算" note="换算值由助理给出" asks={["180 磅是多少公斤？"]} onAsk={ask}>
+          <ConvertCard
+            value={180}
+            unit="磅"
+            items={[
+              { unit: "公斤", value: 81.6 },
+              { unit: "英石", value: 12.86 },
+            ]}
+          />
+        </CardSample>
+        <CardSample label="链接" note="点条目打开 · 链接来自真实来源" asks={["找几个 Rust 入门教程的链接"]} onAsk={ask}>
+          <LinksCard
+            title="Rust 入门"
+            items={[
+              { name: "The Rust Book", url: "https://doc.rust-lang.org/book/" },
+              { name: "Rust by Example", url: "https://doc.rust-lang.org/rust-by-example/" },
             ]}
           />
         </CardSample>

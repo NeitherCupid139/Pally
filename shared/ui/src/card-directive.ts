@@ -31,6 +31,11 @@
 //   代码    ```snippet   {"title","lang","code","note"}
 //   纪要    ```meeting   {"title","date","attendees","points","actions":[{text,owner,due}],"note"}
 //   分账    ```split     {"title","currency","people","expenses":[{payer,amount,note}]}
+//   统计图  ```chart     {"title","unit","items":[{label,value}],"note"}（条长界面按最大值归一）
+//   记账    ```expense   {"title","currency","items":[{name,amount,category}],"note"}（合计界面算）
+//   目标    ```goal      {"title","unit","target","done","deadline","milestones":[{label,done}],"note"}（百分比界面算）
+//   换算    ```convert   {"value":180,"unit":"磅","items":[{unit,value}],"note"}
+//   链接    ```links     {"title","items":[{name,url}],"note"}（url 须是真实 http(s) 链接）
 //
 // 任一围栏不合法 → **整段回落正文**（宁可显示原文，也不显示一张错卡）。
 
@@ -64,6 +69,11 @@ import type {
   SnippetCardView,
   MeetingCardView,
   SplitCardView,
+  ChartCardView,
+  ExpenseCardView,
+  GoalCardView,
+  ConvertCardView,
+  LinksCardView,
   MermaidCardView,
 } from "./data"
 import type { MapMarkerData } from "../../components/src/kit/kit-map"
@@ -109,6 +119,11 @@ const LANGS = [
   "snippet",
   "meeting",
   "split",
+  "chart",
+  "expense",
+  "goal",
+  "convert",
+  "links",
   "mermaid",
 ] as const
 const FENCE = new RegExp(String.raw`\`\`\`(${LANGS.join("|")})[ \t]*\r?\n([\s\S]*?)\`\`\``, "g")
@@ -665,6 +680,17 @@ const MAX_MEETING_POINTS = 12
 const MAX_MEETING_ACTIONS = 10
 const MAX_SPLIT_PEOPLE = 12
 const MAX_SPLIT_EXPENSES = 20
+const MAX_CHART_ITEMS = 8
+const MAX_EXPENSE_ITEMS = 20
+const MAX_GOAL_MILESTONES = 8
+const MAX_CONVERT_UNITS = 8
+const MAX_LINK_ITEMS = 10
+/** 统计图数值上限：再大的值多半是模型把单位写错行。 */
+const MAX_CHART_VALUE = 1_000_000_000
+/** 换算数值上限（允许负值——温度换算）：挡住模型把数量级写崩的输出。 */
+const MAX_CONVERT_VALUE = 1_000_000_000_000
+/** http(s) 链接形状：协议 + 域名点；来自真实来源的链接都长这样。 */
+const HTTP_URL = /^https?:\/\/[^\s]+\.[^\s]+$/i
 /** 金额上限：再大的值多半是模型把分 / 厘当成了元，拒绝整张卡而不是显示一串怪数字。 */
 const MAX_FX_AMOUNT = 1_000_000_000
 const MAX_SPLIT_AMOUNT = 1_000_000_000
@@ -995,6 +1021,131 @@ function parseSplit(v: unknown): SplitCardView | null {
   return { title, currency, people, expenses }
 }
 
+/**
+ * 统计图卡：标题与 2–8 个条目必填；value 是原始数值（生成型内容，同翻译先例），
+ * **条长不进围栏**——UI 按最大值确定性归一，模型不写百分比。至少一项 > 0，
+ * 全零的图没有可画的条。
+ */
+function parseChart(v: unknown): ChartCardView | null {
+  if (!isObj(v)) return null
+  const title = reqText(v.title, 40)
+  const unit = optText(v.unit, 10)
+  const note = optText(v.note, 120)
+  if (!title || unit === null || note === null) return null
+  if (!Array.isArray(v.items) || v.items.length < 2 || v.items.length > MAX_CHART_ITEMS) return null
+  const items: ChartCardView["items"] = []
+  for (const item of v.items) {
+    if (!isObj(item)) return null
+    const label = reqText(item.label, 20)
+    if (!label || !isNum(item.value) || item.value < 0 || item.value > MAX_CHART_VALUE) return null
+    items.push({ label, value: item.value })
+  }
+  if (!items.some((item) => item.value > 0)) return null
+  return { title, unit, items, note }
+}
+
+/**
+ * 记账卡：一笔笔支出，金额必须来自用户原话或工具结果（真实来源，同分账先例）。
+ * **合计不进围栏**——UI 按条目确定性累加，模型不写合计。
+ */
+function parseExpense(v: unknown): ExpenseCardView | null {
+  if (!isObj(v)) return null
+  const title = reqText(v.title, 40)
+  const currency = optText(v.currency, 4)
+  const note = optText(v.note, 120)
+  if (!title || currency === null || note === null) return null
+  if (!Array.isArray(v.items) || v.items.length === 0 || v.items.length > MAX_EXPENSE_ITEMS) {
+    return null
+  }
+  const items: ExpenseCardView["items"] = []
+  for (const item of v.items) {
+    if (!isObj(item)) return null
+    const name = reqText(item.name, 40)
+    const category = optText(item.category, 12)
+    if (!name || category === null) return null
+    if (!isNum(item.amount) || item.amount <= 0 || item.amount > MAX_FX_AMOUNT) return null
+    items.push({ name, amount: item.amount, category })
+  }
+  return { title, currency, items, note }
+}
+
+/**
+ * 目标进度卡：target > 0、done ≥ 0，都必须来自用户原话或工具结果（同分账先例）。
+ * **百分比不进围栏**——UI 按 done / target 确定性计算；deadline 是真实日历日
+ * （同倒数日校验，剩余天数界面自己算）。
+ */
+function parseGoal(v: unknown): GoalCardView | null {
+  if (!isObj(v)) return null
+  const title = reqText(v.title, 40)
+  const unit = optText(v.unit, 10)
+  const note = optText(v.note, 120)
+  if (!title || unit === null || note === null) return null
+  if (!isNum(v.target) || v.target <= 0 || v.target > MAX_FX_AMOUNT) return null
+  if (!isNum(v.done) || v.done < 0 || v.done > MAX_FX_AMOUNT) return null
+  let deadline: string | undefined
+  if (v.deadline !== undefined) {
+    const text = reqText(v.deadline, 10)
+    if (!text || !parseCalendarDay(text)) return null
+    deadline = text
+  }
+  let milestones: GoalCardView["milestones"]
+  if (v.milestones !== undefined) {
+    if (!Array.isArray(v.milestones) || v.milestones.length > MAX_GOAL_MILESTONES) return null
+    milestones = []
+    for (const item of v.milestones) {
+      if (!isObj(item)) return null
+      const label = reqText(item.label, 40)
+      if (!label || !optBool(item.done)) return null
+      milestones.push({ label, done: item.done })
+    }
+  }
+  return { title, unit, target: v.target, done: v.done, deadline, milestones, note }
+}
+
+/** 单位换算卡：原值与 1–8 个换算目标必填（换算值是生成型内容，同翻译先例）。
+ *  允许负值（温度换算），但拒绝天文数字。 */
+function parseConvert(v: unknown): ConvertCardView | null {
+  if (!isObj(v)) return null
+  const note = optText(v.note, 120)
+  if (note === null) return null
+  if (!isNum(v.value) || Math.abs(v.value) > MAX_CONVERT_VALUE) return null
+  const unit = reqText(v.unit, 12)
+  if (!unit) return null
+  if (!Array.isArray(v.items) || v.items.length === 0 || v.items.length > MAX_CONVERT_UNITS) {
+    return null
+  }
+  const items: ConvertCardView["items"] = []
+  for (const item of v.items) {
+    if (!isObj(item)) return null
+    const target = reqText(item.unit, 12)
+    if (!target || !isNum(item.value) || Math.abs(item.value) > MAX_CONVERT_VALUE) return null
+    items.push({ unit: target, value: item.value })
+  }
+  return { value: v.value, unit, items, note }
+}
+
+/** 链接收藏卡：1–10 条真实 http(s) 链接（必须带协议与域名点，来自工具 /
+ *  搜索结果或用户原话）；界面上点条目交给宿主打开。 */
+function parseLinks(v: unknown): LinksCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  if (title === null || note === null) return null
+  if (!Array.isArray(v.items) || v.items.length === 0 || v.items.length > MAX_LINK_ITEMS) {
+    return null
+  }
+  const items: LinksCardView["items"] = []
+  for (const item of v.items) {
+    if (!isObj(item)) return null
+    const name = reqText(item.name, 60)
+    if (!name || !isStr(item.url) || item.url.length > 500 || !HTTP_URL.test(item.url.trim())) {
+      return null
+    }
+    items.push({ name, url: item.url.trim() })
+  }
+  return { title, items, note }
+}
+
 function parseCardValue(lang: string, value: unknown): CardView | null {
   switch (lang) {
     case "map": {
@@ -1100,6 +1251,26 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     case "split": {
       const data = parseSplit(value)
       return data ? { type: "split", data } : null
+    }
+    case "chart": {
+      const data = parseChart(value)
+      return data ? { type: "chart", data } : null
+    }
+    case "expense": {
+      const data = parseExpense(value)
+      return data ? { type: "expense", data } : null
+    }
+    case "goal": {
+      const data = parseGoal(value)
+      return data ? { type: "goal", data } : null
+    }
+    case "convert": {
+      const data = parseConvert(value)
+      return data ? { type: "convert", data } : null
+    }
+    case "links": {
+      const data = parseLinks(value)
+      return data ? { type: "links", data } : null
     }
     default:
       return null

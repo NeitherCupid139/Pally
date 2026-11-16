@@ -21,6 +21,8 @@ import {
 import { parseCardReply } from "../src/card-directive"
 import { cardToText } from "../src/card-text"
 import { splitSettle } from "../../components/src/kit/kit-split"
+import { expenseTotal } from "../../components/src/kit/kit-expense"
+import { goalPercent } from "../../components/src/kit/kit-goal"
 import { habitStreak } from "../../components/src/kit/kit-habit"
 import { summarizeUsageDaily } from "../src/components/Sidebar"
 import { messageRowLayout } from "../src/message-layout"
@@ -859,6 +861,57 @@ const SPLIT_VIEW = {
   ],
 }
 
+const CHART_VIEW = {
+  title: "本周专注时长",
+  unit: "分钟",
+  items: [
+    { label: "周一", value: 50 },
+    { label: "周二", value: 100.5 },
+  ],
+  note: "口径说明",
+}
+
+const EXPENSE_VIEW = {
+  title: "今日支出",
+  currency: "¥",
+  items: [
+    { name: "午饭", amount: 35, category: "餐饮" },
+    { name: "地铁", amount: 12 },
+  ],
+  note: "来源说明",
+}
+
+const GOAL_VIEW = {
+  title: "存款计划",
+  unit: "元",
+  target: 50000,
+  done: 18000,
+  deadline: "2026-12-31",
+  milestones: [
+    { label: "攒出第一个一万", done: true },
+    { label: "过半" },
+  ],
+  note: "口径说明",
+}
+
+const CONVERT_VIEW = {
+  value: 180,
+  unit: "磅",
+  items: [
+    { unit: "公斤", value: 81.6 },
+    { unit: "英石", value: 12.86 },
+  ],
+}
+
+const LINKS_VIEW = {
+  title: "Rust 入门",
+  items: [
+    { name: "The Rust Book", url: "https://doc.rust-lang.org/book/" },
+    { name: "Rust by Example", url: "https://doc.rust-lang.org/rust-by-example/" },
+  ],
+  note: "官方教程",
+}
+
 test("timeline / habit / snippet / meeting / split 围栏解析：合法成卡，非法回落正文", () => {
   const raw =
     "如下。\n```timeline\n" +
@@ -949,6 +1002,111 @@ test("timeline / habit / snippet / meeting / split 围栏解析：合法成卡�
   expect(sparseMeeting.card.data.actions).toBe(undefined)
 })
 
+test("chart / expense / goal / convert / links 围栏解析：合法成卡，非法回落正文", () => {
+  const raw =
+    "如下。\n```chart\n" +
+    JSON.stringify(CHART_VIEW) +
+    "\n```\n```expense\n" +
+    JSON.stringify(EXPENSE_VIEW) +
+    "\n```\n```goal\n" +
+    JSON.stringify(GOAL_VIEW) +
+    "\n```\n```convert\n" +
+    JSON.stringify(CONVERT_VIEW) +
+    "\n```\n```links\n" +
+    JSON.stringify(LINKS_VIEW) +
+    "\n```"
+  const ok = parseCardReply(raw)
+  expect(ok.text).toBe("如下。")
+  expect(ok.cards.length).toBe(5)
+
+  const chart = ok.cards[0] as { card: { type: string; data: { title: string; unit?: string; items: { label: string; value: number }[]; note?: string } } }
+  expect(chart.card.type).toBe("chart")
+  expect(chart.card.data.items.length).toBe(2)
+  expect(chart.card.data.items[1]?.value).toBe(100.5)
+
+  const expense = ok.cards[1] as { card: { type: string; data: { title: string; currency?: string; items: { name: string; amount: number; category?: string }[] } } }
+  expect(expense.card.type).toBe("expense")
+  expect(expense.card.data.items[0]?.category).toBe("餐饮")
+  expect(expense.card.data.items[1]?.category).toBe(undefined)
+
+  const goal = ok.cards[2] as { card: { type: string; data: { title: string; target: number; done: number; deadline?: string; milestones?: { label: string; done?: boolean }[] } } }
+  expect(goal.card.type).toBe("goal")
+  expect(goal.card.data.done).toBe(18000)
+  expect(goal.card.data.deadline).toBe("2026-12-31")
+  expect(goal.card.data.milestones?.[0]?.done).toBe(true)
+  expect(goal.card.data.milestones?.[1]?.done).toBe(undefined)
+
+  const convert = ok.cards[3] as { card: { type: string; data: { value: number; unit: string; items: { unit: string; value: number }[] } } }
+  expect(convert.card.type).toBe("convert")
+  expect(convert.card.data.value).toBe(180)
+  expect(convert.card.data.items[0]?.value).toBe(81.6)
+
+  const links = ok.cards[4] as { card: { type: string; data: { title?: string; items: { name: string; url: string }[] } } }
+  expect(links.card.type).toBe("links")
+  expect(links.card.data.items[0]?.url).toBe("https://doc.rust-lang.org/book/")
+
+  // 非法形态 → 整段回落正文：单项条形 / 全零条形 / 负条形 / 空标签 / 9 项 /
+  // 零或负金额 / 空条目名 / 目标为 0 / 负进度 / 非法截止日 / 空里程碑 /
+  // 缺原单位 / 换算无目标 / 非数值 / 非 http(s) 协议 / 无域名点 / 无协议 /
+  // 空链接名 / 空列表。
+  for (const [lang, bad] of [
+    ["chart", { ...CHART_VIEW, items: [CHART_VIEW.items[0]] }],
+    ["chart", { ...CHART_VIEW, items: [{ label: "甲", value: 0 }, { label: "乙", value: 0 }] }],
+    ["chart", { ...CHART_VIEW, items: [{ label: "甲", value: -5 }, { label: "乙", value: 10 }] }],
+    ["chart", { ...CHART_VIEW, items: [{ label: "  ", value: 1 }, { label: "乙", value: 10 }] }],
+    ["chart", { ...CHART_VIEW, items: Array.from({ length: 9 }, (_, i) => ({ label: `甲${i}`, value: i + 1 })) }],
+    ["expense", { ...EXPENSE_VIEW, items: [{ name: "午饭", amount: 0 }] }],
+    ["expense", { ...EXPENSE_VIEW, items: [{ name: "午饭", amount: -35 }] }],
+    ["expense", { ...EXPENSE_VIEW, items: [{ name: "  ", amount: 12 }] }],
+    ["goal", { ...GOAL_VIEW, target: 0 }],
+    ["goal", { ...GOAL_VIEW, done: -1 }],
+    ["goal", { ...GOAL_VIEW, deadline: "2026/12/31" }],
+    ["goal", { ...GOAL_VIEW, deadline: "2026-02-30" }],
+    ["goal", { ...GOAL_VIEW, milestones: [{ label: "  ", done: true }] }],
+    ["convert", { ...CONVERT_VIEW, unit: "  " }],
+    ["convert", { ...CONVERT_VIEW, items: [] }],
+    ["convert", { ...CONVERT_VIEW, value: "180" }],
+    ["links", { ...LINKS_VIEW, items: [{ name: "Rust Book", url: "ftp://doc.rust-lang.org/book/" }] }],
+    ["links", { ...LINKS_VIEW, items: [{ name: "Rust Book", url: "https://localhost" }] }],
+    ["links", { ...LINKS_VIEW, items: [{ name: "Rust Book", url: "doc.rust-lang.org/book/" }] }],
+    ["links", { ...LINKS_VIEW, items: [{ name: "  ", url: "https://doc.rust-lang.org/book/" }] }],
+    ["links", { ...LINKS_VIEW, items: [] }],
+  ] as const) {
+    const rawBad = "```" + lang + "\n" + JSON.stringify(bad) + "\n```"
+    expect(parseCardReply(rawBad)).toEqual({ text: rawBad, cards: [] })
+  }
+
+  // 可选字段宽松：chart 无 unit / note，expense 无 currency / category / note，
+  // goal 无 unit / deadline / milestones / note，convert 无 note，links 无 title / note，照常成卡。
+  const sparse = parseCardReply(
+    "```chart\n" +
+      JSON.stringify({ title: "投票", items: [{ label: "上山", value: 3 }, { label: "下海", value: 5 }] }) +
+      "\n```\n```expense\n" +
+      JSON.stringify({ title: "打车", items: [{ name: "晚高峰", amount: 40 }] }) +
+      "\n```\n```goal\n" +
+      JSON.stringify({ title: "跑步", target: 100, done: 30 }) +
+      "\n```\n```convert\n" +
+      JSON.stringify({ value: -40, unit: "摄氏度", items: [{ unit: "华氏度", value: -40 }] }) +
+      "\n```\n```links\n" +
+      JSON.stringify({ items: [{ name: "Rust Book", url: "https://doc.rust-lang.org/book/" }] }) +
+      "\n```",
+  )
+  expect(sparse.cards.length).toBe(5)
+  const sparseChart = sparse.cards[0] as { card: { data: { unit?: string; note?: string } } }
+  expect(sparseChart.card.data.unit).toBe(undefined)
+  expect(sparseChart.card.data.note).toBe(undefined)
+  const sparseExpense = sparse.cards[1] as { card: { data: { currency?: string; items: { category?: string }[] } } }
+  expect(sparseExpense.card.data.currency).toBe(undefined)
+  expect(sparseExpense.card.data.items[0]?.category).toBe(undefined)
+  const sparseGoal = sparse.cards[2] as { card: { data: { deadline?: string; milestones?: unknown[] } } }
+  expect(sparseGoal.card.data.deadline).toBe(undefined)
+  expect(sparseGoal.card.data.milestones).toBe(undefined)
+  const sparseConvert = sparse.cards[3] as { card: { data: { value: number } } }
+  expect(sparseConvert.card.data.value).toBe(-40)
+  const sparseLinks = sparse.cards[4] as { card: { data: { title?: string } } }
+  expect(sparseLinks.card.data.title).toBe(undefined)
+})
+
 test("分账结算 / 打卡连续天数 / 卡片复制文本：确定性计算", () => {
   // 三人两笔：合计 396、人均 132；阿明应收 168，小林应付 36，我应付 132；
   // 转账两笔（小林→阿明 36，我→阿明 132）。
@@ -998,6 +1156,25 @@ test("分账结算 / 打卡连续天数 / 卡片复制文本：确定性计算",
     .toBe("上线\n[x] 11-18 冻结")
   expect(cardToText({ type: "split", data: { title: "聚餐", currency: "¥", people: ["阿明", "我"], expenses: [{ payer: "阿明", amount: 300, note: "晚饭" }] } }))
     .toBe("分账：聚餐\n- 阿明 付 ¥300（晚饭）")
+
+  // 记账合计由界面按分累加（浮点尾巴不进显示）：35 + 12.5 → 47.5。
+  expect(expenseTotal([{ name: "午饭", amount: 35 }, { name: "夜宵", amount: 12.5 }])).toBe(47.5)
+  expect(expenseTotal([{ name: "三笔奶茶", amount: 0.1 }, { name: "b", amount: 0.2 }])).toBe(0.3)
+  // 目标百分比由界面按 done / target 算：18000/50000 → 36%。
+  expect(goalPercent(18000, 50000)).toBe(36)
+  expect(goalPercent(120, 100)).toBe(120)
+  expect(goalPercent(50, 0)).toBe(0)
+  // 复制文本：统计图 / 记账带合计 / 目标带里程碑 / 换算 / 链接。
+  expect(cardToText({ type: "chart", data: { title: "专注", unit: "分钟", items: [{ label: "周一", value: 50 }, { label: "周二", value: 100.5 }] } }))
+    .toBe("统计图：专注\n- 周一 50 分钟\n- 周二 100.5 分钟")
+  expect(cardToText({ type: "expense", data: { title: "今日", currency: "¥", items: [{ name: "午饭", amount: 35, category: "餐饮" }, { name: "地铁", amount: 12 }] } }))
+    .toBe("记账：今日\n- 午饭  ¥35（餐饮）\n- 地铁  ¥12\n合计 ¥47")
+  expect(cardToText({ type: "goal", data: { title: "存款", unit: "元", target: 50000, done: 18000, milestones: [{ label: "首个一万", done: true }] } }))
+    .toBe("目标：存款 · 18000/50000 元\n[x] 首个一万")
+  expect(cardToText({ type: "convert", data: { value: 180, unit: "磅", items: [{ unit: "公斤", value: 81.6 }] } }))
+    .toBe("换算：180 磅\n= 81.6 公斤")
+  expect(cardToText({ type: "links", data: { title: "Rust 入门", items: [{ name: "The Rust Book", url: "https://doc.rust-lang.org/book/" }] } }))
+    .toBe("链接：Rust 入门\n- The Rust Book https://doc.rust-lang.org/book/")
 })
 
 test("卡片一览页：全部卡型实样可达，问一问交给 onAsk 而不自动执行", async () => {
@@ -1017,6 +1194,11 @@ test("卡片一览页：全部卡型实样可达，问一问交给 onAsk 而不�
   expect(app.shows("助理生成的卡")).toBe(true)
   await app.press("筛选：全部")
   expect(app.shows("本机取数的卡")).toBe(true)
+
+  // 搜索按名称与说明过滤卡样：只剩命中的那条，其余整卡隐藏。
+  await app.type("text:搜索卡片", "股市")
+  expect(app.shows("股市")).toBe(true)
+  expect(app.shows("汇率")).toBe(false)
 })
 
 

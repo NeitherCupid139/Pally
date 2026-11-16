@@ -51,6 +51,11 @@ import { HabitCard } from "../../../components/src/kit/kit-habit"
 import { SnippetCard } from "../../../components/src/kit/kit-snippet"
 import { MeetingCard } from "../../../components/src/kit/kit-meeting"
 import { SplitCard } from "../../../components/src/kit/kit-split"
+import { ChartCard } from "../../../components/src/kit/kit-chart"
+import { ExpenseCard } from "../../../components/src/kit/kit-expense"
+import { GoalCard } from "../../../components/src/kit/kit-goal"
+import { ConvertCard } from "../../../components/src/kit/kit-convert"
+import { LinksCard } from "../../../components/src/kit/kit-links"
 import { cardToText, weatherToText } from "../card-text"
 import { Icons } from "../../../components/src/Icons"
 import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK, enterMotion, loopValue } from "../../../components/src/kit/motion"
@@ -592,7 +597,8 @@ function WeatherMessage(props: { m: () => Extract<Message, { kind: "weather" }> 
 /** 富卡片 —— 任务结果里的 ```map / stock / event / calendar / boarding /
  *  receipt / heart / focus / parcel / cart / todo / countdown / translate /
  *  recipe / music / fx / word / compare / trip / palette / timeline / habit /
- *  snippet / meeting / split 围栏；数据已在 `card-directive` 严格校验。 */
+ *  snippet / meeting / split / chart / expense / goal / convert / links 围栏；
+ *  数据已在 `card-directive` 严格校验。 */
 function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
   const c = props.m().card
   const shell = { alignSelf: "flex-start", maxWidth: "100%" } as const
@@ -834,6 +840,44 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
           />
         </View>
       )
+    case "chart":
+      return (
+        <View style={shell}>
+          <ChartCard title={c.data.title} unit={c.data.unit} items={c.data.items} note={c.data.note} />
+        </View>
+      )
+    case "expense":
+      return (
+        <View style={shell}>
+          <ExpenseCard title={c.data.title} currency={c.data.currency} items={c.data.items} note={c.data.note} />
+        </View>
+      )
+    case "goal":
+      return (
+        <View style={shell}>
+          <GoalCard
+            title={c.data.title}
+            unit={c.data.unit}
+            target={c.data.target}
+            done={c.data.done}
+            deadline={c.data.deadline}
+            milestones={c.data.milestones}
+            note={c.data.note}
+          />
+        </View>
+      )
+    case "convert":
+      return (
+        <View style={shell}>
+          <ConvertCard value={c.data.value} unit={c.data.unit} items={c.data.items} note={c.data.note} />
+        </View>
+      )
+    case "links":
+      return (
+        <View style={shell}>
+          <LinksCard title={c.data.title} items={c.data.items} note={c.data.note} onOpen={openExternal} />
+        </View>
+      )
     case "mail":
       // 占满一列（宽到 620 时卡片自己切列表 + 阅读双栏），不用套卡片的紧凑外壳。
       return (
@@ -880,6 +924,11 @@ const FOLLOW_UPS: Partial<Record<string, string[]>> = {
   snippet: ["加个 TypeScript 类型签名", "换成递归写法"],
   meeting: ["把行动项整理成待办", "只保留结论部分"],
   split: ["再加一笔 88 的奶茶", "改成三人均摊"],
+  chart: ["按数值从大到小排序", "再加一项对比"],
+  expense: ["这个月总共花了多少？", "按类目汇总一下"],
+  goal: ["按这个进度什么时候能完成？", "把目标调到下个月底"],
+  convert: ["再换算成英制单位", "反向换算一下"],
+  links: ["再找几个类似的资源", "把第一条存成待办"],
   mermaid: ["改成时序图", "把这段图存成文件"],
 }
 

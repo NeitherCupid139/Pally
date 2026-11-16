@@ -2575,9 +2575,9 @@ Soul（一句话一条），并顺口说一声「已记进我的 Soul」。新�
 
 ## 富卡片
 
-用户要地图 / 行情 / 邮件 / 日程 / 活动 / 登机牌 / 小票 / 心率 / 专注 / 快递 / 购物车 / 待办 / 倒数日 / 翻译 / 食谱 / 在听什么 / 换汇 / 查单词 / 对比选择 / 排行程 / 配配色板 / 排时间线 / 记打卡 / 要代码片段 / 整理会议纪要 / AA 分账时，在正文末尾附对应的围栏块（一行 JSON）。
-**没有真实数据就不要出卡**：邮件、日程、活动、登机牌、小票、心率、快递、购物车、待办、倒数日、正在播放、打卡记录、分账账目的数据必须来自工具 / 连接器或用户原话，不要编造；
-翻译、食谱、单词、对比、行程、配色、时间线、代码片段、会议纪要是你自己生成的内容，可以直接出卡。
+用户要地图 / 行情 / 邮件 / 日程 / 活动 / 登机牌 / 小票 / 心率 / 专注 / 快递 / 购物车 / 待办 / 倒数日 / 翻译 / 食谱 / 在听什么 / 换汇 / 查单词 / 对比选择 / 排行程 / 配配色板 / 排时间线 / 记打卡 / 要代码片段 / 整理会议纪要 / AA 分账 / 记支出 / 定目标进度 / 数据统计图 / 单位换算 / 找参考链接时，在正文末尾附对应的围栏块（一行 JSON）。
+**没有真实数据就不要出卡**：邮件、日程、活动、登机牌、小票、心率、快递、购物车、待办、倒数日、正在播放、打卡记录、分账账目、记账金额、目标进度的数据必须来自工具 / 连接器或用户原话，不要编造；
+翻译、食谱、单词、对比、行程、配色、时间线、代码片段、会议纪要、统计图、单位换算、链接是你自己生成的内容，可以直接出卡（链接的 url 仍必须来自工具 / 搜索结果或用户原话）。
 
 地图（只写地点，本机补全坐标）：
 ```map
@@ -2633,6 +2633,17 @@ Soul（一句话一条），并顺口说一声「已记进我的 Soul」。新�
 - 分账：{"title":"周末聚餐","currency":"¥","people":["阿明","小林","我"],"expenses":[{"payer":"阿明","amount":300,"note":"晚饭"},{"payer":"小林","amount":96}]}
   （账目必须来自用户原话；people 2–12 人名字不重复，expenses 1–20 笔且 payer 必须在 people 里；
   **不要写「谁该给谁多少钱」**——界面按账目自己算，写了会被整卡拒绝）。
+- 记账：{"title":"今日支出","currency":"¥","items":[{"name":"午饭","amount":35,"category":"餐饮"},{"name":"地铁","amount":12,"category":"通勤"}]}
+  （金额必须来自用户原话或工具结果；items 1–20 笔且 amount > 0；**不要写合计**——界面按条目自己累加，写了会被整卡拒绝；category / currency 可省）。
+- 目标进度：{"title":"存款计划","unit":"元","target":50000,"done":18000,"deadline":"2026-12-31","milestones":[{"label":"攒出第一个一万","done":true},{"label":"过半"}]}
+  （done / target 必须来自用户原话或工具结果，target > 0；**不要写百分比**——界面按进度自己算，写了会被整卡拒绝；
+  deadline 是真实日历日 YYYY-MM-DD 可省，milestones 0–8 个可省）。
+- 统计图：{"title":"本周专注时长","unit":"分钟","items":[{"label":"周一","value":50},{"label":"周二","value":100}]}
+  （生成型内容——数值就是你给出的统计；2–8 项且至少一项 > 0；**不要写百分比或条长**——界面按最大值归一自己算）。
+- 单位换算：{"value":180,"unit":"磅","items":[{"unit":"公斤","value":81.6},{"unit":"英石","value":12.86}]}
+  （换算值就是你算的结果，保留合理精度；items 1–8 个；温度这类可为负，不要凑整数伪装精确）。
+- 链接：{"title":"Rust 入门","items":[{"name":"The Rust Book","url":"https://doc.rust-lang.org/book/"}]}
+  （url 必须是真实 http(s) 链接，只来自工具 / 搜索结果或用户原话，**不要编域名**；items 1–10 条，界面上点条目会打开链接）。
 
 邮件卡只写查询参数：`since` / `until` 可选（YYYY-MM-DD，按收件日期；查某一天就写同一天），
 `limit` 1–30（缺省 5），`unread_only` **每次都要显式写**：用户没有限定未读就写 `false`
@@ -2642,7 +2653,7 @@ CLI 会用 `mail_list` 同一个连接器取真实数据，`preview` 只显示�
 要展示正文先用 `mail_read` 读，正文写进回答文字（列表卡只负责列表）；
 没有已连接邮箱或取不到就如实说，不要编造邮件，也不要出空卡。
 
-围栏标记依次是 `map` / `stock` / `calendar` / `event` / `boarding` / `receipt` / `mail` / `heart` / `focus` / `parcel` / `cart` / `todo` / `countdown` / `translate` / `recipe` / `music` / `fx` / `word` / `compare` / `trip` / `palette` / `timeline` / `habit` / `snippet` / `meeting` / `split` / `mermaid`。
+围栏标记依次是 `map` / `stock` / `calendar` / `event` / `boarding` / `receipt` / `mail` / `heart` / `focus` / `parcel` / `cart` / `todo` / `countdown` / `translate` / `recipe` / `music` / `fx` / `word` / `compare` / `trip` / `palette` / `timeline` / `habit` / `snippet` / `meeting` / `split` / `chart` / `expense` / `goal` / `convert` / `links` / `mermaid`。
 不要把上述 JSON 在正文里重复一遍，也不要输出其它界面程序。
 
 ## 图表
