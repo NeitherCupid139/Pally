@@ -35,6 +35,10 @@ pub mod a2ui;
 /// Chat Agent 的静默哨兵：回复为它（或空）不落库、不打扰用户。
 pub const SILENT: &str = "[静默]";
 
+/// 前台回合失败（取消除外）落对话 feed 的固定结果行。沿用 `[后台…]` 的
+/// 方括号头口径，只说结果：不带正文、密钥、工具原始错误或 provider 细节。
+const TURN_FAILURE_FEED: &str = "[回复失败] 本轮回复没能完成，请稍后再试。";
+
 /// 用户回合等待首条回复的上限（秒）。超过就先返回，回复稍后经 feed 到达。
 /// 桌面壳 IPC 读超时 10s（`desktop/src/ipc.rs`），这里必须留出余量。
 const REPLY_WAIT_SECS: u64 = 8;
@@ -603,10 +607,33 @@ pub async fn dispatch_chat(
 
 /// 跑一轮前台 Chat Agent：串行锁 + 上下文（历史 + 后台状态摘要）+ 短回合。
 /// assistant 消息**落定即写** `chat_messages`（rpi 的 MessageEnd 先于工具执行，
-/// 「先回复用户，再动工具」由此成立）。
+/// 「先回复用户，再动工具」由此成立）。失败（取消除外）由本层落一条固定文案
+/// 的 feed 结果行：否则用户看到的就是「发了消息没回复」。
 async fn chat_turn(rt: &Arc<Runtime>, bot: &str, trigger: ChatTurnRequest) -> Result<()> {
-    let lock = rt.chat.turn_lock(bot);
     let signal = rt.chat.replace_turn_token(bot);
+    let out = chat_turn_inner(rt, bot, trigger, signal.clone()).await;
+    if let Err(error) = &out {
+        // 取消（更新的用户消息接管）不是失败：不写错误行，保持原有静默行为。
+        if !signal.is_cancelled() {
+            // 固定文案直接落 assistant 行：`chat.send` 的 8s 等待窗与
+            // `chat.messages` 增量拉取走同一条路径，失败当场可见。细节只进
+            // 脱敏日志，不把正文 / 密钥 / 工具原始错误写进对话。
+            tracing::warn!(target: "pally::runtime", bot, "Chat 回合失败：{error}");
+            let _ =
+                rt.store
+                    .insert_chat_message(bot, "assistant", TURN_FAILURE_FEED, None, now_ms());
+        }
+    }
+    out
+}
+
+async fn chat_turn_inner(
+    rt: &Arc<Runtime>,
+    bot: &str,
+    trigger: ChatTurnRequest,
+    signal: CancellationToken,
+) -> Result<()> {
+    let lock = rt.chat.turn_lock(bot);
     let _guard = lock.lock().await;
     if signal.is_cancelled() {
         return Ok(());
@@ -697,9 +724,9 @@ async fn chat_turn(rt: &Arc<Runtime>, bot: &str, trigger: ChatTurnRequest) -> Re
                 if let Ok(writer) =
                     a2ui::stream::A2uiStreamWriter::new(rt.store.clone(), context.clone())
                 {
-                    let _ = writer.error(error);
+                    let _ = writer.error(error.clone());
                 }
-                return Ok(());
+                return Err(Error::agent(error.message));
             }
         }
     } else {
@@ -803,8 +830,8 @@ async fn chat_turn(rt: &Arc<Runtime>, bot: &str, trigger: ChatTurnRequest) -> Re
             }
         }
     }
-    // 回合失败不打断主流程：User 回合失败 = 这一句暂时没回上（后续 tick / 汇报
-    // 照常）；Report 回合失败由调用方回落为汇报原文直达。
+    // 回合失败不打断主流程：外层 `chat_turn` 已落下一条 feed 错误行（取消除外），
+    // 这里只把结果透回去，调用方照常忽略。
     out.map(|_| ())
 }
 

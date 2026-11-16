@@ -263,7 +263,7 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 - **真 steering 通道不变**（`loop/` 零改动）：`register_signal` 时同步开 `ChatHub::steer_senders`（收端进 `RunConfig.steer` / `ContinueConfig.steer`，`run_agent` 的注入泵喂 `Agent::steer()`；收尾关通道排空残留）。注入入口从 `promote_queued` 换成 `ChatHub::steer_send`（单条消息；通道不在返回 false，调用方回落排队——绝不丢消息）。Queue（`pending_messages`）语义不变：忙碌时排队、当前轮结束串行消化。
 - **后台产出懒投递**：任务终态产出经 `chat::record_bot_event` 落 `chat_messages` event 行（`[后台完成/失败/超时/取消/中断/拒绝 task=…]` + 正文），**不触发前台回合**——用户下次开口经 `build_history`（event 行以 user 形态回喂）自然带上；只服务 `bot:` 前缀任务。`REPORT_ADDENDUM` / `{{report}}` / 每轮 `ChatNotice::Round` / Tick / 汇报 fallback 全部删除；`run_task` / `continue_task` 不再收 `round_tx`。
 - **派发边界**：生产聊天路径不自动派发；确定性直派（`dispatch_chat` + `classify_message`）只剩两个调用方——iOS `/v1/task/chat`（行为不变）与 `--offline` faux 冒烟。离线运行跳过任务命名（`summarize_title` offline 短路，避免解析真模型摸 Keychain）。A2UI 流式照旧（帧由前台回合写），回执 owner 生产绑 `chat:<bot>` 伪任务（`a2ui_start_stream` 放行该前缀）、离线直派绑真任务；`chat_send` 响应的 `task` 仅直派时非空。
-- **对话 feed**：`chat_messages` 表 v25（`DATA_MODEL.md` §3）；`chat_send` 把响应等待上限压在 8s（壳 IPC 读超时 10s），超时回复走 feed。
+- **对话 feed**：`chat_messages` 表 v25（`DATA_MODEL.md` §3）；`chat_send` 把响应等待上限压在 8s（壳 IPC 读超时 10s），超时回复走 feed。前台回合失败（取消除外）在 `chat_turn` 外层落一条固定文案的 `assistant` 结果行（`[回复失败] …`，不含正文 / 密钥 / 工具原始错误），`chat.send` 等待窗与 `chat.messages` 增量拉取都能拿到；A2UI 流另有 error 帧路径。
 
 ---
 
