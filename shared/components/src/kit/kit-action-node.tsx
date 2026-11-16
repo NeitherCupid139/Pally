@@ -110,8 +110,10 @@ export interface ActionFanAct {
 	label: string
 	/** 按钮节点（reactive 访问器）：反馈态（复制成功换图标等）由节点自己管；
 	 *  `close()` 收起扇——点完即走的动作（复制 / 编辑）当场调，要续交互的
-	 *  （贴纸选择器）不调。 */
-	node: (close: () => void) => JSX.Element
+	 *  （贴纸选择器）不调。可选接收 `setPinned` 以便有弹出菜单时锁住扇面。 */
+	node: (close: () => void, setPinned?: (pinned: boolean) => void) => JSX.Element
+	/** 弹窗/选择器打开时返回 true，扇形保持展开不收起 */
+	pinned?: () => boolean
 }
 
 /** 操作扇：children = 卡片 / 气泡（zIndex 1）；圆钮平时压在它后面，悬停沿
@@ -130,6 +132,8 @@ export function ActionFan(props: {
 	stagger?: number
 	/** children 的圆角（落点弧贴着它绕）。 */
 	cornerRadius?: number
+	/** 外部指定的常开锁定信号（如弹窗/选择器激活态）。 */
+	pinned?: () => boolean
 }) {
 	const reach = props.reach ?? 25;
 	const bounce = props.bounce ?? 20;
@@ -138,6 +142,10 @@ export function ActionFan(props: {
 	const n = clamp(Math.round(props.acts.length), 2, 4);
 	const still = reduceMotion();
 	const touch = platform.os === "ios" || platform.os === "android";
+
+	const internalPinned = signal(false);
+	const isPinned = () =>
+		!!(props.pinned?.() || internalPinned() || props.acts.some((a) => a.pinned?.()));
 
 	const on = signal(touch);
 	const lit = [signal(touch), signal(touch), signal(touch), signal(touch)];
@@ -160,6 +168,54 @@ export function ActionFan(props: {
 		};
 	});
 
+	let leaveTimer: number | null = null;
+	const cancelLeave = () => {
+		if (leaveTimer !== null) {
+			clearTimeout(leaveTimer);
+			leaveTimer = null;
+		}
+	};
+
+	const handleEnter = () => {
+		cancelLeave();
+		if (!touch) on.set(true);
+	};
+
+	const handleLeave = () => {
+		if (touch) return;
+		if (isPinned()) return;
+		cancelLeave();
+		// 边缘离开防抖（240ms）：避免指针在气泡边缘与外置扇钮之间移动或从边缘靠近时高频抖动闪烁
+		leaveTimer = setTimeout(() => {
+			if (!isPinned()) {
+				on.set(false);
+			}
+			leaveTimer = null;
+		}, 240);
+	};
+
+	// 监听锁定状态（如表情/贴纸弹窗打开）：打开时强制展开，关闭后若指针未停留则防抖收起
+	let wasPinned = false;
+	effect(() => {
+		const pinned = isPinned();
+		if (pinned) {
+			cancelLeave();
+			on.set(true);
+		} else if (wasPinned && !pinned) {
+			cancelLeave();
+			leaveTimer = setTimeout(() => {
+				if (!isPinned()) {
+					on.set(false);
+				}
+				leaveTimer = null;
+			}, 280);
+		}
+		wasPinned = pinned;
+		return () => {
+			cancelLeave();
+		};
+	});
+
 	const springs = [
 		useSpring(() => (lit[0]() ? 100 : 0), () => bounce, still),
 		useSpring(() => (lit[1]() ? 100 : 0), () => bounce, still),
@@ -176,8 +232,8 @@ export function ActionFan(props: {
 	const deep = hideAt(c) / Math.SQRT2;
 	const hid = props.corner === "tl" ? { x: deep, y: deep } : { x: -deep, y: deep };
 
-	// 扇层外接盒（含 6pt 余量）：命中矩形盖住它，展开时才收指针。
-	const BLEED = 6;
+	// 扇层外接盒（含 14pt 余量）：命中矩形盖住它，展开时平滑接驳指针。
+	const BLEED = 14;
 	const box = spots.reduce(
 		(b, s) => ({
 			l: Math.min(b.l, s.x - R - BLEED),
@@ -191,15 +247,18 @@ export function ActionFan(props: {
 
 	const anchor = props.corner === "tl" ? { top: 0, left: 0 } : { top: 0, right: 0 };
 
+	const closeFan = () => {
+		if (!isPinned()) {
+			cancelLeave();
+			on.set(false);
+		}
+	};
+
 	return (
 		<View
 			style={{ position: "relative" }}
-			onMouseEnter={() => {
-				if (!touch) on.set(true);
-			}}
-			onMouseLeave={() => {
-				if (!touch) on.set(false);
-			}}
+			onMouseEnter={handleEnter}
+			onMouseLeave={handleLeave}
 		>
 			{/* 卡 / 气泡：zIndex 1 压在扇层上——待命圆钮藏在它后面，滑出才露头。 */}
 			<View style={{ position: "relative", zIndex: 1 }}>{props.children}</View>
@@ -221,6 +280,7 @@ export function ActionFan(props: {
 						top: box.t,
 						width: box.r - box.l,
 						height: box.d - box.t,
+						backgroundColor: "transparent",
 						pointerEvents: on() ? "auto" : "none",
 					}}
 				/>
@@ -243,7 +303,7 @@ export function ActionFan(props: {
 								scale: 0.82 + 0.18 * Math.min(u, 1),
 							}}
 						>
-							{a.node(() => on.set(false))}
+							{a.node(closeFan, (v) => internalPinned.set(v))}
 						</View>
 					);
 				})}

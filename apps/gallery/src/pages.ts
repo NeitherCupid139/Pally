@@ -72,7 +72,7 @@ const KIT_DESCRIPTIONS: Record<string, string> = {
 	"kit-taskrows": "任务行：状态圆环与结果胶囊，点开看明细。",
 	"kit-toolchips": "工具调用：紧凑的工具行加行内 chip，末尾是文件差异 chips，悬停看 diff。",
 	"weather-card": "天气卡：切换预报日时整卡过渡。",
-	"japanese-receipt": "消费账单卡：按日期切换支出明细与合计。",
+	"japanese-receipt": "收据卡：纸质小票与双栏信息摘要的暗色框架组合。",
 	"mail-card": "邮件卡：收件箱列表，点开一封看正文与附件；卡变宽自动切成列表加阅读双栏。",
 	"boarding-pass": "登机牌：航班信息与值机状态。",
 	"snapshot-toolbar": "截图工具条：选择拍摄范围与选项。",
