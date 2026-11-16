@@ -1,12 +1,14 @@
 //! 位置（ADR-0043）：宿主原生取位，经 **原生专用端点** 回传给 CLI。
 //!
-//! 契约：
+//! 契约（ADR-0043 + ADR-0044）：
 //! - **CLI 说要，壳才取**：每隔 2s 问一次 `GET /v1/connector/location/pending`
 //!   （原生专用）。有请求 → 取一次位 → `POST /v1/connector/location/fix`；没有
 //!   就什么都不做——壳不会自作主张地持续跟踪用户位置。
-//! - **只在用户开了开关之后才取**：开关（设置 → 连接器 → 位置）存
-//!   `NSUserDefaults`，打开时先过系统授权（`requestWhenInUseAuthorization`）；
-//!   授权没通过开关不落——宁可如实说「没开启」，也不留一个点了没反应的假开关。
+//! - **按需弹系统授权框**：工具请求到位而系统尚未授权（`NotDetermined`）时，
+//!   直接 `requestWhenInUseAuthorization` 并等答复；用户同意即取位，拒绝回
+//!   `denied`。不再要求先去设置里开开关（ADR-0044 取代 ADR-0043 的 consent-first）。
+//! - **总开关默认开**：设置里的「位置」开关只作显式关闭用（关掉就完全不取位、
+//!   不弹框）；从没碰过 = 开启。开关状态存 `NSUserDefaults`。
 //! - **拿不到就如实回传失败码**（`not_enabled` / `denied` / `unavailable`），
 //!   不编坐标。
 //!
@@ -35,12 +37,12 @@ use serde_json::json;
 
 use crate::ipc;
 
-/// 开关（设置 → 连接器 → 位置）在 `NSUserDefaults` 里的键。
-const KEY: &str = "pally.location.enabled";
+/// 「显式关闭位置」标记（默认不存在 = 开启；不再要求先手动打开开关）。
+const KEY_OPTOUT: &str = "pally.location.optout";
 /// 等一次取位的最长时间（`requestLocation` 正常 1–3s；冷启动 / 重新定位更久）。
 const FIX_WAIT: Duration = Duration::from_secs(8);
-/// 等系统授权答复的最长时间（用户在弹窗上可能要停几秒）。
-const GRANT_WAIT: Duration = Duration::from_secs(30);
+/// 等系统授权答复的最长时间（CLI 工具最多等 15s，这里必须更短，弹框超时就如实回）。
+const GRANT_WAIT: Duration = Duration::from_secs(10);
 /// 定位服务关掉时给 CLI 的失败码（与 `apps/cli/src/location.rs` 的白名单一致）。
 const ERR_NOT_ENABLED: &str = "not_enabled";
 const ERR_DENIED: &str = "denied";
@@ -213,24 +215,45 @@ fn request_authorization() -> bool {
     false
 }
 
-/// 读开关（懒读一次 `NSUserDefaults`）。
+/// 读总开关（懒读一次 `NSUserDefaults`；没显式关过 = 开）。
 pub fn enabled() -> bool {
     if !PRIMED.swap(true, Ordering::Relaxed) {
         let defaults = NSUserDefaults::standardUserDefaults();
-        let on = defaults.boolForKey(&NSString::from_str(KEY));
-        ENABLED.store(on, Ordering::Relaxed);
+        let opted_out = defaults.boolForKey(&NSString::from_str(KEY_OPTOUT));
+        ENABLED.store(!opted_out, Ordering::Relaxed);
     }
     ENABLED.load(Ordering::Relaxed)
 }
 
 fn persist(on: bool) {
     let defaults = NSUserDefaults::standardUserDefaults();
-    defaults.setBool_forKey(on, &NSString::from_str(KEY));
+    defaults.setBool_forKey(!on, &NSString::from_str(KEY_OPTOUT));
 }
 
-/// 设置里的开关：打开要先过系统授权（等答复），关掉只是记个标记。
-///
-/// 返回「开关现在是否真的开着」——授权被拒时保持关闭，命令层据此回诚实的错误。
+/// 主线程：确认系统授权状态。`NotDetermined` 直接弹系统框并等答复（ADR-0044）；
+/// 已授权回 true，被拒 / 超时回 false。等待在轮询线程，主线程不阻塞。
+fn ensure_authorization() -> bool {
+    let (tx, rx) = mpsc::channel();
+    *lock() = Some(tx);
+    dispatch2::DispatchQueue::main().exec_async(|| {
+        let manager = manager();
+        // SAFETY: 主线程、只读授权态。
+        let status = unsafe { manager.authorizationStatus() };
+        if authorized(status) {
+            reply(Outcome::Authorized(true));
+        } else if denied(status) {
+            reply(Outcome::Authorized(false));
+        } else {
+            // 还没问过：弹系统框，delegate 的 did_change_authorization 会给答复。
+            unsafe { manager.requestWhenInUseAuthorization() };
+        }
+    });
+    matches!(rx.recv_timeout(GRANT_WAIT), Ok(Outcome::Authorized(true)))
+}
+
+/// 设置里的总开关：打开时顺手把系统授权跑一遍（等答复），关掉只记 optout。
+/// 即便没来设置点过，开关默认也是开——授权由工具请求时按需弹框（ADR-0044）。
+/// 返回「开关现在是否真的可用」——授权被拒时保持关闭，命令层据此回诚实的错误。
 pub fn set_enabled(on: bool) -> bool {
     if !on {
         ENABLED.store(false, Ordering::Relaxed);
@@ -267,10 +290,18 @@ pub fn poll(ep: &ipc::Endpoint) {
         return;
     };
     if !enabled() {
-        // 没开开关：如实回 `not_enabled`，不问系统（免得白弹一次权限框）。
+        // 用户显式关了总开关：不取位、不弹框。
         post(
             ep,
             json!({ "request_id": request_id, "at": now_ms(), "error": ERR_NOT_ENABLED }),
+        );
+        return;
+    }
+    // 系统没授权就弹框等答复（ADR-0044）；拒绝 / 超时如实回。
+    if !ensure_authorization() {
+        post(
+            ep,
+            json!({ "request_id": request_id, "at": now_ms(), "error": ERR_DENIED }),
         );
         return;
     }
@@ -294,7 +325,7 @@ pub fn poll(ep: &ipc::Endpoint) {
             ep,
             json!({ "request_id": request_id, "at": now_ms(), "error": code }),
         ),
-        // 授权回话不会走到这里（那条由 `set_enabled` 等）；当取不到处理。
+        // 授权回话在 ensure_authorization / set_enabled 处已消费；这里兜底当取不到。
         Outcome::Authorized(_) => post(
             ep,
             json!({ "request_id": request_id, "at": now_ms(), "error": ERR_UNAVAILABLE }),

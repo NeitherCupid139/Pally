@@ -153,7 +153,7 @@ pub fn is_expired(&self, now: i64) -> bool {
 | `fs.write` / `fs.edit` | R2 | 可逆本地写，逐次确认（审批卡；`allow_all` 模式下自动）——对齐 `rpi-permission-gate` 的 bash/write/edit 逐次确认语义 |
 | `shell.exec` | **R2** | 任意命令，默认逐次确认 |
 | `connector.read` | R1 | 连接器读（含邮件读：`mail_list` / `mail_read`） |
-| `location.read` | R1 | 当前位置（`location_current`，ADR-0043）：坐标由**宿主原生**取位（CoreLocation / CLLocationManager）经原生专用端点回传，CLI 自己不读系统定位也不从 IP / 时区推断；自动放行留审计。**披露面**：坐标会进模型上下文，随后续提示词发往模型供应商（BYOK 下是用户自己配的那家）——边界由「用户在连接器设置里开启位置 + 系统授权」与「模型是否调用」承担；工具描述要求只在必要时调用 |
+| `location.read` | R1 | 当前位置（`location_current`，ADR-0043 + ADR-0044）：坐标由**宿主原生**取位（CoreLocation / CLLocationManager）经原生专用端点回传，CLI 自己不读系统定位也不从 IP / 时区推断；自动放行留审计。**披露面**：坐标会进模型上下文，随后续提示词发往模型供应商（BYOK 下是用户自己配的那家）——边界由「工具请求时按需弹系统授权框 + 用户显式关闭总开关」与「模型是否调用」承担；工具描述要求只在必要时调用 |
 | `memory.read` / `memory.write` | R1 | 长期记忆读 / 写删（本库 `memories` 表，模型主动存取，自动放行留审计） |
 | `soul.write` | R1 | Soul 自我追加（本库人格底稿，模型经 `soul_note` 自我调整，append-only） |
 | `project.read` / `project.write` | R1 | 项目共享上下文读 / 写（本库 `project_docs` 表，模型经 `project_note` 记录结论，同标题覆盖；ADR-0034） |
@@ -425,7 +425,7 @@ hash       = SHA-256( action ‖ 0x00 ‖ resource ‖ 0x00 ‖ normalized )  //
 | `desktop.status` / `desktop.sessions` | agent-desktop 观察面只读事实（ADR-0029：装没装、macOS 辅助功能/屏幕录制权限、活跃目标与最新帧路径） | 不经过 Policy（桌面**操作**走 agent-desktop MCP server，`mcp.call` R2 逐次审批）；目标来自 MCP 客户层瞬时通报不落盘；帧只落本机 `data_dir` | 仅会话鉴权，**不要求**原生头 |
 | `federation.*` | 跨用户共享与投递 | **已下线**（ADR-0005）：不再对外共享，端点随代码清理移除 | — |
 | `craft.bundle` | 回的是**要交给宿主 WebView 打开的页面产物**（模型现写的网页）；给了模块等于给了它一段可执行的第二身份 | 不经过 Policy：打开与否、能力边界全在宿主（ADR-0037） | `NativeOnly` |
-| `connector.location.pending` / `connector.location.fix` | 位置只可能由**宿主原生**取（ADR-0043）：`pending` 暴露「有工具在等定位」，`fix` 收宿主的坐标或失败码——模块拿到它等于拿到取位通道，且能伪造坐标 | 不经过 Policy：是否取位由用户在连接器设置里的开启 + 系统授权决定（`location_current` 工具本身走 `location.read` R1 审计） | `NativeOnly` |
+| `connector.location.pending` / `connector.location.fix` | 位置只可能由**宿主原生**取（ADR-0043 + ADR-0044）：`pending` 暴露「有工具在等定位」，`fix` 收宿主的坐标或失败码——模块拿到它等于拿到取位通道，且能伪造坐标 | 不经过 Policy：是否取位由工具请求 + 系统授权决定，用户可在设置里显式关闭总开关（`location_current` 工具本身走 `location.read` R1 审计） | `NativeOnly` |
 | `approval.list` / `secret.status` / `device.heartbeat` | 只读：审批元数据、密钥「是否配置 + 长度 + 后端」 | 不改变任何状态 | 仅会话鉴权，**不要求**原生头 |
 | `federation.deliver` | **已下线**（ADR-0005） | — | — |
 
