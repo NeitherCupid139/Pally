@@ -67,9 +67,9 @@ test("搜索面板能打开并跳到选中项", async () => {
 	// 空查询给整份清单的前 8 条；点条目打开（侧栏与面板各有一份同名条目，取第二处）
 	expect(texts).toContain("选择");
 	expect(texts).toContain("打开");
-	await app.press("AvatarGroup >> nth=1");
+	await app.press("Avatar >> nth=1");
 	const after = app.texts();
-	expect(after.some((line) => line.includes("头像组：堆叠展示一组成员"))).toBe(true);
+	expect(after.some((line) => line.includes("头像：代表一个人或实体"))).toBe(true);
 });
 
 test("点侧栏条目换页", async () => {
