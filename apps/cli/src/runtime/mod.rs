@@ -34,6 +34,27 @@ pub mod task;
 /// `tools::Executor` 也读它，把取消信号传给正在执行的工具。
 pub type SignalMap = std::sync::Mutex<HashMap<String, CancellationToken>>;
 
+/// 运行期注册表的收尾守卫：早退（`?` / `return`）也必须清掉 signal / steering。
+/// 显式续跑前调用 `dismiss()`，避免把旧信号带进下一轮。
+struct RunCleanup<'a> {
+    runtime: Option<&'a Runtime>,
+    task_id: String,
+}
+
+impl RunCleanup<'_> {
+    fn dismiss(&mut self) {
+        if let Some(rt) = self.runtime.take() {
+            rt.remove_signal(&self.task_id);
+        }
+    }
+}
+
+impl Drop for RunCleanup<'_> {
+    fn drop(&mut self) {
+        self.dismiss();
+    }
+}
+
 /// 运行时句柄。构造一次，全局共享。
 pub struct Runtime {
     pub config: Config,
@@ -1150,6 +1171,10 @@ impl Runtime {
         // 同时开 steering 注入通道（双 Agent 模式的打断式修正用）。
         let signal = CancellationToken::new();
         let steer_rx = self.register_signal(task_id, signal.clone());
+        let mut cleanup = RunCleanup {
+            runtime: Some(self),
+            task_id: task_id.to_string(),
+        };
 
         // 步数上限：工具调用数超过 `max_steps` 即取消（防死循环）。
         let max_steps = self.config.max_steps as usize;
@@ -1212,6 +1237,10 @@ impl Runtime {
                     step_signal.cancel();
                 }
             }
+            if let LoopEvent::Note { text } = &ev {
+                let _ =
+                    usage_store.append_event(&usage_task, EventKind::Note { text: text.clone() });
+            }
             inner(ev);
         });
 
@@ -1239,6 +1268,8 @@ impl Runtime {
             {
                 Ok(r) => r,
                 Err(_) => {
+                    cleanup.dismiss();
+                    signal.cancel();
                     let note = format!(
                         "任务超过墙钟上限（{}s），已中止",
                         self.config.task_timeout_secs
@@ -1255,7 +1286,7 @@ impl Runtime {
         } else {
             run.await
         };
-        self.remove_signal(task_id);
+        cleanup.dismiss();
 
         // 若任务在执行过程中进入了审批闸门，保持 waiting_approval 并不覆盖为失败/成功
         if let Ok(Some(cur)) = self.store.get_task(task_id) {
@@ -1967,6 +1998,10 @@ impl Runtime {
         // 取消令牌与步数计数：口径与 run_task 一致。同时开 steering 通道。
         let signal = CancellationToken::new();
         let steer_rx = self.register_signal(task_id, signal.clone());
+        let mut cleanup = RunCleanup {
+            runtime: Some(self),
+            task_id: task_id.to_string(),
+        };
         let max_steps = self.config.max_steps as usize;
         let steps = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let step_limit_hit = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -1984,6 +2019,10 @@ impl Runtime {
             // 此前续跑轮次不落 task_events，后台状态摘要（前台 Chat Agent 的
             // 「思维链」投影）靠它才完整。
             crate::runtime::Runtime::record_loop_event(&usage_store, &usage_task, &ev);
+            if let LoopEvent::Note { text } = &ev {
+                let _ =
+                    usage_store.append_event(&usage_task, EventKind::Note { text: text.clone() });
+            }
             // 用量落库（与 run_task 同一口径：只落数字，不落正文）。
             if let LoopEvent::Usage {
                 provider,
@@ -2113,6 +2152,8 @@ impl Runtime {
             {
                 Ok(r) => r,
                 Err(_) => {
+                    cleanup.dismiss();
+                    signal.cancel();
                     let note = "续跑超过墙钟上限，已中止";
                     let _ = self.store.append_event(
                         task_id,
@@ -2122,14 +2163,13 @@ impl Runtime {
                     );
                     chat::record_bot_event(&self.store, task_id, "后台超时", note);
                     let _ = self.store.set_run_waiting_user(&run_id, "");
-                    self.remove_signal(task_id);
                     return self.store.transition(task_id, TaskState::TimedOut);
                 }
             }
         } else {
             run.await
         };
-        self.remove_signal(task_id);
+        cleanup.dismiss();
         if step_limit_hit.load(std::sync::atomic::Ordering::SeqCst) {
             let note = format!("达到步数上限（{max_steps} 次工具调用），已中止");
             let _ = self
