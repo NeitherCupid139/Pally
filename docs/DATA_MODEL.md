@@ -518,7 +518,7 @@ v31 同时建 `agents(agent_id PRIMARY KEY, name, created_at, updated_at)` 登�
 
 ### 3.20 `chat_messages`（v25）
 
-对话 feed（单前台 Agent 主 Bot，ADR-0040）：前台 Chat Agent 的会话行。`user` 行是 `chat.send` 写入的用户消息（前台上下文；壳不渲染）；`assistant` 行是对用户可见的回复（落定即写——rpi `MessageEnd` 先于工具执行，「先回复用户，再动工具」由此成立）；`event` 行是后台任务的**终态产出**（`record_bot_event` 懒投递：`[后台完成/失败/超时/取消/中断/拒绝 task=…]` 头 + 正文，只服务 `bot:` 前缀任务），进上下文但不触发回合、端点不回——用户下次开口时经历史自然带上。壳经 `GET /v1/chat/messages?after=` 与快照 `chat` 段按 `seq` 增量消费。
+对话 feed（单前台 Agent 主 Bot，ADR-0040）：前台 Chat Agent 的会话行。`user` 行是 `chat.send` 写入的用户消息（前台上下文；壳不渲染）；`assistant` 行是对用户可见的回复（落定即写——rpi `MessageEnd` 先于工具执行，「先回复用户，再动工具」由此成立），前台回合失败（取消除外）也落一条固定文案的 `assistant` 结果行（`[回复失败] …`，不含正文 / 密钥 / 工具原始错误），与回复走同一拉取路径；`event` 行是后台任务的**终态产出**（`record_bot_event` 懒投递：`[后台完成/失败/超时/取消/中断/拒绝 task=…]` 头 + 正文，只服务 `bot:` 前缀任务），进上下文但不触发回合、端点不回——用户下次开口时经历史自然带上。壳经 `GET /v1/chat/messages?after=` 与快照 `chat` 段按 `seq` 增量消费。
 
 | 列 | 类型 | 说明 |
 | --- | --- | --- |
