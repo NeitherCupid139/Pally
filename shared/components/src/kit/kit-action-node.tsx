@@ -139,7 +139,8 @@ export function ActionFan(props: {
 	const bounce = props.bounce ?? 20;
 	const stagger = props.stagger ?? 55;
 	const c = clamp(props.cornerRadius ?? 20, 0, 32);
-	const n = clamp(Math.round(props.acts.length), 2, 4);
+	// 1–4 颗都成扇：单颗正落在 45° 对角线上（卡片消息的复制扇只有一颗）。
+	const n = clamp(Math.round(props.acts.length), 1, 4);
 	const still = reduceMotion();
 	const touch = platform.os === "ios" || platform.os === "android";
 

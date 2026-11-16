@@ -19,6 +19,9 @@ import {
   planWeatherReply,
 } from "../src/weather-directive"
 import { parseCardReply } from "../src/card-directive"
+import { cardToText } from "../src/card-text"
+import { splitSettle } from "../../components/src/kit/kit-split"
+import { habitStreak } from "../../components/src/kit/kit-habit"
 import { summarizeUsageDaily } from "../src/components/Sidebar"
 import { messageRowLayout } from "../src/message-layout"
 
@@ -813,6 +816,190 @@ test("fx / word / compare / trip / palette 围栏解析：合法成卡，非法�
   expect(sparsePalette.card.data.colors[0]?.name).toBe(undefined)
 })
 
+const TIMELINE_VIEW = {
+  title: "上线冲刺",
+  items: [
+    { date: "11-18", label: "功能冻结", desc: "只修 bug", done: true },
+    { date: "11-22", label: "灰度 20%" },
+  ],
+  note: "口径说明",
+}
+
+const HABIT_VIEW = {
+  name: "早起",
+  days: [
+    { date: "2026-11-15", done: true },
+    { date: "2026-11-16", done: false },
+  ],
+  note: "记录来源",
+}
+
+const SNIPPET_VIEW = {
+  title: "防抖函数",
+  lang: "TypeScript",
+  code: "function debounce(fn, ms) {\n  clearTimeout(t)\n}",
+  note: "用法提醒",
+}
+
+const MEETING_VIEW = {
+  title: "产品周会",
+  date: "11-17 14:00",
+  attendees: ["张三", "李四"],
+  points: ["灰度提到 20%", "iOS 包本周提审"],
+  actions: [{ text: "更新灰度配置", owner: "李四", due: "周三" }],
+}
+
+const SPLIT_VIEW = {
+  title: "周末聚餐",
+  currency: "¥",
+  people: ["阿明", "小林", "我"],
+  expenses: [
+    { payer: "阿明", amount: 300, note: "晚饭" },
+    { payer: "小林", amount: 96, note: "打车" },
+  ],
+}
+
+test("timeline / habit / snippet / meeting / split 围栏解析：合法成卡，非法回落正文", () => {
+  const raw =
+    "如下。\n```timeline\n" +
+    JSON.stringify(TIMELINE_VIEW) +
+    "\n```\n```habit\n" +
+    JSON.stringify(HABIT_VIEW) +
+    "\n```\n```snippet\n" +
+    JSON.stringify(SNIPPET_VIEW) +
+    "\n```\n```meeting\n" +
+    JSON.stringify(MEETING_VIEW) +
+    "\n```\n```split\n" +
+    JSON.stringify(SPLIT_VIEW) +
+    "\n```"
+  const ok = parseCardReply(raw)
+  expect(ok.text).toBe("如下。")
+  expect(ok.cards.length).toBe(5)
+
+  const timeline = ok.cards[0] as { card: { type: string; data: { title: string; items: { date: string; label: string; done?: boolean }[]; note?: string } } }
+  expect(timeline.card.type).toBe("timeline")
+  expect(timeline.card.data.items.length).toBe(2)
+  expect(timeline.card.data.items[0]?.done).toBe(true)
+  expect(timeline.card.data.items[1]?.done).toBe(undefined)
+
+  const habit = ok.cards[1] as { card: { type: string; data: { name: string; days: { date: string; done: boolean }[] } } }
+  expect(habit.card.type).toBe("habit")
+  expect(habit.card.data.days.length).toBe(2)
+  expect(habit.card.data.days[1]?.done).toBe(false)
+
+  const snippet = ok.cards[2] as { card: { type: string; data: { title: string; lang?: string; code: string } } }
+  expect(snippet.card.type).toBe("snippet")
+  expect(snippet.card.data.code).toContain("debounce")
+
+  const meeting = ok.cards[3] as { card: { type: string; data: { title: string; points: string[]; actions?: { text: string; owner?: string }[] } } }
+  expect(meeting.card.type).toBe("meeting")
+  expect(meeting.card.data.points.length).toBe(2)
+  expect(meeting.card.data.actions?.[0]?.owner).toBe("李四")
+
+  const split = ok.cards[4] as { card: { type: string; data: { title: string; people: string[]; expenses: { payer: string; amount: number }[] } } }
+  expect(split.card.type).toBe("split")
+  expect(split.card.data.people.length).toBe(3)
+  expect(split.card.data.expenses[0]?.payer).toBe("阿明")
+
+  // 非法形态 → 整段回落正文：单个节点 / 空标签 / 打卡缺 done / 未来日期 /
+  // 2 月 30 日 / 空代码 / 超长代码 / 没有要点 / payer 不在名单 / 负金额 /
+  // 重名参与人 / 单人分账。
+  const longCode = "x".repeat(4001)
+  for (const [lang, bad] of [
+    ["timeline", { ...TIMELINE_VIEW, items: [TIMELINE_VIEW.items[0]] }],
+    ["timeline", { ...TIMELINE_VIEW, items: [{ date: "11-18", label: "   " }, TIMELINE_VIEW.items[1]] }],
+    ["timeline", { ...TIMELINE_VIEW, items: [...TIMELINE_VIEW.items, ...Array.from({ length: 11 }, (_, i) => ({ date: `D${i}`, label: "x" }))] }],
+    ["habit", { ...HABIT_VIEW, days: [{ date: "2026-11-15" }] }],
+    ["habit", { ...HABIT_VIEW, days: [{ date: "2026-11-15", done: true }, { date: "2099-01-01", done: true }] }],
+    ["habit", { ...HABIT_VIEW, days: [{ date: "2026-02-30", done: true }] }],
+    ["habit", { ...HABIT_VIEW, days: [] }],
+    ["snippet", { ...SNIPPET_VIEW, code: "   " }],
+    ["snippet", { ...SNIPPET_VIEW, code: longCode }],
+    ["meeting", { ...MEETING_VIEW, points: [] }],
+    ["meeting", { ...MEETING_VIEW, actions: [{ text: "   " }] }],
+    ["split", { ...SPLIT_VIEW, expenses: [{ payer: "路人", amount: 100 }] }],
+    ["split", { ...SPLIT_VIEW, expenses: [{ payer: "阿明", amount: -1 }] }],
+    ["split", { ...SPLIT_VIEW, people: ["阿明", "阿明"] }],
+    ["split", { ...SPLIT_VIEW, people: ["阿明"] }],
+  ] as const) {
+    const rawBad = "```" + lang + "\n" + JSON.stringify(bad) + "\n```"
+    expect(parseCardReply(rawBad)).toEqual({ text: rawBad, cards: [] })
+  }
+
+  // 可选字段宽松：timeline 无 note / desc / done，snippet 无 lang / note，
+  // meeting 无 date / attendees / actions / note，split 无 currency / note，照常成卡。
+  const sparse = parseCardReply(
+    "```timeline\n" +
+      JSON.stringify({ title: "搬家", items: [{ date: "周六", label: "打包" }, { date: "周日", label: "入住" }] }) +
+      "\n```\n```snippet\n" +
+      JSON.stringify({ title: "清屏", code: "clear" }) +
+      "\n```\n```meeting\n" +
+      JSON.stringify({ title: "站会", points: ["无阻塞"] }) +
+      "\n```\n```split\n" +
+      JSON.stringify({ title: "打车", people: ["我", "你"], expenses: [{ payer: "我", amount: 40 }] }) +
+      "\n```",
+  )
+  expect(sparse.cards.length).toBe(4)
+  const sparseTimeline = sparse.cards[0] as { card: { data: { note?: string; items: { desc?: string }[] } } }
+  expect(sparseTimeline.card.data.note).toBe(undefined)
+  expect(sparseTimeline.card.data.items[0]?.desc).toBe(undefined)
+  const sparseMeeting = sparse.cards[2] as { card: { data: { date?: string; attendees?: string[]; actions?: unknown[] } } }
+  expect(sparseMeeting.card.data.date).toBe(undefined)
+  expect(sparseMeeting.card.data.attendees).toBe(undefined)
+  expect(sparseMeeting.card.data.actions).toBe(undefined)
+})
+
+test("分账结算 / 打卡连续天数 / 卡片复制文本：确定性计算", () => {
+  // 三人两笔：合计 396、人均 132；阿明应收 168，小林应付 36，我应付 132；
+  // 转账两笔（小林→阿明 36，我→阿明 132）。
+  const settle = splitSettle(["阿明", "小林", "我"], [
+    { payer: "阿明", amount: 300 },
+    { payer: "小林", amount: 96 },
+  ])
+  expect(settle?.total).toBe(396)
+  expect(Math.round(settle!.perPerson * 100)).toBe(13200)
+  expect(settle!.positions.map((p) => Math.round(p.balance * 100))).toEqual([16800, -3600, -13200])
+  // 欠款人按金额从大到小与收款人贪心配对：先清我（欠最多），再清小林。
+  expect(settle!.transfers).toEqual([
+    { from: "我", to: "阿明", amount: 132 },
+    { from: "小林", to: "阿明", amount: 36 },
+  ])
+
+  // 余数不整除：100 三人分 → 甲 33.34 / 乙丙 33.33，Σshare 恰等于合计；
+  // 甲垫了乙丙的份额 → 乙丙各转甲 33.33。
+  const odd = splitSettle(["甲", "乙", "丙"], [{ payer: "甲", amount: 100 }])
+  expect(Math.round(odd!.total * 100)).toBe(10000)
+  expect(Math.round(odd!.positions.reduce((n, p) => n + p.share * 100, 0))).toBe(10000)
+  expect(odd!.positions.map((p) => Math.round(p.share * 100))).toEqual([3334, 3333, 3333])
+  expect(odd!.transfers).toEqual([
+    { from: "乙", to: "甲", amount: 33.33 },
+    { from: "丙", to: "甲", amount: 33.33 },
+  ])
+
+  // 打卡连续天数：连续 done 逐日 +1，断档 / 未完成即停；无序输入也按日期算。
+  expect(habitStreak([
+    { date: "2026-11-13", done: true },
+    { date: "2026-11-16", done: true },
+    { date: "2026-11-15", done: true },
+    { date: "2026-11-14", done: false },
+  ])).toBe(2)
+  expect(habitStreak([{ date: "2026-11-16", done: false }])).toBe(0)
+  expect(habitStreak([{ date: "2026-02-30", done: true }])).toBe(null)
+
+  // 复制文本：汇率一行带汇率与日期；待办带勾选框；代码带正文。
+  expect(cardToText({ type: "fx", data: { from: "USD", to: "CNY", amount: 100, converted: 723.1, rate: 7.231, date: "2026-11-13" } }))
+    .toBe("100 USD = 723.10 CNY（1 USD = 7.2310 CNY，2026-11-13）")
+  expect(cardToText({ type: "todo", data: { title: "今天", items: [{ text: "取快递", done: true }, { text: "回邮件", done: false }] } }))
+    .toBe("今天\n[x] 取快递\n[ ] 回邮件")
+  expect(cardToText({ type: "snippet", data: { title: "清屏", code: "clear" } }))
+    .toBe("清屏\n\nclear")
+  // 时间线 / 分账也有对应文本形态。
+  expect(cardToText({ type: "timeline", data: { title: "上线", items: [{ date: "11-18", label: "冻结", done: true }] } }))
+    .toBe("上线\n[x] 11-18 冻结")
+  expect(cardToText({ type: "split", data: { title: "聚餐", currency: "¥", people: ["阿明", "我"], expenses: [{ payer: "阿明", amount: 300, note: "晚饭" }] } }))
+    .toBe("分账：聚餐\n- 阿明 付 ¥300（晚饭）")
+})
+
 test("卡片一览页：全部卡型实样可达，问一问交给 onAsk 而不自动执行", async () => {
   const app = await open(CARDS_ENTRY, { width: 420, height: 780, network: {} })
 
@@ -822,6 +1009,14 @@ test("卡片一览页：全部卡型实样可达，问一问交给 onAsk 而不�
   }
   await app.press("问一问：上海这周天气怎么样？")
   await app.waitFor("已问：上海这周天气怎么样？")
+
+  // 分类筛选只隐藏本页展示：切到「助理生成」后本机取数段不可达，切回「全部」恢复。
+  await app.press("筛选：助理生成")
+  expect(app.shows("本机取数的卡")).toBe(false)
+  expect(app.shows("来自工具与连接器")).toBe(false)
+  expect(app.shows("助理生成的卡")).toBe(true)
+  await app.press("筛选：全部")
+  expect(app.shows("本机取数的卡")).toBe(true)
 })
 
 

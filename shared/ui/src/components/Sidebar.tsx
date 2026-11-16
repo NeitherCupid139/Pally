@@ -135,6 +135,20 @@ export function preview(m?: Message): string {
           return `行程：${c.data.title}`
         case "palette":
           return `配色：${c.data.name}`
+        case "timeline":
+          return `时间线：${c.data.title} · ${c.data.items.length} 个节点`
+        case "habit": {
+          const done = c.data.days.reduce((n, x) => n + (x.done ? 1 : 0), 0)
+          return `打卡：${c.data.name} · ${done}/${c.data.days.length} 天`
+        }
+        case "snippet":
+          return `代码：${c.data.title}`
+        case "meeting":
+          return `纪要：${c.data.title}`
+        case "split": {
+          const total = c.data.expenses.reduce((n, x) => n + x.amount, 0)
+          return `分账：${c.data.title} · 共 ${Math.round(total * 100) / 100}`
+        }
         case "mermaid":
           return `图表：${c.data.code.split(/\r?\n/, 1)[0]?.trim() ?? ""}`
       }

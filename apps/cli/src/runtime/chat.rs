@@ -882,6 +882,11 @@ const CARD_FENCE_LANGS: &[&str] = &[
     "compare",
     "trip",
     "palette",
+    "timeline",
+    "habit",
+    "snippet",
+    "meeting",
+    "split",
     "mermaid",
 ];
 

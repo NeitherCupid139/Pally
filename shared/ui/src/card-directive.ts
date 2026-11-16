@@ -26,6 +26,11 @@
 //   对比    ```compare   {"title","options":[{name,tagline,pros,cons,score}],"verdict"}
 //   行程    ```trip      {"title","meta":{"days","budget","season"},"days":[{label,title,items:[{time,name,place,note}]}],"tips"}
 //   配色    ```palette   {"name","theme","colors":[{hex,name,usage}]}
+//   时间线  ```timeline  {"title","items":[{date,label,desc,done}],"note"}
+//   打卡    ```habit     {"name","days":[{date,done}],"note"}
+//   代码    ```snippet   {"title","lang","code","note"}
+//   纪要    ```meeting   {"title","date","attendees","points","actions":[{text,owner,due}],"note"}
+//   分账    ```split     {"title","currency","people","expenses":[{payer,amount,note}]}
 //
 // 任一围栏不合法 → **整段回落正文**（宁可显示原文，也不显示一张错卡）。
 
@@ -54,6 +59,11 @@ import type {
   CompareCardView,
   TripCardView,
   PaletteCardView,
+  TimelineCardView,
+  HabitCardView,
+  SnippetCardView,
+  MeetingCardView,
+  SplitCardView,
   MermaidCardView,
 } from "./data"
 import type { MapMarkerData } from "../../components/src/kit/kit-map"
@@ -94,6 +104,11 @@ const LANGS = [
   "compare",
   "trip",
   "palette",
+  "timeline",
+  "habit",
+  "snippet",
+  "meeting",
+  "split",
   "mermaid",
 ] as const
 const FENCE = new RegExp(String.raw`\`\`\`(${LANGS.join("|")})[ \t]*\r?\n([\s\S]*?)\`\`\``, "g")
@@ -567,13 +582,7 @@ function parseCountdown(v: unknown): CountdownCardView | null {
   const time = optText(v.time, 20)
   const tag = optText(v.tag, 12)
   if (!title || !date || time === null || tag === null) return null
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date)
-  if (!m) return null
-  const y = Number(m[1])
-  const mo = Number(m[2])
-  const d = Number(m[3])
-  const at = new Date(y, mo - 1, d)
-  if (at.getFullYear() !== y || at.getMonth() !== mo - 1 || at.getDate() !== d) return null
+  if (!parseCalendarDay(date)) return null
   return { title, date, time, tag }
 }
 
@@ -648,8 +657,17 @@ const MAX_TRIP_DAYS = 7
 const MAX_TRIP_ITEMS = 8
 const MAX_TRIP_TIPS = 4
 const MAX_PALETTE_COLORS = 8
+const MAX_TIMELINE_ITEMS = 12
+const MAX_HABIT_DAYS = 14
+const MAX_SNIPPET_CODE = 4000
+const MAX_MEETING_ATTENDEES = 12
+const MAX_MEETING_POINTS = 12
+const MAX_MEETING_ACTIONS = 10
+const MAX_SPLIT_PEOPLE = 12
+const MAX_SPLIT_EXPENSES = 20
 /** 金额上限：再大的值多半是模型把分 / 厘当成了元，拒绝整张卡而不是显示一串怪数字。 */
 const MAX_FX_AMOUNT = 1_000_000_000
+const MAX_SPLIT_AMOUNT = 1_000_000_000
 
 /**
  * 汇率卡：货币对与换算结果必填（ISO 代码，汇率数值由 CLI 补全）。
@@ -830,6 +848,153 @@ function parsePalette(v: unknown): PaletteCardView | null {
   return { name, theme, colors }
 }
 
+/** 真实日历日校验（同倒数日）：`YYYY-MM-DD`，2 月 30 日这类整卡拒绝；返回归一化的
+ *  Date（本地时区 0 点）或 null。 */
+function parseCalendarDay(date: string): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date)
+  if (!m) return null
+  const y = Number(m[1])
+  const mo = Number(m[2])
+  const d = Number(m[3])
+  const at = new Date(y, mo - 1, d)
+  return at.getFullYear() === y && at.getMonth() === mo - 1 && at.getDate() === d ? at : null
+}
+
+/** 时间线卡：标题与 2–12 个节点必填；date 是展示文本（「11-20」「Q1」都行）。
+ *  done 只写已确认完成的节点（生成型内容）。 */
+function parseTimeline(v: unknown): TimelineCardView | null {
+  if (!isObj(v)) return null
+  const title = reqText(v.title, 40)
+  const note = optText(v.note, 120)
+  if (!title || note === null) return null
+  if (!Array.isArray(v.items) || v.items.length < 2 || v.items.length > MAX_TIMELINE_ITEMS) {
+    return null
+  }
+  const items: TimelineCardView["items"] = []
+  for (const item of v.items) {
+    if (!isObj(item)) return null
+    const date = reqText(item.date, 16)
+    const label = reqText(item.label, 40)
+    const desc = optText(item.desc, 80)
+    if (!date || !label || desc === null || !optBool(item.done)) return null
+    items.push({ date, label, desc, done: item.done })
+  }
+  return { title, items, note }
+}
+
+/**
+ * 习惯打卡卡：打卡记录必须来自用户原话或工具结果（同待办的真实来源约束）。
+ * date 必须是真实日历日且**不许是未来**（没发生的打卡没有记录可写）；
+ * done 必填——「没打」也是一条记录；连续天数不进围栏，由 UI 确定性计算。
+ */
+function parseHabit(v: unknown): HabitCardView | null {
+  if (!isObj(v)) return null
+  const name = reqText(v.name, 40)
+  const note = optText(v.note, 120)
+  if (!name || note === null) return null
+  if (!Array.isArray(v.days) || v.days.length === 0 || v.days.length > MAX_HABIT_DAYS) return null
+  const today = new Date()
+  const days: HabitCardView["days"] = []
+  for (const item of v.days) {
+    if (!isObj(item)) return null
+    const date = reqText(item.date, 10)
+    if (!date || !isBool(item.done)) return null
+    const at = parseCalendarDay(date)
+    if (!at) return null
+    const dayEnd = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1)
+    if (at.getTime() >= dayEnd.getTime()) return null
+    days.push({ date, done: item.done })
+  }
+  return { name, days, note }
+}
+
+/** 代码片段卡：标题与代码必填；代码超长整卡拒绝（生成型内容）。 */
+function parseSnippet(v: unknown): SnippetCardView | null {
+  if (!isObj(v)) return null
+  const title = reqText(v.title, 60)
+  const lang = optText(v.lang, 20)
+  const note = optText(v.note, 160)
+  const code = reqText(v.code, MAX_SNIPPET_CODE)
+  if (!title || !code || lang === null || note === null) return null
+  return { title, lang, code, note }
+}
+
+/** 会议纪要卡：要点必填 1–12 条；出席人 / 行动项 / 时间 / 备注可选（生成型内容）。 */
+function parseMeetingCard(v: unknown): MeetingCardView | null {
+  if (!isObj(v)) return null
+  const title = reqText(v.title, 40)
+  const date = optText(v.date, 20)
+  const note = optText(v.note, 120)
+  if (!title || date === null || note === null) return null
+  let attendees: string[] | undefined
+  if (v.attendees !== undefined) {
+    if (!Array.isArray(v.attendees) || v.attendees.length > MAX_MEETING_ATTENDEES) return null
+    attendees = []
+    for (const person of v.attendees) {
+      const name = reqText(person, 20)
+      if (!name) return null
+      attendees.push(name)
+    }
+  }
+  if (!Array.isArray(v.points) || v.points.length === 0 || v.points.length > MAX_MEETING_POINTS) {
+    return null
+  }
+  const points: string[] = []
+  for (const point of v.points) {
+    const line = reqText(point, 120)
+    if (!line) return null
+    points.push(line)
+  }
+  let actions: MeetingCardView["actions"]
+  if (v.actions !== undefined) {
+    if (!Array.isArray(v.actions) || v.actions.length > MAX_MEETING_ACTIONS) return null
+    actions = []
+    for (const item of v.actions) {
+      if (!isObj(item)) return null
+      const text = reqText(item.text, 80)
+      const owner = optText(item.owner, 20)
+      const due = optText(item.due, 20)
+      if (!text || owner === null || due === null) return null
+      actions.push({ text, owner, due })
+    }
+  }
+  return { title, date, attendees, points, actions, note }
+}
+
+/**
+ * 分账卡：账目必须来自用户原话（同待办的真实来源约束）。参与人名字不许重复
+ * （重名让「谁付的」歧义，整卡拒绝）；payer 必须在 people 里；
+ * **分摊与转账不进围栏**——由 UI 按账目确定性计算，模型不写「谁给谁多少」。
+ */
+function parseSplit(v: unknown): SplitCardView | null {
+  if (!isObj(v)) return null
+  const title = reqText(v.title, 40)
+  const currency = optText(v.currency, 4)
+  if (!title || currency === null) return null
+  if (!Array.isArray(v.people) || v.people.length < 2 || v.people.length > MAX_SPLIT_PEOPLE) {
+    return null
+  }
+  const people: string[] = []
+  for (const person of v.people) {
+    const name = reqText(person, 12)
+    if (!name || people.includes(name)) return null
+    people.push(name)
+  }
+  if (!Array.isArray(v.expenses) || v.expenses.length === 0 || v.expenses.length > MAX_SPLIT_EXPENSES) {
+    return null
+  }
+  const expenses: SplitCardView["expenses"] = []
+  for (const item of v.expenses) {
+    if (!isObj(item)) return null
+    const payer = reqText(item.payer, 12)
+    const note = optText(item.note, 40)
+    if (!payer || !people.includes(payer) || note === null) return null
+    if (!isNum(item.amount) || item.amount <= 0 || item.amount > MAX_SPLIT_AMOUNT) return null
+    expenses.push({ payer, amount: item.amount, note })
+  }
+  return { title, currency, people, expenses }
+}
+
 function parseCardValue(lang: string, value: unknown): CardView | null {
   switch (lang) {
     case "map": {
@@ -915,6 +1080,26 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     case "palette": {
       const data = parsePalette(value)
       return data ? { type: "palette", data } : null
+    }
+    case "timeline": {
+      const data = parseTimeline(value)
+      return data ? { type: "timeline", data } : null
+    }
+    case "habit": {
+      const data = parseHabit(value)
+      return data ? { type: "habit", data } : null
+    }
+    case "snippet": {
+      const data = parseSnippet(value)
+      return data ? { type: "snippet", data } : null
+    }
+    case "meeting": {
+      const data = parseMeetingCard(value)
+      return data ? { type: "meeting", data } : null
+    }
+    case "split": {
+      const data = parseSplit(value)
+      return data ? { type: "split", data } : null
     }
     default:
       return null

@@ -175,6 +175,8 @@ if (usedFlag) {
 				if ([".nsh", ".mimosa", "node_modules", "target"].includes(entry.name)) continue;
 				out.push(...(await sources(path)));
 			} else if (/\.(ts|tsx)$/.test(entry.name) && path !== usedOut) {
+				// 生成物本身（全量表）别扫：里面的键会以字符串形式命中所有图标名。
+				if (entry.name === "icons-data.ts") continue;
 				out.push(path);
 			}
 		}

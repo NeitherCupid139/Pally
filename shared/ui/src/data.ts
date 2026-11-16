@@ -10,6 +10,10 @@ import type { HeartRange } from "../../components/src/kit/kit-heart"
 import type { ParcelEvent } from "../../components/src/kit/kit-parcel"
 import type { CartItem } from "../../components/src/kit/kit-cart"
 import type { TodoItem } from "../../components/src/kit/kit-todo"
+import type { TimelineStep } from "../../components/src/kit/kit-timeline"
+import type { HabitDay } from "../../components/src/kit/kit-habit"
+import type { MeetingAction } from "../../components/src/kit/kit-meeting"
+import type { SplitExpense } from "../../components/src/kit/kit-split"
 import { FACE_IDS, type FaceId } from "../../components/src/kit/grok-face-portraits"
 import { GROK_FACE_IDS } from "../../components/src/kit/grok-face-data"
 export type { FaceId } from "../../components/src/kit/grok-face-portraits"
@@ -318,11 +322,68 @@ export interface TripCardView {
 
 /** 配色卡（```palette 围栏；生成型内容，hex 由解析层校验 6 位格式）。 */
 export interface PaletteCardView {
-  name: string
-  /** 主题定位（「深色」「暖调」）。 */
-  theme?: string
-  /** 3–8 个色板：hex + 名称 + 用途。 */
-  colors: { hex: string; name?: string; usage?: string }[]
+	name: string
+	/** 主题定位（「深色」「暖调」）。 */
+	theme?: string
+	/** 3–8 个色板：hex + 名称 + 用途。 */
+	colors: { hex: string; name?: string; usage?: string }[]
+}
+
+/** 时间线卡（```timeline 围栏；生成型内容——节点编排就是模型自己的回答）。 */
+export interface TimelineCardView {
+	title: string
+	/** 节点按时间顺序，2–12 个。 */
+	items: TimelineStep[]
+	/** 脚注备注（编排口径等）。 */
+	note?: string
+}
+
+/** 习惯打卡卡（```habit 围栏；打卡记录必须来自用户原话或工具结果，
+ *  连续天数由 UI 确定性计算，模型不写 streak）。 */
+export interface HabitCardView {
+	name: string
+	/** 最近的打卡记录，1–14 天，date 是真实日历日且不许是未来。 */
+	days: HabitDay[]
+	/** 脚注备注（记录来源等）。 */
+	note?: string
+}
+
+/** 代码片段卡（```snippet 围栏；代码就是模型自己的回答，生成型内容）。 */
+export interface SnippetCardView {
+	title: string
+	/** 语言名（「TypeScript」；缺省不显示角标）。 */
+	lang?: string
+	/** 代码原样（含换行）。 */
+	code: string
+	/** 脚注备注（用法提醒等）。 */
+	note?: string
+}
+
+/** 会议纪要卡（```meeting 围栏；生成型内容——纪要就是模型自己的整理）。 */
+export interface MeetingCardView {
+	title: string
+	/** 会议时间（「11-17 14:00」；缺省不显示）。 */
+	date?: string
+	/** 出席人名单（缺省不显示）。 */
+	attendees?: string[]
+	/** 要点（结论 / 决定），1–12 条。 */
+	points: string[]
+	/** 行动项（0–10 条）。 */
+	actions?: MeetingAction[]
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 分账卡（```split 围栏；账目必须来自用户原话，分摊与转账由 UI 确定性计算，
+ *  模型只给原始账目、不写结论）。 */
+export interface SplitCardView {
+	title: string
+	/** 货币符号 / 代码（「¥」「CNY」；缺省不显示）。 */
+	currency?: string
+	/** 参与人，2–12 人，名字不重复。 */
+	people: string[]
+	/** 账目，1–20 笔，payer 必须在 people 里。 */
+	expenses: SplitExpense[]
 }
 
 /** 任务结果里的富卡片（每种卡的数据都已校验，直接交给首方组件渲染）。 */
@@ -354,6 +415,11 @@ export type CardView =
   | { type: "compare"; data: CompareCardView }
   | { type: "trip"; data: TripCardView }
   | { type: "palette"; data: PaletteCardView }
+  | { type: "timeline"; data: TimelineCardView }
+  | { type: "habit"; data: HabitCardView }
+  | { type: "snippet"; data: SnippetCardView }
+  | { type: "meeting"; data: MeetingCardView }
+  | { type: "split"; data: SplitCardView }
   | { type: "mermaid"; data: MermaidCardView }
 
 type MessageBody = {

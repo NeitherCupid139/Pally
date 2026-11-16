@@ -46,6 +46,12 @@ import { WordCard } from "../../../components/src/kit/kit-word"
 import { CompareCard } from "../../../components/src/kit/kit-compare"
 import { TripCard } from "../../../components/src/kit/kit-trip"
 import { PaletteCard } from "../../../components/src/kit/kit-palette"
+import { TimelineCard } from "../../../components/src/kit/kit-timeline"
+import { HabitCard } from "../../../components/src/kit/kit-habit"
+import { SnippetCard } from "../../../components/src/kit/kit-snippet"
+import { MeetingCard } from "../../../components/src/kit/kit-meeting"
+import { SplitCard } from "../../../components/src/kit/kit-split"
+import { cardToText, weatherToText } from "../card-text"
 import { Icons } from "../../../components/src/Icons"
 import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK, enterMotion, loopValue } from "../../../components/src/kit/motion"
 import { MessageSticker, StickerAddButton, type StickerPick } from "./MessageSticker"
@@ -585,8 +591,8 @@ function WeatherMessage(props: { m: () => Extract<Message, { kind: "weather" }> 
 
 /** 富卡片 —— 任务结果里的 ```map / stock / event / calendar / boarding /
  *  receipt / heart / focus / parcel / cart / todo / countdown / translate /
- *  recipe / music / fx / word / compare / trip / palette 围栏；数据已在
- *  `card-directive` 严格校验。 */
+ *  recipe / music / fx / word / compare / trip / palette / timeline / habit /
+ *  snippet / meeting / split 围栏；数据已在 `card-directive` 严格校验。 */
 function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
   const c = props.m().card
   const shell = { alignSelf: "flex-start", maxWidth: "100%" } as const
@@ -786,6 +792,48 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
           <PaletteCard name={c.data.name} theme={c.data.theme} colors={c.data.colors} />
         </View>
       )
+    case "timeline":
+      return (
+        <View style={shell}>
+          <TimelineCard title={c.data.title} items={c.data.items} note={c.data.note} />
+        </View>
+      )
+    case "habit":
+      return (
+        <View style={shell}>
+          <HabitCard name={c.data.name} days={c.data.days} note={c.data.note} />
+        </View>
+      )
+    case "snippet":
+      return (
+        <View style={shell}>
+          <SnippetCard title={c.data.title} lang={c.data.lang} code={c.data.code} note={c.data.note} />
+        </View>
+      )
+    case "meeting":
+      return (
+        <View style={shell}>
+          <MeetingCard
+            title={c.data.title}
+            date={c.data.date}
+            attendees={c.data.attendees}
+            points={c.data.points}
+            actions={c.data.actions}
+            note={c.data.note}
+          />
+        </View>
+      )
+    case "split":
+      return (
+        <View style={shell}>
+          <SplitCard
+            title={c.data.title}
+            currency={c.data.currency}
+            people={c.data.people}
+            expenses={c.data.expenses}
+          />
+        </View>
+      )
     case "mail":
       // 占满一列（宽到 620 时卡片自己切列表 + 阅读双栏），不用套卡片的紧凑外壳。
       return (
@@ -827,6 +875,11 @@ const FOLLOW_UPS: Partial<Record<string, string[]>> = {
   compare: ["再加一个备选对比", "如果预算减半呢？"],
   trip: ["第二天下雨怎么调整？", "帮我算算大概花销"],
   palette: ["换成亮色版本", "给主色配一个对比色"],
+  timeline: ["第二项提前两天", "加一个验收节点"],
+  habit: ["这周哪几天没打卡？", "帮我算算这个月的完成率"],
+  snippet: ["加个 TypeScript 类型签名", "换成递归写法"],
+  meeting: ["把行动项整理成待办", "只保留结论部分"],
+  split: ["再加一笔 88 的奶茶", "改成三人均摊"],
   mermaid: ["改成时序图", "把这段图存成文件"],
 }
 
@@ -872,21 +925,44 @@ function FollowUpChips(props: {
   )
 }
 
-/** ready 态的卡片 / 天气消息渲染（任务详情也复用，不依赖 bot / actions）。 */
+/** ready 态的卡片 / 天气消息渲染（任务详情也复用，不依赖 bot / actions）。
+ *  悬停有操作扇（复制摘要，card-text 转写；同文本消息的交互对齐）；天气
+ *  loading / error 态没有可复制的真数据，不出扇。 */
 export function CardMessageView(props: {
   m: () => Extract<Message, { kind: "card" | "weather" }>
   /** 追问回填（会话页传入；任务详情页没有 Composer，缺省不渲染追问 chips）。 */
   compose?: (text: string) => void
 }): JSX.Element {
   const m = props.m
+  const copyText = () =>
+    m().kind === "weather"
+      ? weatherToText((m() as Extract<Message, { kind: "weather" }>).data!)
+      : cardToText((m() as Extract<Message, { kind: "card" }>).card)
+  const weatherReady = m().kind === "weather" && !!(m() as Extract<Message, { kind: "weather" }>).data
+  const copyAct = {
+    id: "copy",
+    label: "复制",
+    node: (close: () => void, setPinned?: (pinned: boolean) => void) => (
+      <FanCopy text={copyText} close={close} setPinned={setPinned} />
+    ),
+  }
   return m().kind === "weather" ? (
     <BotCardRow>
-      <WeatherMessage m={() => m() as Extract<Message, { kind: "weather" }>} />
+      <If when={weatherReady}>
+        <ActionFan corner="tr" cornerRadius={24} acts={[copyAct]}>
+          <WeatherMessage m={() => m() as Extract<Message, { kind: "weather" }>} />
+        </ActionFan>
+      </If>
+      <If when={!weatherReady}>
+        <WeatherMessage m={() => m() as Extract<Message, { kind: "weather" }>} />
+      </If>
       <FollowUpChips kind="weather" compose={props.compose} />
     </BotCardRow>
   ) : (
     <BotCardRow>
-      <CardMessage m={() => m() as Extract<Message, { kind: "card" }>} />
+      <ActionFan corner="tr" cornerRadius={24} acts={[copyAct]}>
+        <CardMessage m={() => m() as Extract<Message, { kind: "card" }>} />
+      </ActionFan>
       <FollowUpChips
         kind={(m() as Extract<Message, { kind: "card" }>).card.type}
         compose={props.compose}

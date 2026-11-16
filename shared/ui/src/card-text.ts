@@ -1,0 +1,169 @@
+// card-text.ts —— 卡片 → 纯文本的确定性转写。
+//
+// 唯一消费方是卡片消息悬停操作扇的「复制」：把已校验的卡片数据转成一段
+// 可粘贴的文本。纯函数、零业务逻辑；侧栏一行摘要（Sidebar.preview）语义
+// 不同，不共用这份转写。
+
+import type { CardView, WeatherView } from "./data"
+
+/** 金额显示：整数去尾巴、小数留 2 位、千分位。 */
+function money(n: number): string {
+  const fixed = Number.isInteger(n) ? `${n}` : n.toFixed(2)
+  const [int, dec] = fixed.split(".")
+  const grouped = int.replace(/\B(?=(\d{3})+(?!\d))/g, ",")
+  return dec ? `${grouped}.${dec}` : grouped
+}
+
+const checkbox = (done?: boolean) => (done ? "[x]" : "[ ]")
+
+/** 富卡片 → 纯文本（每种卡一种紧凑形态；字段缺失照实省略）。 */
+export function cardToText(card: CardView): string {
+  switch (card.type) {
+    case "map":
+      return card.data.title
+        ? `地图：${card.data.title}（${card.data.markers.map((m) => m.title).join("、")}）`
+        : `地图：${card.data.markers.map((m) => m.title).join("、")}`
+    case "stock":
+      return `${card.data.name}（${card.data.pair}）最新 ${money(card.data.price)}`
+    case "event":
+      return `活动：${card.data.title} · ${card.data.time} · ${card.data.place}`
+    case "calendar":
+      return card.data.days
+        .map(
+          (day) =>
+            `${day.dateLabel} ${day.meetings.map((mt) => `${mt.time} ${mt.title}`).join("；") || "无安排"}`,
+        )
+        .join("\n")
+    case "boarding":
+      return [
+        `航班 ${card.data.flight} ${card.data.date}`,
+        `${card.data.from.code} ${card.data.from.time} → ${card.data.to.code} ${card.data.to.time}`,
+        `座位 ${card.data.seat} · 登机口 ${card.data.gate} · 登机 ${card.data.board}`,
+      ].join("\n")
+    case "receipt":
+      return [
+        card.data.store,
+        ...card.data.items.map((item) => `${item.name}  ${money(item.price)}`),
+        ...card.data.tax.map((t) => `${t.label}  ${money(t.tax)}`),
+      ].join("\n")
+    case "mail":
+      return card.data.items
+        .map((item) => `${item.unread ? "●" : "○"} ${item.from}：${item.subject}（${item.time}）`)
+        .join("\n")
+    case "heart":
+      return `心率 ${card.data.bpm} bpm${card.data.mode === "active" ? "（活动）" : card.data.mode === "resting" ? "（静息）" : ""}`
+    case "focus":
+      return `专注 ${card.data.minutes} 分钟`
+    case "parcel":
+      return [
+        `快递 ${card.data.carrier} ${card.data.tracking} · ${card.data.status}`,
+        ...card.data.events.map((e) => `${e.time} ${e.text}${e.place ? `（${e.place}）` : ""}`),
+      ].join("\n")
+    case "cart":
+      return [
+        card.data.merchant ? `购物车 · ${card.data.merchant}` : "购物车",
+        ...card.data.items.map((item) => `${item.name} ×${item.qty}  ${money(item.price * item.qty)}`),
+        `合计 ${money(card.data.total)}`,
+      ].join("\n")
+    case "todo":
+      return [
+        card.data.title,
+        ...card.data.items.map((item) => `${checkbox(item.done)} ${item.text}${item.note ? `（${item.note}）` : ""}`),
+      ].join("\n")
+    case "countdown":
+      return `倒数日：${card.data.title} · ${card.data.date}`
+    case "translate":
+      return card.data.translated
+    case "recipe":
+      return [
+        card.data.name,
+        "",
+        "配料",
+        ...card.data.ingredients.map((line) => `- ${line}`),
+        "",
+        "步骤",
+        ...card.data.steps.map((line, i) => `${i + 1}. ${line}`),
+      ].join("\n")
+    case "music":
+      return `正在播放：${card.data.name} · ${card.data.artist}`
+    case "fx":
+      return `${money(card.data.amount)} ${card.data.from} = ${money(card.data.converted)} ${card.data.to}（1 ${card.data.from} = ${card.data.rate.toFixed(4)} ${card.data.to}${card.data.date ? `，${card.data.date}` : ""}）`
+    case "word":
+      return [
+        `${card.data.word}${card.data.phonetic ? ` ${card.data.phonetic}` : ""}`,
+        ...card.data.meanings.map((m) => `${m.pos ? `${m.pos} ` : ""}${m.def}`),
+        ...(card.data.examples ?? []).map((e) => `- ${e.text}${e.translated ? `\n  ${e.translated}` : ""}`),
+      ].join("\n")
+    case "compare":
+      return [
+        `对比：${card.data.title}`,
+        ...card.data.options.map(
+          (option) =>
+            `${option.name}${option.score !== undefined ? `（${option.score}）` : ""}\n  优：${option.pros.join("、") || "—"}\n  缺：${option.cons.join("、") || "—"}`,
+        ),
+        ...(card.data.verdict ? [`结论：${card.data.verdict}`] : []),
+      ].join("\n")
+    case "trip":
+      return [
+        `行程：${card.data.title}`,
+        ...card.data.days.map((day) =>
+          [
+            `${day.label}${day.title ? ` ${day.title}` : ""}`,
+            ...day.items.map((item) => `  ${item.time ? `${item.time} ` : ""}${item.name}${item.place ? `（${item.place}）` : ""}`),
+          ].join("\n"),
+        ),
+        ...(card.data.tips ?? []).map((tip) => `贴士：${tip}`),
+      ].join("\n")
+    case "palette":
+      return card.data.colors.map((c) => `${c.hex}${c.name ? ` ${c.name}` : ""}${c.usage ? `（${c.usage}）` : ""}`).join("\n")
+    case "timeline":
+      return [
+        card.data.title,
+        ...card.data.items.map(
+          (step) => `${checkbox(step.done)} ${step.date} ${step.label}${step.desc ? ` — ${step.desc}` : ""}`,
+        ),
+      ].join("\n")
+    case "habit":
+      return [
+        `打卡：${card.data.name}`,
+        ...card.data.days.map((day) => `${checkbox(day.done)} ${day.date}`),
+      ].join("\n")
+    case "snippet":
+      return [
+        `${card.data.title}${card.data.lang ? `（${card.data.lang}）` : ""}`,
+        "",
+        card.data.code,
+      ].join("\n")
+    case "meeting":
+      return [
+        `纪要：${card.data.title}${card.data.date ? `（${card.data.date}）` : ""}`,
+        ...(card.data.attendees?.length ? [`出席：${card.data.attendees.join("、")}`] : []),
+        "",
+        ...card.data.points.map((point) => `- ${point}`),
+        ...(card.data.actions?.length
+          ? ["", ...card.data.actions.map((a) => `待办：${a.text}${a.owner ? `（${[a.owner, a.due].filter(Boolean).join("，")}）` : ""}`)]
+          : []),
+      ].join("\n")
+    case "split": {
+      const cur = card.data.currency ?? ""
+      return [
+        `分账：${card.data.title}`,
+        ...card.data.expenses.map((e) => `- ${e.payer} 付 ${cur}${money(e.amount)}${e.note ? `（${e.note}）` : ""}`),
+      ].join("\n")
+    }
+    case "mermaid":
+      return card.data.code
+  }
+}
+
+/** 天气卡 → 纯文本（实况 + 每天一行）。 */
+export function weatherToText(view: WeatherView): string {
+  const current = view.current
+  return [
+    `天气：${view.place} · ${view.source}`,
+    current.temp !== null ? `实况 ${Math.round(current.temp)}°${current.feels_like !== null ? `（体感 ${Math.round(current.feels_like)}°）` : ""} · ${current.text}` : current.text,
+    ...view.days.map(
+      (day) => `${day.tab} ${day.cond} ${Math.round(day.lo)}°~${Math.round(day.hi)}°`,
+    ),
+  ].filter((line) => line !== "").join("\n")
+}

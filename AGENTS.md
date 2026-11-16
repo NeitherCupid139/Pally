@@ -89,7 +89,7 @@ cd apps/mobile && xcodegen generate && xcodebuild test -project Pally.xcodeproj 
 **测试计数**（2026-11-15 实测）：
 `apps/cli` **235** 项 = 207 项 `#[cfg(test)]` 单测 + 28 项集成与契约测试（`e2e_task` 5 / `contract_api` 19 / `contract_snapshot` 2 / `device_credentials` 2）。
 `apps/desktop` **33** 项——沙箱限额分档、签名包离线吊销、桥快照映射、Relay 回退 URL、宿主外链 scheme 白名单、通知差分与 `preview.rs` 路径/URL 闸门。
-`shared/ui` **26** 项 headless（`nsh test tests/ui.test.tsx`）——引导与助理创建、首页/工作台、连接器、当前 bot 的任务状态、天气/邮件/快递/购物车/待办/倒数日/翻译/食谱/音乐/汇率/单词/对比/行程/配色/Mermaid 围栏解析、卡片一览页、侧栏设置与设备连接入口。OpenUI 场景已随 ADR-0018 删除。
+`shared/ui` **28** 项 headless（`nsh test tests/ui.test.tsx`）——引导与助理创建、首页/工作台、连接器、当前 bot 的任务状态、天气/邮件/快递/购物车/待办/倒数日/翻译/食谱/音乐/汇率/单词/对比/行程/配色/时间线/打卡/代码/纪要/分账/Mermaid 围栏解析、分账结算与复制文本转写、卡片一览页与分类筛选、侧栏设置与设备连接入口。OpenUI 场景已随 ADR-0018 删除。
 iOS **13** 项 XCUITest（`apps/mobile/PallyUITests`，其中 `LiveApprovalTests` / `LiveChatTests` / `LiveTaskDetailTests` 需运行中的 `pally serve` 与设备凭据，探测不到 `/v1/health` 即 `XCTSkip`）——本轮**未新增**（产物预览的宿主行为暂留人工验收）。
 
 自动化只覆盖逻辑层；视觉、窗口观感、真机能力仍靠人工（`docs/ACCEPTANCE-RUNBOOK.md`）。改动的验证主线仍是上面的静态检查 + 纯终端实测（`--offline`），策略与门禁见 [`docs/TESTING.md`](docs/TESTING.md)。

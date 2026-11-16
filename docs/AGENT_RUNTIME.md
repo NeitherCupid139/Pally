@@ -334,10 +334,10 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 `weather.read` 规则与 `GET /v1/weather` 都不再有；补全只是任务结果的后处理，不新增工具、端点或桥命令。
 
 **其余富卡片**（ADR-0022）：模型在正文末尾附 `map` / `stock` / `event` / `calendar` / `boarding` /
-`receipt` / `mail` / `heart` / `focus` / `parcel` / `cart` / `todo` / `countdown` / `translate` / `recipe` / `music` / `fx` / `word` / `compare` / `trip` / `palette` 围栏。地图、股市与汇率仍是「请求形状」——`map` 只写地点清单、`stock` 只写标的、`fx` 只写货币对与金额,
+`receipt` / `mail` / `heart` / `focus` / `parcel` / `cart` / `todo` / `countdown` / `translate` / `recipe` / `music` / `fx` / `word` / `compare` / `trip` / `palette` / `timeline` / `habit` / `snippet` / `meeting` / `split` 围栏。地图、股市与汇率仍是「请求形状」——`map` 只写地点清单、`stock` 只写标的、`fx` 只写货币对与金额,
 由 CLI 在结果落库前确定性取数补全（`map.rs` 走 OSM Nominatim 地理编码，`stock.rs` 走 Yahoo Finance
 chart，`fx.rs` 走 Frankfurter 的欧洲央行参考汇率）；取不到换成如实说明。邮件 / 日程 / 活动 / 登机牌 / 小票 / 心率 / 快递 / 购物车 / 待办 / 倒数日 / 正在播放没有公共数据源，**数据必须来自工具 /
-连接器或用户原话**；邮件卡的 `items[]` 只放 `mail_list` / `mail_read` 的真实结果，专注卡只带分钟数，快递卡的物流更新按最新在前，购物车的条目与 `total` 只认真实金额，待办卡的条目只放 `reminders_list` 的结果或用户原话，倒数日卡的 `date` 只来自用户原话且必须是真实日历日（剩余天数由 UI 确定性计算，模型不写），正在播放卡只读 `music_now_playing` 的快照。翻译 / 食谱 / 单词 / 对比 / 行程 / 配色卡是**生成型内容**（译文就是模型的回答、食谱来自模型知识，同 Mermaid 先例），可以直接出卡；配色卡的 hex 必须是 6 位 `#RRGGBB`（UI 上点色块复制）。模型若已产出完整视图（例如经高德 / 百度 / 搜索 MCP），原样保留。
+连接器或用户原话**；邮件卡的 `items[]` 只放 `mail_list` / `mail_read` 的真实结果，专注卡只带分钟数，快递卡的物流更新按最新在前，购物车的条目与 `total` 只认真实金额，待办卡的条目只放 `reminders_list` 的结果或用户原话，倒数日卡的 `date` 只来自用户原话且必须是真实日历日（剩余天数由 UI 确定性计算，模型不写），正在播放卡只读 `music_now_playing` 的快照，打卡卡（`habit`）的 `days[]` 只来自用户原话 / 工具结果且 date 是已过去的真实日历日（连续天数由 UI 确定性计算），分账卡（`split`）的 `people` / `expenses[]` 只来自用户原话且 payer 必须在名单里（人均与「谁给谁多少」由 UI 按账目确定性结算，模型只给原始账目）。翻译 / 食谱 / 单词 / 对比 / 行程 / 配色 / 时间线 / 代码片段 / 会议纪要卡是**生成型内容**（译文就是模型的回答、食谱来自模型知识，同 Mermaid 先例），可以直接出卡；配色卡的 hex 必须是 6 位 `#RRGGBB`（UI 上点色块复制），代码片段卡的 `code` 超长会被整卡拒绝。模型若已产出完整视图（例如经高德 / 百度 / 搜索 MCP），原样保留。
 
 **渲染侧**（`shared/ui`）：
 
@@ -350,13 +350,18 @@ chart，`fx.rs` 走 Frankfurter 的欧洲央行参考汇率）；取不到换成
 - 渲染全部用首方套件组件（`shared/components/src/kit/`）：`WeatherCard` / `MapView` / `StockCard` /
   `EventCard` / `CalendarDayCard` / `BoardingPass` / `JapaneseReceipt` / `MailCard` / `HeartRateCard` /
   `FocusTimeCard` / `ParcelCard` / `CartCard` / `TodoCard` / `CountdownCard` / `TranslateCard` /
-  `RecipeCard` / `MusicCard` / `FxCard` / `WordCard` / `CompareCard` / `TripCard` / `PaletteCard`；
-  组件只渲染、不取数（倒数日的剩余天数是唯一例外：按本地时区从目标日确定性推算）。
+  `RecipeCard` / `MusicCard` / `FxCard` / `WordCard` / `CompareCard` / `TripCard` / `PaletteCard` /
+  `TimelineCard` / `HabitCard` / `SnippetCard` / `MeetingCard` / `SplitCard`；
+  组件只渲染、不取数（派生数值的例外：倒数日的剩余天数、打卡卡的连续天数、分账卡的人均与转账，
+  都按本地口径在渲染时确定性推算）。
   地图瓦片由 UI 直接向 `tile.openstreetmap.org` 取（宿主 `nsh.json` 已放行），
   其余卡片数据都经任务结果流动。
+- 卡片消息悬停有**操作扇**（单颗「复制」，`card-text.ts` 把已校验数据转成纯文本；与文本消息的
+  扇交互对齐）；天气 loading / error 态没有真数据，不出扇。
 - 会话页的卡片下方挂**快捷追问 chips**（每卡型 2–3 条预设文案，点按回填输入框，不自动发送）；
   任务详情页没有 Composer，不渲染（`Messages.tsx` 的 `FOLLOW_UPS` / `Actions.compose`）。
-- 右侧工作面板有**卡片一览页**（`CardsGallery.tsx`，底部「卡片」入口）：全部卡型的展示样例 +
+- 右侧工作面板有**卡片一览页**（`CardsGallery.tsx`，底部「卡片」入口）：顶部分类筛选条
+  （全部 / 本机取数 / 工具与连接器 / 助理生成，只过滤本页展示）+ 全部卡型的展示样例 +
   「问一问」chips——点按把示例问题交给当前助理（App 关面板并发送），页面本身零业务逻辑，
   样例数据不代表任何真实任务。
 - 首页没有天气小部件（C-70）。

@@ -3,8 +3,9 @@
 // 这里的数据是**页面自己的展示样例**（与 `card-directive` 校验过的形状一致），
 // 不代表任何真实任务；点「问一问」把示例问题回填给当前助理（走 onAsk，App
 // 负责关闭面板并发送），页面本身零业务逻辑。真卡的渲染在 Messages.tsx。
+// 顶部的分类筛选条只过滤本页展示，不影响任何数据。
 
-import { Text, View, type JSX, type ViewStyle } from "nsh"
+import { signal, Text, View, type JSX, type ViewStyle } from "nsh"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { WeatherCard, type WeatherDay } from "../../../components/src/kit/kit-weather"
 import { FxCard } from "../../../components/src/kit/kit-fx"
@@ -12,6 +13,11 @@ import { WordCard } from "../../../components/src/kit/kit-word"
 import { CompareCard } from "../../../components/src/kit/kit-compare"
 import { TripCard } from "../../../components/src/kit/kit-trip"
 import { PaletteCard } from "../../../components/src/kit/kit-palette"
+import { TimelineCard } from "../../../components/src/kit/kit-timeline"
+import { HabitCard } from "../../../components/src/kit/kit-habit"
+import { SnippetCard } from "../../../components/src/kit/kit-snippet"
+import { MeetingCard } from "../../../components/src/kit/kit-meeting"
+import { SplitCard } from "../../../components/src/kit/kit-split"
 import { MapView } from "../../../components/src/kit/kit-map"
 import { MermaidDiagram } from "../../../components/src/kit/kit-diagram"
 import { StockCard, type StockPeriod } from "../../../components/src/kit/kit-stock"
@@ -140,10 +146,21 @@ const DEMO_CALENDAR: CalendarDay[] = [
 
 /* ------------------------------------------------------------ 页面 */
 
+/** 分类筛选档：只过滤本页展示，不碰任何数据。 */
+type GalleryFilter = "all" | "local" | "tools" | "gen"
+
+const FILTERS: { id: GalleryFilter; label: string }[] = [
+  { id: "all", label: "全部" },
+  { id: "local", label: "本机取数" },
+  { id: "tools", label: "工具与连接器" },
+  { id: "gen", label: "助理生成" },
+]
+
 /** 卡片一览：全部卡片围栏的实样。数据是页面自己的展示样例；「问一问」经
  *  onAsk 交给当前助理，不在页面里做任何执行。 */
 export default function CardsPage(props: CardsGalleryProps) {
   const ask = props.onAsk
+  const filter = signal<GalleryFilter>("all")
   return (
     <ScrollShadow
       style={{ flex: 1, minHeight: 0 }}
@@ -160,22 +177,53 @@ export default function CardsPage(props: CardsGalleryProps) {
         </Text>
       </View>
 
-      <Section title="本机取数的卡" note="数值由本机联网或工具补全，模型不编数">
-        <CardSample label="天气" note="真实预报" asks={["上海这周天气怎么样？"]} onAsk={ask}>
-          <WeatherCard place="上海" days={DEMO_DAYS} />
-        </CardSample>
-        <CardSample label="汇率" note="欧洲央行参考汇率" asks={["100 美元换人民币是多少？"]} onAsk={ask}>
-          <FxCard from="USD" to="CNY" amount={100} converted={723.1} rate={7.231} date="2026-11-13" />
-        </CardSample>
-        <CardSample label="地图" note="坐标由本机补全" asks={["帮我排一条上海半日游路线"]} onAsk={ask}>
-          <MapView markers={DEMO_MAP_MARKERS} center={{ lat: 31.2335, lon: 121.49 }} zoom={13} showRoute title="半日路线" />
-        </CardSample>
-        <CardSample label="股市" note="行情由本机补全" asks={["看看贵州茅台今天的行情"]} onAsk={ask}>
-          <StockCard name="贵州茅台" pair="600519.SH / CNY" price={1512} periods={DEMO_PERIODS} initial="1D" />
-        </CardSample>
-      </Section>
+      {/* 分类筛选：卡样多了以后用类别直达，不用长滚 */}
+      <View role="group" accessibilityLabel="卡片分类" style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+        <Each of={FILTERS} key={(f) => f.id}>
+          {(f) => {
+            const active = filter() === f().id
+            return (
+              <View
+                role="button"
+                accessibilityLabel={`筛选：${f().label}`}
+                onPress={() => filter.set(f().id)}
+                style={{
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                  borderRadius: 999,
+                  backgroundColor: active ? "rgba(0,0,0,0.78)" : "rgba(0,0,0,0.045)",
+                }}
+                hoverStyle={{ backgroundColor: active ? "rgba(0,0,0,0.78)" : "rgba(0,0,0,0.08)" }}
+                activeStyle={{ transform: [{ scale: 0.97 }] }}
+              >
+                <Text style={{ fontSize: 12, lineHeight: 17, fontWeight: active ? "600" : "400", color: active ? "#fff" : "rgba(0,0,0,0.55)" }}>
+                  {f().label}
+                </Text>
+              </View>
+            )
+          }}
+        </Each>
+      </View>
 
-      <Section title="来自工具与连接器" note="条目必须来自真实工具结果或用户原话">
+      <If when={filter() === "all" || filter() === "local"}>
+        <Section title="本机取数的卡" note="数值由本机联网或工具补全，模型不编数">
+          <CardSample label="天气" note="真实预报" asks={["上海这周天气怎么样？"]} onAsk={ask}>
+            <WeatherCard place="上海" days={DEMO_DAYS} />
+          </CardSample>
+          <CardSample label="汇率" note="欧洲央行参考汇率" asks={["100 美元换人民币是多少？"]} onAsk={ask}>
+            <FxCard from="USD" to="CNY" amount={100} converted={723.1} rate={7.231} date="2026-11-13" />
+          </CardSample>
+          <CardSample label="地图" note="坐标由本机补全" asks={["帮我排一条上海半日游路线"]} onAsk={ask}>
+            <MapView markers={DEMO_MAP_MARKERS} center={{ lat: 31.2335, lon: 121.49 }} zoom={13} showRoute title="半日路线" />
+          </CardSample>
+          <CardSample label="股市" note="行情由本机补全" asks={["看看贵州茅台今天的行情"]} onAsk={ask}>
+            <StockCard name="贵州茅台" pair="600519.SH / CNY" price={1512} periods={DEMO_PERIODS} initial="1D" />
+          </CardSample>
+      </Section>
+      </If>
+
+      <If when={filter() === "all" || filter() === "tools"}>
+        <Section title="来自工具与连接器" note="条目必须来自真实工具结果或用户原话">
         <CardSample label="邮件" note="邮箱连接器取真实列表" asks={["看看未读邮件"]} onAsk={ask}>
           <MailCard
             title="收件箱"
@@ -277,9 +325,36 @@ export default function CardsPage(props: CardsGalleryProps) {
         <CardSample label="正在播放" note="来自本机播放器" asks={["现在放的是什么歌？"]} onAsk={ask}>
           <MusicCard name="夜曲" artist="周杰伦" album="11月的萧邦" state="playing" durationSec={214} positionSec={58} />
         </CardSample>
+        <CardSample label="习惯打卡" note="打卡记录来自用户原话" asks={["记录一下我这周早起打卡"]} onAsk={ask}>
+          <HabitCard
+            name="早起"
+            days={[
+              { date: "2026-11-11", done: true },
+              { date: "2026-11-12", done: true },
+              { date: "2026-11-13", done: false },
+              { date: "2026-11-14", done: true },
+              { date: "2026-11-15", done: true },
+              { date: "2026-11-16", done: true },
+            ]}
+            note="连续天数由界面按记录计算"
+          />
+        </CardSample>
+        <CardSample label="分账" note="账目来自用户原话 · 结算由界面算" asks={["我们仨聚餐我付了 300 小林付了 96，帮我分一下"]} onAsk={ask}>
+          <SplitCard
+            title="周末聚餐"
+            currency="¥"
+            people={["阿明", "小林", "我"]}
+            expenses={[
+              { payer: "阿明", amount: 300, note: "晚饭" },
+              { payer: "小林", amount: 96, note: "打车" },
+            ]}
+          />
+        </CardSample>
       </Section>
+      </If>
 
-      <Section title="助理生成的卡" note="内容就是助理的回答，同图表先例">
+      <If when={filter() === "all" || filter() === "gen"}>
+        <Section title="助理生成的卡" note="内容就是助理的回答，同图表先例">
         <CardSample label="翻译" note="原文 / 译文 / 语言方向" asks={["把这段话翻成英语"]} onAsk={ask}>
           <TranslateCard source="The quick brown fox jumps over the lazy dog." translated="敏捷的棕色狐狸跳过了懒惰的狗。" from="英语" to="中文" />
         </CardSample>
@@ -333,10 +408,42 @@ export default function CardsPage(props: CardsGalleryProps) {
             ]}
           />
         </CardSample>
+        <CardSample label="时间线" note="里程碑 / 计划节点" asks={["帮我排一个上线前的时间线"]} onAsk={ask}>
+          <TimelineCard
+            title="上线冲刺"
+            items={[
+              { date: "11-18", label: "功能冻结", desc: "只修 bug", done: true },
+              { date: "11-22", label: "灰度 20%", done: false },
+              { date: "11-25", label: "全量发布" },
+            ]}
+            note="done 只写已确认完成的节点"
+          />
+        </CardSample>
+        <CardSample label="代码片段" note="点「复制」拿走整段" asks={["给我一个防抖函数"]} onAsk={ask}>
+          <SnippetCard
+            title="防抖函数"
+            lang="TypeScript"
+            code={"function debounce(fn: () => void, ms: number) {\n  let t: number | undefined\n  return () => {\n    clearTimeout(t)\n    t = setTimeout(fn, ms)\n  }\n}"}
+            note="首次调用立即安排，连续触发只执行最后一次"
+          />
+        </CardSample>
+        <CardSample label="会议纪要" note="要点 + 行动项" asks={["把刚才的讨论整理成纪要"]} onAsk={ask}>
+          <MeetingCard
+            title="产品周会"
+            date="11-17 14:00"
+            attendees={["张三", "李四", "我"]}
+            points={["灰度比例提到 20%", "iOS 包本周提审"]}
+            actions={[
+              { text: "更新灰度配置", owner: "李四", due: "周三" },
+              { text: "补齐提审截图", owner: "张三", due: "周五" },
+            ]}
+          />
+        </CardSample>
         <CardSample label="图表" note="Mermaid 源码" asks={["画一个审批流程图"]} onAsk={ask}>
           <MermaidDiagram code={"flowchart LR\n  A[用户] --> B{要图吗}\n  B -- 要 --> C[输出 mermaid]"} height={200} title="图表" />
         </CardSample>
       </Section>
+      </If>
     </ScrollShadow>
   )
 }
