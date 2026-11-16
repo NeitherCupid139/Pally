@@ -34,7 +34,6 @@ import {
 } from "../bridge"
 import { parseCliTaskTitle } from "./Tasks"
 import { toolMeta } from "./trace-rows"
-import { Icons } from "../../../components/src/Icons"
 import { STATUS } from "../theme"
 import { FOCUS_RING, MOTION_FEEDBACK, loopValue } from "../../../components/src/kit/motion"
 import Avatar from "./Avatar"
@@ -149,11 +148,6 @@ export function replyAfterWork(
   return latest
 }
 
-/** composer 卡的嵌套圆角：内圆角 = 外圆角 − 内边距（28 − 8 = 20）——内块圆角
- *  小于这个值时，直角部分会从卡片圆角里鼓出来（2026-11-15 人工指示）。
- *  NSH 没有 calc()，按规则算成常量；卡内贴边填充块统一用它。 */
-const COMPOSER_INNER_R = 28 - 8
-
 function Composer(props: {
   bot: () => Bot
   enterToSend: () => boolean
@@ -221,131 +215,115 @@ function Composer(props: {
   )
 
   return (
-    <View
-      style={{
-        borderRadius: 28,
-        borderWidth: 1,
-        borderColor: "rgba(0,0,0,0.08)",
-        backgroundColor: "#fff",
-        padding: 8,
-        boxShadow:
-          "0 1px 2px rgba(0,0,0,.04), 0 12px 32px -14px rgba(0,0,0,.18)",
-      }}
-    >
-      {/* 编辑态提示（Kit Alert，2026-11-15 人工指示，与掉线提示同一套）：发送会
-          原地更新那条消息而不是新发一条；行尾 ✕ 退出编辑。 */}
+    /* 输入框上方的提示栈：与掉线提示同一套 Kit Alert，一律在卡片**外面**
+       （2026-11-15 人工指示：提示不挤在输入框里）。 */
+    <View style={{ alignSelf: "stretch", gap: 8 }}>
+      {/* 编辑态提示：发送会原地更新那条消息而不是新发一条；行尾 ✕ 退出编辑。 */}
       <If when={!!props.editing?.()}>
-        <View style={{ marginBottom: 8 }}>
-          <Alert
-            status="accent"
-            indicator="pencil"
-            title="正在编辑已发送的消息"
-            description="发送后原地更新，之后的回复会重新生成"
-            width="100%"
-            closable
-            onClose={() => props.onCancelEdit?.()}
-            styleOverrides={{ borderRadius: COMPOSER_INNER_R }}
-          />
-        </View>
+        <Alert
+          status="accent"
+          indicator="pencil"
+          title="正在编辑已发送的消息"
+          description="发送后原地更新，之后的回复会重新生成"
+          width="100%"
+          closable
+          onClose={() => props.onCancelEdit?.()}
+        />
       </If>
       {/* 一次性提示（语音转写未接入等真实状态）。 */}
       <If when={!!notice()}>
-        <View
-          style={{
-            marginBottom: 8,
-            flexDirection: "row",
-            alignItems: "center",
-            gap: 6,
-            borderRadius: COMPOSER_INNER_R,
-            backgroundColor: "#FEF3C7",
-            paddingHorizontal: 10,
-            paddingVertical: 6,
-          }}
-        >
-          <Icons name="info" size={13} color="#B45309" />
-          <Text style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: 16, color: "#8A4B08" }}>
-            {notice()}
-          </Text>
-        </View>
+        <Alert status="warning" title={notice()} width="100%" />
       </If>
       <View
         style={{
-          flexDirection: "row",
-          alignItems: text().includes("\n") ? "flex-end" : "center",
-          gap: 8,
+          borderRadius: 28,
+          borderWidth: 1,
+          borderColor: "rgba(0,0,0,0.08)",
+          backgroundColor: "#fff",
+          padding: 8,
+          boxShadow:
+            "0 1px 2px rgba(0,0,0,.04), 0 12px 32px -14px rgba(0,0,0,.18)",
         }}
       >
-        <View style={{ position: "relative" }}>
-          {/* 人工指示（2026-10-22）：Add 不显示文字，是纯图标圆按钮
-              （平台原生按钮没有「图标+文字胶囊」的等价物——
-              去掉文字两条路径才同形）。 */}
-          <View ref={(node) => anchor.set(node)}>
-            <StyledButton
-              label="添加"
-              icon="plus"
-              iconOnly
-              variant={3}
-              size="lg"
-              onPress={() => menu.update((m) => !m)}
-            />
-          </View>
-          <KitPopover
-            open={menu}
-            anchor={anchor}
-            width={224}
-            placement="top"
-            align="start"
-            onClose={() => menu.set(false)}
-          >
-            <MenuBody
-              items={[
-                { label: "连接应用", icon: "plug" },
-                { label: "定时运行", icon: "calendar" },
-              ]}
-              picked={() => ""}
-              onPick={(label) => pick(label === "连接应用" ? "app" : "schedule")}
-            />
-          </KitPopover>
-        </View>
-
-        {/* 文字的垂直居中由包壳 justifyContent: "center" 保证，不靠输入框内部空间。
-            包壳不再挂 onPress 拦截，让所有点击与光标交互原生直达 Input。 */}
-        <View style={{ flex: 1, minWidth: 0, minHeight: 40, justifyContent: "center" }}>
-            <Input
-              multiline
-              submitBehavior={props.enterToSend() ? "submit" : "newline"}
-              value={text()}
-              onChange={({ value }: { value: string }) => text.set(value)}
-              placeholder={`给 ${props.bot().name} 发消息`}
-              onSubmit={(e: { text: string }) => {
-                void e
-                send()
-              }}
-              style={{
-                width: "100%",
-                fontSize: 15.5,
-                lineHeight: 22,
-                textAlignVertical: "center",
-                placeholderColor: "rgba(0,0,0,0.35)",
-              }}
-            />
-        </View>
-
-        {/* 发送键：一颗按钮承载发送 / 停止任务 / 语音三态（C-33）。 */}
-        <StyledButton
-          label={() => SEND_LABEL[mode()]}
-          icon={() => SEND_ICON[mode()]}
-          iconOnly
-          size="lg"
-          onPress={() => {
-            const m = mode()
-            if (m === "send") send()
-            else if (m === "cancel") {
-              const t = props.runningTask?.()
-              if (t) props.onStopTask?.(t.taskId)
-            } else voiceUnavailable()
+        <View
+          style={{
+            flexDirection: "row",
+            alignItems: text().includes("\n") ? "flex-end" : "center",
+            gap: 8,
           }}
-        />
+        >
+          <View style={{ position: "relative" }}>
+            {/* 人工指示（2026-10-22）：Add 不显示文字，是纯图标圆按钮
+                （平台原生按钮没有「图标+文字胶囊」的等价物——
+                去掉文字两条路径才同形）。 */}
+            <View ref={(node) => anchor.set(node)}>
+              <StyledButton
+                label="添加"
+                icon="plus"
+                iconOnly
+                variant={3}
+                size="lg"
+                onPress={() => menu.update((m) => !m)}
+              />
+            </View>
+            <KitPopover
+              open={menu}
+              anchor={anchor}
+              width={224}
+              placement="top"
+              align="start"
+              onClose={() => menu.set(false)}
+            >
+              <MenuBody
+                items={[
+                  { label: "连接应用", icon: "plug" },
+                  { label: "定时运行", icon: "calendar" },
+                ]}
+                picked={() => ""}
+                onPick={(label) => pick(label === "连接应用" ? "app" : "schedule")}
+              />
+            </KitPopover>
+          </View>
+
+          {/* 文字的垂直居中由包壳 justifyContent: "center" 保证，不靠输入框内部空间。
+              包壳不再挂 onPress 拦截，让所有点击与光标交互原生直达 Input。 */}
+          <View style={{ flex: 1, minWidth: 0, minHeight: 40, justifyContent: "center" }}>
+              <Input
+                multiline
+                submitBehavior={props.enterToSend() ? "submit" : "newline"}
+                value={text()}
+                onChange={({ value }: { value: string }) => text.set(value)}
+                placeholder={`给 ${props.bot().name} 发消息`}
+                onSubmit={(e: { text: string }) => {
+                  void e
+                  send()
+                }}
+                style={{
+                  width: "100%",
+                  fontSize: 15.5,
+                  lineHeight: 22,
+                  textAlignVertical: "center",
+                  placeholderColor: "rgba(0,0,0,0.35)",
+                }}
+              />
+          </View>
+
+          {/* 发送键：一颗按钮承载发送 / 停止任务 / 语音三态（C-33）。 */}
+          <StyledButton
+            label={() => SEND_LABEL[mode()]}
+            icon={() => SEND_ICON[mode()]}
+            iconOnly
+            size="lg"
+            onPress={() => {
+              const m = mode()
+              if (m === "send") send()
+              else if (m === "cancel") {
+                const t = props.runningTask?.()
+                if (t) props.onStopTask?.(t.taskId)
+              } else voiceUnavailable()
+            }}
+          />
+        </View>
       </View>
     </View>
   )
