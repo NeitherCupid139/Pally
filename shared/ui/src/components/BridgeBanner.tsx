@@ -65,8 +65,8 @@ export default function BridgeBanner(props: {
   onDismiss: () => void
 }) {
   return (
-    <If when={props.visible() && bridgeStatus() !== "online"}>
-      <BannerBody connecting={() => bridgeStatus() === "none"} onDismiss={props.onDismiss} />
+    <If when={props.visible() && bridgeStatus() === "offline"}>
+      <BannerBody connecting={() => false} onDismiss={props.onDismiss} />
     </If>
   )
 }

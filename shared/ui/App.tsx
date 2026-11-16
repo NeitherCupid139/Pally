@@ -460,6 +460,19 @@ export function App(): JSX.Element {
     if (!replyingTurns.delete(token)) return
     syncChatReplying()
   }
+  /** started 回执丢失时 beginReplying 的 token 还停在 requestId（messageId 为空），
+   *  complete 帧按 streamId 删不到它，三点气泡会一直挂着。帧到齐后按 bot 兜底清。 */
+  const sweepUnstartedReplies = (botId: string) => {
+    let changed = false
+    for (const token of Array.from(replyingTurns.keys())) {
+      const turn = replyingTurns.get(token)
+      if (turn?.botId === botId && !turn.messageId) {
+        replyingTurns.delete(token)
+        changed = true
+      }
+    }
+    if (changed) syncChatReplying()
+  }
   /** 回执到了：token 从 requestId 换成 streamId，并补上落字的消息 id（一次同步，
    *  不经过「没有回合在跑」的中间态——那会让三点气泡重启入场动效）。 */
   const moveReplying = (from: string, to: string, messageId: string) => {
@@ -732,7 +745,10 @@ export function App(): JSX.Element {
           const text = frame.type === "text_delta" && !alreadyFinal ? `${currentMessage?.kind === "bot" ? currentMessage.text : ""}${frame.text ?? ""}` : currentMessage?.kind === "bot" ? currentMessage.text : ""
           upsertStreamMessage(frame.botId, frame.taskId, frame.sourceMessageId, text, frame.streamId, frame.type === "complete" || frame.type === "error")
           if (frame.type === "complete" || frame.type === "error") queuedMessages.update((items) => items.filter((item) => item.id !== binding.userMessageId))
-          if (frame.type === "complete" || frame.type === "error") endReplying(frame.streamId)
+          if (frame.type === "complete" || frame.type === "error") {
+            endReplying(frame.streamId)
+            sweepUnstartedReplies(frame.botId)
+          }
           if (frame.type === "error") push(frame.botId, { id: uid(), kind: "system", text: `回复失败：${frame.error?.message ?? "聊天流意外中断"}` })
           acknowledgeChatStreamFrame(frame)
         } catch (error) {
