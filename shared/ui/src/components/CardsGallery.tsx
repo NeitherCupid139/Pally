@@ -1,0 +1,342 @@
+// CardsGallery —— 工作面板「卡片一览」页：全部卡片围栏的实样 + 「问一问」。
+//
+// 这里的数据是**页面自己的展示样例**（与 `card-directive` 校验过的形状一致），
+// 不代表任何真实任务；点「问一问」把示例问题回填给当前助理（走 onAsk，App
+// 负责关闭面板并发送），页面本身零业务逻辑。真卡的渲染在 Messages.tsx。
+
+import { Text, View, type JSX, type ViewStyle } from "nsh"
+import { ScrollShadow } from "../../../components/src/kit/kit-controls"
+import { WeatherCard, type WeatherDay } from "../../../components/src/kit/kit-weather"
+import { FxCard } from "../../../components/src/kit/kit-fx"
+import { WordCard } from "../../../components/src/kit/kit-word"
+import { CompareCard } from "../../../components/src/kit/kit-compare"
+import { TripCard } from "../../../components/src/kit/kit-trip"
+import { PaletteCard } from "../../../components/src/kit/kit-palette"
+import { MapView } from "../../../components/src/kit/kit-map"
+import { MermaidDiagram } from "../../../components/src/kit/kit-diagram"
+import { StockCard, type StockPeriod } from "../../../components/src/kit/kit-stock"
+import { EventCard } from "../../../components/src/kit/kit-event"
+import { CalendarDayCard, type CalendarDay } from "../../../components/src/kit/kit-calendar-day"
+import { BoardingPass } from "../../../components/src/kit/kit-boarding"
+import { JapaneseReceipt } from "../../../components/src/kit/kit-receipt"
+import { MailCard, type MailItem } from "../../../components/src/kit/kit-mail"
+import { HeartRateCard } from "../../../components/src/kit/kit-heart"
+import { FocusTimeCard } from "../../../components/src/kit/kit-focus"
+import { ParcelCard } from "../../../components/src/kit/kit-parcel"
+import { CartCard } from "../../../components/src/kit/kit-cart"
+import { TodoCard } from "../../../components/src/kit/kit-todo"
+import { CountdownCard } from "../../../components/src/kit/kit-countdown"
+import { TranslateCard } from "../../../components/src/kit/kit-translate"
+import { RecipeCard } from "../../../components/src/kit/kit-recipe"
+import { MusicCard } from "../../../components/src/kit/kit-music"
+import { Icons } from "../../../components/src/Icons"
+import { PANEL } from "./SidePanelTabs"
+
+const SECTION_HEAD: ViewStyle = {
+  flexDirection: "row",
+  alignItems: "center",
+  gap: 6,
+  paddingTop: 8,
+}
+
+export interface CardsGalleryProps {
+  /** 「问一问」：把示例问题交给当前助理（App 负责关面板并发送）。缺省时只看不问。 */
+  onAsk?: (text: string) => void
+}
+
+/** 一条卡样：实样卡 + 一行「问一问」。 */
+function CardSample(props: {
+  label: string
+  note: string
+  asks: string[]
+  onAsk?: (text: string) => void
+  children: JSX.Element
+}) {
+  return (
+    <View style={{ gap: 8 }}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <Text style={{ fontSize: 12.5, fontWeight: "600", color: "rgba(0,0,0,0.7)" }}>
+          {props.label}
+        </Text>
+        <Text style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.45)", flexShrink: 1, minWidth: 0 }}>
+          {props.note}
+        </Text>
+      </View>
+      {props.children}
+      <View role="group" accessibilityLabel="问一问" style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, paddingTop: 2 }}>
+        <Each of={props.asks} key={(q) => q}>
+          {(q) => (
+            <View
+              role="button"
+              accessibilityLabel={`问一问：${q()}`}
+              onPress={() => props.onAsk?.(q())}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 5,
+                paddingHorizontal: 10,
+                paddingVertical: 5,
+                borderRadius: 999,
+                backgroundColor: "rgba(0,0,0,0.045)",
+              }}
+              hoverStyle={{ backgroundColor: "rgba(0,0,0,0.08)" }}
+              activeStyle={{ backgroundColor: "rgba(0,0,0,0.12)", transform: [{ scale: 0.97 }] }}
+            >
+              <Icons name="message-circle" size={11} color="rgba(0,0,0,0.45)" />
+              <Text style={{ fontSize: 12, lineHeight: 17, color: "rgba(0,0,0,0.55)" }}>{q()}</Text>
+            </View>
+          )}
+        </Each>
+      </View>
+    </View>
+  )
+}
+
+function Section(props: { title: string; note: string; children: JSX.Element[] }) {
+  return (
+    <View style={{ gap: 14 }}>
+      <View style={SECTION_HEAD}>
+        <Icons name={props.title.includes("生成") ? "sparkles" : "circle-dollar-sign"} size={13} color="rgba(0,0,0,0.5)" />
+        <Text style={{ fontSize: 12.5, fontWeight: "600", color: "rgba(0,0,0,0.6)" }}>{props.title}</Text>
+        <Text style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.4)", flexShrink: 1, minWidth: 0 }}>
+          {props.note}
+        </Text>
+      </View>
+      {props.children}
+    </View>
+  )
+}
+
+/* ------------------------------------------------------------ 样例数据 */
+
+const DEMO_DAYS: WeatherDay[] = [
+  { day: "星期一", tab: "周一", icon: "cloud", sky: "cloudy", cond: "多云", t: 14, hi: 16, lo: 11 },
+  { day: "星期二", tab: "周二", icon: "sun", sky: "clear", cond: "晴", t: 17, hi: 19, lo: 12 },
+  { day: "星期三", tab: "周三", icon: "rain", sky: "rain", cond: "小雨", t: 13, hi: 15, lo: 10 },
+]
+
+const DEMO_MAP_MARKERS = [
+  { id: "m1", title: "外滩", lat: 31.2402, lon: 121.4903, category: "sight", color: "#1C5FFB", note: "江景步道" },
+  { id: "m2", title: "豫园", lat: 31.2272, lon: 121.4921, category: "sight", color: "#E8833A", note: "城隍庙旁" },
+]
+
+const DEMO_CANDLES = Array.from({ length: 10 }, (_, i) => {
+  const o = 100 + i * 0.4
+  return { o, c: o + 0.6, h: o + 1.1, l: o - 0.5 }
+})
+const DEMO_PERIODS: StockPeriod[] = [
+  { key: "1D", label: "1日", caption: "过去一天", change: 0.012, candles: DEMO_CANDLES, labels: ["09:30", "11:00", "14:00", "15:00"] },
+]
+
+const DEMO_CALENDAR: CalendarDay[] = [
+  {
+    dow: "周一",
+    num: 10,
+    label: "星期一",
+    dateLabel: "11 月 10 日",
+    meetings: [{ title: "周会", time: "10:00 - 10:30", place: "会议室 A", color: "#1C5FFB" }],
+  },
+]
+
+/* ------------------------------------------------------------ 页面 */
+
+/** 卡片一览：全部卡片围栏的实样。数据是页面自己的展示样例；「问一问」经
+ *  onAsk 交给当前助理，不在页面里做任何执行。 */
+export default function CardsPage(props: CardsGalleryProps) {
+  const ask = props.onAsk
+  return (
+    <ScrollShadow
+      style={{ flex: 1, minHeight: 0 }}
+      edge={PANEL}
+      scrollbar={false}
+      contentStyle={{ paddingHorizontal: 16, paddingBottom: 26, gap: 14 }}
+    >
+      <View style={{ gap: 4, paddingTop: 2 }}>
+        <Text style={{ fontSize: 13.5, lineHeight: 19, fontWeight: "600", color: "#111" }}>
+          任务回复里的卡片
+        </Text>
+        <Text style={{ fontSize: 11.5, lineHeight: 17, color: "rgba(0,0,0,0.5)" }}>
+          助理回答会按内容自动带上这些卡。下面是实样，点「问一问」试试真卡。
+        </Text>
+      </View>
+
+      <Section title="本机取数的卡" note="数值由本机联网或工具补全，模型不编数">
+        <CardSample label="天气" note="真实预报" asks={["上海这周天气怎么样？"]} onAsk={ask}>
+          <WeatherCard place="上海" days={DEMO_DAYS} />
+        </CardSample>
+        <CardSample label="汇率" note="欧洲央行参考汇率" asks={["100 美元换人民币是多少？"]} onAsk={ask}>
+          <FxCard from="USD" to="CNY" amount={100} converted={723.1} rate={7.231} date="2026-11-13" />
+        </CardSample>
+        <CardSample label="地图" note="坐标由本机补全" asks={["帮我排一条上海半日游路线"]} onAsk={ask}>
+          <MapView markers={DEMO_MAP_MARKERS} center={{ lat: 31.2335, lon: 121.49 }} zoom={13} showRoute title="半日路线" />
+        </CardSample>
+        <CardSample label="股市" note="行情由本机补全" asks={["看看贵州茅台今天的行情"]} onAsk={ask}>
+          <StockCard name="贵州茅台" pair="600519.SH / CNY" price={1512} periods={DEMO_PERIODS} initial="1D" />
+        </CardSample>
+      </Section>
+
+      <Section title="来自工具与连接器" note="条目必须来自真实工具结果或用户原话">
+        <CardSample label="邮件" note="邮箱连接器取真实列表" asks={["看看未读邮件"]} onAsk={ask}>
+          <MailCard
+            title="收件箱"
+            width="100%"
+            items={() =>
+              [
+                {
+                  id: "demo-1",
+                  from: "张三",
+                  address: "zhang@example.com",
+                  initials: "张",
+                  color: "#1C5FFB",
+                  subject: "周会改到周四",
+                  preview: "（未读取正文）",
+                  time: "09:41",
+                  unread: true,
+                },
+              ] as MailItem[]
+            }
+          />
+        </CardSample>
+        <CardSample label="日程" note="日历连接器" asks={["下周有几天没会？"]} onAsk={ask}>
+          <CalendarDayCard days={DEMO_CALENDAR} defaultIndex={0} />
+        </CardSample>
+        <CardSample label="活动邀请" note="来自日历 / 邮件" asks={["那天还有什么安排？"]} onAsk={ask}>
+          <EventCard
+            day="周四"
+            date={14}
+            title="设计评审"
+            time="14:00 - 15:00"
+            place="市场街 210 号"
+            attendees={[{ initials: "MC", name: "Maya Chen", bg: "#D8E8F3", fg: "#222A54" }]}
+          />
+        </CardSample>
+        <CardSample label="待办" note="来自提醒事项" asks={["列一下今天的待办"]} onAsk={ask}>
+          <TodoCard
+            title="今天的待办"
+            items={[
+              { text: "回设计评审邮件", note: "周五前", done: false },
+              { text: "取快递", done: true },
+            ]}
+            footer="2 条来自提醒事项"
+          />
+        </CardSample>
+        <CardSample label="快递" note="物流轨迹来自承运商" asks={["我的快递到哪了？"]} onAsk={ask}>
+          <ParcelCard
+            carrier="顺丰速运"
+            tracking="SF1234567890"
+            status="运输中"
+            eta="明天 18:00 前"
+            from="杭州"
+            to="上海"
+            events={[
+              { time: "11 月 16 日 09:12", text: "快件已到达上海转运中心", place: "上海" },
+              { time: "11 月 15 日 21:40", text: "快件已从杭州发出", place: "杭州" },
+            ]}
+          />
+        </CardSample>
+        <CardSample label="倒数日" note="日期来自用户原话" asks={["考研还剩几天？"]} onAsk={ask}>
+          <CountdownCard title="考研" date="2026-12-20" time="08:30 开考" tag="考试" />
+        </CardSample>
+        <CardSample label="登机牌" note="来自机票邮件 / 用户原话" asks={["目的地天气怎么样？"]} onAsk={ask}>
+          <BoardingPass
+            testID="gallery-boarding"
+            data={{
+              flight: "TA 482",
+              date: "6月12日 周三",
+              from: { code: "SFO", city: "旧金山", time: "08:45" },
+              to: { code: "JFK", city: "纽约", time: "17:05" },
+              duration: "5h 20m",
+              gate: "B12",
+              seat: "14A",
+              board: "08:05",
+              zone: "2",
+              passenger: { name: "Maya Chen", initials: "MC" },
+              cabin: "经济舱",
+            }}
+          />
+        </CardSample>
+        <CardSample label="心率 / 专注" note="来自健康数据" asks={["再来一个 25 分钟专注"]} onAsk={ask}>
+          <View style={{ flexDirection: "row", gap: 10, flexWrap: "wrap" }}>
+            <HeartRateCard initialMode="resting" defaultBpm={72} />
+            <FocusTimeCard min={15} max={60} defaultValue={25} />
+          </View>
+        </CardSample>
+        <CardSample label="小票 / 购物车" note="来自记账与购物清单" asks={["这个月花了多少？"]} onAsk={ask}>
+          <View style={{ gap: 10 }}>
+            <CartCard
+              merchant="星巴克"
+              currency="¥"
+              items={[{ name: "燕麦拿铁", qty: 2, price: 32, note: "大杯 / 少冰" }]}
+              subtotal={64}
+              shipping={0}
+              discount={8}
+              total={56}
+            />
+          </View>
+        </CardSample>
+        <CardSample label="正在播放" note="来自本机播放器" asks={["现在放的是什么歌？"]} onAsk={ask}>
+          <MusicCard name="夜曲" artist="周杰伦" album="11月的萧邦" state="playing" durationSec={214} positionSec={58} />
+        </CardSample>
+      </Section>
+
+      <Section title="助理生成的卡" note="内容就是助理的回答，同图表先例">
+        <CardSample label="翻译" note="原文 / 译文 / 语言方向" asks={["把这段话翻成英语"]} onAsk={ask}>
+          <TranslateCard source="The quick brown fox jumps over the lazy dog." translated="敏捷的棕色狐狸跳过了懒惰的狗。" from="英语" to="中文" />
+        </CardSample>
+        <CardSample label="单词" note="释义 + 例句 + 记忆线索" asks={["serendipity 是什么意思？"]} onAsk={ask}>
+          <WordCard
+            word="serendipity"
+            phonetic="/ˌserənˈdɪpəti/"
+            lang="英语"
+            meanings={[{ pos: "n.", def: "意外发现珍宝的运气；机缘巧合" }]}
+            examples={[{ text: "Finding this café was pure serendipity.", translated: "找到这家咖啡馆纯属机缘巧合。" }]}
+            note="联想：serene（宁静）+ dip（浸入）→ 在宁静中撞见惊喜"
+          />
+        </CardSample>
+        <CardSample label="对比" note="优缺点 + 一句话结论" asks={["周末爬山还是海边，帮我对比一下"]} onAsk={ask}>
+          <CompareCard
+            title="周末去哪"
+            options={[
+              { name: "上山", tagline: "凉快", pros: ["看日出", "人少"], cons: ["要早起"], score: 8.5 },
+              { name: "下海", tagline: "玩水", pros: ["晒太阳"], cons: ["晒黑", "堵车"] },
+            ]}
+            verdict="想睡懒觉就下海，想看日出就上山"
+          />
+        </CardSample>
+        <CardSample label="行程" note="按天切换的安排 + 贴士" asks={["帮我排一个东京三日行程"]} onAsk={ask}>
+          <TripCard
+            title="东京三日"
+            meta={{ days: "3 天", budget: "人均 ¥8000" }}
+            days={[
+              { label: "D1", title: "经典打卡", items: [{ time: "09:00", name: "浅草寺", place: "台东区", note: "早去避开人流" }] },
+              { label: "D2", items: [{ name: "筑地市场" }] },
+            ]}
+            tips={["西瓜卡提前买"]}
+          />
+        </CardSample>
+        <CardSample label="食谱" note="配料 + 步骤" asks={["番茄炒蛋怎么做？"]} onAsk={ask}>
+          <RecipeCard
+            name="番茄炒蛋"
+            meta={{ time: "15 分钟", servings: "2 人份", difficulty: "简单" }}
+            ingredients={["番茄 2 个", "鸡蛋 3 个"]}
+            steps={["番茄切块，鸡蛋打散。", "热锅下油，先炒蛋盛出。", "下番茄炒软，回锅合炒调味。"]}
+          />
+        </CardSample>
+        <CardSample label="配色" note="点色块复制 hex" asks={["给一个深色主题配色"]} onAsk={ask}>
+          <PaletteCard
+            name="暗夜森林"
+            theme="深色"
+            colors={[
+              { hex: "#0B1E14", name: "深林黑", usage: "背景" },
+              { hex: "#7BC96F", name: "萤光", usage: "主色" },
+              { hex: "#E8F0E4", name: "晨雾", usage: "文字" },
+            ]}
+          />
+        </CardSample>
+        <CardSample label="图表" note="Mermaid 源码" asks={["画一个审批流程图"]} onAsk={ask}>
+          <MermaidDiagram code={"flowchart LR\n  A[用户] --> B{要图吗}\n  B -- 要 --> C[输出 mermaid]"} height={200} title="图表" />
+        </CardSample>
+      </Section>
+    </ScrollShadow>
+  )
+}

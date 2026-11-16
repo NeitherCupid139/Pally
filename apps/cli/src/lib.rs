@@ -53,6 +53,7 @@ pub mod engine;
 pub mod error;
 pub mod ext_import;
 pub mod federation;
+pub mod fx;
 pub mod im;
 pub mod ipc_client;
 pub mod location;

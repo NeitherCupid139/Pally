@@ -41,6 +41,11 @@ import { CountdownCard } from "../../../components/src/kit/kit-countdown"
 import { TranslateCard } from "../../../components/src/kit/kit-translate"
 import { RecipeCard } from "../../../components/src/kit/kit-recipe"
 import { MusicCard } from "../../../components/src/kit/kit-music"
+import { FxCard } from "../../../components/src/kit/kit-fx"
+import { WordCard } from "../../../components/src/kit/kit-word"
+import { CompareCard } from "../../../components/src/kit/kit-compare"
+import { TripCard } from "../../../components/src/kit/kit-trip"
+import { PaletteCard } from "../../../components/src/kit/kit-palette"
 import { Icons } from "../../../components/src/Icons"
 import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK, enterMotion, loopValue } from "../../../components/src/kit/motion"
 import { MessageSticker, StickerAddButton, type StickerPick } from "./MessageSticker"
@@ -580,7 +585,8 @@ function WeatherMessage(props: { m: () => Extract<Message, { kind: "weather" }> 
 
 /** 富卡片 —— 任务结果里的 ```map / stock / event / calendar / boarding /
  *  receipt / heart / focus / parcel / cart / todo / countdown / translate /
- *  recipe / music 围栏；数据已在 `card-directive` 严格校验。 */
+ *  recipe / music / fx / word / compare / trip / palette 围栏；数据已在
+ *  `card-directive` 严格校验。 */
 function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
   const c = props.m().card
   const shell = { alignSelf: "flex-start", maxWidth: "100%" } as const
@@ -727,6 +733,59 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
           />
         </View>
       )
+    case "fx":
+      return (
+        <View style={shell}>
+          <FxCard
+            from={c.data.from}
+            to={c.data.to}
+            amount={c.data.amount}
+            converted={c.data.converted}
+            rate={c.data.rate}
+            date={c.data.date}
+          />
+        </View>
+      )
+    case "word":
+      return (
+        <View style={shell}>
+          <WordCard
+            word={c.data.word}
+            phonetic={c.data.phonetic}
+            lang={c.data.lang}
+            meanings={c.data.meanings}
+            examples={c.data.examples}
+            note={c.data.note}
+          />
+        </View>
+      )
+    case "compare":
+      return (
+        <View style={shell}>
+          <CompareCard
+            title={c.data.title}
+            options={c.data.options}
+            verdict={c.data.verdict}
+          />
+        </View>
+      )
+    case "trip":
+      return (
+        <View style={shell}>
+          <TripCard
+            title={c.data.title}
+            meta={c.data.meta}
+            days={c.data.days}
+            tips={c.data.tips}
+          />
+        </View>
+      )
+    case "palette":
+      return (
+        <View style={shell}>
+          <PaletteCard name={c.data.name} theme={c.data.theme} colors={c.data.colors} />
+        </View>
+      )
     case "mail":
       // 占满一列（宽到 620 时卡片自己切列表 + 阅读双栏），不用套卡片的紧凑外壳。
       return (
@@ -763,6 +822,12 @@ const FOLLOW_UPS: Partial<Record<string, string[]>> = {
   translate: ["换一种更口语的说法", "再翻译成日语"],
   recipe: ["有没有更快的做法？", "买这些食材大概多少钱？"],
   music: ["这是什么专辑？", "现在还在放吗？"],
+  fx: ["换成 EUR 呢？", "最近走势怎么样？"],
+  word: ["用这个词造三个句子", "有没有近义词辨析？"],
+  compare: ["再加一个备选对比", "如果预算减半呢？"],
+  trip: ["第二天下雨怎么调整？", "帮我算算大概花销"],
+  palette: ["换成亮色版本", "给主色配一个对比色"],
+  mermaid: ["改成时序图", "把这段图存成文件"],
 }
 
 function FollowUpChips(props: {

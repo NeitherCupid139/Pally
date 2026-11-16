@@ -255,6 +255,76 @@ export interface MusicCardView {
   positionSec?: number
 }
 
+/** 汇率换算卡（```fx 围栏；汇率由 CLI 取 ECB 参考汇率补全，模型不写数值）。 */
+export interface FxCardView {
+  /** 源货币 ISO 代码（USD）。 */
+  from: string
+  /** 目标货币 ISO 代码（CNY）。 */
+  to: string
+  /** 换算金额（CLI 补全后的实值）。 */
+  amount: number
+  /** 换算结果。 */
+  converted: number
+  /** 1 源货币兑目标货币的汇率。 */
+  rate: number
+  /** 汇率日期（ECB 参考汇率发布日）。 */
+  date?: string
+}
+
+/** 单词卡（```word 围栏；生成型内容——释义与例句就是模型自己的回答）。 */
+export interface WordCardView {
+  word: string
+  /** 音标（/ˌserənˈdɪpəti/）。 */
+  phonetic?: string
+  /** 所属语言（「英语」；缺省不显示）。 */
+  lang?: string
+  /** 释义列表（词性 + 释义）。 */
+  meanings: { pos?: string; def: string }[]
+  /** 例句（原文 + 译文），最多 4 条。 */
+  examples?: { text: string; translated?: string }[]
+  /** 记忆线索 / 辨析（一段话）。 */
+  note?: string
+}
+
+/** 对比卡（```compare 围栏；生成型内容——优缺点与结论就是模型自己的回答）。 */
+export interface CompareCardView {
+  title: string
+  /** 备选 2–4 个，每个至少一条优点或缺点。 */
+  options: {
+    name: string
+    tagline?: string
+    pros: string[]
+    cons: string[]
+    /** 推荐分 0–10（可选）。 */
+    score?: number
+  }[]
+  /** 一句话结论。 */
+  verdict?: string
+}
+
+/** 行程卡（```trip 围栏；生成型内容——行程就是模型自己的规划）。 */
+export interface TripCardView {
+  title: string
+  meta?: { days?: string; budget?: string; season?: string }
+  /** 每天的安排，1–7 天。 */
+  days: {
+    label: string
+    title?: string
+    items: { time?: string; name: string; place?: string; note?: string }[]
+  }[]
+  /** 贴士（0–4 条）。 */
+  tips?: string[]
+}
+
+/** 配色卡（```palette 围栏；生成型内容，hex 由解析层校验 6 位格式）。 */
+export interface PaletteCardView {
+  name: string
+  /** 主题定位（「深色」「暖调」）。 */
+  theme?: string
+  /** 3–8 个色板：hex + 名称 + 用途。 */
+  colors: { hex: string; name?: string; usage?: string }[]
+}
+
 /** 任务结果里的富卡片（每种卡的数据都已校验，直接交给首方组件渲染）。 */
 export interface MermaidCardView {
 	/** Mermaid 源码（flowchart / sequenceDiagram / …）。 */
@@ -279,6 +349,11 @@ export type CardView =
   | { type: "translate"; data: TranslateCardView }
   | { type: "recipe"; data: RecipeCardView }
   | { type: "music"; data: MusicCardView }
+  | { type: "fx"; data: FxCardView }
+  | { type: "word"; data: WordCardView }
+  | { type: "compare"; data: CompareCardView }
+  | { type: "trip"; data: TripCardView }
+  | { type: "palette"; data: PaletteCardView }
   | { type: "mermaid"; data: MermaidCardView }
 
 type MessageBody = {

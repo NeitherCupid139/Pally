@@ -125,6 +125,16 @@ export function preview(m?: Message): string {
           return `食谱：${c.data.name}`
         case "music":
           return `音乐：${c.data.name} · ${c.data.artist}`
+        case "fx":
+          return `汇率：${c.data.amount} ${c.data.from} → ${c.data.to}`
+        case "word":
+          return `单词：${c.data.word}`
+        case "compare":
+          return `对比：${c.data.title}`
+        case "trip":
+          return `行程：${c.data.title}`
+        case "palette":
+          return `配色：${c.data.name}`
         case "mermaid":
           return `图表：${c.data.code.split(/\r?\n/, 1)[0]?.trim() ?? ""}`
       }

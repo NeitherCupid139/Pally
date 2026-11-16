@@ -23,6 +23,8 @@ import { summarizeUsageDaily } from "../src/components/Sidebar"
 import { messageRowLayout } from "../src/message-layout"
 
 const ENTRY = new URL("../App.tsx", import.meta.url).pathname
+/** 卡片一览页的独立入口（挂载与问一问回显见 cards-entry.tsx）。 */
+const CARDS_ENTRY = new URL("./cards-entry.tsx", import.meta.url).pathname
 /** 主界面就绪标记 = 左栏那枚加号（两种形态都有）：桌面首屏是助理列表（2026-11-15
  *  起不再自动进负一屏，看板只在按钮 / ⌘K 之后出现），移动端首屏落在负一屏。 */
 const HOME_MARK = "新建助理或群组"
@@ -661,6 +663,165 @@ test("mermaid 围栏解析：合法源码成卡片，非法回落正文", () => 
   // 混合围栏：合法 mermaid 与非法邻居同现 → 整段回落（宁要原文不要错卡）
   const mixed = "a\n```mermaid\nflowchart LR\n A --> B\n```\nb\n```map\n{bad}\n```"
   expect(parseCardReply(mixed)).toEqual({ text: mixed, cards: [] })
+})
+
+const FX_VIEW = {
+  from: "USD",
+  to: "CNY",
+  amount: 100,
+  converted: 723.1,
+  rate: 7.231,
+  date: "2026-11-13",
+}
+
+const WORD_VIEW = {
+  word: "serendipity",
+  phonetic: "/ˌserənˈdɪpəti/",
+  lang: "英语",
+  meanings: [{ pos: "n.", def: "意外发现珍宝的运气；机缘巧合" }],
+  examples: [{ text: "Finding this café was pure serendipity.", translated: "找到这家咖啡馆纯属机缘巧合。" }],
+  note: "联想：serene（宁静）+ dip（浸入）→ 在宁静中撞见惊喜",
+}
+
+const COMPARE_VIEW = {
+  title: "周末去哪",
+  options: [
+    { name: "上山", tagline: "凉快", pros: ["看日出", "人少"], cons: ["要早起"], score: 8.5 },
+    { name: "下海", tagline: "玩水", pros: ["晒太阳"], cons: ["晒黑", "堵车"] },
+  ],
+  verdict: "想睡懒觉就下海，想看日出就上山",
+}
+
+const TRIP_VIEW = {
+  title: "东京三日",
+  meta: { days: "3 天", budget: "人均 ¥8000" },
+  days: [
+    {
+      label: "D1",
+      title: "经典打卡",
+      items: [{ time: "09:00", name: "浅草寺", place: "台东区", note: "早去避开人流" }],
+    },
+    { label: "D2", items: [{ name: "筑地市场" }] },
+  ],
+  tips: ["西瓜卡提前买"],
+}
+
+const PALETTE_VIEW = {
+  name: "暗夜森林",
+  theme: "深色",
+  colors: [
+    { hex: "#0b1e14", name: "深林黑", usage: "背景" },
+    { hex: "#7BC96F", name: "萤光", usage: "主色" },
+    { hex: "#E8F0E4", name: "晨雾", usage: "文字" },
+  ],
+}
+
+test("fx / word / compare / trip / palette 围栏解析：合法成卡，非法回落正文", () => {
+  const raw =
+    "如下。\n```fx\n" +
+    JSON.stringify(FX_VIEW) +
+    "\n```\n```word\n" +
+    JSON.stringify(WORD_VIEW) +
+    "\n```\n```compare\n" +
+    JSON.stringify(COMPARE_VIEW) +
+    "\n```\n```trip\n" +
+    JSON.stringify(TRIP_VIEW) +
+    "\n```\n```palette\n" +
+    JSON.stringify(PALETTE_VIEW) +
+    "\n```"
+  const ok = parseCardReply(raw)
+  expect(ok.text).toBe("如下。")
+  expect(ok.cards.length).toBe(5)
+
+  const fx = ok.cards[0] as { card: { type: string; data: { from: string; to: string; amount: number; converted: number; rate: number; date?: string } } }
+  expect(fx.card.type).toBe("fx")
+  expect(fx.card.data.from).toBe("USD")
+  expect(Math.round(fx.card.data.converted * 100)).toBe(72310)
+  expect(fx.card.data.rate).toBe(7.231)
+
+  const word = ok.cards[1] as { card: { type: string; data: { word: string; meanings: { pos?: string; def: string }[]; examples?: { text: string }[]; note?: string } } }
+  expect(word.card.type).toBe("word")
+  expect(word.card.data.word).toBe("serendipity")
+  expect(word.card.data.meanings[0]?.def).toContain("机缘巧合")
+  expect(word.card.data.examples?.length).toBe(1)
+
+  const compare = ok.cards[2] as { card: { type: string; data: { title: string; options: { name: string; pros: string[]; cons: string[]; score?: number }[]; verdict?: string } } }
+  expect(compare.card.type).toBe("compare")
+  expect(compare.card.data.options.length).toBe(2)
+  expect(compare.card.data.options[0]?.score).toBe(8.5)
+  expect(compare.card.data.options[1]?.cons.length).toBe(2)
+
+  const trip = ok.cards[3] as { card: { type: string; data: { title: string; days: { label: string; items: { name: string; time?: string }[] }[]; tips?: string[] } } }
+  expect(trip.card.type).toBe("trip")
+  expect(trip.card.data.days.length).toBe(2)
+  expect(trip.card.data.days[0]?.items[0]?.name).toBe("浅草寺")
+
+  const palette = ok.cards[4] as { card: { type: string; data: { name: string; colors: { hex: string; name?: string; usage?: string }[] } } }
+  expect(palette.card.type).toBe("palette")
+  // hex 统一成大写
+  expect(palette.card.data.colors[0]?.hex).toBe("#0B1E14")
+  expect(palette.card.data.colors.length).toBe(3)
+
+  // 非法形态 → 整段回落正文：同币对 / 中文币名 / 缺换算结果 / 请求形状没被补全 /
+  // 日期格式不对 / 空释义 / 双方都没优缺点 / 只有一个备选 / 分数越界 / 空日程 /
+  // 9 天行程 / 颜色不足 3 个 / 非 6 位 hex。
+  for (const [lang, bad] of [
+    ["fx", { ...FX_VIEW, to: "USD" }],
+    ["fx", { from: "美元", to: "CNY", amount: 1, converted: 7.2, rate: 7.2 }],
+    ["fx", { from: "USD", to: "CNY", amount: 1, rate: 7.2 }],
+    ["fx", { from: "USD", to: "CNY", amount: 100 }],
+    ["fx", { ...FX_VIEW, date: "11 月 13 日" }],
+    ["fx", { ...FX_VIEW, rate: -7.2 }],
+    ["word", { ...WORD_VIEW, meanings: [] }],
+    ["word", { ...WORD_VIEW, meanings: [{ def: "   " }] }],
+    ["compare", { ...COMPARE_VIEW, options: [COMPARE_VIEW.options[0]] }],
+    ["compare", { title: "t", options: [{ name: "A", pros: [], cons: [] }, { name: "B", pros: ["x"], cons: [] }] }],
+    ["compare", { ...COMPARE_VIEW, options: [...COMPARE_VIEW.options, { name: "C", pros: ["y"], cons: [], score: 11 }] }],
+    ["trip", { ...TRIP_VIEW, days: [] }],
+    ["trip", { ...TRIP_VIEW, days: Array.from({ length: 8 }, (_, i) => ({ label: `D${i + 1}`, items: [{ name: "x" }] })) }],
+    ["trip", { ...TRIP_VIEW, days: [{ label: "D1", items: [] }] }],
+    ["palette", { ...PALETTE_VIEW, colors: PALETTE_VIEW.colors.slice(0, 2) }],
+    ["palette", { ...PALETTE_VIEW, colors: [{ hex: "#FFF", name: "白" }, { hex: "#112233" }, { hex: "#445566" }] }],
+    ["palette", { ...PALETTE_VIEW, colors: [{ hex: "0B1E14" }, { hex: "#112233" }, { hex: "#445566" }] }],
+  ] as const) {
+    const rawBad = "```" + lang + "\n" + JSON.stringify(bad) + "\n```"
+    expect(parseCardReply(rawBad)).toEqual({ text: rawBad, cards: [] })
+  }
+
+  // 可选字段宽松：fx 的 amount+date 省略按 1 兑 / word 的 phonetic+lang+examples+note
+  // 全省 / compare 的 tagline+score+verdict 全省 / trip 的 meta+tips 全省 /
+  // palette 的 theme+name+usage 全省，都照常成卡。
+  const sparse = parseCardReply(
+    "```fx\n" +
+      JSON.stringify({ from: "EUR", to: "JPY", converted: 162.4, rate: 162.4 }) +
+      "\n```\n```word\n" +
+      JSON.stringify({ word: "resilience", meanings: [{ def: "韧性；快速恢复的能力" }] }) +
+      "\n```\n```compare\n" +
+      JSON.stringify({ title: "咖啡还是茶", options: [{ name: "咖啡", pros: ["提神"] }, { name: "茶", pros: ["温和"] }] }) +
+      "\n```\n```trip\n" +
+      JSON.stringify({ title: "京都一日", days: [{ label: "D1", items: [{ name: "伏见稻荷" }] }] }) +
+      "\n```\n```palette\n" +
+      JSON.stringify({ name: "晨光", colors: [{ hex: "#FFFFFF" }, { hex: "#F5E6D3" }, { hex: "#3B3024" }] }) +
+      "\n```",
+  )
+  expect(sparse.cards.length).toBe(5)
+  const sparseFx = sparse.cards[0] as { card: { data: { amount: number; date?: string } } }
+  expect(sparseFx.card.data.amount).toBe(1)
+  expect(sparseFx.card.data.date).toBe(undefined)
+  const sparsePalette = sparse.cards[4] as { card: { data: { theme?: string; colors: { name?: string }[] } } }
+  expect(sparsePalette.card.data.theme).toBe(undefined)
+  expect(sparsePalette.card.data.colors[0]?.name).toBe(undefined)
+})
+
+test("卡片一览页：全部卡型实样可达，问一问交给 onAsk 而不自动执行", async () => {
+  const app = await open(CARDS_ENTRY, { width: 420, height: 780, network: {} })
+
+  // 三组卡型的代表样例都在页面上（滚动前可见的头部区域即可断言的子集）。
+  for (const mark of ["任务回复里的卡片", "本机取数的卡", "来自工具与连接器", "助理生成的卡"]) {
+    expect(app.shows(mark)).toBe(true)
+  }
+  await app.press("问一问：上海这周天气怎么样？")
+  await app.waitFor("已问：上海这周天气怎么样？")
 })
 
 

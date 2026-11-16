@@ -21,6 +21,11 @@
 //   翻译    ```translate {"source":"...","translated":"...","from":"英语","to":"中文"}
 //   食谱    ```recipe    {"name":"番茄炒蛋","meta":{"time","servings","difficulty"},"ingredients":[...],"steps":[...]}
 //   音乐    ```music     {"name","artist","album","state","durationSec","positionSec"}
+//   汇率    ```fx        {"from":"USD","to":"CNY","amount":100} → CLI 补全汇率
+//   单词    ```word      {"word","phonetic","meanings":[{pos,def}],"examples":[{text,translated}],"note"}
+//   对比    ```compare   {"title","options":[{name,tagline,pros,cons,score}],"verdict"}
+//   行程    ```trip      {"title","meta":{"days","budget","season"},"days":[{label,title,items:[{time,name,place,note}]}],"tips"}
+//   配色    ```palette   {"name","theme","colors":[{hex,name,usage}]}
 //
 // 任一围栏不合法 → **整段回落正文**（宁可显示原文，也不显示一张错卡）。
 
@@ -44,6 +49,11 @@ import type {
   TranslateCardView,
   RecipeCardView,
   MusicCardView,
+  FxCardView,
+  WordCardView,
+  CompareCardView,
+  TripCardView,
+  PaletteCardView,
   MermaidCardView,
 } from "./data"
 import type { MapMarkerData } from "../../components/src/kit/kit-map"
@@ -79,6 +89,11 @@ const LANGS = [
   "translate",
   "recipe",
   "music",
+  "fx",
+  "word",
+  "compare",
+  "trip",
+  "palette",
   "mermaid",
 ] as const
 const FENCE = new RegExp(String.raw`\`\`\`(${LANGS.join("|")})[ \t]*\r?\n([\s\S]*?)\`\`\``, "g")
@@ -625,6 +640,196 @@ function parseMusic(v: unknown): MusicCardView | null {
   return { name, artist, album, state: v.state, durationSec, positionSec }
 }
 
+const MAX_WORD_MEANINGS = 12
+const MAX_WORD_EXAMPLES = 4
+const MAX_COMPARE_OPTIONS = 4
+const MAX_COMPARE_POINTS = 4
+const MAX_TRIP_DAYS = 7
+const MAX_TRIP_ITEMS = 8
+const MAX_TRIP_TIPS = 4
+const MAX_PALETTE_COLORS = 8
+/** 金额上限：再大的值多半是模型把分 / 厘当成了元，拒绝整张卡而不是显示一串怪数字。 */
+const MAX_FX_AMOUNT = 1_000_000_000
+
+/**
+ * 汇率卡：货币对与换算结果必填（ISO 代码，汇率数值由 CLI 补全）。
+ * 模型只写请求形状（from / to / 可选 amount），CLI 替换成完整视图后才合法；
+ * 这里不认「只有货币对」的请求——没有真实汇率就不该渲染成卡。
+ */
+function parseFx(v: unknown): FxCardView | null {
+  if (!isObj(v)) return null
+  const from = reqText(v.from, 3)
+  const to = reqText(v.to, 3)
+  if (!from || !to) return null
+  // ISO 4217 代码就是 3 个字母；数字混进来多半是编的。
+  if (!/^[A-Za-z]{3}$/.test(from) || !/^[A-Za-z]{3}$/.test(to)) return null
+  if (from.toUpperCase() === to.toUpperCase()) return null
+  const amount = optAmount(v.amount, MAX_FX_AMOUNT)
+  const converted = optAmount(v.converted, MAX_FX_AMOUNT)
+  if (amount === null || converted === null || converted === undefined) return null
+  // 汇率必须为正的有限数（0 / 负汇率都是编造的）。
+  if (!isNum(v.rate) || v.rate <= 0 || v.rate > MAX_FX_AMOUNT) return null
+  let date: string | undefined
+  if (v.date !== undefined) {
+    if (!isStr(v.date) || !/^\d{4}-\d{2}-\d{2}$/.test(v.date)) return null
+    date = v.date
+  }
+  return {
+    from: from.toUpperCase(),
+    to: to.toUpperCase(),
+    amount: amount ?? 1,
+    converted,
+    rate: v.rate,
+    date,
+  }
+}
+
+/** 单词卡：词条与释义必填；例句与记忆线索可选（生成型内容）。 */
+function parseWord(v: unknown): WordCardView | null {
+  if (!isObj(v)) return null
+  const word = reqText(v.word, 60)
+  const phonetic = optText(v.phonetic, 60)
+  const lang = optText(v.lang, 20)
+  const note = optText(v.note, 160)
+  if (!word || phonetic === null || lang === null || note === null) return null
+  if (!Array.isArray(v.meanings) || v.meanings.length === 0 || v.meanings.length > MAX_WORD_MEANINGS) {
+    return null
+  }
+  const meanings: WordCardView["meanings"] = []
+  for (const item of v.meanings) {
+    if (!isObj(item)) return null
+    const pos = optText(item.pos, 12)
+    const def = reqText(item.def, 120)
+    if (!def || pos === null) return null
+    meanings.push({ pos, def })
+  }
+  let examples: WordCardView["examples"]
+  if (v.examples !== undefined) {
+    if (!Array.isArray(v.examples) || v.examples.length > MAX_WORD_EXAMPLES) return null
+    examples = []
+    for (const item of v.examples) {
+      if (!isObj(item)) return null
+      const text = reqText(item.text, 160)
+      const translated = optText(item.translated, 160)
+      if (!text || translated === null) return null
+      examples.push({ text, translated })
+    }
+  }
+  return { word, phonetic, lang, meanings, examples, note }
+}
+
+/** 对比卡的优缺点列表：缺省 = 空列表；给了就必须是合法的字符串数组。 */
+function strList(v: unknown, max: number, limit: number): string[] | null {
+  if (v === undefined) return []
+  if (!Array.isArray(v) || v.length > limit) return null
+  const out: string[] = []
+  for (const line of v) {
+    const text = reqText(line, max)
+    if (!text) return null
+    out.push(text)
+  }
+  return out
+}
+
+/** 对比卡：2–4 个备选，每个至少一条优点或缺点（没有依据的空选项不收）。 */
+function parseCompare(v: unknown): CompareCardView | null {
+  if (!isObj(v)) return null
+  const title = reqText(v.title, 40)
+  const verdict = optText(v.verdict, 120)
+  if (!title || verdict === null) return null
+  if (!Array.isArray(v.options) || v.options.length < 2 || v.options.length > MAX_COMPARE_OPTIONS) {
+    return null
+  }
+  const options: CompareCardView["options"] = []
+  for (const item of v.options) {
+    if (!isObj(item)) return null
+    const name = reqText(item.name, 40)
+    const tagline = optText(item.tagline, 40)
+    if (!name || tagline === null) return null
+    const pros = strList(item.pros, 60, MAX_COMPARE_POINTS)
+    const cons = strList(item.cons, 60, MAX_COMPARE_POINTS)
+    if (!pros || !cons) return null
+    if (pros.length === 0 && cons.length === 0) return null
+    if (!optNum(item.score)) return null
+    if (item.score !== undefined && (item.score < 0 || item.score > 10)) return null
+    options.push({ name, tagline, pros, cons, score: item.score })
+  }
+  return { title, options, verdict }
+}
+
+/** 行程卡：1–7 天、每天 1–8 个条目（生成型内容）。 */
+function parseTrip(v: unknown): TripCardView | null {
+  if (!isObj(v)) return null
+  const title = reqText(v.title, 40)
+  if (!title) return null
+  let meta: TripCardView["meta"]
+  if (v.meta !== undefined) {
+    if (!isObj(v.meta)) return null
+    const days = optText(v.meta.days, 16)
+    const budget = optText(v.meta.budget, 16)
+    const season = optText(v.meta.season, 16)
+    if (days === null || budget === null || season === null) return null
+    if (days === undefined && budget === undefined && season === undefined) return null
+    meta = { days, budget, season }
+  }
+  if (!Array.isArray(v.days) || v.days.length === 0 || v.days.length > MAX_TRIP_DAYS) return null
+  const days: TripCardView["days"] = []
+  for (const day of v.days) {
+    if (!isObj(day)) return null
+    const label = reqText(day.label, 8)
+    const dayTitle = optText(day.title, 30)
+    if (!label || dayTitle === null) return null
+    if (!Array.isArray(day.items) || day.items.length === 0 || day.items.length > MAX_TRIP_ITEMS) {
+      return null
+    }
+    const items: TripCardView["days"][number]["items"] = []
+    for (const item of day.items) {
+      if (!isObj(item)) return null
+      const time = optText(item.time, 12)
+      const name = reqText(item.name, 40)
+      const place = optText(item.place, 40)
+      const note = optText(item.note, 60)
+      if (!name || time === null || place === null || note === null) return null
+      items.push({ time, name, place, note })
+    }
+    days.push({ label, title: dayTitle, items })
+  }
+  let tips: string[] | undefined
+  if (v.tips !== undefined) {
+    if (!Array.isArray(v.tips) || v.tips.length > MAX_TRIP_TIPS) return null
+    tips = []
+    for (const tip of v.tips) {
+      const line = reqText(tip, 60)
+      if (!line) return null
+      tips.push(line)
+    }
+  }
+  return { title, meta, days, tips }
+}
+
+const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/
+
+/** 配色卡：3–8 个色板；hex 必须 6 位（3 位 / 8 位 / 带名字的 Web 色都不收）。 */
+function parsePalette(v: unknown): PaletteCardView | null {
+  if (!isObj(v)) return null
+  const name = reqText(v.name, 40)
+  const theme = optText(v.theme, 10)
+  if (!name || theme === null) return null
+  if (!Array.isArray(v.colors) || v.colors.length < 3 || v.colors.length > MAX_PALETTE_COLORS) {
+    return null
+  }
+  const colors: PaletteCardView["colors"] = []
+  for (const item of v.colors) {
+    if (!isObj(item)) return null
+    const colorName = optText(item.name, 16)
+    const usage = optText(item.usage, 16)
+    if (colorName === null || usage === null) return null
+    if (!isStr(item.hex) || !HEX_COLOR.test(item.hex.trim())) return null
+    colors.push({ hex: item.hex.trim().toUpperCase(), name: colorName, usage })
+  }
+  return { name, theme, colors }
+}
+
 function parseCardValue(lang: string, value: unknown): CardView | null {
   switch (lang) {
     case "map": {
@@ -690,6 +895,26 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     case "music": {
       const data = parseMusic(value)
       return data ? { type: "music", data } : null
+    }
+    case "fx": {
+      const data = parseFx(value)
+      return data ? { type: "fx", data } : null
+    }
+    case "word": {
+      const data = parseWord(value)
+      return data ? { type: "word", data } : null
+    }
+    case "compare": {
+      const data = parseCompare(value)
+      return data ? { type: "compare", data } : null
+    }
+    case "trip": {
+      const data = parseTrip(value)
+      return data ? { type: "trip", data } : null
+    }
+    case "palette": {
+      const data = parsePalette(value)
+      return data ? { type: "palette", data } : null
     }
     default:
       return null

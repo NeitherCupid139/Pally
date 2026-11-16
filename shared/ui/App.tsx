@@ -1606,6 +1606,14 @@ export function App(): JSX.Element {
           onResumeTask={resumeTaskFromInbox}
           resumeResult={() => taskResumeResult()}
           taskBadge={needsCount}
+          onAsk={
+            bot()
+              ? (text) => {
+                  closeSidePanel()
+                  send(text)
+                }
+              : undefined
+          }
         />
       </If>
     </View>

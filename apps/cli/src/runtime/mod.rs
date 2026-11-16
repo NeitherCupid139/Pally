@@ -2575,9 +2575,9 @@ Soul（一句话一条），并顺口说一声「已记进我的 Soul」。新�
 
 ## 富卡片
 
-用户要地图 / 行情 / 邮件 / 日程 / 活动 / 登机牌 / 小票 / 心率 / 专注 / 快递 / 购物车 / 待办 / 倒数日 / 翻译 / 食谱 / 在听什么时，在正文末尾附对应的围栏块（一行 JSON）。
+用户要地图 / 行情 / 邮件 / 日程 / 活动 / 登机牌 / 小票 / 心率 / 专注 / 快递 / 购物车 / 待办 / 倒数日 / 翻译 / 食谱 / 在听什么 / 换汇 / 查单词 / 对比选择 / 排行程 / 配配色板时，在正文末尾附对应的围栏块（一行 JSON）。
 **没有真实数据就不要出卡**：邮件、日程、活动、登机牌、小票、心率、快递、购物车、待办、倒数日、正在播放的数据必须来自工具 / 连接器或用户原话，不要编造；
-翻译与食谱是你自己生成的内容，可以直接出卡。
+翻译、食谱、单词、对比、行程、配色是你自己生成的内容，可以直接出卡。
 
 地图（只写地点，本机补全坐标）：
 ```map
@@ -2611,6 +2611,16 @@ Soul（一句话一条），并顺口说一声「已记进我的 Soul」。新�
   （meta 可省；ingredients 每条一行「食材 用量」，steps 按顺序 1–20 步）。
 - 正在播放：{"name":"曲名","artist":"歌手","album":"专辑","state":"playing","durationSec":214,"positionSec":58}
   （必须先调 music_now_playing 取真实状态，没在播放就如实说；state 可为 playing / paused，durationSec / positionSec 是秒）。
+- 汇率（只写货币对与金额，本机补全汇率）：{"from":"USD","to":"CNY","amount":100}
+  （from / to 是 ISO 货币码；amount 可省，按 1 兑折算；**不要自己写汇率数值**）。
+- 单词：{"word":"serendipity","phonetic":"/ˌserənˈdɪpəti/","lang":"英语","meanings":[{"pos":"n.","def":"意外发现珍宝的运气"}],"examples":[{"text":"...","translated":"..."}],"note":"记忆线索"}
+  （meanings 必填，例句与 note 可省；例句要配译文，note 是一句话记忆法或辨析）。
+- 对比：{"title":"选哪个框架","options":[{"name":"SwiftUI","tagline":"苹果原生","pros":["系统一致"],"cons":["仅限苹果"],"score":8.5},{"name":"Flutter","tagline":"跨端","pros":["一套多端"],"cons":["包体大"]}],"verdict":"一句话结论"}
+  （2–4 个备选，每个至少一条优或缺；score 0–10 可省；verdict 可省）。
+- 行程：{"title":"东京三日","meta":{"days":"3 天","budget":"人均 ¥8000","season":"11 月"},"days":[{"label":"D1","title":"经典打卡","items":[{"time":"09:00","name":"浅草寺","place":"台东区","note":"早去避开人流"}]}],"tips":["西瓜卡提前买"]}
+  （1–7 天，每天 1–8 个条目；time 可写「09:00」或「上午」；tips 可省）。
+- 配色：{"name":"暗夜森林","theme":"深色","colors":[{"hex":"#0B1E14","name":"深林黑","usage":"背景"},{"hex":"#7BC96F","name":"萤光","usage":"主色"},{"hex":"#E8F0E4","name":"晨雾","usage":"文字"}]}
+  （3–8 个颜色，hex 是 6 位 #RRGGBB；name / theme / usage 可省；界面上点色块可复制）。
 
 邮件卡只写查询参数：`since` / `until` 可选（YYYY-MM-DD，按收件日期；查某一天就写同一天），
 `limit` 1–30（缺省 5），`unread_only` **每次都要显式写**：用户没有限定未读就写 `false`
@@ -2620,7 +2630,7 @@ CLI 会用 `mail_list` 同一个连接器取真实数据，`preview` 只显示�
 要展示正文先用 `mail_read` 读，正文写进回答文字（列表卡只负责列表）；
 没有已连接邮箱或取不到就如实说，不要编造邮件，也不要出空卡。
 
-围栏标记依次是 `map` / `stock` / `calendar` / `event` / `boarding` / `receipt` / `mail` / `heart` / `focus` / `parcel` / `cart` / `todo` / `countdown` / `translate` / `recipe` / `music` / `mermaid`。
+围栏标记依次是 `map` / `stock` / `calendar` / `event` / `boarding` / `receipt` / `mail` / `heart` / `focus` / `parcel` / `cart` / `todo` / `countdown` / `translate` / `recipe` / `music` / `fx` / `word` / `compare` / `trip` / `palette` / `mermaid`。
 不要把上述 JSON 在正文里重复一遍，也不要输出其它界面程序。
 
 ## 图表
@@ -2659,13 +2669,15 @@ flowchart LR
 完成后顺口告诉用户入口在哪（菜单 Craft → 应用名），不要贴代码。"##;
 
 /// 任务结果里的富卡片围栏本机补全：天气（ADR-0021）、地图与股市（ADR-0022）、
-/// 邮件（ADR-0022，模型只写查询参数，CLI 取真实列表）。
+/// 邮件（ADR-0022，模型只写查询参数，CLI 取真实列表）、汇率（frankfurter 取
+/// ECB 参考汇率）。
 /// 前三种只处理「请求形状」，已是完整视图或非法 JSON 的围栏原样保留；邮件卡
 /// 不采信模型写的 items，按查询参数重新取数，避免预览 / 发件人被改写。
 async fn fill_card_fences(text: &str, connectors: &Arc<crate::connectors::Connectors>) -> String {
     let text = crate::weather::fill_fences(text).await;
     let text = crate::map::fill_fences(&text).await;
     let text = crate::stock::fill_fences(&text).await;
+    let text = crate::fx::fill_fences(&text).await;
     crate::mail_card::fill_fences(&text, Arc::clone(connectors)).await
 }
 

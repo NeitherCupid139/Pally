@@ -877,6 +877,11 @@ const CARD_FENCE_LANGS: &[&str] = &[
     "translate",
     "recipe",
     "music",
+    "fx",
+    "word",
+    "compare",
+    "trip",
+    "palette",
     "mermaid",
 ];
 
