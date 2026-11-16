@@ -197,7 +197,7 @@ flowchart TB
 | `rpi-agent` | `AgentBuilder`、`AgentTool`、`AgentEvent`、`StreamFn`、`prompt` / `abort` / 事件订阅 | `engine::run`（`loop/mod.rs`） | 不推进任务状态机、不判定风险、不做审批 |
 | `rpi-ai` | `Provider`、`StreamFn`、`Model`、`Tool` / `Schema`；`faux`、Anthropic、OpenAI 兼容 provider | `engine::provider_from_spec`、`engine::offline_provider` | 不持有明文 Key（Key 每次从 `secret/` 取） |
 | `rpi-tools` | `read` / `write` / `edit` / `bash` / `grep` / `find` / `ls`，以及 `ExecutionEnv` / `MutatingEnv` / `OsExecutionEnv` / `FileSystem` | `engine::builtin_toolset`、`engine::env` 再导出 | 内建工具默认不直接放行：必须包成 `ToolRunner` 并经 `Executor` |
-| `rpi-harness` | `Session`、`JsonlSessionStorage`、`SystemClock`、`DefaultIdGenerator`、`SqliteSessionRepo` | `engine::harness` 再导出（`loop/mod.rs`）；`session/mod.rs` 使用 | 不代替任务状态机、不自动重放副作用 |
+| `rpi-harness` | `Session`、`JsonlSessionStorage`、`SystemClock`、`DefaultIdGenerator`、`SqliteSessionRepo` | `engine::harness` 再导出（`loop/mod.rs`）；`session/mod.rs` 使用 | 不代替任务状态机、不自动重放副作用；`AgentHarness` durable 接入评估见 [`RPI_DURABLE_EVALUATION.md`](RPI_DURABLE_EVALUATION.md) |
 
 `rpi-telemetry` / `rpi-plugin-sdk` 是传递依赖，本项目不直接使用；`rpi-tui` / `rpi-cli` 不采用（`TECH_STACK.md` §1.1）。
 
@@ -555,6 +555,7 @@ base 的构建产物入口），或在后台启动本地 dev server（显式 `12
 - 对话续跑走独立路径：`task.chat` / `task.continue` → `Runtime::continue_task` → `engine::run_continue`，读取 `Sessions::read_transcript`（user / assistant 文本）后与新消息一起作为初始 transcript 注入（不新增状态转移边，任务保持非终态并复用同一行）。
 - 重跑时副作用不会重复：所有工具调用都经 `Executor`，幂等键按步序区分（§7.3、§8）。
 - `pally task resume` 只做 `interrupted → running` 的状态转移，不会自己启动执行；CLI 没有把已存在任务重新送入 `run_task` 的子命令。
+- 当前未调用 `AgentHarness::resume_pending()`；`rpi-harness` 的 durable 队列 / 恢复只在 [`RPI_DURABLE_EVALUATION.md`](RPI_DURABLE_EVALUATION.md) 中评估，默认运行路径不变。
 
 ### 9.5 对话任务的分组、命名与清除
 
