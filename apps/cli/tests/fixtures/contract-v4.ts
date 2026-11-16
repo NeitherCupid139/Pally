@@ -14,6 +14,7 @@
 //   GET  /v1/task/list | /v1/task/show | /v1/task/graph | /v1/task/inbox
 //   GET  /v1/audit/list
 //   GET  /v1/sync/events | /v1/sync/latest   POST /v1/sync/ack
+//   GET  /v1/sync/terminal/stream   （任务终态 SSE 推流，桌面桥长连接）
 //   GET  /v1/suggest/list    POST /v1/suggest/decide
 //   GET  /v1/notifications/pending   POST /v1/notifications/ack   （原生专用）
 //   GET  /v1/usage

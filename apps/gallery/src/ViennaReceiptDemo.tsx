@@ -36,7 +36,6 @@ const DEMO_RECEIPT: VrReceiptData = {
 	barcode: "0041 8214 1026 1437",
 	footerTitle: "THANK YOU FOR YOUR ORDER",
 	footerSub: "Please keep this receipt",
-	category: "Office",
 	vatNote: "You reclaim the VAT in the VAT return",
 	details: [
 		{ label: "Category", value: "Office" },
