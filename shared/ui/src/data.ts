@@ -585,6 +585,66 @@ export interface MonthCardView {
 	note?: string
 }
 
+/** 预算卡（```budget 围栏；金额来自用户原话或工具结果，合计与剩余由 UI 累加，
+ *  模型不写「还能花多少」）。 */
+export interface BudgetCardView {
+	/** 预算主题（「本月预算」）。 */
+	title?: string
+	/** 货币符号（「¥」，只展示不换算）。 */
+	currency?: string
+	/** 分类 1–8 个；budget > 0，spent ≥ 0（超过 budget 界面标超支）。 */
+	items: { category: string; budget: number; spent: number }[]
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 抽签卡（```pick 围栏；候选来自用户原话 / 助理整理，**抽中的结果由 UI 在本机
+ *  随机抽**（同密码先例），围栏里出现 picked 整卡拒绝）。 */
+export interface PickCardView {
+	/** 抽签主题（「谁去买咖啡」）。 */
+	title?: string
+	/** 候选 2–10 个，名字不重复。 */
+	options: string[]
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 测验卡（```quiz 围栏；题目与答案是生成型内容，同单词先例；答案在卡上点开）。 */
+export interface QuizCardView {
+	/** 测验主题（「前端面试自测」）。 */
+	title?: string
+	/** 题目 1–8 个。 */
+	items: { q: string; a: string }[]
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 健身卡（```workout 围栏；训练计划是生成型内容，同食谱先例；总组数由 UI 累加，
+ *  模型不写「共 N 组」）。 */
+export interface WorkoutCardView {
+	/** 训练主题（「居家练背」）。 */
+	title?: string
+	/** 元信息（时长 / 档位），三项全空则不收（同食谱 meta）。 */
+	meta?: { duration?: string; level?: string }
+	/** 动作 1–10 个；sets 是 1–20 的整数。 */
+	items: { name: string; sets: number; reps: string; note?: string }[]
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 评分卡（```scorecard 围栏；各项得分是生成型内容（同决策先例），总分与百分比
+ *  由 UI 推算；max 要么全部给、要么全部不给（缺省 5 分制），混写拒绝）。 */
+export interface ScorecardCardView {
+	/** 评估主题（「候选人评估」）。 */
+	title?: string
+	/** 评分项 1–10 个；score 0..max，max > 0（缺省 5）。 */
+	items: { label: string; score: number; max?: number }[]
+	/** 一句话总结论。 */
+	verdict?: string
+	/** 脚注备注。 */
+	note?: string
+}
+
 /** 任务结果里的富卡片（每种卡的数据都已校验，直接交给首方组件渲染）。 */
 export interface MermaidCardView {
 	/** Mermaid 源码（flowchart / sequenceDiagram / …）。 */
@@ -634,6 +694,11 @@ export type CardView =
   | { type: "cron"; data: CronCardView }
   | { type: "quote"; data: QuoteCardView }
   | { type: "month"; data: MonthCardView }
+  | { type: "budget"; data: BudgetCardView }
+  | { type: "pick"; data: PickCardView }
+  | { type: "quiz"; data: QuizCardView }
+  | { type: "workout"; data: WorkoutCardView }
+  | { type: "scorecard"; data: ScorecardCardView }
   | { type: "mermaid"; data: MermaidCardView }
 
 type MessageBody = {

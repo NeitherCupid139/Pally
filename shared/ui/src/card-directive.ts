@@ -46,6 +46,11 @@
 //   Cron    ```cron      {"expr","desc"}（触发时刻界面按本机时区推算，表达式解析失败整卡拒绝）
 //   语录    ```quote     {"text","author","source","translated","note"}
 //   月历    ```month     {"month","title","marks":[{date,label,kind}],"note"}（date 须落在月内）
+//   预算    ```budget    {"title","currency","items":[{category,budget,spent}],"note"}（金额来自用户原话，合计界面算）
+//   抽签    ```pick      {"title","options":[...],"note"}（抽中结果由界面本机随机抽，围栏出现 picked 整卡拒绝）
+//   测验    ```quiz      {"title","items":[{q,a}],"note"}（答案在卡上点开）
+//   健身    ```workout   {"title","meta":{duration,level},"items":[{name,sets,reps,note}],"note"}（总组数界面累加）
+//   评分    ```scorecard {"title","items":[{label,score,max}],"verdict","note"}（总分与占比界面算，max 全有或全无）
 //
 // 任一围栏不合法 → **整段回落正文**（宁可显示原文，也不显示一张错卡）。
 
@@ -94,6 +99,11 @@ import type {
   CronCardView,
   QuoteCardView,
   MonthCardView,
+  BudgetCardView,
+  PickCardView,
+  QuizCardView,
+  WorkoutCardView,
+  ScorecardCardView,
   MermaidCardView,
 } from "./data"
 import type { MapMarkerData } from "../../components/src/kit/kit-map"
@@ -155,6 +165,11 @@ const LANGS = [
   "cron",
   "quote",
   "month",
+  "budget",
+  "pick",
+  "quiz",
+  "workout",
+  "scorecard",
   "mermaid",
 ] as const
 const FENCE = new RegExp(String.raw`\`\`\`(${LANGS.join("|")})[ \t]*\r?\n([\s\S]*?)\`\`\``, "g")
@@ -724,6 +739,14 @@ const MAX_WORLDCLOCK_CITIES = 8
 const MAX_PASSWORD_LENGTH = 64
 const MIN_PASSWORD_LENGTH = 8
 const MAX_MONTH_MARKS = 12
+const MAX_BUDGET_ITEMS = 8
+const MAX_PICK_OPTIONS = 10
+const MAX_QUIZ_ITEMS = 8
+const MAX_WORKOUT_ITEMS = 10
+const MAX_WORKOUT_SETS = 20
+const MAX_SCORECARD_ITEMS = 10
+const DEFAULT_SCORE_MAX = 5
+const MAX_SCORE_MAX = 1000
 /** 统计图数值上限：再大的值多半是模型把单位写错行。 */
 const MAX_CHART_VALUE = 1_000_000_000
 /** 换算数值上限（允许负值——温度换算）：挡住模型把数量级写崩的输出。 */
@@ -1424,6 +1447,143 @@ function parseMonth(v: unknown): MonthCardView | null {
   return { month, title, marks, note }
 }
 
+/**
+ * 预算卡：金额必须来自用户原话或工具结果（真实来源，同记账 / 分账先例）。
+ * budget > 0、spent ≥ 0；**合计与剩余不进围栏**——UI 按条目确定性累加，
+ * 模型不写「还能花多少」。
+ */
+function parseBudget(v: unknown): BudgetCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const currency = optText(v.currency, 4)
+  const note = optText(v.note, 120)
+  if (title === null || currency === null || note === null) return null
+  if (!Array.isArray(v.items) || v.items.length === 0 || v.items.length > MAX_BUDGET_ITEMS) {
+    return null
+  }
+  const items: BudgetCardView["items"] = []
+  for (const item of v.items) {
+    if (!isObj(item)) return null
+    const category = reqText(item.category, 12)
+    if (!category) return null
+    if (!isNum(item.budget) || item.budget <= 0 || item.budget > MAX_FX_AMOUNT) return null
+    if (!isNum(item.spent) || item.spent < 0 || item.spent > MAX_FX_AMOUNT) return null
+    items.push({ category, budget: item.budget, spent: item.spent })
+  }
+  return { title, currency, items, note }
+}
+
+/**
+ * 抽签卡：候选 2–10 个且不重复（重名让结果歧义，同分账的 people 先例）。
+ * **抽中的结果不进围栏**——随机由 UI 在本机做（同密码先例），
+ * 围栏里出现 picked / result / winner 字段整卡拒绝。
+ */
+function parsePick(v: unknown): PickCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  if (title === null || note === null) return null
+  if (v.picked !== undefined || v.result !== undefined || v.winner !== undefined) return null
+  if (!Array.isArray(v.options) || v.options.length < 2 || v.options.length > MAX_PICK_OPTIONS) {
+    return null
+  }
+  const options: string[] = []
+  for (const option of v.options) {
+    const name = reqText(option, 12)
+    if (!name || options.includes(name)) return null
+    options.push(name)
+  }
+  return { title, options, note }
+}
+
+/** 测验卡：题目与答案必填（生成型内容，同单词先例）；答案在卡上点开，不占围栏外的正文。 */
+function parseQuiz(v: unknown): QuizCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  if (title === null || note === null) return null
+  if (!Array.isArray(v.items) || v.items.length === 0 || v.items.length > MAX_QUIZ_ITEMS) {
+    return null
+  }
+  const items: QuizCardView["items"] = []
+  for (const item of v.items) {
+    if (!isObj(item)) return null
+    const q = reqText(item.q, 120)
+    const a = reqText(item.a, 200)
+    if (!q || !a) return null
+    items.push({ q, a })
+  }
+  return { title, items, note }
+}
+
+/**
+ * 健身卡：动作、组数、次数必填；meta 全空则不收（同食谱先例）。
+ * 计划是生成型内容（同食谱）；**总组数不进围栏**——UI 按条目累加。
+ */
+function parseWorkout(v: unknown): WorkoutCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  if (title === null || note === null) return null
+  let meta: WorkoutCardView["meta"]
+  if (v.meta !== undefined) {
+    if (!isObj(v.meta)) return null
+    const duration = optText(v.meta.duration, 16)
+    const level = optText(v.meta.level, 16)
+    if (duration === null || level === null) return null
+    if (duration === undefined && level === undefined) return null
+    meta = { duration, level }
+  }
+  if (!Array.isArray(v.items) || v.items.length === 0 || v.items.length > MAX_WORKOUT_ITEMS) {
+    return null
+  }
+  const items: WorkoutCardView["items"] = []
+  for (const item of v.items) {
+    if (!isObj(item)) return null
+    const name = reqText(item.name, 40)
+    const reps = reqText(item.reps, 16)
+    const note = optText(item.note, 40)
+    if (!name || !reps || note === null) return null
+    if (!isNum(item.sets) || !Number.isInteger(item.sets) || item.sets < 1 || item.sets > MAX_WORKOUT_SETS) {
+      return null
+    }
+    items.push({ name, sets: item.sets, reps, note })
+  }
+  return { title, meta, items, note }
+}
+
+/**
+ * 评分卡：1–10 项，score 0..max（缺省 5 分制）；max 要么全部给、要么全部不给
+ * （混着写说明口径没对齐，同决策 weight 先例）。**总分与百分比不进围栏**——
+ * UI 按 score/max 推算。
+ */
+function parseScorecard(v: unknown): ScorecardCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const verdict = optText(v.verdict, 120)
+  const note = optText(v.note, 120)
+  if (title === null || verdict === null || note === null) return null
+  if (!Array.isArray(v.items) || v.items.length === 0 || v.items.length > MAX_SCORECARD_ITEMS) {
+    return null
+  }
+  const items: ScorecardCardView["items"] = []
+  for (const item of v.items) {
+    if (!isObj(item)) return null
+    const label = reqText(item.label, 20)
+    if (!label) return null
+    if (item.max !== undefined && (!isNum(item.max) || item.max <= 0 || item.max > MAX_SCORE_MAX)) {
+      return null
+    }
+    if (!isNum(item.score) || item.score < 0 || item.score > (item.max ?? DEFAULT_SCORE_MAX)) {
+      return null
+    }
+    items.push({ label, score: item.score, max: item.max })
+  }
+  const withMax = items.filter((item) => item.max !== undefined).length
+  if (withMax > 0 && withMax < items.length) return null
+  return { title, items, verdict, note }
+}
+
 function parseCardValue(lang: string, value: unknown): CardView | null {
   switch (lang) {
     case "map": {
@@ -1589,6 +1749,26 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     case "month": {
       const data = parseMonth(value)
       return data ? { type: "month", data } : null
+    }
+    case "budget": {
+      const data = parseBudget(value)
+      return data ? { type: "budget", data } : null
+    }
+    case "pick": {
+      const data = parsePick(value)
+      return data ? { type: "pick", data } : null
+    }
+    case "quiz": {
+      const data = parseQuiz(value)
+      return data ? { type: "quiz", data } : null
+    }
+    case "workout": {
+      const data = parseWorkout(value)
+      return data ? { type: "workout", data } : null
+    }
+    case "scorecard": {
+      const data = parseScorecard(value)
+      return data ? { type: "scorecard", data } : null
     }
     default:
       return null

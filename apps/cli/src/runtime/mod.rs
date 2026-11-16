@@ -2575,9 +2575,9 @@ Soul（一句话一条），并顺口说一声「已记进我的 Soul」。新�
 
 ## 富卡片
 
-用户要地图 / 行情 / 邮件 / 日程 / 活动 / 登机牌 / 小票 / 心率 / 专注 / 快递 / 购物车 / 待办 / 倒数日 / 翻译 / 食谱 / 在听什么 / 换汇 / 查单词 / 对比选择 / 排行程 / 配配色板 / 排时间线 / 记打卡 / 要代码片段 / 整理会议纪要 / AA 分账 / 记支出 / 定目标进度 / 数据统计图 / 单位换算 / 找参考链接 / 算房贷 / 查健康指标 / 要快捷键 / 对比代码改动 / 帮忙拿主意 / 对时差 / 要个密码 / 查 Cron 表达式 / 来句语录 / 看整月安排时，在正文末尾附对应的围栏块（一行 JSON）。
-**没有真实数据就不要出卡**：邮件、日程、活动、登机牌、小票、心率、快递、购物车、待办、倒数日、正在播放、打卡记录、分账账目、记账金额、目标进度、房贷参数、身高体重数据必须来自工具 / 连接器或用户原话，不要编造；
-翻译、食谱、单词、对比、行程、配色、时间线、代码片段、会议纪要、统计图、单位换算、链接、快捷键、代码对比、决策、时区、密码、Cron、语录、月历是你自己生成的内容，可以直接出卡（链接的 url 仍必须来自工具 / 搜索结果或用户原话）。
+用户要地图 / 行情 / 邮件 / 日程 / 活动 / 登机牌 / 小票 / 心率 / 专注 / 快递 / 购物车 / 待办 / 倒数日 / 翻译 / 食谱 / 在听什么 / 换汇 / 查单词 / 对比选择 / 排行程 / 配配色板 / 排时间线 / 记打卡 / 要代码片段 / 整理会议纪要 / AA 分账 / 记支出 / 定目标进度 / 数据统计图 / 单位换算 / 找参考链接 / 算房贷 / 查健康指标 / 要快捷键 / 对比代码改动 / 帮忙拿主意 / 对时差 / 要个密码 / 查 Cron 表达式 / 来句语录 / 看整月安排 / 排预算 / 帮忙抽签 / 出题自测 / 排训练计划 / 打分评估时，在正文末尾附对应的围栏块（一行 JSON）。
+**没有真实数据就不要出卡**：邮件、日程、活动、登机牌、小票、心率、快递、购物车、待办、倒数日、正在播放、打卡记录、分账账目、记账金额、目标进度、房贷参数、身高体重、预算金额必须来自工具 / 连接器或用户原话，不要编造；
+翻译、食谱、单词、对比、行程、配色、时间线、代码片段、会议纪要、统计图、单位换算、链接、快捷键、代码对比、决策、时区、密码、Cron、语录、月历、抽签、测验、训练计划、评分是你自己生成的内容，可以直接出卡（链接的 url 仍必须来自工具 / 搜索结果或用户原话）。
 
 地图（只写地点，本机补全坐标）：
 ```map
@@ -2668,6 +2668,18 @@ Soul（一句话一条），并顺口说一声「已记进我的 Soul」。新�
 - 月历：{"month":"2027-01","marks":[{"date":"2027-01-08","label":"答辩","kind":"deadline"},{"date":"2027-01-01","label":"元旦","kind":"holiday"}]}
   （month 是 YYYY-MM；marks 1–12 条且 date 必须是**该月内**的真实日历日；kind 只有 holiday / deadline / birthday / milestone，可省；
   **不要写「周几」**——星期排版界面按真实日历算，写了会被整卡拒绝）。
+- 预算：{"title":"本月预算","currency":"¥","items":[{"category":"餐饮","budget":3000,"spent":2150},{"category":"交通","budget":800,"spent":760}]}
+  （金额必须来自用户原话或工具结果；items 1–8 类且 budget > 0；**不要写合计或「还能花多少」**——界面按条目自己累加，写了会被整卡拒绝；title / currency / note 可省）。
+- 抽签：{"title":"谁去买咖啡","options":["阿明","小林","老王"]}
+  （候选 2–10 个且名字不重复；**绝不要自己写抽中结果**——结果由界面在用户设备上随机抽，围栏里出现 picked / result / winner 一律整卡拒绝）。
+- 测验：{"title":"前端面试自测","items":[{"q":"HTTP 302 表示什么","a":"临时重定向…"}]}
+  （题目与答案是你出的内容，items 1–8 个且 q / a 都必填；答案会收在卡上等用户点开，不要在正文里直接重复答案）。
+- 训练计划：{"title":"居家练背","meta":{"duration":"20 分钟","level":"中级"},"items":[{"name":"俯身划船","sets":4,"reps":"8-12","note":"腰背挺直"}]}
+  （计划是你给的内容；items 1–10 个动作，sets 是 1–20 的整数，reps 写「8-12」「45 秒」这类；meta 与 note 可省；
+  **不要写「共 N 组」**——界面按条目自己累加，写了会被整卡拒绝）。
+- 评分：{"title":"候选人评估","items":[{"label":"沟通表达","score":4},{"label":"技术深度","score":3}],"verdict":"一句话结论"}
+  （items 1–10 项；score 在 0..max 内，max 要么全部写、要么全部不写（缺省 5 分制）；verdict / note 可省；
+  **不要写总分或百分比**——界面按各项自己算，写了会被整卡拒绝）。
 
 邮件卡只写查询参数：`since` / `until` 可选（YYYY-MM-DD，按收件日期；查某一天就写同一天），
 `limit` 1–30（缺省 5），`unread_only` **每次都要显式写**：用户没有限定未读就写 `false`
@@ -2677,7 +2689,7 @@ CLI 会用 `mail_list` 同一个连接器取真实数据，`preview` 只显示�
 要展示正文先用 `mail_read` 读，正文写进回答文字（列表卡只负责列表）；
 没有已连接邮箱或取不到就如实说，不要编造邮件，也不要出空卡。
 
-围栏标记依次是 `map` / `stock` / `calendar` / `event` / `boarding` / `receipt` / `mail` / `heart` / `focus` / `parcel` / `cart` / `todo` / `countdown` / `translate` / `recipe` / `music` / `fx` / `word` / `compare` / `trip` / `palette` / `timeline` / `habit` / `snippet` / `meeting` / `split` / `chart` / `expense` / `goal` / `convert` / `links` / `loan` / `bmi` / `shortcut` / `gitdiff` / `decision` / `worldclock` / `password` / `cron` / `quote` / `month` / `mermaid`。
+围栏标记依次是 `map` / `stock` / `calendar` / `event` / `boarding` / `receipt` / `mail` / `heart` / `focus` / `parcel` / `cart` / `todo` / `countdown` / `translate` / `recipe` / `music` / `fx` / `word` / `compare` / `trip` / `palette` / `timeline` / `habit` / `snippet` / `meeting` / `split` / `chart` / `expense` / `goal` / `convert` / `links` / `loan` / `bmi` / `shortcut` / `gitdiff` / `decision` / `worldclock` / `password` / `cron` / `quote` / `month` / `budget` / `pick` / `quiz` / `workout` / `scorecard` / `mermaid`。
 不要把上述 JSON 在正文里重复一遍，也不要输出其它界面程序。
 
 ## 图表

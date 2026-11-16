@@ -34,6 +34,11 @@ import { PasswordCard } from "../../../components/src/kit/kit-password"
 import { CronCard } from "../../../components/src/kit/kit-cron"
 import { QuoteCard } from "../../../components/src/kit/kit-quote"
 import { MonthCard } from "../../../components/src/kit/kit-month"
+import { BudgetCard } from "../../../components/src/kit/kit-budget"
+import { PickCard } from "../../../components/src/kit/kit-pick"
+import { QuizCard } from "../../../components/src/kit/kit-quiz"
+import { WorkoutCard } from "../../../components/src/kit/kit-workout"
+import { ScorecardCard } from "../../../components/src/kit/kit-scorecard"
 import { MapView } from "../../../components/src/kit/kit-map"
 import { MermaidDiagram } from "../../../components/src/kit/kit-diagram"
 import { StockCard, type StockPeriod } from "../../../components/src/kit/kit-stock"
@@ -530,6 +535,22 @@ export default function CardsPage(props: CardsGalleryProps) {
         />
       ),
     },
+    {
+      label: "预算",
+      note: "金额来自你的原话 · 合计与剩余由界面算",
+      asks: ["这个月餐饮预算 3000 已花 2150，交通预算 800 已花 760"],
+      node: (
+        <BudgetCard
+          title="本月预算"
+          currency="¥"
+          items={[
+            { category: "餐饮", budget: 3000, spent: 2150 },
+            { category: "交通", budget: 800, spent: 760 },
+            { category: "娱乐", budget: 600, spent: 720 },
+          ]}
+        />
+      ),
+    },
   ]
 
   const genSamples: CardSampleSpec[] = [
@@ -821,6 +842,58 @@ export default function CardsPage(props: CardsGalleryProps) {
             { date: "2027-01-01", label: "元旦", kind: "holiday" },
             { date: "2027-01-08", label: "答辩", kind: "deadline" },
           ]}
+        />
+      ),
+    },
+    {
+      label: "抽签",
+      note: "结果由界面在你设备上随机抽",
+      asks: ["晚饭吃火锅还是烧烤，抽一个"],
+      node: <PickCard title="谁去买咖啡" options={["阿明", "小林", "老王"]} />,
+    },
+    {
+      label: "测验",
+      note: "题目 + 答案点开看",
+      asks: ["出 2 道 HTTP 状态码面试题考考我"],
+      node: (
+        <QuizCard
+          title="前端面试自测"
+          items={[
+            { q: "HTTP 302 表示什么？", a: "临时重定向：资源暂时换地址，客户端之后还应继续用原地址。" },
+            { q: "const 声明的对象能改属性吗？", a: "能。const 只锁定绑定（不能整体重新赋值），对象内部仍可变。" },
+          ]}
+        />
+      ),
+    },
+    {
+      label: "训练计划",
+      note: "动作 × 组数次数 · 总组数由界面累加",
+      asks: ["给我排个 20 分钟居家练背计划"],
+      node: (
+        <WorkoutCard
+          title="居家练背"
+          meta={{ duration: "20 分钟", level: "中级" }}
+          items={[
+            { name: "俯身划船", sets: 4, reps: "8-12", note: "腰背挺直" },
+            { name: "超人式", sets: 3, reps: "12" },
+            { name: "平板支撑", sets: 3, reps: "45 秒" },
+          ]}
+        />
+      ),
+    },
+    {
+      label: "评分表",
+      note: "各项得分 + 总分占比由界面算",
+      asks: ["按沟通表达、技术深度给这份方案打个分"],
+      node: (
+        <ScorecardCard
+          title="候选人评估"
+          items={[
+            { label: "沟通表达", score: 4 },
+            { label: "技术深度", score: 3 },
+            { label: "协作意识", score: 5 },
+          ]}
+          verdict="整体过硬，技术深度可以再补一个实际案例"
         />
       ),
     },

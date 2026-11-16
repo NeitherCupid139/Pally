@@ -9,6 +9,9 @@ import { loanPayment } from "../../components/src/kit/kit-loan"
 import { bmiHealthyRange, bmiLevel, bmiScore } from "../../components/src/kit/kit-bmi"
 import { decisionShares } from "../../components/src/kit/kit-decision"
 import { parseCronExpr } from "../../components/src/kit/kit-cron"
+import { budgetTotals } from "../../components/src/kit/kit-budget"
+import { workoutTotalSets } from "../../components/src/kit/kit-workout"
+import { scorecardTotals } from "../../components/src/kit/kit-scorecard"
 
 /** 金额显示：整数去尾巴、小数留 2 位、千分位。 */
 function money(n: number): string {
@@ -256,6 +259,47 @@ export function cardToText(card: CardView): string {
         `月历：${card.data.month}`,
         ...card.data.marks.map((m) => `- ${m.date.slice(5)} ${m.label}（${m.kind ?? "标记"}）`),
       ].join("\n")
+    case "budget": {
+      // 合计与剩余由界面推算（围栏里不写），转写沿用同一口径。
+      const totals = budgetTotals(card.data.items)
+      return [
+        `预算：${card.data.title ?? "预算"}`,
+        ...card.data.items.map((item) => {
+          const over = item.spent > item.budget
+          return `- ${item.category} 已花 ${money(item.spent)} / 预算 ${money(item.budget)}（${over ? `超 ${money(item.spent - item.budget)}` : `剩 ${money(item.budget - item.spent)}`}）`
+        }),
+        `合计已花 ${money(totals.spent)} / ${money(totals.budget)}`,
+      ].join("\n")
+    }
+    case "pick":
+      // 抽中的结果在卡片上（界面本机随机抽）；转写只带候选，不带会变的结果。
+      return [
+        `抽签：${card.data.title ?? "抽签"}`,
+        `候选：${card.data.options.join(" / ")}`,
+        "（结果在卡片上，由界面本机随机抽）",
+      ].join("\n")
+    case "quiz":
+      return [
+        card.data.title ? `测验：${card.data.title}` : "测验",
+        ...card.data.items.map((item, i) => `${i + 1}. ${item.q}\n   答：${item.a}`),
+      ].join("\n")
+    case "workout": {
+      const metaParts = [card.data.meta?.level, card.data.meta?.duration].filter(Boolean).join(" · ")
+      return [
+        `训练：${card.data.title ?? "训练计划"}${metaParts ? `（${metaParts}）` : ""}`,
+        ...card.data.items.map((item) => `- ${item.name} ${item.sets}×${item.reps}`),
+        `共 ${workoutTotalSets(card.data.items)} 组`,
+      ].join("\n")
+    }
+    case "scorecard": {
+      // 总分与占比由界面推算（同卡片口径）。
+      const totals = scorecardTotals(card.data.items)
+      return [
+        `评分：${card.data.title ?? "评分表"}`,
+        ...card.data.items.map((item) => `- ${item.label} ${item.score}/${item.max ?? 5}`),
+        `合计 ${money(totals.score)}/${money(totals.max)}（${totals.percent}%）`,
+      ].join("\n")
+    }
     case "mermaid":
       return card.data.code
   }

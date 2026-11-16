@@ -26,7 +26,7 @@ import Avatar from "./Avatar"
 
 export interface PaletteItem {
   id: string
-  kind: "action" | "bot" | "task"
+  kind: "action" | "bot" | "task" | "message"
   title: string
   desc?: string
   icon?: IconsName
@@ -35,6 +35,23 @@ export interface PaletteItem {
   disabled?: boolean
   category: string
   action: () => void
+}
+
+/** 会话消息命中数上限：面板是快速跳转不是全文检索，多了去对应会话翻。 */
+const MAX_MESSAGE_HITS = 12
+
+/** 命中行片段：命中词前后各留一点上下文，压成一行。 */
+function messageSnippet(text: string, query: string): string {
+  const idx = text.toLowerCase().indexOf(query)
+  const compact = (s: string) => s.replace(/\s+/g, " ").trim()
+  if (idx < 0) return compact(text.slice(0, 60))
+  const start = Math.max(0, idx - 12)
+  const end = Math.min(text.length, idx + query.length + 40)
+  return (
+    (start > 0 ? "…" : "") +
+    compact(text.slice(start, end)) +
+    (end < text.length ? "…" : "")
+  )
 }
 
 export interface CommandPaletteProps {
@@ -248,7 +265,33 @@ export default function CommandPalette(props: CommandPaletteProps) {
       }
     })
 
-    return [...actions, ...bots, ...tasks, ...inboxTasks, ...resumes]
+    /** 会话消息：只在有搜索词时扫（空词的面板是导航，不是消息流水）。
+     *  每个助理从最新往回扫，命中即收，跨助理合计封顶；点行跳进那个会话。 */
+    const messages: PaletteItem[] = []
+    const query = q().trim().toLowerCase()
+    if (query) {
+      for (const b of props.bots()) {
+        for (let i = b.messages.length - 1; i >= 0 && messages.length < MAX_MESSAGE_HITS; i--) {
+          const m = b.messages[i]
+          if (!m || (m.kind !== "user" && m.kind !== "bot") || m.text.trim() === "") continue
+          if (!m.text.toLowerCase().includes(query)) continue
+          messages.push({
+            id: `msg:${b.id}:${m.id}`,
+            kind: "message",
+            title: messageSnippet(m.text, query),
+            desc: `${b.name} · ${m.kind === "user" ? "你说" : `${b.name}说`}`,
+            icon: "message-circle",
+            category: "会话消息",
+            action: () => {
+              props.onClose()
+              props.onSelectBot(b.id)
+            },
+          })
+        }
+      }
+    }
+
+    return [...actions, ...bots, ...tasks, ...inboxTasks, ...resumes, ...messages]
   }
 
   const filtered = computed(() => {
@@ -303,7 +346,7 @@ export default function CommandPalette(props: CommandPaletteProps) {
             pointer.set(-1)
           }}
           autoFocus
-          placeholder="搜索助理、任务或操作…"
+          placeholder="搜索助理、任务、消息或操作…"
           style={{
             flex: 1,
             height: 28,
@@ -335,7 +378,7 @@ export default function CommandPalette(props: CommandPaletteProps) {
           <View style={{ paddingVertical: 40, alignItems: "center", gap: 8 }}>
             <Icons name="search" size={24} color="rgba(0,0,0,0.2)" />
             <Text style={{ fontSize: 14, color: "rgba(0,0,0,0.4)" }}>
-              {`没有找到匹配「${q()}」的助理、任务或命令`}
+              {`没有找到匹配「${q()}」的助理、任务、消息或命令`}
             </Text>
           </View>
         </If>
@@ -370,7 +413,7 @@ export default function CommandPalette(props: CommandPaletteProps) {
               <If when={item.kind === "bot" && !!item.bot}>
                 <Avatar look={item.bot!} size={30} />
               </If>
-              <If when={item.kind === "action" || item.kind === "task"}>
+              <If when={item.kind === "action" || item.kind === "task" || item.kind === "message"}>
                 <View
                   style={{
                     width: 30,

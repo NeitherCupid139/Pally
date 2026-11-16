@@ -183,6 +183,16 @@ export function preview(m?: Message): string {
           return `语录：${c.data.author ?? c.data.text.slice(0, 12)}`
         case "month":
           return `月历：${c.data.month} · ${c.data.marks.length} 个标记`
+        case "budget":
+          return `预算：${c.data.title ?? `${c.data.items.length} 类`}`
+        case "pick":
+          return `抽签：${c.data.title ?? `${c.data.options.length} 选 1`}`
+        case "quiz":
+          return `测验：${c.data.title ?? `${c.data.items.length} 题`}`
+        case "workout":
+          return `训练：${c.data.title ?? `${c.data.items.length} 个动作`}`
+        case "scorecard":
+          return `评分：${c.data.title ?? `${c.data.items.length} 项`}`
         case "mermaid":
           return `图表：${c.data.code.split(/\r?\n/, 1)[0]?.trim() ?? ""}`
       }

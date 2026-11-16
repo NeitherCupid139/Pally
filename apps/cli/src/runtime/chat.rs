@@ -902,6 +902,11 @@ const CARD_FENCE_LANGS: &[&str] = &[
     "cron",
     "quote",
     "month",
+    "budget",
+    "pick",
+    "quiz",
+    "workout",
+    "scorecard",
     "mermaid",
 ];
 

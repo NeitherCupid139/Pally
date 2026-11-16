@@ -59,6 +59,11 @@ export interface RunningTask {
   state: "queued" | "running"
 }
 
+/** 会话草稿：按助理保留输入框文字（2026-11-17）。Composer 在切会话 / 切页时
+ *  整个子树卸载，局部 text 信号会没——写入这份 Map，切回来时回填。
+ *  键是 bot id（含群组外的所有助理），值是最后一次输入的内容；发送即清。 */
+const COMPOSER_DRAFTS = new Map<string, string>()
+
 const ACTIVE_TASK_STATES = ["queued", "running", "waiting_approval"]
 
 /**
@@ -166,7 +171,7 @@ function Composer(props: {
   runningTask?: () => RunningTask | null
   onStopTask?: (taskId: string) => void
 }) {
-  const text = signal("")
+  const text = signal(COMPOSER_DRAFTS.get(props.bot().id) ?? "")
   const menu = signal(false)
   /** KitPopover 的锚点（Add 钮的包壳）。 */
   const anchor = signal<ViewRef | null>(null)
@@ -176,6 +181,15 @@ function Composer(props: {
   const mode = computed(() => (text().trim() ? "send" : props.runningTask?.() ? "cancel" : "mic"))
   const SEND_LABEL = { send: "发送", mic: "语音输入", cancel: "停止任务" } as const
   const SEND_ICON = { send: "arrow-up", mic: "mic", cancel: "square" } as const
+
+  /** 输入框文字的唯一写入口：同步进按助理的草稿（空串清除）。
+   *  编辑回填 / 快捷短语 / 手打都走这里，切走再回来不丢。 */
+  const setText = (v: string) => {
+    text.set(v)
+    const id = props.bot().id
+    if (v === "") COMPOSER_DRAFTS.delete(id)
+    else COMPOSER_DRAFTS.set(id, v)
+  }
 
   effect(() => {
     if (!notice()) return
@@ -187,13 +201,19 @@ function Composer(props: {
   effect(() => {
     const d = props.draft?.()
     if (!d) return
-    text.set(d.text)
+    setText(d.text)
+  })
+
+  // 切助理：换回那个助理留下的草稿（没有就是空框）。不写回 Map——读不算改。
+  effect(() => {
+    const id = props.bot().id
+    text.set(COMPOSER_DRAFTS.get(id) ?? "")
   })
 
   const send = () => {
     if (!text().trim()) return
     props.onSend(text().trim())
-    text.set("")
+    setText("")
   }
   /** 语音输入按 ADR-0024 改为平台原生识别，壳内改造未完成：不接死按钮，如实提示。 */
   const voiceUnavailable = () => {
@@ -203,8 +223,8 @@ function Composer(props: {
   // 图片档且会话附件没有上传后端（conversation.* 未实现，见 COMPAT）。
   const pick = (k: "app" | "schedule") => {
     menu.set(false)
-    if (k === "app") text.set("帮我把 Notion 连上，这样你就能 ")
-    if (k === "schedule") text.set("每周一早上 9 点，")
+    if (k === "app") setText("帮我把 Notion 连上，这样你就能 ")
+    if (k === "schedule") setText("每周一早上 9 点，")
   }
 
   // 快捷键支持：mod+enter 快捷发送
@@ -294,7 +314,7 @@ function Composer(props: {
                 multiline
                 submitBehavior={props.enterToSend() ? "submit" : "newline"}
                 value={text()}
-                onChange={({ value }: { value: string }) => text.set(value)}
+                onChange={({ value }: { value: string }) => setText(value)}
                 placeholder={`给 ${props.bot().name} 发消息`}
                 onSubmit={(e: { text: string }) => {
                   void e

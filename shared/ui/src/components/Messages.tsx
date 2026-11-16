@@ -66,6 +66,11 @@ import { PasswordCard } from "../../../components/src/kit/kit-password"
 import { CronCard } from "../../../components/src/kit/kit-cron"
 import { QuoteCard } from "../../../components/src/kit/kit-quote"
 import { MonthCard } from "../../../components/src/kit/kit-month"
+import { BudgetCard } from "../../../components/src/kit/kit-budget"
+import { PickCard } from "../../../components/src/kit/kit-pick"
+import { QuizCard } from "../../../components/src/kit/kit-quiz"
+import { WorkoutCard } from "../../../components/src/kit/kit-workout"
+import { ScorecardCard } from "../../../components/src/kit/kit-scorecard"
 import { cardToText, weatherToText } from "../card-text"
 import { Icons } from "../../../components/src/Icons"
 import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK, enterMotion, loopValue } from "../../../components/src/kit/motion"
@@ -609,7 +614,7 @@ function WeatherMessage(props: { m: () => Extract<Message, { kind: "weather" }> 
  *  recipe / music / fx / word / compare / trip / palette / timeline / habit /
  *  snippet / meeting / split / chart / expense / goal / convert / links /
  *  loan / bmi / shortcut / gitdiff / decision / worldclock / password / cron /
- *  quote / month 围栏；
+ *  quote / month / budget / pick / quiz / workout / scorecard 围栏；
  *  数据已在 `card-directive` 严格校验。 */
 function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
   const c = props.m().card
@@ -963,6 +968,37 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
           <MonthCard month={c.data.month} title={c.data.title} marks={c.data.marks} note={c.data.note} />
         </View>
       )
+    case "budget":
+      return (
+        <View style={shell}>
+          <BudgetCard title={c.data.title} currency={c.data.currency} items={c.data.items} note={c.data.note} />
+        </View>
+      )
+    case "pick":
+      // seedKey = 消息 id 派生的稳定 id：同一条卡跨重挂载不换抽中结果。
+      return (
+        <View style={shell}>
+          <PickCard title={c.data.title} options={c.data.options} note={c.data.note} seedKey={props.m().id} />
+        </View>
+      )
+    case "quiz":
+      return (
+        <View style={shell}>
+          <QuizCard title={c.data.title} items={c.data.items} note={c.data.note} />
+        </View>
+      )
+    case "workout":
+      return (
+        <View style={shell}>
+          <WorkoutCard title={c.data.title} meta={c.data.meta} items={c.data.items} note={c.data.note} />
+        </View>
+      )
+    case "scorecard":
+      return (
+        <View style={shell}>
+          <ScorecardCard title={c.data.title} items={c.data.items} verdict={c.data.verdict} note={c.data.note} />
+        </View>
+      )
     case "mail":
       // 占满一列（宽到 620 时卡片自己切列表 + 阅读双栏），不用套卡片的紧凑外壳。
       return (
@@ -1024,6 +1060,11 @@ const FOLLOW_UPS: Partial<Record<string, string[]>> = {
   cron: ["最近三次什么时候触发？", "换成每周一早上 8 点"],
   quote: ["再来一句", "这句话是什么背景？"],
   month: ["下个月有什么重要日子？", "把答辩那天标出来"],
+  budget: ["这个月还能花多少？", "餐饮超支了怎么调？"],
+  pick: ["再抽一次", "换成抽两个人"],
+  quiz: ["再来三道题", "第 2 题再讲讲"],
+  workout: ["换成 15 分钟的版本", "没有器械怎么练？"],
+  scorecard: ["为什么这项给 3 分？", "按 10 分制重新打"],
   mermaid: ["改成时序图", "把这段图存成文件"],
 }
 
@@ -1071,13 +1112,15 @@ function FollowUpChips(props: {
 
 /** ready 态的卡片 / 天气消息渲染（任务详情也复用，不依赖 bot / actions）。
  *  悬停有操作扇（复制摘要，card-text 转写；同文本消息的交互对齐）；天气
- *  loading / error 态没有可复制的真数据，不出扇。 */
+ *  loading / error 态没有可复制的真数据，不出扇。行下时间与文本气泡同口径
+ *  （悬停淡入 / 触屏常显）——卡片是回复的一部分，生产时间不该只有文本气泡能看到。 */
 export function CardMessageView(props: {
   m: () => Extract<Message, { kind: "card" | "weather" }>
   /** 追问回填（会话页传入；任务详情页没有 Composer，缺省不渲染追问 chips）。 */
   compose?: (text: string) => void
 }): JSX.Element {
   const m = props.m
+  const reveal = createMetaReveal()
   const copyText = () =>
     m().kind === "weather"
       ? weatherToText((m() as Extract<Message, { kind: "weather" }>).data!)
@@ -1090,28 +1133,37 @@ export function CardMessageView(props: {
       <FanCopy text={copyText} close={close} setPinned={setPinned} />
     ),
   }
-  return m().kind === "weather" ? (
-    <BotCardRow>
-      <If when={weatherReady}>
-        <ActionFan corner="tr" cornerRadius={24} acts={[copyAct]}>
-          <WeatherMessage m={() => m() as Extract<Message, { kind: "weather" }>} />
-        </ActionFan>
-      </If>
-      <If when={!weatherReady}>
-        <WeatherMessage m={() => m() as Extract<Message, { kind: "weather" }>} />
-      </If>
-      <FollowUpChips kind="weather" compose={props.compose} />
-    </BotCardRow>
-  ) : (
-    <BotCardRow>
-      <ActionFan corner="tr" cornerRadius={24} acts={[copyAct]}>
-        <CardMessage m={() => m() as Extract<Message, { kind: "card" }>} />
-      </ActionFan>
-      <FollowUpChips
-        kind={(m() as Extract<Message, { kind: "card" }>).card.type}
-        compose={props.compose}
-      />
-    </BotCardRow>
+  return (
+    <View
+      onMouseEnter={reveal.onMouseEnter}
+      onMouseLeave={reveal.onMouseLeave}
+      style={{ width: "100%", minWidth: 0 }}
+    >
+      {m().kind === "weather" ? (
+        <BotCardRow>
+          <If when={weatherReady}>
+            <ActionFan corner="tr" cornerRadius={24} acts={[copyAct]}>
+              <WeatherMessage m={() => m() as Extract<Message, { kind: "weather" }>} />
+            </ActionFan>
+          </If>
+          <If when={!weatherReady}>
+            <WeatherMessage m={() => m() as Extract<Message, { kind: "weather" }>} />
+          </If>
+          <FollowUpChips kind="weather" compose={props.compose} />
+        </BotCardRow>
+      ) : (
+        <BotCardRow>
+          <ActionFan corner="tr" cornerRadius={24} acts={[copyAct]}>
+            <CardMessage m={() => m() as Extract<Message, { kind: "card" }>} />
+          </ActionFan>
+          <FollowUpChips
+            kind={(m() as Extract<Message, { kind: "card" }>).card.type}
+            compose={props.compose}
+          />
+        </BotCardRow>
+      )}
+      <MsgTime at={() => m().sentAt} opacity={reveal.opacity} align="start" />
+    </View>
   )
 }
 

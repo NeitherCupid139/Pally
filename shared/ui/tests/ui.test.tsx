@@ -31,6 +31,10 @@ import { cronNextRuns, cronRunLabel, parseCronExpr } from "../../components/src/
 import { passwordGenerate } from "../../components/src/kit/kit-password"
 import { monthGrid } from "../../components/src/kit/kit-month"
 import { worldclockRow } from "../../components/src/kit/kit-worldclock"
+import { budgetTotals } from "../../components/src/kit/kit-budget"
+import { pickFrom } from "../../components/src/kit/kit-pick"
+import { workoutTotalSets } from "../../components/src/kit/kit-workout"
+import { scorecardTotals } from "../../components/src/kit/kit-scorecard"
 import { summarizeUsageDaily } from "../src/components/Sidebar"
 import { messageRowLayout } from "../src/message-layout"
 
@@ -1480,6 +1484,131 @@ test("时区 / 密码 / Cron / 语录 / 月历 围栏解析与确定性派生", 
     .toBe("「知行合一」—— 王阳明")
   expect(cardToText({ type: "month", data: { month: "2027-01", marks: [{ date: "2027-01-08", label: "答辩", kind: "deadline" }] } }))
     .toBe("月历：2027-01\n- 01-08 答辩（deadline）")
+})
+
+test("预算 / 抽签 / 测验 / 训练计划 / 评分 围栏解析与确定性派生", () => {
+  const BUDGET_VIEW = { title: "本月预算", currency: "¥", items: [{ category: "餐饮", budget: 3000, spent: 2150 }, { category: "交通", budget: 800, spent: 760 }] }
+  const PICK_VIEW = { title: "谁去买咖啡", options: ["阿明", "小林", "老王"] }
+  const QUIZ_VIEW = { title: "前端面试自测", items: [{ q: "HTTP 302 表示什么", a: "临时重定向" }] }
+  const WORKOUT_VIEW = { title: "居家练背", meta: { duration: "20 分钟", level: "中级" }, items: [{ name: "俯身划船", sets: 4, reps: "8-12", note: "腰背挺直" }, { name: "平板支撑", sets: 3, reps: "45 秒" }] }
+  const SCORECARD_VIEW = { title: "候选人评估", items: [{ label: "沟通表达", score: 4 }, { label: "技术深度", score: 3 }], verdict: "整体过硬" }
+
+  const ok = parseCardReply(
+    "如下。\n```budget\n" +
+      JSON.stringify(BUDGET_VIEW) +
+      "\n```\n```pick\n" +
+      JSON.stringify(PICK_VIEW) +
+      "\n```\n```quiz\n" +
+      JSON.stringify(QUIZ_VIEW) +
+      "\n```\n```workout\n" +
+      JSON.stringify(WORKOUT_VIEW) +
+      "\n```\n```scorecard\n" +
+      JSON.stringify(SCORECARD_VIEW) +
+      "\n```",
+  )
+  expect(ok.text).toBe("如下。")
+  expect(ok.cards.length).toBe(5)
+
+  const budget = ok.cards[0] as { card: { type: string; data: { currency?: string; items: { category: string; budget: number; spent: number }[] } } }
+  expect(budget.card.type).toBe("budget")
+  expect(budget.card.data.currency).toBe("¥")
+  expect(budget.card.data.items[0]?.spent).toBe(2150)
+
+  const pick = ok.cards[1] as { card: { type: string; data: { options: string[] } } }
+  expect(pick.card.type).toBe("pick")
+  expect(pick.card.data.options.length).toBe(3)
+
+  const quiz = ok.cards[2] as { card: { type: string; data: { items: { q: string; a: string }[] } } }
+  expect(quiz.card.type).toBe("quiz")
+  expect(quiz.card.data.items[0]?.a).toBe("临时重定向")
+
+  const workout = ok.cards[3] as { card: { type: string; data: { meta?: { level?: string }; items: { name: string; sets: number; reps: string; note?: string }[] } } }
+  expect(workout.card.type).toBe("workout")
+  expect(workout.card.data.meta?.level).toBe("中级")
+  expect(workout.card.data.items[0]?.sets).toBe(4)
+
+  const scorecard = ok.cards[4] as { card: { type: string; data: { items: { label: string; score: number; max?: number }[]; verdict?: string } } }
+  expect(scorecard.card.type).toBe("scorecard")
+  expect(scorecard.card.data.items[1]?.score).toBe(3)
+  expect(scorecard.card.data.verdict).toBe("整体过硬")
+
+  // 非法形态 → 整段回落正文：预算金额越界 / 空分类 / 空条目 /
+  // 抽签写了 picked / result / winner / 候选不足或重名或空白 /
+  // 测验缺答案 / 空题目 /
+  // 训练 sets 越界或非整数 / reps 空白 / meta 全空 /
+  // 评分 score 越界 / max 混写 / max 为 0 / 空标签。
+  for (const [lang, bad] of [
+    ["budget", { ...BUDGET_VIEW, items: [{ category: "餐饮", budget: 0, spent: 0 }] }],
+    ["budget", { ...BUDGET_VIEW, items: [{ category: "餐饮", budget: 3000, spent: -1 }] }],
+    ["budget", { ...BUDGET_VIEW, items: [{ category: "  ", budget: 3000, spent: 0 }] }],
+    ["budget", { ...BUDGET_VIEW, items: [] }],
+    ["pick", { ...PICK_VIEW, picked: "阿明" }],
+    ["pick", { ...PICK_VIEW, result: "阿明" }],
+    ["pick", { ...PICK_VIEW, winner: "阿明" }],
+    ["pick", { ...PICK_VIEW, options: ["只此一个"] }],
+    ["pick", { ...PICK_VIEW, options: ["阿明", "阿明"] }],
+    ["pick", { ...PICK_VIEW, options: ["阿明", "   "] }],
+    ["quiz", { ...QUIZ_VIEW, items: [{ q: "只有题" }] }],
+    ["quiz", { ...QUIZ_VIEW, items: [{ q: "   ", a: "答案" }] }],
+    ["quiz", { ...QUIZ_VIEW, items: [] }],
+    ["workout", { ...WORKOUT_VIEW, items: [{ name: "俯卧撑", sets: 0, reps: "10" }] }],
+    ["workout", { ...WORKOUT_VIEW, items: [{ name: "俯卧撑", sets: 21, reps: "10" }] }],
+    ["workout", { ...WORKOUT_VIEW, items: [{ name: "平板支撑", sets: 2.5, reps: "45 秒" }] }],
+    ["workout", { ...WORKOUT_VIEW, items: [{ name: "俯卧撑", sets: 3, reps: "   " }] }],
+    ["workout", { ...WORKOUT_VIEW, meta: {} }],
+    ["scorecard", { ...SCORECARD_VIEW, items: [{ label: "超满分", score: 6 }] }],
+    ["scorecard", { ...SCORECARD_VIEW, items: [{ label: "负分", score: -1 }] }],
+    ["scorecard", { ...SCORECARD_VIEW, items: [{ label: "带满分", score: 9, max: 10 }, { label: "不带", score: 3 }] }],
+    ["scorecard", { ...SCORECARD_VIEW, items: [{ label: "零满分", score: 0, max: 0 }] }],
+    ["scorecard", { ...SCORECARD_VIEW, items: [{ label: "   ", score: 3 }] }],
+  ] as const) {
+    const rawBad = "```" + lang + "\n" + JSON.stringify(bad) + "\n```"
+    expect(parseCardReply(rawBad)).toEqual({ text: rawBad, cards: [] })
+  }
+
+  // 可选字段宽松：预算无 title / currency，抽签无 title，测验无 title，
+  // 训练无 title / meta，评分无 title / verdict，照常成卡。
+  const sparse = parseCardReply(
+    "```budget\n" +
+      JSON.stringify({ items: [{ category: "餐饮", budget: 3000, spent: 2150 }] }) +
+      "\n```\n```pick\n" +
+      JSON.stringify({ options: ["上山", "下海"] }) +
+      "\n```\n```quiz\n" +
+      JSON.stringify({ items: [{ q: "1+1", a: "2" }] }) +
+      "\n```\n```workout\n" +
+      JSON.stringify({ items: [{ name: "深蹲", sets: 3, reps: "12" }] }) +
+      "\n```\n```scorecard\n" +
+      JSON.stringify({ items: [{ label: "沟通", score: 5 }] }) +
+      "\n```",
+  )
+  expect(sparse.cards.length).toBe(5)
+  const sparseBudget = sparse.cards[0] as { card: { data: { title?: string; currency?: string } } }
+  expect(sparseBudget.card.data.title).toBe(undefined)
+  expect(sparseBudget.card.data.currency).toBe(undefined)
+  const sparseWorkout = sparse.cards[3] as { card: { data: { meta?: unknown } } }
+  expect(sparseWorkout.card.data.meta).toBe(undefined)
+
+  // 派生：合计 / 总组数 / 总分与占比按条目确定性推算；抽签随机可注入。
+  expect(budgetTotals(budget.card.data.items)).toEqual({ budget: 3800, spent: 2910 })
+  expect(workoutTotalSets(workout.card.data.items)).toBe(7)
+  const totals = scorecardTotals(scorecard.card.data.items)
+  expect(totals.score).toBe(7)
+  expect(totals.max).toBe(10)
+  expect(totals.percent).toBe(70)
+  expect(pickFrom(["阿明", "小林", "老王"], () => 0)).toBe("阿明")
+  expect(pickFrom(["阿明", "小林", "老王"], () => 0.99)).toBe("老王")
+
+  // 复制文本：五张新卡各有转写形态（抽签不带会变的结果，参数派生值由界面算）。
+  expect(cardToText({ type: "budget", data: BUDGET_VIEW }))
+    .toBe("预算：本月预算\n- 餐饮 已花 2,150 / 预算 3,000（剩 850）\n- 交通 已花 760 / 预算 800（剩 40）\n合计已花 2,910 / 3,800")
+  expect(cardToText({ type: "pick", data: PICK_VIEW }))
+    .toBe("抽签：谁去买咖啡\n候选：阿明 / 小林 / 老王\n（结果在卡片上，由界面本机随机抽）")
+  expect(cardToText({ type: "quiz", data: QUIZ_VIEW }))
+    .toBe("测验：前端面试自测\n1. HTTP 302 表示什么\n   答：临时重定向")
+  expect(cardToText({ type: "workout", data: WORKOUT_VIEW }))
+    .toBe("训练：居家练背（中级 · 20 分钟）\n- 俯身划船 4×8-12\n- 平板支撑 3×45 秒\n共 7 组")
+  expect(cardToText({ type: "scorecard", data: SCORECARD_VIEW }))
+    .toBe("评分：候选人评估\n- 沟通表达 4/5\n- 技术深度 3/5\n合计 7/10（70%）")
 })
 
 test("卡片一览页：全部卡型实样可达，问一问交给 onAsk 而不自动执行", async () => {
