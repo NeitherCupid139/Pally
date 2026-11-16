@@ -1213,7 +1213,7 @@ export default function Sidebar(props: {
                 <QrArrivalCanvas
                   value={pairingUrl}
                   open={() => pairingOpen() && pairingState() === "ready"}
-                  variant="beam"
+                  variant="dust"
                   cell={4}
                 />
               </View>

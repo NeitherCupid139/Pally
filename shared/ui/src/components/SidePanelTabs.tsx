@@ -1291,7 +1291,7 @@ export function CommsPage(props: {
             <QrArrivalCanvas
               value={() => scanPhase()?.qr_url ?? ""}
               open={() => scanOpen()}
-              variant="beam"
+              variant="dust"
               cell={4}
               speed={0.5}
             />
