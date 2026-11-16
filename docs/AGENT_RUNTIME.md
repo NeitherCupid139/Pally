@@ -264,6 +264,7 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 - **后台产出懒投递**：任务终态产出经 `chat::record_bot_event` 落 `chat_messages` event 行（`[后台完成/失败/超时/取消/中断/拒绝 task=…]` + 正文），**不触发前台回合**——用户下次开口经 `build_history`（event 行以 user 形态回喂）自然带上；只服务 `bot:` 前缀任务。`REPORT_ADDENDUM` / `{{report}}` / 每轮 `ChatNotice::Round` / Tick / 汇报 fallback 全部删除；`run_task` / `continue_task` 不再收 `round_tx`。
 - **派发边界**：生产聊天路径不自动派发；确定性直派（`dispatch_chat` + `classify_message`）只剩两个调用方——iOS `/v1/task/chat`（行为不变）与 `--offline` faux 冒烟。离线运行跳过任务命名（`summarize_title` offline 短路，避免解析真模型摸 Keychain）。A2UI 流式照旧（帧由前台回合写），回执 owner 生产绑 `chat:<bot>` 伪任务（`a2ui_start_stream` 放行该前缀）、离线直派绑真任务；`chat_send` 响应的 `task` 仅直派时非空。
 - **对话 feed**：`chat_messages` 表 v25（`DATA_MODEL.md` §3）；`chat_send` 把响应等待上限压在 8s（壳 IPC 读超时 10s），超时回复走 feed。前台回合失败（取消除外）在 `chat_turn` 外层落一条固定文案的 `assistant` 结果行（`[回复失败] …`，不含正文 / 密钥 / 工具原始错误），`chat.send` 等待窗与 `chat.messages` 增量拉取都能拿到；A2UI 流另有 error 帧路径。
+- **转述卡片确定性补回**：后台产出的富卡片围栏（weather / map / stock / …）只在 `role='event'` 行里，对话 feed 的接口（`chat_assistant_since`）只取 `role='assistant'`，且 event 行不直接显示。用户下次开口若模型把围栏改写丢掉（纯转述回合、`chat_turn` 本轮没调工具），`chat_turn` 在 `complete` 前从触发 seq 之前最近的 event 行抽出卡片围栏，经 `A2uiStreamProcessor::inject_relay_text` 补一条 text_delta + 并入 DB 最终文本；UI 的 A2UI 流与快照两路都用 sourceMessageId 派生的稳定卡片 id 拆卡、幂等去重。于是任务详情与对话看到同一份卡片，不依赖模型守不守「原样转发」的提示词。
 
 ---
 

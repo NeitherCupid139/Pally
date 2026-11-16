@@ -735,6 +735,8 @@ async fn chat_turn_inner(
     let final_messages = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
     let processor_observer = a2ui_processor.clone();
     let messages_observer = Arc::clone(&final_messages);
+    let tool_started = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let tool_started_observer = Arc::clone(&tool_started);
     let observer: Arc<dyn Fn(LoopEvent) + Send + Sync> = Arc::new(move |ev: LoopEvent| match ev {
         LoopEvent::Delta { text } => {
             if let Some(processor) = processor_observer.as_ref() {
@@ -744,6 +746,9 @@ async fn chat_turn_inner(
                     }
                 }
             }
+        }
+        LoopEvent::ToolStarted { .. } => {
+            tool_started_observer.store(true, std::sync::atomic::Ordering::Relaxed);
         }
         LoopEvent::Message { role, text } if role == "assistant" => {
             if cancel_flag.is_cancelled() {
@@ -818,7 +823,25 @@ async fn chat_turn_inner(
                 } else {
                     final_message
                 };
-                if let Err(error) = processor.complete_with(&final_message, |text| text.to_string())
+                // 纯转述回合（本轮没调工具）里，模型改写丢掉了后台产出的卡片围栏：
+                // 确定性补回，保证对话里也能看到与任务详情一致的卡片。
+                let relay = if !tool_started.load(std::sync::atomic::Ordering::Relaxed)
+                    && !has_card_fence(&final_message)
+                {
+                    relay_card_fences(rt, bot, trigger.seq)
+                } else {
+                    Vec::new()
+                };
+                let mut complete_text = final_message.clone();
+                if !relay.is_empty() {
+                    let tail = format!("\n\n{}", relay.join("\n\n"));
+                    if let Err(error) = processor.inject_relay_text(&tail) {
+                        let _ = processor.fail(error);
+                        return Ok(());
+                    }
+                    complete_text.push_str(&tail);
+                }
+                if let Err(error) = processor.complete_with(&complete_text, |text| text.to_string())
                 {
                     let _ = processor.fail(error);
                 }
@@ -833,6 +856,68 @@ async fn chat_turn_inner(
     // 回合失败不打断主流程：外层 `chat_turn` 已落下一条 feed 错误行（取消除外），
     // 这里只把结果透回去，调用方照常忽略。
     out.map(|_| ())
+}
+
+/// 卡片围栏的语言标记（与 `shared/ui/src/card-directive.ts` 的 LANGS 同口径）。
+const CARD_FENCE_LANGS: &[&str] = &[
+    "weather", "map", "stock", "event", "calendar", "boarding", "receipt", "mail", "heart",
+    "focus", "mermaid",
+];
+
+/// 从一段文本里抽出所有卡片围栏（含 ```lang … ``` 整块）。只认上面的白名单，
+/// ` ```a2ui ` 等不在此列——避免把协议围栏当交付卡片补进对话。
+fn extract_card_fences(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(rel) = rest.find("```") {
+        let block = &rest[rel..];
+        let after = &block[3..];
+        let after = after.trim_start_matches([' ', '\t']);
+        let Some(lang_end) = after.find(['\n', '\r']) else {
+            break;
+        };
+        let lang = &after[..lang_end];
+        if !CARD_FENCE_LANGS.contains(&lang) {
+            rest = &block[3..];
+            continue;
+        }
+        let Some(nl) = after.find('\n') else { break };
+        let body_start = nl + 1;
+        let Some(close_rel) = after[body_start..].find("```") else {
+            break;
+        };
+        let close_at = body_start + close_rel;
+        let fence = format!("```{lang}\n{}```", &after[body_start..close_at]);
+        out.push(fence);
+        rest = &after[close_at + 3..];
+    }
+    out
+}
+
+/// 文本里是否已有任意卡片围栏（避免重复补卡）。
+fn has_card_fence(text: &str) -> bool {
+    CARD_FENCE_LANGS
+        .iter()
+        .any(|lang| text.contains(&format!("```{lang}")))
+}
+
+/// 找到触发本轮之前、紧邻本轮的后台产出（`role='event'`）里的卡片围栏。
+///
+/// 只在「event 是本轮之前的最后一条消息」时补——即后台刚产出、用户紧接着追问，
+/// 中间没有别的 assistant/user 回合。这样「追问刚完成的产出」命中，而隔了几轮
+/// 闲聊再补旧卡不会命中（误补会反复冒出上一张卡）。模型改写转述丢围栏时用它
+/// 确定性补回。
+fn relay_card_fences(rt: &Arc<Runtime>, bot: &str, before_seq: i64) -> Vec<String> {
+    let rows = rt
+        .store
+        .recent_chat_messages(bot, CHAT_HISTORY_ROWS)
+        .unwrap_or_default();
+    // 取本轮之前最后一条消息；只有它正好是 event 才补。
+    let last = rows.into_iter().rev().find(|m| m.seq < before_seq);
+    match last {
+        Some(m) if m.role == "event" => extract_card_fences(&m.text),
+        _ => Vec::new(),
+    }
 }
 
 /// Chat Agent 的上下文历史：最近 [`CHAT_HISTORY_ROWS`] 行（升序）。

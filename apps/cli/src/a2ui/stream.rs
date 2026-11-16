@@ -340,6 +340,17 @@ impl A2uiStreamProcessor {
         self.complete_with(final_message, str::to_string)
     }
 
+    /// 回合末尾确定性补发一段文本（如后台产出被模型改写丢掉的卡片围栏）：
+    /// 既作为 text_delta 发给 UI（UI 的 complete 帧用累积文本），也纳入 DB 最终
+    /// 文本（`replace_visible_text`），两路保持一致。围栏不含 ` ```a2ui `，parser
+    /// 不会把它当 envelope，无一致性校验风险。
+    pub fn inject_relay_text(&self, text: &str) -> Result<(), A2uiProtocolError> {
+        if self.failed || self.terminal || text.trim().is_empty() {
+            return Ok(());
+        }
+        self.writer.text(text)
+    }
+
     pub fn complete_with(
         &mut self,
         final_message: &str,

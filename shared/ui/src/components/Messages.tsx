@@ -657,6 +657,22 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
   }
 }
 
+/** ready 态的卡片 / 天气消息渲染（任务详情也复用，不依赖 bot / actions）。 */
+export function CardMessageView(props: {
+  m: () => Extract<Message, { kind: "card" | "weather" }>
+}): JSX.Element {
+  const m = props.m
+  return m().kind === "weather" ? (
+    <BotCardRow>
+      <WeatherMessage m={() => m() as Extract<Message, { kind: "weather" }>} />
+    </BotCardRow>
+  ) : (
+    <BotCardRow>
+      <CardMessage m={() => m() as Extract<Message, { kind: "card" }>} />
+    </BotCardRow>
+  )
+}
+
 export default function MessageView(props: {
   /** 访问器：消息状态随时在变（由各卡片内部通过 m() 访问器响应）。 */
   m: () => Message
@@ -686,17 +702,8 @@ export default function MessageView(props: {
         </BotCardRow>
       )
     case "weather":
-      return (
-        <BotCardRow>
-          <WeatherMessage m={() => m() as Extract<Message, { kind: "weather" }>} />
-        </BotCardRow>
-      )
     case "card":
-      return (
-        <BotCardRow>
-          <CardMessage m={() => m() as Extract<Message, { kind: "card" }>} />
-        </BotCardRow>
-      )
+      return <CardMessageView m={() => m() as Extract<Message, { kind: "card" | "weather" }>} />
   }
 }
 

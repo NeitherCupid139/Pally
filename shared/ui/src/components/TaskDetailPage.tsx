@@ -47,9 +47,12 @@ import {
   type LiveApproval,
   type LiveTask,
 } from "../bridge"
+import { CardMessageView } from "./Messages"
 import ThoughtTrace from "./ThoughtTrace"
 import ApprovalDialog from "./ApprovalDialog"
-import { msgTime } from "../lib"
+import { planCardReply } from "../card-directive"
+import { msgTime, uid } from "../lib"
+import type { Message } from "../data"
 
 /** 进场 / 退场时长（位移走 travel 曲线）。 */
 const PUSH_IN_MS = 260
@@ -100,6 +103,9 @@ export default function TaskDetailPage(props: {
     )
   }
   const events = computed(() => detail()?.events ?? [])
+  /** 结果正文里的卡片围栏拆成 ready 卡片消息（与会话页同口径，见 C-79）；
+   *  稳定 id 只在本次详情展示用，不进全局消息流。 */
+  const resultPlan = computed(() => planCardReply(task()?.result ?? "", () => uid("detail-card")))
   /** 该任务当前的待审批（存在即显示「为什么问你」摘要）。 */
   const approval = computed(() =>
     liveApprovals().find((a) => props.target() !== null && a.task_id === props.target()!.id),
@@ -300,10 +306,11 @@ export default function TaskDetailPage(props: {
                   <Text style={{ fontSize: 12, fontWeight: "600", color: "rgba(0,0,0,0.5)" }}>
                     结果
                   </Text>
-                  {/* 结果正文与会话同源（CLI 的任务结果），按 Markdown 渲染：
-                      表格 / 代码块在面板内滚动，不再退化成一行行竖线。 */}
+                  {/* 结果正文与会话同源（CLI 的任务结果）：所有卡片围栏（天气 /
+                      地图 / 小票 / 股市 / Mermaid…）都拆成 ready 卡片，不再当
+                      Markdown 代码块露出原始 JSON；其余正文按 Markdown 渲染。 */}
                   <TextView
-                    markdown={task()?.result}
+                    markdown={resultPlan().text}
                     selectable
                     links="open"
                     style={{ maxWidth: "100%", minWidth: 0 }}
@@ -320,6 +327,13 @@ export default function TaskDetailPage(props: {
                       codeBlockScroll: { maxWidth: "100%", minWidth: 0 },
                     }}
                   />
+                  <Each of={resultPlan().messages} key={(m) => m.id}>
+                    {(m) => (
+                      <CardMessageView
+                        m={() => m() as Extract<Message, { kind: "card" | "weather" }>}
+                      />
+                    )}
+                  </Each>
                 </View>
               </If>
 

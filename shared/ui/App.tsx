@@ -76,6 +76,27 @@ import { validateA2UIEnvelope, isRecord } from "./src/a2ui/protocol"
 import { taskResumeRouteCompatible } from "./src/task-inbox"
 import { CANVAS_BG } from "./src/theme"
 
+/** 卡片围栏生成的消息用 sourceMessageId 派生的稳定 id：A2UI 流与快照两条路径
+ *  可能都拆到同一条 assistant 消息，按 id 去重，避免同一张卡建两次。 */
+const cardMsgId = (sourceId: string, index: number) => `${sourceId}:card:${index}`
+
+/** 把一条正文解析出的卡片消息幂等地并入 bot，返回去掉围栏后的正文。 */
+const mergeCardPlan = (
+  botId: string,
+  sourceId: string,
+  rawText: string,
+): { text: string; cards: Extract<Message, { kind: "card" | "weather" }>[] } => {
+  let i = 0
+  const plan = planCardReply(rawText, () => cardMsgId(sourceId, i++))
+  return {
+    text: plan.text,
+    cards: plan.messages.filter(
+      (m): m is Extract<Message, { kind: "card" | "weather" }> =>
+        m.kind === "card" || m.kind === "weather",
+    ),
+  }
+}
+
 /** 引导完成标记经 `src/store.ts`（`nsh` 0.3 `Storage`）跨启动持久。 */
 import { getItem, setItem, removeItem } from "./src/store"
 const OB_KEY = "bots.onboarded"
@@ -512,6 +533,7 @@ export function App(): JSX.Element {
       const turn = replyingTurns.get(token)
       if (turn?.botId === botId && !turn.messageId) {
         replyingTurns.delete(token)
+        clearReplyWatch(token)
         changed = true
       }
     }
@@ -685,9 +707,9 @@ export function App(): JSX.Element {
         if (lastUser) actions.stick(lastUser.id, reply.sticker, "bot")
       }
       // 回复里的结构化围栏（天气 / 地图 / 小票…）直接生成为 ready 态卡片消息。
-      const plan = planCardReply(reply.text, () => uid("c"))
       const stableId = typeof row.source_message_id === "string" && row.source_message_id.length > 0 ? row.source_message_id : null
       const taskId = typeof row.task_id === "string" && row.task_id.length > 0 ? row.task_id : undefined
+      const plan = mergeCardPlan(row.bot_id, stableId ?? String(row.seq), reply.text)
       if (stableId) {
         const existing = bot.messages.find((m) => m.kind === "bot" && m.id === stableId && (!taskId || !m.taskId || m.taskId === taskId))
         const resolvedTaskId = taskId ?? (existing?.kind === "bot" ? existing.taskId : undefined)
@@ -695,7 +717,9 @@ export function App(): JSX.Element {
         const hasText = plan.text.length > 0
         if (hasText || hasSurface || existing) upsertStreamMessage(row.bot_id, resolvedTaskId, stableId, plan.text, undefined, true)
       } else if (plan.text) push(row.bot_id, { id: uid(), kind: "bot", text: plan.text })
-      for (const item of plan.messages) push(row.bot_id, item)
+      for (const item of plan.cards) {
+        if (!bot.messages.some((m) => m.id === item.id)) push(row.bot_id, item)
+      }
     }
   }
 
@@ -791,9 +815,25 @@ export function App(): JSX.Element {
           }
           const currentMessage = bot.messages.find((message) => message.kind === "bot" && message.id === frame.sourceMessageId && message.taskId === frame.taskId)
           const alreadyFinal = currentMessage?.kind === "bot" && currentMessage.streamComplete === true
-          const text = frame.type === "text_delta" && !alreadyFinal ? `${currentMessage?.kind === "bot" ? currentMessage.text : ""}${frame.text ?? ""}` : currentMessage?.kind === "bot" ? currentMessage.text : ""
-          upsertStreamMessage(frame.botId, frame.taskId, frame.sourceMessageId, text, frame.streamId, frame.type === "complete" || frame.type === "error")
-          if (frame.type === "complete" || frame.type === "error") queuedMessages.update((items) => items.filter((item) => item.id !== binding.userMessageId))
+          let text = frame.type === "text_delta" && !alreadyFinal ? `${currentMessage?.kind === "bot" ? currentMessage.text : ""}${frame.text ?? ""}` : currentMessage?.kind === "bot" ? currentMessage.text : ""
+          const terminal = frame.type === "complete" || frame.type === "error"
+          // 流结束时把 assistant 文本里的贴纸 / 卡片围栏拆掉（与快照路径同一套
+          // parseStickerReply + mergeCardPlan + 稳定 id 幂等去重），正文气泡不再
+          // 露出原始 JSON；两条路径谁先到都一样，不会重复贴 / 重复建卡。
+          if (terminal && text) {
+            const sticker = parseStickerReply(text)
+            if (sticker.sticker) {
+              const lastUser = [...bot.messages].reverse().find((m) => m.kind === "user")
+              if (lastUser) actions.stick(lastUser.id, sticker.sticker, "bot")
+            }
+            const plan = mergeCardPlan(frame.botId, frame.sourceMessageId, sticker.text)
+            text = plan.text
+            for (const item of plan.cards) {
+              if (!bot.messages.some((m) => m.id === item.id)) push(frame.botId, item)
+            }
+          }
+          upsertStreamMessage(frame.botId, frame.taskId, frame.sourceMessageId, text, frame.streamId, terminal)
+          if (terminal) queuedMessages.update((items) => items.filter((item) => item.id !== binding.userMessageId))
           if (frame.type === "complete" || frame.type === "error") {
             endReplying(frame.streamId)
             sweepUnstartedReplies(frame.botId)
