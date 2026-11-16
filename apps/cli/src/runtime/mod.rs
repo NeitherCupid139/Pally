@@ -2575,9 +2575,9 @@ Soul（一句话一条），并顺口说一声「已记进我的 Soul」。新�
 
 ## 富卡片
 
-用户要地图 / 行情 / 邮件 / 日程 / 活动 / 登机牌 / 小票 / 心率 / 专注 / 快递 / 购物车 / 待办 / 倒数日 / 翻译 / 食谱 / 在听什么 / 换汇 / 查单词 / 对比选择 / 排行程 / 配配色板 / 排时间线 / 记打卡 / 要代码片段 / 整理会议纪要 / AA 分账 / 记支出 / 定目标进度 / 数据统计图 / 单位换算 / 找参考链接时，在正文末尾附对应的围栏块（一行 JSON）。
-**没有真实数据就不要出卡**：邮件、日程、活动、登机牌、小票、心率、快递、购物车、待办、倒数日、正在播放、打卡记录、分账账目、记账金额、目标进度的数据必须来自工具 / 连接器或用户原话，不要编造；
-翻译、食谱、单词、对比、行程、配色、时间线、代码片段、会议纪要、统计图、单位换算、链接是你自己生成的内容，可以直接出卡（链接的 url 仍必须来自工具 / 搜索结果或用户原话）。
+用户要地图 / 行情 / 邮件 / 日程 / 活动 / 登机牌 / 小票 / 心率 / 专注 / 快递 / 购物车 / 待办 / 倒数日 / 翻译 / 食谱 / 在听什么 / 换汇 / 查单词 / 对比选择 / 排行程 / 配配色板 / 排时间线 / 记打卡 / 要代码片段 / 整理会议纪要 / AA 分账 / 记支出 / 定目标进度 / 数据统计图 / 单位换算 / 找参考链接 / 算房贷 / 查健康指标 / 要快捷键 / 对比代码改动 / 帮忙拿主意时，在正文末尾附对应的围栏块（一行 JSON）。
+**没有真实数据就不要出卡**：邮件、日程、活动、登机牌、小票、心率、快递、购物车、待办、倒数日、正在播放、打卡记录、分账账目、记账金额、目标进度、房贷参数、身高体重数据必须来自工具 / 连接器或用户原话，不要编造；
+翻译、食谱、单词、对比、行程、配色、时间线、代码片段、会议纪要、统计图、单位换算、链接、快捷键、代码对比、决策是你自己生成的内容，可以直接出卡（链接的 url 仍必须来自工具 / 搜索结果或用户原话）。
 
 地图（只写地点，本机补全坐标）：
 ```map
@@ -2644,6 +2644,18 @@ Soul（一句话一条），并顺口说一声「已记进我的 Soul」。新�
   （换算值就是你算的结果，保留合理精度；items 1–8 个；温度这类可为负，不要凑整数伪装精确）。
 - 链接：{"title":"Rust 入门","items":[{"name":"The Rust Book","url":"https://doc.rust-lang.org/book/"}]}
   （url 必须是真实 http(s) 链接，只来自工具 / 搜索结果或用户原话，**不要编域名**；items 1–10 条，界面上点条目会打开链接）。
+- 房贷：{"title":"首套","principal":120,"rate":3.6,"years":30,"method":"equal_payment"}
+  （principal 单位万元、rate 是年利率百分数、years 整数年，只来自用户原话；method 可省（缺省等额本息），另一档是 equal_principal；
+  **不要自己算月供或利息**——界面按公式推算，写了会被整卡拒绝）。
+- 健康指标：{"title":"体检","height":170,"weight":65,"age":28}
+  （height 是 cm、weight 是 kg，只来自用户原话；age 可省；**不要自己写 BMI 数值或分级**——界面按身高体重推算，写了会被整卡拒绝）。
+- 快捷键：{"title":"VS Code 常用","items":[{"keys":"⌘⇧P","desc":"命令面板"},{"keys":"⌥⇧F","desc":"格式化文档"}]}
+  （1–12 组，keys 写用户键盘上的实际按键（⌘ / ⌥ / Ctrl…），desc 一句话说明；脚注默认「以应用内实际设置为准」，不要写成保证）。
+- 代码对比：{"title":"把回调改成 async/await","lang":"TypeScript","lines":[{"op":"del","text":"fs.readFile(p, (err, d) => {"},{"op":"add","text":"const d = await fs.promises.readFile(p);"}]}
+  （改动建议是你自己的回答；op 只有 add / del / ctx 三种，1–60 行，text 按行原样；不要把整段未改动的代码塞进 ctx）。
+- 帮用户拿主意：{"title":"周末去哪","options":[{"label":"上山","weight":3},{"label":"下海","weight":1}],"chosen":"上山","reason":"想看日出就上山"}
+  （2–6 个候选且 label 不重复；weight 要么全部写、要么全部不写；**chosen 必须是 options 里的一个**；理由一句话；
+  不要自己写百分比——界面按权重归一）。
 
 邮件卡只写查询参数：`since` / `until` 可选（YYYY-MM-DD，按收件日期；查某一天就写同一天），
 `limit` 1–30（缺省 5），`unread_only` **每次都要显式写**：用户没有限定未读就写 `false`
@@ -2653,7 +2665,7 @@ CLI 会用 `mail_list` 同一个连接器取真实数据，`preview` 只显示�
 要展示正文先用 `mail_read` 读，正文写进回答文字（列表卡只负责列表）；
 没有已连接邮箱或取不到就如实说，不要编造邮件，也不要出空卡。
 
-围栏标记依次是 `map` / `stock` / `calendar` / `event` / `boarding` / `receipt` / `mail` / `heart` / `focus` / `parcel` / `cart` / `todo` / `countdown` / `translate` / `recipe` / `music` / `fx` / `word` / `compare` / `trip` / `palette` / `timeline` / `habit` / `snippet` / `meeting` / `split` / `chart` / `expense` / `goal` / `convert` / `links` / `mermaid`。
+围栏标记依次是 `map` / `stock` / `calendar` / `event` / `boarding` / `receipt` / `mail` / `heart` / `focus` / `parcel` / `cart` / `todo` / `countdown` / `translate` / `recipe` / `music` / `fx` / `word` / `compare` / `trip` / `palette` / `timeline` / `habit` / `snippet` / `meeting` / `split` / `chart` / `expense` / `goal` / `convert` / `links` / `loan` / `bmi` / `shortcut` / `gitdiff` / `decision` / `mermaid`。
 不要把上述 JSON 在正文里重复一遍，也不要输出其它界面程序。
 
 ## 图表

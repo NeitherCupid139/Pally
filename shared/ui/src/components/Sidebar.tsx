@@ -163,6 +163,16 @@ export function preview(m?: Message): string {
           return `换算：${c.data.value} ${c.data.unit}`
         case "links":
           return `链接：${c.data.title ?? `${c.data.items.length} 条收藏`}`
+        case "loan":
+          return `房贷：${c.data.principal} 万 · ${c.data.years} 年`
+        case "bmi":
+          return `健康指标：${c.data.height} cm / ${c.data.weight} kg`
+        case "shortcut":
+          return `快捷键：${c.data.title ?? `${c.data.items.length} 组`}`
+        case "gitdiff":
+          return `代码对比：${c.data.title ?? "改动"}`
+        case "decision":
+          return `决策：${c.data.title ?? ""} · 选了 ${c.data.chosen}`
         case "mermaid":
           return `图表：${c.data.code.split(/\r?\n/, 1)[0]?.trim() ?? ""}`
       }

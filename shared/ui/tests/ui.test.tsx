@@ -24,6 +24,9 @@ import { splitSettle } from "../../components/src/kit/kit-split"
 import { expenseTotal } from "../../components/src/kit/kit-expense"
 import { goalPercent } from "../../components/src/kit/kit-goal"
 import { habitStreak } from "../../components/src/kit/kit-habit"
+import { loanPayment } from "../../components/src/kit/kit-loan"
+import { bmiHealthyRange, bmiLevel, bmiScore } from "../../components/src/kit/kit-bmi"
+import { decisionShares } from "../../components/src/kit/kit-decision"
 import { summarizeUsageDaily } from "../src/components/Sidebar"
 import { messageRowLayout } from "../src/message-layout"
 
@@ -1175,6 +1178,134 @@ test("分账结算 / 打卡连续天数 / 卡片复制文本：确定性计算",
     .toBe("换算：180 磅\n= 81.6 公斤")
   expect(cardToText({ type: "links", data: { title: "Rust 入门", items: [{ name: "The Rust Book", url: "https://doc.rust-lang.org/book/" }] } }))
     .toBe("链接：Rust 入门\n- The Rust Book https://doc.rust-lang.org/book/")
+})
+
+test("房贷 / 健康指标 / 快捷键 / 代码对比 / 决策 围栏解析与确定性派生", () => {
+  const LOAN_VIEW = { title: "首套", principal: 120, rate: 3.6, years: 30, method: "equal_payment" }
+  const BMI_VIEW = { height: 170, weight: 65, age: 28 }
+  const SHORTCUT_VIEW = { title: "VS Code 常用", items: [{ keys: "⌘⇧P", desc: "命令面板" }, { keys: "⌥⇧F", desc: "格式化文档" }] }
+  const GITDIFF_VIEW = { title: "改异步", lang: "TypeScript", lines: [{ op: "del", text: "fs.readFile(p, cb);" }, { op: "add", text: "const d = await fs.promises.readFile(p);" }, { op: "ctx", text: "" }] }
+  const DECISION_VIEW = { title: "周末去哪", options: [{ label: "上山", weight: 3 }, { label: "下海", weight: 1 }], chosen: "上山", reason: "想看日出" }
+
+  const ok = parseCardReply(
+    "如下。\n```loan\n" +
+      JSON.stringify(LOAN_VIEW) +
+      "\n```\n```bmi\n" +
+      JSON.stringify(BMI_VIEW) +
+      "\n```\n```shortcut\n" +
+      JSON.stringify(SHORTCUT_VIEW) +
+      "\n```\n```gitdiff\n" +
+      JSON.stringify(GITDIFF_VIEW) +
+      "\n```\n```decision\n" +
+      JSON.stringify(DECISION_VIEW) +
+      "\n```",
+  )
+  expect(ok.text).toBe("如下。")
+  expect(ok.cards.length).toBe(5)
+
+  const loan = ok.cards[0] as { card: { type: string; data: { principal: number; method?: string } } }
+  expect(loan.card.type).toBe("loan")
+  expect(loan.card.data.principal).toBe(120)
+  expect(loan.card.data.method).toBe("equal_payment")
+
+  const bmi = ok.cards[1] as { card: { type: string; data: { height: number; age?: number } } }
+  expect(bmi.card.type).toBe("bmi")
+  expect(bmi.card.data.age).toBe(28)
+
+  const shortcut = ok.cards[2] as { card: { type: string; data: { items: { keys: string }[] } } }
+  expect(shortcut.card.type).toBe("shortcut")
+  expect(shortcut.card.data.items[1]?.keys).toBe("⌥⇧F")
+
+  const gitdiff = ok.cards[3] as { card: { type: string; data: { lines: { op: string; text: string }[] } } }
+  expect(gitdiff.card.type).toBe("gitdiff")
+  expect(gitdiff.card.data.lines[2]?.op).toBe("ctx")
+  expect(gitdiff.card.data.lines[2]?.text).toBe("")
+
+  const decision = ok.cards[4] as { card: { type: string; data: { chosen: string } } }
+  expect(decision.card.type).toBe("decision")
+  expect(decision.card.data.chosen).toBe("上山")
+
+  // 非法形态 → 整段回落正文：零或负本金 / 利率越界 / 非整年数 / 未知还款方式 /
+  // 身高体重越界 / 年龄非法 / 空按键 / 空清单 / 未知 op / 空改动 /
+  // 候选重复 / 权重混写 / chosen 不在候选里 / 单候选。
+  for (const [lang, bad] of [
+    ["loan", { ...LOAN_VIEW, principal: 0 }],
+    ["loan", { ...LOAN_VIEW, rate: 0 }],
+    ["loan", { ...LOAN_VIEW, years: 30.5 }],
+    ["loan", { ...LOAN_VIEW, method: "lump_sum" }],
+    ["bmi", { ...BMI_VIEW, height: 300 }],
+    ["bmi", { ...BMI_VIEW, weight: 10 }],
+    ["bmi", { ...BMI_VIEW, age: 0 }],
+    ["shortcut", { ...SHORTCUT_VIEW, items: [{ keys: "  ", desc: "命令面板" }] }],
+    ["shortcut", { ...SHORTCUT_VIEW, items: [] }],
+    ["gitdiff", { ...GITDIFF_VIEW, lines: [{ op: "move", text: "x" }] }],
+    ["gitdiff", { ...GITDIFF_VIEW, lines: [] }],
+    ["decision", { ...DECISION_VIEW, options: [{ label: "上山", weight: 3 }, { label: "上山", weight: 1 }] }],
+    ["decision", { ...DECISION_VIEW, options: [{ label: "上山", weight: 3 }, { label: "下海" }] }],
+    ["decision", { ...DECISION_VIEW, chosen: "下河" }],
+    ["decision", { ...DECISION_VIEW, options: [{ label: "上山" }] }],
+  ] as const) {
+    const rawBad = "```" + lang + "\n" + JSON.stringify(bad) + "\n```"
+    expect(parseCardReply(rawBad)).toEqual({ text: rawBad, cards: [] })
+  }
+
+  // 可选字段宽松：loan 无 title / method / note（缺省等额本息），bmi 无 title /
+  // age / note，shortcut 无 title / note，gitdiff 无 title / lang / note（空行合法），
+  // decision 无 title / reason / weight（等权），照常成卡。
+  const sparse = parseCardReply(
+    "```loan\n" +
+      JSON.stringify({ principal: 80, rate: 4.2, years: 25 }) +
+      "\n```\n```bmi\n" +
+      JSON.stringify({ height: 175, weight: 70 }) +
+      "\n```\n```shortcut\n" +
+      JSON.stringify({ items: [{ keys: "⌘C", desc: "复制" }] }) +
+      "\n```\n```gitdiff\n" +
+      JSON.stringify({ lines: [{ op: "add", text: "x" }] }) +
+      "\n```\n```decision\n" +
+      JSON.stringify({ options: [{ label: "甲" }, { label: "乙" }], chosen: "乙" }) +
+      "\n```",
+  )
+  expect(sparse.cards.length).toBe(5)
+  const sparseLoan = sparse.cards[0] as { card: { data: { title?: string; method?: string } } }
+  expect(sparseLoan.card.data.title).toBe(undefined)
+  expect(sparseLoan.card.data.method).toBe(undefined)
+  const sparseBmi = sparse.cards[1] as { card: { data: { age?: number } } }
+  expect(sparseBmi.card.data.age).toBe(undefined)
+  const sparseDecision = sparse.cards[4] as { card: { data: { options: { weight?: number }[] } } }
+  expect(sparseDecision.card.data.options[0]?.weight).toBe(undefined)
+
+  // 派生数值由界面算：月供 / 利息（等额本息 120 万 3.6% 30 年）；等额本金首末月；
+  // BMI 与分级、健康体重区间；决策占比按权重归一（等权时均分）。
+  const eqp = loanPayment(120, 3.6, 30, "equal_payment")
+  expect(eqp.monthly).toBe(5455.74)
+  expect(eqp.interest).toBe(764067.91)
+  expect(eqp.total).toBe(1964067.91)
+  const eqd = loanPayment(120, 3.6, 30, "equal_principal")
+  expect(eqd.firstMonth).toBe(6933.33)
+  expect(eqd.lastMonth).toBe(3343.33)
+  expect(eqd.interest).toBe(649800)
+  expect(bmiScore(170, 65)).toBe(22.5)
+  expect(bmiLevel(22.5)).toBe("正常")
+  expect(bmiLevel(17)).toBe("偏瘦")
+  expect(bmiLevel(25)).toBe("超重")
+  expect(bmiLevel(29)).toBe("肥胖")
+  expect(bmiHealthyRange(170)).toEqual([53.5, 69.4])
+  expect(decisionShares([{ label: "上山", weight: 3 }, { label: "下海", weight: 1 }]).map((s) => s.share))
+    .toEqual([75, 25])
+  expect(decisionShares([{ label: "甲" }, { label: "乙" }, { label: "丙" }]).map((s) => s.share))
+    .toEqual([33.3, 33.3, 33.3])
+
+  // 复制文本：五张新卡各有转写形态。
+  expect(cardToText({ type: "loan", data: { title: "首套", principal: 120, rate: 3.6, years: 30, method: "equal_payment" } }))
+    .toBe("房贷：本金 120 万 · 年利率 3.6% · 30 年（等额本息）\n月供约 5,455.74 元，利息合计 764,067.91 元")
+  expect(cardToText({ type: "bmi", data: { height: 170, weight: 65 } }))
+    .toBe("健康指标：BMI 22.5（正常）\n身高 170 cm · 体重 65 kg · 健康体重 53.5–69.4 kg")
+  expect(cardToText({ type: "shortcut", data: { title: "VS Code 常用", items: [{ keys: "⌘⇧P", desc: "命令面板" }] } }))
+    .toBe("VS Code 常用\n- ⌘⇧P 命令面板")
+  expect(cardToText({ type: "gitdiff", data: { title: "改异步", lines: [{ op: "del", text: "a" }, { op: "ctx", text: "" }, { op: "add", text: "b" }] } }))
+    .toBe("改异步\n- a\n  \n+ b")
+  expect(cardToText({ type: "decision", data: { title: "周末去哪", options: [{ label: "上山", weight: 3 }, { label: "下海", weight: 1 }], chosen: "上山", reason: "想看日出" } }))
+    .toBe("决策：周末去哪\n选了「上山」：想看日出\n候选：上山 75% / 下海 25%")
 })
 
 test("卡片一览页：全部卡型实样可达，问一问交给 onAsk 而不自动执行", async () => {

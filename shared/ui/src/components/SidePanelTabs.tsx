@@ -1481,7 +1481,7 @@ function EmptyBlock(props: { icon: IconsName; title: string; body: string }) {
 }
 
 /** 滚动流里的内联空态（不抢整页高度）。 */
-function InlineEmpty(props: { icon: IconsName; title: string; body: string }) {
+export function InlineEmpty(props: { icon: IconsName; title: string; body: string }) {
   return (
     <View
       style={{

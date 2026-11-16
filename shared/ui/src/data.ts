@@ -450,6 +450,75 @@ export interface LinksCardView {
 	note?: string
 }
 
+/** 房贷计算卡（```loan 围栏；本金 / 利率 / 年限来自用户原话；
+ *  **月供 / 利息不进围栏**——UI 按公式确定性推算）。 */
+export interface LoanCardView {
+	/** 卡片标题（「首套房」）。 */
+	title?: string
+	/** 贷款本金，单位万元（120 = 120 万）。 */
+	principal: number
+	/** 年利率，百分数（3.6 = 3.6%）。 */
+	rate: number
+	/** 贷款年限，整数 1–50。 */
+	years: number
+	/** 还款方式（缺省等额本息）。 */
+	method?: "equal_payment" | "equal_principal"
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 健康指标卡（```bmi 围栏；身高体重来自用户原话；
+ *  **BMI 数值与分级不进围栏**——UI 按身高体重算，分级按中国成人标准）。 */
+export interface BmiCardView {
+	/** 卡片标题（「体检记录」）。 */
+	title?: string
+	/** 身高，cm（80–250）。 */
+	height: number
+	/** 体重，kg（20–500）。 */
+	weight: number
+	/** 年龄（可选，只做展示）。 */
+	age?: number
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 快捷键速查卡（```shortcut 围栏；按键与说明是生成型内容——模型知识或用户原话）。 */
+export interface ShortcutCardView {
+	/** 主题（「VS Code 常用」）。 */
+	title?: string
+	/** 快捷键 1–12 组。 */
+	items: { keys: string; desc: string }[]
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 代码对比卡（```gitdiff 围栏；改动建议是模型自己的回答，生成型内容）。 */
+export interface GitDiffCardView {
+	/** 改动标题（「把回调改成 async/await」）。 */
+	title?: string
+	/** 语言名（缺省不显示角标）。 */
+	lang?: string
+	/** 改动行 1–60 行；op 只有 add / del / ctx。 */
+	lines: { op: "add" | "del" | "ctx"; text: string }[]
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 决策卡（```decision 围栏；候选与结论是模型自己的回答；
+ *  **占比不进围栏**——UI 按权重确定性归一）。 */
+export interface DecisionCardView {
+	/** 决策主题（「周末去哪」）。 */
+	title?: string
+	/** 候选 2–6 个；weight 要么全部写、要么全部不写。 */
+	options: { label: string; weight?: number }[]
+	/** 选中的候选，必须与某个 label 完全一致。 */
+	chosen: string
+	/** 一句话理由。 */
+	reason?: string
+	/** 脚注备注。 */
+	note?: string
+}
+
 /** 任务结果里的富卡片（每种卡的数据都已校验，直接交给首方组件渲染）。 */
 export interface MermaidCardView {
 	/** Mermaid 源码（flowchart / sequenceDiagram / …）。 */
@@ -489,6 +558,11 @@ export type CardView =
   | { type: "goal"; data: GoalCardView }
   | { type: "convert"; data: ConvertCardView }
   | { type: "links"; data: LinksCardView }
+  | { type: "loan"; data: LoanCardView }
+  | { type: "bmi"; data: BmiCardView }
+  | { type: "shortcut"; data: ShortcutCardView }
+  | { type: "gitdiff"; data: GitDiffCardView }
+  | { type: "decision"; data: DecisionCardView }
   | { type: "mermaid"; data: MermaidCardView }
 
 type MessageBody = {

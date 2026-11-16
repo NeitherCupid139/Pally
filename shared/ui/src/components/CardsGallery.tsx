@@ -24,6 +24,11 @@ import { ExpenseCard } from "../../../components/src/kit/kit-expense"
 import { GoalCard } from "../../../components/src/kit/kit-goal"
 import { ConvertCard } from "../../../components/src/kit/kit-convert"
 import { LinksCard } from "../../../components/src/kit/kit-links"
+import { LoanCard } from "../../../components/src/kit/kit-loan"
+import { BmiCard } from "../../../components/src/kit/kit-bmi"
+import { ShortcutCard } from "../../../components/src/kit/kit-shortcut"
+import { GitDiffCard } from "../../../components/src/kit/kit-gitdiff"
+import { DecisionCard } from "../../../components/src/kit/kit-decision"
 import { MapView } from "../../../components/src/kit/kit-map"
 import { MermaidDiagram } from "../../../components/src/kit/kit-diagram"
 import { StockCard, type StockPeriod } from "../../../components/src/kit/kit-stock"
@@ -43,6 +48,7 @@ import { RecipeCard } from "../../../components/src/kit/kit-recipe"
 import { MusicCard } from "../../../components/src/kit/kit-music"
 import { Icons } from "../../../components/src/Icons"
 import { PANEL } from "./SidePanelTabs"
+import { getItem, setItem } from "../store"
 
 const SECTION_HEAD: ViewStyle = {
   flexDirection: "row",
@@ -67,14 +73,16 @@ export interface CardsGalleryProps {
   onAsk?: (text: string) => void
 }
 
-/** 一条卡样：实样卡 + 一行「问一问」。搜索词非空时按「名称 + 说明」过滤显隐。 */
-function CardSample(props: {
+/** 一条卡样：实样卡 + 名称 / 说明 / 「问一问」文案。抽成对象是为了按段
+ *  计数与整段显隐（搜索无命中时给空态，而不是留三行孤零零的段标题）。 */
+interface CardSampleSpec {
   label: string
   note: string
   asks: string[]
-  onAsk?: (text: string) => void
-  children: JSX.Element
-}) {
+  node: JSX.Element
+}
+
+function CardSample(props: CardSampleSpec & { onAsk?: (text: string) => void }) {
   return (
     <If when={queryHit(props.label, props.note)}>
       <View style={{ gap: 8 }}>
@@ -86,7 +94,7 @@ function CardSample(props: {
           {props.note}
         </Text>
       </View>
-      {props.children}
+      {props.node}
       <View role="group" accessibilityLabel="问一问" style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, paddingTop: 2 }}>
         <Each of={props.asks} key={(q) => q}>
           {(q) => (
@@ -175,11 +183,534 @@ const FILTERS: { id: GalleryFilter; label: string }[] = [
   { id: "gen", label: "助理生成" },
 ]
 
+const FILTER_KEY = "pally.gallery_filter"
+
 /** 卡片一览：全部卡片围栏的实样。数据是页面自己的展示样例；「问一问」经
  *  onAsk 交给当前助理，不在页面里做任何执行。 */
 export default function CardsPage(props: CardsGalleryProps) {
   const ask = props.onAsk
   const filter = signal<GalleryFilter>("all")
+  // 记住上次的筛选档：异步读回填（先渲染默认「全部」，读到存量再切）。
+  void getItem(FILTER_KEY).then((v) => {
+    if (v === "local" || v === "tools" || v === "gen") filter.set(v)
+  })
+
+  /* 三段卡样。放数组是为了搜索无命中时整段隐藏并给空态；实样节点在这里
+   * 一次性创建（组件函数体只跑一次）。 */
+
+  const localSamples: CardSampleSpec[] = [
+    {
+      label: "天气",
+      note: "真实预报",
+      asks: ["上海这周天气怎么样？"],
+      node: <WeatherCard place="上海" days={DEMO_DAYS} />,
+    },
+    {
+      label: "汇率",
+      note: "欧洲央行参考汇率",
+      asks: ["100 美元换人民币是多少？"],
+      node: <FxCard from="USD" to="CNY" amount={100} converted={723.1} rate={7.231} date="2026-11-13" />,
+    },
+    {
+      label: "地图",
+      note: "坐标由本机补全",
+      asks: ["帮我排一条上海半日游路线"],
+      node: <MapView markers={DEMO_MAP_MARKERS} center={{ lat: 31.2335, lon: 121.49 }} zoom={13} showRoute title="半日路线" />,
+    },
+    {
+      label: "股市",
+      note: "行情由本机补全",
+      asks: ["看看贵州茅台今天的行情"],
+      node: <StockCard name="贵州茅台" pair="600519.SH / CNY" price={1512} periods={DEMO_PERIODS} initial="1D" />,
+    },
+  ]
+
+  const toolSamples: CardSampleSpec[] = [
+    {
+      label: "邮件",
+      note: "邮箱连接器取真实列表",
+      asks: ["看看未读邮件"],
+      node: (
+        <MailCard
+          title="收件箱"
+          width="100%"
+          items={() =>
+            [
+              {
+                id: "demo-1",
+                from: "张三",
+                address: "zhang@example.com",
+                initials: "张",
+                color: "#1C5FFB",
+                subject: "周会改到周四",
+                preview: "（未读取正文）",
+                time: "09:41",
+                unread: true,
+              },
+            ] as MailItem[]
+          }
+        />
+      ),
+    },
+    {
+      label: "日程",
+      note: "日历连接器",
+      asks: ["下周有几天没会？"],
+      node: <CalendarDayCard days={DEMO_CALENDAR} defaultIndex={0} />,
+    },
+    {
+      label: "活动邀请",
+      note: "来自日历 / 邮件",
+      asks: ["那天还有什么安排？"],
+      node: (
+        <EventCard
+          day="周四"
+          date={14}
+          title="设计评审"
+          time="14:00 - 15:00"
+          place="市场街 210 号"
+          attendees={[{ initials: "MC", name: "Maya Chen", bg: "#D8E8F3", fg: "#222A54" }]}
+        />
+      ),
+    },
+    {
+      label: "待办",
+      note: "来自提醒事项",
+      asks: ["列一下今天的待办"],
+      node: (
+        <TodoCard
+          title="今天的待办"
+          items={[
+            { text: "回设计评审邮件", note: "周五前", done: false },
+            { text: "取快递", done: true },
+          ]}
+          footer="2 条来自提醒事项"
+        />
+      ),
+    },
+    {
+      label: "快递",
+      note: "物流轨迹来自承运商",
+      asks: ["我的快递到哪了？"],
+      node: (
+        <ParcelCard
+          carrier="顺丰速运"
+          tracking="SF1234567890"
+          status="运输中"
+          eta="明天 18:00 前"
+          from="杭州"
+          to="上海"
+          events={[
+            { time: "11 月 16 日 09:12", text: "快件已到达上海转运中心", place: "上海" },
+            { time: "11 月 15 日 21:40", text: "快件已从杭州发出", place: "杭州" },
+          ]}
+        />
+      ),
+    },
+    {
+      label: "倒数日",
+      note: "日期来自用户原话",
+      asks: ["考研还剩几天？"],
+      node: <CountdownCard title="考研" date="2026-12-20" time="08:30 开考" tag="考试" />,
+    },
+    {
+      label: "登机牌",
+      note: "来自机票邮件 / 用户原话",
+      asks: ["目的地天气怎么样？"],
+      node: (
+        <BoardingPass
+          testID="gallery-boarding"
+          data={{
+            flight: "TA 482",
+            date: "6月12日 周三",
+            from: { code: "SFO", city: "旧金山", time: "08:45" },
+            to: { code: "JFK", city: "纽约", time: "17:05" },
+            duration: "5h 20m",
+            gate: "B12",
+            seat: "14A",
+            board: "08:05",
+            zone: "2",
+            passenger: { name: "Maya Chen", initials: "MC" },
+            cabin: "经济舱",
+          }}
+        />
+      ),
+    },
+    {
+      label: "心率 / 专注",
+      note: "来自健康数据",
+      asks: ["再来一个 25 分钟专注"],
+      node: (
+        <View style={{ flexDirection: "row", gap: 10, flexWrap: "wrap" }}>
+          <HeartRateCard initialMode="resting" defaultBpm={72} />
+          <FocusTimeCard min={15} max={60} defaultValue={25} />
+        </View>
+      ),
+    },
+    {
+      label: "小票 / 购物车",
+      note: "来自购物小票与清单",
+      asks: ["这个月花了多少？"],
+      node: (
+        <View style={{ gap: 10 }}>
+          <JapaneseReceipt
+            testID="gallery-receipt"
+            data={{
+              store: "蓝瓶咖啡",
+              tagline: "清澄白河店",
+              address: "江东区平野 2-24-8",
+              tel: "03-6456-2098",
+              datetime: "2026-11-07 12:00",
+              regNo: "No.0001",
+              items: [
+                { name: "冰拿铁", price: 26 },
+                { name: "可颂", price: 18 },
+              ],
+              tax: [{ label: "10%", amount: 44, rate: 0.1, tax: 4.4 }],
+              paid: 100,
+              message: "谢谢惠顾",
+              barcode: "20261107000113",
+              font: "mono",
+            }}
+          />
+          <CartCard
+            merchant="星巴克"
+            currency="¥"
+            items={[{ name: "燕麦拿铁", qty: 2, price: 32, note: "大杯 / 少冰" }]}
+            subtotal={64}
+            shipping={0}
+            discount={8}
+            total={56}
+          />
+        </View>
+      ),
+    },
+    {
+      label: "正在播放",
+      note: "来自本机播放器",
+      asks: ["现在放的是什么歌？"],
+      node: <MusicCard name="夜曲" artist="周杰伦" album="11月的萧邦" state="playing" durationSec={214} positionSec={58} />,
+    },
+    {
+      label: "习惯打卡",
+      note: "打卡记录来自用户原话",
+      asks: ["记录一下我这周早起打卡"],
+      node: (
+        <HabitCard
+          name="早起"
+          days={[
+            { date: "2026-11-11", done: true },
+            { date: "2026-11-12", done: true },
+            { date: "2026-11-13", done: false },
+            { date: "2026-11-14", done: true },
+            { date: "2026-11-15", done: true },
+            { date: "2026-11-16", done: true },
+          ]}
+          note="连续天数由界面按记录计算"
+        />
+      ),
+    },
+    {
+      label: "分账",
+      note: "账目来自用户原话 · 结算由界面算",
+      asks: ["我们仨聚餐我付了 300 小林付了 96，帮我分一下"],
+      node: (
+        <SplitCard
+          title="周末聚餐"
+          currency="¥"
+          people={["阿明", "小林", "我"]}
+          expenses={[
+            { payer: "阿明", amount: 300, note: "晚饭" },
+            { payer: "小林", amount: 96, note: "打车" },
+          ]}
+        />
+      ),
+    },
+    {
+      label: "记账",
+      note: "金额来自用户原话 · 合计由界面算",
+      asks: ["记一下今天花了 35 吃午饭、12 坐地铁"],
+      node: (
+        <ExpenseCard
+          title="今日支出"
+          currency="¥"
+          items={[
+            { name: "午饭", amount: 35, category: "餐饮" },
+            { name: "地铁", amount: 12, category: "通勤" },
+          ]}
+        />
+      ),
+    },
+    {
+      label: "目标进度",
+      note: "进度来自用户原话 · 百分比由界面算",
+      asks: ["我的存款目标是 5 万，已经存了 1.8 万"],
+      node: (
+        <GoalCard
+          title="存款计划"
+          unit="元"
+          target={50000}
+          done={18000}
+          deadline="2026-12-31"
+          milestones={[
+            { label: "攒出第一个一万", done: true },
+            { label: "过半" },
+          ]}
+        />
+      ),
+    },
+  ]
+
+  const genSamples: CardSampleSpec[] = [
+    {
+      label: "翻译",
+      note: "原文 / 译文 / 语言方向",
+      asks: ["把这段话翻成英语"],
+      node: <TranslateCard source="The quick brown fox jumps over the lazy dog." translated="敏捷的棕色狐狸跳过了懒惰的狗。" from="英语" to="中文" />,
+    },
+    {
+      label: "单词",
+      note: "释义 + 例句 + 记忆线索",
+      asks: ["serendipity 是什么意思？"],
+      node: (
+        <WordCard
+          word="serendipity"
+          phonetic="/ˌserənˈdɪpəti/"
+          lang="英语"
+          meanings={[{ pos: "n.", def: "意外发现珍宝的运气；机缘巧合" }]}
+          examples={[{ text: "Finding this café was pure serendipity.", translated: "找到这家咖啡馆纯属机缘巧合。" }]}
+          note="联想：serene（宁静）+ dip（浸入）→ 在宁静中撞见惊喜"
+        />
+      ),
+    },
+    {
+      label: "对比",
+      note: "优缺点 + 一句话结论",
+      asks: ["周末爬山还是海边，帮我对比一下"],
+      node: (
+        <CompareCard
+          title="周末去哪"
+          options={[
+            { name: "上山", tagline: "凉快", pros: ["看日出", "人少"], cons: ["要早起"], score: 8.5 },
+            { name: "下海", tagline: "玩水", pros: ["晒太阳"], cons: ["晒黑", "堵车"] },
+          ]}
+          verdict="想睡懒觉就下海，想看日出就上山"
+        />
+      ),
+    },
+    {
+      label: "决策",
+      note: "候选权重条 + 已选结论",
+      asks: ["周末爬山还是海边，直接帮我拿个主意"],
+      node: (
+        <DecisionCard
+          title="周末去哪"
+          options={[
+            { label: "上山", weight: 3 },
+            { label: "下海", weight: 1 },
+          ]}
+          chosen="上山"
+          reason="天气预报周日晴，适合看日出"
+        />
+      ),
+    },
+    {
+      label: "行程",
+      note: "按天切换的安排 + 贴士",
+      asks: ["帮我排一个东京三日行程"],
+      node: (
+        <TripCard
+          title="东京三日"
+          meta={{ days: "3 天", budget: "人均 ¥8000" }}
+          days={[
+            { label: "D1", title: "经典打卡", items: [{ time: "09:00", name: "浅草寺", place: "台东区", note: "早去避开人流" }] },
+            { label: "D2", items: [{ name: "筑地市场" }] },
+          ]}
+          tips={["西瓜卡提前买"]}
+        />
+      ),
+    },
+    {
+      label: "食谱",
+      note: "配料 + 步骤",
+      asks: ["番茄炒蛋怎么做？"],
+      node: (
+        <RecipeCard
+          name="番茄炒蛋"
+          meta={{ time: "15 分钟", servings: "2 人份", difficulty: "简单" }}
+          ingredients={["番茄 2 个", "鸡蛋 3 个"]}
+          steps={["番茄切块，鸡蛋打散。", "热锅下油，先炒蛋盛出。", "下番茄炒软，回锅合炒调味。"]}
+        />
+      ),
+    },
+    {
+      label: "房贷计算",
+      note: "月供与利息由界面按公式算",
+      asks: ["房贷 120 万 30 年 3.6%，月供多少？"],
+      node: <LoanCard title="首套房" principal={120} rate={3.6} years={30} />,
+    },
+    {
+      label: "健康指标",
+      note: "BMI 与分级由界面算",
+      asks: ["我 170cm 65kg，BMI 是多少？"],
+      node: <BmiCard title="体检" height={170} weight={65} age={28} />,
+    },
+    {
+      label: "配色",
+      note: "点色块复制 hex",
+      asks: ["给一个深色主题配色"],
+      node: (
+        <PaletteCard
+          name="暗夜森林"
+          theme="深色"
+          colors={[
+            { hex: "#0B1E14", name: "深林黑", usage: "背景" },
+            { hex: "#7BC96F", name: "萤光", usage: "主色" },
+            { hex: "#E8F0E4", name: "晨雾", usage: "文字" },
+          ]}
+        />
+      ),
+    },
+    {
+      label: "时间线",
+      note: "里程碑 / 计划节点",
+      asks: ["帮我排一个上线前的时间线"],
+      node: (
+        <TimelineCard
+          title="上线冲刺"
+          items={[
+            { date: "11-18", label: "功能冻结", desc: "只修 bug", done: true },
+            { date: "11-22", label: "灰度 20%", done: false },
+            { date: "11-25", label: "全量发布" },
+          ]}
+          note="done 只写已确认完成的节点"
+        />
+      ),
+    },
+    {
+      label: "代码片段",
+      note: "点「复制」拿走整段",
+      asks: ["给我一个防抖函数"],
+      node: (
+        <SnippetCard
+          title="防抖函数"
+          lang="TypeScript"
+          code={"function debounce(fn: () => void, ms: number) {\n  let t: number | undefined\n  return () => {\n    clearTimeout(t)\n    t = setTimeout(fn, ms)\n  }\n}"}
+          note="首次调用立即安排，连续触发只执行最后一次"
+        />
+      ),
+    },
+    {
+      label: "代码对比",
+      note: "加行 / 删行 / 上下文",
+      asks: ["把这段回调改成 async/await"],
+      node: (
+        <GitDiffCard
+          title="把回调改成 async/await"
+          lang="TypeScript"
+          lines={[
+            { op: "del", text: "fs.readFile(p, (err, d) => {" },
+            { op: "del", text: "  if (err) throw err;" },
+            { op: "del", text: "});" },
+            { op: "add", text: "const d = await fs.promises.readFile(p);" },
+            { op: "add", text: "console.log(d);" },
+            { op: "ctx", text: "" },
+          ]}
+          note="改动建议不会自动应用"
+        />
+      ),
+    },
+    {
+      label: "快捷键",
+      note: "键帽 + 说明",
+      asks: ["VS Code 有哪些好用的快捷键？"],
+      node: (
+        <ShortcutCard
+          title="VS Code 常用"
+          items={[
+            { keys: "⌘⇧P", desc: "命令面板" },
+            { keys: "⌥⇧F", desc: "格式化文档" },
+            { keys: "⌘B", desc: "切换侧栏" },
+          ]}
+        />
+      ),
+    },
+    {
+      label: "会议纪要",
+      note: "要点 + 行动项",
+      asks: ["把刚才的讨论整理成纪要"],
+      node: (
+        <MeetingCard
+          title="产品周会"
+          date="11-17 14:00"
+          attendees={["张三", "李四", "我"]}
+          points={["灰度比例提到 20%", "iOS 包本周提审"]}
+          actions={[
+            { text: "更新灰度配置", owner: "李四", due: "周三" },
+            { text: "补齐提审截图", owner: "张三", due: "周五" },
+          ]}
+        />
+      ),
+    },
+    {
+      label: "统计图",
+      note: "横向条形图 · 条长由界面归一",
+      asks: ["用统计图看看我这周各天的专注时长"],
+      node: (
+        <ChartCard
+          title="本周专注时长"
+          unit="分钟"
+          items={[
+            { label: "周一", value: 50 },
+            { label: "周二", value: 100 },
+            { label: "周三", value: 25 },
+            { label: "周四", value: 75 },
+          ]}
+        />
+      ),
+    },
+    {
+      label: "单位换算",
+      note: "换算值由助理给出",
+      asks: ["180 磅是多少公斤？"],
+      node: (
+        <ConvertCard
+          value={180}
+          unit="磅"
+          items={[
+            { unit: "公斤", value: 81.6 },
+            { unit: "英石", value: 12.86 },
+          ]}
+        />
+      ),
+    },
+    {
+      label: "链接",
+      note: "点条目打开 · 链接来自真实来源",
+      asks: ["找几个 Rust 入门教程的链接"],
+      node: (
+        <LinksCard
+          title="Rust 入门"
+          items={[
+            { name: "The Rust Book", url: "https://doc.rust-lang.org/book/" },
+            { name: "Rust by Example", url: "https://doc.rust-lang.org/rust-by-example/" },
+          ]}
+        />
+      ),
+    },
+    {
+      label: "图表",
+      note: "Mermaid 源码",
+      asks: ["画一个审批流程图"],
+      node: <MermaidDiagram code={"flowchart LR\n  A[用户] --> B{要图吗}\n  B -- 要 --> C[输出 mermaid]"} height={200} title="图表" />,
+    },
+  ]
+
+  /** 整段显隐：筛选档命中且（空搜索或有卡样命中）。只在 JSX 表达式里调用。 */
+  const shown = (samples: CardSampleSpec[], bucket: GalleryFilter): boolean =>
+    (filter() === "all" || filter() === bucket) &&
+    (QUERY().trim() === "" || samples.some((s) => queryHit(s.label, s.note)))
+
   return (
     <ScrollShadow
       style={{ flex: 1, minHeight: 0 }}
@@ -196,14 +727,14 @@ export default function CardsPage(props: CardsGalleryProps) {
         </Text>
       </View>
 
-      {/* 搜索：按名称与说明过滤卡样（33 张卡以后直达，不用长滚） */}
+      {/* 搜索：按名称与说明过滤卡样（卡样多了以后直达，不用长滚） */}
       <Input
         placeholder="搜索卡片"
         accessibilityLabel="搜索卡片"
         onChange={({ value }) => QUERY.set(value)}
       />
 
-      {/* 分类筛选：卡样多了以后用类别直达，不用长滚 */}
+      {/* 分类筛选：卡样多了以后用类别直达，不用长滚；选择记到本地 */}
       <View role="group" accessibilityLabel="卡片分类" style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
         <Each of={FILTERS} key={(f) => f.id}>
           {(f) => {
@@ -212,7 +743,10 @@ export default function CardsPage(props: CardsGalleryProps) {
               <View
                 role="button"
                 accessibilityLabel={`筛选：${f().label}`}
-                onPress={() => filter.set(f().id)}
+                onPress={() => {
+                  filter.set(f().id)
+                  void setItem(FILTER_KEY, f().id).catch(() => {})
+                }}
                 style={{
                   paddingHorizontal: 10,
                   paddingVertical: 5,
@@ -231,318 +765,52 @@ export default function CardsPage(props: CardsGalleryProps) {
         </Each>
       </View>
 
-      <If when={filter() === "all" || filter() === "local"}>
+      <If when={shown(localSamples, "local")}>
         <Section title="本机取数的卡" note="数值由本机联网或工具补全，模型不编数">
-          <CardSample label="天气" note="真实预报" asks={["上海这周天气怎么样？"]} onAsk={ask}>
-            <WeatherCard place="上海" days={DEMO_DAYS} />
-          </CardSample>
-          <CardSample label="汇率" note="欧洲央行参考汇率" asks={["100 美元换人民币是多少？"]} onAsk={ask}>
-            <FxCard from="USD" to="CNY" amount={100} converted={723.1} rate={7.231} date="2026-11-13" />
-          </CardSample>
-          <CardSample label="地图" note="坐标由本机补全" asks={["帮我排一条上海半日游路线"]} onAsk={ask}>
-            <MapView markers={DEMO_MAP_MARKERS} center={{ lat: 31.2335, lon: 121.49 }} zoom={13} showRoute title="半日路线" />
-          </CardSample>
-          <CardSample label="股市" note="行情由本机补全" asks={["看看贵州茅台今天的行情"]} onAsk={ask}>
-            <StockCard name="贵州茅台" pair="600519.SH / CNY" price={1512} periods={DEMO_PERIODS} initial="1D" />
-          </CardSample>
-      </Section>
+          {localSamples.map((s) => (
+            <CardSample label={s.label} note={s.note} asks={s.asks} node={s.node} onAsk={ask} />
+          ))}
+        </Section>
       </If>
 
-      <If when={filter() === "all" || filter() === "tools"}>
+      <If when={shown(toolSamples, "tools")}>
         <Section title="来自工具与连接器" note="条目必须来自真实工具结果或用户原话">
-        <CardSample label="邮件" note="邮箱连接器取真实列表" asks={["看看未读邮件"]} onAsk={ask}>
-          <MailCard
-            title="收件箱"
-            width="100%"
-            items={() =>
-              [
-                {
-                  id: "demo-1",
-                  from: "张三",
-                  address: "zhang@example.com",
-                  initials: "张",
-                  color: "#1C5FFB",
-                  subject: "周会改到周四",
-                  preview: "（未读取正文）",
-                  time: "09:41",
-                  unread: true,
-                },
-              ] as MailItem[]
-            }
-          />
-        </CardSample>
-        <CardSample label="日程" note="日历连接器" asks={["下周有几天没会？"]} onAsk={ask}>
-          <CalendarDayCard days={DEMO_CALENDAR} defaultIndex={0} />
-        </CardSample>
-        <CardSample label="活动邀请" note="来自日历 / 邮件" asks={["那天还有什么安排？"]} onAsk={ask}>
-          <EventCard
-            day="周四"
-            date={14}
-            title="设计评审"
-            time="14:00 - 15:00"
-            place="市场街 210 号"
-            attendees={[{ initials: "MC", name: "Maya Chen", bg: "#D8E8F3", fg: "#222A54" }]}
-          />
-        </CardSample>
-        <CardSample label="待办" note="来自提醒事项" asks={["列一下今天的待办"]} onAsk={ask}>
-          <TodoCard
-            title="今天的待办"
-            items={[
-              { text: "回设计评审邮件", note: "周五前", done: false },
-              { text: "取快递", done: true },
-            ]}
-            footer="2 条来自提醒事项"
-          />
-        </CardSample>
-        <CardSample label="快递" note="物流轨迹来自承运商" asks={["我的快递到哪了？"]} onAsk={ask}>
-          <ParcelCard
-            carrier="顺丰速运"
-            tracking="SF1234567890"
-            status="运输中"
-            eta="明天 18:00 前"
-            from="杭州"
-            to="上海"
-            events={[
-              { time: "11 月 16 日 09:12", text: "快件已到达上海转运中心", place: "上海" },
-              { time: "11 月 15 日 21:40", text: "快件已从杭州发出", place: "杭州" },
-            ]}
-          />
-        </CardSample>
-        <CardSample label="倒数日" note="日期来自用户原话" asks={["考研还剩几天？"]} onAsk={ask}>
-          <CountdownCard title="考研" date="2026-12-20" time="08:30 开考" tag="考试" />
-        </CardSample>
-        <CardSample label="登机牌" note="来自机票邮件 / 用户原话" asks={["目的地天气怎么样？"]} onAsk={ask}>
-          <BoardingPass
-            testID="gallery-boarding"
-            data={{
-              flight: "TA 482",
-              date: "6月12日 周三",
-              from: { code: "SFO", city: "旧金山", time: "08:45" },
-              to: { code: "JFK", city: "纽约", time: "17:05" },
-              duration: "5h 20m",
-              gate: "B12",
-              seat: "14A",
-              board: "08:05",
-              zone: "2",
-              passenger: { name: "Maya Chen", initials: "MC" },
-              cabin: "经济舱",
-            }}
-          />
-        </CardSample>
-        <CardSample label="心率 / 专注" note="来自健康数据" asks={["再来一个 25 分钟专注"]} onAsk={ask}>
-          <View style={{ flexDirection: "row", gap: 10, flexWrap: "wrap" }}>
-            <HeartRateCard initialMode="resting" defaultBpm={72} />
-            <FocusTimeCard min={15} max={60} defaultValue={25} />
-          </View>
-        </CardSample>
-        <CardSample label="小票 / 购物车" note="来自购物小票与清单" asks={["这个月花了多少？"]} onAsk={ask}>
-          <View style={{ gap: 10 }}>
-            <JapaneseReceipt
-              testID="gallery-receipt"
-              data={{
-                store: "蓝瓶咖啡",
-                tagline: "清澄白河店",
-                address: "江东区平野 2-24-8",
-                tel: "03-6456-2098",
-                datetime: "2026-11-07 12:00",
-                regNo: "No.0001",
-                items: [
-                  { name: "冰拿铁", price: 26 },
-                  { name: "可颂", price: 18 },
-                ],
-                tax: [{ label: "10%", amount: 44, rate: 0.1, tax: 4.4 }],
-                paid: 100,
-                message: "谢谢惠顾",
-                barcode: "20261107000113",
-                font: "mono",
-              }}
-            />
-            <CartCard
-              merchant="星巴克"
-              currency="¥"
-              items={[{ name: "燕麦拿铁", qty: 2, price: 32, note: "大杯 / 少冰" }]}
-              subtotal={64}
-              shipping={0}
-              discount={8}
-              total={56}
-            />
-          </View>
-        </CardSample>
-        <CardSample label="正在播放" note="来自本机播放器" asks={["现在放的是什么歌？"]} onAsk={ask}>
-          <MusicCard name="夜曲" artist="周杰伦" album="11月的萧邦" state="playing" durationSec={214} positionSec={58} />
-        </CardSample>
-        <CardSample label="习惯打卡" note="打卡记录来自用户原话" asks={["记录一下我这周早起打卡"]} onAsk={ask}>
-          <HabitCard
-            name="早起"
-            days={[
-              { date: "2026-11-11", done: true },
-              { date: "2026-11-12", done: true },
-              { date: "2026-11-13", done: false },
-              { date: "2026-11-14", done: true },
-              { date: "2026-11-15", done: true },
-              { date: "2026-11-16", done: true },
-            ]}
-            note="连续天数由界面按记录计算"
-          />
-        </CardSample>
-        <CardSample label="分账" note="账目来自用户原话 · 结算由界面算" asks={["我们仨聚餐我付了 300 小林付了 96，帮我分一下"]} onAsk={ask}>
-          <SplitCard
-            title="周末聚餐"
-            currency="¥"
-            people={["阿明", "小林", "我"]}
-            expenses={[
-              { payer: "阿明", amount: 300, note: "晚饭" },
-              { payer: "小林", amount: 96, note: "打车" },
-            ]}
-          />
-        </CardSample>
-        <CardSample label="记账" note="金额来自用户原话 · 合计由界面算" asks={["记一下今天花了 35 吃午饭、12 坐地铁"]} onAsk={ask}>
-          <ExpenseCard
-            title="今日支出"
-            currency="¥"
-            items={[
-              { name: "午饭", amount: 35, category: "餐饮" },
-              { name: "地铁", amount: 12, category: "通勤" },
-            ]}
-          />
-        </CardSample>
-        <CardSample label="目标进度" note="进度来自用户原话 · 百分比由界面算" asks={["我的存款目标是 5 万，已经存了 1.8 万"]} onAsk={ask}>
-          <GoalCard
-            title="存款计划"
-            unit="元"
-            target={50000}
-            done={18000}
-            deadline="2026-12-31"
-            milestones={[
-              { label: "攒出第一个一万", done: true },
-              { label: "过半" },
-            ]}
-          />
-        </CardSample>
-      </Section>
+          {toolSamples.map((s) => (
+            <CardSample label={s.label} note={s.note} asks={s.asks} node={s.node} onAsk={ask} />
+          ))}
+        </Section>
       </If>
 
-      <If when={filter() === "all" || filter() === "gen"}>
+      <If when={shown(genSamples, "gen")}>
         <Section title="助理生成的卡" note="内容就是助理的回答，同图表先例">
-        <CardSample label="翻译" note="原文 / 译文 / 语言方向" asks={["把这段话翻成英语"]} onAsk={ask}>
-          <TranslateCard source="The quick brown fox jumps over the lazy dog." translated="敏捷的棕色狐狸跳过了懒惰的狗。" from="英语" to="中文" />
-        </CardSample>
-        <CardSample label="单词" note="释义 + 例句 + 记忆线索" asks={["serendipity 是什么意思？"]} onAsk={ask}>
-          <WordCard
-            word="serendipity"
-            phonetic="/ˌserənˈdɪpəti/"
-            lang="英语"
-            meanings={[{ pos: "n.", def: "意外发现珍宝的运气；机缘巧合" }]}
-            examples={[{ text: "Finding this café was pure serendipity.", translated: "找到这家咖啡馆纯属机缘巧合。" }]}
-            note="联想：serene（宁静）+ dip（浸入）→ 在宁静中撞见惊喜"
-          />
-        </CardSample>
-        <CardSample label="对比" note="优缺点 + 一句话结论" asks={["周末爬山还是海边，帮我对比一下"]} onAsk={ask}>
-          <CompareCard
-            title="周末去哪"
-            options={[
-              { name: "上山", tagline: "凉快", pros: ["看日出", "人少"], cons: ["要早起"], score: 8.5 },
-              { name: "下海", tagline: "玩水", pros: ["晒太阳"], cons: ["晒黑", "堵车"] },
-            ]}
-            verdict="想睡懒觉就下海，想看日出就上山"
-          />
-        </CardSample>
-        <CardSample label="行程" note="按天切换的安排 + 贴士" asks={["帮我排一个东京三日行程"]} onAsk={ask}>
-          <TripCard
-            title="东京三日"
-            meta={{ days: "3 天", budget: "人均 ¥8000" }}
-            days={[
-              { label: "D1", title: "经典打卡", items: [{ time: "09:00", name: "浅草寺", place: "台东区", note: "早去避开人流" }] },
-              { label: "D2", items: [{ name: "筑地市场" }] },
-            ]}
-            tips={["西瓜卡提前买"]}
-          />
-        </CardSample>
-        <CardSample label="食谱" note="配料 + 步骤" asks={["番茄炒蛋怎么做？"]} onAsk={ask}>
-          <RecipeCard
-            name="番茄炒蛋"
-            meta={{ time: "15 分钟", servings: "2 人份", difficulty: "简单" }}
-            ingredients={["番茄 2 个", "鸡蛋 3 个"]}
-            steps={["番茄切块，鸡蛋打散。", "热锅下油，先炒蛋盛出。", "下番茄炒软，回锅合炒调味。"]}
-          />
-        </CardSample>
-        <CardSample label="配色" note="点色块复制 hex" asks={["给一个深色主题配色"]} onAsk={ask}>
-          <PaletteCard
-            name="暗夜森林"
-            theme="深色"
-            colors={[
-              { hex: "#0B1E14", name: "深林黑", usage: "背景" },
-              { hex: "#7BC96F", name: "萤光", usage: "主色" },
-              { hex: "#E8F0E4", name: "晨雾", usage: "文字" },
-            ]}
-          />
-        </CardSample>
-        <CardSample label="时间线" note="里程碑 / 计划节点" asks={["帮我排一个上线前的时间线"]} onAsk={ask}>
-          <TimelineCard
-            title="上线冲刺"
-            items={[
-              { date: "11-18", label: "功能冻结", desc: "只修 bug", done: true },
-              { date: "11-22", label: "灰度 20%", done: false },
-              { date: "11-25", label: "全量发布" },
-            ]}
-            note="done 只写已确认完成的节点"
-          />
-        </CardSample>
-        <CardSample label="代码片段" note="点「复制」拿走整段" asks={["给我一个防抖函数"]} onAsk={ask}>
-          <SnippetCard
-            title="防抖函数"
-            lang="TypeScript"
-            code={"function debounce(fn: () => void, ms: number) {\n  let t: number | undefined\n  return () => {\n    clearTimeout(t)\n    t = setTimeout(fn, ms)\n  }\n}"}
-            note="首次调用立即安排，连续触发只执行最后一次"
-          />
-        </CardSample>
-        <CardSample label="会议纪要" note="要点 + 行动项" asks={["把刚才的讨论整理成纪要"]} onAsk={ask}>
-          <MeetingCard
-            title="产品周会"
-            date="11-17 14:00"
-            attendees={["张三", "李四", "我"]}
-            points={["灰度比例提到 20%", "iOS 包本周提审"]}
-            actions={[
-              { text: "更新灰度配置", owner: "李四", due: "周三" },
-              { text: "补齐提审截图", owner: "张三", due: "周五" },
-            ]}
-          />
-        </CardSample>
-        <CardSample label="统计图" note="横向条形图 · 条长由界面归一" asks={["用统计图看看我这周各天的专注时长"]} onAsk={ask}>
-          <ChartCard
-            title="本周专注时长"
-            unit="分钟"
-            items={[
-              { label: "周一", value: 50 },
-              { label: "周二", value: 100 },
-              { label: "周三", value: 25 },
-              { label: "周四", value: 75 },
-            ]}
-          />
-        </CardSample>
-        <CardSample label="单位换算" note="换算值由助理给出" asks={["180 磅是多少公斤？"]} onAsk={ask}>
-          <ConvertCard
-            value={180}
-            unit="磅"
-            items={[
-              { unit: "公斤", value: 81.6 },
-              { unit: "英石", value: 12.86 },
-            ]}
-          />
-        </CardSample>
-        <CardSample label="链接" note="点条目打开 · 链接来自真实来源" asks={["找几个 Rust 入门教程的链接"]} onAsk={ask}>
-          <LinksCard
-            title="Rust 入门"
-            items={[
-              { name: "The Rust Book", url: "https://doc.rust-lang.org/book/" },
-              { name: "Rust by Example", url: "https://doc.rust-lang.org/rust-by-example/" },
-            ]}
-          />
-        </CardSample>
-        <CardSample label="图表" note="Mermaid 源码" asks={["画一个审批流程图"]} onAsk={ask}>
-          <MermaidDiagram code={"flowchart LR\n  A[用户] --> B{要图吗}\n  B -- 要 --> C[输出 mermaid]"} height={200} title="图表" />
-        </CardSample>
-      </Section>
+          {genSamples.map((s) => (
+            <CardSample label={s.label} note={s.note} asks={s.asks} node={s.node} onAsk={ask} />
+          ))}
+        </Section>
+      </If>
+
+      {/* 搜索 / 筛选组合后一无所见：给一句空态，别留整页空白 */}
+      <If when={!shown(localSamples, "local") && !shown(toolSamples, "tools") && !shown(genSamples, "gen")}>
+        <View
+          role="group"
+          accessibilityLabel="没有匹配的卡片"
+          style={{
+            alignItems: "center",
+            gap: 5,
+            borderRadius: 12,
+            borderWidth: 1,
+            borderColor: "rgba(0,0,0,0.06)",
+            backgroundColor: "#fff",
+            paddingVertical: 22,
+            paddingHorizontal: 14,
+          }}
+        >
+          <Icons name="search" size={20} color="rgba(0,0,0,0.35)" />
+          <Text style={{ fontSize: 12.5, fontWeight: "600" }}>没有匹配的卡片</Text>
+          <Text style={{ textAlign: "center", fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.45)" }}>
+            换个搜索词，或把筛选切回「全部」看看。
+          </Text>
+        </View>
       </If>
     </ScrollShadow>
   )

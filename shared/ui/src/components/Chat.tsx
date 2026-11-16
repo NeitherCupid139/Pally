@@ -42,6 +42,7 @@ import ContextMeter from "./ContextMeter"
 import ModelPicker from "./ModelPicker"
 import { Spinner } from "./Spinner"
 import MessageView, { TypingBubble, WorkingStatus, type Actions } from "./Messages"
+import { InlineEmpty } from "./SidePanelTabs"
 import { IM_PROVIDERS, imProvidersForBot } from "../im-providers"
 
 export interface QueuedItem {
@@ -896,6 +897,14 @@ export default function Chat(props: {
               {`加载更早的消息（还有 ${remainingCount()} 条）`}
             </Text>
           </View>
+        </If>
+        {/* 空会话不再整页空白：给一句起步指引（正在打字时三点气泡已表态，不重复） */}
+        <If when={visibleMessages().length === 0 && !typingBubble()}>
+          <InlineEmpty
+            icon="message-circle"
+            title={`和 ${bot().name} 开聊`}
+            body="打个招呼，或从右侧「卡片」面板挑一个问题试试。"
+          />
         </If>
         <Each of={visibleMessages()} key={(m) => m.id}>
           {(m) => <MessageView m={m} bot={bot()} a={props.actions} />}

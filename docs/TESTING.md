@@ -40,8 +40,8 @@
 
 | 事实 | 结论 | 依据 |
 | --- | --- | --- |
-| `apps/cli` 的 `#[cfg(test)]` 用例 | **207 项**（`cargo test -p pally --lib`） | 覆盖 policy、approval、runtime、store、设备、E2E、federation、connectors、任务续跑与恢复等核心逻辑；以本地测试命令为准 |
-| `apps/cli/tests/` 集成 + 契约用例 | **28 项**：`e2e_task.rs` 5、`contract_api.rs` 19、`contract_snapshot.rs` 2、`device_credentials.rs` 2 | `cargo test -p pally` 实测 |
+| `apps/cli` 的 `#[cfg(test)]` 用例 | **208 项**（`cargo test -p pally --lib`） | 覆盖 policy、approval、runtime、store、设备、E2E、federation、connectors、任务续跑与恢复等核心逻辑；以本地测试命令为准 |
+| `apps/cli/tests/` 集成 + 契约用例 | **29 项**：`collaboration_cancel_e2e.rs` 1、`e2e_task.rs` 5、`contract_api.rs` 19、`contract_snapshot.rs` 2、`device_credentials.rs` 2 | `cargo test -p pally` 实测 |
 | `apps/desktop` 的 `#[cfg(test)]` 用例 | **33 项**（`cargo test --workspace`） | 沙箱限额、签名包、桥快照、Relay 回退、外链 scheme、通知差分与 `preview.rs` 路径/URL 闸门 |
 | NFR 专项用例 | **SEC-2 / REL-2 已落地** | 审批完整性 `approval`（5：哈希/过期/重放/绑定复用/R3 风险序）+ 状态机 `runtime::task`（7）+ 事件序号与非法转移 `store::consistency_tests`（4）+ DAG 准入与失败传播 `runtime::scheduler`（7） |
 | `apps/cli/tests/` 集成测试目录 | **存在**（4 个文件；28 项） | `tests/e2e_task.rs`（5）、`tests/contract_api.rs`（16）、`tests/contract_snapshot.rs`（1）、`tests/device_credentials.rs`（2） |
@@ -58,11 +58,11 @@
 
 | 层 | 职责 | 投放位置 | 运行方式 | 当前状态 |
 | --- | --- | --- | --- | --- |
-| 单元 | 纯逻辑：policy 分级/哈希、approval 绑定、store 迁移与幂等、runtime 状态机、连接器授权与凭据、任务续跑 / 排队消息 / 分类回落 / session 清除、启动恢复扫描、交付过滤、设备凭据校验 | `apps/cli/src/**/mod.rs` 的 `#[cfg(test)]`（就近） | `cargo test -p pally --lib` | **已实现**（207 项，覆盖见 §2.1） |
+| 单元 | 纯逻辑：policy 分级/哈希、approval 绑定、store 迁移与幂等、runtime 状态机、连接器授权与凭据、任务续跑 / 排队消息 / 分类回落 / session 清除、启动恢复扫描、交付过滤、设备凭据校验 | `apps/cli/src/**/mod.rs` 的 `#[cfg(test)]`（就近） | `cargo test -p pally --lib` | **已实现**（208 项，覆盖见 §2.1） |
 | 集成 | CLI 端到端：一条任务从创建到终态，含审批闸门与恢复 | `apps/cli/tests/e2e_task.rs` | `cargo test -p pally --test e2e_task` | **已实现**（5 项） |
 | 契约（形状/错误码） | Typed Client API v2 的请求/响应形状与错误码 | `apps/cli/tests/contract_api.rs` | `cargo test -p pally --test contract_api` | **已实现**（19 项：信封、错误码、TaskView、契约清单、resources、deliverables、connector、R3、sync、离线 provider、schedule、通知 feed 与设备权限） |
 | 契约（快照） | `pally contract` 骨架的**逐字**比对，防止 v1 静默漂移 | `apps/cli/tests/contract_snapshot.rs` + `tests/fixtures/contract-v1.ts` | `cargo test --workspace` 自动带上 | **已实现**：骨架 == 快照；本轮契约加法已重生成快照，有意新增时 `PALLY_UPDATE_CONTRACT=1` 重生成，评审 diff 只允许增加行；任一字符差异都报出**首个**不一致行号 |
-| 跨端 UI（逻辑） | `shared/ui` 的界面逻辑与可达性（与宿主无关） | `shared/ui/tests/ui.test.tsx`（`nsh test`，headless 引擎） | `nsh test tests/ui.test.tsx`（本地门禁） | **已实现**（29 项；引导/助理创建、首页/工作台、连接器、当前 bot 任务状态、消息操作栏双向镜像/限宽/窄屏、天气/邮件/快递/购物车/待办/倒数日/翻译/食谱/音乐/汇率/单词/对比/行程/配色/时间线/打卡/代码/纪要/分账/统计图/记账/目标/换算/链接/Mermaid 围栏、分账结算与复制文本转写、卡片一览页与分类筛选及搜索、侧栏设置与设备连接） |
+| 跨端 UI（逻辑） | `shared/ui` 的界面逻辑与可达性（与宿主无关） | `shared/ui/tests/ui.test.tsx`（`nsh test`，headless 引擎） | `nsh test tests/ui.test.tsx`（本地门禁） | **已实现**（30 项；引导/助理创建、首页/工作台、连接器、当前 bot 任务状态、消息操作栏双向镜像/限宽/窄屏、天气/邮件/快递/购物车/待办/倒数日/翻译/食谱/音乐/汇率/单词/对比/行程/配色/时间线/打卡/代码/纪要/分账/统计图/记账/目标/换算/链接/房贷/健康指标/快捷键/代码对比/决策/Mermaid 围栏、分账结算与复制文本转写、卡片一览页与分类筛选及搜索、侧栏设置与设备连接） |
 | 跨端 UI（宿主） | `shared/ui` 在真实宿主壳上的行为一致 | `apps/mobile/PallyUITests/`（XCUITest）+ `nsh check`（静态） | `xcodebuild test`（本地门禁） | **已实现（iOS）**：13 项——10 项结构性用例 + 3 项实时用例；实时用例需运行中的 `pally serve`，缺失时 `XCTSkip`。本轮 iPhone 17 / iOS 27 Simulator 运行结果为 10 项启动崩溃、3 项跳过：崩溃报告为 SIGBUS，栈落在 NativeShell 的 `NshAppView.onError` / `nsh_app_set_error_handlers` 路径，根因尚未确认；因此配对交互尚未验收。**仍是补充而非替代**——配色/间距/质感需人眼 |
 | 人工验收 | 视觉、窗口实跑、真机安全能力、跨网可达性 | 见 §7、`ACCEPTANCE-RUNBOOK.md` | 人工 | **不可自动化部分的唯一手段** |
 

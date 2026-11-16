@@ -5,6 +5,9 @@
 // 不同，不共用这份转写。
 
 import type { CardView, WeatherView } from "./data"
+import { loanPayment } from "../../components/src/kit/kit-loan"
+import { bmiHealthyRange, bmiLevel, bmiScore } from "../../components/src/kit/kit-bmi"
+import { decisionShares } from "../../components/src/kit/kit-decision"
 
 /** 金额显示：整数去尾巴、小数留 2 位、千分位。 */
 function money(n: number): string {
@@ -186,6 +189,41 @@ export function cardToText(card: CardView): string {
         card.data.title ? `链接：${card.data.title}` : "链接",
         ...card.data.items.map((item) => `- ${item.name} ${item.url}`),
       ].join("\n")
+    case "loan": {
+      const method = card.data.method ?? "equal_payment"
+      const pay = loanPayment(card.data.principal, card.data.rate, card.data.years, method)
+      const head = `房贷：本金 ${card.data.principal} 万 · 年利率 ${card.data.rate}% · ${card.data.years} 年（${method === "equal_principal" ? "等额本金" : "等额本息"}）`
+      const monthly =
+        pay.monthly !== undefined
+          ? `月供约 ${money(pay.monthly)} 元`
+          : `首月约 ${money(pay.firstMonth ?? 0)} 元，末月约 ${money(pay.lastMonth ?? 0)} 元`
+      return `${head}\n${monthly}，利息合计 ${money(pay.interest)} 元`
+    }
+    case "bmi": {
+      const bmi = bmiScore(card.data.height, card.data.weight)
+      const [lo, hi] = bmiHealthyRange(card.data.height)
+      return `健康指标：BMI ${bmi}（${bmiLevel(bmi)}）\n身高 ${card.data.height} cm · 体重 ${card.data.weight} kg · 健康体重 ${lo}–${hi} kg`
+    }
+    case "shortcut":
+      return [
+        card.data.title ?? "快捷键",
+        ...card.data.items.map((item) => `- ${item.keys} ${item.desc}`),
+      ].join("\n")
+    case "gitdiff":
+      return [
+        card.data.title ?? "代码改动",
+        ...card.data.lines.map(
+          (line) => `${line.op === "add" ? "+ " : line.op === "del" ? "- " : "  "}${line.text}`,
+        ),
+      ].join("\n")
+    case "decision": {
+      const shares = decisionShares(card.data.options)
+      return [
+        card.data.title ? `决策：${card.data.title}` : "决策",
+        `选了「${card.data.chosen}」${card.data.reason ? `：${card.data.reason}` : ""}`,
+        `候选：${shares.map((s) => `${s.label} ${s.share}%`).join(" / ")}`,
+      ].join("\n")
+    }
     case "mermaid":
       return card.data.code
   }

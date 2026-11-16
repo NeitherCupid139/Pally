@@ -56,6 +56,11 @@ import { ExpenseCard } from "../../../components/src/kit/kit-expense"
 import { GoalCard } from "../../../components/src/kit/kit-goal"
 import { ConvertCard } from "../../../components/src/kit/kit-convert"
 import { LinksCard } from "../../../components/src/kit/kit-links"
+import { LoanCard } from "../../../components/src/kit/kit-loan"
+import { BmiCard } from "../../../components/src/kit/kit-bmi"
+import { ShortcutCard } from "../../../components/src/kit/kit-shortcut"
+import { GitDiffCard } from "../../../components/src/kit/kit-gitdiff"
+import { DecisionCard } from "../../../components/src/kit/kit-decision"
 import { cardToText, weatherToText } from "../card-text"
 import { Icons } from "../../../components/src/Icons"
 import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK, enterMotion, loopValue } from "../../../components/src/kit/motion"
@@ -597,7 +602,8 @@ function WeatherMessage(props: { m: () => Extract<Message, { kind: "weather" }> 
 /** 富卡片 —— 任务结果里的 ```map / stock / event / calendar / boarding /
  *  receipt / heart / focus / parcel / cart / todo / countdown / translate /
  *  recipe / music / fx / word / compare / trip / palette / timeline / habit /
- *  snippet / meeting / split / chart / expense / goal / convert / links 围栏；
+ *  snippet / meeting / split / chart / expense / goal / convert / links /
+ *  loan / bmi / shortcut / gitdiff / decision 围栏；
  *  数据已在 `card-directive` 严格校验。 */
 function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
   const c = props.m().card
@@ -878,6 +884,49 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
           <LinksCard title={c.data.title} items={c.data.items} note={c.data.note} onOpen={openExternal} />
         </View>
       )
+    case "loan":
+      return (
+        <View style={shell}>
+          <LoanCard
+            title={c.data.title}
+            principal={c.data.principal}
+            rate={c.data.rate}
+            years={c.data.years}
+            method={c.data.method}
+            note={c.data.note}
+          />
+        </View>
+      )
+    case "bmi":
+      return (
+        <View style={shell}>
+          <BmiCard title={c.data.title} height={c.data.height} weight={c.data.weight} age={c.data.age} note={c.data.note} />
+        </View>
+      )
+    case "shortcut":
+      return (
+        <View style={shell}>
+          <ShortcutCard title={c.data.title} items={c.data.items} note={c.data.note} />
+        </View>
+      )
+    case "gitdiff":
+      return (
+        <View style={shell}>
+          <GitDiffCard title={c.data.title} lang={c.data.lang} lines={c.data.lines} note={c.data.note} />
+        </View>
+      )
+    case "decision":
+      return (
+        <View style={shell}>
+          <DecisionCard
+            title={c.data.title}
+            options={c.data.options}
+            chosen={c.data.chosen}
+            reason={c.data.reason}
+            note={c.data.note}
+          />
+        </View>
+      )
     case "mail":
       // 占满一列（宽到 620 时卡片自己切列表 + 阅读双栏），不用套卡片的紧凑外壳。
       return (
@@ -929,6 +978,11 @@ const FOLLOW_UPS: Partial<Record<string, string[]>> = {
   goal: ["按这个进度什么时候能完成？", "把目标调到下个月底"],
   convert: ["再换算成英制单位", "反向换算一下"],
   links: ["再找几个类似的资源", "把第一条存成待办"],
+  loan: ["提前还 10 万能省多少利息？", "等额本金和等额本息差多少？"],
+  bmi: ["我的健康体重区间是多少？", "帮我定一个减重计划"],
+  shortcut: ["再来一组终端里常用的", "有没有更冷门但好用的？"],
+  gitdiff: ["这样改有什么风险？", "给出重构后的完整代码"],
+  decision: ["为什么选这个？", "换个角度再帮我决定一次"],
   mermaid: ["改成时序图", "把这段图存成文件"],
 }
 

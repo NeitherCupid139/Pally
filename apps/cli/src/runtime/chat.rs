@@ -892,6 +892,11 @@ const CARD_FENCE_LANGS: &[&str] = &[
     "goal",
     "convert",
     "links",
+    "loan",
+    "bmi",
+    "shortcut",
+    "gitdiff",
+    "decision",
     "mermaid",
 ];
 

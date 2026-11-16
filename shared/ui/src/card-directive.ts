@@ -36,6 +36,11 @@
 //   目标    ```goal      {"title","unit","target","done","deadline","milestones":[{label,done}],"note"}（百分比界面算）
 //   换算    ```convert   {"value":180,"unit":"磅","items":[{unit,value}],"note"}
 //   链接    ```links     {"title","items":[{name,url}],"note"}（url 须是真实 http(s) 链接）
+//   房贷    ```loan      {"title","principal","rate","years","method"}（月供与利息界面按公式算）
+//   健康指标 ```bmi      {"title","height","weight","age"}（BMI 与分级界面算）
+//   快捷键  ```shortcut  {"title","items":[{keys,desc}],"note"}
+//   代码对比 ```gitdiff  {"title","lang","lines":[{op,text}],"note"}（op 只有 add / del / ctx）
+//   决策    ```decision  {"title","options":[{label,weight}],"chosen","reason"}（占比界面按权重归一）
 //
 // 任一围栏不合法 → **整段回落正文**（宁可显示原文，也不显示一张错卡）。
 
@@ -74,6 +79,11 @@ import type {
   GoalCardView,
   ConvertCardView,
   LinksCardView,
+  LoanCardView,
+  BmiCardView,
+  ShortcutCardView,
+  GitDiffCardView,
+  DecisionCardView,
   MermaidCardView,
 } from "./data"
 import type { MapMarkerData } from "../../components/src/kit/kit-map"
@@ -124,6 +134,11 @@ const LANGS = [
   "goal",
   "convert",
   "links",
+  "loan",
+  "bmi",
+  "shortcut",
+  "gitdiff",
+  "decision",
   "mermaid",
 ] as const
 const FENCE = new RegExp(String.raw`\`\`\`(${LANGS.join("|")})[ \t]*\r?\n([\s\S]*?)\`\`\``, "g")
@@ -685,6 +700,10 @@ const MAX_EXPENSE_ITEMS = 20
 const MAX_GOAL_MILESTONES = 8
 const MAX_CONVERT_UNITS = 8
 const MAX_LINK_ITEMS = 10
+const MAX_LOAN_PRINCIPAL = 100_000
+const MAX_GITDIFF_LINES = 60
+const MAX_SHORTCUT_ITEMS = 12
+const MAX_DECISION_OPTIONS = 6
 /** 统计图数值上限：再大的值多半是模型把单位写错行。 */
 const MAX_CHART_VALUE = 1_000_000_000
 /** 换算数值上限（允许负值——温度换算）：挡住模型把数量级写崩的输出。 */
@@ -1146,6 +1165,119 @@ function parseLinks(v: unknown): LinksCardView | null {
   return { title, items, note }
 }
 
+/**
+ * 房贷计算卡：本金（万元）/ 年利率 / 年限必填，全部来自用户原话（同倒数日先例）。
+ * **月供与利息不进围栏**——UI 按等额本息 / 等额本金公式确定性推算，模型不写。
+ */
+function parseLoan(v: unknown): LoanCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  if (title === null || note === null) return null
+  if (!isNum(v.principal) || v.principal <= 0 || v.principal > MAX_LOAN_PRINCIPAL) return null
+  if (!isNum(v.rate) || v.rate <= 0 || v.rate > 36) return null
+  if (!isNum(v.years) || !Number.isInteger(v.years) || v.years < 1 || v.years > 50) return null
+  let method: "equal_payment" | "equal_principal" | undefined
+  if (v.method !== undefined) {
+    if (v.method !== "equal_payment" && v.method !== "equal_principal") return null
+    method = v.method
+  }
+  return { title, principal: v.principal, rate: v.rate, years: v.years, method, note }
+}
+
+/**
+ * 健康指标卡：身高 / 体重必填、来自用户原话；年龄可选。
+ * **BMI 数值与分级不进围栏**——UI 按身高体重推算，模型不写。
+ */
+function parseBmi(v: unknown): BmiCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  if (title === null || note === null) return null
+  if (!isNum(v.height) || v.height < 80 || v.height > 250) return null
+  if (!isNum(v.weight) || v.weight < 20 || v.weight > 500) return null
+  if (v.age !== undefined && (!isNum(v.age) || !Number.isInteger(v.age) || v.age < 1 || v.age > 120)) {
+    return null
+  }
+  return { title, height: v.height, weight: v.weight, age: v.age, note }
+}
+
+/** 快捷键速查卡：1–12 组「按键 + 说明」，生成型内容（同代码片段先例）。 */
+function parseShortcut(v: unknown): ShortcutCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  if (title === null || note === null) return null
+  if (!Array.isArray(v.items) || v.items.length === 0 || v.items.length > MAX_SHORTCUT_ITEMS) {
+    return null
+  }
+  const items: ShortcutCardView["items"] = []
+  for (const item of v.items) {
+    if (!isObj(item)) return null
+    const keys = reqText(item.keys, 16)
+    const desc = reqText(item.desc, 40)
+    if (!keys || !desc) return null
+    items.push({ keys, desc })
+  }
+  return { title, items, note }
+}
+
+/**
+ * 代码对比卡：1–60 行改动，op 只有 add / del / ctx；生成型内容（同代码片段先例）。
+ * 行文本允许空串（代码里的空行），但不允许超长——异常输出不拖垮排版。
+ */
+function parseGitDiff(v: unknown): GitDiffCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const lang = optText(v.lang, 20)
+  const note = optText(v.note, 120)
+  if (title === null || lang === null || note === null) return null
+  if (!Array.isArray(v.lines) || v.lines.length === 0 || v.lines.length > MAX_GITDIFF_LINES) {
+    return null
+  }
+  const lines: GitDiffCardView["lines"] = []
+  for (const item of v.lines) {
+    if (!isObj(item)) return null
+    if (item.op !== "add" && item.op !== "del" && item.op !== "ctx") return null
+    if (!isStr(item.text) || item.text.length > 160) return null
+    lines.push({ op: item.op, text: item.text })
+  }
+  return { title, lang, lines, note }
+}
+
+/**
+ * 决策卡：2–6 个候选 + 必须命中的 chosen；生成型内容（同对比先例）。
+ * **占比不进围栏**——UI 按权重确定性归一；weight 要么全有要么全无，
+ * 混着写说明模型自己也没想清口径，拒绝。
+ */
+function parseDecision(v: unknown): DecisionCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const reason = optText(v.reason, 120)
+  const note = optText(v.note, 120)
+  if (title === null || reason === null || note === null) return null
+  if (!Array.isArray(v.options) || v.options.length < 2 || v.options.length > MAX_DECISION_OPTIONS) {
+    return null
+  }
+  const options: DecisionCardView["options"] = []
+  for (const item of v.options) {
+    if (!isObj(item)) return null
+    const label = reqText(item.label, 20)
+    if (!label) return null
+    if (item.weight !== undefined && (!isNum(item.weight) || item.weight <= 0 || item.weight > 1000)) {
+      return null
+    }
+    options.push({ label, weight: item.weight })
+  }
+  const labels = new Set(options.map((option) => option.label))
+  if (labels.size !== options.length) return null
+  const weighted = options.filter((option) => option.weight !== undefined).length
+  if (weighted > 0 && weighted < options.length) return null
+  const chosen = reqText(v.chosen, 20)
+  if (!chosen || !labels.has(chosen)) return null
+  return { title, options, chosen, reason, note }
+}
+
 function parseCardValue(lang: string, value: unknown): CardView | null {
   switch (lang) {
     case "map": {
@@ -1271,6 +1403,26 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     case "links": {
       const data = parseLinks(value)
       return data ? { type: "links", data } : null
+    }
+    case "loan": {
+      const data = parseLoan(value)
+      return data ? { type: "loan", data } : null
+    }
+    case "bmi": {
+      const data = parseBmi(value)
+      return data ? { type: "bmi", data } : null
+    }
+    case "shortcut": {
+      const data = parseShortcut(value)
+      return data ? { type: "shortcut", data } : null
+    }
+    case "gitdiff": {
+      const data = parseGitDiff(value)
+      return data ? { type: "gitdiff", data } : null
+    }
+    case "decision": {
+      const data = parseDecision(value)
+      return data ? { type: "decision", data } : null
     }
     default:
       return null
