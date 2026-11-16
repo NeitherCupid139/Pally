@@ -22,7 +22,7 @@ export default function ThoughtTrace(props: {
 			when={(props.loading?.() ?? false) && rows().length === 0}
 			else={
 				<ThinkingTrace
-					variant="steps"
+					variant="coding"
 					rows={rows}
 					working={props.working}
 					activeLabel="思考中"

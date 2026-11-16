@@ -53,15 +53,37 @@ export interface Actions {
 // ---------- 消息行内的操作工具区与气泡下方时间 ----------
 
 /** 扇形复制钮（ActionNode 扇内那颗）：成功 / 失败在同一颗上换图标与提示，
- *  不伪造成功。 */
-function FanCopy(props: { text: () => string; close: () => void }) {
+ *  给用户展示完动画反馈后再收起扇面。 */
+function FanCopy(props: {
+  text: () => string
+  close: () => void
+  setPinned?: (pinned: boolean) => void
+}) {
   const state = signal<"idle" | "done" | "failed">("idle")
+  let closeTimer: number | null = null
   const copy = () => {
-    // 点完即收扇（2026-11-15 人工指示）；复制本身异步跑，成败反馈留给下一颗。
-    props.close()
+    props.setPinned?.(true)
     void Clipboard.writeText(props.text())
-      .then(() => state.set("done"))
-      .catch(() => state.set("failed"))
+      .then(() => {
+        state.set("done")
+        if (closeTimer !== null) clearTimeout(closeTimer)
+        closeTimer = setTimeout(() => {
+          props.setPinned?.(false)
+          props.close()
+          closeTimer = null
+          setTimeout(() => state.set("idle"), 250)
+        }, 850)
+      })
+      .catch(() => {
+        state.set("failed")
+        if (closeTimer !== null) clearTimeout(closeTimer)
+        closeTimer = setTimeout(() => {
+          props.setPinned?.(false)
+          props.close()
+          closeTimer = null
+          setTimeout(() => state.set("idle"), 250)
+        }, 1200)
+      })
   }
   return (
     <ActionFanButton
@@ -257,6 +279,7 @@ export function WorkingStatus(props: {
     void bubbleScale.keyframes([0.08, 1.04, 1], { duration: 420, delay: 120, easing: EASE_ARRIVAL })
     void bubbleOpacity.keyframes([0, 1], { duration: 190, delay: 180, easing: EASE_ARRIVAL })
   })
+  const isThinking = () => props.label() === "思考中…"
   return (
     <If when={!!props.label() || !!props.reply()}>
       <View style={{ width: "100%" }}>
@@ -266,21 +289,31 @@ export function WorkingStatus(props: {
             role="text"
             accessibilityLabel={props.label()}
             style={[
-              {
-                width: "100%",
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 8,
-                paddingHorizontal: 4,
-                paddingVertical: 6,
-              },
+              isThinking()
+                ? {
+                    alignSelf: "flex-start",
+                    borderRadius: 20,
+                    backgroundColor: "#F4F4F1",
+                    paddingHorizontal: 16,
+                    paddingVertical: 10,
+                  }
+                : {
+                    width: "100%",
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 8,
+                    paddingHorizontal: 4,
+                    paddingVertical: 6,
+                  },
               enter.style,
             ]}
           >
             <GooDots />
-            <Text style={{ fontSize: 13, lineHeight: 18, color: "rgba(0,0,0,0.45)" }}>
-              {props.label()}
-            </Text>
+            <If when={!isThinking()}>
+              <Text style={{ fontSize: 13, lineHeight: 18, color: "rgba(0,0,0,0.45)" }}>
+                {props.label()}
+              </Text>
+            </If>
           </View>
         </If>
         <If when={!!props.reply()}>
@@ -704,7 +737,13 @@ function UserView(props: {
             <ActionFan
               corner="tl"
               acts={[
-                { id: "copy", label: "复制", node: (close) => <FanCopy text={() => props.m().text} close={close} /> },
+                {
+                  id: "copy",
+                  label: "复制",
+                  node: (close, setPinned) => (
+                    <FanCopy text={() => props.m().text} close={close} setPinned={setPinned} />
+                  ),
+                },
                 {
                   id: "edit",
                   label: "编辑",
@@ -714,7 +753,7 @@ function UserView(props: {
                       icon="pencil"
                       onPress={() => {
                         props.a.edit(props.m().id, props.m().text)
-                        close()
+                        setTimeout(close, 200)
                       }}
                     />
                   ),
@@ -833,6 +872,7 @@ function BotView(props: {
   const wrapped = signal(false)
   // 选择器里刚点下的一颗（飞行起点）：贴贴纸钮与角上贴纸是兄弟节点，经它传递。
   const pickFlight = signal<StickerPick | null>(null)
+  const stickerPickerOpen = signal(false)
   return (
     <View style={{ width: "100%", minWidth: 0, alignItems: "flex-start", gap: 6 }}>
     {/* 悬停挂在外层列（范围含行下时间）；操作列与气泡垂直居中——时间移到
@@ -861,11 +901,18 @@ function BotView(props: {
               {
                 id: "stick",
                 label: "贴贴纸",
-                node: () => (
+                pinned: () => stickerPickerOpen(),
+                node: (close, setPinned) => (
                   <StickerAddButton
                     tone="fan"
                     align="start"
+                    onOpenChange={(isOpen) => {
+                      stickerPickerOpen.set(isOpen)
+                      setPinned?.(isOpen)
+                    }}
                     onStick={(emoji, origin) => {
+                      stickerPickerOpen.set(false)
+                      setPinned?.(false)
                       // 再点同一颗 = 撕下：不飞，直接交给 stick(null)。
                       if (props.m().sticker?.e === emoji) {
                         props.a.stick(props.m().id, null)
@@ -877,7 +924,13 @@ function BotView(props: {
                   />
                 ),
               },
-              { id: "copy", label: "复制", node: (close) => <FanCopy text={() => props.m().text} close={close} /> },
+              {
+                id: "copy",
+                label: "复制",
+                node: (close, setPinned) => (
+                  <FanCopy text={() => props.m().text} close={close} setPinned={setPinned} />
+                ),
+              },
             ]}
           >
           <View

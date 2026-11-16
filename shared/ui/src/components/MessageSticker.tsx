@@ -127,16 +127,28 @@ export function StickerAddButton(props: {
   size?: () => number
   /** "fan" = ActionNode 扇钮档（36×36 描边卡底，2026-11-15）；缺省 = 旧 meta 档。 */
   tone?: "meta" | "fan"
+  onOpenChange?: (open: boolean) => void
 }) {
   const fan = () => props.tone === "fan"
   const size = () => (fan() ? 36 : props.size?.() ?? 22)
   const open = signal(false)
   const anchor = signal<ViewRef | null>(null)
+
+  const setOpenState = (next: boolean) => {
+    open.set(next)
+    props.onOpenChange?.(next)
+  }
+
+  const toggleOpen = () => {
+    const next = !open()
+    setOpenState(next)
+  }
+
   return (
     <View ref={(node) => anchor.set(node)} style={{ flexDirection: "row" }}>
       <Button
         accessibilityLabel="贴贴纸"
-        onPress={() => open.update((v) => !v)}
+        onPress={toggleOpen}
         style={{
           width: size(),
           height: size(),
@@ -164,7 +176,7 @@ export function StickerAddButton(props: {
         placement="top"
         align={props.align}
         offset={8}
-        onClose={() => open.set(false)}
+        onClose={() => setOpenState(false)}
       >
         <StickerPicker
           onPick={(emoji, node) => {
@@ -178,7 +190,7 @@ export function StickerAddButton(props: {
                     at: Date.now(),
                   }
                 : undefined)
-              open.set(false)
+              setOpenState(false)
             })
           }}
         />
