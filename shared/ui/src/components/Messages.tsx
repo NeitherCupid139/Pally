@@ -218,17 +218,18 @@ function GooDots() {
   )
 }
 
-/** 助理正在回复（前台回合在跑）：助手侧的灰底三点气泡，配色 / 圆角 / 内边距
- *  与单行助手气泡一致（55e7f80 统一的口径）。与下面的状态行分工不同——气泡只说
- *  「它在打字」，状态行说「它在干什么」（2026-11-16 人工指示：三点恢复气泡形，
- *  纯对话回合也算）。 */
-export function TypingBubble() {
+/** 助理正在处理：灰底气泡里的三点 + 一句「这一步在干什么」。
+ *  `label` 是 CLI 任务的活动步（运行命令 / 获取当前位置 / 排队中 / 思考中…）；
+ *  纯对话回合可能为空——那就只显示三点，不冒充有具体动作。
+ *  回复一落字，本气泡让位给真实正文（过渡由 WorkingStatus 的 reply 交接动画承担）。 */
+export function TypingBubble(props: { label?: () => string }) {
   const enter = enterMotion(6, 240)
+  const label = () => (props.label?.() ?? "").trim()
   return (
     <View
       accessible
       role="text"
-      accessibilityLabel="助理正在回复"
+      accessibilityLabel={label() ? label() : "助理正在回复"}
       style={[
         {
           alignSelf: "flex-start",
@@ -236,11 +237,19 @@ export function TypingBubble() {
           backgroundColor: "#F4F4F1",
           paddingHorizontal: 16,
           paddingVertical: 10,
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 8,
         },
         enter.style,
       ]}
     >
       <GooDots />
+      <If when={!!label()}>
+        <Text style={{ fontSize: 13, lineHeight: 18, color: "rgba(0,0,0,0.55)" }}>
+          {label()}
+        </Text>
+      </If>
     </View>
   )
 }

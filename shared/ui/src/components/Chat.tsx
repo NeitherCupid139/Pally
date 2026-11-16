@@ -457,21 +457,15 @@ export default function Chat(props: {
     }
     return false
   }
-  /** 三点气泡：正在回复、还没吐出任何字、或者任务处于思考中状态时，以气泡包裹三点动画展示；
-   *  不再以光秃秃的单行文本展示「思考中…」，落字后再让位给真实正文（2026-11-16 人工指示）。 */
+  /** 三点气泡：消息流尾部唯一的「当前在干什么」表达——灰底气泡里三点 + 当前动作
+   *  （运行命令 / 获取当前位置 / 排队中 / 思考中…）。有工作动作、前台回合在跑、
+   *  或有 CLI 任务在跑时挂；落字 / 回复交接后让位给真实正文（2026-11-16 人工指示）。 */
   const typingBubble = () =>
     bridgeStatus() === "online" &&
     !replyTextVisible() &&
     !replyHandoff() &&
     !replySeenForWork() &&
-    (!!props.replying?.() || !!props.typing() || workLabel() === "思考中…")
-
-  /** 状态行文案：若处于「思考中…」，已由上方的三点气泡承载，状态行不重复显示「思考中…」文本；
-   *  具体的工具执行动作（运行命令、读取文件、联网搜索等）或排队则正常展示在状态行。 */
-  const workingStatusText = () => {
-    const label = workLabel()
-    return label === "思考中…" ? "" : label
-  }
+    (!!props.replying?.() || !!props.typing() || !!workLabel())
   const latestBotReply = (): Extract<Message, { kind: "bot" }> | null => {
     const messages = bot().messages
     for (let i = messages.length - 1; i >= 0; i--) {
@@ -906,13 +900,14 @@ export default function Chat(props: {
         <Each of={visibleMessages()} key={(m) => m.id}>
           {(m) => <MessageView m={m} bot={bot()} a={props.actions} />}
         </Each>
-        {/* 助理正在回复：灰底三点气泡（2026-11-16 人工指示恢复）。掉线后帧不会
-            再来，与状态行同一口径不冒充「在打字」。 */}
+        {/* 助理正在处理：灰底三点气泡 + 当前动作文字。掉线后帧不会再来了，
+            与状态行同一口径不冒充「在干活」。 */}
         <If when={typingBubble()}>
-          <TypingBubble />
+          <TypingBubble label={workLabel} />
         </If>
-        {/* 最新一条消息下面的实时状态：具体操作（运行命令…等）或回复交接。 */}
-        <WorkingStatus label={workingStatusText} reply={() => replyHandoff()} bot={bot()} actions={props.actions} />
+        {/* 只留回复交接动画（回复一到，气泡位置平滑长出真实回复）；当前动作
+            文字已在气泡里，状态行不再重复。 */}
+        <WorkingStatus label={() => ""} reply={() => replyHandoff()} bot={bot()} actions={props.actions} />
       </ScrollShadow>
 
       {/* 底栏浮层：消息流 contentStyle 的 paddingBottom 与它的实测高度严格相等，
