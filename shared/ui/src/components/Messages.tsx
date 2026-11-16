@@ -279,6 +279,7 @@ export function WorkingStatus(props: {
     void bubbleScale.keyframes([0.08, 1.04, 1], { duration: 420, delay: 120, easing: EASE_ARRIVAL })
     void bubbleOpacity.keyframes([0, 1], { duration: 190, delay: 180, easing: EASE_ARRIVAL })
   })
+  const isThinking = () => props.label() === "思考中…"
   return (
     <If when={!!props.label() || !!props.reply()}>
       <View style={{ width: "100%" }}>
@@ -288,21 +289,31 @@ export function WorkingStatus(props: {
             role="text"
             accessibilityLabel={props.label()}
             style={[
-              {
-                width: "100%",
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 8,
-                paddingHorizontal: 4,
-                paddingVertical: 6,
-              },
+              isThinking()
+                ? {
+                    alignSelf: "flex-start",
+                    borderRadius: 20,
+                    backgroundColor: "#F4F4F1",
+                    paddingHorizontal: 16,
+                    paddingVertical: 10,
+                  }
+                : {
+                    width: "100%",
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 8,
+                    paddingHorizontal: 4,
+                    paddingVertical: 6,
+                  },
               enter.style,
             ]}
           >
             <GooDots />
-            <Text style={{ fontSize: 13, lineHeight: 18, color: "rgba(0,0,0,0.45)" }}>
-              {props.label()}
-            </Text>
+            <If when={!isThinking()}>
+              <Text style={{ fontSize: 13, lineHeight: 18, color: "rgba(0,0,0,0.45)" }}>
+                {props.label()}
+              </Text>
+            </If>
           </View>
         </If>
         <If when={!!props.reply()}>
