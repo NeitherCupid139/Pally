@@ -12,6 +12,7 @@ import { ScrollShadow } from "../../../components/src/kit/kit-controls"
 import { FOCUS_RING, MOTION_FEEDBACK, MOTION_REVEAL } from "../../../components/src/kit/motion"
 import { Icons, type IconsName } from "../../../components/src/Icons"
 import type { Bot } from "../data"
+import { messageSearchText } from "../card-text"
 import type { LiveTask, LiveTaskInboxItem, TaskResumeResult } from "../bridge"
 import {
   runInboxSearchText,
@@ -266,21 +267,29 @@ export default function CommandPalette(props: CommandPaletteProps) {
     })
 
     /** 会话消息：只在有搜索词时扫（空词的面板是导航，不是消息流水）。
-     *  每个助理从最新往回扫，命中即收，跨助理合计封顶；点行跳进那个会话。 */
+     *  每个助理从最新往回扫，命中即收，跨助理合计封顶；点行跳进那个会话。
+     *  卡片与 ready 天气用确定性转写参与检索（messageSearchText）——表格 / 计算
+     *  恰是最需要回找的内容，只扫文字气泡会永远搜不到。 */
     const messages: PaletteItem[] = []
     const query = q().trim().toLowerCase()
     if (query) {
       for (const b of props.bots()) {
         for (let i = b.messages.length - 1; i >= 0 && messages.length < MAX_MESSAGE_HITS; i--) {
           const m = b.messages[i]
-          if (!m || (m.kind !== "user" && m.kind !== "bot") || m.text.trim() === "") continue
-          if (!m.text.toLowerCase().includes(query)) continue
+          if (!m) continue
+          const text = messageSearchText(m)
+          if (text.trim() === "" || !text.toLowerCase().includes(query)) continue
+          const source =
+            m.kind === "user" ? "你说"
+            : m.kind === "bot" ? `${b.name}说`
+            : m.kind === "card" ? "卡片"
+            : "天气"
           messages.push({
             id: `msg:${b.id}:${m.id}`,
             kind: "message",
-            title: messageSnippet(m.text, query),
-            desc: `${b.name} · ${m.kind === "user" ? "你说" : `${b.name}说`}`,
-            icon: "message-circle",
+            title: messageSnippet(text, query),
+            desc: `${b.name} · ${source}`,
+            icon: m.kind === "card" ? "credit-card" : m.kind === "weather" ? "cloud" : "message-circle",
             category: "会话消息",
             action: () => {
               props.onClose()

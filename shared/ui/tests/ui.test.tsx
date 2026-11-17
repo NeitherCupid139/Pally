@@ -6,6 +6,7 @@ import { botActivityFromTasks, botStateFromTasks, replyAfterWork, workingStatusL
 import { connectorApps, type Bot } from "../src/data"
 import { fontScaleFactor } from "../src/theme"
 import type { LiveTask, LiveTaskInboxItem, TaskActivity } from "../src/bridge"
+import type { WeatherView } from "../src/data"
 import {
   isLegacyInboxTask,
   runInboxSearchText,
@@ -20,7 +21,7 @@ import {
   planWeatherReply,
 } from "../src/weather-directive"
 import { parseCardReply } from "../src/card-directive"
-import { cardToText } from "../src/card-text"
+import { cardToText, messageSearchText } from "../src/card-text"
 import { splitSettle } from "../../components/src/kit/kit-split"
 import { expenseTotal } from "../../components/src/kit/kit-expense"
 import { goalPercent } from "../../components/src/kit/kit-goal"
@@ -2545,4 +2546,36 @@ test("消息字号档：设置项可达，乘数只作用于正文", () => {
   expect(fontScaleFactor("md")).toBe(1)
   expect(fontScaleFactor(undefined)).toBe(1)
   expect(fontScaleFactor("gigantic")).toBe(1)
+})
+
+test("⌘K 消息检索覆盖卡片与天气：卡片内容可回找，其余消息给空串", () => {
+  // 文字气泡：原文即检索文本。
+  expect(messageSearchText({ id: "m1", kind: "user", text: "帮我算下税后工资" })).toBe("帮我算下税后工资")
+
+  // 卡片：走确定性转写（与悬停复制、导出对话同一口径），内容可被搜到。
+  const salaryText = messageSearchText({
+    id: "m2",
+    kind: "card",
+    card: { type: "salary", data: { title: "10 月工资", gross: 25000, social: 3000, special: 1500 } },
+  })
+  expect(salaryText).toContain("到手 20310 元")
+  expect(salaryText.toLowerCase()).toContain("20310")
+
+  // ready 天气：实况与预报都可搜。
+  const weatherText = messageSearchText({
+    id: "m3",
+    kind: "weather",
+    city: "上海",
+    days: 1,
+    state: "ready",
+    data: WEATHER_VIEW as unknown as WeatherView,
+  })
+  expect(weatherText).toContain("上海")
+  expect(weatherText).toContain("晴")
+
+  // loading / error 天气与审批、提问、系统行：不是可回找的内容，给空串。
+  expect(messageSearchText({ id: "m4", kind: "weather", city: "上海", days: 1, state: "loading" })).toBe("")
+  expect(messageSearchText({ id: "m5", kind: "weather", city: "上海", days: 1, state: "error", error: "取不到" })).toBe("")
+  expect(messageSearchText({ id: "m6", kind: "approval", approvalId: "a1", taskId: "t1" })).toBe("")
+  expect(messageSearchText({ id: "m7", kind: "ask", requestId: "k1", taskId: "t1" })).toBe("")
 })
