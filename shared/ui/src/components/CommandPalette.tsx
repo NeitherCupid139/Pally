@@ -66,6 +66,8 @@ export interface CommandPaletteProps {
   resumeRouteCompatible: (idOrPrefix: string) => boolean
   resumeResult: () => TaskResumeResult | null
   onSelectBot: (id: string) => void
+  /** 点搜索到的消息行：先切进那个会话，再定位到该消息（App 转 Chat 的跳回）。 */
+  onOpenMessage?: (botId: string, msgId: string) => void
   onOpenInbox: () => void
   onOpenTask: (id: string) => void
   onResumeTask: (id: string) => void
@@ -293,7 +295,8 @@ export default function CommandPalette(props: CommandPaletteProps) {
             category: "会话消息",
             action: () => {
               props.onClose()
-              props.onSelectBot(b.id)
+              if (props.onOpenMessage) props.onOpenMessage(b.id, m.id)
+              else props.onSelectBot(b.id)
             },
           })
         }

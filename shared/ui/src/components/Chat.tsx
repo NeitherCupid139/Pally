@@ -531,6 +531,11 @@ export default function Chat(props: {
   quote?: () => { who: string; at?: number; text: string } | null
   /** 取消引用。 */
   onCancelQuote?: () => void
+  /** 待跳转的消息 id（⌘K 搜到消息点行后由 App 设置）：命中当前会话就定位过去
+   *  并短暂着色，消费后 App 清掉；不命中（消息属于别的助理）不动。 */
+  pendingJump?: () => string | null
+  /** 跳转请求已消费（App 清 pendingJump 用）。 */
+  onJumpConsumed?: () => void
 }) {
   const scroller = signal<{
     scrollToEnd: (o?: { animated?: boolean }) => void
@@ -563,6 +568,18 @@ export default function Chat(props: {
   }
   const replyHandoff = signal<Extract<Message, { kind: "bot" }> | null>(null)
   const replySeenForWork = signal(false)
+
+  // ⌘K 搜到消息后的定位：App 把消息 id 放进 pendingJump，这里命中当前会话就
+  // 跳过去（jumpToMessage 里「行不在登记表就返回」正好兜住目标行还没渲染的
+  // 情况），消费完通知 App 清掉。窗口化滚出会话的行（未加载更早）不定位——
+  // 与引用跳回同一边界（C-136）。
+  effect(() => {
+    const id = props.pendingJump?.()
+    if (!id) return
+    if (!bot().messages.some((m) => m.id === id)) return
+    void jumpToMessage(id)
+    props.onJumpConsumed?.()
+  })
 
   // NSH：props 不能解构（解构即快照），动态值一律经 `props.` 读（COMPAT C-28）。
   const bot = () => props.bot()

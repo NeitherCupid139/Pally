@@ -1239,6 +1239,9 @@ export function App(): JSX.Element {
   const searchOpen = signal(false)
   const openSearch = () => searchOpen.set(true)
   const closeSearch = () => searchOpen.set(false)
+  /** 搜到消息点行后的定位请求：Chat 消费（滚过去并着色）后置回 null（C-136
+   *  的跳回基建复用——只跳会话不定位，等于没找到「那一条」。） */
+  const pendingJump = signal<string | null>(null)
 
   /** 右侧工作面板（工作台 + 任务 / 记忆 / 应用 / 通讯）：首页与对话页右上角
    *  共用同一个面板。 */
@@ -1520,6 +1523,11 @@ export function App(): JSX.Element {
         resumeRouteCompatible={canResumeTaskFromInbox}
         resumeResult={() => taskResumeResult()}
         onSelectBot={select}
+        onOpenMessage={(botId, msgId) => {
+          // 搜到的消息行：切进会话（群组状态清掉），把定位请求交给 Chat 消费。
+          select(botId)
+          pendingJump.set(msgId)
+        }}
         onOpenInbox={() => navigateSidePanel()}
         onOpenTask={openTask}
         onResumeTask={resumeTaskFromInbox}
@@ -1642,6 +1650,8 @@ export function App(): JSX.Element {
           onCancelEdit={() => editingMessageId.set(null)}
           quote={activeQuote}
           onCancelQuote={() => quoting.set(null)}
+          pendingJump={() => pendingJump()}
+          onJumpConsumed={() => pendingJump.set(null)}
         />
       </If>
 
