@@ -28,6 +28,7 @@ import { platform } from "nsh"
 import type { AppId, Bot, Prefs } from "../data"
 import { APP_SCOPES, APP_VERSION, APPS, connectorApps, initialsOf, MAX_PINS, USER } from "../data"
 import Avatar, { AppTile } from "./Avatar"
+import { FONT_SCALE_ORDER } from "../theme"
 import { DiagnosticsSection, PermissionsCenter } from "./AccessDiagnostics"
 import SidebarBgPicker from "./SidebarBgPicker"
 import { Icons, type IconsName } from "../../../components/src/Icons"
@@ -516,6 +517,18 @@ function GeneralSection(props: SettingsProps) {
                 checked={() => props.prefs().sounds}
                 onChange={(v) => props.setPref("sounds", v)}
                 />
+            }
+          />
+          <Row
+            divider={false}
+            title="消息字号"
+            sub="只放大消息气泡与输入框的正文；卡片与图标不动"
+            right={
+              <Segmented
+                value={props.prefs().fontScale}
+                options={FONT_SCALE_ORDER.map((s) => [s.id, s.label] as ["sm" | "md" | "lg", string])}
+                onChange={(v) => props.setPref("fontScale", v)}
+              />
             }
           />
         </Group>

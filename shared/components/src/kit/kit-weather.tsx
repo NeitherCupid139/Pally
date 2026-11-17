@@ -300,7 +300,26 @@ export function WeatherCard(props: {
 	testID?: string;
 }) {
 	const days = props.days;
-	if (days.length === 0) return <View testID={props.testID} style={WX_CARD} />;
+	// 没有逐日预报时给空态文案——此前渲染成一张纯空白卡（300pt 宽的空气）。
+	if (days.length === 0) {
+		return (
+			<View
+				testID={props.testID}
+				style={{
+					...WX_CARD,
+					paddingHorizontal: 16,
+					paddingVertical: 18,
+					alignItems: "center",
+					gap: 6,
+				}}
+			>
+				<Icons name="cloudy" size={20} color={T.muted} />
+				<Text style={{ fontSize: 13, lineHeight: 18, color: T.muted, textAlign: "center" }}>
+					{`${props.place}暂无预报`}
+				</Text>
+			</View>
+		);
+	}
 	// 只有一天时没有可切换的内容，不渲染标签条。
 	const tabbed = days.length > 1;
 

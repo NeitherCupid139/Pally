@@ -917,6 +917,11 @@ const CARD_FENCE_LANGS: &[&str] = &[
     "element",
     "epoch",
     "aqi",
+    "base64",
+    "unitprice",
+    "burn",
+    "pace",
+    "datediff",
     "mermaid",
 ];
 

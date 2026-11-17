@@ -4,6 +4,7 @@ import { expect, open, test } from "nsh/test"
 import { cliTasks, parseCliTaskTitle } from "../src/components/Tasks"
 import { botActivityFromTasks, botStateFromTasks, replyAfterWork, workingStatusLabel } from "../src/components/Chat"
 import { connectorApps, type Bot } from "../src/data"
+import { fontScaleFactor } from "../src/theme"
 import type { LiveTask, LiveTaskInboxItem, TaskActivity } from "../src/bridge"
 import {
   isLegacyInboxTask,
@@ -44,6 +45,11 @@ import { tdeeReport } from "../../components/src/kit/kit-tdee"
 import { elementByZ } from "../../components/src/kit/kit-element"
 import { epochReport } from "../../components/src/kit/kit-epoch"
 import { aqiBand } from "../../components/src/kit/kit-aqi"
+import { decodeBase64, encodeBase64 } from "../../components/src/kit/kit-base64"
+import { unitPriceRows } from "../../components/src/kit/kit-unitprice"
+import { burnReport } from "../../components/src/kit/kit-burn"
+import { paceReport } from "../../components/src/kit/kit-pace"
+import { dateDiffReport } from "../../components/src/kit/kit-datediff"
 import { summarizeUsageDaily } from "../src/components/Sidebar"
 import { messageRowLayout } from "../src/message-layout"
 
@@ -1931,6 +1937,143 @@ test("日出日落 / 代谢 / 元素 / 时间戳 / 空气质量 围栏解析与�
     .toBe("空气质量：东京 · AQI 40（优）\n空气令人满意，各类人群可正常活动")
 })
 
+test("Base64 / 比价 / 运动消耗 / 配速 / 日期间隔 围栏解析与确定性派生", () => {
+  const B64_VIEW = { text: "server=prod", mode: "encode" as const }
+  const PRICE_VIEW = {
+    title: "超市比价",
+    currency: "¥",
+    items: [
+      { name: "纯牛奶", price: 12.8, qty: 500, unit: "g" },
+      { name: "酸奶", price: 25, qty: 1000, unit: "g" },
+    ],
+  }
+  const BURN_VIEW = { activity: "run", minutes: 30, weightKg: 65 }
+  const PACE_VIEW = { distanceKm: 5, durationSec: 1500 }
+  const DIFF_VIEW = { title: "距离上线", from: "2026-11-17", to: "2026-12-31" }
+
+  const ok = parseCardReply(
+    "如下。\n```base64\n" +
+      JSON.stringify(B64_VIEW) +
+      "\n```\n```unitprice\n" +
+      JSON.stringify(PRICE_VIEW) +
+      "\n```\n```burn\n" +
+      JSON.stringify(BURN_VIEW) +
+      "\n```\n```pace\n" +
+      JSON.stringify(PACE_VIEW) +
+      "\n```\n```datediff\n" +
+      JSON.stringify(DIFF_VIEW) +
+      "\n```",
+  )
+  expect(ok.text).toBe("如下。")
+  expect(ok.cards.length).toBe(5)
+
+  const b64 = ok.cards[0] as { card: { type: string; data: { mode: string } } }
+  expect(b64.card.type).toBe("base64")
+  expect(b64.card.data.mode).toBe("encode")
+
+  const price = ok.cards[1] as { card: { type: string; data: { items: unknown[] } } }
+  expect(price.card.type).toBe("unitprice")
+  expect((price.card.data.items as unknown[]).length).toBe(2)
+
+  const burn = ok.cards[2] as { card: { type: string; data: { activity: string; minutes: number } } }
+  expect(burn.card.type).toBe("burn")
+  expect(burn.card.data.activity).toBe("run")
+
+  const pace = ok.cards[3] as { card: { type: string; data: { distanceKm: number } } }
+  expect(pace.card.type).toBe("pace")
+  expect(pace.card.data.distanceKm).toBe(5)
+
+  const diff = ok.cards[4] as { card: { type: string; data: { from: string; to: string } } }
+  expect(diff.card.type).toBe("datediff")
+  expect(diff.card.data.to).toBe("2026-12-31")
+
+  // 非法形态 → 整段回落正文：
+  // Base64 方向不认识 / 解码解不出来（非法字符、长度不对 4 的倍数）/
+  // 比价 商品不足 2 件、缺商品名、价格 ≤ 0、规格 ≤ 0 /
+  // 运动消耗 活动不在内置表、时长或体重越界 /
+  // 配速 距离或用时越界 /
+  // 日期间隔 日期格式错、日期不存在、结束日早于起始日。
+  for (const [lang, bad] of [
+    ["base64", { ...B64_VIEW, mode: "both" }],
+    ["base64", { ...B64_VIEW, mode: "decode", text: "!!!!" }],
+    ["base64", { ...B64_VIEW, mode: "decode", text: "abc" }],
+    ["base64", { ...B64_VIEW, text: "   " }],
+    ["unitprice", { ...PRICE_VIEW, items: [{ name: "牛奶", price: 1, qty: 1, unit: "g" }] }],
+    ["unitprice", { ...PRICE_VIEW, items: [{ price: 1, qty: 1, unit: "g" }] }],
+    ["unitprice", { ...PRICE_VIEW, items: [{ name: "牛奶", price: 0, qty: 1, unit: "g" }] }],
+    ["unitprice", { ...PRICE_VIEW, items: [{ name: "牛奶", price: 1, qty: 0, unit: "g" }] }],
+    ["burn", { ...BURN_VIEW, activity: "boxing" }],
+    ["burn", { ...BURN_VIEW, minutes: 0 }],
+    ["burn", { ...BURN_VIEW, weightKg: 0 }],
+    ["burn", { ...BURN_VIEW, minutes: 5000 }],
+    ["pace", { ...PACE_VIEW, distanceKm: 0 }],
+    ["pace", { ...PACE_VIEW, durationSec: -5 }],
+    ["pace", { ...PACE_VIEW, distanceKm: 5000 }],
+    ["datediff", { ...DIFF_VIEW, from: "2026-13-01" }],
+    ["datediff", { ...DIFF_VIEW, to: "2026-02-30" }],
+    ["datediff", { ...DIFF_VIEW, from: "26-11-17" }],
+    ["datediff", { ...DIFF_VIEW, from: "2026-12-31", to: "2026-11-17" }],
+  ] as const) {
+    const rawBad = "```" + lang + "\n" + JSON.stringify(bad) + "\n```"
+    expect(parseCardReply(rawBad)).toEqual({ text: rawBad, cards: [] })
+  }
+
+  // 可选字段宽松：Base64 无标题、比价无标题无货币、运动消耗无标题、
+  // 配速无标题、日期间隔无标题。
+  const sparse = parseCardReply(
+    "```base64\n" +
+      JSON.stringify({ text: "abc", mode: "encode" }) +
+      "\n```\n```unitprice\n" +
+      JSON.stringify({ items: PRICE_VIEW.items }) +
+      "\n```\n```burn\n" +
+      JSON.stringify({ activity: "walk", minutes: 30, weightKg: 60 }) +
+      "\n```\n```pace\n" +
+      JSON.stringify({ distanceKm: 5, durationSec: 1500 }) +
+      "\n```\n```datediff\n" +
+      JSON.stringify({ from: "2026-11-17", to: "2026-12-31" }) +
+      "\n```",
+  )
+  expect(sparse.cards.length).toBe(5)
+
+  // 派生：编解码互逆；单位价按规格折算且同规格内标最划算；运动消耗按 MET 表算；
+  // 配速按距离均摊、完赛预测随距离递增；日期间隔的工作日数与周末数之和 = 总天数。
+  expect(encodeBase64("你好")).toBe("5L2g5aW9")
+  expect(decodeBase64("5L2g5aW9")).toBe("你好")
+  expect(decodeBase64("!!!")).toBe(null)
+  const rows = unitPriceRows(PRICE_VIEW.items)
+  expect(Math.abs(rows[0].per - 12.8 / 500) < 1e-12).toBe(true)
+  expect(rows.find((r) => r.name === "酸奶")!.best).toBe(true)
+  expect(rows.find((r) => r.name === "纯牛奶")!.best).toBe(false)
+  // 不同规格不混排：跨单位不比高低（这里都是 g，可比）。
+  expect(unitPriceRows([{ name: "a", price: 10, qty: 100, unit: "g" }, { name: "b", price: 5, qty: 1, unit: "瓶" }]).filter((r) => r.best).length).toBe(2)
+  expect(burnReport("run", 30, 65)).toMatchObject({ label: "跑步", kcal: 270 })
+  expect(burnReport("boxing", 30, 65)).toBe(null)
+  const paceR = paceReport(5, 1500)
+  expect(paceR.paceSecPerKm).toBe(300)
+  expect(paceR.paceText).toBe("5'00\"")
+  expect(paceR.predictions.length).toBe(2)
+  expect(paceR.predictions[0].distanceKm).toBe(10)
+  const diffR = dateDiffReport("2026-11-17", "2026-12-31")
+  expect(diffR!.days).toBe(44)
+  expect(diffR!.workdays + diffR!.weekendDays).toBe(diffR!.days)
+  expect(diffR!.toWeekdayText).toBe("周四")
+  expect(dateDiffReport("2026-12-31", "2026-11-17")).toBe(null)
+
+  // 复制文本：五张新卡各有转写形态（派生值由界面算）。
+  expect(cardToText({ type: "base64", data: B64_VIEW }))
+    .toBe("Base64 编码：\nc2VydmVyPXByb2Q=")
+  expect(cardToText({ type: "unitprice", data: PRICE_VIEW }))
+    .toBe(
+      "比价：超市比价\n- 纯牛奶：¥ 12.80 / 500g = ¥ 0.0256 每 g\n- 酸奶：¥ 25 / 1000g = ¥ 0.025 每 g（最划算）",
+    )
+  expect(cardToText({ type: "burn", data: BURN_VIEW }))
+    .toBe("运动消耗：跑步 · 30 分钟 · 65 kg\n约 270 千卡（每分钟 9 千卡，MET 8.3）")
+  expect(cardToText({ type: "pace", data: PACE_VIEW }))
+    .toBe("配速：5 公里 · 用时 25'00\"\n每公里 5'00\" · 平均 12 km/h\n- 预测 10 公里：52'07\"\n- 预测 半程马拉松：1:55:00")
+  expect(cardToText({ type: "datediff", data: DIFF_VIEW }))
+    .toBe("日期间隔：2026-11-17 → 2026-12-31\n相隔 44 天 · 工作日 32 天 · 周末 12 天 · 约合 6 周\n结束日是周四")
+})
+
 test("卡片一览页：全部卡型实样可达，问一问交给 onAsk 而不自动执行", async () => {
   const app = await open(CARDS_ENTRY, { width: 420, height: 780, network: {} })
 
@@ -1967,7 +2110,7 @@ test("侧栏账户菜单按顺序显示用户、订阅、用量、设置与退�
   await app.press("账户菜单")
   await app.waitFor("订阅计划")
   const menu = app.texts().join(" ")
-  for (const label of ["当前计划状态暂不可用", "升级", "用量", "设置", "退出登录"]) {
+  for (const label of ["升级与续订在收银台完成", "升级", "用量", "设置", "退出登录"]) {
     expect(menu.includes(label)).toBe(true)
   }
   const order = ["订阅计划", "升级", "用量", "设置", "退出登录"].map((label) => menu.indexOf(label))
@@ -2031,4 +2174,13 @@ test("隐藏侧栏原生滚动条后左右仍可滚动，连接页不显示旧�
   const apps = app.texts().join(" ")
   expect(apps.includes("Gmail / Outlook 在浏览器里点「允许」即完成授权")).toBe(false)
   expect(apps.includes("系统邮件、日历与提醒事项首次连接会请求系统权限")).toBe(false)
+})
+
+test("消息字号档：设置项可达，乘数只作用于正文", () => {
+  // 乘数：小 < 标准 < 大；未知档落标准（存量偏好被手改时不崩）。
+  expect(fontScaleFactor("sm")).toBeLessThan(fontScaleFactor("md"))
+  expect(fontScaleFactor("lg")).toBeGreaterThan(fontScaleFactor("md"))
+  expect(fontScaleFactor("md")).toBe(1)
+  expect(fontScaleFactor(undefined)).toBe(1)
+  expect(fontScaleFactor("gigantic")).toBe(1)
 })

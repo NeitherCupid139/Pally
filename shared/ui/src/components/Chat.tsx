@@ -34,7 +34,7 @@ import {
 } from "../bridge"
 import { parseCliTaskTitle } from "./Tasks"
 import { toolMeta } from "./trace-rows"
-import { STATUS } from "../theme"
+import { STATUS, fontScale } from "../theme"
 import { FOCUS_RING, MOTION_FEEDBACK, loopValue } from "../../../components/src/kit/motion"
 import { Icons } from "../../../components/src/Icons"
 import Avatar from "./Avatar"
@@ -64,6 +64,29 @@ export interface RunningTask {
  *  整个子树卸载，局部 text 信号会没——写入这份 Map，切回来时回填。
  *  键是 bot id（含群组外的所有助理），值是最后一次输入的内容；发送即清。 */
 const COMPOSER_DRAFTS = new Map<string, string>()
+
+/** 发送历史：按助理保留已发出的正文，↑ 调出上一条（2026-11-17）。
+ *  键是 bot id，值是**从旧到新**的正文队列（封顶 20 条：再多就没用了，
+ *  而历史窗口不该无限长）。相邻重复只留一条——连按两次发送同一句话
+ *  不该在上翻时看到两遍。 */
+const SEND_HISTORY = new Map<string, string[]>()
+const MAX_HISTORY = 20
+
+/** 记一条发送历史（相邻重复不记）。 */
+export function pushSendHistory(botId: string, value: string) {
+  const trimmed = value.trim()
+  if (trimmed === "") return
+  const list = SEND_HISTORY.get(botId) ?? []
+  if (list[list.length - 1] === trimmed) return
+  list.push(trimmed)
+  if (list.length > MAX_HISTORY) list.splice(0, list.length - MAX_HISTORY)
+  SEND_HISTORY.set(botId, list)
+}
+
+/** 取某个助理的发送历史（复制一份，调用方不能改到内部队列）。 */
+export function sendHistory(botId: string): string[] {
+  return [...(SEND_HISTORY.get(botId) ?? [])]
+}
 
 const ACTIVE_TASK_STATES = ["queued", "running", "waiting_approval"]
 
@@ -174,8 +197,12 @@ function Composer(props: {
 }) {
   const text = signal(COMPOSER_DRAFTS.get(props.bot().id) ?? "")
   const menu = signal(false)
+  /** 发送历史弹层（与「添加」菜单同一套 KitPopover + MenuBody）。 */
+  const historyOpen = signal(false)
   /** KitPopover 的锚点（Add 钮的包壳）。 */
   const anchor = signal<ViewRef | null>(null)
+  /** 历史弹层的锚点（历史钮的包壳）。 */
+  const historyAnchor = signal<ViewRef | null>(null)
   /** 一次性提示（几秒后自动消失）；语音入口不可用等真实状态用它说清楚。 */
   const notice = signal("")
   /** 发送键三态共用一颗按钮：发送 / 停止任务 / 语音（暂不可用）；不换节点。 */
@@ -213,7 +240,10 @@ function Composer(props: {
 
   const send = () => {
     if (!text().trim()) return
-    props.onSend(text().trim())
+    const value = text().trim()
+    props.onSend(value)
+    // 记进发送历史：点「历史」能把它调回输入框（发错一句不用手打）。
+    pushSendHistory(props.bot().id, value)
     setText("")
   }
   /** 语音输入按 ADR-0024 改为平台原生识别，壳内改造未完成：不接死按钮，如实提示。 */
@@ -224,14 +254,20 @@ function Composer(props: {
   // 图片档且会话附件没有上传后端（conversation.* 未实现，见 COMPAT）。
   const pick = (k: "app" | "schedule") => {
     menu.set(false)
-    if (k === "app") setText("帮我把 Notion 连上，这样你就能 ")
-    if (k === "schedule") setText("每周一早上 9 点，")
+    // 追加到现有草稿后面，不覆盖：用户已经打了一半的字不该被模板清空
+    // （2026-11-17 修）。
+    if (k === "app") setText(text() ? `${text()}帮我把 Notion 连上，这样你就能 ` : "帮我把 Notion 连上，这样你就能 ")
+    if (k === "schedule") setText(text() ? `${text()}每周一早上 9 点，` : "每周一早上 9 点，")
   }
 
-  // 快捷键支持：mod+enter 快捷发送
+  // 快捷键：mod+enter 发送。**只在输入框有焦点时生效**——此前用的是
+  // `when: "always"`，于是焦点在别处的输入框（提问卡的回答框、侧栏重命名、
+  // 卡片一览的搜索框）按 ⌘+Enter 也会把聊天草稿发出去（2026-11-17 修）。
+  const focused = signal(false)
   keymap.bind(
     "mod+enter",
     () => {
+      if (!focused()) return
       send()
     },
     { when: "always" },
@@ -308,6 +344,52 @@ function Composer(props: {
             </KitPopover>
           </View>
 
+          {/* 发送历史：点开列出这个助理最近发过的正文，点一条回填输入框
+              （发错一句不用手打重输）。没有历史时不显示这颗钮。 */}
+          <If when={sendHistory(props.bot().id).length > 0}>
+            <View style={{ position: "relative" }}>
+              <View ref={(node) => historyAnchor.set(node)}>
+                <StyledButton
+                  label="发送历史"
+                  icon="clock"
+                  iconOnly
+                  variant={3}
+                  size="lg"
+                  onPress={() => historyOpen.update((o) => !o)}
+                />
+              </View>
+              <KitPopover
+                open={historyOpen}
+                anchor={historyAnchor}
+                width={300}
+                placement="top"
+                align="start"
+                onClose={() => historyOpen.set(false)}
+              >
+                <MenuBody
+                  items={sendHistory(props.bot().id)
+                    .slice()
+                    .reverse()
+                    .map((entry) => ({
+                      label: entry.length > 40 ? `${entry.slice(0, 40)}…` : entry,
+                      icon: "message-circle" as const,
+                    }))}
+                  picked={() => ""}
+                  onPick={(label) => {
+                    const list = sendHistory(props.bot().id)
+                    const hit = list.find((entry) => {
+                      const shown = entry.length > 40 ? `${entry.slice(0, 40)}…` : entry
+                      return shown === label
+                    })
+                    if (!hit) return
+                    historyOpen.set(false)
+                    setText(hit)
+                  }}
+                />
+              </KitPopover>
+            </View>
+          </If>
+
           {/* 文字的垂直居中由包壳 justifyContent: "center" 保证，不靠输入框内部空间。
               包壳不再挂 onPress 拦截，让所有点击与光标交互原生直达 Input。 */}
           <View style={{ flex: 1, minWidth: 0, minHeight: 40, justifyContent: "center" }}>
@@ -316,6 +398,8 @@ function Composer(props: {
                 submitBehavior={props.enterToSend() ? "submit" : "newline"}
                 value={text()}
                 onChange={({ value }: { value: string }) => setText(value)}
+                onFocus={() => focused.set(true)}
+                onBlur={() => focused.set(false)}
                 placeholder={`给 ${props.bot().name} 发消息`}
                 onSubmit={(e: { text: string }) => {
                   void e
@@ -323,8 +407,8 @@ function Composer(props: {
                 }}
                 style={{
                   width: "100%",
-                  fontSize: 15.5,
-                  lineHeight: 22,
+                  fontSize: 15.5 * fontScale(),
+                  lineHeight: 22 * fontScale(),
                   textAlignVertical: "center",
                   placeholderColor: "rgba(0,0,0,0.35)",
                 }}

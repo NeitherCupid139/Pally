@@ -42,15 +42,25 @@ const CODE: TextStyle = {
 };
 
 export function SnippetCard(props: SnippetCardProps) {
-	// 复制态：1.6s 回弹到「复制」。
+	// 复制态：1.6s 回弹到「复制」；失败态给一句「复制失败，再点一次」——
+	// 此前只 catch 成功分支，写剪贴板失败时用户看到「点了没反应」。
 	const copied = signal(false);
+	const failed = signal(false);
 	let resetTimer: ReturnType<typeof setTimeout> | null = null;
 	const copy = () => {
-		void Clipboard.writeText(props.code).then(() => {
-			copied.set(true);
-			if (resetTimer) clearTimeout(resetTimer);
-			resetTimer = setTimeout(() => copied.set(false), 1600);
-		});
+		failed.set(false);
+		void Clipboard.writeText(props.code)
+			.then(() => {
+				copied.set(true);
+				if (resetTimer) clearTimeout(resetTimer);
+				resetTimer = setTimeout(() => copied.set(false), 1600);
+			})
+			.catch(() => {
+				copied.set(false);
+				failed.set(true);
+				if (resetTimer) clearTimeout(resetTimer);
+				resetTimer = setTimeout(() => failed.set(false), 2200);
+			});
 	};
 
 	const lines = props.code.split("\n");
@@ -102,31 +112,31 @@ export function SnippetCard(props: SnippetCardProps) {
 						</View>
 					))}
 				</Scroll>
-				{/* 复制钮：骑在代码块右下角，不遮正文 */}
-				<View
-					role="button"
-					accessibilityLabel={copied() ? "已复制" : "复制代码"}
-					onPress={copy}
-					style={{
-						position: "absolute",
-						right: 10,
-						bottom: 10,
-						height: 26,
-						paddingHorizontal: 10,
-						borderRadius: 999,
-						flexDirection: "row",
-						alignItems: "center",
-						gap: 4,
-						backgroundColor: copied() ? T.success : "rgba(255,255,255,0.12)",
-					}}
-					hoverStyle={{ backgroundColor: copied() ? T.success : "rgba(255,255,255,0.2)" }}
-					activeStyle={{ transform: [{ scale: 0.96 }] }}
-				>
-					<Icons name={copied() ? "check" : "copy"} size={11} color={copied() ? T.successFg : CODE_FG} />
-					<Text style={{ fontSize: 11, lineHeight: 15, fontWeight: "600", color: copied() ? T.successFg : CODE_FG }}>
-						{copied() ? "已复制" : "复制"}
-					</Text>
-				</View>
+			{/* 复制钮：骑在代码块右下角，不遮正文 */}
+			<View
+				role="button"
+				accessibilityLabel={copied() ? "已复制" : failed() ? "复制失败，再点一次" : "复制代码"}
+				onPress={copy}
+				style={{
+					position: "absolute",
+					right: 10,
+					bottom: 10,
+					height: 26,
+					paddingHorizontal: 10,
+					borderRadius: 999,
+					flexDirection: "row",
+					alignItems: "center",
+					gap: 4,
+					backgroundColor: copied() ? T.success : failed() ? T.danger : "rgba(255,255,255,0.12)",
+				}}
+				hoverStyle={{ backgroundColor: copied() ? T.success : failed() ? T.danger : "rgba(255,255,255,0.2)" }}
+				activeStyle={{ transform: [{ scale: 0.96 }] }}
+			>
+				<Icons name={copied() ? "check" : failed() ? "triangle-alert" : "copy"} size={11} color={copied() ? T.successFg : failed() ? T.dangerFg : CODE_FG} />
+				<Text style={{ fontSize: 11, lineHeight: 15, fontWeight: "600", color: copied() ? T.successFg : failed() ? T.dangerFg : CODE_FG }}>
+					{copied() ? "已复制" : failed() ? "复制失败" : "复制"}
+				</Text>
+			</View>
 			</View>
 
 			{/* 脚注 */}

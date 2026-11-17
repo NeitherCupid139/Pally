@@ -787,6 +787,73 @@ export interface AqiCardView {
 	note?: string
 }
 
+/** Base64 卡（```base64 围栏；原文与方向来自用户原话，**编码结果不进围栏**——
+ *  UI 用内置编码器本机算出，模型不写「编码后是 xxx」）。 */
+export interface Base64CardView {
+	/** 标题（「这段配置的 Base64」）。 */
+	title?: string
+	/** 原文（编码方向）或待解码串（解码方向）。 */
+	text: string
+	/** 方向：encode 编码 / decode 解码。 */
+	mode: "encode" | "decode"
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 比价卡（```unitprice 围栏；商品 / 总价 / 规格来自用户原话，**单位价与排名不进
+ *  围栏**——UI 按 price / qty 折算，只在同一规格内比高低）。 */
+export interface UnitpriceCardView {
+	/** 比价主题。 */
+	title?: string
+	/** 货币符号（「¥」，只展示不换算）。 */
+	currency?: string
+	/** 商品 2–8 件。 */
+	items: { name: string; price: number; qty: number; unit?: string }[]
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 运动消耗卡（```burn 围栏；活动 / 时长 / 体重来自用户原话，**消耗热量不进围栏**
+ *  ——UI 按内置 MET 表推算，模型不写「烧了 300 千卡」）。 */
+export interface BurnCardView {
+	/** 标题。 */
+	title?: string
+	/** 活动键（必须命中内置活动表）。 */
+	activity: string
+	/** 时长（分钟）。 */
+	minutes: number
+	/** 体重（kg）。 */
+	weightKg: number
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 配速卡（```pace 围栏；距离与用时来自用户原话，**配速 / 速度 / 预测完赛时间不进
+ *  围栏**——UI 算，模型不写「配速 5 分 30 秒」）。 */
+export interface PaceCardView {
+	/** 标题。 */
+	title?: string
+	/** 距离（km）。 */
+	distanceKm: number
+	/** 用时（秒）。 */
+	durationSec: number
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 日期间隔卡（```datediff 围栏；两个日期来自用户原话，**天数 / 工作日数不进围栏**
+ *  ——UI 算，模型不写「还有 45 天」）。 */
+export interface DatediffCardView {
+	/** 标题。 */
+	title?: string
+	/** 起始日 `YYYY-MM-DD`。 */
+	from: string
+	/** 结束日 `YYYY-MM-DD`。 */
+	to: string
+	/** 脚注备注。 */
+	note?: string
+}
+
 /** 任务结果里的富卡片（每种卡的数据都已校验，直接交给首方组件渲染）。 */
 export interface MermaidCardView {
 	/** Mermaid 源码（flowchart / sequenceDiagram / …）。 */
@@ -851,6 +918,11 @@ export type CardView =
   | { type: "element"; data: ElementCardView }
   | { type: "epoch"; data: EpochCardView }
   | { type: "aqi"; data: AqiCardView }
+  | { type: "base64"; data: Base64CardView }
+  | { type: "unitprice"; data: UnitpriceCardView }
+  | { type: "burn"; data: BurnCardView }
+  | { type: "pace"; data: PaceCardView }
+  | { type: "datediff"; data: DatediffCardView }
   | { type: "mermaid"; data: MermaidCardView }
 
 type MessageBody = {
@@ -1102,6 +1174,8 @@ export interface Prefs {
   language?: string
   /** 时区：system / Asia/Shanghai / America/New_York 等。 */
   timeZone?: string
+  /** 消息字号档：小 / 标准 / 大（乘在气泡与输入框的基准字号上）。 */
+  fontScale: "sm" | "md" | "lg"
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -1119,6 +1193,7 @@ export const DEFAULT_PREFS: Prefs = {
   undoWindow: "10m",
   appearance: "system",
   sidebarBg: "solid",
+  fontScale: "md",
   userName: USER.name,
   mailProvider: "apple",
   language: "zh-CN",

@@ -74,7 +74,7 @@ import { executeRendererFunction, type CatalogRuntime } from "./src/a2ui/catalog
 import { makeA2UIRendererTransport } from "./src/a2ui/transport"
 import { validateA2UIEnvelope, isRecord } from "./src/a2ui/protocol"
 import { taskResumeRouteCompatible } from "./src/task-inbox"
-import { CANVAS_BG } from "./src/theme"
+import { CANVAS_BG, fontScale, fontScaleFactor } from "./src/theme"
 
 /** 卡片围栏生成的消息用 sourceMessageId 派生的稳定 id：A2UI 流与快照两条路径
  *  可能都拆到同一条 assistant 消息，按 id 去重，避免同一张卡建两次。 */
@@ -358,6 +358,8 @@ export function App(): JSX.Element {
   })
   // 外观跟随 prefs（改开关当场生效，重启后由上面的回填恢复）。
   effect(() => setColorScheme(prefs().appearance))
+  // 消息字号档同理：写进 theme 的模块级 signal，气泡与输入框在 JSX 里读。
+  effect(() => fontScale.set(fontScaleFactor(prefs().fontScale)))
 
   const activeBot = () => bots().find((b) => b.id === activeId()) ?? bots()[0]
 
@@ -607,7 +609,14 @@ export function App(): JSX.Element {
       streamStartRequests.delete(requestId)
       endReplying(requestId)
       queuedMessages.update((items) => items.filter((item) => item.id !== msgId))
-      push(botId, { id: uid(), kind: "system", text: `发送失败：${error instanceof Error ? error.message : "连接不可用"}` })
+      push(botId, {
+        id: uid(),
+        kind: "system",
+        text: `发送失败：${error instanceof Error ? error.message : "连接不可用"}`,
+        // 带原始 prompt：消息行的「重试」据此重发一次（此前这条路径没有生产者，
+        // 按钮永远不出现——2026-11-17 接活）。
+        retry: { text },
+      })
     }
   }
   const send = (text: string) => {
@@ -650,7 +659,12 @@ export function App(): JSX.Element {
       streamStartRequests.delete(requestId)
       endReplying(requestId)
       queuedMessages.update((items) => items.filter((item) => item.id !== msgId))
-      push(botId, { id: uid(), kind: "system", text: `发送失败：${error instanceof Error ? error.message : "连接不可用"}` })
+      push(botId, {
+        id: uid(),
+        kind: "system",
+        text: `发送失败：${error instanceof Error ? error.message : "连接不可用"}`,
+        retry: { text },
+      })
     }
   }
 
@@ -742,7 +756,12 @@ export function App(): JSX.Element {
       const receipt = event.receipt
       if (receipt.botId !== pending.botId || receipt.taskId !== receipt.sessionId) {
         endReplying(event.requestId)
-        push(pending.botId, { id: uid(), kind: "system", text: "发送失败：聊天服务器返回的会话信息不匹配" })
+        push(pending.botId, {
+          id: uid(),
+          kind: "system",
+          text: "发送失败：聊天服务器返回的会话信息不匹配",
+          retry: { text: pending.text },
+        })
         continue
       }
       streamBindings.set(receipt.streamId, { receipt, userMessageId: pending.userMessageId })
@@ -769,7 +788,12 @@ export function App(): JSX.Element {
       endReplying(event.requestId)
       if (!pending) continue
       queuedMessages.update((items) => items.filter((item) => item.id !== pending.userMessageId))
-      push(pending.botId, { id: uid(), kind: "system", text: `发送失败：${event.safeError.message}` })
+      push(pending.botId, {
+        id: uid(),
+        kind: "system",
+        text: `发送失败：${event.safeError.message}`,
+        retry: { text: pending.text },
+      })
     }
   })
 
@@ -844,7 +868,16 @@ export function App(): JSX.Element {
             endReplying(frame.streamId)
             sweepUnstartedReplies(frame.botId)
           }
-          if (frame.type === "error") push(frame.botId, { id: uid(), kind: "system", text: `回复失败：${frame.error?.message ?? "聊天流意外中断"}` })
+          if (frame.type === "error") {
+            // 重试用本会话最后一条用户消息的正文（流断了但用户那一问还在）。
+            const lastUser = [...bot.messages].reverse().find((m) => m.kind === "user")
+            push(frame.botId, {
+              id: uid(),
+              kind: "system",
+              text: `回复失败：${frame.error?.message ?? "聊天流意外中断"}`,
+              retry: lastUser && lastUser.kind === "user" ? { text: lastUser.text } : undefined,
+            })
+          }
           acknowledgeChatStreamFrame(frame)
         } catch (error) {
           reportA2UIProtocolError(frame, error instanceof Error ? error.message : "聊天帧处理失败")

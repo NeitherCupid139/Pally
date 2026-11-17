@@ -2716,6 +2716,23 @@ Soul（一句话一条），并顺口说一声「已记进我的 Soul」。新�
   （数值必须来自用户原话或工具结果，不要编造；aqi 是 0–500 的整数；pm25 / pm10 /
   o3 / no2 / so2 是 μg/m³、co 是 mg/m³，只写拿到了的；
   **不要写污染等级或健康建议**——界面按 HJ 633 六档口径映射，写了会被整卡拒绝）。
+- Base64：{"text":"server=prod","mode":"encode","note":"……"}
+  （text 是用户原话里的那段文本；mode 只有 encode（原文→Base64）/ decode（Base64→原文），
+  用户给的是要解的就写 decode；**不要写编码结果**——界面本机算，写了会被整卡拒绝；
+  解码方向解不出来时不要硬编，直接说明这段解不了）。
+- 比价：{"title":"超市比价","currency":"¥","items":[{"name":"纯牛奶","price":12.8,"qty":500,"unit":"g"}],"note":"……"}
+  （商品名 / 总价 / 规格（数量 + 单位）必须来自用户原话或工具结果，不要编造；price 与
+  qty 都 > 0；**不要写单位价或「哪个更划算」**——界面按 price / qty 折算，写了会被整卡拒绝）。
+- 运动消耗：{"activity":"run","minutes":30,"weightKg":65,"note":"……"}
+  （activity 只有 walk / walk-fast / run / cycle / swim / strength / yoga / hiit / rope /
+  ball / dance / hike 十二档，选与用户说的活动最接近的一档；minutes 是分钟、weightKg 是
+  公斤，都来自用户原话；**不要写消耗了多少千卡**——界面按内置 MET 表算，写了会被整卡拒绝）。
+- 跑步配速：{"distanceKm":5,"durationSec":1500,"note":"……"}
+  （距离用公里、用时用秒，都来自用户原话；**不要写配速、速度或完赛预测**——界面算，
+  写了会被整卡拒绝）。
+- 日期间隔：{"title":"距离上线","from":"2026-11-17","to":"2026-12-31","note":"……"}
+  （两个日期都来自用户原话，格式 YYYY-MM-DD 且必须是真实日历日，结束日不早于起始日；
+  **不要写「还有多少天」「几个工作日」**——界面算，写了会被整卡拒绝）。
 
 邮件卡只写查询参数：`since` / `until` 可选（YYYY-MM-DD，按收件日期；查某一天就写同一天），
 `limit` 1–30（缺省 5），`unread_only` **每次都要显式写**：用户没有限定未读就写 `false`
@@ -2725,7 +2742,7 @@ CLI 会用 `mail_list` 同一个连接器取真实数据，`preview` 只显示�
 要展示正文先用 `mail_read` 读，正文写进回答文字（列表卡只负责列表）；
 没有已连接邮箱或取不到就如实说，不要编造邮件，也不要出空卡。
 
-围栏标记依次是 `map` / `stock` / `calendar` / `event` / `boarding` / `receipt` / `mail` / `heart` / `focus` / `parcel` / `cart` / `todo` / `countdown` / `translate` / `recipe` / `music` / `fx` / `word` / `compare` / `trip` / `palette` / `timeline` / `habit` / `snippet` / `meeting` / `split` / `chart` / `expense` / `goal` / `convert` / `links` / `loan` / `bmi` / `shortcut` / `gitdiff` / `decision` / `worldclock` / `password` / `cron` / `quote` / `month` / `budget` / `pick` / `quiz` / `workout` / `scorecard` / `qrcode` / `savings` / `regex` / `textstats` / `sleep` / `sun` / `tdee` / `element` / `epoch` / `aqi` / `mermaid`。
+围栏标记依次是 `map` / `stock` / `calendar` / `event` / `boarding` / `receipt` / `mail` / `heart` / `focus` / `parcel` / `cart` / `todo` / `countdown` / `translate` / `recipe` / `music` / `fx` / `word` / `compare` / `trip` / `palette` / `timeline` / `habit` / `snippet` / `meeting` / `split` / `chart` / `expense` / `goal` / `convert` / `links` / `loan` / `bmi` / `shortcut` / `gitdiff` / `decision` / `worldclock` / `password` / `cron` / `quote` / `month` / `budget` / `pick` / `quiz` / `workout` / `scorecard` / `qrcode` / `savings` / `regex` / `textstats` / `sleep` / `sun` / `tdee` / `element` / `epoch` / `aqi` / `base64` / `unitprice` / `burn` / `pace` / `datediff` / `mermaid`。
 不要把上述 JSON 在正文里重复一遍，也不要输出其它界面程序。
 
 ## 图表

@@ -81,6 +81,11 @@ import { TdeeCard } from "../../../components/src/kit/kit-tdee"
 import { ElementCard } from "../../../components/src/kit/kit-element"
 import { EpochCard } from "../../../components/src/kit/kit-epoch"
 import { AqiCard } from "../../../components/src/kit/kit-aqi"
+import { Base64Card } from "../../../components/src/kit/kit-base64"
+import { UnitPriceCard } from "../../../components/src/kit/kit-unitprice"
+import { BurnCard } from "../../../components/src/kit/kit-burn"
+import { PaceCard } from "../../../components/src/kit/kit-pace"
+import { DateDiffCard } from "../../../components/src/kit/kit-datediff"
 import { cardToText, weatherToText } from "../card-text"
 import { Icons } from "../../../components/src/Icons"
 import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK, enterMotion, loopValue } from "../../../components/src/kit/motion"
@@ -88,7 +93,7 @@ import { MessageSticker, StickerAddButton, type StickerPick } from "./MessageSti
 import ApprovalDialog from "./ApprovalDialog"
 import { messageRowLayout } from "../message-layout"
 import { ActionFan, ActionFanButton } from "../../../components/src/kit/kit-action-node"
-import { INK_BODY, INK_MUTED } from "../theme"
+import { INK_BODY, INK_MUTED, fontScale } from "../theme"
 
 export interface Actions {
   /** 编辑用户消息：把正文回填进输入框（会话页持有 Composer 状态）。 */
@@ -630,6 +635,9 @@ function WeatherMessage(props: { m: () => Extract<Message, { kind: "weather" }> 
 function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
   const c = props.m().card
   const shell = { alignSelf: "flex-start", maxWidth: "100%" } as const
+  /** Mermaid 宿主渲染失败时的报错（此前只透传给没人接的 onError，
+   *  用户只看到一个空框）。 */
+  const diagramError = signal<string | null>(null)
   switch (c.type) {
     case "map":
       return (
@@ -1078,6 +1086,36 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
           <AqiCard place={c.data.place} aqi={c.data.aqi} pm25={c.data.pm25} pm10={c.data.pm10} o3={c.data.o3} no2={c.data.no2} so2={c.data.so2} co={c.data.co} note={c.data.note} />
         </View>
       )
+    case "base64":
+      return (
+        <View style={shell}>
+          <Base64Card title={c.data.title} text={c.data.text} mode={c.data.mode} note={c.data.note} />
+        </View>
+      )
+    case "unitprice":
+      return (
+        <View style={shell}>
+          <UnitPriceCard title={c.data.title} currency={c.data.currency} items={c.data.items} note={c.data.note} />
+        </View>
+      )
+    case "burn":
+      return (
+        <View style={shell}>
+          <BurnCard title={c.data.title} activity={c.data.activity} minutes={c.data.minutes} weightKg={c.data.weightKg} note={c.data.note} />
+        </View>
+      )
+    case "pace":
+      return (
+        <View style={shell}>
+          <PaceCard title={c.data.title} distanceKm={c.data.distanceKm} durationSec={c.data.durationSec} note={c.data.note} />
+        </View>
+      )
+    case "datediff":
+      return (
+        <View style={shell}>
+          <DateDiffCard title={c.data.title} from={c.data.from} to={c.data.to} note={c.data.note} />
+        </View>
+      )
     case "mail":
       // 占满一列（宽到 620 时卡片自己切列表 + 阅读双栏），不用套卡片的紧凑外壳。
       return (
@@ -1088,7 +1126,20 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
     case "mermaid":
       return (
         <View style={shell}>
-          <MermaidDiagram code={c.data.code} height={360} title="图表" />
+          <MermaidDiagram
+            code={c.data.code}
+            height={360}
+            title="图表"
+            onError={(message: string) => diagramError.set(message)}
+          />
+          <If when={diagramError()}>
+            <View style={{ marginTop: 6, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 10, backgroundColor: "rgba(255,56,60,0.10)", flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <Icons name="triangle-alert" size={13} color="#B43635" />
+              <Text style={{ fontSize: 12, lineHeight: 17, color: "#B43635", flex: 1, minWidth: 0 }}>
+                {`图表没画出来：${diagramError()}`}
+              </Text>
+            </View>
+          </If>
         </View>
       )
   }
@@ -1154,6 +1205,11 @@ const FOLLOW_UPS: Partial<Record<string, string[]>> = {
   element: ["查一下铁元素", "碳的同位素有哪些？"],
   epoch: ["1779000000 是哪天？", "换算成毫秒是多少？"],
   aqi: ["AQI 多少需要戴口罩？", "再看看明天的预报"],
+  base64: ["再解一次看看对不对", "这个 Base64 是怎么来的？"],
+  unitprice: ["换成每公斤算还谁便宜？", "再加上另一件一起比"],
+  burn: ["慢跑 40 分钟呢？", "一周练三次能消耗多少？"],
+  pace: ["换成半马的成绩预测", "这个配速能跑进 10 公里吗？"],
+  datediff: ["到那天是星期几？", "换个结束日期再算"],
   mermaid: ["改成时序图", "把这段图存成文件"],
 }
 
@@ -1384,8 +1440,8 @@ function UserView(props: {
               >
                 <Text
                   style={{
-                    fontSize: 15,
-                    lineHeight: 22.5,
+                    fontSize: 15 * fontScale(),
+                    lineHeight: 22.5 * fontScale(),
                     color: "#fff",
                     maxWidth: "100%",
                     minWidth: 0,
@@ -1440,7 +1496,7 @@ function SystemView(props: {
       >
         <Text
           style={{
-            fontSize: 12.5,
+            fontSize: 12.5 * fontScale(),
             color: "rgba(0,0,0,0.45)",
             maxWidth: "100%",
             textAlign: "center",
@@ -1560,12 +1616,15 @@ function BotView(props: {
               markdown={props.m().text}
               selectable
               links="open"
+              // 代码块右上角的复制钮（平台内置行为：复制后短暂显示勾）。
+              // 此前没挂，聊天里的代码块只能整段选中复制。
+              codeBlockActions={[{ id: "copy" }]}
               style={{ maxWidth: "100%", minWidth: 0, flexShrink: 1 }}
               styles={{
                 ...markdownTableStyles(),
                 root: {
-                  fontSize: 15,
-                  lineHeight: 22.5,
+                  fontSize: 15 * fontScale(),
+                  lineHeight: 22.5 * fontScale(),
                   color: "rgba(0,0,0,0.9)",
                   maxWidth: "100%",
                   minWidth: 0,

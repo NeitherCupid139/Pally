@@ -21,6 +21,11 @@ import { TDEE_ACTIVITY, tdeeReport } from "../../components/src/kit/kit-tdee"
 import { ELEMENT_CATS, elementByZ } from "../../components/src/kit/kit-element"
 import { epochReport } from "../../components/src/kit/kit-epoch"
 import { aqiBand } from "../../components/src/kit/kit-aqi"
+import { decodeBase64, encodeBase64 } from "../../components/src/kit/kit-base64"
+import { unitPriceRows } from "../../components/src/kit/kit-unitprice"
+import { burnReport } from "../../components/src/kit/kit-burn"
+import { paceReport } from "../../components/src/kit/kit-pace"
+import { dateDiffReport } from "../../components/src/kit/kit-datediff"
 
 /** 金额显示：整数去尾巴、小数留 2 位、千分位。 */
 function money(n: number): string {
@@ -31,6 +36,13 @@ function money(n: number): string {
 }
 
 const checkbox = (done?: boolean) => (done ? "[x]" : "[ ]")
+
+/** 单位价显示：最多 4 位小数、去掉尾随零（单位价常有 4 位有效数字，2 位会丢）。 */
+function unitMoney(n: number): string {
+  const rounded = Math.round(n * 10000) / 10000
+  const fixed = String(rounded)
+  return fixed.includes("e") ? fixed : fixed.replace(/0+$/, "").replace(/\.$/, "")
+}
 
 /** 富卡片 → 纯文本（每种卡一种紧凑形态；字段缺失照实省略）。 */
 export function cardToText(card: CardView): string {
@@ -403,6 +415,54 @@ export function cardToText(card: CardView): string {
       return [
         `空气质量：${card.data.place} · AQI ${card.data.aqi}（${band.level}）`,
         pollutants ? `${pollutants}` : band.advice,
+      ].join("\n")
+    }
+    case "base64": {
+      // 编码结果由界面本机算（同卡片口径）。
+      const value = card.data.mode === "decode" ? (decodeBase64(card.data.text) ?? "") : encodeBase64(card.data.text)
+      return [
+        card.data.mode === "decode" ? "Base64 解码：" : "Base64 编码：",
+        value,
+      ].join("\n")
+    }
+    case "unitprice": {
+      // 单位价与排名由界面按规格折算（同卡片口径）。
+      const cur = card.data.currency ? `${card.data.currency} ` : ""
+      const rows = unitPriceRows(card.data.items)
+      return [
+        `比价：${card.data.title ?? `${rows.length} 件商品`}`,
+        ...rows.map(
+          (r) =>
+            `- ${r.name}：${cur}${money(r.price)} / ${r.qty}${r.unit} = ${cur}${unitMoney(r.per)} 每 ${r.unit}${r.best ? "（最划算）" : ""}`,
+        ),
+      ].join("\n")
+    }
+    case "burn": {
+      // 消耗热量由界面按内置 MET 表算（同卡片口径）。
+      const r = burnReport(card.data.activity, card.data.minutes, card.data.weightKg)
+      if (!r) return `运动消耗：${card.data.activity} ${card.data.minutes} 分钟`
+      return [
+        `运动消耗：${r.label} · ${card.data.minutes} 分钟 · ${card.data.weightKg} kg`,
+        `约 ${r.kcal} 千卡（每分钟 ${r.kcalPerMin} 千卡，MET ${r.met}）`,
+      ].join("\n")
+    }
+    case "pace": {
+      // 配速与完赛预测由界面算（同卡片口径）。
+      const r = paceReport(card.data.distanceKm, card.data.durationSec)
+      return [
+        `配速：${card.data.distanceKm} 公里 · 用时 ${r.durationText}`,
+        `每公里 ${r.paceText} · 平均 ${Math.round(r.speedKmh * 10) / 10} km/h`,
+        ...r.predictions.map((p) => `- 预测 ${p.label}：${p.text}`),
+      ].join("\n")
+    }
+    case "datediff": {
+      // 天数与工作日由界面算（同卡片口径）。
+      const r = dateDiffReport(card.data.from, card.data.to)
+      if (!r) return `日期间隔：${card.data.from} → ${card.data.to}`
+      return [
+        `日期间隔：${card.data.from} → ${card.data.to}`,
+        `相隔 ${r.days} 天 · 工作日 ${r.workdays} 天 · 周末 ${r.weekendDays} 天 · 约合 ${r.weeks} 周`,
+        `结束日是${r.toWeekdayText}`,
       ].join("\n")
     }
     case "mermaid":

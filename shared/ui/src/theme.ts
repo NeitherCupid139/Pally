@@ -1,6 +1,7 @@
 // theme.ts —— 主 app 的设计令牌（字体走 `nsh.json`，样式走内联 `style`）。
 // 动效契约在 `shared/components/src/kit/motion.ts`（依赖方向见 COMPAT C-65）。
 import type { ViewStyle } from "nsh"
+import { signal } from "nsh"
 import { MOTION_FEEDBACK } from "../../components/src/kit/motion"
 import { T } from "../../components/src/kit/kit"
 
@@ -120,3 +121,32 @@ export const SIDEBAR_BG_ORDER: SidebarBgId[] = ["petal", "haze", "meadow", "dusk
 export function sidebarBg(id: string | undefined): SidebarBg {
   return SIDEBAR_BGS[(id as SidebarBgId) ?? "solid"] ?? SIDEBAR_BGS.solid
 }
+
+/* ---------- 消息字号档 ---------- */
+
+/**
+ * 字号档 → 乘数（设置 → 消息 → 字号）。
+ *
+ * 只乘**正文**字号（消息气泡、输入框、时间戳），不动卡片与图标——那些是
+ * 数据视图，尺寸由内容决定，跟着偏好放大会挤坏版式。未知档落标准档。
+ */
+const FONT_SCALES: Record<string, number> = { sm: 0.9, md: 1, lg: 1.15 }
+
+/** 取字号乘数（未知档 = 1）。 */
+export function fontScaleFactor(scale: string | undefined): number {
+  const factor = FONT_SCALES[scale ?? "md"]
+  return factor ?? 1
+}
+
+/**
+ * 当前字号乘数（模块级 signal）：App 把偏好写进来，消息气泡与输入框在
+ * JSX 表达式里读它——NSH 是细粒度响应，函数体里读不会被追踪。
+ */
+export const fontScale = signal(fontScaleFactor("md"))
+
+/** 字号乘数的档位标签（设置页按这个顺序排）。 */
+export const FONT_SCALE_ORDER: { id: "sm" | "md" | "lg"; label: string }[] = [
+  { id: "sm", label: "小" },
+  { id: "md", label: "标准" },
+  { id: "lg", label: "大" },
+]

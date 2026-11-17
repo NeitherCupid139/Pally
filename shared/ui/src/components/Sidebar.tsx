@@ -256,11 +256,37 @@ export function preview(m?: Message): string {
           return `时间戳：${c.data.ts} ${c.data.unit === "ms" ? "ms" : "s"}`
         case "aqi":
           return `空气质量：${c.data.place} · AQI ${c.data.aqi}`
+        case "base64":
+          return `Base64：${c.data.mode === "decode" ? "解码" : "编码"}`
+        case "unitprice":
+          return `比价：${c.data.title ?? `${c.data.items.length} 件商品`}`
+        case "burn":
+          return `运动消耗：${c.data.activity} ${c.data.minutes} 分钟`
+        case "pace":
+          return `配速：${c.data.distanceKm} 公里`
+        case "datediff":
+          return `日期间隔：${c.data.from} → ${c.data.to}`
         case "mermaid":
           return `图表：${c.data.code.split(/\r?\n/, 1)[0]?.trim() ?? ""}`
       }
     }
   }
+}
+
+/**
+ * 会话列表的一行摘要：取**最后一条有内容**的消息。
+ *
+ * 直接取 `messages.at(-1)` 会在助理正在流式回复时变成空串——流式气泡的正文
+ * 此刻还是空的（a2ui 建消息时就是 `text:""`），整行只剩名字、没有状态文案。
+ * 这里从后往前找第一条能出字的消息，找不到才回落到「正在回复…」。
+ */
+export function lastPreview(messages: Message[] | undefined): string {
+  if (!messages || messages.length === 0) return ""
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const text = preview(messages[i])
+    if (text.trim() !== "") return text
+  }
+  return "正在回复…"
 }
 
 export function summarizeUsageDaily(rows: UsageDailyRow[]) {
@@ -1075,7 +1101,7 @@ export default function Sidebar(props: {
                             : "rgba(0,0,0,0.45)",
                       }}
                     >
-                      {isTyping() ? "正在干活…" : preview(b().messages.at(-1))}
+                      {isTyping() ? "正在干活…" : lastPreview(b().messages)}
                     </Text>
                   </View>
                 </View>
@@ -1288,7 +1314,7 @@ export default function Sidebar(props: {
             <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
               <Text style={{ fontSize: 12, color: T.muted }}>订阅计划</Text>
               <Text style={{ numberOfLines: 1, fontSize: 12.5, fontWeight: "500", color: T.foreground }}>
-                当前计划状态暂不可用
+                升级与续订在收银台完成
               </Text>
             </View>
             <StyledButton

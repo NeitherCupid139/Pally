@@ -48,14 +48,25 @@ function inkOn(hex: string): string {
 
 export function PaletteCard(props: PaletteCardProps) {
 	// 点击复制：一颗瓦一个复制态（复制 1.6s 后回弹到「点按复制」提示）。
+	// 失败态单独记一个 hex——写剪贴板失败时明确说「复制失败」，而不是
+	// 一点反应都没有（此前只接了成功分支）。
 	const copied = signal<string | null>(null);
+	const failed = signal<string | null>(null);
 	let resetTimer: ReturnType<typeof setTimeout> | null = null;
 	const copy = (hex: string) => {
-		void Clipboard.writeText(hex).then(() => {
-			copied.set(hex);
-			if (resetTimer) clearTimeout(resetTimer);
-			resetTimer = setTimeout(() => copied.set(null), 1600);
-		});
+		failed.set(null);
+		void Clipboard.writeText(hex)
+			.then(() => {
+				copied.set(hex);
+				if (resetTimer) clearTimeout(resetTimer);
+				resetTimer = setTimeout(() => copied.set(null), 1600);
+			})
+			.catch(() => {
+				copied.set(null);
+				failed.set(hex);
+				if (resetTimer) clearTimeout(resetTimer);
+				resetTimer = setTimeout(() => failed.set(null), 2200);
+			});
 	};
 
 	return (
@@ -96,10 +107,11 @@ export function PaletteCard(props: PaletteCardProps) {
 					{props.colors.map((c, index) => {
 						const ink = inkOn(c.hex);
 						const isCopied = copied() === c.hex;
+						const isFailed = failed() === c.hex;
 						return (
 							<View
 								role="button"
-								accessibilityLabel={`复制 ${c.hex}`}
+								accessibilityLabel={isFailed ? `复制 ${c.hex} 失败，再点一次` : `复制 ${c.hex}`}
 								onPress={() => copy(c.hex)}
 								style={{
 									flexGrow: 1,
@@ -126,9 +138,18 @@ export function PaletteCard(props: PaletteCardProps) {
 										</View>
 									}
 								>
-									<Text style={{ fontSize: 12, lineHeight: 16, fontWeight: "700", fontVariant: ["tabular-nums"], color: ink }}>
-										{c.hex}
-									</Text>
+									{isFailed ? (
+										<View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+											<Icons name="triangle-alert" size={11} color={ink} />
+											<Text style={{ fontSize: 11, lineHeight: 15, fontWeight: "600", color: ink }}>
+												复制失败
+											</Text>
+										</View>
+									) : (
+										<Text style={{ fontSize: 12, lineHeight: 16, fontWeight: "700", fontVariant: ["tabular-nums"], color: ink }}>
+											{c.hex}
+										</Text>
+									)}
 								</If>
 							</View>
 						);

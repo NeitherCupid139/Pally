@@ -56,6 +56,11 @@
 //   正则    ```regex     {"pattern","flags","samples":[...],"note"}（匹配结果界面在同一正则上求值，编译失败整卡拒绝）
 //   文本统计 ```textstats {"title","text","note"}（字数 / 词数 / 行数 / 阅读时长界面算）
 //   睡眠    ```sleep     {"mode":"wake"|"bed","time":"HH:MM","note"}（各档建议时刻界面按 90 分钟周期推算）
+//   Base64 ```base64   {"text":"...","mode":"encode"|"decode","note"}（编码结果界面本机算，解不出来整卡拒绝）
+//   比价    ```unitprice {"title","currency","items":[{"name","price","qty","unit"}],"note"}（单位价与排名界面折算）
+//   运动消耗 ```burn   {"activity","minutes","weightKg","note"}（消耗热量界面按内置 MET 表算）
+//   配速    ```pace     {"distanceKm","durationSec","note"}（配速与完赛预测界面算）
+//   日期间隔 ```datediff {"from","to","note"}（天数与工作日数界面算）
 //
 // 任一围栏不合法 → **整段回落正文**（宁可显示原文，也不显示一张错卡）。
 
@@ -119,6 +124,11 @@ import type {
   ElementCardView,
   EpochCardView,
   AqiCardView,
+  Base64CardView,
+  UnitpriceCardView,
+  BurnCardView,
+  PaceCardView,
+  DatediffCardView,
   MermaidCardView,
 } from "./data"
 import type { MapMarkerData } from "../../components/src/kit/kit-map"
@@ -134,6 +144,8 @@ import type { TodoItem } from "../../components/src/kit/kit-todo"
 import { parseCronExpr } from "../../components/src/kit/kit-cron"
 import { encodeQr } from "../../components/src/kit/qr-encode"
 import { elementByZ } from "../../components/src/kit/kit-element"
+import { decodeBase64 } from "../../components/src/kit/kit-base64"
+import { BURN_ACTIVITIES } from "../../components/src/kit/kit-burn"
 import { parseWeatherView } from "./weather-directive"
 
 /** 单块体积上限：异常输出不拖垮解析与消息流。 */
@@ -197,6 +209,11 @@ const LANGS = [
   "element",
   "epoch",
   "aqi",
+  "base64",
+  "unitprice",
+  "burn",
+  "pace",
+  "datediff",
   "mermaid",
 ] as const
 const FENCE = new RegExp(String.raw`\`\`\`(${LANGS.join("|")})[ \t]*\r?\n([\s\S]*?)\`\`\``, "g")
@@ -797,6 +814,17 @@ const MAX_AQI = 500
 const TDEE_ACTIVITIES: readonly string[] = ["sedentary", "light", "moderate", "active", "athlete"]
 /** 时间戳上限（3000-01-01 的秒数）：再大的值多半是把毫秒当秒传。 */
 const MAX_EPOCH_TS = 32_503_680_000
+/** Base64 原文上限：够放一段配置 / 一段密钥说明，再长多半是模型贴了整篇文档。 */
+const MAX_BASE64_TEXT = 4000
+/** 比价卡的金额与规格上限：挡住模型把分 / 厘当成了元。 */
+const MAX_UNITPRICE_AMOUNT = 1_000_000_000
+const MAX_UNITPRICE_QTY = 1_000_000
+/** 运动消耗卡的时长（分钟）与体重（kg）上限。 */
+const MAX_BURN_MINUTES = 1440
+const MAX_BURN_WEIGHT = 500
+/** 配速卡的距离（km）与用时（秒）上限。 */
+const MAX_PACE_DISTANCE_KM = 1000
+const MAX_PACE_DURATION_SEC = 86400 * 30
 /** 日历日 YYYY-MM-DD 且真实存在（月份 1–12、日期落在该月内）。 */
 const YMD_DATE = /^\d{4}-\d{2}-\d{2}$/
 const isRealDate = (s: string): boolean => {
@@ -1829,6 +1857,96 @@ function parseAqi(v: unknown): AqiCardView | null {
   return out
 }
 
+/**
+ * Base64 卡：原文与方向来自用户原话；**编码结果不进围栏**——UI 用内置编码器
+ * 本机算出，模型不写「编码后是 xxx」。解码方向用同一个 `decodeBase64` 先校验，
+ * 解不出来（非法字符 / 长度不对 / 不是合法 UTF-8）整卡拒绝（同 Cron / 正则先例）。
+ */
+function parseBase64(v: unknown): Base64CardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  if (title === null || note === null) return null
+  if (v.mode !== "encode" && v.mode !== "decode") return null
+  const text = reqText(v.text, MAX_BASE64_TEXT)
+  if (!text) return null
+  if (v.mode === "decode" && decodeBase64(text) === null) return null
+  return { title, text, mode: v.mode, note }
+}
+
+/**
+ * 比价卡：商品 / 总价 / 规格来自用户原话或工具结果；**单位价与排名不进围栏**——
+ * UI 按 price / qty 折算。商品名与规格单位必填（没单位没法比），商品 2–8 件。
+ */
+function parseUnitprice(v: unknown): UnitpriceCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const currency = optText(v.currency, 8)
+  const note = optText(v.note, 120)
+  if (title === null || currency === null || note === null) return null
+  const raw = v.items
+  if (!Array.isArray(raw) || raw.length < 2 || raw.length > 8) return null
+  const items: UnitpriceCardView["items"] = []
+  for (const item of raw) {
+    if (!isObj(item)) return null
+    const name = reqText(item.name, 40)
+    const unit = optText(item.unit, 8)
+    if (!name || unit === null) return null
+    if (!isNum(item.price) || item.price <= 0 || item.price > MAX_UNITPRICE_AMOUNT) return null
+    if (!isNum(item.qty) || item.qty <= 0 || item.qty > MAX_UNITPRICE_QTY) return null
+    items.push({ name, price: item.price, qty: item.qty, unit })
+  }
+  return { title, currency, items, note }
+}
+
+/**
+ * 运动消耗卡：活动 / 时长 / 体重来自用户原话；**消耗热量不进围栏**——UI 按
+ * 内置 MET 表算。活动键必须命中内置表（同化学元素先例：数据由本机出，模型无从
+ * 编造 MET 值），表里没有的活动整卡拒绝。
+ */
+function parseBurn(v: unknown): BurnCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  if (title === null || note === null) return null
+  if (!isStr(v.activity) || !BURN_ACTIVITIES[v.activity]) return null
+  if (!isNum(v.minutes) || v.minutes <= 0 || v.minutes > MAX_BURN_MINUTES) return null
+  if (!isNum(v.weightKg) || v.weightKg <= 0 || v.weightKg > MAX_BURN_WEIGHT) return null
+  return { title, activity: v.activity, minutes: v.minutes, weightKg: v.weightKg, note }
+}
+
+/**
+ * 配速卡：距离（km）与用时（秒）来自用户原话；**配速 / 速度 / 完赛预测不进围栏**
+ * ——UI 算。距离与用时上限挡住数量级写崩的输出。
+ */
+function parsePace(v: unknown): PaceCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  if (title === null || note === null) return null
+  if (!isNum(v.distanceKm) || v.distanceKm <= 0 || v.distanceKm > MAX_PACE_DISTANCE_KM) return null
+  if (!isNum(v.durationSec) || v.durationSec <= 0 || v.durationSec > MAX_PACE_DURATION_SEC) return null
+  return { title, distanceKm: v.distanceKm, durationSec: v.durationSec, note }
+}
+
+/**
+ * 日期间隔卡：两个日期来自用户原话（同倒数日先例，date 必须是真实日历日）；
+ * **天数 / 工作日数不进围栏**——UI 算。结束日不得早于起始日。
+ */
+function parseDatediff(v: unknown): DatediffCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  if (title === null || note === null) return null
+  const from = reqText(v.from, 10)
+  const to = reqText(v.to, 10)
+  if (!from || !to) return null
+  if (!YMD_DATE.test(from) || !isRealDate(from)) return null
+  if (!YMD_DATE.test(to) || !isRealDate(to)) return null
+  if (to < from) return null
+  return { title, from, to, note }
+}
+
 function parseCardValue(lang: string, value: unknown): CardView | null {
   switch (lang) {
     case "map": {
@@ -2054,6 +2172,26 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     case "aqi": {
       const data = parseAqi(value)
       return data ? { type: "aqi", data } : null
+    }
+    case "base64": {
+      const data = parseBase64(value)
+      return data ? { type: "base64", data } : null
+    }
+    case "unitprice": {
+      const data = parseUnitprice(value)
+      return data ? { type: "unitprice", data } : null
+    }
+    case "burn": {
+      const data = parseBurn(value)
+      return data ? { type: "burn", data } : null
+    }
+    case "pace": {
+      const data = parsePace(value)
+      return data ? { type: "pace", data } : null
+    }
+    case "datediff": {
+      const data = parseDatediff(value)
+      return data ? { type: "datediff", data } : null
     }
     default:
       return null
