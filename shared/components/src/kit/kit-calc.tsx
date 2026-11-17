@@ -31,11 +31,6 @@ function resultText(n: number): string {
 	return text === "" || text === "-" ? "0" : text;
 }
 
-/** 一步乘方的展示写法：^ 换成上标语义的「^」，只有求值器内部用真正的幂。 */
-function exprText(expr: string): string {
-	return expr;
-}
-
 /** 求值报告（纯函数，复制文本与测试共用）。 */
 export interface CalcReport {
 	/** 归一化后的表达式（空白折叠）。 */
@@ -203,9 +198,6 @@ export function calcReport(expr: string): CalcReport | null {
 	return { expr: trimmed, value, valueText: resultText(value) };
 }
 
-/** 头部副标题：表达式原文（空白折叠），同 `exprText`。 */
-const subtitle = exprText;
-
 export function CalcCard(props: {
 	/** 标题（「房贷月供拆开算」）。 */
 	title?: string;
@@ -243,7 +235,7 @@ export function CalcCard(props: {
 						{props.title ?? "算式"}
 					</Text>
 					<Text style={{ ...NUM, fontSize: 12, lineHeight: 16, color: T.muted, numberOfLines: 2 }}>
-						{subtitle(r?.expr ?? props.expr)}
+						{r?.expr ?? props.expr}
 					</Text>
 				</View>
 			</View>

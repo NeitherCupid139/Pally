@@ -1122,6 +1122,167 @@ export interface WeeknumCardView {
 	note?: string
 }
 
+/** 小费分摊卡（```tip 围栏；账单 / 小费率 / 人数来自用户原话，**小费额 / 总额 /
+ *  每人金额不进围栏**——UI 按每人向上取整到分推算，模型不写「每人 28 块」）。 */
+export interface TipCardView {
+	/** 标题。 */
+	title?: string
+	/** 账单（元）。 */
+	bill: number
+	/** 小费率（0.15 = 15%；可省 = 不给小费）。 */
+	tipRate?: number
+	/** 人数（1–30）。 */
+	people: number
+	/** 币种符号（缺省 ¥）。 */
+	currency?: string
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 价税分离卡（```vat 围栏；金额 / 税率 / 方向来自用户原话，**税额与对方金额
+ *  不进围栏**——UI 按含税 ÷ (1+税率) 或不含税 × 税率推算，模型不写「税额 56.6」）。 */
+export interface VatCardView {
+	/** 标题。 */
+	title?: string
+	/** 金额（元，按 mode 解释是含税还是不含税）。 */
+	amount: number
+	/** 税率（0.13 = 13%）。 */
+	rate: number
+	/** 方向：invent = 金额是含税价（缺省）、ex = 金额是不含税价。 */
+	mode?: "invent" | "ex"
+	/** 币种符号（缺省 ¥）。 */
+	currency?: string
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 目标分数卡（```target 围栏；目标 / 已得分数与权重 / 剩余权重来自用户原话，
+ *  **剩余部分要考多少不进围栏**——UI 按加权口径反推，模型不写「期末得考 92」）。 */
+export interface TargetCardView {
+	/** 标题。 */
+	title?: string
+	/** 目标总分（与 score 同口径）。 */
+	target: number
+	/** 已出分的组成部分（名 / 已得分 / 权重）。 */
+	items: { name: string; score: number; weight: number }[]
+	/** 剩余部分的权重。 */
+	remainingWeight: number
+	/** 剩余部分的名称（「期末」）。 */
+	remainingName?: string
+	/** 满分（缺省 100）。 */
+	max?: number
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 步数换算卡（```steps 围栏；步数与可选身高 / 体重来自用户原话或计步工具结果，
+ *  **距离与热量不进围栏**——UI 按步幅 × 0.414 与步行 MET 推算，模型不写「约 3.5 公里」）。 */
+export interface StepsCardView {
+	/** 标题。 */
+	title?: string
+	/** 步数。 */
+	steps: number
+	/** 身高（cm，可省 = 按 170 估步幅并明示）。 */
+	heightCm?: number
+	/** 体重（kg，可省 = 按 60 估热量并明示）。 */
+	weightKg?: number
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 购买力换算卡（```inflate 围栏；金额 / 年通胀率 / 年限来自用户原话，**等价金额
+ *  不进围栏**——UI 按年复利折算，模型不写「相当于 134 块」）。 */
+export interface InflateCardView {
+	/** 标题。 */
+	title?: string
+	/** 金额（元）。 */
+	amount: number
+	/** 年通胀率（0.03 = 3%）。 */
+	rate: number
+	/** 年限（1–80）。 */
+	years: number
+	/** 方向：later = 今天的钱放到 N 年后（缺省）、earlier = N 年前的钱折回今天。 */
+	mode?: "later" | "earlier"
+	/** 币种符号（缺省 ¥）。 */
+	currency?: string
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 时薪换算卡（```hourly 围栏；月薪与可选工时 / 计薪天来自用户原话，**时薪与
+ *  日薪不进围栏**——UI 按 21.75 计薪天 ÷ 8 小时折算，模型不写「时薪 80」）。 */
+export interface HourlyCardView {
+	/** 标题。 */
+	title?: string
+	/** 月薪（元）。 */
+	monthly: number
+	/** 每天工时（小时，4–16，缺省 8）。 */
+	hoursPerDay?: number
+	/** 每月计薪天数（1–31，缺省 21.75）。 */
+	daysPerMonth?: number
+	/** 币种符号（缺省 ¥）。 */
+	currency?: string
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 加班费卡（```overtime 围栏；月薪或时薪 / 加班小时 / 类型来自用户原话，
+ *  **加班费金额不进围栏**——UI 按《劳动法》44 条 1.5/2/3 倍算，模型不写「应得 360」）。 */
+export interface OvertimeCardView {
+	/** 标题。 */
+	title?: string
+	/** 月薪（元；没给时薪时用它折基数）。 */
+	monthly?: number
+	/** 时薪（元；给了直接当基数，优先于 monthly）。 */
+	hourly?: number
+	/** 加班小时数（0.5 步进以内的小数可，上限 1000）。 */
+	hours: number
+	/** 加班类型：workday 平时 / restday 休息日 / holiday 法定节假日（缺省 workday）。 */
+	kind?: "workday" | "restday" | "holiday"
+	/** 币种符号（缺省 ¥）。 */
+	currency?: string
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 涂料用量卡（```paint 围栏；房间尺寸 / 门窗面积 / 涂布面积 / 遍数来自用户原话
+ *  或工具结果，**用量与桶数不进围栏**——UI 按墙面 × 遍数 ÷ 涂布面积算，模型不写「要 2 桶」）。 */
+export interface PaintCardView {
+	/** 标题。 */
+	title?: string
+	/** 房间长（米）。 */
+	lengthM: number
+	/** 房间宽（米）。 */
+	widthM: number
+	/** 房间高（米，缺省 2.8）。 */
+	heightM?: number
+	/** 门窗等不刷面积（m²，缺省 0）。 */
+	openingsM2?: number
+	/** 每升涂布面积（m²/L，2–40，缺省 12）。 */
+	coveragePerL?: number
+	/** 遍数（1–4，缺省 2）。 */
+	coats?: number
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 热量缺口卡（```deficit 围栏；体重 / 目标 / 日均缺口来自用户原话，**所需天数
+ *  不进围栏**——UI 按 1 kg 脂肪 ≈ 7700 千卡折算，模型不写「大概 10 周」）。 */
+export interface DeficitCardView {
+	/** 标题。 */
+	title?: string
+	/** 当前体重（kg）。 */
+	nowKg: number
+	/** 目标体重（kg；与 loseKg 二选一，都给时按 goal 算）。 */
+	goalKg?: number
+	/** 想减的重量（kg；goalKg 没给时用这个）。 */
+	loseKg?: number
+	/** 日均热量缺口（kcal，200–2000，缺省 500）。 */
+	dailyDeficit?: number
+	/** 脚注备注。 */
+	note?: string
+}
+
 /** 任务结果里的富卡片（每种卡的数据都已校验，直接交给首方组件渲染）。 */
 export interface MermaidCardView {
 	/** Mermaid 源码（flowchart / sequenceDiagram / …）。 */
@@ -1211,6 +1372,15 @@ export type CardView =
   | { type: "pregnancy"; data: PregnancyCardView }
   | { type: "idcard"; data: IdcardCardView }
   | { type: "weeknum"; data: WeeknumCardView }
+  | { type: "tip"; data: TipCardView }
+  | { type: "vat"; data: VatCardView }
+  | { type: "target"; data: TargetCardView }
+  | { type: "steps"; data: StepsCardView }
+  | { type: "inflate"; data: InflateCardView }
+  | { type: "hourly"; data: HourlyCardView }
+  | { type: "overtime"; data: OvertimeCardView }
+  | { type: "paint"; data: PaintCardView }
+  | { type: "deficit"; data: DeficitCardView }
   | { type: "mermaid"; data: MermaidCardView }
 
 type MessageBody = {

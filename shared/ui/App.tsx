@@ -10,7 +10,7 @@
 //   余高风险界面仍由**宿主原生组件**渲染。风险与放行始终在 `pally` CLI。
 // - 类型来自 apps/cli 导出的 Typed Client API（`src/api.ts`），不得手写。
 
-import { computed, effect, setColorScheme, signal, untracked, View, type JSX } from "nsh"
+import { announce, computed, effect, setColorScheme, signal, untracked, View, type JSX } from "nsh"
 import { currentWindow, isAvailable as desktopShell } from "nsh/desktop"
 import { Modal } from "../components/src/kit/kit-overlays"
 import { ComponentsCapabilityView } from "../components/src/native"
@@ -64,8 +64,9 @@ import TasksPage, { cliTasks, deriveTasks, parseCliTaskTitle, type Task, type Ta
 import type { AppId, Bot, Look, Message, Prefs, Sticker } from "./src/data"
 import { DEFAULT_PREFS, INITIAL_CONNECTIONS, MAX_PINS, normalizeLook } from "./src/data"
 import { createGroup, groupState, refreshGroups, sendGroupMessage } from "./src/groups"
-import { clock, quotePrefix, uid, useIsDesktop } from "./src/lib"
+import { clock, previousUserPrompt, quotePrefix, uid, useIsDesktop } from "./src/lib"
 import { planCardReply } from "./src/card-directive"
+import { cardToText, weatherToText } from "./src/card-text"
 import { parseStickerReply } from "./src/sticker-directive"
 import type { ChatStreamFrame, ChatStreamReceipt } from "./src/a2ui/protocol"
 import { a2uiStore, a2uiSessions, reportA2UIProtocolError, surfacesForMessage } from "./src/a2ui/store"
@@ -446,23 +447,43 @@ export function App(): JSX.Element {
     },
     // 引用消息：输入框挂上引用条，发送时把被引内容折成引用头随正文发出。
     // 引用与编辑互斥——挂引用就退出编辑态（同 compose 的理由）。
+    // 文字气泡引正文；卡片与 ready 天气引确定性转写（card-text.ts，与悬停复制同源）
+    // ——算出来的卡片恰是最想拿回来追问的内容。
     quote: (msgId) => {
       const owner = bots().find((b) => b.messages.some((m) => m.id === msgId))
       const target = owner?.messages.find((m) => m.id === msgId)
-      // 只收有正文的文字气泡（user / bot）；卡片与系统行没有可引的正文。
-      if (!owner || !target || (target.kind !== "user" && target.kind !== "bot")) return
-      if (target.text.trim() === "") return
+      if (!owner || !target) return
+      const text =
+        target.kind === "user" || target.kind === "bot"
+          ? target.text
+          : target.kind === "card"
+            ? cardToText(target.card)
+            : target.kind === "weather" && target.state === "ready" && target.data
+              ? weatherToText(target.data)
+              : ""
+      if (text.trim() === "") return
       editingMessageId.set(null)
       quoting.set({
         botId: owner.id,
         id: target.id,
         who: target.kind === "user" ? "我" : owner.name,
         at: target.sentAt,
-        text: target.text,
+        text,
       })
     },
     // 失败任务重试：按原 prompt 给该助理重发一次（走同一条发送 → 建任务链路）。
     retry: (botId, text) => sendTo(botId, text),
+    // 重新生成：按这条回复之前最近一条用户原话重跑该回合（走编辑重发同一链路：
+    // 以该问题的 feed seq 为锚，其后本地消息收起、回复重来；不标「已编辑」）。
+    regenerate: (msgId) => {
+      const owner = bots().find((b) => b.messages.some((m) => m.id === msgId))
+      const prompt = owner ? previousUserPrompt(owner.messages, msgId) : null
+      if (!owner || !prompt || prompt.feedSeq === undefined) {
+        announce("这条回复之前没有可重跑的问题")
+        return
+      }
+      editAndResend(prompt.id, prompt.text, false)
+    },
     // 贴贴纸：按消息 id 全局找一次（消息只属于一个 bot），改完随 bots 持久化。
     stick: (msgId, emoji, by = "me") => {
       bots.update((bs) =>
@@ -666,8 +687,10 @@ export function App(): JSX.Element {
 
   /** 编辑重发：被编辑的消息原地更新为新正文（其后本地消息一并收起，重答从
    *  这里开始——CLI 同口径以该行 seq 为锚重跑回合），不追加重复消息。
-   *  没有 feed 游标的消息（升级前的旧会话）退回普通发送。 */
-  const editAndResend = (msgId: string, text: string) => {
+   *  没有 feed 游标的消息（升级前的旧会话）退回普通发送。
+   *  `stamp` 控制是否记「已编辑」：重新生成只是原样重跑，不该给那条问题盖上
+   *  编辑标记。 */
+  const editAndResend = (msgId: string, text: string, stamp = true) => {
     const owner = bots().find((b) => b.messages.some((m) => m.id === msgId))
     const target = owner?.messages.find((m) => m.id === msgId)
     if (!owner || !target || target.kind !== "user" || !target.feedSeq) {
@@ -680,7 +703,7 @@ export function App(): JSX.Element {
       ...b,
       messages: b.messages
         .slice(0, idx + 1)
-        .map((m) => (m.id === msgId && m.kind === "user" ? { ...m, text, editedAt: Date.now() } : m)),
+        .map((m) => (m.id === msgId && m.kind === "user" ? (stamp ? { ...m, text, editedAt: Date.now() } : m) : m)),
       time: clock(),
     }))
     // 沿用既有消息 id，流完成 / 失败时按 id 消掉（与普通发送同口径）。

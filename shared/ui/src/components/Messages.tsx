@@ -106,13 +106,22 @@ import { InstallmentCard } from "../../../components/src/kit/kit-installment"
 import { PregnancyCard } from "../../../components/src/kit/kit-pregnancy"
 import { IdCardCard } from "../../../components/src/kit/kit-idcard"
 import { WeekNumCard } from "../../../components/src/kit/kit-weeknum"
+import { TipCard } from "../../../components/src/kit/kit-tip"
+import { VatCard } from "../../../components/src/kit/kit-vat"
+import { TargetCard } from "../../../components/src/kit/kit-target"
+import { StepsCard } from "../../../components/src/kit/kit-steps"
+import { InflateCard } from "../../../components/src/kit/kit-inflate"
+import { HourlyCard } from "../../../components/src/kit/kit-hourly"
+import { OvertimeCard } from "../../../components/src/kit/kit-overtime"
+import { PaintCard } from "../../../components/src/kit/kit-paint"
+import { DeficitCard } from "../../../components/src/kit/kit-deficit"
 import { cardToText, weatherToText } from "../card-text"
 import { Icons } from "../../../components/src/Icons"
 import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK, enterMotion, loopValue } from "../../../components/src/kit/motion"
 import { MessageSticker, StickerAddButton, type StickerPick } from "./MessageSticker"
 import ApprovalDialog from "./ApprovalDialog"
 import { messageRowLayout } from "../message-layout"
-import { ActionFan, ActionFanButton } from "../../../components/src/kit/kit-action-node"
+import { ActionFan, ActionFanButton, type ActionFanAct } from "../../../components/src/kit/kit-action-node"
 import { INK_BODY, INK_MUTED, fontScale } from "../theme"
 
 export interface Actions {
@@ -126,6 +135,8 @@ export interface Actions {
   compose?: (text: string) => void
   /** 引用消息：输入框挂上引用头，随下一条消息发给助理（缺省不给入口）。 */
   quote?: (msgId: string) => void
+  /** 重新生成：按这条回复之前最近一条用户原话重跑该回合（缺省不给入口）。 */
+  regenerate?: (msgId: string) => void
 }
 
 // ---------- 消息行内的操作工具区与气泡下方时间 ----------
@@ -1258,6 +1269,60 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
           <WeekNumCard date={c.data.date} note={c.data.note} />
         </View>
       )
+    case "tip":
+      return (
+        <View style={shell}>
+          <TipCard title={c.data.title} bill={c.data.bill} tipRate={c.data.tipRate} people={c.data.people} currency={c.data.currency} note={c.data.note} />
+        </View>
+      )
+    case "vat":
+      return (
+        <View style={shell}>
+          <VatCard title={c.data.title} amount={c.data.amount} rate={c.data.rate} mode={c.data.mode} currency={c.data.currency} note={c.data.note} />
+        </View>
+      )
+    case "target":
+      return (
+        <View style={shell}>
+          <TargetCard title={c.data.title} target={c.data.target} items={c.data.items} remainingWeight={c.data.remainingWeight} remainingName={c.data.remainingName} max={c.data.max} note={c.data.note} />
+        </View>
+      )
+    case "steps":
+      return (
+        <View style={shell}>
+          <StepsCard title={c.data.title} steps={c.data.steps} heightCm={c.data.heightCm} weightKg={c.data.weightKg} note={c.data.note} />
+        </View>
+      )
+    case "inflate":
+      return (
+        <View style={shell}>
+          <InflateCard title={c.data.title} amount={c.data.amount} rate={c.data.rate} years={c.data.years} mode={c.data.mode} currency={c.data.currency} note={c.data.note} />
+        </View>
+      )
+    case "hourly":
+      return (
+        <View style={shell}>
+          <HourlyCard title={c.data.title} monthly={c.data.monthly} hoursPerDay={c.data.hoursPerDay} daysPerMonth={c.data.daysPerMonth} currency={c.data.currency} note={c.data.note} />
+        </View>
+      )
+    case "overtime":
+      return (
+        <View style={shell}>
+          <OvertimeCard title={c.data.title} monthly={c.data.monthly} hourly={c.data.hourly} hours={c.data.hours} kind={c.data.kind} currency={c.data.currency} note={c.data.note} />
+        </View>
+      )
+    case "paint":
+      return (
+        <View style={shell}>
+          <PaintCard title={c.data.title} lengthM={c.data.lengthM} widthM={c.data.widthM} heightM={c.data.heightM} openingsM2={c.data.openingsM2} coveragePerL={c.data.coveragePerL} coats={c.data.coats} note={c.data.note} />
+        </View>
+      )
+    case "deficit":
+      return (
+        <View style={shell}>
+          <DeficitCard title={c.data.title} nowKg={c.data.nowKg} goalKg={c.data.goalKg} loseKg={c.data.loseKg} dailyDeficit={c.data.dailyDeficit} note={c.data.note} />
+        </View>
+      )
     case "mail":
       // 占满一列（宽到 620 时卡片自己切列表 + 阅读双栏），不用套卡片的紧凑外壳。
       return (
@@ -1372,6 +1437,15 @@ const FOLLOW_UPS: Partial<Record<string, string[]>> = {
   pregnancy: ["现在该做哪些产检？", "预产期前后出生都正常吗？"],
   idcard: ["校验位是怎么算的？", "330102 开头是哪里？"],
   weeknum: ["明年元旦是第几周？", "2027-01-01 呢？"],
+  tip: ["按 18% 小费再算呢？", "多来一个人怎么分？"],
+  vat: ["反过来按不含税价算呢？", "税率换成 6% 呢？"],
+  target: ["只剩期末一周怎么办？", "目标降到 85 呢？"],
+  steps: ["一万步是多少？", "换成跑 5 公里的消耗呢？"],
+  inflate: ["按 5% 通胀再算呢？", "十年前的 100 块值多少？"],
+  hourly: ["时薪 50 是什么水平？", "加班费怎么算？"],
+  overtime: ["法定节假日加班呢？", "按我的时薪直接算呢？"],
+  paint: ["门窗要扣 6 平方米", "刷三遍要多少？"],
+  deficit: ["每天缺口 800 再算呢？", "两个月减 5 公斤要多少缺口？"],
   mermaid: ["改成时序图", "把这段图存成文件"],
 }
 
@@ -1418,13 +1492,15 @@ function FollowUpChips(props: {
 }
 
 /** ready 态的卡片 / 天气消息渲染（任务详情也复用，不依赖 bot / actions）。
- *  悬停有操作扇（复制摘要，card-text 转写；同文本消息的交互对齐）；天气
+ *  悬停有操作扇（复制摘要 + 引用，card-text 转写；同文本消息的交互对齐）；天气
  *  loading / error 态没有可复制的真数据，不出扇。行下时间与文本气泡同口径
  *  （悬停淡入 / 触屏常显）——卡片是回复的一部分，生产时间不该只有文本气泡能看到。 */
 export function CardMessageView(props: {
   m: () => Extract<Message, { kind: "card" | "weather" }>
   /** 追问回填（会话页传入；任务详情页没有 Composer，缺省不渲染追问 chips）。 */
   compose?: (text: string) => void
+  /** 引用（会话页传入）：把卡片 / ready 天气的确定性转写挂成引用条。 */
+  quote?: (msgId: string) => void
 }): JSX.Element {
   const m = props.m
   const reveal = createMetaReveal()
@@ -1440,6 +1516,22 @@ export function CardMessageView(props: {
       <FanCopy text={copyText} close={close} setPinned={setPinned} />
     ),
   }
+  // 引用：卡片 / ready 天气有确定性转写，可像文字气泡一样引回追问。
+  const quoteAct = {
+    id: "quote",
+    label: "引用",
+    node: (close: () => void) => (
+      <ActionFanButton
+        label="引用"
+        icon="reply"
+        onPress={() => {
+          props.quote?.(m().id)
+          setTimeout(close, 200)
+        }}
+      />
+    ),
+  }
+  const acts = () => (props.quote ? [copyAct, quoteAct] : [copyAct])
   return (
     <View
       onMouseEnter={reveal.onMouseEnter}
@@ -1449,7 +1541,7 @@ export function CardMessageView(props: {
       {m().kind === "weather" ? (
         <BotCardRow>
           <If when={weatherReady}>
-            <ActionFan corner="tr" cornerRadius={24} acts={[copyAct]}>
+            <ActionFan corner="tr" cornerRadius={24} acts={acts()}>
               <WeatherMessage m={() => m() as Extract<Message, { kind: "weather" }>} />
             </ActionFan>
           </If>
@@ -1460,7 +1552,7 @@ export function CardMessageView(props: {
         </BotCardRow>
       ) : (
         <BotCardRow>
-          <ActionFan corner="tr" cornerRadius={24} acts={[copyAct]}>
+          <ActionFan corner="tr" cornerRadius={24} acts={acts()}>
             <CardMessage m={() => m() as Extract<Message, { kind: "card" }>} />
           </ActionFan>
           <FollowUpChips
@@ -1515,6 +1607,7 @@ export default function MessageView(props: {
         <CardMessageView
           m={() => m() as Extract<Message, { kind: "card" | "weather" }>}
           compose={props.a.compose}
+          quote={props.a.quote}
         />
       )
     }
@@ -1764,6 +1857,79 @@ function BotView(props: {
   // 选择器里刚点下的一颗（飞行起点）：贴贴纸钮与角上贴纸是兄弟节点，经它传递。
   const pickFlight = signal<StickerPick | null>(null)
   const stickerPickerOpen = signal(false)
+  /** 扇上的操作：贴纸 / 复制 / 引用，会话页再加「重新生成」（任务详情没有重跑入口）。
+   *  数量在挂载时固定（ActionFan 按 acts.length 排弧），两页各自静态。 */
+  /** 扇上的操作：贴纸 / 复制 / 引用，会话页再加「重新生成」（任务详情没有重跑入口）。
+   *  弧上颗数在挂载时固定（ActionFan 按 acts.length 排弧），两页各自静态。 */
+  const botFanActs = (): ActionFanAct[] => {
+    const acts: ActionFanAct[] = [
+      {
+        id: "stick",
+        label: "贴贴纸",
+        pinned: () => stickerPickerOpen(),
+        node: (close, setPinned) => (
+          <StickerAddButton
+            tone="fan"
+            align="start"
+            onOpenChange={(isOpen) => {
+              stickerPickerOpen.set(isOpen)
+              setPinned?.(isOpen)
+            }}
+            onStick={(emoji, origin) => {
+              stickerPickerOpen.set(false)
+              setPinned?.(false)
+              // 再点同一颗 = 撕下：不飞，直接交给 stick(null)。
+              if (props.m().sticker?.e === emoji) {
+                props.a.stick(props.m().id, null)
+                return
+              }
+              pickFlight.set(origin ?? null)
+              props.a.stick(props.m().id, emoji)
+            }}
+          />
+        ),
+      },
+      {
+        id: "copy",
+        label: "复制",
+        node: (close, setPinned) => (
+          <FanCopy text={() => props.m().text} close={close} setPinned={setPinned} />
+        ),
+      },
+      {
+        id: "quote",
+        label: "引用",
+        node: (close) => (
+          <ActionFanButton
+            label="引用"
+            icon="reply"
+            onPress={() => {
+              props.a.quote?.(props.m().id)
+              setTimeout(close, 200)
+            }}
+          />
+        ),
+      },
+    ]
+    if (props.a.regenerate) {
+      acts.push({
+        id: "regenerate",
+        label: "重新生成",
+        node: (close) => (
+          <ActionFanButton
+            label="重新生成"
+            icon="rotate-ccw"
+            onPress={() => {
+              props.a.regenerate?.(props.m().id)
+              setTimeout(close, 200)
+            }}
+          />
+        ),
+      })
+    }
+    return acts
+  }
+
   return (
     <View style={{ width: "100%", minWidth: 0, alignItems: "flex-start", gap: 6 }}>
     {/* 悬停挂在外层列（范围含行下时间）；操作列与气泡垂直居中——时间移到
@@ -1788,55 +1954,7 @@ function BotView(props: {
               （触屏常开）；贴贴纸的选择器锚在扇钮上，飞行起点照旧量页面坐标。 */}
           <ActionFan
             corner="tr"
-            acts={[
-              {
-                id: "stick",
-                label: "贴贴纸",
-                pinned: () => stickerPickerOpen(),
-                node: (close, setPinned) => (
-                  <StickerAddButton
-                    tone="fan"
-                    align="start"
-                    onOpenChange={(isOpen) => {
-                      stickerPickerOpen.set(isOpen)
-                      setPinned?.(isOpen)
-                    }}
-                    onStick={(emoji, origin) => {
-                      stickerPickerOpen.set(false)
-                      setPinned?.(false)
-                      // 再点同一颗 = 撕下：不飞，直接交给 stick(null)。
-                      if (props.m().sticker?.e === emoji) {
-                        props.a.stick(props.m().id, null)
-                        return
-                      }
-                      pickFlight.set(origin ?? null)
-                      props.a.stick(props.m().id, emoji)
-                    }}
-                  />
-                ),
-              },
-              {
-                id: "copy",
-                label: "复制",
-                node: (close, setPinned) => (
-                  <FanCopy text={() => props.m().text} close={close} setPinned={setPinned} />
-                ),
-              },
-              {
-                id: "quote",
-                label: "引用",
-                node: (close) => (
-                  <ActionFanButton
-                    label="引用"
-                    icon="reply"
-                    onPress={() => {
-                      props.a.quote?.(props.m().id)
-                      setTimeout(close, 200)
-                    }}
-                  />
-                ),
-              },
-            ]}
+            acts={botFanActs()}
           >
           <View
             onLayout={({ bounds }) => wrapped.set(Math.ceil(bounds.size.height) > 55)}

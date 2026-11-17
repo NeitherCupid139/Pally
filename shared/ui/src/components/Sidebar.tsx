@@ -307,6 +307,24 @@ export function preview(m?: Message): string {
           return c.data.title ?? "身份证解析"
         case "weeknum":
           return `周数：${c.data.date}`
+        case "tip":
+          return c.data.title ?? `AA：${c.data.bill} 元 ${c.data.people} 人`
+        case "vat":
+          return c.data.title ?? `价税分离：${c.data.amount} 元`
+        case "target":
+          return c.data.title ?? `目标分数：${c.data.target}`
+        case "steps":
+          return c.data.title ?? `步数：${c.data.steps} 步`
+        case "inflate":
+          return c.data.title ?? `购买力：${c.data.amount} 元`
+        case "hourly":
+          return c.data.title ?? `时薪：月薪 ${c.data.monthly} 元`
+        case "overtime":
+          return c.data.title ?? `加班费：${c.data.hours} 小时`
+        case "paint":
+          return c.data.title ?? `涂料：${c.data.lengthM} × ${c.data.widthM} 米`
+        case "deficit":
+          return c.data.title ?? `热量缺口：现在 ${c.data.nowKg} kg`
         case "mermaid":
           return `图表：${c.data.code.split(/\r?\n/, 1)[0]?.trim() ?? ""}`
       }

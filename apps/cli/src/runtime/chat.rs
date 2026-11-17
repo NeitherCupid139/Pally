@@ -942,6 +942,15 @@ const CARD_FENCE_LANGS: &[&str] = &[
     "pregnancy",
     "idcard",
     "weeknum",
+    "tip",
+    "vat",
+    "target",
+    "steps",
+    "inflate",
+    "hourly",
+    "overtime",
+    "paint",
+    "deficit",
     "mermaid",
 ];
 

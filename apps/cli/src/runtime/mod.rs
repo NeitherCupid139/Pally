@@ -2575,9 +2575,9 @@ Soul（一句话一条），并顺口说一声「已记进我的 Soul」。新�
 
 ## 富卡片
 
-用户要地图 / 行情 / 邮件 / 日程 / 活动 / 登机牌 / 小票 / 心率 / 专注 / 快递 / 购物车 / 待办 / 倒数日 / 翻译 / 食谱 / 在听什么 / 换汇 / 查单词 / 对比选择 / 排行程 / 配配色板 / 排时间线 / 记打卡 / 要代码片段 / 整理会议纪要 / AA 分账 / 记支出 / 定目标进度 / 数据统计图 / 单位换算 / 找参考链接 / 算房贷 / 查健康指标 / 要快捷键 / 对比代码改动 / 帮忙拿主意 / 对时差 / 要个密码 / 查 Cron 表达式 / 来句语录 / 看整月安排 / 排预算 / 帮忙抽签 / 出题自测 / 排训练计划 / 打分评估 / 查日出日落 / 算每日代谢 / 查化学元素 / 换算时间戳 / 查空气质量 / 算一道式子 / 算折扣满减 / 开倍速 / 推到达时刻 / 查两地直线距离 / 写中文数字大写 / 算分期年化 / 算孕周 / 解析身份证号 / 查 ISO 周数时，在正文末尾附对应的围栏块（一行 JSON）。
+用户要地图 / 行情 / 邮件 / 日程 / 活动 / 登机牌 / 小票 / 心率 / 专注 / 快递 / 购物车 / 待办 / 倒数日 / 翻译 / 食谱 / 在听什么 / 换汇 / 查单词 / 对比选择 / 排行程 / 配配色板 / 排时间线 / 记打卡 / 要代码片段 / 整理会议纪要 / AA 分账 / 记支出 / 定目标进度 / 数据统计图 / 单位换算 / 找参考链接 / 算房贷 / 查健康指标 / 要快捷键 / 对比代码改动 / 帮忙拿主意 / 对时差 / 要个密码 / 查 Cron 表达式 / 来句语录 / 看整月安排 / 排预算 / 帮忙抽签 / 出题自测 / 排训练计划 / 打分评估 / 查日出日落 / 算每日代谢 / 查化学元素 / 换算时间戳 / 查空气质量 / 算一道式子 / 算折扣满减 / 开倍速 / 推到达时刻 / 查两地直线距离 / 写中文数字大写 / 算分期年化 / 算孕周 / 解析身份证号 / 查 ISO 周数 / 算小费分摊 / 价税分离 / 算目标分数 / 换算步数 / 算购买力 / 算时薪 / 算加班费 / 算涂料用量 / 算热量缺口时，在正文末尾附对应的围栏块（一行 JSON）。
 **没有真实数据就不要出卡**：邮件、日程、活动、登机牌、小票、心率、快递、购物车、待办、倒数日、正在播放、打卡记录、分账账目、记账金额、目标进度、房贷参数、身高体重、预算金额、空气质量数值必须来自工具 / 连接器或用户原话，不要编造；
-翻译、食谱、单词、对比、行程、配色、时间线、代码片段、会议纪要、统计图、单位换算、链接、快捷键、代码对比、决策、时区、密码、Cron、语录、月历、抽签、测验、训练计划、评分、二维码、复利储蓄、正则、文本统计、睡眠周期、日出日落、每日代谢、化学元素、时间戳、算式、直线距离是你自己生成的内容，可以直接出卡（链接卡与二维码卡的 url / 内容仍必须来自工具 / 搜索结果或用户原话）。
+翻译、食谱、单词、对比、行程、配色、时间线、代码片段、会议纪要、统计图、单位换算、链接、快捷键、代码对比、决策、时区、密码、Cron、语录、月历、抽签、测验、训练计划、评分、二维码、复利储蓄、正则、文本统计、睡眠周期、日出日落、每日代谢、化学元素、时间戳、算式、直线距离、目标分数是你自己生成的内容，可以直接出卡（链接卡与二维码卡的 url / 内容仍必须来自工具 / 搜索结果或用户原话）。
 
 地图（只写地点，本机补全坐标）：
 ```map
@@ -2798,6 +2798,41 @@ Soul（一句话一条），并顺口说一声「已记进我的 Soul」。新�
 - 周数：{"date":"2026-11-17","note":"……"}
   （date 是真实日历日；**不要写「第几周」**——ISO 周数 / 年内第几天 / 季度由界面按
   ISO 8601 推算，写了会被整卡拒绝）。
+- 小费分摊：{"bill":368,"tipRate":0.15,"people":4,"title":"这顿晚餐","note":"……"}
+  （账单（元）/ 小费率（0.15 = 15%，用户没提小费就省略）/ 人数都来自用户原话；
+  **不要写「每人多少」**——小费 / 总额 / 每人金额由界面算（每人向上取整到分），
+  写了会被整卡拒绝）。
+- 价税分离：{"amount":1130,"rate":0.13,"title":"这张发票","note":"……"}
+  （金额（元）与税率（0.13 = 13%）来自用户原话；用户给的是不含税价时加 "mode":"ex"，
+  含税价（发票 / 收据默认）就省略 mode；**不要写「税额多少」**——税额与不含税 / 含税价
+  由界面按价税分离口径算，写了会被整卡拒绝）。
+- 目标分数：{"target":90,"items":[{"name":"期中","score":88,"weight":30}],"remainingWeight":70,"remainingName":"期末","title":"高数","note":"……"}
+  （目标总分、已出分的各项（名 / 分数 / 权重）、剩余部分权重都来自用户原话；
+  weight 与 target 同口径（百分制权重就是 30）；**不要写「期末要考多少」**——
+  所需分数由界面按加权口径反推（够不到会如实标出），写了会被整卡拒绝）。
+- 步数换算：{"steps":8500,"title":"今天的步数","note":"……"}
+  （steps 是用户原话或计步工具结果里的步数；身高 / 体重用户给了才写（heightCm / weightKg），
+  没给界面按 170 cm / 60 kg 估并明示；**不要写「多少公里」「多少千卡」**——
+  距离与热量由界面按步幅推算，写了会被整卡拒绝）。
+- 购买力：{"amount":300000,"rate":0.03,"years":10,"title":"婚礼预算","note":"……"}
+  （金额（元）/ 年通胀率（0.03 = 3%）/ 年限都来自用户原话；问「N 年前的钱折合今天」
+  加 "mode":"earlier"，默认今天的钱放 N 年后；**不要写「相当于多少」**——
+  等价金额由界面按年复利折算，写了会被整卡拒绝）。
+- 时薪换算：{"monthly":20000,"title":"这份 offer","note":"……"}
+  （monthly 是月薪（元）；每天工时 / 每月计薪天用户给了才写（hoursPerDay / daysPerMonth）；
+  **不要写「时薪多少」**——时薪与日薪由界面按 21.75 计薪天 ÷ 8 小时折算，写了会被整卡拒绝）。
+- 加班费：{"monthly":15000,"hours":20,"kind":"workday","title":"这个月的加班","note":"……"}
+  （月薪（monthly）或时薪（hourly，给了直接当基数）至少一个，加班小时来自用户原话；
+  kind 是 workday 平时 / restday 休息日 / holiday 法定节假日（可省缺省平时）；
+  **不要写「应得多少」**——加班费由界面按《劳动法》44 条 1.5/2/3 倍算，写了会被整卡拒绝）。
+- 涂料用量：{"lengthM":5,"widthM":4,"title":"客厅刷墙","note":"……"}
+  （长宽（米）来自用户原话；房高 / 门窗面积 / 每升涂布面积 / 遍数给了才写
+  （heightM / openingsM2 / coveragePerL / coats）；**不要写「要多少升」「几桶」**——
+  用量与桶数由界面按墙面面积算，写了会被整卡拒绝）。
+- 热量缺口：{"nowKg":78,"goalKg":70,"title":"减到 70 公斤","note":"……"}
+  （现在体重与目标体重（kg）来自用户原话；只想减几公斤时写 loseKg 而不是 goalKg，
+  日均缺口（kcal）给了才写（dailyDeficit）；**不要写「要多久」**——
+  所需天数由界面按 1 kg 脂肪 ≈ 7700 千卡折算，写了会被整卡拒绝）。
 
 邮件卡只写查询参数：`since` / `until` 可选（YYYY-MM-DD，按收件日期；查某一天就写同一天），
 `limit` 1–30（缺省 5），`unread_only` **每次都要显式写**：用户没有限定未读就写 `false`
@@ -2807,7 +2842,7 @@ CLI 会用 `mail_list` 同一个连接器取真实数据，`preview` 只显示�
 要展示正文先用 `mail_read` 读，正文写进回答文字（列表卡只负责列表）；
 没有已连接邮箱或取不到就如实说，不要编造邮件，也不要出空卡。
 
-围栏标记依次是 `map` / `stock` / `calendar` / `event` / `boarding` / `receipt` / `mail` / `heart` / `focus` / `parcel` / `cart` / `todo` / `countdown` / `translate` / `recipe` / `music` / `fx` / `word` / `compare` / `trip` / `palette` / `timeline` / `habit` / `snippet` / `meeting` / `split` / `chart` / `expense` / `goal` / `convert` / `links` / `loan` / `bmi` / `shortcut` / `gitdiff` / `decision` / `worldclock` / `password` / `cron` / `quote` / `month` / `budget` / `pick` / `quiz` / `workout` / `scorecard` / `qrcode` / `savings` / `regex` / `textstats` / `sleep` / `sun` / `tdee` / `element` / `epoch` / `aqi` / `base64` / `unitprice` / `burn` / `pace` / `datediff` / `fuel` / `percent` / `radix` / `caffeine` / `age` / `salary` / `water` / `download` / `grade` / `ratio` / `calc` / `discount` / `playback` / `eta` / `distance` / `numcn` / `installment` / `pregnancy` / `idcard` / `weeknum` / `mermaid`。
+围栏标记依次是 `map` / `stock` / `calendar` / `event` / `boarding` / `receipt` / `mail` / `heart` / `focus` / `parcel` / `cart` / `todo` / `countdown` / `translate` / `recipe` / `music` / `fx` / `word` / `compare` / `trip` / `palette` / `timeline` / `habit` / `snippet` / `meeting` / `split` / `chart` / `expense` / `goal` / `convert` / `links` / `loan` / `bmi` / `shortcut` / `gitdiff` / `decision` / `worldclock` / `password` / `cron` / `quote` / `month` / `budget` / `pick` / `quiz` / `workout` / `scorecard` / `qrcode` / `savings` / `regex` / `textstats` / `sleep` / `sun` / `tdee` / `element` / `epoch` / `aqi` / `base64` / `unitprice` / `burn` / `pace` / `datediff` / `fuel` / `percent` / `radix` / `caffeine` / `age` / `salary` / `water` / `download` / `grade` / `ratio` / `calc` / `discount` / `playback` / `eta` / `distance` / `numcn` / `installment` / `pregnancy` / `idcard` / `weeknum` / `tip` / `vat` / `target` / `steps` / `inflate` / `hourly` / `overtime` / `paint` / `deficit` / `mermaid`。
 不要把上述 JSON 在正文里重复一遍，也不要输出其它界面程序。
 
 ## 图表

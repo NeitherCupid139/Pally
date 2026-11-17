@@ -74,6 +74,15 @@ import { InstallmentCard } from "../../../components/src/kit/kit-installment"
 import { PregnancyCard } from "../../../components/src/kit/kit-pregnancy"
 import { IdCardCard } from "../../../components/src/kit/kit-idcard"
 import { WeekNumCard } from "../../../components/src/kit/kit-weeknum"
+import { TipCard } from "../../../components/src/kit/kit-tip"
+import { VatCard } from "../../../components/src/kit/kit-vat"
+import { TargetCard } from "../../../components/src/kit/kit-target"
+import { StepsCard } from "../../../components/src/kit/kit-steps"
+import { InflateCard } from "../../../components/src/kit/kit-inflate"
+import { HourlyCard } from "../../../components/src/kit/kit-hourly"
+import { OvertimeCard } from "../../../components/src/kit/kit-overtime"
+import { PaintCard } from "../../../components/src/kit/kit-paint"
+import { DeficitCard } from "../../../components/src/kit/kit-deficit"
 import { MapView } from "../../../components/src/kit/kit-map"
 import { MermaidDiagram } from "../../../components/src/kit/kit-diagram"
 import { StockCard, type StockPeriod } from "../../../components/src/kit/kit-stock"
@@ -1161,6 +1170,60 @@ export default function CardsPage(props: CardsGalleryProps) {
       note: "日期来自你的原话 · ISO 周数与年内第几天由界面算",
       asks: ["今天是一年中的第几周？"],
       node: <WeekNumCard date="2026-11-17" />,
+    },
+    {
+      label: "小费分摊",
+      note: "账单 / 小费率 / 人数来自你的原话 · 每人金额由界面算（向上取整到分）",
+      asks: ["368 的晚餐加 15% 小费，4 个人分"],
+      node: <TipCard title="这顿晚餐" bill={368} tipRate={0.15} people={4} />,
+    },
+    {
+      label: "价税分离",
+      note: "金额与税率来自你的原话 · 税额由界面按价税分离口径算",
+      asks: ["含税 1130，13% 的税率，税额多少？"],
+      node: <VatCard title="这张发票" amount={1130} rate={0.13} />,
+    },
+    {
+      label: "目标分数",
+      note: "目标与各项分数 / 权重来自你的原话 · 剩余部分要考多少由界面反推",
+      asks: ["期中 88 占 30%，目标 90，期末占 70% 要考多少？"],
+      node: <TargetCard title="高数" target={90} items={[{ name: "期中", score: 88, weight: 30 }]} remainingWeight={70} remainingName="期末" />,
+    },
+    {
+      label: "步数换算",
+      note: "步数来自你的原话或计步工具 · 距离与热量由界面按步幅推算",
+      asks: ["今天走了 8500 步，等于多少公里？"],
+      node: <StepsCard title="今天的步数" steps={8500} />,
+    },
+    {
+      label: "购买力换算",
+      note: "金额 / 通胀率 / 年限来自你的原话 · 等价金额由界面按年复利算",
+      asks: ["30 万按 3% 通胀放 10 年相当于多少？"],
+      node: <InflateCard title="婚礼预算" amount={300000} rate={0.03} years={10} />,
+    },
+    {
+      label: "时薪换算",
+      note: "月薪与工时来自你的原话 · 时薪由界面按 21.75 计薪天 ÷ 8 小时折算",
+      asks: ["月薪两万，时薪是多少？"],
+      node: <HourlyCard title="这份 offer" monthly={20000} />,
+    },
+    {
+      label: "加班费",
+      note: "月薪 / 时薪与加班时长来自你的原话 · 金额由界面按劳动法 1.5/2/3 倍算",
+      asks: ["月薪一万五，这个月平时加班 20 小时该给多少？"],
+      node: <OvertimeCard title="这个月的加班" monthly={15000} hours={20} kind="workday" />,
+    },
+    {
+      label: "涂料用量",
+      note: "房间尺寸来自你的原话 · 用量与桶数由界面按墙面面积算",
+      asks: ["客厅 5×4 米刷两遍漆要买多少？"],
+      node: <PaintCard title="客厅刷墙" lengthM={5} widthM={4} />,
+    },
+    {
+      label: "热量缺口",
+      note: "体重与目标来自你的原话 · 所需天数由界面按 7700 千卡/kg 折算",
+      asks: ["78 公斤减到 70，每天少 500 千卡要多久？"],
+      node: <DeficitCard title="减到 70 公斤" nowKg={78} goalKg={70} />,
     },
     {
       label: "图表",

@@ -68,6 +68,26 @@ export function stripQuotePrefix(text: string, quote: { who: string; at?: number
   return text.startsWith(prefix) ? text.slice(prefix.length) : text
 }
 
+/**
+ * 「重新生成」的锚点（纯函数，测试共用）：找某条助手回复**之前**最近的一条
+ * 可重跑的用户原话。只收有正文、带 `feedSeq` 的用户消息——旧消息没有 feed
+ * 游标，按 seq 重跑无从定位（与编辑重发的边界一致）。
+ */
+export function previousUserPrompt<T extends { id: string; kind: string }>(
+  messages: readonly T[],
+  botMsgId: string,
+): { id: string; text: string; feedSeq: number } | null {
+  const at = messages.findIndex((m) => m.id === botMsgId)
+  if (at <= 0) return null
+  for (let i = at - 1; i >= 0; i--) {
+    const m = messages[i] as T & { text?: string; feedSeq?: number }
+    if (m.kind === "user" && m.feedSeq !== undefined && (m.text ?? "").trim() !== "") {
+      return { id: m.id, text: m.text as string, feedSeq: m.feedSeq }
+    }
+  }
+  return null
+}
+
 /** 桌面断点：768pt（见 COMPAT C-9）。 */
 export const isWide = () => windowSize().width >= 768
 

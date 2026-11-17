@@ -81,6 +81,15 @@
 //   孕周    ```pregnancy {"lmp","title","note"}（孕周 / 预产期 / 阶段界面按本地日历算）
 //   身份证  ```idcard    {"id","title","note"}（校验位 / 出生 / 性别 / 省份界面推算，卡上号码打码）
 //   周数    ```weeknum   {"date","note"}（ISO 周数 / 年内第几天界面算）
+//   小费分摊 ```tip      {"bill","tipRate","people","currency","note"}（小费 / 总额 / 每人界面算）
+//   价税分离 ```vat      {"amount","rate","mode","currency","note"}（税额与不含税 / 含税界面算）
+//   目标分数 ```target   {"target","items":[{name,score,weight}],"remainingWeight","remainingName","max","note"}（所需分数界面反推）
+//   步数换算 ```steps    {"steps","heightCm","weightKg","note"}（距离 / 热量 / 楼层界面算）
+//   购买力   ```inflate  {"amount","rate","years","mode","currency","note"}（等价金额界面按年复利算）
+//   时薪换算 ```hourly   {"monthly","hoursPerDay","daysPerMonth","currency","note"}（时薪 / 日薪按 21.75 天 ÷ 8 小时界面算）
+//   加班费   ```overtime  {"monthly","hourly","hours","kind","currency","note"}（按劳动法 1.5/2/3 倍界面算）
+//   涂料用量 ```paint     {"lengthM","widthM","heightM","openingsM2","coveragePerL","coats","note"}（用量与桶数界面算）
+//   热量缺口 ```deficit   {"nowKg","goalKg","loseKg","dailyDeficit","note"}（所需天数按 7700 千卡/kg 界面算）
 //
 // 任一围栏不合法 → **整段回落正文**（宁可显示原文，也不显示一张错卡）。
 
@@ -169,6 +178,15 @@ import type {
   PregnancyCardView,
   IdcardCardView,
   WeeknumCardView,
+  TipCardView,
+  VatCardView,
+  TargetCardView,
+  StepsCardView,
+  InflateCardView,
+  HourlyCardView,
+  OvertimeCardView,
+  PaintCardView,
+  DeficitCardView,
   MermaidCardView,
 } from "./data"
 import type { MapMarkerData } from "../../components/src/kit/kit-map"
@@ -274,6 +292,15 @@ const LANGS = [
   "pregnancy",
   "idcard",
   "weeknum",
+  "tip",
+  "vat",
+  "target",
+  "steps",
+  "inflate",
+  "hourly",
+  "overtime",
+  "paint",
+  "deficit",
   "mermaid",
 ] as const
 const FENCE = new RegExp(String.raw`\`\`\`(${LANGS.join("|")})[ \t]*\r?\n([\s\S]*?)\`\`\``, "g")
@@ -934,6 +961,49 @@ const MAX_INSTALLMENT_FEE_RATE = 0.1
 const MIN_PREGNANCY_YMD = "1900-01-01"
 /** 身份证卡：18 位号码（17 数字 + 校验位）。 */
 const IDCARD_PATTERN = /^\d{17}[\dX]$/
+/** 小费分摊卡的参数域：账单、人数上限。 */
+const MAX_TIP_BILL = 1_000_000
+const MAX_TIP_PEOPLE = 30
+/** 价税分离卡的参数域：金额与税率（0..0.5）。 */
+const MAX_VAT_AMOUNT = 10_000_000
+const MAX_VAT_RATE = 0.5
+/** 目标分数卡的参数域：组成部分数、满分上限。 */
+const MAX_TARGET_ITEMS = 12
+const MAX_TARGET_MAX = 1000
+/** 步数换算卡的参数域：步数、身高、体重。 */
+const MAX_STEPS = 200_000
+const MIN_STEPS_HEIGHT_CM = 80
+const MAX_STEPS_HEIGHT_CM = 250
+const MIN_STEPS_WEIGHT_KG = 25
+const MAX_STEPS_WEIGHT_KG = 300
+/** 购买力卡的参数域：金额、通胀率（0..0.5）、年限。 */
+const MAX_INFLATE_AMOUNT = 1e12
+const MAX_INFLATE_RATE = 0.5
+const MAX_INFLATE_YEARS = 80
+/** 时薪换算卡的参数域：月薪、工时与计薪天。 */
+const MAX_HOURLY_MONTHLY = 1e7
+const MIN_HOURLY_HOURS = 4
+const MAX_HOURLY_HOURS = 16
+const MIN_HOURLY_DAYS = 1
+const MAX_HOURLY_DAYS = 31
+/** 加班费卡的参数域：时薪基数、加班小时。 */
+const MAX_OVERTIME_HOURLY = 10000
+const MAX_OVERTIME_HOURS = 1000
+/** 涂料用量卡的参数域：房间尺寸、涂布面积、遍数。 */
+const MIN_PAINT_SIDE_M = 0.5
+const MAX_PAINT_SIDE_M = 100
+const MIN_PAINT_HEIGHT_M = 1.5
+const MAX_PAINT_HEIGHT_M = 10
+const MAX_PAINT_OPENINGS = 500
+const MIN_PAINT_COVERAGE = 2
+const MAX_PAINT_COVERAGE = 40
+const MAX_PAINT_COATS = 4
+/** 热量缺口卡的参数域：体重、缺口。 */
+const MIN_WEIGHT_KG = 25
+const MAX_WEIGHT_KG = 300
+const MAX_LOSE_KG = 100
+const MIN_DEFICIT = 200
+const MAX_DEFICIT = 2000
 const MAX_UNITPRICE_QTY = 1_000_000
 /** 运动消耗卡的时长（分钟）与体重（kg）上限。 */
 const MAX_BURN_MINUTES = 1440
@@ -2447,6 +2517,192 @@ function parseWeeknum(v: unknown): WeeknumCardView | null {
   return { date, note }
 }
 
+/**
+ * 小费分摊卡：账单 / 小费率 / 人数来自用户原话；**小费额 / 总额 / 每人金额不进
+ * 围栏**——UI 按每人向上取整到分推算。tipRate 0..1 可省（不给小费），人数 1–30。
+ */
+function parseTip(v: unknown): TipCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  const currency = optText(v.currency, 4)
+  if (title === null || note === null || currency === null) return null
+  if (!isNum(v.bill) || v.bill <= 0 || v.bill > MAX_TIP_BILL) return null
+  if (v.tipRate !== undefined && (!isNum(v.tipRate) || v.tipRate < 0 || v.tipRate > 1)) return null
+  if (!isNum(v.people) || !Number.isInteger(v.people) || v.people <= 0 || v.people > MAX_TIP_PEOPLE) return null
+  return { title, bill: v.bill, tipRate: v.tipRate, people: v.people, currency, note }
+}
+
+/**
+ * 价税分离卡：金额 / 税率 / 方向来自用户原话；**税额与对方金额不进围栏**——UI 算。
+ * rate 是 0..0.5 的小数（0.13 = 13%）；mode 是 invent（含税价，缺省）或 ex（不含税价）。
+ */
+function parseVat(v: unknown): VatCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  const currency = optText(v.currency, 4)
+  if (title === null || note === null || currency === null) return null
+  if (!isNum(v.amount) || v.amount <= 0 || v.amount > MAX_VAT_AMOUNT) return null
+  if (!isNum(v.rate) || v.rate < 0 || v.rate > MAX_VAT_RATE) return null
+  if (v.mode !== undefined && v.mode !== "invent" && v.mode !== "ex") return null
+  return { title, amount: v.amount, rate: v.rate, mode: v.mode, currency, note }
+}
+
+/**
+ * 目标分数卡：目标 / 已得分数与权重 / 剩余权重来自用户原话；**剩余部分要考多少
+ * 不进围栏**——UI 按加权口径反推。已出分 1–12 项、每项 score 同目标口径且为
+ * 非负数、weight > 0；remainingWeight > 0；max 缺省 100。
+ */
+function parseTarget(v: unknown): TargetCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  const remainingName = optText(v.remainingName, 20)
+  if (title === null || note === null || remainingName === null) return null
+  if (!isNum(v.target) || !Number.isFinite(v.target) || v.target < 0) return null
+  if (!Array.isArray(v.items) || v.items.length === 0 || v.items.length > MAX_TARGET_ITEMS) return null
+  for (const item of v.items) {
+    if (!isObj(item)) return null
+    const name = optText(item.name, 20)
+    if (name === null) return null
+    if (!isNum(item.score) || !Number.isFinite(item.score) || item.score < 0) return null
+    if (!isNum(item.weight) || !(item.weight > 0)) return null
+  }
+  if (!isNum(v.remainingWeight) || !(v.remainingWeight > 0)) return null
+  if (v.max !== undefined && (!isNum(v.max) || v.max <= 0 || v.max > MAX_TARGET_MAX)) return null
+  const max = v.max ?? 100
+  if (v.target > max) return null
+  for (const item of v.items) {
+    if (item.score > max) return null
+  }
+  return {
+    title,
+    target: v.target,
+    items: v.items as TargetCardView["items"],
+    remainingWeight: v.remainingWeight,
+    remainingName: remainingName ?? undefined,
+    max: v.max,
+    note,
+  }
+}
+
+/**
+ * 步数换算卡：步数与可选的身高 / 体重来自用户原话或计步工具结果；**距离与热量
+ * 不进围栏**——UI 按步幅 × 0.414 与步行 MET 推算。未给的身高 / 体重 UI 按
+ * 170 cm / 60 kg 估算并在脚注明示。
+ */
+function parseSteps(v: unknown): StepsCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  if (title === null || note === null) return null
+  if (!isNum(v.steps) || !Number.isInteger(v.steps) || v.steps <= 0 || v.steps > MAX_STEPS) return null
+  if (v.heightCm !== undefined && (!isNum(v.heightCm) || v.heightCm < MIN_STEPS_HEIGHT_CM || v.heightCm > MAX_STEPS_HEIGHT_CM)) return null
+  if (v.weightKg !== undefined && (!isNum(v.weightKg) || v.weightKg < MIN_STEPS_WEIGHT_KG || v.weightKg > MAX_STEPS_WEIGHT_KG)) return null
+  return { title, steps: v.steps, heightCm: v.heightCm, weightKg: v.weightKg, note }
+}
+
+/**
+ * 购买力换算卡：金额 / 年通胀率 / 年限来自用户原话；**等价金额不进围栏**——
+ * UI 按年复利折算。rate 是 0..0.5 的小数（0.03 = 3%）、年限 1–80 整数、
+ * mode 是 later（今天的钱放 N 年后，缺省）或 earlier（N 年前的钱折回今天）。
+ */
+function parseInflate(v: unknown): InflateCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  const currency = optText(v.currency, 4)
+  if (title === null || note === null || currency === null) return null
+  if (!isNum(v.amount) || v.amount <= 0 || v.amount > MAX_INFLATE_AMOUNT) return null
+  if (!isNum(v.rate) || v.rate < 0 || v.rate > MAX_INFLATE_RATE) return null
+  if (!isNum(v.years) || !Number.isInteger(v.years) || v.years <= 0 || v.years > MAX_INFLATE_YEARS) return null
+  if (v.mode !== undefined && v.mode !== "later" && v.mode !== "earlier") return null
+  return { title, amount: v.amount, rate: v.rate, years: v.years, mode: v.mode, currency, note }
+}
+
+/**
+ * 时薪换算卡：月薪与可选工时 / 计薪天来自用户原话；**时薪与日薪不进围栏**——
+ * UI 按 21.75 计薪天 ÷ 8 小时的法定口径折算。工时 4–16、计薪天 1–31 可省。
+ */
+function parseHourly(v: unknown): HourlyCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  const currency = optText(v.currency, 4)
+  if (title === null || note === null || currency === null) return null
+  if (!isNum(v.monthly) || v.monthly <= 0 || v.monthly > MAX_HOURLY_MONTHLY) return null
+  if (v.hoursPerDay !== undefined && (!isNum(v.hoursPerDay) || v.hoursPerDay < MIN_HOURLY_HOURS || v.hoursPerDay > MAX_HOURLY_HOURS)) return null
+  if (v.daysPerMonth !== undefined && (!isNum(v.daysPerMonth) || v.daysPerMonth < MIN_HOURLY_DAYS || v.daysPerMonth > MAX_HOURLY_DAYS)) return null
+  return { title, monthly: v.monthly, hoursPerDay: v.hoursPerDay, daysPerMonth: v.daysPerMonth, currency, note }
+}
+
+/**
+ * 加班费卡：月薪或时薪 / 加班小时 / 类型来自用户原话；**加班费金额不进围栏**——
+ * UI 按《劳动法》44 条的 1.5 / 2 / 3 倍算。monthly 与 hourly 至少给一个
+ * （hourly 优先）；kind 是 workday（缺省）/ restday / holiday。
+ */
+function parseOvertime(v: unknown): OvertimeCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  const currency = optText(v.currency, 4)
+  if (title === null || note === null || currency === null) return null
+  if (v.monthly !== undefined && (!isNum(v.monthly) || v.monthly <= 0 || v.monthly > MAX_HOURLY_MONTHLY)) return null
+  if (v.hourly !== undefined && (!isNum(v.hourly) || v.hourly <= 0 || v.hourly > MAX_OVERTIME_HOURLY)) return null
+  if (v.monthly === undefined && v.hourly === undefined) return null
+  if (!isNum(v.hours) || v.hours <= 0 || v.hours > MAX_OVERTIME_HOURS) return null
+  if (v.kind !== undefined && v.kind !== "workday" && v.kind !== "restday" && v.kind !== "holiday") return null
+  return { title, monthly: v.monthly, hourly: v.hourly, hours: v.hours, kind: v.kind, currency, note }
+}
+
+/**
+ * 涂料用量卡：房间尺寸 / 门窗面积 / 涂布面积 / 遍数来自用户原话或工具结果；
+ * **用量与桶数不进围栏**——UI 按墙面 = 2(长+宽)×高 − 门窗、用量 = 面积 × 遍数 ÷
+ * 每升涂布面积算（缺省 12 m²/L、2 遍），桶数向上取整。
+ */
+function parsePaint(v: unknown): PaintCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  if (title === null || note === null) return null
+  if (!isNum(v.lengthM) || v.lengthM < MIN_PAINT_SIDE_M || v.lengthM > MAX_PAINT_SIDE_M) return null
+  if (!isNum(v.widthM) || v.widthM < MIN_PAINT_SIDE_M || v.widthM > MAX_PAINT_SIDE_M) return null
+  if (v.heightM !== undefined && (!isNum(v.heightM) || v.heightM < MIN_PAINT_HEIGHT_M || v.heightM > MAX_PAINT_HEIGHT_M)) return null
+  if (v.openingsM2 !== undefined && (!isNum(v.openingsM2) || v.openingsM2 < 0 || v.openingsM2 > MAX_PAINT_OPENINGS)) return null
+  if (v.coveragePerL !== undefined && (!isNum(v.coveragePerL) || v.coveragePerL < MIN_PAINT_COVERAGE || v.coveragePerL > MAX_PAINT_COVERAGE)) return null
+  if (v.coats !== undefined && (!isNum(v.coats) || !Number.isInteger(v.coats) || v.coats < 1 || v.coats > MAX_PAINT_COATS)) return null
+  return {
+    title,
+    lengthM: v.lengthM,
+    widthM: v.widthM,
+    heightM: v.heightM,
+    openingsM2: v.openingsM2,
+    coveragePerL: v.coveragePerL,
+    coats: v.coats,
+    note,
+  }
+}
+
+/**
+ * 热量缺口卡：当前体重 / 目标体重（或想减的斤数）/ 日均缺口来自用户原话；
+ * **所需天数不进围栏**——UI 按 1 kg 脂肪 ≈ 7700 千卡折算。goalKg 与 loseKg
+ * 至少给一个（都给按 goalKg）；缺口 200–2000 可省（缺省 500）。
+ */
+function parseDeficit(v: unknown): DeficitCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  if (title === null || note === null) return null
+  if (!isNum(v.nowKg) || v.nowKg < MIN_WEIGHT_KG || v.nowKg > MAX_WEIGHT_KG) return null
+  if (v.goalKg !== undefined && (!isNum(v.goalKg) || v.goalKg < MIN_WEIGHT_KG || v.goalKg > MAX_WEIGHT_KG)) return null
+  if (v.loseKg !== undefined && (!isNum(v.loseKg) || v.loseKg <= 0 || v.loseKg > MAX_LOSE_KG)) return null
+  if (v.goalKg === undefined && v.loseKg === undefined) return null
+  if (v.goalKg !== undefined && v.goalKg >= v.nowKg) return null
+  if (v.dailyDeficit !== undefined && (!isNum(v.dailyDeficit) || v.dailyDeficit < MIN_DEFICIT || v.dailyDeficit > MAX_DEFICIT)) return null
+  return { title, nowKg: v.nowKg, goalKg: v.goalKg, loseKg: v.loseKg, dailyDeficit: v.dailyDeficit, note }
+}
+
 function parseCardValue(lang: string, value: unknown): CardView | null {
   switch (lang) {
     case "map": {
@@ -2772,6 +3028,42 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     case "weeknum": {
       const data = parseWeeknum(value)
       return data ? { type: "weeknum", data } : null
+    }
+    case "tip": {
+      const data = parseTip(value)
+      return data ? { type: "tip", data } : null
+    }
+    case "vat": {
+      const data = parseVat(value)
+      return data ? { type: "vat", data } : null
+    }
+    case "target": {
+      const data = parseTarget(value)
+      return data ? { type: "target", data } : null
+    }
+    case "steps": {
+      const data = parseSteps(value)
+      return data ? { type: "steps", data } : null
+    }
+    case "inflate": {
+      const data = parseInflate(value)
+      return data ? { type: "inflate", data } : null
+    }
+    case "hourly": {
+      const data = parseHourly(value)
+      return data ? { type: "hourly", data } : null
+    }
+    case "overtime": {
+      const data = parseOvertime(value)
+      return data ? { type: "overtime", data } : null
+    }
+    case "paint": {
+      const data = parsePaint(value)
+      return data ? { type: "paint", data } : null
+    }
+    case "deficit": {
+      const data = parseDeficit(value)
+      return data ? { type: "deficit", data } : null
     }
     default:
       return null

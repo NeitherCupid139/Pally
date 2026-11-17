@@ -131,9 +131,21 @@ const NUM: TextStyle = {
 	fontVariant: ["tabular-nums"],
 };
 
+/** 千分位分组（同 kit-distance 的口径；QuickJS 没有 Intl，不赌 toLocaleString）。 */
+function group(intPart: string): string {
+	return intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+}
+
+/** 原数展示：整数带千分位，小数最多 2 位并去尾零（12300 → 12,300）。 */
+function amountText(n: number): string {
+	const r = Math.round(n * 100) / 100;
+	const [int, dec] = String(r).split(".");
+	return dec ? `${group(int)}.${dec}` : group(int);
+}
+
 export function NumCnCard(props: NumCnCardProps) {
 	const r = numcnReport(props.value, props.currency);
-	const yuanText = props.value.toLocaleString("zh-CN", { maximumFractionDigits: 2 });
+	const yuanText = amountText(props.value);
 	return (
 		<View
 			testID={props.testID ?? "numcn-card"}

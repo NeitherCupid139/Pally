@@ -46,6 +46,15 @@ import { installmentReport } from "../../components/src/kit/kit-installment"
 import { pregnancyReport } from "../../components/src/kit/kit-pregnancy"
 import { idCardReport } from "../../components/src/kit/kit-idcard"
 import { weeknumReport } from "../../components/src/kit/kit-weeknum"
+import { tipReport } from "../../components/src/kit/kit-tip"
+import { vatReport } from "../../components/src/kit/kit-vat"
+import { targetReport } from "../../components/src/kit/kit-target"
+import { stepsReport } from "../../components/src/kit/kit-steps"
+import { inflateReport } from "../../components/src/kit/kit-inflate"
+import { hourlyReport } from "../../components/src/kit/kit-hourly"
+import { overtimeReport } from "../../components/src/kit/kit-overtime"
+import { paintReport } from "../../components/src/kit/kit-paint"
+import { deficitReport } from "../../components/src/kit/kit-deficit"
 
 /** 金额显示：整数去尾巴、小数留 2 位、千分位。 */
 function money(n: number): string {
@@ -53,6 +62,12 @@ function money(n: number): string {
   const [int, dec] = fixed.split(".")
   const grouped = int.replace(/\B(?=(\d{3})+(?!\d))/g, ",")
   return dec ? `${grouped}.${dec}` : grouped
+}
+
+/** 金额显示（不千分位）：整数去尾巴、小数留 2 位 —— 转写文本用，与卡面同源。 */
+function moneyPlain(n: number): string {
+  const fixed = Number.isInteger(n) ? `${n}` : n.toFixed(2)
+  return fixed
 }
 
 const checkbox = (done?: boolean) => (done ? "[x]" : "[ ]")
@@ -686,6 +701,97 @@ export function cardToText(card: CardView): string {
         `${r.isoYear} 年第 ${r.week} 周（ISO） · 年内第 ${r.dayOfYear} 天 · Q${r.quarter}${r.leap ? " · 闰年" : ""}`,
       ].join("\n")
     }
+    case "tip": {
+      // 小费 / 总额 / 每人由界面算（同卡片口径）。
+      const r = tipReport(card.data.bill, card.data.tipRate, card.data.people)
+      if (!r) return `AA：账单 ${card.data.bill}`
+      const currency = card.data.currency ?? "¥"
+      const ratePart = card.data.tipRate !== undefined ? ` · ${card.data.tipRate * 100}% 小费` : ""
+      return [
+        `AA：账单 ${currency}${card.data.bill}${ratePart} · ${card.data.people} 人`,
+        `每人付 ${currency}${moneyPlain(r.perPerson)} · 含小费总额 ${currency}${moneyPlain(r.total)}${r.roundUp > 0 ? ` · 凑整多收 ${currency}${moneyPlain(r.roundUp)}` : ""}`,
+      ].join("\n")
+    }
+    case "vat": {
+      // 税额与不含税 / 含税价由界面算（同卡片口径）。
+      const r = vatReport(card.data.amount, card.data.rate, card.data.mode ?? "invent")
+      if (!r) return `价税分离：${card.data.amount}`
+      const currency = card.data.currency ?? "¥"
+      return [
+        `价税分离：${card.data.mode === "ex" ? "不含税价" : "含税价"} ${currency}${card.data.amount} · 税率 ${card.data.rate * 100}%`,
+        `税额 ${currency}${moneyPlain(r.tax)} · 不含税 ${currency}${moneyPlain(r.net)} · 含税 ${currency}${moneyPlain(r.gross)}`,
+      ].join("\n")
+    }
+    case "target": {
+      // 剩余部分所需分数由界面按加权口径反推（同卡片口径）。
+      const r = targetReport(card.data.target, card.data.items, card.data.remainingWeight, card.data.max)
+      const max = card.data.max ?? 100
+      const head = `目标分数：${card.data.title ?? "目标"} · 目标 ${card.data.target} / ${max}`
+      if (!r) return head
+      const earnedPart = card.data.items.map((item) => `${item.name} ${item.score}（占 ${item.weight}）`).join("、")
+      return [
+        head,
+        `${card.data.remainingName ?? "剩余"}要考 ${r.reachable ? r.needText : `${r.needText}（超出满分，还差 ${r.shortBy} 分）`} · 已得加权 ${r.earnedWeighted} · 保底 ${r.floor}`,
+        earnedPart ? `已出分：${earnedPart}` : "",
+      ].filter(Boolean).join("\n")
+    }
+    case "steps": {
+      // 距离与热量由界面按步幅推算（同卡片口径）。
+      const r = stepsReport(card.data.steps, card.data.heightCm, card.data.weightKg)
+      if (!r) return `步数：${card.data.steps} 步`
+      return [
+        `步数：${card.data.steps} 步 · 步幅约 ${r.strideM} 米`,
+        `约走 ${r.kmText} · 消耗 ${r.kcal} 千卡 · 折合爬楼 ${r.floors} 层`,
+      ].join("\n")
+    }
+    case "inflate": {
+      // 等价金额由界面按年复利折算（同卡片口径）。
+      const r = inflateReport(card.data.amount, card.data.rate, card.data.years, card.data.mode ?? "later")
+      if (!r) return `购买力：${card.data.amount}`
+      const currency = card.data.currency ?? "¥"
+      return [
+        `购买力：${currency}${card.data.amount} · 年通胀 ${card.data.rate * 100}% · ${card.data.years} 年`,
+        `${card.data.mode === "earlier" ? "折合今天" : `${card.data.years} 年后要花`} ${currency}${r.equivalentText}（同样东西要多付约 ${Math.round(r.ratio * 100)}%）`,
+      ].join("\n")
+    }
+    case "hourly": {
+      // 时薪与日薪由界面按 21.75 计薪天折算（同卡片口径）。
+      const r = hourlyReport(card.data.monthly, card.data.hoursPerDay, card.data.daysPerMonth)
+      if (!r) return `时薪：月薪 ${card.data.monthly}`
+      const currency = card.data.currency ?? "¥"
+      return [
+        `时薪：月薪 ${currency}${card.data.monthly} · ${r.daysPerMonth} 天 × ${r.hoursPerDay} 小时`,
+        `时薪约 ${currency}${r.hourlyText} · 日薪 ${currency}${r.dailyText} · 加班 1.5 倍 ${currency}${Math.round(r.hourly * 15) / 10}/时`,
+      ].join("\n")
+    }
+    case "overtime": {
+      // 加班费由界面按劳动法倍数算（同卡片口径）。
+      const r = overtimeReport({ monthly: card.data.monthly, hourly: card.data.hourly, hours: card.data.hours, kind: card.data.kind })
+      if (!r) return `加班费：${card.data.hours} 小时`
+      const currency = card.data.currency ?? "¥"
+      return [
+        `加班费：${r.kindLabel} ${card.data.hours} 小时 · 基数 ${currency}${moneyPlain(r.base)}/时`,
+        `按 ${r.multiplier} 倍算应得 ${currency}${moneyPlain(r.pay)}（${r.rates.map((t) => `${t.x}× ${currency}${moneyPlain(t.pay)}`).join(" · ")}）`,
+      ].join("\n")
+    }
+    case "paint": {
+      // 用量与桶数由界面按墙面面积算（同卡片口径）。
+      const r = paintReport(card.data.lengthM, card.data.widthM, card.data.heightM, card.data.openingsM2, card.data.coveragePerL, card.data.coats)
+      if (!r) return `涂料：${card.data.lengthM} × ${card.data.widthM} 米`
+      return [
+        `涂料：${card.data.lengthM} × ${card.data.widthM} × ${card.data.heightM ?? 2.8} 米 · 刷 ${card.data.coats ?? 2} 遍`,
+        `墙面约 ${r.wallArea} m² · 约需 ${r.litersText}（5L 装 ${r.buckets5L} 桶 / 18L 装 ${r.buckets18L} 桶）`,
+      ].join("\n")
+    }
+    case "deficit": {
+      // 所需天数由界面按 7700 千卡/kg 折算（同卡片口径）。
+      const r = deficitReport(card.data.nowKg, card.data.goalKg, card.data.loseKg, card.data.dailyDeficit)
+      if (!r) return `热量缺口：现在 ${card.data.nowKg} kg`
+      return [
+        `热量缺口：${card.data.goalKg !== undefined ? `${card.data.nowKg} → ${card.data.goalKg} kg` : `减 ${r.loseKg} kg`} · 每天 ${r.dailyDeficit} 千卡缺口`,
+        `大约要 ${r.daysText} · 总共亏 ${r.totalKcal} 千卡 · 每周约减 ${Math.round((r.dailyDeficit * 7) / 77) / 100} kg`,
+      ].join("\n")
+    }
   }
 }
 
@@ -701,14 +807,27 @@ export function weatherToText(view: WeatherView): string {
   ].filter((line) => line !== "").join("\n")
 }
 
+/** 消息 → 可检索文本的会话级缓存：Message 是不可变值（编辑 / 贴纸 / 状态更新
+ *  都换新对象），转写又是确定性纯函数，同一条消息的转写只需算一次。⌘K 每敲一个
+ *  字都会扫全部消息，不缓存会把 IRR 二分、NOAA 太阳时刻这类推算重复跑一遍。 */
+const SEARCH_TEXT_CACHE = new WeakMap<Message, string>()
+
 /**
  * 一条消息的可检索文本（纯函数）：文字气泡给原文，卡片 / ready 天气给各自的
  * 确定性转写（与悬停复制、导出对话同一份口径），其余消息（审批 / 提问 / 系统
  * 行 / loading 与 error 天气）给空串——它们不是可回找的内容。
  */
 export function messageSearchText(m: Message): string {
-  if (m.kind === "user" || m.kind === "bot") return m.text
-  if (m.kind === "card") return cardToText(m.card)
-  if (m.kind === "weather" && m.state === "ready" && m.data) return weatherToText(m.data)
-  return ""
+  const cached = SEARCH_TEXT_CACHE.get(m)
+  if (cached !== undefined) return cached
+  const text =
+    m.kind === "user" || m.kind === "bot"
+      ? m.text
+      : m.kind === "card"
+        ? cardToText(m.card)
+        : m.kind === "weather" && m.state === "ready" && m.data
+          ? weatherToText(m.data)
+          : ""
+  SEARCH_TEXT_CACHE.set(m, text)
+  return text
 }
