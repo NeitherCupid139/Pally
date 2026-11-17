@@ -61,6 +61,11 @@
 //   运动消耗 ```burn   {"activity","minutes","weightKg","note"}（消耗热量界面按内置 MET 表算）
 //   配速    ```pace     {"distanceKm","durationSec","note"}（配速与完赛预测界面算）
 //   日期间隔 ```datediff {"from","to","note"}（天数与工作日数界面算）
+//   油费    ```fuel     {"distanceKm","consumption","price","currency","note"}（油量与费用界面算）
+//   百分比  ```percent  {"part","whole","note"}（百分比与剩余界面算）
+//   进制    ```radix    {"value","base","note"}（各进制表示与位宽界面算）
+//   咖啡因  ```caffeine {"items":[{name,mg,at}],"bedtime","note"}（残留与分档界面按半衰期算）
+//   年龄    ```age      {"date","note"}（周岁 / 生肖 / 星座界面按本地日历算）
 //
 // 任一围栏不合法 → **整段回落正文**（宁可显示原文，也不显示一张错卡）。
 
@@ -129,6 +134,11 @@ import type {
   BurnCardView,
   PaceCardView,
   DatediffCardView,
+  FuelCardView,
+  PercentCardView,
+  RadixCardView,
+  CaffeineCardView,
+  AgeCardView,
   MermaidCardView,
 } from "./data"
 import type { MapMarkerData } from "../../components/src/kit/kit-map"
@@ -214,6 +224,11 @@ const LANGS = [
   "burn",
   "pace",
   "datediff",
+  "fuel",
+  "percent",
+  "radix",
+  "caffeine",
+  "age",
   "mermaid",
 ] as const
 const FENCE = new RegExp(String.raw`\`\`\`(${LANGS.join("|")})[ \t]*\r?\n([\s\S]*?)\`\`\``, "g")
@@ -818,6 +833,17 @@ const MAX_EPOCH_TS = 32_503_680_000
 const MAX_BASE64_TEXT = 4000
 /** 比价卡的金额与规格上限：挡住模型把分 / 厘当成了元。 */
 const MAX_UNITPRICE_AMOUNT = 1_000_000_000
+/** 油费卡的参数上限：距离 / 油耗 / 油价超出量级多半是模型写崩了单位。 */
+const MAX_FUEL_DISTANCE_KM = 10_000
+const MAX_FUEL_CONSUMPTION = 50
+const MAX_FUEL_PRICE = 100
+/** 百分比卡的数量上限（分母必须为正）。 */
+const MAX_PERCENT_AMOUNT = 1_000_000_000
+/** 咖啡因卡的上限：单次剂量与次数超出量级直接拒绝。 */
+const MAX_CAFFEINE_MG = 600
+const MAX_CAFFEINE_INTAKES = 6
+/** 年龄卡的出生日下限：再早多半是模型猜的，不是用户原话。 */
+const MIN_AGE_YMD = "1900-01-01"
 const MAX_UNITPRICE_QTY = 1_000_000
 /** 运动消耗卡的时长（分钟）与体重（kg）上限。 */
 const MAX_BURN_MINUTES = 1440
@@ -1947,6 +1973,100 @@ function parseDatediff(v: unknown): DatediffCardView | null {
   return { title, from, to, note }
 }
 
+/** 本地今天的 `YYYY-MM-DD`（年龄卡的「不晚于今天」用它，字符串比较即日历序）。 */
+function todayYmd(): string {
+  const d = new Date()
+  const pad = (n: number) => String(n).padStart(2, "0")
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+/**
+ * 油费卡：距离 / 油耗 / 油价来自用户原话；**油量与费用不进围栏**——UI 算。
+ * 距离 / 油耗 / 油价必须是正数且在量级上限内（同配速卡口径）。
+ */
+function parseFuel(v: unknown): FuelCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  const currency = optText(v.currency, 4)
+  if (title === null || note === null || currency === null) return null
+  if (!isNum(v.distanceKm) || v.distanceKm <= 0 || v.distanceKm > MAX_FUEL_DISTANCE_KM) return null
+  if (!isNum(v.consumption) || v.consumption <= 0 || v.consumption > MAX_FUEL_CONSUMPTION) return null
+  if (!isNum(v.price) || v.price <= 0 || v.price > MAX_FUEL_PRICE) return null
+  return { title, distanceKm: v.distanceKm, consumption: v.consumption, price: v.price, currency, note }
+}
+
+/**
+ * 百分比卡：两个数来自用户原话；**百分比与剩余不进围栏**——UI 算。
+ * part ≥ 0、whole > 0，两者都不超量级上限（part 可以大于 whole——完成 120% 合法）。
+ */
+function parsePercent(v: unknown): PercentCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  if (title === null || note === null) return null
+  if (!isNum(v.part) || v.part < 0 || v.part > MAX_PERCENT_AMOUNT) return null
+  if (!isNum(v.whole) || v.whole <= 0 || v.whole > MAX_PERCENT_AMOUNT) return null
+  return { title, part: v.part, whole: v.whole, note }
+}
+
+/**
+ * 进制卡：数值与原进制来自用户原话；**各进制表示与位宽不进围栏**——UI 算。
+ * 只收安全整数（超出的字符串数字直接拒绝），base 是 2–36 的整数，缺省 10。
+ */
+function parseRadix(v: unknown): RadixCardView | null {
+  if (!isObj(v)) return null
+  const note = optText(v.note, 120)
+  if (note === null) return null
+  if (!isNum(v.value) || !Number.isInteger(v.value) || Math.abs(v.value) > Number.MAX_SAFE_INTEGER) return null
+  if (v.base !== undefined) {
+    if (!isNum(v.base) || !Number.isInteger(v.base) || v.base < 2 || v.base > 36) return null
+  }
+  return { value: v.value, base: v.base, note }
+}
+
+/**
+ * 咖啡因卡：饮品 / 剂量 / 时间与就寝来自用户原话；**残留量与分档不进围栏**
+ * ——UI 按 5 小时半衰期推算。剂量必须是正数（≤ 600mg），时间与就寝都是
+ * 24 小时制 HH:MM；就寝可省（界面按 23:00）。
+ */
+function parseCaffeine(v: unknown): CaffeineCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  const bedtime = optText(v.bedtime, 5)
+  if (title === null || note === null || bedtime === null) return null
+  if (bedtime !== undefined && !HH_MM.test(bedtime)) return null
+  if (!Array.isArray(v.items) || v.items.length === 0 || v.items.length > MAX_CAFFEINE_INTAKES) return null
+  const items: { name: string; mg: number; at: string }[] = []
+  for (const item of v.items) {
+    if (!isObj(item)) return null
+    const name = reqText(item.name, 20)
+    if (!name) return null
+    if (!isNum(item.mg) || item.mg <= 0 || item.mg > MAX_CAFFEINE_MG) return null
+    const at = reqText(item.at, 5)
+    if (!at || !HH_MM.test(at)) return null
+    items.push({ name, mg: item.mg, at })
+  }
+  return { title, items, bedtime, note }
+}
+
+/**
+ * 年龄卡：出生日来自用户原话且必须是**已过去的**真实日历日（不晚于本地今天、
+ * 不早于 1900 年）；**周岁 / 生肖 / 星座不进围栏**——UI 按本地日历算。
+ */
+function parseAge(v: unknown): AgeCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  if (title === null || note === null) return null
+  const date = reqText(v.date, 10)
+  if (!date) return null
+  if (!YMD_DATE.test(date) || !isRealDate(date)) return null
+  if (date < MIN_AGE_YMD || date > todayYmd()) return null
+  return { date, title, note }
+}
+
 function parseCardValue(lang: string, value: unknown): CardView | null {
   switch (lang) {
     case "map": {
@@ -2192,6 +2312,26 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     case "datediff": {
       const data = parseDatediff(value)
       return data ? { type: "datediff", data } : null
+    }
+    case "fuel": {
+      const data = parseFuel(value)
+      return data ? { type: "fuel", data } : null
+    }
+    case "percent": {
+      const data = parsePercent(value)
+      return data ? { type: "percent", data } : null
+    }
+    case "radix": {
+      const data = parseRadix(value)
+      return data ? { type: "radix", data } : null
+    }
+    case "caffeine": {
+      const data = parseCaffeine(value)
+      return data ? { type: "caffeine", data } : null
+    }
+    case "age": {
+      const data = parseAge(value)
+      return data ? { type: "age", data } : null
     }
     default:
       return null

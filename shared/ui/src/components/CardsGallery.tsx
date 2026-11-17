@@ -49,6 +49,16 @@ import { TdeeCard } from "../../../components/src/kit/kit-tdee"
 import { ElementCard } from "../../../components/src/kit/kit-element"
 import { EpochCard } from "../../../components/src/kit/kit-epoch"
 import { AqiCard } from "../../../components/src/kit/kit-aqi"
+import { Base64Card } from "../../../components/src/kit/kit-base64"
+import { UnitPriceCard } from "../../../components/src/kit/kit-unitprice"
+import { BurnCard } from "../../../components/src/kit/kit-burn"
+import { PaceCard } from "../../../components/src/kit/kit-pace"
+import { DateDiffCard } from "../../../components/src/kit/kit-datediff"
+import { FuelCard } from "../../../components/src/kit/kit-fuel"
+import { PercentCard } from "../../../components/src/kit/kit-percent"
+import { RadixCard } from "../../../components/src/kit/kit-radix"
+import { CaffeineCard } from "../../../components/src/kit/kit-caffeine"
+import { AgeCard } from "../../../components/src/kit/kit-age"
 import { MapView } from "../../../components/src/kit/kit-map"
 import { MermaidDiagram } from "../../../components/src/kit/kit-diagram"
 import { StockCard, type StockPeriod } from "../../../components/src/kit/kit-stock"
@@ -977,6 +987,75 @@ export default function CardsPage(props: CardsGalleryProps) {
       note: "数值来自你的原话或数据源 · 分级与建议由界面按六档口径映射",
       asks: ["今天上海空气质量怎么样？AQI 72，PM2.5 38"],
       node: <AqiCard place="上海" aqi={72} pm25={38} pm10={62} o3={88} />,
+    },
+    {
+      label: "Base64",
+      note: "原文与方向来自你的原话 · 结果由界面本机编解码",
+      asks: ["把 server=prod 编成 Base64"],
+      node: <Base64Card text="server=prod" mode="encode" />,
+    },
+    {
+      label: "比价",
+      note: "价格与规格来自你的原话 · 单位价与最划算由界面折算",
+      asks: ["纯牛奶 12.8 元 500g，酸奶 25 元 1kg，哪个划算？"],
+      node: (
+        <UnitPriceCard
+          title="超市比价"
+          currency="¥"
+          items={[
+            { name: "纯牛奶", price: 12.8, qty: 500, unit: "g" },
+            { name: "酸奶", price: 25, qty: 1000, unit: "g" },
+          ]}
+        />
+      ),
+    },
+    {
+      label: "运动消耗",
+      note: "活动 / 时长 / 体重来自你的原话 · 热量由界面按内置 MET 表算",
+      asks: ["跑步 30 分钟消耗多少热量？我 65kg"],
+      node: <BurnCard activity="run" minutes={30} weightKg={65} />,
+    },
+    {
+      label: "配速",
+      note: "距离与用时来自你的原话 · 配速与完赛预测由界面算",
+      asks: ["我 5 公里跑了 25 分钟，配速多少？"],
+      node: <PaceCard distanceKm={5} durationSec={1500} />,
+    },
+    {
+      label: "日期间隔",
+      note: "两个日期来自你的原话 · 天数与工作日由界面算",
+      asks: ["今天到年底还有多少天？"],
+      node: <DateDiffCard title="距离年底" from="2026-11-17" to="2026-12-31" />,
+    },
+    {
+      label: "油费",
+      note: "距离 / 油耗 / 油价来自你的原话 · 油量与费用由界面折算",
+      asks: ["自驾 320 公里，油耗 7.5，油价 8 块 1，油费多少？"],
+      node: <FuelCard title="自驾去杭州" distanceKm={320} consumption={7.5} price={8.1} />,
+    },
+    {
+      label: "百分比",
+      note: "两个数来自你的原话 · 百分比与剩余由界面算",
+      asks: ["这个月花了 3200，预算 8000，占比多少？"],
+      node: <PercentCard title="本月支出占比" part={3200} whole={8000} />,
+    },
+    {
+      label: "进制",
+      note: "数值来自你的原话 · 各进制表示与位宽由界面算",
+      asks: ["255 的二进制和十六进制是多少？"],
+      node: <RadixCard value={255} base={10} />,
+    },
+    {
+      label: "咖啡因",
+      note: "剂量与时间来自你的原话 · 睡前残留由界面按半衰期估算",
+      asks: ["我下午 2 点半喝了杯美式，23 点半睡，睡前还剩多少咖啡因？"],
+      node: <CaffeineCard items={[{ name: "美式", mg: 150, at: "14:30" }]} bedtime="23:30" />,
+    },
+    {
+      label: "年龄 / 生肖",
+      note: "生日来自你的原话 · 周岁 / 生肖 / 星座由界面按本地日历算",
+      asks: ["1995 年 8 月 20 日出生，今年多大了？"],
+      node: <AgeCard title="生日" date="1995-08-20" />,
     },
     {
       label: "图表",

@@ -854,6 +854,71 @@ export interface DatediffCardView {
 	note?: string
 }
 
+/** 油费卡（```fuel 围栏；距离 / 油耗 / 油价来自用户原话，**油量与费用不进围栏**
+ *  ——UI 算，模型不写「大约 300 块」）。 */
+export interface FuelCardView {
+	/** 标题。 */
+	title?: string
+	/** 距离（km）。 */
+	distanceKm: number
+	/** 油耗（L/100km）。 */
+	consumption: number
+	/** 油价（元/L）。 */
+	price: number
+	/** 币种符号（缺省 ¥）。 */
+	currency?: string
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 百分比卡（```percent 围栏；两个数来自用户原话，**百分比与剩余不进围栏**
+ *  ——UI 算，模型不写「占 40%」）。 */
+export interface PercentCardView {
+	/** 标题。 */
+	title?: string
+	/** 占比数（分子，≥ 0）。 */
+	part: number
+	/** 总数（分母，> 0）。 */
+	whole: number
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 进制卡（```radix 围栏；数值与原进制来自用户原话，**各进制表示与位宽不进围栏**
+ *  ——UI 算，模型不写「0xFF」）。 */
+export interface RadixCardView {
+	/** 数值（安全整数）。 */
+	value: number
+	/** 原进制（2–36，缺省 10）。 */
+	base?: number
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 咖啡因卡（```caffeine 围栏；饮品 / 剂量 / 时间来自用户原话，**残留量与分档不进
+ *  围栏**——UI 按 5 小时半衰期推算，模型不写「还剩 80mg」）。 */
+export interface CaffeineCardView {
+	/** 标题。 */
+	title?: string
+	/** 摄入（1–6 次）。 */
+	items: { name: string; mg: number; at: string }[]
+	/** 就寝时间（HH:MM，缺省 23:00）。 */
+	bedtime?: string
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 年龄卡（```age 围栏；出生日来自用户原话且必须是已过去的真实日历日，
+ *  **周岁 / 生肖 / 星座不进围栏**——UI 按本地日历算，模型不写「30 岁」）。 */
+export interface AgeCardView {
+	/** 出生日期 `YYYY-MM-DD`（不晚于今天）。 */
+	date: string
+	/** 标题。 */
+	title?: string
+	/** 脚注备注。 */
+	note?: string
+}
+
 /** 任务结果里的富卡片（每种卡的数据都已校验，直接交给首方组件渲染）。 */
 export interface MermaidCardView {
 	/** Mermaid 源码（flowchart / sequenceDiagram / …）。 */
@@ -923,6 +988,11 @@ export type CardView =
   | { type: "burn"; data: BurnCardView }
   | { type: "pace"; data: PaceCardView }
   | { type: "datediff"; data: DatediffCardView }
+  | { type: "fuel"; data: FuelCardView }
+  | { type: "percent"; data: PercentCardView }
+  | { type: "radix"; data: RadixCardView }
+  | { type: "caffeine"; data: CaffeineCardView }
+  | { type: "age"; data: AgeCardView }
   | { type: "mermaid"; data: MermaidCardView }
 
 type MessageBody = {

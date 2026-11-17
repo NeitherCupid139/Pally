@@ -26,6 +26,11 @@ import { unitPriceRows } from "../../components/src/kit/kit-unitprice"
 import { burnReport } from "../../components/src/kit/kit-burn"
 import { paceReport } from "../../components/src/kit/kit-pace"
 import { dateDiffReport } from "../../components/src/kit/kit-datediff"
+import { fuelReport } from "../../components/src/kit/kit-fuel"
+import { percentReport } from "../../components/src/kit/kit-percent"
+import { radixRows, radixBitLength } from "../../components/src/kit/kit-radix"
+import { caffeineReport } from "../../components/src/kit/kit-caffeine"
+import { ageReport } from "../../components/src/kit/kit-age"
 
 /** 金额显示：整数去尾巴、小数留 2 位、千分位。 */
 function money(n: number): string {
@@ -463,6 +468,53 @@ export function cardToText(card: CardView): string {
         `日期间隔：${card.data.from} → ${card.data.to}`,
         `相隔 ${r.days} 天 · 工作日 ${r.workdays} 天 · 周末 ${r.weekendDays} 天 · 约合 ${r.weeks} 周`,
         `结束日是${r.toWeekdayText}`,
+      ].join("\n")
+    }
+    case "fuel": {
+      // 油量与费用由界面算（同卡片口径）。
+      const r = fuelReport(card.data.distanceKm, card.data.consumption, card.data.price)
+      if (!r) return `油费：${card.data.distanceKm} 公里`
+      return [
+        `油费：${card.data.distanceKm} 公里 · ${card.data.consumption} L/100km · ${card.data.price} 元/L`,
+        `约需 ${r.litersText} 升 · 油费 ${r.costText} 元 · 每公里 ${r.perKm.toFixed(2)} 元`,
+      ].join("\n")
+    }
+    case "percent": {
+      // 百分比与剩余由界面算（同卡片口径）。
+      const r = percentReport(card.data.part, card.data.whole)
+      if (!r) return `百分比：${card.data.part} / ${card.data.whole}`
+      return [
+        `百分比：${card.data.part} / ${card.data.whole} = ${r.pctText}`,
+        r.over ? `已超出 ${Math.abs(r.remaining)}` : `剩余 ${r.remaining}`,
+      ].join("\n")
+    }
+    case "radix": {
+      // 各进制表示与位宽由界面算（同卡片口径）。
+      const rows = radixRows(card.data.value, card.data.base)
+      const bits = radixBitLength(card.data.value)
+      if (!rows) return `进制：${card.data.value}`
+      return [
+        `进制：${card.data.value}${card.data.base !== undefined && card.data.base !== 10 ? ` (${card.data.base} 进制)` : ""}${bits ? ` · 位宽 ${bits} 位` : ""}`,
+        ...rows.map((row) => `${row.label}：${row.text}`),
+      ].join("\n")
+    }
+    case "caffeine": {
+      // 睡前残留由界面按半衰期算（同卡片口径）。
+      const r = caffeineReport(card.data.items, card.data.bedtime)
+      if (!r) return `咖啡因：${card.data.items.length} 杯`
+      return [
+        `咖啡因：全天 ${r.totalMg} mg · ${r.bedtime} 就寝时约剩 ${r.residualMg} mg（${r.bandText}）`,
+        ...card.data.items.map((item) => `- ${item.at} ${item.name} ${item.mg} mg`),
+      ].join("\n")
+    }
+    case "age": {
+      // 周岁 / 生肖 / 星座由界面按本地日历算（同卡片口径）。
+      const r = ageReport(card.data.date)
+      if (!r) return `年龄：${card.data.date}`
+      return [
+        `年龄：${card.data.date} · 周岁 ${r.years} 岁 ${r.months} 个月`,
+        `生肖${r.zodiac} · ${r.starSign} · 出生至今 ${r.totalDays} 天`,
+        r.isBirthdayToday ? "今天生日" : `下一个生日还有 ${r.nextBirthdayInDays} 天（${r.nextBirthdayWeekdayText}）`,
       ].join("\n")
     }
     case "mermaid":

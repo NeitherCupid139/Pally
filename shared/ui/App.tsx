@@ -64,7 +64,7 @@ import TasksPage, { cliTasks, deriveTasks, parseCliTaskTitle, type Task, type Ta
 import type { AppId, Bot, Look, Message, Prefs, Sticker } from "./src/data"
 import { DEFAULT_PREFS, INITIAL_CONNECTIONS, MAX_PINS, normalizeLook } from "./src/data"
 import { createGroup, groupState, refreshGroups, sendGroupMessage } from "./src/groups"
-import { clock, uid, useIsDesktop } from "./src/lib"
+import { clock, quotePrefix, uid, useIsDesktop } from "./src/lib"
 import { planCardReply } from "./src/card-directive"
 import { parseStickerReply } from "./src/sticker-directive"
 import type { ChatStreamFrame, ChatStreamReceipt } from "./src/a2ui/protocol"
@@ -444,6 +444,21 @@ export function App(): JSX.Element {
       editingMessageId.set(null)
       composerDraft.set({ text, nonce: Date.now() })
     },
+    // 引用消息：输入框挂上引用条，发送时把被引内容折成引用头随正文发出。
+    // 引用与编辑互斥——挂引用就退出编辑态（同 compose 的理由）。
+    quote: (msgId) => {
+      const owner = bots().find((b) => b.messages.some((m) => m.id === msgId))
+      const target = owner?.messages.find((m) => m.id === msgId)
+      // 只收文字气泡（user / bot）；卡片与系统行没有可引的正文。
+      if (!owner || !target || (target.kind !== "user" && target.kind !== "bot")) return
+      editingMessageId.set(null)
+      quoting.set({
+        botId: owner.id,
+        who: target.kind === "user" ? "我" : owner.name,
+        at: target.sentAt,
+        text: target.text,
+      })
+    },
     // 失败任务重试：按原 prompt 给该助理重发一次（走同一条发送 → 建任务链路）。
     retry: (botId, text) => sendTo(botId, text),
     // 贴贴纸：按消息 id 全局找一次（消息只属于一个 bot），改完随 bots 持久化。
@@ -574,11 +589,20 @@ export function App(): JSX.Element {
   const composerDraft = signal<{ text: string; nonce: number } | null>(null)
   /** 正在编辑的用户消息 id：发送时原地更新该条并重跑回合，不再追加重复消息。 */
   const editingMessageId = signal<string | null>(null)
+  /** 当前引用：被引消息的内容与它所属的会话（发送时只对同会话生效）。 */
+  const quoting = signal<{ botId: string; who: string; at?: number; text: string } | null>(null)
   // 切换助理即退出编辑态：编辑的是原助理的消息，换人后继续编辑容易发错对象。
+  // 引用同理（引用头属于被引的那条会话）。
   effect(() => {
     void activeId()
     editingMessageId.set(null)
+    quoting.set(null)
   })
+  /** 本会话的引用（别的会话挂着的引用不在输入框上显示）。 */
+  const activeQuote = () => {
+    const q = quoting()
+    return q && q.botId === activeId() ? q : null
+  }
 
   /** 发送即直发：任务在跑时新内容由 CLI 评估——直接并入当前任务还是等完成
    *  再做（2026-11-15 人工指示，UI 不再有队列 / 引导模式）。queuedMessages
@@ -626,7 +650,11 @@ export function App(): JSX.Element {
       editAndResend(editingId, text)
       return
     }
-    sendTo(activeId(), text)
+    // 引用头随正文一起发（拼成 markdown blockquote，CLI 与助理都能看到出处）；
+    // 发送即消费——不管成功失败都不再挂着。
+    const q = activeQuote()
+    quoting.set(null)
+    sendTo(activeId(), q ? `${quotePrefix(q.who, q.at, q.text)}\n\n${text}` : text)
   }
 
   /** 编辑重发：被编辑的消息原地更新为新正文（其后本地消息一并收起，重答从
@@ -1605,6 +1633,8 @@ export function App(): JSX.Element {
           draft={composerDraft}
           editing={() => !!editingMessageId()}
           onCancelEdit={() => editingMessageId.set(null)}
+          quote={activeQuote}
+          onCancelQuote={() => quoting.set(null)}
         />
       </If>
 

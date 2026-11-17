@@ -3,6 +3,30 @@ export type MessageSide = "user" | "bot"
 export const MESSAGE_COMPACT_WIDTH = 480
 export const MESSAGE_BUBBLE_MAX_WIDTH = 620
 
+/**
+ * 消息流的日期分隔线文案（纯函数）：按本地日历日分组，今天 / 昨天 / 更早给
+ * 「M月D日 周X」，跨年再带年份。UI 在渲染时算，模型与存储都不写。
+ */
+export function dayDividerLabel(at: number, now: number): string {
+  const d = new Date(at)
+  const n = new Date(now)
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
+  const diffDays = Math.round((day(n) - day(d)) / 86400000)
+  const weekday = "周" + "一二三四五六日"[((d.getDay() + 6) % 7)]
+  const md = `${d.getMonth() + 1}月${d.getDate()}日`
+  if (diffDays === 0) return "今天"
+  if (diffDays === 1) return "昨天"
+  const withYear = d.getFullYear() !== n.getFullYear() ? `${d.getFullYear()}年` : ""
+  return `${withYear}${md} ${weekday}`
+}
+
+/** 两个时间戳是否落在同一个本地日历日（日期分隔线只在不同日之间插一行）。 */
+export function sameLocalDay(a: number, b: number): boolean {
+  const x = new Date(a)
+  const y = new Date(b)
+  return x.getFullYear() === y.getFullYear() && x.getMonth() === y.getMonth() && x.getDate() === y.getDate()
+}
+
 export function messageRowLayout(side: MessageSide, viewportWidth: number) {
   const user = side === "user"
   const compact = viewportWidth < MESSAGE_COMPACT_WIDTH

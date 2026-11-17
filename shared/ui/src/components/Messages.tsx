@@ -86,6 +86,11 @@ import { UnitPriceCard } from "../../../components/src/kit/kit-unitprice"
 import { BurnCard } from "../../../components/src/kit/kit-burn"
 import { PaceCard } from "../../../components/src/kit/kit-pace"
 import { DateDiffCard } from "../../../components/src/kit/kit-datediff"
+import { FuelCard } from "../../../components/src/kit/kit-fuel"
+import { PercentCard } from "../../../components/src/kit/kit-percent"
+import { RadixCard } from "../../../components/src/kit/kit-radix"
+import { CaffeineCard } from "../../../components/src/kit/kit-caffeine"
+import { AgeCard } from "../../../components/src/kit/kit-age"
 import { cardToText, weatherToText } from "../card-text"
 import { Icons } from "../../../components/src/Icons"
 import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK, enterMotion, loopValue } from "../../../components/src/kit/motion"
@@ -104,6 +109,8 @@ export interface Actions {
   stick: (msgId: string, emoji: string | null, by?: "me" | "bot") => void
   /** 卡片追问回填：把预设文案放进输入框（不自动发送）；任务详情页没有 Composer，缺省不渲染追问 chips。 */
   compose?: (text: string) => void
+  /** 引用消息：输入框挂上引用头，随下一条消息发给助理（缺省不给入口）。 */
+  quote?: (msgId: string) => void
 }
 
 // ---------- 消息行内的操作工具区与气泡下方时间 ----------
@@ -1116,6 +1123,36 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
           <DateDiffCard title={c.data.title} from={c.data.from} to={c.data.to} note={c.data.note} />
         </View>
       )
+    case "fuel":
+      return (
+        <View style={shell}>
+          <FuelCard title={c.data.title} distanceKm={c.data.distanceKm} consumption={c.data.consumption} price={c.data.price} currency={c.data.currency} note={c.data.note} />
+        </View>
+      )
+    case "percent":
+      return (
+        <View style={shell}>
+          <PercentCard title={c.data.title} part={c.data.part} whole={c.data.whole} note={c.data.note} />
+        </View>
+      )
+    case "radix":
+      return (
+        <View style={shell}>
+          <RadixCard value={c.data.value} base={c.data.base} note={c.data.note} />
+        </View>
+      )
+    case "caffeine":
+      return (
+        <View style={shell}>
+          <CaffeineCard title={c.data.title} items={c.data.items} bedtime={c.data.bedtime} note={c.data.note} />
+        </View>
+      )
+    case "age":
+      return (
+        <View style={shell}>
+          <AgeCard date={c.data.date} title={c.data.title} note={c.data.note} />
+        </View>
+      )
     case "mail":
       // 占满一列（宽到 620 时卡片自己切列表 + 阅读双栏），不用套卡片的紧凑外壳。
       return (
@@ -1210,6 +1247,11 @@ const FOLLOW_UPS: Partial<Record<string, string[]>> = {
   burn: ["慢跑 40 分钟呢？", "一周练三次能消耗多少？"],
   pace: ["换成半马的成绩预测", "这个配速能跑进 10 公里吗？"],
   datediff: ["到那天是星期几？", "换个结束日期再算"],
+  fuel: ["加满一箱能跑多远？", "换成高速油耗再算"],
+  percent: ["超出的部分怎么省回来？", "再帮我算一个占比"],
+  radix: ["换成八进制看看", "这个数的位宽是多少？"],
+  caffeine: ["下午还能再喝一杯吗？", "换成 24 点睡再算"],
+  age: ["属什么的来着？", "下个生日是星期几？"],
   mermaid: ["改成时序图", "把这段图存成文件"],
 }
 
@@ -1418,6 +1460,20 @@ function UserView(props: {
                     />
                   ),
                 },
+                {
+                  id: "quote",
+                  label: "引用",
+                  node: (close) => (
+                    <ActionFanButton
+                      label="引用"
+                      icon="reply"
+                      onPress={() => {
+                        props.a.quote?.(props.m().id)
+                        setTimeout(close, 200)
+                      }}
+                    />
+                  ),
+                },
               ]}
             >
             {props.m().text && (
@@ -1589,6 +1645,20 @@ function BotView(props: {
                 label: "复制",
                 node: (close, setPinned) => (
                   <FanCopy text={() => props.m().text} close={close} setPinned={setPinned} />
+                ),
+              },
+              {
+                id: "quote",
+                label: "引用",
+                node: (close) => (
+                  <ActionFanButton
+                    label="引用"
+                    icon="reply"
+                    onPress={() => {
+                      props.a.quote?.(props.m().id)
+                      setTimeout(close, 200)
+                    }}
+                  />
                 ),
               },
             ]}

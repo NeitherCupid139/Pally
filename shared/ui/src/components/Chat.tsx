@@ -34,6 +34,7 @@ import {
 } from "../bridge"
 import { parseCliTaskTitle } from "./Tasks"
 import { toolMeta } from "./trace-rows"
+import { dayDividerLabel, sameLocalDay } from "../message-layout"
 import { STATUS, fontScale } from "../theme"
 import { FOCUS_RING, MOTION_FEEDBACK, loopValue } from "../../../components/src/kit/motion"
 import { Icons } from "../../../components/src/Icons"
@@ -191,6 +192,10 @@ function Composer(props: {
   editing?: () => boolean
   /** 取消编辑（✕）：只退编辑态，输入框文字保留。 */
   onCancelEdit?: () => void
+  /** 「引用消息」的头（App 持有）：非空时输入框上方挂引用条，发送时随正文发给助理。 */
+  quote?: () => { who: string; at?: number; text: string } | null
+  /** 取消引用（✕）。 */
+  onCancelQuote?: () => void
   /** 任务在跑且输入框为空时，发送键变成停止（不再单独占一行）。 */
   runningTask?: () => RunningTask | null
   onStopTask?: (taskId: string) => void
@@ -273,6 +278,13 @@ function Composer(props: {
     { when: "always" },
   )
 
+  /** 引用摘要（提示条用）：超 60 字截断。只在 JSX 表达式里调用。 */
+  const quoteExcerpt = () => {
+    const q = props.quote?.()
+    if (!q) return ""
+    return q.text.length > 60 ? `${q.text.slice(0, 60)}…` : q.text
+  }
+
   return (
     /* 输入框上方的提示栈：与掉线提示同一套 Kit Alert，一律在卡片**外面**
        （2026-11-15 人工指示：提示不挤在输入框里）。 */
@@ -287,6 +299,18 @@ function Composer(props: {
           width="100%"
           closable
           onClose={() => props.onCancelEdit?.()}
+        />
+      </If>
+      {/* 引用态提示：被引消息折成引用头，随下一条消息发给助理；行尾 ✕ 取消引用。 */}
+      <If when={!!props.quote?.()}>
+        <Alert
+          status="accent"
+          indicator="reply"
+          title={`引用 ${props.quote?.()?.who ?? ""} 的消息`}
+          description={quoteExcerpt()}
+          width="100%"
+          closable
+          onClose={() => props.onCancelQuote?.()}
         />
       </If>
       {/* 一次性提示（语音转写未接入等真实状态）。 */}
@@ -442,6 +466,32 @@ function Composer(props: {
   )
 }
 
+/** 消息流的日期分隔行：今天 / 昨天 / M月D日（样式同系统消息胶囊，居中、不抢视觉）。 */
+function DayDivider(props: { label: () => string }) {
+  return (
+    <View style={{ width: "100%", paddingVertical: 6, alignItems: "center" }}>
+      <View
+        style={{
+          borderRadius: 999,
+          backgroundColor: "rgba(0,0,0,0.04)",
+          paddingHorizontal: 12,
+          paddingVertical: 4,
+        }}
+      >
+        <Text
+          style={{
+            fontSize: 12 * fontScale(),
+            lineHeight: 17 * fontScale(),
+            color: "rgba(0,0,0,0.45)",
+          }}
+        >
+          {props.label()}
+        </Text>
+      </View>
+    </View>
+  )
+}
+
 export default function Chat(props: {
   /** 数据一律走访问器：值传进来就冻在挂载那一刻（COMPAT C-28）。 */
   bot: () => Bot
@@ -477,6 +527,10 @@ export default function Chat(props: {
   editing?: () => boolean
   /** 取消编辑（输入框文字保留，下次发送走普通新消息）。 */
   onCancelEdit?: () => void
+  /** 当前引用（App 决定发送时如何拼接，Composer 只负责展示与取消）。 */
+  quote?: () => { who: string; at?: number; text: string } | null
+  /** 取消引用。 */
+  onCancelQuote?: () => void
 }) {
   const scroller = signal<{ scrollToEnd: (o?: { animated?: boolean }) => void } | null>(null)
   /** 底栏浮层（40pt 渐变 + 白区）实测高度：消息流底部按它留白，滚到底时最后一条正好停在渐变上沿。 */
@@ -516,6 +570,26 @@ export default function Chat(props: {
   }
   const hasMore = () => bot().messages.length > windowLimit()
   const remainingCount = () => Math.max(0, bot().messages.length - windowLimit())
+
+  /** 消息流渲染行：消息之间按本地日历日插一行日期分隔（今天 / 昨天 / M月D日）。
+   *  computed 缓存——只在可见消息 / 交接消息变化时重算，不随每次渲染重建。 */
+  type StreamRow =
+    | { kind: "msg"; m: Message }
+    | { kind: "day"; key: string; label: string }
+  const streamRows = computed<StreamRow[]>(() => {
+    const rows: StreamRow[] = []
+    let prev: number | null = null
+    for (const m of visibleMessages()) {
+      const at = m.sentAt
+      // 没有时间戳的旧行不插分隔线，避免落到 1970。
+      if (at !== undefined && (prev === null || !sameLocalDay(prev, at))) {
+        rows.push({ kind: "day", key: `day:${at}`, label: dayDividerLabel(at, Date.now()) })
+        prev = at
+      }
+      rows.push({ kind: "msg", m })
+    }
+    return rows
+  })
 
   // 新消息、打字状态或底栏高度变化时滚到底（用 `ref.scrollToEnd()`）。
   effect(() => {
@@ -1020,8 +1094,14 @@ export default function Chat(props: {
             body="打个招呼，或从右侧「卡片」面板挑一个问题试试。"
           />
         </If>
-        <Each of={visibleMessages()} key={(m) => m.id}>
-          {(m) => <MessageView m={m} bot={bot()} a={props.actions} />}
+        <Each of={streamRows()} key={(r) => (r.kind === "msg" ? r.m.id : r.key)}>
+          {(r) =>
+            r().kind === "msg" ? (
+              <MessageView m={() => (r() as { m: Message }).m} bot={bot()} a={props.actions} />
+            ) : (
+              <DayDivider label={() => (r() as { label: string }).label} />
+            )
+          }
         </Each>
         {/* 助理正在处理：灰底三点气泡 + 当前动作文字。掉线后帧不会再来了，
             与状态行同一口径不冒充「在干活」。 */}
@@ -1092,6 +1172,8 @@ export default function Chat(props: {
               draft={props.draft}
               editing={props.editing}
               onCancelEdit={props.onCancelEdit}
+              quote={props.quote}
+              onCancelQuote={props.onCancelQuote}
               runningTask={props.runningTask}
               onStopTask={props.onStopTask}
             />

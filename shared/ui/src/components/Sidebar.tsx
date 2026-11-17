@@ -266,6 +266,16 @@ export function preview(m?: Message): string {
           return `配速：${c.data.distanceKm} 公里`
         case "datediff":
           return `日期间隔：${c.data.from} → ${c.data.to}`
+        case "fuel":
+          return `油费：${c.data.distanceKm} 公里`
+        case "percent":
+          return `百分比：${c.data.title ?? `${c.data.part} / ${c.data.whole}`}`
+        case "radix":
+          return `进制：${c.data.value}`
+        case "caffeine":
+          return `咖啡因：${c.data.items.length} 杯`
+        case "age":
+          return `年龄：${c.data.date}`
         case "mermaid":
           return `图表：${c.data.code.split(/\r?\n/, 1)[0]?.trim() ?? ""}`
       }

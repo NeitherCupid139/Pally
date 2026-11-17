@@ -922,6 +922,11 @@ const CARD_FENCE_LANGS: &[&str] = &[
     "burn",
     "pace",
     "datediff",
+    "fuel",
+    "percent",
+    "radix",
+    "caffeine",
+    "age",
     "mermaid",
 ];
 

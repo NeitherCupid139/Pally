@@ -50,8 +50,14 @@ import { unitPriceRows } from "../../components/src/kit/kit-unitprice"
 import { burnReport } from "../../components/src/kit/kit-burn"
 import { paceReport } from "../../components/src/kit/kit-pace"
 import { dateDiffReport } from "../../components/src/kit/kit-datediff"
+import { fuelReport } from "../../components/src/kit/kit-fuel"
+import { percentReport } from "../../components/src/kit/kit-percent"
+import { radixBitLength, radixRows } from "../../components/src/kit/kit-radix"
+import { caffeineReport } from "../../components/src/kit/kit-caffeine"
+import { ageReport } from "../../components/src/kit/kit-age"
 import { summarizeUsageDaily } from "../src/components/Sidebar"
-import { messageRowLayout } from "../src/message-layout"
+import { dayDividerLabel, messageRowLayout, sameLocalDay } from "../src/message-layout"
+import { quotePrefix, QUOTE_MAX_LINES, QUOTE_MAX_LINE_CHARS } from "../src/lib"
 
 const ENTRY = new URL("../App.tsx", import.meta.url).pathname
 /** 卡片一览页的独立入口（挂载与问一问回显见 cards-entry.tsx）。 */
@@ -2072,6 +2078,196 @@ test("Base64 / 比价 / 运动消耗 / 配速 / 日期间隔 围栏解析与确�
     .toBe("配速：5 公里 · 用时 25'00\"\n每公里 5'00\" · 平均 12 km/h\n- 预测 10 公里：52'07\"\n- 预测 半程马拉松：1:55:00")
   expect(cardToText({ type: "datediff", data: DIFF_VIEW }))
     .toBe("日期间隔：2026-11-17 → 2026-12-31\n相隔 44 天 · 工作日 32 天 · 周末 12 天 · 约合 6 周\n结束日是周四")
+})
+
+test("油费 / 百分比 / 进制 / 咖啡因 / 年龄 围栏解析与确定性派生", () => {
+  const FUEL_VIEW = { title: "自驾去杭州", distanceKm: 320, consumption: 7.5, price: 8.1 }
+  const PERCENT_VIEW = { title: "本月支出占比", part: 3200, whole: 8000 }
+  const RADIX_VIEW = { value: 255, base: 10 }
+  const CAFFEINE_VIEW = { items: [{ name: "美式", mg: 150, at: "14:30" }], bedtime: "23:30" }
+  const AGE_VIEW = { date: "1995-08-20" }
+
+  const ok = parseCardReply(
+    "如下。\n```fuel\n" +
+      JSON.stringify(FUEL_VIEW) +
+      "\n```\n```percent\n" +
+      JSON.stringify(PERCENT_VIEW) +
+      "\n```\n```radix\n" +
+      JSON.stringify(RADIX_VIEW) +
+      "\n```\n```caffeine\n" +
+      JSON.stringify(CAFFEINE_VIEW) +
+      "\n```\n```age\n" +
+      JSON.stringify(AGE_VIEW) +
+      "\n```",
+  )
+  expect(ok.text).toBe("如下。")
+  expect(ok.cards.length).toBe(5)
+
+  const fuel = ok.cards[0] as { card: { type: string; data: { consumption: number } } }
+  expect(fuel.card.type).toBe("fuel")
+  expect(fuel.card.data.consumption).toBe(7.5)
+
+  const percent = ok.cards[1] as { card: { type: string; data: { whole: number } } }
+  expect(percent.card.type).toBe("percent")
+  expect(percent.card.data.whole).toBe(8000)
+
+  const radix = ok.cards[2] as { card: { type: string; data: { base: number } } }
+  expect(radix.card.type).toBe("radix")
+  expect(radix.card.data.base).toBe(10)
+
+  const caffeine = ok.cards[3] as { card: { type: string; data: { items: unknown[] } } }
+  expect(caffeine.card.type).toBe("caffeine")
+  expect((caffeine.card.data.items as unknown[]).length).toBe(1)
+
+  const age = ok.cards[4] as { card: { type: string; data: { date: string } } }
+  expect(age.card.type).toBe("age")
+  expect(age.card.data.date).toBe("1995-08-20")
+
+  // 非法形态 → 整段回落正文：
+  // 油费 距离 / 油耗 / 油价越界或非正 /
+  // 百分比 part 为负、whole 非正、越界 /
+  // 进制 非整数、超安全整数、base 出 2–36 /
+  // 咖啡因 空列表、剂量非正或超 600、时刻格式错、就寝格式错、条目超 6 /
+  // 年龄 日期格式错、日期不存在、未来日期、早于 1900。
+  const future = new Date()
+  future.setDate(future.getDate() + 3)
+  const pad = (n: number) => String(n).padStart(2, "0")
+  const futureYmd = `${future.getFullYear()}-${pad(future.getMonth() + 1)}-${pad(future.getDate())}`
+  for (const [lang, bad] of [
+    ["fuel", { ...FUEL_VIEW, distanceKm: 0 }],
+    ["fuel", { ...FUEL_VIEW, consumption: 0 }],
+    ["fuel", { ...FUEL_VIEW, price: -1 }],
+    ["fuel", { ...FUEL_VIEW, distanceKm: 20000 }],
+    ["percent", { ...PERCENT_VIEW, part: -1 }],
+    ["percent", { ...PERCENT_VIEW, whole: 0 }],
+    ["percent", { ...PERCENT_VIEW, whole: 2_000_000_000 }],
+    ["radix", { ...RADIX_VIEW, value: 1.5 }],
+    ["radix", { ...RADIX_VIEW, value: "255" }],
+    ["radix", { ...RADIX_VIEW, base: 37 }],
+    ["radix", { ...RADIX_VIEW, base: 1 }],
+    ["caffeine", { ...CAFFEINE_VIEW, items: [] }],
+    ["caffeine", { ...CAFFEINE_VIEW, items: [{ name: "美式", mg: 0, at: "14:30" }] }],
+    ["caffeine", { ...CAFFEINE_VIEW, items: [{ name: "美式", mg: 900, at: "14:30" }] }],
+    ["caffeine", { ...CAFFEINE_VIEW, items: [{ name: "美式", mg: 150, at: "14点半" }] }],
+    ["caffeine", { ...CAFFEINE_VIEW, bedtime: "24:00" }],
+    ["age", { ...AGE_VIEW, date: "1995-13-01" }],
+    ["age", { ...AGE_VIEW, date: "1995-02-29" }],
+    ["age", { ...AGE_VIEW, date: futureYmd }],
+    ["age", { ...AGE_VIEW, date: "1899-12-31" }],
+  ] as const) {
+    const rawBad = "```" + lang + "\n" + JSON.stringify(bad) + "\n```"
+    expect(parseCardReply(rawBad)).toEqual({ text: rawBad, cards: [] })
+  }
+
+  // 可选字段宽松：油费无标题无币种、百分比无标题、进制无 base（缺省 10）、
+  // 咖啡因无标题无就寝（界面按 23:00）、年龄无标题。
+  const sparse = parseCardReply(
+    "```fuel\n" +
+      JSON.stringify({ distanceKm: 320, consumption: 7.5, price: 8.1 }) +
+      "\n```\n```percent\n" +
+      JSON.stringify({ part: 3200, whole: 8000 }) +
+      "\n```\n```radix\n" +
+      JSON.stringify({ value: 255 }) +
+      "\n```\n```caffeine\n" +
+      JSON.stringify({ items: CAFFEINE_VIEW.items }) +
+      "\n```\n```age\n" +
+      JSON.stringify({ date: "1995-08-20" }) +
+      "\n```",
+  )
+  expect(sparse.cards.length).toBe(5)
+
+  // 派生：油量按里程折算；百分比 1 位小数、超出为负；各进制表示互逆；
+  // 咖啡因按 5 小时半衰期衰减、就寝早于摄入按次日回绕；年龄周岁 + 生肖星座。
+  const fr = fuelReport(320, 7.5, 8.1)
+  expect(fr!.litersText).toBe("24")
+  expect(fr!.costText).toBe("194.40")
+  expect(fr!.perKm.toFixed(2)).toBe("0.61")
+  expect(fr!.per100.toFixed(2)).toBe("60.75")
+  expect(fuelReport(0, 7.5, 8.1)).toBe(null)
+
+  const pr = percentReport(3200, 8000)
+  expect(pr!.pctText).toBe("40%")
+  expect(pr!.remaining).toBe(4800)
+  expect(pr!.over).toBe(false)
+  const prOver = percentReport(120, 100)
+  expect(prOver!.pctText).toBe("120%")
+  expect(prOver!.over).toBe(true)
+  expect(percentReport(-1, 100)).toBe(null)
+
+  const rr = radixRows(255)
+  expect(rr!.map((row) => row.text)).toEqual(["1111 1111", "377", "255", "ff"])
+  expect(radixRows(255, 7)!.map((row) => row.label)).toEqual(["二进制", "八进制", "十进制", "十六进制", "原进制 (7)"])
+  expect(radixRows(255, 7)![4].text).toBe("513")
+  expect(radixRows(-10, 2)![0].text).toBe("-1010")
+  expect(radixRows(255)!.find((row) => row.origin)!.base).toBe(10)
+  expect(radixBitLength(255)).toBe(8)
+  expect(radixBitLength(0)).toBe(1)
+  expect(radixRows(1.5)).toBe(null)
+
+  const cr = caffeineReport([{ name: "美式", mg: 150, at: "14:30" }], "23:30")
+  expect(cr!.totalMg).toBe(150)
+  expect(cr!.residualMg).toBe(43)
+  expect(cr!.band).toBe("good")
+  // 就寝早于摄入：07:00 睡按次日口径回绕，8 小时档残留 33 mg；就寝可省（缺省 23:00）。
+  const crWrap = caffeineReport([{ name: "拿铁", mg: 100, at: "23:00" }], "07:00")
+  expect(caffeineReport([{ name: "拿铁", mg: 100, at: "23:00" }], "31:00")).toBe(null)
+  expect(crWrap!.residualMg).toBe(Math.round(100 * 0.5 ** (8 / 5)))
+  expect(caffeineReport([{ name: "美式", mg: 150, at: "14:30" }])!.bedtime).toBe("23:00")
+  expect(caffeineReport([], "23:00")).toBe(null)
+
+  // 年龄：固定「今天」注入，周岁 31 岁 2 个月 28 天；1995 属猪、狮子座。
+  const NOW = new Date(2026, 10, 17).getTime()
+  const ar = ageReport("1995-08-20", NOW)
+  expect(ar!.years).toBe(31)
+  expect(ar!.months).toBe(2)
+  expect(ar!.days).toBe(28)
+  expect(ar!.totalDays).toBe(11412)
+  expect(ar!.zodiac).toBe("猪")
+  expect(ar!.starSign).toBe("狮子座")
+  expect(ar!.isBirthdayToday).toBe(false)
+  expect(ar!.nextBirthdayInDays).toBe(276)
+  expect(ar!.nextBirthdayWeekdayText).toBe("周五")
+  // 生日当天：岁数直接进位，下一个生日明年在 2027-08-20（周日）。
+  const arToday = ageReport("1995-08-20", new Date(2026, 7, 20).getTime())
+  expect(arToday!.years).toBe(31)
+  expect(arToday!.isBirthdayToday).toBe(true)
+  // 2 月 29 日生日：平年按次年 3 月 1 日。
+  const arLeap = ageReport("2000-02-29", new Date(2026, 1, 20).getTime())
+  expect(arLeap!.nextBirthdayInDays).toBe(9)
+  expect(ageReport("1995-08-20", new Date(1995, 7, 19).getTime())).toBe(null)
+
+  // 复制文本：五张新卡各有转写形态（派生值由界面算）。
+  expect(cardToText({ type: "fuel", data: FUEL_VIEW }))
+    .toBe("油费：320 公里 · 7.5 L/100km · 8.1 元/L\n约需 24 升 · 油费 194.40 元 · 每公里 0.61 元")
+  expect(cardToText({ type: "percent", data: PERCENT_VIEW }))
+    .toBe("百分比：3200 / 8000 = 40%\n剩余 4800")
+  expect(cardToText({ type: "radix", data: RADIX_VIEW }))
+    .toBe("进制：255 · 位宽 8 位\n二进制：1111 1111\n八进制：377\n十进制：255\n十六进制：ff")
+  expect(cardToText({ type: "caffeine", data: CAFFEINE_VIEW }))
+    .toBe("咖啡因：全天 150 mg · 23:30 就寝时约剩 43 mg（不太会影响入睡）\n- 14:30 美式 150 mg")
+  expect(cardToText({ type: "age", data: AGE_VIEW }))
+    .toBe("年龄：1995-08-20 · 周岁 31 岁 2 个月\n生肖猪 · 狮子座 · 出生至今 11412 天\n下一个生日还有 276 天（周五）")
+})
+
+test("日期分隔线与引用头：按本地日历日分组，引用块折行封顶", () => {
+  const NOW = new Date(2026, 10, 17, 15, 30).getTime()
+  expect(dayDividerLabel(NOW, NOW)).toBe("今天")
+  expect(dayDividerLabel(NOW - 86400000, NOW)).toBe("昨天")
+  expect(dayDividerLabel(new Date(2026, 10, 1, 9, 0).getTime(), NOW)).toBe("11月1日 周日")
+  expect(dayDividerLabel(new Date(2025, 7, 20).getTime(), NOW)).toBe("2025年8月20日 周三")
+  expect(sameLocalDay(NOW, NOW + 3600000)).toBe(true)
+  expect(sameLocalDay(NOW, NOW + 86400000)).toBe(false)
+
+  // 引用头：出处一行 + 正文最多 3 行，超出给「还有 N 行」，每行 120 字封顶
+  // （出处行本身也是 blockquote 行，计数含它：1 + 3 + 1）。
+  const head = quotePrefix("小艾", new Date(2026, 10, 17, 14, 2).getTime(), "第一行\n第二行\n第三行\n第四行\n第五行")
+  expect(head.split("\n")[0]).toContain("引用 小艾")
+  expect(head).toContain("> 第一行")
+  expect(head).toContain("> …（还有 2 行）")
+  expect(head.split("\n").filter((l) => l.startsWith("> ")).length).toBe(5)
+  const longLine = "字".repeat(QUOTE_MAX_LINE_CHARS + 10)
+  expect(quotePrefix("我", undefined, longLine).split("\n")[1]).toBe(`> ${"字".repeat(QUOTE_MAX_LINE_CHARS)}…`)
+  expect(quotePrefix("我", undefined, "只有一行")).toBe("> 引用 我：\n> 只有一行")
 })
 
 test("卡片一览页：全部卡型实样可达，问一问交给 onAsk 而不自动执行", async () => {
