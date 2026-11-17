@@ -36,6 +36,16 @@ import { waterReport } from "../../components/src/kit/kit-water"
 import { downloadReport } from "../../components/src/kit/kit-download"
 import { gradeReport } from "../../components/src/kit/kit-grade"
 import { ratioReport } from "../../components/src/kit/kit-ratio"
+import { calcReport } from "../../components/src/kit/kit-calc"
+import { discountReport } from "../../components/src/kit/kit-discount"
+import { playbackReport, playbackDurationText } from "../../components/src/kit/kit-playback"
+import { etaReport, etaDurationText } from "../../components/src/kit/kit-eta"
+import { distanceReport } from "../../components/src/kit/kit-distance"
+import { numcnReport } from "../../components/src/kit/kit-numcn"
+import { installmentReport } from "../../components/src/kit/kit-installment"
+import { pregnancyReport } from "../../components/src/kit/kit-pregnancy"
+import { idCardReport } from "../../components/src/kit/kit-idcard"
+import { weeknumReport } from "../../components/src/kit/kit-weeknum"
 
 /** 金额显示：整数去尾巴、小数留 2 位、千分位。 */
 function money(n: number): string {
@@ -573,6 +583,109 @@ export function cardToText(card: CardView): string {
     }
     case "mermaid":
       return card.data.code
+    case "calc": {
+      // 结果由界面按内置求值器算（同卡片口径）。
+      const r = calcReport(card.data.expr)
+      const unitSuffix = card.data.unit ? ` ${card.data.unit}` : ""
+      if (!r) return `算式：${card.data.expr}`
+      return `算式：${r.expr} = ${r.valueText}${unitSuffix}`
+    }
+    case "discount": {
+      // 实付与省了多少由界面按「先折扣后满减、每满可叠加」推算（同卡片口径）。
+      const r = discountReport(card.data.original, card.data.discount, card.data.tiers)
+      if (!r) return `折扣：原价 ${card.data.original}`
+      const currency = card.data.currency ?? "¥"
+      const ratePart = card.data.discount !== undefined ? ` · ${card.data.discount * 10} 折` : ""
+      const tierLines = (card.data.tiers ?? []).map((tier, i) => {
+        const hit = r.tiersHit[i]
+        return `- 满 ${tier.threshold} 减 ${tier.off}${hit > 0 ? ` × ${Math.round((hit / tier.off) * 100) / 100} 轮（− ${currency}${hit}）` : "（未达门槛）"}`
+      })
+      return [
+        `折扣：原价 ${currency}${card.data.original}${ratePart}`,
+        `实付 ${currency}${money(r.pay)} · 共省 ${currency}${money(r.saved)}`,
+        ...tierLines,
+      ].join("\n")
+    }
+    case "playback": {
+      // 倍速耗时与省下多少由界面算（同卡片口径）。
+      const r = playbackReport(card.data.durationSec, card.data.speed)
+      if (!r) return `倍速：${card.data.durationSec} 秒`
+      return [
+        `倍速：原时长 ${playbackDurationText(card.data.durationSec)} · ${card.data.speed} 倍速`,
+        `倍速后 ${r.speededText} · 省 ${r.savedText}`,
+      ].join("\n")
+    }
+    case "eta": {
+      // 到达时刻由界面按本机日历推算（同卡片口径）。
+      const r = etaReport(card.data.depart, card.data.legs)
+      if (!r) return `到达：${card.data.depart} 出发`
+      return [
+        `到达：${card.data.depart} 出发 · 路上 ${r.totalText}`,
+        `${r.crossesMidnight ? "次日" : "今天"} ${r.arriveText} 到`,
+        ...card.data.legs.map((leg, i) => `- ${leg.label ?? `第 ${i + 1} 段`} ${etaDurationText(leg.minutes)}`),
+      ].join("\n")
+    }
+    case "distance": {
+      // 距离由界面按 haversine 推算（同卡片口径）。
+      const r = distanceReport(card.data.from, card.data.to)
+      const fromName = card.data.from.name ?? "起点"
+      const toName = card.data.to.name ?? "终点"
+      if (!r) return `距离：${fromName} → ${toName}`
+      return [
+        `距离：${fromName} → ${toName}`,
+        `直线 ${r.distanceText}${r.bearingText !== "同一点" ? `（往${r.bearingText}）` : ""}`,
+      ].join("\n")
+    }
+    case "numcn": {
+      // 中文数字与大写金额由界面按万进制转写（同卡片口径）。
+      const r = numcnReport(card.data.value, card.data.currency)
+      if (!r) return `中文数字：${card.data.value}`
+      return [
+        `中文数字：${r.cn}`,
+        `大写：${r.cnUpper}`,
+        ...(r.rmb ? [`金额：${r.rmb}`] : []),
+      ].join("\n")
+    }
+    case "installment": {
+      // 每期还款与实际年化由界面按等本等费 + IRR 推算（同卡片口径）。
+      const r = installmentReport(card.data.principal, card.data.months, card.data.feeRate)
+      const currency = card.data.currency ?? "¥"
+      if (!r) return `分期：${currency}${card.data.principal} · ${card.data.months} 期`
+      return [
+        `分期：${currency}${card.data.principal} · ${card.data.months} 期 · 每期 ${(card.data.feeRate * 100).toFixed(2).replace(/\.?0+$/, "")}%`,
+        `每期还 ${currency}${r.perPeriod} · 总手续费 ${currency}${r.totalFee}`,
+        `名义年化 ${r.nominalPct}% · 实际年化（IRR）${r.irrPct}%`,
+      ].join("\n")
+    }
+    case "pregnancy": {
+      // 孕周与预产期由界面按本地日历推算（同卡片口径）。
+      const r = pregnancyReport(card.data.lmp)
+      if (!r) return `孕周：末次月经 ${card.data.lmp}`
+      return [
+        `孕周：末次月经 ${card.data.lmp}`,
+        `${r.stageText} · ${r.weeksText}`,
+        `预产期 ${r.dueDate}（${r.daysToDue >= 0 ? "还有" : "已过"} ${Math.abs(r.daysToDue)} 天）`,
+      ].join("\n")
+    }
+    case "idcard": {
+      // 校验结论 / 出生 / 性别 / 省份由界面按 GB 11643 推算（同卡片口径）；号码打码。
+      const r = idCardReport(card.data.id)
+      if (!r) return `身份证：格式不对`
+      return [
+        `身份证：${r.masked}`,
+        `${r.checkOk ? "校验位正确" : `校验位不符（应为 ${r.expectedCheck}）`}`,
+        `出生 ${r.birth} · ${r.gender} · ${r.province ?? "未知省份码"}`,
+      ].join("\n")
+    }
+    case "weeknum": {
+      // ISO 周数与年内第几天由界面推算（同卡片口径）。
+      const r = weeknumReport(card.data.date)
+      if (!r) return `周数：${card.data.date}`
+      return [
+        `周数：${card.data.date}（${r.weekday}）`,
+        `${r.isoYear} 年第 ${r.week} 周（ISO） · 年内第 ${r.dayOfYear} 天 · Q${r.quarter}${r.leap ? " · 闰年" : ""}`,
+      ].join("\n")
+    }
   }
 }
 

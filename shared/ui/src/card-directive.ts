@@ -71,6 +71,16 @@
 //   下载时长 ```download {"size","sizeUnit","speed","speedUnit","note"}（耗时与单位换算界面算）
 //   加权成绩 ```grade   {"items":[{name,score,credit}],"note"}（加权平均与学分合计界面算）
 //   配比缩放 ```ratio   {"baseName","baseAmount","items":[{name,per}],"unit","note"}（配料用量界面按主料缩放）
+//   算式    ```calc     {"expr","unit","note"}（结果界面按内置求值器算，只认 + - * / ^ ( ) %）
+//   折扣满减 ```discount {"original","discount","tiers":[{threshold,off}],"currency","note"}（实付与省了多少界面算）
+//   倍速播放 ```playback {"durationSec","speed","note"}（倍速耗时与省下多少界面算）
+//   到达时刻 ```eta      {"depart","legs":[{minutes,label}],"note"}（到达时刻界面按本机日历推算）
+//   直线距离 ```distance {"from":{name,lat,lng},"to":{name,lat,lng},"title","note"}（距离界面按 haversine 算）
+//   中文数字 ```numcn    {"value","currency","note"}（中文数字与人民币大写界面按万进制转写）
+//   分期年化 ```installment {"principal","months","feeRate","currency","note"}（每期还款与 IRR 年化界面算）
+//   孕周    ```pregnancy {"lmp","title","note"}（孕周 / 预产期 / 阶段界面按本地日历算）
+//   身份证  ```idcard    {"id","title","note"}（校验位 / 出生 / 性别 / 省份界面推算，卡上号码打码）
+//   周数    ```weeknum   {"date","note"}（ISO 周数 / 年内第几天界面算）
 //
 // 任一围栏不合法 → **整段回落正文**（宁可显示原文，也不显示一张错卡）。
 
@@ -149,6 +159,16 @@ import type {
   DownloadCardView,
   GradeCardView,
   RatioCardView,
+  CalcCardView,
+  DiscountCardView,
+  PlaybackCardView,
+  EtaCardView,
+  DistanceCardView,
+  NumcnCardView,
+  InstallmentCardView,
+  PregnancyCardView,
+  IdcardCardView,
+  WeeknumCardView,
   MermaidCardView,
 } from "./data"
 import type { MapMarkerData } from "../../components/src/kit/kit-map"
@@ -244,6 +264,16 @@ const LANGS = [
   "download",
   "grade",
   "ratio",
+  "calc",
+  "discount",
+  "playback",
+  "eta",
+  "distance",
+  "numcn",
+  "installment",
+  "pregnancy",
+  "idcard",
+  "weeknum",
   "mermaid",
 ] as const
 const FENCE = new RegExp(String.raw`\`\`\`(${LANGS.join("|")})[ \t]*\r?\n([\s\S]*?)\`\`\``, "g")
@@ -877,6 +907,33 @@ const MAX_GRADE_CREDIT = 50
 const MAX_RATIO_BASE = 1_000_000
 const MAX_RATIO_PER = 1000
 const MAX_RATIO_ITEMS = 6
+/** 算式卡的上限：表达式长度与结果量级（求值器本体在 kit-calc）。 */
+const MAX_CALC_EXPR = 120
+const MAX_CALC_VALUE = 1e15
+/** 折扣满减卡的上限：原价、折扣域、满减档数与参数量级。 */
+const MAX_DISCOUNT_ORIGINAL = 10_000_000
+const MAX_DISCOUNT_TIERS = 3
+const MAX_DISCOUNT_TIER_AMOUNT = 1_000_000
+/** 倍速播放卡的量级上限与倍速白名单档（换算收在 kit-playback）。 */
+const MAX_PLAYBACK_DURATION_SEC = 86400 * 365
+const PLAYBACK_SPEEDS: readonly number[] = [1, 1.25, 1.5, 1.75, 2, 2.5, 3]
+/** 到达时刻卡的上限：耗时段数、单段与总耗时时长（分钟）。 */
+const MAX_ETA_LEGS = 4
+const MAX_ETA_LEG_MINUTES = 1440
+const MAX_ETA_TOTAL_MINUTES = 7 * 1440
+/** 直线距离卡的经纬度域（纬度 ±90、经度 ±180）。 */
+const DISTANCE_LAT_MAX = 90
+const DISTANCE_LNG_MAX = 180
+/** 中文数字卡的量级上限（万亿级，超出整卡拒绝）。 */
+const MAX_NUMCN_VALUE = 1e16
+/** 分期年化卡的参数域：本金、期数（月）与每期费率上限。 */
+const MAX_INSTALLMENT_PRINCIPAL = 10_000_000
+const MAX_INSTALLMENT_MONTHS = 36
+const MAX_INSTALLMENT_FEE_RATE = 0.1
+/** 孕周卡的日期域（同年龄卡：1900 起、不晚于今天）。 */
+const MIN_PREGNANCY_YMD = "1900-01-01"
+/** 身份证卡：18 位号码（17 数字 + 校验位）。 */
+const IDCARD_PATTERN = /^\d{17}[\dX]$/
 const MAX_UNITPRICE_QTY = 1_000_000
 /** 运动消耗卡的时长（分钟）与体重（kg）上限。 */
 const MAX_BURN_MINUTES = 1440
@@ -2212,6 +2269,184 @@ function parseRatio(v: unknown): RatioCardView | null {
   return { title, baseName, baseAmount: v.baseAmount, items, unit, note }
 }
 
+/**
+ * 算式求值卡：表达式来自用户原话；**结果不进围栏**——UI 按内置求值器算。
+ * 表达式只认数字与 + - * / ^ ( ) %（求值在 kit-calc，解析层只看长度与
+ * 结果可表示性——实际编译失败由 kit 的 calcReport 在渲染时兜底）。
+ */
+function parseCalc(v: unknown): CalcCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  const unit = optText(v.unit, 8)
+  if (title === null || note === null || unit === null) return null
+  const expr = reqText(v.expr, MAX_CALC_EXPR)
+  if (!expr) return null
+  return { title, expr, unit, note }
+}
+
+/**
+ * 折扣满减卡：原价与折扣 / 满减参数来自用户原话；**实付与省了多少不进围栏**
+ * ——UI 按「先折扣后满减、每满可叠加」推算。折扣是 0..1 的小数（8 折 = 0.8）；
+ * discount 与 tiers 至少给一个。
+ */
+function parseDiscount(v: unknown): DiscountCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  const currency = optText(v.currency, 4)
+  if (title === null || note === null || currency === null) return null
+  if (!isNum(v.original) || v.original <= 0 || v.original > MAX_DISCOUNT_ORIGINAL) return null
+  if (v.discount !== undefined && (!isNum(v.discount) || v.discount <= 0 || v.discount > 1)) return null
+  if (v.tiers !== undefined) {
+    if (!Array.isArray(v.tiers) || v.tiers.length === 0 || v.tiers.length > MAX_DISCOUNT_TIERS) return null
+    for (const tier of v.tiers) {
+      if (!isObj(tier)) return null
+      if (!isNum(tier.threshold) || tier.threshold <= 0 || tier.threshold > MAX_DISCOUNT_TIER_AMOUNT) return null
+      if (!isNum(tier.off) || tier.off <= 0 || tier.off >= tier.threshold || tier.off > MAX_DISCOUNT_TIER_AMOUNT) return null
+    }
+  }
+  if (v.discount === undefined && v.tiers === undefined) return null
+  return { title, original: v.original, discount: v.discount, tiers: v.tiers as DiscountCardView["tiers"], currency, note }
+}
+
+/**
+ * 倍速播放卡：时长与倍速来自用户原话；**倍速耗时与省下多少不进围栏**——UI 算。
+ * 倍速只收播放器白名单档，时长在量级上限内。
+ */
+function parsePlayback(v: unknown): PlaybackCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  if (title === null || note === null) return null
+  if (!isNum(v.durationSec) || v.durationSec <= 0 || v.durationSec > MAX_PLAYBACK_DURATION_SEC) return null
+  if (!isNum(v.speed) || !PLAYBACK_SPEEDS.includes(v.speed)) return null
+  return { title, durationSec: v.durationSec, speed: v.speed, note }
+}
+
+/**
+ * 到达时刻卡：出发时刻与各段耗时来自用户原话；**到达时刻不进围栏**——UI 按
+ * 本机日历推算（跨午夜自动标次日）。depart 是 24 小时制 HH:MM，耗时段 1–4 个。
+ */
+function parseEta(v: unknown): EtaCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  if (title === null || note === null) return null
+  if (!isStr(v.depart) || !HH_MM.test(v.depart)) return null
+  if (!Array.isArray(v.legs) || v.legs.length === 0 || v.legs.length > MAX_ETA_LEGS) return null
+  let total = 0
+  const legs: { minutes: number; label?: string }[] = []
+  for (const leg of v.legs) {
+    if (!isObj(leg)) return null
+    if (!isNum(leg.minutes) || leg.minutes <= 0 || leg.minutes > MAX_ETA_LEG_MINUTES) return null
+    const label = optText(leg.label, 20)
+    if (label === null) return null
+    total += leg.minutes
+    legs.push(label !== undefined ? { minutes: leg.minutes, label } : { minutes: leg.minutes })
+  }
+  if (total > MAX_ETA_TOTAL_MINUTES) return null
+  return { title, depart: v.depart, legs, note }
+}
+
+/**
+ * 两地直线距离卡：地名与经纬度是常识参数或地图工具结果（同 sun 卡口径）；
+ * **距离不进围栏**——UI 按 haversine 推算。经纬度必须在合法域内。
+ */
+function parseDistance(v: unknown): DistanceCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  if (title === null || note === null) return null
+  const parsePlace = (place: unknown): DistanceCardView["from"] | null => {
+    if (!isObj(place)) return null
+    if (!isNum(place.lat) || place.lat < -DISTANCE_LAT_MAX || place.lat > DISTANCE_LAT_MAX) return null
+    if (!isNum(place.lng) || place.lng < -DISTANCE_LNG_MAX || place.lng > DISTANCE_LNG_MAX) return null
+    const name = optText(place.name, 30)
+    if (name === null) return null
+    return { name, lat: place.lat, lng: place.lng }
+  }
+  const from = parsePlace(v.from)
+  const to = parsePlace(v.to)
+  if (!from || !to) return null
+  return { title, from, to, note }
+}
+
+/**
+ * 中文数字卡：数值来自用户原话；**中文数字与大写金额不进围栏**——UI 按万进制
+ * 转写（转写在 kit-numcn，解析层只看量级与小数位）。currency 给了才出人民币大写。
+ */
+function parseNumcn(v: unknown): NumcnCardView | null {
+  if (!isObj(v)) return null
+  const note = optText(v.note, 120)
+  const currency = optText(v.currency, 4)
+  if (note === null || currency === null) return null
+  if (!isNum(v.value) || !Number.isFinite(v.value) || Math.abs(v.value) >= MAX_NUMCN_VALUE) return null
+  // 小数最多 2 位（人民币口径）；整数直接过。
+  if (!Number.isInteger(v.value) && Math.abs(Math.round(v.value * 100) - v.value * 100) > 1e-6) return null
+  return { value: v.value, currency, note }
+}
+
+/**
+ * 分期年化卡：本金 / 期数 / 每期费率来自用户原话；**每期还款与实际年化不进
+ * 围栏**——UI 按等本等费 + IRR 推算。期数 1–36 整数，费率 (0, 0.1)。
+ */
+function parseInstallment(v: unknown): InstallmentCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  const currency = optText(v.currency, 4)
+  if (title === null || note === null || currency === null) return null
+  if (!isNum(v.principal) || v.principal <= 0 || v.principal > MAX_INSTALLMENT_PRINCIPAL) return null
+  if (!isNum(v.months) || !Number.isInteger(v.months) || v.months <= 0 || v.months > MAX_INSTALLMENT_MONTHS) return null
+  if (!isNum(v.feeRate) || v.feeRate <= 0 || v.feeRate >= MAX_INSTALLMENT_FEE_RATE) return null
+  return { title, principal: v.principal, months: v.months, feeRate: v.feeRate, currency, note }
+}
+
+/**
+ * 孕周卡：末次月经来自用户原话且必须是已过去的真实日历日（同年龄卡口径）；
+ * **孕周 / 预产期 / 阶段不进围栏**——UI 按本地日历推算。
+ */
+function parsePregnancy(v: unknown): PregnancyCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  if (title === null || note === null) return null
+  const lmp = reqText(v.lmp, 10)
+  if (!lmp) return null
+  if (!YMD_DATE.test(lmp) || !isRealDate(lmp)) return null
+  if (lmp < MIN_PREGNANCY_YMD || lmp > todayYmd()) return null
+  return { lmp, title, note }
+}
+
+/**
+ * 身份证解析卡：18 位号码来自用户原话；**校验结论 / 出生日期 / 性别 / 省份
+ * 不进围栏**——UI 按 GB 11643 推算，卡上号码打码。15 位旧证不支持。
+ */
+function parseIdcard(v: unknown): IdcardCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  if (title === null || note === null) return null
+  const id = reqText(v.id, 18)
+  if (!id || !IDCARD_PATTERN.test(id.toUpperCase())) return null
+  return { id, title, note }
+}
+
+/**
+ * 周数卡：日期来自用户原话且是真实日历日；**ISO 周数与年内第几天不进围栏**
+ * ——UI 按 ISO 8601 推算。
+ */
+function parseWeeknum(v: unknown): WeeknumCardView | null {
+  if (!isObj(v)) return null
+  const note = optText(v.note, 120)
+  if (note === null) return null
+  const date = reqText(v.date, 10)
+  if (!date) return null
+  if (!YMD_DATE.test(date) || !isRealDate(date)) return null
+  return { date, note }
+}
+
 function parseCardValue(lang: string, value: unknown): CardView | null {
   switch (lang) {
     case "map": {
@@ -2497,6 +2732,46 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     case "ratio": {
       const data = parseRatio(value)
       return data ? { type: "ratio", data } : null
+    }
+    case "calc": {
+      const data = parseCalc(value)
+      return data ? { type: "calc", data } : null
+    }
+    case "discount": {
+      const data = parseDiscount(value)
+      return data ? { type: "discount", data } : null
+    }
+    case "playback": {
+      const data = parsePlayback(value)
+      return data ? { type: "playback", data } : null
+    }
+    case "eta": {
+      const data = parseEta(value)
+      return data ? { type: "eta", data } : null
+    }
+    case "distance": {
+      const data = parseDistance(value)
+      return data ? { type: "distance", data } : null
+    }
+    case "numcn": {
+      const data = parseNumcn(value)
+      return data ? { type: "numcn", data } : null
+    }
+    case "installment": {
+      const data = parseInstallment(value)
+      return data ? { type: "installment", data } : null
+    }
+    case "pregnancy": {
+      const data = parsePregnancy(value)
+      return data ? { type: "pregnancy", data } : null
+    }
+    case "idcard": {
+      const data = parseIdcard(value)
+      return data ? { type: "idcard", data } : null
+    }
+    case "weeknum": {
+      const data = parseWeeknum(value)
+      return data ? { type: "weeknum", data } : null
     }
     default:
       return null

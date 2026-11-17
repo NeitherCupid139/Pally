@@ -64,6 +64,16 @@ import { WaterCard } from "../../../components/src/kit/kit-water"
 import { DownloadCard } from "../../../components/src/kit/kit-download"
 import { GradeCard } from "../../../components/src/kit/kit-grade"
 import { RatioCard } from "../../../components/src/kit/kit-ratio"
+import { CalcCard } from "../../../components/src/kit/kit-calc"
+import { DiscountCard } from "../../../components/src/kit/kit-discount"
+import { PlaybackCard } from "../../../components/src/kit/kit-playback"
+import { EtaCard } from "../../../components/src/kit/kit-eta"
+import { DistanceCard } from "../../../components/src/kit/kit-distance"
+import { NumCnCard } from "../../../components/src/kit/kit-numcn"
+import { InstallmentCard } from "../../../components/src/kit/kit-installment"
+import { PregnancyCard } from "../../../components/src/kit/kit-pregnancy"
+import { IdCardCard } from "../../../components/src/kit/kit-idcard"
+import { WeekNumCard } from "../../../components/src/kit/kit-weeknum"
 import { MapView } from "../../../components/src/kit/kit-map"
 import { MermaidDiagram } from "../../../components/src/kit/kit-diagram"
 import { StockCard, type StockPeriod } from "../../../components/src/kit/kit-stock"
@@ -1091,6 +1101,66 @@ export default function CardsPage(props: CardsGalleryProps) {
       note: "主料量与配比来自你的原话 · 配料用量由界面按主料缩放",
       asks: ["300 克米，水米比 1:1.2，水要多少？"],
       node: <RatioCard title="焖饭" baseName="米" baseAmount={300} items={[{ name: "水", per: 1.2 }]} unit="g" />,
+    },
+    {
+      label: "算式求值",
+      note: "表达式来自你的原话 · 结果由界面本机求值",
+      asks: ["帮我算 3 个人的房费：388 × 3 - 75"],
+      node: <CalcCard title="房费" expr="388 * 3 - 75" unit="元" />,
+    },
+    {
+      label: "折扣满减",
+      note: "原价与折扣 / 满减来自你的原话 · 实付与省了多少由界面算",
+      asks: ["499 的外套打 8 折，再满 300 减 40，到手多少？"],
+      node: <DiscountCard title="这件外套" original={499} discount={0.8} tiers={[{ threshold: 300, off: 40 }]} />,
+    },
+    {
+      label: "倍速播放",
+      note: "时长与倍速来自你的原话 · 倍速耗时与省下多少由界面算",
+      asks: ["2 小时的课开 2 倍速要多久？"],
+      node: <PlaybackCard title="这门课" durationSec={7200} speed={2} />,
+    },
+    {
+      label: "到达时刻",
+      note: "出发时刻与各段耗时来自你的原话 · 到达时刻由界面按本机日历推算",
+      asks: ["18:05 出发，高铁 42 分钟再地铁 25 分钟，几点到？"],
+      node: <EtaCard title="回家" depart="18:05" legs={[{ minutes: 42, label: "高铁" }, { minutes: 25, label: "地铁" }]} />,
+    },
+    {
+      label: "直线距离",
+      note: "经纬度是常识参数 · 距离由界面按 haversine 推算（不是公路里程）",
+      asks: ["北京到上海的直线距离？"],
+      node: <DistanceCard title="北京 → 上海" from={{ name: "北京", lat: 39.9042, lng: 116.4074 }} to={{ name: "上海", lat: 31.2304, lng: 121.4737 }} />,
+    },
+    {
+      label: "中文数字",
+      note: "数值来自你的原话 · 中文数字与人民币大写由界面按万进制转写",
+      asks: ["12300 的大写金额怎么写？"],
+      node: <NumCnCard value={12300} currency="¥" />,
+    },
+    {
+      label: "分期年化",
+      note: "本金与费率来自你的原话 · 每期还款与实际年化（IRR）由界面算",
+      asks: ["12000 分 12 期每期 0.6% 手续费，实际年化多少？"],
+      node: <InstallmentCard title="这台手机分期" principal={12000} months={12} feeRate={0.006} />,
+    },
+    {
+      label: "孕周",
+      note: "末次月经来自你的原话 · 孕周 / 预产期 / 阶段由界面按本地日历推算",
+      asks: ["末次月经 5 月 10 日，现在孕几周了？"],
+      node: <PregnancyCard title="宝宝" lmp="2026-05-10" />,
+    },
+    {
+      label: "身份证解析",
+      note: "号码来自你的原话 · 校验位 / 出生 / 性别 / 省份由界面按 GB 11643 推算，卡上打码",
+      asks: ["帮我看看 33010219950820123X 是不是有效号码"],
+      node: <IdCardCard id="33010219950820123X" />,
+    },
+    {
+      label: "周数",
+      note: "日期来自你的原话 · ISO 周数与年内第几天由界面算",
+      asks: ["今天是一年中的第几周？"],
+      node: <WeekNumCard date="2026-11-17" />,
     },
     {
       label: "图表",

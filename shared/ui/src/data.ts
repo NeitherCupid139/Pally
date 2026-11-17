@@ -978,7 +978,7 @@ export interface GradeCardView {
 }
 
 /** 配比缩放卡（```ratio 围栏；主料量与配比来自用户原话，**配料用量与总量
- *  不进围栏**——UI 按主料缩放，模型不写「水 360 克」。）。 */
+ *  不进围栏**——UI 按主料缩放，模型不写「水 360 克」）。 */
 export interface RatioCardView {
 	/** 标题。 */
 	title?: string
@@ -990,6 +990,134 @@ export interface RatioCardView {
 	items: { name: string; per: number }[]
 	/** 单位符号（「g」「ml」，缺省不带单位）。 */
 	unit?: string
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 算式求值卡（```calc 围栏；表达式来自用户原话，**结果不进围栏**——UI 本机
+ *  按内置求值器算，模型不写「等于 42」）。 */
+export interface CalcCardView {
+	/** 标题。 */
+	title?: string
+	/** 算式（只认数字与 + - * / ^ ( ) %）。 */
+	expr: string
+	/** 单位符号（「元」「km」，缺省不带单位）。 */
+	unit?: string
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 折扣满减卡（```discount 围栏；原价与折扣 / 满减参数来自用户原话，**实付与
+ *  省了多少不进围栏**——UI 按「先折扣后满减、每满可叠加」推算）。 */
+export interface DiscountCardView {
+	/** 标题。 */
+	title?: string
+	/** 原价（元）。 */
+	original: number
+	/** 折扣（0.8 = 8 折；可省）。 */
+	discount?: number
+	/** 满减（每满 threshold 减 off，最多 3 档；可省）。 */
+	tiers?: { threshold: number; off: number }[]
+	/** 币种符号（「¥」，缺省 ¥）。 */
+	currency?: string
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 倍速播放卡（```playback 围栏；时长与倍速来自用户原话，**倍速耗时与省下
+ *  多少不进围栏**——UI 算，模型不写「1 小时 40 分」）。 */
+export interface PlaybackCardView {
+	/** 标题。 */
+	title?: string
+	/** 原时长（秒）。 */
+	durationSec: number
+	/** 倍速（播放器白名单档 1 / 1.25 / 1.5 / 1.75 / 2 / 2.5 / 3）。 */
+	speed: number
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 到达时刻卡（```eta 围栏；出发时刻与各段耗时来自用户原话，**到达时刻不进
+ *  围栏**——UI 按本机日历推算，跨午夜自动标次日，模型不写「18:40 到」）。 */
+export interface EtaCardView {
+	/** 标题。 */
+	title?: string
+	/** 出发时刻（HH:MM，今天）。 */
+	depart: string
+	/** 耗时段（1–4 个，按顺序累加）。 */
+	legs: { minutes: number; label?: string }[]
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 两地直线距离卡（```distance 围栏；地名与经纬度是常识参数或地图工具结果，
+ *  **距离不进围栏**——UI 按 haversine 推算，模型不写「约 1200 公里」）。 */
+export interface DistanceCardView {
+	/** 标题。 */
+	title?: string
+	/** 起点（地名 + 经纬度）。 */
+	from: { name?: string; lat: number; lng: number }
+	/** 终点（地名 + 经纬度）。 */
+	to: { name?: string; lat: number; lng: number }
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 中文数字卡（```numcn 围栏；数值来自用户原话，**中文数字与大写金额不进围栏**
+ *  ——UI 按万进制转写，模型不写「拾贰万叁仟」）。 */
+export interface NumcnCardView {
+	/** 数值（整数或 ≤ 2 位小数）。 */
+	value: number
+	/** 币种符号（给「¥」才出人民币大写行）。 */
+	currency?: string
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 分期年化卡（```installment 围栏；本金 / 期数 / 每期费率来自用户原话，
+ *  **每期还款 / 总手续费 / 实际年化不进围栏**——UI 按等本等费与 IRR 推算）。 */
+export interface InstallmentCardView {
+	/** 标题。 */
+	title?: string
+	/** 分期本金（元）。 */
+	principal: number
+	/** 期数（月，1–36）。 */
+	months: number
+	/** 每期手续费率（0.006 = 每期 0.6%）。 */
+	feeRate: number
+	/** 币种符号（缺省 ¥）。 */
+	currency?: string
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 孕周卡（```pregnancy 围栏；末次月经来自用户原话，**孕周 / 预产期 / 阶段
+ *  不进围栏**——UI 按本地日历推算，模型不写「孕 12 周」）。 */
+export interface PregnancyCardView {
+	/** 末次月经第一天 `YYYY-MM-DD`（不晚于今天）。 */
+	lmp: string
+	/** 称呼（「宝宝」）。 */
+	title?: string
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 身份证解析卡（```idcard 围栏；号码来自用户原话，**校验结论 / 出生日期 /
+ *  性别 / 省份不进围栏**——UI 按 GB 11643 校验位与内置省码表推算，卡上号码打码）。 */
+export interface IdcardCardView {
+	/** 18 位身份证号（UI 侧打码展示，完整号码不出卡）。 */
+	id: string
+	/** 标题。 */
+	title?: string
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 周数卡（```weeknum 围栏；日期来自用户原话，**ISO 周数与年内第几天不进
+ *  围栏**——UI 按 ISO 8601 推算，模型不写「第 46 周」）。 */
+export interface WeeknumCardView {
+	/** 日期 `YYYY-MM-DD`。 */
+	date: string
 	/** 脚注备注。 */
 	note?: string
 }
@@ -1073,6 +1201,16 @@ export type CardView =
   | { type: "download"; data: DownloadCardView }
   | { type: "grade"; data: GradeCardView }
   | { type: "ratio"; data: RatioCardView }
+  | { type: "calc"; data: CalcCardView }
+  | { type: "discount"; data: DiscountCardView }
+  | { type: "playback"; data: PlaybackCardView }
+  | { type: "eta"; data: EtaCardView }
+  | { type: "distance"; data: DistanceCardView }
+  | { type: "numcn"; data: NumcnCardView }
+  | { type: "installment"; data: InstallmentCardView }
+  | { type: "pregnancy"; data: PregnancyCardView }
+  | { type: "idcard"; data: IdcardCardView }
+  | { type: "weeknum"; data: WeeknumCardView }
   | { type: "mermaid"; data: MermaidCardView }
 
 type MessageBody = {

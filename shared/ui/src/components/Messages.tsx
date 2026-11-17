@@ -96,6 +96,16 @@ import { WaterCard } from "../../../components/src/kit/kit-water"
 import { DownloadCard } from "../../../components/src/kit/kit-download"
 import { GradeCard } from "../../../components/src/kit/kit-grade"
 import { RatioCard } from "../../../components/src/kit/kit-ratio"
+import { CalcCard } from "../../../components/src/kit/kit-calc"
+import { DiscountCard } from "../../../components/src/kit/kit-discount"
+import { PlaybackCard } from "../../../components/src/kit/kit-playback"
+import { EtaCard } from "../../../components/src/kit/kit-eta"
+import { DistanceCard } from "../../../components/src/kit/kit-distance"
+import { NumCnCard } from "../../../components/src/kit/kit-numcn"
+import { InstallmentCard } from "../../../components/src/kit/kit-installment"
+import { PregnancyCard } from "../../../components/src/kit/kit-pregnancy"
+import { IdCardCard } from "../../../components/src/kit/kit-idcard"
+import { WeekNumCard } from "../../../components/src/kit/kit-weeknum"
 import { cardToText, weatherToText } from "../card-text"
 import { Icons } from "../../../components/src/Icons"
 import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK, enterMotion, loopValue } from "../../../components/src/kit/motion"
@@ -1188,6 +1198,66 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
           <RatioCard title={c.data.title} baseName={c.data.baseName} baseAmount={c.data.baseAmount} items={c.data.items} unit={c.data.unit} note={c.data.note} />
         </View>
       )
+    case "calc":
+      return (
+        <View style={shell}>
+          <CalcCard title={c.data.title} expr={c.data.expr} unit={c.data.unit} note={c.data.note} />
+        </View>
+      )
+    case "discount":
+      return (
+        <View style={shell}>
+          <DiscountCard title={c.data.title} original={c.data.original} discount={c.data.discount} tiers={c.data.tiers} currency={c.data.currency} note={c.data.note} />
+        </View>
+      )
+    case "playback":
+      return (
+        <View style={shell}>
+          <PlaybackCard title={c.data.title} durationSec={c.data.durationSec} speed={c.data.speed} note={c.data.note} />
+        </View>
+      )
+    case "eta":
+      return (
+        <View style={shell}>
+          <EtaCard title={c.data.title} depart={c.data.depart} legs={c.data.legs} note={c.data.note} />
+        </View>
+      )
+    case "distance":
+      return (
+        <View style={shell}>
+          <DistanceCard title={c.data.title} from={c.data.from} to={c.data.to} note={c.data.note} />
+        </View>
+      )
+    case "numcn":
+      return (
+        <View style={shell}>
+          <NumCnCard value={c.data.value} currency={c.data.currency} note={c.data.note} />
+        </View>
+      )
+    case "installment":
+      return (
+        <View style={shell}>
+          <InstallmentCard title={c.data.title} principal={c.data.principal} months={c.data.months} feeRate={c.data.feeRate} currency={c.data.currency} note={c.data.note} />
+        </View>
+      )
+    case "pregnancy":
+      return (
+        <View style={shell}>
+          <PregnancyCard lmp={c.data.lmp} title={c.data.title} note={c.data.note} />
+        </View>
+      )
+    case "idcard":
+      return (
+        <View style={shell}>
+          <IdCardCard id={c.data.id} title={c.data.title} note={c.data.note} />
+        </View>
+      )
+    case "weeknum":
+      return (
+        <View style={shell}>
+          <WeekNumCard date={c.data.date} note={c.data.note} />
+        </View>
+      )
     case "mail":
       // 占满一列（宽到 620 时卡片自己切列表 + 阅读双栏），不用套卡片的紧凑外壳。
       return (
@@ -1292,6 +1362,16 @@ const FOLLOW_UPS: Partial<Record<string, string[]>> = {
   download: ["换成 200M 宽带要多久？", "换成 4K 片源再算"],
   grade: ["绩点怎么换算？", "重修一门 85 换掉 70 会怎样？"],
   ratio: ["米加到 500g 各要多少？", "消毒液按 1:100 配呢？"],
+  calc: ["把 (128-38)÷3 再算一遍", "支持乘方和括号吗？"],
+  discount: ["再叠一张 9 折会怎样？", "满减换成每满 200 减 30 呢？"],
+  playback: ["1.5 倍速能省多久？", "换成一门 3 小时的课呢？"],
+  eta: ["中间多留 20 分钟吃饭呢？", "换个 9 点出发的时刻呢？"],
+  distance: ["从上海到广州呢？", "公路里程怎么估？"],
+  numcn: ["1234567.89 的大写是什么？", "发票上的 ¥0.5 怎么写？"],
+  installment: ["换成 24 期每期 0.55% 呢？", "为什么实际年化比名义高？"],
+  pregnancy: ["现在该做哪些产检？", "预产期前后出生都正常吗？"],
+  idcard: ["校验位是怎么算的？", "330102 开头是哪里？"],
+  weeknum: ["明年元旦是第几周？", "2027-01-01 呢？"],
   mermaid: ["改成时序图", "把这段图存成文件"],
 }
 

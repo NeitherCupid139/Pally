@@ -287,6 +287,26 @@ export function preview(m?: Message): string {
           return c.data.title ?? `成绩：${c.data.items.length} 门课`
         case "ratio":
           return c.data.title ?? `配比：${c.data.baseName}`
+        case "calc":
+          return c.data.title ?? `算式：${c.data.expr}`
+        case "discount":
+          return c.data.title ?? `折扣：原价 ${c.data.original}`
+        case "playback":
+          return c.data.title ?? `倍速：${c.data.speed} 倍速`
+        case "eta":
+          return c.data.title ?? `到达：${c.data.depart} 出发`
+        case "distance":
+          return c.data.title ?? `距离：${c.data.from.name ?? "起点"} → ${c.data.to.name ?? "终点"}`
+        case "numcn":
+          return `中文数字：${c.data.value}`
+        case "installment":
+          return c.data.title ?? `分期：${c.data.principal} 元 ${c.data.months} 期`
+        case "pregnancy":
+          return c.data.title ?? `孕周：末次月经 ${c.data.lmp}`
+        case "idcard":
+          return c.data.title ?? "身份证解析"
+        case "weeknum":
+          return `周数：${c.data.date}`
         case "mermaid":
           return `图表：${c.data.code.split(/\r?\n/, 1)[0]?.trim() ?? ""}`
       }

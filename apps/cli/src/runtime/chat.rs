@@ -932,6 +932,16 @@ const CARD_FENCE_LANGS: &[&str] = &[
     "download",
     "grade",
     "ratio",
+    "calc",
+    "discount",
+    "playback",
+    "eta",
+    "distance",
+    "numcn",
+    "installment",
+    "pregnancy",
+    "idcard",
+    "weeknum",
     "mermaid",
 ];
 

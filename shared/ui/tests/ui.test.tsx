@@ -61,6 +61,16 @@ import { waterReport } from "../../components/src/kit/kit-water"
 import { downloadDurationText, downloadReport } from "../../components/src/kit/kit-download"
 import { gradeReport } from "../../components/src/kit/kit-grade"
 import { ratioReport } from "../../components/src/kit/kit-ratio"
+import { calcReport } from "../../components/src/kit/kit-calc"
+import { discountReport } from "../../components/src/kit/kit-discount"
+import { playbackDurationText, playbackReport } from "../../components/src/kit/kit-playback"
+import { etaDurationText, etaClockText, etaReport } from "../../components/src/kit/kit-eta"
+import { distanceReport, haversineKm } from "../../components/src/kit/kit-distance"
+import { numcnReport, numcnText, numcnRmb } from "../../components/src/kit/kit-numcn"
+import { installmentReport } from "../../components/src/kit/kit-installment"
+import { pregnancyReport } from "../../components/src/kit/kit-pregnancy"
+import { idCardReport } from "../../components/src/kit/kit-idcard"
+import { weeknumReport } from "../../components/src/kit/kit-weeknum"
 import { summarizeUsageDaily } from "../src/components/Sidebar"
 import { dayDividerLabel, messageRowLayout, sameLocalDay } from "../src/message-layout"
 import { quotePrefix, stripQuotePrefix, QUOTE_MAX_LINES, QUOTE_MAX_LINE_CHARS } from "../src/lib"
@@ -2410,6 +2420,361 @@ test("税后工资 / 饮水 / 下载时长 / 加权成绩 / 配比缩放 围栏�
     .toBe("配比：米 : 水 = 1 : 1.2\n- 水 360 g（每 1 份米配 1.2）\n总量 660 g")
 })
 
+test("算式 / 折扣满减 / 倍速播放 / 到达时刻 / 直线距离 围栏解析与确定性派生", () => {
+  const CALC_VIEW = { title: "房费", expr: "388 * 3 - 75", unit: "元" }
+  const DISCOUNT_VIEW = { title: "这件外套", original: 499, discount: 0.8, tiers: [{ threshold: 300, off: 40 }] }
+  const PLAYBACK_VIEW = { title: "这门课", durationSec: 7200, speed: 2 }
+  const ETA_VIEW = { title: "回家", depart: "18:05", legs: [{ minutes: 42, label: "高铁" }, { minutes: 25, label: "地铁" }] }
+  const DISTANCE_VIEW = {
+    title: "北京 → 上海",
+    from: { name: "北京", lat: 39.9042, lng: 116.4074 },
+    to: { name: "上海", lat: 31.2304, lng: 121.4737 },
+  }
+
+  const ok = parseCardReply(
+    "如下。\n```calc\n" +
+      JSON.stringify(CALC_VIEW) +
+      "\n```\n```discount\n" +
+      JSON.stringify(DISCOUNT_VIEW) +
+      "\n```\n```playback\n" +
+      JSON.stringify(PLAYBACK_VIEW) +
+      "\n```\n```eta\n" +
+      JSON.stringify(ETA_VIEW) +
+      "\n```\n```distance\n" +
+      JSON.stringify(DISTANCE_VIEW) +
+      "\n```",
+  )
+  expect(ok.text).toBe("如下。")
+  expect(ok.cards.length).toBe(5)
+
+  const calc = ok.cards[0] as { card: { type: string; data: { expr: string; unit?: string } } }
+  expect(calc.card.type).toBe("calc")
+  expect(calc.card.data.expr).toBe("388 * 3 - 75")
+  expect(calc.card.data.unit).toBe("元")
+
+  const discount = ok.cards[1] as { card: { type: string; data: { original: number; discount?: number } } }
+  expect(discount.card.type).toBe("discount")
+  expect(discount.card.data.original).toBe(499)
+  expect(discount.card.data.discount).toBe(0.8)
+
+  const playback = ok.cards[2] as { card: { type: string; data: { durationSec: number; speed: number } } }
+  expect(playback.card.type).toBe("playback")
+  expect(playback.card.data.durationSec).toBe(7200)
+  expect(playback.card.data.speed).toBe(2)
+
+  const eta = ok.cards[3] as { card: { type: string; data: { depart: string; legs: unknown[] } } }
+  expect(eta.card.type).toBe("eta")
+  expect(eta.card.data.depart).toBe("18:05")
+  expect((eta.card.data.legs as unknown[]).length).toBe(2)
+
+  const distance = ok.cards[4] as { card: { type: string; data: { from: { lat: number } } } }
+  expect(distance.card.type).toBe("distance")
+  expect(distance.card.data.from.lat).toBe(39.9042)
+
+  // 非法形态 → 整段回落正文：
+  // 算式 空表达式、超长、非字符串 /
+  // 折扣 原价非正、折扣域外、满减 off ≥ threshold、折扣与满减都没有、满减超 3 档 /
+  // 倍速 时长非正、倍速不在白名单 /
+  // 到达 出发格式错、空 legs、段耗时非正或超一天、总耗时超一周、段数超 4 /
+  // 距离 经纬度越界、非数值、缺 from / to。
+  for (const [lang, bad] of [
+    ["calc", { ...CALC_VIEW, expr: "" }],
+    ["calc", { ...CALC_VIEW, expr: "x".repeat(121) }],
+    ["calc", { ...CALC_VIEW, expr: 42 }],
+    ["discount", { ...DISCOUNT_VIEW, original: 0 }],
+    ["discount", { ...DISCOUNT_VIEW, original: -1 }],
+    ["discount", { ...DISCOUNT_VIEW, discount: 0 }],
+    ["discount", { ...DISCOUNT_VIEW, discount: 1.5 }],
+    ["discount", { ...DISCOUNT_VIEW, tiers: [{ threshold: 300, off: 300 }] }],
+    ["discount", { original: 499 }],
+    ["discount", { ...DISCOUNT_VIEW, tiers: [{ threshold: 100, off: 10 }, { threshold: 200, off: 20 }, { threshold: 300, off: 30 }, { threshold: 400, off: 40 }] }],
+    ["playback", { ...PLAYBACK_VIEW, durationSec: 0 }],
+    ["playback", { ...PLAYBACK_VIEW, speed: 4 }],
+    ["playback", { ...PLAYBACK_VIEW, speed: 0 }],
+    ["eta", { ...ETA_VIEW, depart: "25:00" }],
+    ["eta", { ...ETA_VIEW, depart: "8:05" }],
+    ["eta", { ...ETA_VIEW, legs: [] }],
+    ["eta", { ...ETA_VIEW, legs: [{ minutes: 0 }] }],
+    ["eta", { ...ETA_VIEW, legs: [{ minutes: 1500 }] }],
+    ["eta", { ...ETA_VIEW, legs: [{ minutes: 1440 }, { minutes: 1440 }, { minutes: 1440 }, { minutes: 1440 }, { minutes: 1440 }] }],
+    ["distance", { ...DISTANCE_VIEW, from: { name: "北京", lat: 91, lng: 116 } }],
+    ["distance", { ...DISTANCE_VIEW, to: { name: "上海", lat: 31, lng: 181 } }],
+    ["distance", { title: "缺端" }],
+  ] as const) {
+    const rawBad = "```" + lang + "\n" + JSON.stringify(bad) + "\n```"
+    expect(parseCardReply(rawBad)).toEqual({ text: rawBad, cards: [] })
+  }
+
+  // 可选字段宽松：算式无标题无单位、折扣无标题无币种（缺省 ¥）、
+  // 倍速无标题、到达无标题无段名、距离无标题无地名。
+  const sparse = parseCardReply(
+    "```calc\n" +
+      JSON.stringify({ expr: "1 + 2" }) +
+      "\n```\n```discount\n" +
+      JSON.stringify({ original: 100, discount: 0.9 }) +
+      "\n```\n```playback\n" +
+      JSON.stringify({ durationSec: 3600, speed: 1.5 }) +
+      "\n```\n```eta\n" +
+      JSON.stringify({ depart: "09:00", legs: [{ minutes: 30 }] }) +
+      "\n```\n```distance\n" +
+      JSON.stringify({ from: { lat: 0, lng: 0 }, to: { lat: 0, lng: 0 } }) +
+      "\n```",
+  )
+  expect(sparse.cards.length).toBe(5)
+
+  // 求值器口径：四则 / 乘方 / 括号 / 百分号（按除以 100）/ 负号 / 除法。
+  expect(calcReport("388 * 3 - 75")!.value).toBe(1089)
+  expect(calcReport("388 * 3 - 75")!.valueText).toBe("1089")
+  expect(calcReport("2 + 3 * 4")!.value).toBe(14)
+  expect(calcReport("(2 + 3) * 4")!.value).toBe(20)
+  expect(calcReport("2 ^ 10")!.value).toBe(1024)
+  expect(calcReport("-5 + 3")!.value).toBe(-2)
+  expect(calcReport("50%")!.value).toBe(0.5)
+  expect(calcReport("200 * 15%")!.value).toBe(30)
+  expect(calcReport("1 / 3")!.valueText).toBe("0.33333333")
+  expect(calcReport("10 / 4")!.valueText).toBe("2.5")
+  // 非法算式一律返回 null（求值层兜底，解析层只看长度）。
+  expect(calcReport("")).toBe(null)
+  expect(calcReport("1 / 0")).toBe(null)
+  expect(calcReport("1 +")).toBe(null)
+  expect(calcReport("(1 + 2")).toBe(null)
+  expect(calcReport("alert(1)")).toBe(null)
+  expect(calcReport("2 ** 3")).toBe(null)
+  expect(calcReport("1..2")).toBe(null)
+
+  // 折扣：先折扣后满减、每满可叠加；tiersHit 与 tiers 对齐；不支持金额倒挂。
+  const dr = discountReport(499, 0.8, [{ threshold: 300, off: 40 }])
+  expect(Math.abs(dr!.afterDiscount - 399.2) < 1e-9).toBe(true)
+  expect(dr!.tiersHit[0]).toBe(40)
+  expect(Math.abs(dr!.pay - 359.2) < 1e-9).toBe(true)
+  expect(Math.abs(dr!.saved - 139.8) < 1e-9).toBe(true)
+  // 900 元满 300 减 40 → 3 轮，减 120。
+  const drMulti = discountReport(900, undefined, [{ threshold: 300, off: 40 }])
+  expect(drMulti!.tiersHit[0]).toBe(120)
+  expect(drMulti!.pay).toBe(780)
+  // 未达门槛：命中 0。
+  const drMiss = discountReport(100, undefined, [{ threshold: 300, off: 40 }])
+  expect(drMiss!.tiersHit[0]).toBe(0)
+  expect(drMiss!.pay).toBe(100)
+  expect(discountReport(0, 0.8, undefined)).toBe(null)
+
+  // 倍速：耗时 = 原时长 ÷ 倍速；展示文本同下载时长口径。
+  const pr = playbackReport(7200, 2)
+  expect(pr!.speededSec).toBe(3600)
+  expect(pr!.speededText).toBe("1 小时")
+  expect(pr!.savedText).toBe("1 小时")
+  expect(playbackDurationText(90)).toBe("1 分 30 秒")
+  expect(playbackDurationText(86400 + 3600)).toBe("1 天 1 小时")
+  expect(playbackReport(7200, 4)).toBe(null)
+
+  // 到达时刻：分钟累加 + 24 小时回绕 + 跨午夜标记。
+  const er = etaReport("18:05", [{ minutes: 42 }, { minutes: 25 }])
+  expect(er!.totalMin).toBe(67)
+  expect(er!.arriveText).toBe("19:12")
+  expect(er!.crossesMidnight).toBe(false)
+  expect(er!.totalText).toBe("1 小时 7 分")
+  const erLate = etaReport("23:30", [{ minutes: 90 }])
+  expect(erLate!.arriveText).toBe("01:00")
+  expect(erLate!.crossesMidnight).toBe(true)
+  expect(etaClockText(1440)).toBe("00:00")
+  expect(etaClockText(-30)).toBe("23:30")
+  expect(etaDurationText(0)).toBe("0 分")
+  expect(etaReport("25:00", [{ minutes: 10 }])).toBe(null)
+
+  // 距离：haversine 与数值参照核对（北京—上海 ≈ 1067 km；同点 ≈ 0）。
+  const beijing = { lat: 39.9042, lng: 116.4074 }
+  const shanghai = { lat: 31.2304, lng: 121.4737 }
+  expect(Math.round(haversineKm(beijing, shanghai))).toBe(1067)
+  expect(haversineKm(beijing, beijing)).toBe(0)
+  const dist = distanceReport(beijing, shanghai)
+  expect(dist!.distanceText).toBe("1,067.3 公里")
+  expect(dist!.bearingText).toBe("南东")
+  const distSame = distanceReport(beijing, beijing)
+  expect(distSame!.distanceText).toBe("0 米")
+  expect(distSame!.bearingText).toBe("同一点")
+  expect(distanceReport({ lat: 91, lng: 0 }, { lat: 0, lng: 0 })).toBe(null)
+
+  // 复制文本：五张新卡各有转写形态（派生值由界面算）。
+  expect(cardToText({ type: "calc", data: CALC_VIEW }))
+    .toBe("算式：388 * 3 - 75 = 1089 元")
+  expect(cardToText({ type: "discount", data: DISCOUNT_VIEW }))
+    .toBe("折扣：原价 ¥499 · 8 折\n实付 ¥359.20 · 共省 ¥139.80\n- 满 300 减 40 × 1 轮（− ¥40）")
+  expect(cardToText({ type: "playback", data: PLAYBACK_VIEW }))
+    .toBe("倍速：原时长 2 小时 · 2 倍速\n倍速后 1 小时 · 省 1 小时")
+  expect(cardToText({ type: "eta", data: ETA_VIEW }))
+    .toBe("到达：18:05 出发 · 路上 1 小时 7 分\n今天 19:12 到\n- 高铁 42 分\n- 地铁 25 分")
+  expect(cardToText({ type: "distance", data: DISTANCE_VIEW }))
+    .toBe("距离：北京 → 上海\n直线 1,067.3 公里（往南东）")
+})
+
+test("中文数字 / 分期年化 / 孕周 / 身份证 / 周数 围栏解析与确定性派生", () => {
+  const NUMCN_VIEW = { value: 12300, currency: "¥" }
+  const INSTALLMENT_VIEW = { title: "这台手机分期", principal: 12000, months: 12, feeRate: 0.006 }
+  const PREGNANCY_VIEW = { lmp: "2026-05-10", title: "宝宝" }
+  const IDCARD_VIEW = { id: "33010219950820123X" }
+  const WEEKNUM_VIEW = { date: "2026-11-17" }
+
+  const ok = parseCardReply(
+    "如下。\n```numcn\n" +
+      JSON.stringify(NUMCN_VIEW) +
+      "\n```\n```installment\n" +
+      JSON.stringify(INSTALLMENT_VIEW) +
+      "\n```\n```pregnancy\n" +
+      JSON.stringify(PREGNANCY_VIEW) +
+      "\n```\n```idcard\n" +
+      JSON.stringify(IDCARD_VIEW) +
+      "\n```\n```weeknum\n" +
+      JSON.stringify(WEEKNUM_VIEW) +
+      "\n```",
+  )
+  expect(ok.text).toBe("如下。")
+  expect(ok.cards.length).toBe(5)
+
+  const numcn = ok.cards[0] as { card: { type: string; data: { value: number; currency?: string } } }
+  expect(numcn.card.type).toBe("numcn")
+  expect(numcn.card.data.value).toBe(12300)
+  expect(numcn.card.data.currency).toBe("¥")
+
+  const installment = ok.cards[1] as { card: { type: string; data: { principal: number; months: number; feeRate: number } } }
+  expect(installment.card.type).toBe("installment")
+  expect(installment.card.data.months).toBe(12)
+  expect(installment.card.data.feeRate).toBe(0.006)
+
+  const pregnancy = ok.cards[2] as { card: { type: string; data: { lmp: string } } }
+  expect(pregnancy.card.type).toBe("pregnancy")
+  expect(pregnancy.card.data.lmp).toBe("2026-05-10")
+
+  const idcard = ok.cards[3] as { card: { type: string; data: { id: string } } }
+  expect(idcard.card.type).toBe("idcard")
+  expect(idcard.card.data.id).toBe("33010219950820123X")
+
+  const weeknum = ok.cards[4] as { card: { type: string; data: { date: string } } }
+  expect(weeknum.card.type).toBe("weeknum")
+  expect(weeknum.card.data.date).toBe("2026-11-17")
+
+  // 非法形态 → 整段回落正文：
+  // 中文数字 非数值、超万亿级、小数超 2 位 /
+  // 分期 本金非正、期数非整数或超 36、费率越界 /
+  // 孕周 日期格式错、日期不存在、未来日期、早于 1900 /
+  // 身份证 长度不对、含非法字符、15 位旧证 /
+  // 周数 日期格式错、日期不存在。
+  const future = new Date()
+  future.setDate(future.getDate() + 3)
+  const pad = (n: number) => String(n).padStart(2, "0")
+  const futureYmd = `${future.getFullYear()}-${pad(future.getMonth() + 1)}-${pad(future.getDate())}`
+  for (const [lang, bad] of [
+    ["numcn", { value: "12300" }],
+    ["numcn", { value: 1e16 }],
+    ["numcn", { value: 1.234 }],
+    ["installment", { ...INSTALLMENT_VIEW, principal: 0 }],
+    ["installment", { ...INSTALLMENT_VIEW, months: 0 }],
+    ["installment", { ...INSTALLMENT_VIEW, months: 37 }],
+    ["installment", { ...INSTALLMENT_VIEW, months: 12.5 }],
+    ["installment", { ...INSTALLMENT_VIEW, feeRate: 0 }],
+    ["installment", { ...INSTALLMENT_VIEW, feeRate: 0.1 }],
+    ["pregnancy", { ...PREGNANCY_VIEW, lmp: "2026-13-01" }],
+    ["pregnancy", { ...PREGNANCY_VIEW, lmp: "2026-02-30" }],
+    ["pregnancy", { ...PREGNANCY_VIEW, lmp: futureYmd }],
+    ["pregnancy", { ...PREGNANCY_VIEW, lmp: "1899-12-31" }],
+    ["idcard", { id: "3301021995082012" }],
+    ["idcard", { id: "33010219950820123A" }],
+    ["idcard", { id: "330102950820123" }],
+    ["weeknum", { date: "2026-13-01" }],
+    ["weeknum", { date: "2026-02-30" }],
+  ] as const) {
+    const rawBad = "```" + lang + "\n" + JSON.stringify(bad) + "\n```"
+    expect(parseCardReply(rawBad)).toEqual({ text: rawBad, cards: [] })
+  }
+
+  // 可选字段宽松：中文数字无币种无备注、分期无标题无币种、孕周无标题、
+  // 身份证无备注、周数无备注。
+  const sparse = parseCardReply(
+    "```numcn\n" +
+      JSON.stringify({ value: 206 }) +
+      "\n```\n```installment\n" +
+      JSON.stringify({ principal: 10000, months: 3, feeRate: 0.018 }) +
+      "\n```\n```pregnancy\n" +
+      JSON.stringify({ lmp: "2026-05-10" }) +
+      "\n```\n```idcard\n" +
+      JSON.stringify({ id: "11010519491231002X" }) +
+      "\n```\n```weeknum\n" +
+      JSON.stringify({ date: "2026-11-17" }) +
+      "\n```",
+  )
+  expect(sparse.cards.length).toBe(5)
+
+  // 派生：中文数字的「零」规则与万进制；人民币大写元 / 角 / 分与「整」；
+  // IRR 介于名义年化与 2 倍之间（0.6% × 12 = 7.2% 名义 → 13.8% 实际）；
+  // 孕周按 LMP + 280 天；身份证校验位 MOD 11-2；ISO 周数跨年归属。
+  expect(numcnText(12300)).toBe("一万二千三百")
+  expect(numcnText(206)).toBe("二百零六")
+  expect(numcnText(100200000)).toBe("一亿零二十万")
+  expect(numcnText(-105)).toBe("负一百零五")
+  expect(numcnText(12300, true)).toBe("壹万贰仟叁佰")
+  expect(numcnText(12300.45)).toBe(null)
+  expect(numcnRmb(320)).toBe("人民币叁佰贰拾元整")
+  expect(numcnRmb(1.05)).toBe("人民币壹元零伍分")
+  expect(numcnRmb(0.5)).toBe("人民币伍角")
+  const nr = numcnReport(12300, "¥")
+  expect(nr!.cn).toBe("一万二千三百")
+  expect(nr!.rmb).toBe("人民币壹万贰仟叁佰元整")
+  expect(numcnReport(206)!.rmb).toBe(null)
+
+  const ir = installmentReport(12000, 12, 0.006)
+  expect(ir!.perPeriod).toBe(1072)
+  expect(ir!.totalFee).toBe(864)
+  expect(ir!.nominalPct).toBe(7.2)
+  // IRR 13.8%：显著高于名义 7.2%（等本等费的真实年化口径）。
+  expect(ir!.irrPct).toBe(13.8)
+  expect(installmentReport(12000, 0, 0.006)).toBe(null)
+
+  // 孕周：LMP 2026-05-10，固定「今天」191 天后。
+  const now = new Date(2026, 10, 17).getTime()
+  const preg = pregnancyReport("2026-05-10", now)
+  expect(preg!.days).toBe(191)
+  expect(preg!.weeks).toBe(27)
+  expect(preg!.dayRemainder).toBe(2)
+  expect(preg!.weeksText).toBe("27 周 + 2")
+  expect(preg!.dueDate).toBe("2027-02-14")
+  expect(preg!.stage).toBe("second")
+  expect(pregnancyReport("2026-11-18", now)).toBe(null)
+
+  // 身份证：校验位 / 出生 / 性别 / 省份 / 打码。
+  const ic = idCardReport("11010519491231002X")
+  expect(ic!.checkOk).toBe(true)
+  expect(ic!.birth).toBe("1949-12-31")
+  expect(ic!.gender).toBe("女")
+  expect(ic!.province).toBe("北京")
+  expect(ic!.masked).toBe("110105 **** **** 002X")
+  const icBad = idCardReport("330102199508201230")
+  expect(icBad!.checkOk).toBe(false)
+  expect(icBad!.expectedCheck).toBe("X")
+  expect(idCardReport("3301021995082012")).toBe(null)
+
+  // ISO 周数：跨年周归 ISO 年（2025-12-29 属 2026 年第 1 周）。
+  expect(weeknumReport("2026-11-17")!.week).toBe(47)
+  expect(weeknumReport("2026-11-17")!.dayOfYear).toBe(321)
+  expect(weeknumReport("2026-11-17")!.quarter).toBe(4)
+  expect(weeknumReport("2025-12-29")!.week).toBe(1)
+  expect(weeknumReport("2025-12-29")!.isoYear).toBe(2026)
+  expect(weeknumReport("2027-01-01")!.week).toBe(53)
+  expect(weeknumReport("2027-01-01")!.isoYear).toBe(2026)
+  expect(weeknumReport("2024-02-29")!.leap).toBe(true)
+  expect(weeknumReport("2026-02-29")).toBe(null)
+
+  // 复制文本：五张新卡各有转写形态（派生值由界面算）。
+  expect(cardToText({ type: "numcn", data: NUMCN_VIEW }))
+    .toBe("中文数字：一万二千三百\n大写：壹万贰仟叁佰\n金额：人民币壹万贰仟叁佰元整")
+  expect(cardToText({ type: "installment", data: INSTALLMENT_VIEW }))
+    .toBe("分期：¥12000 · 12 期 · 每期 0.6%\n每期还 ¥1072 · 总手续费 ¥864\n名义年化 7.2% · 实际年化（IRR）13.8%")
+  expect(cardToText({ type: "pregnancy", data: PREGNANCY_VIEW }))
+    .toBe("孕周：末次月经 2026-05-10\n孕中期（14–27 周） · 27 周 + 2\n预产期 2027-02-14（还有 89 天）")
+  expect(cardToText({ type: "idcard", data: IDCARD_VIEW }))
+    .toBe("身份证：330102 **** **** 123X\n校验位正确\n出生 1995-08-20 · 男 · 浙江")
+  expect(cardToText({ type: "weeknum", data: WEEKNUM_VIEW }))
+    .toBe("周数：2026-11-17（周二）\n2026 年第 47 周（ISO） · 年内第 321 天 · Q4")
+})
+
 test("日期分隔线与引用头：按本地日历日分组，引用块折行封顶", () => {
   const NOW = new Date(2026, 10, 17, 15, 30).getTime()
   expect(dayDividerLabel(NOW, NOW)).toBe("今天")
@@ -2578,4 +2943,22 @@ test("⌘K 消息检索覆盖卡片与天气：卡片内容可回找，其余消
   expect(messageSearchText({ id: "m5", kind: "weather", city: "上海", days: 1, state: "error", error: "取不到" })).toBe("")
   expect(messageSearchText({ id: "m6", kind: "approval", approvalId: "a1", taskId: "t1" })).toBe("")
   expect(messageSearchText({ id: "m7", kind: "ask", requestId: "k1", taskId: "t1" })).toBe("")
+
+  // 新卡片同样经确定性转写参与检索：中文数字的大写、分期的 IRR、
+  // 身份证的打码号码与省份都搜得到（数值 / 结论由界面算，不在围栏里）。
+  expect(messageSearchText({
+    id: "m8",
+    kind: "card",
+    card: { type: "numcn", data: { value: 12300, currency: "¥" } },
+  })).toContain("壹万贰仟叁佰")
+  expect(messageSearchText({
+    id: "m9",
+    kind: "card",
+    card: { type: "installment", data: { title: "这台手机分期", principal: 12000, months: 12, feeRate: 0.006 } },
+  })).toContain("13.8%")
+  expect(messageSearchText({
+    id: "m10",
+    kind: "card",
+    card: { type: "idcard", data: { id: "33010219950820123X" } },
+  })).toContain("浙江")
 })
