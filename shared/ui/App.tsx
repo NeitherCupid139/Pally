@@ -48,7 +48,7 @@ import {
   type LiveTask,
 } from "./src/bridge"
 import { refreshImStatus } from "./src/im-providers"
-import Chat, { type QueuedItem } from "./src/components/Chat"
+import Chat, { hydrateDrafts, type QueuedItem } from "./src/components/Chat"
 import BridgeBanner from "./src/components/BridgeBanner"
 import CommandPalette from "./src/components/CommandPalette"
 import CreateGroupDialog from "./src/components/CreateGroupDialog"
@@ -213,6 +213,9 @@ export function App(): JSX.Element {
   getItem(OB_KEY)
     .then((v) => onboarded.set(v === "1"))
     .catch(() => onboarded.set(false))
+  // 未发出的会话草稿落盘在 `pally.drafts`，启动时读回（读回前 Composer 先渲染
+  // 空框，读到后自动回填；用户在读回前已开始打字则以现场输入为准）。
+  void hydrateDrafts()
   // Bot 列表从空开始：第一个助理由引导页（第 5 步）或「新建」创建。
   // 会话与任务亦经宿主桥（PallyBridgeView）与 `pally` CLI 保持联动。
   const bots = signal<Bot[]>([])

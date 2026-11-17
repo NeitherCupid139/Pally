@@ -45,7 +45,9 @@ import ModelPicker from "./ModelPicker"
 import { Spinner } from "./Spinner"
 import MessageView, { TypingBubble, WorkingStatus, type Actions } from "./Messages"
 import { InlineEmpty } from "./SidePanelTabs"
+import { preview } from "./Sidebar"
 import { IM_PROVIDERS, imProvidersForBot } from "../im-providers"
+import { getItem, setItem } from "../store"
 
 export interface QueuedItem {
   id: string
@@ -63,8 +65,85 @@ export interface RunningTask {
 
 /** 会话草稿：按助理保留输入框文字（2026-11-17）。Composer 在切会话 / 切页时
  *  整个子树卸载，局部 text 信号会没——写入这份 Map，切回来时回填。
- *  键是 bot id（含群组外的所有助理），值是最后一次输入的内容；发送即清。 */
+ *  键是 bot id（含群组外的所有助理），值是最后一次输入的内容；发送即清。
+ *
+ *  这份 Map 还会**落盘**（`pally.drafts`）：关掉应用再打开，没发出去的半句话
+ *  还在原处。写入走 `store` 的异步 API，改动按 400ms 防抖合并——每敲一个字都
+ *  落一次盘既慢又没必要。启动时 `hydrateDrafts()` 读回存量，读到之前先渲染
+ *  空框（同 App 的 onboarded 口径），读到后若输入框仍是空且没被用户动过才回填。 */
 const COMPOSER_DRAFTS = new Map<string, string>()
+const DRAFTS_KEY = "pally.drafts"
+const DRAFT_PERSIST_MS = 400
+
+/** 草稿落盘的防抖句柄与「用户是否已在本会话动过输入框」标记。 */
+let draftTimer: ReturnType<typeof setTimeout> | null = null
+let draftsTouched = false
+/** 存量是否已读回（读回前不落盘，免得用空 Map 覆盖掉磁盘上的草稿）。 */
+let draftsHydrated = false
+/** 读回完成的次数：Composer 靠它知道「存量到了、可以回填」。 */
+const draftsHydratedAt = signal(0)
+
+/** 草稿 Map → 落盘字符串（纯函数）：空草稿不落，省一条无用记录。 */
+export function draftsToPayload(drafts: Map<string, string>): string {
+  const obj: Record<string, string> = {}
+  for (const [id, text] of drafts) if (text !== "") obj[id] = text
+  const payload = JSON.stringify(obj)
+  return payload === "{}" ? "" : payload
+}
+
+/** 落盘字符串 → 草稿条目（纯函数）：坏数据 / 非字符串值一律丢弃，不抛。
+ *  只返回合法条目，合并不清理孤儿条目（助理删了，草稿只是查不到而已）。 */
+export function parseDraftsPayload(raw: string | null): [string, string][] {
+  if (!raw) return []
+  let obj: unknown
+  try {
+    obj = JSON.parse(raw)
+  } catch {
+    return []
+  }
+  if (typeof obj !== "object" || obj === null || Array.isArray(obj)) return []
+  const out: [string, string][] = []
+  for (const [id, text] of Object.entries(obj as Record<string, unknown>)) {
+    if (typeof text === "string" && text !== "") out.push([id, text])
+  }
+  return out
+}
+
+/** 把当前 Map 序列化落盘。 */
+function flushDrafts() {
+  draftTimer = null
+  if (!draftsHydrated) return
+  void setItem(DRAFTS_KEY, draftsToPayload(COMPOSER_DRAFTS)).catch(() => {})
+}
+
+/** 合并写：改动后 400ms 落一次盘。 */
+function scheduleDraftPersist() {
+  draftsTouched = true
+  if (draftTimer !== null) clearTimeout(draftTimer)
+  draftTimer = setTimeout(flushDrafts, DRAFT_PERSIST_MS)
+}
+
+/**
+ * 启动时读回存量草稿（App 挂载时调一次，幂等）。
+ * 读回的是**上次退出时没发出去的文字**；合并时以现场输入为准（读回前已打字的
+ * 助理不被覆盖），坏数据静默忽略。
+ */
+export async function hydrateDrafts(): Promise<void> {
+  if (draftsHydrated) return
+  let raw: string | null = null
+  try {
+    raw = await getItem(DRAFTS_KEY)
+  } catch {
+    raw = null
+  }
+  draftsHydrated = true
+  for (const [id, text] of parseDraftsPayload(raw)) {
+    // 用户在读回完成前已经开始打字 → 现场输入优先，不覆盖。
+    if (!COMPOSER_DRAFTS.has(id)) COMPOSER_DRAFTS.set(id, text)
+  }
+  // 通知已挂载的 Composer 回填（读回晚于首帧时靠这一步）。
+  draftsHydratedAt.set(draftsHydratedAt() + 1)
+}
 
 /** 发送历史：按助理保留已发出的正文，↑ 调出上一条（2026-11-17）。
  *  键是 bot id，值是**从旧到新**的正文队列（封顶 20 条：再多就没用了，
@@ -151,6 +230,46 @@ export function botActivityFromTasks(
 }
 
 /**
+ * 会话里的卡片索引（纯函数）：把消息流里的富卡片与 ready 天气收成一份可跳转
+ * 的清单，最新的在前。
+ *
+ * 为什么需要它：一次长对话会攒下几十张算过的账（房贷、分期、税后工资…），
+ * 想回看某一张只能一路往上翻。索引给出一行一条的入口，点行就跳到那张卡
+ * （复用引用跳回的 `jumpToMessage`）。
+ *
+ * 只收 `card` 与 ready 天气——loading / error 天气没有可看的内容；摘要取
+ * `preview()`（与侧栏一行摘要同一口径），因此卡片与天气的文案不会两处漂移。
+ */
+export interface CardIndexEntry {
+  /** 消息 id（跳转与去重都用它）。 */
+  id: string
+  /** 序号（从最新往回数，1 起）：`#12`。 */
+  seq: number
+  /** 卡片类型（`loan` / `weather` …），给图标与分类用。 */
+  kind: string
+  /** 一行摘要（侧栏 preview 同源）。 */
+  summary: string
+}
+
+export function cardIndex(
+  messages: Message[] | undefined,
+  previewOf: (m: Message) => string,
+): CardIndexEntry[] {
+  if (!messages || messages.length === 0) return []
+  const out: CardIndexEntry[] = []
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i]
+    if (!m) continue
+    if (m.kind === "card") {
+      out.push({ id: m.id, seq: out.length + 1, kind: m.card.type, summary: previewOf(m) })
+    } else if (m.kind === "weather" && m.state === "ready" && m.data) {
+      out.push({ id: m.id, seq: out.length + 1, kind: "weather", summary: previewOf(m) })
+    }
+  }
+  return out
+}
+
+/**
  * 消息流尾部的实时状态行：正在执行的具体操作（运行命令…），或「思考中…」。
  * 工具调用结束后模型在思考下一步，所以 `tool_finished` 不给「完成」——直接
  * 进入下一阶段；工具名 → 文案复用执行记录的表（`trace-rows.ts` 的 `toolMeta`），
@@ -216,12 +335,13 @@ function Composer(props: {
   const SEND_ICON = { send: "arrow-up", mic: "mic", cancel: "square" } as const
 
   /** 输入框文字的唯一写入口：同步进按助理的草稿（空串清除）。
-   *  编辑回填 / 快捷短语 / 手打都走这里，切走再回来不丢。 */
+   *  编辑回填 / 快捷短语 / 手打都走这里，切走再回来不丢；改动合并落盘。 */
   const setText = (v: string) => {
     text.set(v)
     const id = props.bot().id
     if (v === "") COMPOSER_DRAFTS.delete(id)
     else COMPOSER_DRAFTS.set(id, v)
+    scheduleDraftPersist()
   }
 
   effect(() => {
@@ -241,6 +361,17 @@ function Composer(props: {
   effect(() => {
     const id = props.bot().id
     text.set(COMPOSER_DRAFTS.get(id) ?? "")
+  })
+
+  // 落盘草稿读回晚于首帧时回填：只在输入框还空、且用户没动过时填，
+  // 免得把已经在打的字冲掉（切助理的 effect 已先跑过一次，这里再补一次）。
+  effect(() => {
+    const n = draftsHydratedAt()
+    if (n === 0 || draftsTouched) return
+    const id = props.bot().id
+    if (text() !== "") return
+    const saved = COMPOSER_DRAFTS.get(id)
+    if (saved) text.set(saved)
   })
 
   const send = () => {
@@ -590,6 +721,8 @@ export default function Chat(props: {
   /** 只看卡片：长对话里把文字气泡收起来，只留富卡片与 ready 天气，方便回翻
    *  算过的账 / 排过的行程。切会话重置，免得上一个会话的筛选把新会话清空。 */
   const cardsOnly = signal(false)
+  /** 卡片索引面板是否展开（切会话自动收起，同 cardsOnly）。 */
+  const indexOpen = signal(false)
   let lastBotId = ""
   effect(() => {
     const currentId = bot().id
@@ -597,8 +730,22 @@ export default function Chat(props: {
       lastBotId = currentId
       windowLimit.set(CHAT_WINDOW_SIZE)
       cardsOnly.set(false)
+      indexOpen.set(false)
     }
   })
+  /** 卡片索引（最新在前）：扫全量消息，不受尾部窗口限制——索引的价值就在于
+   *  能跳到窗口外那些早就滚出视口的卡。摘要复用侧栏 preview，文案不会两处漂移。 */
+  const cardEntries = computed(() => cardIndex(bot().messages, preview))
+  /** 跳到某张卡：先关面板再跳，免得面板盖住落点；窗口外的行先放宽窗口再跳。 */
+  const jumpToCard = async (id: string) => {
+    indexOpen.set(false)
+    const all = bot().messages
+    const at = all.findIndex((m) => m.id === id)
+    // 目标在尾部窗口之外：把窗口放大到能覆盖它（否则行没挂载，量不到位置）。
+    if (at >= 0 && all.length - at > windowLimit()) windowLimit.set(all.length)
+    // 等一帧让窗口内的行挂载后再量位置。
+    setTimeout(() => void jumpToMessage(id), 40)
+  }
   const visibleMessages = () => {
     const all = bot().messages
     const limit = windowLimit()
@@ -1090,6 +1237,19 @@ export default function Chat(props: {
               onPress={() => cardsOnly.update((v) => !v)}
             />
           </View>
+          {/* 卡片索引：长对话里把算过的账收成一份可点跳的清单（有卡片才出现）。 */}
+          <If when={cardEntries().length > 0}>
+            <View style={{ zIndex: 10, marginRight: 2 }}>
+              <StyledButton
+                label="卡片索引"
+                icon="list"
+                iconOnly
+                variant={indexOpen() ? 1 : 3}
+                size="lg"
+                onPress={() => indexOpen.update((v) => !v)}
+              />
+            </View>
+          </If>
           <If when={!props.sideOpen()}>
             <View style={{ zIndex: 10 }}>
               <StyledButton
@@ -1184,6 +1344,86 @@ export default function Chat(props: {
             文字已在气泡里，状态行不再重复。 */}
         <WorkingStatus label={() => ""} reply={() => replyHandoff()} bot={bot()} actions={props.actions} />
       </ScrollShadow>
+
+      {/* 卡片索引面板：贴在顶栏下方右侧，点行跳到那张卡并短暂着色。用绝对定位
+          浮在消息流上（不挤压布局），点 ✕ 或再按一次入口收起。 */}
+      <If when={indexOpen()}>
+        <View
+          style={{
+            position: "absolute",
+            right: 16,
+            top: 60,
+            width: 300,
+            maxHeight: 420,
+            borderRadius: 18,
+            backgroundColor: "#fff",
+            boxShadow: "0 18px 48px -12px rgba(0,0,0,0.3), 0 0 0 0.5px rgba(0,0,0,0.08)",
+            overflow: "hidden",
+            zIndex: 20,
+          }}
+        >
+          <View
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 6,
+              paddingHorizontal: 14,
+              paddingTop: 12,
+              paddingBottom: 8,
+            }}
+          >
+            <Icons name="list" size={13} color="rgba(0,0,0,0.45)" />
+            <Text style={{ flex: 1, fontSize: 12.5, fontWeight: "600", color: "rgba(0,0,0,0.6)" }}>
+              {`卡片 · ${cardEntries().length}`}
+            </Text>
+            <View
+              role="button"
+              accessibilityLabel="收起卡片索引"
+              onPress={() => indexOpen.set(false)}
+              style={{ width: 22, height: 22, borderRadius: 11, alignItems: "center", justifyContent: "center" }}
+              hoverStyle={{ backgroundColor: "rgba(0,0,0,0.05)" }}
+              activeStyle={{ backgroundColor: "rgba(0,0,0,0.08)" }}
+            >
+              <Icons name="x" size={13} color="rgba(0,0,0,0.45)" />
+            </View>
+          </View>
+          <ScrollShadow height={368} contentStyle={{ paddingHorizontal: 8, paddingBottom: 10, gap: 2 }}>
+            <Each of={cardEntries()} key={(e) => e.id}>
+              {(e) => (
+                <View
+                  role="button"
+                  accessibilityLabel={`跳到卡片 ${e().seq}：${e().summary}`}
+                  onPress={() => void jumpToCard(e().id)}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 10,
+                    paddingHorizontal: 8,
+                    paddingVertical: 8,
+                    borderRadius: 10,
+                  }}
+                  hoverStyle={{ backgroundColor: "rgba(0,0,0,0.04)" }}
+                  activeStyle={{ backgroundColor: "rgba(0,0,0,0.07)" }}
+                >
+                  <Text
+                    style={{
+                      width: 26,
+                      fontVariant: ["tabular-nums"],
+                      fontSize: 11,
+                      color: "rgba(0,0,0,0.35)",
+                    }}
+                  >
+                    {`#${e().seq}`}
+                  </Text>
+                  <Text style={{ flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 17, color: "rgba(0,0,0,0.78)", numberOfLines: 1 }}>
+                    {e().summary}
+                  </Text>
+                </View>
+              )}
+            </Each>
+          </ScrollShadow>
+        </View>
+      </If>
 
       {/* 回到底部：离底超过一段缓冲才弹（ScrollShadow 汇报），点了回到最新。
           顶在底栏上方，不遮输入框；新消息自动滚到底时它自己消失。 */}

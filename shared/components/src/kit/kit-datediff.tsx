@@ -10,6 +10,7 @@
 import { Text, View, type TextStyle, type ViewStyle } from "nsh";
 import { Icons } from "../Icons";
 import { T } from "./kit";
+import { parseYmdTime } from "./date-ymd";
 
 export interface DateDiffCardProps {
 	/** 标题（「距离项目上线」）。 */
@@ -42,24 +43,10 @@ export interface DateDiffReport {
 
 const WEEKDAY = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
 
-/** `YYYY-MM-DD` → 本地零点时间戳；非法日期返回 null。 */
-function parseYmd(date: string): number | null {
-	const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
-	if (!m) return null;
-	const year = Number(m[1]);
-	const month = Number(m[2]);
-	const day = Number(m[3]);
-	if (month < 1 || month > 12 || day < 1 || day > 31) return null;
-	const d = new Date(year, month - 1, day);
-	// 反查：2026-02-30 这类会溢出成 3 月，判回非法。
-	if (d.getFullYear() !== year || d.getMonth() !== month - 1 || d.getDate() !== day) return null;
-	return d.getTime();
-}
-
 /** 间隔推算（纯函数）：自然日差、工作日、周末、周数与结束日星期。 */
 export function dateDiffReport(from: string, to: string): DateDiffReport | null {
-	const a = parseYmd(from);
-	const b = parseYmd(to);
+	const a = parseYmdTime(from);
+	const b = parseYmdTime(to);
 	if (a === null || b === null || b < a) return null;
 	const days = Math.round((b - a) / 86400000);
 	let workdays = 0;

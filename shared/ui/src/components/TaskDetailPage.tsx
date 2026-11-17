@@ -69,6 +69,29 @@ function resultTranscript(plan: CardPlan): string {
   return parts.join("\n\n")
 }
 
+/** 结果 → 卡片计划的内容缓存：同一段结果正文只拆一次。
+ *
+ *  `resultPlan` 是 computed，任务详情每次刷新（轮询回包、重开详情）都会重算；
+ *  而 `planCardReply` 每次都调 `newId()` 生成新 id。抽签卡的抽中结果按
+ *  `seedKey = 消息 id` 缓存（kit-pick 的 PICKED），id 一变就等于**重新抽一次**
+ *  ——重开详情会看到另一个结果，这是错的。按结果正文缓存后，同一段结果拿到的
+ *  消息 id 恒定，抽签 / 密码这类「本机生成」的卡在重挂载后保持不变。 */
+const PLAN_CACHE = new Map<string, CardPlan>()
+const PLAN_CACHE_MAX = 8
+
+function planForResult(raw: string): CardPlan {
+  const hit = PLAN_CACHE.get(raw)
+  if (hit) return hit
+  const plan = planCardReply(raw, () => uid("detail-card"))
+  // 只留最近几条：详情页一次只看一个任务，缓存只为跨重算稳定，不必长大。
+  if (PLAN_CACHE.size >= PLAN_CACHE_MAX) {
+    const oldest = PLAN_CACHE.keys().next()
+    if (!oldest.done) PLAN_CACHE.delete(oldest.value)
+  }
+  PLAN_CACHE.set(raw, plan)
+  return plan
+}
+
 /** 进场 / 退场时长（位移走 travel 曲线）。 */
 const PUSH_IN_MS = 260
 const PUSH_OUT_MS = 200
@@ -119,8 +142,8 @@ export default function TaskDetailPage(props: {
   }
   const events = computed(() => detail()?.events ?? [])
   /** 结果正文里的卡片围栏拆成 ready 卡片消息（与会话页同口径，见 C-79）；
-   *  稳定 id 只在本次详情展示用，不进全局消息流。 */
-  const resultPlan = computed(() => planCardReply(task()?.result ?? "", () => uid("detail-card")))
+   *  稳定 id 按结果正文缓存，重算不换 id（否则抽签卡会重抽，见 planForResult）。 */
+  const resultPlan = computed(() => planForResult(task()?.result ?? ""))
   /** 该任务当前的待审批（存在即显示「为什么问你」摘要）。 */
   const approval = computed(() =>
     liveApprovals().find((a) => props.target() !== null && a.task_id === props.target()!.id),

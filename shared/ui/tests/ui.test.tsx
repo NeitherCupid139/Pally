@@ -2,8 +2,9 @@
 // 不依赖宿主壳与显示器。验证**界面逻辑与可达性**；像素观感仍靠真机/窗口人工验收。
 import { expect, open, test } from "nsh/test"
 import { cliTasks, parseCliTaskTitle } from "../src/components/Tasks"
-import { botActivityFromTasks, botStateFromTasks, replyAfterWork, workingStatusLabel } from "../src/components/Chat"
+import { botActivityFromTasks, botStateFromTasks, cardIndex, draftsToPayload, parseDraftsPayload, replyAfterWork, workingStatusLabel } from "../src/components/Chat"
 import { connectorApps, type Bot } from "../src/data"
+import { preview } from "../src/components/Sidebar"
 import { fontScaleFactor } from "../src/theme"
 import type { LiveTask, LiveTaskInboxItem, TaskActivity } from "../src/bridge"
 import type { Message, WeatherView } from "../src/data"
@@ -38,6 +39,12 @@ import { pickFrom } from "../../components/src/kit/kit-pick"
 import { workoutTotalSets } from "../../components/src/kit/kit-workout"
 import { scorecardTotals } from "../../components/src/kit/kit-scorecard"
 import { savingsTotals } from "../../components/src/kit/kit-savings"
+import { powerReport } from "../../components/src/kit/kit-power"
+import { parkingReport } from "../../components/src/kit/kit-parking"
+import { tileReport } from "../../components/src/kit/kit-tile"
+import { bodyFatReport } from "../../components/src/kit/kit-bodyfat"
+import { subscriptionReport } from "../../components/src/kit/kit-subscription"
+import { parseYmd, parseYmdTime } from "../../components/src/kit/date-ymd"
 import { regexMatches } from "../../components/src/kit/kit-regex"
 import { textStats } from "../../components/src/kit/kit-textstats"
 import { sleepSuggestions } from "../../components/src/kit/kit-sleep"
@@ -3308,4 +3315,271 @@ test("⌘K 消息检索覆盖卡片与天气：卡片内容可回找，其余消
   const readyWeather = { ...loadingWeather, state: "ready", data: WEATHER_VIEW as unknown as WeatherView } as Message
   expect(messageSearchText(readyWeather)).toContain("晴")
   expect(messageSearchText(readyWeather)).toBe(messageSearchText(readyWeather))
+})
+
+test("会话草稿落盘：空草稿不落、坏数据静默丢弃、读回以现场输入为准", () => {
+  // 空 Map 落成空串（不写一条 "{}" 的无用记录）。
+  expect(draftsToPayload(new Map())).toBe("")
+  // 只落非空草稿，按助理分键。
+  expect(draftsToPayload(new Map([["b1", "帮我排个"], ["b2", ""], ["b3", "周三的会"]]))).toBe(
+    JSON.stringify({ b1: "帮我排个", b3: "周三的会" }),
+  )
+  // 读回：合法条目原样给出，顺序与写入一致。
+  expect(parseDraftsPayload(JSON.stringify({ b1: "帮我排个" }))).toEqual([["b1", "帮我排个"]])
+  // 坏数据一律当没有，不抛：空串 / 非 JSON / 数组 / 非字符串值 / 空值。
+  expect(parseDraftsPayload(null)).toEqual([])
+  expect(parseDraftsPayload("")).toEqual([])
+  expect(parseDraftsPayload("{oops")).toEqual([])
+  expect(parseDraftsPayload("[1,2]")).toEqual([])
+  expect(parseDraftsPayload(JSON.stringify({ b1: 42, b2: null, b3: "", b4: "留下" }))).toEqual([
+    ["b4", "留下"],
+  ])
+  // 往返一致：落盘再读回不丢内容（多助理各自保留）。
+  const drafts = new Map([["b1", "第一句"], ["b2", "第二句"]])
+  expect(parseDraftsPayload(draftsToPayload(drafts)).sort()).toEqual([
+    ["b1", "第一句"],
+    ["b2", "第二句"],
+  ])
+})
+
+test("电费 / 停车 / 瓷砖 / 体脂 / 订阅 围栏解析与确定性派生", () => {
+  const POWER_VIEW = { title: "空调开一晚", watts: 1500, hoursPerDay: 8 }
+  const PARKING_VIEW = { title: "商场停车", enter: "10:10", exit: "13:40", ratePerHour: 8, freeMinutes: 30 }
+  const TILE_VIEW = { title: "客厅铺砖", areaM2: 25, perBox: 6 }
+  const BODYFAT_VIEW = { title: "我现在的体脂", sex: "male" as const, heightCm: 178, waistCm: 85, neckCm: 38 }
+  const SUBSCRIPTION_VIEW = {
+    title: "我的订阅",
+    items: [
+      { name: "音乐会员", amount: 68, cycle: "month" as const },
+      { name: "云盘", amount: 998, cycle: "year" as const },
+    ],
+  }
+
+  const ok = parseCardReply(
+    "算好了。\n```power\n" + JSON.stringify(POWER_VIEW) +
+      "\n```\n```parking\n" + JSON.stringify(PARKING_VIEW) +
+      "\n```\n```tile\n" + JSON.stringify(TILE_VIEW) +
+      "\n```\n```bodyfat\n" + JSON.stringify(BODYFAT_VIEW) +
+      "\n```\n```subscription\n" + JSON.stringify(SUBSCRIPTION_VIEW) + "\n```",
+  )
+  expect(ok.text).toBe("算好了。")
+  expect(ok.cards.length).toBe(5)
+  expect(ok.cards.map((c) => (c as { card: { type: string } }).card.type)).toEqual([
+    "power", "parking", "tile", "bodyfat", "subscription",
+  ])
+
+  // 电费：1500W × 1 台 × 8 小时 ÷ 1000 = 12 度/天；月 30 天、年 365 天。
+  const pw = powerReport(1500, 8)
+  expect(pw!.kwhDay).toBe(12)
+  expect(pw!.kwhMonth).toBe(360)
+  expect(pw!.kwhYear).toBe(4380)
+  expect(pw!.costYear).toBe(2628)
+  // 缺省小时 / 电价 / 台数 → estimated；全给就不算估算。
+  expect(powerReport(1500)!.estimated).toBe(true)
+  expect(powerReport(1500, 8, 0.6, 2)!.estimated).toBe(false)
+  expect(powerReport(1500, 8, 0.6, 2)!.kwhDay).toBe(24)
+  expect(powerReport(0)).toBe(null)
+  expect(powerReport(20001)).toBe(null)
+  expect(powerReport(1500, 0)).toBe(null)
+  expect(powerReport(1500, 25)).toBe(null)
+  expect(powerReport(1500, 8, 0.01)).toBe(null)
+  expect(powerReport(1500, 8, 6)).toBe(null)
+  expect(powerReport(1500, 8, 0.6, 1.5)).toBe(null)
+  expect(powerReport(1500, 8, 0.6, 101)).toBe(null)
+
+  // 停车：10:10 → 13:40 = 210 分；扣 30 分免费后 180 分，按半小时 6 个单位 × ¥8/2 = ¥24。
+  const pk = parkingReport("10:10", "13:40", 8, 30)
+  expect(pk!.minutes).toBe(210)
+  expect(pk!.overnight).toBe(false)
+  expect(pk!.billableMinutes).toBe(180)
+  expect(pk!.units).toBe(6)
+  expect(pk!.fee).toBe(24)
+  // 出场早于入场按次日；不足半小时按半小时向上取整。
+  const overnight = parkingReport("22:30", "01:10", 10)!
+  expect(overnight.overnight).toBe(true)
+  expect(overnight.minutes).toBe(160)
+  expect(overnight.units).toBe(6)
+  expect(overnight.fee).toBe(30)
+  // 封顶价生效并如实标出；未超封顶不标。
+  const capped = parkingReport("10:00", "20:00", 10, 0, 50)!
+  expect(capped.fee).toBe(50)
+  expect(capped.capped).toBe(true)
+  expect(parkingReport("10:00", "11:00", 10, 0, 50)!.capped).toBe(false)
+  // 免费时长覆盖整段 → 0 元（units 0）。
+  expect(parkingReport("10:00", "10:20", 10, 30)!.fee).toBe(0)
+  expect(parkingReport("10:00", "10:00", 10)).toBe(null)
+  expect(parkingReport("25:00", "11:00", 10)).toBe(null)
+  expect(parkingReport("10:00", "11:00", 0.1)).toBe(null)
+  expect(parkingReport("10:00", "11:00", 10, 300)).toBe(null)
+  expect(parkingReport("10:00", "11:00", 10, 0, 0)).toBe(null)
+
+  // 瓷砖：25 m² × 1.08 损耗 ÷ 0.36 m²/片 = 75 片；每箱 6 片 → 13 箱。
+  const tl = tileReport(25)
+  expect(tl!.pieces).toBe(75)
+  expect(tl!.coverageM2).toBe(27)
+  expect(tl!.tileAreaM2).toBe(0.36)
+  expect(tl!.boxes).toBe(null)
+  expect(tileReport(25, 60, 60, 8, 6)!.boxes).toBe(13)
+  expect(tileReport(25)!.estimated).toBe(true)
+  expect(tileReport(25, 80, 80, 10, 3)!.estimated).toBe(false)
+  // 大砖少片、小砖多片（规格参与折算）。
+  expect(tileReport(25, 120, 120, 8)!.pieces).toBe(19)
+  expect(tileReport(25, 30, 30, 8)!.pieces).toBe(300)
+  expect(tileReport(0.1)).toBe(null)
+  expect(tileReport(1001)).toBe(null)
+  expect(tileReport(25, 4)).toBe(null)
+  expect(tileReport(25, 60, 201)).toBe(null)
+  expect(tileReport(25, 60, 60, 31)).toBe(null)
+  expect(tileReport(25, 60, 60, 8, 0)).toBe(null)
+
+  // 体脂：海军围度公式（男：腰 − 颈）；178/85/38 ≈ 16.4% → 「健身」档（14–17%）。
+  const bf = bodyFatReport("male", 178, 85, 38)!
+  expect(bf.pct).toBe(16.4)
+  expect(bf.category).toBe("fitness")
+  expect(bf.rangeText).toBe("14–17%")
+  // 给了体重才出脂肪量 / 去脂体重（16.4% × 70 kg ≈ 11.5 kg）。
+  expect(bf.fatMassKg).toBe(null)
+  const bfW = bodyFatReport("male", 178, 85, 38, undefined, 70)!
+  expect(bfW.fatMassKg).toBe(11.5)
+  expect(bfW.leanMassKg).toBe(58.5)
+  // 女性公式要臀围，缺了直接拒绝；腰围大 → 体脂更高。
+  expect(bodyFatReport("female", 165, 72, 32)).toBe(null)
+  const female = bodyFatReport("female", 165, 72, 32, 95)!
+  expect(female.pct > 0).toBe(true)
+  expect(bodyFatReport("male", 178, 85, 85)).toBe(null)
+  expect(bodyFatReport("male", 99, 85, 38)).toBe(null)
+  expect(bodyFatReport("male", 178, 85, 10)).toBe(null)
+  expect(bodyFatReport("male", 178, 85, 38, undefined, 20)).toBe(null)
+
+  // 订阅：月 12 / 年 1 折算；68×12 + 998 = 1814/年，月均 151.17。
+  const sb = subscriptionReport(SUBSCRIPTION_VIEW.items)!
+  expect(sb.yearlyTotal).toBe(1814)
+  expect(sb.monthlyTotal).toBe(151.17)
+  // 按年支出降序，最贵一项单列。
+  expect(sb.lines[0]!.name).toBe("云盘")
+  expect(sb.lines[0]!.yearly).toBe(998)
+  expect(sb.biggest!.name).toBe("云盘")
+  // 周 52 / 季 4 的口径。
+  expect(subscriptionReport([{ name: "周卡", amount: 10, cycle: "week" }])!.yearlyTotal).toBe(520)
+  expect(subscriptionReport([{ name: "季卡", amount: 100, cycle: "quarter" }])!.yearlyTotal).toBe(400)
+  expect(subscriptionReport([])).toBe(null)
+  expect(subscriptionReport([{ name: "", amount: 10, cycle: "month" }])).toBe(null)
+  expect(subscriptionReport([{ name: "x", amount: 0, cycle: "month" }])).toBe(null)
+  expect(subscriptionReport([{ name: "x", amount: 10, cycle: "day" as never }])).toBe(null)
+
+  // 非法形态 → 整段回落正文：
+  // 电费 功率越界 / 小时越界 / 电价越界 / 台数非整数或越界 /
+  // 停车 同一时刻、时刻非法、费率越界、免费分钟越界、封顶为 0 /
+  // 瓷砖 面积越界、规格越界、损耗非整数或越界、每箱片数为 0 /
+  // 体脂 性别非法、女性缺臀围、腰颈同高、体重越界 /
+  // 订阅 空清单、名字为空、金额为 0、周期不在枚举。
+  for (const [lang, bad] of [
+    ["power", { ...POWER_VIEW, watts: 0 }],
+    ["power", { ...POWER_VIEW, watts: 20001 }],
+    ["power", { ...POWER_VIEW, hoursPerDay: 0 }],
+    ["power", { ...POWER_VIEW, hoursPerDay: 25 }],
+    ["power", { ...POWER_VIEW, pricePerKwh: 0.01 }],
+    ["power", { ...POWER_VIEW, pricePerKwh: 6 }],
+    ["power", { ...POWER_VIEW, count: 1.5 }],
+    ["power", { ...POWER_VIEW, count: 101 }],
+    ["parking", { ...PARKING_VIEW, exit: "10:10" }],
+    ["parking", { ...PARKING_VIEW, enter: "24:00" }],
+    ["parking", { ...PARKING_VIEW, ratePerHour: 0.1 }],
+    ["parking", { ...PARKING_VIEW, freeMinutes: 300 }],
+    ["parking", { ...PARKING_VIEW, cap: 0 }],
+    ["tile", { ...TILE_VIEW, areaM2: 0.1 }],
+    ["tile", { ...TILE_VIEW, areaM2: 1001 }],
+    ["tile", { ...TILE_VIEW, tileLengthCm: 4 }],
+    ["tile", { ...TILE_VIEW, tileWidthCm: 201 }],
+    ["tile", { ...TILE_VIEW, wastePct: 31 }],
+    ["tile", { ...TILE_VIEW, perBox: 0 }],
+    ["bodyfat", { ...BODYFAT_VIEW, sex: "other" }],
+    ["bodyfat", { ...BODYFAT_VIEW, sex: "female" }],
+    ["bodyfat", { ...BODYFAT_VIEW, neckCm: 85 }],
+    ["bodyfat", { ...BODYFAT_VIEW, weightKg: 20 }],
+    ["subscription", { ...SUBSCRIPTION_VIEW, items: [] }],
+    ["subscription", { ...SUBSCRIPTION_VIEW, items: [{ name: " ", amount: 10, cycle: "month" }] }],
+    ["subscription", { ...SUBSCRIPTION_VIEW, items: [{ name: "x", amount: 0, cycle: "month" }] }],
+    ["subscription", { ...SUBSCRIPTION_VIEW, items: [{ name: "x", amount: 10, cycle: "day" }] }],
+  ] as const) {
+    const rawBad = "```" + lang + "\n" + JSON.stringify(bad) + "\n```"
+    expect(parseCardReply(rawBad)).toEqual({ text: rawBad, cards: [] })
+  }
+
+  // 可选字段宽松：电费全参数、停车带封顶、瓷砖带规格与箱数、体脂带体重、订阅带币种。
+  const sparse = parseCardReply(
+    "```power\n" + JSON.stringify({ watts: 800, hoursPerDay: 5, pricePerKwh: 0.55, count: 3 }) +
+      "\n```\n```parking\n" + JSON.stringify({ enter: "09:00", exit: "12:00", ratePerHour: 6, freeMinutes: 15, cap: 15 }) +
+      "\n```\n```tile\n" + JSON.stringify({ areaM2: 12, tileLengthCm: 80, tileWidthCm: 80, wastePct: 5, perBox: 3 }) +
+      "\n```\n```bodyfat\n" + JSON.stringify({ sex: "female", heightCm: 165, waistCm: 72, neckCm: 32, hipCm: 95, weightKg: 55 }) +
+      "\n```\n```subscription\n" + JSON.stringify({ items: [{ name: "x", amount: 10, cycle: "week" }], currency: "$" }) + "\n```",
+  )
+  expect(sparse.cards.length).toBe(5)
+  expect((sparse.cards[1] as { card: { data: { cap: number } } }).card.data.cap).toBe(15)
+
+  // 复制文本：五张新卡各有转写形态（派生值由界面算）。
+  expect(cardToText({ type: "power", data: POWER_VIEW }))
+    .toBe("电费：1500 瓦 · 每天 8 小时 · 电价 0.6 元/度\n每天 12 度 · 每月约 ¥216 · 每年约 ¥2628 · 碳排放 2497.9 kg/年")
+  expect(cardToText({ type: "parking", data: PARKING_VIEW }))
+    .toBe("停车：10:10 → 13:40 · ¥8/小时\n停车 3 小时 30 分 · 免费 30 分钟 · 应付 ¥24")
+  expect(cardToText({ type: "tile", data: TILE_VIEW }))
+    .toBe("瓷砖：25 m² · 60 × 60 厘米 · 损耗 8%\n约 75 片（折合 27 m² · 13 箱）")
+  expect(cardToText({ type: "bodyfat", data: BODYFAT_VIEW }))
+    .toBe("体脂率：男 · 身高 178 cm · 腰 85 / 颈 38 cm\n约 16.4%（健身，参考 14–17%）")
+  expect(cardToText({ type: "subscription", data: SUBSCRIPTION_VIEW }))
+    .toBe("订阅：2 项\n每年 ¥1814 · 每月约 ¥151.17\n- 云盘 每年 ¥998 → 每年 ¥998\n- 音乐会员 每月 ¥68 → 每年 ¥816")
+})
+
+test("YYYY-MM-DD 解析收敛为一份实现：溢出日期判回非法，日期与时间戳两形态同源", () => {
+  // 合法日期：本地零点，日期 / 时间戳两形态互相对得上。
+  const d = parseYmd("2026-11-17")!
+  expect(d.getFullYear()).toBe(2026)
+  expect(d.getMonth()).toBe(10)
+  expect(d.getDate()).toBe(17)
+  expect(parseYmdTime("2026-11-17")).toBe(d.getTime())
+  // 闰日照常合法；平年 2 月 29 判回非法（溢出反查）。
+  expect(parseYmd("2024-02-29")).not.toBe(null)
+  expect(parseYmd("2026-02-29")).toBe(null)
+  // 2026-02-30 会被 Date 溢出成 3 月 2 日，反查判回非法。
+  expect(parseYmd("2026-02-30")).toBe(null)
+  expect(parseYmdTime("2026-02-30")).toBe(null)
+  // 格式不符 / 越界月日 / 空串。
+  expect(parseYmd("2026-1-1")).toBe(null)
+  expect(parseYmd("2026/11/17")).toBe(null)
+  expect(parseYmd("2026-13-01")).toBe(null)
+  expect(parseYmd("2026-00-10")).toBe(null)
+  expect(parseYmd("")).toBe(null)
+  expect(parseYmdTime("")).toBe(null)
+  // 四张日期卡共用同一实现：同样的非法输入在各自报告函数里都拿 null。
+  expect(dateDiffReport("2026-02-30", "2026-03-01")).toBe(null)
+  expect(ageReport("2026-02-30")).toBe(null)
+  expect(pregnancyReport("2026-02-30")).toBe(null)
+  expect(weeknumReport("2026-02-30")).toBe(null)
+})
+
+test("卡片索引：只收卡片与 ready 天气、最新在前、摘要与侧栏 preview 同源", () => {
+  const messages: Message[] = [
+    { id: "u1", kind: "user", text: "帮我算房贷" },
+    { id: "c1", kind: "card", card: { type: "loan", data: { principal: 100, rate: 4.2, years: 30 } } },
+    { id: "b1", kind: "bot", text: "算好了" },
+    { id: "w-loading", kind: "weather", city: "上海", days: 1, state: "loading" },
+    { id: "w-ready", kind: "weather", city: "上海", days: 1, state: "ready", data: WEATHER_VIEW as unknown as WeatherView },
+    { id: "c2", kind: "card", card: { type: "tip", data: { bill: 300, tipRate: 10, people: 3 } } },
+    { id: "a1", kind: "approval", approvalId: "ap", taskId: "t1" },
+  ]
+  const entries = cardIndex(messages, preview)
+  // 只收 c1 / w-ready / c2，最新在前；文字、loading 天气、审批都不进索引。
+  expect(entries.map((e) => e.id)).toEqual(["c2", "w-ready", "c1"])
+  // 序号从最新往回数 1 起。
+  expect(entries.map((e) => e.seq)).toEqual([1, 2, 3])
+  // 类型给图标分类用；天气归一为 "weather"。
+  expect(entries.map((e) => e.kind)).toEqual(["tip", "weather", "loan"])
+  // 摘要与侧栏 preview 同一口径（不另写一份文案，避免两处漂移）。
+  expect(entries[2]!.summary).toBe(preview(messages[1]))
+  expect(entries[0]!.summary).toBe("AA：300 元 3 人")
+  // 空 / 缺省消息流给空索引（入口钮据此隐藏）。
+  expect(cardIndex([], preview)).toEqual([])
+  expect(cardIndex(undefined, preview)).toEqual([])
+  // 只有文字气泡时也是空索引。
+  expect(cardIndex([{ id: "u", kind: "user", text: "你好" }], preview)).toEqual([])
 })

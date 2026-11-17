@@ -10,6 +10,7 @@
 import { Text, View, type TextStyle, type ViewStyle } from "nsh";
 import { Icons } from "../Icons";
 import { T } from "./kit";
+import { parseYmd } from "./date-ymd";
 
 export interface AgeCardProps {
 	/** 出生日期 `YYYY-MM-DD`（过去的真实日历日）。 */
@@ -61,19 +62,6 @@ export interface AgeReport {
 	zodiac: string;
 	/** 星座（如「狮子座」）。 */
 	starSign: string;
-}
-
-/** `YYYY-MM-DD` → 本地零点；非法日期返回 null（2026-02-30 这类溢出判回非法）。 */
-function parseYmd(date: string): Date | null {
-	const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
-	if (!m) return null;
-	const year = Number(m[1]);
-	const month = Number(m[2]);
-	const day = Number(m[3]);
-	if (month < 1 || month > 12 || day < 1 || day > 31) return null;
-	const d = new Date(year, month - 1, day);
-	if (d.getFullYear() !== year || d.getMonth() !== month - 1 || d.getDate() !== day) return null;
-	return d;
 }
 
 /** 该年的生日（2 月 29 在平年退到 3 月 1 日）。 */
