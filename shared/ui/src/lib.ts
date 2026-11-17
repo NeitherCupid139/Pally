@@ -57,6 +57,17 @@ export function quotePrefix(who: string, at: number | undefined, text: string): 
   return [`> 引用 ${who}${time}：`, ...shown].join("\n")
 }
 
+/**
+ * 从带引用头的正文里掐掉引用段，返回给用户看的正文（气泡显示用）。
+ * 引用头由 quotePrefix 生成、发送与掐头走同一个函数，前后必然咬合；
+ * 用户手改过的（前缀对不上）原样显示，引用 chip 仍按快照渲染。
+ */
+export function stripQuotePrefix(text: string, quote: { who: string; at?: number; text: string } | undefined): string {
+  if (!quote) return text
+  const prefix = `${quotePrefix(quote.who, quote.at, quote.text)}\n\n`
+  return text.startsWith(prefix) ? text.slice(prefix.length) : text
+}
+
 /** 桌面断点：768pt（见 COMPAT C-9）。 */
 export const isWide = () => windowSize().width >= 768
 

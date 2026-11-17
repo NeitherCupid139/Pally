@@ -1226,6 +1226,9 @@ function ScrollShadow(props: {
 	/** 是否已滚到离底部 NEAR_BOTTOM_PX 内（含未滚动 / 内容不足一屏）。变化时
 	 *  汇报一次，供「回到底部」这类浮层显隐（消息流先例）。 */
 	onNearBottomChange?: (near: boolean) => void;
+	/** 滚动偏移（随 onScroll 汇报，只在变化 ≥ 1px 时给）：供「跳到某条消息」
+	 *  这类定位计算当前基准（引用跳回先例）。 */
+	onOffsetChange?: (offset: number) => void;
 	children: JSX.Element | JSX.Element[];
 }) {
 	const vertical = props.orientation !== "horizontal";
@@ -1295,6 +1298,7 @@ function ScrollShadow(props: {
 					const next = vertical ? e.offset.y : e.offset.x;
 					if (Math.abs(next - offset()) >= 1) {
 						offset.set(next);
+						props.onOffsetChange?.(next);
 					}
 				}}
 				onLayout={({ bounds }) => viewLen.set(vertical ? bounds.size.height : bounds.size.width)}

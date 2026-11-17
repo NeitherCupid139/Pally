@@ -449,11 +449,13 @@ export function App(): JSX.Element {
     quote: (msgId) => {
       const owner = bots().find((b) => b.messages.some((m) => m.id === msgId))
       const target = owner?.messages.find((m) => m.id === msgId)
-      // 只收文字气泡（user / bot）；卡片与系统行没有可引的正文。
+      // 只收有正文的文字气泡（user / bot）；卡片与系统行没有可引的正文。
       if (!owner || !target || (target.kind !== "user" && target.kind !== "bot")) return
+      if (target.text.trim() === "") return
       editingMessageId.set(null)
       quoting.set({
         botId: owner.id,
+        id: target.id,
         who: target.kind === "user" ? "我" : owner.name,
         at: target.sentAt,
         text: target.text,
@@ -590,7 +592,7 @@ export function App(): JSX.Element {
   /** 正在编辑的用户消息 id：发送时原地更新该条并重跑回合，不再追加重复消息。 */
   const editingMessageId = signal<string | null>(null)
   /** 当前引用：被引消息的内容与它所属的会话（发送时只对同会话生效）。 */
-  const quoting = signal<{ botId: string; who: string; at?: number; text: string } | null>(null)
+  const quoting = signal<{ botId: string; id: string; who: string; at?: number; text: string } | null>(null)
   // 切换助理即退出编辑态：编辑的是原助理的消息，换人后继续编辑容易发错对象。
   // 引用同理（引用头属于被引的那条会话）。
   effect(() => {
@@ -607,9 +609,9 @@ export function App(): JSX.Element {
   /** 发送即直发：任务在跑时新内容由 CLI 评估——直接并入当前任务还是等完成
    *  再做（2026-11-15 人工指示，UI 不再有队列 / 引导模式）。queuedMessages
    *  只承担流回执 ↔ 消息的绑定与停止键，不再是「排队」语义。 */
-  const sendTo = (botId: string, text: string) => {
+  const sendTo = (botId: string, text: string, quote?: { id: string; who: string; at?: number; text: string }) => {
     const msgId = uid()
-    push(botId, { id: msgId, kind: "user", text })
+    push(botId, { id: msgId, kind: "user", text, quote })
     queuedMessages.update((q) => [
       ...q,
       {
@@ -650,11 +652,16 @@ export function App(): JSX.Element {
       editAndResend(editingId, text)
       return
     }
-    // 引用头随正文一起发（拼成 markdown blockquote，CLI 与助理都能看到出处）；
-    // 发送即消费——不管成功失败都不再挂着。
+    // 引用头随正文一起发（拼成 markdown blockquote，CLI 与助理都能看到出处），
+    // 同时把被引消息快照存进结构化字段：气泡据此把引用头折叠成可点的引用 chip
+    // （点按跳回原消息）。发送即消费——不管成功失败都不再挂着。
     const q = activeQuote()
     quoting.set(null)
-    sendTo(activeId(), q ? `${quotePrefix(q.who, q.at, q.text)}\n\n${text}` : text)
+    sendTo(
+      activeId(),
+      q ? `${quotePrefix(q.who, q.at, q.text)}\n\n${text}` : text,
+      q ? { id: q.id, who: q.who, at: q.at, text: q.text } : undefined,
+    )
   }
 
   /** 编辑重发：被编辑的消息原地更新为新正文（其后本地消息一并收起，重答从

@@ -2749,6 +2749,22 @@ Soul（一句话一条），并顺口说一声「已记进我的 Soul」。新�
 - 年龄：{"date":"1995-08-20","title":"生日","note":"……"}
   （出生日来自用户原话，格式 YYYY-MM-DD，必须是已过去的真实日历日（不晚于今天）；
   **不要写「几岁」「属什么」「什么星座」**——周岁 / 生肖 / 星座由界面按本地日历算，写了会被整卡拒绝）。
+- 税后工资：{"gross":25000,"social":3000,"special":1500,"currency":"¥","note":"……"}
+  （税前月薪 / 五险一金个人合计 / 专项附加扣除都来自用户原话，单位是元，不知道就问一句，
+  social 与 special 可省（缺省 0）；**不要写「到手多少」「税多少」**——界面按内置月度税率表算，
+  写了会被整卡拒绝）。
+- 饮水：{"weightKg":60,"cups":[{"name":"水杯","ml":250,"at":"08:10"}],"note":"……"}
+  （体重与每杯的容量（ml）来自用户原话，最多 10 杯；at 是 24 小时制 HH:MM 可省；
+  **不要写「还差多少达标」**——推荐量按体重 × 30ml 由界面算，写了会被整卡拒绝）。
+- 下载时长：{"size":50,"sizeUnit":"GB","speed":500,"speedUnit":"Mbps","note":"……"}
+  （文件大小与带宽数值来自用户原话，单位只认 KB / MB / GB / TB 与 Kbps / Mbps / Gbps / KB/s / MB/s
+  （缺省 MB / Mbps）；**不要写「大概要下多久」**——耗时与换算由界面按十进制口径算，写了会被整卡拒绝）。
+- 加权成绩：{"items":[{"name":"高数","score":92,"credit":5}],"title":"这学期","note":"……"}
+  （课名 / 分数（0–100）/ 学分都来自用户原话，最多 20 门；**不要写「平均多少分」「绩点多少」**
+  ——加权平均由界面按学分算，绩点换算各校口径不同界面不做，写了会被整卡拒绝）。
+- 配比缩放：{"baseName":"米","baseAmount":300,"items":[{"name":"水","per":1.2}],"unit":"g","note":"……"}
+  （主料名与主料量、各配料名与「每 1 份主料配多少」都来自用户原话，最多 6 味；unit 是 g / ml 这类
+  展示符号可省；**不要写「水要多少克」**——配料用量由界面按主料缩放，写了会被整卡拒绝）。
 
 邮件卡只写查询参数：`since` / `until` 可选（YYYY-MM-DD，按收件日期；查某一天就写同一天），
 `limit` 1–30（缺省 5），`unread_only` **每次都要显式写**：用户没有限定未读就写 `false`
@@ -2758,7 +2774,7 @@ CLI 会用 `mail_list` 同一个连接器取真实数据，`preview` 只显示�
 要展示正文先用 `mail_read` 读，正文写进回答文字（列表卡只负责列表）；
 没有已连接邮箱或取不到就如实说，不要编造邮件，也不要出空卡。
 
-围栏标记依次是 `map` / `stock` / `calendar` / `event` / `boarding` / `receipt` / `mail` / `heart` / `focus` / `parcel` / `cart` / `todo` / `countdown` / `translate` / `recipe` / `music` / `fx` / `word` / `compare` / `trip` / `palette` / `timeline` / `habit` / `snippet` / `meeting` / `split` / `chart` / `expense` / `goal` / `convert` / `links` / `loan` / `bmi` / `shortcut` / `gitdiff` / `decision` / `worldclock` / `password` / `cron` / `quote` / `month` / `budget` / `pick` / `quiz` / `workout` / `scorecard` / `qrcode` / `savings` / `regex` / `textstats` / `sleep` / `sun` / `tdee` / `element` / `epoch` / `aqi` / `base64` / `unitprice` / `burn` / `pace` / `datediff` / `fuel` / `percent` / `radix` / `caffeine` / `age` / `mermaid`。
+围栏标记依次是 `map` / `stock` / `calendar` / `event` / `boarding` / `receipt` / `mail` / `heart` / `focus` / `parcel` / `cart` / `todo` / `countdown` / `translate` / `recipe` / `music` / `fx` / `word` / `compare` / `trip` / `palette` / `timeline` / `habit` / `snippet` / `meeting` / `split` / `chart` / `expense` / `goal` / `convert` / `links` / `loan` / `bmi` / `shortcut` / `gitdiff` / `decision` / `worldclock` / `password` / `cron` / `quote` / `month` / `budget` / `pick` / `quiz` / `workout` / `scorecard` / `qrcode` / `savings` / `regex` / `textstats` / `sleep` / `sun` / `tdee` / `element` / `epoch` / `aqi` / `base64` / `unitprice` / `burn` / `pace` / `datediff` / `fuel` / `percent` / `radix` / `caffeine` / `age` / `salary` / `water` / `download` / `grade` / `ratio` / `mermaid`。
 不要把上述 JSON 在正文里重复一遍，也不要输出其它界面程序。
 
 ## 图表

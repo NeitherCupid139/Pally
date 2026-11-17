@@ -532,11 +532,35 @@ export default function Chat(props: {
   /** 取消引用。 */
   onCancelQuote?: () => void
 }) {
-  const scroller = signal<{ scrollToEnd: (o?: { animated?: boolean }) => void } | null>(null)
+  const scroller = signal<{
+    scrollToEnd: (o?: { animated?: boolean }) => void
+    scrollTo: (o: { x?: number; y?: number; animated?: boolean }) => void
+    measure: () => Promise<{ bounds: { size: { height: number; width: number } }; pagePosition: { x: number; y: number } } | null>
+  } | null>(null)
   /** 底栏浮层（40pt 渐变 + 白区）实测高度：消息流底部按它留白，滚到底时最后一条正好停在渐变上沿。 */
   const composerH = signal(144) // 首帧兜底，onLayout 量到后替换
   /** 是否滚在离底部 NEAR_BOTTOM_PX 内（ScrollShadow 汇报）：离底才弹「回到底部」。 */
   const nearBottom = signal(true)
+  // 引用跳回原消息：行节点登记（MessageView 挂 ref）+ 当前滚动偏移（ScrollShadow
+  // 汇报）→ 点引用 chip 时量出目标行在视口内的位置，scrollTo 过去并短暂着色。
+  const rowNodes = new Map<string, { measure: () => Promise<{ bounds: { size: { height: number; width: number } }; pagePosition: { x: number; y: number } } | null> }>()
+  const scrollOffset = signal(0)
+  const flashId = signal<string | null>(null)
+  const jumpToMessage = async (id: string) => {
+    const row = rowNodes.get(id)
+    const s = scroller()
+    if (!row || !s?.scrollTo || !s.measure) return
+    const [rowPos, scrollerPos] = await Promise.all([row.measure(), s.measure()])
+    if (!rowPos || !scrollerPos) return
+    // 目标行滚到视口顶 88px（留一行呼吸）；pagePosition 已含滚动位移，差值即视口内位置。
+    const rowInView = rowPos.pagePosition.y - scrollerPos.pagePosition.y
+    const target = Math.max(0, scrollOffset() + rowInView - 88)
+    s.scrollTo({ y: target, animated: true })
+    flashId.set(id)
+    setTimeout(() => {
+      if (flashId() === id) flashId.set(null)
+    }, 1600)
+  }
   const replyHandoff = signal<Extract<Message, { kind: "bot" }> | null>(null)
   const replySeenForWork = signal(false)
 
@@ -1047,6 +1071,7 @@ export default function Chat(props: {
       <ScrollShadow
         scrollerRef={(r) => scroller.set(r as never)}
         onNearBottomChange={(near) => nearBottom.set(near)}
+        onOffsetChange={(offset) => scrollOffset.set(offset)}
         style={{ flex: 1 }}
         contentStyle={{
           // 消息流封顶 1200 居中（与底部输入框解耦）：宽屏自动留白、窄屏铺满只留
@@ -1097,7 +1122,17 @@ export default function Chat(props: {
         <Each of={streamRows()} key={(r) => (r.kind === "msg" ? r.m.id : r.key)}>
           {(r) =>
             r().kind === "msg" ? (
-              <MessageView m={() => (r() as { m: Message }).m} bot={bot()} a={props.actions} />
+              <MessageView
+                m={() => (r() as { m: Message }).m}
+                bot={bot()}
+                a={props.actions}
+                registerRow={(id, node) => {
+                  if (node) rowNodes.set(id, node as { measure: () => Promise<{ bounds: { size: { height: number; width: number } }; pagePosition: { x: number; y: number } } | null> })
+                  else rowNodes.delete(id)
+                }}
+                flash={() => flashId()}
+                onJumpQuote={jumpToMessage}
+              />
             ) : (
               <DayDivider label={() => (r() as { label: string }).label} />
             )

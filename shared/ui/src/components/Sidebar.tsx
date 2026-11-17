@@ -23,7 +23,7 @@ import type { Task } from "./Tasks"
 import Home from "./Home"
 import { initialsOf, MAX_PINS } from "../data"
 import { IM_PROVIDERS, imProvidersForBot } from "../im-providers"
-import { useIsDesktop } from "../lib"
+import { stripQuotePrefix, useIsDesktop } from "../lib"
 import { getItem, setItem } from "../store"
 
 /** 助理头像右下角的 IM 通道徽标：绑定了哪些通道就画第一个的品牌色块 + 单字
@@ -114,7 +114,8 @@ export function preview(m?: Message): string {
   if (!m) return ""
   switch (m.kind) {
     case "user":
-      return `你：${m.text}`
+      // 引用消息掐掉 blockquote 头（气泡同口径），侧栏一行放不下引用块。
+      return `你：${stripQuotePrefix(m.text, m.quote)}`
     case "bot":
     case "system":
       return m.text
@@ -276,6 +277,16 @@ export function preview(m?: Message): string {
           return `咖啡因：${c.data.items.length} 杯`
         case "age":
           return `年龄：${c.data.date}`
+        case "salary":
+          return c.data.title ?? "税后工资"
+        case "water":
+          return `饮水：${c.data.cups.length} 杯`
+        case "download":
+          return c.data.title ?? `下载：${c.data.size} ${c.data.sizeUnit ?? "MB"}`
+        case "grade":
+          return c.data.title ?? `成绩：${c.data.items.length} 门课`
+        case "ratio":
+          return c.data.title ?? `配比：${c.data.baseName}`
         case "mermaid":
           return `图表：${c.data.code.split(/\r?\n/, 1)[0]?.trim() ?? ""}`
       }

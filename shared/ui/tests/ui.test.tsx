@@ -55,9 +55,14 @@ import { percentReport } from "../../components/src/kit/kit-percent"
 import { radixBitLength, radixRows } from "../../components/src/kit/kit-radix"
 import { caffeineReport } from "../../components/src/kit/kit-caffeine"
 import { ageReport } from "../../components/src/kit/kit-age"
+import { salaryReport } from "../../components/src/kit/kit-salary"
+import { waterReport } from "../../components/src/kit/kit-water"
+import { downloadDurationText, downloadReport } from "../../components/src/kit/kit-download"
+import { gradeReport } from "../../components/src/kit/kit-grade"
+import { ratioReport } from "../../components/src/kit/kit-ratio"
 import { summarizeUsageDaily } from "../src/components/Sidebar"
 import { dayDividerLabel, messageRowLayout, sameLocalDay } from "../src/message-layout"
-import { quotePrefix, QUOTE_MAX_LINES, QUOTE_MAX_LINE_CHARS } from "../src/lib"
+import { quotePrefix, stripQuotePrefix, QUOTE_MAX_LINES, QUOTE_MAX_LINE_CHARS } from "../src/lib"
 
 const ENTRY = new URL("../App.tsx", import.meta.url).pathname
 /** 卡片一览页的独立入口（挂载与问一问回显见 cards-entry.tsx）。 */
@@ -2249,6 +2254,161 @@ test("油费 / 百分比 / 进制 / 咖啡因 / 年龄 围栏解析与确定性�
     .toBe("年龄：1995-08-20 · 周岁 31 岁 2 个月\n生肖猪 · 狮子座 · 出生至今 11412 天\n下一个生日还有 276 天（周五）")
 })
 
+test("税后工资 / 饮水 / 下载时长 / 加权成绩 / 配比缩放 围栏解析与确定性派生", () => {
+  const SALARY_VIEW = { title: "10 月工资", gross: 25000, social: 3000, special: 1500 }
+  const WATER_VIEW = { weightKg: 60, cups: [{ name: "水杯", ml: 250, at: "08:10" }, { name: "水杯", ml: 250, at: "10:30" }] }
+  const DOWNLOAD_VIEW = { title: "下这个游戏", size: 50, sizeUnit: "GB" as const, speed: 500, speedUnit: "Mbps" as const }
+  const GRADE_VIEW = { title: "这学期", items: [{ name: "高数", score: 92, credit: 5 }, { name: "英语", score: 88, credit: 3 }, { name: "体育", score: 95, credit: 1 }] }
+  const RATIO_VIEW = { title: "焖饭", baseName: "米", baseAmount: 300, items: [{ name: "水", per: 1.2 }], unit: "g" }
+
+  const ok = parseCardReply(
+    "如下。\n```salary\n" +
+      JSON.stringify(SALARY_VIEW) +
+      "\n```\n```water\n" +
+      JSON.stringify(WATER_VIEW) +
+      "\n```\n```download\n" +
+      JSON.stringify(DOWNLOAD_VIEW) +
+      "\n```\n```grade\n" +
+      JSON.stringify(GRADE_VIEW) +
+      "\n```\n```ratio\n" +
+      JSON.stringify(RATIO_VIEW) +
+      "\n```",
+  )
+  expect(ok.text).toBe("如下。")
+  expect(ok.cards.length).toBe(5)
+
+  const salary = ok.cards[0] as { card: { type: string; data: { gross: number } } }
+  expect(salary.card.type).toBe("salary")
+  expect(salary.card.data.gross).toBe(25000)
+
+  const water = ok.cards[1] as { card: { type: string; data: { cups: unknown[] } } }
+  expect(water.card.type).toBe("water")
+  expect((water.card.data.cups as unknown[]).length).toBe(2)
+
+  const download = ok.cards[2] as { card: { type: string; data: { sizeUnit: string; speedUnit: string } } }
+  expect(download.card.type).toBe("download")
+  expect(download.card.data.sizeUnit).toBe("GB")
+  expect(download.card.data.speedUnit).toBe("Mbps")
+
+  const grade = ok.cards[3] as { card: { type: string; data: { items: unknown[] } } }
+  expect(grade.card.type).toBe("grade")
+  expect((grade.card.data.items as unknown[]).length).toBe(3)
+
+  const ratio = ok.cards[4] as { card: { type: string; data: { baseName: string } } }
+  expect(ratio.card.type).toBe("ratio")
+  expect(ratio.card.data.baseName).toBe("米")
+
+  // 非法形态 → 整段回落正文：
+  // 税后工资 税前非正、五险一金 / 专项附加为负、税前超量级 /
+  // 饮水 体重非正、空列表、单杯 ml 非正或超 3000、时刻格式错 /
+  // 下载 大小或带宽非正、单位不在白名单 /
+  // 加权成绩 分数越界、学分非正或超 50、空列表、课名空白 /
+  // 配比 主料量非正、per 非正或超 1000、空列表、主料名空白。
+  for (const [lang, bad] of [
+    ["salary", { ...SALARY_VIEW, gross: 0 }],
+    ["salary", { ...SALARY_VIEW, social: -1 }],
+    ["salary", { ...SALARY_VIEW, special: -5 }],
+    ["salary", { ...SALARY_VIEW, gross: 20_000_000 }],
+    ["water", { ...WATER_VIEW, weightKg: 0 }],
+    ["water", { ...WATER_VIEW, cups: [] }],
+    ["water", { ...WATER_VIEW, cups: [{ name: "水杯", ml: 0 }] }],
+    ["water", { ...WATER_VIEW, cups: [{ name: "水杯", ml: 5000 }] }],
+    ["water", { ...WATER_VIEW, cups: [{ name: "水杯", ml: 250, at: "9点半" }] }],
+    ["download", { ...DOWNLOAD_VIEW, size: 0 }],
+    ["download", { ...DOWNLOAD_VIEW, speed: 0 }],
+    ["download", { ...DOWNLOAD_VIEW, sizeUnit: "MiB" }],
+    ["download", { ...DOWNLOAD_VIEW, speedUnit: "PPS" }],
+    ["grade", { ...GRADE_VIEW, items: [{ name: "高数", score: 101, credit: 5 }] }],
+    ["grade", { ...GRADE_VIEW, items: [{ name: "高数", score: 92, credit: 0 }] }],
+    ["grade", { ...GRADE_VIEW, items: [{ name: "高数", score: 92, credit: 51 }] }],
+    ["grade", { ...GRADE_VIEW, items: [] }],
+    ["grade", { ...GRADE_VIEW, items: [{ name: "  ", score: 92, credit: 5 }] }],
+    ["ratio", { ...RATIO_VIEW, baseAmount: 0 }],
+    ["ratio", { ...RATIO_VIEW, items: [{ name: "水", per: 0 }] }],
+    ["ratio", { ...RATIO_VIEW, items: [{ name: "水", per: 2000 }] }],
+    ["ratio", { ...RATIO_VIEW, items: [] }],
+    ["ratio", { ...RATIO_VIEW, baseName: "" }],
+  ] as const) {
+    const rawBad = "```" + lang + "\n" + JSON.stringify(bad) + "\n```"
+    expect(parseCardReply(rawBad)).toEqual({ text: rawBad, cards: [] })
+  }
+
+  // 可选字段宽松：税后工资无标题无五险一金无专项附加无币种、饮水无时刻无标题、
+  // 下载无单位（缺省 MB / Mbps）、加权成绩无标题、配比无标题无单位。
+  const sparse = parseCardReply(
+    "```salary\n" +
+      JSON.stringify({ gross: 25000 }) +
+      "\n```\n```water\n" +
+      JSON.stringify({ weightKg: 60, cups: [{ name: "矿泉水", ml: 550 }] }) +
+      "\n```\n```download\n" +
+      JSON.stringify({ size: 700, speed: 10, speedUnit: "MB/s" }) +
+      "\n```\n```grade\n" +
+      JSON.stringify({ items: [{ name: "高数", score: 92, credit: 5 }] }) +
+      "\n```\n```ratio\n" +
+      JSON.stringify({ baseName: "米", baseAmount: 300, items: [{ name: "水", per: 1.2 }] }) +
+      "\n```",
+  )
+  expect(sparse.cards.length).toBe(5)
+
+  // 纯函数口径：
+  // 个税 = 内置月度税率表（15500 落 20% 档）；起征点内税额为 0。
+  const sr = salaryReport(25000, 3000, 1500)
+  expect(sr!.taxable).toBe(15500)
+  expect(sr!.tax).toBe(1690)
+  expect(sr!.net).toBe(20310)
+  expect(sr!.rate).toBe(0.2)
+  expect(sr!.quick).toBe(1410)
+  expect(sr!.effectivePct).toBe(6.8)
+  const srLow = salaryReport(4500)
+  expect(srLow!.taxable).toBe(0)
+  expect(srLow!.tax).toBe(0)
+  expect(srLow!.net).toBe(4500)
+  // 饮水推荐 = 体重 × 30ml；未达标给剩余，达标给超出。
+  const wr = waterReport(60, [{ name: "水杯", ml: 250 }, { name: "水杯", ml: 250 }])
+  expect(wr!.recommendMl).toBe(1800)
+  expect(wr!.totalMl).toBe(500)
+  expect(wr!.percent).toBe(27.8)
+  expect(wr!.remainingMl).toBe(1300)
+  expect(wr!.done).toBe(false)
+  const wrDone = waterReport(60, [{ name: "大瓶", ml: 2000 }])
+  expect(wrDone!.done).toBe(true)
+  expect(wrDone!.remainingMl).toBe(0)
+  // 下载按十进制口径（GB = 1e9 B；Mbps → MB/s ÷ 8）：50GB @500Mbps = 800s。
+  const dr = downloadReport(50, "GB", 500, "Mbps")
+  expect(dr!.seconds).toBe(800)
+  expect(dr!.durationText).toBe("13 分 20 秒")
+  expect(dr!.mbPerSec).toBe(62.5)
+  expect(downloadReport(700, "MB", 10, "MB/s")!.durationText).toBe("1 分 10 秒")
+  expect(downloadDurationText(0.5)).toBe("1 秒")
+  expect(downloadDurationText(60)).toBe("1 分")
+  expect(downloadDurationText(3600)).toBe("1 小时")
+  expect(downloadDurationText(90000)).toBe("1 天 1 小时")
+  // 加权平均 = Σ(分数 × 学分) ÷ Σ学分。
+  const gr = gradeReport(GRADE_VIEW.items)
+  expect(gr!.credits).toBe(9)
+  expect(gr!.average).toBe(91)
+  expect(gr!.bestName).toBe("体育")
+  expect(gr!.worstName).toBe("英语")
+  // 配比按主料缩放，总量含主料。
+  const rr = ratioReport("米", 300, [{ name: "水", per: 1.2 }])
+  expect(rr!.amounts).toEqual([360])
+  expect(rr!.total).toBe(660)
+  expect(rr!.ratioText).toBe("米 : 水 = 1 : 1.2")
+  expect(ratioReport("米", 300, [{ name: "水", per: 1.2 }])!.amounts[0]).toBe(360)
+
+  // 复制文本：五张新卡各有转写形态（派生值由界面算）。
+  expect(cardToText({ type: "salary", data: SALARY_VIEW }))
+    .toBe("税后工资：税前 25000 元 · 个人所得税 1690 元\n到手 20310 元 · 税率档 20%（应纳税所得额 15500 元）")
+  expect(cardToText({ type: "water", data: WATER_VIEW }))
+    .toBe("饮水：已喝 500 ml · 推荐 1800 ml（完成 27.8%）\n还差 1300 ml\n- 08:10 水杯 250 ml\n- 10:30 水杯 250 ml")
+  expect(cardToText({ type: "download", data: DOWNLOAD_VIEW }))
+    .toBe("下载：50 GB · 500 Mbps\n理论耗时 13 分 20 秒 · 有效速率 62.5 MB/s")
+  expect(cardToText({ type: "grade", data: GRADE_VIEW }))
+    .toBe("成绩：3 门课 · 学分 9\n加权平均 91 · 最好 体育 · 最弱 英语\n- 高数 92 分（5 学分）\n- 英语 88 分（3 学分）\n- 体育 95 分（1 学分）")
+  expect(cardToText({ type: "ratio", data: RATIO_VIEW }))
+    .toBe("配比：米 : 水 = 1 : 1.2\n- 水 360 g（每 1 份米配 1.2）\n总量 660 g")
+})
+
 test("日期分隔线与引用头：按本地日历日分组，引用块折行封顶", () => {
   const NOW = new Date(2026, 10, 17, 15, 30).getTime()
   expect(dayDividerLabel(NOW, NOW)).toBe("今天")
@@ -2268,6 +2428,12 @@ test("日期分隔线与引用头：按本地日历日分组，引用块折行�
   const longLine = "字".repeat(QUOTE_MAX_LINE_CHARS + 10)
   expect(quotePrefix("我", undefined, longLine).split("\n")[1]).toBe(`> ${"字".repeat(QUOTE_MAX_LINE_CHARS)}…`)
   expect(quotePrefix("我", undefined, "只有一行")).toBe("> 引用 我：\n> 只有一行")
+
+  // 掐头：发送与显示走同一个 quotePrefix，前缀必然咬合；手改过的原样显示。
+  const sent = `${quotePrefix("小艾", new Date(2026, 10, 17, 14, 2).getTime(), "第一行\n第二行")}\n\n帮我看看这条`
+  expect(stripQuotePrefix(sent, { who: "小艾", at: new Date(2026, 10, 17, 14, 2).getTime(), text: "第一行\n第二行" })).toBe("帮我看看这条")
+  expect(stripQuotePrefix("手改过的正文", { who: "小艾", text: "第一行" })).toBe("手改过的正文")
+  expect(stripQuotePrefix("普通消息", undefined)).toBe("普通消息")
 })
 
 test("卡片一览页：全部卡型实样可达，问一问交给 onAsk 而不自动执行", async () => {

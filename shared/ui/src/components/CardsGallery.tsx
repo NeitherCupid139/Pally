@@ -59,6 +59,11 @@ import { PercentCard } from "../../../components/src/kit/kit-percent"
 import { RadixCard } from "../../../components/src/kit/kit-radix"
 import { CaffeineCard } from "../../../components/src/kit/kit-caffeine"
 import { AgeCard } from "../../../components/src/kit/kit-age"
+import { SalaryCard } from "../../../components/src/kit/kit-salary"
+import { WaterCard } from "../../../components/src/kit/kit-water"
+import { DownloadCard } from "../../../components/src/kit/kit-download"
+import { GradeCard } from "../../../components/src/kit/kit-grade"
+import { RatioCard } from "../../../components/src/kit/kit-ratio"
 import { MapView } from "../../../components/src/kit/kit-map"
 import { MermaidDiagram } from "../../../components/src/kit/kit-diagram"
 import { StockCard, type StockPeriod } from "../../../components/src/kit/kit-stock"
@@ -1056,6 +1061,36 @@ export default function CardsPage(props: CardsGalleryProps) {
       note: "生日来自你的原话 · 周岁 / 生肖 / 星座由界面按本地日历算",
       asks: ["1995 年 8 月 20 日出生，今年多大了？"],
       node: <AgeCard title="生日" date="1995-08-20" />,
+    },
+    {
+      label: "税后工资",
+      note: "税前 / 五险一金 / 专项附加来自你的原话 · 税额与到手由界面按内置税率表算",
+      asks: ["月薪 2 万 5，五险一金 3000，专项附加 1500，到手多少？"],
+      node: <SalaryCard title="10 月工资" gross={25000} social={3000} special={1500} />,
+    },
+    {
+      label: "饮水",
+      note: "体重与杯量来自你的原话 · 推荐量与剩余由界面按 30ml/kg 算",
+      asks: ["我 60 公斤，早上喝了两杯 250ml，达标了吗？"],
+      node: <WaterCard weightKg={60} cups={[{ name: "水杯", ml: 250, at: "08:10" }, { name: "水杯", ml: 250, at: "10:30" }]} />,
+    },
+    {
+      label: "下载时长",
+      note: "大小与带宽来自你的原话 · 耗时由界面按十进制口径换算",
+      asks: ["50GB 的游戏，500M 宽带要下多久？"],
+      node: <DownloadCard title="下这个游戏" size={50} sizeUnit="GB" speed={500} speedUnit="Mbps" />,
+    },
+    {
+      label: "加权成绩",
+      note: "分数与学分来自你的原话 · 加权平均由界面算",
+      asks: ["高数 92 学分 5，英语 88 学分 3，加权平均多少？"],
+      node: <GradeCard title="这学期" items={[{ name: "高数", score: 92, credit: 5 }, { name: "英语", score: 88, credit: 3 }, { name: "体育", score: 95, credit: 1 }]} />,
+    },
+    {
+      label: "配比缩放",
+      note: "主料量与配比来自你的原话 · 配料用量由界面按主料缩放",
+      asks: ["300 克米，水米比 1:1.2，水要多少？"],
+      node: <RatioCard title="焖饭" baseName="米" baseAmount={300} items={[{ name: "水", per: 1.2 }]} unit="g" />,
     },
     {
       label: "图表",

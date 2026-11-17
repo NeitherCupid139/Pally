@@ -1,10 +1,10 @@
-// card-text.ts —— 卡片 → 纯文本的确定性转写。
+// card-text.ts —— 卡片 / 消息 → 纯文本的确定性转写。
 //
-// 唯一消费方是卡片消息悬停操作扇的「复制」：把已校验的卡片数据转成一段
-// 可粘贴的文本。纯函数、零业务逻辑；侧栏一行摘要（Sidebar.preview）语义
-// 不同，不共用这份转写。
+// 消费方是卡片消息悬停操作扇的「复制」、侧栏「导出对话」与 ⌘K 消息检索
+// （messageSearchText）：把已校验的卡片数据转成一段可粘贴 / 可检索的文本。
+// 纯函数、零业务逻辑；侧栏一行摘要（Sidebar.preview）语义不同，不共用这份转写。
 
-import type { CardView, WeatherView } from "./data"
+import type { CardView, Message, WeatherView } from "./data"
 import { loanPayment } from "../../components/src/kit/kit-loan"
 import { bmiHealthyRange, bmiLevel, bmiScore } from "../../components/src/kit/kit-bmi"
 import { decisionShares } from "../../components/src/kit/kit-decision"
@@ -31,6 +31,11 @@ import { percentReport } from "../../components/src/kit/kit-percent"
 import { radixRows, radixBitLength } from "../../components/src/kit/kit-radix"
 import { caffeineReport } from "../../components/src/kit/kit-caffeine"
 import { ageReport } from "../../components/src/kit/kit-age"
+import { salaryReport } from "../../components/src/kit/kit-salary"
+import { waterReport } from "../../components/src/kit/kit-water"
+import { downloadReport } from "../../components/src/kit/kit-download"
+import { gradeReport } from "../../components/src/kit/kit-grade"
+import { ratioReport } from "../../components/src/kit/kit-ratio"
 
 /** 金额显示：整数去尾巴、小数留 2 位、千分位。 */
 function money(n: number): string {
@@ -517,6 +522,55 @@ export function cardToText(card: CardView): string {
         r.isBirthdayToday ? "今天生日" : `下一个生日还有 ${r.nextBirthdayInDays} 天（${r.nextBirthdayWeekdayText}）`,
       ].join("\n")
     }
+    case "salary": {
+      // 税额与到手由界面按内置税率表算（同卡片口径）。
+      const r = salaryReport(card.data.gross, card.data.social, card.data.special)
+      if (!r) return `税后工资：税前 ${card.data.gross} 元`
+      return [
+        `税后工资：税前 ${card.data.gross} 元 · 个人所得税 ${r.tax} 元`,
+        `到手 ${r.net} 元 · 税率档 ${Math.round(r.rate * 100)}%（应纳税所得额 ${r.taxable} 元）`,
+      ].join("\n")
+    }
+    case "water": {
+      // 推荐量与剩余由界面按 30ml/kg 算（同卡片口径）。
+      const r = waterReport(card.data.weightKg, card.data.cups)
+      if (!r) return `饮水：${card.data.cups.length} 杯`
+      return [
+        `饮水：已喝 ${r.totalMl} ml · 推荐 ${r.recommendMl} ml（完成 ${r.percent}%）`,
+        r.done ? `已达标（超出 ${r.totalMl - r.recommendMl} ml）` : `还差 ${r.remainingMl} ml`,
+        ...card.data.cups.map((cup) => `- ${cup.at ? `${cup.at} ` : ""}${cup.name} ${cup.ml} ml`),
+      ].join("\n")
+    }
+    case "download": {
+      // 耗时与换算由界面算（同卡片口径，十进制）。
+      const r = downloadReport(card.data.size, card.data.sizeUnit ?? "MB", card.data.speed, card.data.speedUnit ?? "Mbps")
+      if (!r) return `下载：${card.data.size} ${card.data.sizeUnit ?? "MB"}`
+      return [
+        `下载：${card.data.size} ${card.data.sizeUnit ?? "MB"} · ${card.data.speed} ${card.data.speedUnit ?? "Mbps"}`,
+        `理论耗时 ${r.durationText} · 有效速率 ${r.mbPerSec} MB/s`,
+      ].join("\n")
+    }
+    case "grade": {
+      // 加权平均与学分合计由界面算（同卡片口径）。
+      const r = gradeReport(card.data.items)
+      if (!r) return `成绩：${card.data.items.length} 门课`
+      return [
+        `成绩：${card.data.items.length} 门课 · 学分 ${r.credits}`,
+        `加权平均 ${r.average} · 最好 ${r.bestName} · 最弱 ${r.worstName}`,
+        ...card.data.items.map((item) => `- ${item.name} ${item.score} 分（${item.credit} 学分）`),
+      ].join("\n")
+    }
+    case "ratio": {
+      // 配料用量由界面按主料缩放（同卡片口径）。
+      const r = ratioReport(card.data.baseName, card.data.baseAmount, card.data.items)
+      if (!r) return `配比：${card.data.baseName} ${card.data.baseAmount}`
+      const unitSuffix = card.data.unit ? ` ${card.data.unit}` : ""
+      return [
+        `配比：${r.ratioText}`,
+        ...card.data.items.map((item, i) => `- ${item.name} ${r.amounts[i]}${unitSuffix}（每 1 份${card.data.baseName}配 ${item.per}）`),
+        `总量 ${r.total}${unitSuffix}`,
+      ].join("\n")
+    }
     case "mermaid":
       return card.data.code
   }
@@ -532,4 +586,16 @@ export function weatherToText(view: WeatherView): string {
       (day) => `${day.tab} ${day.cond} ${Math.round(day.lo)}°~${Math.round(day.hi)}°`,
     ),
   ].filter((line) => line !== "").join("\n")
+}
+
+/**
+ * 一条消息的可检索文本（纯函数）：文字气泡给原文，卡片 / ready 天气给各自的
+ * 确定性转写（与悬停复制、导出对话同一份口径），其余消息（审批 / 提问 / 系统
+ * 行 / loading 与 error 天气）给空串——它们不是可回找的内容。
+ */
+export function messageSearchText(m: Message): string {
+  if (m.kind === "user" || m.kind === "bot") return m.text
+  if (m.kind === "card") return cardToText(m.card)
+  if (m.kind === "weather" && m.state === "ready" && m.data) return weatherToText(m.data)
+  return ""
 }

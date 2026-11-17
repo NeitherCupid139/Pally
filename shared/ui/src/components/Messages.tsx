@@ -13,7 +13,7 @@ import { Clipboard, Text, View, announce, computed, createAnimatedValue, createM
 import { Button, TextView } from "nsh/base"
 import { Btn } from "./ui"
 import type { Bot, Message } from "../data"
-import { isDesktop, msgTime } from "../lib"
+import { isDesktop, msgTime, stripQuotePrefix } from "../lib"
 import { answerAsk, bridgeCommand, liveApprovals, liveAsks, liveTasks, openExternal, sendA2UIRendererEvent, type LiveAsk, type LiveApproval } from "../bridge"
 import { Input } from "nsh/base"
 import { A2UISurfacesForMessage } from "../a2ui/renderer"
@@ -91,6 +91,11 @@ import { PercentCard } from "../../../components/src/kit/kit-percent"
 import { RadixCard } from "../../../components/src/kit/kit-radix"
 import { CaffeineCard } from "../../../components/src/kit/kit-caffeine"
 import { AgeCard } from "../../../components/src/kit/kit-age"
+import { SalaryCard } from "../../../components/src/kit/kit-salary"
+import { WaterCard } from "../../../components/src/kit/kit-water"
+import { DownloadCard } from "../../../components/src/kit/kit-download"
+import { GradeCard } from "../../../components/src/kit/kit-grade"
+import { RatioCard } from "../../../components/src/kit/kit-ratio"
 import { cardToText, weatherToText } from "../card-text"
 import { Icons } from "../../../components/src/Icons"
 import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK, enterMotion, loopValue } from "../../../components/src/kit/motion"
@@ -1153,6 +1158,36 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
           <AgeCard date={c.data.date} title={c.data.title} note={c.data.note} />
         </View>
       )
+    case "salary":
+      return (
+        <View style={shell}>
+          <SalaryCard title={c.data.title} gross={c.data.gross} social={c.data.social} special={c.data.special} currency={c.data.currency} note={c.data.note} />
+        </View>
+      )
+    case "water":
+      return (
+        <View style={shell}>
+          <WaterCard title={c.data.title} weightKg={c.data.weightKg} cups={c.data.cups} note={c.data.note} />
+        </View>
+      )
+    case "download":
+      return (
+        <View style={shell}>
+          <DownloadCard title={c.data.title} size={c.data.size} sizeUnit={c.data.sizeUnit} speed={c.data.speed} speedUnit={c.data.speedUnit} note={c.data.note} />
+        </View>
+      )
+    case "grade":
+      return (
+        <View style={shell}>
+          <GradeCard title={c.data.title} items={c.data.items} note={c.data.note} />
+        </View>
+      )
+    case "ratio":
+      return (
+        <View style={shell}>
+          <RatioCard title={c.data.title} baseName={c.data.baseName} baseAmount={c.data.baseAmount} items={c.data.items} unit={c.data.unit} note={c.data.note} />
+        </View>
+      )
     case "mail":
       // 占满一列（宽到 620 时卡片自己切列表 + 阅读双栏），不用套卡片的紧凑外壳。
       return (
@@ -1252,6 +1287,11 @@ const FOLLOW_UPS: Partial<Record<string, string[]>> = {
   radix: ["换成八进制看看", "这个数的位宽是多少？"],
   caffeine: ["下午还能再喝一杯吗？", "换成 24 点睡再算"],
   age: ["属什么的来着？", "下个生日是星期几？"],
+  salary: ["多缴一千公积金到手变多少？", "年终奖另算还是并进月薪？"],
+  water: ["我还差多少达标？", "换成运动后再算一次"],
+  download: ["换成 200M 宽带要多久？", "换成 4K 片源再算"],
+  grade: ["绩点怎么换算？", "重修一门 85 换掉 70 会怎样？"],
+  ratio: ["米加到 500g 各要多少？", "消毒液按 1:100 配呢？"],
   mermaid: ["改成时序图", "把这段图存成文件"],
 }
 
@@ -1359,13 +1399,20 @@ export default function MessageView(props: {
   m: () => Message
   bot: Bot
   a: Actions
+  /** 行节点登记（供「引用跳回」定位滚动；卸载时 node 传 null 注销）。 */
+  registerRow?: (id: string, node: unknown) => void
+  /** 高亮中的消息 id（引用跳回落点短暂着色）。 */
+  flash?: () => string | null
+  /** 点引用 chip 跳回被引消息。 */
+  onJumpQuote?: (id: string) => void
 }): JSX.Element {
   // 消息的 kind 在生成后固定不变。按 kind 直接分发，避免为每条消息挂载多余的 If 响应节点。
   const m = props.m
   const kind = m().kind
-  switch (kind) {
+  const body = (() => {
+    switch (kind) {
     case "user":
-      return <UserView m={() => m() as Extract<Message, { kind: "user" }>} a={props.a} />
+      return <UserView m={() => m() as Extract<Message, { kind: "user" }>} a={props.a} onJumpQuote={props.onJumpQuote} />
     case "system":
       return <SystemView m={() => m() as Extract<Message, { kind: "system" }>} bot={props.bot} a={props.a} />
     case "bot":
@@ -1390,12 +1437,32 @@ export default function MessageView(props: {
           compose={props.a.compose}
         />
       )
-  }
+    }
+  })()
+  // 会话页给每条消息挂行节点与高亮（引用跳回落点）；旧调用点（回复交接预览）
+  // 不传这些 props，包壳仍然无害——透明底不参与绘制。
+  return (
+    <View
+      ref={(node) => props.registerRow?.(m().id, node)}
+      style={{
+        width: "100%",
+        minWidth: 0,
+        borderRadius: 18,
+        transitionProperty: "background-color",
+        transitionDuration: 300,
+        backgroundColor: props.flash?.() === m().id ? "rgba(4,133,247,0.10)" : "transparent",
+      }}
+    >
+      {body}
+    </View>
+  )
 }
 
 function UserView(props: {
   m: () => Extract<Message, { kind: "user" }>
   a: Actions
+  /** 点引用 chip 跳回被引消息（会话页提供；预览等调用点没有）。 */
+  onJumpQuote?: (id: string) => void
 }) {
   const reveal = createMetaReveal()
   const layout = () => messageRowLayout("user", windowSize().width)
@@ -1494,6 +1561,34 @@ function UserView(props: {
                   transform: [{ scale: editSwapScale }],
                 }}
               >
+                {/* 引用 chip：发送时正文带同一份 blockquote（给 CLI 看出处），气泡里
+                    把它掐掉换成可点的引用条——点按跳回被引消息。掐头与拼头走同一个
+                    quotePrefix，前后必然咬合；手改过正文的（对不上）原样显示。 */}
+                <If when={props.m().quote}>
+                  <View
+                    role="button"
+                    accessibilityLabel={`引用 ${props.m().quote!.who}，点按跳回原消息`}
+                    onPress={() => props.onJumpQuote?.(props.m().quote!.id)}
+                    style={{
+                      alignSelf: "stretch",
+                      borderRadius: 12,
+                      paddingHorizontal: 10,
+                      paddingVertical: 6,
+                      marginBottom: 7,
+                      backgroundColor: "rgba(255,255,255,0.22)",
+                      cursor: "pointer",
+                    }}
+                    hoverStyle={{ backgroundColor: "rgba(255,255,255,0.32)" }}
+                    activeStyle={{ transform: [{ scale: 0.98 }] }}
+                  >
+                    <Text style={{ fontSize: 12, lineHeight: 16, fontWeight: "600", color: "rgba(255,255,255,0.92)" }}>
+                      {`引用 ${props.m().quote!.who}`}
+                    </Text>
+                    <Text style={{ fontSize: 12, lineHeight: 16, numberOfLines: 1, color: "rgba(255,255,255,0.75)" }}>
+                      {props.m().quote!.text.split("\n").find((l) => l.trim() !== "") ?? ""}
+                    </Text>
+                  </View>
+                </If>
                 <Text
                   style={{
                     fontSize: 15 * fontScale(),
@@ -1504,7 +1599,7 @@ function UserView(props: {
                     flexShrink: 1,
                   }}
                 >
-                  {props.m().text}
+                  {stripQuotePrefix(props.m().text, props.m().quote)}
                 </Text>
               </View>
             )}

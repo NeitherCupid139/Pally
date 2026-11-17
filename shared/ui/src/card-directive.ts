@@ -66,6 +66,11 @@
 //   进制    ```radix    {"value","base","note"}（各进制表示与位宽界面算）
 //   咖啡因  ```caffeine {"items":[{name,mg,at}],"bedtime","note"}（残留与分档界面按半衰期算）
 //   年龄    ```age      {"date","note"}（周岁 / 生肖 / 星座界面按本地日历算）
+//   税后工资 ```salary  {"gross","social","special","currency","note"}（税额与到手界面按内置税率表算）
+//   饮水    ```water    {"weightKg","cups":[{name,ml,at}],"note"}（推荐量与剩余界面按 30ml/kg 算）
+//   下载时长 ```download {"size","sizeUnit","speed","speedUnit","note"}（耗时与单位换算界面算）
+//   加权成绩 ```grade   {"items":[{name,score,credit}],"note"}（加权平均与学分合计界面算）
+//   配比缩放 ```ratio   {"baseName","baseAmount","items":[{name,per}],"unit","note"}（配料用量界面按主料缩放）
 //
 // 任一围栏不合法 → **整段回落正文**（宁可显示原文，也不显示一张错卡）。
 
@@ -139,6 +144,11 @@ import type {
   RadixCardView,
   CaffeineCardView,
   AgeCardView,
+  SalaryCardView,
+  WaterCardView,
+  DownloadCardView,
+  GradeCardView,
+  RatioCardView,
   MermaidCardView,
 } from "./data"
 import type { MapMarkerData } from "../../components/src/kit/kit-map"
@@ -229,6 +239,11 @@ const LANGS = [
   "radix",
   "caffeine",
   "age",
+  "salary",
+  "water",
+  "download",
+  "grade",
+  "ratio",
   "mermaid",
 ] as const
 const FENCE = new RegExp(String.raw`\`\`\`(${LANGS.join("|")})[ \t]*\r?\n([\s\S]*?)\`\`\``, "g")
@@ -844,6 +859,24 @@ const MAX_CAFFEINE_MG = 600
 const MAX_CAFFEINE_INTAKES = 6
 /** 年龄卡的出生日下限：再早多半是模型猜的，不是用户原话。 */
 const MIN_AGE_YMD = "1900-01-01"
+/** 税后工资卡的金额上限（元）：挡住模型把年薪当月薪、把分当元。 */
+const MAX_SALARY_AMOUNT = 10_000_000
+/** 饮水卡的上限：体重 / 杯量 / 杯数超出量级多半是单位写崩。 */
+const MAX_WATER_WEIGHT = 500
+const MAX_WATER_CUP_ML = 3000
+const MAX_WATER_CUPS = 10
+/** 下载时长卡的量级上限与单位白名单（换算收在 kit-download，围栏只收原始数）。 */
+const MAX_DOWNLOAD_SIZE = 1_000_000
+const MAX_DOWNLOAD_SPEED = 1_000_000
+const DOWNLOAD_SIZE_UNITS: readonly string[] = ["KB", "MB", "GB", "TB"]
+const DOWNLOAD_SPEED_UNITS: readonly string[] = ["Kbps", "Mbps", "Gbps", "KB/s", "MB/s"]
+/** 加权成绩卡的上限：门数、分数域与学分上限。 */
+const MAX_GRADE_ITEMS = 20
+const MAX_GRADE_CREDIT = 50
+/** 配比缩放卡的上限：主料量、配比与味数。 */
+const MAX_RATIO_BASE = 1_000_000
+const MAX_RATIO_PER = 1000
+const MAX_RATIO_ITEMS = 6
 const MAX_UNITPRICE_QTY = 1_000_000
 /** 运动消耗卡的时长（分钟）与体重（kg）上限。 */
 const MAX_BURN_MINUTES = 1440
@@ -2067,6 +2100,118 @@ function parseAge(v: unknown): AgeCardView | null {
   return { date, title, note }
 }
 
+/**
+ * 税后工资卡：税前 / 五险一金 / 专项附加来自用户原话；**税额与到手不进围栏**
+ * ——UI 按内置月度税率表算。三个金额都在量级上限内（social / special 可省）。
+ */
+function parseSalary(v: unknown): SalaryCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  const currency = optText(v.currency, 4)
+  if (title === null || note === null || currency === null) return null
+  if (!isNum(v.gross) || v.gross <= 0 || v.gross > MAX_SALARY_AMOUNT) return null
+  if (v.social !== undefined && (!isNum(v.social) || v.social < 0 || v.social > MAX_SALARY_AMOUNT)) return null
+  if (v.special !== undefined && (!isNum(v.special) || v.special < 0 || v.special > MAX_SALARY_AMOUNT)) return null
+  return { title, gross: v.gross, social: v.social, special: v.special, currency, note }
+}
+
+/**
+ * 饮水卡：体重与杯量来自用户原话；**推荐量 / 合计 / 剩余不进围栏**——UI 按
+ * 30ml/kg 口径算。杯数 1–10，每杯 ml 为正且在量级上限内；时间可省（HH:MM）。
+ */
+function parseWater(v: unknown): WaterCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  if (title === null || note === null) return null
+  if (!isNum(v.weightKg) || v.weightKg <= 0 || v.weightKg > MAX_WATER_WEIGHT) return null
+  if (!Array.isArray(v.cups) || v.cups.length === 0 || v.cups.length > MAX_WATER_CUPS) return null
+  const cups: { name: string; ml: number; at?: string }[] = []
+  for (const item of v.cups) {
+    if (!isObj(item)) return null
+    const name = reqText(item.name, 20)
+    if (!name) return null
+    if (!isNum(item.ml) || item.ml <= 0 || item.ml > MAX_WATER_CUP_ML) return null
+    const at = optText(item.at, 5)
+    if (at === null) return null
+    if (at !== undefined && !HH_MM.test(at)) return null
+    cups.push({ name, ml: item.ml, at })
+  }
+  return { title, weightKg: v.weightKg, cups, note }
+}
+
+/**
+ * 下载时长卡：大小与带宽来自用户原话；**耗时与换算不进围栏**——UI 统一换算。
+ * 单位只收白名单枚举（缺省 MB / Mbps），数值都在量级上限内。
+ */
+function parseDownload(v: unknown): DownloadCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  if (title === null || note === null) return null
+  if (!isNum(v.size) || v.size <= 0 || v.size > MAX_DOWNLOAD_SIZE) return null
+  if (!isNum(v.speed) || v.speed <= 0 || v.speed > MAX_DOWNLOAD_SPEED) return null
+  if (v.sizeUnit !== undefined && (typeof v.sizeUnit !== "string" || !DOWNLOAD_SIZE_UNITS.includes(v.sizeUnit))) return null
+  if (v.speedUnit !== undefined && (typeof v.speedUnit !== "string" || !DOWNLOAD_SPEED_UNITS.includes(v.speedUnit))) return null
+  // 单位枚举已在上面校验过白名单，这里收窄回视图类型。
+  return {
+    title,
+    size: v.size,
+    sizeUnit: v.sizeUnit as DownloadCardView["sizeUnit"],
+    speed: v.speed,
+    speedUnit: v.speedUnit as DownloadCardView["speedUnit"],
+    note,
+  }
+}
+
+/**
+ * 加权成绩卡：分数与学分来自用户原话；**加权平均与学分合计不进围栏**——UI 算。
+ * 分数 0–100、学分 (0, 50]、门数 1–20。
+ */
+function parseGrade(v: unknown): GradeCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  if (title === null || note === null) return null
+  if (!Array.isArray(v.items) || v.items.length === 0 || v.items.length > MAX_GRADE_ITEMS) return null
+  const items: { name: string; score: number; credit: number }[] = []
+  for (const item of v.items) {
+    if (!isObj(item)) return null
+    const name = reqText(item.name, 20)
+    if (!name) return null
+    if (!isNum(item.score) || item.score < 0 || item.score > 100) return null
+    if (!isNum(item.credit) || item.credit <= 0 || item.credit > MAX_GRADE_CREDIT) return null
+    items.push({ name, score: item.score, credit: item.credit })
+  }
+  return { title, items, note }
+}
+
+/**
+ * 配比缩放卡：主料量与配比来自用户原话；**配料用量与总量不进围栏**——UI 按主料
+ * 缩放。主料量 / per 都为正且在量级上限内，unit 是短展示符号可省。
+ */
+function parseRatio(v: unknown): RatioCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  const unit = optText(v.unit, 8)
+  if (title === null || note === null || unit === null) return null
+  const baseName = reqText(v.baseName, 20)
+  if (!baseName) return null
+  if (!isNum(v.baseAmount) || v.baseAmount <= 0 || v.baseAmount > MAX_RATIO_BASE) return null
+  if (!Array.isArray(v.items) || v.items.length === 0 || v.items.length > MAX_RATIO_ITEMS) return null
+  const items: { name: string; per: number }[] = []
+  for (const item of v.items) {
+    if (!isObj(item)) return null
+    const name = reqText(item.name, 20)
+    if (!name) return null
+    if (!isNum(item.per) || item.per <= 0 || item.per > MAX_RATIO_PER) return null
+    items.push({ name, per: item.per })
+  }
+  return { title, baseName, baseAmount: v.baseAmount, items, unit, note }
+}
+
 function parseCardValue(lang: string, value: unknown): CardView | null {
   switch (lang) {
     case "map": {
@@ -2332,6 +2477,26 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     case "age": {
       const data = parseAge(value)
       return data ? { type: "age", data } : null
+    }
+    case "salary": {
+      const data = parseSalary(value)
+      return data ? { type: "salary", data } : null
+    }
+    case "water": {
+      const data = parseWater(value)
+      return data ? { type: "water", data } : null
+    }
+    case "download": {
+      const data = parseDownload(value)
+      return data ? { type: "download", data } : null
+    }
+    case "grade": {
+      const data = parseGrade(value)
+      return data ? { type: "grade", data } : null
+    }
+    case "ratio": {
+      const data = parseRatio(value)
+      return data ? { type: "ratio", data } : null
     }
     default:
       return null

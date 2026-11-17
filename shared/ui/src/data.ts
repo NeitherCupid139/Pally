@@ -919,6 +919,81 @@ export interface AgeCardView {
 	note?: string
 }
 
+/** 税后工资卡（```salary 围栏；税前 / 五险一金 / 专项附加来自用户原话，
+ *  **税额与到手不进围栏**——UI 按内置月度税率表算，模型不写「到手 2 万」）。 */
+export interface SalaryCardView {
+	/** 标题。 */
+	title?: string
+	/** 税前月薪（元）。 */
+	gross: number
+	/** 五险一金个人合计（元，缺省 0）。 */
+	social?: number
+	/** 专项附加扣除合计（元，缺省 0）。 */
+	special?: number
+	/** 币种符号（缺省 ¥）。 */
+	currency?: string
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 饮水卡（```water 围栏；体重与杯量来自用户原话，**推荐量 / 合计 / 剩余不进
+ *  围栏**——UI 按 30ml/kg 口径算，模型不写「还差 500ml」）。 */
+export interface WaterCardView {
+	/** 标题。 */
+	title?: string
+	/** 体重（kg）。 */
+	weightKg: number
+	/** 今天喝的（1–10 杯）。 */
+	cups: { name: string; ml: number; at?: string }[]
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 下载时长卡（```download 围栏；大小与带宽来自用户原话，**耗时与换算不进
+ *  围栏**——UI 按十进制口径统一换算，模型不写「大概一小时」。）。 */
+export interface DownloadCardView {
+	/** 标题。 */
+	title?: string
+	/** 文件大小。 */
+	size: number
+	/** 大小单位（KB / MB / GB / TB，缺省 MB）。 */
+	sizeUnit?: "KB" | "MB" | "GB" | "TB"
+	/** 带宽数值。 */
+	speed: number
+	/** 带宽单位（Kbps / Mbps / Gbps / KB/s / MB/s，缺省 Mbps）。 */
+	speedUnit?: "Kbps" | "Mbps" | "Gbps" | "KB/s" | "MB/s"
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 加权成绩卡（```grade 围栏；分数与学分来自用户原话，**加权平均与学分合计
+ *  不进围栏**——UI 算，模型不写「平均 89 分」。）。 */
+export interface GradeCardView {
+	/** 标题。 */
+	title?: string
+	/** 课程（1–20 门）。 */
+	items: { name: string; score: number; credit: number }[]
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 配比缩放卡（```ratio 围栏；主料量与配比来自用户原话，**配料用量与总量
+ *  不进围栏**——UI 按主料缩放，模型不写「水 360 克」。）。 */
+export interface RatioCardView {
+	/** 标题。 */
+	title?: string
+	/** 主料名。 */
+	baseName: string
+	/** 主料量（基准份）。 */
+	baseAmount: number
+	/** 配料（1–6 味，per 相对主料）。 */
+	items: { name: string; per: number }[]
+	/** 单位符号（「g」「ml」，缺省不带单位）。 */
+	unit?: string
+	/** 脚注备注。 */
+	note?: string
+}
+
 /** 任务结果里的富卡片（每种卡的数据都已校验，直接交给首方组件渲染）。 */
 export interface MermaidCardView {
 	/** Mermaid 源码（flowchart / sequenceDiagram / …）。 */
@@ -993,6 +1068,11 @@ export type CardView =
   | { type: "radix"; data: RadixCardView }
   | { type: "caffeine"; data: CaffeineCardView }
   | { type: "age"; data: AgeCardView }
+  | { type: "salary"; data: SalaryCardView }
+  | { type: "water"; data: WaterCardView }
+  | { type: "download"; data: DownloadCardView }
+  | { type: "grade"; data: GradeCardView }
+  | { type: "ratio"; data: RatioCardView }
   | { type: "mermaid"; data: MermaidCardView }
 
 type MessageBody = {
@@ -1004,6 +1084,9 @@ type MessageBody = {
   feedSeq?: number
   /** 原地编辑的时点：非空 = 气泡播一次换文脉冲并视为已编辑。 */
   editedAt?: number
+  /** 引用的消息快照（发送时正文带同一份 blockquote，渲染时据此出引用 chip
+   *  并把正文里的引用头折叠掉）。id 是被引消息，点 chip 跳回原处。 */
+  quote?: { id: string; who: string; at?: number; text: string }
 } | {
   id: string
   kind: "bot"
