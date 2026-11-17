@@ -1283,6 +1283,102 @@ export interface DeficitCardView {
 	note?: string
 }
 
+/** 电费估算卡（```power 围栏；功率 / 每天小时 / 电价 / 台数来自用户原话，
+ *  **耗电量与电费不进围栏**——UI 按 功率 × 台数 × 小时 ÷ 1000 算）。 */
+export interface PowerCardView {
+	/** 标题。 */
+	title?: string
+	/** 单台功率（瓦，1–20000）。 */
+	watts: number
+	/** 每天使用小时（0.1–24，缺省 8）。 */
+	hoursPerDay?: number
+	/** 电价（元/度，0.05–5，缺省 0.6）。 */
+	pricePerKwh?: number
+	/** 台数（1–100 整数，缺省 1）。 */
+	count?: number
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 停车费卡（```parking 围栏；时刻 / 费率 / 免费分钟 / 封顶来自用户原话，
+ *  **计费时长与金额不进围栏**——UI 按半小时向上取整算）。 */
+export interface ParkingCardView {
+	/** 标题。 */
+	title?: string
+	/** 入场时刻（HH:MM）。 */
+	enter: string
+	/** 出场时刻（HH:MM；早于入场按次日）。 */
+	exit: string
+	/** 每小时费率（元，0.5–200）。 */
+	ratePerHour: number
+	/** 免费时长（分钟，0–240 整数，缺省 0）。 */
+	freeMinutes?: number
+	/** 单次封顶（元，可省）。 */
+	cap?: number
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 瓷砖用量卡（```tile 围栏；面积 / 规格 / 损耗 / 每箱片数来自用户原话，
+ *  **片数与箱数不进围栏**——UI 按面积 ÷ 单片面积 × (1+损耗) 向上取整算）。 */
+export interface TileCardView {
+	/** 标题。 */
+	title?: string
+	/** 铺贴面积（m²，0.5–1000）。 */
+	areaM2: number
+	/** 砖长（厘米，5–200，缺省 60）。 */
+	tileLengthCm?: number
+	/** 砖宽（厘米，5–200，缺省 60）。 */
+	tileWidthCm?: number
+	/** 损耗率（%，0–30 整数，缺省 8）。 */
+	wastePct?: number
+	/** 每箱片数（1–50 整数，可省）。 */
+	perBox?: number
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 体脂率卡（```bodyfat 围栏；围度来自用户原话，**体脂率与脂肪量不进围栏**——
+ *  UI 按美国海军围度公式算，分级按 ACE 参考区间）。 */
+export interface BodyFatCardView {
+	/** 标题。 */
+	title?: string
+	/** 性别。 */
+	sex: "male" | "female"
+	/** 身高（厘米，100–250）。 */
+	heightCm: number
+	/** 腰围（厘米，50–200）。 */
+	waistCm: number
+	/** 颈围（厘米，20–80）。 */
+	neckCm: number
+	/** 臀围（厘米，女性必填、男性忽略）。 */
+	hipCm?: number
+	/** 体重（公斤，可省；给了才出脂肪量 / 去脂体重）。 */
+	weightKg?: number
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 订阅账单卡（```subscription 围栏；名称 / 金额 / 周期来自用户原话，
+ *  **年支出与月均不进围栏**——UI 按周期折算到年）。 */
+export interface SubscriptionCardView {
+	/** 标题。 */
+	title?: string
+	/** 订阅条目（1–8 项）。 */
+	items: {
+		/** 订阅名（≤ 30 字）。 */
+		name: string
+		/** 每次扣费金额（元）。 */
+		amount: number
+		/** 扣费周期。 */
+		cycle: "week" | "month" | "quarter" | "year"
+	}[]
+	/** 币种符号（缺省 ¥）。 */
+	currency?: string
+	/** 脚注备注。 */
+	note?: string
+}
+
 /** 任务结果里的富卡片（每种卡的数据都已校验，直接交给首方组件渲染）。 */
 export interface MermaidCardView {
 	/** Mermaid 源码（flowchart / sequenceDiagram / …）。 */
@@ -1381,6 +1477,11 @@ export type CardView =
   | { type: "overtime"; data: OvertimeCardView }
   | { type: "paint"; data: PaintCardView }
   | { type: "deficit"; data: DeficitCardView }
+  | { type: "power"; data: PowerCardView }
+  | { type: "parking"; data: ParkingCardView }
+  | { type: "tile"; data: TileCardView }
+  | { type: "bodyfat"; data: BodyFatCardView }
+  | { type: "subscription"; data: SubscriptionCardView }
   | { type: "mermaid"; data: MermaidCardView }
 
 type MessageBody = {

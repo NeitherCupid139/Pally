@@ -83,6 +83,11 @@ import { HourlyCard } from "../../../components/src/kit/kit-hourly"
 import { OvertimeCard } from "../../../components/src/kit/kit-overtime"
 import { PaintCard } from "../../../components/src/kit/kit-paint"
 import { DeficitCard } from "../../../components/src/kit/kit-deficit"
+import { PowerCard } from "../../../components/src/kit/kit-power"
+import { ParkingCard } from "../../../components/src/kit/kit-parking"
+import { TileCard } from "../../../components/src/kit/kit-tile"
+import { BodyFatCard } from "../../../components/src/kit/kit-bodyfat"
+import { SubscriptionCard } from "../../../components/src/kit/kit-subscription"
 import { MapView } from "../../../components/src/kit/kit-map"
 import { MermaidDiagram } from "../../../components/src/kit/kit-diagram"
 import { StockCard, type StockPeriod } from "../../../components/src/kit/kit-stock"
@@ -1224,6 +1229,45 @@ export default function CardsPage(props: CardsGalleryProps) {
       note: "体重与目标来自你的原话 · 所需天数由界面按 7700 千卡/kg 折算",
       asks: ["78 公斤减到 70，每天少 500 千卡要多久？"],
       node: <DeficitCard title="减到 70 公斤" nowKg={78} goalKg={70} />,
+    },
+    {
+      label: "电费估算",
+      note: "功率与时长来自你的原话 · 耗电与电费由界面按度数折算",
+      asks: ["空调 1500 瓦开 8 小时，一个月电费多少？"],
+      node: <PowerCard title="空调开一晚" watts={1500} hoursPerDay={8} />,
+    },
+    {
+      label: "停车费",
+      note: "时刻与费率来自你的原话 · 时长与金额由界面按半小时向上取整算",
+      asks: ["10 点 20 进、14 点 05 出，每小时 8 块，停车费多少？"],
+      node: <ParkingCard title="商场停车" enter="10:20" exit="14:05" ratePerHour={8} freeMinutes={15} />,
+    },
+    {
+      label: "瓷砖用量",
+      note: "面积与规格来自你的原话 · 片数与箱数由界面按面积折算",
+      asks: ["30 平米客厅铺 60×60 的砖要多少片？"],
+      node: <TileCard title="客厅铺砖" areaM2={30} />,
+    },
+    {
+      label: "体脂率",
+      note: "围度来自你的原话 · 体脂率由界面按海军围度公式估算",
+      asks: ["男，身高 178，腰围 85，颈围 38，体脂大概多少？"],
+      node: <BodyFatCard title="体脂估算" sex="male" heightCm={178} waistCm={85} neckCm={38} weightKg={75} />,
+    },
+    {
+      label: "订阅账单",
+      note: "订阅与金额来自你的原话 · 年支出与月均由界面按周期折算",
+      asks: ["Netflix 每月 68，iCloud 每月 21，健身房年卡 2400，一年花多少？"],
+      node: (
+        <SubscriptionCard
+          title="我的订阅"
+          items={[
+            { name: "Netflix", amount: 68, cycle: "month" },
+            { name: "iCloud 200G", amount: 21, cycle: "month" },
+            { name: "健身房年卡", amount: 2400, cycle: "year" },
+          ]}
+        />
+      ),
     },
     {
       label: "图表",

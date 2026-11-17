@@ -90,6 +90,11 @@
 //   加班费   ```overtime  {"monthly","hourly","hours","kind","currency","note"}（按劳动法 1.5/2/3 倍界面算）
 //   涂料用量 ```paint     {"lengthM","widthM","heightM","openingsM2","coveragePerL","coats","note"}（用量与桶数界面算）
 //   热量缺口 ```deficit   {"nowKg","goalKg","loseKg","dailyDeficit","note"}（所需天数按 7700 千卡/kg 界面算）
+//   电费    ```power     {"watts","hoursPerDay","pricePerKwh","count","title","note"}（耗电与电费界面算）
+//   停车费  ```parking   {"enter":"HH:MM","exit":"HH:MM","ratePerHour","freeMinutes","cap","title","note"}（时长与金额界面算）
+//   瓷砖    ```tile      {"areaM2","tileLengthCm","tileWidthCm","wastePct","perBox","title","note"}（片数与箱数界面算）
+//   体脂率  ```bodyfat   {"sex","heightCm","waistCm","neckCm","hipCm","weightKg","title","note"}（体脂率与分级按海军公式界面算）
+//   订阅    ```subscription {"title","items":[{name,amount,cycle}],"currency","note"}（年支出与月均界面按周期折算）
 //
 // 任一围栏不合法 → **整段回落正文**（宁可显示原文，也不显示一张错卡）。
 
@@ -187,6 +192,11 @@ import type {
   OvertimeCardView,
   PaintCardView,
   DeficitCardView,
+  PowerCardView,
+  ParkingCardView,
+  TileCardView,
+  BodyFatCardView,
+  SubscriptionCardView,
   MermaidCardView,
 } from "./data"
 import type { MapMarkerData } from "../../components/src/kit/kit-map"
@@ -204,6 +214,11 @@ import { encodeQr } from "../../components/src/kit/qr-encode"
 import { elementByZ } from "../../components/src/kit/kit-element"
 import { decodeBase64 } from "../../components/src/kit/kit-base64"
 import { BURN_ACTIVITIES } from "../../components/src/kit/kit-burn"
+import { powerReport } from "../../components/src/kit/kit-power"
+import { parkingReport } from "../../components/src/kit/kit-parking"
+import { tileReport } from "../../components/src/kit/kit-tile"
+import { bodyFatReport } from "../../components/src/kit/kit-bodyfat"
+import { subscriptionReport } from "../../components/src/kit/kit-subscription"
 import { parseWeatherView } from "./weather-directive"
 
 /** 单块体积上限：异常输出不拖垮解析与消息流。 */
@@ -301,6 +316,11 @@ const LANGS = [
   "overtime",
   "paint",
   "deficit",
+  "power",
+  "parking",
+  "tile",
+  "bodyfat",
+  "subscription",
   "mermaid",
 ] as const
 const FENCE = new RegExp(String.raw`\`\`\`(${LANGS.join("|")})[ \t]*\r?\n([\s\S]*?)\`\`\``, "g")
@@ -1004,6 +1024,38 @@ const MAX_WEIGHT_KG = 300
 const MAX_LOSE_KG = 100
 const MIN_DEFICIT = 200
 const MAX_DEFICIT = 2000
+/** 电费卡的参数域：功率、每天小时、电价、台数。 */
+const MIN_POWER_WATTS = 1
+const MAX_POWER_WATTS = 20_000
+const MIN_POWER_HOURS = 0.1
+const MAX_POWER_HOURS = 24
+const MIN_POWER_PRICE = 0.05
+const MAX_POWER_PRICE = 5
+const MAX_POWER_COUNT = 100
+/** 停车费卡的参数域：费率、免费分钟、封顶。 */
+const MIN_PARKING_RATE = 0.5
+const MAX_PARKING_RATE = 200
+const MAX_PARKING_FREE_MINUTES = 240
+const MAX_PARKING_CAP = 20_000
+/** 瓷砖卡的参数域：面积、砖规格、损耗、每箱片数。 */
+const MIN_TILE_AREA = 0.5
+const MAX_TILE_AREA = 1000
+const MIN_TILE_SIDE_CM = 5
+const MAX_TILE_SIDE_CM = 200
+const MAX_TILE_WASTE_PCT = 30
+const MAX_TILE_PER_BOX = 50
+/** 体脂率卡的参数域：身高 / 围度 / 体重（与 kit-bodyfat 的取值域严格一致）。 */
+const MIN_BODYFAT_HEIGHT = 100
+const MAX_BODYFAT_HEIGHT = 250
+const MIN_BODYFAT_WAIST = 50
+const MIN_BODYFAT_NECK = 20
+const MAX_BODYFAT_NECK = 80
+const MIN_BODYFAT_HIP = 50
+const MAX_BODYFAT_GIRTH = 200
+/** 订阅账单卡：条目数与金额。 */
+const MAX_SUBSCRIPTION_ITEMS = 8
+const MAX_SUBSCRIPTION_AMOUNT = 100_000
+const SUBSCRIPTION_CYCLES = ["week", "month", "quarter", "year"] as const
 const MAX_UNITPRICE_QTY = 1_000_000
 /** 运动消耗卡的时长（分钟）与体重（kg）上限。 */
 const MAX_BURN_MINUTES = 1440
@@ -2703,6 +2755,102 @@ function parseDeficit(v: unknown): DeficitCardView | null {
   return { title, nowKg: v.nowKg, goalKg: v.goalKg, loseKg: v.loseKg, dailyDeficit: v.dailyDeficit, note }
 }
 
+/**
+ * 电费估算卡：功率 / 每天小时 / 电价 / 台数来自用户原话；**耗电量与电费不进
+ * 围栏**——UI 按 功率 × 台数 × 小时 ÷ 1000 算。用 kit 的同一推算器校验可渲染性。
+ */
+function parsePower(v: unknown): PowerCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  if (title === null || note === null) return null
+  if (!isNum(v.watts) || v.watts < MIN_POWER_WATTS || v.watts > MAX_POWER_WATTS) return null
+  if (v.hoursPerDay !== undefined && (!isNum(v.hoursPerDay) || v.hoursPerDay < MIN_POWER_HOURS || v.hoursPerDay > MAX_POWER_HOURS)) return null
+  if (v.pricePerKwh !== undefined && (!isNum(v.pricePerKwh) || v.pricePerKwh < MIN_POWER_PRICE || v.pricePerKwh > MAX_POWER_PRICE)) return null
+  if (v.count !== undefined && (!isNum(v.count) || !Number.isInteger(v.count) || v.count < 1 || v.count > MAX_POWER_COUNT)) return null
+  if (!powerReport(v.watts, v.hoursPerDay, v.pricePerKwh, v.count)) return null
+  return { title, watts: v.watts, hoursPerDay: v.hoursPerDay, pricePerKwh: v.pricePerKwh, count: v.count, note }
+}
+
+/**
+ * 停车费卡：入场 / 出场时刻 / 费率 / 免费分钟 / 封顶来自用户原话；**计费时长与
+ * 金额不进围栏**——UI 按半小时向上取整算。同一时刻拒绝（无法判断停了 24 小时）。
+ */
+function parseParking(v: unknown): ParkingCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  if (title === null || note === null) return null
+  if (!isStr(v.enter) || !HH_MM.test(v.enter)) return null
+  if (!isStr(v.exit) || !HH_MM.test(v.exit) || v.exit === v.enter) return null
+  if (!isNum(v.ratePerHour) || v.ratePerHour < MIN_PARKING_RATE || v.ratePerHour > MAX_PARKING_RATE) return null
+  if (v.freeMinutes !== undefined && (!isNum(v.freeMinutes) || !Number.isInteger(v.freeMinutes) || v.freeMinutes < 0 || v.freeMinutes > MAX_PARKING_FREE_MINUTES)) return null
+  if (v.cap !== undefined && (!isNum(v.cap) || v.cap <= 0 || v.cap > MAX_PARKING_CAP)) return null
+  if (!parkingReport(v.enter, v.exit, v.ratePerHour, v.freeMinutes, v.cap)) return null
+  return { title, enter: v.enter, exit: v.exit, ratePerHour: v.ratePerHour, freeMinutes: v.freeMinutes, cap: v.cap, note }
+}
+
+/**
+ * 瓷砖用量卡：面积 / 规格 / 损耗 / 每箱片数来自用户原话；**片数与箱数不进
+ * 围栏**——UI 按面积 × (1+损耗) ÷ 单片面积向上取整算。
+ */
+function parseTile(v: unknown): TileCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  if (title === null || note === null) return null
+  if (!isNum(v.areaM2) || v.areaM2 < MIN_TILE_AREA || v.areaM2 > MAX_TILE_AREA) return null
+  if (v.tileLengthCm !== undefined && (!isNum(v.tileLengthCm) || v.tileLengthCm < MIN_TILE_SIDE_CM || v.tileLengthCm > MAX_TILE_SIDE_CM)) return null
+  if (v.tileWidthCm !== undefined && (!isNum(v.tileWidthCm) || v.tileWidthCm < MIN_TILE_SIDE_CM || v.tileWidthCm > MAX_TILE_SIDE_CM)) return null
+  if (v.wastePct !== undefined && (!isNum(v.wastePct) || !Number.isInteger(v.wastePct) || v.wastePct < 0 || v.wastePct > MAX_TILE_WASTE_PCT)) return null
+  if (v.perBox !== undefined && (!isNum(v.perBox) || !Number.isInteger(v.perBox) || v.perBox < 1 || v.perBox > MAX_TILE_PER_BOX)) return null
+  if (!tileReport(v.areaM2, v.tileLengthCm, v.tileWidthCm, v.wastePct, v.perBox)) return null
+  return { title, areaM2: v.areaM2, tileLengthCm: v.tileLengthCm, tileWidthCm: v.tileWidthCm, wastePct: v.wastePct, perBox: v.perBox, note }
+}
+
+/**
+ * 体脂率卡：性别 / 身高 / 围度 / 体重来自用户原话；**体脂率与分级不进围栏**——
+ * UI 按美国海军围度公式算。女性缺臀围直接拒绝（公式需要）。
+ */
+function parseBodyfat(v: unknown): BodyFatCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  if (title === null || note === null) return null
+  if (v.sex !== "male" && v.sex !== "female") return null
+  if (!isNum(v.heightCm) || v.heightCm < MIN_BODYFAT_HEIGHT || v.heightCm > MAX_BODYFAT_HEIGHT) return null
+  if (!isNum(v.waistCm) || v.waistCm < MIN_BODYFAT_WAIST || v.waistCm > MAX_BODYFAT_GIRTH) return null
+  if (!isNum(v.neckCm) || v.neckCm < MIN_BODYFAT_NECK || v.neckCm > MAX_BODYFAT_NECK) return null
+  if (v.hipCm !== undefined && (!isNum(v.hipCm) || v.hipCm < MIN_BODYFAT_HIP || v.hipCm > MAX_BODYFAT_GIRTH)) return null
+  if (v.sex === "female" && v.hipCm === undefined) return null
+  if (v.weightKg !== undefined && (!isNum(v.weightKg) || v.weightKg < MIN_WEIGHT_KG || v.weightKg > MAX_WEIGHT_KG)) return null
+  if (!bodyFatReport(v.sex, v.heightCm, v.waistCm, v.neckCm, v.hipCm, v.weightKg)) return null
+  return { title, sex: v.sex, heightCm: v.heightCm, waistCm: v.waistCm, neckCm: v.neckCm, hipCm: v.hipCm, weightKg: v.weightKg, note }
+}
+
+/**
+ * 订阅账单卡：名称 / 金额 / 周期来自用户原话；**年支出与月均不进围栏**——
+ * UI 按 周 52 / 月 12 / 季 4 / 年 1 折算。
+ */
+function parseSubscription(v: unknown): SubscriptionCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  const currency = optText(v.currency, 4)
+  if (title === null || note === null || currency === null) return null
+  if (!Array.isArray(v.items) || v.items.length === 0 || v.items.length > MAX_SUBSCRIPTION_ITEMS) return null
+  const items: SubscriptionCardView["items"] = []
+  for (const item of v.items) {
+    if (!isObj(item)) return null
+    if (!isStr(item.name) || item.name.trim() === "" || item.name.length > 30) return null
+    if (!isNum(item.amount) || item.amount <= 0 || item.amount > MAX_SUBSCRIPTION_AMOUNT) return null
+    if (!isStr(item.cycle) || !(SUBSCRIPTION_CYCLES as readonly string[]).includes(item.cycle)) return null
+    items.push({ name: item.name, amount: item.amount, cycle: item.cycle as SubscriptionCardView["items"][number]["cycle"] })
+  }
+  if (!subscriptionReport(items)) return null
+  return { title, items, currency, note }
+}
+
 function parseCardValue(lang: string, value: unknown): CardView | null {
   switch (lang) {
     case "map": {
@@ -3064,6 +3212,26 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     case "deficit": {
       const data = parseDeficit(value)
       return data ? { type: "deficit", data } : null
+    }
+    case "power": {
+      const data = parsePower(value)
+      return data ? { type: "power", data } : null
+    }
+    case "parking": {
+      const data = parseParking(value)
+      return data ? { type: "parking", data } : null
+    }
+    case "tile": {
+      const data = parseTile(value)
+      return data ? { type: "tile", data } : null
+    }
+    case "bodyfat": {
+      const data = parseBodyfat(value)
+      return data ? { type: "bodyfat", data } : null
+    }
+    case "subscription": {
+      const data = parseSubscription(value)
+      return data ? { type: "subscription", data } : null
     }
     default:
       return null

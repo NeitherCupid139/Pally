@@ -325,6 +325,16 @@ export function preview(m?: Message): string {
           return c.data.title ?? `涂料：${c.data.lengthM} × ${c.data.widthM} 米`
         case "deficit":
           return c.data.title ?? `热量缺口：现在 ${c.data.nowKg} kg`
+        case "power":
+          return c.data.title ?? `电费：${c.data.watts} 瓦`
+        case "parking":
+          return c.data.title ?? `停车：${c.data.enter} → ${c.data.exit}`
+        case "tile":
+          return c.data.title ?? `瓷砖：${c.data.areaM2} m²`
+        case "bodyfat":
+          return c.data.title ?? `体脂率：${c.data.sex === "male" ? "男" : "女"}`
+        case "subscription":
+          return c.data.title ?? `订阅：${c.data.items.length} 项`
         case "mermaid":
           return `图表：${c.data.code.split(/\r?\n/, 1)[0]?.trim() ?? ""}`
       }

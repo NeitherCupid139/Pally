@@ -115,6 +115,11 @@ import { HourlyCard } from "../../../components/src/kit/kit-hourly"
 import { OvertimeCard } from "../../../components/src/kit/kit-overtime"
 import { PaintCard } from "../../../components/src/kit/kit-paint"
 import { DeficitCard } from "../../../components/src/kit/kit-deficit"
+import { PowerCard } from "../../../components/src/kit/kit-power"
+import { ParkingCard } from "../../../components/src/kit/kit-parking"
+import { TileCard } from "../../../components/src/kit/kit-tile"
+import { BodyFatCard } from "../../../components/src/kit/kit-bodyfat"
+import { SubscriptionCard } from "../../../components/src/kit/kit-subscription"
 import { cardToText, weatherToText } from "../card-text"
 import { Icons } from "../../../components/src/Icons"
 import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK, enterMotion, loopValue } from "../../../components/src/kit/motion"
@@ -1323,6 +1328,36 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
           <DeficitCard title={c.data.title} nowKg={c.data.nowKg} goalKg={c.data.goalKg} loseKg={c.data.loseKg} dailyDeficit={c.data.dailyDeficit} note={c.data.note} />
         </View>
       )
+    case "power":
+      return (
+        <View style={shell}>
+          <PowerCard title={c.data.title} watts={c.data.watts} hoursPerDay={c.data.hoursPerDay} pricePerKwh={c.data.pricePerKwh} count={c.data.count} note={c.data.note} />
+        </View>
+      )
+    case "parking":
+      return (
+        <View style={shell}>
+          <ParkingCard title={c.data.title} enter={c.data.enter} exit={c.data.exit} ratePerHour={c.data.ratePerHour} freeMinutes={c.data.freeMinutes} cap={c.data.cap} note={c.data.note} />
+        </View>
+      )
+    case "tile":
+      return (
+        <View style={shell}>
+          <TileCard title={c.data.title} areaM2={c.data.areaM2} tileLengthCm={c.data.tileLengthCm} tileWidthCm={c.data.tileWidthCm} wastePct={c.data.wastePct} perBox={c.data.perBox} note={c.data.note} />
+        </View>
+      )
+    case "bodyfat":
+      return (
+        <View style={shell}>
+          <BodyFatCard title={c.data.title} sex={c.data.sex} heightCm={c.data.heightCm} waistCm={c.data.waistCm} neckCm={c.data.neckCm} hipCm={c.data.hipCm} weightKg={c.data.weightKg} note={c.data.note} />
+        </View>
+      )
+    case "subscription":
+      return (
+        <View style={shell}>
+          <SubscriptionCard title={c.data.title} items={c.data.items} currency={c.data.currency} note={c.data.note} />
+        </View>
+      )
     case "mail":
       // 占满一列（宽到 620 时卡片自己切列表 + 阅读双栏），不用套卡片的紧凑外壳。
       return (
@@ -1446,6 +1481,11 @@ const FOLLOW_UPS: Partial<Record<string, string[]>> = {
   overtime: ["法定节假日加班呢？", "按我的时薪直接算呢？"],
   paint: ["门窗要扣 6 平方米", "刷三遍要多少？"],
   deficit: ["每天缺口 800 再算呢？", "两个月减 5 公斤要多少缺口？"],
+  power: ["开一晚上要多少电？", "电价涨到 1 块呢？"],
+  parking: ["停一整天多少钱？", "免费时长改成 30 分钟呢？"],
+  tile: ["换成 80×80 的砖呢？", "损耗按 10% 再算"],
+  bodyfat: ["减到 15% 要减多少斤？", "换成女性公式呢？"],
+  subscription: ["哪些可以取消？", "年付比月付省多少？"],
   mermaid: ["改成时序图", "把这段图存成文件"],
 }
 

@@ -55,6 +55,11 @@ import { hourlyReport } from "../../components/src/kit/kit-hourly"
 import { overtimeReport } from "../../components/src/kit/kit-overtime"
 import { paintReport } from "../../components/src/kit/kit-paint"
 import { deficitReport } from "../../components/src/kit/kit-deficit"
+import { powerReport } from "../../components/src/kit/kit-power"
+import { parkingDurationText, parkingReport } from "../../components/src/kit/kit-parking"
+import { tileReport } from "../../components/src/kit/kit-tile"
+import { bodyFatReport } from "../../components/src/kit/kit-bodyfat"
+import { SUBSCRIPTION_CYCLE_LABEL, subscriptionReport } from "../../components/src/kit/kit-subscription"
 
 /** 金额显示：整数去尾巴、小数留 2 位、千分位。 */
 function money(n: number): string {
@@ -790,6 +795,63 @@ export function cardToText(card: CardView): string {
       return [
         `热量缺口：${card.data.goalKg !== undefined ? `${card.data.nowKg} → ${card.data.goalKg} kg` : `减 ${r.loseKg} kg`} · 每天 ${r.dailyDeficit} 千卡缺口`,
         `大约要 ${r.daysText} · 总共亏 ${r.totalKcal} 千卡 · 每周约减 ${Math.round((r.dailyDeficit * 7) / 77) / 100} kg`,
+      ].join("\n")
+    }
+    case "power": {
+      // 耗电量与电费由界面按功率折算（同卡片口径）。
+      const hours = card.data.hoursPerDay ?? 8
+      const price = card.data.pricePerKwh ?? 0.6
+      const count = card.data.count ?? 1
+      const r = powerReport(card.data.watts, card.data.hoursPerDay, card.data.pricePerKwh, card.data.count)
+      if (!r) return `电费：${card.data.watts} 瓦`
+      return [
+        `电费：${card.data.watts} 瓦${count > 1 ? ` × ${count} 台` : ""} · 每天 ${hours} 小时 · 电价 ${price} 元/度`,
+        `每天 ${r.kwhDay} 度 · 每月约 ¥${moneyPlain(r.costMonth)} · 每年约 ¥${moneyPlain(r.costYear)} · 碳排放 ${r.carbonYear} kg/年`,
+      ].join("\n")
+    }
+    case "parking": {
+      // 时长与金额由界面按半小时向上取整算（同卡片口径）。
+      const r = parkingReport(card.data.enter, card.data.exit, card.data.ratePerHour, card.data.freeMinutes, card.data.cap)
+      if (!r) return `停车：${card.data.enter} → ${card.data.exit}`
+      return [
+        `停车：${card.data.enter} → ${card.data.exit}${r.overnight ? "（次日）" : ""} · ¥${moneyPlain(card.data.ratePerHour)}/小时`,
+        `停车 ${parkingDurationText(r.minutes)} · 免费 ${r.freeMinutes} 分钟 · 应付 ¥${moneyPlain(r.fee)}${r.capped ? "（封顶价）" : ""}`,
+      ].join("\n")
+    }
+    case "tile": {
+      // 片数与箱数由界面按面积折算（同卡片口径）。
+      const l = card.data.tileLengthCm ?? 60
+      const w = card.data.tileWidthCm ?? 60
+      const waste = card.data.wastePct ?? 8
+      const r = tileReport(card.data.areaM2, card.data.tileLengthCm, card.data.tileWidthCm, card.data.wastePct, card.data.perBox)
+      if (!r) return `瓷砖：${card.data.areaM2} m²`
+      return [
+        `瓷砖：${card.data.areaM2} m² · ${l} × ${w} 厘米 · 损耗 ${waste}%`,
+        `约 ${r.pieces} 片（折合 ${r.coverageM2} m²${r.boxes !== null ? ` · ${r.boxes} 箱` : ""}）`,
+      ].join("\n")
+    }
+    case "bodyfat": {
+      // 体脂率与分级由界面按海军围度公式算（同卡片口径）。
+      const sexText = card.data.sex === "male" ? "男" : "女"
+      const r = bodyFatReport(card.data.sex, card.data.heightCm, card.data.waistCm, card.data.neckCm, card.data.hipCm, card.data.weightKg)
+      const girth = `身高 ${card.data.heightCm} cm · 腰 ${card.data.waistCm} / 颈 ${card.data.neckCm}${card.data.hipCm !== undefined ? ` / 臀 ${card.data.hipCm}` : ""} cm`
+      if (!r) return `体脂率：${sexText} · ${girth}`
+      return [
+        `体脂率：${sexText} · ${girth}`,
+        `约 ${r.pct}%（${r.categoryLabel}，参考 ${r.rangeText}）${r.fatMassKg !== null ? ` · 脂肪 ${r.fatMassKg} kg / 去脂 ${r.leanMassKg} kg` : ""}`,
+      ].join("\n")
+    }
+    case "subscription": {
+      // 年支出与月均由界面按周期折算（同卡片口径）。
+      const currency = card.data.currency ?? "¥"
+      const r = subscriptionReport(card.data.items)
+      if (!r) return `订阅：${card.data.items.length} 项`
+      return [
+        `订阅：${card.data.items.length} 项`,
+        `每年 ${currency}${moneyPlain(r.yearlyTotal)} · 每月约 ${currency}${moneyPlain(r.monthlyTotal)}`,
+        ...r.lines.map(
+          (line) => `- ${line.name} ${SUBSCRIPTION_CYCLE_LABEL[line.cycle]} ${currency}${moneyPlain(line.amount)} → 每年 ${currency}${moneyPlain(line.yearly)}`,
+        ),
       ].join("\n")
     }
   }

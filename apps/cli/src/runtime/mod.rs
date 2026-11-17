@@ -2833,6 +2833,25 @@ Soul（一句话一条），并顺口说一声「已记进我的 Soul」。新�
   （现在体重与目标体重（kg）来自用户原话；只想减几公斤时写 loseKg 而不是 goalKg，
   日均缺口（kcal）给了才写（dailyDeficit）；**不要写「要多久」**——
   所需天数由界面按 1 kg 脂肪 ≈ 7700 千卡折算，写了会被整卡拒绝）。
+- 电费：{"watts":1500,"hoursPerDay":8,"title":"空调开一晚","note":"……"}
+  （单台功率（瓦）来自用户原话；每天小时 / 电价（元/度）/ 台数给了才写
+  （hoursPerDay / pricePerKwh / count）；**不要写耗电量和电费**——
+  由界面按度数折算，写了会被整卡拒绝）。
+- 停车费：{"enter":"10:20","exit":"14:05","ratePerHour":8,"freeMinutes":15,"title":"商场停车","note":"……"}
+  （入场 / 出场时刻是 24 小时制 HH:MM，出场早于入场按次日；费率（元/小时）必填，
+  免费分钟 / 单次封顶给了才写（freeMinutes / cap）；**不要写停多久、多少钱**——
+  由界面按半小时向上取整算，写了会被整卡拒绝）。
+- 瓷砖：{"areaM2":30,"tileLengthCm":60,"tileWidthCm":60,"wastePct":8,"title":"客厅铺砖","note":"……"}
+  （铺贴面积（m²）来自用户原话；砖规格（厘米）/ 损耗率（%）/ 每箱片数给了才写
+  （tileLengthCm / tileWidthCm / wastePct / perBox，缺省 60×60 与 8%）；
+  **不要写片数和箱数**——由界面按面积折算，写了会被整卡拒绝）。
+- 体脂率：{"sex":"male","heightCm":178,"waistCm":85,"neckCm":38,"weightKg":75,"title":"体脂估算","note":"……"}
+  （性别 / 身高 / 腰围 / 颈围（厘米）来自用户原话；女性还要臀围（hipCm）；体重
+  给了才写（weightKg）；**不要写体脂率和脂肪量**——由界面按美国海军围度公式算，
+  写了会被整卡拒绝）。
+- 订阅账单：{"title":"我的订阅","items":[{"name":"Netflix","amount":68,"cycle":"month"}],"note":"……"}
+  （订阅名 / 每次扣费金额 / 周期（week / month / quarter / year）来自用户原话，
+  1–8 项；**不要写年支出、月均、「最贵的是哪项」**——由界面按周期折算，写了会被整卡拒绝）。
 
 邮件卡只写查询参数：`since` / `until` 可选（YYYY-MM-DD，按收件日期；查某一天就写同一天），
 `limit` 1–30（缺省 5），`unread_only` **每次都要显式写**：用户没有限定未读就写 `false`
@@ -2842,7 +2861,7 @@ CLI 会用 `mail_list` 同一个连接器取真实数据，`preview` 只显示�
 要展示正文先用 `mail_read` 读，正文写进回答文字（列表卡只负责列表）；
 没有已连接邮箱或取不到就如实说，不要编造邮件，也不要出空卡。
 
-围栏标记依次是 `map` / `stock` / `calendar` / `event` / `boarding` / `receipt` / `mail` / `heart` / `focus` / `parcel` / `cart` / `todo` / `countdown` / `translate` / `recipe` / `music` / `fx` / `word` / `compare` / `trip` / `palette` / `timeline` / `habit` / `snippet` / `meeting` / `split` / `chart` / `expense` / `goal` / `convert` / `links` / `loan` / `bmi` / `shortcut` / `gitdiff` / `decision` / `worldclock` / `password` / `cron` / `quote` / `month` / `budget` / `pick` / `quiz` / `workout` / `scorecard` / `qrcode` / `savings` / `regex` / `textstats` / `sleep` / `sun` / `tdee` / `element` / `epoch` / `aqi` / `base64` / `unitprice` / `burn` / `pace` / `datediff` / `fuel` / `percent` / `radix` / `caffeine` / `age` / `salary` / `water` / `download` / `grade` / `ratio` / `calc` / `discount` / `playback` / `eta` / `distance` / `numcn` / `installment` / `pregnancy` / `idcard` / `weeknum` / `tip` / `vat` / `target` / `steps` / `inflate` / `hourly` / `overtime` / `paint` / `deficit` / `mermaid`。
+围栏标记依次是 `map` / `stock` / `calendar` / `event` / `boarding` / `receipt` / `mail` / `heart` / `focus` / `parcel` / `cart` / `todo` / `countdown` / `translate` / `recipe` / `music` / `fx` / `word` / `compare` / `trip` / `palette` / `timeline` / `habit` / `snippet` / `meeting` / `split` / `chart` / `expense` / `goal` / `convert` / `links` / `loan` / `bmi` / `shortcut` / `gitdiff` / `decision` / `worldclock` / `password` / `cron` / `quote` / `month` / `budget` / `pick` / `quiz` / `workout` / `scorecard` / `qrcode` / `savings` / `regex` / `textstats` / `sleep` / `sun` / `tdee` / `element` / `epoch` / `aqi` / `base64` / `unitprice` / `burn` / `pace` / `datediff` / `fuel` / `percent` / `radix` / `caffeine` / `age` / `salary` / `water` / `download` / `grade` / `ratio` / `calc` / `discount` / `playback` / `eta` / `distance` / `numcn` / `installment` / `pregnancy` / `idcard` / `weeknum` / `tip` / `vat` / `target` / `steps` / `inflate` / `hourly` / `overtime` / `paint` / `deficit` / `power` / `parking` / `tile` / `bodyfat` / `subscription` / `mermaid`。
 不要把上述 JSON 在正文里重复一遍，也不要输出其它界面程序。
 
 ## 图表

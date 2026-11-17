@@ -587,12 +587,16 @@ export default function Chat(props: {
   // 消息流尾部窗口化（默认 ~80 条，切会话重置；防长时间对话 DOM/渲染爆炸）。
   const CHAT_WINDOW_SIZE = 80
   const windowLimit = signal(CHAT_WINDOW_SIZE)
+  /** 只看卡片：长对话里把文字气泡收起来，只留富卡片与 ready 天气，方便回翻
+   *  算过的账 / 排过的行程。切会话重置，免得上一个会话的筛选把新会话清空。 */
+  const cardsOnly = signal(false)
   let lastBotId = ""
   effect(() => {
     const currentId = bot().id
     if (currentId !== lastBotId) {
       lastBotId = currentId
       windowLimit.set(CHAT_WINDOW_SIZE)
+      cardsOnly.set(false)
     }
   })
   const visibleMessages = () => {
@@ -602,6 +606,12 @@ export default function Chat(props: {
     const handoffId = replyHandoff()?.id
     return visible.filter((message) => {
       if (handoffId && message.id === handoffId) return false
+      // 只看卡片：卡片消息与 ready 天气留下，其余（含 loading / error 天气）收起。
+      if (cardsOnly()) {
+        const isCard = message.kind === "card"
+        const isReadyWeather = message.kind === "weather" && message.state === "ready" && !!message.data
+        if (!isCard && !isReadyWeather) return false
+      }
       // 等模型吐第一个字的流式占位（正文还是空）不画空泡泡：这段时间由三点
       // 气泡代表「它在打字」（2026-11-16）。
       return !(
@@ -1067,9 +1077,19 @@ export default function Chat(props: {
             </View>
           </View>
 
-          {/* 右：打开右侧工作面板（推到最右）。面板开着时这枚入口钮消失
+          {/* 右：只看卡片 + 打开右侧工作面板（推到最右）。面板开着时面板入口钮消失
               （人工指示 2026-11-10），收起走面板自己的「关闭」钮。 */}
           <View style={{ flex: 1 }} />
+          <View style={{ zIndex: 10, marginRight: 2 }}>
+            <StyledButton
+              label={cardsOnly() ? "显示全部消息" : "只看卡片"}
+              icon="layers"
+              iconOnly
+              variant={cardsOnly() ? 1 : 3}
+              size="lg"
+              onPress={() => cardsOnly.update((v) => !v)}
+            />
+          </View>
           <If when={!props.sideOpen()}>
             <View style={{ zIndex: 10 }}>
               <StyledButton
@@ -1131,9 +1151,9 @@ export default function Chat(props: {
         {/* 空会话不再整页空白：给一句起步指引（正在打字时三点气泡已表态，不重复） */}
         <If when={visibleMessages().length === 0 && !typingBubble()}>
           <InlineEmpty
-            icon="message-circle"
-            title={`和 ${bot().name} 开聊`}
-            body="打个招呼，或从右侧「卡片」面板挑一个问题试试。"
+            icon={cardsOnly() ? "layers" : "message-circle"}
+            title={cardsOnly() ? "这个会话还没有卡片" : `和 ${bot().name} 开聊`}
+            body={cardsOnly() ? "算一笔账、排个行程，卡片就会出现在这里。" : "打个招呼，或从右侧「卡片」面板挑一个问题试试。"}
           />
         </If>
         <Each of={streamRows()} key={(r) => (r.kind === "msg" ? r.m.id : r.key)}>
