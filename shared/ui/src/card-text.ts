@@ -16,6 +16,11 @@ import { savingsTotals } from "../../components/src/kit/kit-savings"
 import { regexMatches } from "../../components/src/kit/kit-regex"
 import { textStats } from "../../components/src/kit/kit-textstats"
 import { sleepSuggestions } from "../../components/src/kit/kit-sleep"
+import { sunReport, todayYMD } from "../../components/src/kit/kit-sun"
+import { TDEE_ACTIVITY, tdeeReport } from "../../components/src/kit/kit-tdee"
+import { ELEMENT_CATS, elementByZ } from "../../components/src/kit/kit-element"
+import { epochReport } from "../../components/src/kit/kit-epoch"
+import { aqiBand } from "../../components/src/kit/kit-aqi"
 
 /** 金额显示：整数去尾巴、小数留 2 位、千分位。 */
 function money(n: number): string {
@@ -344,6 +349,60 @@ export function cardToText(card: CardView): string {
         ...sleepSuggestions(card.data.mode, card.data.time).map(
           (s) => `- ${card.data.mode === "wake" ? "入睡" : "起床"} ${s.at}（${s.cycles} 个周期 · ${s.hours} 小时）`,
         ),
+      ].join("\n")
+    }
+    case "sun": {
+      // 各时刻由界面按 NOAA 算法从经纬度推算（同卡片口径）。
+      const tz = card.data.tz ?? -new Date().getTimezoneOffset() / 60
+      const date = card.data.date ?? todayYMD()
+      const r = sunReport(card.data.lat, card.data.lon, tz, date)
+      if (r.polar === "day") return `日出日落：${card.data.place ?? ""} · ${date} 极昼（太阳不落山）`.trimEnd()
+      if (r.polar === "night") return `日出日落：${card.data.place ?? ""} · ${date} 极夜（太阳不升起）`.trimEnd()
+      return [
+        `日出日落：${card.data.place ?? ""} · ${date}`,
+        `日出 ${r.sunrise} · 日落 ${r.sunset} · 白昼 ${Math.floor((r.dayMinutes ?? 0) / 60)} 小时 ${(r.dayMinutes ?? 0) % 60} 分`,
+        `黄金时刻 早 ${r.goldenMorning} / 晚 ${r.goldenEvening} · 晨昏蒙影 ${r.civilBegin} – ${r.civilEnd}`,
+      ].join("\n")
+    }
+    case "tdee": {
+      // BMR / TDEE / 营养素由界面按公式推算（同卡片口径）。
+      const r = tdeeReport(card.data.sex, card.data.age, card.data.height, card.data.weight, card.data.activity ?? "moderate")
+      return [
+        `代谢：${card.data.sex === "male" ? "男" : "女"} · ${card.data.age} 岁 · ${card.data.height} cm · ${card.data.weight} kg · ${TDEE_ACTIVITY[card.data.activity ?? "moderate"].label}`,
+        `TDEE ${r.tdee} 千卡/天 · 基础代谢 ${r.bmr} 千卡 · 碳水 ${r.carbs} 克 / 蛋白 ${r.protein} 克 / 脂肪 ${r.fat} 克`,
+      ].join("\n")
+    }
+    case "element": {
+      // 名称与原子量取自内置元素表（同卡片口径）。
+      const el = elementByZ(card.data.z)
+      if (!el) return `元素：${card.data.z} 号`
+      return `元素：${el.zh}（${el.sym}，${el.z} 号）· 原子量 ${el.mass} · ${ELEMENT_CATS[el.cat].label}`
+    }
+    case "epoch": {
+      // 本地 / UTC / 相对时间由界面按渲染时刻换算（同卡片口径）。
+      const r = epochReport(card.data.ts, card.data.unit ?? "s")
+      return [
+        `时间戳：${card.data.ts} ${card.data.unit === "ms" ? "毫秒" : "秒"}（${r.relative}）`,
+        `本地 ${r.local} ${r.weekday} · UTC ${r.utc} · ${r.iso}`,
+      ].join("\n")
+    }
+    case "aqi": {
+      // 分级与建议由界面按六档口径映射（同卡片口径）。
+      const band = aqiBand(card.data.aqi)
+      const pollutants = [
+        ["PM2.5", card.data.pm25],
+        ["PM10", card.data.pm10],
+        ["O₃", card.data.o3],
+        ["NO₂", card.data.no2],
+        ["SO₂", card.data.so2],
+        ["CO", card.data.co],
+      ]
+        .filter((p): p is [string, number] => typeof p[1] === "number")
+        .map(([label, value]) => `${label} ${value}`)
+        .join(" · ")
+      return [
+        `空气质量：${card.data.place} · AQI ${card.data.aqi}（${band.level}）`,
+        pollutants ? `${pollutants}` : band.advice,
       ].join("\n")
     }
     case "mermaid":

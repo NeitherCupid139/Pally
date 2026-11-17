@@ -13,7 +13,8 @@ import { Button } from "nsh/base"
 import { KitPopover, StyledButton, T, TShadow } from "../../../components/src/kit/kit"
 import { FOCUS_RING, MOTION_FEEDBACK } from "../../../components/src/kit/motion"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
-import { AlertDialog } from "../../../components/src/kit/kit-overlays"
+import { AlertDialog, Modal } from "../../../components/src/kit/kit-overlays"
+import { Input as KitInput } from "../../../components/src/kit/kit-forms"
 import { MenuBody, type MenuEntry } from "../../../components/src/kit/kit-navigation"
 import type { AppId, Bot, Message } from "../data"
 import { cardToText, weatherToText } from "../card-text"
@@ -245,6 +246,16 @@ export function preview(m?: Message): string {
           return `文本统计：${c.data.title ?? "文本"}`
         case "sleep":
           return `睡眠：${c.data.mode === "wake" ? "想起" : "想睡"} ${c.data.time}`
+        case "sun":
+          return `日出日落：${c.data.place ?? `${c.data.lat}°, ${c.data.lon}°`}`
+        case "tdee":
+          return `代谢：${c.data.sex === "male" ? "男" : "女"} · ${c.data.age} 岁`
+        case "element":
+          return `元素：${c.data.z} 号`
+        case "epoch":
+          return `时间戳：${c.data.ts} ${c.data.unit === "ms" ? "ms" : "s"}`
+        case "aqi":
+          return `空气质量：${c.data.place} · AQI ${c.data.aqi}`
         case "mermaid":
           return `图表：${c.data.code.split(/\r?\n/, 1)[0]?.trim() ?? ""}`
       }
@@ -348,6 +359,8 @@ export default function Sidebar(props: {
   onTogglePin: (id: string) => void
   onToggleUnread: (id: string) => void
   onDelete: (id: string) => void
+  /** 重命名会话（设置页同源回调；不传则菜单里不给入口）。 */
+  onRename?: (id: string, name: string) => void
   userName: () => string
   appearance?: () => "system" | "light" | "dark"
   onAppearanceChange?: (mode: "system" | "light" | "dark") => void
@@ -471,7 +484,15 @@ export default function Sidebar(props: {
   })
 
   const pins = computed(() => bots().filter((b) => b.pinned))
-  const list = computed(() => bots().filter((b) => !b.pinned))
+  // 非置顶会话最近活跃在前：按最后一条消息的 sentAt 倒序；没消息的按原相对
+  // 顺序沉底（新建会话在数组头，天然排在最前）。置顶区维持原数组序。
+  const list = computed(() =>
+    bots()
+      .filter((b) => !b.pinned)
+      .map((b, i) => ({ b, i, at: b.messages.at(-1)?.sentAt ?? 0 }))
+      .sort((a, b) => b.at - a.at || a.i - b.i)
+      .map((x) => x.b),
+  )
   const pinCount = computed(() => pins().length)
   /** 侧栏背景档位：设置 → 通用 → 外观 的偏好（缺省 = 纯色档）。 */
   const bg = () => sidebarBg(props.background?.())
@@ -480,6 +501,9 @@ export default function Sidebar(props: {
   const hoverId = signal<string | null>(null)
   /** 删除二次确认的对象（画廊 AlertDialog）。 */
   const dangerId = signal<string | null>(null)
+  /** 重命名中的会话与草稿（Modal + KitInput，设置页同源回调）。 */
+  const renameId = signal<string | null>(null)
+  const renameDraft = signal("")
   /** 每行的锚点节点：用于触屏长按的回退锚点。 */
   const rowNodes: Record<string, ViewRef | null> = {}
   const rowRef = (id: string) => (node: ViewRef) => {
@@ -634,6 +658,7 @@ export default function Sidebar(props: {
     return "end"
   }
   const dangerBot = () => bots().find((b) => b.id === dangerId()) ?? undefined
+  const renameBot = () => bots().find((b) => b.id === renameId()) ?? undefined
 
   const canPinBot = (b: Bot) => b.pinned || pinCount() < MAX_PINS
 
@@ -648,6 +673,7 @@ export default function Sidebar(props: {
         disabled: !canPinBot(b),
       },
       { label: b.unread ? "标为已读" : "标为未读", icon: "mail" },
+      { label: "重命名", icon: "pencil" },
       { label: "导出对话", icon: "copy" },
       { label: "", separator: true },
       { label: "解除招募", icon: "trash", danger: true },
@@ -669,7 +695,10 @@ export default function Sidebar(props: {
     if (!b) return
     if (label === "置顶" || label === "取消置顶") props.onTogglePin(b.id)
     else if (label === "标为已读" || label === "标为未读") props.onToggleUnread(b.id)
-    else if (label === "导出对话") exportTranscript(b)
+    else if (label === "重命名") {
+      renameDraft.set(b.name)
+      renameId.set(b.id)
+    } else if (label === "导出对话") exportTranscript(b)
     else if (label === "解除招募") dangerId.set(b.id)
   }
   /** 桌面悬停进出：离开时先确认自己还是当前悬停行，免得 i 行 → j 行时被 i 清掉。 */
@@ -1406,6 +1435,35 @@ export default function Sidebar(props: {
       >
         <MenuBody items={menuEntries()} picked={() => ""} onPick={pickMenu} width={180} />
       </KitPopover>
+
+      {/* 重命名：Modal + 单行输入（保存走设置页同源的 onRename 回调）。 */}
+      <If when={renameBot()}>
+        {(rb) => (
+          <Modal open={() => renameId() === rb().id} onClose={() => renameId.set(null)} width={360}>
+            <View style={{ gap: 12 }}>
+              <Text style={{ fontSize: 16, fontWeight: "600", letterSpacing: -0.2 }}>重命名会话</Text>
+              <KitInput
+                value={() => renameDraft()}
+                onChange={(next: string) => renameDraft.set(next)}
+                placeholder="新名字"
+              />
+              <View style={{ flexDirection: "row", gap: 8, justifyContent: "flex-end" }}>
+                <StyledButton label="取消" variant={4} size="sm" onPress={() => renameId.set(null)} />
+                <StyledButton
+                  label="保存"
+                  variant={0}
+                  size="sm"
+                  onPress={() => {
+                    const name = renameDraft().trim()
+                    if (name !== "") props.onRename?.(rb().id, name)
+                    renameId.set(null)
+                  }}
+                />
+              </View>
+            </View>
+          </Modal>
+        )}
+      </If>
 
       {/* 删除的二次确认：画廊 AlertDialog（红档）。开的时候才挂载，名字当场算。 */}
       <If when={dangerBot()}>

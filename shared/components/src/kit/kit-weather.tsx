@@ -193,6 +193,18 @@ export interface WeatherDay {
 	lo: number;
 }
 
+/** 实况（与 `WeatherDay` 同源围栏的 `current`；拿不到的数值是 null，不补数）。
+ * 组件只在至少有一项可显示时渲染实况条。 */
+export interface WeatherCurrent {
+	temp: number | null;
+	feels_like: number | null;
+	humidity: number | null;
+	wind_kph: number | null;
+	/** WMO 天气代码。 */
+	code: number | null;
+	text: string;
+}
+
 /** 稳定顺序：天空 / 图标各层的下标与动画值数组一一对应。 */
 const WX_SKY_ORDER: WxSky[] = ["clear", "cloudy", "rain", "storm"];
 const WX_ICONS: WxIcon[] = ["sun", "cloud", "rain", "bolt"];
@@ -279,6 +291,8 @@ export function WeatherCard(props: {
 	place: string;
 	/** 逐日预报（真实数据）。 */
 	days: WeatherDay[];
+	/** 实况（给了且有一项可显示就在 H/L 下渲染实况条）。 */
+	current?: WeatherCurrent;
 	/** 初始选中的下标。 */
 	initial?: number;
 	/** 用户点某一天时回调。 */
@@ -289,6 +303,17 @@ export function WeatherCard(props: {
 	if (days.length === 0) return <View testID={props.testID} style={WX_CARD} />;
 	// 只有一天时没有可切换的内容，不渲染标签条。
 	const tabbed = days.length > 1;
+
+	// 实况行：体感 / 湿度 / 风（只拼拿到的字段，全空就不出条）。
+	const currentLine = (): string | null => {
+		const cur = props.current;
+		if (!cur) return null;
+		const parts: string[] = [];
+		if (cur.feels_like !== null) parts.push(`体感 ${Math.round(cur.feels_like)}°`);
+		if (cur.humidity !== null) parts.push(`湿度 ${Math.round(cur.humidity)}%`);
+		if (cur.wind_kph !== null) parts.push(`风 ${Math.round(cur.wind_kph)} km/h`);
+		return parts.length > 0 ? parts.join(" · ") : null;
+	};
 
 	const initial = Math.min(Math.max(props.initial ?? 0, 0), days.length - 1);
 	const active = signal(initial);
@@ -831,6 +856,9 @@ export function WeatherCard(props: {
 					{digitGroup(loText, loGen, loSame, WX_HL)}
 					<Text style={WX_HL}>°</Text>
 				</View>
+				<If when={currentLine() !== null}>
+					<Text style={{ ...WX_HL, marginTop: 4, numberOfLines: 1 }}>{currentLine()}</Text>
+				</If>
 			</View>
 
 			{tabbed && (

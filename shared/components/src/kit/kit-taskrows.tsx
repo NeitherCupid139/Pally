@@ -35,6 +35,22 @@ import { EASE_ARRIVAL, FOCUS_RING } from "./motion"
 
 export type TaskRowStatus = "pending" | "running" | "done" | "failed" | "stopped"
 
+/** CLI 任务态 → 中文标签：给不走 `TaskRows` 状态环的地方（任务页本机任务卡等）
+ * 统一口径，避免直接把 `waiting_approval` 这类英文原串亮给用户。 */
+export const TASK_STATE_LABELS: Record<string, string> = {
+	queued: "排队中",
+	running: "运行中",
+	waiting_approval: "待审批",
+	succeeded: "已完成",
+	failed: "失败",
+	timed_out: "超时",
+	rejected: "已拒绝",
+	cancelled: "已取消",
+	interrupted: "已中断",
+}
+
+export const taskStateLabel = (state: string): string => TASK_STATE_LABELS[state] ?? state
+
 export interface TaskRowDetail {
 	label: string
 	meta: string

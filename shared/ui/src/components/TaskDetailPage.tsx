@@ -18,8 +18,10 @@
 //   （决定由应用内 Kit 审批弹窗采集，2026-11-11）。
 
 import {
+  Clipboard,
   Text,
   View,
+  announce,
   computed,
   createAnimatedValue,
   effect,
@@ -50,9 +52,22 @@ import {
 import { CardMessageView } from "./Messages"
 import ThoughtTrace from "./ThoughtTrace"
 import ApprovalDialog from "./ApprovalDialog"
-import { planCardReply } from "../card-directive"
+import { planCardReply, type CardPlan } from "../card-directive"
+import { cardToText, weatherToText } from "../card-text"
 import { msgTime, uid } from "../lib"
 import type { Message } from "../data"
+
+/** 任务结果 → 可粘贴文本：正文 + 卡片确定性转写（与会话「导出对话」同一口径），
+ *  审批 / 提问卡没有可转写内容，跳过。 */
+function resultTranscript(plan: CardPlan): string {
+  const parts: string[] = []
+  if (plan.text.trim() !== "") parts.push(plan.text)
+  for (const m of plan.messages) {
+    if (m.kind === "card") parts.push(cardToText(m.card))
+    else if (m.kind === "weather" && m.state === "ready" && m.data) parts.push(weatherToText(m.data))
+  }
+  return parts.join("\n\n")
+}
 
 /** 进场 / 退场时长（位移走 travel 曲线）。 */
 const PUSH_IN_MS = 260
@@ -276,7 +291,8 @@ export default function TaskDetailPage(props: {
                 </Text>
               </View>
 
-              {/* 失败原因 / 结果（CLI 给什么显示什么，不推断） */}
+              {/* 失败原因 / 结果（CLI 给什么显示什么，不推断）；两块都可一键复制
+                  （会话页气泡有复制扇、详情页正文也应能拿走，行为对称）。 */}
               <If when={!!task()?.last_error}>
                 <View
                   style={{
@@ -286,7 +302,19 @@ export default function TaskDetailPage(props: {
                     gap: 4,
                   }}
                 >
-                  <Text style={{ fontSize: 12, fontWeight: "600", color: "#B91C1C" }}>失败原因</Text>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                    <Text style={{ fontSize: 12, fontWeight: "600", color: "#B91C1C", flex: 1 }}>失败原因</Text>
+                    <StyledButton
+                      label="复制"
+                      variant={4}
+                      size="sm"
+                      onPress={() =>
+                        void Clipboard.writeText(task()?.last_error ?? "").then(() =>
+                          announce("已复制失败原因"),
+                        )
+                      }
+                    />
+                  </View>
                   <Text style={{ fontSize: 12.5, lineHeight: 18, color: "#7F1D1D" }}>
                     {task()?.last_error}
                   </Text>
@@ -303,9 +331,21 @@ export default function TaskDetailPage(props: {
                     gap: 4,
                   }}
                 >
-                  <Text style={{ fontSize: 12, fontWeight: "600", color: "rgba(0,0,0,0.5)" }}>
-                    结果
-                  </Text>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                    <Text style={{ fontSize: 12, fontWeight: "600", color: "rgba(0,0,0,0.5)", flex: 1 }}>
+                      结果
+                    </Text>
+                    <StyledButton
+                      label="复制"
+                      variant={4}
+                      size="sm"
+                      onPress={() =>
+                        void Clipboard.writeText(resultTranscript(resultPlan())).then(() =>
+                          announce("已复制结果（卡片已转写成文本）"),
+                        )
+                      }
+                    />
+                  </View>
                   {/* 结果正文与会话同源（CLI 的任务结果）：所有卡片围栏（天气 /
                       地图 / 小票 / 股市 / Mermaid…）都拆成 ready 卡片，不再当
                       Markdown 代码块露出原始 JSON；其余正文按 Markdown 渲染。 */}

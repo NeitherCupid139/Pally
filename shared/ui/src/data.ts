@@ -711,6 +711,82 @@ export interface SleepCardView {
 	note?: string
 }
 
+/** 日出日落卡（```sun 围栏；地点 / 经纬度 / 时区 / 日期是常识参数（时区卡先例），
+ *  **所有时刻不进围栏**——UI 按 NOAA 太阳算法推算，模型不写）。 */
+export interface SunCardView {
+	/** 地点名（「北京」），只作标题展示。 */
+	place?: string
+	/** 纬度，-90..90，北正。 */
+	lat: number
+	/** 经度，-180..180，东正。 */
+	lon: number
+	/** UTC 偏移小时（东正，15 分钟步进），缺省按本机时区。 */
+	tz?: number
+	/** 日历日 YYYY-MM-DD，缺省按今天。 */
+	date?: string
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 代谢卡（```tdee 围栏；性别 / 年龄 / 身高 / 体重 / 活动档来自用户原话
+ *  （健康指标卡先例），**BMR / TDEE / 营养素不进围栏**——UI 按
+ *  Mifflin-St Jeor 公式推算，模型不写）。 */
+export interface TdeeCardView {
+	/** 生理性别（BMR 公式系数不同）。 */
+	sex: "male" | "female"
+	/** 年龄（岁）。 */
+	age: number
+	/** 身高（cm）。 */
+	height: number
+	/** 体重（kg）。 */
+	weight: number
+	/** 活动档（缺省 moderate）。 */
+	activity?: "sedentary" | "light" | "moderate" | "active" | "athlete"
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 元素卡（```element 围栏；**围栏里只有原子序数**——符号 / 中文名 / 原子量 /
+ *  类别 / 周期族全部取自内置 118 元素表（同密码先例：生成型内容由本机出），
+ *  模型无从编造数据）。 */
+export interface ElementCardView {
+	/** 原子序数（1–118）。 */
+	z: number
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 时间戳卡（```epoch 围栏；原始数值与单位来自用户原话（倒数日先例），
+ *  **换算结果不进围栏**——UI 按本机时区换算本地 / UTC / 相对时间，模型不写）。 */
+export interface EpochCardView {
+	/** 用户给的原始数值（按 unit 口径）。 */
+	ts: number
+	/** 数值单位：s 秒（缺省）/ ms 毫秒。 */
+	unit?: "s" | "ms"
+	/** 标题（「这条日志的时间」）。 */
+	label?: string
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 空气质量卡（```aqi 围栏；地点 / AQI / 污染物浓度来自用户原话或工具结果，
+ *  **分级 / 颜色 / 建议不进围栏**——UI 按 HJ 633 六档口径映射，模型不写）。 */
+export interface AqiCardView {
+	/** 地点名（「上海」）。 */
+	place: string
+	/** AQI 数值（0–500）。 */
+	aqi: number
+	/** 各污染物浓度（μg/m³；CO 是 mg/m³）。只展示给了的。 */
+	pm25?: number
+	pm10?: number
+	o3?: number
+	no2?: number
+	so2?: number
+	co?: number
+	/** 脚注备注。 */
+	note?: string
+}
+
 /** 任务结果里的富卡片（每种卡的数据都已校验，直接交给首方组件渲染）。 */
 export interface MermaidCardView {
 	/** Mermaid 源码（flowchart / sequenceDiagram / …）。 */
@@ -770,6 +846,11 @@ export type CardView =
   | { type: "regex"; data: RegexCardView }
   | { type: "textstats"; data: TextstatsCardView }
   | { type: "sleep"; data: SleepCardView }
+  | { type: "sun"; data: SunCardView }
+  | { type: "tdee"; data: TdeeCardView }
+  | { type: "element"; data: ElementCardView }
+  | { type: "epoch"; data: EpochCardView }
+  | { type: "aqi"; data: AqiCardView }
   | { type: "mermaid"; data: MermaidCardView }
 
 type MessageBody = {

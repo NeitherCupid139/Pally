@@ -348,6 +348,12 @@ function Composer(props: {
           />
         </View>
       </View>
+      {/* 发送键提示：跟着当前 Enter 行为走；空输入且不在编辑时才出现，不抢视觉。 */}
+      <If when={text().trim() === "" && !props.editing?.()}>
+        <Text style={{ paddingHorizontal: 14, fontSize: 11, lineHeight: 15, color: "rgba(0,0,0,0.35)" }}>
+          {props.enterToSend() ? "Enter 发送 · Shift+Enter 换行" : "⌘+Enter 发送 · Enter 换行"}
+        </Text>
+      </If>
     </View>
   )
 }

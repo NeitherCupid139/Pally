@@ -76,6 +76,11 @@ import { SavingsCard } from "../../../components/src/kit/kit-savings"
 import { RegexCard } from "../../../components/src/kit/kit-regex"
 import { TextStatsCard } from "../../../components/src/kit/kit-textstats"
 import { SleepCard } from "../../../components/src/kit/kit-sleep"
+import { SunCard } from "../../../components/src/kit/kit-sun"
+import { TdeeCard } from "../../../components/src/kit/kit-tdee"
+import { ElementCard } from "../../../components/src/kit/kit-element"
+import { EpochCard } from "../../../components/src/kit/kit-epoch"
+import { AqiCard } from "../../../components/src/kit/kit-aqi"
 import { cardToText, weatherToText } from "../card-text"
 import { Icons } from "../../../components/src/Icons"
 import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK, enterMotion, loopValue } from "../../../components/src/kit/motion"
@@ -608,7 +613,7 @@ function WeatherMessage(props: { m: () => Extract<Message, { kind: "weather" }> 
         </View>
       </If>
       <If when={(m().data?.days.length ?? 0) > 0 ? m().data : undefined}>
-        {(d) => <WeatherCard place={d().place} days={d().days} />}
+        {(d) => <WeatherCard place={d().place} days={d().days} current={d().current} />}
       </If>
     </View>
   )
@@ -1043,6 +1048,36 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
           <SleepCard mode={c.data.mode} time={c.data.time} note={c.data.note} />
         </View>
       )
+    case "sun":
+      return (
+        <View style={shell}>
+          <SunCard place={c.data.place} lat={c.data.lat} lon={c.data.lon} tz={c.data.tz} date={c.data.date} note={c.data.note} />
+        </View>
+      )
+    case "tdee":
+      return (
+        <View style={shell}>
+          <TdeeCard sex={c.data.sex} age={c.data.age} height={c.data.height} weight={c.data.weight} activity={c.data.activity} note={c.data.note} />
+        </View>
+      )
+    case "element":
+      return (
+        <View style={shell}>
+          <ElementCard z={c.data.z} note={c.data.note} />
+        </View>
+      )
+    case "epoch":
+      return (
+        <View style={shell}>
+          <EpochCard ts={c.data.ts} unit={c.data.unit} label={c.data.label} note={c.data.note} />
+        </View>
+      )
+    case "aqi":
+      return (
+        <View style={shell}>
+          <AqiCard place={c.data.place} aqi={c.data.aqi} pm25={c.data.pm25} pm10={c.data.pm10} o3={c.data.o3} no2={c.data.no2} so2={c.data.so2} co={c.data.co} note={c.data.note} />
+        </View>
+      )
     case "mail":
       // 占满一列（宽到 620 时卡片自己切列表 + 阅读双栏），不用套卡片的紧凑外壳。
       return (
@@ -1114,6 +1149,11 @@ const FOLLOW_UPS: Partial<Record<string, string[]>> = {
   regex: ["帮我解释这个正则", "加一条匹配邮箱的示例"],
   textstats: ["帮我把这段压到 100 字以内", "换个更正式的语气改写"],
   sleep: ["明天想 6 点起，帮我倒推", "睡 6 个小时够吗？"],
+  sun: ["查一下明天的日出", "东京的黄金时刻是几点？"],
+  tdee: ["按每周运动 3 次重新算", "减重要吃多少？"],
+  element: ["查一下铁元素", "碳的同位素有哪些？"],
+  epoch: ["1779000000 是哪天？", "换算成毫秒是多少？"],
+  aqi: ["AQI 多少需要戴口罩？", "再看看明天的预报"],
   mermaid: ["改成时序图", "把这段图存成文件"],
 }
 

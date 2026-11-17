@@ -10,6 +10,7 @@ import { StyledButton } from "../../../components/src/kit/kit"
 import { Modal } from "../../../components/src/kit/kit-overlays"
 import { Input as KitInput } from "../../../components/src/kit/kit-forms"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
+import { taskStateLabel } from "../../../components/src/kit/kit-taskrows"
 import {
   bridgeCommand,
   fedShareResult,
@@ -470,7 +471,11 @@ export default function TasksPage(props: {
 
       <If when={liveTasks().length > 0}>
         <Section title="本机任务（pally CLI）" count={() => liveTasks().length}>
-          <Each of={liveTasks()} key={(t: LiveTask) => t.id}>
+          {/* 最近活跃在前：与侧栏任务列表同一口径（SidePanelTabs 按 updated_at 倒序）。 */}
+          <Each
+            of={[...liveTasks()].sort((a, b) => b.updated_at - a.updated_at)}
+            key={(t: LiveTask) => t.id}
+          >
             {(t: import("nsh").Accessor<LiveTask>) => {
               // 审批行**当场读**：算进 const 就是挂载快照（COMPAT C-28）。
               const approval = () => liveApprovals().find((a) => a.task_id === t().id)
@@ -495,7 +500,7 @@ export default function TasksPage(props: {
                 >
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <Text style={{ numberOfLines: 1, fontSize: 12.5, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
-                      {t().state}
+                      {taskStateLabel(t().state)}
                     </Text>
                     <Text style={{ numberOfLines: 1, marginTop: 1, fontSize: 15.5, fontWeight: "500", letterSpacing: -0.16 }}>
                       {t().title}

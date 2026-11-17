@@ -1512,6 +1512,7 @@ export function App(): JSX.Element {
         onTogglePin={togglePin}
         onToggleUnread={toggleUnread}
         onDelete={remove}
+        onRename={rename}
         userName={() => prefs().userName}
         appearance={() => prefs().appearance}
         onAppearanceChange={(mode) => prefs.update((p) => ({ ...p, appearance: mode }))}

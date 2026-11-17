@@ -912,6 +912,11 @@ const CARD_FENCE_LANGS: &[&str] = &[
     "regex",
     "textstats",
     "sleep",
+    "sun",
+    "tdee",
+    "element",
+    "epoch",
+    "aqi",
     "mermaid",
 ];
 

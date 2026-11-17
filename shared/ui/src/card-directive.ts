@@ -114,6 +114,11 @@ import type {
   RegexCardView,
   TextstatsCardView,
   SleepCardView,
+  SunCardView,
+  TdeeCardView,
+  ElementCardView,
+  EpochCardView,
+  AqiCardView,
   MermaidCardView,
 } from "./data"
 import type { MapMarkerData } from "../../components/src/kit/kit-map"
@@ -128,6 +133,7 @@ import type { CartItem } from "../../components/src/kit/kit-cart"
 import type { TodoItem } from "../../components/src/kit/kit-todo"
 import { parseCronExpr } from "../../components/src/kit/kit-cron"
 import { encodeQr } from "../../components/src/kit/qr-encode"
+import { elementByZ } from "../../components/src/kit/kit-element"
 import { parseWeatherView } from "./weather-directive"
 
 /** 单块体积上限：异常输出不拖垮解析与消息流。 */
@@ -186,6 +192,11 @@ const LANGS = [
   "regex",
   "textstats",
   "sleep",
+  "sun",
+  "tdee",
+  "element",
+  "epoch",
+  "aqi",
   "mermaid",
 ] as const
 const FENCE = new RegExp(String.raw`\`\`\`(${LANGS.join("|")})[ \t]*\r?\n([\s\S]*?)\`\`\``, "g")
@@ -780,6 +791,22 @@ const HTTP_URL = /^https?:\/\/[^\s]+\.[^\s]+$/i
 /** 金额上限：再大的值多半是模型把分 / 厘当成了元，拒绝整张卡而不是显示一串怪数字。 */
 const MAX_FX_AMOUNT = 1_000_000_000
 const MAX_SPLIT_AMOUNT = 1_000_000_000
+/** AQI 上限（HJ 633 六档口径封顶 500）。 */
+const MAX_AQI = 500
+/** 代谢卡活动档白名单（与 kit-tdee 的 TDEE_ACTIVITY 同一口径）。 */
+const TDEE_ACTIVITIES: readonly string[] = ["sedentary", "light", "moderate", "active", "athlete"]
+/** 时间戳上限（3000-01-01 的秒数）：再大的值多半是把毫秒当秒传。 */
+const MAX_EPOCH_TS = 32_503_680_000
+/** 日历日 YYYY-MM-DD 且真实存在（月份 1–12、日期落在该月内）。 */
+const YMD_DATE = /^\d{4}-\d{2}-\d{2}$/
+const isRealDate = (s: string): boolean => {
+  const y = Number(s.slice(0, 4))
+  const m = Number(s.slice(5, 7))
+  const d = Number(s.slice(8, 10))
+  if (m < 1 || m > 12 || d < 1) return false
+  const days = new Date(Date.UTC(y, m, 0)).getUTCDate()
+  return d <= days
+}
 
 /**
  * 汇率卡：货币对与换算结果必填（ISO 代码，汇率数值由 CLI 补全）。
@@ -1710,6 +1737,98 @@ function parseSleep(v: unknown): SleepCardView | null {
   return { mode: v.mode, time, note }
 }
 
+/**
+ * 日出日落卡：地点 / 经纬度 / 时区 / 日期是常识参数（时区卡先例）；
+ * **所有时刻不进围栏**——UI 按 NOAA 太阳算法推算，模型不写「几点日出」。
+ * 经纬度必须在有效域内，tz 只收 15 分钟步进（同时区卡 offset 口径），
+ * date 缺省（界面按今天），给了必须是真实日历日（同月历 marks 口径）。
+ */
+function parseSun(v: unknown): SunCardView | null {
+  if (!isObj(v)) return null
+  const place = optText(v.place, 40)
+  const date = optText(v.date, 10)
+  const note = optText(v.note, 120)
+  if (place === null || date === null || note === null) return null
+  if (!isNum(v.lat) || v.lat < -90 || v.lat > 90) return null
+  if (!isNum(v.lon) || v.lon < -180 || v.lon > 180) return null
+  if (date !== undefined && (!YMD_DATE.test(date) || !isRealDate(date))) return null
+  if (v.tz !== undefined) {
+    if (!isNum(v.tz) || v.tz < -12 || v.tz > 14 || !Number.isInteger(v.tz * 4)) return null
+  }
+  return { place, lat: v.lat, lon: v.lon, tz: v.tz, date, note }
+}
+
+/**
+ * 代谢卡：性别 / 年龄 / 身高 / 体重 / 活动档来自用户原话（健康指标卡先例）；
+ * **BMR / TDEE / 营养素不进围栏**——UI 按 Mifflin-St Jeor 公式推算，模型不写。
+ * activity 只认五档枚举（同 TDEE_ACTIVITY 表），数值域挡住数量级写崩的输出。
+ */
+function parseTdee(v: unknown): TdeeCardView | null {
+  if (!isObj(v)) return null
+  if (v.sex !== "male" && v.sex !== "female") return null
+  const note = optText(v.note, 120)
+  if (note === null) return null
+  if (!isNum(v.age) || !Number.isInteger(v.age) || v.age < 1 || v.age > 120) return null
+  if (!isNum(v.height) || v.height < 50 || v.height > 250) return null
+  if (!isNum(v.weight) || v.weight < 20 || v.weight > 500) return null
+  let activity: TdeeCardView["activity"]
+  if (v.activity !== undefined) {
+    if (typeof v.activity !== "string" || !TDEE_ACTIVITIES.includes(v.activity)) return null
+    activity = v.activity as TdeeCardView["activity"]
+  }
+  return { sex: v.sex, age: v.age, height: v.height, weight: v.weight, activity, note }
+}
+
+/**
+ * 元素卡：**围栏里只有原子序数**——符号 / 中文名 / 原子量 / 类别 / 周期族全部
+ * 取自内置 118 元素表（同密码先例：生成型内容由本机出）。序数出表整卡拒绝，
+ * 模型编不出第二个字段。
+ */
+function parseElement(v: unknown): ElementCardView | null {
+  if (!isObj(v)) return null
+  const note = optText(v.note, 120)
+  if (note === null) return null
+  if (!isNum(v.z) || !Number.isInteger(v.z) || v.z < 1 || v.z > 118 || !elementByZ(v.z)) return null
+  return { z: v.z, note }
+}
+
+/**
+ * 时间戳卡：原始数值与单位来自用户原话（倒数日先例）；**换算结果不进围栏**——
+ * UI 按本机时区换算本地 / UTC / 相对时间，模型不写「这是哪天」。秒数域封顶
+ * 3000 年（再大的值多半是把毫秒当秒传，让模型改写 unit 而不是放大数）。
+ */
+function parseEpoch(v: unknown): EpochCardView | null {
+  if (!isObj(v)) return null
+  const label = optText(v.label, 40)
+  const note = optText(v.note, 120)
+  if (label === null || note === null) return null
+  if (v.unit !== undefined && v.unit !== "s" && v.unit !== "ms") return null
+  // 上限按单位感知：ms 的原数比秒多三位，同样的年界放宽一千倍。
+  const limit = v.unit === "ms" ? MAX_EPOCH_TS * 1000 : MAX_EPOCH_TS
+  if (!isNum(v.ts) || !Number.isInteger(v.ts) || v.ts < 0 || v.ts > limit) return null
+  return { ts: v.ts, unit: v.unit, label, note }
+}
+
+/**
+ * 空气质量卡：地点 / AQI / 污染物浓度来自用户原话或工具结果（天气卡先例的
+ * 补充——天气卡不含空气质量）；**分级 / 颜色 / 建议不进围栏**——UI 按 HJ 633
+ * 六档口径映射，模型不写「污染等级」。浓度允许 0，负值整卡拒绝。
+ */
+function parseAqi(v: unknown): AqiCardView | null {
+  if (!isObj(v)) return null
+  const place = reqText(v.place, 40)
+  const note = optText(v.note, 120)
+  if (!place || note === null) return null
+  if (!isNum(v.aqi) || !Number.isInteger(v.aqi) || v.aqi < 0 || v.aqi > MAX_AQI) return null
+  const out: AqiCardView = { place, aqi: v.aqi, note }
+  for (const key of ["pm25", "pm10", "o3", "no2", "so2", "co"] as const) {
+    if (v[key] === undefined) continue
+    if (!isNum(v[key]) || v[key] < 0) return null
+    out[key] = v[key]
+  }
+  return out
+}
+
 function parseCardValue(lang: string, value: unknown): CardView | null {
   switch (lang) {
     case "map": {
@@ -1915,6 +2034,26 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     case "sleep": {
       const data = parseSleep(value)
       return data ? { type: "sleep", data } : null
+    }
+    case "sun": {
+      const data = parseSun(value)
+      return data ? { type: "sun", data } : null
+    }
+    case "tdee": {
+      const data = parseTdee(value)
+      return data ? { type: "tdee", data } : null
+    }
+    case "element": {
+      const data = parseElement(value)
+      return data ? { type: "element", data } : null
+    }
+    case "epoch": {
+      const data = parseEpoch(value)
+      return data ? { type: "epoch", data } : null
+    }
+    case "aqi": {
+      const data = parseAqi(value)
+      return data ? { type: "aqi", data } : null
     }
     default:
       return null

@@ -39,6 +39,11 @@ import { savingsTotals } from "../../components/src/kit/kit-savings"
 import { regexMatches } from "../../components/src/kit/kit-regex"
 import { textStats } from "../../components/src/kit/kit-textstats"
 import { sleepSuggestions } from "../../components/src/kit/kit-sleep"
+import { sunReport } from "../../components/src/kit/kit-sun"
+import { tdeeReport } from "../../components/src/kit/kit-tdee"
+import { elementByZ } from "../../components/src/kit/kit-element"
+import { epochReport } from "../../components/src/kit/kit-epoch"
+import { aqiBand } from "../../components/src/kit/kit-aqi"
 import { summarizeUsageDaily } from "../src/components/Sidebar"
 import { messageRowLayout } from "../src/message-layout"
 
@@ -1758,6 +1763,172 @@ test("二维码 / 复利储蓄 / 正则 / 文本统计 / 睡眠 围栏解析与�
     .toBe("文本统计：这段简介\n字符 16（去空白 12）· 词数 7 · 3 行 2 段 · 约读 1 分钟")
   expect(cardToText({ type: "sleep", data: SLEEP_VIEW }))
     .toBe("睡眠：想在 07:00 醒\n- 入睡 21:46（6 个周期 · 9 小时）\n- 入睡 23:16（5 个周期 · 7.5 小时）\n- 入睡 00:46（4 个周期 · 6 小时）\n- 入睡 02:16（3 个周期 · 4.5 小时）")
+})
+
+test("日出日落 / 代谢 / 元素 / 时间戳 / 空气质量 围栏解析与确定性派生", () => {
+  const SUN_VIEW = { place: "北京", lat: 39.9, lon: 116.4, tz: 8, date: "2026-11-17" }
+  const TDEE_VIEW = { sex: "female" as const, age: 28, height: 165, weight: 50, activity: "light" as const }
+  const ELEMENT_VIEW = { z: 26 }
+  const EPOCH_VIEW = { ts: 1779000000, unit: "s" as const, label: "这条日志的时间" }
+  const AQI_VIEW = { place: "上海", aqi: 72, pm25: 38, pm10: 62, o3: 88 }
+
+  const ok = parseCardReply(
+    "如下。\n```sun\n" +
+      JSON.stringify(SUN_VIEW) +
+      "\n```\n```tdee\n" +
+      JSON.stringify(TDEE_VIEW) +
+      "\n```\n```element\n" +
+      JSON.stringify(ELEMENT_VIEW) +
+      "\n```\n```epoch\n" +
+      JSON.stringify(EPOCH_VIEW) +
+      "\n```\n```aqi\n" +
+      JSON.stringify(AQI_VIEW) +
+      "\n```",
+  )
+  expect(ok.text).toBe("如下。")
+  expect(ok.cards.length).toBe(5)
+
+  const sun = ok.cards[0] as { card: { type: string; data: { place?: string; lat: number; lon: number; tz?: number; date?: string } } }
+  expect(sun.card.type).toBe("sun")
+  expect(sun.card.data.lat).toBe(39.9)
+  expect(sun.card.data.tz).toBe(8)
+
+  const tdee = ok.cards[1] as { card: { type: string; data: { sex: string; age: number; activity?: string } } }
+  expect(tdee.card.type).toBe("tdee")
+  expect(tdee.card.data.activity).toBe("light")
+
+  const element = ok.cards[2] as { card: { type: string; data: { z: number } } }
+  expect(element.card.type).toBe("element")
+  expect(element.card.data.z).toBe(26)
+
+  const epoch = ok.cards[3] as { card: { type: string; data: { ts: number; unit?: string } } }
+  expect(epoch.card.type).toBe("epoch")
+  expect(epoch.card.data.unit).toBe("s")
+
+  const aqi = ok.cards[4] as { card: { type: string; data: { place: string; aqi: number; pm25?: number } } }
+  expect(aqi.card.type).toBe("aqi")
+  expect(aqi.card.data.pm25).toBe(38)
+
+  // 非法形态 → 整段回落正文：
+  // 日出日落 纬度经度越界 / tz 非 15 分钟步进或越界 / 日期不存在或不是该月内真实日 /
+  // 代谢 性别不认识 / 年龄身高体重越界或非整数 / 活动档不在白名单 /
+  // 元素 序数出表、非整数或非数值 /
+  // 时间戳 负数、超上限、非整数或单位不认识 /
+  // 空气质量 AQI 越界或非整数、地点空白、浓度负数。
+  for (const [lang, bad] of [
+    ["sun", { ...SUN_VIEW, lat: 91 }],
+    ["sun", { ...SUN_VIEW, lat: -90.5 }],
+    ["sun", { ...SUN_VIEW, lon: 181 }],
+    ["sun", { ...SUN_VIEW, tz: 8.1 }],
+    ["sun", { ...SUN_VIEW, tz: 15 }],
+    ["sun", { ...SUN_VIEW, date: "2026-02-30" }],
+    ["sun", { ...SUN_VIEW, date: "2026-13-01" }],
+    ["sun", { ...SUN_VIEW, date: "11-17" }],
+    ["sun", { ...SUN_VIEW, place: "地".repeat(41) }],
+    ["tdee", { ...TDEE_VIEW, sex: "other" }],
+    ["tdee", { ...TDEE_VIEW, age: 0 }],
+    ["tdee", { ...TDEE_VIEW, age: 121 }],
+    ["tdee", { ...TDEE_VIEW, age: 28.5 }],
+    ["tdee", { ...TDEE_VIEW, height: 40 }],
+    ["tdee", { ...TDEE_VIEW, height: 300 }],
+    ["tdee", { ...TDEE_VIEW, weight: 10 }],
+    ["tdee", { ...TDEE_VIEW, weight: 600 }],
+    ["tdee", { ...TDEE_VIEW, activity: "intense" }],
+    ["element", { z: 0 }],
+    ["element", { z: 119 }],
+    ["element", { z: 26.5 }],
+    ["element", { z: "26" }],
+    ["epoch", { ...EPOCH_VIEW, ts: -1 }],
+    ["epoch", { ...EPOCH_VIEW, ts: 32503680001 }],
+    ["epoch", { ...EPOCH_VIEW, ts: 1779000000.5 }],
+    ["epoch", { ...EPOCH_VIEW, unit: "min" }],
+    ["aqi", { ...AQI_VIEW, aqi: -1 }],
+    ["aqi", { ...AQI_VIEW, aqi: 501 }],
+    ["aqi", { ...AQI_VIEW, aqi: 72.5 }],
+    ["aqi", { ...AQI_VIEW, place: "   " }],
+    ["aqi", { ...AQI_VIEW, pm25: -3 }],
+  ] as const) {
+    const rawBad = "```" + lang + "\n" + JSON.stringify(bad) + "\n```"
+    expect(parseCardReply(rawBad)).toEqual({ text: rawBad, cards: [] })
+  }
+
+  // 可选字段宽松：日出日落无 place / tz / date（界面按本机时区与今天），
+  // 代谢无 activity（缺省 moderate），元素与时间戳只带实质字段，空气质量不带浓度。
+  const sparse = parseCardReply(
+    "```sun\n" +
+      JSON.stringify({ lat: 35.68, lon: 139.69 }) +
+      "\n```\n```tdee\n" +
+      JSON.stringify({ sex: "male", age: 40, height: 175, weight: 70 }) +
+      "\n```\n```element\n" +
+      JSON.stringify({ z: 6 }) +
+      "\n```\n```epoch\n" +
+      JSON.stringify({ ts: 1779000000000, unit: "ms" }) +
+      "\n```\n```aqi\n" +
+      JSON.stringify({ place: "东京", aqi: 40 }) +
+      "\n```",
+  )
+  expect(sparse.cards.length).toBe(5)
+  const sparseSun = sparse.cards[0] as { card: { data: { place?: string; tz?: number; date?: string } } }
+  expect(sparseSun.card.data.place).toBe(undefined)
+  expect(sparseSun.card.data.tz).toBe(undefined)
+  expect(sparseSun.card.data.date).toBe(undefined)
+  const sparseTdee = sparse.cards[1] as { card: { data: { activity?: string } } }
+  expect(sparseTdee.card.data.activity).toBe(undefined)
+
+  // 派生：日出日落结构不变量（北京 11 月中旬白昼 9–10.5 小时，蒙影包住日照），
+  // 同一输入两次推算完全一致；代谢公式精确到整卡；元素查表；时间戳换算
+  // （UTC 时刻与 ISO 不依赖本机时区）；AQI 六档分级。
+  const report = sunReport(39.9, 116.4, 8, "2026-11-17")
+  const reportAgain = sunReport(39.9, 116.4, 8, "2026-11-17")
+  expect(report).toEqual(reportAgain)
+  expect(report.sunrise).toMatch(/^\d{2}:\d{2}$/)
+  expect(report.sunset).toMatch(/^\d{2}:\d{2}$/)
+  const [riseMin, setMin] = [report.sunrise!, report.sunset!].map((t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5)))
+  expect(riseMin).toBeGreaterThan(6 * 60)
+  expect(riseMin).toBeLessThan(8 * 60)
+  expect(setMin).toBeGreaterThan(16 * 60)
+  expect(setMin).toBeLessThan(18 * 60)
+  expect(report.dayMinutes!).toBeGreaterThan(9 * 60)
+  expect(report.dayMinutes!).toBeLessThan(10.5 * 60)
+  const civilBegin = Number(report.civilBegin!.slice(0, 2)) * 60 + Number(report.civilBegin!.slice(3, 5))
+  const civilEnd = Number(report.civilEnd!.slice(0, 2)) * 60 + Number(report.civilEnd!.slice(3, 5))
+  expect(civilBegin).toBeLessThan(riseMin)
+  expect(civilEnd).toBeGreaterThan(setMin)
+  // 极昼 / 极夜：仲夏北纬 89° 太阳不落，仲冬不升。
+  expect(sunReport(89, 0, 0, "2026-06-21").polar).toBe("day")
+  expect(sunReport(89, 0, 0, "2026-12-21").polar).toBe("night")
+  expect(tdeeReport("female", 28, 165, 50, "light")).toEqual({ bmr: 1230, tdee: 1691, carbs: 211, protein: 85, fat: 56 })
+  expect(elementByZ(26)).toMatchObject({ sym: "Fe", zh: "铁", mass: 55.845, cat: "tm", group: 8, period: 4 })
+  expect(elementByZ(0)).toBe(null)
+  expect(elementByZ(119)).toBe(null)
+  expect(elementByZ(57)).toMatchObject({ sym: "La", cat: "ln", period: 8 })
+  const epochR = epochReport(1779000000, "s")
+  expect(epochR.seconds).toBe(1779000000)
+  expect(epochR.utc).toBe("2026-05-17 06:40:00")
+  expect(epochR.iso).toBe("2026-05-17T06:40:00.000Z")
+  expect(epochR.weekday).toBe("星期日")
+  expect(epochReport(1779000000000, "ms").seconds).toBe(1779000000)
+  expect(aqiBand(0).level).toBe("优")
+  expect(aqiBand(72)).toMatchObject({ level: "良", index: 1 })
+  expect(aqiBand(151).level).toBe("中度污染")
+  expect(aqiBand(500).level).toBe("严重污染")
+
+  // 复制文本：五张新卡各有转写形态（派生值由界面算，元素数据取自内置表）。
+  const sunText = cardToText({ type: "sun", data: SUN_VIEW }).split("\n")
+  expect(sunText[0]).toBe("日出日落：北京 · 2026-11-17")
+  expect(sunText[1]).toBe(`日出 ${report.sunrise} · 日落 ${report.sunset} · 白昼 ${Math.floor(report.dayMinutes! / 60)} 小时 ${report.dayMinutes! % 60} 分`)
+  expect(cardToText({ type: "tdee", data: TDEE_VIEW }))
+    .toBe("代谢：女 · 28 岁 · 165 cm · 50 kg · 轻度活动\nTDEE 1691 千卡/天 · 基础代谢 1230 千卡 · 碳水 211 克 / 蛋白 85 克 / 脂肪 56 克")
+  expect(cardToText({ type: "element", data: ELEMENT_VIEW }))
+    .toBe("元素：铁（Fe，26 号）· 原子量 55.845 · 过渡金属")
+  const epochText = cardToText({ type: "epoch", data: EPOCH_VIEW })
+  expect(epochText).toContain("时间戳：1779000000 秒（")
+  expect(epochText).toContain("本地 ")
+  expect(epochText).toContain("UTC 2026-05-17 06:40:00 · 2026-05-17T06:40:00.000Z")
+  expect(cardToText({ type: "aqi", data: AQI_VIEW }))
+    .toBe("空气质量：上海 · AQI 72（良）\nPM2.5 38 · PM10 62 · O₃ 88")
+  expect(cardToText({ type: "aqi", data: { place: "东京", aqi: 40 } }))
+    .toBe("空气质量：东京 · AQI 40（优）\n空气令人满意，各类人群可正常活动")
 })
 
 test("卡片一览页：全部卡型实样可达，问一问交给 onAsk 而不自动执行", async () => {

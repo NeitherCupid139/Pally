@@ -44,6 +44,11 @@ import { SavingsCard } from "../../../components/src/kit/kit-savings"
 import { RegexCard } from "../../../components/src/kit/kit-regex"
 import { TextStatsCard } from "../../../components/src/kit/kit-textstats"
 import { SleepCard } from "../../../components/src/kit/kit-sleep"
+import { SunCard } from "../../../components/src/kit/kit-sun"
+import { TdeeCard } from "../../../components/src/kit/kit-tdee"
+import { ElementCard } from "../../../components/src/kit/kit-element"
+import { EpochCard } from "../../../components/src/kit/kit-epoch"
+import { AqiCard } from "../../../components/src/kit/kit-aqi"
 import { MapView } from "../../../components/src/kit/kit-map"
 import { MermaidDiagram } from "../../../components/src/kit/kit-diagram"
 import { StockCard, type StockPeriod } from "../../../components/src/kit/kit-stock"
@@ -942,6 +947,36 @@ export default function CardsPage(props: CardsGalleryProps) {
       note: "时刻来自你的原话 · 各档建议由界面按 90 分钟周期推算",
       asks: ["我想明早 7 点醒，几点睡比较合适？"],
       node: <SleepCard mode="wake" time="07:00" />,
+    },
+    {
+      label: "日出日落",
+      note: "时刻由界面按 NOAA 算法从经纬度推算 · 极昼极夜明示",
+      asks: ["北京的日出日落是几点？"],
+      node: <SunCard place="北京" lat={39.9} lon={116.4} tz={8} />,
+    },
+    {
+      label: "每日代谢",
+      note: "参数来自你的原话 · BMR / TDEE 由界面按 Mifflin-St Jeor 公式算",
+      asks: ["女 28 岁 165cm 50kg，每周运动两次，代谢多少？"],
+      node: <TdeeCard sex="female" age={28} height={165} weight={50} activity="light" />,
+    },
+    {
+      label: "化学元素",
+      note: "围栏里只有原子序数 · 名称与原子量取自内置元素表",
+      asks: ["查一下 26 号元素"],
+      node: <ElementCard z={26} />,
+    },
+    {
+      label: "时间戳换算",
+      note: "数值来自你的原话 · 本地 / UTC / 相对时间由界面换算",
+      asks: ["1779000000 这个时间戳是哪天？"],
+      node: <EpochCard ts={1779000000} label="这条日志的时间" />,
+    },
+    {
+      label: "空气质量",
+      note: "数值来自你的原话或数据源 · 分级与建议由界面按六档口径映射",
+      asks: ["今天上海空气质量怎么样？AQI 72，PM2.5 38"],
+      node: <AqiCard place="上海" aqi={72} pm25={38} pm10={62} o3={88} />,
     },
     {
       label: "图表",
