@@ -414,3 +414,8 @@ export function ArchitectureView() {
 export function resetArchitectureSelection(): void {
 	archSelected.set("");
 }
+
+/** 顶栏搜索面板点选子系统时选中它（右栏详情跟着走）。 */
+export function selectArchNode(id: string): void {
+	archSelected.set(id);
+}

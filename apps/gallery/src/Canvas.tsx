@@ -93,7 +93,7 @@ export interface CanvasProps {
 }
 
 /** 拍平页面条目（含子项）。 */
-function flattenItems(group: NavGroup): NavItem[] {
+export function flattenItems(group: NavGroup): NavItem[] {
 	const out: NavItem[] = [];
 	const walk = (list: NavItem[]) => {
 		for (const item of list) {
@@ -146,8 +146,6 @@ export function CanvasStage(props: CanvasProps) {
 		const widest = Math.max(280, ...list);
 		return columns() * widest + (columns() - 1) * FRAME_GAP;
 	});
-
-	const hasCards = () => items().some((item) => isCardPage(item.id));
 
 	/** 缩放意图：以画布中心为锚（底部工具条调它）。 */
 	const zoomBy = (factor: number) => {
@@ -500,7 +498,6 @@ export function CanvasStage(props: CanvasProps) {
 				viewport={props.viewport}
 				onZoom={zoomBy}
 				onFit={fit}
-				hasCards={hasCards}
 				focused={props.focused}
 				focusedLabel={() => navItemOf(props.focused())?.label ?? props.focused()}
 				onCloseFocus={() => props.onCloseFocus()}

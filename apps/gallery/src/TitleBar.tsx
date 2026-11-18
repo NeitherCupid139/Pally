@@ -1,4 +1,5 @@
-// 自绘标题栏 —— 三个无关闭钮的标签页（组件 / 页面 / 架构），居中，别无他物。
+// 自绘标题栏 —— 三个无关闭钮的标签页（组件 / 页面 / 架构）居中，右端一颗
+// 搜索钮（打开搜索面板，按当前标签搜各自的范围，⌘K 同效）。
 //
 // 窗口标题栏走 NSH 的隐藏档（App 挂载时 `currentWindow().set` 成
 // `titleBar: { style: "hidden" }`，见 App.tsx）：系统窗控钮（macOS 红绿灯）
@@ -7,9 +8,10 @@
 // 拖动窗口，栏内的标签钮带 press 处理、照常可点。隐藏不生效时
 // （dev host 不支持 / 能力未授予）titleBar() 全 0，这条栏退化为普通页头条。
 
-import { Text, View } from "nsh";
+import { Text, View, type Signal, type ViewRef } from "nsh";
 import { Button } from "nsh/base";
 import { color, radius, space, text } from "../../../shared/components/src/kit/tokens";
+import { StyledButton } from "../../../shared/components/src/kit/kit";
 import { titleBar } from "nsh/desktop";
 
 export type GalleryTab = "components" | "pages" | "architecture";
@@ -25,6 +27,10 @@ const TABS: { id: GalleryTab; label: string }[] = [
 export interface TitleBarProps {
 	tab: () => GalleryTab;
 	onTab: (tab: GalleryTab) => void;
+	/** 搜索钮开关搜索面板（⌘K 同效）。 */
+	onSearch: () => void;
+	/** 搜索钮的锚点 ref（搜索面板据此定位）。 */
+	searchAnchor: Signal<ViewRef | null>;
 }
 
 export function TitleBar(props: TitleBarProps) {
@@ -74,6 +80,13 @@ export function TitleBar(props: TitleBarProps) {
 					</Button>
 				);
 			})}
+			{/* 搜索钮：右端锚定（包壳 View 的 ref 兼作面板锚点） */}
+			<View
+				ref={(ref) => props.searchAnchor.set(ref ?? null)}
+				style={{ position: "absolute", right: space.x2, top: 0, bottom: 0, justifyContent: "center" }}
+			>
+				<StyledButton icon="search" iconOnly label="搜索" variant={4} size="sm" onPress={() => props.onSearch()} />
+			</View>
 		</View>
 	);
 }

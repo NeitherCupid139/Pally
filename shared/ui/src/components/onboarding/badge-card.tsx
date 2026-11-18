@@ -1,9 +1,7 @@
 // onboarding/badge-card.tsx —— 登录方式素材与 3D 翻转工牌卡（自 Onboarding.tsx 拆出，纯搬移）。
 
 import { Text, View, Image, createAnimatedValue, signal, type JSX } from "nsh"
-import googleSvg from "../../assets/brands/google.svg"
-import microsoftSvg from "../../assets/brands/microsoft.svg"
-import outlookSvg from "../../assets/brands/outlook.svg"
+import { brandSvg } from "../../asset-registry"
 import Avatar from "../Avatar"
 import { AppTile } from "../Avatar"
 import { Icons } from "../../../../components/src/Icons"
@@ -31,15 +29,10 @@ export const PROVIDER_NAME: Record<SignInProviderId, string> = {
   github: "GitHub",
 }
 
-export const BRAND_SVGS: Partial<Record<string, typeof googleSvg>> = {
-  google: googleSvg,
-  microsoft: microsoftSvg,
-  outlook: outlookSvg,
-}
-
-/** 三家的品牌徽标（Google / Microsoft 使用官方矢量标，GitHub 使用品牌矢量标）。 */
+/** 三家的品牌徽标（Google / Microsoft 使用官方矢量标，GitHub 使用品牌矢量标；
+ *  svg 资源经 asset-registry 读本 app 的注册）。 */
 export const providerBadge = (p: (typeof SIGN_IN_PROVIDERS)[number]) => {
-  const svg = BRAND_SVGS[p.id]
+  const svg = brandSvg(p.id)
   return (
     <View style={{ width: 22, height: 22, alignItems: "center", justifyContent: "center" }}>
       {svg ? (

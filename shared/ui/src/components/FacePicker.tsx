@@ -2,7 +2,7 @@
 // NewBotDialog 与 Onboarding 共用；表情取默认值，不提供手动选择。
 
 import { Image, View } from "nsh"
-import { facePortrait } from "../face-assets"
+import { facePortrait } from "../asset-registry"
 import { FACE_IDS, type FaceId } from "../../../components/src/kit/grok-face-portraits"
 
 export default function FacePicker(props: {

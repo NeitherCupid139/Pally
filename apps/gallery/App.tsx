@@ -1,8 +1,9 @@
 // Pally 组件画廊 —— Figma 式工作台，顶部三个无关闭钮的标签页。
 //
-// 自绘标题栏（TitleBar）只有三个标签：组件 / 页面 / 架构（隐藏标题栏档，
-// 见下）。没有顶部工具栏——工具、卡片三端档、缩放都住画布**底部的浮动
-// 工具条**（CanvasToolbar），页面切换走左栏的页面列表。
+// 自绘标题栏（TitleBar）挂着三个标签（组件 / 页面 / 架构）与右端**搜索钮**
+// （打开搜索面板，按当前标签搜各自的范围，⌘K 同效）。没有顶部工具栏——
+// 工具与缩放住画布**底部的浮动工具条**（CanvasToolbar），卡片三端档住
+// **右栏**（Inspector 的套件 Tabs），页面切换走左栏的页面列表。
 //   组件 —— 无限画布（选中 / 抓手、框选多选、缩放）+ 检查器；悬浮左栏组件行
 //          弹**变体浮层**（VariantFlyout：按属性分组列形态，点选定位），
 //          点行进单组件页：活实例 + 它的全部形态
@@ -12,17 +13,19 @@
 // 隐藏标题栏不生效时（能力未授予 / 平台不支持），titleBar() 全 0，
 // 自绘栏退化为普通页头条，三个标签照常工作。
 
-import { computed, effect, keymap, mount, signal, View } from "nsh";
+import { computed, effect, keymap, mount, signal, View, type ViewRef } from "nsh";
 import { currentWindow } from "nsh/desktop";
 import { color } from "../../shared/components/src/kit/tokens";
 import { CATEGORY_NAV, type NavGroup } from "./src/nav";
 import { TitleBar, TITLEBAR_HEIGHT, type GalleryTab } from "./src/TitleBar";
 import { LayersPanel } from "./src/LayersPanel";
 import { VariantFlyout } from "./src/VariantFlyout";
-import { ArchitectureView, resetArchitectureSelection } from "./src/Architecture";
-import { PagesView } from "./src/screens";
-import { CanvasStage, pageOf, type CanvasTool, type Viewport } from "./src/Canvas";
+import { ArchitectureView, resetArchitectureSelection, selectArchNode } from "./src/Architecture";
+import { PagesView, selectPage } from "./src/screens";
+import { CanvasStage, flattenItems, pageOf, type CanvasTool, type Viewport } from "./src/Canvas";
 import { Inspector } from "./src/Inspector";
+import { SearchPanel } from "./src/SearchPanel";
+import { isCardPage } from "./src/card-size";
 import { demoStore, playgroundOf, type VariantPreset } from "./src/playground";
 import { ComponentsCapabilityView } from "../../shared/components/src/native";
 
@@ -56,10 +59,19 @@ function App() {
 	const frameStyles = signal<Record<string, { bg?: string }>>({});
 	const focus = signal<{ id: string; token: number } | null>(null);
 	const canvasApi: { fit?: () => void } = {};
+	// 顶栏搜索面板：锚点是 TitleBar 的搜索钮，范围跟当前标签走（⌘K 同效）。
+	const searchOpen = signal(false);
+	const searchAnchor = signal<ViewRef | null>(null);
 	// 变体浮层：悬浮的组件 id + 行在面板内的纵坐标；null = 收起。
 	const flyout = signal<{ id: string; y: number } | null>(null);
 
 	const page = computed(() => pageOf(pageTitle()));
+	/** 这一页有没有卡片帧（聚焦 = 只看那一个组件；右栏三端档的显隐口径）。 */
+	const hasCards = computed(() => {
+		const focusId = focusedId();
+		if (focusId) return isCardPage(focusId);
+		return flattenItems(page()).some((item) => isCardPage(item.id));
+	});
 
 	// ---- 行为 ----
 	let focusToken = 0;
@@ -120,17 +132,28 @@ function App() {
 		}
 	});
 
-	// esc：先收聚焦，其余给系统。
+	// esc：先收聚焦，其余给系统；⌘K 开关顶栏搜索面板。
 	keymap.bind("escape", () => {
 		if (focusedId() !== "") closeFocus();
 	});
+	keymap.bind("mod+k", () => searchOpen.update((open) => !open));
 
 	return (
 		<View style={{ flex: 1, backgroundColor: color.background }}>
 			{/* 原生能力探针（隐形）：Icon 的宿主分流读它。 */}
 			<ComponentsCapabilityView />
 			<View style={{ flex: 1, minHeight: 0 }}>
-				<TitleBar tab={tab} onTab={switchTab} />
+				<TitleBar tab={tab} onTab={switchTab} onSearch={() => searchOpen.update((open) => !open)} searchAnchor={searchAnchor} />
+				{/* 顶栏搜索面板：按当前标签搜各自的范围（KitPopover，渲染在根层） */}
+				<SearchPanel
+					open={searchOpen}
+					anchor={searchAnchor}
+					tab={tab}
+					onClose={() => searchOpen.set(false)}
+					onPickComponent={(id) => openFocus(id)}
+					onPickPage={(id) => selectPage(id)}
+					onPickArch={(id) => selectArchNode(id)}
+				/>
 				{/* 组件：工作台 */}
 				<If when={tab() === "components"}>
 					<View style={{ flex: 1, flexDirection: "row", minHeight: 0 }}>
@@ -169,6 +192,7 @@ function App() {
 						<Inspector
 							pageTitle={pageTitle}
 							selected={selected}
+							hasCards={hasCards}
 							frameStyles={frameStyles}
 							rowJustify={rowJustify}
 							onRowJustify={(value) => rowJustify.set(value)}

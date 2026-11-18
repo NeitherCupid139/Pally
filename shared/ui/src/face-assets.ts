@@ -1,13 +1,14 @@
 // 助理头像用的 12 张空白脸底图：id → 本 app 的 `src/assets/portraits/*.webp`。
 // 脸框标定在 shared/components 的 grok-face-portraits.ts。
+//
+// 本文件是主应用的**资源注册模块**（文件资源随主应用入包）：只把图注册进
+// asset-registry，组件一律经 `asset-registry.ts` 的 facePortrait 读（跨目录
+// 宿主如组件画廊用 data: URL 注册，见 asset-registry.ts 头注）。App.tsx 顶部
+// 引一次本文件即生效。
 
-import type { ImageAsset } from "nsh";
-import type { GrokFacePortrait } from "../../components/src/kit/grok-face";
-import {
-	FACE_BY_ID,
-	FACE_SPECS,
-	type FaceId,
-} from "../../components/src/kit/grok-face-portraits";
+import type { ImageAsset } from "nsh"
+import type { FaceId } from "../../components/src/kit/grok-face-portraits"
+import { setFaceImages } from "./asset-registry"
 
 import monalisa from "./assets/portraits/Monalisa.webp";
 import napoleon from "./assets/portraits/Napoleon.webp";
@@ -37,13 +38,4 @@ const FACE_IMAGES: Record<FaceId, ImageAsset> = {
 	meisje,
 };
 
-export const FACE_PORTRAITS: GrokFacePortrait[] = FACE_SPECS.map((spec) => ({
-	label: spec.label,
-	src: FACE_IMAGES[spec.id],
-	face: spec.face,
-}));
-
-export function facePortrait(id: FaceId): GrokFacePortrait {
-	const spec = FACE_BY_ID[id] ?? FACE_SPECS[0]!;
-	return { label: spec.label, src: FACE_IMAGES[spec.id], face: spec.face };
-}
+setFaceImages(FACE_IMAGES);

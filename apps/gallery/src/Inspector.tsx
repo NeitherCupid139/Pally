@@ -1,19 +1,29 @@
 // 右栏 —— 检查器（Figma Design 面板的收敛口径，2026-11-18 人工指示两轮：
 // 属性编辑 / 大小 / 外观 / 信息介绍全部去掉，单选只给**组件名**；可调的只剩
-// **背景**（帧实例底色，五色色板）与**布局**的水平对齐三钮）。
+// **背景**（帧实例底色，五色色板）与**布局**的水平对齐组）。
+//
+// 顶部常驻：**卡片三端档**（移动端 / 平板 / 电脑，套件 Tabs——2026-11-18
+// 人工指示从底部工具条挪来，只有卡片页显示）。
 //
 // 无选中：当前页信息。单选：组件名 + **主题颜色**（深浅色切换，套件令牌是
 // 读取时求值的 Proxy，整画布跟着翻）+ **背景**（五色色板 + 恢复默认）+
-// **布局**（帧在画布行内的水平对齐，左中右三枚图标钮）+ **复制**（组件名与
-// id 到剪贴板）。多选：计数与清单。
+// **布局**（帧在画布行内的水平对齐，套件 ToggleButton 连体组）+ **复制**
+// （组件名与 id 到剪贴板，套件 StyledButton）。多选：计数与清单。
 // 形态切换走左栏悬浮的变体浮层（VariantFlyout），不再住这里。
 
 import { Clipboard, Scroll, signal, Text, View, type Signal } from "nsh";
 import { colorScheme, setColorScheme } from "nsh";
 import { color, space, text } from "../../../shared/components/src/kit/tokens";
+import { StyledButton } from "../../../shared/components/src/kit/kit";
+import { ToggleButton } from "../../../shared/components/src/kit/kit-buttons";
 import { Tabs } from "../../../shared/components/src/kit/kit-navigation";
 import { ColorSwatch } from "../../../shared/components/src/kit/kit-colors";
-import { UIButton } from "./ui";
+import {
+	DEVICE_SIZE_ORDER,
+	DEVICE_SIZE_SPEC,
+	galleryDeviceSize,
+	setDeviceSize,
+} from "./card-size";
 import { navItemOf } from "./nav";
 
 export interface InspectorProps {
@@ -21,16 +31,18 @@ export interface InspectorProps {
 	pageTitle: () => string;
 	/** 当前选中的组件 id 集合（框选可多选）。 */
 	selected: () => string[];
+	/** 这一页有没有卡片帧（有才给三端档切换）。 */
+	hasCards: () => boolean;
 	/** 帧实例底色覆盖（「背景」五色板写它，画布帧读它渲染）。 */
 	frameStyles: Signal<Record<string, { bg?: string }>>;
-	/** 画布行的水平对齐（布局三钮写它，画布实时生效）。 */
+	/** 画布行的水平对齐（布局组写它，画布实时生效）。 */
 	rowJustify: () => string;
 	onRowJustify: (value: string) => void;
 }
 
 const labelStyle = { fontSize: 11, fontWeight: "600", color: color.mutedForeground } as const;
 
-/** 布局三钮：值与 Figma 的对齐图标一一对应。 */
+/** 布局组：值与 Figma 的对齐图标一一对应。 */
 const JUSTIFY_ITEMS = [
 	{ value: "flex-start", label: "左", icon: "align-start-horizontal" },
 	{ value: "center", label: "中", icon: "align-center-horizontal" },
@@ -39,6 +51,11 @@ const JUSTIFY_ITEMS = [
 
 /** 背景五色板（人工指示：5 种就够）——白 / 浅灰 / 深 / 强调蓝 / 紫。 */
 const BG_PALETTE = ["#ffffff", "#f5f5f5", "#171717", "#0d99ff", "#7c3aed"];
+
+/** 连体按钮组的 1px 分隔线（与 ToggleButtonGroup 同款）。 */
+function GroupSeparator() {
+	return <View style={{ width: 1, height: "50%", backgroundColor: "rgba(24,24,27,0.15)", alignSelf: "center" }} />;
+}
 
 export function Inspector(props: InspectorProps) {
 	const ids = () => props.selected();
@@ -67,6 +84,19 @@ export function Inspector(props: InspectorProps) {
 
 	return (
 		<View style={{ width: 280, flexShrink: 0, backgroundColor: color.card, borderLeftWidth: 1, borderColor: color.border }}>
+			{/* 卡片三端档：套件 Tabs（人工指示：档位住右栏，不在底部工具条） */}
+			<If when={props.hasCards()}>
+				<View style={{ paddingHorizontal: space.x3, paddingTop: space.x3 }}>
+					<Tabs
+						tabs={DEVICE_SIZE_ORDER.map((size) => DEVICE_SIZE_SPEC[size].label)}
+						label="卡片三端档"
+						size="sm"
+						width="100%"
+						active={() => DEVICE_SIZE_ORDER.indexOf(galleryDeviceSize())}
+						onChange={(index) => setDeviceSize(DEVICE_SIZE_ORDER[index]!)}
+					/>
+				</View>
+			</If>
 			{/* 多选：框选的批次，只给计数与清单 */}
 			<If when={ids().length > 1}>
 				<View style={{ padding: space.x3, gap: space.x2 }}>
@@ -113,24 +143,32 @@ export function Inspector(props: InspectorProps) {
 					<View style={{ gap: 4 }}>
 						<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
 							<Text style={labelStyle}>背景</Text>
-							<UIButton size="sm" tone="ghost" label="恢复默认" accessibilityLabel="恢复默认背景" onPress={() => resetBackground()} />
+							<StyledButton label="恢复默认" variant={4} size="sm" onPress={() => resetBackground()} />
 						</View>
 						<ColorSwatch colors={BG_PALETTE} value={bgOf} onSelect={(next) => setBackground(next)} />
 					</View>
 
-					{/* 布局：帧在画布行内的水平对齐（真生效；图标钮，选中档高亮） */}
+					{/* 布局：帧在画布行内的水平对齐（套件连体按钮组，带图标） */}
 					<View style={{ gap: 4 }}>
 						<Text style={labelStyle}>布局</Text>
-						<View style={{ flexDirection: "row", gap: 6 }}>
-							{JUSTIFY_ITEMS.map((justify) => (
-								<UIButton
-									size="sm"
-									tone={props.rowJustify() === justify.value ? "primary" : "ghost"}
-									icon={justify.icon}
-									accessibilityLabel={`布局 ${justify.label}`}
-									selected={props.rowJustify() === justify.value}
-									onPress={() => props.onRowJustify(justify.value)}
-								/>
+						<View style={{ flexDirection: "row", alignItems: "center", alignSelf: "flex-start" }}>
+							{JUSTIFY_ITEMS.map((justify, index) => (
+								<View style={{ flexDirection: "row", alignItems: "center" }}>
+									<ToggleButton
+										icon={justify.icon}
+										iconOnly
+										label={`布局 ${justify.label}`}
+										size="sm"
+										inGroup
+										first={index === 0}
+										last={index === JUSTIFY_ITEMS.length - 1}
+										selected={() => props.rowJustify() === justify.value}
+										onToggle={() => props.onRowJustify(justify.value)}
+									/>
+									<If when={index < JUSTIFY_ITEMS.length - 1}>
+										<GroupSeparator />
+									</If>
+								</View>
 							))}
 						</View>
 					</View>
@@ -138,11 +176,11 @@ export function Inspector(props: InspectorProps) {
 					{/* 复制：组件名与 id 到剪贴板 */}
 					<View style={{ gap: 4 }}>
 						<Text style={labelStyle}>复制</Text>
-						<UIButton
+						<StyledButton
+							label={() => (copied() !== "" ? "已复制" : "复制组件")}
+							variant={3}
 							size="sm"
-							tone="outline"
-							label={copied() !== "" ? "已复制" : "复制组件"}
-							accessibilityLabel="复制组件"
+							stretch
 							onPress={() => copyComponent()}
 						/>
 					</View>

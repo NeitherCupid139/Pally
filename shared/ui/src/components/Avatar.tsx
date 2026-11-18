@@ -7,49 +7,7 @@ import { Canvas, Path2D } from "nsh"
 import { View, Text, Image } from "nsh"
 import { APPS, type AppId, type Look, normalizeLook } from "../data"
 import { GrokFace } from "../../../components/src/kit/grok-face"
-import { facePortrait } from "../face-assets"
-
-import appleCalendarPng from "../assets/apps/apple-calendar.png"
-import appleHealthPng from "../assets/apps/apple-health.png"
-import appleHomePng from "../assets/apps/apple-home.png"
-import appleMailPng from "../assets/apps/apple-mail.png"
-import appleMapsPng from "../assets/apps/apple-maps.png"
-import appleMusicPng from "../assets/apps/apple-music.png"
-import appleNotesPng from "../assets/apps/apple-notes.png"
-import applePhotosPng from "../assets/apps/apple-photos.png"
-import appleRemindersPng from "../assets/apps/apple-reminders.png"
-import appleWeatherPng from "../assets/apps/apple-weather.png"
-import gmailSvg from "../assets/apps/gmail.svg"
-import outlookSvg from "../assets/apps/outlook.svg"
-import gcalSvg from "../assets/apps/gcal.svg"
-import outlookCalendarSvg from "../assets/apps/outlook-calendar.svg"
-
-const SVG_ICONS: Partial<Record<AppId | string, typeof appleMailPng>> = {
-  calendar: appleCalendarPng,
-  health: appleHealthPng,
-  home: appleHomePng,
-  mail: appleMailPng,
-  maps: appleMapsPng,
-  music: appleMusicPng,
-  notes: appleNotesPng,
-  photos: applePhotosPng,
-  reminders: appleRemindersPng,
-  weather: appleWeatherPng,
-  gmail: gmailSvg,
-  outlook: outlookSvg,
-  gcal: gcalSvg,
-  "outlook-calendar": outlookCalendarSvg,
-  "apple-calendar": appleCalendarPng,
-  "apple-health": appleHealthPng,
-  "apple-home": appleHomePng,
-  "apple-mail": appleMailPng,
-  "apple-maps": appleMapsPng,
-  "apple-music": appleMusicPng,
-  "apple-notes": appleNotesPng,
-  "apple-photos": applePhotosPng,
-  "apple-reminders": appleRemindersPng,
-  "apple-weather": appleWeatherPng,
-}
+import { appIcon, facePortrait } from "../asset-registry"
 
 /** 任务状态 → 表情序号：纯展示映射（取自原站 idle / working / happy / sad 表情池，
  *  剔除序号换成保留集里最接近的）。状态本身仍由 CLI 决定，这里只查表。 */
@@ -98,7 +56,7 @@ export default function Avatar(props: {
 /** 应用角标（内联矢量图标或字母）。 */
 export function AppTile(props: { app: AppId | "apple-mail" | "apple-health" | "apple-reminders" | "apple-photos"; size?: number }) {
   const size = () => props.size ?? 18
-  const svg = SVG_ICONS[props.app]
+  const svg = appIcon(props.app)
   if (svg) {
     return (
       <Image
@@ -113,7 +71,7 @@ export function AppTile(props: { app: AppId | "apple-mail" | "apple-health" | "a
     )
   }
 
-  // 走到这里说明 `props.app` 不是 apple-* 那几个（SVG_ICONS 已在上面返回），
+  // 走到这里说明 `props.app` 不在角标资源表里（appIcon 已在上面返回），
   // 但 TS 不会从查表结果反推，这里显式窄化。
   const a = APPS[props.app as AppId]
   // data.ts 的 `bg` 多为纯色，个别是 CSS 渐变（music）——渐变必须走

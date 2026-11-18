@@ -90,6 +90,10 @@ const mergeCardPlan = (
 
 /** 引导完成标记经 `src/store.ts`（`nsh` 0.3 `Storage`）跨启动持久。 */
 import { getItem, setItem, removeItem } from "./src/store"
+// 资源注册：文件资源随主应用入包，入口引一次即生效（组件经 asset-registry 读；
+// 见 asset-registry.ts 头注——跨目录宿主如组件画廊用 data: URL 注册）。
+import "./src/face-assets"
+import "./src/app-icons"
 const OB_KEY = "bots.onboarded"
 const writeOnboarded = () => {
   void setItem(OB_KEY, "1").catch(() => {

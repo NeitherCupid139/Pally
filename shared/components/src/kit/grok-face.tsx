@@ -125,10 +125,12 @@ export const GROK_FACES: GrokExpression[] = GROK_FACE_IDS.map((i) =>
 	atFixedAngle(GROK_EXPRESSIONS[i]!),
 );
 
-/** 一张肖像底图：`face` 是空白脸在本图内的归一化矩形。 */
+/** 一张肖像底图：`face` 是空白脸在本图内的归一化矩形。`src` 收导入资源，
+ *  也收 data: URL 字符串（跨 app 宿主经生成脚本换形态，见
+ *  shared/ui/src/asset-registry.ts 头注）。 */
 export interface GrokFacePortrait {
 	label: string;
-	src: ImageAsset;
+	src: ImageAsset | string;
 	face: readonly [number, number, number, number];
 }
 
