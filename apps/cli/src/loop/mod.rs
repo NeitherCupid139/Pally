@@ -669,6 +669,8 @@ pub struct RunConfig {
     pub provider: ModelProvider,
     pub system_prompt: String,
     pub tools: Vec<Arc<dyn ToolRunner>>,
+    /// 可选前置对话历史（(role, text)，按时间升序）；非空时作为初始上下文注入。
+    pub history: Vec<(String, String)>,
     pub observer: Arc<dyn Fn(LoopEvent) + Send + Sync>,
     pub signal: CancellationToken,
     /// steering 注入通道（None = 不支持打断式注入）。
@@ -895,34 +897,40 @@ pub struct ContinueConfig {
 }
 /// 续跑一次任务：历史 + 新消息一次性入 transcript，复用 [`run`] 的循环骨架
 /// （工具经 `build_tool` → 调用方 `Executor`，事件泵 / 取消 / 用量口径一致）。
-pub async fn run_continue(config: ContinueConfig) -> Result<Vec<(String, String)>> {
-    let tools: Vec<Arc<dyn AgentTool>> =
-        config.tools.iter().map(|t| build_tool(t.clone())).collect();
-    let stream = stream_fn_for(Arc::clone(&config.provider));
-
-    // 历史 → 初始消息。base 角色（user / assistant 文本）之外，工具调用与
-    // 结果的镜像条目也以带标签的 user 消息回喂：跨审批边界续跑时，模型的
-    // 原生 tool_use / tool_result 结构不可复用（transcript 是纯文本镜像），
-    // 但「调过什么、结果是什么」必须可见，否则弱模型会原参数重发同一调用。
-    let now = chrono::Utc::now().timestamp_millis();
-    let mut initial: Vec<rpi_agent::AgentMessage> = Vec::new();
-    for (role, text) in &config.history {
+/// 将 `(role, text)` 历史记录转换为 rpi `AgentMessage` 序列（供 `run` 与 `run_continue` 共用）。
+fn history_to_messages(history: &[(String, String)], now: i64) -> Vec<rpi_agent::AgentMessage> {
+    // base 角色（user / assistant 文本）之外，工具调用与结果的镜像条目也以
+    // 带标签的 user 消息回喂：跨审批边界续跑时，模型的原生 tool_use / tool_result
+    // 结构不可复用（transcript 是纯文本镜像），但「调过什么、结果是什么」必须可见，
+    // 否则弱模型会原参数重发同一调用。
+    let mut messages = Vec::with_capacity(history.len() + 1);
+    for (role, text) in history {
         match role.as_str() {
-            "user" => initial.push(rpi_agent::AgentMessage::User(
+            "user" => messages.push(rpi_agent::AgentMessage::User(
                 rpi_ai::types::UserMessage::new(text.clone(), now),
             )),
-            "assistant" => initial.push(rpi_agent::AgentMessage::Assistant(std::boxed::Box::new(
+            "assistant" => messages.push(rpi_agent::AgentMessage::Assistant(std::boxed::Box::new(
                 assistant_text_message(text, now),
             ))),
-            "toolCall" => initial.push(rpi_agent::AgentMessage::User(
+            "toolCall" => messages.push(rpi_agent::AgentMessage::User(
                 rpi_ai::types::UserMessage::new(format!("（已调用工具：{text}）"), now),
             )),
-            "toolResult" => initial.push(rpi_agent::AgentMessage::User(
+            "toolResult" => messages.push(rpi_agent::AgentMessage::User(
                 rpi_ai::types::UserMessage::new(format!("（工具执行结果：{text}）"), now),
             )),
             _ => {}
         }
     }
+    messages
+}
+
+pub async fn run_continue(config: ContinueConfig) -> Result<Vec<(String, String)>> {
+    let tools: Vec<Arc<dyn AgentTool>> =
+        config.tools.iter().map(|t| build_tool(t.clone())).collect();
+    let stream = stream_fn_for(Arc::clone(&config.provider));
+
+    let now = chrono::Utc::now().timestamp_millis();
+    let mut initial = history_to_messages(&config.history, now);
     initial.push(rpi_agent::AgentMessage::User(
         rpi_ai::types::UserMessage::new(config.message.clone(), now),
     ));
@@ -941,7 +949,7 @@ pub async fn run_continue(config: ContinueConfig) -> Result<Vec<(String, String)
     in_execution_scope(config.exec_context, fut).await
 }
 
-/// 用文本构造一条 assistant 历史消息（`run_continue` 注入历史用）。
+/// 用文本构造一条 assistant 历史消息（`run` / `run_continue` 注入历史用）。
 fn assistant_text_message(text: &str, timestamp_ms: i64) -> rpi_ai::types::AssistantMessage {
     let mut m = rpi_ai::types::AssistantMessage::empty(
         rpi_ai::types::Api::Other("pally-history".into()),
@@ -959,17 +967,27 @@ pub async fn run(config: RunConfig) -> Result<Vec<(String, String)>> {
     let tools: Vec<Arc<dyn AgentTool>> =
         config.tools.iter().map(|t| build_tool(t.clone())).collect();
     let stream = stream_fn_for(Arc::clone(&config.provider));
-    let agent = AgentBuilder::new()
+    let mut builder = AgentBuilder::new()
         .model(config.model_id.clone())
         .system_prompt(config.system_prompt.clone())
         .tools(tools)
         .stream_fn(stream)
-        .session_id(format!("pally-{}", uuid::Uuid::now_v7()))
-        .build()
-        .map_err(|e| Error::agent(e.to_string()))?;
+        .session_id(format!("pally-{}", uuid::Uuid::now_v7()));
+    let prompt_arg = if config.history.is_empty() {
+        Some(config.model.prompt)
+    } else {
+        let now = chrono::Utc::now().timestamp_millis();
+        let mut initial = history_to_messages(&config.history, now);
+        initial.push(rpi_agent::AgentMessage::User(
+            rpi_ai::types::UserMessage::new(config.model.prompt, now),
+        ));
+        builder = builder.messages(initial);
+        None
+    };
+    let agent = builder.build().map_err(|e| Error::agent(e.to_string()))?;
     let fut = run_agent(
         agent,
-        Some(config.model.prompt),
+        prompt_arg,
         config.observer,
         config.signal,
         config.steer,
@@ -1518,5 +1536,30 @@ mod compaction_tests {
         let h = filler(10);
         let out = compact_history_if_needed(h.clone(), &provider, &model, 128_000).await;
         assert_eq!(out.len(), h.len());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn run_supports_initial_history_via_continue_run() {
+        let (provider, model_id) = offline_provider(vec!["已收到上下文".to_string()]);
+        let transcript = run(RunConfig {
+            model: ModelSpec::new("走势"),
+            model_id,
+            provider,
+            system_prompt: "你是助手".to_string(),
+            tools: Vec::new(),
+            history: vec![
+                ("user".to_string(), "美元兑人民币汇率".to_string()),
+                ("assistant".to_string(), "1 USD = 7.23 CNY".to_string()),
+            ],
+            observer: Arc::new(|_| {}),
+            signal: CancellationToken::new(),
+            steer: None,
+            exec_context: None,
+        })
+        .await
+        .expect("run with history");
+        assert!(transcript
+            .iter()
+            .any(|(role, text)| role == "assistant" && text.contains("已收到上下文")));
     }
 }

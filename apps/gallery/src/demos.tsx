@@ -668,7 +668,7 @@ function AccordionDemo() {
 // 挂载点
 // ---------------------------------------------------------------------------
 
-const DEMOS: Record<string, () => JSX.Element> = {
+export const DEMOS: Record<string, () => JSX.Element> = {
 	// ---- Action node ----
 	"action-node": ActionNodeDemo,
 	// ---- Context meter ----
@@ -872,10 +872,8 @@ export function demoHasVariants(id: string): boolean {
 	return MULTI_VARIANT_DEMOS.has(id);
 }
 
-/** 组件页的「示例」区：id 没收录的不渲染。示例**直接渲染本体**、不套背景卡——
- *  卡的底色与 overflow hidden 会限制浮层 / 阴影 / 自撑高度组件的展示
- *  （2026-10-25 人工指示）。卡片页多一层卡槽（`card-size.tsx`）：小 2×2 /
- *  中 4×2 / 大 4×4（人工指示 2026-11-17），非卡片页原样透传。 */
+/** 「页面」标签的文档页示例区：id 没收录的不渲染。示例**直接渲染本体**、
+ *  不套背景卡（2026-10-25 人工指示）。卡片页多一层卡槽（`card-size.tsx`）。 */
 export function DemoSection(props: { id: () => string }) {
 	return (
 		<If when={!!DEMOS[props.id()]}>

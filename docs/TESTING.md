@@ -46,7 +46,7 @@
 | NFR 专项用例 | **SEC-2 / REL-2 已落地** | 审批完整性 `approval`（5：哈希/过期/重放/绑定复用/R3 风险序）+ 状态机 `runtime::task`（7）+ 事件序号与非法转移 `store::consistency_tests`（4）+ DAG 准入与失败传播 `runtime::scheduler`（7） |
 | `apps/cli/tests/` 集成测试目录 | **存在**（4 个文件；29 项） | `tests/e2e_task.rs`（5）、`tests/contract_api.rs`（19）、`tests/contract_snapshot.rs`（2）、`tests/device_credentials.rs`（2） |
 | 其它语言的测试 | Swift：`apps/mobile/PallyUITests`（XCUITest）；TS：`shared/ui/tests/ui.test.tsx`；Kotlin：**不存在**（Android 壳未建） | 目录实况 |
-| 画廊的界面逻辑测试 | `apps/gallery/App.test.tsx`（**22 项**，`nsh test apps/gallery`，headless；侧栏是一份合并清单，覆盖预览尺寸切换与双形态页） | 目录实况；**未纳入提交前门禁** |
+| 画廊的界面逻辑测试 | `apps/gallery/App.test.tsx`（**13 项**，`nsh test apps/gallery`，headless；画廊是 Figma 式三标签工作台：组件=画布+属性检查器（选中/抓手工具、框选多选），页面=文档视图回归，架构=Mermaid 总览+子系统详情；覆盖页面/图层导航、选中→检查器、属性编辑→帧内实时、缩放控件、⌘K 跳转、标签切换、工具切换） | 目录实况；**未纳入提交前门禁** |
 | `apps/web` | **不存在**（未建） | `apps/` 下只有 `cli` / `desktop` / `gallery` / `mobile` / `server` |
 | CI 配置 | **不存在**：仓库不运行 GitHub Actions；门禁全部由本地命令执行（§4.3） | 目录实况 |
 

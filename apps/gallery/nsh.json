@@ -1,11 +1,12 @@
 {
 	"name": "Pally Gallery",
 	"id": "dev.pally.gallery",
-	"version": "0.2.0",
+	"version": "0.3.0",
 	"build": 1,
 	"appearance": "light",
 	"capabilities": {
 		"clipboard": true,
+		"windows": true,
 		"openUrl": {
 			"schemes": ["https", "http"]
 		},

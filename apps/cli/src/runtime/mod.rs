@@ -398,6 +398,30 @@ impl Runtime {
             .unwrap_or(false)
     }
 
+    /// 双 Agent 新建后台任务时的近期对话上下文：从 `chat_messages` 取最近记录，
+    /// 截掉本次触发的 `prompt` 本身及其之后并发产生的前台接话，避免重复与干扰。
+    fn dual_chat_history(&self, title: &str, prompt: &str) -> Vec<(String, String)> {
+        let bot = bot_id_from_title(title).unwrap_or_else(|| "default".to_string());
+        let Ok(rows) = self.store.recent_chat_messages(&bot, 20) else {
+            return Vec::new();
+        };
+        let cutoff = rows
+            .iter()
+            .rposition(|m| m.role == "user" && m.text == prompt)
+            .unwrap_or(rows.len());
+        rows[..cutoff]
+            .iter()
+            .map(|m| {
+                let role = if m.role == "assistant" {
+                    "assistant"
+                } else {
+                    "user"
+                };
+                (role.to_string(), m.text.clone())
+            })
+            .collect()
+    }
+
     /// 给 serve 入口用的 observer：把 LoopEvent 落进 task_events（见
     /// [`Runtime::record_loop_event`]）。
     pub fn loop_observer(&self, task_id: &str) -> Arc<dyn Fn(LoopEvent) + Send + Sync> {
@@ -1265,16 +1289,21 @@ impl Runtime {
         let mut system_prompt =
             self.system_prompt_for(&task.title, &task.prompt, task.project_id.as_deref());
         // 双 Agent（ADR-0033）：dual 任务的回复是「给前台对话助理的汇报」，
-        // 追加汇报口径段（`[无需汇报]` 哨兵由通知泵过滤）。
-        if self.is_dual(task_id) {
+        // 追加汇报口径段（`[无需汇报]` 哨兵由通知泵过滤），并注入近期聊天上下文，
+        // 防止追问已完成任务时后台断层。
+        let history = if self.is_dual(task_id) {
             system_prompt.push_str(chat::REPORT_ADDENDUM);
-        }
+            self.dual_chat_history(&task.title, &task.prompt)
+        } else {
+            Vec::new()
+        };
         let run = crate::engine::run(RunConfig {
             model: spec,
             model_id: resolved.model.clone(),
             provider: resolved.provider.clone(),
             system_prompt,
             tools,
+            history,
             observer: counting,
             signal: signal.clone(),
             steer: steer_rx,
@@ -3467,5 +3496,41 @@ mod task_continuation_tests {
             .map(|(_, text)| text)
             .collect();
         assert_eq!(asks, vec!["第一问", "第二问"]);
+    }
+
+    #[test]
+    fn dual_chat_history_excludes_current_prompt_and_concurrent_reply() {
+        let rt = runtime();
+        rt.store
+            .insert_chat_message("b1", "user", "美元兑人民币汇率", None, 1)
+            .expect("u1");
+        rt.store
+            .insert_chat_message("b1", "event", "[后台汇报 task=t1]\n1 USD = 7.23 CNY", Some("t1"), 2)
+            .expect("e1");
+        rt.store
+            .insert_chat_message("b1", "assistant", "现在 1 美元约 7.23 人民币", None, 3)
+            .expect("a1");
+        rt.store
+            .insert_chat_message("b1", "user", "走势", None, 4)
+            .expect("u2");
+        rt.store
+            .insert_chat_message("b1", "assistant", "我让人查一下～", None, 5)
+            .expect("a2");
+
+        let h = rt.dual_chat_history("bot:b1:走势", "走势");
+        assert_eq!(
+            h,
+            vec![
+                ("user".to_string(), "美元兑人民币汇率".to_string()),
+                (
+                    "user".to_string(),
+                    "[后台汇报 task=t1]\n1 USD = 7.23 CNY".to_string()
+                ),
+                (
+                    "assistant".to_string(),
+                    "现在 1 美元约 7.23 人民币".to_string()
+                ),
+            ]
+        );
     }
 }
