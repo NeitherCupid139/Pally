@@ -16,7 +16,7 @@ PALLY="${PALLY:-$ROOT/target/debug/pally}"
 RESOLVER="${RESOLVER:-223.5.5.5}"
 HOSTS=(stun.l.google.com:19302 stun1.l.google.com:19302 stun.cloudflare.com:3478 stun.miwifi.com:3478 stun.chat.bilibili.com:3478)
 
-[[ -x "$PALLY" ]] || { echo "找不到 pally 二进制：$PALLY（先 cargo build -p pally，或设 PALLY=）" >&2; exit 2; }
+[[ -x "$PALLY" ]] || { echo "找不到 pally 二进制：${PALLY}（先 cargo build -p pally，或设 PALLY=）" >&2; exit 2; }
 
 args=()
 if [[ -n "$IFACE" ]]; then

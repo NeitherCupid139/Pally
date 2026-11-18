@@ -57,7 +57,7 @@ lib_names=()
 for name_ver in "${plugins[@]}"; do
   src="$src_root/$name_ver"
   [ -d "$src" ] || {
-    echo "缺 $src（先 cargo fetch，或核对 registry 里的插件版本）" >&2
+    echo "缺 ${src}（先 cargo fetch，或核对 registry 里的插件版本）" >&2
     exit 1
   }
   cp -R "$src" "$tmp/$name_ver"
@@ -100,4 +100,4 @@ if [ "$found" -eq 0 ]; then
   echo "没有找到插件产物（检查依赖版本、target 与平台）" >&2
   exit 1
 fi
-echo "完成：$out（重启 pally / pally serve 后生效）"
+echo "完成：${out}（重启 pally / pally serve 后生效）"

@@ -80,7 +80,7 @@ curl -s "$B/device?user_code=ABCD" | grep -q 'dev-login' && fail "/device 仍有
 
 echo '== 4. 设备注册必须登录，且只进入自己的账户列表 =='
 code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$B/v1/device/register" -H 'content-type: application/json' -d '{"name":"anonymous"}')
-[ "$code" = "401" ] || fail "未登录注册未被拒绝（$code）"
+[ "$code" = "401" ] || fail "未登录注册未被拒绝（${code}）"
 REG=$(curl -s -X POST "$B/v1/device/register" -H 'authorization: Bearer smoke-token' -H 'content-type: application/json' -d '{"name":"smoke"}')
 echo "$REG" | grep -q '"device_id"' || fail "注册失败：$REG"
 DID=$(echo "$REG" | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["device_id"])')
@@ -101,20 +101,20 @@ assert json.load(sys.stdin)["data"] == [], "设备泄露给了其他账户"
 echo '== 5a. 迁移遗留的无主设备不能再换票 =='
 code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$B/v1/auth/ticket" -H 'content-type: application/json' \
     -d "{\"device_id\":\"$LEGACY_ID\",\"device_secret\":\"$LEGACY_SECRET\"}")
-[ "$code" = "401" ] || fail "无主旧设备仍可换票（$code）"
+[ "$code" = "401" ] || fail "无主旧设备仍可换票（${code}）"
 
 echo "== 5b. 邀请只存密文、一次性领取并禁止跨账户创建 =="
 PAIR_ID="0123456789abcdef0123456789abcdef"
 CIPHER=$(python3 -c 'print("A"*64)')
 code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$B/v1/device/pairing" -H 'authorization: Bearer other-token' -H 'content-type: application/json' \
     -d "{\"id\":\"$PAIR_ID\",\"device_id\":\"$DID\",\"ciphertext\":\"$CIPHER\"}")
-[ "$code" = "404" ] || fail "其他账户可为该设备建邀请（$code）"
+[ "$code" = "404" ] || fail "其他账户可为该设备建邀请（${code}）"
 curl -fsS -X POST "$B/v1/device/pairing" -H 'authorization: Bearer smoke-token' -H 'content-type: application/json' \
     -d "{\"id\":\"$PAIR_ID\",\"device_id\":\"$DID\",\"ciphertext\":\"$CIPHER\"}" >/dev/null || fail "邀请创建失败"
 CLAIM=$(curl -s -X POST "$B/v1/device/pairing/claim" -H 'content-type: application/json' -d "{\"id\":\"$PAIR_ID\"}")
 echo "$CLAIM" | grep -q "\"ciphertext\":\"$CIPHER\"" || fail "邀请领取未返回加密内容：$CLAIM"
 code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$B/v1/device/pairing/claim" -H 'content-type: application/json' -d "{\"id\":\"$PAIR_ID\"}")
-[ "$code" = "404" ] || fail "邀请可重复领取（$code）"
+[ "$code" = "404" ] || fail "邀请可重复领取（${code}）"
 
 echo "== 6. 换票 + 心跳 + 公钥 =="
 T=$(curl -s -X POST "$B/v1/auth/ticket" -H 'content-type: application/json' \
@@ -131,7 +131,7 @@ curl -s -X POST "$B/v1/device/revoke" -H 'authorization: Bearer smoke-token' -H 
     -d "{\"device_id\":\"$DID\"}" >/dev/null
 code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$B/v1/auth/ticket" -H 'content-type: application/json' \
     -d "{\"device_id\":\"$DID\",\"device_secret\":\"$SEC\"}")
-[ "$code" = "401" ] || fail "撤销后仍能换票（$code）"
+[ "$code" = "401" ] || fail "撤销后仍能换票（${code}）"
 
 echo "== 8. 数据面路由语义 =="
 code=$(curl -s -o /dev/null -w '%{http_code}' "$B/agent")
