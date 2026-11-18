@@ -10,7 +10,7 @@
 //!   [`PendingAsk`] 与 Runtime 的 `drain_asks` / `answer_ask`。
 //! - `delegate_task`（ChildAgent）：插件经 start/poll/cancel/dispose 四个
 //!   op 委派子任务；子任务是**真实任务行**（可见、可审计、可取消），本体
-//!   复用 `task_send` 的派发路径（`create_task_in` + `run_task`）。
+//!   复用 chat 的派发路径（`create_task_in` + `run_task`）。
 
 use async_trait::async_trait;
 use serde_json::Value;

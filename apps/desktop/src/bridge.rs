@@ -324,33 +324,19 @@ impl NativeComponent for PallyBridge {
                     ) {
                         Ok(resp) => {
                             let messages = resp["data"]["reply"].clone();
+                            // user_seq（v4 加法）随事件回模块：壳据此回填刚发出的
+                            // 用户消息的 feedSeq（编辑重发的 CLI 锚点）。
+                            let user_seq = resp["data"]["user_seq"].clone();
                             ctx.emit(
                                 "chatMessages",
                                 serde_json::Value::String(
-                                    json!({ "messages": messages }).to_string(),
+                                    json!({ "messages": messages, "userSeq": user_seq })
+                                        .to_string(),
                                 ),
                             );
                         }
                         Err(e) => eprintln!("pally: 发消息失败：{e}"),
                     }
-                });
-            }
-            "chatSendStream" => {
-                let Some(request_id) = args["requestId"].as_str().map(str::to_string) else {
-                    return;
-                };
-                if let Err(error) = ipc::validate_id(&request_id, "requestId") {
-                    eprintln!("pally: 忽略无效 chatSendStream requestId：{error}");
-                    return;
-                }
-                let Some(chat_args) = ChatSendArgs::parse(args) else {
-                    emit_chat_stream_start_failed(&self.ctx, &request_id);
-                    return;
-                };
-                let ctx = self.ctx.clone();
-                let stop = Arc::clone(&self.stop);
-                std::thread::spawn(move || {
-                    run_chat_stream(ctx, stop, request_id, chat_args);
                 });
             }
             "a2ui.renderer.event" => {
@@ -1955,21 +1941,6 @@ fn build_snapshot(ep: &ipc::Endpoint) -> Result<String, String> {
     .to_string())
 }
 
-fn emit_chat_stream_start_failed(ctx: &ComponentContext, request_id: &str) {
-    let payload = chat_stream_start_failed_payload(request_id);
-    ctx.emit(
-        "chat.stream.start_failed",
-        serde_json::Value::String(payload.to_string()),
-    );
-}
-
-fn chat_stream_start_failed_payload(request_id: &str) -> serde_json::Value {
-    json!({
-        "requestId": request_id,
-        "safeError": "聊天消息暂时无法启动，请稍后重试。",
-    })
-}
-
 fn emit_chat_stream_started(ctx: &ComponentContext, receipt: &serde_json::Value) {
     let Some(payload) = chat_stream_started_payload(receipt) else {
         return;
@@ -2048,63 +2019,6 @@ impl ChatSendArgs {
             body["edit_seq"] = json!(edit_seq);
         }
         body
-    }
-
-    /// 信封契约体（ADR-0040）：外层只许 requestId / chat。
-    fn stream_body(&self, request_id: &str) -> serde_json::Value {
-        let mut chat = json!({
-            "schema_version": 2,
-            "client": "desktop-bridge",
-            "prompt": self.prompt,
-            "bot_id": self.bot_id,
-            "title": self.title(),
-            "model_profile": self.model_profile,
-        });
-        if let Some(edit_seq) = self.edit_seq {
-            chat["edit_seq"] = json!(edit_seq);
-        }
-        json!({
-            "requestId": request_id,
-            "chat": chat,
-        })
-    }
-}
-
-fn run_chat_stream(
-    ctx: ComponentContext,
-    stop: Arc<AtomicBool>,
-    request_id: String,
-    args: ChatSendArgs,
-) {
-    let started = (|| -> Result<_, String> {
-        let ep = ipc::Endpoint::discover()?;
-        let body = args.stream_body(&request_id);
-        let response = ipc::request_with_timeout(
-            &ep,
-            "POST",
-            "/v1/chat/send/stream",
-            Some(&body),
-            false,
-            std::time::Duration::from_secs(20),
-        )?;
-        let receipt_value = response["data"].clone();
-        let receipt = ipc::ChatStreamStartReceipt::parse(&receipt_value)?;
-        if receipt.request_id != request_id {
-            return Err("start receipt requestId 与本次发送不一致".into());
-        }
-        Ok((ep, receipt, receipt_value))
-    })();
-    let (ep, receipt, receipt_value) = match started {
-        Ok(started) => started,
-        Err(error) => {
-            eprintln!("pally: chat stream 启动失败：{error}");
-            emit_chat_stream_start_failed(&ctx, &request_id);
-            return;
-        }
-    };
-    emit_chat_stream_started(&ctx, &receipt_value);
-    if let Err(error) = read_chat_stream(&ctx, &stop, &ep, &receipt) {
-        eprintln!("pally: chat stream 消费失败：{error}");
     }
 }
 
@@ -2236,13 +2150,6 @@ mod bridge_tests {
             "taskId": "task-1",
         }))
         .is_none());
-        assert_eq!(
-            super::chat_stream_start_failed_payload("req-2"),
-            serde_json::json!({
-                "requestId": "req-2",
-                "safeError": "聊天消息暂时无法启动，请稍后重试。",
-            })
-        );
     }
 
     /// 起一个一次性 HTTP 服务：**每个连接上连续应答多个请求**（ureq 会复用

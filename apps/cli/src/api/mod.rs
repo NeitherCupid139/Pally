@@ -137,9 +137,8 @@ pub struct TaskChatResult {
     pub task: TaskView,
 }
 
-/// `chat.send` —— 聊天入口（ADR-0040）：前台 Chat Agent 直接回答；生产路径
-/// 不自动派发后台任务（派发由模型调 `task_send` 决定），离线 faux 保留
-/// 确定性直派。
+/// `chat.send` —— 聊天入口（双 Agent，ADR-0033）：前台 Chat Agent 当场先回，
+/// 每条消息双写派发后台任务（classify → 续跑 / 新建，忙则排队）。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChatSend {
     #[serde(flatten)]
@@ -160,15 +159,18 @@ pub struct ChatSend {
 }
 
 /// `chat.send` 的响应。`reply` 是前台**当场**给出的回复行（可能为空——回合
-/// 超时或被更新的用户消息取代，稍后经 `chat.messages` 到达）；`task` 仅在
-/// 确定性直派（`--offline` faux / `task.chat`）时非空，生产路径的派发在
-/// 对话过程中异步发生，任务请查 `task.list`。
+/// 超时或被更新的用户消息取代，稍后经 `chat.messages` 到达）；`task` 是本条
+/// 消息双写派发到的后台任务（v4 加法回填：此前仅确定性直派时非空）。
+/// `user_seq`（v4 加法）= 本轮 user 行的 feed seq，壳用它把本地用户消息与
+/// feed 行对齐（编辑重发的锚点）。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChatSendResult {
     pub reply: Vec<ChatMessageView>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task: Option<TaskView>,
     pub continued: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_seq: Option<i64>,
 }
 
 /// 对话 feed 的一行（assistant 角色；`seq` 单调递增，壳按游标增量拉取）。

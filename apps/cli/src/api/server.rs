@@ -730,7 +730,7 @@ async fn collab_task_accept(
         let offline = st.offline;
         tokio::spawn(async move {
             let observer: Arc<dyn Fn(crate::engine::LoopEvent) + Send + Sync> = Arc::new(|_| {});
-            let _ = runtime.run_task(&task_id, offline, observer).await;
+            let _ = runtime.run_task(&task_id, offline, observer, None).await;
         });
     }
     api_ok(serde_json::json!({
@@ -1428,7 +1428,7 @@ async fn task_run(
     let observer = rt.loop_observer(&task_id);
     let offline = st.offline;
     tokio::spawn(async move {
-        if let Err(e) = rt.run_task(&task_id, offline, observer).await {
+        if let Err(e) = rt.run_task(&task_id, offline, observer, None).await {
             tracing::warn!(target: "pally::api", task = %task_id, "后台任务失败：{e}");
         }
     });
@@ -1439,8 +1439,9 @@ async fn task_run(
 
 /// `task.chat`：聊天闭环入口。CLI 决定这条消息并入已有任务（续跑）还是
 /// 新建任务——判定在业务层（模型判定 + 确定性回落），壳只转发意图。
-/// 派发体与 `chat.send` 的离线直派共用 [`crate::runtime::chat::dispatch_chat`]；
-/// 这是确定性直派的旧路径（iOS 仍走这里；生产聊天由前台模型调 `task_send`）。
+/// 派发体与 `chat.send` 共用 [`crate::runtime::chat::dispatch_chat`]；
+/// 这是确定性直派的旧路径（iOS 仍走这里）：不带通知通道（None），产出只进
+/// 任务表，不镜像进桌面会话。
 async fn task_chat(
     _auth: Authed,
     State(st): State<Arc<ApiState>>,
@@ -1465,6 +1466,7 @@ async fn task_chat(
             edit_seq: None,
         },
         st.offline,
+        None,
     )
     .await
     .map_err(internal)?;
@@ -1474,9 +1476,10 @@ async fn task_chat(
     })
 }
 
-/// `chat.send`：聊天入口（ADR-0040）。前台 Chat Agent 直接回答；生产路径不
-/// 自动派发后台任务（派发由模型调 `task_send` 决定），离线 faux 保留确定性
-/// 直派。响应里带前台**当场**的回复（可能为空，稍后经 `chat.messages` 到达）。
+/// `chat.send`：聊天入口（双 Agent，ADR-0033）。用户消息双写：归类派发后台
+/// 任务（忙则排队）+ 前台 Chat Agent 当场先回一句；后台每轮产出经通知泵
+/// 汇报给前台（`{{report}}` 原文展开 / 转述 / 静默）。响应带前台**当场**的
+/// 回复（可能为空，稍后经 `chat.messages` 到达）与本条派发到的任务。
 /// 等待上限在 runtime 侧（8s，壳 IPC 超时 10s）。
 async fn chat_send_handler(
     _auth: Authed,
@@ -1504,8 +1507,10 @@ async fn chat_send_handler(
             .iter()
             .map(crate::api::ChatMessageView::from)
             .collect(),
-        task: out.task.as_ref().map(TaskView::from),
+        task: Some(TaskView::from(&out.task)),
         continued: out.continued,
+        // 本轮 user 行 seq：壳据此把本地用户消息与 feed 行对齐（编辑重发锚点）。
+        user_seq: Some(out.user_seq),
     })
 }
 
@@ -2525,7 +2530,10 @@ async fn task_continue(
         return Err(err_json(StatusCode::NOT_FOUND, "not_found", "任务不存在"));
     }
     tokio::spawn(async move {
-        if let Err(e) = rt_spawn.continue_task(&task_id, &message, offline).await {
+        if let Err(e) = rt_spawn
+            .continue_task(&task_id, &message, offline, None)
+            .await
+        {
             tracing::warn!(target: "pally::api", task = %task_id, "任务续跑失败：{e}");
         }
     });
@@ -5932,6 +5940,8 @@ export interface ChatSend {
 /** 对话 feed 的一行（seq 单调递增，客户端按游标增量拉取并去重） */
 export interface ChatMessageView {
   seq: number
+  /** 与稳定持久 row 主键 `seq` 同值的字符串别名；供 stream.sourceMessageId 关联。 */
+  source_message_id: string
   bot_id: string
   text: string
   task_id?: string | null

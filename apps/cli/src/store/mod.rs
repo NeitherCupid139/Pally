@@ -4298,6 +4298,9 @@ impl Store {
     }
 
     /// 某 bot 在某 seq 之后（不含）的 assistant 行——壳的增量拉取。
+    /// `after ≤ 0`（快照拉取，桌面桥的 `?limit=50`）回**最近** limit 条（先倒序
+    /// 取窗口再正序输出）：会话超过 limit 后正序截断会让壳永远看不到新回复
+    /// （API_SPEC「最近 50 条」的本意）。`after > 0` 的增量分页语义不变。
     pub fn chat_assistant_since(
         &self,
         bot_id: Option<&str>,
@@ -4305,12 +4308,19 @@ impl Store {
         limit: usize,
     ) -> Result<Vec<ChatMessage>> {
         self.with(|conn| {
-            let mut stmt = conn.prepare(
-                "SELECT seq, bot_id, role, text, task_id, created_at
+            let inner = "SELECT seq, bot_id, role, text, task_id, created_at
                  FROM chat_messages
-                 WHERE role = 'assistant' AND seq > ?1 AND (?2 IS NULL OR bot_id = ?2)
-                 ORDER BY seq ASC LIMIT ?3",
-            )?;
+                 WHERE role = 'assistant' AND seq > ?1 AND (?2 IS NULL OR bot_id = ?2)";
+            let sql = if after > 0 {
+                format!("{inner} ORDER BY seq ASC LIMIT ?3")
+            } else {
+                format!(
+                    "SELECT seq, bot_id, role, text, task_id, created_at
+                     FROM ({inner} ORDER BY seq DESC LIMIT ?3)
+                     ORDER BY seq ASC"
+                )
+            };
+            let mut stmt = conn.prepare(&sql)?;
             let rows = stmt
                 .query_map(rusqlite::params![after, bot_id, limit as i64], chat_row)?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -4344,6 +4354,40 @@ impl Store {
                 .collect::<std::result::Result<Vec<_>, _>>()?;
             rows.reverse();
             Ok(rows)
+        })
+    }
+
+    /// 某任务的 `task_events` 行数（Tick 进度检查用它判断「有没有新动静」）。
+    pub fn event_count(&self, task_id: &str) -> Result<i64> {
+        self.with(|conn| {
+            let v: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM task_events WHERE task_id = ?1",
+                params![task_id],
+                |r| r.get(0),
+            )?;
+            Ok(v)
+        })
+    }
+
+    /// 某 bot 最新一条**未转达**的后台汇报 event 行（`{{report}}` 展开目标）。
+    /// 「未转达」= 它之后还没有任何 assistant 行（assistant 行一落库，
+    /// 汇报就算经前台转达过了）。
+    pub fn chat_event_undelivered(&self, bot_id: &str) -> Result<Option<ChatMessage>> {
+        self.with(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT seq, bot_id, role, text, task_id, created_at
+                 FROM chat_messages
+                 WHERE bot_id = ?1 AND role = 'event'
+                   AND NOT EXISTS (
+                       SELECT 1 FROM chat_messages a
+                       WHERE a.bot_id = ?1 AND a.role = 'assistant' AND a.seq > chat_messages.seq
+                   )
+                 ORDER BY seq DESC LIMIT 1",
+            )?;
+            let mut rows = stmt
+                .query_map(params![bot_id], chat_row)?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+            Ok(rows.pop())
         })
     }
 
@@ -5447,6 +5491,97 @@ mod gap_tests {
         assert_eq!(store.bump_step_seq(&task.id).expect("b2"), 2);
         let after = store.get_task(&task.id).expect("get").expect("exists");
         assert_eq!(after.step_seq, 2, "步号持久化");
+    }
+}
+
+#[cfg(test)]
+mod chat_feed_tests {
+    use super::*;
+
+    // 对话 feed 拉取口径：快照（after ≤ 0）回**最近** limit 条且升序输出，
+    // 增量（after > 0）只给之后的行——桌面桥的 `?limit=50` 靠前者，
+    // 正序截断会让会话超过 limit 后壳永远看不到新回复（P1.40）。
+    fn seed_assistant_rows(store: &Store, bot: &str, n: usize) -> Vec<i64> {
+        (1..=n)
+            .map(|i| {
+                store
+                    .insert_chat_message(
+                        bot,
+                        "assistant",
+                        &format!("回复 {i}"),
+                        None,
+                        i as i64 * 1000,
+                    )
+                    .expect("insert")
+            })
+            .collect()
+    }
+
+    #[test]
+    fn snapshot_returns_latest_window_in_ascending_order() {
+        let store = Store::in_memory().expect("store");
+        let seqs = seed_assistant_rows(&store, "bot-a", 8);
+
+        // after=0 + limit=3：必须是**最新** 3 条（seq 6,7,8），且升序输出。
+        let rows = store
+            .chat_assistant_since(Some("bot-a"), 0, 3)
+            .expect("rows");
+        let got: Vec<i64> = rows.iter().map(|r| r.seq).collect();
+        assert_eq!(
+            got,
+            vec![seqs[5], seqs[6], seqs[7]],
+            "快照取最新窗口并正序输出"
+        );
+        assert_eq!(rows[0].text, "回复 6");
+        assert_eq!(rows[2].text, "回复 8");
+
+        // 无 after 传 None 同口径（API 的快照拉取形态）。
+        let rows = store.chat_assistant_since(None, 0, 2).expect("rows");
+        let got: Vec<i64> = rows.iter().map(|r| r.seq).collect();
+        assert_eq!(got, vec![seqs[6], seqs[7]]);
+    }
+
+    #[test]
+    fn incremental_after_returns_rows_strictly_after_cursor() {
+        let store = Store::in_memory().expect("store");
+        let seqs = seed_assistant_rows(&store, "bot-a", 5);
+
+        // 增量语义：after = 第 3 条 → 只回第 4、5 条（正序），不回头。
+        let rows = store
+            .chat_assistant_since(Some("bot-a"), seqs[2], 50)
+            .expect("rows");
+        let got: Vec<i64> = rows.iter().map(|r| r.seq).collect();
+        assert_eq!(got, vec![seqs[3], seqs[4]]);
+
+        // limit 不改变增量起点，只截长度。
+        let rows = store
+            .chat_assistant_since(Some("bot-a"), seqs[0], 2)
+            .expect("rows");
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].seq, seqs[1]);
+    }
+
+    #[test]
+    fn snapshot_and_incremental_are_scoped_per_bot() {
+        let store = Store::in_memory().expect("store");
+        let a = seed_assistant_rows(&store, "bot-a", 4);
+        let b = seed_assistant_rows(&store, "bot-b", 2);
+
+        // 快照按 bot 过滤：bot-b 只有自己的 2 条，不混入 bot-a 的 4 条。
+        let rows = store
+            .chat_assistant_since(Some("bot-b"), 0, 10)
+            .expect("rows");
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|r| r.bot_id == "bot-b"));
+        assert_eq!(rows.last().expect("last").seq, b[1]);
+
+        // 增量游标是全局 seq：从 bot-a 第 2 行之后拉 bot-a，bot-b 的两行
+        // （seq 更大）必须被 bot 过滤掉，不混入。
+        let rows = store
+            .chat_assistant_since(Some("bot-a"), a[1], 10)
+            .expect("rows");
+        let got: Vec<i64> = rows.iter().map(|r| r.seq).collect();
+        assert_eq!(got, vec![a[2], a[3]], "增量按全局 seq 游标走且按 bot 过滤");
     }
 }
 

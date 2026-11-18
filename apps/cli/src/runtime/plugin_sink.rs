@@ -98,7 +98,7 @@ impl ActionSink for PluginActionSink {
         let rt2 = Arc::clone(&rt);
         let tid = task.id.clone();
         tokio::spawn(async move {
-            if let Err(e) = rt2.run_task(&tid, offline, observer).await {
+            if let Err(e) = rt2.run_task(&tid, offline, observer, None).await {
                 tracing::warn!(target: "pally::plugin", task = %tid, "委派子任务执行失败：{e}");
             }
         });

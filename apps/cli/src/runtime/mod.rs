@@ -85,6 +85,9 @@ pub struct Runtime {
     offline: std::sync::atomic::AtomicBool,
     /// 双 Agent 前台（ADR-0033）：对话 feed、Queue 队列、steering 通道、回合串行化。
     pub chat: Arc<chat::ChatHub>,
+    /// 双 Agent 标记：由对话派发（chat_send）的任务会把每轮产出汇报给前台。
+    /// CLI 直建任务不在此表里（不进对话 feed）。
+    dual_tasks: std::sync::Mutex<std::collections::HashSet<String>>,
     /// 实例密钥：签发/校验连接票据（P0.12）。与 ipc.token 互相独立。
     instance_key: Vec<u8>,
     /// 本次运行时的主 token（owner / 本机路径）。`serve` 把它写进 ipc.json。
@@ -200,6 +203,7 @@ impl Runtime {
 
         // 双 Agent 前台枢纽（ADR-0033）：与 signals 共享同一份 Arc。
         let chat = Arc::new(chat::ChatHub::new(&store, &sessions, &signals));
+        let dual_tasks = std::sync::Mutex::new(std::collections::HashSet::new());
         let runtime = Self {
             // 先取 data_dir 再移动 config（字段求值按书写顺序）。
             instance_key: crate::device::load_or_create_instance_key(&config.data_dir)?,
@@ -220,6 +224,7 @@ impl Runtime {
             location,
             signals,
             chat,
+            dual_tasks,
             instance_token: uuid::Uuid::now_v7().to_string(),
             model_override: std::sync::Mutex::new(None),
             current_agent_context: std::sync::Mutex::new(None),
@@ -376,6 +381,21 @@ impl Runtime {
             }
             _ => {}
         }
+    }
+
+    /// 登记一个「双 Agent 模式」任务（经 `chat.send` 派发）。
+    pub fn mark_dual(&self, task_id: &str) {
+        if let Ok(mut m) = self.dual_tasks.lock() {
+            m.insert(task_id.to_string());
+        }
+    }
+
+    /// 该任务是否走双 Agent 模式（产出按「汇报」路由给前台）。
+    pub fn is_dual(&self, task_id: &str) -> bool {
+        self.dual_tasks
+            .lock()
+            .map(|m| m.contains(task_id))
+            .unwrap_or(false)
     }
 
     /// 给 serve 入口用的 observer：把 LoopEvent 落进 task_events（见
@@ -1018,13 +1038,16 @@ impl Runtime {
     /// 跑一个任务到终态（或停在审批闸门）。
     ///
     /// `offline = true` 时使用 faux provider（无需 Key）。
-    /// 终态产出经 `chat::record_bot_event` 懒投递进对话 feed（ADR-0040），
-    /// 不再走按轮汇报通道。
+    /// `round_tx` 非空 = 双 Agent 模式（ADR-0033）：dual 任务每轮产出经
+    /// [`chat::ChatNotice::Round`] 汇报给前台（通知泵落 event 行 + 触发汇报
+    /// 回合）；终态由 `dispatch_chat` 的包装经 Terminal 通知汇报。None =
+    /// 旧直派路径（iOS task.chat / CLI 直建），产出只进任务表。
     pub async fn run_task(
         &self,
         task_id: &str,
         offline: bool,
         observer: Arc<dyn Fn(LoopEvent) + Send + Sync>,
+        round_tx: Option<Arc<chat::ChatTx>>,
     ) -> Result<Task> {
         let mut task = self
             .store
@@ -1063,7 +1086,6 @@ impl Runtime {
             );
             let msg = format!("{} 拒绝（{}）：{}", d.plugin, d.code, d.reason);
             let _ = self.store.set_error(task_id, Some(&msg));
-            chat::record_bot_event(&self.store, task_id, "后台拒绝", &msg);
             if !task.state.is_terminal() {
                 let _ = self.store.transition(task_id, TaskState::Failed);
             }
@@ -1123,12 +1145,6 @@ impl Runtime {
         let before_loop_fail = |rt: &Runtime, task_id: &str, e: crate::error::Error| {
             let msg = e.to_string();
             let _ = rt.store.set_error(task_id, Some(&msg));
-            chat::record_bot_event(
-                &rt.store,
-                task_id,
-                "后台失败",
-                &crate::util::truncate(&msg, 200),
-            );
             let _ = rt.store.transition(task_id, TaskState::Failed);
             let _ = rt.store.set_run_state(
                 &run_id_for_fail,
@@ -1246,8 +1262,13 @@ impl Runtime {
 
         // 墙钟上限：到时丢弃 run future（连带中止 agent 与在跑的工具），
         // 任务转 `timed_out`。配置为 0 = 不限时。
-        let system_prompt =
+        let mut system_prompt =
             self.system_prompt_for(&task.title, &task.prompt, task.project_id.as_deref());
+        // 双 Agent（ADR-0033）：dual 任务的回复是「给前台对话助理的汇报」，
+        // 追加汇报口径段（`[无需汇报]` 哨兵由通知泵过滤）。
+        if self.is_dual(task_id) {
+            system_prompt.push_str(chat::REPORT_ADDENDUM);
+        }
         let run = crate::engine::run(RunConfig {
             model: spec,
             model_id: resolved.model.clone(),
@@ -1277,7 +1298,7 @@ impl Runtime {
                     let _ = self
                         .store
                         .append_event(task_id, EventKind::Note { text: note.clone() });
-                    chat::record_bot_event(&self.store, task_id, "后台超时", &note);
+                    let _ = self.store.set_error(task_id, Some(&note));
                     let _ = self.store.set_run_waiting_user(&run_id, "");
                     let task = self.store.transition(task_id, TaskState::TimedOut)?;
                     return Ok(task);
@@ -1318,9 +1339,15 @@ impl Runtime {
                 let assistant_reply = fill_card_fences(&assistant_reply, &self.connectors).await;
                 if !assistant_reply.is_empty() {
                     let _ = self.store.set_result(task_id, Some(&assistant_reply));
-                    // 终态产出懒投递进对话 feed（ADR-0040）：不触发前台回合，
-                    // 用户下次开口时经 build_history 自然带上。
-                    chat::record_bot_event(&self.store, task_id, "后台完成", &assistant_reply);
+                    // 双 Agent（ADR-0033）：每轮产出经通知通道汇报给前台——通知泵
+                    // 落 event 行并触发汇报回合，前台决定转达方式（{{report}} 原文
+                    // 展开 / 自己的话转述 / 静默）。
+                    if let Some(tx) = &round_tx {
+                        let _ = tx.send(chat::ChatNotice::Round {
+                            task_id: task_id.to_string(),
+                            body: assistant_reply.clone(),
+                        });
+                    }
                     // 正文默认不进日志；`log_body` 显式开启才落 debug（NFR-PRIV-1）。
                     if self.config.log_body {
                         tracing::debug!(target: "pally::runtime", task_id, "assistant 回复：{assistant_reply}");
@@ -1341,7 +1368,9 @@ impl Runtime {
                 )?;
                 if !queued.is_empty() {
                     let message = queued.join("\n\n");
-                    return self.continue_task(task_id, &message, offline).await;
+                    return self
+                        .continue_task(task_id, &message, offline, round_tx.clone())
+                        .await;
                 }
                 let task = self.store.transition(task_id, TaskState::Succeeded)?;
                 Ok(task)
@@ -1352,7 +1381,7 @@ impl Runtime {
                     let _ = self
                         .store
                         .append_event(task_id, EventKind::Note { text: note.clone() });
-                    chat::record_bot_event(&self.store, task_id, "后台中止", &note);
+                    let _ = self.store.set_error(task_id, Some(&note));
                     let _ = self.store.set_run_state(
                         &run_id,
                         crate::runtime::run::RunState::Failed,
@@ -1366,7 +1395,8 @@ impl Runtime {
                         crate::runtime::run::RunState::Cancelled,
                         None,
                     );
-                    // 用户取消：cancel_task 已转 cancelled 并落对话 event 行，这里确认终态。
+                    // 用户取消：终态 event 行与汇报回合由 dispatch 包装的
+                    // Terminal 通知统一落，这里确认终态。
                     match self.store.get_task(task_id)? {
                         Some(t) => Ok(t),
                         None => Err(Error::store(format!("任务不存在：{task_id}"))),
@@ -1374,12 +1404,6 @@ impl Runtime {
                 } else {
                     if self.store.has_uncertain_steps(&run_id)? {
                         self.store.set_error(task_id, Some("操作结果待核对"))?;
-                        chat::record_bot_event(
-                            &self.store,
-                            task_id,
-                            "后台中断",
-                            "部分操作结果待核对，需要人工恢复（resume）后继续",
-                        );
                         let task = self.store.transition(task_id, TaskState::Interrupted)?;
                         return Ok(task);
                     }
@@ -1394,7 +1418,6 @@ impl Runtime {
                     let _ = self
                         .store
                         .append_event(task_id, EventKind::Note { text: note.clone() });
-                    chat::record_bot_event(&self.store, task_id, "后台失败", &note);
                     let _ = self.store.set_run_state(
                         &run_id,
                         crate::runtime::run::RunState::Failed,
@@ -1687,17 +1710,27 @@ impl Runtime {
             .store
             .get_task(task_id)?
             .ok_or_else(|| Error::store(format!("任务不存在：{task_id}")))?;
-        // 对话派发（`bot:` 前缀）的任务跟随该 bot 的离线标记；CLI 任务不走 faux。
-        let offline = bot_id_from_title(&task.title)
-            .as_deref()
-            .map(|bot| self.chat.chat_offline(bot))
-            .unwrap_or(false);
+        let bot = bot_id_from_title(&task.title);
+        // 双 Agent 标记只在 `chat_send` 的内存集合里；serve 重启后审批仍可能
+        // 由 UI 批准，`bot:` 标题是持久绑定，据此补回汇报通道。
+        let dual = self.is_dual(task_id) || bot.is_some();
+        if dual && !self.is_dual(task_id) {
+            self.mark_dual(task_id);
+        }
+        let bot = bot.unwrap_or_else(|| "default".to_string());
+        let round_tx = if dual {
+            Some(chat::notice_channel(self, &bot))
+        } else {
+            None
+        };
+        let offline = dual && self.chat.chat_offline(&bot);
         let preview = crate::util::truncate(output.trim(), 6000);
         let message = format!(
             "审批已通过：被审批闸门挡住的操作已执行完成。\n工具：{tool}\n执行结果：\n{preview}\n\n\
              请基于这个结果继续完成原任务。已经完成的步骤不要重复；如果任务已经完成，直接给出最终结果。"
         );
-        self.continue_task(task_id, &message, offline).await
+        self.continue_task(task_id, &message, offline, round_tx)
+            .await
     }
 
     /// 审批授予一条龙（终端用）：同步授权 + 恢复任务，再执行待决请求。
@@ -1723,12 +1756,6 @@ impl Runtime {
         if let Ok(Some(task)) = self.store.get_task(&ap.task_id) {
             if task.state == TaskState::WaitingApproval {
                 let _ = self.store.transition(&ap.task_id, TaskState::Rejected);
-                chat::record_bot_event(
-                    &self.store,
-                    &ap.task_id,
-                    "后台拒绝",
-                    "待批准的操作被用户拒绝，任务终止",
-                );
             }
         }
         Ok(ap)
@@ -1766,9 +1793,7 @@ impl Runtime {
 
     /// 放弃一个 `interrupted` 任务。
     pub fn abandon(&self, task_id: &str) -> Result<Task> {
-        let task = self.store.transition(task_id, TaskState::Cancelled)?;
-        chat::record_bot_event(&self.store, task_id, "后台取消", "任务被放弃");
-        Ok(task)
+        self.store.transition(task_id, TaskState::Cancelled)
     }
 
     /// 取消一个进行中或排队中的任务：状态转 `cancelled`，并**真正中止**
@@ -2010,13 +2035,21 @@ impl Runtime {
         }
     }
 
-    /// 把一条新消息并入已有任务续跑（`task.continue` / `task_send` 共用）。
+    /// 把一条新消息并入已有任务续跑（`task.continue` / 双 Agent 排队消费共用）。
     ///
     /// 状态约束：只有 `queued / running` 可续；`waiting_approval` 必须先审批、
     /// `interrupted` 需人工处理，终态 / 不存在一律拒绝。同一 session 续写，
     /// transcript（历史 + 新消息）作为初始对话喂给 agent。任务在跑时消息
     /// 排队，由当前轮次结束后串行消化。
-    pub async fn continue_task(&self, task_id: &str, message: &str, offline: bool) -> Result<Task> {
+    /// `round_tx` 非空 = 双 Agent 模式（ADR-0033）：dual 任务的每轮产出经
+    /// [`chat::ChatNotice::Round`] 汇报给前台；busy 时消息原样入 Queue。
+    pub async fn continue_task(
+        &self,
+        task_id: &str,
+        message: &str,
+        offline: bool,
+        round_tx: Option<Arc<chat::ChatTx>>,
+    ) -> Result<Task> {
         let task = self
             .store
             .get_task(task_id)?
@@ -2139,12 +2172,6 @@ impl Runtime {
         let before_loop_fail = |rt: &Runtime, task_id: &str, e: crate::error::Error| {
             let msg = e.to_string();
             let _ = rt.store.set_error(task_id, Some(&msg));
-            chat::record_bot_event(
-                &rt.store,
-                task_id,
-                "后台失败",
-                &crate::util::truncate(&msg, 200),
-            );
             let _ = rt.store.transition(task_id, TaskState::Failed);
             let _ = rt.store.set_run_state(
                 &run_id_for_fail,
@@ -2197,8 +2224,12 @@ impl Runtime {
         };
 
         // 提示词与 run_task 同源（任务标题 / 项目归属决定 Soul 与工具集）。
-        let system_prompt =
+        let mut system_prompt =
             self.system_prompt_for(&task.title, message, task.project_id.as_deref());
+        // 双 Agent（ADR-0033）：dual 任务的回复是「给前台对话助理的汇报」。
+        if self.is_dual(task_id) {
+            system_prompt.push_str(chat::REPORT_ADDENDUM);
+        }
 
         let run = crate::engine::run_continue(crate::engine::ContinueConfig {
             model: spec,
@@ -2231,7 +2262,7 @@ impl Runtime {
                             text: note.to_string(),
                         },
                     );
-                    chat::record_bot_event(&self.store, task_id, "后台超时", note);
+                    let _ = self.store.set_error(task_id, Some(note));
                     let _ = self.store.set_run_waiting_user(&run_id, "");
                     return self.store.transition(task_id, TaskState::TimedOut);
                 }
@@ -2245,7 +2276,7 @@ impl Runtime {
             let _ = self
                 .store
                 .append_event(task_id, EventKind::Note { text: note.clone() });
-            chat::record_bot_event(&self.store, task_id, "后台中止", &note);
+            let _ = self.store.set_error(task_id, Some(&note));
             let _ = self
                 .store
                 .set_run_state(&run_id, crate::runtime::run::RunState::Failed, None);
@@ -2273,8 +2304,13 @@ impl Runtime {
                 // 同首轮：续跑结果里的卡片请求围栏也本机补全（ADR-0021 / ADR-0022）。
                 let reply = fill_card_fences(&reply, &self.connectors).await;
                 if !reply.is_empty() {
-                    // 终态产出懒投递进对话 feed（ADR-0040，同 run_task）。
-                    chat::record_bot_event(&self.store, task_id, "后台完成", &reply);
+                    // 双 Agent（ADR-0033，同 run_task）：每轮产出汇报给前台。
+                    if let Some(tx) = &round_tx {
+                        let _ = tx.send(chat::ChatNotice::Round {
+                            task_id: task_id.to_string(),
+                            body: reply.clone(),
+                        });
+                    }
                     // 续跑结果**追加**进 result（保留首轮回复）。
                     let merged = match self.store.get_task(task_id)?.and_then(|t| t.result) {
                         Some(prev) => format!("{prev}\n\n{reply}"),
@@ -2290,20 +2326,19 @@ impl Runtime {
                     None,
                 )?;
                 if !queued.is_empty() {
-                    return Box::pin(self.continue_task(task_id, &queued.join("\n\n"), offline))
-                        .await;
+                    return Box::pin(self.continue_task(
+                        task_id,
+                        &queued.join("\n\n"),
+                        offline,
+                        round_tx.clone(),
+                    ))
+                    .await;
                 }
                 self.store.transition(task_id, TaskState::Succeeded)
             }
             Err(e) => {
                 if self.store.has_uncertain_steps(&run_id)? {
                     self.store.set_error(task_id, Some("操作结果待核对"))?;
-                    chat::record_bot_event(
-                        &self.store,
-                        task_id,
-                        "后台中断",
-                        "部分操作结果待核对，需要人工恢复（resume）后继续",
-                    );
                     let task = self.store.transition(task_id, TaskState::Interrupted)?;
                     return Ok(task);
                 }
@@ -2315,12 +2350,6 @@ impl Runtime {
                     Some(&msg),
                 );
                 let _ = self.store.transition(task_id, TaskState::Failed);
-                chat::record_bot_event(
-                    &self.store,
-                    task_id,
-                    "后台失败",
-                    &crate::util::truncate(&msg, 200),
-                );
                 // 后台反思：失败才有教训，成功不写。
                 self.spawn_reflection(task_id, &msg);
                 Err(e)
@@ -2852,6 +2881,22 @@ Soul（一句话一条），并顺口说一声「已记进我的 Soul」。新�
 - 订阅账单：{"title":"我的订阅","items":[{"name":"Netflix","amount":68,"cycle":"month"}],"note":"……"}
   （订阅名 / 每次扣费金额 / 周期（week / month / quarter / year）来自用户原话，
   1–8 项；**不要写年支出、月均、「最贵的是哪项」**——由界面按周期折算，写了会被整卡拒绝）。
+- 颜色对比度：{"fg":"#767676","bg":"#FFFFFF","title":"正文配色","note":"……"}
+  （前景 / 背景两个十六进制色值（#RGB 或 #RRGGBB）来自用户原话；**不要写对比度、
+  「过不过 AA」**——对比度与各档判定由界面按 WCAG 相对亮度算，写了会被整卡拒绝）。
+- 1RM：{"weightKg":80,"reps":5,"title":"卧推","note":"……"}
+  （举起的重量（kg，1–500）与完成的次数（1–15）来自用户原话；**不要写「极限多少公斤」**——
+  1RM 与百分比训练表由界面按 Brzycki 公式算，写了会被整卡拒绝）。
+- 宏量分配：{"kcal":2200,"weightKg":70,"goal":"cut","title":"减脂期","note":"……"}
+  （每日热量（kcal）/ 体重（kg）/ 目标（cut 减脂 / maintain 维持 / bulk 增肌，可省缺省维持）
+  来自用户原话；**不要写蛋白 / 脂肪 / 碳水的克数**——由界面按蛋白 g/kg + 脂肪 25% 算，
+  写了会被整卡拒绝）。
+- 子网：{"ip":"192.168.1.10","prefix":24,"title":"办公室","note":"……"}
+  （IPv4 地址与掩码位数（0–32）来自用户原话；**不要写网络号、广播地址、可用主机数**——
+  由界面按位运算算，写了会被整卡拒绝）。
+- 回本：{"invest":120000,"monthlyProfit":3500,"title":"开个小店","note":"……"}
+  （一次性投入与每月净收益（元）来自用户原话；**不要写「多久回本」「回报率多少」**——
+  回本月份与各年回报率由界面按线性口径算，写了会被整卡拒绝）。
 
 邮件卡只写查询参数：`since` / `until` 可选（YYYY-MM-DD，按收件日期；查某一天就写同一天），
 `limit` 1–30（缺省 5），`unread_only` **每次都要显式写**：用户没有限定未读就写 `false`
@@ -2861,7 +2906,7 @@ CLI 会用 `mail_list` 同一个连接器取真实数据，`preview` 只显示�
 要展示正文先用 `mail_read` 读，正文写进回答文字（列表卡只负责列表）；
 没有已连接邮箱或取不到就如实说，不要编造邮件，也不要出空卡。
 
-围栏标记依次是 `map` / `stock` / `calendar` / `event` / `boarding` / `receipt` / `mail` / `heart` / `focus` / `parcel` / `cart` / `todo` / `countdown` / `translate` / `recipe` / `music` / `fx` / `word` / `compare` / `trip` / `palette` / `timeline` / `habit` / `snippet` / `meeting` / `split` / `chart` / `expense` / `goal` / `convert` / `links` / `loan` / `bmi` / `shortcut` / `gitdiff` / `decision` / `worldclock` / `password` / `cron` / `quote` / `month` / `budget` / `pick` / `quiz` / `workout` / `scorecard` / `qrcode` / `savings` / `regex` / `textstats` / `sleep` / `sun` / `tdee` / `element` / `epoch` / `aqi` / `base64` / `unitprice` / `burn` / `pace` / `datediff` / `fuel` / `percent` / `radix` / `caffeine` / `age` / `salary` / `water` / `download` / `grade` / `ratio` / `calc` / `discount` / `playback` / `eta` / `distance` / `numcn` / `installment` / `pregnancy` / `idcard` / `weeknum` / `tip` / `vat` / `target` / `steps` / `inflate` / `hourly` / `overtime` / `paint` / `deficit` / `power` / `parking` / `tile` / `bodyfat` / `subscription` / `mermaid`。
+围栏标记依次是 `weather` / `map` / `stock` / `event` / `calendar` / `boarding` / `receipt` / `mail` / `heart` / `focus` / `parcel` / `cart` / `todo` / `countdown` / `translate` / `recipe` / `music` / `fx` / `word` / `compare` / `trip` / `palette` / `timeline` / `habit` / `snippet` / `meeting` / `split` / `chart` / `expense` / `goal` / `convert` / `links` / `loan` / `bmi` / `shortcut` / `gitdiff` / `decision` / `worldclock` / `password` / `cron` / `quote` / `month` / `budget` / `pick` / `quiz` / `workout` / `scorecard` / `qrcode` / `savings` / `regex` / `textstats` / `sleep` / `sun` / `tdee` / `element` / `epoch` / `aqi` / `base64` / `unitprice` / `burn` / `pace` / `datediff` / `fuel` / `percent` / `radix` / `caffeine` / `age` / `salary` / `water` / `download` / `grade` / `ratio` / `calc` / `discount` / `playback` / `eta` / `distance` / `numcn` / `installment` / `pregnancy` / `idcard` / `weeknum` / `tip` / `vat` / `target` / `steps` / `inflate` / `hourly` / `overtime` / `paint` / `deficit` / `power` / `parking` / `tile` / `bodyfat` / `subscription` / `contrast` / `onerepmax` / `macros` / `subnet` / `roi` / `mermaid`。
 不要把上述 JSON 在正文里重复一遍，也不要输出其它界面程序。
 
 ## 图表
@@ -3322,7 +3367,7 @@ mod task_continuation_tests {
             .await
             .expect("seed");
         let done = rt
-            .continue_task(&task.id, "第二问", true)
+            .continue_task(&task.id, "第二问", true, None)
             .await
             .expect("continue");
         assert_eq!(done.id, task.id, "续跑必须复用同一任务行");
@@ -3405,7 +3450,10 @@ mod task_continuation_tests {
             .expect("task");
         rt.queue_message(&task.id, "第二问");
         let observer: Arc<dyn Fn(LoopEvent) + Send + Sync> = Arc::new(|_| {});
-        let done = rt.run_task(&task.id, true, observer).await.expect("run");
+        let done = rt
+            .run_task(&task.id, true, observer, None)
+            .await
+            .expect("run");
         assert_eq!(done.id, task.id, "后续消息不得另建任务");
         assert_eq!(done.state, TaskState::Succeeded);
         let session = rt.sessions.open_or_create(&task.id).await.expect("session");

@@ -23,15 +23,7 @@ import {
   connectorError,
   bridgeStatus,
   chatFeed,
-  chatStreamFrames,
-  chatStreamStarted,
-  chatStreamStartFailed,
-  acknowledgeChatStreamFrame,
-  acknowledgeChatStreamStarted,
-  acknowledgeChatStreamStartFailed,
-  startChatStream,
-  createBridgeRequestId,
-  sendA2UIRendererEvent,
+  chatSendReceipt,
   liveConnectors,
   liveApprovals,
   liveAsks,
@@ -68,12 +60,10 @@ import { clock, previousUserPrompt, quotePrefix, uid, useIsDesktop } from "./src
 import { planCardReply } from "./src/card-directive"
 import { cardToText, weatherToText } from "./src/card-text"
 import { parseStickerReply } from "./src/sticker-directive"
-import type { ChatStreamFrame, ChatStreamReceipt } from "./src/a2ui/protocol"
-import { a2uiStore, a2uiSessions, reportA2UIProtocolError, surfacesForMessage } from "./src/a2ui/store"
-import { streamFrameMatchesReceipt, upsertStableAssistantMessage } from "./src/a2ui/chat-row"
-import { executeRendererFunction, type CatalogRuntime } from "./src/a2ui/catalog"
-import { makeA2UIRendererTransport } from "./src/a2ui/transport"
-import { validateA2UIEnvelope, isRecord } from "./src/a2ui/protocol"
+import { isRecord } from "./src/a2ui/protocol"
+import { a2uiStore, surfacesForMessage } from "./src/a2ui/store"
+import { upsertStableAssistantMessage } from "./src/a2ui/chat-row"
+import { selectChatRowsToApply } from "./src/chat-feed"
 import { taskResumeRouteCompatible } from "./src/task-inbox"
 import { CANVAS_BG, fontScale, fontScaleFactor } from "./src/theme"
 
@@ -176,29 +166,6 @@ function legacySticker(raw: Message): Message {
   return next
 }
 
-function dispatchRendererFunction(frame: ChatStreamFrame): void {
-  const envelope = validateA2UIEnvelope(frame.envelope)
-  if (!("callRendererFunction" in envelope)) return
-  const call = envelope.callRendererFunction
-  const session = a2uiSessions().find((item) => item.botId === frame.botId && item.taskId === frame.taskId && item.sessionId === frame.sessionId)
-  const surface = typeof call.surfaceId === "string" ? session?.surfaces[call.surfaceId] : undefined
-  const runtimeSurface = surface ?? { surfaceId: "", taskId: frame.taskId, sessionId: frame.sessionId, sourceMessageId: frame.sourceMessageId, streamId: frame.streamId, catalogId: "", components: {}, dataModel: {}, sendDataModel: false, createdAtSeq: frame.seq }
-  const runtime: CatalogRuntime = {
-    surfaceId: runtimeSurface.surfaceId, taskId: frame.taskId, sessionId: frame.sessionId,
-    sourceMessageId: frame.sourceMessageId, streamId: frame.streamId,
-    dataModel: () => runtimeSurface.dataModel,
-    onValueChange: () => {}, onAction: () => {}, onOpenExternal: () => {},
-    localValues: () => ({}), setLocalValue: () => {}, tabs: () => ({}), setTab: () => {}, dialogs: () => ({}), setDialog: () => {},
-  }
-  const event = executeRendererFunction(call, runtime)
-  sendA2UIRendererEvent(makeA2UIRendererTransport({
-    botId: frame.botId, taskId: frame.taskId, sessionId: frame.sessionId,
-    sourceMessageId: frame.sourceMessageId, streamId: frame.streamId, eventId: uid("a2ui"),
-  }, event, surface ?? fallbackNoDataModel(frame)))
-}
-function fallbackNoDataModel(frame: ChatStreamFrame) {
-  return { surfaceId: "", dataModel: {}, sendDataModel: false }
-}
 
 export function App(): JSX.Element {
   // NSH 0.5 移除了 Window.setTitleBar：主窗口属性统一走 currentWindow().set。
@@ -402,17 +369,32 @@ export function App(): JSX.Element {
       .catch(() => refreshGroups())
   }
 
-  const push = (id: string, msg: Message) => {
+  const push = (id: string, msg: Message, silent = false) => {
     // 新行的入场动画走气泡自己的原生 enterMotion（Messages.tsx）；这里不再配
     // 全局 LayoutAnimation——它会补间整个窗口的布局（消息越长补的行越多），
     // 且把补间窗口内的其他布局变化（composer 高度）卷进同一个 spring，
-    // 是长会话掉帧的主要来源（COMPAT C-60）。
+    // 是长会话掉帧的主要来源（COMPAT C-60）。silent 用于启动补放历史：
+    // 只补消息，不刷未读 / 时间（那些副作用只属于新到的回复）。
     update(id, (b) => ({
       ...b,
       messages: [...b.messages, msg.sentAt ? msg : { ...msg, sentAt: Date.now() }],
-      time: clock(),
-      unread: b.unread || id !== activeId(),
+      ...(silent ? {} : { time: clock(), unread: b.unread || id !== activeId() }),
     }))
+  }
+
+  // 卡片消息的 feed 入口：副作用与 push 相同，但带 sentAt 时按时间戳插位而
+  // 不是尾部追加——补放旧行时卡片要落回正文行的时间位置（同
+  // upsertStableAssistantMessage 的 insertSentAt 口径），尾部追加会排错日次。
+  const pushAt = (id: string, msg: Message, silent = false) => {
+    update(id, (b) => {
+      const full = msg.sentAt ? msg : { ...msg, sentAt: Date.now() }
+      const at = b.messages.findIndex((m) => (m.sentAt ?? 0) > (full.sentAt ?? 0))
+      return {
+        ...b,
+        messages: at < 0 ? [...b.messages, full] : [...b.messages.slice(0, at), full, ...b.messages.slice(at)],
+        ...(silent ? {} : { time: clock(), unread: b.unread || id !== activeId() }),
+      }
+    })
   }
 
   const patch = (id: string, msgId: string, fn: (m: Message) => Message) =>
@@ -421,12 +403,12 @@ export function App(): JSX.Element {
       messages: b.messages.map((m) => (m.id === msgId ? fn(m) : m)),
     }))
 
-  const upsertStreamMessage = (botId: string, taskId: string | undefined, sourceMessageId: string, text: string, streamId?: string, streamComplete = true) => {
+  const upsertStreamMessage = (botId: string, taskId: string | undefined, sourceMessageId: string, text: string, streamId?: string, streamComplete = true, insertSentAt?: number, silent = false) => {
     update(botId, (b) => ({
       ...b,
-      messages: upsertStableAssistantMessage(b.messages, { botId, taskId, sourceMessageId }, text, streamId, streamComplete),
-      time: clock(),
-      unread: b.unread || botId !== activeId(),
+      messages: upsertStableAssistantMessage(b.messages, { botId, taskId, sourceMessageId }, text, streamId, streamComplete, insertSentAt),
+      // silent：启动补放历史只补正文，不把未读 / 侧栏时间刷成本次启动时刻。
+      ...(silent ? {} : { time: clock(), unread: b.unread || botId !== activeId() }),
     }))
   }
 
@@ -503,9 +485,6 @@ export function App(): JSX.Element {
   }
 
   const queuedMessages = signal<QueuedItem[]>([])
-  const streamStartRequests = new Map<string, { botId: string; userMessageId: string; text: string }>()
-  const streamBindings = new Map<string, { receipt: ChatStreamReceipt; userMessageId: string }>()
-  const streamBindingsVersion = signal(0)
   /** 前台回合在跑（「助理正在回复」）：token → 回合；回执前 token 用 requestId、回执后
    *  换成 streamId，收到 complete / error 帧或启动失败即删。`messageId` 是这一回合落字
    *  的那条助手消息（回执里给），三点气泡靠它判断「已经开始吐字了」。纯对话回合不建
@@ -551,6 +530,17 @@ export function App(): JSX.Element {
     }
     if (changed) syncChatReplying()
   }
+  /** 回复行落进会话即收气泡（chatSend 无流式回执；看门狗与任务终态兜底）。 */
+  const endReplyingForBot = (botId: string) => {
+    let changed = false
+    for (const token of Array.from(replyingTurns.keys())) {
+      if (replyingTurns.get(token)?.botId !== botId) continue
+      replyingTurns.delete(token)
+      clearReplyWatch(token)
+      changed = true
+    }
+    if (changed) syncChatReplying()
+  }
   /** botId → 正在回复 / botId → 该助理各回合落字的助手消息 id（还没吐字 = 空数组）。 */
   const chatReplying = signal<Record<string, boolean>>({})
   const chatReplyingMessages = signal<Record<string, string[]>>({})
@@ -572,31 +562,6 @@ export function App(): JSX.Element {
   const endReplying = (token: string) => {
     clearReplyWatch(token)
     if (!replyingTurns.delete(token)) return
-    syncChatReplying()
-  }
-  /** started 回执丢失时 beginReplying 的 token 还停在 requestId（messageId 为空），
-   *  complete 帧按 streamId 删不到它，三点气泡会一直挂着。帧到齐后按 bot 兜底清。 */
-  const sweepUnstartedReplies = (botId: string) => {
-    let changed = false
-    for (const token of Array.from(replyingTurns.keys())) {
-      const turn = replyingTurns.get(token)
-      if (turn?.botId === botId && !turn.messageId) {
-        replyingTurns.delete(token)
-        clearReplyWatch(token)
-        changed = true
-      }
-    }
-    if (changed) syncChatReplying()
-  }
-  /** 回执到了：token 从 requestId 换成 streamId，并补上落字的消息 id（一次同步，
-   *  不经过「没有回合在跑」的中间态——那会让三点气泡重启入场动效）。 */
-  const moveReplying = (from: string, to: string, messageId: string) => {
-    const turn = replyingTurns.get(from)
-    if (!turn) return
-    replyingTurns.delete(from)
-    replyingTurns.set(to, { botId: turn.botId, messageId })
-    clearReplyWatch(from)
-    armReplyWatch(to)
     syncChatReplying()
   }
   // 掉线后帧不会再来了：把在跑的回合标干净，别让三点气泡挂在屏幕上。
@@ -630,9 +595,10 @@ export function App(): JSX.Element {
     return q && q.botId === activeId() ? q : null
   }
 
-  /** 发送即直发：任务在跑时新内容由 CLI 评估——直接并入当前任务还是等完成
-   *  再做（2026-11-15 人工指示，UI 不再有队列 / 引导模式）。queuedMessages
-   *  只承担流回执 ↔ 消息的绑定与停止键，不再是「排队」语义。 */
+  /** 发送即双写（双 Agent，ADR-0033）：用户消息落对话 feed + 派发后台任务，
+   *  前台 Chat Agent 当场先回一句（≤8s，随 chatMessages 事件回填）；后台每轮
+   *  产出经通知泵汇报给前台（{{report}} 原文展开 / 转述 / 静默），忙则排队。
+   *  该助理绑定了自己的模型就一并带上（创建时钉扎；缺省 = 全局默认）。 */
   const sendTo = (botId: string, text: string, quote?: { id: string; who: string; at?: number; text: string }) => {
     const msgId = uid()
     push(botId, { id: msgId, kind: "user", text, quote })
@@ -645,26 +611,23 @@ export function App(): JSX.Element {
         status: "queued",
       },
     ])
-    // 双 Agent 聊天闭环（ADR-0033）：消息双写后台任务与前台 Chat Agent——
-    // 前台立刻回应（随 chatMessages 事件回填），后台按 Queue 排队、由前台
-    // 决定何时捞成 steering。该助理绑定了自己的模型就一并带上（创建时钉扎；
-    // 缺省 = 全局默认）。
     const bot = bots().find((b) => b.id === botId)
-    const requestId = createBridgeRequestId()
-    streamStartRequests.set(requestId, { botId, userMessageId: msgId, text })
-    beginReplying(requestId, botId)
+    const turn = uid()
+    beginReplying(turn, botId)
     try {
-      startChatStream({ requestId, prompt: text, botId, modelProfile: bot?.model ?? null })
+      bridgeCommand("chatSend", {
+        prompt: text,
+        botId,
+        modelProfile: bot?.model ?? null,
+      })
     } catch (error) {
-      streamStartRequests.delete(requestId)
-      endReplying(requestId)
+      endReplying(turn)
       queuedMessages.update((items) => items.filter((item) => item.id !== msgId))
       push(botId, {
         id: uid(),
         kind: "system",
         text: `发送失败：${error instanceof Error ? error.message : "连接不可用"}`,
-        // 带原始 prompt：消息行的「重试」据此重发一次（此前这条路径没有生产者，
-        // 按钮永远不出现——2026-11-17 接活）。
+        // 带原始 prompt：消息行的「重试」据此重发一次。
         retry: { text },
       })
     }
@@ -709,16 +672,18 @@ export function App(): JSX.Element {
         .map((m) => (m.id === msgId && m.kind === "user" ? (stamp ? { ...m, text, editedAt: Date.now() } : m) : m)),
       time: clock(),
     }))
-    // 沿用既有消息 id，流完成 / 失败时按 id 消掉（与普通发送同口径）。
     queuedMessages.update((q) => [...q, { id: msgId, botId, text, status: "queued" }])
-    const requestId = createBridgeRequestId()
-    streamStartRequests.set(requestId, { botId, userMessageId: msgId, text })
-    beginReplying(requestId, botId)
+    const turn = uid()
+    beginReplying(turn, botId)
     try {
-      startChatStream({ requestId, prompt: text, botId, modelProfile: owner.model ?? null, editSeq: target.feedSeq })
+      bridgeCommand("chatSend", {
+        prompt: text,
+        botId,
+        modelProfile: owner.model ?? null,
+        editSeq: target.feedSeq,
+      })
     } catch (error) {
-      streamStartRequests.delete(requestId)
-      endReplying(requestId)
+      endReplying(turn)
       queuedMessages.update((items) => items.filter((item) => item.id !== msgId))
       push(botId, {
         id: uid(),
@@ -743,6 +708,18 @@ export function App(): JSX.Element {
   let chatCursor: number | null = null
   let chatCursorLoaded = false
   let chatBuffered: ChatFeedRow[] = []
+  // 已消费行的正文快照：A2UI 流回合的 feed 行是「回合开始即插空行、正文随帧
+  // 原地 UPDATE」（seq 不变）——只按 `seq > 游标` 判新，游标越过在逧行后，完成
+  // 后的正文永远到不了（2026-11-17 人工报「发了消息，对话里不显示回复」）。
+  // 行 seq → 上次应用的正文；正文变了就重放（upsert 按稳定 id 幂等）。
+  const consumedRowTexts = new Map<number, string>()
+  // 「正文变了就重放」只可能命中轮询/快照窗口内的行（API 上限 200 行，游标只
+  // 前进、更老的行不会被重投）；裁到窗口余量，长会话不吃内存。
+  const trimConsumedRowTexts = () => {
+    if (consumedRowTexts.size <= 240) return
+    const keep = new Set([...consumedRowTexts.keys()].sort((a, b) => b - a).slice(0, 200))
+    for (const seq of consumedRowTexts.keys()) if (!keep.has(seq)) consumedRowTexts.delete(seq)
+  }
   getItem(CHAT_SEQ_KEY)
     .then((raw) => {
       const n = raw ? Number.parseInt(raw, 10) : Number.NaN
@@ -766,25 +743,42 @@ export function App(): JSX.Element {
       chatBuffered = [...chatBuffered, ...rows]
       return
     }
-    // 无游标（本版本首启）：旧 feed 全是历史，只推进游标不回放；本会话内
-    // 新产生的行（created_at ≥ 会话开始）照常推进——升级后立刻发消息不丢回复。
+    // 无游标（本版本首启）：旧 feed 全是历史，只推进游标不回放；正文快照记下，
+    // 升级后在途回合完成时仍能按「正文变了」重放。
     if (chatCursor === null) {
       chatCursor = rows.reduce((m, r) => Math.max(m, r.seq), 0)
       persistChatCursor()
+      for (const row of rows) consumedRowTexts.set(row.seq, row.text)
     }
-    const fresh = rows.filter((r) => r.seq > (chatCursor as number))
-    if (fresh.length === 0) return
-    chatCursor = fresh.reduce((m, r) => Math.max(m, r.seq), chatCursor as number)
-    persistChatCursor()
-    for (const row of fresh) {
+    const toApply = selectChatRowsToApply(rows, chatCursor as number, consumedRowTexts)
+    if (toApply.length === 0) {
+      trimConsumedRowTexts()
+      return
+    }
+    const prevCursor = chatCursor as number
+    let nextCursor = prevCursor
+    for (const row of toApply) if (row.seq > nextCursor) nextCursor = row.seq
+    if (nextCursor !== prevCursor) {
+      chatCursor = nextCursor
+      persistChatCursor()
+    }
+    for (const row of toApply) {
+      // 启动补放判定（要在记快照之前算）：游标内、从未记过正文快照的旧行 =
+      // 启动历史补放——内容幂等重放，但副作用不重放（不刷未读 / 时间、不重贴
+      // 可能已被用户撕掉的贴纸）。
+      const replayed = row.seq <= prevCursor && !consumedRowTexts.has(row.seq)
       const bot = bots().find((b) => b.id === row.bot_id)
+      // bots 尚未从存储恢复（快照先到）：先不记正文快照，等本 effect 随 bots()
+      // 重跑时重试——记了就等于「已消费」，bots 恢复后 seen 命中、整段历史丢了。
       if (!bot) continue
-      // 助理贴纸围栏（```sticker）：先拆出来，贴到该助理最近一条用户消息左下角
-      // （by:"bot"，走 PeelSticker 的「贴上」入场；助理不贴自己的回复）。
-      // 围栏从正文剥掉后再解析卡片。
+      consumedRowTexts.set(row.seq, row.text)
+      // 助理贴纸围栏（```sticker）：先拆出来，贴到该回复**时间上之前**最近一条
+      // 用户消息左下角（by:"bot"，走 PeelSticker 的「贴上」入场；助理不贴自己的
+      // 回复）。补放的旧行不能贴到会话尾部当前那条上，按 created_at 找归主。
+      // 围栏从正文剥掉后再解析卡片。启动补放不重贴（撕掉的不该复活）。
       const reply = parseStickerReply(row.text)
-      if (reply.sticker) {
-        const lastUser = [...bot.messages].reverse().find((m) => m.kind === "user")
+      if (reply.sticker && !replayed) {
+        const lastUser = [...bot.messages].reverse().find((m) => m.kind === "user" && (m.sentAt ?? 0) <= row.created_at)
         if (lastUser) actions.stick(lastUser.id, reply.sticker, "bot")
       }
       // 回复里的结构化围栏（天气 / 地图 / 小票…）直接生成为 ready 态卡片消息。
@@ -796,70 +790,22 @@ export function App(): JSX.Element {
         const resolvedTaskId = taskId ?? (existing?.kind === "bot" ? existing.taskId : undefined)
         const hasSurface = surfacesForMessage(row.bot_id, stableId, resolvedTaskId).length > 0
         const hasText = plan.text.length > 0
-        if (hasText || hasSurface || existing) upsertStreamMessage(row.bot_id, resolvedTaskId, stableId, plan.text, undefined, true)
-      } else if (plan.text) push(row.bot_id, { id: uid(), kind: "bot", text: plan.text })
+        // 新建行用 feed 行的 created_at 落位（补放旧行时才能插回正确的时间顺序）。
+        if (hasText || hasSurface || existing) upsertStreamMessage(row.bot_id, resolvedTaskId, stableId, plan.text, undefined, true, row.created_at, replayed)
+      } else if (plan.text && !replayed) push(row.bot_id, { id: uid(), kind: "bot", text: plan.text })
       for (const item of plan.cards) {
-        if (!bot.messages.some((m) => m.id === item.id)) push(row.bot_id, item)
+        // 卡片与同回合正文共用 created_at：补放时按时间插位，不挂到会话尾部。
+        if (!bot.messages.some((m) => m.id === item.id)) pushAt(row.bot_id, { ...item, sentAt: row.created_at }, replayed)
       }
     }
+    // 回复已进会话：该 bot 的「正在回复」气泡收掉（chatSend 无流式回执，
+    // 收尾 = 内容到达 + 任务终态 + 看门狗三路兜底）。
+    if (toApply.length > 0) {
+      for (const botId of new Set(toApply.map((r) => r.bot_id))) endReplyingForBot(botId)
+    }
+    trimConsumedRowTexts()
   }
 
-  const consumedStarted = new Set<string>()
-  const consumedStartFailures = new Set<string>()
-  effect(() => {
-    for (const event of chatStreamStarted()) {
-      if (consumedStarted.has(event.requestId)) continue
-      consumedStarted.add(event.requestId)
-      const pending = streamStartRequests.get(event.requestId)
-      acknowledgeChatStreamStarted(event.requestId)
-      streamStartRequests.delete(event.requestId)
-      if (!pending) continue
-      const receipt = event.receipt
-      if (receipt.botId !== pending.botId || receipt.taskId !== receipt.sessionId) {
-        endReplying(event.requestId)
-        push(pending.botId, {
-          id: uid(),
-          kind: "system",
-          text: "发送失败：聊天服务器返回的会话信息不匹配",
-          retry: { text: pending.text },
-        })
-        continue
-      }
-      streamBindings.set(receipt.streamId, { receipt, userMessageId: pending.userMessageId })
-      // 回合的 token 从 requestId 换成 streamId，并带上落字的那条消息：帧到齐
-      // （complete / error）才收气泡。
-      moveReplying(event.requestId, receipt.streamId, receipt.sourceMessageId)
-      streamBindingsVersion.update((version) => version + 1)
-      // user 行 seq 回填到本地消息：之后「编辑」才有 CLI feed 锚（旧消息没有）。
-      if (Number.isFinite(receipt.userMessageSeq)) {
-        patch(pending.botId, pending.userMessageId, (m) =>
-          m.kind === "user" && !m.feedSeq ? { ...m, feedSeq: receipt.userMessageSeq } : m,
-        )
-      }
-      upsertStreamMessage(receipt.botId, receipt.taskId, receipt.sourceMessageId, "", receipt.streamId, false)
-    }
-  })
-  effect(() => {
-    for (const event of chatStreamStartFailed()) {
-      if (consumedStartFailures.has(event.requestId)) continue
-      consumedStartFailures.add(event.requestId)
-      const pending = streamStartRequests.get(event.requestId)
-      acknowledgeChatStreamStartFailed(event.requestId)
-      streamStartRequests.delete(event.requestId)
-      endReplying(event.requestId)
-      if (!pending) continue
-      queuedMessages.update((items) => items.filter((item) => item.id !== pending.userMessageId))
-      push(pending.botId, {
-        id: uid(),
-        kind: "system",
-        text: `发送失败：${event.safeError.message}`,
-        retry: { text: pending.text },
-      })
-    }
-  })
-
-  const processingStreamFrames = new Set<string>()
-  const streamFrameQueues = new Map<string, Promise<void>>()
   let restoredA2UI = false
   effect(() => {
     const botIds = bots().map((item) => item.id)
@@ -867,92 +813,21 @@ export function App(): JSX.Element {
     restoredA2UI = true
     void a2uiStore.loadKnown(botIds)
   })
+  // chat.send 响应的 userSeq 回执：回填刚发出那条用户消息的 feedSeq——
+  // 编辑重发从此有 CLI feed 锚（与旧流式回执同口径，通道换成 chatSend）。
   effect(() => {
-    streamBindingsVersion()
-    const frames = chatStreamFrames().slice().sort((a, b) => a.streamId === b.streamId ? a.seq - b.seq : a.streamId.localeCompare(b.streamId))
-    for (const frame of frames) {
-      const frameKey = `${frame.botId}:${frame.taskId}:${frame.streamId}:${frame.seq}`
-      const binding = streamBindings.get(frame.streamId)
-      const receipt = binding?.receipt
-      if (!receipt || !binding || processingStreamFrames.has(frameKey)) continue
-      // 每来一帧就续期：长回复的段落间隔不该被兜底计时误判成「回合已死」。
-      if (replyingTurns.has(frame.streamId)) armReplyWatch(frame.streamId)
-      if (!streamFrameMatchesReceipt(frame, receipt)) {
-        reportA2UIProtocolError({ ...frame, botId: receipt.botId, taskId: receipt.taskId, sessionId: receipt.sessionId, sourceMessageId: receipt.sourceMessageId, streamId: receipt.streamId }, "聊天帧与启动回执身份不匹配")
-        acknowledgeChatStreamFrame(frame)
-        continue
-      }
-      processingStreamFrames.add(frameKey)
-      const queueKey = `${frame.botId}:${frame.taskId}:${frame.streamId}`
-      const previous = streamFrameQueues.get(queueKey) ?? Promise.resolve()
-      const current = previous.catch(() => {}).then(async () => {
-        try {
-          const result = await a2uiStore.ingest(frame)
-          if (!result.accepted && result.gap) return
-          if (result.accepted && result.duplicate) {
-            acknowledgeChatStreamFrame(frame)
-            return
-          }
-          if (!result.accepted) reportA2UIProtocolError(frame, result.error)
-          if (result.accepted && frame.type === "a2ui") {
-            try { dispatchRendererFunction(frame) }
-            catch (error) { reportA2UIProtocolError(frame, error instanceof Error ? error.message : "Renderer function failed") }
-          }
-          const bot = bots().find((item) => item.id === frame.botId)
-          if (!bot) {
-            reportA2UIProtocolError(frame, "聊天流指定了不存在的助理")
-            acknowledgeChatStreamFrame(frame)
-            return
-          }
-          const currentMessage = bot.messages.find((message) => message.kind === "bot" && message.id === frame.sourceMessageId && message.taskId === frame.taskId)
-          const alreadyFinal = currentMessage?.kind === "bot" && currentMessage.streamComplete === true
-          let text = frame.type === "text_delta" && !alreadyFinal ? `${currentMessage?.kind === "bot" ? currentMessage.text : ""}${frame.text ?? ""}` : currentMessage?.kind === "bot" ? currentMessage.text : ""
-          const terminal = frame.type === "complete" || frame.type === "error"
-          // 流结束时把 assistant 文本里的贴纸 / 卡片围栏拆掉（与快照路径同一套
-          // parseStickerReply + mergeCardPlan + 稳定 id 幂等去重），正文气泡不再
-          // 露出原始 JSON；两条路径谁先到都一样，不会重复贴 / 重复建卡。
-          if (terminal && text) {
-            const sticker = parseStickerReply(text)
-            if (sticker.sticker) {
-              const lastUser = [...bot.messages].reverse().find((m) => m.kind === "user")
-              if (lastUser) actions.stick(lastUser.id, sticker.sticker, "bot")
-            }
-            const plan = mergeCardPlan(frame.botId, frame.sourceMessageId, sticker.text)
-            text = plan.text
-            for (const item of plan.cards) {
-              if (!bot.messages.some((m) => m.id === item.id)) push(frame.botId, item)
-            }
-          }
-          upsertStreamMessage(frame.botId, frame.taskId, frame.sourceMessageId, text, frame.streamId, terminal)
-          if (terminal) queuedMessages.update((items) => items.filter((item) => item.id !== binding.userMessageId))
-          if (frame.type === "complete" || frame.type === "error") {
-            endReplying(frame.streamId)
-            sweepUnstartedReplies(frame.botId)
-          }
-          if (frame.type === "error") {
-            // 重试用本会话最后一条用户消息的正文（流断了但用户那一问还在）。
-            const lastUser = [...bot.messages].reverse().find((m) => m.kind === "user")
-            push(frame.botId, {
-              id: uid(),
-              kind: "system",
-              text: `回复失败：${frame.error?.message ?? "聊天流意外中断"}`,
-              retry: lastUser && lastUser.kind === "user" ? { text: lastUser.text } : undefined,
-            })
-          }
-          acknowledgeChatStreamFrame(frame)
-        } catch (error) {
-          reportA2UIProtocolError(frame, error instanceof Error ? error.message : "聊天帧处理失败")
-          acknowledgeChatStreamFrame(frame)
-        } finally {
-          processingStreamFrames.delete(frameKey)
-        }
-      }).finally(() => {
-        if (streamFrameQueues.get(queueKey) === current) streamFrameQueues.delete(queueKey)
-      })
-      streamFrameQueues.set(queueKey, current)
+    const receipt = chatSendReceipt()
+    if (!receipt) return
+    chatSendReceipt.set(null)
+    const bot = bots().find((b) => b.id === receipt.botId)
+    if (!bot) return
+    const pending = [...bot.messages].reverse().find((m) => m.kind === "user" && !m.feedSeq)
+    if (pending) {
+      patch(receipt.botId, pending.id, (m) =>
+        m.kind === "user" && !m.feedSeq ? { ...m, feedSeq: receipt.userSeq } : m,
+      )
     }
   })
-
   effect(() => {
     void bots()
     consumeChatRows(chatFeed())

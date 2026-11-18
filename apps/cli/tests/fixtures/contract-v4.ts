@@ -334,6 +334,8 @@ export interface ChatSend {
 /** 对话 feed 的一行（seq 单调递增，客户端按游标增量拉取并去重） */
 export interface ChatMessageView {
   seq: number
+  /** 与稳定持久 row 主键 `seq` 同值的字符串别名；供 stream.sourceMessageId 关联。 */
+  source_message_id: string
   bot_id: string
   text: string
   task_id?: string | null

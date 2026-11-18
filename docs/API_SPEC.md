@@ -148,7 +148,7 @@ sequenceDiagram
 | （无前缀） | `GET /v1/health`、`GET /v1/ws/echo` | 需鉴权；`ws` 为桥接样板端点（收到什么回什么，文本/二进制均可） |
 | `conversation.*` | —— | 无端点：会话正文默认本地、不上云（`ARCHITECTURE.md` §3.5） |
 | `task.*` | `POST /v1/task/create`、`POST /v1/task/run`、`POST /v1/task/chat`、`POST /v1/task/continue`、`POST /v1/task/session/clear`、`GET /v1/task/list`、`GET /v1/task/show`、`POST /v1/task/cancel`、`POST /v1/task/steer`、`POST /v1/task/resume`、`POST /v1/task/abandon`、`POST /v1/task/dep`、`POST /v1/task/schedule`、`GET /v1/task/graph`、`GET /v1/task/inbox` | 写操作带 `RequestMeta`；`create` / `run` / `chat` 支持可选 `model_profile`（创建时钉扎模型，见 `model.profiles` 行）与可选 `project`（创建时钉扎项目：给 id / 名字 / 唯一片段，缺省按工作目录归属、空串 = 不属于任何项目；ADR-0034）；`chat` 由 **CLI** 判定消息并入已有任务还是新建（模型判定 + 离线/失败确定性回落），并在新任务首轮成功后生成摘要名；`continue` 把消息并入指定 `queued` / `running` 任务续跑（审批 / 中断任务不参与）；`session/clear` 只允许终态任务；`resume` / `abandon` 面向 `interrupted` 任务（非法转移按 `500 internal` 返回，错误文本 `非法状态转移：{from} -> {to}`）；`dep` 建边（拒自依赖与环）；`schedule` 只跑一轮准入判定与失败传播，**不执行**任务；`inbox` 仅回脱敏待处理 Run 摘要，见 §6.3.2 |
-| `chat.*` | `POST /v1/chat/send`、`GET /v1/chat/messages` | 聊天入口（ADR-0040）：前台 Chat Agent 直接回答（一消息一调用）；`send` 响应带前台**当场**回复（可能为空——回合超时或被更新的消息取代，稍后经 `messages` 到达）与 `task`（仅确定性直派时非空）。派发由前台模型调 `task_send` 决定；离线 faux 与 iOS `task.chat` 保留确定性直派。工具面见 `PERMISSIONS.md` §4 |
+| `chat.*` | `POST /v1/chat/send`、`GET /v1/chat/messages` | 聊天入口（双 Agent，ADR-0033/0045）：每条消息双写——归类派发后台任务（忙则排队）+ 前台 Chat Agent 当场先回；后台每轮产出经汇报回合主动进对话（`{{report}}` 原文展开 / 转述 / 静默）。`send` 响应带前台**当场**回复（可能为空——回合超时或被更新的消息取代，稍后经 `messages` 到达）、本条派发到的 `task` 与 `user_seq`（v4 加法回填）。工具面见 `PERMISSIONS.md` §4 |
 | `project.*` | `GET /v1/project/list` / `show` / `board`、`POST /v1/project/create` / `doc/save` / `doc/remove` / `archive` / `assign` | 项目（个人工作区，ADR-0034；v2 加法）：任务的作用域 + 共享上下文文档。项目只决定「哪些任务共享同一份上下文」与「看板看哪些任务」，**不改状态机、不改策略、不新增调度**；文档同标题覆盖（写是幂等的），注入项目内每个任务的系统提示词（与 skills / 记忆同路：只拼提示词、不授予工具）。`project` 参数缺省一律按工作目录归属，空串 = 显式不属于任何项目。无成员 / 无邀请 / 无远程同步（多人协同 P3.6 冻结） |
 | `collaboration.*` | `GET /v1/collaboration/assistants`、`GET /v1/collaboration/groups`、`POST /v1/collaboration/groups`、`GET /v1/collaboration/groups/{group_id}`、`GET /v1/collaboration/groups/{group_id}/messages`、`POST /v1/collaboration/groups/{group_id}/messages`、`GET /v1/collaboration/groups/{group_id}/tasks`、`POST /v1/collaboration/assignments` 与 `/{assignment_id}/accept` / `decline` / `cancel` / `delegate`、`POST /v1/collaboration/context/preview`、`GET /v1/collaboration/events` | owner 由服务端固定解析；preview 不创建授权 bundle，`preview_stale` 返回 409 且不可重试，必须刷新 preview 与幂等键；assignment cancel 映射到任务 / Run 取消。请求与响应细节见 §6.3.16 |
 | `approval.*` | `GET /v1/approval/list`、`POST /v1/approval/decide` | `decide` 原生专用；批准后**真正执行**待决请求 |
@@ -318,15 +318,18 @@ CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息�
 新任务首轮成功后 CLI 用模型生成 ≤20 字摘要名（保留 `bot:<id>:` 前缀），失败保留 prompt 前 40 字。
 派发体与 `chat.send` 共用（`runtime::chat::dispatch_chat`）；本端点不带通知通道 = 回复直接进 `tasks.result` 的旧路径（iOS 继续走这里）。
 
-`POST /v1/chat/send`（需鉴权）——聊天入口（ADR-0040）。请求 `{meta, prompt, bot_id?, title?, model_profile?, project?, edit_seq?}`。前台 Agent 直接回答；生产路径不自动派发后台任务（派发由模型调 `task_send` 异步发生），离线 faux 保留确定性直派。响应 `{reply: ChatMessageView[], task: TaskView | null, continued}`——`task` 仅确定性直派时非空，生产派发请查 `task.list`；A2UI 流式变体 `/v1/chat/send/stream` 的回执 owner 生产绑 `chat:<bot>` 伪任务（离线直派绑真任务）。流帧 SSE（`GET /v1/chat/streams/{stream_id}`）的事件名固定 `chat.stream.frame`，**`id:` 固定 `{streamId}:{seq}`** 且与帧体一致，消费方据此把帧绑定到 start receipt（契约测试 `chat_stream_sse_ids_bind_frames_to_their_stream`）。
+`POST /v1/chat/send`（需鉴权）——聊天入口（双 Agent，ADR-0033/0045）。请求 `{meta, prompt, bot_id?, title?, model_profile?, project?, edit_seq?}`。消息双写：归类派发后台任务（忙则排队）+ 前台 Chat Agent 当场先回。响应 `{reply: ChatMessageView[], task: TaskView | null, continued, user_seq?}`——`task` 是本条消息派发到的后台任务（**v4 语义改写**：双写下每次派发必非空；消费方仅 iOS `task.chat` 与离线 faux 依赖旧的「仅直派非空」口径）；`user_seq`（v4 加法）= 本轮 user 行的 feed seq，壳用它把本地用户消息与 feed 行对齐（编辑重发锚点）；A2UI 流式变体 `/v1/chat/send/stream` 的回执 owner 生产绑 `chat:<bot>` 伪任务（离线直派绑真任务）。流帧 SSE（`GET /v1/chat/streams/{stream_id}`）的事件名固定 `chat.stream.frame`，**`id:` 固定 `{streamId}:{seq}`** 且与帧体一致，消费方据此把帧绑定到 start receipt（契约测试 `chat_stream_sse_ids_bind_frames_to_their_stream`）。
 **编辑重发**（v4 内加法）：`edit_seq` 非空 = 不插新 user 行，原地更新该 feed 行正文并以它为锚重跑回合（行必须存在、属该助理且 role=user，否则报错）；行不删（A2UI 多表外键引用 assistant 行），「其后回复不再进上下文」由 turn 的 `upto` 语义达成。流式回执随之带 `userMessageSeq`（触发本流的 user 行 seq；幂等重放与 renderer follow-up 回执不带）。壳据此把旧气泡原地换成新正文（其后本地回复收起、回复重新生成），不再追加重复消息。
-消息双写：后台任务（同 `task.chat` 的归类 / 排队 / 审批语义）+ 前台 Chat Agent（Steering：期间再来的用户消息会取消在途回合重跑）。
+前台回合对 Steering 永远开放：期间再来的用户消息会取消在途回合重跑。后台每轮产出经通知通道汇报给前台（event 行 + 汇报回合），非成功终态同样汇报；任务在跑时新消息入 Queue 串行消化。
 响应 `{reply: [ChatMessageView], task, continued}`——`reply` 是前台**当场**给出的回复行，可能为空
 （服务端至多等 8s；调用方读超时应给足余量，桌面桥用 20s）；超时的回复稍后经 `chat.messages` 到达。回合失败（取消除外）当场回一条 `[回复失败] …` 的 `assistant` 行（固定文案，不含正文 / 密钥 / 工具原始错误），不返回空回复。
 
 `GET /v1/chat/messages?after=<seq>&bot_id=&limit=`（需鉴权）——对话 feed 增量拉取，只回 assistant 行
 （含前台回合失败的 `[回复失败] …` 结果行；`seq` 单调递增；`after` = 上次见到的最大 seq；`limit` 缺省 50、上限 200）。响应 `{messages: [ChatMessageView]}`，
-`ChatMessageView = { seq, bot_id, text, task_id?, created_at }`。桌面壳经快照 `chat` 段（最近 50 条）与本端点同源消费，按 `seq` 去重。
+`ChatMessageView = { seq, source_message_id, bot_id, text, task_id?, created_at }`（`source_message_id` 是
+`seq` 的字符串别名，供流式回复按稳定 id 关联）。**无 `after` 时回最近 `limit` 条**（快照拉取）；带 `after` 时正序增量分页。
+A2UI 流回合的 assistant 行生命周期（回合开始空正文插入、正文随帧**原地 UPDATE**、`seq` 不变）的正源在
+`DATA_MODEL.md` §3.20；对端点的含义：消费方除按 `seq` 去重外，还要对 `seq ≤ 游标` 但正文有变化的行重放应用。
 
 `GET /v1/task/list`（需鉴权）——响应 `data = { "tasks": [TaskView...] }`，最多 200 行（按 `created_at` 倒序）。
 可选查询参数 `?brief=1`：`result` 截为预览（`util::truncate(r, 160)`，超长补 `…`），
@@ -648,7 +651,7 @@ CLI 按 `bot_id` 找 `queued` / `running` 任务，**模型判定**这条消息�
 - 客户端按 `event_id` 去重（同毫秒排序不保证跨实现稳定），消费完调 `sync/ack`。
 - `after` 缺省即「断线重连不丢」的服务端保障（`NFR-REL-1`）：客户端不需要自己记游标。
 
-`GET /v1/sync/latest`（需鉴权）——响应 `{ "event_id": "<最新一条>", "chat_seq": <对话 feed 最新 seq> }`，无事件时 `event_id` 为 `null`。用于「没变就不重拉」的轻量探测（`events?limit=1` 是升序偏移分页，返回最旧一条）。`chat_seq` 与事件流是两个独立的量（对话消息不写 `task_events`，ADR-0040），客户端把两者拼成复合游标比对。
+`GET /v1/sync/latest`（需鉴权）——响应 `{ "event_id": "<最新一条>", "chat_seq": <对话 feed 最新 seq> }`，无事件时 `event_id` 为 `null`。用于「没变就不重拉」的轻量探测（`events?limit=1` 是升序偏移分页，返回最旧一条）。`chat_seq` 与事件流是两个独立的量（对话消息不写 `task_events`），客户端把两者拼成复合游标比对。
 
 `GET /v1/sync/terminal/stream`（需鉴权）——任务终态的本地 SSE 推流。CLI 在 `Store::transition` 把 `state_changed` 写入 `task_events` 的**同一事务点**广播终态，流里即时发 `event: task.terminal`，`data` 为 `{ "task_id": "...", "state": "succeeded" }`（`state` ∈ `succeeded` / `failed` / `cancelled` / `timed_out` / `rejected`）。只带 id 与状态，不带标题 / 正文 / 密钥；事件本体仍只在 `task_events` 里。广播队列落后时发 `event: task.terminal.resync`（`data: {}`），客户端据此重拉快照对齐。桌面壳持有长连接转给 UI 模块，用于任务完成时即时收掉「处理中」气泡，不等快照轮询。
 
@@ -967,8 +970,8 @@ flowchart LR
 
 | 事件 | 载荷 | 说明 |
 | --- | --- | --- |
-| `snapshot` | `{ tasks, approvals, suggestions, notifications, federation_inbox, federation_peers, mail, reminders, calendar, resources, deliverables, account, connectors, chat }` | **十四段快照（桌面同形；iOS 暂无 `chat` 段）**：`tasks` 走 `task/list`（桌面加 `?brief=1`，iOS 取全量），`approvals` 走 `approval/list?id=%`，`notifications` 走 `notifications/pending`（原生专用），`connectors` 走 `GET /v1/connectors`，`account` 走 `account/session`，`deliverables` 走 `deliverables?limit=`，`chat` 走 `chat/messages?limit=50`（对话 feed，assistant 行；ADR-0040）；前两段失败即整份失败，其余为可选段（失败退化为 `null`）。iOS 的 `notifications` 段同时驱动本地通知投递与 ack。 |
-| `chatMessages` | `{ messages: ChatFeedRow[] }` | `chatSend` 的即时回复（ADR-0040）：`chat/send` 响应里的 `reply` 数组原样转发；与快照 `chat` 段同源，模块按持久化游标 `seq` 去重 |
+| `snapshot` | `{ tasks, approvals, suggestions, notifications, federation_inbox, federation_peers, mail, reminders, calendar, resources, deliverables, account, connectors, chat }` | **十四段快照（桌面同形；iOS 暂无 `chat` 段）**：`tasks` 走 `task/list`（桌面加 `?brief=1`，iOS 取全量），`approvals` 走 `approval/list?id=%`，`notifications` 走 `notifications/pending`（原生专用），`connectors` 走 `GET /v1/connectors`，`account` 走 `account/session`，`deliverables` 走 `deliverables?limit=`，`chat` 走 `chat/messages?limit=50`（对话 feed，assistant 行；ADR-0033/0045）；前两段失败即整份失败，其余为可选段（失败退化为 `null`）。iOS 的 `notifications` 段同时驱动本地通知投递与 ack。 |
+| `chatMessages` | `{ messages: ChatFeedRow[], userSeq? }` | `chatSend` 的即时回复（ADR-0033/0045）：`chat/send` 响应里的 `reply` 数组原样转发，`userSeq` 为本轮 user 行 seq（v4 加法，壳回填编辑锚点）；与快照 `chat` 段同源，模块按持久化游标 `seq` 去重 |
 | `collaborationResult` | `{ requestId, method, ok, data?, code?, retryable?, error? }` | typed collaboration host command 的关联响应。服务端 API 错误保留其 `code/retryable`；无权威响应的传输故障用 `network_failure/retryable=true`。`preview_stale` 为 `409/retryable=false`，需刷新预览和幂等键；网络失败写重试只能复用原 key |
 | `collaborationEvent` | `{ sequence, group_id, type, payload, created_at }` | 宿主按单调游标轮询 `GET /v1/collaboration/events`，重连后从已处理游标补拉；收到序号缺口时模块自动补拉，事件按 sequence 去重 |
 | `heartbeat` | 毫秒时间戳字符串 | 轮询探测成功但没有新快照（空闲）时由宿主发出；模块只更新「最近在线时刻」，让 8s 存活判定区分空闲与掉线 |
@@ -995,7 +998,7 @@ flowchart LR
 
 | 命令 | 参数 | 宿主动作 |
 | --- | --- | --- |
-| `chatSend` | `{ prompt, botId?, modelProfile? }` | `POST /v1/chat/send`（读超时 20s，覆盖服务端 8s 的回复等待 + 归类 / 建任务开销）；响应里的 `reply` 经 `chatMessages` 事件立即回模块（ADR-0040，桌面主路径） |
+| `chatSend` | `{ prompt, botId?, modelProfile?, editSeq? }` | `POST /v1/chat/send`（读超时 20s，覆盖服务端 8s 的回复等待 + 归类 / 建任务开销）；响应里的 `reply` 与 `user_seq` 经 `chatMessages` 事件立即回模块（ADR-0033/0045，桌面主路径） |
 | `createTask` | `{ prompt, botId?, mode? }` | `POST /v1/task/chat`（`botId` 存在时标题前缀 `bot:<id>:`，`mode = steer` 时插 `[steer]`）。CLI 判定并入已有任务还是新建；新任务摘要命名在 CLI 首轮成功后完成 |
 | `decideApproval` | `{ id, approved, secondFactor? }` | 宿主转发 `POST /v1/approval/decide`（`approved` / `secondFactor` 由应用内 Kit 审批弹窗采集，ADR-0035）；结果经 `approvalDecision` 回模块。风险、放行与哈希复核仍在 CLI |
 | `modelImportScan` | 无 | `GET /v1/model/import/scan`，结果经 `modelImports` 回模块 |

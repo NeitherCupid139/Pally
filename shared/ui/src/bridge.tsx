@@ -12,7 +12,7 @@
 // 命令是 no-op，不影响渲染。
 
 import { computed, nativeComponent, signal } from "nsh"
-import { A2UIProtocolError, isRecord, validateChatStreamFrame, validateRendererEvent, validateChatStreamStarted, validateChatStreamStartFailed, type ChatStreamFrame, type ChatStreamReceipt, type ChatStreamStarted, type ChatStreamStartFailed, type RendererToAgentEnvelope } from "./a2ui/protocol"
+import { A2UIProtocolError, isRecord, validateRendererEvent, type RendererToAgentEnvelope } from "./a2ui/protocol"
 import { a2uiStore, reportA2UIProtocolError } from "./a2ui/store"
 
 /** 任务最近一步活动（CLI `task/list` 对活动态任务回填；终态任务没有）。
@@ -890,44 +890,9 @@ export interface ChatFeedRow {
  * 消费方按 `seq` 去重（游标持久化），两路到达不产生重复。 */
 export const chatFeed = signal<ChatFeedRow[]>([])
 
-/** 服务端序列化的 stream frames；App 按原 assistant sourceMessageId 消费并去重。 */
-export const chatStreamFrames = signal<ChatStreamFrame[]>([])
-export const chatStreamStarted = signal<ChatStreamStarted[]>([])
-export const chatStreamStartFailed = signal<ChatStreamStartFailed[]>([])
-export function ingestChatStreamStarted(raw: unknown): boolean {
-  try {
-    const event = validateChatStreamStarted(raw)
-    if (chatStreamStarted().some((item) => item.requestId === event.requestId)) return false
-    chatStreamStarted.update((events) => [...events.slice(-63), event])
-    return true
-  } catch { return false }
-}
-export function ingestChatStreamStartFailed(raw: unknown): boolean {
-  try {
-    const event = validateChatStreamStartFailed(raw)
-    if (chatStreamStartFailed().some((item) => item.requestId === event.requestId)) return false
-    chatStreamStartFailed.update((events) => [...events.slice(-63), event])
-    return true
-  } catch { return false }
-}
-export function acknowledgeChatStreamStarted(requestId: string) { chatStreamStarted.set(chatStreamStarted().filter((item) => item.requestId !== requestId)) }
-export function acknowledgeChatStreamStartFailed(requestId: string) { chatStreamStartFailed.set(chatStreamStartFailed().filter((item) => item.requestId !== requestId)) }
-export function ingestFrame(raw: unknown): boolean {
-  try {
-    const frame = validateChatStreamFrame(raw)
-    const key = `${frame.botId}:${frame.taskId}:${frame.streamId}:${frame.seq}`
-    if (chatStreamFrames().some((item) => `${item.botId}:${item.taskId}:${item.streamId}:${item.seq}` === key)) return false
-    chatStreamFrames.update((frames) => [...frames.slice(-255), frame])
-    return true
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "聊天流帧格式错误"
-    if (isRecord(raw)) reportA2UIProtocolError(raw as Partial<ChatStreamFrame>, message)
-    return false
-  }
-}
-export function acknowledgeChatStreamFrame(frame: Pick<ChatStreamFrame, "botId" | "taskId" | "streamId" | "seq">) {
-  chatStreamFrames.set(chatStreamFrames().filter((item) => item.botId !== frame.botId || item.taskId !== frame.taskId || item.streamId !== frame.streamId || item.seq !== frame.seq))
-}
+/** `chat.send` 响应的 user 行 seq 回执（随 `chatMessages` 事件到达）：壳据此把
+ *  本地刚发出的用户消息回填 feedSeq——编辑重发从此有 CLI feed 锚。 */
+export const chatSendReceipt = signal<{ botId: string; userSeq: number } | null>(null)
 export function sendA2UIRendererEvent(args: {
   botId: string
   taskId: string
@@ -992,9 +957,6 @@ const PallyBridge = nativeComponent<
     billingResult: string
     teachResult: string
     chatMessages: string
-    "chat.stream.frame": string
-    "chat.stream.started": string
-    "chat.stream.start_failed": string
     "task.terminal": string
     "task.terminal.resync": string
     collaborationResult: string
@@ -1002,7 +964,7 @@ const PallyBridge = nativeComponent<
   }
 >("PallyBridge", {
   props: [],
-  events: ["snapshot", "heartbeat", "modelImports", "modelProfiles", "usageDaily", "soulResult", "browserSessions", "browserPipClosed", "modelImportDone", "taskDetail", "connectorResult", "accountResult", "sessionCleared", "taskResumeResult", "approvalDecision", "fedShareResult", "settingsResult", "billingResult", "teachResult", "chatMessages", "chat.stream.frame", "chat.stream.started", "chat.stream.start_failed", "task.terminal", "task.terminal.resync", "collaborationResult", "collaborationEvent"],
+  events: ["snapshot", "heartbeat", "modelImports", "modelProfiles", "usageDaily", "soulResult", "browserSessions", "browserPipClosed", "modelImportDone", "taskDetail", "connectorResult", "accountResult", "sessionCleared", "taskResumeResult", "approvalDecision", "fedShareResult", "settingsResult", "billingResult", "teachResult", "chatMessages", "task.terminal", "task.terminal.resync", "collaborationResult", "collaborationEvent"],
 })
 
 type BridgeRef = { command?: (name: string, args?: unknown) => void }
@@ -1571,23 +1533,19 @@ export function PallyBridgeView() {
     },
     onChatMessages: (data: string) => {
       try {
-        const r = JSON.parse(data) as { messages?: ChatFeedRow[] }
-        if (Array.isArray(r.messages)) chatFeed.set(r.messages)
+        const r = JSON.parse(data) as { messages?: ChatFeedRow[]; userSeq?: number }
+        if (Array.isArray(r.messages)) {
+          chatFeed.set(r.messages)
+          // chat.send 响应附带的 user 行 seq：壳据此回填本地用户消息的 feedSeq
+          // （编辑重发的 CLI 锚点）。bot 取自回复行（同一响应只有一个 bot）。
+          if (Number.isFinite(r.userSeq) && r.messages.length > 0) {
+            const botId = r.messages[0]?.bot_id
+            if (botId) chatSendReceipt.set({ botId, userSeq: r.userSeq! })
+          }
+        }
       } catch {
         /* 坏帧丢弃 */
       }
-    },
-    "onChat.stream.frame": (data: string) => {
-      try { ingestFrame(JSON.parse(data) as unknown) }
-      catch { /* 坏帧丢弃；宿主原始帧不会进正文 */ }
-    },
-    "onChat.stream.started": (data: string) => {
-      try { ingestChatStreamStarted(JSON.parse(data) as unknown) }
-      catch { /* malformed receipt is rejected */ }
-    },
-    "onChat.stream.start_failed": (data: string) => {
-      try { ingestChatStreamStartFailed(JSON.parse(data) as unknown) }
-      catch { /* malformed failure is rejected */ }
     },
     "onTask.terminal": (data: string) => {
       ingestTaskTerminal(data)
@@ -1652,17 +1610,9 @@ export function openExternal(url: string) {
   bridgeCommand("openExternal", { url })
 }
 
-/** 发一条命令给宿主（未连宿主时 no-op，无宿主环境里全部安全空转）。
- *  `editSeq` 非空 = 编辑重发：CLI 原地更新该 feed 行并以它为锚重跑回合。 */
-export function startChatStream(args: { requestId: string; prompt: string; botId: string; modelProfile?: string | null; editSeq?: number }) {
-  if (!args.requestId || !args.prompt || !args.botId) throw new A2UIProtocolError("chatSendStream requires requestId, prompt, and botId")
-  bridgeCommand("chatSendStream", args)
-}
-
 export function bridgeCommand(
   name:
     | "chatSend"
-    | "chatSendStream"
     | "createTask"
     | "decideApproval"
     | "askAnswer"

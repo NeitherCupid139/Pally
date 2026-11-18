@@ -1,6 +1,6 @@
 // ThoughtTrace —— 任务执行记录的轨迹视图（`ThinkingTrace` 的接线层）。
 //
-// 事件 → 行的映射在 `trace-rows.ts`（与 `ToolChips` / 任务行共用一份来源）。这里只把
+// 事件 → 行的映射在 `trace-rows.ts`（与 Chat 的工具行共用一份来源）。这里只把
 // 它交给思考轨迹组件，并补上「加载中」与状态表头文案。
 
 import { Text, computed, type JSX } from "nsh"

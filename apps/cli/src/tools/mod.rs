@@ -943,10 +943,10 @@ pub fn tool_action(tool: &str) -> String {
         "soul_note" => "soul.write",
         // 项目共享上下文（P1.29）：本库项目文档，R1 自动放行留审计。
         "project_note" => "project.write",
-        // Chat Agent 的后台任务控制（ADR-0040）：派发 / 注入 / 取消，全本机控制面。
-        // task_send 必须有映射：漏了会落 `other` 裸名兜底 R1 且不在自动放行白名单，
-        // 每次派活都停审批（2026-11-12 mail_list 漏映射风暴同款）。
-        "task_send" => "task.dispatch",
+        // Chat Agent 的后台任务控制（双 Agent，ADR-0033/0045）：steer 注入 /
+        // 取消，全本机控制面。必须有映射：漏了会落 `other` 裸名兜底 R1 且不在
+        // 自动放行白名单，每次控制都停审批（2026-11-12 mail_list 漏映射风暴同款）。
+        "agent_steer" => "task.steer",
         "agent_cancel" => "task.cancel",
         // Craft（ADR-0037）：编译工作区里的 craft 应用，只写 work_dir 内的产物，R1。
         "craft_build" => "craft.build",

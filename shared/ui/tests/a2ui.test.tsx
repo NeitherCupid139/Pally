@@ -8,6 +8,7 @@ import {
   validateRendererEvent,
 } from "../src/a2ui/protocol"
 import { streamFrameMatchesReceipt, upsertStableAssistantMessage } from "../src/a2ui/chat-row"
+import { selectChatRowsToApply } from "../src/chat-feed"
 import { makeA2UIRendererTransport } from "../src/a2ui/transport"
 import { A2UI_MODAL_ANIMATION, A2UI_SURFACE_MAX_WIDTH, catalogAccessibilityLabel, catalogAccessibilityOptions, dispatchAction, executeRendererFunction, resolveCatalogValue, type CatalogRuntime } from "../src/a2ui/catalog"
 import { A2UIStore, a2uiSessions, surfacesForMessage } from "../src/a2ui/store"
@@ -145,4 +146,37 @@ test("A2UI surface maxWidth 620、Basic control 暴露读屏 label、弹层静�
   expect(A2UI_SURFACE_MAX_WIDTH).toBe(620)
   expect(catalogAccessibilityLabel({ component: "Button", "@accessibility": { label: "提交订单" } }, runtime)).toBe("提交订单")
   expect(A2UI_MODAL_ANIMATION).toBe("none")
+})
+
+test("feed 行应用判定：新行应用、正文有变化的旧行重放、未变的旧行跳过", () => {
+  // 新行（seq > 游标）照常应用。
+  expect(selectChatRowsToApply([{ seq: 64, text: "x" }], 63, new Map())).toHaveLength(1)
+  // A2UI 流回合「开始即插空行、正文原地 UPDATE」：在逧行的空正文被游标越过后，
+  // 完成正文到达时必须重放——否则回复永远不进会话（2026-11-17 人工报）。
+  const seen = new Map<number, string>([[61, ""]])
+  expect(selectChatRowsToApply([{ seq: 61, text: "done" }], 69, seen)).toHaveLength(1)
+  // 正文没变的行不重放（快照每秒都带最近 50 条，去重靠它）。
+  expect(selectChatRowsToApply([{ seq: 61, text: "done" }], 69, new Map([[61, "done"]]))).toHaveLength(0)
+  // 从未记录过正文的旧行补放一次：修复旧版本游标越过造成的缺口；
+  // 应用层按稳定 id 幂等（已在会话里的行原位更新，不会重复）。
+  expect(selectChatRowsToApply([{ seq: 61, text: "done" }], 69, new Map())).toHaveLength(1)
+})
+
+test("补放旧行按 sentAt 插到会话正确位置；已有行原位更新不挪位", () => {
+  const base = [
+    { id: "u1", kind: "user" as const, text: "q1", sentAt: 1_000 },
+    { id: "59", kind: "bot" as const, text: "old", sentAt: 2_000 },
+    { id: "u2", kind: "user" as const, text: "q2", sentAt: 3_000 },
+  ]
+  // 补放一条时间上落在 bot 59 与 u2 之间的回复：插进中间，不是尾部追加。
+  const out = upsertStableAssistantMessage(base, { botId: "b", taskId: "chat:b", sourceMessageId: "61" }, "done", undefined, true, 2_500)
+  expect(out.map((m) => m.id)).toEqual(["u1", "59", "61", "u2"])
+  // 已有行（id 59）原位更新：文本换新、位置不动、时间戳保留。
+  const updated = upsertStableAssistantMessage(out, { botId: "b", taskId: "chat:b", sourceMessageId: "59" }, "newer", undefined, true, 9_999)
+  expect(updated.map((m) => m.id)).toEqual(["u1", "59", "61", "u2"])
+  expect(updated[1].kind === "bot" && updated[1].text).toBe("newer")
+  expect(updated[1].kind === "bot" && updated[1].sentAt).toBe(2_000)
+  // 不带 insertSentAt（流式路径）仍是尾部追加。
+  const appended = upsertStableAssistantMessage(base, { botId: "b", sourceMessageId: "62" }, "live")
+  expect(appended.map((m) => m.id)).toEqual(["u1", "59", "u2", "62"])
 })
