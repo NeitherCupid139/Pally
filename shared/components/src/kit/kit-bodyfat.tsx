@@ -197,16 +197,17 @@ export function BodyFatCard(props: BodyFatCardProps) {
 			</View>
 
 			{/* 脚：口径说明 */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }}>
-				<View style={{ height: 1, marginBottom: 10, backgroundColor: T.surfaceSeparator }} />
-				<View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-					<Icons name="weight" size={11} color={T.muted} />
-					<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 2 }}>
-						{props.note ??
-							"围度来自你的原话 · 美国海军围度公式估算，腰围量肚脐水平、颈围量喉结下方；个体差异较大，只适合作趋势参考，不是医疗诊断"}
-					</Text>
+			<If when={!!props.note} else={<View style={{ height: 16 }} />}>
+				<View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }}>
+					<View style={{ height: 1, marginBottom: 10, backgroundColor: T.surfaceSeparator }} />
+					<View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+						<Icons name="weight" size={11} color={T.muted} />
+						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 2 }}>
+							{props.note}
+						</Text>
+					</View>
 				</View>
-			</View>
+			</If>
 		</View>
 	);
 }

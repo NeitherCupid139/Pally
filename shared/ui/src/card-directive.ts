@@ -95,6 +95,11 @@
 //   瓷砖    ```tile      {"areaM2","tileLengthCm","tileWidthCm","wastePct","perBox","title","note"}（片数与箱数界面算）
 //   体脂率  ```bodyfat   {"sex","heightCm","waistCm","neckCm","hipCm","weightKg","title","note"}（体脂率与分级按海军公式界面算）
 //   订阅    ```subscription {"title","items":[{name,amount,cycle}],"currency","note"}（年支出与月均界面按周期折算）
+//   对比度  ```contrast   {"title","fg","bg","note"}（对比度与 WCAG 各档界面按相对亮度算）
+//   1RM    ```onerepmax {"title","weightKg","reps","note"}（1RM 与训练表界面按 Brzycki 算）
+//   宏量    ```macros   {"title","kcal","weightKg","goal","note"}（蛋白 / 脂肪 / 碳水克数界面算）
+//   子网    ```subnet   {"title","ip","prefix","note"}（网络 / 广播 / 主机数界面按位运算算）
+//   回本    ```roi      {"title","invest","monthlyProfit","currency","note"}（回本月份与回报率界面算）
 //
 // 任一围栏不合法 → **整段回落正文**（宁可显示原文，也不显示一张错卡）。
 
@@ -197,6 +202,11 @@ import type {
   TileCardView,
   BodyFatCardView,
   SubscriptionCardView,
+  ContrastCardView,
+  OneRepMaxCardView,
+  MacrosCardView,
+  SubnetCardView,
+  RoiCardView,
   MermaidCardView,
 } from "./data"
 import type { MapMarkerData } from "../../components/src/kit/kit-map"
@@ -219,6 +229,11 @@ import { parkingReport } from "../../components/src/kit/kit-parking"
 import { tileReport } from "../../components/src/kit/kit-tile"
 import { bodyFatReport } from "../../components/src/kit/kit-bodyfat"
 import { subscriptionReport } from "../../components/src/kit/kit-subscription"
+import { contrastReport } from "../../components/src/kit/kit-contrast"
+import { oneRepMaxReport } from "../../components/src/kit/kit-onerepmax"
+import { macroReport } from "../../components/src/kit/kit-macros"
+import { subnetReport } from "../../components/src/kit/kit-subnet"
+import { roiReport } from "../../components/src/kit/kit-roi"
 import { parseWeatherView } from "./weather-directive"
 
 /** 单块体积上限：异常输出不拖垮解析与消息流。 */
@@ -321,6 +336,11 @@ const LANGS = [
   "tile",
   "bodyfat",
   "subscription",
+  "contrast",
+  "onerepmax",
+  "macros",
+  "subnet",
+  "roi",
   "mermaid",
 ] as const
 const FENCE = new RegExp(String.raw`\`\`\`(${LANGS.join("|")})[ \t]*\r?\n([\s\S]*?)\`\`\``, "g")
@@ -1056,6 +1076,22 @@ const MAX_BODYFAT_GIRTH = 200
 const MAX_SUBSCRIPTION_ITEMS = 8
 const MAX_SUBSCRIPTION_AMOUNT = 100_000
 const SUBSCRIPTION_CYCLES = ["week", "month", "quarter", "year"] as const
+/** 1RM 卡：重量与次数（与 kit-onerepmax 的取值域严格一致）。 */
+const MIN_ONEREPMAX_WEIGHT = 1
+const MAX_ONEREPMAX_WEIGHT = 500
+const MIN_ONEREPMAX_REPS = 1
+const MAX_ONEREPMAX_REPS = 15
+/** 宏量卡：热量、体重与目标（与 kit-macros 的取值域严格一致）。 */
+const MIN_MACROS_KCAL = 500
+const MAX_MACROS_KCAL = 10_000
+const MIN_MACROS_WEIGHT = 20
+const MAX_MACROS_WEIGHT = 300
+const MACRO_GOALS = ["cut", "maintain", "bulk"] as const
+/** 子网卡：掩码位数。 */
+const MIN_SUBNET_PREFIX = 0
+const MAX_SUBNET_PREFIX = 32
+/** 回本卡：金额上限（与 kit-roi 的取值域严格一致）。 */
+const MAX_ROI_AMOUNT = 1_000_000_000
 const MAX_UNITPRICE_QTY = 1_000_000
 /** 运动消耗卡的时长（分钟）与体重（kg）上限。 */
 const MAX_BURN_MINUTES = 1440
@@ -2851,6 +2887,87 @@ function parseSubscription(v: unknown): SubscriptionCardView | null {
   return { title, items, currency, note }
 }
 
+/**
+ * 颜色对比度卡：两个十六进制色值来自用户原话；**对比度与各档通过与否不进
+ * 围栏**——UI 按 WCAG 相对亮度算。色值在解析层归一成 #RRGGBB。
+ */
+function parseContrast(v: unknown): ContrastCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  if (title === null || note === null) return null
+  if (!isStr(v.fg) || !isStr(v.bg)) return null
+  const report = contrastReport(v.fg, v.bg)
+  if (!report) return null
+  return { title, fg: report.fg, bg: report.bg, note }
+}
+
+/**
+ * 1RM 估算卡：重量与次数来自用户原话；**1RM 与训练表不进围栏**——
+ * UI 按 Brzycki 公式算。
+ */
+function parseOneRepMax(v: unknown): OneRepMaxCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  if (title === null || note === null) return null
+  if (!isNum(v.weightKg) || v.weightKg < MIN_ONEREPMAX_WEIGHT || v.weightKg > MAX_ONEREPMAX_WEIGHT) return null
+  if (!isNum(v.reps) || !Number.isInteger(v.reps) || v.reps < MIN_ONEREPMAX_REPS || v.reps > MAX_ONEREPMAX_REPS) return null
+  if (!oneRepMaxReport(v.weightKg, v.reps)) return null
+  return { title, weightKg: v.weightKg, reps: v.reps, note }
+}
+
+/**
+ * 宏量营养素卡：热量 / 体重 / 目标来自用户原话；**克数与占比不进围栏**——
+ * UI 按蛋白 g/kg + 脂肪 25% 算。
+ */
+function parseMacros(v: unknown): MacrosCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  if (title === null || note === null) return null
+  if (!isNum(v.kcal) || v.kcal < MIN_MACROS_KCAL || v.kcal > MAX_MACROS_KCAL) return null
+  if (!isNum(v.weightKg) || v.weightKg < MIN_MACROS_WEIGHT || v.weightKg > MAX_MACROS_WEIGHT) return null
+  let goal: MacrosCardView["goal"]
+  if (v.goal !== undefined) {
+    if (!isStr(v.goal) || !(MACRO_GOALS as readonly string[]).includes(v.goal)) return null
+    goal = v.goal as MacrosCardView["goal"]
+  }
+  if (!macroReport(v.kcal, v.weightKg, goal ?? "maintain")) return null
+  return { title, kcal: v.kcal, weightKg: v.weightKg, goal, note }
+}
+
+/**
+ * IPv4 子网卡：IP 与掩码位数来自用户原话；**网络 / 广播 / 主机数不进围栏**——
+ * UI 按位运算算。IPv4 地址的合法性在解析层用同一 `subnetReport` 校验。
+ */
+function parseSubnet(v: unknown): SubnetCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  if (title === null || note === null) return null
+  if (!isStr(v.ip)) return null
+  if (!isNum(v.prefix) || !Number.isInteger(v.prefix) || v.prefix < MIN_SUBNET_PREFIX || v.prefix > MAX_SUBNET_PREFIX) return null
+  if (!subnetReport(v.ip, v.prefix)) return null
+  return { title, ip: v.ip.trim(), prefix: v.prefix, note }
+}
+
+/**
+ * 回本与回报卡：投入与月净收益来自用户原话；**回本月份与回报率不进围栏**——
+ * UI 按线性口径算。
+ */
+function parseRoi(v: unknown): RoiCardView | null {
+  if (!isObj(v)) return null
+  const title = optText(v.title, 40)
+  const note = optText(v.note, 120)
+  const currency = optText(v.currency, 4)
+  if (title === null || note === null || currency === null) return null
+  if (!isNum(v.invest) || v.invest < 1 || v.invest > MAX_ROI_AMOUNT) return null
+  if (!isNum(v.monthlyProfit) || v.monthlyProfit <= 0 || v.monthlyProfit > MAX_ROI_AMOUNT) return null
+  if (!roiReport(v.invest, v.monthlyProfit)) return null
+  return { title, invest: v.invest, monthlyProfit: v.monthlyProfit, currency, note }
+}
+
 function parseCardValue(lang: string, value: unknown): CardView | null {
   switch (lang) {
     case "map": {
@@ -2903,7 +3020,7 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     }
     case "countdown": {
       const data = parseCountdown(value)
-      return data ? { type: "countdown", data } : null
+      return data ? { type: "date", data: { variant: "countdown", data } } : null
     }
     case "translate": {
       const data = parseTranslate(value)
@@ -2927,7 +3044,7 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     }
     case "compare": {
       const data = parseCompare(value)
-      return data ? { type: "compare", data } : null
+      return data ? { type: "rank", data: { variant: "compare", data } } : null
     }
     case "trip": {
       const data = parseTrip(value)
@@ -2955,7 +3072,7 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     }
     case "split": {
       const data = parseSplit(value)
-      return data ? { type: "split", data } : null
+      return data ? { type: "bill", data: { variant: "split", data } } : null
     }
     case "chart": {
       const data = parseChart(value)
@@ -2971,7 +3088,7 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     }
     case "convert": {
       const data = parseConvert(value)
-      return data ? { type: "convert", data } : null
+      return data ? { type: "rep", data: { variant: "convert", data } } : null
     }
     case "links": {
       const data = parseLinks(value)
@@ -2979,7 +3096,7 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     }
     case "loan": {
       const data = parseLoan(value)
-      return data ? { type: "loan", data } : null
+      return data ? { type: "debt", data: { variant: "loan", data } } : null
     }
     case "bmi": {
       const data = parseBmi(value)
@@ -2995,7 +3112,7 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     }
     case "decision": {
       const data = parseDecision(value)
-      return data ? { type: "decision", data } : null
+      return data ? { type: "rank", data: { variant: "decision", data } } : null
     }
     case "worldclock": {
       const data = parseWorldClock(value)
@@ -3035,7 +3152,7 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     }
     case "scorecard": {
       const data = parseScorecard(value)
-      return data ? { type: "scorecard", data } : null
+      return data ? { type: "rank", data: { variant: "scorecard", data } } : null
     }
     case "qrcode": {
       const data = parseQrcode(value)
@@ -3071,7 +3188,7 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     }
     case "epoch": {
       const data = parseEpoch(value)
-      return data ? { type: "epoch", data } : null
+      return data ? { type: "rep", data: { variant: "epoch", data } } : null
     }
     case "aqi": {
       const data = parseAqi(value)
@@ -3079,7 +3196,7 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     }
     case "base64": {
       const data = parseBase64(value)
-      return data ? { type: "base64", data } : null
+      return data ? { type: "rep", data: { variant: "base64", data } } : null
     }
     case "unitprice": {
       const data = parseUnitprice(value)
@@ -3095,7 +3212,7 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     }
     case "datediff": {
       const data = parseDatediff(value)
-      return data ? { type: "datediff", data } : null
+      return data ? { type: "date", data: { variant: "datediff", data } } : null
     }
     case "fuel": {
       const data = parseFuel(value)
@@ -3107,7 +3224,7 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     }
     case "radix": {
       const data = parseRadix(value)
-      return data ? { type: "radix", data } : null
+      return data ? { type: "rep", data: { variant: "radix", data } } : null
     }
     case "caffeine": {
       const data = parseCaffeine(value)
@@ -3119,7 +3236,7 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     }
     case "salary": {
       const data = parseSalary(value)
-      return data ? { type: "salary", data } : null
+      return data ? { type: "pay", data: { variant: "salary", data } } : null
     }
     case "water": {
       const data = parseWater(value)
@@ -3159,11 +3276,11 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     }
     case "numcn": {
       const data = parseNumcn(value)
-      return data ? { type: "numcn", data } : null
+      return data ? { type: "rep", data: { variant: "numcn", data } } : null
     }
     case "installment": {
       const data = parseInstallment(value)
-      return data ? { type: "installment", data } : null
+      return data ? { type: "debt", data: { variant: "installment", data } } : null
     }
     case "pregnancy": {
       const data = parsePregnancy(value)
@@ -3175,11 +3292,11 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     }
     case "weeknum": {
       const data = parseWeeknum(value)
-      return data ? { type: "weeknum", data } : null
+      return data ? { type: "date", data: { variant: "weeknum", data } } : null
     }
     case "tip": {
       const data = parseTip(value)
-      return data ? { type: "tip", data } : null
+      return data ? { type: "bill", data: { variant: "tip", data } } : null
     }
     case "vat": {
       const data = parseVat(value)
@@ -3199,15 +3316,15 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     }
     case "hourly": {
       const data = parseHourly(value)
-      return data ? { type: "hourly", data } : null
+      return data ? { type: "pay", data: { variant: "hourly", data } } : null
     }
     case "overtime": {
       const data = parseOvertime(value)
-      return data ? { type: "overtime", data } : null
+      return data ? { type: "pay", data: { variant: "overtime", data } } : null
     }
     case "paint": {
       const data = parsePaint(value)
-      return data ? { type: "paint", data } : null
+      return data ? { type: "material", data: { variant: "paint", data } } : null
     }
     case "deficit": {
       const data = parseDeficit(value)
@@ -3223,7 +3340,7 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     }
     case "tile": {
       const data = parseTile(value)
-      return data ? { type: "tile", data } : null
+      return data ? { type: "material", data: { variant: "tile", data } } : null
     }
     case "bodyfat": {
       const data = parseBodyfat(value)
@@ -3232,6 +3349,26 @@ function parseCardValue(lang: string, value: unknown): CardView | null {
     case "subscription": {
       const data = parseSubscription(value)
       return data ? { type: "subscription", data } : null
+    }
+    case "contrast": {
+      const data = parseContrast(value)
+      return data ? { type: "contrast", data } : null
+    }
+    case "onerepmax": {
+      const data = parseOneRepMax(value)
+      return data ? { type: "onerepmax", data } : null
+    }
+    case "macros": {
+      const data = parseMacros(value)
+      return data ? { type: "macros", data } : null
+    }
+    case "subnet": {
+      const data = parseSubnet(value)
+      return data ? { type: "subnet", data } : null
+    }
+    case "roi": {
+      const data = parseRoi(value)
+      return data ? { type: "roi", data } : null
     }
     default:
       return null

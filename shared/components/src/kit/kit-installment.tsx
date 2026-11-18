@@ -6,8 +6,9 @@
 // 本组件在渲染时算，模型不写「年化 13%」。
 //
 // 口径：等本等费（信用卡分期通行口径）——每期还 本金/期数 + 本金×每期费率；
-// 总费用 = 本金 × 每期费率 × 期数。名义年化 = 每期费率 × 期数（最容易被拿去
-// 宣传的数字）；**实际年化按 IRR 解**：现金流是 +本金 −（每期还款 × n 期），
+// 总费用 = 本金 × 每期费率 × 期数。名义年化 = 每期费率 × 12（× 期数算出的是
+// 整个分期期的总费率不是年化，但仍是最容易被拿去宣传的数字）；**实际年化按
+// IRR 解**：现金流是 +本金 −（每期还款 × n 期），
 // 月内利率 r 满足 Σ pay/(1+r)^k = 本金，二分到 1e-9（真实年化通常是名义的
 // 近两倍——这正是这张卡要揭的）。期数 1–36 白名单外拒绝。
 
@@ -37,7 +38,7 @@ export interface InstallmentReport {
 	perPeriod: number;
 	/** 总手续费（元，2 位小数）。 */
 	totalFee: number;
-	/** 名义年化（每期费率 × 期数，%）。 */
+	/** 名义年化（每期费率 × 12，%）。 */
 	nominalPct: number;
 	/** 实际年化 IRR（%，1 位小数）。 */
 	irrPct: number;
@@ -93,7 +94,8 @@ export function installmentReport(
 	return {
 		perPeriod,
 		totalFee,
-		nominalPct: Math.round(feeRate * months * 1000) / 10,
+		// 名义年化 = 每期费率 × 12；× 期数算出的是整个分期期的总费率，不是年化
+		nominalPct: Math.round(feeRate * 12 * 1000) / 10,
 		irrPct,
 	};
 }
@@ -180,15 +182,17 @@ export function InstallmentCard(props: InstallmentCardProps) {
 			</View>
 
 			{/* 脚：口径说明 */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }}>
-				<View style={{ height: 1, marginBottom: 10, backgroundColor: T.surfaceSeparator }} />
-				<View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-					<Icons name="credit-card" size={11} color={T.muted} />
-					<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 2 }}>
-						{props.note ?? "本金与费率来自你的原话 · 每期还本金均摊 + 手续费；实际年化按 IRR 解（通常比名义年化高近一倍）"}
-					</Text>
+			<If when={!!props.note} else={<View style={{ height: 16 }} />}>
+				<View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }}>
+					<View style={{ height: 1, marginBottom: 10, backgroundColor: T.surfaceSeparator }} />
+					<View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+						<Icons name="credit-card" size={11} color={T.muted} />
+						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 2 }}>
+							{props.note}
+						</Text>
+					</View>
 				</View>
-			</View>
+			</If>
 		</View>
 	);
 }

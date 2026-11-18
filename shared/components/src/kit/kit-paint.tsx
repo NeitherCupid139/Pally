@@ -165,16 +165,17 @@ export function PaintCard(props: PaintCardProps) {
 			</View>
 
 			{/* 脚：口径说明 */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }}>
-				<View style={{ height: 1, marginBottom: 10, backgroundColor: T.surfaceSeparator }} />
-				<View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-					<Icons name="paint-roller" size={11} color={T.muted} />
-					<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 2 }}>
-						{props.note ??
-							`尺寸来自你的原话 · 用量 = 墙面 × 遍数 ÷ 涂布面积（每升 ${props.coveragePerL ?? 12} m²/L${r?.estimated ? "，未给的高 / 门窗按 2.8 m / 0 算" : ""}），桶数向上取整、建议多备一点补涂`}
-					</Text>
+			<If when={!!props.note} else={<View style={{ height: 16 }} />}>
+				<View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }}>
+					<View style={{ height: 1, marginBottom: 10, backgroundColor: T.surfaceSeparator }} />
+					<View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+						<Icons name="paint-roller" size={11} color={T.muted} />
+						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 2 }}>
+							{props.note}
+						</Text>
+					</View>
 				</View>
-			</View>
+			</If>
 		</View>
 	);
 }

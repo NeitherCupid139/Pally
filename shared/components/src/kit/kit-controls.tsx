@@ -1527,9 +1527,6 @@ function PressableFeedbackDemo() {
 					<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: T.foreground }}>
 						可按压卡片
 					</Text>
-					<Text style={{ fontSize: text.sm.size, color: T.muted }}>
-						按住试试——按下时整卡缩到 97%。
-					</Text>
 				</Button>
 			</DemoBlock>
 		</View>

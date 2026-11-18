@@ -170,16 +170,17 @@ export function TileCard(props: TileCardProps) {
 			</View>
 
 			{/* 脚：口径说明 */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }}>
-				<View style={{ height: 1, marginBottom: 10, backgroundColor: T.surfaceSeparator }} />
-				<View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-					<Icons name="grid-2x2" size={11} color={T.muted} />
-					<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 2 }}>
-						{props.note ??
-							`面积与规格来自你的原话 · 片数 = 面积 × (1 + 损耗) ÷ 单片面积，向上取整${r?.estimated ? "（未给的按 60×60 cm / 8% 损耗估）" : ""}；异形铺法建议把损耗调到 10–15%`}
-					</Text>
+			<If when={!!props.note} else={<View style={{ height: 16 }} />}>
+				<View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }}>
+					<View style={{ height: 1, marginBottom: 10, backgroundColor: T.surfaceSeparator }} />
+					<View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+						<Icons name="grid-2x2" size={11} color={T.muted} />
+						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 2 }}>
+							{props.note}
+						</Text>
+					</View>
 				</View>
-			</View>
+			</If>
 		</View>
 	);
 }

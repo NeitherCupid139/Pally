@@ -61,7 +61,8 @@ export function tipReport(bill: number, tipRate: number | undefined, people: num
 	const tip = round2(bill * rate);
 	const total = round2(bill + tip);
 	// 每人向上取整到分：AA 不找零，多出的零头记给发起人。
-	const perPerson = Math.ceil(total * 100 / people) / 100;
+	// 先把总额 snap 到整数分——total*100 会因浮点溢出到 110.000…01，直接 ceil 会多收一分
+	const perPerson = Math.ceil(Math.round(total * 100) / people) / 100;
 	return {
 		tip,
 		total,
@@ -165,15 +166,17 @@ export function TipCard(props: TipCardProps) {
 			</View>
 
 			{/* 脚：口径说明 */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }}>
-				<View style={{ height: 1, marginBottom: 10, backgroundColor: T.surfaceSeparator }} />
-				<View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-					<Icons name="hand-coins" size={11} color={T.muted} />
-					<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 2 }}>
-						{props.note ?? "账单 / 小费率 / 人数来自你的原话 · 每人金额向上取整到分（AA 不找零），多收零头已单列"}
-					</Text>
+			<If when={!!props.note} else={<View style={{ height: 16 }} />}>
+				<View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }}>
+					<View style={{ height: 1, marginBottom: 10, backgroundColor: T.surfaceSeparator }} />
+					<View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+						<Icons name="hand-coins" size={11} color={T.muted} />
+						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 2 }}>
+							{props.note}
+						</Text>
+					</View>
 				</View>
-			</View>
+			</If>
 		</View>
 	);
 }

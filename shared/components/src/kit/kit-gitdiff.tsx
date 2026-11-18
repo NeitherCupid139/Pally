@@ -111,12 +111,14 @@ export function GitDiffCard(props: GitDiffCardProps) {
 			{/* 脚注 */}
 			<View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }}>
 				<View style={{ height: 1, marginBottom: 10, backgroundColor: T.surfaceSeparator }} />
-				<View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-					<Icons name="git-branch" size={11} color={T.muted} />
-					<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 1 }}>
-						{props.note ?? "改动建议由助理给出 · 不会自动应用"}
-					</Text>
-				</View>
+				<If when={!!props.note} else={<View style={{ height: 16 }} />}>
+					<View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+						<Icons name="git-branch" size={11} color={T.muted} />
+						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 1 }}>
+							{props.note}
+						</Text>
+					</View>
+				</If>
 			</View>
 		</View>
 	);

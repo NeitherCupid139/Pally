@@ -68,6 +68,7 @@ export function CommandPalette(props: PaletteProps) {
 					value={props.query()}
 					onChange={({ value }) => props.setQuery(value)}
 					autoFocus
+					accessibilityLabel="搜索文档"
 					placeholder="搜索文档…"
 					style={{
 						flex: 1,

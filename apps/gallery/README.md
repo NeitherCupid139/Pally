@@ -39,13 +39,15 @@ nsh build gallery      # = cd apps/gallery && nsh build        产出 bundle
 nsh test gallery       # = cd apps/gallery && nsh test         无头测试（文字与层级，不做视觉验证）
 ```
 
-`nsh test` 跑同目录的 `App.test.tsx`（17 项：首屏清单与页面、预览尺寸切换与双形态页、
+`nsh test` 跑同目录的 `App.test.tsx`（22 项：首屏清单与页面、预览尺寸切换与双形态页、
 ⌘K 跳转、点侧栏换页、ActionNode 悬停展开、MagneticSelect 改选、
 ContextMeter 折叠与占比、DynamicIsland 开合与内层按钮、
 Carousel 页转盘、InputOTP 页动效变体的接受 / 拒绝两条路径、StepPlayer 走步与回卷、
 WeatherCard 预报日切换、StockCard 周期切换、SnapshotToolbar 菜单与截图变形、
 BoardingPass 状态切换与值机状态机、JapaneseReceipt 消费账单按日期重算商品 / 合计 / 结语 / 条码、
-MailCard 页时间轴 / 同发件人合流 / 未读徽标清零）。
+MailCard 页时间轴 / 同发件人合流 / 未读徽标清零、
+侧栏场景分组折叠与字母序切换、Luggage 分段尺寸、CassettePlayer 播放与重绕、
+RadioWidget 点刻度换台）。
 
 ## 套件分层
 
@@ -89,6 +91,19 @@ MailCard 页时间轴 / 同发件人合流 / 未读徽标清零）。
 
 正文左右内边距：面板宽 − 桌面正文宽度后居中分摊（至少 24，见 `App.tsx` 的 `contentInset`）。
 
+## 卡片规格
+
+卡片页的「示例」上方多一排档位钮（`src/card-size.tsx`，2026-11-17 人工指示；4×4 已按同批指示去掉）：
+
+| 档位 | 网格 | 说明 |
+| --- | --- | --- |
+| 小 | 2×2 | 最常见，适合显示单一信息 |
+| 中 | 4×2 | 横向长方形，适合显示更多内容 |
+
+应用面：侧栏五个「卡片 · …」分组里的全部条目，加上数据展示里同样是消息卡的富卡（Stock / Event / Calendar / Mail / Parcel / Cart 等）；Mermaid 图表除外——它是按源码画的图，不是内容卡。默认中档。
+
+规格只约束**示例宽度**：格子宽 =（示例栏实测宽 − 3 × 12）/ 4，槽宽 = 列跨 × 格子 + 各自的缝；不画底板 / 描边（示例区本来就不套背景卡），也不约束高度。高度与内部排布由**卡片自己**按 `size` 重排：`TodoCard`、`CountdownCard` 已接（小档收紧字号 / 内边距、只露前几项，中档整宽改横排），其余卡片暂时只跟着变宽，后续逐张接。档位是模块级信号（只在 `CARD_SIZE_SPEC` 一处定义），翻页回来保持上次选的那一档。
+
 ## 图标：苹果宿主用 SF Symbols，其余画 lucide
 
 分流键是**宿主探针**，不是 `platform.os`（开发宿主在 macOS 上也不注册原生组件，按平台
@@ -121,6 +136,7 @@ MailCard 页时间轴 / 同发件人合流 / 未读徽标清零）。
 | 图标总表 | `src/demos-icons.tsx`（侧栏「Icons」） | 铺开 `shared/components/src/icons-data.ts` 的全部 1908 个字形 + 实心品牌标（按名字字母序），点一格 `Clipboard.writeText` 复制图标名，1.6s 高亮后还原；宿主注册了 `PallySFSymbol` 时命中的那批显示系统符号（分流同 `Icons`）。网格交给 `<List>` 原生虚拟化（列数按窗口宽 4 / 3 / 2，`estimatedItemSize` 38，自己的滚动框 320–560 高）：只有视口附近的 cell 真的挂载 / 有 `<Canvas>`，格子复用后按 `item()` 现读重绘 |
 | 复制 | `PagePanel.tsx` | `Clipboard.writeText`（标题 / 描述 / 导语拼成 markdown），1.6s 后标签从「已复制」回到「复制」 |
 | 取色 | `shared/components/src/kit/kit-colors.tsx` | ColorPicker 弹层里的色板组 / 色域 / 色带与页内的「直接输入色值」是**同一份 HSV 状态**：点色板把该 hex 反解回 `hue/sat/val`（`hexToHsv`），拖色域改 `sat` 与 `val`，拖色带改 `hue`，输入框写字也回解成同一份三元组；色域 / 色带走 `PanResponder` 真拖拽（拇指 `pointerEvents: "none"`），选中态与拇指位置一律传访问器，色板选中环走动画值淡入 + 缩放 |
+| 卡片规格（小 / 中） | `src/card-size.tsx` | 卡片页「示例」上方一排档位钮（小 2×2 / 中 4×2，默认中）；口径与已接卡片见上文「卡片规格」节 |
 | 组件示例 | `src/demos.tsx` + `shared/components/src/kit/kit-*.tsx` | 组件页内嵌**活示例**（真渲染、可交互）。**示例区不套背景卡，直接渲染组件本体**（卡的底色与 `overflow: hidden` 会限制浮层 / 阴影 / 自撑高度组件的展示）。**Kit / Kit Mobile 两档是 Pally 组件套件**：视觉规格按自己的设计档（色值按 oklch 主题变量精确换算成 sRGB，尺寸按桌面档） |
 | 浮层 | `shared/components/src/kit/kit.tsx` | **全部自绘浮层（下拉 / 菜单 / 气泡 / 日历 / 取色）由 `KitPopover`（层 1 `Overlay`）承载**：渲染在根 surface 顶层——不被后面的示例块盖住、不随父布局裁切、随触发器滚动移动；点外部（`onPressOutside`，触发器不算外部）、ESC（`onCancel`）、选中条目、再按触发器都收起。锚定 Overlay **不继承触发器宽度**，面板宽由调用方给定 |
 
@@ -150,8 +166,9 @@ src/Sidebar.tsx           # 左栏（整份清单 + 预览尺寸切换）
 src/Sticker.tsx           # 模切贴纸：选一颗飞到气泡角、撕下（含 StickerDemo）
 src/Markdown.tsx          # `TextView markdown` 的元素总表（含 MarkdownDemo；表格按套件 Table 规格覆盖）
 src/PagePanel.tsx         # 中间面板（面包屑顶栏 + 固定栏宽正文；移动档只缩示例）
+src/card-size.tsx         # 卡片两档规格（2×2 / 4×2）+ 示例卡槽
 src/overlays.tsx          # ⌘K 面板
-App.test.tsx              # 无头测试（17 项）
+App.test.tsx              # 无头测试（22 项）
 tsconfig.json             # extends .nsh/tsconfig.json（生成物）
 nsh.json                  # app 元数据（id dev.pally.gallery，锁浅色外观；clipboard 供复制按钮，network.hosts 供演示图源，openUrl 供演示外链）
 ```

@@ -547,9 +547,6 @@ export function ActionNodeDemo() {
   return (
     <View style={{ gap: 12, alignSelf: "flex-start" }}>
       <ActionNode onAction={(id) => last.set(id)} />
-      <Text style={{ fontSize: 12, color: color.mutedForeground }}>
-        {`把指针移到卡片上，四个操作会从右上角沿弧线展开。最后操作：${ACTS.find((a) => a.id === last())?.label ?? last()}`}
-      </Text>
     </View>
   );
 }

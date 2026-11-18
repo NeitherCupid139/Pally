@@ -9,6 +9,8 @@ import { Text, View, signal, type JSX } from "nsh";
 import { Button } from "nsh/base";
 import { color, space, text } from "../../../shared/components/src/kit/tokens";
 import { Icons, type IconsName } from "../../../shared/components/src/Icons";
+import { CARD_DEMOS } from "./CardDemos";
+import { CardSizeStage } from "./card-size";
 import { BUTTON_VARIANTS, DemoBlock, StyledButton, T } from "../../../shared/components/src/kit/kit";
 import { QrArrivalDemo } from "../../../shared/components/src/kit/kit-qr-arrival";
 import {
@@ -136,7 +138,9 @@ import { AgentScreenDemo } from "../../../shared/components/src/kit/kit-agent-sc
 import { GradientBackgroundDemo } from "../../../shared/components/src/kit/kit-gradient";
 import { ThinkingTraceDemo } from "../../../shared/components/src/kit/kit-thinking";
 import { TaskRowsDemo } from "../../../shared/components/src/kit/kit-taskrows";
-import { ToolChipsDemo } from "../../../shared/components/src/kit/kit-toolchips";
+import { LuggageDemo } from "../../../shared/components/src/kit/kit-luggage";
+import { CassetteDemo } from "../../../shared/components/src/kit/kit-cassette";
+import { RadioDemo } from "../../../shared/components/src/kit/kit-radio";
 
 // ---------------------------------------------------------------------------
 // Button（kit-button / m-button 共用）
@@ -182,16 +186,20 @@ function ButtonDemo() {
 				</View>
 			</DemoBlock>
 			<DemoBlock title="加载中">
-				<StyledButton label="上传中…" icon="loader-circle" />
+				<View style={{ flexDirection: "row" }}>
+					<StyledButton label="上传中…" icon="loader-circle" />
+				</View>
 			</DemoBlock>
 			<DemoBlock title="加载态">
 				{/* 点击进 2 秒加载态再弹回：静态双实例 + If 切换（派生样式会冻结）。 */}
-				<If
-					when={pending()}
-					else={<StyledButton label="上传文件" icon="paperclip" onPress={startUpload} />}
-				>
-					<StyledButton label="上传中…" icon="loader-circle" />
-				</If>
+				<View style={{ flexDirection: "row" }}>
+					<If
+						when={pending()}
+						else={<StyledButton label="上传文件" icon="paperclip" onPress={startUpload} />}
+					>
+						<StyledButton label="上传中…" icon="loader-circle" />
+					</If>
+				</View>
 			</DemoBlock>
 			<DemoBlock title="全宽">
 				<View style={{ width: 400, gap: space.x3 }}>
@@ -679,8 +687,6 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	"kit-thinking": ThinkingTraceDemo,
 	// ---- Task rows ----
 	"kit-taskrows": TaskRowsDemo,
-	// ---- Tool chips ----
-	"kit-toolchips": ToolChipsDemo,
 	// ---- Weather Day Switcher ----
 	"weather-card": WeatherCardDemo,
 	// ---- Stock Candle Chart ----
@@ -688,6 +694,8 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	"heart-rate-card": HeartRateCardDemo,
 	"event-card": EventCardDemo,
 	"calendar-day-card": CalendarDayCardDemo,
+	// ---- Luggage（行李箱尺寸选择） ----
+	"luggage": LuggageDemo,
 	// ---- Snapshot Toolbar ----
 	"snapshot-toolbar": SnapshotToolbarDemo,
 	// ---- Boarding Pass Check-in ----
@@ -746,6 +754,10 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	"kit-flashcard": FlashcardDemo,
 	"kit-focus": FocusTimeDemo,
 	"kit-celebration": CelebrationDemo,
+	// ---- Cassette（磁带播放机） ----
+	"cassette": CassetteDemo,
+	// ---- RadioWidget（复古收音机） ----
+	"radio-widget": RadioDemo,
 	"kit-map": MapDemo,
 	"kit-accordion": AccordionDemo,
 	"kit-breadcrumbs": BreadcrumbsDemo,
@@ -825,11 +837,45 @@ const DEMOS: Record<string, () => JSX.Element> = {
 	"m-text": TextKitDemo,
 	"m-pressable-feedback": PressableFeedbackDemo,
 	"m-scroll-shadow": ScrollShadowDemo,
+	...CARD_DEMOS,
 };
+
+/** 示例含多种变体（≥2 个 DemoBlock）的 id；其余页面示例单一。与上面 DEMOS 表的
+ *  各 demo 函数保持同步（新增多档位示例时记得加进来）。 */
+const MULTI_VARIANT_DEMOS: ReadonlySet<string> = new Set([
+	// ---- Kit（桌面）多档位示例 ----
+	"kit-accordion", "kit-alert", "kit-alert-dialog", "kit-autocomplete", "kit-avatar",
+	"kit-avatar-group", "kit-badge", "kit-breadcrumbs", "kit-button", "kit-button-group",
+	"kit-calendar", "kit-card", "kit-checkbox", "kit-checkbox-group", "kit-chip",
+	"kit-close-button", "kit-color-picker", "kit-color-slider", "kit-color-swatch",
+	"kit-combo-box", "kit-date-field", "kit-date-picker", "kit-date-range-picker",
+	"kit-description", "kit-disclosure", "kit-drawer", "kit-dropdown", "kit-error-message",
+	"kit-focus", "kit-input-group", "kit-kbd", "kit-label", "kit-link", "kit-list-box",
+	"kit-meter", "kit-number-field", "kit-pagination", "kit-progress-bar",
+	"kit-progress-circle", "kit-radio-group", "kit-scroll-shadow", "kit-search-field",
+	"kit-select", "kit-separator", "kit-skeleton", "kit-slider", "kit-spinner",
+	"kit-surface", "kit-table", "kit-tabs", "kit-tag-group", "kit-text-area",
+	"kit-text-field", "kit-thinking", "kit-time-field", "kit-toast", "kit-toggle-button",
+	"kit-toggle-button-group", "kit-toolbar", "kit-tooltip",
+	// ---- Kit Mobile 多档位示例 ----
+	"m-accordion", "m-alert", "m-avatar", "m-bottom-sheet", "m-button", "m-card",
+	"m-checkbox", "m-chip", "m-close-button", "m-description", "m-input-group",
+	"m-label", "m-link-button", "m-radio-group", "m-scroll-shadow", "m-search-field",
+	"m-select", "m-separator", "m-skeleton", "m-slider", "m-spinner", "m-surface",
+	"m-tabs", "m-tag-group", "m-text", "m-text-area", "m-text-field", "m-toast",
+	// ---- 其它多档位示例 ----
+	"agent-screen", "icons", "mail-card", "markdown",
+]);
+
+/** 页名下的描述行只在多种变体的页面显示；单一示例页面描述与示例重复（2026-11-17 人工指示）。 */
+export function demoHasVariants(id: string): boolean {
+	return MULTI_VARIANT_DEMOS.has(id);
+}
 
 /** 组件页的「示例」区：id 没收录的不渲染。示例**直接渲染本体**、不套背景卡——
  *  卡的底色与 overflow hidden 会限制浮层 / 阴影 / 自撑高度组件的展示
- *  （2026-10-25 人工指示）。 */
+ *  （2026-10-25 人工指示）。卡片页多一层卡槽（`card-size.tsx`）：小 2×2 /
+ *  中 4×2 / 大 4×4（人工指示 2026-11-17），非卡片页原样透传。 */
 export function DemoSection(props: { id: () => string }) {
 	return (
 		<If when={!!DEMOS[props.id()]}>
@@ -839,7 +885,7 @@ export function DemoSection(props: { id: () => string }) {
 				>
 					示例
 				</Text>
-				{DEMOS[props.id()]?.() ?? null}
+				<CardSizeStage id={props.id}>{DEMOS[props.id()]?.() ?? null}</CardSizeStage>
 			</View>
 		</If>
 	);

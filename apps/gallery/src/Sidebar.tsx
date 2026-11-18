@@ -10,13 +10,13 @@
 // 行为：预览尺寸切换、当前页切换、⌘K 打开搜索。清单不按平台过滤——所有组件
 // 永远同列（桌面专属、移动专属、双形态都在里面）。
 
-import { Scroll, Text, View, colorScheme, setColorScheme } from "nsh";
+import { Scroll, Text, View, colorScheme, setColorScheme, signal } from "nsh";
 import { Button } from "nsh/base";
 import { color, layout, radius, space, text } from "../../../shared/components/src/kit/tokens";
 import { Icons } from "../../../shared/components/src/Icons";
 import { Tabs } from "../../../shared/components/src/kit/kit-navigation";
 import { Kbd } from "./ui";
-import { sidebarItems, type NavItem, type Preview } from "./nav";
+import { CATEGORY_NAV, sidebarItems, type NavGroup, type NavItem, type Preview } from "./nav";
 
 export interface SidebarProps {
 	current: () => string;
@@ -213,7 +213,93 @@ function ViewportSwitch(props: { viewport: () => Preview; onViewport: (next: Pre
 	);
 }
 
+function NavGroupSection(props: {
+	group: NavGroup;
+	open: () => boolean;
+	onToggle: () => void;
+	current: () => string;
+	itemOpen: (id: string) => boolean;
+	itemToggle: (id: string) => void;
+	onSelect: (id: string) => void;
+}) {
+	return (
+		<View style={{ gap: 2, marginBottom: space.x2 }}>
+			<Button
+				onPress={props.onToggle}
+				accessibilityLabel={`分组：${props.group.title}`}
+				style={{
+					width: "100%",
+					flexDirection: "row",
+					alignItems: "center",
+					gap: space.x1_5,
+					paddingHorizontal: space.x2,
+					paddingVertical: space.x1_5,
+					borderRadius: radius.md,
+				}}
+				hoverStyle={{ backgroundColor: color.accent }}
+			>
+				<Icons
+					name={props.open() ? "chevron-down" : "chevron-right"}
+					size={13}
+					color={color.iconMuted}
+				/>
+				<Text
+					style={{
+						flex: 1,
+						fontSize: text.xs.size,
+						lineHeight: text.xs.line,
+						fontWeight: "600",
+						color: color.foreground,
+					}}
+				>
+					{props.group.title}
+				</Text>
+				<Text
+					style={{
+						fontSize: 11,
+						fontVariant: ["tabular-nums"],
+						color: color.mutedForeground,
+					}}
+				>
+					{`${props.group.items.length}`}
+				</Text>
+			</Button>
+			<If when={props.open()}>
+				<View style={{ gap: space.x0_5 }}>
+					{props.group.items.map((item) => (
+						<NavEntry
+							item={item}
+							depth={0}
+							current={props.current}
+							open={props.itemOpen}
+							toggle={props.itemToggle}
+							onSelect={props.onSelect}
+						/>
+					))}
+				</View>
+			</If>
+		</View>
+	);
+}
+
 export function Sidebar(props: SidebarProps) {
+	const grouped = signal(true);
+	const collapsedGroups = signal<Record<string, boolean>>({});
+	const isGroupOpen = (title: string) => collapsedGroups()[title] !== true;
+	const toggleGroup = (title: string) => {
+		collapsedGroups.update((map) => ({ ...map, [title]: map[title] !== true }));
+	};
+	const anyGroupOpen = () => CATEGORY_NAV.some((g) => collapsedGroups()[g.title] !== true);
+	const toggleAllGroups = () => {
+		if (anyGroupOpen()) {
+			const next: Record<string, boolean> = {};
+			for (const g of CATEGORY_NAV) next[g.title] = true;
+			collapsedGroups.set(next);
+		} else {
+			collapsedGroups.set({});
+		}
+	};
+
 	return (
 		<View
 			style={{
@@ -224,7 +310,7 @@ export function Sidebar(props: SidebarProps) {
 			}}
 		>
 			<View style={{ flex: 1 }}>
-				{/* 顶行：搜索（原折叠按钮所在行，折叠已移除） */}
+				{/* 顶行：搜索 */}
 				<View
 					style={{
 						height: layout.headerHeight,
@@ -240,31 +326,98 @@ export function Sidebar(props: SidebarProps) {
 				</View>
 
 				{/* 预览尺寸：桌面宽栏 / 移动窄栏（不换清单、不换页） */}
-				<View style={{ paddingHorizontal: space.x3 }}>
+				<View style={{ paddingHorizontal: space.x3, gap: space.x2 }}>
 					<ViewportSwitch viewport={props.viewport} onViewport={props.onViewport} />
+					<View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.x2 }}>
+						<View style={{ flexDirection: "row", alignItems: "center", gap: space.x1 }}>
+							<Button
+								onPress={() => grouped.set(true)}
+								accessibilityLabel="视图：分组"
+								style={{
+									paddingHorizontal: space.x2,
+									paddingVertical: space.x1,
+									borderRadius: radius.md,
+									backgroundColor: grouped() ? color.rowActive : "transparent",
+								}}
+							>
+								<Text style={{ fontSize: 11.5, fontWeight: grouped() ? "600" : "400", color: grouped() ? color.primary : color.mutedForeground }}>
+									分组
+								</Text>
+							</Button>
+							<Button
+								onPress={() => grouped.set(false)}
+								accessibilityLabel="视图：字母序"
+								style={{
+									paddingHorizontal: space.x2,
+									paddingVertical: space.x1,
+									borderRadius: radius.md,
+									backgroundColor: !grouped() ? color.rowActive : "transparent",
+								}}
+							>
+								<Text style={{ fontSize: 11.5, fontWeight: !grouped() ? "600" : "400", color: !grouped() ? color.primary : color.mutedForeground }}>
+									字母序
+								</Text>
+							</Button>
+						</View>
+						<If when={grouped()}>
+							<Button
+								onPress={toggleAllGroups}
+								accessibilityLabel={anyGroupOpen() ? "全部收起" : "全部展开"}
+								style={{
+									paddingHorizontal: space.x2,
+									paddingVertical: space.x1,
+									borderRadius: radius.md,
+								}}
+								hoverStyle={{ backgroundColor: color.accent }}
+							>
+								<Text style={{ fontSize: 11, color: color.mutedForeground }}>
+									{anyGroupOpen() ? "全部收起" : "全部展开"}
+								</Text>
+							</Button>
+						</If>
+					</View>
 				</View>
 
-				{/* 导航：整份组件清单（不分组、字母序；与预览尺寸无关） */}
+				{/* 导航：支持按分类分组折叠与字母序摊平两种视图 */}
 				<Scroll
 					style={{ flex: 1, marginTop: space.x2 }}
 					contentStyle={{
 						paddingHorizontal: space.x3,
-						paddingTop: space.x4,
+						paddingTop: space.x2,
 						paddingBottom: space.x8,
 					}}
 				>
-					<View style={{ gap: space.x0_5 }}>
-						{sidebarItems().map((item) => (
-							<NavEntry
-								item={item}
-								depth={0}
-								current={props.current}
-								open={props.open}
-								toggle={props.toggle}
-								onSelect={props.onSelect}
-							/>
-						))}
-					</View>
+					<If
+						when={grouped()}
+						else={
+							<View style={{ gap: space.x0_5 }}>
+								{sidebarItems().map((item) => (
+									<NavEntry
+										item={item}
+										depth={0}
+										current={props.current}
+										open={props.open}
+										toggle={props.toggle}
+										onSelect={props.onSelect}
+									/>
+								))}
+							</View>
+						}
+					>
+						<View style={{ gap: space.x1 }}>
+							{CATEGORY_NAV.map((group) => (
+								<NavGroupSection
+									group={group}
+									open={() => isGroupOpen(group.title)}
+									onToggle={() => toggleGroup(group.title)}
+									current={props.current}
+									itemOpen={props.open}
+									itemToggle={props.toggle}
+									onSelect={props.onSelect}
+								/>
+							))}
+						</View>
+					</If>
 				</Scroll>
 			</View>
 		</View>

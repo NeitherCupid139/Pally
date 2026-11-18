@@ -44,9 +44,6 @@ export function WeatherCardDemo() {
 				width={300}
 			/>
 			{card(SPANS[spanIndex()])}
-			<Text style={{ fontSize: 12, color: color.mutedForeground }}>
-				{`当前：${DAYS[picked()].day}（第 ${picked() + 1} 天）`}
-			</Text>
 		</View>
 	);
 }

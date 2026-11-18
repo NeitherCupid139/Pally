@@ -6,11 +6,18 @@
 //
 // 「工作日」按周一至周五计，**不含法定节假日**——节假日各地不同，界面不猜，
 // 卡片脚注写明这一口径。
+//
+// 三档设计（画廊并排比对，`variant` 1 = 默认）：
+//   1 读数：白色卡，一个天数做主读数，工作日 / 周末 / 周数只留一行细字；
+//   2 深色周刻度：固定深色卡，天数 + 一条按周打点的刻度尺；
+//   3 间隔票：白色纸面、mono 与虚线，同小票 / 登机牌的票面语汇。
 
-import { Text, View, type TextStyle, type ViewStyle } from "nsh";
+import { Text, View, type TextStyle } from "nsh";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { parseYmdTime } from "./date-ymd";
+
+export type DateDiffVariant = 1 | 2 | 3;
 
 export interface DateDiffCardProps {
 	/** 标题（「距离项目上线」）。 */
@@ -21,6 +28,8 @@ export interface DateDiffCardProps {
 	to: string;
 	/** 脚注备注。 */
 	note?: string;
+	/** 设计档：1 读数（默认）/ 2 深色周刻度 / 3 间隔票。 */
+	variant?: DateDiffVariant;
 	width?: number;
 	testID?: string;
 }
@@ -71,112 +80,260 @@ export function dateDiffReport(from: string, to: string): DateDiffReport | null 
 	};
 }
 
-const CARD: ViewStyle = {
-	width: 336,
-	maxWidth: "100%",
-	borderRadius: 24,
-	overflow: "hidden",
-};
-
 const NUM: TextStyle = {
 	fontVariant: ["tabular-nums"],
 };
 
+const SHADOW =
+	"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)";
+const DARK_SHADOW =
+	"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.28), 0 1px 3px 0 rgba(0,0,0,0.22), inset 0 0 0 1px rgba(255,255,255,0.06)";
+const MONO = "ui-monospace, SFMono-Regular, Menlo, monospace";
+const INK = "#18181b";
+const INK_FG = "#fafafa";
+const INK_MUTED = "rgba(250,250,250,0.55)";
+const INK_FAINT = "rgba(250,250,250,0.32)";
+const INK_LINE = "rgba(250,250,250,0.10)";
+
 export function DateDiffCard(props: DateDiffCardProps) {
 	const r = dateDiffReport(props.from, props.to);
+	const variant = props.variant ?? 1;
+	const width = props.width ?? 300;
+	const days = r?.days ?? 0;
+	const dotted = (s: string) => s.replace(/-/g, ".");
+	const accessibility = `${props.from} 到 ${props.to} 相隔 ${days} 天，其中工作日 ${r?.workdays ?? 0} 天`;
+
+	if (variant === 2) {
+		return (
+			<View
+				testID={props.testID ?? "datediff-card"}
+				role="group"
+				accessibilityLabel={accessibility}
+				style={{
+					width,
+					maxWidth: "100%",
+					padding: 24,
+					borderRadius: 24,
+					backgroundColor: INK,
+					boxShadow: DARK_SHADOW,
+				}}
+			>
+				<View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+					<Text style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: 16, color: INK_MUTED, numberOfLines: 1 }}>
+						{props.title ?? "日期间隔"}
+					</Text>
+					<Text style={{ fontFamily: MONO, fontSize: 9.5, lineHeight: 14, color: INK_FAINT }}>
+						{r?.toWeekdayText ?? ""}
+					</Text>
+				</View>
+
+				<View style={{ flexDirection: "row", alignItems: "baseline", gap: 8, paddingTop: 6 }}>
+					<Text
+						style={{
+							fontSize: 68,
+							lineHeight: 74,
+							fontWeight: "600",
+							fontVariant: ["tabular-nums"],
+							letterSpacing: -3,
+							color: INK_FG,
+						}}
+					>
+						{days}
+					</Text>
+					<Text style={{ fontSize: 13, lineHeight: 18, color: INK_MUTED }}>天</Text>
+				</View>
+				<Text style={{ fontFamily: MONO, fontSize: 10, lineHeight: 15, color: INK_MUTED }}>
+					{`${dotted(props.from)} → ${dotted(props.to)}`}
+				</Text>
+
+				{/* 周刻度：每个 7 天打一格，天数少时不至于空 */}
+				<View style={{ marginTop: 22 }}>
+					<View style={{ height: 1, backgroundColor: INK_LINE }} />
+					<View style={{ flexDirection: "row", justifyContent: "space-between", marginTop: -3 }}>
+						{Array.from({ length: Math.min(13, Math.floor(days / 7) + 1) }).map((_, i) => (
+							<View style={{ width: 1, height: 7, backgroundColor: i === 0 ? INK_FG : "rgba(250,250,250,0.28)" }} />
+						))}
+					</View>
+					<View style={{ flexDirection: "row", justifyContent: "space-between", paddingTop: 5 }}>
+						<Text style={{ fontFamily: MONO, fontSize: 9, lineHeight: 13, color: INK_FAINT }}>{dotted(props.from.slice(5))}</Text>
+						<Text style={{ fontSize: 9, lineHeight: 13, color: INK_FAINT }}>{`${r?.weeks ?? 0} 周`}</Text>
+						<Text style={{ fontFamily: MONO, fontSize: 9, lineHeight: 13, color: INK_FAINT }}>{dotted(props.to.slice(5))}</Text>
+					</View>
+				</View>
+
+				<View style={{ height: 1, marginTop: 18, backgroundColor: INK_LINE }} />
+				<View style={{ flexDirection: "row", paddingTop: 12 }}>
+					{[
+						["工作日", `${r?.workdays ?? 0}`],
+						["周末", `${r?.weekendDays ?? 0}`],
+						["约合", `${r?.weeks ?? 0} 周`],
+					].map(([label, value], index) => (
+						<View
+							style={{
+								flex: 1,
+								gap: 1,
+								paddingLeft: index === 0 ? 0 : 12,
+								borderLeftWidth: index === 0 ? 0 : 1,
+								borderLeftColor: INK_LINE,
+							}}
+						>
+							<Text style={{ fontSize: 9.5, lineHeight: 13, color: INK_FAINT }}>{label}</Text>
+							<Text style={{ ...NUM, fontSize: 14, lineHeight: 19, fontWeight: "600", color: INK_FG }}>{value}</Text>
+						</View>
+					))}
+				</View>
+			</View>
+		);
+	}
+
+	if (variant === 3) {
+		return (
+			<View
+				testID={props.testID ?? "datediff-card"}
+				role="group"
+				accessibilityLabel={accessibility}
+				style={{
+					width,
+					maxWidth: "100%",
+					padding: 24,
+					borderRadius: 24,
+					backgroundColor: T.surface,
+					boxShadow: SHADOW,
+				}}
+			>
+				<View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+					<Text style={{ fontFamily: MONO, fontSize: 9, lineHeight: 13, fontWeight: "600", letterSpacing: 1.4, color: T.muted }}>
+						DATEDIFF
+					</Text>
+					<View style={{ flex: 1 }} />
+					<Text style={{ fontSize: 10.5, lineHeight: 14, color: T.muted, numberOfLines: 1 }}>{props.title ?? "日期间隔"}</Text>
+				</View>
+
+				<View style={{ flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", paddingTop: 10 }}>
+					<View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
+						<Text
+							style={{
+								fontSize: 54,
+								lineHeight: 58,
+								fontWeight: "600",
+								fontVariant: ["tabular-nums"],
+								letterSpacing: -2,
+								color: T.foreground,
+							}}
+						>
+							{days}
+						</Text>
+						<Text style={{ fontSize: 12.5, lineHeight: 18, color: T.muted }}>天</Text>
+					</View>
+					<View style={{ alignItems: "flex-end" }}>
+						<Text style={{ fontFamily: MONO, fontSize: 9.5, lineHeight: 14, color: T.muted }}>{props.to}</Text>
+						<Text style={{ fontSize: 11.5, lineHeight: 16, color: T.muted }}>{`结束于${r?.toWeekdayText ?? ""}`}</Text>
+					</View>
+				</View>
+
+				<View style={{ borderTopWidth: 1, borderTopColor: T.separator, borderStyle: "dashed", marginTop: 14, marginBottom: 6 }} />
+
+				{[
+					["工作日", `${r?.workdays ?? 0} 天`],
+					["周末", `${r?.weekendDays ?? 0} 天`],
+					["约合周数", `${r?.weeks ?? 0} 周`],
+					["起止", `${dotted(props.from.slice(5))} → ${dotted(props.to.slice(5))}`],
+				].map(([label, value]) => (
+					<View style={{ flexDirection: "row", alignItems: "baseline", gap: 8, paddingVertical: 7 }}>
+						<Text style={{ fontSize: 11.5, lineHeight: 16, color: T.muted }}>{label}</Text>
+						<View style={{ flex: 1, borderBottomWidth: 1, borderBottomColor: T.separatorTertiary, borderStyle: "dotted", marginBottom: 3 }} />
+						<Text style={{ fontFamily: MONO, fontSize: 12, lineHeight: 17, fontWeight: "600", color: T.foreground, ...NUM }}>
+							{value}
+						</Text>
+					</View>
+				))}
+
+				<If when={!!props.note}>
+					<View style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingTop: 8 }}>
+						<Icons name="info" size={10} color={T.muted} />
+						<Text style={{ fontSize: 10, lineHeight: 14, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 2 }}>
+							{props.note}
+						</Text>
+					</View>
+				</If>
+			</View>
+		);
+	}
+
+	// 1 · 读数：一个数字撑起整张卡
 	return (
 		<View
 			testID={props.testID ?? "datediff-card"}
 			role="group"
-			accessibilityLabel={`${props.from} 到 ${props.to} 相隔 ${r?.days ?? 0} 天，其中工作日 ${r?.workdays ?? 0} 天`}
+			accessibilityLabel={accessibility}
 			style={{
-				...CARD,
-				width: props.width ?? 336,
+				width,
+				maxWidth: "100%",
+				padding: 24,
+				borderRadius: 24,
 				backgroundColor: T.surface,
-				boxShadow:
-					"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)",
+				boxShadow: SHADOW,
 			}}
 		>
-			{/* 头：标题 + 区间 */}
-			<View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 4 }}>
-				<View style={{ width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: T.accentSoft }}>
-					<Icons name="calendar-range" size={18} color={T.accentSoftFg} />
-				</View>
-				<View style={{ flex: 1, minWidth: 0 }}>
-					<Text style={{ fontSize: 15, lineHeight: 20, fontWeight: "600", numberOfLines: 1, color: T.foreground }}>
-						{props.title ?? "日期间隔"}
+			<View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
+				<Text style={{ flex: 1, minWidth: 0, fontSize: 16, lineHeight: 22, fontWeight: "600", color: T.foreground, numberOfLines: 1 }}>
+					{props.title ?? "日期间隔"}
+				</Text>
+				<Text style={{ fontFamily: MONO, fontSize: 9.5, lineHeight: 14, color: T.muted, flexShrink: 0 }}>{props.from}</Text>
+			</View>
+
+			<View style={{ flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", paddingTop: 10 }}>
+				<View style={{ flexDirection: "row", alignItems: "baseline", gap: 7 }}>
+					<Text
+						style={{
+							fontSize: 62,
+							lineHeight: 66,
+							fontWeight: "600",
+							fontVariant: ["tabular-nums"],
+							letterSpacing: -2.5,
+							color: T.foreground,
+						}}
+					>
+						{days}
 					</Text>
-					<Text style={{ ...NUM, fontSize: 11, lineHeight: 15, color: T.muted, numberOfLines: 1 }}>
-						{`${props.from} → ${props.to}`}
-					</Text>
+					<Text style={{ fontSize: 13, lineHeight: 18, color: T.muted }}>天</Text>
 				</View>
-			</View>
-
-			{/* 主行：相隔天数 + 结束日星期 */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
-				<View
-					style={{
-						borderRadius: 14,
-						paddingHorizontal: 14,
-						paddingVertical: 12,
-						backgroundColor: T.accentSoft,
-						flexDirection: "row",
-						alignItems: "center",
-						gap: 12,
-					}}
-				>
-					<View style={{ flex: 1, minWidth: 0 }}>
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.accentSoftFg }}>相隔</Text>
-						<View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
-							<Text style={{ ...NUM, fontSize: 34, lineHeight: 40, fontWeight: "700", color: T.accentSoftFg }}>
-								{r?.days ?? 0}
-							</Text>
-							<Text style={{ fontSize: 13, lineHeight: 18, color: T.accentSoftFg }}>天</Text>
-						</View>
-					</View>
-					<View style={{ alignItems: "flex-end", flexShrink: 0 }}>
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.accentSoftFg }}>结束日</Text>
-						<Text style={{ fontSize: 17, lineHeight: 22, fontWeight: "600", color: T.accentSoftFg }}>
-							{r?.toWeekdayText ?? ""}
-						</Text>
-					</View>
-				</View>
-			</View>
-
-			{/* 工作日 / 周末 / 周数 */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 12, gap: 6 }}>
-				<View style={{ flexDirection: "row", gap: 8 }}>
-					<View style={{ flex: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9, backgroundColor: T.surfaceSecondary }}>
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted }}>工作日</Text>
-						<Text style={{ ...NUM, fontSize: 19, lineHeight: 24, fontWeight: "700", color: T.foreground }}>
-							{r?.workdays ?? 0}
-						</Text>
-					</View>
-					<View style={{ flex: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9, backgroundColor: T.surfaceSecondary }}>
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted }}>周末</Text>
-						<Text style={{ ...NUM, fontSize: 19, lineHeight: 24, fontWeight: "700", color: T.foreground }}>
-							{r?.weekendDays ?? 0}
-						</Text>
-					</View>
-					<View style={{ flex: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9, backgroundColor: T.surfaceSecondary }}>
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted }}>约合周数</Text>
-						<Text style={{ ...NUM, fontSize: 19, lineHeight: 24, fontWeight: "700", color: T.foreground }}>
-							{r?.weeks ?? 0}
-						</Text>
-					</View>
-				</View>
-			</View>
-
-			{/* 脚：口径说明 */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }}>
-				<View style={{ height: 1, marginBottom: 10, backgroundColor: T.surfaceSeparator }} />
-				<View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-					<Icons name="calendar-range" size={11} color={T.muted} />
-					<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 2 }}>
-						{props.note ?? "日期来自你的原话 · 天数与工作日由界面算，工作日不含法定节假日"}
+				<View style={{ alignItems: "flex-end", paddingBottom: 6 }}>
+					<Text style={{ fontSize: 10, lineHeight: 14, color: T.muted }}>结束日</Text>
+					<Text style={{ fontSize: 14, lineHeight: 19, fontWeight: "600", color: T.foreground }}>
+						{r?.toWeekdayText ?? "—"}
 					</Text>
 				</View>
 			</View>
+			<Text style={{ fontFamily: MONO, fontSize: 10, lineHeight: 15, color: T.muted }}>
+				{`${dotted(props.from)} → ${dotted(props.to)}`}
+			</Text>
+
+			<View style={{ height: 1, marginTop: 18, backgroundColor: T.surfaceSeparator }} />
+			<View style={{ flexDirection: "row", paddingTop: 12 }}>
+				{[
+					["工作日", `${r?.workdays ?? 0}`],
+					["周末", `${r?.weekendDays ?? 0}`],
+					["约合", `${r?.weeks ?? 0} 周`],
+				].map(([label, value], index) => (
+					<View
+						style={{
+							flex: 1,
+							gap: 2,
+							paddingLeft: index === 0 ? 0 : 12,
+							borderLeftWidth: index === 0 ? 0 : 1,
+							borderLeftColor: T.surfaceSeparator,
+						}}
+					>
+						<Text style={{ fontSize: 10, lineHeight: 14, color: T.muted }}>{label}</Text>
+						<Text style={{ ...NUM, fontSize: 15, lineHeight: 20, fontWeight: "600", color: T.foreground }}>{value}</Text>
+					</View>
+				))}
+			</View>
+
+			<If when={!!props.note}>
+				<Text style={{ fontSize: 10.5, lineHeight: 15, color: T.muted, paddingTop: 12, numberOfLines: 2 }}>{props.note}</Text>
+			</If>
 		</View>
 	);
 }

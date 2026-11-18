@@ -359,9 +359,6 @@ function TextAreaDemo() {
 						<FieldLabel>5 行</FieldLabel>
 						<Input placeholder="五行" multiline width={320} />
 					</View>
-					<Text style={{ fontSize: text.xs.size, color: T.muted }}>
-						NSH 无多行输入与拖拽调高，两档高度同为 72 高的单行近似；行数差异暂不可见。
-					</Text>
 				</View>
 			</DemoBlock>
 		</View>

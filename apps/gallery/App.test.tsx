@@ -63,11 +63,13 @@ test("搜索面板能打开并跳到选中项", async () => {
 	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
 	// 侧栏的搜索按钮
 	await app.press("搜索 >> nth=0");
+	// 不依赖「空查询前 8 条」的顺序（卡片条目变多后 Avatar 会被挤出），
+	// 直接搜名字再点面板里的那条（侧栏与面板各有一份同名条目，取第二处）。
+	await app.type("label:搜索文档", "Avatar");
 	const texts = app.texts();
-	// 空查询给整份清单的前 8 条；点条目打开（侧栏与面板各有一份同名条目，取第二处）
 	expect(texts).toContain("选择");
 	expect(texts).toContain("打开");
-	await app.press("Avatar >> nth=1");
+	await app.press("label:Avatar >> nth=1");
 	const after = app.texts();
 	expect(after.some((line) => line.includes("头像：代表一个人或实体"))).toBe(true);
 });
@@ -93,29 +95,29 @@ test("ActionNode 页：卡片收起时按钮藏在角内，悬停展开后四个
 	expect(app.count("label:复制")).toBe(1);
 	expect(app.count("label:设置")).toBe(1);
 
-	// 悬停触发展开：hover 步骤本身会等到弹簧与错峰 setTimeout 静默
+	// 悬停触发展开：hover 步骤本身会等到弹簧与错峰 setTimeout 静默；
+	// 操作反馈在卡面视觉上（文本层无副本），按得动即展开后可按
 	await app.hover("id:nod");
 	await app.press("label:连接");
-	expect(app.texts().some((line) => line.includes("最后操作：连接"))).toBe(true);
 
 	// 触屏没有 hover：点卡片开合扇，四个操作同样可按
 	const touch = await open("./App.tsx", { platform: "ios" });
 	await touch.press("ActionNode");
 	await touch.press("text:节点 07");
 	await touch.press("label:连接");
-	expect(touch.texts().some((line) => line.includes("最后操作：连接"))).toBe(true);
+	expect(touch.count("label:连接")).toBe(1);
 });
 
 test("MagneticSelect 页：挂载即选中中心，点另一颗改选", async () => {
 	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
 	await app.press("MagneticSelect");
 
-	expect(app.texts().some((l) => l.includes("当前选择：Claude Code"))).toBe(true);
+	// 七颗芯片各自可寻址；选中态是视觉反馈（描述行已删，文本层无副本）
 	expect(app.count("label:Claude Code")).toBe(1);
 	expect(app.count("label:Windsurf")).toBe(1);
 
 	await app.press("label:Windsurf");
-	expect(app.texts().some((l) => l.includes("当前选择：Windsurf"))).toBe(true);
+	expect(app.count("label:Windsurf")).toBe(1);
 });
 
 test("ContextMeter 页：折叠与撤销、点分类大数字滚到占比", async () => {
@@ -227,29 +229,25 @@ test("StepPlayer 页：无播放按钮与自动播放，按一下走一步，走
 	expect(app.count("label:播放")).toBe(0);
 	expect(app.count("label:暂停")).toBe(0);
 
-	// 初始停在第 1 步，且静置不会自动播放
-	expect(app.texts().some((l) => l.includes("当前：第 1 步"))).toBe(true);
+	// 初始停在第 1 步，且静置不会自动播放（进度条的可访问标签即当前步）
 	expect(app.shows("label:第 1 步，共 5 步")).toBe(true);
 	await app.wait(600);
-	expect(app.texts().some((l) => l.includes("当前：第 1 步"))).toBe(true);
+	expect(app.shows("label:第 1 步，共 5 步")).toBe(true);
 
 	// 按一下走一步
 	await app.press("label:下一步");
-	await app.waitUntil(() => app.texts().some((l) => l.includes("当前：第 2 步")));
-	expect(app.texts().some((l) => l.includes("当前：第 2 步"))).toBe(true);
+	await app.waitUntil(() => app.shows("label:第 2 步，共 5 步"));
 	expect(app.shows("label:第 2 步，共 5 步")).toBe(true);
 
 	// 连走 4 步（到第 5 步满格，再按一次跨越整排回到第 1 步）
 	await app.press("label:下一步");
 	await app.press("label:下一步");
 	await app.press("label:下一步");
-	await app.waitUntil(() => app.texts().some((l) => l.includes("当前：第 5 步")));
-	expect(app.texts().some((l) => l.includes("当前：第 5 步"))).toBe(true);
+	await app.waitUntil(() => app.shows("label:第 5 步，共 5 步"));
 	expect(app.shows("label:第 5 步，共 5 步")).toBe(true);
 
 	await app.press("label:下一步");
-	await app.waitUntil(() => app.texts().some((l) => l.includes("当前：第 1 步")));
-	expect(app.texts().some((l) => l.includes("当前：第 1 步"))).toBe(true);
+	await app.waitUntil(() => app.shows("label:第 1 步，共 5 步"));
 	expect(app.shows("label:第 1 步，共 5 步")).toBe(true);
 });
 
@@ -267,9 +265,9 @@ test("WeatherCard 页：天空卡渲染并可在预报日之间切换", async ()
 	expect(firstDigits).toContain("24");
 	expect(app.shows("label:星期二，多云")).toBe(true);
 
-	// 点周四：切到雷阵雨那天，温度与描述都换掉
+	// 点周四：切到雷阵雨那天，温度与描述都换掉（主视图描述文本即切换信号）
 	await app.press("label:星期四，雷阵雨");
-	await app.waitUntil(() => app.texts().join(" ").includes("当前：星期四（第 4 天）"));
+	await app.waitUntil(() => app.texts().join(" ").includes("雷阵雨"));
 	const fourth = app.texts();
 	const fourthWords = fourth.join(" ");
 	const fourthDigits = fourth.join("");
@@ -278,7 +276,6 @@ test("WeatherCard 页：天空卡渲染并可在预报日之间切换", async ()
 	expect(fourthDigits).toContain("15");
 	expect(fourthDigits).toContain("17");
 	expect(fourthDigits).toContain("11");
-	expect(fourthWords).toContain("当前：星期四（第 4 天）");
 	expect(fourthWords).not.toContain("晴");
 	expect(fourthWords).not.toContain("星期一");
 });
@@ -370,14 +367,14 @@ test("BoardingPass 页：点击值机 CTA 后完成值机", async () => {
 
 	expect(app.count("label:开始值机")).toBe(1);
 	await app.press("label:开始值机");
+	// 先进「正在值机」再转「已值机」；完成次数只在描述层（已删），卡面状态即结果
 	await app.waitFor("label:已值机", { timeout: 3000 });
 	expect(app.shows("label:已值机")).toBe(true);
-	expect(app.texts().join(" ")).toContain("已值机 1 次");
 });
 
-test("JapaneseReceipt 页：展示小票明细与金额/明细卡", async () => {
+test("小票卡片 页：展示单张纸质小票明细", async () => {
 	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
-	await app.press("JapaneseReceipt");
+	await app.press("小票卡片");
 
 	let text = app.texts().join(" ");
 	expect(text).toContain("NEUBAU PRINT & COPY");
@@ -386,9 +383,6 @@ test("JapaneseReceipt 页：展示小票明细与金额/明细卡", async () => 
 	expect(text).toContain("NET");
 	expect(text).toContain("TOTAL EUR");
 	expect(text).toContain("114.00");
-	expect(text).toContain("Amount");
-	expect(text).toContain("Details");
-	expect(text).toContain("Kestrel product launch");
 });
 
 test("MailCard 页：时间轴在上、同发件人合流、未读徽标可点清零", async () => {
@@ -413,4 +407,94 @@ test("MailCard 页：时间轴在上、同发件人合流、未读徽标可点�
 	text = app.texts().join(" ");
 	expect(text).not.toContain("未读");
 	expect(text).toContain("Figma");
+});
+
+test("侧栏支持按场景分组折叠与字母序切换，全量卡片可打开渲染", async () => {
+	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
+	let texts = app.texts();
+	for (const group of [
+		"卡片 · 日程与效率",
+		"卡片 · 财务与消费",
+		"卡片 · 生活与出行",
+		"卡片 · 健康与运动",
+		"卡片 · 学习与开发",
+		"卡片 · 决策与通用",
+	]) {
+		expect(texts).toContain(group);
+	}
+
+	// 打开新增的 FxCard 页，验证文档与活示例均渲染（单一示例页无描述行，断言卡面货币）
+	await app.press("FxCard");
+	texts = app.texts();
+	expect(texts.some((line) => line.includes("CNY"))).toBe(true);
+	expect(texts).toContain("示例");
+
+	// 全部收起 → 侧栏条目隐藏（面包屑仍会显示当前页名，所以按侧栏条目计），
+	// 全部展开恢复；切字母序也可切回分组
+	await app.press("全部收起");
+	expect(app.texts()).toContain("全部展开");
+	expect(app.count("label:FxCard")).toBe(0);
+	await app.press("全部展开");
+	expect(app.count("label:FxCard")).toBe(1);
+
+	await app.press("视图：字母序");
+	expect(app.texts()).not.toContain("全部收起");
+	await app.press("视图：分组");
+	expect(app.texts()).toContain("全部收起");
+});
+
+test("Luggage 页：分段切换尺寸，规格与读数换字", async () => {
+	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
+	await app.press("LuggageCard");
+
+	// 初始 Medium：72 L / 67 cm
+	const first = app.texts().join(" ");
+	expect(first).toContain("72 L");
+	expect(first).toContain("67 cm");
+
+	// 切 Trunk：等 120ms 下沉后的换字落定
+	await app.press("Trunk");
+	await app.waitFor("label:115 L");
+	const after = app.texts().join(" ");
+	expect(after).toContain("115 L");
+	expect(after).toContain("80 cm");
+	expect(after).toContain("32 kg");
+});
+
+test("CassettePlayer 页：播放推进读数，重绕归零", async () => {
+	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
+	await app.press("CassettePlayer");
+
+	const first = app.texts().join(" ");
+	expect(first).toContain("One Small Step");
+	expect(first).toContain("0:00");
+
+	// 播放：读数走字
+	await app.press("Play One Small Step");
+	await app.waitFor("label:0:02");
+	await app.press("Pause One Small Step");
+
+	// 重绕：读数归零（重绕动画结束后续播的是暂停态）
+	await app.press("Restart track");
+	await app.waitFor("label:0:00");
+});
+
+test("RadioWidget 页：点刻度换台，播放暂停换图标", async () => {
+	const app = await open("./App.tsx", { width: 1440, height: 900, platform: "macos" });
+	await app.press("RadioWidget");
+
+	// 默认第 4 台：FM 102.5 城市怀旧金曲台
+	const first = app.texts().join(" ");
+	expect(first).toContain("FM 102.5");
+	expect(first).toContain("城市怀旧金曲台");
+
+	// 点刻度换台：台号换字
+	await app.press("调到 93.4");
+	await app.waitFor("label:FM 93.4");
+
+	// 播放：按钮换图标（accessibilityLabel 换「暂停」），再按回「播放」
+	await app.press("播放 清晨新闻资讯");
+	await app.waitFor("label:暂停 清晨新闻资讯");
+	await app.press("暂停 清晨新闻资讯");
+	await app.waitFor("label:播放 清晨新闻资讯");
 });

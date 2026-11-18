@@ -87,11 +87,12 @@ const PALETTE = {
 	accentBlue: "#6495ed",
 	badgeBg: "#262629",
 	badgeBorder: "#353538",
-	paperBg: "#f8f8f6",
+	paperBg: "#f6f5f0",
 	paperInk: "#222222",
 	paperSub: "#3a3a3a",
 	paperFootSub: "#444444",
 	paperDashed: "#888888",
+	paperEdge: "rgba(0, 0, 0, 0.1)",
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -100,36 +101,27 @@ const PALETTE = {
 
 const MONO = "monospace";
 
-const APP_FRAME: ViewStyle = {
-	borderRadius: 20,
-	backgroundColor: PALETTE.bgFrame,
-	paddingTop: 40,
-	paddingBottom: 20,
-	paddingHorizontal: 24,
-	boxShadow: "0 30px 60px rgba(0, 0, 0, 0.28)",
-};
-
-const RECEIPT_STAGE: ViewStyle = {
-	alignItems: "center",
-	marginBottom: 36,
-};
-
 const RECEIPT_CONTAINER: ViewStyle = {
 	width: 316,
 	maxWidth: "100%",
-	boxShadow: "0 18px 40px rgba(0, 0, 0, 0.55)",
 };
 
 const PAPER_BODY: ViewStyle = {
 	backgroundColor: PALETTE.paperBg,
+	borderLeftWidth: 1,
+	borderRightWidth: 1,
+	borderColor: PALETTE.paperEdge,
 	paddingHorizontal: 20,
-	paddingTop: 22,
-	paddingBottom: 20,
+	paddingTop: 18,
+	paddingBottom: 16,
 };
+
+const ZIG_CANVAS_H = 12;
+const ZIG_TEETH_H = 7;
 
 const ZIG_CANVAS: ViewStyle = {
 	width: "100%",
-	height: 6,
+	height: ZIG_CANVAS_H,
 };
 
 const DASHED_LINE: ViewStyle = {
@@ -177,30 +169,73 @@ const drawBarcode = (cx: CanvasRenderingContext2D, size: CanvasSize) => {
 
 const drawZigTop = (cx: CanvasRenderingContext2D, size: CanvasSize) => {
 	cx.clearRect(0, 0, size.width, size.height);
+	const count = Math.max(1, Math.round(size.width / 10));
+	const step = size.width / count;
+	const baseY = size.height;
+	const peakY = size.height - ZIG_TEETH_H;
+
+	cx.save();
+	cx.shadowColor = "rgba(0, 0, 0, 0.14)";
+	cx.shadowBlur = 4;
+	cx.shadowOffsetY = -1;
 	cx.fillStyle = PALETTE.paperBg;
-	const step = 10;
 	cx.beginPath();
-	cx.moveTo(0, size.height);
-	for (let x = 0; x <= size.width + step; x += step) {
-		cx.lineTo(x + step / 2, 0);
-		cx.lineTo(x + step, size.height);
+	cx.moveTo(0, baseY);
+	for (let i = 0; i < count; i++) {
+		const x0 = i * step;
+		cx.lineTo(x0 + step / 2, peakY);
+		cx.lineTo(x0 + step, baseY);
 	}
 	cx.closePath();
 	cx.fill();
+	cx.restore();
+
+	cx.strokeStyle = PALETTE.paperEdge;
+	cx.lineWidth = 1;
+	cx.lineJoin = "round";
+	cx.beginPath();
+	cx.moveTo(0.5, baseY);
+	for (let i = 0; i < count; i++) {
+		const x0 = i * step;
+		cx.lineTo(x0 + step / 2, peakY);
+		cx.lineTo(x0 + step - (i === count - 1 ? 0.5 : 0), baseY);
+	}
+	cx.stroke();
 };
 
 const drawZigBottom = (cx: CanvasRenderingContext2D, size: CanvasSize) => {
 	cx.clearRect(0, 0, size.width, size.height);
+	const count = Math.max(1, Math.round(size.width / 10));
+	const step = size.width / count;
+	const tipY = ZIG_TEETH_H;
+
+	cx.save();
+	cx.shadowColor = "rgba(0, 0, 0, 0.18)";
+	cx.shadowBlur = 5;
+	cx.shadowOffsetY = 2;
 	cx.fillStyle = PALETTE.paperBg;
-	const step = 10;
 	cx.beginPath();
 	cx.moveTo(0, 0);
-	for (let x = 0; x <= size.width + step; x += step) {
-		cx.lineTo(x + step / 2, size.height);
-		cx.lineTo(x + step, 0);
+	for (let i = 0; i < count; i++) {
+		const x0 = i * step;
+		cx.lineTo(x0 + step / 2, tipY);
+		cx.lineTo(x0 + step, 0);
 	}
 	cx.closePath();
 	cx.fill();
+	cx.restore();
+
+	cx.strokeStyle = PALETTE.paperEdge;
+	cx.lineWidth = 1;
+	cx.lineJoin = "round";
+	cx.beginPath();
+	cx.moveTo(0.5, 0);
+	for (let i = 0; i < count; i++) {
+		const x0 = i * step;
+		cx.lineTo(x0 + step / 2, tipY);
+		cx.lineTo(x0 + step - (i === count - 1 ? 0.5 : 0), 0);
+	}
+	cx.stroke();
 };
 
 const fmt = (n: number) => n.toFixed(2);
@@ -221,338 +256,182 @@ export function ViennaReceipt(props: {
 			testID={props.testID ?? "receipt-ui"}
 			role="group"
 			accessibilityLabel={`${d.store} 的小票`}
-			style={[APP_FRAME, { width: props.width ?? 560 }]}
+			style={[RECEIPT_CONTAINER, { width: props.width ?? 316 }]}
 		>
-			{/* 顶部小票展示区 */}
-			<View style={RECEIPT_STAGE}>
-				<View style={RECEIPT_CONTAINER}>
-					{/* 顶部锯齿边缘 */}
-					<Canvas style={ZIG_CANVAS} draw={drawZigTop} />
+			{/* 顶部锯齿边缘 */}
+			<Canvas style={ZIG_CANVAS} draw={drawZigTop} />
 
-					{/* 纸质小票正文 */}
-					<View style={PAPER_BODY}>
-						{/* 抬头 */}
-						<View style={{ alignItems: "center", marginBottom: 12 }}>
-							<Text
-								style={paperFont({
-									fontSize: 13.5,
-									fontWeight: "700",
-									letterSpacing: 0.5,
-									marginBottom: 3,
-								})}
-							>
-								{d.store}
-							</Text>
-							<If when={!!d.address}>
-								<Text style={paperFont({ fontSize: 10.5, color: PALETTE.paperSub })}>
-									{d.address}
-								</Text>
-							</If>
-							<If when={!!d.website}>
-								<Text style={paperFont({ fontSize: 10.5, color: PALETTE.paperSub })}>
-									{d.website}
-								</Text>
-							</If>
-							<If when={!!d.vatNo}>
-								<Text style={paperFont({ fontSize: 10.5, color: PALETTE.paperSub })}>
-									{d.vatNo}
-								</Text>
-							</If>
-						</View>
+			{/* 纸质小票正文 */}
+			<View style={PAPER_BODY}>
+				{/* 抬头 */}
+				<View style={{ alignItems: "center", marginBottom: 12 }}>
+					<Text
+						style={paperFont({
+							fontSize: 13.5,
+							fontWeight: "700",
+							letterSpacing: 0.5,
+							marginBottom: 3,
+						})}
+					>
+						{d.store}
+					</Text>
+					<If when={!!d.address}>
+						<Text style={paperFont({ fontSize: 10.5, color: PALETTE.paperSub })}>
+							{d.address}
+						</Text>
+					</If>
+					<If when={!!d.website}>
+						<Text style={paperFont({ fontSize: 10.5, color: PALETTE.paperSub })}>
+							{d.website}
+						</Text>
+					</If>
+					<If when={!!d.vatNo}>
+						<Text style={paperFont({ fontSize: 10.5, color: PALETTE.paperSub })}>
+							{d.vatNo}
+						</Text>
+					</If>
+				</View>
 
-						<View style={DASHED_LINE} />
+				<View style={DASHED_LINE} />
 
-						{/* 编号与日期 */}
-						<View style={ROW}>
-							<Text style={paperFont()}>{d.receiptNo}</Text>
-							<If when={!!d.tillNo}>
-								<Text style={paperFont()}>{d.tillNo}</Text>
-							</If>
-						</View>
-						<View style={ROW}>
-							<Text style={paperFont()}>{d.date}</Text>
-							<If when={!!d.time}>
-								<Text style={paperFont()}>{d.time}</Text>
-							</If>
-						</View>
-						<If when={!!d.servedBy}>
-							<Text style={paperFont()}>{d.servedBy}</Text>
-						</If>
+				{/* 编号与日期 */}
+				<View style={ROW}>
+					<Text style={paperFont()}>{d.receiptNo}</Text>
+					<If when={!!d.tillNo}>
+						<Text style={paperFont()}>{d.tillNo}</Text>
+					</If>
+				</View>
+				<View style={ROW}>
+					<Text style={paperFont()}>{d.date}</Text>
+					<If when={!!d.time}>
+						<Text style={paperFont()}>{d.time}</Text>
+					</If>
+				</View>
+				<If when={!!d.servedBy}>
+					<Text style={paperFont()}>{d.servedBy}</Text>
+				</If>
 
-						<View style={DASHED_LINE} />
+				<View style={DASHED_LINE} />
 
-						{/* 商品列表 */}
-						<Each of={d.items} key={(item, i) => `${item.name}-${i}`}>
+				{/* 商品列表 */}
+				<Each of={d.items} key={(item, i) => `${item.name}-${i}`}>
+					{(item) => {
+						const it = item();
+						const itemTotal = it.total ?? (it.qty * (it.unitPrice ?? 0));
+						const mark = it.taxMark ? ` ${it.taxMark}` : "";
+
+						// 如果没有单价或是单行商品
+						if (it.unitPrice === undefined || it.qty === 1) {
+							return (
+								<View style={[ROW, { marginBottom: 5 }]}>
+									<Text style={paperFont()}>{`${it.qty} x ${it.name}`}</Text>
+									<Text style={paperFont()}>{`${fmt(itemTotal)}${mark}`}</Text>
+								</View>
+							);
+						}
+
+						return (
+							<View style={{ marginBottom: 5 }}>
+								<Text style={paperFont()}>{`${it.qty} x ${it.name}`}</Text>
+								<View style={[ROW, { paddingLeft: 22 }]}>
+									<Text style={paperFont()}>{`@ ${fmt(it.unitPrice)}`}</Text>
+									<Text style={paperFont()}>{`${fmt(itemTotal)}${mark}`}</Text>
+								</View>
+							</View>
+						);
+					}}
+				</Each>
+
+				{/* 折痕与总计 */}
+				<View
+					style={{
+						position: "relative",
+						marginHorizontal: -20,
+						paddingHorizontal: 20,
+						paddingTop: 8,
+						marginVertical: 10,
+						backgroundImage:
+							"linear-gradient(180deg, rgba(0,0,0,0.08) 0%, rgba(0,0,0,0.02) 43%, rgba(0,0,0,0) 100%)",
+					}}
+				>
+					<View style={[DASHED_LINE, { marginTop: 0 }]} />
+					<View style={ROW}>
+						<Text style={paperFont()}>NET</Text>
+						<Text style={paperFont()}>{fmt(d.net)}</Text>
+					</View>
+					<View style={ROW}>
+						<Text style={paperFont()}>{d.taxLabel}</Text>
+						<Text style={paperFont()}>{fmt(d.taxAmount)}</Text>
+					</View>
+					<View style={[ROW, { marginTop: 4 }]}>
+						<Text style={paperFont({ fontSize: 13, fontWeight: "700" })}>
+							{`TOTAL ${d.currency}`}
+						</Text>
+						<Text style={paperFont({ fontSize: 13, fontWeight: "700" })}>
+							{fmt(d.total)}
+						</Text>
+					</View>
+					<If when={!!d.vatNote}>
+						<Text
+							style={paperFont({
+								fontSize: 10,
+								lineHeight: 14,
+								marginTop: 8,
+								color: PALETTE.paperFootSub,
+							})}
+						>
+							{d.vatNote}
+						</Text>
+					</If>
+				</View>
+
+				<View style={DASHED_LINE} />
+
+				{/* 支付卡信息 */}
+				<View style={ROW}>
+					<Text style={paperFont()}>{d.payment.method}</Text>
+					<Text style={paperFont()}>{fmt(d.payment.amount)}</Text>
+				</View>
+				<If when={!!d.payment.cardMask || !!d.payment.mode}>
+					<View style={ROW}>
+						<Text style={paperFont()}>{d.payment.cardMask ?? ""}</Text>
+						<Text style={paperFont()}>{d.payment.mode ?? ""}</Text>
+					</View>
+				</If>
+				<If when={!!d.payment.authCode || !!d.payment.terminal}>
+					<View style={ROW}>
+						<Text style={paperFont()}>{`AUTH ${d.payment.authCode ?? ""}`}</Text>
+						<Text style={paperFont()}>{`TERMINAL ${d.payment.terminal ?? ""}`}</Text>
+					</View>
+				</If>
+				<If when={!!d.payment.status}>
+					<Text style={paperFont()}>{d.payment.status}</Text>
+				</If>
+
+				<View style={DASHED_LINE} />
+
+				{/* 附加明细（Project / PO / Note 一类；label 左、value 右，link 划重点色） */}
+				<If when={d.details.length > 0}>
+					<View>
+						<Each of={d.details} key={(item, i) => `${item.label}-${i}`}>
 							{(item) => {
 								const it = item();
-								const itemTotal = it.total ?? (it.qty * (it.unitPrice ?? 0));
-								const mark = it.taxMark ? ` ${it.taxMark}` : "";
-
-								// 如果没有单价或是单行商品
-								if (it.unitPrice === undefined || it.qty === 1) {
-									return (
-										<View style={[ROW, { marginBottom: 5 }]}>
-											<Text style={paperFont()}>{`${it.qty} x ${it.name}`}</Text>
-											<Text style={paperFont()}>{`${fmt(itemTotal)}${mark}`}</Text>
-										</View>
-									);
-								}
-
 								return (
-									<View style={{ marginBottom: 5 }}>
-										<Text style={paperFont()}>{`${it.qty} x ${it.name}`}</Text>
-										<View style={[ROW, { paddingLeft: 22 }]}>
-											<Text style={paperFont()}>{`@ ${fmt(it.unitPrice)}`}</Text>
-											<Text style={paperFont()}>{`${fmt(itemTotal)}${mark}`}</Text>
-										</View>
-									</View>
-								);
-							}}
-						</Each>
-
-						{/* 折痕与总计 */}
-						<View
-							style={{
-								position: "relative",
-								marginHorizontal: -20,
-								paddingHorizontal: 20,
-								paddingTop: 8,
-								marginVertical: 10,
-								backgroundImage:
-									"linear-gradient(180deg, rgba(0,0,0,0.08) 0%, rgba(0,0,0,0.02) 43%, rgba(0,0,0,0) 100%)",
-							}}
-						>
-							<View style={[DASHED_LINE, { marginTop: 0 }]} />
-							<View style={ROW}>
-								<Text style={paperFont()}>NET</Text>
-								<Text style={paperFont()}>{fmt(d.net)}</Text>
-							</View>
-							<View style={ROW}>
-								<Text style={paperFont()}>{d.taxLabel}</Text>
-								<Text style={paperFont()}>{fmt(d.taxAmount)}</Text>
-							</View>
-							<View style={[ROW, { marginTop: 4 }]}>
-								<Text style={paperFont({ fontSize: 13, fontWeight: "700" })}>
-									{`TOTAL ${d.currency}`}
-								</Text>
-								<Text style={paperFont({ fontSize: 13, fontWeight: "700" })}>
-									{fmt(d.total)}
-								</Text>
-							</View>
-						</View>
-
-						<View style={DASHED_LINE} />
-
-						{/* 支付卡信息 */}
-						<View style={ROW}>
-							<Text style={paperFont()}>{d.payment.method}</Text>
-							<Text style={paperFont()}>{fmt(d.payment.amount)}</Text>
-						</View>
-						<If when={!!d.payment.cardMask || !!d.payment.mode}>
-							<View style={ROW}>
-								<Text style={paperFont()}>{d.payment.cardMask ?? ""}</Text>
-								<Text style={paperFont()}>{d.payment.mode ?? ""}</Text>
-							</View>
-						</If>
-						<If when={!!d.payment.authCode || !!d.payment.terminal}>
-							<View style={ROW}>
-								<Text style={paperFont()}>{`AUTH ${d.payment.authCode ?? ""}`}</Text>
-								<Text style={paperFont()}>{`TERMINAL ${d.payment.terminal ?? ""}`}</Text>
-							</View>
-						</If>
-						<If when={!!d.payment.status}>
-							<Text style={paperFont()}>{d.payment.status}</Text>
-						</If>
-
-						<View style={DASHED_LINE} />
-
-						{/* 条形码区域 */}
-						<View style={{ marginVertical: 14, alignItems: "center" }}>
-							<Canvas style={{ width: "100%", height: 36 }} draw={drawBarcode} />
-							<Text
-								style={paperFont({
-									fontSize: 10.5,
-									letterSpacing: 1,
-									marginTop: 5,
-									color: "#333333",
-									textAlign: "center",
-								})}
-							>
-								{d.barcode}
-							</Text>
-						</View>
-
-						{/* 底部感谢与保留说明 */}
-						<View style={{ alignItems: "center", marginTop: 10 }}>
-							<If when={!!d.footerTitle}>
-								<Text
-									style={paperFont({
-										fontSize: 11,
-										fontWeight: "700",
-										letterSpacing: 0.3,
-										textAlign: "center",
-									})}
-								>
-									{d.footerTitle}
-								</Text>
-							</If>
-							<If when={!!d.footerSub}>
-								<Text
-									style={paperFont({
-										fontSize: 10.5,
-										color: PALETTE.paperFootSub,
-										textAlign: "center",
-									})}
-								>
-									{d.footerSub}
-								</Text>
-							</If>
-						</View>
-					</View>
-
-					{/* 底部锯齿边缘 */}
-					<Canvas style={ZIG_CANVAS} draw={drawZigBottom} />
-				</View>
-			</View>
-
-			{/* 底部两栏信息卡片 */}
-			<View style={{ flexDirection: "row", flexWrap: "wrap", gap: 14 }}>
-				{/* 左侧 Amount 卡片 */}
-				<View
-					style={{
-						flex: 1,
-						minWidth: 220,
-						backgroundColor: PALETTE.bgCard,
-						borderWidth: 1,
-						borderColor: PALETTE.borderCard,
-						borderRadius: 12,
-						overflow: "hidden",
-					}}
-				>
-					<View
-						style={{
-							paddingHorizontal: 16,
-							paddingVertical: 12,
-							borderBottomWidth: 1,
-							borderBottomColor: PALETTE.borderCard,
-						}}
-					>
-						<Text style={{ fontSize: 12.5, fontWeight: "500", color: PALETTE.textMuted }}>
-							Amount
-						</Text>
-					</View>
-					<View style={{ padding: 16 }}>
-						<View
-							style={{
-								flexDirection: "row",
-								alignItems: "center",
-								gap: 10,
-								paddingBottom: 16,
-								borderBottomWidth: 1,
-								borderStyle: "dashed",
-								borderBottomColor: PALETTE.borderCard,
-								marginBottom: 14,
-							}}
-						>
-							<Text
-								style={{
-									fontSize: 28,
-									fontWeight: "500",
-									color: PALETTE.textPrimary,
-									letterSpacing: -0.5,
-								}}
-							>
-								{fmt(d.total)}
-							</Text>
-							<View
-								style={{
-									backgroundColor: PALETTE.badgeBg,
-									borderWidth: 1,
-									borderColor: PALETTE.badgeBorder,
-									paddingHorizontal: 7,
-									paddingVertical: 2,
-									borderRadius: 5,
-								}}
-							>
-								<Text
-									style={{
-										fontSize: 11,
-										fontWeight: "600",
-										color: PALETTE.textMuted,
-										letterSpacing: 0.5,
-									}}
-								>
-									{d.currency}
-								</Text>
-							</View>
-						</View>
-
-						<View style={[ROW, { marginBottom: 10 }]}>
-							<Text style={{ fontSize: 13, color: PALETTE.textMuted }}>Net</Text>
-							<Text style={{ fontSize: 13, fontWeight: "500", color: PALETTE.textPrimary }}>
-								{fmt(d.net)}
-							</Text>
-						</View>
-						<View style={[ROW, { marginBottom: 10 }]}>
-							<Text style={{ fontSize: 13, color: PALETTE.textMuted }}>VAT</Text>
-							<Text style={{ fontSize: 13, fontWeight: "500", color: PALETTE.textPrimary }}>
-								{fmt(d.taxAmount)}
-							</Text>
-						</View>
-						<If when={!!d.vatNote}>
-							<Text style={{ marginTop: 16, fontSize: 12, color: PALETTE.textMuted }}>
-								{d.vatNote}
-							</Text>
-						</If>
-					</View>
-				</View>
-
-				{/* 右侧 Details 卡片 */}
-				<View
-					style={{
-						flex: 1,
-						minWidth: 220,
-						backgroundColor: PALETTE.bgCard,
-						borderWidth: 1,
-						borderColor: PALETTE.borderCard,
-						borderRadius: 12,
-						overflow: "hidden",
-					}}
-				>
-					<View
-						style={{
-							paddingHorizontal: 16,
-							paddingVertical: 12,
-							borderBottomWidth: 1,
-							borderBottomColor: PALETTE.borderCard,
-						}}
-					>
-						<Text style={{ fontSize: 12.5, fontWeight: "500", color: PALETTE.textMuted }}>
-							Details
-						</Text>
-					</View>
-					<View style={{ padding: 16 }}>
-						<Each of={d.details} key={(item, i) => `${item.label}-${i}`}>
-							{(item, index) => {
-								const it = item();
-								const isLast = index() === d.details.length - 1;
-								const valColor =
-									it.style === "dim"
-										? PALETTE.textDim
-										: it.style === "link"
-											? PALETTE.accentBlue
-											: PALETTE.textPrimary;
-								return (
-									<View style={[ROW, { marginBottom: isLast ? 0 : 10 }]}>
-										<Text style={{ fontSize: 13, color: PALETTE.textMuted }}>
+									<View style={[ROW, { marginBottom: 4 }]}>
+										<Text style={paperFont({ fontSize: 10.5, color: PALETTE.paperSub })}>
 											{it.label}
 										</Text>
 										<Text
-											style={{
-												fontSize: 13,
+											style={paperFont({
+												fontSize: 10.5,
 												fontWeight: it.style === "dim" ? "400" : "500",
-												color: valColor,
-											}}
+												color:
+													it.style === "dim"
+														? PALETTE.paperFootSub
+														: it.style === "link"
+															? PALETTE.accentBlue
+															: PALETTE.paperInk,
+											})}
 										>
 											{it.value}
 										</Text>
@@ -561,8 +440,55 @@ export function ViennaReceipt(props: {
 							}}
 						</Each>
 					</View>
+					<View style={DASHED_LINE} />
+				</If>
+
+				{/* 条形码区域 */}
+				<View style={{ marginVertical: 14, alignItems: "center" }}>
+					<Canvas style={{ width: "100%", height: 36 }} draw={drawBarcode} />
+					<Text
+						style={paperFont({
+							fontSize: 10.5,
+							letterSpacing: 1,
+							marginTop: 5,
+							color: "#333333",
+							textAlign: "center",
+						})}
+					>
+						{d.barcode}
+					</Text>
+				</View>
+
+				{/* 底部感谢与保留说明 */}
+				<View style={{ alignItems: "center", marginTop: 10 }}>
+					<If when={!!d.footerTitle}>
+						<Text
+							style={paperFont({
+								fontSize: 11,
+								fontWeight: "700",
+								letterSpacing: 0.3,
+								textAlign: "center",
+							})}
+						>
+							{d.footerTitle}
+						</Text>
+					</If>
+					<If when={!!d.footerSub}>
+						<Text
+							style={paperFont({
+								fontSize: 10.5,
+								color: PALETTE.paperFootSub,
+								textAlign: "center",
+							})}
+						>
+							{d.footerSub}
+						</Text>
+					</If>
 				</View>
 			</View>
+
+			{/* 底部锯齿边缘 */}
+			<Canvas style={ZIG_CANVAS} draw={drawZigBottom} />
 		</View>
 	);
 }

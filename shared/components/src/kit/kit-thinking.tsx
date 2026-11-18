@@ -79,16 +79,6 @@ export interface ThinkingRow {
 	href?: string
 }
 
-/** 兼容原 ToolChips 的数据结构 */
-export interface ToolChipRow {
-	id: string
-	icon: IconsName
-	label: string
-	chip: string
-	mono?: boolean
-	detail: ToolChipDetail[]
-}
-
 const EASE = "cubic-bezier(0.23, 1, 0.32, 1)"
 
 const toneColor = (tone?: ToolChipTone) =>
@@ -806,49 +796,6 @@ export function ThinkingTrace(props: ThinkingTraceProps) {
 	)
 }
 
-export interface ToolChipsProps {
-	/** 折叠头文案（如「4 次工具调用，2 条消息」）。 */
-	header: string | (() => string)
-	rows: () => ToolChipRow[]
-	/** 文件差异 chips；不给 / 空数组就不画这一条。 */
-	diffs?: () => ToolDiffChip[]
-	/** 某文件的 diff 正文。 */
-	diffLines?: (file: string) => ToolChipDetail[]
-	/** chips 末尾的「+N 条」文案。 */
-	moreLabel?: string
-	defaultOpen?: boolean
-	onRowToggle?: (id: string) => void
-	style?: ViewStyle
-}
-
-/** ToolChips —— 现已并入 ThinkingTrace 的工具调用紧凑视图封装。 */
-export function ToolChips(props: ToolChipsProps) {
-	const header = () => (typeof props.header === "function" ? props.header() : props.header)
-	const thinkingRows = () =>
-		props.rows().map((r) => ({
-			id: r.id,
-			icon: r.icon,
-			primary: r.label,
-			chip: r.chip,
-			mono: r.mono,
-			detail: r.detail,
-		}))
-	return (
-		<ThinkingTrace
-			variant="coding"
-			header={header}
-			rows={thinkingRows}
-			working={() => false}
-			defaultExpanded={props.defaultOpen ?? true}
-			diffs={props.diffs}
-			diffLines={props.diffLines}
-			diffsMoreLabel={props.moreLabel}
-			onRowToggle={props.onRowToggle}
-			style={{ maxWidth: 320, ...props.style }}
-		/>
-	)
-}
-
 // ---------------------------------------------------------------------------
 // 画廊示例：四个故事各自自播放一遍序列
 // ---------------------------------------------------------------------------
@@ -1016,82 +963,9 @@ export function ThinkingTraceDemo() {
 			<DemoBlock title="检索（Search）">
 				<ThinkingStory variant="search" />
 			</DemoBlock>
-			<DemoBlock title="工具与文件差异（Coding / ToolChips 合并）">
+			<DemoBlock title="工具与文件差异（Coding）">
 				<ThinkingStory variant="coding" />
 			</DemoBlock>
 		</View>
-	)
-}
-
-const TOOL_CHIPS_DEMO_ROWS: ToolChipRow[] = [
-	{
-		id: "think",
-		icon: "sparkles",
-		label: "思考",
-		chip: "规划 Churn 排期…",
-		detail: [
-			{ text: "周末需求集中在开心果，它先排。" },
-			{ text: "批次容量还剩下两个晚间冷冻窗口。" },
-		],
-	},
-	{
-		id: "write",
-		icon: "pencil",
-		label: "写入 204 行",
-		chip: "ChurnSchedule.tsx",
-		mono: true,
-		detail: [
-			{ text: "+ const windows = slots.filter((s) => s.temp <= -12)", tone: "add" },
-			{ text: "+ return schedule(windows, { hero: \"开心果\" })", tone: "add" },
-		],
-	},
-	{
-		id: "run",
-		icon: "terminal",
-		label: "重新构建并校验",
-		chip: "npm run freeze",
-		mono: true,
-		detail: [{ text: "✓ 1.2 秒构建完成" }, { text: "✓ 34 项检查通过" }],
-	},
-	{
-		id: "read",
-		icon: "file",
-		label: "读取图片",
-		chip: "flavor-chart.png",
-		mono: true,
-		detail: [
-			{ text: "1280 × 720 · 折线图，三个夏天。" },
-			{ text: "薄荷脆在 7 月前上涨 12%。" },
-		],
-	},
-]
-
-function ToolChipsStory() {
-	const step = signal(0)
-	const total = TOOL_CHIPS_DEMO_ROWS.length + 1
-	effect(() => {
-		if (step() >= total) return
-		const t = setTimeout(() => {
-			if (!reduceMotion()) LayoutAnimation.easeInEaseOut()
-			step.update((s) => s + 1)
-		}, 700)
-		return () => clearTimeout(t)
-	})
-	return (
-		<ToolChips
-			header={`${TOOL_CHIPS_DEMO_ROWS.length} 次工具调用，2 条消息`}
-			rows={() => TOOL_CHIPS_DEMO_ROWS.slice(0, step())}
-			diffs={() => (step() >= total ? DEMO_DIFFS : [])}
-			diffLines={(file) => DEMO_DIFF_LINES[file] ?? []}
-			moreLabel="+2 条"
-		/>
-	)
-}
-
-export function ToolChipsDemo() {
-	return (
-		<DemoBlock title="工具调用（ToolChips 预设）">
-			<ToolChipsStory />
-		</DemoBlock>
 	)
 }

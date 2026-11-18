@@ -6,17 +6,17 @@
 //
 // 口径：depart 是 24 小时制 HH:MM（今天出发）；耗时段 1–4 个（去程 + 中转 +
 // 尾段），到达 = 出发 + 全部耗时之和；同 sleep 卡先例，跨午夜按次日回绕。
+//
+// 三档设计（画廊并排比对，`variant` 1 = 默认）：
+//   1 到达牌：白色卡，到达时刻做主读数，下面一条出发 → 到达路线；
+//   2 深色行程：固定深色卡，按各段耗时比例画一条行程条；
+//   3 行程票：白色票面、mono 与虚线，出发 / 路上 / 到达逐行。
 
 import { Text, View, type TextStyle, type ViewStyle } from "nsh";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 
-const CARD: ViewStyle = {
-	width: 336,
-	maxWidth: "100%",
-	borderRadius: 24,
-	overflow: "hidden",
-};
+export type EtaVariant = 1 | 2 | 3;
 
 const NUM: TextStyle = {
 	fontVariant: ["tabular-nums"],
@@ -79,6 +79,18 @@ export function etaReport(depart: string, legs: { minutes: number }[]): EtaRepor
 	};
 }
 
+const SHADOW =
+	"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)";
+const DARK_SHADOW =
+	"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.28), 0 1px 3px 0 rgba(0,0,0,0.22), inset 0 0 0 1px rgba(255,255,255,0.06)";
+const MONO = "ui-monospace, SFMono-Regular, Menlo, monospace";
+const INK = "#18181b";
+const INK_FG = "#fafafa";
+const INK_MUTED = "rgba(250,250,250,0.55)";
+const INK_FAINT = "rgba(250,250,250,0.32)";
+const INK_LINE = "rgba(250,250,250,0.10)";
+const INK_ROUTE = "#5b9dff";
+
 export function EtaCard(props: {
 	/** 标题（「高铁回家」）。 */
 	title?: string;
@@ -88,101 +100,265 @@ export function EtaCard(props: {
 	legs: { minutes: number; label?: string }[];
 	/** 脚注备注。 */
 	note?: string;
+	/** 设计档：1 到达牌（默认）/ 2 深色行程 / 3 行程票。 */
+	variant?: EtaVariant;
 	width?: number;
 	testID?: string;
 }) {
 	const r = etaReport(props.depart, props.legs);
-	return (
-		<View
-			testID={props.testID ?? "eta-card"}
-			role="group"
-			accessibilityLabel={`${props.depart} 出发，路上 ${r?.totalText ?? "—"}，${r?.crossesMidnight ? "次日" : ""} ${r?.arriveText ?? "—"} 到`}
-			style={{
-				...CARD,
-				width: props.width ?? 336,
-				backgroundColor: T.surface,
-				boxShadow:
-					"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)",
-			}}
-		>
-			{/* 头：标题 + 出发时刻 */}
-			<View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 4 }}>
-				<View style={{ width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: T.accentSoft }}>
-					<Icons name="alarm-clock" size={18} color={T.accentSoftFg} />
-				</View>
-				<View style={{ flex: 1, minWidth: 0 }}>
-					<Text style={{ fontSize: 15, lineHeight: 20, fontWeight: "600", numberOfLines: 1, color: T.foreground }}>
+	const variant = props.variant ?? 1;
+	const width = props.width ?? 300;
+	const accessibility = `${props.depart} 出发，路上 ${r?.totalText ?? "—"}，${r?.crossesMidnight ? "次日" : ""} ${r?.arriveText ?? "—"} 到`;
+	const total = r?.totalMin ?? 0;
+
+	if (variant === 2) {
+		return (
+			<View
+				testID={props.testID ?? "eta-card"}
+				role="group"
+				accessibilityLabel={accessibility}
+				style={{
+					width,
+					maxWidth: "100%",
+					padding: 24,
+					borderRadius: 24,
+					backgroundColor: INK,
+					boxShadow: DARK_SHADOW,
+				}}
+			>
+				<View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+					<Text style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: 16, color: INK_MUTED, numberOfLines: 1 }}>
 						{props.title ?? "到达时刻"}
 					</Text>
-					<Text style={{ ...NUM, fontSize: 11, lineHeight: 15, color: T.muted, numberOfLines: 1 }}>
-						{`${props.depart} 出发 · 路上 ${r?.totalText ?? "—"}`}
-					</Text>
+					<Text style={{ fontFamily: MONO, fontSize: 9.5, lineHeight: 14, color: INK_FAINT }}>{`路上 ${r?.totalText ?? "—"}`}</Text>
 				</View>
-			</View>
 
-			{/* 主行：到达时刻大数字 */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
-				<View
-					style={{
-						borderRadius: 14,
-						paddingHorizontal: 14,
-						paddingVertical: 12,
-						backgroundColor: T.accentSoft,
-					}}
-				>
-					<Text style={{ fontSize: 11, lineHeight: 15, color: T.accentSoftFg }}>{r?.crossesMidnight ? "次日到达" : "今天到达"}</Text>
-					<Text style={{ ...NUM, fontSize: 34, lineHeight: 40, fontWeight: "700", color: T.accentSoftFg }}>
+				<View style={{ flexDirection: "row", alignItems: "baseline", gap: 8, paddingTop: 4 }}>
+					<Text
+						style={{
+							fontSize: 62,
+							lineHeight: 68,
+							fontWeight: "600",
+							fontVariant: ["tabular-nums"],
+							letterSpacing: -2.5,
+							color: INK_FG,
+						}}
+					>
 						{r?.arriveText ?? "—"}
 					</Text>
+					<If when={!!r?.crossesMidnight}>
+						<Text style={{ fontSize: 10, lineHeight: 14, fontWeight: "600", color: "#f0a35e" }}>次日</Text>
+					</If>
 				</View>
-			</View>
+				<Text style={{ fontSize: 10.5, lineHeight: 15, color: INK_MUTED }}>{`${props.depart} 出发 · 预计到达`}</Text>
 
-			{/* 明细：各耗时段（时间轴形态） */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 12, gap: 6 }}>
-				<View style={{ borderRadius: 12, paddingHorizontal: 12, paddingVertical: 7, backgroundColor: T.surfaceSecondary, flexDirection: "row", alignItems: "center", gap: 8 }}>
-					<Text style={{ ...NUM, fontSize: 13, lineHeight: 18, fontWeight: "600", color: T.foreground, flexShrink: 0 }}>
-						{props.depart}
-					</Text>
-					<Text style={{ fontSize: 13, lineHeight: 18, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 1 }}>
-						{"出发"}
+				{/* 行程条：每段按耗时占比分配宽度 */}
+				<View style={{ flexDirection: "row", gap: 3, marginTop: 22 }}>
+					{props.legs.map((leg) => (
+						<View
+							style={{
+								flex: Math.max(1, leg.minutes),
+								height: 5,
+								borderRadius: 3,
+								backgroundColor: INK_ROUTE,
+								opacity: 0.85,
+							}}
+						/>
+					))}
+				</View>
+				<View style={{ flexDirection: "row", justifyContent: "space-between", paddingTop: 6 }}>
+					<Text style={{ fontFamily: MONO, fontSize: 9.5, lineHeight: 13, color: INK_FAINT }}>{props.depart}</Text>
+					<Text style={{ fontFamily: MONO, fontSize: 9.5, lineHeight: 13, color: INK_FAINT }}>
+						{r ? `${r.crossesMidnight ? "次日 " : ""}${r.arriveText}` : "—"}
 					</Text>
 				</View>
-				{props.legs.map((leg, i) => (
-					<View style={{ borderRadius: 12, paddingHorizontal: 12, paddingVertical: 7, backgroundColor: T.surfaceSecondary, flexDirection: "row", alignItems: "center", gap: 8 }}>
-						<View style={{ width: 16, alignItems: "center" }}>
-							<Icons name="circle-dot" size={10} color={T.muted} />
+
+				<View style={{ marginTop: 14 }}>
+					{props.legs.map((leg, index) => (
+						<View
+							style={{
+								flexDirection: "row",
+								alignItems: "center",
+								gap: 8,
+								paddingVertical: 8,
+								borderTopWidth: index === 0 ? 0 : 1,
+								borderTopColor: INK_LINE,
+							}}
+						>
+							<Text style={{ fontFamily: MONO, fontSize: 9, lineHeight: 13, color: INK_FAINT, width: 16 }}>
+								{`${index + 1}`.padStart(2, "0")}
+							</Text>
+							<Text style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: 17, color: INK_FG, numberOfLines: 1 }}>
+								{leg.label ?? `第 ${index + 1} 段`}
+							</Text>
+							<Text style={{ ...NUM, fontSize: 11.5, lineHeight: 16, color: INK_MUTED, flexShrink: 0 }}>
+								{etaDurationText(leg.minutes)}
+							</Text>
 						</View>
-						<Text style={{ fontSize: 13, lineHeight: 18, color: T.foreground, flex: 1, minWidth: 0, numberOfLines: 1 }}>
-							{leg.label ?? `第 ${i + 1} 段`}
-						</Text>
-						<Text style={{ ...NUM, fontSize: 13, lineHeight: 18, fontWeight: "600", color: T.foreground, flexShrink: 0 }}>
+					))}
+				</View>
+
+				<If when={!!props.note}>
+					<Text style={{ fontSize: 9.5, lineHeight: 14, color: INK_FAINT, paddingTop: 10, numberOfLines: 1 }}>{props.note}</Text>
+				</If>
+			</View>
+		);
+	}
+
+	if (variant === 3) {
+		return (
+			<View
+				testID={props.testID ?? "eta-card"}
+				role="group"
+				accessibilityLabel={accessibility}
+				style={{
+					width,
+					maxWidth: "100%",
+					padding: 24,
+					borderRadius: 24,
+					backgroundColor: T.surface,
+					boxShadow: SHADOW,
+				}}
+			>
+				<View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+					<Text style={{ fontFamily: MONO, fontSize: 9, lineHeight: 13, fontWeight: "600", letterSpacing: 1.4, color: T.muted }}>
+						ARRIVAL
+					</Text>
+					<View style={{ flex: 1 }} />
+					<Text style={{ fontSize: 10.5, lineHeight: 14, color: T.muted, numberOfLines: 1 }}>{props.title ?? "到达时刻"}</Text>
+				</View>
+
+				<View style={{ flexDirection: "row", alignItems: "baseline", gap: 8, paddingTop: 10 }}>
+					<Text
+						style={{
+							fontSize: 50,
+							lineHeight: 54,
+							fontWeight: "600",
+							fontVariant: ["tabular-nums"],
+							letterSpacing: -2,
+							color: T.foreground,
+						}}
+					>
+						{r?.arriveText ?? "—"}
+					</Text>
+					<Text style={{ fontSize: 11, lineHeight: 16, color: T.muted }}>
+						{r?.crossesMidnight ? "次日到达" : "今天到达"}
+					</Text>
+				</View>
+
+				<View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 12 }}>
+					<Text style={{ fontSize: 10, lineHeight: 14, color: T.muted }}>出发</Text>
+					<Text style={{ ...NUM, fontSize: 13, lineHeight: 18, fontWeight: "600", color: T.foreground }}>{props.depart}</Text>
+					<View style={{ flex: 1, height: 1, backgroundColor: T.surfaceSeparator }} />
+					<Text style={{ fontSize: 10, lineHeight: 14, color: T.muted }}>路上</Text>
+					<Text style={{ ...NUM, fontSize: 13, lineHeight: 18, fontWeight: "600", color: T.foreground }}>{r?.totalText ?? "—"}</Text>
+				</View>
+
+				<View style={{ borderTopWidth: 1, borderTopColor: T.separator, borderStyle: "dashed", marginTop: 12, marginBottom: 4 }} />
+				{props.legs.map((leg, index) => (
+					<View style={{ flexDirection: "row", alignItems: "baseline", gap: 8, paddingVertical: 7 }}>
+						<Text style={{ fontSize: 11.5, lineHeight: 16, color: T.muted }}>{leg.label ?? `第 ${index + 1} 段`}</Text>
+						<View style={{ flex: 1, borderBottomWidth: 1, borderBottomColor: T.separatorTertiary, borderStyle: "dotted", marginBottom: 3 }} />
+						<Text style={{ fontFamily: MONO, fontSize: 11.5, lineHeight: 16, fontWeight: "600", color: T.foreground, ...NUM }}>
 							{etaDurationText(leg.minutes)}
 						</Text>
 					</View>
 				))}
-				<View style={{ borderRadius: 12, paddingHorizontal: 12, paddingVertical: 7, backgroundColor: T.surfaceSecondary, flexDirection: "row", alignItems: "center", gap: 8 }}>
-					<View style={{ width: 16, alignItems: "center" }}>
-						<Icons name="map-pin" size={10} color={T.accent} />
+
+				<If when={!!props.note}>
+					<View style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingTop: 8 }}>
+						<Icons name="info" size={10} color={T.muted} />
+						<Text style={{ fontSize: 10, lineHeight: 14, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 1 }}>{props.note}</Text>
 					</View>
-					<Text style={{ fontSize: 13, lineHeight: 18, fontWeight: "600", color: T.foreground, flex: 1, minWidth: 0 }}>
-						{"到达"}
-					</Text>
-					<Text style={{ ...NUM, fontSize: 13, lineHeight: 18, fontWeight: "600", color: T.foreground, flexShrink: 0 }}>
+				</If>
+			</View>
+		);
+	}
+
+	// 1 · 到达牌：到达时刻 + 出发 → 到达路线
+	return (
+		<View
+			testID={props.testID ?? "eta-card"}
+			role="group"
+			accessibilityLabel={accessibility}
+			style={{
+				width,
+				maxWidth: "100%",
+				padding: 24,
+				borderRadius: 24,
+				backgroundColor: T.surface,
+				boxShadow: SHADOW,
+			}}
+		>
+			<View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
+				<Text style={{ flex: 1, minWidth: 0, fontSize: 16, lineHeight: 22, fontWeight: "600", color: T.foreground, numberOfLines: 1 }}>
+					{props.title ?? "到达时刻"}
+				</Text>
+				<Text style={{ fontSize: 10, lineHeight: 14, color: T.muted, flexShrink: 0 }}>{`${props.depart} 出发`}</Text>
+			</View>
+
+			<View style={{ flexDirection: "row", alignItems: "baseline", gap: 8, paddingTop: 6 }}>
+				<Text
+					style={{
+						fontSize: 62,
+						lineHeight: 66,
+						fontWeight: "600",
+						fontVariant: ["tabular-nums"],
+						letterSpacing: -2.5,
+						color: T.foreground,
+					}}
+				>
+					{r?.arriveText ?? "—"}
+				</Text>
+				<If when={!!r?.crossesMidnight}>
+					<Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: "600", color: "#e8833a" }}>次日</Text>
+				</If>
+			</View>
+			<Text style={{ fontSize: 11, lineHeight: 16, color: T.muted }}>{`路上 ${r?.totalText ?? "—"}`}</Text>
+
+			{/* 路线：两端时刻 + 中间细线 */}
+			<View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginTop: 22 }}>
+				<View style={{ alignItems: "flex-start" }}>
+					<Text style={{ ...NUM, fontSize: 13, lineHeight: 18, fontWeight: "600", color: T.foreground }}>{props.depart}</Text>
+					<Text style={{ fontSize: 9, lineHeight: 13, color: T.muted }}>出发</Text>
+				</View>
+				<View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 4 }}>
+					<View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: T.foreground }} />
+					<View style={{ flex: 1, height: 1, backgroundColor: T.separatorTertiary }} />
+					<View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: T.accent }} />
+				</View>
+				<View style={{ alignItems: "flex-end" }}>
+					<Text style={{ ...NUM, fontSize: 13, lineHeight: 18, fontWeight: "600", color: T.foreground }}>
 						{r ? `${r.crossesMidnight ? "次日 " : ""}${r.arriveText}` : "—"}
 					</Text>
+					<Text style={{ fontSize: 9, lineHeight: 13, color: T.muted }}>到达</Text>
 				</View>
 			</View>
 
-			{/* 脚：口径说明 */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }}>
-				<View style={{ height: 1, marginBottom: 10, backgroundColor: T.surfaceSeparator }} />
-				<View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-					<Icons name="alarm-clock" size={11} color={T.muted} />
-					<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 2 }}>
-						{props.note ?? "出发时刻与各段耗时来自你的原话 · 到达时刻由界面按本机日历推算（跨午夜自动标次日）"}
+			<View style={{ height: 1, marginTop: 18, marginBottom: 2, backgroundColor: T.surfaceSeparator }} />
+			{props.legs.map((leg, index) => (
+				<View
+					style={{
+						flexDirection: "row",
+						alignItems: "center",
+						gap: 8,
+						paddingVertical: 8,
+						borderBottomWidth: index === props.legs.length - 1 ? 0 : 1,
+						borderBottomColor: T.surfaceSeparator,
+					}}
+				>
+					<Text style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: 17, color: T.foreground, numberOfLines: 1 }}>
+						{leg.label ?? `第 ${index + 1} 段`}
+					</Text>
+					<Text style={{ ...NUM, fontSize: 11.5, lineHeight: 16, color: T.muted, flexShrink: 0 }}>
+						{etaDurationText(leg.minutes)}
 					</Text>
 				</View>
-			</View>
+			))}
+
+			<If when={!!props.note}>
+				<Text style={{ fontSize: 10, lineHeight: 14, color: T.muted, paddingTop: 10, numberOfLines: 2 }}>{props.note}</Text>
+			</If>
 		</View>
 	);
 }

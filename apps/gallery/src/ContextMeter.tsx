@@ -539,9 +539,6 @@ export function ContextMeterDemo() {
         {pill("点阵", () => style.set("Field"), style() === "Field")}
       </View>
       <ContextMeter style={style()} />
-      <Text style={{ fontSize: 12, color: color.mutedForeground }}>
-        点分类芯片或条段亮那一类，大数字滚到它的占比；点折叠把对话折起来，点阵从远端涟漪排空。
-      </Text>
     </View>
   );
 }

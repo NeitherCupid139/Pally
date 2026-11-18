@@ -105,9 +105,6 @@ export function StockCardDemo() {
 				onPeriodChange={(key) => picked.set(key)}
 				testID="stock-card"
 			/>
-			<Text style={{ fontSize: 12, color: color.mutedForeground }}>
-				{`切周期看蜡烛变形；在图上移动指针逐根读取收盘价与时间。当前：${label()}（${caption()}）`}
-			</Text>
 		</View>
 	);
 }

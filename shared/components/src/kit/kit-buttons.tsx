@@ -408,22 +408,10 @@ function CloseButton(props: {
 }
 
 function CloseButtonDemo() {
-	const count = signal(0);
 	return (
 		<View style={{ gap: space.x5 }}>
 			<DemoBlock title="默认">
-				<CloseButton onPress={() => count.update((n) => n + 1)} />
-			</DemoBlock>
-			<DemoBlock title="交互">
-				<View style={{ gap: space.x4, alignItems: "center" }}>
-					<CloseButton
-						label={`关闭（已点击 ${count()} 次）`}
-						onPress={() => count.update((n) => n + 1)}
-					/>
-					<Text style={{ fontSize: text.sm.size, color: T.muted }}>
-						{`已点击：${count()} 次`}
-					</Text>
-				</View>
+				<CloseButton />
 			</DemoBlock>
 			<DemoBlock title="自定义图标">
 				<View style={{ flexDirection: "row", gap: space.x4 }}>

@@ -3,10 +3,17 @@
 // 数据由调用方给（任务结果里的 ```budget 围栏，见 `shared/ui/src/card-directive.ts`）：
 // 金额必须来自用户原话或工具结果（真实来源，同记账 / 分账先例）；**合计与剩余
 // 不进围栏**——由本组件在渲染时确定性累加，模型不写「还能花多少」。
+//
+// 三档设计（画廊并排比对，`variant` 1 = 默认）：
+//   1 总览：白色卡，剩余额做主读数，一条总进度 + 各分类细条；
+//   2 深色仪表：固定深色卡，超支 / 剩余一屏读完，分类条带刻度；
+//   3 预算表：纸面表格，点线引导 + 合计虚线行。
 
 import { Text, View, type TextStyle, type ViewStyle } from "nsh";
 import { Icons } from "../Icons";
 import { T } from "./kit";
+
+export type BudgetVariant = 1 | 2 | 3;
 
 export interface BudgetItem {
 	/** 分类名（「餐饮」）。 */
@@ -26,16 +33,11 @@ export interface BudgetCardProps {
 	items: BudgetItem[];
 	/** 脚注备注。 */
 	note?: string;
+	/** 设计档：1 总览（默认）/ 2 深色仪表 / 3 预算表。 */
+	variant?: BudgetVariant;
 	width?: number;
 	testID?: string;
 }
-
-const CARD: ViewStyle = {
-	width: 336,
-	maxWidth: "100%",
-	borderRadius: 24,
-	overflow: "hidden",
-};
 
 const NUM: TextStyle = {
 	fontVariant: ["tabular-nums"],
@@ -55,89 +57,297 @@ export function budgetTotals(items: BudgetItem[]): { budget: number; spent: numb
 	};
 }
 
+const SHADOW =
+	"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)";
+const DARK_SHADOW =
+	"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.28), 0 1px 3px 0 rgba(0,0,0,0.22), inset 0 0 0 1px rgba(255,255,255,0.06)";
+const MONO = "ui-monospace, SFMono-Regular, Menlo, monospace";
+const INK = "#18181b";
+const INK_FG = "#fafafa";
+const INK_MUTED = "rgba(250,250,250,0.55)";
+const INK_FAINT = "rgba(250,250,250,0.32)";
+const INK_LINE = "rgba(250,250,250,0.10)";
+const INK_OVER = "#ff8b8d";
+const INK_OVER_BAR = "#ff5b5f";
+
 export function BudgetCard(props: BudgetCardProps) {
-	const cur = props.currency ? `${props.currency} ` : "";
+	const cur = props.currency ? `${props.currency}` : "";
 	const totals = budgetTotals(props.items);
+	const remaining = totals.budget - totals.spent;
+	const over = remaining < 0;
+	const overall = totals.budget > 0 ? Math.min(100, (totals.spent / totals.budget) * 100) : 0;
+	const variant = props.variant ?? 1;
+	const width = props.width ?? 300;
+	const accessibility = `预算 ${props.title ?? ""}，共 ${props.items.length} 类`;
+
+	if (variant === 2) {
+		return (
+			<View
+				testID={props.testID ?? "budget-card"}
+				role="group"
+				accessibilityLabel={accessibility}
+				style={{ width, maxWidth: "100%", padding: 24, borderRadius: 24, backgroundColor: INK, boxShadow: DARK_SHADOW }}
+			>
+				<View style={{ flexDirection: "row", alignItems: "center" }}>
+					<Text style={{ flex: 1, minWidth: 0, fontSize: 11.5, lineHeight: 16, color: INK_MUTED, numberOfLines: 1 }}>
+						{props.title ?? "预算"}
+					</Text>
+					<Text style={{ fontSize: 9, lineHeight: 13, color: over ? INK_OVER : INK_FAINT }}>{over ? "超支" : "在预算内"}</Text>
+				</View>
+
+				<Text style={{ fontSize: 9, lineHeight: 13, letterSpacing: 1.2, color: INK_FAINT, paddingTop: 12 }}>
+					{over ? "超出" : "剩余"}
+				</Text>
+				<Text
+					style={{
+						fontSize: 38,
+						lineHeight: 44,
+						fontWeight: "600",
+						...NUM,
+						letterSpacing: -1.5,
+						color: over ? INK_OVER : INK_FG,
+					}}
+				>
+					{`${cur}${amount(Math.abs(remaining))}`}
+				</Text>
+				<Text style={{ fontFamily: MONO, fontSize: 10, lineHeight: 14, color: INK_MUTED, paddingTop: 2 }}>
+					{`已花 ${cur}${amount(totals.spent)} / ${cur}${amount(totals.budget)}`}
+				</Text>
+
+				<View style={{ height: 6, borderRadius: 3, backgroundColor: "rgba(250,250,250,0.10)", overflow: "hidden", marginTop: 16 }}>
+					<View
+						style={{
+							width: `${Math.max(2, overall)}%`,
+							height: "100%",
+							borderRadius: 3,
+							backgroundColor: over ? INK_OVER_BAR : INK_FG,
+						}}
+					/>
+				</View>
+
+				<View style={{ marginTop: 8 }}>
+					{props.items.map((item) => {
+						const itemOver = item.spent > item.budget;
+						const percent = item.budget > 0 ? Math.min(100, (item.spent / item.budget) * 100) : 0;
+						return (
+							<View style={{ paddingVertical: 9, borderTopWidth: 1, borderTopColor: INK_LINE }}>
+								<View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
+									<Text style={{ flex: 1, minWidth: 0, fontSize: 11.5, lineHeight: 16, color: INK_FG, numberOfLines: 1 }}>
+										{item.category}
+									</Text>
+									<Text style={{ fontFamily: MONO, fontSize: 9.5, lineHeight: 14, color: INK_FAINT, flexShrink: 0 }}>
+										{`${cur}${amount(item.spent)} / ${cur}${amount(item.budget)}`}
+									</Text>
+									<Text
+										style={{
+											...NUM,
+											fontSize: 11,
+											lineHeight: 16,
+											fontWeight: "600",
+											color: itemOver ? INK_OVER : INK_MUTED,
+											flexShrink: 0,
+										}}
+									>
+										{itemOver ? `超 ${cur}${amount(item.spent - item.budget)}` : `剩 ${cur}${amount(item.budget - item.spent)}`}
+									</Text>
+								</View>
+								<View style={{ height: 3, borderRadius: 2, backgroundColor: "rgba(250,250,250,0.09)", overflow: "hidden", marginTop: 6 }}>
+									<View
+										style={{
+											width: `${Math.max(2, percent)}%`,
+											height: "100%",
+											borderRadius: 2,
+											backgroundColor: itemOver ? INK_OVER_BAR : "rgba(250,250,250,0.75)",
+										}}
+									/>
+								</View>
+							</View>
+						);
+					})}
+				</View>
+
+				<If when={!!props.note}>
+					<Text style={{ fontSize: 9.5, lineHeight: 14, color: INK_FAINT, paddingTop: 10, numberOfLines: 1 }}>{props.note}</Text>
+				</If>
+			</View>
+		);
+	}
+
+	if (variant === 3) {
+		return (
+			<View
+				testID={props.testID ?? "budget-card"}
+				role="group"
+				accessibilityLabel={accessibility}
+				style={{ width, maxWidth: "100%", padding: 24, borderRadius: 24, backgroundColor: T.surface, boxShadow: SHADOW }}
+			>
+				<View style={{ flexDirection: "row", alignItems: "center" }}>
+					<Text style={{ fontFamily: MONO, fontSize: 9, lineHeight: 13, fontWeight: "600", letterSpacing: 1.4, color: T.muted }}>
+						BUDGET
+					</Text>
+					<View style={{ flex: 1 }} />
+					<Text style={{ fontSize: 10, lineHeight: 14, color: T.muted }}>{`${props.items.length} 类`}</Text>
+				</View>
+				<Text style={{ fontSize: 16, lineHeight: 22, fontWeight: "600", color: T.foreground, paddingTop: 6, numberOfLines: 1 }}>
+					{props.title ?? "预算"}
+				</Text>
+
+				<View style={{ flexDirection: "row", gap: 8, paddingTop: 8 }}>
+					<Text style={{ flex: 1, fontSize: 9, lineHeight: 13, color: T.muted }}>分类</Text>
+					<Text style={{ fontSize: 9, lineHeight: 13, color: T.muted, width: 92, textAlign: "right" }}>已花 / 预算</Text>
+					<Text style={{ fontSize: 9, lineHeight: 13, color: T.muted, width: 64, textAlign: "right" }}>
+						{over ? "超支" : "剩余"}
+					</Text>
+				</View>
+				<View style={{ borderTopWidth: 1, borderTopColor: T.separator, marginTop: 4 }} />
+
+				{props.items.map((item) => {
+					const itemOver = item.spent > item.budget;
+					return (
+						<View style={{ flexDirection: "row", alignItems: "baseline", gap: 8, paddingVertical: 8 }}>
+							<Text style={{ flex: 1, minWidth: 0, fontSize: 11.5, lineHeight: 16, color: T.foreground, numberOfLines: 1 }}>
+								{item.category}
+							</Text>
+							<Text style={{ fontFamily: MONO, fontSize: 10, lineHeight: 15, color: T.muted, width: 92, textAlign: "right", ...NUM }}>
+								{`${cur}${amount(item.spent)} / ${cur}${amount(item.budget)}`}
+							</Text>
+							<Text
+								style={{
+									...NUM,
+									fontSize: 11,
+									lineHeight: 15,
+									fontWeight: "600",
+									width: 64,
+									textAlign: "right",
+									color: itemOver ? T.dangerSoftFg : T.foreground,
+								}}
+							>
+								{itemOver ? `+${cur}${amount(item.spent - item.budget)}` : `${cur}${amount(item.budget - item.spent)}`}
+							</Text>
+						</View>
+					);
+				})}
+
+				<View style={{ borderTopWidth: 1, borderTopColor: T.separator, borderStyle: "dashed", paddingTop: 10, flexDirection: "row", alignItems: "baseline", gap: 8 }}>
+					<Text style={{ flex: 1, fontSize: 10.5, lineHeight: 15, color: T.muted }}>合计</Text>
+					<Text style={{ fontFamily: MONO, fontSize: 10, lineHeight: 15, color: T.muted, width: 92, textAlign: "right", ...NUM }}>
+						{`${cur}${amount(totals.spent)} / ${cur}${amount(totals.budget)}`}
+					</Text>
+					<Text
+						style={{
+							...NUM,
+							fontSize: 11.5,
+							lineHeight: 16,
+							fontWeight: "700",
+							width: 64,
+							textAlign: "right",
+							color: over ? T.dangerSoftFg : T.foreground,
+						}}
+					>
+						{over ? `+${cur}${amount(-remaining)}` : `${cur}${amount(remaining)}`}
+					</Text>
+				</View>
+
+				<If when={!!props.note}>
+					<View style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingTop: 10 }}>
+						<Icons name="wallet" size={10} color={T.muted} />
+						<Text style={{ fontSize: 10, lineHeight: 14, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 1 }}>{props.note}</Text>
+					</View>
+				</If>
+			</View>
+		);
+	}
+
+	// 1 · 总览
 	return (
 		<View
 			testID={props.testID ?? "budget-card"}
 			role="group"
-			accessibilityLabel={`预算 ${props.title ?? ""}，共 ${props.items.length} 类`}
-			style={{
-				...CARD,
-				width: props.width ?? 336,
-				backgroundColor: T.surface,
-				boxShadow:
-					"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)",
-			}}
+			accessibilityLabel={accessibility}
+			style={{ width, maxWidth: "100%", padding: 24, borderRadius: 24, backgroundColor: T.surface, boxShadow: SHADOW }}
 		>
-			{/* 头：主题 + 合计（界面累加，模型不写） */}
-			<View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 4 }}>
-				<View style={{ width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: T.accentSoft }}>
-					<Icons name="wallet" size={18} color={T.accentSoftFg} />
-				</View>
-				<View style={{ flex: 1, minWidth: 0 }}>
-					<Text style={{ fontSize: 15, lineHeight: 20, fontWeight: "600", numberOfLines: 1, color: T.foreground }}>
-						{props.title ?? "预算"}
-					</Text>
-					<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, numberOfLines: 1 }}>
-						{`已花 ${cur}${amount(totals.spent)} / 预算 ${cur}${amount(totals.budget)}`}
-					</Text>
-				</View>
-				<View style={{ paddingHorizontal: 9, paddingVertical: 4, borderRadius: 999, backgroundColor: totals.spent > totals.budget ? T.dangerSoft : T.accentSoft, flexShrink: 0 }}>
-					<Text style={{ ...NUM, fontSize: 11, lineHeight: 15, fontWeight: "600", color: totals.spent > totals.budget ? T.dangerSoftFg : T.accentSoftFg }}>
-						{`${props.items.length} 类`}
-					</Text>
-				</View>
+			<View style={{ flexDirection: "row", alignItems: "baseline" }}>
+				<Text style={{ flex: 1, minWidth: 0, fontSize: 15, lineHeight: 21, fontWeight: "600", color: T.foreground, numberOfLines: 1 }}>
+					{props.title ?? "预算"}
+				</Text>
+				<Text style={{ fontSize: 10, lineHeight: 14, color: T.muted, flexShrink: 0 }}>{`${props.items.length} 类`}</Text>
 			</View>
 
-			{/* 分类行：已花/预算 → 剩余（超支标红）→ 进度条（占比界面算，封顶 100%） */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 12, gap: 10 }}>
+			<Text style={{ fontSize: 9, lineHeight: 13, letterSpacing: 1, color: T.muted, paddingTop: 12 }}>{over ? "超出预算" : "剩余"}</Text>
+			<Text
+				style={{
+					fontSize: 36,
+					lineHeight: 42,
+					fontWeight: "600",
+					...NUM,
+					letterSpacing: -1.5,
+					color: over ? T.dangerSoftFg : T.foreground,
+				}}
+			>
+				{`${cur}${amount(Math.abs(remaining))}`}
+			</Text>
+			<Text style={{ fontFamily: MONO, fontSize: 10, lineHeight: 14, color: T.muted }}>
+				{`已花 ${cur}${amount(totals.spent)} / ${cur}${amount(totals.budget)}`}
+			</Text>
+
+			<View style={{ height: 5, borderRadius: 3, backgroundColor: T.surfaceSecondary, overflow: "hidden", marginTop: 14 }}>
+				<View
+					style={{
+						width: `${Math.max(2, overall)}%`,
+						height: "100%",
+						borderRadius: 3,
+						backgroundColor: over ? T.danger : T.foreground,
+					}}
+				/>
+			</View>
+
+			<View style={{ marginTop: 6 }}>
 				{props.items.map((item) => {
-					const over = item.spent > item.budget;
+					const itemOver = item.spent > item.budget;
 					const percent = item.budget > 0 ? Math.min(100, (item.spent / item.budget) * 100) : 0;
 					return (
-						<View style={{ gap: 4 }}>
+						<View style={{ paddingVertical: 9, borderTopWidth: 1, borderTopColor: T.surfaceSeparator }}>
 							<View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
-								<Text style={{ fontSize: 12.5, lineHeight: 17, fontWeight: "600", color: T.foreground, flexShrink: 1, minWidth: 0, numberOfLines: 1, flex: 1 }}>
+								<Text style={{ flex: 1, minWidth: 0, fontSize: 11.5, lineHeight: 16, color: T.foreground, numberOfLines: 1 }}>
 									{item.category}
 								</Text>
-								<Text style={{ ...NUM, fontSize: 12, lineHeight: 16, color: T.muted, flexShrink: 0 }}>
+								<Text style={{ fontFamily: MONO, fontSize: 9.5, lineHeight: 14, color: T.muted, flexShrink: 0 }}>
 									{`${cur}${amount(item.spent)} / ${cur}${amount(item.budget)}`}
 								</Text>
-							</View>
-							<View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-								<View style={{ height: 8, borderRadius: 999, backgroundColor: T.surfaceSecondary, overflow: "hidden", flex: 1, minWidth: 0 }}>
-									<View
-										style={{
-											width: `${percent}%`,
-											height: "100%",
-											borderRadius: 999,
-											backgroundColor: over ? T.danger : T.accent,
-										}}
-									/>
-								</View>
-								<Text style={{ ...NUM, fontSize: 11.5, lineHeight: 16, fontWeight: "600", color: over ? T.dangerSoftFg : T.muted, flexShrink: 0 }}>
-									{over
-										? `超 ${cur}${amount(item.spent - item.budget)}`
-										: `剩 ${cur}${amount(item.budget - item.spent)}`}
+								<Text
+									style={{
+										...NUM,
+										fontSize: 11,
+										lineHeight: 16,
+										fontWeight: "600",
+										color: itemOver ? T.dangerSoftFg : T.muted,
+										flexShrink: 0,
+									}}
+								>
+									{itemOver ? `超 ${cur}${amount(item.spent - item.budget)}` : `剩 ${cur}${amount(item.budget - item.spent)}`}
 								</Text>
+							</View>
+							<View style={{ height: 2, borderRadius: 1, backgroundColor: T.surfaceSecondary, overflow: "hidden", marginTop: 6 }}>
+								<View
+									style={{
+										width: `${Math.max(2, percent)}%`,
+										height: "100%",
+										borderRadius: 1,
+										backgroundColor: itemOver ? T.danger : T.foreground,
+									}}
+								/>
 							</View>
 						</View>
 					);
 				})}
 			</View>
 
-			{/* 脚：口径说明 */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }}>
-				<View style={{ height: 1, marginBottom: 10, backgroundColor: T.surfaceSeparator }} />
-				<View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-					<Icons name="wallet" size={11} color={T.muted} />
-					<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 1 }}>
-						{props.note ?? "金额来自你给的真实数字 · 合计与剩余由界面算"}
-					</Text>
+			<If when={!!props.note}>
+				<View style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingTop: 10 }}>
+					<Icons name="wallet" size={10} color={T.muted} />
+					<Text style={{ fontSize: 10, lineHeight: 14, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 1 }}>{props.note}</Text>
 				</View>
-			</View>
+			</If>
 		</View>
 	);
 }

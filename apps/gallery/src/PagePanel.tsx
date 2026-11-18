@@ -16,7 +16,7 @@ import { Icons, type IconsName } from "../../../shared/components/src/Icons";
 import { type DocPage } from "./pages";
 import { type Preview } from "./nav";
 import { Card, UIButton } from "./ui";
-import { DemoSection } from "./demos";
+import { DemoSection, demoHasVariants } from "./demos";
 
 /** 移动档活示例的栏宽（iPhone 16 Pro 逻辑宽 402pt）：只横向约束示例，文档不缩。 */
 const MOBILE_PREVIEW_WIDTH = 402;
@@ -225,15 +225,17 @@ export function PagePanel(props: PageProps) {
 					<Text style={{ fontSize: 28, fontWeight: "600", color: color.foreground }}>
 						{props.page().title}
 					</Text>
-					<Text
-						style={{
-							fontSize: text.lg.size,
-							lineHeight: text.lg.line,
-							color: color.mutedForeground,
-						}}
-					>
-						{props.page().description}
-					</Text>
+					<If when={demoHasVariants(props.demoId())}>
+						<Text
+							style={{
+								fontSize: text.lg.size,
+								lineHeight: text.lg.line,
+								color: color.mutedForeground,
+							}}
+						>
+							{props.page().description}
+						</Text>
+					</If>
 
 					{/* 操作行 */}
 					<View

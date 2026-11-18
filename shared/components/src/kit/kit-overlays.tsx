@@ -830,7 +830,6 @@ function BottomSheetDemo() {
 				onOpenChange={(next) => snapOpen.set(next)}
 				snapPoints={[Math.round(windowHeight * 0.4), Math.round(windowHeight * 0.8)]}
 				title="所有板块"
-				description="拖动把手或标题区域调整高度，完全下拉即可关闭。"
 			>
 				<View style={{ gap: 4 }}>
 					{["通知", "外观", "隐私", "存储", "同步", "快捷键", "高级", "关于"].map(

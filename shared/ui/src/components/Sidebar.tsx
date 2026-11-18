@@ -109,9 +109,23 @@ export function transcriptOf(b: Bot): string | null {
   return [`# 与 ${b.name} 的对话`, "", ...blocks].join("\n\n")
 }
 
-/** 列表行的一行摘要（按消息类型逐分支）。 */
+/** 列表行的一行摘要（按消息类型逐分支）。
+ *
+ *  按消息对象缓存：消息是不可变的（编辑 / 贴纸 / 状态更新都换新对象），
+ *  同一条消息的摘要不会变。侧栏每行与卡片索引都调这里，长会话里避免每次
+ *  刷新都把几十条卡片的分支重跑一遍。 */
 export function preview(m?: Message): string {
   if (!m) return ""
+  const cached = PREVIEW_CACHE.get(m)
+  if (cached !== undefined) return cached
+  const value = previewUncached(m)
+  PREVIEW_CACHE.set(m, value)
+  return value
+}
+
+const PREVIEW_CACHE = new WeakMap<Message, string>()
+
+function previewUncached(m: Message): string {
   switch (m.kind) {
     case "user":
       // 引用消息掐掉 blockquote 头（气泡同口径），侧栏一行放不下引用块。
@@ -161,6 +175,12 @@ export function preview(m?: Message): string {
           const open = c.data.items.reduce((n, x) => n + (x.done ? 0 : 1), 0)
           return `待办：${c.data.title}${open > 0 ? ` · ${open} 项未完成` : " · 全部完成"}`
         }
+        case "date": {
+          const d = c.data
+          if (d.variant === "countdown") return `倒数日：${d.data.title} · ${d.data.date}`
+          if (d.variant === "datediff") return `日期间隔：${d.data.from} → ${d.data.to}`
+          return `周数：${d.data.date}`
+        }
         case "countdown":
           return `倒数日：${c.data.title} · ${c.data.date}`
         case "translate":
@@ -173,6 +193,24 @@ export function preview(m?: Message): string {
           return `汇率：${c.data.amount} ${c.data.from} → ${c.data.to}`
         case "word":
           return `单词：${c.data.word}`
+        case "rank": {
+          const d = c.data
+          if (d.variant === "compare") return `对比：${d.data.title}`
+          if (d.variant === "decision") return d.data.title ? `决策：${d.data.title} · 选了 ${d.data.chosen}` : `决策：选了 ${d.data.chosen}`
+          return `评分：${d.data.title ?? `${d.data.items.length} 项`}`
+        }
+        case "debt": {
+          const d = c.data
+          return d.variant === "loan"
+            ? `房贷：${d.data.principal} 万 · ${d.data.years} 年`
+            : (d.data.title ?? `分期：${d.data.principal} 元 ${d.data.months} 期`)
+        }
+        case "bill": {
+          const d = c.data
+          if (d.variant === "tip") return (d.data.title ?? `AA：${d.data.bill} 元 ${d.data.people} 人`)
+          const total = d.data.expenses.reduce((n, x) => n + x.amount, 0)
+          return `分账：${d.data.title} · 共 ${Math.round(total * 100) / 100}`
+        }
         case "compare":
           return `对比：${c.data.title}`
         case "trip":
@@ -203,6 +241,14 @@ export function preview(m?: Message): string {
           const percent = c.data.target > 0 ? Math.round((c.data.done / c.data.target) * 100) : 0
           return `目标：${c.data.title} · ${percent}%`
         }
+        case "rep": {
+          const d = c.data
+          if (d.variant === "convert") return `换算：${d.data.value} ${d.data.unit}`
+          if (d.variant === "base64") return `Base64：${d.data.mode === "decode" ? "解码" : "编码"}`
+          if (d.variant === "radix") return `进制：${d.data.value}`
+          if (d.variant === "numcn") return `中文数字：${d.data.value}`
+          return `时间戳：${d.data.ts} ${d.data.unit === "ms" ? "ms" : "s"}`
+        }
         case "convert":
           return `换算：${c.data.value} ${c.data.unit}`
         case "links":
@@ -216,7 +262,7 @@ export function preview(m?: Message): string {
         case "gitdiff":
           return `代码对比：${c.data.title ?? "改动"}`
         case "decision":
-          return `决策：${c.data.title ?? ""} · 选了 ${c.data.chosen}`
+          return c.data.title ? `决策：${c.data.title} · 选了 ${c.data.chosen}` : `决策：选了 ${c.data.chosen}`
         case "worldclock":
           return `时区：${c.data.title ?? `${c.data.items.length} 个城市`}`
         case "password":
@@ -277,6 +323,12 @@ export function preview(m?: Message): string {
           return `咖啡因：${c.data.items.length} 杯`
         case "age":
           return `年龄：${c.data.date}`
+        case "pay": {
+          const d = c.data
+          if (d.variant === "salary") return d.data.title ?? "税后工资"
+          if (d.variant === "hourly") return d.data.title ?? `时薪：月薪 ${d.data.monthly} 元`
+          return d.data.title ?? `加班费：${d.data.hours} 小时`
+        }
         case "salary":
           return c.data.title ?? "税后工资"
         case "water":
@@ -321,6 +373,12 @@ export function preview(m?: Message): string {
           return c.data.title ?? `时薪：月薪 ${c.data.monthly} 元`
         case "overtime":
           return c.data.title ?? `加班费：${c.data.hours} 小时`
+        case "material": {
+          const d = c.data
+          return d.variant === "paint"
+            ? (d.data.title ?? `涂料：${d.data.lengthM} × ${d.data.widthM} 米`)
+            : (d.data.title ?? `瓷砖：${d.data.areaM2} m²`)
+        }
         case "paint":
           return c.data.title ?? `涂料：${c.data.lengthM} × ${c.data.widthM} 米`
         case "deficit":
@@ -335,6 +393,16 @@ export function preview(m?: Message): string {
           return c.data.title ?? `体脂率：${c.data.sex === "male" ? "男" : "女"}`
         case "subscription":
           return c.data.title ?? `订阅：${c.data.items.length} 项`
+        case "contrast":
+          return c.data.title ?? `对比度：${c.data.fg} / ${c.data.bg}`
+        case "onerepmax":
+          return c.data.title ?? `1RM：${c.data.weightKg} kg × ${c.data.reps} 次`
+        case "macros":
+          return c.data.title ?? `宏量：${c.data.kcal} 千卡`
+        case "subnet":
+          return c.data.title ?? `子网：${c.data.ip}/${c.data.prefix}`
+        case "roi":
+          return c.data.title ?? `回本：投入 ¥${c.data.invest}`
         case "mermaid":
           return `图表：${c.data.code.split(/\r?\n/, 1)[0]?.trim() ?? ""}`
       }

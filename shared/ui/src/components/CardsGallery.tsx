@@ -8,6 +8,7 @@
 import { signal, Text, View, type JSX, type ViewStyle } from "nsh"
 import { Input } from "nsh/base"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
+import { Tabs } from "../../../components/src/kit/kit-navigation"
 import { WeatherCard, type WeatherDay } from "../../../components/src/kit/kit-weather"
 import { FxCard } from "../../../components/src/kit/kit-fx"
 import { WordCard } from "../../../components/src/kit/kit-word"
@@ -88,6 +89,11 @@ import { ParkingCard } from "../../../components/src/kit/kit-parking"
 import { TileCard } from "../../../components/src/kit/kit-tile"
 import { BodyFatCard } from "../../../components/src/kit/kit-bodyfat"
 import { SubscriptionCard } from "../../../components/src/kit/kit-subscription"
+import { ContrastCard } from "../../../components/src/kit/kit-contrast"
+import { OneRepMaxCard } from "../../../components/src/kit/kit-onerepmax"
+import { MacrosCard } from "../../../components/src/kit/kit-macros"
+import { SubnetCard } from "../../../components/src/kit/kit-subnet"
+import { RoiCard } from "../../../components/src/kit/kit-roi"
 import { MapView } from "../../../components/src/kit/kit-map"
 import { MermaidDiagram } from "../../../components/src/kit/kit-diagram"
 import { StockCard, type StockPeriod } from "../../../components/src/kit/kit-stock"
@@ -105,7 +111,7 @@ import { CountdownCard } from "../../../components/src/kit/kit-countdown"
 import { TranslateCard } from "../../../components/src/kit/kit-translate"
 import { RecipeCard } from "../../../components/src/kit/kit-recipe"
 import { MusicCard } from "../../../components/src/kit/kit-music"
-import { Icons } from "../../../components/src/Icons"
+import { Icons, type IconsName } from "../../../components/src/Icons"
 import { PANEL } from "./SidePanelTabs"
 import { getItem, setItem } from "../store"
 
@@ -113,7 +119,9 @@ const SECTION_HEAD: ViewStyle = {
   flexDirection: "row",
   alignItems: "center",
   gap: 6,
-  paddingTop: 8,
+  paddingVertical: 6,
+  paddingHorizontal: 8,
+  borderRadius: 8,
 }
 
 /** 卡样搜索：模块级 signal，CardSample 自己按它显隐（只过滤本页展示）。
@@ -134,13 +142,27 @@ export interface CardsGalleryProps {
   onAsk?: (text: string) => void
 }
 
-/** 一条卡样：实样卡 + 名称 / 说明 / 「问一问」文案。抽成对象是为了按段
- *  计数与整段显隐（搜索无命中时给空态，而不是留三行孤零零的段标题）。 */
+/** 场景分组：按用途归拢卡样（一个意思一张卡），避免「助理生成」单段过长。 */
+type CardGroupId = "schedule" | "finance" | "life" | "health" | "dev" | "decision"
+
+/** 一条卡样：实样卡 + 名称 / 说明 / 「问一问」文案。抽成对象是为了
+ *  按来源与场景分组、计数与整段显隐（搜索无命中时给空态，而不是留孤零零的段标题）。 */
 interface CardSampleSpec {
   label: string
   note: string
   asks: string[]
   node: JSX.Element
+}
+
+/** 合并卡的多档读数：同一个意思的几种形态收在一张卡样里，切档看。 */
+function SampleSwitcher(props: { tabs: string[]; nodes: JSX.Element[] }) {
+  const picked = signal(0)
+  return (
+    <View style={{ gap: 10, alignSelf: "flex-start" }}>
+      <Tabs size="sm" tabs={props.tabs} active={() => picked()} onChange={(i) => picked.set(i)} width={280} />
+      {props.nodes[picked()]}
+    </View>
+  )
 }
 
 function CardSample(props: CardSampleSpec & {
@@ -211,17 +233,53 @@ function CardSample(props: CardSampleSpec & {
   )
 }
 
-function Section(props: { title: string; note: string; children: JSX.Element[] }) {
+function Section(props: {
+  title: string
+  note: string
+  icon?: IconsName
+  count?: number
+  open?: () => boolean
+  onToggle?: () => void
+  children: JSX.Element[]
+}) {
   return (
-    <View style={{ gap: 14 }}>
-      <View style={SECTION_HEAD}>
-        <Icons name={props.title.includes("生成") ? "sparkles" : "circle-dollar-sign"} size={13} color="rgba(0,0,0,0.5)" />
-        <Text style={{ fontSize: 12.5, fontWeight: "600", color: "rgba(0,0,0,0.6)" }}>{props.title}</Text>
+    <View style={{ gap: 12 }}>
+      <View
+        role={props.onToggle ? "button" : undefined}
+        accessibilityLabel={props.onToggle ? `${props.title}${props.open?.() === false ? "（已收起）" : ""}` : undefined}
+        onPress={props.onToggle}
+        style={SECTION_HEAD}
+        hoverStyle={props.onToggle ? { backgroundColor: "rgba(0,0,0,0.035)" } : undefined}
+        activeStyle={props.onToggle ? { backgroundColor: "rgba(0,0,0,0.06)" } : undefined}
+      >
+        <If when={!!props.onToggle}>
+          <Icons name={props.open?.() === false ? "chevron-right" : "chevron-down"} size={13} color="rgba(0,0,0,0.45)" />
+        </If>
+        <Icons name={props.icon ?? (props.title.includes("生成") ? "sparkles" : "circle-dollar-sign")} size={13} color="rgba(0,0,0,0.5)" />
+        <Text style={{ fontSize: 12.5, fontWeight: "600", color: "rgba(0,0,0,0.68)" }}>{props.title}</Text>
+        <If when={props.count !== undefined}>
+          <Text
+            style={{
+              fontSize: 10.5,
+              lineHeight: 14,
+              fontVariant: ["tabular-nums"],
+              color: "rgba(0,0,0,0.45)",
+              paddingHorizontal: 6,
+              paddingVertical: 1,
+              borderRadius: 999,
+              backgroundColor: "rgba(0,0,0,0.05)",
+            }}
+          >
+            {`${props.count ?? 0}`}
+          </Text>
+        </If>
         <Text style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.4)", flexShrink: 1, minWidth: 0 }}>
           {props.note}
         </Text>
       </View>
-      {props.children}
+      <If when={!props.open || props.open()}>
+        <View style={{ gap: 14 }}>{props.children}</View>
+      </If>
     </View>
   )
 }
@@ -261,6 +319,8 @@ const DEMO_CALENDAR: CalendarDay[] = [
 
 /** 分类筛选档：只过滤本页展示，不碰任何数据。fav = 收藏的卡样（星标置顶）。 */
 type GalleryFilter = "all" | "fav" | "local" | "tools" | "gen"
+/** 分组方式：按来源（本机/工具/生成）或按场景（6 个语义分组）。 */
+type GalleryGroupBy = "source" | "topic"
 
 const FILTERS: { id: GalleryFilter; label: string }[] = [
   { id: "all", label: "全部" },
@@ -270,7 +330,58 @@ const FILTERS: { id: GalleryFilter; label: string }[] = [
   { id: "gen", label: "助理生成" },
 ]
 
+const GROUP_BYS: { id: GalleryGroupBy; label: string }[] = [
+  { id: "source", label: "按来源" },
+  { id: "topic", label: "按场景" },
+]
+
+const TOPIC_GROUPS: { id: CardGroupId; title: string; note: string; icon: IconsName }[] = [
+  { id: "schedule", title: "日程与效率", note: "日程、待办、会议与时间安排", icon: "calendar" },
+  { id: "finance", title: "财务与消费", note: "汇率、账目、预算与各类费率", icon: "wallet" },
+  { id: "life", title: "生活与出行", note: "天气、地图、行程与日常查询", icon: "map-pin" },
+  { id: "health", title: "健康与运动", note: "体征、训练、代谢与运动指标", icon: "activity" },
+  { id: "dev", title: "学习与开发", note: "语言、代码、换算与数据工具", icon: "code" },
+  { id: "decision", title: "决策与通用", note: "对比、决策、测验与实用工具", icon: "sliders-horizontal" },
+]
+
+/** 卡样名称 → 场景分组映射（按用途归拢 90 张卡）。 */
+const CARD_GROUP: Record<string, CardGroupId> = {
+  "邮件": "schedule", "日程": "schedule", "活动邀请": "schedule", "待办": "schedule",
+  "倒数日": "schedule", "习惯打卡": "schedule", "时间线": "schedule", "会议纪要": "schedule",
+  "时区对照": "schedule", "月历": "schedule", "日期间隔": "schedule", "到达时刻": "schedule",
+  "周数": "schedule",
+  "汇率": "finance", "股市": "finance", "小票 / 购物车": "finance", "分账": "finance",
+  "记账": "finance", "预算": "finance", "房贷计算": "finance", "复利储蓄": "finance",
+  "比价": "finance", "油费": "finance", "税后工资": "finance", "折扣满减": "finance",
+  "中文数字": "finance", "价税分离": "finance",
+  "购买力换算": "finance", "时薪换算": "finance", "加班费": "finance",
+  "电费估算": "finance", "停车费": "finance", "订阅账单": "finance", "回本估算": "finance",
+  "天气": "life", "地图": "life", "快递": "life", "登机牌": "life",
+  "正在播放": "life", "行程": "life", "食谱": "life", "睡眠周期": "life",
+  "日出日落": "life", "空气质量": "life", "年龄 / 生肖": "life", "饮水": "life",
+  "直线距离": "life", "孕周": "life", "身份证解析": "life", "涂料用量": "life",
+  "瓷砖用量": "life",
+  "心率 / 专注": "health", "健康指标": "health", "训练计划": "health", "每日代谢": "health",
+  "运动消耗": "health", "配速": "health", "咖啡因": "health", "步数换算": "health",
+  "热量缺口": "health", "体脂率": "health", "1RM": "health", "宏量分配": "health",
+  "翻译": "dev", "单词": "dev", "代码片段": "dev", "代码对比": "dev",
+  "快捷键": "dev", "密码": "dev", "Cron 表达式": "dev", "二维码": "dev",
+  "正则测试": "dev", "文本统计": "dev", "化学元素": "dev", "时间戳换算": "dev",
+  "Base64": "dev", "进制": "dev", "下载时长": "dev", "加权成绩": "dev",
+  "目标分数": "dev", "图表": "dev", "IPv4 子网": "dev", "颜色对比度": "dev",
+  "目标进度": "decision", "对比": "decision", "配色": "decision",
+  "统计图": "decision", "单位换算": "decision", "链接": "decision", "语录": "decision",
+  "抽签": "decision", "测验": "decision", "百分比": "decision",
+  "配比缩放": "decision", "算式求值": "decision", "倍速播放": "decision",
+}
+
+function groupOf(label: string): CardGroupId {
+  return CARD_GROUP[label] ?? "decision"
+}
+
 const FILTER_KEY = "pally.gallery_filter"
+const GROUP_BY_KEY = "pally.gallery_group_by"
+const COLLAPSED_KEY = "pally.gallery_collapsed"
 /** 收藏的卡样（label 数组，跨启动保留）。 */
 const FAV_KEY = "pally.gallery_favs"
 
@@ -279,9 +390,29 @@ const FAV_KEY = "pally.gallery_favs"
 export default function CardsPage(props: CardsGalleryProps) {
   const ask = props.onAsk
   const filter = signal<GalleryFilter>("all")
-  // 记住上次的筛选档：异步读回填（先渲染默认「全部」，读到存量再切）。
+  const groupBy = signal<GalleryGroupBy>("source")
+  const collapsed = signal<Record<string, boolean>>({})
+  // 记住上次的筛选档、分组方式与折叠状态：异步读回填。
   void getItem(FILTER_KEY).then((v) => {
     if (v === "fav" || v === "local" || v === "tools" || v === "gen") filter.set(v)
+  })
+  void getItem(GROUP_BY_KEY).then((v) => {
+    if (v === "source" || v === "topic") groupBy.set(v)
+  })
+  void getItem(COLLAPSED_KEY).then((v) => {
+    if (!v) return
+    try {
+      const parsed = JSON.parse(v)
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const clean: Record<string, boolean> = {}
+        for (const [k, val] of Object.entries(parsed)) {
+          if (val === true) clean[k] = true
+        }
+        collapsed.set(clean)
+      }
+    } catch {
+      // 存量坏了就全展开，不阻塞页面。
+    }
   })
   // 收藏的卡样：星标切换，跨启动保留；读回填前按未收藏渲染。
   const favs = signal<string[]>([])
@@ -300,6 +431,15 @@ export default function CardsPage(props: CardsGalleryProps) {
     favs.set(next)
     void setItem(FAV_KEY, JSON.stringify(next)).catch(() => {})
   }
+  const toggleGroup = (id: string) => {
+    const cur = collapsed()
+    const next = { ...cur, [id]: !cur[id] }
+    if (!next[id]) delete next[id]
+    collapsed.set(next)
+    void setItem(COLLAPSED_KEY, JSON.stringify(next)).catch(() => {})
+  }
+  /** 搜索中自动展开命中分组，避免匹配结果被折叠隐藏。只在 JSX 表达式里调用。 */
+  const isGroupOpen = (id: string): boolean => QUERY().trim() !== "" || collapsed()[id] !== true
   /** 段内排序：收藏的排前面，其余保持原序。只在 JSX 表达式里调用。 */
   const ordered = (samples: CardSampleSpec[]): CardSampleSpec[] => {
     const favSet = favs()
@@ -537,16 +677,22 @@ export default function CardsPage(props: CardsGalleryProps) {
     },
     {
       label: "分账",
-      note: "账目来自用户原话 · 结算由界面算",
+      note: "账目或账单来自你的原话 · 分账结算与小费分摊由界面算",
       asks: ["我们仨聚餐我付了 300 小林付了 96，帮我分一下"],
       node: (
-        <SplitCard
-          title="周末聚餐"
-          currency="¥"
-          people={["阿明", "小林", "我"]}
-          expenses={[
-            { payer: "阿明", amount: 300, note: "晚饭" },
-            { payer: "小林", amount: 96, note: "打车" },
+        <SampleSwitcher
+          tabs={["分账", "小费"]}
+          nodes={[
+            <SplitCard
+              title="周末聚餐"
+              currency="¥"
+              people={["阿明", "小林", "我"]}
+              expenses={[
+                { payer: "阿明", amount: 300, note: "晚饭" },
+                { payer: "小林", amount: 96, note: "打车" },
+              ]}
+            />,
+            <TipCard title="这顿晚餐" bill={368} tipRate={0.15} people={4} />,
           ]}
         />
       ),
@@ -626,32 +772,39 @@ export default function CardsPage(props: CardsGalleryProps) {
     },
     {
       label: "对比",
-      note: "优缺点 + 一句话结论",
+      note: "对比 / 决策 / 评分三档共用一个卡型",
       asks: ["周末爬山还是海边，帮我对比一下"],
       node: (
-        <CompareCard
-          title="周末去哪"
-          options={[
-            { name: "上山", tagline: "凉快", pros: ["看日出", "人少"], cons: ["要早起"], score: 8.5 },
-            { name: "下海", tagline: "玩水", pros: ["晒太阳"], cons: ["晒黑", "堵车"] },
+        <SampleSwitcher
+          tabs={["对比", "决策", "评分"]}
+          nodes={[
+            <CompareCard
+              title="周末去哪"
+              options={[
+                { name: "上山", tagline: "凉快", pros: ["看日出", "人少"], cons: ["要早起"], score: 8.5 },
+                { name: "下海", tagline: "玩水", pros: ["晒太阳"], cons: ["晒黑", "堵车"] },
+              ]}
+              verdict="想睡懒觉就下海，想看日出就上山"
+            />,
+            <DecisionCard
+              title="周末去哪"
+              options={[
+                { label: "上山", weight: 3 },
+                { label: "下海", weight: 1 },
+              ]}
+              chosen="上山"
+              reason="天气预报周日晴，适合看日出"
+            />,
+            <ScorecardCard
+              title="候选人评估"
+              items={[
+                { label: "沟通表达", score: 4 },
+                { label: "技术深度", score: 3 },
+                { label: "协作意识", score: 5 },
+              ]}
+              verdict="整体过硬，技术深度可以再补一个实际案例"
+            />,
           ]}
-          verdict="想睡懒觉就下海，想看日出就上山"
-        />
-      ),
-    },
-    {
-      label: "决策",
-      note: "候选权重条 + 已选结论",
-      asks: ["周末爬山还是海边，直接帮我拿个主意"],
-      node: (
-        <DecisionCard
-          title="周末去哪"
-          options={[
-            { label: "上山", weight: 3 },
-            { label: "下海", weight: 1 },
-          ]}
-          chosen="上山"
-          reason="天气预报周日晴，适合看日出"
         />
       ),
     },
@@ -686,9 +839,17 @@ export default function CardsPage(props: CardsGalleryProps) {
     },
     {
       label: "房贷计算",
-      note: "月供与利息由界面按公式算",
+      note: "房贷月供与分期年化，同一笔借款两种口径",
       asks: ["房贷 120 万 30 年 3.6%，月供多少？"],
-      node: <LoanCard title="首套房" principal={120} rate={3.6} years={30} />,
+      node: (
+        <SampleSwitcher
+          tabs={["房贷", "分期"]}
+          nodes={[
+            <LoanCard title="首套房" principal={120} rate={3.6} years={30} />,
+            <InstallmentCard title="这台手机分期" principal={12000} months={12} feeRate={0.006} />,
+          ]}
+        />
+      ),
     },
     {
       label: "健康指标",
@@ -931,22 +1092,6 @@ export default function CardsPage(props: CardsGalleryProps) {
       ),
     },
     {
-      label: "评分表",
-      note: "各项得分 + 总分占比由界面算",
-      asks: ["按沟通表达、技术深度给这份方案打个分"],
-      node: (
-        <ScorecardCard
-          title="候选人评估"
-          items={[
-            { label: "沟通表达", score: 4 },
-            { label: "技术深度", score: 3 },
-            { label: "协作意识", score: 5 },
-          ]}
-          verdict="整体过硬，技术深度可以再补一个实际案例"
-        />
-      ),
-    },
-    {
       label: "二维码",
       note: "码由界面在你设备上渲染 · 编不出整卡拒绝",
       asks: ["帮我把这个链接做成二维码：https://nsh.dev/"],
@@ -1153,12 +1298,6 @@ export default function CardsPage(props: CardsGalleryProps) {
       node: <NumCnCard value={12300} currency="¥" />,
     },
     {
-      label: "分期年化",
-      note: "本金与费率来自你的原话 · 每期还款与实际年化（IRR）由界面算",
-      asks: ["12000 分 12 期每期 0.6% 手续费，实际年化多少？"],
-      node: <InstallmentCard title="这台手机分期" principal={12000} months={12} feeRate={0.006} />,
-    },
-    {
       label: "孕周",
       note: "末次月经来自你的原话 · 孕周 / 预产期 / 阶段由界面按本地日历推算",
       asks: ["末次月经 5 月 10 日，现在孕几周了？"],
@@ -1175,12 +1314,6 @@ export default function CardsPage(props: CardsGalleryProps) {
       note: "日期来自你的原话 · ISO 周数与年内第几天由界面算",
       asks: ["今天是一年中的第几周？"],
       node: <WeekNumCard date="2026-11-17" />,
-    },
-    {
-      label: "小费分摊",
-      note: "账单 / 小费率 / 人数来自你的原话 · 每人金额由界面算（向上取整到分）",
-      asks: ["368 的晚餐加 15% 小费，4 个人分"],
-      node: <TipCard title="这顿晚餐" bill={368} tipRate={0.15} people={4} />,
     },
     {
       label: "价税分离",
@@ -1270,6 +1403,36 @@ export default function CardsPage(props: CardsGalleryProps) {
       ),
     },
     {
+      label: "颜色对比度",
+      note: "两个色值来自你的原话 · 对比度与 WCAG 各档由界面按相对亮度算",
+      asks: ["#767676 的字放在白底上能过 AA 吗？"],
+      node: <ContrastCard title="正文配色" fg="#767676" bg="#FFFFFF" />,
+    },
+    {
+      label: "1RM",
+      note: "重量与次数来自你的原话 · 1RM 与训练表由界面按 Brzycki 公式算",
+      asks: ["卧推 80 公斤做了 5 次，极限大概多少？"],
+      node: <OneRepMaxCard title="卧推" weightKg={80} reps={5} />,
+    },
+    {
+      label: "宏量分配",
+      note: "热量与体重来自你的原话 · 克数与占比由界面按蛋白 g/kg 算",
+      asks: ["每天 2200 千卡、70 公斤减脂，蛋白脂肪碳水怎么分？"],
+      node: <MacrosCard title="减脂期的一天" kcal={2200} weightKg={70} goal="cut" />,
+    },
+    {
+      label: "IPv4 子网",
+      note: "IP 与掩码来自你的原话 · 网络 / 广播 / 主机数由界面按位运算算",
+      asks: ["192.168.1.10/24 这个网段可用范围是多少？"],
+      node: <SubnetCard title="办公室网段" ip="192.168.1.10" prefix={24} />,
+    },
+    {
+      label: "回本估算",
+      note: "投入与月净收益来自你的原话 · 回本月份与回报率由界面算",
+      asks: ["开店投 12 万，每月净赚 3500，多久回本？"],
+      node: <RoiCard title="开个小店" invest={120000} monthlyProfit={3500} />,
+    },
+    {
       label: "图表",
       note: "Mermaid 源码",
       asks: ["画一个审批流程图"],
@@ -1277,11 +1440,61 @@ export default function CardsPage(props: CardsGalleryProps) {
     },
   ]
 
-  /** 整段显隐：筛选档命中且（空搜索或有卡样命中）；fav 档下三段全隐，
-   *  只渲染收藏段。只在 JSX 表达式里调用。 */
+  /** 整段显隐：按来源分组时，筛选档命中且（空搜索或有卡样命中）。只在 JSX 表达式里调用。 */
   const shown = (samples: CardSampleSpec[], bucket: GalleryFilter): boolean =>
+    groupBy() === "source" &&
     (filter() === "all" || filter() === bucket) &&
     (QUERY().trim() === "" || samples.some((s) => queryHit(s.label, s.note, s.asks)))
+
+  /** 当前筛选档下的卡样全集（供按场景分组使用）。 */
+  const filteredSamples = (): CardSampleSpec[] => {
+    const f = filter()
+    if (f === "fav") return favSamples()
+    if (f === "local") return localSamples
+    if (f === "tools") return toolSamples
+    if (f === "gen") return genSamples
+    return [...localSamples, ...toolSamples, ...genSamples]
+  }
+
+  /** 某个场景分组下命中的卡样（已按收藏置顶）。 */
+  const topicSamples = (id: CardGroupId): CardSampleSpec[] =>
+    ordered(filteredSamples().filter((s) => groupOf(s.label) === id))
+
+  /** 场景分组是否显示：按场景分组、非收藏空档、且该组有卡样命中。 */
+  const topicShown = (id: CardGroupId): boolean => {
+    if (groupBy() !== "topic" || filter() === "fav") return false
+    const list = topicSamples(id)
+    if (list.length === 0) return false
+    return QUERY().trim() === "" || list.some((s) => queryHit(s.label, s.note, s.asks))
+  }
+
+  /** 当前可见分组的折叠键列表，用于「全部展开 / 全部收起」与空态判定。 */
+  const visibleGroupIds = (): string[] => {
+    if (filter() === "fav") return favSamples().length > 0 ? ["fav"] : []
+    if (groupBy() === "topic") {
+      return TOPIC_GROUPS.filter((g) => topicShown(g.id)).map((g) => `topic:${g.id}`)
+    }
+    const ids: string[] = []
+    if (shown(localSamples, "local")) ids.push("source:local")
+    if (shown(toolSamples, "tools")) ids.push("source:tools")
+    if (shown(genSamples, "gen")) ids.push("source:gen")
+    return ids
+  }
+
+  const anyGroupOpen = (): boolean => visibleGroupIds().some((id) => collapsed()[id] !== true)
+
+  const toggleAllGroups = () => {
+    const ids = visibleGroupIds()
+    if (ids.length === 0) return
+    const cur = { ...collapsed() }
+    const closeAll = anyGroupOpen()
+    for (const id of ids) {
+      if (closeAll) cur[id] = true
+      else delete cur[id]
+    }
+    collapsed.set(cur)
+    void setItem(COLLAPSED_KEY, JSON.stringify(cur)).catch(() => {})
+  }
 
   return (
     <ScrollShadow
@@ -1344,17 +1557,80 @@ export default function CardsPage(props: CardsGalleryProps) {
         </Each>
       </View>
 
+      {/* 分组方式切换与全部展开 / 收起 */}
+      <If when={filter() !== "fav"}>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+          <View role="group" accessibilityLabel="分组方式" style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <Icons name="layers" size={12} color="rgba(0,0,0,0.4)" />
+            <Text style={{ fontSize: 11.5, color: "rgba(0,0,0,0.45)" }}>分组</Text>
+            <Each of={GROUP_BYS} key={(g) => g.id}>
+              {(g) => {
+                const active = groupBy() === g().id
+                return (
+                  <View
+                    role="button"
+                    accessibilityLabel={`分组：${g().label}`}
+                    onPress={() => {
+                      groupBy.set(g().id)
+                      void setItem(GROUP_BY_KEY, g().id).catch(() => {})
+                    }}
+                    style={{
+                      paddingHorizontal: 9,
+                      paddingVertical: 4,
+                      borderRadius: 999,
+                      backgroundColor: active ? "rgba(0,0,0,0.78)" : "rgba(0,0,0,0.045)",
+                    }}
+                    hoverStyle={{ backgroundColor: active ? "rgba(0,0,0,0.78)" : "rgba(0,0,0,0.08)" }}
+                    activeStyle={{ transform: [{ scale: 0.97 }] }}
+                  >
+                    <Text style={{ fontSize: 11.5, lineHeight: 16, fontWeight: active ? "600" : "400", color: active ? "#fff" : "rgba(0,0,0,0.55)" }}>
+                      {g().label}
+                    </Text>
+                  </View>
+                )
+              }}
+            </Each>
+          </View>
+          <If when={QUERY().trim() === "" && visibleGroupIds().length > 0}>
+            <View
+              role="button"
+              accessibilityLabel={anyGroupOpen() ? "全部收起" : "全部展开"}
+              onPress={toggleAllGroups}
+              style={{
+                paddingHorizontal: 9,
+                paddingVertical: 4,
+                borderRadius: 999,
+                backgroundColor: "rgba(0,0,0,0.04)",
+              }}
+              hoverStyle={{ backgroundColor: "rgba(0,0,0,0.08)" }}
+              activeStyle={{ transform: [{ scale: 0.97 }] }}
+            >
+              <Text style={{ fontSize: 11.5, lineHeight: 16, color: "rgba(0,0,0,0.55)" }}>
+                {anyGroupOpen() ? "全部收起" : "全部展开"}
+              </Text>
+            </View>
+          </If>
+        </View>
+      </If>
+
       {/* 收藏段：fav 档只渲染星标过的卡样（跨段捞齐） */}
       <If when={filter() === "fav" && favSamples().length > 0}>
-        <Section title="收藏的卡样" note="星标过的常用卡，跨启动保留">
+        <Section title="收藏的卡样" note="星标过的常用卡，跨启动保留" icon="star" count={favSamples().length}>
           {favSamples().map((s) => (
             <CardSample label={s.label} note={s.note} asks={s.asks} node={s.node} onAsk={ask} fav={() => favs().includes(s.label)} onToggleFav={toggleFav} />
           ))}
         </Section>
       </If>
 
+      {/* 按来源分组 */}
       <If when={shown(localSamples, "local")}>
-        <Section title="本机取数的卡" note="数值由本机联网或工具补全，模型不编数">
+        <Section
+          title="本机取数的卡"
+          note="数值由本机联网或工具补全，模型不编数"
+          count={localSamples.length}
+          open={() => isGroupOpen("source:local")}
+          onToggle={() => toggleGroup("source:local")}
+        >
           {ordered(localSamples).map((s) => (
             <CardSample label={s.label} note={s.note} asks={s.asks} node={s.node} onAsk={ask} fav={() => favs().includes(s.label)} onToggleFav={toggleFav} />
           ))}
@@ -1362,7 +1638,13 @@ export default function CardsPage(props: CardsGalleryProps) {
       </If>
 
       <If when={shown(toolSamples, "tools")}>
-        <Section title="来自工具与连接器" note="条目必须来自真实工具结果或用户原话">
+        <Section
+          title="来自工具与连接器"
+          note="条目必须来自真实工具结果或用户原话"
+          count={toolSamples.length}
+          open={() => isGroupOpen("source:tools")}
+          onToggle={() => toggleGroup("source:tools")}
+        >
           {ordered(toolSamples).map((s) => (
             <CardSample label={s.label} note={s.note} asks={s.asks} node={s.node} onAsk={ask} fav={() => favs().includes(s.label)} onToggleFav={toggleFav} />
           ))}
@@ -1370,12 +1652,38 @@ export default function CardsPage(props: CardsGalleryProps) {
       </If>
 
       <If when={shown(genSamples, "gen")}>
-        <Section title="助理生成的卡" note="内容就是助理的回答，同图表先例">
+        <Section
+          title="助理生成的卡"
+          note="内容就是助理的回答，同图表先例"
+          count={genSamples.length}
+          open={() => isGroupOpen("source:gen")}
+          onToggle={() => toggleGroup("source:gen")}
+        >
           {ordered(genSamples).map((s) => (
             <CardSample label={s.label} note={s.note} asks={s.asks} node={s.node} onAsk={ask} fav={() => favs().includes(s.label)} onToggleFav={toggleFav} />
           ))}
         </Section>
       </If>
+
+      {/* 按场景分组 */}
+      <Each of={TOPIC_GROUPS} key={(g) => g.id}>
+        {(g) => (
+          <If when={topicShown(g().id)}>
+            <Section
+              title={g().title}
+              note={g().note}
+              icon={g().icon}
+              count={topicSamples(g().id).length}
+              open={() => isGroupOpen(`topic:${g().id}`)}
+              onToggle={() => toggleGroup(`topic:${g().id}`)}
+            >
+              {topicSamples(g().id).map((s) => (
+                <CardSample label={s.label} note={s.note} asks={s.asks} node={s.node} onAsk={ask} fav={() => favs().includes(s.label)} onToggleFav={toggleFav} />
+              ))}
+            </Section>
+          </If>
+        )}
+      </Each>
 
       {/* 收藏档空：告诉用户怎么收藏，别留整页空白 */}
       <If when={filter() === "fav" && favSamples().length === 0}>
@@ -1402,7 +1710,7 @@ export default function CardsPage(props: CardsGalleryProps) {
       </If>
 
       {/* 搜索 / 筛选组合后一无所见：给一句空态，别留整页空白 */}
-      <If when={(filter() !== "fav" || favSamples().length > 0) && !shown(localSamples, "local") && !shown(toolSamples, "tools") && !shown(genSamples, "gen")}>
+      <If when={(filter() !== "fav" || favSamples().length > 0) && visibleGroupIds().length === 0}>
         <View
           role="group"
           accessibilityLabel="没有匹配的卡片"

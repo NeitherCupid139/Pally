@@ -1379,10 +1379,128 @@ export interface SubscriptionCardView {
 	note?: string
 }
 
+/** 颜色对比度卡（```contrast 围栏；两个色值来自用户原话，**对比度与各档
+ *  通过与否不进围栏**——UI 按 WCAG 2.x 相对亮度算）。 */
+export interface ContrastCardView {
+	/** 标题。 */
+	title?: string
+	/** 前景色（#RGB 或 #RRGGBB）。 */
+	fg: string
+	/** 背景色（#RGB 或 #RRGGBB）。 */
+	bg: string
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 1RM 估算卡（```onerepmax 围栏；重量与次数来自用户原话，**1RM 与训练表
+ *  不进围栏**——UI 按 Brzycki 公式算）。 */
+export interface OneRepMaxCardView {
+	/** 标题。 */
+	title?: string
+	/** 举起的重量（kg，1–500）。 */
+	weightKg: number
+	/** 完成的次数（1–15 整数）。 */
+	reps: number
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 宏量营养素卡（```macros 围栏；热量 / 体重 / 目标来自用户原话，**克数与
+ *  占比不进围栏**——UI 按蛋白 g/kg + 脂肪 25% 算）。 */
+export interface MacrosCardView {
+	/** 标题。 */
+	title?: string
+	/** 每日总热量（kcal，500–10000）。 */
+	kcal: number
+	/** 体重（kg，20–300）。 */
+	weightKg: number
+	/** 目标（缺省 maintain）。 */
+	goal?: "cut" | "maintain" | "bulk"
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** IPv4 子网卡（```subnet 围栏；IP 与掩码位数来自用户原话，**网络地址 /
+ *  广播地址 / 主机数不进围栏**——UI 按位运算算）。 */
+export interface SubnetCardView {
+	/** 标题。 */
+	title?: string
+	/** IPv4 地址（点分十进制）。 */
+	ip: string
+	/** 掩码位数（0–32 整数）。 */
+	prefix: number
+	/** 脚注备注。 */
+	note?: string
+}
+
+/** 回本与回报卡（```roi 围栏；投入与月净收益来自用户原话，**回本月份与
+ *  回报率不进围栏**——UI 按线性口径算）。 */
+export interface RoiCardView {
+	/** 标题。 */
+	title?: string
+	/** 一次性投入（元，1–1e9）。 */
+	invest: number
+	/** 每月净收益（元，> 0）。 */
+	monthlyProfit: number
+	/** 币种符号（缺省 ¥）。 */
+	currency?: string
+	/** 脚注备注。 */
+	note?: string
+}
+
 /** 任务结果里的富卡片（每种卡的数据都已校验，直接交给首方组件渲染）。 */
 export interface MermaidCardView {
 	/** Mermaid 源码（flowchart / sequenceDiagram / …）。 */
 	code: string
+}
+
+/** 合并卡：同一个意思的多种读数共用一个卡片类型（旧围栏名保留为别名）。
+ *  解析层把 `compare` / `decision` / `scorecard` 都落到 `rank`，卡面按 variant 选读数。 */
+export type RankCardView =
+  | { variant: "compare"; data: CompareCardView }
+  | { variant: "decision"; data: DecisionCardView }
+  | { variant: "scorecard"; data: ScorecardCardView }
+
+/** 合并卡：借钱怎么还（`loan` 房贷 / `installment` 分期年化）。 */
+export type DebtCardView =
+  | { variant: "loan"; data: LoanCardView }
+  | { variant: "installment"; data: InstallmentCardView }
+
+/** 合并卡：饭钱怎么分（`split` 分账 / `tip` 小费分摊）。 */
+export type BillCardView =
+  | { variant: "split"; data: SplitCardView }
+  | { variant: "tip"; data: TipCardView }
+
+/** 合并卡：日期类读数（`countdown` / `datediff` / `weeknum`）。 */
+export type DateCardView =
+  | { variant: "countdown"; data: CountdownCardView }
+  | { variant: "datediff"; data: DatediffCardView }
+  | { variant: "weeknum"; data: WeeknumCardView }
+
+/** 合并卡：一个值 → 多种表示（`convert` / `base64` / `radix` / `numcn` / `epoch`）。 */
+export type RepCardView =
+  | { variant: "convert"; data: ConvertCardView }
+  | { variant: "base64"; data: Base64CardView }
+  | { variant: "radix"; data: RadixCardView }
+  | { variant: "numcn"; data: NumcnCardView }
+  | { variant: "epoch"; data: EpochCardView }
+
+/** 合并卡：工资口径（`salary` 税后 / `hourly` 时薪 / `overtime` 加班费）。 */
+export type PayCardView =
+  | { variant: "salary"; data: SalaryCardView }
+  | { variant: "hourly"; data: HourlyCardView }
+  | { variant: "overtime"; data: OvertimeCardView }
+
+/** 合并卡：面积 → 买多少材料（`paint` 涂料 / `tile` 瓷砖）。 */
+export type MaterialCardView =
+  | { variant: "paint"; data: PaintCardView }
+  | { variant: "tile"; data: TileCardView }
+
+/** 合并卡的源围栏名：`type + variant` 还原模型当初写的围栏名（`debt`+`loan` →
+ * `loan`）；非合并卡返回 undefined。快捷追问与索引搜索靠它保持旧围栏名可用——
+ * 合并后 `card.type` 已是 `debt` 这类统称，按它查就是查不到。 */
+export function mergedCardFence(card: CardView): string | undefined {
+  return "variant" in card.data ? card.data.variant : undefined
 }
 
 /** 任务结果里的富卡片（每种卡的数据都已校验，直接交给首方组件渲染）。 */
@@ -1482,6 +1600,18 @@ export type CardView =
   | { type: "tile"; data: TileCardView }
   | { type: "bodyfat"; data: BodyFatCardView }
   | { type: "subscription"; data: SubscriptionCardView }
+  | { type: "contrast"; data: ContrastCardView }
+  | { type: "onerepmax"; data: OneRepMaxCardView }
+  | { type: "macros"; data: MacrosCardView }
+  | { type: "subnet"; data: SubnetCardView }
+  | { type: "roi"; data: RoiCardView }
+  | { type: "rank"; data: RankCardView }
+  | { type: "debt"; data: DebtCardView }
+  | { type: "bill"; data: BillCardView }
+  | { type: "date"; data: DateCardView }
+  | { type: "rep"; data: RepCardView }
+  | { type: "pay"; data: PayCardView }
+  | { type: "material"; data: MaterialCardView }
   | { type: "mermaid"; data: MermaidCardView }
 
 type MessageBody = {

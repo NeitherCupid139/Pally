@@ -2748,13 +2748,7 @@ function TableDemo() {
 				</TableRoot>
 			</DemoBlock>
 			<DemoBlock title="列宽调整">
-				<View style={{ gap: space.x2 }}>
-					<ColumnResizeTable />
-					{/* 说明文案只讲现状，不讲实现（2026-10-26 人工指示界面文案不写实现细节）。 */}
-					<Text style={{ fontSize: text.xs.size, color: T.muted }}>
-						拖动表头列边界的分隔线即可调整列宽。
-					</Text>
-				</View>
+				<ColumnResizeTable />
 			</DemoBlock>
 			<DemoBlock title="空状态">
 				<TableRoot>

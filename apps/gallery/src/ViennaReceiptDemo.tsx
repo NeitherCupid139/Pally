@@ -51,7 +51,7 @@ export function ViennaReceiptDemo() {
 		<View style={{ alignSelf: "flex-start", maxWidth: "100%" }}>
 			<ViennaReceipt
 				data={DEMO_RECEIPT}
-				width={560}
+				width={316}
 				testID="vienna-receipt-demo"
 			/>
 		</View>

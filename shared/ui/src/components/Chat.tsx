@@ -20,7 +20,7 @@ import {
   windowSize,
   type ViewRef,
 } from "nsh"
-import { type Bot, type Message } from "../data"
+import { mergedCardFence, type Bot, type Message } from "../data"
 import { KitPopover, StyledButton } from "../../../components/src/kit/kit"
 import { Alert } from "../../../components/src/kit/kit-feedback"
 import { ScrollShadow } from "../../../components/src/kit/kit-controls"
@@ -247,6 +247,8 @@ export interface CardIndexEntry {
   seq: number
   /** 卡片类型（`loan` / `weather` …），给图标与分类用。 */
   kind: string
+  /** 合并卡的源围栏名（`debt`+`loan` → `loan`）：搜索按它保持旧围栏名可命中。 */
+  alias?: string
   /** 一行摘要（侧栏 preview 同源）。 */
   summary: string
 }
@@ -261,7 +263,7 @@ export function cardIndex(
     const m = messages[i]
     if (!m) continue
     if (m.kind === "card") {
-      out.push({ id: m.id, seq: out.length + 1, kind: m.card.type, summary: previewOf(m) })
+      out.push({ id: m.id, seq: out.length + 1, kind: m.card.type, alias: mergedCardFence(m.card), summary: previewOf(m) })
     } else if (m.kind === "weather" && m.state === "ready" && m.data) {
       out.push({ id: m.id, seq: out.length + 1, kind: "weather", summary: previewOf(m) })
     }
@@ -723,6 +725,8 @@ export default function Chat(props: {
   const cardsOnly = signal(false)
   /** 卡片索引面板是否展开（切会话自动收起，同 cardsOnly）。 */
   const indexOpen = signal(false)
+  /** 卡片索引里的搜索词：摘要与卡型名都参与匹配，敲字即筛。 */
+  const indexQuery = signal("")
   let lastBotId = ""
   effect(() => {
     const currentId = bot().id
@@ -731,14 +735,33 @@ export default function Chat(props: {
       windowLimit.set(CHAT_WINDOW_SIZE)
       cardsOnly.set(false)
       indexOpen.set(false)
+      indexQuery.set("")
     }
   })
   /** 卡片索引（最新在前）：扫全量消息，不受尾部窗口限制——索引的价值就在于
    *  能跳到窗口外那些早就滚出视口的卡。摘要复用侧栏 preview，文案不会两处漂移。 */
   const cardEntries = computed(() => cardIndex(bot().messages, preview))
+  /** 搜索后的索引：输入 `loan` 也能筛出房贷卡（卡型名 / 合并卡源围栏名与摘要同权）。 */
+  const shownEntries = computed(() => {
+    const q = indexQuery().trim().toLowerCase()
+    const all = cardEntries()
+    if (q === "") return all
+    return all.filter(
+      (e) =>
+        e.summary.toLowerCase().includes(q) ||
+        e.kind.toLowerCase().includes(q) ||
+        (e.alias?.toLowerCase().includes(q) ?? false),
+    )
+  })
+  /** 收起索引并清掉搜索词（点面板外 / 关闭钮 / 跳到卡片后都走这里）。 */
+  const closeIndex = () => {
+    indexOpen.set(false)
+    indexQuery.set("")
+  }
   /** 跳到某张卡：先关面板再跳，免得面板盖住落点；窗口外的行先放宽窗口再跳。 */
   const jumpToCard = async (id: string) => {
     indexOpen.set(false)
+    indexQuery.set("")
     const all = bot().messages
     const at = all.findIndex((m) => m.id === id)
     // 目标在尾部窗口之外：把窗口放大到能覆盖它（否则行没挂载，量不到位置）。
@@ -1246,7 +1269,7 @@ export default function Chat(props: {
                 iconOnly
                 variant={indexOpen() ? 1 : 3}
                 size="lg"
-                onPress={() => indexOpen.update((v) => !v)}
+                onPress={() => (indexOpen() ? closeIndex() : indexOpen.set(true))}
               />
             </View>
           </If>
@@ -1346,15 +1369,24 @@ export default function Chat(props: {
       </ScrollShadow>
 
       {/* 卡片索引面板：贴在顶栏下方右侧，点行跳到那张卡并短暂着色。用绝对定位
-          浮在消息流上（不挤压布局），点 ✕ 或再按一次入口收起。 */}
+          浮在消息流上（不挤压布局）；点面板外 / ✕ / 再按一次入口都收起。
+          搜索框按摘要与卡型名过滤（输入 loan 也能筛出房贷卡）。 */}
       <If when={indexOpen()}>
+        {/* 透明遮罩：吃面板外的点击就收起（在面板之下，不会挡住面板里的行）。
+            与岛遮罩同层（9 < 顶栏 10）：顶栏保持可点，「再按一次入口」直接收起。 */}
+        <View
+          role="button"
+          accessibilityLabel="收起卡片索引"
+          onPress={closeIndex}
+          style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 9 }}
+        />
         <View
           style={{
             position: "absolute",
             right: 16,
             top: 60,
             width: 300,
-            maxHeight: 420,
+            maxHeight: 460,
             borderRadius: 18,
             backgroundColor: "#fff",
             boxShadow: "0 18px 48px -12px rgba(0,0,0,0.3), 0 0 0 0.5px rgba(0,0,0,0.08)",
@@ -1374,12 +1406,12 @@ export default function Chat(props: {
           >
             <Icons name="list" size={13} color="rgba(0,0,0,0.45)" />
             <Text style={{ flex: 1, fontSize: 12.5, fontWeight: "600", color: "rgba(0,0,0,0.6)" }}>
-              {`卡片 · ${cardEntries().length}`}
+              {indexQuery().trim() === "" ? `卡片 · ${cardEntries().length}` : `${shownEntries().length} / ${cardEntries().length}`}
             </Text>
             <View
               role="button"
               accessibilityLabel="收起卡片索引"
-              onPress={() => indexOpen.set(false)}
+              onPress={closeIndex}
               style={{ width: 22, height: 22, borderRadius: 11, alignItems: "center", justifyContent: "center" }}
               hoverStyle={{ backgroundColor: "rgba(0,0,0,0.05)" }}
               activeStyle={{ backgroundColor: "rgba(0,0,0,0.08)" }}
@@ -1387,8 +1419,31 @@ export default function Chat(props: {
               <Icons name="x" size={13} color="rgba(0,0,0,0.45)" />
             </View>
           </View>
-          <ScrollShadow height={368} contentStyle={{ paddingHorizontal: 8, paddingBottom: 10, gap: 2 }}>
-            <Each of={cardEntries()} key={(e) => e.id}>
+          <View style={{ paddingHorizontal: 10, paddingBottom: 8 }}>
+            <Input
+              value={indexQuery()}
+              onChange={({ value }) => indexQuery.set(value)}
+              accessibilityLabel="搜索卡片"
+              placeholder="搜索卡片…"
+              style={{
+                height: 30,
+                borderRadius: 9,
+                paddingHorizontal: 10,
+                fontSize: 12.5,
+                color: "rgba(0,0,0,0.8)",
+                backgroundColor: "rgba(0,0,0,0.045)",
+              }}
+            />
+          </View>
+          <If when={shownEntries().length === 0}>
+            <View style={{ paddingVertical: 30, alignItems: "center" }}>
+              <Text style={{ fontSize: 12, lineHeight: 17, color: "rgba(0,0,0,0.4)" }}>
+                {"没有匹配的卡片"}
+              </Text>
+            </View>
+          </If>
+          <ScrollShadow height={330} contentStyle={{ paddingHorizontal: 8, paddingBottom: 10, gap: 2 }}>
+            <Each of={shownEntries()} key={(e) => e.id}>
               {(e) => (
                 <View
                   role="button"

@@ -498,9 +498,6 @@ export function StepPlayerDemo() {
   return (
     <View style={{ gap: 12, alignSelf: "flex-start" }}>
       <StepPlayer onStep={(i) => step.set(i)} />
-      <Text style={{ fontSize: 12, color: color.mutedForeground }}>
-        {`点整条长条走下一步，最后一步再点回到第一颗；不会自动播放。当前：第 ${step() + 1} 步`}
-      </Text>
     </View>
   );
 }

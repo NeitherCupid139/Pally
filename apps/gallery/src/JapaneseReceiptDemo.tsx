@@ -61,9 +61,6 @@ export function JapaneseReceiptDemo() {
 				width={420}
 				testID="japanese-receipt-bill"
 			/>
-			<Text style={{ fontSize: 12, color: color.mutedForeground }}>
-				{`当前：${DAYS[picked()].date} · ${DAYS[picked()].items.length} 笔支出`}
-			</Text>
 		</View>
 	);
 }

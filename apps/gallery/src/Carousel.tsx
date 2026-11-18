@@ -549,9 +549,6 @@ export function CarouselDemo() {
         {pill(floatOn() ? "漂浮 开" : "漂浮 关", () => floatOn.update((on) => !on), floatOn())}
       </View>
       <Carousel spin={spinOn() ? 20 : 0} float={floatOn() ? 15 : 0} onReady={(a) => api.set(a)} />
-      <Text style={{ fontSize: 12, color: color.mutedForeground }}>
-        按住拖动转环，松手带惯性滑到整位；按住的卡片会沉下去，松开弹回。
-      </Text>
     </View>
   );
 }

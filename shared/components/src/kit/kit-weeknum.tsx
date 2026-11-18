@@ -7,17 +7,26 @@
 // 口径：周数按 ISO 8601（周一起始，含 1 月 4 日的那周是第 1 周，跨年周
 // 归属下一 / 上一年的周数——这是最容易算错的部分，全部收在 weeknumReport）；
 // 年内第几天与闰年按格里历。
+//
+// 三档设计（画廊并排比对，`variant` 1 = 默认）：
+//   1 周牌：白色卡，大号周数 + 一条年内进度；
+//   2 深色周历：四段季度的年尺（当季按周数比例填充），当周高亮；
+//   3 周档案：票面 / 档案纸，逐行点线列出各项。
 
 import { Text, View, type TextStyle, type ViewStyle } from "nsh";
 import { Icons } from "../Icons";
 import { T } from "./kit";
 import { parseYmd } from "./date-ymd";
 
+export type WeekNumVariant = 1 | 2 | 3;
+
 export interface WeekNumCardProps {
 	/** 日期 `YYYY-MM-DD`（真实日历日）。 */
 	date: string;
 	/** 脚注备注。 */
 	note?: string;
+	/** 设计档：1 周牌（默认）/ 2 深色周历 / 3 周档案。 */
+	variant?: WeekNumVariant;
 	width?: number;
 	testID?: string;
 }
@@ -69,97 +78,201 @@ export function weeknumReport(date: string): WeekNumReport | null {
 	};
 }
 
-const CARD: ViewStyle = {
-	width: 336,
-	maxWidth: "100%",
-	borderRadius: 24,
-	overflow: "hidden",
-};
-
 const NUM: TextStyle = {
 	fontVariant: ["tabular-nums"],
 };
 
+const SHADOW =
+	"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)";
+const DARK_SHADOW =
+	"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.28), 0 1px 3px 0 rgba(0,0,0,0.22), inset 0 0 0 1px rgba(255,255,255,0.06)";
+const MONO = "ui-monospace, SFMono-Regular, Menlo, monospace";
+const INK = "#18181b";
+const INK_FG = "#fafafa";
+const INK_MUTED = "rgba(250,250,250,0.55)";
+const INK_FAINT = "rgba(250,250,250,0.32)";
+const INK_LINE = "rgba(250,250,250,0.10)";
+
+/** 四个季度的年尺：已过季度填满，当季按周数比例填充，之后的季度留空。 */
+function YearQuarters(props: { week: number }) {
+	return (
+		<View style={{ flexDirection: "row", gap: 4 }}>
+			{[0, 1, 2, 3].map((q) => {
+				const start = q * 13 + 1;
+				const ratio = props.week >= start + 13 ? 1 : props.week < start ? 0 : Math.min(1, (props.week - start + 1) / 13);
+				return (
+					<View style={{ flex: 1, gap: 5 }}>
+						<View style={{ height: 6, borderRadius: 3, backgroundColor: "rgba(250,250,250,0.08)", overflow: "hidden" }}>
+							<View style={{ width: `${ratio * 100}%`, height: "100%", borderRadius: 3, backgroundColor: "rgba(250,250,250,0.82)" }} />
+						</View>
+						<Text style={{ fontFamily: MONO, fontSize: 8.5, lineHeight: 12, color: ratio >= 1 ? INK_MUTED : INK_FAINT }}>
+							{`Q${q + 1}`}
+						</Text>
+					</View>
+				);
+			})}
+		</View>
+	);
+}
+
 export function WeekNumCard(props: WeekNumCardProps) {
 	const r = weeknumReport(props.date);
-	const year = props.date.slice(0, 4);
+	const variant = props.variant ?? 1;
+	const width = props.width ?? 300;
+	const accessibility = `${props.date} 是 ${r?.isoYear ?? ""} 年第 ${r?.week ?? 0} 周（ISO），${r?.weekday ?? ""}`;
+	const totalDays = r ? (r.leap ? 366 : 365) : 365;
+	const progress = r ? r.dayOfYear / totalDays : 0;
+
+	if (variant === 2) {
+		return (
+			<View
+				testID={props.testID ?? "weeknum-card"}
+				role="group"
+				accessibilityLabel={accessibility}
+				style={{ width, maxWidth: "100%", padding: 24, borderRadius: 24, backgroundColor: INK, boxShadow: DARK_SHADOW }}
+			>
+				<View style={{ flexDirection: "row", alignItems: "center" }}>
+					<Text style={{ fontFamily: MONO, fontSize: 9.5, lineHeight: 14, color: INK_MUTED }}>{props.date}</Text>
+					<View style={{ flex: 1 }} />
+					<Text style={{ fontSize: 9, lineHeight: 13, color: INK_FAINT }}>{r?.leap ? "闰年" : "平年"}</Text>
+				</View>
+
+				<View style={{ flexDirection: "row", alignItems: "baseline", gap: 6, paddingTop: 6 }}>
+					<Text style={{ fontSize: 60, lineHeight: 64, fontWeight: "600", letterSpacing: -2.5, color: INK_FG }}>
+						{r ? `${r.week}` : "—"}
+					</Text>
+					<Text style={{ fontSize: 11, lineHeight: 16, color: INK_MUTED }}>{r ? `周 · ${r.isoYear}` : ""}</Text>
+				</View>
+				<Text style={{ fontSize: 10.5, lineHeight: 15, color: INK_MUTED, paddingTop: 2 }}>
+					{r ? `${r.weekday} · 年内第 ${r.dayOfYear} 天` : ""}
+				</Text>
+
+				<View style={{ paddingTop: 20 }}>
+					<YearQuarters week={r?.week ?? 0} />
+				</View>
+
+				<View style={{ flexDirection: "row", marginTop: 16, borderTopWidth: 1, borderTopColor: INK_LINE, paddingTop: 12 }}>
+					{[
+						{ label: "季度", value: r ? `Q${r.quarter}` : "—" },
+						{ label: "星期", value: r?.weekday ?? "—" },
+						{ label: "第几天", value: r ? `${r.dayOfYear}` : "—" },
+					].map((item, index) => (
+						<View style={{ flex: 1, gap: 2, borderLeftWidth: index === 0 ? 0 : 1, borderLeftColor: INK_LINE, paddingLeft: index === 0 ? 0 : 12 }}>
+							<Text style={{ fontSize: 9, lineHeight: 13, color: INK_FAINT }}>{item.label}</Text>
+							<Text style={{ fontSize: 15, lineHeight: 20, fontWeight: "600", color: INK_FG }}>{item.value}</Text>
+						</View>
+					))}
+				</View>
+
+				<If when={!!props.note}>
+					<Text style={{ fontSize: 9.5, lineHeight: 14, color: INK_FAINT, paddingTop: 10, numberOfLines: 1 }}>{props.note}</Text>
+				</If>
+			</View>
+		);
+	}
+
+	if (variant === 3) {
+		return (
+			<View
+				testID={props.testID ?? "weeknum-card"}
+				role="group"
+				accessibilityLabel={accessibility}
+				style={{ width, maxWidth: "100%", padding: 24, borderRadius: 24, backgroundColor: T.surface, boxShadow: SHADOW }}
+			>
+				<View style={{ flexDirection: "row", alignItems: "center" }}>
+					<Text style={{ fontFamily: MONO, fontSize: 9, lineHeight: 13, fontWeight: "600", letterSpacing: 1.4, color: T.muted }}>
+						WEEK
+					</Text>
+					<View style={{ flex: 1 }} />
+					<Text style={{ fontFamily: MONO, fontSize: 9.5, lineHeight: 14, color: T.muted }}>{r ? `${r.isoYear}` : ""}</Text>
+				</View>
+
+				<View style={{ flexDirection: "row", alignItems: "baseline", gap: 6, paddingTop: 8 }}>
+					<Text style={{ fontSize: 56, lineHeight: 60, fontWeight: "600", letterSpacing: -2.5, color: T.foreground }}>
+						{r ? `${r.week}` : "—"}
+					</Text>
+					<Text style={{ fontSize: 11, lineHeight: 16, color: T.muted }}>周</Text>
+					<View style={{ flex: 1 }} />
+					<Text style={{ fontSize: 10.5, lineHeight: 15, color: T.muted }}>{r?.weekday ?? ""}</Text>
+				</View>
+
+				<View style={{ borderTopWidth: 1, borderTopColor: T.separator, borderStyle: "dashed", marginTop: 12, marginBottom: 4 }} />
+				{[
+					{ label: "日期", value: props.date },
+					{ label: "星期", value: r?.weekday ?? "—" },
+					{ label: "年内第几天", value: r ? `${r.dayOfYear} / ${totalDays}` : "—" },
+					{ label: "季度", value: r ? `Q${r.quarter}` : "—" },
+					{ label: "年份", value: r ? `${r.isoYear} · ${r.leap ? "闰年" : "平年"}` : "—" },
+				].map((row) => (
+					<View style={{ flexDirection: "row", alignItems: "baseline", gap: 8, paddingVertical: 8 }}>
+						<Text style={{ fontSize: 11, lineHeight: 16, color: T.muted }}>{row.label}</Text>
+						<View style={{ flex: 1, borderBottomWidth: 1, borderBottomColor: T.separatorTertiary, borderStyle: "dotted", marginBottom: 3 }} />
+						<Text style={{ fontSize: 11.5, lineHeight: 16, fontWeight: "600", ...NUM, color: T.foreground }}>{row.value}</Text>
+					</View>
+				))}
+
+				<If when={!!props.note}>
+					<View style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingTop: 6 }}>
+						<Icons name="calendar-days" size={10} color={T.muted} />
+						<Text style={{ fontSize: 10, lineHeight: 14, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 2 }}>{props.note}</Text>
+					</View>
+				</If>
+			</View>
+		);
+	}
+
+	// 1 · 周牌
 	return (
 		<View
 			testID={props.testID ?? "weeknum-card"}
 			role="group"
-			accessibilityLabel={`${props.date} 是 ${r?.isoYear ?? ""} 年第 ${r?.week ?? 0} 周（ISO），${r?.weekday ?? ""}`}
-			style={{
-				...CARD,
-				width: props.width ?? 336,
-				backgroundColor: T.surface,
-				boxShadow:
-					"0 0 0 1px rgba(0,0,0,0.04), 0 8px 32px -4px rgba(0,0,0,0.06), 0 1px 3px 0 rgba(0,0,0,0.04)",
-			}}
+			accessibilityLabel={accessibility}
+			style={{ width, maxWidth: "100%", padding: 24, borderRadius: 24, backgroundColor: T.surface, boxShadow: SHADOW }}
 		>
-			{/* 头：日期 + 星期 */}
-			<View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 4 }}>
-				<View style={{ width: 34, height: 34, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: T.accentSoft }}>
-					<Icons name="calendar-days" size={18} color={T.accentSoftFg} />
+			<View style={{ flexDirection: "row", alignItems: "center" }}>
+				<Text style={{ fontFamily: MONO, fontSize: 9.5, lineHeight: 14, color: T.muted }}>{props.date}</Text>
+				<View style={{ flex: 1 }} />
+				<Text style={{ fontSize: 10, lineHeight: 14, color: T.muted }}>{r?.weekday ?? ""}</Text>
+			</View>
+
+			<View style={{ flexDirection: "row", alignItems: "baseline", gap: 5, paddingTop: 6 }}>
+				<Text style={{ fontSize: 68, lineHeight: 72, fontWeight: "600", letterSpacing: -3, color: T.foreground }}>
+					{r ? `${r.week}` : "—"}
+				</Text>
+				<Text style={{ fontSize: 12, lineHeight: 17, color: T.muted }}>周</Text>
+			</View>
+			<Text style={{ fontSize: 10.5, lineHeight: 15, color: T.muted }}>{r ? `ISO · ${r.isoYear}` : ""}</Text>
+
+			<View style={{ marginTop: 20 }}>
+				<View style={{ height: 3, borderRadius: 2, backgroundColor: T.surfaceSecondary, overflow: "hidden" }}>
+					<View style={{ width: `${Math.min(100, progress * 100)}%`, height: "100%", borderRadius: 2, backgroundColor: T.foreground }} />
 				</View>
-				<View style={{ flex: 1, minWidth: 0 }}>
-					<Text style={{ fontSize: 15, lineHeight: 20, fontWeight: "600", numberOfLines: 1, color: T.foreground }}>
-						{props.date}
-					</Text>
-					<Text style={{ ...NUM, fontSize: 11, lineHeight: 15, color: T.muted, numberOfLines: 1 }}>
-						{`${r?.weekday ?? ""}${r?.leap ? " · 闰年" : " · 平年"}`}
-					</Text>
+				<View style={{ flexDirection: "row", justifyContent: "space-between", paddingTop: 6 }}>
+					<Text style={{ fontFamily: MONO, fontSize: 9, lineHeight: 13, color: T.muted }}>1 月</Text>
+					<Text style={{ fontSize: 9, lineHeight: 13, color: T.muted }}>{`第 ${r?.dayOfYear ?? 0} 天`}</Text>
+					<Text style={{ fontFamily: MONO, fontSize: 9, lineHeight: 13, color: T.muted }}>12 月</Text>
 				</View>
 			</View>
 
-			{/* 主行：ISO 周数 */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
-				<View style={{ borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, backgroundColor: T.accentSoft }}>
-					<Text style={{ fontSize: 11, lineHeight: 15, color: T.accentSoftFg }}>ISO 周数</Text>
-					<View style={{ flexDirection: "row", alignItems: "baseline", gap: 6 }}>
-						<Text style={{ ...NUM, fontSize: 34, lineHeight: 40, fontWeight: "700", color: T.accentSoftFg }}>
-							{r ? `${r.week}` : "—"}
-						</Text>
-						<Text style={{ fontSize: 13, lineHeight: 18, color: T.accentSoftFg }}>
-							{r ? `周 · ${r.isoYear} 年` : ""}
-						</Text>
+			<View style={{ flexDirection: "row", gap: 12, marginTop: 14 }}>
+				{[
+					{ label: "季度", value: r ? `Q${r.quarter}` : "—" },
+					{ label: "年内", value: r ? `${r.dayOfYear} / ${totalDays}` : "—" },
+					{ label: "年份", value: r?.leap ? "闰年" : "平年" },
+				].map((item) => (
+					<View style={{ flex: 1 }}>
+						<Text style={{ fontSize: 9, lineHeight: 13, color: T.muted }}>{item.label}</Text>
+						<Text style={{ fontSize: 13, lineHeight: 18, fontWeight: "600", ...NUM, color: T.foreground }}>{item.value}</Text>
 					</View>
-				</View>
+				))}
 			</View>
 
-			{/* 明细：年内第几天 / 季度 */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 12, gap: 6 }}>
-				<View style={{ flexDirection: "row", gap: 8 }}>
-					<View style={{ flex: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9, backgroundColor: T.surfaceSecondary }}>
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted }}>年内第几天</Text>
-						<Text style={{ ...NUM, fontSize: 17, lineHeight: 22, fontWeight: "700", color: T.foreground }}>
-							{r?.dayOfYear ?? "—"}
-						</Text>
-					</View>
-					<View style={{ flex: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9, backgroundColor: T.surfaceSecondary }}>
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted }}>季度</Text>
-						<Text style={{ ...NUM, fontSize: 17, lineHeight: 22, fontWeight: "700", color: T.foreground }}>
-							{r ? `Q${r.quarter}` : "—"}
-						</Text>
-					</View>
-					<View style={{ flex: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9, backgroundColor: T.surfaceSecondary }}>
-						<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted }}>星期</Text>
-						<Text style={{ fontSize: 17, lineHeight: 22, fontWeight: "700", color: T.foreground }}>
-							{r?.weekday ?? "—"}
-						</Text>
-					</View>
+			<If when={!!props.note}>
+				<View style={{ flexDirection: "row", alignItems: "center", gap: 5, paddingTop: 10 }}>
+					<Icons name="info" size={10} color={T.muted} />
+					<Text style={{ fontSize: 10, lineHeight: 14, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 2 }}>{props.note}</Text>
 				</View>
-			</View>
-
-			{/* 脚：口径说明 */}
-			<View style={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }}>
-				<View style={{ height: 1, marginBottom: 10, backgroundColor: T.surfaceSeparator }} />
-				<View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-					<Icons name="calendar-days" size={11} color={T.muted} />
-					<Text style={{ fontSize: 11, lineHeight: 15, color: T.muted, flex: 1, minWidth: 0, numberOfLines: 2 }}>
-						{props.note ?? "日期来自你的原话 · 周数按 ISO 8601（周一起始，跨年周归 ISO 周），与日历上的「第 N 周」可能差一位"}
-					</Text>
-				</View>
-			</View>
+			</If>
 		</View>
 	);
 }

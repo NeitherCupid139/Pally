@@ -12,7 +12,7 @@
 import { Clipboard, Text, View, announce, computed, createAnimatedValue, createMotion, effect, reduceMotion, signal, windowSize, type AnimatedValue, type JSX, type ViewStyle } from "nsh"
 import { Button, TextView } from "nsh/base"
 import { Btn } from "./ui"
-import type { Bot, Message } from "../data"
+import { mergedCardFence, type Bot, type Message } from "../data"
 import { isDesktop, msgTime, stripQuotePrefix } from "../lib"
 import { answerAsk, bridgeCommand, liveApprovals, liveAsks, liveTasks, openExternal, sendA2UIRendererEvent, type LiveAsk, type LiveApproval } from "../bridge"
 import { Input } from "nsh/base"
@@ -120,6 +120,11 @@ import { ParkingCard } from "../../../components/src/kit/kit-parking"
 import { TileCard } from "../../../components/src/kit/kit-tile"
 import { BodyFatCard } from "../../../components/src/kit/kit-bodyfat"
 import { SubscriptionCard } from "../../../components/src/kit/kit-subscription"
+import { ContrastCard } from "../../../components/src/kit/kit-contrast"
+import { OneRepMaxCard } from "../../../components/src/kit/kit-onerepmax"
+import { MacrosCard } from "../../../components/src/kit/kit-macros"
+import { SubnetCard } from "../../../components/src/kit/kit-subnet"
+import { RoiCard } from "../../../components/src/kit/kit-roi"
 import { cardToText, weatherToText } from "../card-text"
 import { Icons } from "../../../components/src/Icons"
 import { EASE_ARRIVAL, FOCUS_RING, MOTION_FEEDBACK, enterMotion, loopValue } from "../../../components/src/kit/motion"
@@ -676,6 +681,9 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
   /** Mermaid 宿主渲染失败时的报错（此前只透传给没人接的 onError，
    *  用户只看到一个空框）。 */
   const diagramError = signal<string | null>(null)
+  // 注意：`countdown` / `loan` / `split` 这类旧围栏名的 case 不是死代码——新解析
+  // 已把它们 remap 成合并卡型，但升级前持久化的 bot 消息仍是旧 type，必须保留
+  // 渲染分支，否则旧会话的卡会渲染不出来。
   switch (c.type) {
     case "map":
       return (
@@ -778,6 +786,19 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
           <TodoCard title={c.data.title} items={c.data.items} footer={c.data.footer} />
         </View>
       )
+    case "date": {
+      // 合并卡：倒数日 / 日期间隔 / 周数都是「日期 → 读数」。
+      const d = c.data
+      const card =
+        d.variant === "countdown" ? (
+          <CountdownCard title={d.data.title} date={d.data.date} time={d.data.time} tag={d.data.tag} />
+        ) : d.variant === "datediff" ? (
+          <DateDiffCard title={d.data.title} from={d.data.from} to={d.data.to} note={d.data.note} />
+        ) : (
+          <WeekNumCard date={d.data.date} note={d.data.note} />
+        )
+      return <View style={shell}>{card}</View>
+    }
     case "countdown":
       return (
         <View style={shell}>
@@ -903,6 +924,31 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
           />
         </View>
       )
+    case "bill": {
+      // 合并卡：分账与小费分摊都是「账单 + 人数 → 每人多少」。
+      const d = c.data
+      return (
+        <View style={shell}>
+          {d.variant === "split" ? (
+            <SplitCard
+              title={d.data.title}
+              currency={d.data.currency}
+              people={d.data.people}
+              expenses={d.data.expenses}
+            />
+          ) : (
+            <TipCard
+              title={d.data.title}
+              bill={d.data.bill}
+              tipRate={d.data.tipRate}
+              people={d.data.people}
+              currency={d.data.currency}
+              note={d.data.note}
+            />
+          )}
+        </View>
+      )
+    }
     case "split":
       return (
         <View style={shell}>
@@ -940,6 +986,23 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
           />
         </View>
       )
+    case "rep": {
+      // 合并卡：单位换算 / Base64 / 进制 / 中文数字 / 时间戳都是「一个值 → 多种表示」。
+      const d = c.data
+      const card =
+        d.variant === "convert" ? (
+          <ConvertCard value={d.data.value} unit={d.data.unit} items={d.data.items} note={d.data.note} />
+        ) : d.variant === "base64" ? (
+          <Base64Card title={d.data.title} text={d.data.text} mode={d.data.mode} note={d.data.note} />
+        ) : d.variant === "radix" ? (
+          <RadixCard value={d.data.value} base={d.data.base} note={d.data.note} />
+        ) : d.variant === "numcn" ? (
+          <NumCnCard value={d.data.value} currency={d.data.currency} note={d.data.note} />
+        ) : (
+          <EpochCard ts={d.data.ts} unit={d.data.unit} label={d.data.label} note={d.data.note} />
+        )
+      return <View style={shell}>{card}</View>
+    }
     case "convert":
       return (
         <View style={shell}>
@@ -952,6 +1015,33 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
           <LinksCard title={c.data.title} items={c.data.items} note={c.data.note} onOpen={openExternal} />
         </View>
       )
+    case "debt": {
+      // 合并卡：房贷与分期都是「本金 + 期限 + 利率/费率 → 每期多少」。
+      const d = c.data
+      return (
+        <View style={shell}>
+          {d.variant === "loan" ? (
+            <LoanCard
+              title={d.data.title}
+              principal={d.data.principal}
+              rate={d.data.rate}
+              years={d.data.years}
+              method={d.data.method}
+              note={d.data.note}
+            />
+          ) : (
+            <InstallmentCard
+              title={d.data.title}
+              principal={d.data.principal}
+              months={d.data.months}
+              feeRate={d.data.feeRate}
+              currency={d.data.currency}
+              note={d.data.note}
+            />
+          )}
+        </View>
+      )
+    }
     case "loan":
       return (
         <View style={shell}>
@@ -983,6 +1073,27 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
           <GitDiffCard title={c.data.title} lang={c.data.lang} lines={c.data.lines} note={c.data.note} />
         </View>
       )
+    case "rank": {
+      // 合并卡：对比 / 决策 / 评分同一个意思的三档读数（旧围栏名走同一张卡）。
+      const d = c.data
+      return (
+        <View style={shell}>
+          {d.variant === "compare" ? (
+            <CompareCard title={d.data.title} options={d.data.options} verdict={d.data.verdict} />
+          ) : d.variant === "decision" ? (
+            <DecisionCard
+              title={d.data.title}
+              options={d.data.options}
+              chosen={d.data.chosen}
+              reason={d.data.reason}
+              note={d.data.note}
+            />
+          ) : (
+            <ScorecardCard title={d.data.title} items={d.data.items} verdict={d.data.verdict} note={d.data.note} />
+          )}
+        </View>
+      )
+    }
     case "decision":
       return (
         <View style={shell}>
@@ -1184,6 +1295,41 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
           <AgeCard date={c.data.date} title={c.data.title} note={c.data.note} />
         </View>
       )
+    case "pay": {
+      // 合并卡：税后工资 / 时薪 / 加班费共用「月薪 + 21.75 天」口径。
+      const d = c.data
+      const card =
+        d.variant === "salary" ? (
+          <SalaryCard
+            title={d.data.title}
+            gross={d.data.gross}
+            social={d.data.social}
+            special={d.data.special}
+            currency={d.data.currency}
+            note={d.data.note}
+          />
+        ) : d.variant === "hourly" ? (
+          <HourlyCard
+            title={d.data.title}
+            monthly={d.data.monthly}
+            hoursPerDay={d.data.hoursPerDay}
+            daysPerMonth={d.data.daysPerMonth}
+            currency={d.data.currency}
+            note={d.data.note}
+          />
+        ) : (
+          <OvertimeCard
+            title={d.data.title}
+            monthly={d.data.monthly}
+            hourly={d.data.hourly}
+            hours={d.data.hours}
+            kind={d.data.kind}
+            currency={d.data.currency}
+            note={d.data.note}
+          />
+        )
+      return <View style={shell}>{card}</View>
+    }
     case "salary":
       return (
         <View style={shell}>
@@ -1316,6 +1462,34 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
           <OvertimeCard title={c.data.title} monthly={c.data.monthly} hourly={c.data.hourly} hours={c.data.hours} kind={c.data.kind} currency={c.data.currency} note={c.data.note} />
         </View>
       )
+    case "material": {
+      // 合并卡：涂料与瓷砖都是「面积 → 用量 + 向上取整到整桶/整箱」。
+      const d = c.data
+      const card =
+        d.variant === "paint" ? (
+          <PaintCard
+            title={d.data.title}
+            lengthM={d.data.lengthM}
+            widthM={d.data.widthM}
+            heightM={d.data.heightM}
+            openingsM2={d.data.openingsM2}
+            coveragePerL={d.data.coveragePerL}
+            coats={d.data.coats}
+            note={d.data.note}
+          />
+        ) : (
+          <TileCard
+            title={d.data.title}
+            areaM2={d.data.areaM2}
+            tileLengthCm={d.data.tileLengthCm}
+            tileWidthCm={d.data.tileWidthCm}
+            wastePct={d.data.wastePct}
+            perBox={d.data.perBox}
+            note={d.data.note}
+          />
+        )
+      return <View style={shell}>{card}</View>
+    }
     case "paint":
       return (
         <View style={shell}>
@@ -1356,6 +1530,36 @@ function CardMessage(props: { m: () => Extract<Message, { kind: "card" }> }) {
       return (
         <View style={shell}>
           <SubscriptionCard title={c.data.title} items={c.data.items} currency={c.data.currency} note={c.data.note} />
+        </View>
+      )
+    case "contrast":
+      return (
+        <View style={shell}>
+          <ContrastCard title={c.data.title} fg={c.data.fg} bg={c.data.bg} note={c.data.note} />
+        </View>
+      )
+    case "onerepmax":
+      return (
+        <View style={shell}>
+          <OneRepMaxCard title={c.data.title} weightKg={c.data.weightKg} reps={c.data.reps} note={c.data.note} />
+        </View>
+      )
+    case "macros":
+      return (
+        <View style={shell}>
+          <MacrosCard title={c.data.title} kcal={c.data.kcal} weightKg={c.data.weightKg} goal={c.data.goal} note={c.data.note} />
+        </View>
+      )
+    case "subnet":
+      return (
+        <View style={shell}>
+          <SubnetCard title={c.data.title} ip={c.data.ip} prefix={c.data.prefix} note={c.data.note} />
+        </View>
+      )
+    case "roi":
+      return (
+        <View style={shell}>
+          <RoiCard title={c.data.title} invest={c.data.invest} monthlyProfit={c.data.monthlyProfit} currency={c.data.currency} note={c.data.note} />
         </View>
       )
     case "mail":
@@ -1486,15 +1690,28 @@ const FOLLOW_UPS: Partial<Record<string, string[]>> = {
   tile: ["换成 80×80 的砖呢？", "损耗按 10% 再算"],
   bodyfat: ["减到 15% 要减多少斤？", "换成女性公式呢？"],
   subscription: ["哪些可以取消？", "年付比月付省多少？"],
+  contrast: ["换深一点的灰还能过 AA 吗？", "大字要多少对比度？"],
+  onerepmax: ["按 90% 练四组怎么排？", "次数换成 8 次呢？"],
+  macros: ["蛋白再高一点怎么分？", "训练日要加多少碳水？"],
+  subnet: ["切成四个等长子网呢？", "可用 IP 够 50 台吗？"],
+  roi: ["算上每年 5% 增长呢？", "月净赚翻倍多久回本？"],
   mermaid: ["改成时序图", "把这段图存成文件"],
+}
+
+/** 预设追问文案：按卡型名查；合并卡回落到源围栏名（`debt`+`loan` → `loan`），
+ * 否则合并后统一卡型（`date` / `debt`…）在表里没有条目，chips 就全消失了。 */
+export function followUpsFor(kind: string, alias?: string): string[] | undefined {
+  return FOLLOW_UPS[kind] ?? (alias ? FOLLOW_UPS[alias] : undefined)
 }
 
 function FollowUpChips(props: {
   /** 卡片类型（weather 卡也算一种）；没有预设文案就不渲染。 */
   kind: string
+  /** 合并卡的源围栏名（`mergedCardFence`）：`debt`+`loan` → 按 `loan` 查预设。 */
+  alias?: string
   compose?: (text: string) => void
 }) {
-  const chips = FOLLOW_UPS[props.kind]
+  const chips = followUpsFor(props.kind, props.alias)
   if (!chips || !props.compose) return null
   return (
     <View
@@ -1597,6 +1814,7 @@ export function CardMessageView(props: {
           </ActionFan>
           <FollowUpChips
             kind={(m() as Extract<Message, { kind: "card" }>).card.type}
+            alias={mergedCardFence((m() as Extract<Message, { kind: "card" }>).card)}
             compose={props.compose}
           />
         </BotCardRow>

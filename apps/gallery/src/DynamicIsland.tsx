@@ -657,9 +657,6 @@ export function DynamicIslandDemo() {
         {pill(tone() === "Black" ? "黑岛" : "白岛", () => tone.update((t) => (t === "Black" ? "White" : "Black")))}
       </View>
       <DynamicIsland activity={activity()} tone={tone()} />
-      <Text style={{ fontSize: 12, color: color.mutedForeground }}>
-        点胶囊展开 / 收起；换活动时胶囊会鼓一下。计时 / 通话 / 音乐 / 航班都是活数字。
-      </Text>
     </View>
   );
 }

@@ -540,9 +540,6 @@ export function MagneticSelectDemo() {
   return (
     <View style={{ gap: 12, alignSelf: "flex-start" }}>
       <MagneticSelect size="Huge" onSelect={(i) => chosen.set(NAMES[i])} />
-      <Text style={{ fontSize: 12, color: color.mutedForeground }}>
-        {`点一个圆盘，周围会被推开。当前选择：${chosen()}`}
-      </Text>
     </View>
   );
 }

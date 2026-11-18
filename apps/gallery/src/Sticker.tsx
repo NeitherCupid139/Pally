@@ -285,9 +285,6 @@ export function StickerDemo() {
 
       <UserMessage />
 
-      <Text style={{ fontSize: 12, lineHeight: 18, color: color.mutedForeground }}>
-        选一颗，它飞到气泡右下角贴上；拖拽贴纸边缘往内掀、或轻点即可撕下。每条消息只留一张，后贴的覆盖先贴的。
-      </Text>
     </View>
   );
 }

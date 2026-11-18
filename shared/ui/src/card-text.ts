@@ -60,6 +60,11 @@ import { parkingDurationText, parkingReport } from "../../components/src/kit/kit
 import { tileReport } from "../../components/src/kit/kit-tile"
 import { bodyFatReport } from "../../components/src/kit/kit-bodyfat"
 import { SUBSCRIPTION_CYCLE_LABEL, subscriptionReport } from "../../components/src/kit/kit-subscription"
+import { contrastReport } from "../../components/src/kit/kit-contrast"
+import { oneRepMaxReport } from "../../components/src/kit/kit-onerepmax"
+import { MACRO_GOAL_LABEL, macroReport } from "../../components/src/kit/kit-macros"
+import { subnetReport } from "../../components/src/kit/kit-subnet"
+import { roiReport } from "../../components/src/kit/kit-roi"
 
 /** 金额显示：整数去尾巴、小数留 2 位、千分位。 */
 function money(n: number): string {
@@ -84,8 +89,11 @@ function unitMoney(n: number): string {
   return fixed.includes("e") ? fixed : fixed.replace(/0+$/, "").replace(/\.$/, "")
 }
 
-/** 富卡片 → 纯文本（每种卡一种紧凑形态；字段缺失照实省略）。 */
-export function cardToText(card: CardView): string {
+/**
+ * 富卡片 → 纯文本（每种卡一种紧凑形态；字段缺失照实省略）。
+ * now 只为可复现：年龄 / 孕周这类按「今天」派生的行随它走，缺省取当前时刻。
+ */
+export function cardToText(card: CardView, now = Date.now()): string {
   switch (card.type) {
     case "map":
       return card.data.title
@@ -138,6 +146,26 @@ export function cardToText(card: CardView): string {
         card.data.title,
         ...card.data.items.map((item) => `${checkbox(item.done)} ${item.text}${item.note ? `（${item.note}）` : ""}`),
       ].join("\n")
+    case "date": {
+      // 合并卡：倒数日 / 日期间隔 / 周数共一个转写入口。
+      const d = card.data
+      if (d.variant === "countdown") return `倒数日：${d.data.title} · ${d.data.date}`
+      if (d.variant === "datediff") {
+        const r = dateDiffReport(d.data.from, d.data.to)
+        if (!r) return `日期间隔：${d.data.from} → ${d.data.to}`
+        return [
+          `日期间隔：${d.data.from} → ${d.data.to}`,
+          `相隔 ${r.days} 天 · 工作日 ${r.workdays} 天 · 周末 ${r.weekendDays} 天 · 约合 ${r.weeks} 周`,
+          `结束日是${r.toWeekdayText}`,
+        ].join("\n")
+      }
+      const r = weeknumReport(d.data.date)
+      if (!r) return `周数：${d.data.date}`
+      return [
+        `周数：${d.data.date}（${r.weekday}）`,
+        `${r.isoYear} 年第 ${r.week} 周（ISO） · 年内第 ${r.dayOfYear} 天 · Q${r.quarter}${r.leap ? " · 闰年" : ""}`,
+      ].join("\n")
+    }
     case "countdown":
       return `倒数日：${card.data.title} · ${card.data.date}`
     case "translate":
@@ -162,6 +190,75 @@ export function cardToText(card: CardView): string {
         ...card.data.meanings.map((m) => `${m.pos ? `${m.pos} ` : ""}${m.def}`),
         ...(card.data.examples ?? []).map((e) => `- ${e.text}${e.translated ? `\n  ${e.translated}` : ""}`),
       ].join("\n")
+    case "rank": {
+      // 合并卡：对比 / 决策 / 评分三档共用一个类型，转写按 variant 选。
+      const d = card.data
+      if (d.variant === "compare") {
+        return [
+          `对比：${d.data.title}`,
+          ...d.data.options.map(
+            (option) =>
+              `${option.name}${option.score !== undefined ? `（${option.score}）` : ""}\n  优：${option.pros.join("、") || "—"}\n  缺：${option.cons.join("、") || "—"}`,
+          ),
+          ...(d.data.verdict ? [`结论：${d.data.verdict}`] : []),
+        ].join("\n")
+      }
+      if (d.variant === "decision") {
+        const shares = decisionShares(d.data.options)
+        return [
+          d.data.title ? `决策：${d.data.title}` : "决策",
+          `选了「${d.data.chosen}」${d.data.reason ? `：${d.data.reason}` : ""}`,
+          `候选：${shares.map((s) => `${s.label} ${s.share}%`).join(" / ")}`,
+        ].join("\n")
+      }
+      const totals = scorecardTotals(d.data.items)
+      return [
+        `评分：${d.data.title ?? "评分表"}`,
+        ...d.data.items.map((item) => `- ${item.label} ${item.score}/${item.max ?? 5}`),
+        `合计 ${money(totals.score)}/${money(totals.max)}（${totals.percent}%）`,
+      ].join("\n")
+    }
+    case "debt": {
+      // 合并卡：房贷与分期共用一份转写入口。
+      const d = card.data
+      if (d.variant === "installment") {
+        const r = installmentReport(d.data.principal, d.data.months, d.data.feeRate)
+        const currency = d.data.currency ?? "¥"
+        if (!r) return `分期：${currency}${d.data.principal} · ${d.data.months} 期`
+        return [
+          `分期：${currency}${d.data.principal} · ${d.data.months} 期 · 每期 ${(d.data.feeRate * 100).toFixed(2).replace(/\.?0+$/, "")}%`,
+          `每期还 ${currency}${r.perPeriod} · 总手续费 ${currency}${r.totalFee}`,
+          `名义年化 ${r.nominalPct}% · 实际年化（IRR）${r.irrPct}%`,
+        ].join("\n")
+      }
+      const method = d.data.method ?? "equal_payment"
+      const pay = loanPayment(d.data.principal, d.data.rate, d.data.years, method)
+      const head = `房贷：本金 ${d.data.principal} 万 · 年利率 ${d.data.rate}% · ${d.data.years} 年（${method === "equal_principal" ? "等额本金" : "等额本息"}）`
+      const monthly =
+        pay.monthly !== undefined
+          ? `月供约 ${money(pay.monthly)} 元`
+          : `首月约 ${money(pay.firstMonth ?? 0)} 元，末月约 ${money(pay.lastMonth ?? 0)} 元`
+      return `${head}\n${monthly}，利息合计 ${money(pay.interest)} 元`
+    }
+    case "bill": {
+      // 合并卡：分账与小费分摊共用一份转写入口。
+      const d = card.data
+      if (d.variant === "tip") {
+        const r = tipReport(d.data.bill, d.data.tipRate, d.data.people)
+        if (!r) return `AA：账单 ${d.data.bill}`
+        const currency = d.data.currency ?? "¥"
+        const ratePart = d.data.tipRate !== undefined ? ` · ${d.data.tipRate * 100}% 小费` : ""
+        return [
+          `AA：账单 ${currency}${d.data.bill}${ratePart} · ${d.data.people} 人`,
+          `每人付 ${currency}${moneyPlain(r.perPerson)} · 含小费总额 ${currency}${moneyPlain(r.total)}${r.roundUp > 0 ? ` · 凑整多收 ${currency}${moneyPlain(r.roundUp)}` : ""}`,
+        ].join("\n")
+      }
+      const cur = d.data.currency ?? ""
+      return [
+        `分账：${d.data.title}`,
+        ...d.data.expenses.map((e) => `- ${e.payer} 付 ${cur}${money(e.amount)}${e.note ? `（${e.note}）` : ""}`),
+      ].join("\n")
+    }
     case "compare":
       return [
         `对比：${card.data.title}`,
@@ -242,6 +339,43 @@ export function cardToText(card: CardView): string {
       return [
         `目标：${card.data.title} · ${card.data.done}/${card.data.target}${unit}`,
         ...(card.data.milestones ?? []).map((m) => `${checkbox(m.done)} ${m.label}`),
+      ].join("\n")
+    }
+    case "rep": {
+      // 合并卡：换算 / Base64 / 进制 / 中文数字 / 时间戳共一个转写入口。
+      const d = card.data
+      if (d.variant === "convert") {
+        return [
+          `换算：${d.data.value} ${d.data.unit}`,
+          ...d.data.items.map((item) => `= ${item.value} ${item.unit}`),
+        ].join("\n")
+      }
+      if (d.variant === "base64") {
+        const value = d.data.mode === "decode" ? (decodeBase64(d.data.text) ?? "") : encodeBase64(d.data.text)
+        return [d.data.mode === "decode" ? "Base64 解码：" : "Base64 编码：", value].join("\n")
+      }
+      if (d.variant === "radix") {
+        const rows = radixRows(d.data.value, d.data.base)
+        const bits = radixBitLength(d.data.value)
+        if (!rows) return `进制：${d.data.value}`
+        return [
+          `进制：${d.data.value}${d.data.base !== undefined && d.data.base !== 10 ? ` (${d.data.base} 进制)` : ""}${bits ? ` · 位宽 ${bits} 位` : ""}`,
+          ...rows.map((row) => `${row.label}：${row.text}`),
+        ].join("\n")
+      }
+      if (d.variant === "numcn") {
+        const r = numcnReport(d.data.value, d.data.currency)
+        if (!r) return `中文数字：${d.data.value}`
+        return [
+          `中文数字：${r.cn}`,
+          `大写：${r.cnUpper}`,
+          ...(r.rmb ? [`金额：${r.rmb}`] : []),
+        ].join("\n")
+      }
+      const r = epochReport(d.data.ts, d.data.unit ?? "s")
+      return [
+        `时间戳：${d.data.ts} ${d.data.unit === "ms" ? "毫秒" : "秒"}（${r.relative}）`,
+        `本地 ${r.local} ${r.weekday} · UTC ${r.utc} · ${r.iso}`,
       ].join("\n")
     }
     case "convert":
@@ -544,12 +678,40 @@ export function cardToText(card: CardView): string {
     }
     case "age": {
       // 周岁 / 生肖 / 星座由界面按本地日历算（同卡片口径）。
-      const r = ageReport(card.data.date)
+      const r = ageReport(card.data.date, now)
       if (!r) return `年龄：${card.data.date}`
       return [
         `年龄：${card.data.date} · 周岁 ${r.years} 岁 ${r.months} 个月`,
         `生肖${r.zodiac} · ${r.starSign} · 出生至今 ${r.totalDays} 天`,
         r.isBirthdayToday ? "今天生日" : `下一个生日还有 ${r.nextBirthdayInDays} 天（${r.nextBirthdayWeekdayText}）`,
+      ].join("\n")
+    }
+    case "pay": {
+      // 合并卡：税后 / 时薪 / 加班费共一个转写入口。
+      const d = card.data
+      if (d.variant === "hourly") {
+        const r = hourlyReport(d.data.monthly, d.data.hoursPerDay, d.data.daysPerMonth)
+        if (!r) return `时薪：月薪 ${d.data.monthly}`
+        const currency = d.data.currency ?? "¥"
+        return [
+          `时薪：月薪 ${currency}${d.data.monthly} · ${r.daysPerMonth} 天 × ${r.hoursPerDay} 小时`,
+          `时薪约 ${currency}${r.hourlyText} · 日薪 ${currency}${r.dailyText} · 加班 1.5 倍 ${currency}${Math.round(r.hourly * 15) / 10}/时`,
+        ].join("\n")
+      }
+      if (d.variant === "overtime") {
+        const r = overtimeReport({ monthly: d.data.monthly, hourly: d.data.hourly, hours: d.data.hours, kind: d.data.kind })
+        if (!r) return `加班费：${d.data.hours} 小时`
+        const currency = d.data.currency ?? "¥"
+        return [
+          `加班费：${r.kindLabel} ${d.data.hours} 小时 · 基数 ${currency}${moneyPlain(r.base)}/时`,
+          `按 ${r.multiplier} 倍算应得 ${currency}${moneyPlain(r.pay)}（${r.rates.map((t) => `${t.x}× ${currency}${moneyPlain(t.pay)}`).join(" · ")}）`,
+        ].join("\n")
+      }
+      const r = salaryReport(d.data.gross, d.data.social, d.data.special)
+      if (!r) return `税后工资：税前 ${d.data.gross} 元`
+      return [
+        `税后工资：税前 ${d.data.gross} 元 · 个人所得税 ${r.tax} 元`,
+        `到手 ${r.net} 元 · 税率档 ${Math.round(r.rate * 100)}%（应纳税所得额 ${r.taxable} 元）`,
       ].join("\n")
     }
     case "salary": {
@@ -679,7 +841,7 @@ export function cardToText(card: CardView): string {
     }
     case "pregnancy": {
       // 孕周与预产期由界面按本地日历推算（同卡片口径）。
-      const r = pregnancyReport(card.data.lmp)
+      const r = pregnancyReport(card.data.lmp, now)
       if (!r) return `孕周：末次月经 ${card.data.lmp}`
       return [
         `孕周：末次月经 ${card.data.lmp}`,
@@ -779,6 +941,27 @@ export function cardToText(card: CardView): string {
         `按 ${r.multiplier} 倍算应得 ${currency}${moneyPlain(r.pay)}（${r.rates.map((t) => `${t.x}× ${currency}${moneyPlain(t.pay)}`).join(" · ")}）`,
       ].join("\n")
     }
+    case "material": {
+      // 合并卡：涂料与瓷砖共一个转写入口。
+      const d = card.data
+      if (d.variant === "tile") {
+        const l = d.data.tileLengthCm ?? 60
+        const w = d.data.tileWidthCm ?? 60
+        const waste = d.data.wastePct ?? 8
+        const r = tileReport(d.data.areaM2, d.data.tileLengthCm, d.data.tileWidthCm, d.data.wastePct, d.data.perBox)
+        if (!r) return `瓷砖：${d.data.areaM2} m²`
+        return [
+          `瓷砖：${d.data.areaM2} m² · ${l} × ${w} 厘米 · 损耗 ${waste}%`,
+          `约 ${r.pieces} 片（折合 ${r.coverageM2} m²${r.boxes !== null ? ` · ${r.boxes} 箱` : ""}）`,
+        ].join("\n")
+      }
+      const r = paintReport(d.data.lengthM, d.data.widthM, d.data.heightM, d.data.openingsM2, d.data.coveragePerL, d.data.coats)
+      if (!r) return `涂料：${d.data.lengthM} × ${d.data.widthM} 米`
+      return [
+        `涂料：${d.data.lengthM} × ${d.data.widthM} × ${d.data.heightM ?? 2.8} 米 · 刷 ${d.data.coats ?? 2} 遍`,
+        `墙面约 ${r.wallArea} m² · 约需 ${r.litersText}（5L 装 ${r.buckets5L} 桶 / 18L 装 ${r.buckets18L} 桶）`,
+      ].join("\n")
+    }
     case "paint": {
       // 用量与桶数由界面按墙面面积算（同卡片口径）。
       const r = paintReport(card.data.lengthM, card.data.widthM, card.data.heightM, card.data.openingsM2, card.data.coveragePerL, card.data.coats)
@@ -851,6 +1034,61 @@ export function cardToText(card: CardView): string {
         `每年 ${currency}${moneyPlain(r.yearlyTotal)} · 每月约 ${currency}${moneyPlain(r.monthlyTotal)}`,
         ...r.lines.map(
           (line) => `- ${line.name} ${SUBSCRIPTION_CYCLE_LABEL[line.cycle]} ${currency}${moneyPlain(line.amount)} → 每年 ${currency}${moneyPlain(line.yearly)}`,
+        ),
+      ].join("\n")
+    }
+    case "contrast": {
+      // 对比度与 WCAG 各档由界面按相对亮度算（同卡片口径）。
+      const r = contrastReport(card.data.fg, card.data.bg)
+      if (!r) return `对比度：${card.data.fg} / ${card.data.bg}`
+      return [
+        `颜色对比度：${r.fg} 文字 / ${r.bg} 背景`,
+        `${r.ratio.toFixed(2)} : 1 · ${r.level === "Fail" ? "未达到 WCAG 要求" : `达到 ${r.level}`}`,
+        `正文 AA ${r.aaNormal ? "通过" : "不通过"} · 正文 AAA ${r.aaaNormal ? "通过" : "不通过"} · 大字 AA ${r.aaLarge ? "通过" : "不通过"} · 大字 AAA ${r.aaaLarge ? "通过" : "不通过"}`,
+      ].join("\n")
+    }
+    case "onerepmax": {
+      // 1RM 与训练表由界面按 Brzycki 算（同卡片口径）。
+      const r = oneRepMaxReport(card.data.weightKg, card.data.reps)
+      if (!r) return `1RM：${card.data.weightKg} kg × ${card.data.reps} 次`
+      return [
+        `1RM 估算：${card.data.weightKg} kg × ${card.data.reps} 次`,
+        `估算单次极限 ${r.oneRepMax} kg${r.highReps ? "（次数超过 10，误差偏大）" : ""}`,
+        ...r.rows.map((row) => `- ${row.pct}%：${row.weightKg} kg（约 ${row.reps} 次）`),
+      ].join("\n")
+    }
+    case "macros": {
+      // 克数与占比由界面按蛋白 g/kg + 脂肪 25% 算（同卡片口径）。
+      const goal = card.data.goal ?? "maintain"
+      const r = macroReport(card.data.kcal, card.data.weightKg, goal)
+      if (!r) return `宏量：${card.data.kcal} 千卡`
+      return [
+        `宏量分配：${card.data.kcal} 千卡 · ${card.data.weightKg} kg · ${MACRO_GOAL_LABEL[goal]}`,
+        `蛋白质 ${r.protein.grams} g（${r.protein.kcal} 千卡 · ${r.protein.pct}%）`,
+        `脂肪 ${r.fat.grams} g（${r.fat.kcal} 千卡 · ${r.fat.pct}%）`,
+        `碳水 ${r.carb.grams} g（${r.carb.kcal} 千卡 · ${r.carb.pct}%）`,
+      ].join("\n")
+    }
+    case "subnet": {
+      // 网络 / 广播 / 主机数由界面按位运算算（同卡片口径）。
+      const r = subnetReport(card.data.ip, card.data.prefix)
+      if (!r) return `子网：${card.data.ip}/${card.data.prefix}`
+      return [
+        `子网：${r.network}`,
+        `掩码 ${r.mask} · 反掩码 ${r.wildcard} · 广播 ${r.broadcast}`,
+        `可用 ${r.firstHost} – ${r.lastHost} · ${r.hostCount} 个主机${r.kind === "point" ? "（/31 点对点）" : r.kind === "host" ? "（/32 单主机）" : ""}`,
+      ].join("\n")
+    }
+    case "roi": {
+      // 回本与回报率由界面按线性口径算（同卡片口径）。
+      const currency = card.data.currency ?? "¥"
+      const r = roiReport(card.data.invest, card.data.monthlyProfit)
+      if (!r) return `回本：投入 ${currency}${moneyPlain(card.data.invest)}`
+      return [
+        `回本：投入 ${currency}${moneyPlain(card.data.invest)} · 每月净赚 ${currency}${moneyPlain(card.data.monthlyProfit)}`,
+        `回本时间 ${r.paybackText}`,
+        ...r.milestones.map(
+          (m) => `- ${m.years} 年：累计 ${currency}${moneyPlain(m.profit)} · 回报率 ${m.roiPct >= 0 ? "+" : ""}${m.roiPct}%`,
         ),
       ].join("\n")
     }

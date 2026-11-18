@@ -667,15 +667,9 @@ const FLASHCARD_DECK: FlashcardCard[] = [
 ];
 
 export function FlashcardDemo() {
-	const picked = signal(0);
 	return (
 		<DemoBlock title="翻转闪卡">
-			<View style={{ gap: space.x4, alignSelf: "flex-start" }}>
-				<Flashcard cards={FLASHCARD_DECK} initial={0} onChange={(i) => picked.set(i)} width={380} height={230} />
-				<Text style={{ fontSize: text.sm.size, color: T.muted }}>
-					{`当前第 ${picked() + 1} 张（共 ${FLASHCARD_DECK.length} 张）· 点卡面翻面，箭头换卡`}
-				</Text>
-			</View>
+			<Flashcard cards={FLASHCARD_DECK} initial={0} width={380} height={230} />
 		</DemoBlock>
 	);
 }

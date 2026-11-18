@@ -737,9 +737,6 @@ export function OneTimeCodeDemo() {
         </View>
       </View>
       <OneTimeCode answer={answer()} length={length()} />
-      <Text style={{ fontSize: 12, color: color.mutedForeground }}>
-        {`输入满 ${length()} 位后，${answer() === "Reject" ? "错码会抖一下并把数字排空" : "格子会融成一枚「已验证」胶囊"}。`}
-      </Text>
     </View>
   );
 }
