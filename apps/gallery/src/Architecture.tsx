@@ -1,16 +1,17 @@
-// 「架构」标签 —— Mermaid 流程图 + 子系统详情面板。
+// 「架构」标签 —— 与组件 / 页面标签同款的三栏壳。
 //
 // 主视图是一张覆盖全部功能的 flowchart（含 Agent 运行时的聊天管线 / 双 Agent /
 // 任务状态机 / 策略 / 审批 / 工具 / 存储 / 本地 API / IM 各环节），由套件的
-// `MermaidDiagram` 渲染：桌面壳注册了 `PallyDiagram`（WKWebView + Pele）画出
-// 真图，dev host 兜底显示源码。右栏是按层分组的子系统清单，点选给出
-// 「负责什么 / 不负责什么 / 关键文件」——口径与 docs/ARCHITECTURE.md 一致，
-// 卡片内容只放结论摘要（文档是真相源）。
+// `MermaidDiagram` 渲染：常见图型各宿主都由 `kit-mermaid` + Canvas 原生画；
+// 未覆盖图型交给桌面壳的 `PallyDiagram`（WKWebView + Pele）。左栏是按层分组的子系统清单（LAYERS_WIDTH），
+// 右栏（INSPECTOR_WIDTH）给所选子系统的「负责什么 / 不负责什么 / 关键文件」
+// ——口径与 docs/ARCHITECTURE.md 一致，卡片内容只放结论摘要（文档是真相源）。
 
 import { Scroll, Text, View, signal } from "nsh";
 import { Button } from "nsh/base";
 import { color, radius, space, text } from "../../../shared/components/src/kit/tokens";
 import { MermaidDiagram } from "../../../shared/components/src/kit/kit-diagram";
+import { LAYERS_WIDTH, INSPECTOR_WIDTH } from "./canvas-constants";
 
 export interface ArchNode {
 	id: string;
@@ -190,7 +191,7 @@ export const ARCH_GROUPS: ArchGroup[] = [
 	},
 ];
 
-/** 架构流程图（Mermaid）：桌面壳由 PallyDiagram 渲染，dev host 显示源码兜底。 */
+/** 架构流程图（Mermaid）：各宿主都由 kit-mermaid + Canvas 原生绘制。 */
 export const ARCH_MERMAID = `flowchart TD
   desktop["桌面壳 apps/desktop"]
   ios["iOS 壳 apps/mobile"]
@@ -275,7 +276,8 @@ function NodeRow(props: { node: ArchNode; selected: () => boolean; onSelect: (id
 		>
 			<Text
 				style={{
-					fontSize: text.sm.size,
+					flex: 1,
+					fontSize: 12,
 					fontWeight: active() ? "600" : "400",
 					color: active() ? color.foreground : color.secondaryForeground,
 					numberOfLines: 1,
@@ -292,7 +294,7 @@ function NodeRow(props: { node: ArchNode; selected: () => boolean; onSelect: (id
 
 function DetailBlock(props: { node: ArchNode }) {
 	return (
-		<View style={{ gap: space.x3, paddingTop: space.x3, marginTop: space.x1, borderTopWidth: 1, borderColor: color.border }}>
+		<View style={{ gap: space.x3 }}>
 			<View style={{ gap: 2 }}>
 				<Text style={{ fontSize: text.base.size, fontWeight: "700", color: color.foreground }}>
 					{props.node.title}
@@ -335,13 +337,13 @@ function DetailBlock(props: { node: ArchNode }) {
 	);
 }
 
-function InfoPanel() {
-	const node = () => ARCH_GROUPS.flatMap((group) => group.nodes).find((entry) => entry.id === archSelected());
+/** 左栏：按层分组的子系统清单（与组件 / 页面标签的清单面板同款）。 */
+function SubsystemList() {
 	return (
-		<Scroll style={{ width: 300, flexShrink: 0, backgroundColor: color.card, borderLeftWidth: 1, borderColor: color.border }} contentStyle={{ padding: space.x3, paddingBottom: space.x6 }}>
-			<Text style={{ fontSize: 11, fontWeight: "600", letterSpacing: 0.5, color: color.mutedForeground, paddingBottom: space.x1 }}>
-				子系统
-			</Text>
+		<Scroll style={{ width: LAYERS_WIDTH, flexShrink: 0, backgroundColor: color.card, borderRightWidth: 1, borderColor: color.border }} contentStyle={{ paddingBottom: space.x3 }}>
+			<View style={{ paddingHorizontal: space.x2, paddingTop: space.x3, paddingBottom: space.x1_5 }}>
+				<Text style={{ fontSize: 11, fontWeight: "600", letterSpacing: 0.5, color: color.mutedForeground }}>架构</Text>
+			</View>
 			{ARCH_GROUPS.map((group) => (
 				<View>
 					<GroupHeader title={group.title} />
@@ -356,30 +358,54 @@ function InfoPanel() {
 					</Each>
 				</View>
 			))}
-			<If when={node() !== undefined}>
-				<DetailBlock node={node()!} />
-			</If>
 		</Scroll>
+	);
+}
+
+/** 右栏：所选子系统的负责 / 不负责 / 关键文件（与检查器同款面板）。 */
+function DetailPanel() {
+	const node = () => ARCH_GROUPS.flatMap((group) => group.nodes).find((entry) => entry.id === archSelected());
+	return (
+		<View style={{ width: INSPECTOR_WIDTH, flexShrink: 0, backgroundColor: color.card, borderLeftWidth: 1, borderColor: color.border }}>
+			<If
+				when={node() !== undefined}
+				else={
+					<View style={{ padding: space.x3, gap: space.x2 }}>
+						<Text style={{ fontSize: text.base.size, fontWeight: "700", color: color.foreground }}>子系统</Text>
+						<Text style={{ fontSize: text.sm.size, lineHeight: 20, color: color.mutedForeground }}>
+							在左栏选一个子系统，这里给出它的负责 / 不负责与关键文件。
+						</Text>
+					</View>
+				}
+			>
+				<Scroll style={{ flex: 1, minHeight: 0 }} contentStyle={{ padding: space.x3, paddingBottom: space.x6 }}>
+					<If when={node() !== undefined}>
+						<DetailBlock node={node()!} />
+					</If>
+				</Scroll>
+			</If>
+		</View>
 	);
 }
 
 export function ArchitectureView() {
 	return (
 		<View style={{ flex: 1, flexDirection: "row", minHeight: 0 }}>
+			<SubsystemList />
 			<Scroll style={{ flex: 1 }} contentStyle={{ padding: space.x4, paddingBottom: space.x6 }}>
 				<View style={{ gap: space.x2 }}>
 					<Text style={{ fontSize: text.base.size, fontWeight: "700", color: color.foreground }}>
 						{"Pally 架构总览"}
 					</Text>
 					<Text style={{ fontSize: text.sm.size, lineHeight: 20, color: color.mutedForeground }}>
-						{"Mermaid 流程图覆盖宿主壳、业务 UI、套件与 Agent 运行时各环节；右栏点选子系统看负责 / 不负责与关键文件。口径以 docs/ARCHITECTURE.md 为真相源。"}
+						{"Mermaid 流程图覆盖宿主壳、业务 UI、套件与 Agent 运行时各环节；左栏点选子系统看负责 / 不负责与关键文件。口径以 docs/ARCHITECTURE.md 为真相源。"}
 					</Text>
 				</View>
 				<View style={{ paddingTop: space.x3 }}>
 					<MermaidDiagram code={ARCH_MERMAID} height={640} title="Pally 架构" />
 				</View>
 			</Scroll>
-			<InfoPanel />
+			<DetailPanel />
 		</View>
 	);
 }

@@ -239,7 +239,10 @@ iOS 由 `apps/mobile/scripts/sync.sh` 拷同一份进应用资源）。当前内
 同一口径的宿主组件还有两个：`PallyMap`（ADR-0018，地图卡）与 `PallyDiagram`（ADR-0018，Mermaid
 图表）——页面都是构建期内联的壳内资源，不拉远程脚本、不碰 loopback / 密钥，模块经能力探针分流
 （`PallyComponentsCapability`；探针元素由 `shared/ui` 的壳挂载一次，宿主没注册时是空视图，
-`hasNative(...)` 恒 false，分流回落 TSX）。
+`hasNative(...)` 恒 false，分流回落 TSX）。`PallyDiagram` 只承担原生引擎未覆盖的图型（classDiagram / gantt / …）：
+`MermaidDiagram` 先用 `kit-mermaid.ts` 解析 flowchart / sequenceDiagram / pie，
+以 `Canvas` 原生绘制（桌面 / dev host / iOS 同一套）；其余图型走宿主组件，
+没有宿主时回落源码。
 
 ### 2.2 能力与边界
 

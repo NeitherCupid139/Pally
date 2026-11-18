@@ -4,13 +4,19 @@
 
 自绘标题栏挂着三个**无关闭钮**的标签页，点击切换：
 
-- **组件** —— Figma 式工作台：左「页面 + 图层」面板、中间无限画布、右属性检查器；
-  画布按分类分页（页面 = `CATEGORY_NAV` 的分组），一页的全部组件帧铺开，帧内是
-  **活组件**（真渲染、可交互），选中帧即可在检查器里改属性、画布实时重渲染。
-- **页面** —— 每组件一页的文档视图（面包屑 / 描述 / 复制 / 活示例 / 链接卡片）回归，
-  导航复用左栏。
+- **组件** —— Figma 式工作台：左栏是一棵**可折叠的完整组件树**（分类组 → 组件两级，
+  无「页面」下拉；搜索对全部分类生效——点任何组件一步进它的单组件页，
+  画布分组自动跟过去；**悬浮组件行**从行右侧弹**变体浮层**快选形态）、中间无限画布、
+  右检查器（收敛口径：组件名 / 主题颜色 / 背景 / 布局 / 复制）；帧内是**活组件**。
+- **页面** —— 真实项目页面的活预览：与组件 / 架构标签**同款三栏壳**（左栏页面
+  清单 + 中间活预览 + 右栏页面名）。要挂的是 `shared/ui` 的**真组件**（手搭的
+  假版式已按人工指示删除、不再回去）；**当前真页面接入被引擎边界挡住**——nsh
+  打包器不允许 app 目录外的二进制资源（真页面全部经 Avatar / face-assets 引
+  26 个 png / svg / webp），引擎又不支持 data: URL 图片（两者均已实测钉死），
+  解锁前中间预览只给受阻说明，不放假版式。
 - **架构** —— 一张覆盖全部功能的 **Mermaid 流程图**（宿主壳 / 业务 UI / 套件 /
-  Agent 运行时各环节），右栏点选子系统看「负责什么 / 不负责什么 / 关键文件」。
+  Agent 运行时各环节），与另两标签同款三栏壳：左栏子系统清单、中间图、
+  右栏点选子系统看「负责什么 / 不负责什么 / 关键文件」。
 
 标题栏本身走 NSH 的隐藏档：App 挂载时 `currentWindow().set({ titleBar: { style: "hidden", height: 40 } })`
 （`nsh.json` 需要 `windows` 能力），系统窗控钮由引擎画进自绘栏，栏背景
@@ -21,15 +27,22 @@
 > 这里是它的展示与试验壳。视觉令牌一律来自
 > [`shared/components/src/kit/tokens.ts`](../../shared/components/src/kit/tokens.ts)。
 
-## 组件标签：工具栏 / 面板 / 工具
+## 组件标签：面板 / 画布 / 底部工具条
+
+顶部**没有工具栏**——工具、卡片三端档、缩放全在画布底部的浮动胶囊
+（`src/CanvasToolbar.tsx`）；页面切换走左栏的页面列表（下拉与搜索按钮已按人工指示移除）。
 
 | 区域 | 宽度 | 内容 |
 | --- | --- | --- |
-| 标题栏 `src/TitleBar.tsx` | 40 | 三标签（组件 / 页面 / 架构，无关闭钮）+ `windowDrag` 拖窗区 |
-| 工具栏 `src/Toolbar.tsx` | 48 | **选中 / 抓手**两档工具、页面切换（Select）、⌘K 搜索、卡片规格档（只有卡片页显示）、缩放 −/百分比/+/适配 |
-| 左栏 `src/LayersPanel.tsx` | 240 | 页面列表（分类组）+ 当前页图层清单（组件条目，可搜索过滤；接了属性编辑的条目带滑杆标记） |
-| 画布 `src/Canvas.tsx` | 自适应 | 点阵背景 + 无限平移/缩放的 surface；组件帧 = 标签（名 + mono id）+ 活示例 + 选中蓝框 + **四角手柄** |
-| 右栏 `src/Inspector.tsx` | 280 | 无选中：页面信息；单选：组件名 / 实测尺寸 / 属性编辑器 / 帧宽档；多选：计数与清单 |
+| 标题栏 `src/TitleBar.tsx` | 40 | 三标签（组件 / 页面 / 架构，无关闭钮、居中）+ `windowDrag` 拖窗区，别无他物 |
+| 左栏 `src/LayersPanel.tsx` | 240 | 一棵可折叠的完整组件树（无「页面」下拉）：分类组头（可折叠，当前画布分组默认展开、高亮）→ **组件行，到这一级为止**；**搜索对全部分类生效**（搜索结果强制展开 + 「全库匹配 N 项」）；点组件 = 一步进单组件页；**悬浮组件行**弹变体浮层（无可派生形态的行不弹） |
+| 变体浮层 `src/VariantFlyout.tsx` | 浮动 | 悬浮组件行时从行右侧弹出（盖在画布上）：按 playground 控件分组列出全部形态，当前档带 ✓；点一条 = 设成那档 + 进单组件页定位。信号与收起计时在 `App`（指针跨面板→浮层走 90ms 延迟防闪没） |
+| 画布 `src/Canvas.tsx` | 自适应 | 点阵背景 + 无限平移/缩放的 surface；组件帧 = 标签（名 + mono id）+ 活示例 + 选中蓝框；底部浮着工具条 |
+| 底部工具条 `src/CanvasToolbar.tsx` | 浮动胶囊 | **选中 / 抓手**两档工具、卡片三端档（移动端 / 平板 / 电脑，带设备图标，只有卡片页显示）、缩放 −/百分比/+/适配；聚焦组件时左端给「返回画布」 |
+| 右栏 `src/Inspector.tsx` | 280 | 无选中：页面信息；单选只给**组件名** + 四分区全用**现成套件组件**——**主题颜色**（kit `Tabs` 浅色·深色）/ **背景**（帧实例底色，kit `ColorSwatch` 五色板：白 / 浅灰 / 深 / 强调蓝 / 紫，+ 恢复默认）/ **布局**（帧行内水平对齐，左中右三枚图标钮，真生效）/ **复制**（组件名与 id）；多选：计数与清单。属性编辑 / 大小 / 圆角 / 内边距 / 信息介绍（描述·分类·形态数 Chip·id）已按人工指示撤除（2026-11-18） |
+
+**单组件页（聚焦）**：从图层进——点**组件本体**看全部（活实例 + 全部形态），
+或在变体浮层点一条形态先设档再进；底部工具条的「返回画布」或 esc 退出，进出都自动适配。
 
 画布工具（Figma 的 V / H 两档，暂未接字母快捷键——避免和输入框打字冲突）：
 
@@ -37,24 +50,26 @@
 - **抓手**：整块覆盖层接管拖拽做平移（帧不响应点击），光标 `grab` / 拖动中 `grabbing`。
 
 通用：滚轮平移、ctrl / ⌘+滚轮以光标为锚缩放（0.25–3）；打开与「适配」按整页内容
-自动缩放（fit 允许比滚轮下限更小，长页也能整页塞进来）。图层 / ⌘K 选中组件会连页面
+自动缩放（fit 允许比滚轮下限更小，长页也能整页塞进来）。图层选中组件会连页面
 一起切、并让画布居中该帧（`ViewRef.measure()` 返回未应用 transform 的 surface 坐标，
-正好反算 viewport）。多选来自框选；检查器只对单选给属性编辑器。
+正好反算 viewport）。多选来自框选；检查器只作信息展示，可调的只有布局对齐。
 
-## 属性编辑（playground 注册表）
+## 形态与属性（playground 注册表）
 
 登记处在 [`src/playground.tsx`](src/playground.tsx)：每个可编辑组件登记
 **默认值 + ControlDef 清单 + 渲染函数**，渲染函数直接挂 kit 组件、在 JSX 表达式里读
-属性信号（模块级单例 store，翻页 / 重排不丢已改的值）。检查器按 ControlDef 类型分发
-编辑器：text→Input、number→NumberField、boolean→Switch、select→分段钮 / Select、
-color→ColorSwatch；改动写信号、帧内实时重渲染。
+属性信号（模块级单例 store，翻页 / 重排不丢已改的值）。属性**编辑器**已按人工指示
+撤出检查器（2026-11-18）——改属性的入口只剩左栏悬浮的**变体浮层**：
+`variantGroups(id)` 按控件分组派生形态预设（select 选项 / 开关两态，带当前档判定
+`is`），点一条写 store、画布帧实时重渲染（原平铺口径 `variantPresets` 随检查器的
+「形态数」Chip 一并退役）。
 
 - v1 已接 ~30 个：按钮（变体 / 尺寸 / 文案 / 禁用）、表单（Input / SearchField /
   NumberField / Checkbox / RadioGroup / Select / Switch）、控件（Slider）、
   数据展示（Badge / Chip / Avatar / Kbd）、反馈（Alert / Track / ProgressCircle /
   Spinner）、导航（Tabs）、颜色（ColorSwatch）、卡片（todo / countdown / habit / fx /
   expense / budget 的标量属性与设计档 1–3）。
-- **没登记的组件帧照常渲染** `src/demos.tsx` 的活示例（全交互，只是暂无专属属性）。
+- **没登记的组件帧照常渲染** `src/demos.tsx` 的活示例（全交互，没有形态可派生）。
 - 加一条 = 一个 `registerPlayground` 调用；访问器 prop 的组件把信号访问器直接传下去，
   组件体一次性读掉的快照 prop（尺寸 / 档位）用 `Live` 壳（依赖变 → 键变 → 子树重挂）。
 
@@ -69,62 +84,64 @@ nsh build gallery      # = cd apps/gallery && nsh build        产出 bundle
 nsh test gallery       # = cd apps/gallery && nsh test         无头测试（文字与层级，不做视觉验证）
 ```
 
-`nsh test` 跑同目录的 `App.test.tsx`（13 项：工作台三栏首屏、图层点选 → 检查器属性区、检查器改文案 → 帧内实时更新、数字步进 → 滑杆读数同步、页面切换清空选中、卡片页规格档与帧宽提示、缩放控件、⌘K 跳转、图层筛选、帧内活按钮交互与属性联动、**页面标签**文档视图、**架构标签**总览与子系统详情、**工具切换**选中/抓手）。
+`nsh test` 跑同目录的 `App.test.tsx`（11 项：工作台三栏首屏、图层点本体 → 单组件页、检查器分区（属性·大小·外观已撤）、跨组直达、卡片页三端档、缩放控件、图层筛选、工具切换、帧内活按钮交互、**页面标签**软件页面总览、**架构标签**总览与子系统详情；变体浮层靠 hover 打开，headless 模拟不了，不在此覆盖）。
 
 当前注册 `PallySFSymbol` 的是 **iOS 壳**（`apps/mobile/Pally/PallyGlassComponents.swift`，
 经 `PallyComponents.register`）；桌面壳（`apps/desktop/src/main.rs`）只注册数据桥
 `PallyBridge`，所以 macOS 画廊里所有图标都走 lucide。
 
-## 卡片规格
+## 卡片三端档
 
-卡片帧宽随规格档（`src/card-size.tsx`，2026-11-17 人工指示；4×4 已按同批指示去掉）：
+卡片帧宽随三端档（`src/card-size.tsx`，2026-11-18 人工指示，替代原小 2×2 / 中 4×2）：
 
-| 档位 | 网格 | 说明 |
+| 档位 | 帧宽 | 卡片形态 |
 | --- | --- | --- |
-| 小 | 2×2 | 最常见，适合显示单一信息 |
-| 中 | 4×2 | 横向长方形，适合显示更多内容 |
+| 移动端 | 402 | 整宽紧凑（手机屏宽口径） |
+| 平板 | 567 | 半宽紧凑 |
+| 电脑 | 760 | 整宽宽形态（桌面 4 列口径 181×4 + 3×12） |
 
 应用面：六个「卡片 · …」分组里的全部条目，加上同样是消息卡的富卡（Stock / Event /
 Calendar / Mail / Parcel / Cart 等）；Mermaid 图表除外——它是按源码画的图，不是内容卡。
-默认中档。档位是模块级信号（只在 `CARD_SIZE_SPEC` 一处定义），翻页回来保持上次选的
-那一档；工具栏只在含卡片帧的页面显示档位切换。规格只约束**帧宽**（格子宽 181 的口径
-换算：小 = 2 格 + 1 缝、中 = 4 格 + 3 缝），高度与内部排布由**卡片自己**按 `size` 重排。
-卡片帧的检查器不给帧宽档（宽度由规格档控制，只给提示）；其余帧可在检查器选宽档
-（窄 280 / 标准 420 / 宽 680，宽件默认 680，移动形态 `m-*` 帧 402）。
+默认电脑档。档位是模块级信号（只在 `DEVICE_SIZE_SPEC` 一处定义），翻页回来保持上次选的
+那一档；工具栏只在含卡片帧的页面显示三端切换（带设备图标）。档位只约束**帧宽**并给
+卡片映射 `size`（`galleryCardSize`），高度与内部排布由**卡片自己**按 `size` + 测得宽度重排。
+检查器不再有帧宽档与规格提示；其余帧宽走固定规则（宽件 680，其余 420，移动形态 `m-*` 帧 402）。
 
 ## 交互
 
 | 交互 | 在哪 | 行为 |
 | --- | --- | --- |
-| 工具切换 | `Toolbar.tsx` + `Canvas.tsx` | 选中 / 抓手两档；选中档空白拖拽=框选、点空=清选，抓手档覆盖层拖拽=平移 |
+| 工具切换 | `CanvasToolbar.tsx` + `Canvas.tsx` | 选中 / 抓手两档；选中档空白拖拽=框选、点空=清选，抓手档覆盖层拖拽=平移 |
+| 单组件页 | `LayersPanel.tsx` + `Canvas.tsx` | 图层点组件进、底部「返回画布」或 esc 出；进出自动适配 |
 | 切标签 | `TitleBar.tsx` | 组件 / 页面 / 架构三个无关闭钮标签，点击切换；标题栏背景拖动窗口 |
-| 切页 | `App.tsx` | 左栏页面列表、⌘K 都走同一个入口；换页清空选中（Figma 惯例） |
-| ⌘K 搜索 | `overlays.tsx` | `Dialog` 模态层，输入过滤（整份清单），↑↓ 选择、↵ 打开（= 切页 + 选中 + 画布居中）、esc 关闭 |
-| 图层选中 | `LayersPanel.tsx` | 点行 = 选中 + 画布居中该帧；与画布点选双向同步高亮 |
+| 跨组直达 | `LayersPanel.tsx` | 搜索全库 → 点组件一步进单组件页；返回画布时分组已自动切换 |
+| 变体浮层 | `LayersPanel.tsx` + `VariantFlyout.tsx` | 悬浮组件行从行右侧弹出，按控件分组列形态（当前档带 ✓）；点一条 = 设档 + 单组件页定位；指针离开面板/浮层即收（90ms 延迟防跨界闪没） |
+| 三端档 | `CanvasToolbar.tsx` + `card-size.tsx` | 卡片页底部切移动端 / 平板 / 电脑，卡片帧宽与形态跟着换；翻页保留 |
 | 图标总表 | `src/demos-icons.tsx`（「图标」页帧） | 铺开全部 1908 个字形，点一格 `Clipboard.writeText` 复制图标名；`<List>` 原生虚拟化 |
-| 属性编辑 | `src/playground.tsx` + `Inspector.tsx` | 见上文「属性编辑」节；检查器与帧内控件写同一份信号，双向即时 |
 | 组件示例 | `src/demos.tsx` + `shared/components/src/kit/kit-*.tsx` | 未接属性的帧渲染**活示例**（真渲染、可交互），不套背景卡 |
 | 浮层 | `shared/components/src/kit/kit.tsx` | 全部自绘浮层（下拉 / 菜单 / 气泡 / 日历 / 取色）由 `KitPopover`（层 1 `Overlay`）承载，渲染在根 surface 顶层 |
 
 ## 结构
 
 ```
-App.tsx                   # 装配：标题栏三标签 + 工作台 / 文档页 / 架构 + 快捷键（⌘K / ↑↓ / ↵ / esc）
+App.tsx                   # 装配：标题栏三标签 + 工作台 / 页面 / 架构 + 变体浮层信号（90ms 防闪没收起）
 src/TitleBar.tsx          # 自绘标题栏：三标签（无关闭钮）+ windowDrag 拖窗区
-src/Toolbar.tsx           # 组件标签顶栏：选中/抓手工具、页面切换 / ⌘K / 卡片规格档 / 缩放
-src/Architecture.tsx      # 架构标签：Mermaid 总览（ARCH_MERMAID）+ 子系统详情（ARCH_GROUPS）
-src/LayersPanel.tsx       # 左栏：页面列表 + 图层清单（搜索过滤）
+src/CanvasToolbar.tsx     # 画布底部浮动工具条：选中/抓手、卡片三端档、缩放、聚焦返回
+src/canvas-base.ts        # 画布叶子模块：Viewport / zoomAt / zoomPercent / CanvasTool（避免成环）
+src/canvas-constants.ts   # 画布常量：选中蓝 / 缩放上下限 / 面板宽（App 转发出口）
+src/Architecture.tsx      # 架构标签：同款三栏壳——左栏子系统清单 + Mermaid 总览 + 右栏详情
+src/screens.tsx           # 页面标签：真页面活预览的三栏壳（真页面待引擎资源边界，不放假版式）
+src/LayersPanel.tsx       # 左栏：可折叠组件树（搜索全库；悬浮行触发变体浮层）
+src/VariantFlyout.tsx     # 变体浮层：按控件分组列形态（当前档 ✓），点选设档 + 定位
 src/Canvas.tsx            # 画布：viewport 平移缩放 / 点阵背景 / 组件帧 / 选中 / fit（含 frameWidth 规则）
-src/Inspector.tsx         # 右栏：属性编辑器（按 ControlDef 分发）+ 帧宽档 + 页面信息
-src/playground.tsx        # 属性编辑注册表（默认值 + ControlDef + 渲染函数；Live 重建壳）
+src/Inspector.tsx         # 右栏：组件名 / 主题颜色 / 背景五色板 / 布局对齐三钮 / 复制（其余全撤）
+src/playground.tsx        # 属性注册表（默认值 + ControlDef + 渲染函数；variantGroups 形态派生）
 src/ui.tsx                # 按钮 / 卡片 / kbd / 分隔线 / 徽章
 src/nav.ts                # 套件合并清单（分类 = 画布页面；双形态条目带 mobile 指针）
 src/pages.ts              # 组件一句话描述（检查器 / 页面信息用）
 src/demos.tsx             # 活示例注册表（未接属性的帧从这里出；套件页从 shared/components/src/kit/ 导入 *Demo）
-src/card-size.tsx         # 卡片两档规格信号（2×2 / 4×2）+ 帧宽换算 + isCardPage 口径
+src/card-size.tsx         # 卡片三端档信号（移动端/平板/电脑）+ 帧宽换算 + isCardPage 口径
 src/demos-icons.tsx       # Icons 帧内容：全量字形总表（点一格复制图标名）
-src/PagePanel.tsx         # 页面标签：每组件一页的文档视图（面包屑 / 复制 / 活示例 / 链接卡）
-src/overlays.tsx          # ⌘K 面板
 src/ActionNode.tsx        # 折进角里的四个操作 + 活示例
 src/Carousel.tsx          # 转盘卡片环 / 拖转与惯性
 src/ContextMeter.tsx      # 上下文点阵 / 涟漪折叠
@@ -138,7 +155,7 @@ src/OneTimeCode.tsx       # 验证码融成胶囊 / 错码排空
 src/StepPlayer.tsx        # 圆点步进长条
 src/Sticker.tsx           # 模切贴纸：选一颗飞到气泡角、撕下
 src/Markdown.tsx          # `TextView markdown` 的元素总表
-App.test.tsx              # 无头测试（13 项）
+App.test.tsx              # 无头测试（11 项）
 tsconfig.json             # extends .nsh/tsconfig.json（生成物）
 nsh.json                  # app 元数据（id dev.pally.gallery；clipboard / openUrl / network.hosts 供演示帧）
 ```

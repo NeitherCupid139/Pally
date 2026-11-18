@@ -90,6 +90,44 @@ export function playgroundOf(id: string): Playground | undefined {
 	return PLAYGROUNDS[id];
 }
 
+/** 变体浮层的形态预设：从控件派生——select 的每个选项、boolean 的开/关，
+ *  都是该组件的一种具体形态。点预设 = 把属性设成那档；`is` 标出当前正显示的
+ *  那一档（浮层里的选中态）。 */
+export interface VariantPreset {
+	label: string;
+	apply: (s: DemoStore) => void;
+	is?: (s: DemoStore) => boolean;
+}
+
+/** 变体浮层的分组口径：按控件分组（「变体」「尺寸」「禁用」各一组）。 */
+export interface VariantGroup {
+	label: string;
+	items: VariantPreset[];
+}
+
+export function variantGroups(id: string): VariantGroup[] {
+	const playground = PLAYGROUNDS[id];
+	if (!playground) return [];
+	const out: VariantGroup[] = [];
+	for (const control of playground.controls) {
+		const items: VariantPreset[] = [];
+		if (control.type === "select") {
+			for (const option of control.options) {
+				items.push({
+					label: option.label,
+					apply: (s) => s[control.key].set(option.value),
+					is: (s) => String(s[control.key]()) === option.value,
+				});
+			}
+		} else if (control.type === "boolean") {
+			items.push({ label: `开·${control.label}`, apply: (s) => s[control.key].set(true), is: (s) => s[control.key]() === true });
+			items.push({ label: `关·${control.label}`, apply: (s) => s[control.key].set(false), is: (s) => s[control.key]() === false });
+		}
+		if (items.length > 0) out.push({ label: control.label, items });
+	}
+	return out;
+}
+
 // ---------------------------------------------------------------------------
 // 快照 prop 的重建壳
 // ---------------------------------------------------------------------------

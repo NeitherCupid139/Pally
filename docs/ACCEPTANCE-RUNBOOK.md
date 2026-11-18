@@ -117,7 +117,7 @@ apps/mobile/scripts/drill-signing.sh
 | 外链 | 首页邮件 / 日历 / 提醒事项卡片点击 → 系统 App 打开；`file:` / `javascript:` 不打开（宿主日志拒绝） |
 | 更新接线 | 已取消（改走平台官方渠道，ADR-0028 已下线）；`fetch-sparkle.sh` 与 `updater.rs` 待清理移除 |
 | 地图卡（原生 `PallyMap`） | 让助理出一张地图卡 → 出现**真 WKWebView** 地图：有 Leaflet 的缩放控件 / 滚轮缩放与惯性；旧 TSX 兜底只有拖动、没有缩放。前置：启动日志有 `能力探针已报名单 2 个：PallyMap, PallyDiagram` |
-| 图表卡（原生 `PallyDiagram`） | 「用 Mermaid 画个登录流程图」→ 结果卡渲染出 SVG 图；故意写坏语法 → 卡上显示 Pele 的报错文案。兜底态渲染的是代码块，不是 SVG |
+| 图表卡（原生 `Canvas` + 宿主 `PallyDiagram`） | 「用 Mermaid 画个登录流程图」→ 结果卡由 `kit-mermaid` + Canvas 画出流程（桌面 / dev host 同一套）；gantt / classDiagram 这类未覆盖图型在桌面由 `PallyDiagram` 渲染 SVG 图。故意写坏语法 → 显示源码，不是空白 |
 | Craft 应用（菜单 `Craft`，P1.31 / ADR-0037） | 见 §1.1 |
 
 **判过**：上表全部符合；**判不过**：任一处与期望不符（截图 + 复现步骤记录到 issue）。

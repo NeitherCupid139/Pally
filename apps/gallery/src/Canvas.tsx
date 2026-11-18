@@ -4,7 +4,7 @@
 //   点阵背景 `<Canvas>`（固定视口、读 viewport 信号重绘）
 //   → 空白底板（选中档：拖出**框选**虚线框，松手选中相交帧、原地点空清空选中）
 //   → surface（transform = 平移 + 缩放，`box-none` 让帧间空隙落到底板）
-//      └ 组件帧（标签 + 活示例；选中 = 蓝框 + 四角手柄；卡片帧宽随规格档）
+//      └ 组件帧（标签 + 活示例；选中 = 蓝框；卡片帧宽随三端档）
 //   → 框选矩形（视口坐标，pointerEvents none）
 //   → 抓手覆盖层（抓手档才挂载：整块抓取拖拽平移，帧不响应点击）
 //
@@ -14,49 +14,25 @@
 
 import { Canvas, PanResponder, Text, View, computed, effect, signal, type CanvasRenderingContext2D, type Signal, type ViewRef } from "nsh";
 import { color, space, text } from "../../../shared/components/src/kit/tokens";
-import { CATEGORY_NAV, type NavGroup, type NavItem } from "./nav";
+import { CATEGORY_NAV, navItemOf, type NavGroup, type NavItem } from "./nav";
 import { DEMOS } from "./demos";
 import { demoStore, playgroundOf } from "./playground";
-import { cardSlotWidth, galleryCardSize, isCardPage } from "./card-size";
+import { cardSlotWidth, galleryDeviceSize, isCardPage } from "./card-size";
+import { CanvasToolbar } from "./CanvasToolbar";
+import { zoomAt, type CanvasTool, type Viewport } from "./canvas-base";
+import { SELECTION, MIN_SCALE, MAX_SCALE } from "./canvas-constants";
 
-/** Figma 的选中蓝（画廊工作台自己的语义色，不进 kit 令牌）。 */
-export const SELECTION = "#0d99ff";
-
-/** 画布工具：选中（点选 / 框选）与抓手（拖拽平移）。 */
-export type CanvasTool = "select" | "hand";
-
-// ---------------------------------------------------------------------------
-// 视口
-// ---------------------------------------------------------------------------
-
-export interface Viewport {
-	x: number;
-	y: number;
-	scale: number;
-}
-
-export const MIN_SCALE = 0.25;
-export const MAX_SCALE = 3;
+// 共享件住在叶子模块（canvas-base / canvas-constants），这里转发旧入口，
+// App / 测试从 Canvas 拿的习惯不变。
+export { zoomAt, zoomPercent } from "./canvas-base";
+export { SELECTION, MIN_SCALE, MAX_SCALE } from "./canvas-constants";
+export type { CanvasTool, Viewport } from "./canvas-base";
 
 const clampScale = (scale: number) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale));
-
-/** 以 (cx, cy) 为锚缩放到 next：锚点在缩放前后落在屏幕同一位置。 */
-export function zoomAt(v: Viewport, cx: number, cy: number, next: number): Viewport {
-	const scale = clampScale(next);
-	const k = scale / v.scale;
-	return { x: cx - (cx - v.x) * k, y: cy - (cy - v.y) * k, scale };
-}
 
 // ---------------------------------------------------------------------------
 // 帧宽规则
 // ---------------------------------------------------------------------------
-
-/** 帧宽档（检查器「帧宽」段的三个档）。 */
-export const FRAME_WIDTH_PRESETS = [
-	{ value: "280", label: "窄" },
-	{ value: "420", label: "标准" },
-	{ value: "680", label: "宽" },
-] as const;
 
 /** 宽件默认走 680（表格 / 日历 / 图表 / 全文排版这类横向内容）。 */
 const WIDE_IDS: ReadonlySet<string> = new Set([
@@ -69,17 +45,12 @@ const WIDE_IDS: ReadonlySet<string> = new Set([
 
 const MOBILE_WIDTH = 402;
 
-/** 帧的默认宽：卡片帧随规格档（小 2×2 / 中 4×2），移动形态固定手机宽，
- *  宽件 680，其余 420。用户在检查器改过的（widths 里有）优先。 */
-export function frameWidth(props: {
-	id: string;
-	widths: () => Record<string, number>;
-}): number {
-	const custom = props.widths()[props.id];
-	if (custom !== undefined) return custom;
-	if (isCardPage(props.id)) return cardSlotWidth(galleryCardSize());
-	if (props.id.startsWith("m-")) return MOBILE_WIDTH;
-	if (WIDE_IDS.has(props.id)) return 680;
+/** 帧的默认宽：卡片帧随三端档（移动端 / 平板 / 电脑），移动形态固定手机宽，
+ *  宽件 680，其余 420。 */
+export function frameWidth(id: string): number {
+	if (isCardPage(id)) return cardSlotWidth(galleryDeviceSize());
+	if (id.startsWith("m-")) return MOBILE_WIDTH;
+	if (WIDE_IDS.has(id)) return 680;
 	return 420;
 }
 
@@ -102,13 +73,20 @@ export interface CanvasProps {
 	onSelect: (ids: string[]) => void;
 	/** 当前工具：select = 点选 / 框选，hand = 抓手平移。 */
 	tool: () => CanvasTool;
-	/** 视口（App 持有，工具栏的缩放钮同写它）。 */
+	onTool: (tool: CanvasTool) => void;
+	/** 聚焦的组件 id（"" = 正常铺开画布）；聚焦时只渲染这一个组件的
+	 *  「活实例 + 全部形态」单页。 */
+	focused: () => string;
+	onCloseFocus: () => void;
+	/** 帧在画布行内的水平对齐（检查器「布局」三钮写它；垂直恒顶对齐）。 */
+	rowJustify: () => string;
+	/** 视口（App 持有，底部工具条的缩放钮同写它）。 */
 	viewport: Signal<Viewport>;
-	/** 每帧实测尺寸（检查器显示 w×h、框选 / 居中 / 适配用）。 */
+	/** 每帧实测尺寸（框选 / 居中 / 适配用）。 */
 	sizes: Signal<Record<string, { origin: { x: number; y: number }; size: { width: number; height: number } }>>;
-	/** 用户改过的帧宽（id → px），没记的走默认规则。 */
-	widths: Signal<Record<string, number>>;
-	/** 定位请求：图层 / ⌘K 选中组件时让它带 token 自增，画布居中该帧。 */
+	/** 帧实例底色覆盖（检查器「背景」写：只有 bg 一个键）。 */
+	frameStyles: Signal<Record<string, { bg?: string }>>;
+	/** 定位请求：图层选中组件时让它带 token 自增，画布居中该帧。 */
 	focus: Signal<{ id: string; token: number } | null>;
 	/** 画布给宿主的动作（适配页面等）。 */
 	api: { fit?: () => void };
@@ -140,11 +118,21 @@ export function CanvasStage(props: CanvasProps) {
 	const handStart = { x: 0, y: 0 };
 	const focusToken = { last: 0 };
 
-	// 帧宽（含用户改档）与 surface 行宽（按页面最宽帧自适应列数）。
+	/** 当前页条目：聚焦时只有那一个组件。（要放最前——下面的 computed 创建即求值） */
+	const items = () => {
+		const focusId = props.focused();
+		if (focusId) {
+			const item = navItemOf(focusId);
+			return item ? [item] : [];
+		}
+		return flattenItems(props.page());
+	};
+
+	// 帧宽与 surface 行宽（按页面最宽帧自适应列数）。
 	const widths = () => {
 		const map: Record<string, number> = {};
-		for (const item of flattenItems(props.page())) {
-			map[item.id] = frameWidth({ id: item.id, widths: () => props.widths() });
+		for (const item of items()) {
+			map[item.id] = frameWidth(item.id);
 		}
 		return map;
 	};
@@ -158,6 +146,14 @@ export function CanvasStage(props: CanvasProps) {
 		const widest = Math.max(280, ...list);
 		return columns() * widest + (columns() - 1) * FRAME_GAP;
 	});
+
+	const hasCards = () => items().some((item) => isCardPage(item.id));
+
+	/** 缩放意图：以画布中心为锚（底部工具条调它）。 */
+	const zoomBy = (factor: number) => {
+		const c = canvasSize();
+		props.viewport.set(zoomAt(props.viewport(), c.width / 2, c.height / 2, props.viewport().scale * factor));
+	};
 
 	// ---- 行为 ----
 	const select = (ids: string[]) => props.onSelect(ids);
@@ -210,6 +206,16 @@ export function CanvasStage(props: CanvasProps) {
 		if (!autoFitted && size.width > 0) {
 			autoFitted = true;
 			fit();
+		}
+	});
+
+	// 进出聚焦 → 重新适配（聚焦页只有单个组件的大幅面）。
+	let lastFocused = "";
+	effect(() => {
+		const focusId = props.focused();
+		if (focusId !== lastFocused) {
+			lastFocused = focusId;
+			setTimeout(fit, 60);
 		}
 	});
 
@@ -309,20 +315,31 @@ export function CanvasStage(props: CanvasProps) {
 	};
 
 	// ---- 帧 ----
-	const HANDLE_OFFSET = -3;
-	const handles = [
-		{ top: HANDLE_OFFSET, left: HANDLE_OFFSET },
-		{ top: HANDLE_OFFSET, right: HANDLE_OFFSET },
-		{ bottom: HANDLE_OFFSET, left: HANDLE_OFFSET },
-		{ bottom: HANDLE_OFFSET, right: HANDLE_OFFSET },
-	];
-
 	const Frame = (item: NavItem) => {
 		const id = item.id;
-		const w = () => widths()[id] ?? 420;
-		const isSelected = () => props.selected().includes(id);
-		const playground = playgroundOf(id);
+		const focused = () => props.focused() === id;
+		const w = () => (focused() ? 680 : widths()[id] ?? 420);
+	const isSelected = () => props.selected().includes(id);
+	const override = () => props.frameStyles()[id];
+	const playground = playgroundOf(id);
 		const content = () => {
+			// 聚焦页：活实例（可调属性）在上，全部形态（各变体展示）在下
+			if (props.focused()) {
+				const demo = DEMOS[id];
+				return (
+					<View style={{ gap: space.x4 }}>
+						<If when={!!playground}>{playground ? playground.render(demoStore(id, playground.defaults)) : null}</If>
+						<If when={!!demo}>
+							<View style={{ gap: space.x2 }}>
+								<Text style={{ fontSize: text.sm.size, fontWeight: "600", color: color.mutedForeground }}>
+									全部形态
+								</Text>
+								{demo ? demo() : null}
+							</View>
+						</If>
+					</View>
+				);
+			}
 			if (playground) return playground.render(demoStore(id, playground.defaults));
 			const demo = DEMOS[id];
 			return demo ? demo() : (
@@ -367,35 +384,17 @@ export function CanvasStage(props: CanvasProps) {
 						borderWidth: 1,
 						borderColor: isSelected() ? SELECTION : color.border,
 						borderRadius: 12,
-						backgroundColor: color.popover,
+						backgroundColor: override()?.bg ?? color.popover,
 						padding: space.x4,
 					}}
 					hoverStyle={{ borderColor: isSelected() ? SELECTION : "rgba(13,153,255,0.4)" }}
 				>
 					{content()}
-					{/* Figma 式四角手柄（视觉标示，帧宽走检查器的帧宽档） */}
-					<If when={isSelected()}>
-						{handles.map((pos) => (
-							<View
-								style={{
-									position: "absolute",
-									width: 7,
-									height: 7,
-									borderRadius: 2,
-									backgroundColor: "#ffffff",
-									borderWidth: 1,
-									borderColor: SELECTION,
-									...pos,
-								}}
-							/>
-						))}
-					</If>
 				</View>
 			</View>
 		);
 	};
 
-	const items = () => flattenItems(props.page());
 	const marqueeRect = () => marquee();
 
 	return (
@@ -444,14 +443,26 @@ export function CanvasStage(props: CanvasProps) {
 						pointerEvents: "box-none",
 					}}
 				>
-					<View style={{ height: SURFACE_TITLE_HEIGHT, pointerEvents: "box-none" }}>
-						<Text style={{ fontSize: text.lg.size, fontWeight: "700", color: color.foreground }}>
-							{`${props.page().title} · ${items().length}`}
-						</Text>
-					</View>
-					<View
-						style={{ flexDirection: "row", flexWrap: "wrap", gap: FRAME_GAP, alignItems: "flex-start", pointerEvents: "box-none" }}
-					>
+				<View style={{ height: SURFACE_TITLE_HEIGHT, pointerEvents: "box-none" }}>
+					<Text style={{ fontSize: text.lg.size, fontWeight: "700", color: color.foreground }}>
+						<If
+							when={props.focused() !== ""}
+							else={`${props.page().title} · ${items().length}`}
+						>
+							{`${navItemOf(props.focused())?.label ?? props.focused()} · 单组件页`}
+						</If>
+					</Text>
+				</View>
+						<View
+							style={{
+								flexDirection: "row",
+								flexWrap: "wrap",
+								gap: FRAME_GAP,
+								alignItems: "flex-start",
+								justifyContent: props.rowJustify() as "flex-start" | "center" | "flex-end",
+								pointerEvents: "box-none",
+							}}
+						>
 						{items().map((item) => (
 							Frame(item)
 						))}
@@ -482,13 +493,20 @@ export function CanvasStage(props: CanvasProps) {
 					{...handPan.panHandlers}
 				/>
 			</If>
+			{/* 底部浮动工具条（渲染在抓手覆盖层之后，抓手档下仍可点） */}
+			<CanvasToolbar
+				tool={props.tool}
+				onTool={props.onTool}
+				viewport={props.viewport}
+				onZoom={zoomBy}
+				onFit={fit}
+				hasCards={hasCards}
+				focused={props.focused}
+				focusedLabel={() => navItemOf(props.focused())?.label ?? props.focused()}
+				onCloseFocus={() => props.onCloseFocus()}
+			/>
 		</View>
 	);
-}
-
-/** 供工具栏/测试读当前缩放百分比。 */
-export function zoomPercent(v: Viewport): number {
-	return Math.round(v.scale * 100);
 }
 
 /** 页面标题（工具栏 / 面板共用）。 */

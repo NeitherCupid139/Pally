@@ -10,7 +10,6 @@ import { Button } from "nsh/base";
 import { color, space, text } from "../../../shared/components/src/kit/tokens";
 import { Icons, type IconsName } from "../../../shared/components/src/Icons";
 import { CARD_DEMOS } from "./CardDemos";
-import { CardSizeStage } from "./card-size";
 import { BUTTON_VARIANTS, DemoBlock, StyledButton, T } from "../../../shared/components/src/kit/kit";
 import { QrArrivalDemo } from "../../../shared/components/src/kit/kit-qr-arrival";
 import {
@@ -840,51 +839,4 @@ export const DEMOS: Record<string, () => JSX.Element> = {
 	...CARD_DEMOS,
 };
 
-/** 示例含多种变体（≥2 个 DemoBlock）的 id；其余页面示例单一。与上面 DEMOS 表的
- *  各 demo 函数保持同步（新增多档位示例时记得加进来）。 */
-const MULTI_VARIANT_DEMOS: ReadonlySet<string> = new Set([
-	// ---- Kit（桌面）多档位示例 ----
-	"kit-accordion", "kit-alert", "kit-alert-dialog", "kit-autocomplete", "kit-avatar",
-	"kit-avatar-group", "kit-badge", "kit-breadcrumbs", "kit-button", "kit-button-group",
-	"kit-calendar", "kit-card", "kit-checkbox", "kit-checkbox-group", "kit-chip",
-	"kit-close-button", "kit-color-picker", "kit-color-slider", "kit-color-swatch",
-	"kit-combo-box", "kit-date-field", "kit-date-picker", "kit-date-range-picker",
-	"kit-description", "kit-disclosure", "kit-drawer", "kit-dropdown", "kit-error-message",
-	"kit-focus", "kit-input-group", "kit-kbd", "kit-label", "kit-link", "kit-list-box",
-	"kit-meter", "kit-number-field", "kit-pagination", "kit-progress-bar",
-	"kit-progress-circle", "kit-radio-group", "kit-scroll-shadow", "kit-search-field",
-	"kit-select", "kit-separator", "kit-skeleton", "kit-slider", "kit-spinner",
-	"kit-surface", "kit-table", "kit-tabs", "kit-tag-group", "kit-text-area",
-	"kit-text-field", "kit-thinking", "kit-time-field", "kit-toast", "kit-toggle-button",
-	"kit-toggle-button-group", "kit-toolbar", "kit-tooltip",
-	// ---- Kit Mobile 多档位示例 ----
-	"m-accordion", "m-alert", "m-avatar", "m-bottom-sheet", "m-button", "m-card",
-	"m-checkbox", "m-chip", "m-close-button", "m-description", "m-input-group",
-	"m-label", "m-link-button", "m-radio-group", "m-scroll-shadow", "m-search-field",
-	"m-select", "m-separator", "m-skeleton", "m-slider", "m-spinner", "m-surface",
-	"m-tabs", "m-tag-group", "m-text", "m-text-area", "m-text-field", "m-toast",
-	// ---- 其它多档位示例 ----
-	"agent-screen", "icons", "mail-card", "markdown",
-]);
 
-/** 页名下的描述行只在多种变体的页面显示；单一示例页面描述与示例重复（2026-11-17 人工指示）。 */
-export function demoHasVariants(id: string): boolean {
-	return MULTI_VARIANT_DEMOS.has(id);
-}
-
-/** 「页面」标签的文档页示例区：id 没收录的不渲染。示例**直接渲染本体**、
- *  不套背景卡（2026-10-25 人工指示）。卡片页多一层卡槽（`card-size.tsx`）。 */
-export function DemoSection(props: { id: () => string }) {
-	return (
-		<If when={!!DEMOS[props.id()]}>
-			<View style={{ gap: space.x2, marginTop: space.x2 }}>
-				<Text
-					style={{ fontSize: text.sm.size, fontWeight: "600", color: color.foreground }}
-				>
-					示例
-				</Text>
-				<CardSizeStage id={props.id}>{DEMOS[props.id()]?.() ?? null}</CardSizeStage>
-			</View>
-		</If>
-	);
-}

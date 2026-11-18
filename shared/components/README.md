@@ -77,7 +77,7 @@ src/
                             #   ShadcnPieChart（画廊每种图一款）
     kit-charts-data.ts      # 图表基础数据集
     kit-map.tsx             # MapView
-    kit-diagram.tsx         # MermaidDiagram（```mermaid 卡片；宿主 Pele 渲染，无宿主时代码块兜底）
+    kit-diagram.tsx         # MermaidDiagram（```mermaid 卡片；常见图型 kit-mermaid + Canvas 原生绘制，未覆盖图型交给宿主 Pele，无宿主回源码）
     kit-lanyard.tsx         # LanyardBadge
     kit-gradient.tsx        # GradientBackground（粉彩虹光 / 柔光渐变 / 薄荷暖橙三档）
     grok-face-data.ts       # GrokBot 20 套保留眼廓几何（署名与许可见产品「设置 → 关于」）

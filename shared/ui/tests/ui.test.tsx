@@ -23,6 +23,7 @@ import {
   planWeatherReply,
 } from "../src/weather-directive"
 import { parseCardReply } from "../src/card-directive"
+import { layoutMermaid, parseMermaidSource } from "../../components/src/kit/kit-mermaid"
 import { cardToText, messageSearchText } from "../src/card-text"
 import { splitSettle } from "../../components/src/kit/kit-split"
 import { expenseTotal } from "../../components/src/kit/kit-expense"
@@ -739,6 +740,59 @@ test("mermaid 围栏解析：合法源码成卡片，非法回落正文", () => 
   // 混合围栏：合法 mermaid 与非法邻居同现 → 整段回落（宁要原文不要错卡）
   const mixed = "a\n```mermaid\nflowchart LR\n A --> B\n```\nb\n```map\n{bad}\n```"
   expect(parseCardReply(mixed)).toEqual({ text: mixed, cards: [] })
+})
+
+test("Mermaid 原生绘制：流程图 / 时序图 / 饼图解析成图元，未覆盖类型回源码", () => {
+  const measure = (value: string, size: number) => value.length * size * 0.6
+  const palette = {
+    fg: "#18181b",
+    muted: "#71717a",
+    border: "#dedee0",
+    surface: "#ffffff",
+    surfaceAlt: "#f6f6f7",
+    accent: "#3b9eff",
+    accentSoft: "rgba(59,158,255,0.18)",
+    onAccent: "#fcfcfc",
+    groupFill: "rgba(24,24,27,0.03)",
+    groupBorder: "#dedee0",
+    series: ["#e76e50", "#2a9d90"],
+  }
+
+  const flow = parseMermaidSource("flowchart LR\n  A[用户] -->|要图| B{要图吗}\n  B --> C[输出]")
+  expect(flow?.kind).toBe("flow")
+  if (flow?.kind === "flow") {
+    expect(flow.nodes.length).toBe(3)
+    expect(flow.edges.length).toBe(2)
+    expect(flow.edges[0].label).toBe("要图")
+    expect(flow.nodes[1].shape).toBe("diamond")
+    const layout = layoutMermaid(flow, measure, palette)
+    expect(layout.width > 0 && layout.height > 0).toBe(true)
+    expect(layout.prims.some((prim) => prim.k === "text" && prim.text === "用户")).toBe(true)
+    expect(layout.prims.some((prim) => prim.k === "arrow")).toBe(true)
+  }
+
+  // 子图、自环与虚线不炸；节点仍完整
+  const grouped = parseMermaidSource('flowchart TD\n  subgraph G["组"]\n    A --> A\n  end\n  A -.-> B')
+  expect(grouped?.kind).toBe("flow")
+  if (grouped?.kind === "flow") {
+    expect(grouped.groups[0].title).toBe("组")
+    expect(layoutMermaid(grouped, measure, palette).height > 0).toBe(true)
+  }
+
+  const sequence = parseMermaidSource("sequenceDiagram\n  participant A as 用户\n  A->>B: 你好\n  Note over A: 记一下")
+  expect(sequence?.kind).toBe("sequence")
+  if (sequence?.kind === "sequence") {
+    expect(sequence.actors[0].label).toBe("用户")
+    expect(layoutMermaid(sequence, measure, palette).prims.length > 0).toBe(true)
+  }
+
+  const pie = parseMermaidSource('pie title 占比\n  "甲" : 3\n  "乙" : 1')
+  expect(pie?.kind).toBe("pie")
+  if (pie?.kind === "pie") expect(layoutMermaid(pie, measure, palette).prims.some((prim) => prim.k === "slice")).toBe(true)
+
+  // gantt / classDiagram 等未覆盖类型：返回 null（渲染侧回落源码，不硬画）
+  expect(parseMermaidSource("gantt\n  title x")).toBe(null)
+  expect(parseMermaidSource("classDiagram\n  A --> B")).toBe(null)
 })
 
 const FX_VIEW = {
