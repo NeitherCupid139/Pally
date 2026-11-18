@@ -49,7 +49,7 @@ pub enum Error {
     #[error("serde: {0}")]
     Serde(#[from] serde_json::Error),
 
-    /// rpi 底座错误（由 `loop/` 隔离层转换后暴露）。
+    /// 运行时错误（由 `loop/` 隔离层转换后暴露）。
     #[error("agent: {0}")]
     Agent(String),
 

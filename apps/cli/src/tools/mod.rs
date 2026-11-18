@@ -2,7 +2,7 @@
 //!
 //! 铁律（`ARCHITECTURE.md` §3.2 / ADR-0006）：
 //! - **ToolExecutor 必须自研**：策略前置 + 幂等键 + 审计，一个都不能少。
-//! - 内建工具（read/write/edit/bash/grep/find/ls）由 `rpi-tools` 实现，
+//! - 内建工具（read/write/edit/bash/grep/find/ls）由 `tools::builtin` 实现，
 //!   但必须**穿过**本模块的管线才允许执行。
 //! - 执行环境受控：路径必须落在 `work_dir` 内（`ExecutionEnv` 的接缝在 `loop/`）。
 //!
@@ -26,11 +26,11 @@ use crate::runtime::task::{EventKind, Task};
 use crate::store::Store;
 use crate::util::now_ms;
 
+pub mod builtin;
 pub mod calendar;
 pub mod chat_control;
 pub mod craft;
 pub mod health;
-pub mod host_actions;
 pub mod location;
 pub mod mail;
 pub mod memory;
@@ -176,7 +176,7 @@ impl Registry {
     pub fn declared_risk_for_name(name: &str) -> Risk {
         match name {
             "read" | "ls" | "grep" | "find" | "mail_list" | "mail_read" | "echo" => Risk::R0,
-            // 可逆本地写也对齐 rpi-permission-gate 的逐次确认语义（R2，
+            // 可逆本地写也沿用逐次确认语义（R2，
             // 与 BASE_RULES fs.write / fs.edit 同级）；allow_all 下自动。
             "write" | "edit" => Risk::R2,
             "mood_check" | "heart_rate_check" | "sleep_check" => Risk::R1, // 本库健康样本只读：与 connector.read 同级
@@ -199,7 +199,7 @@ impl Registry {
             "reminder_add" | "calendar_add" => Risk::R2,
             "mail_send" => Risk::R2, // 对外通信：与 BASE_RULES `mail.send` 同级
             "bash" => Risk::R2,      // 任意命令：与 BASE_RULES `shell.exec` 同级
-            // rpi 生态扩展（cdylib）：外部网络与子 agent R2。
+            // 产品插件工具：外部网络与子 agent R2。
             "webfetch" | "delegate_task" => Risk::R2,
             _ => Risk::R1,
         }
@@ -842,7 +842,7 @@ impl Executor {
 
 /// 参数形状校验（G4）：参数不合工具 schema 就不交给 runner。
 ///
-/// Agent Loop 路径由 `rpi-agent` 在调用前按工具 schema 校验，但 `pally tool`
+/// Agent Loop 路径由运行时在调用前按工具 schema 校验，但 `pally tool`
 /// 直调与 `execute_approved` 不经过它——这两条都是对外入口，Executor 自己补一道。
 /// 只校验形状，不改写参数（哈希绑定不受影响）。
 ///
@@ -951,7 +951,7 @@ pub fn tool_action(tool: &str) -> String {
         // Craft（ADR-0037）：编译工作区里的 craft 应用，只写 work_dir 内的产物，R1。
         "craft_build" => "craft.build",
         "health_import" => "health.write",
-        // rpi 生态插件（cdylib 动态加载）：本地会话状态类；外部网络与子 agent 单独抬级。
+        // 产品插件工具：本地会话状态类；外部网络与子 agent 单独抬级。
         "todo" | "goal" | "plan_mode_start" | "plan_mode_complete" | "ask_user" => "agent.state",
         "webfetch" => "web.fetch",
         "delegate_task" => "agent.delegate",

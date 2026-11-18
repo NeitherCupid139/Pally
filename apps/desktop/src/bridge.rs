@@ -1806,12 +1806,9 @@ fn build_snapshot(ep: &ipc::Endpoint) -> Result<String, String> {
     // 不为每 2s 一次的全量快照拖整段回复文本）。
     let mut tasks = ipc::request(ep, "GET", "/v1/task/list?brief=1", None, false)?;
     let mut approvals = ipc::request(ep, "GET", "/v1/approval/list?id=%25", None, false)?;
-    // 插件 ask_user 的待答问题（GET /v1/ask/pending；拉取顺带从 CLI 排空
-    // 新请求并注解任务归属）。拉不动就空表，不拖垮整个快照。
-    let asks_data = match ipc::request(ep, "GET", "/v1/ask/pending", None, false) {
-        Ok(mut res) => res["data"]["asks"].take(),
-        Err(_) => serde_json::Value::Array(Vec::new()),
-    };
+    // 插件宿主已下线（ADR-0046），不再有 ask_user 待答问题：快照字段保留空表，
+    // 让旧版 UI 继续能解析同一份 schema。
+    let asks_data = serde_json::Value::Array(Vec::new());
     let task_inbox_data = match ipc::request(ep, "GET", "/v1/task/inbox", None, false) {
         Ok(mut res) => res["data"].take(),
         Err(_) => serde_json::Value::Null,
@@ -2231,10 +2228,6 @@ mod bridge_tests {
                 "title": "邮件发送结果待核对", "status": "waiting_user", "can_resume": true
             }] }),
             "/v1/approval/list" => json!([{ "id": "a1", "risk": "R2", "action": "shell.exec" }]),
-            "/v1/ask/pending" => json!({ "asks": [{
-                "request_id": "ask-1", "task_id": "t1",
-                "ui": { "kind": "selector", "id": "q1", "question": "选一个", "options": [{ "title": "甲" }] }
-            }] }),
             "/v1/connector/mail/list" => json!({ "messages": [{ "subject": "m1" }] }),
             "/v1/connector/reminders/list" => json!({ "reminders": [{ "title": "r1" }] }),
             "/v1/connector/calendar/list" => json!({ "events": [{ "title": "c1" }] }),

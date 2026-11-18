@@ -36,7 +36,7 @@ chrono = { version = "0.4", features = ["serde"] }
 futures = { version = "0.3" }
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
 rusqlite = { version = "0.31", features = ["bundled"] }
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream", "multipart"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream", "multipart", "blocking"] }
 hmac = "0.12"
 base64 = "0.22"
 # 第三方邮箱连接器：IMAP（OAuth 2.0 / 账号密码）+ TLS。
@@ -46,21 +46,11 @@ imap = { version = "2.4", default-features = false }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 rustls-native-certs = "0.8"
 rustls-pki-types = "1"
-# 工具参数 JSON Schema 校验（G4）；与 rpi-ai 同版本，依赖树零新增
+# 工具参数 JSON Schema 校验（G4）；与 octet 侧 JSON Schema 类型对齐，依赖树零新增
+regex = "1"
 jsonschema = { version = "0.18.3", default-features = false, features = ["draft202012"] }
 
-# rpi 底座（只允许在 src/loop/ 内直接 use；见 ARCHITECTURE.md §1.1 / ADR-0006）
-rpi-agent = "0.7.1"
-rpi-ai = { version = "0.7.1", features = ["providers"] }
-rpi-tools = "0.7.1"
-rpi-harness = "0.7.1"
 
-# rpi 扩展加载器（cdylib 插件宿主；插件本体不进依赖树——todo/goal/plan-mode/
-# ask-user/websearch/webfetch/mcp-adapter 是 FFI cdylib 插件，rlib 链接拿不到
-# 工具逻辑，正确接入方式 = 编译产物放进 <data_dir>/plugins/ 由 loader 载入）
-rpi-extensions = "0.7.1"
-# MCP 接入的库形态（stdio + Streamable HTTP 双传输；src/mcp/mod.rs 消费）
-rpi-mcp-adapter = "0.2.6"
 tokio-tungstenite = { version = "0.29", features = ["rustls-tls-native-roots"] }
 hkdf = "0.12"
 aes-gcm = "0.10"
@@ -85,6 +75,14 @@ larksuite-oapi-sdk-rs = "0.3.13"
 nsh-bundler = "=0.5.1"
 nsh-core = "=0.5.1"
 nsh-base = "=0.5.1"
+
+# octet 运行时（ADR-0046）：Agent Loop / Provider / 工具执行 / 会话宿主。
+# 未发布 crates.io，只能锁 git tag。
+octet-agent = { git = "https://github.com/skaft-software/octet", tag = "v0.10.4" }
+octet-ai = { git = "https://github.com/skaft-software/octet", tag = "v0.10.4" }
+# 自定义 provider 端点 / 默认头。
+url = "2"
+http = "1"
 
 [dev-dependencies]
 tempfile = "3"

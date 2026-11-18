@@ -199,19 +199,19 @@ Event Store、Connector Host、Audit Log、Secret Store。逐组件职责与实�
 | 任务 | 持久化任务状态机 |
 | 工具 | 进程内受控工具接口 |
 
-**核心依赖是 `rpi` 系列**（library-first 的 Rust agent runtime，九个 crate 单一版本发布）：
-`rpi-agent` / `rpi-ai` / `rpi-tools` / `rpi-harness` 承担底座（Agent Loop、LLM 边界、内建工具、会话持久化），
-`rpi-telemetry` / `rpi-plugin-sdk` 为其传递依赖。crate 逐项映射、版本锁定与
-「我们自研 / 交给 rpi」的边界见 `TECH_STACK.md` §1 与 ADR-0006。
+**核心依赖是 `octet`**（library-first 的 Rust agent runtime，`octet-agent` / `octet-ai` 两个 crate）：
+它承担底座 Agent Loop、LLM 边界与会话持久化；内建工具由 Pally 自研（`tools/builtin.rs`），
+以便全部经策略闸门。依赖映射、版本锁定与「我们自研 / 交给 octet」的边界见
+`TECH_STACK.md` §1 与 ADR-0046。
 
 ### 4.3 框架策略（混合）
 
-- **`rpi` 系列**：只用作 Agent Loop / Provider / 内建工具 / 会话持久化的底座；
-  `ToolExecutor`、`TaskStore`、`PolicyEngine`、`ApprovalService` **必须自研**。→ ADR-0006
-- **唯一 LLM 边界是 `rpi-ai` 的 `StreamFn`**：provider、测试替身与录制 transcript 可互换；不引入第二套模型抽象。
-- 判定标准：把全部 `rpi-*` 从依赖树移除后，Agent Loop 与 Policy Engine 无需改动即可编译运行。
-- **不自研重建的**：agent loop 的硬不变量（工具结果按调用顺序 emit、`MessageEnd` 恰好一次、
-  截断的 tool call 不留悬挂结果）与 crash-resumable session 由 `rpi` 保证。
+- **`octet`**：只用作 Agent Loop / Provider / 会话持久化的底座；
+  `ToolExecutor`、`TaskStore`、`PolicyEngine`、`ApprovalService`、内建工具 **必须自研**。→ ADR-0046
+- **唯一 LLM 边界是 `octet-ai` 的 `AiClient`**：provider、测试替身（`FauxProvider`）与录制 transcript 可互换；不引入第二套模型抽象。
+- 判定标准：`octet-*` 只出现在 `apps/cli/src/loop/`，换运行时只重写这一层（ADR-0046）。
+- **不自研重建的**：agent loop 的硬不变量（工具结果按调用顺序 emit、每轮恰好一次 `TurnFinished`、
+  截断的 tool call 不留悬挂结果）与 crash-resumable session 由 `octet` 保证。
 
 ### 4.4 任务状态机
 
@@ -448,4 +448,4 @@ P1 内的两项交付物（见 `ROADMAP.md` §2.1）：
 - 不引入 Tauri / Electron / React Native（理由见 §3.2）。
 - **业务 UI 只有一个 JS 环境**：NSH 的 QuickJS 是唯一业务 JS 环境，CLI 侧无 JS。宿主可**仅**为产物预览嵌入原生 WKWebView（ADR-0018）——预览页是被展示的文档内容，与业务运行时进程级隔离，不进入模块的能力授予面。
 - **业务逻辑不得下沉到 server**；server 只做身份、设备、票据、转发与限额。
-- **`rpi-*` 不得接管状态机与权限**：`ToolExecutor`/`TaskStore`/`PolicyEngine`/`ApprovalService` 必须自研（ADR-0006）。
+- **运行时不得接管状态机与权限**：`ToolExecutor`/`TaskStore`/`PolicyEngine`/`ApprovalService` 必须自研（ADR-0046）。

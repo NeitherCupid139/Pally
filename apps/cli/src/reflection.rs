@@ -121,9 +121,6 @@ pub async fn run_reflection(
 #[cfg(test)]
 mod reflection_tests {
     use super::*;
-    // 测试脚手架直接引 faux provider（session/mod.rs 同款先例；生产代码的
-    // rpi-* 引用仍只在 loop/，ADR-0006 不受影响）。
-    use rpi_ai::providers::faux::{FauxProvider, FauxScript};
 
     #[test]
     fn parse_keeps_prefixed_lines_and_caps() {
@@ -139,9 +136,9 @@ mod reflection_tests {
     #[tokio::test]
     async fn run_reflection_persists_pending_proposals() {
         let s = Store::in_memory().expect("in-memory store");
-        let script = FauxScript::new().with_text("soul: 回复再短一点\nmemory: 用户喜欢花生酱");
-        let provider = FauxProvider::new(script);
-        let model = provider.default_model().clone();
+        let (provider, model) = crate::engine::offline_provider(vec![
+            "soul: 回复再短一点\nmemory: 用户喜欢花生酱".to_string(),
+        ]);
         let n = run_reflection(
             s.clone(),
             provider,
@@ -168,9 +165,7 @@ mod reflection_tests {
             .unwrap();
         assert_eq!(mem.ext_id, "t1"); // memory 提案挂任务 id
                                       // 预算内重跑：dedupe_key 带序号会再落两条，但 24h 总量到 3 后封顶。
-        let script2 = FauxScript::new().with_text("soul: 更简短");
-        let provider2 = FauxProvider::new(script2);
-        let model2 = provider2.default_model().clone();
+        let (provider2, model2) = crate::engine::offline_provider(vec!["soul: 更简短".to_string()]);
         let n2 = run_reflection(
             s.clone(),
             provider2,
@@ -183,13 +178,11 @@ mod reflection_tests {
         .await
         .expect("second ok");
         assert_eq!(n2, 1); // 只落 1 条就到 DAILY_BUDGET=3
+        let (provider3, model3) = crate::engine::offline_provider(vec!["soul: 再来".to_string()]);
         let n3 = run_reflection(
             s.clone(),
-            FauxProvider::new(FauxScript::new().with_text("soul: 再来")),
-            {
-                let p = FauxProvider::new(FauxScript::new());
-                p.default_model().clone()
-            },
+            provider3,
+            model3,
             "t3".into(),
             "bot:b1:第三件事".into(),
             "还失败".into(),

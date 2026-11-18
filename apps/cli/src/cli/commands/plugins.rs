@@ -10,7 +10,7 @@ use crate::error::{Error, Result};
 use crate::plugin::PluginSet;
 
 /// 列出已装插件：id / 版本 / 声明（requires / provides）/ 挂点 / 是否禁用。
-pub fn list(cfg: &Config, set: &Arc<PluginSet>) {
+pub fn list(_cfg: &Config, set: &Arc<PluginSet>) {
     if set.is_empty() {
         println!(
             "（未装产品插件——这是开源发行版；商业版在私有仓库用 pally::cli::main(plugins) 编出）"
@@ -63,63 +63,6 @@ pub fn list(cfg: &Config, set: &Arc<PluginSet>) {
             );
         }
     }
-    list_extensions(cfg);
-}
-
-/// rpi 生态扩展（cdylib）：官方件随可执行文件分发，用户自装的放数据目录，
-/// 把真实可用的工具列出来（加载顺序与运行时一致）。
-fn list_extensions(cfg: &Config) {
-    let official = crate::builtin_plugins::official_dirs();
-    let user = crate::builtin_plugins::user_dir(&cfg.data_dir);
-    let tools = crate::engine::load_extension_tools(&official, Some(&user));
-    println!();
-    if tools.is_empty() {
-        println!("{}", crate::builtin_plugins::missing_hint(&user));
-        return;
-    }
-    let official_txt = if official.is_empty() {
-        "官方：未找到".to_string()
-    } else {
-        format!(
-            "官方：{}",
-            official
-                .iter()
-                .map(|p| p.display().to_string())
-                .collect::<Vec<_>>()
-                .join("、")
-        )
-    };
-    println!("rpi 生态扩展（{official_txt}；用户：{}）：", user.display());
-    for tool in tools {
-        let desc = tool.description().lines().next().unwrap_or("").trim();
-        println!("  {:<18} {}", tool.name(), desc);
-    }
-}
-
-/// `pally plugins --install`：构建生态插件 cdylib 并放进 `<data_dir>/plugins`。
-pub fn install_extensions(cfg: &Config) -> Result<()> {
-    let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("scripts")
-        .join("build-plugins.sh");
-    if !script.exists() {
-        return Err(Error::config(format!(
-            "找不到 {}（发布版请把插件产物手动放到 {}/plugins）",
-            script.display(),
-            cfg.data_dir.display()
-        )));
-    }
-    let out = cfg.data_dir.join("plugins");
-    println!("正在构建 rpi 生态插件并安装到 {} …", out.display());
-    let status = std::process::Command::new("bash")
-        .arg(&script)
-        .arg(&out)
-        .status()
-        .map_err(|e| Error::config(format!("运行插件构建脚本失败：{e}")))?;
-    if !status.success() {
-        return Err(Error::config("插件构建失败（见上面的 cargo 输出）"));
-    }
-    println!("安装完成；重启 pally / pally serve 后生效。");
-    Ok(())
 }
 
 /// `pally x <id> <args…>`：找到插件的子命令树，用插件 id 当命令名解析后交给它跑。

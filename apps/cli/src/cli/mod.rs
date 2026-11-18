@@ -197,11 +197,7 @@ enum Cmd {
     /// 打印 Typed Client API 契约（TS 侧类型来源）
     Contract,
     /// 已装插件一览（id / 版本 / 声明 / 挂点；开源发行版为空）
-    Plugins {
-        /// 构建并安装 rpi 生态扩展插件到 <data_dir>/plugins
-        #[arg(long)]
-        install: bool,
-    },
+    Plugins,
     /// 插件子命令透传：`pally x <plugin_id> <args…>`（ADR-0014）。
     /// 关掉本层的 --help/--version，好让它们原样透传给插件自己的命令树。
     #[command(disable_help_flag = true, disable_version_flag = true)]
@@ -276,10 +272,7 @@ async fn dispatch(cli: Cli, plugins: Vec<Box<dyn Plugin>>) -> Result<()> {
             commands::serve::print_contract();
             Ok(())
         }
-        Some(Cmd::Plugins { install }) => {
-            if install {
-                commands::plugins::install_extensions(&cfg)?;
-            }
+        Some(Cmd::Plugins) => {
             commands::plugins::list(&cfg, &plugin_set);
             Ok(())
         }

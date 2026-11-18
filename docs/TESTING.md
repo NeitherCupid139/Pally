@@ -40,13 +40,13 @@
 
 | 事实 | 结论 | 依据 |
 | --- | --- | --- |
-| `apps/cli` 的 `#[cfg(test)]` 用例 | **211 项**（`cargo test -p pally --lib`） | 覆盖 policy、approval、runtime、store、设备、E2E、federation、connectors、任务续跑与恢复等核心逻辑；以本地测试命令为准 |
+| `apps/cli` 的 `#[cfg(test)]` 用例 | **222 项**（`cargo test -p pally --lib`） | 覆盖 policy、approval、runtime、store、设备、E2E、federation、connectors、任务续跑与恢复等核心逻辑；以本地测试命令为准 |
 | `apps/cli/tests/` 集成 + 契约用例 | **29 项**：`collaboration_cancel_e2e.rs` 1、`e2e_task.rs` 5、`contract_api.rs` 19、`contract_snapshot.rs` 2、`device_credentials.rs` 2 | `cargo test -p pally` 实测 |
 | `apps/desktop` 的 `#[cfg(test)]` 用例 | **33 项**（`cargo test --workspace`） | 沙箱限额、签名包、桥快照、Relay 回退、外链 scheme、通知差分与 `preview.rs` 路径/URL 闸门 |
 | NFR 专项用例 | **SEC-2 / REL-2 已落地** | 审批完整性 `approval`（5：哈希/过期/重放/绑定复用/R3 风险序）+ 状态机 `runtime::task`（7）+ 事件序号与非法转移 `store::consistency_tests`（4）+ DAG 准入与失败传播 `runtime::scheduler`（7） |
 | `apps/cli/tests/` 集成测试目录 | **存在**（4 个文件；29 项） | `tests/e2e_task.rs`（5）、`tests/contract_api.rs`（19）、`tests/contract_snapshot.rs`（2）、`tests/device_credentials.rs`（2） |
 | 其它语言的测试 | Swift：`apps/mobile/PallyUITests`（XCUITest）；TS：`shared/ui/tests/ui.test.tsx`；Kotlin：**不存在**（Android 壳未建） | 目录实况 |
-| 画廊的界面逻辑测试 | `apps/gallery/App.test.tsx`（**11 项**，`nsh test apps/gallery`，headless；画廊是 Figma 式三标签工作台：组件=画布+底部浮动工具条+收敛后的检查器（选中/抓手、框选多选、单组件页聚焦；属性编辑/大小/外观已按人工指示撤出检查器，形态快选走图层行悬浮的变体浮层——headless 模拟不了 hover，不在此覆盖），页面=真页面活预览的三栏壳（shared/ui 真组件待引擎资源边界，不放假版式），架构=同款三栏壳（Mermaid 总览+子系统详情）；左栏为一棵可折叠的完整组件树（无页面下拉、搜索全库，分类→组件两级到顶）；覆盖图层跨组直达、检查器分区（组件名/主题颜色/背景五色板/布局对齐三钮/复制，介绍与其余分区断言不出现）、卡片页三端档（移动端/平板/电脑）、聚焦进出、缩放控件、标签切换、工具切换） | 目录实况；**未纳入提交前门禁** |
+| 画廊的界面逻辑测试 | `apps/gallery/App.test.tsx`（**11 项**，`nsh test apps/gallery`，headless；画廊是 Figma 式三标签工作台：组件=画布+底部浮动工具条+收敛后的检查器（选中/抓手、框选多选、单组件页聚焦；卡片三端档住右栏顶部，属性编辑/大小/外观已按人工指示撤出检查器，形态快选走图层行悬浮的变体浮层——headless 模拟不了 hover，不在此覆盖），页面=shared/ui 真组件活预览的三栏壳（可独立挂载的 3 页已接真组件，资源经 asset-registry 接缝注入 data: URL；任务页是手机档页面、其余待接页给如实待接说明），架构=同款三栏壳（Mermaid 总览+子系统详情）；左栏为一棵可折叠的完整组件树（无页面下拉、搜索全库，分类→组件两级到顶）；覆盖图层跨组直达、检查器分区（组件名/主题颜色/背景五色板/布局对齐组/复制，介绍与其余分区断言不出现）、卡片页三端档（右栏 Tabs：移动端/平板/电脑）、聚焦进出、缩放控件、标签切换、工具切换、页面标签真组件挂载（卡片一览 / 引导 / 设置）、顶栏搜索面板按标签各自搜索（组件进单组件页 / 页面切页 / 架构出详情）） | 目录实况；**未纳入提交前门禁** |
 | `apps/web` | **不存在**（未建） | `apps/` 下只有 `cli` / `desktop` / `gallery` / `mobile` / `server` |
 | CI 配置 | **不存在**：仓库不运行 GitHub Actions；门禁全部由本地命令执行（§4.3） | 目录实况 |
 
@@ -104,7 +104,7 @@
 
 - CLI 全局参数 `--offline`：使用 `faux` provider，**不调用任何模型 API**（`apps/cli/src/cli/mod.rs` 的 `Cli::offline` 与分发；`apps/cli/src/loop/mod.rs` 的 `offline_provider`）。
 - **没有等价的 `PALLY_OFFLINE` 开关**：离线只能由 `--offline` 触发；`apps/cli/src/model/mod.rs` 的 `resolve` 只在缺 Key 的报错文案里提到 `PALLY_OFFLINE=1`，代码不读取该变量。
-- `faux` 是 `rpi-ai` 内建 provider（`FauxProvider` + `FauxScript`），无需 Key。
+- `faux` 是 `octet-ai` 内建 provider（`FauxProvider` + `FauxMessage` 脚本），无需 Key；`PALLY_FAUX_STEPS` / `PALLY_FAUX_TEXT` / `PALLY_FAUX_TOOL` 控制脚本。
 - `pally run --offline` 与本地端到端用例共用同一条离线路径。
 
 > 设计要点：**缺 Key 时显式失败，不静默降级到 faux**（`model/mod.rs` 注释「避免假装在调模型」）。离线必须由 `--offline` **显式触发**，而不是 Key 缺失的副作用——测试应分别断言这两条路径。
@@ -220,7 +220,7 @@
 
 | # | 用例 | 断言要点 | 状态 |
 | --- | --- | --- | --- |
-| CR-1 | 从最后提交帧恢复 | 冷启动后未完成的任务可恢复，**不重放整轮**（`rpi-harness` session 树 + JSONL） | **已实现**（`session::tests::torn_tail_is_repaired_and_committed_entries_survive`：撕裂尾帧被修复、已提交条目保留、恢复后仍可追加） |
+| CR-1 | 从最后提交帧恢复 | 冷启动后未完成的任务可恢复，**不重放整轮**（octet `Session` JSONL + transcript 侧车） | **已实现**（`session::tests::torn_tail_is_repaired_and_committed_entries_survive`：撕裂尾帧被修复、已提交条目保留、恢复后仍可追加） |
 | CR-2 | 断线按序号续传 | 按 `seq` 续传，**不丢不重**（NFR-REL-1） | **已实现**（`store::consistency_tests::event_seq_is_monotonic_and_resumable`、`sync_cursors` 冒烟、Relay 在途重放实测） |
 | CR-3 | `pending_exec` 跨进程续执行 | 审批通过后待执行的请求被持久化，重启后仍能真正执行（`store` 的 `pending_exec` 表） | **已实现**（IPC 批准→执行实测；执行前先摘除，至多一次） |
 

@@ -1,10 +1,10 @@
-# AGENT_RUNTIME — Agent 运行时实现地图与 `rpi` 边界
+# AGENT_RUNTIME — Agent 运行时实现地图与 `octet` 边界
 
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-AGENT-RUNTIME |
 | 状态 | 生效 |
-| 负责 | `apps/cli` 运行时的实现落点、`rpi` 隔离边界、任务生命周期实现侧不变量、工具执行与幂等、崩溃恢复、并发调度、配置与日志脱敏的实现事实 |
+| 负责 | `apps/cli` 运行时的实现落点、`octet` 隔离边界、任务生命周期实现侧不变量、工具执行与幂等、崩溃恢复、并发调度、配置与日志脱敏的实现事实 |
 | 上游 | `PRD.md` §4.1–§4.5、§8；`ARCHITECTURE.md` §1.1、§3.1–§3.5；`TECH_STACK.md` §1；`ROADMAP.md` §1.1；`adr/ADR-0002`、`adr/ADR-0006`；`apps/cli/README.md` |
 | 下游 | `API_SPEC.md`（端点级契约）、`DATA_MODEL.md`（表与字段）、`PERMISSIONS.md`（授权与审批）、`TESTING.md`（关键用例）；源码模块注释 |
 
@@ -17,9 +17,9 @@
 ### 1.1 本文负责
 
 - 说明 `apps/cli` 作为**唯一业务层**的运行时定位与独立运行边界（§2）。
-- 给出**组件 → 代码落点 → 实现要点**的对照表，区分自研与 `rpi-*`（§3）。
+- 给出**组件 → 代码落点 → 实现要点**的对照表，区分自研与 `octet-*`（§3）。
 - 记录任务生命周期的**实现侧不变量**（不复制状态机图，只给规范链接）（§4）。
-- 划清 Agent Loop 与 `rpi` 的边界，并给出「移除 `rpi` 仍可编译运行」的判定标准与事实（§5）。
+- 划清 Agent Loop 与 `octet` 的边界，并给出「换运行时只动 `loop/`」的判定标准与事实（§5）。
 - 记录 Model Gateway 的 BYOK 与 provider 解析口径（§6）。
 - 记录 Tool Registry / ToolExecutor 的执行顺序、幂等键与审计（§7）。
 - 记录幂等与副作用、崩溃恢复、并发/调度、配置、日志脱敏的实现事实（§8–§12）。
@@ -33,7 +33,7 @@
 - **不重复端点契约**：`/v1/*` 的传输、鉴权、错误码见 `API_SPEC.md`；本文只写运行时如何被调用。
 - **不重复表结构**：SQLite 表、字段、索引与迁移见 `DATA_MODEL.md`；本文只写读写语义。
 - **不代替测试文档**：用例与门禁见 `TESTING.md`。
-- **不做选型论证**：为什么用 `rpi`、为什么自研状态机见 `adr/ADR-0002`、`adr/ADR-0006`。
+- **不做选型论证**：为什么用 `octet`、为什么自研状态机见 `adr/ADR-0002`、`adr/ADR-0046`。
 
 ---
 
@@ -76,7 +76,7 @@
 flowchart TB
     subgraph RunPath["pally run / POST /v1/task/run —— Agent Loop 路径"]
         A1["Runtime::run_task"] --> A2["guarded_toolset(task_id)"]
-        A2 --> A3["engine::run → rpi-agent 循环"]
+        A2 --> A3["engine::run → octet Agent 循环"]
         A3 --> A4["GuardedRunner::run"]
         A4 --> A5["tools::Executor::execute"]
     end
@@ -136,7 +136,7 @@ flowchart TB
 | 外部事件不得直接调 Tool Registry | Federation 收件只落收件箱与建议，不产生工具调用；主动流水线同样**只产出建议**，`accept` 才建任务 | `federation::receive`、`proactive::run_cycle`；R2+ 仍停审批 |
 | UI 不得直接改 Task 状态 | IPC 的状态类端点（`task/cancel`、`task/resume`、`task/abandon`、`task/steer`、`approval/decide`）只调用 `runtime::*`，状态一律经 `Store::transition`；没有直接写状态字段的接口 | 成立 |
 | 模型与策略是平行外发路径 | 模型只产出消息/工具意图；风险判定在 `policy::Engine` | 成立；Agent Loop 的工具调用经 `GuardedRunner` 穿透 `Executor`（§7.5） |
-| 内建工具必须经 `ToolExecutor` 包装 | `wrap_builtin` 把 `rpi-tools` 工具包成 `ToolRunner` | 包装成立；`Runtime::run_task` 经 `guarded_toolset` 穿透 `Executor`（§7.5） |
+| 内建工具必须经 `ToolExecutor` 包装 | `tools::builtin` 的工具实现 `ToolRunner`，`ToolBridge` 再包成 octet `Tool` | 包装成立；`Runtime::run_task` 经 `guarded_toolset` 穿透 `Executor`（§7.5） |
 
 ---
 
@@ -188,61 +188,60 @@ flowchart TB
 
 ---
 
-## 5. Agent Loop 与 `rpi` 边界
+## 5. Agent Loop 与 `octet` 边界
 
-### 5.1 四个 `rpi` crate 各管什么
+### 5.1 运行时能力分工
 
-| crate | 我们用它做什么 | 代码落点 | 我们不依赖它做什么 |
+| 能力 | 谁提供 | 代码落点 | 我们不依赖它做什么 |
 | --- | --- | --- | --- |
-| `rpi-agent` | `AgentBuilder`、`AgentTool`、`AgentEvent`、`StreamFn`、`prompt` / `abort` / 事件订阅 | `engine::run`（`loop/mod.rs`） | 不推进任务状态机、不判定风险、不做审批 |
-| `rpi-ai` | `Provider`、`StreamFn`、`Model`、`Tool` / `Schema`；`faux`、Anthropic、OpenAI 兼容 provider | `engine::provider_from_spec`、`engine::offline_provider` | 不持有明文 Key（Key 每次从 `secret/` 取） |
-| `rpi-tools` | `read` / `write` / `edit` / `bash` / `grep` / `find` / `ls`，以及 `ExecutionEnv` / `MutatingEnv` / `OsExecutionEnv` / `FileSystem` | `engine::builtin_toolset`、`engine::env` 再导出 | 内建工具默认不直接放行：必须包成 `ToolRunner` 并经 `Executor` |
-| `rpi-harness` | `Session`、`JsonlSessionStorage`、`SystemClock`、`DefaultIdGenerator`、`SqliteSessionRepo` | `engine::harness` 再导出（`loop/mod.rs`）；`session/mod.rs` 使用 | 不代替任务状态机、不自动重放副作用；`AgentHarness` durable 接入评估见 [`RPI_DURABLE_EVALUATION.md`](RPI_DURABLE_EVALUATION.md) |
+| Agent Loop | `octet-agent` 的 `Agent` / `Run` / `AgentEvent`：轮次、工具批次、取消、steering、会话提交 | `engine::run` / `run_continue` / `drive`（`loop/mod.rs`） | 不推进任务状态机、不判定风险、不做审批 |
+| Provider / 模型 | `octet-ai` 的 `AiClient`、`ModelCatalog`、`Endpoint`、`FauxProvider` | `engine::provider_from_spec`、`engine::offline_provider` | 不持有明文 Key（Key 每次从 `secret/` 取） |
+| 工具执行 | octet `Tool` trait（`definition` / `effect` / `execute`） | `engine` 的 `ToolBridge` 把 Pally `ToolRunner` 包成 octet 工具 | 工具的准入仍由 Pally `Executor` 决定（见下） |
+| 内建工具 | Pally 自研（`tools/builtin.rs`）：`read` / `write` / `edit` / `bash` / `grep` / `find` / `ls` | `engine::builtin_toolset` → `tools::builtin::toolset` | 不直接对外暴露：全部经 `GuardedRunner` → `Executor` |
+| 会话持久化 | octet `Session`（JSONL、崩溃语义由运行时保证） | `session/mod.rs` 的 `Sessions` / `TaskSession`；实际读写由 `loop/` 打开的 `Session` 持有 | 不代替任务状态机、不自动重放副作用 |
+| Effect 策略 | octet `EffectBroker` | `engine::new_agent` 固定 `EffectPolicy::UnsafeHost`，`ToolBridge::effect` 按工具名给出宿主分类 | **不**构成第二套放行权威：风险分级 / 审批 / 幂等 / 审计都在 Pally `Executor` |
 
-`rpi-telemetry` / `rpi-plugin-sdk` 是传递依赖，本项目不直接使用；`rpi-tui` / `rpi-cli` 不采用（`TECH_STACK.md` §1.1）。
+为什么 policy 是 `UnsafeHost`：所有工具在到达 octet 之前已被 `GuardedRunner` 包过，`Executor` 完成策略前置与审批闸门；octet 的 effect 策略只用于让工具通过它自己的 admission（`Unknown` 会 fail-closed）。工具名 → effect 的映射是确定性宿主代码（`read`/`grep`/`find`/`ls` → `WorkspaceRead`，`write`/`edit` → `WorkspaceMutation`，`bash` → `HostProcess`，其余 → `Pure`），不接受模型提供的分类。
 
-生态扩展同样只在 `loop/` 内接入：
+`octet` 自带的扩展宿主（子进程扩展）与 `rpi` 的 cdylib 插件宿主**都不在本项目启用**（ADR-0046）：`rpi-extensions`、`rpi-mcp-adapter` 与六个官方 cdylib 插件已从依赖树与运行时下线。能力扩展的现存两条路：MCP（Pally 自研客户端，`mcp/`）与后续按 ADR-0046 接入的 octet 扩展机制；`/v1/ask/*` 与 `Runtime::drain_asks` 随插件宿主一并删除。
 
-- `rpi-extensions`：`load_extension_session(<exe>/plugins, <data_dir>/plugins, ActionBridge, UiDialogMailbox)` 把 cdylib 插件工具包成 `ToolRunner` 并接上**宿主动作面**（`ask_user` / `delegate_task` 的交互背书）。六个官方扩展由 `apps/cli/build.rs` 在构建期产出到 `target/<profile>/plugins`（**与二进制同目录，随发布包一起分发**），运行时由 `builtin_plugins::official_dirs` 找到——不 `include_bytes!`、不解包到数据目录、不维护版本戳；源码环境也可 `pally plugins --install` 按 registry 源码构建安装到 `<data_dir>/plugins`（ADR-0032）。宿主动作面接线：
-  - **bridge**：`engine::build_action_bridge(ActionSink)` 在 tokio 内构造会话级 `ActionBridge` + `UiDialogMailbox`；loader 把 bridge 按插件作用域分发进各插件 vtable，`PluginToolHandle.runtime_handle` 由此赋值——delegate_task 的 `__rpi.runtimeHandle` 注入与 ask_user 的邮箱承接都依赖它。不在 tokio 内（headless 子命令）退化为无 bridge，交互面如实报「需要宿主」。
-  - **per-task 适配器**：`engine::plugin_runners_for(cwd, session_id)` 按任务重建 `PluginToolAdapter` 并注入 `ToolCallContext`（cwd/sessionId）——delegate_task 的 `validate_context` 按这两个字段 fail-closed 比对 execution context，与 `ToolExecutionScope::with_context` 包裹 run 时的 `{taskId, sessionId, cwd}` 必须一致。`guarded_toolset_for` 里替换全局注册表中的同名插件 runner（注册表只留 spec 供风险分级与列表）。
-  - **ask_user**：bridge 自带 `UiDialogMailbox` 承接 UiDialog action；`Runtime::drain_asks` 排空邮箱并按 `toolCallId` → `Executor.active_calls` 反查任务归属，`/v1/ask/pending` 下发、`/v1/ask/answer` 经 `mailbox.respond` 回填。工具调用阻塞至插件超时（插件自带 deadline），不走审批挂起状态机。
-  - **delegate_task**：`PallyActionHost::child_agent` 解析 start/poll/cancel/dispose 四个 op 转发 `ActionSink`（`runtime/plugin_sink.rs`）；子任务是**真实任务行**（标题 `bot:<id>:[委派·<role>] …`，复用 chat 的派发路径），双 Agent 任务完成后经汇报回合回流对话 feed。**子代理并行**：rpi loop 的工具批次默认 `ToolExecutionMode::Parallel`（Pally 未设 builder、无工具覆写 `execution_mode`），同一回合多个 `delegate_task` 调用并发执行、各自 spawn 子任务行，父任务等全部回报后继续；归属按 call_id / childId 各自键控互不串。分工：delegate_task = 任务内并行子代理（阻塞等回报）；跨任务后台派活由主 Bot 的消息双写（归类派发）承担。
-- `rpi-todo`、`rpi-goal`、`rpi-plan-mode`、`rpi-ask-user`、`rpi-subagents`、`rpi-webfetch`：只以 cdylib 形态存在于磁盘（官方件随二进制、用户自装件进 `<data_dir>/plugins`），不进核心依赖树；**静态链不可行**——`export_plugin!` 的 `#[no_mangle]` 入口只在 cdylib 产物里导出（rlib 里没有该符号，`-Wl,-u` 也拉不到），且六个插件同名。与官方同名的用户件被忽略，不重复注册；加载后工具名 `todo` / `goal` / `plan_mode_start` / `plan_mode_complete` / `ask_user` / `delegate_task` / `webfetch`。`ask_user` / `delegate_task` 的使用引导在 `AGENT_RULES` 硬性规则里；`todo` / `goal` / `plan_mode_*` 的引导在「## 任务推进」段（条件措辞「工具列表里有就用、没有就忽略本段」——官方件缺失的环境不因提示词产生幻觉调用）。工具 schema 经 API 给到模型，但 schema 不含使用时机，时机引导只靠这段提示词。外部检索不设内建插件，统一走 MCP（ADR-0012）。
-- `rpi-mcp-adapter`：经 `engine::mcp_adapter` 再导出，供 MCP 双传输接入（ADR-0012）；`rpi-server` 不接入。
+MCP 客户端是 Pally 自己的实现（stdio / Streamable HTTP，`mcp/mod.rs`），不依赖任何运行时适配器；外挂工具仍走 `tools` 的策略、幂等与审计。
 
 ### 5.2 隔离层 `loop/` 暴露的抽象
 
 目录名 `loop` 是 Rust 关键字，模块名取 `engine`（`lib.rs` 中用 `#[path = "loop/mod.rs"] pub mod engine;`）。对外只暴露**我方口径**的类型：
 
-- `ToolRunner`：工具执行契约（`name` / `description` / `schema` / `run`），与 `rpi_agent::AgentTool` 解耦。
-- `ToolOutcome`：文本 + 结构化 `details` + `is_error` + `terminate`（停在审批闸门时要求 Agent Loop 结束本批）。
-- `ModelProvider`：`Arc<dyn rpi_ai::Provider>` 的类型擦除封装；`ModelDescriptor`：`rpi_ai::Model` 的别名。
+- `ToolRunner`：工具执行契约（`name` / `description` / `schema` / `run`），与 octet `Tool` 解耦。
+- `ToolOutcome`：文本 + 结构化 `details` + `is_error` + `terminate`（停在审批闸门时要求结束本批）。
+- `ModelProvider`：`Arc<Provider>`（octet `AiClient` + 已解析模型）；`ModelDescriptor`：octet `Model` 的别名，`Provider::model()` 取用。
 - `LoopEvent`：`Started` / `Delta` / `Message` / `ToolStarted` / `ToolFinished` / `Usage` / `Finished` / `Failed` / `Note`；UI 与审计只认这个枚举。
-- `RunConfig`：一次运行所需的模型、provider、系统提示词、工具、观察者、取消 token。
-- `run`、`build_tool`、`wrap_builtin`、`builtin_toolset`、`load_extension_session` / `load_extension_tools`（headless 兼容封装）、`plugin_runners_for`、`build_action_bridge`、`offline_provider`、`provider_from_spec`、`stream_fn_for`、`user_text_message`。
-- `harness`、`env` 子模块：把 session 与文件系统所需的 `rpi` 类型集中再导出；`mcp_adapter` 子模块：再导出 MCP 适配器。扩展工具走 cdylib + `rpi-extensions`，不设 `plugins` 再导出。
+- `RunConfig` / `ContinueConfig`：模型、provider、系统提示词、工具、观察者、取消 token、工作区与 octet 会话路径。
+- `run`、`run_continue`、`complete_once`、`builtin_toolset`、`provider_from_spec`、`offline_provider`、`context_window_of`、`estimate_history_tokens`、`compact_history_if_needed`。
 
-### 5.3 事件翻译的一个关键点
+### 5.3 事件翻译
 
-`rpi_agent::AgentEvent::MessageUpdate` 携带的是**完整 partial 快照**，不是增量。`loop/mod.rs` 的 `Forwarder` 自己记录「已发出多少字符」，只把后缀作为 `LoopEvent::Delta` 发出去；快照被重写（重试/截断）时重置基线并整段重发。`MessageEnd` 时清空基线并发出完整 `Message`。这样上层不会把同一段话重复打印 N 次。
+octet 的 `AgentEvent` 已是增量口径，不需要再做快照差分：
 
-`MessageEnd` 还携带 `usage`：`total_tokens > 0` 时发一条 `LoopEvent::Usage`（provider、model、input/output/cache token、`cost_usd`），只记数字与模型标识，不落正文。
+- `OutputDelta { channel: Text, .. }` → `LoopEvent::Delta`（reasoning 通道丢弃）。
+- `TurnFinished { message, turn_usage, turn_cost, .. }` → 先发 `LoopEvent::Usage`（input/output/cache token、`turn_cost.total` 微美元换算 USD），再发 `LoopEvent::Message`；空文本帧不落 transcript。
+- `ToolStarted { id, name, args }` / `ToolFinished { id, result }` → `LoopEvent::ToolStarted` / `ToolFinished`；`preview` 取输出文本截断，`Err` 与 `is_error` 都记为未成功。
+- `RunFinished { reason }`：`Completed` 正常收尾，`Aborted` / `MaxTurns` / `Failed(e)` 转成 `LoopEvent::Failed` 与 `Error`。
+- 其余事件（重试、压缩、委派遥测）只落 `LoopEvent::Note` 或忽略。
 
-`AgentEvent::ToolExecutionStart` / `ToolExecutionEnd` 被翻译成 `LoopEvent::ToolStarted` / `ToolFinished`；`ToolFinished` 的 `preview` 取 `details.preview`，没有则为空串；`details.denied = true`（策略拒绝）标记为未执行并把原因带进 `preview`。
+transcript 由事件泵累积：assistant 文本、`toolCall`（工具名 + 参数摘要）、`toolResult`（预览），运行结束后由 `session::append_transcript` 写入 `<task>.transcript.jsonl` 侧车。
 
-### 5.4 「移除 `rpi` 仍可编译运行」的判定标准与事实
+### 5.4 「换运行时只动 `loop/`」的判定与事实
 
-ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent Loop 与 Policy Engine 无需改动即可编译运行（由 Adapter 层吸收）**。按代码逐项核对：
+ADR-0046 要求：`octet-*` 只出现在 `loop/`，其余模块只看见我方类型。按代码核对：
 
-| 判定项 | 期望 | 事实 |
-| --- | --- | --- |
-| Policy Engine 零 `rpi` 依赖 | 成立 | 成立：`policy/mod.rs` 没有任何 `rpi_*` 引用 |
-| Agent Loop 只经 `loop/` 接触 `rpi` 主路径 | 成立 | 成立：`rpi_agent` / `rpi_ai` 的直接使用集中在 `loop/mod.rs` |
-| 非 `loop/` 模块零 `rpi_*` 引用 | 成立 | 成立：全仓 `rpi_` 的代码引用只剩 `loop/`；`session/` 经 `engine::harness`、`model/` 经 `engine::ModelDescriptor` 取用 |
-| 移除后只需重写 `loop/` | 成立 | 成立：`loop/` 是唯一的 `rpi` 接缝 |
+| 判定项 | 事实 |
+| --- | --- |
+| Policy Engine 零运行时依赖 | 成立：`policy/mod.rs` 没有任何 `octet_*` 引用 |
+| 运行时 API 只在 `loop/` | 成立：`octet_agent` / `octet_ai` 的直接使用集中在 `loop/mod.rs` |
+| 非 `loop/` 模块零 `octet_*` 引用 | 成立：`session/` 只用 `TaskSession` 路径与 octet `Session` 的创建/读取（经 `loop/` 与 `session/` 各自的最小面），其余模块经 `ModelDescriptor` / `ToolRunner` 取用 |
+| 换运行时只需重写 `loop/` | 成立：`loop/` 是唯一的运行时接缝；会话文件格式由 `session/` 与 `loop/` 共同约定 |
 
-结论：判定标准在代码层面成立。`engine::harness`、`engine::env`、`engine::mcp_adapter` 的再导出与 `ModelProvider` / `ModelDescriptor` 别名是维持该判定的接缝，新增 `rpi` 类型必须落在这里；生态扩展以 cdylib 加载，不产生新的 `rpi_*` 依赖（ADR-0032）。
+会话格式变更不提供隐式降级：旧 `rpi` session 文件不能被 octet 打开，`Sessions::open_or_create` 对无法解析的文件报错，任务需重建会话（ADR-0046）。
 
 ### 5.5 系统提示词的运行时拼装与任务后反思
 
@@ -277,7 +276,7 @@ ADR-0006 判定标准 1 是：**把全部 `rpi-*` 从依赖树移除后，Agent 
 
 1. `Runtime::run_task` 构造 `ModelSpec`（默认 `provider = anthropic`、`id = claude-3-5-sonnet-latest`）。
 2. `offline = true` 时，`provider` / `id` 都置为 `faux`。
-3. 非离线时按**任务级模型**解析（`Runtime::model_source_for`）：任务行钉扎了 `model_profile`（创建时经 `task.create` / `task.run` / `task.chat` 的可选字段写入，v19）则走对应 `model_profiles` 行；否则走全局默认——`Runtime::model_selection` 优先取运行时覆盖（`pally model use` / 导入），再回落 `config.toml` 的 `model_provider` / `model_id` / `model_base_url`。续跑（`continue_task`，含排队消息递归）沿用任务创建时的钉扎。模型真实上下文窗口随导入迁来（pi `contextWindow` / OpenCode `limit.context` / Codex `model_context_window`，v28 落 `model_profiles.context_window`）：profile 行缺失时按 profile id 回查来源配置补；全局默认按同 provider/model/base_url 回查 profile。窗口进 `ModelSpec.context_window` → `rpi_ai::Model.context_window`，用量记账与压缩都按它算（未知才回落 128K）。
+3. 非离线时按**任务级模型**解析（`Runtime::model_source_for`）：任务行钉扎了 `model_profile`（创建时经 `task.create` / `task.run` / `task.chat` 的可选字段写入，v19）则走对应 `model_profiles` 行；否则走全局默认——`Runtime::model_selection` 优先取运行时覆盖（`pally model use` / 导入），再回落 `config.toml` 的 `model_provider` / `model_id` / `model_base_url`。续跑（`continue_task`，含排队消息递归）沿用任务创建时的钉扎。模型真实上下文窗口随导入迁来（pi `contextWindow` / OpenCode `limit.context` / Codex `model_context_window`，v28 落 `model_profiles.context_window`）：profile 行缺失时按 profile id 回查来源配置补；全局默认按同 provider/model/base_url 回查 profile。窗口进 `ModelSpec.context_window` → octet `Model.context_window`，用量记账与压缩都按它算（未知才回落 128K）。
 4. `model::resolve`：
    - `faux` / `offline` → `engine::offline_provider`，无需 Key。
    - 其他 provider → 从传入的 `SecretStore` 取 Key（全局默认 = `model-api-key` 主槽；任务级 profile = 具名条目 `model-api-key:<profile_id>`）；**缺失时显式报错**（含 profile 不存在），不会静默降级到 `faux` 或默认模型。
@@ -526,7 +525,7 @@ base 的构建产物入口），或在后台启动本地 dev server（显式 `12
 
 | 要求 | 代码落点 | 现状 |
 | --- | --- | --- |
-| Schema 校验 | `Registry` 保存 `schema`；`build_tool` 把它交给 `rpi-agent` 作为工具 schema；`tools::validate_params` 在 `Executor::execute` / `execute_approved` 入口按 runner 的 schema 校验参数 | 成立：Agent Loop 路径由 `rpi-agent` 校验，直调与批准后执行两条对外入口由 `Executor` 自己校验（`jsonschema` 0.18，与 `rpi-ai` 同版本）；只校验形状不改写参数；schema 本身编译不过按「无法校验」放行并 warn |
+| Schema 校验 | `Registry` 保存 `schema`；`build_tool` 把它交给 octet 作为工具 schema；`tools::validate_params` 在 `Executor::execute` / `execute_approved` 入口按 runner 的 schema 校验参数 | 成立：Agent Loop 路径由 `rpi-agent` 校验，直调与批准后执行两条对外入口由 `Executor` 自己校验（`jsonschema` 0.18，与 `rpi-ai` 同版本）；只校验形状不改写参数；schema 本身编译不过按「无法校验」放行并 warn |
 | Policy 前置 | `Executor::execute` | `pally tool`、`Runtime::exec_tool`、`execute_approved` 成立 |
 | Policy 前置（Agent Loop） | `Runtime::run_task` | 成立：通过 `guarded_toolset`（`GuardedRunner`）将工具包装，强制穿透 `Executor`；遇未决审批任务转 `waiting_approval` 并退出循环，审计与幂等全量落盘 |
 | 幂等键 | `Executor` + `idempotency` 表 | 成立（键见 §7.3，按步序区分） |
@@ -618,7 +617,7 @@ base 的构建产物入口），或在后台启动本地 dev server（显式 `12
 - 安全续跑不再因「已完成过非幂等写」永久拒绝：已确认结果（幂等记录或人工 `confirmed_applied`）是完成证据，`uncertain` 与未决审批才是硬阻断。`can_resume_run` 与 `task.inbox` 共用同一判定。
 - `pally task resume` 只做 `interrupted → running` 的状态转移，不会自己启动执行；CLI 没有把已存在任务重新送入 `run_task` 的子命令。
 - 审批执行前崩溃：批准决定已封存，但 durable 步骤决定后续动作。已派发/结果不明的步骤由 `pally task reconcile <step> [--applied]` 对账；`--applied` 留 `confirmed_applied` 证据（不伪造工具输出），不带则按未生效记失败。对账后 Run 回到 `failed`，人工 `resume` 才继续。
-- 当前未调用 `AgentHarness::resume_pending()`；`rpi-harness` 的 durable 队列 / 恢复只在 [`RPI_DURABLE_EVALUATION.md`](RPI_DURABLE_EVALUATION.md) 中评估，默认运行路径不变。
+- 运行时没有显式的 pending 队列恢复入口：octet `Session` 保证崩溃后能从最后提交帧读回历史，但 Pally 仍按「不重放未知副作用」处理未完成任务（`task resume` 由人工触发）。
 
 ### 9.5 对话任务的分组、命名与清除
 
@@ -742,7 +741,7 @@ API 侧另有一层最外层 `catch_panic`，见 `API_SPEC.md` §7 的 `internal
 | P1.8 托管部署 | 导出 / 导入已实现；Managed 灰度（托管形态 + 计费）未开始 | `Store::export_data`、`pally port`、`DEPLOYMENT.md` §5 |
 | P1.9 签名下发 | 发布链与设备端验签接线已实现；真机装包与吊销演练未验 | `apps/desktop/src/packages.rs`、`apps/mobile/Pally/TrustedPackages.swift`、`DEPLOYMENT.md` §9、`ACCEPTANCE-RUNBOOK.md` §3 |
 | P1.10 沙箱限额分档 | 已实现 | `apps/desktop/src/limits.rs`、`apps/mobile/Pally/HomeViewController.swift` |
-| P1.11 插件边界 | 已下线（ADR-0014）；能力扩展走 `rpi` 生态扩展与 MCP | `plugin/` 代码待清理 |
+| P1.11 插件边界 | 已下线（ADR-0014）；能力扩展走 MCP（ADR-0012） | `plugin/` 代码待清理 |
 | P1.12 外围连接器 | 进行中：天气（模型经搜索产出结构化围栏，专用工具/端点已移除，ADR-0022）/ 照片 / 音乐 / 备忘录 / 心情←HRV / 静息心率 / 睡眠 / 消费已落；余项见 `ROADMAP.md` P1.12 | `shared/ui/src/weather-directive.ts`、`runtime/mod.rs`；`shared/ui/COMPAT.md` C-70 |
 | Connector Host（独立目录） | 无独立 `connectors/` 目录；连接器能力由 `tools/`（mail / reminders / calendar）承担，并经 `connector/*/list` 端点上浮 | `apps/cli/src/tools/` |
 | Federation（跨 Bot） | 已实现：Ed25519 身份 + 信封 + 防重放 + 字段白名单 + 许可/规则 + 回执 + 编排 | `apps/cli/src/federation/mod.rs`；`docs/MULTI_AGENT.md` |
@@ -752,7 +751,7 @@ API 侧另有一层最外层 `catch_panic`，见 `API_SPEC.md` §7 的 `internal
 | 本机 API 限流 | 已实现：1 秒 120 次固定窗口、按 `x-pally-token` 分桶 | `api::server::rate_limit`、`PERMISSIONS.md` R-7 |
 | 本地 IPC 的 UDS 监听 | 已实现：`--bind` 给 `/` 开头路径时起 0600 socket 转发到 loopback TCP，`ipc.json` 带 `uds` 字段；宿主壳仍读 `addr` | `api::server::serve`、`API_SPEC.md` §2 |
 | MCP 双传输与能力消费 | 已实现：stdio / Streamable HTTP，`resources` / `prompts` 以工具进 Executor，`sampling` 明确回错（ADR-0012） | `apps/cli/src/mcp/`、`API_SPEC.md` §4 |
-| rpi 生态扩展（cdylib） | 已实现：六个官方插件由 `build.rs` 产出到 `target/<profile>/plugins`（与二进制同目录、随发布包分发；不内嵌、不解包），启动时与 `<data_dir>/plugins` 一起加载，共 7 个工具（`todo` / `goal` / `plan_mode_start` / `plan_mode_complete` / `ask_user` / `delegate_task` / `webfetch`）；外部检索走 MCP；源码环境也可 `pally plugins --install` | `apps/cli/build.rs`、`apps/cli/src/builtin_plugins.rs`、`apps/cli/src/loop/mod.rs`、`scripts/build-plugins.sh`；ADR-0032 |
+| 旧 rpi 生态扩展（cdylib） | **已下线（ADR-0046）**：原六个官方插件由 `build.rs` 产出到 `target/<profile>/plugins`（与二进制同目录、随发布包分发；不内嵌、不解包），启动时与 `<data_dir>/plugins` 一起加载，共 7 个工具（`todo` / `goal` / `plan_mode_start` / `plan_mode_complete` / `ask_user` / `delegate_task` / `webfetch`）；外部检索走 MCP；源码环境也可 `pally plugins --install` | `apps/cli/build.rs`、`apps/cli/src/builtin_plugins.rs`、`apps/cli/src/loop/mod.rs`、`scripts/build-plugins.sh`；ADR-0032 |
 | Relay / `apps/server` 数据面 | 已实现（Cloudflare edition，真云已部署） | `docs/PROTOCOL.md`；`apps/server/src/tunnel.ts` |
 
 ### 13.2 实现边界（代码事实，不是承诺）

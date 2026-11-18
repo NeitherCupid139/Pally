@@ -18,7 +18,7 @@ pub async fn run_once(
 ) -> Result<()> {
     let rt = Runtime::open(cfg)?;
     // 委派子任务（delegate_task）与主任务同源离线标记。
-    rt.set_plugin_offline(offline);
+    rt.set_offline(offline);
     let task = rt.create_task_in(prompt, None, None, project)?;
     println!("任务 {} 已创建（queued）", short(&task.id));
     if let Some(pid) = &task.project_id {

@@ -24,8 +24,8 @@
 ## 2. 铁律（违反即为 bug）
 
 1. **业务逻辑只允许写在 `apps/cli`**。UI 层出现「判断该不该执行 / 算风险等级 / 改任务状态」即为越界。
-2. **`rpi-*` 的 API 只允许出现在 `apps/cli/src/loop/`**（模块名 `engine`）；其他模块禁止 `use rpi_*`。
-   判定标准：把全部 `rpi-*` 从依赖树移除后，Agent Loop 与 Policy Engine **无需改动**即可编译运行（ADR-0006）。
+2. **`octet-*` 的 API 只允许出现在 `apps/cli/src/loop/`**（模块名 `engine`）；其他模块禁止 `use octet_*`。
+   判定标准：换掉运行时只需重写 `loop/`，Agent Loop 之外的任务状态机与 Policy Engine **无需改动**即可编译运行（ADR-0046）。
 3. **`shared/ui` 禁止** `react` / `react-dom` / DOM API / `localStorage` / 任何浏览器专有对象；只用 NSH 元素（`View` / `Text` / `List` / `NavStack` …）与 `nsh` 模块 API。
 4. **风险等级与任务状态由 `apps/cli` 决定，不由模型、不由 UI 决定**。Policy Engine 必须确定性、可审计。
 5. **高危接口不直接下发**：`grant.*` / `device.*` / `secret.*` / `model.import.apply` **永不授予**可下发 TSX 模块，只能由宿主原生界面发起。`approval.*` 的决定由**应用内 Kit 审批弹窗**采集（ADR-0035，2026-11-11 人工指示），经宿主桥转发给 CLI；风险、放行、哈希复核与状态转移仍由 CLI 独断。
@@ -34,8 +34,8 @@
 7. **不引入** Tauri / Electron / React Native；NSH 仍是主 UI 与唯一**业务** JS 环境（QuickJS；CLI 侧无 JS）。**仅宿主原生**可为产物预览（ADR-0018）、地图卡这类富交互媒体（ADR-0018，页面限壳内 vendored 资源 + 公共瓦片）与 Craft 页面（ADR-0037）嵌入 WKWebView：CLI 侧仍无 JS，模块仍不授予 `webview`，页面不得访问 loopback / 密钥。
 8. **模型 Key 与正文默认不出本机**；日志与持久化**不落密钥与正文**。
 9. **未实测的性能 / 成本 / 并发 / 开通时间不得写成承诺值**。
-10. **生态复用优先，禁止重复自研（Reuse-First）**：凡是 `rpi-*` 生态或成熟开源已有标准实现的能力（如规划模式、目标跟踪、会话待办、外部检索、MCP 等），一律优先通过 `loop/` 接入现成实现并经 `wrap_builtin` / `ToolExecutor` 挂载策略，严禁从零重新发明轮子。自身只保留极薄的粘合层（注册与策略透传）。
-11. **CLI 侧永不碰动钱端点（ADR-0016）**：仓库已转闭源，计费 / 订阅 / 权益落在 `apps/server`（Dodo 托管收银台跳转 + webhook 回传，D1 权益表）；`apps/cli` 只消费权益做配额判定，**不得**调用任何动钱端点。配额闸门仍须满足「确定性、可审计、只能收紧」：只能拒、不能放，且所有工具同路过 `Executor`。产品级插件挂点已下线（ADR-0014），不得新增挂点；能力扩展只走 `rpi` 生态扩展与 MCP。
+10. **生态复用优先，禁止重复自研（Reuse-First）**：凡是运行时或成熟开源已有标准实现的能力（如规划模式、目标跟踪、会话待办、外部检索、MCP 等），一律优先通过 `loop/` 或 `tools/` 接入现成实现并经 `ToolExecutor` 挂载策略，严禁从零重新发明轮子。自身只保留极薄的粘合层（注册与策略透传）；内建文件 / 进程工具是策略闸门的必需实现，属例外。
+11. **CLI 侧永不碰动钱端点（ADR-0016）**：仓库已转闭源，计费 / 订阅 / 权益落在 `apps/server`（Dodo 托管收银台跳转 + webhook 回传，D1 权益表）；`apps/cli` 只消费权益做配额判定，**不得**调用任何动钱端点。配额闸门仍须满足「确定性、可审计、只能收紧」：只能拒、不能放，且所有工具同路过 `Executor`。产品级插件挂点已下线（ADR-0014），不得新增挂点；能力扩展只走运行时扩展与 MCP。
 
 ---
 
@@ -87,7 +87,7 @@ cd apps/mobile && xcodegen generate && xcodebuild test -project Pally.xcodeproj 
 ```
 
 **测试计数**（2026-11-18 实测）：
-`apps/cli` **244** 项 = 215 项 `#[cfg(test)]` 单测（含卡片围栏白名单与 TS LANGS 的防漂移比对、对话 feed 快照/增量口径、{{report}} 展开与汇报静默、Report 回合汇报原文优先于查库）+ 29 项集成与契约测试（`collaboration_cancel_e2e` 1 / `e2e_task` 5 / `contract_api` 19 / `contract_snapshot` 2 / `device_credentials` 2）。
+`apps/cli` **251** 项 = 222 项 `#[cfg(test)]` 单测（含 `tools::builtin` 工具语义与 `session` 侧车读写）（含卡片围栏白名单与 TS LANGS 的防漂移比对、对话 feed 快照/增量口径、{{report}} 展开与汇报静默、Report 回合汇报原文优先于查库）+ 29 项集成与契约测试（`collaboration_cancel_e2e` 1 / `e2e_task` 5 / `contract_api` 19 / `contract_snapshot` 2 / `device_credentials` 2）。
 `apps/desktop` **33** 项——沙箱限额分档、签名包离线吊销、桥快照映射、Relay 回退 URL、宿主外链 scheme 白名单、通知差分与 `preview.rs` 路径/URL 闸门。
 `shared/ui` **50** 项 headless（`nsh test tests/ui.test.tsx`）——引导与助理创建、首页/工作台、连接器、当前 bot 的任务状态、天气/邮件/快递/购物车/待办/倒数日/翻译/食谱/音乐/汇率/单词/对比/行程/配色/时间线/打卡/代码/纪要/分账/统计图/记账/目标/换算/链接/房贷/健康指标/快捷键/代码对比/决策/时区/密码/Cron/语录/月历/预算/抽签/测验/训练计划/评分/二维码/复利储蓄/正则/文本统计/睡眠周期/日出日落/每日代谢/化学元素/时间戳/空气质量/Base64/比价/运动消耗/配速/日期间隔/油费/百分比/进制/咖啡因/年龄/税后工资/饮水/下载时长/加权成绩/配比缩放/算式/折扣满减/倍速播放/到达时刻/直线距离/中文数字/分期年化/孕周/身份证/周数/小费分摊/价税分离/目标分数/步数换算/购买力/电费/停车/瓷砖/体脂/订阅/颜色对比度/1RM/宏量/子网/回本/Mermaid 围栏解析与原生图元布局、分账结算与复制文本转写、引用头折行封顶与日期分隔线、YYYY-MM-DD 解析收敛、卡片一览页与分类筛选及搜索、会话草稿落盘、卡片索引、侧栏设置与设备连接入口、消息字号档乘数。OpenUI 场景已随 ADR-0018 删除。
 iOS **13** 项 XCUITest（`apps/mobile/PallyUITests`，其中 `LiveApprovalTests` / `LiveChatTests` / `LiveTaskDetailTests` 需运行中的 `pally serve` 与设备凭据，探测不到 `/v1/health` 即 `XCTSkip`）——本轮**未新增**（产物预览的宿主行为暂留人工验收）。

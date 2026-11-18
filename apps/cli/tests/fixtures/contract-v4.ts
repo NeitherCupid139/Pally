@@ -29,7 +29,6 @@
 //   GET  /v1/deliverables
 //   GET  /v1/craft | /v1/craft/bundle
 //   GET  /v1/approval/list   POST /v1/approval/decide
-//   GET  /v1/ask/pending   POST /v1/ask/answer   （插件 ask_user 的待答问题与应答，桥接命令 askAnswer）
 //   GET  /v1/secret/status   POST /v1/secret/set | /v1/secret/clear
 //   POST /v1/device/register | /v1/device/revoke | /v1/device/heartbeat | /v1/device/pubkey
 //   POST /v1/device/pair/start

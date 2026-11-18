@@ -65,7 +65,7 @@
 | NSH（[Native Shell](https://nsh.dev/)）CLI | `0.5.1` | 仓库根 `.nsh-version`（唯一真源）；`apps/desktop/build.rs` 与 `apps/mobile/scripts/sync.sh` 都读这份；`apps/desktop/Cargo.toml` 的 `nsh-engine` / `nsh-platform-macos` 用 `=0.5.1` 精确锁定 |
 | iOS SDK（`NativeShell.xcframework`） | `0.5.0` 起由 release asset `nsh-embed-ios.zip` 单独发行 | 解压后把 `embed/ios/` 放到 `~/.nsh/embed/ios/`（或 `PALLY_NSH_EMBED` 显式指定）；`nsh component add ios` 只装 `runtime/ios` 运行器，不含 XCFramework；`sync.sh` 拷进 `apps/mobile/Frameworks/`（生成物，不入库） |
 | Rust toolchain | `stable`（含 `rustfmt`、`clippy`） | 根 `rust-toolchain.toml` |
-| `rpi-*` 底座 | 核心五件 `0.7.1`（`rpi-agent` / `rpi-ai` / `rpi-tools` / `rpi-harness` / `rpi-extensions`）；扩展件各自版本 | `apps/cli/Cargo.toml` |
+| `octet` 运行时 | `octet-agent` / `octet-ai` 同 tag `v0.10.4`（未发 crates.io，git tag 锁定）；扩展件已下线 | `apps/cli/Cargo.toml` |
 | Cargo 依赖（CLI + 桌面） | 单一 workspace 锁 | 根 `Cargo.lock`（**入库**；`apps/cli` 与 `apps/desktop` 共享同一份 `target/` 与依赖锁） |
 | iOS 工程 | `project.yml`（`.xcodeproj` 为生成物，不入库） | `apps/mobile/project.yml`；`xcodegen` 生成 |
 | Bun 包管理（server） | `bun install`（`apps/server/bun.lock` 入库） | `apps/server/package.json` |
@@ -77,7 +77,7 @@
 
 1. **NSH 严格同版本**：`.nsh-version` 是唯一真源；`build.rs` 跑 `nsh --version` 取语义版本号与它精确比对（只比版本号，不比 commit 后缀），不等即 panic（`check_version`）；`Cargo.toml` 的 nsh 依赖用 `=` 锁定，不收补丁级漂移（`TECH_STACK.md` §7）。没有 `nsh` 时构建**不静默降级**——仅在只跑 Rust 单测时显式设 `NSH_ALLOW_STUB=1`，产物是 stub、不能运行界面。
 2. **根 `Cargo.lock` 入库**（workspace 单锁）。`target/`、`build/`、`.nsh/`、`apps/desktop/assets/`、`Frameworks/`、`Pally/nsh/`、`Pally/nsh-gallery/`、`Pally.xcodeproj` 等生成物不入库（见根 `.gitignore` 与 `apps/mobile/.gitignore`）。
-3. **`rpi-*` 核心五件同版本一起升**；扩展件各自版本，一律只经 `apps/cli/src/loop/` 适配层使用，不散落到业务代码（ADR-0006）。
+3. **`octet` 两件同 tag 一起升**；一律只经 `apps/cli/src/loop/` 适配层使用，不散落到业务代码（ADR-0046）。
 
 ---
 
@@ -380,7 +380,7 @@ EOF
 - **`nsh` 整体升级**：只改仓库根 `.nsh-version`，再同步 `apps/desktop/Cargo.toml` 的 `nsh-engine` / `nsh-platform-macos`（`=x.y.z`）并 `cargo update`；
   `build.rs` 与 `sync.sh` 都读 `.nsh-version`，无需改字面量。版本漂移会产出壳加载不了的 bundle（`BYTECODE_VERSION` 绑定），`build.rs` 会直接失败。
   iOS 侧还要重跑 `sync.sh` 换掉 `NativeShell.xcframework`；第三方 `.nshpkg` 需按新字节码版本重新签发/验签。
-- **`rpi-*`**：核心五件一起升；扩展件各自版本，升级只动 `loop/` 适配层，不让 `rpi-*` API 漏到业务代码（ADR-0006）。
+- **`octet`**：两件同 tag 一起升；升级只动 `loop/` 适配层，不让 `octet-*` API 漏到业务代码（ADR-0046）。会话格式变更不提供旧文件兼容。
 - **Rust toolchain**：锁 `stable` 通道（`rust-toolchain.toml`）；升级时同步跑 `cargo clippy` 与 `cargo check`。
 - 升级 checklist：改版本号 → `cargo build --workspace`（桌面会重编 `shared/ui` 与画廊）→ iOS 重跑 `sync.sh` / `xcodegen generate` / `xcodebuild` →
   `cd shared/ui && nsh check App.tsx` → 桌面 `./make-app.sh` 重新打包 → 备份确认。

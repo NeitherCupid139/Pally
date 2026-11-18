@@ -1,4 +1,4 @@
-//! 任务状态机（自研，**不交给 rpi**）。
+//! 任务状态机（自研，**不交给运行时**）。
 //!
 //! 对应 `docs/ARCHITECTURE.md` §3.3 的 Mermaid 状态图：
 //!
@@ -144,7 +144,7 @@ pub struct Task {
     pub seq: u64,
     pub created_at: i64,
     pub updated_at: i64,
-    /// 绑定的 session id（`rpi-harness` 的 session 树）。
+    /// 绑定的 session id（octet 会话）。
     pub session_id: Option<String>,
     /// 最近一次错误摘要（不含正文）。
     pub last_error: Option<String>,

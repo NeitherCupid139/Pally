@@ -1,5 +1,7 @@
 # RPI_DURABLE_EVALUATION — `rpi-harness` durable 接入评估
 
+> **历史文档（2026-11-18）**：本评估针对 `rpi-harness`，该运行时已被 [ADR-0046](adr/ADR-0046-octet-as-only-agent-runtime.md) 整体替换为 `octet`。文中关于 durable 队列 / 恢复的结论仅作历史参考，不再约束实现。
+
 | 字段 | 值 |
 | --- | --- |
 | 文档编号 | PALLY-RPI-DURABLE-EVAL |

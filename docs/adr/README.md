@@ -22,7 +22,7 @@ NSH 特指 [nsh.dev](https://nsh.dev/) 的 Native Shell。
 | [ADR-0003](ADR-0003-nsh-cross-platform-ui.md) | UI 使用 NSH，不自建跨端框架 | 已采纳 | `ARCHITECTURE.md` §2；ADR-0007；ADR-0038 |
 | [ADR-0004](ADR-0004-relay-control-data-plane.md) | Relay 控制面与数据面分离，数据面可替换 | 已采纳 | `PRD.md` §6；`ARCHITECTURE.md` §5；ADR-0013 |
 | [ADR-0005](ADR-0005-cross-bot-sharing-defaults.md) | 助理之间共享本人上下文，不做跨用户共享与逐字段授权 | 已采纳 | `PRD.md` §5、§7；`PERMISSIONS.md`；`MULTI_AGENT.md` §2 |
-| [ADR-0006](ADR-0006-llm-framework-as-adapter.md) | 复用 `rpi` Agent Loop，业务状态与权限由 Pally 持有 | 已采纳 | `AGENT_RUNTIME.md`；ADR-0002 |
+| [ADR-0006](ADR-0006-llm-framework-as-adapter.md) | 复用 `rpi` Agent Loop，业务状态与权限由 Pally 持有 | 已被 ADR-0046 取代 | `AGENT_RUNTIME.md`；ADR-0002 |
 | [ADR-0007](ADR-0007-first-party-module-packaging.md) | 首方 NSH 模块内嵌；第三方模块使用签名包 | 已采纳 | `ARCHITECTURE.md` §2；`DEPLOYMENT.md` §9；ADR-0003 |
 | [ADR-0009](ADR-0009-dag-scheduling-ownership.md) | Scheduler 判定 DAG 何时可运行，Loop 决定如何执行 | 已采纳 | `ARCHITECTURE.md` ARCH-Q5；`MULTI_AGENT.md` §6；ADR-0002、ADR-0006 |
 | [ADR-0012](ADR-0012-mcp-external-tools.md) | MCP 外部工具经统一执行与授权管线接入 | 已采纳 | `AGENT_RUNTIME.md` §7.6；`PERMISSIONS.md` §4；`API_SPEC.md` §4 |
@@ -45,6 +45,7 @@ NSH 特指 [nsh.dev](https://nsh.dev/) 的 Native Shell。
 | [ADR-0042](ADR-0042-telegram-slack-skip-whatsapp.md) | 通讯接入 Telegram 与 Slack，WhatsApp 暂不接入 | 已采纳 | `API_SPEC.md` §5（`im.*`）；`ACCEPTANCE-RUNBOOK.md` §6 |
 | [ADR-0043](ADR-0043-location-host-native.md) | 定位由宿主原生按需获取，CLI 只发请求 | 已采纳 | `PERMISSIONS.md` §4；`API_SPEC.md` §9；`AGENT_RUNTIME.md` §6 |
 | [ADR-0045](ADR-0045-restore-dual-agent-chat.md) | 主 Bot 恢复双 Agent 结构（恢复 ADR-0033） | 已采纳 | `AGENT_RUNTIME.md` §5.6；`API_SPEC.md` §5；`DATA_MODEL.md` §3；`PERMISSIONS.md` §4 |
+| [ADR-0046](ADR-0046-octet-as-only-agent-runtime.md) | 采用 `octet` 作为唯一 Agent 运行时，移除 `rpi` | 已采纳 | `ARCHITECTURE.md`；`AGENT_RUNTIME.md`；`PERMISSIONS.md`；ADR-0006 |
 
 ### 不再复用的编号
 

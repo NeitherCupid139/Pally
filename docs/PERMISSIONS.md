@@ -150,7 +150,7 @@ pub fn is_expired(&self, now: i64) -> bool {
 | `fs.read` / `fs.list` / `fs.grep` / `fs.find` | R0 | 只读 |
 | `audit.` | R0 | 审计查询（按命名假定只读） |
 | `echo` | R0 | 原样回显（离线冒烟用，无副作用） |
-| `fs.write` / `fs.edit` | R2 | 可逆本地写，逐次确认（审批卡；`allow_all` 模式下自动）——对齐 `rpi-permission-gate` 的 bash/write/edit 逐次确认语义 |
+| `fs.write` / `fs.edit` | R2 | 可逆本地写，逐次确认（审批卡；`allow_all` 模式下自动）——沿用 bash/write/edit 逐次确认语义 |
 | `shell.exec` | **R2** | 任意命令，默认逐次确认 |
 | `connector.read` | R1 | 连接器读（含邮件读：`mail_list` / `mail_read`） |
 | `location.read` | R1 | 当前位置（`location_current`，ADR-0043 + ADR-0044）：坐标由**宿主原生**取位（CoreLocation / CLLocationManager）经原生专用端点回传，CLI 自己不读系统定位也不从 IP / 时区推断；自动放行留审计。**披露面**：坐标会进模型上下文，随后续提示词发往模型供应商（BYOK 下是用户自己配的那家）——边界由「工具请求时按需弹系统授权框 + 用户显式关闭总开关」与「模型是否调用」承担；工具描述要求只在必要时调用 |
@@ -159,11 +159,11 @@ pub fn is_expired(&self, now: i64) -> bool {
 | `project.read` / `project.write` | R1 | 项目共享上下文读 / 写（本库 `project_docs` 表，模型经 `project_note` 记录结论，同标题覆盖；ADR-0034） |
 | `craft.build` | R1 | Craft 应用落盘（模型现写的网页写进 `craft/<id>/`；ADR-0037）。**编译链路已取消**：该动作随 TSX 链路一起待清理移除 |
 | `task.steer` / `task.cancel` | R1 | 前台 Chat Agent 对后台任务的控制（双 Agent，ADR-0033/0045）：`agent_steer` 把排队消息捞成 steering 注入（失败原样回队首，绝不丢消息），`agent_cancel` 取消。都是**任务级工具**（构造时钉住焦点任务，包 `GuardedRunner` 过全管线），审计落在目标任务的事件流；R1 自动放行留审计。后台任务侧的真实审批闸门照常生效 |
-| `agent.state` | R1 | rpi 生态插件的本地会话状态类动作（`todo` / `goal` / `plan_mode_*` / `ask_user`）：自动放行留审计。`ask_user` 的应答不经策略（回答是用户本人给的，写回插件邮箱） |
+| `agent.state` | R1 | **已下线**（插件宿主随 ADR-0046 移除）：原插件 `todo` / `goal` / `plan_mode_*` 的本地会话状态类动作；等级保留供历史审计回看 |
 | `connector.write` | R2 | 连接器写 |
 | `mcp.call` | R2 | 外部 MCP 工具，宿主不可知其副作用 |
-| `web.fetch` | R2 | rpi 生态插件的外部网络动作（`webfetch`），逐次确认 |
-| `agent.delegate` | R2 | rpi 生态插件的委派动作（`delegate_task`）：新建真实子任务行并阻塞等待回报，逐次确认。同一回合多个调用经 rpi loop 并行批次（默认 `Parallel`）并发执行——即子代理并行，每个子任务行独立过全部策略管线 |
+| `web.fetch` | R2 | 外部网络动作（`webfetch`）：插件宿主下线后暂无内建工具产出该动作，MCP 侧走 `mcp.call`；逐次确认 |
+| `agent.delegate` | R2 | **已下线**（子代理插件随 ADR-0046 移除）：原 `delegate_task` 的委派动作；等级保留供历史审计回看 |
 | `net.share` | R2 | 对外共享 |
 | `federation.send` | R2 | **已下线**（跨用户共享移除，ADR-0005） |
 | `calendar.write` | R2 | 写日历 |
@@ -184,7 +184,7 @@ pub fn is_expired(&self, now: i64) -> bool {
    `photos_recent`/`music_now_playing`/`notes_list`/`reminders_list`/`calendar_today`/`mood_check`/`heart_rate_check`/`sleep_check`/`location_current`/`spend_log`/`spend_summary`/`health_import`/`memory_save`/`memory_search`/`memory_delete`/`soul_note`/`project_note`/`agent_steer`/`agent_cancel` = R1，`write`/`edit`/`bash`/`mail_send`/`reminder_add`/`calendar_add` = R2，其余 = R1），它是判定的**下限**，只能抬不能压，详见 §4.4。
 3. 前缀匹配意味着**新增动作必须显式分级**：任何以 `fs.read` 开头的新动作都会被当成 R0，
    任何以 `audit.` 开头的新动作同理。新增工具或动作类别时，先补 `BASE_RULES` 再加工具。
-4. **rpi 生态权限插件的边界**：`rpi-permissions`（读写 `.pi/permissions.json` 的 `permissions`
+4. **外部权限插件的边界**（历史结论；插件宿主已随 ADR-0046 下线）：`rpi-permissions`（读写 `.pi/permissions.json` 的 `permissions`
    工具）已移除——职责由自家 Policy Engine + grants 承担，不双轨。官方
    [`rpi-permission-gate`](https://github.com/pi-rust/rpi-package/tree/main/packages/rpi-permission-gate)
    0.1.2（`before_tool_call` veto + UiDialog 确认 bash/write/edit）**不装**：它与自家闸门
@@ -574,7 +574,7 @@ tool_started.params_hash
 
 补充说明：
 
-- T-01 覆盖全部工具调用入口：Agent Loop、`pally tool`、`rpi` 生态扩展工具、MCP 工具都进 `Executor`。
+- T-01 覆盖全部工具调用入口：Agent Loop、`pally tool`、运行时扩展工具、MCP 工具都进 `Executor`。
   任何「R2/R3 必须停在 `waiting_approval`」的结论在全部入口成立；`waiting_approval` 是持久状态，
   重启原样保留（不当作崩溃残留）。
 - T-02 / T-04 / T-05 / T-09 / T-10 是完整性边界，不是绕过身份认证。
@@ -607,7 +607,7 @@ tool_started.params_hash
 
 产品级插件挂点已从产品范围下线：不再提供用量汇、准入、工具、Source、扩展端点、子命令、生命周期与功能开关等挂点，也不再维护「插件只能收紧」那套不变量。
 
-能力扩展只有两条路：`rpi` 生态扩展（ADR-0006）与 MCP（ADR-0012）。两者仍受本文 §4 的风险分级与 §5 的审批闸门约束，工具一律经 `Registry` → `Executor`。
+能力扩展只有两条路：运行时扩展（ADR-0046）与 MCP（ADR-0012）。两者仍受本文 §4 的风险分级与 §5 的审批闸门约束，工具一律经 `Registry` → `Executor`。
 
 若将来恢复插件机制，必须新开 ADR 并重新定义信任域与不变量；不得直接引用已下线的旧约定。
 

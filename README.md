@@ -178,7 +178,7 @@ bun run dev                 # wrangler dev，http://localhost:8787
 | 先做什么、做到什么算完成 | [`docs/ROADMAP.md`](docs/ROADMAP.md) |
 | 系统怎么分层、代码放哪 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) |
 | 每端用什么技术 | [`docs/TECH_STACK.md`](docs/TECH_STACK.md) |
-| 运行时怎么实现、`rpi` 边界在哪 | [`docs/AGENT_RUNTIME.md`](docs/AGENT_RUNTIME.md) |
+| 运行时怎么实现、`octet` 边界在哪 | [`docs/AGENT_RUNTIME.md`](docs/AGENT_RUNTIME.md) |
 | 数据怎么存、表结构是什么 | [`docs/DATA_MODEL.md`](docs/DATA_MODEL.md) |
 | CLI / 宿主桥的接口契约 | [`docs/API_SPEC.md`](docs/API_SPEC.md) |
 | 数据面线路协议 | [`docs/PROTOCOL.md`](docs/PROTOCOL.md) |

@@ -21,8 +21,8 @@
 | 先做什么、做到什么算完成 | [`ROADMAP.md`](ROADMAP.md) |
 | 系统怎么分层、代码放哪 | [`ARCHITECTURE.md`](ARCHITECTURE.md) |
 | 每端用什么技术 | [`TECH_STACK.md`](TECH_STACK.md) |
-| 运行时怎么实现、`rpi` 边界在哪 | [`AGENT_RUNTIME.md`](AGENT_RUNTIME.md) |
-| 要不要接入 `rpi-harness` 的 durable 能力 | [`RPI_DURABLE_EVALUATION.md`](RPI_DURABLE_EVALUATION.md) |
+| 运行时怎么实现、`octet` 边界在哪 | [`AGENT_RUNTIME.md`](AGENT_RUNTIME.md) |
+| 旧 `rpi` 运行时 durable 能力评估（历史，已被 ADR-0046 取代） | [`RPI_DURABLE_EVALUATION.md`](RPI_DURABLE_EVALUATION.md) |
 | 数据怎么存、表结构是什么 | [`DATA_MODEL.md`](DATA_MODEL.md) |
 | CLI 与宿主桥的接口契约 | [`API_SPEC.md`](API_SPEC.md) |
 | 数据面线路协议 | [`PROTOCOL.md`](PROTOCOL.md) |
@@ -52,8 +52,8 @@
 | `ROADMAP.md` | 阶段、交付物编号、退出标准、冻结门槛 | 产品 + 技术 |
 | `ARCHITECTURE.md` | 结构、组件职责、边界、契约层 | 技术 |
 | `TECH_STACK.md` | 逐端技术选型（语言/框架/库/产物/版本锁定） | 技术 |
-| `AGENT_RUNTIME.md` | 运行时实现地图、`rpi` 隔离边界、恢复与幂等 | 技术 |
-| `RPI_DURABLE_EVALUATION.md` | `rpi-harness` durable 接入评估与试点边界；不承载架构决策 | 技术 |
+| `AGENT_RUNTIME.md` | 运行时实现地图、`octet` 隔离边界、恢复与幂等 | 技术 |
+| `RPI_DURABLE_EVALUATION.md` | 历史：`rpi-harness` durable 接入评估（ADR-0046 已取代该运行时）；不承载架构决策 | 技术 |
 | `DATA_MODEL.md` | 核心实体、本地 SQLite 表结构、事件 schema、迁移规则 | 技术 |
 | `API_SPEC.md` | Typed Client API 逐端点契约、鉴权、错误码、宿主桥 | 技术 |
 | `PROTOCOL.md` | 数据面线路协议：帧参考、close 语义、限额、错误码 | 技术 |

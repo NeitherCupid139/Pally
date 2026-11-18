@@ -840,7 +840,7 @@ fn spawn_tick_watcher(rt: &Arc<Runtime>, bot: &str, task: &Task) {
 // ---------------------------------------------------------------------------
 
 /// 跑一轮前台 Chat Agent：串行锁 + 上下文（历史 + 后台状态摘要）+ 短回合。
-/// assistant 消息**落定即写** `chat_messages`（rpi 的 MessageEnd 先于工具执行，
+/// assistant 消息**落定即写** `chat_messages`（运行的 TurnFinished 先于工具执行，
 /// 「先回复用户，再动工具」由此成立）。User 回合失败（取消除外）落一条固定
 /// 文案的 feed 结果行；Report 回合失败由 `report_with_fallback` 原文直达。
 async fn chat_turn(rt: &Arc<Runtime>, bot: &str, trigger: ChatTrigger) -> Result<()> {
@@ -1079,9 +1079,9 @@ async fn chat_turn_inner(
         observer,
         signal,
         steer: None,
-        exec_context: focus_task
-            .as_deref()
-            .map(|tid| crate::runtime::plugin_exec_context(rt, tid)),
+        exec_context: None,
+        work_dir: rt.config.work_dir.clone(),
+        session_path: None,
     };
     let out = crate::engine::run_continue(config).await;
     if let Some(processor) = a2ui_processor.as_ref() {

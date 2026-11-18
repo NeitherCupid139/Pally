@@ -1,6 +1,6 @@
 //! SQLite 持久化：任务、事件、审批、审计。
 //!
-//! 与 `session/`（rpi-harness 的对话 session 树）**分开**：
+//! 与 `session/`（octet 的对话会话）**分开**：
 //! session 是执行连续性（崩溃恢复单位），这里是**业务状态与审计**（授权判定依据）。
 //! 见 `docs/ARCHITECTURE.md` §1.1 的说明，两者不可合并。
 //!
@@ -465,7 +465,7 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id, created_at DESC);
     "#,
     // v27：每次调用所用模型的真实上下文窗口。会话页的上下文点阵不能再把
-    // 「一窗」写死成 128K——rpi-ai 的 Model 自带 context_window（200K / 1M…），
+    // 「一窗」写死成 128K——运行时的模型描述自带 context_window（200K / 1M…），
     // 记账时一并落库；v27 之前的老行没有这一列（NULL），展示侧回落缺省口径。
     r#"
     ALTER TABLE usage_records ADD COLUMN context_window INTEGER;

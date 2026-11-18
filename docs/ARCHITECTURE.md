@@ -38,7 +38,7 @@ flowchart TB
         subgraph COMP["组件"]
             direction LR
             C1["Runtime API · Task Scheduler · Event Store"]
-            C2["Agent Loop（rpi）· Model Gateway（rpi-ai）· Tool Registry"]
+            C2["Agent Loop（octet）· Model Gateway · Tool Registry"]
             C3["Policy Engine · Approval Svc · Connector Host"]
             C4["Audit Log · Secret Store"]
         end
@@ -72,7 +72,7 @@ Android、Windows、Linux、Web 端尚未建壳（六端范围见 ADR-0038）。
 3. **本地与云边界**：模型 Key 与正文默认不出本机；上云的只有必要元数据与加密帧（ADR-0004）。
 4. **可信与不可信边界**：对方 Bot 内容、下发模块一律按不可信输入处理（ADR-0005）。
 
-**核心实现原则：复用优先（Reuse-First）**：凡是 `rpi-*` 生态或成熟开源已有标准实现的能力（如目标跟踪、计划模式、会话待办、结构化提问、外部检索、MCP 适配等），一律优先直接引入现成 crate 复用，禁止自研重复轮子。系统自身只做极薄的胶水层：经 `loop/` 模块适配并穿过 `wrap_builtin` / `Executor` 挂载统一策略与审计。
+**核心实现原则：复用优先（Reuse-First）**：凡是运行时或成熟开源已有标准实现的能力（如目标跟踪、计划模式、会话待办、结构化提问、外部检索、MCP 等），一律优先引入现成实现，禁止重复自研。系统自身只做极薄的胶水层：经 `loop/` 适配并穿过 `Executor` 挂载统一策略与审计；内建文件 / 进程工具是策略闸门的必需实现，属明确的例外。
 
 ---
 
@@ -114,7 +114,7 @@ Pally/
     ├── ROADMAP.md       # 路线图与退出标准
     ├── ARCHITECTURE.md  # 本文：结构
     ├── TECH_STACK.md    # 逐端技术选型
-    ├── AGENT_RUNTIME.md # 运行时实现地图与 rpi 边界
+    ├── AGENT_RUNTIME.md # 运行时实现地图与 octet 边界
     ├── DATA_MODEL.md    # 实体、表结构、事件与迁移
     ├── API_SPEC.md      # Typed Client API 与宿主桥契约
     ├── PROTOCOL.md      # 数据面线路协议
@@ -142,14 +142,14 @@ apps/cli/
 │   ├── logging.rs      # tracing 脱敏 writer
 │   ├── util.rs         # 跨模块共用的小工具（now_ms 等，单一真源）
 │   ├── runtime/        # 任务状态机、Task Scheduler（scheduler.rs：DAG 准入与失败传播）
-│   ├── loop/           # rpi-* 的唯一隔离层（模块名 `engine`）
+│   ├── loop/           # octet-* 的唯一隔离层（模块名 `engine`）
 │   ├── policy/         # Policy Engine（R0–R3）、Grant 求值
 │   ├── approval/       # Approval Service、参数哈希、幂等键
-│   ├── model/          # Model Gateway（rpi-ai StreamFn 适配）+ import.rs（模型配置一键导入）
-│   ├── tools/          # Tool Registry、Executor 受控包装、内建工具与连接器（mail / reminders / calendar）
+│   ├── model/          # Model Gateway（经 `loop/` 解析 provider 与模型）+ import.rs（模型配置一键导入）
+│   ├── tools/          # Tool Registry、Executor 受控包装、内建工具（`builtin.rs`）与连接器（mail / reminders / calendar）
 │   ├── mcp/            # MCP 客户端（stdio / Streamable HTTP），外挂工具仍走 tools 的策略 / 幂等 / 审计
 │   ├── skills.rs       # 全局技能指令包（`<data_dir>/skills.json`），启用后拼进系统提示词
-│   ├── session/        # rpi-harness 接入：session 树、JSONL、崩溃恢复
+│   ├── session/        # octet 会话 + Pally transcript 侧车：JSONL、崩溃恢复
 │   ├── account/        # 账户登录（Better Auth 直连 OAuth + 本机回环一次性令牌、会话缓存、登出；ADR-0017）
 │   ├── device/         # 设备注册与短期连接票据（最小控制面，本地承载）
 │   ├── store/          # SQLite：Task / Event / Approval / Federation 表 + schema 迁移
@@ -165,12 +165,12 @@ apps/cli/
 │   ├── ipc_client.rs   # 终端 → 运行中的 `pally serve` 的本机 IPC 客户端
 │   ├── e2e.rs          # 帧体端到端加密（Relay 只见密文）
 │   └── nat.rs          # NAT 映射行为探测（STUN）
-├── Cargo.toml          # 直接依赖 rpi-agent / rpi-ai / rpi-tools / rpi-harness / rpi-extensions；生态扩展以 cdylib 安装
-└── Cargo.lock          # 提交入库（rpi-* 与全部依赖锁定）
+├── Cargo.toml          # 直接依赖 octet-agent / octet-ai（git tag 锁定）；不再有 rpi-* 依赖
+└── Cargo.lock          # 提交入库（octet 与全部依赖锁定）
 ```
 
-- **`loop/` 是隔离层**：`rpi-*` 的 API 只允许在这里出现，其他模块不得直接 `use rpi_*`。
-  这是 ADR-0006 判定标准 1（可整体移除）的实现手段。目录名 `loop` 是 Rust 关键字，
+- **`loop/` 是隔离层**：`octet-*` 的 API 只允许在这里出现，其他模块不得直接 `use octet_*`。
+  这是 ADR-0046（唯一运行时、可整体替换）的实现手段。目录名 `loop` 是 Rust 关键字，
   故模块名取 `engine`。
 - **`session/` 与 `store/` 不同**：session 是对话与执行的连续记录（崩溃恢复单位），
   Task/Event/Audit 是业务状态与审计（授权判定依据）。两者不可合并。
@@ -184,7 +184,7 @@ apps/cli/
 2. **`apps/server` 不做业务决策**。它只做身份、设备、票据、加密帧转发与限额。
 3. **`shared/ui` 不含平台 API**。通知/推送/后台/生物识别一律走宿主 Adapter。
 4. **React 技术栈不进生产**。交付 UI 只有 NSH 元素（`View`/`Text`/`List`/`NavStack`）。
-5. **商业能力不进插件层**（ADR-0014、ADR-0016）：计费 / 配额 / 订阅 / Managed 由服务端与 CLI 的权益闸门承担，直接写在主仓；**产品级插件挂点已下线**，不再保留「插件只能拒不能放」那套机制。能力扩展只有两条路：`rpi` 生态扩展（ADR-0006）与 MCP（ADR-0012）。
+5. **商业能力不进插件层**（ADR-0014、ADR-0016）：计费 / 配额 / 订阅 / Managed 由服务端与 CLI 的权益闸门承担，直接写在主仓；**产品级插件挂点已下线**，不再保留「插件只能拒不能放」那套机制。能力扩展只有两条路：运行时扩展（ADR-0046）与 MCP（ADR-0012）。
 
 ---
 
@@ -343,13 +343,13 @@ biometrics     · keychain       · deepLink    · updater
 | 组件 | 职责 | 实现来源 | 明确不做 |
 | --- | --- | --- | --- |
 | Runtime API | 对外 IPC/HTTP 入口，鉴权与原生专用头 | 自研（axum，仅 loopback） | 不做业务决策 |
-| Agent Loop | 规划、调模型、调度工具 | **`rpi-agent`**（经 `loop/` 隔离） | 不推进业务状态机、不判定风险 |
-| Model Gateway | Provider 适配、超时、用量 | **`rpi-ai`**（`StreamFn`） | 不持有明文 Key（走 Secret Store）；无重试循环 |
-| Tool Registry | 工具注册、Schema、内建工具 | **`rpi-tools`** + **`rpi` 生态扩展** + 自研注册表 | 不直接对外暴露网络入口 |
+| Agent Loop | 规划、调模型、调度工具 | **`octet-agent`**（经 `loop/` 隔离） | 不推进业务状态机、不判定风险 |
+| Model Gateway | Provider 适配、超时、用量 | **`octet-ai`**（`AiClient`） | 不持有明文 Key（走 Secret Store） |
+| Tool Registry | 工具注册、Schema、内建工具 | 自研注册表 + **`tools::builtin`** 内建工具 | 不直接对外暴露网络入口 |
 | MCP 客户端 | 接入用户自装的外部 MCP server（stdio / Streamable HTTP，工具 + `resources` / `prompts`） | 自研（`mcp/`） | 不越过 `tools` 的策略 / 幂等 / 审计 |
 | Task Scheduler | 任务编排与 DAG 准入（依赖准入 / 失败传播） | 自研（`runtime/`、`runtime/scheduler.rs`） | 不做审批；无持久队列与并发限流 |
 | 任务状态机 | `queued → … → succeeded` 与审批闸门 | **自研**（`runtime/`） | 不能由 session 替代 |
-| Session | 对话与执行记录、崩溃恢复 | **`rpi-harness`** | 不是业务状态 |
+| Session | 对话与执行记录、崩溃恢复 | **`octet` `Session`** + Pally transcript 侧车 | 不是业务状态 |
 | Policy Engine | 风险分级 R0–R3、授权判定 | **自研** | **不由模型驱动** |
 | Approval Service | 审批绑定、参数哈希、过期 | **自研** | 不做动作执行 |
 | Event Store | 事件持久化、`seq` 单调、schema 版本 | 自研 | 默认不存正文 |
@@ -532,7 +532,7 @@ flowchart TB
 
 | 编号 | 问题 | 影响 | 归属 |
 | --- | --- | --- | --- |
-| ARCH-Q2 | `rpi-*` 版本升级策略（核心 `rpi-agent` / `rpi-ai` / `rpi-tools` / `rpi-harness` / `rpi-extensions` 同版 `0.7.1`；生态扩展以 cdylib 加载、ABI 4，不进依赖树） | Agent Loop / 会话层 | ADR-0006、ADR-0032 复核 |
+| ARCH-Q2 | `octet` 版本升级策略（`octet-agent` / `octet-ai` 同 tag `v0.10.4`，未发布 crates.io、只能 git 锁；升级只动 `loop/`） | Agent Loop / 会话层 | ADR-0046 复核 |
 | ARCH-Q4 | 会话正文是否允许上云（默认不允许） | 隐私/体验 | 待产品决策 |
 
 结构问题的归属（决定写进对应 ADR，本文只留索引）：ARCH-Q1 → ADR-0007（首方模块 `nsh build` 内嵌，第三方签名包）；ARCH-Q3 → ADR-0010（Relay 迁 Rust 的 C1–C4 判据）；ARCH-Q5 → ADR-0009（DAG 准入归 Scheduler，Loop 只在准入后被调用）。

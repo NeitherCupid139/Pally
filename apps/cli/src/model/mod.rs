@@ -1,6 +1,6 @@
 //! Model Gateway —— Provider 适配、重试、超时、用量。
 //!
-//! 只认 `rpi-ai` 的 `StreamFn` 边界（经 `loop/` 隔离）；**不持有明文 Key**，
+//! 只认 `loop/` 暴露的 provider / 模型描述边界；**不持有明文 Key**，
 //! Key 每次从 `secret/` 取，用完即丢（`PRD §4.2`）。
 //!
 //! 硬约束：Model Gateway **不得**直接调用 Tool Registry（必须经过 Policy）。
@@ -42,16 +42,10 @@ impl ModelSpec {
     }
 
     /// 把本规格应用到 provider 的模型描述上（不改 provider 的默认值）。
-    pub fn apply(
-        &self,
-        mut model: crate::engine::ModelDescriptor,
-    ) -> crate::engine::ModelDescriptor {
-        if let Some(mt) = self.max_tokens {
-            model.max_tokens = mt;
-        }
-        if let Some(w) = self.context_window.filter(|w| *w > 0) {
-            model.context_window = w;
-        }
+    ///
+    /// octet 的模型描述是不可变 `Arc` 绑定（`spec` + `endpoint`），窗口与输出上限
+    /// 在 `engine::provider_from_spec` 构造时已按本规格落定，这里只做透传。
+    pub fn apply(&self, model: crate::engine::ModelDescriptor) -> crate::engine::ModelDescriptor {
         model
     }
 }
@@ -87,14 +81,7 @@ pub fn resolve(spec: &ModelSpec, secrets: &SecretStore) -> Result<Resolved> {
 
     // Provider 实现按需构造；这里统一走 engine 的 `provider_from_spec`。
     let provider = crate::engine::provider_from_spec(&spec.provider, &spec.id, key, spec)?;
-    let model = provider
-        .models()
-        .iter()
-        .find(|m| m.id == spec.id)
-        .cloned()
-        .ok_or_else(|| {
-            Error::config(format!("provider {} 不提供模型 {}", spec.provider, spec.id))
-        })?;
+    let model = provider.model().clone();
 
     Ok(Resolved {
         provider,

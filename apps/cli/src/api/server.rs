@@ -23,16 +23,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::api::{
-    AgentRegister, ApiResponse, ApprovalDecide, ApprovalView, AskAnswer, DeviceHeartbeat,
-    DeviceHeartbeatAck, DevicePairStart, DevicePairStarted, DeviceRegister, DeviceRegistered,
-    DeviceRevoke, DeviceSetPubkey, DeviceTicketRequest, DeviceView, DiagnosticAction,
-    DiagnosticCheckView, DiagnosticStatus, DiagnosticsView, EventView, ExtImportApply,
-    FederationDeliver, FederationQueued, FederationRuleRevoke, FederationRuleView,
-    FederationRulesView, FederationSend, MemoryDelete, MemoryMigrate, MemoryUpdate,
-    ModelImportApply, ModelImported, PolicyProbe, PolicyResult, SecretSet, SuggestDecide,
-    SuggestDecided, SuggestionView, SyncAck, SyncAcked, TaskChat, TaskChatResult, TaskContinue,
-    TaskCreate, TaskCreated, TaskList, TaskRun, TaskSessionClear, TaskSessionCleared, TaskView,
-    TicketIssued, CONTRACT_VERSION,
+    AgentRegister, ApiResponse, ApprovalDecide, ApprovalView, DeviceHeartbeat, DeviceHeartbeatAck,
+    DevicePairStart, DevicePairStarted, DeviceRegister, DeviceRegistered, DeviceRevoke,
+    DeviceSetPubkey, DeviceTicketRequest, DeviceView, DiagnosticAction, DiagnosticCheckView,
+    DiagnosticStatus, DiagnosticsView, EventView, ExtImportApply, FederationDeliver,
+    FederationQueued, FederationRuleRevoke, FederationRuleView, FederationRulesView,
+    FederationSend, MemoryDelete, MemoryMigrate, MemoryUpdate, ModelImportApply, ModelImported,
+    PolicyProbe, PolicyResult, SecretSet, SuggestDecide, SuggestDecided, SuggestionView, SyncAck,
+    SyncAcked, TaskChat, TaskChatResult, TaskContinue, TaskCreate, TaskCreated, TaskList, TaskRun,
+    TaskSessionClear, TaskSessionCleared, TaskView, TicketIssued, CONTRACT_VERSION,
 };
 use crate::error::Error;
 use crate::runtime::Runtime;
@@ -303,8 +302,6 @@ impl Server {
             .route("/v1/craft/bundle", get(craft_bundle_view))
             .route("/v1/approval/list", get(approval_list))
             .route("/v1/approval/decide", post(approval_decide))
-            .route("/v1/ask/pending", get(ask_pending))
-            .route("/v1/ask/answer", post(ask_answer))
             .route("/v1/secret/status", get(secret_status))
             .route("/v1/secret/set", post(secret_set))
             .route("/v1/secret/clear", post(secret_clear))
@@ -3251,25 +3248,6 @@ async fn suggest_decide(
     })
 }
 
-/// `ask.pending`：插件 ask_user 的待答问题（bridge snapshot 随轮询拉取；
-/// 每次调用顺带从插件邮箱排空新请求，幂等）。
-async fn ask_pending(_auth: Authed, State(st): State<Arc<ApiState>>) -> ApiResult {
-    api_ok(serde_json::json!({ "asks": st.runtime.drain_asks() }))
-}
-
-/// `ask.answer`：回答一条 ask_user 问题（桌面 / iOS 桥的 `askAnswer` 命令）。
-/// 写回插件邮箱后插件 25ms 内取走，工具调用随即继续。
-async fn ask_answer(
-    _auth: Authed,
-    State(st): State<Arc<ApiState>>,
-    Json(req): Json<AskAnswer>,
-) -> ApiResult {
-    st.runtime
-        .answer_ask(&req.request_id, req.values.clone(), req.text.clone())
-        .map_err(|e| not_found(&e.to_string()))?;
-    api_ok(serde_json::json!({ "answered": true }))
-}
-
 async fn approval_list(
     _auth: Authed,
     State(st): State<Arc<ApiState>>,
@@ -5635,7 +5613,6 @@ pub fn contract_skeleton() -> String {
 //   GET  /v1/deliverables
 //   GET  /v1/craft | /v1/craft/bundle
 //   GET  /v1/approval/list   POST /v1/approval/decide
-//   GET  /v1/ask/pending   POST /v1/ask/answer   （插件 ask_user 的待答问题与应答，桥接命令 askAnswer）
 //   GET  /v1/secret/status   POST /v1/secret/set | /v1/secret/clear
 //   POST /v1/device/register | /v1/device/revoke | /v1/device/heartbeat | /v1/device/pubkey
 //   POST /v1/device/pair/start

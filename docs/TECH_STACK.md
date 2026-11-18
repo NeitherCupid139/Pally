@@ -17,7 +17,7 @@
 
 | 端 | 目录 | 语言 | 关键依赖 | 产物 |
 | --- | --- | --- | --- | --- |
-| CLI / 运行时 | `apps/cli` | Rust | `rpi-*` + Tokio + Axum + SQLite | `pally` 二进制 |
+| CLI / 运行时 | `apps/cli` | Rust | `octet-*` + Tokio + Axum + SQLite | `pally` 二进制 |
 | 桌面壳 | `apps/desktop` | Rust | `nsh-platform-macos` | `pally-desktop` 二进制；`make-app.sh` 产出 `Pally.app` |
 | iOS 壳 | `apps/mobile`（iOS） | Swift | `NativeShell.xcframework` | `.app`（模拟器）、签名 `.ipa` |
 | Android 壳 | `apps/mobile`（Android，未建） | Kotlin / Java | `nsh.aar` | 签名 `.apk` |
@@ -33,57 +33,55 @@
 
 **语言**：Rust（`edition 2021`，`rust-version = "1.78"`）
 
-### 1.1 核心依赖：`rpi` 系列 crate
+### 1.1 核心依赖：`octet` 运行时
 
-`rpi` 是一个 **library-first 的 Rust agent runtime**（[pi-rust](https://github.com/bigfish1913/pi-rust)），
-依赖方向单向：`rpi-telemetry → rpi-ai → rpi-agent → rpi-tools → rpi-harness`。
-
-上游 crate 与本项目的关系：
+`octet`（[skaft-software/octet](https://github.com/skaft-software/octet)）是一个 **library-first 的 Rust agent runtime**：
+`octet-ai` 提供 provider 抽象与协议实现，`octet-agent` 在其上提供 Agent Loop、工具契约、effect 策略与会话。
+**未发布到 crates.io**，以 git tag `v=0.10.4`（commit `fc3a6570`）锁定。
 
 | crate | 我们用它做什么 | 状态 |
 | --- | --- | --- |
-| `rpi-agent` | Agent Loop：`AgentTool` trait、事件、hooks、队列、取消 | **直接依赖** `0.7.1` |
-| `rpi-ai` | Provider 抽象：`StreamFn`、消息/流式/tool-schema 类型；Anthropic + OpenAI 兼容 + `faux` | **直接依赖** `0.7.1`（`providers` feature） |
-| `rpi-tools` | 内建 `read`/`write`/`edit`/`bash`/`grep`/`find`/`ls` + `ExecutionEnv` 接缝 | **直接依赖** `0.7.1` |
-| `rpi-harness` | Session tree、JSONL 持久化、compaction、崩溃恢复、run loop | **直接依赖** `0.7.1` |
-| `rpi-extensions` | 宿主侧插件加载器 + 异步跨 ABI 桥（`<data_dir>/plugins` 动态工具插件） | **直接依赖** `0.7.1` |
-| `rpi-telemetry` | span / event 契约（默认 no-op，可选接入） | 传递依赖 `0.7.1`（经 `rpi-ai`） |
-| `rpi-plugin-sdk` | `#[repr(C)]` 插件 ABI，跨编译器版本稳定 | 核心链路传递依赖 `0.7.1`；扩展产物按 `0.3.20` 构建，双方 `RPI_PLUGIN_ABI_VERSION_UNIFIED = 4` |
-| `rpi-tui` | 终端 UI 原语：组件、布局、编辑器、transcript | 不采用（CLI 只有子命令用法，无 TUI） |
-| `rpi-cli` | 上游 CLI 脚手架 | 不采用（我们自建 `pally` 子命令） |
+| `octet-agent` | Agent Loop：`Agent` / `Run` / `AgentEvent`、工具批次、取消与 steering、`Session` 持久化、`EffectBroker` | **直接依赖** `v0.10.4`（git tag） |
+| `octet-ai` | Provider 抽象：`AiClient`、`ModelCatalog`、`Endpoint`、消息/流式/tool-schema 类型；Anthropic + OpenAI 兼容 + `FauxProvider` | **直接依赖** `v0.10.4`（git tag） |
 
-生态扩展 crate（复用优先铁律）：六个工具插件以 cdylib 随二进制分发（`target/<profile>/plugins`，
-用户自装件放 `<data_dir>/plugins`），由 `rpi-extensions` 加载，不进核心依赖树：
-`rpi-todo` `0.3.1`、`rpi-goal` `0.2.1`、`rpi-plan-mode` `0.2.1`、`rpi-ask-user` `0.1.8`、
-`rpi-subagents` `0.1.11`、`rpi-webfetch` `0.1.7`。外部检索不设内建插件，走 MCP（ADR-0012）。
-`rpi-mcp-adapter` `0.2.6`（连带 `rpi-mcp-core` `0.1.0`）仍以库形态接入；`rpi-server` 不接入。
+上游历史：`rpi-*`（`rpi-agent` / `rpi-ai` / `rpi-tools` / `rpi-harness` / `rpi-extensions` 等九个 crate）
+曾是底座，已按 ADR-0046 全部移除；本文其它章节若提到「运行时」均指 `octet`。
 
-> 版本以 `apps/cli/Cargo.toml` 声明为准，解析结果见根 `Cargo.lock`。`rpi-*` 的 API 只允许出现在
-> `src/loop/`，见 `ARCHITECTURE.md` §1.1 与 ADR-0006。
-> **产品级插件机制已下线**（ADR-0014）：能力扩展只走 `rpi` 生态扩展与 MCP（ADR-0012）。
+| 能力 | 现在由谁承担 | 说明 |
+| --- | --- | --- |
+| Agent Loop | `octet-agent` | 工具结果按调用顺序 emit、每轮恰好一次 `TurnFinished`、截断的 tool call 不留悬挂结果 |
+| Provider / 模型目录 | `octet-ai` | Key 每次从 `secret/` 取，不进 provider 状态 |
+| 会话持久化 | `octet-agent::Session` | JSONL；Pally 的 role+text transcript 另存侧车 `<task>.transcript.jsonl` |
+| 内建工具 | **Pally 自研** `src/tools/builtin.rs` | `read`/`write`/`edit`/`bash`/`grep`/`find`/`ls`；必须经 `Executor`，因此不再复用运行时工具 |
+| 插件宿主（cdylib） | **已下线** | `rpi-extensions` / `rpi-mcp-adapter` 与六个官方插件一并移除（ADR-0046）；MCP 走 Pally 自研客户端 |
+| 子进程扩展宿主 | **不启用** | octet 自带的子进程扩展机制未接；能力扩展只有 MCP（ADR-0012）与后续 ADR-0046 路线 |
 
-### 1.2 为什么用 rpi 而不是从零写
+> 版本以 `apps/cli/Cargo.toml` 声明为准，解析结果见根 `Cargo.lock`。`octet-*` 的 API 只允许出现在
+> `src/loop/`，见 `ARCHITECTURE.md` §1.1 与 ADR-0046。
+> **产品级插件机制已下线**（ADR-0014）：能力扩展只走 MCP（ADR-0012）。
+
+### 1.2 为什么用 octet 而不是从零写
 
 - **它已经把 agent loop 的硬不变量做对了**：工具结果按调用顺序 emit、`MessageEnd` 恰好一次、
   被截断的 tool call 不会留下无结果的悬挂调用。
 - **唯一 LLM 边界是 `StreamFn`**，其余只认 `AgentMessage`，所以换 provider / 测试替身 / 录制的 transcript 可互换。
 - **崩溃恢复是内建的**：session 是树 + JSONL per-frame 进度，崩溃后从最后提交帧恢复，而不是重放整轮。
   这正是我们「重启不盲目重放未知副作用」需要的底座。
-- **`ExecutionEnv` 接缝**让我们能把工具执行替换为受控实现（沙箱化、幂等键、策略前置）。
+- **工具契约足够薄**：`Tool`（`definition` / `effect` / `execute`）让我们把每个工具包成 `ToolRunner` 后再交给 `Executor`，策略前置、幂等键与审计仍在我们这一侧。
 
-### 1.3 我们自己写、**不交给 rpi** 的部分
+### 1.3 我们自己写、**不交给运行时** 的部分
 
 | 组件 | 为什么不复用 |
 | --- | --- |
-| **Task 状态机** | rpi 的 session 树不是任务状态机；我们需要 `queued→running→waiting_approval→…` 与审批闸门 |
+| **Task 状态机** | 运行时的会话不是任务状态机；我们需要 `queued→running→waiting_approval→…` 与审批闸门 |
 | **Policy Engine** | 风险分级 R0–R3 必须确定性、可审计，不能由模型或框架决定 |
-| **Approval Service** | 参数哈希绑定 + 过期 + 二次认证，rpi 无此概念 |
+| **Approval Service** | 参数哈希绑定 + 过期 + 二次认证，运行时无此概念 |
 | **Secret Store** | OS Keychain 封装与轮换 |
 | **Connector Host** | 外部连接器的最小权限、路径/Schema 校验 |
 | **Federation** | 跨 Bot 信封、验签、防重放 |
 | **Task Store** | 任务表、事件表、审计表（SQLite），与 session JSONL 分开 |
 
-> 这条边界与 ADR-0006 的判定标准一致：**可以把 `rpi-*` 整个移除而 Agent Loop 与 Policy Engine 不改**（Adapter 层吸收）。
+> 这条边界与 ADR-0046 的判定一致：**换掉运行时只需重写 `loop/`**，任务状态机与 Policy Engine 不改。
 
 ### 1.4 其他依赖
 
@@ -129,7 +127,7 @@ pally fed ...                      # Federation 身份 / 对端 / 信封
 pally usage [--days N]
 pally port ...                     # 数据导出 / 导入
 pally contract                     # 打印 Typed Client API 契约
-pally plugins                      # rpi 生态扩展工具一览
+pally plugins                      # 产品插件状态一览（插件挂点已下线）
 pally x <plugin_id> ...            # 生态扩展子命令透传
 ```
 
@@ -291,7 +289,7 @@ Platform.select({ ios: "a", android: "b", desktop: "c" });
 | --- | --- | --- |
 | `nsh` CLI | 构建/运行/打包/签名 TSX 与 Rust app；iOS 嵌入 SDK 由同版本 release 的 `nsh-embed-ios.zip` 提供（`nsh component add ios` 只装运行器） | 锁 `nsh` 版本（`0.5.1`，官方 `longbridge/nsh` 预编译发行包，`curl -fsSL https://nsh.dev/install.sh | sh`）；版本号单一真源为根目录 `.nsh-version`，`apps/desktop/Cargo.toml` 的 `nsh-engine` / `nsh-platform-macos` 用精确版本 `=0.5.1`（严格相等，不等即构建失败，见 `TECH_STACK.md` §7）。Craft 产物是模型现写的网页，不需要 TSX 编译（ADR-0037）；代码里的 `nsh-bundler` 依赖待清理 |
 | Rust toolchain | CLI 与桌面壳 | `rust-toolchain.toml`（`stable` + `rustfmt` + `clippy`） |
-| Cargo 依赖 | `rpi-*`、`tokio`、`axum` 等 | 根 `Cargo.lock`（workspace 单一锁）提交入库；`apps/cli/Cargo.lock` 是残留的单 crate 锁、与依赖树不一致，不作为解析依据 |
+| Cargo 依赖 | `octet-*`、`tokio`、`axum` 等 | 根 `Cargo.lock`（workspace 单一锁）提交入库；`apps/cli/Cargo.lock` 是残留的单 crate 锁、与依赖树不一致，不作为解析依据 |
 | Bun / 包管理 | `apps/server`（`shared/ui`、`apps/gallery` 无 `package.json`，依赖由 NSH 工具链与 `.nsh/` 类型提供） | Bun 1.4；`apps/server/bun.lock` 提交入库 |
 | `xcodegen` | iOS 壳的 Xcode 工程生成 | `apps/mobile/project.yml` 入库；`.xcodeproj` 生成不入库 |
 | Xcode | iOS 构建 | 本地 Xcode 大版本按约定记录、各机保持一致 |

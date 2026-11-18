@@ -520,7 +520,7 @@ v31 同时建 `agents(agent_id PRIMARY KEY, name, created_at, updated_at)` 登�
 
 ### 3.20 `chat_messages`（v25）
 
-对话 feed（单前台 Agent 主 Bot，ADR-0040）：前台 Chat Agent 的会话行。`user` 行是 `chat.send` 写入的用户消息（前台上下文；壳不渲染）；`assistant` 行是对用户可见的回复（落定即写——rpi `MessageEnd` 先于工具执行，「先回复用户，再动工具」由此成立），前台回合失败（取消除外）也落一条固定文案的 `assistant` 结果行（`[回复失败] …`，不含正文 / 密钥 / 工具原始错误），与回复走同一拉取路径；`event` 行是后台产出的**汇报行**（双 Agent 通知泵落库：`[后台汇报 task=…]` / `[后台结束 task=… state=…]` 头 + 正文，只服务双 Agent 派发、`bot:` 前缀的任务），进上下文、经通知泵触发前台汇报回合（ADR-0033/0045）——`{{report}}` 展开取最新一条未转达的 event 行；端点不回。壳经 `GET /v1/chat/messages`（快照 = 最近 limit 条）与 `chatMessages` 事件按 `seq` 增量消费。
+对话 feed（单前台 Agent 主 Bot，ADR-0040）：前台 Chat Agent 的会话行。`user` 行是 `chat.send` 写入的用户消息（前台上下文；壳不渲染）；`assistant` 行是对用户可见的回复（落定即写——octet `TurnFinished` 先于工具执行，「先回复用户，再动工具」由此成立），前台回合失败（取消除外）也落一条固定文案的 `assistant` 结果行（`[回复失败] …`，不含正文 / 密钥 / 工具原始错误），与回复走同一拉取路径；`event` 行是后台产出的**汇报行**（双 Agent 通知泵落库：`[后台汇报 task=…]` / `[后台结束 task=… state=…]` 头 + 正文，只服务双 Agent 派发、`bot:` 前缀的任务），进上下文、经通知泵触发前台汇报回合（ADR-0033/0045）——`{{report}}` 展开取最新一条未转达的 event 行；端点不回。壳经 `GET /v1/chat/messages`（快照 = 最近 limit 条）与 `chatMessages` 事件按 `seq` 增量消费。
 
 **A2UI 流回合的行生命周期**：`assistant` 行在**回合开始**即以空正文插入（`a2ui_start_stream`，流与稳定行由此锚定主键），正文随帧**原地 UPDATE**（delta 追加、complete 覆盖终稿，`seq` 不变）。消费方不能只按 `seq > 游标` 判新——游标越过在逧行后，完成正文就到不了；壳按「行 seq → 上次正文快照」对正文有变化的行重放应用（`chat-feed.ts`）。
 
@@ -647,7 +647,7 @@ v31 同时建 `agents(agent_id PRIMARY KEY, name, created_at, updated_at)` 登�
 | 维度 | session（JSONL） | 业务表（SQLite） |
 | --- | --- | --- |
 | 落点 | `<data_dir>/sessions/<task_id>.jsonl` | `<data_dir>/pally.db` |
-| 实现 | `rpi-harness` 的 `JsonlSessionStorage`（header `version = 4`） | `store/` 自研 SQL |
+| 实现 | octet `Session`（JSONL；Pally transcript 侧车 `<task>.transcript.jsonl`） | `store/` 自研 SQL |
 | 内容 | 对话与执行的**连续记录**（每帧一行） | 任务状态、事件、审批、幂等、设备、用量、联邦 |
 | 角色 | **崩溃恢复单位**（从最后提交帧恢复，撕裂尾帧修复，不重放整轮） | **授权判定依据**（可回溯到授权与参数） |
 | 关联 | 由 `tasks.session_id` 指向（当前等于 `task.id`） | 逻辑外键 `task_id` → `tasks.id` |

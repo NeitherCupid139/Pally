@@ -29,7 +29,7 @@
 `total_tokens`、`cost_usd`。落库点在 `apps/cli/src/runtime/mod.rs` 的 `LoopEvent::Usage` 分支；
 只存数字与模型标识，不落提示词与回复正文。
 
-`cost_usd` 取 `rpi-ai` 的 `UsageCost.total`（`apps/cli/src/loop/mod.rs` 的 `LoopEvent::Usage`）：
+`cost_usd` 取 octet `TurnFinished.turn_cost.total`（微美元 → USD）（`apps/cli/src/loop/mod.rs` 的 `LoopEvent::Usage`）：
 anthropic 与 openai-compatible provider 在流末按模型自带价目表重算，faux 恒为 `0`。
 它只用于 `pally usage` 展示，**不参与** `pally cost model` 的估算——后者只认下面这份
 用户配置的单价，避免替 provider 承诺价格。

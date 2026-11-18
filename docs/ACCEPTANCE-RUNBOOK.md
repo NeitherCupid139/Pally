@@ -72,9 +72,9 @@ apps/mobile/scripts/drill-signing.sh
 | `pally: 可画组件 2 个：PallyMap, PallyDiagram` 与 `pally: 能力探针已报名单 2 个：…` | `apps/desktop/src/registry.rs`（注册即登记）与 `probe.rs`（模块来问名单）的状态行 | 正常：宿主注册了 2 个可画组件、模块已挂能力探针并拿到名单（原生地图 / Mermaid 分流生效）。**判据另一面**：若第一行是 `0 个` / 少一项，或第二行不出现，`hasNative(...)` 恒 false，地图卡与图表卡会**静默**回落 TSX——按 §1「地图 / 图表」两条人工判不过处理 |
 
 另一条**开发态**常见的假故障：重建 `pally` 之后 `pally serve` 立刻被 `Killed: 9`、日志空白。这是 macOS 的代码签名缓存
-认住了**刚被重写的 rpi 插件 dylib**（`target/<profile>/plugins/`，签名随重建失效，报
+认住了**刚被重写的插件 dylib**（`target/<profile>/plugins/`，签名随重建失效，报
 `SIGKILL (Code Signature Invalid)`），不是代码问题——重签一次即可：
-`for f in target/debug/plugins/*.dylib; do codesign --force -s - "$f"; done`。
+`for f in target/debug/plugins/*.dylib; do codesign --force -s - "$f"; done 2>/dev/null || codesign --force -s - target/debug/pally`。
 
 判定：壳窗口正常出现、`observe-bridge.sh --assert` 绿即过；这两行**单独出现**不计入。只有同时出现
 `~/Library/Logs/DiagnosticReports/pally-desktop*` 崩溃报告，或 `log show --predicate 'process == "pally-desktop" AND messageType == fault'` 有输出，才算故障。

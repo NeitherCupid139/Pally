@@ -37,7 +37,7 @@ pub async fn run(
     let rt = Arc::new(Runtime::open(cfg)?);
     // 委派子任务（delegate_task）的离线标记与 serve 同源：faux 模式下
     // 子任务也走 faux，不会在无 Key 的机器上偷跑真实 provider。
-    rt.set_plugin_offline(offline);
+    rt.set_offline(offline);
 
     // Relay 出站端（P1.2）：CLI 主动出站连 Relay，把远端客户端的请求
     // 转给本进程的 loopback IPC。Relay 不可达不影响本地闭环（退避重连）。
