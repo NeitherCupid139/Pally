@@ -1,109 +1,89 @@
-// 从 shared/ui 的资源文件生成画廊的 data: URL 注册表（`../src/ui-assets.gen.ts`）。
+// 从 shared/ui 同步页面预览所需的图标资源到画廊自己的 `src/assets/` 并生成
+// `../src/ui-assets.gen.ts`（原生 ImageAsset 静态导入，不再把 1.2 MB base64 塞进 JS/bytecode）。
 //
-// 为什么：nsh 打包器要求「the files an app imports ship with it」——资源必须在
-// app 自己的目录里才能随包，跨目录的 shared/ui 资源进不了画廊的 bundle（软链
-// 也会被 canonicalize 拒）。引擎支持 data: URL 图片（2026-11-18 真宿主 onLoad
-// 实测），所以走 gen-icons 的先例：生成 TS 数据随包。接缝与注册见
-// shared/ui/src/asset-registry.ts。
+// 为什么不用 data: URL：把图片 base64 编进 JS 会把画廊 bundle.nshc 字节码撑过
+// NSH dev server WebSocket 的 16 MiB 单帧上限（tungstenite 默认 max_frame_size），
+// 导致宿主连接即断开、无限重连。头像已在 `src/assets/portraits/`（由
+// `AgentFacePortraits.ts` 导出 `FACE_IMAGES`），这里只同步体积很小的 apps/ 与
+// brands/ 图标并以原生资源导入。
 //
-// 重跑：node apps/gallery/scripts/gen-ui-assets.mjs（资源文件变更后）。
-// 产物入 git，与 icons-used.ts 同口径。
+// 重跑：node apps/gallery/scripts/gen-ui-assets.mjs（shared/ui 资源变更后）。
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
 const REPO = path.resolve(fileURLToPath(import.meta.url), "../../../..");
-const PORTRAITS = path.join(REPO, "shared/ui/src/assets/portraits");
-const APPS = path.join(REPO, "shared/ui/src/assets/apps");
-const BRANDS = path.join(REPO, "shared/ui/src/assets/brands");
+const SRC_APPS = path.join(REPO, "shared/ui/src/assets/apps");
+const SRC_BRANDS = path.join(REPO, "shared/ui/src/assets/brands");
+const DST_APPS = path.join(REPO, "apps/gallery/src/assets/apps");
+const DST_BRANDS = path.join(REPO, "apps/gallery/src/assets/brands");
 const OUT = path.join(REPO, "apps/gallery/src/ui-assets.gen.ts");
 
-const mime = (file) => {
-	if (file.endsWith(".svg")) return "image/svg+xml";
-	if (file.endsWith(".png")) return "image/png";
-	return "image/webp";
-};
-const dataUrl = (dir, file) =>
-	`data:${mime(file)};base64,${readFileSync(path.join(dir, file)).toString("base64")}`;
-
-/** 与主应用 face-assets.ts / app-icons.ts 的注册清单一一对应（漂移会在
- * 画廊的类型检查里炸：键要满足 FaceId / AppId 的联合）。 */
-const FACE_FILES = {
-	monalisa: "Monalisa.webp",
-	napoleon: "Napoleon.webp",
-	vangogh: "Vangogh.webp",
-	zeus: "Zeus.webp",
-	beethoven: "Beethoven.webp",
-	columbus: "Columbus.webp",
-	davinci: "Davinci.webp",
-	descartes: "Descartes.webp",
-	einstein: "Einstein.webp",
-	joan: "Joan-of-arc.webp",
-	lincoln: "Lincoln.webp",
-	meisje: "Meisje.webp",
-};
-
-const APP_FILES = [
-	["calendar", "apple-calendar.png"],
-	["health", "apple-health.png"],
-	["home", "apple-home.png"],
-	["mail", "apple-mail.png"],
-	["maps", "apple-maps.png"],
-	["music", "apple-music.png"],
-	["notes", "apple-notes.png"],
-	["photos", "apple-photos.png"],
-	["reminders", "apple-reminders.png"],
-	["weather", "apple-weather.png"],
-	["gmail", "gmail.svg"],
-	["outlook", "outlook.svg"],
-	["gcal", "gcal.svg"],
-	["outlook-calendar", "outlook-calendar.svg"],
-	["apple-calendar", "apple-calendar.png"],
-	["apple-health", "apple-health.png"],
-	["apple-home", "apple-home.png"],
-	["apple-mail", "apple-mail.png"],
-	["apple-maps", "apple-maps.png"],
-	["apple-music", "apple-music.png"],
-	["apple-notes", "apple-notes.png"],
-	["apple-photos", "apple-photos.png"],
-	["apple-reminders", "apple-reminders.png"],
-	["apple-weather", "apple-weather.png"],
+const APP_ASSETS = [
+	["appleCalendarPng", "apple-calendar.png", ["calendar", "apple-calendar"]],
+	["appleHealthPng", "apple-health.png", ["health", "apple-health"]],
+	["appleHomePng", "apple-home.png", ["home", "apple-home"]],
+	["appleMailPng", "apple-mail.png", ["mail", "apple-mail"]],
+	["appleMapsPng", "apple-maps.png", ["maps", "apple-maps"]],
+	["appleMusicPng", "apple-music.png", ["music", "apple-music"]],
+	["appleNotesPng", "apple-notes.png", ["notes", "apple-notes"]],
+	["applePhotosPng", "apple-photos.png", ["photos", "apple-photos"]],
+	["appleRemindersPng", "apple-reminders.png", ["reminders", "apple-reminders"]],
+	["appleWeatherPng", "apple-weather.png", ["weather", "apple-weather"]],
+	["gmailSvg", "gmail.svg", ["gmail"]],
+	["outlookSvg", "outlook.svg", ["outlook"]],
+	["gcalSvg", "gcal.svg", ["gcal"]],
+	["outlookCalendarSvg", "outlook-calendar.svg", ["outlook-calendar"]],
 ];
 
-const BRAND_FILES = [
-	["google", "google.svg"],
-	["microsoft", "microsoft.svg"],
-	["outlook", "outlook.svg"],
+const BRAND_ASSETS = [
+	["googleBrandSvg", "google.svg", "google"],
+	["microsoftBrandSvg", "microsoft.svg", "microsoft"],
+	["outlookBrandSvg", "outlook.svg", "outlook"],
 ];
+
+mkdirSync(DST_APPS, { recursive: true });
+mkdirSync(DST_BRANDS, { recursive: true });
+
+for (const [, file] of APP_ASSETS) {
+	copyFileSync(path.join(SRC_APPS, file), path.join(DST_APPS, file));
+}
+for (const [, file] of BRAND_ASSETS) {
+	copyFileSync(path.join(SRC_BRANDS, file), path.join(DST_BRANDS, file));
+}
 
 const lines = [];
 lines.push("// 由 scripts/gen-ui-assets.mjs 生成——不要手改；shared/ui 资源变更后重跑。");
-lines.push("// data: URL 形态的接入说明见 shared/ui/src/asset-registry.ts 头注。");
+lines.push("// 使用画廊目录内的原生 ImageAsset 静态导入，避免 base64 撑爆 dev server 的 16 MiB WebSocket 帧上限。");
 lines.push("");
-lines.push('import type { FaceId } from "../../../shared/components/src/kit/grok-face-portraits";');
+lines.push('import type { ImageAsset } from "nsh";');
+lines.push('export { FACE_IMAGES } from "./AgentFacePortraits";');
 lines.push("");
-lines.push("/** 助理头像底图（FaceId → data: URL）。 */");
-lines.push("export const FACE_IMAGES: Record<FaceId, string> = {");
-for (const [key, file] of Object.entries(FACE_FILES)) {
-	lines.push(`\t${key}: ${JSON.stringify(dataUrl(PORTRAITS, file))},`);
+for (const [ident, file] of APP_ASSETS) {
+	lines.push(`import ${ident} from "./assets/apps/${file}";`);
+}
+lines.push("");
+for (const [ident, file] of BRAND_ASSETS) {
+	lines.push(`import ${ident} from "./assets/brands/${file}";`);
+}
+lines.push("");
+lines.push("/** 应用角标（AppId 及别名 → 原生资源）。 */");
+lines.push("export const APP_ICONS: Partial<Record<string, ImageAsset>> = {");
+for (const [ident, , keys] of APP_ASSETS) {
+	for (const key of keys) {
+		lines.push(`\t${JSON.stringify(key)}: ${ident},`);
+	}
 }
 lines.push("};");
 lines.push("");
-lines.push("/** 应用角标（AppId 及别名 → data: URL）。 */");
-lines.push("export const APP_ICONS: Partial<Record<string, string>> = {");
-for (const [key, file] of APP_FILES) {
-	lines.push(`\t${JSON.stringify(key)}: ${JSON.stringify(dataUrl(APPS, file))},`);
-}
-lines.push("};");
-lines.push("");
-lines.push("/** 品牌徽标（→ data: URL）。 */");
-lines.push("export const BRAND_SVGS: Partial<Record<string, string>> = {");
-for (const [key, file] of BRAND_FILES) {
-	lines.push(`\t${key}: ${JSON.stringify(dataUrl(BRANDS, file))},`);
+lines.push("/** 品牌徽标（→ 原生资源）。 */");
+lines.push("export const BRAND_SVGS: Partial<Record<string, ImageAsset>> = {");
+for (const [ident, , key] of BRAND_ASSETS) {
+	lines.push(`\t${JSON.stringify(key)}: ${ident},`);
 }
 lines.push("};");
 lines.push("");
 
 writeFileSync(OUT, lines.join("\n"));
-console.log(`ui-assets.gen.ts：${Object.keys(FACE_FILES).length} 头像 + ${APP_FILES.length} 角标 + ${BRAND_FILES.length} 徽标`);
+console.log(`ui-assets.gen.ts：复用 12 头像 + 同步 ${APP_ASSETS.length} 角标 + ${BRAND_ASSETS.length} 徽标`);
