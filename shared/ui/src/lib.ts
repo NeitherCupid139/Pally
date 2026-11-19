@@ -2,7 +2,7 @@
 //
 // `useIsDesktop` 用 `windowSize()` 的响应式 + `platform.idiom`（NSH 无 `matchMedia`，C-9）。
 
-import { platform, windowSize } from "nsh"
+import { platform, signal, windowSize } from "nsh"
 
 export const cn = (...c: (string | false | null | undefined)[]) =>
   c.filter(Boolean).join(" ")
@@ -88,6 +88,13 @@ export function previousUserPrompt<T extends { id: string; kind: string }>(
   return null
 }
 
+/** 预览宿主覆盖（画廊页面标签切换移动端 / 桌面端用）；null = 走真实平台与窗口宽度。 */
+const desktopOverride = signal<boolean | null>(null)
+
+export function setDesktopOverride(value: boolean | null): void {
+  desktopOverride.set(value)
+}
+
 /** 桌面断点：768pt（见 COMPAT C-9）。 */
 export const isWide = () => windowSize().width >= 768
 
@@ -97,10 +104,16 @@ export const isWide = () => windowSize().width >= 768
  * 移动或其它平台下窗口宽度达到 768pt 时亦按桌面布局渲染。
  * 避免桌面端启动首帧 windowSize 为 0 时被误判为移动端。
  */
-export const useIsDesktop = () => isDesktop() || isWide()
+export const useIsDesktop = () => {
+  const override = desktopOverride()
+  return override !== null ? override : isDesktop() || isWide()
+}
 
 /** 旧 `Platform.isDesktop`：macOS / Windows / Linux，以及带鼠标的宽浏览器视口。 */
-export const isDesktop = () => platform.idiom === "desktop" || platform.desktop
+export const isDesktop = () => {
+  const override = desktopOverride()
+  return override !== null ? override : platform.idiom === "desktop" || platform.desktop
+}
 
 /** 当前安全区（供自定义 padding 使用；`SafeAreaView` 之外的场景）。 */
 export const px = (n: number) => n
