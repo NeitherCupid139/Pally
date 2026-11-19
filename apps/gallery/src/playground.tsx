@@ -1,19 +1,11 @@
-// Figma 式工作台的属性编辑注册表。
+// 组件画廊的交互状态与矩阵注册表（Storybook / Ladle 风格）：
 //
-// 每个可编辑组件在这里登记三件事：默认值、属性清单（编辑器类型）、渲染函数
-// （直接挂 kit 组件、在 JSX 表达式里读属性信号）。画布上选中帧后，检查器按
-// `controls` 渲染编辑器，改动即写信号、帧内实时重渲染；没登记的 id 走
-// `demos.tsx` 的活示例（全交互，只是暂无专属属性）。
-//
-// Solid 语义（COMPAT C-28）：组件体只跑一次，信号读取必须发生在 JSX 表达式
-// 里才被追踪。两类组件两种接法：
-//   · 访问器 prop（Switch.checked / Input.value / StyledButton.label …）——
-//     把信号访问器直接传下去，kit 内部在 JSX 里现读，天然响应；
-//   · 快照 prop（尺寸/档位这类组件体一次性读掉的值）——`Live` 壳：依赖变 →
-//     键变 → 子树整体重挂，新值落进新挂载。
+// 每个可交互调试的组件在这里登记：默认值、属性控件清单、单组件渲染、
+// 以及状态矩阵渲染。右栏检查器按 `controls` 渲染套件控件（Input / Switch /
+// Tabs / Select / NumberField / ColorSwatch），改动实时同步到舞台。
 
-import { signal, View, type JSX, type Signal } from "nsh";
-import { space } from "../../../shared/components/src/kit/tokens";
+import { signal, Text, View, type JSX, type Signal } from "nsh";
+import { color, space, text } from "../../../shared/components/src/kit/tokens";
 import { BUTTON_VARIANTS, Spinner, StyledButton } from "../../../shared/components/src/kit/kit";
 import {
 	Checkbox,
@@ -36,6 +28,7 @@ import { HabitCard } from "../../../shared/components/src/kit/kit-habit";
 import { FxCard } from "../../../shared/components/src/kit/kit-fx";
 import { ExpenseCard } from "../../../shared/components/src/kit/kit-expense";
 import { BudgetCard } from "../../../shared/components/src/kit/kit-budget";
+import type { IconsName } from "../../../shared/components/src/Icons";
 import { galleryCardSize } from "./card-size";
 
 // ---------------------------------------------------------------------------
@@ -59,17 +52,19 @@ export interface Playground {
 	defaults: Record<string, ControlValue>;
 	/** 检查器要渲染的属性清单（顺序即展示顺序）。 */
 	controls: ControlDef[];
-	/** 帧内容：挂 kit 组件本体，在 JSX 表达式里读属性信号。 */
+	/** 舞台居中展示的单组件活实例，在 JSX 表达式里读属性信号。 */
 	render: (s: DemoStore) => JSX.Element;
+	/** 可选的定制状态矩阵（不传则按 controls 自动生成对比矩阵）。 */
+	renderMatrix?: (s: DemoStore) => JSX.Element;
 }
 
 // ---------------------------------------------------------------------------
-// 属性信号存取（模块级单例：翻页 / 重排不丢已改的值）
+// 属性信号存取（模块级单例：切换视角不丢已调的值）
 // ---------------------------------------------------------------------------
 
 const stores = new Map<string, DemoStore>();
 
-/** 按默认值懒建某帧的属性信号（已建过则原样返回）。 */
+/** 按默认值懒建某组件的属性信号（已建过则原样返回）。 */
 export function demoStore(id: string, defaults: Record<string, ControlValue>): DemoStore {
 	let store = stores.get(id);
 	if (!store) {
@@ -80,6 +75,16 @@ export function demoStore(id: string, defaults: Record<string, ControlValue>): D
 	return store;
 }
 
+/** 重置某组件的属性信号回默认值。 */
+export function resetDemoStore(id: string): void {
+	const playground = PLAYGROUNDS[id];
+	if (!playground) return;
+	const store = demoStore(id, playground.defaults);
+	for (const [key, value] of Object.entries(playground.defaults)) {
+		store[key]?.set(value);
+	}
+}
+
 const PLAYGROUNDS: Record<string, Playground> = {};
 
 export function registerPlayground(id: string, playground: Playground): void {
@@ -88,44 +93,6 @@ export function registerPlayground(id: string, playground: Playground): void {
 
 export function playgroundOf(id: string): Playground | undefined {
 	return PLAYGROUNDS[id];
-}
-
-/** 变体浮层的形态预设：从控件派生——select 的每个选项、boolean 的开/关，
- *  都是该组件的一种具体形态。点预设 = 把属性设成那档；`is` 标出当前正显示的
- *  那一档（浮层里的选中态）。 */
-export interface VariantPreset {
-	label: string;
-	apply: (s: DemoStore) => void;
-	is?: (s: DemoStore) => boolean;
-}
-
-/** 变体浮层的分组口径：按控件分组（「变体」「尺寸」「禁用」各一组）。 */
-export interface VariantGroup {
-	label: string;
-	items: VariantPreset[];
-}
-
-export function variantGroups(id: string): VariantGroup[] {
-	const playground = PLAYGROUNDS[id];
-	if (!playground) return [];
-	const out: VariantGroup[] = [];
-	for (const control of playground.controls) {
-		const items: VariantPreset[] = [];
-		if (control.type === "select") {
-			for (const option of control.options) {
-				items.push({
-					label: option.label,
-					apply: (s) => s[control.key].set(option.value),
-					is: (s) => String(s[control.key]()) === option.value,
-				});
-			}
-		} else if (control.type === "boolean") {
-			items.push({ label: `开·${control.label}`, apply: (s) => s[control.key].set(true), is: (s) => s[control.key]() === true });
-			items.push({ label: `关·${control.label}`, apply: (s) => s[control.key].set(false), is: (s) => s[control.key]() === false });
-		}
-		if (items.length > 0) out.push({ label: control.label, items });
-	}
-	return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -146,11 +113,23 @@ function Live(props: { deps: () => ControlValue; make: () => JSX.Element }) {
 // ---------------------------------------------------------------------------
 
 const VARIANT_OPTIONS = BUTTON_VARIANTS.map((v, i) => ({ value: String(i), label: v.name }));
-const VARIANT_NAMES = BUTTON_VARIANTS.map((v) => v.name);
 const SIZE_OPTIONS = [
 	{ value: "sm", label: "sm" },
 	{ value: "md", label: "md" },
 	{ value: "lg", label: "lg" },
+];
+const BUTTON_ICON_MODES = [
+	{ value: "none", label: "无图标" },
+	{ value: "with", label: "带图标" },
+	{ value: "only", label: "仅图标" },
+];
+const BUTTON_ICONS = [
+	{ value: "plus", label: "plus" },
+	{ value: "globe", label: "globe" },
+	{ value: "mail", label: "mail" },
+	{ value: "settings", label: "settings" },
+	{ value: "trash", label: "trash" },
+	{ value: "ellipsis", label: "ellipsis" },
 ];
 const TONE_OPTIONS = [
 	{ value: "default", label: "默认" },
@@ -166,37 +145,145 @@ const VARIANT123 = [
 ];
 const PALETTE = ["#0d99ff", "#0e8a63", "#b45309", "#dc2626", "#7c3aed", "#171717", "#a1a1aa", "#f59e0b"];
 
-const variantIndex = (name: string) => Math.max(0, VARIANT_NAMES.indexOf(name));
-const variantOf = (s: DemoStore) => variantIndex(String(s.variant()));
+const variantOf = (s: DemoStore) => {
+	const n = Number(s.variant());
+	return Number.isFinite(n) && n >= 0 && n < BUTTON_VARIANTS.length ? n : 0;
+};
 const toneOf = (s: DemoStore) => (TONE_OPTIONS.some((o) => o.value === String(s.color())) ? String(s.color()) : "default");
 const variant123 = (s: DemoStore) => (Math.min(3, Math.max(1, Number(s.variant()) || 1)) as 1 | 2 | 3);
 
 // ---------------------------------------------------------------------------
-// 注册表
+// Button（重点打磨：完整单态调试 + 变体 × 状态二维矩阵）
 // ---------------------------------------------------------------------------
 
+function ButtonMatrix(props: { size: () => "sm" | "md" | "lg"; icon: () => IconsName }) {
+	const cols = ["默认", "带图标", "仅图标", "加载中", "仅图标加载", "禁用"];
+	return (
+		<View style={{ gap: space.x5 }}>
+			{/* 二维状态矩阵：变体 × 状态 */}
+			<View style={{ gap: space.x2_5 }}>
+				<View style={{ flexDirection: "row", alignItems: "center", gap: space.x3 }}>
+					<View style={{ width: 76 }} />
+					{cols.map((title) => (
+						<View style={{ width: 108, alignItems: "center" }}>
+							<Text style={{ fontSize: 11, fontWeight: "600", color: color.mutedForeground }}>
+								{title}
+							</Text>
+						</View>
+					))}
+				</View>
+				{BUTTON_VARIANTS.map((variant, index) => (
+					<View style={{ flexDirection: "row", alignItems: "center", gap: space.x3 }}>
+						<View style={{ width: 76 }}>
+							<Text style={{ fontSize: 12, fontWeight: "500", color: color.secondaryForeground }}>
+								{variant.name}
+							</Text>
+						</View>
+						<View style={{ width: 108, alignItems: "center" }}>
+							<StyledButton label="按钮" variant={index} size={props.size()} />
+						</View>
+						<View style={{ width: 108, alignItems: "center" }}>
+							<StyledButton label="操作" variant={index} size={props.size()} icon={props.icon()} />
+						</View>
+						<View style={{ width: 108, alignItems: "center" }}>
+							<StyledButton label="图标" variant={index} size={props.size()} icon={props.icon()} iconOnly />
+						</View>
+						<View style={{ width: 108, alignItems: "center" }}>
+							<StyledButton label="加载中" variant={index} size={props.size()} icon="loader-circle" />
+						</View>
+						<View style={{ width: 108, alignItems: "center" }}>
+							<StyledButton label="加载" variant={index} size={props.size()} icon="loader-circle" iconOnly />
+						</View>
+						<View style={{ width: 108, alignItems: "center" }}>
+							<StyledButton label="禁用" variant={index} size={props.size()} disabled />
+						</View>
+					</View>
+				))}
+			</View>
+
+			{/* 尺寸对照 */}
+			<View style={{ gap: space.x2 }}>
+				<Text style={{ fontSize: 11, fontWeight: "600", color: color.mutedForeground }}>尺寸对照</Text>
+				<View style={{ flexDirection: "row", alignItems: "center", gap: space.x4 }}>
+					{(["sm", "md", "lg"] as const).map((sz) => (
+						<View style={{ flexDirection: "row", alignItems: "center", gap: space.x2 }}>
+							<Text style={{ fontSize: 11, fontFamily: "monospace", color: color.mutedForeground }}>{sz}</Text>
+							<StyledButton label="按钮" size={sz} />
+							<StyledButton label="带图标" size={sz} icon={props.icon()} />
+							<StyledButton label="纯图标" size={sz} icon={props.icon()} iconOnly />
+							<StyledButton label="加载中" size={sz} icon="loader-circle" iconOnly />
+						</View>
+					))}
+				</View>
+			</View>
+		</View>
+	);
+}
+
 registerPlayground("kit-button", {
-	defaults: { label: "开始使用", variant: "0", size: "md", disabled: false },
+	defaults: {
+		label: "开始使用",
+		variant: "0",
+		size: "md",
+		iconMode: "none",
+		icon: "plus",
+		loading: false,
+		disabled: false,
+		stretch: false,
+	},
 	controls: [
 		{ key: "label", label: "文案", type: "text" },
 		{ key: "variant", label: "变体", type: "select", options: VARIANT_OPTIONS },
 		{ key: "size", label: "尺寸", type: "select", options: SIZE_OPTIONS },
+		{ key: "iconMode", label: "图标形态", type: "select", options: BUTTON_ICON_MODES },
+		{ key: "icon", label: "图标", type: "select", options: BUTTON_ICONS },
+		{ key: "loading", label: "加载中", type: "boolean" },
 		{ key: "disabled", label: "禁用", type: "boolean" },
+		{ key: "stretch", label: "撑满宽度", type: "boolean" },
 	],
 	render: (s) => (
 		<Live
-			deps={s.size}
+			deps={() => `${s.variant()}:${s.size()}:${s.iconMode()}:${s.stretch()}`}
+			make={() => {
+				const mode = String(s.iconMode());
+				const isIconOnly = mode === "only";
+				const resolvedIcon = () => {
+					if (s.loading() === true) return "loader-circle" as IconsName;
+					if (mode === "none") return undefined;
+					return String(s.icon()) as IconsName;
+				};
+				return (
+					<View style={{ width: s.stretch() === true ? 320 : undefined, alignItems: s.stretch() === true ? "stretch" : "center" }}>
+						<StyledButton
+							label={() => (s.loading() === true && !isIconOnly ? "加载中…" : String(s.label()))}
+							variant={variantOf(s)}
+							size={String(s.size()) as "sm" | "md" | "lg"}
+							icon={resolvedIcon}
+							iconOnly={isIconOnly}
+							stretch={s.stretch() === true}
+							disabled={() => s.disabled() === true}
+						/>
+					</View>
+				);
+			}}
+		/>
+	),
+	renderMatrix: (s) => (
+		<Live
+			deps={() => `matrix:${s.size()}:${s.icon()}`}
 			make={() => (
-				<StyledButton
-					label={() => String(s.label())}
-					variant={variantOf(s)}
-					size={String(s.size()) as "sm" | "md" | "lg"}
-					disabled={() => s.disabled() === true}
+				<ButtonMatrix
+					size={() => String(s.size()) as "sm" | "md" | "lg"}
+					icon={() => String(s.icon()) as IconsName}
 				/>
 			)}
 		/>
 	),
 });
+
+// ---------------------------------------------------------------------------
+// 其他套件组件注册
+// ---------------------------------------------------------------------------
 
 registerPlayground("kit-input", {
 	defaults: { value: "", placeholder: "请输入…", disabled: false },
@@ -206,12 +293,17 @@ registerPlayground("kit-input", {
 		{ key: "disabled", label: "禁用", type: "boolean" },
 	],
 	render: (s) => (
-		<Input
-			value={() => String(s.value())}
-			onChange={(next) => s.value.set(next)}
-			placeholder={String(s.placeholder())}
-			width={260}
-			disabled={s.disabled() === true}
+		<Live
+			deps={() => `input:${s.disabled()}:${s.placeholder()}`}
+			make={() => (
+				<Input
+					value={() => String(s.value())}
+					onChange={(next) => s.value.set(next)}
+					placeholder={String(s.placeholder())}
+					width={280}
+					disabled={s.disabled() === true}
+				/>
+			)}
 		/>
 	),
 });
@@ -223,11 +315,16 @@ registerPlayground("kit-search-field", {
 		{ key: "placeholder", label: "占位文案", type: "text" },
 	],
 	render: (s) => (
-		<SearchField
-			value={() => String(s.value())}
-			onChange={(next) => s.value.set(next)}
-			placeholder={String(s.placeholder())}
-			width={260}
+		<Live
+			deps={() => `search:${s.placeholder()}`}
+			make={() => (
+				<SearchField
+					value={() => String(s.value())}
+					onChange={(next) => s.value.set(next)}
+					placeholder={String(s.placeholder())}
+					width={280}
+				/>
+			)}
 		/>
 	),
 });
@@ -247,12 +344,17 @@ registerPlayground("kit-checkbox", {
 		{ key: "label", label: "标签", type: "text" },
 	],
 	render: (s) => (
-		<Checkbox
-			selected={() => s.selected() === true}
-			onToggle={() => s.selected.update((v) => !v)}
-		>
-			{String(s.label())}
-		</Checkbox>
+		<Live
+			deps={() => `cb:${s.label()}`}
+			make={() => (
+				<Checkbox
+					selected={() => s.selected() === true}
+					onToggle={() => s.selected.update((v) => !v)}
+				>
+					{String(s.label())}
+				</Checkbox>
+			)}
+		/>
 	),
 });
 
@@ -323,7 +425,12 @@ registerPlayground("kit-switch", {
 		{ key: "label", label: "标签", type: "text" },
 	],
 	render: (s) => (
-		<Switch checked={() => s.checked() === true} onChange={(next) => s.checked.set(next)} label={String(s.label())} />
+		<Live
+			deps={() => `sw:${s.label()}`}
+			make={() => (
+				<Switch checked={() => s.checked() === true} onChange={(next) => s.checked.set(next)} label={String(s.label())} />
+			)}
+		/>
 	),
 });
 
@@ -344,13 +451,11 @@ registerPlayground("kit-badge", {
 	],
 	render: (s) => (
 		<Live
-			deps={() => `badge:${s.size()}`}
+			deps={() => `badge:${s.size()}:${s.color()}:${s.text()}`}
 			make={() => (
-				<View style={{ padding: space.x3 }}>
-					<Badge standalone color={toneOf(s) as BadgeColor} size={String(s.size()) as BadgeSize}>
-						{String(s.text())}
-					</Badge>
-				</View>
+				<Badge standalone color={toneOf(s) as BadgeColor} size={String(s.size()) as BadgeSize}>
+					{String(s.text())}
+				</Badge>
 			)}
 		/>
 	),
@@ -366,7 +471,7 @@ registerPlayground("kit-chip", {
 	],
 	render: (s) => (
 		<Live
-			deps={() => `chip:${s.size()}`}
+			deps={() => `chip:${s.size()}:${s.color()}:${s.solid()}:${s.text()}`}
 			make={() => (
 				<Chip
 					color={toneOf(s) as "accent" | "success" | "warning" | "danger" | "default"}
@@ -388,7 +493,7 @@ registerPlayground("kit-avatar", {
 	],
 	render: (s) => (
 		<Live
-			deps={() => `avatar:${s.size()}`}
+			deps={() => `avatar:${s.size()}:${s.name()}`}
 			make={() => <Avatar size={String(s.size()) as "sm" | "md" | "lg"}>{String(s.name())}</Avatar>}
 		/>
 	),
@@ -397,7 +502,9 @@ registerPlayground("kit-avatar", {
 registerPlayground("kit-kbd", {
 	defaults: { text: "⌘K" },
 	controls: [{ key: "text", label: "键帽", type: "text" }],
-	render: (s) => <Kbd>{String(s.text())}</Kbd>,
+	render: (s) => (
+		<Live deps={() => `kbd:${s.text()}`} make={() => <Kbd>{String(s.text())}</Kbd>} />
+	),
 });
 
 registerPlayground("kit-alert", {
@@ -413,7 +520,7 @@ registerPlayground("kit-alert", {
 	],
 	render: (s) => (
 		<Live
-			deps={() => `alert:${s.status()}`}
+			deps={() => `alert:${s.status()}:${s.title()}:${s.description()}`}
 			make={() => (
 				<Alert
 					status={toneOf(s) as "default" | "accent" | "success" | "warning" | "danger"}
@@ -461,7 +568,7 @@ registerPlayground("kit-progress-circle", {
 	],
 	render: (s) => (
 		<Live
-			deps={() => `circle:${s.size()}`}
+			deps={() => `circle:${s.size()}:${s.value()}`}
 			make={() => <ProgressCircle value={Number(s.value())} size={Number(s.size())} />}
 		/>
 	),
@@ -516,14 +623,19 @@ registerPlayground("todo-card", {
 		{ key: "footer", label: "脚注", type: "text" },
 	],
 	render: (s) => (
-		<TodoCard
-			size={galleryCardSize()}
-			title={String(s.title())}
-			items={[
-				{ text: "回设计评审邮件", note: "周五前", done: false },
-				{ text: "取快递", done: true },
-			]}
-			footer={String(s.footer())}
+		<Live
+			deps={() => `todo:${s.title()}:${s.footer()}`}
+			make={() => (
+				<TodoCard
+					size={galleryCardSize()}
+					title={String(s.title())}
+					items={[
+						{ text: "回设计评审邮件", note: "周五前", done: false },
+						{ text: "取快递", done: true },
+					]}
+					footer={String(s.footer())}
+				/>
+			)}
 		/>
 	),
 });
@@ -537,13 +649,18 @@ registerPlayground("countdown-card", {
 		{ key: "variant", label: "设计档", type: "select", options: VARIANT123 },
 	],
 	render: (s) => (
-		<CountdownCard
-			size={galleryCardSize()}
-			title={String(s.title())}
-			date={String(s.date())}
-			time="08:30 开考"
-			tag={String(s.tag())}
-			variant={variant123(s)}
+		<Live
+			deps={() => `cd:${s.title()}:${s.date()}:${s.tag()}:${s.variant()}`}
+			make={() => (
+				<CountdownCard
+					size={galleryCardSize()}
+					title={String(s.title())}
+					date={String(s.date())}
+					time="08:30 开考"
+					tag={String(s.tag())}
+					variant={variant123(s)}
+				/>
+			)}
 		/>
 	),
 });
@@ -556,18 +673,23 @@ registerPlayground("habit-card", {
 		{ key: "variant", label: "设计档", type: "select", options: VARIANT123 },
 	],
 	render: (s) => (
-		<HabitCard
-			name={String(s.name())}
-			note={String(s.note())}
-			days={[
-				{ date: "2026-11-11", done: true },
-				{ date: "2026-11-12", done: true },
-				{ date: "2026-11-13", done: false },
-				{ date: "2026-11-14", done: true },
-				{ date: "2026-11-15", done: true },
-				{ date: "2026-11-16", done: true },
-			]}
-			variant={variant123(s)}
+		<Live
+			deps={() => `hb:${s.name()}:${s.note()}:${s.variant()}`}
+			make={() => (
+				<HabitCard
+					name={String(s.name())}
+					note={String(s.note())}
+					days={[
+						{ date: "2026-11-11", done: true },
+						{ date: "2026-11-12", done: true },
+						{ date: "2026-11-13", done: false },
+						{ date: "2026-11-14", done: true },
+						{ date: "2026-11-15", done: true },
+						{ date: "2026-11-16", done: true },
+					]}
+					variant={variant123(s)}
+				/>
+			)}
 		/>
 	),
 });
@@ -582,14 +704,19 @@ registerPlayground("fx-card", {
 		{ key: "variant", label: "设计档", type: "select", options: VARIANT123 },
 	],
 	render: (s) => (
-		<FxCard
-			from={String(s.from())}
-			to={String(s.to())}
-			amount={Number(s.amount())}
-			rate={Number(s.rate())}
-			converted={Math.round(Number(s.amount()) * Number(s.rate()) * 10) / 10}
-			date="2026-11-13"
-			variant={variant123(s)}
+		<Live
+			deps={() => `fx:${s.from()}:${s.to()}:${s.amount()}:${s.rate()}:${s.variant()}`}
+			make={() => (
+				<FxCard
+					from={String(s.from())}
+					to={String(s.to())}
+					amount={Number(s.amount())}
+					rate={Number(s.rate())}
+					converted={Math.round(Number(s.amount()) * Number(s.rate()) * 10) / 10}
+					date="2026-11-13"
+					variant={variant123(s)}
+				/>
+			)}
 		/>
 	),
 });
@@ -601,15 +728,20 @@ registerPlayground("expense-card", {
 		{ key: "variant", label: "设计档", type: "select", options: VARIANT123 },
 	],
 	render: (s) => (
-		<ExpenseCard
-			title={String(s.title())}
-			currency="¥"
-			items={[
-				{ name: "午餐", amount: 32, category: "餐饮" },
-				{ name: "地铁", amount: 6, category: "通勤" },
-				{ name: "咖啡", amount: 28, category: "餐饮" },
-			]}
-			variant={variant123(s)}
+		<Live
+			deps={() => `exp:${s.title()}:${s.variant()}`}
+			make={() => (
+				<ExpenseCard
+					title={String(s.title())}
+					currency="¥"
+					items={[
+						{ name: "午餐", amount: 32, category: "餐饮" },
+						{ name: "地铁", amount: 6, category: "通勤" },
+						{ name: "咖啡", amount: 28, category: "餐饮" },
+					]}
+					variant={variant123(s)}
+				/>
+			)}
 		/>
 	),
 });
@@ -621,15 +753,55 @@ registerPlayground("budget-card", {
 		{ key: "variant", label: "设计档", type: "select", options: VARIANT123 },
 	],
 	render: (s) => (
-		<BudgetCard
-			title={String(s.title())}
-			currency="¥"
-			items={[
-				{ category: "餐饮", budget: 2000, spent: 1320 },
-				{ category: "交通", budget: 500, spent: 210 },
-				{ category: "娱乐", budget: 800, spent: 640 },
-			]}
-			variant={variant123(s)}
+		<Live
+			deps={() => `bdg:${s.title()}:${s.variant()}`}
+			make={() => (
+				<BudgetCard
+					title={String(s.title())}
+					currency="¥"
+					items={[
+						{ category: "餐饮", budget: 2000, spent: 1320 },
+						{ category: "交通", budget: 500, spent: 210 },
+						{ category: "娱乐", budget: 800, spent: 640 },
+					]}
+					variant={variant123(s)}
+				/>
+			)}
 		/>
 	),
 });
+
+/** 通用状态矩阵：对于没有定制矩阵但有 select / boolean 控件的组件，
+ *  展开第一条 select 或全部 boolean 控件的状态对比行。 */
+export function GenericMatrix(props: { id: string; playground: Playground; store: DemoStore }) {
+	const selects = props.playground.controls.filter(
+		(c): c is Extract<ControlDef, { type: "select" }> => c.type === "select",
+	);
+	const primary = selects[0];
+	if (!primary) {
+		return (
+			<View style={{ alignItems: "center", gap: space.x3 }}>
+				{props.playground.render(props.store)}
+			</View>
+		);
+	}
+	return (
+		<View style={{ gap: space.x4, alignItems: "flex-start" }}>
+			{primary.options.map((opt) => {
+				const clone: DemoStore = { ...props.store, [primary.key]: signal<ControlValue>(opt.value) };
+				return (
+					<View style={{ flexDirection: "row", alignItems: "center", gap: space.x4 }}>
+						<View style={{ width: 72 }}>
+							<Text style={{ fontSize: 12, fontWeight: "500", color: color.mutedForeground }}>
+								{opt.label}
+							</Text>
+						</View>
+						<View style={{ alignItems: "flex-start" }}>
+							{props.playground.render(clone)}
+						</View>
+					</View>
+				);
+			})}
+		</View>
+	);
+}

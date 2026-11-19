@@ -1,14 +1,15 @@
-// 顶栏搜索面板 —— KitPopover 承载，按当前标签搜各自的范围（人工指示
-// 2026-11-18：搜索钮住顶栏，面板跟着标签走，不混搜）：
-//   组件 → 全库组件（点选进单组件页，与图层搜索同一份匹配口径）
+// Spotlight 命令面板式搜索 —— 复刻 shared/ui CommandPalette 的居中 Dialog 交互：
+// 顶栏搜索钮或 ⌘K 呼出，支持键盘 ↑↓ 导航、↵ 确认、esc 关闭，按当前标签搜各自范围：
+//   组件 → 全库组件（点选进单组件页）
 //   页面 → 页面清单（点选切到那页）
 //   架构 → 子系统（点选右栏看详情）
-// 锚点是顶栏的搜索钮；⌘K 也能开（App.tsx 绑定）。
 
-import { effect, signal, Scroll, Text, View, type Signal, type ViewRef } from "nsh";
-import { Input } from "nsh/base";
-import { color, radius, space, text } from "../../../shared/components/src/kit/tokens";
-import { KitPopover } from "../../../shared/components/src/kit/kit";
+import { effect, keymap, signal, Text, View, type Signal } from "nsh";
+import { Button, Dialog, Input } from "nsh/base";
+import { color, space, text } from "../../../shared/components/src/kit/tokens";
+import { ScrollShadow } from "../../../shared/components/src/kit/kit-controls";
+import { FOCUS_RING, MOTION_FEEDBACK, MOTION_REVEAL } from "../../../shared/components/src/kit/motion";
+import { Icons, type IconsName } from "../../../shared/components/src/Icons";
 import { CATEGORY_NAV, type NavGroup, type NavItem } from "./nav";
 import { PAGES } from "./screens";
 import { ARCH_GROUPS } from "./Architecture";
@@ -16,8 +17,6 @@ import type { GalleryTab } from "./TitleBar";
 
 export interface SearchPanelProps {
 	open: Signal<boolean>;
-	/** 顶栏搜索钮的锚点（KitPopover 据此定位）。 */
-	anchor: Signal<ViewRef | null>;
 	tab: () => GalleryTab;
 	onClose: () => void;
 	onPickComponent: (id: string) => void;
@@ -48,30 +47,50 @@ const PLACEHOLDER: Record<GalleryTab, string> = {
 	architecture: "搜索子系统…",
 };
 
+interface SearchRow {
+	label: string;
+	subtitle: string;
+	category: string;
+	icon: IconsName;
+	pick: () => void;
+}
+
 export function SearchPanel(props: SearchPanelProps) {
 	const query = signal("");
-	// 每次打开都清词重搜；读 open 建立追踪。
-	effect(() => {
-		if (props.open()) query.set("");
-	});
-	const hit = (text: string) => text.toLowerCase().includes(query().trim().toLowerCase());
+	const highlight = signal(0);
+	const pointer = signal(-1);
+	const selected = () => (pointer() >= 0 ? pointer() : highlight());
 
-	// 各标签自己的范围（读 props.tab() 建立追踪，切标签即换清单）。
-	const results = (): { label: string; subtitle: string; pick: () => void }[] => {
+	// 每次打开清词与选中索引；读 open 建立追踪。
+	effect(() => {
+		if (props.open()) {
+			query.set("");
+			highlight.set(0);
+			pointer.set(-1);
+		}
+	});
+
+	const hit = (value: string) => value.toLowerCase().includes(query().trim().toLowerCase());
+
+	const results = (): SearchRow[] => {
 		const tab = props.tab();
 		if (tab === "components") {
-			return ALL_NAV.filter(({ item }) => hit(item.label) || hit(item.id))
-				.slice(0, 20)
+			return ALL_NAV.filter(({ item, group }) => hit(item.label) || hit(item.id) || hit(group))
+				.slice(0, 30)
 				.map(({ item, group }) => ({
 					label: item.label,
-					subtitle: `${group} · ${item.id}`,
+					subtitle: item.id,
+					category: group,
+					icon: "component",
 					pick: () => props.onPickComponent(item.id),
 				}));
 		}
 		if (tab === "pages") {
 			return PAGES.filter((page) => hit(page.label)).map((page) => ({
 				label: page.label,
-				subtitle: page.ready ? "shared/ui 页面" : "待接（要会话管线状态）",
+				subtitle: page.ready ? "shared/ui 真组件预览" : "待接（要会话管线状态）",
+				category: "页面",
+				icon: "layers",
 				pick: () => props.onPickPage(page.id),
 			}));
 		}
@@ -80,69 +99,204 @@ export function SearchPanel(props: SearchPanelProps) {
 			.map((node) => ({
 				label: node.title,
 				subtitle: node.path,
+				category: "架构",
+				icon: "box",
 				pick: () => props.onPickArch(node.id),
 			}));
 	};
 
+	const runRow = (row: SearchRow) => {
+		row.pick();
+		props.onClose();
+	};
+
+	keymap.bind("up", () => {
+		if (!props.open()) return;
+		pointer.set(-1);
+		highlight.update((i) => Math.max(0, i - 1));
+	});
+	keymap.bind("down", () => {
+		if (!props.open()) return;
+		pointer.set(-1);
+		const max = Math.max(0, results().length - 1);
+		highlight.update((i) => Math.min(max, i + 1));
+	});
+	keymap.bind("enter", () => {
+		if (!props.open()) return;
+		const rows = results();
+		const picked = rows[Math.min(selected(), Math.max(0, rows.length - 1))];
+		if (picked) runRow(picked);
+	});
+
 	return (
-		<KitPopover
-			open={() => props.open()}
-			anchor={() => props.anchor()}
-			width={400}
-			onClose={props.onClose}
+		<Dialog
+			open={props.open()}
+			animation="fade"
+			onOpenChange={(next) => {
+				if (!next) props.onClose();
+			}}
+			backdropStyle={{ backgroundColor: "rgba(0,0,0,0.35)" }}
 			style={{
-				borderRadius: 12,
+				width: 600,
+				maxWidth: "92%",
+				marginTop: 80,
+				alignSelf: "center",
 				backgroundColor: color.popover,
-				borderWidth: 1,
-				borderColor: color.border,
-				boxShadow: "0 16px 40px -12px rgba(0,0,0,0.25)",
-				padding: space.x1_5,
-				gap: space.x1_5,
+				borderRadius: 20,
+				boxShadow: "0 24px 64px -16px rgba(0,0,0,0.35), 0 0 0 1px rgba(0,0,0,0.06)",
+				overflow: "hidden",
 			}}
 		>
-			<Input
-				value={query()}
-				onChange={({ value }) => query.set(value)}
-				placeholder={PLACEHOLDER[props.tab()]}
-				accessibilityLabel="搜索框"
-				autoFocus
-				style={{ height: 30, fontSize: text.sm.size, color: color.foreground }}
-			/>
-			<Scroll style={{ maxHeight: 320 }} contentStyle={{ gap: 1 }}>
+			{/* 顶部搜索栏 */}
+			<View
+				style={{
+					flexDirection: "row",
+					alignItems: "center",
+					gap: 12,
+					paddingHorizontal: 16,
+					paddingVertical: 14,
+					borderBottomWidth: 1,
+					borderBottomColor: color.border,
+				}}
+			>
+				<Icons name="search" size={18} color={color.mutedForeground} />
+				<Input
+					value={query()}
+					onChange={({ value }: { value: string }) => {
+						query.set(value);
+						highlight.set(0);
+						pointer.set(-1);
+					}}
+					placeholder={PLACEHOLDER[props.tab()]}
+					accessibilityLabel="搜索框"
+					autoFocus
+					style={{
+						flex: 1,
+						height: 28,
+						fontSize: 15,
+						color: color.foreground,
+					}}
+				/>
+				<View
+					style={{
+						paddingHorizontal: 6,
+						paddingVertical: 2,
+						borderRadius: 6,
+						backgroundColor: color.accent,
+					}}
+				>
+					<Text style={{ fontSize: 11, fontWeight: "500", color: color.mutedForeground }}>esc</Text>
+				</View>
+			</View>
+
+			{/* 结果清单 */}
+			<ScrollShadow height={380} contentStyle={{ padding: 8, gap: 4 }}>
 				<If when={results().length === 0}>
-					<Text style={{ fontSize: text.sm.size, color: color.mutedForeground, padding: space.x2 }}>
-						没有匹配项
-					</Text>
-				</If>
-				{results().map((row) => (
-					<View
-						onPress={() => {
-							row.pick();
-							props.onClose();
-						}}
-						role="button"
-						accessibilityLabel={`搜索 ${row.label}`}
-						style={{
-							flexDirection: "row",
-							alignItems: "center",
-							gap: space.x2,
-							paddingHorizontal: space.x2,
-							paddingVertical: 7,
-							borderRadius: radius.md,
-						}}
-						hoverStyle={{ backgroundColor: color.rowActive }}
-					>
-						<View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-							<Text style={{ fontSize: text.sm.size, fontWeight: "500", color: color.foreground, numberOfLines: 1 }}>
-								{row.label}
-							</Text>
-							<Text style={{ fontSize: 10.5, color: color.mutedForeground, numberOfLines: 1 }}>
-								{row.subtitle}
-							</Text>
-						</View>
+					<View style={{ paddingVertical: 40, alignItems: "center", gap: 8 }}>
+						<Icons name="search" size={24} color={color.iconMuted} />
+						<Text style={{ fontSize: text.sm.size, color: color.mutedForeground }}>
+							没有匹配项
+						</Text>
 					</View>
-				))}
-			</Scroll>
-		</KitPopover>
+				</If>
+				{results().map((row, index) => {
+					const isHighlighted = () => selected() === index;
+					return (
+						<View
+							onMouseEnter={() => pointer.set(index)}
+							onMouseLeave={() => pointer.set(-1)}
+						>
+							<Button
+								onPress={() => runRow(row)}
+								accessibilityLabel={`搜索 ${row.label}`}
+								style={{
+									flexDirection: "row",
+									alignItems: "center",
+									gap: 12,
+									paddingHorizontal: 12,
+									paddingVertical: 10,
+									borderRadius: 14,
+									backgroundColor: isHighlighted() ? color.rowActive : "transparent",
+									...MOTION_FEEDBACK,
+								}}
+								hoverStyle={{ backgroundColor: color.rowActive }}
+								activeStyle={{ backgroundColor: color.accent, transform: [{ scale: 0.99 }] }}
+								focusStyle={{ boxShadow: FOCUS_RING }}
+							>
+								<View
+									style={{
+										width: 30,
+										height: 30,
+										borderRadius: 8,
+										backgroundColor: color.accent,
+										alignItems: "center",
+										justifyContent: "center",
+									}}
+								>
+									<Icons name={row.icon} size={15} color={color.secondaryForeground} />
+								</View>
+								<View style={{ flex: 1, minWidth: 0 }}>
+									<Text style={{ numberOfLines: 1, fontSize: 14, fontWeight: "500", color: color.foreground }}>
+										{row.label}
+									</Text>
+									<Text style={{ numberOfLines: 1, marginTop: 2, fontSize: 12, color: color.mutedForeground }}>
+										{row.subtitle}
+									</Text>
+								</View>
+								<View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+									<View
+										style={{
+											paddingHorizontal: 6,
+											paddingVertical: 2,
+											borderRadius: 6,
+											backgroundColor: color.accent,
+										}}
+									>
+										<Text style={{ fontSize: 11, color: color.mutedForeground }}>
+											{row.category}
+										</Text>
+									</View>
+									<Text style={[MOTION_REVEAL, { opacity: isHighlighted() ? 1 : 0, fontSize: 12, color: color.mutedForeground, fontWeight: "500" }]}>
+										↵
+									</Text>
+								</View>
+							</Button>
+						</View>
+					);
+				})}
+			</ScrollShadow>
+
+			{/* 底部按键提示 */}
+			<View
+				style={{
+					flexDirection: "row",
+					alignItems: "center",
+					justifyContent: "space-between",
+					paddingHorizontal: 16,
+					paddingVertical: 10,
+					borderTopWidth: 1,
+					borderTopColor: color.border,
+					backgroundColor: color.card,
+				}}
+			>
+				<View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
+					<View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+						<Text style={{ fontSize: 11.5, color: color.secondaryForeground }}>↑↓</Text>
+						<Text style={{ fontSize: 11.5, color: color.mutedForeground }}>导航</Text>
+					</View>
+					<View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+						<Text style={{ fontSize: 11.5, color: color.secondaryForeground }}>↵</Text>
+						<Text style={{ fontSize: 11.5, color: color.mutedForeground }}>打开</Text>
+					</View>
+					<View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+						<Text style={{ fontSize: 11.5, color: color.secondaryForeground }}>esc</Text>
+						<Text style={{ fontSize: 11.5, color: color.mutedForeground }}>关闭</Text>
+					</View>
+				</View>
+				<Text style={{ fontSize: 11.5, color: color.mutedForeground }}>
+					{`${results().length} 项结果`}
+				</Text>
+			</View>
+		</Dialog>
 	);
 }

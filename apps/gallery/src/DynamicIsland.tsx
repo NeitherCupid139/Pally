@@ -1,662 +1,433 @@
-// DynamicIsland —— 灵动岛胶囊开合，四张活动的活数字。
+// DynamicIsland —— 复刻并展示对话页顶部真实的「助理灵动岛」（与 shared/ui Chat.tsx 同款）：
 //
-// 移植到 Pally 画廊（apps/gallery，开发用、不进生产路径）时的适配，均为仓库现状决定：
-//  1. 没有 React / framer-motion：状态走 `signal`，副作用走 `effect`，`useRef` →
-//     普通可变对象。胶囊的形状弹簧（width / height / corner 同一颗）是 JS 逐帧
-//     积分——framer 的参数（stiffness 380、damping 34−bounce·16、mass 0.9）按
-//     半隐式欧拉折成每帧式（dt 以帧计、h = dt/60 秒），三个尺寸共用同一组
-//     系数与同一起振时刻，轨迹成比例，等价于「一颗弹簧驱动三个数」；活动在
-//     开着的时候换档（Timer→Music）各自从当前值续弹，正是 framer 按属性
-//     各自 spring 的行为。NSH 的 `AnimatedValue.spring()` 原生弹簧只绑
-//     transform / 颜色类属性，绑不了 width / height / borderRadius，所以这一颗
-//     落在 JS（OneTimeCode.tsx 的 frame 信号同口径），伸缩时整根胶囊逐帧重推导。
-//  2. 内容交叉淡化：`AnimatePresence` 的并行交叉（旧的退场、新的 60ms 后进场）
-//     翻成两棵树短暂同挂——退场的树挂在 `leave` 信号上播退场动画，140ms 后
-//     换播进场动画、320ms 后卸载。blur(6px) 的滤镜 NSH 落不了地
-//     （OneTimeCode 的 otp-in 同一款取舍），只留 opacity + scale。
-//  3. 图标：lucide-react → 仓库的 lucide 数据表 + `createIcons`（Canvas 画，
-//     苹果宿主走 SF Symbol）。`fill="currentColor"` 的实心版里，play / pause 在
-//     `icon-base` 的 SOLID 白名单里（实心），plane / phone / skip 画成线稿
-//     （weight 2，compact 行本来就用线稿）；挂断电话的 135° 旋转照抄。
-//  4. 航班进度与音乐进度条：CSS 的 `width 1s linear` 过渡翻成原生动画值——
-//     `scaleX` + `transformOrigin: "0% 50%"`（锚左拉伸），每秒 flown / at 走一档时
-//     `av.timing(下一档, { duration: 1000, easing: "linear" })`，飞机的位移是同一个
-//     值的 `.mul()` 节点，丝滑与原实现同源。轨道宽由 `onLayout` 实测。
-//  5. 律动条（.dyn-bars）：四根原生 keyframes（infinite alternate，负 delay 的
-//     错拍 NSH 配置没有，改用各自的时长差实现「没有两张在做同一件事」）；
-//     高度 4→16 的生长用 scaleY 锚底（transformOrigin "50% 100%"）。
-//  6. 内层按钮与胶囊的嵌套按压：PressEvent 没有 stopPropagation，按 RN 的
-//     应答者语义最内层 pressable 胜出（OneTimeCode 的 ok 态盖层同款依赖），
-//     无头测试里验过「按暂停不收岛」。
-//  7. 令牌：--card / --fill-on / --fill-slab → 套件的 color.popover /
-//     color.cardForeground（白色岛在用，映射同 OneTimeCode.tsx 的 OTP_T）；
-//     --font-ui 不设（宿主系统字）；--p 是组件自己算的进度，不是令牌。
-
-//     写死色，照抄；白岛按原 CSS 的对应档换。
-
-//     授网清单里的演示图源（ActionNode.tsx 同一批 host，见 nsh.json 的
-//     capabilities.network）。加载失败由底下那层色面兜着。
-
-//
-
+// 紧凑态：头像 + 助理名（任务执行中显示「任务」）+ 绑定的 IM 通道徽标 + 状态灯 / 连接转圈。
+// 展开态：头部（大头像 / 名字 / 状态 / 收起钮）+ 模型选择 + 操作确认 + 上下文点阵（复用真实 ContextMeter）。
+// 展开/收起采用与 Chat.tsx 相同的弹簧积分（K = 380 / 0.9, C = 34 / 0.9）与交叉淡化。
 
 import {
-  Image, Text, View, createAnimatedValue, createMotion, effect, reduceMotion, signal,
-  type Easing, type JSX, type MotionFrame, type MotionSpec,
+	Text,
+	View,
+	createAnimatedValue,
+	effect,
+	reduceMotion,
+	signal,
 } from "nsh";
-import { color } from "../../../shared/components/src/kit/tokens";
-import { ICONS } from "../../../shared/components/src/icons-data";
-import { createIcons } from "../../../shared/components/src/icon-base";
-/* [Pally] fill-slab / fill-on 的令牌映射同 OneTimeCode.tsx 的 OTP_T：
-   白色岛的底与墨走套件的 popover / cardForeground。 */
-import { clamp } from "./ActionNode";
+import { color, space } from "../../../shared/components/src/kit/tokens";
+import { DemoBlock, StyledButton } from "../../../shared/components/src/kit/kit";
+import { Select, selectFlat } from "../../../shared/components/src/kit/kit-forms";
+import { Tabs } from "../../../shared/components/src/kit/kit-navigation";
+import { FOCUS_RING, MOTION_FEEDBACK } from "../../../shared/components/src/kit/motion";
+import Avatar from "../../../shared/ui/src/components/Avatar";
+import ContextMeter from "../../../shared/ui/src/components/ContextMeter";
+import { Spinner } from "../../../shared/ui/src/components/Spinner";
+import { DEFAULT_LOOK, type Look } from "../../../shared/ui/src/data";
+import { IM_PROVIDERS, type ImProviderId } from "../../../shared/ui/src/im-providers";
+import { STATUS } from "../../../shared/ui/src/theme";
+import type { UsageContextData } from "../../../shared/ui/src/bridge";
 
+export type IslandMode = "idle" | "working" | "offline" | "connecting";
 
+const MODES: { id: IslandMode; label: string }[] = [
+	{ id: "idle", label: "空闲" },
+	{ id: "working", label: "任务中" },
+	{ id: "offline", label: "离线" },
+	{ id: "connecting", label: "连接中" },
+];
 
-/* [Pally] 原实现内联了 lab/spring 却没有用到它的弹簧——胶囊真正用的
-   是 framer 的参数。这里保留这条注释（它是本块弹簧积分的出处），
-   积分本身按文件头第 1 条折成半隐式欧拉。 */
+const MODEL_OPTIONS = [
+	{ id: "__default__", label: "跟随全局默认 · claude-sonnet-4" },
+	{ id: "claude-opus-4", label: "claude-opus-4" },
+	{ id: "gpt-5", label: "gpt-5" },
+	{ id: "gemini-2.5-pro", label: "gemini-2.5-pro" },
+];
 
+const APPROVAL_OPTIONS = [
+	{ id: "ask", label: "操作前询问" },
+	{ id: "allow_all", label: "全部允许" },
+];
 
-/* [Pally] `window.matchMedia` → NSH 的 `reduceMotion()`，仓库的
-   「减少动态效果」单一来源。 */
-const stillness = () => reduceMotion();
-
-
-/* [Pally] 指向画廊已授网的演示图源（ActionNode.tsx 同一批 host）。 */
-const AVATARS: Record<string, string | undefined> = {
-  mara: undefined,
+const DEMO_CONTEXT: UsageContextData = {
+	tokens: 64_200,
+	window: 200_000,
+	model: "claude-sonnet-4",
+	recent: [
+		{ input: 42_000, output: 1_200, cache_read: 18_000, cache_write: 4_200 },
+		{ input: 36_000, output: 980, cache_read: 14_000, cache_write: 2_100 },
+		{ input: 28_000, output: 860, cache_read: 11_000, cache_write: 1_400 },
+	],
 };
 
-/* [Pally] 本地没有 mount.jpg 这张资源：封面取授网清单里的演示图。 */
-const ART = undefined;
+const ISLAND_COMPACT_H = 36;
+const ISLAND_COMPACT_R = 18;
+const ISLAND_OPEN_W = 316;
+const ISLAND_OPEN_H = 408;
+const ISLAND_OPEN_R = 26;
 
-/* [Pally] lucide-react 的七个字形 → 仓库数据表 + createIcons。
-   实心版只有 play / pause（SOLID 白名单），plane / phone / skip 线稿近似
-   （文件头第 3 条）。 */
-const IslIcons = createIcons({
-  timer: ICONS.timer,
-  plane: ICONS.plane,
-  phone: ICONS.phone,
-  play: ICONS.play,
-  pause: ICONS.pause,
-  "skip-back": ICONS["skip-back"],
-  "skip-forward": ICONS["skip-forward"],
-} as const);
+const textW = (s: string) =>
+	Array.from(s).reduce((n, ch) => n + (/[\x00-\x7F]/.test(ch) ? 8.5 : 15), 0);
 
-
-
-type Kind = "Timer" | "Call" | "Music" | "Flight";
-const KINDS: Kind[] = ["Timer", "Call", "Music", "Flight"];
-const KIND_LABEL: Record<Kind, string> = { Timer: "计时", Call: "通话", Music: "音乐", Flight: "航班" };
-
-const COMPACT = { w: 150, h: 36, r: 18 };
-const OPEN: Record<Kind, { w: number; h: number; r: number }> = {
-  Timer: { w: 300, h: 76, r: 38 },
-  Call: { w: 300, h: 76, r: 38 },
-  Music: { w: 300, h: 150, r: 42 },
-  Flight: { w: 300, h: 116, r: 40 },
-};
-
-const NUDGE = 1.08;
-
-const pad = (n: number) => String(n).padStart(2, "0");
-const FLIGHT_MIN = 180; // SFO 21:59 to YEG 00:59
-const ahead = (m: number) => {
-  const r = FLIGHT_MIN - m;
-  if (r <= 0) return "已降落";
-  return `${Math.floor(r / 60) ? `${Math.floor(r / 60)}h ` : ""}${r % 60}m`;
-};
-const clock = (s: number) => `${Math.floor(s / 60)}:${pad(s % 60)}`;
-
-/* [Pally] FADE 的 blur(6px) 落不了地（文件头第 2 条）；两段 keyframes
-   留 opacity + scale。原节拍：退场 220ms、进场 delay 60ms——串行通道里
-   收成退场 140ms → 进场（前 60ms 用 offset 段垫住）→ 320ms 卸载。 */
-const EXIT_SPEC: MotionSpec = {
-  duration: 140,
-  easing: "easeOut" as Easing,
-  keyframes: [
-    { offset: 0, opacity: 1, scale: 1 },
-    { offset: 1, opacity: 0, scale: 0.92 },
-  ] satisfies MotionFrame[],
-};
-const ENTER_SPEC: MotionSpec = {
-  duration: 280,
-  easing: "easeOut" as Easing,
-  keyframes: [
-    { offset: 0, opacity: 0, scale: 0.92 },
-    { offset: 0.21, opacity: 0, scale: 0.92 },
-    { offset: 1, opacity: 1, scale: 1 },
-  ] satisfies MotionFrame[],
-};
-
-/* [Pally] 白岛的令牌映射（原 CSS 的 [data-tone="white"] 档）：底 =
-   var(--fill-slab, --card)，墨 = var(--fill-on, --ink)。 */
-const fillSlab = () => color.popover ?? color.card;
-const fillOn = () => color.cardForeground ?? color.foreground;
-
+/** 对话页顶部「助理灵动岛」活组件（画廊演示版，不依赖真实 CLI 桥）。 */
 export function DynamicIsland(props: {
-  activity?: string;
-  
-  bounce?: number;
-  
-  tone?: string;
-  
-  startOpen?: boolean;
+	name?: string;
+	look?: Look;
+	mode?: () => IslandMode;
+	imBadges?: () => ImProviderId[];
+	startOpen?: boolean;
 } = {}) {
-  /* [Pally] 不解构 props：组件体只跑一次，`props.x` 在用到的地方现读。 */
-  const still = stillness();
-  const kind = signal<Kind>(KINDS.includes(props.activity as Kind) ? (props.activity as Kind) : "Timer");
-  
-  const open = signal(props.startOpen !== false);
-  /* [Pally] nudge 是次数（React 靠 key 重挂重放）；这里直接驱动
-     swell 动画值，次数本身不用记。 */
-  const left = signal(299);
-  const talk = signal(42);
-  const at = signal(71);
-  const paused = signal(false);
-  const playing = signal(true);
-  
-  const flown = signal(24);
+	const still = reduceMotion();
+	const name = props.name ?? "Pally";
+	const look: Look = props.look ?? DEFAULT_LOOK;
+	const modeOf = () => props.mode?.() ?? "idle";
+	const badgesOf = () => props.imBadges?.() ?? [];
 
-  /* [Pally] 形状弹簧的三个数与同一条速度：
-     w/h/r + v（进度速度的等效——三尺寸同一系数同一起振，轨迹成比例，
-     见文件头第 1 条）。JSX 从 frame 信号逐帧读。 */
-  const frame = signal(performance.now());
-  const shape = {
-    w: COMPACT.w, h: COMPACT.h, r: COMPACT.r,
-    vw: 0, vh: 0, vr: 0,
-  };
-  let raf = 0;
-  const timers: number[] = [];
-  const later = (fn: () => void, ms: number) => {
-    timers.push(setTimeout(fn, ms));
-  };
+	const open = signal(props.startOpen === true);
+	const model = signal("__default__");
+	const approval = signal<"ask" | "allow_all">("ask");
 
-  const b = clamp(props.bounce ?? 40, 0, 100) / 100;
-  
-  const K = 380 / 0.9;
-  const C = (34 - b * 16) / 0.9;
+	const label = () => (modeOf() === "working" ? "任务" : name);
+	const statusInfo = () => {
+		const m = modeOf();
+		if (m === "working") return STATUS.working;
+		if (m === "offline") return STATUS.offline;
+		return STATUS.idle;
+	};
+	const avatarState = () => (modeOf() === "working" ? "running" : "idle");
 
-  const sizeOf = () => (open() ? OPEN[kind()]! : COMPACT);
+	const compactW = () =>
+		Math.min(264, Math.max(164, 92 + textW(label()) + badgesOf().length * 23));
 
-  
-  const wake = () => {
-    if (raf) return;
-    let prev = 0;
-    const tick = (t: number) => {
-      const dt = prev ? clamp((t - prev) / 16.67, 0, 2.5) : 1;
-      prev = t;
-      const h = dt / 60;
-      const s = sizeOf();
-      let busy = false;
-      const step = (cur: number, v: number, target: number): [number, number, boolean] => {
-        if (still) return [target, 0, false];
-        const nv = v + ((target - cur) * K - v * C) * h;
-        const nc = cur + nv * h;
-        if (Math.abs(target - nc) < 0.02 && Math.abs(nv) < 0.02) return [target, 0, false];
-        return [nc, nv, true];
-      };
-      const [w, vw, bw] = step(shape.w, shape.vw, s.w);
-      const [hh, vh, bh] = step(shape.h, shape.vh, s.h);
-      const [r, vr, br] = step(shape.r, shape.vr, s.r);
-      shape.w = w; shape.vw = vw;
-      shape.h = hh; shape.vh = vh;
-      shape.r = r; shape.vr = vr;
-      if (bw || bh || br) busy = true;
-      frame.set(performance.now());
-      raf = busy ? requestAnimationFrame(tick) : 0;
-    };
-    raf = requestAnimationFrame(tick);
-  };
+	const frame = signal(performance.now());
+	const shape = {
+		w: open() ? ISLAND_OPEN_W : compactW(),
+		h: open() ? ISLAND_OPEN_H : ISLAND_COMPACT_H,
+		r: open() ? ISLAND_OPEN_R : ISLAND_COMPACT_R,
+		vw: 0,
+		vh: 0,
+		vr: 0,
+	};
+	let raf = 0;
 
-  effect(() => () => {
-    cancelAnimationFrame(raf);
-    raf = 0;
-    timers.forEach(clearTimeout);
-  });
-  effect(() => {
-    open();
-    kind();
-    wake();
-  });
+	const targetOf = () =>
+		open()
+			? { w: ISLAND_OPEN_W, h: ISLAND_OPEN_H, r: ISLAND_OPEN_R }
+			: { w: compactW(), h: ISLAND_COMPACT_H, r: ISLAND_COMPACT_R };
 
-  
-  effect(() => {
-    const activity = props.activity;
-    if (KINDS.includes(activity as Kind) && activity !== kind()) {
-      kind.set(activity as Kind);
-      
-      if (!still) {
-        swell.set(NUDGE);
-        void swell.spring(1, { stiffness: 500, damping: 18 });
-      }
-    }
-  });	/* [Pally] 活动数字：原实现的 1s setInterval 保留（NSH QuickJS 的全局计时器）。
-	   只推进当前活动、且只在该活动可见时推进：否则一个隐形计数器每秒改信号，
-	   界面永远不会「静默」（无头测试的每步都要等满静默窗口）。 */
+	const wake = () => {
+		if (raf) return;
+		const K = 380 / 0.9;
+		const C = 34 / 0.9;
+		let prev = 0;
+		const tick = (t: number) => {
+			const dt = prev ? Math.min(2.5, Math.max(0, (t - prev) / 16.67)) : 1;
+			prev = t;
+			const h = dt / 60;
+			const target = targetOf();
+			let busy = false;
+			const step = (cur: number, v: number, to: number): [number, number, boolean] => {
+				if (still) return [to, 0, false];
+				const nv = v + ((to - cur) * K - v * C) * h;
+				const nc = cur + nv * h;
+				if (Math.abs(to - nc) < 0.02 && Math.abs(nv) < 0.02) return [to, 0, false];
+				return [nc, nv, true];
+			};
+			const [w, vw, bw] = step(shape.w, shape.vw, target.w);
+			const [hh, vh, bh] = step(shape.h, shape.vh, target.h);
+			const [r, vr, br] = step(shape.r, shape.vr, target.r);
+			shape.w = w; shape.vw = vw;
+			shape.h = hh; shape.vh = vh;
+			shape.r = r; shape.vr = vr;
+			if (bw || bh || br) busy = true;
+			frame.set(performance.now());
+			raf = busy ? requestAnimationFrame(tick) : 0;
+		};
+		raf = requestAnimationFrame(tick);
+	};
+
+	effect(() => () => {
+		cancelAnimationFrame(raf);
+		raf = 0;
+	});
 	effect(() => {
-		const k = kind();
-		const visible = open();
-		const halted = paused();
-		const playingNow = playing();
-		const id = setInterval(() => {
-			if (k === "Timer") {
-				if (!halted) left.update((s) => (s <= 0 ? 299 : s - 1));
-			} else if (k === "Flight") {
-				if (visible) flown.update((m) => (m >= FLIGHT_MIN ? 0 : m + 1));
-			} else if (k === "Call") {
-				if (visible) talk.update((s) => s + 1);
-			} else if (k === "Music") {
-				if (visible && playingNow) at.update((s) => (s >= 214 ? 0 : s + 1));
-			}
-		}, 1000);
-		return () => clearInterval(id);
+		void open();
+		void label();
+		void badgesOf().length;
+		wake();
 	});
 
-  /* [Pally] the swell 的载体：NSH 有原生 spring（transform 可绑），
-     framer 的 500/18 照抄；still 时不放。 */
-  const swell = createAnimatedValue(1);
+	const compactFade = createAnimatedValue(open() ? 0 : 1);
+	const openFade = createAnimatedValue(open() ? 1 : 0);
+	effect(() => {
+		const o = open();
+		if (still) {
+			compactFade.set(o ? 0 : 1);
+			openFade.set(o ? 1 : 0);
+			return;
+		}
+		void compactFade.timing(o ? 0 : 1, { duration: 150, easing: "easeOut" });
+		void openFade.timing(o ? 1 : 0, { duration: 220, easing: "easeOut" });
+	});
 
-  /* [Pally] 交叉淡化：退场树挂在 leave 上（文件头第 2 条）。 */
-  const leave = signal<null | "open" | "compact">(null);
-  const exitMotion = createMotion();
-  const enterMotion = createMotion();
+	const size = () => {
+		void frame();
+		return shape;
+	};
 
-  /* [Pally] 航班 / 音乐进度：一个进度动画值喂 scaleX（轨道锚左拉伸）
-     与飞机位移（.mul 节点）；轨道宽由 onLayout 实测。 */
-  const railW = signal(0);
-  const flightP = createAnimatedValue(0);
-  const musicP = createAnimatedValue(0);
-  
-  effect(() => {
-    const p = Math.min(1, flown() / FLIGHT_MIN);
-    if (still) flightP.set(p);
-    else void flightP.timing(p, { duration: 1000, easing: "linear" });
-  });
-  effect(() => {
-    const p = at() / 214;
-    if (still) musicP.set(p);
-    else void musicP.timing(p, { duration: 1000, easing: "linear" });
-  });
+	return (
+		<View style={{ minHeight: ISLAND_OPEN_H + 8, width: ISLAND_OPEN_W, alignItems: "center", paddingTop: 4 }}>
+			<View
+				role={open() ? undefined : "button"}
+				accessibilityLabel={open() ? `${name} 的动态` : `${name}，点击展开灵动岛`}
+				onPress={open() ? undefined : () => open.set(true)}
+				style={{
+					width: size().w,
+					height: size().h,
+					borderRadius: size().r,
+					backgroundColor: "#FFFFFF",
+					borderWidth: 1,
+					borderColor: "rgba(0,0,0,0.07)",
+					boxShadow: "0 10px 34px -12px rgba(0,0,0,0.22), 0 2px 8px rgba(0,0,0,0.05)",
+					overflow: "hidden",
+					position: "relative",
+					...MOTION_FEEDBACK,
+				}}
+				hoverStyle={open() ? {} : { backgroundColor: "#FCFCFC" }}
+				activeStyle={open() ? {} : { transform: [{ scale: 0.98 }] }}
+				focusStyle={open() ? {} : { boxShadow: FOCUS_RING }}
+			>
+				{/* 紧凑态：头像 + 名字/任务 + IM 通道徽标 + 状态灯 */}
+				<View
+					style={{
+						position: "absolute",
+						top: 0,
+						right: 0,
+						bottom: 0,
+						left: 0,
+						opacity: compactFade,
+						flexDirection: "row",
+						alignItems: "center",
+						justifyContent: "center",
+						gap: 7,
+						paddingHorizontal: 12,
+						pointerEvents: "none",
+					}}
+				>
+					<Avatar look={look} size={22} state={avatarState} />
+					<Text
+						style={{
+							numberOfLines: 1,
+							flexShrink: 1,
+							fontSize: 14,
+							fontWeight: "600",
+							letterSpacing: -0.14,
+							color: "#050505",
+						}}
+					>
+						{label()}
+					</Text>
+					<Each of={badgesOf()} key={(p) => p}>
+						{(p) => (
+							<View
+								style={{
+									width: 16,
+									height: 16,
+									borderRadius: 5,
+									flexShrink: 0,
+									alignItems: "center",
+									justifyContent: "center",
+									backgroundColor: IM_PROVIDERS[p()].brand,
+								}}
+							>
+								<Text style={{ fontSize: 8.5, fontWeight: "700", color: "#fff" }}>
+									{IM_PROVIDERS[p()].glyph}
+								</Text>
+							</View>
+						)}
+					</Each>
+					<If
+						when={modeOf() === "connecting"}
+						else={
+							<View
+								style={{
+									width: 7,
+									height: 7,
+									borderRadius: 999,
+									backgroundColor: statusInfo().color,
+									flexShrink: 0,
+								}}
+							/>
+						}
+					>
+						<Spinner size={10} color="#2F6BEA" />
+					</If>
+				</View>
 
-  /* [Pally] 律动条：四根原生 keyframes（文件头第 5 条）；on/off
-     切换 = 放 / 停并落到 0.25（原 CSS 的 height 4px 静态档）。 */
-  const BARS = [
-    { duration: 900, delay: 0 },
-    { duration: 700, delay: 0 },
-    { duration: 1100, delay: 0 },
-    { duration: 800, delay: 0 },
-  ];
-  const barsOn = signal(playing());
-  const barVs = BARS.map(() => createAnimatedValue(0.25));	effect(() => {
-		
-		const on = barsOn() && playing() && kind() === "Music";
-		barVs.forEach((av, i) => {
-      if (on && !still) {
-        void av.keyframes([0.25, 1], {
-          duration: BARS[i]!.duration,
-          delay: BARS[i]!.delay,
-          iterations: "infinite",
-          direction: "alternate",
-          easing: "easeInOut",
-        });
-      } else {
-        void av.stop();
-        av.set(0.25);
-      }
-    });
-  });
+				{/* 展开态：头部 + 模型选择 + 操作确认 + 上下文点阵 */}
+				<View
+					style={{
+						position: "absolute",
+						top: 0,
+						right: 0,
+						bottom: 0,
+						left: 0,
+						opacity: openFade,
+						pointerEvents: open() ? "auto" : "none",
+						flexDirection: "column",
+						padding: 14,
+						gap: 10,
+					}}
+				>
+					<View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+						<Avatar look={look} size={32} state={avatarState} />
+						<View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+							<Text style={{ numberOfLines: 1, fontSize: 15, fontWeight: "600", letterSpacing: -0.15, color: "#050505" }}>
+								{name}
+							</Text>
+							<View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+								<If
+									when={modeOf() === "connecting"}
+									else={<View style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: statusInfo().color }} />}
+								>
+									<Spinner size={10} color="#2F6BEA" />
+								</If>
+								<Text style={{ fontSize: 11.5, fontWeight: "500", color: "rgba(0,0,0,0.6)" }}>
+									{modeOf() === "connecting" ? "正在连接…" : statusInfo().label}
+								</Text>
+							</View>
+						</View>
+						<StyledButton label="收起" icon="chevron-up" iconOnly variant={2} size="sm" onPress={() => open.set(false)} />
+					</View>
 
-  const toggle = () => {
-    const next = !open();
-    if (still) {
-      open.set(next);
-      leave.set(null);
-      return;
-    }
-    
-    leave.set(open() ? "open" : "compact");
-    open.set(next);
-    void exitMotion.play(EXIT_SPEC);
-    later(() => void enterMotion.play(ENTER_SPEC), 140);
-    later(() => leave.set(null), 320);
-    wake();
-  };
-
-  /* [Pally] 岛的色板：黑岛照抄 原实现 调过的写死色；白岛按原 CSS 的
-     [data-tone="white"] 档换。全部在 JSX 里现读 tone()。 */
-  const white = () => props.tone === "White";
-  const pillBg = () => (white() ? fillSlab() : "#000000");
-  const pillEdge = () => (white() ? "0 0 0 1px rgba(0, 0, 0, 0.06)" : undefined);
-  const ink = () => (white() ? fillOn() : "#ffffff");
-  const labelC = () => (white() ? "rgba(0, 0, 0, 0.5)" : "rgba(255, 255, 255, 0.55)");
-  const dimC = () => (white() ? "rgba(0, 0, 0, 0.5)" : "rgba(255, 255, 255, 0.5)");
-  const amber = () => "#e09a12";
-  const green = () => (white() ? "#1f9d55" : "#30d158");
-  const cyan = () => (white() ? "#0a84ff" : "#64d2ff");
-  const codeC = () => (white() ? "#111111" : "#ffffff");
-
-  /* [Pally] 尺寸（弹簧的三个数）读 frame 触发逐帧重推导。 */
-  const size = () => {
-    void frame();
-    return { w: shape.w, h: shape.h, r: shape.r };
-  };
-
-  const layerStyle = (which: "open" | "compact") => {
-    void frame();
-    
-    return leave() === which
-      ? exitMotion.style
-      : which === (open() ? "open" : "compact")
-        ? enterMotion.style
-        : {};
-  };
-
-  
-  const compact = (which: "open" | "compact") => {
-    if (which !== "compact") return null;
-    const k = kind();
-    return (
-      <View
-        style={{
-          position: "absolute", top: 0, right: 0, bottom: 0, left: 0,
-          flexDirection: "row", alignItems: "center",
-          justifyContent: "space-between",
-          
-          paddingHorizontal: 12, gap: 12, pointerEvents: "none",
-        }}
-      >
-        {k === "Timer" ? (
-          <>
-            <IslIcons name="timer" size={16} strokeWidth={2} color={amber()} />
-            <Text style={{ fontSize: 13, fontWeight: "500", fontVariant: ["tabular-nums"], color: amber() }}>
-              {clock(left())}
-            </Text>
-          </>
-        ) : k === "Flight" ? (
-          <>
-            {/* [Pally] 实心 plane 在 SOLID 白名单外 → 线稿；45° 旋转照抄。 */}
-            <View style={{ transform: [{ rotate: "45deg" }] }}>
-              <IslIcons name="plane" size={16} strokeWidth={2} color={cyan()} />
-            </View>
-            <Text style={{ fontSize: 13, fontWeight: "500", fontVariant: ["tabular-nums"], color: cyan() }}>
-              {ahead(flown())}
-            </Text>
-          </>
-        ) : k === "Call" ? (
-          <>
-            <IslIcons name="phone" size={14} strokeWidth={2} color={green()} />
-            <Text style={{ fontSize: 13, fontWeight: "500", fontVariant: ["tabular-nums"], color: green() }}>
-              {clock(talk())}
-            </Text>
-          </>
-        ) : (
-          <>
-            <ArtBox side={22} radius={6} />
-            <Bars vs={barVs} />
-          </>
-        )}
-      </View>
-    );
-  };
-
-  /* [Pally] 内层按钮：PressEvent 没有 stopPropagation（文件头第 6 条），
-     按 RN 应答者语义最内层胜出——测试里验「按暂停不收岛」。 */
-  const roundBtn = (label: string, bg: string, fg: string, onPress: () => void, child: JSX.Element) => (
-    <View
-      role="button"
-      accessibilityLabel={label}
-      onPress={onPress}
-      style={{
-        width: 46, height: 46, borderRadius: 23,
-        backgroundColor: bg, alignItems: "center", justifyContent: "center",
-        flexShrink: 0,
-      }}
-      activeStyle={{ transform: [{ scale: 0.96 }] }}
-    >
-      {child}
-    </View>
-  );
-
-  
-  const expanded = (which: "open" | "compact") => {
-    if (which !== "open") return null;
-    const k = kind();
-    if (k === "Timer") {
-      return (
-        <View style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16 }}>
-          {roundBtn(paused() ? "继续" : "暂停", white() ? "rgba(255, 149, 0, 0.16)" : "rgba(255, 159, 10, 0.24)", amber(), () => paused.update((p) => !p), (
-            <IslIcons name={paused() ? "play" : "pause"} size={18} color={amber()} />
-          ))}
-          <View style={{ flex: 1 }} />
-          <Text style={{ fontSize: 12, color: labelC() }}>计时器</Text>
-          <Text style={{ fontSize: 30, fontWeight: "500", letterSpacing: -0.9, fontVariant: ["tabular-nums"], lineHeight: 30, color: amber() }}>
-            {clock(left())}
-          </Text>
-        </View>
-      );
-    }
-    if (k === "Call") {
-      return (
-        <View style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16 }}>
-          <If when={!!AVATARS.mara} else={<View style={{ width: 46, height: 46, borderRadius: 23, backgroundColor: "rgba(255, 255, 255, 0.12)" }} />}>
-            <Image
-              src={AVATARS.mara}
-              style={{ width: 46, height: 46, borderRadius: 23 }}
-            />
-          </If>
-          <View style={{ gap: 2 }}>
-            <Text style={{ fontSize: 14, color: labelC() }}>{`Mara · ${clock(talk())}`}</Text>
-            <Text style={{ fontSize: 16, fontWeight: "500", letterSpacing: -0.16, color: ink() }}>通话中</Text>
-          </View>
-          <View style={{ flex: 1 }} />
-          {roundBtn("挂断", "#e5484d", "#ffffff", () => {
-            
-            open.set(false);
-            wake();
-          }, (
-            <View style={{ transform: [{ rotate: "135deg" }] }}>
-              <IslIcons name="phone" size={20} strokeWidth={2} color="#ffffff" />
-            </View>
-          ))}
-        </View>
-      );
-    }
-    if (k === "Flight") {
-      
-      const p = Math.min(1, flown() / FLIGHT_MIN);
-      return (
-        <View style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, flexDirection: "column", justifyContent: "space-between", paddingHorizontal: 20, paddingVertical: 16 }}>
-          <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-            <Text style={{ fontSize: 14, color: labelC() }}>旧金山</Text>
-            <Text style={{ fontSize: 14, color: labelC() }}>埃德蒙顿</Text>
-          </View>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-            <Text style={{ fontSize: 30, fontWeight: "500", letterSpacing: -0.9, lineHeight: 33, color: codeC() }}>SFO</Text>
-            {}
-            <View
-              style={{ position: "relative", flex: 1, height: 22, marginHorizontal: 4 }}
-              onLayout={(b) => railW.set(b.bounds.size.width)}
-            >
-              <View style={{ position: "absolute", left: 0, right: 0, top: 8, height: 6, borderRadius: 3, backgroundColor: white() ? "rgba(0, 0, 0, 0.1)" : "rgba(255, 255, 255, 0.18)" }} />
-              <View
-                style={{
-                  position: "absolute", left: 0, top: 8, height: 6, borderRadius: 3,
-                  width: railW(), backgroundColor: cyan(),
-                  transformOrigin: "0% 50%",
-                  transform: [{ scaleX: flightP }],
-                }}
-              />
-              <View
-                style={{
-                  position: "absolute", left: 0, top: 2,
-                  transform: [{ translateX: flightP.mul(railW() - 18) }, { rotate: "45deg" }],
-                }}
-              >
-                <IslIcons name="plane" size={18} strokeWidth={2} color={ink()} />
-              </View>
-            </View>
-            <Text style={{ fontSize: 30, fontWeight: "500", letterSpacing: -0.9, lineHeight: 33, color: codeC() }}>YEG</Text>
-          </View>
-          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-            <Text style={{ fontSize: 11, fontVariant: ["tabular-nums"], color: dimC() }}>21:59</Text>
-            <Text style={{ fontSize: 14, color: cyan() }}>{p >= 1 ? "已降落" : `预计 ${ahead(flown())} 后到达`}</Text>
-            <Text style={{ fontSize: 11, fontVariant: ["tabular-nums"], color: dimC() }}>00:59</Text>
-          </View>
-        </View>
-      );
-    }
-    const total = 214;
-    return (
-      <View style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, flexDirection: "column", justifyContent: "space-between", paddingHorizontal: 20, paddingVertical: 16 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-          <ArtBox side={46} radius={10} />
-          <View style={{ gap: 2 }}>
-            <Text style={{ fontSize: 16, fontWeight: "500", letterSpacing: -0.16, color: ink() }}>柔焦</Text>
-            <Text style={{ fontSize: 14, color: labelC() }}>流明公园</Text>
-          </View>
-          <View style={{ flex: 1 }} />
-          <Bars vs={barVs} />
-        </View>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-          <Text style={{ fontSize: 13, fontVariant: ["tabular-nums"], color: dimC(), width: 38 }}>{clock(at())}</Text>
-          <View
-            style={{ flex: 1, height: 5, borderRadius: 3, backgroundColor: white() ? "rgba(0, 0, 0, 0.1)" : "rgba(255, 255, 255, 0.22)" }}
-            onLayout={(b) => railW.set(b.bounds.size.width)}
-          >
-            <View
-              style={{
-                width: railW(), height: 5, borderRadius: 3,
-                backgroundColor: white() ? "#111111" : fillSlab(),
-                transformOrigin: "0% 50%",
-                transform: [{ scaleX: musicP }],
-              }}
-            />
-          </View>
-          <Text style={{ fontSize: 13, fontVariant: ["tabular-nums"], color: dimC(), width: 38, textAlign: "right" }}>{`-${clock(total - at())}`}</Text>
-        </View>
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 32 }}>
-          <IslIcons name="skip-back" size={20} strokeWidth={2} color={ink()} />
-          {roundBtn(playing() ? "暂停" : "播放", "transparent", ink(), () => {
-            playing.update((p) => !p);
-            barsOn.set(playing());
-          }, (
-            <IslIcons name={playing() ? "pause" : "play"} size={24} color={ink()} />
-          ))}
-          <IslIcons name="skip-forward" size={20} strokeWidth={2} color={ink()} />
-        </View>
-      </View>
-    );
-  };
-
-  /* [Pally] 封面 / 头像的小盒：色面兜底（图加载不出来时它还在）。 */
-  function ArtBox(props2: { side: number; radius: number }) {
-    return (
-      <View style={{ width: props2.side, height: props2.side, borderRadius: props2.radius, backgroundColor: "rgba(255, 255, 255, 0.12)", flexShrink: 0 }}>
-        <If when={!!ART}>
-          <Image src={ART} style={{ width: "100%", height: "100%", borderRadius: props2.radius }} />
-        </If>
-      </View>
-    );
-  }
-
-  
-  function Bars(props2: { vs: ReturnType<typeof createAnimatedValue>[] }) {
-    return (
-      <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 2, height: 16 }} accessibilityElementsHidden>
-        {props2.vs.map((av) => (
-          <View
-            style={{
-              width: 3, height: 16, borderRadius: 2, backgroundColor: "#ff6fa0",
-              transformOrigin: "50% 100%",
-              transform: [{ scaleY: av }],
-            }}
-          />
-        ))}
-      </View>
-    );
-  }
-
-  return (
-    /* [Pally] .dyn 舞台：框定到岛开到的最大（300×182），胶囊在中间
-        往外长——墙不会在中途重新缩放它。 */
-    <View style={{ width: 300, height: 182, paddingTop: 16, alignItems: "center" }}>
-      <View style={{ height: 150, justifyContent: "center", alignItems: "center" }}>
-        <View
-          role="button"
-          accessibilityLabel={open() ? `关闭${KIND_LABEL[kind()]}` : `展开${KIND_LABEL[kind()]}`}
-          onPress={toggle}
-          activeStyle={still ? {} : { transform: [{ scale: 0.97 }] }}
-          style={{
-            /* [Pally] size() 在 JSX 里现读（读 frame 触发逐帧重推导），
-                提成常量会把弹簧值冻在第一帧。 */
-            width: size().w, height: size().h, borderRadius: size().r,
-            backgroundColor: pillBg(),
-            boxShadow: pillEdge(),
-            overflow: "hidden",
-            position: "relative",
-            alignItems: "center", justifyContent: "center",
-          }}
-        >
-          {}
-          <View
-            style={{
-              position: "absolute", top: 0, right: 0, bottom: 0, left: 0,
-              transform: [{ scale: swell }],
-            }}
-          >
-            {/* [Pally] AnimatePresence 的两棵树：当前层 + 退场层——
-                退场的树挂在 leave 上播退场动画，140ms 后换播进场动画、320ms 后卸载
-                （文件头第 2 条）；style 走数组挂 motion 通道。 */}
-            <If when={open() || leave() === "open"}>
-              <View
-                style={[{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }, layerStyle("open")]}
-              >
-                {expanded("open")}
-              </View>
-            </If>
-            <If when={!open() || leave() === "compact"}>
-              <View
-                style={[{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }, layerStyle("compact")]}
-              >
-                {compact("compact")}
-              </View>
-            </If>
-          </View>
-        </View>
-      </View>
-    </View>
-  );
+					<View style={{ flex: 1, minHeight: 0, gap: 10 }}>
+						<Select
+							stretch
+							panelWidth={288}
+							sections={selectFlat(MODEL_OPTIONS)}
+							selected={() => new Set([model()])}
+							onToggle={(id) => model.set(id)}
+						/>
+						<View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+							<Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
+								操作确认
+							</Text>
+							<View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+								<Select
+									stretch
+									panelWidth={228}
+									sections={selectFlat(APPROVAL_OPTIONS)}
+									selected={() => new Set([approval()])}
+									onToggle={(id) => approval.set(id === "allow_all" ? "allow_all" : "ask")}
+								/>
+								<Text style={{ fontSize: 10.5, lineHeight: 14, fontWeight: "500", color: "rgba(0,0,0,0.45)" }}>
+									{approval() === "allow_all"
+										? "R2 自动执行；密钥 / 设备 / 审批仍确认。"
+										: "R2 逐次询问；只读与本地记忆自动放行。"}
+								</Text>
+							</View>
+						</View>
+						<View style={{ gap: 6 }}>
+							<Text style={{ fontSize: 11, fontWeight: "600", color: "rgba(0,0,0,0.45)" }}>
+								上下文
+							</Text>
+							<ContextMeter context={() => (modeOf() === "offline" ? null : DEMO_CONTEXT)} />
+						</View>
+					</View>
+				</View>
+			</View>
+		</View>
+	);
 }
 
-/* [Pally] 画廊示例：四张活动 + 黑/白两档（原实现是一墙四卡共用一颗岛，
-   这里收成一排旋钮）。航班和通话默认是收进胶囊的，按一下打开。 */
+/** 静态紧凑胶囊（用于上方各状态一字排开对比）。 */
+function CompactPill(props: {
+	label: string;
+	mode: IslandMode;
+	imBadges?: ImProviderId[];
+}) {
+	const badges = props.imBadges ?? [];
+	const st = props.mode === "working" ? STATUS.working : props.mode === "offline" ? STATUS.offline : STATUS.idle;
+	const state = () => (props.mode === "working" ? "running" : "idle");
+	return (
+		<View
+			style={{
+				height: ISLAND_COMPACT_H,
+				borderRadius: ISLAND_COMPACT_R,
+				backgroundColor: "#FFFFFF",
+				borderWidth: 1,
+				borderColor: "rgba(0,0,0,0.07)",
+				boxShadow: "0 10px 34px -12px rgba(0,0,0,0.22), 0 2px 8px rgba(0,0,0,0.05)",
+				flexDirection: "row",
+				alignItems: "center",
+				gap: 7,
+				paddingHorizontal: 12,
+			}}
+		>
+			<Avatar look={DEFAULT_LOOK} size={22} state={state} />
+			<Text style={{ fontSize: 14, fontWeight: "600", letterSpacing: -0.14, color: "#050505" }}>
+				{props.label}
+			</Text>
+			{badges.map((p) => (
+				<View
+					style={{
+						width: 16,
+						height: 16,
+						borderRadius: 5,
+						alignItems: "center",
+						justifyContent: "center",
+						backgroundColor: IM_PROVIDERS[p].brand,
+					}}
+				>
+					<Text style={{ fontSize: 8.5, fontWeight: "700", color: "#fff" }}>
+						{IM_PROVIDERS[p].glyph}
+					</Text>
+				</View>
+			))}
+			<If
+				when={props.mode === "connecting"}
+				else={<View style={{ width: 7, height: 7, borderRadius: 999, backgroundColor: st.color }} />}
+			>
+				<Spinner size={10} color="#2F6BEA" />
+			</If>
+		</View>
+	);
+}
+
 export function DynamicIslandDemo() {
-  const activity = signal("Timer");
-  const tone = signal("Black");
-  const pill = (label: string, onPress: () => void, active = false) => (
-    <View
-      role="button"
-      accessibilityLabel={label}
-      onPress={onPress}
-      style={{
-        paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8,
-        backgroundColor: active ? color.primary : color.secondary,
-      }}
-    >
-      <Text style={{ fontSize: 12, color: active ? color.primaryForeground : color.secondaryForeground }}>
-        {label}
-      </Text>
-    </View>
-  );
-  return (
-    <View style={{ gap: 12, alignSelf: "flex-start" }}>
-      <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-        {KINDS.map((k) => pill(KIND_LABEL[k], () => activity.set(k), activity() === k))}
-        {pill(tone() === "Black" ? "黑岛" : "白岛", () => tone.update((t) => (t === "Black" ? "White" : "Black")))}
-      </View>
-      <DynamicIsland activity={activity()} tone={tone()} />
-    </View>
-  );
+	const mode = signal<IslandMode>("idle");
+	const withIm = signal(true);
+	const badges = (): ImProviderId[] => (withIm() ? ["feishu", "wechat"] : []);
+
+	return (
+		<View style={{ gap: space.x5, alignItems: "flex-start" }}>
+			<DemoBlock title="交互示例（点击胶囊展开 / 收起）">
+				<View style={{ gap: space.x3, alignItems: "flex-start" }}>
+					<View style={{ flexDirection: "row", alignItems: "center", gap: space.x2, flexWrap: "wrap" }}>
+						<Tabs
+							size="sm"
+							tabs={MODES.map((m) => m.label)}
+							active={() => MODES.findIndex((m) => m.id === mode())}
+							onChange={(i) => mode.set(MODES[i]!.id)}
+							width={260}
+						/>
+						<StyledButton
+							label={() => (withIm() ? "隐藏 IM 徽标" : "显示 IM 徽标")}
+							variant={2}
+							size="sm"
+							onPress={() => withIm.update((v) => !v)}
+						/>
+					</View>
+					<DynamicIsland mode={() => mode()} imBadges={badges} startOpen={false} />
+				</View>
+			</DemoBlock>
+
+			<DemoBlock title="紧凑态状态一览">
+				<View style={{ flexDirection: "row", flexWrap: "wrap", gap: space.x3, alignItems: "center" }}>
+					<CompactPill label="Pally" mode="idle" />
+					<CompactPill label="Pally" mode="idle" imBadges={["feishu", "wechat"]} />
+					<CompactPill label="任务" mode="working" />
+					<CompactPill label="Pally" mode="connecting" />
+					<CompactPill label="Pally" mode="offline" />
+				</View>
+			</DemoBlock>
+		</View>
+	);
 }

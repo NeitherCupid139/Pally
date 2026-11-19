@@ -28,6 +28,7 @@ import {
 	FormDemo,
 	InputDemo as KitInputDemo,
 	InputGroupDemo,
+	InputOTPDemo,
 	LabelDemo,
 	NumberFieldDemo,
 	RadioGroupDemo,
@@ -118,9 +119,8 @@ import { CarouselDemo as TurntableDemo } from "./Carousel";
 import { ContextMeterDemo } from "./ContextMeter";
 import { DynamicIslandDemo } from "./DynamicIsland";
 import { StickerDemo } from "./Sticker";
-import { GrokFaceDemo } from "./GrokFaceDemo";
+import { AgentFaceDemo } from "./AgentFaceDemo";
 import { MagneticSelectDemo } from "../../../shared/components/src/kit/kit-magnetic-select";
-import { OneTimeCodeDemo } from "./OneTimeCode";
 import { StepPlayerDemo } from "./StepPlayer";
 import { WeatherCardDemo } from "./WeatherCardDemo";
 import { StockCardDemo } from "./StockCardDemo";
@@ -131,8 +131,7 @@ import { MarkdownDemo } from "./Markdown";
 import { MailCardDemo } from "./MailCardDemo";
 import { ParcelCardDemo } from "./ParcelCardDemo";
 import { CartCardDemo } from "./CartCardDemo";
-import { RecommendationCardDemo } from "./RecommendationCardDemo";
-import { AskCardDemo } from "../../../shared/components/src/kit/kit-ask-card";
+import { ChoiceCardDemo } from "./ChoiceCardDemo";
 import { AgentScreenDemo } from "../../../shared/components/src/kit/kit-agent-screen";
 import { GradientBackgroundDemo } from "../../../shared/components/src/kit/kit-gradient";
 import { ThinkingTraceDemo } from "../../../shared/components/src/kit/kit-thinking";
@@ -184,11 +183,6 @@ function ButtonDemo() {
 					<StyledButton label="删除" variant={5} icon="trash" iconOnly />
 				</View>
 			</DemoBlock>
-			<DemoBlock title="加载中">
-				<View style={{ flexDirection: "row" }}>
-					<StyledButton label="上传中…" icon="loader-circle" />
-				</View>
-			</DemoBlock>
 			<DemoBlock title="加载态">
 				{/* 点击进 2 秒加载态再弹回：静态双实例 + If 切换（派生样式会冻结）。 */}
 				<View style={{ flexDirection: "row" }}>
@@ -198,12 +192,6 @@ function ButtonDemo() {
 					>
 						<StyledButton label="上传中…" icon="loader-circle" />
 					</If>
-				</View>
-			</DemoBlock>
-			<DemoBlock title="全宽">
-				<View style={{ width: 400, gap: space.x3 }}>
-					<StyledButton label="主要按钮" stretch />
-					<StyledButton label="带图标" icon="plus" stretch />
 				</View>
 			</DemoBlock>
 			<DemoBlock title="禁用态">
@@ -579,87 +567,7 @@ function AccordionDemo() {
 					/>
 				</View>
 			</DemoBlock>
-			<DemoBlock title="自定义指示器">
-				<Accordion
-					variant="surface"
-					width={448}
-					items={[
-						{
-							id: "1",
-							indicator: "plusminus",
-							title: "加号 / 减号",
-							body: "收起时是加号，展开后换成减号。",
-						},
-						{
-							id: "2",
-							indicator: "circle",
-							title: "圆圈箭头",
-							body: "展开后圆圈里的箭头翻转朝上。",
-						},
-						{
-							id: "3",
-							indicator: "chevrons",
-							title: "双箭头",
-							body: "展开后双箭头翻转朝上。",
-						},
-					]}
-				/>
-			</DemoBlock>
-			<DemoBlock title="常见问题版式">
-				<View style={{ gap: space.x6 }}>
-					<View style={{ gap: space.x1 }}>
-						<Text style={{ fontSize: 24, fontWeight: "700", color: T.foreground }}>
-							常见问题
-						</Text>
-						<Text style={{ fontSize: text.lg.size, fontWeight: "500", color: T.muted }}>
-							关于授权与使用，你需要知道的都在这里。
-						</Text>
-					</View>
-					{[
-						{
-							title: "通用",
-							items: FAQ_ITEMS.slice(0, 2).map(({ title, body }) => ({ title, body })),
-						},
-						{
-							title: "授权",
-							items: [
-								{
-									title: "如何购买授权？",
-									body: "可以直接在官网购买，选好适合你的授权类型后前往结算。",
-								},
-								{
-									title: "标准版和专业版授权有什么区别？",
-									body: "标准版适用于个人或小型项目；专业版包含商业使用权和优先支持。",
-								},
-							],
-						},
-						{
-							title: "支持",
-							items: [
-								{
-									title: "如何获得支持？",
-									body: "可以通过官网的联系表单联系支持团队，或直接发邮件到 support@example.com。",
-								},
-							],
-						},
-					].map((category) => (
-						<View>
-							<Text
-								style={{
-									fontSize: text.base.size,
-									fontWeight: "500",
-									color: T.muted,
-									marginBottom: space.x2,
-								}}
-							>
-								{category.title}
-							</Text>
-							<Accordion items={category.items} variant="surface" />
-						</View>
-					))}
-				</View>
-			</DemoBlock>
-		</View>
+			</View>
 	);
 }
 
@@ -676,8 +584,8 @@ export const DEMOS: Record<string, () => JSX.Element> = {
 	"dynamic-island": DynamicIslandDemo,
 	// ---- Sticker（模切贴纸：贴上 / 撕下） ----
 	"sticker": StickerDemo,
-	// ---- 表情（固定左视角的 20 套眼廓） ----
-	"grok-face": GrokFaceDemo,
+	// ---- AgentFace ----
+	"agent-face": AgentFaceDemo,
 	// ---- Magnetic select ----
 	"magnetic-select": MagneticSelectDemo,
 	// ---- Step player ----
@@ -703,8 +611,7 @@ export const DEMOS: Record<string, () => JSX.Element> = {
 	"mail-card": MailCardDemo,
 	"parcel-card": ParcelCardDemo,
 	"cart-card": CartCardDemo,
-	"recommendation-card": RecommendationCardDemo,
-	"ask-card": AskCardDemo,
+	"choice-card": ChoiceCardDemo,
 	"agent-screen": AgentScreenDemo,
 	// ---- Gradient background ----
 	"gradient-background": GradientBackgroundDemo,
@@ -720,8 +627,7 @@ export const DEMOS: Record<string, () => JSX.Element> = {
 	"kit-search-field": SearchFieldDemo,
 	"kit-number-field": NumberFieldDemo,
 	"kit-input-group": InputGroupDemo,
-	// InputOTP 页只上动效版（本体见 src/OneTimeCode.tsx）；不上静态格子示例
-	"kit-input-otp": OneTimeCodeDemo,
+	"kit-input-otp": InputOTPDemo,
 	"kit-label": LabelDemo,
 	"kit-description": DescriptionDemo,
 	"kit-field-error": FieldErrorDemo,
@@ -807,7 +713,7 @@ export const DEMOS: Record<string, () => JSX.Element> = {
 	"m-search-field": SearchFieldDemo,
 	"m-select": SelectDemo,
 	"m-input-group": InputGroupDemo,
-	"m-input-otp": OneTimeCodeDemo,
+	"m-input-otp": InputOTPDemo,
 	"m-label": LabelDemo,
 	"m-description": DescriptionDemo,
 	"m-field-error": FieldErrorDemo,
